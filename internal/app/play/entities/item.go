@@ -253,7 +253,7 @@ func (w *worker) step(e *entity.Entity, n *itemMotion, gravity float64) (f felt,
 	speed := b.Vel
 	var c entity.Contact
 	inner := entity.Grow(b.Box(), -boxMargin, -boxMargin, -boxMargin)
-	stuck := w.room.ends.Reaches(inner) || w.space.Stuck(inner, entity.Stance{})
+	stuck := w.room.ends.Reaches(inner) || w.space.Stuck(inner, entity.Stance{}) || w.space.Caught(inner, e)
 	if stuck {
 		w.escape(e, b)
 		b.Pos = plus(b.Pos, b.Vel)

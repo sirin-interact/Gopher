@@ -17,6 +17,11 @@ type Index struct {
 	Common registry.ID
 	Solid  []geom.AABB // beings that nothing gets through
 
+	// Firm are the types that are in the way of others like blocks, and everything is in the way of the Blunt ones, both as far as
+	// Stops agrees. by is nil for nobody in particular. Like Common they have to be set before the first Add.
+	Firm, Blunt Kinds
+	Stops       func(by, o *Entity) (geom.AABB, bool)
+
 	dim   key.Key
 	ids   map[ID]place
 	uuids map[UUID]*Entity
@@ -27,6 +32,9 @@ type Index struct {
 	kinds []int   // entities by type
 	reach float64 // half the width of the widest entity, or of one that was here not long ago
 	order uint64  // number of the last call of Arrange
+
+	firms     int     // entities of the firm types
+	firmReach float64 // reach for these alone
 }
 
 // Kinds is a set of entity types.
@@ -66,6 +74,7 @@ type cell struct {
 	at   int // in Index.list
 	ents []*Entity
 	rest []*Entity // those that are not of the common type
+	firm []*Entity // those of the firm types
 	has  Kinds     // of these entities, and perhaps of some that have left
 
 	// The same entities by tile, as Arrange has left them.
@@ -189,7 +198,7 @@ func (x *Index) Arrange() {
 		}
 	}
 	if x.order%measureEvery == 0 {
-		x.reach = 0
+		x.reach, x.firmReach = 0, 0
 		for _, c := range x.list {
 			for _, e := range c.ents {
 				x.widen(e)
@@ -230,6 +239,64 @@ func (x *Index) around(box geom.AABB, kinds *Kinds, visit func(*Entity) bool) {
 			}
 		}
 	}
+}
+
+// mostInside is of how many others a blunt one can be inside before the rest is no longer looked at. In a heap everybody would ask about
+// everybody.
+const mostInside = 24
+
+// obstacles calls visit with the box of everything in area that is in the way of by, until visit returns false.
+func (x *Index) obstacles(area geom.AABB, by *Entity, visit func(geom.AABB) bool) {
+	for _, b := range x.Solid {
+		if collide(area, b) && !visit(b) {
+			return
+		}
+	}
+	if by != nil && x.Blunt.has(by.Type) {
+		in, inside := by.Body.Box(), 0
+		x.Around(area, func(o *Entity) bool {
+			if collide(in, o.Body.Box()) {
+				if inside++; inside > mostInside {
+					return false
+				}
+			}
+			b, stops := x.Stops(by, o)
+			return !stops || !collide(area, b) || visit(b)
+		})
+		return
+	}
+	if x.firms == 0 {
+		return
+	}
+	from := ChunkAt(geom.Vec3{X: area.Min.X - x.firmReach, Z: area.Min.Z - x.firmReach})
+	to := ChunkAt(geom.Vec3{X: area.Max.X + x.firmReach, Z: area.Max.Z + x.firmReach})
+	if int64(to.X)-int64(from.X) > tiles || int64(to.Z)-int64(from.Z) > tiles {
+		for _, c := range x.list {
+			if !c.visitFirm(x, area, by, visit) {
+				return
+			}
+		}
+		return
+	}
+	for dz := range to.Z - from.Z + 1 {
+		for dx := range to.X - from.X + 1 {
+			if c := x.cells[geom.ChunkPos{X: from.X + dx, Z: from.Z + dz}]; c != nil && !c.visitFirm(x, area, by, visit) {
+				return
+			}
+		}
+	}
+}
+
+func (c *cell) visitFirm(x *Index, area geom.AABB, by *Entity, visit func(geom.AABB) bool) bool {
+	for _, o := range c.firm {
+		if !collide(area, o.Body.Box()) {
+			continue
+		}
+		if b, stops := x.Stops(by, o); stops && !visit(b) {
+			return false
+		}
+	}
+	return true
 }
 
 func (c *cell) tile(v float64, chunk int32) int32 {
@@ -346,7 +413,7 @@ func (x *Index) Moved(e *Entity) {
 // all others. Several goroutines may call it, each for its own entities.
 func (x *Index) Shifted(e *Entity) bool {
 	p, ok := x.ids[e.ID]
-	if !ok || p.ent != e || p.cell.pos != ChunkAt(e.Body.Pos) || e.Body.half() > x.reach {
+	if !ok || p.ent != e || p.cell.pos != ChunkAt(e.Body.Pos) || e.Body.half() > x.reach || x.Firm.has(e.Type) && e.Body.half() > x.firmReach {
 		return false
 	}
 	if atomic.LoadUint64(&p.cell.order) != 0 {
@@ -364,7 +431,12 @@ func (x *Index) Sweep() {
 	x.gone = x.gone[:0]
 }
 
-func (x *Index) widen(e *Entity) { x.reach = max(x.reach, e.Body.half()) }
+func (x *Index) widen(e *Entity) {
+	x.reach = max(x.reach, e.Body.half())
+	if x.Firm.has(e.Type) {
+		x.firmReach = max(x.firmReach, e.Body.half())
+	}
+}
 
 func byID(e *Entity, id ID) int { return cmp.Compare(e.ID, id) }
 
@@ -392,6 +464,10 @@ func (x *Index) put(e *Entity) {
 	if e.Type != x.Common {
 		c.rest = with(c.rest, e)
 	}
+	if x.Firm.has(e.Type) {
+		c.firm = with(c.firm, e)
+		x.firms++
+	}
 	x.ids[e.ID] = place{e, c}
 }
 
@@ -415,6 +491,10 @@ func (x *Index) take(p place) {
 	c.ents, c.order = without(c.ents, p.ent), 0
 	if p.ent.Type != x.Common {
 		c.rest = without(c.rest, p.ent)
+	}
+	if x.Firm.has(p.ent.Type) {
+		c.firm = without(c.firm, p.ent)
+		x.firms--
 	}
 	if len(c.ents) > 0 {
 		return

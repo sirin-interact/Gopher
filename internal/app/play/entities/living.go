@@ -196,7 +196,7 @@ func (s *Entities) culprit(e *entity.Entity, l *Living) *entity.Entity {
 
 func (s *Entities) feet(e *entity.Entity, l *Living) entity.Stance {
 	snow, lava := walksOn(e)
-	return entity.Stance{Fallen: l.Fallen, Sinks: e.Flag(s.known.flags, flagSneaking), Snow: snow || s.lightFooted(l.Gear[Feet]), Lava: lava}
+	return entity.Stance{By: e, Fallen: l.Fallen, Sinks: e.Flag(s.known.flags, flagSneaking), Snow: snow || s.lightFooted(l.Gear[Feet]), Lava: lava}
 }
 
 // lightFooted reports whether boots carry over powder snow.

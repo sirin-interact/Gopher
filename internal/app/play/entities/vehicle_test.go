@@ -26,7 +26,7 @@ func TestRiding(t *testing.T) {
 	b := newMeadow(t, nil)
 	p, _ := b.join("Anna", 0.5, 64, 2.5)
 	q, _ := b.join("Bela", 0.5, 64, -1.5)
-	r, _ := b.join("Cora", 2.5, 64, 0.5)
+	r, _ := b.join("Cora", -1.5, 64, 0.5)
 	boat := b.launch("oak_boat", 0.5, 64, 0.5)
 	equal(t, "while sneaking", b.Interact(p, boat, Touch{Sneaks: true}), false)
 	equal(t, "gets in", b.Interact(p, boat, Touch{}), true)
@@ -183,7 +183,7 @@ func TestVehiclesBreak(t *testing.T) {
 func TestCartsTakeMobsAlong(t *testing.T) {
 	b := newMeadow(t, nil)
 	b.blocks.Fill(-20, 64, 0, 20, 64, 0, "rail[shape=east_west]")
-	pig, m := b.put("pig", 3.5, 64, 0.5)
+	pig, m := b.put("pig", 3.4, 64, 0.5)
 	m.Still = true
 	cart := b.launch("minecart", 0.5, 64.0625, 0.5)
 	b.SetVelocity(cart, geom.Vec3{X: 0.4})

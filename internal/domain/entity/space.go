@@ -12,10 +12,11 @@ import (
 // Space moves entities through the blocks of one dimension. It has buffers of its own, so goroutines must not share one.
 type Space struct {
 	Blocks world.Blocks
-	Beings *Index  // whose solid ones are in the way like blocks, nil for none
+	Beings *Index  // whose solid and firm ones are in the way like blocks, nil for none
 	Border *Border // stops what moves, but nothing else asks for it; nil for none
 	shapes *Shapes
 	found  []geom.AABB
+	firm   int  // the first ones of found are beings
 	odd    bool // some blocks of the last search are no cubes, so that what they put in the way depends on more than the place
 	swept  bool // found has everything on the last way
 	spare  []geom.AABB
@@ -84,16 +85,24 @@ func (s *Space) search(area geom.AABB, visit func(geom.BlockPos, registry.State)
 	return true
 }
 
-// collect fills found with the boxes in area.
-func (s *Space) collect(area geom.AABB, feet float64, st Stance) bool {
+// sway is how far a being may rise into what stands on it, as a boat does that rocks on the water.
+const sway = 1e-4
+
+// collect fills found with the boxes in area that are in the way of what is at box.
+func (s *Space) collect(box, area geom.AABB, feet float64, st Stance) bool {
 	s.found, s.odd = s.found[:0], false
 	if s.Beings != nil {
-		for _, b := range s.Beings.Solid {
-			if collide(area, b) {
+		s.Beings.obstacles(area, st.By, func(b geom.AABB) bool {
+			if above := b.Max.Y - box.Min.Y; above > 0 && above < sway {
+				b.Max.Y = box.Min.Y
+			}
+			if !collide(box, b) { // or it is inside already, like everything is inside of itself
 				s.found, s.odd = append(s.found, b), true // Stuck does not mind beings
 			}
-		}
+			return true
+		})
 	}
+	s.firm = len(s.found)
 	return s.search(area, func(p geom.BlockPos, state registry.State) bool {
 		s.append(area, p, state, feet, st)
 		return true
@@ -133,6 +142,17 @@ func (s *Space) Stuck(box geom.AABB, st Stance) bool {
 	return s.probe(box, box.Min.Y, st) && len(s.found) > 0
 }
 
+// Caught reports whether a being that is in the way of by reaches into box.
+func (s *Space) Caught(box geom.AABB, by *Entity) (is bool) {
+	if s.Beings != nil {
+		s.Beings.obstacles(box, by, func(geom.AABB) bool {
+			is = true
+			return false
+		})
+	}
+	return is
+}
+
 // Blocked is Stuck for no one in particular, so that blocks count which let some through.
 func (s *Space) Blocked(box geom.AABB) bool {
 	return s.probe(box, math.Inf(1), Stance{}) && len(s.found) > 0
@@ -154,7 +174,7 @@ func (s *Space) Slide(box geom.AABB, d geom.Vec3, step float32, grounded bool, s
 		return d, true
 	}
 	way := sweep(box, d)
-	if !s.collect(way, box.Min.Y, st) {
+	if !s.collect(box, way, box.Min.Y, st) {
 		return geom.Vec3{}, false
 	}
 	s.fence(box, way)
@@ -171,7 +191,7 @@ func (s *Space) Slide(box geom.AABB, d geom.Vec3, step float32, grounded bool, s
 	if !landed {
 		area.Min.Y -= above
 	}
-	if !s.collect(area, box.Min.Y, st) {
+	if !s.collect(box, area, box.Min.Y, st) {
 		return geom.Vec3{}, false
 	}
 	s.fence(box, area)
@@ -221,6 +241,21 @@ func (s *Space) slide(box geom.AABB, d geom.Vec3) geom.Vec3 {
 		got.Z = s.alongZ(shift(box, geom.Vec3{X: got.X}), d.Z)
 	}
 	return got
+}
+
+// heldUp reports whether a being was in the way sideways when a box got no farther than got on the way d, along x, z or both.
+func (s *Space) heldUp(box geom.AABB, d, got geom.Vec3, x, z bool) bool {
+	beside := func(done, next geom.Vec3) bool {
+		at := sweep(shift(box, done), next)
+		return slices.ContainsFunc(s.found[:s.firm], func(b geom.AABB) bool { return collide(at, b) })
+	}
+	atX, atZ := geom.Vec3{X: got.X, Y: got.Y}, geom.Vec3{Y: got.Y, Z: got.Z}
+	if math.Abs(d.X) < math.Abs(d.Z) { // as in slide
+		atX = got
+	} else {
+		atZ = got
+	}
+	return x && beside(atX, geom.Vec3{X: math.Copysign(noticeable, d.X)}) || z && beside(atZ, geom.Vec3{Z: math.Copysign(noticeable, d.Z)})
 }
 
 func (s *Space) alongX(box geom.AABB, d float64) float64 {

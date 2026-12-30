@@ -13,6 +13,8 @@ import (
 type known struct {
 	player, item, orb, arrow registry.ID
 
+	firm, vessels entity.Kinds // those that stop everybody, and those that everybody stops
+
 	flags, air, pose                  entity.Slot
 	customName, nameShown             entity.Slot
 	silent, noGravity                 entity.Slot
