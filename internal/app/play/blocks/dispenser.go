@@ -16,6 +16,8 @@ const (
 	brushes        = "brush_armadillo"
 	shoots         = "shoot_projectile"
 	quietBottles   = 5023 // the last version of data in which a dispenser that fills a bottle, also out of a hive, only clicks
+	inserts        = "insert_into_container"
+	droppers       = "minecraft:dropper" // what droppers do with every item
 )
 
 func updateDispenser(l *level, p pos, s state, _ registry.ID, _ bool) {
@@ -82,19 +84,35 @@ func tickDropper(l *level, p pos, s state) {
 	if slot < 0 {
 		return
 	}
-	way := l.b.table.Facing(s)
-	at := block.Next(p, way)
-	if to, whose := l.reach(nil, at, block.Opposite(way)); len(to) > 0 {
-		next := l.emptyHopper(at)
-		if l.moveOne([]Port{{Inventory: d.Inventory, Index: slot}}, l.place(p, s), to, whose, false) {
-			l.pause(next)
-		}
+	how := l.b.env.Items.Behaviour(droppers)
+	if how == nil {
+		how = &insertsOrDrops
+	}
+	if len(how.Kinds) > 0 && how.Kinds[0] == inserts && l.insertInto(p, s, Port{Inventory: d.Inventory, Index: slot}) {
 		return
 	}
-	l.dispense(p, s, d, slot, func(item.Stack) *registry.Dispense { return &onlyDrops })
+	l.dispense(p, s, d, slot, func(item.Stack) *registry.Dispense { return how })
 }
 
-var onlyDrops = registry.Dispense{Kinds: []string{"drop_item"}}
+var (
+	onlyDrops      = registry.Dispense{Kinds: []string{"drop_item"}}
+	insertsOrDrops = registry.Dispense{Kinds: []string{inserts, "drop_item"}}
+)
+
+// insertInto moves an item into the container in front. It is false without one, and true when the item has no room there.
+func (l *level) insertInto(p pos, s state, from Port) bool {
+	way := l.b.table.Facing(s)
+	at := block.Next(p, way)
+	to, whose := l.reach(nil, at, block.Opposite(way))
+	if len(to) == 0 {
+		return false
+	}
+	next := l.emptyHopper(at)
+	if l.moveOne([]Port{from}, l.place(p, s), to, whose, false) {
+		l.pause(next)
+	}
+	return true
+}
 
 // dispense uses one item of a slot. how tells what the version does with an item.
 func (l *level) dispense(p pos, s state, d *Storage, slot int, how func(item.Stack) *registry.Dispense) {
@@ -114,7 +132,9 @@ func (l *level) dispense(p pos, s state, d *Storage, slot int, how func(item.Sta
 	d.Inventory.Take(slot, 1) // before others hear of its use, because they may break the block
 	used.stack, used.info = given, how(given)
 	works := false
-	for _, kind := range used.info.Kinds {
+	all := used.info
+	for i, kind := range all.Kinds {
+		used.info = all.Step(i)
 		do, ok := dispensers[kind]
 		if !ok {
 			do = (*dispensing).byBeing
@@ -178,6 +198,14 @@ func (d *dispensing) older() bool {
 // launch lets everybody hear and see that something flies away.
 func (d *dispensing) launch() {
 	b, id := d.l.b, d.info.Sound
+	at, to := block.Middle(d.at), block.Toward(d.way)
+	at = geom.Vec3{X: at.X + to.X/2, Y: at.Y + to.Y/2, Z: at.Z + to.Z/2}
+	if d.info.Heard != nil {
+		volume, pitch := d.info.Heard(b.rand)
+		d.l.hear(at, id, d.info.SoundName, d.info.SoundRange, volume, pitch, 0)
+		d.smoke()
+		return
+	}
 	name := b.data.Reg["minecraft:sound_event"].Key(id)
 	event, volume, pitch := launched, float32(1), float32(1.2)
 	switch name {
@@ -193,8 +221,7 @@ func (d *dispensing) launch() {
 	if d.older() {
 		d.l.happen(d.at, event, 0, 0)
 	} else {
-		at, to := block.Middle(d.at), block.Toward(d.way)
-		d.l.soundAt(geom.Vec3{X: at.X + to.X/2, Y: at.Y + to.Y/2, Z: at.Z + to.Z/2}, id, volume, pitch, 0)
+		d.l.soundAt(at, id, volume, pitch, 0)
 	}
 	d.smoke()
 }
@@ -213,8 +240,20 @@ var dispensers = map[string]func(*dispensing) bool{
 	"transform_block":       (*dispensing).transform,
 	"shear":                 (*dispensing).shear,
 	"convert_to_mud":        (*dispensing).moisten,
+	inserts:                 (*dispensing).insert,
 
 	"spawn_golem_from_carved_pumpkin": (*dispensing).crown,
+}
+
+// insert puts the item into the container in front, without a sound.
+func (d *dispensing) insert() bool {
+	hand := d.l.b.env.Goods.Inventory(1)
+	hand.Put(0, d.stack)
+	if !d.l.insertInto(d.at, d.state, Port{Inventory: hand}) {
+		return false
+	}
+	d.stack = hand.Get(0)
+	return true
 }
 
 // shear takes the combs out of a hive, or the wool and the like off a being.
@@ -247,14 +286,11 @@ func (d *dispensing) moisten() bool {
 func (d *dispensing) crown() bool {
 	l, at := d.l, d.front()
 	g, ok := l.torsoAt(at)
-	id := l.b.blockOf(d.stack)
-	if !ok || id <= 0 || !l.air(at) || l.b.entityNamed(g.kind) == registry.None {
+	head := l.b.known.carved
+	if !ok || head == block.Air || !l.air(at) || l.b.entityNamed(g.kind) == registry.None || !l.set(at, head, notify) {
 		return false
 	}
-	if !l.set(at, l.b.kinds[id].base, notify) {
-		return false
-	}
-	l.noiseAt(noise.BlockPlace, at, nil, l.b.kinds[id].base)
+	l.noiseAt(noise.BlockPlace, at, nil, head)
 	d.spend(item.Stack{})
 	d.sound(true)
 	return true
@@ -413,12 +449,11 @@ func (d *dispensing) ignite() bool {
 	default:
 		ok = d.wasteful()
 	}
-	if ok {
-		d.stack = l.b.env.Items.Worn(d.stack, l.b.env.Items.Wear(d.stack, 1))
-		d.struck()
-	} else {
-		d.sound(false)
+	if !ok {
+		return false
 	}
+	d.stack = l.b.env.Items.Worn(d.stack, l.b.env.Items.Wear(d.stack, 1))
+	d.struck()
 	return true
 }
 
@@ -439,42 +474,64 @@ func (d *dispensing) growPlant() bool {
 		d.l.happen(at, "PARTICLES_AND_SOUND_PLANT_GROWTH", 15, 0)
 		ok = true
 	}
-	if ok {
-		d.spend(item.Stack{})
+	if !ok {
+		return false
 	}
-	d.sound(ok)
+	d.spend(item.Stack{})
+	d.sound(true)
 	return true
 }
 
 func (d *dispensing) spawnTnt() bool {
-	ok := d.l.prime(d.front(), nil, primeFuse)
-	if ok {
-		d.spend(item.Stack{})
+	if !d.l.prime(d.front(), nil, primeFuse) {
+		return false
 	}
-	d.sound(ok)
+	d.spend(item.Stack{})
+	d.sound(true)
 	return true
+}
+
+// steep is how a dispenser looks at the place of a block: down, and along its way.
+const steep = 60
+
+// placing makes a dispenser choose the state of a block like a player who looks along its way. One that points up or down looks north.
+func (d *dispensing) placing(at pos) *placing {
+	c := &placing{at: at, side: geom.Up, cursor: geom.Vec3{X: 0.5, Y: 0.5, Z: 0.5}, look: geom.Rot{Yaw: 180, Pitch: steep}, stack: d.stack, replacing: true}
+	if d.l.air(block.Next(at, geom.Down)) {
+		c.side = d.way
+	}
+	if block.Horizontal(d.way) {
+		c.look.Yaw = yawOf(d.way)
+	} else if id := d.l.b.blockOf(d.stack); d.l.b.table.Has(d.l.b.table.Default(id), block.Rotation) {
+		c.look.Yaw = -90
+	}
+	return c
 }
 
 func (d *dispensing) placeBlock() bool {
 	l := d.l
 	at := d.front()
-	id := l.b.data.Items[d.stack.Item].Block
-	side := geom.Up
-	if l.air(block.Next(at, geom.Down)) {
-		side = d.way
+	c := d.placing(at)
+	if l.b.blockOf(d.stack) <= 0 || !l.givesWay(at, c) {
+		return false
 	}
-	c := &placing{at: at, side: side, stack: d.stack}
-	ok := id > 0 && l.givesWay(at, c)
-	if ok {
-		s := l.b.table.Turn(l.soaked(at, l.b.kinds[id].base), side)
-		if ok = l.free(at, s) && l.set(at, s, notify); ok {
-			l.imprint(at, d.stack, nil)
-			l.ownSound(at, s, placeSound, 0)
-			l.noiseAt(noise.BlockPlace, at, nil, s)
-			d.spend(item.Stack{})
+	s, ok := l.choose(c, d.stack.Item)
+	if !ok || s == block.Air {
+		return false
+	}
+	if s = l.b.marked(s, d.stack); !l.free(at, s) || !l.set(at, s, notify) {
+		return false
+	}
+	if now := l.get(at); l.kind(now) == l.kind(s) {
+		l.imprint(at, d.stack, nil)
+		if k := l.kind(now); k.followed != nil {
+			k.followed(l, at, now, c)
 		}
 	}
-	d.sound(ok)
+	l.ownSound(at, s, placeSound, 0)
+	l.noiseAt(noise.BlockPlace, at, nil, s)
+	d.spend(item.Stack{})
+	d.sound(true)
 	return true
 }
 
@@ -497,38 +554,25 @@ func (d *dispensing) chargeAnchor() bool {
 }
 
 func (d *dispensing) transform() bool {
-	l, at := d.l, d.front()
-	s := l.get(at)
-	tool := l.b.env.Items.Transformer(d.stack)
-	for i := range l.b.data.Transforms {
-		t := &l.b.data.Transforms[i]
-		to, ok := t.Change(l.b.table.Block(s))
-		if t.Tool != tool || tool == "" || !ok {
-			continue
-		}
-		next := to.To
-		if to.KeepProperties {
-			next = l.b.table.Copy(s, next)
-		}
-		l.set(at, next, notify)
-		if !d.older() {
-			l.noiseAt(noise.BlockChange, at, nil, next)
-		}
-		sound := t.Sound
-		if sound == registry.None && t.LevelEvent.Number != 0 && t.LevelEvent == l.b.data.LevelEvents["PARTICLES_WAX_ON"] {
-			sound = l.b.sounds.Wax // the event is silent since 26.3
-		}
-		l.sound(at, sound, 1, 1, 0)
-		if t.LevelEvent.Number != 0 {
-			l.showEvent(at, t.LevelEvent, 0, 0)
-		}
-		if l.b.env.Items.StackSize(d.stack) == 1 {
-			d.stack = l.b.env.Items.Worn(d.stack, l.b.env.Items.Wear(d.stack, t.Damage))
-		} else if t.ConsumesItem {
-			d.spend(item.Stack{})
-		}
-		d.sound(true)
-		return true
+	l, at, items := d.l, d.front(), d.l.b.env.Items
+	name := string(d.info.Transformer)
+	if name == "" {
+		name = items.Transformer(d.stack)
 	}
-	return false
+	side := block.Opposite(d.way)
+	t, next := l.chosen(l.b.changes(name), at, side)
+	if t == nil {
+		return false
+	}
+	l.turnInto(at, next, t, d.stack, side, nil)
+	if !d.older() {
+		l.noiseAt(noise.BlockChange, at, nil, next)
+	}
+	if items.StackSize(d.stack) == 1 {
+		d.stack = items.Worn(d.stack, items.Wear(d.stack, t.Damage))
+	} else if t.ConsumesItem {
+		d.spend(item.Stack{})
+	}
+	d.sound(true)
+	return true
 }

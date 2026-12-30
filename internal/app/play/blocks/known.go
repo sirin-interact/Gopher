@@ -28,6 +28,7 @@ type known struct {
 	flint, fireCharge, boneMeal, eye, shears, potion, glowstone, ink, glowInk registry.ID
 	bucket, waterBucket, lavaBucket, snowBucket, bottle, honeyBottle          registry.ID
 	magicBook                                                                 registry.ID
+	honeycomb, compass, chart                                                 registry.ID
 
 	falling, primed, omen, player, trident registry.ID
 	monsters                               []bool      // by type, those that conduits fight
@@ -105,6 +106,7 @@ func (b *Blocks) findKnown() error {
 		"flint_and_steel": &k.flint, "ink_sac": &k.ink, "glow_ink_sac": &k.glowInk, "fire_charge": &k.fireCharge, "bone_meal": &k.boneMeal, "ender_eye": &k.eye, "bucket": &k.bucket,
 		"water_bucket": &k.waterBucket, "lava_bucket": &k.lavaBucket, "powder_snow_bucket": &k.snowBucket, "glass_bottle": &k.bottle,
 		"honey_bottle": &k.honeyBottle, "enchanted_book": &k.magicBook, "glowstone": &k.glowstone, "shears": &k.shears, "potion": &k.potion,
+		"honeycomb": &k.honeycomb, "compass": &k.compass, "filled_map": &k.chart,
 	} {
 		*at = b.data.ID("minecraft:item", key.MC(name))
 	}

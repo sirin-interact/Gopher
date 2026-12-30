@@ -160,20 +160,32 @@ func (l *level) apply(at pos, c *Click) result {
 		return passed
 	}
 	id := c.Stack.Item
-	if tool := b.env.Items.Transformer(c.Stack); tool != "" {
-		if r := l.transform(at, c, tool); r != passed {
+	if s := l.get(at); l.kind(s).is(campfire) && b.table.Is(s, block.Lit) && b.isTool(id, "shovels") {
+		return l.smother(at, s, c)
+	}
+	if b.isTool(id, "axes") {
+		if r := l.reviveStatue(at, c); r != passed {
 			return r
 		}
-		if tool == "axe" {
-			if r := l.reviveStatue(at, c); r != passed {
-				return r
-			}
+	}
+	if id == k.shears && b.data.Version.Protocol >= shearsFirst {
+		if r := l.trim(at, c); r != passed {
+			return r
 		}
-		if tool == "shovel" {
-			if s := l.get(at); l.kind(s).is(campfire) && b.table.Is(s, block.Lit) {
-				return l.smother(at, s, c)
-			}
+	}
+	list := l.tooled(at, c.Stack)
+	if id == k.snowBucket || b.data.Items[id].Block > 0 {
+		r := l.build(at, c)
+		if r == passed {
+			r = l.transform(at, c, list)
 		}
+		if r == passed {
+			return refused
+		}
+		return r
+	}
+	if r := l.transform(at, c, list); r != passed {
+		return r
 	}
 	switch id {
 	case k.shears:
@@ -189,13 +201,6 @@ func (l *level) apply(at pos, c *Click) result {
 		return l.kindle(at, c)
 	case k.eye:
 		return l.fillFrame(at, c)
-	case k.snowBucket:
-		if r := l.build(at, c); r != passed {
-			return r
-		}
-	}
-	if b.data.Items[id].Block > 0 {
-		return l.build(at, c)
 	}
 	return passed
 }
@@ -210,7 +215,7 @@ func (l *level) trim(at pos, c *Click) result {
 	if !c.By.Allowed(at, next) {
 		return refused
 	}
-	l.sound(at, l.b.sounds.VineCrop, 1, 1, 0)
+	l.sound(at, l.b.sounds.VineCrop, 1, 1, c.By.Body().ID)
 	l.set(at, next, notify)
 	l.wearOut(c, 1)
 	return done
@@ -373,30 +378,33 @@ func (b *Blocks) isItemOf(stack item.Stack, s state) bool {
 	return !empty(stack) && b.data.Blocks[b.table.Block(s)].Item == stack.Item
 }
 
-// build puts the block of the item in the hand beside the clicked one, or in its place.
+// build puts the block of the item in the hand beside the clicked one, or in its place. It has passed when there is no room for it.
 func (l *level) build(at pos, c *Click) result {
 	p := c.By
 	w := &placing{at: at, side: c.Side, cursor: c.Cursor, look: p.Body().Body.Rot, by: p, stack: c.Stack, replacing: true, sneaking: p.Sneaking()}
 	if clicked := l.get(at); l.kind(clicked).is(scaffold) && l.b.isItemOf(c.Stack, clicked) {
 		if !l.extend(w) {
-			return refused
+			return passed
 		}
 	} else if !l.givesWay(at, w) {
 		w.at, w.replacing = block.Next(at, c.Side), false
 		if !l.givesWay(w.at, w) {
-			return refused
+			return passed
 		}
 	}
 	s, ok := l.choose(w, c.Stack.Item)
 	if s == block.Air {
-		return refused
+		return passed
 	}
 	if s = l.b.marked(s, c.Stack); !p.Allowed(w.at, s) {
 		return refused
 	}
-	old := l.get(w.at)
-	if !l.b.env.Listener.Fitting(p, l.place(w.at, s), c.Off, ok && l.free(w.at, s)) || l.get(w.at) != old {
+	old, fits := l.get(w.at), ok && l.free(w.at, s)
+	switch may := l.b.env.Listener.Fitting(p, l.place(w.at, s), c.Off, fits); {
+	case l.get(w.at) != old || !may && fits:
 		return refused
+	case !may:
+		return passed
 	}
 	if !l.announcePlacing(w, s, old, at, c.Off) || s == old {
 		return refused
@@ -468,68 +476,6 @@ func (l *level) announcePlacing(w *placing, s, old state, against pos, off bool)
 	}
 	l.world.Set(w.at, old)
 	return allowed
-}
-
-// transform strips, tills, flattens, scrapes and waxes, as the version says.
-func (l *level) transform(at pos, c *Click, tool string) result {
-	b := l.b
-	s := l.get(at)
-	for i := range b.data.Transforms {
-		t := &b.data.Transforms[i]
-		if t.Tool != tool {
-			continue
-		}
-		to, ok := t.Change(b.table.Block(s))
-		if !ok {
-			continue
-		}
-		if t.ForbiddenFaces>>c.Side&1 != 0 || to.NeedsAirAbove && !l.air(block.Next(at, geom.Up)) {
-			return passed
-		}
-		next := to.To
-		if to.KeepProperties {
-			next = b.table.Copy(s, next)
-		}
-		if !c.By.Allowed(at, next) || !b.env.Listener.Touching(c.By.Body(), l.place(at, s), next) || l.get(at) != s {
-			return refused
-		}
-		wears := l.b.env.Items.StackSize(c.Stack) == 1
-		if !wears && t.ConsumesItem && !l.spend(c) {
-			return refused
-		}
-		how := change(0)
-		if t.UpdateNeighbors {
-			how = notify
-		}
-		if l.kind(s).is(chest) && t.BothHalves {
-			l.transformHalf(at, s, next, how)
-		}
-		l.set(at, next, how)
-		l.sound(at, t.Sound, 1, 1, c.By.Body().ID)
-		if t.LevelEvent.Number != 0 {
-			l.showEvent(at, t.LevelEvent, 0, 0)
-		}
-		if t.Loot != "" {
-			to := block.Next(at, c.Side)
-			l.scatter(to, l.rolled(to, t.Loot, c.Stack, s))
-		}
-		if wears {
-			l.wearOut(c, t.Damage)
-		}
-		return done
-	}
-	return passed
-}
-
-func (l *level) transformHalf(at pos, s, to state, how change) {
-	t := l.b.table
-	if t.Get(s, block.Type) == block.ChestSingle {
-		return
-	}
-	half := block.Next(at, l.joinedAt(s))
-	if other := l.get(half); l.sameChest(s, other) {
-		l.set(half, t.Copy(other, to), how|rigid)
-	}
 }
 
 // attack lets a block react to a player who starts to dig it.

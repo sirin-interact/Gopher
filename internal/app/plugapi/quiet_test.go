@@ -343,6 +343,7 @@ func TestOpsAllocateOnlyTheirAnswer(t *testing.T) {
 			"entity.loc":           {0, func() { _, _ = core.EntityLoc(c.id) }},
 			"entity.getNumber":     {0, func() { _, _ = core.EntityGetNumber(c.id, uint16(NumHealth)) }},
 			"server.playerNumbers": {1, func() { _, _ = core.ServerPlayerNumbers(ids) }},
+			"server.playerPlaces":  {1, func() { _, _ = core.ServerPlayerPlaces(ids) }},
 			"entity.setFlags":      {0, func() { _ = core.EntitySetFlags(cow, 1<<FlagSilent, 0) }},
 			"entity.velocity":      {0, func() { _ = core.EntityVelocity(cow, geom.Vec3{}) }},
 			"player.invItem":       {0, func() { _, _ = core.PlayerInvItem(c.id, 0) }},

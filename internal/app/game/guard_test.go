@@ -79,6 +79,33 @@ func TestSpawnProtection(t *testing.T) {
 	}
 }
 
+func TestSignsNearTheSpawn(t *testing.T) {
+	eachRealVersion(t, func(t *testing.T, r *rig, _ *host) {
+		alice := r.join("Alice")
+		r.join("Bob")
+		r.must("setworldspawn 8 4 8")
+		r.must("op Bob")
+		r.must("tp Alice 10.5 4 8.5")
+		alice.confirm()
+		sign, chest := geom.BlockPos{X: 9, Y: 4, Z: 8}, geom.BlockPos{X: 9, Y: 4, Z: 9}
+		r.must("setblock 9 4 8 minecraft:oak_sign")
+		r.must("setblock 9 4 9 minecraft:chest")
+		who := alice.person()
+		r.do(func() {
+			r.opt.SpawnProtection = 3
+			for _, open := range []bool{false, true} {
+				r.main().settings.OpenSigns = open
+				if closed := r.untouchable(who, &in.UseOn{Pos: sign, Face: geom.Up}); closed == open {
+					t.Errorf("the owner opens signs: %v, and Alice may not touch one: %v", open, closed)
+				}
+				if !r.untouchable(who, &in.UseOn{Pos: chest, Face: geom.Up}) {
+					t.Error("Alice may touch a chest near the spawn")
+				}
+			}
+		})
+	})
+}
+
 func TestSpawnProtectionOfOtherWorlds(t *testing.T) {
 	r, _ := startWithAtlas(t)
 	r.do(func() { r.opt.SpawnProtection = 16 })

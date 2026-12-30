@@ -225,7 +225,7 @@ func addComponents(t *Table) {
 	t.Component(775, "additional_trade_cost", Transient(VarInt))
 	t.Component(777, "block_transformer", ID("minecraft:block_transformer"))
 	t.Component(777, "villager_food", Record(Req("nutrition", VarInt)))
-	t.Component(779, "dispense_behavior", NBT(ID("minecraft:dispense_behavior")))
+	t.Component(779, "dispense_behavior", NBT(behaviour))
 	t.Component(774, "stored_enchantments", enchantmentLevels)
 	t.Component(775, "dye", dyes)
 	t.Component(774, "dyed_color", Color)
@@ -440,6 +440,16 @@ func filterable(s Shape) Shape {
 		},
 		full.Read,
 	}
+}
+
+// behaviour checks what a dispenser does with an item: a name, or a list that is written out.
+var behaviour = Shape{
+	func(e *Encoder, v any) {
+		if _, written := v.(*nbt.List); !written {
+			ID("minecraft:dispense_behavior").Write(e, v)
+		}
+	},
+	ID("minecraft:dispense_behavior").Read,
 }
 
 // resolvable is a constant or the name of a number provider.

@@ -9,6 +9,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
@@ -120,6 +121,62 @@ func TestDispensersPlaces(t *testing.T) {
 			if !ok || math.Abs(got.X-c.want.X)+math.Abs(got.Y-c.want.Y)+math.Abs(got.Z-c.want.Z) > 1e-6 {
 				t.Errorf("%s with %s to the side %v: %v, at %v, want %v", c.item, c.state, c.way, ok, got, c.want)
 			}
+		}
+	})
+}
+
+// Since 26.4 the component tells the kind, on any item. Before that only the item does.
+func TestDispensersMakeVehiclesOfAnyItem(t *testing.T) {
+	everyVersion(t, func(t *testing.T, b *lab) {
+		told := b.data.Version.Protocol >= toldKinds
+		of := func(name, id string) item.Stack {
+			return b.env.Items.With(b.stack(name, 1), b.data.ID(components, "minecraft:entity_data"), nbt.NewCompound().Put("id", id))
+		}
+		b.blocks.Put(0, 63, 1, "water")
+		_, ok := b.dispense("place_boat", of("stick", "minecraft:oak_boat"))
+		if boats := len(b.of("oak_boat")); ok != told || (boats == 1) != told {
+			t.Errorf("a stick makes %d boats: %v", boats, ok)
+		}
+		if _, ok := b.dispense("place_boat", of("stick", "minecraft:cow")); ok {
+			t.Error("a stick makes a boat that is a cow")
+		}
+		bare := b.stack("oak_boat", 1)
+		bare.Patch = &item.Patch{Removed: []registry.ID{b.data.ID(components, "minecraft:entity_data")}}
+		if _, ok := b.dispense("place_boat", bare); ok == told {
+			t.Errorf("a boat without the component makes one: %v", ok)
+		}
+		b.blocks.Put(0, 64, 1, "rail[shape=east_west]")
+		_, ok = b.dispense("place_minecart", of("stick", "minecraft:chest_minecart"))
+		if carts := len(b.of("chest_minecart")); ok != told || (carts == 1) != told {
+			t.Errorf("a stick makes %d minecarts: %v", carts, ok)
+		}
+	})
+}
+
+func TestShotsLeaveDispensersWhereTheyShould(t *testing.T) {
+	b := newMeadow(t, nil)
+	for way, want := range map[geom.Face]geom.Vec3{geom.South: {X: 0.75, Y: 64.6, Z: 1.4}, geom.Up: {X: 0.75, Y: 65.3, Z: 0.7}} {
+		how := &registry.Dispense{Scale: 0.7, OffsetX: 0.25, OffsetY: 0.1, OffsetZ: 0.2}
+		before := len(b.of("snowball"))
+		if _, ok := b.Dispense("shoot_projectile", Dispenser{Level: b.level, At: geom.BlockPos{Y: 64}, Way: way, Item: b.stack("snowball", 1), How: how}); !ok {
+			t.Fatal("nothing is shot")
+		}
+		balls := b.of("snowball")
+		if at := balls[before].Body.Pos; math.Abs(at.X-want.X)+math.Abs(at.Y-want.Y)+math.Abs(at.Z-want.Z) > 1e-6 {
+			t.Errorf("a shot to the side %v starts at %v, want %v", way, at, want)
+		}
+	}
+}
+
+// A behaviour of a file tells the force of each of its steps.
+func TestWhatFallsHasTheForceOfItsStep(t *testing.T) {
+	everyVersion(t, func(t *testing.T, b *lab) {
+		how := &registry.Dispense{Kinds: []string{"grow_plant", "shoot_projectile"}, Steps: []registry.Dispense{{}, {Power: 2.5}}}
+		from := b.HangItem(b.level, geom.Vec3{X: 0.5, Y: 90, Z: 0.5}, b.stack("arrow", 1), 5)
+		equal(t, "it goes", b.LetGo(from, func(item.Stack) *registry.Dispense { return how }), true)
+		arrows := b.of("arrow")
+		if len(arrows) != 1 || math.Abs(arrows[0].Body.Vel.Y+2.5) > 1e-6 {
+			t.Errorf("%d arrows, want one that falls with 2.5", len(arrows))
 		}
 	})
 }

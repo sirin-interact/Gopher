@@ -260,6 +260,16 @@ public final class Core {
         return ans.list(PlayerNumbers::read);
     }
 
+    /** Op 129, sync, pure. */
+    public List<Loc> serverPlayerPlaces(int[] ids) {
+        Stack.check(129);
+        Port port = link.port(Link.SYNC);
+        Out req = port.out;
+        req.ints(ids);
+        In ans = port.ask(129);
+        return ans.list(Loc::read);
+    }
+
     /** Op 200, main, loads. */
     public int blockSet(int w, int pX, int pY, int pZ, int s, boolean physics) {
         Stack.check(200);

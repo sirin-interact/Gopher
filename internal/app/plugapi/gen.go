@@ -1363,6 +1363,7 @@ type Core interface {
 	InvAll(i int32) ([]item.Stack, error)                                                                                        // op 126, sync, pure
 	InvInfo(i int32) (InvInfo, error)                                                                                            // op 127, sync, pure
 	ServerPlayerNumbers(ids []int32) ([]PlayerNumbers, error)                                                                    // op 128, sync, pure
+	ServerPlayerPlaces(ids []int32) ([]Loc, error)                                                                               // op 129, sync, pure
 	BlockSet(w int32, p geom.BlockPos, s registry.State, physics bool) (uint32, error)                                           // op 200, main, loads
 	BlockSetMany(w int32, list []BlockSet, physics bool) (int32, error)                                                          // op 201, main, loads
 	BlockSetEntity(w int32, p geom.BlockPos, data any) error                                                                     // op 202, main, loads
@@ -1699,6 +1700,7 @@ func (Unsupported) InvInfo(int32) (ret InvInfo, err error)          { return ret
 func (Unsupported) ServerPlayerNumbers([]int32) (ret []PlayerNumbers, err error) {
 	return ret, ErrUnsupported
 }
+func (Unsupported) ServerPlayerPlaces([]int32) (ret []Loc, err error) { return ret, ErrUnsupported }
 func (Unsupported) BlockSet(int32, geom.BlockPos, registry.State, bool) (ret uint32, err error) {
 	return ret, ErrUnsupported
 }
