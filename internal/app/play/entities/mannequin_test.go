@@ -196,6 +196,43 @@ func TestImmovableMannequins(t *testing.T) {
 	})
 }
 
+func TestCrowdsDoNotSpeedUpImmovableMannequins(t *testing.T) {
+	everyVersion(t, func(t *testing.T, b *lab) {
+		at, way := geom.Vec3{X: 0.5, Y: 70, Z: 0.5}, geom.Vec3{X: 0.4, Y: 0.1}
+		e, _ := b.mannequin(t, at, "immovable", int8(1), "Motion", doubles(way))
+		b.mannequin(t, geom.Vec3{X: 0.6, Y: 70, Z: 0.5}, "immovable", int8(1))
+		b.pass(100)
+		equal(t, "speed next to another one", e.Body.Vel, way)
+	})
+}
+
+// lifeline gives those who die a new state while plugins hear of it.
+type lifeline struct {
+	Quiet
+	b *lab
+}
+
+func (x *lifeline) Dying(e *entity.Entity, _ *Death) bool {
+	if err := x.b.Rewrite(e, x.b.Save(e).Put("Health", float32(12))); err != nil {
+		x.b.t.Error(err)
+	}
+	return true
+}
+
+func TestPluginsReviveMannequins(t *testing.T) {
+	everyVersion(t, func(t *testing.T, b *lab) {
+		b.blocks.Fill(-30, 60, -30, 30, 63, 30, "stone")
+		b.env.Listener = &lifeline{b: b}
+		e, _ := b.mannequin(t, geom.Vec3{X: 0.5, Y: 64, Z: 0.5})
+		b.pass(1)
+		b.Hurt(e, b.Damage(inFire), 100)
+		equal(t, "pose of a revived one", e.Body.Pose, b.known.standing)
+		b.pass(30)
+		equal(t, "it lives", alive(e), true)
+		equal(t, "health of a revived one", LivingOf(e).Health, 12)
+	})
+}
+
 func TestWhatHitsMannequins(t *testing.T) {
 	everyVersion(t, func(t *testing.T, b *lab) {
 		b.blocks.Fill(-30, 60, -30, 30, 63, 30, "stone")
@@ -339,6 +376,23 @@ func TestShotsAreHeardOnce(t *testing.T) {
 		shots("summoned", 1)
 		b.load(t, "snowball", at, "HasBeenShot", int8(1))
 		shots("loaded", 0)
+	})
+}
+
+// TestWorkersDoNotTellOfShots: sculk and plugins hear them, which only the goroutine of the tick may do.
+func TestWorkersDoNotTellOfShots(t *testing.T) {
+	everyVersion(t, func(t *testing.T, b *lab) {
+		feels := &bobberFeels{asks: registry.None}
+		b.SetFeeling(feels)
+		e := b.load(t, "snowball", geom.Vec3{X: 0.5, Y: 90, Z: 0.5})
+		e.Next = e.Body
+		in := moved(e)
+		equal(t, "a worker moves a new shot", b.applyMove(nil, b.level, &in), false)
+		equal(t, "noises of a worker", len(feels.noises), 0)
+		b.commitMove(nil, b.level, &in)
+		equal(t, "noises of the tick", len(feels.noises), 1)
+		equal(t, "a worker moves it later", b.applyMove(nil, b.level, &in), true)
+		equal(t, "noises afterwards", len(feels.noises), 1)
 	})
 }
 

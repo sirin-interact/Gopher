@@ -361,7 +361,7 @@ func (s *Entities) perish(e *entity.Entity, l *Living, p *Player, src Source) {
 	l.leaving = true
 	dies := s.env.Listener.Dying(e, &d)
 	l.leaving = false
-	if now, ok := e.Logic.(*Mob); ok {
+	if now := bodyOf(e); now != nil {
 		m, l = now, &now.Living // a plugin may have rewritten it
 	}
 	if !dies {

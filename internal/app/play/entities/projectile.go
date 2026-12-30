@@ -456,9 +456,6 @@ func hittable(e *entity.Entity) bool {
 }
 
 func (x *Projectile) settle(s *Entities, e *entity.Entity) {
-	if !x.told {
-		s.tellShot(e, x, s.shooterOf(e, x))
-	}
 	s.flame(e, x.Fire > 0 || x.flight.burns)
 	if x.flight.arrow {
 		e.SetFlag(s.known.arrowFlags, arrowCrit, x.Crit)

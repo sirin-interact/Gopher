@@ -207,9 +207,9 @@ func (t *thought) stands() {
 	if t.m.grip = f.grip; f.noticed {
 		t.plan(deed{do: feelsBlocks})
 	}
-	t.b.Vel = speed
 	t.bear(&f)
 	t.crowd()
+	t.b.Vel = speed // or the shoves of a crowd would add up until it may move again
 }
 
 // thuds is the sound of a fall that hurts.

@@ -115,6 +115,9 @@ func moved(e *entity.Entity) tick.Intent {
 
 func (s *Entities) applyMove(_ *tick.Tick, l *tick.Level, in *tick.Intent) bool {
 	e := l.Ents.ByID(in.Entity)
+	if x := missileOf(e); x != nil && !x.told { // whoever hears it is not for workers
+		return false
+	}
 	if s.hears&(Moves|Breaths|Hops) != 0 || entity.ChunkAt(e.Body.Pos) != entity.ChunkAt(e.Next.Pos) {
 		return false
 	}
@@ -124,6 +127,11 @@ func (s *Entities) applyMove(_ *tick.Tick, l *tick.Level, in *tick.Intent) bool 
 
 func (s *Entities) commitMove(_ *tick.Tick, l *tick.Level, in *tick.Intent) {
 	e := l.Ents.ByID(in.Entity)
+	if x := missileOf(e); x != nil && !x.told {
+		if s.tellShot(e, x, s.shooterOf(e, x)); !alive(e) || s.Level(e) != l {
+			return
+		}
+	}
 	if s.hears&Breaths != 0 {
 		if m := bodyOf(e); m != nil && m.Air != m.inhaled {
 			air := m.Air
