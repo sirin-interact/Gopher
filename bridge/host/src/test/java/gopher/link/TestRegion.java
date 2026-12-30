@@ -20,6 +20,10 @@ public final class TestRegion {
         playerValue(region, Layout.OFF_LATENCIES, id, millis);
     }
 
+    public static void roster(Region region, long revision) {
+        Region.LONGS.setVolatile(region.memory, (long) Layout.OFF_ROSTER, revision);
+    }
+
     public static void playerWorld(Region region, int id, int world) {
         playerValue(region, Layout.OFF_PLAYER_WORLDS, id, world);
     }
