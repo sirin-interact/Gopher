@@ -147,7 +147,14 @@ type Window struct {
 		props   properties
 		revs    uint64
 		pending bool // look at every slot again
+		sent    sent
 	}
+}
+
+// sent is what a window told the client of its own accord, and what the client ignored if it had closed the window by then.
+type sent struct {
+	places [inventory.PlayerSize]bool
+	cursor bool
 }
 
 // properties are the numbers a client shows in a window, such as the progress of a furnace.
@@ -300,6 +307,13 @@ func (w *Window) nextState() int32 {
 	return w.state
 }
 
+// tells notes that the client is told about a slot, unless it knows already.
+func (w *Window) tells(slot int) {
+	if v := &w.Slots[slot]; v.Inv != nil && v.Inv == w.Player {
+		w.seen.sent.places[v.Index] = true
+	}
+}
+
 func (w *Window) matches(have item.Stack, c *in.Claim) bool {
 	return w.hashes.Matches(have, c.Item, c.Count, c.Added, c.Removed)
 }
@@ -324,12 +338,13 @@ func (w *Window) sync(send func(out.Message)) {
 		for i := range w.Slots {
 			if have := w.Slots[i].Get(); w.seen.wrong[i] || !item.Equal(have, w.seen.slots[i]) {
 				w.seen.slots[i], w.seen.wrong[i] = have, false
+				w.tells(i)
 				send(&out.Slot{Container: w.id, State: w.nextState(), Slot: int16(i), Item: have})
 			}
 		}
 	}
 	if w.seen.cursor || !item.Equal(w.Carried, w.seen.carried) {
-		w.seen.carried, w.seen.cursor = w.Carried, false
+		w.seen.carried, w.seen.cursor, w.seen.sent.cursor = w.Carried, false, true
 		send(&out.CursorItem{Item: w.Carried})
 	}
 	w.syncProps(send, false)
@@ -339,7 +354,9 @@ func (w *Window) sync(send func(out.Message)) {
 func (w *Window) resend(send func(out.Message)) {
 	items := make([]item.Stack, len(w.Slots))
 	for i := range items {
-		items[i] = w.Slots[i].Get()
+		if items[i] = w.Slots[i].Get(); w.seen.wrong[i] || !item.Equal(items[i], w.seen.slots[i]) {
+			w.tells(i)
+		}
 	}
 	copy(w.seen.slots, items)
 	clear(w.seen.wrong)
@@ -373,4 +390,14 @@ func (w *Window) learn(from *Window) {
 	w.seen.pending = true
 	// The client may still show what was on the cursor when the other window opened.
 	w.seen.cursor = !w.seen.carried.Empty()
+}
+
+// repeat makes the next sync tell the client again what it did not listen to.
+func (w *Window) repeat(missed *sent) {
+	for place, at := range w.places {
+		if at != notInWindow && missed.places[place] {
+			w.seen.wrong[at], w.seen.pending = true, true
+		}
+	}
+	w.seen.cursor = w.seen.cursor || missed.cursor
 }

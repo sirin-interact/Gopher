@@ -164,6 +164,7 @@ type tester struct {
 	station map[int]item.Stack
 	cursor  item.Stack
 	state   int32
+	away    bool // the client has closed the window, and the server has not heard of it yet
 	props   map[int16]int16
 	menu    registry.ID
 	sent    []out.Message
@@ -192,8 +193,12 @@ func (p *tester) SetEnchantSeed(n int32) { p.seed = n }
 
 func (p *tester) Send(m out.Message) {
 	p.sent = append(p.sent, m)
+	if p.ignores(m) {
+		return
+	}
 	switch m := m.(type) {
 	case *out.OpenScreen:
+		p.away = false
 		p.station, p.props, p.menu, p.cursor = map[int]item.Stack{}, map[int16]int16{}, m.Menu, item.Stack{}
 	case *out.CloseScreen:
 		p.closeClient()
@@ -217,6 +222,22 @@ func (p *tester) Send(m out.Message) {
 		p.expectWindow(m.Container)
 		p.props[m.Prop] = m.Value
 	}
+}
+
+// ignores tells which messages about a window do nothing at a client that has closed it.
+func (p *tester) ignores(m out.Message) bool {
+	if !p.away {
+		return false
+	}
+	switch m := m.(type) {
+	case *out.Contents:
+		return m.Container != 0
+	case *out.Slot:
+		return m.Container != 0
+	case *out.ContainerProperty:
+		return m.Container != 0
+	}
+	return false
 }
 
 func (p *tester) expectWindow(id int32) {
@@ -362,10 +383,19 @@ func newTest(t testing.TB) *tester {
 // leave closes the window on the client.
 func (p *tester) leave() {
 	p.t.Helper()
+	p.leaveDuring(func() {})
+}
+
+// leaveDuring closes the window on the client, and the server hears of it after f.
+func (p *tester) leaveDuring(f func()) {
+	p.t.Helper()
 	id := p.Window().ID()
 	if id != 0 {
 		p.closeClient()
+		p.away = true
 	}
+	f()
+	p.away = false
 	p.Closed(in.CloseContainer{Container: id})
 	p.Sync()
 	p.check("leave")

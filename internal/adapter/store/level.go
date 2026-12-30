@@ -49,6 +49,7 @@ type Options struct {
 	Dimensions *nbt.Compound
 	// Upgrader converts players of older versions, who cannot join otherwise.
 	Upgrader port.Upgrader
+	Links    Links
 	Log      log.Logger
 }
 
@@ -223,6 +224,9 @@ func (l *Level) noteDimensions(open []*world.Dimension) error {
 
 func (l *Level) lock(dir string) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	if err := l.o.Links.check(dir); err != nil {
 		return err
 	}
 	f, err := lockFolder(dir)
