@@ -163,7 +163,11 @@ func deadPiglinRagesAt(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	if !alive(o) {
 		return
 	}
-	r, now, ticks := s.roomOf(e), s.now(s.Level(e), e), deadPiglinRage+s.rand.Int32N(deadPiglinRageMore)
+	r, now, growls := s.roomOf(e), s.now(s.Level(e), e), x.growls
+	if !x.raging(now) {
+		growls = 1 + s.rand.Int32N(deadPiglinGrowls)
+	}
+	ticks := deadPiglinRage + s.rand.Int32N(deadPiglinRageMore)
 	if !s.env.Listener.Raging(e, o, &ticks) || !alive(o) {
 		m.mind.target, m.mind.lost = 0, 0
 		return
@@ -171,9 +175,7 @@ func deadPiglinRagesAt(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	if !s.still(r, e, m) {
 		return
 	}
-	if !x.raging(now) {
-		x.growls = 1 + s.rand.Int32N(deadPiglinGrowls)
-	}
+	x.growls = growls
 	x.rages(now, ticks, o)
 	x.target, x.calls = o.ID, deadPiglinCalls+s.rand.Int32N(deadPiglinCallsMore)
 	x.anyone = s.rule(s.Level(e), "minecraft:universal_anger")
