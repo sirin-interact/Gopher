@@ -32,6 +32,7 @@ type Cart struct {
 	bumped float64 // squared speed at which it ran into something, 0 while it did not
 	fallen float64
 	landed float64 // blocks that it fell until this tick
+	railed bool    // is on rails
 	tuning *tuning // nil for the motion of the game
 }
 
@@ -201,7 +202,7 @@ func (x *Cart) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent
 	}
 	at, rail := w.trackAt(b.Pos)
 	ok := true
-	x.pulse, x.bumped, x.landed = noRail, 0, 0
+	x.pulse, x.bumped, x.landed, x.railed = noRail, 0, 0, rail != nil
 	if rail != nil {
 		ok = x.roll(w, e, b, at, rail, pace, wet)
 		if x.fallen = 0; rail.kind == activator {

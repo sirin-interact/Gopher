@@ -144,7 +144,7 @@ func goatWaits(t *thought) {
 func goatLeaps(rank int8) goal {
 	return goal{rank: rank, uses: walks | looks | jumps, each: true, begin: func(t *thought) bool {
 		x := t.m.Nature.(*Goat)
-		if x.leaps > 0 || !t.goatMay() {
+		if x.leaps > 0 || !t.goatMay() || t.farmStandsOn() == honey {
 			return false
 		}
 		x.leaps = goatPause

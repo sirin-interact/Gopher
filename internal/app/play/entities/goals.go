@@ -40,7 +40,7 @@ func stroll(rank int8, pace float64) goal {
 	const every, patience = 60, 100
 	return goal{name: "water_avoiding_random_stroll", rank: rank, uses: walks, begin: func(t *thought) bool {
 		m := &t.m.mind
-		if m.idle >= patience || len(t.e.Riders) > 0 || m.dice.below(every) != 0 || !t.mayLook() {
+		if m.idle >= patience && !t.m.kind.roves || len(t.e.Riders) > 0 || m.dice.below(every) != 0 || !t.mayLook() {
 			return false
 		}
 		side := int32(10)
@@ -202,7 +202,7 @@ func tempted(rank int8, pace float64) goal {
 // chase keeps a being on the way to another one without looking for a new way all the time.
 func (t *thought) chase(o *entity.Entity, pace float64, reach int32) {
 	m := &t.m.mind
-	if m.retry--; m.retry > 0 || t.walking() && between(o.Body.Pos, m.goal) < 1 && m.dice.below(20) != 0 || !t.mayLook() {
+	if m.retry--; m.retry > 0 || t.walking() && between(o.Body.Pos, m.goal) < 1 && m.dice.below(10) != 0 || !t.mayLook() {
 		return
 	}
 	m.retry = 2 + m.dice.below(4)

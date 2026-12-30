@@ -1,6 +1,8 @@
 package entities
 
 import (
+	"math"
+
 	"github.com/sirin-interact/gopher/internal/app/play/container"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/entity/path"
@@ -16,7 +18,8 @@ const (
 	traderFlees     = 0.5
 	traderFears     = 8  // blocks to its enemies
 	traderNear      = 2  // blocks from the place it goes to
-	traderGoesOdds  = 20 // one of so many tries to go there
+	traderBeside    = 8  // blocks to the side of a home that is out of its reach above or below the ground
+	traderWaits     = 5  // looks for a way that gets it nearer in every so many turns, one is two ticks
 	traderDrinksFor = 32 // ticks
 	traderQuiet     = 7  // of them before the first gulp
 	traderGulps     = 4  // ticks between two gulps
@@ -30,18 +33,21 @@ type Trader struct {
 	Villager
 	Leaves int32          // ticks until it goes away, 0 for never
 	Goal   *geom.BlockPos // where it wants to be; nil for anywhere
+	Home   geom.BlockPos  // around which it stays
 
-	sips int32 // ticks that it still drinks
+	reach int32 // blocks from there, less than 0 for any
+	sips  int32 // ticks that it still drinks
 }
 
 func wanderingTrader(enemies *[]registry.ID) *species {
 	return &species{
 		goals: []goal{
-			staysAfloat(0), traderDrinks(0), trades(1), traderShuns(1, enemies), panics(1, traderFlees), traderReturns(2), stroll(8, traderPace), watches(9, 3), traderWatches(10, 8),
+			staysAfloat(0), traderDrinks(0), trades(1), traderShuns(1, enemies), panics(1, traderFlees), traderGoes(2), traderReturns(3), stroll(8, traderPace), watches(9, 3), traderWatches(10, 8),
 		},
 		costs: path.Plain, voice: "wandering_trader", loud: 1, calls: 80, act: traderActs,
-		nature: func() nature { return &Trader{Villager: Villager{Trader: container.Trader{Level: 1}}} },
+		nature: func() nature { return &Trader{Villager: Villager{Trader: container.Trader{Level: 1}}, reach: -1} },
 		hooks: hooks{
+			keeps: func(m *Mob, at geom.Vec3) bool { return m.Nature.(*Trader).homely(at) },
 			wares: []key.Key{"minecraft:wandering_trader/buying", "minecraft:wandering_trader/uncommon", "minecraft:wandering_trader/common"},
 			stays: func(*Mob) bool { return true }, sound: traderVoice,
 			// A player with its egg makes no baby.
@@ -58,6 +64,10 @@ func (x *Trader) load(s *Entities, _ *entity.Entity, c *nbt.Compound) {
 	if at, ok := v.([]int32); ok && len(at) == 3 {
 		x.Goal = &geom.BlockPos{X: at[0], Y: at[1], Z: at[2]}
 	}
+	x.reach = -1
+	if at, ok := skySpot(c, "home_pos"); ok {
+		x.Home, x.reach = at, number(c, "home_radius", -1)
+	}
 	if saved, ok := c.Compound("Offers"); ok {
 		x.Trader.Offers, x.unread = s.ReadOffers(saved)
 		x.stocked = true
@@ -70,6 +80,8 @@ func (x *Trader) save(s *Entities, c *nbt.Compound) {
 	} else {
 		c.Delete("wander_target")
 	}
+	skyNote(c, "home_pos", x.Home, x.reach >= 0)
+	note(c, "home_radius", x.reach, x.reach < 0)
 	if x.stocked {
 		c.Put("Offers", s.WriteOffers(x.Trader.Offers, x.unread...))
 	} else {
@@ -105,7 +117,7 @@ func traderActs(t *thought) {
 			t.plan(deed{do: cheersUp})
 		}
 	}
-	if x.customer != 0 && t.player(x.customer) == nil {
+	if x.customer != 0 && !t.there(x.customer) {
 		x.customer = 0
 	}
 	x.Trader.XP = 0 // it learns nothing
@@ -205,13 +217,49 @@ func traderShuns(rank int8, enemies *[]registry.ID) goal {
 	}, stay: walking, end: halts}
 }
 
-func traderReturns(rank int8) goal {
-	return goal{name: "wandering_trader_wander_to_position", rank: rank, uses: walks, begin: func(t *thought) bool {
+// traderGoes takes a trader to where it wants to be. It forgets the place there, or when something stops it on its way. Where it
+// gets no nearer it stands and waits for a way.
+func traderGoes(rank int8) goal {
+	far := func(t *thought) bool {
 		x := t.m.Nature.(*Trader)
-		if x.Goal == nil || between(middle(*x.Goal), t.b.Pos) <= traderNear*traderNear || t.m.mind.dice.below(traderGoesOdds) != 0 || !t.mayLook() {
+		return x.Goal != nil && between(middle(*x.Goal), t.b.Pos) > traderNear*traderNear
+	}
+	return goal{name: "wandering_trader_wander_to_position", rank: rank, uses: walks, begin: far, stay: far, run: func(t *thought) {
+		m := &t.m.mind
+		if m.retry--; m.retry <= 0 && !t.walking() && t.mayLook() {
+			m.retry = traderWaits
+			t.leave(middle(*t.m.Nature.(*Trader).Goal), traderPace)
+		}
+	}, end: func(t *thought) {
+		halts(t)
+		t.m.Nature.(*Trader).Goal = nil
+	}}
+}
+
+// homely reports whether a place is close enough to the home of a trader. One that is too high or too deep it stays next to.
+func (x *Trader) homely(at geom.Vec3) bool {
+	home, reach := middle(x.Home), float64(x.reach)
+	if reach < 0 {
+		return true
+	}
+	if math.Abs(at.Y-home.Y) < reach {
+		return between(at, home) <= reach*reach
+	}
+	return math.Hypot(at.X-home.X, at.Z-home.Z) <= traderBeside
+}
+
+// traderReturns takes a trader home at once after something drove it away.
+func traderReturns(rank int8) goal {
+	return goal{name: "move_towards_restriction", rank: rank, uses: walks, begin: func(t *thought) bool {
+		x, m := t.m.Nature.(*Trader), &t.m.mind
+		if x.homely(t.b.Pos) {
 			return false
 		}
-		return t.leave(middle(*x.Goal), traderPace)
+		if m.retry--; m.retry > 0 || !t.mayLook() {
+			return false
+		}
+		m.retry = traderWaits
+		return t.leave(middle(x.Home), traderPace)
 	}, stay: walking, end: halts}
 }
 

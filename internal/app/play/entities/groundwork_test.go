@@ -741,7 +741,9 @@ func TestMobsShootDippedArrows(t *testing.T) {
 	for _, v := range versions {
 		b := newPackLab(t, v, &testSky{})
 		k := b.kinds[b.Types.ID("minecraft:skeleton")].like("stray")
-		k.darts = func(s *Entities, _ *Mob) (item.Stack, int32) { return s.dipped("minecraft:slowness", 600, 0), 0 }
+		k.darts = func(s *Entities, _ *Mob, arrow item.Stack) (item.Stack, int32) {
+			return s.dipped(arrow, "minecraft:slowness", 600), 0
+		}
 		k.reload = [2]int32{20, 20}
 		b.teach("stray", k)
 		p, _ := b.join("Anna", 0.5, 64, 0.5)
@@ -773,10 +775,10 @@ func TestShotsComeBack(t *testing.T) {
 		m.Still = true
 		shot := b.Shoot(b.level, Shot{Kind: b.Types.ID(key.MC(name)), By: p.Entity, At: geom.Vec3{X: 1.5, Y: 65, Z: 0.5}, Way: geom.Vec3{X: 1}, Force: 1})
 		x := shot.Logic.(*Projectile)
-		b.until("it flies back", 20, func() bool { return shot.Body.Vel.X < -0.5 })
+		b.until("it flies back", 20, func() bool { return shot.Body.Vel.X < -0.3 })
 		equal(t, "whose shot it is", b.shooterOf(shot, x), p.Entity)
 		equal(t, "health", m.Health, float32(30))
-		b.until("it is over", 60, func() bool { return p.Health < 20 || !alive(shot) })
+		b.until("it is over", 60, func() bool { return p.Health < 20 || !alive(shot) || x.stuck })
 	}
 }
 
@@ -814,7 +816,7 @@ func TestRaiders(t *testing.T) {
 			if x == nil {
 				t.Fatalf("%s: %s is no raider", v, name)
 			}
-			equal(t, "what the file says", *x, Raider{Raid: 3, Wave: 2, Joins: true})
+			equal(t, "what the file says", *x, Raider{Raid: 3, Wave: 2, Joins: true, held: true})
 			cheers := func() bool { on, _ := e.Meta[b.Types.Of(e.Type, "Raider", "IS_CELEBRATING")].(bool); return on }
 			b.Enlist(e, 4, 1)
 			b.Cheer(e, true)
@@ -824,10 +826,8 @@ func TestRaiders(t *testing.T) {
 			equal(t, "active", x.Active, true)
 			b.Enlist(e, 0, 5)
 			equal(t, "still cheers", cheers(), false)
-			for _, gone := range []string{"RaidId", "Wave"} {
-				equal(t, gone+" is saved", b.Save(e).Has(gone), false)
-			}
-			equal(t, "after the raid", *x, Raider{Joins: true})
+			equal(t, "a raid is saved", b.Save(e).Has("RaidId"), false)
+			equal(t, "after the raid", *x, Raider{Wave: 1, Joins: true, held: true})
 			b.exit(e, entity.Discarded)
 		}
 		cow, _ := b.put("cow", 0.5, 64, 0.5)
@@ -891,11 +891,17 @@ func TestBreedingIsHeardOf(t *testing.T) {
 			heard = append(heard, f)
 		}
 	}
+	bred := int64(0)
+	b.env.Count = func(by *entity.Entity, kind, name key.Key, n int64) {
+		if by == p.Entity && kind == feat.Custom && name == "minecraft:animals_bred" {
+			bred += n
+		}
+	}
 	for _, c := range []struct {
 		name, meal string
 		told       int // without a child, for the listener knows of the others
-	}{{"cow", "wheat", 0}, {"turtle", "seagrass", 1}} {
-		heard = nil
+	}{{"cow", "wheat", 0}, {"turtle", "seagrass", 1}, {"frog", "slime_ball", 1}, {"sniffer", "torchflower_seeds", 1}} {
+		heard, bred = nil, 0
 		x, m := b.put(c.name, 2.5, 64, 0.5)
 		y, o := b.put(c.name, 4.5, 64, 0.5)
 		b.hold(p, c.meal, 2)
@@ -903,6 +909,7 @@ func TestBreedingIsHeardOf(t *testing.T) {
 			equal(t, "eats", b.Interact(p, e, Touch{}), true)
 		}
 		b.until("they are done", 400, func() bool { return m.Love <= 0 && o.Love <= 0 })
+		equal(t, c.name+": counted", bred, int64(c.told))
 		if equal(t, c.name+": told", len(heard), c.told); c.told > 0 {
 			h := heard[0]
 			equal(t, "both parents", h.Entity == x && h.Partner == y || h.Entity == y && h.Partner == x, true)

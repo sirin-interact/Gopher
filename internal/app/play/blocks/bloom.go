@@ -144,13 +144,11 @@ func tickSpawn(l *level, p pos, s state) {
 	}
 }
 
-func placedGhast(l *level, p pos, s, _ state, _ bool) { shapeGhast(l, p, s, geom.Up, s) }
-
-func shapeGhast(l *level, p pos, s state, _ face, _ state) state {
+// randomGhast begins the next stage of a ghast that gets wet or dries up.
+func randomGhast(l *level, p pos, s state) {
 	if t := l.b.table; (t.Is(s, block.Waterlogged) || t.Get(s, block.Hydration) > 0) && !l.waits(p, s) {
 		l.schedule(p, s, ghastStage)
 	}
-	return s
 }
 
 func tickGhast(l *level, p pos, s state) {
@@ -171,9 +169,7 @@ func tickGhast(l *level, p pos, s state) {
 		n--
 	}
 	l.sound(p, l.b.sounds.GhastChanges, 1, 1, 0)
-	next := t.With(s, block.Hydration, n)
-	l.set(p, next, notify)
-	shapeGhast(l, p, next, geom.Up, next)
+	l.set(p, t.With(s, block.Hydration, n), notify)
 }
 
 // --- statues --------------------------------------------------------------------------------------------------------

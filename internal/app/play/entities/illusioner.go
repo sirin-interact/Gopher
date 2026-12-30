@@ -1,15 +1,11 @@
 package entities
 
 import (
-	"math"
-
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 )
 
 const (
-	illusionerSide   = 16.0 // blocks in which it feels others behind walls
-	illusionerUp     = 4.0
 	illusionerHidden = 1200 // ticks
 	illusionerBlind  = 400
 	illusionerHard   = 2 // difficulty of a place from above which on it blinds
@@ -21,49 +17,16 @@ var (
 	illusionerBlinds  = evokerSpell{code: 5, warms: 20, lasts: 20, rest: 180, sound: "minecraft:entity.illusioner.prepare_blindness", seeks: illusionerWantsNight, allows: illusionerMayBlind, works: illusionerBlindsOne}
 )
 
-func illusionerSpecies() *species {
-	k := illagerSpecies("illusioner", 3, []goal{
-		strikesBack(1, true), illusionerFinds(2, "Player", AtPlayer), illusionerFinds(3, "AbstractVillager", AtPrey), illusionerFinds(3, "IronGolem", AtPrey),
-	}, []goal{
-		staysAfloat(0), evokerCasts(1), shuns(3, "Creaking", 8, 1, 1.2), evokerBegins(4, &illusionerMirrors), evokerBegins(5, &illusionerBlinds), shoots(6, 0.5),
+func illusionerSpecies(x *illagerKit) *species {
+	k := illagerSpecies("illusioner", 3, evokerHunts(), []goal{
+		staysAfloat(0), evokerCasts(1), x.fetchesBanner(1, bannerWalk), shuns(3, "Creaking", 8, 1, 1.2), evokerBegins(4, &illusionerMirrors), evokerBegins(5, &illusionerBlinds), shoots(6, 0.5),
 	})
-	k.act, k.reload = evokerActs, [2]int32{illusionerReload, illusionerReload}
+	k.act, k.reload = x.takesBanners(evokerActs), [2]int32{illusionerReload, illusionerReload}
 	k.nature = func() nature { return &Caster{} }
 	k.born = func(s *Entities, e *entity.Entity, _ *Mob, b *birth) {
-		raiderBorn(s, e, b)
+		raiderBorn(s, e, b, Hatched, Dispensed, FromCage, FromTrial, Summoned)
 	}
 	return k
-}
-
-// illusionerFinds makes an illusioner hunt the closest one of a class, even through walls.
-func illusionerFinds(rank int8, class string, why Aim) goal {
-	return goal{name: "nearest_attackable", rank: rank, uses: aims, begin: func(t *thought) bool {
-		kinds := t.w.s.classes[class]
-		if !raiderSeeks(t) || t.m.mind.dice.below(huntOdds) != 0 || !t.w.room.has(kinds) {
-			return false
-		}
-		var best *entity.Entity
-		most := math.Inf(1)
-		t.w.room.ents.Around(entity.Grow(t.b.Box(), illusionerSide, illusionerUp, illusionerSide), func(o *entity.Entity) bool {
-			far := between(o.Body.Pos, t.b.Pos)
-			if far >= most || !contains(kinds, o.Type) || t.fair(o) == nil {
-				return true
-			}
-			if p, ok := o.Logic.(*Player); ok && math.Sqrt(far) > max(illusionerSide*t.visible(p), leastSight) {
-				return true
-			}
-			best, most = o, far
-			return true
-		})
-		if best == nil {
-			return false
-		}
-		t.aim(best, why)
-		return true
-	}, stay: func(t *thought) bool {
-		o, reach := t.prey(), t.sight()
-		return o != nil && between(o.Body.Pos, t.b.Pos) <= reach*reach
-	}, end: gives}
 }
 
 func illusionerWantsMirror(t *thought, x *Caster) entity.ID {

@@ -38,7 +38,7 @@ type Turtle struct {
 func newTurtle() *species {
 	k := animal("turtle", 1.2, 1.1, 1.1, "minecraft:turtle_food")
 	k.goals = []goal{
-		turtlePanics(0, 1.2), turtleLays(1), turtleGoesHome(1), breeds(2, 1), tempted(3, 1.1), turtleSeeksWater(4), followsParent(5, 1.1), stroll(6, 1), watches(7, 6), glances(8),
+		turtlePanics(0, 1.2), turtleLays(1), turtleGoesHome(1), breeds(2, 1), tempted(3, 1.1), turtleSeeksWater(4), stroll(6, 1), watches(7, 6), glances(8),
 	}
 	k.costs[path.Water], k.costs[path.NearWater], k.costs[path.OpenDoor] = 0, 0, -1
 	k.gills, k.grazes, k.act, k.nature = true, false, turtleLives, func() nature { return &Turtle{} }
@@ -85,24 +85,23 @@ func (x *Turtle) show(s *Entities, e *entity.Entity) {
 func (x *Turtle) settles(at geom.BlockPos) { x.Home, x.homed = at, true }
 
 func turtleSound(m *Mob, sound string) (key.Key, float32, float32) {
-	volume := float32(1)
 	switch sound {
 	case "ambient":
 		if m.fluids.Water > 0 {
 			return "", 0, 0
 		}
-		return "minecraft:entity.turtle.ambient_land", 0.8, 1
-	case "eat", "splash":
+		return "minecraft:entity.turtle.ambient_land", 1, 1
+	case "eat":
 		return "", 0, 0
+	case "splash":
+		return "minecraft:entity.generic.splash", 1, 1
 	case "swim":
 		return "minecraft:entity.turtle.swim", 1, 1
-	case "step":
-		sound, volume = "shamble", shoreSoftly
 	}
 	if m.Baby() {
 		sound += "_baby"
 	}
-	return key.Key("minecraft:entity.turtle." + sound), volume, 1
+	return key.Key("minecraft:entity.turtle." + sound), 1, 1
 }
 
 func turtleLives(t *thought) {

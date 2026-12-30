@@ -450,6 +450,42 @@ func TestBedsOfEveryVersion(t *testing.T) {
 	})
 }
 
+// TestVillagersLeaveTheirBeds lets a player click on a bed in which a villager sleeps, and then again.
+func TestVillagersLeaveTheirBeds(t *testing.T) {
+	eachRealVersion(t, func(t *testing.T, r *rig, _ *host) {
+		a := r.join("Alice")
+		p := a.at()
+		foot := geom.BlockPos{X: int32(p.X) + 1, Y: int32(p.Y), Z: int32(p.Z)}
+		head := geom.BlockPos{X: foot.X + 1, Y: foot.Y, Z: foot.Z}
+		r.must("time set midnight")
+		r.must(fmt.Sprintf("setblock %d %d %d minecraft:red_bed[part=foot,facing=east,occupied=true] strict", foot.X, foot.Y, foot.Z))
+		r.must(fmt.Sprintf("setblock %d %d %d minecraft:red_bed[part=head,facing=east,occupied=true] strict", head.X, head.Y, head.Z))
+		r.must(fmt.Sprintf("summon minecraft:villager %d.5 %d.5625 %d.5 {sleeping_pos:[I;%d,%d,%d],Silent:1b}", head.X, head.Y, head.Z, head.X, head.Y, head.Z))
+		a.settle()
+		taken := func() string {
+			used, _ := r.blockName(head, "occupied")
+			return used
+		}
+		if taken() != "true" {
+			t.Fatal("the villager does not sleep")
+		}
+		use := in.UseOn{Pos: foot, Face: geom.Up, Cursor: [3]float32{0.5, 0.5, 0.5}}
+		a.push(use)
+		a.settle()
+		if _, asleep := a.person().body.Asleep(); asleep || taken() != "false" {
+			t.Errorf("after one click Alice sleeps %v and the bed is taken %q", asleep, taken())
+		}
+		if has(a, func(m *out.SystemChat) bool { return strings.Contains(plain(m.Text), "bed.occupied") }) {
+			t.Error("Alice hears that the bed is occupied")
+		}
+		a.push(use)
+		a.settle()
+		if _, asleep := a.person().body.Asleep(); !asleep {
+			t.Error("Alice does not sleep after the second click")
+		}
+	})
+}
+
 func TestSticksAndBooks(t *testing.T) {
 	eachRealVersion(t, func(t *testing.T, r *rig, h *host) {
 		a := r.join("Alice")
@@ -745,7 +781,8 @@ func TestFriendsOfEveryVersion(t *testing.T) {
 			r.entities.Kill(farmer)
 		})
 
-		// Alice rows, and gets off beside her boat.
+		// Alice rows, and gets off beside her boat. Nobody else is there to take a seat.
+		r.must("kill @e[type=!player]")
 		r.must("clear Alice")
 		r.must("give Alice minecraft:oak_boat")
 		boarded := hear[event.VehicleEnter](h, nil)
@@ -787,8 +824,7 @@ func TestFriendsOfEveryVersion(t *testing.T) {
 			r.entities.Kill(boats[0])
 		})
 
-		// A dispenser shoots at a pig, which is so near that no arrow falls to the ground before it, and no cow walks in between.
-		r.must("kill @e[type=cow]")
+		// A dispenser shoots at a pig, which is so near that no arrow falls to the ground before it.
 		pig := r.put("minecraft:pig", geom.Vec3{X: 1.5, Y: 4, Z: 4.5})
 		r.do(func() { pig.Still = true }) // it would walk out of the way
 		r.must("setblock 1 4 1 minecraft:dispenser[facing=south]{Items:[{Slot:0b,id:\"minecraft:arrow\",count:5}]}")

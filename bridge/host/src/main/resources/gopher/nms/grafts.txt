@@ -365,7 +365,7 @@ boolean destroyBlock(net.minecraft.core.BlockPos, boolean, Entity, int) = LevelA
 boolean removeBlock(net.minecraft.core.BlockPos, boolean) = LevelAccess.removeBlock
 boolean isLoaded(net.minecraft.core.BlockPos) = LevelAccess.isLoaded
 void blockEntityChanged(net.minecraft.core.BlockPos) = TileAccess.changed
-net.minecraft.world.level.BlockGetter getChunkForCollisions(int, int) = LevelAccess.noChunk
+net.minecraft.world.level.BlockGetter getChunkForCollisions(int, int) = LevelChunks.loadedIn
 org.bukkit.craftbukkit.CraftWorld bukkitWorld
 org.bukkit.craftbukkit.CraftWorld getWorld() = Handles.worldOf
 
@@ -374,6 +374,12 @@ static java.util.Set fromNms(net.minecraft.world.flag.FeatureFlagSet) = Constant
 
 in net.minecraft.server.level.ServerLevel
 net.minecraft.resources.ResourceKey getTypeKey() = LevelAccess.kind
+boolean isPositionEntityTicking(net.minecraft.core.BlockPos) = LevelAccess.isLoaded
+boolean areEntitiesLoaded(long) = LevelAccess.isChunkTicking
+boolean isPositionTickingWithEntitiesLoaded(long) = LevelAccess.isChunkTicking
+boolean shouldTickBlocksAt(long) = LevelAccess.isChunkTicking
+boolean areEntitiesActuallyLoadedAndTicking(net.minecraft.world.level.ChunkPos) = LevelAccess.isChunkTicking
+boolean canSpawnEntitiesInChunk(net.minecraft.world.level.ChunkPos) = LevelAccess.isChunkTicking
 void save(net.minecraft.util.ProgressListener, boolean, boolean) = LevelAccess.save
 ca.spottedleaf.moonrise.patches.chunk_system.level.entity.EntityLookup moonrise$getEntityLookup() = LevelEntities.of
 java.util.List players() = Handles.playersIn

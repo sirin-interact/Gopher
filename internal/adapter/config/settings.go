@@ -302,6 +302,24 @@ func (s *settings) list(key string, fallback ...string) []string {
 	})
 }
 
+// words reads a list of some words that are allowed, in any case.
+func (s *settings) words(key string, allowed []string, fallback ...string) []string {
+	return read(s, key, fallback, fallback, func(v value) ([]string, error) {
+		if v.Kind != yaml.SequenceNode {
+			return nil, fmt.Errorf("%s is not a list", v)
+		}
+		words := make([]string, 0, len(v.Content))
+		for _, n := range v.Content {
+			word := strings.ToUpper(strings.TrimSpace(resolve(n).Value))
+			if !slices.Contains(allowed, word) {
+				return nil, fmt.Errorf("%q is not one of %s", word, strings.Join(allowed, ", "))
+			}
+			words = append(words, word)
+		}
+		return words, nil
+	})
+}
+
 // numbers reads numbers with names of the owner's choice.
 func (s *settings) numbers(key string, fallback map[string]int) map[string]int {
 	return read(s, key, fallback, fallback, func(v value) (map[string]int, error) {

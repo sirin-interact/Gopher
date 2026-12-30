@@ -5,23 +5,22 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
-	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
 
 const (
-	ghastReach   = 64 // blocks to its target
-	ghastLevel   = 4  // blocks that its target may be above or below when it notices it
-	ghastWarning = 10 // ticks until it opens its mouth
-	ghastShot    = 20 // ticks until it shoots
-	ghastRest    = 40 // ticks after a shot
-	ghastAround  = 16 // blocks on each axis
-	ghastPush    = 0.1
-	ghastPushes  = 2 // ticks between two pushes, at least
-	ghastVary    = 5 // of so many ticks more one is taken by lot
-	ghastLook    = 2 // blocks between two places at which it looks whether its way is free
-	ghastNear    = 4 // blocks of a way it has chosen that it looks at again before a push
-	ghastAhead   = 4 // blocks in front of it where its fireballs start
+	ghastReach   = 64      // blocks to its target
+	ghastLevel   = 4       // blocks that its target may be above or below when it notices it
+	ghastWarning = 10      // ticks until it opens its mouth
+	ghastShot    = 20      // ticks until it shoots
+	ghastRest    = 40      // ticks after a shot
+	ghastAround  = 16      // blocks on each axis
+	ghastPush    = 5.0 / 3 // blocks per tick for each point of its flying speed
+	ghastPushes  = 2       // ticks between two pushes, at least
+	ghastVary    = 5       // of so many ticks more one is taken by lot
+	ghastLook    = 2       // blocks between two places at which it looks whether its way is free
+	ghastNear    = 4       // blocks of a way it has chosen that it looks at again before a push
+	ghastAhead   = 4       // blocks in front of it where its fireballs start
 	ghastAbove   = 0.5
 	ghastForce   = 0.1
 	ghastOdds    = 20   // one of so many places suits it
@@ -31,16 +30,13 @@ const (
 	ghastAirKeeps   = 0.91 // share of its speed that is left after a tick
 	ghastWaterKeeps = 0.8
 	ghastLavaKeeps  = 0.5
-
-	// The damage of a fireball counts as fire, to which a ghast is immune.
-	ghastDamage key.Key = "minecraft:mob_projectile"
 )
 
 func ghastKind() *species {
 	return &species{
 		hunts: []goal{ghastHunts(1)}, act: ghastFlies, voice: "ghast", loud: 5, calls: 80, worth: 5, prowls: true,
 		nature: func() nature { return &Ghast{Power: ghastPower} },
-		hooks:  hooks{roams: flies, moves: ghastDrifts, spawns: ghastAppears, flock: 1},
+		hooks:  hooks{roams: flies, drifts: true, moves: ghastDrifts, spawns: ghastAppears, flock: 1},
 	}
 }
 
@@ -61,6 +57,14 @@ func (x *Ghast) load(_ *Entities, _ *entity.Entity, c *nbt.Compound) {
 
 func (x *Ghast) save(_ *Entities, c *nbt.Compound) {
 	note(c, "ExplosionPower", x.Power, x.Power == ghastPower)
+}
+
+func (x *Ghast) takesOver(_ *Entities, was nature) {
+	if old, ok := was.(*Ghast); ok {
+		power := x.Power
+		*x = *old
+		x.Power = power
+	}
 }
 
 func (*Ghast) show(*Entities, *entity.Entity) {}
@@ -131,7 +135,8 @@ func (t *thought) ghastRoams(x *Ghast) {
 	d := geom.Vec3{X: x.to.X - b.Pos.X, Y: x.to.Y - b.Pos.Y, Z: x.to.Z - b.Pos.Z}
 	n := math.Sqrt(squared(d))
 	if x.roams = n > tiny && t.ghastMay(d, n, sees); x.roams {
-		b.Vel = plus(b.Vel, overlay(d, ghastPush/n, ghastPush/n, ghastPush/n))
+		push := ghastPush * t.w.s.airspeed(t.m) / n
+		b.Vel = plus(b.Vel, overlay(d, push, push, push))
 	}
 }
 
@@ -195,11 +200,20 @@ func ghastShoots(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 
 // ghastFireballLands lets a fireball burst, which kills a ghast when a player has sent it.
 func ghastFireballLands(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entity) {
-	if victim != nil && s.Types.Info(victim.Type).Class == "Ghast" {
-		if p, ok := s.playerOf(s.shooterOf(e, x)); ok {
-			s.Hurt(victim, Source{Type: s.Damage(ghastDamage).Type, By: p.Entity, Direct: e}, ghastOwnShot)
+	if victim != nil {
+		src := Source{Type: s.Damage(x.flight.harm).Type, By: s.shooterOf(e, x), Direct: e}
+		if s.ghastOwn(victim, &src) {
+			s.Hurt(victim, src, ghastOwnShot)
 			victim = nil
 		}
 	}
 	blazes(s, e, x, victim)
+}
+
+// ghastOwn reports whether a player has sent a fireball back to a ghast. It hurts although ghasts do not burn.
+func (s *Entities) ghastOwn(e *entity.Entity, src *Source) bool {
+	if _, ok := s.playerOf(src.By); !ok || src.Direct == nil || s.Types.Info(e.Type).Class != "Ghast" {
+		return false
+	}
+	return s.Types.Info(src.Direct.Type).Class == "LargeFireball"
 }

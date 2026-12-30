@@ -47,7 +47,7 @@ const (
 
 // steeredBy reports whether a player steers a being.
 func (s *Entities) steeredBy(p *Player, e *entity.Entity, m *Mob) bool {
-	return m.kind != nil && m.kind.rides != nil && e.Vehicle == 0 && !m.Dead() && !m.Still && len(e.Riders) > 0 && e.Riders[0] == p.ID && m.kind.rides.holds(s, p, e, m)
+	return m.kind != nil && m.kind.rides != nil && e.Vehicle == 0 && !m.Dead() && len(e.Riders) > 0 && e.Riders[0] == p.ID && m.kind.rides.holds(s, p, e, m)
 }
 
 // led reports whether a player steers a being, so that it has no will of its own.
@@ -235,6 +235,63 @@ func dropsRider(s *Entities, e *entity.Entity, _ *Mob, d *deed) {
 	if o := s.roomOf(e).ents.ByID(d.other); alive(o) && o.Vehicle == e.ID {
 		s.Dismount(o)
 	}
+}
+
+// steedExit finds a place for who gets off a horse, a llama or a camel: on the side of its main hand, or else on the other one. A
+// player bends down where it has to. Without a place it stays where the mount is.
+func (s *Entities) steedExit(r *room, rider, mount *entity.Entity) geom.Vec3 {
+	b, sizes := &mount.Body, []entity.Size{rider.Body.Size}
+	if isPlayer(rider) {
+		for _, pose := range [...]string{"crouching", "swimming"} {
+			low, _ := s.Types.Size(rider.Type, s.Types.Pose(pose), false)
+			sizes = append(sizes, low)
+		}
+	}
+	side := 90.0
+	if s.leftHanded(rider) {
+		side = -side
+	}
+	for _, turn := range [...]float64{side, -side} {
+		sin, cos := math.Sincos((float64(b.Rot.Yaw) + turn) * math.Pi / 180)
+		gap := (float64(b.Size.Width+rider.Body.Size.Width)/2 + exitGap) / max(math.Abs(sin), math.Abs(cos))
+		x, z, top := b.Pos.X-sin*gap, b.Pos.Z+cos*gap, b.Pos.Y+float64(b.Size.Height)+exitHigher
+		for _, size := range sizes {
+			for y := math.Floor(b.Pos.Y); y < top; y++ {
+				at := geom.Vec3{X: x, Y: r.footing(s, geom.Vec3{X: x, Y: y, Z: z}), Z: z}
+				if at.Y <= top && !math.IsInf(at.Y, 0) && r.space.Free(size.At(at), entity.Stance{}) {
+					return at
+				}
+			}
+		}
+	}
+	return b.Pos
+}
+
+const (
+	exitGap    = 1e-5 // blocks between a mount and who gets off
+	exitHigher = 0.75 // than the mount, at most
+)
+
+// footing returns how high one stands in a block, or on the one below when that fills its own.
+func (r *room) footing(s *Entities, at geom.Vec3) float64 {
+	p := blockAt(at)
+	in, _ := r.Blocks.Get(p)
+	if top := s.terrain.Top(in); top > 0 {
+		return at.Y + float64(top)
+	}
+	p.Y--
+	if below, _ := r.Blocks.Get(p); s.terrain.Top(below) >= 1 {
+		return at.Y - 1 + float64(s.terrain.Top(below))
+	}
+	return math.Inf(-1)
+}
+
+func (s *Entities) leftHanded(e *entity.Entity) bool {
+	if isPlayer(e) {
+		return e.Meta[s.known.mainHand] == uint8(0)
+	}
+	left, _ := e.Extra.Bool("LeftHanded")
+	return left
 }
 
 const longestLeap = 200 // ticks, for those that no weight pulls down

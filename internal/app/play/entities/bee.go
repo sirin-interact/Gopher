@@ -34,6 +34,7 @@ const (
 	beeCruise  = 0.8
 	beeRolls   = 2.0  // blocks to its victim
 	beeLives   = 1200 // ticks after it has stung
+	beeFierce  = 4671 // the last version of data in which it stays angry for as long as it sees its victim
 	beeWeakens = 5    // ticks between two chances to die of it
 	beeFlowers = 5    // blocks
 	beeLooks   = 10   // one of so many times it looks for a flower
@@ -90,11 +91,12 @@ type beeLore struct {
 func (x *beeLore) learn(s *Entities) {
 	d := s.data
 	x.flowers, x.days = nil, nil
+	sunflower := d.ID(blocks, "minecraft:sunflower")
 	x.hives = s.statesOf(func(b *registry.Block, _ registry.ID) bool { return b.Class == "BeehiveBlock" })
 	for _, state := range s.statesOf(func(_ *registry.Block, id registry.ID) bool { return d.Tagged(blocks, "minecraft:bee_attractive", id) }) {
 		half, _ := d.BlockOf(state).Value(state, "half")
 		wet, _ := d.BlockOf(state).Value(state, "waterlogged")
-		if half != "lower" && wet != "true" {
+		if (half != "lower" || d.States[state].Block != sunflower) && wet != "true" {
 			x.flowers = append(x.flowers, state)
 		}
 	}
@@ -181,7 +183,7 @@ func beeWards(s *Entities, _ *entity.Entity, _ *Mob, h *Hit) bool {
 // beeHurt angers a bee and those around it, unless the hit has killed it.
 func beeHurt(s *Entities, e *entity.Entity, m *Mob, h *Hit) {
 	m.Nature.(*Bee).pause = beePause
-	if by := h.By; !m.Dead() && by != nil && by != e && LivingOf(by) != nil {
+	if by := h.By; !m.Dead() && by != nil && by != e && LivingOf(by) != nil && s.angers(e, h.Type) {
 		reach := m.Value(s.known.followRange)
 		for _, o := range s.beesIn(s.roomOf(e), e.Body.Pos, reach, beeHelpUp) {
 			s.beeProvoked(o, by)
@@ -323,7 +325,7 @@ func beeStrikes(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	x.calmsDown()
 	x.show(s, e)
 	if s.in(r, e) {
-		s.play(e, "minecraft:entity.bee.sting", 1, s.voice(), true)
+		s.play(e, "minecraft:entity.bee.sting", 1, 1, true)
 	}
 	l := LivingOf(o)
 	if !s.in(r, o) || l == nil || l.Dead() {
@@ -382,7 +384,9 @@ func beeActs(lore *beeLore) func(*thought) {
 			}
 		}
 		if x.Until != calm {
-			if !x.raging(t.w.s.now(t.w.room.Level, t.e)) {
+			if t.m.mind.target != 0 && t.w.s.data.Version.Data <= beeFierce && t.e.Age%perSecond == 0 {
+				t.plan(deed{do: beeInsists})
+			} else if !x.raging(t.w.s.now(t.w.room.Level, t.e)) {
 				t.plan(deed{do: beeCalms, n: 1})
 			} else if p, ok := t.w.s.playerOf(t.w.room.owner(&x.foe, x.At)); ok && p.Dead() {
 				t.plan(deed{do: beeCalms})
@@ -404,6 +408,12 @@ func (t *thought) beeChecks(x *Bee, lore *beeLore) {
 	}
 	if state, ok := t.w.room.Blocks.Get(x.Hive); ok && !isOne(lore.hives, state) {
 		x.Lives = false
+	}
+}
+
+func beeInsists(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
+	if o := s.roomOf(e).ents.ByID(m.mind.target); alive(o) {
+		s.beeProvoked(e, o)
 	}
 }
 
@@ -532,7 +542,7 @@ func beePollinates(rank int8, pace float64, lore *beeLore) goal {
 }
 
 func beeHumming(s *Entities, e *entity.Entity, _ *Mob, _ *deed) {
-	s.play(e, "minecraft:entity.bee.pollinate", 1, s.voice(), true)
+	s.play(e, "minecraft:entity.bee.pollinate", 1, 1, true)
 }
 
 func beeSickens(s *Entities, e *entity.Entity, _ *Mob, _ *deed) {

@@ -1,8 +1,6 @@
 package entities
 
 import (
-	"math"
-
 	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
@@ -60,7 +58,7 @@ func (s *Entities) tickNoises(*tick.Tick) {
 		s.near = s.near[:0]
 		add := func(p geom.ChunkPos) {
 			for _, e := range r.ents.InChunk(p) {
-				if LivingOf(e) != nil {
+				if LivingOf(e) != nil || isVessel(e) {
 					s.near = append(s.near, e)
 				}
 			}
@@ -71,8 +69,13 @@ func (s *Entities) tickNoises(*tick.Tick) {
 			}
 		}
 		for _, e := range s.near {
-			if s.in(r, e) {
-				s.tread(r, e, LivingOf(e))
+			if !s.in(r, e) {
+				continue
+			}
+			if l := LivingOf(e); l != nil {
+				s.tread(r, e, l)
+			} else if v, ok := e.Logic.(vessel); ok {
+				s.rolls(r, e, &v.hull().tread)
 			}
 		}
 		clear(s.near)
@@ -82,44 +85,34 @@ func (s *Entities) tickNoises(*tick.Tick) {
 
 func (s *Entities) tread(r *room, e *entity.Entity, l *Living) {
 	t, b := &l.tread, &e.Body
-	was, known := t.last, t.seen+1 == s.clock
-	t.last, t.seen = b.Pos, s.clock
+	was, flat, known := t.goes(b.Pos, s.clock)
 	wet := l.fluids.Water > 0
 	entered := wet && !t.wet
 	t.wet = wet
-	flat := math.Hypot(b.Pos.X-was.X, b.Pos.Z-was.Z)
 	if !known || flat > leapLength || e.Vehicle != 0 || l.Dead() {
 		t.drop = 0
 		return
 	}
-	tell := func(what noise.Event) {
-		below, _ := r.Blocks.Get(blockAt(geom.Vec3{X: b.Pos.X, Y: b.Pos.Y - soleDepth, Z: b.Pos.Z}))
-		s.feeling.Noise(r.Level, what, b.Pos, e, below)
-	}
 	switch {
 	case entered:
-		tell(noise.Splash)
+		s.treads(r, e, noise.Splash)
 	case b.OnGround && t.drop > 0:
-		tell(noise.HitGround)
+		s.treads(r, e, s.comesDown(r, e))
 	case e.Flag(s.known.flags, flagGliding) && s.clock%glideEvery == 0:
-		tell(noise.Glide)
+		s.treads(r, e, noise.Glide)
 	case flaps(e) && s.clock%glideEvery == 0:
-		tell(noise.Flap)
+		s.treads(r, e, noise.Flap)
 	}
 	if t.drop += max(was.Y-b.Pos.Y, 0); b.OnGround || wet {
 		t.drop = 0
 	}
-	if !s.in(r, e) || !b.OnGround && !wet {
+	if !s.in(r, e) || !b.OnGround && !wet || !t.stepped(flat) {
 		return
 	}
-	if t.steps += flat * stepLength; t.steps <= t.next {
-		return
-	}
-	t.next = math.Floor(t.steps) + 1
 	if wet {
-		tell(noise.Swim)
+		s.treads(r, e, noise.Swim)
 	} else {
-		tell(noise.Step)
+		s.treads(r, e, noise.Step)
 	}
 }
 

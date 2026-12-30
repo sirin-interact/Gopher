@@ -293,8 +293,7 @@ func petStrays(t *thought) {
 	if t.e.Age < petStrayAge || (t.e.Age+int32(t.e.ID))%watchEvery != 0 || m.remains(t.e) || t.tied() {
 		return
 	}
-	about := &t.w.room.groups[t.w.s.Types.Info(t.e.Type).Category]
-	if p, far := t.nearest(); p != nil && (far > sq(about.Vanish) || m.mind.idle > boredAfter && m.mind.dice.below(vanishOdds) == 0) {
+	if p, far := t.nearest(); p != nil && (t.forsaken(p, far) || m.mind.idle > boredAfter && m.mind.dice.below(vanishOdds) == 0) {
 		t.dst = append(t.dst, removeLater(t.e.ID, Despawned))
 	}
 }

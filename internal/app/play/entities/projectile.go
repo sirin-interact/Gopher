@@ -38,6 +38,7 @@ type Projectile struct {
 	Power  float32    // of the explosion of a fireball
 	Kindle bool       // that explosion leaves fire
 	Push   float64    // speed that a fireball gains in every tick
+	Drag   float64    // share of its speed that it keeps in the air, 0 for the usual one
 
 	guided
 	rocket    *rocket // nil for everything but fireworks
@@ -69,6 +70,7 @@ type impact struct {
 	other entity.ID // 0 for a block
 	hit   entity.Strike
 	speed geom.Vec3
+	high  bool // it met nothing, but is too far above its level
 }
 
 // lasts is how long the settings let a stuck arrow lie around.
@@ -113,6 +115,8 @@ const (
 	leastSpeed   = 1e-7
 	bounceShare  = 0.2
 	arrowDamage  = 2.0
+
+	BlueDrag = 0.73 // of a blue skull, as a Drag
 )
 
 func newFlights() map[string]*flight {
@@ -139,8 +143,8 @@ func newFlights() map[string]*flight {
 		"SmallFireball":         {drag: ballDrag, wetDrag: wetBallDrag, push: ballPush, burns: true, harm: "minecraft:fireball", fallback: "minecraft:fire_charge", lands: scorches},
 		"LargeFireball":         {drag: ballDrag, wetDrag: wetBallDrag, push: ballPush, burns: true, large: true, harm: "minecraft:fireball", fallback: "minecraft:fire_charge", lands: blazes},
 		"WitherSkull":           {drag: ballDrag, wetDrag: wetBallDrag, push: ballPush, harm: "minecraft:wither_skull", lands: withers},
-		"WindCharge":            {drag: 1, wetDrag: 1, harm: "minecraft:wind_charge", lands: blows},
-		"BreezeWindCharge":      {drag: 1, wetDrag: 1, harm: "minecraft:wind_charge", lands: blows},
+		"WindCharge":            {drag: 1, wetDrag: 1, harm: "minecraft:wind_charge", lands: blows, course: course{gusts: true}},
+		"BreezeWindCharge":      {drag: 1, wetDrag: 1, harm: "minecraft:wind_charge", lands: blows, course: course{gusts: true}},
 		"FireworkRocketEntity":  {drag: 1, wetDrag: 1, fallback: rocketItem},
 	}
 }
@@ -191,6 +195,10 @@ func (x *Projectile) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.
 	if x.rocket != nil {
 		return x.soar(w, e, dst)
 	}
+	if x.tooHigh(w, b.Pos.Y) {
+		x.deeds = append(x.deeds, impact{high: true})
+		return append(dst, tick.Intent{Kind: tick.Custom, Do: x.work})
+	}
 	if x.loyalty > 0 && (x.dealt || x.stuck && x.life > returnAfter) {
 		if by := x.shooterIn(r); by != nil && isPlayer(by) && hittable(by) { // nobody else would catch it
 			x.comeBack(b, by, float64(w.s.eye(by)))
@@ -220,12 +228,18 @@ func (x *Projectile) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.
 		weight = 0
 	}
 	drag := x.flight.drag
+	if x.Drag > 0 {
+		drag = x.Drag
+	}
 	if x.wet {
 		drag = x.flight.wetDrag
 		x.Fire = 0
 	}
 	if x.Fire > 0 {
 		x.Fire--
+	}
+	if x.flight.dries != nil && x.flight.dries(w, e, x) {
+		return append(dst, removeLater(e.ID, Dropped))
 	}
 	if x.flight.steers != nil {
 		x.flight.steers(w, e, x)
@@ -262,6 +276,13 @@ func (x *Projectile) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.
 	im.Push(&b.Vel, r.fastLava, false)
 	if x.wet = im.Water > 0; im.Lava > 0 {
 		x.Fire = lavaFire
+		if x.flight.melts {
+			dst = append(dst, removeLater(e.ID, Dropped))
+		}
+	}
+	if x.flight.harm != "minecraft:wind_charge" {
+		f := w.s.feel(w.space, newWay(b.Size, e.Body.Pos, b.Pos, speed), 0)
+		b.Vel.Y = f.carry(b.Vel.Y)
 	}
 	if len(x.deeds) > before {
 		dst = append(dst, tick.Intent{Kind: tick.Custom, Do: x.work})
@@ -325,6 +346,11 @@ func (x *Projectile) fly(w *worker, e *entity.Entity, b *entity.Body, speed geom
 	if blocked {
 		to = block.At
 	}
+	share, side, ends := w.room.border.meets(from, to)
+	if ends {
+		to = geom.Vec3{X: from.X + (to.X-from.X)*share, Y: from.Y + (to.Y-from.Y)*share, Z: from.Z + (to.Z-from.Z)*share}
+		block, blocked = entity.Strike{At: to, Block: blockAt(plus(to, overlay(speed, -tiny, -tiny, -tiny))), Face: side}, true
+	}
 	shooter := x.shooterIn(w.room)
 	if !x.away {
 		x.away = shooter == nil || !entity.Overlap(entity.Grow(sweptBox(e.Body.Box(), speed), 1, 1, 1), shooter.Body.Box())
@@ -336,7 +362,7 @@ func (x *Projectile) fly(w *worker, e *entity.Entity, b *entity.Body, speed geom
 		}
 		at := geom.Vec3{X: from.X + (to.X-from.X)*share, Y: from.Y + (to.Y-from.Y)*share, Z: from.Z + (to.Z-from.Z)*share}
 		x.struck = append(x.struck, victim.ID)
-		x.deeds = append(x.deeds, impact{victim.ID, entity.Strike{At: at}, speed})
+		x.deeds = append(x.deeds, impact{other: victim.ID, hit: entity.Strike{At: at}, speed: speed})
 		if x.spent() {
 			b.Pos = at
 			return false
@@ -344,6 +370,10 @@ func (x *Projectile) fly(w *worker, e *entity.Entity, b *entity.Body, speed geom
 	}
 	b.Pos = to
 	if !blocked {
+		return false
+	}
+	if ends && x.flight.arrow {
+		b.Pos, b.Vel = w.room.border.bounces(speed, plus(from, speed))
 		return false
 	}
 	x.deeds = append(x.deeds, impact{hit: block, speed: speed})
@@ -391,7 +421,7 @@ func (x *Projectile) first(w *worker, e *entity.Entity, from, to geom.Vec3, shoo
 	area := entity.Grow(sweptBox(e.Body.Box(), geom.Vec3{X: to.X - from.X, Y: to.Y - from.Y, Z: to.Z - from.Z}), 1, 1, 1)
 	share = math.Inf(1)
 	w.room.ents.Around(area, func(o *entity.Entity) bool {
-		if o == e || !x.away && shooter != nil && (o == shooter || o.Vehicle != 0 && o.Vehicle == shooter.Vehicle || o.Vehicle == shooter.ID) || !hittable(o) || x.flight.clears(o) || slices.Contains(x.struck, o.ID) {
+		if o == e || !x.away && shooter != nil && (o == shooter || o.Vehicle != 0 && o.Vehicle == shooter.Vehicle || o.Vehicle == shooter.ID) || !hittable(o) && !slices.ContainsFunc(obstacles, w.s.Types.Info(o.Type).Is) || x.flight.clears(o) || slices.Contains(x.struck, o.ID) {
 			return true
 		}
 		if t, ok := Meets(o, from, to, margin); ok && t < share {
@@ -401,6 +431,9 @@ func (x *Projectile) first(w *worker, e *entity.Entity, from, to geom.Vec3, shoo
 	})
 	return victim, share
 }
+
+// obstacles are the classes that stop projectiles besides beings and vehicles.
+var obstacles = []string{"PrimedTnt", "FallingBlockEntity"}
 
 // hittable reports whether projectiles do not fly through an entity.
 func hittable(e *entity.Entity) bool {
@@ -444,6 +477,10 @@ func (s *Entities) impacts(l *tick.Level, id entity.ID) {
 		return
 	}
 	for i := 0; i < len(x.deeds) && alive(e); i++ {
+		if x.deeds[i].high {
+			s.bursts(e, x)
+			return
+		}
 		s.strikesAt(e, x, x.deeds[i])
 	}
 	x.deeds = x.deeds[:0]

@@ -14,7 +14,7 @@ func mounts() batch {
 	return batch{
 		kinds: map[string]*species{
 			"Horse": horseKind("horse"), "Donkey": horseKind("donkey"), "Mule": muleKind(), "SkeletonHorse": skeletonHorseKind(), "ZombieHorse": zombieHorseKind(),
-			"Llama": llamaKind(wolves), "TraderLlama": traderLlamaKind(wolves, foes), "Camel": camelKind(), "CamelHusk": camelHuskKind(), "Strider": striderKind(warm),
+			"Llama": llamaKind(1.2, wolves), "TraderLlama": traderLlamaKind(wolves, foes), "Camel": camelKind(), "CamelHusk": camelHuskKind(), "Strider": striderKind(warm),
 		},
 		flights: map[string]*flight{"LlamaSpit": llamaSpit()},
 		learns: func(s *Entities) {
@@ -30,8 +30,6 @@ func mounts() batch {
 		},
 	}
 }
-
-const mountFoalPitch = 1 / 1.5 // foals that have a voice of their own do not sound higher
 
 // mountPace returns the most blocks per tick for a mount that gets on by some blocks per second.
 func mountPace(speed float64) float64 { return speed/perSecond*1.25 + 0.1 }
@@ -75,18 +73,16 @@ func mountWounded(s *Entities, e *entity.Entity, m *Mob, h *Hit) {
 	}
 }
 
-// mountSound names the sounds of a mount. young is the voice of its foals, "" where they only sound higher.
+// mountSound names the sounds of a mount. young is the voice of its foals, "" where they have none of their own.
 func mountSound(voice, young string, loud float32) func(m *Mob, sound string) (name key.Key, volume, pitch float32) {
 	return func(m *Mob, sound string) (key.Key, float32, float32) {
-		volume, lift, who := loud, float32(1), voice
+		volume, who := loud, voice
 		if m.Baby() && young != "" {
 			who = young
 		}
 		if sound == "eat" {
 			volume = 1
-		} else if who != voice {
-			lift = mountFoalPitch
 		}
-		return key.Key("minecraft:entity." + who + "." + sound), volume, lift
+		return key.Key("minecraft:entity." + who + "." + sound), volume, 1
 	}
 }

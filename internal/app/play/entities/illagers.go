@@ -15,13 +15,10 @@ import (
 const (
 	illagerFriends key.Key = "minecraft:illager_friends"
 
-	illagerMagic     = 0.25 // of the weapons in the hardest places
-	illagerMagicFrom = 5    // levels, and up to so many more
-	illagerMagicMore = 17
+	illagerMagic = 0.25 // of the weapons in the hardest places
 
 	raiderCaptains = 0.06
-	raiderAlarm    = 8   // blocks around a captain that sees somebody
-	raiderHelpers  = 16  // that it brings, at most
+	raiderAlarm    = 8   // blocks around one of a patrol that sees somebody
 	raiderCheer    = 100 // one of so many ticks with a cry, and with a jump
 	raiderHop      = 50
 
@@ -41,10 +38,9 @@ const (
 
 // illagerKit is what the start finds out for all illagers.
 type illagerKit struct {
-	spells  *enchant.Table // nil when items have none
-	usual   []registry.ID
 	pierce  registry.ID
 	victims []registry.ID // of a vindicator that rages
+	banner  item.Stack    // of a captain
 	plants  []uint8       // by block, what a ravager breaks
 }
 
@@ -52,29 +48,25 @@ type illagerKit struct {
 func illagers() batch {
 	x := &illagerKit{}
 	return batch{kinds: map[string]*species{
-		"Witch": witchSpecies(), "Pillager": pillagerSpecies(x), "Vindicator": vindicatorSpecies(x), "Evoker": evokerSpecies(), "Vex": vexSpecies(),
-		"Ravager": ravagerSpecies(x), "Illusioner": illusionerSpecies(),
+		"Witch": witchSpecies(), "Pillager": pillagerSpecies(x), "Vindicator": vindicatorSpecies(x), "Evoker": evokerSpecies(x), "Vex": vexSpecies(),
+		"Ravager": ravagerSpecies(x), "Illusioner": illusionerSpecies(x),
 	}, learns: x.learn, alters: illagersAlter}
 }
 
 func (x *illagerKit) learn(s *Entities) {
 	x.victims = s.typesOf(func(_ registry.ID, k *registry.EntityType) bool { return k.Is("Mob") && k.Class != "Ghast" })
-	x.plants = ravagerPlants(s)
-	if items, ok := s.env.Items.(*item.Catalog); ok {
-		var err error
-		if x.spells, err = enchant.Load(items); err != nil {
-			s.warn(err)
-		}
-		x.usual = s.data.TagsOf(enchant.Registry)["minecraft:on_mob_spawn_equipment"]
-		x.pierce = s.data.ID(enchant.Registry, "minecraft:piercing")
-	}
+	x.plants, x.banner = ravagerPlants(s), s.OminousBanner()
+	x.pierce = s.data.ID(enchant.Registry, "minecraft:piercing")
+	s.smith.learn(s)
+}
+
+type scare struct {
+	class string
+	reach float64
 }
 
 // villagerScares are the monsters besides zombies that villagers run from, and from how many blocks.
-var villagerScares = [...]struct {
-	class string
-	reach float64
-}{{"Pillager", 15}, {"Evoker", 12}, {"Illusioner", 12}, {"Ravager", 12}, {"Vindicator", 10}, {"Zoglin", 10}, {"Vex", 8}}
+var villagerScares = [...]scare{{"Pillager", 15}, {"Evoker", 12}, {"Illusioner", 12}, {"Ravager", 12}, {"Vindicator", 10}, {"Zoglin", 10}, {"Vex", 8}}
 
 func illagersAlter(_ *Entities, kinds map[string]*species) {
 	villager := kinds["Villager"]
@@ -84,13 +76,12 @@ func illagersAlter(_ *Entities, kinds map[string]*species) {
 	}
 }
 
-// forge enchants some of the weapons that illagers bring along, the more the harder a place is.
-func (x *illagerKit) forge(s *Entities, st item.Stack, harsh float32) item.Stack {
-	if x.spells == nil || s.rand.Float32() >= illagerMagic*harsh {
+// forge enchants some of the weapons that beings bring along, the more the harder a place is.
+func forge(s *Entities, st item.Stack, harsh float32) item.Stack {
+	if s.rand.Float32() >= illagerMagic*harsh {
 		return st
 	}
-	levels := illagerMagicFrom + s.rand.Int32N(int32(illagerMagicMore*harsh)+1)
-	return x.spells.Enchant(st, x.spells.Select(s.rand, st, levels, x.usual))
+	return s.imbue(st, harsh)
 }
 
 // illagerSpecies is what those have in common who have crossed arms.
@@ -108,7 +99,15 @@ func (k *species) raids(act func(*thought)) *species {
 }
 
 func raiderHunts(rank int8) []goal {
-	return []goal{strikesBack(1, true), huntsPlayers(rank, nil), hunts(rank+1, "AbstractVillager", nil), hunts(rank+1, "IronGolem", nil)}
+	return []goal{raiderStrikesBack(1, true), huntsPlayers(rank, nil), hunts(rank+1, "AbstractVillager", nil), hunts(rank+1, "IronGolem", nil)}
+}
+
+// raiderStrikesBack is strikesBack for raiders and vexes, who forgive every raider.
+func raiderStrikesBack(rank int8, calls bool) goal {
+	return onlyWhen(func(t *thought) bool {
+		by := t.w.room.ents.ByID(t.m.attacker)
+		return by != nil && RaiderOf(by) == nil
+	}, strikesBack(rank, calls))
 }
 
 // marches reports whether a raider belongs to a patrol.
@@ -122,16 +121,17 @@ func patrolling(e *entity.Entity) bool {
 
 func raiderMarches(t *thought) bool { return RaiderOf(t.e).marches() }
 
-func raiderSeeks(t *thought) bool { return !raiderMarches(t) }
+func raiderFights(t *thought) bool { return RaiderOf(t.e).Active }
 
 // raiderIdles reports whether a raider may stroll. A captain waits for its patrol where it is.
 func raiderIdles(t *thought) bool { return !raiderMarches(t) || !RaiderOf(t.e).Leads }
 
-func raiderStays(m *Mob) bool { return m.Nature.(interface{ raider() *Raider }).raider().Active }
+// raiderStays keeps those who have been in a raid until they are loaded again.
+func raiderStays(m *Mob) bool { return m.Nature.(interface{ raider() *Raider }).raider().held }
 
-// raiderSpares keeps raiders from hunting each other and the children of villagers.
+// raiderSpares keeps raiders from hunting illagers and the children of villagers.
 func raiderSpares(t *thought, o *entity.Entity) bool {
-	return RaiderOf(o) != nil || illagerPities(t, o) || t.w.s.illagerFriend(t.w.room, t.e, o)
+	return illagerPities(t, o) || t.w.s.illagerFriend(t.w.room, t.e, o)
 }
 
 func illagerPities(t *thought, o *entity.Entity) bool {
@@ -139,18 +139,15 @@ func illagerPities(t *thought, o *entity.Entity) bool {
 	return ok && m.Baby() && t.w.s.Types.Info(o.Type).Is("AbstractVillager")
 }
 
-// illagerFriend reports whether o is an illager, or for an evoker a vex that belongs to one.
+// illagerFriend reports whether o is in the team of e, or an illager while neither has a team. A vex is a friend of evokers like its owner.
 func (s *Entities) illagerFriend(r *room, e, o *entity.Entity) bool {
-	const most = 8 // owners of owners
-	if o == e || s.data.Tagged(entityTypes, illagerFriends, o.Type) {
-		return true
-	}
-	if s.Types.Info(e.Type).Class != "Evoker" {
-		return false
-	}
-	for range most {
+	own := s.team(e)
+	for range 8 { // owners of owners, at most
+		if (own != "" || s.data.Tagged(entityTypes, illagerFriends, o.Type)) && s.team(o) == own {
+			return true
+		}
 		m, ok := o.Logic.(*Mob)
-		if !ok {
+		if !ok || s.Types.Info(e.Type).Class != "Evoker" {
 			return false
 		}
 		x, ok := m.Nature.(*Vex)
@@ -160,9 +157,6 @@ func (s *Entities) illagerFriend(r *room, e, o *entity.Entity) bool {
 		if o = r.ents.ByUUID(x.Owner); o == nil {
 			return false
 		}
-		if s.data.Tagged(entityTypes, illagerFriends, o.Type) {
-			return true
-		}
 	}
 	return false
 }
@@ -171,12 +165,10 @@ func (s *Entities) illagerFriend(r *room, e, o *entity.Entity) bool {
 
 func raiderActs(t *thought) {
 	x, m := RaiderOf(t.e), &t.m.mind
-	if x.Leads {
-		for _, d := range t.m.deeds {
-			if why := Aim(d.name); why == AtPlayer || why == AtPrey || why == AtAttacker {
-				t.plan(deed{do: raiderAlerts, other: d.other})
-				break
-			}
+	switch t.m.Nature.(type) {
+	case *Raider, *Vindicator: // pillagers and vindicators, the others keep to themselves whom they hunt
+		if o := t.prey(); x.marches() && (m.target != x.told || o != nil && x.bold != o.ID && t.raiderNear(o)) {
+			t.plan(deed{do: raiderAlerts})
 		}
 	}
 	if x.Cheers && m.dice.below(raiderCheer) == 0 {
@@ -198,26 +190,37 @@ func raiderCheers(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	}
 }
 
-// raiderAlerts makes the raiders around a captain hunt its target, unless they hunt already.
-func raiderAlerts(s *Entities, e *entity.Entity, _ *Mob, d *deed) {
-	r := s.roomOf(e)
-	o := r.ents.ByID(d.other)
-	if o == nil || !alive(o) {
+func (t *thought) raiderNear(o *entity.Entity) bool {
+	return between(o.Body.Pos, t.b.Pos) <= patrolNear*patrolNear
+}
+
+// raiderAlerts makes the raiders around one of a patrol hunt its new target. Once it is close to it, they do not wait either.
+func raiderAlerts(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
+	r, own := s.roomOf(e), RaiderOf(e)
+	o := r.ents.ByID(m.mind.target)
+	if own.told = m.mind.target; o == nil || !alive(o) {
+		own.bold = 0
 		return
+	}
+	if between(o.Body.Pos, e.Body.Pos) <= patrolNear*patrolNear {
+		own.bold = o.ID
 	}
 	if p, ok := o.Logic.(*Player); ok && (p.Abilities.Invulnerable || p.Mode == Spectator) || LivingOf(o) == nil || LivingOf(o).Dead() {
 		return
 	}
 	var others []*entity.Entity
 	r.ents.InBox(entity.Grow(e.Body.Box(), raiderAlarm, raiderAlarm, raiderAlarm), func(x *entity.Entity) bool {
-		if m, ok := x.Logic.(*Mob); ok && x != e && x != o && RaiderOf(x) != nil && m.mind.target == 0 && !m.Dead() {
+		if m, ok := x.Logic.(*Mob); ok && x != e && x != o && RaiderOf(x) != nil && !m.Dead() {
 			others = append(others, x)
 		}
-		return len(others) < raiderHelpers
+		return true
 	})
 	for _, x := range others {
-		if s.in(r, x) && s.in(r, o) {
-			s.SetTarget(x, o, ForOthers)
+		if !s.in(r, x) || !s.in(r, o) || TargetOf(x) != o.ID && !s.SetTarget(x, o, ForOthers) {
+			continue
+		}
+		if mate := RaiderOf(x); own.bold == o.ID && mate.bold != o.ID {
+			mate.bold, mate.told = o.ID, 0 // it tells those around it, too
 		}
 	}
 }
@@ -234,11 +237,11 @@ func raiderBorn(s *Entities, e *entity.Entity, b *birth, leaders ...Reason) {
 
 // --- patrols ------------------------------------------------------------------------------------------------------------
 
-// raiderHoldsGround makes a member of a patrol wait until its target is close or hits it.
+// raiderHoldsGround makes a member of a patrol wait until its target is close to it or to one beside it, or a player hits it.
 func raiderHoldsGround(rank int8) goal {
 	waits := func(t *thought) bool {
 		o := t.prey()
-		return o != nil && raiderMarches(t) && t.m.attacker != o.ID && between(o.Body.Pos, t.b.Pos) > patrolNear*patrolNear
+		return o != nil && raiderMarches(t) && RaiderOf(t.e).bold != o.ID && !t.m.ByPlayer(t.e) && !t.raiderNear(o)
 	}
 	return goal{name: "illager_hold_ground_attack", rank: rank, uses: walks | looks, begin: waits, stay: waits, run: func(t *thought) {
 		t.halt()
@@ -253,7 +256,7 @@ func raiderHoldsGround(rank int8) goal {
 func raiderPatrols(rank int8) goal {
 	return goal{name: "raider_long_distance_patrol", rank: rank, uses: walks, begin: func(t *thought) bool {
 		x, m := RaiderOf(t.e), &t.m.mind
-		if !x.Active && (!x.Patrols || len(t.e.Riders) > 0) || t.e.Vehicle != 0 || t.prey() != nil {
+		if !x.Active && (!x.Patrols || len(t.e.Riders) > 0) || t.e.Vehicle != 0 && !(x.Active && t.mount != nil) || t.prey() != nil {
 			return false
 		}
 		if m.calm > 0 {

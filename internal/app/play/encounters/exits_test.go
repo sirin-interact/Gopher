@@ -128,7 +128,7 @@ func TestReachOfDragons(t *testing.T) {
 		for lenient, hits := range map[float64]bool{3: true, 1: false} {
 			b.ents.Decided(b.land.Level).Leniency = lenient
 			e := dragonIn(b, dragonHovers, at(0.5, 90, 0.5), "")
-			head := b.s.shapeDragon(e)[dragonHead]
+			head := b.s.shapeDragon(b.land, e)[dragonHead]
 			b.ents.Move(p.Entity, entities.Place{Level: b.land.Level, Pos: geom.Vec3{X: head.Min.X + 0.5, Y: head.Max.Y + 5 - 1.62, Z: head.Min.Z + 0.5}})
 			if b.s.Attack(p, e.ID+1); (dragonHealth(e) < 200) != hits {
 				b.t.Errorf("%v blocks ahead: %v health", lenient, dragonHealth(e))

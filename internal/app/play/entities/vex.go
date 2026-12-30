@@ -52,6 +52,12 @@ func (x *Vex) save(_ *Entities, c *nbt.Compound) {
 	}
 }
 
+func (x *Vex) takesOver(_ *Entities, was nature) {
+	if old, ok := was.(*Vex); ok {
+		x.charges, x.glows = old.charges, old.glows
+	}
+}
+
 func (x *Vex) show(s *Entities, e *entity.Entity) {
 	x.glows = x.charges
 	if slot := s.Types.Of(e.Type, "Vex", "DATA_FLAGS_ID"); slot != entity.NoSlot {
@@ -60,15 +66,18 @@ func (x *Vex) show(s *Entities, e *entity.Entity) {
 }
 
 func vexSpecies() *species {
-	k := monster("vex", []goal{strikesBack(1, true), vexCopies(2), huntsPlayers(3, nil)}, nil)
+	k := monster("vex", []goal{raiderStrikesBack(1, true), vexCopies(2), huntsPlayers(3, nil)}, nil)
 	k.goals = []goal{vexCharges(4), vexDrifts(8), watches(9, 3), watches(10, 8)}
-	k.roams, k.cruise, k.eludes = passes, vexCruise, true
+	k.roams, k.cruise, k.drifts, k.eludes = passes, vexCruise, true, true
 	k.act, k.airs = vexActs, func(*thought) bool { return true }
 	k.wards = func(s *Entities, _ *entity.Entity, _ *Mob, h *Hit) bool {
 		return h.Type == s.Damage(cactus).Type || h.Type == s.Damage(berryBush).Type
 	}
 	k.nature = func() nature { return &Vex{Life: Endless} }
-	k.spares = func(t *thought, o *entity.Entity) bool { return o.UUID == t.m.Nature.(*Vex).Owner }
+	k.spares = func(t *thought, o *entity.Entity) bool {
+		own := t.w.s.team(t.e)
+		return o.UUID == t.m.Nature.(*Vex).Owner || own != "" && t.w.s.team(o) == own
+	}
 	k.born = func(_ *Entities, e *entity.Entity, _ *Mob, _ *birth) { SetDropChance(e, MainHand, 0) }
 	return k
 }

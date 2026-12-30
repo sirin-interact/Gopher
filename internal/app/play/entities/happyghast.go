@@ -2,6 +2,7 @@ package entities
 
 import (
 	"math"
+	"slices"
 
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/entity/path"
@@ -39,7 +40,8 @@ const (
 	happyHigh    = 12 // blocks above the ground
 	happyFollows = 10 // one of so many times a ghastling looks for company
 	happyBoredom = 300
-	happyDetours = 4 // places it thinks of at once
+	happyLead    = 4.0 // blocks that its lead is longer than others
+	happyDetours = 4   // places it thinks of at once
 )
 
 // HappyGhast is what only happy ghasts have.
@@ -56,6 +58,17 @@ type HappyGhast struct {
 	worn   bool
 	tied   bool
 	seen   bool // whether the three above are known
+	firm   bool // in room.still
+}
+
+// happyOf returns nil for everything but happy ghasts.
+func happyOf(e *entity.Entity) *Mob {
+	if m, ok := e.Logic.(*Mob); ok {
+		if _, ok = m.Nature.(*HappyGhast); ok {
+			return m
+		}
+	}
+	return nil
 }
 
 func happyKind() *species {
@@ -68,7 +81,7 @@ func happyKind() *species {
 	k.uses, k.wounded, k.sound = happyUses, happyFalls, happySounds
 	k.wears = func(m *Mob, slot uint8) bool { return slot == BodyArmor && !m.Baby() }
 	k.rides = &riding{seats: happySeats, flies: true, holds: happyHeeds, pace: func(s *Entities, _ *entity.Entity, m *Mob) float64 {
-		return happyRide / happyUsual * s.happyAirspeed(m)
+		return happyRide / happyUsual * s.airspeed(m)
 	}}
 	return k
 }
@@ -101,11 +114,6 @@ func (s *Entities) happyHarnessed(m *Mob) bool { return s.happyHarness(m.Gear[Bo
 
 func (s *Entities) happyHarness(st item.Stack) bool {
 	return st.Count > 0 && s.data.Tagged(itemTypes, "minecraft:harnesses", st.Item)
-}
-
-// happyAirspeed is a speed that no potion changes.
-func (s *Entities) happyAirspeed(m *Mob) float64 {
-	return m.Value(s.data.ID("minecraft:attribute", "minecraft:flying_speed"))
 }
 
 // --- harness ------------------------------------------------------------------------------------------------------------
@@ -152,6 +160,9 @@ func happyActs(t *thought) {
 		t.plan(deed{do: showsItself})
 	}
 	if x.Still > 0 {
+		if !x.firm && !t.m.Baby() {
+			t.plan(deed{do: happyHardens})
+		}
 		t.halt()
 		t.m.mind.want.on, t.m.mind.looking, b.Vel = false, 0, geom.Vec3{}
 		b.Rot = geom.Rot{Yaw: between180(float32(math.Round(float64(b.Rot.Yaw)/90) * 90))}
@@ -166,6 +177,24 @@ func happyActs(t *thought) {
 			t.plan(deed{do: happyHeals})
 		}
 	}
+}
+
+func happyHardens(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
+	r := s.roomOf(e)
+	r.still, m.Nature.(*HappyGhast).firm = append(r.still, e), true
+}
+
+// findStill makes the happy ghasts that stand still as solid as blocks.
+func (r *room) findStill() {
+	r.ents.Solid = r.ents.Solid[:0]
+	r.still = slices.DeleteFunc(r.still, func(e *entity.Entity) bool {
+		m := e.Logic.(*Mob)
+		x := m.Nature.(*HappyGhast)
+		if x.firm = r.ents.ByID(e.ID) == e && x.Still > 0 && !m.Baby() && !m.Dead(); x.firm {
+			r.ents.Solid = append(r.ents.Solid, e.Body.Box())
+		}
+		return !x.firm
+	})
 }
 
 func happyHeals(s *Entities, e *entity.Entity, _ *Mob, _ *deed) { s.Heal(e, 1, Peaceful) }
@@ -238,7 +267,7 @@ func happyAirs(t *thought) bool { return t.m.Baby() }
 
 func happyMoves(t *thought, g gait) bool {
 	if g.pace > 0 {
-		g.pace = float32(t.m.mind.want.pace * t.w.s.happyAirspeed(t.m))
+		g.pace = float32(t.m.mind.want.pace * t.w.s.airspeed(t.m))
 	}
 	return t.float(g)
 }

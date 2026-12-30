@@ -35,6 +35,10 @@ func poseOf(b *entity.Body) pose {
 		at := b.Hold.Block
 		return pose{int64(at.X) * unitsPerBlock, int64(at.Y) * unitsPerBlock, int64(at.Z) * unitsPerBlock, angle(b.Rot.Yaw), angle(b.Rot.Pitch), 0, false}
 	}
+	return ownPose(b)
+}
+
+func ownPose(b *entity.Body) pose {
 	return pose{units(b.Pos.X), units(b.Pos.Y), units(b.Pos.Z), angle(b.Rot.Yaw), angle(b.Rot.Pitch), angle(b.HeadYaw), b.OnGround}
 }
 
@@ -51,12 +55,20 @@ type motion struct {
 	updates     int
 	unsynced    int
 	riding      bool
+	living      bool // clients hear of its own place, also when it holds on to a block
 	urgent      bool
 	riders      []int32
 }
 
+func (m *motion) pose(b *entity.Body) pose {
+	if m.living {
+		return ownPose(b)
+	}
+	return poseOf(b)
+}
+
 func (m *motion) start(b *entity.Body) {
-	m.now = poseOf(b)
+	m.now = m.pose(b)
 	m.before, m.velocity = m.now, b.Vel
 }
 
@@ -69,7 +81,7 @@ func (w *worker) move(dst []byte, t *tracked) []byte {
 	if !m.urgent && e.MetaDirt == 0 && (w.p.now+uint64(t.id))%t.interval != 0 {
 		return dst
 	}
-	next := poseOf(&e.Body)
+	next := m.pose(&e.Body)
 	m.updates++
 	m.unsynced++
 	dx, dy, dz := next.x-m.now.x, next.y-m.now.y, next.z-m.now.z

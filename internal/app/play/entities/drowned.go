@@ -5,14 +5,12 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/entity/path"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
-	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
 const (
-	drownedMounted   = 0.5  // of those with a trident that appear by themselves
-	drownedChickens  = 0.05 // babies that ride a chicken nearby, and as many of the others a new one
-	drownedInRivers  = 15   // one of so many places in a river is good for them
+	drownedMounted   = 0.5 // of those with a trident that appear by themselves
+	drownedInRivers  = 15  // one of so many places in a river is good for them
 	drownedElsewhere = 40
 	drownedHighest   = 58 // they appear below, outside of rivers
 
@@ -21,59 +19,64 @@ const (
 	drownedTrident   = 8    // damage
 	drownedLoud      = 0.9
 
-	drownedCruise    = 0.5
-	drownedSinks     = 0.01 // blocks per tick, more in each
-	drownedLooksFar  = 12   // blocks to each side in which it looks for water or land
-	drownedLookOdds  = 40
-	drownedNearMount = 5.0 // blocks to a chicken that it takes
+	drownedCruise   = 0.5
+	drownedSinks    = 0.01 // blocks per tick, more in each
+	drownedLooksFar = 12   // blocks to each side in which it looks for land
+	drownedFindsSea = 10   // the same for water
+	drownedSeaDown  = 5    // blocks below its feet
+	drownedSeaUp    = 2
+	drownedLookOdds = 40
 )
 
 const drownedRiver key.Key = "minecraft:more_frequent_drowned_spawns" // a tag of biomes
 
 // drownedLife is what only drowned have.
 type drownedLife struct {
-	rides key.Key // what it gets to sit on, "" for nothing
-	swims bool    // it shows that it swims
+	*Turning
+	rides bool // it gets a zombie nautilus to sit on
+	swims bool // it shows that it swims
 	shoreStroke
 }
 
-func newDrowned(x *shoreline) *species {
-	land := func(t *thought, o *entity.Entity, _ *Mob) bool {
-		return drownedMay(t, o) && (fierce(t) || !t.w.s.Types.Info(o.Type).Is("AbstractVillager"))
+func (x *drownedLife) takesOver(_ *Entities, was nature) {
+	if old, ok := was.(*drownedLife); ok {
+		x.swims = old.swims
 	}
+}
+
+func newDrowned(x *shoreline) *species {
+	may := func(t *thought, o *entity.Entity, _ *Mob) bool { return drownedMay(t, o) }
 	k := monster("drowned", []goal{
-		strikesBack(1, true), drownedChecks(drownedHuntsPlayers(2)), drownedChecks(huntsAny(3, 5, &x.folk, land)), hunts(3, "Axolotl", nil),
+		strikesBack(1, true), drownedChecks(drownedHuntsPlayers(2)), onlyWhen(fierce, drownedChecks(remembers(huntsAny(3, 5, &x.folk, may)))),
+		drownedChecks(huntsAny(3, 5, &x.golems, may)), hunts(3, "Axolotl", nil),
 		drownedChecks(huntsAny(5, 10, &x.turtles, func(t *thought, o *entity.Entity, m *Mob) bool {
 			return m.Baby() && !t.w.wet(blockAt(o.Body.Pos)) && drownedMay(t, o)
 		})),
-	}, []goal{drownedThrows(2), fights(3, 1, nil), drownedSeeksWater(5), drownedSurfaces(6), stroll(7, 1)})
+	}, []goal{drownedThrows(1), fights(2, 1, nil), drownedSeeksWater(3), drownedSurfaces(6), stroll(7, 1), battersAtOnce(1)})
 	k.gills, k.burns, k.loud, k.act = true, true, drownedLoud, drownedLives
 	k.costs[path.Water], k.costs[path.NearWater] = 0, 0
-	k.nature = func() nature { return &drownedLife{} }
+	k.nature = func() nature { return &drownedLife{Turning: newTurning(false, "FrostbiteConversionTime")} }
 	k.hooks = hooks{
-		roams: wades, cruise: drownedCruise, hurry: babySpeed, spawns: drownedAppears, born: drownedBorn, sound: drownedSound,
+		roams: wades, cruise: drownedCruise, drifts: true, hurry: babySpeed, spawns: drownedAppears, born: drownedBorn, sound: drownedSound,
+		wounded: zombieCallsAnother, likes: drownedLikes,
 		spares: func(_ *thought, o *entity.Entity) bool { return o.Type == x.drowned || x.lies(o) },
 	}
+	breaksThrough(k)
 	return k
 }
 
-func (*drownedLife) load(*Entities, *entity.Entity, *nbt.Compound) {}
-func (*drownedLife) save(*Entities, *nbt.Compound)                 {}
-func (*drownedLife) show(*Entities, *entity.Entity)                {}
-
 func drownedSound(m *Mob, sound string) (key.Key, float32, float32) {
-	volume := float32(drownedLoud)
 	switch sound {
-	case "step":
-		volume = shoreSoftly
 	case "ambient", "hurt", "death":
 		if m.fluids.Water > 0 {
 			sound += "_water"
 		}
-	case "splash", "eat":
+	case "splash":
+		return "minecraft:entity.hostile.splash", 1, 1
+	case "eat":
 		return "", 0, 0
 	}
-	return key.Key("minecraft:entity.drowned." + sound), volume, 1
+	return key.Key("minecraft:entity.drowned." + sound), drownedLoud, 1
 }
 
 // --- where they come from -----------------------------------------------------------------------------------------------
@@ -96,54 +99,23 @@ func drownedBorn(s *Entities, e *entity.Entity, m *Mob, b *birth) {
 	if m.Gear[OffHand].Count > 0 {
 		SetDropChance(e, OffHand, alwaysDropped)
 	}
-	if m.Baby() {
-		if b.why != Called && b.why != Jockey {
-			x.rides = "minecraft:chicken"
-		}
-		return
-	}
-	if b.why == Naturally && s.isItem(m.Gear[MainHand], trident) && !s.data.Tagged(biomes, drownedRiver, b.biome) && s.rand.Float64() < drownedMounted {
-		x.rides = "minecraft:zombie_nautilus"
-	}
+	x.rides = !m.Baby() && b.why == Naturally && s.isItem(m.Gear[MainHand], trident) && !s.data.Tagged(biomes, drownedRiver, b.biome) && s.rand.Float64() < drownedMounted
+	s.charms(m, b.hard)
+	zombieGains(s, e, m, b)
 }
 
-// drownedMounts gives a new one something to ride on.
-func drownedMounts(s *Entities, e *entity.Entity, m *Mob, d *deed) {
-	r, kind := s.roomOf(e), s.Types.ID(d.name)
+// drownedMounts gives a new one a zombie nautilus to ride on.
+func drownedMounts(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
+	r, kind := s.roomOf(e), s.Types.ID("minecraft:zombie_nautilus")
 	if kind == registry.None || e.Vehicle != 0 || !s.isMob(kind) {
 		return
-	}
-	if m.Baby() {
-		if s.rand.Float64() < drownedChickens {
-			var mount *entity.Entity
-			r.ents.InBox(entity.Grow(e.Body.Box(), drownedNearMount, 3, drownedNearMount), func(o *entity.Entity) bool {
-				if x, ok := o.Logic.(*Mob); ok && o.Type == kind && !x.Baby() && !x.Dead() && len(o.Riders) == 0 && o.Vehicle == 0 {
-					mount = o
-				}
-				return mount == nil
-			})
-			if mount != nil {
-				drownedSits(s, e, mount)
-			}
-			return
-		}
-		if s.rand.Float64() >= drownedChickens {
-			return
-		}
 	}
 	mount := s.newMob(kind, e.Body.Pos)
 	s.finish(mount, r.Level, Jockey)
 	s.SetGrowth(mount, 0)
 	if s.appear(mount, r.Level, Jockey) && s.still(r, e, m) && s.in(r, mount) {
-		drownedSits(s, e, mount)
+		s.Seat(e, mount)
 	}
-}
-
-func drownedSits(s *Entities, e, mount *entity.Entity) {
-	if x, ok := mount.Logic.(*Mob).Nature.(*Chicken); ok {
-		x.Ridden = true
-	}
-	s.Seat(e, mount)
 }
 
 // --- whom they hunt -----------------------------------------------------------------------------------------------------
@@ -230,10 +202,11 @@ func drownedHurls(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 
 func drownedLives(t *thought) {
 	x := t.m.Nature.(*drownedLife)
-	if x.rides != "" {
-		t.plan(deed{do: drownedMounts, name: x.rides})
-		x.rides = ""
+	if x.rides {
+		x.rides = false
+		t.plan(deed{do: drownedMounts})
 	}
+	zombieActs(t)
 	hunts := t.prey() != nil
 	if t.free() && !t.b.OnGround && !hunts && !t.walking() && !drownedDares(t) {
 		t.b.Vel.Y -= drownedSinks
@@ -254,14 +227,23 @@ func drownedStretches(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	s.poses(e, e.Logic.(*Mob), pose)
 }
 
-// drownedSeeksWater takes them back into the water by day.
+// drownedSeeksWater takes them back into the water by day, before they care for eggs. As on the official server, they try some places around them by lot.
 func drownedSeeksWater(rank int8) goal {
 	return goal{name: "drowned_go_to_water", rank: rank, uses: walks, begin: func(t *thought) bool {
-		if t.m.fluids.Water > 0 || t.m.mind.dice.below(drownedLookOdds) != 0 || drownedDares(t) || !t.mayLook() {
+		if t.m.fluids.Water > 0 || drownedDares(t) {
 			return false
 		}
-		at, ok := shoreFind(t, drownedLooksFar, -4, 2, func(w *worker, at geom.BlockPos) bool { return w.wet(at) })
-		return ok && t.leave(middle(at), 1)
+		d, here := &t.m.mind.dice, blockAt(t.b.Pos)
+		for range placeTries {
+			at := geom.BlockPos{
+				X: here.X + d.below(2*drownedFindsSea) - drownedFindsSea, Y: here.Y + d.below(drownedSeaDown+drownedSeaUp+1) - drownedSeaDown,
+				Z: here.Z + d.below(2*drownedFindsSea) - drownedFindsSea,
+			}
+			if t.w.wet(at) {
+				return t.mayLook() && t.leave(middle(at), 1)
+			}
+		}
+		return false
 	}, stay: walking, end: halts}
 }
 

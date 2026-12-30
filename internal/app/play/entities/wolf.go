@@ -348,7 +348,9 @@ func wolfWounded(s *Entities, e *entity.Entity, m *Mob, h *Hit) {
 		return
 	}
 	getsUp(s, e, m, h)
-	s.wolfAlarms(e, m, h.By)
+	if s.angers(e, h.Type) {
+		s.wolfAlarms(e, m, h.By)
+	}
 }
 
 // wolfAlarms sets the pack around on whoever has hurt one of it.

@@ -19,11 +19,16 @@ func (s *Entities) typesOf(fits func(kind registry.ID, x *registry.EntityType) b
 
 // huntsAny makes a being hunt the closest one of some types, with one try in so many. kinds is filled at the start, fits may be nil.
 func huntsAny(rank int8, odds int32, kinds *[]registry.ID, fits func(t *thought, o *entity.Entity, m *Mob) bool) goal {
+	return huntsUp(rank, odds, 4, kinds, fits)
+}
+
+// huntsUp is huntsAny for prey that is up to so many blocks above or below.
+func huntsUp(rank int8, odds int32, up float64, kinds *[]registry.ID, fits func(t *thought, o *entity.Entity, m *Mob) bool) goal {
 	return goal{name: "nearest_attackable", rank: rank, uses: aims, begin: func(t *thought) bool {
 		if t.m.mind.dice.below(odds) != 0 || !t.w.room.has(*kinds) {
 			return false
 		}
-		o := t.closestOf(*kinds, t.sight(), 4, func(o *entity.Entity, m *Mob) bool {
+		o := t.closestOf(*kinds, t.sight(), up, func(o *entity.Entity, m *Mob) bool {
 			return t.fair(o) != nil && (fits == nil || fits(t, o, m)) && t.sees(o)
 		})
 		if o == nil {

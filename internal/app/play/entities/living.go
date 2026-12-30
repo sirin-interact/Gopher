@@ -30,6 +30,7 @@ type Living struct {
 	Lungs              int32                 // the most air it has, 0 for the usual
 	Shock              int32                 // ticks after a hit in which others count less, 0 for the usual, -1 for none
 	Aloof              bool                  // it pushes nobody and nobody pushes it
+	Shrugs             func(*Hit)            // hears of hits that come too soon after another one to hurt, may be nil
 	charms             *charms               // nil when no enchantment does anything by itself
 	dressed            bool                  // what it puts on from now on can be heard
 	tread              tread
@@ -39,6 +40,7 @@ type Living struct {
 	strange  []*nbt.Compound // effects that this version does not have
 
 	pause    int32 // ticks in which hits count less
+	immune   int32 // age until which nothing hurts it
 	lastHurt float32
 	fluids   entity.Immersion
 	attacker entity.ID
@@ -511,7 +513,8 @@ func (s *Entities) sourceOf(e *entity.Entity) uint8 {
 	case *Player:
 		return sourcePlayers
 	case *Mob:
-		if s.Types.Info(e.Type).Is("Monster") || l.kind != nil && l.kind.prowls {
+		bunny, _ := l.Nature.(*Rabbit)
+		if s.Types.Info(e.Type).Is("Monster") || l.kind != nil && l.kind.prowls || bunny != nil && bunny.killer {
 			return sourceHostile
 		}
 	case thing:
@@ -546,6 +549,9 @@ func (s *Entities) voiceOf(e *entity.Entity, sound string) (name key.Key, volume
 	}
 	if pitch = s.voice(); m.Baby() {
 		pitch += 0.5
+		if _, ok := m.Nature.(*deadVillager); ok {
+			pitch += 0.5
+		}
 	}
 	if m.kind.sound != nil {
 		name, volume, lift := m.kind.sound(m, sound)

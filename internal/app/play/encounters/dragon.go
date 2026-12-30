@@ -2,6 +2,7 @@ package encounters
 
 import (
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
+	"github.com/sirin-interact/gopher/internal/app/play/feat"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
@@ -28,7 +29,7 @@ const (
 	dragonDeathKey  = "DragonDeathTime"
 	dragonPatience  = "sitting_damage_received"
 	dragonRewardKey = "Gopher.Reward" // experience that its death gives
-	dragonHunterKey = "Gopher.Hunter" // the player who hurt it last
+	dragonHunterKey = "Gopher.Hunter" // the player who has killed it, as long as it flies home
 )
 
 const (
@@ -45,16 +46,18 @@ const (
 // dragonMind is what a dragon knows until the server stops.
 type dragonMind struct {
 	known   bool
-	phase   int32     // that the ticks belong to
-	home    geom.Vec3 // where it lands when it guards nothing
+	phase   int32 // that the ticks belong to
 	goal    geom.Vec3
-	speed   float64 // sideways, blocks per tick
+	left    geom.Vec3 // the velocity that it had after its last move
+	shove   geom.Vec3 // what is left of the hits that have changed it since
+	speed   float64   // sideways, blocks per tick
 	rise    float64
-	node    int32 // of its ring
-	nodes   int32 // that it has reached
-	back    bool  // it flies the other way round
-	timer   int32 // ticks in this phase
-	aimed   int32 // ticks it has faced its target
+	turns   float32 // degrees in its last tick
+	node    int32   // of its ring
+	nodes   int32   // that it has reached
+	back    bool    // it flies the other way round
+	timer   int32   // ticks in this phase
+	aimed   int32   // ticks it has faced its target
 	breaths int32
 	heals   *entity.Entity // the crystal that heals it
 	target  entity.ID
@@ -103,6 +106,9 @@ func dragonSits(phase int32) bool {
 	return phase == dragonBreathes || phase == dragonLooks || phase == dragonRoars
 }
 
+// dragonRests reports whether a dragon does not fly around.
+func dragonRests(phase int32) bool { return phase == dragonHovers || dragonSits(phase) }
+
 func (s *Service) runDragons(l *land) {
 	for _, e := range l.dragons.list {
 		if s.here(l, e) {
@@ -114,7 +120,7 @@ func (s *Service) runDragons(l *land) {
 func (s *Service) leadDragon(l *land, e *entity.Entity, m *dragonMind) {
 	mob, phase := e.Logic.(*entities.Mob), dragonPhase(e)
 	mob.Aloof = true
-	s.shapeDragon(e)
+	s.shapeDragon(l, e)
 	// Plugins change only what clients see. A phase that has just changed by itself or by a command counts more.
 	fresh := m.known && phase == m.phase || !m.known && !e.Extra.Has(dragonPhaseKey)
 	if shown, ok := e.Meta[s.known.phase].(int32); ok && fresh && shown != phase && shown >= 0 && shown <= dragonHovers {
@@ -123,7 +129,7 @@ func (s *Service) leadDragon(l *land, e *entity.Entity, m *dragonMind) {
 	}
 	e.SetInt(s.known.phase, phase)
 	if !m.known {
-		m.known, m.home, m.phase = true, e.Body.Pos, phase
+		m.known, m.left, m.phase = true, e.Body.Vel, phase
 	}
 	if !s.active(l, e.Body.Pos) {
 		return
@@ -132,8 +138,8 @@ func (s *Service) leadDragon(l *land, e *entity.Entity, m *dragonMind) {
 		s.fadeDragon(l, e, mob)
 		return
 	}
-	if age, _ := e.Extra.Int32(dragonDeathKey); age != 0 || e.Extra.Has(dragonRewardKey) { // somebody has kept it alive
-		extra(e).Put(dragonDeathKey, int32(0)).Delete(dragonRewardKey)
+	if e.Extra.Has(dragonRewardKey) { // somebody has kept it alive
+		e.Extra.Delete(dragonRewardKey)
 	}
 	if mob.Effects() != nil {
 		if s.env.Entities().ClearEffects(e, entities.ByUnknown); !s.lives(l, e) {
@@ -147,7 +153,7 @@ func (s *Service) leadDragon(l *land, e *entity.Entity, m *dragonMind) {
 		m.phase, m.timer, m.aimed = phase, 0, 0
 	}
 	if mob.Still {
-		e.Body.Vel, e.Next.Vel = geom.Vec3{}, geom.Vec3{}
+		e.Body.Vel, e.Next.Vel, m.left, m.turns = geom.Vec3{}, geom.Vec3{}, geom.Vec3{}, 0
 		if phase == dragonDying { // it cannot fly home
 			s.finishDragon(l, e)
 		}
@@ -160,6 +166,7 @@ func (s *Service) leadDragon(l *land, e *entity.Entity, m *dragonMind) {
 	if s.thinkDragon(l, e, m, phase); !s.here(l, e) {
 		return
 	}
+	m.left = e.Body.Vel
 	if s.touchDragon(l, e, dragonPhase(e)); s.lives(l, e) {
 		s.crashDragon(l, e)
 	}
@@ -174,7 +181,7 @@ func (s *Service) dragonSays(l *land, e *entity.Entity, name key.Key, volume, pi
 
 // --- hits ---------------------------------------------------------------------------------------------------------------
 
-// dragonCut returns the damage that is left of a hit that is not on the head.
+// dragonCut returns the damage that is left of most hits.
 func dragonCut(points float32) float32 { return points/4 + min(1, points) }
 
 // hitsDragon says whether a hit counts, before anybody else is asked. It may change the hit.
@@ -207,14 +214,14 @@ func (s *Service) hitsDragon(l *land, e *entity.Entity, h *entities.Hit) bool {
 	} else if a.part >= 0 && a.direct == h.Direct {
 		part = a.part
 	} else if p != nil && h.Direct == nil && !k.blasts.has(h.Type) && s.env.Entities().Hits(p, e) { // a client that knows no parts
-		s.shapeDragon(e)
+		s.shapeDragon(l, e)
 		closest, far := closestPart(e, s.eyes(p.Entity))
 		if far >= s.env.Entities().ReachOf(p) {
 			return false
 		}
 		part = closest
 	}
-	if part != dragonHead || !k.wholeHead {
+	if part != dragonHead && (part != dragonNeck || !k.wholeNeck) {
 		before := float32(0)
 		if mob.Pause() > mob.MostPause()/2 { // the hit holds only what is more than the last one
 			before = mob.LastHurt()
@@ -245,18 +252,11 @@ func (s *Service) dragonHit(l *land, e *entity.Entity, h *entities.Hit) {
 	if s.aim.ends || !s.lives(l, e) {
 		return
 	}
-	m, mob := l.dragons.mind(e), e.Logic.(*entities.Mob)
-	if p := dragonPlayer(h.By); p != nil {
-		extra(e).Put(dragonHunterKey, uuidInts(p.UUID))
-	}
+	mob := e.Logic.(*entities.Mob)
 	if mob.Pause() <= mob.MostPause()/2 {
 		s.dragonSays(l, e, "minecraft:entity.ender_dragon.hurt", 5, s.voice())
 	}
-	switch phase := dragonPhase(e); {
-	case phase == dragonCircles:
-		m.back = !m.back
-		s.nextDragonNode(l, m, s.dragonLanding(l, m))
-	case dragonSits(phase):
+	if dragonRests(dragonPhase(e)) && h.Amount < mob.Health {
 		had, _ := e.Extra.Float64(dragonPatience)
 		if had += float64(h.Amount); !(had <= dragonPatient*float64(s.mostHealth(e))) {
 			had = 0
@@ -270,10 +270,17 @@ func (s *Service) dragonHit(l *land, e *entity.Entity, h *entities.Hit) {
 
 // dragonDies is the whole answer to whether a dragon dies. next asks everybody else.
 func (s *Service) dragonDies(l *land, e *entity.Entity, d *entities.Death, next func() bool) bool {
-	ends := s.aim.ends && s.aim.dragon == e.ID
-	if !ends && !s.known.unstoppable.has(d.Source.Type) { // it first flies home
+	phase, killed := dragonPhase(e), s.known.unstoppable.has(d.Source.Type)
+	ends := s.aim.ends && s.aim.dragon == e.ID || !killed && dragonRests(phase)
+	if !ends && !killed { // it first flies home
 		s.env.Entities().SetHealth(e, 1)
 		s.setDragonPhase(e, dragonDying)
+		extra(e).Delete(dragonHunterKey)
+		life := entities.LivingOf(e)
+		if p := dragonPlayer(l.ents.ByID(life.Attacker())); p != nil && life.ByPlayer(e) {
+			extra(e).Put(dragonHunterKey, uuidInts(p.UUID))
+			s.env.Feats.Tell(p.Entity, feat.Feat{Kind: "minecraft:player_killed_entity", Entity: e})
+		}
 		return false
 	}
 	d.Cry.Plays = false // everybody hears it
@@ -322,24 +329,26 @@ func (s *Service) fadeDragon(l *land, e *entity.Entity, mob *entities.Mob) {
 	mob.DeadFor = 1 // or its body goes like any other
 	x := extra(e)
 	age, _ := x.Int32(dragonDeathKey)
-	age = min(max(age, 0), dragonFalls-1) + 1
+	if !s.known.stays {
+		age = min(age, dragonFalls-1)
+	}
+	age++
 	x.Put(dragonDeathKey, age)
 	if age == 1 && !s.silent(e) {
 		s.everywhere(l, e.Body.Pos, s.known.dragonDies)
-	}
-	reward, _ := x.Int32(dragonRewardKey)
-	share := reward / 25 * 2 // 8 of 100, ten times
-	if age == dragonFalls {
-		s.env.Entities().Erase(e, entities.Died)
-		s.dragonGone(l, e)
-		s.env.Entities().Award(l.Level, e.Body.Pos, reward-9*share)
-		return
 	}
 	b := e.Body
 	b.Vel = geom.Vec3{Y: dragonAscends}
 	b.Pos.Y += dragonAscends
 	s.move(l, e, b)
+	reward, _ := x.Int32(dragonRewardKey)
+	share := reward / 25 * 2 // 8 of 100, ten times
 	if age >= dragonPays && age%dragonPaysEvery == 0 {
 		s.env.Entities().Award(l.Level, e.Body.Pos, share)
+	}
+	if age == dragonFalls {
+		s.env.Entities().Erase(e, entities.Died)
+		s.dragonGone(l, e)
+		s.env.Entities().Award(l.Level, e.Body.Pos, reward-10*share)
 	}
 }

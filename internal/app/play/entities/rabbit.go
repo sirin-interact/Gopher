@@ -35,7 +35,6 @@ const (
 const (
 	rabbitCoat   = "RabbitType"
 	rabbitArmor  = 8 // of a killer
-	rabbitSafe   = 2 // damage of a fall that it does not feel
 	rabbitCrops  = 16
 	rabbitSated  = 40
 	rabbitOdd    = 0.05 // share of the children that look like none of their parents
@@ -77,7 +76,7 @@ func rabbitKind(f *farmFinds) *species {
 	}
 	k.act, k.light, k.hit = rabbitHops, true, rabbitBites
 	k.spawns, k.born, k.bears = onBlocks("minecraft:rabbits_spawnable_on"), rabbitBorn, rabbitBears
-	k.wards, k.sound = rabbitWards, rabbitSound
+	k.sound = rabbitSound
 	return k
 }
 
@@ -193,7 +192,7 @@ func (t *thought) rabbitRoom(d geom.Vec3) float64 {
 
 func rabbitJumps(s *Entities, e *entity.Entity, _ *Mob, _ *deed) {
 	s.emit(e, "JUMP")
-	s.play(e, "minecraft:entity.rabbit.jump", 0.1, s.voice()*0.8, true)
+	s.play(e, "minecraft:entity.rabbit.jump", 1, s.voice()*0.8, true)
 }
 
 // --- carrots ------------------------------------------------------------------------------------------------------------
@@ -241,16 +240,10 @@ func rabbitBites(s *Entities, e *entity.Entity, _ *Mob, _ *entity.Entity) {
 	s.play(e, "minecraft:entity.rabbit.attack", 1, s.voice(), true)
 }
 
-func rabbitWards(s *Entities, _ *entity.Entity, _ *Mob, h *Hit) bool {
-	return s.farmFalls(h, rabbitSafe)
-}
-
 func rabbitSound(_ *Mob, sound string) (name key.Key, volume, pitch float32) {
 	switch sound {
-	case "ambient":
-		return "minecraft:entity.rabbit.ambient", 0.25, 1
-	case "hurt", "death":
-		return key.Key("minecraft:entity.rabbit." + sound), 0.5, 1
+	case "ambient", "hurt", "death":
+		return key.Key("minecraft:entity.rabbit." + sound), 1, 1
 	}
 	return "", 0, 0
 }

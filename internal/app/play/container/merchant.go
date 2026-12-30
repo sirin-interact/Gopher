@@ -17,6 +17,8 @@ type Trader struct {
 	Villager  bool // has levels and restocks
 	// Traded is told about every trade, after it was paid. Rewards and experience are up to the villager; gives says whether the player gets any.
 	Traded func(o *item.Offer, gives bool)
+	// Changed tells the customer about offers that are not what they were. The window sets it.
+	Changed func()
 }
 
 type trading struct {
@@ -147,6 +149,7 @@ func (s *Screen) Merchant(st Station, trader *Trader) *Window {
 			Progress: trader.Villager, Restock: trader.Villager,
 		})
 	}
+	trader.Changed = w.opened
 	return w
 }
 

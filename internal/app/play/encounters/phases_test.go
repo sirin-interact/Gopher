@@ -37,7 +37,7 @@ func TestDragonsFlyOn(t *testing.T) {
 					far := []float64{30, 200}[r.IntN(2)]
 					b.carry(p, b.land, at((r.Float64()-0.5)*far, 64, (r.Float64()-0.5)*far))
 				}
-				if far := dragonFar(e.Body.Pos, at(0, 0, 0)); !(far <= dragonRange+1) || !(e.Body.Pos.Y > 0 && e.Body.Pos.Y < 200) || e.Body.HeadYaw != e.Body.Rot.Yaw {
+				if far := dragonFar(e.Body.Pos, at(0, 0, 0)); !(far <= dragonRange+1) || !(e.Body.Pos.Y > 0 && e.Body.Pos.Y < 200) || math.Abs(math.Remainder(float64(e.Body.HeadYaw-e.Body.Rot.Yaw), 360)) > 75.01 {
 					b.t.Fatalf("seed %d: in phase %d it is %+v", seed, was, e.Body)
 				}
 				now, m, want := dragonPhase(e), b.land.dragons.mind(e), minus(e.Body.Pos, from)
@@ -141,7 +141,7 @@ func TestDragonsOnTheirPerchGoOn(t *testing.T) {
 	})
 }
 
-// Whatever happens to a dragon on its perch, it comes back.
+// A dragon goes on to sit wherever it is, and comes back in the end.
 func TestDragonsThatWereCarriedAway(t *testing.T) {
 	eachDragonLand(t, func(b *lab) {
 		for _, c := range []struct {
@@ -158,9 +158,11 @@ func TestDragonsThatWereCarriedAway(t *testing.T) {
 		} {
 			e := dragonIn(b, dragonLooks, b.s.perch(b.land), "")
 			c.act(e)
-			if b.pass(1); dragonPhase(e) != dragonLands {
-				b.t.Errorf("%s: phase %d", c.what, dragonPhase(e))
+			where := e.Body.Pos
+			if ticks := b.until("it does something else after "+c.what, dragonWaits, func() bool { return dragonPhase(e) != dragonLooks }); ticks < dragonWaits-2 || e.Body.Pos != where {
+				b.t.Errorf("%s: it sits for %d ticks and is at %v then", c.what, ticks, e.Body.Pos)
 			}
+			b.s.setDragonPhase(e, dragonLands)
 			b.until("it is back after "+c.what, dragonGivesUp, func() bool { return dragonPhase(e) == dragonLooks })
 			if e.Body.Pos != b.s.perch(b.land) {
 				b.t.Errorf("%s: it sits at %v", c.what, e.Body.Pos)
@@ -170,19 +172,25 @@ func TestDragonsThatWereCarriedAway(t *testing.T) {
 	})
 }
 
-// Outside of the End a dragon lives where it was first seen.
+// Outside of the End a dragon lives in the middle of the world, too.
 func TestDragonsElsewhere(t *testing.T) {
 	eachVersion(t, func(b *lab) {
-		home := at(30.5, 80, -20.5)
+		b.set(0, 70, 0, "stone")
 		dragonGuest(b, at(20.5, 64, -20.5))
-		e := b.summon("ender_dragon", home, "{DragonPhase:0}")
+		e := b.summon("ender_dragon", at(90.5, 80, -80.5), "{DragonPhase:0}")
+		b.until("it is close", 2000, func() bool { return dragonFar(e.Body.Pos, at(0.5, 0, 0.5)) < dragonNarrowRing })
 		for range 3000 {
-			if b.pass(1); dragonFar(e.Body.Pos, home) > dragonRange {
+			if b.pass(1); dragonFar(e.Body.Pos, at(0.5, 0, 0.5)) > dragonRange {
 				b.t.Fatalf("it is at %v", e.Body.Pos)
 			}
 		}
+		b.rules["minecraft:mob_griefing"] = 0
+		b.set(0, 70, 0, "stone")
 		b.s.setDragonPhase(e, dragonLands)
-		b.until("it is at home", dragonGivesUp, func() bool { return e.Body.Pos == home })
+		b.until("it has landed", dragonGivesUp, func() bool { return dragonPhase(e) == dragonLooks })
+		if e.Body.Pos != at(0.5, 71, 0.5) {
+			b.t.Errorf("it lands at %v", e.Body.Pos)
+		}
 	})
 }
 
@@ -406,13 +414,34 @@ func TestTheRingOfDragons(t *testing.T) {
 	})
 }
 
-func TestHitsTurnDragons(t *testing.T) {
+// A hit pushes a dragon for a moment, but does not change where it flies.
+func TestHitsPushDragons(t *testing.T) {
 	eachDragonLand(t, func(b *lab) {
-		e := dragonIn(b, dragonCircles, at(30.5, 90, 0.5), "")
-		m := b.land.dragons.mind(e)
-		node, back := m.node, m.back
-		if b.hit(b.join("Anna", at(0.5, 64, 90.5)), e, 8); m.back == back || m.node != (node+dragonNodes-1)%dragonNodes {
-			b.t.Errorf("from node %d it flies to %d", node, m.node)
+		p := b.join("Anna", at(0.5, 64, 90.5))
+		for phase, flies := range map[int32]bool{dragonCircles: true, dragonHovers: b.s.known.drifts, dragonLooks: false} {
+			e := dragonIn(b, phase, at(30.5, 90, 0.5), "")
+			b.pass(5)
+			m := b.land.dragons.mind(e)
+			node, back, goal, v, start := m.node, m.back, m.goal, e.Body.Vel, e.Body.Pos
+			away := minus(start, p.Body.Pos)
+			away.Y = 0
+			away = times(away, 0.4/length(away))
+			b.hit(p, e, 8)
+			if m.node != node || m.back != back || m.goal != goal {
+				b.t.Errorf("phase %d: from node %d and %v it flies to %d and %v", phase, node, goal, m.node, m.goal)
+			}
+			b.pass(1)
+			went := minus(minus(e.Body.Pos, start), v)
+			if want := minus(away, times(at(v.X, 0, v.Z), 0.5)); flies && apart(went, want) > 0.1 || !flies && e.Body.Pos != start {
+				b.t.Errorf("phase %d: it is pushed by %v instead of %v", phase, went, want)
+			}
+			if b.pass(4); flies && phase == dragonHovers && math.Abs(dragonFar(e.Body.Pos, start)-1.45) > 0.03 { // measured
+				b.t.Errorf("phase %d: from %v it is pushed to %v", phase, start, e.Body.Pos)
+			}
+			if b.pass(56); length(m.shove) > 0.01 {
+				b.t.Errorf("phase %d: %v of the push is left", phase, m.shove)
+			}
+			b.ents.Erase(e, entities.Erased)
 		}
 	})
 }
@@ -479,9 +508,13 @@ func TestHowDragonsMove(t *testing.T) {
 	eachDragonLand(t, func(b *lab) {
 		p := dragonGuest(b, at(60.5, 64, 0.5))
 
+		// The body turns, and drags the head along.
 		e := b.summon("ender_dragon", b.s.perch(b.land), "{DragonPhase:6}")
-		if b.pass(20); !dragonNear(e.Body.Rot.Yaw, dragonYaw(at(1, 0, 0))-30) {
-			b.t.Errorf("on its perch it turns to %v", e.Body.Rot.Yaw)
+		for ticks := range 28 {
+			want := 3 * float32(ticks+1)
+			if b.pass(1); !dragonNear(e.Body.Rot.Yaw, want) || !dragonNear(e.Body.HeadYaw, max(want-75, 0)) || b.land.dragons.mind(e).turns != 3 {
+				b.t.Errorf("on its perch it turns to %v and its head to %v after %v ticks", e.Body.Rot.Yaw, e.Body.HeadYaw, ticks+1)
+			}
 		}
 		b.s.setDragonPhase(e, dragonCharges)
 		if ticks := b.until("it is there", dragonChargesFor, func() bool { return dragonPhase(e) == dragonCircles }); ticks > 100 {

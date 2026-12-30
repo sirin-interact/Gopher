@@ -16,6 +16,7 @@ const (
 	thaws      = 2   // ticks of that in every tick outside
 	frostEvery = 40  // ticks between two bites of the frost
 	frostHurts = 1
+	frostBites = 1.5   // points of damage by the effect
 	frostSlows = -0.05 // blocks per tick for somebody who is frozen
 )
 
@@ -51,10 +52,16 @@ func (s *Entities) chilly(e *entity.Entity, l *Living, snowed bool) bool {
 func (s *Entities) chill(e *entity.Entity, l *Living, snowed bool) {
 	was, _ := e.Meta[s.known.frozen].(int32)
 	freezes := s.freezes(e, l)
-	cold := snowed || l.Effect(s.known.freezing) > 0 && l.Fire <= 0 && l.fluids.Lava <= 0
+	cold, hurts := int32(0), float32(frostHurts)
+	if snowed {
+		cold++
+	}
+	if l.Effect(s.known.freezing) > 0 && l.Fire <= 0 && l.fluids.Lava <= 0 {
+		cold, hurts = cold+1, frostBites
+	}
 	ticks := max(was-thaws, 0)
-	if cold && freezes {
-		ticks = max(min(was+1, frozenAt), was)
+	if cold > 0 && freezes {
+		ticks = max(min(was+cold, frozenAt), was)
 	}
 	if ticks != was {
 		e.SetInt(s.known.frozen, ticks)
@@ -65,7 +72,7 @@ func (s *Entities) chill(e *entity.Entity, l *Living, snowed bool) {
 		l.Unmodify(s.known.speed, frostSpeed)
 	}
 	if ticks >= frozenAt && freezes && e.Age%frostEvery == 0 {
-		s.Hurt(e, s.Damage(freezing), frostHurts)
+		s.Hurt(e, s.Damage(freezing), hurts)
 	}
 }
 

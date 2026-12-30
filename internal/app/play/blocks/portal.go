@@ -8,6 +8,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 )
@@ -173,11 +174,94 @@ func shapePortal(l *level, p pos, s state, side face, beside state) state {
 	return block.Air
 }
 
+const portalLeaks = 2000 // one random tick in so many lets somebody out, for each step of the difficulty
+
+// randomPortal lets a zombified piglin out at the foot of a portal.
+func randomPortal(l *level, p pos, s state) {
+	if !l.leaks || l.b.rand.IntN(portalLeaks) >= int(l.b.env.Rules.Difficulty(l.Level)) || !l.flag("minecraft:spawn_mobs") || !l.flag("minecraft:spawn_monsters") {
+		return
+	}
+	for l.kind(l.get(p)) == l.kind(s) {
+		p = block.Next(p, geom.Down)
+	}
+	const who = "minecraft:zombified_piglin"
+	kind, floor := l.b.entityNamed(who), l.b.data.States[l.get(p)].SpawnRule
+	if _, may := slices.BinarySearch(l.b.data.Spawns[floor], kind); may {
+		l.b.env.Beings.Hatch(l.Level, who, geom.Vec3{X: float64(p.X) + 0.5, Y: float64(p.Y) + 1, Z: float64(p.Z) + 0.5}, ByPortal)
+	}
+}
+
+// ByPortal is why somebody appears in a portal, in the words of the plugin API.
+const ByPortal = "NETHER_PORTAL"
+
 func insidePortal(l *level, p pos, s state, e being) {
 	if e.Vehicle == 0 && l.b.env.Listener.Entering(e, l.place(p, s)) && e.Removed == entity.Alive {
 		l.b.env.Beings.InPortal(e, l.place(p, s))
 	}
 }
+
+const (
+	gatewayRests = 40   // ticks
+	gatewayShows = 2400 // ticks between two beams
+)
+
+// gateway knows for how long an end gateway has been there. Clients show a beam while it is new.
+type gateway struct {
+	saved *nbt.Compound
+	age   int64
+}
+
+func newGateway(l *level, p pos, _ state) entityData {
+	delete(l.resting, p) // it belongs to the one before
+	return &gateway{saved: nbt.NewCompound()}
+}
+
+func readGateway(_ *Blocks, saved *nbt.Compound) entityData {
+	age, _ := saved.Int64("Age")
+	return &gateway{saved, age}
+}
+
+func (d *gateway) Save(into *nbt.Compound) { into.Put("Age", d.age) }
+
+func (d *gateway) ClientData() *nbt.Compound {
+	all := d.saved.Clone()
+	d.Save(all)
+	return visible(all)
+}
+
+func runGateway(l *level, p pos, s state, e *world.BlockEntity) {
+	if d, ok := e.Data.(*gateway); ok {
+		if d.age++; d.age%gatewayShows == 0 {
+			l.restGateway(p, gatewayRests)
+			l.announce(p, s, 1, 0) // clients show a beam then
+		}
+	}
+}
+
+// insideGateway leads the first one away that touches a gateway. For the next ones it has to rest, also when it leads nowhere.
+func insideGateway(l *level, p pos, s state, e being) {
+	insidePortal(l, p, s, e)
+	if e.Vehicle == 0 && !l.gatewayRests(p) {
+		l.restGateway(p, gatewayRests-1)
+	}
+}
+
+// restGateway closes a gateway for some ticks after this one.
+func (l *level) restGateway(p pos, ticks int64) {
+	if l.resting == nil {
+		l.resting = map[pos]int64{}
+	}
+	l.resting[p] = l.world.Time + ticks
+	l.touched(p)
+}
+
+func (l *level) gatewayRests(p pos) bool {
+	until, ok := l.resting[p]
+	return ok && l.world.Time <= until
+}
+
+// GatewayRests reports whether a gateway leads nobody away now.
+func (b *Blocks) GatewayRests(l *tick.Level, at geom.BlockPos) bool { return b.of(l).gatewayRests(at) }
 
 // FindPortal returns the lowest block of the closest nether portal within a distance in the loaded chunks.
 func (b *Blocks) FindPortal(l *tick.Level, near geom.BlockPos, distance int32) (geom.BlockPos, bool) {

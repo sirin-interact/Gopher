@@ -3,7 +3,6 @@ package entities
 import (
 	"slices"
 
-	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/entity/path"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -22,7 +21,8 @@ const (
 	schoolSide  = 8.0  // blocks around in which one is looked for
 	schoolLoses = 11.0 // blocks from which on a fish gives its leader up
 	schoolClose = 2.0
-	schoolHop   = 0.05
+	schoolHop   = 0.4  // blocks per tick, up
+	schoolFlop  = 0.05 // and to each side
 	schoolFear  = 8.0
 	schoolRiver = 0.02 // chance of a try in a river
 )
@@ -83,10 +83,16 @@ func schoolAppears(anywhere bool) func(*worker, dice, geom.BlockPos) bool {
 	}
 }
 
+func (t *thought) schoolFlops() {
+	if t.seaFlops(schoolFlop, schoolHop) {
+		t.plan(deed{do: seaCalls, name: "flop"})
+	}
+}
+
 func schoolActs(t *thought) {
 	x := schoolIn(t.m)
-	t.seaFlops(schoolHop)
-	x.swims(t, "minecraft:entity.fish.swim")
+	t.schoolFlops()
+	x.swims(t, "minecraft:entity.fish.swim", seaSplash)
 	if x.Mates > 0 && (t.e.Age+int32(t.e.ID))%schoolLooks == 0 {
 		t.plan(deed{do: schoolCounts})
 	}
@@ -205,10 +211,7 @@ func (x *Salmon) show(s *Entities, e *entity.Entity) { s.mark(e, "Salmon", "DATA
 func salmons() *species {
 	k := schoolsOf(salmonSchool, salmonFlock, schoolFish("salmon", func() nature { return &Salmon{Size: salmonUsual} }))
 	k.scale = func(m *Mob) float32 { return salmonSizes[m.Nature.(*Salmon).Size].scale }
-	k.born = func(s *Entities, e *entity.Entity, m *Mob, b *birth) {
-		if b.why == FromBucket {
-			return // its bucket says how large it is
-		}
+	k.born = func(s *Entities, e *entity.Entity, m *Mob, _ *birth) {
 		m.Nature.load(s, e, e.Extra)
 		s.resize(e, m)
 	}
@@ -232,14 +235,14 @@ var tropicalPatterns = [...]struct {
 	{"brinely", 1024}, {"betty", 1025}, {"spotty", 1280}, {"clayfish", 1281},
 }
 
-// tropicalUsual are the varieties that most schools have.
+// tropicalUsual are the varieties that schools have.
 var tropicalUsual = [...]int32{
 	65536, 459008, 917504, 918273, 918529, 16778497, 50660352, 50726144, 67108865, 67110144, 67371009, 67699456, 67764993, 101253888, 117441025, 117441793,
 	117506305, 117899265, 118161664, 185008129, 234882305, 235340288,
 }
 
 const (
-	tropicalOdds    = 0.9 // share of schools with a usual variety
+	tropicalOdds    = 0.9 // share of fish with a usual variety
 	tropicalColors  = 16
 	tropicalBody    = 16 // bits below the color of the body, and below that of the pattern
 	tropicalPattern = 24
@@ -255,30 +258,36 @@ func (x *TropicalFish) show(s *Entities, e *entity.Entity) {
 	s.mark(e, "TropicalFish", "DATA_ID_TYPE_VARIANT", x.Variant)
 }
 
-// tropicalVariety returns the variety of a fish that appears by itself. Those of the same day and chunk share one, mostly.
-func (s *Entities) tropicalVariety(l *tick.Level, at geom.BlockPos) int32 {
-	p, day := at.Chunk(), int64(0)
-	if s.env.Sky != nil {
-		day = s.env.Sky.DayTime(l) / 24000
+// shoal is what those have in common who appear together.
+type shoal struct {
+	lot     float64 // that they have drawn
+	variety int32   // of tropical fish
+	settled bool    // whether they have one yet
+}
+
+// tropicalVariety draws the variety of a new fish. The rest of a school looks like the first of them with a usual one.
+func (s *Entities) tropicalVariety(school *shoal) int32 {
+	if school.settled {
+		return school.variety
 	}
-	d := dice(uint64(s.rooms[l.Index].seed) ^ uint64(uint32(p.X))<<32 ^ uint64(uint32(p.Z)) ^ uint64(day)*0x9E3779B97F4A7C15)
-	d = dice(d.next())
-	if d.share() < tropicalOdds {
-		return tropicalUsual[d.below(int32(len(tropicalUsual)))]
+	if s.rand.Float64() < tropicalOdds {
+		school.variety, school.settled = tropicalUsual[s.rand.IntN(len(tropicalUsual))], true
+		return school.variety
 	}
-	d = dice(s.rand.Uint64())
-	return tropicalPatterns[d.below(int32(len(tropicalPatterns)))].number | d.below(tropicalColors)<<tropicalBody | d.below(tropicalColors)<<tropicalPattern
+	return tropicalPatterns[s.rand.IntN(len(tropicalPatterns))].number | s.rand.Int32N(tropicalColors)<<tropicalBody | s.rand.Int32N(tropicalColors)<<tropicalPattern
 }
 
 func tropicals() *species {
 	k := schoolsOf(tropicalSchool, tropicalFlock, schoolFish("tropical_fish", func() nature { return &TropicalFish{} }))
 	k.spawns = schoolAppears(true)
-	k.born = func(s *Entities, e *entity.Entity, m *Mob, b *birth) {
-		if b.why == Naturally {
-			m.Nature.(*TropicalFish).Variant = s.tropicalVariety(b.level, blockAt(e.Body.Pos))
-		} else if b.why != FromBucket {
-			m.Nature.load(s, e, e.Extra)
+	k.born = func(s *Entities, _ *entity.Entity, m *Mob, b *birth) {
+		school := &shoal{}
+		if b.lot != alone {
+			if school = &s.shoal; school.lot != b.lot {
+				*school = shoal{lot: b.lot}
+			}
 		}
+		m.Nature.(*TropicalFish).Variant = s.tropicalVariety(school)
 	}
 	return k
 }

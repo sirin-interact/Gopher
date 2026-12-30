@@ -352,6 +352,20 @@ final class Rummage {
         Object chunk = invoke(level, "getChunk", x, z);
         expect("The chunk", chunk, invoke(invoke(level, "getChunkSource"), "getChunkNow", x, z));
         expect("A chunk far away", true, invoke(invoke(level, "getChunkSource"), "getChunkNow", x + 5000, z) == null);
+        expect("Whether beings live at the chest", true, invoke(level, "isPositionEntityTicking", position));
+        for (String question : List.of("areEntitiesLoaded", "isPositionTickingWithEntitiesLoaded", "shouldTickBlocksAt")) {
+            expect(question + " here", true, invoke(level, question, x & 0xffffffffL | (long) z << 32));
+            expect(question + " far away", false, invoke(level, question, x + 5000 & 0xffffffffL | (long) z << 32));
+        }
+        for (String question : List.of("areEntitiesActuallyLoadedAndTicking", "canSpawnEntitiesInChunk")) {
+            expect(question + " here", true, invoke(level, question, make("net.minecraft.world.level.ChunkPos", x, z)));
+        }
+        double inside = 0.4;
+        for (Block block : List.of(above, above.getRelative(0, -2, 0))) {
+            Object box = make("net.minecraft.world.phys.AABB", block.getX() + inside, block.getY() + inside, block.getZ() + inside,
+                    block.getX() + 1 - inside, block.getY() + 1 - inside, block.getZ() + 1 - inside);
+            expect("Room in " + block.getType(), block.isPassable(), invoke(level, "noCollision", box));
+        }
         expect("The block in the chunk", state, invoke(chunk, "getBlockState", position));
         expectText("The content in the chunk", "Chest", invoke(chunk, "getBlockEntity", position));
         expect("The number of contents", above.getChunk().getTileEntities().length, ((Map<?, ?>) invoke(chunk, "getBlockEntities")).size());
