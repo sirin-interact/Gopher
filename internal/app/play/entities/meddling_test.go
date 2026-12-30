@@ -383,3 +383,23 @@ func TestVillagersThatLoseTheirOffers(t *testing.T) {
 		equal(t, what+": offers that a plugin hears of", x.heard, 1)
 	}
 }
+
+// doubter takes away whoever could be saved from death.
+type doubter struct {
+	Quiet
+	b      *lab
+	deaths int
+}
+
+func (x *doubter) Reviving(e *entity.Entity, _ uint8) bool { x.b.Vanish(e); return false }
+func (x *doubter) Dying(*entity.Entity, *Death) bool       { x.deaths++; return true }
+
+func TestTakenAwayBeforeItDies(t *testing.T) {
+	x := &doubter{}
+	b := newMeadow(t, func(e *Env) { e.Listener = x })
+	x.b = b
+	e, _ := b.put("zombie", 0.5, 64, 0.5)
+	b.Hurt(e, b.Damage(anything), 1000)
+	equal(t, "alive", alive(e), false)
+	equal(t, "deaths of somebody who is gone", x.deaths, 0)
+}
