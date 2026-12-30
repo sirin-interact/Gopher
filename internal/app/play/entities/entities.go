@@ -13,6 +13,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/feat"
 	"github.com/sirin-interact/gopher/internal/app/play/machine"
+	"github.com/sirin-interact/gopher/internal/app/play/places"
 	"github.com/sirin-interact/gopher/internal/app/play/sites"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/command"
@@ -185,12 +186,14 @@ type Entities struct {
 	tracks    map[registry.State]*track
 	carriers  []registry.ID               // entity types that carry something
 	buckets   map[registry.ID]registry.ID // items that beings of a type fit into
-	jobs      []registry.ID               // professions that blocks lead to, by block
-	habitats  []habitat                   // by biome
-	haunts    map[string]*haunt           // by the name of the structure
-	siegeHour int64                       // tick of a day at which sieges are drawn, or -1
-	largest   int32                       // most beings of a kind that appear together
-	shoal     shoal                       // those who appear together now
+	book      *places.Book
+	claimed   [claimKinds]places.Kinds // what villagers claim, by claim
+	folk      []villagerPart
+	habitats  []habitat         // by biome
+	haunts    map[string]*haunt // by the name of the structure
+	siegeHour int64             // tick of a day at which sieges are drawn, or -1
+	largest   int32             // most beings of a kind that appear together
+	shoal     shoal             // those who appear together now
 	rolling   loot.Context
 	parts     [][]any          // components of the plain items, by item and part
 	remedies  []remedy         // by status effect
@@ -264,6 +267,10 @@ type room struct {
 	census census
 	keen   keen
 
+	places *places.Map
+	met    map[entity.UUID]struct{} // villagers who have been in any level since this one is there
+	called map[geom.ChunkPos]func() // chunks that are only loaded until a place in them is free, with what lets go of them
+
 	stopped stopped
 	start   geom.Vec3 // around which nobody appears by itself
 	begins  bool      // players do so there
@@ -287,6 +294,7 @@ func New(env Env) (*Entities, error) {
 	if env.Spells == nil {
 		s.env.Spells = noSpells{}
 	}
+	s.book = places.NewBook(env.Data)
 	s.readDamageTypes()
 	s.readGear()
 	s.readParts()
@@ -300,7 +308,6 @@ func New(env Env) (*Entities, error) {
 	s.readStands()
 	s.readMannequins()
 	s.readTracks()
-	s.readJobs()
 	s.readBuckets()
 	s.readSiegeHour()
 	if err := s.readBreeds(); err != nil {
@@ -315,6 +322,7 @@ func New(env Env) (*Entities, error) {
 
 // Renew follows the tags as they are now. No worker may be at work.
 func (s *Entities) Renew() {
+	s.book.Renew(s.data)
 	s.shapes.Renew()
 	s.terrain.Renew()
 	s.readDamageTypes()
@@ -368,8 +376,9 @@ func (s *Entities) Rename(e *entity.Entity) { e.UUID = s.newUUID() }
 
 // AddLevel gives l its entity store. The engine must know the level already.
 func (s *Entities) AddLevel(l *tick.Level) {
-	r := &room{Site: sites.Site{Level: l, Data: s.data}, ents: entity.NewIndex(l.Dim.Key), space: s.shapes.Space(l.Blocks), fastLava: s.fastLava(l.Dim.Type), gloom: s.gloomOf(l.Dim.Type), ends: entity.NoBorder, beacons: beacons{reach: s.known.waypoints}}
+	r := &room{Site: sites.Site{Level: l, Data: s.data}, ents: entity.NewIndex(l.Dim.Key), space: s.shapes.Space(l.Blocks), fastLava: s.fastLava(l.Dim.Type), gloom: s.gloomOf(l.Dim.Type), ends: entity.NoBorder, beacons: beacons{reach: s.known.waypoints}, met: map[entity.UUID]struct{}{}}
 	r.ents.Common, r.space.Beings, r.space.Border = s.known.player, r.ents, &r.ends
+	r.places = places.NewMap(s.book, l.Blocks)
 	r.settle(s, s.settingsOf(l))
 	l.Ents = r.ents
 	for len(s.rooms) <= int(l.Index) {
@@ -393,6 +402,9 @@ func (s *Entities) RemoveLevel(l *tick.Level) {
 	r := s.rooms[l.Index]
 	for _, e := range slices.Collect(r.ents.All()) {
 		r.ents.Remove(e.ID, entity.Unloaded)
+	}
+	for _, release := range r.called {
+		release()
 	}
 	if s.rooms[l.Index] = nil; s.byName[l.Dim.Key] == r {
 		delete(s.byName, l.Dim.Key)
@@ -439,6 +451,8 @@ func (s *Entities) Install(e *tick.Engine, workers int) {
 	e.AddCommit(tick.Entities, tick.Resting(system{"traps", s.tickTraps}))
 	e.AddCommit(tick.Entities, system{"shoulders", s.tickShoulders})
 	e.AddCommit(tick.Entities, tick.Resting(system{"visitors", s.tickVisitors}))
+	e.AddCommit(tick.Entities, system{"owed places", s.tickOwed})
+	e.AddLight(placeKeeper{s})
 	e.AddEnd(system{"removed entities", s.sweep})
 }
 

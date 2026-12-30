@@ -518,7 +518,7 @@ func (s *Entities) swap(p *Player, slot int, made item.Stack) bool {
 // interactWith is what a click on a being does when the item in the hand does nothing.
 func (s *Entities) interactWith(p *Player, e *entity.Entity, m *Mob, t Touch) bool {
 	if x := shopOf(m); x != nil && !t.Off {
-		if x.asleep {
+		if x.slumber.asleep {
 			leavesBed(s, e, m, nil)
 			return true
 		}

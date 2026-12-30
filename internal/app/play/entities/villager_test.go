@@ -1,15 +1,11 @@
 package entities
 
 import (
-	"fmt"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/play/container"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
-	"github.com/sirin-interact/gopher/internal/domain/geom"
-	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
-	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
 // testShop remembers whom it was opened for.
@@ -112,77 +108,4 @@ func TestTrading(t *testing.T) {
 	sky.day += dayLength
 	b.pass(stockEvery)
 	equal(t, "on the next day", x.Trader.Offers[0].Uses, int32(0))
-}
-
-func TestVillagersTakeUpWork(t *testing.T) {
-	b := newMeadow(t, nil)
-	_, m := b.put("villager", 0.5, 64, 0.5)
-	x := m.Nature.(*Villager)
-	x.Job = b.data.ID(professions, noJob)
-	b.pass(jobEvery * 2)
-	equal(t, "without a workplace", x.Job, b.data.ID(professions, noJob))
-	b.blocks.Put(2, 64, 0, "composter")
-	b.pass(jobEvery + 1)
-	equal(t, "with one", x.Job, b.data.ID(professions, "minecraft:farmer"))
-	_, other := b.put("villager", 3.5, 64, 0.5)
-	y := other.Nature.(*Villager)
-	y.Job = b.data.ID(professions, noJob)
-	b.pass(jobEvery + 1)
-	equal(t, "a second one at the same place", y.Job, b.data.ID(professions, noJob))
-}
-
-// guild decides what villagers learn and offer.
-type guild struct {
-	Quiet
-	job     registry.ID
-	refuses bool
-	heard   []bool
-}
-
-func (g *guild) Offering(_ *entity.Entity, o *item.Offer, fills bool) bool {
-	g.heard = append(g.heard, fills)
-	o.MaxUses = 99
-	return !g.refuses
-}
-
-func (g *guild) Hiring(_ *entity.Entity, job *registry.ID) bool {
-	*job = g.job
-	return !g.refuses
-}
-
-func TestOthersDecideAboutTrades(t *testing.T) {
-	tables, sky, g := &testLoot{}, &testSky{day: 1000}, &guild{refuses: true} // at 0 villagers still rest
-	b := newMeadow(t, func(e *Env) { e.Loot, e.Sky, e.Listener = tables, sky, g })
-	tables.b, g.job = b, b.data.ID(professions, "minecraft:fisherman")
-	e, m := b.put("villager", 0.5, 64, 0.5)
-	x := m.Nature.(*Villager)
-	x.Job = b.data.ID(professions, noJob)
-	b.blocks.Put(2, 64, 0, "composter")
-	b.pass(jobEvery * 2)
-	equal(t, "a job that is refused", x.Job, b.data.ID(professions, noJob))
-	g.refuses = false
-	b.pass(jobEvery * 2)
-	equal(t, "another job", x.Job, g.job)
-	b.pass(jobEvery * 2)
-	equal(t, "the same job later", x.Job, g.job)
-	g.refuses = true
-	equal(t, "refused offers", len(b.Trader(e).Offers), 0)
-	b.ForgetTrades(e)
-	g.refuses = false
-	equal(t, "changed offers", [2]int32{int32(len(b.Trader(e).Offers)), x.Trader.Offers[0].MaxUses}, [2]int32{1, 99})
-	x.Trader.Offers[0].Uses, g.refuses, g.heard = 5, true, nil
-	b.pass(stockEvery)
-	equal(t, "used up for ever", x.Trader.Offers[0].Uses, int32(5))
-	g.refuses, sky.day = false, sky.day+restockPause
-	b.pass(stockEvery)
-	equal(t, "filled up", x.Trader.Offers[0].Uses, int32(0))
-	equal(t, "asked", fmt.Sprint(g.heard), "[true true]")
-}
-
-func TestVillagersWithoutDataWearTheClothesOfThePlains(t *testing.T) {
-	b := newLab(t, nil)
-	e := b.load(t, "villager", geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, "NoAI", int8(1))
-	x := e.Logic.(*Mob).Nature.(*Villager)
-	equal(t, "type", b.data.Reg[villagerTypes].Key(x.Type), "minecraft:plains")
-	equal(t, "job", b.data.Reg[professions].Key(x.Job), "minecraft:none")
 }

@@ -8,6 +8,8 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
 // gossiper is a villager that sells a bread for ten emeralds.
@@ -19,110 +21,10 @@ func (b *lab) gossiper(x, z float64) (*entity.Entity, *Villager) {
 }
 
 func inGossipLabs(t *testing.T, f func(t *testing.T, b *lab, now *int64)) {
-	inEveryPack(t, testSky{day: workEnds}, func(t *testing.T, b *lab) {
+	inEveryPack(t, testSky{day: 9000}, func(t *testing.T, b *lab) {
 		now := int64(100)
 		b.env.Clock = func(*tick.Level) int64 { return now }
 		f(t, b, &now)
-	})
-}
-
-func TestTradesMakeCheaper(t *testing.T) {
-	inGossipLabs(t, func(t *testing.T, b *lab, _ *int64) {
-		shop := &testShop{}
-		b.env.Shops = shop
-		p, _ := b.join("Anna", 0.5, 64, 2.5)
-		e, x := b.gossiper(0.5, 0.5)
-		stays, told := b.data.Version.Protocol >= pricesStay, 0
-		b.Interact(p, e, Touch{})
-		x.Trader.Changed = func() { told++ }
-		for range 3 {
-			shop.trader.Traded(&x.Trader.Offers[0], true)
-			shop.trader.Traded(&x.Trader.Offers[0], true) // of the same tick
-			b.pass(1)
-		}
-		equal(t, "reputation", x.reputation(p.UUID), int32(6))
-		price := map[bool]int32{true: -1, false: 0}
-		equal(t, "while it trades", [2]int32{x.Trader.Offers[0].Discount, int32(told)}, [2]int32{price[stays], -3 * price[stays]})
-		if o := &x.Trader.Offers[0]; stays {
-			o.Extra = nbt.NewCompound().Put(HeroNote, int32(3))
-			shop.trader.Traded(o, true)
-			b.pass(1)
-			equal(t, "for a hero", o.Discount, int32(-4))
-			o.Discount, o.Extra = -1, nil
-		}
-		b.EndTrade(p, e)
-		equal(t, "afterwards", x.Trader.Offers[0].Discount, price[stays])
-		b.Interact(p, e, Touch{})
-		equal(t, "the next time", x.Trader.Offers[0].Discount, int32(-1))
-		b.EndTrade(p, e)
-		equal(t, "after the next time", x.Trader.Offers[0].Discount, price[stays])
-		x.Trader.Offers[0].Discount, x.Trader.Offers[0].Extra = -4, nbt.NewCompound().PutBool(FixedPrice, true)
-		b.Interact(p, e, Touch{})
-		b.EndTrade(p, e)
-		equal(t, "a price that a plugin has fixed", x.Trader.Offers[0].Discount, int32(-4))
-	})
-}
-
-func TestCureMakesCheaper(t *testing.T) {
-	inGossipLabs(t, func(t *testing.T, b *lab, _ *int64) {
-		p, _ := b.join("Anna", 0.5, 64, 9.5)
-		b.env.Shops = &testShop{}
-		for range 2 { // a second cure changes nothing
-			e, m := b.put("zombie_villager", 0.5, 64, 0.5)
-			x := m.Nature.(*deadVillager)
-			x.Left, x.By = 1, p.UUID
-			b.pass(3)
-			equal(t, "is still a zombie", alive(e), false)
-		}
-		e := b.of("villager")[0]
-		x := e.Logic.(*Mob).Nature.(*Villager)
-		equal(t, "reputation", x.reputation(p.UUID), int32(125))
-		b.SetJob(e, b.data.ID(professions, "minecraft:farmer"), 5)
-		b.SetOffers(e, []item.Offer{{First: b.stack("emerald", 40), Result: b.stack("bread", 1), MaxUses: 99, PriceFactor: 0.05}})
-		p.Body.Pos = e.Body.Pos
-		equal(t, "opens", b.Interact(p, e, Touch{}), true)
-		equal(t, "discount", x.Trader.Offers[0].Discount, int32(-6))
-	})
-}
-
-// TestPricesAfterBlows has prices of the official server for factors of 0.05 and 0.2.
-func TestPricesAfterBlows(t *testing.T) {
-	inGossipLabs(t, func(t *testing.T, b *lab, _ *int64) {
-		_, x := b.gossiper(0.5, 0.5)
-		x.Trader.Offers = append(x.Trader.Offers, x.Trader.Offers[0])
-		x.Trader.Offers[1].PriceFactor = 0.05
-		id := entity.UUID{1}
-		for known, want := range map[int32][2]int32{-20: {4, 1}, -25: {5, 2}, -40: {8, 2}, -60: {12, 3}, -125: {25, 7}, 100: {-20, -5}} {
-			x.rumors, x.Trader.Offers[0].Discount, x.Trader.Offers[1].Discount = nil, 0, 0
-			if known > 0 {
-				x.notes(id, hasCured, known/5)
-			} else {
-				x.notes(id, hasHurt, -known)
-			}
-			equal(t, "reputation", x.reputation(id), known)
-			b.haggle(x, id)
-			equal(t, "prices", [2]int32{x.Trader.Offers[0].Discount, x.Trader.Offers[1].Discount}, want)
-		}
-	})
-}
-
-// TestDiscountsDoNotGrow: a customer who becomes a spectator goes on trading, and one who is gone takes the discount along.
-func TestDiscountsDoNotGrow(t *testing.T) {
-	inGossipLabs(t, func(t *testing.T, b *lab, _ *int64) {
-		b.env.Shops = &testShop{}
-		p, _ := b.join("Anna", 0.5, 64, 2.5)
-		q, _ := b.join("Bela", 1.5, 64, 2.5)
-		e, x := b.gossiper(0.5, 0.5)
-		x.notes(p.UUID, hasCured, 20)
-		b.Interact(p, e, Touch{})
-		p.Mode = Spectator
-		b.pass(2)
-		equal(t, "price for a spectator", x.Trader.Offers[0].Discount, int32(-20))
-		equal(t, "still trades", [2]bool{b.Serves(p, e), b.Interact(q, e, Touch{})}, [2]bool{true, false})
-		b.Leave(p)
-		b.pass(2)
-		b.Interact(q, e, Touch{})
-		equal(t, "price for somebody else", x.Trader.Offers[0].Discount, int32(0))
 	})
 }
 
@@ -181,7 +83,7 @@ func TestVillagersTellOthers(t *testing.T) {
 	inGossipLabs(t, func(t *testing.T, b *lab, now *int64) {
 		*now = 5000
 		sky := b.env.Sky.(*testSky)
-		sky.day = workBegins
+		sky.day = 2000
 		e, x := b.gossiper(0.5, 0.5)
 		e.Logic.(*Mob).kind.goals = nil
 		_, y := b.gossiper(2.5, 0.5)
@@ -189,11 +91,11 @@ func TestVillagersTellOthers(t *testing.T) {
 		x.notes(id, hasKilled, 50)
 		b.place(0, 64, 8, 1, 64, 8, "composter")
 		for i, v := range [...]*Villager{x, y} {
-			v.claims[claimWork] = Spot{b.level.Dim.Key, geom.BlockPos{X: int32(i), Y: 64, Z: 8}}
+			v.Mind.Site = Spot{b.level.Dim.Key, geom.BlockPos{X: int32(i), Y: 64, Z: 8}}
 		}
 		b.pass(talkEvery)
 		equal(t, "at work", y.reputation(id), int32(0))
-		sky.day = workEnds
+		sky.day = 9000
 		b.pass(talkEvery)
 		equal(t, "told", [2]int32{y.reputation(id), x.reputation(id)}, [2]int32{-200, -250})
 		x.notes(id, hasKilled, 50)
@@ -209,7 +111,7 @@ func TestVillagersTellOthers(t *testing.T) {
 		b.pass(talkEvery)
 		equal(t, "a cure stays between the two", len(y.rumors), 0)
 
-		sky.day, y.claims[claimWork], x.rumors = workBegins, Spot{}, nil
+		sky.day, y.Mind.Site, x.rumors = 2000, Spot{}, nil
 		x.notes(id, hasKilled, 50)
 		*now += talkPause
 		b.pass(talkEvery)
@@ -284,4 +186,39 @@ func TestMobsLoadTheirListsOnce(t *testing.T) {
 		equal(t, "places of the sniffer", len(x.dug), 1)
 		equal(t, "whom the warden knows", [3]int32{int32(len(y.Grudges)), y.Grudges[0].points, int32(len(y.unread))}, [3]int32{1, 10, 1})
 	})
+}
+
+// villageBlocks counts how often somebody asks for a block.
+type villageBlocks struct {
+	world.Blocks
+	asked int
+}
+
+func (c *villageBlocks) Get(p geom.BlockPos) (registry.State, bool) {
+	c.asked++
+	return c.Blocks.Get(p)
+}
+
+// TestGolemsIgnoreGossipAboutTheAbsent has a golem in a hall of villagers who have traded with players that are far away.
+func TestGolemsIgnoreGossipAboutTheAbsent(t *testing.T) {
+	asked := func(rumors bool) int {
+		b := newPackLab(t, "26.4.1", &testSky{day: 2500})
+		p, _ := b.join("Anna", 40.5, 64, 0.5)
+		_, m := b.put("iron_golem", 0.5, 64, 0.5)
+		m.kind.goals = nil
+		for i := range 40 {
+			_, m, x := b.villager(float64(i%8)-3.5, float64(i/8)+2.5)
+			if m.Still = true; rumors {
+				x.notes(p.UUID, hasTraded, 2)
+			}
+		}
+		b.pass(5)
+		c := &villageBlocks{Blocks: b.level.Blocks}
+		b.level.Blocks = c
+		b.pass(20)
+		return c.asked
+	}
+	if with, without := asked(true), asked(false); with > without {
+		t.Errorf("%d blocks looked at with rumors, %d without", with, without)
+	}
 }

@@ -16,11 +16,11 @@ func inBedrooms(t *testing.T, test func(t *testing.T, b *lab, sky *testSky, e *e
 		b.env.Clock = func(*tick.Level) int64 { return 5000 + int64(b.clock) }
 		b.villageBed(6, 64, 4)
 		e, _, x := b.villager(2.5, 2.5)
-		x.claims[claimHome] = Spot{b.level.Dim.Key, geom.BlockPos{X: 6, Y: 64, Z: 4}}
+		x.Mind.Home = Spot{b.level.Dim.Key, geom.BlockPos{X: 6, Y: 64, Z: 4}}
 		b.pass(100)
-		equal(t, "sleeps by day", x.asleep, false)
+		equal(t, "sleeps by day", x.slumber.asleep, false)
 		sky.day = restFrom
-		b.until("sleep", 400, func() bool { return x.asleep })
+		b.until("sleep", 400, func() bool { return x.slumber.asleep })
 		test(t, b, sky, e, x)
 	})
 }
@@ -38,7 +38,7 @@ func (b *lab) bedUsed() (n int) {
 
 func TestVillagersSleep(t *testing.T) {
 	inBedrooms(t, func(t *testing.T, b *lab, sky *testSky, e *entity.Entity, x *Villager) {
-		at, slept := geom.BlockPos{X: 6, Y: 64, Z: 4}, x.slept
+		at, slept := geom.BlockPos{X: 6, Y: 64, Z: 4}, x.Mind.Slept
 		looks := func(what string, e *entity.Entity, asleep bool) {
 			t.Helper()
 			pose, in := b.known.standing, false
@@ -57,7 +57,7 @@ func TestVillagersSleep(t *testing.T) {
 		b.pass(100)
 		near(t, "height in bed", e.Body.Pos.Y, 64.5625)
 		equal(t, "stays where it is", between(e.Body.Pos, middle(at)) < 1, true)
-		equal(t, "fell asleep once", x.slept, slept)
+		equal(t, "fell asleep once", x.Mind.Slept, slept)
 
 		c := b.Save(e)
 		in, _ := c.Get("sleeping_pos")
@@ -70,14 +70,14 @@ func TestVillagersSleep(t *testing.T) {
 		looks("loaded", other, true)
 
 		sky.day = dayLength + restUntil
-		b.until("morning", 40, func() bool { return !x.asleep })
+		b.until("morning", 40, func() bool { return !x.slumber.asleep })
 		looks("in the morning", e, false)
 		beside := e.Body.Pos.Y == 64 && between(e.Body.Pos, middle(at)) <= 1 || between(e.Body.Pos, middle(geom.BlockPos{X: 6, Y: 64, Z: 3})) <= 1
 		equal(t, "stands beside its bed", beside, true)
 		equal(t, "halves of the bed in use by day", b.bedUsed(), 0)
 		c = b.Save(e)
 		equal(t, "no bed is saved", c.Has("sleeping_pos"), false)
-		equal(t, "saved time of waking", must(farmMemory(c, "minecraft:last_woken").Int64("value")), x.woken)
+		equal(t, "saved time of waking", must(farmMemory(c, "minecraft:last_woken").Int64("value")), x.Mind.Woke)
 	})
 }
 
@@ -90,7 +90,7 @@ func TestWhatWakesVillagers(t *testing.T) {
 		{"nothing", nil, false},
 		{"a blow", func(b *lab, e *entity.Entity) {
 			b.Hurt(e, b.Damage("minecraft:cactus"), 1)
-			equal(b.t, "asleep after a blow", e.Logic.(*Mob).Nature.(*Villager).asleep, false)
+			equal(b.t, "asleep after a blow", e.Logic.(*Mob).Nature.(*Villager).slumber.asleep, false)
 		}, true},
 		{"a bell", func(b *lab, e *entity.Entity) { b.Alarm(e, BellRung, 20) }, true},
 		{"a husk", func(b *lab, e *entity.Entity) { _, m := b.put("husk", 8.5, 64, 1.5); m.Still = true }, false},
@@ -132,18 +132,18 @@ func TestWhatWakesVillagers(t *testing.T) {
 				b.pass(20)
 				if c.wake == nil {
 					b.Move(e, Place{Level: b.level, Pos: geom.Vec3{X: 6.5, Y: 65.4, Z: 5}}) // not far enough
-					b.occupy(b.rooms[0], x.bed, "false")
+					b.occupy(b.rooms[0], x.slumber.bed, "false")
 					b.pass(200)
-					equal(t, "asleep all the time", x.asleep && x.woken == 0, true)
+					equal(t, "asleep all the time", x.slumber.asleep && x.Mind.Woke == 0, true)
 					return
 				}
 				c.wake(b, e)
-				b.until("awake", 20, func() bool { return !x.asleep })
+				b.until("awake", 20, func() bool { return !x.slumber.asleep })
 				equal(t, "halves of the bed in use", b.bedUsed(), 0)
 				if c.returns {
 					b.pass(upAgain - 20)
-					equal(t, "asleep again at once", x.asleep, false)
-					b.until("asleep again", 400, func() bool { return x.asleep })
+					equal(t, "asleep again at once", x.slumber.asleep, false)
+					b.until("asleep again", 400, func() bool { return x.slumber.asleep })
 				}
 			})
 		})
@@ -154,12 +154,12 @@ func TestWhatWakesVillagers(t *testing.T) {
 func TestChildrenSleepAtNight(t *testing.T) {
 	inBedrooms(t, func(t *testing.T, b *lab, _ *testSky, e *entity.Entity, x *Villager) {
 		b.SetGrowth(e, -20000)
-		slept := x.slept
+		slept := x.Mind.Slept
 		for _, far := range [...]float64{3.5, 5.5, 7.5} {
 			o, m := b.put("villager", 6.5+far, 64, 4.5)
 			m.Still = true
 			b.pass(100)
-			equal(t, "asleep", x.asleep && x.slept == slept, true)
+			equal(t, "asleep", x.slumber.asleep && x.Mind.Slept == slept, true)
 			b.exit(o, entity.Discarded)
 		}
 	})
@@ -172,7 +172,7 @@ func TestVillagersSeekBedsRarely(t *testing.T) {
 		b.place(18, 64, 2, 22, 67, 6, "stone")
 		b.villageBed(20, 68, 4)
 		_, _, x := b.villager(2.5, 2.5)
-		x.claims[claimHome] = Spot{b.level.Dim.Key, geom.BlockPos{X: 20, Y: 68, Z: 4}}
+		x.Mind.Home = Spot{b.level.Dim.Key, geom.BlockPos{X: 20, Y: 68, Z: 4}}
 		looks := 0
 		for range 200 {
 			b.pass(1)
@@ -258,7 +258,7 @@ func TestLightningGetsVillagersOutOfBed(t *testing.T) {
 func TestBedsOfThoseWhoLeftTheLevel(t *testing.T) {
 	inBedrooms(t, func(t *testing.T, b *lab, _ *testSky, e *entity.Entity, x *Villager) {
 		b.Move(e, Place{Level: b.addLevel("minecraft:the_nether", 1), Pos: geom.Vec3{X: 0.5, Y: 64, Z: 0.5}})
-		b.until("awake", 40, func() bool { return !x.asleep })
+		b.until("awake", 40, func() bool { return !x.slumber.asleep })
 		equal(t, "halves of the bed in use", b.bedUsed(), 2)
 	})
 }
@@ -269,18 +269,18 @@ func TestVillagersLieDownThroughWalls(t *testing.T) {
 		b.villageBed(6, 64, 4)
 		b.place(5, 64, 0, 5, 67, 8, "stone")
 		_, _, x := b.villager(4.7, 4.5)
-		x.claims[claimHome] = Spot{b.level.Dim.Key, geom.BlockPos{X: 6, Y: 64, Z: 4}}
-		b.until("asleep", 20, func() bool { return x.asleep })
+		x.Mind.Home = Spot{b.level.Dim.Key, geom.BlockPos{X: 6, Y: 64, Z: 4}}
+		b.until("asleep", 20, func() bool { return x.slumber.asleep })
 	})
 }
 
 func TestVillagersSparePlayersBeds(t *testing.T) {
 	inBedrooms(t, func(t *testing.T, b *lab, _ *testSky, e *entity.Entity, x *Villager) {
 		b.Hurt(e, b.Damage("minecraft:cactus"), 1)
-		b.until("awake", 20, func() bool { return !x.asleep })
+		b.until("awake", 20, func() bool { return !x.slumber.asleep })
 		b.occupy(b.rooms[0], geom.BlockPos{X: 6, Y: 64, Z: 4}, "true")
 		b.pass(upAgain + 300)
-		equal(t, "sleeps in a bed that is taken", x.asleep, false)
+		equal(t, "sleeps in a bed that is taken", x.slumber.asleep, false)
 	})
 }
 
@@ -294,8 +294,8 @@ func TestSleepersOfOldFiles(t *testing.T) {
 		}
 		b.enter(e, b.level)
 		x := e.Logic.(*Mob).Nature.(*Villager)
-		equal(t, "asleep", x.asleep, true)
-		b.until("awake", 20, func() bool { return !x.asleep })
+		equal(t, "asleep", x.slumber.asleep, true)
+		b.until("awake", 20, func() bool { return !x.slumber.asleep })
 		equal(t, "pose", e.Body.Pose, b.known.standing)
 	})
 }
@@ -311,10 +311,10 @@ func TestPosesOfSleepersAreHeardOf(t *testing.T) {
 	inBedrooms(t, func(t *testing.T, b *lab, _ *testSky, e *entity.Entity, x *Villager) {
 		heard := &poser{}
 		b.env.Listener = heard
-		bed := x.bed
+		bed := x.slumber.bed
 		equal(t, "gets up", b.Rouse(b.level, bed), true)
 		liesDown(b.Entities, e, e.Logic.(*Mob), &deed{at: middle(bed)})
-		equal(t, "lies down again", x.asleep, true)
+		equal(t, "lies down again", x.slumber.asleep, true)
 		if want := []uint8{b.known.standing, b.known.sleeping}; !slices.Equal(heard.poses, want) {
 			t.Errorf("poses %v, want %v", heard.poses, want)
 		}

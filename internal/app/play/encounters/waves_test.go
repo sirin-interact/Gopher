@@ -296,7 +296,6 @@ func TestRaidSites(t *testing.T) {
 			b.t.Errorf("a search %d ticks before a wave", r.cooldown)
 		}
 		b.village(3, 64, -5)
-		b.land.claims = claims{}
 		r.cooldown = 50
 		for range 300 {
 			if at := b.s.raidSite(b.land, r, raidTries); at != nil && b.s.inVillage(b.land, *at, 1) {

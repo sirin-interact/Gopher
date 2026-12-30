@@ -4,7 +4,6 @@ import (
 	"math"
 	"slices"
 
-	"github.com/sirin-interact/gopher/internal/app/play/container"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/entity/path"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -101,17 +100,9 @@ func newKinds() map[string]*species {
 	enderman.costs[path.Water] = -1
 	enderman.nature = func() nature { return &Enderman{Fury: Fury{Until: calm}} }
 
-	villager := &species{
-		goals: []goal{staysAfloat(0), trades(1), shuns(1, "Zombie", 8, 0.5, 0.6), panics(1, 0.75), stroll(5, 0.5), watches(6, 8), glances(7)},
-		costs: path.Plain, voice: "villager", loud: 1, calls: 80, act: works, nature: func() nature {
-			return &Villager{restock: -restockPause, Trader: container.Trader{Level: 1, Villager: true}}
-		},
-	}
-	villager.costs[path.WoodenDoor] = 0
-
 	return map[string]*species{
 		"Cow": animal("cow", 2, 1.25, 1.25, "minecraft:cow_food"), "Pig": pig, "Sheep": sheep, "Chicken": chicken, "Zombie": zombie, "Skeleton": skeleton,
-		"Creeper": creeper, "Spider": spider, "Slime": slime, "Enderman": enderman, "Villager": villager,
+		"Creeper": creeper, "Spider": spider, "Slime": slime, "Enderman": enderman, "Villager": villagerKind(),
 	}
 }
 

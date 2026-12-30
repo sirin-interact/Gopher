@@ -306,7 +306,7 @@ func TestIronGolemsGoHome(t *testing.T) {
 			b.blocks.Fill(x, 63, -64, x+31, 63, 47, "stone")
 		}
 		_, m, x := b.villager(1.5, 0.5)
-		m.Still, x.claims[claimHome] = true, Spot{b.level.Dim.Key, geom.BlockPos{X: 0, Y: 64, Z: -1}}
+		m.Still, x.Mind.Home = true, Spot{b.level.Dim.Key, geom.BlockPos{X: 0, Y: 64, Z: -1}}
 		b.villageBed(0, 64, -1)
 		var golems [2]*entity.Entity
 		for i := range golems {
@@ -334,7 +334,7 @@ func TestIronGolemsGoHome(t *testing.T) {
 func TestWhereVillagesAre(t *testing.T) {
 	everyVersion(t, func(t *testing.T, b *lab) {
 		v, vm, x := b.villager(0.5, 0.5)
-		x.claims[claimBell] = Spot{b.level.Dim.Key, geom.BlockPos{X: 0, Y: 64, Z: -1}}
+		x.Mind.Bell = Spot{b.level.Dim.Key, geom.BlockPos{X: 0, Y: 64, Z: -1}}
 		e, m := b.put("iron_golem", 0.5, 64, 0.5)
 		look := func(golem float64, at geom.BlockPos) (home *geom.Vec3, in bool) {
 			b.Move(e, Place{Level: b.level, Pos: geom.Vec3{X: golem, Y: 64, Z: 0.5}})
@@ -351,11 +351,11 @@ func TestWhereVillagesAre(t *testing.T) {
 			home, _ := look(golem, geom.BlockPos{X: 1000, Y: 64})
 			equal(t, fmt.Sprint("a golem at ", golem, " finds it"), home != nil, want)
 		}
-		x.claims[claimBell].Dim = "minecraft:the_end"
+		x.Mind.Bell.Dim = "minecraft:the_end"
 		if home, in := look(0.5, geom.BlockPos{Y: 64}); home != nil || in {
 			t.Error("a claim in another dimension makes a village")
 		}
-		x.claims[claimBell].Dim = b.level.Dim.Key
+		x.Mind.Bell.Dim = b.level.Dim.Key
 		b.Kill(v)
 		if home, in := look(0.5, geom.BlockPos{Y: 64}); home != nil || in || !vm.Dead() {
 			t.Error("the claim of a dead villager makes a village")

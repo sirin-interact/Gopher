@@ -44,7 +44,7 @@ func (s *Entities) catsCome(r *room) {
 	})
 	const around = catsSide + claimReach
 	r.ents.InBox(entity.Grow(here, around, around, around), func(e *entity.Entity) bool {
-		if bed := ClaimsOf(e)[claimHome]; bed.Dim == r.Dim.Key && between(middle(bed.Pos), spot) <= catsSide*catsSide {
+		if bed := ClaimsOf(e)[homeClaim]; bed.Dim == r.Dim.Key && between(middle(bed.Pos), spot) <= catsSide*catsSide {
 			beds++
 		}
 		return true

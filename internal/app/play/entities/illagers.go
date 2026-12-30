@@ -50,7 +50,7 @@ func illagers() batch {
 	return batch{kinds: map[string]*species{
 		"Witch": witchSpecies(), "Pillager": pillagerSpecies(x), "Vindicator": vindicatorSpecies(x), "Evoker": evokerSpecies(x), "Vex": vexSpecies(),
 		"Ravager": ravagerSpecies(x), "Illusioner": illusionerSpecies(x),
-	}, learns: x.learn, alters: illagersAlter}
+	}, learns: x.learn}
 }
 
 func (x *illagerKit) learn(s *Entities) {
@@ -60,22 +60,6 @@ func (x *illagerKit) learn(s *Entities) {
 	x.plants, x.banner = ravagerPlants(s), s.OminousBanner()
 	x.pierce = s.data.ID(enchant.Registry, "minecraft:piercing")
 	s.smith.learn(s)
-}
-
-type scare struct {
-	class string
-	reach float64
-}
-
-// villagerScares are the monsters besides zombies that villagers run from, and from how many blocks.
-var villagerScares = [...]scare{{"Pillager", 15}, {"Evoker", 12}, {"Illusioner", 12}, {"Ravager", 12}, {"Vindicator", 10}, {"Zoglin", 10}, {"Vex", 8}}
-
-func illagersAlter(_ *Entities, kinds map[string]*species) {
-	villager := kinds["Villager"]
-	at := slices.IndexFunc(villager.goals, func(g goal) bool { return g.rank > 1 })
-	for _, w := range villagerScares {
-		villager.goals = slices.Insert(villager.goals, at, farmRarely(10, shuns(1, w.class, w.reach, 0.5, 0.6)))
-	}
 }
 
 // forge enchants some of the weapons that beings bring along, the more the harder a place is.

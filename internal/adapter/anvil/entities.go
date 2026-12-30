@@ -1,6 +1,8 @@
 package anvil
 
 import (
+	"strconv"
+
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
@@ -42,8 +44,69 @@ func dropLegacy(entities []*nbt.Compound) {
 	}
 }
 
+// interestMark is on the records that Gopher has kept up to date. Vanilla drops it as soon as it writes a chunk, and then they are valid.
+const interestMark = "Gopher"
+
+// readInterest makes the value for world.InterestKey. Records of no use are left out.
+func readInterest(poi *nbt.Compound, p geom.ChunkPos) *nbt.Compound {
+	exact, records := poi.Has(interestMark), nbt.NewList(nbt.CompoundKind)
+	sections, _ := poi.Compound("Sections")
+	for _, v := range sections.All() {
+		s, _ := v.(*nbt.Compound)
+		valid, _ := s.Bool("Valid")
+		exact = exact || valid
+		list, _ := s.Get("Records")
+		for _, r := range compounds(list) {
+			if at, ok := interestAt(r); ok && at.Chunk() == p {
+				records.Append(r)
+			}
+		}
+	}
+	return nbt.NewCompound().PutBool("Exact", exact).Put("Records", records)
+}
+
+func interestAt(record *nbt.Compound) (at geom.BlockPos, ok bool) {
+	v, _ := record.Get("pos")
+	pos, _ := v.([]int32)
+	if name, _ := record.String("type"); name == "" || len(pos) != 3 {
+		return at, false
+	}
+	return geom.BlockPos{X: pos[0], Y: pos[1], Z: pos[2]}, true
+}
+
+// interest makes what is on disk, nil without records. No section is valid, so vanilla finds the other places itself and keeps these tickets.
+func (c *dialect) interest(taken *nbt.Compound) *nbt.Compound {
+	list, _ := taken.Get("Records")
+	sections := nbt.NewCompound()
+	for _, r := range compounds(list) {
+		at, ok := interestAt(r)
+		if !ok {
+			continue
+		}
+		y := strconv.Itoa(int(at.Y >> 4))
+		s, _ := sections.Compound(y)
+		if s == nil {
+			s = nbt.NewCompound().PutBool("Valid", false).Put("Records", nbt.NewList(nbt.CompoundKind))
+			sections.Put(y, s)
+		}
+		records, _ := s.List("Records")
+		name, _ := r.String("type")
+		free, _ := r.Int32("free_tickets")
+		records.Append(nbt.NewCompound().Put("pos", []int32{at.X, at.Y, at.Z}).Put("type", name).Put("free_tickets", free))
+	}
+	if sections.Len() == 0 {
+		return nil
+	}
+	poi := nbt.NewCompound().Put(keyVersion, c.version)
+	if exact, _ := taken.Bool("Exact"); exact {
+		poi.Put(interestMark, int32(1))
+	}
+	return poi.Put("Sections", sections)
+}
+
 // distrust makes vanilla search the blocks again. The records stay, as they tell which beds and workplaces are taken.
 func distrust(poi *nbt.Compound) (changed bool) {
+	changed = poi.Delete(interestMark)
 	sections, _ := poi.Compound("Sections")
 	for _, v := range sections.All() {
 		s, ok := v.(*nbt.Compound)

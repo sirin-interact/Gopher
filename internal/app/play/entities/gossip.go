@@ -1,7 +1,6 @@
 package entities
 
 import (
-	"math"
 	"math/rand/v2"
 	"slices"
 
@@ -10,18 +9,11 @@ import (
 )
 
 const (
-	FixedPrice = "Paper.IgnoreDiscounts" // in an offer, by plugins
-	HeroNote   = "Gopher.Hero"           // in an offer: how much cheaper it is for a hero of the village
-
-	pricesStay = 777 // protocol from which on special prices are made anew after each trade and are kept
-
 	leastRumor  = 2
 	rumorsAtOne = 10   // that a villager is told in a talk, some of them more than once
 	talkPause   = 1200 // ticks
 	talkEvery   = 40   // ticks between two looks for somebody to talk to
 	talkReach   = 4.0
-	workBegins  = 2000 // time of day at which villagers with a place to work have no time to talk
-	workEnds    = 9000
 	killSeen    = 16.0 // blocks from which others see that a villager is killed
 )
 
@@ -146,8 +138,18 @@ func (x *gossip) hears(from *gossip, r *rand.Rand) {
 	}
 }
 
+// gossiping lets villagers tell each other about players.
+func gossiping() villagerPart {
+	return villagerPart{
+		act: gossips, wounded: remembersBlow,
+		load:   func(_ *Entities, x *Villager, c *nbt.Compound) { x.gossip.load(c) },
+		save:   func(_ *Entities, x *Villager, c *nbt.Compound) { x.gossip.save(c) },
+		renews: func(x, was *Villager) { x.talked, x.buyer = was.talked, was.buyer },
+	}
+}
+
 // gossips is what a villager does with what it knows.
-func (x *Villager) gossips(t *thought) {
+func gossips(t *thought, x *Villager) {
 	now := t.w.s.now(t.w.room.Level, t.e)
 	if x.buyer != (entity.UUID{}) {
 		t.plan(deed{do: remembersTrade})
@@ -158,7 +160,7 @@ func (x *Villager) gossips(t *thought) {
 	if (t.e.Age+int32(t.e.ID))%talkEvery != 0 || x.customer != 0 || now < x.talked+talkPause || t.w.s.env.Sky == nil {
 		return
 	}
-	if hour := t.w.s.DayTime(t.w.room.Level, Days) % dayLength; hour >= workBegins && hour < workEnds && x.claims[claimWork].Dim != "" || t.w.s.resting(t.w.room.Level) {
+	if now := t.dutyOf(x); now == Work || now == Rest {
 		return
 	}
 	if o := t.closest(talkReach, talkReach, func(_ *entity.Entity, m *Mob) bool { _, ok := m.Nature.(*Villager); return ok }); o != nil && t.sees(o) {
@@ -197,7 +199,7 @@ func talksTo(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 			x := &m.Nature.(*Villager).gossip
 			x.hears(&from.gossip, s.rand)
 			x.talked = s.now(s.Level(e), e)
-			s.callGolem(e, golemGossip)
+			s.folkTalks(e, o)
 		}
 	}
 }
@@ -221,35 +223,4 @@ func remembersBlow(s *Entities, e *entity.Entity, m *Mob, h *Hit) {
 		}
 		return true
 	})
-}
-
-// haggle makes prices for somebody out of what is known about them.
-func (s *Entities) haggle(x *Villager, by entity.UUID) {
-	if !x.Trader.Villager {
-		return
-	}
-	known := float32(x.reputation(by))
-	for i := range x.Trader.Offers {
-		o := &x.Trader.Offers[i]
-		if fixed, _ := o.Extra.Bool(FixedPrice); fixed {
-			continue
-		}
-		if s.data.Version.Protocol >= pricesStay {
-			less, _ := o.Extra.Int32(HeroNote)
-			o.Discount = -less
-		}
-		o.Discount -= int32(math.Floor(float64(o.PriceFactor * known)))
-	}
-}
-
-// haggled ends the special prices of a customer.
-func (s *Entities) haggled(x *Villager) {
-	if !x.Trader.Villager || s.data.Version.Protocol >= pricesStay {
-		return
-	}
-	for i := range x.Trader.Offers {
-		if fixed, _ := x.Trader.Offers[i].Extra.Bool(FixedPrice); !fixed {
-			x.Trader.Offers[i].Discount = 0
-		}
-	}
 }

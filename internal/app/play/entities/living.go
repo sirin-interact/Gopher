@@ -384,6 +384,7 @@ func (s *Entities) perish(e *entity.Entity, l *Living, p *Player, src Source) {
 	}
 	// The listener may have brought it back to life, but what it leaves behind it has lost.
 	if l.Dead() {
+		s.folkParts(e, true)
 		s.cryOut(e, d.Cry)
 		l.Fire = min(l.Fire, 0)
 		s.flame(e, false)

@@ -3,6 +3,7 @@ package entities
 import (
 	"math"
 
+	"github.com/sirin-interact/gopher/internal/app/play/places"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/entity/path"
@@ -33,6 +34,8 @@ type worker struct {
 	every  bool           // near is not known
 	tired  [][Herds]int32 // that wanted to wake up in this tick, by level index
 
+	places []places.Place // that somebody looks at
+
 	around, close []flock // players near the region and the chunk where beings appear
 
 	turns  int32    // of the beings of the chunk at hand that look for a way
@@ -48,6 +51,7 @@ func (motion) Name() string { return "entities" }
 func (m motion) Regions(_ *tick.Tick, dst []tick.RegionKey) []tick.RegionKey {
 	m.s.shareOut()
 	m.s.drowse()
+	m.s.followPlaces()
 	for _, r := range m.s.rooms {
 		if r == nil {
 			continue

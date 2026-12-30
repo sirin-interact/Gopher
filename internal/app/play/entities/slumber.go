@@ -18,45 +18,38 @@ const (
 	bedLost  = 1.14 // blocks from it at which one that was pushed or carried away wakes up
 	bedLow   = 0.4  // height above the floor of its bed below which one that fell out wakes up
 	upAgain  = 100  // ticks until one that was woken lies down again
-	upLate   = 1200 // ticks in which a villager gets into its bed, or it looks for another one
 	bedAbove = 1.1  // height above a bed without any place around it at which one gets up
 
 	sleepsIn = "sleeping_pos"
 )
 
-// slumber is when and where a villager sleeps. The times are those of the game, 0 for never.
+// slumber is where a villager sleeps.
 type slumber struct {
-	asleep       bool
-	bed          geom.BlockPos
-	slept, woken int64
-	waits        int32 // ticks in this night without getting into its bed
+	asleep bool
+	bed    geom.BlockPos
 }
 
-func (x *slumber) load(c *nbt.Compound) {
+// sleeping lets villagers lie in their beds at night.
+func sleeping() villagerPart {
+	return villagerPart{
+		goals: []goal{villagerSleeps(3)}, load: loadSlumber, save: saveSlumber,
+		wounded: func(s *Entities, e *entity.Entity, m *Mob, _ *Hit) { leavesBed(s, e, m, nil) },
+	}
+}
+
+func loadSlumber(_ *Entities, x *Villager, c *nbt.Compound) {
 	at, _ := c.Get(sleepsIn)
 	if p, ok := at.([]int32); ok && len(p) == 3 {
-		x.asleep, x.bed = true, geom.BlockPos{X: p[0], Y: p[1], Z: p[2]}
+		x.slumber = slumber{true, geom.BlockPos{X: p[0], Y: p[1], Z: p[2]}}
 	}
-	x.slept, _ = farmMemory(c, "minecraft:last_slept").Int64("value")
-	x.woken, _ = farmMemory(c, "minecraft:last_woken").Int64("value")
 }
 
-func (x *slumber) save(c *nbt.Compound) {
-	if x.asleep {
-		c.Put(sleepsIn, []int32{x.bed.X, x.bed.Y, x.bed.Z})
+func saveSlumber(_ *Entities, x *Villager, c *nbt.Compound) {
+	if x.slumber.asleep {
+		c.Put(sleepsIn, []int32{x.slumber.bed.X, x.slumber.bed.Y, x.slumber.bed.Z})
 	} else {
 		c.Delete(sleepsIn)
 	}
-	remembersTime(c, "minecraft:last_slept", x.slept)
-	remembersTime(c, "minecraft:last_woken", x.woken)
-}
-
-func remembersTime(c *nbt.Compound, name string, at int64) {
-	var v *nbt.Compound
-	if at != 0 {
-		v = nbt.NewCompound().Put("value", at)
-	}
-	farmRemembers(c, name, v)
 }
 
 // villagerSleeps lets villagers go to their beds at night and stay there until something wakes them up.
@@ -64,7 +57,7 @@ func villagerSleeps(rank int8) goal {
 	tired := func(t *thought) bool {
 		x := t.villager()
 		return t.w.s.resting(t.w.room.Level) && x.mood(t.e) == NoAlarm && t.e.Age >= t.m.scared && t.m.Fire <= 0 &&
-			(x.asleep || x.woken == 0 || t.w.s.now(t.w.room.Level, t.e) >= x.woken+upAgain)
+			(x.slumber.asleep || x.Mind.Woke == 0 || t.w.s.now(t.w.room.Level, t.e) >= x.Mind.Woke+upAgain)
 	}
 	near := func(t *thought, bed geom.BlockPos, reach float64) bool {
 		at := middle(bed)
@@ -73,10 +66,10 @@ func villagerSleeps(rank int8) goal {
 	}
 	return goal{rank: rank, uses: walks | jumps | looks, begin: func(t *thought) bool {
 		x := t.villager()
-		if x.asleep {
+		if x.slumber.asleep {
 			return true
 		}
-		home := x.claims[claimHome]
+		home := x.Mind.Home
 		if home.Dim != t.w.room.Dim.Key || !tired(t) || t.e.Vehicle != 0 {
 			return false
 		}
@@ -89,33 +82,20 @@ func villagerSleeps(rank int8) goal {
 		if !tired(t) {
 			return false
 		}
-		if !x.asleep {
-			return t.walking() || near(t, x.claims[claimHome].Pos, bedReach)
+		if !x.slumber.asleep {
+			return t.walking() || near(t, x.Mind.Home.Pos, bedReach)
 		}
-		_, _, ok := t.w.s.pillow(t.w.room, x.bed)
-		return ok && near(t, x.bed, bedLost) && t.b.Pos.Y > float64(x.bed.Y)+bedLow
+		_, _, ok := t.w.s.pillow(t.w.room, x.slumber.bed)
+		return ok && near(t, x.slumber.bed, bedLost) && t.b.Pos.Y > float64(x.slumber.bed.Y)+bedLow
 	}, run: func(t *thought) {
-		if x := t.villager(); !x.asleep && near(t, x.claims[claimHome].Pos, bedReach) {
+		if x := t.villager(); !x.slumber.asleep && near(t, x.Mind.Home.Pos, bedReach) {
 			t.halt()
-			t.plan(deed{do: liesDown, at: middle(x.claims[claimHome].Pos)})
+			t.plan(deed{do: liesDown, at: middle(x.Mind.Home.Pos)})
 		}
 	}, end: func(t *thought) {
 		t.halt()
 		t.plan(deed{do: leavesBed})
 	}}
-}
-
-// late reports whether a villager has tried for too long to get into its bed. It is asked in every look for something to claim.
-func (x *Villager) late(t *thought) bool {
-	switch {
-	case t.sleeps:
-		return false
-	case x.asleep || x.claims[claimHome].Dim == "" || x.customer != 0 || x.mood(t.e) != NoAlarm || !t.w.s.resting(t.w.room.Level):
-		x.waits = 0
-		return false
-	}
-	x.waits += claimEvery
-	return x.waits > upLate
 }
 
 // pillow returns the head of a bed and whether somebody lies in it.
@@ -156,11 +136,11 @@ func (s *Entities) occupy(r *room, at geom.BlockPos, taken string) {
 
 func liesDown(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	x, r, bed := m.Nature.(*Villager), s.roomOf(e), blockAt(d.at)
-	if _, taken, ok := s.pillow(r, bed); !ok || taken || x.asleep || m.Dead() { // or somebody else was faster
+	if _, taken, ok := s.pillow(r, bed); !ok || taken || x.slumber.asleep || m.Dead() { // or somebody else was faster
 		return
 	}
 	s.occupy(r, bed, "true")
-	x.asleep, x.bed, x.slept = true, bed, s.now(r.Level, e)
+	x.slumber.asleep, x.slumber.bed, x.Mind.Slept = true, bed, s.now(r.Level, e)
 	x.rest(s, e)
 	at := middle(bed)
 	at.Y += pillow
@@ -171,9 +151,9 @@ func liesDown(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 // rest shows whether a villager sleeps.
 func (x *Villager) rest(s *Entities, e *entity.Entity) {
 	pose := s.known.standing
-	if x.asleep {
+	if x.slumber.asleep {
 		pose = s.known.sleeping
-		e.Set(s.known.sleepsAt, &x.bed)
+		e.Set(s.known.sleepsAt, &x.slumber.bed)
 	} else {
 		e.Set(s.known.sleepsAt, nil)
 	}
@@ -185,7 +165,7 @@ func (s *Entities) Rouse(l *tick.Level, bed geom.BlockPos) (found bool) {
 	r := s.rooms[l.Index]
 	r.ents.InBox(entity.Grow(entity.Size{}.At(middle(bed)), bedReach, bedReach, bedReach), func(e *entity.Entity) bool {
 		if m, ok := e.Logic.(*Mob); ok {
-			if x, ok := m.Nature.(*Villager); ok && x.asleep && x.bed == bed {
+			if x, ok := m.Nature.(*Villager); ok && x.slumber.asleep && x.slumber.bed == bed {
 				leavesBed(s, e, m, nil)
 				found = true
 			}
@@ -235,20 +215,20 @@ func (s *Entities) standsLevel(r *room, p geom.BlockPos) (geom.Vec3, bool) {
 // leavesBed wakes a villager up, who then stands beside its bed, also when somebody has carried it away.
 func leavesBed(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	x, ok := m.Nature.(*Villager)
-	if !ok || !x.asleep {
+	if !ok || !x.slumber.asleep {
 		return
 	}
 	r := s.roomOf(e)
-	x.asleep, x.woken = false, s.now(r.Level, e)
-	state, _, ok := s.pillow(r, x.bed)
-	s.occupy(r, x.bed, "false")
+	x.slumber.asleep, x.Mind.Woke = false, s.now(r.Level, e)
+	state, _, ok := s.pillow(r, x.slumber.bed)
+	s.occupy(r, x.slumber.bed, "false")
 	x.rest(s, e)
 	if !ok || m.Dead() {
 		return
 	}
-	foot := s.footOf(state, x.bed)
-	at := s.risesAt(r, &e.Body, x.bed, foot)
-	d := geom.Vec3{X: middle(x.bed).X - at.X, Z: middle(x.bed).Z - at.Z}
+	foot := s.footOf(state, x.slumber.bed)
+	at := s.risesAt(r, &e.Body, x.slumber.bed, foot)
+	d := geom.Vec3{X: middle(x.slumber.bed).X - at.X, Z: middle(x.slumber.bed).Z - at.Z}
 	if blockAt(at) == foot {
 		d = geom.Vec3{} // one that stands on its bed always looks the same way
 	}
@@ -256,4 +236,26 @@ func leavesBed(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 		b.Pos, b.Vel, b.Rot, b.HeadYaw = at, geom.Vec3{}, geom.Rot{Yaw: yawTo(d)}, yawTo(d)
 	})
 	r.ents.Moved(e)
+}
+
+// LieDown lets a being sleep at a place, with or without a bed. Players have GoToBed.
+func (s *Entities) LieDown(e *entity.Entity, at geom.BlockPos) bool {
+	if LivingOf(e) == nil || s.known.sleeping == 0 {
+		return false
+	}
+	e.Set(s.known.sleepsAt, &at)
+	e.Replace(s.known.pose, s.known.sleeping)
+	edit(e, func(b *entity.Body) { b.Pose = s.known.sleeping })
+	return true
+}
+
+// GetUp ends LieDown.
+func (s *Entities) GetUp(e *entity.Entity) bool {
+	if e.Body.Pose != s.known.sleeping || s.known.sleeping == 0 {
+		return false
+	}
+	e.Replace(s.known.sleepsAt, nil)
+	e.Replace(s.known.pose, s.known.standing)
+	edit(e, func(b *entity.Body) { b.Pose = s.known.standing })
+	return true
 }

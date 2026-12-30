@@ -1,19 +1,17 @@
 package entities
 
 import (
-	"slices"
 	"strings"
 
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
-	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
 const (
-	golemPanic   = 3 // villagers that it takes when one of them is in panic
-	golemGossip  = 5 // and when two of them talk
-	golemCalls   = 100
+	golemPanic   = 3     // villagers that it takes when one of them is in panic
+	golemGossip  = 5     // and when two of them talk
+	golemAsks    = 100   // ticks between two calls of one in panic
 	golemRested  = 24000 // ticks after it went to bed in which a villager wants a golem
 	golemCallers = 10.0  // blocks around the one that calls
 	golemSeen    = 16.0
@@ -22,55 +20,35 @@ const (
 	golemTries   = 10
 	golemSide    = 8
 	golemHeight  = 6
-	zombieDread  = 8.0
-
-	golemMemory = "minecraft:golem_detected_recently"
 
 	Guarding Reason = "VILLAGE_DEFENSE"
 )
 
-// lookout is what a villager knows about the iron golems of its village.
-type lookout struct {
-	golem int32 // ticks until it forgets that there is one
-}
+// calls is when a villager calls for a golem.
+type calls struct{}
 
-func (x *lookout) load(c *nbt.Compound) { x.golem = number(farmMemory(c, golemMemory), "ttl", 0) }
-
-func (x *lookout) save(c *nbt.Compound) {
-	var v *nbt.Compound
-	if x.golem > 0 {
-		v = nbt.NewCompound().PutBool("value", true).Put("ttl", int64(x.golem))
-	}
-	farmRemembers(c, golemMemory, v)
+// calling lets villagers call for an iron golem.
+func calling() villagerPart {
+	return villagerPart{act: looksOut, talks: func(s *Entities, e, _ *entity.Entity) { s.callGolem(e, golemGossip) }}
 }
 
 // looksOut lets a villager take notice of iron golems, and call for one when it is in panic.
-func (x *Villager) looksOut(t *thought) {
+func looksOut(t *thought, x *Villager) {
 	s := t.w.s
-	if x.golem > 0 {
-		x.golem--
+	if x.Mind.Golem > 0 {
+		x.Mind.Golem--
 	}
 	if (t.e.Age+int32(t.e.ID))%golemLooks == 0 && t.closestOf(s.classes["IronGolem"], golemSeen, golemSeen, func(*entity.Entity, *Mob) bool { return true }) != nil {
-		x.golem = golemKnown
+		x.Mind.Golem = golemKnown
 	}
-	if now := s.now(t.w.room.Level, t.e); now%golemCalls == 0 && x.wantsGolem(now) && (t.e.Age < t.m.scared || t.dreads()) {
+	if now := s.now(t.w.room.Level, t.e); now%golemAsks == 0 && x.wantsGolem(now) && t.panicking() {
 		t.plan(deed{do: callsGolem})
 	}
 }
 
 // wantsGolem reports whether a villager has slept in the last day and knows of no golem.
 func (x *Villager) wantsGolem(now int64) bool {
-	return x.slept != 0 && now < x.slept+golemRested && x.golem <= 0
-}
-
-// dreads reports whether a villager sees a monster that is close enough to be afraid of.
-func (t *thought) dreads() bool {
-	sees := func(class string, reach float64) bool {
-		return t.closestOf(t.w.s.classes[class], reach, reach, func(o *entity.Entity, m *Mob) bool {
-			return !contains(t.w.s.classes["ZombifiedPiglin"], o.Type) && !m.harmless() && between(o.Body.Pos, t.b.Pos) <= reach*reach && t.sees(o)
-		}) != nil
-	}
-	return sees("Zombie", zombieDread) || slices.ContainsFunc(villagerScares[:], func(x scare) bool { return sees(x.class, x.reach) })
+	return x.Mind.Slept != 0 && now < x.Mind.Slept+golemRested && x.Mind.Golem <= 0
 }
 
 func callsGolem(s *Entities, e *entity.Entity, _ *Mob, _ *deed) { s.callGolem(e, golemPanic) }
@@ -102,7 +80,7 @@ func (s *Entities) callGolem(e *entity.Entity, needed int) {
 		return
 	}
 	for _, x := range around {
-		x.golem = golemKnown
+		x.Mind.Golem = golemKnown
 	}
 }
 

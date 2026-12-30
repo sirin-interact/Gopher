@@ -18,7 +18,7 @@ type batch struct {
 
 func batches() []batch {
 	return []batch{
-		undead(), pests(), pets(), farm(), golems(), mounts(), sea(), shore(), skies(), nether(), gunners(), illagers(), deep(), villages(),
+		undead(), pests(), pets(), farm(), golems(), mounts(), sea(), shore(), skies(), nether(), gunners(), illagers(), deep(), villagers(),
 	}
 }
 

@@ -274,8 +274,11 @@ func isPlayer(e *entity.Entity) bool {
 }
 
 // SaveChunk returns the entities of a chunk in the form of the region files, without the fleeting ones. Riders are part of what
-// they ride.
+// they ride. The column gets the places that are taken in it.
 func (s *Entities) SaveChunk(l *tick.Level, p geom.ChunkPos) []*nbt.Compound {
+	if c := l.Blocks.Column(p); c != nil {
+		s.rooms[l.Index].places.Pack(c)
+	}
 	var list []*nbt.Compound
 	most, count := s.rooms[l.Index].saved, map[registry.ID]int32{}
 	for _, e := range l.Ents.InChunk(p) {
@@ -297,6 +300,7 @@ func (s *Entities) SaveChunk(l *tick.Level, p geom.ChunkPos) []*nbt.Compound {
 
 // UnloadChunk takes everything but the players out of the level.
 func (s *Entities) UnloadChunk(l *tick.Level, p geom.ChunkPos) {
+	s.rooms[l.Index].places.Leave(p)
 	for _, e := range slices.Clone(l.Ents.InChunk(p)) {
 		if alive(e) && hasEntry(l, e) {
 			s.unload(e)

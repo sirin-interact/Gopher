@@ -331,7 +331,7 @@ func TestRaidOnAVillage(t *testing.T) {
 				all = append(all, b.summon("villager", at(math.Round(30*sin)+0.5, 64, math.Round(30*cos)+0.5), "{PersistenceRequired:1b}"))
 			}
 			b.until("beds for all", 2000, func() bool {
-				return !slices.ContainsFunc(all, func(e *entity.Entity) bool { return entities.ClaimsOf(e)[0].Dim == "" })
+				return !slices.ContainsFunc(all, func(e *entity.Entity) bool { return !entities.LivingOf(e).Dead() && entities.ClaimsOf(e)[0].Dim == "" })
 			})
 			b.s.beginRaid(b.land, p, pos(0, 64, 0), 1)
 			r := raidNow(b)

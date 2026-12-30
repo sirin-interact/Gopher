@@ -22,6 +22,7 @@ const (
 	frozenSections = "sections" // unknown keys by section
 	frozenHeights  = "heights"  // unknown height maps
 	frozenEntities = "entities" // raw NBT
+	frozenInterest = "interest" // raw NBT of what is under world.InterestKey
 )
 
 // Keys of a chunk that this package handles itself. Column.Extra holds under the same names what it could not make use of.
@@ -73,6 +74,10 @@ func (c *dialect) freeze(col *world.Column, entities []*nbt.Compound, order int6
 			data.Put(frozenSections, nbt.Clone(v))
 		case keyHeights:
 			data.Put(frozenHeights, nbt.Clone(v))
+		case world.InterestKey:
+			if taken, ok := v.(*nbt.Compound); ok {
+				data.Put(frozenInterest, nbt.Raw{Kind: nbt.CompoundKind, Data: nbt.AppendValue(nil, taken)})
+			}
 		default:
 			rest = appendEntry(rest, k, v)
 		}

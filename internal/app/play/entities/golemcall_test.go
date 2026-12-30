@@ -27,7 +27,7 @@ func inHamlets(t *testing.T, test func(t *testing.T, b *lab, now func() int64)) 
 func (b *lab) guarded(x, z float64, ago int64) (*entity.Entity, *Villager) {
 	e, m, v := b.villager(x, z)
 	m.Modify(b.known.speed, out.Modifier{Key: "test:slow", Amount: -1, Op: 1}, false)
-	v.slept = b.now(b.level, e) - ago
+	v.Mind.Slept = b.now(b.level, e) - ago
 	return e, v
 }
 
@@ -54,12 +54,12 @@ func TestVillagersInPanicCallGolems(t *testing.T) {
 					t.Errorf("a golem appears at %v", at)
 				}
 				for _, x := range all {
-					equal(t, "ticks that a villager remembers it", x.golem, golemKnown)
+					equal(t, "ticks that a villager remembers it", x.Mind.Golem, golemKnown)
 				}
 				b.exit(e, entity.Discarded)
 			}
 		}
-		if len(came) != 3 || (came[0]-1)%golemCalls != 0 || came[1] != came[0]+golemKnown || came[2] != came[1]+golemKnown {
+		if len(came) != 3 || (came[0]-1)%golemAsks != 0 || came[1] != came[0]+golemKnown || came[2] != came[1]+golemKnown {
 			t.Errorf("golems come at %v", came)
 		}
 	})
@@ -83,11 +83,11 @@ func TestWhoCallsNoGolem(t *testing.T) {
 		{"two", false, func(b *lab) { b.exit(b.of("villager")[0], entity.Discarded) }},
 		{"one is too far away", false, func(b *lab) { b.exit(b.of("villager")[0], entity.Discarded); b.guarded(18.5, 0.5, 100) }},
 		{"one has not slept for a day", false, func(b *lab) { b.exit(b.of("villager")[0], entity.Discarded); b.guarded(0.5, 0.5, golemRested) }},
-		{"one has never slept", false, func(b *lab) { b.of("villager")[0].Logic.(*Mob).Nature.(*Villager).slept = 0 }},
+		{"one has never slept", false, func(b *lab) { b.of("villager")[0].Logic.(*Mob).Nature.(*Villager).Mind.Slept = 0 }},
 		{"nothing to be afraid of", false, func(b *lab) { b.exit(b.of("husk")[0], entity.Discarded) }},
 		{"a blow", true, func(b *lab) {
 			b.exit(b.of("husk")[0], entity.Discarded)
-			b.pass(int(golemCalls - (50_000+int64(b.clock))%golemCalls - 10))
+			b.pass(int(golemAsks - (50_000+int64(b.clock))%golemAsks - 10))
 			b.Hurt(b.of("villager")[0], b.Damage("minecraft:cactus"), 1)
 		}},
 		{"a wall in between", false, func(b *lab) { b.place(-10, 64, 3, 10, 66, 3, "glass") }},
@@ -109,7 +109,7 @@ func TestWhoCallsNoGolem(t *testing.T) {
 					c.set(b)
 					before = len(b.of("iron_golem"))
 				}
-				b.pass(golemCalls)
+				b.pass(golemAsks)
 				equal(t, "a golem comes", len(b.of("iron_golem")) > before, c.comes)
 			})
 		})
@@ -140,7 +140,7 @@ func TestTiredTalkersCallNoGolem(t *testing.T) {
 			x.talked = now() + 10*talkEvery
 		}
 		_, x := b.guarded(1.5, 1.5, 0)
-		x.slept = 0
+		x.Mind.Slept = 0
 		b.pass(2 * talkEvery)
 		equal(t, "it has talked", x.talked != 0, true)
 		equal(t, "golems", len(b.of("iron_golem")), 0)
@@ -150,18 +150,18 @@ func TestTiredTalkersCallNoGolem(t *testing.T) {
 func TestVillagersRememberGolems(t *testing.T) {
 	inHamlets(t, func(t *testing.T, b *lab, _ func() int64) {
 		e, x := b.guarded(0.5, 0.5, 100)
-		equal(t, "is saved at first", farmMemory(b.Save(e), golemMemory) != nil, false)
+		equal(t, "is saved at first", farmMemory(b.Save(e), seenGolem) != nil, false)
 		b.threat("iron_golem", 3.5, 0.5)
 		b.pass(golemLooks)
-		c := farmMemory(b.Save(e), golemMemory)
+		c := farmMemory(b.Save(e), seenGolem)
 		left := must(c.Int64("ttl"))
-		equal(t, "is saved", left == int64(x.golem) && left > golemKnown-golemLooks && must(c.Bool("value")), true)
+		equal(t, "is saved", left == int64(x.Mind.Golem) && left > golemKnown-golemLooks && must(c.Bool("value")), true)
 		other, err := b.Load(nbt.NewCompound().Put("id", "minecraft:villager").Put("Pos", nbt.NewList(nbt.Double, 0.5, 64.0, 0.5)).
-			Put("Brain", nbt.NewCompound().Put("memories", nbt.NewCompound().Put(golemMemory, c))))
+			Put("Brain", nbt.NewCompound().Put("memories", nbt.NewCompound().Put(seenGolem, c))))
 		if err != nil {
 			t.Fatal(err)
 		}
-		equal(t, "is loaded", other.Logic.(*Mob).Nature.(*Villager).golem, x.golem)
+		equal(t, "is loaded", other.Logic.(*Mob).Nature.(*Villager).Mind.Golem, x.Mind.Golem)
 	})
 }
 

@@ -124,7 +124,7 @@ func (l *Living) Fluids() entity.Immersion { return l.fluids }
 // busy is the Nature of a being that others are busy with, or that is at something which has no saved form.
 type busy interface {
 	// renewed takes over what the saved form does not say when the being gets a new state, and returns what it is from now on.
-	renewed(was nature) nature
+	renewed(s *Entities, was nature) nature
 }
 
 // Rewrite gives an entity the state that c describes. Its identity, its place and its riders stay.
@@ -135,6 +135,10 @@ func (s *Entities) Rewrite(e *entity.Entity, c *nbt.Compound) error {
 	}
 	if fresh.Type != e.Type {
 		return fmt.Errorf("%s cannot turn into %s", s.Types.Info(e.Type).Key, s.Types.Info(fresh.Type).Key)
+	}
+	var claims [claimKinds]Spot
+	if x := villagerOf(e); x != nil {
+		claims = x.Mind.spots()
 	}
 	mob := bodyOf(fresh) != nil
 	for i, v := range fresh.Meta {
@@ -177,7 +181,7 @@ func (s *Entities) Rewrite(e *entity.Entity, c *nbt.Compound) error {
 		now.mind, now.clings = was.mind, was.clings
 		switch x := now.Nature.(type) { // what no file has
 		case busy:
-			now.Nature = x.renewed(was.Nature)
+			now.Nature = x.renewed(s, was.Nature)
 		case interface{ takesOver(*Entities, nature) }:
 			x.takesOver(s, was.Nature)
 		}
@@ -222,6 +226,9 @@ func (s *Entities) Rewrite(e *entity.Entity, c *nbt.Compound) error {
 		}
 		if x, ok := e.Logic.(bound); ok {
 			x.bind(s, l, e.ID)
+		}
+		if x := villagerOf(e); x != nil {
+			s.swaps(claims, x)
 		}
 		if now, _ := e.Extra.Get(savedLead); !nbt.Equal(led, now) {
 			r := s.roomOf(e)

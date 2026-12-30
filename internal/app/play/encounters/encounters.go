@@ -80,9 +80,7 @@ type land struct {
 	skulls   flock[flight]
 	balls    flock[flight]
 
-	villagers flock[struct{}]
-	claims    claims
-	bells     []bell // that have been rung
+	bells []bell // that have been rung
 
 	raids      raids
 	noRaids    bool               // their file is broken and stays as it is
@@ -259,7 +257,7 @@ func (s *Service) AddLevel(l *tick.Level, f Files) {
 		Level: l, ents: l.Ents.(*entity.Index), space: s.shapes.Space(l.Blocks), end: s.guarded(l.Dim.Type), noRaids: f.noRaids,
 		witherBars: map[entity.ID]*bar{},
 		withers:    flock[witherMind]{kind: k.wither}, dragons: flock[dragonMind]{kind: k.dragon}, crystals: flock[crystalMind]{kind: k.crystal},
-		skulls: flock[flight]{kind: k.skull}, balls: flock[flight]{kind: k.fireball}, villagers: flock[struct{}]{kind: k.villager},
+		skulls: flock[flight]{kind: k.skull}, balls: flock[flight]{kind: k.fireball},
 	}
 	x.space.Beings = x.ents
 	x.space.Border = s.env.Entities().Border(l)

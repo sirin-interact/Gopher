@@ -229,8 +229,8 @@ func TestOmenOfSeveralPlayers(t *testing.T) {
 func TestOmensInALongVillage(t *testing.T) {
 	eachVersion(t, func(b *lab) {
 		for _, x := range []int32{0, 45, 90} {
-			b.villager(at(float64(x)+0.5, 64, 0.5), pos(x, 64, 3))
 			b.set(x, 64, 3, "bell")
+			b.villager(at(float64(x)+0.5, 64, 0.5), pos(x, 64, 3))
 		}
 		omenGive(b, b.join("Anna", at(110.5, 64, 0.5)), b.s.known.raidOmen, 1, 3)
 		omenGive(b, b.join("Bert", at(-15.5, 64, 0.5)), b.s.known.raidOmen, 1, 5)

@@ -207,6 +207,8 @@ type Wildlife interface {
 	// AngerBees turns the bees around a hive against the players near it.
 	AngerBees(l *tick.Level, at geom.BlockPos)
 	HearNote(l *tick.Level, at geom.BlockPos)
+	// LandArrives finds the beds, bells and other places in a chunk that villagers claim.
+	LandArrives(l *tick.Level, c *world.Column)
 }
 
 // Being is what blocks have to know about an entity besides its body.
@@ -465,8 +467,9 @@ func (b *Blocks) each(f func(*level)) {
 	}
 }
 
-// Attach reads the block entities of a chunk that was just loaded.
+// Attach reads the block entities of a chunk that was just loaded. It has to be called before the entities of the chunk enter.
 func (b *Blocks) Attach(l *tick.Level, c *world.Column) {
+	b.env.Beings.LandArrives(l, c)
 	lvl := b.of(l)
 	maps.DeleteFunc(lvl.lids, func(p pos, _ enderLid) bool { return p.Chunk() == c.Pos || !lvl.loaded(p) })
 	places := make([]uint32, 0, len(c.Entities))

@@ -85,6 +85,9 @@ func (s *Entities) enter(e *entity.Entity, l *tick.Level) {
 		r.players = append(r.players, x)
 	case bound:
 		x.bind(s, l, e.ID)
+		if v := villagerOf(e); v != nil {
+			s.confirms(e, v)
+		}
 		if h, ok := x.(*Hanging); ok && h.frame {
 			s.framedNow(e)
 		}
@@ -114,6 +117,9 @@ func (s *Entities) exitAs(e *entity.Entity, why entity.Removal, as Exit) {
 		return
 	}
 	r := s.roomOf(e)
+	if why == entity.Killed || why == entity.Discarded {
+		s.folkParts(e, false)
+	}
 	s.letGo(r, e)
 	r.ents.Remove(e.ID, why)
 	if l := LivingOf(e); l != nil && why != entity.ChangedWorld {

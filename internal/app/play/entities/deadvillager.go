@@ -58,15 +58,17 @@ func zombieVillager(zombie *species, remedies *[]registry.State) *species {
 
 func (*deadVillager) shop() *Villager { return nil }
 
-func (x *deadVillager) load(s *Entities, e *entity.Entity, c *nbt.Compound) {
-	x.Villager.load(s, e, c)
+func (x *deadVillager) load(s *Entities, _ *entity.Entity, c *nbt.Compound) {
+	x.loadTrade(s, c)
+	x.gossip.load(c)
 	x.Left = number(c, "ConversionTime", -1)
 	id, _ := c.Get("ConversionPlayer")
 	x.By, _ = uuidOf(id)
 }
 
 func (x *deadVillager) save(s *Entities, c *nbt.Compound) {
-	x.Villager.save(s, c)
+	x.saveTrade(s, c)
+	x.gossip.save(c)
 	c.Delete("RestocksToday") // only those that sell have it
 	if len(x.rumors) == 0 {
 		c.Delete("Gossips")
@@ -102,10 +104,13 @@ func (x *deadVillager) inherits(_ *Entities, from *Mob) {
 	}
 }
 
-func (x *deadVillager) renewed(nature) nature { return x }
+func (x *deadVillager) renewed(*Entities, nature) nature { return x }
 
 func (x *Villager) cureTakes(o *Villager) {
-	*x = Villager{Type: o.Type, Job: o.Job, Trader: o.Trader, stocked: o.stocked, unread: o.unread, restocks: o.restocks, day: sometime, gossip: gossip{rumors: o.rumors}}
+	*x = Villager{
+		Type: o.Type, Job: o.Job, Trader: o.Trader, stocked: o.stocked, unread: o.unread, gossip: gossip{rumors: o.rumors},
+		stock: stocks{restocks: o.stock.restocks, day: sometime},
+	}
 	x.Trader.Traded, x.Trader.Changed = nil, nil
 }
 

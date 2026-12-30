@@ -32,7 +32,7 @@ func (b *lab) catsVillage(beds int32) {
 	b.env.Village = func(_ *tick.Level, _ geom.BlockPos, reach int32) bool { return reach == 2 }
 	for i := range beds {
 		_, m := b.put("villager", -2.5, 64, float64(i)+0.5)
-		m.Nature.(*Villager).claims[claimHome] = Spot{Dim: b.level.Dim.Key, Pos: geom.BlockPos{X: -4, Y: 64, Z: i}}
+		m.Nature.(*Villager).Mind.Home = Spot{Dim: b.level.Dim.Key, Pos: geom.BlockPos{X: -4, Y: 64, Z: i}}
 	}
 }
 

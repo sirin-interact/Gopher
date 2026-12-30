@@ -1,14 +1,11 @@
 package entities
 
 import (
-	"math"
 	"strings"
 
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
-	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
-	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
@@ -35,92 +32,39 @@ const (
 	cheerOdds  = 100
 	rocketOdds = 200
 	rocketMore = 3 // ways how far a rocket flies
-
-	giftReach = 5.0 // blocks to a hero
-	giftFirst = 620 // ticks near a hero until the first gift, and up to so many more
-	giftSoon  = 16
-	giftPause = 600 // ticks near a hero between two gifts, and up to so many more
-	giftMore  = 6000
-	giftSpeed = 0.3
-
-	heroGifts = "minecraft:gameplay/hero_of_the_village/"
 )
 
-// village is what a villager has to do with the others. It is found again after a restart.
-type village struct {
-	rests, pause int32                       // looks for something to claim that it leaves out
-	shut         [claimKinds][]geom.BlockPos // what it cannot get to
+// alarm is what a villager has heard. It is told again after a restart.
+type alarm struct {
+	what    Alarm
+	until   int32 // age
+	shelter geom.BlockPos
+	toBell  bool
+}
 
-	alarm    Alarm
-	alarmEnd int32 // age
-	shelter  geom.BlockPos
-	toBell   bool
-
-	gift int32 // ticks near a hero until the next gift, 0 before it has met one
+// alarming lets villagers warn each other, hide, and celebrate when it is over.
+func alarming() villagerPart {
+	return villagerPart{goals: []goal{villagerWarns(2), villagerHides(2)}, act: reacts, renews: func(x, was *Villager) { x.alarm = was.alarm }}
 }
 
 // Alarm tells a villager for so many ticks what goes on in its village. A bell changes nothing in a raid.
 func (s *Entities) Alarm(e *entity.Entity, what Alarm, ticks int32) {
-	m, ok := e.Logic.(*Mob)
-	if !ok {
-		return
-	}
-	if x, ok := m.Nature.(*Villager); ok && (what != BellRung || !x.raided(e)) {
-		x.alarm, x.alarmEnd = what, e.Age+ticks
+	if x := villagerOf(e); x != nil && (what != BellRung || !x.raided(e)) {
+		x.alarm.what, x.alarm.until = what, e.Age+ticks
 	}
 }
 
 func (x *Villager) mood(e *entity.Entity) Alarm {
-	if e.Age >= x.alarmEnd {
+	if e.Age >= x.alarm.until {
 		return NoAlarm
 	}
-	return x.alarm
+	return x.alarm.what
 }
 
 func (x *Villager) raided(e *entity.Entity) bool {
 	what := x.mood(e)
 	return what == WaveComes || what == WaveFights
 }
-
-// villageLife is what the start finds out for villagers.
-type villageLife struct {
-	beds, bells []registry.State
-	hero        registry.ID // effect
-}
-
-func villages() batch {
-	v := &villageLife{}
-	return batch{learns: v.learn, alters: v.alter}
-}
-
-func (v *villageLife) learn(s *Entities) {
-	v.beds, v.bells = v.beds[:0], s.statesOf(func(b *registry.Block, _ registry.ID) bool { return b.Key == "minecraft:bell" })
-	for _, state := range s.statesOf(func(_ *registry.Block, id registry.ID) bool { return s.data.Tagged(blocks, "minecraft:beds", id) }) {
-		if part, _ := s.data.BlockOf(state).Value(state, "part"); part == "head" {
-			v.beds = append(v.beds, state)
-		}
-	}
-	v.hero = s.data.ID(effectTypes, "minecraft:hero_of_the_village")
-}
-
-func (v *villageLife) alter(_ *Entities, kinds map[string]*species) {
-	k := kinds["Villager"]
-	k.goals = append(k.goals, villagerWarns(2), v.hides(2), villagerSleeps(3))
-	k.act = func(t *thought) {
-		works(t)
-		x := t.villager()
-		v.claims(t, x)
-		v.reacts(t, x)
-		x.looksOut(t)
-	}
-	wounded := k.wounded
-	k.wounded = func(s *Entities, e *entity.Entity, m *Mob, h *Hit) {
-		leavesBed(s, e, m, nil)
-		wounded(s, e, m, h)
-	}
-}
-
-func (t *thought) villager() *Villager { return t.m.Nature.(*Villager) }
 
 // villagerWarns lets villagers run to the bell and away from it, again and again. Children only run around.
 func villagerWarns(rank int8) goal {
@@ -129,15 +73,15 @@ func villagerWarns(rank int8) goal {
 		if x.mood(t.e) != WaveComes || !t.mayLook() {
 			return false
 		}
-		bell := x.claims[claimBell]
-		if x.toBell = !x.toBell && !t.m.Baby() && bell.Dim == t.w.room.Dim.Key; x.toBell {
+		bell := x.Mind.Bell
+		if x.alarm.toBell = !x.alarm.toBell && !t.m.Baby() && bell.Dim == t.w.room.Dim.Key; x.alarm.toBell {
 			return t.leave(middle(bell.Pos), warnPace)
 		}
 		to, ok := t.place(warnStray, warnStray, nil)
 		return ok && t.leave(to, warnPace)
 	}, stay: func(t *thought) bool { return t.walking() && t.villager().mood(t.e) == WaveComes }, run: func(t *thought) {
 		x := t.villager()
-		if at := middle(x.claims[claimBell].Pos); x.toBell && between(at, t.b.Pos) < warnReach*warnReach {
+		if at := middle(x.Mind.Bell.Pos); x.alarm.toBell && between(at, t.b.Pos) < warnReach*warnReach {
 			t.halt()
 			t.plan(deed{do: ringsBell, at: at})
 		}
@@ -160,38 +104,48 @@ func ringsBell(s *Entities, e *entity.Entity, _ *Mob, d *deed) {
 	}
 }
 
-// hides lets villagers run to any bed close by and stay there while raiders are around or after somebody has rung a bell. Without
+// anyBed returns one of the beds up to reach blocks away, each as likely as the others.
+func (t *thought) anyBed(reach int32) (geom.BlockPos, bool) {
+	w := t.w
+	w.places = w.room.places.Near(w.places[:0], blockAt(t.b.Pos), reach, w.s.claimed[homeClaim], false)
+	if len(w.places) == 0 {
+		return geom.BlockPos{}, false
+	}
+	return w.places[t.m.mind.dice.below(int32(len(w.places)))].At, true
+}
+
+// villagerHides lets villagers run to any bed close by and stay there while raiders are around or after somebody has rung a bell. Without
 // one they run to their own, however far away it is.
-func (v *villageLife) hides(rank int8) goal {
+func villagerHides(rank int8) goal {
 	afraid := func(t *thought) bool {
 		what := t.villager().mood(t.e)
 		return what == WaveFights || what == BellRung
 	}
-	near := func(t *thought) bool { return between(middle(t.villager().shelter), t.b.Pos) < hideNear*hideNear }
+	near := func(t *thought) bool { return between(middle(t.villager().alarm.shelter), t.b.Pos) < hideNear*hideNear }
 	return farmRarely(hideLooks, goal{rank: rank, uses: walks, begin: func(t *thought) bool {
 		if !afraid(t) || !t.mayLook() {
 			return false
 		}
-		bed, ok := t.anyOf(hideReach, v.beds)
-		if home := t.villager().claims[claimHome]; !ok && home.Dim == t.w.room.Dim.Key {
+		bed, ok := t.anyBed(hideReach)
+		if home := t.villager().Mind.Home; !ok && home.Dim == t.w.room.Dim.Key {
 			bed, ok = home.Pos, true
 		}
 		if !ok {
 			return false
 		}
-		t.villager().shelter = bed
+		t.villager().alarm.shelter = bed
 		return near(t) || t.leave(middle(bed), hidePace)
 	}, stay: afraid, run: func(t *thought) {
 		if near(t) {
 			t.halt()
 		} else if !t.walking() && t.m.mind.dice.below(hideLooks) == 0 && t.mayLook() { // by chance, so that two in a door do not block each other for ever
-			t.leave(middle(t.villager().shelter), hidePace)
+			t.leave(middle(t.villager().alarm.shelter), hidePace)
 		}
 	}, end: halts})
 }
 
-// reacts is what villagers do on the way: they sweat in a raid, celebrate its end and thank the heroes.
-func (v *villageLife) reacts(t *thought, x *Villager) {
+// reacts is what villagers do on the way: they sweat in a raid and celebrate its end.
+func reacts(t *thought, x *Villager) {
 	dice := &t.m.mind.dice
 	switch x.mood(t.e) {
 	case WaveComes, WaveFights:
@@ -205,30 +159,7 @@ func (v *villageLife) reacts(t *thought, x *Villager) {
 		if dice.below(cheerOdds) == 0 {
 			t.plan(deed{do: villagerCheers})
 		}
-	case NoAlarm:
-		p := v.heroNear(t)
-		if p == nil {
-			return
-		}
-		if x.gift == 0 {
-			x.gift = giftFirst + dice.below(giftSoon)
-		} else if x.gift = max(x.gift-1, 1); x.gift == 1 {
-			t.plan(deed{do: villagerGives, other: p.ID})
-		}
 	}
-}
-
-// heroNear returns a hero of the village that a villager can throw something to, or nil.
-func (v *villageLife) heroNear(t *thought) *Player {
-	if _, far := t.nearest(); far > giftReach*giftReach {
-		return nil
-	}
-	for _, p := range t.w.room.players {
-		if p.Effect(v.hero) > 0 && p.Mode != Spectator && !p.Dead() && between(p.Body.Pos, t.b.Pos) <= giftReach*giftReach && t.sees(p.Entity) {
-			return p
-		}
-	}
-	return nil
 }
 
 // underSky reports whether nothing is above the head of a being.
@@ -266,30 +197,5 @@ func villagerFires(s *Entities, e *entity.Entity, _ *Mob, _ *deed) {
 	x.shooter, x.Owner, o.Dim = e.ID, e.UUID, e.Dim
 	if s.env.Listener.Launching(o, e) && alive(e) {
 		s.enter(o, s.Level(e))
-	}
-}
-
-// villagerGives throws something of its profession to a hero.
-func villagerGives(s *Entities, e *entity.Entity, m *Mob, d *deed) {
-	r, x := s.roomOf(e), m.Nature.(*Villager)
-	p := r.ents.ByID(d.other)
-	if !alive(p) || s.resting(r.Level) {
-		return
-	}
-	x.gift = giftPause + s.rand.Int32N(giftMore+1)
-	name := strings.TrimPrefix(string(s.data.Reg[professions].Key(x.Job)), "minecraft:")
-	if m.Baby() {
-		name = "baby"
-	} else if s.jobless(x) {
-		name = "unemployed"
-	}
-	way := geom.Vec3{X: p.Body.Pos.X - e.Body.Pos.X, Y: p.Body.Pos.Y - e.Body.Pos.Y, Z: p.Body.Pos.Z - e.Body.Pos.Z}
-	if far := math.Sqrt(between(p.Body.Pos, e.Body.Pos)); far > 0 {
-		way = geom.Vec3{X: way.X / far * giftSpeed, Y: way.Y / far * giftSpeed, Z: way.Z / far * giftSpeed}
-	}
-	for _, st := range s.roll(e, key.Key(heroGifts+name+"_gift"), Occasion{}) {
-		if o := s.DropItem(r.Level, s.mouth(e), way, st, pickedAfter); o != nil {
-			o.Logic.(*Item).Thrower = e.UUID
-		}
 	}
 }

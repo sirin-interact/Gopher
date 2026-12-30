@@ -163,6 +163,9 @@ func (s *Entities) Introduce(e *entity.Entity, l *tick.Level, why Reason) (bool,
 	if (LivingOf(e) != nil || isVessel(e)) && !s.welcome(e, l, why) || !alive(e) || l.Ents.ByID(e.ID) != nil {
 		return false, nil
 	}
+	if x := villagerOf(e); x != nil && x.Mind.fresh {
+		s.swaps([claimKinds]Spot{}, x)
+	}
 	return true, s.Enter(e, l)
 }
 
