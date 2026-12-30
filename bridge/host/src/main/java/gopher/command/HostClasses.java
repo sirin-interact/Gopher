@@ -1,5 +1,6 @@
 package gopher.command;
 
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import gopher.synth.ClassSpec;
 import gopher.synth.Synthesizer;
 import org.bukkit.command.SimpleCommandMap;
@@ -11,6 +12,7 @@ public final class HostClasses {
     private HostClasses() {}
 
     public static void install(Synthesizer synthesizer) {
+        CommandSyntaxException.BUILT_IN_EXCEPTIONS = new Wording();
         synthesizer.register(ClassSpec.named(COMMAND_MAP).extending(SimpleCommandMap.class.getName())
                 .traits(KnownCommands.class.getName()));
         synthesizer.register(ClassSpec.named(CommandSource.CLASS_NAME).extending(CommandSource.class.getName()));
