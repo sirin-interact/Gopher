@@ -369,13 +369,15 @@ func TestSlidingIsHeard(t *testing.T) {
 			e := b.Types.New(b.NewID(), b.newUUID(), b.Types.ID(key.MC(name)))
 			switch {
 			case b.isMob(e.Type):
-				m := &Mob{}
+				m := &Mob{Living: newLiving(b.data, e.Type)}
 				if m.Health = 1; !loud {
 					m.Health = 0 // a dead one
 				}
 				e.Logic = m
 			case name == "armor_stand":
-				e.Logic = &Stand{Living: Living{Health: 1}}
+				x := &Stand{Living: newLiving(b.data, e.Type)}
+				x.Health = 1
+				e.Logic = x
 			case name == "minecart":
 				e.Logic = &Cart{}
 			case name == "oak_boat":
