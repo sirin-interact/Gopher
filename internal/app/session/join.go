@@ -92,6 +92,10 @@ func (s *Service) enter(p *Player, saved *nbt.Compound, opening uint64) error {
 	if p.bring != nil {
 		p.bring(&a.At)
 	}
+	p.level, p.body.Body.Pos, p.body.Body.Rot = a.At.Level, a.At.Pos, a.At.Rot // plugins may ask from now on
+	if a.Force != nil {
+		a.Mode = a.Force(p)
+	}
 	s.events.Settling(p, &a.At)
 	p.body, p.level, p.mode, p.previous = a.Body, a.At.Level, a.Mode, a.Previous
 	p.refresh()

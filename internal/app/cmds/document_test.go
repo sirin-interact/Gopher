@@ -27,8 +27,8 @@ func TestDocuments(t *testing.T) {
 	g := gameWith(tableFiles)
 	c := New(g.env())
 	x := builtin("x", command.Gamemaster)
-	table := command.Arg("table", c.document("loot_table", "chest", "loot_table", "{", func(v any, given ...string) (any, error) { return c.env.Loot.Read(v, given...) }))
-	predicate := command.Arg("predicate", c.document("loot_predicate", "command_predicate", "predicate", "{[", func(v any, given ...string) (any, error) { return c.env.Loot.Predicate(v, given...) }))
+	table := command.Arg("table", c.document("loot_table", "chest", "loot_table", func(v any, given ...string) (any, error) { return c.env.Loot.Read(v, given...) }))
+	predicate := command.Arg("predicate", c.document("loot_predicate", "command_predicate", "predicate", func(v any, given ...string) (any, error) { return c.env.Loot.Predicate(v, given...) }))
 	c.add(x.Then(
 		command.Word("roll").Then(table.Do(c.do(func(src *Source, line *command.Context) (int, error) {
 			stacks, err := c.env.Loot.RollTable(nil, command.Value[*loot.Table](line, "table"), c.occasion(src, src.Pos))
@@ -57,6 +57,8 @@ func TestDocuments(t *testing.T) {
 	for line, want := range map[string]string{
 		"x roll test:nothing": "argument.resource_or_id.no_such_element(test:nothing, minecraft:loot_table)", "x test test:stones": "argument.resource_or_id.no_such_element(test:stones, minecraft:predicate)",
 		"x roll broken": "argument.resource_or_id.failed_to_parse", "x roll {pools:1}": "argument.resource_or_id.failed_to_parse",
+		`x roll "test:stones"`: "argument.resource_or_id.failed_to_parse(want an object)", "x roll [1]": "argument.resource_or_id.failed_to_parse(want an object)", "x roll +5": "argument.resource_or_id.failed_to_parse(want an object)",
+		`x test "test:grounded"`: "argument.resource_or_id.failed_to_parse(want an object)",
 	} {
 		g.console = nil
 		c.Run(c.ConsoleSource(false), line)

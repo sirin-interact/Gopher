@@ -276,18 +276,24 @@ func spawnIn(data *nbt.Compound) (at geom.BlockPos, look geom.Rot) {
 	return at, geom.Rot{Yaw: float32(yaw), Pitch: float32(pitch)}
 }
 
+// difficultyIn is always hard in a hardcore world, whatever another program has written.
 func (l *Level) difficultyIn(data *nbt.Compound) (difficulty uint8, hardcore, locked bool) {
 	if l.layout.old {
 		n, _ := data.Int32("Difficulty")
+		difficulty = uint8(min(max(n, 0), int32(len(difficulties)-1)))
 		hardcore, _ = data.Bool("hardcore")
 		locked, _ = data.Bool("DifficultyLocked")
-		return uint8(min(max(n, 0), int32(len(difficulties)-1))), hardcore, locked
+	} else {
+		settings, _ := data.Compound("difficulty_settings")
+		name, _ := settings.String("difficulty")
+		difficulty = uint8(max(slices.Index(difficulties, name), 0))
+		hardcore, _ = settings.Bool("hardcore")
+		locked, _ = settings.Bool("locked")
 	}
-	settings, _ := data.Compound("difficulty_settings")
-	name, _ := settings.String("difficulty")
-	hardcore, _ = settings.Bool("hardcore")
-	locked, _ = settings.Bool("locked")
-	return uint8(max(slices.Index(difficulties, name), 0)), hardcore, locked
+	if hardcore {
+		difficulty = hard
+	}
+	return difficulty, hardcore, locked
 }
 
 func (l *Level) PutWorld(d *world.Dimension, s port.WorldState) error {

@@ -97,6 +97,7 @@ func (s *Entities) idles(sp *entity.Space, r *room, p *Player) bool {
 	l.Fire = -playerFirePause
 	p.dread.turn()
 	p.pace, p.went = p.went, geom.Vec3{}
+	p.rests()
 	p.swung++
 	edit(e, func(b *entity.Body) { b.Vel = geom.Vec3{} })
 	food.timer = 0

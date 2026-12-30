@@ -109,21 +109,25 @@ const (
 
 // amount is a number that is rolled anew for every use.
 type amount struct {
-	whole func(*loot.Context) int32
-	real  func(*loot.Context) float32
+	whole func(*loot.Context) (int32, error)
+	real  func(*loot.Context) (float32, error)
+	name  key.Key // of its file, "" when it is written out
 	work  int
 }
 
 func (c *Commands) amountArg(kind, context string) *command.Node {
-	return command.Arg("provider", c.document(kind, context, kind, "{-+.0123456789", func(v any, given ...string) (any, error) {
+	number := c.written(kind, context, kind, structured(func(v any, given ...string) (any, error) {
 		before := c.bytesRead()
 		whole, real, err := c.env.Loot.Number(v, kind, given...)
 		size := c.bytesRead() - before
-		if _, named := v.(key.Key); !named {
+		name, named := v.(key.Key)
+		if !named {
 			size = command.Size(v)
 		}
-		return amount{whole, real, size / 8}, err
+		return amount{whole, real, name, size / 8}, err
 	}))
+	number.Numeric = true
+	return command.Arg("provider", command.Documents(number))
 }
 
 // occasion is what a number that is rolled may ask about.
@@ -137,21 +141,18 @@ func (c *Commands) computed(end func(read valueReader) command.Run) *command.Nod
 			if err != nil {
 				return nil, err
 			}
-			n, fraction := command.Value[amount](line, "provider"), line.Has("float")
+			n := command.Value[amount](line, "provider")
 			if !c.work(n.work) {
 				return nil, errVoid
 			}
-			var v any
-			if fraction {
-				v = n.real(x)
+			var v any // which is 0 when the number cannot be worked out
+			if line.Has("float") {
+				v, _ = n.real(x)
 			} else {
-				v = n.whole(x)
+				v, _ = n.whole(x)
 			}
 			if !c.work(x.Effort() / drawsPerWork) {
 				return nil, errVoid
-			}
-			if x.Invalid() {
-				return nil, command.Fail("argument.resource_or_id.failed_to_parse", "The sum is too large")
 			}
 			return []any{v}, nil
 		})
