@@ -258,7 +258,7 @@ func (l *Level) stateOf(w *port.NewWorld, at place) (s port.WorldState, err erro
 	if !known {
 		return s, l.putState(w.Key, s)
 	}
-	s.Difficulty, _ = l.difficultyIn(data)
+	s.Difficulty, _, s.Locked = l.difficultyIn(data)
 	return s, nil
 }
 
@@ -276,16 +276,18 @@ func spawnIn(data *nbt.Compound) (at geom.BlockPos, look geom.Rot) {
 	return at, geom.Rot{Yaw: float32(yaw), Pitch: float32(pitch)}
 }
 
-func (l *Level) difficultyIn(data *nbt.Compound) (difficulty uint8, hardcore bool) {
+func (l *Level) difficultyIn(data *nbt.Compound) (difficulty uint8, hardcore, locked bool) {
 	if l.layout.old {
 		n, _ := data.Int32("Difficulty")
 		hardcore, _ = data.Bool("hardcore")
-		return uint8(min(max(n, 0), int32(len(difficulties)-1))), hardcore
+		locked, _ = data.Bool("DifficultyLocked")
+		return uint8(min(max(n, 0), int32(len(difficulties)-1))), hardcore, locked
 	}
 	settings, _ := data.Compound("difficulty_settings")
 	name, _ := settings.String("difficulty")
 	hardcore, _ = settings.Bool("hardcore")
-	return uint8(max(slices.Index(difficulties, name), 0)), hardcore
+	locked, _ = settings.Bool("locked")
+	return uint8(max(slices.Index(difficulties, name), 0)), hardcore, locked
 }
 
 func (l *Level) PutWorld(d *world.Dimension, s port.WorldState) error {
@@ -321,13 +323,13 @@ func (l *Level) putState(dim key.Key, s port.WorldState) error {
 		spawn = nbt.NewCompound()
 		data.Put("spawn", spawn)
 	}
-	info := &port.LevelInfo{Spawn: s.Spawn, SpawnRot: s.SpawnRot, Difficulty: s.Difficulty}
-	_, info.Hardcore = l.difficultyIn(data)
+	info := &port.LevelInfo{Spawn: s.Spawn, SpawnRot: s.SpawnRot, Difficulty: s.Difficulty, Locked: s.Locked}
+	_, info.Hardcore, _ = l.difficultyIn(data)
 	putSpawn(spawn, info)
 	data.PutBool("initialized", s.Begun)
 	if l.layout.old {
 		spawn.Put("dimension", string(dim))
-		return l.writeLevel(l.layout.root(dim), data.Put("Difficulty", int8(s.Difficulty)))
+		return l.writeLevel(l.layout.root(dim), data.Put("Difficulty", int8(s.Difficulty)).PutBool("DifficultyLocked", s.Locked))
 	}
 	putDifficulty(data, info)
 	return l.putSaved(dim, overrides, data)

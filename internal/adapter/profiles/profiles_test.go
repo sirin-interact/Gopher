@@ -1,6 +1,7 @@
 package profiles
 
 import (
+	"context"
 	"errors"
 	"io"
 	"net/http"
@@ -18,7 +19,29 @@ func (f answer) RoundTrip(r *http.Request) (*http.Response, error) {
 	return &http.Response{StatusCode: code, Status: http.StatusText(code), Body: io.NopCloser(strings.NewReader(body))}, nil
 }
 
-func service(f answer) Service { return Service{Client: &http.Client{Transport: f}} }
+const lookup = "https://accounts.example/name/"
+
+func service(f answer) Service {
+	return Service{Client: &http.Client{Transport: f}, Where: func(context.Context) (string, string, error) { return lookup, "", nil }}
+}
+
+func TestLookupInAList(t *testing.T) {
+	body := `[{"id":"00112233445566778899aabbccddeeff","name":"Steve"}]`
+	s := service(func(r *http.Request) (int, string) {
+		if b, _ := io.ReadAll(r.Body); r.Method != http.MethodPost || r.URL.String() != "https://a.example/list" || string(b) != `["steve"]` {
+			t.Errorf("%s %s %s", r.Method, r.URL, b)
+		}
+		return 200, body
+	})
+	s.Where = func(context.Context) (string, string, error) { return "", "https://a.example/list", nil }
+	if p, err := s.Lookup(t.Context(), "steve"); err != nil || p.Name != "Steve" || p.ID[15] != 0xFF {
+		t.Errorf("got %+v, %v", p, err)
+	}
+	body = "[]"
+	if _, err := s.Lookup(t.Context(), "steve"); !errors.Is(err, ErrUnknown) {
+		t.Errorf("nobody: %v", err)
+	}
+}
 
 func TestLookup(t *testing.T) {
 	asked := ""

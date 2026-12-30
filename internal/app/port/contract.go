@@ -227,6 +227,7 @@ type LevelInfo struct {
 	Spawn      geom.BlockPos
 	SpawnRot   geom.Rot
 	Difficulty uint8
+	Locked     bool // players cannot choose another difficulty
 	Hardcore   bool
 	Dimensions []*world.Dimension
 	WorldIDs   map[key.Key][16]byte
