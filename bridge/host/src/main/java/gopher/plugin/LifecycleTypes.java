@@ -50,7 +50,7 @@ public class LifecycleTypes {
 
     private record Registration(LifecycleEventOwner owner, Configuration configuration, int sequence) {}
 
-    static class EventType implements LifecycleEventType.Prioritizable, LifecycleEventType.Monitorable {
+    public static class EventType implements LifecycleEventType.Prioritizable, LifecycleEventType.Monitorable {
         private final String name;
         private final List<Registration> registrations = new CopyOnWriteArrayList<>();
         /** What it is about, for types that exist once for every registry. */
@@ -76,7 +76,7 @@ public class LifecycleTypes {
         }
     }
 
-    static class Configuration
+    public static class Configuration
             implements PrioritizedLifecycleEventHandlerConfiguration, MonitorLifecycleEventHandlerConfiguration {
         private final EventType type;
         private final LifecycleEventHandler handler;
@@ -102,7 +102,7 @@ public class LifecycleTypes {
         }
     }
 
-    private static final class EntryAddType extends EventType implements RegistryEntryAddEventType {
+    public static final class EntryAddType extends EventType implements RegistryEntryAddEventType {
         EntryAddType(String name) {
             super(name);
         }
@@ -113,7 +113,7 @@ public class LifecycleTypes {
         }
     }
 
-    private static final class EntryAddConfiguration extends Configuration implements RegistryEntryAddConfiguration {
+    public static final class EntryAddConfiguration extends Configuration implements RegistryEntryAddConfiguration {
         private Predicate filter = key -> true;
 
         EntryAddConfiguration(EventType type, LifecycleEventHandler handler) {
@@ -139,7 +139,7 @@ public class LifecycleTypes {
         }
     }
 
-    private record CommandsEvent(Commands registrar, ReloadableRegistrarEvent.Cause cause)
+    public record CommandsEvent(Commands registrar, ReloadableRegistrarEvent.Cause cause)
             implements ReloadableRegistrarEvent<Registrar> {}
 
     private static EventType type(String name) {

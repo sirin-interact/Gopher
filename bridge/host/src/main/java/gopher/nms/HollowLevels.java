@@ -11,6 +11,7 @@ import static gopher.nms.Official.type;
 import gopher.live.Live;
 import java.lang.reflect.Field;
 import java.lang.reflect.RecordComponent;
+import java.util.AbstractList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -122,6 +123,17 @@ final class HollowLevels {
         set(level, "palettedContainerFactory", containers);
         set(level, "chunkSource", chunks);
         set(level, "bukkitWorld", world);
+        set(level, "players", new AbstractList<>() {
+            @Override
+            public Object get(int index) {
+                return players(world).get(index);
+            }
+
+            @Override
+            public int size() {
+                return players(world).size();
+            }
+        });
         set(level, "environmentAttributes",
                 call(callStatic(type("world.attribute.EnvironmentAttributeSystem"), "builder"), "build"));
         set(chunks, "chunkMap", chunkMap);

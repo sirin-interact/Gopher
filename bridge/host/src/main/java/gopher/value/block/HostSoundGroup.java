@@ -6,7 +6,7 @@ import org.bukkit.Sound;
 import org.bukkit.SoundGroup;
 
 /** The sounds of one block in the order break, step, place, hit, fall. Each is an id plus one, or 0 for silence. */
-record HostSoundGroup(float volume, float pitch, int[] sounds) implements SoundGroup {
+public record HostSoundGroup(float volume, float pitch, int[] sounds) implements SoundGroup {
     private static final String SILENCE = "minecraft:intentionally_empty";
 
     private Sound sound(int index) {

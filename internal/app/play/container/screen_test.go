@@ -368,8 +368,9 @@ func TestListenerForbids(t *testing.T) {
 	p.SetCursor(p.of("stick", 11))
 	j.opening = func(*Window) bool { return false }
 	table := p.CraftingTable(Station{})
-	if p.Open(table, text.Plain("x")) || p.Window().ID() != 0 {
-		t.Error("a refused window is open")
+	told := count[*out.CloseScreen](p)
+	if p.Open(table, text.Plain("x")) || p.Window().ID() != 0 || count[*out.CloseScreen](p) != told+1 {
+		t.Error("a refused window is open, or the client still shows the one before")
 	}
 	if p.Inv.Get(0).Count != 11 {
 		t.Errorf("the cursor was lost: %+v", p.Inv.All()[:3])
@@ -399,6 +400,9 @@ func TestListenerChangesWindows(t *testing.T) {
 	p.click(0, 0, in.Pickup)
 	if p.Window() != second || v.Get(0).Count != 9 || !p.Window().Carried.Empty() {
 		t.Error("a click went to a window that was closed")
+	}
+	if count[*out.CloseScreen](p) != 0 {
+		t.Error("the client closes its screen before the next window, which moves the pointer")
 	}
 	other.Set(0, p.of("coal", 1))
 	p.Sync()

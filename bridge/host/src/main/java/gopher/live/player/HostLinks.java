@@ -46,8 +46,8 @@ public final class HostLinks implements ServerLinks {
         return list;
     }
 
-    private record Link(Type type, Component title, URI url) implements ServerLink {
-        Link {
+    public record Link(Type type, Component title, URI url) implements ServerLink {
+        public Link {
             Objects.requireNonNull(url, "url");
         }
 
@@ -113,7 +113,7 @@ public final class HostLinks implements ServerLinks {
 
     @Override
     public ServerLink addLink(String title, URI url) {
-        return addLink(Texts.fromLegacy(title), url);
+        return addLink(Texts.fromPlainLegacy(title), url);
     }
 
     private ServerLink add(ServerLink link) {

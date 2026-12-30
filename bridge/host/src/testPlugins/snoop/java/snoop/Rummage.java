@@ -11,10 +11,12 @@ import java.util.Set;
 import java.util.function.Consumer;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
+import org.bukkit.Color;
 import org.bukkit.HeightMap;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
+import org.bukkit.Particle;
 import org.bukkit.Sound;
 import org.bukkit.World;
 import org.bukkit.attribute.Attribute;
@@ -87,6 +89,7 @@ final class Rummage {
     void run(Block chest) throws ReflectiveOperationException {
         blocks(chest);
         constants();
+        particles(chest);
         places(chest);
         texts();
         people();
@@ -246,6 +249,15 @@ final class Rummage {
         sword.editMeta(meta -> meta.getPersistentDataContainer().set(key, PersistentDataType.INTEGER, 7));
         String stacks = CRAFT + "inventory.CraftItemStack";
         expect("The sword", sword, invoke(stacks, "asBukkitCopy", invoke(stacks, "asNMSCopy", sword)));
+    }
+
+    private void particles(Block at) throws ReflectiveOperationException {
+        String particles = CRAFT + "CraftParticle";
+        Object dust = invoke(particles, "createParticleParam", Particle.DUST, new Particle.DustOptions(Color.RED, 2));
+        expect("The particle", Particle.DUST, invoke(particles, "minecraftToBukkit", invoke(dust, "getType")));
+        Object reached = invoke(invoke(at.getWorld(), "getHandle"), "sendParticles", dust, true, true,
+                player.getX(), player.getY(), player.getZ(), 5, 0.1, 0.1, 0.1, 0.0);
+        expect("That somebody sees particles", true, (int) reached > 0);
     }
 
     private void both(String converter, Object constant) throws ReflectiveOperationException {

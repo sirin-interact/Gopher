@@ -48,6 +48,7 @@ import gopher.value.block.BlockForms;
 import gopher.value.block.BlockWorld;
 import gopher.value.item.Stacks;
 import gopher.value.meta.EntitySnapshots;
+import gopher.value.text.English;
 import gopher.value.text.Texts;
 import io.papermc.paper.configuration.GlobalConfiguration;
 import java.util.ArrayList;
@@ -116,6 +117,7 @@ public final class LiveModule implements LiveObjects {
                 commands.add(new CommandHub.CoreCommand(command.name(), command.about(), command.permission())));
         server.commands().addCoreCommands(commands, LiveModule::dispatch);
         MovedMethods.resolveWith(LiveModule::resolve);
+        English.from(Live.core()::serverWords);
         server.commands().onTreeChange(() -> Live.players().online().forEach(Player::updateCommands));
     }
 

@@ -7,6 +7,7 @@ import gopher.synth.Synthesizer;
 import java.lang.ref.PhantomReference;
 import java.lang.ref.Reference;
 import java.lang.ref.ReferenceQueue;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import org.bukkit.entity.Entity;
@@ -35,7 +36,8 @@ public final class Boards {
         synthesizer.register(ClassSpec.named(HostObjective.CLASS).extending(HostObjective.class.getName()));
         synthesizer.register(ClassSpec.named(HostScore.CLASS).extending(HostScore.class.getName()));
         synthesizer.register(ClassSpec.named(HostTeam.CLASS).extending(HostTeam.class.getName()));
-        synthesizer.register(ClassSpec.named(HostCriteria.CLASS).extending(HostCriteria.class.getName()));
+        synthesizer.register(ClassSpec.named(HostCriteria.CLASS).extending(HostCriteria.class.getName())
+                .constant("DEFAULTS", Map.class.getName(), HostCriteria.class.getName(), "known"));
     }
 
     /** What the server hands out. */

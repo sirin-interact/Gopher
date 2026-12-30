@@ -89,14 +89,14 @@ public final class WorldSearches {
 
     private record Place<T>(T what, Location where) {}
 
-    private record FoundStructure(Structure getStructure, Location getLocation) implements StructureSearchResult {}
+    public record FoundStructure(Structure getStructure, Location getLocation) implements StructureSearchResult {}
 
-    private record FoundBiome(Biome getBiome, Location getLocation) implements BiomeSearchResult {}
+    public record FoundBiome(Biome getBiome, Location getLocation) implements BiomeSearchResult {}
 
-    private record Piece(BoundingBox getBoundingBox) implements StructurePiece {}
+    public record Piece(BoundingBox getBoundingBox) implements StructurePiece {}
 
     /** What plugins keep with a structure lasts as long as they hold it. */
-    private record Ruin(Structure getStructure, BoundingBox getBoundingBox, Collection<StructurePiece> getPieces,
+    public record Ruin(Structure getStructure, BoundingBox getBoundingBox, Collection<StructurePiece> getPieces,
             PersistentDataContainer getPersistentDataContainer) implements GeneratedStructure {}
 
     static Object find(HostWorld self, Location at, String what, Compound question) {

@@ -63,7 +63,7 @@ public abstract class ClickCallbacks implements ClickCallback.Provider {
     }
 
     /** The command behind the clicks. It never shows up in the tree or in completions. */
-    static final class CallbackCommand extends Command {
+    public static final class CallbackCommand extends Command {
         CallbackCommand() {
             super(LABEL);
         }

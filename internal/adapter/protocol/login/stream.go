@@ -47,10 +47,13 @@ func (w *writer) end() {
 // Cover is what lies between the login and the socket when others look at the packets. It encrypts and compresses instead.
 type Cover interface {
 	Secure(*crypt.Session)
-	Compress(threshold int)
+	// Compress changes the format of the server. That of the client stays when it is plain.
+	Compress(threshold int, plain bool)
 	// Admitted is what somebody there knows of a player for whom he vouches, empty when nobody does: the profile in the form of
 	// the packet that ends a login, and then the address if it is another one than usual.
 	Admitted() []byte
+	// Speaks returns the protocol that the client has announced, which plugins may translate to the one of the server.
+	Speaks() int32
 }
 
 // stream reads and writes the packets of one connection on one goroutine.
@@ -165,9 +168,9 @@ func (c *stream) secure(keys *crypt.Session) {
 	c.in.SetDecrypter(keys.Decrypt)
 }
 
-func (c *stream) compress(threshold int) {
+func (c *stream) compress(threshold int, plain bool) {
 	if c.cover != nil && c.flush() == nil {
-		c.cover.Compress(threshold)
+		c.cover.Compress(threshold, plain)
 	}
 	c.threshold = threshold
 	c.in.SetCompression(threshold)

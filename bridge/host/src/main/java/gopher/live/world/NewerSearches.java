@@ -17,7 +17,7 @@ import org.bukkit.Registry;
 public final class NewerSearches {
     private NewerSearches() {}
 
-    private record Interest(PoiType poiType, Location location) implements PoiSearchResult {}
+    public record Interest(PoiType poiType, Location location) implements PoiSearchResult {}
 
     private static List<PoiSearchResult> interests(HostWorld self, Location from, Predicate<PoiType> wanted, int radius) {
         Registry<PoiType> types = RegistryAccess.registryAccess().getRegistry(RegistryKey.POINT_OF_INTEREST_TYPE);

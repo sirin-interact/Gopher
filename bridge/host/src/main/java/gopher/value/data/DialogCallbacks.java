@@ -99,7 +99,7 @@ public final class DialogCallbacks {
         return new Response(payload);
     }
 
-    private record Response(Compound content) implements DialogResponseView {
+    public record Response(Compound content) implements DialogResponseView {
         @Override
         public BinaryTagHolder payload() {
             return BinaryTagHolder.binaryTagHolder(Snbt.print(content));

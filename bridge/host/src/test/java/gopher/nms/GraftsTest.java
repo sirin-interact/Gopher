@@ -10,6 +10,7 @@ import java.io.UncheckedIOException;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.ClassModel;
 import java.lang.classfile.constantpool.StringEntry;
+import java.lang.constant.ClassDesc;
 import java.net.URISyntaxException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -28,6 +29,20 @@ class GraftsTest {
     @Test
     void everyLineNamesAMethodThatExists() {
         Differences.VERSIONS.forEach(version -> new Grafts(Differences.of(version)).check());
+    }
+
+    @Test
+    void entitiesPromiseTheirOfficialClass() {
+        ClassDesc pig = ClassDesc.of(ROOT + "world.entity.animal.Pig");
+        String craft = "org.bukkit.craftbukkit.entity.CraftPig";
+        byte[] empty = ClassFile.of().build(ClassDesc.of(craft), type -> {});
+        Grafts grafts = new Grafts();
+        assertFalse(grafts.concerns(craft));
+        grafts.handles(craft, Set.of("()" + pig.descriptorString()));
+        grafts.handles(craft, Set.of("()" + pig.descriptorString()));
+        assertTrue(grafts.concerns(craft));
+        assertEquals(List.of("getHandle()" + pig.descriptorString()), ClassFile.of().parse(grafts.graft(craft, empty)).methods().stream()
+                .map(method -> method.methodName().stringValue() + method.methodType().stringValue()).toList());
     }
 
     @Test

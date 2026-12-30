@@ -1,6 +1,10 @@
 package gopher.live.board;
 
 import gopher.boot.HostContext;
+import java.lang.reflect.Field;
+import java.util.AbstractMap;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Set;
 import org.bukkit.scoreboard.Criteria;
 import org.bukkit.scoreboard.RenderType;
@@ -18,6 +22,29 @@ public abstract class HostCriteria implements Criteria {
         HostCriteria criteria = HostContext.current().synthesizer().create(CLASS);
         criteria.name = name;
         return criteria;
+    }
+
+    /** All that the API has constants for. They are looked up late, because the first of them already needs this class. */
+    public static Map<String, Criteria> known() {
+        return new AbstractMap<>() {
+            @Override
+            public Set<Entry<String, Criteria>> entrySet() {
+                return constants().entrySet();
+            }
+        };
+    }
+
+    private static Map<String, Criteria> constants() {
+        Map<String, Criteria> known = new LinkedHashMap<>();
+        for (Field field : Criteria.class.getFields()) {
+            try {
+                Criteria criteria = (Criteria) field.get(null);
+                known.put(criteria.getName(), criteria);
+            } catch (IllegalAccessException e) {
+                throw new IllegalStateException(e);
+            }
+        }
+        return known;
     }
 
     @Override

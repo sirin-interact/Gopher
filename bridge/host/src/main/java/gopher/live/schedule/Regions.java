@@ -26,7 +26,7 @@ final class Regions {
         return ticks;
     }
 
-    record Global(TickQueue queue) implements GlobalRegionScheduler {
+    public record Global(TickQueue queue) implements GlobalRegionScheduler {
         @Override
         public void execute(Plugin plugin, Runnable action) {
             add(queue, plugin, task -> action.run(), 1, 0);
@@ -53,7 +53,7 @@ final class Regions {
         }
     }
 
-    record Region(TickQueue queue) implements RegionScheduler {
+    public record Region(TickQueue queue) implements RegionScheduler {
         private static void require(World world) {
             if (world == null) {
                 throw new IllegalArgumentException("no world");

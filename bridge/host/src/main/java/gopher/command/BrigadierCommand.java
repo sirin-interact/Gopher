@@ -24,7 +24,7 @@ import org.bukkit.command.PluginIdentifiableCommand;
 import org.bukkit.plugin.Plugin;
 
 /** Shows one root node of the Brigadier tree in the Bukkit command map. */
-final class BrigadierCommand extends Command implements PluginIdentifiableCommand {
+public final class BrigadierCommand extends Command implements PluginIdentifiableCommand {
     private static final int SHOWN_CONTEXT = 10;
     private static final long LONGEST_WAIT_MILLIS = 100;
     private static final Suggestions NO_SUGGESTIONS = new Suggestions(StringRange.at(0), List.of());

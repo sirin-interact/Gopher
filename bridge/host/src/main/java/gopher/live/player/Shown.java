@@ -149,7 +149,7 @@ public final class Shown {
     }
 
     public static void sendSignChange(HostPlayer self, Location at, String[] lines, DyeColor color, boolean glows) {
-        sign(self, at, lines == null ? null : Arrays.stream(lines).map(line -> line == null ? null : Texts.fromLegacy(line)).toList(),
+        sign(self, at, lines == null ? null : Arrays.stream(lines).map(line -> line == null ? null : Texts.fromPlainLegacy(line)).toList(),
                 color, glows);
     }
 

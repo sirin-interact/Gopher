@@ -18,6 +18,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/publish"
 	"github.com/sirin-interact/gopher/internal/app/session"
 	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/inventory"
@@ -121,6 +122,7 @@ type Game struct {
 	QuietRemote bool
 	// Unknown answers a command that nobody knows, nil for the message of the game. An empty one is not sent.
 	Unknown *text.Text
+	Lang    *command.Lang // the English texts
 }
 
 // Worlds makes worlds and knows what each of them has of its own.
