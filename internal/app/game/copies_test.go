@@ -27,12 +27,14 @@ var everywhere = geom.AABB{Min: geom.Vec3{X: -1e6, Y: -1e6, Z: -1e6}, Max: geom.
 
 var usedOn = geom.BlockPos{X: 8, Y: 4, Z: 9}
 
-// deeds are what a player does with an item, the name of what is counted, and how it uses it.
-var deeds = []struct {
+// deed is what a player does with an item, the name of what is counted, and how it uses it.
+type deed struct {
 	give, counts, scene string
 	how                 string // "air", "block", "cow", "hold" or "drop"
 	as                  key.Key
-}{
+}
+
+var deeds = []deed{
 	{give: "oak_boat", how: "air"}, {give: "minecart", scene: "rail", how: "block"}, {give: "end_crystal", scene: "obsidian", how: "block"}, {give: "armor_stand", how: "block"},
 	{give: "item_frame", how: "block"}, {give: "painting", scene: "stone", how: "north"}, {give: "white_cushion", how: "block", as: "minecraft:cushion"}, {give: "cow_spawn_egg", how: "block", as: "minecraft:pig"},
 	{give: "ender_eye", scene: "end_portal_frame", how: "block"}, {give: "snowball", how: "air"}, {give: "egg", how: "air"},
@@ -161,6 +163,9 @@ func TestPluginsCannotCopyItems(t *testing.T) {
 			rand.Shuffle(len(some), func(i, j int) { some[i], some[j] = some[j], some[i] })
 			some = some[:5]
 		}
+		if one := os.Getenv("GOPHER_DEED"); one != "" {
+			some = slices.DeleteFunc(slices.Clone(deeds), func(d deed) bool { return d.give+" "+d.scene != one })
+		}
 		for _, d := range some {
 			name := d.counts
 			if name == "" {
@@ -228,7 +233,11 @@ func TestPluginsCannotCopyItems(t *testing.T) {
 					r.do(clean)
 					a.settle()
 					r.do(clean) // what a lead leaves
-					for _, line := range []string{"effect clear Alice", "execute in minecraft:overworld run tp Alice 8.5 4 7.5 0 60", "fill 4 4 4 12 9 12 air", "fill 4 3 4 12 3 12 bedrock", "clear Alice"} {
+					down := "60"
+					if d.scene == "water" {
+						down = "40"
+					}
+					for _, line := range []string{"effect clear Alice", "execute in minecraft:overworld run tp Alice 8.5 4 7.5 0 " + down, "fill 4 4 4 12 9 12 air", "fill 4 3 4 12 3 12 bedrock", "clear Alice"} {
 						r.Execute(line)
 					}
 					on := usedOn
@@ -297,28 +306,25 @@ func TestPluginsCannotCopyItems(t *testing.T) {
 							_ = a.inbox.Push(m) // it may be gone already
 						}
 					}
-					ticks, down := uint64(4), geom.Rot{Pitch: 60}
-					if d.scene == "water" {
-						down.Pitch = 40
-					}
+					ticks := uint64(4)
 					switch d.how {
 					case "air":
-						does(in.Use{Seq: 1, Rot: down})
+						does(in.Use{Seq: 1})
 						ticks = 8
 					case "hold":
-						does(in.Use{Seq: 1, Rot: down})
+						does(in.Use{Seq: 1})
 						a.wait(42)
 						does(in.Dig{Action: in.ReleaseUse})
 						if strings.HasPrefix(d.give, "crossbow") {
 							a.wait(2)
-							does(in.Use{Seq: 2, Rot: down})
+							does(in.Use{Seq: 2})
 						}
 					case "block", "north":
 						face := geom.Up
 						if d.how == "north" {
 							face = geom.North
 						}
-						does(in.UseOn{Pos: on, Face: face, Cursor: [3]float32{0.5, 0.5, 0.5}, Seq: 1}, in.Use{Seq: 2, Rot: down})
+						does(in.UseOn{Pos: on, Face: face, Cursor: [3]float32{0.5, 0.5, 0.5}, Seq: 1}, in.Use{Seq: 2})
 					case "cow":
 						does(in.Interact{Entity: target})
 					case "swap":
