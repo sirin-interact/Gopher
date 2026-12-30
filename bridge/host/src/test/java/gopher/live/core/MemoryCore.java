@@ -1402,6 +1402,7 @@ public final class MemoryCore implements Link {
                             w.str(mod.key());
                             w.f64(mod.amount());
                             w.u8(mod.op());
+                            w.bool(mod.passing());
                         });
                     });
             case 244 -> {
