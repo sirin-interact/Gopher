@@ -12,6 +12,8 @@ public final class MonsterTraits {
 
     /** Zombies and their like stay small for ever. */
     public static final class Young {
+        private static final String DROWNS = "DrownedConversionTime";
+
         private Young() {}
 
         public static boolean isBaby(HostEntity self) {
@@ -32,6 +34,14 @@ public final class MonsterTraits {
 
         public static boolean isVillager(HostEntity self) {
             return false;
+        }
+
+        public static void startDrowning(HostEntity self, int ticks) {
+            self.field(DROWNS, ticks);
+        }
+
+        public static void stopDrowning(HostEntity self) {
+            self.field(DROWNS, -1);
         }
     }
 

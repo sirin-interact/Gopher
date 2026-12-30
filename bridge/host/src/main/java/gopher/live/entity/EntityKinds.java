@@ -31,6 +31,18 @@ public final class EntityKinds {
     private static final Map<String, Class<?>> TRAITS = new LinkedHashMap<>();
 
     static {
+        TRAITS.put("Fox", WildTraits.OfFox.class);
+        TRAITS.put("entity.Panda", WildTraits.OfPanda.class);
+        TRAITS.put("Camel", WildTraits.OfCamel.class);
+        TRAITS.put("Turtle", WildTraits.OfTurtle.class);
+        TRAITS.put("Vex", WildTraits.OfVex.class);
+        TRAITS.put("entity.Phantom", WildTraits.OfPhantom.class);
+        TRAITS.put("Creaking", WildTraits.OfCreaking.class);
+        TRAITS.put("Raider", WildTraits.OfRaider.class);
+        TRAITS.put("entity.ZombieVillager", WildTraits.OfDeadVillager.class);
+        TRAITS.put("bukkit.entity.PiglinAbstract", WildTraits.OfPiglin.class);
+        TRAITS.put("CopperGolem", WildTraits.OfCopperGolem.class);
+        TRAITS.put("EnderDragon", WildTraits.OfDragon.class);
         TRAITS.put("bukkit.entity.Villager", RareTraits.OfVillager.class);
         TRAITS.put("bukkit.entity.AbstractVillager", RareTraits.OfTrader.class);
         TRAITS.put("bukkit.entity.Allay", RareTraits.OfAllay.class);

@@ -45,6 +45,7 @@ import org.bukkit.entity.Interaction;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Mannequin;
 import org.bukkit.entity.Sheep;
+import org.bukkit.entity.Warden;
 import org.bukkit.entity.ZombieVillager;
 import org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason;
 import org.bukkit.inventory.ItemStack;
@@ -505,8 +506,15 @@ public final class RareTraits {
     /** Whom a warden is angry with, as it is saved. */
     public static final class OfWarden {
         private static final int MOST = 150;
+        private static final int ANGRY = 80;
+        private static final int AGITATED = 40;
 
         private OfWarden() {}
+
+        public static Warden.AngerLevel getAngerLevel(HostEntity self) {
+            int anger = getAnger(self);
+            return anger >= ANGRY ? Warden.AngerLevel.ANGRY : anger >= AGITATED ? Warden.AngerLevel.AGITATED : Warden.AngerLevel.CALM;
+        }
 
         private static Map<UUID, Integer> angers(HostEntity self) {
             Map<UUID, Integer> angers = new HashMap<>();
