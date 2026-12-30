@@ -1951,6 +1951,7 @@ func TestWhereAllaysBringItems(t *testing.T) {
 	p, _ := b.join("Anna", 0.5, 64, 0.5)
 	e, m, x := b.skyHelper(p, "cobblestone")
 	note := geom.BlockPos{X: 9, Y: 64, Z: 9}
+	b.blocks.Put(note.X, note.Y, note.Z, "note_block")
 	for name, c := range map[string]struct {
 		dim       key.Key
 		heeds     int32
@@ -1968,6 +1969,12 @@ func TestWhereAllaysBringItems(t *testing.T) {
 		if want := map[bool]geom.Vec3{true: middle(note), false: p.Body.Pos}[noted]; ok && at != want {
 			t.Errorf("%s: %v, want %v", name, at, want)
 		}
+	}
+	b.blocks.Put(note.X, note.Y, note.Z, "air")
+	b.setPlace(e, geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, geom.Rot{})
+	x.Block, x.Heeds = Spot{b.level.Dim.Key, note}, 5
+	if at, noted, ok := b.skyThought(e).allayHome(x); at != p.Body.Pos || noted || !ok || x.Heeds != 0 {
+		t.Errorf("it goes on to %v, where a note block was", at)
 	}
 	x.Heeds, m.Gear[MainHand] = 0, item.Stack{}
 	b.setPlace(e, geom.Vec3{X: allayFar + 9, Y: 64, Z: 0.5}, geom.Rot{})
