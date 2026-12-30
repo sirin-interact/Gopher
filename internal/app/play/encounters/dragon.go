@@ -107,6 +107,12 @@ func (s *Service) leadDragon(l *land, e *entity.Entity, m *dragonMind) {
 	mob, phase := e.Logic.(*entities.Mob), dragonPhase(e)
 	mob.Aloof = true
 	s.shapeDragon(e)
+	// Plugins change only what clients see. A phase that has just changed by itself or by a command counts more.
+	fresh := m.known && phase == m.phase || !m.known && !e.Extra.Has(dragonPhaseKey)
+	if shown, ok := e.Meta[s.known.phase].(int32); ok && fresh && shown != phase && shown >= 0 && shown <= dragonHovers {
+		phase = shown
+		s.setDragonPhase(e, phase)
+	}
 	e.SetInt(s.known.phase, phase)
 	if !m.known {
 		m.known, m.home, m.phase = true, e.Body.Pos, phase
