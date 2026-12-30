@@ -664,7 +664,7 @@ func TestWorldsThatCloseWhileSomebodyArrives(t *testing.T) {
 	})
 	settles("after a teleport")
 
-	cow := r.summon("minecraft:cow", geom.Vec3{X: 8, Y: 4, Z: 8}, "{NoAI:1b}")
+	cow := r.put("minecraft:cow", geom.Vec3{X: 8, Y: 4, Z: 8})
 	opens()
 	r.do(func() {
 		if ok, _ := h.core.EntityTeleport(int32(cow.ID), plugapi.Loc{W: int32(there.Index), Y: 11}, "PLUGIN", 0); ok || cow.Removed != entity.Alive {
