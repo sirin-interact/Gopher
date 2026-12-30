@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -17,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -460,6 +462,30 @@ func TestTerrainGoesOnAfterACrash(t *testing.T) {
 		})
 		if done != 64 {
 			t.Errorf("%d chunks", done)
+		}
+	})
+}
+
+// TestLandForAScatteredCrowd asks for land in many places at once, which needs many more chunks around it than land in one place.
+func TestLandForAScatteredCrowd(t *testing.T) {
+	oldestAndNewest(t, func(t *testing.T, e edition) {
+		var starts atomic.Int32
+		h := e.helper(t, func(o *Options) {
+			o.Threads, o.Heap, o.Log = 8, func() int64 { return 512 << 20 }, slog.New(slog.NewTextHandler(logTo{t}, nil))
+			o.Running = func(on bool) {
+				if on {
+					starts.Add(1)
+				}
+			}
+		})
+		e.open(t, h, t.TempDir())
+		places := square(8)
+		for i := range places {
+			places[i].X, places[i].Z = places[i].X*200, places[i].Z*200
+		}
+		e.generate(t, h, dimension(t, e.data, "minecraft:overworld"), places, h.Parallel(), func(c *world.Column, _ []*nbt.Compound) { c.Release() })
+		if starts.Load() != 1 {
+			t.Errorf("the helper ran %d times", starts.Load())
 		}
 	})
 }
