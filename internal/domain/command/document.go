@@ -42,7 +42,6 @@ type Document struct {
 	Type     string // of the argument, such as loot_table
 	Context  key.Key
 	Registry key.Key // in messages
-	Numeric  bool    // a number is a value, although it could be a name
 	Names    func() []key.Key
 	// Read gets a key.Key or an NBT value and returns the value of the argument. known is false when there is no such file.
 	Read func(v any) (value any, known bool, err error)
@@ -55,7 +54,7 @@ func Documents(d Document) Type {
 			from    any
 			failure *Error
 		)
-		if c := r.peek(); r.more() && (!inKey(c) || d.Numeric && (digit(c) || c == '-' || c == '.')) {
+		if c := r.peek(); r.more() && !inKey(c) {
 			from, failure = readTag(r)
 		} else {
 			from, failure = readKey(r)

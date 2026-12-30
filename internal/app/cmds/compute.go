@@ -55,7 +55,7 @@ func (c *Commands) compute(src *Source, line *command.Context, x *loot.Context) 
 		}
 		scaled := v * scale
 		result, shown = int32(command.Floor(float64(scaled))), v
-		if float32(result) == scaled {
+		if float32(result) == v {
 			shown = result
 		}
 	}

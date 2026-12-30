@@ -30,6 +30,7 @@ import org.bukkit.plugin.java.JavaPlugin;
 /** Tells the log about everything that happens in a fight, and takes part in it on demand. */
 public final class WitnessPlugin extends JavaPlugin implements Listener {
     private boolean peace;
+    private double strength;
     private int ways;
 
     @Override
@@ -49,6 +50,9 @@ public final class WitnessPlugin extends JavaPlugin implements Listener {
     void hit(EntityDamageByEntityEvent event) {
         saw(name(event.getDamager()) + " hit " + name(event.getEntity()) + " by " + event.getCause() + (event.getFinalDamage() > 0 ? " hard" : ""));
         event.setCancelled(peace);
+        if (strength > 0) {
+            event.setDamage(strength);
+        }
     }
 
     @EventHandler
@@ -130,6 +134,7 @@ public final class WitnessPlugin extends JavaPlugin implements Listener {
         switch (arguments[0]) {
             case "peace" -> peace = true;
             case "war" -> peace = false;
+            case "strength" -> strength = Double.parseDouble(arguments[1]);
             case "sic" -> {
                 for (Zombie zombie : player.getWorld().getEntitiesByClass(Zombie.class)) {
                     zombie.setTarget(player);
