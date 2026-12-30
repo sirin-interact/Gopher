@@ -218,6 +218,17 @@ final class EntityChecks {
         holds(sheep.isValid(), "in the world");
     }
 
+    /** Plugins may have it for long, so it stays the one, although another thread has seen its new number earlier. */
+    public static void anEntityIsOneObjectInEveryWorld() {
+        Cow cow = world().spawn(place(), Cow.class);
+        int old = cow.getEntityId();
+        Runnable note = core.renumberSilently(old);
+        holds(Bukkit.getEntity(cow.getUniqueId()).getEntityId() != old, "a new number");
+        note.run();
+        holds(Bukkit.getEntity(cow.getUniqueId()) == cow && cow.getEntityId() != old && cow.isValid(), "the same one");
+        cow.remove();
+    }
+
     public static void entitiesAreChanged() {
         Zombie zombie = world().spawn(place(), Zombie.class);
         zombie.setVelocity(new Vector(0, 1, 0));
