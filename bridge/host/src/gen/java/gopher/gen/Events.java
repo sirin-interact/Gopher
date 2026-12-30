@@ -261,6 +261,7 @@ public final class Events {
             case 486 -> new HostReport(in);
             case 500 -> new VillagerOffer(in);
             case 501 -> new VillagerJob(in);
+            case 510 -> new DigStage(in);
             default -> throw new IllegalArgumentException("unknown event " + number);
         };
         in.end();
@@ -11570,6 +11571,36 @@ public final class Events {
             if ((changed & 0x1) != 0) {
                 out.str(this.job);
             }
+        }
+    }
+
+    public static final class DigStage extends Event {
+        public static final int NUMBER = 510;
+        private final int p;
+        private final Pos block;
+        private final int stage;
+
+        DigStage(In in) {
+            super(NUMBER, false);
+            this.p = in.i32();
+            this.block = in.pos();
+            this.stage = in.u8();
+        }
+
+        public int p() {
+            return this.p;
+        }
+
+        public Pos block() {
+            return this.block;
+        }
+
+        public int stage() {
+            return this.stage;
+        }
+
+        @Override
+        void body(Out out) {
         }
     }
 }

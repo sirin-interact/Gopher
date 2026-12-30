@@ -108,7 +108,7 @@ dialog server_links
 `
 
 // olderArguments take the place of the argument types before 26.4.
-const olderArguments = "command_argument_type brigadier:string brigadier:integer entity"
+const olderArguments = "command_argument_type brigadier:string brigadier:integer entity resource"
 
 // olderConstants are the enums that had another order before a protocol, the oldest first.
 var olderConstants = []struct {

@@ -28,7 +28,10 @@ type latestFile struct {
 	file    *os.File
 	day     string
 	broken  bool
+	guest   bool // another server writes to the same file
 }
+
+var errShared = errors.New("another server in this folder writes to it")
 
 // rotateLeftover archives the file of an earlier run under the day it was last written.
 func (l *latestFile) rotateLeftover() error {
@@ -39,6 +42,13 @@ func (l *latestFile) rotateLeftover() error {
 	if err != nil {
 		return err
 	}
+	if f, err := os.OpenFile(l.path, os.O_RDWR, 0); err == nil {
+		mine := hold(f)
+		f.Close()
+		if !mine {
+			return errShared
+		}
+	}
 	return l.archive.take(l.path, info.ModTime().Format(dayLayout))
 }
 
@@ -47,6 +57,7 @@ func (l *latestFile) open() (err error) {
 	if l.file, err = os.OpenFile(l.path, os.O_CREATE|os.O_RDWR|os.O_APPEND, 0o644); err != nil {
 		return err
 	}
+	l.guest = !hold(l.file)
 	if err = endLine(l.file); err != nil {
 		l.close()
 	}
@@ -89,6 +100,9 @@ func (l *latestFile) write(lines []byte) {
 func (l *latestFile) rotate() {
 	day := l.day
 	l.close()
+	if l.guest { // the other server does it
+		return
+	}
 	if err := l.archive.take(l.path, day); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		l.warn("Cannot archive the log of %s: %v", day, err)
 	}

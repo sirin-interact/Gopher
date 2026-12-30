@@ -19,6 +19,8 @@ import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
 
 /**
  * A quick look at a plugin jar before any class of the API exists. It only finds out whether the plugin links to classes
@@ -26,6 +28,7 @@ import java.util.regex.Pattern;
  */
 final class JarScan {
     private static final Pattern NAME = Pattern.compile("(?m)^name:\\s*['\"]?([^'\"#\\r\\n]*?)['\"]?\\s*(?:#.*)?$");
+    private static final String CLASS = ".class";
     private static final String INTERNALS = "net/minecraft/";
     /** Comes with the official server, too. */
     private static final String ACCOUNTS = "com/mojang/authlib/";
@@ -38,9 +41,15 @@ final class JarScan {
     /** Folders of libraries that look for internals but work without. Many plugins bring them along. */
     private static final List<String> EASY_GOING =
             List.of("/adventure/platform/bukkit/", "/cloud/bukkit/", "/commodore/", "/xseries/reflection/", "/reflectionremapper/");
+    /** A library that links to internals. Plugins may fetch it when they are loaded, which is too late to look into it. */
+    private static final String COMMAND_LIBRARY = "dev/jorel/commandapi/";
+    /** The group of another one, as programs name it that fetch their libraries themselves. */
+    private static final String PACKET_LIBRARY = "com.github.retrooper";
+    /** A class of a third one, which finds the argument types of the game by name. */
+    private static final String ARGUMENT_LIBRARY = "commands/bukkit/BukkitLamp";
 
     final String plugin;
-    /** Name and descriptor of each method that is called on an official class. */
+    /** Name and descriptor of each method that is called on an official class, and of each field that is used there. */
     final Set<String> calls = new HashSet<>();
     /** The descriptors with which the plugin calls getHandle, by the class behind the kind of entity. */
     final Map<String, Set<String>> handles = new HashMap<>();
@@ -113,14 +122,38 @@ final class JarScan {
 
     private void readClasses(JarFile jar, Translation translation) throws IOException {
         for (JarEntry entry : Collections.list(jar.entries())) {
-            if (entry.getName().endsWith(".class")) {
+            boolean isJar = isJar(entry.getName());
+            if (isJar || entry.getName().endsWith(CLASS)) {
                 try (InputStream in = jar.getInputStream(entry)) {
-                    byte[] classFile = in.readAllBytes();
-                    read(ByteBuffer.wrap(translation == null ? classFile : translation.translate(classFile)));
-                } catch (RuntimeException e) {
-                    continue; // obfuscators leave files that are no classes
+                    if (isJar) {
+                        readInnerClasses(in);
+                    } else {
+                        read(in.readAllBytes(), translation);
+                    }
                 }
             }
+        }
+    }
+
+    /** Some plugins carry their real self as a jar, which they load on their own. */
+    private void readInnerClasses(InputStream jar) throws IOException {
+        ZipInputStream in = new ZipInputStream(jar);
+        for (ZipEntry entry = in.getNextEntry(); entry != null; entry = in.getNextEntry()) {
+            if (entry.getName().endsWith(CLASS)) {
+                read(in.readAllBytes(), null);
+            }
+        }
+    }
+
+    private static boolean isJar(String name) {
+        return name.endsWith(".jar") || name.endsWith(".jarinjar");
+    }
+
+    private void read(byte[] classFile, Translation translation) {
+        try {
+            read(ByteBuffer.wrap(translation == null ? classFile : translation.translate(classFile)));
+        } catch (RuntimeException e) {
+            return; // obfuscators leave files that are no classes
         }
     }
 
@@ -137,10 +170,12 @@ final class JarScan {
             switch (in.get(at)) {
                 case 1 -> {
                     String text = ConstantOffsets.text(in, at);
-                    linked |= text.contains(INTERNALS) || text.contains(ACCOUNTS) || text.contains(CRAFT) || text.contains(CRAFT_META);
+                    looking |= text.endsWith(ARGUMENT_LIBRARY);
+                    linked |= text.contains(INTERNALS) || text.contains(ACCOUNTS) || text.contains(CRAFT) || text.contains(CRAFT_META)
+                            || text.contains(COMMAND_LIBRARY);
                 }
                 case 8 -> looking |= isNamed(text(in, offsets, at + 1)) && !isEasyGoing(text(in, offsets, offset(in, offsets, self) + 1));
-                case 10, 11 -> {
+                case 9, 10, 11 -> {
                     int owner = offset(in, offsets, at + 1);
                     String name = text(in, offsets, owner + 1);
                     boolean official = name.startsWith(INTERNALS);
@@ -165,25 +200,23 @@ final class JarScan {
     }
 
     private static boolean isNamed(String text) {
-        return text.equals(NAMED) || text.startsWith(NAMED + '.');
+        return text.equals(NAMED) || text.startsWith(NAMED + '.') || text.replace("{}", ".").equals(PACKET_LIBRARY);
     }
 
     private static boolean isEasyGoing(String className) {
         return EASY_GOING.stream().anyMatch(className::contains);
     }
 
-    /** The methods of the class itself, so that what is left comes from above. */
+    /** The members of the class itself, so that what is left comes from above. */
     private static Set<String> declared(ByteBuffer in, int[] offsets) {
         int at = offsets[offsets.length - 1] + 6;
         at += 2 + 2 * Short.toUnsignedInt(in.getShort(at));
         Set<String> names = new HashSet<>();
-        for (boolean methods : new boolean[] {false, true}) {
+        for (int kind = 0; kind < 2; kind++) {
             int left = Short.toUnsignedInt(in.getShort(at));
             at += 2;
             for (; left > 0; left--) {
-                if (methods) {
-                    names.add(text(in, offsets, at + 2) + text(in, offsets, at + 4));
-                }
+                names.add(text(in, offsets, at + 2) + text(in, offsets, at + 4));
                 int attributes = Short.toUnsignedInt(in.getShort(at + 6));
                 at += 8;
                 for (; attributes > 0; attributes--) {

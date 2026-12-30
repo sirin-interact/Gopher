@@ -4,6 +4,7 @@ import (
 	"math"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
@@ -36,12 +37,14 @@ func (s *Entities) reel(p *Player, e *entity.Entity, h *Bobber, off bool) bool {
 		}
 	case h.phase == biting:
 		haul = s.roll(e, "minecraft:gameplay/fishing", Occasion{Tool: c.Rod, Luck: h.luck + s.luckOf(p)})
-	case h.lies(&e.Body):
+	case e.Body.OnGround:
 		c.State, wear = InGround, groundWear
 	}
 	list := []Catch{c}
 	if len(haul) > 0 {
-		list, wear = list[:0], fishWear
+		if list, wear = list[:0], fishWear; e.Body.OnGround {
+			wear = groundWear
+		}
 	}
 	for _, st := range haul {
 		c.State, c.XP = CaughtFish, 1+s.rand.Int32N(6)
@@ -61,7 +64,8 @@ func (s *Entities) reel(p *Player, e *entity.Entity, h *Bobber, off bool) bool {
 		s.pullIn(p, e, c.Got)
 	}
 	s.exit(e, entity.Discarded)
-	s.sound(r.Level, p.Body.Pos, "minecraft:entity.fishing_bobber.retrieve", sourceNeutral, 1, 0.8+s.rand.Float32()*0.4)
+	s.sound(r.Level, p.Body.Pos, "minecraft:entity.fishing_bobber.retrieve", sourceNeutral, 1, 0.4/(s.rand.Float32()*0.4+0.8))
+	s.noise(p.Entity, noise.UseFinish)
 	for _, c := range list {
 		if c.State != CaughtFish || !s.in(r, p.Entity) {
 			break

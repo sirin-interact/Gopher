@@ -1,5 +1,6 @@
 package gopher.relink;
 
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
 import org.bukkit.Material;
@@ -19,6 +20,7 @@ public final class LegacyMaterials {
             Map.entry("SPRUCE_WOOD", "LOG"), Map.entry("BIRCH_WOOD", "LOG"), Map.entry("JUNGLE_WOOD", "LOG"),
             Map.entry("ACACIA_WOOD", "LOG_2"), Map.entry("DARK_OAK_WOOD", "LOG_2"));
     private static final int MATERIALS = Material.values().length;
+    static final Material[] PRESENT = Arrays.stream(Material.values()).filter(material -> !material.isLegacy()).toArray(Material[]::new);
     /** What a modern material was as a block and as an item, by ordinal. */
     private static final Material[] BLOCKS = new Material[MATERIALS];
     private static final Material[] ITEMS = new Material[MATERIALS];

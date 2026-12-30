@@ -103,7 +103,7 @@ func (x *owl) digging() {
 	alice.seesBlock(stone, "minecraft:obsidian")
 	alice.must("begin", alice.Strike(stone, geom.Up))
 	alice.must("stop", alice.Stop(stone, geom.Up))
-	x.hears("Heard BlockDamageAbortEvent Alice OBSIDIAN with IRON_PICKAXE")
+	x.hears("Heard BlockBreakProgressUpdateEvent Alice OBSIDIAN 0.0", "Heard BlockDamageAbortEvent Alice OBSIDIAN with IRON_PICKAXE")
 	x.sets(stone, "minecraft:air")
 	x.returns() // from where the emeralds were
 }

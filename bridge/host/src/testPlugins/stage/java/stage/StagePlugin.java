@@ -3,6 +3,7 @@ package stage;
 import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
 import net.kyori.adventure.text.Component;
@@ -10,10 +11,15 @@ import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
 import org.bukkit.Server;
 import org.bukkit.World;
 import org.bukkit.WorldCreator;
 import org.bukkit.block.Biome;
+import org.bukkit.boss.BarColor;
+import org.bukkit.boss.BarFlag;
+import org.bukkit.boss.BarStyle;
+import org.bukkit.boss.KeyedBossBar;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
@@ -66,6 +72,7 @@ public final class StagePlugin extends JavaPlugin {
             case "swamp" -> ((Player) sender).getWorld().getChunkAtAsync(SWAMP, 0)
                     .whenComplete((chunk, failure) -> getLogger().info("out of the swamp"));
             case "board" -> board((Player) sender);
+            case "bars" -> bars((Player) sender);
             case "count" -> {
                 Objective objective = ((Player) sender).getScoreboard().getObjective(DisplaySlot.SIDEBAR);
                 objective.getScore("Songs").setScore(objective.getScore("Songs").getScore() + 1);
@@ -83,6 +90,22 @@ public final class StagePlugin extends JavaPlugin {
         } catch (ReflectiveOperationException e) {
             throw new IllegalStateException(e);
         }
+    }
+
+    /** Works with a bar of a command, and leaves one for commands. */
+    private static void bars(Player player) {
+        KeyedBossBar theirs = Bukkit.getBossBar(NamespacedKey.fromString("crew:lights"));
+        player.sendMessage("lights " + theirs.getTitle() + ' ' + theirs.getColor() + ' ' + theirs.getStyle() + ' ' + theirs.getProgress() + ' '
+                + theirs.getPlayers().contains(player) + ' ' + theirs.isVisible());
+        theirs.setTitle("Dimmed");
+        theirs.setProgress(0.75);
+        theirs.addFlag(BarFlag.CREATE_FOG);
+        theirs.addPlayer(player);
+        KeyedBossBar mine = Bukkit.createBossBar(new NamespacedKey("stage", "sound"), "Sound", BarColor.GREEN, BarStyle.SEGMENTED_10);
+        mine.addPlayer(player);
+        List<String> all = new ArrayList<>();
+        Bukkit.getBossBars().forEachRemaining(bar -> all.add(bar.getKey().toString()));
+        player.sendMessage("bars " + all + ' ' + (Bukkit.getBossBar(mine.getKey()) == mine) + ' ' + Bukkit.getBossBar(new NamespacedKey("stage", "none")));
     }
 
     private static void board(Player player) {

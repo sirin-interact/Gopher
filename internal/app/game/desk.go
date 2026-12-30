@@ -43,9 +43,26 @@ func (g *Game) chooseMode(p *person, m in.ChooseMode) {
 	}
 }
 
+// mayTune reports whether a player may choose and lock the difficulty in the options of its client.
+func (p *person) mayTune() bool {
+	return p.session.May(command.Gamemaster, "minecraft.command.difficulty")
+}
+
 func (g *Game) chooseDifficulty(p *person, m in.ChooseDifficulty) {
-	if p.session.May(command.Gamemaster, "minecraft.command.difficulty") {
-		rules{g}.SetDifficulty(p.session.Level(), m.Difficulty)
+	if !p.mayTune() {
+		return
+	}
+	r, l := rules{g}, p.session.Level()
+	if now := r.difficultyOf(l); now.Locked {
+		p.Send(now)
+		return
+	}
+	r.SetDifficulty(l, m.Difficulty)
+}
+
+func (g *Game) lockDifficulty(p *person, m in.LockDifficulty) {
+	if p.mayTune() {
+		rules{g}.lockDifficulty(p.session.Level(), m.On)
 	}
 }
 

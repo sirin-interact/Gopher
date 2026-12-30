@@ -2,6 +2,7 @@ package entities
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/tick"
@@ -112,7 +113,7 @@ func (s *Entities) Respawn(p *Player, to Place) (Place, bool) {
 		s.exit(p.Entity, entity.Killed)
 	}
 	s.StopUsing(p)
-	p.Food, p.pauses = fed, nil
+	p.Food, p.pauses, p.cushion, p.Blown = fed, nil, nil, nil
 	if !p.keepsLevels {
 		p.Score, p.XP = 0, Experience{Seed: p.XP.Seed, Level: max(p.legacy.Level, 0), Total: max(p.legacy.Total, 0)}
 		p.SetInt(s.known.score, 0)
@@ -184,7 +185,19 @@ func (s *Entities) NameOf(e *entity.Entity) text.Text {
 	if name, ok := e.Meta[s.known.customName].(*text.Text); ok && name != nil {
 		return *name
 	}
-	return translate("entity." + dotted(string(s.Types.Info(e.Type).Key)))
+	return s.TypeName(e)
+}
+
+// TypeName is what a being is called that has no name of its own.
+func (s *Entities) TypeName(e *entity.Entity) text.Text {
+	name := "entity." + dotted(string(s.Types.Info(e.Type).Key))
+	if m, ok := e.Logic.(*Mob); ok {
+		if x, ok := m.Nature.(*Villager); ok {
+			_, job, _ := strings.Cut(string(s.data.Reg[professions].Key(x.Job)), ":")
+			name += "." + job
+		}
+	}
+	return translate(name)
 }
 
 // dotted turns "minecraft:zombie" into the form language files use.

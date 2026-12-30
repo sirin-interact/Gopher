@@ -315,10 +315,31 @@ func (g *room) machines(p *tester, n int) string {
 	p.Button(in.ContainerButton{Container: p.Window().ID(), Button: int32(g.r.IntN(306)) - 5})
 	for range g.r.IntN(5) {
 		g.lectern.Tick()
+		if g.jukebox.Playlist = nil; g.r.IntN(2) == 0 {
+			g.jukebox.Playlist = chest[0].Inv
+		}
 		g.jukebox.Tick()
 		g.crafter.Tick()
 	}
 	return "turn"
+}
+
+// behind does things to a player whose client has closed its window without the server knowing.
+func (g *room) behind(p *tester) {
+	for range g.r.IntN(4) {
+		a, b := g.r.IntN(p.Inv.Len()), g.r.IntN(p.Inv.Len())
+		x, y := p.Inv.Get(a), p.Inv.Get(b)
+		p.Inv.Set(a, y)
+		p.Inv.Set(b, x)
+		switch p.Sync(); g.r.IntN(8) {
+		case 0:
+			p.Resend()
+		case 1:
+			p.Close(ByPlugin)
+		case 2:
+			g.open(p)
+		}
+	}
 }
 
 func (g *room) step() string {
@@ -346,9 +367,7 @@ func (g *room) step() string {
 		return "open"
 	case n < 76:
 		if p.Window().ID() != 0 {
-			id := p.Window().ID()
-			p.closeClient()
-			p.Closed(in.CloseContainer{Container: id})
+			p.leaveDuring(func() { g.behind(p) })
 		}
 		return "leave"
 	case n < 84:

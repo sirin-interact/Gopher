@@ -31,6 +31,7 @@ type level struct {
 	announced map[blockEvent]struct{}
 	bodies    []*entity.Entity
 	tickers   []*ticker
+	sleepers  sleepers
 	burnouts  map[pos]*burnout
 	ears      map[geom.ChunkPos][]*ear // blocks that listen, by chunk
 	audience  map[geom.ChunkPos]bool   // buffer
@@ -43,6 +44,9 @@ type level struct {
 	own       []Port  // buffers of the hopper at work
 	beside    []Port
 	lying     []being
+	tried     bool // the hopper at work had something to move
+	idle      bool // it had not, and nothing will change that by itself
+	visitor   bool // somebody is where a sleeping hopper looks
 	omens     []omen
 	lids      map[pos]int      // how many players look into the ender chests
 	conduits  map[pos]*conduit // that have been awake
@@ -53,6 +57,8 @@ type level struct {
 	tickBlock func(world.ScheduledTick)
 	tickFluid func(world.ScheduledTick)
 	findLying func(being) bool
+
+	findVisitor func(being) bool
 
 	mute  bool // redstone wire gives no power while another wire is measured
 	fits  bool // a block is being fitted to its neighbours
@@ -139,6 +145,7 @@ func (l *level) put(p pos, s state, how change, depth int) bool {
 	if !ok || old == s {
 		return false
 	}
+	l.wakeAt(p)
 	t := l.b.table
 	before, after := l.kind(old), l.kind(s)
 	if loses(before, after) {

@@ -219,6 +219,10 @@ func (g *game) CustomName(e *entity.Entity) (text.Text, bool) {
 	return text.Plain(name), ok
 }
 
+func (g *game) TypeName(e *entity.Entity) text.Text {
+	return command.Translate(command.DescriptionKey("entity", g.data.Entities[e.Type].Key))
+}
+
 func (g *game) Team(e *entity.Entity) string {
 	team, _ := e.Extra.String("Team")
 	return team

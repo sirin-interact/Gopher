@@ -71,6 +71,7 @@ const (
 	Persistent
 	Phase
 	Pickles
+	PlaylistMode
 	Pose
 	Power
 	Powered
@@ -116,7 +117,7 @@ var propertyNames = [properties]string{
 	Hinge: "hinge", Honey: "honey_level", Hydration: "hydration", InWall: "in_wall", Instrument: "instrument", Inverted: "inverted",
 	Layers: "layers", Leaves: "leaves", Level: "level", Lit: "lit", Locked: "locked", Mode: "mode", Moisture: "moisture", Mount: "face",
 	Natural: "natural", North: "north", Note: "note", Occupied: "occupied", Open: "open", Ominous: "ominous", Orientation: "orientation", Part: "part",
-	Persistent: "persistent", Phase: "sculk_sensor_phase", Pickles: "pickles", Pose: "copper_golem_pose", Power: "power", Powered: "powered", Rotation: "rotation",
+	Persistent: "persistent", Phase: "sculk_sensor_phase", Pickles: "pickles", PlaylistMode: "playlist_mode", Pose: "copper_golem_pose", Power: "power", Powered: "powered", Rotation: "rotation",
 	Segments: "segment_amount", Shape: "shape", Short: "short", Shrieking: "shrieking", SideChain: "side_chain", SignalFire: "signal_fire", Slot0: "slot_0_occupied",
 	Slot1: "slot_1_occupied", Slot2: "slot_2_occupied", Slot3: "slot_3_occupied", Slot4: "slot_4_occupied", Slot5: "slot_5_occupied",
 	Snowy: "snowy", Source: "source", South: "south", Stage: "stage", Thickness: "thickness", Tilt: "tilt", Tip: "tip", TrialState: "trial_spawner_state", Triggered: "triggered",

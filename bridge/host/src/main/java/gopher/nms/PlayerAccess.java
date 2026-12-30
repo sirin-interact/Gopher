@@ -6,6 +6,7 @@ import static gopher.nms.Official.get;
 import static gopher.nms.Official.set;
 import static gopher.nms.Official.type;
 
+import gopher.live.Live;
 import gopher.live.player.HostPlayer;
 import org.bukkit.Location;
 import org.bukkit.block.Block;
@@ -30,6 +31,7 @@ public final class PlayerAccess {
         set(get(official, "gameMode"), "gameModeForPlayer",
                 constant(type("world.level.GameType"), player.getGameMode().name()));
         set(official, "level", Internals.hollow().levels().of(player.getWorld()));
+        Menus.follow(official, player, Live.core().viewInfo(player.getEntityId()).view());
     }
 
     /** Players and creatures that only a plugin knows keep their own items. */

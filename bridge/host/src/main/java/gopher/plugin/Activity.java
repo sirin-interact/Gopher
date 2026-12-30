@@ -1,6 +1,8 @@
 package gopher.plugin;
 
 import java.util.Arrays;
+import java.util.concurrent.TimeUnit;
+import java.util.function.LongSupplier;
 import org.bukkit.command.Command;
 import org.bukkit.command.PluginIdentifiableCommand;
 import org.bukkit.plugin.Plugin;
@@ -16,16 +18,34 @@ public final class Activity {
     }
 
     private final PluginHost plugins;
+    private final LongSupplier clock;
+    private final Delays delays;
     private final Thread serverThread = Thread.currentThread();
     private int[] stack = new int[16];
+    private Object[] works = new Object[16];
     private long[] since = new long[16];
+    /** The time that others took in between. */
+    private long[] others = new long[16];
     private int depth;
     private Sink sink = (plugin, start, level) -> {};
     /** Null while nobody wants to know what takes how long. */
     private Ledger ledger;
 
     Activity(PluginHost plugins) {
+        this(plugins, System::nanoTime, (work, times, within, longest) -> plugins.logger().warning(
+                sentence(plugins.nameOf(work.plugin()), work.what(), times, within, longest)));
+    }
+
+    static String sentence(String plugin, String what, int times, long within, long longest) {
+        long seconds = TimeUnit.NANOSECONDS.toSeconds(within);
+        return plugin + " has held up the server " + times + " times in " + (seconds < 2 ? "a second" : seconds + " seconds") + ", for up to "
+                + TimeUnit.NANOSECONDS.toMillis(longest) + " ms: " + what + ". Players notice that, because a tick has only 50 ms";
+    }
+
+    Activity(PluginHost plugins, LongSupplier clock, Delays.Listener slow) {
         this.plugins = plugins;
+        this.clock = clock;
+        delays = new Delays(slow);
     }
 
     public void sendTo(Sink sink) {
@@ -59,11 +79,15 @@ public final class Activity {
         }
         if (depth == stack.length) {
             stack = Arrays.copyOf(stack, 2 * depth);
+            works = Arrays.copyOf(works, 2 * depth);
             since = Arrays.copyOf(since, 2 * depth);
+            others = Arrays.copyOf(others, 2 * depth);
         }
-        long now = System.nanoTime();
+        long now = clock.getAsLong();
         stack[depth] = plugin;
+        works[depth] = work;
         since[depth] = now;
+        others[depth] = 0;
         // Last, because nobody leaves when the stack overflows in here.
         sink.update(plugin, now, depth + 1);
         if (ledger != null) {
@@ -77,13 +101,18 @@ public final class Activity {
             return;
         }
         depth--;
+        long now = clock.getAsLong();
         if (ledger != null) {
-            ledger.leave(System.nanoTime());
+            ledger.leave(now);
         }
         if (depth == 0) {
             sink.update(NOBODY, 0, 0);
         } else {
             sink.update(stack[depth - 1], since[depth - 1], depth);
+            others[depth - 1] += now - since[depth];
         }
+        Object work = works[depth];
+        works[depth] = null;
+        delays.add(stack[depth], work, now - since[depth] - others[depth], now);
     }
 }

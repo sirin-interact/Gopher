@@ -1,0 +1,408 @@
+package entities
+
+import (
+	"slices"
+	"strings"
+
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+)
+
+// pets adds the beings that belong to somebody or trust somebody: wolves, cats, ocelots and foxes.
+func pets() batch {
+	f := &petFinds{}
+	kinds := map[string]*species{"Wolf": newWolf(f), "Cat": newCat(f), "Ocelot": newOcelot(f), "Fox": newFox(f)}
+	return batch{kinds: kinds, learns: func(s *Entities) {
+		f.fill(s)
+		kinds["Ocelot"].gentle = s.has("minecraft:sulfur_cube")
+	}}
+}
+
+const (
+	petRed      = 14   // color of a new collar
+	petMeal     = 2    // health for each point of nutrition
+	petTrouble  = 12.0 // blocks to an owner who has just been hurt
+	petLooks    = 20   // ticks between two looks for those it fears
+	petStrayAge = 2400 // ticks until one that belongs to nobody may go away
+	petLilt     = 1 / 1.5
+)
+
+// petFinds is what pets look for and how they sound in one version of the game.
+type petFinds struct {
+	wolfPrey, bones, catPrey, ocelotPrey, foxPrey, foxFish []registry.ID // types
+	llamas, foxFears, foxSpares, foxMinds, cubes           []registry.ID
+	turtle, maxHealth                                      registry.ID
+	perches, berries, drifts                               []registry.State // where cats sit, what foxes pick, and snow
+	flags, foxFlags, horses, strength                      entity.Slot      // of pets, foxes, horses and llamas
+
+	wolfVoices, catVoices map[key.Key]petVoice
+}
+
+// petVoice are the sounds of one variant. young is nil when little ones have the same, only higher.
+type petVoice struct{ grown, young map[string]key.Key }
+
+func (f *petFinds) fill(s *Entities) {
+	of := func(classes ...string) []registry.ID {
+		return s.typesOf(func(_ registry.ID, x *registry.EntityType) bool { return slices.ContainsFunc(classes, x.Is) })
+	}
+	f.wolfPrey, f.bones = of("Sheep", "Rabbit", "Fox", "Turtle"), of("AbstractSkeleton")
+	f.catPrey, f.ocelotPrey = of("Rabbit", "Turtle"), of("Chicken", "Turtle")
+	f.foxPrey, f.foxFish = of("Chicken", "Rabbit", "Turtle"), of("Cod", "Salmon", "TropicalFish")
+	f.llamas, f.foxFears = of("Llama"), of("Wolf", "PolarBear")
+	f.foxMinds = of("Chicken", "Rabbit", "Turtle", "Wolf", "PolarBear", "Monster")
+	f.foxSpares = of("Dolphin", "Goat", "IronGolem", "Bee", "Rabbit", "Slime", "MagmaCube", "Hoglin", "Zoglin")
+	if _, known := s.data.TagsOf(damageTypes)["minecraft:no_wolf_retaliation"]; known {
+		f.cubes = []registry.ID{s.Types.ID("minecraft:sulfur_cube")}
+	}
+	f.turtle, f.maxHealth = s.Types.ID("minecraft:turtle"), s.known.maxHealth
+	f.perches, f.berries = s.catSeats(), s.foxBerries()
+	f.drifts = s.statesOf(func(b *registry.Block, _ registry.ID) bool { return b.Class == "SnowLayerBlock" })
+	f.flags, f.horses = s.Types.Slot("TamableAnimal", "DATA_FLAGS_ID"), s.Types.Slot("AbstractHorse", "DATA_ID_FLAGS")
+	f.strength, f.foxFlags = s.Types.Slot("Llama", "DATA_STRENGTH_ID"), s.Types.Slot("Fox", "DATA_FLAGS_ID")
+	f.wolfVoices, f.catVoices = s.petVoices("wolf"), s.petVoices("cat")
+}
+
+// petVoices reads the sounds of all variants. Under "" is how those sound that have none.
+func (s *Entities) petVoices(species string) map[key.Key]petVoice {
+	list := func(c *nbt.Compound) map[string]key.Key {
+		m := map[string]key.Key{}
+		for name, v := range c.All() {
+			if kind, ok := strings.CutSuffix(name, "_sound"); ok {
+				m[kind], _ = soundOf(v)
+			}
+		}
+		return m
+	}
+	usual := map[string]key.Key{}
+	for _, kind := range [...]string{"ambient", "hurt", "death", "growl", "pant", "whine", "stray_ambient", "purr", "purreow", "hiss", "beg_for_food", "eat"} {
+		usual[kind] = key.Key("minecraft:entity." + species + "." + kind)
+	}
+	all := map[key.Key]petVoice{"": {grown: usual}}
+	r := s.data.Reg[key.Key("minecraft:"+species+"_sound_variant")]
+	if r == nil {
+		return all
+	}
+	for i, c := range r.Values {
+		if c == nil {
+			continue
+		}
+		v := petVoice{grown: list(c)}
+		if grown, ok := c.Compound("adult_sounds"); ok {
+			v.grown = list(grown)
+		}
+		if young, ok := c.Compound("baby_sounds"); ok {
+			v.young = list(young)
+		}
+		all[r.Keys[i]] = v
+	}
+	if v, ok := all["minecraft:classic"]; ok {
+		all[""] = v
+	}
+	return all
+}
+
+func petVoiceOf(e *entity.Entity, all map[key.Key]petVoice) petVoice {
+	name, _ := e.Extra.String("sound_variant")
+	if v, ok := all[canonical(name)]; ok {
+		return v
+	}
+	return all[""]
+}
+
+// of returns a sound, and what makes up for the higher pitch that call gives to the young. munches gives them none.
+func (v *petVoice) of(m *Mob, sound string) (key.Key, float32) {
+	switch {
+	case !m.Baby() || v.young == nil:
+		return v.grown[sound], 1
+	case sound == "eat":
+		return v.young[sound], 1
+	}
+	return v.young[sound], petLilt
+}
+
+// Pet is what wolves and cats have in common. Natures embed it first.
+type Pet struct {
+	Tame
+	Collar uint8 // index into the dye colors
+
+	finds *petFinds
+	down  bool // shows that it sits as it was told
+	voice petVoice
+	end   *Source // what killed it
+}
+
+// petOwn is a Nature with a Pet in it.
+type petOwn interface{ own() *Pet }
+
+func (x *Pet) own() *Pet { return x }
+
+func petOf(m *Mob) *Pet { return m.Nature.(petOwn).own() }
+
+func (x *Pet) load(c *nbt.Compound) {
+	x.Tame.load(c)
+	x.down, x.Collar = x.Sits, uint8(number(c, "CollarColor", petRed))&woolBits
+}
+
+func (x *Pet) save(c *nbt.Compound) {
+	x.Tame.save(c)
+	note(c, "CollarColor", int8(x.Collar), x.Collar == petRed)
+}
+
+// show makes a pet look as if it sits when it does so because of an order, or by itself.
+func (x *Pet) show(s *Entities, e *entity.Entity, byItself bool) {
+	x.Tame.show(s, e)
+	if sits := x.Sits && x.down || byItself; sits != x.Sits {
+		x.shown ^= sitting
+		s.mark(e, "TamableAnimal", "DATA_FLAGS_ID", x.shown)
+	}
+}
+
+// divide is called when a pet has died. It tells its owner.
+func (x *Pet) divide(s *Entities, e *entity.Entity) {
+	m := e.Logic.(*Mob)
+	src := s.Damage(anything)
+	if x.end != nil {
+		src, x.end = *x.end, nil
+	}
+	if !m.Dead() || !x.owned() || !s.rule(s.Level(e), "minecraft:show_death_messages") {
+		return
+	}
+	for _, p := range s.players {
+		if p.UUID == x.Owner {
+			p.Tell(s.deathMessage(e, &m.Living, src), false)
+			return
+		}
+	}
+}
+
+// suffers remembers what killed a pet, and lets the armor fall that nobody has said more about.
+func (x *Pet) suffers(e *entity.Entity, m *Mob, h *Hit) {
+	x.end = nil
+	if !m.Dead() {
+		return
+	}
+	src := h.Source
+	x.end = &src
+	if m.Gear[BodyArmor].Count > 0 {
+		SetDropChance(e, BodyArmor, alwaysDropped)
+	}
+}
+
+// --- goals of pets ------------------------------------------------------------------------------------------------------
+
+// petWhen lets a goal begin and go on only while something is so.
+func petWhen(g goal, so func(*thought) bool) goal {
+	begin, stay := g.begin, g.stay
+	g.begin = func(t *thought) bool { return so(t) && begin(t) }
+	g.stay = func(t *thought) bool { return so(t) && stay(t) }
+	return g
+}
+
+func petStray(t *thought) bool { return !petOf(t.m).owned() }
+
+// petSits is sits that shows itself. A pet does not sit down while whoever has just hurt its owner is alive.
+func petSits(rank int8) goal {
+	g := sits(rank)
+	told := g.begin
+	g.begin = func(t *thought) bool {
+		if !told(t) || petAlarmed(t) {
+			return false
+		}
+		t.plan(deed{do: petPoses, n: 1})
+		return true
+	}
+	g.end = func(t *thought) {
+		if petOf(t.m).down {
+			t.plan(deed{do: petPoses})
+		}
+	}
+	return g
+}
+
+func petAlarmed(t *thought) bool {
+	o := t.master()
+	if o == nil || between(o.Body.Pos, t.b.Pos) > petTrouble*petTrouble {
+		return false
+	}
+	l := LivingOf(o)
+	if l == nil || l.attacker == 0 || o.Age-l.blamedAt >= blameTicks {
+		return false
+	}
+	_, by := t.mob(l.attacker)
+	return by != nil
+}
+
+func petPoses(s *Entities, e *entity.Entity, m *Mob, d *deed) {
+	petOf(m).down = d.n > 0
+	m.Nature.show(s, e)
+}
+
+// petFollows is follows for those that no lead holds.
+func petFollows(rank int8, pace, near, far float64) goal {
+	return petWhen(follows(rank, pace, near, far), func(t *thought) bool { return t.w.room.leads[t.e.ID] == nil })
+}
+
+// petShuns is shuns for some types and only those of them that it fears.
+func petShuns(rank int8, reach, slow, fast float64, kinds *[]registry.ID, fears func(t *thought, o *entity.Entity) bool) goal {
+	return goal{rank: rank, uses: walks, begin: func(t *thought) bool {
+		if (t.e.Age+int32(t.e.ID))%petLooks != 0 || !t.w.room.has(*kinds) {
+			return false
+		}
+		o := t.closestOf(*kinds, reach, 4, func(o *entity.Entity, _ *Mob) bool { return fears(t, o) })
+		if o == nil || !t.mayLook() {
+			return false
+		}
+		from := o.Body.Pos
+		to, ok := t.place(16, 7, &from)
+		if !ok || between(to, from) < between(t.b.Pos, from) {
+			return false
+		}
+		t.m.mind.feared = o.ID
+		return t.leave(to, slow)
+	}, stay: walking, run: func(t *thought) {
+		t.m.mind.pace = slow
+		if o := t.w.room.ents.ByID(t.m.mind.feared); o != nil && between(o.Body.Pos, t.b.Pos) < 49 {
+			t.m.mind.pace = fast
+		}
+	}, end: halts}
+}
+
+// petHeeds takes over what somebody else has set in the flags of a pet since they were shown.
+func petHeeds(t *thought) {
+	if x := petOf(t.m); t.e.Flag(x.finds.flags, sitting) != (x.shown&sitting != 0) {
+		t.plan(deed{do: petAdopts})
+	}
+}
+
+func petAdopts(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
+	x := petOf(m)
+	x.Sits = e.Flag(x.finds.flags, sitting)
+	x.down = x.Sits
+	m.Nature.show(s, e)
+}
+
+func petRises(s *Entities, e *entity.Entity, m *Mob, _ *deed) { getsUp(s, e, m, nil) }
+
+// petStrays lets a being go away for good that belongs to nobody and that no player is close to.
+func petStrays(t *thought) {
+	m := t.m
+	if t.e.Age < petStrayAge || (t.e.Age+int32(t.e.ID))%watchEvery != 0 || m.remains(t.e) || t.tied() {
+		return
+	}
+	about := &t.w.room.groups[t.w.s.Types.Info(t.e.Type).Category]
+	if p, far := t.nearest(); p != nil && (far > sq(about.Vanish) || m.mind.idle > boredAfter && m.mind.dice.below(vanishOdds) == 0) {
+		t.dst = append(t.dst, removeLater(t.e.ID, Despawned))
+	}
+}
+
+// petBabies reports whether a turtle is a small one on land. Others always fit.
+func (f *petFinds) petBabies(t *thought, o *entity.Entity, m *Mob) bool {
+	return o.Type != f.turtle || m.Baby() && !t.w.wet(blockAt(o.Body.Pos))
+}
+
+// --- what players do with pets ------------------------------------------------------------------------------------------
+
+// petEats takes one meal from the hand of a player and gives back what is left of it, such as a bowl.
+func (s *Entities) petEats(c *click) bool {
+	left := s.petScraps(c.st)
+	if left.Count <= 0 {
+		return s.takeOne(c)
+	}
+	return c.p.Inventory.Get(c.slot) == c.st && s.swap(c.p, c.slot, left)
+}
+
+func (s *Entities) petScraps(st item.Stack) item.Stack {
+	if c := s.compoundPart(st, remainderPart); c != nil {
+		if left, err := s.env.Items.Decode(c); err == nil {
+			return left
+		}
+	}
+	return item.Stack{}
+}
+
+// petHeals feeds a pet that is not well. points is what it gets back.
+func (s *Entities) petHeals(c *click, points float32) bool {
+	if !c.m.kind.eats(c.st) || c.m.Health >= float32(c.m.Value(s.known.maxHealth)) || !s.petEats(c) {
+		return false
+	}
+	s.munches(c.e, c.m)
+	s.Heal(c.e, points, Eating)
+	return true
+}
+
+// petFeeds makes a being look for a partner, or a baby grow.
+func (s *Entities) petFeeds(c *click) bool {
+	if !c.m.kind.eats(c.st) || !s.feed(c.e, c.m, c.price()) {
+		return false
+	}
+	s.givesBack(c, s.petScraps(c.st))
+	return true
+}
+
+// petDyes gives a collar another color. It returns false when the item does not do that.
+func (s *Entities) petDyes(c *click, tag key.Key) bool {
+	color, x := s.petDye(c.st, tag), petOf(c.m)
+	if color == registry.None || uint8(color) == x.Collar || !s.takeOne(c) {
+		return false
+	}
+	x.Collar = uint8(color)
+	c.m.Nature.show(s, c.e)
+	if s.has("minecraft:frostbite") {
+		s.play(c.e, "minecraft:item.dye.use", 1, 1, true)
+	}
+	return true
+}
+
+// petDye returns the color that an item gives to collars, or None.
+func (s *Entities) petDye(st item.Stack, tag key.Key) registry.ID {
+	if list, named := s.data.TagsOf(itemTypes)[tag]; st.Count <= 0 || named && !contains(list, st.Item) {
+		return registry.None
+	}
+	return s.data.Items[st.Item].Dye
+}
+
+// petToggles tells a pet to sit, or to get up. Before 26.4 the arm does not move with a dye in the hand.
+func (s *Entities) petToggles(c *click, tag key.Key) (done, swings bool) {
+	x := petOf(c.m)
+	if c.Off || x.Owner != c.p.UUID {
+		return c.m.kind.eats(c.st), false
+	}
+	x.Sits, c.m.mind.target = !x.Sits, 0
+	c.m.Nature.show(s, c.e)
+	return true, s.petDye(c.st, tag) == registry.None || s.has("minecraft:frostbite")
+}
+
+// petBears makes a child belong to the owner of a parent, with a collar of the colors of both and a voice of its own.
+func (s *Entities) petBears(child *entity.Entity, heir, a, b *Pet) {
+	m := child.Logic.(*Mob)
+	x := petOf(m)
+	if voices := s.breeds[child.Type]; voices != nil && len(voices.voices) > 0 {
+		child.Extra.Put("sound_variant", string(voices.voices[s.rand.IntN(len(voices.voices))]))
+	}
+	if x.Owner = heir.Owner; x.owned() {
+		m.Stays, x.Collar = true, s.petBlends(a.Collar, b.Collar)
+	}
+}
+
+// petBlends mixes two colors as a dye would, or takes one of them.
+func (s *Entities) petBlends(a, b uint8) uint8 {
+	names := s.data.Enums["DyeColor"]
+	if max(int(a), int(b)) < len(names) {
+		for _, m := range mixes {
+			if m[0] == names[a] && m[1] == names[b] || m[0] == names[b] && m[1] == names[a] {
+				return uint8(max(slices.Index(names, m[2]), 0))
+			}
+		}
+	}
+	if s.rand.IntN(2) == 0 {
+		return b
+	}
+	return a
+}
+
+// petNear reports whether a place is within some blocks.
+func petNear(a, b geom.Vec3, reach float64) bool { return between(a, b) <= reach*reach }

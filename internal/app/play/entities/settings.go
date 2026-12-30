@@ -302,6 +302,12 @@ func (r *room) void(y float64) bool {
 	return (y < float64(r.Dim.MinY)-r.set.VoidDepth || r.set.Ceiling != nil && y >= *r.set.Ceiling) && !r.set.NoVoid
 }
 
+// Void returns the damage that a height does because it is too far outside of a level, for beings that somebody else moves.
+func (s *Entities) Void(l *tick.Level, y float64) (damage float32, ok bool) {
+	r := s.rooms[l.Index]
+	return r.set.VoidDamage, r.void(y)
+}
+
 func (r *room) itemLife(item registry.ID) int32 {
 	if life, ok := r.lives[item]; ok {
 		return life

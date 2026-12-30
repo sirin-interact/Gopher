@@ -85,7 +85,7 @@ func (h *Hull) meet(w *worker, e *entity.Entity, b *entity.Body, strength float6
 			h.bumps.met = append(h.bumps.met, o.ID)
 			return len(h.bumps.met) < mostShoving
 		}
-		if m, ok := o.Logic.(*Mob); ok && takes && h.taking == 0 && o.Vehicle == 0 && len(o.Riders) == 0 && o.Body.Size.Width < b.Size.Width && m.kind != nil {
+		if m, ok := o.Logic.(*Mob); ok && takes && h.taking == 0 && o.Vehicle == 0 && len(o.Riders) == 0 && o.Body.Size.Width < b.Size.Width && w.s.seats(e, o, m) {
 			h.taking = o.ID
 			return true
 		}
@@ -96,6 +96,17 @@ func (h *Hull) meet(w *worker, e *entity.Entity, b *entity.Body, strength float6
 		others++
 		return others < mostShoving
 	})
+}
+
+// seats reports whether a vessel takes a mob along that it meets.
+func (s *Entities) seats(vessel, o *entity.Entity, m *Mob) bool {
+	if m.kind == nil || m.kind.loner {
+		return false
+	}
+	if _, ok := vessel.Logic.(*Cart); ok {
+		return !m.kind.shuns
+	}
+	return !s.data.Tagged(entityTypes, "minecraft:cannot_be_pushed_onto_boats", o.Type)
 }
 
 // notice finds out whether a block around a body wants to hear of it, such as a portal or a detector rail.
@@ -192,12 +203,19 @@ func (s *Entities) hasSeat(rider, vehicle *entity.Entity) bool {
 	if v, ok := vehicle.Logic.(vessel); ok {
 		return len(vehicle.Riders) < v.seats()
 	}
-	return len(vehicle.Riders) == 0
+	return len(vehicle.Riders) < seatsOn(vehicle)
+}
+
+// noSeats are the classes that nothing rides on.
+var noSeats = []string{"FishingHook", "LeashFenceKnotEntity", "LightningBolt", "Marker"}
+
+func (s *Entities) seatless(e *entity.Entity) bool {
+	return slices.Contains(noSeats, s.Types.Info(e.Type).Class)
 }
 
 // rideable reports whether one being could ride on another if there were room.
 func (s *Entities) rideable(rider, vehicle *entity.Entity) bool {
-	if !alive(rider) || !alive(vehicle) || rider == vehicle || rider.Vehicle == vehicle.ID {
+	if !alive(rider) || !alive(vehicle) || rider == vehicle || rider.Vehicle == vehicle.ID || s.seatless(vehicle) {
 		return false
 	}
 	r := s.roomOf(vehicle)
@@ -209,7 +227,11 @@ func (s *Entities) mount(rider, vehicle *entity.Entity) {
 	if !slices.Contains(r.ridden, vehicle.ID) {
 		r.ridden = append(r.ridden, vehicle.ID)
 	}
-	rider.Vehicle, vehicle.Riders = vehicle.ID, append(slices.Clone(vehicle.Riders), rider.ID)
+	at := len(vehicle.Riders)
+	if isPlayer(rider) && at > 0 && !isPlayerEntity(r.ents.ByID(vehicle.Riders[0])) {
+		at = 0 // the one in front steers
+	}
+	rider.Vehicle, vehicle.Riders = vehicle.ID, slices.Insert(slices.Clone(vehicle.Riders), at, rider.ID)
 	if l := LivingOf(rider); l != nil {
 		l.Fallen = 0
 	}
@@ -286,6 +308,10 @@ func (s *Entities) letGo(r *room, e *entity.Entity) {
 	for _, id := range e.Riders {
 		if rider := r.ents.ByID(id); rider != nil {
 			rider.Vehicle = 0
+			if floor := e.Body.Pos.Y; rider.Body.Pos.Y < floor { // the seat was lower than the feet of the vehicle
+				edit(rider, func(b *entity.Body) { b.Pos.Y = floor })
+				r.ents.Moved(rider)
+			}
 			if p, ok := rider.Logic.(*Player); ok {
 				p.put = true
 			}
@@ -308,6 +334,10 @@ func (p *Player) Placed() bool {
 // exitOf finds a place beside a vehicle where somebody who gets off can stand.
 func (s *Entities) exitOf(r *room, rider, vehicle *entity.Entity) geom.Vec3 {
 	v, size := &vehicle.Body, rider.Body.Size
+	top := geom.Vec3{X: v.Pos.X, Y: v.Pos.Y + float64(v.Size.Height), Z: v.Pos.Z}
+	if m, ok := vehicle.Logic.(*Mob); ok && m.kind != nil && m.kind.rides != nil && m.kind.rides.flies && r.space.Free(size.At(top), entity.Stance{}) {
+		return top
+	}
 	gap := float64(v.Size.Width+size.Width)/2 + 0.1
 	for _, turn := range [...]float64{90, -90, 180, 0, 135, -135, 45, -45} {
 		sin, cos := math.Sincos((float64(v.Rot.Yaw) + turn) * math.Pi / 180)
@@ -320,7 +350,7 @@ func (s *Entities) exitOf(r *room, rider, vehicle *entity.Entity) geom.Vec3 {
 			}
 		}
 	}
-	return geom.Vec3{X: v.Pos.X, Y: v.Pos.Y + float64(v.Size.Height), Z: v.Pos.Z}
+	return top
 }
 
 // floorBelow returns the height at which one stands at a place.
@@ -419,6 +449,9 @@ func (s *Entities) seatOf(v, rider *entity.Entity, place int) geom.Vec3 {
 	if x, ok := v.Logic.(*Boat); ok {
 		seat = x.seat(v, place, isPlayer(rider))
 	}
+	if m, ok := v.Logic.(*Mob); ok {
+		seat = m.seat(seat, place)
+	}
 	grip := s.Types.Info(rider.Type).Grip
 	if full := s.Types.Info(rider.Type).Height; full > 0 {
 		grip.Y *= float64(rider.Body.Size.Height / full)
@@ -476,7 +509,7 @@ func (s *Entities) Drive(p *Player, to geom.Vec3, look geom.Rot, ground bool) bo
 	}
 	x := s.reinsOf(p, v)
 	if x == nil {
-		return false
+		return s.driveMob(p, v, to, look)
 	}
 	if x.driven != v.Age {
 		x.start = v.Body.Pos
@@ -626,6 +659,9 @@ func (s *Entities) hurtVessel(e *entity.Entity, v vessel, src Source, amount flo
 		left = s.withPart(left, namePart, name.Value)
 	}
 	s.exit(e, entity.Killed)
+	if info := s.Types.Info(e.Type); p != nil && (info.Is("MinecartChest") || info.Is("AbstractChestBoat")) {
+		s.AngerPiglins(p, blockAt(at), false)
+	}
 	if !creative && s.rule(l, "minecraft:entity_drops") {
 		s.shed(e, l, at, s.hopping(), left)
 	}

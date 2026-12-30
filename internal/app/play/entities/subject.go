@@ -176,6 +176,9 @@ func (x subject) Component(name key.Key) any {
 			return v
 		}
 	}
+	if name == "minecraft:frog/variant" {
+		return "minecraft:temperate" // what a frog without one looks like
+	}
 	return nil
 }
 
@@ -210,6 +213,8 @@ func (x subject) Detail(kind, name string) any {
 		if name == "size" {
 			return n.Size
 		}
+	case interface{ detail(kind, name string) any }:
+		return n.detail(kind, name)
 	}
 	return nil
 }

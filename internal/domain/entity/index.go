@@ -28,6 +28,32 @@ type Index struct {
 	order uint64  // number of the last call of Arrange
 }
 
+// Kinds is a set of entity types.
+type Kinds [mostKinds / 64]uint64
+
+const mostKinds = 256
+
+func KindsOf(list []registry.ID) (k Kinds) {
+	for _, kind := range list {
+		k.add(kind)
+	}
+	return k
+}
+
+func (k *Kinds) add(kind registry.ID) {
+	if uint(kind) < mostKinds {
+		k[kind>>6] |= 1 << (kind & 63)
+	}
+}
+
+func (k *Kinds) has(kind registry.ID) bool {
+	return uint(kind) < mostKinds && k[kind>>6]>>(kind&63)&1 != 0
+}
+
+func (k *Kinds) meets(o *Kinds) bool {
+	return k[0]&o[0]|k[1]&o[1]|k[2]&o[2]|k[3]&o[3] != 0
+}
+
 type place struct {
 	ent  *Entity
 	cell *cell
@@ -39,11 +65,19 @@ type cell struct {
 	at   int // in Index.list
 	ents []*Entity
 	rest []*Entity // those that are not of the common type
+	has  Kinds     // of these entities, and perhaps of some that have left
 
 	// The same entities by tile, as Arrange has left them.
 	order uint64                 // 0 since somebody came or left
 	tiles [tiles*tiles + 1]int32 // where each tile begins
-	laid  []*Entity
+	laid  []laid
+}
+
+// laid has the box of an entity next to it, so that a search does not load all those it passes by.
+type laid struct {
+	box  geom.AABB
+	ent  *Entity
+	kind registry.ID
 }
 
 // A crowded chunk is cut into tiles, so that looking for neighbors does not take longer with everybody in it.
@@ -167,23 +201,30 @@ const measureEvery = 1200 // calls of Arrange, one in a tick
 
 // Around is InBox, but faster in a crowd as long as nothing has moved since the last call of Arrange. It visits the
 // entities in another order, and misses those that moved without a call of Moved.
-func (x *Index) Around(box geom.AABB, visit func(*Entity) bool) {
+func (x *Index) Around(box geom.AABB, visit func(*Entity) bool) { x.around(box, nil, visit) }
+
+// AroundOf is Around for entities of some types only. It takes next to no time where there are none of them.
+func (x *Index) AroundOf(kinds *Kinds, box geom.AABB, visit func(*Entity) bool) {
+	x.around(box, kinds, visit)
+}
+
+func (x *Index) around(box geom.AABB, kinds *Kinds, visit func(*Entity) bool) {
 	from := ChunkAt(geom.Vec3{X: box.Min.X - x.reach, Z: box.Min.Z - x.reach})
 	to := ChunkAt(geom.Vec3{X: box.Max.X + x.reach, Z: box.Max.Z + x.reach})
 	if int64(to.X)-int64(from.X) > tiles || int64(to.Z)-int64(from.Z) > tiles {
-		x.InBox(box, visit)
+		x.InBox(box, func(e *Entity) bool { return kinds != nil && !kinds.has(e.Type) || visit(e) })
 		return
 	}
 	for dz := range to.Z - from.Z + 1 {
 		for dx := range to.X - from.X + 1 {
 			c := x.cells[geom.ChunkPos{X: from.X + dx, Z: from.Z + dz}]
 			switch {
-			case c == nil:
+			case c == nil || kinds != nil && !kinds.meets(&c.has):
 			case c.order != x.order:
-				if !c.visit(box, false, visit) {
+				if !c.visitOf(kinds, box, visit) {
 					return
 				}
-			case !c.visitTiles(box, x.reach, visit):
+			case !c.visitTiles(box, x.reach, kinds, visit):
 				return
 			}
 		}
@@ -199,9 +240,10 @@ func (c *cell) tileOf(e *Entity) int32 {
 }
 
 func (c *cell) arrange(order uint64) {
-	c.order, c.tiles = order, [tiles*tiles + 1]int32{}
+	c.order, c.tiles, c.has = order, [tiles*tiles + 1]int32{}, Kinds{}
 	for _, e := range c.ents {
 		c.tiles[c.tileOf(e)]++
+		c.has.add(e.Type)
 	}
 	at := int32(0)
 	for i, n := range c.tiles {
@@ -212,7 +254,7 @@ func (c *cell) arrange(order uint64) {
 	next := c.tiles
 	for _, e := range c.ents {
 		i := c.tileOf(e)
-		c.laid[next[i]] = e
+		c.laid[next[i]] = laid{e.Body.Box(), e, e.Type}
 		next[i]++
 	}
 }
@@ -222,13 +264,23 @@ func (c *cell) forget() {
 	c.laid = c.laid[:0]
 }
 
-func (c *cell) visitTiles(box geom.AABB, reach float64, visit func(*Entity) bool) bool {
+func (c *cell) visitTiles(box geom.AABB, reach float64, kinds *Kinds, visit func(*Entity) bool) bool {
 	left, right := c.tile(box.Min.X-reach, c.pos.X), c.tile(box.Max.X+reach, c.pos.X)
 	for z := c.tile(box.Min.Z-reach, c.pos.Z); z <= c.tile(box.Max.Z+reach, c.pos.Z); z++ {
-		for _, e := range c.laid[c.tiles[z*tiles+left]:c.tiles[z*tiles+right+1]] {
-			if Overlap(e.Body.Box(), box) && !visit(e) {
+		in := c.laid[c.tiles[z*tiles+left]:c.tiles[z*tiles+right+1]]
+		for i := range in {
+			if (kinds == nil || kinds.has(in[i].kind)) && Overlap(in[i].box, box) && !visit(in[i].ent) {
 				return false
 			}
+		}
+	}
+	return true
+}
+
+func (c *cell) visitOf(kinds *Kinds, box geom.AABB, visit func(*Entity) bool) bool {
+	for _, e := range c.ents {
+		if (kinds == nil || kinds.has(e.Type)) && Overlap(e.Body.Box(), box) && !visit(e) {
+			return false
 		}
 	}
 	return true
@@ -335,6 +387,7 @@ func (x *Index) put(e *Entity) {
 		c = x.newCell(pos)
 	}
 	c.ents, c.order = with(c.ents, e), 0
+	c.has.add(e.Type)
 	if e.Type != x.Common {
 		c.rest = with(c.rest, e)
 	}
@@ -348,7 +401,7 @@ func (x *Index) newCell(pos geom.ChunkPos) *cell {
 	} else {
 		c = &cell{}
 	}
-	c.pos, c.at = pos, len(x.list)
+	c.pos, c.at, c.has = pos, len(x.list), Kinds{}
 	x.list = append(x.list, c)
 	x.cells[pos] = c
 	return c

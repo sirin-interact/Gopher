@@ -12,6 +12,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
@@ -423,6 +424,22 @@ func TestItems(t *testing.T) {
 	g.says(t, c, "enchant Alice binding_curse", "commands.enchant.success.single(enchantment.minecraft.binding_curse, Alice)")
 	levels, _ := c.component(alice.bag.Get(0), "enchantments")
 	equal(t, "enchantments", levels.(interface{ Len() int }).Len(), 2)
+	for args, want := range map[string]string{
+		"stone": "white", "stone[rarity=uncommon]": "yellow", "stone[rarity=rare]": "aqua", "stone[rarity=epic]": "light_purple",
+		"stone[enchantments={sharpness:1}]": "aqua", "stone[rarity=uncommon,enchantments={sharpness:1}]": "aqua",
+		"stone[rarity=rare,enchantments={sharpness:1}]": "light_purple", "stone[rarity=epic,enchantments={sharpness:1}]": "light_purple",
+		"stone[enchantments={}]": "white",
+	} {
+		stack, ok := command.ReadWhole[item.Stack](command.Items(g.data, c.env.Components), args, c.ConsoleSource(false))
+		color, _ := c.itemLabel(stack).Value.(*nbt.Compound).String("color")
+		if !ok || color != want {
+			t.Errorf("%s has the colour %q, want %q", args, color, want)
+		}
+	}
+	named, _ := command.ReadWhole[item.Stack](command.Items(g.data, c.env.Components), "stone[custom_name=Sting]", c.ConsoleSource(false))
+	if s := nbt.Format(c.itemLabel(named).Value); !strings.Contains(s, "italic:1b") {
+		t.Errorf("a name of its own is %s", s)
+	}
 	g.says(t, c, "clear Alice *[enchantments~[{enchantments:sharpness,levels:{min:3}}]] 0", "commands.clear.test.single(1, Alice)")
 	g.says(t, c, "clear Alice *[enchantments~[{enchantments:smite}]] 0", "clear.failed.single(Alice)")
 }

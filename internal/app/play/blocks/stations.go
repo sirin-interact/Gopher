@@ -174,8 +174,17 @@ func (l *level) doused(p pos, s state) state {
 	return l.b.table.Put(s, block.Lit, false)
 }
 
+// struckCandle lights candles and campfires. Shots of mobs light candles whatever the rule about them says.
 func struckCandle(l *level, p pos, s state, by being, _ face, _ geom.Vec3) {
-	if by != nil && l.b.env.Beings.Describe(by).Burning && !l.b.table.Is(s, block.Lit) && !l.b.table.Is(s, block.Waterlogged) {
+	beings := l.b.env.Beings
+	if by == nil || !beings.Describe(by).Burning || l.b.table.Is(s, block.Lit) || l.b.table.Is(s, block.Waterlogged) || l.kind(s).is(campfire) && !beings.ShotMayGrief(by) {
+		return
+	}
+	why := ByArrow // also of bobbers and all else that burns, for which plugins have no word
+	if l.b.data.Entities[by.Type].Is("Fireball") {
+		why = ByFireball
+	}
+	if l.b.env.Listener.Igniting(l.place(p, s), why, by, p) && l.get(p) == s {
 		l.set(p, l.b.table.Put(s, block.Lit, true), notify)
 	}
 }

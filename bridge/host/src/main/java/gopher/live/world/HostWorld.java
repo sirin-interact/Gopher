@@ -47,6 +47,8 @@ import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import net.kyori.adventure.audience.Audience;
+import net.kyori.adventure.identity.Identity;
+import net.kyori.adventure.pointer.Pointers;
 import org.bukkit.BlockChangeDelegate;
 import org.bukkit.Bukkit;
 import org.bukkit.Chunk;
@@ -431,6 +433,11 @@ public abstract class HostWorld implements World {
     }
 
     @Override
+    public Pointers pointers() {
+        return Pointers.builder().withDynamic(Identity.NAME, this::getName).withDynamic(Identity.UUID, this::getUID).build();
+    }
+
+    @Override
     public boolean addPluginChunkTicket(int x, int z, Plugin plugin) {
         if (!plugin.isEnabled()) {
             throw new IllegalStateException(plugin.getName() + " is not enabled");
@@ -442,7 +449,8 @@ public abstract class HostWorld implements World {
 
     @Override
     public boolean removePluginChunkTicket(int x, int z, Plugin plugin) {
-        return tickets.getOrDefault(plugin, Set.of()).remove(pack(x, z))
+        Set<Long> held = tickets.get(plugin);
+        return held != null && held.remove(pack(x, z))
                 && Live.core().worldTickets(id(), x, z, plugin.getName(), false);
     }
 
@@ -1126,8 +1134,10 @@ public abstract class HostWorld implements World {
 
     @Override
     public Path getWorldPath() {
-        Path folder = HostContext.current().serverFolder();
-        return field("folder") instanceof String path ? folder.resolve(path) : folder.resolve(getName());
+        Path folder = HostContext.current().serverFolder().resolve(field("folder") instanceof String path ? path : getName());
+        Path known = HostContext.fromHere(folder);
+        Path container = Bukkit.getWorldContainer().toPath();
+        return known.isAbsolute() || known.startsWith(container) ? known : container.resolve(known);
     }
 
     @Override

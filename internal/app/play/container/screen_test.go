@@ -210,6 +210,70 @@ func TestSyncIsQuiet(t *testing.T) {
 	}
 }
 
+func TestClientHadClosedTheWindow(t *testing.T) {
+	p, j := newJudged(t)
+	open := func(w *Window) {
+		p.leave()
+		p.Inv.Clear()
+		p.Inv.Set(5, p.of("coal", 2))
+		p.Sync()
+		p.open(w)
+		p.sent = nil
+	}
+	// told is how many slots the client heard of beyond the end of the window.
+	told := func(what string, want int) {
+		t.Helper()
+		n := 0
+		for _, m := range p.sent {
+			if m, ok := m.(*out.Slot); ok && m.Container == 0 {
+				n++
+			}
+		}
+		if n != want || count[*out.Contents](p) > 0 {
+			t.Errorf("%s: %d slots and %d whole windows were sent, want %d slots", what, n, count[*out.Contents](p), want)
+		}
+	}
+	chest := func() *Window { _, w := p.chest(Station{}); return w }
+	give := func() { p.Inv.Set(20, p.of("stick", 3)); p.Sync() }
+
+	open(chest())
+	p.leaveDuring(give)
+	told("an item from a plugin", 1)
+	open(chest())
+	p.leaveDuring(func() { give(); p.Close(ByPlugin); p.Sync() })
+	told("a window that both closed", 1)
+	open(chest())
+	p.leaveDuring(func() { p.SetCursor(p.of("stick", 1)); p.Sync() })
+	told("an item on the cursor", 1)
+	open(chest())
+	give()
+	p.click(inventory.Outside, 0, in.Pickup) // tells that the item has arrived
+	p.leave()
+	told("an item that has arrived", 0)
+	open(chest())
+	p.leave()
+	told("nothing", 0)
+
+	open(chest())
+	j.clicking = func(*Window, inventory.Click, inventory.Action) bool { return false }
+	at := p.Window().places[5]
+	p.show(at, item.Stack{})
+	m := in.Click{Container: p.Window().ID(), State: p.state, Slot: int16(at), Changed: map[int16]in.Claim{int16(at): {}}, Carried: p.claim(p.of("coal", 2))}
+	p.leaveDuring(func() { p.Click(m); p.Sync() })
+	told("a click that a plugin has forbidden", 1)
+
+	open(chest())
+	p.leave()
+	p.Inv.Set(20, p.of("stick", 3))
+	if !p.Open(chest(), text.Plain("x")) {
+		t.Fatal("the window was refused")
+	}
+	p.closeClient()
+	p.inv[20], p.sent = item.Stack{}, nil
+	p.leave()
+	told("an item that came with the window", 1)
+}
+
 func TestCreativeSlots(t *testing.T) {
 	p := newTest(t)
 	p.Screen.Creative(in.CreativeSlot{Slot: 36, Item: p.of("coal", 5)})
@@ -470,6 +534,9 @@ func TestPackMenus(t *testing.T) {
 			p.Loom(Station{}), p.Beacon(Station{}, &Beacon{Primary: -1, Secondary: -1}), p.Merchant(Station{}, &Trader{}),
 			p.EnchantingTable(Station{}, func() int32 { return 15 }),
 			p.CartographyTable(Station{}, nil), p.Lectern(Station{}, NewLectern(p.c), always), p.Crafter(Station{}, NewCrafter(book)),
+		}
+		if d.ID("minecraft:menu", "minecraft:jukebox") >= 0 {
+			windows = append(windows, p.Playlist(Station{}, v(27), func() int { return -1 }))
 		}
 		var menus struct {
 			Slots   []int

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/adapter/versionpack"
+	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -44,11 +45,16 @@ func eachVersion(t *testing.T, f func(*testing.T, *game, *Commands)) {
 			if env.Lang, err = command.ParseLang(messages, renames); err != nil {
 				t.Fatal(err)
 			}
-			env.Marks, env.Interests = &badges{game: g}, nowhere{}
+			env.Marks, env.Interests, env.Painter = &badges{game: g}, nowhere{}, brush{}
 			f(t, g, New(env))
 		})
 	}
 }
+
+// brush paints nothing.
+type brush struct{}
+
+func (brush) Paint(_ *tick.Level, _ port.Painting, done func(error)) { done(ErrNoRoom) }
 
 // nowhere has no points of interest.
 type nowhere struct{}
@@ -63,6 +69,35 @@ func TestItemNames(t *testing.T) {
 		for id, it := range g.data.Items {
 			if name := c.env.Lang.Plain(c.itemName(item.Stack{Item: registry.ID(id), Count: 1})); strings.Contains(name, ".minecraft.") {
 				t.Errorf("%s is called %q", it.Key, name)
+			}
+		}
+	})
+}
+
+// Some items are called after what is in them.
+func TestNamesOfFilledItems(t *testing.T) {
+	eachVersion(t, func(t *testing.T, g *game, c *Commands) {
+		for words, want := range map[string]string{
+			"potion":                                                  "Uncraftable Potion",
+			"potion[potion_contents={potion:water}]":                  "Water Bottle",
+			"potion[potion_contents=water]":                           "Water Bottle",
+			"potion[potion_contents={potion:long_night_vision}]":      "Potion of Night Vision",
+			"splash_potion[potion_contents={potion:strong_healing}]":  "Splash Potion of Healing",
+			"tipped_arrow[potion_contents={potion:poison}]":           "Arrow of Poison",
+			"potion[potion_contents={potion:water},custom_name=Milk]": "Milk",
+			"compass":                               "Compass",
+			"compass[lodestone_tracker={}]":         "Lodestone Compass",
+			"shield":                                "Shield",
+			"shield[base_color=light_blue]":         "Light Blue Shield",
+			"player_head":                           "Player Head",
+			"player_head[profile=Notch]":            "Notch's Head",
+			"player_head[profile={id:[I;1,2,3,4]}]": "Player Head",
+			"written_book[written_book_content={title:Diary,author:Anna}]": "Diary",
+			"diamond_sword": "Diamond Sword",
+		} {
+			s, ok := command.ReadWhole[item.Stack](command.Items(g.data, c.env.Components), words, c.ConsoleSource(false))
+			if name := c.env.Lang.Plain(c.itemName(s)); !ok || name != want {
+				t.Errorf("%s is called %q, want %q", words, name, want)
 			}
 		}
 	})

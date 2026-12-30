@@ -261,7 +261,8 @@ func packNBT(root *nbt.Compound) ([]byte, error) {
 }
 
 // exists is also true for a file that the system does not show, so that nothing is created in its place.
+// Linux has an error of its own for what would be below a file.
 func exists(name string) bool {
 	_, err := os.Stat(name)
-	return !errors.Is(err, fs.ErrNotExist)
+	return !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, syscall.ENOTDIR)
 }

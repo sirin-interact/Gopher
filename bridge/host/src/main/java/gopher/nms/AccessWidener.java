@@ -14,8 +14,8 @@ final class AccessWidener {
     private static final int NOT_PUBLIC = ClassFile.ACC_PRIVATE | ClassFile.ACC_PROTECTED;
 
     /**
-     * Name and descriptor of private methods that plugins call. Others stay private, so that nothing overrides them, and nobody
-     * finds them who looks for a method by its parameters.
+     * Name and descriptor of members that plugins use. Other private methods stay private, so that nothing overrides them, and
+     * nobody finds them who looks for a method by its parameters. Other fields stay final, because some look for that, too.
      */
     private final Set<String> wanted;
 
@@ -48,17 +48,20 @@ final class AccessWidener {
         return ConstantOffsets.text(in, offsets[Short.toUnsignedInt(in.getShort(type + 1))]);
     }
 
-    /** Fields become writable as well, except those that the JVM relies on. */
+    /** The JVM relies on some fields being final. */
     private int members(ByteBuffer in, int start, int[] offsets, boolean methods, boolean fixed, boolean closed) {
         int at = start + 2;
         for (int left = Short.toUnsignedInt(in.getShort(start)); left > 0; left--) {
             int flags = in.getShort(at);
-            if (!methods && !fixed && (flags & ClassFile.ACC_STATIC) == 0) {
+            int name = offsets[Short.toUnsignedInt(in.getShort(at + 2))];
+            int descriptor = offsets[Short.toUnsignedInt(in.getShort(at + 4))];
+            if (!methods && !fixed && (flags & (ClassFile.ACC_STATIC | ClassFile.ACC_FINAL)) == ClassFile.ACC_FINAL
+                    && isWanted(in, name, descriptor)) {
                 flags &= ~ClassFile.ACC_FINAL;
                 in.putShort(at, (short) flags);
             }
             if ((flags & ClassFile.ACC_PUBLIC) == 0 && !(methods && fixed) && !closed
-                    && (!methods || opens(flags, in, offsets[Short.toUnsignedInt(in.getShort(at + 2))], offsets[Short.toUnsignedInt(in.getShort(at + 4))]))) {
+                    && (!methods || opens(flags, in, name, descriptor))) {
                 in.putShort(at, (short) (flags & ~NOT_PUBLIC | ClassFile.ACC_PUBLIC));
             }
             int attributes = Short.toUnsignedInt(in.getShort(at + 6));
@@ -71,6 +74,10 @@ final class AccessWidener {
     }
 
     private boolean opens(int flags, ByteBuffer in, int name, int descriptor) {
-        return (flags & ClassFile.ACC_PRIVATE) == 0 || in.get(name + 3) == '<' || wanted.contains(ConstantOffsets.text(in, name) + ConstantOffsets.text(in, descriptor));
+        return (flags & ClassFile.ACC_PRIVATE) == 0 || in.get(name + 3) == '<' || isWanted(in, name, descriptor);
+    }
+
+    private boolean isWanted(ByteBuffer in, int name, int descriptor) {
+        return wanted.contains(ConstantOffsets.text(in, name) + ConstantOffsets.text(in, descriptor));
     }
 }

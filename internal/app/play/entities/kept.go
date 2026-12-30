@@ -85,6 +85,9 @@ func (l *Living) SetLastHurt(v float32) { l.lastHurt = v }
 // Attacker returns who hurt a being last, or 0.
 func (l *Living) Attacker() entity.ID { return l.attacker }
 
+// ByPlayer reports whether a player, or a pet of one, gets the credit when e dies now.
+func (l *Living) ByPlayer(e *entity.Entity) bool { return l.byPlayer && e.Age-l.blamedAt <= blameTicks }
+
 // AttackerOf returns the last being that hurt e, which commands know for five seconds and in every dimension, or nil.
 func (s *Entities) AttackerOf(e *entity.Entity) *entity.Entity {
 	l := LivingOf(e)
@@ -226,6 +229,8 @@ func loose(e *entity.Entity) (now, next *drift) {
 		return &x.drift, &x.next.drift
 	case *Orb:
 		return &x.drift, &x.next.drift
+	case *Bobber:
+		return &x.drift, &x.drift
 	}
 	return nil, nil
 }

@@ -16,6 +16,7 @@ final class Markers {
             "com.destroystokyo.paper.PaperConfig", List.of(),
             "com.destroystokyo.paper.VersionHistoryManager$VersionData", List.of(),
             "io.papermc.paper.configuration.Configuration", List.of(),
+            "io.papermc.paper.configuration.PaperConfigurations", List.of(),
             "org.spigotmc.SpigotConfig", List.of("bungee"));
 
     private Markers() {}

@@ -16,6 +16,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/inventory"
 	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/item/itemtest"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/world"
@@ -442,8 +443,25 @@ func TestFinish(t *testing.T) {
 		t.Error("the copy is not locked")
 	}
 	treasure := d.items.With(st, d.items.Types.MapDecorations, nbt.NewCompound().Put("+", nbt.NewCompound().Put("type", "red_x").Put("x", 10.0).Put("z", 10.0).Put("rotation", float32(180))))
-	if d.atlas.Grows(treasure) {
-		t.Error("a map to a treasure grows")
+	leads := func(kind string, x float64) item.Stack {
+		m := d.atlas.Item(d.atlas.Create(overworld, 0, 0, 0, false, false))
+		return d.items.With(m, d.items.Types.MapDecorations, nbt.NewCompound().Put("+", nbt.NewCompound().Put("type", kind).Put("x", x).Put("z", 10.0)))
+	}
+	near, far, buried := leads("mansion", 10), leads("mansion", 1000), leads("red_x", 10)
+	if !d.atlas.Grows(near) {
+		t.Error("the mark of an item counts before the map shows it")
+	}
+	bob := d.join(geom.Vec3{})
+	bob.goods.Set(0, near)
+	bob.goods.Set(1, far)
+	bob.goods.Set(2, buried)
+	d.steps(10)
+	if d.atlas.Grows(near) || d.atlas.Grows(d.items.Without(near, d.items.Types.MapDecorations)) || !d.atlas.Grows(far) || !d.atlas.Grows(buried) {
+		t.Error("the wrong maps grow after somebody carried them")
+	}
+	itemtest.Tag(d.items.Data, "item", "extendable_maps", "filled_map") // as since 26.3
+	if !d.atlas.Grows(near) {
+		t.Error("a mark keeps a map from growing")
 	}
 	alice := d.join(geom.Vec3{X: 100000})
 	alice.goods.Set(3, treasure)
@@ -538,6 +556,12 @@ func TestQuests(t *testing.T) {
 	}
 	if again, _ = chart.Read(0, d.atlas.Of(st).Save()); again.X != 640 || !again.Quest.Done || again.Quest.Goal == nil {
 		t.Errorf("saved as %+v", again.Quest)
+	}
+	if !d.atlas.Grows(st) {
+		t.Error("the map to a treasure that was found does not grow")
+	}
+	if d.atlas.Of(st).Quest.Decoration = "minecraft:mansion"; d.atlas.Grows(st) {
+		t.Error("the map to a mansion grows before it shows the mark")
 	}
 }
 

@@ -169,7 +169,7 @@ func TestPackNoticing(t *testing.T) {
 			{"adventure/sniper_duel", kill("skeleton", "arrow", "arrow", 49, 51)},
 			{"adventure/shoot_arrow", func(p *person, right bool) {
 				e, by := attack("cow", "arrow", either(right, "arrow", "snowball"), 1)
-				s.Beings(nil).Hurting(e, &entities.Hit{Source: by(p), Amount: 1})
+				s.hits(nil, e, &entities.Hit{Source: by(p), Amount: 1})
 			}},
 			{"adventure/root", func(p *person, right bool) {
 				src := s.source("mob_attack", nil)
@@ -207,7 +207,7 @@ func TestPackNoticing(t *testing.T) {
 			}},
 			{"nether/brew_potion", func(p *person, right bool) {
 				if right {
-					s.hooks(s.players[p.ID]).Brewed("minecraft:water")
+					s.hooks(s.players[p.ID]).Brewed(s.bottle("water"))
 				}
 			}},
 			{"adventure/craft_decorated_pot_using_only_sherds", func(p *person, right bool) {

@@ -24,6 +24,9 @@ type Types struct {
 }
 
 func NewTypes(d *registry.Data) (*Types, error) {
+	if n := len(d.Entities); n > mostKinds {
+		return nil, fmt.Errorf("there are %d entity types, supported are %d", n, mostKinds)
+	}
 	t := &Types{data: d, slots: map[string]Slot{}, poses: map[string]uint8{}, meta: make([]int, len(d.Entities))}
 	for i, name := range d.Enums["Pose"] {
 		t.poses[strings.ToLower(name)] = uint8(i)

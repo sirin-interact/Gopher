@@ -19,7 +19,7 @@ func (t *thought) prey() *entity.Entity {
 
 // fair returns o when a being may attack it, or nil.
 func (t *thought) fair(o *entity.Entity) *entity.Entity {
-	if o == nil || o == t.e {
+	if o == nil || o == t.e || t.spares(o) {
 		return nil
 	}
 	switch l := o.Logic.(type) {
@@ -39,6 +39,7 @@ func (t *thought) fair(o *entity.Entity) *entity.Entity {
 const (
 	forgets    = 30 // half ticks without seeing a target
 	sneakSight = 0.8
+	headSight  = 0.5 // of one with a head that fools it
 	leastSight = 2
 )
 
@@ -67,11 +68,11 @@ func gives(t *thought) {
 }
 
 func (t *thought) aim(o *entity.Entity, why Aim) {
-	t.m.mind.target, t.m.mind.lost, t.aimed = o.ID, 0, true
+	t.m.mind.target, t.m.mind.lost, t.aimed, t.found = o.ID, 0, true, o.ID
 	t.plan(deed{do: asksForTarget, other: o.ID, name: key.Key(why)})
 }
 
-// asksForTarget lets listeners object to whom a being hunts. It then does nothing of what it has planned in this tick.
+// asksForTarget lets listeners object to whom a being hunts. It then does nothing of what it has planned because of that one.
 func asksForTarget(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	o := s.roomOf(e).ents.ByID(d.other)
 	if o == nil || m.mind.target != d.other {
@@ -81,7 +82,12 @@ func asksForTarget(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	if s.env.Listener.Targeting(e, &to, Aim(d.name)) && to == o {
 		return
 	}
-	if m.deeds = m.deeds[:0]; to == o || to == nil || !alive(to) || to == e {
+	for i := range m.deeds {
+		if m.deeds[i].other == d.other {
+			m.deeds[i].do = nil
+		}
+	}
+	if to == o || to == nil || !alive(to) || to == e {
 		m.mind.target = 0
 		return
 	}
@@ -150,6 +156,8 @@ func strikesBack(rank int8, calls bool) goal {
 	}, stay: keeps, end: gives}
 }
 
+const mostHelpers = 16 // that one call brings
+
 func callsForHelp(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	reach := m.Value(s.known.followRange)
 	r := s.roomOf(e)
@@ -158,7 +166,7 @@ func callsForHelp(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 		if x, ok := o.Logic.(*Mob); ok && o != e && o.Type == e.Type && x.mind.target == 0 && !x.Dead() {
 			others = append(others, o)
 		}
-		return true
+		return len(others) < mostHelpers
 	})
 	for _, o := range others {
 		if victim := r.ents.ByID(d.other); victim != nil && s.in(r, o) {
@@ -175,7 +183,10 @@ func (t *thought) visible(p *Player) float64 {
 	if p.Flag(t.w.s.known.flags, flagSneaking) {
 		share = sneakSight
 	}
-	if p.Flag(t.w.s.known.flags, flagInvisible) {
+	if t.w.s.isItem(p.Gear[Head], t.m.kind.fooled) {
+		share *= headSight
+	}
+	if p.Flag(t.w.s.known.flags, flagInvisible) && !t.m.kind.keen {
 		worn := 0.0
 		for _, st := range p.Gear[Feet : Head+1] {
 			if st.Count > 0 {
@@ -187,39 +198,44 @@ func (t *thought) visible(p *Player) float64 {
 	return share
 }
 
+// picksPlayer makes a being now and then hunt the closest player that it notices and that fits. when may be nil.
+func (t *thought) picksPlayer(sight float64, when func(*thought) bool, fits func(*thought, *Player) bool) bool {
+	if t.m.mind.dice.below(huntOdds) != 0 || when != nil && !when(t) {
+		return false
+	}
+	var best *entity.Entity
+	most := math.Inf(1)
+	for _, p := range t.w.room.players {
+		d := between(p.Body.Pos, t.b.Pos)
+		if d >= most || d > sight*sight {
+			continue
+		}
+		if reach := max(sight*t.visible(p), leastSight); d <= reach*reach && t.fair(p.Entity) != nil && fits(t, p) {
+			best, most = p.Entity, d
+		}
+	}
+	if best == nil {
+		return false
+	}
+	t.aim(best, AtPlayer)
+	return true
+}
+
+func seesPlayer(t *thought, p *Player) bool { return t.sees(p.Entity) }
+
 // huntsPlayers makes a being hunt the closest player it sees.
 func huntsPlayers(rank int8, when func(*thought) bool) goal {
-	return goal{rank: rank, uses: aims, begin: func(t *thought) bool {
-		if t.m.mind.dice.below(huntOdds) != 0 || when != nil && !when(t) {
-			return false
-		}
-		var best *entity.Entity
-		most, sight := math.Inf(1), t.sight()
-		for _, p := range t.w.room.players {
-			d := between(p.Body.Pos, t.b.Pos)
-			if d >= most || d > sight*sight {
-				continue
-			}
-			if reach := max(sight*t.visible(p), leastSight); d <= reach*reach && t.fair(p.Entity) != nil && t.sees(p.Entity) {
-				best, most = p.Entity, d
-			}
-		}
-		if best == nil {
-			return false
-		}
-		t.aim(best, AtPlayer)
-		return true
-	}, stay: keeps, end: gives}
+	return goal{rank: rank, uses: aims, begin: func(t *thought) bool { return t.picksPlayer(t.sight(), when, seesPlayer) }, stay: keeps, end: gives}
 }
 
 // hunts makes a being hunt the closest one of a class.
 func hunts(rank int8, class string, when func(*thought) bool) goal {
 	return goal{rank: rank, uses: aims, begin: func(t *thought) bool {
 		kinds := t.w.s.classes[class]
-		if t.m.mind.dice.below(huntOdds) != 0 || !when(t) || !t.w.room.has(kinds) {
+		if t.m.mind.dice.below(huntOdds) != 0 || when != nil && !when(t) || !t.w.room.has(kinds) {
 			return false
 		}
-		o := t.closest(t.sight(), 4, func(o *entity.Entity, _ *Mob) bool { return contains(kinds, o.Type) && t.fair(o) != nil })
+		o := t.closestOf(kinds, t.sight(), 4, func(o *entity.Entity, _ *Mob) bool { return t.fair(o) != nil })
 		if o == nil {
 			return false
 		}
@@ -239,6 +255,11 @@ const strikePause = 20 // ticks
 
 // fights makes a being run to its target and hit it.
 func fights(rank int8, pace float64, when func(*thought) bool) goal {
+	return fightsWith(rank, pace, when, strikePause, strikes)
+}
+
+// fightsWith is fights with a pause between two hits, and with a hit of its own.
+func fightsWith(rank int8, pace float64, when func(*thought) bool, pause int32, hit func(*Entities, *entity.Entity, *Mob, *deed)) goal {
 	return goal{rank: rank, uses: walks | looks, each: true, begin: func(t *thought) bool {
 		o := t.prey()
 		if o == nil || when != nil && !when(t) {
@@ -260,8 +281,8 @@ func fights(rank int8, pace float64, when func(*thought) bool) goal {
 			t.chase(o, pace, 0)
 		}
 		if m.rest == 0 && t.reaches(o) && t.sees(o) {
-			m.rest = strikePause
-			t.plan(deed{do: strikes, other: o.ID})
+			m.rest = pause
+			t.plan(deed{do: hit, other: o.ID})
 		}
 	}, end: standsDown}
 }
@@ -382,10 +403,7 @@ func shoots(rank int8, pace float64) goal {
 			} else if m.aiming++; seen && m.aiming > bowDrawn {
 				t.plan(deed{do: shootsArrow, other: o.ID, n: drawn(m.aiming - 1)})
 				t.plan(deed{do: draws})
-				m.aiming, m.rest = 0, bowPause
-				if t.w.room.difficulty == hard {
-					m.rest = bowPauseTop
-				}
+				m.aiming, m.rest = 0, t.reload()
 			}
 		case m.rest > 0:
 			m.rest--

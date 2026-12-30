@@ -75,7 +75,12 @@ func (x *Villager) load(s *Entities, _ *entity.Entity, c *nbt.Compound) {
 	about, _ := c.Compound("VillagerData")
 	kind, _ := about.String("type")
 	work, _ := about.String("profession")
-	x.Type, x.Job = max(s.data.ID(villagerTypes, canonical(kind)), 0), max(s.data.ID(professions, canonical(work)), 0)
+	if x.Type = s.data.ID(villagerTypes, canonical(kind)); x.Type == registry.None {
+		x.Type = max(s.data.ID(villagerTypes, "minecraft:plains"), 0)
+	}
+	if x.Job = s.data.ID(professions, canonical(work)); x.Job == registry.None {
+		x.Job = max(s.data.ID(professions, "minecraft:none"), 0)
+	}
 	x.Trader.Level, x.Trader.XP = min(max(number(about, "level", 1), 1), mostLevels), number(c, "Xp", 0)
 	x.restocks, x.day = int(number(c, "RestocksToday", 0)), sometime
 	saved, _ := c.Compound("Offers")
@@ -150,8 +155,7 @@ func (s *Entities) WriteOffers(offers []item.Offer, unread ...*nbt.Compound) *nb
 
 func villagerIn(e *entity.Entity) *Villager {
 	if m, ok := e.Logic.(*Mob); ok {
-		x, _ := m.Nature.(*Villager)
-		return x
+		return shopOf(m)
 	}
 	return nil
 }
@@ -229,20 +233,32 @@ func (s *Entities) jobless(x *Villager) bool {
 // stock makes the offers of all levels that a villager has not made yet.
 func (s *Entities) stock(e *entity.Entity, x *Villager, from int32) {
 	x.stocked = true
-	if s.env.Loot == nil || s.jobless(x) {
+	if s.env.Loot == nil {
+		return
+	}
+	if k := e.Logic.(*Mob).kind; k != nil && k.wares != nil {
+		for _, set := range k.wares {
+			s.offer(e, x, set)
+		}
+		return
+	}
+	if s.jobless(x) {
 		return
 	}
 	name := string(s.data.Reg[professions].Key(x.Job))
 	for level := from; level <= x.Trader.Level; level++ {
-		set := key.Key(name + "/level_" + string(rune('0'+level)))
-		offers, err := s.env.Loot.Offers(set, s.context(e, Occasion{}))
-		if err != nil {
-			s.warn(err)
-		}
-		for _, o := range offers {
-			if s.env.Listener.Offering(e, &o, false) {
-				x.Trader.Offers = append(x.Trader.Offers, o)
-			}
+		s.offer(e, x, key.Key(name+"/level_"+string(rune('0'+level))))
+	}
+}
+
+func (s *Entities) offer(e *entity.Entity, x *Villager, set key.Key) {
+	offers, err := s.env.Loot.Offers(set, s.context(e, Occasion{}))
+	if err != nil {
+		s.warn(err)
+	}
+	for _, o := range offers {
+		if s.env.Listener.Offering(e, &o, false) {
+			x.Trader.Offers = append(x.Trader.Offers, o)
 		}
 	}
 }
@@ -277,7 +293,7 @@ func (s *Entities) trade(p *Player, e *entity.Entity, m *Mob, x *Villager) bool 
 // EndTrade lets a villager go on with its life after a player has closed its window.
 func (s *Entities) EndTrade(p *Player, e *entity.Entity) {
 	if m, ok := e.Logic.(*Mob); ok {
-		if x, ok := m.Nature.(*Villager); ok && x.customer == p.ID {
+		if x := shopOf(m); x != nil && x.customer == p.ID {
 			x.customer, x.wait = 0, learnPause
 		}
 	}
@@ -289,8 +305,8 @@ func (s *Entities) Serves(p *Player, e *entity.Entity) bool {
 	if !ok || !alive(e) || m.Dead() || !alive(p.Entity) || s.roomOf(e) != s.roomOf(p.Entity) {
 		return false
 	}
-	x, ok := m.Nature.(*Villager)
-	return ok && x.customer == p.ID && s.Reaches(p, e)
+	x := shopOf(m)
+	return x != nil && x.customer == p.ID && s.Reaches(p, e)
 }
 
 func (s *Entities) traded(e *entity.Entity, x *Villager, o *item.Offer, gives bool) {
@@ -300,7 +316,7 @@ func (s *Entities) traded(e *entity.Entity, x *Villager, o *item.Offer, gives bo
 	before := x.Trader.XP
 	x.Trader.XP += o.XP
 	points := 3 + s.rand.Int32N(4)
-	if need := levelXP[x.Trader.Level-1]; before < need && x.Trader.XP >= need {
+	if need := levelXP[x.Trader.Level-1]; x.Trader.Villager && before < need && x.Trader.XP >= need {
 		points += 5
 	}
 	if gives {
@@ -437,11 +453,11 @@ func takesJob(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 // trades makes a villager stand still while somebody looks at its offers.
 func trades(rank int8) goal {
 	busy := func(t *thought) bool {
-		p := t.player(t.m.Nature.(*Villager).customer)
+		p := t.player(shopOf(t.m).customer)
 		return p != nil && between(p.Body.Pos, t.b.Pos) < tradeReach
 	}
 	return goal{rank: rank, uses: walks | jumps | looks, begin: busy, stay: busy, run: func(t *thought) {
 		t.halt()
-		t.lookAtEntity(t.player(t.m.Nature.(*Villager).customer).Entity, headTurn)
+		t.lookAtEntity(t.player(shopOf(t.m).customer).Entity, headTurn)
 	}}
 }

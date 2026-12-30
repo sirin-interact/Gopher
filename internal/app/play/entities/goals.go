@@ -14,6 +14,13 @@ func walking(t *thought) bool { return t.walking() }
 
 func halts(t *thought) { t.halt() }
 
+// onlyWhen lets a goal begin only while something is so.
+func onlyWhen(so func(*thought) bool, g goal) goal {
+	begin := g.begin
+	g.begin = func(t *thought) bool { return so(t) && begin(t) }
+	return g
+}
+
 func swimming(t *thought) bool {
 	im := &t.m.fluids
 	return max(im.Water, im.Lava) > wadeDepth || im.Lava > 0 || im.Water > 0 && t.m.eyes < wadeDepth
@@ -211,16 +218,28 @@ const mostFailed = 4
 
 // closest finds the nearest being around that fits.
 func (t *thought) closest(side, up float64, fits func(*entity.Entity, *Mob) bool) (best *entity.Entity) {
+	t.w.room.ents.Around(entity.Grow(t.e.Body.Box(), side, up, side), t.closer(&best, fits))
+	return best
+}
+
+// closestOf is closest for beings of some types.
+func (t *thought) closestOf(kinds []registry.ID, side, up float64, fits func(*entity.Entity, *Mob) bool) (best *entity.Entity) {
+	if t.w.room.has(kinds) {
+		set := entity.KindsOf(kinds)
+		t.w.room.ents.AroundOf(&set, entity.Grow(t.e.Body.Box(), side, up, side), t.closer(&best, fits))
+	}
+	return best
+}
+
+func (t *thought) closer(best **entity.Entity, fits func(*entity.Entity, *Mob) bool) func(*entity.Entity) bool {
 	most := math.Inf(1)
-	t.w.room.ents.Around(entity.Grow(t.e.Body.Box(), side, up, side), func(o *entity.Entity) bool {
-		if m, ok := o.Logic.(*Mob); ok && o != t.e && !m.Dead() && fits(o, m) {
-			if d := between(o.Body.Pos, t.e.Body.Pos); d < most {
-				best, most = o, d
-			}
+	return func(o *entity.Entity) bool {
+		d := between(o.Body.Pos, t.e.Body.Pos)
+		if m, ok := o.Logic.(*Mob); ok && d < most && o != t.e && !m.Dead() && fits(o, m) {
+			*best, most = o, d
 		}
 		return true
-	})
-	return best
+	}
 }
 
 // ready reports whether a being looks for a partner.
@@ -233,7 +252,7 @@ func breeds(rank int8, pace float64) goal {
 		if !t.m.ready() {
 			return false
 		}
-		o := t.closest(reach, reach, func(o *entity.Entity, m *Mob) bool { return o.Type == t.e.Type && m.ready() })
+		o := t.closest(reach, reach, func(o *entity.Entity, m *Mob) bool { return couple(t.m, t.e, o) && m.ready() })
 		if o == nil {
 			return false
 		}

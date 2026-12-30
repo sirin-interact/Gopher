@@ -16,6 +16,7 @@ type Context struct {
 	Rand  enchant.Rand
 	Luck  float32
 	Tool  item.Stack
+	Bare  bool            // an empty Tool is a hand that holds nothing, which conditions can ask for
 	State *registry.State // the block, for blocks and what was cut or brushed
 
 	Explosion float32 // radius, 0 without an explosion

@@ -330,6 +330,8 @@ type crowd struct {
 	sneaks   bool
 
 	shattered int
+	keen      []*entity.Entity
+	heard     []registry.ID
 }
 
 type flash struct {
@@ -352,6 +354,8 @@ func (c *crowd) Describe(e *entity.Entity) Being {
 	living := name == "minecraft:cow" || name == "minecraft:stray" || name == "minecraft:player"
 	return Being{Eyes: 0.5, Living: living, InTheWay: living, Weighs: true, Burning: c.burning, Noisy: !c.hushed, Sneaking: c.sneaks}
 }
+
+func (*crowd) ShotMayGrief(*entity.Entity) bool { return true }
 
 func (c *crowd) Spawn(_ *tick.Level, kind registry.ID, at, speed geom.Vec3, logic any) *entity.Entity {
 	c.last++
@@ -461,8 +465,14 @@ func (c *crowd) Warn(*tick.Level, geom.BlockPos, *entity.Entity) (int32, bool) {
 func (c *crowd) Darken(_ *tick.Level, _ geom.BlockPos, level int32) {
 	c.darkened = append(c.darkened, level)
 }
-func (*crowd) PlayerNear(*tick.Level, geom.Vec3, float64) bool                { return true }
-func (c *crowd) Blasted(*tick.Level, *out.Explosion, map[entity.ID]geom.Vec3) { c.blasts++ }
+func (c *crowd) Keen(*tick.Level) []*entity.Entity { return c.keen }
+func (c *crowd) Hear(e *entity.Entity, what registry.ID, _ geom.Vec3, _ *entity.Entity) {
+	c.heard = append(c.heard, what)
+}
+func (*crowd) PlayerNear(*tick.Level, geom.Vec3, float64) bool { return true }
+func (c *crowd) Blasted(*tick.Level, *out.Explosion, *entity.Entity, map[entity.ID]geom.Vec3) {
+	c.blasts++
+}
 
 // lying is a dropped item.
 type lying struct{ stack item.Stack }
@@ -820,13 +830,13 @@ func entityOf(s *scene, p pos, saved *nbt.Compound) *world.BlockEntity {
 
 var _ cmds.Blocks = (*Blocks)(nil)
 
-func (c *crowd) CargoIn(_ *tick.Level, in geom.AABB) (*entity.Entity, Inventory) {
-	for e, v := range c.cargo {
-		if p := e.Body.Pos; e.Removed == entity.Alive && p.X >= in.Min.X && p.X < in.Max.X && p.Y >= in.Min.Y && p.Y < in.Max.Y && p.Z >= in.Min.Z && p.Z < in.Max.Z {
-			return e, v
+func (c *crowd) CargoIn(_ *tick.Level, in geom.AABB) (first *entity.Entity, _ Inventory) {
+	for e := range c.cargo {
+		if p := e.Body.Pos; (first == nil || e.ID < first.ID) && e.Removed == entity.Alive && p.X >= in.Min.X && p.X < in.Max.X && p.Y >= in.Min.Y && p.Y < in.Max.Y && p.Z >= in.Min.Z && p.Z < in.Max.Z {
+			first = e
 		}
 	}
-	return nil, nil
+	return first, c.cargo[first]
 }
 
 func (c *crowd) Cargo(e *entity.Entity) Inventory { return c.cargo[e] }

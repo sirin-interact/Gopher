@@ -16,6 +16,7 @@ import org.bukkit.command.CommandSender;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.craftbukkit.help.CustomHelpTopic;
 import org.bukkit.help.HelpTopic;
 import org.bukkit.help.IndexHelpTopic;
 
@@ -56,7 +57,7 @@ final class HelpFile {
     /** Topics with a text of their own. */
     List<HelpTopic> texts() {
         List<HelpTopic> topics = new ArrayList<>();
-        each("general-topics", (name, about) -> topics.add(new Text(name, text(about, "shortText"), text(about, "fullText"),
+        each("general-topics", (name, about) -> topics.add(new CustomHelpTopic(name, text(about, "shortText"), text(about, "fullText"),
                 about.getString("permission", ""))));
         return topics;
     }
@@ -101,23 +102,6 @@ final class HelpFile {
 
     private static String text(ConfigurationSection about, String key) {
         return ChatColor.translateAlternateColorCodes('&', about.getString(key, ""));
-    }
-
-    public static final class Text extends HelpTopic {
-        private final String permission;
-
-        Text(String name, String shortText, String fullText, String permission) {
-            this.name = name;
-            this.shortText = shortText;
-            this.fullText = shortText + "\n" + fullText;
-            this.permission = permission;
-        }
-
-        @Override
-        public boolean canSee(CommandSender sender) {
-            String needed = amendedPermission != null ? amendedPermission : permission;
-            return needed.isEmpty() || sender.hasPermission(needed);
-        }
     }
 
     public static final class Listing extends IndexHelpTopic {

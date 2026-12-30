@@ -271,8 +271,8 @@ public abstract class LiveServer extends ValueServer {
 
     @Override
     public UUID getPlayerUniqueId(String name) {
-        OfflinePlayer player = getOfflinePlayerIfCached(name);
-        return player == null ? null : player.getUniqueId();
+        OfflinePlayer known = getOfflinePlayerIfCached(name);
+        return known == null ? lookUp(name) : known.getUniqueId();
     }
 
     @Override
@@ -285,7 +285,13 @@ public abstract class LiveServer extends ValueServer {
         return Live.players().cached(name);
     }
 
-    /** Somebody unknown is looked up at Mojang, which takes a while. Servers in offline mode make an id of the name. */
+    /** Mojang may be asked about somebody unknown, which takes a while. Servers in offline mode make an id of the name. */
+    private UUID lookUp(String name) {
+        HostProfile profile = (HostProfile) createProfileExact(null, name);
+        profile.complete(false);
+        return profile.getId();
+    }
+
     @Override
     @SuppressWarnings("deprecation")
     public OfflinePlayer getOfflinePlayer(String name) {
@@ -293,10 +299,8 @@ public abstract class LiveServer extends ValueServer {
         if (known != null) {
             return known;
         }
-        HostProfile profile = (HostProfile) createProfileExact(null, name);
-        profile.complete(false);
-        return Live.players().unknown(profile.getId() == null
-                ? Profiles.offlineId(name) : profile.getId(), name);
+        UUID id = lookUp(name);
+        return Live.players().unknown(id == null ? Profiles.offlineId(name) : id, name);
     }
 
     @Override
@@ -1074,7 +1078,7 @@ public abstract class LiveServer extends ValueServer {
 
     @Override
     public Iterator<Recipe> recipeIterator() {
-        return recipes().all().iterator();
+        return recipes().iterator();
     }
 
     @Override

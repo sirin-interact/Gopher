@@ -41,6 +41,9 @@ public final class Spawner {
     private static final double DROP_SPREAD = 0.1;
     private static final double INSIDE_BLOCK = 0.25;
 
+    private static final Compound NAMELESS_ITEM = Compound.builder()
+            .put("Item", Compound.builder().put("id", "minecraft:stone").put("count", 1).build())
+            .put("PickupDelay", (short) DROP_DELAY).build();
     private static final Compound VARIED = Compound.of("varied", Nbt.flag(true));
 
     private Spawner() {}
@@ -69,9 +72,14 @@ public final class Spawner {
     /** An entity that is not in the world yet, so that a plugin can change it before anybody sees it. */
     public static Entity make(Location at, EntityType type, Compound data) {
         HostEntity entity = (HostEntity) Live.entities().byId(
-                Live.core().worldMake(Places.toWire(at), Registries.ENTITIES.of(type), NbtWriter.network(data)));
+                Live.core().worldMake(Places.toWire(at), Registries.ENTITIES.of(type), NbtWriter.network(whole(type, data))));
         entity.outside(true);
         return entity;
+    }
+
+    /** An item needs something to be. Plugins that spawn one without that give it a stack afterwards. */
+    private static Compound whole(EntityType type, Compound data) {
+        return type == EntityType.ITEM && data.get("Item") == null ? NAMELESS_ITEM : data;
     }
 
     /** Whether nobody has forbidden it. */
@@ -97,7 +105,7 @@ public final class Spawner {
         }
         if (change == null) {
             return present(Live.core().worldSpawn(
-                    Places.toWire(at), Registries.ENTITIES.of(type), NbtWriter.network(data), reason.name()), at, type, data);
+                    Places.toWire(at), Registries.ENTITIES.of(type), NbtWriter.network(whole(type, data)), reason.name()), at, type, data);
         }
         Entity entity = make(at, type, data);
         change.accept(entity);

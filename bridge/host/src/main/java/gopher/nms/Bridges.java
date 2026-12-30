@@ -21,6 +21,9 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
+import java.lang.invoke.MethodHandle;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.MethodType;
 import java.util.Locale;
 import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.Component;
@@ -28,13 +31,24 @@ import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextColor;
 import org.bukkit.NamespacedKey;
 import org.bukkit.block.data.BlockData;
+import org.bukkit.craftbukkit.inventory.CraftItemStack;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 
 /** Turns values of the API into those of the official classes and back. They meet in their stored form. */
 public final class Bridges {
+    private static final MethodHandle OFFICIAL_FORM = officialForm();
+
     private Bridges() {}
+
+    private static MethodHandle officialForm() {
+        try {
+            return MethodHandles.lookup().findStatic(Bridges.class, "handleOf", MethodType.methodType(Object.class, Object.class));
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
+    }
 
     public static Object toTag(Compound compound) {
         return callStatic(type("nbt.NbtIo"), "read", new DataInputStream(new ByteArrayInputStream(NbtWriter.file(compound))));
@@ -94,6 +108,16 @@ public final class Bridges {
             return twin.official;
         }
         return host.isEmpty() ? toOfficial(host) : StackTwin.of(host, toOfficial(host)).official;
+    }
+
+    /** Reads a field, unless it is the one that would hold the official form of a stack. */
+    static MethodHandle readerOf(Class<?> owner, String field, MethodHandle reader) {
+        return field.equals("handle") && CraftItemStack.class == owner ? OFFICIAL_FORM.asType(reader.type()) : reader;
+    }
+
+    /** For stacks that a plugin makes by the constructor. They are only as good as those of the API. */
+    public static void fill(Object stack, ItemStack like) {
+        Official.set(stack, "craftDelegate", like.clone());
     }
 
     /** The counterpart of handleOf. */

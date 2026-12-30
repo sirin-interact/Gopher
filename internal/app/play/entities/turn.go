@@ -1,0 +1,72 @@
+package entities
+
+import (
+	"slices"
+
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+)
+
+// inheritor is a Nature that takes something over from what the being was before.
+type inheritor interface {
+	inherits(s *Entities, from *Mob)
+}
+
+var kept = [...]string{"LeftHanded", savedChances, "Silent", "CustomNameVisible", "CanPickUpLoot"}
+
+// turnInto replaces a being by one of another type with full health. It returns nil when somebody objects, so wait before the next try.
+func (s *Entities) turnInto(e *entity.Entity, m *Mob, kind registry.ID, why Reason) *entity.Entity {
+	if kind == registry.None {
+		return nil
+	}
+	r, to, gear := s.roomOf(e), s.newMob(kind, e.Body.Pos), m.Gear
+	x := to.Logic.(*Mob)
+	x.Gear, x.Stays, x.Still, x.Invulnerable, x.Fire = gear, m.Stays, m.Still, m.Invulnerable, m.Fire
+	for _, name := range kept {
+		if v, ok := e.Extra.Get(name); ok {
+			to.Extra.Put(name, v)
+		}
+	}
+	for _, f := range s.switches() {
+		to.Set(f.slot, e.Meta[f.slot])
+	}
+	to.Replace(s.known.customName, e.Meta[s.known.customName])
+	to.Tags = slices.Clone(e.Tags)
+	if m.Growth < 0 {
+		s.SetGrowth(to, m.Growth)
+	}
+	if h, ok := x.Nature.(inheritor); ok {
+		h.inherits(s, m)
+	}
+	edit(to, func(b *entity.Body) {
+		b.Rot, b.HeadYaw, b.Vel, b.OnGround = e.Body.Rot, e.Body.HeadYaw, e.Body.Vel, e.Body.OnGround
+	})
+	s.present(to, x)
+	if !s.welcome(to, r.Level, why) || !s.still(r, e, m) || !s.env.Listener.Transforming(e, []*entity.Entity{to}, string(why)) || !alive(to) || !s.still(r, e, m) || m.Gear != gear {
+		return nil // refused, gone, or it wears something else by now
+	}
+	vehicle, riders, held := r.ents.ByID(e.Vehicle), e.Riders, s.holdings(e, m)
+	s.unpacks(e)
+	s.exitAs(e, entity.Discarded, Transformed)
+	s.enter(to, r.Level)
+	for _, st := range held {
+		s.shedAfter(to, r.Level, s.mouth(to), s.scattered(), st, throwDelay)
+	}
+	for _, a := range m.Effects() {
+		s.AddEffect(to, a, ByUnknown, nil)
+	}
+	s.seatsAgain(r, to, vehicle, riders)
+	return to
+}
+
+// seatsAgain puts a being in the place of the one that it was before.
+func (s *Entities) seatsAgain(r *room, to, vehicle *entity.Entity, riders []entity.ID) {
+	for _, id := range riders {
+		if o := r.ents.ByID(id); o != nil {
+			s.Seat(o, to)
+		}
+	}
+	if vehicle != nil {
+		s.Seat(to, vehicle)
+	}
+}

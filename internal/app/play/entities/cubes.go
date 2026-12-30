@@ -1,0 +1,441 @@
+package entities
+
+import (
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+)
+
+const (
+	cubeMemory = 300 // ticks after which a slime is tired of its target
+	cubeLarge  = 4   // size of the largest that appear by themselves, who all need room for one
+
+	magmaBite   = 2 // damage beyond its size
+	magmaJump   = float64(float32(0.42))
+	magmaHigher = float64(float32(0.1)) // for each point of its size
+	magmaRise   = float64(float32(0.22))
+	magmaFaster = float64(float32(0.05))
+)
+
+func altersSlime(k *species) {
+	k.hunts = append(k.hunts, hunts(3, "IronGolem", nil))
+	k.uses, k.hit = cubeEgg, cubeBites
+	was := k.act
+	k.act = func(t *thought) {
+		// Slimes have no goals that would count with this.
+		if m := &t.m.mind; m.target == 0 {
+			m.rest = 0
+		} else if m.rest++; m.rest > cubeMemory {
+			m.rest = 0
+			gives(t)
+		}
+		was(t)
+	}
+}
+
+// cubeEgg keeps its own egg from making a baby of one that divides instead.
+func cubeEgg(s *Entities, c *click) (done, swings bool) {
+	return s.ownEgg(c), false
+}
+
+func cubeBites(s *Entities, e *entity.Entity, _ *Mob, _ *entity.Entity) {
+	s.play(e, "minecraft:entity.slime.attack", 1, s.voice(), true)
+}
+
+func newMagmaCube(slime *species) *species {
+	k := slime.like("magma_cube")
+	k.cube = &cube{pause: 4, stings: true, grows: func(s *Entities, m *Mob, size int32) {
+		m.SetBase(s.known.attackDamage, float64(size)+magmaBite)
+		m.SetBase(s.known.jumpStrength, magmaJump+magmaHigher*float64(size))
+	}}
+	k.sound, k.moves = magmaSounds, magmaMoves
+	k.spawns = func(w *worker, _ dice, at geom.BlockPos) bool {
+		return w.cubeFits("minecraft:magma_cube", at, cubeLarge)
+	}
+	return k
+}
+
+// cubeFits reports whether a cube of some size has room at a place that is dry.
+func (w *worker) cubeFits(kind key.Key, at geom.BlockPos, size float32) bool {
+	one := w.s.sizeOf(w.s.Types.ID(kind))
+	box := entity.Size{Width: one.Width * size, Height: one.Height * size}.At(middle(at))
+	return w.space.Free(box, entity.Stance{}) && !w.s.flooded(w.space, box)
+}
+
+func magmaSounds(m *Mob, sound string) (name key.Key, volume, pitch float32) {
+	x := m.Nature.(*Slime)
+	pitch = 1
+	if sound == "hurt" || sound == "death" {
+		pitch = x.lift()
+	}
+	if x.Size == smallSlime && sound != "jump" {
+		sound += "_small"
+	}
+	return key.Key("minecraft:entity.magma_cube." + sound), 0.4 * float32(x.Size), pitch
+}
+
+// magmaMoves lets a magma cube move through lava as if it was air, and jump out of it.
+func magmaMoves(t *thought, g gait) bool {
+	lava := t.m.fluids.Lava
+	if lava <= 0 {
+		return t.stride(g, &t.drift)
+	}
+	if g.jump {
+		t.b.Vel.Y = magmaRise + magmaFaster*float64(t.m.Nature.(*Slime).Size)
+	}
+	t.m.fluids.Lava = 0
+	ok := t.stride(g, &t.drift)
+	t.m.fluids.Lava = lava
+	return ok
+}
+
+// SulfurCube is what only sulfur cubes have.
+type SulfurCube struct {
+	Wait   int32 // ticks until it takes blocks off the ground again
+	Fuse   int32 // ticks until it explodes, -1 for never
+	Bucket bool  // came out of one
+
+	all   *sulfurTraits
+	trait *sulfurTrait // of its block, nil without one
+	block registry.ID  // item in it that it is fitted to
+	size  int32        // 0 while it has none yet
+	most  int32        // what its fuse began with
+	quiet int32        // ticks until it sounds again when somebody pushes it
+	froze geom.BlockPos
+
+	heading           float32
+	turning, resting  int32
+	grounded, tempted bool
+	lure              geom.Vec3
+}
+
+const (
+	sulfurSmall = 1 // sizes
+	sulfurLarge = 2
+
+	sulfurSheds = 100 // ticks after shears in which it takes nothing
+	sulfurLooks = 20  // ticks between two looks for what it likes
+	sulfurParts = 2
+
+	sulfurMeals key.Key = "minecraft:sulfur_cube_swallowable"
+)
+
+func newSulfurCube(all *sulfurTraits) *species {
+	k := &species{voice: "sulfur_cube", loud: 1, diet: "minecraft:sulfur_cube_food", act: sulfurLives}
+	k.nature = func() nature { return &SulfurCube{all: all, block: registry.None, Fuse: -1} }
+	k.hooks = hooks{
+		cube: &cube{}, gentle: true, uses: sulfurUses, shears: sulfurSheared, wards: sulfurWards, moves: sulfurRolls, sound: sulfurVoice,
+		wears: func(*Mob, uint8) bool { return false },
+		stays: func(m *Mob) bool { return m.Nature.(*SulfurCube).Bucket },
+		scale: func(m *Mob) float32 {
+			if m.Baby() {
+				return sulfurSmall
+			}
+			return sulfurLarge
+		},
+		pays: func(s *Entities, m *Mob) int32 {
+			if m.Baby() {
+				return 0
+			}
+			return 1 + s.rand.Int32N(2)
+		},
+		spawns: func(w *worker, _ dice, at geom.BlockPos) bool {
+			return w.cubeFits("minecraft:sulfur_cube", at, sulfurLarge)
+		},
+	}
+	return k
+}
+
+func (x *SulfurCube) load(s *Entities, e *entity.Entity, c *nbt.Compound) {
+	m := e.Logic.(*Mob)
+	if number(c, "Size", sulfurLarge-1) < sulfurLarge-1 && !m.Baby() {
+		m.Growth = -childhood
+	}
+	x.Wait, x.Fuse = number(c, "pickup_timer", 0), max(number(c, "fuse", -1), -1)
+	poured, _ := c.Bool(savedBucket)
+	x.Bucket, _ = c.Bool("from_bucket")
+	x.Bucket = x.Bucket || poured
+	x.grounded, _ = c.Bool("wasOnGround")
+	x.most = x.Fuse
+	x.fit(s, e, m)
+}
+
+func (x *SulfurCube) save(_ *Entities, c *nbt.Compound) {
+	size := int32(sulfurLarge)
+	if number(c, "Age", 0) < 0 {
+		size = sulfurSmall
+	}
+	c.Put("Size", size-1).PutBool("wasOnGround", x.grounded).Put("pickup_timer", x.Wait).Put("fuse", x.Fuse).PutBool("from_bucket", x.Bucket)
+}
+
+func (x *SulfurCube) show(s *Entities, e *entity.Entity) {
+	x.fit(s, e, e.Logic.(*Mob))
+	e.SetInt(s.known.size, x.size)
+	if x.Fuse < 0 {
+		x.most = -1
+	}
+	s.mark(e, "SulfurCube", "MAX_FUSE", x.most)
+	s.mark(e, "SulfurCube", "FROM_BUCKET", x.Bucket)
+}
+
+func (x *SulfurCube) detail(_, name string) any {
+	if name == "size" {
+		return x.size
+	}
+	return nil
+}
+
+// fits reports whether a cube is what its age and its block ask for.
+func (x *SulfurCube) fits(m *Mob) bool {
+	return x.size == int32(m.kind.scale(m)) && x.block == sulfurBlock(m)
+}
+
+func sulfurBlock(m *Mob) registry.ID {
+	if st := m.Gear[BodyArmor]; st.Count > 0 {
+		return st.Item
+	}
+	return registry.None
+}
+
+func (x *SulfurCube) fit(s *Entities, e *entity.Entity, m *Mob) {
+	if size := int32(m.kind.scale(m)); x.size != size {
+		x.size = size
+		m.SetBase(s.known.maxHealth, float64(4*size))
+		m.SetBase(s.known.speed, float64(float32(0.2)+float32(0.1)*float32(size)))
+		s.SetHealth(e, m.Health)
+		s.resize(e, m)
+	}
+	if x.block == sulfurBlock(m) {
+		return
+	}
+	if x.trait != nil {
+		for _, mod := range x.trait.mods {
+			m.Unmodify(mod.id, mod.Key)
+		}
+	}
+	x.block, x.trait = sulfurBlock(m), x.all.of(s.data, m.Gear[BodyArmor])
+	if x.trait == nil || x.trait.fuse <= 0 {
+		x.Fuse = -1
+	}
+	if x.trait != nil {
+		for _, mod := range x.trait.mods {
+			m.Modify(mod.id, mod.Modifier, true)
+		}
+	}
+}
+
+func sulfurFits(s *Entities, e *entity.Entity, m *Mob, _ *deed) { m.Nature.(*SulfurCube).show(s, e) }
+
+func sulfurVoice(m *Mob, sound string) (name key.Key, volume, pitch float32) {
+	switch {
+	case m.Baby() && (sound == "hurt" || sound == "death"):
+		return key.Key("minecraft:entity.small_sulfur_cube." + sound), 1, 1 / 1.5 // the usual lift of babies is in these sounds already
+	case m.Baby() || sound == "eat":
+		return key.Key("minecraft:entity.small_sulfur_cube." + sound), 1, 1
+	}
+	return key.Key("minecraft:entity.sulfur_cube." + sound), 1, 1
+}
+
+// sulfurLives is one tick in the life of a sulfur cube: it hops around until it has swallowed a block.
+func sulfurLives(t *thought) {
+	x := t.m.Nature.(*SulfurCube)
+	if !x.fits(t.m) {
+		t.plan(deed{do: sulfurFits})
+	}
+	if x.Wait > 0 {
+		x.Wait--
+	}
+	if x.trait != nil {
+		t.sulfurActs(x)
+		return
+	}
+	if (t.e.Age+int32(t.e.ID))%sulfurLooks == 0 {
+		t.sulfurTempted(x)
+	}
+	t.sulfurHops(x)
+}
+
+// sulfurTempted looks for the closest player with something that a cube likes, or for a block on the ground.
+func (t *thought) sulfurTempted(x *SulfurCube) {
+	reach := t.m.Value(t.w.s.known.temptRange)
+	best := reach * reach
+	x.tempted = false
+	likes := func(st item.Stack) bool {
+		if t.m.Baby() {
+			return t.m.kind.eats(st)
+		}
+		return st.Count > 0 && t.w.s.data.Tagged(itemTypes, sulfurMeals, st.Item)
+	}
+	for _, p := range t.w.room.players {
+		if d := between(p.Body.Pos, t.b.Pos); d < best && p.Mode != Spectator && !p.Dead() && (likes(p.Gear[MainHand]) || likes(p.Gear[OffHand])) {
+			best, x.lure, x.tempted = d, p.Body.Pos, true
+		}
+	}
+	if t.m.Baby() || x.Wait > 0 || t.w.room.ents.Count(t.w.s.known.item) == 0 || !t.w.s.rule(t.w.room.Level, "minecraft:mob_griefing") {
+		return
+	}
+	t.w.room.ents.Around(entity.Grow(t.b.Box(), reach, reach, reach), func(o *entity.Entity) bool {
+		it, ok := o.Logic.(*Item)
+		if !ok || it.Delay != 0 || !likes(it.Stack) {
+			return true
+		}
+		if entity.Overlap(o.Body.Box(), entity.Grow(t.b.Box(), itemReach, 0, itemReach)) {
+			t.plan(deed{do: sulfurTakes, other: o.ID})
+			return false
+		}
+		if d := between(o.Body.Pos, t.b.Pos); d < best {
+			best, x.lure, x.tempted = d, o.Body.Pos, true
+		}
+		return true
+	})
+}
+
+func (t *thought) sulfurHops(x *SulfurCube) {
+	m, b := &t.m.mind, t.b
+	if x.tempted {
+		x.heading = yawTo(geom.Vec3{X: x.lure.X - b.Pos.X, Z: x.lure.Z - b.Pos.Z})
+	} else if x.turning--; x.turning <= 0 {
+		x.turning, x.heading = 40+m.dice.below(60), float32(m.dice.below(360))
+	}
+	b.Rot.Yaw = turned(geom.Rot{Yaw: towards(b.Rot.Yaw, x.heading, sharpestTurn)}).Yaw
+	b.HeadYaw = b.Rot.Yaw
+	if b.OnGround && !x.grounded {
+		t.plan(deed{do: sulfurCries, name: "squish"})
+	}
+	x.grounded = b.OnGround
+	speed, floating := t.m.power(&t.w.s.known).speed, swimming(t)
+	if floating {
+		speed *= 1.2
+		t.gait.jump = m.dice.share() < 0.8
+	}
+	t.gait.pace = float32(speed)
+	if floating || !b.OnGround {
+		t.gait.ahead = speed
+		return
+	}
+	if x.resting--; x.resting <= 0 {
+		x.resting = 10 + m.dice.below(20)
+		t.gait.ahead, t.gait.jump = speed, true
+		t.plan(deed{do: sulfurCries, name: "jump"})
+	}
+}
+
+func sulfurCries(s *Entities, e *entity.Entity, m *Mob, d *deed) { s.voiced(e, m, string(d.name), 1) }
+
+func sulfurTakes(s *Entities, e *entity.Entity, m *Mob, d *deed) {
+	o, x := s.roomOf(e).ents.ByID(d.other), m.Nature.(*SulfurCube)
+	if !alive(o) || m.Baby() || sulfurBlock(m) != registry.None || x.Wait > 0 {
+		return
+	}
+	if it, ok := o.Logic.(*Item); ok && s.data.Tagged(itemTypes, sulfurMeals, it.Stack.Item) {
+		if got := s.grab(e, m, o, it, 1); got.Count > 0 {
+			s.sulfurSwallows(e, m, got)
+		}
+	}
+}
+
+// sulfurSwallows puts a block into a cube. The one that it had falls down.
+func (s *Entities) sulfurSwallows(e *entity.Entity, m *Mob, st item.Stack) {
+	was := s.sulfurSpits(e, m)
+	s.equip(e, m, BodyArmor, st)
+	m.Nature.show(s, e)
+	s.play(e, "minecraft:entity.sulfur_cube.absorb", 1, 1, true)
+	if was.Count > 0 {
+		s.shed(e, s.Level(e), s.mouth(e), s.scattered(), was)
+	}
+}
+
+// sulfurSpits takes the block out of a cube.
+func (s *Entities) sulfurSpits(e *entity.Entity, m *Mob) item.Stack {
+	was := m.Gear[BodyArmor]
+	s.dress(e, &m.Living, func(slot uint8) item.Stack {
+		if slot == BodyArmor {
+			return item.Stack{}
+		}
+		return m.Gear[slot]
+	})
+	return was
+}
+
+func sulfurSheared(s *Entities, e *entity.Entity, m *Mob, by *Shears) bool {
+	x, st, r := m.Nature.(*SulfurCube), m.Gear[BodyArmor], s.roomOf(e)
+	if st.Count <= 0 || x.Fuse >= 0 {
+		return false
+	}
+	by.Drops = []item.Stack{st}
+	if !s.env.Listener.Shearing(e, by) || !s.still(r, e, m) || m.Gear[BodyArmor] != st || x.Fuse >= 0 {
+		return false
+	}
+	s.sulfurSpits(e, m)
+	x.Wait = sulfurSheds
+	x.show(s, e)
+	s.play(e, "minecraft:entity.sulfur_cube.eject", 1, 1, true)
+	for _, st := range by.Drops {
+		s.shed(e, r.Level, s.mouth(e), s.scattered(), st)
+	}
+	return true
+}
+
+func sulfurUses(s *Entities, c *click) (done, swings bool) {
+	x := c.m.Nature.(*SulfurCube)
+	if own, _ := cubeEgg(s, c); own {
+		return true, false
+	}
+	if c.st.Count <= 0 || c.m.Baby() || x.Fuse >= 0 {
+		return x.Fuse >= 0 && s.isItem(c.st, "minecraft:bucket"), false // nobody catches one that is lit
+	}
+	switch {
+	case s.data.Tagged(itemTypes, sulfurMeals, c.st.Item):
+		if !s.takeOne(c) {
+			return true, false
+		}
+		s.sulfurSwallows(c.e, c.m, c.st.WithCount(1))
+		return true, true
+	case x.trait != nil && x.trait.fuse > 0 && s.data.Tagged(itemTypes, "minecraft:creeper_igniters", c.st.Item):
+		s.sulfurLights(c.e, x, x.trait.fuse)
+		s.play(c.e, "minecraft:item.flintandsteel.use", 1, s.rand.Float32()*0.4+0.8, true)
+		if s.carries(c.st, "minecraft:max_damage") {
+			s.blunt(c.p, c.slot, c.st, 1)
+		} else {
+			s.takeOne(c)
+		}
+		return true, true
+	}
+	return false, false
+}
+
+// divide leaves two small cubes where a large one died.
+func (x *SulfurCube) divide(s *Entities, e *entity.Entity) {
+	m, count := e.Logic.(*Mob), int32(sulfurParts)
+	if m.Baby() || !s.env.Listener.Dividing(e, &count) || count <= 0 {
+		return
+	}
+	// Up to 26.3 the small ones do not remember the bucket.
+	l, body, name, scooped := s.Level(e), e.Body, e.Meta[s.known.customName], x.Bucket && s.has("minecraft:frostbite")
+	children := make([]*entity.Entity, 0, min(count, mostParts))
+	for i := range min(count, mostParts) {
+		off := float64(body.Size.Width) / 4
+		child := s.newMob(e.Type, plus(body.Pos, geom.Vec3{X: (float64(i%2)*2 - 1) * off, Y: 0.5, Z: (float64(i/2%2)*2 - 1) * off}))
+		own := child.Logic.(*Mob)
+		s.SetGrowth(child, -childhood)
+		if name != nil {
+			child.Replace(s.known.customName, name)
+		}
+		own.Stays = m.Stays && (!x.Bucket || scooped || name != nil)
+		own.Nature.(*SulfurCube).Bucket = scooped
+		own.Nature.show(s, child)
+		child.Dim = l.Dim.Key
+		children = append(children, child)
+	}
+	if !s.env.Listener.Transforming(e, children, "SPLIT") {
+		return
+	}
+	for _, child := range children {
+		if alive(child) {
+			s.appear(child, l, Divided)
+		}
+	}
+}

@@ -3,6 +3,7 @@ package entities
 import (
 	"math"
 
+	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
@@ -110,6 +111,9 @@ func (s *Entities) cast(p *Player, off bool) bool {
 	s.enter(e, r.Level)
 	p.line.hook = e.ID
 	s.sound(r.Level, p.Body.Pos, "minecraft:entity.fishing_bobber.throw", sourceNeutral, 0.5, 0.4/(s.rand.Float32()*0.4+0.8))
+	if s.feeling != nil && s.feeling.Listens(r.Level) {
+		s.feeling.Noise(r.Level, noise.Shoot, e.Body.Pos, p.Entity, 0)
+	}
 	return true
 }
 

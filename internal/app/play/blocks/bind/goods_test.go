@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/in"
+	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/blocks"
 	"github.com/sirin-interact/gopher/internal/app/play/container"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
@@ -411,8 +412,18 @@ func TestComponentsDecideWhatStacksDo(t *testing.T) {
 			t.Fatalf("%s was placed", g.name(at))
 		}
 		for name, want := range map[string]bool{"": false, "apple": false, "stick": true} {
+			g.hall.near = nil
 			if g.hold(name); opened() != want {
 				t.Errorf("the chest opens for %q: %v", name, !want)
+			}
+			if want {
+				continue
+			}
+			if len(g.hall.near) != 1 {
+				t.Fatalf("a locked chest sounds like %+v", g.hall.near)
+			}
+			if x, _ := g.hall.near[0].(out.Sound); x.Name != "minecraft:block.chest.locked" || x.At != block.Middle(at) {
+				t.Errorf("a locked chest sounds like %+v", g.hall.near)
 			}
 		}
 		g.world.Column(at.Chunk()).Entity(at).Extra.Put("lock", nbt.NewCompound())

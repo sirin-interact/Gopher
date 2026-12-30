@@ -79,7 +79,9 @@ func TestBitesComeAndGo(t *testing.T) {
 				if e.Meta[shown] != (h.phase == biting) {
 					t.Fatalf("the client sees %v in phase %d", e.Meta[shown], h.phase)
 				}
-				ticks[was]++
+				if h.deep {
+					ticks[was]++
+				}
 				if h.phase == was {
 					continue
 				}
@@ -117,6 +119,7 @@ func TestRefusedBites(t *testing.T) {
 		{FailedAttempt, []FishState{FailedAttempt}, biting},
 	} {
 		b, x, p, e, h := biteFloats(t, "")
+		b.blocks.Fill(-20, 50, 2, 20, 63, 40, "water")
 		x.no[c.no] = true
 		b.until("the first refusal", 1500, func() bool { return x.states[len(x.states)-1] == c.no })
 		x.states = nil
@@ -127,7 +130,13 @@ func TestRefusedBites(t *testing.T) {
 				least, most = 20, 40
 			}
 			for i, want := range c.states {
-				n := b.until("the next question", 700, func() bool { return len(x.states) > i })
+				dry := 0
+				n := b.until("the next question", 700, func() bool {
+					if !h.deep {
+						dry++
+					}
+					return len(x.states) > i
+				}) - dry
 				equal(t, "question", x.states[i], want)
 				if i == 0 && (n < least || n > most) {
 					t.Errorf("%d is asked again after %d ticks", c.no, n)
@@ -427,23 +436,25 @@ func TestOpenWaterAtTheEdgeOfTheWorld(t *testing.T) {
 	equal(t, "open where one is not", w.openWater(geom.BlockPos{X: side - 2, Y: 63, Z: 5}), false)
 }
 
-// TestBitesInOpenWater follows a bobber, which a fish pulls down, in water of different depths.
+// TestBitesInOpenWater follows a bobber, which fish pull down, in water of different depths.
 func TestBitesInOpenWater(t *testing.T) {
 	for _, version := range ponds {
 		t.Run(version, func(t *testing.T) {
 			b, _, p, _ := pond(t, version)
-			for bottom, want := range map[int32]bool{61: true, 62: true, 63: false} {
-				b.blocks.Fill(-20, 60, 2, 20, 63, 40, "stone")
+			for bottom, want := range map[int32]bool{50: true, 62: true, 63: false} {
+				b.blocks.Fill(-20, 50, 2, 20, 63, 40, "stone")
 				b.blocks.Fill(-20, bottom, 2, 20, 63, 40, "water")
 				b.pass(1)
 				b.UseItem(p, false)
-				_, h := b.bobber(p)
+				e, h := b.bobber(p)
 				for range 3 {
 					b.until("a bite", 1500, func() bool { return h.phase == biting })
+					dips := false // so far that it needs one more layer of water
 					for i := 0; h.phase == biting && i < 40; i++ {
-						if h.open != want {
+						if want := want && !(dips && bottom == 62); h.open != want {
 							t.Fatalf("open water is %v with the bottom at %d and %d ticks to go", h.open, bottom, h.left)
 						}
+						dips = dips || e.Body.Pos.Y < 63
 						b.pass(1)
 					}
 				}
@@ -482,22 +493,36 @@ func TestOpenWaterIsLostUntilTheNextWait(t *testing.T) {
 	equal(t, "open at the next bite", h.open, true)
 }
 
-func TestOpenWaterThatRunsDry(t *testing.T) {
-	b, _, _, h := bitten(t, "")
-	b.pass(2)
-	equal(t, "open in the water", h.open, true)
-	b.blocks.Fill(-20, 60, 2, 20, 63, 40, "air")
-	b.pass(2)
-	equal(t, "phase", h.phase, biting)
-	equal(t, "open without water", h.open, false)
-	b.until("the end of the bite", 40, func() bool { return h.phase == waiting })
+func TestFishStayOnTheLineOutOfTheWater(t *testing.T) {
+	for _, phase := range []phase{waiting, coming, biting} {
+		b, _, p, h := bitten(t, "")
+		l := b.reelStones(1)
+		b.pass(2)
+		equal(t, "open in the water", h.open, true)
+		h.phase, h.left = phase, 40
+		b.blocks.Fill(-20, 59, 2, 20, 59, 40, "stone")
+		b.blocks.Fill(-20, 60, 2, 20, 63, 40, "air")
+		b.pass(200)
+		equal(t, "phase", h.phase, phase)
+		equal(t, "ticks left", h.left, 40)
+		if phase != biting {
+			b.blocks.Fill(-20, 60, 2, 20, 63, 40, "water")
+			b.until("it goes on in the water", 100, func() bool { return h.phase != phase })
+			continue
+		}
+		e, _ := b.bobber(p)
+		b.until("it is on the ground", 2, func() bool { return e.Body.OnGround })
+		b.UseItem(p, false)
+		equal(t, "catches", len(l.seen), 1)
+		equal(t, "wear", b.used(), groundWear)
+	}
 }
 
 // TestTrailOfAFish looks at the particles that come closer on the water, and only there.
 func TestTrailOfAFish(t *testing.T) {
 	b, _, _, e, h := biteFloats(t, "")
 	b.pass(60)
-	surface, turns := 63+float64(b.data.Fluids[b.data.States[b.state("water")].Fluid].Height), 0.0
+	turns := 0.0
 	h.phase, h.left = coming, 80
 	for range h.left - 1 {
 		b.audience.near = nil
@@ -509,7 +534,7 @@ func TestTrailOfAFish(t *testing.T) {
 		}
 		x, z := m.At.X-e.Body.Pos.X, m.At.Z-e.Body.Pos.Z
 		near(t, "distance", math.Hypot(x, z), float64(h.left)*0.1)
-		near(t, "height", m.At.Y, surface)
+		near(t, "height", m.At.Y, 64)
 		turn := math.Abs(h.angle - from)
 		if turns += turn; turn > 0.2 {
 			t.Errorf("it turns by %v", turn)
@@ -528,13 +553,31 @@ func TestTrailOfAFish(t *testing.T) {
 	for _, m := range b.audience.near {
 		if m, ok := m.(*out.Particles); ok {
 			n++
-			if p := blockAt(m.At); max(p.X-at.X, at.X-p.X) > 2 || max(p.Z-at.Z, at.Z-p.Z) > 2 {
+			if p := blockAt(m.At); m.Spread[1] == 0 && max(p.X-at.X, at.X-p.X) > 2 || max(p.Z-at.Z, at.Z-p.Z) > 2 {
 				t.Fatalf("particles on dry land at %v", m.At)
 			}
 		}
 	}
 	if n < 50 {
 		t.Errorf("only %d particles in 3000 ticks", n)
+	}
+}
+
+// TestTrailOverWaterloggedBlocks expects one from 26.4 on.
+func TestTrailOverWaterloggedBlocks(t *testing.T) {
+	for _, version := range versions {
+		t.Run(version, func(t *testing.T) {
+			b, _, _, e, _ := biteFloats(t, version)
+			for state, want := range map[string]bool{
+				"water": true, "stone": false, "oak_slab[type=bottom,waterlogged=false]": false,
+				"oak_slab[type=bottom,waterlogged=true]": version >= "26.4", "kelp_plant": version >= "26.4",
+			} {
+				b.blocks.Fill(-20, 63, 2, 20, 63, 40, state)
+				b.audience.near = nil
+				b.trail(b.rooms[0], e, 1, 3)
+				equal(t, state, count[*out.Particles](b.audience.near) > 0, want)
+			}
+		})
 	}
 }
 

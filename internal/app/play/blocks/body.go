@@ -63,6 +63,7 @@ func (b *Blocks) Track(l *tick.Level, e *entity.Entity) {
 		g.table = b.table
 	case *Primed:
 		g.table = b.table
+		b.showFuse(e, g)
 	default:
 		b.readBody(e, e.Extra)
 	}
@@ -91,6 +92,7 @@ func (b *Blocks) readBody(e *entity.Entity, saved *nbt.Compound) {
 			}
 		}
 		e.Logic = p
+		b.showFuse(e, p)
 		return
 	}
 	f := &Falling{
@@ -411,10 +413,21 @@ func (l *level) prime(p pos, by being, fuse int32) bool {
 	if e == nil {
 		return false
 	}
+	b.showFuse(e, logic)
 	l.bodies = append(l.bodies, e)
 	l.soundAt(at, b.sounds.TntPrimed, 1, 1, 0)
 	l.noise(noise.PrimeFuse, at, by, 0)
 	return true
+}
+
+// showFuse tells clients what is unusual about lit TNT. They count the fuse down themselves, and take the TNT away when it is over.
+func (b *Blocks) showFuse(e being, p *Primed) {
+	if k := &b.known; k.fuse != entity.NoSlot && p.Fuse != primeFuse {
+		e.Set(k.fuse, p.Fuse)
+	}
+	if k := &b.known; k.fused != entity.NoSlot && p.State != k.tnt {
+		e.Set(k.fused, p.State)
+	}
 }
 
 func (l *level) runPrimed(e being, p *Primed) {
@@ -481,7 +494,7 @@ func useTntWith(l *level, p pos, s state, c *Click) result {
 }
 
 func struckTnt(l *level, p pos, s state, by being, _ face, _ geom.Vec3) {
-	if by == nil || !l.b.env.Beings.Describe(by).Burning || !l.b.env.Listener.Touching(by, l.place(p, s), block.Air) || l.get(p) != s {
+	if by == nil || !l.b.env.Beings.Describe(by).Burning || !l.b.env.Beings.ShotMayGrief(by) || !l.b.env.Listener.Touching(by, l.place(p, s), block.Air) || l.get(p) != s {
 		return
 	}
 	if l.lights(p, s, FuseByProjectile, by, Nowhere) && l.prime(p, by, primeFuse) {

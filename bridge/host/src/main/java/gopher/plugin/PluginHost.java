@@ -232,7 +232,7 @@ public final class PluginHost implements DependencyContext {
     }
 
     private void bootstrap(PluginEntry entry, PaperPluginMeta meta) throws Exception {
-        requireApi(meta.getAPIVersion());
+        requireRecentApi(meta.getAPIVersion()); // on Paper such plugins may ask for a newer version than the one of the server
         List<Path> libraries = libraries(entry, meta.loader());
         entry.paperLoader = new PaperPluginLoader(meta, entry.file, dataFolder(entry).toFile(), libraries,
                 entry.relinker, context.loader());
@@ -249,6 +249,10 @@ public final class PluginHost implements DependencyContext {
         if (wanted != null && isOlder(here, wanted)) {
             throw new InvalidPluginException("needs API version " + wanted + ", this server has " + here);
         }
+        requireRecentApi(wanted);
+    }
+
+    private static void requireRecentApi(String wanted) throws InvalidPluginException {
         if (!HostSettings.MINIMUM_API.isEmpty() && (wanted == null || isOlder(wanted, HostSettings.MINIMUM_API))) {
             throw new InvalidPluginException((wanted == null ? "names no API version" : "is for API version " + wanted)
                     + ", but misc.minimum-api only allows " + HostSettings.MINIMUM_API + " and newer");
@@ -700,6 +704,10 @@ public final class PluginHost implements DependencyContext {
     public Path fileOf(Plugin plugin) {
         PluginEntry entry = entryOf(plugin);
         return entry == null ? null : entry.file;
+    }
+
+    Logger logger() {
+        return logger;
     }
 
     /** The name of the plugin with an index of Activity, or null for nobody. */

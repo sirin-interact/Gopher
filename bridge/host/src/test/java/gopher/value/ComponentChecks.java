@@ -6,6 +6,8 @@ import static gopher.value.Check.needsPack;
 import static gopher.value.Check.patch;
 import static gopher.value.Check.same;
 
+import com.destroystokyo.paper.profile.PlayerProfile;
+import com.destroystokyo.paper.profile.ProfileProperty;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -34,6 +36,7 @@ import io.papermc.paper.datacomponent.item.TooltipDisplay;
 import io.papermc.paper.datacomponent.item.UseCooldown;
 import io.papermc.paper.datacomponent.item.Weapon;
 import io.papermc.paper.datacomponent.item.WrittenBookContent;
+import io.papermc.paper.datacomponent.item.attribute.AttributeModifierDisplay;
 import io.papermc.paper.datacomponent.item.consumable.ConsumeEffect;
 import io.papermc.paper.datacomponent.item.consumable.ItemUseAnimation;
 import io.papermc.paper.registry.RegistryKey;
@@ -231,6 +234,15 @@ final class ComponentChecks {
         same(Component.text("p"), book.pages().get(0).raw());
     }
 
+    public static void modifiersKeepTheTextThatIsShown() {
+        AttributeModifier modifier = new AttributeModifier(new NamespacedKey("a", "b"), 2, AttributeModifier.Operation.ADD_NUMBER);
+        ItemStack stack = new ItemStack(Material.DIAMOND_SWORD);
+        stack.setData(DataComponentTypes.ATTRIBUTE_MODIFIERS, ItemAttributeModifiers.itemAttributes().addModifier(Attribute.ATTACK_DAMAGE,
+                modifier, EquipmentSlotGroup.HAND, AttributeModifierDisplay.override(Component.text("Strong"))).build());
+        AttributeModifierDisplay display = stack.getData(DataComponentTypes.ATTRIBUTE_MODIFIERS).modifiers().getFirst().display();
+        same(Component.text("Strong"), ((AttributeModifierDisplay.OverrideText) display).text());
+    }
+
     public static void profiles() {
         UUID id = UUID.fromString("00112233-4455-6677-8899-aabbccddeeff");
         ResolvableProfile profile = set("{'minecraft:profile':{id:[I;1122867,1146447479,-2003195205,-857870593],"
@@ -239,6 +251,11 @@ final class ComponentChecks {
         same(id, profile.uuid());
         same("Steve", profile.name());
         holds(!profile.dynamic() && ResolvableProfile.resolvableProfile().name("x").build().dynamic(), "dynamic");
+        PlayerProfile dressed = Bukkit.createProfileExact(id, "Steve");
+        dressed.setProperty(new ProfileProperty("textures", "abc", "def"));
+        ResolvableProfile skin = ResolvableProfile.resolvableProfile(dressed);
+        same("Steve", skin.name());
+        same(dressed.getProperties(), Set.copyOf(skin.properties()));
     }
 
     public static void defaultsCanBeRemovedAndRestored() {

@@ -1,0 +1,281 @@
+package entities
+
+import (
+	"math"
+
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+)
+
+// riding is how players ride a species.
+type riding struct {
+	seats int                                                                   // 0 for one
+	seat  func(m *Mob, first geom.Vec3, place int) geom.Vec3                    // nil: as the data say
+	holds func(s *Entities, p *Player, e *entity.Entity, m *Mob) bool           // whether a player steers; workers ask, too
+	pace  func(s *Entities, e *entity.Entity, m *Mob) float64                   // most blocks per tick
+	leaps func(s *Entities, e *entity.Entity, m *Mob, x *ridden, share float64) // nil: it cannot jump
+	flies bool
+}
+
+// ridden is what a mount knows of the way its client takes. Natures of mounts embed it.
+type ridden struct {
+	at     int32   // age of the mount at its last move, refused or not
+	went   int32   // the same for the last one that was not refused
+	side   float64 // blocks it may still go; upwards they count for those that fly or swim
+	rise   float64 // blocks that its last leap still lifts it
+	aloft  int32   // moves in the air since it last stood, swam or was held
+	rested int32   // age from which on it can leap again
+}
+
+func (x *ridden) bridle() *ridden { return x }
+
+type steed interface{ bridle() *ridden }
+
+const (
+	spareTicks  = 10  // of its way that a mount may catch up with
+	silentTicks = 10  // without word from the client until the mount falls by itself
+	mostAloft   = 40  // moves until it has to sink
+	deepestDrop = 4.0 // blocks per tick
+	stepsUp     = 1.0 // blocks, at least when somebody steers
+	swimsUp     = 0.5
+	groundDepth = 0.1
+	leastCharge = 0.4
+	chargeFull  = 90
+	riseSlack   = 0.1
+	fullCharge  = 100
+)
+
+// steeredBy reports whether a player steers a being.
+func (s *Entities) steeredBy(p *Player, e *entity.Entity, m *Mob) bool {
+	return m.kind != nil && m.kind.rides != nil && e.Vehicle == 0 && !m.Dead() && !m.Still && len(e.Riders) > 0 && e.Riders[0] == p.ID && m.kind.rides.holds(s, p, e, m)
+}
+
+// led reports whether a player steers a being, so that it has no will of its own.
+func (t *thought) led() bool {
+	if t.m.ridden(t.w, t.e) {
+		return true
+	}
+	if len(t.e.Riders) == 0 || t.m.kind.rides == nil {
+		return false
+	}
+	p := t.player(t.e.Riders[0])
+	return p != nil && t.w.s.steeredBy(p, t.e, t.m)
+}
+
+// driven reports whether the client of the rider has moved a being lately.
+func (t *thought) driven() bool {
+	if t.m.ridden(t.w, t.e) {
+		return true
+	}
+	x, ok := t.m.Nature.(steed)
+	return ok && t.e.Age-x.bridle().went <= silentTicks
+}
+
+// obeys is think for a being that somebody steers.
+func (t *thought) obeys() {
+	if t.m.dash.left > 0 {
+		t.m.dash.left--
+	}
+	if t.m.kind.act != nil {
+		t.m.kind.act(t)
+	}
+	t.speak()
+}
+
+// touches is what the blocks do to a being that the client of its rider moves.
+func (t *thought) touches() {
+	d := drift{fallen: t.m.Fallen}
+	f := t.w.feel(t.e, &d, geom.Vec3{})
+	if f.noticed {
+		t.plan(deed{do: feelsBlocks})
+	}
+	t.m.grip = f.grip
+	t.bear(&f)
+}
+
+func seatsOn(e *entity.Entity) int {
+	if m, ok := e.Logic.(*Mob); ok && m.kind != nil && m.kind.rides != nil {
+		return max(m.kind.rides.seats, 1)
+	}
+	return 1
+}
+
+func (m *Mob) seat(usual geom.Vec3, place int) geom.Vec3 {
+	if m.kind == nil || m.kind.rides == nil || m.kind.rides.seat == nil {
+		return usual
+	}
+	return m.kind.rides.seat(m, usual, place)
+}
+
+// driveMob is Drive for a being.
+func (s *Entities) driveMob(p *Player, v *entity.Entity, to geom.Vec3, look geom.Rot) bool {
+	m, ok := v.Logic.(*Mob)
+	if !ok || !s.steeredBy(p, v, m) {
+		return false
+	}
+	k, ok := m.Nature.(steed)
+	if !ok {
+		return false
+	}
+	x, r := k.bridle(), s.roomOf(v)
+	pace := m.kind.rides.pace(s, v, m)
+	x.side = min(x.side+pace*float64(min(v.Age-x.at, spareTicks)), pace*spareTicks)
+	x.at, m.rest.now = v.Age, false
+	if v.Body.OnGround {
+		x.aloft = 0
+	}
+	to = bounded(to)
+	way := geom.Vec3{X: to.X - v.Body.Pos.X, Y: to.Y - v.Body.Pos.Y, Z: to.Z - v.Body.Pos.Z}
+	far := math.Hypot(way.X, way.Z)
+	flies, wet := m.kind.rides.flies, m.fluids.Water > 0 || m.fluids.Lava > 0
+	if flies {
+		far = math.Hypot(far, way.Y)
+	} else if wet {
+		far = math.Hypot(far, max(way.Y, 0))
+	}
+	step := m.Value(s.known.stepHeight)
+	if !(far <= x.side) || way.Y < -deepestDrop || !flies && !wet && way.Y > max(x.rise, step, stepsUp)+riseSlack {
+		return false
+	}
+	x.side -= far // now, because a refused move costs the search, too
+	stance, tried := s.feet(v, &m.Living), v.Body
+	c, ok := r.space.MoveBy(&tried, way, &entity.Traits{Step: float32(step), Stance: stance})
+	down, _ := r.space.Slide(tried.Box(), geom.Vec3{Y: -groundDepth}, 0, false, stance)
+	ground := c.Supported || down.Y > -groundDepth
+	loose := !flies && !ground && !wet && m.grip == geom.Vec3{}
+	switch {
+	case !ok || between(tried.Pos, to) > mostAstray:
+		return false
+	case !flies && !ground && way.Y > x.rise+riseSlack && !(wet && way.Y <= swimsUp):
+		return false
+	case loose && way.Y > -leastSink && x.aloft >= mostAloft:
+		return false
+	}
+	to = tried.Pos // where the blocks let it go
+	way = geom.Vec3{X: to.X - v.Body.Pos.X, Y: to.Y - v.Body.Pos.Y, Z: to.Z - v.Body.Pos.Z}
+	x.went = v.Age
+	if x.aloft++; !loose {
+		x.aloft = 0
+	}
+	if x.rise = max(x.rise-max(way.Y, 0), 0); ground {
+		x.rise = 0
+	}
+	look, was := turned(look), v.Body
+	edit(v, func(b *entity.Body) {
+		b.Pos, b.Rot, b.HeadYaw, b.Vel, b.OnGround = to, geom.Rot{Yaw: look.Yaw, Pitch: look.Pitch / 2}, look.Yaw, way, ground
+	})
+	r.ents.Moved(v)
+	s.sit(r, v)
+	s.fall(r, v, &m.Living, way)
+	s.tellWay(v, was)
+	return true
+}
+
+// mountOf returns what a player steers, or nil.
+func (s *Entities) mountOf(p *Player) (*entity.Entity, *Mob, *ridden) {
+	if !alive(p.Entity) || p.Vehicle == 0 {
+		return nil, nil, nil
+	}
+	v := s.roomOf(p.Entity).ents.ByID(p.Vehicle)
+	if !alive(v) {
+		return nil, nil, nil
+	}
+	m, ok := v.Logic.(*Mob)
+	if !ok || !s.steeredBy(p, v, m) {
+		return nil, nil, nil
+	}
+	x, ok := m.Nature.(steed)
+	if !ok {
+		return nil, nil, nil
+	}
+	return v, m, x.bridle()
+}
+
+// Leap lets the mount of a player jump, or dash. charge is from 0 to 100. It returns false when it cannot.
+func (s *Entities) Leap(p *Player, charge int32) bool {
+	v, m, x := s.mountOf(p)
+	if v == nil || m.kind.rides.leaps == nil || v.Age < x.rested || !v.Body.OnGround && m.fluids.Water <= 0 {
+		return false
+	}
+	x.aloft = 0
+	share := 1.0
+	if charge = min(max(charge, 0), fullCharge); charge < chargeFull {
+		share = leastCharge + leastCharge*float64(charge)/chargeFull
+	}
+	m.kind.rides.leaps(s, v, m, x, share)
+	return true
+}
+
+// sheds drops riders whose heads are under water from those that cannot carry them there.
+func (t *thought) sheds() {
+	if len(t.e.Riders) == 0 || t.m.fluids.Water <= 0 || !t.w.s.data.Tagged(entityTypes, "minecraft:dismounts_underwater", t.e.Type) {
+		return
+	}
+	for _, id := range t.e.Riders {
+		if o := t.w.room.ents.ByID(id); o != nil {
+			at := o.Body.Pos
+			if at.Y += float64(t.w.s.eye(o)); t.drowns(at) {
+				t.plan(deed{do: dropsRider, other: id})
+			}
+		}
+	}
+}
+
+func (t *thought) drowns(at geom.Vec3) bool {
+	p := blockAt(at)
+	state, _ := t.w.room.Blocks.Get(p)
+	deep, _ := t.w.space.Fluids(state, p)
+	return deep > 0 && float64(p.Y)+float64(deep) > at.Y
+}
+
+func dropsRider(s *Entities, e *entity.Entity, _ *Mob, d *deed) {
+	if o := s.roomOf(e).ents.ByID(d.other); alive(o) && o.Vehicle == e.ID {
+		s.Dismount(o)
+	}
+}
+
+const longestLeap = 200 // ticks, for those that no weight pulls down
+
+// leapHeight returns how high a jump with a speed upwards gets.
+func leapHeight(speed, gravity float64) (height float64) {
+	for n := 0; speed > 0 && n < longestLeap; n++ {
+		height, speed = height+speed, (speed-gravity)*airDrag
+	}
+	return height
+}
+
+// loaded is the Nature of a mount with a window, in which not everybody lets others look.
+type loaded interface{ shares() bool }
+
+// OpenBags shows a player the things of the mount it rides. It returns false when there is no window.
+func (s *Entities) OpenBags(p *Player) bool {
+	if !alive(p.Entity) || p.Vehicle == 0 || s.env.Saddle == nil {
+		return false
+	}
+	v := s.roomOf(p.Entity).ents.ByID(p.Vehicle)
+	if !alive(v) {
+		return false
+	}
+	m, ok := v.Logic.(*Mob)
+	if !ok || m.Dead() {
+		return false
+	}
+	x, ok := m.Nature.(loaded)
+	return ok && x.shares() && s.env.Saddle(p, v, s.Bag(v))
+}
+
+// porter is the Nature of a being that can carry a chest.
+type porter interface {
+	takesChest(s *Entities, e *entity.Entity, m *Mob) bool
+}
+
+func (s *Entities) dispenseChest(d Dispenser, front geom.BlockPos) bool {
+	for _, e := range s.beingsIn(d.Level, front) {
+		if m, ok := e.Logic.(*Mob); ok {
+			if x, ok := m.Nature.(porter); ok && x.takesChest(s, e, m) {
+				return true
+			}
+		}
+	}
+	return false
+}

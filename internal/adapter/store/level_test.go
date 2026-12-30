@@ -143,7 +143,11 @@ func TestLevelKeepsChanges(t *testing.T) {
 			}
 			must(t, l.PutSaved(end, name, snbt(t, text)))
 		}
+		if info.Locked {
+			t.Errorf("version %d: the difficulty of a new world is locked", version)
+		}
 		info.GameTime, info.Spawn, info.SpawnRot, info.Difficulty = 1234, geom.BlockPos{X: 1, Y: -2, Z: 3}, geom.Rot{Yaw: 90, Pitch: -10}, 1
+		info.Locked = true
 		info.Raw.PutBool("initialized", true).Put("plugin", "kept")
 		must(t, l.Save(info))
 		must(t, l.Close())
@@ -152,7 +156,7 @@ func TestLevelKeepsChanges(t *testing.T) {
 		}
 
 		l, again := openLevel(t, o)
-		if again.GameTime != 1234 || again.Spawn != info.Spawn || again.SpawnRot != info.SpawnRot || again.Difficulty != 1 || again.Seed != 5 {
+		if again.GameTime != 1234 || again.Spawn != info.Spawn || again.SpawnRot != info.SpawnRot || again.Difficulty != 1 || !again.Locked || again.Seed != 5 {
 			t.Errorf("version %d: %+v", version, again)
 		}
 		if v, _ := again.Raw.String("plugin"); v != "kept" {
@@ -185,7 +189,7 @@ func TestVanillaLayoutIsKept(t *testing.T) {
 		dir := filepath.Join(t.TempDir(), "world")
 		settings := nbt.NewCompound().Put("seed", int64(3)).Put("dimensions", normalTerrain())
 		data := nbt.NewCompound().Put("DataVersion", version).Put("Time", int64(8))
-		data.Put("difficulty_settings", snbt(t, `{difficulty:"hard",hardcore:0b,locked:1b}`)).Put("Difficulty", int8(3))
+		data.Put("difficulty_settings", snbt(t, `{difficulty:"hard",hardcore:0b,locked:1b}`)).Put("Difficulty", int8(3)).PutBool("DifficultyLocked", true)
 		if version < newFolders {
 			intoLevel(data, genSettings, settings)
 			must(t, os.MkdirAll(filepath.Join(dir, "DIM-1"), 0o755))
@@ -194,7 +198,7 @@ func TestVanillaLayoutIsKept(t *testing.T) {
 		}
 		must(t, writeNBT(levelFile(dir), "", nbt.NewCompound().Put("Data", data)))
 		l, info := openLevel(t, Options{Dir: dir, Data: testData(t, version)})
-		if info.Difficulty != 3 || info.GameTime != 8 || info.Seed != 3 {
+		if info.Difficulty != 3 || !info.Locked || info.GameTime != 8 || info.Seed != 3 {
 			t.Errorf("version %d: %+v", version, info)
 		}
 		must(t, l.PutSaved(info.Dimensions[1], "minecraft:weather", snbt(t, `{rain_time:4}`)))

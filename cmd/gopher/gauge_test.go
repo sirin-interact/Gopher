@@ -83,6 +83,8 @@ func testGauge(t *testing.T, k *kit) {
 		}
 	}
 	t.Log(report)
+	r.command("gauge slow 70 0")
+	r.says("Gauge has held up the server 3 times in ")
 	r.stop()
 }
 

@@ -268,6 +268,34 @@ func TestEnterBlock(t *testing.T) {
 	}
 }
 
+// What a player walks through in one tick counts, what it is moved past does not.
+func TestEnterBlockOnTheWay(t *testing.T) {
+	s := noticing(t, map[string][2]string{"web": {"enter_block", `{"block":"cobweb"}`}}, nil)
+	p := s.enter("Alice")
+	s.blocks.Put(1, 65, 0, "cobweb")
+	s.turns(1, p)
+	for _, x := range []struct {
+		about string
+		walks bool
+		to    geom.Vec3
+		want  []string
+	}{
+		{"through it", true, geom.Vec3{X: 2.5, Y: 64, Z: 0.5}, []string{"web"}}, {"behind it", true, geom.Vec3{X: 2.5, Y: 64, Z: 0.5}, nil},
+		{"past it", true, geom.Vec3{X: 2.5, Y: 64, Z: 3.5}, nil}, {"past the other side", true, geom.Vec3{X: -0.5, Y: 64, Z: 3.5}, nil},
+		{"round the corner", true, geom.Vec3{X: -0.5, Y: 64, Z: 0.5}, nil}, {"moved past it", false, geom.Vec3{X: 2.5, Y: 64, Z: 0.5}, nil},
+		{"back through it", true, geom.Vec3{X: -0.5, Y: 64, Z: 0.5}, []string{"web"}},
+	} {
+		if x.walks {
+			s.beings.Walk(p.Player, x.to, true)
+		} else {
+			s.move(p, s.level, x.to.X, x.to.Y, x.to.Z)
+		}
+		s.simulate()
+		s.turns(1, p)
+		s.expect(p, x.about, x.want...)
+	}
+}
+
 func TestFall(t *testing.T) {
 	s := noticing(t, map[string][2]string{
 		"fell": {"fall_from_height", ""}, "deep": {"fall_from_height", `{"distance":{"y":{"min":15}}}`}, "high": {"fall_from_height", `{"start_position":{"position":{"y":{"min":80}}}}`},
@@ -467,6 +495,137 @@ func TestEffects(t *testing.T) {
 	delete(works, speed)
 	s.turns(1, p)
 	s.expect(p, "without speed", "changed")
+}
+
+// The source of a change is whoever gave the effect, and nobody when it ends.
+func TestGiversOfEffects(t *testing.T) {
+	works := map[registry.ID]Effect{}
+	s := noticing(t, map[string][2]string{
+		"changed": {"effects_changed", ""}, "cow": {"effects_changed", `{"source":{"type":"entity_properties","entity":"this","predicate":{"type":"cow"}}}`}, "self": {"effects_changed", `{"source":{"type":"entity_properties","entity":"this","predicate":{"type":"player"}}}`},
+	}, func(e *Env) {
+		e.Effect = func(_ *entities.Player, id registry.ID) (Effect, bool) { x, ok := works[id]; return x, ok }
+		e.Ailing = func(*entities.Player) bool { return len(works) > 0 }
+	})
+	p, cow := s.enter("Alice"), s.spawn("cow", 1, 64, 1)
+	speed := s.data.ID("minecraft:mob_effect", "minecraft:speed")
+	gives := func(by *entity.Entity, was, ticks int32, next *plugin) {
+		if _, ok := s.Beings(next).Afflicting(p.Entity, entities.Effect{ID: speed, Ticks: was}, entities.Effect{ID: speed, Ticks: ticks}, entities.Affliction{By: by}, ticks > was); ok {
+			works[speed] = Effect{Ticks: max(was, ticks)}
+		}
+	}
+	for _, x := range []struct {
+		about string
+		do    func()
+		want  []string
+	}{
+		{"of a cow", func() { gives(cow, 0, 100, &plugin{}) }, []string{"changed", "cow"}}, {"a tick later", func() {}, nil},
+		{"a shorter one", func() { gives(cow, 100, 50, &plugin{}) }, nil}, {"its own", func() { gives(p.Entity, 100, 200, &plugin{}) }, []string{"changed", "self"}},
+		{"of nobody", func() { gives(nil, 200, 300, &plugin{}) }, []string{"changed"}}, {"a forbidden one", func() { gives(cow, 300, 400, &plugin{refuses: true}) }, nil},
+		{"the end", func() { delete(works, speed) }, []string{"changed"}},
+		{"of a cow, and gone at once", func() { gives(cow, 0, 100, &plugin{}); delete(works, speed) }, nil},
+		{"of nobody after that", func() { gives(nil, 0, 100, &plugin{}) }, []string{"changed"}}, {"the end of that", func() { delete(works, speed) }, []string{"changed"}},
+		{"of a cow in another level", func() {
+			gives(cow, 0, 100, &plugin{})
+			s.move(p, s.addLevel(1, nether, 1), 0.5, 64, 0.5)
+		}, []string{"changed", "cow"}},
+	} {
+		x.do()
+		s.turns(1, p)
+		s.expect(p, x.about, x.want...)
+	}
+}
+
+// Whatever has exploded counts once, as soon as the player falls from no lower than where it was hit.
+func TestFallAfterExplosion(t *testing.T) {
+	s := noticing(t, map[string][2]string{
+		"any": {"fall_after_explosion", ""}, "cow": {"fall_after_explosion", `{"cause":{"type":"entity_properties","entity":"this","predicate":{"type":"cow"}}}`}, "high": {"fall_after_explosion", `{"start_position":{"position":{"y":{"min":70}}}}`},
+	}, nil)
+	s.rules["minecraft:fall_damage"] = 0
+	p, cow := s.enter("Alice"), s.spawn("cow", 1, 64, 1)
+	step := func(about string, y float64, ground bool, want ...string) {
+		t.Helper()
+		s.beings.Walk(p.Player, geom.Vec3{X: 0.5, Y: y, Z: 0.5}, ground)
+		s.turns(1, p)
+		s.expect(p, about, want...)
+	}
+	step("on the ground", 64, true)
+	p.Blown = &entities.Blown{At: p.Body.Pos, By: cow}
+	step("still there", 64, true)
+	step("up", 68, false)
+	step("down", 67, false, "any", "cow")
+	step("further down", 66, false)
+	step("landed", 64, true)
+	step("up again", 72, false)
+	p.Blown = &entities.Blown{At: p.Body.Pos}
+	step("below", 71, false)
+	step("still below", 70, false)
+	step("landed lower", 64, true)
+	step("up a last time", 74, true)
+	p.Blown = &entities.Blown{At: p.Body.Pos}
+	step("off", 75, false)
+	step("by a block", 74.5, false, "any", "high")
+	step("landed again", 64, true)
+	p.Blown = &entities.Blown{At: geom.Vec3{Y: 90}}
+	step("over an edge", 63, false)
+	step("landed below", 62, true)
+	if p.Blown != nil {
+		t.Error("the end of a fall lets an explosion be known")
+	}
+}
+
+// The official 26.1.2, 26.2 and 26.4.1 do all of this. Since 26.2 an explosion is forgotten with the first fall that begins after
+// it, and before 26.2 with a landing at its height or at least four blocks below.
+func TestExplosionsAroundFalls(t *testing.T) {
+	for _, protocol := range []int32{entities.EveryBlast - 1, entities.EveryBlast} {
+		s := noticing(t, map[string][2]string{"any": {"fall_after_explosion", ""}}, func(e *Env) { e.Items.Data.Version.Protocol = protocol })
+		s.rules["minecraft:fall_damage"] = 0
+		p, wind := s.enter("Alice"), s.spawn("wind_charge", 1, 64, 1)
+		walk := func(y float64) { s.beings.Walk(p.Player, geom.Vec3{X: 0.5, Y: y, Z: 0.5}, y == 64) }
+		steps := func(heights ...float64) {
+			for _, y := range heights {
+				walk(y)
+				s.turns(1, p)
+			}
+		}
+		blow := func() {
+			s.beings.BlownBy(p.Player, wind)
+			s.turns(1, p)
+		}
+		for _, x := range []struct {
+			about       string
+			do          func()
+			before, now bool // whether the next fall counts
+		}{
+			{"nothing", func() {}, false, false},
+			{"one on the ground", blow, true, true},
+			{"one in the tick of a landing", func() { steps(70, 67); walk(64); blow() }, true, true},
+			{"one before a hop", func() { blow(); steps(64.5, 64) }, false, true},
+			{"one in a fall", func() { steps(75, 74); blow() }, true, true},
+			{"one in a hop of a single tick", func() { walk(65); walk(64.5); s.beings.BlownBy(p.Player, wind); steps(64) }, true, true},
+			{"one in a fall, three blocks above the ground", func() { steps(75, 67); blow(); steps(66, 64) }, true, true},
+			{"one in a fall, four blocks above the ground", func() { steps(75, 68); blow(); steps(66, 64) }, false, true},
+			{"one before a fall of three blocks", func() { steps(67); blow(); steps(66, 64) }, true, false},
+			{"one before a fall of four blocks", func() { steps(68); blow(); steps(66, 64) }, false, false},
+			{"one before a fall that ends elsewhere", func() {
+				steps(74)
+				blow()
+				steps(69)
+				s.move(p, s.level, 0.5, 80, 0.5)
+				s.turns(1, p)
+			}, true, false},
+		} {
+			steps(66, 64)
+			p.Blown = nil
+			x.do()
+			s.expect(p, "before the fall after "+x.about)
+			steps(82, 81)
+			if protocol < entities.EveryBlast && x.before || protocol >= entities.EveryBlast && x.now {
+				s.expect(p, "after "+x.about, "any")
+			} else {
+				s.expect(p, "after "+x.about)
+			}
+		}
+	}
 }
 
 // Players who stand around cost memory only for the look at the place, once in a while.

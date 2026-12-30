@@ -44,9 +44,10 @@ type criterion struct {
 }
 
 type reward struct {
-	experience    int32
-	recipes, loot []key.Key
-	function      key.Key
+	experience int32
+	recipes    []key.Key
+	loot       []any // each the key.Key of a table or a *loot.Table
+	function   key.Key
 }
 
 // trigger lists the criteria that one kind of event can meet.
@@ -176,7 +177,7 @@ func (r *reader) read(name key.Key, doc []byte) (*advancement, error) {
 	a.require(n.Field("requirements"))
 	w := n.Field("rewards")
 	a.reward.experience = w.Field("experience").IntOr(0)
-	a.reward.recipes, a.reward.loot = keys(w.Field("recipes")), keys(w.Field("loot"))
+	a.reward.recipes, a.reward.loot = keys(w.Field("recipes")), r.loot.Several(w.Field("loot"))
 	if f := w.Field("function"); f.Present() {
 		a.reward.function = properKey(f)
 	}

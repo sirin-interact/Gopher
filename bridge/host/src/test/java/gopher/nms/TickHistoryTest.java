@@ -24,6 +24,9 @@ class TickHistoryTest {
             for (int wanted : new int[] {1, STEP, 10, 60 * TickHistory.SECOND}) {
                 assertArrayEquals(last(wanted), history.last(wanted), "after " + tick);
             }
+            tick++; // the server tells first
+            assertEquals(tick, history.last(1)[0]);
+            tick--;
         }
     }
 }

@@ -12,6 +12,7 @@ import ca.spottedleaf.common.time.TickData;
 import com.destroystokyo.paper.profile.PlayerProfile;
 import com.destroystokyo.paper.profile.ProfileProperty;
 import com.google.common.collect.ImmutableMultimap;
+import gopher.boot.HostServer;
 import gopher.live.Live;
 import gopher.live.entity.HostEntity;
 import gopher.live.player.HostPlayer;
@@ -22,10 +23,12 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Queue;
 import java.util.Set;
 import java.util.UUID;
@@ -47,6 +50,7 @@ final class Hollow {
     /** What plugins want to run on the server thread. */
     private final Queue<Runnable> tasks;
     private final Object maps = MapAccess.index();
+    private final Object commands = allocate(type("commands.Commands"));
     private final TickHistory ticks = new TickHistory(Bukkit::getTickTimes, 5 * TickHistory.SECOND);
     private Connections connections;
 
@@ -91,6 +95,8 @@ final class Hollow {
         set(server, "worldData", Stand.in(type("world.level.storage.WorldData"),
                 Map.of("enabledFeatures", features, "getGameType", survival)));
         set(server, "scoreboard", create(type("server.ServerScoreboard"), server));
+        set(server, "options", call(create(Official.named("joptsimple.OptionParser")), "parse", (Object) new String[0]));
+        set(server, "services", services());
         set(server, "debugSubscribers", create(type("util.debug.ServerDebugSubscribers"), server));
         Object recipes = allocate(type("world.item.crafting.RecipeManager"));
         fillCollections(recipes);
@@ -101,6 +107,15 @@ final class Hollow {
             set(managers, "fullRegistryHolder", create(type("server.ReloadableServerRegistries$Holder"), data.access));
         }
         set(server, "resources", create(type("server.MinecraftServer$ReloadableResources"), null, managers));
+    }
+
+    /** Plugins look up players by their names there. */
+    private static Object services() {
+        Stand.Reply known = arguments -> Optional.ofNullable(arguments[0] instanceof UUID id
+                ? Additions.known(id) : Additions.known(null, (String) arguments[0]));
+        Class<?> type = type("server.Services");
+        return create(type, Arrays.stream(type.getRecordComponents()).map(part -> !part.getName().equals("nameToIdCache") ? null
+                : Stand.in(part.getType(), Map.of("get", known))).toArray());
     }
 
     /** The statistics and advancements of a player are not here. */
@@ -114,6 +129,19 @@ final class Hollow {
         return advancements;
     }
 
+    /** The commands of the server. What plugins add to them become commands like those that they register. */
+    Object commands() {
+        Object dispatcher = ((HostServer) Bukkit.getServer()).commands().dispatcher();
+        set(commands, "upstreamDispatcher", dispatcher);
+        if (Official.hasField(commands.getClass(), "dispatcher")) {
+            set(commands, "dispatcher", dispatcher);
+        } else {
+            set(commands, "parseBox", callStatic(type("commands.ParseBox"), "fromFullTree", dispatcher));
+            set(commands, "suggestionBox", callStatic(type("commands.SuggestionBox"), "fromFullTree", dispatcher));
+        }
+        return commands;
+    }
+
     /** What counts the maps. */
     Object maps() {
         return maps;
@@ -125,6 +153,7 @@ final class Hollow {
 
     void tick() {
         ticks.tick();
+        Official.write(Official.field(server.getClass(), "currentTick"), null, Live.tick());
         set(server, "recentTps", Bukkit.getTPS());
         Loans.tick();
         Newcomers.tick();

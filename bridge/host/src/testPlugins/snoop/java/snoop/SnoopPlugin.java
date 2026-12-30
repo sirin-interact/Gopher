@@ -182,6 +182,7 @@ public final class SnoopPlugin extends JavaPlugin implements Listener {
                 case "trip" -> trip(channel(Bukkit.getPlayerExact(arguments[1])));
                 case "beasts" -> beasts();
                 case "rummage" -> rummage(Bukkit.getPlayerExact(arguments[1]));
+                case "retitle" -> Rummage.retitle(Bukkit.getPlayerExact(arguments[1]));
                 case "grumble" -> grumble();
                 case "proxy" -> proxy();
                 case "pretend" -> pretend(Bukkit.getPlayerExact(arguments[1]));

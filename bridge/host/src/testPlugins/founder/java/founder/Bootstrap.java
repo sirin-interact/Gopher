@@ -22,6 +22,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Art;
@@ -73,6 +74,9 @@ public final class Bootstrap implements PluginBootstrap {
         events.registerEventHandler(RegistryEvents.ENCHANTMENT.entryAdd().newHandler(event ->
                 context.getLogger().info("CHECK added=" + event.key().key() + " " + event.builder().minimumCost().baseCost()
                         + " " + event.builder().activeSlots())).filter(key -> key.key().namespace().equals("founder")));
+        AtomicBoolean tagged = new AtomicBoolean();
+        events.registerEventHandler(RegistryEvents.ENCHANTMENT.compose().newHandler(event ->
+                context.getLogger().info("CHECK tags of blocks first=" + tagged)));
         events.registerEventHandler(RegistryEvents.DAMAGE_TYPE.compose().newHandler(event ->
                 event.registry().register(BOREDOM, builder -> builder.messageId("boredom").exhaustion(0.5f)
                         .damageScaling(DamageScaling.NEVER).damageEffect(DamageEffect.FREEZING)
@@ -90,6 +94,7 @@ public final class Bootstrap implements PluginBootstrap {
                         TagEntry.tagEntry(TagKey.create(RegistryKey.BLOCK, "minecraft:wool"))))));
         events.registerEventHandler(LifecycleEvents.TAGS.postFlatten(RegistryKey.BLOCK).newHandler(event -> {
             context.getLogger().info("CHECK soft=" + event.registrar().getTag(SOFT).size());
+            tagged.set(true);
             event.registrar().addToTag(SOFT, List.of(BlockTypeKeys.SAND));
         }));
     }

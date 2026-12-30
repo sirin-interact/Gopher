@@ -36,7 +36,7 @@ const (
 	napGap      = 20 // ticks between two looks of one that dozes at what is around it
 	halfPlayer  = 0.3
 	widestDozer = 16 // blocks, half of the largest slime at most
-	frightened  = 20 // ticks that a villager stays awake because of a zombie
+	frightened  = 20 // ticks that a villager stays awake because of a monster
 )
 
 func (s *Entities) readHerds() {
@@ -157,7 +157,7 @@ func (t *thought) busy() bool {
 	case *Villager:
 		return x.customer != 0
 	}
-	return false
+	return t.restless()
 }
 
 // nap is a tick of a being that dozes where it stands. It returns false when the being has to look after its body.
@@ -186,20 +186,23 @@ func (t *thought) labors() {
 	}
 }
 
-// startles wakes a villager up before a zombie gets it.
+// startles wakes a villager up before a monster gets it.
 func (t *thought) startles() {
-	if t.w.room.set.Fearful && t.w.s.herds[t.e.Type] == Villagers && t.menaced("Zombie", 8) != nil {
+	if !t.w.room.set.Fearful || t.w.s.herds[t.e.Type] != Villagers {
+		return
+	}
+	scared := t.menaced("Zombie", 8) != nil
+	for _, x := range villagerScares {
+		scared = scared || t.menaced(x.class, x.reach) != nil
+	}
+	if scared {
 		t.m.awake = t.w.s.clock + frightened
 	}
 }
 
 // menaced returns the closest one around of a class that a being is afraid of.
 func (t *thought) menaced(class string, reach float64) *entity.Entity {
-	kinds := t.w.s.classes[class]
-	if !t.w.room.has(kinds) {
-		return nil
-	}
-	return t.closest(reach, 3, func(o *entity.Entity, _ *Mob) bool { return contains(kinds, o.Type) })
+	return t.closestOf(t.w.s.classes[class], reach, 3, func(_ *entity.Entity, m *Mob) bool { return !m.harmless() })
 }
 
 // lies reports whether an item stays as it is, because no player is near and it came to rest.

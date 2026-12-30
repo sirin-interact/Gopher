@@ -138,10 +138,6 @@ func (s *Entities) vary(e *entity.Entity, m *Mob, l *tick.Level, biome registry.
 			x = [4]int32{s.rand.Int32N(2), s.rand.Int32N(6), s.rand.Int32N(16), s.rand.Int32N(16)}
 		}
 		put("Variant", x[0]|x[1]<<8|x[2]<<16|x[3]<<24)
-	case "MagmaCube":
-		size := s.cubeSize(harsh)
-		put("Size", size-1)
-		s.bulge(e, m, size)
 	}
 	if class == "ZombieVillager" {
 		var x Villager

@@ -291,7 +291,7 @@ public final class Inventories {
             }
         };
         try {
-            return Live.core().viewOpen(player.getEntityId(), shown.id(), shown.titleForWindow()) != NONE;
+            return Live.core().viewOpen(player.getEntityId(), shown.id(), shown.titleForWindow(player)) != NONE;
         } catch (OpException e) {
             if (e.code == Err.STATE || e.code == Err.GONE) {
                 return false;

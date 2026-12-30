@@ -48,6 +48,7 @@ type WorldState struct {
 	Spawn      geom.BlockPos
 	SpawnRot   geom.Rot
 	Difficulty uint8
+	Locked     bool
 	Begun      bool // the spawn has been chosen
 }
 

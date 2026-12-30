@@ -15,6 +15,16 @@ else
 fi
 
 if last=$(git describe "${search[@]}" 2>/dev/null); then
+  if [[ $last == v0.1.0-alpha.1 ]]; then
+    cat <<'END'
+## When you come from v0.1.0-alpha.1
+
+- Stop the server and start it again yourself. If the `start.sh` of your old server is still in the folder, `/restart` of that version runs it and brings the old server back.
+- If you have put parts of a world elsewhere with symbolic links, name their targets in [allowed_symlinks.txt](https://github.com/sirin-interact/Gopher/blob/main/docs/files.md#links-in-worlds) first. The server does not start without that.
+- Land that stayed empty after a stop is made when somebody comes near it.
+
+END
+  fi
   git log --first-parent --reverse --format=%s "$last..HEAD" | awk '
     match($0, /^[a-z]+(\([^)]*\))?!?: /) {
       kind = substr($0, 1, RLENGTH)

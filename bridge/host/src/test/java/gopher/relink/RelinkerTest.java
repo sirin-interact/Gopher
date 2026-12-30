@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.mojang.brigadier.arguments.ArgumentType;
 import gopher.synth.ClassIndex;
@@ -18,6 +19,7 @@ import java.lang.constant.ConstantDescs;
 import java.lang.constant.MethodTypeDesc;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
@@ -29,6 +31,8 @@ import java.util.jar.JarFile;
 import java.util.jar.JarOutputStream;
 import java.util.logging.Logger;
 import java.util.zip.ZipEntry;
+import org.bukkit.GameMode;
+import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -93,6 +97,27 @@ class RelinkerTest {
         }
     }
 
+    /** Libraries of today still contain classes from Java 1.2, which cannot name classes as constants. */
+    @Test
+    void veryOldClassesCanBeAdapted() throws IOException, ReflectiveOperationException {
+        ClassDesc players = ClassDesc.of("org.bukkit.entity.Player").arrayType();
+        byte[] original = ClassFile.of().build(ClassDesc.of("Ancient"), type -> type.withVersion(ClassFile.JAVA_2_VERSION, 0)
+                .withFlags(ClassFile.ACC_PUBLIC).withMethodBody("players", MethodTypeDesc.of(players), ClassFile.ACC_PUBLIC | ClassFile.ACC_STATIC, code ->
+                        code.invokestatic(ClassDesc.of("org.bukkit.Bukkit"), "getOnlinePlayers", MethodTypeDesc.of(players)).areturn()));
+        assertEquals("players", adapted(Map.of("Ancient", original)).get("Ancient").getMethod("players").getName());
+    }
+
+    @Test
+    void pluginsOfTodaySeeNoOldMaterials() throws IOException, ReflectiveOperationException {
+        ClassDesc materials = ClassDesc.of("org.bukkit.Material");
+        MethodTypeDesc values = MethodTypeDesc.of(materials.arrayType());
+        byte[] original = ClassFile.of().build(ClassDesc.of("Lister"), type -> type.withFlags(ClassFile.ACC_PUBLIC)
+                .withMethodBody("all", values, ClassFile.ACC_PUBLIC | ClassFile.ACC_STATIC, code -> code.invokestatic(materials, "values", values).areturn()));
+        Object[] all = (Object[]) adapted(Map.of("Lister", original)).get("Lister").getMethod("all").invoke(null);
+        assertEquals(0, Arrays.stream(all).filter(material -> ((Material) material).isLegacy()).count());
+        assertTrue(Arrays.asList(all).contains(Material.STONE));
+    }
+
     @Test
     void parametersMayHaveBecomeMoreGeneral() {
         assertEquals("(I)Lorg/bukkit/map/MapView;",
@@ -110,23 +135,101 @@ class RelinkerTest {
                         .new_(failure).dup().invokespecial(failure, ConstantDescs.INIT_NAME, ConstantDescs.MTD_void).athrow())
                 .withMethodBody("getClassByKey", MethodTypeDesc.of(ConstantDescs.CD_Class, ClassDesc.of(NamespacedKey.class.getName())),
                         ClassFile.ACC_PUBLIC | ClassFile.ACC_STATIC, code -> code.aconst_null().areturn()));
-        String path = name.replace('.', '/') + ".class";
-        Path file = folder.resolve("cloud.jar");
-        try (JarOutputStream jar = new JarOutputStream(Files.newOutputStream(file))) {
-            jar.putNextEntry(new ZipEntry(path));
-            jar.write(original);
-        }
-        byte[] adapted = new Relinker(INDEX, file, false, true, QUIET).process(path, original);
-        Class<?> types = new ClassLoader(RelinkerTest.class.getClassLoader()) {
-            Class<?> define() {
-                return defineClass(name, adapted, 0, adapted.length);
-            }
-        }.define();
+        Class<?> types = adapted(Map.of(name, original)).get(name);
         Method find = types.getMethod("getClassByKey", NamespacedKey.class);
         Class<?> entity = (Class<?>) find.invoke(null, NamespacedKey.minecraft("entity"));
         assertInstanceOf(ArgumentType.class, entity.getConstructor(boolean.class, boolean.class).newInstance(true, false));
         assertInstanceOf(IllegalArgumentException.class, assertThrows(InvocationTargetException.class,
                 () -> find.invoke(null, NamespacedKey.minecraft("nothing"))).getCause());
+    }
+
+    /** A helper for enums of any kind returns them without a cast, also in a class that knows types that are none any more. */
+    @Test
+    void helpersMayLookForConstantsOfAnyEnum() throws IOException, ReflectiveOperationException {
+        String name = "old.Settings";
+        ClassDesc anyEnum = ClassDesc.of("java.lang.Enum");
+        byte[] original = ClassFile.of().build(ClassDesc.of(name), type -> type.withFlags(ClassFile.ACC_PUBLIC)
+                .withMethodBody("parse", MethodTypeDesc.of(anyEnum, ConstantDescs.CD_Class, ConstantDescs.CD_String),
+                        ClassFile.ACC_PUBLIC | ClassFile.ACC_STATIC, code -> code.aload(0).aload(1)
+                                .invokestatic(anyEnum, "valueOf", MethodTypeDesc.of(anyEnum, ConstantDescs.CD_Class, ConstantDescs.CD_String))
+                                .areturn())
+                .withMethodBody("known", MethodTypeDesc.of(ConstantDescs.CD_Class), ClassFile.ACC_PUBLIC | ClassFile.ACC_STATIC,
+                        code -> code.loadConstant(ClassDesc.of("org.bukkit.block.Biome")).areturn()));
+        Class<?> settings = adapted(Map.of(name, original)).get(name);
+        Method parse = settings.getMethod("parse", Class.class, String.class);
+        assertEquals(GameMode.CREATIVE, parse.invoke(null, GameMode.class, "CREATIVE"));
+        assertInstanceOf(IllegalArgumentException.class, assertThrows(InvocationTargetException.class,
+                () -> parse.invoke(null, GameMode.class, "NOTHING")).getCause());
+    }
+
+    /** Sets of former enums have another type here, and everybody who only passes one on has to know that. */
+    @Test
+    void fieldsWithSetsAreFoundByClassesThatOnlyReadThem() throws IOException, ReflectiveOperationException {
+        ClassDesc sets = ClassDesc.of("java.util.EnumSet");
+        ClassDesc owner = ClassDesc.of("old.Kinds");
+        byte[] kinds = ClassFile.of().build(owner, type -> type.withFlags(ClassFile.ACC_PUBLIC)
+                .withField("ALL", sets, ClassFile.ACC_PUBLIC | ClassFile.ACC_STATIC)
+                .withMethodBody(ConstantDescs.CLASS_INIT_NAME, ConstantDescs.MTD_void, ClassFile.ACC_STATIC, code -> code
+                        .loadConstant(ClassDesc.of("org.bukkit.block.Biome"))
+                        .invokestatic(sets, "noneOf", MethodTypeDesc.of(sets, ConstantDescs.CD_Class))
+                        .putstatic(owner, "ALL", sets).return_()));
+        byte[] reader = ClassFile.of().build(ClassDesc.of("old.Reader"), type -> type.withFlags(ClassFile.ACC_PUBLIC)
+                .withMethodBody("read", MethodTypeDesc.of(ConstantDescs.CD_Object), ClassFile.ACC_PUBLIC | ClassFile.ACC_STATIC,
+                        code -> code.getstatic(owner, "ALL", sets).areturn()));
+        Class<?> adapted = adapted(Map.of("old.Kinds", kinds, "old.Reader", reader)).get("old.Reader");
+        assertInstanceOf(FormerEnumSet.class, adapted.getMethod("read").invoke(null));
+    }
+
+    /** Whoever extends a class of the game hands its sets on by a method that seems to be its own. */
+    @Test
+    void childrenOfTheGameKeepTheSetsOfJava() throws IOException {
+        ClassDesc self = ClassDesc.of("old.Walk");
+        byte[] original = ClassFile.of().build(self, type -> type.withSuperclass(ClassDesc.of("net.minecraft.world.entity.ai.goal.Goal"))
+                .withMethodBody("start", ConstantDescs.MTD_void, ClassFile.ACC_PUBLIC, code -> code
+                        .loadConstant(ClassDesc.of("org.bukkit.block.Biome")).pop().aload(0).aconst_null()
+                        .invokevirtual(self, "setFlags", MethodTypeDesc.of(ConstantDescs.CD_void, ClassDesc.of("java.util.EnumSet"))).return_()));
+        Path file = folder.resolve("plugin.jar");
+        try (JarOutputStream jar = new JarOutputStream(Files.newOutputStream(file))) {
+            jar.putNextEntry(new ZipEntry(pathOf("old.Walk")));
+            jar.write(original);
+        }
+        byte[] adapted = new Relinker(INDEX, file, false, true, QUIET).process(pathOf("old.Walk"), original);
+        assertTrue(new String(adapted, StandardCharsets.ISO_8859_1).contains("(Ljava/util/EnumSet;)V"));
+    }
+
+    private Map<String, Class<?>> adapted(Map<String, byte[]> originals) throws IOException {
+        Path file = folder.resolve("plugin.jar");
+        try (JarOutputStream jar = new JarOutputStream(Files.newOutputStream(file))) {
+            for (Map.Entry<String, byte[]> original : originals.entrySet()) {
+                jar.putNextEntry(new ZipEntry(pathOf(original.getKey())));
+                jar.write(original.getValue());
+            }
+        }
+        Relinker relinker = new Relinker(INDEX, file, false, true, QUIET);
+        ClassLoader loader = new ClassLoader(RelinkerTest.class.getClassLoader()) {
+            @Override
+            protected Class<?> findClass(String name) throws ClassNotFoundException {
+                byte[] original = originals.get(name);
+                if (original == null) {
+                    throw new ClassNotFoundException(name);
+                }
+                byte[] adapted = relinker.process(pathOf(name), original);
+                return defineClass(name, adapted, 0, adapted.length);
+            }
+        };
+        Map<String, Class<?>> classes = new LinkedHashMap<>();
+        for (String name : originals.keySet()) {
+            try {
+                classes.put(name, loader.loadClass(name));
+            } catch (ClassNotFoundException e) {
+                throw new IllegalStateException(e);
+            }
+        }
+        return classes;
+    }
+
+    private static String pathOf(String className) {
+        return className.replace('.', '/') + ".class";
     }
 
     private static byte[] damage(byte[] classFile, Random random) {

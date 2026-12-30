@@ -1,11 +1,11 @@
 package progress
 
 import (
+	"math"
 	"slices"
 
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/tick"
-	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/inventory"
@@ -16,8 +16,8 @@ import (
 )
 
 const (
-	placeEvery  = 20   // ticks between looks at where a player is
-	touchMargin = 1e-5 // that a body has to be inside of a block
+	placeEvery = 20   // ticks between looks at where a player is
+	rounding   = 1e-6 // of the steps of a player
 
 	effectTypes    = "minecraft:mob_effect"
 	savedEntrance  = "entered_nether_pos"
@@ -41,8 +41,9 @@ type watch struct {
 
 	rev     uint64 // of the inventory
 	carried [inventory.PlayerSize]item.Stack
-	effects []effect // by id
-	ailed   bool     // there was one
+	effects []effect         // by id
+	ailed   bool             // there was one
+	givers  []*entity.Entity // of new effects since the last look
 }
 
 // way is something that goes on for a while, and where it began.
@@ -76,6 +77,7 @@ func (s *Service) look(st *state, now uint64) {
 	l := s.env.Entities().Level(p.Entity)
 	if l == nil || p.Dead() || p.Removed != entity.Alive {
 		w.forget()
+		w.givers = nil
 		return
 	}
 	if w.level != l {
@@ -92,8 +94,18 @@ func (s *Service) look(st *state, now uint64) {
 	if w.fall.goes && p.Fallen <= 0 {
 		s.happened(st, "minecraft:fall_from_height", Happening{Start: &w.fall.from})
 	}
-	if b := p.Blown; b != nil && !w.fall.goes && p.Fallen > 0 && b.At.Y <= p.Body.Pos.Y {
-		s.happened(st, "minecraft:fall_after_explosion", Happening{Start: &b.At, Entity: b.By})
+	if b := p.Blown; b != nil {
+		switch falls := p.Fallen > 0; {
+		case b.Amid:
+			b.Amid = falls
+		case falls && b.At.Y <= p.Body.Pos.Y:
+			s.happened(st, "minecraft:fall_after_explosion", Happening{Start: &b.At, Entity: b.By})
+			p.Blown = nil
+		case falls:
+			b.Fell = true
+		case b.Fell && s.env.Items.Data.Version.Protocol >= entities.EveryBlast:
+			p.Blown = nil // that fall is over
+		}
 	}
 	w.fall.follow(p.Fallen > 0, w.at, now) // it was still standing there a tick ago
 	s.lookBelow(st, l, now)
@@ -110,11 +122,11 @@ func (s *Service) Idles(p *entities.Player, now uint64) bool {
 	}
 	w, g, r, l := &st.watch, &st.gains, &st.learned, s.env.Entities().Level(p.Entity)
 	switch {
-	case l == nil || w.level != l || w.vehicle != 0 || w.rev != st.screen.Inv.Rev() || w.fall.goes && p.Fallen <= 0 || p.Blown != nil && p.Fallen > 0:
+	case l == nil || w.level != l || w.vehicle != 0 || w.rev != st.screen.Inv.Rev() || w.fall.goes && p.Fallen <= 0 || p.Blown != nil && (p.Fallen > 0 || p.Blown.Amid):
 	case len(st.pending)+len(g.unpaid)+len(g.asked)+len(r.used)+len(r.asking)+len(r.lost)+len(r.fresh) > 0 || r.again != nil || r.ghost != nil:
 	case st.view.shown == nil || len(st.view.changes)+len(st.view.moved) > 0 || s.recipes.stale:
 	case st.awaits(s.tree.steady.tick) || (now+uint64(p.ID))%placeEvery == 0 && st.awaits(s.tree.steady.place):
-	case s.env.Effect != nil && (w.ailed || s.env.Ailing == nil || s.env.Ailing(p)) || s.entersAny(st, l):
+	case s.env.Effect != nil && (w.ailed || len(w.givers) > 0 || s.env.Ailing == nil || s.env.Ailing(p)) || s.entersAny(st, l):
 	default:
 		g.led, r.clicked, w.lava, w.lift.goes = false, false, way{}, false
 		w.fall.follow(p.Fallen > 0, w.at, now)
@@ -192,7 +204,7 @@ func (s *Service) carries(st *state, place int, was, now item.Stack) bool {
 	return !shown || s.env.Listener.Carrying(st.p, slot, was, now)
 }
 
-// lookAround tells of the blocks that a player is in.
+// lookAround tells of the blocks that a player is in, or has walked through since the last look.
 func (s *Service) lookAround(st *state, l *tick.Level) {
 	s.entered(st, l, func(at geom.BlockPos, state registry.State) bool {
 		s.inside(st, at, state)
@@ -209,22 +221,19 @@ func (s *Service) entersAny(st *state, l *tick.Level) (any bool) {
 	return any
 }
 
-// entered yields the blocks that a player is in and that some of its criteria may be about.
+// entered yields the blocks on the way of a player since the last look that some of its criteria may be about.
 func (s *Service) entered(st *state, l *tick.Level, yield func(geom.BlockPos, registry.State) bool) {
 	p := st.p
 	if p.Mode == entities.Spectator || !st.awaits(s.tree.steady.enter) {
 		return
 	}
-	box := entity.Grow(p.Body.Box(), -touchMargin, -touchMargin, -touchMargin)
-	from, to := command.BlockAt(box.Min), command.BlockAt(box.Max)
-	for y := from.Y; y <= to.Y; y++ {
-		for z := from.Z; z <= to.Z; z++ {
-			for x := from.X; x <= to.X; x++ {
-				at := geom.BlockPos{X: x, Y: y, Z: z}
-				if state, ok := l.Blocks.Get(at); ok && s.env.Items.Data.States[state].Flags&registry.Air == 0 && s.mayEnter(st, state) && !yield(at, state) {
-					return
-				}
-			}
+	from, to, pace := st.watch.at, p.Body.Pos, p.Pace()
+	if max(math.Abs(to.X-from.X-pace.X), math.Abs(to.Y-from.Y-pace.Y), math.Abs(to.Z-from.Z-pace.Z)) > rounding {
+		from = to // it was moved, and has not walked
+	}
+	for at := range entities.Crossed(p.Body.Size, from, to) {
+		if state, ok := l.Blocks.Get(at); ok && s.env.Items.Data.States[state].Flags&registry.Air == 0 && s.mayEnter(st, state) && !yield(at, state) {
+			return
 		}
 	}
 }
@@ -268,7 +277,8 @@ func (s *Service) lookBelow(st *state, l *tick.Level, now uint64) {
 
 func (s *Service) lookForEffects(st *state, now uint64) {
 	p, w, kinds := st.p, &st.watch, s.env.Items.Data.Reg[effectTypes]
-	if s.env.Effect == nil || kinds == nil {
+	givers := w.givers
+	if w.givers = nil; s.env.Effect == nil || kinds == nil {
 		return
 	}
 	if !w.ailed && s.env.Ailing != nil && !s.env.Ailing(p) {
@@ -290,8 +300,13 @@ func (s *Service) lookForEffects(st *state, now uint64) {
 		is.Ticks = was.Ticks
 		changed = changed || longer || is != was
 	}
-	if changed {
-		s.happened(st, "minecraft:effects_changed", Happening{})
+	if changed && len(givers) == 0 {
+		givers = append(givers, nil)
+	}
+	for _, by := range givers {
+		if changed {
+			s.happened(st, "minecraft:effects_changed", Happening{Entity: by})
+		}
 	}
 	if w.lift.follow(floats, p.Body.Pos, now); floats && st.awaits(s.tree.steady.lift) {
 		n := float64(now - w.lift.since)

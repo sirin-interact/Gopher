@@ -165,7 +165,7 @@ func join(t *testing.T, d *registry.Data, hasPack bool, w *capture.Writer, last 
 	if err != nil {
 		t.Fatal(err)
 	}
-	send := func(state string, id int, body func(*wire.Writer)) {
+	pack := func(state string, id int, body func(*wire.Writer)) []byte {
 		var p wire.Writer
 		p.VarInt(int32(id))
 		if body != nil {
@@ -175,11 +175,14 @@ func join(t *testing.T, d *registry.Data, hasPack bool, w *capture.Writer, last 
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := here.Write(b); err != nil {
-			t.Fatal(err)
-		}
 		if state != "" {
 			w.Record(state, false, p.B)
+		}
+		return b
+	}
+	send := func(state string, id int, body func(*wire.Writer)) {
+		if _, err := here.Write(pack(state, id, body)); err != nil {
+			t.Fatal(err)
 		}
 	}
 	id := func(state, name string) int { return slices.Index(d.Packets[state+".serverbound"], name) }
@@ -222,7 +225,14 @@ func join(t *testing.T, d *registry.Data, hasPack bool, w *capture.Writer, last 
 			})
 		case "finish_configuration":
 			send("configuration", id("configuration", "finish_configuration"), nil)
-			for last != "" && receive("play") != last {
+			if last == "" {
+				return
+			}
+			for name := receive("play"); name != last; name = receive("play") {
+				if name == "login" {
+					tick := pack("play", id("play", "client_tick_end"), nil)
+					serving.Go(func() { here.Write(tick) }) // batches of chunks wait for it, and the server hears it when it has said the rest
+				}
 			}
 			return
 		}
@@ -230,6 +240,14 @@ func join(t *testing.T, d *registry.Data, hasPack bool, w *capture.Writer, last 
 }
 
 func eachVersion(t *testing.T, test func(*testing.T, game, *registry.Data)) {
+	oneByOne(t, func(t *testing.T, g game, d *registry.Data) {
+		t.Parallel()
+		test(t, g, d)
+	})
+}
+
+// oneByOne is for tests that change the environment.
+func oneByOne(t *testing.T, test func(*testing.T, game, *registry.Data)) {
 	for _, version := range []string{"1.21.11", "26.1.2", "26.2", "26.3", "26.4.1"} {
 		t.Run(version, func(t *testing.T) {
 			g, d := files(t, version)
@@ -365,7 +383,7 @@ func testSession(t *testing.T, g game, d *registry.Data) {
 }
 
 // TestSignedChat shows signed messages to the game, which signs the same words with a key of its own and answers like a client.
-func TestSignedChat(t *testing.T) { eachVersion(t, testSignedChat) }
+func TestSignedChat(t *testing.T) { oneByOne(t, testSignedChat) }
 
 func testSignedChat(t *testing.T, g game, d *registry.Data) {
 	newKey := func() *rsa.PrivateKey {

@@ -2,6 +2,7 @@ package entities
 
 import (
 	"math"
+	"slices"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/tick"
@@ -9,6 +10,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
 func (b *lab) launch(name string, x, y, z float64) *entity.Entity {
@@ -54,6 +56,25 @@ func TestRiding(t *testing.T) {
 	b.Leave(q)
 	b.pass(2)
 	equal(t, "riders after one has left the game", len(boat.Riders), 0)
+}
+
+// A player takes the front seat from a mob, and nobody ends up in the ground when the boat breaks.
+func TestPlayersSteerBoatsWithAnimals(t *testing.T) {
+	b := newMeadow(t, nil)
+	p, _ := b.join("Anna", 0.5, 64, 2.5)
+	boat, cow := b.launch("oak_boat", 0.5, 64, 0.5), b.cow(0.5, 64, 0.5)
+	equal(t, "the cow gets in", b.Mount(cow, boat), true)
+	equal(t, "the player gets in", b.Interact(p, boat, Touch{}), true)
+	equal(t, "the player sits in front", slices.Equal(boat.Riders, []entity.ID{p.ID, cow.ID}), true)
+	equal(t, "drives", b.Drive(p, geom.Vec3{X: 1.5, Y: 64, Z: 0.5}, geom.Rot{Yaw: 90}, false), true)
+	b.pass(2)
+	b.Kill(boat)
+	b.pass(1)
+	for name, e := range map[string]*entity.Entity{"player": p.Entity, "cow": cow} {
+		if e.Vehicle != 0 || e.Body.Pos.Y < 64 {
+			t.Errorf("the %s is at %v, riding on %d", name, e.Body.Pos, e.Vehicle)
+		}
+	}
 }
 
 func TestCrowdsOfVehicles(t *testing.T) {
@@ -257,6 +278,53 @@ func TestDrivesStayInTheWorld(t *testing.T) {
 	b.pass(1)
 	b.blocks.Fill(121, 64, -1, 124, 64, 1, "stone")
 	equal(t, "out of a block and the world", b.Drive(p, geom.Vec3{X: 129.5, Y: 64, Z: 0.5}, geom.Rot{}, false), false)
+}
+
+func TestNothingRidesOnBobbers(t *testing.T) {
+	for _, version := range ponds {
+		t.Run(version, func(t *testing.T) {
+			b, _, p, _ := pond(t, version)
+			b.UseItem(p, false)
+			bobber, _ := b.bobber(p)
+			cow := b.cow(0.5, 64, -4.5)
+			equal(t, "a cow on a bobber", b.Ride(cow, bobber), false)
+			equal(t, "a bobber on a cow", b.Ride(bobber, cow), true)
+			for _, name := range []key.Key{"minecraft:marker", "minecraft:leash_knot", "minecraft:lightning_bolt"} {
+				kind := b.Types.ID(name)
+				if kind == registry.None {
+					equal(t, string(name)+" is there", version, "")
+					continue
+				}
+				o := b.Types.New(b.NewID(), b.newUUID(), kind)
+				o.Body.Pos, o.Dim = cow.Body.Pos, cow.Dim
+				if err := b.Enter(o, b.level); err != nil {
+					t.Fatal(err)
+				}
+				equal(t, "a cow on "+string(name), b.Ride(cow, o), false)
+				if name != "minecraft:marker" {
+					continue
+				}
+				// A world may hold what rode on one before. It is still there, but rides on nothing.
+				saved := b.Save(o).Put("UUID", []int32{1, 2, 3, 4})
+				saved.Put("Passengers", nbt.NewList(nbt.CompoundKind, nbt.NewCompound().Put("id", "minecraft:cow").Put("UUID", []int32{5, 6, 7, 8})))
+				cows := len(b.of("cow"))
+				again, err := b.Load(saved)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := b.Enter(again, b.level); err != nil {
+					t.Fatal(err)
+				}
+				equal(t, "riders of a saved marker", len(again.Riders), 0)
+				equal(t, "cows", len(b.of("cow")), cows+1)
+				for _, cow := range b.of("cow") {
+					equal(t, "a cow rides on", cow.Vehicle, entity.ID(0))
+				}
+				kept, _ := b.Save(again).List("Passengers")
+				equal(t, "riders that are saved with it", kept.Len(), 0)
+			}
+		})
+	}
 }
 
 // TestRidersAfterACrash: the vehicle is in its chunk and in the file of the player, which were saved while the player was riding.

@@ -76,6 +76,8 @@ type playState struct {
 	center        geom.ChunkPos
 	centered      bool
 	revived       bool // in the same world, whose far chunks nobody takes back
+	awake         bool // the switch to the play state is over, which takes a real client a moment
+	batched       bool // a batch has begun since then
 	batch         int  // chunks in the open batch, -1 outside of one
 	batchStarted  time.Time
 	chunkTime     time.Duration // mean time to take in a chunk

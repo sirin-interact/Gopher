@@ -17,6 +17,8 @@ type Minor interface {
 	Yielding(p Player, was Place, items []*entity.Entity) []*entity.Entity
 	// Aborting tells that a player does not dig any more.
 	Aborting(p Player, at Place)
+	// Cracking tells how far a player has got with a block, in tenths.
+	Cracking(p Player, at Place, stage int8)
 	// Wrecking is asked before a block breaks by itself or because of a command.
 	Wrecking(at Place, x *Wreck) bool
 	// Ousting may change what a piston or a fluid gets out of a block.
@@ -83,6 +85,7 @@ func (Quiet) Yielding(_ Player, _ Place, items []*entity.Entity) []*entity.Entit
 	return items
 }
 func (Quiet) Aborting(Player, Place)                                       {}
+func (Quiet) Cracking(Player, Place, int8)                                 {}
 func (Quiet) Wrecking(Place, *Wreck) bool                                  { return true }
 func (Quiet) Ousting(Place, geom.BlockPos, *[]item.Stack, *int32)          {}
 func (Quiet) Levelling(Place, *registry.State) bool                        { return true }

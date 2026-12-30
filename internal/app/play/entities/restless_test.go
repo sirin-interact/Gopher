@@ -1,0 +1,165 @@
+package entities
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+)
+
+// drowsyLab is a lab where everything rests that is farther than 32 blocks from a player.
+func drowsyLab(t *testing.T, version string) *lab {
+	b := newPackLab(t, version, &testSky{darkness: night})
+	set := b.rooms[0].set
+	for h := range set.Dozes {
+		set.Dozes[h] = Doze{Beyond: 32}
+	}
+	set.Tireless, set.Fearful = true, true
+	b.rooms[0].settle(b.Entities, set)
+	return b
+}
+
+// rests reports whether a being has done nothing in the last ticks.
+func (b *lab) rests(m *Mob) bool { return m.awake+2 < b.clock }
+
+func TestEveryKindRests(t *testing.T) {
+	for _, version := range versions {
+		t.Run(version, func(t *testing.T) {
+			b := drowsyLab(t, version)
+			b.rules.difficulty = normal
+			p, _ := b.join("Anna", -100.5, 64, 0.5)
+			away, z := p.Body.Pos, &zoo{lab: b}
+			for _, kind := range z.minds() {
+				if z.swimmer(kind) {
+					continue
+				}
+				e := b.Spawn(b.level, kind, geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, Summoned)
+				m := e.Logic.(*Mob)
+				m.Stays = true
+				b.SetGrowth(e, 0)
+				if x, ok := m.Nature.(*Warden); ok {
+					x.calm = 0
+				}
+				b.pass(3 * perSecond)
+				equal(t, z.name(kind)+" rests", alive(e) && b.rests(m), true)
+				b.Move(p.Entity, Place{Level: b.level, Pos: geom.Vec3{X: 20.5, Y: 64, Z: 0.5}})
+				b.pass(3)
+				equal(t, z.name(kind)+" rests near a player", b.rests(m), false)
+				b.Move(p.Entity, Place{Level: b.level, Pos: away})
+				b.exit(e, entity.Discarded)
+			}
+		})
+	}
+}
+
+// TestWhatGoesOnWhileOthersRest counts on after the players have left.
+func TestWhatGoesOnWhileOthersRest(t *testing.T) {
+	b := drowsyLab(t, "26.4.1")
+	b.join("Anna", -100.5, 64, 0.5)
+	cube, m, _ := b.sulfur("tnt", 0.5, 64, 0.5)
+	m.Nature.(*SulfurCube).Fuse = 30
+	vex, m := b.put("vex", 10.5, 64, 0.5)
+	m.Nature.(*Vex).Life = 30
+	trader, m := b.put("wandering_trader", 20.5, 64, 0.5)
+	m.Nature.(*Trader).Leaves = 30
+	warden, _ := b.put("warden", 30.5, 64, 0.5)
+	cod, _ := b.put("cod", 40.5, 64, 0.5)
+	b.pass(40)
+	equal(t, "cube and trader are gone", alive(cube) || alive(trader), false)
+	b.until("the vex starves", 400, func() bool { return !alive(vex) || LivingOf(vex).Dead() })
+	b.until("the cod dries out", 1200, func() bool { return !alive(cod) || LivingOf(cod).Dead() })
+	b.until("the warden digs itself in", wardenCalm+wardenDigging, func() bool { return !alive(warden) })
+}
+
+func TestRestingVillagersRun(t *testing.T) {
+	for _, version := range versions {
+		b := drowsyLab(t, version)
+		b.join("Anna", 0.5, 64, 0.5)
+		names := []string{"zombie"}
+		for _, x := range villagerScares {
+			names = append(names, strings.ToLower(x.class))
+		}
+		for _, name := range names {
+			var all []*entity.Entity
+			for range 5 {
+				e, m := b.put("villager", 45.5, 64, 0.5)
+				m.Stays = true
+				all = append(all, e)
+			}
+			b.pass(3 * perSecond)
+			equal(t, "a villager rests", b.rests(all[0].Logic.(*Mob)), true)
+			o, m := b.put(name, 45.5, 64, 5.5)
+			m.Stays, m.Still = true, true
+			b.pass(200)
+			for _, e := range all {
+				equal(t, version+": runs from a "+name, between(e.Body.Pos, o.Body.Pos) > 36, true)
+				b.exit(e, entity.Discarded)
+			}
+			b.exit(o, entity.Discarded)
+		}
+	}
+}
+
+func TestRestingPetsMissTheirOwner(t *testing.T) {
+	for _, version := range versions {
+		b := drowsyLab(t, version)
+		p, _ := b.join("Anna", 0.5, 64, 0.5)
+		for _, name := range []string{"wolf", "cat", "parrot"} {
+			for _, sits := range []bool{true, false} {
+				e, m := b.put(name, 45.5, 64, 0.5)
+				b.befriend(e, m, p)
+				m.Nature.(pet).pet().Sits = sits
+				m.Nature.show(b.Entities, e)
+				b.pass(3 * perSecond)
+				equal(t, fmt.Sprintf("%s: a %s comes, sits %v", version, name, sits), between(e.Body.Pos, p.Body.Pos) < 100, !sits)
+				b.exit(e, entity.Discarded)
+			}
+		}
+		e, _, _ := b.skyHelper(p, "stone")
+		b.Move(e, Place{Level: b.level, Pos: geom.Vec3{X: 45.5, Y: 64, Z: 0.5}})
+		b.until(version+": an allay comes", 300, func() bool { return between(e.Body.Pos, p.Body.Pos) <= allayFar*allayFar })
+	}
+}
+
+func TestLlamasLeaveWithTheirTrader(t *testing.T) {
+	for _, version := range versions {
+		b := drowsyLab(t, version)
+		b.join("Anna", 0.5, 64, 0.5)
+		for _, c := range []struct {
+			trader, llama, want int32 // ticks that they stay, and after which the llama is gone
+		}{{100, traderLlamaFor, 101}, {0, 200, 200}} {
+			trader, m := b.put("wandering_trader", 45.5, 64, 0.5)
+			m.Nature.(*Trader).Leaves = c.trader
+			llama, m := b.put("trader_llama", 46.5, 64, 0.5)
+			x := m.Nature.(*TraderLlama)
+			x.belongsTo(trader.UUID)
+			x.Leaves = c.llama
+			b.Lead(llama, trader)
+			n := b.until("the llama is gone", 400, func() bool { return !alive(llama) })
+			if int32(n) > c.want+2 || int32(n) < c.want-2 {
+				t.Errorf("%s: the llama of a trader that stays for %d ticks leaves after %d", version, c.trader, n)
+			}
+			b.pass(2)
+			equal(t, "the trader is there", alive(trader), c.trader == 0)
+			if alive(trader) {
+				b.exit(trader, entity.Discarded)
+			}
+		}
+	}
+}
+
+func TestRestingCatsAndOcelots(t *testing.T) {
+	for _, version := range versions {
+		b := drowsyLab(t, version)
+		b.join("Anna", 0.5, 64, 0.5)
+		stray, m := b.put("cat", 45.5, 64, 0.5)
+		stray.Age, m.mind.idle = petStrayAge, boredAfter
+		_, m = b.put("ocelot", 45.5, 64, 8.5)
+		m.Nature.(*Ocelot).young = ocelotFamily
+		b.pass(3)
+		equal(t, version+": ocelots", len(b.of("ocelot")), 1+ocelotFamily)
+		b.until(version+": a stray goes away", 8000, func() bool { return !alive(stray) })
+	}
+}
