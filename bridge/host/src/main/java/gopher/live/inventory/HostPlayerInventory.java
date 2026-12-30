@@ -6,6 +6,7 @@ import gopher.gen.Num;
 import gopher.live.Lent;
 import gopher.live.Live;
 import gopher.live.entity.HostEntity;
+import gopher.live.player.HostPlayer;
 import gopher.value.item.HostStack;
 import gopher.value.item.Stacks;
 import java.lang.ref.WeakReference;
@@ -52,14 +53,17 @@ public abstract class HostPlayerInventory extends SlotInventory implements Playe
         }
     }
 
+    private boolean hasCurrentOwner() {
+        return entity instanceof HostPlayer player && player.isInWorld() && Live.players().isCurrent(player);
+    }
+
     private Reading current() {
         if (!Live.onServerThread()) {
             return null;
         }
         Lent.hurry(); // as before every op: plugins may have changed an item in its official form
         int id = owner.getEntityId();
-        int revision = entity.isInWorld() && Live.players().byUuid(owner.getUniqueId()) == owner
-                ? Live.region().inventoryRevision(id) : -1;
+        int revision = hasCurrentOwner() ? Live.region().inventoryRevision(id) : -1;
         if (revision <= 0) {
             reading = null;
         } else if (reading == null || reading.player != id || reading.revision != revision) {
@@ -303,7 +307,7 @@ public abstract class HostPlayerInventory extends SlotInventory implements Playe
     public int getHeldItemSlot() {
         if (Live.onServerThread()) {
             Lent.hurry();
-            if (entity.isInWorld() && Live.players().byUuid(owner.getUniqueId()) == owner) {
+            if (hasCurrentOwner()) {
                 int slot = Live.region().heldSlot(owner.getEntityId());
                 if (slot >= 0 && slot < HOTBAR) {
                     return slot;

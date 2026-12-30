@@ -410,7 +410,7 @@ public abstract class HostPlayer extends HostHuman implements Player {
 
     @Override
     public World getWorld() {
-        if (Live.onServerThread() && isInWorld() && Live.players().byUuid(getUniqueId()) == this) {
+        if (Live.onServerThread() && isInWorld() && Live.players().isCurrent(this)) {
             int world = Live.region().playerWorld(getEntityId());
             if (world >= 0) {
                 World current = Live.worlds().byId(world);

@@ -22,6 +22,7 @@ import gopher.gen.Out;
 import gopher.link.TestRegion;
 import gopher.live.core.CoreExtras;
 import gopher.live.player.Addresses;
+import gopher.live.world.HostWorld;
 import gopher.synth.Missing;
 import gopher.value.nbt.Compound;
 import gopher.value.nbt.NbtWriter;
@@ -825,10 +826,27 @@ final class PlayerChecks {
         var online = Bukkit.getOnlinePlayers();
         int before = online.size();
         Player one = player("Rejoining");
+        one.getInventory().setHeldItemSlot(2);
         var first = online.iterator();
         same(before + 1, online.size());
         core.join("Rejoining");
         Player two = Bukkit.getPlayerExact("Rejoining");
+        int id = one.getEntityId();
+        TestRegion.playerInput(Live.region(), id, 0, 8);
+        TestRegion.playerWorld(Live.region(), id, ((HostWorld) Bukkit.getWorld("world_nether")).id());
+        TestRegion.inventoryRevision(Live.region(), id, core.inventoryRevision(id));
+        try {
+            same(2, one.getInventory().getHeldItemSlot());
+            same(world(), one.getWorld());
+            List<Integer> calls = core.record();
+            one.getInventory().getItem(0);
+            one.getInventory().getItem(0);
+            same(2, calls.size());
+        } finally {
+            TestRegion.playerInput(Live.region(), id, -1);
+            TestRegion.playerWorld(Live.region(), id, -1);
+            TestRegion.inventoryRevision(Live.region(), id, -1);
+        }
         holds(one != two && one.isOnline() && two.isOnline(), "the UUID is online");
         same(before + 1, online.size());
         core.quit(one.getEntityId());
