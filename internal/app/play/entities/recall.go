@@ -103,11 +103,6 @@ func (s *Entities) learnClaims() {
 	}
 }
 
-// claimable reports whether a block can be claimed as something.
-func (s *Entities) claimable(c claim, state registry.State) bool {
-	return s.claimed[c].Has(s.book.Kind(state))
-}
-
 // jobAt returns the profession that a kind of places leads to, None for none. Both have the same name.
 func (s *Entities) jobAt(kind registry.ID) registry.ID {
 	if !s.claimed[siteClaim].Has(kind) {

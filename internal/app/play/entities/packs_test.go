@@ -184,7 +184,9 @@ func TestAnimalsOfEveryVersion(t *testing.T) {
 			offers := first(first(saves[0].Compound("Offers")).List("Recipes"))
 			equal(t, "saved offers", len(first(first(saves[2].Compound("Offers")).List("Recipes")).Items), len(offers.Items))
 			saves[0].Put("Offers", first(saves[2].Compound("Offers")))
-			equal(t, "saved villager", nbt.Format(saves[0]), nbt.Format(saves[2]))
+			if !nbt.Equal(saves[0], saves[2]) {
+				t.Errorf("saved villager: %s, want %s", nbt.Format(saves[0]), nbt.Format(saves[2]))
+			}
 			for name, job := range workplaces {
 				if got := b.jobAt(b.book.Kind(b.data.Blocks[b.data.ID(blocks, name)].Default)); got == registry.None || b.data.Reg[professions].Key(got) != job {
 					t.Errorf("%s does not make a %s", name, job)

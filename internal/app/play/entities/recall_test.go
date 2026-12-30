@@ -4,6 +4,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -91,7 +92,10 @@ func TestTicketsOfVillagers(t *testing.T) {
 			leave func(e *entity.Entity, m *Mob, x *Villager)
 			want  [4]uint8
 		}{
-			"nothing happens": {func(*entity.Entity, *Mob, *Villager) { b.pass(2 * claimEvery) }, all},
+			"nothing happens": {func(_ *entity.Entity, m *Mob, _ *Villager) {
+				m.Modify(b.known.speed, out.Modifier{Key: "test:slow", Amount: -1, Op: 1}, false)
+				b.pass(2 * claimEvery)
+			}, all},
 			"it dies":         {func(e *entity.Entity, _ *Mob, _ *Villager) { b.Kill(e) }, none},
 			"it is discarded": {func(e *entity.Entity, _ *Mob, _ *Villager) { b.exit(e, entity.Discarded) }, none},
 			"it is unloaded":  {func(e *entity.Entity, _ *Mob, _ *Villager) { b.exit(e, entity.Unloaded) }, all},

@@ -90,7 +90,7 @@ func TestWhereVillagersHide(t *testing.T) {
 			seen := map[geom.BlockPos]bool{}
 			for range 30*len(c.wants) - 29 { // many push each other away
 				e, _, x := b.villager(0.5, 0.5)
-				if x.search.rests = 1000; c.own != (geom.BlockPos{}) {
+				if x.search.next[homeClaim] = 1000; c.own != (geom.BlockPos{}) {
 					x.Mind.Home = Spot{b.level.Dim.Key, c.own}
 				}
 				b.Alarm(e, BellRung, 1000)

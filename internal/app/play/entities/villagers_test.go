@@ -38,6 +38,16 @@ func (b *lab) villager(x, z float64) (*entity.Entity, *Mob, *Villager) {
 	return e, m, m.Nature.(*Villager)
 }
 
+// employ lets a villager remember a block to work at, without a ticket.
+func (b *lab) employ(e *entity.Entity, block string, at geom.BlockPos) {
+	b.t.Helper()
+	b.place(at.X, at.Y, at.Z, at.X, at.Y, at.Z, block)
+	villagerOf(e).Mind.Site = Spot{b.level.Dim.Key, at}
+}
+
+// works lets a villager work now, wherever it is.
+func (b *lab) works(e *entity.Entity) { toils(b.Entities, e, e.Logic.(*Mob), &deed{}) }
+
 func must[T any](v T, _ bool) T { return v }
 
 // TestVillagersHaveRoomForGoals counts them, as a being can only follow so many at once.

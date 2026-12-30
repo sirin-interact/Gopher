@@ -43,6 +43,7 @@ func TestHeroesGetGifts(t *testing.T) {
 				m.Growth = -20000
 			} else {
 				b.SetJob(e, b.data.ID(professions, key.MC(job)), 1)
+				x.Trader.XP = 1 // or it loses the job without a block
 			}
 			b.pass(700)
 			equal(t, "gifts for nobody", len(given.items), 0)

@@ -30,7 +30,8 @@ func TestVillagersLiveByTheOverworld(t *testing.T) {
 				b.env.Sky = villageSky{sky}
 				b.landOf(dimension, int16(i+1), 2)
 				b.place(7, 64, 5, 7, 64, 5, "composter")
-				_, m, x := b.villager(5.5, 5.5)
+				e, m, x := b.villager(5.75, 5.5)
+				b.env.Clock = func(*tick.Level) int64 { return sky.day }
 				m.Modify(b.known.speed, out.Modifier{Key: "test:slow", Amount: -1, Op: 1}, false)
 				none := x.Job
 				b.pass(3 * jobEvery)
@@ -44,7 +45,7 @@ func TestVillagersLiveByTheOverworld(t *testing.T) {
 					want int32
 				}{{2600, 0}, {4900, 5}, {5100, 0}, {9000, 5}, {26500, 0}, {28000, 5}, {29000, 0}} {
 					sky.day, x.Trader.Offers[0].Uses = c.day, 5
-					b.pass(stockEvery)
+					b.works(e)
 					equal(t, "uses of an offer at "+strconv.FormatInt(c.day, 10), x.Trader.Offers[0].Uses, c.want)
 				}
 
