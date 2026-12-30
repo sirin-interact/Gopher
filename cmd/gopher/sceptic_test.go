@@ -81,7 +81,7 @@ func TestNobodyStays(t *testing.T) {
 			for i := range 5 {
 				crowd.Go(func() {
 					for n := i; n < guests; n += 5 {
-						b, err := r.dial(client.Options{Name: fmt.Sprint("Guest", n%1000), View: 2})
+						b, err := r.dial(client.Options{Name: fmt.Sprint("Guest", n%1000), View: 2, Lenient: true})
 						if err != nil {
 							t.Errorf("guest %d: %v", n, err)
 							return
