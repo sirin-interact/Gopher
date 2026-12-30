@@ -47,6 +47,7 @@ type Mob struct {
 	hopped   bool           // from the ground, and nobody has been asked yet
 	went     float64        // steps since the last one that was heard
 	clings   bool           // to a wall
+	seated   int32          // age until which it stays down because somebody wants that
 	deeds    []deed
 	work     func(*tick.Tick) // carries out the deeds
 }

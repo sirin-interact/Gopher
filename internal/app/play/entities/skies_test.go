@@ -912,7 +912,7 @@ func TestParrotsSit(t *testing.T) {
 	b := newPackLab(t, "26.4.1", &testSky{})
 	p, _ := b.join("Anna", 0.5, 64, 0.5)
 	e, x := b.skyTamed(p, 3.5, 64, 0.5)
-	const sits = 1 << 2
+	const sits = 1 << 3
 	x.Sits = true
 	b.pass(2)
 	goals := &e.Logic.(*Mob).mind.goals

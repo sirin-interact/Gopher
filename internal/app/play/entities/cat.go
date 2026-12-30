@@ -18,7 +18,7 @@ type Cat struct {
 	spot  geom.BlockPos // the block it wants to sit on
 	pose  catPose
 	posed catPose // that others see
-	seat  seat    // on a block
+	seat          // on a block
 	abed  int32   // ticks that it has been with its sleeping owner
 	slept int32   // ticks that its owner has slept, as far as it knows
 }
@@ -52,7 +52,7 @@ const (
 func newCat(f *petFinds) *species {
 	return &species{
 		goals: []goal{
-			staysAfloat(0), petPanics(1, 1.5), petSits(2), catGoesToBed(2), petWhen(stalkLured(3, petStray), petStray),
+			staysAfloat(0), petStaysDown(), petPanics(1, 1.5), petSits(2), catGoesToBed(2), petWhen(stalkLured(3, petStray), petStray),
 			shunsPlayers(4, stalkAwe, stalkUsual, stalkFast, func(t *thought, _ *Player) bool { return petStray(t) }), heels(4, 1),
 			petFollows(5, 1, 5, 10), catSitsOnBlocks(6), stalkPrey(7), breeds(8, stalkUsual), stroll(9, stalkUsual), watches(10, 10),
 		},
@@ -60,6 +60,14 @@ func newCat(f *petFinds) *species {
 		costs: path.Plain, act: catLives, voice: "cat", loud: 1, calls: 120, worth: 1, diet: "minecraft:cat_food", grazes: true, breeds: true,
 		nature: func() nature { return &Cat{Pet: Pet{Collar: petRed, finds: f}} },
 		hooks:  hooks{spares: sparesOwn, uses: catUses, bears: catBears, wounded: catWounded, pairs: catPairs, sound: catSound, even: true},
+	}
+}
+
+func (x *Cat) takesOver(s *Entities, was nature) {
+	x.Pet.takesOver(s, was)
+	x.stalker.takesOver(s, was)
+	if old, ok := was.(*Cat); ok {
+		x.spot, x.pose, x.seat = old.spot, old.pose, old.seat
 	}
 }
 
@@ -150,10 +158,16 @@ func catLives(t *thought) {
 	}
 }
 
+// catShows shows how a cat rests. One that sits on a block and is told to sit, or may not get up, sits like any other from then on.
 func catShows(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	x := m.Nature.(*Cat)
-	if x.seat.settles(s, e, x.pose == catPerches); alive(e) {
-		x.show(s, e)
+	if x.sits && (x.Sits || x.alone) {
+		x.down, x.seat = true, seat{}
+	}
+	s.settles(e, m, x.pose == catPerches)
+	if x = e.Logic.(*Mob).Nature.(*Cat); x.refused() {
+		x.stays()
+		x.seat = seat{}
 	}
 }
 
@@ -255,6 +269,7 @@ func catUses(s *Entities, c *click) (done, swings bool) {
 			return false, false
 		}
 		if s.munches(c.e, c.m); s.tame(c, catOdds) {
+			x = c.m.Nature.(*Cat)
 			x.Sits = true
 			x.show(s, c.e)
 		}
