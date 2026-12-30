@@ -109,6 +109,7 @@ func (s *Service) enter(p *Player, saved *nbt.Compound, opening uint64) error {
 	}
 	s.players = append(s.players, p)
 	s.byBody[p.body.ID], s.byID[p.profile.ID] = p, p
+	p.trackLatency(int32(p.body.ID))
 	s.list()
 
 	login := s.opt.Worlds.Login(p.level)
@@ -229,10 +230,17 @@ func (p *Player) Respawn(to Place, keep uint8) {
 	if p.gone {
 		return
 	}
-	p.unlink()
+	p.s.opt.Game.Free(p.body)
 	p.viewer.Leave()
 	p.level = to.Level
-	p.s.opt.Game.Move(p.body, to)
+	there := p.s.opt.Game.Move(p.body, to)
+	if p.gone {
+		return // whoever heard of it has kicked the player
+	}
+	if p.level != there || there != to.Level { // or has sent it elsewhere
+		p.viewer.Leave()
+		p.level = there
+	}
 	p.spawn(keep)
 	p.arrive()
 }
@@ -244,19 +252,6 @@ func (p *Player) spawn(keep uint8) {
 	p.viewer.Send(&out.Respawn{Spawn: spawn, Keep: keep})
 	p.reach(false)
 	p.sendRights()
-}
-
-// unlink takes the player off its vehicle and everything off the player.
-func (p *Player) unlink() {
-	if v := p.level.Ents.ByID(p.body.Vehicle); v != nil {
-		v.Riders = slices.DeleteFunc(slices.Clone(v.Riders), func(id entity.ID) bool { return id == p.body.ID })
-	}
-	for _, id := range p.body.Riders {
-		if r := p.level.Ents.ByID(id); r != nil {
-			r.Vehicle = 0
-		}
-	}
-	p.body.Vehicle, p.body.Riders = 0, nil
 }
 
 // Reconfigure sends the client back to the configuration state. The session ends, and the player joins again when the client is done.
@@ -304,10 +299,11 @@ func (p *Player) remove() {
 	s := p.s
 	p.gone = true
 	s.saves.put(p.profile.ID, s.opt.Game.Save(p.body))
-	p.unlink()
+	s.opt.Game.Free(p.body)
 	s.opt.Game.Leave(p.body)
 	s.opt.Publisher.Remove(p.viewer)
 	s.players = slices.DeleteFunc(s.players, func(o *Player) bool { return o == p })
+	p.trackLatency(0)
 	delete(s.byBody, p.body.ID)
 	delete(s.byID, p.profile.ID)
 	s.list()

@@ -260,3 +260,30 @@ func TestSleepersWhoLeave(t *testing.T) {
 		}
 	})
 }
+
+// TestPlayersGetVillagersOutOfBed clicks on a bed that a villager has gone to, once to get it out and once to lie down.
+func TestPlayersGetVillagersOutOfBed(t *testing.T) {
+	eachRealVersion(t, func(t *testing.T, r *rig, _ *host) {
+		a := r.join("Alice")
+		p := a.at()
+		foot := geom.BlockPos{X: int32(p.X) + 1, Y: int32(p.Y), Z: int32(p.Z)}
+		r.must("time set midnight")
+		r.must(fmt.Sprintf("setblock %d %d %d minecraft:red_bed[part=foot,facing=east,occupied=true] strict", foot.X, foot.Y, foot.Z))
+		r.must(fmt.Sprintf("setblock %d %d %d minecraft:red_bed[part=head,facing=east,occupied=true] strict", foot.X+1, foot.Y, foot.Z))
+		r.must(fmt.Sprintf("summon minecraft:villager %d.5 %d.5625 %d.5 {PersistenceRequired:1b,sleeping_pos:[I;%d,%d,%d]}", foot.X+1, foot.Y, foot.Z, foot.X+1, foot.Y, foot.Z))
+		clicks := func() (taken string, sleepers int) {
+			a.settle()
+			a.push(in.UseOn{Pos: foot, Face: geom.Up, Cursor: [3]float32{0.5, 0.5, 0.5}})
+			a.settle()
+			taken, _ = r.blockName(geom.BlockPos{X: foot.X + 1, Y: foot.Y, Z: foot.Z}, "occupied")
+			r.do(func() { sleepers = r.main().sleepers })
+			return taken, sleepers
+		}
+		if taken, sleepers := clicks(); taken != "false" || sleepers != 0 {
+			t.Errorf("after a click the bed is used: %s, %d people sleep", taken, sleepers)
+		}
+		if taken, sleepers := clicks(); taken != "true" || sleepers != 1 {
+			t.Errorf("after another click the bed is used: %s, %d people sleep", taken, sleepers)
+		}
+	})
+}

@@ -465,7 +465,7 @@ func (h *hoard) act() {
 	case n < 35:
 		h.did("%s gets off", name)
 		h.Dismount(e)
-	case n < 36 && !LivingOf(e).Dead():
+	case n < 36 && !LivingOf(e).Dead() && name != "camel_husk": // whose files do not say how old they are
 		h.did("%s is of another age", name)
 		h.SetGrowth(e, r.Int32N(100)-50)
 		h.Breed(e)

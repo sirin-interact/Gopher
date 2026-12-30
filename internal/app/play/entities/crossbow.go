@@ -6,12 +6,14 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/loot"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
 
 const (
-	crossbowWait = 20 // ticks, and up to as many more, from loading to the shot
-	outOfSight   = 60 // ticks until it stops to load
+	crossbowWait  = 20   // ticks, and up to as many more, from loading to the shot
+	crossbowFalls = 0.05 // blocks lower than arrows that rockets start
+	outOfSight    = 60   // ticks until it stops to load
 )
 
 // What a being does with its crossbow, in mind.strafe.
@@ -56,8 +58,10 @@ func firesCrossbow(rank int8, pace, within float64) goal {
 				t.plan(deed{do: cranks})
 			} else if m.aiming > 0 {
 				if m.aiming--; m.aiming == 0 {
-					m.strafe, m.rest = ready, crossbowWait+m.dice.below(crossbowWait)
+					m.strafe, m.rest = ready, crossbowWait+1+m.dice.below(crossbowWait)
 					t.plan(deed{do: loadsBolt})
+				} else {
+					t.plan(deed{do: strains})
 				}
 			}
 		case ready:
@@ -76,14 +80,25 @@ func firesCrossbow(rank int8, pace, within float64) goal {
 // cranks starts to load a crossbow, or stops it.
 func cranks(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	st, on := m.Gear[MainHand], d.n > 0
-	if _, full := s.bolt(st); on && full { // since it lost sight of somebody
+	if on && len(s.bolts(st)) > 0 { // since it lost sight of somebody
 		m.mind.strafe, m.mind.rest = ready, crossbowWait
 		return
 	}
 	s.cranking(e, on)
 	if on && s.isItem(st, crossbow) {
 		m.mind.aiming = max(s.loadTime(st), 1)
-		s.play(e, "minecraft:item.crossbow.loading_start", 1, 1, true)
+	}
+}
+
+// strains lets everybody hear how a crossbow is drawn.
+func strains(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
+	st := m.Gear[MainHand]
+	total := s.loadTime(st)
+	gone := float32(total - m.mind.aiming - 1)
+	for n, share := range [...]float32{windStart, windMiddle} {
+		if from := share * float32(total); gone >= from && gone-1 < from && s.isItem(st, crossbow) {
+			s.creaks(e, st, n)
+		}
 	}
 }
 
@@ -93,14 +108,14 @@ func (s *Entities) cranking(e *entity.Entity, on bool) {
 	s.mark(e, "Piglin", "DATA_IS_CHARGING_CROSSBOW", on)
 }
 
-// loadsBolt puts an arrow of the other hand into a crossbow, or one that costs nothing.
+// loadsBolt puts an arrow of the other hand into a crossbow, for pillagers also a rocket, or an arrow that costs nothing.
 func loadsBolt(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	s.cranking(e, false)
 	st, arrow, off := m.Gear[MainHand], s.one("minecraft:arrow"), m.Gear[OffHand]
 	if !s.isItem(st, crossbow) {
 		return
 	}
-	uses := off.Count > 0 && s.data.Tagged(itemTypes, "minecraft:arrows", off.Item)
+	uses := off.Count > 0 && s.data.Tagged(itemTypes, "minecraft:arrows", off.Item) || s.isItem(off, rocketItem) && RaiderOf(e) != nil
 	if uses {
 		arrow = off.WithCount(1)
 	}
@@ -110,43 +125,65 @@ func loadsBolt(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	if uses && off.Count > 0 {
 		s.rearm(e, m, OffHand, shrunk(off))
 	}
-	s.rearm(e, m, MainHand, s.withPart(st, loadedPart, nbt.NewList(nbt.CompoundKind, s.env.Items.Encode(arrow))))
-	s.play(e, "minecraft:item.crossbow.loading_end", 1, 1, true)
+	count := int(min(max(s.env.Spells.Change(loot.ProjectileCount, "", st, 1, &loot.Context{Rand: s.rand, Tool: st}), 1), mostLoaded))
+	list := nbt.NewList(nbt.CompoundKind, s.env.Items.Encode(arrow))
+	for range count - 1 {
+		list.Append(s.env.Items.Encode(s.with(arrow, "minecraft:intangible_projectile", nbt.NewCompound())))
+	}
+	s.rearm(e, m, MainHand, s.withPart(st, loadedPart, list))
+	s.clicks(e, st)
 }
 
-// bolt returns the arrow in a crossbow.
-func (s *Entities) bolt(st item.Stack) (arrow item.Stack, ok bool) {
+// bolts returns the arrows in a crossbow.
+func (s *Entities) bolts(st item.Stack) (arrows []item.Stack) {
 	list, _ := s.part(st, loadedPart).(*nbt.List)
 	for c := range compounds(list) {
-		if arrow, err := s.env.Items.Decode(c); err == nil && arrow.Count > 0 {
-			return arrow, true
+		if arrow, err := s.env.Items.Decode(c); err == nil && arrow.Count > 0 && len(arrows) < mostLoaded {
+			arrows = append(arrows, arrow)
 		}
 	}
-	return arrow, false
+	return arrows
 }
 
+// shootsBolt shoots what is in the crossbow of a pillager or piglin. Their arrows are never critical, unlike those of players.
 func shootsBolt(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	o, st := s.roomOf(e).ents.ByID(d.other), m.Gear[MainHand]
-	arrow, ok := s.bolt(st)
-	if !alive(o) || !ok || !s.isItem(st, crossbow) {
+	arrows := s.bolts(st)
+	if !alive(o) || len(arrows) == 0 || !s.isItem(st, crossbow) {
 		return
 	}
 	at, way := s.sights(e, m, o)
-	level := float64(s.env.Rules.Difficulty(s.Level(e)))
-	flew := s.Shoot(s.Level(e), Shot{
-		Kind: s.arrowKind(arrow), By: e, Item: arrow, Weapon: st, At: at, Way: way, Force: 1.6, Spread: float32(14 - 4*level), Crit: true,
-		Bow: &BowShot{Bow: st, Arrow: arrow, Force: 1},
-	})
-	if m.Gear[MainHand] != st {
-		return
-	}
-	left := s.withPart(st, loadedPart, nbt.NewList(nbt.CompoundKind))
-	if flew != nil {
-		s.play(e, "minecraft:item.crossbow.shoot", 1, 1/(s.rand.Float32()*0.4+0.8), true)
-		var broke bool
-		if left, broke = s.wornDown(left, 1); broke {
-			s.shatter(e, MainHand)
+	level, wear := float64(s.env.Rules.Difficulty(s.Level(e))), int32(0)
+	for i, arrow := range arrows {
+		turn := float64((i+1)/2) * crossbowPitch
+		if i%2 == 0 {
+			turn = -turn
 		}
+		sin, cos := math.Sincos(turn * math.Pi / 180)
+		shot := Shot{
+			Kind: s.arrowKind(arrow), By: e, Item: arrow, Weapon: st, At: at, Way: geom.Vec3{X: way.X*cos - way.Z*sin, Y: way.Y, Z: way.X*sin + way.Z*cos}, Force: 1.6, Spread: float32(14 - 4*level),
+			Bow: &BowShot{Bow: st, Arrow: arrow, Force: 1},
+		}
+		pitch, costs := float32(1), int32(1)
+		if i > 0 {
+			shot.Pickup, pitch = CreativeOnly, 0.865+0.2*float32(i%2)+0.12*s.rand.Float32()
+		}
+		if s.isItem(arrow, rocketItem) {
+			shot.Kind, costs = s.Types.ID(rocketItem), rocketWear
+			shot.At.Y -= crossbowFalls
+		}
+		flew := s.Shoot(s.Level(e), shot)
+		if !alive(e) || m.Gear[MainHand] != st {
+			return
+		}
+		if flew != nil {
+			wear += costs
+			s.play(e, "minecraft:item.crossbow.shoot", 1, pitch, true)
+		}
+	}
+	left, broke := s.wornDown(s.withPart(st, loadedPart, nbt.NewList(nbt.CompoundKind)), wear)
+	if broke {
+		s.shatter(e, MainHand)
 	}
 	s.rearm(e, m, MainHand, left)
 }

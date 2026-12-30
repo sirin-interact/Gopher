@@ -50,9 +50,9 @@ func newFrog(x *shoreline) *species {
 		watches(6, 6), glances(7),
 	}
 	k.costs[path.Water], k.costs[path.NearWater], k.costs[path.Trapdoor] = frogWater, 0, -1
-	k.gills, k.act, k.nature = true, frogLives, func() nature { return &Frog{frogLeap: frogLeap{rests: frogRests}} }
+	k.gills, k.act, k.nature = true, frogLives, func() nature { return &Frog{frogLeap: frogLeap{rests: frogFirst}} }
 	k.hooks = hooks{
-		roams: wades, cruise: frogCruise, spawns: onBlocks("minecraft:frogs_spawnable_on"), sound: frogSound,
+		roams: wades, cruise: frogCruise, spawns: onBlocks("minecraft:frogs_spawnable_on"), sound: frogSound, even: true,
 		begets: frogBegets, bears: frogBears, wards: frogWards,
 	}
 	return k
@@ -88,14 +88,13 @@ func (x *Frog) save(_ *Entities, c *nbt.Compound) {
 func (*Frog) show(*Entities, *entity.Entity) {}
 
 func frogSound(_ *Mob, sound string) (key.Key, float32, float32) {
-	volume := float32(1)
 	switch sound {
 	case "swim", "splash":
-		return "", 0, 0
-	case "step":
-		volume = shoreSoftly
+		return key.Key("minecraft:entity.generic." + sound), 1, 1
+	case "eat":
+		return "minecraft:entity.frog.eat", frogLoud, 1
 	}
-	return key.Key("minecraft:entity.frog." + sound), volume, 1
+	return key.Key("minecraft:entity.frog." + sound), 1, 1
 }
 
 func frogLives(t *thought) {
@@ -115,6 +114,11 @@ func frogWards(s *Entities, _ *entity.Entity, _ *Mob, h *Hit) bool {
 	}
 	h.Amount -= frogSoftLands
 	return h.Amount <= 0
+}
+
+// frogMakes lets something be heard that a frog does. The game asks no frog whether it is silent.
+func (s *Entities) frogMakes(e *entity.Entity, sound string, source uint8, volume float32) {
+	s.sound(s.Level(e), e.Body.Pos, key.Key("minecraft:entity.frog."+sound), source, volume, 1)
 }
 
 func frogStands(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
@@ -187,7 +191,7 @@ func frogEats(rank int8, about *shoreline) goal {
 func frogAims(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	s.mark(e, "Frog", "DATA_TONGUE_TARGET_ID", int32(d.other))
 	s.poses(e, e.Logic.(*Mob), s.Types.Pose("using_tongue"))
-	s.call(e, "tongue")
+	s.frogMakes(e, "tongue", s.sourceOf(e), frogLoud)
 }
 
 func frogCloses(s *Entities, e *entity.Entity, m *Mob, d *deed) {
@@ -202,7 +206,7 @@ func frogBites(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	if !alive(o) || between(o.Body.Pos, e.Body.Pos) > (frogTongue+1)*(frogTongue+1) {
 		return
 	}
-	s.call(e, "eat")
+	s.frogMakes(e, "eat", s.sourceOf(e), frogLoud)
 	src := Source{Type: s.Damage(mobAttack).Type, By: e}
 	if !s.Hurt(o, src, s.hitsFor(e, m, o)) {
 		x := m.Nature.(*Frog)
@@ -227,7 +231,8 @@ func frogBegets(s *Entities, a, b *entity.Entity) registry.ID {
 // frogBears gives a frog out of an egg the look of its biome. There are no small ones.
 func frogBears(s *Entities, child, a, _ *entity.Entity) {
 	s.SetGrowth(child, 0)
-	s.pickBreed(child.Type, s.roomOf(a).Biome(blockAt(a.Body.Pos)), child.Extra)
+	r, at := s.roomOf(a), blockAt(a.Body.Pos)
+	s.pickBreed(child.Type, r.Biome(at), r.Level, at, child.Extra)
 }
 
 // frogSpot reports whether spawn can float in a block: there is air above water, with more water beside that.
@@ -281,7 +286,7 @@ func frogSpawns(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 		return
 	}
 	x.Pregnant = false
-	s.play(e, "minecraft:entity.frog.lay_spawn", 0.25, 1, true)
+	s.frogMakes(e, "lay_spawn", sourceBlocks, 1)
 }
 
 // --- in and out of the water --------------------------------------------------------------------------------------------

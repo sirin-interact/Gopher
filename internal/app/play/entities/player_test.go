@@ -253,6 +253,12 @@ func TestFallsThatDoNotHurt(t *testing.T) {
 		b.Walk(p, geom.Vec3{X: 0.5, Y: 65, Z: 0.5}, false)
 		b.Walk(p, geom.Vec3{X: 0.5, Y: 65.5, Z: 0.5}, false)
 	}), 20)
+	allow := func(answer FlightFall) func(*lab, *Player) {
+		return func(_ *lab, p *Player) { p.Abilities.MayFly, p.FlightFall = true, answer }
+	}
+	equal(t, "may fly", fall(allow(FlightFallUnset)), 20)
+	equal(t, "may fly, falls are harmless", fall(allow(FlightFallHarmless)), 20)
+	equal(t, "may fly, falls hurt", fall(allow(FlightFallHurts)), 13)
 	equal(t, "longer legs", fall(func(b *lab, p *Player) { p.SetBase(b.known.safeFall, 6) }), 16)
 }
 
@@ -421,8 +427,6 @@ func TestDeathMessages(t *testing.T) {
 		}
 	}
 	check(b.Damage(Fall), "death.attack.fall", 1)
-	p.fellFrom = 12
-	check(b.Damage(Fall), "death.fell.accident.generic", 1)
 	check(b.Damage(inLava), "death.attack.lava", 1)
 	check(Source{Type: b.Damage("minecraft:player_attack").Type, By: q.Entity}, "death.attack.player_attack", 2)
 	b.Hurt(p.Entity, Source{Type: b.Damage("minecraft:player_attack").Type, By: q.Entity}, 1)

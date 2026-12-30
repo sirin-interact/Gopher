@@ -46,6 +46,8 @@ func (p *Player) quietly(worker int, m in.Message) (ok, crosses bool) {
 	case in.BatchDone:
 		p.viewer.Answered(m.ChunksPerTick)
 		return true, false
+	case *in.Move:
+		return p.walks(worker, *m)
 	case in.Move:
 		return p.walks(worker, m)
 	}

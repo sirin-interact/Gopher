@@ -509,6 +509,17 @@ func TestStandsThatRestCostNothing(t *testing.T) {
 	}
 }
 
+func TestStandsRestOnTrapdoors(t *testing.T) {
+	everyVersion(t, func(t *testing.T, b *lab) {
+		for i, x := range []string{"oak_trapdoor[half=bottom,open=false]", "copper_trapdoor[half=bottom,open=false]"} {
+			b.blocks.Put(int32(2*i), 64, 0, x)
+			_, stand := b.stand(t, geom.Vec3{X: float64(2*i) + 0.5, Y: 66, Z: 0.5})
+			b.pass(60)
+			equal(t, "rests on "+x, stand.rest.now, true)
+		}
+	})
+}
+
 func TestInvisibleStandsAreHardToHit(t *testing.T) {
 	b, c, _ := newGallery(t)
 	p, _ := b.join("Anna", 0.5, 64, 3.5)
@@ -632,7 +643,7 @@ func TestLeads(t *testing.T) {
 	b.blocks.Put(3, 64, 3, "air")
 	b.pass(110)
 	c.heard(t, "untie HOLDER_GONE")
-	equal(t, "leads", b.dropped()["minecraft:lead"], 2)
+	equal(t, "leads", b.dropped()["minecraft:lead"]+p.Inventory.Get(p.Held).Count, 2) // some roll to the player
 	equal(t, "free", b.HolderOf(cow) == nil, true)
 }
 

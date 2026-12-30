@@ -32,6 +32,7 @@ import gopher.value.nbt.Nbt;
 import gopher.value.nbt.NbtWriter;
 import gopher.value.profile.Profiles;
 import gopher.value.text.BungeeTexts;
+import gopher.value.text.LegacyText;
 import gopher.value.text.Texts;
 import io.papermc.paper.connection.PlayerGameConnection;
 import io.papermc.paper.dialog.Dialog;
@@ -69,9 +70,11 @@ import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.event.HoverEvent;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextDecoration;
+import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
 import net.kyori.adventure.title.Title;
 import net.kyori.adventure.title.TitlePart;
 import net.kyori.adventure.translation.Translator;
+import net.kyori.adventure.util.TriState;
 import net.md_5.bungee.api.ChatMessageType;
 import net.md_5.bungee.api.chat.BaseComponent;
 import org.bukkit.BanEntry;
@@ -150,8 +153,8 @@ public abstract class HostPlayer extends HostHuman implements Player {
     private PlayerInfo info;
     private double[] lastNumbers;
     private PlayerProfile profile;
-    private Component displayName;
-    private Component listName;
+    private volatile PlayerName displayName;
+    private volatile PlayerName listName;
     private Component listHeader;
     private Component listFooter;
     private int listOrder = DEFAULT_ORDER;
@@ -186,7 +189,7 @@ public abstract class HostPlayer extends HostHuman implements Player {
         this.info = info;
         describe(info.base(), EntityType.PLAYER);
         profile = Profiles.fromWire(info.profile());
-        displayName = Component.text(info.name());
+        displayName = new PlayerName(Component.text(info.name()), "");
     }
 
     /** Stands for somebody who is away. A plugin has made it, together with an official player that carries his things. */
@@ -374,6 +377,12 @@ public abstract class HostPlayer extends HostHuman implements Player {
 
     @Override
     public int getPing() {
+        if (Live.onServerThread() && isOnline() && isInWorld()) {
+            int ping = Live.region().latency(getEntityId());
+            if (ping >= 0) {
+                return ping;
+            }
+        }
         return (int) number(Num.PING);
     }
 
@@ -1060,51 +1069,90 @@ public abstract class HostPlayer extends HostHuman implements Player {
 
     // ---- player list ----
 
+    // Adventure components are immutable. Keep the derived legacy string with
+    // its own component so a concurrent rename cannot cache it on a newer name.
+    private static final class PlayerName {
+        final Component value;
+        private volatile String text;
+
+        // Display names retain the last legacy colours for appended text.
+        // The tab list has a separate conversion and never adds this suffix.
+        private final String suffix;
+
+        PlayerName(Component value, String suffix) {
+            this.value = value;
+            this.suffix = suffix;
+        }
+
+        String asLegacy() {
+            String result = text;
+            if (result == null) {
+                result = suffix == null ? LegacyText.printListName(value)
+                        : LegacyComponentSerializer.legacySection().serialize(value) + suffix;
+                text = result;
+            }
+            return result;
+        }
+    }
+
     @Override
     public Component displayName() {
-        return displayName;
+        return displayName.value;
     }
 
     @Override
     public void displayName(Component name) {
-        displayName = name == null ? Component.text(getName()) : name;
+        displayName = new PlayerName(name == null ? name() : name, "");
     }
 
     @Override
     public String getDisplayName() {
-        return Texts.toLegacy(displayName);
+        return displayName.asLegacy();
     }
 
     @Override
     public void setDisplayName(String name) {
-        displayName(plain(name));
+        if (name == null) {
+            displayName(null);
+            return;
+        }
+        Component value = LegacyComponentSerializer.legacySection().deserialize(name);
+        displayName = new PlayerName(value, ChatColor.getLastColors(name));
     }
 
     @Override
     public Component playerListName() {
-        return listName == null ? name() : listName;
+        PlayerName list = listName;
+        return list == null ? name() : list.value;
     }
 
     @Override
     public void playerListName(Component name) {
-        listName = name;
+        listName = name == null ? null : new PlayerName(name, null);
         sendListName();
     }
 
     private void sendListName() {
         if (!isGone()) {
-            Live.core().playerListName(getEntityId(), listName == null ? null : Texts.toBytes(listName), listOrder);
+            PlayerName list = listName;
+            Live.core().playerListName(getEntityId(), list == null ? null : Texts.toBytes(list.value), listOrder);
         }
     }
 
     @Override
     public String getPlayerListName() {
-        return Texts.toLegacy(playerListName());
+        PlayerName list = listName;
+        return list == null ? getName() : list.asLegacy();
     }
 
     @Override
     public void setPlayerListName(String name) {
-        playerListName(line(name));
+        if (name == null || name.isEmpty() || name.equals(getName())) {
+            playerListName(null);
+            return;
+        }
+        int end = name.indexOf('\n');
+        playerListName(LegacyText.parse(end < 0 ? name : name.substring(0, end)));
     }
 
     @Override
@@ -1613,6 +1661,16 @@ public abstract class HostPlayer extends HostHuman implements Player {
     @Override
     public void setAllowFlight(boolean allow) {
         fly(allow, allow && isFlying(), getFlySpeed(), getWalkSpeed());
+    }
+
+    @Override
+    public TriState hasFlyingFallDamage() {
+        return TriState.values()[(int) number(Num.FLIGHTFALL)];
+    }
+
+    @Override
+    public void setFlyingFallDamage(TriState hurts) {
+        number(Num.FLIGHTFALL, hurts.ordinal());
     }
 
     @Override

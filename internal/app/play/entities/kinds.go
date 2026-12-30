@@ -18,8 +18,14 @@ type batch struct {
 
 func batches() []batch {
 	return []batch{
-		undead(), pests(), pets(), farm(), golems(), mounts(), sea(), shore(), skies(), nether(), gunners(), illagers(), deep(),
+		undead(), pests(), pets(), farm(), golems(), mounts(), sea(), shore(), skies(), nether(), gunners(), illagers(), deep(), villages(),
 	}
+}
+
+// rovers are the classes of those that stroll however far away all players are.
+var rovers = [...]string{
+	"Armadillo", "Axolotl", "Breeze", "Camel", "CamelHusk", "CopperGolem", "Creaking", "Frog", "Goat", "Hoglin", "IronGolem", "Piglin", "PiglinBrute", "Sniffer",
+	"Villager", "Warden", "Zoglin",
 }
 
 // allKinds returns every species and projectile by class.
@@ -37,6 +43,9 @@ func (s *Entities) allKinds() (map[string]*species, map[string]*flight) {
 		if b.alters != nil {
 			b.alters(s, kinds)
 		}
+	}
+	for _, class := range rovers {
+		kinds[class].roves = true
 	}
 	usual := newKinds()
 	for class, k := range kinds {
@@ -60,8 +69,11 @@ func (s *Entities) has(kind key.Key) bool { return s.Types.ID(kind) != registry.
 // course is how a projectile differs from those that only fall. Each may be nil or false.
 type course struct {
 	steers  func(w *worker, e *entity.Entity, x *Projectile)
+	dries   func(w *worker, e *entity.Entity, x *Projectile) bool               // whether it ends where it is
 	struck  func(s *Entities, e *entity.Entity, x *Projectile, src Source) bool // nil: others fly through it
 	warlike bool                                                                // vanishes in peaceful worlds
+	melts   bool                                                                // vanishes in lava
+	gusts   bool                                                                // is a wind charge
 }
 
 // guided is what a projectile that steers itself knows.

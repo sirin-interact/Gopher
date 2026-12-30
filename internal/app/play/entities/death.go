@@ -18,7 +18,7 @@ import (
 // Die ends a life without damage, which somebody could prevent.
 func (s *Entities) Die(e *entity.Entity) {
 	l := LivingOf(e)
-	if !alive(e) || l == nil || l.Dead() {
+	if !alive(e) || l == nil || l.Dead() || s.leaves(e) {
 		return
 	}
 	switch x := e.Logic.(type) {
@@ -103,12 +103,18 @@ func (s *Entities) strip(p *Player, kept []item.Stack) {
 
 // Respawn brings a dead player back to life and returns where. The caller has to give its client the new level.
 func (s *Entities) Respawn(p *Player, to Place) (Place, bool) {
-	if !p.Dead() {
+	here := func() bool { return s.byBody[p.ID] == p } // until a listener kicks it
+	if !p.Dead() || p.returns || !here() {
 		return to, false
 	}
+	p.returns = true
+	defer func() { p.returns = false }()
 	wish := to
 	if s.env.Listener.Respawning(p, &to); to.Level == nil {
 		to = wish
+	}
+	if !p.Dead() || !here() {
+		return to, false
 	}
 	if alive(p.Entity) {
 		s.exit(p.Entity, entity.Killed)
@@ -138,6 +144,9 @@ func (s *Entities) Respawn(p *Player, to Place) (Place, bool) {
 	edit(p.Entity, func(b *entity.Body) { b.Vel, b.OnGround = geom.Vec3{}, false })
 	s.setPlace(p.Entity, to.Pos, to.Rot)
 	s.Refresh(p)
+	if !here() {
+		return to, false
+	}
 	s.enter(p.Entity, to.Level)
 	p.wear(s)
 	return to, true
@@ -192,10 +201,14 @@ func (s *Entities) NameOf(e *entity.Entity) text.Text {
 // Titled is what messages call somebody, with what its team adds to the name.
 func (s *Entities) Titled(e *entity.Entity) text.Text {
 	name := s.NameOf(e)
+	shown := name
 	if s.env.Title != nil {
-		return s.env.Title(e, name)
+		shown = s.env.Title(e, name)
 	}
-	return name
+	if isPlayer(e) {
+		return shown
+	}
+	return s.pointed(e, shown, name)
 }
 
 // TypeName is what a being is called that has no name of its own.
@@ -236,31 +249,6 @@ func (s *Entities) lastBlow(e *entity.Entity, l *Living, src Source) Source {
 		return src
 	}
 	return Source{Type: last.Type, By: by, Direct: direct, At: last.At}
-}
-
-func (s *Entities) deathMessage(e *entity.Entity, l *Living, src Source) text.Text {
-	src = s.lastBlow(e, l, src)
-	h, victim := s.hurtOf(src.Type), s.Titled(e)
-	if h.fallMessage && l.fellFrom > highDrop {
-		return translate("death.fell.accident.generic", victim)
-	}
-	name := "death.attack." + h.message
-	by := src.By
-	if by == nil {
-		by = src.Direct
-	}
-	if by == nil {
-		if by = s.culprit(e, l); by != nil {
-			return translate(name+".player", victim, s.Titled(by))
-		}
-		return translate(name, victim)
-	}
-	if src.By != nil && LivingOf(by) != nil {
-		if title, _ := s.component(held(by), "minecraft:custom_name"); held(by).Count > 0 && title != nil {
-			return translate(name+".item", victim, s.Titled(by), translate("chat.square_brackets", text.Text{Value: title}))
-		}
-	}
-	return translate(name, victim, s.Titled(by))
 }
 
 const mostSpawnTries = 1024

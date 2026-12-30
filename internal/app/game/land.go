@@ -57,6 +57,7 @@ type land struct {
 	sleepers int  // players in bed, as everybody was told
 
 	encounters encounters.Files // as they were read
+	trader     *nbt.Compound    // when the next one comes, as it was read
 }
 
 func (g *Game) landOf(d *world.Dimension) *land {
@@ -97,6 +98,9 @@ func (l *land) load(s *levels, g *Game) (err error) {
 	}
 	l.loadClocks(g.clockNames(), clocks)
 	l.encounters = g.encounters.Read(l.dim, func(name key.Key) (*nbt.Compound, error) { return s.Saved(l.dim, name) })
+	if l.trader, err = s.Saved(l.dim, traderData); err != nil {
+		return err
+	}
 	if l.own != nil {
 		if l.values, err = s.Saved(l.dim, valuesData); err != nil {
 			return err
@@ -141,9 +145,15 @@ func (r rules) Rule(l *tick.Level, name key.Key) int32 {
 	return r.land(l).rules[id]
 }
 
+const hard = 3
+
+// Difficulty is always hard in a hardcore level, except for worlds that have their own.
 func (r rules) Difficulty(l *tick.Level) uint8 {
 	if own := r.land(l).own; own != nil {
 		return own.Difficulty
+	}
+	if r.levels.info.Hardcore {
+		return hard
 	}
 	return r.levels.info.Difficulty
 }
@@ -152,15 +162,15 @@ func (r rules) difficultyOf(l *tick.Level) *out.Difficulty {
 	if own := r.land(l).own; own != nil {
 		return &out.Difficulty{Level: own.Difficulty, Locked: own.Locked}
 	}
-	return &out.Difficulty{Level: r.levels.info.Difficulty, Locked: r.levels.info.Locked}
+	return &out.Difficulty{Level: r.Difficulty(l), Locked: r.levels.info.Locked}
 }
 
 // SetDifficulty also changes one that is locked: that only binds the options of clients.
 func (r rules) SetDifficulty(l *tick.Level, d uint8) {
 	if own := r.land(l).own; own != nil {
 		own.Difficulty = d
-	} else {
-		r.levels.info.Difficulty = d
+	} else if r.levels.info.Difficulty = d; r.levels.info.Hardcore {
+		r.levels.info.Difficulty = hard
 	}
 	r.tellDifficulty(l)
 }

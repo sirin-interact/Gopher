@@ -51,6 +51,21 @@ func (a *API) entity(id int32) (*entity.Entity, error) {
 	return nil, ErrGone
 }
 
+// look is entity for ops that only ask, which also know somebody who is about to join.
+func (a *API) look(id int32) (*entity.Entity, error) {
+	if s := a.joining(entity.ID(id)); s != nil {
+		return s.Body(), nil
+	}
+	return a.entity(id)
+}
+
+func (a *API) joining(id entity.ID) *session.Player {
+	if p := a.expected; p != nil && p.id == int32(id) {
+		return p.Player
+	}
+	return nil
+}
+
 // find returns nil for who is gone. It also finds players who are dead or about to enter the world, and what is about to appear.
 func (a *API) find(id entity.ID) *entity.Entity {
 	if s := a.game.Sessions.Of(id); s != nil {
@@ -123,9 +138,19 @@ func idOf(e *entity.Entity) int32 {
 	return int32(e.ID)
 }
 
+// partedOf is idOf for an event about somebody who may be gone already. Until the tick ends plugins can still learn who that was.
+func (a *API) partedOf(e *entity.Entity) int32 {
+	if e != nil && e.Removed != entity.Alive {
+		a.parted = append(a.parted, e)
+	}
+	return idOf(e)
+}
+
 func (a *API) worldOf(e *entity.Entity) int32 {
 	l := a.game.Entities.Level(e)
 	if s := a.game.Sessions.Of(e.ID); s != nil {
+		l = s.Level()
+	} else if s := a.joining(e.ID); s != nil {
 		l = s.Level()
 	}
 	if l == nil {

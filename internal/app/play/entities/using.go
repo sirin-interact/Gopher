@@ -591,21 +591,20 @@ func (s *Entities) winds(p *Player, u *using) {
 		s.load(p, u.off, u.st)
 		return
 	}
-	sound := key.Key("")
-	switch {
-	case part >= windStart && u.wound == 0:
-		sound = "minecraft:item.crossbow.loading_start"
-	case part >= windMiddle && u.wound == 1:
-		sound = "minecraft:item.crossbow.loading_middle"
-	default:
-		return
+	if part >= windStart && u.wound == 0 || part >= windMiddle && u.wound == 1 {
+		s.creaks(p.Entity, u.st, u.wound)
+		u.wound++
 	}
-	u.wound++
-	if own, ok := s.env.Spells.Voice(loot.CrossbowStart+loot.Voice(u.wound-1), u.st); ok {
+}
+
+// creaks is the sound of a crossbow that somebody begins to draw, or has half drawn when n is 1.
+func (s *Entities) creaks(e *entity.Entity, st item.Stack, n int) {
+	sound := [...]key.Key{"minecraft:item.crossbow.loading_start", "minecraft:item.crossbow.loading_middle"}[n]
+	if own, ok := s.env.Spells.Voice(loot.CrossbowStart+loot.Voice(n), st); ok {
 		sound = s.data.Reg[sounds].Key(own)
 	}
-	if sound != "" {
-		s.play(p.Entity, sound, 0.5, 1, true)
+	if quiet, _ := e.Meta[s.known.silent].(bool); sound != "" && !quiet {
+		s.sound(s.Level(e), e.Body.Pos, sound, sourcePlayers, 0.5, 1)
 	}
 }
 
@@ -628,11 +627,16 @@ func (s *Entities) load(p *Player, off bool, st item.Stack) {
 		list.Append(s.env.Items.Encode(arrow))
 	}
 	p.Inventory.Set(p.slot(off), s.withPart(p.Inventory.Get(p.slot(off)), loadedPart, list))
+	s.clicks(p.Entity, st)
+}
+
+// clicks is the sound of a crossbow that is loaded.
+func (s *Entities) clicks(e *entity.Entity, st item.Stack) {
 	sound := key.Key("minecraft:item.crossbow.loading_end")
 	if own, ok := s.env.Spells.Voice(loot.CrossbowEnd, st); ok {
 		sound = s.data.Reg[sounds].Key(own)
 	}
-	s.play(p.Entity, sound, 1, 1/(s.rand.Float32()*0.5+1)+0.2, true)
+	s.play(e, sound, 1, 1/(s.rand.Float32()*0.5+1)+0.2, true)
 }
 
 // withPart returns a stack with another component.
@@ -818,7 +822,8 @@ func (s *Entities) savedByTotem(e *entity.Entity, l *Living, h *hurt) bool {
 		return false
 	}
 	hand, _ := s.totemOf(e, l)
-	if !s.env.Listener.Reviving(e, hand) || !l.Dead() || s.roomOf(e) == nil {
+	saves := s.env.Listener.Reviving(e, hand)
+	if e = s.followed(e); !saves || !l.Dead() || s.roomOf(e) == nil {
 		return !l.Dead()
 	}
 	hand, st := s.totemOf(e, l) // the listener may have taken it

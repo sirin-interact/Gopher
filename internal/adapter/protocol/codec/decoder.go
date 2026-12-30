@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/wire"
+	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
@@ -37,6 +38,7 @@ type Decoder struct {
 	memory    int
 	untrusted bool // the values will be shown to other clients
 	scratch   Encoder
+	move      in.Move
 }
 
 func (d *Decoder) Failf(format string, args ...any) {

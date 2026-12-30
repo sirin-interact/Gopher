@@ -1,12 +1,14 @@
 package versionpack
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
@@ -35,6 +37,10 @@ func (e *tagEntry) UnmarshalJSON(b []byte) error {
 		}
 		id = long.ID
 		e.optional = long.Required != nil && !*long.Required
+	} else if len(b) >= 2 && b[0] == '"' && b[len(b)-1] == '"' && bytes.IndexByte(b, '\\') < 0 && utf8.Valid(b) {
+		// The enclosing decoder already checked the JSON. Plain names need
+		// no second unmarshal. Let it handle escapes and invalid UTF-8.
+		id = string(b[1 : len(b)-1])
 	} else if err := json.Unmarshal(b, &id); err != nil {
 		return err
 	}

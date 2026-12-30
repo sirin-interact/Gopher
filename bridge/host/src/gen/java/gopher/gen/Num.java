@@ -55,7 +55,8 @@ public enum Num {
     VIEWDISTANCE,
     SIMULATIONDISTANCE,
     SPECTATED,
-    DEATHAGE;
+    DEATHAGE,
+    FLIGHTFALL;
 
     private static final Num[] ALL = values();
 

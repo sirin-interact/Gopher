@@ -76,6 +76,24 @@ func (x *Turning) save(_ *Entities, c *nbt.Compound) {
 	}
 }
 
+// turnTimes returns the times that the game saves for a being, also when it does not turn.
+func (s *Entities) turnTimes(e *entity.Entity) (names []string) {
+	late, info := s.has("minecraft:frostbite"), s.Types.Info(e.Type)
+	_, wet := s.turnFateOf(e, turnsInWater)
+	_, iced := s.turnFateOf(e, turnsInSnow)
+	if info.Is("Zombie") && (!late || wet != registry.None) {
+		names = append(names, "InWaterTime", "DrownedConversionTime")
+	}
+	switch {
+	case iced == registry.None:
+	case info.Is("Zombie"):
+		names = append(names, "FrostbiteConversionTime")
+	default:
+		names = append(names, "StrayConversionTime")
+	}
+	return names
+}
+
 func (x *Turning) show(s *Entities, e *entity.Entity) {
 	s.mark(e, "Zombie", "DATA_DROWNED_CONVERSION_ID", x.Sinks >= 0)
 	s.turnShakes(e, x.Turns >= 0)
@@ -135,13 +153,9 @@ func (t *thought) turns() {
 	if t.m.Still {
 		return
 	}
-	x := turningOf(t.m)
-	snowed := t.inSnow(x)
-	if x != nil {
+	if x := turningOf(t.m); x != nil {
 		t.turnsWet(x)
-		t.turnsIced(x, snowed)
-	} else if snowed || t.m.mind.cold > 0 {
-		t.turnsBare(snowed)
+		t.turnsIced(x, t.inSnow(x))
 	}
 }
 
@@ -151,7 +165,7 @@ func (t *thought) inSnow(x *Turning) bool {
 	if m.grip == snowGrip && t.e.Vehicle == 0 {
 		return true
 	}
-	if t.e.Vehicle == 0 && m.mind.cold == 0 && (x == nil || x.Turns < 0) {
+	if t.e.Vehicle == 0 && x.Turns < 0 {
 		return false
 	}
 	state, _ := t.w.room.Blocks.Get(blockAt(t.b.Pos))
@@ -200,32 +214,8 @@ func (t *thought) turnsIced(x *Turning, snowed bool) {
 // turnSpared reports whether leather keeps a being from turning. It does so since there are frostbites.
 func (t *thought) turnSpared() bool { return t.w.s.has("minecraft:frostbite") && t.wrapped() }
 
-// turnsBare is turnsIced for those whose Nature counts nothing, in mind.cold. It does nothing for all others.
-func (t *thought) turnsBare(snowed bool) {
-	if _, kind := t.w.s.turnFateOf(t.e, turnsInSnow); kind == registry.None {
-		return
-	}
-	m := &t.m.mind
-	if !snowed || t.turnSpared() {
-		if m.cold >= turnIces {
-			t.plan(deed{do: turnShows})
-		}
-		m.cold = 0
-		return
-	}
-	switch m.cold++; m.cold {
-	case turnIces:
-		t.plan(deed{do: turnShows, n: 1})
-	case turnIces + turnLasts:
-		m.cold -= turnsAgain
-		t.plan(deed{do: turnFreezes})
-	}
-}
-
-func turnShows(s *Entities, e *entity.Entity, _ *Mob, d *deed) { s.turnShakes(e, d.n > 0) }
-
 func turnFreezes(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
-	if x := turningOf(m); !s.turnEnds(e, m, turnsInSnow, Frozen) && x != nil {
-		x.Turns = turnsAgain
+	if !s.turnEnds(e, m, turnsInSnow, Frozen) {
+		turningOf(m).Turns = turnsAgain
 	}
 }

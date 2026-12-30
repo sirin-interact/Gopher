@@ -62,9 +62,9 @@ func TestDragonsAreHurtByFew(t *testing.T) {
 	eachDragonLand(t, func(b *lab) {
 		p := b.join("Anna", at(0.5, 64, 0.5))
 		cow := b.summon("cow", at(20, 64, 0), "{NoAI:1b}")
-		head := float32(3)
-		if b.s.known.wholeHead {
-			head = 8
+		neck := float32(3)
+		if b.s.known.wholeNeck {
+			neck = 8
 		}
 		for _, c := range []struct {
 			what string
@@ -73,8 +73,8 @@ func TestDragonsAreHurtByFew(t *testing.T) {
 			hit  float32
 			want float32
 		}{
-			{"a blow on the head", dragonDamage(b, "player_attack", p.Entity, nil), dragonHead, 8, head},
-			{"a blow on the neck", dragonDamage(b, "player_attack", p.Entity, nil), dragonNeck, 8, 3},
+			{"a blow on the head", dragonDamage(b, "player_attack", p.Entity, nil), dragonHead, 8, 8},
+			{"a blow on the neck", dragonDamage(b, "player_attack", p.Entity, nil), dragonNeck, 8, neck},
 			{"a blow on a wing", dragonDamage(b, "player_attack", p.Entity, nil), dragonWing, 8, 3},
 			{"half a point", dragonDamage(b, "player_attack", p.Entity, nil), dragonBody, 0.5, 0.625},
 			{"nothing", dragonDamage(b, "player_attack", p.Entity, nil), dragonBody, 0, 0},
@@ -135,16 +135,16 @@ func TestDragonHitsWithoutAPart(t *testing.T) {
 		e := dragonIn(b, dragonHovers, at(0.5, 64, 0.5), ",NoAI:1b")
 		mob := e.Logic.(*entities.Mob)
 		x, z := dragonAhead(e.Body.Rot.Yaw)
-		head := float32(3)
-		if b.s.known.wholeHead {
-			head = 8
+		neck := float32(3)
+		if b.s.known.wholeNeck {
+			neck = 8
 		}
 		for _, c := range []struct {
 			what string
 			at   geom.Vec3
 			want float32
 		}{
-			{"in front of the head", at(0.5+9*x, 64, 0.5+9*z), head},
+			{"in front of the head, which is in the neck", at(0.5+9*x, 64, 0.5+9*z), neck},
 			{"behind the tail", at(0.5-9*x, 64, 0.5-9*z), 3},
 			{"in its box, but far from all parts", at(0.5+8*x+8*z, 71, 0.5+8*z-8*x), 0},
 			{"far away", at(0.5+60*x, 64, 0.5+60*z), 3},
@@ -179,7 +179,7 @@ func TestExplosionsHitPartsOfDragons(t *testing.T) {
 			ahead, up float64
 			away      float64 // to the middle of the lower side of the part
 			whole     bool
-		}{{"at the head", 8, 1.5, math.Sqrt(2.5), b.s.known.wholeHead}, {"behind the tail", -8, 1.5, math.Sqrt(4.25), false}, {"far above", 0, 17, 10, false}} {
+		}{{"at the head", 8, 1.5, math.Sqrt(2.5), true}, {"behind the tail", -8, 1.5, math.Sqrt(4.25), false}, {"far above", 0, 17, 10, false}} {
 			entities.LivingOf(e).SetPause(0)
 			b.ents.SetHealth(e, 200)
 			force := 1 - c.away/10
@@ -254,8 +254,8 @@ func TestDragonsOnTheirPerch(t *testing.T) {
 func TestDragonsLoseTheirPatience(t *testing.T) {
 	eachDragonLand(t, func(b *lab) {
 		r := rand.New(rand.NewPCG(3, 4))
-		for range 5 {
-			e := dragonIn(b, dragonLooks, b.s.perch(b.land), "")
+		for _, phase := range []int32{dragonLooks, dragonBreathes, dragonRoars, dragonHovers, dragonHovers} {
+			e := dragonIn(b, phase, b.s.perch(b.land), "")
 			var sum float64
 			for sum <= 50 {
 				if dragonPhase(e) == dragonTakesOff {
@@ -294,6 +294,7 @@ func TestDragonsLoseTheirPatience(t *testing.T) {
 // slayDragon lets a dragon fly home to die, and returns when it is dead.
 func slayDragon(b *lab, p *entities.Player, e *entity.Entity) {
 	b.t.Helper()
+	b.s.setDragonPhase(e, dragonCircles)
 	b.hit(p, e, 5000)
 	if dragonHealth(e) != 1 || dragonPhase(e) != dragonDying {
 		b.t.Fatalf("a deadly hit leaves %v health in phase %d", dragonHealth(e), dragonPhase(e))
@@ -334,6 +335,11 @@ func TestDragonsDie(t *testing.T) {
 						b.t.Errorf("%d points instead of %d", now-had, share)
 					}
 					paid, had = append(paid, ticks), now
+				}
+				for _, orb := range b.all("experience_orb") {
+					if n := orb.Logic.(*entities.Orb).Value; n > 1237 { // nine shares of 960, and then 960 and 2400
+						b.t.Errorf("an orb with %d of %d points", n, worth)
+					}
 				}
 				if ticks == 60 || ticks == 170 {
 					b.restart()
@@ -380,7 +386,7 @@ func TestDragonsThatMustNotDie(t *testing.T) {
 	eachDragonLand(t, func(b *lab) {
 		p := b.join("Anna", at(0.5, 64, 90.5))
 		for _, what := range []string{"Dying", "Hurting"} {
-			e := dragonIn(b, dragonHovers, at(12, 80, 0.5), "")
+			e := dragonIn(b, dragonCircles, at(12, 80, 0.5), "")
 			b.hit(p, e, 5000)
 			b.ears.calls, b.ears.refuse = nil, only(what+" ender_dragon")
 			b.until("somebody is asked", dragonDiesAfter+2, func() bool { return b.ears.count(what+" ender_dragon") > 0 })
@@ -423,7 +429,7 @@ func TestDragonsWithoutAWill(t *testing.T) {
 			if b.pass(30); e.Body.Pos != at(0.5, 66, 0.5) || e.Body.Vel != (geom.Vec3{}) || dragonPhase(e) != phase || p.Health != 20 {
 				b.t.Errorf("phase %d: it is at %v in phase %d, a player has %v", phase, e.Body.Pos, dragonPhase(e), p.Health)
 			}
-			if b.hit(p, e, 5000); dragonPhase(e) != dragonDying {
+			if b.hit(p, e, 5000); dragonPhase(e) != dragonDying && !dragonSits(phase) {
 				b.t.Errorf("phase %d after a deadly hit", dragonPhase(e))
 			}
 			if b.pass(1); !entities.LivingOf(e).Dead() {
@@ -437,32 +443,53 @@ func TestDragonsWithoutAWill(t *testing.T) {
 // What is saved may come from another program, or from the moment of a crash.
 func TestDragonsWithStrangeFiles(t *testing.T) {
 	eachDragonLand(t, func(b *lab) {
+		p := b.join("Anna", at(0.5, 64, 90.5))
 		for _, c := range []struct {
 			saved string
-			alive bool
 			phase int32
+			age   int32 // as it is saved
+			lives bool
 		}{
-			{"{}", true, dragonHovers},
-			{"{DragonPhase:77}", true, dragonHovers},
-			{"{DragonPhase:-1}", true, dragonHovers},
-			{"{DragonPhase:0b,DragonDeathTime:150,Gopher.Reward:12000}", true, dragonCircles},
-			{"{DragonPhase:9,Health:1f,DragonDeathTime:-20}", true, dragonDying},
-			{"{DragonPhase:9,Health:0f,DragonDeathTime:900,Gopher.Reward:70}", false, dragonDying},
-			{"{DragonPhase:9,Health:0f,DragonDeathTime:-900,Gopher.Reward:70}", false, dragonDying},
-			{"{DragonPhase:9,Health:0f}", false, dragonDying},
+			{"{}", dragonHovers, 0, true},
+			{"{DragonPhase:77}", dragonHovers, 0, true},
+			{"{DragonPhase:-1}", dragonHovers, 0, true},
+			{"{DragonPhase:0b,DragonDeathTime:150,Gopher.Reward:12000}", dragonCircles, 150, true},
+			{"{DragonPhase:9,Health:1f,DragonDeathTime:-20}", dragonDying, -20, true},
+			{"{DragonDeathTime:300}", dragonHovers, 300, true},
+			{"{DragonPhase:9,Health:0f,DragonDeathTime:900,Gopher.Reward:70}", dragonDying, 900, false},
+			{"{DragonPhase:9,Health:0f,DragonDeathTime:-90,Gopher.Reward:70}", dragonDying, -90, false},
+			{"{DragonPhase:9,Health:0f}", dragonDying, 0, false},
 		} {
 			e := b.summon("ender_dragon", at(60, 90, 0.5), c.saved)
-			if b.pass(1); c.alive {
+			if c.lives {
+				b.pass(3)
 				age, _ := e.Extra.Int32(dragonDeathKey)
-				if entities.LivingOf(e).Dead() || dragonPhase(e) != c.phase || age != 0 || e.Extra.Has(dragonRewardKey) {
+				if entities.LivingOf(e).Dead() || dragonPhase(e) != c.phase || age != c.age || e.Extra.Has(dragonRewardKey) {
 					b.t.Errorf("%s: dead %t, phase %d, dying since %d", c.saved, entities.LivingOf(e).Dead(), dragonPhase(e), age)
 				}
-				b.ents.Erase(e, entities.Erased)
-				continue
+				b.s.setDragonPhase(e, dragonHovers)
+				b.ears.calls, b.ears.meddle = nil, func(_ string, _ *entity.Entity, about any) {
+					if d, ok := about.(*entities.Death); ok {
+						d.Experience = 70
+					}
+				}
+				b.hit(p, e, 5000)
+				b.ears.meddle, b.ears.calls = nil, nil
 			}
-			b.until("the dead dragon is gone", dragonFalls, func() bool { return !b.s.here(b.land, e) })
+			start := e.Body.Pos
+			if c.age < dragonFalls || !b.s.known.stays {
+				lasts := max(dragonFalls-int(c.age), 1)
+				if ticks := b.until("the dead dragon is gone", lasts, func() bool { return !b.s.here(b.land, e) }); ticks != lasts {
+					b.t.Errorf("%s: it is gone after %d ticks", c.saved, ticks)
+				}
+			} else if b.pass(20); !b.s.here(b.land, e) || !dragonNear(float32(e.Body.Pos.Y-start.Y), 2) || b.points() != 4*4 {
+				b.t.Errorf("%s: it is at %v and leaves %d points", c.saved, e.Body.Pos, b.points())
+			}
 			if b.ears.count("Dying") != 0 {
 				b.t.Errorf("%s: it dies once more", c.saved)
+			}
+			for _, x := range append(b.all("experience_orb"), e) {
+				b.ents.Erase(x, entities.Erased)
 			}
 		}
 	})
@@ -482,10 +509,10 @@ func TestDragonsAndRudeListeners(t *testing.T) {
 	}
 	eachDragonLand(t, func(b *lab) {
 		for what, act := range rude {
-			for _, call := range []string{"Hurting ender_dragon", "Dying ender_dragon", "Hurting player", "Hurting cow", "Exploding ender_dragon", "Launching dragon_fireball", "Striking dragon_fireball", "Healing ender_dragon"} {
-				p := b.join("Anna", at(-3.5, 67, 0.5))
+			for _, call := range []string{"Hurting ender_dragon", "Dying ender_dragon", "Hurting player", "Hurting cow", "Shoving player", "Shoving cow", "Exploding ender_dragon", "Launching dragon_fireball", "Striking dragon_fireball", "Healing ender_dragon"} {
+				p := b.join("Anna", at(-1.5, 67, -5.5)) // next to its neck
 				b.fill(-1, 67, -2, 1, 67, 2, "stone")
-				b.summon("cow", at(0.5, 67, 3.5), "{NoAI:1b}")
+				b.summon("cow", at(2.5, 67, -5.5), "{NoAI:1b}")
 				b.summon("end_crystal", at(9.5, 64, 9.5), "")
 				e := b.summon("ender_dragon", at(0.5, 67, 0.5), "{DragonPhase:10,Health:100f}")
 				done := false
@@ -500,7 +527,7 @@ func TestDragonsAndRudeListeners(t *testing.T) {
 				}
 				b.pass(5)
 				b.hit(p, e, 20)
-				b.s.spitDragon(b.land, e, dragonMouth(&e.Body), p)
+				b.s.spitDragon(b.land, e, p)
 				b.pass(30)
 				b.hit(p, e, 5000)
 				b.pass(dragonDiesAfter)
@@ -547,7 +574,11 @@ func TestWhoKillsDragons(t *testing.T) {
 			},
 		} {
 			p := b.join("Anna", at(0.5, 64, 90.5))
-			b.hit(p, dragonIn(b, dragonHovers, at(40, 90, 0.5), ""), 5000)
+			b.deeds = nil
+			b.hit(p, dragonIn(b, dragonCircles, at(40, 90, 0.5), ""), 5000)
+			if !slices.Equal(b.deeds, []string{"Anna minecraft:player_killed_entity"}) {
+				b.t.Errorf("%s: deeds %v", what, b.deeds)
+			}
 			b.pass(1)
 			act()
 			var killer *entity.Entity
@@ -564,6 +595,41 @@ func TestWhoKillsDragons(t *testing.T) {
 			b.ents.Erase(onlyDragon(b), entities.Erased)
 			b.leave(p)
 		}
+
+		// Only a hit from the last five seconds counts.
+		p := b.join("Anna", at(0.5, 64, 90.5))
+		for ticks, counts := range map[int]bool{98: true, 105: false} {
+			b.deeds = nil
+			e := dragonIn(b, dragonCircles, at(40, 90, 0.5), "")
+			b.hit(p, e, 4)
+			b.pass(ticks)
+			entities.LivingOf(e).SetPause(0)
+			if b.ents.Hurt(e, dragonDamage(b, "explosion", nil, nil), 5000); e.Extra.Has(dragonHunterKey) != counts || len(b.deeds) == 1 != counts {
+				b.t.Errorf("%d ticks after a hit: deeds %v", ticks, b.deeds)
+			}
+			b.ents.Erase(e, entities.Erased)
+		}
+	})
+}
+
+// A dragon that sits or hovers does not fly home to die.
+func TestDragonsThatDieAtOnce(t *testing.T) {
+	eachDragonLand(t, func(b *lab) {
+		p := b.join("Anna", at(0.5, 64, 90.5))
+		for _, phase := range []int32{dragonBreathes, dragonLooks, dragonRoars, dragonHovers} {
+			start := plus(b.s.perch(b.land), at(0, 10, 0))
+			e := dragonIn(b, phase, start, "")
+			b.ears.calls = nil
+			if b.hit(p, e, 5000); !entities.LivingOf(e).Dead() || dragonPhase(e) != phase || e.Body.Pos != start || b.ears.count("Dying ender_dragon") != 1 {
+				b.t.Errorf("phase %d: %v health in phase %d at %v, asked %v", phase, dragonHealth(e), dragonPhase(e), e.Body.Pos, b.ears.calls)
+			}
+			if b.until("it is gone", dragonFalls+1, func() bool { return !b.s.here(b.land, e) }); b.points() != 500 {
+				b.t.Errorf("phase %d: %d points", phase, b.points())
+			}
+			for _, orb := range b.all("experience_orb") {
+				b.ents.Erase(orb, entities.Erased)
+			}
+		}
 	})
 }
 
@@ -572,7 +638,7 @@ func TestDragonsDieOneByOne(t *testing.T) {
 	eachDragonLand(t, func(b *lab) {
 		crystal := b.summon("end_crystal", at(-60, 80, 0.5), "")
 		other := dragonIn(b, dragonHovers, at(-60, 90, 0.5), "")
-		e := dragonIn(b, dragonHovers, at(12, 80, 0.5), "")
+		e := dragonIn(b, dragonCircles, at(12, 80, 0.5), "")
 		b.hit(b.join("Anna", at(0.5, 64, 90.5)), e, 5000)
 		b.ears.meddle = func(call string, who *entity.Entity, _ any) {
 			if call == "Hurting ender_dragon" && who == e {
@@ -591,7 +657,7 @@ func TestSilentDragons(t *testing.T) {
 	eachDragonLand(t, func(b *lab) {
 		p := b.join("Anna", at(0.5, 64, 90.5))
 		e := dragonIn(b, dragonRoars, b.s.perch(b.land), ",Silent:1b")
-		b.s.spitDragon(b.land, e, dragonMouth(&e.Body), p)
+		b.s.spitDragon(b.land, e, p)
 		slayDragon(b, p, e)
 		b.until("it is gone", dragonFalls+1, func() bool { return !b.s.here(b.land, e) })
 		if n := len(b.events(b.s.known.dragonShoots)) + len(b.events(b.s.known.dragonDies)) + len(b.sounds("entity.ender_dragon.growl")) + len(b.sounds("entity.ender_dragon.hurt")); n != 0 {

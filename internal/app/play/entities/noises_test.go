@@ -1,6 +1,7 @@
 package entities
 
 import (
+	"fmt"
 	"slices"
 	"testing"
 
@@ -168,6 +169,47 @@ func TestShriekersCountTheirWarnings(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestShriekersAndOtherWardens has one that keeps others away.
+func TestShriekersAndOtherWardens(t *testing.T) {
+	inTheDeep(t, func(t *testing.T, b *lab, _ *testSky) {
+		at := geom.BlockPos{X: 0, Y: 64, Z: 0}
+		anna, _ := b.join("Anna", 2.5, 64, 2.5)
+		for _, c := range []struct {
+			far  float64
+			ends bool
+		}{{26, true}, {24, false}} {
+			e, _, _ := b.warden(c.far+0.5, 0.5)
+			anna.dread = dread{}
+			_, ok := b.Warn(b.level, at, anna.Entity)
+			equal(t, fmt.Sprint("warns with a warden ", c.far, " blocks away"), ok, c.ends)
+			b.exit(e, entity.Discarded)
+		}
+	})
+}
+
+func TestWardensComeUp(t *testing.T) {
+	inTheDeep(t, func(t *testing.T, b *lab, _ *testSky) {
+		at := geom.BlockPos{X: 0, Y: 64, Z: 0}
+		b.blocks.Fill(-7, 58, -7, 7, 62, 7, "air")
+		for _, c := range []struct {
+			what, in, above string
+			comes           bool
+		}{{"dry ground", "air", "air", true}, {"water", "water", "water", false}, {"a plate below water", "stone_pressure_plate", "water", true}} {
+			b.blocks.Fill(-7, 64, -7, 7, 64, 7, c.in)
+			b.blocks.Fill(-7, 65, -7, 7, 65, 7, c.above)
+			b.audience.near = nil
+			b.Darken(b.level, at, mostDread)
+			up := b.of("warden")
+			equal(t, "comes up from "+c.what, len(up), map[bool]int{true: 1}[c.comes])
+			n, volume := b.deepHeard("entity.warden.agitated")
+			equal(t, "is heard from "+c.what, [2]float32{float32(n), volume}, map[bool][2]float32{true: {1, 5}}[c.comes])
+			for _, e := range up {
+				b.exit(e, entity.Discarded)
+			}
+		}
+	})
 }
 
 func TestMobsMakeNoise(t *testing.T) {

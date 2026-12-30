@@ -234,7 +234,7 @@ const (
 )
 
 func (o ops) EntityGetNumber(id int32, what uint16) (float64, error) {
-	e, err := o.api.entity(id)
+	e, err := o.api.look(id)
 	if err != nil {
 		return 0, err
 	}
@@ -462,10 +462,12 @@ func (a *API) playerNumber(e *entity.Entity, n Num) (float64, bool) {
 		return float64(p.Abilities.FlySpeed * speedOfAPI), true
 	case NumWalkSpeed:
 		return float64(p.Abilities.WalkSpeed * speedOfAPI), true
+	case NumFlightFall:
+		return float64(p.FlightFall), true
 	case NumAttackCooldown:
 		return float64(a.game.Entities.Force(p)), true
 	case NumSleptFor:
-		return 0, true
+		return float64(p.Slept()), true
 	}
 	s := a.game.Sessions.Of(e.ID)
 	if s == nil {
@@ -763,6 +765,12 @@ func (a *API) setPlayer(e *entity.Entity, n Num, v float64) (bool, error) {
 		return speeds(float32(v), p.Abilities.WalkSpeed*speedOfAPI)
 	case NumWalkSpeed:
 		return speeds(p.Abilities.FlySpeed*speedOfAPI, float32(v))
+	case NumFlightFall:
+		answer, err := whole(v, 0, float64(entities.FlightFallHurts))
+		if err == nil {
+			p.FlightFall = entities.FlightFall(answer)
+		}
+		return true, err
 	default:
 		return false, nil
 	}

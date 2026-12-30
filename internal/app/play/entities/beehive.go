@@ -27,6 +27,7 @@ const (
 	beeLost    = 2400 // ticks on its way home before it looks for another one
 	beeRefused = 400  // ticks until it tries again when somebody did not want it to go in
 	beeShuns   = 3    // hives without room or a way that it remembers
+	beeStep    = 0.55 // blocks from the middle of its hive to the back of one that leaves it
 )
 
 // beeHomesick reports whether a bee wants to be in a hive.
@@ -75,7 +76,7 @@ func beeGoesIn(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 		x.shun()
 		return
 	}
-	s.sound(l, middle(x.Hive), "minecraft:block.beehive.enter", sourceBlocks, 1, 1)
+	s.sound(l, geom.Vec3{X: float64(x.Hive.X), Y: float64(x.Hive.Y), Z: float64(x.Hive.Z)}, "minecraft:block.beehive.enter", sourceBlocks, 1, 1)
 	if alive(e) {
 		s.exitAs(e, entity.Discarded, GoneInside)
 	}
@@ -116,27 +117,35 @@ func beeReturns(rank int8, pace float64, lore *beeLore) goal {
 	}, end: halts}
 }
 
-// LeaveHive lets a bee out in front of a hive. It is false while it has no room there.
+// LeaveHive lets a bee out in front of its hive, or right there when the front is the hive itself. It is false while something solid is in front.
 func (s *Entities) LeaveHive(l *tick.Level, front geom.BlockPos, bee *nbt.Compound, angryAt *entity.Entity) bool {
-	at, space := middle(front), s.rooms[l.Index].space
-	if space.Solid(front) { // a shut in bee tries it in every tick
+	home, lives := skySpot(bee, "hive_pos")
+	// Even a carpet keeps it in, over which it would get. A shut in bee tries it in every tick, so this comes before it is read.
+	if state, ok := l.Blocks.Get(front); (!lives || front != home) && (!ok || len(s.data.Shapes[s.data.States[state].Collision]) > 0) {
 		return false
 	}
+	at := middle(front)
 	e := s.skyReturns(l, at, bee)
-	if e == nil || !space.Free(e.Body.Size.At(at), entity.Stance{}) {
+	if e == nil {
 		return false
 	}
-	x := beeOf(e)
+	x, door := beeOf(e), at
+	if x != nil && x.Lives && between(at, middle(x.Hive)) <= 1 {
+		far := beeStep + float64(e.Body.Size.Width)/2
+		door = plus(middle(x.Hive), geom.Vec3{Y: 0.5})
+		e.Body.Pos = plus(door, geom.Vec3{X: float64(front.X-x.Hive.X) * far, Y: -float64(e.Body.Size.Height) / 2, Z: float64(front.Z-x.Hive.Z) * far})
+	}
 	if x != nil {
-		x.Nectar, x.Fed, x.Grown = false, 0, 0
 		x.show(s, e)
 	}
 	if !s.appear(e, l, FromHive) {
 		return false
 	}
-	s.sound(l, at, "minecraft:block.beehive.exit", sourceBlocks, 1, 1)
+	s.sound(l, door, "minecraft:block.beehive.exit", sourceBlocks, 1, 1)
 	if x != nil && angryAt != nil {
-		s.beeProvoked(e, angryAt)
+		if s.beeProvoked(e, angryAt); x.At == angryAt.UUID {
+			s.SetTarget(e, angryAt, AtAttacker) // at once, or it goes home again at night
+		}
 	}
 	return true
 }

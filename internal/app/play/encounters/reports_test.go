@@ -100,6 +100,30 @@ func TestOthersHearOfRaids(t *testing.T) {
 	})
 }
 
+// TestOthersHearOfWorseRaids has omens that come true while a raid goes on.
+func TestOthersHearOfWorseRaids(t *testing.T) {
+	eachVersion(t, func(b *lab) {
+		c := &crier{}
+		b.s.herald = c
+		b.village(0, 64, 0)
+		p := b.join("Anna", at(6.5, 64, 6.5))
+		b.s.beginRaid(b.land, p, pos(0, 64, 0), 1)
+		r := raidNow(b)
+		r.started = true
+		for i, x := range []struct {
+			refuse      bool
+			level, want int32
+			asked       int
+		}{{true, 1, 1, 1}, {false, 2, 3, 1}, {false, 4, worstOmen, 1}, {false, 1, worstOmen, 0}} {
+			c.refuse, c.calls = x.refuse, nil
+			omenGive(b, p, b.s.known.raidOmen, x.level, 2)
+			if b.pass(3); r.level != x.want || len(c.calls) != x.asked {
+				b.t.Errorf("omen %d: a raid of level %d, heard %q", i, r.level, c.calls)
+			}
+		}
+	})
+}
+
 func TestOthersDecideAboutPhases(t *testing.T) {
 	eachVersion(t, func(b *lab) {
 		e := b.summon("ender_dragon", at(0, 90, 0), "{DragonPhase:0}")
@@ -178,6 +202,17 @@ func TestOthersAimWithers(t *testing.T) {
 		b.s.SetPrey(e, 0, nil)
 		if o, _ := b.s.Prey(e, 0); o != nil {
 			b.t.Error("it still hunts")
+		}
+	})
+}
+
+// TestOthersSeeABarEarly asks for the bar of a wither before it was ever shown.
+func TestOthersSeeABarEarly(t *testing.T) {
+	eachVersion(t, func(b *lab) {
+		p := b.join("Anna", at(3.5, 64, 0.5))
+		b.s.BarFor(b.land.Level, BarOf{Wither: b.summon("wither", at(0.5, 64, 9.5), "{Invul:3}")})
+		if b.pass(1); len(b.bars(p)) != 1 || p.Client.(*client).told != 2 {
+			b.t.Errorf("%d operations for the bars %v, a new bar is full and then changes", p.Client.(*client).told, b.bars(p))
 		}
 	})
 }

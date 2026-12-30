@@ -27,7 +27,7 @@ func (s *Entities) patrolsPause() int32 { return patrolsEvery + s.rand.Int32N(pa
 // patrolsCome lets a captain with some pillagers appear not far from a player.
 func (s *Entities) patrolsCome(r *room) {
 	kind, ok := s.visitorKind("minecraft:pillager")
-	if !ok || r.darkness >= sunset || !s.visitorFoes(r, "minecraft:spawn_patrols") || s.rand.IntN(patrolsOdds) != 0 {
+	if !ok || r.set.NoPatrols || r.darkness >= sunset || !s.visitorFoes(r, "minecraft:spawn_patrols") || s.rand.IntN(patrolsOdds) != 0 {
 		return
 	}
 	p := s.visitorHost(r)

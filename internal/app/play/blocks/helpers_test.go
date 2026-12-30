@@ -250,7 +250,7 @@ func (s *scene) until(most int, what string, f func() bool) int {
 type rules map[key.Key]int32
 
 func (r rules) Rule(_ *tick.Level, name key.Key) int32 { return r[name] }
-func (rules) Difficulty(*tick.Level) uint8             { return 2 }
+func (r rules) Difficulty(*tick.Level) uint8           { return 2 * uint8(1-r["peaceful"]) }
 
 type sky struct {
 	rain, thunder bool
@@ -301,6 +301,7 @@ func (*news) Chunk(*tick.Level, geom.ChunkPos, out.Message) {}
 
 // crowd holds the entities.
 type crowd struct {
+	creaks   creaks
 	omen     bool
 	frames   map[pos]int                  // that look east
 	cargo    map[*entity.Entity]Inventory // of vehicles
@@ -317,6 +318,7 @@ type crowd struct {
 	points   int32
 	blasts   int
 	hatched  []key.Key
+	cradle   geom.Vec3 // of the last one
 	shots    int
 	portals  int
 	ailing   []key.Key
@@ -337,6 +339,7 @@ type crowd struct {
 	angered   int
 	cats      map[pos]bool // that sit on chests
 	walled    bool         // no bee gets out
+	doors     []pos        // through which bees tried to
 	flown     []*nbt.Compound
 	chased    []being // by the bees that flew out
 }
@@ -354,7 +357,8 @@ func (c *crowd) HearNote(*tick.Level, geom.BlockPos)        { c.notes++ }
 func (c *crowd) AngerBees(*tick.Level, geom.BlockPos)       { c.angered++ }
 func (c *crowd) CatOn(_ *tick.Level, at geom.BlockPos) bool { return c.cats[at] }
 
-func (c *crowd) LeaveHive(_ *tick.Level, _ geom.BlockPos, bee *nbt.Compound, angryAt *entity.Entity) bool {
+func (c *crowd) LeaveHive(_ *tick.Level, door geom.BlockPos, bee *nbt.Compound, angryAt *entity.Entity) bool {
+	c.doors = append(c.doors, door)
 	if !c.walled {
 		c.flown, c.chased = append(c.flown, bee), append(c.chased, angryAt)
 	}
@@ -375,6 +379,7 @@ func (c *crowd) Describe(e *entity.Entity) Being {
 }
 
 func (*crowd) ShotMayGrief(*entity.Entity) bool { return true }
+func (*crowd) Smashes(*entity.Entity) bool      { return true }
 
 func (c *crowd) Spawn(_ *tick.Level, kind registry.ID, at, speed geom.Vec3, logic any) *entity.Entity {
 	c.last++
@@ -399,8 +404,8 @@ func (c *crowd) Revive(*tick.Level, geom.Vec3, float32, any) bool {
 	return !c.refuses
 }
 
-func (c *crowd) Hatch(_ *tick.Level, kind key.Key, _ geom.Vec3, _ string) bool {
-	c.hatched = append(c.hatched, kind)
+func (c *crowd) Hatch(_ *tick.Level, kind key.Key, at geom.Vec3, _ string) bool {
+	c.hatched, c.cradle = append(c.hatched, kind), at
 	return !c.refuses
 }
 
@@ -488,7 +493,7 @@ func (c *crowd) Keen(*tick.Level) []*entity.Entity { return c.keen }
 func (c *crowd) Hear(e *entity.Entity, what registry.ID, _ geom.Vec3, _ *entity.Entity) {
 	c.heard = append(c.heard, what)
 }
-func (*crowd) PlayerNear(*tick.Level, geom.Vec3, float64) bool { return true }
+func (c *crowd) PlayerNear(*tick.Level, geom.Vec3, float64) bool { return !c.creaks.alone }
 func (c *crowd) Blasted(*tick.Level, *out.Explosion, *entity.Entity, map[entity.ID]geom.Vec3) {
 	c.blasts++
 }

@@ -1,6 +1,7 @@
 package entities
 
 import (
+	"math"
 	"slices"
 
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -15,7 +16,36 @@ func (t *thought) seek(side, up int32, wants []registry.State) (at geom.BlockPos
 
 // seekBut is seek that skips some places.
 func (t *thought) seekBut(side, up int32, wants []registry.State, skip []geom.BlockPos) (at geom.BlockPos, found bool) {
-	here, best := blockAt(t.b.Pos), int32(1<<31-1)
+	return t.seekFrom(blockAt(t.b.Pos), side, up, wants, func(p geom.BlockPos) bool { return !slices.Contains(skip, p) })
+}
+
+// seekFrom is seek around another place, for blocks that also fit.
+func (t *thought) seekFrom(here geom.BlockPos, side, up int32, wants []registry.State, fits func(geom.BlockPos) bool) (at geom.BlockPos, found bool) {
+	best := int32(math.MaxInt32)
+	t.around(here, side, up, best, wants, func(p geom.BlockPos, far int32) int32 {
+		if fits(p) {
+			best, at, found = far, p, true
+		}
+		return best
+	})
+	return at, found
+}
+
+// anyOf finds one of the blocks up to so many blocks away, each of them as likely as the others.
+func (t *thought) anyOf(reach int32, wants []registry.State) (at geom.BlockPos, found bool) {
+	n, most := int32(0), reach*reach+1
+	t.around(blockAt(t.b.Pos), reach, reach, most, wants, func(p geom.BlockPos, _ int32) int32 {
+		if n++; t.m.mind.dice.below(n) == 0 {
+			at, found = p, true
+		}
+		return most
+	})
+	return at, found
+}
+
+// around shows see the blocks with one of some sorted states in a box, and the squares of their distances, which are below most. see
+// returns what they have to be below from then on.
+func (t *thought) around(here geom.BlockPos, side, up, most int32, wants []registry.State, see func(p geom.BlockPos, far int32) int32) {
 	low, high := geom.BlockPos{X: here.X - side, Y: here.Y - up, Z: here.Z - side}, geom.BlockPos{X: here.X + side, Y: here.Y + up, Z: here.Z + side}
 	for cx := low.X >> 4; cx <= high.X>>4; cx++ {
 		for cz := low.Z >> 4; cz <= high.Z>>4; cz++ {
@@ -34,8 +64,8 @@ func (t *thought) seekBut(side, up int32, wants []registry.State, skip []geom.Bl
 						for x := max(low.X, cx<<4); x <= min(high.X, cx<<4+15); x++ {
 							dx, dy, dz := x-here.X, y-here.Y, z-here.Z
 							p, far := geom.BlockPos{X: x, Y: y, Z: z}, dx*dx+dy*dy+dz*dz
-							if far < best && isOne(wants, c.Get(x, y, z)) && !slices.Contains(skip, p) {
-								best, at, found = far, p, true
+							if far < most && isOne(wants, c.Get(x, y, z)) {
+								most = see(p, far)
 							}
 						}
 					}
@@ -43,7 +73,6 @@ func (t *thought) seekBut(side, up int32, wants []registry.State, skip []geom.Bl
 			}
 		}
 	}
-	return at, found
 }
 
 // mayHold reports whether a section may contain one of the given states.

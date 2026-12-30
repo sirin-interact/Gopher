@@ -59,9 +59,25 @@ func (l *link) reason() error {
 	return l.cause
 }
 
+// A link can reuse its decoded movement when the inbox accepts a copy by value.
+type moveDecoder interface {
+	DecodeInto([]byte, *in.Move) (in.Message, error)
+}
+
+type moveInbox interface {
+	PushMove(in.Move) error
+}
+
 // read passes packets on until the connection ends. It returns nil when the client goes back to the configuration state.
 func (l *link) read(session *login.Session, inbox port.Inbox) error {
 	limit, kinds := newLimiter(l.PacketRate, l.PacketInterval), newKinds(l.Rules)
+	decode := l.Codec.Decode
+	moves, accepts := inbox.(moveInbox)
+	var move *in.Move
+	if fast, ok := l.Codec.(moveDecoder); ok && accepts {
+		move = new(in.Move)
+		decode = func(packet []byte) (in.Message, error) { return fast.DecodeInto(packet, move) }
+	}
 	for {
 		packet, err := session.Reader.Next()
 		if errors.Is(err, frame.ErrLength) || errors.Is(err, frame.ErrCompression) {
@@ -81,7 +97,7 @@ func (l *link) read(session *login.Session, inbox port.Inbox) error {
 			}
 			return &ending{l.TooManyPackets, errRate}
 		}
-		message, err := l.Codec.Decode(packet)
+		message, err := decode(packet)
 		if err != nil {
 			return broken(err)
 		}
@@ -100,7 +116,12 @@ func (l *link) read(session *login.Session, inbox port.Inbox) error {
 				return broken(errUnasked)
 			}
 		}
-		if err := inbox.Push(message); err != nil {
+		if move != nil && message == move {
+			err = moves.PushMove(*move)
+		} else {
+			err = inbox.Push(message)
+		}
+		if err != nil {
 			return because("multiplayer.disconnect.generic", err)
 		}
 		switch message.(type) {

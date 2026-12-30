@@ -12,6 +12,8 @@ Gopher reads the files of a Paper server where they are: `server.properties`, `b
 
 It adds missing entries to `server.properties` and creates files that a new server does not have. What you have written stays, except that `/whitelist on`, `/setidletimeout` and the like are noted in `server.properties`. Restart the server after a change of a file. `/minecraft:reload` reads the settings again too, as far as they can change while the server runs.
 
+`difficulty` and `hardcore` only count for new worlds. A hardcore world is always hard, and who dies in it comes back as a spectator.
+
 Since Minecraft 26.4 Paper has everything of `bukkit.yml` and `spigot.yml` in its own two files. Once `paper-global.yml` is that new, Gopher ignores the old files, as Paper does.
 
 Files of forks, such as `purpur.yml` or `pufferfish.yml`, are not read. The log says so if one is there.
@@ -21,7 +23,7 @@ Files of forks, such as `purpur.yml` or `pufferfish.yml`, are not read. The log 
 At each start the log names the settings that you have changed and that do nothing here:
 
 ```
-[12:00:00 WARN]: These changed settings have no effect in Gopher: item-validation.lore-line in config/paper-global.yml; hopper.can-load-chunks in config/paper-world-defaults.yml
+[12:00:00 WARN]: These changed settings have no effect in Gopher: misc.use-dimension-type-for-custom-spawners in config/paper-global.yml; hopper.can-load-chunks in config/paper-world-defaults.yml
 ```
 
 What is not in this line works, with one exception. Settings that only tune the inside of Paper pass without a word, because Gopher is built differently. These are the ones that people ask about:
@@ -30,6 +32,7 @@ What is not in this line works, with one exception. Settings that only tune the 
 |---|---|
 | Threads (`chunk-system.*`, `misc.netty-threads`, `misc.chat-threads.*`) | The number of threads follows the processor. |
 | `chunk-loading-advanced.player-max-concurrent-chunk-loads`, `player-max-concurrent-chunk-generates` | No limit. The rates in `chunk-loading-basic` work. |
+| `players.auto-save.max-per-tick` | No limit. Players are saved in different ticks, and the files are written while the ticks go on. `players.auto-save.rate` works. |
 | `max-tick-time` in `server.properties` | `watchdog.timeout-seconds` ends a server that hangs (`settings.timeout-time` in `spigot.yml`). |
 | `environment.optimize-explosions` | There is only one implementation. |
 | `spam-limiter.incoming-packet-threshold` | Quick clicks are never ignored. `packet-limiter` limits them. |
@@ -38,6 +41,7 @@ What is not in this line works, with one exception. Settings that only tune the 
 
 Other differences:
 
+- `item-validation.book.author`, `page` and `title`, `display-name` and `lore-line`: what is too long is cut, on items that players in creative mode make up, in books that players write, and in the names of anvils. Commands and plugins may give longer texts, which stay until a player in creative mode moves the item.
 - `misc.redstone-implementation`: `ALTERNATE_CURRENT` and `EIGENCRAFT` are the same here. A whole net of redstone wire changes at once, and each block around it hears of that once. Machines that depend on the order of updates may behave differently.
 - `misc.catchup-ticks`: `default` stands for 1, so time that is lost in a slow tick is not made up for.
 - `-Xmx` is the memory of the plugins, see [memory](getting-started.md#memory).

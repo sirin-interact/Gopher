@@ -92,6 +92,9 @@ func chunkOf(p geom.Vec3) geom.ChunkPos {
 const badMove = "multiplayer.disconnect.invalid_player_movement"
 
 func (p *Player) move(m in.Move) {
+	if m.HasRot && m.Rot != p.body.Body.Rot || m.HasPos && m.Pos != p.body.Body.Pos {
+		p.active = p.s.now
+	}
 	w := &p.walk
 	if !finite(m.Pos.X, m.Pos.Y, m.Pos.Z, float64(m.Rot.Yaw), float64(m.Rot.Pitch)) {
 		p.fault(badMove)
@@ -312,11 +315,12 @@ func (p *Player) Teleport(to Place, cause string) bool {
 		return false
 	}
 	if from := p.level; to.Level != from {
-		p.Respawn(to, KeepAttributes|KeepMetadata)
-		p.s.events.Changed(p, from)
+		if p.Respawn(to, KeepAttributes|KeepMetadata); !p.gone {
+			p.s.events.Changed(p, from)
+		}
 		return true
 	}
-	p.unlink()
+	p.s.opt.Game.Free(p.body)
 	p.place(to.Pos, to.Rot, to.Relative)
 	return true
 }

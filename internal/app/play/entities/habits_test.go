@@ -179,10 +179,8 @@ func TestOthersDecideAboutBats(t *testing.T) {
 func TestOthersChangeWhatPiglinsPay(t *testing.T) {
 	rangerLabs(t, func(t *testing.T, b *lab, r *ranger) {
 		e, m := b.put("piglin", 0.5, 64, 0.5)
-		x := m.Nature.(*Piglin)
 		diamond := b.one("minecraft:diamond").WithCount(3)
 		pays := func() (n int32) {
-			x.admires = 1
 			m.Gear[OffHand] = b.one(piglinIngot)
 			piglinPutsAway(b.Entities, e, m, &deed{})
 			for _, o := range b.of("item") {

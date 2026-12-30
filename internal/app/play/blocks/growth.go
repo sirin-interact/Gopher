@@ -1004,13 +1004,22 @@ func randomChorus(l *level, p pos, s state) {
 	}
 }
 
+const (
+	eggsCrack      = 21062 // time of the day
+	eggsRest       = 21905
+	eggsCrackAlone = 775 // protocol since which they crack without a day too
+)
+
 func randomEggs(l *level, p pos, s state) {
 	t := l.b.table
 	if !t.In(l.get(block.Next(p, geom.Down)), l.b.tags.Sand) {
 		return
 	}
-	day := frac(float64(l.b.env.Sky.DayTime(l.Level))/24000 - 0.25)
-	if !(day > 0.65 && day < 0.69) && !l.oneIn(500) {
+	if !l.days && l.b.data.Version.Protocol < eggsCrackAlone {
+		return
+	}
+	time := l.b.env.Sky.DayTime(l.Level) % dayLength
+	if !(l.days && time >= eggsCrack && time < eggsRest) && !l.oneIn(500) {
 		return
 	}
 	hatch := t.Get(s, block.Hatch)

@@ -2,6 +2,7 @@ package encounters
 
 import (
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
@@ -33,9 +34,20 @@ type bar struct {
 	wishes map[entity.ID]bool // who always sees it, and who never does
 }
 
-// show brings the bar to all players closer than gain, and keeps it with them until they are farther away than keep. Clients end
-// the connection when they hear of a bar that they do not have, so nothing else may send one.
+// show brings the bar to all players closer than gain, and keeps it with them until they are farther away than keep.
 func (b *bar) show(s *Service, l *land, at geom.Vec3, gain, keep float64, title text.Text, value float32) {
+	b.showTo(s, title, value, func(p *entities.Player, has bool) bool {
+		reach := gain
+		if has {
+			reach = keep
+		}
+		return s.env.Entities().Level(p.Entity) == l.Level && apart(p.Body.Pos, at) < reach
+	})
+}
+
+// showTo brings the bar to the living players that see it. Clients end the connection when they hear of a bar that they do not have,
+// so nothing else may send one.
+func (b *bar) showTo(s *Service, title text.Text, value float32, sees func(p *entities.Player, has bool) bool) {
 	if !(value > 0) { // or it is no number
 		value = 0
 	}
@@ -63,11 +75,8 @@ func (b *bar) show(s *Service, l *land, at geom.Vec3, gain, keep float64, title 
 		}
 	}
 	for _, p := range ents.Players() {
-		has, reach := b.viewers[p.ID], gain
-		if has {
-			reach = keep
-		}
-		sees := p.Client != nil && !p.Dead() && ents.Level(p.Entity) == l.Level && apart(p.Body.Pos, at) < reach
+		has := b.viewers[p.ID]
+		sees := p.Client != nil && !p.Dead() && sees(p, has)
 		if wish, ok := b.wishes[p.ID]; ok {
 			sees = wish && p.Client != nil
 		}

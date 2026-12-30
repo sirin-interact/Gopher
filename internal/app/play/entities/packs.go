@@ -14,6 +14,9 @@ const (
 	mountChest  key.Key = "minecraft:chest"
 	mountSaddle key.Key = "minecraft:entity.horse.saddle" // sound of a saddle that says nothing else
 
+	nautilusSaddle    key.Key = "minecraft:item.nautilus_saddle_equip"
+	nautilusSaddleWet key.Key = "minecraft:item.nautilus_saddle_underwater_equip"
+
 	mostLlama = 5 // points of strength
 )
 
@@ -26,6 +29,8 @@ var saddleSounds = map[string]struct {
 	"Strider":   {"minecraft:entity.strider.saddle", 0.5, 1},
 	"Camel":     {"minecraft:entity.camel.saddle", 0.5, 0.8},
 	"CamelHusk": {"minecraft:entity.camel_husk.saddle", 1, 1},
+
+	"Nautilus": {nautilusSaddle, 1, 1}, "ZombieNautilus": {nautilusSaddle, 1, 1},
 }
 
 // mountTame reports whether a mount lets others put something on it.
@@ -70,6 +75,9 @@ func (s *Entities) saddles(e *entity.Entity, slot uint8, name key.Key) (own key.
 	x, ok := saddleSounds[s.data.Entities[e.Type].Class]
 	if !ok || slot != Saddle || name != mountSaddle && s.has("minecraft:frostbite") {
 		return name, 1, 1
+	}
+	if m, _ := e.Logic.(*Mob); x.name == nautilusSaddle && m != nil && m.fluids.Water > 0 {
+		x.name = nautilusSaddleWet
 	}
 	return x.name, x.volume, x.pitch
 }

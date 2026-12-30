@@ -60,35 +60,21 @@ public final class LegacyText {
             return List.of(parse(text));
         }
         List<Component> lines = new ArrayList<>();
-        Style style = Style.empty();
+        Pen pen = new Pen();
         for (String line : text.split("\n")) {
             if (!line.isEmpty()) {
-                lines.add(parse(line, style, true));
-                style = styleBehind(line, style);
+                lines.add(parse(line, pen, true));
             }
         }
         return lines.isEmpty() ? List.of(Component.empty()) : lines;
     }
 
-    private static Style styleBehind(String text, Style before) {
-        Style style = before;
-        for (int i = text.indexOf(SECTION); i >= 0; i = text.indexOf(SECTION, i + 1)) {
-            int length = codeLength(text, i);
-            if (length > 0) {
-                style = styled(style, text.substring(i, i + length).toLowerCase(Locale.ROOT));
-                i += length - 1;
-            }
-        }
-        return style;
-    }
-
     public static Component parse(String text, boolean linked) {
-        return parse(text, Style.empty(), linked);
+        return parse(text, new Pen(), linked);
     }
 
-    private static Component parse(String text, Style before, boolean linked) {
+    private static Component parse(String text, Pen pen, boolean linked) {
         TextComponent.Builder root = Component.text();
-        Style style = before;
         int start = 0;
         int i = 0;
         while (i < text.length()) {
@@ -97,14 +83,14 @@ public final class LegacyText {
                 i++;
                 continue;
             }
-            append(root, text.substring(start, i), style, linked);
-            style = styled(style, text.substring(i, i + length).toLowerCase(Locale.ROOT));
+            append(root, text.substring(start, i), pen.style, linked);
+            pen.read(text.substring(i, i + length).toLowerCase(Locale.ROOT));
             i += length;
             start = i;
         }
-        append(root, text.substring(start), style, linked);
+        append(root, text.substring(start), pen.style, linked);
         if (start == text.length() && start > 0) { // plugins expect to read the codes at the end again
-            root.append(Component.text("", style));
+            root.append(Component.text("", pen.style));
         }
         return root.asComponent();
     }
@@ -160,17 +146,42 @@ public final class LegacyText {
         return true;
     }
 
-    private static Style styled(Style style, String code) {
-        char kind = code.charAt(1);
-        if (kind == HEX) {
-            return RESET.color(TextColor.color(Integer.parseInt(code.substring(2).replace("" + SECTION, ""), 16)));
+    /**
+     * What the codes so far have come to. Items keep every format that is switched off by name, so names from other
+     * servers are only equal to new ones if both say no more than this: the first colour ends all formats, as any free
+     * one does, and those behind it end italics and what was on.
+     */
+    private static final class Pen {
+        private Style style = Style.empty();
+        private boolean hasReset;
+
+        void read(String code) {
+            char kind = code.charAt(1);
+            if (kind == HEX) {
+                style = RESET.color(TextColor.color(Integer.parseInt(code.substring(2).replace("" + SECTION, ""), 16)));
+            } else if (FORMATS.containsKey(kind)) {
+                style = style.decoration(FORMATS.get(kind), true);
+            } else {
+                style = (hasReset ? ended() : RESET).color(kind == 'r' ? null : COLORS.get(COLOR_CODES.indexOf(kind)));
+                hasReset = true;
+            }
         }
-        if (kind == 'r') {
-            return RESET;
+
+        private Style ended() {
+            Style.Builder ended = Style.style().decoration(TextDecoration.ITALIC, false);
+            for (TextDecoration format : FORMATS.values()) {
+                if (style.hasDecoration(format)) {
+                    ended.decoration(format, false);
+                }
+            }
+            return ended.build();
         }
-        TextDecoration format = FORMATS.get(kind);
-        return format == null ? RESET.color(COLORS.get(COLOR_CODES.indexOf(kind)))
-                : style.decoration(format, true);
+    }
+
+    public static String printListName(Component component) {
+        Printer printer = new Printer();
+        printer.listName(component);
+        return printer.out.toString();
     }
 
     public static String print(Component component) {
@@ -206,6 +217,34 @@ public final class LegacyText {
             component.children().forEach(child -> print(child, style));
         }
 
+        // List names repeat codes for each part, including a trailing colour.
+        void listName(Component component) {
+            Style style = component.style();
+            if (component instanceof TextComponent text) {
+                listPart(text.content(), style);
+            } else {
+                English.FLATTENER.flatten(component.children(List.of()), part -> listPart(part, style));
+            }
+            component.children().forEach(this::listName);
+        }
+
+        private boolean formatted;
+
+        private void listPart(String text, Style style) {
+            if (style.color() != null || formatted && !text.isEmpty()) {
+                printColor(style.color());
+            }
+            formatted = style.color() != null;
+            for (int i = 0; i < FORMAT_CODES.length(); i++) {
+                char code = FORMAT_CODES.charAt(i);
+                if (style.hasDecoration(FORMATS.get(code))) {
+                    out.append(SECTION).append(code);
+                    formatted = true;
+                }
+            }
+            out.append(text);
+        }
+
         private void append(String text, Style style, boolean coloured) {
             if (!text.isEmpty()) {
                 printCodes(style, coloured);
@@ -216,7 +255,7 @@ public final class LegacyText {
 
         /** When a part has a colour of its own and yet looks like the one before, somebody wrote the same colour twice. */
         private void printCodes(Style style, boolean coloured) {
-            boolean same = !(coloured && style.equals(current)) && Objects.equals(style.color(), current.color());
+            boolean same = !(coloured && looksAlike(style, current)) && Objects.equals(style.color(), current.color());
             for (TextDecoration format : FORMATS.values()) {
                 same &= style.hasDecoration(format) || !current.hasDecoration(format);
             }
@@ -230,6 +269,12 @@ public final class LegacyText {
                     out.append(SECTION).append(FORMAT_CODES.charAt(i));
                 }
             }
+        }
+
+        /** A link begins a new part without a colour of its own. */
+        private static boolean looksAlike(Style one, Style other) {
+            return Objects.equals(one.color(), other.color()) && Objects.equals(one.clickEvent(), other.clickEvent())
+                    && FORMATS.values().stream().allMatch(format -> one.hasDecoration(format) == other.hasDecoration(format));
         }
 
         private static boolean isReset(Style style) {
