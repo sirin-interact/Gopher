@@ -72,6 +72,15 @@ func TestThingsFeelBlocksInEveryVersion(t *testing.T) {
 			return alone
 		})
 
+		// The command lets more ride than have room.
+		r.must("summon minecraft:minecart " + place(3, 0, 1) + " {Tags:[full]}")
+		for _, name := range []string{"first", "second"} {
+			r.must("summon minecraft:cow " + place(3, 0, 1) + " {NoAI:1b,Tags:[" + name + "]}")
+			r.must("ride @e[tag=" + name + ",limit=1] mount @e[tag=full,limit=1]")
+		}
+		r.must("kill @e[tag=full]")
+		r.must("kill @e[type=cow]")
+
 		// Fields and nests.
 		r.must("kill @e[type=pig]")
 		r.must("setblock " + place(3, -1, -3) + " minecraft:farmland")
