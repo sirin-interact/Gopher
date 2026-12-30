@@ -11,6 +11,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 import java.util.jar.JarOutputStream;
 import java.util.stream.Stream;
@@ -118,7 +119,8 @@ class HostTest {
                 () -> assertEquals(List.of("PaperPlugin"), run.checks("bootstrap")),
                 () -> assertEquals(List.of("made by the bootstrapper"), run.checks("origin")),
                 () -> assertEquals(List.of("run"), run.checks("fresh")),
-                () -> assertEquals(List.of("true PlainPlugin false true"), run.checks("behind")),
+                () -> assertEquals(List.of("true true PlainPlugin false true"), run.checks("behind")),
+                () -> assertEquals(List.of("PaperPlugin false true true"), run.checks("twin")),
                 () -> assertEquals(List.of("a class of PlainPlugin"), run.checks("joined")),
                 () -> assertEquals(List.of("rejected"), run.checks("getCommand")),
                 () -> assertEquals(List.of("plain [a, b] ticked true", "plain [x] ticked true"), run.checks("command")),
@@ -132,6 +134,37 @@ class HostTest {
                 () -> assertTrue(run.logged("Could not pass event PlayerJoinEvent to PlainPlugin v1.0")),
                 () -> assertTrue(run.logged("[missing] org.bukkit.Server#getInitialEnabledPacks()Ljava/util/List; [PlainPlugin at")));
         checkTree(run.results("node"));
+    }
+
+    /** Some plugins still describe themselves as Paper 1.19 wanted it. */
+    @Test
+    void theFirstFormOfTheDescriptorIsUnderstood() throws IOException {
+        install("plain");
+        try (JarFile paper = new JarFile(PLUGINS.resolve("paper.jar").toFile());
+                JarOutputStream jar = new JarOutputStream(Files.newOutputStream(folder.resolve("plugins/former.jar")))) {
+            for (JarEntry entry : paper.stream().filter(entry -> entry.getName().endsWith(".class")).toList()) {
+                jar.putNextEntry(new ZipEntry(entry.getName()));
+                paper.getInputStream(entry).transferTo(jar);
+            }
+            jar.putNextEntry(new ZipEntry("paper-plugin.yml"));
+            jar.write("""
+                    name: PaperPlugin
+                    version: 1
+                    main: paper.PaperPlugin
+                    bootstrapper: paper.Bootstrap
+                    api-version: "1.19"
+                    dependencies:
+                      - name: PlainPlugin
+                        required: true
+                    load-after:
+                      - name: PlainPlugin
+                    """.getBytes(StandardCharsets.UTF_8));
+        }
+        HostRun run = HostRun.start(versions().getFirst(), folder, "plugins", script().toString());
+        assertAll(
+                () -> assertEquals(0, run.exitCode(), run::toString),
+                () -> assertEquals(List.of("[PlainPlugin, PaperPlugin]"), run.results("loaded"), run::toString),
+                () -> assertEquals(List.of("a class of PlainPlugin"), run.checks("joined"), run::toString));
     }
 
     private static void checkTree(List<String> nodes) {

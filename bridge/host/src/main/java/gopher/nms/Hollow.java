@@ -12,6 +12,7 @@ import ca.spottedleaf.common.time.TickData;
 import com.destroystokyo.paper.profile.PlayerProfile;
 import com.destroystokyo.paper.profile.ProfileProperty;
 import com.google.common.collect.ImmutableMultimap;
+import gopher.boot.HostServer;
 import gopher.live.Live;
 import gopher.live.entity.HostEntity;
 import gopher.live.player.HostPlayer;
@@ -47,6 +48,7 @@ final class Hollow {
     /** What plugins want to run on the server thread. */
     private final Queue<Runnable> tasks;
     private final Object maps = MapAccess.index();
+    private final Object commands = allocate(type("commands.Commands"));
     private final TickHistory ticks = new TickHistory(Bukkit::getTickTimes, 5 * TickHistory.SECOND);
     private Connections connections;
 
@@ -112,6 +114,16 @@ final class Hollow {
         Object advancements = allocate(type("server.PlayerAdvancements"));
         fillCollections(advancements);
         return advancements;
+    }
+
+    /** The commands of the server. What plugins add to them become commands like those that they register. */
+    Object commands() {
+        Object dispatcher = ((HostServer) Bukkit.getServer()).commands().dispatcher();
+        set(commands, "upstreamDispatcher", dispatcher);
+        if (Official.hasField(commands.getClass(), "dispatcher")) {
+            set(commands, "dispatcher", dispatcher);
+        }
+        return commands;
     }
 
     /** What counts the maps. */

@@ -1063,7 +1063,7 @@ public abstract class LiveServer extends ValueServer {
 
     @Override
     public Iterator<Recipe> recipeIterator() {
-        return recipes().all().iterator();
+        return recipes().iterator();
     }
 
     @Override

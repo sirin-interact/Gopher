@@ -1,5 +1,7 @@
 package snoop;
 
+import java.lang.invoke.MethodHandle;
+import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -249,6 +251,20 @@ final class Rummage {
         sword.editMeta(meta -> meta.getPersistentDataContainer().set(key, PersistentDataType.INTEGER, 7));
         String stacks = CRAFT + "inventory.CraftItemStack";
         expect("The sword", sword, invoke(stacks, "asBukkitCopy", invoke(stacks, "asNMSCopy", sword)));
+        Class<?> type = Class.forName(stacks);
+        expect("The other sword", sword, type.getDeclaredConstructor(ItemStack.class).newInstance(sword));
+        Field form = type.getDeclaredField("handle");
+        form.setAccessible(true);
+        expect("The sword inside", sword, invoke(stacks, "asBukkitCopy",
+                read(MethodHandles.lookup().unreflectGetter(form), invoke(stacks, "asCraftCopy", sword))));
+    }
+
+    private static Object read(MethodHandle getter, Object target) {
+        try {
+            return getter.invoke(target);
+        } catch (Throwable e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     private void particles(Block at) throws ReflectiveOperationException {
