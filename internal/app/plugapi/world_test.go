@@ -534,6 +534,42 @@ func TestWorldFields(t *testing.T) {
 	})
 }
 
+func TestWorldPlayersInArrivalOrder(t *testing.T) {
+	r := newRig(t)
+	a, b, c := r.join("Steve"), r.join("Alex"), r.join("Eve")
+	r.do(func() {
+		core := r.api.Core()
+		want := func(world int32, ids ...int32) {
+			t.Helper()
+			list, err := core.WorldPlayers(world)
+			if err != nil || !slices.Equal(list, ids) {
+				t.Errorf("world %d: got %v, %v, want %v", world, list, err, ids)
+			}
+		}
+		move := func(id, w int32) {
+			t.Helper()
+			if ok, err := core.EntityTeleport(id, Loc{W: w, X: 1, Y: 5, Z: 1}, "PLUGIN", 0); !ok || err != nil {
+				t.Fatalf("teleport: %v, %v", ok, err)
+			}
+		}
+		want(0, a.id, b.id, c.id)
+		move(b.id, 1)
+		move(a.id, 1)
+		want(0, c.id)
+		want(1, b.id, a.id)
+		move(b.id, 0)
+		move(a.id, 0)
+		want(0, c.id, b.id, a.id)
+		want(1)
+		move(c.id, 0)
+		want(0, c.id, b.id, a.id)
+		online, err := core.ServerOnline()
+		if err != nil || len(online) != 3 || online[0].Base.ID != a.id || online[1].Base.ID != b.id || online[2].Base.ID != c.id {
+			t.Error("a world transfer changed the server list")
+		}
+	})
+}
+
 func TestWorldRest(t *testing.T) {
 	r := newRig(t)
 	c := r.join("Steve")
