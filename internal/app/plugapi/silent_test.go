@@ -29,7 +29,7 @@ func TestSilentEvents(t *testing.T) {
 	}
 	for line := range strings.Lines(string(list)) {
 		class, sent, ok := strings.Cut(strings.TrimSpace(line), " ")
-		if ok && strings.Contains(source.String(), "event."+sent+"{") {
+		if ok && class != "#" && strings.Contains(source.String(), "event."+sent+"{") {
 			t.Errorf("plugins hear %s now, so it does not belong into the list", class)
 		}
 	}

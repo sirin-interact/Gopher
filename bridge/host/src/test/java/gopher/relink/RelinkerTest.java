@@ -142,12 +142,19 @@ class RelinkerTest {
                         .new_(failure).dup().invokespecial(failure, ConstantDescs.INIT_NAME, ConstantDescs.MTD_void).athrow())
                 .withMethodBody("getClassByKey", MethodTypeDesc.of(ConstantDescs.CD_Class, ClassDesc.of(NamespacedKey.class.getName())),
                         ClassFile.ACC_PUBLIC | ClassFile.ACC_STATIC, code -> code.aconst_null().areturn()));
-        Class<?> types = adapted(Map.of(name, original)).get(name);
-        Method find = types.getMethod("getClassByKey", NamespacedKey.class);
-        Class<?> entity = (Class<?>) find.invoke(null, NamespacedKey.minecraft("entity"));
-        assertInstanceOf(ArgumentType.class, entity.getConstructor(boolean.class, boolean.class).newInstance(true, false));
-        assertInstanceOf(IllegalArgumentException.class, assertThrows(InvocationTargetException.class,
-                () -> find.invoke(null, NamespacedKey.minecraft("nothing"))).getCause());
+        Path place = Files.createDirectories(folder.resolve("libraries"));
+        Path file = place.resolve(pathOf(name));
+        Files.createDirectories(file.getParent());
+        Files.write(file, original);
+        try (URLClassLoader library = LibraryClasses.of(new URL[] {place.toUri().toURL()}, RelinkerTest.class.getClassLoader())) {
+            for (Class<?> types : List.of(adapted(Map.of(name, original)).get(name), library.loadClass(name))) {
+                Method find = types.getMethod("getClassByKey", NamespacedKey.class);
+                Class<?> entity = (Class<?>) find.invoke(null, NamespacedKey.minecraft("entity"));
+                assertInstanceOf(ArgumentType.class, entity.getConstructor(boolean.class, boolean.class).newInstance(true, false));
+                assertInstanceOf(IllegalArgumentException.class, assertThrows(InvocationTargetException.class,
+                        () -> find.invoke(null, NamespacedKey.minecraft("nothing"))).getCause());
+            }
+        }
     }
 
     /** A helper for enums of any kind returns them without a cast, also in a class that knows types that are none any more. */

@@ -61,6 +61,9 @@ final class LoginEvents {
                 AsyncPlayerConnectionConfigureEvent.class, PlayerConnectionReconfigureEvent.class);
         bridge.on(Events.PlayerConfigured.NUMBER, LoginEvents::configured, AsyncPlayerSpawnLocationEvent.class);
         bridge.on(Events.LinksSend.NUMBER, LoginEvents::linked, PlayerLinksSendEvent.class);
+        if (EventBridge.exists("io.papermc.paper.event.connection.configuration.PlayerCodeOfConductSendEvent")) {
+            NewerLoginEvents.register(bridge);
+        }
         bridge.on(Events.GuestGone.NUMBER, LoginEvents::gone, PlayerConnectionCloseEvent.class);
         bridge.on(Events.GuestClick.NUMBER, LoginEvents::clicked, PlayerCustomClickEvent.class);
         bridge.on(Events.GuestMessage.NUMBER, LoginEvents::heard);

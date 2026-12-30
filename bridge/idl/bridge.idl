@@ -1155,6 +1155,15 @@ event 594 ItemScuffs main cancel E2 { id entity; it item; mut points i32; }
 event 595 WaterSplash main cancel E2 { id entity; struck entity; block pos; face u8; mut hurts list<entity>; mut wets list<entity>; mut quenches list<entity>; }
 // A merchant has looked anew what the payment is for. The offer is -1 for nothing.
 event 596 TradeQuote main E2 { p player; view i32; offer i32; gives item; }
+// A geyser of the block throws somebody up, from where it leaves the water. The speed is what that adds.
+event 597 GeyserLifts main E2 { id entity; w world; block pos; from vec; v vec; }
+
+// ---- events: searches and rules ------------------------------------------------------------------------------------------
+// Somebody looks for the nearest one of some structures, up to radius chunks away, only for new ones with fresh. A place that is named ends the
+// search with that result.
+event 598 StructureSearch main cancel E2 { w world; from pos; mut names list<str>; radius i32; fresh bool; mut found opt<pos>; mut what str; }
+// A client is about to see the rules that its player has to agree to, or none.
+event 599 RulesSend main E2 { who Guest; mut rules opt<str>; }
 
 // ---- events: raids -----------------------------------------------------------------------------------------------------
 // raid has the form of those in the field raids of a world. A player brings a raid over a village, or makes one worse.

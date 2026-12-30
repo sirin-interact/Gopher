@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/sirin-interact/gopher/internal/app/event"
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -217,4 +218,27 @@ func (a *API) rodNear(l *tick.Level, at geom.BlockPos, _ *nbt.Compound) (any, er
 		return nil, nil
 	}
 	return spotAt(*best, "minecraft:lightning_rod"), nil
+}
+
+// Search is a search for structures that is about to begin.
+type Search struct {
+	Names  []string
+	Radius int32 // chunks
+	Fresh  bool  // only those where nobody has been
+	Found  *geom.BlockPos
+	What   key.Key // the structure there
+}
+
+// Searches reports whether anybody wants to hear of searches for structures.
+func (a *API) Searches() bool { return a.bus.Wants(event.KindStructureSearch) }
+
+// Searching is asked before a search for structures. A place in Found is its result.
+func (a *API) Searching(l *tick.Level, from geom.BlockPos, s *Search) bool {
+	if !a.Searches() {
+		return true
+	}
+	x := event.StructureSearch{W: int32(l.Index), From: from, Names: s.Names, Radius: s.Radius, Fresh: s.Fresh}
+	a.bus.Fire(&x)
+	s.Names, s.Found, s.What = x.Names, x.Found, key.Key(x.What)
+	return !x.Cancelled
 }

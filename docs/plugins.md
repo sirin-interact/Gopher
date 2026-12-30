@@ -57,7 +57,7 @@ A method of the API that Gopher does not have yet is named at the first call fro
 | `throws` | It threw an `UnsupportedOperationException`, because every answer could mislead |
 | `ignored` | A setter did nothing |
 
-Some events of the API are never called. A plugin that listens to one of them is named at the start: `MyPlugin listens to events that this server does not have yet: AsyncStructureGenerateEvent`. [silent-events.txt](../bridge/host/src/main/resources/gopher/plugin/silent-events.txt) has all of them.
+Some events of the API are never called. A plugin that listens to one of them is named at the start: `MyPlugin listens to events that this server does not have yet: AsyncStructureGenerateEvent`. [silent-events.txt](../bridge/host/src/main/resources/gopher/plugin/silent-events.txt) has all of them and says why.
 
 Please open an [issue](https://github.com/sirin-interact/Gopher/issues/new/choose) for what you miss. The line from the log and one sentence about what you use it for are enough.
 

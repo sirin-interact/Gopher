@@ -50,7 +50,8 @@ type Player struct {
 	Inventory Inventory
 	Ender     Inventory // may be nil
 	Held      int       // hotbar slot
-	worn      outfit    // when it last got dressed
+	selected  func(int)
+	worn      outfit // when it last got dressed
 	wielded   registry.ID
 	dread     dread
 	Mode      Mode
@@ -332,10 +333,22 @@ func (p *Player) ready(s *Entities) {
 	}
 }
 
+// WatchSelection reports the current slot and each subsequent change to it.
+// Passing nil releases the previous function.
+func (p *Player) WatchSelection(report func(slot int)) {
+	p.selected = report
+	if report != nil {
+		report(p.Held)
+	}
+}
+
 // Select changes the held hotbar slot. It ignores slots that do not exist.
 func (s *Entities) Select(p *Player, slot int) {
-	if slot >= 0 && slot < hotbarSlots {
+	if slot >= 0 && slot < hotbarSlots && p.Held != slot {
 		p.Held = slot
+		if p.selected != nil {
+			p.selected(slot)
+		}
 	}
 }
 
