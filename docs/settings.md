@@ -64,6 +64,8 @@ Two commands do not start the server: `gopher provision` prepares the data of a 
 
 `GOPHER_MINECRAFT` in the environment chooses the Minecraft version when the start line does not. `PAPER_VELOCITY_SECRET` replaces `proxies.velocity.secret`, as on Paper.
 
+If your players have their accounts somewhere else than at Mojang, name the service in the start line as for Paper: `-Dminecraft.api.session.host=https://...` with `-Dminecraft.api.services.host`, `-Dminecraft.api.discovery.host`, or `-javaagent:authlib-injector.jar=https://...`.
+
 ## Commands and permissions
 
 The commands of Minecraft have their usual permissions, `minecraft.command.<name>`. These are not from Minecraft:

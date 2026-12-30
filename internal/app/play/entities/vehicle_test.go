@@ -2,6 +2,7 @@ package entities
 
 import (
 	"math"
+	"slices"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/tick"
@@ -54,6 +55,25 @@ func TestRiding(t *testing.T) {
 	b.Leave(q)
 	b.pass(2)
 	equal(t, "riders after one has left the game", len(boat.Riders), 0)
+}
+
+// A player takes the front seat from a mob, and nobody ends up in the ground when the boat breaks.
+func TestPlayersSteerBoatsWithAnimals(t *testing.T) {
+	b := newMeadow(t, nil)
+	p, _ := b.join("Anna", 0.5, 64, 2.5)
+	boat, cow := b.launch("oak_boat", 0.5, 64, 0.5), b.cow(0.5, 64, 0.5)
+	equal(t, "the cow gets in", b.Mount(cow, boat), true)
+	equal(t, "the player gets in", b.Interact(p, boat, Touch{}), true)
+	equal(t, "the player sits in front", slices.Equal(boat.Riders, []entity.ID{p.ID, cow.ID}), true)
+	equal(t, "drives", b.Drive(p, geom.Vec3{X: 1.5, Y: 64, Z: 0.5}, geom.Rot{Yaw: 90}, false), true)
+	b.pass(2)
+	b.Kill(boat)
+	b.pass(1)
+	for name, e := range map[string]*entity.Entity{"player": p.Entity, "cow": cow} {
+		if e.Vehicle != 0 || e.Body.Pos.Y < 64 {
+			t.Errorf("the %s is at %v, riding on %d", name, e.Body.Pos, e.Vehicle)
+		}
+	}
 }
 
 func TestCrowdsOfVehicles(t *testing.T) {

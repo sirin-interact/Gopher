@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"encoding/binary"
 	"encoding/hex"
+	"strings"
 
 	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
@@ -88,10 +89,9 @@ func (c *Commands) component(s item.Stack, name string) (any, bool) {
 }
 
 func (c *Commands) itemName(s item.Stack) text.Text {
-	for _, name := range [...]string{"custom_name", "item_name"} {
-		switch v, _ := c.component(s, name); v.(type) {
-		case string, *nbt.Compound, *nbt.List:
-			return text.Text{Value: v}
+	for _, given := range [...]func(item.Stack) (text.Text, bool){c.named("custom_name"), c.filledName, c.named("item_name")} {
+		if t, ok := given(s); ok {
+			return t
 		}
 	}
 	it := c.env.Data.Items[s.Item].Key
@@ -100,6 +100,58 @@ func (c *Commands) itemName(s item.Stack) text.Text {
 		name = command.DescriptionKey("block", it)
 	}
 	return command.Translate(name)
+}
+
+func (c *Commands) named(component string) func(item.Stack) (text.Text, bool) {
+	return func(s item.Stack) (text.Text, bool) {
+		switch v, _ := c.component(s, component); v.(type) {
+		case string, *nbt.Compound, *nbt.List:
+			return text.Text{Value: v}, true
+		}
+		return text.Text{}, false
+	}
+}
+
+// filledName is the name of a stack that is called after what is in it, such as a potion.
+func (c *Commands) filledName(s item.Stack) (text.Text, bool) {
+	// part returns a field of a component, which has a shorter spelling when it has no other field.
+	part := func(component, field string) string {
+		switch v, _ := c.component(s, component); v := v.(type) {
+		case string:
+			return v
+		case *nbt.Compound:
+			if inner, ok := v.Compound(field); ok {
+				v, field = inner, "raw"
+			}
+			word, _ := v.String(field)
+			return word
+		}
+		return ""
+	}
+	if title := part("written_book_content", "title"); title != "" {
+		return text.Plain(title), true
+	}
+	it := c.env.Data.Items[s.Item].Key
+	name, with := command.DescriptionKey("item", it), []any(nil)
+	switch it {
+	case "minecraft:potion", "minecraft:splash_potion", "minecraft:lingering_potion", "minecraft:tipped_arrow":
+		kind := strings.TrimPrefix(part("potion_contents", "potion"), "minecraft:")
+		kind = strings.TrimPrefix(strings.TrimPrefix(kind, "long_"), "strong_")
+		name += ".effect." + cmp.Or(part("potion_contents", "custom_name"), kind, "empty")
+	case "minecraft:shield":
+		name += "." + part("base_color", "")
+	case "minecraft:compass":
+		if _, ok := c.component(s, "lodestone_tracker"); ok {
+			name = "item.minecraft.lodestone_compass"
+		}
+	case "minecraft:player_head":
+		if owner := part("profile", "name"); owner != "" {
+			name, with = "block.minecraft.player_head.named", []any{owner}
+		}
+	default:
+		return text.Text{}, false
+	}
+	return command.Translate(name, with...), c.env.Lang.Has(name)
 }
 
 var (

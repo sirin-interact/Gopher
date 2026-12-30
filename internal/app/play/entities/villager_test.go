@@ -6,6 +6,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/app/play/container"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
@@ -140,4 +141,12 @@ func TestOthersDecideAboutTrades(t *testing.T) {
 	b.pass(stockEvery)
 	equal(t, "filled up", x.Trader.Offers[0].Uses, int32(0))
 	equal(t, "asked", fmt.Sprint(g.heard), "[true true]")
+}
+
+func TestVillagersWithoutDataWearTheClothesOfThePlains(t *testing.T) {
+	b := newLab(t, nil)
+	e := b.load(t, "villager", geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, "NoAI", int8(1))
+	x := e.Logic.(*Mob).Nature.(*Villager)
+	equal(t, "type", b.data.Reg[villagerTypes].Key(x.Type), "minecraft:plains")
+	equal(t, "job", b.data.Reg[professions].Key(x.Job), "minecraft:none")
 }

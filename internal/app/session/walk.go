@@ -14,6 +14,7 @@ const (
 	resendAfter  = 20   // ticks without the answer to a teleport
 	longestFloat = 80   // ticks in the air without a reason
 	mostMoves    = 5    // positions in one tick that count for the allowed distance
+	mostLate     = 100  // and that a client may bring later than it made them
 	reachDown    = 0.55 // blocks below the feet of somebody who does not float
 
 	farthest = 3e7
@@ -44,6 +45,7 @@ type walk struct {
 
 	start     geom.Vec3 // where the player was at the start of the tick
 	moves     int       // positions in this tick
+	late      int       // positions that the client has had time for and not sent yet
 	steps     int       // positions since the client's tick ended
 	floating  bool      // did not sink with the last position
 	airborne  int
@@ -51,6 +53,7 @@ type walk struct {
 	told      geom.Vec3 // what plugins heard last
 	toldAngle geom.Rot
 	asked     Place
+	saddle    entity.ID // what the client believes to ride on
 }
 
 func (w *walk) reset(p *Player) {
@@ -237,7 +240,7 @@ func (p *Player) hurries(from *entity.Body, to geom.Vec3, moves int) bool {
 	if from.Pose == poseGliding {
 		limit = glideLimit
 	}
-	if moves > mostMoves {
+	if moves > max(mostMoves, p.walk.late) {
 		moves = 1
 	}
 	scale := p.s.Settings().MovedTooQuickly / usualSpeed
@@ -362,11 +365,31 @@ func (p *Player) place(pos geom.Vec3, rot geom.Rot, relative int32) {
 	if relative&relativePitch != 0 {
 		m.Rot.Pitch -= old.Rot.Pitch
 	}
+	p.getOff()
+	p.viewer.Send(&m)
+}
+
+// getOff tells the client that it rides no more, because it does not go where it is put while it believes that it does.
+func (p *Player) getOff() {
+	was := p.walk.saddle
+	if was == 0 || was == p.body.Vehicle {
+		return
+	}
+	p.walk.saddle = 0
+	m := out.Passengers{ID: int32(was)}
+	if v := p.level.Ents.ByID(was); v != nil {
+		for _, id := range v.Riders {
+			m.Riders = append(m.Riders, int32(id))
+		}
+	}
 	p.viewer.Send(&m)
 }
 
 // begin starts the checks of a new tick.
-func (w *walk) begin(p *Player) { w.start, w.moves = p.body.Body.Pos, 0 }
+func (w *walk) begin(p *Player) {
+	w.late = min(max(w.late+p.s.elapsed-w.moves, 0), mostLate)
+	w.start, w.moves, w.saddle = p.body.Body.Pos, 0, p.body.Vehicle
+}
 
 // end looks after what a client should have done by now.
 func (w *walk) end(p *Player) {

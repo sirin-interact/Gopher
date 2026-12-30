@@ -75,7 +75,12 @@ func (x *Villager) load(s *Entities, _ *entity.Entity, c *nbt.Compound) {
 	about, _ := c.Compound("VillagerData")
 	kind, _ := about.String("type")
 	work, _ := about.String("profession")
-	x.Type, x.Job = max(s.data.ID(villagerTypes, canonical(kind)), 0), max(s.data.ID(professions, canonical(work)), 0)
+	if x.Type = s.data.ID(villagerTypes, canonical(kind)); x.Type == registry.None {
+		x.Type = max(s.data.ID(villagerTypes, "minecraft:plains"), 0)
+	}
+	if x.Job = s.data.ID(professions, canonical(work)); x.Job == registry.None {
+		x.Job = max(s.data.ID(professions, "minecraft:none"), 0)
+	}
 	x.Trader.Level, x.Trader.XP = min(max(number(about, "level", 1), 1), mostLevels), number(c, "Xp", 0)
 	x.restocks, x.day = int(number(c, "RestocksToday", 0)), sometime
 	saved, _ := c.Compound("Offers")

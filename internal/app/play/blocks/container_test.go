@@ -157,6 +157,17 @@ func TestHopperCollectsAndFeedsFurnace(t *testing.T) {
 	s.expect(p3(0, 2, 0), "furnace[lit=false]")
 }
 
+func TestFurnaceLitByABuilder(t *testing.T) {
+	s := newScene(t).floor()
+	at := p3(0, 2, 0)
+	s.put(at, "furnace[lit=true]")
+	s.run(20)
+	s.expect(at, "furnace[lit=true]")
+	s.stock(at, 0, "cobblestone", 1)
+	s.run(30)
+	s.expect(at, "furnace[lit=false]")
+}
+
 func TestHoppersNeitherLoseNorMakeItems(t *testing.T) {
 	r := dice(5)
 	for round := range 30 {

@@ -44,6 +44,7 @@ func testTinker(t *testing.T, k *kit) {
 	r.says("CHECK gild=tinker:gild GOLDEN_SWORD true")
 	r.says("CHECK rocket=true")
 	r.says("CHECK gone=true false")
+	r.says("CHECK taken=null 0")
 	alice.until("her things", func() bool { return alice.carries("minecraft:iron_sword") == 1 })
 	gets := func(what string) {
 		t.Helper()

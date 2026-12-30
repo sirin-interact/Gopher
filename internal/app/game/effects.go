@@ -38,9 +38,9 @@ type vitals struct{ *Game }
 func (v vitals) Kill(e *entity.Entity) { v.entities.Kill(e) }
 
 func (v vitals) AddEffect(e *entity.Entity, x cmds.Effect) bool {
-	flags := entities.Icon
+	var flags uint8
 	if x.Particles {
-		flags |= entities.Visible
+		flags = entities.Visible | entities.Icon
 	}
 	return v.entities.AddEffect(e, entities.Effect{ID: x.ID, Level: int32(x.Amplifier), Ticks: x.Ticks, Flags: flags}, entities.ByOrder, nil)
 }

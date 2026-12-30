@@ -17,10 +17,10 @@ import java.lang.classfile.ClassFile;
 import java.lang.classfile.ClassHierarchyResolver;
 import java.lang.classfile.ClassHierarchyResolver.ClassHierarchyInfo;
 import java.lang.classfile.ClassModel;
-import java.lang.classfile.ClassTransform;
 import java.lang.classfile.CodeBuilder;
 import java.lang.classfile.CodeElement;
 import java.lang.classfile.MethodModel;
+import java.lang.classfile.MethodTransform;
 import java.lang.classfile.Opcode;
 import java.lang.classfile.TypeKind;
 import java.lang.classfile.constantpool.ClassEntry;
@@ -28,6 +28,7 @@ import java.lang.classfile.constantpool.FieldRefEntry;
 import java.lang.classfile.constantpool.InterfaceMethodRefEntry;
 import java.lang.classfile.constantpool.MemberRefEntry;
 import java.lang.classfile.constantpool.PoolEntry;
+import java.lang.classfile.constantpool.Utf8Entry;
 import java.lang.classfile.instruction.FieldInstruction;
 import java.lang.classfile.instruction.InvokeDynamicInstruction;
 import java.lang.classfile.instruction.InvokeInstruction;
@@ -70,6 +71,9 @@ public final class Relinker {
     private static final String CRAFT_STACK = "org/bukkit/craftbukkit/inventory/CraftItemStack";
     private static final String HANDLE = "handle";
     private static final String FIELD = "java/lang/reflect/Field";
+    private static final String CONSTANT_LOOKUP = "(Ljava/lang/Class;Ljava/lang/String;)Ljava/lang/Enum;";
+    private static final String LOOKUP = "java/lang/invoke/MethodHandles$Lookup";
+    private static final List<String> GETTERS = List.of("unreflectGetter", "findGetter");
     private static final String MATERIAL_DESCRIPTOR = "L" + MATERIAL + ";";
     private static final String OLD_DATA = "org/bukkit/material/";
     private static final String OLD_COMMAND_MAP = "(Lorg/bukkit/Server;)V";
@@ -215,14 +219,22 @@ public final class Relinker {
             ClassDesc self = model.thisClass().asSymbol();
             boolean formerEnums = mentionsFormerEnum(model);
             boolean keepsSets = givesSetsToTheGame(model);
-            byte[] rewritten = writer().transformClass(model, ClassTransform.transformingMethodBodies(
-                    (code, element) -> {
-                        boolean kept = keepsSets && element instanceof InvokeInstruction call
-                                && call.owner().asInternalName().equals(ENUM_SET);
-                        if (kept || !rewrite(code, element, formerEnums, self)) {
-                            code.with(element);
+            byte[] rewritten = writer().transformClass(model, (type, element) -> {
+                if (element instanceof MethodModel method) {
+                    boolean givesEnum = method.methodTypeSymbol().returnType().equals(CD_ENUM);
+                    type.transformMethod(method, MethodTransform.transformingCode((code, part) -> {
+                        InvokeInstruction call = part instanceof InvokeInstruction instruction ? instruction : null;
+                        boolean kept = keepsSets && call != null && call.owner().asInternalName().equals(ENUM_SET);
+                        if (kept || !rewrite(code, part, formerEnums, self)) {
+                            code.with(part);
+                        } else if (givesEnum && call != null && call.type().equalsString(CONSTANT_LOOKUP)) {
+                            code.checkcast(CD_ENUM); // the method is for enums of any kind and gives away what it has found
                         }
                     }));
+                } else {
+                    type.with(element);
+                }
+            });
             return report.formerEnumSets() && !keepsSets ? ConstantPool.renameType(rewritten, ENUM_SET, FORMER_SET) : rewritten;
         } catch (RuntimeException e) {
             logger.log(Level.WARNING, "Cannot adapt " + path + " to this API, using it as it is", e);
@@ -332,7 +344,6 @@ public final class Relinker {
                 if (entry instanceof ClassEntry type) {
                     String name = type.asInternalName();
                     formerEnums |= names.isFormerEnum(name);
-                    enumSet |= name.equals(ENUM_SET);
                     enums |= name.equals(ENUM_MAP) || name.equals(ENUM);
                     if (ApiNames.isInternal(name) && !own.contains(name) && index.find(name) == null) {
                         internals.add(name.replace('/', '.'));
@@ -340,6 +351,8 @@ public final class Relinker {
                 } else if (entry instanceof MemberRefEntry member) {
                     changed |= ApiNames.isApi(member.owner().asInternalName()) ? needsWork(member)
                             : readsHandle(member) || isOfficialTick(member) || looksForNames(member) || asksJava(member);
+                } else if (entry instanceof Utf8Entry text) { // also those that only read a field of this type
+                    enumSet |= text.stringValue().contains(ENUM_SET);
                 }
             }
             if (enumSet) {
@@ -355,7 +368,8 @@ public final class Relinker {
         private boolean readsHandle(MemberRefEntry member) {
             String owner = member.owner().asInternalName();
             boolean direct = owner.equals(CRAFT_STACK) && member.name().equalsString(HANDLE);
-            boolean reflected = owner.equals(FIELD) && member.name().equalsString("get");
+            boolean reflected = owner.equals(FIELD) && member.name().equalsString("get")
+                    || owner.equals(LOOKUP) && GETTERS.contains(member.name().stringValue());
             return (direct || reflected) && hasInternals;
         }
 
@@ -652,6 +666,13 @@ public final class Relinker {
             return true;
         }
         switch (owner) {
+            case LOOKUP -> {
+                if (hasInternals && GETTERS.contains(name)) {
+                    code.invokestatic(HANDLES, "getter", type.insertParameterTypes(0, ClassDesc.ofInternalName(LOOKUP)));
+                    return true;
+                }
+                return false;
+            }
             case FIELD -> {
                 boolean concernsUs = name.equals("get") && hasInternals;
                 if (concernsUs) {
