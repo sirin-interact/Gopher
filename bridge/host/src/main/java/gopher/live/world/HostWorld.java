@@ -442,7 +442,8 @@ public abstract class HostWorld implements World {
 
     @Override
     public boolean removePluginChunkTicket(int x, int z, Plugin plugin) {
-        return tickets.getOrDefault(plugin, Set.of()).remove(pack(x, z))
+        Set<Long> held = tickets.get(plugin);
+        return held != null && held.remove(pack(x, z))
                 && Live.core().worldTickets(id(), x, z, plugin.getName(), false);
     }
 

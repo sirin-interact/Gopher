@@ -39,6 +39,7 @@ import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.locks.LockSupport;
@@ -47,10 +48,13 @@ import java.util.regex.Pattern;
 import net.kyori.adventure.bossbar.BossBar;
 import net.kyori.adventure.chat.ChatType;
 import net.kyori.adventure.chat.SignedMessage;
+import net.kyori.adventure.identity.Identity;
 import net.kyori.adventure.key.Key;
+import net.kyori.adventure.permission.PermissionChecker;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.event.ClickCallback;
 import net.kyori.adventure.text.format.NamedTextColor;
+import net.kyori.adventure.util.TriState;
 import net.md_5.bungee.api.chat.TextComponent;
 import org.bukkit.BanEntry;
 import org.bukkit.BanList;
@@ -139,6 +143,19 @@ final class PlayerChecks {
         }
         same(null, found(ArgumentTypes.playerProfiles(), "@a[name=Nobody]"));
         same(List.of(), Bukkit.selectEntities(Bukkit.getConsoleSender(), "@a[name=Nobody]"));
+    }
+
+    /** Libraries for texts and translations know players only like that. */
+    public static void audiencesTellWhoTheyAre() {
+        Player alice = player("Alice");
+        same(Optional.of("Alice"), alice.get(Identity.NAME));
+        same(Optional.of(alice.getUniqueId()), alice.get(Identity.UUID));
+        same(Optional.of(alice.locale()), alice.get(Identity.LOCALE));
+        alice.displayName(Component.text("Queen"));
+        same(Optional.of(Component.text("Queen")), alice.get(Identity.DISPLAY_NAME));
+        alice.displayName(null);
+        same(TriState.NOT_SET, alice.get(PermissionChecker.POINTER).orElseThrow().value("nobody.knows"));
+        same(Optional.of("CONSOLE"), Bukkit.getConsoleSender().get(Identity.NAME));
     }
 
     public static void commandsOfTheCoreNeedTheirPermission() {

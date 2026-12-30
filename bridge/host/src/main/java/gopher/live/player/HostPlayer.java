@@ -59,8 +59,10 @@ import net.kyori.adventure.bossbar.BossBar;
 import net.kyori.adventure.chat.ChatType;
 import net.kyori.adventure.chat.SignedMessage;
 import net.kyori.adventure.dialog.DialogLike;
+import net.kyori.adventure.identity.Identity;
 import net.kyori.adventure.inventory.Book;
 import net.kyori.adventure.key.Key;
+import net.kyori.adventure.pointer.Pointers;
 import net.kyori.adventure.resource.ResourcePackCallback;
 import net.kyori.adventure.sound.SoundStop;
 import net.kyori.adventure.text.Component;
@@ -236,6 +238,11 @@ public abstract class HostPlayer extends HostHuman implements Player {
     @Override
     public String getName() {
         return info.name();
+    }
+
+    @Override
+    protected Pointers.Builder describe() {
+        return super.describe().withDynamic(Identity.DISPLAY_NAME, this::displayName).withDynamic(Identity.LOCALE, this::locale);
     }
 
     @Override
