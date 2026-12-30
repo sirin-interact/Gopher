@@ -19,6 +19,7 @@ import java.util.Deque;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.BiConsumer;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 
@@ -26,18 +27,22 @@ import org.bukkit.command.CommandSender;
 final class TreeWriter {
     private final CommandSender sender;
     private final CommandSourceStack source;
+    private final BiConsumer<String, Throwable> broken;
     private final List<TreeNode> nodes = new ArrayList<>();
     private final Map<CommandNode<CommandSourceStack>, Integer> indexes = new IdentityHashMap<>();
     private final Deque<CommandNode<CommandSourceStack>> pending = new ArrayDeque<>();
     private int plainArguments = -1;
 
-    private TreeWriter(CommandSender sender) {
+    private TreeWriter(CommandSender sender, BiConsumer<String, Throwable> broken) {
         this.sender = sender;
+        this.broken = broken;
         source = CommandSource.of(sender);
     }
 
-    static List<TreeNode> write(CommandSender sender, Map<String, Command> commands, OfferedTrees offered) {
-        return new TreeWriter(sender).write(commands, offered);
+    /** Commands that cannot say whether the sender may use them are left out and told to broken. */
+    static List<TreeNode> write(CommandSender sender, Map<String, Command> commands, OfferedTrees offered,
+            BiConsumer<String, Throwable> broken) {
+        return new TreeWriter(sender, broken).write(commands, offered);
     }
 
     private List<TreeNode> write(Map<String, Command> commands, OfferedTrees offered) {
@@ -48,14 +53,14 @@ final class TreeWriter {
                 return;
             }
             if (command instanceof BrigadierCommand brigadier) {
-                if (brigadier.node().canUse(source)) {
+                if (mayUse(brigadier.node())) {
                     top.add(brigadier.getName().equals(label) ? indexOf(brigadier.node()) : renamed(label, brigadier));
                 }
-            } else if (command.testPermissionSilent(sender) && !offered.hides(label)) {
+            } else if (mayUse(label, command) && !offered.hides(label)) {
                 LiteralCommandNode<CommandSourceStack> tree = offered.of(label);
                 if (tree == null) {
                     top.add(plain(label));
-                } else if (tree.canUse(source)) {
+                } else if (mayUse(tree)) {
                     top.add(indexOf(tree));
                 }
             }
@@ -66,6 +71,24 @@ final class TreeWriter {
             nodes.set(indexes.get(node), describe(node));
         }
         return nodes;
+    }
+
+    private boolean mayUse(CommandNode<CommandSourceStack> node) {
+        try {
+            return node.canUse(source);
+        } catch (RuntimeException | LinkageError e) {
+            broken.accept(node.getName(), e);
+            return false;
+        }
+    }
+
+    private boolean mayUse(String label, Command command) {
+        try {
+            return command.testPermissionSilent(sender);
+        } catch (RuntimeException | LinkageError e) {
+            broken.accept(label, e);
+            return false;
+        }
     }
 
     /** Commands without a tree take any text and complete it on the server. */
@@ -130,7 +153,7 @@ final class TreeWriter {
     private List<Integer> children(CommandNode<CommandSourceStack> node) {
         List<Integer> children = new ArrayList<>(node.getChildren().size());
         for (CommandNode<CommandSourceStack> child : node.getChildren()) {
-            if (child.canUse(source)) {
+            if (mayUse(child)) {
                 children.add(indexOf(child));
             }
         }

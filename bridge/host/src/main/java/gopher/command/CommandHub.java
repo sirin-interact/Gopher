@@ -16,9 +16,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import net.kyori.adventure.text.Component;
@@ -60,6 +62,7 @@ public final class CommandHub {
     public record CoreCommand(String label, String description, String permission) {}
 
     private final Logger logger;
+    private final Set<String> broken = new HashSet<>();
     private final HostServer server;
     private final Path aliasFile;
     private final ObservedCommands known = new ObservedCommands();
@@ -388,11 +391,17 @@ public final class CommandHub {
             offered = OfferedTrees.wanted() ? OfferedTrees.collect(known, this::isOwn) : new OfferedTrees();
         }
         try {
-            return TreeWriter.write(sender, known, offered);
+            return TreeWriter.write(sender, known, offered, this::reportBroken);
         } catch (RuntimeException e) {
             logger.log(Level.SEVERE, "A plugin offers a tree of commands that cannot be shown, so clients get none from it", e);
             offered = new OfferedTrees();
-            return TreeWriter.write(sender, known, offered);
+            return TreeWriter.write(sender, known, offered, this::reportBroken);
+        }
+    }
+
+    private void reportBroken(String command, Throwable reason) {
+        if (broken.add(command)) {
+            logger.log(Level.SEVERE, "Nobody sees the command " + command + ", because it fails when it is asked who may use it", reason);
         }
     }
 
