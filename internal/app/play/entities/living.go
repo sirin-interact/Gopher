@@ -27,6 +27,7 @@ type Living struct {
 	Air                int32
 	Fire               int32   // ticks it still burns, below 0 while it cannot catch fire
 	Fallen             float64 // distance since it last stood
+	felt               float64 // what somebody has made of the fall that has just ended, below 0 for nothing
 	DeadFor            int32
 	Gear               [gearSlots]item.Stack // as others see it
 	Lungs              int32                 // the most air it has, 0 for the usual
@@ -224,7 +225,7 @@ func (s *Entities) endure(r *room, e *entity.Entity, l *Living, ghost bool) {
 	if l.fluids.Water > 0 {
 		l.Fallen = 0
 	}
-	if !l.Dead() && r.void(e.Body.Pos.Y) {
+	if !l.Dead() && r.set.VoidDamage > 0 && r.void(e.Body.Pos.Y) {
 		if s.Hurt(e, s.Damage(belowWorld), r.set.VoidDamage); !s.in(r, e) {
 			return
 		}

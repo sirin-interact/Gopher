@@ -109,6 +109,40 @@ func TestPlayers(t *testing.T) {
 	})
 }
 
+func TestPlayerPlacesInRequestOrder(t *testing.T) {
+	r := newRig(t)
+	a, b := r.join("Steve"), r.join("Alex")
+	r.do(func() {
+		core := r.api.Core()
+		for _, at := range []Loc{{X: 1, Y: 5, Z: 4, Yaw: 90}, {W: 1, X: -2, Y: 7, Pitch: -10}} {
+			if ok, err := core.EntityTeleport(a.id, at, "PLUGIN", 0); !ok || err != nil {
+				t.Fatalf("teleport: %v, %v", ok, err)
+			}
+			ids := []int32{b.id, -1, a.id, b.id}
+			rows, err := core.ServerPlayerPlaces(ids)
+			if err != nil || len(rows) != len(ids) {
+				t.Fatalf("read %d players: %v", len(rows), err)
+			}
+			for i, id := range ids {
+				if id < 0 {
+					if rows[i].W != -1 {
+						t.Errorf("world of missing player: %d", rows[i].W)
+					}
+					continue
+				}
+				if want, err := core.EntityLoc(id); err != nil || rows[i] != want {
+					t.Errorf("place %d: got %+v, want %+v, %v", i, rows[i], want, err)
+				}
+			}
+		}
+		if rows, err := core.ServerPlayerPlaces(make([]int32, 128)); err != nil || len(rows) != 128 {
+			t.Errorf("full batch: %d, %v", len(rows), err)
+		}
+		_, err := core.ServerPlayerPlaces(make([]int32, 129))
+		r.wantErr("too many players", err, ErrArgument)
+	})
+}
+
 func TestPlayerNumbersInRequestOrder(t *testing.T) {
 	r := newRig(t)
 	alice, bob := r.join("Alice"), r.join("Bob")

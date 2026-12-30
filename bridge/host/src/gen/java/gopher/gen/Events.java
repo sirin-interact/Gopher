@@ -304,6 +304,12 @@ public final class Events {
             case 588 -> new BellHums(in);
             case 589 -> new BellReveals(in);
             case 590 -> new DragonEgg(in);
+            case 591 -> new Clash(in);
+            case 592 -> new Lands(in);
+            case 593 -> new EffectWorks(in);
+            case 594 -> new ItemScuffs(in);
+            case 595 -> new WaterSplash(in);
+            case 596 -> new TradeQuote(in);
             case 530 -> new RaidCalled(in);
             case 531 -> new RaidWave(in);
             case 532 -> new RaidDecided(in);
@@ -12994,6 +13000,256 @@ public final class Events {
             if ((changed & 0x1) != 0) {
                 out.i32(this.to);
             }
+        }
+    }
+
+    public static final class Clash extends Event {
+        public static final int NUMBER = 591;
+        private final int id;
+        private final int other;
+
+        Clash(In in) {
+            super(NUMBER, true);
+            this.id = in.i32();
+            this.other = in.i32();
+        }
+
+        public int id() {
+            return this.id;
+        }
+
+        public int other() {
+            return this.other;
+        }
+
+        @Override
+        void body(Out out) {
+        }
+    }
+
+    public static final class Lands extends Event {
+        public static final int NUMBER = 592;
+        private final int id;
+        private final int w;
+        private final Pos block;
+        private double fallen;
+
+        Lands(In in) {
+            super(NUMBER, true);
+            this.id = in.i32();
+            this.w = in.i32();
+            this.block = in.pos();
+            this.fallen = in.f64();
+        }
+
+        public int id() {
+            return this.id;
+        }
+
+        public int w() {
+            return this.w;
+        }
+
+        public Pos block() {
+            return this.block;
+        }
+
+        public double fallen() {
+            return this.fallen;
+        }
+
+        public void fallen(double v) {
+            this.fallen = v;
+            changed |= 0x1;
+        }
+
+        @Override
+        void body(Out out) {
+            if ((changed & 0x1) != 0) {
+                out.f64(this.fallen);
+            }
+        }
+    }
+
+    public static final class EffectWorks extends Event {
+        public static final int NUMBER = 593;
+        private final int id;
+        private final int effect;
+        private final int level;
+
+        EffectWorks(In in) {
+            super(NUMBER, true);
+            this.id = in.i32();
+            this.effect = in.i32();
+            this.level = in.i32();
+        }
+
+        public int id() {
+            return this.id;
+        }
+
+        public int effect() {
+            return this.effect;
+        }
+
+        public int level() {
+            return this.level;
+        }
+
+        @Override
+        void body(Out out) {
+        }
+    }
+
+    public static final class ItemScuffs extends Event {
+        public static final int NUMBER = 594;
+        private final int id;
+        private final Item it;
+        private int points;
+
+        ItemScuffs(In in) {
+            super(NUMBER, true);
+            this.id = in.i32();
+            this.it = in.item();
+            this.points = in.i32();
+        }
+
+        public int id() {
+            return this.id;
+        }
+
+        public Item it() {
+            return this.it;
+        }
+
+        public int points() {
+            return this.points;
+        }
+
+        public void points(int v) {
+            this.points = v;
+            changed |= 0x1;
+        }
+
+        @Override
+        void body(Out out) {
+            if ((changed & 0x1) != 0) {
+                out.i32(this.points);
+            }
+        }
+    }
+
+    public static final class WaterSplash extends Event {
+        public static final int NUMBER = 595;
+        private final int id;
+        private final int struck;
+        private final Pos block;
+        private final int face;
+        private int[] hurts;
+        private int[] wets;
+        private int[] quenches;
+
+        WaterSplash(In in) {
+            super(NUMBER, true);
+            this.id = in.i32();
+            this.struck = in.i32();
+            this.block = in.pos();
+            this.face = in.u8();
+            this.hurts = in.ints();
+            this.wets = in.ints();
+            this.quenches = in.ints();
+        }
+
+        public int id() {
+            return this.id;
+        }
+
+        public int struck() {
+            return this.struck;
+        }
+
+        public Pos block() {
+            return this.block;
+        }
+
+        public int face() {
+            return this.face;
+        }
+
+        public int[] hurts() {
+            return this.hurts;
+        }
+
+        public void hurts(int[] v) {
+            this.hurts = v;
+            changed |= 0x1;
+        }
+
+        public int[] wets() {
+            return this.wets;
+        }
+
+        public void wets(int[] v) {
+            this.wets = v;
+            changed |= 0x2;
+        }
+
+        public int[] quenches() {
+            return this.quenches;
+        }
+
+        public void quenches(int[] v) {
+            this.quenches = v;
+            changed |= 0x4;
+        }
+
+        @Override
+        void body(Out out) {
+            if ((changed & 0x1) != 0) {
+                out.ints(this.hurts);
+            }
+            if ((changed & 0x2) != 0) {
+                out.ints(this.wets);
+            }
+            if ((changed & 0x4) != 0) {
+                out.ints(this.quenches);
+            }
+        }
+    }
+
+    public static final class TradeQuote extends Event {
+        public static final int NUMBER = 596;
+        private final int p;
+        private final int view;
+        private final int offer;
+        private final Item gives;
+
+        TradeQuote(In in) {
+            super(NUMBER, false);
+            this.p = in.i32();
+            this.view = in.i32();
+            this.offer = in.i32();
+            this.gives = in.item();
+        }
+
+        public int p() {
+            return this.p;
+        }
+
+        public int view() {
+            return this.view;
+        }
+
+        public int offer() {
+            return this.offer;
+        }
+
+        public Item gives() {
+            return this.gives;
+        }
+
+        @Override
+        void body(Out out) {
         }
     }
 

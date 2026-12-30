@@ -240,7 +240,7 @@ func TestCargoOfEveryVersion(t *testing.T) {
 		r.must("summon minecraft:chest_minecart 2.5 4.1 2.5")
 		var above, below *entity.Entity
 		for _, e := range r.of("minecraft:chest_minecart") {
-			if e.Body.Pos.Y > 5 {
+			if r.where(e).Y > 5 {
 				above = e
 			} else {
 				below = e

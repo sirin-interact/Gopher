@@ -52,16 +52,28 @@ func (p *parser) newState(n datafile.Node) registry.State {
 			n.Failf("unknown choice of a block %q", kind)
 			return 0
 		}
-		n = inner
+		return p.oneState(inner)
 	}
-	d, name := p.items.Data, n.Field("id", "Name")
+	if n.IsText() {
+		n.Failf("want a block, not the name of a file")
+		return 0
+	}
+	return p.oneState(n)
+}
+
+// oneState reads the state of a block, which may be just the name of that block.
+func (p *parser) oneState(n datafile.Node) registry.State {
+	d, name, more := p.items.Data, n, datafile.Node{}
+	if !n.IsText() {
+		name, more = n.Field("id", "Name"), n.Field("properties", "Properties")
+	}
 	id := d.ID("minecraft:block", name.Key())
 	if id == registry.None {
 		name.Failf("unknown block")
 		return 0
 	}
 	b := &d.Blocks[id]
-	return p.withProperties(b, b.Default, n.Field("properties", "Properties"))
+	return p.withProperties(b, b.Default, more)
 }
 
 func (p *parser) withProperties(b *registry.Block, s registry.State, n datafile.Node) registry.State {

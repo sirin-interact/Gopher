@@ -235,7 +235,7 @@ func (g bodies) Walk(e *entity.Entity, to geom.Vec3, ground bool) bool {
 	p.travelled(&before)
 	if !p.Spectator() {
 		at := e.Body.Pos
-		if g.touch(p, fallen); !p.alive() || g.entities.Level(e) != l || e.Body.Pos != at {
+		if g.touch(p, g.entities.Felt(p.body, fallen)); !p.alive() || g.entities.Level(e) != l || e.Body.Pos != at {
 			return false
 		}
 	}

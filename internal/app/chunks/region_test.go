@@ -93,6 +93,7 @@ func keepInRegionFiles(t *testing.T, d *registry.Data) {
 			time.Sleep(50 * time.Microsecond)
 		}
 		disk.fail.Store(false)
+		m.SetAutoSave(false) // which begins again before a slow disk has everything
 		m.until("everything is written", func() bool { return len(m.failing) == 0 && m.writes.bytes.Load() == 0 })
 		must(t, m.save())
 		must(t, m.Close())

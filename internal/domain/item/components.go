@@ -158,7 +158,7 @@ func componentShapes(c *Catalog) []shape {
 		"swing_animation":    animation,
 		"block_transformer":  nameShape,
 		"villager_food":      record(required("nutrition", intShape)),
-		"dispense_behavior":  nameShape,
+		"dispense_behavior":  either(nameShape, listOf(nbtShape)),
 		"dye":                stringShape,
 		"dyed_color":         colorShape,
 		"map_color":          colorShape,

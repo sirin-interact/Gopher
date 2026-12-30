@@ -7,6 +7,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
@@ -191,4 +192,64 @@ func (b beings) Sorting(e *entity.Entity, l *tick.Level, chest geom.BlockPos, st
 	x := event.GolemSorts{ID: idOf(e), It: st, I: b.HolderOf(l, chest, true), Result: asUsual}
 	b.bus.Fire(&x)
 	return x.Result == allowed || x.Result == asUsual && usual()
+}
+
+func (b beings) Clashing(e, other *entity.Entity) bool {
+	if !b.bus.Wants(event.KindClash) {
+		return true
+	}
+	x := event.Clash{ID: idOf(e), Other: idOf(other)}
+	b.bus.Fire(&x)
+	return !x.Cancelled
+}
+
+func (b beings) Landing(e *entity.Entity, at geom.BlockPos, fallen *float64) bool {
+	if !b.bus.Wants(event.KindLands) {
+		return true
+	}
+	x := event.Lands{ID: idOf(e), W: b.worldOf(e), Block: at, Fallen: *fallen}
+	b.bus.Fire(&x)
+	*fallen = x.Fallen
+	return !x.Cancelled
+}
+
+func (b beings) Aching(e *entity.Entity, effect registry.ID, level int32) bool {
+	if !b.bus.Wants(event.KindEffectWorks) {
+		return true
+	}
+	x := event.EffectWorks{ID: idOf(e), Effect: int32(effect), Level: level}
+	b.bus.Fire(&x)
+	return !x.Cancelled
+}
+
+func (b beings) Scuffing(e *entity.Entity, st item.Stack, points int32) int32 {
+	if !b.bus.Wants(event.KindItemScuffs) {
+		return points
+	}
+	x := event.ItemScuffs{ID: idOf(e), It: st, Points: points}
+	if b.bus.Fire(&x); x.Cancelled {
+		return 0
+	}
+	return x.Points
+}
+
+func (b beings) Drenching(bottle *entity.Entity, d *entities.Drench) bool {
+	if !b.bus.Wants(event.KindWaterSplash) {
+		return true
+	}
+	x := event.WaterSplash{ID: idOf(bottle), Hurts: idsOf(d.Hurts), Wets: idsOf(d.Wets), Quenches: idsOf(d.Quenches)}
+	x.Struck, x.Block, x.Face = landing(bottle)
+	b.bus.Fire(&x)
+	d.Hurts, d.Wets, d.Quenches = b.beingsAmong(x.Hurts), b.beingsAmong(x.Wets), b.beingsAmong(x.Quenches)
+	return !x.Cancelled
+}
+
+// beingsAmong returns the living beings among some entities that plugins have named.
+func (a *API) beingsAmong(ids []int32) (list []*entity.Entity) {
+	for _, id := range ids {
+		if e, err := a.entity(id); err == nil && entities.LivingOf(e) != nil {
+			list = append(list, e)
+		}
+	}
+	return list
 }
