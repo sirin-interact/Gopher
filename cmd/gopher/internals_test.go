@@ -161,7 +161,7 @@ func (e *insider) end() {
 	}
 	e.command("stop")
 	e.wantEnd(exitOK)
-	known := false
+	known, failed := false, false
 	for line := range strings.Lines(e.output()) {
 		if strings.HasPrefix(line, "[") && !strings.HasSuffix(line, " WARN]: \n") { // the text of an empty one follows
 			known = false
@@ -169,7 +169,9 @@ func (e *insider) end() {
 		if !strings.HasPrefix(line, "\t") { // the name of an error also stands below a line without text
 			known = known || slices.ContainsFunc(slices.Concat(innerComplaints, knownComplaints), func(c string) bool { return strings.Contains(line, c) })
 		}
-		bad := strings.HasPrefix(line, "\tat ") || strings.Contains(line, " ERROR]: ") || strings.Contains(line, "[missing]")
+		named := failed && !strings.HasPrefix(line, "[") // the name of the error
+		failed = strings.Contains(line, " ERROR]: ")
+		bad := named || failed || strings.HasPrefix(line, "\tat ") || strings.Contains(line, "[missing]")
 		if bad && !known {
 			e.Errorf("the server said %s", line)
 		}
