@@ -228,8 +228,9 @@ public abstract class HostMapView implements MapView {
     }
 
     private Picture newPicture(Player player) {
-        shown.keySet().removeIf(other -> !other.isOnline());
-        canvases.values().forEach(drawn -> drawn.keySet().removeIf(other -> other instanceof Player gone && !gone.isOnline()));
+        shown.keySet().removeIf(other -> !Live.players().isCurrent(other));
+        canvases.values().forEach(drawn ->
+                drawn.keySet().removeIf(other -> other instanceof Player gone && !Live.players().isCurrent(gone)));
         Picture picture = new Picture();
         shown.put(player, picture);
         return picture;

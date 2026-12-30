@@ -1,6 +1,8 @@
 package item
 
 import (
+	"encoding/binary"
+	"math"
 	"slices"
 
 	"github.com/sirin-interact/gopher/internal/domain/key"
@@ -45,7 +47,13 @@ var defaultDecoders = map[key.Key]wireDecoder{
 	"minecraft:compostable":              providers("layers"),
 	"minecraft:block_transformer":        transformer,
 	"minecraft:dispense_behavior":        behaviour,
+	"minecraft:attribute_modifiers":      modifiers,
 }
+
+var (
+	operations = [...]string{"add_value", "add_multiplied_base", "add_multiplied_total"}
+	slotGroups = [...]string{"any", "mainhand", "offhand", "hand", "feet", "legs", "chest", "head", "armor", "body", "saddle"}
+)
 
 func (c *Catalog) readDefaults() {
 	names := c.Data.Reg[componentRegistry].Keys
@@ -252,6 +260,40 @@ func holder(reg key.Key) wireDecoder {
 		name := c.Name(reg, registry.ID(id-1))
 		return string(name), ok && len(rest) == 0 && name != ""
 	}
+}
+
+// modifiers reads what an item does to attributes, unless it has words of its own for it.
+func modifiers(c *Catalog, wire []byte) (any, bool) {
+	n, rest, good := varInt(wire)
+	next := func() (v int32) {
+		var ok bool
+		v, rest, ok = varInt(rest)
+		good = good && ok
+		return v
+	}
+	list := &nbt.List{}
+	for ; n > 0 && good; n-- {
+		of := c.Name("minecraft:attribute", registry.ID(next()))
+		long := int(next())
+		if !good || long < 0 || long+8 > len(rest) || of == "" {
+			return nil, false
+		}
+		name, amount := string(rest[:long]), math.Float64frombits(binary.BigEndian.Uint64(rest[long:]))
+		rest = rest[long+8:]
+		operation, slot, display := next(), next(), next()
+		if !good || int(operation) >= len(operations) || int(slot) >= len(slotGroups) || operation < 0 || slot < 0 || display < 0 || display > 1 {
+			return nil, false
+		}
+		m := nbt.NewCompound().Put("type", string(of)).Put("id", Canonical(name)).Put("amount", amount).Put("operation", operations[operation])
+		if slot > 0 {
+			m.Put("slot", slotGroups[slot])
+		}
+		if display == 1 {
+			m.Put("display", nbt.NewCompound().Put("type", "hidden"))
+		}
+		list.Append(m)
+	}
+	return list, good && len(rest) == 0
 }
 
 func plainRocket(_ *Catalog, wire []byte) (any, bool) {

@@ -149,7 +149,7 @@ func readColor(v any) (int32, bool) {
 	}
 	argb := uint32(0xFF)
 	for i := range l.Items {
-		f, ok := nbt.AsFloat64(l.Items[i])
+		f, ok := nbt.AsFloat64(element(l, i))
 		if !ok {
 			return 0, false
 		}

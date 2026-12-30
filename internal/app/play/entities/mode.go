@@ -158,6 +158,18 @@ func (s *Entities) toggle(p *Player, flag uint8, what Stance, on bool) bool {
 	return true
 }
 
+// SetInput lets a plugin veto a change of stance without losing the key
+// transition. Both input and sneak listeners see the previous keys.
+func (s *Entities) SetInput(p *Player, keys uint8) {
+	if (keys^p.Keys)&WantsOff != 0 {
+		down := keys&WantsOff != 0
+		if s.env.Listener.Toggling(p, Sneak, down) {
+			p.SetFlag(s.known.flags, flagSneaking, down)
+		}
+	}
+	p.Keys = keys
+}
+
 func (s *Entities) SetSneaking(p *Player, on bool) { s.toggle(p, flagSneaking, Sneak, on) }
 
 func (s *Entities) SetSprinting(p *Player, on bool) {
