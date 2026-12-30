@@ -466,6 +466,40 @@ func TestSavedChunksLeaveOurFiles(t *testing.T) {
 	})
 }
 
+// TestWorldFromABackup puts an older copy of the world in the place of one that has more land, and keeps our own files.
+func TestWorldFromABackup(t *testing.T) {
+	oldestAndNewest(t, func(t *testing.T, e edition) {
+		dir, own := t.TempDir(), t.TempDir()
+		d := dimension(t, e.data, "minecraft:overworld")
+		make := func(places []geom.ChunkPos) {
+			t.Helper()
+			saved := e.store(t, dir, nil)
+			h := e.helper(t, func(o *Options) { o.Dir = own })
+			e.open(t, h, dir)
+			var images []*world.Image
+			e.generate(t, h, d, places, 4, func(c *world.Column, _ []*nbt.Compound) { images = append(images, saved.Freeze(c, nil)) })
+			must(t, saved.Save(t.Context(), images))
+			must(t, saved.Close())
+			must(t, h.Close())
+		}
+		at := func(x int32) (list []geom.ChunkPos) {
+			for i := range int32(16) {
+				list = append(list, geom.ChunkPos{X: x + i%4, Z: i / 4})
+			}
+			return list
+		}
+		make(at(0))
+		backup := t.TempDir()
+		must(t, os.CopyFS(backup, os.DirFS(dir)))
+		make(at(4))
+		make(at(8))
+		must(t, os.RemoveAll(dir))
+		must(t, os.CopyFS(dir, os.DirFS(backup)))
+		make(at(4))
+		make(at(8))
+	})
+}
+
 // TestDamagedNeighboursStopNobody has a chunk in the world that nobody can read.
 func TestDamagedNeighboursStopNobody(t *testing.T) {
 	eachEdition(t, func(t *testing.T, e edition) {
