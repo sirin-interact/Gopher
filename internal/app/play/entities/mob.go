@@ -32,35 +32,35 @@ type Mob struct {
 	Parts []geom.AABB // can be hit instead of its whole body, nil for the usual
 	limb  int         // one more than the part that is hurt right now, 0 for none
 
-	kind   *species // nil for beings that only stand there
-	bag    Hold     // what it carries, once somebody has asked for it
-	reins  reins
-	dash   dash
-	awake  uint64 // tick until which it does not doze
-	mind   mind
-	eyes   float32 // height above its feet
-	powers powers
-	rest   rest
-	ground entity.Contact // of the last move
-	grip   geom.Vec3      // of the blocks it was in
-	landed int32          // ticks until it can jump again
-	hopped bool           // from the ground, and nobody has been asked yet
-	went   float64        // steps since the last one that was heard
-	clings bool           // to a wall
-	deeds  []deed
-	work   func(*tick.Tick) // carries out the deeds
+	kind     *species // nil for beings that only stand there
+	bag      Hold     // what it carries, once somebody has asked for it
+	reins    reins
+	dash     dash
+	awake    uint64 // tick until which it does not doze
+	mind     mind
+	eyes     float32 // height above its feet
+	powers   powers
+	rest     rest
+	ground   entity.Contact // of the last move
+	grip     geom.Vec3      // of the blocks it was in
+	jumpNext bool           // the next active turn consumes a plugin request
+	hopped   bool           // from the ground, and nobody has been asked yet
+	went     float64        // steps since the last one that was heard
+	clings   bool           // to a wall
+	deeds    []deed
+	work     func(*tick.Tick) // carries out the deeds
 }
 
 // powers are the attributes that every tick needs, for one state of all attributes.
 type powers struct {
-	known                             bool
-	rev                               uint32
-	gravity, step, jump, speed, sight float64
+	known                       bool
+	rev                         uint32
+	gravity, step, speed, sight float64
 }
 
 func (m *Mob) power(k *known) *powers {
 	if p := &m.powers; !p.known || p.rev != m.rev {
-		*p = powers{true, m.rev, m.Value(k.gravity), m.Value(k.stepHeight), m.Value(k.jumpStrength), m.Value(k.speed), m.Value(k.followRange)}
+		*p = powers{true, m.rev, m.Value(k.gravity), m.Value(k.stepHeight), m.Value(k.speed), m.Value(k.followRange)}
 	}
 	return &m.powers
 }
@@ -260,6 +260,8 @@ func (t *thought) live() {
 		t.hold()
 		return
 	}
+	t.gait.jump = t.gait.jump || m.jumpNext
+	m.Jumping, m.jumpNext = t.gait.jump, false
 	if led && t.driven() {
 		t.touches()
 		return
@@ -271,7 +273,7 @@ func (t *thought) live() {
 		t.crowd()
 		return
 	}
-	t.gait.jump = t.leap(t.gait.jump)
+	m.hopped = m.leap(w.s, w.space, b, &m.ground, m.eyes)
 	d := drift{grip: m.grip, fallen: m.Fallen}
 	speed := b.Vel
 	if !t.moves(t.gait, &d) {

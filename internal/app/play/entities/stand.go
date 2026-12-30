@@ -139,7 +139,7 @@ func (x *Stand) weightless(s *Entities, e *entity.Entity) bool {
 }
 
 func (x *Stand) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent {
-	if x.idle || w.room.set.StillStands && !x.lively || e.Vehicle != 0 && x.Fire <= 0 || x.rests(w, e) {
+	if x.idle || w.room.set.StillStands && !x.lively || e.Vehicle != 0 && x.Fire <= 0 || !x.Jumping && x.jumpWait == 0 && x.rests(w, e) {
 		return dst
 	}
 	b := &e.Next
@@ -162,6 +162,7 @@ func (x *Stand) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Inten
 	}
 	x.fluids = w.fluidsAround(b, x.eyes)
 	b.Vel = halted(b.Vel)
+	x.leap(s, w.space, b, &x.ground, x.eyes)
 	speed, d := b.Vel, drift{grip: x.grip, fallen: x.Fallen}
 	contact, ok := w.travel(b, &d, &entity.Traits{Gravity: standWeight, Drag: float32(airDrag), Living: true})
 	if !ok {

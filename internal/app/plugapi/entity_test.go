@@ -133,6 +133,7 @@ func TestEntityNumbersCanBeSet(t *testing.T) {
 			{c.id, NumHeldSlot, 4, nil}, {c.id, NumHeldSlot, 9, ErrArgument}, {c.id, NumFire, 60, nil}, {c.id, NumFallen, 2.5, nil}, {c.id, NumAir, 100, nil},
 			{c.id, NumImmuneFor, 11, nil}, {c.id, NumLastDamage, 3, nil}, {c.id, NumLevel, 5, nil}, {c.id, NumLevelBar, 0.5, nil}, {c.id, NumLevelBar, 2, ErrArgument},
 			{c.id, NumTotalExperience, 90, nil}, {c.id, NumWalkSpeed, 0.25, nil}, {c.id, NumFlySpeed, 5, ErrArgument}, {c.id, NumFrozen, 20, nil},
+			{c.id, NumJumping, 1, nil}, {c.id, NumJumping, 2, ErrArgument}, {cow, NumJumping, 1, nil}, {cow, NumJumping, 0, nil}, {drop, NumJumping, 1, ErrUnsupported},
 			{c.id, NumFlightFall, 2, nil}, {c.id, NumFlightFall, 3, ErrArgument}, {cow, NumFlightFall, 1, ErrUnsupported},
 			{c.id, NumPing, 3, ErrUnsupported}, {c.id, NumPortalCooldown, 9, nil}, {c.id, NumArrows, 2, nil}, {c.id, NumStingers, 1, nil},
 			{drop, NumPickupDelay, 40, nil}, {drop, NumAge, 100, nil}, {drop, NumFire, 5, nil}, {drop, NumFallen, 1, nil}, {drop, NumHealth, 2, nil},

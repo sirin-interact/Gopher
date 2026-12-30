@@ -145,8 +145,6 @@ public final class BeingTraits {
     public static final class OfLiving {
         private static final String LIVING_FLAGS = "DATA_LIVING_ENTITY_FLAGS";
         private static final int SPINS = 4;
-        private static final int JUMPS = 16;
-        private static final double JUMP = 0.42;
         private static final double DEEP_FALL = 4;
         /** The events that show how a piece breaks, in the order of the bridge. */
         private static final int[] BREAKS = {47, 48, 52, 51, 50, 49, 65, 68};
@@ -176,15 +174,12 @@ public final class BeingTraits {
             self.field(LIVING_FLAGS, (byte) (spins ? others | SPINS : others));
         }
 
-        /** Only players tell what they do. */
         public static boolean isJumping(HostEntity self) {
-            return (number(self, "keys", 0) & JUMPS) != 0;
+            return self.number(Num.JUMPING) != 0;
         }
 
         public static void setJumping(HostEntity self, boolean jumps) {
-            if (jumps && self.isOnGround()) {
-                self.setVelocity(self.getVelocity().setY(JUMP));
-            }
+            self.number(Num.JUMPING, jumps ? 1 : 0);
         }
 
         public static boolean canUseEquipmentSlot(HostEntity self, EquipmentSlot slot) {

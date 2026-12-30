@@ -216,6 +216,22 @@ final class EntityChecks {
         same(Rabbit.Type.THE_KILLER_BUNNY, rabbit.getRabbitType());
     }
 
+    public static void jumpingIsIndependentOfInput() {
+        Player alice = player("Alice");
+        var keys = alice.getCurrentInput();
+        Cow cow = world().spawn(place(), Cow.class);
+        for (LivingEntity who : List.<LivingEntity>of(alice, cow)) {
+            var before = who.getVelocity();
+            who.setJumping(true);
+            holds(who.isJumping(), "jumping");
+            same(before, who.getVelocity());
+            who.setJumping(false);
+            holds(!who.isJumping(), "stopped jumping");
+        }
+        same(keys, alice.getCurrentInput());
+        cow.remove();
+    }
+
     public static void effectsAndAttributesCount() {
         LivingEntity cow = world().spawn(place(), Cow.class);
         cow.addPotionEffect(new PotionEffect(PotionEffectType.SPEED, 200, 1, true, false));
