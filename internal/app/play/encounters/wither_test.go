@@ -1254,3 +1254,23 @@ func TestValuesOfTheBarOfAWither(t *testing.T) {
 		see("dying", 1.0/6, 1.0/6)
 	})
 }
+
+// Every bar is looked at in every tick, so a crowd around several withers must not make garbage.
+func TestBarsOfACrowdDoNotAllocate(t *testing.T) {
+	newLab(t, loadPack(t, versions[len(versions)-1]), overworld).run(func(b *lab) {
+		e := b.summon("wither", at(0.5, 70, 0.5), "{NoAI:1b}")
+		b.join("Anna", at(3.5, 64, 0.5))
+		b.pass(5)
+		few := testing.AllocsPerRun(20, func() { b.s.showWithers(b.land) })
+		for i := range 200 {
+			b.join(fmt.Sprint(i), at(3.5, 64, 0.5))
+		}
+		b.pass(5)
+		if n := len(b.land.witherBar(e).viewers); n != 201 {
+			b.t.Fatalf("%d players see the bar", n)
+		}
+		if many := testing.AllocsPerRun(20, func() { b.s.showWithers(b.land) }); many > few {
+			b.t.Errorf("the bar takes %v allocations for one player and %v for 201", few, many)
+		}
+	})
+}

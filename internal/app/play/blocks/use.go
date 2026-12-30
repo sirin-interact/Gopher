@@ -106,6 +106,10 @@ func (l *level) click(at pos, c *Click) result {
 		l.ensureEntity(at, s) // not every generator makes them
 	}
 	if c.By.Spectator() {
+		if useBlock && k.is(portal) && l.b.data.Version.Protocol >= spectatorsTravel {
+			l.b.env.Beings.InPortal(c.By.Body(), l.place(at, s)) // gateways neither rest nor shine because of it
+			return ByBlock
+		}
 		if d := l.peek(at); useBlock && d != nil && d.table == "" {
 			return byBlock(k.use(l, at, s, c))
 		}
