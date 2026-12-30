@@ -4,35 +4,44 @@ import com.destroystokyo.paper.entity.ai.Goal;
 import com.destroystokyo.paper.entity.ai.GoalKey;
 import com.destroystokyo.paper.entity.ai.GoalType;
 import com.destroystokyo.paper.entity.ai.MobGoals;
+import com.destroystokyo.paper.entity.ai.VanillaGoal;
 import gopher.live.Live;
 import gopher.value.nbt.Compound;
+import gopher.value.nbt.Nbt;
+import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.function.Predicate;
 import java.util.logging.Level;
+import org.bukkit.NamespacedKey;
 import org.bukkit.entity.Mob;
 
 /**
  * The goals that plugins give to mobs. They run here, once per tick, and the core keeps the goals of the mob itself off the parts
- * of the body that they use. Those of the core are not listed, but can be taken away.
+ * of the body that they use. Those of the core have names and can be taken away and given back.
  */
 public final class HostMobGoals implements MobGoals {
     private static final GoalType[] LIMBS = {GoalType.MOVE, GoalType.LOOK, GoalType.JUMP, GoalType.TARGET};
     private static final int FREE = Byte.MAX_VALUE;
     /** Ticks between two looks whether a mob still has a will. */
     private static final int LOOKS = 20;
+    /** Times that the failure of a goal is told. */
+    private static final int COMPLAINTS = 3;
 
     private static final class Entry {
         private final int priority;
         private final Goal<Mob> goal;
         private final EnumSet<GoalType> types;
         private boolean runs;
+        private int failures;
 
         Entry(int priority, Goal<Mob> goal) {
             this.priority = priority;
@@ -43,6 +52,75 @@ public final class HostMobGoals implements MobGoals {
         boolean uses(int limb) {
             return types.contains(LIMBS[limb]);
         }
+
+        boolean yields() {
+            return !(goal instanceof PacedGoal paced) || paced.yields();
+        }
+    }
+
+    /** A goal that the core follows for its mob. */
+    private record CoreGoal(HostMob mob, String name, int rank, int limbs) implements VanillaGoal<Mob> {
+        private static Map<String, GoalKey<Mob>> keys;
+
+        @SuppressWarnings("unchecked")
+        private static synchronized Map<String, GoalKey<Mob>> keys() {
+            if (keys == null) {
+                keys = new HashMap<>();
+                for (Field field : VanillaGoal.class.getFields()) {
+                    try {
+                        keys.put(field.getName(), (GoalKey<Mob>) field.get(null));
+                    } catch (IllegalAccessException e) {
+                        throw new IllegalStateException(e);
+                    }
+                }
+            }
+            return keys;
+        }
+
+        private Compound state() {
+            for (Compound wish : wishes(mob)) {
+                if (wish.string("name").equals(name) && wish.integer("rank", 0) == rank) {
+                    return wish;
+                }
+            }
+            return Compound.EMPTY;
+        }
+
+        void take(boolean away) {
+            mob.order("wish", Compound.of("name", name).with("away", Nbt.flag(away)));
+        }
+
+        /** What the game does runs in the core, so nobody can start it here. */
+        @Override
+        public boolean shouldActivate() {
+            return state().flag("runs", false);
+        }
+
+        @Override
+        public GoalKey<Mob> getKey() {
+            GoalKey<Mob> known = keys().get(name.toUpperCase(Locale.ROOT));
+            return known != null ? known : GoalKey.of(Mob.class, NamespacedKey.minecraft(name));
+        }
+
+        @Override
+        public EnumSet<GoalType> getTypes() {
+            EnumSet<GoalType> types = EnumSet.noneOf(GoalType.class);
+            for (int limb = 0; limb < LIMBS.length; limb++) {
+                if ((limbs & 1 << limb) != 0) {
+                    types.add(LIMBS[limb]);
+                }
+            }
+            return types;
+        }
+    }
+
+    private static List<Compound> wishes(HostMob mob) {
+        return mob.field("wishes") instanceof List<?> all ? all.stream().map(Compound.class::cast).toList() : List.of();
+    }
+
+    private static List<CoreGoal> own(HostMob mob, boolean running) {
+        return wishes(mob).stream().filter(wish -> !wish.flag("taken", false) && (!running || wish.flag("runs", false)))
+                .map(wish -> new CoreGoal(mob, wish.string("name"), wish.integer("rank", 0), wish.integer("uses", 0))).toList();
     }
 
     private static final class Mind {
@@ -62,6 +140,10 @@ public final class HostMobGoals implements MobGoals {
     @Override
     @SuppressWarnings("unchecked")
     public <T extends Mob> void addGoal(T mob, int priority, Goal<T> goal) {
+        if ((Goal<?>) goal instanceof CoreGoal own) {
+            own.take(false);
+            return;
+        }
         Mind mind = minds.computeIfAbsent((HostMob) mob, ignored -> new Mind());
         mind.entries.add(new Entry(priority, (Goal<Mob>) goal));
         mind.entries.sort(Comparator.comparingInt(entry -> entry.priority));
@@ -86,12 +168,16 @@ public final class HostMobGoals implements MobGoals {
 
     @Override
     public <T extends Mob> void removeGoal(T mob, Goal<T> goal) {
+        if ((Goal<?>) goal instanceof CoreGoal own) {
+            own.take(true);
+        }
         remove(mob, entry -> entry.goal == goal);
     }
 
     @Override
     public <T extends Mob> void removeGoal(T mob, GoalKey<T> key) {
         remove(mob, entry -> entry.goal.getKey().equals(key));
+        own((HostMob) mob, false).stream().filter(goal -> goal.getKey().equals(key)).forEach(goal -> goal.take(true));
     }
 
     @Override
@@ -109,12 +195,14 @@ public final class HostMobGoals implements MobGoals {
         }
     }
 
-    private <T extends Mob> Collection<Goal<T>> all(T mob, Predicate<Entry> which) {
+    private <T extends Mob> Collection<Goal<T>> all(T mob, boolean running, Predicate<Goal<Mob>> which) {
         Mind mind = minds.get((HostMob) mob);
         List<Goal<T>> goals = new ArrayList<>();
         if (mind != null) {
-            mind.entries.stream().filter(which).forEach(entry -> goals.add(cast(entry.goal)));
+            mind.entries.stream().filter(entry -> !running || entry.runs).map(entry -> entry.goal).filter(which)
+                    .forEach(goal -> goals.add(cast(goal)));
         }
+        own((HostMob) mob, running).stream().filter(which).forEach(goal -> goals.add(cast(goal)));
         return goals;
     }
 
@@ -130,37 +218,37 @@ public final class HostMobGoals implements MobGoals {
 
     @Override
     public <T extends Mob> Collection<Goal<T>> getGoals(T mob, GoalKey<T> key) {
-        return all(mob, entry -> entry.goal.getKey().equals(key));
+        return all(mob, false, goal -> goal.getKey().equals(key));
     }
 
     @Override
     public <T extends Mob> Collection<Goal<T>> getAllGoals(T mob) {
-        return all(mob, entry -> true);
+        return all(mob, false, goal -> true);
     }
 
     @Override
     public <T extends Mob> Collection<Goal<T>> getAllGoals(T mob, GoalType type) {
-        return all(mob, entry -> entry.types.contains(type));
+        return all(mob, false, goal -> goal.getTypes().contains(type));
     }
 
     @Override
     public <T extends Mob> Collection<Goal<T>> getAllGoalsWithout(T mob, GoalType type) {
-        return all(mob, entry -> !entry.types.contains(type));
+        return all(mob, false, goal -> !goal.getTypes().contains(type));
     }
 
     @Override
     public <T extends Mob> Collection<Goal<T>> getRunningGoals(T mob) {
-        return all(mob, entry -> entry.runs);
+        return all(mob, true, goal -> true);
     }
 
     @Override
     public <T extends Mob> Collection<Goal<T>> getRunningGoals(T mob, GoalType type) {
-        return all(mob, entry -> entry.runs && entry.types.contains(type));
+        return all(mob, true, goal -> goal.getTypes().contains(type));
     }
 
     @Override
     public <T extends Mob> Collection<Goal<T>> getRunningGoalsWithout(T mob, GoalType type) {
-        return all(mob, entry -> entry.runs && !entry.types.contains(type));
+        return all(mob, true, goal -> !goal.getTypes().contains(type));
     }
 
     // ---- once per tick ----
@@ -192,7 +280,11 @@ public final class HostMobGoals implements MobGoals {
         }
     }
 
+    /** One that always fails must not fill the log. */
     private static void complain(Entry entry, Throwable e) {
+        if (entry.failures++ >= COMPLAINTS) {
+            return;
+        }
         Live.logger().log(Level.SEVERE, "The goal " + entry.goal.getKey() + " of a plugin failed", e);
     }
 
@@ -213,14 +305,21 @@ public final class HostMobGoals implements MobGoals {
 
     private void think(HostMob mob, Mind mind) {
         List<Entry> entries = List.copyOf(mind.entries);
+        boolean between = (mob.getTicksLived() + mob.getEntityId()) % 2 != 0;
         for (Entry entry : entries) {
-            if (entry.runs && !asks(entry, false)) {
+            if (entry.goal instanceof PacedGoal paced) {
+                paced.prepare(mob);
+                break; // they all share this
+            }
+        }
+        for (Entry entry : entries) {
+            if (entry.runs && !rests(entry, between) && !asks(entry, false)) {
                 stop(entry);
             }
         }
         int[] own = null;
         for (Entry entry : entries) {
-            if (entry.runs || !mind.entries.contains(entry) || !yields(entries, entry) || !asks(entry, true)) {
+            if (entry.runs || rests(entry, between) || !mind.entries.contains(entry) || !yields(entries, entry) || !asks(entry, true)) {
                 continue;
             }
             if (!entry.types.isEmpty() && own == null) {
@@ -239,10 +338,14 @@ public final class HostMobGoals implements MobGoals {
         }
         rule(mob, mind);
         for (Entry entry : entries) {
-            if (entry.runs) {
+            if (entry.runs && (!rests(entry, between) || ((PacedGoal) entry.goal).isRestless())) {
                 run(entry, entry.goal::tick);
             }
         }
+    }
+
+    private static boolean rests(Entry entry, boolean between) {
+        return between && entry.goal instanceof PacedGoal;
     }
 
     private static boolean shares(Entry one, Entry other) {
@@ -251,7 +354,7 @@ public final class HostMobGoals implements MobGoals {
 
     /** Whether all goals that run on the same parts are less important. */
     private static boolean yields(List<Entry> entries, Entry entry) {
-        return entries.stream().noneMatch(other -> other.runs && other.priority <= entry.priority && shares(entry, other));
+        return entries.stream().noneMatch(other -> other.runs && (other.priority <= entry.priority || !other.yields()) && shares(entry, other));
     }
 
     /** The same for the goals of the mob itself. */

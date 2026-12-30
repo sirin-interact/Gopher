@@ -129,7 +129,7 @@ val testPluginJars = testPlugins.map { (name, api) ->
         options.release = if (name == "old" || name == "middle") 8 else 21
     }
     tasks.register<Jar>("${name}PluginJar") {
-        from(sources.output)
+        from(sources.output) { exclude("net/minecraft/**") }
         archiveFileName = "$name.jar"
         destinationDirectory = layout.buildDirectory.dir("testPlugins")
     }
