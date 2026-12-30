@@ -100,6 +100,7 @@ type Player struct {
 	plucked     int32 // ticks until an arrow falls off its body
 	level       int32 // tick of the last sound of a new level
 	shown       status
+	combat      combat
 	data        *nbt.Compound // keys nobody models, saved unchanged
 }
 
@@ -107,6 +108,36 @@ type Player struct {
 type outfit struct {
 	rev  uint64 // of the inventory
 	held int
+}
+
+// combat lasts from the first hit by a being until nothing has hurt the player for a while.
+type combat struct {
+	on          bool
+	since, hurt int32 // ages
+}
+
+const (
+	combatCheck = 20
+	combatPause = 300
+)
+
+func (c *combat) ends(now int32) bool {
+	return c.on && now%combatCheck == 0 && now-c.hurt > combatPause
+}
+
+func (p *Player) beginCombat(by *entity.Entity) {
+	p.combat.hurt = p.Age
+	if !p.combat.on && LivingOf(by) != nil {
+		p.combat.on, p.combat.since = true, p.Age
+		p.send(&out.CombatBegins{})
+	}
+}
+
+func (p *Player) endCombat() {
+	if p.combat.on {
+		p.combat.on = false
+		p.send(&out.CombatEnds{Ticks: p.Age - p.combat.since})
+	}
 }
 
 // Blown is an explosion of its own that has thrown a player up.
@@ -299,6 +330,9 @@ func (s *Entities) tickPlayer(r *room, p *Player) {
 		return
 	}
 	p.dread.turn()
+	if p.combat.ends(e.Age) {
+		p.endCombat()
+	}
 	p.pace, p.went = p.went, geom.Vec3{}
 	p.swung++
 	edit(e, func(b *entity.Body) { b.Vel = geom.Vec3{} })

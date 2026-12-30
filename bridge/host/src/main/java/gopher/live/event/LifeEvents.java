@@ -11,15 +11,19 @@ import gopher.live.Enums;
 import gopher.live.Live;
 import gopher.live.Registries;
 import gopher.live.entity.Entities;
+import gopher.live.trade.Merchants;
 import gopher.live.world.Places;
 import gopher.live.world.Worlds;
 import io.papermc.paper.event.entity.EntityInsideBlockEvent;
 import io.papermc.paper.event.entity.EntityMoveEvent;
 import io.papermc.paper.event.entity.EntityPortalReadyEvent;
 import org.bukkit.Location;
+import org.bukkit.NamespacedKey;
 import org.bukkit.PortalType;
+import org.bukkit.Registry;
 import org.bukkit.World;
 import org.bukkit.block.Block;
+import org.bukkit.entity.AbstractVillager;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.ExperienceOrb;
@@ -28,6 +32,7 @@ import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Pose;
 import org.bukkit.entity.Vehicle;
+import org.bukkit.entity.Villager;
 import org.bukkit.event.entity.ArrowBodyCountChangeEvent;
 import org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason;
 import org.bukkit.event.entity.EntityAirChangeEvent;
@@ -36,9 +41,13 @@ import org.bukkit.event.entity.EntityPortalEnterEvent;
 import org.bukkit.event.entity.EntityPortalExitEvent;
 import org.bukkit.event.entity.EntityPoseChangeEvent;
 import org.bukkit.event.entity.EntityRemoveEvent;
+import org.bukkit.event.entity.VillagerAcquireTradeEvent;
+import org.bukkit.event.entity.VillagerCareerChangeEvent;
+import org.bukkit.event.entity.VillagerReplenishTradeEvent;
 import org.bukkit.event.vehicle.VehicleBlockCollisionEvent;
 import org.bukkit.event.vehicle.VehicleEntityCollisionEvent;
 import org.bukkit.event.vehicle.VehicleUpdateEvent;
+import org.bukkit.inventory.MerchantRecipe;
 import org.bukkit.util.Vector;
 
 /** How beings and things come, move and go. */
@@ -47,6 +56,8 @@ final class LifeEvents {
     private static final PortalType[] PORTALS = {PortalType.NETHER, PortalType.ENDER,
         Enums.named(PortalType.class, "END_GATEWAY", PortalType.CUSTOM)};
     private static final int NO_WORLD = -1;
+    /** The place of an offer that the villager does not have. */
+    private static final int NOT_YET = Integer.MAX_VALUE;
     private static final int AIR = 0;
 
     private LifeEvents() {}
@@ -66,7 +77,34 @@ final class LifeEvents {
         bridge.on(Events.EntityMove.NUMBER, LifeEvents::moved, EntityMoveEvent.class);
         bridge.on(Events.InsideBlock.NUMBER, LifeEvents::crossed, EntityInsideBlockEvent.class);
         bridge.on(Events.OrbMerge.NUMBER, LifeEvents::merged, ExperienceOrbMergeEvent.class);
+        bridge.on(Events.VillagerOffer.NUMBER, LifeEvents::offered, VillagerAcquireTradeEvent.class, VillagerReplenishTradeEvent.class);
+        bridge.on(Events.VillagerJob.NUMBER, LifeEvents::hired, VillagerCareerChangeEvent.class);
         bridge.on(Events.PoseChange.NUMBER, LifeEvents::posed, EntityPoseChangeEvent.class);
+    }
+
+    private static void offered(Events.VillagerOffer e) {
+        AbstractVillager villager = Wire.entity(e.id(), AbstractVillager.class);
+        MerchantRecipe offer = Merchants.offer(e.offer(), e.id(), NOT_YET);
+        MerchantRecipe chosen;
+        if (e.fills()) {
+            VillagerReplenishTradeEvent event = new VillagerReplenishTradeEvent(villager, offer);
+            EventBridge.call(e, event);
+            chosen = event.getRecipe();
+        } else {
+            VillagerAcquireTradeEvent event = new VillagerAcquireTradeEvent(villager, offer);
+            EventBridge.call(e, event);
+            chosen = event.getRecipe();
+        }
+        e.offer(Merchants.written(chosen));
+    }
+
+    private static void hired(Events.VillagerJob e) {
+        Villager.Profession job = Registry.VILLAGER_PROFESSION.get(NamespacedKey.fromString(e.job()));
+        VillagerCareerChangeEvent event = new VillagerCareerChangeEvent(Wire.entity(e.id(), Villager.class), job,
+                VillagerCareerChangeEvent.ChangeReason.EMPLOYED);
+        if (EventBridge.call(e, event)) {
+            e.job(event.getProfession().getKey().toString());
+        }
     }
 
     private static void entered(Events.EntityEnters e) {

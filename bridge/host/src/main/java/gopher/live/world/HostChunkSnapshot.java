@@ -16,7 +16,6 @@ import org.bukkit.block.data.BlockData;
 public abstract class HostChunkSnapshot implements ChunkSnapshot {
     static final String CLASS = "org.bukkit.craftbukkit.CraftChunkSnapshot";
     private static final int WIDTH = 16;
-    private static final int BIOME_CELLS = 64;
 
     private int x;
     private int z;
@@ -167,12 +166,7 @@ public abstract class HostChunkSnapshot implements ChunkSnapshot {
             throw new IllegalStateException("this snapshot was made without biomes");
         }
         char[] section = biomes[y - minY >> 4];
-        int cell = switch (section.length) {
-            case 1 -> 0;
-            case BIOME_CELLS -> (y & 15) >> 2 << 4 | blockZ >> 2 << 2 | blockX >> 2;
-            default -> Sections.index(blockX, y, blockZ);
-        };
-        return Registries.BIOMES.get(section[cell]);
+        return Registries.BIOMES.get(section[Sections.biomeIndex(section, blockX, y, blockZ)]);
     }
 
     @Override

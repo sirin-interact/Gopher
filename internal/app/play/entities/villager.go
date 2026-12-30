@@ -239,7 +239,11 @@ func (s *Entities) stock(e *entity.Entity, x *Villager, from int32) {
 		if err != nil {
 			s.warn(err)
 		}
-		x.Trader.Offers = append(x.Trader.Offers, offers...)
+		for _, o := range offers {
+			if s.env.Listener.Offering(e, &o, false) {
+				x.Trader.Offers = append(x.Trader.Offers, o)
+			}
+		}
 	}
 }
 
@@ -369,11 +373,17 @@ func fillsUp(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 		return
 	}
 	for i := range x.Trader.Offers {
-		o := &x.Trader.Offers[i]
+		o := x.Trader.Offers[i]
 		if o.Demand += o.Uses - (o.MaxUses - o.Uses); s.roomOf(e).set.KindTraders {
 			o.Demand = max(o.Demand, 0)
 		}
+		if used := o.Uses > 0; used && !s.env.Listener.Offering(e, &o, true) {
+			continue
+		}
 		o.Uses = 0
+		if i < len(x.Trader.Offers) {
+			x.Trader.Offers[i] = o
+		}
 	}
 	x.restocks, x.restock = x.restocks+1, now
 	job := s.data.Reg[professions].Key(x.Job)
@@ -414,6 +424,9 @@ func takesJob(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 		return !taken
 	})
 	if taken {
+		return
+	}
+	if !s.env.Listener.Hiring(e, &job) {
 		return
 	}
 	x.site = at

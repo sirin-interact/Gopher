@@ -12,12 +12,15 @@ import java.util.function.Consumer;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
 import org.bukkit.Color;
+import org.bukkit.HeightMap;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Particle;
 import org.bukkit.Sound;
+import org.bukkit.World;
 import org.bukkit.attribute.Attribute;
+import org.bukkit.block.Biome;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
 import org.bukkit.block.Container;
@@ -124,6 +127,65 @@ final class Rummage {
         expect("The block above", Material.AIR, above.getType());
         invoke(level, "levelEvent", null, 2001, position, 1);
         chunks(level, above, position, state);
+        maps(level, chest);
+        ticks(invoke(level, "getServer"));
+        Object settings = invoke("io.papermc.paper.configuration.GlobalConfiguration", "get");
+        expect("Whether a proxy vouches for players", Bukkit.getServerConfig().isProxyOnlineMode(),
+                invoke(settings.getClass().getField("proxies").get(settings), "isProxyOnlineMode"));
+    }
+
+    /** What plugins ask for that draw maps. */
+    private void maps(Object level, Block chest) throws ReflectiveOperationException {
+        World world = chest.getWorld();
+        int x = chest.getX() >> 4;
+        int z = chest.getZ() >> 4;
+        Object kind = Class.forName("net.minecraft.world.level.levelgen.Heightmap$Types").getField("WORLD_SURFACE").get(null);
+        Object chunk = invoke(level, "getChunk", x, z);
+        Object heights = invoke(chunk, "getOrCreateHeightmapUnprimed", kind);
+        for (Block block : List.of(chest, world.getBlockAt(x << 4, 0, z << 4), world.getBlockAt((x << 4) + 15, 0, (z << 4) + 15))) {
+            expect("The free height", world.getHighestBlockYAt(block.getX(), block.getZ(), HeightMap.WORLD_SURFACE) + 1,
+                    invoke(heights, "getFirstAvailable", block.getX() & 15, block.getZ() & 15));
+        }
+        world.setBiome(x << 4, 0, z << 4, Biome.DESERT);
+        world.getBlockAt(x << 4, 0, z << 4).setType(Material.STONE);
+        Object section = ((Object[]) invoke(chunk, "getSections"))[-world.getMinHeight() >> 4];
+        expectText("The biome in the chunk", "desert", invoke(invoke(section, "getBiomes"), "get", 0, 0, 0));
+        expectText("The biome in the level", "desert", invoke(level, "getUncachedNoiseBiome", x << 2, 0, z << 2));
+        Object saved = invoke(invoke("net.minecraft.world.level.chunk.storage.SerializableChunkData", "copyOf", level, chunk), "write");
+        expectText("The chunk in its file", "minecraft:chest", saved);
+        expectText("The chunk in its file", "minecraft:desert", saved);
+        expectText("The chunk in its file", "SkyLight", saved);
+        Object files = invoke(level, "getChunkSource").getClass().getField("chunkMap").get(invoke(level, "getChunkSource"));
+        Object place = invoke(chunk, "getPos");
+        expect("The file", saved, ((java.util.concurrent.CompletableFuture<?>) invoke(files, "read", place)).join() instanceof java.util.Optional<?> file
+                ? file.orElseThrow() : null);
+        expect("The seed", world.getSeed(), invoke(level, "getSeed"));
+        expect("The border", world.getWorldBorder().getSize(), invoke(invoke(level, "getWorldBorder"), "getSize"));
+        Object data = null;
+        for (Field field : level.getClass().getDeclaredFields()) {
+            if (field.getName().equals("serverLevelData") && !field.getType().isInterface()) {
+                field.setAccessible(true);
+                data = field.get(level);
+            }
+        }
+        expect("The spawn", world.getSpawnLocation().getBlockX(), invoke(invoke(invoke(data, "getRespawnData"), "pos"), "getX"));
+        expect("The spawn of the level", world.getSpawnLocation().getBlockZ(),
+                invoke(invoke(invoke(invoke(level, "getLevelData"), "getRespawnData"), "pos"), "getZ"));
+        Object scheduler = invoke(level, "moonrise$getChunkTaskScheduler");
+        Object holder = invoke(scheduler.getClass().getField("chunkHolderManager").get(scheduler), "getChunkHolder", x, z);
+        expect("The chunk of its holder", chunk, invoke(holder, "getChunkIfPresentUnchecked", new Object[] {null}));
+        expect("The place of the data", player.getPersistentDataContainer(),
+                Class.forName(CRAFT + "entity.CraftPlayer").getMethod("getPersistentDataContainer").invoke(player));
+        Object access = SnoopPlugin.field(invoke(level, "getServer"), "storageSource");
+        expect("The folder", world.getWorldFolder().toPath(), invoke(access, "getDimensionPath", invoke(level, "dimension")));
+    }
+
+    private void ticks(Object server) throws ReflectiveOperationException {
+        expect("The number of averages", 3, ((double[]) server.getClass().getField("recentTps").get(server)).length);
+        Object times = server.getClass().getField("tickTimes5s").get(server);
+        Object report = invoke(times, "generateTickReport", null, System.nanoTime(), 50_000_000L);
+        long[] raw = (long[]) invoke(invoke(report, "timePerTickData"), "rawData");
+        expect("The newest tick", Bukkit.getTickTimes()[0], raw[0]);
     }
 
     /** Many plugins read and change whole areas this way, because it is faster on other servers. */

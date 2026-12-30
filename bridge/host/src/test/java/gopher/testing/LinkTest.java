@@ -16,6 +16,7 @@ import java.net.URL;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
@@ -35,6 +36,8 @@ class LinkTest {
     /** Classes with bodies for methods that older versions of the API do not have. */
     private static final String NEWER = "Newer";
 
+    private static final Path CLASSES = HostRun.BUILD.resolve("classes/java/main");
+
     static List<String> versions() {
         return HostRun.versions();
     }
@@ -52,9 +55,14 @@ class LinkTest {
         Set<String> broken = new TreeSet<>();
         try (ApiLoader loader = new ApiLoader(classpath.toArray(URL[]::new), ClassLoader.getPlatformClassLoader())) {
             ClassIndex index = new ClassIndex(loader::classFile);
+            Set<String> own = new HashSet<>(); // the compiler has checked how these use each other
+            for (Path file : hostClasses()) {
+                own.add(CLASSES.relativize(file).toString().replace(File.separatorChar, '/').replaceFirst("\\.class$", ""));
+            }
             for (Path file : hostClasses()) {
                 for (PoolEntry entry : ClassFile.of().parse(Files.readAllBytes(file)).constantPool()) {
-                    if (entry instanceof MemberRefEntry member && !links(index, member)) {
+                    if (entry instanceof MemberRefEntry member && !own.contains(member.owner().asInternalName())
+                            && !links(index, member)) {
                         broken.add(file.getFileName() + ": " + member.owner().asInternalName() + "."
                                 + member.name().stringValue() + member.type().stringValue());
                     }
@@ -66,7 +74,7 @@ class LinkTest {
     }
 
     private static List<Path> hostClasses() throws IOException {
-        try (Stream<Path> files = Files.walk(HostRun.BUILD.resolve("classes/java/main"))) {
+        try (Stream<Path> files = Files.walk(CLASSES)) {
             return files.filter(file -> file.toString().endsWith(".class"))
                     .filter(file -> !file.getFileName().toString().startsWith(NEWER)).toList();
         }
@@ -74,7 +82,7 @@ class LinkTest {
 
     private static boolean links(ClassIndex index, MemberRefEntry member) {
         String owner = member.owner().asInternalName();
-        if (owner.startsWith("[") || owner.startsWith("java/") || owner.startsWith("gopher/")) {
+        if (owner.startsWith("[") || owner.startsWith("java/")) {
             return true;
         }
         ClassInfo info = index.find(owner);
