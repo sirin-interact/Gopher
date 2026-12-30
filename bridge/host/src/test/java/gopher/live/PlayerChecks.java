@@ -10,7 +10,10 @@ import static gopher.value.Check.same;
 
 import com.destroystokyo.paper.profile.PlayerProfile;
 import com.destroystokyo.paper.profile.ProfileProperty;
+import com.mojang.brigadier.StringReader;
+import com.mojang.brigadier.arguments.ArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.tree.CommandNode;
 import com.mojang.brigadier.tree.RootCommandNode;
 import gopher.gen.Events;
@@ -21,6 +24,8 @@ import gopher.synth.Missing;
 import gopher.value.nbt.Compound;
 import gopher.value.nbt.NbtWriter;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
+import io.papermc.paper.command.brigadier.argument.ArgumentTypes;
+import io.papermc.paper.command.brigadier.argument.resolvers.ArgumentResolver;
 import io.papermc.paper.connection.PlayerGameConnection;
 import io.papermc.paper.dialog.Dialog;
 import io.papermc.paper.event.player.PlayerCustomClickEvent;
@@ -62,6 +67,7 @@ import org.bukkit.boss.BarStyle;
 import org.bukkit.command.BlockCommandSender;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.RemoteConsoleCommandSender;
+import org.bukkit.craftbukkit.command.VanillaCommandWrapper;
 import org.bukkit.entity.Cow;
 import org.bukkit.entity.Player;
 import org.bukkit.event.Event;
@@ -109,6 +115,30 @@ final class PlayerChecks {
         holds(heard(since, "Alice <- \u00a7chello") && heard(since, "\u00a7aold colours")
                 && heard(since, "Alice <- \u00a7btwo") && heard(since, "Alice <- \u00a7blines") && heard(since, "Alice <= bar") && heard(since, "big / small 1 2 3")
                 && heard(since, "Alice <- everybody"), "all of it");
+    }
+
+    /** What an argument finds from the point of view of the console, or null when it complains. */
+    private static Object found(ArgumentType<? extends ArgumentResolver<?>> type, String text) {
+        try {
+            return type.parse(new StringReader(text)).resolve(VanillaCommandWrapper.getListener(Bukkit.getConsoleSender()));
+        } catch (CommandSyntaxException e) {
+            return null;
+        }
+    }
+
+    /** Plugins take the first one of a single player, but check lists themselves. */
+    public static void onlySinglePlayersHaveToBeThere() {
+        Player alice = player("Alice");
+        same(List.of(alice), found(ArgumentTypes.player(), "Alice"));
+        same(List.of(alice), found(ArgumentTypes.entity(), "@a[name=Alice,limit=1]"));
+        for (String nobody : List.of("Nobody", "@a[name=Nobody,limit=1]")) {
+            same(null, found(ArgumentTypes.player(), nobody));
+            same(null, found(ArgumentTypes.entity(), nobody));
+            same(List.of(), found(ArgumentTypes.players(), nobody));
+            same(List.of(), found(ArgumentTypes.entities(), nobody));
+        }
+        same(null, found(ArgumentTypes.playerProfiles(), "@a[name=Nobody]"));
+        same(List.of(), Bukkit.selectEntities(Bukkit.getConsoleSender(), "@a[name=Nobody]"));
     }
 
     public static void commandsOfTheCoreNeedTheirPermission() {
