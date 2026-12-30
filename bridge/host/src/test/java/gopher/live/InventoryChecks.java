@@ -9,7 +9,9 @@ import static gopher.value.Check.holds;
 import static gopher.value.Check.same;
 
 import gopher.live.inventory.HostInventory;
+import gopher.live.inventory.Mirrors;
 import gopher.live.recipe.Choices;
+import gopher.value.item.Stacks;
 import gopher.value.nbt.Compound;
 import gopher.value.nbt.Snbt;
 import java.lang.reflect.Field;
@@ -107,6 +109,23 @@ final class InventoryChecks {
         HandlerList.unregisterAll(listener);
         same(List.of(second), clicked);
         alice.closeInventory();
+    }
+
+    public static void mirrorsShareComponentsButNotChanges() {
+        var original = Stacks.unwrap(new ItemStack(Material.DIAMOND_SWORD));
+        original.editMeta(meta -> meta.setUnbreakable(true));
+        var slot = new ArrayList<>(List.of(original));
+        var view = Mirrors.of(original, slot::getFirst, item -> slot.set(0, Stacks.unwrap(item).clone()));
+        holds(view != original && view.isMirror() && !original.isMirror(), "separate views");
+        holds(!original.patch().isEmpty() && original.patch() == view.patch(), "reuse the immutable components");
+        view.editMeta(meta -> meta.setUnbreakable(false));
+        holds(original.getItemMeta().isUnbreakable(), "the original stays unchanged");
+        holds(!slot.getFirst().getItemMeta().isUnbreakable(), "the slot follows the edit");
+        view.clone().setAmount(3);
+        same(1, slot.getFirst().getAmount());
+        slot.set(0, Stacks.unwrap(stones(7)));
+        view.setAmount(2);
+        same(stones(7), slot.getFirst());
     }
 
     /** A stack from a slot changes the slot, but only while the slot still holds it. */
