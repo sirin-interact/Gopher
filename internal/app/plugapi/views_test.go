@@ -16,7 +16,7 @@ func TestFieldsOfTheGame(t *testing.T) {
 		core := r.api.Core()
 		cow := r.spawnCow(r.here(3, 1, 3))
 		for name := range views {
-			if name == "alight" { // everything can be
+			if name == "alight" || name == "synced" { // everything can be, and has some
 				continue
 			}
 			if v, err := core.EntityMeta(cow, name); err != nil || v.(*nbt.Compound).Len() != 0 {

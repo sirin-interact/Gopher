@@ -72,6 +72,31 @@ func (a *API) fallback(e *entity.Entity, s entity.Slot, kind string) any {
 	return nil
 }
 
+func (a *API) shownValue(e *entity.Entity, s entity.Slot, kind string) (v any, known bool) {
+	now := meta[any](e, s)
+	if now == nil {
+		now = a.fallback(e, s, kind)
+	}
+	return a.plain(kind, now)
+}
+
+// syncedView returns all that clients are told, under the names of the fields with those of their classes. What is not set is missing.
+func (a *API) syncedView(e *entity.Entity) any {
+	names := a.data.Enums["EntityDataSerializer"]
+	all := nbt.NewCompound()
+	for i := range a.data.Entities[e.Type].Fields {
+		f := &a.data.Entities[e.Type].Fields[i]
+		if f.Serializer < 0 || int(f.Serializer) >= len(names) {
+			continue
+		}
+		v, known := a.shownValue(e, entity.Slot(f.Index), names[f.Serializer])
+		if none, ok := v.(*nbt.Compound); known && !(ok && none.Len() == 0) {
+			all.Put(f.Class+"."+f.Name, v)
+		}
+	}
+	return all
+}
+
 // EntityMeta returns an empty compound for what the entity does not have.
 func (o ops) EntityMeta(id int32, name string) (any, error) {
 	e, err := o.api.entity(id)
@@ -82,11 +107,7 @@ func (o ops) EntityMeta(id int32, name string) (any, error) {
 		name = savedFuse
 	}
 	if s, kind, ok := o.api.synced(e, name); ok {
-		now := meta[any](e, s)
-		if now == nil {
-			now = o.api.fallback(e, s, kind)
-		}
-		v, known := o.api.plain(kind, now)
+		v, known := o.api.shownValue(e, s, kind)
 		if !known {
 			return nil, fmt.Errorf("%w: field %q", ErrUnsupported, name)
 		}

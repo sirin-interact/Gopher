@@ -272,13 +272,17 @@ final class Rummage {
     private void display(Location at) throws ReflectiveOperationException {
         TextDisplay text = at.getWorld().spawn(at, TextDisplay.class);
         text.text(Component.text("Open me"));
+        text.customName(Component.text("Shop"));
         text.setLineWidth(77);
         text.setTransformation(new Transformation(new Vector3f(1, 2, 3), new Quaternionf(), new Vector3f(4, 4, 4), new Quaternionf()));
         Object data = invoke(invoke(text, "getHandle"), "getEntityData");
         expectText("What clients see of the text", "Open me", invoke(data, "getNonDefaultValues"));
         expectText("The width of the text", "77", invoke(data, "getNonDefaultValues"));
+        expectText("The name of the text", "Shop", invoke(data, "getNonDefaultValues"));
         text.text(Component.text("Closed"));
+        text.customName(null);
         expectText("What clients see later", "Closed", invoke(data, "packAll"));
+        expect("A name that is gone", false, invoke(data, "packAll").toString().contains("Shop"));
         text.remove();
     }
 

@@ -103,17 +103,15 @@ public final class SyncedData {
                 || entity instanceof HostPlayer || entity.isGone()) {
             return;
         }
+        Compound told = (Compound) entity.field("synced");
         Map<Object, String> names = NAMES.get(official.getClass());
         for (Object item : (Object[]) get(data, "itemsById")) {
             Object accessor = get(item, "accessor");
             UnaryOperator<Object> form = FORMS.get(get(accessor, "serializer"));
             String name = names.get(get(accessor, "id"));
-            if (form == null || name == null || (boolean) get(item, "dirty")) {
-                continue;
-            }
-            Object value = entity.field(name);
-            if (!(value instanceof Compound none && none.isEmpty())) {
-                set(item, "value", form.apply(value));
+            if (form != null && name != null && !(boolean) get(item, "dirty")) {
+                Object value = told.get(name);
+                set(item, "value", value == null ? get(item, "initialValue") : form.apply(value));
             }
         }
     }
