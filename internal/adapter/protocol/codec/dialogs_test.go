@@ -16,7 +16,6 @@ var goodDialogs = []string{
 	`{type:'notice',title:'t',body:[]}`,
 	`{type:'notice',title:'t',body:{type:'plain_message',contents:'c'}}`,
 	`{type:'notice',title:'t',body:{type:'item',item:{id:'stone'}}}`,
-	`{type:'notice',title:'t',body:{type:'item',item:'stone'}}`,
 	`{type:'notice',title:'t',body:{type:'item',item:{id:'stone'},description:'d'}}`,
 	`{type:'notice',title:'t',body:{type:'item',item:{id:'stone'},description:{contents:'d',width:3}}}`,
 	`{type:'notice',title:'t',body:{type:'item',item:{id:'stone'},width:256,height:256}}`,
@@ -63,7 +62,6 @@ var goodDialogs = []string{
 	`{type:'dialog_list',title:'t',dialogs:['server_links','quick_actions']}`,
 	`{type:'dialog_list',title:'t',dialogs:{type:'notice',title:'t'}}`,
 	`{type:'dialog_list',title:'t',dialogs:[{type:'notice',title:'t'},{type:'notice',title:'t'}]}`,
-	`{type:'dialog_list',title:'t',dialogs:['server_links',{type:'notice',title:'t'}]}`,
 }
 
 var badDialogs = []string{
@@ -150,8 +148,15 @@ var badDialogs = []string{
 	`{type:'dialog_list',title:'t',dialogs:['server_links'],button_width:0}`,
 }
 
+// newDialogs are those that clients read only since a protocol.
+var newDialogs = map[string]int32{
+	`{type:'notice',title:'t',body:{type:'item',item:'stone'}}`:                         775,
+	`{type:'dialog_list',title:'t',dialogs:['server_links',{type:'notice',title:'t'}]}`: 777,
+	`{type:'dialog_list',title:'t',dialogs:[{type:'notice',title:'t'},'server_links']}`: 777,
+}
+
 func TestDialogsAreChecked(t *testing.T) {
-	eachRelease(t, func(t *testing.T, _ release, c *Codec) {
+	eachRelease(t, func(t *testing.T, r release, c *Codec) {
 		check := func(list []string, want bool) {
 			for _, text := range list {
 				body, err := nbt.Parse(text)
@@ -170,5 +175,8 @@ func TestDialogsAreChecked(t *testing.T) {
 		}
 		check(goodDialogs, true)
 		check(badDialogs, false)
+		for text, since := range newDialogs {
+			check([]string{text}, r.protocol >= since)
+		}
 	})
 }
