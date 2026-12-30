@@ -25,7 +25,7 @@ const (
 	extractorMemory  = "-Xmx384m"
 	logTailLines     = 12
 	// bundlerRevision changes when writeDatapack starts to produce other bytes from the same input.
-	bundlerRevision = 1
+	bundlerRevision = 2
 )
 
 //go:embed gen/classes

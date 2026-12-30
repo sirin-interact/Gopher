@@ -35,7 +35,7 @@ func (c *Commands) addPace() {
 	stop := func(what string, end func() bool) command.Run {
 		return c.do(func(src *Source, _ *command.Context) (int, error) {
 			if !end() {
-				return 0, command.Fail("commands.tick." + what + ".stop.fail")
+				return c.refused(src, 0, "commands.tick."+what+".stop.fail")
 			}
 			c.report(src, "commands.tick."+what+".stop.success")
 			return 1, nil
@@ -78,7 +78,7 @@ func (c *Commands) step(src *Source, line *command.Context) (int, error) {
 		n = 1
 	}
 	if !c.env.Pace.Step(int(n)) {
-		return 0, command.Fail("commands.tick.step.fail")
+		return c.refused(src, 1, "commands.tick.step.fail")
 	}
 	c.report(src, "commands.tick.step.success", n)
 	return 1, nil

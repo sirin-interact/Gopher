@@ -237,6 +237,16 @@ func (c *Commands) unchanged(key string, args ...any) error {
 	return command.Fail(key, args...)
 }
 
+// refused is the answer of a line that did nothing. Before 26.3 the game told the source, but counted it as done.
+func (c *Commands) refused(src *Source, result int, key string, args ...any) (int, error) {
+	failure := command.Fail(key, args...)
+	if c.env.Data.Version.Protocol >= changedRecipes {
+		return 0, failure
+	}
+	c.fail(src, "", failure)
+	return result, nil
+}
+
 // Has reports whether there is a command of this name, with or without a namespace.
 func (c *Commands) Has(name string) bool {
 	return slices.ContainsFunc(slices.Concat(c.root.Children, c.spaced.Children), func(n *command.Node) bool { return n.Name == name })

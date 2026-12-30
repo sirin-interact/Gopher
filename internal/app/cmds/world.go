@@ -164,12 +164,13 @@ var skyTicks = [...][2]int32{{12000, 168001}, {12000, 12001}, {3600, 12001}}
 
 func (c *Commands) weather(src *Source, line *command.Context, sky Sky) (int, error) {
 	ticks, given := command.Optional[int32](line, "duration")
+	result := int(ticks)
 	if !given {
-		ticks = skyTicks[sky][0] + rand.Int32N(skyTicks[sky][1])
+		ticks, result = skyTicks[sky][0]+rand.Int32N(skyTicks[sky][1]), -1
 	}
 	c.env.Weather.SetWeather(src.Level, sky, ticks)
 	c.report(src, "commands.weather.set."+skies[sky])
-	return int(ticks), nil
+	return result, nil
 }
 
 var difficulties = [...]string{"peaceful", "easy", "normal", "hard"}
@@ -180,6 +181,9 @@ func difficultyName(d uint8) text.Text {
 
 func (c *Commands) difficulty(src *Source, value uint8) (int, error) {
 	if c.env.Difficulty.Difficulty(src.Level) == value {
+		if c.env.Data.Version.Protocol < changedAdvancements { // the word of the command instead of a name
+			return 0, command.Fail("commands.difficulty.failure", difficulties[value])
+		}
 		return 0, command.Fail("commands.difficulty.failure", difficultyName(value))
 	}
 	if c.env.Changes != nil {

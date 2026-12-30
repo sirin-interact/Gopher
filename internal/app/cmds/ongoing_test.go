@@ -235,6 +235,7 @@ func TestSpreadOverNothing(t *testing.T) {
 	g := newGame()
 	g.join("Ann", 0, 0, 40, 0)
 	g.says(t, New(g.env()), "spreadplayers 5 5 1 4 false Ann", "commands.spreadplayers.failed.entities(1, 5.5, 5.5, 0.00)")
+	g.says(t, New(g.env()), "spreadplayers 5.0 0.0 1 4 false Ann", "commands.spreadplayers.failed.entities(1, 5.0, 0.0, 0.00)")
 }
 
 // TestSpreadIntoNewLand: only what counts on the result waits for land with everything else.

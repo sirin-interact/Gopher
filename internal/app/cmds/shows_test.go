@@ -304,7 +304,7 @@ func TestBeings(t *testing.T) {
 	for _, x := range [][2]string{
 		{"tag @e add a", "commands.tag.add.success.multiple(a, 2)"}, {"tag Alice add a", "commands.tag.add.failed"},
 		{"tag Alice list", "commands.tag.list.single.success(Alice, 1, a)"}, {"tag @e list", "commands.tag.list.multiple.success(2, 1, a)"},
-		{"tag Alice remove a", "commands.tag.remove.success.single(a, Alice)"}, {"tag Alice list", "commands.tag.list.single.empty(Alice)"},
+		{"tag Alice remove a", "commands.tag.remove.success.single(a, Alice)"}, {"tag Alice list", "commands.tag.list.multiple.empty(0)"},
 		{"tag Alice remove a", "commands.tag.remove.failed"}, {"random value 5..4", "argument.range.swapped"}, {"random value 5", "commands.random.error.range_too_small"},
 		{"random value 0..", "commands.random.error.range_too_large"}, {"rotate Alice 90 10", "commands.rotate.success(Alice)"},
 		{"damage Alice 3 magic by @e[type=cow,limit=1]", "commands.damage.success(3.0, Alice)"},
@@ -322,12 +322,12 @@ func TestBeings(t *testing.T) {
 		{"attribute Alice max_health modifier value get a:b", "commands.attribute.modifier.value.get.success(a:b, attribute.name.max_health, Alice, 1.0)"},
 		{"attribute Alice max_health modifier remove a:b", "commands.attribute.modifier.remove.success(a:b, attribute.name.max_health, Alice)"},
 		{"attribute Alice max_health modifier remove a:b", "commands.attribute.failed.no_modifier(attribute.name.max_health, Alice, a:b)"},
-		{"clone 1 1 1 2 1 2 1 1 1", "commands.clone.overlap"}, {"clone 1 1 1 2 1 2 5 1 5", "commands.clone.failed"},
-		{"setblock 1 1 1 stone", "commands.setblock.success(1, 1, 1)"}, {"clone 1 1 1 2 1 2 5 1 5", "commands.clone.success(1)"},
+		{"clone 1 1 1 2 1 2 1 1 1", "commands.clone.overlap"}, {"clone 1 1 1 2 1 2 5 1 5", "commands.clone.success(4)"}, {"clone 1 1 1 2 1 2 5 1 5 masked", "commands.clone.failed"},
+		{"setblock 1 1 1 stone", "commands.setblock.success(1, 1, 1)"}, {"clone 1 1 1 2 1 2 5 1 5", "commands.clone.success(4)"}, {"clone 1 1 1 2 1 2 5 1 5 masked", "commands.clone.success(1)"},
 		{"clone 5 1 5 5 1 5 5 2 5 filtered dirt", "commands.clone.failed"}, {"clone 5 1 5 5 1 5 6 1 5 masked move", "commands.clone.success(1)"},
 		{"clone 0 0 0 9 9 9 0 11 0", "commands.clone.toobig(100, 1000)"},
 		{"clone 6 1 5 6 1 5 to the_nether 6 1 5 strict", "commands.clone.success(1)"}, {"clone from the_nether 6 1 5 6 1 5 to overworld 7 1 5 strict masked move", "commands.clone.success(1)"},
-		{"clone from the_nether 6 1 5 6 1 5 8 1 5", "commands.clone.failed"}, {"clone 6 1 5 6 1 5 to a:b 6 1 5", "argument.dimension.invalid(a:b)"},
+		{"clone from the_nether 6 1 5 6 1 5 8 1 5", "commands.clone.success(1)"}, {"clone 6 1 5 6 1 5 to a:b 6 1 5", "argument.dimension.invalid(a:b)"},
 	} {
 		c.Run(src, x[0])
 		said := alice.said()

@@ -46,7 +46,7 @@ func TestPackFromEmptyCache(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{`{"result":"bread"}`, `{"a":"b"}`, "structure/hut.nbt", "trade_set/a.json", `{"amount":2}`} {
+	for _, want := range []string{`{"result":"bread"}`, `{"a":"b"}`, "structure/hut.nbt", "trade_set/a.json", `{"amount":2}`, "version.json", `{"id":"9.9"}`} {
 		if !bytes.Contains(datapack, []byte(want)) {
 			t.Errorf("datapack lacks %q", want)
 		}

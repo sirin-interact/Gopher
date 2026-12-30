@@ -83,12 +83,9 @@ func (c *Commands) clone(src *Source, line *command.Context) (int, error) {
 	if n := uint64(size.X) * uint64(size.Y) * uint64(size.Z); n > uint64(max(limit, 0)) {
 		return 0, command.Fail("commands.clone.toobig", limit, n)
 	}
-	last := geom.BlockPos{X: high.X + shift.X, Y: high.Y + shift.Y, Z: high.Z + shift.Z}
-	if target.Blocks.Column(last.Chunk()) == nil {
+	last := shifted(high, shift)
+	if !chunksLoaded(source, low, high) || !chunksLoaded(target, to, last) {
 		return 0, command.Fail("argument.pos.unloaded")
-	}
-	if !inWorld(target, last) {
-		return 0, command.Fail("argument.pos.outofworld")
 	}
 	filter, _ := command.Optional[*command.BlockTest](line, "filter")
 	type copied struct {
@@ -98,6 +95,7 @@ func (c *Commands) clone(src *Source, line *command.Context) (int, error) {
 		done  bool
 	}
 	var list []copied
+	barrier, counted := c.id("minecraft:block", "minecraft:barrier"), 0
 	for x := low.X; x <= high.X; x++ {
 		for y := low.Y; y <= high.Y; y++ {
 			for z := low.Z; z <= high.Z; z++ {
@@ -111,6 +109,9 @@ func (c *Commands) clone(src *Source, line *command.Context) (int, error) {
 					data = c.env.Blocks.Saved(source, at)
 				}
 				list = append(list, copied{from: at, block: command.Block{State: s, Data: data}})
+				if c.env.Data.States[s].Block != barrier && inWorld(target, shifted(at, shift)) { // barriers are copied, but do not count
+					counted++
+				}
 			}
 		}
 	}
@@ -119,32 +120,26 @@ func (c *Commands) clone(src *Source, line *command.Context) (int, error) {
 			c.env.Blocks.Place(source, x.from, command.Block{State: c.air()}, true)
 		}
 	}
-	n := 0
-	moved := func(p geom.BlockPos) geom.BlockPos {
-		return geom.BlockPos{X: p.X + shift.X, Y: p.Y + shift.Y, Z: p.Z + shift.Z}
-	}
 	for i := range list {
 		x := &list[i]
-		if x.old, x.done = c.place(target, moved(x.from), x.block, placing{strict: true}); x.done {
-			n++
-		}
+		x.old, x.done = c.place(target, shifted(x.from, shift), x.block, placing{strict: true})
 	}
 	for _, x := range list {
 		if line.Has("strict") {
 			break
 		}
 		if x.done {
-			c.env.Blocks.Notify(target, moved(x.from), x.old)
+			c.env.Blocks.Notify(target, shifted(x.from, shift), x.old)
 		}
 		if line.Has("move") {
 			c.env.Blocks.Notify(source, x.from, x.block.State)
 		}
 	}
-	if n == 0 {
+	if counted == 0 {
 		return 0, command.Fail("commands.clone.failed")
 	}
-	c.report(src, "commands.clone.success", n)
-	return n, nil
+	c.report(src, "commands.clone.success", counted)
+	return counted, nil
 }
 
 func abs(v int32) int32 { return max(v, -v) }

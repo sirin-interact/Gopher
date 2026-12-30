@@ -313,6 +313,45 @@ func TestPosition(t *testing.T) {
 	equal(t, "rotation", v.(Rotation).Resolve(geom.Rot{Yaw: 20, Pitch: 30}), geom.Rot{Yaw: 30, Pitch: -5})
 }
 
+// Places with two coordinates go left and forward since 26.4, where only the direction on the ground counts.
+func TestFlatPosition(t *testing.T) {
+	d := testData()
+	south := Origin{Pos: geom.Vec3{X: 10, Y: 20, Z: 30}, Eye: 1}
+	west := south
+	west.Rot = geom.Rot{Yaw: 90, Pitch: 80}
+	for _, x := range []struct {
+		line    string
+		from    Origin
+		want    geom.Vec3
+		failure string // before 26.4
+	}{
+		{"1 2", south, geom.Vec3{X: 1.5, Z: 2.5}, ""}, {"~1 ~", west, geom.Vec3{X: 11, Z: 30}, ""},
+		{"^1 ^2", south, geom.Vec3{X: 11, Z: 32}, "argument.pos.mixed"}, {"^1 ^2", west, geom.Vec3{X: 8, Z: 31}, "argument.pos.mixed"},
+	} {
+		for _, protocol := range []int32{turnedPlaces - 1, turnedPlaces} {
+			d.Version.Protocol = protocol
+			for _, kind := range []Type{Vec2(d), ColumnPos(d)} {
+				v, failure := kind.parse(&Reader{line: x.line}, level(0))
+				if protocol < turnedPlaces && x.failure != "" {
+					equal(t, x.line, failure != nil && failure.Key == x.failure, true)
+					continue
+				}
+				if failure != nil {
+					t.Errorf("%s in %d: %v", x.line, protocol, failure)
+					continue
+				}
+				got, want := v.(Position).Resolve(x.from), x.want
+				if kind == ColumnPos(d) {
+					got.X, got.Z, want.X, want.Z = math.Floor(got.X+1e-9), math.Floor(got.Z+1e-9), math.Floor(want.X), math.Floor(want.Z)
+				}
+				if math.Abs(got.X-want.X)+math.Abs(got.Z-want.Z) > 1e-9 {
+					t.Errorf("%s in %d: got %v, want %v", x.line, protocol, got, want)
+				}
+			}
+		}
+	}
+}
+
 func TestBlocks(t *testing.T) {
 	d := testData()
 	read := func(line string) Block {
