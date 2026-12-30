@@ -253,14 +253,6 @@ func testFightsWithPlugins(t *testing.T, k *kit, witness, jars string) {
 	if h := bob.Health(); h != 20 {
 		t.Errorf("Bob has %v health after a hit that a plugin forbids", h)
 	}
-	r.command("witness war Alice")
-	r.command("witness strength 7")
-	alice.must("hit Bob harder", alice.Attack(alice.sees("minecraft:player").ID))
-	bob.until("as much harm as a plugin wants", func() bool { return bob.Health() <= 14 && bob.Health() >= 12.9 }) // he heals quickly
-	r.command("witness strength 0")
-	r.command("minecraft:effect give Bob minecraft:instant_health 1 3")
-	bob.until("health", func() bool { return bob.Health() == 20 })
-	r.command("witness peace Alice")
 	r.command(fmt.Sprintf("minecraft:summon minecraft:zombie %d %d %d {IsBaby:0b,equipment:{head:{id:\"minecraft:leather_helmet\",count:1}}}", spot.X-3, spot.Y, spot.Z))
 	alice.sees("minecraft:zombie")
 	r.command("witness war Alice")
@@ -270,6 +262,17 @@ func testFightsWithPlugins(t *testing.T, k *kit, witness, jars string) {
 	r.command("witness shoot Alice")
 	r.says("Saw ARROW belong to Alice")
 	bob.until("the hunter", func() bool { return bob.Health() < 20 })
+
+	// It also decides how much a hit costs.
+	r.command("minecraft:kill @e[type=minecraft:zombie]")
+	r.command("minecraft:effect give Bob minecraft:instant_health 1 3")
+	bob.until("health", func() bool { return bob.Health() == 20 })
+	spot = alice.feet()
+	r.command(fmt.Sprintf("minecraft:tp Bob %d %d %d", spot.X+2, spot.Y, spot.Z))
+	alice.seesPlayer(geom.Vec3{X: float64(spot.X) + 2.5, Y: float64(spot.Y), Z: float64(spot.Z) + 0.5})
+	r.command("witness strength 7")
+	alice.must("hit Bob harder", alice.Attack(alice.sees("minecraft:player").ID))
+	bob.until("as much harm as a plugin wants", func() bool { return bob.Health() <= 14 && bob.Health() >= 12.9 }) // he heals quickly
 	(&evening{running: r}).end()
 }
 
