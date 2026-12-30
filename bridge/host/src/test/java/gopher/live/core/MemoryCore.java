@@ -508,13 +508,15 @@ public final class MemoryCore implements Link {
         return () -> goodbye(id, Why.KILLED, gone);
     }
 
-    /** Everything but a player gets another number in another world. */
-    private void renumber(CoreEntity entity) {
+    /** Everything but a player gets another number in another world. The plugins hear of it when the returned action runs. */
+    public Runnable renumberSilently(int id) {
+        moment++;
+        CoreEntity entity = entity(id);
         int old = entity.id;
         entities.remove(old);
         entity.id = ++lastEntity;
         entities.put(entity.id, entity);
-        goodbye(old, Why.WORLD, entity);
+        return () -> goodbye(old, Why.WORLD, entity);
     }
 
     /** Every entity of this type leaves with its chunk and comes back as another one with the same UUID. */
@@ -1352,7 +1354,7 @@ public final class MemoryCore implements Link {
                 out.i32(from);
             });
         } else if (from != entity.at.w()) {
-            renumber(entity);
+            renumberSilently(entity.id).run();
         }
         return true;
     }
