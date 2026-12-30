@@ -455,6 +455,59 @@ func TestFightWithAPodiumOfTwoAges(t *testing.T) {
 	})
 }
 
+// TestFightLeavesThePodiumAlone has a podium that somebody has changed long after the last fight, which stays so however often people come.
+func TestFightLeavesThePodiumAlone(t *testing.T) {
+	eachVersionIn(t, theEnd, func(b *lab) {
+		_, dragon := endBegins(b)
+		endKill(b, dragon)
+		b.pass(1)
+		at := *b.land.fight.portal
+		for _, c := range []struct {
+			what  string
+			built map[geom.BlockPos]string
+		}{
+			{"a bridge over a part of it", map[geom.BlockPos]string{block.Next(at, geom.East): "glass"}},
+			{"no way home at all", func() map[geom.BlockPos]string {
+				all := map[geom.BlockPos]string{}
+				for _, x := range b.s.wayHome(b.land) {
+					all[x.Pos] = "oak_planks"
+				}
+				return all
+			}()},
+		} {
+			b.land.fight.fresh = 0
+			for p, name := range c.built {
+				b.set(p.X, p.Y, p.Z, name)
+			}
+			b.restart()
+			b.pass(100)
+			b.carry(b.people["Anna"], b.in(overworld), geom.Vec3{X: 0.5, Y: 64, Z: 0.5})
+			b.pass(100)
+			b.carry(b.people["Anna"], b.land, geom.Vec3{X: 20.5, Y: 64, Z: 0.5})
+			b.pass(100)
+			if !b.land.fight.settled || !b.land.fight.killed {
+				b.t.Fatalf("%s: %+v", c.what, b.land.fight)
+			}
+			for p, name := range c.built {
+				if got := b.name(p.X, p.Y, p.Z); got != name {
+					b.t.Fatalf("%s: there is %s at %v", c.what, got, p)
+				}
+			}
+		}
+
+		// Servers of 1.21.11 forget that a dragon was on its way, and only its crystals tell why the way home is shut.
+		b.s.raisePodium(b.land, false)
+		for side := geom.North; side <= geom.East; side++ {
+			b.summon("end_crystal", podiumFoot(block.Far(block.Next(at, geom.Up), side, 3)), "")
+		}
+		b.land.fight.fresh = 0
+		b.restart()
+		if b.pass(100); !b.s.podiumOpen(b.land) {
+			b.t.Error("nobody finds the way home")
+		}
+	})
+}
+
 func TestFightFile(t *testing.T) {
 	eachVersionIn(t, theEnd, func(b *lab) {
 		boot := func(text string) *fight {

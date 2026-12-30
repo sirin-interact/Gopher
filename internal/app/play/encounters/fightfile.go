@@ -11,6 +11,7 @@ import (
 const (
 	fightOwedTag  = "Gopher.Podium" // a dragon has died where its podium was not loaded
 	fightEggTag   = "Gopher.Egg"
+	fightFreshTag = "Gopher.Fresh" // ticks
 	respawnOldTag = "IsRespawning" // instead of the stage in the files of older versions, which cannot start with it
 )
 
@@ -25,6 +26,7 @@ func (s *Service) loadFight(l *land, c *nbt.Compound) {
 	f.before, _ = c.Bool("previously_killed")
 	f.owed, _ = c.Bool(fightOwedTag)
 	f.egg, _ = c.Bool(fightEggTag)
+	f.fresh, _ = c.Int32(fightFreshTag)
 	id, _ := c.Get("dragon_uuid")
 	f.dragon, _ = uuidOf(id)
 	f.portal = fightPlace(c, "exit_portal_location")
@@ -101,6 +103,9 @@ func (s *Service) saveFight(l *land) *nbt.Compound {
 	}
 	if c.Delete(fightEggTag); f.egg {
 		c.PutBool(fightEggTag, true)
+	}
+	if c.Delete(fightFreshTag); f.fresh > 0 {
+		c.Put(fightFreshTag, f.fresh)
 	}
 	if c.Has(respawnOldTag) {
 		c.PutBool(respawnOldTag, false)
