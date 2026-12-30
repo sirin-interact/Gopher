@@ -28,7 +28,6 @@ io.papermc.paper.event.entity.EntityConstructEvent
 io.papermc.paper.event.entity.EntityDamageItemEvent
 io.papermc.paper.event.entity.EntityEffectTickEvent
 io.papermc.paper.event.entity.EntityFertilizeEggEvent
-io.papermc.paper.event.entity.EntityIgniteEvent
 io.papermc.paper.event.entity.EntityLandEvent
 io.papermc.paper.event.entity.EntityLungeEvent
 io.papermc.paper.event.entity.EntityPotentSulfurLaunchEvent
