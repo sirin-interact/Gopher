@@ -229,6 +229,13 @@ func (p *Player) Respawn(to Place, keep uint8) {
 	p.viewer.Leave()
 	p.level = to.Level
 	p.s.opt.Game.Move(p.body, to)
+	if p.gone {
+		return // whoever heard of it has kicked the player
+	}
+	if p.level != to.Level { // or has sent it elsewhere before it got here
+		p.viewer.Leave()
+		p.level = to.Level
+	}
 	p.spawn(keep)
 	p.arrive()
 }

@@ -400,11 +400,7 @@ func (s *Entities) perish(e *entity.Entity, l *Living, p *Player, src Source) {
 		s.farewell(e, l)
 	}
 	s.unpacks(e)
-	if s.in(s.rooms[level.Index], e) {
-		s.noise(e, noise.Die)
-	}
-	s.bequeath(e, &d, level, at, mouth)
-	if d.shed != [gearSlots]bool{} && alive(e) {
+	if l = LivingOf(e); d.shed != [gearSlots]bool{} && alive(e) { // before anybody hears of the drops
 		s.dress(e, l, func(slot uint8) item.Stack {
 			if st := l.Gear[slot]; !d.shed[slot] || !item.Equal(st, worn[slot]) { // a plugin may have given it something else
 				return st
@@ -412,6 +408,10 @@ func (s *Entities) perish(e *entity.Entity, l *Living, p *Player, src Source) {
 			return item.Stack{}
 		})
 	}
+	if s.in(s.rooms[level.Index], e) {
+		s.noise(e, noise.Die)
+	}
+	s.bequeath(e, &d, level, at, mouth)
 }
 
 // bequeath leaves the loot and the experience of somebody who has died.

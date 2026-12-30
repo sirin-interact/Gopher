@@ -95,6 +95,7 @@ type Player struct {
 	keepsLevels bool      // when it respawns
 	legacy      Legacy
 	dying       bool
+	returns     bool // to life
 	afterwards  []func()
 	line        line  // of its fishing rod
 	plucked     int32 // ticks until an arrow falls off its body

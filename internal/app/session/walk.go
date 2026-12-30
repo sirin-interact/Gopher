@@ -312,8 +312,9 @@ func (p *Player) Teleport(to Place, cause string) bool {
 		return false
 	}
 	if from := p.level; to.Level != from {
-		p.Respawn(to, KeepAttributes|KeepMetadata)
-		p.s.events.Changed(p, from)
+		if p.Respawn(to, KeepAttributes|KeepMetadata); !p.gone {
+			p.s.events.Changed(p, from)
+		}
 		return true
 	}
 	p.s.opt.Game.Free(p.body)

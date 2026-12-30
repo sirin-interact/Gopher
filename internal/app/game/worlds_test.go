@@ -4,6 +4,8 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
+	"reflect"
 	"runtime"
 	"slices"
 	"strings"
@@ -27,6 +29,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/text"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 	"github.com/sirin-interact/gopher/internal/platform/work"
 )
@@ -744,4 +747,110 @@ func TestNobodyIsHeldByWhatIsFarAway(t *testing.T) {
 			t.Errorf("the cow carries %v, Alice rides %d", cow.Riders, who.body.Vehicle)
 		}
 	})
+}
+
+// TestPluginsSendPlayersAwayAtAnyTime has a plugin that gets in the way of every event about a player who changes the world or comes back to life.
+func TestPluginsSendPlayersAwayAtAnyTime(t *testing.T) {
+	d := newDisk(testData())
+	d.haste = 20
+	worlds := &atlas{Levels: &d.levels, d: d, worlds: map[key.Key]*port.StoredWorld{}, open: map[key.Key]bool{}}
+	h := &host{own: "greet"}
+	r := startWithHost(t, d, h, func(o *Options) { o.Levels = worlds })
+	r.neverSleeps()
+	a := r.join("Alice")
+	who := a.person()
+	one := plugapi.Loc{W: int32(r.create(arena(stoneFloor)).Index), X: 8, Y: 11, Z: 8}
+	other := plugapi.Loc{W: int32(r.create(plugapi.NewWorld{Key: "minecraft:other", Name: "Other", Gen: stoneFloor}).Index), X: 8, Y: 11, Z: 8}
+	home := plugapi.Loc{X: 8, Y: 5, Z: 8}
+	goes := func(to plugapi.Loc) { _, _ = h.core.EntityTeleport(int32(who.body.ID), to, "PLUGIN", 0) }
+	at, fired, last, which, meddle := -1, 0, "", "", func() {}
+	isAbout := func(e event.Event) bool {
+		v := reflect.ValueOf(e).Elem()
+		for _, name := range [...]string{"ID", "P"} {
+			if f := v.FieldByName(name); f.IsValid() && f.Kind() == reflect.Int32 && f.Int() == int64(who.body.ID) {
+				return true
+			}
+		}
+		x, ok := e.(*event.EntityEnters)
+		return ok && x.Info.ID == int32(who.body.ID)
+	}
+	for kind := event.Kind(1); kind < 512; kind++ {
+		if slices.Contains([]event.Kind{event.KindClientTick, event.KindInsideBlock, event.KindPlayerMove, event.KindTracking, event.KindGameNoise}, kind) {
+			continue // in every tick
+		}
+		h.On(kind, func(e event.Event) {
+			if at < 0 || !r.server.Engine().OnTick() || !isAbout(e) {
+				return
+			}
+			name := reflect.TypeOf(e).Elem().Name()
+			if name == "PlayerChunk" && last == name {
+				return // there are many
+			}
+			if last = name; fired == at {
+				fired, which = fired+1, name
+				meddle()
+				return
+			}
+			fired++
+		})
+	}
+	ways := map[string]func(){
+		"kicks it": func() { who.session.Kick(text.Plain("away")) }, "kills it": func() { r.entities.Kill(who.body.Entity) }, "sends it home": func() { goes(home) },
+		"sends it elsewhere": func() { goes(other) }, "sends it there": func() { goes(one) }, "brings it back to life": func() { r.respawn(who) },
+	}
+	for scene, does := range map[string]func(){
+		"changes the world": func() { r.do(func() { goes(one) }) },
+		"comes back to life": func() {
+			r.do(func() { r.entities.Kill(who.body.Entity) })
+			_ = a.inbox.Push(in.Respawn{})
+		},
+	} {
+		for way, f := range ways {
+			for i := 0; ; i++ {
+				where := func() string { return fmt.Sprintf("Alice %s, a plugin %s in event %d %s", scene, way, i, which) }
+				r.do(func() { goes(home); at, fired, last, which, meddle = i, 0, "", "", f })
+				does()
+				a.wait(4)
+				var gone, enough bool
+				r.do(func() {
+					enough, at = fired <= i, -1
+					in := 0
+					for l := range r.all() {
+						if l.level.Ents.ByID(who.body.ID) != nil {
+							in++
+						}
+					}
+					if gone = who.session.Gone(); gone != (in == 0) || in > 1 || gone != (r.sessions.ByName("Alice") == nil) {
+						t.Errorf("%s: it is in %d worlds, gone %v", where(), in, gone)
+					}
+					if l := r.entities.Level(who.body.Entity); !gone && l != who.session.Level() {
+						t.Errorf("%s: it is in %s, but its client sees %s", where(), l.Dim.Key, who.session.Level().Dim.Key)
+					}
+				})
+				if t.Failed() {
+					return
+				}
+				if gone {
+					a = r.join("Alice")
+					who = a.person()
+				}
+				r.do(func() { r.respawn(who) })
+				if a.wait(2); !r.lives(who) {
+					t.Fatalf("%s: it stays dead", where())
+				}
+				if enough {
+					break
+				}
+			}
+		}
+	}
+}
+
+// neverSleeps lets one tick follow the other without a pause, with haste.
+func (r *rig) neverSleeps() {
+	go func() {
+		for ; r.Context().Err() == nil; time.Sleep(time.Millisecond) {
+			r.server.Engine().Post(func() {})
+		}
+	}()
 }
