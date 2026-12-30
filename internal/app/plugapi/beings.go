@@ -1,6 +1,8 @@
 package plugapi
 
 import (
+	"slices"
+
 	"github.com/sirin-interact/gopher/internal/app/event"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/tick"
@@ -58,7 +60,11 @@ func (b beings) Hurting(e *entity.Entity, h *entities.Hit) bool {
 	}
 	x := b.hits.take()
 	defer b.hits.give(x)
-	x.ID, x.Cause, x.Type, x.Block, x.Damage = idOf(e), b.causeOf(&h.Source), int32(h.Type), noBlock, float64(h.Amount)
+	layers, living := h.Layers() // in the order of DamageModifier
+	x.ID, x.Cause, x.Type, x.Block, x.Damage = idOf(e), b.causeOf(&h.Source), int32(h.Type), noBlock, layers[entities.LayerBase]
+	if living {
+		x.Parts = slices.Clone(layers[:])
+	}
 	x.Refused, x.Crit = h.Refused, h.Critical
 	x.By, x.Direct = idOf(h.By), idOf(h.Direct)
 	if h.Direct == nil {
@@ -68,10 +74,16 @@ func (b beings) Hurting(e *entity.Entity, h *entities.Hit) bool {
 		x.Block = blockAt(*h.At)
 	}
 	b.bus.Fire(x)
-	if !x.Cancelled {
-		h.Amount, h.Refused = float32(x.Damage), false
+	if x.Cancelled {
+		return false
 	}
-	return !x.Cancelled
+	h.Refused = false
+	if len(x.Parts) == len(layers) && !slices.Equal(x.Parts, layers[:]) {
+		h.SetLayers(entities.Layers(x.Parts))
+	} else if x.Damage != layers[entities.LayerBase] {
+		h.SetBase(float32(x.Damage))
+	}
+	return true
 }
 
 func (b beings) Dying(e *entity.Entity, d *entities.Death) bool {
@@ -141,12 +153,17 @@ func (b beings) FoodChanging(p *entities.Player, level *int32) bool {
 	return !x.Cancelled
 }
 
+var modeCauses = [...]ModeCause{
+	entities.ModeUnexplained: ModeCauseUnknown, entities.ModeByCommand: ModeCauseCommand, entities.ModeByKeys: ModeCauseGamemodeSwitcher,
+	entities.ModeByDefault: ModeCauseDefaultGamemode, entities.ModeByDeath: ModeCauseHardcoreDeath,
+}
+
 func (b beings) ModeChanging(p *entities.Player, to entities.Mode) bool {
 	if !b.bus.Wants(event.KindPlayerGameModeChange) {
 		return true
 	}
-	cause := ModeCauseUnknown
-	if b.byPlugin > 0 {
+	cause := modeCauses[p.ModeWhy]
+	if cause == ModeCauseUnknown && b.byPlugin > 0 {
 		cause = ModeCausePlugin
 	}
 	x := event.PlayerGameModeChange{P: idOf(p.Entity), Mode: uint8(to), Cause: uint8(cause)}

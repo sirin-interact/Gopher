@@ -72,6 +72,16 @@ public final class Region {
         return memory.get(INT, Layout.OFF_SPIN);
     }
 
+    /** The connection can report a new ping even during a callback. */
+    public int latency(int id) {
+        if (id <= 0) {
+            return -1;
+        }
+        long offset = Layout.OFF_LATENCIES + (id % Layout.LATENCY_SLOTS) * Long.BYTES;
+        long row = (long) LONGS.getVolatile(memory, offset);
+        return (int) (row >>> 32) == id ? (int) row : -1;
+    }
+
     /** Tells the core whether anybody listens to an event. Any thread. */
     public void wanted(int event, boolean wanted) {
         long word = Layout.OFF_WANTED + (event >> 5) * 4L;

@@ -279,6 +279,16 @@ func integers[T integer](t *table, name string) []T {
 	return convert[T](t, name, t.find(name, false, integerKinds...))
 }
 
+// bytesOf borrows a byte column only while building the state table.
+// Wider encodings still need the usual range checks.
+func (t *table) bytesOf(name string) []byte {
+	c := t.find(name, false, integerKinds...)
+	if c.kind == kindU8 {
+		return c.data
+	}
+	return convert[byte](t, name, c)
+}
+
 func (t *table) bools(name string) []bool {
 	c := t.find(name, false, integerKinds...)
 	out := make([]bool, c.count)
@@ -380,13 +390,19 @@ func (t *table) optionalIDs(name string, limit int) []registry.ID {
 
 // rowsOf reads row numbers of another table that has limit rows.
 func (t *table) rowsOf(name string, limit int) []uint16 {
-	ids := t.ids(name, limit)
-	out := make([]uint16, len(ids))
-	for i, id := range ids {
-		if out[i] = uint16(id); registry.ID(out[i]) != id {
+	c := t.find(name, false, integerKinds...)
+	out := make([]uint16, c.count)
+	for i := range out {
+		id := c.integer(i)
+		if id < 0 || id >= int64(limit) {
+			t.pack.problems.addf("%s.%s: value %d refers to entry %d of %d", t.name, name, i, id, limit)
+			break
+		}
+		if id > math.MaxUint16 {
 			t.pack.problems.addf("%s.%s: value %d is %d, which does not fit", t.name, name, i, id)
 			break
 		}
+		out[i] = uint16(id)
 	}
 	return out
 }

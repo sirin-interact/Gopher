@@ -18,7 +18,7 @@ import java.util.function.Consumer;
 final class FakeCore implements AutoCloseable {
     private static final int LOG2 = 16;
     private static final int FRAGMENT = 4096;
-    private static final int DATA = 0x6000;
+    private static final int DATA = Layout.OFF_DATA;
     private static final int CHANNELS = 3;
 
     /** Answers an op of the host by filling in the result. */

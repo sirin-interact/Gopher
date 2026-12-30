@@ -211,6 +211,47 @@ func TestIntegerWidthsMayChange(t *testing.T) {
 	equal(t, "default", d.Blocks[2].Default, registry.State(7))
 }
 
+func TestStateColumnsCheckWiderValues(t *testing.T) {
+	for _, tc := range []struct {
+		column string
+		value  int64
+	}{
+		{"light", 256}, {"heightmaps", -1}, {"collision", -1}, {"collision", 65536},
+	} {
+		p := smallPack()
+		p["state"][tc.column] = repeat(11, tc.value)
+		_, err := parseStatic(p.encode(), nil)
+		wantError(t, err, "state."+tc.column)
+	}
+}
+
+func TestReplacingABundlePath(t *testing.T) {
+	files, err := parseBundle(encodeBundle(map[string]string{"a": "one", "b": "two"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	files.remove("a")
+	files.files["c"] = []byte("three")
+	files.seal()
+	equal(t, "paths", files.list(""), []string{"b", "c"})
+}
+
+func TestTagNames(t *testing.T) {
+	tag, err := parseTag([]byte(`{"values":["stone","#base","x:stone","\u0073tone",{"id":"#optional","required":false}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	equal(t, "tag entries", tag.Values, []tagEntry{
+		{id: "minecraft:stone"}, {id: "minecraft:base", tag: true}, {id: "x:stone"},
+		{id: "minecraft:stone"}, {id: "minecraft:optional", tag: true, optional: true},
+	})
+	for _, doc := range []string{`{"values":[""]}`, `{"values":["#"]}`, `{"values":["broken\q"]}`, `{"values":[7]}`} {
+		if _, err := parseTag([]byte(doc)); err == nil {
+			t.Errorf("accepted %s", doc)
+		}
+	}
+}
+
 func TestMissingPartsAreNamed(t *testing.T) {
 	parse := func(change func(tables)) error {
 		p := smallPack()

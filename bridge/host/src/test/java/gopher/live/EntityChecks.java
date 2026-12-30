@@ -11,6 +11,7 @@ import static gopher.value.Check.same;
 
 import gopher.boot.HostContext;
 import gopher.gen.Loc;
+import gopher.link.TestRegion;
 import gopher.live.entity.EntityKinds;
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
@@ -80,6 +81,22 @@ final class EntityChecks {
 
     private static Location place() {
         return new Location(world(), 10, 64, 10);
+    }
+
+    public static void aPingCanChangeDuringAHandler() {
+        Player alice = player("Alice");
+        int id = alice.getEntityId();
+        try {
+            TestRegion.latency(Live.region(), id, 0);
+            List<Integer> calls = core.record();
+            same(0, alice.getPing());
+            TestRegion.latency(Live.region(), id, 81);
+            same(81, alice.getPing());
+            same(List.of(), calls);
+        } finally {
+            TestRegion.latency(Live.region(), id, -1);
+        }
+        same(25, alice.getPing());
     }
 
     public static void oneObjectStandsForOneEntity() {

@@ -115,6 +115,9 @@ func (s *Entities) exitAs(e *entity.Entity, why entity.Removal, as Exit) {
 	r := s.roomOf(e)
 	s.letGo(r, e)
 	r.ents.Remove(e.ID, why)
+	if l := LivingOf(e); l != nil && why != entity.ChangedWorld {
+		l.fight = nil // or those who hit each other would keep all others in memory
+	}
 	if len(r.tied) > 0 && r.leadOf(e) != nil {
 		if why == entity.Unloaded {
 			r.cutLead(e)

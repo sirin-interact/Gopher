@@ -244,6 +244,7 @@ type Game struct {
 	lands  []*land // by level index
 	spawn  *chunks.Ticket
 	people []*person // in the order they joined
+	keyed  bool      // an operator changes its mode with its keys
 	turn   []*person // buffer
 	quiet  []bool    // by turn, those for whom there is nothing to do at the end of a tick
 
