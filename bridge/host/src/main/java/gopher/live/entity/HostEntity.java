@@ -103,7 +103,8 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
     }
 
     /** The entity only exists in a class of a plugin, which has to be asked until the core knows it. */
-    public final void sketch(UUID uuid, EntityType type, Supplier<EntityInfo> now) {
+    public final void sketch(int id, UUID uuid, EntityType type, Supplier<EntityInfo> now) {
+        this.id = id;
         this.uuid = uuid;
         this.type = type;
         sketch = now;

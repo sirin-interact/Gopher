@@ -21,6 +21,7 @@ import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Properties;
 import java.util.UUID;
 import java.util.WeakHashMap;
@@ -266,7 +267,15 @@ public final class Additions {
                 : create(type("server.players.NameAndId"), player.getUniqueId(), player.getName());
     }
 
-    static Object known(UUID id) {
+    public static Optional<Object> find(Object resolver, String name) {
+        return Optional.ofNullable(known(resolver, name));
+    }
+
+    public static Optional<Object> find(Object resolver, UUID id) {
+        return Optional.ofNullable(known(id));
+    }
+
+    private static Object known(UUID id) {
         OfflinePlayer player = Bukkit.getOfflinePlayer(id);
         return player.getName() == null ? null : create(type("server.players.NameAndId"), id, player.getName());
     }

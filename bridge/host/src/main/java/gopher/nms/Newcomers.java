@@ -98,7 +98,7 @@ public final class Newcomers {
             host.official(official);
             UUID id = (UUID) call(official, "getUUID");
             EntityType type = typeOf(official);
-            host.sketch(id, type, () -> new EntityInfo((int) call(official, "getId"), id, Registries.ENTITIES.of(type),
+            host.sketch((int) call(official, "getId"), id, type, () -> new EntityInfo((int) call(official, "getId"), id, Registries.ENTITIES.of(type),
                     Places.toWire(placeOf(official)), new Vec(0, 0, 0), 0, null));
         }
     }

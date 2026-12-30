@@ -87,6 +87,9 @@ public final class Relinker {
     private static final String OFFICIAL_SERVER = "net/minecraft/server/MinecraftServer";
     private static final String CLOUD_ARGUMENTS = "/bukkit/internal/MinecraftArgumentTypes";
     private static final String CLOUD_LOOKUP = "getClassByKey";
+    /** Classes that are only parents here. Those of plugins extend others in their place, which can do everything. */
+    private static final Set<String> VIEWS = Set.of("CraftEntity", "CraftLivingEntity", "CraftMob", "CraftCreature");
+    private static final String VIEW_PLACE = "org/bukkit/craftbukkit/entity/";
     private static final ClassDesc CD_ENUM = ClassDesc.ofInternalName(ENUM);
     private static final ClassDesc CD_ENUM_MAP = ClassDesc.ofInternalName(ENUM_MAP);
     private static final ClassDesc CD_MATERIAL = ClassDesc.ofInternalName(MATERIAL);
@@ -193,6 +196,15 @@ public final class Relinker {
         }
     }
 
+    public static boolean isView(String type) {
+        return type.startsWith(VIEW_PLACE) && VIEWS.contains(type.substring(VIEW_PLACE.length()));
+    }
+
+    /** The class that plugins extend in place of one that is only a parent here. */
+    public static String wholeView(String type) {
+        return type + "$View";
+    }
+
     /** Cloud, which many plugins carry along for their commands, looks for the argument types of the game there. */
     private boolean findsArguments(String type) {
         return type.endsWith(CLOUD_ARGUMENTS) && !hasInternals;
@@ -247,6 +259,8 @@ public final class Relinker {
                     }));
                 } else if (hasInternals && element instanceof Superclass parent && parent.superclassEntry().asInternalName().equals(URL_LOADER)) {
                     type.withSuperclass(MODULE_LOADER);
+                } else if (hasInternals && element instanceof Superclass parent && isView(parent.superclassEntry().asInternalName())) {
+                    type.withSuperclass(ClassDesc.ofInternalName(wholeView(parent.superclassEntry().asInternalName())));
                 } else {
                     type.with(element);
                 }
@@ -370,7 +384,7 @@ public final class Relinker {
             boolean formerEnums = false;
             boolean enums = false;
             boolean enumSet = false;
-            boolean changed = findsArguments(self);
+            boolean changed = findsArguments(self) || hasInternals && model.superclass().filter(parent -> isView(parent.asInternalName())).isPresent();
             for (PoolEntry entry : model.constantPool()) {
                 if (entry instanceof ClassEntry type) {
                     String name = type.asInternalName();
@@ -768,6 +782,10 @@ public final class Relinker {
         String owner = call.owner().asInternalName();
         String name = call.name().stringValue();
         MethodTypeDesc type = call.typeSymbol();
+        if (hasInternals && call.opcode() == Opcode.INVOKESPECIAL && isView(owner)) {
+            code.invokespecial(ClassDesc.ofInternalName(wholeView(owner)), name, type);
+            return true;
+        }
         if (searches && call.opcode() != Opcode.INVOKESPECIAL
                 && Reflections.replace(owner, name, type.descriptorString())) {
             return lookUp(code, call, self, modern);

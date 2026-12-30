@@ -372,6 +372,7 @@ net.minecraft.world.level.material.FluidState getFluidIfLoaded(net.minecraft.cor
 in net.minecraft.world.level.Level
 class org.spigotmc.SpigotWorldConfig
 byte mobSpawnRange
+int itemDespawnRate
 int viewDistance
 int simulationDistance
 int playerTrackingRange
@@ -522,6 +523,10 @@ boolean generation
 org.bukkit.event.entity.CreatureSpawnEvent$SpawnReason spawnReason
 boolean spawnedViaMobSpawner
 net.minecraft.server.level.ChunkMap$TrackedEntity trackedEntity
+net.minecraft.server.level.ChunkMap$TrackedEntity moonrise$getTrackedEntity()
+void moonrise$setTrackedEntity(net.minecraft.server.level.ChunkMap$TrackedEntity)
+boolean visibleByDefault = true
+boolean lastDamageCancelled
 void push(double, double, double, Entity) = Additions.push
 void remove(net.minecraft.world.entity.Entity$RemovalReason) = Newcomers.remove
 void remove(net.minecraft.world.entity.Entity$RemovalReason, org.bukkit.event.entity.EntityRemoveEvent$Cause) = Newcomers.remove
@@ -825,6 +830,12 @@ void <init>(net.minecraft.core.SectionPos, it.unimi.dsi.fastutil.shorts.Short2Ob
 in net.minecraft.network.protocol.game.ClientboundPlayerInfoUpdatePacket
 static net.minecraft.network.protocol.game.ClientboundPlayerInfoUpdatePacket updateListed(java.util.UUID, boolean) = Additions.listed
 static net.minecraft.network.protocol.game.ClientboundPlayerInfoUpdatePacket createSinglePlayerInitializing(ServerPlayer, boolean) = Additions.beginning
+
+in net.minecraft.server.players.CachedUserNameToIdResolver
+java.util.Optional get(java.lang.String) = Additions.find
+java.util.Optional get(java.util.UUID) = Additions.find
+void add(net.minecraft.server.players.NameAndId)
+void save()
 
 in net.minecraft.server.players.UserNameToIdResolver
 net.minecraft.server.players.NameAndId getIfCached(java.lang.String) = Additions.known
