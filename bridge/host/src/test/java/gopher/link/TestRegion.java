@@ -17,8 +17,16 @@ public final class TestRegion {
     }
 
     public static void latency(Region region, int id, int millis) {
-        long offset = Layout.OFF_LATENCIES + (id % Layout.LATENCY_SLOTS) * Long.BYTES;
-        Region.LONGS.setVolatile(region.memory, offset, millis < 0 ? 0L : (long) id << 32 | millis);
+        playerValue(region, Layout.OFF_LATENCIES, id, millis);
+    }
+
+    public static void playerWorld(Region region, int id, int world) {
+        playerValue(region, Layout.OFF_PLAYER_WORLDS, id, world);
+    }
+
+    private static void playerValue(Region region, int base, int id, int value) {
+        long offset = base + (id % Layout.PLAYER_SLOTS) * Long.BYTES;
+        Region.LONGS.setVolatile(region.memory, offset, value < 0 ? 0L : (long) id << 32 | value);
     }
 
     /** The packets of players when there are none. */

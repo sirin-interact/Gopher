@@ -33,6 +33,7 @@ type species struct {
 	burns    bool // in the sun
 	breeds   bool
 	flutters bool // falls slowly
+	lifeless bool // does nothing by itself, such as a mannequin
 
 	hooks
 }
