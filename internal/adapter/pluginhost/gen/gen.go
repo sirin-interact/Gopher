@@ -11,7 +11,7 @@ import (
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0x7dd421c19582aa3
+const Schema uint64 = 0xc38c196863a4b07d
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -4916,7 +4916,7 @@ func (c Client) Turn() error {
 	return c.T.End(args)
 }
 
-var events = [534]Event{
+var events = [538]Event{
 	1:   {Name: "PlayerJoin", Async: false, write: eventPlayerJoin, read: answerPlayerJoin},
 	2:   {Name: "PlayerQuit", Async: false, write: eventPlayerQuit, read: answerPlayerQuit},
 	3:   {Name: "PlayerInteract", Async: false, write: eventPlayerInteract, read: answerPlayerInteract},
@@ -5177,6 +5177,10 @@ var events = [534]Event{
 	526: {Name: "WardenRage", Async: false, write: eventWardenRage, read: answerWardenRage},
 	527: {Name: "BatSleeps", Async: false, write: eventBatSleeps, read: answerBatSleeps},
 	528: {Name: "StriderShivers", Async: false, write: eventStriderShivers, read: answerStriderShivers},
+	534: {Name: "MobHops", Async: false, write: eventMobHops, read: answerMobHops},
+	535: {Name: "CreeperLit", Async: false, write: eventCreeperLit, read: answerCreeperLit},
+	536: {Name: "TrapSprings", Async: false, write: eventTrapSprings, read: answerTrapSprings},
+	537: {Name: "GolemVisits", Async: false, write: eventGolemVisits, read: answerGolemVisits},
 	529: {Name: "DragonPhase", Async: false, write: eventDragonPhase, read: answerDragonPhase},
 	530: {Name: "RaidCalled", Async: false, write: eventRaidCalled, read: answerRaidCalled},
 	531: {Name: "RaidWave", Async: false, write: eventRaidWave, read: answerRaidWave},
@@ -11362,6 +11366,86 @@ func eventStriderShivers(res *msg.Writer, ev event.Event) bool {
 func answerStriderShivers(args *msg.Reader, ev event.Event) error {
 	ev.(*event.StriderShivers).Cancelled = args.Mask(0x80000000) != 0
 	return args.End()
+}
+
+func eventMobHops(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.MobHops)
+	if !ok {
+		return false
+	}
+	res.I32(e.ID)
+	return true
+}
+
+func answerMobHops(args *msg.Reader, ev event.Event) error {
+	ev.(*event.MobHops).Cancelled = args.Mask(0x80000000) != 0
+	return args.End()
+}
+
+func eventCreeperLit(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.CreeperLit)
+	if !ok {
+		return false
+	}
+	res.I32(e.ID)
+	res.Bool(e.Lit)
+	return true
+}
+
+func answerCreeperLit(args *msg.Reader, ev event.Event) error {
+	changed := args.Mask(0x80000001)
+	e := ev.(*event.CreeperLit)
+	next := *e
+	if changed&0x1 != 0 {
+		next.Lit = args.Bool()
+	}
+	err := args.End()
+	if err == nil {
+		*e = next
+	}
+	e.Cancelled = changed>>31 != 0
+	return err
+}
+
+func eventTrapSprings(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.TrapSprings)
+	if !ok {
+		return false
+	}
+	res.I32(e.ID)
+	writeList(res, e.Near, (*msg.Writer).I32)
+	return true
+}
+
+func answerTrapSprings(args *msg.Reader, ev event.Event) error {
+	ev.(*event.TrapSprings).Cancelled = args.Mask(0x80000000) != 0
+	return args.End()
+}
+
+func eventGolemVisits(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.GolemVisits)
+	if !ok {
+		return false
+	}
+	res.I32(e.ID)
+	res.I32(e.W)
+	res.Pos(e.Block)
+	res.Bool(e.Allowed)
+	return true
+}
+
+func answerGolemVisits(args *msg.Reader, ev event.Event) error {
+	changed := args.Mask(0x1)
+	e := ev.(*event.GolemVisits)
+	next := *e
+	if changed&0x1 != 0 {
+		next.Allowed = args.Bool()
+	}
+	err := args.End()
+	if err == nil {
+		*e = next
+	}
+	return err
 }
 
 func eventDragonPhase(res *msg.Writer, ev event.Event) bool {

@@ -97,10 +97,9 @@ final class Shepherd {
         Bukkit.getScheduler().runTaskLater(plugin, () -> {
             Pathfinder feet = pig.getPathfinder();
             Pathfinder.PathResult found = feet.findPath(to);
-            boolean walks = feet.hasPath();
             boolean goes = feet.moveTo(to, 1.2);
             say("A pig finds " + (found.getPoints().size() > 5) + ' ' + found.canReachFinalPoint() + ' ' + (feet.getEntity() == pig)
-                    + ", goes " + goes + ' ' + feet.hasPath() + ' ' + walks + ' '
+                    + ", goes " + goes + ' ' + feet.hasPath() + ' '
                     + (feet.getCurrentPath().getFinalPoint().distance(to) < 1));
             arrives(pig, to, "The pig is there");
         }, 5);

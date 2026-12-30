@@ -94,6 +94,42 @@ func (b beings) Shivering(e *entity.Entity, on bool) bool {
 	return !x.Cancelled
 }
 
+func (b beings) Hopping(e *entity.Entity) bool {
+	x := event.MobHops{ID: idOf(e)}
+	b.bus.Fire(&x)
+	return !x.Cancelled
+}
+
+func (b beings) Kindling(e *entity.Entity) bool {
+	if !b.bus.Wants(event.KindCreeperLit) {
+		return true
+	}
+	x := event.CreeperLit{ID: idOf(e), Lit: true}
+	b.bus.Fire(&x)
+	return !x.Cancelled && x.Lit
+}
+
+func (b beings) Springing(e *entity.Entity, near []*entities.Player) bool {
+	if !b.bus.Wants(event.KindTrapSprings) {
+		return true
+	}
+	x := event.TrapSprings{ID: idOf(e)}
+	for _, p := range near {
+		x.Near = append(x.Near, idOf(p.Entity))
+	}
+	b.bus.Fire(&x)
+	return !x.Cancelled
+}
+
+func (b beings) Visiting(e *entity.Entity, at geom.BlockPos) bool {
+	if !b.bus.Wants(event.KindGolemVisits) {
+		return true
+	}
+	x := event.GolemVisits{ID: idOf(e), W: int32(b.game.Entities.Level(e).Index), Block: at, Allowed: true}
+	b.bus.Fire(&x)
+	return x.Allowed
+}
+
 func (b beings) Phasing(e *entity.Entity, was uint8, now *uint8) bool {
 	if !b.bus.Wants(event.KindDragonPhase) {
 		return true

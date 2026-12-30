@@ -1,5 +1,7 @@
 package ranger;
 
+import com.destroystokyo.paper.event.entity.CreeperIgniteEvent;
+import com.destroystokyo.paper.event.entity.EntityJumpEvent;
 import io.papermc.paper.event.entity.WardenAngerChangeEvent;
 import java.util.HashSet;
 import java.util.List;
@@ -49,7 +51,8 @@ public final class RangerPlugin extends JavaPlugin implements Listener {
             HorseJumpEvent.class, EntityEnterBlockEvent.class, EntitySpellCastEvent.class, PigZombieAngerEvent.class,
             WardenAngerChangeEvent.class, BatToggleSleepEvent.class, StriderTemperatureChangeEvent.class,
             EntityTransformEvent.class, EntityBreedEvent.class, RaidTriggerEvent.class, RaidSpawnWaveEvent.class,
-            RaidStopEvent.class, RaidFinishEvent.class, EnderDragonChangePhaseEvent.class);
+            RaidStopEvent.class, RaidFinishEvent.class, EnderDragonChangePhaseEvent.class, CreeperIgniteEvent.class,
+            EntityJumpEvent.class);
 
     private final Set<String> said = new HashSet<>();
     private final Set<String> refused = new HashSet<>();
@@ -110,6 +113,8 @@ public final class RangerPlugin extends JavaPlugin implements Listener {
             case StriderTemperatureChangeEvent e -> name(e.getEntity()) + ' ' + e.isShivering();
             case EntityTransformEvent e -> name(e.getEntity()) + ' ' + e.getTransformReason() + " into " + name(e.getTransformedEntity());
             case EntityBreedEvent e -> name(e.getEntity()) + " of " + name(e.getMother()) + " by " + name(e.getBreeder());
+            case CreeperIgniteEvent e -> name(e.getEntity()) + ' ' + e.isIgnited();
+            case EntityJumpEvent e -> name(e.getEntity());
             case RaidTriggerEvent e -> name(e.getPlayer()) + ' ' + about(e);
             case RaidSpawnWaveEvent e -> name(e.getPatrolLeader()) + ' ' + (e.getRaiders().size() > 3) + ' '
                     + e.getRaiders().getFirst().getRaid().equals(e.getRaid()) + ' ' + about(e);

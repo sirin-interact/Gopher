@@ -270,6 +270,10 @@ const (
 	KindWardenRage              Kind = 526
 	KindBatSleeps               Kind = 527
 	KindStriderShivers          Kind = 528
+	KindMobHops                 Kind = 534
+	KindCreeperLit              Kind = 535
+	KindTrapSprings             Kind = 536
+	KindGolemVisits             Kind = 537
 	KindDragonPhase             Kind = 529
 	KindRaidCalled              Kind = 530
 	KindRaidWave                Kind = 531
@@ -2963,6 +2967,38 @@ type StriderShivers struct { // event 528
 }
 
 func (*StriderShivers) Kind() Kind { return KindStriderShivers }
+
+type MobHops struct { // event 534
+	Cancel
+	ID int32
+}
+
+func (*MobHops) Kind() Kind { return KindMobHops }
+
+type CreeperLit struct { // event 535
+	Cancel
+	ID  int32
+	Lit bool // mut
+}
+
+func (*CreeperLit) Kind() Kind { return KindCreeperLit }
+
+type TrapSprings struct { // event 536
+	Cancel
+	ID   int32
+	Near []int32
+}
+
+func (*TrapSprings) Kind() Kind { return KindTrapSprings }
+
+type GolemVisits struct { // event 537
+	ID      int32
+	W       int32
+	Block   geom.BlockPos
+	Allowed bool // mut
+}
+
+func (*GolemVisits) Kind() Kind { return KindGolemVisits }
 
 type DragonPhase struct { // event 529
 	Cancel

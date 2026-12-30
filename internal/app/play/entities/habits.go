@@ -26,6 +26,13 @@ type Habits interface {
 	Roosting(e *entity.Entity, on bool) bool
 	// Shivering is asked before a strider gets cold or warm.
 	Shivering(e *entity.Entity, on bool) bool
+	// Hopping is asked before a mob jumps from the ground, when Wants has Hops.
+	Hopping(e *entity.Entity) bool
+	// Kindling is asked before a player lights a creeper, Springing before a skeleton horse springs its trap because of these players.
+	Kindling(e *entity.Entity) bool
+	Springing(e *entity.Entity, near []*Player) bool
+	// Visiting is asked before a copper golem opens a chest.
+	Visiting(e *entity.Entity, at geom.BlockPos) bool
 	// Phasing is asked before a dragon does something else. It may choose another phase.
 	Phasing(e *entity.Entity, was uint8, now *uint8) bool
 }
@@ -38,6 +45,10 @@ func (Quiet) Raging(_, _ *entity.Entity, _ *int32) bool                { return 
 func (Quiet) Fuming(_, _ *entity.Entity, _ int32, _ *int32) bool       { return true }
 func (Quiet) Roosting(*entity.Entity, bool) bool                       { return true }
 func (Quiet) Shivering(*entity.Entity, bool) bool                      { return true }
+func (Quiet) Hopping(*entity.Entity) bool                              { return true }
+func (Quiet) Kindling(*entity.Entity) bool                             { return true }
+func (Quiet) Springing(*entity.Entity, []*Player) bool                 { return true }
+func (Quiet) Visiting(*entity.Entity, geom.BlockPos) bool              { return true }
 func (Quiet) Phasing(*entity.Entity, uint8, *uint8) bool               { return true }
 
 // AskMove is for beings that somebody else moves. It asks whether e may go to where Next is, and may change that.
@@ -45,6 +56,21 @@ func (s *Entities) AskMove(l *tick.Level, e *entity.Entity) {
 	if s.hears&Moves != 0 {
 		s.askMove(l, e)
 	}
+}
+
+// askHop keeps a being on the ground that somebody does not want to jump.
+func (s *Entities) askHop(e *entity.Entity) {
+	m, ok := e.Logic.(*Mob)
+	if !ok || !m.hopped {
+		return
+	}
+	if m.hopped = false; e.Next.Vel.Y <= 0 && e.Next.Pos.Y <= e.Body.Pos.Y || s.env.Listener.Hopping(e) {
+		return
+	}
+	if e.Next.Pos.Y > e.Body.Pos.Y {
+		e.Next.Pos = e.Body.Pos
+	}
+	e.Next.Vel.Y, e.Next.OnGround = min(e.Next.Vel.Y, 0), true
 }
 
 const savedTamed = "Gopher.Tame" // files of the game only know an owner

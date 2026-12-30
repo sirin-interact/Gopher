@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 )
 
@@ -36,6 +37,13 @@ func (r *ranger) Raging(_, _ *entity.Entity, ticks *int32) bool { return r.ask("
 func (r *ranger) Fuming(_, _ *entity.Entity, was int32, now *int32) bool {
 	return r.ask("fume", now, was, " ", *now)
 }
+
+func (r *ranger) Hopping(*entity.Entity) bool  { return r.ask("hop", nil) }
+func (r *ranger) Kindling(*entity.Entity) bool { return r.ask("kindle", nil) }
+func (r *ranger) Springing(_ *entity.Entity, near []*Player) bool {
+	return r.ask("spring", nil, len(near))
+}
+func (r *ranger) Visiting(_ *entity.Entity, at geom.BlockPos) bool { return r.ask("visit", nil, at.X) }
 
 func (r *ranger) hears(t *testing.T, want ...string) {
 	t.Helper()
@@ -199,5 +207,73 @@ func TestOthersDecideAboutLeaps(t *testing.T) {
 		r.refuse = false
 		equal(t, "leaps now", b.Leap(p, 100), true)
 		r.hears(t, "vault1", "vault1")
+	})
+}
+
+func TestOthersKeepMobsOnTheGround(t *testing.T) {
+	r := &ranger{}
+	b := newMeadow(t, func(e *Env) { e.Listener = r })
+	b.join("Anna", 0.5, 64, 8.5)
+	b.blocks.Fill(2, 64, -4, 2, 64, 4, "stone")
+	e, _ := b.put("cow", 0.5, 64, 0.5)
+	b.pass(2)
+	b.Mute(e, 0, true)
+	climbs := func(want bool) {
+		t.Helper()
+		b.Teleport(e, Place{Level: b.level, Pos: geom.Vec3{X: 0.5, Y: 64, Z: 0.5}}, "TEST")
+		highest := 0.0
+		for range 30 {
+			b.Send(e, geom.Vec3{X: 5.5, Y: 64, Z: 0.5}, 1, 0)
+			b.pass(1)
+			highest = max(highest, e.Body.Pos.Y)
+		}
+		if highest > 64.1 != want {
+			t.Errorf("it gets up to %v", highest)
+		}
+	}
+	climbs(true)
+	if len(r.asked) != 0 {
+		t.Errorf("asked %v although nobody wants to know", r.asked)
+	}
+	b.Entities.hears = Hops
+	climbs(true)
+	if len(r.asked) == 0 {
+		t.Error("nobody is asked")
+	}
+	r.refuse = true
+	climbs(false)
+}
+
+func TestOthersDecideAboutTraps(t *testing.T) {
+	rangerLabs(t, func(t *testing.T, b *lab, r *ranger) {
+		e, _ := b.put("skeleton_horse", 0.5, 64, 0.5)
+		e.Extra.PutBool(savedTrap, true)
+		b.setTrap(e, b.level)
+		p, _ := b.join("Anna", 5.5, 64, 0.5)
+		p.Mode = Creative
+		r.refuse = true
+		if b.pass(3 * trapEvery); len(b.byClass("Skeleton")) != 0 || len(r.asked) < 2 || r.asked[0] != "spring1" {
+			t.Errorf("a trap that must not spring: asked %v", r.asked)
+		}
+		r.refuse = false
+		if b.pass(2 * trapEvery); len(b.byClass("Skeleton")) != 1+trapOthers {
+			t.Errorf("%d skeletons", len(b.byClass("Skeleton")))
+		}
+	})
+}
+
+func TestOthersKeepGolemsOutOfChests(t *testing.T) {
+	inEveryVersion(t, func(t *testing.T, v string) {
+		b := newGolemField(t, v, &testSky{}, "minecraft:plains")
+		r := &ranger{refuse: true}
+		b.env.Listener = r
+		c := b.testChests()
+		b.chest(c, "copper_chest", 5, 64, 0, b.stack("cobblestone", 40))
+		_, m := b.put("copper_golem", 0.5, 64, 0.5)
+		b.until("it asks", 600, func() bool { return len(r.asked) > 0 })
+		b.pass(copperGolemStays + 5)
+		if len(c.opened) != 0 || m.Gear[MainHand].Count != 0 || r.asked[0] != "visit5" {
+			t.Errorf("it opens %v, asked %v", c.opened, r.asked)
+		}
 	})
 }

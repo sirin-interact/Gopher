@@ -1057,6 +1057,14 @@ event 526 WardenRage main cancel E2 { id entity; target entity; was i32; mut now
 // Bats sleep while they hang.
 event 527 BatSleeps main cancel E2 { id entity; on bool; }
 event 528 StriderShivers main cancel E2 { id entity; on bool; }
+// A mob jumps from the ground.
+event 534 MobHops main cancel E2 { id entity; }
+// A player lights a creeper.
+event 535 CreeperLit main cancel E2 { id entity; mut lit bool; }
+// A skeleton horse brings lightning and skeletons, because these players are close.
+event 536 TrapSprings main cancel E2 { id entity; near list<player>; }
+// A copper golem is about to open a chest.
+event 537 GolemVisits main E2 { id entity; w world; block pos; mut allowed bool; }
 // Phases count as in the game.
 event 529 DragonPhase main cancel E2 { id entity; was u8; mut now u8; }
 

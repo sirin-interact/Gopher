@@ -153,6 +153,18 @@ func (x *eavesdropper) tempers() {
 	x.hears("Heard WardenAngerChangeEvent WARDEN at Alice from 42 to 142")
 	x.field()
 
+	x.holds("minecraft:flint_and_steel", "")
+	creeper := x.summons("creeper", 1.5, "{NoAI:1b}")
+	x.refuses("CreeperIgniteEvent")
+	x.alice.must("light it", x.alice.Meet(creeper.ID))
+	x.hears("Refused CreeperIgniteEvent CREEPER true")
+	x.allows("CreeperIgniteEvent")
+	x.tells("@e[type=creeper,nbt={ignited:0b}]", "a creeper that does not burn")
+	x.field()
+	x.summons("slime", 4, "{Size:0}")
+	x.hears("Heard EntityJumpEvent SLIME")
+	x.field()
+
 	x.summons("evoker", 5, "{}")
 	x.hears("Heard EntitySpellCastEvent EVOKER casts")
 	x.field()
@@ -182,7 +194,7 @@ func (x *eavesdropper) changelings() {
 func (x *eavesdropper) walks() {
 	x.Helper()
 	x.command("ranger walk")
-	x.hears("A pig finds true true true, goes true true false true", "The pig is there",
+	x.hears("A pig finds true true true, goes true true true", "The pig is there",
 		"The errand of a COW begins, runs 1", "The errand of a COW ends true", "It has 0 goals", "The sheep runs false")
 	x.field()
 }

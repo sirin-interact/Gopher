@@ -271,6 +271,10 @@ public final class Events {
             case 526 -> new WardenRage(in);
             case 527 -> new BatSleeps(in);
             case 528 -> new StriderShivers(in);
+            case 534 -> new MobHops(in);
+            case 535 -> new CreeperLit(in);
+            case 536 -> new TrapSprings(in);
+            case 537 -> new GolemVisits(in);
             case 529 -> new DragonPhase(in);
             case 530 -> new RaidCalled(in);
             case 531 -> new RaidWave(in);
@@ -11885,6 +11889,124 @@ public final class Events {
 
         @Override
         void body(Out out) {
+        }
+    }
+
+    public static final class MobHops extends Event {
+        public static final int NUMBER = 534;
+        private final int id;
+
+        MobHops(In in) {
+            super(NUMBER, true);
+            this.id = in.i32();
+        }
+
+        public int id() {
+            return this.id;
+        }
+
+        @Override
+        void body(Out out) {
+        }
+    }
+
+    public static final class CreeperLit extends Event {
+        public static final int NUMBER = 535;
+        private final int id;
+        private boolean lit;
+
+        CreeperLit(In in) {
+            super(NUMBER, true);
+            this.id = in.i32();
+            this.lit = in.bool();
+        }
+
+        public int id() {
+            return this.id;
+        }
+
+        public boolean lit() {
+            return this.lit;
+        }
+
+        public void lit(boolean v) {
+            this.lit = v;
+            changed |= 0x1;
+        }
+
+        @Override
+        void body(Out out) {
+            if ((changed & 0x1) != 0) {
+                out.bool(this.lit);
+            }
+        }
+    }
+
+    public static final class TrapSprings extends Event {
+        public static final int NUMBER = 536;
+        private final int id;
+        private final int[] near;
+
+        TrapSprings(In in) {
+            super(NUMBER, true);
+            this.id = in.i32();
+            this.near = in.ints();
+        }
+
+        public int id() {
+            return this.id;
+        }
+
+        public int[] near() {
+            return this.near;
+        }
+
+        @Override
+        void body(Out out) {
+        }
+    }
+
+    public static final class GolemVisits extends Event {
+        public static final int NUMBER = 537;
+        private final int id;
+        private final int w;
+        private final Pos block;
+        private boolean allowed;
+
+        GolemVisits(In in) {
+            super(NUMBER, false);
+            this.id = in.i32();
+            this.w = in.i32();
+            this.block = in.pos();
+            this.allowed = in.bool();
+        }
+
+        public int id() {
+            return this.id;
+        }
+
+        public int w() {
+            return this.w;
+        }
+
+        public Pos block() {
+            return this.block;
+        }
+
+        public boolean allowed() {
+            return this.allowed;
+        }
+
+        public void allowed(boolean v) {
+            this.allowed = v;
+            changed |= 0x1;
+        }
+
+        @Override
+        void body(Out out) {
+            if ((changed & 0x1) != 0) {
+                out.bool(this.allowed);
+            }
         }
     }
 

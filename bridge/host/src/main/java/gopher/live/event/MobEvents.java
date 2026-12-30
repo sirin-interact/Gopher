@@ -1,17 +1,24 @@
 package gopher.live.event;
 
+import com.destroystokyo.paper.event.entity.CreeperIgniteEvent;
+import com.destroystokyo.paper.event.entity.EntityJumpEvent;
+import com.destroystokyo.paper.event.entity.SkeletonHorseTrapEvent;
 import gopher.gen.Events;
+import io.papermc.paper.event.entity.ItemTransportingEntityValidateTargetEvent;
 import io.papermc.paper.event.entity.WardenAngerChangeEvent;
 import java.util.ArrayList;
 import java.util.List;
 import org.bukkit.entity.AbstractHorse;
 import org.bukkit.entity.AnimalTamer;
 import org.bukkit.entity.Bat;
+import org.bukkit.entity.Creeper;
 import org.bukkit.entity.EnderDragon;
 import org.bukkit.entity.Entity;
+import org.bukkit.entity.HumanEntity;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.PigZombie;
 import org.bukkit.entity.Piglin;
+import org.bukkit.entity.SkeletonHorse;
 import org.bukkit.entity.Spellcaster;
 import org.bukkit.entity.Strider;
 import org.bukkit.entity.Warden;
@@ -44,6 +51,10 @@ final class MobEvents {
         bridge.on(Events.BatSleeps.NUMBER, MobEvents::slept, BatToggleSleepEvent.class);
         bridge.on(Events.StriderShivers.NUMBER, MobEvents::shivered, StriderTemperatureChangeEvent.class);
         bridge.on(Events.DragonPhase.NUMBER, MobEvents::turned, EnderDragonChangePhaseEvent.class);
+        bridge.on(Events.MobHops.NUMBER, MobEvents::hopped, EntityJumpEvent.class);
+        bridge.on(Events.CreeperLit.NUMBER, MobEvents::lit, CreeperIgniteEvent.class);
+        bridge.on(Events.TrapSprings.NUMBER, MobEvents::sprung, SkeletonHorseTrapEvent.class);
+        bridge.on(Events.GolemVisits.NUMBER, MobEvents::visited, ItemTransportingEntityValidateTargetEvent.class);
     }
 
     private static void tamed(Events.Tame e) {
@@ -96,6 +107,34 @@ final class MobEvents {
 
     private static void shivered(Events.StriderShivers e) {
         EventBridge.call(e, new StriderTemperatureChangeEvent(Wire.entity(e.id(), Strider.class), e.on()));
+    }
+
+    private static void hopped(Events.MobHops e) {
+        EventBridge.call(e, new EntityJumpEvent(Wire.entity(e.id(), LivingEntity.class)));
+    }
+
+    private static void lit(Events.CreeperLit e) {
+        CreeperIgniteEvent event = new CreeperIgniteEvent(Wire.entity(e.id(), Creeper.class), e.lit());
+        if (EventBridge.call(e, event) && event.isIgnited() != e.lit()) {
+            e.lit(event.isIgnited());
+        }
+    }
+
+    private static void sprung(Events.TrapSprings e) {
+        List<HumanEntity> near = new ArrayList<>();
+        for (int id : e.near()) {
+            near.add(Wire.player(id));
+        }
+        EventBridge.call(e, new SkeletonHorseTrapEvent(Wire.entity(e.id(), SkeletonHorse.class), near));
+    }
+
+    /** Plugins that protect chests also keep golems out of them. */
+    private static void visited(Events.GolemVisits e) {
+        var event = new ItemTransportingEntityValidateTargetEvent(Wire.entity(e.id(), Entity.class), Wire.block(e.w(), e.block()));
+        EventBridge.call(e, event);
+        if (!event.isAllowed()) {
+            e.allowed(false);
+        }
     }
 
     private static void turned(Events.DragonPhase e) {
