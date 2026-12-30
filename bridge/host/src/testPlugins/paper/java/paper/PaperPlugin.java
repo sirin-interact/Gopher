@@ -75,6 +75,11 @@ public final class PaperPlugin extends JavaPlugin implements Listener {
         getLogger().info("CHECK twin=" + twin.getName() + " " + twin.isEnabled() + " " + (getPlugin(PaperPlugin.class) == twin)
                 + " " + (getServer().getPluginManager().getPlugin(getName()) == this));
         getLogger().info("CHECK joined=" + PlainPlugin.shared());
+        try {
+            getLogger().info("CHECK reached=" + Class.forName("patient.PatientPlugin", false, getClass().getClassLoader()).getName());
+        } catch (ClassNotFoundException e) {
+            getLogger().info("CHECK reached=nothing");
+        }
         getLogger().info("CHECK loader=" + getClass().getClassLoader());
         registerCommand("basic", "A basic command", List.of("simple"),
                 (source, arguments) -> source.getSender().sendRichMessage("<green>CHECK basic=" + List.of(arguments)));

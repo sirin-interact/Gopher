@@ -269,6 +269,16 @@ class HostTest {
                 () -> assertEquals(List.of("Alice seed 1", "Alice seed 2"), run.results("core"), run::toString));
     }
 
+    /** SmartSpawner names WorldGuard in its paper-plugin.yml, but not WorldEdit, whose classes it needs to ask WorldGuard anything. */
+    @Test
+    void pluginsSeeWhatTheirDependenciesDependOn() throws IOException {
+        install("plain", "paper", "patient");
+        HostRun run = HostRun.start(versions().getFirst(), folder, "plugins", script().toString());
+        assertAll(
+                () -> assertEquals(0, run.exitCode(), run::toString),
+                () -> assertEquals(List.of("patient.PatientPlugin"), run.checks("reached"), run::toString));
+    }
+
     @Test
     void eventsReachTheirHandlersWithoutAllocating() throws IOException {
         install("plain");

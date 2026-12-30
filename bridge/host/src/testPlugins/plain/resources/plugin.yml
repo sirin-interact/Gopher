@@ -2,7 +2,7 @@ name: PlainPlugin
 version: "1.0"
 main: plain.PlainPlugin
 api-version: "1.21"
-softdepend: [NotInstalled]
+softdepend: [NotInstalled, PatientPlugin]
 commands:
   plain:
     description: Answers with its arguments
