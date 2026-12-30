@@ -38,6 +38,8 @@ import org.bukkit.GameMode;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.DisabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 
 class RelinkerTest {
@@ -213,6 +215,24 @@ class RelinkerTest {
                 Throwable noServer = assertThrows(InvocationTargetException.class, () -> read.invoke(null, (Object) null)).getCause();
                 assertTrue(Arrays.stream(noServer.getStackTrace()).anyMatch(at -> at.getMethodName().equals("handleOf")), noServer::toString);
             }
+        }
+    }
+
+    /** Some plugins delete the jars of their libraries while they still use them. */
+    @Test
+    @DisabledOnOs(value = OS.WINDOWS, disabledReason = "Windows does not delete open files")
+    void partsLoadFromADeletedJar() throws IOException, ClassNotFoundException {
+        Path file = folder.resolve("parts.jar");
+        try (JarOutputStream jar = new JarOutputStream(Files.newOutputStream(file))) {
+            for (String name : List.of("part.First", "part.Second")) {
+                jar.putNextEntry(new ZipEntry(pathOf(name)));
+                jar.write(ClassFile.of().build(ClassDesc.of(name), type -> { }));
+            }
+        }
+        try (URLClassLoader parts = new ModuleLoader(new URL[] {file.toUri().toURL()})) {
+            parts.loadClass("part.First");
+            Files.delete(file);
+            assertEquals("part.Second", parts.loadClass("part.Second").getName());
         }
     }
 
