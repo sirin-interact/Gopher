@@ -106,6 +106,10 @@ CraftLivingEntity getBukkitEntity() = Handles.entityOf
 in net.minecraft.world.entity.Mob
 boolean aware = true
 
+in net.minecraft.world.entity.item.ItemEntity
+boolean canMobPickup = true
+int despawnRate = 6000
+
 in net.minecraft.world.entity.TamableAnimal
 void setInSittingPose(boolean, boolean) = Handles.sitInPose
 

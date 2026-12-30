@@ -31,6 +31,7 @@ import org.bukkit.block.BlockFace;
 import org.bukkit.block.Container;
 import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.EntityType;
+import org.bukkit.entity.Item;
 import org.bukkit.entity.Player;
 import org.bukkit.generator.BlockPopulator;
 import org.bukkit.generator.ChunkGenerator;
@@ -203,6 +204,9 @@ final class Rummage {
         expect("The changed sword", Material.GOLDEN_SWORD, sword.getType());
         expect("The use of the sword", 3, ((org.bukkit.inventory.meta.Damageable) sword.getItemMeta()).getDamage());
 
+        Item apple = chest.getWorld().dropItem(chest.getLocation().add(0, 3, 0), new ItemStack(Material.APPLE));
+        expect("The life of an item", 6000, SnoopPlugin.field(invoke(apple, "getHandle"), "despawnRate"));
+        apple.remove();
         Object handle = invoke(player, "getHandle");
         expect("The time without another hit", 20, handle.getClass().getField("invulnerableDuration").get(handle));
         Object effect = invoke(CRAFT + "potion.CraftPotionUtil", "fromBukkit", new PotionEffect(PotionEffectType.LUCK, 100, 1));
