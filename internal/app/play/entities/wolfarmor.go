@@ -24,14 +24,18 @@ func wolfWears(m *Mob, slot uint8) bool {
 	return slot == BodyArmor && !m.Baby() && petOf(m).owned()
 }
 
-// wolfWards lets the armor take a hit. The hit goes on without damage, so that it still shows and pushes.
+// wolfWards finds out whether the armor takes a hit.
 func wolfWards(s *Entities, _ *entity.Entity, m *Mob, h *Hit) bool {
 	x := m.Nature.(*Wolf)
 	x.kept, x.armed = 0, s.isItem(m.Gear[BodyArmor], wolfArmor) && !s.data.Tagged(damageTypes, "minecraft:bypasses_wolf_armor", h.Type)
-	if x.armed {
+	return false
+}
+
+// wolfArmors lets the armor take a hit. The hit goes on without damage, so that it still shows and pushes.
+func wolfArmors(m *Mob, h *Hit) {
+	if x := m.Nature.(*Wolf); x.armed {
 		x.kept, h.Amount = h.Amount, 0
 	}
-	return false
 }
 
 // wolfArmorTakes wears off the armor by what it has kept from its wolf.
