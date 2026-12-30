@@ -155,7 +155,9 @@ final class PlayerChecks {
         same(Optional.of(Component.text("Queen")), alice.get(Identity.DISPLAY_NAME));
         alice.displayName(null);
         same(TriState.NOT_SET, alice.get(PermissionChecker.POINTER).orElseThrow().value("nobody.knows"));
-        same(Optional.of("CONSOLE"), Bukkit.getConsoleSender().get(Identity.NAME));
+        same(Optional.empty(), Bukkit.getConsoleSender().get(Identity.NAME));
+        same(Optional.of(Component.text("CONSOLE")), Bukkit.getConsoleSender().get(Identity.DISPLAY_NAME));
+        same(Optional.of(world().getName()), world().get(Identity.NAME));
     }
 
     public static void commandsOfTheCoreNeedTheirPermission() {

@@ -939,7 +939,7 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
 
     @Override
     protected Pointers.Builder describe() {
-        return super.describe().withDynamic(Identity.UUID, this::getUniqueId).withDynamic(Identity.DISPLAY_NAME, this::name);
+        return super.describe().withDynamic(Identity.UUID, this::getUniqueId);
     }
 
     @Override

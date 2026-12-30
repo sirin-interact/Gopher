@@ -242,7 +242,8 @@ public abstract class HostPlayer extends HostHuman implements Player {
 
     @Override
     protected Pointers.Builder describe() {
-        return super.describe().withDynamic(Identity.DISPLAY_NAME, this::displayName).withDynamic(Identity.LOCALE, this::locale);
+        return super.describe().withDynamic(Identity.NAME, this::getName).withDynamic(Identity.DISPLAY_NAME, this::displayName)
+                .withDynamic(Identity.LOCALE, this::locale);
     }
 
     @Override

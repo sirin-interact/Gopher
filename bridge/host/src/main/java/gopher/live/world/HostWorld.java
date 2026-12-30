@@ -47,6 +47,8 @@ import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import net.kyori.adventure.audience.Audience;
+import net.kyori.adventure.identity.Identity;
+import net.kyori.adventure.pointer.Pointers;
 import org.bukkit.BlockChangeDelegate;
 import org.bukkit.Bukkit;
 import org.bukkit.Chunk;
@@ -428,6 +430,11 @@ public abstract class HostWorld implements World {
     @Override
     public Collection<Chunk> getForceLoadedChunks() {
         return Arrays.stream(packed("forcedChunks")).<Chunk>mapToObj(this::chunk).toList();
+    }
+
+    @Override
+    public Pointers pointers() {
+        return Pointers.builder().withDynamic(Identity.NAME, this::getName).withDynamic(Identity.UUID, this::getUID).build();
     }
 
     @Override

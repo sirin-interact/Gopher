@@ -38,7 +38,7 @@ public abstract class HostSender implements CommandSender {
     }
 
     protected Pointers.Builder describe() {
-        return Pointers.builder().withDynamic(Identity.NAME, this::getName)
+        return Pointers.builder().withDynamic(Identity.DISPLAY_NAME, this::name)
                 .withStatic(PermissionChecker.POINTER, this::permissionValue);
     }
 
