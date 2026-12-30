@@ -52,14 +52,9 @@ func siteOf(i int) geom.BlockPos {
 }
 
 func (l *ledger) prepare() {
-	l.command(fmt.Sprintf("minecraft:forceload add %d 0 %d 15", siteOf(0).X, siteOf(ledgerSites-1).X))
-	l.says("force loaded")
+	l.arrive()
 	for i := range ledgerSites {
 		p := siteOf(i)
-		for loaded := ""; !strings.HasPrefix(loaded, "Test passed"); time.Sleep(50 * time.Millisecond) {
-			l.command(fmt.Sprintf("minecraft:execute if loaded %d %d %d", p.X, p.Y, p.Z))
-			loaded = l.expect(countAnswer, patience)
-		}
 		l.command(fmt.Sprintf("minecraft:setblock %d %d %d minecraft:barrel", p.X, p.Y, p.Z))
 		l.command(fmt.Sprintf(`minecraft:summon minecraft:armor_stand %d %d %d {NoGravity:1b,Invulnerable:1b,Tags:["ledger%d"]}`, p.X, p.Y+2, p.Z+2, i))
 	}
@@ -69,6 +64,19 @@ func (l *ledger) prepare() {
 	}
 	l.command("minecraft:scoreboard objectives add ledger dummy")
 	l.says("Created new objective")
+}
+
+// arrive waits for the land of all places. After a start only that around the spawn is there, and a crash may have taken the order for the rest.
+func (l *ledger) arrive() {
+	l.Helper()
+	l.command(fmt.Sprintf("minecraft:forceload add %d 0 %d 15", siteOf(0).X, siteOf(ledgerSites-1).X))
+	for i := range ledgerSites {
+		p := siteOf(i)
+		for loaded := ""; !strings.HasPrefix(loaded, "Test passed"); time.Sleep(50 * time.Millisecond) {
+			l.command(fmt.Sprintf("minecraft:execute if loaded %d %d %d", p.X, p.Y, p.Z))
+			loaded = l.expect(countAnswer, patience)
+		}
+	}
 }
 
 func dataOf(n int) string {
@@ -115,6 +123,7 @@ var ledgerAnswer = regexp.MustCompile(`has the following (?:block|entity) data: 
 // check wants the last saved numbers or newer ones.
 func (l *ledger) check() {
 	l.Helper()
+	l.arrive()
 	const path = `components."minecraft:custom_data".n`
 	for what, safe := range l.safe {
 		kind, number, _ := strings.Cut(what, " ")
