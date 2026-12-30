@@ -289,6 +289,51 @@ func TestLootBehindALock(t *testing.T) {
 	})
 }
 
+// TestComponentsOfBeings asks for what clouds and named beings have besides their looks.
+func TestComponentsOfBeings(t *testing.T) {
+	eachRealVersion(t, func(t *testing.T, r *rig, _ *host) {
+		r.must(`summon area_effect_cloud 0 80 0 {potion_contents:{potion:"minecraft:poison"},Duration:100000}`)
+		r.must(`summon pig 0 80 0 {NoAI:1b,CustomName:"Babe"}`)
+		for _, c := range []struct {
+			kind, wants string
+			fits        bool
+		}{
+			{"area_effect_cloud", `{predicates:{potion_contents:"minecraft:poison"}}`, true},
+			{"area_effect_cloud", `{predicates:{potion_contents:"minecraft:water"}}`, false},
+			{"area_effect_cloud", `{components:{potion_contents:{potion:"minecraft:poison"}}}`, true},
+			{"pig", `{predicates:{potion_contents:"minecraft:poison"}}`, false},
+			{"pig", `{components:{custom_name:"Babe"}}`, true},
+			{"pig", `{components:{custom_name:"Rex"}}`, false},
+		} {
+			got := r.run("execute as @e[type=" + c.kind + `] if predicate {condition:"entity_properties",entity:"this",predicate:` + c.wants + "}")
+			if strings.Contains(got, "Test passed") != c.fits {
+				t.Errorf("%s, %s: %q", c.kind, c.wants, got)
+			}
+		}
+	})
+}
+
+// TestNamesInAnswers has commands call what they work on as players do.
+func TestNamesInAnswers(t *testing.T) {
+	eachRealVersion(t, func(t *testing.T, r *rig, _ *host) {
+		for _, c := range []struct{ line, says string }{
+			{`summon falling_block 0 80 0 {BlockState:{Name:"minecraft:red_sand"},NoGravity:1b}`, "Summoned new Falling Red Sand"},
+			{"kill @e[type=falling_block]", "Killed Falling Red Sand"},
+			{"summon rabbit 0 80 0 {RabbitType:99,NoAI:1b}", "Summoned new The Killer Bunny"},
+			{"kill @e[type=rabbit]", "Killed The Killer Bunny"},
+			{"summon rabbit 0 80 0 {RabbitType:1,NoAI:1b}", "Summoned new Rabbit"},
+			{"data merge entity @e[type=rabbit,limit=1] {RabbitType:99}", "Modified entity data of The Killer Bunny"},
+			{"summon pig 0 80 0 {NoAI:1b}", "Summoned new Pig"},
+			{`data merge entity @e[type=pig,limit=1] {CustomName:"Babe"}`, "Modified entity data of Babe"},
+			{"data remove entity @e[type=pig,limit=1] CustomName", "Modified entity data of Pig"},
+		} {
+			if got := strings.TrimSpace(r.run(c.line)); got != c.says {
+				t.Errorf("/%s: %q instead of %q", c.line, got, c.says)
+			}
+		}
+	})
+}
+
 // TestSummonedBlocks: nobody would see TNT and falling blocks of air, which is what they were without a word about their block.
 func TestSummonedBlocks(t *testing.T) {
 	eachRealVersion(t, func(t *testing.T, r *rig, _ *host) {

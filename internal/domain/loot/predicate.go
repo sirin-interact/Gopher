@@ -168,7 +168,16 @@ func (p *parser) entityTest(n datafile.Node) entityTest {
 		case "predicates":
 			kinds, wanted := v.Fields()
 			for k, kind := range kinds {
-				tests = append(tests, p.variantTest(p.component(kind, wanted[k]), wanted[k]))
+				name := p.component(kind, wanted[k])
+				if name != "minecraft:potion_contents" && !wanted[k].IsObject() {
+					tests = append(tests, p.variantTest(name, wanted[k]))
+					continue
+				}
+				test := p.componentTest(bare(kind), wanted[k])
+				tests = append(tests, func(e Entity) bool {
+					v := e.Component(name)
+					return v != nil && test(item.Stack{}, func(registry.ID) (any, bool) { return v, true })
+				})
 			}
 		case "effects":
 			tests = append(tests, p.effectTests(v)...)

@@ -68,7 +68,7 @@ func (c *Config) missingProperties(old []byte) []byte {
 		b = fmt.Appendf(b, "#Minecraft server properties%s", end)
 	}
 	present := parseProperties(old)
-	known := slices.Clone(c.properties.known)
+	known := withUnsupported(slices.Clone(c.properties.known), unsupported.properties)
 	for _, s := range append(known, silentProperties...) {
 		if slices.Contains(newProperties, s.key) && !atLeast(c.opt.Version, "26.4") {
 			continue

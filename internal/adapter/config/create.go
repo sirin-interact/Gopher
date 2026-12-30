@@ -7,10 +7,9 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-// silentProperties are in the files of the game and mean nothing here.
+// silentProperties are in the files of the game, mean nothing here and pass without a word.
 var silentProperties = []setting{
-	{"debug", false}, {"enable-jmx-monitoring", false}, {"enforce-secure-profile", true}, {"max-tick-time", 60000},
-	{"text-filtering-config", ""}, {"text-filtering-version", 0}, {"use-native-transport", true},
+	{"debug", false}, {"max-tick-time", 60000}, {"use-native-transport", true},
 }
 
 // newProperties came with 26.4.
