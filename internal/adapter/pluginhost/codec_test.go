@@ -60,6 +60,7 @@ var everyEvent = []event.Event{
 	&event.GoesInside{}, &event.SpellCast{}, &event.PiglinRage{}, &event.WardenRage{}, &event.BatSleeps{}, &event.StriderShivers{}, &event.DragonPhase{},
 	&event.MobHops{}, &event.CreeperLit{}, &event.TrapSprings{}, &event.GolemVisits{},
 	&event.RaidCalled{}, &event.RaidWave{}, &event.RaidDecided{}, &event.RaidEnds{}, &event.TakeMade{}, &event.ItemCrafted{}, &event.WindowChoice{}, &event.BeaconChoice{},
+	&event.HopperSearch{}, &event.HopperChoice{}, &event.PlaylistTurn{},
 	&event.FurnaceExtract{}, &event.AnvilWear{}, &event.BundleChoice{}, &event.PlayerInput{}, &event.StatisticGrow{}, &event.PlayerHome{},
 	&event.DeepSleep{}, &event.StopUsing{}, &event.Cooldown{}, &event.ShieldDisable{}, &event.ReadyArrow{}, &event.PlayerThrow{}, &event.PreAttack{},
 	&event.AttackReset{}, &event.ClientOptions{}, &event.BedFail{}, &event.Harvest{}, &event.FlowerPot{}, &event.ShearBlock{}, &event.OrbPause{},
