@@ -45,7 +45,7 @@ public final class TattlerPlugin extends JavaPlugin implements Listener {
             "io.papermc.paper.event.entity.PufferFishStateChangeEvent");
     /** What every event has. */
     private static final Set<String> USUAL = Set.of("getHandlers", "getHandlerList", "getEventName", "getEntityType", "isCancelled",
-            "isAsynchronous", "getClass");
+            "isAsynchronous", "callEvent");
 
     private final Set<String> said = new HashSet<>();
     private final Set<String> refused = new HashSet<>();
