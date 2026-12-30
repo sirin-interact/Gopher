@@ -208,7 +208,8 @@ func (s *Entities) seat(e *entity.Entity, depth int) {
 		}
 		s.enter(rider, s.Level(e))
 		s.seat(rider, depth+1)
-		if !s.seatless(e) { // otherwise the rider stays where it is, so that no animal of a world is lost
+		// Otherwise the rider stays where it is, so that no animal of a world is lost. Whoever has heard of it may have moved it or the vehicle.
+		if rider.Vehicle == 0 && s.rideable(rider, e) {
 			s.mount(rider, e)
 		}
 	}

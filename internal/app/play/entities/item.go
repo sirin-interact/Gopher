@@ -327,6 +327,9 @@ func (s *Entities) mergeItem(l *tick.Level, id entity.ID) {
 		return true
 	})
 	for _, o := range near {
+		if !alive(e) {
+			return
+		}
 		other := o.Logic.(*Item)
 		if !alive(o) || !s.together(it, other) {
 			continue

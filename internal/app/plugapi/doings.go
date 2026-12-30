@@ -44,7 +44,7 @@ func (b beings) Resetting(p *entities.Player, e *entity.Entity, force float32) b
 	if !b.bus.Wants(event.KindAttackReset) {
 		return true
 	}
-	x := event.AttackReset{P: idOf(p.Entity), ID: idOf(e), Force: force}
+	x := event.AttackReset{P: idOf(p.Entity), ID: b.partedOf(e), Force: force}
 	b.bus.Fire(&x)
 	return !x.Cancelled
 }

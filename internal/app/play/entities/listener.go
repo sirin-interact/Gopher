@@ -163,7 +163,8 @@ type Death struct {
 	Health     float64 // of who lives on after all
 	Cry        Cry
 
-	worth int32 // what a catalyst gets out of it, also when no player had a part in it
+	shed  [gearSlots]bool // pieces of equipment that are among the drops
+	worth int32           // what a catalyst gets out of it, also when no player had a part in it
 }
 
 // Legacy is the experience that a player begins its next life with.

@@ -199,7 +199,7 @@ type Entities struct {
 	byName    map[key.Key]*room
 	players   []*Player
 	leaving   []entity.ID    // riders about whom the listener is asked
-	going     []entity.ID    // entities that the listener is told about right now
+	going     []departure    // of whom the listener hears right now
 	hears     Frequent       // events somebody waits for
 	protected *entity.Entity // the last one that the listener let nobody hurt
 	byBody    map[entity.ID]*Player
@@ -374,6 +374,15 @@ func (s *Entities) AddLevel(l *tick.Level) {
 	}
 	s.rooms[l.Index] = r
 	s.byName[l.Dim.Key] = r
+}
+
+// Empty takes everybody but players out of a level whose chunks are gone.
+func (s *Entities) Empty(l *tick.Level) {
+	for _, e := range slices.Collect(s.rooms[l.Index].ents.All()) {
+		if !isPlayer(e) {
+			s.exit(e, entity.Unloaded)
+		}
+	}
 }
 
 // RemoveLevel forgets a level, and who has got into it since its chunks are gone. Players have to leave it before.
