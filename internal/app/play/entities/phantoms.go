@@ -4,6 +4,7 @@ import (
 	"slices"
 
 	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
 
 const (
@@ -14,6 +15,8 @@ const (
 	phantomsLow   = 20    // blocks above the player
 	phantomsHigh  = 34
 	phantomsSide  = 10
+
+	phantomHaunts = "Paper.SpawningEntity" // who has not slept
 )
 
 func (s *Entities) phantomsPause() int32 { return phantomsEvery + s.rand.Int32N(phantomsEvery+1) }
@@ -43,7 +46,16 @@ func (s *Entities) phantomsCome(r *room) {
 			continue
 		}
 		for range 1 + s.rand.Int32N(int32(r.difficulty)+1) {
-			s.Spawn(r.Level, kind, spot, Naturally)
+			if ok, stop := s.env.Listener.Haunting(r.Level, spot, p); ok {
+				if e := s.Spawn(r.Level, kind, spot, Naturally); alive(e) {
+					if e.Extra == nil {
+						e.Extra = nbt.NewCompound()
+					}
+					e.Extra.Put(phantomHaunts, uuidInts(p.UUID))
+				}
+			} else if stop {
+				break
+			}
 		}
 	}
 }

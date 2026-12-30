@@ -244,6 +244,17 @@ func (s *Entities) lunges(p *Player, slot uint8, st item.Stack) {
 		return
 	}
 	r := s.roomOf(p.Entity)
+	if i := slices.IndexFunc(deeds, func(d loot.Deed) bool { return d.Kind == loot.Pushes }); i >= 0 {
+		level := deeds[i].Level
+		if !s.env.Listener.Lunging(p.Entity, &level) {
+			return
+		}
+		for i := range deeds {
+			if d := &deeds[i]; d.Kind == loot.Pushes && d.Level != level {
+				d.Level, d.Amount = level, d.Strength.At(level)
+			}
+		}
+	}
 	for i := range deeds {
 		if !s.in(r, p.Entity) || p.Dead() {
 			return

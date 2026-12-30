@@ -48,12 +48,14 @@ func (t *thought) goatMay() bool {
 func goatRams(rank int8) goal {
 	return goal{rank: rank, uses: walks | looks | jumps, each: true, begin: func(t *thought) bool {
 		x := t.m.Nature.(*Goat)
-		if x.rams > 0 || (t.e.Age+int32(t.e.ID))%goatLooks != 0 || !t.goatMay() {
-			return false
-		}
-		o := t.goatVictim()
-		if o == nil || !t.goatClear(o.Body.Pos) {
-			return false
+		o := t.fair(t.w.room.ents.ByID(x.sent))
+		if x.sent = 0; o == nil {
+			if x.rams > 0 || (t.e.Age+int32(t.e.ID))%goatLooks != 0 || !t.goatMay() {
+				return false
+			}
+			if o = t.goatVictim(); o == nil || !t.goatClear(o.Body.Pos) {
+				return false
+			}
 		}
 		x.victim, x.to, x.phase, x.left = o.ID, o.Body.Pos, goatLowers, goatAims
 		t.halt()

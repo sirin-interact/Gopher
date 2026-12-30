@@ -119,7 +119,12 @@ type Deed struct {
 	Spray  *Spray
 	Boost  *Boost
 	Ends   bool
+
+	Strength *Strength // Amount of a push at other levels, nil for all others
 }
+
+// Strength tells how strong something is at a level.
+type Strength struct{ At func(level int32) float32 }
 
 // Blast is an explosion that an enchantment makes.
 type Blast struct {
@@ -426,9 +431,9 @@ func (p *parser) outcomes(n datafile.Node, a *aftermath) {
 	case "minecraft:explode":
 		p.explode(n, to, add)
 	case "minecraft:apply_impulse":
-		way, scale, strength := readVec(n.Field("direction")), readVec(n.Field("coordinate_scale")), of("magnitude")
+		way, scale, strength := readVec(n.Field("direction")), readVec(n.Field("coordinate_scale")), &Strength{of("magnitude")}
 		add(func(x *Context) Deed {
-			return Deed{Kind: Pushes, To: to, Way: way, Scale: scale, Amount: strength(x.level)}
+			return Deed{Kind: Pushes, To: to, Way: way, Scale: scale, Amount: strength.At(x.level), Level: x.level, Strength: strength}
 		})
 	case "minecraft:apply_exhaustion":
 		points := of("amount")

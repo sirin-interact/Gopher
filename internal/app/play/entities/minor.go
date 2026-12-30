@@ -53,6 +53,9 @@ const (
 	Bumps
 	Drives
 	Hops
+	Ways
+	Bounces
+	Stares
 )
 
 // Exit says why an entity leaves a level, in the words of the plugin API. It is empty when it only goes to another one.

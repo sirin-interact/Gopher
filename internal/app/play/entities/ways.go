@@ -26,7 +26,7 @@ func (s *Entities) scouts(e *entity.Entity) *thought {
 	}
 	w := &s.scout
 	w.enter(s, r)
-	w.now = thought{w: w, e: e, m: m, b: &e.Body}
+	w.now = thought{w: w, e: e, m: m, b: &e.Body, quiet: true}
 	return &w.now
 }
 
@@ -38,7 +38,25 @@ func (s *Entities) Send(e *entity.Entity, to geom.Vec3, pace float64, reach int3
 		return false
 	}
 	t.walk(to, pace, reach)
-	return t.looked && t.walking()
+	return t.looked && t.walking() && s.mayGo(e, t.m, nil, to)
+}
+
+// mayGo asks others whether a being may go the way that it has.
+func (s *Entities) mayGo(e *entity.Entity, m *Mob, after *entity.Entity, to geom.Vec3) bool {
+	m.mind.unsure = false
+	if s.hears&Ways == 0 || s.env.Listener.Routing(e, after, to) && e.Logic == m {
+		return true
+	}
+	s.Stay(e)
+	return false
+}
+
+func asksForWay(s *Entities, e *entity.Entity, m *Mob, d *deed) {
+	var after *entity.Entity
+	if d.n > 0 {
+		after = s.roomOf(e).ents.ByID(d.other)
+	}
+	s.mayGo(e, m, after, d.at)
 }
 
 // Stay ends the way of a being.
@@ -74,7 +92,7 @@ func (s *Entities) Follow(e *entity.Entity, way Way, to geom.Vec3, pace float64)
 	m := &t.m.mind
 	m.way, m.at, m.pace = append(m.way[:0], way.Places...), way.Next, pace
 	m.origin, m.slow, m.goal = t.b.Pos, 0, to
-	return true
+	return s.mayGo(e, t.m, nil, to)
 }
 
 // Hurry changes how fast a being goes the way that it is on.

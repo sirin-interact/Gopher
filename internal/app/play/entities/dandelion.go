@@ -27,11 +27,11 @@ func (s *Entities) staysYoung(c *click) bool {
 		return false
 	}
 	// Babies never court, so the time of the last one is kept there.
-	if c.e.Age < c.m.mind.courting || !s.takeOne(c) {
+	was, _ := c.e.Meta[slot].(bool)
+	if c.e.Age < c.m.mind.courting || !s.env.Listener.Rooting(c.p, c.e, c.st, c.Off, !was) || !s.still(s.roomOf(c.e), c.e, c.m) || !s.takeOne(c) {
 		return true
 	}
 	c.m.mind.courting = c.e.Age + dandelionPause
-	was, _ := c.e.Meta[slot].(bool)
 	c.e.Set(slot, !was)
 	c.e.Extra.PutBool(dandelionLock, !was)
 	s.dandelionRestarts(c.e, c.m)

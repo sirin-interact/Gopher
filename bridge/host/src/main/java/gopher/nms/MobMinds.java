@@ -499,7 +499,7 @@ public final class MobMinds {
     public static boolean rests(Object navigation) {
         Mind mind = owner(navigation);
         return mind == null ? (boolean) call(navigation, Grafts.REPLACED + "isDone")
-                : !(mind.mob.field("walks") instanceof Number walks) || walks.intValue() == 0;
+                : ((Compound) mind.mob.field("walks")).isEmpty();
     }
 
     public static void halt(Object navigation) {

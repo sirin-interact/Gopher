@@ -115,7 +115,7 @@ public final class HostMobGoals implements MobGoals {
     }
 
     private static List<Compound> wishes(HostMob mob) {
-        return mob.field("wishes") instanceof List<?> all ? all.stream().map(Compound.class::cast).toList() : List.of();
+        return ((Compound) mob.field("wishes")).list("list").stream().map(Compound.class::cast).toList();
     }
 
     private static List<CoreGoal> own(HostMob mob, boolean running) {

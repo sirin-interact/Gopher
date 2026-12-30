@@ -59,6 +59,7 @@ var everyEvent = []event.Event{
 	&event.SlotChange{}, &event.TradeDone{}, &event.TradeSelect{}, &event.VillagerOffer{}, &event.VillagerJob{}, &event.Tame{}, &event.Barter{}, &event.MountJump{},
 	&event.GoesInside{}, &event.SpellCast{}, &event.PiglinRage{}, &event.WardenRage{}, &event.BatSleeps{}, &event.StriderShivers{}, &event.DragonPhase{},
 	&event.MobHops{}, &event.CreeperLit{}, &event.TrapSprings{}, &event.GolemVisits{},
+	&event.MobPath{}, &event.Lunge{}, &event.SlimeHops{}, &event.PhantomPlan{}, &event.EndermanDares{}, &event.AgeLock{},
 	&event.RaidCalled{}, &event.RaidWave{}, &event.RaidDecided{}, &event.RaidEnds{}, &event.TakeMade{}, &event.ItemCrafted{}, &event.WindowChoice{}, &event.BeaconChoice{},
 	&event.FurnaceExtract{}, &event.AnvilWear{}, &event.BundleChoice{}, &event.PlayerInput{}, &event.StatisticGrow{}, &event.PlayerHome{},
 	&event.DeepSleep{}, &event.StopUsing{}, &event.Cooldown{}, &event.ShieldDisable{}, &event.ReadyArrow{}, &event.PlayerThrow{}, &event.PreAttack{},

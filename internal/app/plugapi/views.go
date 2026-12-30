@@ -39,14 +39,30 @@ var views = map[string]view{
 		}
 		return wayForm(way)
 	}},
-	"walks": {get: func(a *API, e *entity.Entity) any { return truth(a.game.Entities.Walks(e)) }},
+	"prey": {get: func(a *API, e *entity.Entity) any {
+		o := a.game.Entities.BulletTarget(e)
+		if o == nil {
+			return nil
+		}
+		return nbt.NewCompound().Put("target", idOf(o))
+	}},
+	"walks": {get: func(a *API, e *entity.Entity) any {
+		if !a.game.Entities.Walks(e) {
+			return nil
+		}
+		return nbt.NewCompound().PutBool("now", true)
+	}},
 	"wishes": {get: func(a *API, e *entity.Entity) any {
+		wishes := a.game.Entities.Wishes(e)
+		if len(wishes) == 0 {
+			return nil
+		}
 		list := nbt.NewList(nbt.CompoundKind)
-		for _, w := range a.game.Entities.Wishes(e) {
+		for _, w := range wishes {
 			list.Append(nbt.NewCompound().Put("name", w.Name).Put("rank", int32(w.Rank)).Put("uses", int32(w.Uses)).PutBool("hunts", w.Hunts).
 				PutBool("runs", w.Running).PutBool("taken", w.Taken))
 		}
-		return list
+		return nbt.NewCompound().Put("list", list)
 	}},
 	"ranks": {get: func(a *API, e *entity.Entity) any {
 		r := a.game.Entities.Ranks(e)
@@ -511,6 +527,20 @@ var entityDeeds = map[string]func(a *API, e *entity.Entity, v any) (any, error){
 			a.game.Entities.Gaze(e, to, float32(turn))
 		}
 		return nil, nil
+	},
+	// {target, force} of a shot.
+	"fire": func(a *API, e *entity.Entity, v any) (any, error) {
+		o, err := a.optional(number(v, "target"))
+		force, _ := asked(v).Float64("force")
+		return truth(err == nil && finite(force) && a.game.Entities.Fires(e, o, float32(force))), err
+	},
+	"ram": func(a *API, e *entity.Entity, v any) (any, error) {
+		o, err := a.optional(number(v, theValue))
+		return truth(err == nil && a.game.Entities.Rams(e, o)), err
+	},
+	"aim": func(a *API, e *entity.Entity, v any) (any, error) {
+		o, err := a.optional(number(v, theValue))
+		return truth(err == nil && a.game.Entities.AimBullet(e, o)), err
 	},
 	"hop": func(a *API, e *entity.Entity, _ any) (any, error) { a.game.Entities.Hop(e); return nil, nil },
 	"tug": func(a *API, e *entity.Entity, _ any) (any, error) { return did(a.game.Entities.Tug(e)) },

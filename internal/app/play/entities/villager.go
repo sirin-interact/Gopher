@@ -30,11 +30,12 @@ type Villager struct {
 	restocks int   // today
 	day      int64 // of the last look at its stock
 	restock  int64 // time of the last one
-	site     geom.BlockPos
+	site     Spot  // the block that has made its job, without a dimension when nobody knows
 }
 
 const (
 	noJob, nitwit key.Key = "minecraft:none", "minecraft:nitwit"
+	jobSite               = "minecraft:job_site"
 
 	mostLevels    = 5
 	tradeReach    = 256.0
@@ -83,6 +84,11 @@ func (x *Villager) load(s *Entities, _ *entity.Entity, c *nbt.Compound) {
 	}
 	x.Trader.Level, x.Trader.XP = min(max(number(about, "level", 1), 1), mostLevels), number(c, "Xp", 0)
 	x.restocks, x.day = int(number(c, "RestocksToday", 0)), sometime
+	brain, _ := c.Compound("Brain")
+	memories, _ := brain.Compound("memories")
+	site, _ := memories.Compound(jobSite)
+	at, _ := site.Compound("value")
+	x.site, _ = readSpot(at)
 	saved, _ := c.Compound("Offers")
 	if _, ok := saved.List("Recipes"); ok {
 		x.stocked = true
@@ -122,11 +128,31 @@ func (x *Villager) save(s *Entities, c *nbt.Compound) {
 	about := nbt.NewCompound().Put("type", string(s.data.Reg[villagerTypes].Key(x.Type))).Put("profession", string(s.data.Reg[professions].Key(x.Job))).
 		Put("level", x.Trader.Level)
 	c.Put("VillagerData", about).Put("Xp", x.Trader.XP).Put("RestocksToday", int32(x.restocks))
+	x.saveSite(c)
 	if !x.stocked {
 		c.Delete("Offers")
 		return
 	}
 	c.Put("Offers", s.WriteOffers(x.Trader.Offers, x.unread...))
+}
+
+// saveSite keeps the memories that the game has besides.
+func (x *Villager) saveSite(c *nbt.Compound) {
+	brain, _ := c.Compound("Brain")
+	memories, _ := brain.Compound("memories")
+	if x.site.Dim == "" {
+		if memories != nil {
+			memories.Delete(jobSite)
+		}
+		return
+	}
+	if brain == nil {
+		brain = nbt.NewCompound()
+	}
+	if memories == nil {
+		memories = nbt.NewCompound()
+	}
+	c.Put("Brain", brain.Put("memories", memories.Put(jobSite, nbt.NewCompound().Put("value", x.site.save()))))
 }
 
 // WriteOffers is the opposite of ReadOffers.
@@ -349,6 +375,8 @@ func works(t *thought) {
 	switch now := t.e.Age + int32(t.e.ID); {
 	case now%stockEvery == 0 && x.stocked && x.customer == 0:
 		t.plan(deed{do: fillsUp})
+	case now%jobEvery == 0 && x.Trader.XP == 0 && x.Trader.Level <= 1 && t.workGone(x):
+		t.plan(deed{do: losesJob})
 	case now%jobEvery == 0 && !t.m.Baby() && x.Trader.XP == 0 && t.w.s.data.Reg[professions].Key(x.Job) == noJob:
 		if at, ok := t.workplace(); ok {
 			t.plan(deed{do: takesJob, at: middle(at)})
@@ -429,6 +457,24 @@ func (t *thought) workplace() (geom.BlockPos, bool) {
 	return here, false
 }
 
+// workGone reports whether the block that has made the job of a villager is there no longer.
+func (t *thought) workGone(x *Villager) bool {
+	if x.site.Dim != t.w.room.Dim.Key || t.w.s.jobless(x) {
+		return false
+	}
+	state, known := t.w.room.Blocks.Get(x.site.Pos)
+	return known && t.w.s.jobs[t.w.s.data.States[state].Block] != x.Job
+}
+
+func losesJob(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
+	x, job := m.Nature.(*Villager), max(s.data.ID(professions, noJob), 0)
+	if x.customer != 0 || !s.env.Listener.Hiring(e, &job) || !s.still(s.roomOf(e), e, m) {
+		return
+	}
+	x.site = Spot{}
+	s.SetJob(e, job, 1)
+}
+
 func takesJob(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	x, at, r := m.Nature.(*Villager), blockAt(d.at), s.roomOf(e)
 	state, _ := r.Blocks.Get(at)
@@ -441,7 +487,7 @@ func takesJob(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	r.ents.InBox(entity.Grow(e.Body.Box(), around, around, around), func(o *entity.Entity) bool {
 		if n, ok := o.Logic.(*Mob); ok && o != e {
 			y, ok := n.Nature.(*Villager)
-			taken = ok && y.site == at && !s.jobless(y)
+			taken = ok && y.site.Pos == at && y.site.Dim != "" && !s.jobless(y)
 		}
 		return !taken
 	})
@@ -451,7 +497,7 @@ func takesJob(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	if !s.env.Listener.Hiring(e, &job) {
 		return
 	}
-	x.site = at
+	x.site = Spot{r.Dim.Key, at}
 	s.SetJob(e, job, 1)
 	s.show(e, &out.EntityStatus{ID: int32(e.ID), Code: s.known.happy})
 }

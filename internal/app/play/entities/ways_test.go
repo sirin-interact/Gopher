@@ -7,6 +7,8 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
 func TestOthersSendMobs(t *testing.T) {
@@ -147,5 +149,42 @@ func TestOthersLeadMobsByHand(t *testing.T) {
 	b.pass(1)
 	if e.Body.Vel.Y <= 0 {
 		t.Error("it does not jump")
+	}
+}
+
+func TestOthersLetMobsAttack(t *testing.T) {
+	petLabs(t, testSky{}, testOthersLetMobsAttack)
+}
+
+func testOthersLetMobsAttack(t *testing.T, b *lab) {
+	p, _ := b.join("Anna", 8.5, 64, 0.5)
+	p.Mode = Creative
+	for mob, shot := range map[string]key.Key{"skeleton": "minecraft:arrow", "witch": "minecraft:splash_potion", "snow_golem": "minecraft:snowball", "llama": "minecraft:llama_spit"} {
+		e, _ := b.put(mob, 0.5, 64, 0.5)
+		equal(t, mob+" shoots", b.Fires(e, p.Entity, 1), true)
+		if kind := b.Types.ID(shot); kind != registry.None && b.roomOf(p.Entity).ents.Count(kind) == 0 {
+			t.Errorf("nothing leaves a %s", mob)
+		}
+		b.exit(e, entity.Discarded)
+	}
+	cow, _ := b.put("cow", 0.5, 64, 0.5)
+	equal(t, "a cow shoots", b.Fires(cow, p.Entity, 1), false)
+	equal(t, "a cow rams", b.Rams(cow, p.Entity), false)
+	equal(t, "a cow is a bullet", b.AimBullet(cow, p.Entity), false)
+
+	goat, m := b.put("goat", 0.5, 64, 6.5)
+	pig, _ := b.put("pig", 0.5, 64, 12.5)
+	pig.Logic.(*Mob).Still = true
+	m.Nature.(*Goat).rams = 1 << 20
+	equal(t, "a goat rams", b.Rams(goat, pig), true)
+	b.until("it has hit", 200, func() bool { return pig.Logic.(*Mob).attacker == goat.ID })
+
+	shulker, _ := b.put("shulker", 20.5, 64, 0.5)
+	shot := b.Shoot(b.level, Shot{Kind: b.Types.ID("minecraft:shulker_bullet"), By: shulker, At: geom.Vec3{X: 20.5, Y: 66, Z: 0.5}, Way: geom.Vec3{Y: 1}, Force: shulkerBulletSpeed})
+	equal(t, "aims", b.AimBullet(shot, pig), true)
+	equal(t, "target", b.BulletTarget(shot), pig)
+	b.AimBullet(shot, nil)
+	if o := b.BulletTarget(shot); o != nil || shot.Extra.Has("Target") {
+		t.Errorf("a bullet without a target follows %v", o)
 	}
 }

@@ -190,6 +190,7 @@ type Slime struct {
 	turning  int32 // ticks until it takes another direction
 	resting  int32 // ticks until the next jump
 	grounded bool
+	free     bool // to jump, because others have been asked
 }
 
 const (
@@ -251,7 +252,7 @@ func hops(t *thought) {
 		return
 	}
 	o := t.prey()
-	floating := swimming(t)
+	floating, asks := swimming(t), t.w.s.hears&Bounces != 0
 	switch {
 	case o != nil:
 		d := geom.Vec3{X: o.Body.Pos.X - b.Pos.X, Z: o.Body.Pos.Z - b.Pos.Z}
@@ -259,7 +260,12 @@ func hops(t *thought) {
 		t.lookAtEntity(o, headTurn)
 	default:
 		if x.turning--; x.turning <= 0 {
-			x.turning, x.heading = 40+m.dice.below(60), float32(m.dice.below(360))
+			heading := float32(m.dice.below(360))
+			if x.turning = 40 + m.dice.below(60); asks {
+				t.plan(deed{do: slimeTurns, n: heading})
+			} else {
+				x.heading = heading
+			}
 		}
 	}
 	b.Rot.Yaw = turned(geom.Rot{Yaw: towards(b.Rot.Yaw, x.heading, sharpestTurn)}).Yaw
@@ -272,13 +278,25 @@ func hops(t *thought) {
 	if floating {
 		speed *= 1.2
 		t.gait.jump = m.dice.share() < 0.8
+		if asks {
+			t.gait.jump, x.free = t.gait.jump && x.free, false
+			t.plan(deed{do: slimeWants, n: float32(Paddles)})
+		}
 	}
 	t.gait.pace = float32(speed)
 	switch {
 	case floating || !b.OnGround:
 		t.gait.ahead = speed
 	default:
-		if x.resting--; x.resting <= 0 {
+		if x.resting--; x.resting <= 0 && asks && !x.free {
+			what := deed{do: slimeWants, n: float32(Leaps)}
+			if o != nil {
+				what.n, what.other = float32(Pounces), o.ID
+			}
+			t.plan(what)
+			t.gait.ahead = 0
+		} else if x.resting <= 0 {
+			x.free = false
 			x.resting = 10 + m.dice.below(20)
 			if t.m.kind.cube != nil {
 				x.resting *= max(t.m.kind.cube.pause, 1)
@@ -295,6 +313,24 @@ func hops(t *thought) {
 	if x.Size > smallSlime || t.m.kind.cube != nil && t.m.kind.cube.stings {
 		t.squash()
 	}
+}
+
+func slimeTurns(s *Entities, e *entity.Entity, m *Mob, d *deed) {
+	yaw := d.n
+	if s.env.Listener.Bouncing(e, Turns, nil, &yaw) {
+		m.Nature.(*Slime).heading = yaw
+	}
+}
+
+func slimeWants(s *Entities, e *entity.Entity, m *Mob, d *deed) {
+	what := Bounce(d.n)
+	var o *entity.Entity
+	if what == Pounces {
+		if o = s.roomOf(e).ents.ByID(d.other); o == nil {
+			return
+		}
+	}
+	m.Nature.(*Slime).free = s.env.Listener.Bouncing(e, what, o, nil)
 }
 
 // squash hurts the players that a slime touches.
@@ -453,9 +489,20 @@ func notices(rank int8) goal {
 					continue
 				}
 				p := t.w.room.players[g.who]
-				if reach := stareReach * t.visible(p); d < reach*reach && t.fair(p.Entity) != nil && t.staredAt(p) {
+				if t.fair(p.Entity) == nil {
+					continue
+				}
+				reach := stareReach * t.visible(p)
+				stared := d < reach*reach && t.staredAt(p)
+				if t.w.s.hears&Stares != 0 {
+					asks := deed{do: endermanDares, other: p.ID}
+					if stared {
+						asks.n = 1
+					}
+					t.plan(asks)
+				} else if stared {
 					x.stared, x.staring, x.angry = p.ID, startled, true
-					t.plan(deed{do: screams, name: "minecraft:entity.enderman.stare"})
+					t.plan(deed{do: screams, name: endermanStare})
 					break
 				}
 			}
@@ -478,6 +525,28 @@ func notices(rank int8) goal {
 		t.plan(deed{do: showsItself})
 		gives(t)
 	}}
+}
+
+const endermanStare key.Key = "minecraft:entity.enderman.stare"
+
+// endermanDares lets others decide whether an enderman takes a look for a stare.
+func endermanDares(s *Entities, e *entity.Entity, m *Mob, d *deed) {
+	x, p := m.Nature.(*Enderman), s.playerAt(e, d.other)
+	if p == nil || x.stared != 0 || !s.env.Listener.Daring(e, p, d.n > 0) || !s.still(s.roomOf(e), e, m) {
+		return
+	}
+	x.stared, x.staring, x.angry = p.ID, startled, true
+	screams(s, e, m, &deed{name: endermanStare})
+}
+
+// playerAt returns a living player in the level of an entity, or nil.
+func (s *Entities) playerAt(e *entity.Entity, id entity.ID) *Player {
+	if o := s.roomOf(e).ents.ByID(id); alive(o) {
+		if p, ok := o.Logic.(*Player); ok && !p.Dead() {
+			return p
+		}
+	}
+	return nil
 }
 
 func screams(s *Entities, e *entity.Entity, m *Mob, d *deed) {

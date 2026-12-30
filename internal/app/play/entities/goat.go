@@ -17,6 +17,7 @@ type Goat struct {
 	left        int32     // ticks of the phase
 	to, way     geom.Vec3 // where it leaps or runs to, and the direction of a run
 	victim      entity.ID
+	sent        entity.ID // whom somebody wants it to ram next, whatever it thinks of that
 }
 
 type goatPhase uint8

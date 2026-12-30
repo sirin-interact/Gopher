@@ -101,7 +101,8 @@ final class LifeEvents {
     private static void hired(Events.VillagerJob e) {
         Villager.Profession job = Registry.VILLAGER_PROFESSION.get(NamespacedKey.fromString(e.job()));
         VillagerCareerChangeEvent event = new VillagerCareerChangeEvent(Wire.entity(e.id(), Villager.class), job,
-                VillagerCareerChangeEvent.ChangeReason.EMPLOYED);
+                job == Villager.Profession.NONE ? VillagerCareerChangeEvent.ChangeReason.LOSING_JOB
+                        : VillagerCareerChangeEvent.ChangeReason.EMPLOYED);
         if (EventBridge.call(e, event)) {
             e.job(event.getProfession().getKey().toString());
         }

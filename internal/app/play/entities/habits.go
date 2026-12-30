@@ -33,9 +33,38 @@ type Habits interface {
 	Springing(e *entity.Entity, near []*Player) bool
 	// Visiting is asked before a copper golem opens a chest.
 	Visiting(e *entity.Entity, at geom.BlockPos) bool
+	// Routing is asked before a mob goes to a place, when Wants has Ways. after is whom it follows, or nil.
+	Routing(e, after *entity.Entity, to geom.Vec3) bool
+	// Lunging is asked before a spear pulls somebody forward. It may change the level of the enchantment.
+	Lunging(e *entity.Entity, level *int32) bool
+	// Bouncing is asked before a slime begins something, when Wants has Bounces. target is nil unless it hunts, and yaw is only for turning.
+	Bouncing(e *entity.Entity, what Bounce, target *entity.Entity, yaw *float32) bool
+	// Haunting is asked before a phantom comes for a player. stop keeps the others of its group away, too.
+	Haunting(l *tick.Level, at geom.Vec3, about *Player) (ok, stop bool)
+	// Daring is asked whether an enderman attacks a player nearby, when Wants has Stares. stared is the answer of the game.
+	Daring(e *entity.Entity, p *Player, stared bool) bool
+	// Rooting is asked before a player keeps an animal from growing up, or lets it grow again.
+	Rooting(p *Player, e *entity.Entity, st item.Stack, off, locks bool) bool
 	// Phasing is asked before a dragon does something else. It may choose another phase.
 	Phasing(e *entity.Entity, was uint8, now *uint8) bool
 }
+
+// Bounce is what a slime begins, with the numbers of the plugin API.
+type Bounce uint8
+
+const (
+	Leaps Bounce = iota
+	Pounces
+	Paddles
+	Turns
+)
+
+func (Quiet) Routing(_, _ *entity.Entity, _ geom.Vec3) bool                  { return true }
+func (Quiet) Lunging(*entity.Entity, *int32) bool                            { return true }
+func (Quiet) Bouncing(*entity.Entity, Bounce, *entity.Entity, *float32) bool { return true }
+func (Quiet) Haunting(*tick.Level, geom.Vec3, *Player) (ok, stop bool)       { return true, false }
+func (Quiet) Daring(_ *entity.Entity, _ *Player, stared bool) bool           { return stared }
+func (Quiet) Rooting(*Player, *entity.Entity, item.Stack, bool, bool) bool   { return true }
 
 func (Quiet) Bartering(*entity.Entity, item.Stack, *[]item.Stack) bool { return true }
 func (Quiet) Vaulting(*entity.Entity, float32) bool                    { return true }

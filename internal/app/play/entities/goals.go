@@ -212,7 +212,10 @@ func (t *thought) chase(o *entity.Entity, pace float64, reach int32) {
 	} else if far > 16*16 {
 		m.retry += 2
 	}
-	if t.walk(o.Body.Pos, pace, reach) {
+	t.after = o.ID
+	found := t.walk(o.Body.Pos, pace, reach)
+	t.after = 0
+	if found {
 		m.failed = 0
 		return
 	}
