@@ -15,19 +15,32 @@ import (
 
 var _ chunks.Listener = Lands{}
 
-// landLimit is how long a plugin waits for a chunk, which another process may have to make. The watchdog ends plugins that take a minute.
-const landLimit = 40 * time.Second
+const (
+	// landLimit is how long a plugin waits for a chunk, which another process may have to make. The watchdog ends plugins that take
+	// a minute.
+	landLimit = 40 * time.Second
+	// startLimit is the same before the first tick, when no watchdog is there. Plugins that open worlds then cannot do without the
+	// chunk, and the process that makes it may only begin to start.
+	startLimit = 2 * time.Minute
+)
 
 // ChunksOf adapts the chunk service for the API.
-func ChunksOf(s *chunks.Service) Chunks { return keeper{s, landLimit} }
+func ChunksOf(s *chunks.Service) Chunks {
+	return keeper{s, func() time.Duration {
+		if s.Began() {
+			return landLimit
+		}
+		return startLimit
+	}}
+}
 
 type keeper struct {
 	*chunks.Service
-	limit time.Duration
+	limit func() time.Duration
 }
 
 func (k keeper) Load(ctx context.Context, l *tick.Level, p geom.ChunkPos, create bool) (*world.Column, error) {
-	ctx, cancel := context.WithTimeout(ctx, k.limit)
+	ctx, cancel := context.WithTimeout(ctx, k.limit())
 	defer cancel()
 	return k.Service.Load(ctx, l, p, create)
 }
