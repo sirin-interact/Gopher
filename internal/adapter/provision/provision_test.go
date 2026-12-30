@@ -3,12 +3,16 @@ package provision
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -377,6 +381,50 @@ func TestTwoBuildsShareOneCache(t *testing.T) {
 	}
 	if runs() != 2 {
 		t.Errorf("%d extractor runs for two builds", runs())
+	}
+}
+
+func TestManyLibrariesAtOnce(t *testing.T) {
+	_, rel := fakeBundle(t)
+	var open, most atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if n := open.Add(1); n > most.Load() {
+			most.Store(n)
+		}
+		time.Sleep(20 * time.Millisecond)
+		open.Add(-1)
+		if strings.Contains(r.URL.Path, "missing") {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write([]byte(r.URL.Path))
+	}))
+	defer server.Close()
+	var log bytes.Buffer
+	p := newFake(t, Options{ServerDir: t.TempDir(), Log: slog.New(slog.NewTextHandler(&log, nil))}, rel)
+	var list []Artifact
+	for i := range 30 {
+		name := fmt.Sprintf("/org/x/x-%d.jar", i)
+		list = append(list, Artifact{Path: name[1:], URL: server.URL + name, SHA256: sha256Of([]byte(name)), Size: int64(len(name))})
+	}
+	paths, err := p.Libraries(t.Context(), list)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, path := range paths {
+		if err := list[i].digest().checkFile(path); err != nil {
+			t.Error(err)
+		}
+	}
+	if most.Load() < 2 || most.Load() > librariesAtOnce || !strings.Contains(log.String(), "30 of 30 libraries are here") {
+		t.Errorf("%d at once, and the log is %s", most.Load(), &log)
+	}
+	for i := range list {
+		list[i].Path = "again/" + list[i].Path
+	}
+	list[3].URL = server.URL + "/missing"
+	if _, err := p.Libraries(t.Context(), list); !errors.Is(err, statusError(http.StatusNotFound)) {
+		t.Errorf("got %v", err)
 	}
 }
 
