@@ -139,6 +139,7 @@ func TestAskedBeforeThrows(t *testing.T) {
 	c.keeps = true
 	b.Release(p)
 	equal(t, "trident", p.Inventory.Get(p.Held).Count, 1)
+	equal(t, "who may pick up the copy", b.of("trident")[0].Logic.(*Projectile).Pickup, CreativeOnly)
 	c.hears(t, "let go after 12", "throw 1")
 }
 

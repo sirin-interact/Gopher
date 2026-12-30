@@ -118,10 +118,9 @@ func (s *Entities) putCrystal(p *Player, slot int, off bool, kind registry.ID, s
 	if e.Dim = r.Dim.Key; !s.env.Listener.Setting(p, e, on, side, off) || !alive(e) || !may() {
 		return false
 	}
-	if !s.bring(p, e, r.Level, ByDefault) {
+	if !s.bring(&price{p, slot, st}, e, r.Level, ByDefault) {
 		return false
 	}
 	s.noise(e, noise.Place)
-	p.use(slot, st)
 	return true
 }

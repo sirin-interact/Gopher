@@ -191,12 +191,11 @@ func useCageWith(l *level, p pos, s state, c *Click) result {
 		return passed
 	}
 	d, ok := e.Data.(*cage)
-	if !ok {
+	if !ok || !l.spend(c) {
 		return passed
 	}
 	d.choice, d.weights = nil, 0
 	d.take(nbt.NewCompound().Put("entity", nbt.NewCompound().Put("id", string(b.data.Entities[kind].Key))))
 	l.refresh(p)
-	l.spend(c)
 	return done
 }

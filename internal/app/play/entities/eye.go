@@ -164,12 +164,11 @@ func (s *Entities) launchEye(p *Player, slot int, kind registry.ID, st item.Stac
 	e.Next = e.Body
 	s.loadEye(e, nbt.NewCompound().Put("Item", s.env.Items.Encode(st.WithCount(1))))
 	s.PointEye(e, geom.Vec3{X: float64(to.X), Y: float64(to.Y), Z: float64(to.Z)}, true)
-	if !s.bring(p, e, s.Level(p.Entity), ByDefault) {
+	if !s.bring(&price{p, slot, st}, e, s.Level(p.Entity), ByDefault) {
 		return
 	}
 	s.noise(p.Entity, noise.Shoot)
 	way := math.Hypot(float64(to.X)-p.Body.Pos.X, float64(to.Z)-p.Body.Pos.Z)
 	s.env.Feats.Tell(p.Entity, feat.Feat{Kind: "minecraft:used_ender_eye", Number: feat.Num(way)})
 	s.play(p.Entity, "minecraft:entity.ender_eye.launch", 1, 0.33+s.rand.Float32()*0.17, true)
-	p.use(slot, st)
 }
