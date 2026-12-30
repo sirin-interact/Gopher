@@ -92,6 +92,9 @@ func (s *Entities) Hits(p *Player, e *entity.Entity) bool {
 	return gap >= least && gap < most
 }
 
+// Strikes reports whether the present hit is the blow of a player at an entity, and not damage that a plugin does in its name.
+func (s *Entities) Strikes(p *Player, e *entity.Entity) bool { return s.striking && s.Hits(p, e) }
+
 // gapTo returns the distance between the eyes of a player and the box of an entity.
 func (s *Entities) gapTo(p *Player, e *entity.Entity) float64 {
 	eyes := p.Body.Pos

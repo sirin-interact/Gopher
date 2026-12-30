@@ -449,6 +449,39 @@ func TestEquipment(t *testing.T) {
 	})
 }
 
+// TestSyncedView asks for all that clients are told at once.
+func TestSyncedView(t *testing.T) {
+	r := newRig(t)
+	r.do(func() {
+		core := r.api.Core()
+		cow := r.spawnCow(r.here(3, 1, 3))
+		synced := func() *nbt.Compound {
+			v, err := core.EntityMeta(cow, "synced")
+			if err != nil {
+				t.Fatal(err)
+			}
+			return v.(*nbt.Compound)
+		}
+		for _, name := range []any{"Berta", nbt.NewCompound()} {
+			if err := core.EntitySetMeta(cow, "DATA_CUSTOM_NAME", name); err != nil {
+				t.Fatal(err)
+			}
+			want := any("Berta")
+			if name != want {
+				want = nil
+			}
+			if got, _ := synced().Get("Entity.DATA_CUSTOM_NAME"); got != want {
+				t.Errorf("clients are told the name %v, want %v", got, want)
+			}
+		}
+		for name, v := range synced().All() {
+			if one, err := core.EntityMeta(cow, name); err != nil || nbt.Format(one) != nbt.Format(v) {
+				t.Errorf("%s is %s in one answer and %s, %v in the other", name, nbt.Format(v), nbt.Format(one), err)
+			}
+		}
+	})
+}
+
 func TestMeta(t *testing.T) {
 	r := newRig(t)
 	r.do(func() {

@@ -18,6 +18,7 @@ type ranger struct {
 	asked  []string
 	refuse bool
 	change func(any)
+	wants  Frequent
 }
 
 func (r *ranger) ask(what string, about any, more ...any) bool {
@@ -46,6 +47,23 @@ func (r *ranger) Springing(_ *entity.Entity, near []*Player) bool {
 	return r.ask("spring", nil, len(near))
 }
 func (r *ranger) Visiting(_ *entity.Entity, at geom.BlockPos) bool { return r.ask("visit", nil, at.X) }
+
+func (r *ranger) Wants() Frequent { return r.wants }
+
+func (r *ranger) Routing(_, after *entity.Entity, to geom.Vec3) bool {
+	return r.ask("route", nil, after != nil)
+}
+func (r *ranger) Lunging(_ *entity.Entity, level *int32) bool { return r.ask("lunge", level, *level) }
+func (r *ranger) Bouncing(_ *entity.Entity, what Bounce, target *entity.Entity, yaw *float32) bool {
+	return r.ask("bounce", yaw, what, " ", target != nil)
+}
+func (r *ranger) Daring(_ *entity.Entity, _ *Player, stared bool) bool {
+	return r.ask("dare", nil, stared) && (stared || r.change != nil)
+}
+func (r *ranger) Rooting(_ *Player, _ *entity.Entity, _ item.Stack, _, locks bool) bool {
+	return r.ask("root", nil, locks)
+}
+func (r *ranger) Hiring(_ *entity.Entity, job *registry.ID) bool { return r.ask("hire", job) }
 
 func (r *ranger) Dyeing(_ *entity.Entity, _ *Player, color *uint8) bool {
 	return r.ask("dye", color, *color)
@@ -321,4 +339,123 @@ func TestOthersLightCubes(t *testing.T) {
 			b.exit(e, entity.Discarded)
 		}
 	})
+}
+
+func TestOthersDecideAboutWays(t *testing.T) {
+	r := &ranger{wants: Ways, refuse: true}
+	b := newMeadow(t, func(e *Env) { e.Listener = r })
+	b.Entities.hears = Ways
+	p, _ := b.join("Anna", 0.5, 64, 8.5)
+	e, m := b.put("cow", 0.5, 64, 0.5)
+	wheat := b.stack("wheat", 1)
+	p.Inventory.Set(p.Held, wheat)
+	at := e.Body.Pos
+	b.pass(60)
+	if len(r.asked) == 0 || !slices.Contains(r.asked, "routetrue") || between(e.Body.Pos, at) > 0.01 {
+		t.Errorf("a cow that may go nowhere went from %v to %v, asked %q", at, e.Body.Pos, r.asked)
+	}
+	r.refuse = false
+	b.until("it comes", 200, func() bool { return between(e.Body.Pos, p.Body.Pos) < 9 })
+	r.asked = nil
+	b.Take(e, "", false, true)
+	b.pass(2)
+	equal(t, "sent by a plugin", b.Send(e, at, 1, 0), true)
+	b.until("it is back", 200, func() bool { return between(e.Body.Pos, at) < 1 })
+	r.refuse = true
+	equal(t, "sent against the will of another one", b.Send(e, p.Body.Pos, 1, 0) || m.mind.at < len(m.mind.way), false)
+	r.hears(t, "routefalse", "routefalse")
+}
+
+func TestOthersDecideAboutSlimes(t *testing.T) {
+	r := &ranger{wants: Bounces, refuse: true}
+	b := newMeadow(t, func(e *Env) { e.Listener = r })
+	b.Entities.hears = Bounces
+	p, _ := b.join("Anna", 8.5, 64, 0.5)
+	e, m := b.put("slime", 0.5, 64, 0.5)
+	b.pass(40) // until it does not slide any more
+	at := e.Body.Pos
+	b.pass(200)
+	equal(t, "place of a slime that may not jump", e.Body.Pos, at)
+	if !slices.ContainsFunc(r.asked, func(a string) bool { return a == "bounce1 true" || a == "bounce0 false" }) {
+		t.Errorf("asked %q", r.asked)
+	}
+	r.refuse = false
+	r.change = func(about any) {
+		if yaw, ok := about.(*float32); ok && yaw != nil {
+			*yaw = 77
+		}
+	}
+	p.Mode, p.Abilities.Invulnerable = Creative, true
+	b.until("it goes", 400, func() bool { return between(e.Body.Pos, at) > 1 })
+	b.until("it has turned to where others want", 400, func() bool { return m.Nature.(*Slime).heading == 77 })
+}
+
+func TestOthersDecideWhatEndermenTakeForAStare(t *testing.T) {
+	r := &ranger{wants: Stares}
+	b := newMeadow(t, func(e *Env) { e.Listener = r })
+	b.Entities.hears = Stares
+	p, _ := b.join("Anna", 0.5, 64, 6.5)
+	_, m := b.put("enderman", 0.5, 64, 0.5)
+	x := m.Nature.(*Enderman)
+	b.Look(p.Entity, geom.Rot{Yaw: 0})
+	b.pass(20)
+	if x.stared != 0 || !slices.Contains(r.asked, "darefalse") {
+		t.Errorf("it is angry at %v, asked %q", x.stared, r.asked)
+	}
+	r.change = func(any) {}
+	b.until("it is angry without a reason", 20, func() bool { return x.stared == p.ID })
+}
+
+func TestVillagersLoseTheirWork(t *testing.T) {
+	r := &ranger{}
+	b := newMeadow(t, func(e *Env) { e.Listener = r })
+	e, m := b.put("villager", 0.5, 64, 0.5)
+	x := m.Nature.(*Villager)
+	none, farmer := b.data.ID(professions, noJob), b.data.ID(professions, "minecraft:farmer")
+	x.Job = none
+	b.blocks.Put(2, 64, 0, "composter")
+	b.until("it has work", 2*jobEvery, func() bool { return x.Job == farmer })
+	if err := b.Rewrite(e, b.Save(e)); err != nil {
+		t.Fatal(err)
+	}
+	x = e.Logic.(*Mob).Nature.(*Villager)
+	equal(t, "remembers its workplace", x.claims[claimWork].Pos, geom.BlockPos{X: 2, Y: 64})
+	r.refuse = true
+	b.blocks.Put(2, 64, 0, "air")
+	b.pass(2 * jobEvery)
+	equal(t, "keeps its job when others want that", x.Job, farmer)
+	r.refuse = false
+	b.until("it has lost it", 4*jobEvery, func() bool { return x.Job == none })
+	equal(t, "knows no workplace", x.claims[claimWork], Spot{})
+
+	b.blocks.Put(2, 64, 0, "composter")
+	b.until("it has work again", 4*jobEvery, func() bool { return x.Job == farmer })
+	x.Trader.XP = 1
+	b.blocks.Put(2, 64, 0, "air")
+	b.until("it looks for another workplace", 4*jobEvery, func() bool { return x.claims[claimWork] == Spot{} })
+	equal(t, "its job after a trade", x.Job, farmer)
+}
+
+func TestOthersDecideAboutLunges(t *testing.T) {
+	r := &ranger{refuse: true}
+	b, _ := newSpellLab(t, "26.4.1")
+	b.env.Listener = r
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	b.Look(p.Entity, geom.Rot{Yaw: -90})
+	p.Inventory.Set(p.Held, b.spelled("iron_spear", "lunge", 2))
+	stab := func() float64 {
+		b.pass(1)
+		p.swung = 100
+		b.SetVelocity(p.Entity, geom.Vec3{})
+		b.Stab(p)
+		return p.Body.Vel.X
+	}
+	near(t, "refused", stab(), 0)
+	r.refuse = false
+	usual := stab()
+	r.change = func(about any) { *about.(*int32) = 3 }
+	if further := stab(); usual <= 0 || further <= usual {
+		t.Errorf("a lunge of level 2 has the speed %v, one of level 3 %v", usual, further)
+	}
+	r.hears(t, "lunge2", "lunge2", "lunge2")
 }

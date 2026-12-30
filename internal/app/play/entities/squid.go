@@ -103,10 +103,11 @@ func squidMoves(t *thought, _ gait) bool {
 		return t.stride(gait{}, &t.drift)
 	}
 	m.Fallen = 0
-	if !t.sleeps {
+	idle := t.sleeps || m.mind.rule.lame()
+	if !idle {
 		x.turns(t)
 	}
-	if x.phase < math.Pi && !m.Dead() && !t.sleeps {
+	if x.phase < math.Pi && !m.Dead() && !idle {
 		push := func(now, want float64) float64 { return now + (want-now)*squidStarts }
 		b.Vel = geom.Vec3{X: push(b.Vel.X, x.way.X), Y: push(b.Vel.Y, x.way.Y), Z: push(b.Vel.Z, x.way.Z)}
 	} else {

@@ -174,11 +174,13 @@ func shapePortal(l *level, p pos, s state, side face, beside state) state {
 	return block.Air
 }
 
+const spectatorsTravel = 777 // first protocol in which a click on a portal takes spectators along, which is that of 26.3
+
 const portalLeaks = 2000 // one random tick in so many lets somebody out, for each step of the difficulty
 
 // randomPortal lets a zombified piglin out at the foot of a portal.
 func randomPortal(l *level, p pos, s state) {
-	if !l.leaks || l.b.rand.IntN(portalLeaks) >= int(l.b.env.Rules.Difficulty(l.Level)) || !l.flag("minecraft:spawn_mobs") || !l.flag("minecraft:spawn_monsters") {
+	if !l.leaks || l.settings.TightPortals || l.b.rand.IntN(portalLeaks) >= int(l.b.env.Rules.Difficulty(l.Level)) || !l.flag("minecraft:spawn_mobs") || !l.flag("minecraft:spawn_monsters") {
 		return
 	}
 	for l.kind(l.get(p)) == l.kind(s) {
@@ -203,6 +205,7 @@ func insidePortal(l *level, p pos, s state, e being) {
 const (
 	gatewayRests = 40   // ticks
 	gatewayShows = 2400 // ticks between two beams
+	gatewayYoung = 200  // ticks in which clients show the beam of a new one
 )
 
 // gateway knows for how long an end gateway has been there. Clients show a beam while it is new.
@@ -230,11 +233,15 @@ func (d *gateway) ClientData() *nbt.Compound {
 }
 
 func runGateway(l *level, p pos, s state, e *world.BlockEntity) {
-	if d, ok := e.Data.(*gateway); ok {
-		if d.age++; d.age%gatewayShows == 0 {
-			l.restGateway(p, gatewayRests)
-			l.announce(p, s, 1, 0) // clients show a beam then
-		}
+	d, ok := e.Data.(*gateway)
+	if !ok {
+		return
+	}
+	switch d.age++; {
+	case d.age%gatewayShows == 0:
+		l.restGateway(p, s, gatewayRests)
+	case d.age == gatewayYoung: // or it would be a new one again when the chunk comes back
+		l.touched(p)
 	}
 }
 
@@ -242,16 +249,17 @@ func runGateway(l *level, p pos, s state, e *world.BlockEntity) {
 func insideGateway(l *level, p pos, s state, e being) {
 	insidePortal(l, p, s, e)
 	if e.Vehicle == 0 && !l.gatewayRests(p) {
-		l.restGateway(p, gatewayRests-1)
+		l.restGateway(p, s, gatewayRests-1)
 	}
 }
 
-// restGateway closes a gateway for some ticks after this one.
-func (l *level) restGateway(p pos, ticks int64) {
+// restGateway closes a gateway for some ticks after this one. Clients show a beam then.
+func (l *level) restGateway(p pos, s state, ticks int64) {
 	if l.resting == nil {
 		l.resting = map[pos]int64{}
 	}
 	l.resting[p] = l.world.Time + ticks
+	l.announce(p, s, 1, 0)
 	l.touched(p)
 }
 

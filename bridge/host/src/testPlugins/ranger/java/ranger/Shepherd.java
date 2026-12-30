@@ -4,12 +4,16 @@ import com.destroystokyo.paper.entity.Pathfinder;
 import com.destroystokyo.paper.entity.ai.Goal;
 import com.destroystokyo.paper.entity.ai.GoalKey;
 import com.destroystokyo.paper.entity.ai.GoalType;
+import com.destroystokyo.paper.entity.ai.MobGoals;
+import com.destroystokyo.paper.entity.ai.VanillaGoal;
+import java.util.Collection;
 import java.util.EnumSet;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.NamespacedKey;
 import org.bukkit.World;
 import org.bukkit.entity.Cow;
+import org.bukkit.entity.Creature;
 import org.bukkit.entity.Mob;
 import org.bukkit.entity.Pig;
 import org.bukkit.entity.Sheep;
@@ -49,7 +53,7 @@ final class Shepherd {
 
         @Override
         public void start() {
-            say("The errand of a " + cow.getType() + " begins, runs " + Bukkit.getMobGoals().getRunningGoals(cow).size());
+            say("The errand of a " + cow.getType() + " begins, runs " + mine(Bukkit.getMobGoals().getRunningGoals(cow)));
         }
 
         @Override
@@ -63,7 +67,11 @@ final class Shepherd {
         public void stop() {
             say("The errand of a " + cow.getType() + " ends " + (cow.getLocation().distance(to) <= CLOSE));
             Bukkit.getMobGoals().removeGoal(cow, this);
-            say("It has " + Bukkit.getMobGoals().getAllGoals(cow).size() + " goals");
+            say("It has " + mine(Bukkit.getMobGoals().getAllGoals(cow)) + " errands");
+        }
+
+        private long mine(Collection<Goal<Cow>> goals) {
+            return goals.stream().filter(goal -> goal == this).count();
         }
 
         @Override
@@ -89,6 +97,25 @@ final class Shepherd {
                 mob.getPathfinder().moveTo(to, 1.2);
             }
         }, 1, 1);
+    }
+
+    /** The goals of the game have names. */
+    void goals() {
+        MobGoals goals = Bukkit.getMobGoals();
+        Pig pig = world.spawn(start.clone().add(4, 0, 4), Pig.class);
+        GoalKey<Creature> panic = VanillaGoal.PANIC;
+        Goal<Creature> known = goals.getGoal(pig, panic);
+        boolean had = goals.hasGoal(pig, panic) && goals.hasGoal(pig, VanillaGoal.FLOAT) && known.getTypes().contains(GoalType.MOVE);
+        goals.removeGoal(pig, panic);
+        boolean gone = !goals.hasGoal(pig, panic) && goals.hasGoal(pig, VanillaGoal.FLOAT);
+        goals.addGoal(pig, 1, known);
+        boolean back = goals.hasGoal(pig, panic);
+        goals.removeAllGoals(pig, GoalType.LOOK);
+        boolean blind = goals.getAllGoals(pig, GoalType.LOOK).isEmpty() && goals.hasGoal(pig, panic);
+        goals.removeAllGoals(pig);
+        say("A pig had its goals " + had + ", lost one " + gone + ", got it back " + back + ", is blind " + blind + ", has "
+                + goals.getAllGoals(pig).size());
+        pig.remove();
     }
 
     void walk() {

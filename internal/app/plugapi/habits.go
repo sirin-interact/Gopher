@@ -3,6 +3,7 @@ package plugapi
 import (
 	"github.com/sirin-interact/gopher/internal/app/event"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
+	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
@@ -128,6 +129,58 @@ func (b beings) Visiting(e *entity.Entity, at geom.BlockPos) bool {
 	x := event.GolemVisits{ID: idOf(e), W: int32(b.game.Entities.Level(e).Index), Block: at, Allowed: true}
 	b.bus.Fire(&x)
 	return x.Allowed
+}
+
+func (b beings) Routing(e, after *entity.Entity, to geom.Vec3) bool {
+	x := event.MobPath{ID: idOf(e), To: at(int32(b.game.Entities.Level(e).Index), to, geom.Rot{}), Target: idOf(after)}
+	b.bus.Fire(&x)
+	return !x.Cancelled
+}
+
+func (b beings) Lunging(e *entity.Entity, level *int32) bool {
+	if !b.bus.Wants(event.KindLunge) {
+		return true
+	}
+	x := event.Lunge{ID: idOf(e), Power: *level}
+	b.bus.Fire(&x)
+	*level = x.Power
+	return !x.Cancelled
+}
+
+func (b beings) Bouncing(e *entity.Entity, what entities.Bounce, target *entity.Entity, yaw *float32) bool {
+	x := event.SlimeHops{ID: idOf(e), What: uint8(what), Target: idOf(target)}
+	if yaw != nil {
+		x.Yaw = *yaw
+	}
+	b.bus.Fire(&x)
+	if yaw != nil && finite(float64(x.Yaw)) {
+		*yaw = x.Yaw
+	}
+	return !x.Cancelled
+}
+
+func (b beings) Haunting(l *tick.Level, where geom.Vec3, about *entities.Player) (ok, stop bool) {
+	if !b.bus.Wants(event.KindPhantomPlan) {
+		return true, false
+	}
+	x := event.PhantomPlan{At: at(int32(l.Index), where, geom.Rot{}), About: idOf(about.Entity)}
+	b.bus.Fire(&x)
+	return !x.Cancelled, x.Cancelled && x.Stop
+}
+
+func (b beings) Daring(e *entity.Entity, p *entities.Player, stared bool) bool {
+	x := event.EndermanDares{ID: idOf(e), P: idOf(p.Entity), Stared: stared}
+	b.bus.Fire(&x)
+	return !x.Cancelled
+}
+
+func (b beings) Rooting(p *entities.Player, e *entity.Entity, st item.Stack, off, locks bool) bool {
+	if !b.bus.Wants(event.KindAgeLock) {
+		return true
+	}
+	x := event.AgeLock{P: idOf(p.Entity), ID: idOf(e), It: st, Hand: handOf(off), Locks: locks}
+	b.bus.Fire(&x)
+	return !x.Cancelled
 }
 
 func (b beings) Phasing(e *entity.Entity, was uint8, now *uint8) bool {

@@ -38,6 +38,7 @@ func beingsOf(w *config.World, c *config.Config, dim key.Key) entities.Settings 
 	}
 	how := &w.Behavior
 	s.DullCaged, s.DullSwim, s.StillStands, s.NoCrits, s.KeepSprint = how.NerfSpawnerMobs, how.NerfedMobsSwim, !how.ArmorStandsTick, !how.PlayerCrits, !how.AttacksEndSprint
+	s.DullLeaked = how.NerfPortalPiglins
 	s.MildZombies, s.OnlyPlayersPush, s.LooseShots, s.CountAll = !how.ZombiesHuntVillagers, how.OnlyPlayersCollide, !how.ShotsKeepSpeed, w.Spawning.CountAll
 	s.LoosePearls, s.NoArrivals, s.QuickShields, s.LazyGear = how.PearlsStay, !w.TicksChunks, c.QuickShields, !c.GearAtOnce
 	s.Lead, s.BabySpeed, s.TrapOdds, s.FlatMerge, s.MostInOrb = how.LeashLength, how.BabyZombieSpeed, how.TrapHorseChance, how.ItemsMergeFlat, int32(how.MostExperience)
@@ -169,7 +170,7 @@ func blocksOf(w *config.World, c *config.Config) blocks.Settings {
 	if w.PortalHeard > 0 {
 		s.PortalHeard = w.PortalHeard
 	}
-	s.Wires, s.FixedCages = blocks.Wires(w.Wires), w.FixedCages
+	s.Wires, s.FixedCages, s.TightPortals = blocks.Wires(w.Wires), w.FixedCages, !w.Behavior.PortalPiglins
 	s.LastingFrost, s.FrostLeast, s.FrostMost = !w.Frost.Ends, int32(w.Frost.Least), int32(w.Frost.Most)
 	s.OverLava, s.Hoarding, s.Forgetful = int32(w.OverLava), w.WholeLoot, !w.KeepsLoot
 	if w.TNTHeight.Set {

@@ -144,7 +144,7 @@ func witchSparkles(s *Entities, e *entity.Entity, _ *Mob, _ *deed) { s.emit(e, "
 // witchThrows makes a witch go near its target and throw potions at it.
 func witchThrows(rank int8) goal {
 	hunts := func(t *thought) bool { return t.prey() != nil }
-	return goal{rank: rank, uses: walks | looks, each: true, begin: func(t *thought) bool {
+	return goal{name: "ranged_attack", rank: rank, uses: walks | looks, each: true, begin: func(t *thought) bool {
 		if !hunts(t) {
 			return false
 		}
@@ -187,7 +187,7 @@ func witchMends(rank int8) goal {
 		}
 		return nil
 	}
-	return goal{rank: rank, uses: walks | looks, each: true, begin: func(t *thought) bool {
+	return goal{name: "raider_nearest_healable_raider", rank: rank, uses: walks | looks, each: true, begin: func(t *thought) bool {
 		x, m := t.m.Nature.(*Witch), &t.m.mind
 		if !x.Active || x.care > 0 || m.target != 0 && m.target == t.m.attacker || m.dice.below(huntOdds) != 0 {
 			return false

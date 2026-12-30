@@ -57,6 +57,9 @@ func TestFallingBlocksDoubleInAnEndPortalWhenTheOwnerWantsIt(t *testing.T) {
 								}
 								return true
 							})
+							if s, _ := l.level.Blocks.Get(geom.BlockPos{X: 100, Y: 49}); s == stateOf(r.data, "minecraft:sand") { // the land runs, so it may lie there already
+								there++
+							}
 						}
 					}
 				})
@@ -70,6 +73,7 @@ func TestFallingBlocksDoubleInAnEndPortalWhenTheOwnerWantsIt(t *testing.T) {
 			}
 			r.run("kill @e[type=minecraft:falling_block]")
 			r.run("execute in minecraft:the_end run kill @e[type=minecraft:falling_block]")
+			r.run("execute in minecraft:the_end run setblock 100 49 0 minecraft:air")
 			r.until("an empty End", func() bool {
 				left := 0
 				r.do(func() {

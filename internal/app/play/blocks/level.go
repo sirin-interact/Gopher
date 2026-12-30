@@ -50,7 +50,6 @@ type level struct {
 	idle      bool             // it had not, and nothing will change that by itself
 	visitor   bool             // somebody is where a sleeping hopper looks
 	lids      map[pos]enderLid // of the ender chests that are open
-	conduits  map[pos]*conduit // that have been awake
 	rung      map[pos]int64    // when bells rang
 	resting   map[pos]int64    // until when gateways lead nobody away
 

@@ -35,6 +35,10 @@ public final class GrottoPlugin extends JavaPlugin implements Listener {
     @EventHandler
     void released(SpawnerSpawnEvent event) {
         CreatureSpawner spawner = event.getSpawner();
+        if (spawner == null) {
+            saw("a minecart let out " + event.getEntityType());
+            return;
+        }
         released++;
         event.setCancelled(released != 2);
         if (released <= 2) {

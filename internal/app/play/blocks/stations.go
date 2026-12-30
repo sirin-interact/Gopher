@@ -188,6 +188,14 @@ func (l *level) doused(p pos, s state) state {
 	return l.b.table.Put(s, block.Lit, false)
 }
 
+// flooded returns the state of a block that water comes into, and lets everybody hear it.
+func (l *level) flooded(p pos, s state) state {
+	if l.b.table.Has(s, block.Hydration) {
+		l.sound(p, l.b.sounds.GhastSoaks, 1, 1, 0)
+	}
+	return l.b.table.Put(l.doused(p, s), block.Waterlogged, true)
+}
+
 // struckCandle lights candles and campfires. Shots of mobs light candles whatever the rule about them says.
 func struckCandle(l *level, p pos, s state, by being, _ face, _ geom.Vec3) {
 	beings := l.b.env.Beings

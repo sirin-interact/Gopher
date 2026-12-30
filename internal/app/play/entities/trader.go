@@ -142,7 +142,7 @@ func traderThirst(t *thought) (potion, milk bool) {
 }
 
 func traderDrinks(rank int8) goal {
-	return goal{rank: rank, each: true, begin: func(t *thought) bool {
+	return goal{name: "use_item", rank: rank, each: true, begin: func(t *thought) bool {
 		potion, milk := traderThirst(t)
 		if have := t.m.Gear[MainHand]; !potion && !milk || have.Count > 0 && !t.w.s.isItem(have, traderMilk) && !t.w.s.isItem(have, "minecraft:potion") {
 			return false
@@ -206,7 +206,7 @@ func traderSwallows(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 
 // traderShuns keeps a trader away from its enemies.
 func traderShuns(rank int8, enemies *[]registry.ID) goal {
-	return goal{rank: rank, uses: walks, begin: func(t *thought) bool {
+	return goal{name: "avoid_entity", rank: rank, uses: walks, begin: func(t *thought) bool {
 		o := t.closestOf(*enemies, traderFears, 3, func(_ *entity.Entity, m *Mob) bool { return !m.harmless() })
 		if o == nil || !t.mayLook() {
 			return false
@@ -224,7 +224,7 @@ func traderGoes(rank int8) goal {
 		x := t.m.Nature.(*Trader)
 		return x.Goal != nil && between(middle(*x.Goal), t.b.Pos) > traderNear*traderNear
 	}
-	return goal{rank: rank, uses: walks, begin: far, stay: far, run: func(t *thought) {
+	return goal{name: "wandering_trader_wander_to_position", rank: rank, uses: walks, begin: far, stay: far, run: func(t *thought) {
 		m := &t.m.mind
 		if m.retry--; m.retry <= 0 && !t.walking() && t.mayLook() {
 			m.retry = traderWaits
@@ -250,7 +250,7 @@ func (x *Trader) homely(at geom.Vec3) bool {
 
 // traderReturns takes a trader home at once after something drove it away.
 func traderReturns(rank int8) goal {
-	return goal{rank: rank, uses: walks, begin: func(t *thought) bool {
+	return goal{name: "move_towards_restriction", rank: rank, uses: walks, begin: func(t *thought) bool {
 		x, m := t.m.Nature.(*Trader), &t.m.mind
 		if x.homely(t.b.Pos) {
 			return false
@@ -265,7 +265,7 @@ func traderReturns(rank int8) goal {
 
 // traderWatches makes a trader look at another being close by.
 func traderWatches(rank int8, reach float64) goal {
-	return goal{rank: rank, uses: looks, begin: func(t *thought) bool {
+	return goal{name: "villager_look_at_trading_player", rank: rank, uses: looks, begin: func(t *thought) bool {
 		m := &t.m.mind
 		if m.dice.share() >= lookOdds {
 			return false

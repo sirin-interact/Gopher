@@ -55,6 +55,8 @@ final class EntityAccess {
     static void refresh(Object official, HostEntity entity) {
         EntityInfo now = entity.info();
         Loc at = now.at();
+        Object data = call(official, "getEntityData");
+        boolean untouched = !(boolean) call(data, "isDirty");
         call(official, "setId", now.id());
         set(official, "level", Internals.hollow().levels().of(Live.worlds().byId(at.w())));
         call(official, "absSnapTo", at.x(), at.y(), at.z(), at.yaw(), at.pitch());
@@ -68,6 +70,9 @@ final class EntityAccess {
         call(official, "setInvisible", has(now, Flag.INVISIBLE));
         if (entity instanceof LivingEntity living) {
             call(official, "setHealth", (float) living.getHealth());
+        }
+        if (untouched) { // what is marked as changed from here on has been changed by a plugin
+            call(data, "packDirty");
         }
         LOANS.add(new Loan(official, entity, stateOf(official)));
     }
@@ -94,7 +99,10 @@ final class EntityAccess {
         for (int left = LOANS.size(); left > 0; left--) {
             Loan loan = LOANS.remove();
             if (!loan.host.isGone()) {
-                Hollow.attempt(() -> tell(loan.official, loan.host, loan.before));
+                Hollow.attempt(() -> {
+                    MobMinds.settle(loan.official);
+                    tell(loan.official, loan.host, loan.before);
+                });
             }
         }
     }

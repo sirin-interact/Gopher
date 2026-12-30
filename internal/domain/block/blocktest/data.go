@@ -109,7 +109,7 @@ closed_eyeblossom EyeblossomBlock none push=2 random
 wither_rose WitherRoseBlock none push=2
 frogspawn FrogspawnBlock none push=2
 sniffer_egg SnifferEggBlock small hard=0.5 hatch:0-2
-dried_ghast DriedGhastBlock small facing:n4 hydration:0-3 waterlogged
+dried_ghast DriedGhastBlock small random facing:n4 hydration:0-3 waterlogged
 firefly_bush FireflyBushBlock none push=2
 short_dry_grass ShortDryGrassBlock none push=2 replaceable
 tall_dry_grass TallDryGrassBlock none push=2 replaceable
@@ -220,6 +220,9 @@ crafter CrafterBlock cube hard=1.5 blast=3.5 entity=crafter measured crafting or
 jukebox JukeboxBlock cube hard=2 blast=6 entity=jukebox signal measured has_record playlist_mode
 lectern LecternBlock small hard=2.5 entity=lectern signal measured facing:n4 has_book powered
 bell BellBlock small hard=5 push=2 entity=bell attachment:floor/ceiling/single_wall/double_wall facing:n4 powered
+suspicious_sand BrushableBlock cube hard=0.25 blast=0.25 push=2 entity=brushable_block dusted:0-3
+dragon_head SkullBlock small hard=1 push=2 entity=skull powered rotation:0-15
+dragon_wall_head WallSkullBlock small hard=1 push=2 entity=skull item=dragon_head facing:n4 powered
 strange_block StrangeBlock cube hard=1
 `
 
@@ -738,6 +741,7 @@ func addTags(d *registry.Data) {
 	d.Tags["minecraft:block"] = tags
 	d.Tags["minecraft:item"] = map[key.Key][]registry.ID{
 		"minecraft:bookshelf_books": {d.ID("minecraft:item", "minecraft:book")}, "minecraft:breaks_decorated_pots": {d.ID("minecraft:item", "minecraft:iron_axe")},
+		"minecraft:noteblock_top_instruments": {d.ID("minecraft:item", "minecraft:dragon_head")},
 	}
 	d.Tags["minecraft:fluid"] = map[key.Key][]registry.ID{"minecraft:water": {1}, "minecraft:lava": {2}}
 }
@@ -763,11 +767,13 @@ var documents = map[string]string{
 func addRest(d *registry.Data) {
 	kinds := Register(d, "entity_type", "falling_block", "tnt", "item", "player", "cow", "arrow", "minecart", "oak_boat", "trident", "stray", "snow_golem", "iron_golem", "fishing_bobber", "ominous_item_spawner")
 	classes := []string{"FallingBlockEntity", "PrimedTnt", "ItemEntity", "Player", "Cow", "Arrow", "Minecart", "Boat", "ThrownTrident", "Stray", "SnowGolem", "IronGolem", "FishingHook", "OminousItemSpawner"}
+	d.Categories = []registry.Category{{Name: "misc", Friendly: true}, {Name: "monster"}}
 	for i, k := range kinds.Keys {
 		d.Entities = append(d.Entities, registry.EntityType{Key: k, Class: classes[i], Width: 0.98, Height: 0.98, Eye: 0.5})
 	}
+	d.Entities[kinds.ID("minecraft:stray")].Category = 1
 	d.Tags["minecraft:entity_type"] = map[key.Key][]registry.ID{"minecraft:arrows": {kinds.ID("minecraft:arrow")}, "minecraft:boat": {kinds.ID("minecraft:oak_boat")}, "minecraft:does_not_break_brittle_ice": {kinds.ID("minecraft:stray")}, "minecraft:impact_projectiles": {kinds.ID("minecraft:arrow")}}
-	Register(d, "sound_event", "block.lever.click", "block.piston.extend", "block.piston.contract", "entity.generic.explode", "item.book.put", "ui.cartography_table.take_result", "block.note_block.harp")
+	Register(d, "sound_event", "block.lever.click", "block.piston.extend", "block.piston.contract", "entity.generic.explode", "item.book.put", "ui.cartography_table.take_result", "block.note_block.harp", "block.dried_ghast.place", "block.dried_ghast.place_in_water", "block.conduit.attack.target")
 	Register(d, "particle_type", "explosion", "explosion_emitter", "note")
 	for i, name := range []string{"PARTICLES_AND_SOUND_DESTROY_BLOCK", "LAVA_FIZZ", "REDSTONE_TORCH_BURNOUT", "PARTICLES_AND_SOUND_PLANT_GROWTH", "COMPOSTER_FILL", "SOUND_EXTINGUISH_FIRE"} {
 		d.LevelEvents[name] = registry.LevelEvent{Number: int32(1500 + i)}

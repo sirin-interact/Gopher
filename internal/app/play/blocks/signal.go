@@ -353,6 +353,13 @@ func tickLamp(l *level, p pos, s state) {
 	}
 }
 
+// updateHeadPower lets clients open the mouth of a dragon and move the ears of a piglin.
+func updateHeadPower(l *level, p pos, s state, _ registry.ID, _ bool) {
+	if fed := l.powered(p); fed != l.b.table.Is(s, block.Powered) {
+		l.set(p, l.b.table.Put(s, block.Powered, fed), 0)
+	}
+}
+
 func updateBulb(l *level, p pos, s state, _ registry.ID, _ bool) {
 	t := l.b.table
 	fed := l.powered(p)
@@ -560,6 +567,9 @@ func removedDiode(l *level, p pos, s state, moved bool) {
 }
 
 func useRepeater(l *level, p pos, s state, c *Click) result {
+	if !c.By.Builds(p, s) {
+		return passed
+	}
 	delay := l.b.table.Get(s, block.Delay)%4 + 1
 	l.set(p, l.b.table.With(s, block.Delay, delay), notify)
 	return done
@@ -671,6 +681,9 @@ func tickComparator(l *level, p pos, s state) {
 }
 
 func useComparator(l *level, p pos, s state, c *Click) result {
+	if !c.By.Builds(p, s) {
+		return passed
+	}
 	mode := 1 - l.b.table.Get(s, block.Mode)
 	pitch := float32(0.5)
 	if mode == block.Subtract {

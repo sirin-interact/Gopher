@@ -2,10 +2,13 @@ package entities
 
 import (
 	"math"
+	"slices"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
 func TestOthersSendMobs(t *testing.T) {
@@ -75,4 +78,138 @@ func TestRulesOfPluginsHoldBackGoals(t *testing.T) {
 	b.Rule(e, [parts]int8{Unruled, Unruled, Unruled, Unruled})
 	b.Mute(e, Walks, false)
 	flees(false, "without goals for its legs")
+}
+
+func TestOthersTakeSingleGoals(t *testing.T) {
+	b := newMeadow(t, nil)
+	b.join("Anna", 0.5, 64, 8.5)
+	e, m := b.put("cow", 0.5, 64, 0.5)
+	names := func() (list []string) {
+		for _, w := range b.Wishes(e) {
+			if !w.Taken {
+				list = append(list, w.Name)
+			}
+		}
+		return list
+	}
+	all := names()
+	if len(all) != len(m.kind.goals)-1 || !slices.Contains(all, "panic") || !slices.Contains(all, "random_look_around") { // nobody else knows the one for leads
+		t.Errorf("a cow has the goals %v", all)
+	}
+	equal(t, "goals with this name", b.Take(e, "panic", false, true), 1)
+	b.Hurt(e, b.Damage("minecraft:lava"), 0.1)
+	b.pass(4)
+	if slices.Contains(names(), "panic") || b.Ranks(e)[0] == 1 {
+		t.Error("it panics although nobody lets it")
+	}
+	b.Take(e, "panic", false, false)
+	m.pause = 0
+	b.Hurt(e, b.Damage("minecraft:lava"), 0.1)
+	b.until("it panics again", 20, func() bool { return b.Ranks(e)[0] == 1 })
+	b.Take(e, "", false, true)
+	b.pass(2)
+	equal(t, "goals that are left", len(names()), 0)
+	b.Mute(e, 0, true)
+	b.Take(e, "float", false, false)
+	if !slices.Equal(names(), []string{"float"}) {
+		t.Errorf("after it got one goal back it has %v", names())
+	}
+
+	slime, _ := b.put("slime", 5.5, 64, 0.5)
+	b.pass(5)
+	b.Take(slime, "", false, true)
+	b.until("it has landed", 60, func() bool { return slime.Body.OnGround })
+	b.pass(20)
+	at := slime.Body.Pos
+	b.pass(100)
+	equal(t, "place of a slime without goals", slime.Body.Pos, at)
+}
+
+func TestOthersLeadMobsByHand(t *testing.T) {
+	b := newMeadow(t, nil)
+	b.join("Anna", 0.5, 64, 8.5)
+	e, m := b.put("cow", 0.5, 64, 0.5)
+	b.Mute(e, 0, true)
+	b.pass(2)
+	way := Way{Places: []geom.BlockPos{{Y: 64}, {X: 1, Y: 64}, {X: 2, Y: 64, Z: 1}, {X: 3, Y: 64, Z: 1}}}
+	to := geom.Vec3{X: 3.5, Y: 64, Z: 1.5}
+	equal(t, "follows", b.Follow(e, way, to, 1), true)
+	equal(t, "walks", b.Walks(e), true)
+	b.Hurry(e, 1.5)
+	equal(t, "pace", m.mind.pace, 1.5)
+	b.until("it is there", 100, func() bool { return !b.Walks(e) })
+	if far := between(e.Body.Pos, to); far > 1 {
+		t.Errorf("it ends at %v", e.Body.Pos)
+	}
+	equal(t, "follows nothing", b.Follow(e, Way{}, to, 1), false)
+	equal(t, "follows from beyond the end", b.Follow(e, Way{Places: way.Places, Next: 4}, to, 1), false)
+	equal(t, "follows for ever", b.Follow(e, Way{Places: make([]geom.BlockPos, longestWay+1)}, to, 1), false)
+
+	from := e.Body.Pos
+	for range 10 {
+		b.Head(e, geom.Vec3{X: 3.5, Y: 64, Z: 9.5}, 1)
+		b.pass(1)
+	}
+	if e.Body.Pos.Z-from.Z < 0.5 {
+		t.Errorf("it went from %v to %v", from, e.Body.Pos)
+	}
+	b.pass(5)
+	b.Head(e, geom.Vec3{X: 3.5, Y: 64, Z: 90.5}, 1)
+	at := e.Body.Pos
+	back := Way{Places: []geom.BlockPos{blockAt(at), {X: blockAt(at).X, Y: 64, Z: blockAt(at).Z - 3}}}
+	b.Follow(e, back, geom.Vec3{X: at.X, Y: 64, Z: at.Z - 3}, 1)
+	b.pass(20)
+	if e.Body.Pos.Z >= at.Z {
+		t.Errorf("a way that comes later does not count: from %v to %v", at, e.Body.Pos)
+	}
+	b.Stay(e)
+	b.Gaze(e, geom.Vec3{X: e.Body.Pos.X - 10, Y: 65, Z: e.Body.Pos.Z}, 180)
+	b.pass(1)
+	if yaw := between180(e.Body.HeadYaw - 90); yaw > 1 || yaw < -1 {
+		t.Errorf("it looks to %v", e.Body.HeadYaw)
+	}
+	b.pass(20)
+	b.Hop(e)
+	b.pass(1)
+	if e.Body.Vel.Y <= 0 {
+		t.Error("it does not jump")
+	}
+}
+
+func TestOthersLetMobsAttack(t *testing.T) {
+	petLabs(t, testSky{}, testOthersLetMobsAttack)
+}
+
+func testOthersLetMobsAttack(t *testing.T, b *lab) {
+	p, _ := b.join("Anna", 8.5, 64, 0.5)
+	p.Mode = Creative
+	for mob, shot := range map[string]key.Key{"skeleton": "minecraft:arrow", "witch": "minecraft:splash_potion", "snow_golem": "minecraft:snowball", "llama": "minecraft:llama_spit"} {
+		e, _ := b.put(mob, 0.5, 64, 0.5)
+		equal(t, mob+" shoots", b.Fires(e, p.Entity, 1), true)
+		if kind := b.Types.ID(shot); kind != registry.None && b.roomOf(p.Entity).ents.Count(kind) == 0 {
+			t.Errorf("nothing leaves a %s", mob)
+		}
+		b.exit(e, entity.Discarded)
+	}
+	cow, _ := b.put("cow", 0.5, 64, 0.5)
+	equal(t, "a cow shoots", b.Fires(cow, p.Entity, 1), false)
+	equal(t, "a cow rams", b.Rams(cow, p.Entity), false)
+	equal(t, "a cow is a bullet", b.AimBullet(cow, p.Entity), false)
+
+	goat, m := b.put("goat", 0.5, 64, 6.5)
+	pig, _ := b.put("pig", 0.5, 64, 12.5)
+	pig.Logic.(*Mob).Still = true
+	m.Nature.(*Goat).rams = 1 << 20
+	equal(t, "a goat rams", b.Rams(goat, pig), true)
+	whole := pig.Logic.(*Mob).Health
+	b.until("it has hit", 200, func() bool { return pig.Logic.(*Mob).Health < whole })
+
+	shulker, _ := b.put("shulker", 20.5, 64, 0.5)
+	shot := b.Shoot(b.level, Shot{Kind: b.Types.ID("minecraft:shulker_bullet"), By: shulker, At: geom.Vec3{X: 20.5, Y: 66, Z: 0.5}, Way: geom.Vec3{Y: 1}, Force: shulkerBulletSpeed})
+	equal(t, "aims", b.AimBullet(shot, pig), true)
+	equal(t, "target", b.BulletTarget(shot), pig)
+	b.AimBullet(shot, nil)
+	if o := b.BulletTarget(shot); o != nil || shot.Extra.Has("Target") {
+		t.Errorf("a bullet without a target follows %v", o)
+	}
 }

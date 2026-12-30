@@ -22,6 +22,7 @@ type mind struct {
 	failed  int32     // ways in a row that did not get there
 	refused int32     // one more than its age when it last was not allowed to look for a way
 	toll    int32     // places it looked at for its last way, or would
+	unsure  bool      // whether it may go that way, until others have been asked
 	want    steering
 	told    bid       // by its rider
 	tells   bid       // its mount
@@ -92,6 +93,7 @@ const (
 
 // goal is something a being may want. Those with a lower rank take the parts of the body they need from others.
 type goal struct {
+	name  string // in the words of the plugin API, "" for one that it does not know
 	rank  int8
 	uses  limb
 	each  bool                // runs in every tick, not only in every second one
@@ -102,7 +104,7 @@ type goal struct {
 }
 
 // choose decides which goals of a list a being follows, and follows them.
-func (t *thought) choose(list []goal, running *uint32) {
+func (t *thought) choose(list []goal, running *uint32, taken uint32) {
 	if t.odd() {
 		for i := range list {
 			if g := &list[i]; *running>>i&1 != 0 && g.each && g.run != nil {
@@ -122,7 +124,7 @@ func (t *thought) choose(list []goal, running *uint32) {
 		if *running>>i&1 == 0 {
 			continue
 		}
-		if list[i].uses&t.yoke != 0 || !t.m.mind.rule.allows(&list[i]) || !list[i].stay(t) {
+		if taken>>i&1 != 0 || list[i].uses&t.yoke != 0 || !t.m.mind.rule.allows(&list[i]) || !list[i].stay(t) {
 			stop(i)
 			continue
 		}
@@ -137,7 +139,7 @@ func (t *thought) choose(list []goal, running *uint32) {
 		if *running>>i&1 != 0 || g.uses&t.yoke != 0 {
 			continue
 		}
-		free := t.m.mind.rule.allows(g)
+		free := taken>>i&1 == 0 && t.m.mind.rule.allows(g)
 		for part, by := range held {
 			free = free && (g.uses>>part&1 == 0 || by < 0 || list[by].rank > g.rank)
 		}
@@ -186,12 +188,24 @@ func (t *thought) odd() bool { return (t.e.Age+int32(t.e.ID))&1 != 0 }
 
 func (t *thought) think() {
 	m := t.m
+	if m.mind.unsure { // whoever was to ask has not
+		m.mind.unsure = false
+		t.halt()
+	}
+	ruled := m.mind.rule != nil
+	var x rule
+	if ruled {
+		x = *m.mind.rule
+	}
 	t.reins()
-	t.choose(m.kind.hunts, &m.mind.hunts)
-	t.choose(m.kind.goals, &m.mind.goals)
+	t.choose(m.kind.hunts, &m.mind.hunts, x.hunts)
+	t.choose(m.kind.goals, &m.mind.goals, x.goals)
 	t.follow()
 	if m.kind.act != nil {
 		m.kind.act(t)
+	}
+	if ruled {
+		t.bends(m.mind.rule)
 	}
 	if !t.follows() {
 		t.steer()
@@ -396,6 +410,22 @@ func (t *thought) inset() float64 { return float64(int32(t.legs().Size.Width+1))
 
 // walk looks for a way to a place and starts to follow it. It returns whether the way gets there. Whoever calls it has asked mayLook.
 func (t *thought) walk(to geom.Vec3, pace float64, reach int32) bool {
+	looked := t.looked
+	t.looked = false
+	found := t.finds(to, pace, reach)
+	if t.looked && t.walking() && !t.quiet && t.w.s.hears&Ways != 0 {
+		d := deed{do: asksForWay, at: to, other: t.after}
+		if t.after != 0 {
+			d.n = 1
+		}
+		t.m.mind.unsure = true
+		t.plan(d)
+	}
+	t.looked = t.looked || looked
+	return found
+}
+
+func (t *thought) finds(to geom.Vec3, pace float64, reach int32) bool {
 	if t.glides(to) {
 		return t.glide(to, pace, reach)
 	}
@@ -427,7 +457,7 @@ func (t *thought) leave(to geom.Vec3, pace float64) bool {
 // follow goes on with the way of a being.
 func (t *thought) follow() {
 	m, b := &t.m.mind, t.legs()
-	if !t.walking() {
+	if !t.walking() || m.unsure {
 		return
 	}
 	next, inset := m.way[m.at], t.inset()

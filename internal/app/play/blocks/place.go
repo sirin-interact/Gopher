@@ -351,7 +351,7 @@ func placePropagule(l *level, c *placing, s state) (state, bool) {
 func placeHead(l *level, c *placing, s state) (state, bool) {
 	for _, way := range c.tries() {
 		if block.Horizontal(way) && !l.b.table.Any(l.get(block.Next(c.at, way)), registry.Replaceable) {
-			return l.b.table.Turn(s, block.Opposite(way)), true
+			return l.b.table.Put(l.b.table.Turn(s, block.Opposite(way)), block.Powered, l.powered(c.at)), true
 		}
 	}
 	return s, false
@@ -447,11 +447,11 @@ func placeChest(l *level, c *placing, s state) (state, bool) {
 }
 
 func placeRotated(l *level, c *placing, s state) (state, bool) {
-	yaw := float64(c.look.Yaw)
-	if !l.kind(s).is(skull) {
-		yaw += 180
-	}
-	return l.b.table.With(s, block.Rotation, sixteenth(yaw)), true
+	return l.b.table.With(s, block.Rotation, sixteenth(float64(c.look.Yaw)+180)), true
+}
+
+func placeStandingHead(l *level, c *placing, s state) (state, bool) {
+	return l.b.table.Put(l.b.table.With(s, block.Rotation, sixteenth(float64(c.look.Yaw))), block.Powered, l.powered(c.at)), true
 }
 
 func placeHangingSign(l *level, c *placing, s state) (state, bool) {

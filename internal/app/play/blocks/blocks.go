@@ -211,6 +211,7 @@ type Wildlife interface {
 type Being struct {
 	Eyes     float32 // height above its feet
 	Living   bool
+	Dead     bool // it falls over
 	Sneaking bool
 	Burning  bool
 	InTheWay bool    // no block may be put where it is

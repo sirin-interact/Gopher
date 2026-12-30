@@ -19,7 +19,7 @@ const (
 
 // opensDoors lets a being go through doors of wood and copper. Its costs for them have to be 0.
 func opensDoors(rank int8) goal {
-	return goal{rank: rank, each: true, begin: func(t *thought) bool {
+	return goal{name: "open_door", rank: rank, each: true, begin: func(t *thought) bool {
 		p, ok := t.doorAhead()
 		if ok {
 			t.m.mind.door, t.m.mind.ajar = p, doorOpen
@@ -112,7 +112,7 @@ func batters(rank int8, may func(*thought) bool) goal {
 	shows := func(t *thought, stage int32) {
 		t.plan(deed{do: cracksDoor, at: middle(t.m.mind.wreck), n: float32(stage)})
 	}
-	return goal{rank: rank, each: true, begin: func(t *thought) bool {
+	return goal{name: "break_door", rank: rank, each: true, begin: func(t *thought) bool {
 		p, ok := t.doorAhead()
 		if !ok || !may(t) || !t.w.room.breaksDoors(t.w.s.Types.Info(t.e.Type), 1<<normal|1<<hard) || !t.w.s.rule(t.w.room.Level, "minecraft:mob_griefing") || t.m.mind.dice.below(doorOdds) != 0 {
 			return false
