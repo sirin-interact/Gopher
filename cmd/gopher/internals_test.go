@@ -340,7 +340,7 @@ func TestLostInsiders(t *testing.T) {
 }
 
 // snooping is a server with a plugin of this repository that reaches around the API.
-func snooping(t *testing.T, version, global string) *insider {
+func snooping(t *testing.T, version, global, properties string, environment ...string) *insider {
 	if hostProgram() == "" {
 		t.Skip("the plugin host is not built")
 	}
@@ -350,14 +350,14 @@ func snooping(t *testing.T, version, global string) *insider {
 	}
 	k := *endToEnd(t, version)
 	k.args = hostOptions
-	dir := k.pluginFolder(t, "difficulty=peaceful\n", snoop)
+	dir := k.pluginFolder(t, "difficulty=peaceful\n"+properties, snoop)
 	if err := os.MkdirAll(filepath.Join(dir, "config"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "config", "paper-global.yml"), []byte("_version: 32\n"+global), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	return &insider{running: k.start(t, dir)}
+	return &insider{running: k.start(t, dir, environment...)}
 }
 
 // TestSnooping: what plugins do with server internals must not disturb anybody else.
@@ -368,7 +368,7 @@ func TestSnooping(t *testing.T) {
 }
 
 func testSnooping(t *testing.T, version string) {
-	e := snooping(t, version, "")
+	e := snooping(t, version, "", "")
 	e.begin()
 	e.alice.must("register", e.alice.Message("minecraft:register", []byte("snoop:data")))
 	e.alice.must("send a message", e.alice.Message("snoop:data", []byte("a secret")))
@@ -457,7 +457,7 @@ func TestSnoopingBehindProxies(t *testing.T) {
 
 func testSnoopingBehindProxies(t *testing.T, version string) {
 	t.Run("Velocity", func(t *testing.T) {
-		e := snooping(t, version, "proxies:\n  velocity:\n    enabled: true\n    online-mode: false\n    secret: hunter2\n")
+		e := snooping(t, version, "proxies:\n  velocity:\n    enabled: true\n    online-mode: false\n    secret: hunter2\n", "")
 		b := e.join(client.Options{Name: "Alice", Answer: func(channel string, question []byte) []byte {
 			if channel != "velocity:player_info" || len(question) != 1 {
 				t.Errorf("the server asks %s %x", channel, question)
@@ -473,7 +473,7 @@ func testSnoopingBehindProxies(t *testing.T, version string) {
 		e.says("Velocity true, BungeeCord false, any true")
 	})
 	t.Run("BungeeCord", func(t *testing.T) {
-		e := snooping(t, version, "proxies:\n  bungee-cord:\n    enabled: true\n    online-mode: false\n")
+		e := snooping(t, version, "proxies:\n  bungee-cord:\n    enabled: true\n    online-mode: false\n", "")
 		skin, signature := strings.Repeat("dGV4", 400), strings.Repeat("c2ln", 170)
 		b := e.join(client.Options{Name: "Alice", Forwarded: "play.example.com\x00198.51.100.4\x0000112233445566778899aabbccddeeff\x00" +
 			`[{"name":"textures","value":"` + skin + `","signature":"` + signature + `"}]`})

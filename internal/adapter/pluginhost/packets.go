@@ -2,6 +2,8 @@ package pluginhost
 
 import (
 	"net"
+	"sync"
+	"time"
 
 	"github.com/sirin-interact/gopher/internal/adapter/pluginhost/ring"
 )
@@ -14,6 +16,23 @@ type Packets interface {
 	Receive(method uint16, connection uint32, body []byte) error
 	// Detach may run at the same time as the last Receive.
 	Detach()
+}
+
+// crew watches the threads of the host that run what plugins do with packets.
+type crew struct {
+	mu    sync.Mutex
+	still [ring.Threads]standstill
+}
+
+// stalled returns how long the slowest thread has been busy with the same packet although more wait for it.
+func (c *crew) stalled(region *ring.Region, now time.Duration) (longest time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for i := range c.still {
+		done, waits := region.Thread(i)
+		longest = max(longest, c.still[i].look(uint64(done), waits, now))
+	}
+	return longest
 }
 
 // welcome waits until the host wants packets, which it does only for some plugins.

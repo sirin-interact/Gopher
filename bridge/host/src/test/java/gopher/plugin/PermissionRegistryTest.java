@@ -4,10 +4,14 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import org.bukkit.permissions.Permissible;
 import org.bukkit.permissions.Permission;
 import org.bukkit.permissions.PermissionDefault;
@@ -19,7 +23,8 @@ class PermissionRegistryTest {
     private static final int EACH = 2000;
     private static final int NAMES = 50;
 
-    private final PermissionRegistry registry = new PermissionRegistry(new SimplePluginManager(null, null));
+    private final SimplePluginManager fields = new SimplePluginManager(null, null);
+    private final PermissionRegistry registry = new PermissionRegistry(fields);
 
     private static Permissible somebody() {
         return (Permissible) Proxy.newProxyInstance(Permissible.class.getClassLoader(), new Class<?>[] {Permissible.class},
@@ -28,6 +33,30 @@ class PermissionRegistryTest {
                     case "equals" -> self == arguments[0];
                     default -> null;
                 });
+    }
+
+    /** Permission plugins put maps of their own there, which ask the players. One of those may just hold what a plugin needs for its answer. */
+    @Test
+    void mapsOfPluginsMayWaitForThreadsThatAskToo() throws Exception {
+        Permissible somebody = somebody();
+        try (ExecutorService pool = Executors.newSingleThreadExecutor()) {
+            Map<Permissible, Boolean> foreign = new HashMap<>() {
+                @Override
+                public Set<Permissible> keySet() {
+                    try {
+                        pool.submit(() -> registry.getPermission("name")).get(10, TimeUnit.SECONDS);
+                    } catch (Exception e) {
+                        throw new IllegalStateException("the other thread waits for this one", e);
+                    }
+                    return super.keySet();
+                }
+            };
+            foreign.put(somebody, true);
+            fields.permSubs.put("name", foreign);
+            assertEquals(Set.of(somebody), registry.getPermissionSubscriptions("name"));
+            fields.defSubs.put(true, foreign);
+            assertEquals(Set.of(somebody), registry.getDefaultPermSubscriptions(true));
+        }
     }
 
     /** Players who log in ask for their permissions on threads of their own, while others join and plugins start. */

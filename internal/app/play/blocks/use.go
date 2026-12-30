@@ -263,7 +263,7 @@ func (l *level) spend(c *Click) bool {
 	return true
 }
 
-// feeder is a player who uses up bone meal as soon as something is sure to grow.
+// feeder is who uses bone meal: a player, who loses it as soon as something is sure to grow, or nobody for dispensers and plugins.
 type feeder struct {
 	Player
 	with *Click
@@ -272,7 +272,15 @@ type feeder struct {
 // feeds takes the bone meal away. It is false when the player who used it has gone.
 func (l *level) feeds(by Player) bool {
 	x, ok := by.(feeder)
-	return !ok || l.spend(x.with)
+	return !ok || x.with == nil || l.spend(x.with)
+}
+
+// userOf returns the player who used bone meal, or nil.
+func userOf(by Player) Player {
+	if x, ok := by.(feeder); ok {
+		return x.Player
+	}
+	return by
 }
 
 // stow moves one item from the hand into the first port that takes it. The hand is empty before anybody hears of it.

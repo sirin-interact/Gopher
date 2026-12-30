@@ -9,6 +9,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.WeakHashMap;
+import java.util.function.Supplier;
 import org.bukkit.permissions.Permissible;
 import org.bukkit.permissions.Permission;
 import org.bukkit.plugin.SimplePluginManager;
@@ -150,9 +151,23 @@ public final class PermissionRegistry implements PermissionManager {
     }
 
     @Override
-    public synchronized Set<Permissible> getPermissionSubscriptions(String name) {
-        Map<Permissible, Boolean> subscribers = fields.permSubs.get(normal(name));
-        return subscribers == null ? Set.of() : Set.copyOf(subscribers.keySet());
+    public Set<Permissible> getPermissionSubscriptions(String name) {
+        return namesIn(() -> fields.permSubs.get(normal(name)));
+    }
+
+    /** A map of a plugin asks every player for his permissions when somebody reads its keys. That may take locks of the plugin. */
+    private Set<Permissible> namesIn(Supplier<Map<Permissible, Boolean>> source) {
+        Map<Permissible, Boolean> subscribers;
+        synchronized (this) {
+            subscribers = source.get();
+            if (subscribers == null) {
+                return Set.of();
+            }
+            if (subscribers instanceof WeakHashMap) {
+                return Set.copyOf(subscribers.keySet());
+            }
+        }
+        return Set.copyOf(subscribers.keySet());
     }
 
     @Override
@@ -169,8 +184,7 @@ public final class PermissionRegistry implements PermissionManager {
     }
 
     @Override
-    public synchronized Set<Permissible> getDefaultPermSubscriptions(boolean op) {
-        Map<Permissible, Boolean> subscribers = fields.defSubs.get(op);
-        return subscribers == null ? Set.of() : Set.copyOf(subscribers.keySet());
+    public Set<Permissible> getDefaultPermSubscriptions(boolean op) {
+        return namesIn(() -> fields.defSubs.get(op));
     }
 }
