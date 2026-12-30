@@ -2,9 +2,11 @@ package helper
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"testing"
 	"time"
@@ -31,7 +33,14 @@ type edition struct {
 	version string
 	runtime Runtime
 	data    *registry.Data
+	shared  *Helper // for all tests that need no world, the consent is only claimed for the files that they run with
 }
+
+var (
+	editions sync.Map // of functions that open an edition only once, by the version
+	seats    = make(chan struct{}, min(max(runtime.GOMAXPROCS(0)/4, 1), 8))
+	scratch  = sync.OnceValues(func() (string, error) { return os.MkdirTemp("", "") }) // for what several tests use
+)
 
 // eachEdition runs a test with <version>/server.jar below GOPHER_MOJANG. GOPHER_CACHE may name a folder that keeps what is made of them.
 func eachEdition(t *testing.T, f func(t *testing.T, e edition)) {
@@ -39,8 +48,19 @@ func eachEdition(t *testing.T, f func(t *testing.T, e edition)) {
 	if dir == "" {
 		t.Skip("GOPHER_MOJANG is not set")
 	}
+	measures := os.Getenv("GOPHER_PERF") != ""
+	if !measures {
+		t.Parallel()
+	}
 	for _, version := range provision.Versions() {
-		t.Run(version, func(t *testing.T) { f(t, openEdition(t, dir, version)) })
+		t.Run(version, func(t *testing.T) {
+			if !measures {
+				t.Parallel()
+				seats <- struct{}{}
+				t.Cleanup(func() { <-seats })
+			}
+			f(t, openEdition(t, dir, version))
+		})
 	}
 }
 
@@ -48,7 +68,7 @@ func eachEdition(t *testing.T, f func(t *testing.T, e edition)) {
 func oldestAndNewest(t *testing.T, f func(t *testing.T, e edition)) {
 	all := provision.Versions()
 	eachEdition(t, func(t *testing.T, e edition) {
-		if name := e.data.Version.Name; name != all[0] && name != all[len(all)-1] {
+		if e.version != all[0] && e.version != all[len(all)-1] {
 			t.Skip("tried with the oldest and the newest version")
 		}
 		f(t, e)
@@ -57,25 +77,68 @@ func oldestAndNewest(t *testing.T, f func(t *testing.T, e edition)) {
 
 func openEdition(tb testing.TB, dir, version string) edition {
 	tb.Helper()
-	server := tb.TempDir()
-	must(tb, os.Mkdir(filepath.Join(server, "cache"), 0o755))
+	open, _ := editions.LoadOrStore(version, sync.OnceValues(func() (edition, error) { return prepare(dir, version) }))
+	e, err := open.(func() (edition, error))()
+	must(tb, err)
+	return e
+}
+
+func prepare(dir, version string) (e edition, err error) {
+	root, err := scratch()
+	if err != nil {
+		return e, err
+	}
+	server := filepath.Join(root, version)
+	if err := os.MkdirAll(filepath.Join(server, "cache"), 0o755); err != nil {
+		return e, err
+	}
 	for from, to := range map[string]string{"server.jar": "mojang_" + version + ".jar", "server_mappings.txt": "mojang_" + version + "_mappings.txt"} {
 		content, err := os.ReadFile(filepath.Join(dir, version, from))
-		if err == nil {
-			must(tb, os.WriteFile(filepath.Join(server, "cache", to), content, 0o644))
+		if err != nil {
+			continue
+		}
+		if err := os.WriteFile(filepath.Join(server, "cache", to), content, 0o644); err != nil {
+			return e, err
 		}
 	}
 	p, err := provision.New(provision.Options{ServerDir: server, CacheDir: os.Getenv("GOPHER_CACHE"), Offline: true})
-	must(tb, err)
-	pack, err := p.Pack(tb.Context(), version)
-	must(tb, err)
+	if err != nil {
+		return e, err
+	}
+	pack, err := p.Pack(context.Background(), version)
+	if err != nil {
+		return e, err
+	}
 	data, err := versionpack.Load(versionpack.Options{Pack: pack.Static, Bundle: pack.Datapack})
-	must(tb, err)
-	jars, err := p.ServerJars(tb.Context(), version)
-	must(tb, err)
-	java, err := provision.FindJava(tb.Context(), "")
-	must(tb, err)
-	return edition{version, Runtime{Java: java.Path, Major: java.Major, ClassPath: jars}, data}
+	if err != nil {
+		return e, err
+	}
+	jars, err := p.ServerJars(context.Background(), version)
+	if err != nil {
+		return e, err
+	}
+	java, err := provision.FindJava(context.Background(), "")
+	if err != nil {
+		return e, err
+	}
+	e = edition{version: version, runtime: Runtime{Java: java.Path, Major: java.Major, ClassPath: jars}, data: data}
+	e.shared = New(Options{
+		EULAAccepted: true, Runtime: func(context.Context) (Runtime, error) { return e.runtime, nil }, Data: data, Dir: filepath.Join(server, "helper"), Threads: 2, Idle: 10 * time.Second,
+	})
+	return e, nil
+}
+
+// tidy ends what the tests have shared.
+func tidy() {
+	editions.Range(func(_, open any) bool {
+		if e, err := open.(func() (edition, error))(); err == nil {
+			_ = e.shared.Close()
+		}
+		return true
+	})
+	if root, err := scratch(); err == nil {
+		_ = os.RemoveAll(root)
+	}
 }
 
 // logTo passes output of a process on to a test.
@@ -150,25 +213,30 @@ func dimension(tb testing.TB, d *registry.Data, name key.Key) *world.Dimension {
 	return dim
 }
 
-// java runs a class of testdata with the classes of the helper and the game.
-func (e edition) java(tb testing.TB, threads int, dir, class string, args ...string) {
-	tb.Helper()
-	out := tb.TempDir()
-	must(tb, os.CopyFS(out, os.DirFS(filepath.Join("gen", "classes"))))
-	javac := filepath.Join(filepath.Dir(e.runtime.Java), "javac")
-	if text, err := exec.Command(javac, "-nowarn", "-cp", out, "-d", out, filepath.Join("testdata", class+".java")).CombinedOutput(); err != nil {
-		tb.Fatalf("%v\n%s", err, text)
+// classesOfTests are those of the helper and of testdata.
+var classesOfTests = sync.OnceValues(func() (string, error) {
+	root, err := scratch()
+	if err != nil {
+		return "", err
 	}
-	h := New(Options{Heap: func() int64 { return 2 << 30 }, Threads: threads})
-	arguments, err := h.arguments(e.runtime, dir, out)
-	must(tb, err)
-	arguments[len(arguments)-1] = "gopher.helper." + class
-	command := exec.CommandContext(tb.Context(), e.runtime.Java, append(arguments, args...)...)
-	command.Dir, command.WaitDelay = dir, time.Second
-	if text, err := command.CombinedOutput(); err != nil {
-		tb.Fatalf("%s: %v\n%s", class, err, text)
+	java, err := provision.FindJava(context.Background(), "")
+	if err != nil {
+		return "", err
 	}
-}
+	out := filepath.Join(root, "classes")
+	if err := os.CopyFS(out, os.DirFS(filepath.Join("gen", "classes"))); err != nil {
+		return "", err
+	}
+	sources, err := filepath.Glob(filepath.Join("testdata", "*.java"))
+	if err != nil {
+		return "", err
+	}
+	text, err := exec.Command(filepath.Join(filepath.Dir(java.Path), "javac"), append([]string{"-nowarn", "-cp", out, "-d", out}, sources...)...).CombinedOutput()
+	if err != nil {
+		return "", fmt.Errorf("%w\n%s", err, text)
+	}
+	return out, nil
+})
 
 func writeCompound(tb testing.TB, name string, c *nbt.Compound) {
 	tb.Helper()

@@ -10,6 +10,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -40,31 +41,63 @@ func number(tb testing.TB, name string, otherwise int) int {
 	return n
 }
 
-// reference has the game alone make chunks, as many at once as it has threads, and returns the folder of the level, whose files hold them and
-// all that is begun. Between two groups the game ends and starts again.
-func (e edition) reference(tb testing.TB, threads int, dim key.Key, groups ...[]geom.ChunkPos) string {
-	tb.Helper()
-	return e.referenceIn(tb, threads, dim, func(string) {}, groups...)
+// area is a part of a dimension that the game alone makes.
+type area struct {
+	dir    string // that blank has made
+	dim    key.Key
+	places []geom.ChunkPos
 }
 
-// referenceIn lets prepare put files into the folder of the level first.
-func (e edition) referenceIn(tb testing.TB, threads int, dim key.Key, prepare func(level string), groups ...[]geom.ChunkPos) string {
+// blank makes a folder in which the game alone can make land.
+func (e edition) blank(tb testing.TB) string {
 	tb.Helper()
 	dir := tb.TempDir()
-	prepare(filepath.Join(dir, "terrain"))
 	settings, _ := e.settings(tb, filepath.Join(tb.TempDir(), "world"))
 	structures, _ := settings.Get("generate_structures")
 	writeCompound(tb, filepath.Join(dir, "settings.nbt"), settings.Put("generate_features", structures))
 	packs := nbt.NewCompound().Put("Enabled", nbt.NewList(nbt.String, "vanilla")).Put("Disabled", nbt.NewList(nbt.String))
 	writeCompound(tb, filepath.Join(dir, "level.nbt"), nbt.NewCompound().Put("DataPacks", packs))
-	for _, places := range groups {
-		list := make([]string, len(places))
-		for i, p := range places {
+	return dir
+}
+
+func levelIn(dir string) string { return filepath.Join(dir, "terrain") }
+
+// play has the game alone make land, as many chunks at once as it has threads. The levels hold it then and all that is begun.
+func (e edition) play(tb testing.TB, threads int, all ...area) {
+	tb.Helper()
+	arguments := []string{strconv.Itoa(threads)}
+	for _, l := range all {
+		list := make([]string, len(l.places))
+		for i, p := range l.places {
 			list[i] = fmt.Sprintf("%d,%d", p.X, p.Z)
 		}
-		e.java(tb, threads, dir, "Reference", dir, string(dim), strconv.Itoa(threads), strings.Join(list, ";"))
+		arguments = append(arguments, l.dir, string(l.dim), strings.Join(list, ";"))
 	}
-	return filepath.Join(dir, "terrain")
+	e.java(tb, threads, all[0].dir, "Reference", arguments...)
+}
+
+// java runs a class of testdata with those of the helper and the game.
+func (e edition) java(tb testing.TB, threads int, dir, class string, args ...string) {
+	tb.Helper()
+	out, err := classesOfTests()
+	must(tb, err)
+	h := New(Options{Heap: func() int64 { return 2 << 30 }, Threads: threads})
+	arguments, err := h.arguments(e.runtime, dir, out)
+	must(tb, err)
+	arguments[len(arguments)-1] = "gopher.helper." + class
+	command := exec.CommandContext(tb.Context(), e.runtime.Java, append(arguments, args...)...)
+	command.Dir, command.WaitDelay = dir, time.Second
+	if text, err := command.CombinedOutput(); err != nil {
+		tb.Fatalf("%s: %v\n%s", class, err, text)
+	}
+}
+
+// reference has the game alone make chunks and returns the folder of the level.
+func (e edition) reference(tb testing.TB, threads int, dim key.Key, places []geom.ChunkPos) string {
+	tb.Helper()
+	dir := e.blank(tb)
+	e.play(tb, threads, area{dir, dim, places})
+	return levelIn(dir)
 }
 
 func (e edition) chunks(tb testing.TB, level string, upgrader port.Upgrader) *anvil.Store {
@@ -153,18 +186,31 @@ func otherDifferences(want, got *world.Column) (names []string) {
 
 // TestTerrainIsThatOfTheGame compares with chunks that only the game has touched. GOPHER_TERRAIN_SIDE makes the square larger.
 func TestTerrainIsThatOfTheGame(t *testing.T) {
-	side := number(t, "GOPHER_TERRAIN_SIDE", 6)
+	places := square(number(t, "GOPHER_TERRAIN_SIDE", 6))
+	for i := range places {
+		places[i].X, places[i].Z = places[i].X-300, places[i].Z+100
+	}
 	eachEdition(t, func(t *testing.T, e edition) {
-		for _, dim := range []key.Key{"minecraft:overworld", "minecraft:the_nether", "minecraft:the_end"} {
-			t.Run(string(dim[len("minecraft:"):]), func(t *testing.T) {
-				d := e.compare(t, alone, dim, side)
-				if !d.tolerable() {
+		var all []area
+		dir := e.blank(t)
+		for _, dim := range allDimensions {
+			all = append(all, area{dir, dim, places})
+		}
+		e.play(t, alone, all...)
+		saved := e.chunks(t, levelIn(dir), nil)
+		h := e.helper(t, func(o *Options) { o.Threads = alone })
+		e.open(t, h, t.TempDir())
+		for _, l := range all {
+			t.Run(string(l.dim[len("minecraft:"):]), func(t *testing.T) {
+				if d := e.compare(t, saved, h, l); !d.tolerable() {
 					t.Error("not the same")
 				}
 			})
 		}
 	})
 }
+
+var allDimensions = []key.Key{"minecraft:overworld", "minecraft:the_nether", "minecraft:the_end"}
 
 type difference struct{ chunks, equal, blocks, biomes, others, entities int }
 
@@ -185,18 +231,11 @@ func (d difference) tolerable() bool {
 	return d.equal*4 >= d.chunks*3 && d.blocks <= d.chunks*50 && d.biomes == 0
 }
 
-// compare generates a square of land with the helper and with the game alone.
-func (e edition) compare(t *testing.T, threads int, dim key.Key, side int) (sum difference) {
-	land := square(side)
-	for i := range land {
-		land[i].X, land[i].Z = land[i].X-300, land[i].Z+100
-	}
-	saved := e.chunks(t, e.reference(t, threads, dim, land), nil)
-	h := e.helper(t, func(o *Options) { o.Threads = threads })
-	e.open(t, h, t.TempDir())
-	d := dimension(t, e.data, dim)
+// compare generates land with the helper that the game alone has made too.
+func (e edition) compare(t *testing.T, saved *anvil.Store, h *Helper, l area) (sum difference) {
+	d := dimension(t, e.data, l.dim)
 	start := time.Now()
-	e.generate(t, h, d, land, threads, func(got *world.Column, entities []*nbt.Compound) {
+	e.generate(t, h, d, l.places, alone, func(got *world.Column, entities []*nbt.Compound) {
 		want, others, err := saved.Load(t.Context(), d, got.Pos)
 		must(t, err)
 		sum.add(t, e, want, got)
@@ -339,9 +378,13 @@ func TestBegunChunksAreFinishedLikeByTheGame(t *testing.T) {
 		explored := square(4)
 		first := []geom.ChunkPos{{X: 4, Z: 0}, {X: 4, Z: 1}, {X: 4, Z: 2}, {X: 5, Z: 1}}
 		second := []geom.ChunkPos{{X: 4, Z: 3}, {X: 5, Z: 2}, {X: 3, Z: 4}, {X: 6, Z: 0}}
-		want := e.chunks(t, e.reference(t, alone, dim, explored, first, second), nil)
-		folder := e.reference(t, alone, dim, explored)
-		saved := e.chunks(t, folder, nil)
+		dir := e.blank(t)
+		e.play(t, alone, area{dir, dim, explored})
+		folder := filepath.Join(t.TempDir(), "explored")
+		must(t, os.CopyFS(folder, os.DirFS(levelIn(dir))))
+		e.play(t, alone, area{dir, dim, first}) // the game ends and starts again before the second ones
+		e.play(t, alone, area{dir, dim, second})
+		want, saved := e.chunks(t, levelIn(dir), nil), e.chunks(t, folder, nil)
 		d, own := dimension(t, e.data, dim), t.TempDir()
 		for _, places := range [][]geom.ChunkPos{first, second} {
 			h := e.helper(t, func(o *Options) { o.Threads, o.Dir = alone, own })
@@ -497,6 +540,17 @@ func TestWorldFromABackup(t *testing.T) {
 		must(t, os.CopyFS(dir, os.DirFS(backup)))
 		make(at(4))
 		make(at(8))
+	})
+}
+
+// TestNeighboursAreKeptWhenTheEndComesAtOnce closes a world before the game has let go of its last chunk.
+func TestNeighboursAreKeptWhenTheEndComesAtOnce(t *testing.T) {
+	eachEdition(t, func(t *testing.T, e edition) {
+		dir, own := e.blank(t), t.TempDir()
+		e.java(t, alone, dir, "Farewell", dir, own)
+		if kept := keptIn(t, own); !kept[geom.ChunkPos{X: 1, Z: 1}] || !kept[geom.ChunkPos{X: 2, Z: 1}] || !kept[geom.ChunkPos{X: 0, Z: 0}] {
+			t.Errorf("%d chunks are kept, but not those that are needed", len(kept))
+		}
 	})
 }
 
@@ -728,24 +782,27 @@ func TestLandOfAddedWorlds(t *testing.T) {
 		}
 		settings, level := e.settings(t, filepath.Join(t.TempDir(), "world"))
 		seeded := func(seed int64) *nbt.Compound { return settings.Clone().Put("seed", seed) }
-		land := func(h *Helper, d *world.Dimension) (sums [][sha256.Size]byte) {
+		land := func(h *Helper, d *world.Dimension) (all []*world.Column) {
 			t.Helper()
 			for _, p := range few {
 				c, _, err := h.Generate(t.Context(), d, p)
 				must(t, err)
-				sum := sha256.New()
-				for i := 1; i <= int(c.Dim.Sections); i++ {
-					for k := range world.Volume {
-						_ = binary.Write(sum, binary.LittleEndian, c.StateAt(i, k))
-					}
-				}
-				sums = append(sums, [sha256.Size]byte(sum.Sum(nil)))
-				c.Release()
+				t.Cleanup(c.Release)
+				all = append(all, c)
 			}
-			return sums
+			return all
+		}
+		// The game does not always give the chunks around one their trees in the same order.
+		same := func(what string, want, got []*world.Column) {
+			t.Helper()
+			for i, c := range got {
+				if blocks, biomes := e.differences(t, want[i], c); blocks > 200 || biomes > 0 {
+					t.Errorf("%s: %d blocks and %d biomes of chunk %v are others", what, blocks, biomes, c.Pos)
+				}
+			}
 		}
 		own := func(o *Options) { o.Threads = alone }
-		want := map[key.Key][][sha256.Size]byte{}
+		want := map[key.Key][]*world.Column{}
 		alike := e.helper(t, own)
 		must(t, alike.Open(World{Dir: t.TempDir(), Folder: func(name key.Key) string { return filepath.Join(root, "alone", filepath.Base(string(name[10:]))) }, Settings: seeded(77), Level: level}))
 		for _, kind := range []key.Key{overworld, nether} {
@@ -765,17 +822,16 @@ func TestLandOfAddedWorlds(t *testing.T) {
 				if _, err := h.Origin(t.Context(), d); err != nil {
 					t.Error(err)
 				}
-				if got := land(h, d); !slices.Equal(got, want[kind]) {
-					t.Errorf("round %d: %s has other land than a level with its seed", round, name)
-				}
+				same(fmt.Sprintf("round %d: %s and a level with its seed", round, name), want[kind], land(h, d))
 			}
 			for name := range names {
 				h.Drop(name)
 				must(t, os.RemoveAll(folder(name)))
 			}
 		}
-		if got := land(h, dimension(t, e.data, overworld)); !slices.Equal(got, main) {
-			t.Error("the level has other land than before")
+		same("the level", main, land(h, dimension(t, e.data, overworld)))
+		if blocks, _ := e.differences(t, want[overworld][0], main[0]); blocks < 2000 {
+			t.Errorf("another seed only changes %d blocks", blocks)
 		}
 	})
 }
