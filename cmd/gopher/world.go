@@ -17,6 +17,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/cmds"
 	"github.com/sirin-interact/gopher/internal/app/game"
 	"github.com/sirin-interact/gopher/internal/app/play/cartography"
+	"github.com/sirin-interact/gopher/internal/app/play/encounters"
 	"github.com/sirin-interact/gopher/internal/app/publish"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/key"
@@ -138,6 +139,7 @@ type land struct {
 	config.World
 	generator string  // the plugin that makes its chunks
 	reach     []int32 // in chunks, by entity type
+	heights   []int32 // in blocks
 }
 
 // lands reads the settings of dimensions when they are first needed.
@@ -169,7 +171,7 @@ func (l *lands) of(dim key.Key, name string) (*land, error) {
 	if p := c.Generators[name].BiomeProvider; p != "" {
 		l.site.log.Warnf("The settings name the biome provider %s for %s, but only a generator can bring one yet", p, name)
 	}
-	w.reach = reachOf(l.site.data, &w.Tracking, c.EntityRange)
+	w.reach, w.heights = reachOf(l.site.data, &w.Tracking, c.EntityRange), heightsOf(l.site.data, &w.TrackingHeights)
 	l.known[dim] = w
 	return w, nil
 }
@@ -190,8 +192,9 @@ func (l *lands) world(dim key.Key, name string) game.World {
 	w := l.orUsual(dim, name)
 	return game.World{
 		Orders: ordersOf(&w.World, l.site.log.Warnf), WindowPause: w.WindowPause, ToldSigns: w.ToldSigns, Twins: twinsOf(&w.World), OnlyPlayerTeams: !w.TeamsOfAll,
-		Radius: l.config.MaxWorldSize, OpenSigns: w.SignsInSpawnProtection, NoTreasure: !w.TreasureMaps, NoCredits: !w.EndCredits, EveryDragonEgg: w.EveryDragonEgg, OldTreasures: w.OldTreasures, Frames: cartography.Frames{Marks: w.FramedMaps.Marks, Every: w.FramedMaps.Every}, PortalFar: !w.PortalSearchScaled, Beings: beingsOf(&w.World, l.config, dim), Blocks: blocksOf(&w.World, l.config),
+		Radius: l.config.MaxWorldSize, OpenSigns: w.SignsInSpawnProtection, NoTreasure: !w.TreasureMaps, NoCredits: !w.EndCredits, EveryDragonEgg: w.EveryDragonEgg, Bosses: bossesOf(&w.World), WideSearch: w.WideSearch, FlatBedrock: w.FlatBedrock, TreeSnow: w.TreeSnow, TeamNames: w.TeamNames, OldTreasures: w.OldTreasures, OldWares: w.OldWares, Frames: cartography.Frames{Marks: w.FramedMaps.Marks, Every: w.FramedMaps.Every}, PortalFar: !w.PortalSearchScaled, Beings: beingsOf(&w.World, l.config, dim), Blocks: blocksOf(&w.World, l.config),
 		Simulation: w.SimulationDistance, AutoSave: w.AutoSaveInterval, Linger: int(w.UnloadDelay / tick.Period), RestsAlone: w.RestsAlone, PortalSearch: w.PortalSearchRadius, Generator: w.generator, AntiXray: publish.AntiXray(w.AntiXray), Reach: func(kind registry.ID) int32 { return w.reach[kind] },
+		Height: func(kind registry.ID) int32 { return w.heights[kind] },
 	}
 }
 
@@ -203,25 +206,45 @@ func reachOf(d *registry.Data, t *config.Tracking, percent int) []int32 {
 		if e.TrackRange <= 0 {
 			continue
 		}
-		blocks := t.Other
-		switch category := d.Enums["MobCategory"][e.Category]; {
-		case e.Key == "minecraft:player":
-			blocks = t.Player
-		case strings.HasSuffix(string(e.Key), "_display"):
-			blocks = t.Display
-		case category == "monster":
-			blocks = t.Monster
-		case category == "misc":
-			blocks = t.Misc
-		case category != "":
-			blocks = t.Animal
-		}
+		blocks := *groupOf(d, e, &t.Player, &t.Display, &t.Monster, &t.Misc, &t.Animal, &t.Other)
 		if e.Key == "minecraft:ender_dragon" || e.Key == "minecraft:end_crystal" || e.Key == "minecraft:wither" { // to be seen from the ground, and its bar from afar
 			blocks = max(blocks, int(e.TrackRange)*blocksAChunk)
 		}
 		reach[i] = int32((blocks*percent/100 + blocksAChunk - 1) / blocksAChunk)
 	}
 	return reach
+}
+
+// groupOf picks the setting that counts for an entity type.
+func groupOf[T any](d *registry.Data, e *registry.EntityType, player, display, monster, misc, animal, other *T) *T {
+	switch category := d.Enums["MobCategory"][e.Category]; {
+	case e.Key == "minecraft:player":
+		return player
+	case strings.HasSuffix(string(e.Key), "_display"):
+		return display
+	case category == "monster":
+		return monster
+	case category == "misc":
+		return misc
+	case category != "":
+		return animal
+	}
+	return other
+}
+
+// heightsOf returns how many blocks up and down every entity type is visible, 0 for any number.
+func heightsOf(d *registry.Data, t *config.TrackingHeights) []int32 {
+	heights := make([]int32, len(d.Entities))
+	for i := range heights {
+		if n := groupOf(d, &d.Entities[i], &t.Player, &t.Display, &t.Monster, &t.Misc, &t.Animal, &t.Other); t.Enabled && n.Set {
+			heights[i] = int32(max(n.Value, 1))
+		}
+	}
+	return heights
+}
+
+func bossesOf(w *config.World) encounters.Settings {
+	return encounters.Settings{DragonHeard: w.DragonHeard, WitherHeard: w.WitherHeard, PodiumOnly: !w.RemoteRespawn, NoStrays: w.NoStrayDragons, LooseGuard: w.LooseGuard}
 }
 
 func permissionsOf(c *config.Config) (*cmds.Permissions, error) {

@@ -16,6 +16,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
@@ -311,16 +312,83 @@ func (s *levels) maker(d *world.Dimension) (port.Generator, error) {
 		return nil, err
 	}
 	if !l.byPlugin {
-		return s.generator(d)
+		return s.ground(d)
 	}
 	var under port.Generator
 	if l.layered {
 		var err error
-		if under, err = s.generator(d); err != nil {
+		if under, err = s.ground(d); err != nil {
 			return nil, fmt.Errorf("a plugin wants to change land that is missing: %w", err)
 		}
 	}
 	return s.game.api.Maker(int32(slices.Index(s.game.lands, l)), under), nil
+}
+
+// ground is generator with the bedrock and the snow that the owner wants.
+func (s *levels) ground(d *world.Dimension) (port.Generator, error) {
+	made, err := s.generator(d)
+	if f := s.finish(d); err == nil && (f.bedrock != f.other || f.snow != nil) {
+		return finished{made, f}, nil
+	}
+	return made, err
+}
+
+// finish changes new land as the owner wants it: the rough bedrock turns into a single layer, and snow lies on trees that a chunk
+// beside it has let grow. It leaves worlds made of layers alone.
+type finish struct {
+	bedrock, other registry.State // both 0 for the bedrock of the game
+	snow           func(*world.Column) error
+}
+
+func (s *levels) finish(d *world.Dimension) (f finish) {
+	l := s.game.landOf(d)
+	state := func(name key.Key) registry.State {
+		return s.game.data.Blocks[s.game.data.ID("minecraft:block", name)].Default
+	}
+	if kind, _ := generatorOf(l.generator); kind == "minecraft:flat" {
+		return f
+	}
+	if l.settings.TreeSnow {
+		f.snow = s.game.blocks.TreeSnow()
+	}
+	switch {
+	case !l.settings.FlatBedrock:
+	case l.kind == theNether:
+		f.bedrock, f.other = state("minecraft:bedrock"), state("minecraft:netherrack")
+	default:
+		f.bedrock, f.other = state("minecraft:bedrock"), state("minecraft:deepslate")
+	}
+	return f
+}
+
+func (f finish) work(c *world.Column, err error) (*world.Column, error) {
+	if err != nil || c == nil {
+		return c, err
+	}
+	if f.bedrock != f.other {
+		err = c.LevelBedrock(f.bedrock, f.other)
+	}
+	if err == nil && f.snow != nil {
+		err = f.snow(c)
+	}
+	if err != nil {
+		c.Release()
+		return nil, err
+	}
+	return c, nil
+}
+
+type finished struct {
+	port.Generator
+	finish
+}
+
+func (g finished) Generate(ctx context.Context, d *world.Dimension, p geom.ChunkPos) (*world.Column, []*nbt.Compound, error) {
+	c, entities, err := g.Generator.Generate(ctx, d, p)
+	if c, err = g.work(c, err); err != nil {
+		return nil, nil, err
+	}
+	return c, entities, nil
 }
 
 func noise(settings, source, preset string) *nbt.Compound {

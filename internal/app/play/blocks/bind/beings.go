@@ -16,6 +16,12 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
+// Build lets a being appear that somebody has made of blocks.
+func (b *Beings) Build(l *tick.Level, kind key.Key, at geom.Vec3, why string, of []geom.BlockPos) (ok bool) {
+	b.Ents.Built(of, func() { ok = b.Hatch(l, kind, at, why) })
+	return ok
+}
+
 func floor(v float64) int32 { return int32(math.Floor(v)) }
 
 // Others is what entities do that this server may not know yet.

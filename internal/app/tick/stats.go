@@ -68,14 +68,15 @@ func (e *Engine) AddPluginWait(d time.Duration) {
 	}
 }
 
-// TickTimes returns the durations of up to 100 completed ticks, newest first, in nanoseconds.
+// TickTimes returns the durations of up to 100 completed ticks, oldest first, in nanoseconds.
 func (e *Engine) TickTimes() []int64 {
 	m := &e.meter
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	times := make([]int64, min(m.ticks, shortWindow))
+	oldest := m.ticks - uint64(len(times))
 	for i := range times {
-		times[i] = int64(m.work[(m.ticks-1-uint64(i))%longWindow])
+		times[i] = int64(m.work[(oldest+uint64(i))%longWindow])
 	}
 	return times
 }

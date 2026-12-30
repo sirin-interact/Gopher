@@ -158,18 +158,20 @@ func (g *Game) start() entities.Place {
 // Save returns the data of a player. Of somebody who leaves it also has what was on the cursor and in the crafting grid.
 func (g bodies) Save(e *entity.Entity) *nbt.Compound {
 	p := g.personOf(e)
-	if p.session != nil && p.session.Gone() {
+	gone, rides := p.session != nil && p.session.Gone(), nbt.NewCompound()
+	if gone { // before anything is written, because plugins hear of it
 		p.screen.Close(container.Disconnected)
 		p.count(custom, leaves, 1)
+		g.entities.TakeVehicle(p.body, rides)
+	} else {
+		g.entities.NoteVehicle(p.body, rides)
 	}
 	c := g.entities.SavePlayer(p.body)
-	g.progress.Write(p.body, c)
-	if p.session != nil && p.session.Gone() {
-		g.entities.TakeVehicle(p.body, c)
-	} else {
-		g.entities.NoteVehicle(p.body, c)
+	for name, x := range rides.All() {
+		c.Put(name, x)
 	}
-	g.writePearls(p, c, p.session != nil && p.session.Gone())
+	g.progress.Write(p.body, c)
+	g.writePearls(p, c, gone)
 	if g.opt.Statistics {
 		c.Put(savedTally, p.tally.save(g.now))
 	}
@@ -233,7 +235,7 @@ func (g bodies) Walk(e *entity.Entity, to geom.Vec3, ground bool) bool {
 	p.travelled(&before)
 	if !p.Spectator() {
 		at := e.Body.Pos
-		if g.touch(p, fallen); !p.alive() || g.entities.Level(e) != l || e.Body.Pos != at {
+		if g.touch(p, g.entities.Felt(p.body, fallen)); !p.alive() || g.entities.Level(e) != l || e.Body.Pos != at {
 			return false
 		}
 	}

@@ -79,11 +79,15 @@ func (s *Entities) shoulderSings(p *Player) {
 
 // shoulderBears reports whether a parrot may land on a player. Workers ask it, too.
 func (s *Entities) shoulderBears(r *room, p *Player) bool {
-	return !p.Dead() && !p.sleeps && p.Mode != Spectator && !p.Abilities.Flying && p.fluids.Water <= 0 && !s.shoulderSnows(r, p)
+	return !p.Dead() && !p.sleeps && p.Mode != Spectator && !p.Abilities.Flying && p.fluids.Water <= 0 && !s.shoulderSnows(r, p) && !(r.set.FastParrots && p.Flag(s.known.flags, flagSneaking))
 }
 
 func (s *Entities) shoulderShakes(r *room, p *Player) bool {
-	if !s.shoulderBears(r, p) || p.Flag(s.known.flags, flagGliding) || p.Fallen > shoulderFall {
+	if r.set.FastParrots {
+		if p.Dead() || p.sleeps || p.Mode == Spectator || p.Flag(s.known.flags, flagSneaking) {
+			return true
+		}
+	} else if !s.shoulderBears(r, p) || p.Flag(s.known.flags, flagGliding) || p.Fallen > shoulderFall {
 		return true
 	}
 	hit := p.MostPause() > 0 && p.pause >= p.MostPause()-1

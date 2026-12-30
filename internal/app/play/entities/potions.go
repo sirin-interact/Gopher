@@ -119,7 +119,7 @@ func (s *Entities) dose(e *entity.Entity, x Effect, share float64, by Source, wh
 		return
 	}
 	if f := s.remedies[x.ID].atOnce; f != nil && s.data.Effects[x.ID].Instant {
-		if l := LivingOf(e); l != nil && !l.Dead() {
+		if l := LivingOf(e); l != nil && !l.Dead() && s.aches(e, &x) {
 			f(s, e, l, x.Level+1, share, by)
 		}
 		return
@@ -176,7 +176,7 @@ func splashes(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entit
 	}
 	at := e.Body.Pos
 	if len(list) == 0 {
-		s.douse(r, wet, src)
+		s.douse(r, e, x, wet, src)
 		s.dampen(r, e, x)
 	} else if s.env.Listener.Splashing(e, wet) {
 		for _, w := range wet {
@@ -216,18 +216,33 @@ func (s *Entities) dampen(r *room, e *entity.Entity, x *Projectile) {
 }
 
 // douse is what plain water does.
-func (s *Entities) douse(r *room, wet []Splash, src Source) {
+func (s *Entities) douse(r *room, bottle *entity.Entity, x *Projectile, wet []Splash, src Source) {
+	var d Drench
 	for _, w := range wet {
-		if !s.in(r, w.Entity) {
-			continue
-		}
 		if slices.Contains(hatesWater, s.Types.Info(w.Entity.Type).Class) {
-			s.Hurt(w.Entity, src, bareSkin)
+			d.Hurts = append(d.Hurts, w.Entity)
 		}
-		if l := LivingOf(w.Entity); s.in(r, w.Entity) && l.Fire > 0 {
-			l.Fire = 0
+		if LivingOf(w.Entity).Fire > 0 {
+			d.Quenches = append(d.Quenches, w.Entity)
 		}
 	}
+	if x.flight.wets != nil {
+		d.Wets = x.flight.wets(s, bottle, x)
+	}
+	if !s.env.Listener.Drenching(bottle, &d) {
+		return
+	}
+	for _, o := range d.Hurts {
+		if s.in(r, o) {
+			s.Hurt(o, src, bareSkin)
+		}
+	}
+	for _, o := range d.Quenches {
+		if l := LivingOf(o); s.in(r, o) && l != nil {
+			l.Fire = min(l.Fire, 0)
+		}
+	}
+	s.axolotlsDrink(r, d.Wets)
 }
 
 // poisons is what a dipped arrow does.
@@ -288,6 +303,30 @@ func lingers(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entity
 		s.enter(cloud, r.Level)
 	}
 }
+
+// leavesCloud leaves the effects of a creeper behind that explodes.
+func (s *Entities) leavesCloud(e *entity.Entity, m *Mob) {
+	r, kind := s.roomOf(e), s.Types.ID("minecraft:area_effect_cloud")
+	if len(m.ailments) == 0 || r.set.NoClouds || kind == registry.None {
+		return
+	}
+	list := nbt.NewList(nbt.CompoundKind)
+	for i := range m.ailments {
+		list.Append(s.saveEffect(&ailment{Effect: m.ailments[i].Effect}).Put("id", string(s.data.Reg[effectTypes].Key(m.ailments[i].ID))))
+	}
+	c := &Cloud{Radius: creeperCloud, OnUse: -cloudShrinks, Fades: -creeperCloud / creeperLasts, Waits: cloudWaits, Pauses: cloudPause, Lasts: creeperLasts, Owner: e.UUID, shooter: e.ID}
+	c.fill(s, nbt.NewCompound().Put("custom_effects", list), cloudShare)
+	cloud := s.Types.New(s.NewID(), s.newUUID(), kind)
+	cloud.Extra, cloud.Logic, cloud.Dim = nbt.NewCompound(), c, r.Level.Dim.Key
+	cloud.Body.Pos = e.Body.Pos
+	c.show(s, cloud)
+	s.enter(cloud, r.Level)
+}
+
+const (
+	creeperCloud = 2.5
+	creeperLasts = 300
+)
 
 const (
 	breathReach = 2   // blocks around a player from which it fills a bottle

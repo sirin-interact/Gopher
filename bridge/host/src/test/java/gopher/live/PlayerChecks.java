@@ -17,7 +17,9 @@ import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.tree.CommandNode;
 import com.mojang.brigadier.tree.RootCommandNode;
 import gopher.gen.Events;
+import gopher.gen.Layout;
 import gopher.gen.Out;
+import gopher.link.TestRegion;
 import gopher.live.core.CoreExtras;
 import gopher.live.player.Addresses;
 import gopher.synth.Missing;
@@ -84,6 +86,7 @@ import org.bukkit.event.server.RemoteServerCommandEvent;
 import org.bukkit.event.server.ServerCommandEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.ShapelessRecipe;
+import org.bukkit.persistence.PersistentDataContainer;
 import org.bukkit.persistence.PersistentDataType;
 
 /** Players, here or not, and the lists they are on. */
@@ -334,6 +337,63 @@ final class PlayerChecks {
         alice.setHealthScaled(false);
         alice.setSleepingIgnored(true);
         holds(alice.isSleepingIgnored(), "need not sleep");
+    }
+
+    public static void readingSeveralPlayersAtOnce() {
+        Player first = player("Alice");
+        Player second = player("Scout");
+        Player third = player("Ranger");
+        Player fourth = player("Warden");
+        try {
+            fourth.setFoodLevel(12);
+            core.keys(fourth.getEntityId(), 16);
+            List<Integer> calls = core.record();
+            first.getHealth();
+            second.getHealth();
+            first.getHealth();
+            same(List.of(236, 236), calls);
+            same(20, third.getFoodLevel());
+            same(12, fourth.getFoodLevel());
+            same(20.0, fourth.getHealth());
+            holds(fourth.getCurrentInput().isJump(), "the right keys");
+            same(List.of(236, 236, 128), calls);
+            fourth.setFoodLevel(4);
+            same(4, fourth.getFoodLevel());
+            third.getHealth();
+            first.getHealth();
+            core.keys(fourth.getEntityId(), 0);
+            holds(!fourth.getCurrentInput().isJump(), "the keys changed");
+
+            first.getHealth();
+            second.getHealth();
+            core.quit(fourth.getEntityId());
+            fourth = player("Warden");
+            same(20, fourth.getFoodLevel());
+        } finally {
+            core.quit(second.getEntityId());
+            core.quit(third.getEntityId());
+            core.quit(fourth.getEntityId());
+        }
+    }
+
+    public static void inputReadsUseOnlyTheCurrentSession() {
+        Player alice = player("Alice");
+        int id = alice.getEntityId();
+        core.keys(id, 2);
+        try {
+            TestRegion.playerInput(Live.region(), id, 1);
+            List<Integer> calls = core.record();
+            var before = alice.getCurrentInput();
+            holds(before.isForward() && !before.isBackward(), "local input");
+            TestRegion.playerInput(Live.region(), id, 0);
+            holds(!alice.getCurrentInput().isForward() && before.isForward(), "released key");
+            same(List.of(), calls);
+            TestRegion.playerInput(Live.region(), id + Layout.PLAYER_SLOTS, 4);
+            holds(alice.getCurrentInput().isBackward(), "the slot belongs to another player");
+        } finally {
+            TestRegion.playerInput(Live.region(), id, -1);
+            core.keys(id, 0);
+        }
     }
 
     public static void playerInputIsAValue() {
@@ -632,6 +692,34 @@ final class PlayerChecks {
         NamespacedKey key = new NamespacedKey("rules", "home");
         player("Alice").getPersistentDataContainer().set(key, PersistentDataType.STRING, "sea");
         same("sea", player("Alice").getPersistentDataContainer().get(key, PersistentDataType.STRING));
+    }
+
+    /** Whoever asks at the login, when nothing of it is known yet, must not make the player lose it. */
+    public static void dataOutlivesALookAtTheLogin() {
+        NamespacedKey home = new NamespacedKey("rules", "home");
+        NamespacedKey visits = new NamespacedKey("rules", "visits");
+        PersistentDataContainer[] early = new PersistentDataContainer[1];
+        Listener listener = new Listener() {
+            @EventHandler
+            void on(PlayerLoginEvent event) {
+                early[0] = event.getPlayer().getPersistentDataContainer();
+                early[0].set(visits, PersistentDataType.INTEGER, 2);
+            }
+        };
+        Bukkit.getPluginManager().registerEvents(listener, Anybody.PLUGIN);
+        LiveChecks.runtime.plugins().subscriptions().refresh();
+        core.beforeArrivals(() -> core.keep(core.players("Grace"), home.toString(), "sea"));
+        Player grace = player("Grace");
+        core.beforeArrivals(() -> { });
+        HandlerList.unregisterAll(listener);
+        PersistentDataContainer data = grace.getPersistentDataContainer();
+        holds(data == early[0], "one container for all");
+        same("sea", data.get(home, PersistentDataType.STRING));
+        same(2, data.get(visits, PersistentDataType.INTEGER));
+        data.set(visits, PersistentDataType.INTEGER, 3);
+        same("sea", core.kept(grace.getEntityId()).get(home.toString()));
+        same(3, core.kept(grace.getEntityId()).get(visits.toString()));
+        core.quit(grace.getEntityId());
     }
 
     public static void anOldQuitCannotRemoveANewLogin() throws InterruptedException {

@@ -104,14 +104,20 @@ final class EventChecks {
             "org.bukkit.event.player.PlayerChatTabCompleteEvent", SLIMES + "SlimePathfindEvent", SLIMES + "SlimeWanderEvent",
             SLIMES + "SlimeTargetLivingEntityEvent", SLIMES + "SlimeSwimEvent", SLIMES + "SlimeChangeDirectionEvent");
 
-    private static final Map<String, String> NEWER = Map.of(
-            "HopperChoice", "io.papermc.paper.event.inventory.PrepareHopperTransferEvent",
-            "PlaylistTurn", "io.papermc.paper.event.block.JukeboxPlaylistAdvanceEvent",
-            "Lunge", "io.papermc.paper.event.entity.EntityLungeEvent",
-            "AgeLock", "io.papermc.paper.event.player.PlayerToggleEntityAgeLockEvent",
-            "BundleChoice", "io.papermc.paper.event.inventory.PlayerBundleItemSelectEvent",
-            "AdvancementRevoke", "io.papermc.paper.event.player.PlayerAdvancementCriterionRevokeEvent",
-            "AdvancementUndone", "io.papermc.paper.event.player.PlayerAdvancementRevokeEvent");
+    private static final Map<String, String> NEWER = Map.ofEntries(
+            Map.entry("HopperChoice", "io.papermc.paper.event.inventory.PrepareHopperTransferEvent"),
+            Map.entry("PlaylistTurn", "io.papermc.paper.event.block.JukeboxPlaylistAdvanceEvent"),
+            Map.entry("Lunge", "io.papermc.paper.event.entity.EntityLungeEvent"),
+            Map.entry("AgeLock", "io.papermc.paper.event.player.PlayerToggleEntityAgeLockEvent"),
+            Map.entry("BundleChoice", "io.papermc.paper.event.inventory.PlayerBundleItemSelectEvent"),
+            Map.entry("AdvancementRevoke", "io.papermc.paper.event.player.PlayerAdvancementCriterionRevokeEvent"),
+            Map.entry("AdvancementUndone", "io.papermc.paper.event.player.PlayerAdvancementRevokeEvent"),
+            Map.entry("BeingBuilt", "io.papermc.paper.event.entity.EntityConstructEvent"),
+            Map.entry("GolemSorts", "io.papermc.paper.event.entity.ItemTransportingEntitySortEvent"),
+            Map.entry("CubeSwallows", "io.papermc.paper.event.entity.SulfurCubeSwallowItemEvent"),
+            Map.entry("Clash", "io.papermc.paper.event.entity.EntityCollideWithEntityEvent"),
+            Map.entry("Lands", "io.papermc.paper.event.entity.EntityLandEvent"),
+            Map.entry("TradeQuote", "io.papermc.paper.event.inventory.TradeResultUpdateEvent"));
 
     private EventChecks() {}
 

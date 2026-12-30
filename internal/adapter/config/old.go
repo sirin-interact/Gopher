@@ -38,6 +38,7 @@ var (
 		"entities.spawning.ticks-per-spawn.water_creature":             "ticks-per.water-spawns",
 	}
 	spigotGlobal = map[string]string{
+		belowZero:                                           "world-settings.default.below-zero-generation-in-existing-chunks",
 		"advancements.disable-saving":                       "advancements.disable-saving",
 		"advancements.disabled":                             "advancements.disabled",
 		"anticheat.moved-too-quickly-multiplier":            "settings.moved-too-quickly-multiplier",
@@ -74,6 +75,9 @@ var (
 		"chunks.simulation-distance":                                              "simulation-distance",
 		"chunks.view-distance":                                                    "view-distance",
 		"misc.sound-radius.end-portal":                                            "end-portal-sound-radius",
+		belowZero:                                                                 "below-zero-generation-in-existing-chunks",
+		"misc.sound-radius.dragon-death":                                          "dragon-death-sound-radius",
+		"misc.sound-radius.wither-spawn":                                          "wither-spawn-sound-radius",
 		"entities.activation-range.animals":                                       "entity-activation-range.animals",
 		"entities.activation-range.flying-monsters":                               "entity-activation-range.flying-monsters",
 		"entities.activation-range.misc":                                          "entity-activation-range.misc",

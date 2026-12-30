@@ -1,6 +1,8 @@
 package plugapi
 
 import (
+	"slices"
+
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/world"
@@ -29,7 +31,15 @@ func (a *API) countWrites(l *tick.Level) {
 		return
 	}
 	index := int32(l.Index)
-	w.WatchChunks(func(p geom.ChunkPos) { a.opt.Touch(index, p.X, presenceSection, p.Z) })
+	w.WatchChunks(func(p geom.ChunkPos) {
+		a.opt.Touch(index, p.X, presenceSection, p.Z)
+		if i := slices.Index(a.discarded, sectionKey{index, p.X, 0, p.Z}); i >= 0 {
+			a.discarded = slices.Delete(a.discarded, i, i+1)
+			for y := range l.Dim.Sections { // it may come back as it was before
+				a.opt.Touch(index, p.X, l.Dim.MinY>>4+y, p.Z)
+			}
+		}
+	})
 	w.Watch(func(x, y, z int32) {
 		revision := a.opt.Touch(index, x, y, z)
 		if r := &a.revisions; r.watching && r.section == (sectionKey{index, x, y, z}) {

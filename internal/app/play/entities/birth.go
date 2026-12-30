@@ -82,7 +82,19 @@ func (s *Entities) newMob(kind registry.ID, at geom.Vec3) *entity.Entity {
 func (s *Entities) welcome(e *entity.Entity, l *tick.Level, why Reason) bool {
 	e.Dim = l.Dim.Key
 	Arrived(e, why)
+	if of := s.frame; of != nil {
+		if s.frame = nil; !s.env.Listener.Constructing(e, l, of) || !alive(e) {
+			return false
+		}
+	}
 	return s.env.Listener.Spawning(e, l, why) && alive(e)
+}
+
+// Built is told what the being is made of that do brings into the world, also about the places that have to be empty.
+func (s *Entities) Built(of []geom.BlockPos, do func()) {
+	s.frame = of
+	do()
+	s.frame = nil
 }
 
 // Arrived takes down how something came into the world, and where.

@@ -115,9 +115,9 @@ func TestStopsAtTheEULA(t *testing.T) {
 func TestPaperFolderStaysAsItIs(t *testing.T) {
 	dir := t.TempDir()
 	before := map[string]string{
-		"bukkit.yml": "settings: {allow-end: false}\n", "spigot.yml": "world-settings: {default: {dragon-death-sound-radius: 9}}\n", "eula.txt": "eula=false\n",
+		"bukkit.yml": "settings: {allow-end: false}\n", "spigot.yml": "world-settings: {default: {view-distance: 6}}\n", "eula.txt": "eula=false\n",
 		"config/paper-global.yml": "_version: 30 # old\n", "world/level.dat": "x", "world_nether/DIM-1/region/r.0.0.mca": "x", "paper.jar": "x",
-		"plugins/a.jar": "x", "cache/mojang.jar": "x", "ops.json": "[]", "server.properties": "motd=Hi\nwhite-list=false\npvp=false\n",
+		"plugins/a.jar": "x", "cache/mojang.jar": "x", "ops.json": "[]", "server.properties": "motd=Hi\nwhite-list=false\npvp=false\ntext-filtering-version=1\n",
 	}
 	for name, content := range before {
 		path := filepath.Join(dir, name)
@@ -132,7 +132,7 @@ func TestPaperFolderStaysAsItIs(t *testing.T) {
 	if r.code != 0 || strings.Contains(r.out, "\x1b") {
 		t.Errorf("exit code %d, output %q", r.code, r.out)
 	}
-	for _, want := range []string{"pvp=false has no effect any more", "These changed settings have no effect in Gopher: world-settings.default.dragon-death-sound-radius in spigot.yml"} {
+	for _, want := range []string{"pvp=false has no effect any more", "These changed settings have no effect in Gopher: text-filtering-version in server.properties"} {
 		if strings.Count(r.out, want) != 1 {
 			t.Errorf("want %q once in %q", want, r.out)
 		}

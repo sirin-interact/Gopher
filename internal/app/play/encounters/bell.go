@@ -57,6 +57,7 @@ func (s *Service) bellRings(l *land, at geom.BlockPos) {
 
 // runBells lets the bells resonate that were rung, and then their raiders glow.
 func (s *Service) runBells(l *land) {
+	var shown []bell
 	l.bells = slices.DeleteFunc(l.bells, func(b bell) bool {
 		return b.due == 0 && s.now-b.looked > bellKeeps || s.data.States[l.stateAt(b.at)].Block != s.known.bell
 	})
@@ -71,10 +72,23 @@ func (s *Service) runBells(l *land) {
 			continue
 		}
 		b.hums, b.due = false, 0
-		for _, e := range b.around {
-			if entities.RaiderOf(e) != nil && s.lives(l, e) && apart(e.Body.Pos, middle) <= bellShows {
-				s.env.Entities().AddEffect(e, entities.Effect{ID: s.known.glowing, Ticks: bellGlows, Flags: entities.Visible | entities.Icon}, entities.ByUnknown, nil)
-			}
+		shown = append(shown, *b)
+	}
+	for _, b := range shown { // somebody who hears of it may ring others
+		s.showRaiders(l, &b)
+	}
+}
+
+func (s *Service) showRaiders(l *land, b *bell) {
+	var raiders []*entity.Entity
+	for _, e := range b.around {
+		if entities.RaiderOf(e) != nil && s.lives(l, e) && apart(e.Body.Pos, block.Middle(b.at)) <= bellShows {
+			raiders = append(raiders, e)
+		}
+	}
+	for _, e := range s.herald.Resonating(l.Level, b.at, raiders) {
+		if s.lives(l, e) && (entities.RaiderOf(e) == nil || s.herald.Revealing(l.Level, b.at, e) && s.lives(l, e)) {
+			s.env.Entities().AddEffect(e, entities.Effect{ID: s.known.glowing, Ticks: bellGlows, Flags: entities.Visible | entities.Icon}, entities.ByUnknown, nil)
 		}
 	}
 }

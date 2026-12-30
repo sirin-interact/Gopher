@@ -273,6 +273,7 @@ type API struct {
 	expected     *peer            // whose client has no world yet
 	arriving     []*entity.Entity // plugins are being asked whether they may appear
 	parted       []*entity.Entity // gone, but events of this tick are about them
+	discarded    []sectionKey     // the lowest sections of chunks that leave without being saved
 	era          int              // counts the plugin hosts
 	rights       map[string]string
 	chores       chores

@@ -101,6 +101,7 @@ type flight struct {
 	fallback               key.Key                                                     // item when the saved form names none
 	taints                 func(s *Entities, x *Projectile, victim, by *entity.Entity) // what an arrow does besides its damage; may be nil
 	lands                  func(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entity)
+	wets                   func(s *Entities, e *entity.Entity, x *Projectile) []*entity.Entity // whom water in it saves from drying up; may be nil
 
 	course
 }
@@ -580,8 +581,9 @@ func (s *Entities) tellKill(x *Projectile, o, by *entity.Entity) {
 
 // pierce is an arrow that hits a being.
 func (s *Entities) pierce(r *room, e *entity.Entity, x *Projectile, o *entity.Entity, speed geom.Vec3) {
+	immune := false // endermen that cannot jump away
 	if m, ok := o.Logic.(*Mob); ok {
-		if _, ok := m.Nature.(*Enderman); ok && s.evades(o, m) {
+		if _, immune = m.Nature.(*Enderman); immune && s.evades(o, m) {
 			return
 		}
 	}
@@ -605,13 +607,13 @@ func (s *Entities) pierce(r *room, e *entity.Entity, x *Projectile, o *entity.En
 	if src.Critical = x.Crit; x.Crit {
 		damage += float64(s.rand.Int64N(int64(damage)/2 + 2))
 	}
-	if x.Fire > 0 {
+	if x.Fire > 0 && !immune {
 		s.Ignite(o, fireOnHit)
 	}
 	if !s.in(r, o) || !s.in(r, e) {
 		return
 	}
-	hit := s.Hurt(o, src, float32(damage))
+	hit := !immune && s.Hurt(o, src, float32(damage))
 	if hit && !x.flight.kept {
 		s.tellKill(x, o, by)
 	}

@@ -128,6 +128,7 @@ type Settings struct {
 	Joins            int  // in one tick, 0 for no limit
 	Online           bool // accounts are verified, so clients can make a chat session
 	Secure           bool // whoever has an account has to sign what it says
+	Direct           bool // no proxy may change or hold back what players say, so a wrong signature is refused also without Secure
 	View, Simulation int32
 	Whitelist        bool
 
@@ -186,6 +187,7 @@ type Options struct {
 	May       func(p *Player, level int, permission string) bool // nil: operators of that level
 	Plain     func(text.Text) string                             // renders a text for the log, with section signs for colours
 	NameOf    func(*Player) text.Text                            // how messages call a player, nil for Name
+	TeamNames func(*Player) bool                                 // whether chat calls a player by NameOf, as in the game; nil: always by the bare name
 	Static    []out.Message                                      // sent to everybody after the login, such as recipes
 	Settings  Settings
 	WorldName func(*tick.Level) string    // for the log, nil for the name of the dimension
@@ -215,9 +217,10 @@ type Service struct {
 	visitors map[*Visitor]struct{} // whose clients are being configured
 
 	now      uint64
-	began    time.Duration // the tick, on the clock of opt.Now
-	elapsed  int           // ticks of the clients since the one before
-	players  []*Player     // in the order they joined
+	began    time.Duration             // the tick, on the clock of opt.Now
+	elapsed  int                       // ticks of the clients since the one before
+	players  []*Player                 // in the order they joined
+	byLevel  map[*tick.Level][]*Player // in the order they entered each level
 	online   atomic.Pointer[[]*Player]
 	byBody   map[entity.ID]*Player
 	byID     map[[16]byte]*Player
@@ -244,6 +247,7 @@ var rankEvents = [...]string{"PERMISSION_LEVEL_ALL", "PERMISSION_LEVEL_MODERATOR
 func New(o Options) *Service {
 	s := &Service{
 		opt: o, log: o.Log, events: o.Events, byBody: map[entity.ID]*Player{}, byID: map[[16]byte]*Player{},
+		byLevel:  map[*tick.Level][]*Player{},
 		handlers: map[reflect.Type]func(*Player, in.Message){}, doorstep: make(chan struct{}, doorstepSize), visitors: map[*Visitor]struct{}{},
 		strict:  o.Data.Version.Protocol >= protocol26_4,
 		settled: o.Data.Version.Protocol >= protocol26_3,
@@ -341,6 +345,25 @@ func (s *Service) Online() int { return len(s.players) }
 
 // Players returns everybody in the game in the order they joined. Any goroutine may call it, nobody may change the result.
 func (s *Service) Players() []*Player { return *s.online.Load() }
+
+// PlayersIn lists sessions in the order they entered the level. The tick
+// goroutine may read the result until the next join, quit or respawn.
+func (s *Service) PlayersIn(l *tick.Level) []*Player { return s.byLevel[l] }
+
+func (s *Service) enterLevel(p *Player, l *tick.Level) {
+	p.level = l
+	s.byLevel[l] = append(s.byLevel[l], p)
+}
+
+func (s *Service) leaveLevel(p *Player) {
+	l := p.level
+	list := slices.DeleteFunc(s.byLevel[l], func(other *Player) bool { return other == p })
+	if len(list) == 0 {
+		delete(s.byLevel, l)
+	} else {
+		s.byLevel[l] = list
+	}
+}
 
 // Of returns the player with this body, or nil.
 func (s *Service) Of(id entity.ID) *Player { return s.byBody[id] }

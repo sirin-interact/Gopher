@@ -35,6 +35,7 @@ type Env struct {
 	Blocks   func() *blocks.Blocks
 	Rules    entities.Rules
 	Audience entities.Audience
+	Settings func(*tick.Level) Settings            // nil stands for those of the game
 	Active   func(*tick.Level, geom.ChunkPos) bool // nil stands for all loaded chunks
 	// Hold keeps the chunks up to radius away loaded, and those up to active away running. It may be nil.
 	Hold func(l *tick.Level, at geom.ChunkPos, radius, active int) (release func())

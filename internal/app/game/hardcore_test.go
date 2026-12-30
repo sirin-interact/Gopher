@@ -13,6 +13,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
@@ -190,6 +191,41 @@ func TestForcedModesOfEveryVersion(t *testing.T) {
 		if len(*spots) != 1 {
 			t.Errorf("plugins were asked for %d places", len(*spots))
 		}
+	})
+}
+
+// TestDataBeforeTheFirstPlace: plugins look at what they have stored with a player before he is in the world, and add to it.
+func TestDataBeforeTheFirstPlace(t *testing.T) {
+	eachRealVersion(t, func(t *testing.T, r *rig, h *host) {
+		read := func(id int32) *nbt.Compound {
+			v, err := h.core.EntityPDC(id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return v.(*nbt.Compound)
+		}
+		write := func(id int32, c *nbt.Compound) {
+			if err := h.core.EntitySetPDC(id, c); err != nil {
+				t.Error(err)
+			}
+		}
+		b := r.join("Bob")
+		id := int32(b.person().body.ID)
+		r.do(func() { write(id, nbt.NewCompound().Put("home:x", int32(7))) })
+		b.inbox.Closed(nil)
+		r.until("Bob to leave", func() (gone bool) { r.do(func() { gone = r.sessions.ByName("Bob") == nil }); return gone })
+		found := 0
+		hear(h, func(x *event.PlayerSpawnPlace) {
+			c := read(x.P)
+			found = c.Len()
+			write(x.P, c.Clone().Put("home:visits", int32(2)))
+		})
+		id = int32(r.join("Bob").person().body.ID)
+		r.do(func() {
+			if n := read(id).Len(); found != 1 || n != 2 {
+				t.Errorf("plugins found %d values before the first place and %d later", found, n)
+			}
+		})
 	})
 }
 

@@ -448,10 +448,12 @@ func sulfurUses(s *Entities, c *click) (done, swings bool) {
 		if sulfurBlock(c.m) == c.st.Item {
 			return false, false
 		}
-		if !s.takeOne(c) {
+		r, own := s.roomOf(c.e), c.st.WithCount(1)
+		st := own
+		if !s.env.Listener.Swallowing(c.e, c.p, c.m.Gear[BodyArmor], &st) || !s.still(r, c.e, c.m) || c.p.gone() || item.Same(st, own) && !s.takeOne(c) {
 			return true, false
 		}
-		s.sulfurSwallows(c.e, c.m, c.st.WithCount(1))
+		s.sulfurSwallows(c.e, c.m, st)
 		return true, true
 	case x.trait != nil && x.trait.fuse > 0 && s.data.Tagged(itemTypes, "minecraft:creeper_igniters", c.st.Item):
 		if !s.sulfurLights(c.e, x, x.trait.fuse) {

@@ -124,11 +124,10 @@ func (o ops) WorldPlayers(w int32) ([]int32, error) {
 	if err != nil {
 		return nil, err
 	}
-	var list []int32
-	for _, p := range o.api.game.Sessions.Players() {
-		if p.Level() == l {
-			list = append(list, idOf(p.Body()))
-		}
+	players := o.api.game.Sessions.PlayersIn(l)
+	list := make([]int32, len(players))
+	for i, p := range players {
+		list[i] = idOf(p.Body())
 	}
 	return list, nil
 }

@@ -488,7 +488,12 @@ func TestTroubleWithTheDisk(t *testing.T) {
 			t.Logf("while it is broken: %s", said)
 			busy(25 * time.Second) // longer than the server waits before it saves again
 			x.fix(dir)
-			for end := time.Now().Add(patience); !strings.Contains(l.output(), "can be saved again"); busy(time.Second) {
+			// A full disk may still have room for all chunks, inside of the files that are there. Then nothing had to wait.
+			chunksWait := func() bool {
+				said := l.output()
+				return strings.Contains(said, "Chunks cannot be saved") && !strings.Contains(said, "can be saved again")
+			}
+			for end := time.Now().Add(patience); chunksWait(); busy(time.Second) {
 				if time.Now().After(end) {
 					t.Fatal("the server does not find out that it can save again")
 				}

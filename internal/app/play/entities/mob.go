@@ -209,7 +209,7 @@ func (t *thought) live() {
 	if m.Growth == -1 && !w.s.locked(e) {
 		t.plan(deed{do: growsUp})
 	}
-	if w.room.void(b.Pos.Y) {
+	if w.room.set.VoidDamage > 0 && w.room.void(b.Pos.Y) {
 		t.hurt(belowWorld, w.room.set.VoidDamage)
 	}
 	if !m.Dead() && !m.kind.lifeless && t.vanishes() {
@@ -333,7 +333,7 @@ func (t *thought) land(f *felt) {
 	below.Y -= sole
 	state, _ := t.w.room.Blocks.Get(blockAt(below))
 	if about := &t.w.s.touches[t.w.s.data.States[state].Block]; about.under || about.hit && m.Fallen > 0 {
-		if about.hit && m.Fallen > 0 {
+		if about.hit && m.Fallen > 0 && t.w.s.hears&Landings == 0 {
 			t.plan(deed{do: fallsOn, at: below, n: float32(m.Fallen)})
 		}
 		if about.under {
@@ -344,7 +344,9 @@ func (t *thought) land(f *felt) {
 		if m.kind.falls != nil {
 			m.kind.falls(t)
 		}
-		if damage, points := t.w.s.impact(t.w.space, t.e, b, &m.Living, d); points > 0 {
+		if t.w.s.hears&Landings != 0 {
+			t.plan(deed{do: comesToGround, at: below, n: float32(m.Fallen)})
+		} else if damage, points := t.w.s.impact(t.w.space, t.e, b, &m.Living, d); points > 0 {
 			m.dropped = drop{m.Fallen, m.clung}
 			t.hurt(damage, points)
 			if m.kind.lifeless {
@@ -456,7 +458,7 @@ func feelsTheSun(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 		s.Ignite(e, sunFire)
 		return
 	}
-	left, broke := s.wornDown(helmet, s.rand.Int32N(2))
+	left, broke := s.scuffed(e, helmet, s.rand.Int32N(2))
 	if left == helmet {
 		return
 	}
@@ -662,7 +664,11 @@ func (t *thought) crowd() {
 			return true
 		}
 		if others++; others <= pushed && !climbs && len(t.e.Riders) == 0 && (isPlayer(o) || !t.w.room.set.OnlyPlayersPush) {
-			t.b.Vel = plus(t.b.Vel, apart(t.b.Pos, o.Body.Pos, shove))
+			if t.w.s.hears&Clashes != 0 {
+				t.plan(deed{do: clashes, other: o.ID})
+			} else {
+				t.b.Vel = plus(t.b.Vel, apart(t.b.Pos, o.Body.Pos, shove))
+			}
 		}
 		return others < max(most, pushed)
 	})

@@ -67,12 +67,21 @@ public final class EventSamples {
             Map.entry("PiglinRage.id", "zombified_piglin"), Map.entry("WardenRage.id", "warden"), Map.entry("BatSleeps.id", "bat"),
             Map.entry("StriderShivers.id", "strider"), Map.entry("DragonPhase.id", "ender_dragon"), Map.entry("RaidWave.wave", "pillager"),
             Map.entry("CreeperLit.id", "creeper"), Map.entry("TrapSprings.id", "skeleton_horse"),
-            Map.entry("SlimeHops.id", "slime"), Map.entry("EndermanDares.id", "enderman"));
+            Map.entry("SlimeHops.id", "slime"), Map.entry("EndermanDares.id", "enderman"),
+            Map.entry("EndermanEscapes.id", "enderman"), Map.entry("TurtleGoes.id", "turtle"), Map.entry("TurtleDigs.id", "turtle"),
+            Map.entry("TurtleLays.id", "turtle"), Map.entry("WitchPotion.id", "witch"), Map.entry("FishPuffs.id", "pufferfish"),
+            Map.entry("DragonSpits.id", "ender_dragon"), Map.entry("DragonSpits.ball", "dragon_fireball"),
+            Map.entry("DragonBallHits.id", "dragon_fireball"), Map.entry("DragonBallHits.cloud", "area_effect_cloud"),
+            Map.entry("DragonBreathes.id", "ender_dragon"), Map.entry("DragonBreathes.cloud", "area_effect_cloud"),
+            Map.entry("ElderAppears.id", "elder_guardian"), Map.entry("ShulkerSplits.id", "shulker"), Map.entry("ShulkerSplits.parent", "shulker"),
+            Map.entry("CubeSwallows.id", "sulfur_cube"), Map.entry("HookState.id", "fishing_bobber"), Map.entry("PetMourned.id", "wolf"),
+            Map.entry("BellReveals.id", "pillager"), Map.entry("GolemSorts.id", "copper_golem"),
+            Map.entry("WaterSplash.id", "splash_potion"));
     /** Entities that change what an event is about, and are missing here. */
     private static final Set<String> NOBODY = Set.of("EntityPickupItem.arrow", "ItemWear.orb", "BlockDispense.onto");
     /** Events of several kinds are tried once for each that can be forbidden. */
     private static final Map<String, int[]> KINDS = Map.of("Animal", new int[] {0, 1, 2, 3}, "PlayerExperience", new int[] {0},
-            "Cook", new int[] {0, 2}, "BodyCount", new int[] {0, 1}, "SlimeHops", new int[] {0, 1, 2, 3});
+            "Cook", new int[] {0, 2}, "BodyCount", new int[] {0, 1}, "SlimeHops", new int[] {0, 1, 2, 3}, "WitchPotion", new int[] {0, 1, 2});
     /** Blocks that an event is about. Everywhere else it is stone. */
     private static final Map<String, Material> BLOCKS = Map.ofEntries(Map.entry("SignChange", Material.OAK_SIGN),
             Map.entry("PlayerBedEnter", Material.RED_BED), Map.entry("BlockDispense", Material.DISPENSER),
@@ -87,7 +96,7 @@ public final class EventSamples {
     private static final Map<String, Material> ITEMS =
             Map.of("PlayerEditBook", Material.WRITABLE_BOOK, "LecternInsert", Material.WRITTEN_BOOK);
     /** Events about a window that has to be open. */
-    private static final Set<String> WINDOWS = Set.of("TakeMade", "WindowChoice", "TradeSelect", "AnvilWear");
+    private static final Set<String> WINDOWS = Set.of("TakeMade", "WindowChoice", "TradeSelect", "TradeQuote", "AnvilWear");
     private static final Pos PLACE = new Pos(4, 100, 4);
 
     /** An event of the schema. */
@@ -129,7 +138,7 @@ public final class EventSamples {
                 case "PrepareAnvil", "AnvilWear" -> player.openAnvil(null, true);
                 case "TakeMade" -> player.openSmithingTable(null, true);
                 case "WindowChoice" -> player.openLoom(null, true);
-                case "TradeSelect" -> player.openMerchant(Bukkit.createMerchant(), true);
+                case "TradeSelect", "TradeQuote" -> player.openMerchant(Bukkit.createMerchant(), true);
                 case "Enchant" -> player.openEnchanting(null, true);
                 case "PrepareResult", "CraftItem" -> player.closeInventory();
                 case "LecternTake", "LecternPage" ->

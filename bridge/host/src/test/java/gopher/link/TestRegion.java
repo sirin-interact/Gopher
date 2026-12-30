@@ -32,6 +32,10 @@ public final class TestRegion {
         playerValue(region, Layout.OFF_INVENTORIES, id, revision);
     }
 
+    public static void playerInput(Region region, int id, int keys) {
+        playerValue(region, Layout.OFF_INPUTS, id, keys);
+    }
+
     private static void playerValue(Region region, int base, int id, int value) {
         long offset = base + (id % Layout.PLAYER_SLOTS) * Long.BYTES;
         Region.LONGS.setVolatile(region.memory, offset, value < 0 ? 0L : (long) id << 32 | value);

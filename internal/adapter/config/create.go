@@ -1,11 +1,6 @@
 package config
 
-import (
-	"errors"
-	"slices"
-
-	"go.yaml.in/yaml/v3"
-)
+import "errors"
 
 // silentProperties are in the files of the game, mean nothing here and pass without a word.
 var silentProperties = []setting{
@@ -14,35 +9,6 @@ var silentProperties = []setting{
 
 // newProperties came with 26.4.
 var newProperties = []string{"allowed-connection-ids", "enable-legacy-status", "key-rotation-period-seconds", "status-contact-details"}
-
-// withUnsupported adds the settings without effect, so that whoever edits the file finds all of them.
-func withUnsupported(known []setting, table *yaml.Node) []setting {
-	var add func(prefix string, table *yaml.Node)
-	add = func(prefix string, table *yaml.Node) {
-		entries(table, func(name string, n *yaml.Node) {
-			if n.Kind == yaml.MappingNode && len(n.Content) > 0 && n.Tag != whole {
-				add(prefix+name+".", n)
-				return
-			}
-			n = plainNode(n)
-			known = append(known, setting{prefix + name, n})
-		})
-	}
-	add("", table)
-	return known
-}
-
-// plainNode takes the marks of the tables away.
-func plainNode(n *yaml.Node) *yaml.Node {
-	clean := *n
-	if clean.Tag == whole || clean.Tag == together {
-		clean.Tag = ""
-	}
-	if clean.Kind == yaml.ScalarNode {
-		clean.Line, clean.Column = 0, 0
-	}
-	return &clean
-}
 
 const (
 	aboutBukkit = "# These settings come from Bukkit. The other files are spigot.yml, config/paper-global.yml and config/paper-world-defaults.yml.\n\n"
@@ -78,20 +44,17 @@ func (c *Config) createOld(world []setting) error {
 		}
 	}
 	formerly, formerlyInWorlds := reverse(formerGlobal), reverse(formerWorld)
-	for _, s := range withUnsupported(slices.Clone(c.global.known), unsupported.global) {
+	for _, s := range c.global.known {
 		if s.key == "misc.enable-nether" {
 			s.value = c.Nether
 		}
 		share(s, bukkitGlobal, spigotGlobal, formerly, "", &paperGlobal)
 	}
 	const everywhere = "world-settings.default."
-	for _, s := range withUnsupported(world, unsupported.world) {
+	for _, s := range world {
 		if s.key != structureSeeds && s.key != featureSeeds { // which are a part of the game that every version has other values for
 			share(s, bukkitWorld, spigotWorlds, formerlyInWorlds, everywhere, &paperWorld)
 		}
-	}
-	for _, s := range withUnsupported(nil, unsupported.spigotWorld) {
-		spigot = append(spigot, setting{everywhere + s.key, s.value})
 	}
 	spigot = append(spigot, setting{spigotGlobal[unknownCommand], oldMessages[spigotGlobal[unknownCommand]]})
 	spigot = append(spigot, setting{coreOrders, usualCoreOrders})

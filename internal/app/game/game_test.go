@@ -557,7 +557,7 @@ func TestCommandsReachTheGame(t *testing.T) {
 		t.Errorf("Bob hears %+v", m)
 	}
 	r.Execute("say hello")
-	r.until("the console", func() bool { return r.log.count("[Server] hello") == 1 })
+	r.until("the console", func() bool { return r.log.count("[Not Secure] [Server] hello") == 1 })
 	if got := r.Complete(t.Context(), "gamer"); !slices.Contains(got, "gamerule") {
 		t.Errorf("completed %q", got)
 	}

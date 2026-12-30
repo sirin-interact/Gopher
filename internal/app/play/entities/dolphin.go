@@ -99,7 +99,7 @@ func dolphin() *species {
 		},
 		hooks: hooks{
 			roams: swims, cruise: dolphinCruise, airs: dolphinAirs, moves: dolphinMoves, sound: dolphinSound, uses: dolphinEats,
-			spawns: seaBetween(seaBottom, seaTop), spares: func(t *thought, _ *entity.Entity) bool { return t.m.Baby() },
+			spawns: seaUsual, spares: func(t *thought, _ *entity.Entity) bool { return t.m.Baby() },
 			stays: func(m *Mob) bool { return m.Gear[MainHand].Count > 0 }, exempt: true,
 			born: func(s *Entities, e *entity.Entity, m *Mob, b *birth) {
 				m.Lungs, m.Air = dolphinLungs, dolphinLungs

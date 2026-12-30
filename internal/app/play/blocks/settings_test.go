@@ -4,13 +4,16 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/block"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/loot"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
 // decided changes some of the usual settings.
@@ -257,5 +260,119 @@ func TestFrostStays(t *testing.T) {
 	}
 	if usual, slow := melts(func(*Settings) {}), melts(func(set *Settings) { set.FrostLeast, set.FrostMost = 400, 401 }); usual == 3000 || slow < usual+300 {
 		t.Errorf("ice melts after %d and %d ticks", usual, slow)
+	}
+}
+
+func TestCatsMayLeaveChestsAlone(t *testing.T) {
+	for _, heedless := range []bool{false, true} {
+		s := newScene(t, func(e *Env) { e.Settings = decided(func(set *Settings) { set.HeedlessLids = heedless }) }).floor()
+		s.put(p3(2, 1, 2), "chest")
+		s.crowd.cats = map[pos]bool{p3(2, 1, 2): true}
+		if got := s.l.lidBlocked(p3(2, 1, 2)); got == heedless {
+			t.Errorf("a cat keeps a chest shut: %v", got)
+		}
+		s.put(p3(2, 2, 2), "stone")
+		if !s.l.lidBlocked(p3(2, 1, 2)) {
+			t.Error("a chest opens below a stone")
+		}
+	}
+}
+
+func TestPatientBees(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		if d.ID("minecraft:block", "minecraft:beehive") == registry.None {
+			t.Skip("no hives")
+		}
+		for _, patient := range []bool{false, true} {
+			s := sceneOf(t, d, "minecraft:overworld", func(e *Env) { e.Settings = decided(func(set *Settings) { set.PatientBees = patient }) }).floor()
+			at := p3(2, 3, 2)
+			s.put(at, "beehive[facing=north]")
+			s.enter(at, false, 20)
+			s.crowd.walled = true
+			s.run(30)
+			s.crowd.doors, s.crowd.walled = nil, false
+			wait := s.until(1000, "a bee", func() bool { return len(s.crowd.doors) > 0 })
+			if patient && (wait < 250 || wait > hiveAgain) || !patient && wait > 1 {
+				t.Errorf("patient %v: it is out after %d ticks", patient, wait)
+			}
+		}
+	})
+}
+
+func TestSettingsOfFarmland(t *testing.T) {
+	left := func(change func(*Settings)) (dry, wet string) {
+		s := newScene(t, func(e *Env) { e.Settings = decided(change) }).floor()
+		s.random = true
+		s.rules["minecraft:random_tick_speed"] = 200
+		s.put(p3(0, 0, 0), "farmland[moisture=0]")
+		s.put(p3(8, 0, 8), "farmland[moisture=7]")
+		s.run(600)
+		return s.name(p3(0, 0, 0)), s.name(p3(8, 0, 8))
+	}
+	if dry, wet := left(func(*Settings) {}); dry != "dirt" || wet != "dirt" {
+		t.Errorf("without water farmland becomes %s and %s", dry, wet)
+	}
+	if dry, wet := left(func(set *Settings) { set.DryFarm = 0 }); dry != "farmland" || wet != "farmland" {
+		t.Errorf("where dry farmland rests, there is %s and %s", dry, wet)
+	}
+	if dry, wet := left(func(set *Settings) { set.WetFarm = 0 }); dry != "dirt" || wet != "farmland" {
+		t.Errorf("where wet farmland rests, there is %s and %s", dry, wet)
+	}
+}
+
+func TestSettingsOfFire(t *testing.T) {
+	for _, delay := range []int32{5, 200} {
+		s := newScene(t, func(e *Env) { e.Settings = decided(func(set *Settings) { set.FireDelay = delay }) }).floor()
+		s.put(p3(0, 1, 0), "fire")
+		if n := s.until(3000, "the end of the fire", func() bool { return s.name(p3(0, 1, 0)) != "fire" }); n < int(delay) || n > 12*(int(delay)+10) {
+			t.Errorf("a fire with a delay of %d is out after %d ticks", delay, n)
+		}
+	}
+}
+
+func TestSettingsOfPortals(t *testing.T) {
+	for reach, there := range map[int32]bool{16: true, 4: false} {
+		s := newScene(t, func(e *Env) { e.Settings = decided(func(set *Settings) { set.PortalReach = reach }) })
+		s.fill(p3(7, 20, -4), p3(14, 20, 4), "stone")
+		at, ok := s.b.MakePortal(s.l.Level, p3(0, 21, 0), 0)
+		if !ok || (at.Y == 21 && at.X >= 7) != there {
+			t.Errorf("with a reach of %d the portal is at %v, %v", reach, at, ok)
+		}
+	}
+}
+
+// earshot notes how far events are heard.
+type earshot struct {
+	*news
+	event registry.LevelEvent
+	far   float64
+}
+
+func (e *earshot) Nearby(l *tick.Level, at geom.Vec3, far float64, but entity.ID, m out.Message) {
+	if x, ok := m.(*out.WorldEvent); ok && x.Code == e.event {
+		e.far = far
+	}
+	e.news.Nearby(l, at, far, but, m)
+}
+
+func TestHowFarPortalsAreHeard(t *testing.T) {
+	ear := &earshot{news: &news{}}
+	s := newScene(t, func(e *Env) {
+		e.Audience, e.Settings = ear, decided(func(set *Settings) { set.PortalHeard = 300 })
+	}).floor()
+	ear.event = s.b.data.LevelEvents["SOUND_END_PORTAL_SPAWN"]
+	p := s.player()
+	p.creative = true
+	p.hold("ender_eye", 1)
+	p.stand(1.5, 1, 1.5, 0, 0)
+	for i := range int32(3) {
+		s.put(p3(i, 1, -1), "end_portal_frame[facing=south,eye=true]")
+		s.put(p3(i, 1, 3), "end_portal_frame[facing=north,eye=true]")
+		s.put(p3(-1, 1, i), "end_portal_frame[facing=east,eye=true]")
+		s.put(p3(3, 1, i), "end_portal_frame[facing=west,eye=true]")
+	}
+	s.put(p3(3, 1, 2), "end_portal_frame[facing=west]")
+	if p.click(p3(3, 1, 2), geom.Up); ear.far != 300 {
+		t.Errorf("the portal is heard %v blocks away", ear.far)
 	}
 }

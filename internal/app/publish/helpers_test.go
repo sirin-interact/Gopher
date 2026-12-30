@@ -3,6 +3,7 @@ package publish
 import (
 	"context"
 	"fmt"
+	"math"
 	"math/rand/v2"
 	"slices"
 	"sync"
@@ -417,7 +418,7 @@ func (c *client) check() {
 	want := map[int32]bool{}
 	for _, e := range c.level.Ents.(*publishtest.Store).Entities {
 		p := chunkOf(e.Body.Pos)
-		if e == c.body || e.Type == markerType || c.chunks[p] == nil || distance(p, center) > testData().Entities[e.Type].TrackRange || c.Hides(e.UUID) || c.isHiddenSpectator(e) {
+		if e == c.body || e.Type == markerType || c.chunks[p] == nil || distance(p, center) > testData().Entities[e.Type].TrackRange || c.Hides(e.UUID) || c.isHiddenSpectator(e) || c.isTooHigh(e) {
 			continue
 		}
 		id := int32(e.ID)
@@ -440,6 +441,14 @@ func (c *client) check() {
 			c.Fatalf("client %d still knows entity %d", c.link.Num, id)
 		}
 	}
+}
+
+func (c *client) isTooHigh(e *entity.Entity) bool {
+	if c.height == nil {
+		return false
+	}
+	most := c.height(c.level, e.Type)
+	return most > 0 && math.Abs(e.Body.Pos.Y-c.body.Body.Pos.Y) > float64(most)
 }
 
 func (c *client) isHiddenSpectator(e *entity.Entity) bool {

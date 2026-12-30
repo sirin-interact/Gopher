@@ -9,7 +9,6 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
-	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
 // Sniffer is what only sniffers have.
@@ -73,7 +72,7 @@ func snifferKind() *species {
 		staysAfloat(0), panics(1, 2), breeds(2, 1), tempted(3, 1.25), heels(4, 1), snifferSearches(4), stroll(5, 1), watches(6, 6), glances(7),
 	}
 	k.costs[path.Water] = -1
-	k.act, k.begets, k.bears, k.sound = snifferWaits, snifferLays, snifferBears, snifferSound
+	k.act, k.lays, k.bears, k.sound = snifferWaits, snifferLays, snifferBears, snifferSound
 	return k
 }
 
@@ -134,12 +133,11 @@ func snifferWaits(t *thought) {
 // --- children -----------------------------------------------------------------------------------------------------------
 
 // snifferLays drops an egg in place of a child.
-func snifferLays(s *Entities, a, _ *entity.Entity) registry.ID {
+func snifferLays(s *Entities, a *entity.Entity) {
 	s.play(a, "minecraft:block.sniffer_egg.plop", 1, (s.rand.Float32()-s.rand.Float32())*0.2+0.5, true)
 	if egg := s.one("minecraft:sniffer_egg"); egg.Count > 0 {
 		s.shed(a, s.Level(a), s.mouth(a), s.hopping(), egg)
 	}
-	return registry.None
 }
 
 func snifferBears(s *Entities, child, _, _ *entity.Entity) { s.SetGrowth(child, -snifferChildhood) }

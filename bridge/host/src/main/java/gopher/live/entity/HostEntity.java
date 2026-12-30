@@ -256,7 +256,7 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
     }
 
     /** The number, or 0 when entities of this kind have none. */
-    public final double number(Num what) {
+    public double number(Num what) {
         Glance seen = glance();
         if (seen != null) {
             double known = what == Num.FLAGS ? Integer.toUnsignedLong(info().flags()) : seen.number(what);
@@ -1092,6 +1092,13 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
                     change(core -> core.entitySetPdc(id, NbtWriter.network(changed))));
         }
         return data;
+    }
+
+    /** The holder has only now got what is stored of it. Who looked before saw nothing, and must not overwrite it later. */
+    protected final synchronized void addStoredData() {
+        if (data != null) {
+            data.putAll(storedData());
+        }
     }
 
     private Compound storedData() {

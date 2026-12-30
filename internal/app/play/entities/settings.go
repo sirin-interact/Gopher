@@ -30,7 +30,7 @@ type Settings struct {
 
 	Hunger Hunger
 
-	VoidDamage float32
+	VoidDamage float32  // 0 for none
 	VoidDepth  float64  // blocks below the level where it begins
 	Ceiling    *float64 // height from which on there is void too, nil for none
 	NoVoid     bool     // nothing ends there
@@ -87,6 +87,15 @@ type Settings struct {
 	BonesTake    bool              // all skeletons do
 	EggsLast     bool              // zombies leave those of turtles alone
 	PiglinsShare bool              // they do not mind who opens or breaks what is theirs
+	Infection    float64           // share of the villagers killed by zombies that become ones, below 0 for that of the difficulty
+	WeakWithers  bool              // the wither effect works on withers
+	WeakBones    bool              // and on wither skeletons
+	WeakSpiders  bool              // poison works on spiders
+	LooseGolems  bool              // villagers also call iron golems to places where no block bears them
+	WaterLow     int32             // heights between which squid, dolphins and fish appear
+	WaterHigh    int32
+	NoClouds     bool // creepers take their effects with them
+	FastParrots  bool // they stay on the shoulders of players who move, until these crouch
 	NoPatrols    bool
 	Patrols      PatrolTimes
 	CreativeRest bool // no phantoms come to players in creative mode
@@ -160,6 +169,7 @@ func Usual() Settings {
 		Lead: leadBreaks, BabySpeed: babySpeed, TrapOdds: trapOdds, MostInOrb: -1, HangingCheck: looksEvery, BiteLeast: 100, BiteMost: 600, OrbGroups: orbGroups,
 		Banned:   []string{"Pos", "Motion", "sleeping_pos"},
 		Slimes:   Slimes{Salt: slimeSalt, Deep: deepSlime, Low: 50, High: 70},
+		WaterLow: seaBottom, WaterHigh: seaTop, Infection: -1,
 		Patrols:  PatrolTimes{Every: patrolsEvery, Odds: patrolsOdds, Day: patrolsDay},
 		Phantoms: PhantomTimes{Least: 60, Most: 119, Awake: phantomsAwake},
 		Traders:  TraderTimes{Minute: arrivalMinute, Every: arrivalEvery, First: arrivalFirst, More: arrivalFirst, Most: arrivalMost},
@@ -352,7 +362,7 @@ func (r *room) void(y float64) bool {
 // Void returns the damage that a height does because it is too far outside of a level, for beings that somebody else moves.
 func (s *Entities) Void(l *tick.Level, y float64) (damage float32, ok bool) {
 	r := s.rooms[l.Index]
-	return r.set.VoidDamage, r.void(y)
+	return r.set.VoidDamage, r.set.VoidDamage > 0 && r.void(y)
 }
 
 func (r *room) itemLife(item registry.ID) int32 {

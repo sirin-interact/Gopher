@@ -306,7 +306,7 @@ func (p *Player) command(m in.RunCommand) {
 	if !p.typed(line, &p.talk.orderHeat, most) {
 		return
 	}
-	run := func(proof *signed.Message) { p.order(line, &word{proof: proof}) }
+	run := func(proof *signed.Message) { p.order(line, &word{proof: proof, signable: speaks(line)}) }
 	switch {
 	case said.Signature != nil:
 		p.prove(said, line, run)

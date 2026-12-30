@@ -201,10 +201,16 @@ type Entities struct {
 	rooms     []*room          // by level index
 	byName    map[key.Key]*room
 	players   []*Player
-	leaving   []entity.ID    // riders about whom the listener is asked
-	going     []departure    // of whom the listener hears right now
-	hears     Frequent       // events somebody waits for
-	protected *entity.Entity // the last one that the listener let nobody hurt
+	leaving   []entity.ID // riders about whom the listener is asked
+	going     []departure // of whom the listener hears right now
+	files     map[lot][]*filed
+	filings   uint64
+	adrift    []*filed         // in no file, although they have been in one
+	wanted    map[lot]struct{} // files that somebody adrift belongs to
+	late      []*Player        // whose files are to be written
+	stale     []lot            // chunks whose files are older than those that others have been saved to
+	hears     Frequent         // events somebody waits for
+	protected *entity.Entity   // the last one that the listener let nobody hurt
 	byBody    map[entity.ID]*Player
 	traps     []trap
 	hangings  hangings
@@ -218,10 +224,12 @@ type Entities struct {
 	striking bool             // a player hits somebody right now
 	struck   []*entity.Entity // players who were pushed by it and hear of it at the end
 	last     entity.ID
+	frame    []geom.BlockPos   // of what is about to appear
 	withheld *[]*entity.Entity // where Pop puts items while somebody collects them
 	turn     []*Player         // buffer
 	quiet    []bool            // by turn, the players that a worker has dealt with
 	near     []*entity.Entity  // buffer
+	asked    []*Player         // buffer
 }
 
 // room is one level with what it takes to move things in it.
@@ -274,6 +282,7 @@ type room struct {
 	stopped stopped
 	start   geom.Vec3 // around which nobody appears by itself
 	begins  bool      // players do so there
+	held    bool      // nobody goes to another level, because the files have everybody
 }
 
 func New(env Env) (*Entities, error) {
@@ -283,7 +292,7 @@ func New(env Env) (*Entities, error) {
 	}
 	s := &Entities{
 		Types: types, env: env, data: env.Data, shapes: entity.NewShapes(env.Data), terrain: path.NewTerrain(env.Data),
-		byName: map[key.Key]*room{}, byBody: map[entity.ID]*Player{}, turns: 1, rand: rand.New(rand.NewPCG(env.Seed, 0)),
+		byName: map[key.Key]*room{}, byBody: map[entity.ID]*Player{}, files: map[lot][]*filed{}, wanted: map[lot]struct{}{}, turns: 1, rand: rand.New(rand.NewPCG(env.Seed, 0)),
 	}
 	if env.Listener == nil {
 		s.env.Listener = Quiet{}
@@ -440,6 +449,7 @@ func (s *Entities) Install(e *tick.Engine, workers int) {
 	e.SetRule(tick.SpawnEntity, tick.Rule{Commit: s.commitSpawn})
 	e.AddSerial(system{"hearers", func(*tick.Tick) { s.hears = s.env.Listener.Wants() }})
 	e.AddSerial(system{"borders", s.findEnds})
+	e.AddSerial(tick.Resting(system{"lures", s.askLures}))
 	e.AddParallel(tick.RandomTicks, tick.RestingWorkers(spawning{s}))
 	e.AddParallel(tick.Entities, tick.RestingWorkers(motion{s}))
 	e.AddCommit(tick.Entities, turns{s})

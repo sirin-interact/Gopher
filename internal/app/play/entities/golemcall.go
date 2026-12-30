@@ -119,7 +119,7 @@ func (s *Entities) bearsGolem(state registry.State) bool {
 
 // roomForGolem reports whether a block has a whole top and nothing but shallow water is above it. Walls beside the place do not matter.
 func (s *Entities) roomForGolem(r *room, p geom.BlockPos, below registry.State, kind registry.ID) bool {
-	if s.data.States[below].Sturdy>>(3*uint(geom.Up))&1 == 0 || s.terrain.Top(below) != 1 {
+	if !r.set.LooseGolems && (s.data.States[below].Sturdy>>(3*uint(geom.Up))&1 == 0 || s.terrain.Top(below) != 1) {
 		return false
 	}
 	for up := range int32(3) {

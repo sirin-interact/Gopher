@@ -374,7 +374,7 @@ public abstract class HostLiving extends HostEntity implements LivingEntity {
             return isDead() ? former(attribute, usual) : null;
         }
         HostAttribute instance = AttributeValues.of(attribute, usual == null ? state.base() : usual,
-                changed -> store(number, changed.store()));
+                new AttributeOwner(number, state));
         instance.load(state);
         return instance;
     }
@@ -398,6 +398,34 @@ public abstract class HostLiving extends HostEntity implements LivingEntity {
             base = ElementKinds.Attributes.getDefaultValue(attribute); // a plugin has given it to the being
         }
         return base == null ? null : AttributeValues.of(attribute, base, changed -> {});
+    }
+
+    private final class AttributeOwner implements HostAttribute.Owner {
+        private final int number;
+        private AttrState loaded;
+
+        AttributeOwner(int number, AttrState state) {
+            this.number = number;
+            loaded = state;
+        }
+
+        @Override
+        public void refresh(HostAttribute instance) {
+            if (isGone() || !Live.onServerThread()) {
+                return;
+            }
+            AttrState state = attribute(number);
+            if (state != null && state != loaded) {
+                instance.load(state);
+                loaded = state;
+            }
+        }
+
+        @Override
+        public void changed(HostAttribute instance) {
+            loaded = null;
+            store(number, instance.store());
+        }
     }
 
     private void store(int attribute, AttrState state) {

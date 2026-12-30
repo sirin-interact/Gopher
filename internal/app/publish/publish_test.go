@@ -319,9 +319,18 @@ func TestSpawnComesBeforeTheFirstStep(t *testing.T) {
 	}
 }
 
-func TestEverybodySeesWhatTheyShould(t *testing.T) {
+func TestEverybodySeesWhatTheyShould(t *testing.T) { crowded(t, nil) }
+
+// TestHeightsLimitSight lets everything move up and down as well.
+func TestHeightsLimitSight(t *testing.T) {
+	crowded(t, func(_ *tick.Level, kind registry.ID) int32 {
+		return []int32{playerType: 20, cowType: 7, arrowType: 0, markerType: 5}[kind]
+	})
+}
+
+func crowded(t *testing.T, height func(*tick.Level, registry.ID) int32) {
 	for _, workers := range []int{1, 4} {
-		r := newRig(t, workers, nil)
+		r := newRig(t, workers, func(o *Options) { o.Height = height })
 		levels := []*tick.Level{r.addLevel(1), r.addLevel(1)}
 		for _, l := range levels {
 			r.loadAround(l, 14)
@@ -394,8 +403,14 @@ func TestEverybodySeesWhatTheyShould(t *testing.T) {
 				at := c.body.Body.Pos
 				r.moveTo(c.level, c.body, at.X+r.rand.Float64()*4-2, at.Z+r.rand.Float64()*4-2)
 				c.body.Body.OnGround = r.rand.IntN(5) == 0
+				if height != nil {
+					c.body.Body.Pos.Y = 64 + r.rand.Float64()*30
+				}
 			}
 			for _, m := range mobs {
+				if height != nil && r.rand.IntN(8) == 0 {
+					m.Body.Pos.Y = 64 + r.rand.Float64()*30
+				}
 				if r.rand.IntN(2) == 0 {
 					at := m.Body.Pos
 					r.moveTo(m.level, m.Entity, at.X+r.rand.Float64()*3-1.5, at.Z+r.rand.Float64()*3-1.5)

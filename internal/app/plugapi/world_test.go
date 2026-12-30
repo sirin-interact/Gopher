@@ -318,6 +318,35 @@ func TestChunksCountWhenTheyComeAndGo(t *testing.T) {
 	})
 }
 
+// A chunk that plugins do not want to have saved comes back as it was before, so the copies of its blocks are old.
+func TestBlocksCountWhenTheirChunkIsDiscarded(t *testing.T) {
+	r := newRig(t)
+	keep := true
+	r.host.On(event.KindChunkUnload, func(e event.Event) { e.(*event.ChunkUnload).Save = keep })
+	at := geom.BlockPos{X: 33 * 16, Y: 1, Z: 5 * 16}
+	section := sectionKey{0, at.X >> 4, at.Y >> 4, at.Z >> 4}
+	for _, keep = range []bool{true, false} {
+		var last uint32
+		r.do(func() {
+			core := r.api.Core()
+			if _, err := core.BlockSet(0, at, r.state("minecraft:glass"), false); err != nil {
+				t.Fatal(err)
+			}
+			last = r.touched[section]
+			core.WorldChunk(0, section.x, section.z, false)
+		})
+		r.heard("the unload", func() bool {
+			loaded, _ := r.api.Core().WorldLoaded(0, section.x, section.z)
+			return !loaded
+		})
+		r.do(func() {
+			if now := r.touched[section]; (now == last) != keep {
+				t.Errorf("with saving %v the counter goes from %d to %d", keep, last, now)
+			}
+		})
+	}
+}
+
 func TestChunks(t *testing.T) {
 	r := newRig(t)
 	r.host.track("load", event.KindChunkLoad)
@@ -501,6 +530,42 @@ func TestWorldFields(t *testing.T) {
 		}
 		if r.ether.weather != (Weather{Thundering: true, RainFor: 500, ThunderFor: 600}) {
 			t.Errorf("weather %+v", r.ether.weather)
+		}
+	})
+}
+
+func TestWorldPlayersInArrivalOrder(t *testing.T) {
+	r := newRig(t)
+	a, b, c := r.join("Steve"), r.join("Alex"), r.join("Eve")
+	r.do(func() {
+		core := r.api.Core()
+		want := func(world int32, ids ...int32) {
+			t.Helper()
+			list, err := core.WorldPlayers(world)
+			if err != nil || !slices.Equal(list, ids) {
+				t.Errorf("world %d: got %v, %v, want %v", world, list, err, ids)
+			}
+		}
+		move := func(id, w int32) {
+			t.Helper()
+			if ok, err := core.EntityTeleport(id, Loc{W: w, X: 1, Y: 5, Z: 1}, "PLUGIN", 0); !ok || err != nil {
+				t.Fatalf("teleport: %v, %v", ok, err)
+			}
+		}
+		want(0, a.id, b.id, c.id)
+		move(b.id, 1)
+		move(a.id, 1)
+		want(0, c.id)
+		want(1, b.id, a.id)
+		move(b.id, 0)
+		move(a.id, 0)
+		want(0, c.id, b.id, a.id)
+		want(1)
+		move(c.id, 0)
+		want(0, c.id, b.id, a.id)
+		online, err := core.ServerOnline()
+		if err != nil || len(online) != 3 || online[0].Base.ID != a.id || online[1].Base.ID != b.id || online[2].Base.ID != c.id {
+			t.Error("a world transfer changed the server list")
 		}
 	})
 }

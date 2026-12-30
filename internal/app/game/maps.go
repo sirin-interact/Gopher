@@ -50,7 +50,9 @@ func (g *Game) addAtlas() {
 	}
 	if t, ok := g.opt.Terrain.(port.Treasurer); ok {
 		o.Seek = g.seeker(t)
-		g.goods.Treasure = g.treasure
+		g.goods.Treasure = func(at blocks.Place, st item.Stack, want loot.Treasure) item.Stack {
+			return g.treasure(at.Level, at.Pos, st, want, g.land(at.Level).settings.OldTreasures)
+		}
 	}
 	g.atlas = cartography.New(o)
 	g.book.Grows, g.book.Finish = g.atlas.Grows, g.atlas.Finish
@@ -89,18 +91,37 @@ func (g *Game) seeker(t port.Treasurer) func(key.Key, uint8, chart.Quest, func(*
 				g.log.Warnf("A map finds no treasure for now: %v", err)
 				return
 			}
-			g.opt.Engine.Post(func() { done(found) })
+			g.opt.Engine.Post(func() {
+				if l := g.landOf(dim); found != nil && l != nil && !g.allows(l.level, geom.BlockPos{X: found.At.X, Z: found.At.Z}) {
+					found = nil
+				}
+				done(found)
+			})
 		}()
 	}
 }
 
-// treasure makes a map in a chest lead somewhere, in worlds that have structures.
-func (g *Game) treasure(at blocks.Place, st item.Stack, want loot.Treasure) item.Stack {
+// treasure makes a map lead somewhere, in worlds that have structures. With old that may be where somebody has been.
+func (g *Game) treasure(l *tick.Level, at geom.BlockPos, st item.Stack, want loot.Treasure, old bool) item.Stack {
 	name := g.data.Items[st.Item].Key
-	if maker, _ := g.levels.generator(at.Level.Dim); !g.levels.structures || g.land(at.Level).settings.NoTreasure || maker != g.opt.Terrain || !strings.HasSuffix(string(name), "map") {
+	if maker, _ := g.levels.generator(l.Dim); !g.levels.structures || g.land(l).settings.NoTreasure || maker != g.opt.Terrain || !strings.HasSuffix(string(name), "map") {
 		return st
 	}
-	return g.atlas.Lead(st, at.Level.Dim.Key, want.Zoom, chart.Quest{From: at.Pos, Destination: want.Destination, Decoration: want.Decoration, Radius: want.Radius, Fresh: want.Fresh && !g.land(at.Level).settings.OldTreasures})
+	return g.atlas.Lead(st, l.Dim.Key, want.Zoom, chart.Quest{From: at, Destination: want.Destination, Decoration: want.Decoration, Radius: want.Radius, Fresh: want.Fresh && !old})
+}
+
+// soldMap makes the maps of villagers.
+func (g *Game) soldMap(l *tick.Level, at geom.BlockPos, st item.Stack, want loot.Treasure) item.Stack {
+	if _, ok := g.opt.Terrain.(port.Treasurer); !ok {
+		return st
+	}
+	return g.treasure(l, at, st, want, g.land(l).settings.OldWares)
+}
+
+// vain reports whether a map leads nowhere, because there is nothing near enough.
+func (g *Game) vain(st item.Stack) bool {
+	m := g.atlas.Of(st)
+	return m != nil && m.Quest != nil && m.Quest.Done && m.Quest.Goal == nil
 }
 
 // Pending, HidesAnybody and Hides make a person somebody who looks at maps.
@@ -210,6 +231,13 @@ func (s seekers) has(l *tick.Level, biome bool) bool {
 	return maker == s.opt.Terrain && (biome || s.levels.structures)
 }
 
+// allows reports whether somebody may learn about a structure at a place. Those outside of the world border do not count, and none
+// does in a world that has been closed since.
+func (g *Game) allows(l *tick.Level, at geom.BlockPos) bool {
+	land := g.landOf(l.Dim)
+	return land != nil && (land.settings.WideSearch || land.holds(at))
+}
+
 // askTerrain is Locate for plugins, which wait for the answer.
 func (g *Game) askTerrain() func(context.Context, *tick.Level, port.Search) (*port.Spot, error) {
 	l, ok := g.opt.Terrain.(port.Locator)
@@ -240,7 +268,7 @@ func (s seekers) Locate(l *tick.Level, from geom.BlockPos, biome bool, name stri
 			s.log.Warnf("The search for %s ends early: %v", name, err)
 		}
 		s.opt.Engine.Post(func() {
-			if found == nil {
+			if found == nil || !biome && !s.allows(l, found.At) {
 				done(nil, "")
 				return
 			}

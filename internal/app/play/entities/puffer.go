@@ -119,6 +119,9 @@ func (t *thought) pufferSenses() (scared bool) {
 
 func pufferPuffs(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	x := m.Nature.(*Pufferfish)
+	if !s.env.Listener.Puffing(e, int32(d.n)) || !alive(e) || m.Dead() {
+		return
+	}
 	sound := "blow_up"
 	if int32(d.n) < x.Puff {
 		sound = "blow_out"

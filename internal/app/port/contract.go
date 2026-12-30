@@ -53,6 +53,12 @@ type Link interface {
 	Close(reason text.Text)
 }
 
+// Steady is a Link that may lead through the handlers of plugins. While nobody calls release, they stay as they are, even when the
+// client goes. If they are on their way out already, there is a channel in its place, which closes once they are gone.
+type Steady interface {
+	Keep() (release func(), gone <-chan struct{})
+}
+
 type Network interface {
 	// Flush sends everything queued on the links with one write each. Encryption happens here, eight links at a time.
 	Flush(worker int, links []Link)
@@ -271,6 +277,7 @@ type PlayerReports struct {
 	Latency   func(id, millis int32)
 	World     func(id, level int32)
 	Inventory func(id, revision int32)
+	Input     func(id, keys int32)
 }
 
 type Boot struct {

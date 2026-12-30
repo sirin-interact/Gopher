@@ -164,6 +164,15 @@ public final class MemoryCore implements Link {
         meanwhile = action;
     }
 
+    /** Data of plugins from an earlier visit. */
+    public void keep(int id, String key, Object value) {
+        entity(id).data = entity(id).data.with(key, value);
+    }
+
+    public Compound kept(int id) {
+        return entity(id).data;
+    }
+
     /** Runs whenever somebody is in the world already, but the plugins have not been told yet. */
     public void beforeArrivals(Runnable action) {
         beforeArrival = action;
@@ -499,13 +508,15 @@ public final class MemoryCore implements Link {
         return () -> goodbye(id, Why.KILLED, gone);
     }
 
-    /** Everything but a player gets another number in another world. */
-    private void renumber(CoreEntity entity) {
+    /** Everything but a player gets another number in another world. The plugins hear of it when the returned action runs. */
+    public Runnable renumberSilently(int id) {
+        moment++;
+        CoreEntity entity = entity(id);
         int old = entity.id;
         entities.remove(old);
         entity.id = ++lastEntity;
         entities.put(entity.id, entity);
-        goodbye(old, Why.WORLD, entity);
+        return () -> goodbye(old, Why.WORLD, entity);
     }
 
     /** Every entity of this type leaves with its chunk and comes back as another one with the same UUID. */
@@ -1093,6 +1104,21 @@ public final class MemoryCore implements Link {
             case 124 -> writeItems(out, entity(in.i32()).carried);
             case 125 -> out.item(inventory(in.i32()).items[in.i32()]);
             case 126 -> writeItems(out, inventory(in.i32()).items);
+            case 128 -> {
+                int[] ids = in.ints();
+                out.i32(ids.length);
+                for (int id : ids) {
+                    CoreEntity player = entity(id);
+                    out.i32(id);
+                    out.i32(player.flags());
+                    out.f32((float) player.get(Num.HEALTH));
+                    out.i32((int) player.get(Num.FOOD));
+                    out.u8((int) player.get(Num.MODE));
+                    out.u8((int) player.get(Num.HELDSLOT));
+                    out.u8((int) player.get(Num.INPUTKEYS));
+                    out.f32((float) player.get(Num.ATTACKCOOLDOWN));
+                }
+            }
             case 127 -> {
                 InvInfo info = inventory(in.i32()).info;
                 out.str(info.kind());
@@ -1343,7 +1369,7 @@ public final class MemoryCore implements Link {
                 out.i32(from);
             });
         } else if (from != entity.at.w()) {
-            renumber(entity);
+            renumberSilently(entity.id).run();
         }
         return true;
     }
@@ -1391,6 +1417,7 @@ public final class MemoryCore implements Link {
                             w.str(mod.key());
                             w.f64(mod.amount());
                             w.u8(mod.op());
+                            w.bool(mod.passing());
                         });
                     });
             case 244 -> {

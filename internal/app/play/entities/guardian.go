@@ -271,6 +271,9 @@ func elderCursesAll(s *Entities, e *entity.Entity, _ *Mob, _ *deed) {
 		if x, ok := p.effect(s.known.fatigue); ok && x.Level >= elderLevel && !lasts(elderCurseSpare, x.Ticks) {
 			continue
 		}
+		if !s.env.Listener.Cursing(e, p) || !s.in(r, p.Entity) || p.Dead() {
+			continue
+		}
 		if s.AddEffect(p.Entity, Effect{ID: s.known.fatigue, Level: elderLevel, Ticks: elderLasts, Flags: Visible | Icon}, ByHit, e) {
 			p.send(&out.Event{Code: elderAppears, Value: 1})
 		}

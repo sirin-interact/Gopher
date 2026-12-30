@@ -172,6 +172,7 @@ honoured world environment.portal-create-radius 3
 honoured world environment.portal-search-radius 3
 honoured world environment.portal-search-vanilla-dimension-scaling false
 honoured world environment.void-damage-amount 3
+honoured world environment.void-damage-amount disabled
 honoured world environment.void-damage-min-build-height-offset 3
 honoured world fixes.max-tnt-per-tick 3
 honoured world hunger.combat-exhaustion 3
@@ -199,7 +200,9 @@ honoured world tick-rates.hopper-transfer 3
 honoured world tick-rates.hopper-check 3
 honoured world tick-rates.grass-spread 3
 honoured world tick-rates.dry-farmland 3
+honoured world tick-rates.dry-farmland -1
 honoured world tick-rates.wet-farmland 3
+honoured world tick-rates.wet-farmland -1
 honoured world hopper.amount 3
 honoured world hopper.disable-move-event true
 honoured world growth-modifiers.bamboo 50
@@ -338,6 +341,7 @@ honoured world feature-seeds.features.minecraft:ore_iron -8585005412882693964
 honoured world feature-seeds.generate-random-seeds-for-all true
 silent world maps.item-frame-map-cursor-update-interval 417
 honoured world environment.treasure-maps.find-already-discovered.loot-tables true
+honoured world environment.treasure-maps.find-already-discovered.villager-trade true
 honoured world chunks.delay-chunk-unloads-by 5s
 silent world tick-rates.behavior.villager.validatenearbypoi 60
 silent world tick-rates.sensor.villager.secondarypoisensor 80
@@ -408,6 +412,7 @@ honoured world entities.spawning.despawn-time {arrow: 5}
 honoured world entities.spawning.despawn-ranges.monster.hard {vertical: 40}
 honoured world entities.spawning.filtered-entity-tag-nbt-paths []
 honoured world entities.spawning.max-arrow-despawn-invulnerability -1
+honoured world entities.spawning.max-arrow-despawn-invulnerability disabled
 honoured world environment.frosted-ice.delay.max 80
 honoured world environment.frosted-ice.delay.min 5
 honoured world environment.frosted-ice.enabled false
@@ -437,6 +442,8 @@ honoured global spam-limiter.recipe-spam-limit 50
 honoured global spam-limiter.tab-spam-increment 2
 honoured global spam-limiter.tab-spam-limit 50
 silent world chunks.unload-frozen-chunks true
+silent world hopper.can-load-chunks true
+silent spigot world-settings.default.hopper-can-load-chunks true
 honoured world entities.spawning.disable-mob-spawner-spawn-egg-transformation true
 honoured world entities.spawning.duplicate-uuid.mode DELETE
 honoured world entities.spawning.duplicate-uuid.safe-regen-delete-range 5
@@ -450,9 +457,17 @@ honoured server.properties management-server-tls-enabled false
 honoured server.properties management-server-tls-keystore a.p12
 honoured server.properties management-server-tls-keystore-password abc
 honoured server.properties status-heartbeat-interval 5
-silent world entities.behavior.disable-chest-cat-detection true
-silent world entities.behavior.disable-creeper-lingering-effect true
-silent world entities.behavior.parrots-are-unaffected-by-player-movement true
+honoured world entities.behavior.disable-chest-cat-detection true
+honoured world entities.behavior.disable-creeper-lingering-effect true
+honoured world entities.behavior.parrots-are-unaffected-by-player-movement true
+honoured world entities.behavior.cooldown-failed-beehive-releases false
+honoured world entities.behavior.zombie-villager-infection-chance 40
+honoured world entities.mob-effects.immune-to-wither-effect.wither false
+honoured world entities.mob-effects.immune-to-wither-effect.wither-skeleton false
+honoured world entities.mob-effects.spiders-immune-to-poison-effect false
+honoured world entities.spawning.iron-golems-can-spawn-in-air true
+honoured world entities.spawning.wateranimal-spawn-height.maximum 41
+honoured world entities.spawning.wateranimal-spawn-height.minimum 41
 honoured world entities.behavior.phantoms-do-not-spawn-on-creative-players false
 honoured world entities.behavior.phantoms-only-attack-insomniacs false
 honoured world entities.behavior.phantoms-spawn-attempt-max-seconds 417
@@ -484,3 +499,23 @@ honoured world entities.behavior.door-breaking-difficulty.zombie_villager []
 honoured world entities.behavior.door-breaking-difficulty.zombified_piglin []
 honoured world entities.behavior.mobs-can-always-pick-up-loot.skeletons true
 honoured world entities.behavior.mobs-can-always-pick-up-loot.zombies true
+honoured world misc.sound-radius.dragon-death 9
+honoured spigot world-settings.default.dragon-death-sound-radius 9
+honoured world misc.sound-radius.wither-spawn 9
+honoured spigot world-settings.default.wither-spawn-sound-radius 9
+honoured world misc.allow-remote-ender-dragon-respawning true
+honoured world entities.behavior.should-remove-dragon true
+honoured world environment.locate-structures-outside-world-border true
+honoured world environment.generate-flat-bedrock true
+honoured world environment.fix-missing-tree-snow true
+honoured global misc.below-zero-generation-in-existing-chunks false
+honoured spigot world-settings.default.below-zero-generation-in-existing-chunks false
+honoured world unsupported-settings.fix-invulnerable-end-crystal-exploit false
+honoured world scoreboards.use-vanilla-world-scoreboard-name-coloring true
+honoured world entities.tracking-range-y.enabled true
+honoured world entities.tracking-range-y.animal 3
+honoured world entities.tracking-range-y.display 3
+honoured world entities.tracking-range-y.misc 3
+honoured world entities.tracking-range-y.monster 3
+honoured world entities.tracking-range-y.other 3
+honoured world entities.tracking-range-y.player 3

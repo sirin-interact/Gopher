@@ -52,18 +52,29 @@ type World struct {
 	PortalSearch int
 	// Reach returns how many chunks away an entity type is visible.
 	Reach func(registry.ID) int32
+	// Height returns how many blocks up and down an entity type is visible, 0 for any number. nil stands for no limits.
+	Height func(registry.ID) int32
+	Bosses encounters.Settings
+	// WideSearch also finds structures outside of the world border.
+	WideSearch bool
+	// FlatBedrock makes a single layer of it in new chunks.
+	FlatBedrock bool
+	// TreeSnow lets snow lie on all trees of new chunks and below them, also where they reach over from the chunk beside.
+	TreeSnow bool
+	// TeamNames lets names in chat look as the team of the player says.
+	TeamNames bool
 	// Radius is where the world ends at the latest, in blocks from its middle. 0 stands for what the game allows.
 	Radius int
 	// Frames is about maps in item frames.
 	Frames cartography.Frames
-	// NoTreasure keeps maps in chests from leading somewhere.
+	// NoTreasure keeps maps in chests from leading somewhere, and villagers from selling such maps.
 	NoTreasure bool
 	// NoCredits keeps those who leave the End for the first time from seeing the end of the game.
 	NoCredits bool
 	// EveryDragonEgg lets all dragons leave an egg, not only the first one.
 	EveryDragonEgg bool
-	// OldTreasures lets them also lead to where somebody has been.
-	OldTreasures bool
+	// OldTreasures lets them also lead to where somebody has been, OldWares those that villagers sell.
+	OldTreasures, OldWares bool
 	// OpenSigns lets everybody use the signs near the spawn.
 	OpenSigns bool
 	// Beings and Blocks are what the owner has decided about them.
@@ -304,8 +315,14 @@ func New(o Options) (*Game, error) {
 	}
 	g.publisher = publish.New(publish.Options{
 		Data: o.Data, Codec: o.Codec, Framer: o.Framer, Network: o.Network, Looks: looks{g.entities}, Workers: o.Pool.Workers(), SendRate: o.SendRate, Log: o.Log,
-		Chunks:   g.chunks.Viewers(func(l *tick.Level) int { return g.land(l).settings.Simulation }),
-		Reach:    func(l *tick.Level, kind registry.ID) int32 { return g.land(l).settings.Reach(kind) },
+		Chunks: g.chunks.Viewers(func(l *tick.Level) int { return g.land(l).settings.Simulation }),
+		Reach:  func(l *tick.Level, kind registry.ID) int32 { return g.land(l).settings.Reach(kind) },
+		Height: func(l *tick.Level, kind registry.ID) int32 {
+			if height := g.land(l).settings.Height; height != nil {
+				return height(kind)
+			}
+			return 0
+		},
 		Explores: func(l *tick.Level) bool { return rules{g}.on(l, "minecraft:spectators_generate_chunks") },
 		Signal:   g.signal,
 		Beacons:  g.entities.Beacons,
@@ -322,6 +339,9 @@ func New(o Options) (*Game, error) {
 		Loop: o.Engine, Now: o.Clock, Left: o.Engine.Left, Data: o.Data, Publisher: g.publisher, Encode: o.Encode, Store: o.Players,
 		Access: g.opt.Lists, Game: bodies{g}, Worlds: scenery{g}, Commands: listeners.commands, Notary: o.Notary, Events: listeners.sessions, Plain: g.lang.Coded, Static: g.greetings(),
 		NameOf: func(p *session.Player) text.Text { return g.decorated(g.personOf(p.Body())) },
+		TeamNames: func(p *session.Player) bool {
+			return g.personOf(p.Body()) != nil && g.land(p.Level()).settings.TeamNames
+		},
 		May: func(p *session.Player, level int, permission string) bool {
 			return g.opt.Permissions.May(p.Op(), level, permission)
 		},

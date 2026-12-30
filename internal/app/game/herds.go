@@ -3,6 +3,7 @@ package game
 import (
 	"slices"
 
+	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -36,6 +37,7 @@ func (h *herds) AddLevel(l *tick.Level) {
 
 func (h *herds) Load(l *tick.Level, p geom.ChunkPos, saved []*nbt.Compound) {
 	h.game.blocks.Attach(l, l.Blocks.Column(p))
+	var list []*entity.Entity
 	for _, c := range saved {
 		e, err := h.game.entities.Load(c)
 		if err != nil {
@@ -50,7 +52,9 @@ func (h *herds) Load(l *tick.Level, p geom.ChunkPos, saved []*nbt.Compound) {
 			continue
 		}
 		h.game.blocks.Track(l, e)
+		list = append(list, e)
 	}
+	h.game.entities.File(l, p, list)
 }
 
 // unique makes sure that no other entity has the UUID of e. Copied chunks have the same ones.
@@ -81,7 +85,20 @@ func (h *herds) Freeze(l *tick.Level, p geom.ChunkPos) []*nbt.Compound {
 	return append(slices.Clone(h.refused[spot{l.Index, p}]), h.game.entities.SaveChunk(l, p)...)
 }
 
-func (h *herds) Unload(l *tick.Level, p geom.ChunkPos) {
+func (h *herds) Unload(l *tick.Level, p geom.ChunkPos) []*nbt.Compound {
+	left := h.game.entities.UnloadChunk(l, p)
+	refused := h.refused[spot{l.Index, p}]
 	delete(h.refused, spot{l.Index, p})
-	h.game.entities.UnloadChunk(l, p)
+	return append(refused, left...)
 }
+
+func (h *herds) Stale(f func(level int16, p geom.ChunkPos)) { h.game.entities.Stale(f, h.save) }
+
+// save writes the file of a player in the background.
+func (h *herds) save(b *entities.Player) {
+	if p := h.game.personOf(b.Entity); p != nil && p.session != nil && !p.session.Gone() {
+		h.game.sessions.SaveOne(p.session)
+	}
+}
+
+func (h *herds) Hold(l *tick.Level, on bool) { h.game.entities.Hold(l, on) }
