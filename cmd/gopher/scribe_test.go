@@ -42,7 +42,7 @@ func testScribe(t *testing.T, k *kit) {
 	click("shop old")
 	r.says("CHECK sign=/shop old FRONT true")
 	r.says("CHECK shop=Alice new")
-	r.says("CHECK rights=true ADVENTURE")
+	r.says("CHECK rights=false ADVENTURE")
 	click("op Alice")
 	r.says("CHECK sign=/op Alice FRONT true")
 	r.command("clear Alice")

@@ -332,6 +332,12 @@ type crowd struct {
 	shattered int
 	keen      []*entity.Entity
 	heard     []registry.ID
+	notes     int
+	angered   int
+	cats      map[pos]bool // that sit on chests
+	walled    bool         // no bee gets out
+	flown     []*nbt.Compound
+	chased    []being // by the bees that flew out
 }
 
 type flash struct {
@@ -342,6 +348,18 @@ type flash struct {
 func (c *crowd) Omen(*entity.Entity) bool { return c.omen }
 func (c *crowd) Dismiss(e *entity.Entity) { c.Remove(nil, e) }
 func (c *crowd) Catch(*entity.Entity)     {}
+
+func (c *crowd) HearNote(*tick.Level, geom.BlockPos)        { c.notes++ }
+func (c *crowd) AngerBees(*tick.Level, geom.BlockPos)       { c.angered++ }
+func (c *crowd) CatOn(_ *tick.Level, at geom.BlockPos) bool { return c.cats[at] }
+
+func (c *crowd) LeaveHive(_ *tick.Level, _ geom.BlockPos, bee *nbt.Compound, angryAt *entity.Entity) bool {
+	if !c.walled {
+		c.flown, c.chased = append(c.flown, bee), append(c.chased, angryAt)
+	}
+	return !c.walled
+}
+
 func (c *crowd) Afflict(_ *entity.Entity, effect key.Key, _, _ int32, _ bool, _ string) {
 	c.ailing = append(c.ailing, effect)
 }

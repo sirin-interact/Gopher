@@ -8,7 +8,6 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
-	"github.com/sirin-interact/gopher/internal/domain/inventory"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
@@ -40,8 +39,9 @@ func (s *Service) happened(st *state, trigger key.Key, h Happening) {
 	}
 }
 
-// Used is called after a click on a block. before is the block as it was, and with what the player held then.
-func (s *Service) Used(p *entities.Player, at geom.BlockPos, before registry.State, with item.Stack, by blocks.Reaction) {
+// Used is called after a click on a block. before is the block as it was, with what the player held then, and left what the same
+// hand holds now.
+func (s *Service) Used(p *entities.Player, at geom.BlockPos, before registry.State, with, left item.Stack, by blocks.Reaction) {
 	var use key.Key
 	switch by {
 	case blocks.ByItem:
@@ -64,7 +64,7 @@ func (s *Service) Used(p *entities.Player, at geom.BlockPos, before registry.Sta
 		case "minecraft:default_block_use": // tells of no tool
 			x.Tool = item.Stack{}
 		case "minecraft:any_block_use":
-			x.Tool, x.Bare = st.leftOf(with), true
+			x.Tool, x.Bare = left, true
 		}
 		here := s.site(l)
 		here.at, here.was = at, &before
@@ -75,19 +75,6 @@ func (s *Service) Used(p *entities.Player, at geom.BlockPos, before registry.Sta
 			s.try(st, trigger, x)
 		}
 	}
-}
-
-// leftOf returns what a click has left of the stack that a player held in one of its hands.
-func (st *state) leftOf(with item.Stack) item.Stack {
-	if with.Empty() {
-		return with
-	}
-	for _, slot := range [...]int{st.p.Held, inventory.Offhand} {
-		if now := st.screen.Inv.Get(slot); item.Equal(st.watch.carried[slot], with) && !item.Equal(now, with) {
-			return now
-		}
-	}
-	return with
 }
 
 // occasion describes a happening to conditions.

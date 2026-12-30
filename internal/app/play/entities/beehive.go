@@ -114,6 +114,9 @@ func beeReturns(rank int8, pace float64, lore *beeLore) goal {
 // LeaveHive lets a bee out in front of a hive. It is false while it has no room there.
 func (s *Entities) LeaveHive(l *tick.Level, front geom.BlockPos, bee *nbt.Compound, angryAt *entity.Entity) bool {
 	at, space := middle(front), s.rooms[l.Index].space
+	if space.Solid(front) { // a shut in bee tries it in every tick
+		return false
+	}
 	e := s.skyReturns(l, at, bee)
 	if e == nil || !space.Free(e.Body.Size.At(at), entity.Stance{}) {
 		return false

@@ -270,10 +270,7 @@ func (p *parser) damageSource(n datafile.Node) condition {
 		case "tags":
 			for _, t := range v.List() {
 				tag, want := strings.TrimPrefix(t.Field("id").Name(), "#"), t.Field("expected").BoolOr(true)
-				ids, ok := p.items.Entries("minecraft:damage_type", "#"+tag)
-				if !ok {
-					t.Failf("unknown tag")
-				}
+				ids, _ := p.items.Entries("minecraft:damage_type", "#"+tag) // nothing is in a tag that is not there
 				tests = append(tests, func(x *Context) bool { return has(ids, x.DamageType) == want })
 			}
 		case "source_entity":
@@ -286,7 +283,7 @@ func (p *parser) damageSource(n datafile.Node) condition {
 			test := p.entityTest(v)
 			tests = append(tests, func(x *Context) bool { return x.Direct != nil && test(x.Direct) })
 		default:
-			v.Failf("unknown damage condition")
+			v.Ignore()
 		}
 	}
 	return func(x *Context) bool {

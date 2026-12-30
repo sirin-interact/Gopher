@@ -18,6 +18,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/play/boards"
 	"github.com/sirin-interact/gopher/internal/app/play/cartography"
 	"github.com/sirin-interact/gopher/internal/app/play/container"
+	"github.com/sirin-interact/gopher/internal/app/play/encounters"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/play/progress"
 	"github.com/sirin-interact/gopher/internal/app/plugapi"
@@ -234,6 +235,8 @@ type Game struct {
 	sessions  *session.Service
 	commands  *cmds.Commands
 
+	encounters *encounters.Service
+
 	now    uint64 // number of the last simulated tick
 	levels *levels
 	lands  []*land // by level index
@@ -289,6 +292,9 @@ func New(o Options) (*Game, error) {
 		return nil, err
 	}
 	g.chunks.SetMakeRate(float64(o.MakeRate))
+	if err = g.addEncounters(); err != nil {
+		return nil, err
+	}
 	if err = g.addEntities(listeners.entities); err != nil {
 		return nil, err
 	}
@@ -332,6 +338,7 @@ func New(o Options) (*Game, error) {
 	}
 	g.blocks.Install(o.Engine, o.Pool.Workers())
 	g.entities.Install(o.Engine, o.Pool.Workers())
+	g.encounters.Install(o.Engine)
 	o.Engine.AddCommit(tick.BlockEntities, doorways{g})
 	o.Engine.AddCommit(tick.BlockEntities, evenings{g})
 	o.Engine.AddCommit(tick.BlockEntities, system{"scoreboards", g.turnBoards})

@@ -72,6 +72,7 @@ func TestFeatsOfEveryVersion(t *testing.T) {
 		a.push(in.Input{})
 
 		// An arrow of a crossbow, and a fall after an explosion.
+		r.must("difficulty normal")
 		r.must("summon minecraft:pillager " + place(0, 0, 9) + " {NoAI:1b}")
 		r.do(func() {
 			p := a.personHere().body
@@ -82,6 +83,7 @@ func TestFeatsOfEveryVersion(t *testing.T) {
 				Weapon: crossbow, By: p.Entity, At: from, Way: geom.Vec3{Z: 1}, Force: 3, Damage: 50})
 		})
 		earned("adventure/whos_the_pillager_now")
+		r.must("difficulty peaceful")
 		r.do(func() {
 			p := a.personHere().body
 			p.Blown = &entities.Blown{At: p.Body.Pos, By: r.entities.Types.New(1<<20, entity.UUID{1}, r.data.ID("minecraft:entity_type", "minecraft:wind_charge"))}
@@ -97,6 +99,10 @@ func TestFeatsOfEveryVersion(t *testing.T) {
 		r.must("tp Alice " + place(0, 0, 0))
 		a.settle()
 		a.confirm()
+
+		r.must("summon minecraft:axolotl " + place(3, 0, 0) + " {NoAI:1b}")
+		r.must("execute as @e[type=axolotl,limit=1] run effect give Alice minecraft:regeneration 10")
+		earned("husbandry/kill_axolotl_target")
 
 		a.fill(map[int]string{0: "totem_of_undying"})
 		r.must("damage Alice 1000")

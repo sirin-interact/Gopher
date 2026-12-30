@@ -240,7 +240,7 @@ func TestSteppingOn(t *testing.T) {
 // Every field compares what the happening says, and nothing is met by what it leaves out.
 func TestConditions(t *testing.T) {
 	for _, protocol := range []int32{776, 777} {
-		d := testData(nil)
+		d := testData(map[string]string{"data/a/tags/loot_table/some.json": `{"values":["a:b","a:c"]}`})
 		d.Version.Protocol = protocol
 		n := finder{t, newReader(t, d)}
 		cow, orb, place := `{"type":"cow"}`, `{"type":"experience_orb"}`, `[{"condition":"location_check","predicate":{"block":{"blocks":"stone"}}},{"condition":"match_tool","predicate":{"items":"egg"}}]`
@@ -309,6 +309,7 @@ func TestConditions(t *testing.T) {
 			{`{"recipes":["a:b","a:c"]}`, seen(Happening{Name: "a:c"}), seen(Happening{Name: "a:d"})},
 			{`{"loot_table":"a:b"}`, seen(Happening{Name: "a:b"}), seen(Happening{Name: "a:c"})},
 			{`{"loot_tables":["a:b"]}`, seen(Happening{Name: "a:b"}), seen(Happening{Name: "a:c"})},
+			{`{"loot_tables":"#a:some"}`, seen(Happening{Name: "a:c"}), seen(Happening{Name: "a:d"})},
 			{`{"durability":{"max":3}}`, seen(Happening{Durability: number(3)}), seen(Happening{Durability: number(4), Number: number(1)})},
 			{`{"delta":{"max":-2}}`, seen(Happening{Number: number(-2)}), seen(Happening{Number: number(-1), Durability: number(-3)})},
 			{`{"distance":{"horizontal":{"min":50},"y":5}}`, seen(Happening{Start: &geom.Vec3{}}, &far), seen(Happening{Start: &geom.Vec3{X: 1}}, &far)},
@@ -316,6 +317,7 @@ func TestConditions(t *testing.T) {
 			{`{"damage":{}}`, hurt(Happening{}, "fall", moo), seen(Happening{Dealt: 5}, me)},
 			{`{"damage":{"type":{"tags":[{"id":"is_fire","expected":true}]}}}`, hurt(Happening{}, "lava", moo), hurt(Happening{}, "fall", moo)},
 			{`{"damage":{"type":{"tags":[{"id":"#is_fire","expected":false}],"direct_entity":` + orb + `}}}`, hurt(Happening{}, "fall", moo), hurt(Happening{}, "lava", moo)},
+			{`{"damage":{"type":{"tags":[{"id":"a:nothing","expected":false},{"id":"is_fall"}]}}}`, hurt(Happening{}, "fall", moo), hurt(Happening{}, "lava", moo)},
 			{`{"damage":{"source_entity":` + cow + `}}`, hurt(Happening{}, "fall", moo), hurt(Happening{}, "fall", ball)},
 			{`{"damage":{"blocked":true}}`, hurt(Happening{Blocked: true}, "fall", moo), hurt(Happening{}, "fall", moo)},
 			{`{"damage":{"blocked":false}}`, hurt(Happening{}, "fall", moo), hurt(Happening{Blocked: true}, "fall", moo)},
@@ -405,7 +407,7 @@ func TestSpellings(t *testing.T) {
 		{776, `{"type":"cow"}`, ""},
 		{776, `"a:old"`, ""},
 		{776, `["a:old"]`, ""},
-		{776, `{"type":"entity_properties","entity":"this","predicate":{"type":"cow"}}`, "unknown entity condition"},
+		{776, `{"type":"entity_properties","entity":"this","predicate":{"type":"cow"}}`, `has no "entity_properties"`},
 		{777, `[{"type":"entity_properties","entity":"this","predicate":{"entity_type":"cow"}}]`, ""},
 		{777, `{"type":"minecraft:entity_properties","entity":"this","predicate":{"minecraft:entity_type":"cow"}}`, ""},
 		{777, `{"entity_type":"cow"}`, ""},

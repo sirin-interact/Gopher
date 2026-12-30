@@ -45,6 +45,7 @@ func testData(more ...map[string]string) *registry.Data {
 	for _, name := range []key.Key{"minecraft:item", "minecraft:data_component_type"} {
 		d.Reg[name] = things.Reg[name]
 	}
+	addBosses(d)
 	kinds := d.Reg["minecraft:data_component_type"]
 	kinds.ByKey["minecraft:tool"] = registry.ID(len(kinds.Keys))
 	kinds.Keys = append(kinds.Keys, "minecraft:tool")
@@ -80,7 +81,7 @@ func testData(more ...map[string]string) *registry.Data {
 	}
 	d.States[block("minecraft:glass").Default].Hardness = -1
 	d.Sounds = []registry.BlockSound{{Volume: 1, Pitch: 1, Break: registry.None, Step: registry.None, Hit: registry.None, Fall: registry.None}}
-	d.LevelEvents = map[string]registry.LevelEvent{"PARTICLES_AND_SOUND_DESTROY_BLOCK": {Number: 2001}}
+	d.LevelEvents["PARTICLES_AND_SOUND_DESTROY_BLOCK"] = registry.LevelEvent{Number: 2001}
 	d.EntityEvents = maps.Clone(d.EntityEvents)
 	for i, name := range []string{"REDUCED_DEBUG_INFO", "FULL_DEBUG_INFO", "PERMISSION_LEVEL_ALL", "PERMISSION_LEVEL_MODERATORS", "PERMISSION_LEVEL_GAMEMASTERS",
 		"PERMISSION_LEVEL_ADMINS", "PERMISSION_LEVEL_OWNERS"} {

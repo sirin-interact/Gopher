@@ -226,6 +226,9 @@ func (s *Screens) Open(p *entities.Player, at blocks.Place, w blocks.Window) {
 	if name := visits[s.Blocks.Table().Data.BlockOf(at.State).Class]; name != "" && p.Mode != entities.Spectator {
 		s.Count.Once(p.Entity, name)
 	}
+	if t := s.Blocks.Table(); p.Mode != entities.Spectator && t.Data.Tagged("minecraft:block", "minecraft:guarded_by_piglins", t.Block(at.State)) {
+		s.Ents.AngerPiglins(p, at.Pos, true)
+	}
 }
 
 // beacon shows a beacon. How large its pyramid is may change meanwhile.

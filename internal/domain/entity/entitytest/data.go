@@ -571,7 +571,7 @@ func addBeings(d *registry.Data) {
 			mob = append(mob, field("AgeableMob", "DATA_BABY_ID"), field("AgeableMob", "AGE_LOCKED"))
 		}
 		t := registry.EntityType{
-			Key: key.MC(b.name), Class: classes[0], Classes: classes, Width: b.width, Height: b.height, Eye: b.eye, Category: 1, Summon: true, Peaceful: !b.monster,
+			Key: key.MC(b.name), Class: classes[0], Classes: classes, Width: b.width, Height: b.height, Eye: b.eye, Category: 1, Summon: true,
 			Placement: "on_ground", SpawnsFar: !b.monster, Loot: key.MC("entities/" + b.name), Fields: fields(everything, living, mob, b.fields),
 			Attributes: map[registry.ID]float64{attribute("max_health"): max(b.health, 1), attribute("movement_speed"): float64(float32(b.speed)), attribute("follow_range"): b.sight},
 			Poses:      []registry.Pose{{ID: 7, Width: b.width, Height: b.height, Eye: b.eye}},
@@ -609,6 +609,7 @@ func addBeings(d *registry.Data) {
 	// Everything appears on full blocks and nothing on others.
 	d.Spawns = [][]registry.ID{nil, {}}
 	for i := range d.Entities {
+		d.Entities[i].Peaceful = d.Entities[i].Category != 0
 		d.Spawns[0] = append(d.Spawns[0], registry.ID(i))
 	}
 }
