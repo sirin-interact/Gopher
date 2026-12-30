@@ -46,6 +46,13 @@ func TestFilesOfAnotherUser(t *testing.T) {
 	}
 	forbid("world_nether/DIM-1/region/r.0.0.mca", 0o444)
 	forbid("world_nether/DIM-1/region/r.0.1.mca", 0o444)
+	linked := filepath.Join(dir, "elsewhere")
+	if err := os.Symlink(level+"_nether", linked); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkRights(linked); err == nil {
+		t.Error("nobody looks into a linked world")
+	}
 	r := gopher(t, dir, "--nogui")
 	if r.code != exitFailed || !strings.Contains(r.out, "r.0.0.mca: permission denied, and 1 more") || !strings.Contains(r.out, "sudo chown -R ") {
 		t.Errorf("exit code %d, console %q", r.code, r.out)

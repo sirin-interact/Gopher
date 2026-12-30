@@ -22,6 +22,9 @@ func checkRights(level string) error {
 		}
 	}
 	for _, dir := range []string{level, level + "_nether", level + "_the_end"} {
+		if about, err := os.Lstat(dir); err == nil && about.Mode()&fs.ModeSymlink != 0 {
+			dir, _ = filepath.EvalSymlinks(dir) // worlds are often on another disk
+		}
 		_ = filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
 			switch {
 			case errors.Is(err, fs.ErrPermission):
