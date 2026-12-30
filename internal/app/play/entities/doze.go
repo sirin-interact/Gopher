@@ -149,6 +149,11 @@ func (t *thought) busy() bool {
 		len(m.ailments) > 0 || m.Love > 0 || m.Growth < 0 && m.kind.breeds {
 		return true
 	}
+	if t.w.s.herds[t.e.Type] == Raiders {
+		if x := RaiderOf(t.e); x != nil && x.Active { // its raid begins far away from everybody
+			return true
+		}
+	}
 	switch x := m.Nature.(type) {
 	case *Creeper:
 		return x.Lit || x.rising || x.Swell > 0
