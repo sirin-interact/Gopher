@@ -231,8 +231,8 @@ var classes = map[string]behavior{
 	"SoulFireBlock":     with(flame, func(b *behavior) { b.stands, b.shape = soulFireBurns, nil }),
 	"LiquidBlock":       {placed: placedFluid, update: updateFluid, shape: shapeFluid, traits: liquid},
 	"BubbleColumnBlock": {stands: bubblesStand, needs: above, shape: shapeBubbles, tick: tickBubbles, traits: bubbles},
-	"NetherPortalBlock": {shape: shapePortal, inside: insidePortal, traits: portal},
-	"EndPortalBlock":    {inside: insidePortal, traits: portal}, "EndGatewayBlock": {inside: insidePortal, traits: portal},
+	"NetherPortalBlock": {shape: shapePortal, random: randomPortal, inside: insidePortal, traits: portal},
+	"EndPortalBlock":    {inside: insidePortal, traits: portal}, "EndGatewayBlock": {entity: newGateway, read: readGateway, run: runGateway, inside: insideGateway, event: silentEvent, traits: portal},
 	"EndPortalFrameBlock": {place: placeToward, measure: frameMeasure, traits: portalFrameBlock},
 
 	// Falling blocks.

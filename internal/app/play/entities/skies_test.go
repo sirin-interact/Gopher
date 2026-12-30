@@ -1220,7 +1220,8 @@ func (h *testHives) open(all bool, angryAt *entity.Entity) {
 	for at, list := range h.guests {
 		h.guests[at] = slices.DeleteFunc(list, func(x *testGuest) bool {
 			nectar, _ := x.bee.Bool("HasNectar")
-			if x.stays--; x.stays > 0 && !all || !h.b.LeaveHive(h.b.level, geom.BlockPos{X: at.X, Y: at.Y, Z: at.Z + 1}, x.bee, angryAt) {
+			bee := x.bee.Clone().PutBool("HasNectar", all && nectar)
+			if x.stays--; x.stays > 0 && !all || !h.b.LeaveHive(h.b.level, geom.BlockPos{X: at.X, Y: at.Y, Z: at.Z + 1}, bee, angryAt) {
 				return false
 			}
 			if nectar {
@@ -2745,6 +2746,53 @@ func TestRidingHappyGhasts(t *testing.T) {
 		b.Mount(p.Entity, e)
 		b.Dismount(p.Entity)
 		equal(t, "has room below a ceiling", b.rooms[0].space.Free(p.Body.Box(), entity.Stance{}), true)
+	})
+}
+
+func TestStillHappyGhastsAreSolid(t *testing.T) {
+	inEverySky(t, "happy_ghast", func(t *testing.T, b *lab, _ *testSky) {
+		p, _ := b.join("Anna", 20.5, 64, 20.5)
+		e, m, x := b.skyGhast(nil, 0.5, 80, 0.5)
+		kinds := []string{"cow", "zombie", "chicken", "armor_stand", "minecart", "oak_boat", "item", "experience_orb"}
+		drop := func(still int32) string {
+			var high []string
+			for _, kind := range kinds {
+				b.setPlace(e, geom.Vec3{X: 0.5, Y: 80, Z: 0.5}, geom.Rot{})
+				x.Still = still
+				c := nbt.NewCompound().Put("id", "minecraft:"+kind).Put("Pos", doubles(geom.Vec3{X: 0.5, Y: 84.5, Z: 0.5}))
+				if kind == "item" {
+					c.Put("Item", nbt.NewCompound().Put("id", "minecraft:stone").Put("count", int32(1)))
+				}
+				o, err := b.Load(c)
+				if err != nil {
+					t.Fatal(err)
+				}
+				b.enter(o, b.level)
+				b.pass(12)
+				if o.Body.Pos.Y == 84 && o.Body.OnGround {
+					high = append(high, kind)
+				}
+				b.exit(o, entity.Discarded)
+			}
+			return strings.Join(high, " ")
+		}
+		equal(t, "stand on a still one", drop(100), strings.Join(kinds, " "))
+		equal(t, "stand on a moving one", drop(0), "")
+		b.SetGrowth(e, -childhood)
+		equal(t, "stand on a still ghastling", drop(100), "")
+		b.SetGrowth(e, 0)
+		b.setPlace(e, geom.Vec3{X: 0.5, Y: 80, Z: 0.5}, geom.Rot{})
+		x.Still = 100
+		b.pass(2)
+		equal(t, "solid", len(b.rooms[0].ents.Solid), 1)
+		pearl := b.Shoot(b.level, Shot{Kind: b.Types.ID("minecraft:ender_pearl"), By: p.Entity, At: geom.Vec3{X: 0.5, Y: 90, Z: 0.5}, Way: geom.Vec3{Y: -1}, Force: 1})
+		b.until("the pearl lands", 40, func() bool { return !alive(pearl) })
+		if y := p.Body.Pos.Y; y < 84 || y > 85 {
+			t.Errorf("the pearl takes its thrower to %v", p.Body.Pos)
+		}
+		m.Health = 0
+		b.pass(1)
+		equal(t, "solid after its death", len(b.rooms[0].ents.Solid), 0)
 	})
 }
 

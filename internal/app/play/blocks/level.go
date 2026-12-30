@@ -52,6 +52,7 @@ type level struct {
 	lids      map[pos]int      // how many players look into the ender chests
 	conduits  map[pos]*conduit // that have been awake
 	rung      map[pos]int64    // when bells rang
+	resting   map[pos]int64    // until when gateways lead nobody away
 
 	// Kept because making them anew every tick would cost memory.
 	ticks     func(*world.Column) bool
@@ -70,6 +71,7 @@ type level struct {
 	fastLava     bool
 	anchorsWork  bool
 	days         bool      // the time line of the day counts here
+	leaks        bool      // zombified piglins come out of portals
 	beds, straws BedRule   // of usual beds and of those made of straw
 	infiniburn   block.Set // fire on these never ends
 }
@@ -112,6 +114,7 @@ func (l *level) learn() {
 		known, _ := (&item.Catalog{Data: l.b.data}).Set("minecraft:timeline", lines)
 		l.days = slices.Contains(known, day)
 	}
+	l.leaks = doc.is("nether_portal_spawns_piglin")
 	l.beds, l.straws = doc.bedRule("bed_rule"), doc.bedRule("straw_bed_rule")
 }
 

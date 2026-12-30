@@ -182,6 +182,61 @@ func TestGolemsLie(t *testing.T) {
 	})
 }
 
+// TestDispensersCrownGolems lets dispensers complete bodies of every posture. The chest of a copper golem always looks to the north then.
+func TestDispensersCrownGolems(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		w := &workshop{sceneOf(t, d, "minecraft:overworld"), p3(0, 20, 0)}
+		pumpkin := d.ID("minecraft:item", "minecraft:carved_pumpkin")
+		if int(pumpkin) >= len(d.Dispense) || !slices.Contains(d.Dispense[pumpkin].Kinds, "spawn_golem_from_carved_pumpkin") {
+			t.Skip("dispensers cannot do that")
+		}
+		coppers := d.ID("minecraft:block", "minecraft:copper_chest") != registry.None
+		fire := func(at pos, way face) (left int32) {
+			w.crowd.hatched = nil
+			w.put(at, "dispenser[facing="+[...]string{"down", "up", "north", "south", "west", "east"}[way]+"]")
+			w.stock(at, 0, "carved_pumpkin", 1)
+			power := block.Next(at, block.Opposite(way))
+			w.put(power, "redstone_block")
+			w.run(5)
+			left = w.count(at)
+			w.put(power, "air")
+			w.put(at, "air")
+			return left
+		}
+		for way := geom.Down; way <= geom.East; way++ {
+			at := block.Next(w.head, block.Opposite(way))
+			if fire(at, way); w.crowd.hatched != nil || !w.l.air(w.head) {
+				t.Errorf("a dispenser to side %d makes %v out of nothing", way, w.crowd.hatched)
+			}
+			for down := geom.Down; down <= geom.East; down++ {
+				if down == block.Opposite(way) {
+					continue
+				}
+				for name, want := range map[string]key.Key{"snow_block": "minecraft:snow_golem", "iron_block": "minecraft:iron_golem", "copper_block": "minecraft:copper_golem"} {
+					if name == "copper_block" && !coppers {
+						continue
+					}
+					arm := (down + 2) % 6
+					parts := w.body(name, down, arm)
+					if name == "iron_block" && (block.Next(w.head, arm) == at || block.Next(w.head, block.Opposite(arm)) == at) {
+						want = "" // it needs that place for itself
+					}
+					left := fire(at, way)
+					if got := w.crowd.hatched; want == "" && got != nil || want != "" && (len(got) != 1 || got[0] != want || left != 0) {
+						t.Errorf("%s to side %d and a dispenser to side %d: %v, not %q, and %d left", name, down, way, got, want, left)
+					}
+					if name == "copper_block" {
+						w.expect(parts[0], "copper_chest[facing=north]")
+					}
+					for _, p := range append(parts, w.head) {
+						w.raw(p, "air")
+					}
+				}
+			}
+		}
+	})
+}
+
 // TestHeadsOfGolems has what is a new head and what is not.
 func TestHeadsOfGolems(t *testing.T) {
 	eachVersion(t, func(t *testing.T, d *registry.Data) {

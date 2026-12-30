@@ -2,6 +2,7 @@ package entities
 
 import (
 	"math"
+	"slices"
 
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/entity/path"
@@ -57,6 +58,7 @@ type HappyGhast struct {
 	worn   bool
 	tied   bool
 	seen   bool // whether the three above are known
+	firm   bool // in room.still
 }
 
 // happyOf returns nil for everything but happy ghasts.
@@ -158,6 +160,9 @@ func happyActs(t *thought) {
 		t.plan(deed{do: showsItself})
 	}
 	if x.Still > 0 {
+		if !x.firm && !t.m.Baby() {
+			t.plan(deed{do: happyHardens})
+		}
 		t.halt()
 		t.m.mind.want.on, t.m.mind.looking, b.Vel = false, 0, geom.Vec3{}
 		b.Rot = geom.Rot{Yaw: between180(float32(math.Round(float64(b.Rot.Yaw)/90) * 90))}
@@ -172,6 +177,24 @@ func happyActs(t *thought) {
 			t.plan(deed{do: happyHeals})
 		}
 	}
+}
+
+func happyHardens(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
+	r := s.roomOf(e)
+	r.still, m.Nature.(*HappyGhast).firm = append(r.still, e), true
+}
+
+// findStill makes the happy ghasts that stand still as solid as blocks.
+func (r *room) findStill() {
+	r.ents.Solid = r.ents.Solid[:0]
+	r.still = slices.DeleteFunc(r.still, func(e *entity.Entity) bool {
+		m := e.Logic.(*Mob)
+		x := m.Nature.(*HappyGhast)
+		if x.firm = r.ents.ByID(e.ID) == e && x.Still > 0 && !m.Baby() && !m.Dead(); x.firm {
+			r.ents.Solid = append(r.ents.Solid, e.Body.Box())
+		}
+		return !x.firm
+	})
 }
 
 func happyHeals(s *Entities, e *entity.Entity, _ *Mob, _ *deed) { s.Heal(e, 1, Peaceful) }

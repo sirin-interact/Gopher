@@ -15,6 +15,7 @@ import (
 type Index struct {
 	// Common is a type of which there may be a crowd, so that Others does not even look at them. It has to be set before the first Add.
 	Common registry.ID
+	Solid  []geom.AABB // beings that nothing gets through
 
 	dim   key.Key
 	ids   map[ID]place

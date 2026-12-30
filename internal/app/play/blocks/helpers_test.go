@@ -338,6 +338,7 @@ type crowd struct {
 	angered   int
 	cats      map[pos]bool // that sit on chests
 	walled    bool         // no bee gets out
+	doors     []pos        // through which bees tried to
 	flown     []*nbt.Compound
 	chased    []being // by the bees that flew out
 }
@@ -355,7 +356,8 @@ func (c *crowd) HearNote(*tick.Level, geom.BlockPos)        { c.notes++ }
 func (c *crowd) AngerBees(*tick.Level, geom.BlockPos)       { c.angered++ }
 func (c *crowd) CatOn(_ *tick.Level, at geom.BlockPos) bool { return c.cats[at] }
 
-func (c *crowd) LeaveHive(_ *tick.Level, _ geom.BlockPos, bee *nbt.Compound, angryAt *entity.Entity) bool {
+func (c *crowd) LeaveHive(_ *tick.Level, door geom.BlockPos, bee *nbt.Compound, angryAt *entity.Entity) bool {
+	c.doors = append(c.doors, door)
 	if !c.walled {
 		c.flown, c.chased = append(c.flown, bee), append(c.chased, angryAt)
 	}

@@ -136,7 +136,6 @@ func (s *Entities) LeaveHive(l *tick.Level, front geom.BlockPos, bee *nbt.Compou
 		e.Body.Pos = plus(door, geom.Vec3{X: float64(front.X-x.Hive.X) * far, Y: -float64(e.Body.Size.Height) / 2, Z: float64(front.Z-x.Hive.Z) * far})
 	}
 	if x != nil {
-		x.Nectar, x.Fed, x.Grown = false, 0, 0
 		x.show(s, e)
 	}
 	if !s.appear(e, l, FromHive) {
