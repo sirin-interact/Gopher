@@ -64,6 +64,7 @@ type World struct {
 	EndCredits       bool
 	EveryDragonEgg   bool // not only the first dragon leaves one
 	OldTreasures     bool // maps also lead to where somebody has been
+	OldWares         bool // and those that villagers sell
 	Refills          Refills
 	Seeds            Seeds
 	Lived            int                        // ticks that players spent near any chunk, below 0 to count them
@@ -363,6 +364,7 @@ func (s *settings) world(server Properties) World {
 		EndCredits:     !s.flag("misc.disable-end-credits", false),
 		EveryDragonEgg: s.flag("entities.behavior.ender-dragons-death-always-places-dragon-egg", false),
 		OldTreasures:   s.choice("environment.treasure-maps.find-already-discovered.loot-tables", 0, byGame, "true", "false") == 1,
+		OldWares:       s.flag("environment.treasure-maps.find-already-discovered.villager-trade", false),
 		Refills: Refills{
 			Enabled:       s.flag("lootables.auto-replenish", false),
 			Most:          s.number("lootables.max-refills", -1, -1, math.MaxInt32),
