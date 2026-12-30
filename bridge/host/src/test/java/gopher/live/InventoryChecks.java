@@ -519,6 +519,87 @@ final class InventoryChecks {
         holds(inventory.isEmpty(), "gone with its block");
     }
 
+    public static void itemSlotsOfMenus() {
+        Player alice = player("Alice");
+        PlayerInventory inventory = alice.getInventory();
+        inventory.clear();
+        try {
+            for (InventoryType type : List.of(InventoryType.HOPPER, InventoryType.FURNACE, InventoryType.DISPENSER,
+                    InventoryType.BREWING)) {
+                InventoryView view = alice.openInventory(Bukkit.createInventory(null, type));
+                int top = view.getTopInventory().getSize();
+                holds(view.getItem(0).isEmpty(), "an empty menu slot contains air");
+                holds(view.getItem(top).isEmpty(), "an empty player slot contains air");
+                view.setItem(top + 35, stones(2));
+                same(stones(2), inventory.getItem(8));
+                view.setItem(top + 35, null);
+                fails(IndexOutOfBoundsException.class, () -> view.getItem(top + 36));
+                fails(IndexOutOfBoundsException.class, () -> view.setItem(top + 36, stones(4)));
+                same(null, inventory.getItem(9));
+                alice.closeInventory();
+                InventoryView owned = alice.openInventory(Bukkit.createInventory(alice, type));
+                same(null, owned.getItem(0));
+                same(null, owned.getItem(top + 36));
+                fails(IllegalArgumentException.class, () -> owned.getItem(-2));
+                alice.closeInventory();
+            }
+            InventoryView bench = alice.openWorkbench(null, true);
+            holds(bench.getItem(10).isEmpty(), "a workbench has menu slots");
+            fails(IndexOutOfBoundsException.class, () -> bench.getItem(46));
+            alice.closeInventory();
+            InventoryView custom = alice.openInventory(Bukkit.createInventory(null, InventoryType.WORKBENCH));
+            same(null, custom.getItem(10));
+            same(null, custom.getItem(46));
+            fails(IllegalArgumentException.class, () -> custom.getItem(-2));
+        } finally {
+            alice.closeInventory();
+            inventory.clear();
+        }
+    }
+
+    public static void thePlayerWindowEndsAtTheOffHand() {
+        Player alice = player("Alice");
+        alice.closeInventory();
+        InventoryView view = alice.getOpenInventory();
+        PlayerInventory inventory = alice.getInventory();
+        inventory.clear();
+        try {
+            same(5 + inventory.getSize(), view.countSlots());
+            same(40, view.convertSlot(45));
+            holds(view.getItem(9).isEmpty(), "an empty window slot contains air");
+            same(null, inventory.getItem(9));
+            same(null, view.getItem(InventoryView.OUTSIDE));
+            same(null, view.getItem(-2));
+            view.setItem(-2, null);
+            fails(IllegalArgumentException.class, () -> view.getInventory(-2));
+            view.setItem(45, stones(4));
+            view.getItem(45).setAmount(3);
+            same(stones(3), inventory.getItem(40));
+            for (int raw : new int[] {46, 47}) {
+                fails(IndexOutOfBoundsException.class, () -> view.getItem(raw));
+                fails(IndexOutOfBoundsException.class, () -> view.setItem(raw, null));
+            }
+            for (int raw = 46; raw < view.countSlots(); raw++) {
+                int slot = raw - 5;
+                same(inventory, view.getInventory(raw));
+                same(slot, view.convertSlot(raw));
+                inventory.setItem(slot, stones(2));
+                final int hidden = raw;
+                fails(IndexOutOfBoundsException.class, () -> view.setItem(hidden, null));
+                same(stones(2), inventory.getItem(slot));
+            }
+            fails(IndexOutOfBoundsException.class, () -> view.getItem(48));
+            fails(IndexOutOfBoundsException.class, () -> view.setItem(Integer.MAX_VALUE, stones(3)));
+            fails(IllegalArgumentException.class, () -> view.getInventory(48));
+            InventoryView chest = alice.openInventory(Bukkit.createInventory(null, 9));
+            same(null, chest.getItem(9));
+            fails(IllegalArgumentException.class, () -> chest.getItem(chest.countSlots()));
+        } finally {
+            alice.closeInventory();
+            inventory.clear();
+        }
+    }
+
     public static void pluginsAddRecipes() {
         NamespacedKey key = new NamespacedKey("rules", "sword");
         ShapedRecipe recipe = new ShapedRecipe(key, new ItemStack(Material.DIAMOND_SWORD));
