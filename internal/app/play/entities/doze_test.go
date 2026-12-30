@@ -56,6 +56,26 @@ func TestDozing(t *testing.T) {
 	}
 }
 
+func TestRaidersDoNotDoze(t *testing.T) {
+	for _, v := range versions {
+		b := newPackLab(t, v, &testSky{})
+		drowsy(nil)(&b.env)
+		b.Reconfigure()
+		b.join("Anna", -45.5, 64, 0.5)
+		raider, m := b.put("pillager", 45.5, 64, 0.5)
+		m.Stays = true
+		b.pass(60)
+		RaiderOf(raider).Goal = &geom.BlockPos{X: 0, Y: 64, Z: 0}
+		if b.strolls(raider, 400) {
+			t.Errorf("%s: a pillager without a raid goes for a walk", v)
+		}
+		b.Enlist(raider, 1, 1)
+		if b.pass(200); raider.Body.Pos.X > 35 {
+			t.Errorf("%s: a raider gets no farther than %.1f", v, raider.Body.Pos.X)
+		}
+	}
+}
+
 func TestDozersFeelWhatHappens(t *testing.T) {
 	b := newMeadow(t, drowsy(func(set *Settings) { set.Dozes[Animals].Beyond = 16 }))
 	b.join("Anna", 0.5, 64, 0.5)

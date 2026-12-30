@@ -355,6 +355,7 @@ func (s *Entities) hurtLiving(e *entity.Entity, l *Living, src Source, amount fl
 		return false
 	}
 	hit.Amount = countable(hit.Amount)
+	armored(e, &hit)
 	l.lastHurt = amount
 	before := l.pause
 	if fresh {

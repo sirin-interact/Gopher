@@ -290,6 +290,11 @@ public final class Internals {
         return areReady() ? ParseScope.run(sender, action) : action.get();
     }
 
+    /** Whether it is a text of the official server. */
+    public static boolean isText(Object what) {
+        return areReady() && Official.type("network.chat.Component").isInstance(what);
+    }
+
     /** Waits until they are there. Without them, or when they could not be prepared, everything else works as usual. */
     private static boolean areReady() {
         Internals internals = current;

@@ -1,6 +1,7 @@
 package gopher.live.entity;
 
 import gopher.gen.EntityInfo;
+import gopher.gen.Num;
 import gopher.gen.OpException;
 import gopher.gen.Why;
 import gopher.live.Live;
@@ -21,8 +22,11 @@ import org.bukkit.entity.Player;
  */
 public final class Entities {
     public static final int NOBODY = -1;
+    /** So many numbers belong to each kind of entity. */
+    private static final int EACH = 3;
 
     private final Map<Integer, HostEntity> known = new ConcurrentHashMap<>();
+    private volatile double[] sizes;
     /** Entities that players only see when a plugin shows them. */
     private final Set<Integer> unseen = ConcurrentHashMap.newKeySet();
 
@@ -106,6 +110,15 @@ public final class Entities {
         for (Player player : Live.players().online()) {
             ((HostPlayer) player).renumber(id, now.id());
         }
+    }
+
+    /** The usual width, height or height of the eyes of a kind of entity, for those that are gone. */
+    double size(int type, Num what) {
+        double[] all = sizes;
+        if (all == null) {
+            sizes = all = Live.core().serverSizes();
+        }
+        return all[type * EACH + what.ordinal() - Num.WIDTH.ordinal()];
     }
 
     /** Whoever still holds the entity sees its last state from now on. */
