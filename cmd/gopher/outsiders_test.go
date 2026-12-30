@@ -412,9 +412,12 @@ func tryBans(e *outsider) {
 func tryVotes(e *outsider) {
 	e.command("witness watch Votifier com.vexsoftware.votifier.model.VotifierEvent")
 	e.says("Saw the end of watch")
-	conn, err := net.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", e.ports[0]))
-	if err != nil {
-		e.Fatal(err)
+	var conn net.Conn
+	for end := time.Now().Add(patience); conn == nil; time.Sleep(20 * time.Millisecond) { // it opens its port in the background
+		var err error
+		if conn, err = net.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", e.ports[0])); err != nil && time.Now().After(end) {
+			e.Fatal(err)
+		}
 	}
 	defer conn.Close()
 	_ = conn.SetDeadline(time.Now().Add(patience))
