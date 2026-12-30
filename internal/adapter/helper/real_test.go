@@ -609,7 +609,7 @@ func TestLandOfAddedWorlds(t *testing.T) {
 			}
 			return all
 		}
-		// The game itself does not always place the trees of neighbours in the same order.
+		// The game does not always give the chunks around one their trees in the same order.
 		same := func(what string, want, got []*world.Column) {
 			t.Helper()
 			for i, c := range got {
