@@ -349,6 +349,21 @@ final class EntityChecks {
         holds(cow.isDead(), "dead");
     }
 
+    /** The core hears of changed blocks before anything is said about entities, whether that is remembered or not. */
+    public static void looksAtEntitiesHoldNothingBack() {
+        Cow cow = world().spawn(place(), Cow.class);
+        cow.setHealth(20);
+        world().getBlockAt(12, 100, 12).setType(Material.STONE, false);
+        world().getBlockAt(12, 101, 12).setType(Material.STONE, false);
+        cow.getHealth();
+        same(20.0, cow.getHealth());
+        List<Integer> ops = core.record();
+        world().getBlockAt(12, 100, 12).setType(Material.GOLD_BLOCK, false);
+        holds(ops.isEmpty(), "only the first changes of a tick do not wait");
+        same(20.0, cow.getHealth());
+        holds(!ops.isEmpty(), "the block still waits");
+    }
+
     /** What leaves with its chunk was healthy. */
     public static void whoIsUnloadedKeepsItsHealth() {
         Cow cow = world().spawn(place(), Cow.class);

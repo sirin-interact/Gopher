@@ -276,6 +276,9 @@ public final class MemoryCore implements Link {
 
     @Override
     public long moment() {
+        if (live != null) {
+            live.settle();
+        }
         return moment;
     }
 
