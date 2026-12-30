@@ -17,6 +17,10 @@ public class ModuleLoader extends URLClassLoader {
         registerAsParallelCapable();
     }
 
+    /** Class loaders of plugins may hide these, and without Java's own the search for what two types share never ends. */
+    private static final ClassHierarchyResolver KNOWN = ClassHierarchyResolver.defaultResolver()
+            .orElse(ClassHierarchyResolver.ofResourceParsing(ModuleLoader.class.getClassLoader()));
+
     public ModuleLoader(URL[] files) {
         super(files);
     }
@@ -53,7 +57,7 @@ public class ModuleLoader extends URLClassLoader {
         } catch (IOException e) {
             return super.findClass(name); // the plugin has deleted the jar, which Java still has open
         }
-        byte[] changed = Relinker.withHandles(classFile, ClassHierarchyResolver.ofResourceParsing(this)
+        byte[] changed = Relinker.withHandles(classFile, KNOWN.orElse(ClassHierarchyResolver.ofResourceParsing(this))
                 .orElse(type -> ClassHierarchyResolver.ClassHierarchyInfo.ofClass(ConstantDescs.CD_Object)));
         if (changed == classFile) {
             return super.findClass(name);

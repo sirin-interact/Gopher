@@ -50,6 +50,7 @@ type attempt struct {
 	greet     func(context.Context, *port.Greeting) (heard bool, err error)
 	intention intention
 	remote    netip.AddrPort
+	until     time.Time // others may take their time to decide about the player
 	name      string
 	stage     stage
 }
@@ -80,7 +81,7 @@ func (a *attempt) run(ctx context.Context) (*Session, error) {
 	}
 	a.name = name
 
-	limited, cancel := context.WithTimeout(ctx, a.loginTimeout*5/6) // the client hangs up at the end of it and would not see why
+	limited, cancel := context.WithDeadline(ctx, a.until)
 	defer cancel()
 	switch {
 	case admitted:
@@ -118,6 +119,9 @@ func (a *attempt) run(ctx context.Context) (*Session, error) {
 	if raw, ok := a.raw.(interface{ Known() }); ok {
 		raw.Known()
 	}
+	if err := a.raw.SetReadDeadline(time.Now().Add(a.loginTimeout)); err != nil { // the plugins may have taken all of the time
+		return nil, fmt.Errorf("login: %w", err)
+	}
 	if err := a.finish(admission.Profile); err != nil {
 		return nil, err
 	}
@@ -140,7 +144,7 @@ func (a *attempt) greeted(ctx context.Context) (known *port.Profile, heard bool,
 	if a.greet == nil {
 		return nil, false, nil
 	}
-	ctx, cancel := context.WithTimeout(ctx, a.loginTimeout*5/6)
+	ctx, cancel := context.WithDeadline(ctx, a.until)
 	defer cancel()
 	g := port.Greeting{Host: a.intention.host, Remote: a.remote, Forwarded: a.forwarded()}
 	if heard, err = a.greet(ctx, &g); err != nil {

@@ -188,10 +188,11 @@ func (s *Service) Admit(ctx context.Context, a port.LoginAttempt) (port.Admissio
 	}
 	verdict.OK = true
 	if err := s.events.PreLogin(ctx, a, &verdict); err != nil {
-		s.log.Warnf("%s cannot join, no plugin could check the login: %v", a.Profile.Name, err)
 		if errors.Is(err, context.DeadlineExceeded) {
+			s.log.Warnf("%s cannot join, because a plugin did not finish its check of the login in time. It may wait for a service that does not answer", a.Profile.Name)
 			return port.Admission{}, err
 		}
+		s.log.Warnf("%s cannot join, no plugin could check the login: %v", a.Profile.Name, err)
 		deny(&verdict, s.closed().message)
 	}
 	if verdict.OK {

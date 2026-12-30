@@ -48,8 +48,7 @@ func classify(b []byte) verdict {
 }
 
 // legacyPing reports whether the connection was such a ping. Otherwise the bytes it read go to the frame reader.
-func (s *Server) legacyPing(ctx context.Context, c *stream, remote netip.AddrPort, door port.Door) (bool, error) {
-	overall := time.Now().Add(s.loginTimeout)
+func (s *Server) legacyPing(ctx context.Context, c *stream, until time.Time, remote netip.AddrPort, door port.Door) (bool, error) {
 	b := make([]byte, 0, legacyBuffer)
 	for classify(b) == undecided {
 		first := len(b) == 0
@@ -69,7 +68,7 @@ func (s *Server) legacyPing(ctx context.Context, c *stream, remote netip.AddrPor
 	}
 	if classify(b) == modern {
 		c.ahead = b
-		if err := c.raw.SetReadDeadline(overall); err != nil {
+		if err := c.raw.SetReadDeadline(until); err != nil {
 			return false, fmt.Errorf("login: handshake: %w", err)
 		}
 		return false, nil

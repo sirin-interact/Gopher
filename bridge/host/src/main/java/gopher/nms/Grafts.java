@@ -266,7 +266,8 @@ final class Grafts {
     private static byte[] graft(String className, Owner owner, byte[] classFile) {
         ClassDesc self = ClassDesc.of(className);
         ClassTransform replace = (type, element) -> {
-            List<Member> replacing = owner.members.stream().filter(member -> isSame(element, member)).toList();
+            List<Member> replacing = owner.members.stream()
+                    .filter(member -> isSame(element, member) || isStandIn(className, element, member)).toList();
             if (replacing.isEmpty()) {
                 type.with(element);
             } else if (replacing.getFirst().isKept && element instanceof MethodModel method) {
@@ -320,6 +321,15 @@ final class Grafts {
                     && field.fieldTypeSymbol().equals(member.type);
             default -> false;
         };
+    }
+
+    /** Without the official classes some methods of the server can only say that they give an Object. */
+    private static boolean isStandIn(String className, ClassElement element, Member member) {
+        return element instanceof MethodModel method && member.method != null && !member.isKept
+                && className.startsWith("org.bukkit.craftbukkit.") && method.methodName().equalsString(member.name)
+                && method.methodTypeSymbol().returnType().equals(ConstantDescs.CD_Object)
+                && method.methodTypeSymbol().parameterList().equals(member.method.parameterList())
+                && !method.flags().has(AccessFlag.BRIDGE);
     }
 
     private static void keep(ClassBuilder type, MethodModel method) {
