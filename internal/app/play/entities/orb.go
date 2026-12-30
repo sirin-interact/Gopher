@@ -271,7 +271,7 @@ func (s *Entities) mend(p *Player, orb *entity.Entity, points int32) int32 {
 			most int32 // that the points repair
 		}
 		n := 0
-		for gear := range BodyArmor {
+		for gear := range gearSlots {
 			st := p.equipment(gear)
 			if st.Count <= 0 || st.Patch == nil || !s.env.Items.Damageable(st) || s.env.Items.Damage(st) <= 0 {
 				continue
