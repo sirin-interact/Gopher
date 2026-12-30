@@ -46,7 +46,7 @@ func (b *Bot) onBatchEnd(r *layout.Reader) error {
 	if b.batch < 0 {
 		return fmt.Errorf("%w: no batch is open", errOrder)
 	}
-	if int(n) != b.batch {
+	if int(n) != b.batch && !b.options.Lenient { // plugins that work on chunks in the background let the start of the next batch pass
 		return fmt.Errorf("announces %d chunks after %d", n, b.batch)
 	}
 	if n > 0 {

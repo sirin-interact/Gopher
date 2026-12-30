@@ -80,6 +80,8 @@ public final class MemoryCore implements Link {
     public static final String EXPERIMENT = "minecraft:max_minecart_speed";
     /** What the rest of the server takes. */
     public static final Usage ELSEWHERE = new Usage(3_600_000_000_000L, 5L << 30, 7L << 30);
+    /** The section whose counter also changes when its chunk comes or goes. */
+    private static final int PRESENCE = 15;
     private static final int NONE = -1;
     private static final int CONSOLE = -2;
     private static final int OWN_VIEW = 0;
@@ -104,6 +106,7 @@ public final class MemoryCore implements Link {
     }
 
     private final Region region;
+    private final java.util.concurrent.atomic.AtomicInteger askedForChunks = new java.util.concurrent.atomic.AtomicInteger();
     private final Thread serverThread = Thread.currentThread();
     /** Held while an op runs, but not while handlers do: they may wait for other threads that use the core. */
     private final ReentrantLock lock = new ReentrantLock();
@@ -497,6 +500,7 @@ public final class MemoryCore implements Link {
 
     private void load(CoreWorld world, int x, int z) {
         if (Thread.currentThread() == serverThread && world.loaded.add(CoreWorld.pack(x, z))) {
+            TestRegion.touch(region, world.info.w(), x, PRESENCE, z);
             fire(Events.ChunkLoad.NUMBER, out -> {
                 out.i32(world.info.w());
                 out.i32(x);
@@ -541,6 +545,12 @@ public final class MemoryCore implements Link {
             out.bool(true);
         });
         world.loaded.remove(CoreWorld.pack(x, z));
+        TestRegion.touch(region, world.info.w(), x, PRESENCE, z);
+    }
+
+    /** How often the host has asked whether a chunk is loaded. */
+    public int askedForChunks() {
+        return askedForChunks.get();
     }
 
     public int spawn(String type, Loc at) {
@@ -1119,7 +1129,10 @@ public final class MemoryCore implements Link {
                     live.done(token, true);
                 });
             }
-            case 212 -> out.bool(world(in.i32()).loaded.contains(CoreWorld.pack(in.i32(), in.i32())));
+            case 212 -> {
+                askedForChunks.incrementAndGet();
+                out.bool(world(in.i32()).loaded.contains(CoreWorld.pack(in.i32(), in.i32())));
+            }
             case 213 -> {
                 int world = in.i32();
                 out.ints(Arrays.stream(players()).filter(id -> entity(id).at.w() == world).toArray());
@@ -1576,6 +1589,11 @@ public final class MemoryCore implements Link {
                 boolean allowed = !fire(Events.WorldUnload.NUMBER, o -> o.i32(world)).cancelled();
                 if (allowed) {
                     worlds.remove(world);
+                    for (int x = 0; x < 16; x++) {
+                        for (int z = 0; z < 16; z++) {
+                            TestRegion.touch(region, world, x, PRESENCE, z);
+                        }
+                    }
                     live.worldRemoved(world);
                 }
                 out.bool(allowed);

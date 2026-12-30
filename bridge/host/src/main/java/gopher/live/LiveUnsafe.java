@@ -8,8 +8,11 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import net.kyori.adventure.key.Key;
 import org.bukkit.NamespacedKey;
+import org.bukkit.RegionAccessor;
+import org.bukkit.Registry;
 import org.bukkit.World;
 import org.bukkit.advancement.Advancement;
+import org.bukkit.block.Biome;
 import org.bukkit.entity.Entity;
 
 /** What the API asks its back doors about things that live in the core. */
@@ -50,6 +53,18 @@ public final class LiveUnsafe {
     /** For entities that a plugin only shows to players. */
     public static int nextEntityId(Object self, World world) {
         return LAST_ENTITY.incrementAndGet();
+    }
+
+    public static NamespacedKey getBiomeKey(Object self, RegionAccessor world, int x, int y, int z) {
+        return world.getBiome(x, y, z).getKey();
+    }
+
+    public static void setBiomeKey(Object self, RegionAccessor world, int x, int y, int z, NamespacedKey key) {
+        Biome biome = Registry.BIOME.get(key);
+        if (biome == null) {
+            throw new IllegalStateException("there is no biome " + key);
+        }
+        world.setBiome(x, y, z, biome);
     }
 
     public static byte[] serializeEntity(Object self, Entity entity, EntitySerializationFlag... flags) {

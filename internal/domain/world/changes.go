@@ -288,3 +288,6 @@ func (c *Column) Unlit() {
 
 // Watch calls f with the position of the section after every block write, possibly on several workers at once. Nil turns it off.
 func (w *World) Watch(f func(x, y, z int32)) { w.watch = f }
+
+// WatchChunks calls f with the position of a chunk after it has come into the world or has left it. Nil turns it off.
+func (w *World) WatchChunks(f func(geom.ChunkPos)) { w.coming = f }

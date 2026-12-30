@@ -278,6 +278,32 @@ func TestPluginsGiveUpOnSlowLand(t *testing.T) {
 	})
 }
 
+// The plugin host keeps what world.loaded has answered until this counter changes.
+func TestChunksCountWhenTheyComeAndGo(t *testing.T) {
+	r := newRig(t)
+	r.host.track("unload", event.KindChunkUnload)
+	far := geom.ChunkPos{X: 33, Z: 5}
+	counter := sectionKey{0, far.X, presenceSection, far.Z}
+	var came uint32
+	r.do(func() {
+		core := r.api.Core()
+		before := r.touched[counter]
+		if ok, err := core.WorldChunk(0, far.X, far.Z, true); !ok || err != nil {
+			t.Fatalf("load: %v, %v", ok, err)
+		}
+		if came = r.touched[counter]; came == before {
+			t.Error("the chunk came and its counter stands still")
+		}
+		core.WorldChunk(0, far.X, far.Z, false)
+	})
+	r.heard("the unload", func() bool { return slices.Contains(r.host.log, "unload") })
+	r.do(func() {
+		if ok, _ := r.api.Core().WorldLoaded(0, far.X, far.Z); ok || r.touched[counter] == came {
+			t.Errorf("the chunk is loaded: %v, and its counter went from %d to %d", ok, came, r.touched[counter])
+		}
+	})
+}
+
 func TestChunks(t *testing.T) {
 	r := newRig(t)
 	r.host.track("load", event.KindChunkLoad)

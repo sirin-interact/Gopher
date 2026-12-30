@@ -18,7 +18,10 @@ import (
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/frame"
 )
 
-const patience = 10 * time.Second
+const (
+	patience  = 10 * time.Second
+	handshake = "\x00\x8b\x06\x09localhost\x63\xdd\x02" // of somebody who wants to join
+)
 
 type record struct {
 	method     uint16
@@ -266,14 +269,41 @@ func TestLogin(t *testing.T) {
 
 // TestLateInterest: a plugin joins in while the player plays. Nothing gets lost or changes places.
 func TestProtocolOfTheClient(t *testing.T) {
-	for first, want := range map[string]int32{"\x00\x8b\x06\x09localhost\x63\xdd\x02": 779, "\x05\x01": -1, "\x00": -1} {
+	for first, want := range map[string]int32{handshake: 779, "\x00\x8b\x06\x09localhost\x63\xdd\x01": 779, "\x05\x01": -1, "\x00": -1} {
 		h := newHub(t)
 		attach(t, h, true)
 		s, p := pair(t, h)
-		p.send(first)
-		s.want(first + "+")
+		p.send(first, "hello")
+		s.want(first+"+", "hello+")
 		if got := s.Speaks(); got != want {
 			t.Errorf("%q: protocol %d instead of %d", first, got, want)
+		}
+	}
+}
+
+// TestNameBehindHandshake: a plugin may keep the handshake for a while, and counts on it that the name of the player is there by then.
+func TestNameBehindHandshake(t *testing.T) {
+	h := newHub(t)
+	defer h.Detach()
+	told := make(chan record, 16)
+	h.Attach(func(method uint16, connection uint32, body []byte) bool {
+		if told <- (record{method, connection, bytes.Clone(body)}); method == ring.PacketOpen {
+			go h.Receive(ring.PacketAnswer, connection, []byte{1})
+		}
+		return true
+	})
+	_, p := pair(t, h)
+	p.send(handshake, "hello")
+	for _, want := range []string{handshake, "hello"} {
+		for got := ""; got != want; {
+			select {
+			case r := <-told:
+				if r.method == ring.PacketIn {
+					got = string(r.body)
+				}
+			case <-time.After(patience):
+				t.Fatalf("the plugin never sees %q", want)
+			}
 		}
 	}
 }

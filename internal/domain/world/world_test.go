@@ -347,6 +347,30 @@ func TestWatch(t *testing.T) {
 	}
 }
 
+func TestWatchChunks(t *testing.T) {
+	w, _ := testWorld(t, 24)
+	p := geom.ChunkPos{X: -2, Z: 3}
+	var seen []bool
+	w.WatchChunks(func(at geom.ChunkPos) {
+		if at != p {
+			t.Errorf("called with %v", at)
+		}
+		seen = append(seen, w.Column(at) != nil)
+	})
+	addColumn(t, w, p.X, p.Z)
+	if w.Remove(geom.ChunkPos{X: 9, Z: 9}) || !w.Remove(p) {
+		t.Fatal("the wrong chunk left")
+	}
+	if want := []bool{true, false}; !slices.Equal(seen, want) {
+		t.Fatalf("the chunk was there: %v, want %v", seen, want)
+	}
+	w.WatchChunks(nil)
+	addColumn(t, w, p.X, p.Z)
+	if len(seen) != 2 {
+		t.Fatal("called after the end")
+	}
+}
+
 func TestBlockEntities(t *testing.T) {
 	w, _ := testWorld(t, 24)
 	c := addColumn(t, w, -1, 0)

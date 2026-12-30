@@ -4,26 +4,41 @@ import gopher.link.PacketPort;
 import io.netty.channel.SingleThreadEventLoop;
 import io.netty.util.concurrent.DefaultThreadFactory;
 import java.io.IOException;
+import java.util.concurrent.locks.LockSupport;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
 /**
- * The thread that plugins know as the network thread of the server. It reads what the core sends and runs the pipelines of
- * all players. What the core sent before a plugin gave it work is always read before that work.
+ * The thread that reads what the core sends and hands it to the threads of the players. To plugins it is the one of the
+ * port of the server, where new connections come in. What the core sent before a plugin gave it work is always read before
+ * that work.
  */
 final class PacketLoop extends SingleThreadEventLoop {
+    /** Who knows which thread a record of the core is for. */
+    interface Sorter extends PacketPort.Receiver {
+        /** Comes after some records, when the threads may begin with them. */
+        void handOver();
+    }
+
     private static final int RECORDS_AT_ONCE = 256;
     private static final int TASKS_AT_ONCE = 256;
+    private static final int SPINS = 1_000;
+    private static final long PATIENT_AFTER = 2_000_000L;
+    private static final long NAP = 100_000L;
+    /** Nobody waits longer for this thread, which plugins may hold up while somebody connects. */
+    private static final long LONGEST = 10_000_000_000L;
 
     private final PacketPort port;
-    private final Connections connections;
+    private final Sorter sorter;
     private final Logger logger;
     private boolean open;
+    /** How much of what the core has sent the threads of the players have got. */
+    private volatile long handed;
 
-    PacketLoop(PacketPort port, Connections connections, Logger logger) {
+    PacketLoop(PacketPort port, Sorter sorter, Logger logger) {
         super(null, new DefaultThreadFactory("Netty Server IO", true), false);
         this.port = port;
-        this.connections = connections;
+        this.sorter = sorter;
         this.logger = logger;
     }
 
@@ -56,11 +71,33 @@ final class PacketLoop extends SingleThreadEventLoop {
             return false;
         }
         try {
-            int count = port.receive(connections, RECORDS_AT_ONCE);
-            connections.flush();
+            int count = port.receive(sorter, RECORDS_AT_ONCE);
+            sorter.handOver();
+            handed = port.received();
             return count > 0;
         } catch (IOException e) {
             throw new IllegalStateException("the core does not answer any more", e);
+        }
+    }
+
+    /** Returns when the threads of the players have got everything that the core had sent by now. Not for this thread. */
+    void catchUp() {
+        long sent = port.sent();
+        if (handed - sent >= 0) {
+            return;
+        }
+        long begin = System.nanoTime();
+        for (int round = 0; handed - sent < 0 && !isShuttingDown(); round++) {
+            long waited = System.nanoTime() - begin;
+            if (round < SPINS) {
+                Thread.onSpinWait();
+            } else if (waited < PATIENT_AFTER) {
+                Thread.yield();
+            } else if (waited < LONGEST) {
+                LockSupport.parkNanos(NAP);
+            } else {
+                return;
+            }
         }
     }
 

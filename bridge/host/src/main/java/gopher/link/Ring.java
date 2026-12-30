@@ -116,6 +116,16 @@ final class Ring {
         return takeFlag(writerWaits);
     }
 
+    /** How far the writer has come. Any thread may ask. */
+    long written() {
+        return (long) Region.LONGS.getVolatile(memory, tail);
+    }
+
+    /** How far the reader has come, which is where the writer was when everything is read. */
+    long read() {
+        return readAt;
+    }
+
     boolean hasRecord() {
         return (long) Region.LONGS.getVolatile(memory, tail) != readAt;
     }
