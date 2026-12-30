@@ -44,6 +44,7 @@ type method struct {
 	params []field
 	result *typeRef
 	thread string
+	pure   bool
 	loads  bool
 	oneway bool
 }
@@ -257,6 +258,7 @@ func (p *parser) method(kind string) method {
 	if !slices.Contains([]string{"main", "sync", "free"}, m.thread) {
 		p.fail("unknown thread class %q", m.thread)
 	}
+	m.pure = p.accept("pure")
 	m.loads = p.accept("loads")
 	m.oneway = p.accept("oneway")
 	if t := p.next(); !slices.Contains([]string{"T0", "T1", "T2", "T3"}, t) {
@@ -265,6 +267,9 @@ func (p *parser) method(kind string) method {
 	p.expect(";")
 	if m.oneway && m.result != nil {
 		p.fail("%s.%s is one-way and cannot return a value", m.group, m.name)
+	}
+	if m.pure && (m.loads || m.result == nil) {
+		p.fail("%s.%s cannot leave everything as it is", m.group, m.name)
 	}
 	return m
 }

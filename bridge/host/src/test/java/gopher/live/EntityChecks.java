@@ -301,6 +301,33 @@ final class EntityChecks {
         }, 0);
     }
 
+    /** Some plugins look at all mobs around each player, every second. Whatever may change something ends what is remembered. */
+    public static void theServerAsksOnceUntilSomethingChanges() {
+        Cow cow = world().spawn(place(), Cow.class);
+        Cow calf = world().spawn(place(), Cow.class);
+        cow.setHealth(20);
+        List<Integer> ops = core.record();
+        for (int i = 0; i < 100; i++) {
+            holds(cow.isValid() && cow.isAdult() && !cow.isInsideVehicle(), "it lives");
+            same(20.0, cow.getHealth());
+            same(10.0, cow.getLocation().getX());
+            same(world(), cow.getWorld());
+            cow.getAttribute(Attribute.MAX_HEALTH);
+        }
+        holds(ops.size() < 10, ops.size() + " questions about one cow");
+        cow.damage(5);
+        same(15.0, cow.getHealth());
+        cow.getAttribute(Attribute.MAX_HEALTH).setBaseValue(30);
+        same(30.0, cow.getAttribute(Attribute.MAX_HEALTH).getValue());
+        same(null, calf.getVehicle());
+        cow.addPassenger(calf);
+        same(cow, calf.getVehicle());
+        cow.teleport(place().add(0, 5, 0));
+        same(place().getY() + 5, cow.getLocation().getY());
+        core.kill(cow.getEntityId());
+        holds(cow.isDead(), "dead");
+    }
+
     /** What leaves with its chunk was healthy. */
     public static void whoIsUnloadedKeepsItsHealth() {
         Cow cow = world().spawn(place(), Cow.class);

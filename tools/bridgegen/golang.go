@@ -172,6 +172,9 @@ func (m method) note() string {
 	if m.kind == "op" {
 		out += ", " + m.thread
 	}
+	if m.pure {
+		out += ", pure"
+	}
 	if m.loads {
 		out += ", loads"
 	}

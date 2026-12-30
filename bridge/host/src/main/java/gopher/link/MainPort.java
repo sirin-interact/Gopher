@@ -38,6 +38,8 @@ final class MainPort extends Port {
     private boolean workIsNear;
     private boolean interrupted;
     private int current;
+    /** Grows with everything that may have changed something in the core. */
+    private long moment = 1;
 
     private In in = new In();
     private int kind;
@@ -75,8 +77,22 @@ final class MainPort extends Port {
         return current;
     }
 
+    long moment() {
+        return moment;
+    }
+
     @Override
     public In call(int op) {
+        moment++;
+        try {
+            return ask(op);
+        } finally {
+            moment++; // events may have run meanwhile
+        }
+    }
+
+    @Override
+    public In ask(int op) {
         try {
             int expected = ++lastId;
             write(Layout.CALL, op, expected);
@@ -103,6 +119,7 @@ final class MainPort extends Port {
 
     @Override
     public void send(int op) {
+        moment++;
         try {
             write(Layout.ONEWAY, op, 0);
             restoreInterrupt();
@@ -150,6 +167,7 @@ final class MainPort extends Port {
     private void dispatch(int receivedKind, int number, int answerTo, In in) throws IOException {
         int outer = current;
         int answer = Layout.RETURN;
+        moment++;
         try {
             restoreInterrupt();
             if (receivedKind == Layout.EVENT) {
@@ -168,6 +186,7 @@ final class MainPort extends Port {
             Failure.write(out, e);
         } finally {
             current = outer;
+            moment++;
         }
         if (receivedKind != Layout.ONEWAY) {
             write(answer, 0, answerTo);

@@ -14,6 +14,7 @@ import gopher.gen.WorldInfo;
 import gopher.live.Live;
 import gopher.live.Registries;
 import gopher.live.entity.Entities;
+import gopher.live.entity.HostEntity;
 import gopher.live.entity.Spawner;
 import gopher.live.terrain.Terrain;
 import gopher.value.Values;
@@ -505,6 +506,7 @@ public abstract class HostWorld implements World {
         for (EntityInfo info : Live.core().worldEntities(id(), box)) {
             Entity entity = Live.entities().of(info);
             if (entity != null) {
+                ((HostEntity) entity).told(info);
                 found.add(entity);
             }
         }
