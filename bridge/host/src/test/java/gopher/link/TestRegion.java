@@ -21,6 +21,30 @@ public final class TestRegion {
         return new PacketPort(create(), FakeCore.pair()[0]);
     }
 
+    /** The packets of players, with the end from which the core sends them. */
+    public static final class Wire {
+        public final PacketPort port;
+        private final FakeCore.Side core;
+
+        private Wire() throws IOException {
+            Region region = create();
+            Doorbell[] bells = FakeCore.pair();
+            port = new PacketPort(region, bells[0]);
+            core = new FakeCore.Side(region, Layout.PACKET_CHANNEL, bells[1]);
+        }
+
+        /** Sends a record of one byte for a connection, as the core does. */
+        public void send(int method, int connection, int content) throws IOException {
+            Out out = new Out();
+            out.u8(content);
+            core.write(Layout.ONEWAY, method, connection, out);
+        }
+    }
+
+    public static Wire wire() throws IOException {
+        return new Wire();
+    }
+
     /** Counts a change of a section, as the core does with every block. */
     public static int touch(Region region, int world, int x, int y, int z) {
         return (int) Region.INTS.getAndAdd(region.memory, Layout.section(world, x, y, z), 1) + 1;

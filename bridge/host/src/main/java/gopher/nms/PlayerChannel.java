@@ -89,7 +89,7 @@ final class PlayerChannel extends AbstractChannel {
 
     @Override
     protected boolean isCompatible(EventLoop loop) {
-        return loop instanceof PacketLoop;
+        return loop instanceof PacketWorker;
     }
 
     @Override

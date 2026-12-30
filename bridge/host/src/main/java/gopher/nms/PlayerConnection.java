@@ -25,7 +25,7 @@ import org.bukkit.Bukkit;
 
 /**
  * One connection as plugins see it: a channel with the pipeline of the official server and its Connection at the end. It
- * follows the phases by the packets that pass. Everything but the constructor runs on the network thread.
+ * follows the phases by the packets that pass. Everything but the constructor runs on the network thread of the connection.
  */
 final class PlayerConnection implements PlayerChannel.Wire {
     private static final Class<?> CONNECTION = type("network.Connection");
@@ -385,5 +385,14 @@ final class PlayerConnection implements PlayerChannel.Wire {
 
     UUID player() {
         return player;
+    }
+
+    /** The thread that runs the pipeline, or null when a plugin has kept the channel from getting one. On any thread. */
+    PacketWorker worker() {
+        try {
+            return channel.eventLoop() instanceof PacketWorker thread ? thread : null;
+        } catch (IllegalStateException e) {
+            return null;
+        }
     }
 }
