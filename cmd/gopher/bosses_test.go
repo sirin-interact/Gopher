@@ -60,7 +60,8 @@ func TestRaid(t *testing.T) {
 			r.command("setblock 1 -60 0 red_bed[facing=north,part=head]")
 			r.command("setblock 1 -60 1 red_bed[facing=north,part=foot]")
 			for x := range 3 {
-				r.command(fmt.Sprintf("summon villager %d.5 -60 -2.5 {NoAI:1b,PersistenceRequired:1b,Invulnerable:1b}", 3*x-3))
+				r.command(fmt.Sprintf("summon villager %d.5 -60 -2.5 {NoAI:1b,PersistenceRequired:1b,Invulnerable:1b,"+
+					"Brain:{memories:{\"minecraft:meeting_point\":{value:{dimension:\"minecraft:overworld\",pos:[I;0,-60,0]}}}}}", 3*x-3))
 			}
 			r.command("tp Alice 6.5 -60 6.5")
 			r.command("effect give Alice resistance infinite 255")
