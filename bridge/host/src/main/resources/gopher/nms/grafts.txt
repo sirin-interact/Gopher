@@ -1,6 +1,7 @@
 # Members that a real server has on top of the official classes and of the API, and who does their work here.
 #   use TYPE                         TYPE may be written without its package below
-#   TYPE NAME = true                 a field that begins with this value
+#   TYPE NAME = true                 a field that begins with this value, which may also be a number
+#   static TYPE NAME = new           the only object of a new class
 #   in TYPE                          the lines below add to an existing class, or replace members of the same name and type,
 #                                    behind "implements" come interfaces that it gets
 #   ... with official                a replaced method that goes on as official$NAME. Others vanish, because some plugins look
@@ -77,16 +78,25 @@ in net.minecraft.network.protocol.login.ServerboundCustomQueryAnswerPacket
 static net.minecraft.network.protocol.login.custom.CustomQueryAnswerPayload readUnknownPayload(FriendlyByteBuf) = Payloads.answer
 
 in net.minecraft.network.protocol.game.ClientboundPlayerInfoUpdatePacket
+static net.minecraft.network.protocol.game.ClientboundPlayerInfoUpdatePacket createSinglePlayerInitializing(ServerPlayer, boolean) = Packets.newPlayer
 void <init>(java.util.EnumSet, java.util.List) = Packets.playerInfo
 void <init>(java.util.EnumSet, net.minecraft.network.protocol.game.ClientboundPlayerInfoUpdatePacket$Entry) = Packets.playerInfo
 
 in net.minecraft.network.protocol.game.ClientboundSetPlayerTeamPacket
 static net.minecraft.network.protocol.game.ClientboundSetPlayerTeamPacket createMultiplePlayerPacket(net.minecraft.world.scores.PlayerTeam, java.util.Collection, net.minecraft.network.protocol.game.ClientboundSetPlayerTeamPacket$Action) = Packets.teamMembers
 
+in net.minecraft.network.protocol.game.ClientboundSectionBlocksUpdatePacket
+void <init>(net.minecraft.core.SectionPos, it.unimi.dsi.fastutil.shorts.ShortSet, net.minecraft.world.level.block.state.BlockState[]) = Packets.blocks
+
 in net.minecraft.server.level.ServerEntity
 void <init>(net.minecraft.server.level.ServerLevel, Entity, net.minecraft.world.entity.UpdateInterval, boolean, net.minecraft.server.level.ServerEntity$Synchronizer, java.util.Set) = this(0, 1, 2, 3, 4)
 
 in net.minecraft.world.entity.LivingEntity
+int invulnerableDuration = 20
+boolean addEffect(net.minecraft.world.effect.MobEffectInstance, Entity) = Doses.give with official
+boolean addEffect(net.minecraft.world.effect.MobEffectInstance, org.bukkit.event.entity.EntityPotionEffectEvent$Cause) = Doses.give
+boolean addEffect(net.minecraft.world.effect.MobEffectInstance, Entity, org.bukkit.event.entity.EntityPotionEffectEvent$Cause) = Doses.give
+boolean addEffect(net.minecraft.world.effect.MobEffectInstance, Entity, org.bukkit.event.entity.EntityPotionEffectEvent$Cause, boolean) = Doses.give
 boolean collides = true
 boolean hurtServer(net.minecraft.server.level.ServerLevel, net.minecraft.world.damagesource.DamageSource, float) = Blows.hurt
 ItemStack getItemBySlot(net.minecraft.world.entity.EquipmentSlot) = PlayerAccess.item with official
@@ -127,6 +137,9 @@ java.util.concurrent.CompletableFuture getChunkFuture(int, int, net.minecraft.wo
 void blockChanged(net.minecraft.core.BlockPos) = LevelChunks.show
 
 in ChunkAccess
+int locX
+int locZ
+void setBiome(int, int, int, net.minecraft.core.Holder) = LevelChunks.setBiome
 java.lang.Object lentWorld
 LevelChunkSection[] getSections() = LevelChunks.sections
 LevelChunkSection getSection(int) = LevelChunks.section
@@ -220,6 +233,7 @@ in net.minecraft.world.level.block.Block
 int getExpDrop(net.minecraft.world.level.block.state.BlockState, net.minecraft.server.level.ServerLevel, net.minecraft.core.BlockPos, ItemStack, boolean) = LevelAccess.experience
 
 in MinecraftServer
+static int currentTick
 CraftServer server
 double[] recentTps
 ca.spottedleaf.common.time.TickData tickTimes5s
@@ -263,7 +277,22 @@ static com.mojang.brigadier.arguments.ArgumentType serializableOrThrow(com.mojan
 class org.bukkit.craftbukkit.command.VanillaCommandWrapper
 static CommandSourceStack getListener(org.bukkit.command.CommandSender) = Handles.commandSource
 
+in net.minecraft.world.entity.InsideBlockEffectApplier$StepBasedCollector
+void advanceStep(int, net.minecraft.core.BlockPos) = Handles.step
+
+in net.minecraft.world.level.LevelWriter
+boolean addFreshEntity(Entity, org.bukkit.event.entity.CreatureSpawnEvent$SpawnReason) = Newcomers.add
+
+in net.minecraft.world.level.LevelAccessor
+net.minecraft.server.level.ServerLevel getMinecraftWorld() = Handles.levelBehind
+
+in net.minecraft.world.level.BlockGetter
+net.minecraft.world.level.block.state.BlockState getBlockStateIfLoaded(net.minecraft.core.BlockPos) = LevelAccess.blockStateIfLoaded
+net.minecraft.world.level.block.Block getBlockIfLoaded(net.minecraft.core.BlockPos) = LevelAccess.blockIfLoaded
+net.minecraft.world.level.material.FluidState getFluidIfLoaded(net.minecraft.core.BlockPos) = LevelAccess.fluidIfLoaded
+
 in net.minecraft.world.level.Level
+CraftServer getCraftServer() = Handles.craftServer
 net.minecraft.world.level.block.state.BlockState getBlockState(net.minecraft.core.BlockPos) = LevelAccess.blockState
 net.minecraft.world.level.material.FluidState getFluidState(net.minecraft.core.BlockPos) = LevelAccess.fluidState
 net.minecraft.world.level.block.entity.BlockEntity getBlockEntity(net.minecraft.core.BlockPos) = TileAccess.at
@@ -280,6 +309,7 @@ class io.papermc.paper.world.flag.PaperFeatureFlagProviderImpl
 static java.util.Set fromNms(net.minecraft.world.flag.FeatureFlagSet) = Constants.features
 
 in net.minecraft.server.level.ServerLevel
+net.minecraft.resources.ResourceKey getTypeKey() = LevelAccess.kind
 void save(net.minecraft.util.ProgressListener, boolean, boolean) = LevelAccess.save
 ca.spottedleaf.moonrise.patches.chunk_system.level.entity.EntityLookup moonrise$getEntityLookup() = LevelEntities.of
 java.util.List players() = Handles.playersIn
@@ -338,6 +368,7 @@ Entity get(java.util.UUID) = LevelEntities.byId
 net.minecraft.world.level.entity.EntityAccess get(int) = LevelEntities.byNumber
 net.minecraft.world.level.entity.EntityAccess get(java.util.UUID) = LevelEntities.byId
 java.lang.Iterable getAll() = LevelEntities.all
+boolean addNewEntity(Entity) = Newcomers.add
 void get(net.minecraft.world.level.entity.EntityTypeTest, net.minecraft.util.AbortableIterationConsumer) = LevelEntities.ofKind
 void get(net.minecraft.world.phys.AABB, java.util.function.Consumer) = LevelEntities.inside
 void get(net.minecraft.world.level.entity.EntityTypeTest, net.minecraft.world.phys.AABB, net.minecraft.util.AbortableIterationConsumer) = LevelEntities.ofKindInside
@@ -358,9 +389,12 @@ net.minecraft.stats.ServerStatsCounter getPlayerStats(net.minecraft.world.entity
 net.minecraft.server.PlayerAdvancements getPlayerAdvancements(ServerPlayer) = Handles.advancements
 
 in net.minecraft.network.syncher.SynchedEntityData
+java.util.List packAll() = Handles.allData
 void markDirty(net.minecraft.network.syncher.EntityDataAccessor) = Handles.markDirty
 
 in Entity
+boolean generation
+void push(double, double, double, Entity) = Handles.push
 CraftEntity bukkitEntity
 java.lang.Object refreshed
 boolean persist = true
@@ -383,6 +417,7 @@ boolean addNewEntity(net.minecraft.world.level.entity.EntityAccess) = Newcomers.
 boolean isLoaded(java.util.UUID) = Newcomers.isLoaded
 
 in ServerPlayer
+int listOrder
 Component listName
 boolean hurtServer(net.minecraft.server.level.ServerLevel, net.minecraft.world.damagesource.DamageSource, float) = Blows.hurt
 boolean early
@@ -406,6 +441,9 @@ Entity entity
 Entity getHandle() = Handles.entity
 Entity getHandleRaw() = Handles.entity
 org.bukkit.craftbukkit.persistence.CraftPersistentDataContainer getPersistentDataContainer() = Handles.dataOf
+
+in CraftPlayer
+java.util.Set channels() = Handles.channels
 
 abstract CraftLivingEntity extends gopher.live.entity.HostEntity
 net.minecraft.world.entity.LivingEntity getHandle() = Handles.entity
@@ -452,6 +490,30 @@ static org.bukkit.craftbukkit.block.CraftBlock at(net.minecraft.world.level.Leve
 static org.bukkit.block.BlockFace notchToBlockFace(net.minecraft.core.Direction) = Spots.face
 static net.minecraft.core.Direction blockFaceToNotch(org.bukkit.block.BlockFace) = Spots.direction
 
+in org.bukkit.craftbukkit.scoreboard.CraftScoreboard
+net.minecraft.world.scores.Scoreboard getHandle() = Handles.scoreboard
+
+in ItemStack
+void setItem(net.minecraft.world.item.Item) = Constants.setItem
+void hurtAndBreak(int, net.minecraft.server.level.ServerLevel, net.minecraft.world.entity.LivingEntity, java.util.function.Consumer) = Handles.wearOut
+
+in net.minecraft.world.item.component.CustomData
+net.minecraft.nbt.CompoundTag getUnsafe() = Constants.tagIn
+
+in net.minecraft.world.item.crafting.RecipeHolder
+org.bukkit.inventory.Recipe toBukkitRecipe() = Constants.recipe
+
+in net.minecraft.advancements.AdvancementHolder
+org.bukkit.advancement.Advancement toBukkit() = Constants.advancement
+
+# Newer versions ask the interface of everything that has a type. Plugins still link to these two.
+in net.minecraft.world.level.block.state.BlockBehaviour$BlockStateBase
+org.bukkit.craftbukkit.block.data.CraftBlockData asBlockData() = Constants.data
+boolean is(net.minecraft.world.level.block.Block) = Constants.isBlock
+
+in net.minecraft.world.level.material.FluidState
+boolean is(net.minecraft.world.level.material.Fluid) = Constants.isFluid
+
 class org.bukkit.craftbukkit.inventory.CraftItemStack extends org.bukkit.inventory.ItemStack
 ItemStack handle
 void <init>(org.bukkit.inventory.ItemStack) = Bridges.fill
@@ -476,6 +538,9 @@ parent gopher.value.meta.HostMeta org.bukkit.craftbukkit.inventory.CraftMetaItem
 class org.bukkit.craftbukkit.inventory.CraftMetaSkull extends org.bukkit.craftbukkit.inventory.CraftMetaItem
 net.minecraft.world.item.component.ResolvableProfile profile
 
+in gopher.impl.meta.SkullMeta
+void setProfile(net.minecraft.world.item.component.ResolvableProfile) = Bridges.setProfile
+
 in org.bukkit.craftbukkit.persistence.CraftPersistentDataContainer
 net.minecraft.nbt.CompoundTag toTagCompound() = Handles.dataTag
 java.util.Map getRaw() = Handles.dataEntries
@@ -489,6 +554,8 @@ static org.bukkit.craftbukkit.block.data.CraftBlockData fromData(net.minecraft.w
 parent gopher.value.block.HostBlockData org.bukkit.craftbukkit.block.data.CraftBlockData
 
 class org.bukkit.craftbukkit.util.CraftMagicNumbers
+static org.bukkit.craftbukkit.util.CraftMagicNumbers INSTANCE = new
+int getDataVersion() = Constants.dataVersion
 static net.minecraft.world.item.Item getItem(org.bukkit.Material) = Constants.item
 static net.minecraft.world.level.block.Block getBlock(org.bukkit.Material) = Constants.block
 static org.bukkit.Material getMaterial(net.minecraft.world.item.Item) = Constants.ofItem
@@ -543,6 +610,10 @@ static net.minecraft.world.inventory.MenuType getNotchInventoryType(org.bukkit.i
 class org.bukkit.craftbukkit.attribute.CraftAttribute
 static net.minecraft.core.Holder bukkitToMinecraftHolder(org.bukkit.attribute.Attribute) = Constants.holderOf
 static org.bukkit.attribute.Attribute minecraftHolderToBukkit(net.minecraft.core.Holder) = Constants.attribute
+
+class org.bukkit.craftbukkit.block.CraftBiome
+static net.minecraft.core.Holder bukkitToMinecraftHolder(org.bukkit.block.Biome) = Constants.holderOf
+static org.bukkit.block.Biome minecraftHolderToBukkit(net.minecraft.core.Holder) = Constants.biome
 
 class org.bukkit.craftbukkit.enchantments.CraftEnchantment
 static net.minecraft.core.Holder bukkitToMinecraftHolder(org.bukkit.enchantments.Enchantment) = Constants.holderOf
@@ -604,6 +675,8 @@ static org.bukkit.map.MapCursor$Type minecraftHolderToBukkit(net.minecraft.core.
 
 class org.bukkit.craftbukkit.CraftEquipmentSlot
 static net.minecraft.world.entity.EquipmentSlot getNMS(org.bukkit.inventory.EquipmentSlot) = Bridges.toOfficial
+static net.minecraft.world.entity.EquipmentSlotGroup getNMSGroup(org.bukkit.inventory.EquipmentSlotGroup) = Constants.slots
+static org.bukkit.inventory.EquipmentSlotGroup getSlotGroup(net.minecraft.world.entity.EquipmentSlotGroup) = Constants.ofSlots
 
 class org.bukkit.craftbukkit.util.CraftNamespacedKey
 static Identifier toMinecraft(org.bukkit.NamespacedKey) = Bridges.toOfficial

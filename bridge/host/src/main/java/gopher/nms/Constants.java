@@ -6,8 +6,10 @@ import static gopher.nms.Official.create;
 import static gopher.nms.Official.type;
 
 import gopher.live.world.Effects;
+import gopher.value.Values;
 import io.papermc.paper.registry.RegistryAccess;
 import io.papermc.paper.registry.RegistryKey;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Map;
 import java.util.Optional;
@@ -15,6 +17,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 import net.kyori.adventure.key.Key;
+import org.bukkit.Bukkit;
 import org.bukkit.FeatureFlag;
 import org.bukkit.Keyed;
 import org.bukkit.Material;
@@ -22,6 +25,7 @@ import org.bukkit.NamespacedKey;
 import org.bukkit.Particle;
 import org.bukkit.Registry;
 import org.bukkit.Sound;
+import org.bukkit.advancement.Advancement;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.block.Biome;
 import org.bukkit.block.data.BlockData;
@@ -29,6 +33,8 @@ import org.bukkit.damage.DamageType;
 import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.SpawnCategory;
+import org.bukkit.inventory.EquipmentSlotGroup;
+import org.bukkit.inventory.Recipe;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.map.MapCursor;
 import org.bukkit.potion.PotionEffect;
@@ -232,5 +238,48 @@ public final class Constants {
 
     public static boolean setMeta(Object stack, ItemMeta meta) {
         return Bridges.mirror(stack).setItemMeta(meta);
+    }
+
+    public static Object slots(EquipmentSlotGroup group) {
+        return Arrays.stream(type("world.entity.EquipmentSlotGroup").getEnumConstants())
+                .filter(official -> call(official, "getSerializedName").equals(group.toString())).findFirst().orElseThrow();
+    }
+
+    public static EquipmentSlotGroup ofSlots(Object official) {
+        return EquipmentSlotGroup.getByName((String) call(official, "getSerializedName"));
+    }
+
+    public static Biome biome(Object holder) {
+        return RegistryAccess.registryAccess().getRegistry(RegistryKey.BIOME).get(keyOf(holder));
+    }
+
+    public static int dataVersion(Object self) {
+        return Values.current().dataVersion();
+    }
+
+    /** Newer stacks hold what stands for the item. */
+    public static void setItem(Object stack, Object item) {
+        boolean direct = Official.field(stack.getClass(), "item").getType().isInstance(item);
+        Official.set(stack, "item", direct ? item : call(item, "builtInRegistryHolder"));
+    }
+
+    public static Object tagIn(Object data) {
+        return Official.get(data, "tag");
+    }
+
+    public static Recipe recipe(Object holder) {
+        return Bukkit.getRecipe(Bridges.fromOfficialNamespacedKey(call(call(holder, "id"), "identifier")));
+    }
+
+    public static Advancement advancement(Object holder) {
+        return Bukkit.getAdvancement(Bridges.fromOfficialNamespacedKey(call(holder, "id")));
+    }
+
+    public static boolean isBlock(Object state, Object block) {
+        return call(state, "getBlock") == block;
+    }
+
+    public static boolean isFluid(Object state, Object fluid) {
+        return call(state, "getType") == fluid;
     }
 }

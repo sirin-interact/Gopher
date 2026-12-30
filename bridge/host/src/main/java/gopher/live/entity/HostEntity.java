@@ -92,6 +92,13 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
         last = null;
     }
 
+    /** From now on this is the object of an entity that had another one so far. */
+    public final void standFor(HostEntity other) {
+        describe(other.first, other.type);
+        outside = other.outside;
+        Live.entities().replace(this);
+    }
+
     /** In another world the entity goes on under another number. */
     final void moved(EntityInfo now) {
         first = now;

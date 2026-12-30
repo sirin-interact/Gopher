@@ -141,6 +141,7 @@ final class Hollow {
     void tick() {
         ticks.tick();
         set(server, "recentTps", Bukkit.getTPS());
+        set(server, "currentTick", Bukkit.getCurrentTick());
         Loans.tick();
         Newcomers.tick();
         attempt(() -> {

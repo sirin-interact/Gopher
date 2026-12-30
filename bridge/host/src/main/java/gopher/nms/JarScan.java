@@ -34,6 +34,8 @@ final class JarScan {
     private static final String ACCOUNTS = "com/mojang/authlib/";
     private static final String CRAFT_ENTITY = "org/bukkit/craftbukkit/entity/Craft";
     private static final String CRAFT = "org/bukkit/craftbukkit/";
+    /** How the constructors begin that take the official entity. */
+    private static final String VIEW = "(L" + CRAFT + "CraftServer;L" + INTERNALS;
     /** The class behind item meta. Builders of items look it up by this part of its name. */
     private static final String CRAFT_META = "CraftMeta";
     /** What plugins look up by name while they run. */
@@ -41,16 +43,21 @@ final class JarScan {
     /** Folders of libraries that look for internals but work without. Many plugins bring them along. */
     private static final List<String> EASY_GOING =
             List.of("/adventure/platform/bukkit/", "/cloud/bukkit/", "/commodore/", "/xseries/reflection/", "/reflectionremapper/");
+    /** Whoever uses this class himself cannot do without, because it looks for a player when it is loaded. */
+    private static final String LIBRARY_OF_NAMES = "/xseries/reflection/XReflection";
+    private static final String LIBRARY_AROUND = "/xseries/";
     /** A library that links to internals. Plugins may fetch it when they are loaded, which is too late to look into it. */
     private static final String COMMAND_LIBRARY = "dev/jorel/commandapi/";
-    /** The group of another one, as programs name it that fetch their libraries themselves. */
-    private static final String PACKET_LIBRARY = "com.github.retrooper";
+    /** The groups of others, as programs name them that fetch their libraries themselves. */
+    private static final Set<String> CURIOUS_LIBRARIES = Set.of("com.github.retrooper", "com.github.cryptomorin");
 
     final String plugin;
     /** Name and descriptor of each method that is called on an official class. */
     final Set<String> calls = new HashSet<>();
     /** The descriptors with which the plugin calls getHandle, by the class behind the kind of entity. */
     final Map<String, Set<String>> handles = new HashMap<>();
+    /** The descriptors of the constructors that subclasses in the plugin call, by the class behind the kind of entity. */
+    final Map<String, Set<String>> views = new HashMap<>();
     private final Path file;
     private boolean linked;
     /** Whether it looks internals up by their names. */
@@ -92,6 +99,7 @@ final class JarScan {
             if (translation != null) {
                 calls.clear();
                 handles.clear();
+                views.clear();
                 readClasses(jar, translation);
             }
         } catch (IOException e) {
@@ -171,6 +179,8 @@ final class JarScan {
                     linked |= text.contains(INTERNALS) || text.contains(ACCOUNTS) || text.contains(CRAFT) || text.contains(CRAFT_META)
                             || text.contains(COMMAND_LIBRARY);
                 }
+                case 7 -> looking |= text(in, offsets, at + 1).endsWith(LIBRARY_OF_NAMES)
+                        && !text(in, offsets, offset(in, offsets, self) + 1).contains(LIBRARY_AROUND);
                 case 8 -> looking |= isNamed(text(in, offsets, at + 1)) && !isEasyGoing(text(in, offsets, offset(in, offsets, self) + 1));
                 case 10, 11 -> {
                     int owner = offset(in, offsets, at + 1);
@@ -184,6 +194,8 @@ final class JarScan {
                         String descriptor = text(in, offsets, type + 3);
                         if (text(in, offsets, type + 1).equals(Grafts.GET_HANDLE) && descriptor.startsWith("()L" + INTERNALS)) {
                             handles.computeIfAbsent(name.replace('/', '.'), ignored -> new HashSet<>()).add(descriptor);
+                        } else if (descriptor.startsWith(VIEW)) {
+                            views.computeIfAbsent(name.replace('/', '.'), ignored -> new HashSet<>()).add(descriptor);
                         }
                     }
                 }
@@ -197,7 +209,7 @@ final class JarScan {
     }
 
     private static boolean isNamed(String text) {
-        return text.equals(NAMED) || text.startsWith(NAMED + '.') || text.replace("{}", ".").equals(PACKET_LIBRARY);
+        return text.equals(NAMED) || text.startsWith(NAMED + '.') || CURIOUS_LIBRARIES.contains(text.replace("{}", "."));
     }
 
     private static boolean isEasyGoing(String className) {

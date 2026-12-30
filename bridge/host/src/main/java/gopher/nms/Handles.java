@@ -9,11 +9,16 @@ import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
+import java.util.Arrays;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Queue;
+import java.util.Set;
 import java.util.UUID;
+import java.util.WeakHashMap;
+import java.util.function.Consumer;
 import java.util.stream.Stream;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
@@ -25,10 +30,14 @@ import org.bukkit.block.BlockState;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
+import org.bukkit.inventory.meta.SkullMeta;
 
 /** What the getHandle methods of the CraftBukkit classes and their counterparts in the official classes return. */
 public final class Handles {
     private static final StackWalker CALLERS = StackWalker.getInstance(StackWalker.Option.RETAIN_CLASS_REFERENCE);
+
+    /** By the scoreboards of the API. */
+    private static final Map<Object, Object> BOARDS = Collections.synchronizedMap(new WeakHashMap<>());
 
     private Handles() {}
 
@@ -258,6 +267,9 @@ public final class Handles {
         if (target instanceof HostStack && field.getName().equals("handle")) {
             return Bridges.handleOf(target);
         }
+        if (target instanceof SkullMeta skull && field.getName().equals("profile")) {
+            return Bridges.profileOf(skull);
+        }
         try {
             return field.get(target);
         } catch (IllegalAccessException refusedToUs) {
@@ -309,5 +321,48 @@ public final class Handles {
 
     public static Object connectionOf(Object listener) {
         return Official.get(listener, "connection");
+    }
+
+    public static Set<String> channels(Object player) {
+        return ((Player) player).getListeningPluginChannels();
+    }
+
+    public static Object craftServer(Object level) {
+        return Bukkit.getServer();
+    }
+
+    /** The level in which something is made that may be only a part of one. */
+    public static Object levelBehind(Object level) {
+        return Official.call(level, "getLevel");
+    }
+
+    public static void step(Object effects, int step, Object place) {
+        Official.call(effects, "advanceStep", step);
+    }
+
+    public static void push(Object entity, double x, double y, double z, Object by) {
+        Official.call(entity, "push", x, y, z);
+    }
+
+    /** All data of an entity for a packet, also what is as usual. */
+    public static List<Object> allData(Object entityData) {
+        return Arrays.stream((Object[]) Official.get(entityData, "itemsById")).map(item -> Official.call(item, "value")).toList();
+    }
+
+    /** Plugins make teams in it to send them to players. What the players see already is only in the core. */
+    public static Object scoreboard(Object board) {
+        return BOARDS.computeIfAbsent(board, ignored -> Official.create(Official.type("world.scores.Scoreboard")));
+    }
+
+    /** The official method does the same for players only. */
+    public static void wearOut(Object stack, int amount, Object level, Object owner, Consumer<?> onBreak) {
+        Class<?> player = Official.type("server.level.ServerPlayer");
+        MethodHandle official = Official.handle(stack.getClass(), "hurtAndBreak", int.class, Official.type("server.level.ServerLevel"),
+                player, Consumer.class);
+        try {
+            official.invoke(stack, amount, level, player.isInstance(owner) ? owner : null, onBreak);
+        } catch (Throwable e) {
+            throw Official.rethrow(e);
+        }
     }
 }

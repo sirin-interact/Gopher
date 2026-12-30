@@ -29,11 +29,14 @@ import org.bukkit.block.Container;
 import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Player;
+import org.bukkit.inventory.EquipmentSlotGroup;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.MenuType;
 import org.bukkit.inventory.PlayerInventory;
 import org.bukkit.inventory.meta.Damageable;
+import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.inventory.meta.MapMeta;
+import org.bukkit.inventory.meta.SkullMeta;
 import org.bukkit.map.MapCanvas;
 import org.bukkit.map.MapCursor;
 import org.bukkit.map.MapRenderer;
@@ -99,6 +102,74 @@ final class Rummage {
         people();
         maps();
         note();
+        additions(chest);
+        heads();
+    }
+
+    /** Members that the official classes lack, but not those of a real server. */
+    private void additions(Block chest) throws ReflectiveOperationException {
+        Object level = invoke(chest.getWorld(), "getHandle");
+        Class<?> accessor = Class.forName("net.minecraft.world.level.LevelAccessor");
+        expect("The level behind", level, accessor.getMethod("getMinecraftWorld").invoke(level));
+        expect("The server of the level", Bukkit.getServer(), invoke(level, "getCraftServer"));
+        expectText("The kind of the level", "overworld", invoke(level, "getTypeKey"));
+        Object position = invoke(chest, "getPosition");
+        Object state = invoke(level, "getBlockStateIfLoaded", position);
+        expect("The data of the block", chest.getBlockData(), invoke(state, "asBlockData"));
+        Object block = invoke(level, "getBlockIfLoaded", position);
+        expect("Whether it is itself", true, invoke(state, "is", block));
+        expect("The fluid of the block", true, invoke(invoke(level, "getFluidIfLoaded", position), "isEmpty"));
+        Object chunk = invoke(level, "getChunk", chest.getX() >> 4, chest.getZ() >> 4);
+        expect("The place of the chunk", chest.getX() >> 4, chunk.getClass().getField("locX").get(chunk));
+        invoke(chunk, "setBiome", chest.getX() >> 2, chest.getY() >> 2, chest.getZ() >> 2,
+                invoke(CRAFT + "block.CraftBiome", "bukkitToMinecraftHolder", Biome.SAVANNA));
+        expectText("The biome", "savanna", invoke(level, "getUncachedNoiseBiome", chest.getX() >> 2, chest.getY() >> 2, chest.getZ() >> 2));
+        expect("The slots of armour", EquipmentSlotGroup.ARMOR, invoke(CRAFT + "CraftEquipmentSlot", "getSlotGroup",
+                invoke(CRAFT + "CraftEquipmentSlot", "getNMSGroup", EquipmentSlotGroup.ARMOR)));
+        Class<?> server = Class.forName("net.minecraft.server.MinecraftServer");
+        expect("The tick", Bukkit.getCurrentTick(), server.getField("currentTick").get(null));
+        Object numbers = Class.forName(CRAFT + "util.CraftMagicNumbers").getField("INSTANCE").get(null);
+        expect("The version of the data", Bukkit.getUnsafe().getDataVersion(), invoke(numbers, "getDataVersion"));
+
+        Object stack = invoke(CRAFT + "inventory.CraftItemStack", "asNMSCopy", new ItemStack(Material.IRON_SWORD));
+        invoke(stack, "setItem", invoke(CRAFT + "util.CraftMagicNumbers", "getItem", Material.GOLDEN_SWORD));
+        invoke(stack, "hurtAndBreak", 3, level, null, (java.util.function.Consumer<Object>) broken -> {});
+        ItemStack sword = (ItemStack) invoke(CRAFT + "inventory.CraftItemStack", "asBukkitCopy", stack);
+        expect("The changed sword", Material.GOLDEN_SWORD, sword.getType());
+        expect("The use of the sword", 3, ((org.bukkit.inventory.meta.Damageable) sword.getItemMeta()).getDamage());
+
+        Object handle = invoke(player, "getHandle");
+        expect("The time without another hit", 20, handle.getClass().getField("invulnerableDuration").get(handle));
+        Object effect = invoke(CRAFT + "potion.CraftPotionUtil", "fromBukkit", new PotionEffect(PotionEffectType.LUCK, 100, 1));
+        invoke(handle, "addEffect", effect, org.bukkit.event.entity.EntityPotionEffectEvent.Cause.PLUGIN);
+        expect("Whether there is luck", true, player.hasPotionEffect(PotionEffectType.LUCK));
+        player.removePotionEffect(PotionEffectType.LUCK);
+        expect("Whether there is more than one value", true, ((List<?>) invoke(invoke(handle, "getEntityData"), "packAll")).size() > 5);
+        Object board = invoke(Bukkit.getScoreboardManager().getMainScoreboard(), "getHandle");
+        expect("The board", board, invoke(Bukkit.getScoreboardManager().getMainScoreboard(), "getHandle"));
+        Object entry = ((List<?>) invoke(invoke("net.minecraft.network.protocol.game.ClientboundPlayerInfoUpdatePacket",
+                "createSinglePlayerInitializing", handle, false), "entries")).getFirst();
+        expect("Whether the player is listed", false, invoke(entry, "listed"));
+    }
+
+    /** Builders of heads reach into the class of the meta, because the API had no way for that once. */
+    private void heads() throws ReflectiveOperationException {
+        ItemStack head = new ItemStack(Material.PLAYER_HEAD);
+        ItemMeta meta = head.getItemMeta();
+        Class<?> type = Class.forName("net.minecraft.world.item.component.ResolvableProfile");
+        Object profile = type.getMethod("createResolved", invoke(player, "getProfile").getClass()).invoke(null, invoke(player, "getProfile"));
+        Method method = meta.getClass().getDeclaredMethod("setProfile", type);
+        method.setAccessible(true);
+        method.invoke(meta, profile);
+        expect("The owner of the head", player.getName(), ((SkullMeta) meta).getOwner());
+        ItemMeta other = head.getItemMeta();
+        Field field = other.getClass().getDeclaredField("profile");
+        field.setAccessible(true);
+        expect("Whether the head has nobody", true, field.get(other) == null);
+        field.set(other, profile);
+        head.setItemMeta(other);
+        expect("The owner of the other head", player.getName(), ((SkullMeta) head.getItemMeta()).getOwner());
+        expectText("The profile of the head", player.getName(), invoke(field.get(head.getItemMeta()), "partialProfile"));
     }
 
     /** Sends a message that the game does not know. */

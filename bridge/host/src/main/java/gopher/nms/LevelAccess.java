@@ -2,6 +2,7 @@ package gopher.nms;
 
 import static gopher.nms.Official.call;
 import static gopher.nms.Official.callStatic;
+import static gopher.nms.Official.constant;
 import static gopher.nms.Official.create;
 import static gopher.nms.Official.get;
 import static gopher.nms.Official.type;
@@ -17,6 +18,7 @@ import java.util.Map;
 import java.util.concurrent.ThreadLocalRandom;
 import org.bukkit.Location;
 import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
 import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.enchantments.Enchantment;
@@ -85,6 +87,33 @@ public final class LevelAccess {
     public static boolean isLoaded(Object level, Object position) {
         Block block = block(level, position);
         return block.getWorld().isChunkLoaded(block.getX() >> 4, block.getZ() >> 4);
+    }
+
+    public static Object blockStateIfLoaded(Object level, Object position) {
+        boolean known = !(get(level, "bukkitWorld") instanceof World) || isLoaded(level, position);
+        return known ? call(level, "getBlockState", position) : null;
+    }
+
+    public static Object blockIfLoaded(Object level, Object position) {
+        Object state = blockStateIfLoaded(level, position);
+        return state == null ? null : call(state, "getBlock");
+    }
+
+    public static Object fluidIfLoaded(Object level, Object position) {
+        Object state = blockStateIfLoaded(level, position);
+        return state == null ? null : call(state, "getFluidState");
+    }
+
+    /** The key of the dimension of a level, by which a world folder names what it holds. */
+    public static Object kind(Object level) {
+        String name = switch (world(level).getEnvironment()) {
+            case NORMAL -> "overworld";
+            case NETHER -> "the_nether";
+            case THE_END -> "the_end";
+            default -> null;
+        };
+        return callStatic(type("resources.ResourceKey"), "create", constant(type("core.registries.Registries"), "LEVEL_STEM"),
+                Bridges.toOfficial(name == null ? world(level).getKey() : NamespacedKey.minecraft(name)));
     }
 
     public static long seed(Object level) {

@@ -42,12 +42,13 @@ final class Grafts {
     static final String REPLACED = "official$";
     private static final String IMPLEMENTS = "implements";
     static final String GET_HANDLE = "getHandle";
+    private static final String NEW = "new";
     private static final String TABLE = "/gopher/nms/grafts.txt";
     private static final Pattern MEMBER = Pattern.compile(
             "(?<static>static )?(?<type>\\S+) (?<name>[\\w<>$]+)(?:\\((?<parameters>[^)]*)\\)"
-                    + "(?: = (?:(?<helper>\\w+)\\.(?<method>\\w+)(?<kept> with official)?|this\\((?<passed>.*)\\)))?)?(?<set> = true)?");
+                    + "(?: = (?:(?<helper>\\w+)\\.(?<method>\\w+)(?<kept> with official)?|this\\((?<passed>.*)\\)))?)?(?: = (?<initial>true|new|\\d+))?");
     private static final List<String> OFFICIAL = List.of("net.minecraft.", "com.mojang.", "org.bukkit.craftbukkit.",
-            "io.papermc.paper.adventure.", "io.papermc.paper.network.");
+            "io.papermc.paper.adventure.", "io.papermc.paper.network.", "it.unimi.dsi.fastutil.");
     private static final Map<String, ClassDesc> PRIMITIVES = Map.of("void", ConstantDescs.CD_void,
             "boolean", ConstantDescs.CD_boolean, "byte", ConstantDescs.CD_byte, "char", ConstantDescs.CD_char,
             "short", ConstantDescs.CD_short, "int", ConstantDescs.CD_int, "long", ConstantDescs.CD_long,
@@ -57,7 +58,7 @@ final class Grafts {
 
     /** The helper is null for fields, abstract methods and constructors that pass some arguments to another one. */
     private record Member(boolean isStatic, ClassDesc type, String name, MethodTypeDesc method, ClassDesc helper,
-            String target, List<Integer> passed, boolean isSet, boolean isKept) {}
+            String target, List<Integer> passed, String initial, boolean isKept) {}
 
     /**
      * The others are interfaces that a class gets. In front of them comes the superclass of a new class. The code of a class
@@ -117,7 +118,20 @@ final class Grafts {
             MethodTypeDesc method = MethodTypeDesc.ofDescriptor(descriptor);
             if (owner.members.stream().noneMatch(member -> member.name.equals(GET_HANDLE) && method.equals(member.method))) {
                 owner.members.add(new Member(false, method.returnType(), GET_HANDLE, method,
-                        ClassDesc.of(Handles.class.getName()), "entity", null, false, false));
+                        ClassDesc.of(Handles.class.getName()), "entity", null, null, false));
+            }
+        }
+    }
+
+    /** Plugins make subclasses for their own entities and give them the official one. */
+    void views(String className, Set<String> descriptors) {
+        Owner owner = owners.computeIfAbsent(className,
+                name -> new Owner(name, Kind.EXISTING, List.of(), new ArrayList<>(), new HashMap<>()));
+        for (String descriptor : descriptors) {
+            MethodTypeDesc method = MethodTypeDesc.ofDescriptor(descriptor);
+            if (owner.members.stream().noneMatch(member -> method.equals(member.method))) {
+                owner.members.add(new Member(false, method.returnType(), ConstantDescs.INIT_NAME, method,
+                        ClassDesc.of(Newcomers.class.getName()), "view", null, null, false));
             }
         }
     }
@@ -161,7 +175,7 @@ final class Grafts {
         return new Member(parts.group("static") != null, type, parts.group("name"), method,
                 helper == null ? null : ClassDesc.of(Grafts.class.getPackageName() + "." + helper), parts.group("method"),
                 passed == null ? null : Arrays.stream(passed.split(", ")).map(Integer::valueOf).toList(),
-                parts.group("set") != null, parts.group("kept") != null);
+                parts.group("initial"), parts.group("kept") != null);
     }
 
     private String name(String type) {
@@ -216,6 +230,10 @@ final class Grafts {
             }
             ClassDesc parent = owner.others.isEmpty() ? ConstantDescs.CD_Object : ClassDesc.of(owner.others.getFirst());
             owner.members.forEach(member -> add(type, self, parent, member));
+            owner.members.stream().filter(member -> NEW.equals(member.initial)).forEach(member -> type.withMethodBody(
+                    ConstantDescs.CLASS_INIT_NAME, ConstantDescs.MTD_void, ClassFile.ACC_STATIC, code -> code.new_(self).dup()
+                            .invokespecial(self, ConstantDescs.INIT_NAME, ConstantDescs.MTD_void)
+                            .putstatic(self, member.name, member.type).return_()));
         });
     }
 
@@ -265,7 +283,7 @@ final class Grafts {
         ClassFile files = ClassFile.of();
         ClassModel model = files.parse(classFile);
         ClassTransform change = owner.numbers.isEmpty() ? replace : replace.andThen(renumber);
-        List<Member> set = owner.members.stream().filter(Member::isSet).toList();
+        List<Member> set = owner.members.stream().filter(member -> member.initial != null).toList();
         if (!set.isEmpty()) {
             ClassDesc parent = model.superclass().orElseThrow().asSymbol();
             change = change.andThen(ClassTransform.transformingMethodBodies(
@@ -273,7 +291,7 @@ final class Grafts {
                 code.with(element);
                 if (element instanceof InvokeInstruction call && call.name().equalsString(ConstantDescs.INIT_NAME)
                         && call.owner().asSymbol().equals(parent)) {
-                    set.forEach(field -> code.aload(0).iconst_1().putfield(self, field.name, field.type));
+                    set.forEach(field -> code.aload(0).loadConstant(number(field.initial)).putfield(self, field.name, field.type));
                 }
             }));
         }
@@ -288,6 +306,10 @@ final class Grafts {
             }
             owner.members.forEach(member -> add(type, self, model.superclass().orElseThrow().asSymbol(), member));
         })));
+    }
+
+    private static int number(String initial) {
+        return initial.equals("true") ? 1 : Integer.parseInt(initial);
     }
 
     private static boolean isSame(ClassElement element, Member member) {

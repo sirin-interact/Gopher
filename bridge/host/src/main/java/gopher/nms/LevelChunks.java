@@ -84,6 +84,8 @@ public final class LevelChunks {
         if (known == null) {
             Object made = create(CHUNK, Internals.hollow().levels().of(world), create(type("world.level.ChunkPos"), x, z));
             set(made, "lentWorld", world);
+            set(made, "locX", x);
+            set(made, "locZ", z);
             set(made, "isLightCorrect", true);
             known = CHUNKS.asMap().putIfAbsent(spot, made);
             known = known == null ? made : known;
@@ -381,5 +383,16 @@ public final class LevelChunks {
         } catch (Throwable e) {
             throw Official.rethrow(e);
         }
+    }
+
+    /** The numbers count blocks of four by four by four. Those beside the chunk mean the same places as in it. */
+    public static void setBiome(Object chunk, int x, int y, int z, Object biome) {
+        if (get(chunk, "lentWorld") instanceof World world) {
+            world.setBiome(((int) get(chunk, "locX") << 4) + ((x & 3) << 2), y << 2, ((int) get(chunk, "locZ") << 4) + ((z & 3) << 2),
+                    Constants.biome(biome));
+            return;
+        }
+        Object section = call(chunk, "getSection", call(chunk, "getSectionIndex", y << 2));
+        call(get(section, "biomes"), "set", x & 3, y & 3, z & 3, biome);
     }
 }

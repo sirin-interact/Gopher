@@ -114,6 +114,7 @@ final class HollowLevels {
         set(level, "dimension", dimensionKey(world.key()));
         set(level, "dimensionTypeRegistration", dimensionType(world));
         set(level, "random", callStatic(type("util.RandomSource"), "create"));
+        set(level, "waypointManager", create(type("server.waypoints.ServerWaypointManager")));
         set(level, "damageSources", create(type("world.damagesource.DamageSources"), data.access));
         set(level, "levelData", levelData);
         setLevelData(level, levelData);

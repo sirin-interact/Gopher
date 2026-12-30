@@ -9,12 +9,15 @@ import gopher.value.persistent.DataContainer;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
+import java.util.function.UnaryOperator;
 import org.bukkit.inventory.meta.ItemMeta;
 
 /** Makes the right kind of meta for an item. */
 public final class Metas {
     private static final String CUSTOM_DATA = "minecraft:custom_data";
     private static final Map<Class<?>, Supplier<Object>> FACTORIES = new ConcurrentHashMap<>();
+
+    private static volatile UnaryOperator<Object> profiles;
 
     private Metas() {}
 
@@ -45,6 +48,19 @@ public final class Metas {
                     leaf, MetaStorage.Stored.class, MetaKinds.fieldsOf(type));
         }
         return context.synthesizer().load(leaf);
+    }
+
+    /** Whoever knows the profiles of the official server says how to store them. */
+    public static void readProfiles(UnaryOperator<Object> reader) {
+        profiles = reader;
+    }
+
+    static Object profile(Object official) {
+        return profiles == null ? null : profiles.apply(official);
+    }
+
+    public static void profile(ItemMeta skull, Object official) {
+        ((HostMeta) skull).set("profile", official == null ? null : profile(official));
     }
 
     /** All components of a meta. */
