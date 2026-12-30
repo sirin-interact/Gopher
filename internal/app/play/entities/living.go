@@ -30,6 +30,7 @@ type Living struct {
 	Lungs              int32                 // the most air it has, 0 for the usual
 	Shock              int32                 // ticks after a hit in which others count less, 0 for the usual, -1 for none
 	Aloof              bool                  // it pushes nobody and nobody pushes it
+	Shrugs             func(*Hit)            // hears of hits that come too soon after another one to hurt, may be nil
 	charms             *charms               // nil when no enchantment does anything by itself
 	dressed            bool                  // what it puts on from now on can be heard
 	tread              tread
@@ -39,6 +40,7 @@ type Living struct {
 	strange  []*nbt.Compound // effects that this version does not have
 
 	pause    int32 // ticks in which hits count less
+	immune   int32 // age until which nothing hurts it
 	lastHurt float32
 	fluids   entity.Immersion
 	attacker entity.ID
@@ -48,9 +50,9 @@ type Living struct {
 	blamedAt int32
 	hurtBy   entity.UUID // who hurt it last, also by accident
 	hurtAt   int32
-	fellFrom float64 // deepest fall that hurt since the last pause
+	clung    cling // what it might fall from
+	dropped  drop  // the fall of a mob whose damage is on its way
 	fight    *fight
-	lastPain int32
 	leaving  bool  // while the listener hears of its death
 	hissed   int32 // when a flame on it went out last
 	scared   int32 // age until which it runs from what hurt it
@@ -75,7 +77,6 @@ const (
 	breath      = 4 // air that comes back per tick
 	drownsAt    = -20
 	drownDamage = 2
-	painMemory  = 300
 	voidDepth   = 64
 	voidDamage  = 4
 	lavaDamage  = 4
@@ -87,7 +88,6 @@ const (
 	soundReach  = 16
 	wallMargin  = 1e-6
 	eyeWidth    = float32(0.8)
-	highDrop    = 5 // blocks from which on a deadly fall is told as one
 )
 
 func (l *Living) Dead() bool { return l.Health <= 0 }
@@ -174,22 +174,10 @@ func (s *Entities) culprit(e *entity.Entity, l *Living) *entity.Entity {
 	if l.attacker == 0 || e.Age-l.blamedAt > blameTicks {
 		return nil
 	}
-	if by := s.roomOf(e).ents.ByID(l.attacker); alive(by) && by != e {
+	if by := s.roomOf(e).ents.ByID(l.attacker); alive(by) && by != e && !LivingOf(by).Dead() {
 		return by
 	}
 	return nil
-}
-
-// remember keeps what the message about a death needs to know.
-func (l *Living) remember(e *entity.Entity, h *hurt, src *Source, amount float32) {
-	l.record(e, src, amount)
-	if e.Age-l.lastPain > painMemory {
-		l.fellFrom = 0
-	}
-	l.lastPain = e.Age
-	if h.fall {
-		l.fellFrom = max(l.fellFrom, l.Fallen)
-	}
 }
 
 func (s *Entities) feet(e *entity.Entity, l *Living) entity.Stance {
@@ -511,7 +499,8 @@ func (s *Entities) sourceOf(e *entity.Entity) uint8 {
 	case *Player:
 		return sourcePlayers
 	case *Mob:
-		if s.Types.Info(e.Type).Is("Monster") || l.kind != nil && l.kind.prowls {
+		bunny, _ := l.Nature.(*Rabbit)
+		if s.Types.Info(e.Type).Is("Monster") || l.kind != nil && l.kind.prowls || bunny != nil && bunny.killer {
 			return sourceHostile
 		}
 	case thing:
@@ -546,6 +535,9 @@ func (s *Entities) voiceOf(e *entity.Entity, sound string) (name key.Key, volume
 	}
 	if pitch = s.voice(); m.Baby() {
 		pitch += 0.5
+		if _, ok := m.Nature.(*deadVillager); ok {
+			pitch += 0.5
+		}
 	}
 	if m.kind.sound != nil {
 		name, volume, lift := m.kind.sound(m, sound)

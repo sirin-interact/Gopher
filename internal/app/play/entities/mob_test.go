@@ -95,7 +95,7 @@ func TestMobsStrollWhilePlayersAreClose(t *testing.T) {
 	}
 	way := map[entity.ID]float64{}
 	last := map[entity.ID]geom.Vec3{}
-	watch := func(ticks int) (total float64) {
+	watch := func(ticks int) {
 		clear(way)
 		for range ticks {
 			b.pass(1)
@@ -115,14 +115,13 @@ func TestMobsStrollWhilePlayersAreClose(t *testing.T) {
 				}
 			}
 		}
-		for _, w := range way {
-			total += w
-		}
-		return total
 	}
 	watch(300)
-	if d := watch(400); d > 0.5 {
-		t.Errorf("with nobody around the mobs walked %.1f blocks: %v", d, way)
+	watch(400)
+	for e := range b.level.Ents.(*entity.Index).All() {
+		if m, ok := e.Logic.(*Mob); ok && way[e.ID] > 0.5 != m.kind.roves {
+			t.Errorf("with nobody around the %s walked %.1f blocks", b.data.Entities[e.Type].Key, way[e.ID])
+		}
 	}
 	b.join("Anna", 9, 64, 9)
 	watch(1500)
@@ -208,6 +207,19 @@ func TestBabiesFollow(t *testing.T) {
 	lamb, _ := b.put("sheep", 0.5, 64, 0.5)
 	b.SetGrowth(lamb, -childhood)
 	b.until("the lamb is with its mother", 300, func() bool { return flat(mother, lamb) < 3.2 })
+}
+
+func TestBabiesThatGoTheirOwnWay(t *testing.T) {
+	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
+		for name, want := range map[string]bool{"villager": false, "turtle": false, "cow": true} {
+			mother, m := b.put(name, 6.5, 64, 0.5)
+			child, young := b.put(name, 0.5, 64, 0.5)
+			m.Still = true
+			b.SetGrowth(child, -childhood)
+			b.pass(100)
+			equal(t, name+" follows its mother", young.mind.parent == mother.ID, want)
+		}
+	})
 }
 
 // testLoot gives one stone for every table.

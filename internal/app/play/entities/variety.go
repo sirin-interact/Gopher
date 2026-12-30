@@ -139,12 +139,6 @@ func (s *Entities) vary(e *entity.Entity, m *Mob, l *tick.Level, biome registry.
 		}
 		put("Variant", x[0]|x[1]<<8|x[2]<<16|x[3]<<24)
 	}
-	if class == "ZombieVillager" {
-		var x Villager
-		x.settleIn(s, biome)
-		trades := s.data.Reg[professions]
-		put("VillagerData", job.write(s, [3]int32{int32(x.Type), s.rand.Int32N(int32(len(trades.Keys))), 1}))
-	}
 	if name := carry[class]; name != "" {
 		m.Gear[MainHand] = s.one(name)
 	}

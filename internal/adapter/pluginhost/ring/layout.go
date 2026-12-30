@@ -59,7 +59,10 @@ const (
 	SectionMix   = 0x9e3779b1
 	SectionShift = 20
 
-	OffData = 0x6000
+	OffLatencies = OffSections + Sections*4
+	LatencySlots = 4096
+
+	OffData = OffLatencies + LatencySlots*8
 
 	// CallFlag marks a call instead of an event in the status block.
 	CallFlag = 1 << 16
@@ -172,6 +175,22 @@ func (r *Region) SetWanted(kind uint16, on bool) {
 // Touch counts a change of a section and returns the new value of its counter.
 func (r *Region) Touch(slot uint32) uint32 {
 	return at[atomic.Uint32](r, OffSections+uintptr(slot%Sections)*4).Add(1)
+}
+
+// PublishLatency replaces the id and measurement atomically. On a collision
+// the host reads through the normal port until a new measurement arrives.
+func (r *Region) PublishLatency(id, millis int32) {
+	if id <= 0 {
+		return
+	}
+	row := at[atomic.Uint64](r, OffLatencies+uintptr(id%LatencySlots)*8)
+	if millis < 0 {
+		if value := row.Load(); int32(value>>32) == id {
+			row.CompareAndSwap(value, 0)
+		}
+		return
+	}
+	row.Store(uint64(id)<<32 | uint64(millis))
 }
 
 // SectionSlot maps a section to its counter. Neighbours within 16 sections never share one.

@@ -21,13 +21,17 @@ var frostPause = [...]int32{peaceful: 70, easy: 70, normal: 30, hard: 20}
 func frostbite(zombie *species) *species {
 	k := zombie.like("frostbite")
 	k.light, k.spawns, k.costs[path.Snow] = true, strayCold, 0
-	k.goals = []goal{frostThrowsAt(2, 1), fights(3, 1, func(t *thought) bool { return !frostThrows(t) }), stroll(7, 1), watches(8, 8), glances(8)}
+	k.goals = []goal{frostThrowsAt(2, 1), fights(3, 1, func(t *thought) bool { return !frostThrows(t) }), battersAtOnce(1), stroll(7, 1), watches(8, 8), glances(8)}
+	k.likes = frostLikes
 	k.hit = func(s *Entities, e *entity.Entity, m *Mob, victim *entity.Entity) {
 		kindles(s, e, m, victim)
 		s.undeadHurts(e, victim, "minecraft:freezing", frostChill)
 	}
 	k.born = func(s *Entities, e *entity.Entity, m *Mob, b *birth) {
-		if undeadRises(s, e, m, b); s.rand.Float64() < frostThrowers {
+		if s.rand.Float64() < babyZombies {
+			s.SetGrowth(e, forever)
+		}
+		if zombieGains(s, e, m, b); s.rand.Float64() < frostThrowers {
 			m.Gear[MainHand] = s.one(iceBallItem)
 		}
 	}

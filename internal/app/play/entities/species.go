@@ -1,6 +1,7 @@
 package entities
 
 import (
+	"math"
 	"slices"
 
 	"github.com/sirin-interact/gopher/internal/app/play/container"
@@ -68,7 +69,7 @@ func newKinds() map[string]*species {
 	pig := animal("pig", 1.25, 1.2, 1.1, "minecraft:pig_food")
 	pig.loud = 1
 
-	zombie := monster("zombie", []goal{strikesBack(1, true), huntsPlayers(2, nil), hunts(3, "AbstractVillager", fierce)}, []goal{fights(3, 1, nil), stroll(7, 1)})
+	zombie := monster("zombie", []goal{strikesBack(1, true), huntsPlayers(2, nil), remembers(hunts(3, "AbstractVillager", fierce))}, []goal{fights(3, 1, nil), stroll(7, 1)})
 	zombie.gills, zombie.burns, zombie.hit, zombie.hurry = true, true, kindles, babySpeed
 
 	skeleton := monster("skeleton", []goal{strikesBack(1, false), huntsPlayers(2, nil)}, []goal{
@@ -97,10 +98,10 @@ func newKinds() map[string]*species {
 	})
 	enderman.act = flickers
 	enderman.costs[path.Water] = -1
-	enderman.nature = func() nature { return &Enderman{} }
+	enderman.nature = func() nature { return &Enderman{Fury: Fury{Until: calm}} }
 
 	villager := &species{
-		goals: []goal{staysAfloat(0), trades(1), shuns(1, "Zombie", 8, 0.5, 0.6), panics(1, 0.75), followsParent(4, 0.6), stroll(5, 0.5), watches(6, 8), glances(7)},
+		goals: []goal{staysAfloat(0), trades(1), shuns(1, "Zombie", 8, 0.5, 0.6), panics(1, 0.75), stroll(5, 0.5), watches(6, 8), glances(7)},
 		costs: path.Plain, voice: "villager", loud: 1, calls: 80, act: works, nature: func() nature {
 			return &Villager{restock: -restockPause, Trader: container.Trader{Level: 1, Villager: true}}
 		},
@@ -143,6 +144,7 @@ func (s *Entities) readKinds() {
 
 // look takes down what beings have to know about a level in this tick.
 func (s *Entities) look(r *room) {
+	r.findStill()
 	r.difficulty, r.cramming = s.env.Rules.Difficulty(r.Level), s.env.Rules.Rule(r.Level, "minecraft:max_entity_cramming")
 	r.darkness, r.raining, r.moon = 0, false, 1
 	if s.env.Sky != nil {
@@ -154,6 +156,10 @@ func (s *Entities) look(r *room) {
 		if p.Mode != Spectator && !p.Dead() {
 			r.humans = append(r.humans, human{p.Body.Pos, i})
 		}
+	}
+	r.border = border{math.Inf(-1), math.Inf(-1), math.Inf(1), math.Inf(1)}
+	if s.env.Edges != nil {
+		r.border.west, r.border.north, r.border.east, r.border.south = s.env.Edges(r.Level)
 	}
 }
 

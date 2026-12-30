@@ -19,12 +19,15 @@ type hooks struct {
 	spawns func(w *worker, d dice, at geom.BlockPos) bool // in place of the rule of its class
 	moves  func(t *thought, g gait) bool                  // in place of stride; the drift is in t.drift
 	airs   func(t *thought) bool                          // true when it has breathed in its own way
+	falls  func(t *thought)                               // after a fall
 	spares func(t *thought, o *entity.Entity) bool        // whom it never hunts
 	stays  func(m *Mob) bool
-	tolls  func(m *Mob) *path.Costs // in place of costs, for those that take other ways at times
+	keeps  func(m *Mob, at geom.Vec3) bool // whether it is at home at a place, it goes nowhere else by itself
+	tolls  func(m *Mob) *path.Costs        // in place of costs, for those that take other ways at times
 
 	// On the tick goroutine.
 	born    func(s *Entities, e *entity.Entity, m *Mob, b *birth)
+	lands   func(s *Entities, e *entity.Entity, m *Mob) // what has to wait until a new one is in a level
 	uses    func(s *Entities, c *click) (done, swings bool)
 	shears  func(s *Entities, e *entity.Entity, m *Mob, by *Shears) bool // asks Listener.Shearing itself
 	begets  func(s *Entities, a, b *entity.Entity) registry.ID           // type of their child, None for no child
@@ -36,8 +39,8 @@ type hooks struct {
 	dodges  func(s *Entities, e *entity.Entity, m *Mob, shot *entity.Entity, x *Projectile) bool // true: it is not hit, and the shot flies on
 	blow    func(s *Entities, e *entity.Entity, m *Mob, victim *entity.Entity) float32           // damage of a hit
 
-	darts func(s *Entities, m *Mob) (arrow item.Stack, fire int32) // what it shoots with a bow, nil: plain arrows
-	pays  func(s *Entities, m *Mob) int32                          // experience, also of babies; nil or usually: as others of its age
+	darts func(s *Entities, m *Mob, arrow item.Stack) (item.Stack, int32) // what it makes of an arrow for its bow, and how long that burns
+	pays  func(s *Entities, m *Mob) int32                                 // experience, also of babies; nil or usually: as others of its age
 
 	wears func(m *Mob, slot uint8) bool  // what a dispenser may put on it
 	mild  func(m *Mob) bool              // others do not run from it now
@@ -49,6 +52,7 @@ type hooks struct {
 	roams  medium
 	cruise float64   // blocks per tick at a pace of 1, for each point of its speed, of those that roam freely
 	cube   *cube     // nil for all but cubes that are no slimes
+	drifts bool      // currents carry it although it roams freely
 	hurry  float64   // how much faster its babies are, as a share
 	rides  *riding   // nil: nobody rides it by hand
 	dreads key.Key   // tag of the damage it runs from, "" for the usual one
@@ -59,12 +63,20 @@ type hooks struct {
 	shade  uint8     // slot of the gear that keeps the sun off, 0 for the head
 	flock  int32     // most of them that appear at once, 0 for the usual
 	gentle bool      // appears in peaceful worlds, too
+	roves  bool      // strolls however far away all players are
+	wilful bool      // goes its own way, too, while a mob steers it
 	lurks  bool      // never appears by itself
 	loner  bool      // takes no seat in boats and carts
 	shuns  bool      // takes no seat in carts
 	eludes bool      // nobody pushes it, and it pushes nobody
 	keen   bool      // sees invisible players like others
+	clings bool      // never vanishes once a player has touched it
+	exempt bool      // fills no limit while stays holds, unlike most
+	mute   bool      // makes no sound when it is fed
+	even   bool      // eats at a steady pitch
+	shrill bool      // small ones eat at a higher pitch
 	fooled key.Key   // a head whose wearers it notices only from half as far
+	likes  key.Key   // tag of the weapons that it picks up in place of all others
 }
 
 // birth is what a new being may depend on.
@@ -73,7 +85,10 @@ type birth struct {
 	biome registry.ID
 	hard  float32 // from 0 to 1
 	why   Reason
+	lot   float64 // from 0 to 1, the same for all that appear together, or alone
 }
+
+const alone = -1
 
 // click is a player who uses its hand on a being.
 type click struct {
@@ -337,15 +352,22 @@ func walksOn(e *entity.Entity) (snow, lava bool) {
 	return false, false
 }
 
-// munches is the sound of a being that is fed.
+// munches is the sound of a being that is fed. Most of them make none.
 func (s *Entities) munches(e *entity.Entity, m *Mob) {
-	if m.kind.sound != nil {
-		if name, volume, lift := m.kind.sound(m, "eat"); s.data.ID(sounds, name) != registry.None {
-			s.play(e, name, volume, s.voice()*lift, true)
-			return
-		}
+	if m.kind.sound == nil || m.kind.mute {
+		return
 	}
-	s.play(e, "minecraft:entity.generic.eat", 1, s.voice(), true)
+	name, volume, pitch := m.kind.sound(m, "eat")
+	if s.data.ID(sounds, name) == registry.None {
+		return
+	}
+	if !m.kind.even {
+		pitch += s.voice() - 1
+	}
+	if m.kind.shrill && m.Baby() {
+		pitch += 0.5
+	}
+	s.play(e, name, volume, pitch, true)
 }
 
 // litter makes a share of the beings that appear babies.

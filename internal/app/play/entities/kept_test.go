@@ -102,7 +102,7 @@ func TestDescribe(t *testing.T) {
 		}
 	}
 	has(cow, `{Air:300s,Fire:0s,HurtTime:0s,DeathTime:0s,Age:0,InLove:0,AbsorptionAmount:0f,PersistenceRequired:0b,NoAI:0b,Invulnerable:0b,PortalCooldown:0}`)
-	has(zombie, `{Air:300s,IsBaby:0b,CanPickUpLoot:0b,LeftHanded:0b}`)
+	has(zombie, `{Air:300s,CanBreakDoors:0b,IsBaby:0b,CanPickUpLoot:0b,LeftHanded:0b}`)
 	has(thing, `{Air:300s,Invulnerable:0b,Fire:0s}`)
 	b.Hurt(cow, b.Damage("minecraft:magic"), 1)
 	has(cow, `{HurtTime:10s}`)

@@ -17,6 +17,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
@@ -259,7 +260,7 @@ func TestFarmOfEveryVersion(t *testing.T) {
 		for name, sounds := range map[string][]string{
 			"rabbit": nil, "goat": {"eat", "milk", "long_jump", "prepare_ram", "ram_impact"},
 			"armadillo":  {"eat", "roll", "land", "peek", "unroll_start", "unroll_finish", "scute_drop", "brush", "hurt_reduced"},
-			"polar_bear": {"warning", "ambient_baby"}, "mooshroom": {"eat"},
+			"polar_bear": {"warning", "ambient_baby"}, "mooshroom": nil,
 			"panda":   {"eat", "bite", "pre_sneeze", "sneeze", "cant_breed", "aggressive_ambient", "worried_ambient"},
 			"sniffer": {"eat", "scenting", "sniffing", "searching", "digging_stop", "happy", "drop_seed"},
 		} {
@@ -297,7 +298,7 @@ func TestFarmOfEveryVersion(t *testing.T) {
 func TestFarmBabies(t *testing.T) {
 	farmLab(t, func(t *testing.T, b *lab) {
 		const births = 5000
-		for _, name := range []string{"goat", "armadillo", "mooshroom"} {
+		for _, name := range []string{"goat", "armadillo", "mooshroom", "cow", "sheep", "chicken", "wolf"} {
 			for why, share := range map[Reason]float64{Naturally: 0.05, Summoned: 0} {
 				babies := 0
 				for range births {
@@ -307,6 +308,121 @@ func TestFarmBabies(t *testing.T) {
 					}
 				}
 				farmShare(t, fmt.Sprint("babies of ", name, " ", why), babies, births, share)
+			}
+		}
+	})
+}
+
+// TestFarmVoices checks which sounds have the same pitch every time, and that clients make the quiet ones quiet by themselves.
+func TestFarmVoices(t *testing.T) {
+	farmLab(t, func(t *testing.T, b *lab) {
+		type act func(s *Entities, e *entity.Entity, m *Mob, d *deed)
+		cries := func(sound string) act {
+			return func(s *Entities, e *entity.Entity, _ *Mob, _ *deed) { s.call(e, sound) }
+		}
+		for _, c := range []struct {
+			kind, sound string
+			do          act
+			n           int
+			old, young  float32 // pitch, or 0 for one that changes
+		}{
+			{"goat", "prepare_ram", goatWarns, 0, 0, 0},
+			{"armadillo", "roll", armadilloTurns, int(armadilloRolling), 0, 0},
+			{"armadillo", "land", armadilloTurns, int(armadilloScared), 1, 1},
+			{"armadillo", "unroll_start", armadilloTurns, int(armadilloUnrolling), 1, 1},
+			{"armadillo", "unroll_finish", armadilloTurns, int(armadilloIdle), 0, 0},
+			{"panda", "pre_sneeze", pandaTickled, 0, 1, 1},
+			{"panda", "sneeze", pandaBlasts, 0, 1, 1},
+			{"panda", "cant_breed", pandaRefuses, 0, 1, 1},
+			{"panda", "bite", func(s *Entities, e *entity.Entity, m *Mob, _ *deed) { pandaStops(s, e, m, nil) }, 0, 1, 1},
+			{"panda", "hurt", cries("hurt"), 0, 0, 0},
+			{"panda", "death", cries("death"), 0, 0, 0},
+			{"rabbit", "ambient", cries("ambient"), 0, 0, 0},
+			{"rabbit", "hurt", cries("hurt"), 0, 0, 0},
+			{"rabbit", "death", cries("death"), 0, 0, 0},
+			{"sniffer", "scenting", snifferTurns, int(snifferScents), 1, 1.3},
+			{"sniffer", "sniffing", snifferTurns, int(snifferSniffs), 1, 1},
+			{"sniffer", "digging_stop", snifferTurns, int(snifferRises), 1, 1},
+			{"sniffer", "happy", snifferTurns, int(snifferHappy), 1, 1},
+			{"sniffer", "drop_seed", snifferFinds, 0, 1, 1},
+		} {
+			for growth, pitch := range map[int32]float32{0: c.old, -childhood: c.young} {
+				e, m := b.put(c.kind, 0.5, 64, 0.5)
+				b.SetGrowth(e, growth)
+				low, high := float32(9), float32(0)
+				for range 20 {
+					b.audience.near = nil
+					c.do(b.Entities, e, m, &deed{n: float32(c.n)})
+					x, ok := last[*out.Sound](b.audience.near)
+					if !ok || x.Name != key.Key("minecraft:entity."+c.kind+"."+c.sound) || x.Volume != 1 {
+						t.Fatalf("%s of a %s: %+v", c.sound, c.kind, x)
+					}
+					low, high = min(low, x.Pitch), max(high, x.Pitch)
+				}
+				usual := float32(1)
+				if growth != 0 {
+					usual = 1.5
+				}
+				if pitch > 0 && (low != pitch || high != pitch) || pitch == 0 && (low < usual-0.21 || high > usual+0.21 || low == high) {
+					t.Errorf("%s of a %s with a growth of %d has pitches from %.2f to %.2f", c.sound, c.kind, growth, low, high)
+				}
+				b.exit(e, entity.Discarded)
+			}
+		}
+	})
+}
+
+// TestFarmRoams leaves animals alone. Those with a brain go on walking about, and before 26.3 also those that never vanish.
+func TestFarmRoams(t *testing.T) {
+	farmLab(t, func(t *testing.T, b *lab) {
+		for _, c := range []struct {
+			kind         string
+			stays, roams bool
+		}{
+			{"goat", false, true}, {"armadillo", false, true}, {"sniffer", false, true}, {"cow", false, false}, {"rabbit", false, false},
+			{"polar_bear", false, false}, {"cow", true, b.data.Version.Data < staysRest}, {"goat", true, true},
+		} {
+			e, m := b.put(c.kind, 0.5, 64, 0.5)
+			m.Stays = c.stays
+			switch x := m.Nature.(type) {
+			case *Goat:
+				x.ready, x.leaps, x.rams = true, farmNever, farmNever
+			case *Sniffer:
+				x.wait = farmNever
+			}
+			m.mind.idle = 100
+			at, went := e.Body.Pos, false
+			for range 3000 {
+				b.pass(1)
+				went = went || math.Hypot(e.Body.Pos.X-at.X, e.Body.Pos.Z-at.Z) > 1
+			}
+			equal(t, fmt.Sprintf("a %s walks about without players, persistent: %v", c.kind, c.stays), went, c.roams)
+			b.exit(e, entity.Discarded)
+		}
+	})
+}
+
+// TestFarmMeals feeds babies, which grow in steps of whole seconds.
+func TestFarmMeals(t *testing.T) {
+	farmLab(t, func(t *testing.T, b *lab) {
+		p, _ := b.join("Anna", 0.5, 64, 0.5)
+		for kind, food := range map[string]string{"cow": "wheat", "axolotl": "tropical_fish_bucket", "dolphin": "cod", "nautilus": "pufferfish", "tadpole": "slime_ball"} {
+			for growth, want := range map[int32]int32{-24000: -21600, -1999: -1819, -400: -360, -399: -379, -200: -180, -199: -199, -1: -1} {
+				e, m := b.put(kind, 1.5, 64, 0.5)
+				b.SetGrowth(e, growth)
+				x, _ := m.Nature.(*Tadpole)
+				if x != nil {
+					x.Age = tadpoleGrown + growth
+				}
+				b.hold(p, food, 1)
+				equal(t, "eats", b.Interact(p, e, Touch{}), true)
+				got := m.Growth
+				if x != nil {
+					got = x.Age - tadpoleGrown
+				}
+				equal(t, fmt.Sprintf("growth of a %s after a meal at %d", kind, growth), got, want)
+				equal(t, "it is eaten", p.Inventory.Get(p.Held).Item == b.stack(food, 1).Item, false)
+				b.exit(e, entity.Discarded)
 			}
 		}
 	})
@@ -353,6 +469,15 @@ func TestMooshroomShears(t *testing.T) {
 type farmRefuses struct{ Quiet }
 
 func (farmRefuses) Shearing(*entity.Entity, *Shears) bool { return false }
+func (farmRefuses) Hurting(*entity.Entity, *Hit) bool     { return false }
+
+// farmAllows also lets hits through that would do nothing.
+type farmAllows struct{ Quiet }
+
+func (farmAllows) Hurting(_ *entity.Entity, h *Hit) bool {
+	h.Refused = false
+	return true
+}
 
 type farmRemoves struct {
 	Quiet
@@ -415,6 +540,12 @@ func TestMooshroomStews(t *testing.T) {
 		b.SetGrowth(e, -childhood)
 		b.hold(p, "bowl", 1)
 		equal(t, "a baby fills bowls", b.Interact(p, e, Touch{}), false)
+		b.SetMode(p, Survival)
+		old := b.data.ID(itemTypes, "minecraft:golden_dandelion") == registry.None
+		b.hold(p, "poppy", 1)
+		equal(t, "a baby eats flowers", b.Interact(p, e, Touch{}), old)
+		stew, _ := e.Extra.List(savedStew)
+		equal(t, "a baby keeps its stew", stew.Len() > 0, old)
 	})
 }
 
@@ -626,10 +757,10 @@ func TestRabbitSnowAndFalls(t *testing.T) {
 				t.Fatalf("it sinks to %.2f", e.Body.Pos.Y)
 			}
 		}
-		for high, hurts := range map[float64]bool{5.4: false, 7.4: true} {
+		for high, left := range map[float64]float32{3.9: 3, 5.9: 1, 6.1: 0} {
 			_, m := b.put("rabbit", -20.5, 64+high, 0.5)
 			b.pass(60)
-			equal(t, "a fall hurts", m.Health < 3, hurts)
+			equal(t, fmt.Sprintf("health after a fall of %.1f blocks", high), m.Health, left)
 		}
 	})
 }
@@ -673,6 +804,16 @@ func TestRabbitKiller(t *testing.T) {
 		b.until("the player is hurt", 600, func() bool { return p.Health < 20 })
 		equal(t, "health", p.Health, float32(12))
 		equal(t, "sound", b.farmHeard("minecraft:entity.rabbit.attack"), 1)
+		white, _ := b.put("rabbit", 20.5, 64, 0.5)
+		for o, source := range map[*entity.Entity]uint8{e: sourceHostile, white: sourceNeutral} {
+			b.audience.near = nil
+			b.call(o, "hurt")
+			rabbitJumps(b.Entities, o, nil, nil)
+			for _, sound := range b.audience.near {
+				x := sound.(*out.Sound)
+				equal(t, "source and volume of "+string(x.Name), [2]any{x.Source, x.Volume}, [2]any{source, float32(1)})
+			}
+		}
 		saved := b.again(e)
 		coat, _ := saved.Int32(rabbitCoat)
 		equal(t, "saved coat", coat, rabbitKiller)
@@ -792,6 +933,27 @@ func TestGoatLeapsOntoLedges(t *testing.T) {
 	})
 }
 
+func TestGoatDoesNotLeapOffHoney(t *testing.T) {
+	farmLab(t, func(t *testing.T, b *lab) {
+		b.join("Anna", 20.5, 64, 0.5)
+		b.blocks.Fill(3, 64, -20, 8, 68, 20, "stone")
+		e, m, g := b.farmGoat(0.5, 64, 0.5, 0, farmNever)
+		m.kind = m.kind.like(m.kind.voice)
+		m.kind.goals = []goal{goatLeaps(4)}
+		b.blocks.Fill(-20, 63, -20, 20, 63, 20, "honey_block")
+		for range 3000 {
+			g.leaps = 0
+			if b.pass(1); g.phase != goatIdle {
+				t.Fatal("it leaps off honey")
+			}
+		}
+		equal(t, "it stands on honey", e.Body.OnGround, true)
+		b.blocks.Fill(-20, 63, -20, 20, 63, 20, "grass_block")
+		b.Move(e, Place{Level: b.level, Pos: geom.Vec3{X: 0.5, Y: 64, Z: 0.5}})
+		b.until("it leaps off grass", 3000, func() bool { g.leaps = 0; return g.phase == goatCrouches })
+	})
+}
+
 func TestGoatStaysAboveDeepDrops(t *testing.T) {
 	farmLab(t, func(t *testing.T, b *lab) {
 		b.join("Anna", 20.5, 64, 0.5)
@@ -829,10 +991,10 @@ func TestGoatRams(t *testing.T) {
 			cow, m := b.put("cow", 6.5, 64, 0.5)
 			m.Dull = true
 			e, x, g := b.farmGoat(0.5, 64, 0.5, farmNever, 0)
-			least, most, hurt := 8.0, 10.0, float32(goatHurt)
+			least, most, hurt := 13.0, 14.5, float32(goatHurt)
 			if young {
 				b.SetGrowth(e, -childhood)
-				least, most, hurt = 3.5, 5.5, goatHurtYoung
+				least, most, hurt = 5.0, 7.0, goatHurtYoung
 			}
 			p, _ := b.join("Anna", -20.5, 64, 0.5)
 			at := cow.Body.Pos
@@ -849,6 +1011,43 @@ func TestGoatRams(t *testing.T) {
 				b.exit(o, entity.Discarded)
 			}
 			b.Leave(p)
+		}
+	})
+}
+
+// TestGoatRamsStands has goats run into armor stands, which fly away and do not break.
+func TestGoatRamsStands(t *testing.T) {
+	farmLab(t, func(t *testing.T, b *lab) {
+		b.join("Anna", 0.5, 64, 30.5)
+		stand, x := b.stand(t, geom.Vec3{X: 7.5, Y: 64, Z: 0.5})
+		_, _, g := b.farmGoat(0.5, 64, 0.5, farmNever, 0)
+		b.until("it hits the stand", 200, func() bool { return stand.Body.Pos.X > 8 })
+		g.rams = farmNever
+		b.pass(80)
+		if far := stand.Body.Pos.X - 7.5; far < 12.5 || far > 13.1 {
+			t.Errorf("the stand flew %.1f blocks far", far)
+		}
+		equal(t, "health of the stand", x.Health, float32(20))
+		b.exit(stand, entity.Discarded)
+		goat, m, _ := b.farmGoat(20.5, 64, 0.5, farmNever, farmNever)
+		m.Still = true
+		hidden := []any{"Invisible", int8(1)}
+		for what, c := range map[string]struct {
+			more   []any
+			griefs bool
+			judge  Listener
+			flies  bool
+		}{
+			"plain": {nil, true, Quiet{}, true}, "small": {[]any{"Small", int8(1)}, true, Quiet{}, true}, "without griefing": {nil, false, Quiet{}, false},
+			"invulnerable": {[]any{"Invulnerable", int8(1)}, true, Quiet{}, false}, "marker": {[]any{"Marker", int8(1)}, true, Quiet{}, false},
+			"hidden": {hidden, true, Quiet{}, false}, "hidden and allowed": {hidden, true, farmAllows{}, true}, "refused": {nil, true, farmRefuses{}, false},
+		} {
+			b.rules.off["minecraft:mob_griefing"], b.env.Listener = !c.griefs, c.judge
+			stand, _ := b.stand(t, geom.Vec3{X: 7.5, Y: 64, Z: 0.5}, c.more...)
+			goatButts(b.Entities, goat, m, &deed{other: stand.ID, at: geom.Vec3{X: 1}})
+			b.pass(3)
+			equal(t, "a stand flies, "+what, stand.Body.Pos.X > 7.5, c.flies)
+			b.exit(stand, entity.Discarded)
 		}
 	})
 }
@@ -936,12 +1135,76 @@ func TestGoatVictimsBearIt(t *testing.T) {
 		for name, bears := range map[string]bool{"polar_bear": true, "hoglin": false} {
 			e, m := b.put(name, 1.5, 64, 0.5)
 			goatButts(b.Entities, goat, x, &deed{other: e.ID, at: geom.Vec3{X: 1}})
-			equal(t, name+" bears it", m.mind.noted == m.blamedAt, bears)
+			equal(t, name+" bears it", m.attacker == 0, bears)
 			b.pass(6)
 			equal(t, "whom a "+name+" and a bear hunt", [2]bool{m.mind.target == goat.ID && bears, y.mind.target == goat.ID}, [2]bool{})
 			b.exit(e, entity.Discarded)
 		}
 		b.exit(friend, entity.Discarded)
+		johnny, y := b.put("vindicator", -8.5, 64, 4.5)
+		y.Nature.(*Vindicator).Johnny = true
+		goatButts(b.Entities, goat, x, &deed{other: johnny.ID, at: geom.Vec3{X: 1}})
+		b.until("Johnny hunts the goat", 100, func() bool { return y.mind.target == goat.ID })
+	})
+}
+
+// TestNobodyAvengesARam hurts those whom others defend.
+func TestNobodyAvengesARam(t *testing.T) {
+	farmLab(t, func(t *testing.T, b *lab) {
+		p, _ := b.join("Anna", 0.5, 64, 0.5)
+		for _, c := range []struct {
+			name string
+			put  func() (victim, friend *entity.Entity)
+		}{
+			{"a trader with a llama", func() (*entity.Entity, *entity.Entity) {
+				trader, x := b.put("wandering_trader", 5.5, 64, 0.5)
+				x.Still = true
+				llama, _ := b.put("trader_llama", 6.5, 64, 2.5)
+				b.Lead(llama, trader)
+				return trader, llama
+			}},
+			{"a player with a wolf", func() (*entity.Entity, *entity.Entity) {
+				wolf, _, _ := b.own(p, "wolf", 0.5, -2.5)
+				return p.Entity, wolf
+			}},
+			{"a bee", func() (*entity.Entity, *entity.Entity) {
+				bee, _ := b.put("bee", 5.5, 64, 0.5)
+				friend, _ := b.put("bee", 5.5, 64, 2.5)
+				return bee, friend
+			}},
+			{"a wolf", func() (*entity.Entity, *entity.Entity) {
+				wolf, _ := b.put("wolf", 5.5, 64, 0.5)
+				friend, _ := b.put("wolf", 5.5, 64, 2.5)
+				return wolf, friend
+			}},
+		} {
+			for _, kind := range [...]key.Key{goatButt, mobAttack} {
+				angry := kind == mobAttack
+				victim, friend := c.put()
+				goat, m := b.put("goat", 2.5, 64, 0.5)
+				m.Still = true
+				b.pass(2 * hurtPause)
+				b.Hurt(victim, Source{Type: b.Damage(kind).Type, By: goat}, 1)
+				equal(t, c.name+" blames it for "+string(kind), LivingOf(victim).Attacker() == goat.ID, angry)
+				hunts := false
+				for n := 0; n < 60 && !hunts; n++ {
+					b.pass(1)
+					x := beeOf(friend)
+					hunts = TargetOf(friend) == goat.ID || x != nil && x.foe == goat.ID
+				}
+				equal(t, "a friend of "+c.name+" hunts it for "+string(kind), hunts, angry)
+				b.exit(friend, entity.Discarded)
+				b.exit(goat, entity.Discarded)
+				if victim != p.Entity {
+					b.exit(victim, entity.Discarded)
+				}
+				b.pass(blameTicks + 1)
+			}
+		}
+		goat, m := b.put("goat", 2.5, 64, 0.5)
+		b.Hurt(goat, Source{Type: b.Damage(goatButt).Type, By: p.Entity}, 1)
+		equal(t, "whom a goat blames", m.Attacker(), 0)
+		equal(t, "a player gets the credit", m.ByPlayer(goat), true)
 	})
 }
 
@@ -1033,8 +1296,8 @@ func TestArmadilloFears(t *testing.T) {
 		b.pass(300)
 		equal(t, "it stays", e.Body.Pos, at)
 		equal(t, "it looks out", b.farmShown("ARMADILLO_PEEK") > 0, true)
-		for _, sound := range []key.Key{"roll", "land", "peek"} {
-			equal(t, "sound "+string(sound), b.farmHeard("minecraft:entity.armadillo."+sound) > 0, true)
+		for sound, heard := range map[key.Key]bool{"roll": true, "land": true, "peek": false} {
+			equal(t, "sound "+string(sound), b.farmHeard("minecraft:entity.armadillo."+sound) > 0, heard)
 		}
 		b.again(e)
 		run(false)
@@ -1063,6 +1326,12 @@ func TestArmadilloShell(t *testing.T) {
 		b.farmHit(p, e, 7)
 		equal(t, "damage of 7", was-m.Health, float32(3))
 		equal(t, "sound", b.farmHeard("minecraft:entity.armadillo.hurt_reduced"), 1)
+		for _, why := range []key.Key{"minecraft:out_of_world", Killed} {
+			b.pass(20)
+			b.SetHealth(e, 12)
+			b.Hurt(e, b.Damage(why), 7)
+			equal(t, "damage of 7 by "+string(why), 12-m.Health, float32(3))
+		}
 		b.pass(20)
 		b.Hurt(e, b.Damage(Killed), 1000)
 		equal(t, "killed", m.Dead(), true)
@@ -1205,6 +1474,35 @@ func TestArmadilloScutes(t *testing.T) {
 	})
 }
 
+func TestDispensersBrushArmadillos(t *testing.T) {
+	farmLab(t, func(t *testing.T, b *lab) {
+		brush := b.stack("brush", 1)
+		equal(t, "a dispenser knows what to do", slices.Equal(b.data.Dispense[brush.Item].Kinds, []string{"brush_armadillo"}), true)
+		uses := func(st item.Stack) (left item.Stack, ok bool) {
+			return b.Dispense("brush_armadillo", Dispenser{Level: b.level, At: geom.BlockPos{Y: 64}, Way: geom.South, Item: st})
+		}
+		b.put("cow", 0.5, 64, 1.5)
+		e, m := b.put("armadillo", 0.5, 64, 1.5)
+		b.SetGrowth(e, -childhood)
+		left, ok := uses(brush)
+		equal(t, "brushes a baby and a cow", [2]any{ok, left}, [2]any{false, brush})
+		b.SetGrowth(e, 0)
+		for n, state := range []armadilloState{armadilloIdle, armadilloScared} {
+			m.Nature.(*Armadillo).State = state
+			left, ok = uses(brush)
+			equal(t, "wear of the brush", [2]any{ok, b.env.Items.Damage(left)}, [2]any{true, int32(armadilloBrush)})
+			equal(t, "scutes", b.dropped()["minecraft:armadillo_scute"], int32(n+1))
+		}
+		equal(t, "sounds", b.farmHeard("minecraft:entity.armadillo.brush"), 2)
+		sound, _ := last[*out.Sound](b.audience.near)
+		equal(t, "volume and pitch", [2]float32{sound.Volume, sound.Pitch}, [2]float32{1, 1})
+		for damage, stays := range map[int32]bool{47: true, 48: false} {
+			left, ok = uses(b.env.Items.WithDamage(brush, damage))
+			equal(t, fmt.Sprint("a brush with a damage of ", damage, " lasts"), [2]bool{ok, left.Count > 0}, [2]bool{true, stays})
+		}
+	})
+}
+
 func TestArmadilloAndSpiders(t *testing.T) {
 	farmLab(t, func(t *testing.T, b *lab) {
 		b.join("Anna", 40.5, 64, 0.5)
@@ -1243,34 +1541,90 @@ func TestSnifferDigs(t *testing.T) {
 		}
 		slot := b.Types.Of(e.Type, "Sniffer", "DATA_STATE")
 		states := []any{e.Meta[slot]}
-		b.until("it is happy and done", 2000, func() bool {
-			if now := e.Meta[slot]; now != states[len(states)-1] {
+		b.until("it is happy and done", 20000, func() bool {
+			if now := e.Meta[slot]; now != states[len(states)-1] && now != any(uint8(snifferScents)) {
 				states = append(states, now)
 			}
 			return len(states) > 2 && states[len(states)-1] == any(uint8(snifferIdles))
 		})
-		want := []snifferState{snifferIdles, snifferScents, snifferSniffs, snifferLooksFor, snifferDigs, snifferRises, snifferHappy, snifferIdles}
+		want := []snifferState{snifferIdles, snifferSniffs, snifferLooksFor, snifferDigs, snifferRises, snifferHappy, snifferIdles}
 		equal(t, "states", len(states), len(want))
 		for i := range want {
 			equal(t, "state", states[i], any(uint8(want[i])))
 		}
 		equal(t, "finds", found(), int32(1))
 		equal(t, "sound of digging", b.farmShown("SNIFFER_DIGGING_SOUND"), 1)
-		for _, sound := range []key.Key{"scenting", "sniffing", "searching", "drop_seed", "digging_stop", "happy"} {
-			equal(t, "sound "+string(sound), b.farmHeard("minecraft:entity.sniffer."+sound), 1)
+		for sound, times := range map[key.Key]int{"sniffing": 1, "searching": 0, "drop_seed": 1, "digging_stop": 1, "happy": 1} {
+			equal(t, "sound "+string(sound), b.farmHeard("minecraft:entity.sniffer."+sound), times)
 		}
 		saved := b.again(e)
 		cooldown, _ := farmMemory(saved, snifferCooldown).Int64("ttl")
 		equal(t, "saved pause", cooldown, int64(x.wait))
 		left := x.wait
-		if left < snifferPause-snifferDigging-snifferRising-100-snifferJoy || left > snifferPause {
+		if left < snifferPause-snifferBuried-20-snifferRising-100-snifferJoy || left > snifferPause {
 			t.Errorf("a pause of %d ticks", left)
 		}
 		finds := func() int { return b.farmHeard("minecraft:entity.sniffer.drop_seed") }
 		b.pass(int(left) - 1)
 		equal(t, "finds during the pause", finds(), 1)
-		equal(t, "state during the pause", x.state, snifferIdles)
-		b.until("it finds something again", 3000, func() bool { return finds() == 2 })
+		equal(t, "searches during the pause", x.state > snifferScents, false)
+		b.until("it finds something again", 20000, func() bool { return finds() == 2 })
+	})
+}
+
+// TestSnifferScents has sniffers smell the air between two searches and as children, also while they walk.
+func TestSnifferScents(t *testing.T) {
+	farmLab(t, func(t *testing.T, b *lab) {
+		b.join("Anna", 40.5, 64, 0.5)
+		for _, growth := range []int32{0, -snifferChildhood} {
+			e, m := b.put("sniffer", 0.5, 64, 0.5)
+			b.SetGrowth(e, growth)
+			x := m.Nature.(*Sniffer)
+			if growth == 0 {
+				x.wait = farmNever
+			}
+			slot := b.Types.Of(e.Type, "Sniffer", "DATA_STATE")
+			b.audience.near = nil
+			scents, walks := 0, 0
+			for range 9000 {
+				was := e.Body.Pos
+				if b.pass(1); x.state == snifferScents {
+					equal(t, "shown state", e.Meta[slot], any(uint8(snifferScents)))
+					scents++
+					if e.Body.Pos != was {
+						walks++
+					}
+				} else if x.state != snifferIdles {
+					t.Fatal("it searches")
+				}
+			}
+			if scents < 5000 || scents > 7000 || walks < 1000 {
+				t.Errorf("growth %d: it scents in %d of 9000 ticks and walks in %d of them", growth, scents, walks)
+			}
+			if n := b.farmHeard("minecraft:entity.sniffer.scenting"); n < 80 || n > 125 {
+				t.Errorf("growth %d: %d scents in 9000 ticks", growth, n)
+			}
+			b.exit(e, entity.Discarded)
+		}
+		e, m := b.put("sniffer", 0.5, 64, 0.5)
+		x, flees := m.Nature.(*Sniffer), func() bool { return m.mind.goals>>snifferPanics&1 != 0 }
+		x.wait = farmNever
+		b.until("it scents", 2000, func() bool { return x.state == snifferScents })
+		b.Hurt(e, b.Damage(playerAttack), 1)
+		b.until("it flees", fright, flees)
+		for flees() {
+			equal(t, "state while it flees", x.state, snifferIdles)
+			b.pass(1)
+		}
+		b.exit(e, entity.Discarded)
+		p, _ := b.join("Berta", 3.5, 64, 0.5)
+		b.hold(p, "torchflower_seeds", 1)
+		_, m = b.put("sniffer", 0.5, 64, 0.5)
+		b.pass(4)
+		for range 400 {
+			b.pass(1)
+			equal(t, "state in front of food", m.Nature.(*Sniffer).state, snifferIdles)
+		}
 	})
 }
 
@@ -1284,7 +1638,7 @@ func TestSnifferSearchesOnSteps(t *testing.T) {
 		for range 10 {
 			e, m := b.put("sniffer", 0.5, 65, 0.5)
 			x, searched := m.Nature.(*Sniffer), false
-			b.until("it has searched", 1500, func() bool {
+			b.until("it has searched", 20000, func() bool {
 				searched = searched || x.state == snifferLooksFor
 				return searched && x.state != snifferLooksFor
 			})
@@ -1309,22 +1663,22 @@ func TestSnifferFindsNothing(t *testing.T) {
 		for i := range int32(36) {
 			x.dug = append(x.dug, Spot{e.Dim, geom.BlockPos{X: 1 + i%6, Y: 64, Z: 1 + i/6}})
 		}
-		b.until("it searches", 200, func() bool { return x.state == snifferLooksFor })
+		b.until("it searches", 20000, func() bool { return x.state == snifferLooksFor })
 		b.until("it gives up", 1000, func() bool { return x.state != snifferLooksFor })
 		b.pass(2)
-		equal(t, "state", x.state, snifferIdles)
+		equal(t, "goes on", x.state > snifferScents, false)
 		if x.wait < 500 || x.wait > 600 {
 			t.Errorf("a pause of %d ticks", x.wait)
 		}
 		x.wait = 0
-		b.until("it searches again", 200, func() bool { return x.state == snifferLooksFor })
+		b.until("it searches again", 20000, func() bool { return x.state == snifferLooksFor })
 		b.Move(p.Entity, Place{Level: b.level, Pos: plus(e.Body.Pos, geom.Vec3{X: 2})})
 		equal(t, "leads it", b.Lead(e, p.Entity), true)
-		b.until("a lead ends the search", 4, func() bool { return x.state == snifferIdles })
+		b.until("a lead ends the search", 4, func() bool { return x.state <= snifferScents })
 		b.Lead(e, nil)
 		x.dug = nil
 		b.Move(e, Place{Level: b.level, Pos: geom.Vec3{X: 0.5, Y: 64, Z: 0.5}})
-		b.until("it digs where it has not dug yet", 5000, func() bool {
+		b.until("it digs where it has not dug yet", 20000, func() bool {
 			if x.state == snifferIdles {
 				x.wait = 0
 			}
@@ -1340,7 +1694,7 @@ func TestSnifferRemembers(t *testing.T) {
 		x := m.Nature.(*Sniffer)
 		var all []Spot
 		for len(all) < snifferKnows+3 {
-			b.until("it digs", 3000, func() bool {
+			b.until("it digs", 20000, func() bool {
 				if x.state == snifferIdles {
 					x.wait = 0
 				}
@@ -1385,7 +1739,7 @@ func TestSnifferEggs(t *testing.T) {
 				}
 				b.Move(e, Place{Level: b.level, Pos: geom.Vec3{X: 9.5, Y: 64, Z: 0.5}})
 				b.pass(300)
-				equal(t, "state of a baby", m.Nature.(*Sniffer).state, snifferIdles)
+				equal(t, "a baby searches", m.Nature.(*Sniffer).state > snifferScents, false)
 				equal(t, "whom a baby follows", m.mind.parent, entity.ID(0))
 				return
 			}
@@ -1487,6 +1841,20 @@ func TestBearCallsOthers(t *testing.T) {
 		equal(t, "a cub runs", cub.Logic.(*Mob).scared > cub.Age, true)
 		for _, e := range []*entity.Entity{cub, near, far, other} {
 			b.exit(e, entity.Discarded)
+		}
+		for _, young := range []bool{true, false} {
+			dies, _ := b.put("polar_bear", 0.5, 64, 0.5)
+			sees, _ := b.put("polar_bear", 0.5, 64, 9.5)
+			small, _ := b.put("polar_bear", 0.5, 64, -5.5)
+			b.SetGrowth(small, -childhood)
+			if young {
+				b.SetGrowth(dies, -childhood)
+			}
+			b.farmHit(p, dies, 1000)
+			equal(t, "others come for one that is dead", hunts(sees), false)
+			for _, e := range []*entity.Entity{dies, sees, small} {
+				b.exit(e, entity.Discarded)
+			}
 		}
 		for _, withCub := range []bool{false, true} {
 			one, _ := b.put("polar_bear", 0.5, 64, 0.5)
@@ -1923,6 +2291,8 @@ func TestDandelions(t *testing.T) {
 			}
 			equal(t, "growth of "+string(info.Key), m.Growth, want)
 			equal(t, "sounds", b.farmHeard("minecraft:item.golden_dandelion.use"), 1)
+			sound, _ := last[*out.Sound](b.audience.near)
+			equal(t, "source and place", [2]any{sound.Source, sound.At}, [2]any{sourcePlayers, geom.Vec3{X: 1.5, Y: 64.5, Z: 0.5}})
 			equal(t, "it stays", m.Stays, true)
 			m.Still = false
 			b.pass(dandelionPause + 1)
@@ -1946,6 +2316,26 @@ func TestDandelions(t *testing.T) {
 		}
 		if tried == 0 && b.data.ID(itemTypes, "minecraft:golden_dandelion") != registry.None {
 			t.Error("nobody was tried")
+		}
+	})
+}
+
+func TestChickensOfJockeys(t *testing.T) {
+	farmLab(t, func(t *testing.T, b *lab) {
+		b.join("Anna", 0.5, 264, 0.5)
+		for ridden, points := range map[bool][2]int32{false: {1, 3}, true: {10, 10}} {
+			e, m := b.put("chicken", 0.5, 64, 0.5)
+			m.Nature.(*Chicken).Ridden = ridden
+			b.pass(2 * watchEvery)
+			equal(t, fmt.Sprintf("a chicken far away vanishes (jockey %v)", ridden), alive(e), !ridden)
+			b.exit(e, entity.Discarded)
+			e, m = b.put("chicken", 4.5, 64, 0.5)
+			m.Nature.(*Chicken).Ridden = ridden
+			var d Death
+			if b.leave(e, m, Source{}, &d); d.worth < points[0] || d.worth > points[1] {
+				t.Errorf("a chicken is worth %d, want %v (jockey %v)", d.worth, points, ridden)
+			}
+			b.exit(e, entity.Discarded)
 		}
 	})
 }

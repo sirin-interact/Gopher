@@ -31,6 +31,11 @@ const (
 	dolphinGrace   = 100 // ticks
 	dolphinRenews  = 10  // ticks between two times that it gives the effect
 	dolphinShuns   = 8.0
+	dolphinNear    = 4.0 // blocks to the treasure
+	dolphinWay     = 8   // blocks that it swims towards it at a time
+	dolphinStrays  = 4   // blocks to each side of there
+	dolphinHastes  = 1.1 // pace on the way there
+	dolphinHearts  = 5   // one of so many times it shows its hearts again
 	dolphinJumps   = 10  // one of so many checks
 	dolphinUp      = 0.7 // blocks per tick
 	dolphinOver    = 0.4
@@ -38,14 +43,16 @@ const (
 	dolphinToys    = 8.0
 	dolphinSeeks   = 10  // one of so many checks
 	dolphinTires   = 100 // most ticks between two throws
-	dolphinCarries = 40  // ticks
+	dolphinCarries = 2   // ticks
 	dolphinCatches = 1.0 // blocks around its box
 	dolphinThrows  = 0.3 // blocks per tick
 	dolphinToyRest = 40  // ticks until somebody can pick up what it has thrown
 )
 
-// dolphinGives is why a player swims faster, in the words of the plugin API.
-const dolphinGives Dose = "DOLPHIN"
+const (
+	dolphinGives     Dose    = "DOLPHIN" // why a player swims faster, in the words of the plugin API
+	dolphinTreasures key.Key = "minecraft:dolphin_located"
+)
 
 // Dolphin is what only dolphins have.
 type Dolphin struct {
@@ -53,11 +60,13 @@ type Dolphin struct {
 	GotFish   bool
 
 	seaStrokes
-	jumping bool
-	friend  entity.ID // whom it swims with
-	toy     entity.ID
-	carries int32 // ticks until it throws what it holds
-	bored   int32 // ticks until it plays again
+	seeks    bool           // the search for its treasure is under way
+	treasure *geom.BlockPos // nil until it is found
+	jumping  bool
+	friend   entity.ID // whom it swims with
+	toy      entity.ID
+	carries  int32 // ticks until it throws what it holds
+	bored    int32 // ticks until it plays again
 }
 
 func (x *Dolphin) load(_ *Entities, e *entity.Entity, c *nbt.Compound) {
@@ -81,15 +90,17 @@ func dolphin() *species {
 	return &species{
 		hunts: []goal{strikesBack(1, true)},
 		goals: []goal{
-			dolphinBreathes(0), dolphinFindsWater(1), dolphinSwimsWith(2), dolphinLeaps(3), fights(4, 1.2, nil), heels(4, 1), dolphinPlays(5),
+			dolphinBreathes(0), dolphinFindsWater(1), dolphinLeads(1), dolphinSwimsWith(2), dolphinLeaps(3), fights(4, 1.2, nil), heels(4, 1), dolphinPlays(5),
 			dolphinFollowsBoats(6), shuns(7, "Guardian", dolphinShuns, 1, 1), stroll(8, 1), watches(9, 6),
 		},
 		costs: path.Wet, voice: "dolphin", loud: 1, calls: 120, worth: 1, act: dolphinActs, nature: func() nature { return &Dolphin{Moistness: dolphinMoist} },
-		hit: func(s *Entities, e *entity.Entity, _ *Mob, _ *entity.Entity) { s.call(e, "attack") },
+		hit: func(s *Entities, e *entity.Entity, _ *Mob, _ *entity.Entity) {
+			s.play(e, "minecraft:entity.dolphin.attack", 1, 1, true)
+		},
 		hooks: hooks{
 			roams: swims, cruise: dolphinCruise, airs: dolphinAirs, moves: dolphinMoves, sound: dolphinSound, uses: dolphinEats,
 			spawns: seaBetween(seaBottom, seaTop), spares: func(t *thought, _ *entity.Entity) bool { return t.m.Baby() },
-			stays: func(m *Mob) bool { return m.Gear[MainHand].Count > 0 },
+			stays: func(m *Mob) bool { return m.Gear[MainHand].Count > 0 }, exempt: true,
 			born: func(s *Entities, e *entity.Entity, m *Mob, b *birth) {
 				m.Lungs, m.Air = dolphinLungs, dolphinLungs
 				if b.why == Naturally {
@@ -101,19 +112,15 @@ func dolphin() *species {
 }
 
 func dolphinSound(m *Mob, sound string) (key.Key, float32, float32) {
-	volume := float32(1)
-	switch {
-	case sound == "ambient" && m.fluids.Water > 0:
+	if sound == "ambient" && m.fluids.Water > 0 {
 		sound = "ambient_water"
-	case sound == "jump" || sound == "eat":
-		volume = 0.75
 	}
-	return key.Key("minecraft:entity.dolphin." + sound), volume, 1
+	return key.Key("minecraft:entity.dolphin." + sound), 1, 1
 }
 
 func dolphinActs(t *thought) {
 	x := t.m.Nature.(*Dolphin)
-	x.swims(t, "minecraft:entity.dolphin.swim")
+	x.swims(t, "minecraft:entity.dolphin.swim", "minecraft:entity.dolphin.splash")
 	if x.bored > 0 {
 		x.bored--
 	}
@@ -177,9 +184,6 @@ func dolphinMoves(t *thought, g gait) bool {
 	t.seaTurns(b.Vel, sharpestTurn)
 	if b.OnGround || t.m.fluids.Water > 0 && b.Vel.Y < 0 {
 		x.jumping = false
-		if !b.OnGround {
-			t.plan(deed{do: seaCalls, name: "splash"})
-		}
 	}
 	return true
 }
@@ -246,6 +250,76 @@ func dolphinFindsWater(rank int8) goal {
 		}
 		return true
 	}, stay: func(t *thought) bool { return dry(t) && !t.b.OnGround }}
+}
+
+// dolphinLeads takes a dolphin that got a fish to the closest shipwreck or ocean ruin, also one that is angry. It forgets the fish when
+// it is there, or finds nowhere to swim to.
+func dolphinLeads(rank int8) goal {
+	knows := func(t *thought) bool { return t.m.Nature.(*Dolphin).treasure != nil && t.m.fluids.Water > 0 }
+	return goal{rank: rank, uses: walks | looks, begin: func(t *thought) bool {
+		if x := t.m.Nature.(*Dolphin); x.GotFish && x.treasure == nil && !x.seeks {
+			t.plan(deed{do: dolphinAsks})
+		}
+		return knows(t)
+	}, stay: knows, run: func(t *thought) {
+		to := middle(*t.m.Nature.(*Dolphin).treasure)
+		if to.Y = t.b.Pos.Y; between(to, t.b.Pos) < dolphinNear*dolphinNear {
+			t.plan(deed{do: dolphinForgets})
+			return
+		}
+		if t.walking() || !t.mayLook() {
+			return
+		}
+		if at, ok := t.dolphinAhead(to); !ok || !t.leave(at, dolphinHastes) {
+			t.plan(deed{do: dolphinForgets})
+		} else if t.m.mind.dice.below(dolphinHearts) == 0 {
+			t.plan(deed{do: dolphinHopes})
+		}
+	}, end: halts}
+}
+
+// dolphinAhead picks water on the way to a place, or else anywhere around.
+func (t *thought) dolphinAhead(to geom.Vec3) (geom.Vec3, bool) {
+	way, d := geom.Vec3{X: to.X - t.b.Pos.X, Z: to.Z - t.b.Pos.Z}, &t.m.mind.dice
+	far := dolphinWay / math.Hypot(way.X, way.Z)
+	next := blockAt(geom.Vec3{X: t.b.Pos.X + way.X*far, Y: t.b.Pos.Y, Z: t.b.Pos.Z + way.Z*far})
+	for range placeTries {
+		p := geom.BlockPos{X: next.X + d.spread(dolphinStrays), Y: next.Y, Z: next.Z + d.spread(dolphinStrays)}
+		if t.w.paths.Kind(p) == path.Water && t.straight(middle(p)) {
+			return middle(p), true
+		}
+	}
+	return t.place(dolphinWay, dolphinStrays, nil)
+}
+
+func dolphinAsks(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
+	x, r := m.Nature.(*Dolphin), s.roomOf(e)
+	dolphinHopes(s, e, m, nil)
+	if s.env.Seek == nil {
+		dolphinForgets(s, e, m, nil)
+		return
+	}
+	x.seeks = true
+	s.env.Seek(r.Level, blockAt(e.Body.Pos), dolphinTreasures, func(at *geom.BlockPos) {
+		if x.seeks = false; !x.GotFish || !s.still(r, e, m) {
+			return
+		}
+		if x.treasure = at; at == nil {
+			dolphinForgets(s, e, m, nil)
+		}
+	})
+}
+
+// dolphinHopes shows the hearts of a dolphin that looks for a treasure.
+func dolphinHopes(s *Entities, e *entity.Entity, _ *Mob, _ *deed) {
+	s.emit(e, "DOLPHIN_LOOKING_FOR_TREASURE")
+}
+
+// dolphinForgets ends the search for a treasure.
+func dolphinForgets(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
+	x := m.Nature.(*Dolphin)
+	x.GotFish, x.treasure = false, nil
+	x.show(s, e)
 }
 
 // dolphinSwimsWith takes a dolphin to a player who swims fast, and lets that one swim even faster.
@@ -343,7 +417,7 @@ func dolphinLeaps(rank int8) goal {
 		}
 		x.jumping = true
 		b.Vel = geom.Vec3{X: -sin * dolphinOver, Y: dolphinUp, Z: cos * dolphinOver}
-		t.plan(deed{do: seaCalls, name: "jump"})
+		t.plan(deed{do: seaPlays, name: "minecraft:entity.dolphin.jump"})
 		return true
 	}, stay: func(t *thought) bool { return t.m.Nature.(*Dolphin).jumping }}
 }
@@ -391,7 +465,7 @@ func dolphinPlays(rank int8) goal {
 			return false
 		}
 		t.m.mind.retry = 0
-		t.plan(deed{do: seaCalls, name: "play"})
+		t.plan(deed{do: seaPlays, name: "minecraft:entity.dolphin.play"})
 		return true
 	}, stay: func(t *thought) bool {
 		return t.m.Nature.(*Dolphin).bored <= 0 && t.m.Gear[MainHand].Count <= 0 && toy(t) != nil
@@ -403,7 +477,7 @@ func dolphinPlays(rank int8) goal {
 		t.lookAtEntity(o, 30)
 		if !entity.Overlap(entity.Grow(t.b.Box(), dolphinCatches, dolphinCatches, dolphinCatches), o.Body.Box()) {
 			t.chase(o, 1.2, 0)
-		} else if o.Logic.(*Item).Delay == 0 {
+		} else if o.Logic.(*Item).forMobs(o) {
 			t.plan(deed{do: dolphinCatchesToy, other: o.ID})
 		}
 	}, end: halts}
@@ -426,7 +500,6 @@ func dolphinCatchesToy(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	stays := m.Stays
 	s.equip(e, m, MainHand, got)
 	m.Stays, x.carries = stays, dolphinCarries
-	s.call(e, "eat")
 }
 
 func dolphinThrowsAway(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
@@ -454,15 +527,14 @@ func dolphinEats(s *Entities, c *click) (done, swings bool) {
 	if !s.takeOne(c) {
 		return true, false
 	}
-	s.play(c.e, "minecraft:entity.dolphin.eat", 0.75, 1, true)
+	s.play(c.e, "minecraft:entity.dolphin.eat", 1, 1, true)
 	if c.m.Baby() {
-		s.ages(c.e, c.m, max(-c.m.Growth/perSecond/mealShare, 1))
+		s.ages(c.e, c.m, -c.m.Growth/perSecond/mealShare)
 		s.emit(c.e, "VILLAGER_HAPPY")
 		return true, true
 	}
 	x := c.m.Nature.(*Dolphin)
 	x.GotFish = true
 	x.show(s, c.e)
-	s.emit(c.e, "DOLPHIN_LOOKING_FOR_TREASURE")
 	return true, true
 }

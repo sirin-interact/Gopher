@@ -145,6 +145,9 @@ func (s *Entities) readEffects() {
 		x := &s.remedies[s.known.poison]
 		x.spares = slices.Concat(x.spares, s.classes["Spider"], s.classes["Nautilus"])
 	}
+	for id := range s.remedies {
+		s.remedies[id].spares = slices.Concat(s.remedies[id].spares, s.classes["WitherBoss"])
+	}
 }
 
 func (s *Entities) inverted(e *entity.Entity) bool {

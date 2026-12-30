@@ -28,6 +28,7 @@ const (
 	wolfHealth     = 40 // of tame ones
 	wolfWhines     = 20 // health below which tame ones whine
 	wolfOdds       = 3  // one of so many bones tames
+	wolfMeal       = 2  // health for each point of nutrition
 	wolfCalmest    = 400
 	wolfMadder     = 401 // ticks more, at random
 	wolfLetsGo     = 16  // blocks to its owner at which it stops hunting
@@ -50,12 +51,12 @@ const (
 func newWolf(f *petFinds) *species {
 	return &species{
 		goals: []goal{
-			staysAfloat(0), panics(1, 1.5), petSits(2),
+			staysAfloat(0), petPanics(1, 1.5), petSits(2),
 			onlyWhen(petStray, petShuns(3, wolfFearsLlama, 1.5, 1.5, &f.llamas, f.wolfFears)), heels(4, 1),
 			leapsAt(4, 0.4), fights(5, 1, nil), petFollows(6, 1, 2, 10), breeds(7, 1), stroll(8, 1), wolfBegs(9), watches(10, 8), glances(10),
 		},
 		hunts: []goal{
-			wolfGuards(1), petWhen(strikesBack(2, false), wolfFree), petWhen(wolfRages(3), wolfFree),
+			wolfGuards(1), petWhen(onlyWhen(wolfStrikes, strikesBack(2, false)), wolfFree), petWhen(wolfRages(3), wolfFree),
 			petWhen(huntsPlayers(3, wolfHatesAll), wolfFree),
 			onlyWhen(petStray, huntsAny(5, 10, &f.wolfPrey, f.petBabies)), petWhen(huntsAny(6, 5, &f.bones, nil), wolfFree),
 		},
@@ -97,7 +98,7 @@ func wolfSound(m *Mob, sound string) (key.Key, float32, float32) {
 	x := m.Nature.(*Wolf)
 	switch {
 	case sound == "hurt" && x.armed:
-		return "", 0, 0
+		return "minecraft:item.wolf_armor.damage", 1, 1
 	case sound != "ambient":
 	case x.Until != calm:
 		sound = "growl"
@@ -118,7 +119,7 @@ func wolfFree(t *thought) bool {
 		return true
 	}
 	o := t.master()
-	return !x.Sits && (o == nil || between(o.Body.Pos, t.b.Pos) < wolfLetsGo*wolfLetsGo)
+	return !x.Sits && o != nil && between(o.Body.Pos, t.b.Pos) < wolfLetsGo*wolfLetsGo
 }
 
 // wolfSpares also keeps a tame wolf from hunting what explodes or flies, the horses of others, and players who may not be hurt.
@@ -132,6 +133,12 @@ func wolfSpares(t *thought, o *entity.Entity) bool {
 	}
 	info := t.w.s.Types.Info(o.Type)
 	return info.Class == "Creeper" || info.Class == "Ghast" || info.Is("AbstractHorse") && o.Flag(x.finds.horses, 2)
+}
+
+// wolfStrikes reports whether a wolf minds who has hurt it. It does not when that one is on its side.
+func wolfStrikes(t *thought) bool {
+	by := t.w.room.ents.ByID(t.m.attacker)
+	return by != nil && !t.w.s.sided(t.w.room, t.e, t.m, by)
 }
 
 // wolfFears reports whether a wolf runs from a llama. The strongest ones always win.
@@ -348,7 +355,9 @@ func wolfWounded(s *Entities, e *entity.Entity, m *Mob, h *Hit) {
 		return
 	}
 	getsUp(s, e, m, h)
-	s.wolfAlarms(e, m, h.By)
+	if s.angers(e, h.Type) {
+		s.wolfAlarms(e, m, h.By)
+	}
 }
 
 // wolfAlarms sets the pack around on whoever has hurt one of it.
@@ -360,9 +369,12 @@ func (s *Entities) wolfAlarms(e *entity.Entity, m *Mob, by *entity.Entity) {
 		return
 	}
 	r := s.roomOf(e)
+	if s.sided(r, e, m, by) {
+		return
+	}
 	var pack []*entity.Entity
 	r.ents.InBox(entity.Grow(entity.Size{Width: 1, Height: 1}.At(e.Body.Pos), wolfPackSide, wolfPackUp, wolfPackSide), func(o *entity.Entity) bool {
-		if x, ok := o.Logic.(*Mob); ok && o != e && o != by && o.Type == e.Type && x.mind.target == 0 && !x.Dead() && !petOf(x).Sits && !sparesOwn(&thought{m: x}, by) {
+		if x, ok := o.Logic.(*Mob); ok && o != e && o != by && o.Type == e.Type && x.mind.target == 0 && !x.Dead() && !petOf(x).Sits && !sparesOwn(&thought{m: x}, by) && !s.sided(r, o, x, by) {
 			pack = append(pack, o)
 		}
 		return len(pack) < wolfPack
@@ -411,6 +423,5 @@ func (s *Entities) wolfTamed(c *click, x *Wolf) {
 
 // wolfHeals feeds a wolf that is not well.
 func (s *Entities) wolfHeals(c *click) bool {
-	food := s.compoundPart(c.st, foodPart)
-	return food != nil && s.petHeals(c, petMeal*float32(number(food, "nutrition", 0)))
+	return s.compoundPart(c.st, foodPart) != nil && s.petHeals(c, wolfMeal)
 }

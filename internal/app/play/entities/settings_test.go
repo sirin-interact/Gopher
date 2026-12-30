@@ -187,6 +187,27 @@ func TestLimitsCountWhatAppearedByItself(t *testing.T) {
 	}
 }
 
+// TestWithersFillTheLimits is about beings that others lead. They count like those that we lead ourselves, so not with PersistenceRequired.
+func TestWithersFillTheLimits(t *testing.T) {
+	for _, version := range versions {
+		b := newPackLab(t, version, &testSky{})
+		b.join("Anna", 0.5, 64, 0.5)
+		for i, c := range []*nbt.Compound{nbt.NewCompound(), nbt.NewCompound().PutBool("PersistenceRequired", true), nbt.NewCompound().Put("Paper.SpawnReason", "BUILD_WITHER")} {
+			e, err := b.Load(c.Put("id", "minecraft:wither").Put("Pos", doubles(geom.Vec3{X: 5.5 + float64(i)*2, Y: 64, Z: 0.5})))
+			if err != nil || b.Enter(e, b.level) != nil {
+				t.Fatal(err)
+			}
+		}
+		r := b.rooms[0]
+		r.zone.move(r)
+		for all, want := range map[bool]int32{false: 1, true: 2} {
+			r.set.CountAll = all
+			b.count(r)
+			equal(t, version+": withers that count", r.census.total[b.data.Entities[b.Types.ID("minecraft:wither")].Category], want)
+		}
+	}
+}
+
 func TestSettingsOfPlayersInAFight(t *testing.T) {
 	for _, off := range []bool{false, true} {
 		b := newMeadow(t, decided(func(set *Settings) { set.NoCrits, set.KeepSprint = off, off }))

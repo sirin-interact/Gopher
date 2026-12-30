@@ -31,6 +31,7 @@ type Hull struct {
 	cargo   *cargo // nil for one that carries nothing
 	noticed bool   // a block wants to hear of it
 	bumps   bumps
+	tread   tread
 }
 
 // vessel is something to sit in.
@@ -165,6 +166,9 @@ func (s *Entities) climbOn(rider, vehicle *entity.Entity, may func(rider, vehicl
 	if rider.Vehicle != 0 && (!s.Dismount(rider) || !may(rider, vehicle)) {
 		return false
 	}
+	if s.slips(rider); !may(rider, vehicle) {
+		return false
+	}
 	s.unseat(s.roomOf(rider), rider) // who changes vehicles while somebody is asked whether it may get off is still on the old one
 	s.mount(rider, vehicle)
 	s.sit(s.roomOf(vehicle), vehicle)
@@ -179,6 +183,9 @@ func (s *Entities) Seat(rider, vehicle *entity.Entity) bool {
 	}
 	r := s.roomOf(vehicle)
 	s.unseat(r, rider)
+	if t := r.leadOf(rider); t != nil && t.holder != nil {
+		s.untie(r, rider, true)
+	}
 	s.mount(rider, vehicle)
 	s.sit(r, vehicle)
 	return true
@@ -344,6 +351,9 @@ func (s *Entities) exitOf(r *room, rider, vehicle *entity.Entity) geom.Vec3 {
 	top := geom.Vec3{X: v.Pos.X, Y: v.Pos.Y + float64(v.Size.Height), Z: v.Pos.Z}
 	if m, ok := vehicle.Logic.(*Mob); ok && m.kind != nil && m.kind.rides != nil && m.kind.rides.flies && r.space.Free(size.At(top), entity.Stance{}) {
 		return top
+	}
+	if m, ok := vehicle.Logic.(*Mob); ok && isSteed(m) {
+		return s.steedExit(r, rider, vehicle)
 	}
 	gap := float64(v.Size.Width+size.Width)/2 + 0.1
 	for _, turn := range [...]float64{90, -90, 180, 0, 135, -135, 45, -45} {

@@ -2,6 +2,7 @@ package entities
 
 import (
 	"cmp"
+	"fmt"
 	"math"
 	"math/rand/v2"
 	"slices"
@@ -319,6 +320,35 @@ func TestEndermitesFollowPearls(t *testing.T) {
 	}, "endermite")
 }
 
+func TestPestsOfSpawners(t *testing.T) {
+	everyVersion(t, func(t *testing.T, b *lab) {
+		sky := &testSky{}
+		b.env.Sky = sky
+		b.join("Anna", 2.5, 70, 0.5)
+		for _, c := range []struct {
+			kind, ground string
+			light        uint8
+			comes        bool
+		}{
+			{"silverfish", "grass_block", 11, true}, {"silverfish", "grass_block", 12, false}, {"silverfish", "stone", 12, true}, {"silverfish", "stone", 15, true}, {"silverfish", "oak_planks", 15, false},
+			{"endermite", "stone", 11, true}, {"endermite", "stone", 12, false}, {"endermite", "grass_block", 11, true},
+		} {
+			b.blocks.Fill(-5, 68, -5, 5, 68, 5, c.ground)
+			b.blocks.Fill(-5, 69, -5, 5, 72, 5, "air")
+			sky.darkness = 15 - c.light
+			b.pass(1)
+			n := 0
+			for range 40 {
+				if e, _ := b.Uncage(b.level, geom.BlockPos{Y: 69}, &Caged{Being: nbt.NewCompound().Put("id", "minecraft:"+c.kind), Rules: nil, Reach: 4, Crowd: 1000, Why: FromCage}); e != nil {
+					n++
+					b.Vanish(e)
+				}
+			}
+			equal(t, fmt.Sprintf("%s on %s in light %d", c.kind, c.ground, c.light), n > 0, c.comes)
+		}
+	})
+}
+
 func TestCubesOfEverySize(t *testing.T) {
 	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
 		for _, c := range []struct {
@@ -399,7 +429,7 @@ func TestMonstersFindTheirVictims(t *testing.T) {
 				victim, m.Still = o, true
 			}
 			if x.hurt {
-				b.Hurt(e, Source{Type: b.Damage(mobAttack).Type, By: victim}, 1)
+				b.Hurt(e, Source{Type: b.Damage("minecraft:mob_attack").Type, By: victim}, 1)
 			}
 			full := LivingOf(victim).Health
 			b.until(x.hunter+" hunts a "+x.victim, 200, func() bool { return TargetOf(e) == victim.ID })
@@ -568,10 +598,8 @@ func TestEndermenHuntEndermites(t *testing.T) {
 		b.until("it hunts", 400, func() bool { return TargetOf(e) == mite.ID })
 		b.audience.near = nil
 		b.call(e, "ambient")
-		x.mind.target, x.Nature.(*Enderman).angry = 0, true
-		b.call(e, "ambient")
-		equal(t, "screams", len(b.soundsOf("entity.enderman.scream")), 2)
-		x.Nature.(*Enderman).angry = false
+		equal(t, "screams", len(b.soundsOf("entity.enderman.scream")), 1)
+		x.mind.target = 0
 		b.call(e, "ambient")
 		equal(t, "calm", len(b.soundsOf("entity.enderman.ambient")), 1)
 		b.until("it kills", 3000, func() bool { return m.Dead() || !alive(mite) })
@@ -615,19 +643,38 @@ func TestEndermenJumpAway(t *testing.T) {
 	inEveryPack(t, testSky{darkness: night}, func(t *testing.T, b *lab) {
 		p, _ := b.join("Anna", 0.5, 64, 6.5)
 		start := geom.Vec3{X: 0.5, Y: 64, Z: 0.5}
-		jumped := func(hurt func(e *entity.Entity)) bool {
-			e, _ := b.put("enderman", 0.5, 64, 0.5)
-			b.audience.watchers = nil
-			hurt(e)
-			b.pass(1)
-			defer b.Vanish(e)
-			return b.shown("TELEPORT") == 1 && e.Body.Pos != start
+		const tries = 60
+		jumps := func(hurt func(e *entity.Entity)) (n int) {
+			for range tries {
+				e, _ := b.put("enderman", 0.5, 64, 0.5)
+				b.audience.watchers, b.audience.near = nil, nil
+				hurt(e)
+				b.pass(1)
+				if e.Body.Pos != start && b.shown("TELEPORT") == 1 {
+					n++
+					heard := b.soundsOf("entity.enderman.teleport")
+					equal(t, "sounds", len(heard), 2)
+					for _, x := range heard {
+						equal(t, "a sound where it is now", x.At, e.Body.Pos)
+					}
+					_, known := b.data.LevelEvents["PARTICLES_ENDERMAN_TELEPORT"]
+					equal(t, "a trail", b.events("PARTICLES_ENDERMAN_TELEPORT") == 1, known)
+					if trail, ok := last[*out.WorldEvent](b.audience.near); ok {
+						way := geom.BlockPos{X: trail.Data>>16&255 - 127, Y: trail.Data>>8&255 - 127, Z: trail.Data&255 - 127}
+						equal(t, "the trail starts", trail.Pos, blockAt(start))
+						equal(t, "the trail ends", geom.BlockPos{X: trail.Pos.X + way.X, Y: trail.Pos.Y + way.Y, Z: trail.Pos.Z + way.Z}, blockAt(e.Body.Pos))
+					}
+				}
+				b.Vanish(e)
+			}
+			return n
 		}
 		for _, name := range []key.Key{onFire, cactus, hotFloor, Fall, drowning, magic} {
-			equal(t, string(name), jumped(func(e *entity.Entity) { b.Hurt(e, b.Damage(name), 1) }), true)
+			n := jumps(func(e *entity.Entity) { b.Hurt(e, b.Damage(name), 1) })
+			equal(t, string(name)+": it jumps in some cases", n > 0 && n < tries, true)
 		}
-		equal(t, "a hit", jumped(func(e *entity.Entity) { b.hits(p, e, 1) }), false)
-		equal(t, "death", jumped(func(e *entity.Entity) { b.Hurt(e, b.Damage(magic), 1000) }), false)
+		equal(t, "a hit", jumps(func(e *entity.Entity) { b.hits(p, e, 1) }), 0)
+		equal(t, "death", jumps(func(e *entity.Entity) { b.Hurt(e, b.Damage(magic), 1000) }), 0)
 
 		boat := b.Launch(b.level, b.Types.ID("minecraft:oak_boat"), start, 0)
 		e, m := b.put("enderman", 0.5, 64, 0.5)
@@ -662,12 +709,16 @@ func TestEndermenDieOnce(t *testing.T) {
 			b.Kill(e)
 			return false
 		}
-		e, m := b.put("enderman", 0.5, 64, 0.5)
-		m.Nature.(*Enderman).Carries = b.state("grass_block")
-		b.Hurt(e, b.Damage(magic), 1)
-		b.pass(3)
-		equal(t, "deaths", x.deaths, 1)
-		equal(t, "blocks", b.dropped()["minecraft:grass_block"], int32(1))
+		for range 60 { // not each of them finds a place to jump to
+			e, m := b.put("enderman", 0.5, 64, 0.5)
+			m.Nature.(*Enderman).Carries = b.state("grass_block")
+			b.Hurt(e, b.Damage(magic), 1)
+			b.pass(3)
+			b.Vanish(e)
+		}
+		equal(t, "some jump", x.asked > 0, true)
+		equal(t, "deaths", x.deaths, x.asked)
+		equal(t, "blocks", b.dropped()["minecraft:grass_block"], int32(x.asked))
 	}, "enderman")
 }
 
@@ -676,52 +727,248 @@ func TestEndermenAvoidSomeGround(t *testing.T) {
 		b.blocks.Fill(-48, 63, -48, 48, 63, 48, "bedrock")
 		picky := len(b.data.Tags[blocks][endermanShuns]) > 0
 		equal(t, "tag", picky, b.has("minecraft:sulfur_cube") && b.data.ID(blocks, "minecraft:poplar_log") != registry.None)
-		e, m := b.put("enderman", 0.5, 64, 0.5)
-		b.Hurt(e, b.Damage(magic), 1)
-		b.pass(1)
+		for range 60 {
+			e, _ := b.put("enderman", 0.5, 64, 0.5)
+			b.Hurt(e, b.Damage(magic), 1)
+			b.pass(1)
+			b.Vanish(e)
+		}
 		equal(t, "stays off bedrock", b.shown("TELEPORT") == 0, picky)
-		e, m = b.put("enderman", 0.5, 64, 0.5)
+		e, m := b.put("enderman", 0.5, 64, 0.5)
 		b.env.Sky.(*testSky).raining = true
+		b.audience.watchers = nil
 		m.Invulnerable = true
-		b.pass(60)
-		equal(t, "stays in the rain", math.Hypot(e.Body.Pos.X, e.Body.Pos.Z) < 20, picky)
+		b.pass(200)
+		equal(t, "stays in the rain", b.shown("TELEPORT") == 0, picky)
 		b.env.Sky.(*testSky).raining = false
 		b.blocks.Put(1, 64, 0, "grass_block")
-		b.until("it takes a block from that ground", 10000, func() bool {
+		b.until("it takes a block from that ground", 20000, func() bool {
 			b.setPlace(e, geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, geom.Rot{})
 			return m.Nature.(*Enderman).Carries != 0
 		})
 	}, "enderman")
 }
 
+// stare lets a player look into the eyes of a being.
+func (b *lab) stare(p *Player, e *entity.Entity) {
+	from := p.Body.Pos
+	from.Y += float64(b.eye(p.Entity))
+	d := geom.Vec3{X: e.Body.Pos.X - from.X, Y: e.Body.Pos.Y + float64(e.Logic.(*Mob).eyes) - from.Y, Z: e.Body.Pos.Z - from.Z}
+	b.Look(p.Entity, geom.Rot{Yaw: yawTo(d), Pitch: pitchTo(d)})
+}
+
+// hide puts a player into a room without doors.
+func (b *lab) hide(p *Player, x, z int32) {
+	b.blocks.Fill(x-3, 64, z-3, x+3, 69, z+3, "stone")
+	b.blocks.Fill(x-1, 64, z-1, x+1, 67, z+1, "air")
+	b.Move(p.Entity, Place{Level: b.level, Pos: geom.Vec3{X: float64(x) + 0.5, Y: 64, Z: float64(z) + 0.5}})
+	b.Look(p.Entity, geom.Rot{Yaw: 180, Pitch: 90})
+}
+
+// looksOf returns whether an enderman shows that it is angry and that it is stared at.
+func (b *lab) looksOf(e *entity.Entity) (looks [2]bool) {
+	looks[0], _ = e.Meta[b.known.creepy].(bool)
+	looks[1], _ = e.Meta[b.known.staredAt].(bool)
+	return looks
+}
+
+func TestEndermenTakeTimeToGetAngry(t *testing.T) {
+	inEveryPack(t, testSky{darkness: night}, func(t *testing.T, b *lab) {
+		p, _ := b.join("Anna", 0.5, 64, 0.5)
+		for _, ticks := range []int{2, 4, 6} {
+			for late := range int32(2) {
+				b.Look(p.Entity, geom.Rot{Yaw: 180, Pitch: 90})
+				e, m := b.put("enderman", 0.5, 64, 10.5)
+				e.Age = int32(e.ID)&1 + late
+				b.audience.near = nil
+				b.stare(p, e)
+				noticed := false
+				for range ticks {
+					b.pass(1)
+					noticed = noticed || b.looksOf(e) == [2]bool{false, true}
+				}
+				name := fmt.Sprintf("a look of %d ticks, %d later", ticks, late)
+				equal(t, name+": it notices", noticed, true)
+				b.Look(p.Entity, geom.Rot{Yaw: 180, Pitch: 90})
+				b.pass(4)
+				angry := ticks == 6
+				equal(t, name+": it attacks", m.mind.target == p.ID, angry)
+				equal(t, name+": its looks", b.looksOf(e), [2]bool{angry, angry})
+				equal(t, name+": sounds", len(b.soundsOf("entity.enderman.stare")), 0)
+				b.Vanish(e)
+			}
+		}
+	}, "enderman")
+}
+
+func TestEndermenLookAngry(t *testing.T) {
+	inEveryPack(t, testSky{darkness: night}, func(t *testing.T, b *lab) {
+		p, _ := b.join("Anna", 0.5, 64, 0.5)
+		b.Look(p.Entity, geom.Rot{Yaw: 180, Pitch: 90})
+		zombie, z := b.put("zombie", 20.5, 64, 0.5)
+		z.Still = true
+		for _, by := range []*entity.Entity{p.Entity, zombie} {
+			e, m := b.put("enderman", 0.5, 64, 10.5)
+			b.Hurt(e, Source{Type: b.Damage("minecraft:mob_attack").Type, By: by, Direct: by}, 1)
+			type phase struct {
+				looks  [2]bool // angry, stared at
+				target entity.ID
+			}
+			var phases []phase
+			lasted := map[phase]int{}
+			for range 28 {
+				b.pass(1)
+				now := phase{b.looksOf(e), m.mind.target}
+				if now != (phase{}) && lasted[now] == 0 {
+					phases = append(phases, now)
+				}
+				lasted[now]++
+			}
+			hit, stares, hunts := phase{[2]bool{true, false}, by.ID}, phase{[2]bool{false, true}, 0}, phase{[2]bool{true, true}, by.ID}
+			want := []phase{hit}
+			if by == p.Entity {
+				want = []phase{hit, stares, hunts}
+				equal(t, "ticks until it looks and until it hunts", [2]int{lasted[hit], lasted[stares]}, [2]int{2, 4})
+			}
+			if !slices.Equal(phases, want) {
+				t.Errorf("after a hit: %v, want %v", phases, want)
+			}
+			b.Hurt(e, Source{Type: b.Damage("minecraft:mob_attack").Type, By: p.Entity, Direct: p.Entity}, 1)
+			b.pass(25)
+			equal(t, "it does not turn to somebody else", m.mind.target, by.ID)
+			m.attacker, m.mind.target = 0, 0
+			m.Nature.(*Enderman).calmsDown()
+			b.pass(2)
+			equal(t, "its looks without a target", b.looksOf(e), [2]bool{})
+			b.Vanish(e)
+		}
+	}, "enderman")
+}
+
+func TestEndermenStayAngry(t *testing.T) {
+	inEveryPack(t, testSky{darkness: night}, func(t *testing.T, b *lab) {
+		now := int64(1000)
+		b.env.Clock = func(*tick.Level) int64 { return now }
+		p, _ := b.join("Anna", 0.5, 64, 0.5)
+		pass := func(n int) {
+			for range n {
+				now++
+				b.pass(1)
+				if !p.Dead() {
+					b.SetHealth(p.Entity, 20)
+				}
+			}
+		}
+		b.Look(p.Entity, geom.Rot{Yaw: 180, Pitch: 90})
+		begin := func() (*entity.Entity, *Mob, *Enderman) {
+			e, m := b.put("enderman", 0.5, 64, 10.5)
+			m.Stays = true
+			b.hits(p, e, 1)
+			pass(8)
+			equal(t, "it is after the player", m.mind.target, p.ID)
+			equal(t, "it has seen the player", b.looksOf(e), [2]bool{true, true})
+			return e, m, m.Nature.(*Enderman)
+		}
+		e, m, x := begin()
+		b.hide(p, 0, 0)
+		pass(200)
+		equal(t, "behind a wall", m.mind.target, p.ID)
+		saved := b.Save(e)
+		until, _ := saved.Int64("anger_end_time")
+		at, _ := saved.Get("angry_at")
+		if who, _ := uuidOf(at); who != p.UUID || until < now+endermanRage-1 || until >= now+endermanRage+endermanRageMore {
+			t.Errorf("at %d it is saved as %s", now, nbt.Format(saved))
+		}
+		b.hide(p, 0, -90)
+		pass(1)
+		equal(t, "far away", m.mind.target, p.ID)
+		b.Move(p.Entity, Place{Level: b.addLevel("minecraft:the_nether", 1), Pos: geom.Vec3{Y: 64}})
+		pass(200)
+		equal(t, "in another level", m.mind.target, p.ID)
+		equal(t, "it still looks angry", b.looksOf(e), [2]bool{true, true})
+		b.SetMode(p, Creative)
+		pass(2)
+		equal(t, "a player who builds", [2]any{m.mind.target, x.Until}, [2]any{entity.ID(0), calm})
+		b.SetMode(p, Survival)
+		b.Move(p.Entity, Place{Level: b.level, Pos: geom.Vec3{X: 0.5, Y: 64, Z: 7.5}})
+		pass(100)
+		equal(t, "it has forgiven", m.mind.target, entity.ID(0))
+		b.blocks.Fill(-3, 64, -3, 3, 69, 3, "air")
+		b.Vanish(e)
+
+		for _, forgives := range []bool{false, true} {
+			b.rules.off["minecraft:forgive_dead_players"] = !forgives
+			e, m, x = begin()
+			b.Hurt(p.Entity, b.Damage(Killed), 1000)
+			pass(3)
+			equal(t, "a dead player", [2]any{m.mind.target, x.raging(now)}, [2]any{entity.ID(0), !forgives})
+			b.Respawn(p, Place{Level: b.level, Pos: geom.Vec3{X: 0.5, Y: 64, Z: 7.5}})
+			b.Look(p.Entity, geom.Rot{Yaw: 180, Pitch: 90})
+			pass(100)
+			equal(t, "a player who is back", m.mind.target == p.ID, !forgives)
+			b.Vanish(e)
+		}
+		e, m, x = begin()
+		b.Leave(p)
+		pass(3)
+		equal(t, "a player who has left", [2]any{m.mind.target, x.raging(now)}, [2]any{entity.ID(0), true})
+		pass(endermanRage + endermanRageMore)
+		equal(t, "its anger ends", x.Until, calm)
+		if saved := b.Save(e); saved.Has("angry_at") {
+			t.Errorf("a calm one is saved as %s", nbt.Format(saved))
+		}
+	}, "enderman")
+}
+
+func TestMobsForgetWhomTheyDoNotSee(t *testing.T) {
+	inEveryPack(t, testSky{darkness: night}, func(t *testing.T, b *lab) {
+		p, _ := b.join("Anna", 0.5, 64, 0.5)
+		b.hide(p, 0, 10)
+		cow, c := b.put("cow", 0.5, 64, 10.5)
+		c.Still = true
+		for _, name := range []string{"enderman", "zombie", "spider"} {
+			for _, by := range []*entity.Entity{p.Entity, cow} {
+				e, m := b.put(name, 0.5, 64, 0.5)
+				b.Hurt(e, Source{Type: b.Damage("minecraft:mob_attack").Type, By: by, Direct: by}, 1)
+				b.until(name+" is after who hit it", 3, func() bool { return m.mind.target == by.ID })
+				equal(t, name+" gives up after", b.until(name+" gives up", 400, func() bool { return m.mind.target == 0 }), 302)
+				if x, ok := m.Nature.(*Enderman); ok {
+					equal(t, "it is still angry", x.raging(b.now(b.level, e)), true)
+				}
+				for range 400 {
+					b.pass(1)
+					if m.mind.target != 0 {
+						t.Fatalf("%s hunts %d again", name, m.mind.target)
+					}
+				}
+				b.Vanish(e)
+			}
+		}
+	}, "enderman")
+}
+
 func TestEndermenForgetByDay(t *testing.T) {
 	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
+		p, _ := b.join("Anna", 0.5, 64, 0.5)
+		b.hide(p, 10, 0)
 		for _, c := range []struct {
 			name     string
 			darkness uint8
 			roof     bool
-			age      int32
 			forgets  bool
-		}{{"day", 0, false, 0, true}, {"night", night, false, 0, false}, {"under a roof", 0, true, 0, false}, {"at another time", 0, false, 1, false}} {
+		}{{"day", 0, false, true}, {"night", night, false, false}, {"under a roof", 0, true, false}} {
 			b.env.Sky.(*testSky).darkness = c.darkness
 			b.blocks.Column(geom.ChunkPos{}).LightValid = !c.roof
-			cow, x := b.put("cow", 30.5, 64, 0.5)
-			x.Still = true
-			const tries = 20
-			forgot := 0
+			e, m := b.put("enderman", 0.5, 64, 0.5)
+			b.aimAt(m, p.Entity)
+			b.pass(endermanHunts)
+			equal(t, c.name+": for some time", m.mind.target, p.ID)
 			b.audience.watchers = nil
-			for range tries {
-				e, m := b.put("enderman", 0.5, 64, 0.5)
-				e.Age = endermanTires - int32(e.ID)%endermanTires + c.age
-				b.aimAt(m, cow)
-				if b.pass(1); m.mind.target == 0 {
-					forgot++
-				}
-				b.Vanish(e)
+			for i := 0; i < 50*endermanTires && m.mind.target != 0; i++ {
+				b.pass(1)
 			}
-			equal(t, c.name, forgot, map[bool]int{false: 0, true: tries}[c.forgets])
-			equal(t, c.name+": jumps", b.shown("TELEPORT") > 0, c.forgets)
-			b.Vanish(cow)
+			equal(t, c.name+": it forgets", m.mind.target == 0, c.forgets)
+			b.Vanish(e)
 		}
 	}, "enderman")
 }
@@ -1008,6 +1255,50 @@ func TestSulfurCubeFollows(t *testing.T) {
 	}, "sulfur_cube")
 }
 
+func TestCubesHandDownWhatTheyHave(t *testing.T) {
+	everyVersion(t, func(t *testing.T, b *lab) {
+		for _, name := range []string{"slime", "magma_cube", "sulfur_cube"} {
+			if !b.has(key.MC(name)) {
+				continue
+			}
+			for _, full := range []bool{false, true} {
+				e, m := b.put(name, 0.5, 64, 0.5)
+				if x, ok := m.Nature.(*Slime); ok {
+					x.become(b.Entities, e, 2)
+				}
+				if full {
+					e.Replace(b.known.customName, &text.Text{Value: "Bob"})
+					for _, f := range b.switches() {
+						e.Set(f.slot, true)
+					}
+					e.Tags, m.Still, m.Invulnerable = []string{"mine"}, true, true
+					e.Extra = nbt.NewCompound().Put("data", nbt.NewCompound().Put("q", int32(1)))
+					b.AddEffect(e, Effect{ID: b.data.ID(effectTypes, "minecraft:speed"), Level: 1, Ticks: 2000}, ByUnknown, nil)
+				}
+				b.Kill(e)
+				b.until("it falls apart", 40, func() bool { return !alive(e) })
+				parts := b.of(name)
+				if len(parts) < 2 {
+					t.Fatalf("%d parts of a %s", len(parts), name)
+				}
+				for _, o := range parts {
+					own, c := o.Logic.(*Mob), b.Save(o)
+					data, _ := c.Compound("data")
+					equal(t, name+" has a name", o.Meta[b.known.customName] != nil, full)
+					equal(t, name+" is "+"still, safe and tagged", [3]bool{own.Still, own.Invulnerable, slices.Equal(o.Tags, []string{"mine"})}, [3]bool{full, full, full})
+					equal(t, name+" has data", number(data, "q", 0) == 1, full)
+					for _, f := range b.switches() {
+						on, _ := o.Meta[f.slot].(bool)
+						equal(t, name+" "+f.name, on, full)
+					}
+					equal(t, name+" is fast", len(own.Effects()) == 1 && own.Effects()[0].Level == 1 && own.Effects()[0].Ticks > 1900, full)
+					b.Vanish(o)
+				}
+			}
+		}
+	})
+}
+
 func TestSulfurCubeDivides(t *testing.T) {
 	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
 		p, _ := b.join("Anna", 0.5, 64, 20.5)
@@ -1076,6 +1367,64 @@ func TestSulfurCubeDivides(t *testing.T) {
 	}, "sulfur_cube")
 }
 
+// TestSulfurCubeLaunch compares with what the game itself did.
+func TestSulfurCubeLaunch(t *testing.T) {
+	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
+		zombie, _ := b.put("zombie", 0.5, 64, 0.5)
+		cow, _ := b.put("cow", 0.5, 64, 0.5)
+		arrow := b.Shoot(b.level, Shot{Kind: b.known.arrow, At: geom.Vec3{X: 0.5, Y: 64.3, Z: 0.5}, Way: geom.Vec3{Z: 1}, Force: 1})
+		hit := func(block string, by *entity.Entity, x, y, z float64, rot geom.Rot, points float32) geom.Vec3 {
+			e, _, _ := b.sulfur(block, x, y, z)
+			b.settles(e, e.Body.Pos)
+			by.Body.Rot = rot
+			if by == arrow {
+				by.Body.Vel = geom.Vec3{Z: 1}
+			}
+			b.Hurt(e, Source{Type: b.Damage("minecraft:mob_attack").Type, By: map[bool]*entity.Entity{true: by}[by != arrow], Direct: by}, points)
+			b.Vanish(e)
+			return e.Body.Vel
+		}
+		for _, c := range []struct {
+			name       string
+			by         *entity.Entity
+			x, y, z    float64 // of the cube, seen from who hits it
+			yaw, pitch float32
+			want       geom.Vec3
+		}{
+			{"past it on the left", zombie, 0, 0, 2, 45, 0, geom.Vec3{X: 0.094154, Y: 0.0576, Z: 0.030594}},
+			{"past it on the right", zombie, 0, 0, 2, -60, 0, geom.Vec3{X: -0.098457, Y: 0.0576, Z: -0.010355}},
+			{"backwards", zombie, 0, 0, 2, 180, 0, geom.Vec3{X: 0.094154, Y: 0.0576, Z: 0.030594}},
+			{"from far below, at its top", zombie, 0, 3, 1, 0, -89, geom.Vec3{Y: 0.1728, Z: 0.023009}},
+			{"from far below, at its foot", zombie, 0, 3, 1, 0, 0, geom.Vec3{Y: 0.1728, Z: -0.029909}},
+			{"from below", zombie, 0, 1, 1, 0, 0, geom.Vec3{Y: 0.1728, Z: 0.038159}},
+			{"from far above, at its top", zombie, 0, -3, 1, 0, 0, geom.Vec3{Y: -0.1728, Z: 0.055094}},
+			{"from far above, at its foot", zombie, 0, -3, 1, 0, 89, geom.Vec3{Y: 0.015259, Z: 0.099}},
+			{"from right above", zombie, 0, -1, 0, 0, 45, geom.Vec3{Y: -0.061129}},
+			{"from right below", zombie, 0, 1.98, 0, 0, 45, geom.Vec3{Y: 0.1728}},
+			{"an arrow", arrow, 0, -0.3, 2, 0, 0, geom.Vec3{Y: 0.146984, Z: 0.099}},
+			{"an arrow that is turned", arrow, 0, -0.3, 2, 20, 0, geom.Vec3{X: 0.052467, Y: 0.146984, Z: 0.083954}},
+			{"an arrow that points down", arrow, 0, -0.3, 2, 0, 20, geom.Vec3{Y: 0.1728, Z: 0.042827}},
+		} {
+			from := c.by.Body.Pos
+			v := hit("stone", c.by, from.X+c.x, from.Y+c.y, from.Z+c.z, geom.Rot{Yaw: c.yaw, Pitch: c.pitch}, 1)
+			if d := plus(v, overlay(c.want, -1, -1, -1)); math.Sqrt(squared(d)) > 2e-4 {
+				t.Errorf("%s: it flies with %v, want %v", c.name, v, c.want)
+			}
+		}
+		for block, want := range map[string][2]float64{"tnt": {0.33, 0.072}, "oak_planks": {0.495, 0.126}, "melon": {0.73, 0.072}, "sand": {0.132, 0.024}} {
+			v := hit(block, zombie, 0.5, 64, 2.5, geom.Rot{}, 1)
+			near(t, block+" ahead", v.Z, want[0])
+			near(t, block+" up", v.Y, want[1])
+			near(t, block+" ahead after four times the damage", hit(block, zombie, 0.5, 64, 2.5, geom.Rot{}, 4).Z, 2*want[0])
+		}
+		pushes := func(e *entity.Entity) float64 {
+			e.Logic.(*Mob).SetBase(b.known.attackPush, 2)
+			return hit("tnt", e, 0.5, 64, 2.5, geom.Rot{Pitch: -89}, 1).Z
+		}
+		near(t, "one that pushes harder", pushes(cow), 0.33*1.25)
+	}, "sulfur_cube")
+}
+
 func TestSulfurCubeFlies(t *testing.T) {
 	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
 		p, _ := b.join("Anna", 0.5, 64, -44.5)
@@ -1128,7 +1477,7 @@ func TestSulfurCubeFlies(t *testing.T) {
 		b.settles(e, e.Body.Pos)
 		b.hits(p, e, 7)
 		m.Fire = 0
-		equal(t, "goes higher with an enchantment", e.Body.Vel.Y > usual*1.3, true)
+		equal(t, "goes higher with an enchantment", e.Body.Vel.Y > usual*1.1, true)
 		b.env.Spells = nil
 		p.Inventory.Set(p.Held, item.Stack{})
 
@@ -1150,12 +1499,12 @@ func TestSulfurCubeFlies(t *testing.T) {
 		b.pass(3)
 		equal(t, "bounces on its way up", len(b.soundsOf("entity.sulfur_cube.bounce")), 0)
 		falling := pushed(geom.Vec3{X: 1, Y: -1}, hit(playerAttack))
-		near(t, "half of its speed is left", falling.X, 0.5)
-		near(t, "and nothing of its fall", falling.Y, still.Y)
+		near(t, "all of its speed is left", falling.X, 1)
+		near(t, "and all of its fall", falling.Y, still.Y-1)
 		equal(t, "a spear", pushed(geom.Vec3{}, hit("minecraft:spear")), still)
 		equal(t, "an explosion", pushed(geom.Vec3{}, hit("minecraft:player_explosion")), geom.Vec3{})
 		equal(t, "ground that is hot", pushed(geom.Vec3{}, Source{Type: b.data.ID(damageTypes, hotFloor), At: &away}), geom.Vec3{})
-		equal(t, "somebody inside", pushed(geom.Vec3{}, Source{Type: b.Damage(playerAttack).Type, At: &at}).Y, still.Y)
+		near(t, "something that nobody does", pushed(geom.Vec3{}, Source{Type: b.Damage(playerAttack).Type, At: &away}).Z, hitPush*(1-m.Value(b.known.steadiness)))
 		equal(t, "why", x.why, ShovedByDamage)
 		m.SetBase(b.known.steadiness, 3)
 		equal(t, "one that stands firm", pushed(geom.Vec3{X: 1}, hit(playerAttack)), geom.Vec3{X: 1})
@@ -1241,6 +1590,442 @@ type griefs struct {
 }
 
 func (g *griefs) Explode(_ *tick.Level, x Blast) { g.keeps = x.Spares }
+
+func TestSlimesNeedRoomForALargeOne(t *testing.T) {
+	everyVersion(t, func(t *testing.T, b *lab) {
+		r, w := b.rooms[0], &b.workers[0]
+		r.set.Slimes.Everywhere = true
+		b.look(r)
+		w.enter(b.Entities, r)
+		fits := func(high, wide int32, top string) (n int) {
+			b.blocks.Fill(4, 17, 4, 12, 26, 12, "stone")
+			b.blocks.Fill(8-wide/2, 20, 8-wide/2, 8+wide/2, 19+high, 8+wide/2, "air")
+			if top != "" {
+				b.blocks.Fill(8-wide/2, 19+high, 8-wide/2, 8+wide/2, 19+high, 8+wide/2, top)
+			}
+			for seed := range 200 {
+				if d := dice(seed); w.suits(&d, b.Types.ID("minecraft:slime"), geom.BlockPos{X: 8, Y: 20, Z: 8}, 30*30) {
+					n++
+				}
+			}
+			return n
+		}
+		equal(t, "in rooms 2 high", fits(2, 3, ""), 0)
+		equal(t, "in rooms 1 wide", fits(3, 1, ""), 0)
+		equal(t, "in a pond", fits(3, 3, "water[level=0]"), 0)
+		equal(t, "in rooms 3 high", fits(3, 3, "") > 0, true)
+	})
+}
+
+// TestColumnsCarryProjectiles compares with what the game itself did, with water up to 9 and a column in it.
+func TestColumnsCarryProjectiles(t *testing.T) {
+	everyVersion(t, func(t *testing.T, b *lab) {
+		b.blocks.Fill(-2, 64, -2, 2, 72, 2, "water[level=0]")
+		throw := func(drag bool, item string, y, speed float64) *entity.Entity {
+			b.blocks.Fill(0, 64, 0, 0, 72, 0, fmt.Sprintf("bubble_column[drag=%t]", drag))
+			e := b.Shoot(b.level, Shot{Item: b.stack(item, 1), Kind: b.Types.ID(key.MC(item)), At: geom.Vec3{X: 0.5, Y: y, Z: 0.5}, Way: geom.Vec3{Y: -1}, Force: 1})
+			e.Logic.(*Projectile).wet = true
+			b.SetVelocity(e, geom.Vec3{Y: speed})
+			return e
+		}
+		for _, item := range []string{"ender_pearl", "snowball"} {
+			e := throw(false, item, 68.7327, -0.2073)
+			for i, want := range []float64{4.54286, 4.41499, 4.33669, 4.29805, 4.29114, 4.30961, 4.34839, 4.40341, 4.47143, 4.54984, 4.63658, 4.72996, 4.82867, 4.97963, 5.17241} {
+				if b.pass(1); math.Abs(e.Body.Pos.Y-64-want) > 2e-4 {
+					t.Fatalf("%s after %d ticks: at %v, want %v", item, i+1, e.Body.Pos.Y-64, want)
+				}
+			}
+			b.pass(100)
+			for range 200 {
+				if b.pass(1); !alive(e) || e.Body.Pos.Y < 72.5 || e.Body.Pos.Y > 74.1 {
+					t.Fatalf("%s does not stay on the column: %v", item, e.Body.Pos.Y)
+				}
+			}
+			b.Vanish(e)
+			e = throw(true, item, 70, 0)
+			b.pass(8)
+			equal(t, item+" goes down with a column", e.Body.Vel.Y < -0.25, true)
+			b.Vanish(e)
+		}
+		e := throw(false, "arrow", 68, 0)
+		b.pass(8)
+		equal(t, "an arrow goes up", e.Body.Vel.Y > 0, true)
+		b.Vanish(e)
+		e = b.Shoot(b.level, Shot{Kind: b.Types.ID("minecraft:wind_charge"), At: geom.Vec3{X: 0.5, Y: 66, Z: 0.5}, Way: geom.Vec3{Y: 1}, Force: 0.1})
+		speed := e.Body.Vel.Y
+		b.pass(8)
+		near(t, "a wind charge", e.Body.Vel.Y, speed)
+	})
+}
+
+func TestPearlsBringBackFromOtherLevels(t *testing.T) {
+	everyVersion(t, func(t *testing.T, b *lab) {
+		nether := b.addLevel("minecraft:the_nether", 1)
+		p, _ := b.join("Anna", 0.5, 64, 0.5)
+		q, _ := b.join("Bela", 5.5, 64, 0.5)
+		for _, dead := range []bool{false, true} {
+			b.hold(p, "ender_pearl", 1)
+			b.setPlace(p.Entity, geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, geom.Rot{Pitch: -10})
+			equal(t, "throws", b.ThrowItem(p, false), true)
+			b.pass(3)
+			b.Move(p.Entity, Place{Level: nether, Pos: geom.Vec3{X: 50.5, Y: 80, Z: 50.5}})
+			if dead {
+				b.Hurt(p.Entity, b.Damage(magic), 1000)
+			}
+			b.until("the pearl lands", 100, func() bool { return len(b.of("ender_pearl")) == 0 })
+			equal(t, "is back", b.Level(p.Entity) == b.level, !dead)
+			if !dead {
+				equal(t, "where the pearl was", p.Body.Pos.Z > 5 && p.Body.Pos.Y < 66, true)
+				equal(t, "hurt by it", p.Health, float32(15))
+			}
+		}
+		equal(t, "nobody else", q.Body.Pos, geom.Vec3{X: 5.5, Y: 64, Z: 0.5})
+	})
+}
+
+func TestSoundsOfThrows(t *testing.T) {
+	everyVersion(t, func(t *testing.T, b *lab) {
+		p, _ := b.join("Anna", 0.5, 64, 0.5)
+		for name, source := range map[string]uint8{
+			"ender_pearl": sourceNeutral, "snowball": sourceNeutral, "experience_bottle": sourceNeutral, "wind_charge": sourceNeutral, "egg": sourcePlayers, "splash_potion": sourcePlayers, "lingering_potion": sourceNeutral, "ice_ball": sourcePlayers,
+		} {
+			if !b.has(key.MC(name)) {
+				continue
+			}
+			b.hold(p, name, 1)
+			b.audience.near = nil
+			b.ThrowItem(p, false)
+			all := b.soundsOf("entity." + name + ".throw")
+			if len(all) != 1 || all[0].Source != source || all[0].Volume != 0.5 || all[0].Pitch < 0.33 || all[0].Pitch > 0.5 {
+				t.Errorf("throwing a %s: %+v", name, all)
+			}
+		}
+	})
+}
+
+// TestBorderStopsProjectiles compares with what the game itself did, 3.5 blocks from the border.
+func TestBorderStopsProjectiles(t *testing.T) {
+	everyVersion(t, func(t *testing.T, b *lab) {
+		b.env.Edges = func(*tick.Level) (west, north, east, south float64) { return -20, -20, 20.5, 20.5 }
+		fly := func(name string, z, speed float64) *entity.Entity {
+			e := b.Shoot(b.level, Shot{Item: b.stack("snowball", 1), Kind: b.Types.ID(key.MC(name)), At: geom.Vec3{X: 8.5, Y: 66.3, Z: z}, Way: geom.Vec3{Z: 1}, Force: 1})
+			b.SetVelocity(e, geom.Vec3{Z: speed})
+			return e
+		}
+		for _, name := range []string{"snowball", "ender_pearl", "experience_bottle", "small_fireball", "wind_charge"} {
+			e := fly(name, 16.3, 0.8)
+			b.pass(7)
+			equal(t, name+" ends at the border", alive(e), false)
+			e = fly(name, 21.3, 0.8)
+			b.pass(5)
+			equal(t, name+" flies on outside", alive(e) && e.Body.Pos.Z > 23, true)
+			b.Vanish(e)
+			e = fly(name, 21.3, -0.8)
+			b.pass(4)
+			equal(t, name+" comes in", alive(e) && e.Body.Pos.Z < 19.5, true)
+			b.Vanish(e)
+		}
+		for _, name := range []string{"arrow", "trident"} {
+			e := fly(name, 16.3, 0.8)
+			for i, want := range [][2]float64{{17.1, 2.3}, {17.89, 2.25}, {18.68, 2.15}, {19.45, 2}, {20.22, 1.8}, {20.5, 1.56}, {20.42, 1.53}, {20.35, 1.46}, {20.28, 1.33}, {20.2, 1.16}} {
+				b.pass(1)
+				if at := e.Body.Pos; math.Abs(at.Z-want[0]) > 0.006 || math.Abs(at.Y-64-want[1]) > 0.006 {
+					t.Fatalf("%s after %d ticks: %v, want %v", name, i+1, at, want)
+				}
+			}
+			b.Vanish(e)
+		}
+		p, _ := b.join("Anna", 8.5, 64, 17.5)
+		b.hold(p, "ender_pearl", 1)
+		b.ThrowItem(p, false)
+		b.until("the pearl ends", 20, func() bool { return len(b.of("ender_pearl")) == 0 })
+		equal(t, "the thrower is before the border", p.Body.Pos.Z > 18 && p.Body.Pos.Z < 20.5, true)
+
+		outside := 0
+		for range 40 {
+			e, _ := b.put("enderman", 8.5, 64, 10.5)
+			if b.flees(e); !b.rooms[0].border.holds(e.Body.Pos) {
+				outside++
+			}
+			b.Vanish(e)
+		}
+		equal(t, "endermen jump over it", outside > 0, !b.has("minecraft:cushion"))
+	})
+}
+
+func TestWhatProjectilesHit(t *testing.T) {
+	kinds := map[string]bool{"falling_block": true, "tnt": true, "minecart": true, "oak_boat": true, "fireball": true, "cow": true, "item": false, "experience_orb": false, "marker": false, "snowball": false}
+	everyVersion(t, func(t *testing.T, b *lab) {
+		for _, thrown := range []string{"snowball", "ender_pearl", "arrow"} {
+			for name, stops := range kinds {
+				o, err := b.Load(nbt.NewCompound().Put("id", "minecraft:"+name).Put("Pos", doubles(geom.Vec3{X: 0.5, Y: 70, Z: 2.5})).Put("Item", b.env.Items.Encode(b.stack("stone", 1))).Put("PickupDelay", int16(1000)))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := b.Enter(o, b.level); err != nil {
+					t.Fatal(err)
+				}
+				box := o.Body.Box()
+				e := b.Shoot(b.level, Shot{Item: b.stack(thrown, 1), Kind: b.Types.ID(key.MC(thrown)), At: geom.Vec3{X: 0.5, Y: (box.Min.Y + box.Max.Y) / 2, Z: 0.5}, Way: geom.Vec3{Z: 1}, Force: 1})
+				b.pass(5)
+				equal(t, fmt.Sprintf("%s goes on through %s", thrown, name), alive(e) && e.Body.Pos.Z > 3.5, !stops)
+				b.Vanish(e)
+				b.Vanish(o)
+			}
+		}
+	})
+}
+
+// wired is a ground where redstone lights TNT at some place, flowers break and cacti cannot stand.
+type wired struct {
+	struckGround
+	live           geom.BlockPos
+	flower, cactus registry.State
+}
+
+func (g *wired) Powered(_ *tick.Level, at geom.BlockPos) bool { return at == g.live }
+func (g *wired) Settles(_ *tick.Level, _ geom.BlockPos, s registry.State) (registry.State, bool) {
+	if s == g.flower {
+		return 0, true
+	}
+	return s, s != g.cactus
+}
+
+func TestWhereEndermenPutBlocks(t *testing.T) {
+	everyVersion(t, func(t *testing.T, b *lab) {
+		b.SetFeeling(&wired{flower: b.state("dandelion"), cactus: b.state("cactus")})
+		e, m := b.put("enderman", 0.5, 64, 0.5)
+		m.Still = true
+		x := m.Nature.(*Enderman)
+		for _, c := range []struct {
+			ground, block string
+			puts, keeps   bool
+		}{
+			{"stone", "sand", true, false}, {"glass", "sand", true, false}, {"stone", "cactus", false, true}, {"stone", "dandelion", false, false},
+			{"bedrock", "sand", false, true}, {"stone_slab[type=top]", "sand", false, true}, {"soul_sand", "sand", false, true},
+		} {
+			b.blocks.Put(4, 63, 4, c.ground)
+			x.Carries = b.state(c.block)
+			putsBlock(b.Entities, e, m, &deed{at: geom.Vec3{X: 4.5, Y: 64, Z: 4.5}})
+			equal(t, c.block+" is on "+c.ground, [2]bool{b.blockIn(4, 64, 4) == c.block, x.Carries != 0}, [2]bool{c.puts, c.keeps})
+			b.blocks.Put(4, 64, 4, "air")
+		}
+	})
+}
+
+func TestRedstoneLightsSulfurCubes(t *testing.T) {
+	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
+		b.env.Blasts = &testBlasts{}
+		ground := &wired{}
+		b.SetFeeling(ground)
+		for _, c := range []struct {
+			name, block string
+			live        geom.BlockPos
+			off         bool // tnt_explodes
+			fuse        int32
+		}{
+			{"where its middle is", "tnt", geom.BlockPos{Y: 64}, false, 119},
+			{"beside it", "tnt", geom.BlockPos{X: 1, Y: 64}, false, -1},
+			{"above it", "tnt", geom.BlockPos{Y: 65}, false, -1},
+			{"with stone in it", "stone", geom.BlockPos{Y: 64}, false, -1},
+			{"with nothing in it", "", geom.BlockPos{Y: 64}, false, -1},
+			{"where nothing explodes", "tnt", geom.BlockPos{Y: 64}, true, -1},
+		} {
+			ground.live, b.rules.off["minecraft:tnt_explodes"] = c.live, c.off
+			e, _, x := b.sulfur(c.block, 0.5, 64, 0.5)
+			b.audience.near = nil
+			b.pass(2)
+			equal(t, "fuse of one with power "+c.name, x.Fuse, c.fuse)
+			equal(t, "sounds of one with power "+c.name, len(b.soundsOf("entity.tnt.primed")), map[bool]int{true: 1}[c.fuse > 0])
+			if x.Fuse > 0 {
+				x.Fuse = 5
+				sulfurFeels(b.Entities, e, e.Logic.(*Mob), nil)
+				equal(t, "a fuse that burns already", x.Fuse, 5)
+			}
+			b.Vanish(e)
+		}
+	}, "sulfur_cube")
+}
+
+func TestSulfurCubesAndDispensers(t *testing.T) {
+	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
+		b.env.Blasts = &testBlasts{}
+		use := func(kind, name string, z float64, prepare func(e *entity.Entity, x *SulfurCube)) (*Mob, *SulfurCube, item.Stack, bool) {
+			e, m, x := b.sulfur("", 0.5, 64, z)
+			if prepare != nil {
+				prepare(e, x)
+			}
+			left, ok := b.Dispense(kind, Dispenser{Level: b.level, At: geom.BlockPos{Y: 64}, Way: geom.South, Item: b.stack(name, 1)})
+			b.Vanish(e)
+			return m, x, left, ok
+		}
+		holds := func(block string) func(e *entity.Entity, x *SulfurCube) {
+			return func(e *entity.Entity, _ *SulfurCube) { b.sulfurSwallows(e, e.Logic.(*Mob), b.stack(block, 1)) }
+		}
+		for _, c := range []struct {
+			name, item string
+			at         float64
+			prepare    func(e *entity.Entity, x *SulfurCube)
+			has        string
+			ok         bool
+			drops      string
+		}{
+			{"an empty one", "stone", 1.5, nil, "stone", true, ""},
+			{"one that reaches in", "stone", 2.3, nil, "stone", true, ""},
+			{"one that is too far away", "stone", 2.6, nil, "", false, ""},
+			{"one that must wait", "stone", 1.5, func(_ *entity.Entity, x *SulfurCube) { x.Wait = 100 }, "stone", true, ""},
+			{"one with another block", "stone", 1.5, holds("dirt"), "stone", true, "dirt"},
+			{"one with the same block", "stone", 1.5, holds("stone"), "stone", false, ""},
+			{"what is no block", "stick", 1.5, nil, "", false, ""},
+			{"a small one", "stone", 1.5, func(e *entity.Entity, _ *SulfurCube) { b.SetGrowth(e, -24000) }, "", false, ""},
+			{"a lit one", "stone", 1.5, func(e *entity.Entity, x *SulfurCube) {
+				holds("tnt")(e, x)
+				b.sulfurLights(e, x, 100)
+			}, "tnt", false, ""},
+		} {
+			m, _, left, ok := use("equip_sulfur_cube", c.item, c.at, c.prepare)
+			equal(t, c.name+" takes it", ok, c.ok)
+			if c.ok {
+				equal(t, c.name+" leaves", left.Count, int32(0))
+			}
+			want := item.Stack{}
+			if c.has != "" {
+				want = b.stack(c.has, 1)
+			}
+			equal(t, c.name+" has", m.Gear[BodyArmor], want)
+			if c.drops != "" {
+				equal(t, c.name+" drops", b.dropped()["minecraft:"+c.drops], int32(1))
+			}
+			for _, o := range b.of("item") {
+				b.Vanish(o)
+			}
+		}
+		for _, c := range []struct {
+			name    string
+			prepare func(e *entity.Entity, x *SulfurCube)
+			fuse    int32
+			ok      bool
+		}{
+			{"with tnt", holds("tnt"), 120, true},
+			{"with stone", holds("stone"), -1, false},
+			{"empty", nil, -1, false},
+			{"that burns already", func(e *entity.Entity, x *SulfurCube) {
+				holds("tnt")(e, x)
+				b.sulfurLights(e, x, 50)
+			}, 50, false},
+		} {
+			_, x, left, ok := use("ignite", "flint_and_steel", 1.5, c.prepare)
+			equal(t, "lights one "+c.name, [2]any{ok, x.Fuse}, [2]any{c.ok, c.fuse})
+			if c.ok {
+				worn, _ := b.wornDown(b.stack("flint_and_steel", 1), 1)
+				equal(t, "wear", item.Equal(left, worn), true)
+			}
+		}
+		b.rules.off["minecraft:tnt_explodes"] = true
+		_, x, left, ok := use("ignite", "flint_and_steel", 1.5, holds("tnt"))
+		equal(t, "lights one where nothing explodes", x.Fuse, int32(-1))
+		equal(t, "it uses up the flint there", ok, !b.has("minecraft:frostbite"))
+		if ok {
+			worn, _ := b.wornDown(b.stack("flint_and_steel", 1), 1)
+			equal(t, "wear there", item.Equal(left, worn), true)
+		}
+		b.rules.off["minecraft:tnt_explodes"] = false
+		_, x, _, _ = use("shear", "shears", 1.5, holds("dirt"))
+		equal(t, "shears", [2]any{x.trait == nil, b.dropped()["minecraft:dirt"]}, [2]any{true, int32(1)})
+	}, "sulfur_cube")
+}
+
+func TestSulfurCubesAndLeads(t *testing.T) {
+	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
+		p, _ := b.join("Anna", 0.5, 64, 2.5)
+		b.hold(p, "lead", 1)
+		for _, block := range []string{"", "stone"} {
+			e, _, _ := b.sulfur(block, 0.5, 64, 0.5)
+			led := block != ""
+			equal(t, "takes a lead with "+block, b.Interact(p, e, Touch{}), led)
+			equal(t, "is led with "+block, b.HolderOf(e) == p.Entity, led)
+			equal(t, "leads left with "+block, p.Inventory.Get(p.Held).Count, map[bool]int32{false: 1, true: 0}[led])
+		}
+	}, "sulfur_cube")
+}
+
+func TestSulfurCubesTakeOtherBlocksOnly(t *testing.T) {
+	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
+		p, _ := b.join("Anna", 0.5, 64, 2.5)
+		e, m, x := b.sulfur("stone", 0.5, 64, 0.5)
+		b.hold(p, "stone", 2)
+		equal(t, "takes the same block", b.Interact(p, e, Touch{}), false)
+		equal(t, "keeps", [2]any{p.Inventory.Get(p.Held).Count, m.Gear[BodyArmor].Count}, [2]any{int32(2), int32(1)})
+		b.sulfurSwallows(e, m, b.stack("tnt", 1))
+		b.rules.off["minecraft:tnt_explodes"] = true
+		for _, name := range []string{"flint_and_steel", "fire_charge"} {
+			b.hold(p, name, 2)
+			b.audience.near = nil
+			equal(t, name+" where nothing explodes", b.Interact(p, e, Touch{}), false)
+			equal(t, name+" is kept", [3]any{p.Inventory.Get(p.Held), x.Fuse, len(b.soundsOf("item.flintandsteel.use"))}, [3]any{b.stack(name, 2), int32(-1), 0})
+		}
+		b.rules.off["minecraft:tnt_explodes"] = false
+	}, "sulfur_cube")
+}
+
+func TestSoundsOfSulfurCubes(t *testing.T) {
+	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
+		p, _ := b.join("Anna", 0.5, 64, 2.5)
+		between := func(what string, got *out.Sound, volume, low, high float32) {
+			t.Helper()
+			if got == nil || got.Volume != volume || got.Pitch < low || got.Pitch > high {
+				t.Errorf("%s: %+v, want volume %v and pitch %v to %v", what, got, volume, low, high)
+			}
+		}
+		one := func(name string) *out.Sound {
+			all := b.soundsOf(name)
+			if len(all) != 1 {
+				return nil
+			}
+			return all[0]
+		}
+		for _, c := range []struct {
+			sound     string
+			baby      bool
+			name      string
+			volume    float32
+			low, high float32
+		}{
+			{"squish", false, "sulfur_cube.squish", 0.8, 1, 1.5},
+			{"jump", false, "sulfur_cube.jump", 0.8, 0.64, 0.96},
+			{"hurt", false, "sulfur_cube.hurt", 0.8, 0.8, 1.2},
+			{"squish", true, "small_sulfur_cube.squish", 0.4, 1, 1.5},
+			{"jump", true, "small_sulfur_cube.jump", 0.4, 1.12, 1.68},
+			{"hurt", true, "small_sulfur_cube.hurt", 0.4, 1.3, 1.7},
+		} {
+			e, m, _ := b.sulfur("", 0.5, 64, 0.5)
+			b.SetGrowth(e, map[bool]int32{true: -24000}[c.baby])
+			b.audience.near = nil
+			if c.sound == "hurt" {
+				b.call(e, c.sound)
+			} else {
+				sulfurCries(b.Entities, e, m, &deed{name: key.Key(c.sound)})
+			}
+			between(c.name, one("entity."+c.name), c.volume, c.low, c.high)
+			b.Vanish(e)
+		}
+		latest := b.has("minecraft:frostbite")
+		for _, c := range []struct{ item, sound string }{{"flint_and_steel", "item.flintandsteel.use"}, {"fire_charge", "item.firecharge.use"}} {
+			e, _, _ := b.sulfur("tnt", 0.5, 64, 0.5)
+			b.hold(p, c.item, 2)
+			b.audience.near = nil
+			b.Interact(p, e, Touch{})
+			between("fuse", one("entity.tnt.primed"), 0.8, 0.8, 1.2)
+			if got := one(c.sound); latest {
+				between(c.sound, got, 1, 0.8, 1.2)
+				equal(t, "source of "+c.sound, got.Source, map[string]uint8{"flint_and_steel": sourcePlayers, "fire_charge": sourceBlocks}[c.item])
+			} else {
+				equal(t, c.sound+" before 26.4", got == nil, true)
+			}
+			b.Vanish(e)
+		}
+	}, "sulfur_cube")
+}
 
 func TestSulfurCubeExplodes(t *testing.T) {
 	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {

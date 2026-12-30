@@ -1,0 +1,252 @@
+package game
+
+import (
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/sirin-interact/gopher/internal/app/event"
+	"github.com/sirin-interact/gopher/internal/app/in"
+	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/entities"
+	"github.com/sirin-interact/gopher/internal/app/plugapi"
+	"github.com/sirin-interact/gopher/internal/app/port"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/text"
+)
+
+// dies lets somebody die and come back.
+func (c *client) dies(how string) *person {
+	c.r.Helper()
+	who := c.person()
+	c.r.must(how)
+	c.push(in.Respawn{})
+	c.r.until("the next life of "+c.name, func() bool { return c.r.lives(who) })
+	c.settle()
+	return who
+}
+
+func TestHardcoreOfEveryVersion(t *testing.T) {
+	eachRealVersion(t, func(t *testing.T, r *rig, h *host) {
+		refuse := false
+		heard := hear(h, func(x *event.PlayerGameModeChange) { x.Cancelled = refuse })
+		explores := func() (on bool) {
+			r.do(func() { on = rules{r.Game}.on(r.main().level, "minecraft:spectators_generate_chunks") })
+			return on
+		}
+		a := r.join("Alice")
+		if who := a.dies("kill Alice"); who.body.Mode != entities.Survival || len(*heard) > 0 {
+			t.Errorf("without hardcore Alice comes back in mode %d", who.body.Mode)
+		}
+		var err error
+		r.do(func() { err = h.core.WorldSet(0, "hardcore", int8(1)) })
+		a.settle()
+		if m := last[*out.Difficulty](a); err != nil || m.Level != 3 || m.Locked {
+			t.Errorf("in hardcore clients see %+v, %v", m, err)
+		}
+		if said := r.run("difficulty easy"); !strings.Contains(said, "has been set to Easy") {
+			t.Errorf("the command says %q", said)
+		}
+		if said := r.run("difficulty"); !strings.Contains(said, "difficulty is Hard") {
+			t.Errorf("after a change the difficulty is %q", said)
+		}
+
+		for _, mode := range []entities.Mode{entities.Survival, entities.Creative, entities.Adventure} {
+			r.do(func() { r.setMode(r.personOf(r.sessions.ByName("Alice").Body()), mode, entities.ModeByCommand) })
+			refuse, *heard = false, nil
+			who := a.dies("kill Alice")
+			if who.body.Mode != entities.Spectator || who.body.Previous != mode {
+				t.Errorf("after mode %d Alice has %d, before that %d", mode, who.body.Mode, who.body.Previous)
+			}
+			if len(*heard) != 1 || (*heard)[0].Mode != uint8(entities.Spectator) || plugapi.ModeCause((*heard)[0].Cause) != plugapi.ModeCauseHardcoreDeath {
+				t.Errorf("plugins heard %+v", *heard)
+			}
+			if m := last[*out.Respawn](a); m.Spawn.Mode != int8(mode) {
+				t.Errorf("the client comes back in mode %d", m.Spawn.Mode)
+			}
+			if m := last[*out.Abilities](a); m.Flags != 7 {
+				t.Errorf("the client may %b", m.Flags)
+			}
+		}
+		if on := explores(); on != (r.data.Version.Protocol >= protocol26_2) {
+			t.Errorf("spectators make new land: %v", on)
+		}
+		if who := a.dies("kill Alice"); who.body.Mode != entities.Spectator || who.body.Previous != entities.Adventure {
+			t.Errorf("a spectator who dies has mode %d, before that %d", who.body.Mode, who.body.Previous)
+		}
+
+		r.must("gamemode survival Alice")
+		refuse = true
+		if who := a.dies("kill Alice"); who.body.Mode != entities.Survival {
+			t.Errorf("although a plugin refuses, Alice gets mode %d", who.body.Mode)
+		}
+	})
+}
+
+func TestForcedModesOfEveryVersion(t *testing.T) {
+	eachRealVersion(t, func(t *testing.T, r *rig, h *host) {
+		refuse := false
+		var place plugapi.Loc
+		known := func(id int32) (mode float64) {
+			mode, err := h.core.EntityGetNumber(id, uint16(plugapi.NumMode))
+			info, err2 := h.core.EntityInfo(id)
+			at, err3 := h.core.EntityLoc(id)
+			if err := errors.Join(err, err2, err3); err != nil || info.At != at || at.W != 0 {
+				t.Errorf("plugins see %+v at %+v, %v", info, at, err)
+			}
+			place = at
+			return mode
+		}
+		var before float64
+		heard := hear(h, func(x *event.PlayerGameModeChange) {
+			x.Cancelled = refuse
+			before = known(x.P)
+		})
+		causes := func() (list []plugapi.ModeCause) {
+			for _, x := range *heard {
+				list = append(list, plugapi.ModeCause(x.Cause))
+			}
+			*heard = nil
+			return list
+		}
+		same := func(what string, want ...plugapi.ModeCause) {
+			t.Helper()
+			got := causes()
+			if len(got) != len(want) {
+				t.Errorf("%s: causes %v instead of %v", what, got, want)
+				return
+			}
+			for i := range want {
+				if got[i] != want[i] {
+					t.Errorf("%s: causes %v instead of %v", what, got, want)
+				}
+			}
+		}
+		sets := func(mode string, want string) {
+			t.Helper()
+			r.must("execute store result score #n n run defaultgamemode " + mode)
+			if said := r.run("scoreboard players get #n n"); !strings.Contains(said, want) {
+				t.Errorf("defaultgamemode %s: %q instead of %s", mode, said, want)
+			}
+		}
+		r.must("scoreboard objectives add n dummy")
+		a := r.join("Alice")
+		b := r.join("Bob")
+		sets("adventure", "#n has 0 ")
+		same("without force")
+		r.do(func() { r.opt.ForceMode = true })
+		r.must("gamemode creative Bob")
+		same("the command", plugapi.ModeCauseCommand)
+		sets("creative", "#n has 1 ")
+		same("with force", plugapi.ModeCauseDefaultGamemode)
+		sets("adventure", "#n has 2 ")
+		same("with force for both", plugapi.ModeCauseDefaultGamemode, plugapi.ModeCauseDefaultGamemode)
+		a.settle()
+		if m := last[*out.Event](a); m.Code != 3 || m.Value != 2 {
+			t.Errorf("Alice is told %+v", m)
+		}
+		if has(a, func(m *out.SystemChat) bool { return strings.Contains(plain(m.Text), "gameMode.changed") }) {
+			t.Error("Alice reads of her new mode")
+		}
+		r.must("op Bob")
+		b.push(in.ChooseMode{Mode: 3})
+		b.settle()
+		same("the keys", plugapi.ModeCauseGamemodeSwitcher)
+		r.do(func() { _ = h.core.PlayerSetMode(int32(r.people[1].body.ID), 0) })
+		same("a plugin", plugapi.ModeCausePlugin)
+
+		leaves := func(c *client) {
+			c.inbox.Closed(nil)
+			r.until(c.name+" to leave", func() (gone bool) { r.do(func() { gone = r.sessions.ByName(c.name) == nil }); return gone })
+		}
+		where := b.at()
+		leaves(b)
+		b = r.join("Bob")
+		same("coming back", plugapi.ModeCauseDefaultGamemode)
+		if before != 0 || (geom.Vec3{X: place.X, Y: place.Y, Z: place.Z}) != where {
+			t.Errorf("while Bob comes back plugins see mode %v at %+v", before, place)
+		}
+		if m := last[*out.Login](b); m.Spawn.Mode != 2 || m.Spawn.Previous != 3 || b.person().body.Mode != entities.Adventure {
+			t.Errorf("Bob comes back with %+v", m.Spawn)
+		}
+		r.must("gamemode creative Bob")
+		leaves(b)
+		refuse, *heard = true, nil
+		b = r.join("Bob")
+		same("coming back although a plugin refuses", plugapi.ModeCauseDefaultGamemode)
+		if m := last[*out.Login](b); m.Spawn.Mode != 1 || b.person().body.Mode != entities.Creative {
+			t.Errorf("Bob comes back with %+v", m.Spawn)
+		}
+
+		leaves(b)
+		refuse = false
+		spots := hear(h, func(x *event.PlayerSpawnPlace) {
+			if mode := known(x.P); mode != 2 || place != x.At {
+				t.Errorf("before the first place %+v plugins see mode %v at %+v", x.At, mode, place)
+			}
+		})
+		r.join("Bob")
+		if len(*spots) != 1 {
+			t.Errorf("plugins were asked for %d places", len(*spots))
+		}
+	})
+}
+
+// TestThrownOutInHardcore lets a plugin throw somebody out who is coming back.
+func TestThrownOutInHardcore(t *testing.T) {
+	eachRealVersion(t, func(t *testing.T, r *rig, h *host) {
+		a := r.join("Alice")
+		heard := hear[event.PlayerGameModeChange](h, nil)
+		hear(h, func(x *event.PlayerRespawn) {
+			if err := h.core.PlayerKick(x.P, text.Plain("enough")); err != nil {
+				t.Error(err)
+			}
+		})
+		r.do(func() {
+			if err := h.core.WorldSet(0, "hardcore", int8(1)); err != nil {
+				t.Error(err)
+			}
+		})
+		r.must("kill Alice")
+		a.push(in.Respawn{})
+		r.until("Alice to leave", func() (gone bool) { r.do(func() { gone = r.sessions.ByName("Alice") == nil }); return gone })
+		if len(*heard) > 0 {
+			t.Errorf("plugins heard %+v of somebody who has left", *heard)
+		}
+		r.do(func() {
+			if !(rules{r.Game}).on(r.main().level, "minecraft:spectators_generate_chunks") {
+				t.Error("spectators make no new land although nobody is one")
+			}
+		})
+	})
+}
+
+func TestHardcoreLeavesAddedWorldsAlone(t *testing.T) {
+	d := newDisk(testData())
+	a := &atlas{Levels: &d.levels, d: d, worlds: map[key.Key]*port.StoredWorld{}, open: map[key.Key]bool{}}
+	h := &host{own: "greet"}
+	r := startWithHost(t, d, h, func(o *Options) { o.Levels = a })
+	l := r.create(arena(stoneFloor))
+	r.do(func() {
+		both := rules{r.Game}
+		same := func(what string, main, added uint8) {
+			t.Helper()
+			if m, n := both.Difficulty(r.main().level), both.Difficulty(l); m != main || n != added || both.difficultyOf(l).Level != added {
+				t.Errorf("%s the world has difficulty %d and the added one %d", what, m, n)
+			}
+		}
+		set := func(on int8) {
+			if err := h.core.WorldSet(int32(l.Index), "hardcore", on); err != nil {
+				t.Error(err)
+			}
+		}
+		set(1)
+		same("with hardcore", hard, easy)
+		both.SetDifficulty(l, 0)
+		both.SetDifficulty(r.main().level, easy)
+		same("after a change", hard, 0)
+		set(0)
+		same("without hardcore", hard, 0)
+	})
+}

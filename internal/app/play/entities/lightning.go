@@ -159,7 +159,9 @@ func (s *Entities) tickTraps(*tick.Tick) {
 		if on, _ := entityOf(e).Extra.Bool(savedTrap); !alive(e) || !on {
 			continue
 		}
-		if s.clock >= t.ends {
+		if e.Logic.(*Mob).Stays && s.modernMounts(e) {
+			t.ends = s.clock + trapWaits - uint64(number(e.Extra, savedTrapTime, 0)) // its time stands still
+		} else if s.clock >= t.ends {
 			s.exit(e, entity.Discarded)
 			continue
 		}
@@ -194,7 +196,9 @@ func (s *Entities) spring(r *room, e *entity.Entity) {
 		at := plus(e.Body.Pos, geom.Vec3{X: s.rand.Float64()*2 - 1, Z: s.rand.Float64()*2 - 1})
 		horse := s.newMob(e.Type, at)
 		horse.Extra.PutBool("Tame", true)
-		horse.Logic.(*Mob).pause = trapSpared
+		m := horse.Logic.(*Mob)
+		m.Stays = true
+		s.spare(m, trapSpared)
 		s.finish(horse, r.Level, "TRAP")
 		if s.appear(horse, r.Level, "TRAP") {
 			s.saddleUp(r, horse)
@@ -213,10 +217,13 @@ func (s *Entities) saddleUp(r *room, horse *entity.Entity) {
 	rider := s.newMob(kind, horse.Body.Pos)
 	s.finish(rider, r.Level, "JOCKEY")
 	m := rider.Logic.(*Mob)
-	m.Stays, m.pause = true, trapSpared
+	m.Stays = true
+	s.spare(m, trapSpared)
 	if m.Gear[Head].Count <= 0 {
 		m.Gear[Head] = s.one("minecraft:iron_helmet")
 	}
+	hard := s.harshness(r.Level, blockAt(horse.Body.Pos))
+	m.Gear[Head], m.Gear[MainHand] = s.imbue(m.Gear[Head], hard), s.imbue(m.Gear[MainHand], hard)
 	s.present(rider, m)
 	if s.appear(rider, r.Level, "JOCKEY") && s.in(r, horse) {
 		s.Seat(rider, horse)
@@ -397,9 +404,6 @@ func (s *Entities) turnsInto(l *tick.Level, e, bolt *entity.Entity, name key.Key
 	o := s.newMob(kind, e.Body.Pos)
 	m := o.Logic.(*Mob)
 	s.finish(o, l, StruckByLightning)
-	if name == "minecraft:zombified_piglin" {
-		m.Gear[MainHand] = s.one("minecraft:golden_sword")
-	}
 	if was.Baby() && s.babies[kind] != entity.NoSlot {
 		s.SetGrowth(o, forever)
 	}
@@ -414,6 +418,10 @@ func (s *Entities) turnsInto(l *tick.Level, e, bolt *entity.Entity, name key.Key
 	o.Dim = l.Dim.Key
 	if !s.env.Listener.Zapping(e, bolt, o) || !alive(e) || !alive(o) {
 		return true
+	}
+	if x := villagerIn(e); x != nil && x.asleep {
+		leavesBed(s, e, was, nil)
+		edit(o, func(b *entity.Body) { b.Pos, b.Rot, b.HeadYaw = e.Body.Pos, e.Body.Rot, e.Body.HeadYaw })
 	}
 	r, riders := s.rooms[l.Index], e.Riders
 	vehicle := r.ents.ByID(e.Vehicle)

@@ -26,7 +26,7 @@ type Tadpole struct {
 func newTadpole(x *shoreline) *species {
 	return &species{
 		goals: []goal{panics(0, 1.25), tempted(3, 1.25), stroll(4, 1), watches(6, 6), glances(7)},
-		costs: path.Wet, voice: "tadpole", loud: 0.4, diet: "minecraft:frog_food",
+		costs: path.Wet, voice: "tadpole", loud: 1, diet: "minecraft:frog_food",
 		act: func(t *thought) { tadpoleLives(t, x) }, nature: func() nature { return &Tadpole{} },
 		hooks: hooks{
 			roams: swims, cruise: tadpoleCruise, airs: dries, lurks: true,
@@ -75,14 +75,14 @@ func tadpoleFlops(s *Entities, e *entity.Entity, _ *Mob, _ *deed) { s.call(e, "f
 
 // tadpoleTurns makes a frog of it, one that fits the biome.
 func tadpoleTurns(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
-	biome := s.roomOf(e).Biome(blockAt(e.Body.Pos))
+	r, at := s.roomOf(e), blockAt(e.Body.Pos)
 	frog := s.turnInto(e, m, s.Types.ID("minecraft:frog"), Grown)
 	if frog == nil {
 		return
 	}
-	s.pickBreed(frog.Type, biome, frog.Extra)
+	s.pickBreed(frog.Type, r.Biome(at), r.Level, at, frog.Extra)
 	s.dressUp(frog)
-	s.play(frog, "minecraft:entity.tadpole.grow_up", 0.1125, 1.2, true)
+	s.play(frog, "minecraft:entity.tadpole.grow_up", 0.15, 1, true)
 }
 
 func tadpoleUses(s *Entities, c *click, known *shoreline) (done, swings bool) {
@@ -93,7 +93,7 @@ func tadpoleUses(s *Entities, c *click, known *shoreline) (done, swings bool) {
 	if known.locked(c.e) || !s.takeOne(c) {
 		return true, false
 	}
-	x.Age += max((tadpoleGrown-x.Age)/perSecond/mealShare, 1) * perSecond
+	x.Age += (tadpoleGrown - x.Age) / perSecond / mealShare * perSecond
 	s.show(c.e, &out.EntityStatus{ID: int32(c.e.ID), Code: s.known.happy})
 	s.munches(c.e, c.m)
 	return true, true

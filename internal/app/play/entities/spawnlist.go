@@ -122,7 +122,18 @@ func (s *Entities) readHabitat(b []byte) (h habitat, err error) {
 		}
 		groups, costs = a.Groups, a.Costs
 	}
-	h.spawns, h.totals, h.costs = make([][]spawn, len(s.data.Categories)), make([]int32, len(s.data.Categories)), map[registry.ID]spawnCost{}
+	h = s.habitatOf(groups)
+	h.costs = map[registry.ID]spawnCost{}
+	for name, c := range costs {
+		if kind := s.Types.ID(canonical(name)); kind != registry.None {
+			h.costs[kind] = spawnCost{c.Charge, c.Budget}
+		}
+	}
+	return h, nil
+}
+
+func (s *Entities) habitatOf(groups map[string][]spawnEntry) (h habitat) {
+	h.spawns, h.totals = make([][]spawn, len(s.data.Categories)), make([]int32, len(s.data.Categories))
 	for name, list := range groups {
 		group := slices.IndexFunc(s.data.Categories, func(c registry.Category) bool { return c.Name == name })
 		if group < 0 {
@@ -148,12 +159,7 @@ func (s *Entities) readHabitat(b []byte) (h habitat, err error) {
 			h.spawns[group] = nil
 		}
 	}
-	for name, c := range costs {
-		if kind := s.Types.ID(canonical(name)); kind != registry.None {
-			h.costs[kind] = spawnCost{c.Charge, c.Budget}
-		}
-	}
-	return h, nil
+	return h
 }
 
 // gloom says how dark it has to be for monsters in a dimension.

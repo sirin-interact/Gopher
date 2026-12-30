@@ -23,6 +23,7 @@ type worker struct {
 	s      *Entities
 	room   *room
 	space  *entity.Space
+	lucid  lucid
 	paths  *path.Finder
 	who    path.Walker
 	now    thought
@@ -95,7 +96,7 @@ func (w *worker) enter(s *Entities, r *room) {
 	if w.space == nil {
 		w.s, w.space, w.paths = s, s.shapes.Space(r.Blocks), s.terrain.Finder(r.Blocks, r.Dim.MinY)
 	}
-	w.room, w.space.Blocks, w.paths.Blocks, w.paths.Lowest, w.every = r, r.Blocks, r.Blocks, r.Dim.MinY, true
+	w.room, w.space.Blocks, w.space.Beings, w.paths.Blocks, w.paths.Lowest, w.every = r, r.Blocks, r.ents, r.Blocks, r.Dim.MinY, true
 	w.space.Border = &r.ends
 }
 

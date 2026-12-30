@@ -19,7 +19,9 @@ type shoreline struct {
 	snacks        []registry.ID // of frogs
 	seats         []bool        // by block state, where frogs like to jump
 	folk, turtles []registry.ID // whom drowned hunt besides players
+	golems        []registry.ID
 	drowned       registry.ID
+	eggs          []registry.State // of turtles
 }
 
 func shore() batch {
@@ -30,6 +32,11 @@ func shore() batch {
 		},
 		flights: axolotlBottles(x),
 		learns:  x.find,
+		alters: func(_ *Entities, kinds map[string]*species) {
+			for _, class := range stompers {
+				kinds[class].goals = append(kinds[class].goals, stompsEggs(4, &x.eggs))
+			}
+		},
 	}
 }
 
@@ -49,7 +56,8 @@ func (x *shoreline) find(s *Entities) {
 	of := func(classes ...string) []registry.ID {
 		return s.typesOf(func(_ registry.ID, k *registry.EntityType) bool { return slices.ContainsFunc(classes, k.Is) })
 	}
-	x.folk, x.turtles, x.axolotls = of("AbstractVillager", "IronGolem"), of("Turtle"), of("Axolotl")
+	x.folk, x.golems, x.turtles, x.axolotls = of("AbstractVillager"), of("IronGolem"), of("Turtle"), of("Axolotl")
+	x.eggs = s.statesOf(func(b *registry.Block, _ registry.ID) bool { return b.Class == "TurtleEggBlock" })
 	x.drowned = s.Types.ID("minecraft:drowned")
 	x.playing, x.young = s.Types.Slot("Axolotl", "DATA_PLAYING_DEAD"), s.Types.Slot("Tadpole", "AGE_LOCKED")
 }
@@ -128,12 +136,15 @@ func shoreCrawls(t *thought, most float64) {
 }
 
 const (
-	shoreStrokeEvery = 2.5 // blocks between two sounds of swimming
-	shoreStepEvery   = 1.7
-	shoreFastStroke  = 0.2 // blocks per tick with the full volume
+	shoreStrokeEvery  = 1 / 0.6 // blocks along the ground between two sounds of swimming
+	turtleStrokeEvery = 0.25
+
+	shoreStrokeLoud  = 0.35 // volume of swimming with one block per tick up or down
+	turtleStrokeLoud = 0.525
+	shoreSplashLoud  = 0.2
 )
 
-// shoreStroke makes the sounds of a being that gets into the water, swims and walks.
+// shoreStroke makes the sounds of a being that gets into the water and swims.
 type shoreStroke struct {
 	wet  bool
 	was  geom.Vec3
@@ -141,41 +152,36 @@ type shoreStroke struct {
 }
 
 func (x *shoreStroke) goes(t *thought) {
-	wet, way, first := t.m.fluids.Water > 0, math.Sqrt(between(t.b.Pos, x.was)), x.was == geom.Vec3{}
+	wet, first, d := t.m.fluids.Water > 0, x.was == geom.Vec3{}, geom.Vec3{X: t.b.Pos.X - x.was.X, Y: t.b.Pos.Y - x.was.Y, Z: t.b.Pos.Z - x.was.Z}
+	way := math.Hypot(d.X, d.Z)
+	force := math.Sqrt(0.2*way*way + d.Y*d.Y)
 	if x.was = t.b.Pos; wet != x.wet {
 		if x.wet, x.went = wet, 0; wet && !first {
-			t.plan(deed{do: shoreSplashes})
+			t.plan(deed{do: shoreSplashes, n: float32(min(force*shoreSplashLoud, 1))})
 		}
 	}
-	if way > 1 || !wet && !t.b.OnGround {
+	if way > 1 || !wet {
 		return
 	}
-	every := shoreStepEvery
-	if wet {
-		every = shoreStrokeEvery
+	every, loud := shoreStrokeEvery, shoreStrokeLoud
+	if _, turtle := t.m.Nature.(*Turtle); turtle {
+		every, loud = turtleStrokeEvery, turtleStrokeLoud
 	}
 	if x.went += way; x.went < every {
 		return
 	}
-	x.went = 0
-	if _, far := t.nearest(); far >= soundReach*soundReach {
-		return
-	}
-	if wet {
-		t.plan(deed{do: shoreSwims, n: float32(min(way/shoreFastStroke, 1))})
-	} else {
-		t.plan(deed{do: shoreSteps})
+	x.went = math.Mod(x.went, every)
+	if _, far := t.nearest(); far < soundReach*soundReach {
+		t.plan(deed{do: shoreSwims, n: float32(min(force*loud, 1))})
 	}
 }
 
-func shoreSplashes(s *Entities, e *entity.Entity, _ *Mob, _ *deed) { s.call(e, "splash") }
+func shoreSplashes(s *Entities, e *entity.Entity, m *Mob, d *deed) { s.stirs(e, m, "splash", d.n) }
 
-func shoreSteps(s *Entities, e *entity.Entity, _ *Mob, _ *deed) { s.call(e, "step") }
+func shoreSwims(s *Entities, e *entity.Entity, m *Mob, d *deed) { s.stirs(e, m, "swim", d.n) }
 
-func shoreSwims(s *Entities, e *entity.Entity, m *Mob, d *deed) {
-	if name, volume, _ := m.kind.sound(m, "swim"); name != "" {
-		s.play(e, name, volume*d.n, 0.6+s.rand.Float32()*0.8, true)
-	}
+// stirs lets a being be heard in the water.
+func (s *Entities) stirs(e *entity.Entity, m *Mob, sound string, volume float32) {
+	name, _, _ := m.kind.sound(m, sound)
+	s.play(e, name, volume, 1+(s.rand.Float32()-s.rand.Float32())*0.4, true)
 }
-
-const shoreSoftly = 0.15 // volume of steps

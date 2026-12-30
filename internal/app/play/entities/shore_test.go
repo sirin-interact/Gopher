@@ -115,6 +115,7 @@ func (b *lab) shoreCount(name string) (at []geom.BlockPos) {
 // shoreThought is what a being thinks with when nothing happens.
 func (b *lab) shoreThought(e *entity.Entity) *thought {
 	w := &b.workers[0]
+	b.look(b.rooms[0]) // who has joined since the last tick
 	w.enter(b.Entities, b.rooms[0])
 	w.looked, e.Next = w.paths.Looked, e.Body
 	return &thought{w: w, e: e, m: e.Logic.(*Mob), b: &e.Next}
@@ -158,7 +159,7 @@ func TestShoreGoalsBegin(t *testing.T) {
 	sits := func(under bool) func(*lab, *entity.Entity, *Mob) {
 		return func(b *lab, e *entity.Entity, m *Mob) {
 			o, _ := b.put("cow", land, 64, land)
-			if m.Nature.(*Frog).rests = 0; under {
+			if under {
 				e, o = o, e
 			}
 			b.Seat(o, e)
@@ -191,7 +192,7 @@ func TestShoreGoalsBegin(t *testing.T) {
 		{"frog with spawn ashore", "frog", pond, 0, carries, func(*shoreline) goal { return frogSeeksLand(0) }, false},
 		{"frog croaks", "frog", land, 0, nothing, func(*shoreline) goal { return frogCroaks(0) }, true},
 		{"frog croaks in the water", "frog", pond, 0, nothing, func(*shoreline) goal { return frogCroaks(0) }, false},
-		{"frog jumps", "frog", land, 0, func(_ *lab, _ *entity.Entity, m *Mob) { m.Nature.(*Frog).rests = 0 }, func(x *shoreline) goal { return frogLeaps(0, x) }, true},
+		{"frog jumps", "frog", land, 0, nothing, func(x *shoreline) goal { return frogLeaps(0, x) }, true},
 		{"frog jumps with a rider", "frog", land, 0, sits(false), func(x *shoreline) goal { return frogLeaps(0, x) }, false},
 		{"frog jumps off a mount", "frog", land, 0, sits(true), func(x *shoreline) goal { return frogLeaps(0, x) }, false},
 		{"frog eats", "frog", land, 0, cube(-6.5, 0.5, func(*Frog, *entity.Entity) {}), func(x *shoreline) goal { return frogEats(0, x) }, true},
@@ -211,6 +212,9 @@ func TestShoreGoalsBegin(t *testing.T) {
 			c.set(b, e, m)
 			g, got := c.goal(known), false
 			for range 3000 {
+				if x, ok := m.Nature.(*Frog); ok {
+					x.rests = 0
+				}
 				if m.mind.way = m.mind.way[:0]; g.begin(b.shoreThought(e)) {
 					got = true
 					break
@@ -260,9 +264,9 @@ func TestShoreSounds(t *testing.T) {
 		far  bool
 		want map[string]int
 	}{
-		{"turtle", 0, false, map[string]int{"turtle.shamble": 2}}, {"turtle", 1, false, map[string]int{"turtle.swim": 1}},
-		{"axolotl", 1, false, map[string]int{"axolotl.swim": 1, "axolotl.splash": 1}}, {"drowned", 0, false, map[string]int{"drowned.step": 2}},
-		{"drowned", 0, true, map[string]int{}},
+		{"turtle", 0, false, map[string]int{}}, {"turtle", 1, false, map[string]int{"generic.splash": 1, "turtle.swim": 9}},
+		{"axolotl", 1, false, map[string]int{"axolotl.swim": 2, "axolotl.splash": 1}}, {"drowned", 1, false, map[string]int{"hostile.splash": 1, "drowned.swim": 2}},
+		{"drowned", 1, true, map[string]int{"hostile.splash": 1}},
 	} {
 		b := newPackLab(t, "26.4.1", &testSky{})
 		e, m := b.put(c.mob, 0.5, 64, 0.5)
@@ -290,6 +294,47 @@ func TestShoreSounds(t *testing.T) {
 			}
 		}
 		equal(t, fmt.Sprintf("%+v", c), fmt.Sprint(got), fmt.Sprint(c.want))
+	}
+}
+
+// The numbers are those of the official servers 1.21.11 and 26.4.1.
+func TestShoreSoundsInTheWater(t *testing.T) {
+	move := geom.Vec3{X: 0.3, Y: 0.1, Z: 0.4}
+	force := math.Sqrt(0.2*0.25 + 0.01)
+	for mob, want := range map[string]map[string]float64{
+		"turtle":  {"turtle.swim": 0.525 * force, "generic.splash": 0.2 * force},
+		"axolotl": {"axolotl.swim": 0.35 * force, "axolotl.splash": 0.2 * force},
+		"drowned": {"drowned.swim": 0.35 * force, "hostile.splash": 0.2 * force},
+		"frog":    {"generic.swim": 0.35 * force, "generic.splash": 0.2 * force},
+	} {
+		b := newPackLab(t, "26.4.1", &testSky{})
+		e, m := b.put(mob, 0.5, 64, 0.5)
+		b.join("Anna", 5, 64, 0.5)
+		b.pass(2)
+		th, x := b.shoreThought(e), &shoreStroke{was: e.Next.Pos}
+		b.audience.near, m.fluids.Water = nil, 1
+		for i := range 400 {
+			if i%2 == 0 {
+				e.Next.Pos = plus(e.Next.Pos, move)
+			} else {
+				e.Next.Pos = plus(e.Next.Pos, overlay(move, -1, -1, -1))
+			}
+			x.goes(th)
+		}
+		b.carryOut(b.level, e.ID)
+		heard, low, high := map[string]bool{}, float32(1), float32(1)
+		for _, p := range b.audience.near {
+			if p, ok := p.(*out.Sound); ok {
+				name := strings.TrimPrefix(string(p.Name), "minecraft:entity.")
+				if heard[name] = true; math.Abs(float64(p.Volume)-want[name]) > 1e-6 {
+					t.Errorf("%s at %.4f, want %.4f", name, p.Volume, want[name])
+				}
+				low, high = min(low, p.Pitch), max(high, p.Pitch)
+			}
+		}
+		if len(heard) != 2 || low < 0.6 || low > 0.8 || high < 1.2 || high > 1.4 {
+			t.Errorf("%s makes %v at %.2f to %.2f", mob, heard, low, high)
+		}
 	}
 }
 
@@ -322,7 +367,7 @@ func TestShoreBeingsAreComplete(t *testing.T) {
 					m := e.Logic.(*Mob)
 					m.fluids.Water = wet
 					b.SetGrowth(e, growth)
-					for _, sound := range []string{"ambient", "hurt", "death", "step", "swim", "splash"} {
+					for _, sound := range []string{"ambient", "hurt", "death", "swim", "splash"} {
 						if m.kind.sound == nil {
 							continue
 						}
@@ -576,6 +621,31 @@ func TestAxolotlNotices(t *testing.T) {
 		x.Sated, x.playing = c.sated, c.plays
 		equal(t, fmt.Sprintf("a foe, %+v", c), axolotlSees(th, o, nil), c.foe)
 		equal(t, fmt.Sprintf("a fish, %+v", c), axolotlHungers(th, o, nil), c.fish)
+	}
+}
+
+func TestAxolotlNoticesPreyAboveAndBelow(t *testing.T) {
+	b, lore := newPackLab(t, "26.4.1", &testSky{}), &shoreline{}
+	lore.find(b.Entities)
+	b.shorePond(-10, -10, 10, 10, 24)
+	e, m := b.put("axolotl", 0.5, 52, 0.5)
+	b.pass(1)
+	e.Body.Pos = geom.Vec3{X: 0.5, Y: 52, Z: 0.5}
+	hunt := m.kind.hunts[1]
+	for _, c := range []struct {
+		side, up float64
+		found    bool
+	}{{0, 7.5, true}, {0, -7.5, true}, {3, 7, true}, {0, 8.5, false}, {0, -8.5, false}, {7.5, 0, true}, {5, 7, false}} {
+		cod, _ := b.put("cod", 0.5+c.side, 52+c.up, 0.5)
+		found := false
+		for range 300 {
+			found = found || hunt.begin(b.shoreThought(e))
+		}
+		if found != c.found {
+			t.Errorf("prey %.1f to the side and %.1f up: %v", c.side, c.up, found)
+		}
+		m.mind.target = 0
+		b.exit(cod, entity.Discarded)
 	}
 }
 
@@ -1071,7 +1141,10 @@ func TestTurtleLaysWhereItIs(t *testing.T) {
 	e, m := b.put("turtle", 0.5, 64, 0.5)
 	x := m.Nature.(*Turtle)
 	x.Eggs = true
-	b.until("it digs", 1500, func() bool { return x.digs > turtleDigs/2 })
+	b.until("it digs", 1500, func() bool { return x.digs == 1 })
+	b.audience.near = nil
+	b.pass(100)
+	equal(t, "clouds in 100 ticks", count[*out.WorldEvent](b.audience.near), 20)
 	b.Move(e, Place{Level: b.level, Pos: geom.Vec3{X: 30.5, Y: 64, Z: 0.5}})
 	b.pass(turtleDigs)
 	equal(t, "it still carries them", x.Eggs, true)
@@ -1079,19 +1152,80 @@ func TestTurtleLaysWhereItIs(t *testing.T) {
 	equal(t, "eggs", len(b.shoreCount("minecraft:turtle_egg")), 0)
 }
 
+// Silent turtles are quiet from 26.4 on. The sand flies where they stand. The sound of laying is that of all five official servers.
 func TestTurtleDigsQuietly(t *testing.T) {
 	eachShore(t, shoreSky{}, func(t *testing.T, b *lab) {
+		b.blocks.Fill(-3, 63, -3, 3, 63, 3, "sand")
 		e, m := b.put("turtle", 0.5, 64, 0.5)
-		m.Nature.(*Turtle).nest = geom.BlockPos{X: 1, Y: 64, Z: 0}
-		quiet, both := b.data.LevelEvents["PARTICLES_DESTROY_BLOCK"]
+		x := m.Nature.(*Turtle)
+		codes := map[bool]registry.LevelEvent{false: b.data.LevelEvents["PARTICLES_AND_SOUND_DESTROY_BLOCK"], true: b.data.LevelEvents["PARTICLES_DESTROY_BLOCK"]}
+		quiet := b.has("minecraft:frostbite")
 		for _, silent := range []bool{false, true} {
 			e.Set(b.known.silent, silent)
-			b.audience.near = nil
+			b.audience.near, x.Eggs, x.nest = nil, true, geom.BlockPos{X: 1, Y: 64}
 			turtleScatters(b.Entities, e, m, nil)
-			x, ok := last[*out.WorldEvent](b.audience.near)
-			equal(t, "dust", ok, !silent || both)
-			if ok {
-				equal(t, "without a sound", both && x.Code == quiet, silent)
+			dust, _ := last[*out.WorldEvent](b.audience.near)
+			equal(t, "dust", fmt.Sprint(dust.Code, dust.Pos, dust.Data), fmt.Sprint(codes[silent && quiet], geom.BlockPos{Y: 64}, b.state("sand")))
+			turtleLaysEggs(b.Entities, e, m, nil)
+			equal(t, "eggs", x.Eggs, false)
+			equal(t, "heard", b.heard("minecraft:entity.turtle.lay_egg") > 0, !silent || !quiet)
+			if laid, ok := last[*out.Sound](b.audience.near); ok {
+				equal(t, "sound", fmt.Sprint(laid.Source, laid.Volume, laid.At), fmt.Sprint(sourceBlocks, 0.3, geom.Vec3{X: 0.5, Y: 64.5, Z: 0.5}))
+				equal(t, "pitch", laid.Pitch >= 0.9 && laid.Pitch < 1.1, true)
+			}
+		}
+	})
+}
+
+// The volumes, pitches and sources are those of the official servers 1.21.11, 26.3 and 26.4.1, also for silent beings.
+func TestShoreVoices(t *testing.T) {
+	eachShore(t, shoreSky{}, func(t *testing.T, b *lab) {
+		b.shorePond(4, -2, 8, 2, 3)
+		for _, c := range []struct {
+			mob, sound string
+			source     uint8
+			volume     float32
+			steady     bool // always at the same pitch
+			silent     bool // it is heard from silent ones, too
+			do         func(e *entity.Entity, m *Mob)
+		}{
+			{"frog", "frog.tongue", sourceNeutral, 2, true, true, func(e *entity.Entity, m *Mob) { frogAims(b.Entities, e, m, &deed{}) }},
+			{"frog", "frog.eat", sourceNeutral, 2, true, true, func(e *entity.Entity, m *Mob) {
+				frogBites(b.Entities, e, m, &deed{other: b.shoreCube("slime", 1.5, 0.5, 1).ID})
+			}},
+			{"frog", "frog.long_jump", sourceNeutral, 1, true, true, func(e *entity.Entity, m *Mob) { frogJumps(b.Entities, e, m, nil) }},
+			{"frog", "frog.step", sourceNeutral, 2, true, true, func(e *entity.Entity, m *Mob) { frogTouchesDown(b.Entities, e, m, nil) }},
+			{"frog", "frog.lay_spawn", sourceBlocks, 1, true, true, func(e *entity.Entity, m *Mob) {
+				x := m.Nature.(*Frog)
+				x.Pregnant, x.spot = true, geom.BlockPos{X: 6, Y: 64}
+				frogSpawns(b.Entities, e, m, nil)
+				b.blocks.Put(6, 64, 0, "air")
+			}},
+			{"tadpole", "tadpole.flop", sourceNeutral, 1, false, false, func(e *entity.Entity, m *Mob) { tadpoleFlops(b.Entities, e, m, nil) }},
+			{"tadpole", "tadpole.grow_up", sourceNeutral, 0.15, true, false, func(e *entity.Entity, m *Mob) { tadpoleTurns(b.Entities, e, m, nil) }},
+			{"turtle", "turtle.ambient_land", sourceNeutral, 1, false, false, func(e *entity.Entity, m *Mob) { b.call(e, "ambient") }},
+		} {
+			for _, silent := range []bool{false, true} {
+				e, m := b.put(c.mob, 0.5, 64, 0.5)
+				if e.Set(b.known.silent, silent); silent {
+					e.Extra.PutBool("Silent", true)
+				}
+				b.audience.near = nil
+				c.do(e, m)
+				var got []string
+				for _, p := range b.audience.near {
+					if p, ok := p.(*out.Sound); ok && strings.HasSuffix(string(p.Name), c.sound) {
+						got = append(got, fmt.Sprint(p.Source, p.Volume, !c.steady || p.Pitch == 1))
+					}
+				}
+				want := []string{fmt.Sprint(c.source, c.volume, true)}
+				if silent && !c.silent {
+					want = nil
+				}
+				equal(t, fmt.Sprintf("%s, silent %v", c.sound, silent), fmt.Sprint(got), fmt.Sprint(want))
+				for _, o := range slices.Collect(b.rooms[0].ents.All()) {
+					b.exit(o, entity.Discarded)
+				}
 			}
 		}
 	})
@@ -1385,28 +1519,41 @@ func TestFrogBreeds(t *testing.T) {
 	})
 }
 
+// frogPen is a meadow of 13 by 13 blocks with high walls, and a lily pad in the middle.
+func (b *lab) frogPen() {
+	b.blocks.Fill(-7, 64, -7, 7, 80, 7, "stone")
+	b.blocks.Fill(-6, 64, -6, 6, 80, 6, "air")
+	b.blocks.Put(0, 63, 0, "water")
+	b.blocks.Put(0, 64, 0, "lily_pad")
+}
+
+// On the official server 71 of 111 jumps with the only lily pad in reach went there.
 func TestFrogJumps(t *testing.T) {
 	eachShore(t, shoreSky{}, func(t *testing.T, b *lab) {
-		b.shorePond(-14, -14, 14, 14, 3)
-		b.blocks.Fill(-1, 63, -1, 1, 63, 1, "stone")
-		for _, at := range [][2]int32{{5, 0}, {-4, 2}, {0, 5}, {1, -6}, {-5, -3}, {4, 4}} {
-			b.blocks.Put(at[0], 64, at[1], "lily_pad")
-			b.blocks.Put(-at[1], 63, at[0], "stone")
-		}
-		e, m := b.put("frog", 0.5, 64, 0.5)
+		b.frogPen()
 		b.join("Anna", 20.5, 64, 0.5)
-		x := m.Nature.(*Frog)
-		posed, on, was := false, map[string]int{}, int32(0)
-		for range 6000 {
-			b.pass(1)
-			posed = posed || e.Body.Pose == b.Types.Pose("long_jumping")
-			if x.aloft == 0 && was > 0 {
-				on[b.shoreBlock(blockAt(e.Body.Pos))]++
+		pads, near := 0, 0
+		for i := range 20 {
+			e, m := b.put("frog", 2.5, 64, float64(i%4)-1.5)
+			x, was, could := m.Nature.(*Frog), int32(0), false
+			for range 6000 {
+				b.pass(1)
+				if x.aloft > 0 && was == 0 {
+					equal(t, "pose", e.Body.Pose, b.Types.Pose("long_jumping"))
+					p := blockAt(e.Body.Pos)
+					could = max(abs(p.X), abs(p.Z)) <= frogFarthest && (p.X != 0 || p.Z != 0)
+				}
+				if x.aloft == 0 && was > 0 && could {
+					if near++; b.shoreBlock(blockAt(e.Body.Pos)) == "minecraft:lily_pad" {
+						pads++
+					}
+				}
+				was = x.aloft
 			}
-			was = x.aloft
+			b.exit(e, entity.Discarded)
 		}
-		if pads := on["minecraft:lily_pad"]; !posed || pads < 10 || pads < 3*on["minecraft:air"] {
-			t.Errorf("posed %v, it came down on %v", posed, on)
+		if near < 150 || pads*100 < near*45 || pads*100 > near*85 {
+			t.Errorf("%d of %d jumps go to the lily pad", pads, near)
 		}
 	})
 }
@@ -1415,7 +1562,7 @@ func TestFrogJumps(t *testing.T) {
 func (b *lab) shoreLeap(e *entity.Entity) *Frog {
 	b.t.Helper()
 	x := e.Logic.(*Mob).Nature.(*Frog)
-	b.until("it jumps", 2000, func() bool { return x.aloft == 4 })
+	b.until("it jumps", 6000, func() bool { return x.aloft == 4 })
 	equal(b.t, "pose", e.Body.Pose, b.Types.Pose("long_jumping"))
 	return x
 }
@@ -1434,7 +1581,8 @@ func TestFrogJumpsEnd(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			b := newPackLab(t, "26.4.1", &testSky{})
-			e, _ := b.put("frog", 0.5, 64, 0.5)
+			b.frogPen()
+			e, _ := b.put("frog", 2.5, 64, 0.5)
 			x := b.shoreLeap(e)
 			meddle(b, e)
 			b.until("it is over", frogLongest+4, func() bool { return x.aloft == 0 })
@@ -1446,17 +1594,21 @@ func TestFrogJumpsEnd(t *testing.T) {
 
 func TestFrogJumpsWhileItCroaks(t *testing.T) {
 	b := newPackLab(t, "26.4.1", &testSky{})
-	e, m := b.put("frog", 0.5, 64, 0.5)
+	b.frogPen()
+	e, m := b.put("frog", 2.5, 64, 0.5)
 	x := m.Nature.(*Frog)
 	x.rests = math.MaxInt32
 	b.until("it croaks", 6000, func() bool { return e.Body.Pose == b.Types.Pose("croaking") })
-	x.croaks, x.rests = 1000, 0
+	e.Body.Pos = geom.Vec3{X: 2.5, Y: 64, Z: 0.5}
+	x.croaks, x.rests = 6000, 0
 	b.shoreLeap(e)
+	equal(t, "croaking", x.croaks > 0, true)
 }
 
 func TestFrogIsPushedInTheAir(t *testing.T) {
 	b := newPackLab(t, "26.4.1", &testSky{})
-	e, _ := b.put("frog", 0.5, 64, 0.5)
+	b.frogPen()
+	e, _ := b.put("frog", 2.5, 64, 0.5)
 	b.shoreLeap(e)
 	b.SetVelocity(e, geom.Vec3{X: 0.3, Y: 0.5, Z: 0.4})
 	from := e.Body.Pos
@@ -1482,31 +1634,87 @@ func TestFrogArcs(t *testing.T) {
 	}
 }
 
-func TestFrogArcsAroundNothing(t *testing.T) {
+// The official server lets frogs jump at 65 to 80 degrees, up to 4 blocks to each side and 2 up or down, and in between up to 8 blocks high.
+func TestFrogArcsReach(t *testing.T) {
 	b := newPackLab(t, "26.4.1", &testSky{})
 	e, _ := b.put("frog", 0.5, 64, 0.5)
 	b.pass(1)
-	_, ok := b.shoreThought(e).frogArc(geom.BlockPos{X: 5, Y: 64})
-	equal(t, "over the meadow", ok, true)
-	b.blocks.Fill(3, 64, -2, 3, 72, 2, "stone")
-	_, ok = b.shoreThought(e).frogArc(geom.BlockPos{X: 5, Y: 64})
+	high := 0.0
+	for x := range frogFarthest + int32(1) {
+		for y := int32(-frogUp); y <= frogUp; y++ {
+			for range 20 {
+				v, ok := b.shoreThought(e).frogArc(geom.BlockPos{X: x, Y: 64 + y, Z: 4})
+				angle := math.Atan2(v.Y, math.Hypot(v.X, v.Z)) * 180 / math.Pi
+				if off := math.Abs(angle/5 - math.Round(angle/5)); y >= 0 && (!ok || off > 1e-6 || angle < 64 || angle > 81) {
+					t.Fatalf("to %d %d: %v at %.1f degrees", x, y, ok, angle)
+				}
+				rise := 0.0
+				for v.Y > 0 {
+					rise, v.Y = rise+v.Y, (v.Y-0.08)*airDrag
+				}
+				high = max(high, rise)
+			}
+		}
+	}
+	if high < 7 || high > 9 {
+		t.Errorf("the highest rises by %.1f", high)
+	}
+	b.blocks.Fill(3, 64, -2, 3, 74, 2, "stone")
+	_, ok := b.shoreThought(e).frogArc(geom.BlockPos{X: 4, Y: 64})
 	equal(t, "through a wall", ok, false)
 }
 
-func TestFrogJumpsHigh(t *testing.T) {
+// The official server showed no jump on level ground, and many as soon as something is in the way or water is near.
+func TestFrogsJumpWhereTheyCannotWalk(t *testing.T) {
+	for name, c := range map[string]struct {
+		alter func(b *lab)
+		jumps bool
+		fits  func(p geom.Vec3) bool // where it may come down
+	}{
+		"level":  {func(*lab) {}, false, nil},
+		"carpet": {func(b *lab) { b.blocks.Fill(2, 64, -6, 2, 64, 6, "red_carpet") }, false, nil},
+		"far":    {func(b *lab) { b.blocks.Fill(6, 64, -6, 7, 65, 6, "stone") }, false, nil},
+		"too high": {func(b *lab) {
+			b.blocks.Fill(-6, 64, -6, -1, 66, 6, "stone")
+			b.blocks.Fill(1, 64, -6, 6, 66, 6, "stone")
+		}, false, nil},
+		"ditch": {func(b *lab) { b.blocks.Fill(2, 50, -6, 2, 63, 6, "air") }, true, func(p geom.Vec3) bool { return p.X > 2.5 }},
+		"ledge": {func(b *lab) { b.blocks.Fill(3, 64, -6, 5, 65, 6, "stone") }, true, func(p geom.Vec3) bool { return p.X > 2.5 && p.Y == 66 }},
+		"water": {func(b *lab) { b.blocks.Put(4, 63, 4, "water") }, true, func(p geom.Vec3) bool { return true }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newPackLab(t, "26.4.1", &testSky{})
+			c.alter(b)
+			e, _ := b.put("frog", 0.5, 64, 0.5)
+			b.pass(2)
+			count := 0
+			for range 1000 {
+				v, ok := b.shoreThought(e).frogJump(make([]bool, len(b.data.States)))
+				if !ok {
+					continue
+				}
+				count++
+				at := e.Body.Pos
+				for at = plus(at, v); v.Y > 0 || b.rooms[0].space.Free(e.Body.Size.At(at), entity.Stance{}); at = plus(at, v) {
+					v.Y = (v.Y - 0.08) * airDrag
+				}
+				if at.Y = math.Ceil(at.Y); !c.fits(at) {
+					t.Fatalf("it comes down at %.2f", at)
+				}
+			}
+			if c.jumps != (count > 50) || !c.jumps && count > 0 {
+				t.Errorf("%d jumps", count)
+			}
+		})
+	}
+}
+
+func TestLonelyFrogsJump(t *testing.T) {
 	b := newPackLab(t, "26.4.1", &testSky{})
-	b.blocks.Fill(2, 64, -8, 6, 65, 8, "stone")
-	e, _ := b.put("frog", 0.5, 64, 0.5)
-	b.pass(2)
-	high := 0
-	for range 500 {
-		if v, ok := b.shoreThought(e).frogJump(make([]bool, len(b.data.States))); ok && v.Y > 0.6 {
-			high++
-		}
-	}
-	if high < 100 {
-		t.Errorf("%d of 500 jumps are high", high)
-	}
+	b.frogPen()
+	e, m := b.put("frog", 2.5, 64, 0.5)
+	m.mind.idle = boredAfter
+	b.shoreLeap(e)
 }
 
 func TestFrogFallsSoftly(t *testing.T) {
@@ -1753,12 +1961,55 @@ func TestDrownedForgetsWhoGoesAshore(t *testing.T) {
 	equal(t, "target", TargetOf(e), entity.ID(0))
 }
 
+// On the official server drowned go to water 10 blocks away to the west and north, 9 to the east and south, 5 below and 2 above their feet.
+func TestDrownedLeaveLandByDay(t *testing.T) {
+	for _, c := range []struct {
+		x, y, z int32
+		goes    bool
+	}{
+		{9, -1, 0, true}, {10, -1, 0, false}, {-10, -1, 0, true}, {-11, -1, 0, false}, {0, -1, 9, true}, {0, -1, 10, false}, {0, -1, -10, true}, {0, -1, -11, false},
+		{5, -5, 0, true}, {5, -6, 0, false}, {5, 2, 0, true}, {5, 3, 0, false},
+	} {
+		b := newPackLab(t, "26.4.1", &testSky{})
+		e, m := b.put("drowned", 0.5, 64, 0.5)
+		b.pass(3)
+		b.blocks.Put(c.x, 64+c.y, c.z, "water")
+		g, went := drownedSeeksWater(0), false
+		for i := 0; i < 30000 && !went; i++ { // one of 320 finds it
+			m.mind.way = m.mind.way[:0]
+			went = g.begin(b.shoreThought(e))
+		}
+		if went != c.goes {
+			t.Errorf("to water at %d %d %d: %v", c.x, c.y, c.z, went)
+		}
+	}
+}
+
+// On the official server drowned beside a pond are in it within 120 ticks by day, whether there are eggs or not.
+func TestDrownedLeaveEggsByDay(t *testing.T) {
+	eachShore(t, shoreSky{}, func(t *testing.T, b *lab) {
+		b.farmLand(2)
+		b.place(-12, 62, -4, -9, 63, 4, "water")
+		for _, caged := range []bool{false, true} {
+			if caged {
+				b.place(-1, 64, -1, 1, 66, 1, "glass")
+				b.place(0, 64, 0, 0, 66, 0, "air")
+			}
+			b.place(0, 64, 0, 0, 64, 0, "turtle_egg")
+			e, m := b.put("drowned", -2.5, 64, 0.5)
+			b.until("it is in the water", 300, func() bool { return m.fluids.Water > 0 })
+			equal(t, "eggs", b.shoreBlock(geom.BlockPos{Y: 64}), "minecraft:turtle_egg")
+			b.exit(e, entity.Discarded)
+		}
+	})
+}
+
 func TestDrownedStrikesBack(t *testing.T) {
 	eachShore(t, shoreSky{}, func(t *testing.T, b *lab) {
 		p, _ := b.join("Anna", 6.5, 64, 0.5)
 		e, m := b.put("drowned", 0.5, 64, 0.5)
 		other, x := b.put("drowned", 0.5, 64, 4.5)
-		m.Gear[MainHand] = b.stack("trident", 1)
+		m.Gear[MainHand], m.Gear[Head] = b.stack("trident", 1), b.stack("iron_helmet", 1) // no hit counts right after the sun has hurt it
 		m.SetBase(b.known.maxHealth, 1000)
 		m.Health = 1000
 		b.pass(2)
@@ -1766,6 +2017,7 @@ func TestDrownedStrikesBack(t *testing.T) {
 		b.pass(4)
 		equal(t, "target after a stray trident", m.mind.target, entity.ID(0))
 		b.pass(30)
+		m.pause = 0 // the sun may have burned it just now
 		b.Hurt(e, Source{Type: b.Damage(playerAttack).Type, By: p.Entity}, 1)
 		b.pass(4)
 		equal(t, "target", m.mind.target, p.ID)
@@ -1815,7 +2067,7 @@ func TestDrownedRiders(t *testing.T) {
 			river bool
 			why   Reason
 			share float64
-		}{{false, Naturally, 0.5}, {true, Naturally, 0}, {false, Called, 0}, {false, ByPlugin, 0}} {
+		}{{false, Naturally, 0.5}, {true, Naturally, 0}, {false, Called, 0}, {false, ByPlugin, 0}} { // the share of zombie nautiluses
 			b.shoreBiome("minecraft:is_ocean")
 			if x.river {
 				b.shoreBiome("minecraft:more_frequent_drowned_spawns")
@@ -1827,12 +2079,14 @@ func TestDrownedRiders(t *testing.T) {
 				m := e.Logic.(*Mob)
 				trident := b.isItem(m.Gear[MainHand], trident)
 				if !trident && !m.Baby() {
-					equal(t, "one without a trident rides", m.Nature.(*drownedLife).rides, "")
+					equal(t, "one without a trident rides", m.Nature.(*drownedLife).rides, false)
 					continue
 				}
 				b.appear(e, b.level, x.why)
-				if rides := m.Nature.(*drownedLife).rides; rides != "" {
-					drownedMounts(b.Entities, e, m, &deed{name: key.Key(rides)})
+				if m.Nature.(*drownedLife).rides {
+					drownedMounts(b.Entities, e, m, nil)
+				} else if m.mind.mounts {
+					zombieRides(b.Entities, e, m, nil)
 				}
 				mount := b.level.Ents.ByID(e.Vehicle)
 				switch {
@@ -1857,7 +2111,7 @@ func TestDrownedRiders(t *testing.T) {
 			if got := ride / armed; math.Abs(got-x.share) > 0.12 {
 				t.Errorf("%+v: %.2f ride", x, got)
 			}
-			if got := chickens / babies; x.why != Called && (got < 0.01 || got > 0.1) || x.why == Called && got != 0 {
+			if got := chickens / babies; got < 0.01 || got > 0.1 {
 				t.Errorf("%+v: %.2f ride chickens", x, got)
 			}
 		}
@@ -1869,21 +2123,12 @@ func TestDrownedMountsByItself(t *testing.T) {
 	b.mindless("zombie_nautilus")
 	b.shorePond(-4, -4, 4, 4, 4)
 	e, m := b.put("drowned", 0.5, 61, 0.5)
-	m.Nature.(*drownedLife).rides = "minecraft:zombie_nautilus"
+	m.Nature.(*drownedLife).rides = true
 	b.pass(2)
 	equal(t, "rides", e.Vehicle != 0, true)
 	equal(t, "mounts", len(b.of("zombie_nautilus")), 1)
 	b.pass(20)
 	equal(t, "mounts later", len(b.of("zombie_nautilus")), 1)
-}
-
-func TestDrownedSitsOnChickens(t *testing.T) {
-	b := newPackLab(t, "26.4.1", &testSky{})
-	e, _ := b.put("drowned", 0.5, 64, 0.5)
-	mount, m := b.put("chicken", 0.5, 64, 0.5)
-	drownedSits(b.Entities, e, mount)
-	equal(t, "sits", e.Vehicle, mount.ID)
-	equal(t, "chicken of a rider", m.Nature.(*Chicken).Ridden, true)
 }
 
 func TestDrownedSpares(t *testing.T) {
@@ -2039,12 +2284,266 @@ func TestDrownedSpawns(t *testing.T) {
 	})
 }
 
+// The official servers 1.21.11, 26.3 and 26.4.1 were asked for all of these.
+func TestTurnTimesAreDescribed(t *testing.T) {
+	const wet, iced, stray = "InWaterTime", "FrostbiteConversionTime", "StrayConversionTime"
+	eachShore(t, shoreSky{}, func(t *testing.T, b *lab) {
+		want := map[string]string{"drowned": wet, "zombie": wet, "husk": wet, "zombie_villager": wet, "zombified_piglin": wet, "skeleton": stray, "stray": "", "bogged": "", "cow": ""}
+		if b.has("minecraft:frostbite") {
+			want = map[string]string{"drowned": iced, "zombie": wet + iced, "husk": wet + iced, "zombie_villager": "", "zombified_piglin": "", "frostbite": wet, "skeleton": stray, "stray": ""}
+		}
+		for name, times := range want {
+			e, _ := b.put(name, 0.5, 64, 0.5)
+			c, got := b.Describe(e), ""
+			for _, field := range []string{wet, iced, stray} {
+				if number(c, field, 0) == -1 {
+					got += field
+				}
+			}
+			equal(t, name, got, times)
+			equal(t, name+" under water", c.Has("DrownedConversionTime"), strings.Contains(times, wet))
+			b.exit(e, entity.Discarded)
+		}
+	})
+}
+
+func TestDrownedTurningIsSaved(t *testing.T) {
+	eachShore(t, shoreSky{}, func(t *testing.T, b *lab) {
+		e, m := b.put("drowned", 0.5, 64, 0.5)
+		turningOf(m).Turns = 123
+		saved := b.Save(e)
+		equal(t, "saved", number(saved, "FrostbiteConversionTime", -1), 123)
+		again, err := b.Load(saved)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := int32(-1)
+		if b.has("minecraft:frostbite") {
+			want = 123
+		}
+		equal(t, "loaded", turningOf(again.Logic.(*Mob)).Turns, want)
+	})
+}
+
 func TestDrownedKeepsGearWhenTurned(t *testing.T) {
 	eachShore(t, shoreSky{}, func(t *testing.T, b *lab) {
 		e, m := b.put("zombie", 0.5, 64, 0.5)
 		m.Gear[MainHand] = b.stack("iron_sword", 1)
 		to := b.turnInto(e, m, b.Types.ID("minecraft:drowned"), Drowned)
 		equal(t, "sword", to.Logic.(*Mob).Gear[MainHand], b.stack("iron_sword", 1))
-		equal(t, "rides", to.Logic.(*Mob).Nature.(*drownedLife).rides, "")
+		equal(t, "rides", to.Logic.(*Mob).Nature.(*drownedLife).rides || to.Logic.(*Mob).mind.mounts, false)
 	})
+}
+
+// The official server moves all but those that live in the water by 0.07 blocks in a tick, in every version.
+func TestCurrentsCarryBeings(t *testing.T) {
+	eachShore(t, shoreSky{}, func(t *testing.T, b *lab) {
+		b.blocks.Fill(0, 64, 0, 6, 66, 9, "stone")
+		b.blocks.Fill(1, 64, 1, 5, 66, 8, "air")
+		for z := range int32(8) {
+			b.blocks.Fill(1, 64, z+1, 5, 64, z+1, fmt.Sprintf("water[level=%d]", z))
+		}
+		for kind, speed := range map[string]float64{
+			"zombie": 0.07, "drowned": 0.07, "bee": 0.07, "allay": 0.07, "bat": 0.07, "ghast": 0.07, "vex": 0.07,
+			"axolotl": 0, "turtle": 0, "frog": 0, "tadpole": 0, "cod": 0, "dolphin": 0,
+		} {
+			e, m := b.put(kind, 3.5, 64, 3.5)
+			m.Dull = true
+			b.pass(30)
+			from := e.Body.Pos.Z
+			b.pass(1)
+			if got := e.Body.Pos.Z - from; math.Abs(got-speed) > 0.001 {
+				t.Errorf("the current moves a %s by %.4f, want %.2f", kind, got, speed)
+			}
+			b.exit(e, entity.Discarded)
+		}
+	})
+}
+
+func TestZombiesStompEggs(t *testing.T) {
+	eachShore(t, shoreSky{testSky: testSky{darkness: 11}}, func(t *testing.T, b *lab) {
+		b.farmLand(2)
+		at := geom.BlockPos{Y: 64}
+		for _, kind := range []string{"zombie", "husk", "drowned", "zombie_villager", "zombified_piglin", "frostbite"} {
+			if !b.has(key.MC(kind)) {
+				continue
+			}
+			for _, silent := range []bool{false, true} {
+				b.place(0, 64, 0, 0, 64, 0, "turtle_egg[eggs=3]")
+				e, m := b.put(kind, 0.5, 64, 5.5)
+				e.Set(b.known.silent, silent)
+				healthy := m.Health
+				b.audience.near = nil
+				var first, gone int
+				for i := 1; i < 300 && gone == 0; i++ {
+					b.pass(1)
+					n, _ := b.deepHeard("entity.zombie.destroy_egg")
+					if now, _ := b.level.Blocks.Get(at); now != b.state("turtle_egg[eggs=3]") {
+						gone = i
+					} else if first == 0 && n > 0 {
+						first = i
+					}
+				}
+				stamps, volume := b.deepHeard("entity.zombie.destroy_egg")
+				broken, _ := b.deepHeard("entity.turtle.egg_break")
+				if want := silent && b.has("minecraft:frostbite"); want {
+					if gone == 0 || stamps+broken > 0 {
+						t.Errorf("a silent %s breaks the eggs at %d with %d sounds", kind, gone, stamps+broken)
+					}
+				} else if gone == 0 || gone-first != 61 || stamps != 11 || volume != 0.5 || broken != 1 {
+					t.Errorf("a %s stomps from %d to %d with %d sounds of volume %v, and %d break", kind, first, gone, stamps, volume, broken)
+				}
+				if now, _ := b.level.Blocks.Get(at); now != b.state("air") {
+					t.Errorf("a %s leaves some eggs", kind)
+				}
+				if b.pass(20); m.Health != healthy || !e.Body.OnGround {
+					t.Errorf("a %s has %v of %v health after its hops", kind, m.Health, healthy)
+				}
+				b.exit(e, entity.Discarded)
+			}
+		}
+	})
+}
+
+func TestZombiesLookForEggs(t *testing.T) {
+	const x, z = 30, 8
+	for name, c := range map[string]struct {
+		dx, dy int32
+		above  int32 // where a block is above the eggs
+		calm   bool
+		want   bool
+	}{
+		"near": {dx: 5, want: true}, "far": {dx: 23, want: true}, "too far": {dx: 24}, "above": {dx: 5, dy: 2, want: true}, "too high": {dx: 5, dy: 3},
+		"below": {dx: 5, dy: -4, want: true}, "too low": {dx: 5, dy: -5}, "covered": {dx: 5, above: 1}, "low roof": {dx: 5, above: 2}, "high roof": {dx: 5, above: 3, want: true},
+		"no griefing": {dx: 5, calm: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newPackLab(t, "26.4.1", &testSky{})
+			b.farmLand(3)
+			if c.calm {
+				b.rules.off["minecraft:mob_griefing"] = true
+			}
+			at := geom.BlockPos{X: x - c.dx, Y: 64 + c.dy, Z: z}
+			b.place(at.X, at.Y, at.Z, at.X, at.Y+2, at.Z, "air")
+			if b.place(at.X, at.Y, at.Z, at.X, at.Y, at.Z, "turtle_egg"); c.above > 0 {
+				b.place(at.X, at.Y+c.above, at.Z, at.X, at.Y+c.above, at.Z, "glass")
+			}
+			_, m := b.put("zombie", x+0.5, 64, z+0.5)
+			b.pass(3)
+			if got := m.mind.stomps.at == at; got != c.want {
+				t.Errorf("a zombie notices the eggs: %v", got)
+			}
+		})
+	}
+}
+
+// What the official servers 1.21.11 and 26.4.1 do when something changes after a zombie has set out for eggs.
+func TestZombiesOnTheirWayToEggs(t *testing.T) {
+	for name, c := range map[string]struct {
+		change func(b *lab, m *Mob)
+		breaks bool
+	}{
+		"nothing":           {func(*lab, *Mob) {}, true},
+		"the rule goes off": {func(b *lab, _ *Mob) { b.rules.off["minecraft:mob_griefing"] = true }, true},
+		"a roof for a while": {func(b *lab, _ *Mob) {
+			b.place(0, 66, 0, 0, 66, 0, "glass")
+			b.pass(stompAgain + 10) // it looks for others in vain and then waits
+			b.place(0, 66, 0, 0, 66, 0, "air")
+		}, false},
+		"it is late": {func(_ *lab, m *Mob) { m.mind.stomps.seeks = stompGivesUp - 100 }, true},
+		"it is too late": {func(b *lab, m *Mob) {
+			b.rules.off["minecraft:mob_griefing"] = true // so it does not set out again
+			m.mind.stomps.seeks = stompGivesUp
+		}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newPackLab(t, "26.4.1", &testSky{darkness: night})
+			b.farmLand(2)
+			b.place(0, 64, 0, 0, 64, 0, "turtle_egg")
+			_, m := b.put("zombie", 5.5, 64, 0.5)
+			b.pass(3)
+			equal(t, "aims at", m.mind.stomps.at, geom.BlockPos{Y: 64})
+			c.change(b, m)
+			b.pass(200)
+			equal(t, "breaks them", b.shoreBlock(geom.BlockPos{Y: 64}) == "minecraft:air", c.breaks)
+		})
+	}
+}
+
+// The official server gives up eggs behind glass after 1200 ticks, waits 20 and takes the closest ones again.
+func TestZombiesGiveUpEggs(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{darkness: night})
+	b.farmLand(2)
+	b.place(-1, 64, -1, 1, 66, 1, "glass")
+	b.place(0, 64, 0, 0, 66, 0, "air")
+	b.place(0, 64, 0, 0, 64, 0, "turtle_egg")
+	caged, free := geom.BlockPos{Y: 64}, geom.BlockPos{X: 3, Y: 64, Z: 1}
+	_, m := b.put("zombie", 6.5, 64, 0.5)
+	b.until("it sets out", 4, func() bool { return m.mind.stomps.at == caged })
+	b.pass(100)
+	b.place(free.X, free.Y, free.Z, free.X, free.Y, free.Z, "turtle_egg")
+	if n := 100 + b.until("it takes others", 1300, func() bool { return m.mind.stomps.at == free }); n < 1220 || n > 1224 {
+		t.Errorf("it takes others after %d ticks", n)
+	}
+}
+
+func TestStompingIsRefused(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{darkness: night})
+	b.farmLand(2)
+	b.place(0, 64, 0, 0, 64, 0, "turtle_egg")
+	ear := &shoreEar{}
+	b.env.Listener = ear
+	b.put("zombie", 3.5, 64, 0.5)
+	b.until("somebody is asked", 300, func() bool { return ear.asked > 0 })
+	b.pass(10 * stompLasts)
+	if ear.asked < 6 || ear.asked > 10 {
+		t.Errorf("asked %d times in %d ticks", ear.asked, 10*stompLasts)
+	}
+	equal(t, "eggs", b.shoreBlock(geom.BlockPos{Y: 64}), "minecraft:turtle_egg")
+	feet := &guardedGround{}
+	b.env.Listener = feet
+	b.pass(10 * stompLasts)
+	equal(t, "asked about its feet", feet.asked >= 6 && feet.asked <= 10, true)
+	equal(t, "eggs that nobody may trample", b.shoreBlock(geom.BlockPos{Y: 64}), "minecraft:turtle_egg")
+}
+
+// guardedGround only lets nobody trample something, which most plugins hear of in this way.
+type guardedGround struct {
+	Quiet
+	asked int
+}
+
+func (x *guardedGround) Trampling(*entity.Entity, geom.BlockPos) bool {
+	x.asked++
+	return false
+}
+
+// The official server gives points for each piece that does not fall, also when a curse makes it vanish.
+func TestGearThatFallsGivesNoPoints(t *testing.T) {
+	for _, version := range versions {
+		t.Run(version, func(t *testing.T) {
+			b, _ := newSpellLab(t, version)
+			p, _ := b.join("Anna", 5.5, 64, 0.5)
+			for name, c := range map[string]struct {
+				chance float32
+				cursed bool
+				points bool
+			}{"never": {0, false, true}, "at the hands of a player": {1, false, false}, "always": {2, false, false}, "cursed": {2, true, true}} {
+				e, m := b.put("drowned", 0.5, 64, 0.5)
+				m.Gear = [len(m.Gear)]item.Stack{}
+				if m.Gear[OffHand] = b.stack("nautilus_shell", 1); c.cursed {
+					m.Gear[OffHand] = b.spelled("iron_sword", "vanishing_curse", 1)
+				}
+				e.Extra.Put("drop_chances", nbt.NewCompound().Put("offhand", c.chance))
+				m.attacker, m.byPlayer, m.blamedAt = p.ID, true, e.Age
+				d := &Death{}
+				b.leave(e, m, Source{Type: b.Damage(playerAttack).Type, By: p.Entity}, d)
+				fell := slices.ContainsFunc(d.Drops, func(st item.Stack) bool { return st.Item == m.Gear[OffHand].Item })
+				if more := d.Experience - 5; fell == c.points || (more > 0) != c.points || more > gearPoints {
+					t.Errorf("a shell that falls %s: %v, and %d points for it", name, fell, more)
+				}
+				b.exit(e, entity.Discarded)
+			}
+		})
+	}
 }

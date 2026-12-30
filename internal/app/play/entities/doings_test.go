@@ -9,6 +9,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
@@ -116,6 +117,43 @@ func TestAskedBeforeHits(t *testing.T) {
 	b.Throw(p, b.stack("stone", 1))
 	b.Attack(p, b.of("item")[0])
 	c.hears(t, "attack false")
+}
+
+func TestHitsOnInteractions(t *testing.T) { hitsInteractions(t, newMeadow(t, nil)) }
+
+func TestHitsOnInteractionsOfEveryVersion(t *testing.T) {
+	for _, version := range versions {
+		t.Run(version, func(t *testing.T) { hitsInteractions(t, newPackLab(t, version, &testSky{})) })
+	}
+}
+
+// Only with response set does a hit make a sound and begin the pause before the next one.
+func hitsInteractions(t *testing.T, b *lab) {
+	c := &critic{}
+	b.env.Listener = c
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	for _, x := range []struct {
+		response int8
+		sounds   int
+		heard    []string
+	}{{0, 0, []string{"attack true"}}, {1, 1, []string{"attack true", "reset 1.0"}}} {
+		e, err := b.Load(nbt.NewCompound().Put("id", "minecraft:interaction").Put("Pos", doubles(geom.Vec3{X: 1.5, Y: 64, Z: 0.5})).Put("response", x.response))
+		if err == nil {
+			err = b.Enter(e, b.level)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		b.pass(20)
+		c.heard, b.audience.near = nil, nil
+		equal(t, "a hit", b.Attack(p, e), true)
+		equal(t, "sounds of a punch", len(b.soundsOf("entity.player.attack.nodamage")), x.sounds)
+		equal(t, "sounds", len(b.sounds()), x.sounds)
+		c.hears(t, x.heard...)
+		_, noted := b.Save(e).Compound("attack")
+		equal(t, "the hit is noted", noted, true)
+		b.Vanish(e)
+	}
 }
 
 func TestAskedBeforeThrows(t *testing.T) {

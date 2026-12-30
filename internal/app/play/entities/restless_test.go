@@ -48,7 +48,7 @@ func TestEveryKindRests(t *testing.T) {
 				b.pass(3)
 				equal(t, z.name(kind)+" rests near a player", b.rests(m), false)
 				b.Move(p.Entity, Place{Level: b.level, Pos: away})
-				b.exit(e, entity.Discarded)
+				b.visitorsLeave() // with a rider, if there is one
 			}
 		})
 	}

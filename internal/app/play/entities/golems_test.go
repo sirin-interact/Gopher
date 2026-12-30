@@ -2,6 +2,7 @@ package entities
 
 import (
 	"context"
+	"fmt"
 	"math"
 	"slices"
 	"strings"
@@ -284,6 +285,7 @@ func TestIronGolemUniversalAnger(t *testing.T) {
 		b.rules.off["minecraft:universal_anger"] = !on
 		e, _ := b.put("iron_golem", 0.5, 64, 0.5)
 		b.Hurt(e, Source{Type: b.Damage(thrown).Type, By: p.Entity}, 0)
+		b.pass(3)
 		saved := b.again(e)
 		b.exit(e, entity.Unloaded)
 		e, err := b.Load(saved)
@@ -295,6 +297,197 @@ func TestIronGolemUniversalAnger(t *testing.T) {
 		equal(t, "whom it hunts", TargetOf(e), map[bool]entity.ID{false: p.ID, true: q.ID}[on])
 		b.exit(e, entity.Discarded)
 	}
+}
+
+// TestIronGolemsGoHome has iron golems far from a village and from all players, who walk to it and stay.
+func TestIronGolemsGoHome(t *testing.T) {
+	everyVersion(t, func(t *testing.T, b *lab) {
+		for x := int32(-48); x < 80; x += 32 {
+			b.blocks.Fill(x, 63, -64, x+31, 63, 47, "stone")
+		}
+		_, m, x := b.villager(1.5, 0.5)
+		m.Still, x.claims[claimHome] = true, Spot{b.level.Dim.Key, geom.BlockPos{X: 0, Y: 64, Z: -1}}
+		b.villageBed(0, 64, -1)
+		var golems [2]*entity.Entity
+		for i := range golems {
+			golems[i], m = b.put("iron_golem", 60.5, 64, float64(i*8)-4)
+			m.Nature.(*IronGolem).Built = i == 1
+		}
+		at := func(e *entity.Entity, stray float64) bool {
+			p := e.Body.Pos
+			return p.X >= -16-stray && p.X < 32+stray && p.Z >= -32-stray && p.Z < 16+stray
+		}
+		for _, e := range golems {
+			b.until("in the village", 12000, func() bool { return at(e, 0) })
+		}
+		for range 200 {
+			b.pass(20)
+			for i, e := range golems {
+				if !at(e, 16) {
+					t.Fatalf("golem %d leaves the village to %v", i, e.Body.Pos)
+				}
+			}
+		}
+	})
+}
+
+func TestWhereVillagesAre(t *testing.T) {
+	everyVersion(t, func(t *testing.T, b *lab) {
+		v, vm, x := b.villager(0.5, 0.5)
+		x.claims[claimBell] = Spot{b.level.Dim.Key, geom.BlockPos{X: 0, Y: 64, Z: -1}}
+		e, m := b.put("iron_golem", 0.5, 64, 0.5)
+		look := func(golem float64, at geom.BlockPos) (home *geom.Vec3, in bool) {
+			b.Move(e, Place{Level: b.level, Pos: geom.Vec3{X: golem, Y: 64, Z: 0.5}})
+			th := thought{w: &worker{s: b.Entities, room: b.rooms[0]}, e: e, m: m, b: &e.Body}
+			return th.village(at)
+		}
+		for at, want := range map[geom.BlockPos]bool{
+			{X: -16, Y: 48, Z: -32}: true, {X: 31, Y: 95, Z: 15}: true, {X: -17, Y: 64}: false, {X: 32, Y: 64}: false, {Y: 47}: false, {Y: 96}: false, {Y: 64, Z: -33}: false, {Y: 64, Z: 16}: false,
+		} {
+			_, in := look(0.5, at)
+			equal(t, fmt.Sprint(at, " is in the village"), in, want)
+		}
+		for golem, want := range map[float64]bool{60: true, 126: true, 130: false, -126: true, -130: false} {
+			home, _ := look(golem, geom.BlockPos{X: 1000, Y: 64})
+			equal(t, fmt.Sprint("a golem at ", golem, " finds it"), home != nil, want)
+		}
+		x.claims[claimBell].Dim = "minecraft:the_end"
+		if home, in := look(0.5, geom.BlockPos{Y: 64}); home != nil || in {
+			t.Error("a claim in another dimension makes a village")
+		}
+		x.claims[claimBell].Dim = b.level.Dim.Key
+		b.Kill(v)
+		if home, in := look(0.5, geom.BlockPos{Y: 64}); home != nil || in || !vm.Dead() {
+			t.Error("the claim of a dead villager makes a village")
+		}
+	})
+}
+
+func TestIronGolemsAvengeVillagers(t *testing.T) {
+	inEveryVersion(t, func(t *testing.T, v string) {
+		beside, near := geom.Vec3{X: 0.5, Y: 64, Z: 3.5}, geom.Vec3{X: 5.5, Y: 64, Z: 0.5}
+		for _, c := range []struct {
+			name             string
+			villager, player geom.Vec3
+			points           int32
+			change           func(b *lab, p *Player, golem *IronGolem)
+			want             bool
+		}{
+			{"the worst that a kill does", beside, near, 25, nil, true},
+			{"-100", beside, near, 20, nil, true},
+			{"-95", beside, near, 19, nil, false},
+			{"built by a player", beside, near, 20, func(_ *lab, _ *Player, x *IronGolem) { x.Built = true }, false},
+			{"villager at the border", geom.Vec3{X: 0.5, Y: 64, Z: 11.4}, near, 20, nil, true},
+			{"villager outside", geom.Vec3{X: 0.5, Y: 64, Z: 11.6}, near, 20, nil, false},
+			{"player at the border", beside, geom.Vec3{X: 11.1, Y: 64, Z: 0.5}, 20, nil, true},
+			{"player outside", beside, geom.Vec3{X: 11.3, Y: 64, Z: 0.5}, 20, nil, false},
+			{"creative player", beside, near, 20, func(b *lab, p *Player, _ *IronGolem) { b.SetMode(p, Creative) }, false},
+			{"invisible player close by", beside, geom.Vec3{X: 4.8, Y: 64, Z: 0.5}, 20, func(b *lab, p *Player, _ *IronGolem) {
+				b.AddEffect(p.Entity, Effect{ID: b.effect("invisibility"), Ticks: 100}, ByUnknown, nil)
+			}, true},
+			{"invisible player", beside, near, 20, func(b *lab, p *Player, _ *IronGolem) {
+				b.AddEffect(p.Entity, Effect{ID: b.effect("invisibility"), Ticks: 100}, ByUnknown, nil)
+			}, false},
+			{"wall before the villager", beside, near, 20, func(b *lab, _ *Player, _ *IronGolem) { b.blocks.Fill(-9, 64, 2, 9, 69, 2, "stone") }, false},
+			{"wall before the player", beside, near, 20, func(b *lab, _ *Player, _ *IronGolem) { b.blocks.Fill(3, 64, -9, 3, 69, 9, "stone") }, false},
+		} {
+			b := newPackLab(t, v, &testSky{})
+			p, _ := b.join("Anna", c.player.X, c.player.Y, c.player.Z)
+			golem, m := b.put("iron_golem", 0.5, 64, 0.5)
+			villager, x := b.put("villager", c.villager.X, c.villager.Y, c.villager.Z)
+			x.Still = true
+			villagerIn(villager).notes(p.UUID, hasKilled, c.points)
+			if c.change != nil {
+				c.change(b, p, m.Nature.(*IronGolem))
+			}
+			b.pass(3)
+			equal(t, c.name, TargetOf(golem) == p.ID, c.want)
+			equal(t, c.name+": anger", m.Nature.(*IronGolem).At == p.UUID, c.want)
+		}
+	})
+}
+
+// TestIronGolemsLookForPlayersFirst has many villagers who hate somebody. While that one is far away they cost nothing.
+func TestIronGolemsLookForPlayersFirst(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{})
+	p, _ := b.join("Anna", 85.5, 64, 0.5)
+	q, _ := b.join("Bela", 5.5, 64, 2.5)
+	e, m := b.put("iron_golem", 0.5, 64, 0.5)
+	for i := range 20 {
+		v, _ := b.put("villager", 0.5+float64(i%5), 64, 0.5+float64(i/5))
+		villagerIn(v).notes(p.UUID, hasKilled, 25)
+	}
+	avenges, th := m.kind.hunts[0], b.shoreThought(e)
+	b.SetMode(q, Creative)
+	equal(t, "memory for a look without players", testing.AllocsPerRun(10, func() { avenges.begin(th) }), 0)
+	b.SetMode(q, Survival)
+	equal(t, "hunts somebody whom nobody hates", avenges.begin(th), false)
+	b.Move(p.Entity, Place{Level: b.level, Pos: geom.Vec3{X: 5.5, Y: 64, Z: 0.5}})
+	equal(t, "hunts whom all hate", avenges.begin(th) && m.mind.target == p.ID, true)
+}
+
+func TestIronGolemsStayAngry(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{})
+	now := int64(5)
+	b.env.Clock = func(*tick.Level) int64 { return now }
+	b.join("Anna", 0.5, 64, 20.5)
+	e, m := b.put("iron_golem", 0.5, 64, 0.5)
+	x := m.Nature.(*IronGolem)
+	husk, _ := b.put("husk", 9.5, 64, 0.5)
+	b.until("it hunts the husk", 100, func() bool { return TargetOf(e) == husk.ID })
+	now += 1000
+	b.pass(1)
+	equal(t, "at whom", x.At, husk.UUID)
+	if x.Until < now+ironGolemRage || x.Until > now+ironGolemRage+ironGolemRageMore {
+		t.Errorf("angry until %d at %d", x.Until, now)
+	}
+	b.Kill(husk)
+	b.pass(4)
+	equal(t, "after the death of the husk", x.Until, calm)
+}
+
+// TestWhomIronGolemsForget hides somebody from an iron golem that cannot walk, behind a wall or far away.
+func TestWhomIronGolemsForget(t *testing.T) {
+	everyVersion(t, func(t *testing.T, b *lab) {
+		anna, _ := b.join("Anna", 0.5, 64, -20.5)
+		villager, x := b.put("villager", 0.5, 64, 3.5)
+		x.Still = true
+		villagerIn(villager).notes(anna.UUID, hasKilled, 25)
+		for _, c := range []struct {
+			foe  string // a cow only because it has hit the golem
+			wall bool
+			at   float64
+			want bool
+		}{
+			{"husk", true, 5.5, true}, {"pillager", true, 5.5, true}, {"husk", false, 15.5, true}, {"husk", false, 17.5, false},
+			{"cow", true, 5.5, false}, {"player", true, 5.5, true}, {"player", false, 60.5, true},
+		} {
+			golem, m := b.put("iron_golem", 0.5, 64, 0.5)
+			m.SetBase(b.known.speed, 0)
+			foe := anna.Entity
+			if c.foe != "player" {
+				foe, x = b.put(c.foe, 5.5, 64, 0.5)
+				x.Still = true
+			} else {
+				b.Move(foe, Place{Level: b.level, Pos: geom.Vec3{X: 5.5, Y: 64, Z: 0.5}})
+			}
+			if c.foe == "cow" {
+				b.Hurt(golem, Source{Type: b.Damage(mobAttack).Type, By: foe}, 1)
+			}
+			b.until("it hunts a "+c.foe, 200, func() bool { return TargetOf(golem) == foe.ID })
+			if c.wall {
+				b.blocks.Fill(3, 64, -9, 3, 69, 9, "stone")
+			}
+			b.Move(foe, Place{Level: b.level, Pos: geom.Vec3{X: c.at, Y: 64, Z: 0.5}})
+			b.pass(2*longMemory + 4)
+			equal(t, fmt.Sprintf("hunts a %s at %v, behind a wall %v", c.foe, c.at, c.wall), TargetOf(golem) == foe.ID, c.want)
+			b.blocks.Fill(3, 64, -9, 3, 69, 9, "air")
+			b.exit(golem, entity.Discarded)
+			if foe != anna.Entity {
+				b.exit(foe, entity.Discarded)
+			}
+		}
+	})
 }
 
 func TestIronGolemBumps(t *testing.T) {
@@ -626,6 +819,8 @@ type testChests struct {
 	asks    func()        // while it opens and while a slot changes
 	named   *nbt.Compound // the last statue
 }
+
+func (*testChests) Kindle(*tick.Level, geom.BlockPos, *entity.Entity) {}
 
 func (c *testChests) SetEntityData(_ *tick.Level, _ geom.BlockPos, data *nbt.Compound) bool {
 	c.named = data
@@ -1205,8 +1400,11 @@ func TestLightningBrightensCopperGolems(t *testing.T) {
 		b := newPackLab(t, v, &testSky{})
 		b.SetFeeling(&struckGround{})
 		var golems []*CopperGolem
-		want := [][2]int64{{1, copperGolemUnset}, {2, copperGolemWaxed}, {0, 5000}}
-		for i, x := range [][2]int64{{2, 5000}, {2, copperGolemWaxed}, {0, 5000}} {
+		want := [][2]int64{{1, copperGolemUnset}, {1, copperGolemUnset}, {0, 5000}, {0, copperGolemWaxed}}
+		if b.has("minecraft:frostbite") {
+			want[1] = [2]int64{2, copperGolemWaxed}
+		}
+		for i, x := range [][2]int64{{2, 5000}, {2, copperGolemWaxed}, {0, 5000}, {0, copperGolemWaxed}} {
 			_, m := b.put("copper_golem", float64(i)-0.5, 64, 0.5)
 			golem := m.Nature.(*CopperGolem)
 			golem.Weather, golem.Older = uint8(x[0]), x[1]
@@ -1215,7 +1413,7 @@ func TestLightningBrightensCopperGolems(t *testing.T) {
 		b.Flash(b.level, geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, ByWeather, false, nil)
 		b.pass(60)
 		for i, x := range golems {
-			equal(t, []string{"without wax", "waxed", "new"}[i], [2]int64{int64(x.Weather), x.Older}, want[i])
+			equal(t, []string{"without wax", "waxed", "new", "new with wax"}[i], [2]int64{int64(x.Weather), x.Older}, want[i])
 		}
 	})
 }
@@ -1399,17 +1597,106 @@ func (b *lab) begins(e *entity.Entity, m *Mob, g *goal) bool {
 	return g.begin(&thought{w: w, e: e, m: m, b: &e.Next})
 }
 
-func TestTraderReturns(t *testing.T) {
+// TestTraderGoesWhereItWants has the time that a trader of the official server takes.
+func TestTraderGoesWhereItWants(t *testing.T) {
 	inEveryVersion(t, func(t *testing.T, v string) {
 		b := newPackLab(t, v, &testSky{})
 		e, m := b.put("wandering_trader", -20.5, 64, 0.5)
 		m.Nature.(*Trader).Goal = &geom.BlockPos{X: 15, Y: 64, Z: 4}
-		b.until("it is there", 4000, func() bool { return math.Hypot(e.Body.Pos.X-15.5, e.Body.Pos.Z-4.5) <= traderNear })
-		returns := m.kind.goals[slices.IndexFunc(m.kind.goals, func(g goal) bool { return g.rank == 2 })]
-		for range 20 * traderGoesOdds {
-			if b.begins(e, m, &returns) {
-				t.Fatal("it sets out although it is there")
+		if n := b.until("it is there", 4000, func() bool { return math.Hypot(e.Body.Pos.X-15.5, e.Body.Pos.Z-4.5) <= traderNear }); n < 240 || n > 330 {
+			t.Errorf("it goes 34 blocks in %d ticks", n)
+		}
+		b.pass(4)
+		equal(t, "it forgets the place", m.Nature.(*Trader).Goal == nil, true)
+		m.Nature.(*Trader).Goal = &geom.BlockPos{X: -20, Y: 64}
+		b.pass(20)
+		b.Hurt(e, Source{Type: b.Damage("minecraft:on_fire").Type}, 1)
+		b.pass(4)
+		equal(t, "it forgets the place when it runs", m.Nature.(*Trader).Goal == nil, true)
+	})
+}
+
+// TestTraderStaysAroundItsHome has traders of the official server: one that came by itself has a home, one that was summoned has none.
+func TestTraderStaysAroundItsHome(t *testing.T) {
+	inEveryVersion(t, func(t *testing.T, v string) {
+		b := newPackLab(t, v, &testSky{})
+		b.join("Anna", 5.5, 64, 0.5)
+		b.place(-48, 40, -48, 48, 62, 48, "stone")
+		for _, c := range []struct {
+			what        string
+			home        geom.BlockPos
+			reach       int32
+			least, most float64 // blocks to the side of its home that it gets away
+			hurt        bool
+		}{
+			{"with a home", geom.BlockPos{Y: 64}, 16, 10, 17, false},
+			{"with a small home", geom.BlockPos{Y: 64}, 4, 1, 5, false},
+			{"with a small home, hurt", geom.BlockPos{Y: 64}, 4, 1, 5, true},
+			{"with a home below", geom.BlockPos{Y: 52}, 16, 5, 11.6, false},
+			{"with a home far below", geom.BlockPos{Y: 44}, 16, 3, 9, false},
+			{"without a home", geom.BlockPos{Y: 64}, -1, 20, 200, false},
+		} {
+			e, m := b.put("wandering_trader", 0.5, 64, 0.5)
+			x, far := m.Nature.(*Trader), 0.0
+			x.Goal, x.Home, x.reach = &geom.BlockPos{Y: 64}, c.home, c.reach
+			for i := range 6000 {
+				b.pass(1)
+				if c.hurt && i%100 == 0 {
+					m.Health = 20
+					b.Hurt(e, Source{Type: b.Damage("minecraft:cactus").Type}, 1)
+				}
+				far = max(far, math.Hypot(e.Body.Pos.X-0.5, e.Body.Pos.Z-0.5))
 			}
+			if far < c.least || far > c.most {
+				t.Errorf("a trader %s gets %.1f blocks away, want %v to %v", c.what, far, c.least, c.most)
+			}
+			b.exit(e, entity.Discarded)
+		}
+		e, m := b.put("wandering_trader", 30.5, 64, 0.5)
+		m.Nature.(*Trader).Home, m.Nature.(*Trader).reach = geom.BlockPos{Y: 64}, 16
+		if n := b.until("it is home again", 400, func() bool { return e.Body.Pos.X <= 16.5 }); n < 90 || n > 190 {
+			t.Errorf("it comes home from 30 blocks away in %d ticks", n)
+		}
+	})
+}
+
+// TestTraderWaitsForAWay has places that a trader of the official server cannot reach either: it stands as near as it gets.
+func TestTraderWaitsForAWay(t *testing.T) {
+	inEveryVersion(t, func(t *testing.T, v string) {
+		b := newPackLab(t, v, &testSky{})
+		b.place(-24, 40, -24, 24, 62, 24, "stone")
+		walls := func(name string) {
+			b.place(6, 64, -3, 12, 67, 3, name)
+			b.place(7, 64, -2, 11, 66, 2, "air")
+		}
+		walls("stone")
+		for _, c := range []struct {
+			what string
+			goal geom.BlockPos
+			near float64
+		}{{"below the ground", geom.BlockPos{X: 1, Y: 44}, 1.5}, {"above it", geom.BlockPos{X: 1, Y: 75}, 1.5}, {"behind walls", geom.BlockPos{X: 9, Y: 64}, 5}} {
+			e, m := b.put("wandering_trader", -8.5, 64, 0.5)
+			m.Nature.(*Trader).Goal = &c.goal
+			b.pass(300)
+			at, looks := e.Body.Pos, 0
+			if far := math.Hypot(at.X-float64(c.goal.X)-0.5, at.Z-float64(c.goal.Z)-0.5); far > c.near {
+				t.Errorf("%s: it stands %.1f blocks from there", c.what, far)
+			}
+			for range 100 {
+				b.pass(1)
+				if b.workers[0].paths.Looked > 0 {
+					looks++
+				}
+			}
+			equal(t, c.what+": it stands still", e.Body.Pos, at)
+			equal(t, c.what+": it still wants to go there", m.Nature.(*Trader).Goal != nil, true)
+			equal(t, c.what+": looks for a way", looks, 10)
+			if c.goal.X == 9 {
+				walls("air")
+				b.until("it goes on", 14, func() bool { return e.Body.Pos != at })
+				b.until("it is there", 100, func() bool { return m.Nature.(*Trader).Goal == nil })
+			}
+			b.exit(e, entity.Discarded)
 		}
 	})
 }
@@ -1436,7 +1723,7 @@ func TestGolemsAreSaved(t *testing.T) {
 			"iron_golem":       {"PlayerCreated": int8(1), "anger_end_time": int64(700), "angry_at": []int32{1, 2, 3, 4}},
 			"snow_golem":       {"Pumpkin": int8(0)},
 			"copper_golem":     {"weather_state": "weathered", "next_weather_age": int64(600000)},
-			"wandering_trader": {"DespawnDelay": int32(4000), "wander_target": []int32{5, 64, -7}},
+			"wandering_trader": {"DespawnDelay": int32(4000), "wander_target": []int32{5, 64, -7}, "home_pos": []int32{5, 64, -7}, "home_radius": int32(16)},
 		} {
 			c := nbt.NewCompound().Put("id", "minecraft:"+name).Put("Pos", doubles(geom.Vec3{X: 0.5, Y: 64, Z: 0.5}))
 			for k, x := range fields {

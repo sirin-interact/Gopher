@@ -9,7 +9,8 @@ import (
 const (
 	catBedReach  = 10  // blocks to an owner who sleeps
 	catBedside   = 2.5 // squared distance at which it lies down
-	catNestles   = 16  // ticks until it raises its head
+	catBeside    = 2   // blocks around the owner in which others lie
+	catSettles   = 16  // ticks until it lies
 	catGiftOdds  = 0.7
 	catGiftFrom  = 23667 // ticks of the day
 	catGiftUntil = 362
@@ -18,6 +19,7 @@ const (
 	catHopUp     = 2
 
 	catGifts key.Key = "minecraft:gameplay/cat_morning_gift"
+	catShuns key.Key = "minecraft:cat_does_not_teleport_to"
 )
 
 // catSleeper returns the owner of a cat when that is asleep close by and the cat may go to it.
@@ -39,7 +41,20 @@ func catSleeper(t *thought) (*Player, Bed) {
 	return p, bed
 }
 
-// catGoesToBed takes a cat to its sleeping owner, where it lies down.
+// catCrowded reports whether another cat has lain down beside a sleeping player before.
+func catCrowded(t *thought, p *Player) (yes bool) {
+	x := t.m.Nature.(*Cat)
+	t.w.room.ents.Around(entity.Grow(p.Body.Box(), catBeside, catBeside, catBeside), func(o *entity.Entity) bool {
+		if m, ok := o.Logic.(*Mob); ok && o != t.e && !m.Dead() {
+			y, cat := m.Nature.(*Cat)
+			yes = cat && y.posed >= catNestles && (x.pose < catNestles || o.ID < t.e.ID)
+		}
+		return !yes
+	})
+	return yes
+}
+
+// catGoesToBed takes a cat to its sleeping owner, where the first one lies down.
 func catGoesToBed(rank int8) goal {
 	with := func(t *thought) bool {
 		p, _ := catSleeper(t)
@@ -51,14 +66,18 @@ func catGoesToBed(rank int8) goal {
 	}, stay: with, run: func(t *thought) {
 		x, m := t.m.Nature.(*Cat), &t.m.mind
 		p, bed := catSleeper(t)
-		if between(p.Body.Pos, t.b.Pos) < catBedside {
+		beside := between(p.Body.Pos, t.b.Pos) < catBedside
+		if beside && !catCrowded(t, p) {
 			t.halt()
-			if x.pose, x.abed = catLies, x.abed+2; x.abed > catNestles {
-				x.pose = catRelaxes
+			if x.pose, x.abed = catNestles, x.abed+2; x.abed > catSettles {
+				x.pose = catLies
 			}
 			return
 		}
-		x.pose, x.abed = catStands, 0
+		if x.pose, x.abed = catStands, 0; beside {
+			t.halt()
+			return
+		}
 		if m.retry--; m.retry <= 0 && !t.walking() && t.mayLook() {
 			m.retry = 5
 			t.climbsOnto(bed.Foot)
@@ -104,7 +123,7 @@ func catGives(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 			break
 		}
 		at := plus(e.Body.Pos, geom.Vec3{X: float64(s.rand.Int32N(2*catHopSide+1) - catHopSide), Y: float64(s.rand.Int32N(2*catHopUp+1) - catHopUp), Z: float64(s.rand.Int32N(2*catHopSide+1) - catHopSide)})
-		if spot, ok := s.landing(r, r.space, e.Body.Size, at); ok && petNear(spot, e.Body.Pos, 2*catHopSide) {
+		if spot, ok := s.landing(r, r.space, e.Body.Size, at); ok && petNear(spot, e.Body.Pos, 2*catHopSide) && !s.shunned(r, e.Body.Size, spot, catShuns) {
 			s.Teleport(e, Place{Level: r.Level, Pos: spot, Rot: e.Body.Rot}, byItself)
 			break
 		}

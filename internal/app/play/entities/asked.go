@@ -133,6 +133,16 @@ func (s *Entities) noteClick(p *Player, e *entity.Entity, how string) {
 	e.Extra.Put(how, nbt.NewCompound().Put("player", uuidInts(p.UUID)).Put("timestamp", now))
 }
 
+// silent reports whether something is an interaction that only notes who hits it: no sound, and no pause before the next hit.
+func (s *Entities) silent(e *entity.Entity) bool {
+	slot := s.Types.Of(e.Type, "Interaction", "DATA_RESPONSE_ID")
+	if slot == entity.NoSlot {
+		return false
+	}
+	responds, _ := e.Meta[slot].(bool)
+	return !responds
+}
+
 // StuckIn returns the block that an arrow sticks in.
 func StuckIn(e *entity.Entity) (at geom.BlockPos, ok bool) {
 	x, ok := e.Logic.(*Projectile)

@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 	"go.yaml.in/yaml/v3"
@@ -135,7 +136,7 @@ func TestEveryKeyIsTreatedByItsClass(t *testing.T) {
 			t.Errorf("%s %s=%s: is listed as %s, but changed the result: %v", file, key, value, class, changed)
 		}
 	}
-	if count["honoured"] != 391 || count["silent"] != 68 {
+	if count["honoured"] != 407 || count["silent"] != 64 {
 		t.Errorf("unexpected number of keys: %v", count)
 	}
 	for _, table := range []struct {
@@ -144,8 +145,8 @@ func TestEveryKeyIsTreatedByItsClass(t *testing.T) {
 		count        int
 	}{
 		{"server.properties", "", unsupported.properties, 3},
-		{"global", "", unsupported.global, 7},
-		{"world", "", unsupported.world, 48},
+		{"global", "", unsupported.global, 2},
+		{"world", "", unsupported.world, 40},
 		{"spigot", "world-settings.default.", unsupported.spigotWorld, 4},
 	} {
 		n := 0
@@ -179,6 +180,17 @@ func eachLeaf(prefix string, table *yaml.Node, f func(key string, leaf *yaml.Nod
 			f(prefix+name, n)
 		}
 	})
+}
+
+func TestLimitsOfTexts(t *testing.T) {
+	c, log := files{"server.properties": "white-list=false\n", globalPath: "item-validation: {book: {author: 1, page: 2, title: 3}, display-name: 4, lore-line: 5}\n"}.load(t)
+	if want := (item.TextLimits{Author: 1, Page: 2, Title: 3, Name: 4, Line: 5}); c.Texts != want || len(log.warn) != 0 {
+		t.Errorf("got %+v, want %+v, %q", c.Texts, want, log.warn)
+	}
+	c, log = files{"server.properties": "white-list=false\n", globalPath: "item-validation: {lore-line: -1}\n"}.load(t)
+	if want := item.UsualTexts; c.Texts.Line != 1 || c.Texts.Name != want.Name || len(log.warn) != 1 {
+		t.Errorf("a negative length: %+v, %q", c.Texts, log.warn)
+	}
 }
 
 func TestFormerNames(t *testing.T) {

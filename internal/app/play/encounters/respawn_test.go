@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sirin-interact/gopher/internal/app/play/blocks"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/play/feat"
 	"github.com/sirin-interact/gopher/internal/domain/block"
@@ -102,7 +103,11 @@ func TestRespawn(t *testing.T) {
 		var summoned *entity.Entity
 		b.happened = func(f feat.Feat) { summoned = f.Entity }
 		b.join("Bert", at(135, 64, 135)) // too far away
-		b.ears.meddle = func(call string, e *entity.Entity, _ any) {
+		blasts := map[geom.Vec3]bool{}
+		b.ears.meddle = func(call string, e *entity.Entity, about any) {
+			if x, ok := about.(*blocks.Blast); ok && e == nil {
+				blasts[x.At] = true
+			}
 			if strings.HasPrefix(call, "Igniting") && !b.s.here(b.land, e) {
 				b.t.Error("a crystal that is gone wants a fire")
 			}
@@ -124,13 +129,18 @@ func TestRespawn(t *testing.T) {
 			}
 			return len(b.all("ender_dragon")) == 1
 		})
-		if ticks < 600 || ticks > 606 {
+		if ticks != 604 {
 			b.t.Errorf("a respawn of %d ticks", ticks)
 		}
-		if len(beam) != 10 { // nine spikes and the middle
-			b.t.Errorf("beams to %v", beam)
+		if len(beam) != 11 || len(blasts) != 10 {
+			b.t.Errorf("beams to %v, explosions at %v", beam, blasts)
 		}
-		if roars := b.events(b.s.known.dragonAppears); len(roars) != 9+45 || roars[0].distance < 128 {
+		for i, spike := range endSpikes { // also where the bedrock was gone
+			if y := int32(76 + 3*i); b.name(spike.X, y, spike.Z) != "bedrock" || !beam[pos(spike.X, y+1, spike.Z)] || !blasts[podiumFoot(pos(spike.X, y, spike.Z))] {
+				b.t.Errorf("spike %d does not come back with its top at %d", i, y)
+			}
+		}
+		if roars := b.events(b.s.known.dragonAppears); len(roars) != 9+24 || roars[0].distance != 64 {
 			b.t.Errorf("%d roars", len(roars))
 		}
 		dragon := endDragon(b)
@@ -140,7 +150,7 @@ func TestRespawn(t *testing.T) {
 		if stand, beams, safe := respawnOnSpikes(b); stand != 10 || beams != 0 || safe != 0 || len(b.all("end_crystal")) != 11 {
 			b.t.Errorf("%d of %d crystals on spikes, %d beams and %d safe ones", stand, len(b.all("end_crystal")), beams, safe)
 		}
-		if n := b.ears.count("Exploding"); b.ears.count("Exploding end_crystal") != 4 || n != 4+9 || endEggs(b) != 1 {
+		if n := b.ears.count("Exploding"); b.ears.count("Exploding end_crystal") != 4 || n != 4+10 || endEggs(b) != 1 {
 			b.t.Errorf("%d explosions, %d of crystals, %d eggs", n, b.ears.count("Exploding end_crystal"), endEggs(b))
 		}
 		if !slices.Equal(b.deeds, []string{"Anna minecraft:summoned_entity"}) || summoned != dragon {
@@ -161,7 +171,7 @@ func TestRespawn(t *testing.T) {
 	})
 }
 
-// TestRespawnKeepsTheEgg leaves the egg on the podium, where four crystals explode and the next dragon sits down.
+// TestRespawnKeepsTheEgg leaves the egg on the podium, where four crystals explode. Only the next dragon that sits down breaks it.
 func TestRespawnKeepsTheEgg(t *testing.T) {
 	eachVersionIn(t, theEnd, func(b *lab) {
 		anna := respawnReady(b)
@@ -181,9 +191,10 @@ func TestRespawnKeepsTheEgg(t *testing.T) {
 		b.s.setDragonPhase(dragon, dragonLands)
 		b.until("it sits", dragonGivesUp, func() bool { return dragonPhase(dragon) == dragonLooks })
 		b.pass(20)
-		stands("a dragon on the podium")
 		endKill(b, dragon)
-		stands("a dead dragon")
+		if n := endEggs(b); n != 0 {
+			b.t.Errorf("a dragon sits on %d eggs", n)
+		}
 	})
 }
 
@@ -292,6 +303,74 @@ func TestRespawnStops(t *testing.T) {
 	})
 }
 
+// TestRespawnWithoutBedrock takes away what tells how high the spikes were.
+func TestRespawnWithoutBedrock(t *testing.T) {
+	eachVersionIn(t, theEnd, func(b *lab) {
+		heights := []int32{85, 94, 76, 82, 100, 91, 103, 88, 97, 79}
+		for i, spike := range endSpikes {
+			b.fill(spike.X, 64, spike.Z, spike.X, heights[i]-1, spike.Z, "obsidian")
+			if i != 1 && i != 4 {
+				b.set(spike.X, heights[i], spike.Z, "bedrock")
+			}
+		}
+		b.set(endSpikes[4].X, 99, endSpikes[4].Z, "air") // part of the obsidian is gone, too
+		endBegins(b)
+		if got := b.land.fight.spikes; !slices.Equal(got, heights) {
+			b.t.Fatalf("the spikes are found to be %v high", got)
+		}
+		for _, spike := range endSpikes {
+			b.fill(spike.X, 64, spike.Z, spike.X, 103, spike.Z, "air")
+		}
+		b.restart()
+		b.until("the fight", 60, func() bool { return b.land.fight.settled })
+		if got := b.land.fight.spikes; !slices.Equal(got, heights) {
+			b.t.Errorf("after a restart the spikes are %v high", got)
+		}
+		for _, wrong := range []string{"", "Gopher.Spikes:[I;76,79,82]", "Gopher.Spikes:[I;2147483647,79,82,85,88,91,94,97,100,103]", "Gopher.Spikes:7"} {
+			from := b.save()
+			from.files[theEnd][fightFile] = must(nbt.Parse("{dragon_killed:1b,previously_killed:1b," + wrong + "}")).(*nbt.Compound)
+			b.boot(from)
+			b.until("the fight", 60, func() bool { return b.land.fight.settled })
+			if got := b.land.fight.spikes; !slices.Equal(got, []int32{76, 79, 82, 85, 88, 91, 94, 97, 100, 103}) {
+				b.t.Errorf("with %q the spikes are %v high", wrong, got)
+			}
+		}
+	})
+}
+
+// TestRespawnWithFewerCrystals lets the command take the crystals away, which 26.1 only minds when none is left.
+func TestRespawnWithFewerCrystals(t *testing.T) {
+	eachVersionIn(t, theEnd, func(b *lab) {
+		respawnReady(b)
+		respawnCall(b, respawnSides...)
+		f := b.land.fight
+		b.pass(5)
+		four := slices.Clone(f.crystals)
+		b.ents.Kill(b.land.ents.ByUUID(four[0]))
+		b.ents.Kill(b.land.ents.ByUUID(four[1]))
+		if b.pass(5); f.stage != "" != b.s.known.holdsOn {
+			b.t.Fatalf("with two crystals the respawn is in %q", f.stage)
+		}
+		if !b.s.known.holdsOn {
+			return
+		}
+		b.ents.Kill(b.land.ents.ByUUID(four[2]))
+		b.until("a dragon", 700, func() bool { return len(b.all("ender_dragon")) == 1 })
+
+		endKill(b, endDragon(b))
+		b.holding(b.people["Anna"], "end_crystal", 40)
+		b.pass(1)
+		respawnCall(b, respawnSides...)
+		b.pass(5)
+		for _, id := range slices.Clone(f.crystals) {
+			b.ents.Kill(b.land.ents.ByUUID(id))
+		}
+		if b.pass(1); f.stage != "" {
+			b.t.Errorf("without any crystal the respawn is in %q", f.stage)
+		}
+	})
+}
+
 // respawnDone returns how many ticks of the respawn are over.
 func respawnDone(b *lab) int {
 	f := b.land.fight
@@ -339,7 +418,7 @@ func TestRespawnGoesOn(t *testing.T) {
 			}
 			dragon := endDragon(b)
 			b.until("the fight", 60, func() bool { return b.land.fight.settled })
-			if stand, beams, _ := respawnOnSpikes(b); stand != 9 || beams != 0 || len(b.all("end_crystal")) != 9 || b.land.fight.dragon != dragon.UUID {
+			if stand, beams, _ := respawnOnSpikes(b); stand != 10 || beams != 0 || len(b.all("end_crystal")) != 10 || b.land.fight.dragon != dragon.UUID {
 				b.t.Errorf("%d of %d crystals on spikes, %d beams", stand, len(b.all("end_crystal")), beams)
 			}
 			endKill(b, dragon)
@@ -425,7 +504,7 @@ func TestRespawnNeedsItsCrystals(t *testing.T) {
 			{"beside", [][2]float64{{3, 1}, {-3, 1}, {1, 3}, {-1, -3}}, true},
 			{"far to the side", [][2]float64{{3, 2}, {-3, 0}, {0, 3}, {0, -3}}, false},
 			{"too far out", [][2]float64{{4, 0}, {-3, 0}, {0, 3}, {0, -3}}, false},
-			{"one for two sides", [][2]float64{{-1, -1}, {1, 1}}, false},
+			{"one for two sides", [][2]float64{{-1, -1}, {1, 1}}, b.s.known.shares},
 			{"two on a side", [][2]float64{{3, 0}, {3, 1}, {0, 3}, {0, -3}}, false},
 		} {
 			stop()

@@ -81,6 +81,14 @@ func (a *anvil) rename(name string) {
 	}
 }
 
+// chosen is the name to give. The one that an item has already may be longer than what players can enter.
+func (a *anvil) chosen() string {
+	if current, _ := a.screen.book.Items.PlainName(a.in.Get(0)); current == a.name {
+		return current
+	}
+	return a.screen.Books.Texts.ShortName(a.name)
+}
+
 func (a *anvil) combine(left, right item.Stack) (made item.Stack, cost, materials int32) {
 	c, table := a.screen.book.Items, a.screen.book.Enchantments
 	if left.Empty() || !table.Holds(left) {
@@ -213,11 +221,14 @@ func set(levels []enchant.Level, l enchant.Level) []enchant.Level {
 
 // renamed gives out the chosen name and returns what that costs.
 func (a *anvil) renamed(left, out item.Stack) (item.Stack, int32) {
-	c := a.screen.book.Items
+	c, name := a.screen.book.Items, a.chosen()
+	if name != a.name { // the client shows the whole name
+		a.window.seen.wrong[2] = true
+	}
 	current, named := c.PlainName(left)
-	switch blank := strings.TrimSpace(a.name) == ""; {
-	case !blank && !(named && current == a.name):
-		return c.With(out, c.Types.CustomName, a.name), 1
+	switch blank := strings.TrimSpace(name) == ""; {
+	case !blank && !(named && current == name):
+		return c.With(out, c.Types.CustomName, name), 1
 	case blank && named:
 		return c.Without(out, c.Types.CustomName), 1
 	}
@@ -232,7 +243,7 @@ func (s *Screen) Anvil(st Station) *Window {
 	w.add(inventory.Slot{Output: a, Locked: a.unaffordable})
 	w.addPlayer()
 	w.Route = w.joining(2)
-	w.refresh, w.rename, w.named = a.refresh, a.rename, func() string { return a.name }
+	w.refresh, w.rename, w.named = a.refresh, a.rename, a.chosen
 	w.props = func(p *properties) { p.add(int16(min(a.Cost, math.MaxInt16))) }
 	w.numbers = func() []int32 {
 		beyond := int32(0)

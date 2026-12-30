@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
@@ -206,6 +207,23 @@ func TestNewDataWhereNothingMoves(t *testing.T) {
 	s.run(1)
 	if f, ok := e.Logic.(*Falling); !ok || f.State != s.state("sand") || e.Body != was {
 		t.Errorf("the logic is %+v at %v, was at %v", e.Logic, e.Body.Pos, was.Pos)
+	}
+}
+
+// A still happy ghast in the air catches blocks and TNT. Blocks have no place there and turn into items.
+func TestBodiesLandOnSolidBeings(t *testing.T) {
+	s := newScene(t).floor()
+	s.crowd.store.Solid = []geom.AABB{{Min: geom.Vec3{X: -2, Y: 4, Z: -2}, Max: geom.Vec3{X: 2, Y: 8, Z: 2}}}
+	s.put(p3(0, 12, 0), "sand")
+	s.run(40)
+	if s.crowd.dropped["sand"] != 1 || len(s.l.bodies) != 0 {
+		t.Errorf("dropped %v, %d bodies", s.crowd.dropped, len(s.l.bodies))
+	}
+	if !s.l.prime(p3(0, 10, 0), nil, 80) {
+		t.Fatal("no TNT")
+	}
+	if s.run(30); len(s.l.bodies) != 1 || s.l.bodies[0].Body.Pos.Y != 8 {
+		t.Errorf("the TNT is not on top: %d bodies", len(s.l.bodies))
 	}
 }
 
@@ -488,6 +506,61 @@ func TestEndPortal(t *testing.T) {
 			s.expect(p3(x, 1, z), "end_portal")
 		}
 	}
+}
+
+func TestGatewaysRest(t *testing.T) {
+	whereKnown(t, "minecraft:end_gateway", func(t *testing.T, s *scene) {
+		at := p3(0, 1, 0)
+		s.put(at, "end_gateway")
+		cow, falling := s.crowd.add("cow", geom.Vec3{X: 0.5, Y: 1, Z: 0.5}), s.crowd.add("falling_block", geom.Vec3{X: 0.5, Y: 1, Z: 0.5})
+		s.news.events = nil
+		s.run(1)
+		if s.b.GatewayRests(s.l.Level, at) || len(s.news.events) != 0 {
+			t.Error("a new gateway rests")
+		}
+		if age, ok := s.l.entity(at).Data.(*gateway).ClientData().Int64("Age"); !ok || age != 1 {
+			t.Errorf("clients hear that it is %d ticks old", age)
+		}
+		var uses []int
+		for i := range 2*gatewayRests + 1 {
+			if !s.b.GatewayRests(s.l.Level, at) {
+				uses = append(uses, i)
+			}
+			s.b.Inside(s.l.Level, cow)
+			s.l.feel(falling)
+			s.run(1)
+		}
+		if !slices.Equal(uses, []int{0, gatewayRests, 2 * gatewayRests}) || len(s.news.events) != 0 {
+			t.Errorf("uses in the ticks %v, beams %+v", uses, s.news.events)
+		}
+		s.l.feel(falling)
+		if !s.b.GatewayRests(s.l.Level, at) {
+			t.Error("a falling block is not noticed")
+		}
+		s.put(at, "air")
+		s.put(at, "end_gateway")
+		if s.b.GatewayRests(s.l.Level, at) {
+			t.Error("the next one at the place rests")
+		}
+
+		s.run(1)
+		s.b.SetEntityData(s.l.Level, at, nbt.NewCompound().Put("Age", int64(gatewayShows-2)).PutBool("ExactTeleport", true))
+		s.news.events = nil
+		if s.run(1); len(s.news.events) != 0 {
+			t.Error("a beam too early")
+		}
+		s.run(1)
+		rests := 0
+		for ; s.b.GatewayRests(s.l.Level, at); rests++ {
+			s.run(1)
+		}
+		saved := s.b.EntityData(s.l.Level, at)
+		age, _ := saved.Int64("Age")
+		beam := out.BlockEvent{Pos: at, A: 1, Block: s.data.ID("minecraft:block", "minecraft:end_gateway")}
+		if exact, _ := saved.Bool("ExactTeleport"); !slices.Equal(s.news.events, []out.BlockEvent{beam}) || rests != gatewayRests+1 || age != gatewayShows+gatewayRests+1 || !exact {
+			t.Errorf("beams %+v, a rest of %d ticks, saved %v", s.news.events, rests, saved)
+		}
+	})
 }
 
 func TestBedsExplodeInTheNether(t *testing.T) {

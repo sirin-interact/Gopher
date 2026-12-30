@@ -4,6 +4,7 @@ import (
 	"cmp"
 
 	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
@@ -21,16 +22,28 @@ const (
 	blazeHurts  = 6
 	mostYield   = 128
 	skullHurts  = 8
+	orphanHurts = 5 // a skull that nobody has shot
 	skullPower  = 1
 	skullHeals  = 5
 	gustHurts   = 1
 	gustPower   = 1.2
 	breezePower = 3
 	gustPush    = float32(1.22)
+	gustOff     = 0.25 // blocks from the block it hits to where it bursts
+	ballHighest = 30   // blocks above a level where they burst
+
+	version263 = 5023 // version of the data of 26.3
 )
 
+// ownerless is what the shots of nobody deal out instead.
+var ownerless = map[key.Key]key.Key{"minecraft:fireball": "minecraft:unattributed_fireball", "minecraft:wither_skull": magic}
+
 func (s *Entities) ballHurts(e *entity.Entity, x *Projectile, victim *entity.Entity, points float32) bool {
-	return s.Hurt(victim, Source{Type: s.Damage(x.flight.harm).Type, By: s.shooterOf(e, x), Direct: e}, points)
+	src := Source{Type: s.Damage(x.flight.harm).Type, By: s.shooterOf(e, x), Direct: e}
+	if other, ok := ownerless[x.flight.harm]; ok && src.By == nil {
+		src.Type = s.Damage(other).Type
+	}
+	return s.Hurt(victim, src, points)
 }
 
 // Griefs reports whether a shot may change blocks. What a mob has shot may only do so under a rule. For all that is no shot, also for
@@ -42,6 +55,29 @@ func (s *Entities) Griefs(e *entity.Entity) bool {
 	}
 	_, mob := entityLogic[*Mob](s.shooterOf(e, x))
 	return !mob || s.rule(s.Level(e), "minecraft:mob_griefing")
+}
+
+// Smashes reports whether what somebody shoots may break pots and other fragile blocks. In 26.3 only what mobs shoot never does.
+func (s *Entities) Smashes(e *entity.Entity) bool {
+	if x, ok := e.Logic.(*Projectile); ok && s.data.Version.Data == version263 {
+		_, mob := entityLogic[*Mob](s.shooterOf(e, x))
+		return !mob
+	}
+	return s.Griefs(e)
+}
+
+// tooHigh reports whether a projectile is so far above its level that it bursts. Up to 26.3 only wind charges do.
+func (x *Projectile) tooHigh(w *worker, y float64) bool {
+	d := w.room.Dim
+	return y > float64(d.MinY+d.Height())+ballHighest && (x.flight.gusts || x.flight.push > 0 && w.s.data.Version.Data > version263)
+}
+
+// bursts ends a projectile that is too high.
+func (s *Entities) bursts(e *entity.Entity, x *Projectile) {
+	if s.Types.Info(e.Type).Class != "SmallFireball" {
+		x.flight.lands(s, e, x, nil)
+	}
+	s.exit(e, entity.Discarded)
 }
 
 // Burns reports whether something is on fire. What only looks like that is not.
@@ -83,8 +119,14 @@ func shatters(s *Entities, e *entity.Entity, _ *Projectile, _ *entity.Entity) {
 }
 
 func withers(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entity) {
-	if victim != nil && s.ballHurts(e, x, victim, skullHurts) {
-		by := s.shooterOf(e, x)
+	by := s.shooterOf(e, x)
+	hurts := func() bool {
+		if by == nil {
+			return s.Hurt(victim, s.Damage(magic), orphanHurts)
+		}
+		return s.ballHurts(e, x, victim, skullHurts)
+	}
+	if victim != nil && hurts() {
 		if l := LivingOf(victim); l != nil && l.Dead() && by != nil {
 			s.Heal(by, skullHeals, ByMagic)
 		} else if id := s.data.ID(effectTypes, "minecraft:wither"); alive(victim) && id != registry.None {
@@ -93,7 +135,7 @@ func withers(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entity
 			}
 		}
 	}
-	s.blast(e, s.shooterOf(e, x), skullPower, false)
+	s.blast(e, by, skullPower, false)
 }
 
 // blows is what a wind charge does: it hurts little, and pushes everybody away.
@@ -104,13 +146,17 @@ func blows(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entity) 
 	if !alive(e) || s.env.Blasts == nil {
 		return
 	}
-	power, works := float32(gustPower), true
-	if s.Types.Info(e.Type).Class == "BreezeWindCharge" {
-		power, works = breezePower, s.rule(s.Level(e), "minecraft:mob_griefing")
-	}
 	by, at := s.shooterOf(e, x), e.Body.Pos
-	s.env.Blasts.Explode(s.Level(e), Blast{At: at, Power: power, Spares: true, Works: works, Push: gustPush, Source: e, By: by})
-	if p, ok := s.playerOf(by); ok && alive(by) && between(by.Body.Pos, at) < float64(4*power*power) {
+	if n := len(x.deeds); victim == nil && n > 0 && !x.deeds[n-1].high {
+		at = plus(at, overlay(facing(x.deeds[n-1].hit.Face), gustOff, gustOff, gustOff))
+	}
+	blast := Blast{At: at, Power: gustPower, Spares: true, Works: true, Push: gustPush, Source: e, By: by}
+	if s.Types.Info(e.Type).Class == "BreezeWindCharge" {
+		blast.Power, blast.Push = breezePower, 1
+		blast.Works, blast.Sound = s.rule(s.Level(e), "minecraft:mob_griefing"), s.data.ID(sounds, "minecraft:entity.breeze.wind_burst")
+	}
+	s.env.Blasts.Explode(s.Level(e), blast)
+	if p, ok := s.playerOf(by); ok && alive(by) && between(by.Body.Pos, at) < float64(4*blast.Power*blast.Power) {
 		// What it falls from here on counts only below this place.
 		height := by.Body.Pos.Y
 		p.cushion = &height
