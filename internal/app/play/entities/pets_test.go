@@ -1212,6 +1212,32 @@ func TestStraysGoAway(t *testing.T) {
 	})
 }
 
+// TestStraysAndTheLimitsOfTheOwner has a player above a cat and a zombie, which both go away by the same distances.
+func TestStraysAndTheLimitsOfTheOwner(t *testing.T) {
+	petLabs(t, testSky{}, func(t *testing.T, b *lab) {
+		p, _ := b.join("Anna", 0.5, 64, 0.5)
+		for _, cylinder := range []bool{false, true} {
+			set := Usual()
+			own := Group{Limit: -1, Every: -1, Stay: -1, Gone: 110, StayUp: -1, GoneUp: 40}
+			set.Cylinder, set.Groups = cylinder, map[string]Group{"creature": own, "monster": own}
+			b.rooms[0].settle(b.Entities, set)
+			for up, gone := range map[float64]bool{30: false, 60: true} {
+				b.goes(p, 0.5, 64+up, 0.5)
+				cat, _ := b.put("cat", 0.5, 64, 0.5)
+				zombie, _ := b.put("zombie", 4.5, 64, 0.5)
+				cat.Age = petStrayAge
+				b.pass(2 * watchEvery)
+				equal(t, "a stray cat and a zombie are gone", [2]bool{!alive(cat), !alive(zombie)}, [2]bool{gone, gone})
+				for _, e := range []*entity.Entity{cat, zombie} {
+					if alive(e) {
+						b.exit(e, entity.Discarded)
+					}
+				}
+			}
+		}
+	})
+}
+
 func TestStalkers(t *testing.T) {
 	petLabs(t, testSky{}, func(t *testing.T, b *lab) {
 		b.join("Anna", 0.5, 64, 40)

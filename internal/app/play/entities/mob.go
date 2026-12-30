@@ -534,11 +534,16 @@ func (t *thought) vanishes() bool {
 	if p == nil || about.Persistent && !m.jockeyed() || m.remains(t.e) || t.tied() {
 		return false
 	}
-	gone := far > sq(about.Vanish)
-	if !t.w.room.round {
-		gone = t.w.room.beyond(p, t.e.Body.Pos, about.Vanish, up[1])
+	return t.forsaken(p, far) || m.mind.idle > boredAfter && m.mind.dice.below(vanishOdds) == 0 && !patrolling(t.e)
+}
+
+// forsaken reports whether the closest player is too far away for a being to stay. far is squared.
+func (t *thought) forsaken(p *Player, far float64) bool {
+	r, category := t.w.room, t.w.s.Types.Info(t.e.Type).Category
+	if r.round {
+		return far > sq(r.groups[category].Vanish)
 	}
-	return gone || m.mind.idle > boredAfter && m.mind.dice.below(vanishOdds) == 0 && !patrolling(t.e)
+	return r.beyond(p, t.e.Body.Pos, r.groups[category].Vanish, r.heights[category][1])
 }
 
 // tamed reports whether a being is a pet, whoever has tamed it.
