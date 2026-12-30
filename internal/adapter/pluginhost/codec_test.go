@@ -63,7 +63,7 @@ var everyEvent = []event.Event{
 	&event.DragonSpits{}, &event.DragonBallHits{}, &event.DragonBreathes{}, &event.ElderAppears{}, &event.ShulkerSplits{}, &event.CubeSwallows{},
 	&event.EggFertilized{}, &event.SitsDown{}, &event.HookState{}, &event.PetMourned{}, &event.BeingBuilt{}, &event.GolemSorts{}, &event.BellHums{},
 	&event.BellReveals{}, &event.DragonEgg{}, &event.Clash{}, &event.Lands{}, &event.EffectWorks{}, &event.ItemScuffs{}, &event.WaterSplash{},
-	&event.TradeQuote{},
+	&event.TradeQuote{}, &event.GeyserLifts{}, &event.StructureSearch{}, &event.RulesSend{},
 	&event.MobPath{}, &event.Lunge{}, &event.SlimeHops{}, &event.PhantomPlan{}, &event.EndermanDares{}, &event.AgeLock{},
 	&event.MobPath{}, &event.Lunge{}, &event.SlimeHops{}, &event.PhantomPlan{}, &event.EndermanDares{}, &event.AgeLock{}, &event.PlayerLures{},
 	&event.RaidCalled{}, &event.RaidWave{}, &event.RaidDecided{}, &event.RaidEnds{}, &event.TakeMade{}, &event.ItemCrafted{}, &event.WindowChoice{}, &event.BeaconChoice{},

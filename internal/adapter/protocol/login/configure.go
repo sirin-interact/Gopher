@@ -218,15 +218,17 @@ func (g *configuration) sendRegistries(hasVanilla bool) {
 	} else {
 		g.out = append(g.out, g.full...)
 	}
+	rules := ""
 	if g.Conduct != nil {
-		if rules := g.Conduct(g.player.Settings.Locale); rules != "" {
-			g.begin(g.ids.config.out.conduct).String(rules)
-			g.end()
-			g.waiting = agreement
-			return
-		}
+		rules = g.Conduct(g.player.Settings.Locale)
 	}
-	g.offerPack()
+	if rules = g.visit.Rules(g.ctx, *g.player, rules); rules == "" {
+		g.offerPack()
+		return
+	}
+	g.begin(g.ids.config.out.conduct).String(rules)
+	g.end()
+	g.waiting = agreement
 }
 
 func (g *configuration) offerPack() {

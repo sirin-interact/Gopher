@@ -104,7 +104,14 @@ func (l Events) Wants() (f blocks.Frequent) {
 	if l.Whole != nil && l.Bus.Wants(event.KindHopperChoice) {
 		f |= blocks.Offers
 	}
+	if l.Bus.Wants(event.KindGeyserLifts) {
+		f |= blocks.Geysers
+	}
 	return f
+}
+
+func (l Events) Lifted(at blocks.Place, e *entity.Entity, from geom.Vec3, gain float64) {
+	l.Bus.Fire(&event.GeyserLifts{ID: idOf(e), W: int32(at.Level.Index), Block: at.Pos, From: from, V: geom.Vec3{Y: gain}})
 }
 
 func (l Events) Updating(at blocks.Place, from geom.BlockPos) bool {

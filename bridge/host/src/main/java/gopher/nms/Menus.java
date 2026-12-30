@@ -18,6 +18,7 @@ import gopher.live.player.HostHuman;
 import gopher.live.player.HostPlayer;
 import gopher.live.trade.Merchants;
 import gopher.value.item.HostStack;
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -74,8 +75,8 @@ public final class Menus {
     private static final Queue<Runnable> DONE = new ConcurrentLinkedQueue<>();
     /** Only for the server thread. */
     private static boolean catchingUp;
-    /** The menus that stand in for windows of the core, with those who look at them. */
-    private static final Map<Object, HostHuman> STAND_INS = Collections.synchronizedMap(new WeakHashMap<>());
+    /** The menus that stand in for windows of the core, with those who look at them. Those hold their menus. */
+    private static final Map<Object, WeakReference<HostHuman>> STAND_INS = Collections.synchronizedMap(new WeakHashMap<>());
 
     private Menus() {}
 
@@ -172,8 +173,13 @@ public final class Menus {
         };
         Official.write(Official.field(MENU, "synchronizer"), menu,
                 Stand.in(type("world.inventory.ContainerSynchronizer"), Map.of("sendInitialData", resend)));
-        STAND_INS.put(menu, player);
+        STAND_INS.put(menu, new WeakReference<>(player));
         return menu;
+    }
+
+    private static HostHuman viewerOf(Object menu) {
+        WeakReference<HostHuman> viewer = STAND_INS.get(menu);
+        return viewer == null ? null : viewer.get();
     }
 
     private static void resend(HostHuman player) {
@@ -185,7 +191,7 @@ public final class Menus {
     }
 
     public static void begin(Object player, Object menu) {
-        if (STAND_INS.get(menu) instanceof HostHuman viewer) {
+        if (viewerOf(menu) instanceof HostHuman viewer) {
             resend(viewer);
             return;
         }
@@ -361,7 +367,7 @@ public final class Menus {
 
     /** Menus that do not bring a view of their own get one of ours. */
     public static InventoryView view(Object menu) {
-        if (STAND_INS.get(menu) instanceof HostHuman viewer) {
+        if (viewerOf(menu) instanceof HostHuman viewer) {
             return viewer.getOpenInventory();
         }
         List<Object> above = new ArrayList<>();

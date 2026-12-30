@@ -9,10 +9,9 @@ import gopher.live.Live;
 import gopher.live.entity.HostEntity;
 import gopher.value.text.Texts;
 import java.lang.invoke.MethodHandle;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Queue;
-import java.util.concurrent.ConcurrentLinkedQueue;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.util.Vector;
 
@@ -30,7 +29,7 @@ final class EntityAccess {
             Flag.SILENT, Official.handle(ENTITY, "isSilent"), Flag.NOGRAVITY, Official.handle(ENTITY, "isNoGravity"),
             Flag.INVISIBLE, Official.handle(ENTITY, "isInvisible"), Flag.NAMESHOWN, Official.handle(ENTITY, "isCustomNameVisible"));
     /** Those that plugins got in this tick, with what they were like. */
-    private static final Queue<Loan> LOANS = new ConcurrentLinkedQueue<>();
+    private static final Map<HostEntity, Loan> LOANS = new LinkedHashMap<>();
 
     private record State(double x, double y, double z, float yaw, float pitch, Object motion, int flags) {
         boolean isAt(State other) {
@@ -74,7 +73,7 @@ final class EntityAccess {
         if (untouched) { // what is marked as changed from here on has been changed by a plugin
             call(data, "packDirty");
         }
-        LOANS.add(new Loan(official, entity, stateOf(official)));
+        LOANS.put(entity, new Loan(official, entity, stateOf(official)));
     }
 
     private static boolean has(EntityInfo info, Flag flag) {
@@ -96,14 +95,24 @@ final class EntityAccess {
 
     /** Changes that plugins have made to official objects reach the core at the end of the tick. */
     static void settle() {
-        for (int left = LOANS.size(); left > 0; left--) {
-            Loan loan = LOANS.remove();
+        List<Loan> all = List.copyOf(LOANS.values());
+        LOANS.clear();
+        for (Loan loan : all) {
             if (!loan.host.isGone()) {
                 Hollow.attempt(() -> {
                     MobMinds.settle(loan.official);
                     tell(loan.official, loan.host, loan.before);
                 });
             }
+        }
+    }
+
+    /** The same at once for one of them. */
+    static void settle(HostEntity host) {
+        Loan loan = LOANS.get(host);
+        if (loan != null) {
+            LOANS.put(host, new Loan(loan.official, host, stateOf(loan.official))); // first, because telling changes the entity again
+            tell(loan.official, host, loan.before);
         }
     }
 

@@ -8,6 +8,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/wire"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/tools/bots/client"
 )
 
 // TestTattler lets a plugin say all that events have to say which only few things in the game cause.
@@ -29,12 +30,15 @@ func TestTattler(t *testing.T) {
 			x.casts()
 			x.pangs()
 			x.splashes()
+			x.searches()
 			if version == newest() {
 				x.builds()
 				x.swallows()
 				x.falls()
 				x.crowds()
 				x.bargains()
+				x.rises()
+				x.rules()
 			}
 			if strings.Contains(x.output(), "wrong thread") || strings.Contains(x.output(), "Could not pass event") {
 				t.Error("an event did not work")
@@ -304,4 +308,35 @@ func (x *eavesdropper) bargains() {
 	x.expect(regexp.MustCompile("Heard TradeResultUpdateEvent .*recipe=an offer of BREADx3 result=BREADx3"), patience)
 	x.alice.must("close the window", x.alice.CloseWindow())
 	x.field()
+}
+
+func (x *eavesdropper) searches() {
+	x.Helper()
+	x.refuses("StructuresLocateEvent")
+	x.order("locate structure #minecraft:village")
+	x.expect(regexp.MustCompile("Refused StructuresLocateEvent .*radius=100 result=nothing .*findunexplored=false"), patience)
+	x.allows("StructuresLocateEvent")
+	x.command("tattler locate")
+	x.expect(regexp.MustCompile("Heard StructuresLocateEvent .*radius=7 result=nothing .*findunexplored=true"), patience)
+	x.hears("Found nothing")
+}
+
+func (x *eavesdropper) rises() {
+	x.Helper()
+	x.sets(x.at(4, -2, 0), "minecraft:lava")
+	x.sets(x.at(4, -1, 0), "minecraft:potent_sulfur")
+	x.sets(x.at(4, 0, 0), "minecraft:water")
+	x.order("summon minecraft:pig %.1f %d %.1f", float64(x.spot.X)+4.5, x.spot.Y+1, float64(x.spot.Z)+0.5)
+	x.expect(regexp.MustCompile("Heard EntityPotentSulfurLaunchEvent entity=PIG .*sulfurblock=POTENT_SULFUR"), patience)
+	x.fills(x.at(-2, 0, -6), x.at(10, 0, 6), "air")
+	x.fills(x.at(4, -2, 0), x.at(4, -1, 0), "dirt")
+	x.field()
+}
+
+func (x *eavesdropper) rules() {
+	x.Helper()
+	x.command("tattler change PlayerCodeOfConductSendEvent setCodeOfConduct kindness")
+	x.hears("Now to change PlayerCodeOfConductSendEvent")
+	x.join(client.Options{Name: "Bert"})
+	x.expect(regexp.MustCompile("Changed PlayerCodeOfConductSendEvent codeofconduct=kindness"), patience)
 }

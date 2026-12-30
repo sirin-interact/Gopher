@@ -53,6 +53,7 @@ public final class EventBridge {
         ActEvents.register(this);
         MomentEvents.register(this);
         FrequentEvents.register(this);
+        SearchEvents.register(this);
         RaidEvents.register(this);
     }
 
@@ -86,7 +87,11 @@ public final class EventBridge {
             Live.logger().warning("The core sent event " + event.number + ", which nobody handles");
             return;
         }
-        handler.accept(event);
+        try {
+            handler.accept(event);
+        } catch (Wire.Gone nobody) {
+            Live.logger().fine(() -> "Event " + event.number + " comes too late: " + nobody.getMessage());
+        }
     }
 
     /** What is left of the command of a sign after the plugins had their say, or null for nothing. */

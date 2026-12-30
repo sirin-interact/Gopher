@@ -314,8 +314,8 @@ func (o ops) PlayerRespawn(id int32) error {
 	if err != nil {
 		return err
 	}
-	if p.Dead() {
-		return s.Push(in.Respawn{})
+	if p.Dead() && s.Push(in.Respawn{}) != nil {
+		return ErrGone // it is about to leave
 	}
 	return nil
 }

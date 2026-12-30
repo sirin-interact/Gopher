@@ -117,7 +117,9 @@ final class EventChecks {
             Map.entry("CubeSwallows", "io.papermc.paper.event.entity.SulfurCubeSwallowItemEvent"),
             Map.entry("Clash", "io.papermc.paper.event.entity.EntityCollideWithEntityEvent"),
             Map.entry("Lands", "io.papermc.paper.event.entity.EntityLandEvent"),
-            Map.entry("TradeQuote", "io.papermc.paper.event.inventory.TradeResultUpdateEvent"));
+            Map.entry("TradeQuote", "io.papermc.paper.event.inventory.TradeResultUpdateEvent"),
+            Map.entry("GeyserLifts", "io.papermc.paper.event.entity.EntityPotentSulfurLaunchEvent"),
+            Map.entry("RulesSend", "io.papermc.paper.event.connection.configuration.PlayerCodeOfConductSendEvent"));
 
     private EventChecks() {}
 
@@ -161,6 +163,23 @@ final class EventChecks {
     private static boolean isTooNew(EventSamples.Kind kind) {
         String event = NEWER.get(kind.name());
         return event != null && !HostContext.current().synthesizer().exists(event);
+    }
+
+    /** A handler has kicked somebody whom the core had still something to say about. */
+    public static void eventsAboutThoseWhoHaveGoneAreSkipped() {
+        Player henry = LiveChecks.player("Henry");
+        int id = henry.getEntityId();
+        List<String> heard = new ArrayList<>();
+        Runnable event = () -> core.fire(Events.PlayerChangedWorld.NUMBER, out -> {
+            out.i32(id);
+            out.i32(0);
+        });
+        listening(changed -> heard.add(changed.getEventName()), () -> {
+            event.run();
+            core.quit(id);
+            event.run();
+        });
+        same(1L, heard.stream().filter("PlayerChangedWorldEvent"::equals).count());
     }
 
     /** Every event of the schema becomes one of the API, whose methods all answer. */
@@ -508,7 +527,7 @@ final class EventChecks {
     private static Set<String> fromCore() throws IOException {
         try (BufferedReader lines = new BufferedReader(new InputStreamReader(
                 Silence.class.getResourceAsStream("/gopher/plugin/silent-events.txt"), StandardCharsets.UTF_8))) {
-            return lines.lines().filter(line -> line.contains(" ")).map(line -> line.split(" ")[0]).collect(Collectors.toSet());
+            return lines.lines().filter(line -> line.contains(" ") && !line.startsWith("#")).map(line -> line.split(" ")[0]).collect(Collectors.toSet());
         }
     }
 

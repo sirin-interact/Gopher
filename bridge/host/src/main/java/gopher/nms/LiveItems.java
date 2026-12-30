@@ -2,21 +2,24 @@ package gopher.nms;
 
 import static gopher.nms.Official.type;
 
+import gopher.live.Live;
 import java.util.AbstractList;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.Supplier;
+import java.util.stream.Stream;
 import org.bukkit.Bukkit;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 
 /**
  * The items of an inventory of the core in the form that the official classes want: a list whose stacks may be changed in
- * place. It looks what is there when somebody asks for the first time in a call of the core, or after another change, and
+ * place. It looks what is there when somebody asks and something may have changed since the last time, and
  * tells the core what has become different before that goes on. Only the server thread keeps it up to date.
  */
 final class LiveItems extends AbstractList<Object> {
@@ -24,7 +27,8 @@ final class LiveItems extends AbstractList<Object> {
     private static final List<LiveItems> USED = new ArrayList<>();
     /** Those of earlier calls since the last tick. */
     private static final Set<LiveItems> EARLIER = Collections.newSetFromMap(new IdentityHashMap<>());
-    private static final int NEWEST = 4;
+    /** The ones that somebody has used last, the latest at the start. */
+    private static final LiveItems[] NEWEST = new LiveItems[4];
     private static final Object EMPTY = Official.constant(type("world.item.ItemStack"), "EMPTY");
     private static int changes;
     private static boolean busy;
@@ -36,6 +40,7 @@ final class LiveItems extends AbstractList<Object> {
     /** What the core has. */
     private final ItemStack[] known;
     private int seen = -1;
+    private long moment;
     private boolean used;
 
     private LiveItems(Supplier<? extends Inventory> source, int first, int size) {
@@ -81,7 +86,11 @@ final class LiveItems extends AbstractList<Object> {
     }
 
     private void look() {
-        if (seen == changes || !Bukkit.isPrimaryThread()) {
+        if (!Bukkit.isPrimaryThread()) {
+            return;
+        }
+        if (seen == changes && moment == Live.core().lastMoment()) {
+            comeFirst();
             return;
         }
         Inventory inventory = source.get();
@@ -90,15 +99,29 @@ final class LiveItems extends AbstractList<Object> {
         }
         ItemStack[] all = inventory.getContents();
         seen = changes;
+        moment = Live.core().lastMoment();
         if (!used) {
             used = true;
             USED.add(this);
         }
+        comeFirst();
         for (int i = 0; i < lent.length; i++) {
             if (!isKnown(i, all[first + i])) {
                 adopt(i, all[first + i]);
             }
         }
+    }
+
+    private void comeFirst() {
+        if (NEWEST[0] == this) {
+            return;
+        }
+        int at = 1;
+        while (at < NEWEST.length - 1 && NEWEST[at] != this) {
+            at++;
+        }
+        System.arraycopy(NEWEST, 0, NEWEST, 1, at);
+        NEWEST[0] = this;
     }
 
     private boolean isKnown(int slot, ItemStack item) {
@@ -157,8 +180,8 @@ final class LiveItems extends AbstractList<Object> {
 
     /** Many plugins go through all players, so this does not look at everybody. */
     static void collectNewest() {
-        if (!busy && !USED.isEmpty()) {
-            collect(List.copyOf(USED.subList(Math.max(USED.size() - NEWEST, 0), USED.size())));
+        if (!busy && NEWEST[0] != null) {
+            collect(Stream.of(NEWEST).filter(Objects::nonNull).toList());
         }
     }
 
@@ -183,6 +206,7 @@ final class LiveItems extends AbstractList<Object> {
             EARLIER.add(items);
         }
         USED.clear();
+        Arrays.fill(NEWEST, null);
     }
 
     static void tick() {

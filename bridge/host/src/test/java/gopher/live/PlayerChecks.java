@@ -67,6 +67,8 @@ import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.Statistic;
+import org.bukkit.attribute.Attribute;
+import org.bukkit.attribute.AttributeModifier;
 import org.bukkit.boss.BarColor;
 import org.bukkit.boss.BarFlag;
 import org.bukkit.boss.BarStyle;
@@ -339,6 +341,41 @@ final class PlayerChecks {
         holds(alice.isSleepingIgnored(), "need not sleep");
     }
 
+    public static void readingSeveralPlayerAttributes() {
+        Player first = player("Alice");
+        Player second = player("Scout");
+        Player third = player("Ranger");
+        Player fourth = player("Warden");
+        try {
+            Attribute type = Attribute.ATTACK_DAMAGE;
+            fourth.getAttribute(type).setBaseValue(6);
+            List<Integer> calls = core.record();
+            first.getAttribute(type);
+            second.getAttribute(type);
+            first.getAttribute(type);
+            same(List.of(243, 243), calls);
+            third.getAttribute(type);
+            same(6.0, fourth.getAttribute(type).getValue());
+            same(List.of(243, 243, 130), calls);
+
+            fourth.getAttribute(type).addTransientModifier(new AttributeModifier(
+                    new NamespacedKey("checks", "damage"), 2, AttributeModifier.Operation.ADD_NUMBER));
+            first.getAttribute(type);
+            third.getAttribute(type);
+            second.getAttribute(type);
+            same(8.0, fourth.getAttribute(type).getValue());
+            same(1, fourth.getAttribute(type).getModifiers().size());
+            same(1.0, fourth.getAttribute(Attribute.ARMOR).getValue());
+            core.quit(fourth.getEntityId());
+            fourth = player("Warden");
+            same(1.0, fourth.getAttribute(type).getValue());
+        } finally {
+            core.quit(second.getEntityId());
+            core.quit(third.getEntityId());
+            core.quit(fourth.getEntityId());
+        }
+    }
+
     public static void readingSeveralLocations() {
         Player first = player("Alice");
         Player second = player("Scout");
@@ -409,6 +446,32 @@ final class PlayerChecks {
             core.quit(second.getEntityId());
             core.quit(third.getEntityId());
             core.quit(fourth.getEntityId());
+        }
+    }
+
+    public static void selectionBelongsToTheSession() {
+        Player p = player("Alice");
+        int id = p.getEntityId();
+        var inv = p.getInventory();
+        int saved = inv.getHeldItemSlot();
+        try {
+            inv.setHeldItemSlot(2);
+            TestRegion.playerInput(Live.region(), id, 1, 8);
+            List<Integer> calls = core.record();
+            same(8, inv.getHeldItemSlot());
+            holds(p.getCurrentInput().isForward(), "unchanged keys");
+            TestRegion.playerInput(Live.region(), id, 1, 0);
+            same(0, inv.getHeldItemSlot());
+            same(List.of(), calls);
+            TestRegion.playerInput(Live.region(), id, 32);
+            same(2, inv.getHeldItemSlot());
+            TestRegion.playerInput(Live.region(), id, 32, 9);
+            same(2, inv.getHeldItemSlot());
+            TestRegion.playerInput(Live.region(), id + Layout.PLAYER_SLOTS, 1, 3);
+            same(2, inv.getHeldItemSlot());
+        } finally {
+            TestRegion.playerInput(Live.region(), id, -1);
+            inv.setHeldItemSlot(saved);
         }
     }
 
@@ -781,6 +844,16 @@ final class PlayerChecks {
         same(before, online.size());
         holds(!one.isOnline() && !two.isOnline() && Bukkit.getPlayer(two.getUniqueId()) == null, "both away");
         holds(one.getPlayer() == one && two.getPlayer() == two, "each handle returns itself");
+    }
+
+    public static void barsEndWithTheirPlayer() {
+        Player erin = player("Erin");
+        BossBar bar = BossBar.bossBar(Component.text("Arena"), 1, BossBar.Color.RED, BossBar.Overlay.PROGRESS);
+        erin.showBossBar(bar);
+        holds(erin.activeBossBars().iterator().hasNext(), "shown");
+        core.quit(erin.getEntityId());
+        erin.showBossBar(bar);
+        holds(!erin.activeBossBars().iterator().hasNext() && !bar.viewers().iterator().hasNext(), "nobody is there to see it");
     }
 
     public static void strangersAndTheAbsent() {
