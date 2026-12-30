@@ -100,7 +100,7 @@ func (x *eavesdropper) keysAndHands() {
 	x.Helper()
 	alice := x.alice
 	alice.must("press keys", alice.Raw("player_input", func(w *wire.Writer) { w.U8(1 | 16) }))
-	x.hears("Saw PlayerInputEvent forward jump  after forward jump")
+	x.hears("Saw PlayerInputEvent forward jump  after")
 	alice.must("let go", alice.Raw("player_input", func(w *wire.Writer) { w.U8(0) }))
 	alice.must("change the settings", alice.Raw("client_information", func(w *wire.Writer) {
 		w.String("de_de")

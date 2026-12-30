@@ -59,20 +59,22 @@ type World struct {
 	WideSearch bool
 	// FlatBedrock makes a single layer of it in new chunks.
 	FlatBedrock bool
+	// TreeSnow lets snow lie on all trees of new chunks and below them, also where they reach over from the chunk beside.
+	TreeSnow bool
 	// TeamNames lets names in chat look as the team of the player says.
 	TeamNames bool
 	// Radius is where the world ends at the latest, in blocks from its middle. 0 stands for what the game allows.
 	Radius int
 	// Frames is about maps in item frames.
 	Frames cartography.Frames
-	// NoTreasure keeps maps in chests from leading somewhere.
+	// NoTreasure keeps maps in chests from leading somewhere, and villagers from selling such maps.
 	NoTreasure bool
 	// NoCredits keeps those who leave the End for the first time from seeing the end of the game.
 	NoCredits bool
 	// EveryDragonEgg lets all dragons leave an egg, not only the first one.
 	EveryDragonEgg bool
-	// OldTreasures lets them also lead to where somebody has been.
-	OldTreasures bool
+	// OldTreasures lets them also lead to where somebody has been, OldWares those that villagers sell.
+	OldTreasures, OldWares bool
 	// OpenSigns lets everybody use the signs near the spawn.
 	OpenSigns bool
 	// Beings and Blocks are what the owner has decided about them.

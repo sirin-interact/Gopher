@@ -201,7 +201,7 @@ func camelSits(rank int8) goal {
 
 func camelLiesDown(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	x := m.Nature.(*Camel)
-	if x.Since < 0 {
+	if x.Since < 0 || !s.env.Listener.Sitting(e, true) || !alive(e) {
 		return
 	}
 	x.Since = -max(s.now(s.Level(e), e), 1)
@@ -215,7 +215,7 @@ func camelGetsUp(s *Entities, e *entity.Entity, m *Mob, _ *deed) { s.camelRises(
 func (s *Entities) camelRises(e *entity.Entity, m *Mob, hurries bool) {
 	x := m.Nature.(*Camel)
 	size, _ := s.Types.Size(e.Type, s.Types.Pose("standing"), m.Baby())
-	if x.Since >= 0 || !s.roomOf(e).space.Free(entity.Grow(size.At(e.Body.Pos), -boxMargin, -boxMargin, -boxMargin), entity.Stance{}) {
+	if x.Since >= 0 || !s.roomOf(e).space.Free(entity.Grow(size.At(e.Body.Pos), -boxMargin, -boxMargin, -boxMargin), entity.Stance{}) || !s.env.Listener.Sitting(e, false) || !alive(e) {
 		return
 	}
 	x.Since = max(s.now(s.Level(e), e), 1)

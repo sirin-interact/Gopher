@@ -22,6 +22,49 @@ func (s serverThread) ReportPlayers(reports port.PlayerReports) {
 	}
 }
 
+const playerReadLimit = 128
+
+// ServerPlayerNumbers answers a run of reads without looking up every
+// player on the server. Keep positions even when someone has just left.
+func (o ops) ServerPlayerNumbers(ids []int32) ([]PlayerNumbers, error) {
+	if len(ids) > playerReadLimit {
+		return nil, ErrArgument
+	}
+	a := o.api
+	rows := make([]PlayerNumbers, len(ids))
+	for i, id := range ids {
+		p, _, err := a.player(id)
+		if err != nil {
+			rows[i].ID = -1
+			continue
+		}
+		rows[i] = PlayerNumbers{
+			ID: id, Flags: a.flagsOf(p.Entity), Health: p.Health, Food: p.Food.Level,
+			Mode: uint8(p.Mode), Held: uint8(p.Held), Keys: p.Keys, Cooldown: a.game.Entities.Force(p),
+		}
+	}
+	return rows, nil
+}
+
+// ServerPlayerPlaces keeps the order supplied by the caller. A missing
+// player has no world, so later answers keep their positions.
+func (o ops) ServerPlayerPlaces(ids []int32) ([]Loc, error) {
+	if len(ids) > playerReadLimit {
+		return nil, ErrArgument
+	}
+	a := o.api
+	rows := make([]Loc, len(ids))
+	for i, id := range ids {
+		p, _, err := a.player(id)
+		if err != nil {
+			rows[i].W = -1
+			continue
+		}
+		rows[i] = a.locOf(p.Entity)
+	}
+	return rows, nil
+}
+
 func (o ops) ServerOnline() ([]PlayerInfo, error) {
 	online := o.api.game.Sessions.Players()
 	list := make([]PlayerInfo, len(online))

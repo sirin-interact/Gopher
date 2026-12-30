@@ -235,12 +235,12 @@ func TestPluginsCannotCopyItems(t *testing.T) {
 			total := func() (n int) {
 				here := true
 				r.do(func() { here = r.sessions.ByName("Alice") != nil })
-				if !here { // what was saved counts
-					r.until("the inventory", func() bool {
-						c, _ := r.disk.players.Load(t.Context(), idOf("Alice"))
-						n = amount(c, names...)
-						return c != nil
-					})
+				if !here { // what she gets when she comes back counts. The disk may still have an older file
+					c, err := r.sessions.Saved(t.Context(), idOf("Alice"))
+					if err != nil {
+						t.Fatal(err)
+					}
+					n = amount(c, names...)
 				}
 				r.do(func() {
 					if alice.body.Dead() && here {
@@ -282,7 +282,6 @@ func TestPluginsCannotCopyItems(t *testing.T) {
 						a = r.join("Alice")
 						alice = a.person()
 					}
-					_ = r.disk.players.Save(t.Context(), idOf("Alice"), nil)
 					if !r.lives(alice) {
 						a.push(in.Respawn{})
 						a.settle()

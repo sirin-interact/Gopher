@@ -692,14 +692,14 @@ func (a *API) setLiving(e *entity.Entity, n Num, v float64) (bool, error) {
 	return false, nil
 }
 
-// setHealth kills when nothing is left, and brings nobody back to life.
+// setHealth kills when nothing is left. It brings nobody back to life, which is no failure: a plugin that heals everybody in a loop
+// would stop at the first one who is dead.
 func (a *API) setHealth(e *entity.Entity, l *entities.Living, v float64) error {
 	most := l.Value(a.known.maxHealth)
 	switch {
 	case v < 0 || v > most:
 		return fmt.Errorf("%w: health must be between 0 and %v, not %v", ErrArgument, most, v)
 	case l.Final():
-		return fmt.Errorf("%w: it is dead", ErrState)
 	case v == 0:
 		a.game.Entities.Die(e) // nothing happens to the dead
 	default:

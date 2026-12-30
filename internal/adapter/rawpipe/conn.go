@@ -78,6 +78,8 @@ type Conn struct {
 	begun     bool
 	speaks    int32
 	left      bool // the plugins know or were told that the connection is over
+	kept      bool // the plugins must not hear that now
+	leaves    bool // but have to afterwards
 
 	// of the link, nil before the game
 	inject func(frame []byte)
@@ -495,13 +497,36 @@ func (c *Conn) Retire() {
 func (c *Conn) leave() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.left {
+	c.leaves = true
+	c.part()
+}
+
+// part tells the plugins that the connection is over. mu is held.
+func (c *Conn) part() {
+	if c.left || c.kept || !c.leaves {
 		return
 	}
 	c.left = true
 	if !c.hub.tell(ring.PacketClose, c.id, nil) {
 		c.settle()
 	}
+}
+
+// Keep lets the handlers of the plugins be until release is called. Only a plugin can still end the connection. When they are on
+// their way out already, it returns what closes behind the last one.
+func (c *Conn) Keep() (release func(), gone <-chan struct{}) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.left {
+		return nil, c.settled
+	}
+	c.kept = true
+	return func() {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		c.kept = false
+		c.part()
+	}, nil
 }
 
 func (c *Conn) settle() { c.settling.Do(func() { close(c.settled) }) }

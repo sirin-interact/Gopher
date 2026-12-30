@@ -240,7 +240,7 @@ func TestCargoOfEveryVersion(t *testing.T) {
 		r.must("summon minecraft:chest_minecart 2.5 4.1 2.5")
 		var above, below *entity.Entity
 		for _, e := range r.of("minecraft:chest_minecart") {
-			if e.Body.Pos.Y > 5 {
+			if r.where(e).Y > 5 {
 				above = e
 			} else {
 				below = e
@@ -397,4 +397,38 @@ func TestVehiclesFollowTheirRiders(t *testing.T) {
 			}
 		})
 	})
+}
+
+// TestPluginsEmptyWhoLeaves has a plugin that takes the things of a player while it hears that what she rides goes with her.
+func TestPluginsEmptyWhoLeaves(t *testing.T) {
+	d := newDisk(testData())
+	h := &host{own: "greet"}
+	r := startWithHost(t, d, h, nil)
+	a := r.join("Alice")
+	who := a.person()
+	cow := r.put("minecraft:cow", geom.Vec3{X: 8, Y: 4, Z: 8})
+	h.On(event.KindEntityLeaves, func(e event.Event) {
+		if e.(*event.EntityLeaves).ID == int32(cow.ID) {
+			st := who.body.Inventory.Get(0)
+			who.body.Inventory.Set(0, item.Stack{})
+			r.entities.DropItem(r.main().level, geom.Vec3{X: 8, Y: 4, Z: 8}, geom.Vec3{}, st, 0)
+		}
+	})
+	r.do(func() {
+		who.body.Inventory.Set(0, item.Stack{Item: r.data.ID("minecraft:item", "minecraft:stone"), Count: 3})
+		if !r.entities.Seat(who.body.Entity, cow) {
+			t.Fatal("Alice does not ride")
+		}
+		who.session.Kick(text.Plain("bye"))
+	})
+	saved, err := r.sessions.Saved(t.Context(), idOf("Alice"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := amount(saved, "minecraft:stone"); n != 0 || len(r.of("minecraft:item")) != 1 {
+		t.Errorf("%d stones are in the file, although they lie on the ground", n)
+	}
+	if _, rides := saved.Compound("RootVehicle"); !rides {
+		t.Error("the cow is not in the file")
+	}
 }

@@ -58,12 +58,16 @@ type World struct {
 	NoStrayDragons   bool // a dragon without a podium goes
 	WideSearch       bool // structures are also found outside of the world border
 	FlatBedrock      bool
+	TreeSnow         bool // on all layers of leaves in new chunks
+	BelowZero        bool // chunks from before 1.18 get land below the height at which they ended
+	LooseGuard       bool // crystals that are moved while a dragon comes back stay safe
 	TeamNames        bool // names in chat look as the team of the player says
 	TrackingHeights  TrackingHeights
 	ToldSigns        bool // players read why the command of a sign failed
 	EndCredits       bool
 	EveryDragonEgg   bool // not only the first dragon leaves one
 	OldTreasures     bool // maps also lead to where somebody has been
+	OldWares         bool // and those that villagers sell
 	Refills          Refills
 	Seeds            Seeds
 	Lived            int                        // ticks that players spent near any chunk, below 0 to count them
@@ -220,6 +224,16 @@ type Behavior struct {
 	EggsAreTrampled                 bool // those of turtles, by zombies
 	PiglinsGuardChests              bool
 	Patrols                         bool
+	Infection                       float64 // percent of the villagers killed by zombies, below 0 for the usual share
+	WithersImmune                   bool    // to the wither effect
+	WitherSkeletonsImmune           bool
+	SpidersImmune                   bool // to poison
+	GolemsInAir                     bool
+	WaterLow, WaterHigh             Int  // heights at which water animals appear
+	CreeperClouds                   bool // of the effects that they have
+	ParrotsHoldOn                   bool // to the shoulders of players who move
+	CatsShutChests                  bool
+	BeesWait                        bool // before they try again to leave a hive
 	PatrolTimes                     PatrolTimes
 	PhantomsSpareCreative           bool // they do not come to players in creative mode
 	Phantoms                        PhantomTimes
@@ -295,7 +309,7 @@ func (s *settings) world(server Properties) World {
 		CrampedClimbers:     s.flag("collisions.fix-climbing-bypassing-cramming-rule", false),
 		VehiclesCollide:     s.flag("collisions.allow-vehicle-collisions", true),
 		Lives:               s.times("entities.spawning.despawn-time", "llama_spit", "snowball"),
-		FlyingArrows:        s.number("entities.spawning.max-arrow-despawn-invulnerability", 200, math.MinInt32, math.MaxInt32),
+		FlyingArrows:        s.numberOff("entities.spawning.max-arrow-despawn-invulnerability", 200, -1),
 		OverLava:            s.number("environment.water-over-lava-flow-speed", 5, 1, math.MaxInt32),
 		Hatch:               s.optional("entities.sniffer.hatch-time", byGame, 0),
 		WarmHatch:           s.optional("entities.sniffer.boosted-hatch-time", byGame, 0),
@@ -308,6 +322,9 @@ func (s *settings) world(server Properties) World {
 		NoStrayDragons:      s.flag("entities.behavior.should-remove-dragon", false),
 		WideSearch:          s.flag("environment.locate-structures-outside-world-border", false),
 		FlatBedrock:         s.flag("environment.generate-flat-bedrock", false),
+		TreeSnow:            s.flag("environment.fix-missing-tree-snow", false),
+		BelowZero:           s.flagElsewhere(belowZero, true),
+		LooseGuard:          !s.flag("unsupported-settings.fix-invulnerable-end-crystal-exploit", true),
 		TeamNames:           s.flag("scoreboards.use-vanilla-world-scoreboard-name-coloring", false),
 		ToldSigns:           s.flag("misc.show-sign-click-command-failure-msgs-to-player", false),
 		WindowPause:         s.number("tick-rates.container-update", 1, 1, math.MaxInt32),
@@ -353,6 +370,7 @@ func (s *settings) world(server Properties) World {
 		EndCredits:     !s.flag("misc.disable-end-credits", false),
 		EveryDragonEgg: s.flag("entities.behavior.ender-dragons-death-always-places-dragon-egg", false),
 		OldTreasures:   s.choice("environment.treasure-maps.find-already-discovered.loot-tables", 0, byGame, "true", "false") == 1,
+		OldWares:       s.flag("environment.treasure-maps.find-already-discovered.villager-trade", false),
 		Refills: Refills{
 			Enabled:       s.flag("lootables.auto-replenish", false),
 			Most:          s.number("lootables.max-refills", -1, -1, math.MaxInt32),
@@ -368,8 +386,8 @@ func (s *settings) world(server Properties) World {
 			Features: s.seeds(featureSeeds), AllFeatures: s.flag("feature-seeds.generate-random-seeds-for-all", false),
 		},
 		GrassSpread:       s.number("tick-rates.grass-spread", 1, 0, math.MaxInt32),
-		DryFarmland:       s.number("tick-rates.dry-farmland", 1, 0, math.MaxInt32),
-		WetFarmland:       s.number("tick-rates.wet-farmland", 1, 0, math.MaxInt32),
+		DryFarmland:       s.number("tick-rates.dry-farmland", 1, -1, math.MaxInt32),
+		WetFarmland:       s.number("tick-rates.wet-farmland", 1, -1, math.MaxInt32),
 		FireTicks:         s.number("environment.fire-tick-delay", 30, 1, math.MaxInt32),
 		ArrowDespawnTicks: s.number("entities.spawning.arrow-despawn-rate", 1200, 0, math.MaxInt32),
 		ItemDespawnTicks:  s.number("entities.spawning.item-despawn-rate", 6000, 0, math.MaxInt32),
@@ -412,7 +430,7 @@ func (s *settings) world(server Properties) World {
 		PortalCreateRadius:     s.number("environment.portal-create-radius", 16, 0, widestSearch),
 		PortalSearchRadius:     s.number("environment.portal-search-radius", 128, 0, math.MaxInt32),
 		PortalSearchScaled:     s.flag("environment.portal-search-vanilla-dimension-scaling", true),
-		VoidDamage:             s.decimal("environment.void-damage-amount", 4),
+		VoidDamage:             max(0, s.decimalOff("environment.void-damage-amount", 4, 0)),
 		VoidDamageOffset:       s.decimal("environment.void-damage-min-build-height-offset", -64),
 		SignsInSpawnProtection: s.flag("spawn.allow-using-signs-inside-spawn-protection", false),
 	}
@@ -439,6 +457,8 @@ func (s *settings) world(server Properties) World {
 }
 
 const (
+	belowZero = "misc.below-zero-generation-in-existing-chunks"
+
 	usualSlimes  = 987234911
 	tallest      = 4064 // that a world can be
 	longestWait  = 1 << 30
@@ -506,6 +526,17 @@ func (s *settings) behavior() Behavior {
 		PiglinsGuardChests:    s.flag(acts+"piglins-guard-chests", true),
 		Patrols:               !s.flag(acts+"pillager-patrols.disable", false),
 		PhantomsSpareCreative: s.flag(acts+"phantoms-do-not-spawn-on-creative-players", true),
+		Infection:             s.decimalOr(acts+"zombie-villager-infection-chance", byGame, -1),
+		WithersImmune:         s.flag("entities.mob-effects.immune-to-wither-effect.wither", true),
+		WitherSkeletonsImmune: s.flag("entities.mob-effects.immune-to-wither-effect.wither-skeleton", true),
+		SpidersImmune:         s.flag("entities.mob-effects.spiders-immune-to-poison-effect", true),
+		GolemsInAir:           s.flag(spawns+"iron-golems-can-spawn-in-air", false),
+		WaterLow:              s.optional(spawns+"wateranimal-spawn-height.minimum", byGame, math.MinInt32),
+		WaterHigh:             s.optional(spawns+"wateranimal-spawn-height.maximum", byGame, math.MinInt32),
+		CreeperClouds:         !s.flag(acts+"disable-creeper-lingering-effect", false),
+		ParrotsHoldOn:         s.flag(acts+"parrots-are-unaffected-by-player-movement", false),
+		CatsShutChests:        !s.flag(acts+"disable-chest-cat-detection", false),
+		BeesWait:              s.flag(acts+"cooldown-failed-beehive-releases", true),
 		PatrolTimes: PatrolTimes{
 			Every:     s.number(acts+"pillager-patrols.spawn-delay.ticks", 12000, 0, longestWait),
 			Odds:      s.decimal(acts+"pillager-patrols.spawn-chance", 0.2),

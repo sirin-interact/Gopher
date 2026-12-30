@@ -9,6 +9,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
@@ -98,10 +99,10 @@ func (s *Entities) dispenseShot(d Dispenser) bool {
 	if x.Kind == registry.None {
 		return false
 	}
-	x.At = middle(d.At)
-	x.At.Y += 0.5 + float64(d.How.OffsetY)
-	scale := float64(d.How.Scale)
-	x.At = plus(x.At, geom.Vec3{X: x.Way.X * scale, Y: x.Way.Y * scale, Z: x.Way.Z * scale})
+	scale, how := float64(d.How.Scale), d.How
+	x.At = plus(middle(d.At), geom.Vec3{
+		X: x.Way.X*scale + float64(how.OffsetX), Y: 0.5 + x.Way.Y*scale + float64(how.OffsetY), Z: x.Way.Z*scale + float64(how.OffsetZ),
+	})
 	return s.Shoot(d.Level, x) != nil
 }
 
@@ -116,8 +117,25 @@ func ahead(d Dispenser, far float64) geom.Vec3 {
 	return plus(at, geom.Vec3{X: way.X * far, Y: 0.5 + way.Y*2*vesselGap, Z: way.Z * far})
 }
 
+// toldKinds is the first protocol in which a component tells what boats and minecarts become, so that any item can become one.
+const toldKinds = 779
+
+// vessel returns the kind of vehicle that an item becomes in front of a dispenser.
+func (s *Entities) vessel(st item.Stack, class string) registry.ID {
+	kind := s.Types.ID(s.data.Items[st.Item].Key)
+	if _, plain := s.component(st, "minecraft:entity_data"); !plain && s.data.Version.Protocol >= toldKinds {
+		about, _ := s.own(st, "minecraft:entity_data").(*nbt.Compound)
+		name, _ := about.String("id")
+		kind = s.Types.ID(key.Key(item.Canonical(name)))
+	}
+	if kind == registry.None || !s.Types.Info(kind).Is(class) {
+		return registry.None
+	}
+	return kind
+}
+
 func (s *Entities) dispenseBoat(d Dispenser, front geom.BlockPos) bool {
-	kind := s.Types.ID(s.data.Items[d.Item.Item].Key)
+	kind := s.vessel(d.Item, "AbstractBoat")
 	if kind == registry.None {
 		return false
 	}
@@ -137,7 +155,7 @@ func (s *Entities) dispenseBoat(d Dispenser, front geom.BlockPos) bool {
 }
 
 func (s *Entities) dispenseCart(d Dispenser, front geom.BlockPos) bool {
-	kind := s.Types.ID(s.data.Items[d.Item.Item].Key)
+	kind := s.vessel(d.Item, "AbstractMinecart")
 	if kind == registry.None {
 		return false
 	}

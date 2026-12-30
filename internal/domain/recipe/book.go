@@ -313,6 +313,18 @@ func (b *Book) Fuel(s item.Stack) (registry.Fuel, bool) {
 	return registry.Fuel{Item: s.Item, Ticks: int32(ticks), FastTicks: int32(fastTicks), Speed: float32(speed), FastSpeed: float32(fastSpeed)}, burns
 }
 
+// Burns reports whether s is fuel for furnaces, however long it lasts there.
+func (b *Book) Burns(s item.Stack) bool {
+	_, ok := b.Fuel(s)
+	return ok || !s.Empty() && b.Items.Has(s, b.Items.Types.CookingFuel)
+}
+
+// Heats reports whether s is fuel for brewing stands, however often it can be used there.
+func (b *Book) Heats(s item.Stack) bool {
+	_, ok := b.BrewingFuel(s)
+	return ok || !s.Empty() && b.Items.Has(s, b.Items.Types.BrewingFuel)
+}
+
 func (b *Book) BrewingFuel(s item.Stack) (registry.BrewingFuel, bool) {
 	t, data := b.Items.Types.BrewingFuel, b.Items.Data
 	if like := b.Items.Like(s, t); like != registry.None {

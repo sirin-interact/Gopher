@@ -32,9 +32,9 @@ func (c *Config) WriteMissing() error {
 					known[i].value = c.Nether
 				}
 			}
-			err = errors.Join(err, c.create(c.paperFile("paper-global.yml"), globalVersion, withUnsupported(known, unsupported.global)))
+			err = errors.Join(err, c.create(c.paperFile("paper-global.yml"), globalVersion, known))
 		}
-		err = errors.Join(err, c.create(c.paperFile("paper-world-defaults.yml"), worldVersion, withUnsupported(world.known, unsupported.world)), c.createCommands())
+		err = errors.Join(err, c.create(c.paperFile("paper-world-defaults.yml"), worldVersion, world.known), c.createCommands())
 	}
 	return err
 }
@@ -68,17 +68,14 @@ func (c *Config) missingProperties(old []byte) []byte {
 		b = fmt.Appendf(b, "#Minecraft server properties%s", end)
 	}
 	present := parseProperties(old)
-	known := withUnsupported(slices.Clone(c.properties.known), unsupported.properties)
+	known := slices.Clone(c.properties.known)
+	entries(unsupported.properties, func(name string, usual *yaml.Node) { known = append(known, setting{name, usual.Value}) })
 	for _, s := range append(known, silentProperties...) {
 		if slices.Contains(newProperties, s.key) && !atLeast(c.opt.Version, "26.4") {
 			continue
 		}
 		if child(present, s.key) == nil {
-			value := fmt.Sprint(s.value)
-			if n, ok := s.value.(*yaml.Node); ok {
-				value = n.Value
-			}
-			b = append(appendProperty(b, s.key, value), end...)
+			b = append(appendProperty(b, s.key, fmt.Sprint(s.value)), end...)
 		}
 	}
 	if len(b) == 0 || len(old) == 0 {

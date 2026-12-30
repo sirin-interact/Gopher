@@ -98,7 +98,10 @@ func (s *Service) frames(l *land) {
 func (s *Service) awakenWither(l *land, f *frame, at geom.BlockPos) {
 	foot := block.Middle(f.foot)
 	foot.Y = float64(f.foot.Y) + witherRises
-	e := s.create(l, being("minecraft:wither", foot, f.yaw).Put("Health", witherStarts).Put(witherChargeKey, witherCharge), witherBuilt)
+	var e *entity.Entity
+	s.env.Entities().Built(slices.Concat(f.heads[:], f.base[:], []geom.BlockPos{f.foot}, f.air[:]), func() {
+		e = s.create(l, being("minecraft:wither", foot, f.yaw).Put("Health", witherStarts).Put(witherChargeKey, witherCharge), witherBuilt)
+	})
 	if e == nil {
 		return
 	}

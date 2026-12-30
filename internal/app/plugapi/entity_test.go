@@ -168,7 +168,12 @@ func TestZeroHealthKills(t *testing.T) {
 		if !slices.Contains(r.host.log, "death") {
 			t.Error("nobody heard of the death")
 		}
-		r.wantErr("health of the dead", r.api.Core().EntitySetNumber(c.id, uint16(NumHealth), 5), ErrState)
+		if err := r.api.Core().EntitySetNumber(c.id, uint16(NumHealth), 5); err != nil {
+			t.Errorf("health of the dead: %v", err)
+		}
+		if v, _ := r.api.Core().EntityGetNumber(c.id, uint16(NumHealth)); v != 0 {
+			t.Errorf("the dead have a health of %v", v)
+		}
 	})
 }
 

@@ -341,7 +341,7 @@ var classes = map[string]behavior{
 		power: whenPowered, strong: plateStrong, measure: gauge,
 	}),
 
-	// Blocks that hold something but do not yet work with it. They are placed and kept like in the game.
+	// Blocks that do something of their own, most of them with a block entity. Test blocks are only placed and kept.
 	"BeaconBlock":  {use: opening(Beacon), views: true, entity: newBeacon, read: readBeacon, run: runBeacon, removed: removedBeacon},
 	"ConduitBlock": {place: placeSoaked, entity: newConduit, read: readConduit, run: runConduit},
 	"SpawnerBlock": {entity: newCage, read: readCage, run: runCage, useWith: useCageWith, event: silentEvent}, "TrialSpawnerBlock": {entity: newTrial, read: readTrial, run: runTrial, useWith: useTrialWith},

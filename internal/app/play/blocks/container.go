@@ -63,6 +63,12 @@ type Asking interface {
 	Listen(Worker)
 }
 
+// Settled is a Machine whose work depends on its place.
+type Settled interface {
+	// Settle names the place for the next tick.
+	Settle(Place, Sky)
+}
+
 // Gauge is a machine in which comparators read something else than how full it is.
 type Gauge interface{ Signal() int }
 
@@ -70,6 +76,7 @@ type Gauge interface{ Signal() int }
 type Work struct {
 	Changed bool
 	Spill   item.Stack // has no room in the machine
+	Empty   item.Stack // what a fuel was in, without room, too
 	Event   string     // name of a level event, or empty
 	Data    int32      // of the event
 	Power   bool       // a jukebox began or ended its signal, or somebody turned a page
@@ -383,7 +390,7 @@ func gauge(l *level, p pos, _ state) int {
 
 // lidBlocked reports whether something above keeps a chest shut.
 func (l *level) lidBlocked(p pos) bool {
-	return l.b.table.Any(l.get(block.Next(p, geom.Up)), registry.Conducts) || l.b.env.Beings.CatOn(l.Level, p)
+	return l.b.table.Any(l.get(block.Next(p, geom.Up)), registry.Conducts) || !l.settings.HeedlessLids && l.b.env.Beings.CatOn(l.Level, p)
 }
 
 func openStorage(l *level, p pos, s state, c *Click) result {
@@ -546,12 +553,17 @@ func (l *level) work(p pos, s state, e blockEntity) (work Work) {
 		}
 		m.Listen(asked)
 	}
+	if m, ok := d.Machine.(Settled); ok {
+		m.Settle(l.place(p, s), l.b.env.Sky)
+	}
 	work = d.Machine.Tick()
 	if c := l.world.Column(p.Chunk()); work.Changed && c != nil {
 		c.Dirty = true
 	}
-	if !empty(work.Spill) {
-		l.toss(p, work.Spill)
+	for _, s := range [...]item.Stack{work.Spill, work.Empty} {
+		if !empty(s) {
+			l.toss(p, s)
+		}
 	}
 	if work.Event != "" {
 		l.happen(p, work.Event, work.Data, 0)

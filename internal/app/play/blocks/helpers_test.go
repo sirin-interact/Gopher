@@ -279,9 +279,11 @@ type news struct {
 	happens []out.WorldEvent
 	cracks  []int8
 	shown   []out.BlockChange
+	except  []entity.ID // of every message
 }
 
-func (n *news) Nearby(_ *tick.Level, _ geom.Vec3, _ float64, _ entity.ID, m out.Message) {
+func (n *news) Nearby(_ *tick.Level, _ geom.Vec3, _ float64, except entity.ID, m out.Message) {
+	n.except = append(n.except, except)
 	switch m := m.(type) {
 	case *out.BlockEvent:
 		n.events = append(n.events, *m)
@@ -318,7 +320,8 @@ type crowd struct {
 	points   int32
 	blasts   int
 	hatched  []key.Key
-	cradle   geom.Vec3 // of the last one
+	built    []geom.BlockPos // what the last one is made of
+	cradle   geom.Vec3       // of the last one
 	skids    []*entity.Entity
 	shots    int
 	portals  int
@@ -421,6 +424,11 @@ func (c *crowd) Revive(*tick.Level, geom.Vec3, float32, any) bool {
 func (c *crowd) Hatch(_ *tick.Level, kind key.Key, at geom.Vec3, _ string) bool {
 	c.hatched, c.cradle = append(c.hatched, kind), at
 	return !c.refuses
+}
+
+func (c *crowd) Build(l *tick.Level, kind key.Key, at geom.Vec3, why string, of []geom.BlockPos) bool {
+	c.built = of
+	return c.Hatch(l, kind, at, why)
 }
 
 func (c *crowd) Release(_ Place, b *Brood) Birth {
@@ -722,8 +730,11 @@ func (t tools) Bottled() item.Stack {
 func (t tools) IsWater(s item.Stack) bool {
 	return s.Item == t.d.ID("minecraft:item", "minecraft:potion")
 }
-func (t tools) Compost(s item.Stack) (registry.Compost, bool) { return t.d.Compost(s.Item) }
-func (t tools) Transformer(s item.Stack) string               { return t.d.Items[s.Item].Transformer }
+func (t tools) Compost(s item.Stack) (registry.Compost, bool)             { return t.d.Compost(s.Item) }
+func (t tools) Transformer(s item.Stack) string                           { return t.d.Items[s.Item].Transformer }
+func (tools) Layers(Place, Sky, *entity.Entity, item.Stack) (int32, bool) { return 0, false }
+func (tools) Behaviour(key.Key) *registry.Dispense                        { return nil }
+func (tools) Transforms(key.Key) ([]Transform, bool)                      { return nil, false }
 func (t tools) Dispense(s item.Stack) *registry.Dispense {
 	if int(s.Item) < len(t.d.Dispense) {
 		return &t.d.Dispense[s.Item]

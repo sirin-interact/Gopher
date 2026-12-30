@@ -43,6 +43,15 @@ func (b beings) Wants() (f entities.Frequent) {
 	if b.bus.Wants(event.KindEndermanDares) {
 		f |= entities.Stares
 	}
+	if b.bus.Wants(event.KindClash) {
+		f |= entities.Clashes
+	}
+	if b.bus.Wants(event.KindLands) {
+		f |= entities.Landings
+	}
+	if b.bus.Wants(event.KindEffectWorks) {
+		f |= entities.Pangs
+	}
 	return f
 }
 
@@ -56,6 +65,9 @@ func (b beings) Entered(e *entity.Entity, l *tick.Level) {
 	}
 	b.entering(e, l)
 }
+
+// Crossed tells the plugins that it is the same entity before they can meet it under its new number.
+func (b beings) Crossed(from, _ *entity.Entity) { b.goodbye(from) }
 
 func (a *API) entering(e *entity.Entity, l *tick.Level) {
 	a.bus.Fire(&event.EntityEnters{Info: a.infoOf(e), W: int32(l.Index)})

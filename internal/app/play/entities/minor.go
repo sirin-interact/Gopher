@@ -16,6 +16,8 @@ type Minor interface {
 	Wants() Frequent
 	// Entered tells that an entity is in a level now, and Going that it is about to leave it.
 	Entered(e *entity.Entity, l *tick.Level)
+	// Crossed comes before Entered when an entity goes on as another one in the level that it has come to.
+	Crossed(from, to *entity.Entity)
 	Going(e *entity.Entity, l *tick.Level, why Exit)
 	// Shedding is asked before an entity leaves an item that is no part of its death.
 	Shedding(e, dropped *entity.Entity) bool
@@ -48,7 +50,7 @@ type Minor interface {
 }
 
 // Frequent is a set of events that are too frequent to report them to nobody.
-type Frequent uint8
+type Frequent uint16
 
 const (
 	Moves Frequent = 1 << iota
@@ -59,6 +61,9 @@ const (
 	Ways
 	Bounces
 	Stares
+	Clashes
+	Landings
+	Pangs
 )
 
 // Exit says why an entity leaves a level, in the words of the plugin API. It is empty when it only goes to another one.
@@ -236,7 +241,7 @@ func (s *Entities) tellBumps(l *tick.Level, e *entity.Entity, h *Hull) {
 		case !alive(e) || !alive(o):
 		case mounts && takes:
 			x.takes = !s.Mount(o, e)
-		case pushes:
+		case pushes && s.clash(e, o):
 			push := apart(e.Body.Pos, o.Body.Pos, x.force)
 			edit(e, func(b *entity.Body) { b.Vel = plus(b.Vel, push) })
 		}
@@ -245,6 +250,7 @@ func (s *Entities) tellBumps(l *tick.Level, e *entity.Entity, h *Hull) {
 
 func (Quiet) Wants() Frequent                                  { return 0 }
 func (Quiet) Entered(*entity.Entity, *tick.Level)              {}
+func (Quiet) Crossed(_, _ *entity.Entity)                      {}
 func (Quiet) Going(*entity.Entity, *tick.Level, Exit)          {}
 func (Quiet) Shedding(_, _ *entity.Entity) bool                { return true }
 func (Quiet) Luring(*Player, *int32) bool                      { return true }

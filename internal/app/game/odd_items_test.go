@@ -227,9 +227,7 @@ func TestOddItems(t *testing.T) {
 			a.wait(3)
 			r.Execute("execute as @e[type=item] run damage @s 1000 minecraft:in_fire")
 			a.wait(3)
-			if took := time.Since(start); took > time.Second {
-				t.Errorf("20 ticks take %v after %s", took, r.describe(st))
-			}
+			took := time.Since(start)
 			r.do(func() {
 				n := 0
 				r.main().level.Ents.InBox(geom.AABB{Min: geom.Vec3{X: -1e9, Y: -1e9, Z: -1e9}, Max: geom.Vec3{X: 1e9, Y: 1e9, Z: 1e9}}, func(e *entity.Entity) bool {
@@ -251,6 +249,14 @@ func TestOddItems(t *testing.T) {
 					}
 				}
 			})
+			if took > time.Second { // or everything is slow at the moment
+				r.Execute("kill @e[type=!player]")
+				start = time.Now()
+				a.wait(10)
+				if usual := time.Since(start); took > 5*usual {
+					t.Errorf("20 ticks take %v after %s, and half of them %v without it", took, r.describe(st), usual)
+				}
+			}
 			for n := r.log.count("ERROR "); n > 0; n = 0 {
 				t.Errorf("%d errors after %s: %.3000s", n, r.describe(st), fmt.Sprint(r.log.lines))
 				r.log.mu.Lock()

@@ -117,7 +117,7 @@ func (s *Entities) readEffects() {
 	}{
 		{&s.known.absorbing, "absorption"}, {&s.known.resistance, "resistance"}, {&s.known.fireproof, "fire_resistance"}, {&s.known.gills, "water_breathing"}, {&s.known.nautilus, "breath_of_the_nautilus"},
 		{&s.known.conduit, "conduit_power"}, {&s.known.lift, "levitation"}, {&s.known.softFall, "slow_falling"}, {&s.known.hop, "jump_boost"},
-		{&s.known.regeneration, "regeneration"}, {&s.known.poison, "poison"}, {&s.known.healthBoost, "health_boost"}, {&s.known.haste, "haste"}, {&s.known.fatigue, "mining_fatigue"},
+		{&s.known.regeneration, "regeneration"}, {&s.known.poison, "poison"}, {&s.known.wilting, "wither"}, {&s.known.healthBoost, "health_boost"}, {&s.known.haste, "haste"}, {&s.known.fatigue, "mining_fatigue"},
 		{&s.known.blindness, "blindness"}, {&s.known.freezing, "freezing"},
 	} {
 		*w.to = r.ID(key.MC(string(w.name)))
@@ -213,7 +213,14 @@ func (l *Living) Effects() []Effect {
 
 // immune reports whether an effect has no power over a being.
 func (s *Entities) immune(e *entity.Entity, id registry.ID) bool {
-	return slices.Contains(s.remedies[id].spares, e.Type)
+	if !slices.Contains(s.remedies[id].spares, e.Type) {
+		return false
+	}
+	weak := func(on bool, effect registry.ID, class string) bool {
+		return on && id == effect && contains(s.classes[class], e.Type)
+	}
+	r := s.roomOf(e)
+	return r == nil || !weak(r.set.WeakWithers, s.known.wilting, "WitherBoss") && !weak(r.set.WeakBones, s.known.wilting, "WitherSkeleton") && !weak(r.set.WeakSpiders, s.known.poison, "Spider")
 }
 
 // lasts compares durations.
@@ -469,9 +476,13 @@ func (s *Entities) ail(e *entity.Entity, l *Living) {
 		}
 		switch kind := &s.remedies[id]; {
 		case kind.atOnce != nil:
-			kind.atOnce(s, e, l, x.Level+1, 1, Source{Type: registry.None})
+			if s.aches(e, &x.Effect) {
+				kind.atOnce(s, e, l, x.Level+1, 1, Source{Type: registry.None})
+			}
 		case kind.work != nil && rhythm > 0 && count%rhythm == 0:
-			kind.work(s, e, l, x.Level+1)
+			if s.aches(e, &x.Effect) {
+				kind.work(s, e, l, x.Level+1)
+			}
 		}
 		if !alive(e) || l.Dead() {
 			return
@@ -488,6 +499,11 @@ func (s *Entities) ail(e *entity.Entity, l *Living) {
 		s.showEffects(e, l)
 		s.tellEffect(e, x.Effect, false)
 	}
+}
+
+// aches reports whether nobody minds that an effect works now.
+func (s *Entities) aches(e *entity.Entity, x *Effect) bool {
+	return s.hears&Pangs == 0 || s.env.Listener.Aching(e, x.ID, x.Level) && alive(e) && !LivingOf(e).Dead()
 }
 
 // pass takes a tick off the time of an effect and of those behind it. It reports whether the effect is over.

@@ -63,7 +63,7 @@ func testTravel(t *testing.T, k *kit) {
 	alice.seesBlock(home, "minecraft:nether_portal")
 	enter := func(at geom.BlockPos) {
 		r.command("gamemode survival Alice")
-		r.command(fmt.Sprintf("tp Alice %d %d %d.5", at.X, at.Y, at.Z))
+		r.command(fmt.Sprintf("tp Alice %d %d %d", at.X, at.Y, at.Z))
 	}
 	away := func(from geom.BlockPos) func(geom.BlockPos) bool {
 		return func(at geom.BlockPos) bool { return max(at.X-from.X, from.X-at.X, at.Z-from.Z, from.Z-at.Z) > 50 }
@@ -100,7 +100,7 @@ func testTravel(t *testing.T, k *kit) {
 	r.command(fmt.Sprintf("fill %d %d %d %d %d %d end_portal", x-1, high, z-1, x+1, high, z+1))
 	alice.seesBlock(geom.BlockPos{X: x, Y: high, Z: z}, "minecraft:end_portal")
 	r.command("gamemode survival Alice")
-	r.command(fmt.Sprintf("tp Alice %d.5 %d %d.5", x, high+2, z))
+	r.command(fmt.Sprintf("tp Alice %d %d %d", x, high+2, z))
 	platform := geom.BlockPos{X: 100, Y: 49}
 	alice.goes("the end", func(at geom.BlockPos) bool { return at == platform })
 	alice.looksAround()

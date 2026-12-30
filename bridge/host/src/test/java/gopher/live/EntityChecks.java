@@ -218,6 +218,17 @@ final class EntityChecks {
         holds(sheep.isValid(), "in the world");
     }
 
+    /** Plugins may have it for long, so it stays the one, although another thread has seen its new number earlier. */
+    public static void anEntityIsOneObjectInEveryWorld() {
+        Cow cow = world().spawn(place(), Cow.class);
+        int old = cow.getEntityId();
+        Runnable note = core.renumberSilently(old);
+        holds(Bukkit.getEntity(cow.getUniqueId()).getEntityId() != old, "a new number");
+        note.run();
+        holds(Bukkit.getEntity(cow.getUniqueId()) == cow && cow.getEntityId() != old && cow.isValid(), "the same one");
+        cow.remove();
+    }
+
     public static void entitiesAreChanged() {
         Zombie zombie = world().spawn(place(), Zombie.class);
         zombie.setVelocity(new Vector(0, 1, 0));
@@ -259,6 +270,29 @@ final class EntityChecks {
             holds(!who.isJumping(), "stopped jumping");
         }
         same(keys, alice.getCurrentInput());
+        cow.remove();
+    }
+
+    public static void retainedAttributesSeeEachOther() {
+        LivingEntity cow = world().spawn(place(), Cow.class);
+        Attribute type = Attribute.MOVEMENT_SPEED;
+        AttributeInstance first = cow.getAttribute(type);
+        AttributeInstance second = cow.getAttribute(type);
+        NamespacedKey name = new NamespacedKey("checks", "guard");
+        AttributeModifier bonus = new AttributeModifier(name, 0.125,
+                AttributeModifier.Operation.ADD_NUMBER, EquipmentSlotGroup.ANY);
+        first.setBaseValue(0.5);
+        same(0.5, second.getBaseValue());
+        first.addTransientModifier(bonus);
+        same(0.625, second.getValue());
+        same(bonus, second.getModifier(name));
+        fails(IllegalArgumentException.class, () -> second.addModifier(bonus));
+        second.setBaseValue(0.25);
+        same(0.375, first.getValue());
+        same(0.375, cow.getAttribute(type).getValue());
+        first.removeModifier(name);
+        same(0.25, second.getValue());
+        holds(second.getModifiers().isEmpty(), "modifier removed");
         cow.remove();
     }
 

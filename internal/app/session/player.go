@@ -35,6 +35,7 @@ type Player struct {
 	latency         atomic.Int32                  // milliseconds
 	reportID        int32                         // protected by s.reports.mu
 	reportWorld     int32                         // also protected by s.reports.mu, -1 during a transfer
+	reportInput     uint8                         // last keys reported to plugins
 	inventoryRev    int32                         // protected by s.reports.mu, zero before the inventory arrives
 	inventoryWrites *[inventory.PlayerSize]uint64 // last replacement, on the tick goroutine
 	unlisted        atomic.Bool                   // wants no mention in the server list
@@ -55,6 +56,7 @@ type Player struct {
 	gone     bool
 	leaving  bool
 	lost     bool // the connection, so that the player will leave soon
+	kept     bool // the connection, while plugins hear that the player leaves
 	returns  bool // when its client has been configured again
 
 	tab  tab
@@ -125,10 +127,35 @@ func (p *Player) Send(t text.Text) {
 
 // Kick ends the session unless a plugin objects.
 func (p *Player) Kick(reason text.Text) {
-	if p.gone || p.leaving || !p.s.events.Kicking(p, &reason) {
+	if p.gone || p.leaving {
 		return
 	}
-	p.end(reason)
+	defer p.keep()()
+	if p.s.events.Kicking(p, &reason) {
+		p.end(reason)
+	}
+}
+
+// keep holds back the end of the connection until the result is called, because plugins often take their handlers out of it in
+// events. If the client has just gone, it waits until the handlers have gone as well.
+func (p *Player) keep() (release func()) {
+	link, ok := p.link.(port.Steady)
+	if !ok || p.lost || p.kept {
+		return func() {}
+	}
+	p.kept = true
+	free, gone := link.Keep()
+	if gone != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), partingLimit)
+		defer cancel()
+		_ = p.s.opt.Loop.Wait(ctx, gone)
+	}
+	return func() {
+		p.kept = false
+		if free != nil {
+			free()
+		}
+	}
 }
 
 // end closes the connection with a message.
@@ -158,6 +185,8 @@ const (
 	inboxSize = 8192 // enough for a minute in which a plugin holds up the ticks
 	creative  = 1
 	spectator = 3
+
+	partingLimit = time.Second // for the handlers of plugins, which may hang
 )
 
 // Game events of out.Event.
@@ -278,7 +307,7 @@ func (s *Service) ReportPlayers(reports port.PlayerReports) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.PlayerReports = reports
-	if r.Latency != nil || r.World != nil || r.Inventory != nil {
+	if r.Latency != nil || r.World != nil || r.Inventory != nil || r.Input != nil {
 		for _, p := range s.players {
 			r.publish(p)
 		}
@@ -291,6 +320,9 @@ func (r *playerReports) publish(p *Player) {
 	}
 	if r.World != nil {
 		r.World(p.reportID, p.reportWorld)
+	}
+	if r.Input != nil {
+		r.Input(p.reportID, int32(p.reportInput))
 	}
 	if r.Inventory != nil && p.inventoryRev != 0 {
 		r.Inventory(p.reportID, p.inventoryRev)
@@ -308,6 +340,9 @@ func (p *Player) trackSession(id int32) {
 		if r.World != nil {
 			r.World(p.reportID, -1)
 		}
+		if r.Input != nil {
+			r.Input(p.reportID, -1)
+		}
 		if r.Inventory != nil {
 			r.Inventory(p.reportID, -1)
 		}
@@ -316,6 +351,18 @@ func (p *Player) trackSession(id int32) {
 	if id != 0 {
 		p.reportWorld = int32(p.level.Index)
 		r.publish(p)
+	}
+}
+
+// ReportInput remembers the last accepted keys across a host restart.
+// Input and sneak listeners finish before these keys become current.
+func (p *Player) ReportInput(keys uint8) {
+	r := &p.s.reports
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	p.reportInput = keys
+	if r.Input != nil && p.reportID != 0 {
+		r.Input(p.reportID, int32(keys))
 	}
 }
 

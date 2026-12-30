@@ -42,7 +42,15 @@ func (s *Service) CloseLevel(ctx context.Context, l *tick.Level, save bool) erro
 	if lv == s.main {
 		return errors.New("the main world stays open")
 	}
+	if lv == s.leaving {
+		return errors.New("a chunk of the world is just being unloaded")
+	}
+	if lv.filling > 0 {
+		return errors.New("a chunk of the world is just being loaded")
+	}
+	s.opt.Entities.Hold(l, save)
 	if err := s.settleLevel(ctx, lv, save); err != nil {
+		s.opt.Entities.Hold(l, false)
 		return fmt.Errorf("save %s: %w", lv.Dim.Key, err)
 	}
 	lv.closed.Store(true)
@@ -51,7 +59,9 @@ func (s *Service) CloseLevel(ctx context.Context, l *tick.Level, save bool) erro
 		s.log.Warnf("Something still loads chunks of %s: %v", lv.Dim.Key, err)
 	}
 	for len(lv.loaded) > 0 {
-		s.evict(lv, lv.loaded[len(lv.loaded)-1])
+		c := lv.loaded[len(lv.loaded)-1]
+		s.opt.Entities.Unload(l, c.pos)
+		s.evict(lv, c)
 	}
 	s.open = slices.DeleteFunc(s.open, func(o *level) bool { return o == lv })
 	s.stuck = slices.DeleteFunc(s.stuck, func(w *write) bool { return w.level == lv })

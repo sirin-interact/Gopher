@@ -127,7 +127,13 @@ func (s *scene) spawn(kind string, x, y, z float64) *entity.Entity {
 	}
 	n := s.beings.NewID()
 	e := s.beings.Types.New(n, entity.UUID{1, 14: byte(n >> 8), 15: byte(n)}, id)
-	e.Logic, e.Body.Pos = &beast{entities.Living{Health: 1}}, geom.Vec3{X: x, Y: y, Z: z}
+	like, err := s.beings.Load(nbt.NewCompound().Put("id", "minecraft:cow").Put("Pos", nbt.NewList(nbt.Double, x, y, z)))
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	life := *entities.LivingOf(like) // with attributes
+	life.Health = 1
+	e.Logic, e.Body.Pos = &beast{life}, geom.Vec3{X: x, Y: y, Z: z}
 	if err := s.beings.Enter(e, s.level); err != nil {
 		s.t.Fatal(err)
 	}

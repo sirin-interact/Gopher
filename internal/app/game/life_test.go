@@ -300,7 +300,8 @@ func TestPlayersGetVillagersOutOfBed(t *testing.T) {
 		r.must("time set midnight")
 		r.must(fmt.Sprintf("setblock %d %d %d minecraft:red_bed[part=foot,facing=east,occupied=true] strict", foot.X, foot.Y, foot.Z))
 		r.must(fmt.Sprintf("setblock %d %d %d minecraft:red_bed[part=head,facing=east,occupied=true] strict", foot.X+1, foot.Y, foot.Z))
-		r.must(fmt.Sprintf("summon minecraft:villager %d.5 %d.5625 %d.5 {PersistenceRequired:1b,sleeping_pos:[I;%d,%d,%d]}", foot.X+1, foot.Y, foot.Z, foot.X+1, foot.Y, foot.Z))
+		r.must(fmt.Sprintf("summon minecraft:villager %d %d.5625 %d {PersistenceRequired:1b,sleeping_pos:[I;%d,%d,%d]}", foot.X+1, foot.Y, foot.Z, foot.X+1, foot.Y, foot.Z))
+		a.wait(20) // or it could have been about to fall out
 		clicks := func() (taken string, sleepers int) {
 			a.settle()
 			a.push(in.UseOn{Pos: foot, Face: geom.Up, Cursor: [3]float32{0.5, 0.5, 0.5}})

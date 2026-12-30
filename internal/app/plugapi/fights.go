@@ -1,6 +1,7 @@
 package plugapi
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
@@ -49,6 +51,34 @@ func (r raids) Ended(l *tick.Level, about encounters.Raid, why encounters.Ending
 	if r.bus.Wants(event.KindRaidEnds) {
 		r.bus.Fire(&event.RaidEnds{W: int32(l.Index), Raid: raidForm(&about), Why: string(why)})
 	}
+}
+
+func (r raids) Resonating(l *tick.Level, bell geom.BlockPos, raiders []*entity.Entity) []*entity.Entity {
+	if !r.bus.Wants(event.KindBellHums) {
+		return raiders
+	}
+	x := event.BellHums{W: int32(l.Index), Block: bell, Shown: idsOf(raiders)}
+	r.bus.Fire(&x)
+	return slices.DeleteFunc(r.beingsAmong(x.Shown), func(e *entity.Entity) bool { return r.game.Entities.Level(e) != l })
+}
+
+func (r raids) Revealing(l *tick.Level, bell geom.BlockPos, e *entity.Entity) bool {
+	if !r.bus.Wants(event.KindBellReveals) {
+		return true
+	}
+	x := event.BellReveals{W: int32(l.Index), Block: bell, ID: idOf(e)}
+	r.bus.Fire(&x)
+	return !x.Cancelled
+}
+
+func (r raids) Bequeathing(l *tick.Level, at geom.BlockPos, egg *registry.State, leaves bool) bool {
+	if !r.bus.Wants(event.KindDragonEgg) {
+		return leaves
+	}
+	x := event.DragonEgg{W: int32(l.Index), Block: at, Leaves: leaves, To: *egg}
+	r.bus.Fire(&x)
+	*egg = x.To
+	return !x.Cancelled
 }
 
 func idsOf(list []*entity.Entity) []int32 {

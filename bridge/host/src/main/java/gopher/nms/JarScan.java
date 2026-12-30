@@ -6,6 +6,7 @@ import gopher.synth.ClassIndex;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
+import java.lang.constant.ConstantDescs;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
@@ -197,7 +198,7 @@ final class JarScan {
                         String descriptor = text(in, offsets, type + 3);
                         if (text(in, offsets, type + 1).equals(Grafts.GET_HANDLE) && descriptor.startsWith("()L" + INTERNALS)) {
                             handles.computeIfAbsent(name.replace('/', '.'), ignored -> new HashSet<>()).add(descriptor);
-                        } else if (descriptor.startsWith(VIEW)) {
+                        } else if (descriptor.startsWith(VIEW) && text(in, offsets, type + 1).equals(ConstantDescs.INIT_NAME)) {
                             views.computeIfAbsent(name.replace('/', '.'), ignored -> new HashSet<>()).add(descriptor);
                         }
                     }

@@ -204,6 +204,11 @@ op 349 player.invChanges(p player, since i64) -> InventoryChanges sync pure T0;
 op 125 inv.get(i inv, slot i32) -> item sync pure T0;
 op 126 inv.all(i inv) -> list<item> sync pure T0;
 op 127 inv.info(i inv) -> InvInfo sync pure T0;
+// In request order. A player who has left is represented by id -1.
+struct PlayerNumbers { id player; flags u32; health f32; food i32; mode u8; held u8; keys u8; cooldown f32; }
+op 128 server.playerNumbers(ids list<player>) -> list<PlayerNumbers> sync pure T0;
+// In request order, with world -1 for a missing player.
+op 129 server.playerPlaces(ids list<player>) -> list<Loc> sync pure T0;
 struct InvInfo { kind str; size i32; menu i32; title opt<text>; at opt<Loc>; holder entity; }
 
 // ---- T1: 10 or more plugins ---------------------------------------------------------------------------------------
@@ -1097,6 +1102,56 @@ event 545 AgeLock main cancel E2 { p player; id entity; it item; hand u8; locks 
 event 546 PlayerLures main cancel E2 { p player; mut reach i32; }
 // Phases count as in the game.
 event 529 DragonPhase main cancel E2 { id entity; was u8; mut now u8; }
+// An enderman jumps away. from: 0 daylight, 1 shots, 2 harm, 3 stares, 4 water.
+event 570 EndermanEscapes main cancel E2 { id entity; from u8; }
+// A turtle with eggs is about to go home, to dig a nest, and to lay some eggs into it. Less than one is none.
+event 571 TurtleGoes main cancel E2 { id entity; }
+event 572 TurtleDigs main cancel E2 { id entity; w world; block pos; }
+event 573 TurtleLays main cancel E2 { id entity; w world; block pos; mut eggs i32; }
+// what a witch does with a potion: 0 takes it into its hand, 1 drinks it, 2 throws it at the target.
+event 574 WitchPotion main cancel E2 { id entity; what u8; target entity; mut it item; }
+// A pufferfish is about to have another size, from 0 to 2.
+event 575 FishPuffs main cancel E2 { id entity; size i32; }
+// A dragon spits a fireball, which leaves a cloud later. near are the living beings around that. The breath of a dragon leaves one, too.
+event 576 DragonSpits main cancel E2 { id entity; ball entity; }
+event 577 DragonBallHits main cancel E2 { id entity; cloud entity; near list<entity>; }
+event 578 DragonBreathes main cancel E2 { id entity; cloud entity; }
+// An elder guardian appears to a player.
+event 579 ElderAppears main cancel E2 { id entity; p player; }
+// A shulker leaves another one behind.
+event 580 ShulkerSplits main cancel E2 { id entity; parent entity; }
+// A player gives a sulfur cube a block. For another one it pays nothing.
+event 581 CubeSwallows main cancel E2 { id entity; p player; was item; mut it item; }
+// The mother is about to carry an egg, or to lay one that somebody has to place.
+event 582 EggFertilized main cancel E2 { id entity; father entity; by entity; meal item; mut xp i32; }
+event 583 SitsDown main cancel E2 { id entity; on bool; }
+// The state counts as in the API.
+event 584 HookState main E2 { id entity; now u8; }
+// The owner of a pet is about to hear of its death.
+event 585 PetMourned main cancel E2 { id entity; mut note text; }
+// A being appears that somebody has built, also of blocks that have to be empty.
+event 586 BeingBuilt main cancel E2 { id entity; w world; of list<pos>; }
+// A copper golem compares what it holds with a chest. result: 0 it does not belong there, 1 as usual, 2 it does.
+event 587 GolemSorts main E2 { id entity; it item; i inv; mut result u8; }
+// The hum of a bell is about to show the raiders around, and then one of them.
+event 588 BellHums main E2 { w world; block pos; mut shown list<entity>; }
+event 589 BellReveals main cancel E2 { w world; block pos; id entity; }
+// A dragon has died. Unless it leaves an egg the event begins as cancelled.
+event 590 DragonEgg main cancel E2 { w world; block pos; leaves bool; mut to state; }
+
+// ---- events: what may come in every tick ---------------------------------------------------------------------------------
+// Something is about to be pushed away from what it touches. Whoever touches it hears the same about itself.
+event 591 Clash main cancel E2 { id entity; other entity; }
+// A being comes to the ground after a fall of some blocks.
+event 592 Lands main cancel E2 { id entity; w world; block pos; mut fallen f64; }
+// An effect is about to work, once or once more. Levels count from 0.
+event 593 EffectWorks main cancel E2 { id entity; effect i32; level i32; }
+// Something wears off that a being has which is no player.
+event 594 ItemScuffs main cancel E2 { id entity; it item; mut points i32; }
+// A bottle of water breaks. It hurts some, saves others from drying up, and puts out the flames of the last ones.
+event 595 WaterSplash main cancel E2 { id entity; struck entity; block pos; face u8; mut hurts list<entity>; mut wets list<entity>; mut quenches list<entity>; }
+// A merchant has looked anew what the payment is for. The offer is -1 for nothing.
+event 596 TradeQuote main E2 { p player; view i32; offer i32; gives item; }
 
 // ---- events: raids -----------------------------------------------------------------------------------------------------
 // raid has the form of those in the field raids of a world. A player brings a raid over a village, or makes one worse.

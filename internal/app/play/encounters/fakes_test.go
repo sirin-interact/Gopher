@@ -331,6 +331,14 @@ func (r *recorder) Priming(e *entity.Entity, power *float32, fire *bool) bool {
 func (r *recorder) Setting(_ *entities.Player, e *entity.Entity, at geom.BlockPos, _ geom.Face, _ bool) bool {
 	return r.ask(e, at, "Setting")
 }
+func (r *recorder) Spitting(e, ball *entity.Entity) bool { return r.ask(e, ball, "Spitting") }
+func (r *recorder) Splitting(ball, cloud *entity.Entity, near []*entity.Entity) bool {
+	return r.ask(ball, cloud, "Splitting", len(near))
+}
+func (r *recorder) Flaming(e, cloud *entity.Entity) bool { return r.ask(e, cloud, "Flaming") }
+func (r *recorder) Constructing(e *entity.Entity, _ *tick.Level, of []geom.BlockPos) bool {
+	return r.ask(e, of, "Constructing", len(of))
+}
 func (r *recorder) Launching(e, by *entity.Entity) bool { return r.ask(e, by, "Launching") }
 func (r *recorder) Striking(e *entity.Entity, h *entities.Impact) bool {
 	return r.ask(e, h, "Striking")
@@ -386,3 +394,5 @@ func only(what ...string) func(string) bool {
 		return slices.ContainsFunc(what, func(w string) bool { return strings.HasPrefix(call, w) })
 	}
 }
+
+func anyMist(*entity.Entity) bool { return true }

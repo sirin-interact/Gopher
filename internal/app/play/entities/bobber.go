@@ -25,8 +25,9 @@ type Bobber struct {
 	splash float32     // volume of the sound when it falls into water
 	jerk   float64     // speed at which a fish pulls it down
 	drift
-	met   impact // what it ran into in this tick
-	meets bool   // met is new
+	state HookState // that others know
+	met   impact    // what it ran into in this tick
+	meets bool      // met is new
 	nibble
 	work func(*tick.Tick)
 }
@@ -205,12 +206,28 @@ func (s *Entities) tend(l *tick.Level, id entity.ID) {
 	if h.on == 0 && h.deep && s.in(r, e) {
 		s.wait(r, p, e, h)
 	}
+	if now := h.holds(); now != h.state {
+		if s.env.Listener.Bobbing(e, now); !s.in(r, e) {
+			return
+		}
+		h.state = h.holds()
+	}
 	on := int32(0)
 	if h.on != 0 {
 		on = int32(h.on) + 1
 	}
 	e.SetInt(s.Types.Slot("FishingHook", "DATA_HOOKED_ENTITY"), on)
 	e.Set(s.Types.Slot("FishingHook", "DATA_BITING"), h.phase == biting)
+}
+
+func (h *Bobber) holds() HookState {
+	switch {
+	case h.on != 0:
+		return OnSomebody
+	case h.swims:
+		return OnWater
+	}
+	return InTheAir
 }
 
 // hook lets a bobber act on what it ran into.

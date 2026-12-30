@@ -274,12 +274,15 @@ func (s *Entities) copperGolemSwaps(r *room, e *entity.Entity, m *Mob, c chests,
 // copperGolemFills puts what a copper golem holds into a chest that is empty or has such an item already.
 func (s *Entities) copperGolemFills(r *room, e *entity.Entity, m *Mob, c chests, at geom.BlockPos, slots int, earnest bool) (some bool) {
 	st := m.Gear[MainHand]
-	empty, known := true, false
-	for slot := range slots {
-		there := c.ChestSlot(r.Level, at, slot)
-		empty, known = empty && there.Count <= 0, known || there.Count > 0 && there.Item == st.Item
-	}
-	if !empty && !known {
+	belongs := s.env.Listener.Sorting(e, r.Level, at, st, func() bool {
+		empty, known := true, false
+		for slot := range slots {
+			there := c.ChestSlot(r.Level, at, slot)
+			empty, known = empty && there.Count <= 0, known || there.Count > 0 && there.Item == st.Item
+		}
+		return empty || known
+	})
+	if !belongs || !s.still(r, e, m) || m.Gear[MainHand] != st {
 		return false
 	}
 	for slot := 0; slot < slots && st.Count > 0; slot++ {

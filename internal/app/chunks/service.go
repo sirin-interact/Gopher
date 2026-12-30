@@ -29,7 +29,13 @@ type Entities interface {
 	Load(l *tick.Level, p geom.ChunkPos, saved []*nbt.Compound)
 	// Freeze returns everything that has to be saved with the chunk. The result is written in the background and must not change.
 	Freeze(l *tick.Level, p geom.ChunkPos) []*nbt.Compound
-	Unload(l *tick.Level, p geom.ChunkPos)
+	// Unload takes everything but the players out, and returns what Freeze would, as each entity was when it left.
+	Unload(l *tick.Level, p geom.ChunkPos) []*nbt.Compound
+	// Hold keeps all entities from going to another level, because the files of theirs have them already, or lets them go again.
+	Hold(l *tick.Level, on bool)
+	// Stale calls f for the chunks that have to be saved because an entity has gone from one to the other and the file of one of them says so
+	// already, and forgets them.
+	Stale(f func(level int16, p geom.ChunkPos))
 }
 
 // Listener passes events on to plugins. It is called on the tick goroutine and hears nothing of unfinished chunks.
@@ -100,6 +106,9 @@ type Service struct {
 	loading   int // chunks in state loading
 	failed    fifo[deadline]
 	unloads   fifo[spot] // asked for by plugins
+	stale     fifo[spot] // to be saved before others
+	aged      func(level int16, p geom.ChunkPos)
+	leaving   *level     // whose entities leave with their chunk at the moment
 	raw       fifo[spot] // chunks to settle
 	stalled   bool       // nobody makes or upgrades chunks at the moment
 	worked    uint64     // when the last answer came that proves the opposite
@@ -151,6 +160,7 @@ type level struct {
 	keepsTickets bool                      // there is a file, or has to be
 	resting      bool                      // nothing in it runs
 	leaving      fifo[deadline]            // chunks without tickets
+	filling      int                       // chunks whose entities are coming in at the moment
 
 	closed atomic.Bool // nothing is read or made for it any more
 	ctx    context.Context
@@ -184,6 +194,7 @@ func New(o Options) (*Service, error) {
 		failing: map[fileKey]bool{}, cancelAll: cancel, gone: &level{},
 	}
 	s.gone.closed.Store(true)
+	s.aged = s.ages
 	s.inbox.post = func() { s.post(s.receive) }
 	s.loads = newLoader(ctx, o, rules, s.inbox.addLoad)
 	s.writes = newWriter(o, s.inbox.addWrite)

@@ -6,8 +6,10 @@ import gopher.command.Conversations;
 import gopher.gen.BlockSet;
 import gopher.gen.EntityInfo;
 import gopher.gen.Flag;
+import gopher.gen.Loc;
 import gopher.gen.Num;
 import gopher.gen.PlayerInfo;
+import gopher.gen.PlayerNumbers;
 import gopher.gen.Profile;
 import gopher.gen.Proof;
 import gopher.gen.Why;
@@ -55,6 +57,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.ToDoubleFunction;
 import java.util.function.UnaryOperator;
 import net.kyori.adventure.bossbar.BossBar;
 import net.kyori.adventure.chat.ChatType;
@@ -152,6 +155,7 @@ public abstract class HostPlayer extends HostHuman implements Player {
     private volatile int packStatus = NO_PACK;
     private volatile boolean isStandIn;
     volatile Players listedBy;
+    int readIndex;
     private PlayerInfo info;
     private double[] lastNumbers;
     private PlayerProfile profile;
@@ -380,6 +384,18 @@ public abstract class HostPlayer extends HostHuman implements Player {
     }
 
     @Override
+    protected final Loc place() {
+        Players current = listedBy;
+        if (current != null && Live.onServerThread() && isInWorld()) {
+            Loc answer = current.place(this);
+            if (answer != null && answer.w() >= 0) {
+                return answer;
+            }
+        }
+        return super.place();
+    }
+
+    @Override
     public World getWorld() {
         if (Live.onServerThread() && isInWorld() && Live.players().byUuid(getUniqueId()) == this) {
             int world = Live.region().playerWorld(getEntityId());
@@ -391,6 +407,29 @@ public abstract class HostPlayer extends HostHuman implements Player {
             }
         }
         return super.getWorld();
+    }
+
+    @Override
+    public final double number(Num what) {
+        Players current = listedBy;
+        if (current == null || !Live.onServerThread() || !isInWorld()) {
+            return super.number(what);
+        }
+        return switch (what) {
+            case FLAGS -> read(current, what, row -> Integer.toUnsignedLong(row.flags()));
+            case HEALTH -> read(current, what, PlayerNumbers::health);
+            case FOOD -> read(current, what, PlayerNumbers::food);
+            case MODE -> read(current, what, PlayerNumbers::mode);
+            case HELDSLOT -> read(current, what, PlayerNumbers::held);
+            case INPUTKEYS -> read(current, what, PlayerNumbers::keys);
+            case ATTACKCOOLDOWN -> read(current, what, PlayerNumbers::cooldown);
+            default -> super.number(what);
+        };
+    }
+
+    private double read(Players current, Num what, ToDoubleFunction<PlayerNumbers> value) {
+        PlayerNumbers row = current.numbers(this);
+        return row == null ? super.number(what) : value.applyAsDouble(row);
     }
 
     @Override

@@ -119,7 +119,7 @@ func TestBlazeDislikesWetThings(t *testing.T) {
 		b.until("a snowball lands", 20, func() bool { return !alive(ball) })
 		equal(t, "health after a snowball", m.Health, was-3)
 		b.pass(hurtPause)
-		b.douse(b.rooms[0], []Splash{{Entity: e}}, b.Damage("minecraft:indirect_magic"))
+		b.douse(b.rooms[0], e, &Projectile{flight: &flight{}}, []Splash{{Entity: e}}, b.Damage("minecraft:indirect_magic"))
 		equal(t, "health after water", m.Health, was-4)
 	})
 }

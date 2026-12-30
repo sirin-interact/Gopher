@@ -125,6 +125,14 @@ func (s *settings) flag(key string, fallback bool) bool {
 	})
 }
 
+// flagElsewhere is flag for something that new files have in another place.
+func (s *settings) flagElsewhere(key string, fallback bool) bool {
+	n := len(s.known)
+	on := s.flag(key, fallback)
+	s.known = s.known[:n]
+	return on
+}
+
 // number accepts everything but moves it into the given range.
 func (s *settings) number(key string, fallback, low, high int) int {
 	return read(s, key, fallback, fallback, func(v value) (int, error) {
@@ -141,6 +149,24 @@ func (s *settings) number(key string, fallback, low, high int) int {
 
 func (s *settings) decimal(key string, fallback float64) float64 {
 	return read(s, key, fallback, fallback, value.decimal)
+}
+
+// numberOff and decimalOff read a number for which the word for a setting that is off stands for another one.
+func (s *settings) numberOff(key string, usual, off int) int {
+	return unlessOff(s, key, usual, off, value.number)
+}
+
+func (s *settings) decimalOff(key string, usual, off float64) float64 {
+	return unlessOff(s, key, usual, off, value.decimal)
+}
+
+func unlessOff[T any](s *settings, key string, usual, off T, parse func(value) (T, error)) T {
+	return read(s, key, usual, usual, func(v value) (T, error) {
+		if v.Value == disabled {
+			return off, nil
+		}
+		return parse(v)
+	})
 }
 
 // decimalOr reads a number that can be replaced by a word for the usual one.

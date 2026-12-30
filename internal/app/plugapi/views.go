@@ -91,7 +91,7 @@ func (a *API) hookView(e *entity.Entity) any {
 	}
 	return nbt.NewCompound().Put("waitLeast", h.WaitLeast).Put("waitMost", h.WaitMost).Put("lureLeast", h.LureLeast).Put("lureMost", h.LureMost).
 		Put("angleLeast", h.AngleLeast).Put("angleMost", h.AngleMost).Put("reach", h.Reach).PutBool("lure", h.Lure).PutBool("sky", h.Sky).PutBool("rain", h.Rain).
-		Put("on", on).PutBool("swims", x.Swims).PutBool("open", x.Open).Put("waiting", x.Waiting).Put("coming", x.Coming)
+		Put("on", on).Put("state", int32(x.State)).PutBool("open", x.Open).Put("waiting", x.Waiting).Put("coming", x.Coming)
 }
 
 // setHook changes what v names. waiting and coming begin that phase.
