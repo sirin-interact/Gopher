@@ -20,6 +20,7 @@ const (
 	hiveShuns  = 400 // ticks for which bees stay away from a hive that was broken in smoke
 	hiveNight  = 4   // darkness from which on bees stay inside
 	smokeRises = 5   // blocks
+	hiveBorn   = 600 // ticks for which the first bees of a nest stay inside
 )
 
 // beesIn returns the bees inside of a hive, in the form in which they are saved.
@@ -62,6 +63,21 @@ func (b *Blocks) EnterHive(l *tick.Level, at geom.BlockPos, bee *nbt.Compound, s
 	lvl.touched(at)
 	lvl.noiseAt(noise.BlockChange, at, nil, s)
 	return true
+}
+
+// inhabit puts the first two or three bees into a nest that has grown with its tree. Each has been in there for a while.
+func (l *level) inhabit(p pos) {
+	e := l.entity(p)
+	if e == nil || !l.kind(l.get(p)).is(hive) || len(beesIn(e)) > 0 {
+		return
+	}
+	bees := make([]any, 2+l.b.rand.IntN(2))
+	for i := range bees {
+		bee := nbt.NewCompound().Put("id", "minecraft:bee")
+		bees[i] = nbt.NewCompound().Put("entity_data", bee).Put("min_ticks_in_hive", int32(hiveBorn)).Put("ticks_in_hive", l.b.rand.Int32N(hiveBorn))
+	}
+	setBees(e, bees)
+	l.touched(p)
 }
 
 // letOut lets a bee leave a hive, which takes it back when it has no room at any of the places.
