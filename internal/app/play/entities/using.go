@@ -182,17 +182,28 @@ func (s *Entities) begin(p *Player, u using) bool {
 	p.using = u
 	p.SetFlag(s.known.living, usesItem, true)
 	p.SetFlag(s.known.living, otherHand, u.off)
-	s.noise(p.Entity, noise.UseStart)
+	if s.audible(u.st) {
+		s.noise(p.Entity, noise.UseStart)
+	}
 	return true
 }
 
 // StopUsing ends the use of an item without any effect.
 func (s *Entities) StopUsing(p *Player) {
 	if p.using.what != idle {
+		st := p.using.st
 		p.using = using{}
 		p.SetFlag(s.known.living, usesItem|otherHand, false)
-		s.noise(p.Entity, noise.UseFinish)
+		if s.audible(st) {
+			s.noise(p.Entity, noise.UseFinish)
+		}
 	}
+}
+
+// audible reports whether sculk hears that somebody begins or ends to use an item.
+func (s *Entities) audible(st item.Stack) bool {
+	heard, told := s.compoundPart(st, effectsPart).Bool("interact_vibrations")
+	return heard || !told
 }
 
 // Using returns the item that a player uses, for how many ticks, and how many are left. The stack is empty when it uses none.
