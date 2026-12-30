@@ -13,6 +13,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/crypt"
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/frame"
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/wire"
+	"github.com/sirin-interact/gopher/internal/platform/buf"
 )
 
 // way is what happens to the packets of a connection.
@@ -64,22 +65,24 @@ type Conn struct {
 	socket  socket
 	frames  *frame.Reader
 
-	mu        sync.Mutex // guards the rest
-	way       way
-	legacy    bool
-	threshold int // of the frames between the server and here
-	source    bytes.Reader
-	split     *frame.Reader // cuts what the server writes
-	marks     []mark        // on their way through the plugins
-	unmarked  int           // bytes for the plugins since the last mark
-	note      [markSize]byte
-	ended     error // why nothing comes from the client any more
-	admitted  []byte
-	begun     bool
-	speaks    int32
-	left      bool // the plugins know or were told that the connection is over
-	kept      bool // the plugins must not hear that now
-	leaves    bool // but have to afterwards
+	mu         sync.Mutex // guards the rest
+	way        way
+	legacy     bool
+	threshold  int  // of the frames between the server and here
+	plain      bool // client framing differs from the server
+	references bool // the host understands chunk definitions
+	grant      [12]byte
+	split      frame.Splitter // cuts what the server writes
+	marks      []mark         // on their way through the plugins
+	unmarked   int            // bytes for the plugins since the last mark
+	note       [markSize]byte
+	ended      error // why nothing comes from the client any more
+	admitted   []byte
+	begun      bool
+	speaks     int32
+	left       bool // the plugins know or were told that the connection is over
+	kept       bool // the plugins must not hear that now
+	leaves     bool // but have to afterwards
 
 	// of the link, nil before the game
 	inject func(frame []byte)
@@ -92,7 +95,6 @@ func newConn(h *Hub, id uint32, tcp Socket) *Conn {
 	c.out.init(c)
 	c.socket.c = c
 	c.frames = frame.NewReader(&c.socket, frame.MaxEarly)
-	c.split = frame.NewReader(&c.source, frame.MaxPacket)
 	return c
 }
 
@@ -102,9 +104,10 @@ func (c *Conn) start() {
 }
 
 // answer says whether plugins want to see the connection from its first packet. Only the first call counts.
-func (c *Conn) answer(interested bool) {
+func (c *Conn) answer(flags byte) {
 	c.once.Do(func() {
-		if interested {
+		c.references = flags&ring.AnswerChunks != 0
+		if flags&ring.AnswerDivert != 0 {
 			c.way = diverted
 		}
 		close(c.answered)
@@ -285,7 +288,7 @@ func (c *Conn) show(method uint16, packet []byte, counted int) bool {
 	}
 	if c.unmarked += len(packet) + packetCost; c.unmarked >= markEvery {
 		c.hub.flow.add(c, c.unmarked-counted)
-		c.mark(mark{bytesPassed, int32(c.unmarked)})
+		c.mark(mark{kind: bytesPassed, value: int32(c.unmarked)})
 		c.unmarked = 0
 	}
 	return true
@@ -338,19 +341,22 @@ func (c *Conn) Queue(frames []byte) error {
 		c.out.add(wholeFrames, frames)
 		return nil
 	}
-	c.source.Reset(frames)
-	for {
-		packet, err := c.split.Next()
-		if err == io.EOF {
-			return nil
-		}
+	defer c.split.Release()
+	return c.queuePackets(frames)
+}
+
+func (c *Conn) queuePackets(frames []byte) error {
+	for len(frames) > 0 {
+		packet, rest, err := c.split.Next(frames, c.threshold)
 		if err != nil {
 			return err
 		}
 		if !c.show(ring.PacketOut, packet, 0) {
 			c.out.add(plainPacket, packet)
 		}
+		frames = rest
 	}
+	return nil
 }
 
 // Eager reports whether frames should be queued at once, so that plugins see them before what happens next.
@@ -389,11 +395,10 @@ func (c *Conn) Compress(threshold int, plain bool) {
 		c.reading.Unlock()
 	}
 	c.mu.Lock()
-	c.threshold = threshold
-	c.split.SetCompression(threshold)
+	c.threshold, c.plain = threshold, plain
 	c.mu.Unlock()
 	if !plain {
-		c.follow(mark{setThreshold, int32(threshold)})
+		c.follow(mark{kind: setThreshold, value: int32(threshold)})
 	}
 }
 
@@ -435,8 +440,10 @@ const markSize = 5
 
 // mark is something that has to happen between two packets.
 type mark struct {
-	kind  recordKind
-	value int32
+	kind   recordKind
+	value  int32
+	ticket uint64 // until this mark the host may echo this frame
+	chunk  *buf.Frame
 }
 
 func (c *Conn) apply(m mark) {
@@ -444,6 +451,9 @@ func (c *Conn) apply(m mark) {
 	case packetPassed:
 		c.in.expect(-1)
 	case bytesPassed:
+		if m.chunk != nil {
+			c.hub.chunks.release(m.chunk, int(m.value))
+		}
 		c.hub.flow.add(c, -int(m.value))
 	case inputEnd:
 		c.in.fail(c.ended)
@@ -479,7 +489,12 @@ func (c *Conn) passed(body []byte) {
 		return
 	}
 	c.apply(c.marks[0])
-	c.marks = c.marks[1:]
+	c.marks[0] = mark{}
+	if len(c.marks) == 1 {
+		c.marks = c.marks[:0]
+	} else {
+		c.marks = c.marks[1:]
+	}
 }
 
 // Retire ends the connection for the plugins behind everything so far, and waits a little until their handlers are gone. On a real

@@ -11,7 +11,7 @@ import (
 
 const (
 	Magic   = 0x3142524548504f47 // "GOPHERB1"
-	Version = 6
+	Version = 7
 
 	OffMagic    = 0x00
 	OffVersion  = 0x08
@@ -74,6 +74,10 @@ const (
 
 	// Fragment is the most payload bytes one record carries.
 	Fragment = 16 << 10
+
+	// Chunk definitions are local to one host. The low byte of the ID selects a slot.
+	ChunkSlots   = 64
+	MaxChunkBody = 128 << 10
 )
 
 // Channel numbers.
@@ -89,10 +93,16 @@ var capacities = [Channels][2]int{{20, 20}, {20, 22}, {22, 22}} // log2 of bytes
 // Size is the number of bytes of a region.
 const Size = OffData + 1<<20 + 1<<20 + 1<<20 + 1<<22 + 1<<22 + 1<<22
 
-// Methods of the records in the packet channel. They are one-way, and their id is the number of the connection.
+// PacketAnswer flags.
+const (
+	AnswerDivert = 1 << iota
+	AnswerChunks
+)
+
+// Methods of the records in the packet channel. They are one-way, and use the connection number as ID except for PacketDefine.
 const (
 	PacketOpen    = 1 + iota // down: somebody connects, payload: his address
-	PacketAnswer             // up: u8, whether plugins want to see this connection
+	PacketAnswer             // up: u8, bit 0 diverts, bit 1 supports chunk references
 	PacketIn                 // from the client: down before the plugins, up after them
 	PacketOut                // to the client: down before the plugins, up after them
 	PacketInject             // up: from a plugin that has not seen what the server sent before, so it goes behind that
@@ -101,6 +111,9 @@ const (
 	PacketPlaying            // down: the login is over, payload: uuid of the player
 	PacketClose              // either side ends the connection. Up: the handlers of the plugins are gone
 	PacketAdmit              // up: a plugin vouches for a player, payload: his profile and address. The packet with his name comes next
+	PacketDefine             // down: ID = length << 8 | slot, payload = one unframed chunk
+	PacketChunk              // down: u32 definition ID, u64 grant, immediately followed on this connection by a mark
+	PacketEcho               // up: u64 grant, one unchanged output before the mark
 )
 
 var errAlign = errors.New("ring: memory is not aligned")

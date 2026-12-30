@@ -49,6 +49,7 @@ final class PlayerConnection implements PlayerChannel.Wire {
 
     private Protocols.Phase inbound;
     private Protocols.Phase outbound;
+    private ChunkDictionary.Offer offered;
     private boolean diverted;
     /** Packets of the core come through here. Until then it has some that those of plugins must not overtake. */
     private boolean passing;
@@ -97,7 +98,8 @@ final class PlayerConnection implements PlayerChannel.Wire {
         answered = true;
         diverted = everybody || isTouched();
         passing = diverted;
-        connections.send(Layout.PACKET_ANSWER, id, new byte[] {(byte) (diverted ? 1 : 0)});
+        int flags = Layout.ANSWER_CHUNKS | (diverted ? Layout.ANSWER_DIVERT : 0);
+        connections.send(Layout.PACKET_ANSWER, id, new byte[] {(byte) flags});
     }
 
     /** From now on the packets of the client pass here. */
@@ -153,7 +155,7 @@ final class PlayerConnection implements PlayerChannel.Wire {
     }
 
     /** Only plugins at the end of the pipeline get the packet as an object, because reading it takes time. */
-    void serverPacket(ByteBuf packet) {
+    void serverPacket(ByteBuf packet, ChunkDictionary.Offer offer) {
         if (!passing) {
             channel.flush();
             passing = true;
@@ -162,6 +164,7 @@ final class PlayerConnection implements PlayerChannel.Wire {
             packet.release();
             return;
         }
+        offered = offer;
         if (!inBundle) {
             asObjects = wantsObjects || isProxied();
         }
@@ -334,7 +337,11 @@ final class PlayerConnection implements PlayerChannel.Wire {
         int method = passing ? Layout.PACKET_OUT : Layout.PACKET_INJECT;
         injected = passing ? injected : System.nanoTime();
         if (line.isEmpty()) {
-            connections.send(method, id, packet);
+            if (method == Layout.PACKET_OUT && offered != null && offered.matches(packet)) {
+                connections.send(Layout.PACKET_ECHO, id, offered.echo());
+            } else {
+                connections.send(method, id, packet);
+            }
             return;
         }
         packet.retain();
@@ -361,7 +368,13 @@ final class PlayerConnection implements PlayerChannel.Wire {
 
     /** Tells the core that everything before it has passed. */
     void mark(ByteBuf body) {
-        channel.flush();
+        try {
+            channel.flush();
+        } finally {
+            // A plugin may send a retained packet after this point. It then
+            // takes the ordinary path, even if the definition still exists.
+            offered = null;
+        }
         byte[] mark = ByteBufUtil.getBytes(body);
         line.add(() -> connections.send(Layout.PACKET_MARK, id, mark));
     }
@@ -372,6 +385,7 @@ final class PlayerConnection implements PlayerChannel.Wire {
 
     @Override
     public void closed() {
+        offered = null;
         line.release();
         connections.forget(this);
         if (!channel.isRegistered()) {

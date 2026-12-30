@@ -34,6 +34,7 @@ type Hub struct {
 	lastID atomic.Uint32
 	send   atomic.Pointer[sender] // nil while no plugin is interested
 	flow   flow
+	chunks chunkCache
 
 	mu    sync.Mutex
 	conns map[uint32]*Conn
@@ -62,7 +63,7 @@ func (h *Hub) Accept(ctx context.Context, tcp Socket, remote netip.AddrPort) (*C
 	h.mu.Unlock()
 	(*send)(ring.PacketOpen, c.id, []byte(remote.String()))
 	if h.send.Load() != send {
-		c.answer(false) // the host may have gone before it knew of the connection
+		c.answer(0) // the host may have gone before it knew of the connection
 	}
 	ctx, cancel := context.WithTimeout(ctx, answerLimit)
 	defer cancel()
@@ -103,6 +104,7 @@ func (h *Hub) Attach(send func(method uint16, connection uint32, body []byte) bo
 // Detach lets the packets of everybody pass directly, so that players can still be told why they have to leave.
 func (h *Hub) Detach() {
 	h.send.Store(nil)
+	h.chunks.clear()
 	h.mu.Lock()
 	all := make([]*Conn, 0, len(h.conns))
 	for _, c := range h.conns {
@@ -110,7 +112,7 @@ func (h *Hub) Detach() {
 	}
 	h.mu.Unlock()
 	for _, c := range all {
-		c.answer(false)
+		c.answer(0)
 		c.straighten()
 		c.settle()
 	}
@@ -127,7 +129,9 @@ func (h *Hub) Receive(method uint16, connection uint32, body []byte) error {
 		if len(body) != 1 {
 			return fmt.Errorf("answer of %d bytes", len(body))
 		}
-		c.answer(body[0] != 0)
+		c.answer(body[0])
+	case ring.PacketEcho:
+		return c.echo(body)
 	case ring.PacketDivert:
 		c.divert()
 	case ring.PacketIn:

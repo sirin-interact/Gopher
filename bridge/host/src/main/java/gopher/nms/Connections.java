@@ -24,6 +24,8 @@ import java.net.InetSocketAddress;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -46,6 +48,8 @@ public final class Connections implements PacketLoop.Sorter {
     private final Hollow hollow;
     private final Logger logger;
     private final Map<Integer, PlayerConnection> open = new ConcurrentHashMap<>();
+    private final Map<Object, PlayerConnection> official = Collections.synchronizedMap(new IdentityHashMap<>());
+    private final ChunkDictionary chunks = new ChunkDictionary();
     private final Map<UUID, PlayerConnection> players = new ConcurrentHashMap<>();
     /** Those of players who have joined, until their thread knows it as well. */
     private final Map<UUID, PlayerConnection> arriving = new ConcurrentHashMap<>();
@@ -152,6 +156,26 @@ public final class Connections implements PacketLoop.Sorter {
 
     @Override
     public void record(int method, int connection, ByteBuffer body, boolean more) {
+        if (pieces != null && (method == Layout.PACKET_DEFINE || method == Layout.PACKET_CHUNK)) {
+            throw new IllegalStateException("chunk interrupted a packet");
+        }
+        if (method == Layout.PACKET_DEFINE) {
+            chunks.define(connection, body, more);
+            return;
+        }
+        if (method == Layout.PACKET_CHUNK) {
+            if (more) {
+                throw new IllegalStateException("fragmented chunk reference");
+            }
+            ChunkDictionary.Offer offer = chunks.resolve(body);
+            PlayerConnection target = open.get(connection);
+            PacketWorker worker = target == null ? null : target.worker();
+            if (worker != null) {
+                worker.take(() -> write(target, offer.copy(ByteBufAllocator.DEFAULT), offer));
+                busy.add(worker);
+            }
+            return;
+        }
         if (pieces == null) {
             pieces = ByteBufAllocator.DEFAULT.heapBuffer(body.remaining());
         }
@@ -206,15 +230,7 @@ public final class Connections implements PacketLoop.Sorter {
     private void handle(int method, PlayerConnection target, ByteBuf whole) {
         switch (method) {
             case Layout.PACKET_IN -> target.clientPacket(whole);
-            case Layout.PACKET_OUT -> {
-                sending.set(target);
-                try {
-                    target.serverPacket(whole);
-                } finally {
-                    sending.set(null);
-                }
-                unflushed.get().add(target);
-            }
+            case Layout.PACKET_OUT -> write(target, whole, null);
             default -> {
                 try {
                     control(method, target, whole);
@@ -223,6 +239,16 @@ public final class Connections implements PacketLoop.Sorter {
                 }
             }
         }
+    }
+
+    private void write(PlayerConnection target, ByteBuf packet, ChunkDictionary.Offer offer) {
+        sending.set(target);
+        try {
+            target.serverPacket(packet, offer);
+        } finally {
+            sending.set(null);
+        }
+        unflushed.get().add(target);
     }
 
     private void flush() {
@@ -272,6 +298,7 @@ public final class Connections implements PacketLoop.Sorter {
         PlayerConnection connection = new PlayerConnection(this, id,
                 new InetSocketAddress(host, Integer.parseInt(address.substring(colon + 1))));
         open.put(id, connection);
+        official.put(connection.connection, connection);
         waiting.put(connection.channel, connection);
         try {
             gate().accept(connection.channel);
@@ -304,7 +331,7 @@ public final class Connections implements PacketLoop.Sorter {
         }
     }
 
-    private void send(int method, int connection, ByteBuffer body) {
+    void send(int method, int connection, ByteBuffer body) {
         try {
             port.send(method, connection, body);
         } catch (IOException e) {
@@ -314,7 +341,8 @@ public final class Connections implements PacketLoop.Sorter {
 
     /** Plugins may still ask for the connection while they hear that its player has left. */
     void forget(PlayerConnection connection) {
-        open.remove(connection.id);
+        open.remove(connection.id, connection);
+        official.remove(connection.connection, connection);
         waiting.remove(connection.channel);
         if (connection.player() != null && Live.players().byUuid(connection.player()) == null) {
             players.remove(connection.player(), connection);
@@ -352,12 +380,7 @@ public final class Connections implements PacketLoop.Sorter {
     }
 
     private PlayerConnection find(Object connection) {
-        for (PlayerConnection candidate : open.values()) {
-            if (candidate.connection == connection) {
-                return candidate;
-            }
-        }
-        return null;
+        return official.get(connection);
     }
 
     void watch(UUID player) {

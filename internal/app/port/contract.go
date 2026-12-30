@@ -59,6 +59,12 @@ type Steady interface {
 	Keep() (release func(), gone <-chan struct{})
 }
 
+// ChunkLink can also take one shared PLAY chunk with the exact unframed
+// packet that produced it (nil on a cache hit). Both are borrowed for the call.
+type ChunkLink interface {
+	QueueChunk(f *buf.Frame, raw []byte)
+}
+
 type Network interface {
 	// Flush sends everything queued on the links with one write each. Encryption happens here, eight links at a time.
 	Flush(worker int, links []Link)

@@ -71,7 +71,7 @@ func (r *Reader) Next() ([]byte, error) {
 	if r.threshold < 0 {
 		return b, nil
 	}
-	return r.inflate(b)
+	return r.inflate(b, nil)
 }
 
 func (r *Reader) length() (int, error) {
@@ -144,7 +144,7 @@ type inflater struct {
 
 var inflaters = sync.Pool{New: func() any { return new(inflater) }}
 
-func (r *Reader) inflate(b []byte) ([]byte, error) {
+func (r *Reader) inflate(b []byte, split *Splitter) ([]byte, error) {
 	head := wire.NewReader(b)
 	size := int(head.VarInt())
 	if head.Err() != nil {
@@ -161,7 +161,10 @@ func (r *Reader) inflate(b []byte) ([]byte, error) {
 		return nil, ErrCompression
 	}
 	in := inflaters.Get().(*inflater)
-	defer inflaters.Put(in)
+	defer func() {
+		in.src.Reset(nil) // a splitter may borrow a large batch
+		inflaters.Put(in)
+	}()
 	in.src.Reset(body)
 	if in.z == nil {
 		z, err := zlib.NewReader(&in.src)
@@ -173,7 +176,11 @@ func (r *Reader) inflate(b []byte) ([]byte, error) {
 		return nil, ErrCompression
 	}
 	if cap(r.plain) < size {
-		r.plain = make([]byte, max(size, 512))
+		if split != nil && size > baseBuffer {
+			r.plain = split.borrow(size)
+		} else {
+			r.plain = make([]byte, max(size, 512))
+		}
 	}
 	r.plain = r.plain[:size]
 	if _, err := io.ReadFull(in.z, r.plain); err != nil {

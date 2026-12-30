@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/platform/buf"
 )
@@ -110,6 +111,15 @@ func (v *Viewer) queueOwn(b []byte) {
 func (v *Viewer) Queue(f *buf.Frame) {
 	v.catchUp()
 	v.link.Queue(f)
+}
+
+func (v *Viewer) queueChunk(f *buf.Frame, raw []byte) {
+	v.catchUp()
+	if l, ok := v.link.(port.ChunkLink); ok {
+		l.QueueChunk(f, raw)
+	} else {
+		v.link.Queue(f)
+	}
 }
 
 // SetAccepts makes the client get words instead of the chat messages that accepts refuses. One goroutine at a time calls it, but not

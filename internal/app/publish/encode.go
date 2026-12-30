@@ -23,15 +23,16 @@ type worker struct {
 
 	hiding *hiding
 
-	packet  []byte
-	out     []byte // for the viewer at hand
-	removed []int32
-	fresh   []*cell
-	links   []port.Link
-	made    []*tracked // got a spawn frame in this tick
-	cached  []*cell    // got a chunk frame that was not listed yet
-	bytes   int64      // of new chunk frames
-	encoded int        // chunks in this tick
+	packet    []byte
+	chunkBody []byte // kept separate while batch start is encoded
+	out       []byte // for the viewer at hand
+	removed   []int32
+	fresh     []*cell
+	links     []port.Link
+	made      []*tracked // got a spawn frame in this tick
+	cached    []*cell    // got a chunk frame that was not listed yet
+	bytes     int64      // of new chunk frames
+	encoded   int        // chunks in this tick
 
 	riders []int32
 	fields []out.Field
@@ -340,18 +341,25 @@ const sectionsPerEncode = 4
 
 // chunk returns the frame of a chunk, or nil when it has to wait: it is not ready, another worker is busy with it, or the tick has no time left.
 func (w *worker) chunk(l *level, c *cell) *buf.Frame {
+	f, _ := w.chunkWithBody(l, c)
+	return f
+}
+
+// chunkWithBody also lends the original bytes until the next chunk on
+// this worker. On a cache hit only the frame is available.
+func (w *worker) chunkWithBody(l *level, c *cell) (*buf.Frame, []byte) {
 	col := l.Blocks.Column(c.pos)
 	if col == nil || col.Status != world.Full || col.NeedsLight() || !c.chunk.mu.TryLock() {
-		return nil
+		return nil, nil
 	}
 	defer c.chunk.mu.Unlock()
 	k := &c.chunk
 	if k.rev == col.Rev && !k.old && (k.frame != nil || k.failed) {
 		k.used = w.p.now
-		return k.frame
+		return k.frame, nil
 	}
 	if w.encoded >= maxEncodes {
-		return nil
+		return nil, nil
 	}
 	w.encoded++
 	if k.frame != nil {
@@ -361,20 +369,20 @@ func (w *worker) chunk(l *level, c *cell) *buf.Frame {
 	k.old = false
 	var f *buf.Frame
 	var err error
-	if w.packet, err = w.appendChunk(w.packet[:0], l, c, col); err == nil {
-		f, err = w.p.framer.Shared(w.index, w.packet)
+	if w.chunkBody, err = w.appendChunk(w.chunkBody[:0], l, c, col); err == nil {
+		f, err = w.p.framer.Shared(w.index, w.chunkBody)
 	}
 	k.frame, k.failed, k.rev, k.used = f, err != nil && !errors.Is(err, world.ErrFull), col.Rev, w.p.now
 	if err != nil {
 		w.p.report(fmt.Errorf("chunk %d,%d: %w", c.pos.X, c.pos.Z, err))
-		return nil
+		return nil, nil
 	}
 	w.bytes += int64(cap(f.B))
 	if !k.kept {
 		k.kept = true
 		w.cached = append(w.cached, c)
 	}
-	return f
+	return f, w.chunkBody
 }
 
 // appendChunk writes a chunk as clients may see it.

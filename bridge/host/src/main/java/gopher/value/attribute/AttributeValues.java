@@ -34,24 +34,28 @@ public final class AttributeValues {
     }
 
     /** The table is long, and plugins ask for thirty attributes of every mob. */
-    private record Bases(Values of, Map<String, Map<String, Double>> byEntity) {}
+    private record Bases(Values of, Map<NamespacedKey, Map<NamespacedKey, Double>> byEntity) {}
 
-    private static Map<String, Double> bases(NamespacedKey entity) {
+    private static Map<NamespacedKey, Double> bases(NamespacedKey entity) {
         Values now = Values.current();
         Bases bases = known;
         if (bases == null || bases.of != now) {
             bases = new Bases(now, read(now));
             known = bases;
         }
-        return bases.byEntity.getOrDefault(entity.toString(), Map.of());
+        return bases.byEntity.getOrDefault(entity, Map.of());
     }
 
-    private static Map<String, Map<String, Double>> read(Values from) {
-        Map<String, Map<String, Double>> bases = new HashMap<>();
+    private static List<NamespacedKey> keys(Values from, String registry) {
+        return from.shapes().vocabulary().names(registry).stream().map(NamespacedKey::fromString).toList();
+    }
+
+    private static Map<NamespacedKey, Map<NamespacedKey, Double>> read(Values from) {
+        Map<NamespacedKey, Map<NamespacedKey, Double>> bases = new HashMap<>();
         PackTables.Table table = from.host().pack().tables().table("entity_attribute");
         if (table.rows() > 0) {
-            List<String> kinds = from.shapes().vocabulary().names("entity_type");
-            List<String> names = from.shapes().vocabulary().names("attribute");
+            List<NamespacedKey> kinds = keys(from, "entity_type");
+            List<NamespacedKey> names = keys(from, "attribute");
             int[] entities = table.ints("entity_type");
             int[] attributes = table.ints("attribute");
             double[] values = table.doubles("base");
@@ -65,7 +69,7 @@ public final class AttributeValues {
 
     /** What an attribute of an entity type begins with, null for none. */
     public static Double usual(NamespacedKey entity, Attribute attribute) {
-        return bases(entity).get(attribute.getKey().toString());
+        return bases(entity).get(attribute.getKey());
     }
 
     public static boolean hasDefaults(NamespacedKey entity) {
@@ -82,8 +86,8 @@ public final class AttributeValues {
         private Defaults() {}
 
         public static AttributeInstance getAttribute(Object self, Attribute attribute) {
-            Map<String, Double> bases = HostObject.stateOf(self);
-            Double base = bases.get(attribute.getKey().toString());
+            Map<NamespacedKey, Double> bases = HostObject.stateOf(self);
+            Double base = bases.get(attribute.getKey());
             return base == null ? null : of(Elements.require(Attribute.class, attribute.getKey().toString()), base,
                     instance -> {
                         throw new UnsupportedOperationException("the attributes of an entity type cannot be changed");
