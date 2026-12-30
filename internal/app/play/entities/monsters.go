@@ -260,8 +260,8 @@ func hops(t *thought) {
 		t.lookAtEntity(o, headTurn)
 	default:
 		if x.turning--; x.turning <= 0 {
-			heading := float32(m.dice.below(360))
-			if x.turning = 40 + m.dice.below(60); asks {
+			x.turning = 40 + m.dice.below(60)
+			if heading := float32(m.dice.below(360)); asks {
 				t.plan(deed{do: slimeTurns, n: heading})
 			} else {
 				x.heading = heading
