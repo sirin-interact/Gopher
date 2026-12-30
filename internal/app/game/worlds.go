@@ -11,6 +11,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/chunks"
 	"github.com/sirin-interact/gopher/internal/app/plugapi"
 	"github.com/sirin-interact/gopher/internal/app/port"
+	"github.com/sirin-interact/gopher/internal/app/session"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
@@ -220,6 +221,9 @@ func (g *Game) clearWorlds(t *tick.Tick) {
 		if place == nil || !place.closed || t.Number < place.gone {
 			continue
 		}
+		if place.level != nil {
+			g.rescue(place.level)
+		}
 		if g.lands[i] = nil; place.level == nil {
 			continue
 		}
@@ -229,6 +233,20 @@ func (g *Game) clearWorlds(t *tick.Tick) {
 		g.blocks.RemoveLevel(place.level)
 		g.entities.RemoveLevel(place.level)
 		g.chunks.Forget(place.level)
+	}
+}
+
+// rescue takes players out of a closed world who were on their way there when a plugin closed it.
+func (g *Game) rescue(l *tick.Level) {
+	for _, p := range slices.Clone(g.people) {
+		if p.session == nil || p.session.Gone() || p.session.Level() != l {
+			continue
+		}
+		at := g.start()
+		to := session.Place{Level: at.Level, Pos: at.Pos, Rot: at.Rot}
+		if !p.session.Teleport(to, "PLUGIN") && !p.session.Gone() {
+			p.session.Respawn(to, session.KeepAttributes|session.KeepMetadata)
+		}
 	}
 }
 

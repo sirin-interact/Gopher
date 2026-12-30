@@ -34,6 +34,15 @@ func (a *API) level(w int32) (*tick.Level, error) {
 	return levels[w], nil
 }
 
+// open reports whether nobody has closed a level.
+func (a *API) open(l *tick.Level) bool {
+	if l == nil {
+		return false
+	}
+	now, err := a.level(int32(l.Index))
+	return err == nil && now == l
+}
+
 func (a *API) entity(id int32) (*entity.Entity, error) {
 	if e := a.find(entity.ID(id)); e != nil {
 		return e, nil
