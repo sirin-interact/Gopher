@@ -72,7 +72,6 @@ type Player struct {
 	pace      geom.Vec3        // in the last tick
 	stride    float64          // to the side, as its client said last, 0 after a tick without word
 	strode    bool             // in this tick
-	stands    bool             // out, by what it wears
 	touched   touched          // by its spear
 	cushion   *float64         // height from which on a fall counts, after a push by its own wind charge
 	Blown     *Blown           // the last explosion that a fall can follow
@@ -303,9 +302,7 @@ func (p *Player) wear(s *Entities) {
 		return
 	}
 	p.worn = now
-	s.dress(p.Entity, &p.Living, p.equipment)
-	p.stands = s.standsOut(&p.Living)
-	if p.Gear[MainHand].Item != p.wielded {
+	if s.dress(p.Entity, &p.Living, p.equipment); p.Gear[MainHand].Item != p.wielded {
 		p.wielded, p.swung = p.Gear[MainHand].Item, 1 // the present tick counts
 	}
 }
