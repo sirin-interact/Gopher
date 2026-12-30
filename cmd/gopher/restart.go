@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 
 	"github.com/sirin-interact/gopher/internal/app/server"
 	"github.com/sirin-interact/gopher/internal/platform/log"
@@ -27,17 +28,58 @@ func (s *site) restart() {
 // comeBack runs the script after a restart, and after the end of a server that had begun and then crashed or hung.
 func (s *site) comeBack(code int) {
 	how, asked := s.returning.Load(), s.returns.Load() && !s.ends.Load()
-	about, err := os.Stat(how.script)
-	switch found := err == nil && !about.IsDir(); {
-	case asked && !found:
-		s.again.Store(true)
+	if !asked && (code != server.ExitCrashed || !s.running.Load() || !how.onCrash) {
 		return
-	case !asked && (!found || code != server.ExitCrashed || !s.running.Load() || !how.onCrash):
+	}
+	about, err := os.Stat(how.script)
+	found := err == nil && !about.IsDir()
+	if found {
+		if reason := unfit(how.script); reason != "" {
+			s.log.Infof("%s does not bring the server back, because %s", how.script, reason)
+			found = false
+		}
+	}
+	if !found {
+		s.again.Store(asked)
 		return
 	}
 	if s.left.CompareAndSwap(false, true) {
 		runScript(how.script, s.log)
 	}
+}
+
+// unfit tells why a script would not bring this server back.
+func unfit(script string) string {
+	if proc.TakesAllAlong() {
+		return "it would end together with this service or container"
+	}
+	if f, err := os.Open(script); err == nil {
+		defer f.Close()
+		text, _ := io.ReadAll(io.LimitReader(f, longestScript))
+		if startsAnother(string(text), filepath.Base(program)) {
+			return "it starts another server"
+		}
+	}
+	return ""
+}
+
+const longestScript = 1 << 20
+
+// startsAnother recognises the script of the server that was here before: it starts a jar and says nothing about this program.
+func startsAnother(script, own string) bool {
+	jar := false
+	own = strings.TrimSuffix(strings.ToLower(own), ".exe")
+	for line := range strings.Lines(strings.ToLower(script)) {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "#") || strings.HasPrefix(line, "::") || strings.HasPrefix(line, "rem ") {
+			continue
+		}
+		if strings.Contains(line, own) || strings.Contains(line, "gopher") {
+			return false
+		}
+		jar = jar || strings.Contains(line, ".jar")
+	}
+	return jar
 }
 
 // runScript leaves the script behind when this process ends.
