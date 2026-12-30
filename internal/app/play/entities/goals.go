@@ -218,15 +218,28 @@ const mostFailed = 4
 
 // closest finds the nearest being around that fits.
 func (t *thought) closest(side, up float64, fits func(*entity.Entity, *Mob) bool) (best *entity.Entity) {
+	t.w.room.ents.Around(entity.Grow(t.e.Body.Box(), side, up, side), t.closer(&best, fits))
+	return best
+}
+
+// closestOf is closest for beings of some types.
+func (t *thought) closestOf(kinds []registry.ID, side, up float64, fits func(*entity.Entity, *Mob) bool) (best *entity.Entity) {
+	if t.w.room.has(kinds) {
+		set := entity.KindsOf(kinds)
+		t.w.room.ents.AroundOf(&set, entity.Grow(t.e.Body.Box(), side, up, side), t.closer(&best, fits))
+	}
+	return best
+}
+
+func (t *thought) closer(best **entity.Entity, fits func(*entity.Entity, *Mob) bool) func(*entity.Entity) bool {
 	most := math.Inf(1)
-	t.w.room.ents.Around(entity.Grow(t.e.Body.Box(), side, up, side), func(o *entity.Entity) bool {
+	return func(o *entity.Entity) bool {
 		d := between(o.Body.Pos, t.e.Body.Pos)
 		if m, ok := o.Logic.(*Mob); ok && d < most && o != t.e && !m.Dead() && fits(o, m) {
-			best, most = o, d
+			*best, most = o, d
 		}
 		return true
-	})
-	return best
+	}
 }
 
 // ready reports whether a being looks for a partner.
