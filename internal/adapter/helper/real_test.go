@@ -527,8 +527,7 @@ func TestSavedChunksLeaveOurFiles(t *testing.T) {
 		must(t, saved.Save(t.Context(), images))
 		h = e.helper(t, func(o *Options) { o.Dir = own })
 		e.open(t, h, dir)
-		_, err := h.Origin(t.Context(), dimension(t, e.data, "minecraft:overworld"))
-		must(t, err)
+		e.generate(t, h, d, []geom.ChunkPos{{X: 100}}, 1, func(c *world.Column, _ []*nbt.Compound) { c.Release() }) // or it would end at once
 		must(t, h.Close())
 		if kept := keptIn(t, own); kept[geom.ChunkPos{X: 1, Z: 1}] || !kept[geom.ChunkPos{X: 3, Z: 1}] {
 			t.Errorf("%d chunks are left, but not those that are needed", len(kept))
