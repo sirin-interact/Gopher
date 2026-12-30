@@ -102,6 +102,34 @@ func (s *Entities) Describe(e *entity.Entity) *nbt.Compound {
 	return c
 }
 
+// restore gives a being that is no mob the state that a file describes. Its gear comes later, for that shows.
+func (s *Entities) restore(e *entity.Entity, l *Living, c *nbt.Compound) {
+	l.Attributes.load(first(c.List("attributes")))
+	s.loadEffects(e, l, c)
+	l.Invulnerable, _ = c.Bool("Invulnerable")
+	l.Air, l.Fire = number(c, "Air", fullAir), number(c, "Fire", 0)
+	l.Fallen = decimal(c, "fall_distance", 0)
+	s.SetHealth(e, float32(decimal(c, "Health", l.Value(s.known.maxHealth))))
+	s.SetAbsorption(e, float32(decimal(c, "AbsorptionAmount", 0)))
+}
+
+// keep writes what restore reads, and the gear.
+func (l *Living) keep(s *Entities, c *nbt.Compound) {
+	c.Put("Health", l.Health)
+	note(c, "AbsorptionAmount", l.Absorption, l.Absorption == 0)
+	note(c, "Air", short(l.Air), l.Air == fullAir)
+	note(c, "Fire", short(l.Fire), l.Fire == 0)
+	note(c, "fall_distance", l.Fallen, l.Fallen == 0)
+	note(c, "Invulnerable", switched(l.Invulnerable), !l.Invulnerable)
+	if list := l.Attributes.save(); list.Len() > 0 {
+		c.Put("attributes", list)
+	} else {
+		note(c, "attributes", list, true)
+	}
+	l.saveGear(s, c)
+	s.saveEffects(l, c)
+}
+
 const redFor = 10 // ticks after a hit
 
 // hurtTime is how long a being still looks hurt.

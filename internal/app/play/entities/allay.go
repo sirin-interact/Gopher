@@ -365,7 +365,7 @@ func emptyHand(bag Hold) (st item.Stack) {
 
 func (t *thought) allayFits(o *entity.Entity) bool {
 	it, ok := o.Logic.(*Item)
-	return ok && it.Delay == 0 && t.w.s.allayLikes(t.m, it.Stack) && t.w.s.allayRoom(t.opened(), it.Stack) > 0
+	return ok && it.forBeings() && t.w.s.allayLikes(t.m, it.Stack) && t.w.s.allayRoom(t.opened(), it.Stack) > 0
 }
 
 func allayFetches(rank int8, pace float64) goal {

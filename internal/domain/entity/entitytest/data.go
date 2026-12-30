@@ -467,7 +467,7 @@ var (
 	ornaments   = []object{
 		{"item_frame", "ItemFrame HangingEntity BlockAttachedEntity", 0.5, 0, frameFields}, {"glow_item_frame", "GlowItemFrame ItemFrame HangingEntity BlockAttachedEntity", 0.5, 0, frameFields},
 		{"painting", "Painting HangingEntity BlockAttachedEntity", 0.5, 0, []registry.MetaField{field("HangingEntity", "DATA_DIRECTION"), field("Painting", "DATA_PAINTING_VARIANT_ID")}},
-		{"leash_knot", "LeashFenceKnotEntity BlockAttachedEntity", 0.375, 0.0625, nil},
+		{"leash_knot", "LeashFenceKnotEntity BlockAttachedEntity", 0.375, 0.0625, nil}, {"ominous_item_spawner", "OminousItemSpawner", 0.25, 0.2125, []registry.MetaField{field("OminousItemSpawner", "DATA_ITEM")}},
 	}
 	missiles = []object{
 		{"arrow", "Arrow AbstractArrow", 0.5, 0.13, arrowFields}, {"spectral_arrow", "SpectralArrow AbstractArrow", 0.5, 0.13, arrowFields},

@@ -221,8 +221,8 @@ func (s *Entities) tellBumps(l *tick.Level, e *entity.Entity, h *Hull) {
 		if !alive(e) || !alive(o) {
 			continue
 		}
-		m, isMob := o.Logic.(*Mob)
-		mounts := isMob && x.takes && o.Vehicle == 0 && len(o.Riders) == 0 && o.Body.Size.Width < e.Body.Size.Width && s.seats(e, o, m)
+		m := bodyOf(o)
+		mounts := m != nil && x.takes && o.Vehicle == 0 && len(o.Riders) == 0 && o.Body.Size.Width < e.Body.Size.Width && s.seats(e, o, m)
 		takes, pushes := mounts, !mounts
 		s.env.Listener.Meeting(e, o, &takes, &pushes)
 		switch {

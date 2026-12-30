@@ -193,18 +193,19 @@ type Entities struct {
 	traps     []trap
 	hangings  hangings
 	stands    stands
-	workers   []worker
-	scout     worker // of the tick goroutine
-	turns     int32  // of the beings that look for a way
-	clock     uint64 // ticks since the start
-	rand      *rand.Rand
-	striking  bool             // a player hits somebody right now
-	struck    []*entity.Entity // players who were pushed by it and hear of it at the end
-	last      entity.ID
-	withheld  *[]*entity.Entity // where Pop puts items while somebody collects them
-	turn      []*Player         // buffer
-	quiet     []bool            // by turn, the players that a worker has dealt with
-	near      []*entity.Entity  // buffer
+	mannequins
+	workers  []worker
+	scout    worker // of the tick goroutine
+	turns    int32  // of the beings that look for a way
+	clock    uint64 // ticks since the start
+	rand     *rand.Rand
+	striking bool             // a player hits somebody right now
+	struck   []*entity.Entity // players who were pushed by it and hear of it at the end
+	last     entity.ID
+	withheld *[]*entity.Entity // where Pop puts items while somebody collects them
+	turn     []*Player         // buffer
+	quiet    []bool            // by turn, the players that a worker has dealt with
+	near     []*entity.Entity  // buffer
 }
 
 // room is one level with what it takes to move things in it.
@@ -278,6 +279,7 @@ func New(env Env) (*Entities, error) {
 	s.readLooks()
 	s.readHangings()
 	s.readStands()
+	s.readMannequins()
 	s.readTracks()
 	s.readJobs()
 	s.readBuckets()

@@ -100,19 +100,13 @@ func (s *Entities) shape(e *entity.Entity, x *Stand) {
 func (s *Entities) loadStand(e *entity.Entity, c *nbt.Compound) {
 	x := &Stand{Living: newLiving(s.data, e.Type)}
 	e.Logic = x
-	x.Attributes.load(first(c.List("attributes")))
-	s.loadEffects(e, &x.Living, c)
-	x.Invulnerable, _ = c.Bool("Invulnerable")
-	x.Air, x.Fire = number(c, "Air", fullAir), number(c, "Fire", 0)
-	x.Fallen = decimal(c, "fall_distance", 0)
+	s.restore(e, &x.Living, c)
 	if may, said := c.Bool("Paper.CanMove"); said {
 		x.fixed = !may
 	}
 	if may, said := c.Bool("Paper.CanTickOverride"); said {
 		x.idle, x.lively = !may, may
 	}
-	s.SetHealth(e, float32(decimal(c, "Health", x.Value(s.known.maxHealth))))
-	s.SetAbsorption(e, float32(decimal(c, "AbsorptionAmount", 0)))
 	s.dressUp(e)
 	gear := s.savedGear(c)
 	s.dress(e, &x.Living, func(slot uint8) item.Stack { return gear[slot] })
@@ -120,19 +114,7 @@ func (s *Entities) loadStand(e *entity.Entity, c *nbt.Compound) {
 }
 
 func (x *Stand) save(s *Entities, e *entity.Entity, c *nbt.Compound) {
-	c.Put("Health", x.Health)
-	note(c, "AbsorptionAmount", x.Absorption, x.Absorption == 0)
-	note(c, "Air", short(x.Air), x.Air == fullAir)
-	note(c, "Fire", short(x.Fire), x.Fire == 0)
-	note(c, "fall_distance", x.Fallen, x.Fallen == 0)
-	note(c, "Invulnerable", switched(x.Invulnerable), !x.Invulnerable)
-	if list := x.Attributes.save(); list.Len() > 0 {
-		c.Put("attributes", list)
-	} else {
-		note(c, "attributes", list, true)
-	}
-	x.saveGear(s, c)
-	s.saveEffects(&x.Living, c)
+	x.keep(s, c)
 	for _, shape := range standShapes {
 		on := s.like(e, shape.bit)
 		note(c, shape.name, switched(on), !on)

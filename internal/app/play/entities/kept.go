@@ -133,7 +133,7 @@ func (s *Entities) Rewrite(e *entity.Entity, c *nbt.Compound) error {
 	if fresh.Type != e.Type {
 		return fmt.Errorf("%s cannot turn into %s", s.Types.Info(e.Type).Key, s.Types.Info(fresh.Type).Key)
 	}
-	_, mob := fresh.Logic.(*Mob)
+	mob := bodyOf(fresh) != nil
 	for i, v := range fresh.Meta {
 		if v == nil && (e.Meta[i] == nil || mob && s.unsaid[e.Type][i]) {
 			continue
@@ -199,6 +199,9 @@ func (s *Entities) Rewrite(e *entity.Entity, c *nbt.Compound) error {
 		}
 	}
 	edit(e, func(b *entity.Body) {
+		if _, ok := e.Logic.(*Mannequin); ok {
+			b.Pose = fresh.Body.Pose
+		}
 		if b.Size = fresh.Body.Size; fresh.Body.Hold != nil {
 			b.Pos, b.Rot, b.HeadYaw, b.Hold = fresh.Body.Pos, fresh.Body.Rot, fresh.Body.HeadYaw, fresh.Body.Hold
 		}

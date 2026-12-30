@@ -44,10 +44,9 @@ type level struct {
 	own       []Port  // buffers of the hopper at work
 	beside    []Port
 	lying     []being
-	tried     bool // the hopper at work had something to move
-	idle      bool // it had not, and nothing will change that by itself
-	visitor   bool // somebody is where a sleeping hopper looks
-	omens     []omen
+	tried     bool             // the hopper at work had something to move
+	idle      bool             // it had not, and nothing will change that by itself
+	visitor   bool             // somebody is where a sleeping hopper looks
 	lids      map[pos]int      // how many players look into the ender chests
 	conduits  map[pos]*conduit // that have been awake
 	rung      map[pos]int64    // when bells rang

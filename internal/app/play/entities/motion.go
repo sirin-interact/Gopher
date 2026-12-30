@@ -123,7 +123,7 @@ func (s *Entities) applyMove(_ *tick.Tick, l *tick.Level, in *tick.Intent) bool 
 func (s *Entities) commitMove(_ *tick.Tick, l *tick.Level, in *tick.Intent) {
 	e := l.Ents.ByID(in.Entity)
 	if s.hears&Breaths != 0 {
-		if m, ok := e.Logic.(*Mob); ok && m.Air != m.inhaled {
+		if m := bodyOf(e); m != nil && m.Air != m.inhaled {
 			air := m.Air
 			m.Air = m.inhaled
 			s.setAir(e, &m.Living, air)

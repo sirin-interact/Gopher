@@ -10,7 +10,7 @@ import (
 const (
 	zoglinBabyPause = 20  // ticks
 	zoglinPatience  = 200 // ticks that it goes after somebody whom it cannot reach, and leaves them alone afterwards
-	zoglinLooks     = 40  // ticks between two looks for armor stands
+	zoglinLooks     = 40  // ticks between two looks for armor stands and mannequins
 )
 
 // Zoglin is what only zoglins have.
@@ -59,11 +59,12 @@ func livesAsZoglin(t *thought) {
 	}
 }
 
-// zoglinHatesStands makes a zoglin that hunts nobody attack armor stands.
+// zoglinHatesStands makes a zoglin that hunts nobody attack armor stands and mannequins.
 func zoglinHatesStands(rank int8) goal {
 	fits := func(t *thought, o *entity.Entity) bool {
-		l, ok := entityLogic[*Stand](o)
-		return ok && !l.Dead() && !t.spares(o)
+		_, stand := entityLogic[*Stand](o)
+		_, mannequin := entityLogic[*Mannequin](o)
+		return (stand || mannequin && t.fair(o) != nil) && !LivingOf(o).Dead() && !t.spares(o)
 	}
 	hated := func(t *thought) *entity.Entity {
 		if o := t.w.room.ents.ByID(t.m.Nature.(*Zoglin).stand); t.prey() == nil && fits(t, o) {
@@ -72,7 +73,7 @@ func zoglinHatesStands(rank int8) goal {
 		return nil
 	}
 	return goal{rank: rank, uses: walks | looks, each: true, begin: func(t *thought) bool {
-		if (t.e.Age+int32(t.e.ID))/2%(zoglinLooks/2) != 0 || t.prey() != nil || !t.w.room.has(t.w.s.classes["ArmorStand"]) {
+		if (t.e.Age+int32(t.e.ID))/2%(zoglinLooks/2) != 0 || t.prey() != nil || !t.w.room.has(t.w.s.classes["ArmorStand"]) && !t.w.room.has(t.w.s.classes["Mannequin"]) {
 			return false
 		}
 		x, most := t.m.Nature.(*Zoglin), math.Inf(1)

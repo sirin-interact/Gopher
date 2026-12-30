@@ -759,8 +759,8 @@ var documents = map[string]string{
 }
 
 func addRest(d *registry.Data) {
-	kinds := Register(d, "entity_type", "falling_block", "tnt", "item", "player", "cow", "arrow", "minecart", "oak_boat", "trident", "stray", "snow_golem", "iron_golem", "fishing_bobber")
-	classes := []string{"FallingBlockEntity", "PrimedTnt", "ItemEntity", "Player", "Cow", "Arrow", "Minecart", "Boat", "ThrownTrident", "Stray", "SnowGolem", "IronGolem", "FishingHook"}
+	kinds := Register(d, "entity_type", "falling_block", "tnt", "item", "player", "cow", "arrow", "minecart", "oak_boat", "trident", "stray", "snow_golem", "iron_golem", "fishing_bobber", "ominous_item_spawner")
+	classes := []string{"FallingBlockEntity", "PrimedTnt", "ItemEntity", "Player", "Cow", "Arrow", "Minecart", "Boat", "ThrownTrident", "Stray", "SnowGolem", "IronGolem", "FishingHook", "OminousItemSpawner"}
 	for i, k := range kinds.Keys {
 		d.Entities = append(d.Entities, registry.EntityType{Key: k, Class: classes[i], Width: 0.98, Height: 0.98, Eye: 0.5})
 	}

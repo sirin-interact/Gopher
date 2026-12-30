@@ -513,7 +513,7 @@ func (b *lab) loseNothing() {
 			b.t.Errorf("%s is gone: %v", info.Key, e.Removed)
 			continue
 		}
-		moves := b.kinds[i] != nil || b.flights[i] != nil || info.Is("VehicleEntity") || kind == b.known.item || kind == b.known.orb || info.Class == eyeClass
+		moves := b.kinds[i] != nil || b.flights[i] != nil || info.Is("VehicleEntity") || kind == b.known.item || kind == b.known.orb || info.Class == eyeClass || info.Class == "Mannequin"
 		if !moves && e.Body != still {
 			b.t.Errorf("%s has moved to %+v", info.Key, e.Body)
 		}

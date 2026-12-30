@@ -139,6 +139,8 @@ func (s *Entities) Load(c *nbt.Compound) (*entity.Entity, error) {
 			s.loadBolt(e, c)
 		case s.isStand(kind):
 			s.loadStand(e, c)
+		case s.isMannequin(kind):
+			s.loadMannequin(e, c)
 		case s.Types.Info(kind).Class == crystalClass:
 			s.loadCrystal(e)
 		case s.Types.Info(kind).Class == cushionClass:
@@ -290,6 +292,8 @@ func (s *Entities) loadItem(e *entity.Entity, c *nbt.Compound) error {
 	it.Owner, _ = uuidOf(owner)
 	thrower, _ := c.Get("Thrower")
 	it.Thrower, _ = uuidOf(thrower)
+	may, said := c.Bool("Paper.CanMobPickup")
+	it.guarded = said && !may
 	e.Logic = it
 	s.setStack(e, it, st)
 	return nil

@@ -94,7 +94,9 @@ func (b *Blocks) findSounds() {
 }
 
 const (
-	blockSounds = 4 // number of out.Sound.Source
+	// Numbers of out.Sound.Source.
+	blockSounds   = 4
+	neutralSounds = 6
 
 	near    = 16
 	farther = 64

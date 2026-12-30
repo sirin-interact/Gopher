@@ -32,6 +32,10 @@ func (t *thought) fair(o *entity.Entity) *entity.Entity {
 		if !l.Dead() && !l.Invulnerable {
 			return o
 		}
+	case *Mannequin:
+		if !l.Dead() && !l.Invulnerable {
+			return o
+		}
 	}
 	return nil
 }

@@ -101,6 +101,8 @@ func (s *Entities) farmBlames(h *Hit) bool {
 		return !l.Dead() && !l.Abilities.Invulnerable && l.Mode != Spectator
 	case *Mob:
 		return !l.Dead()
+	case *Mannequin:
+		return !l.Dead()
 	}
 	return false
 }

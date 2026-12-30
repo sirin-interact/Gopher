@@ -58,7 +58,9 @@ func illagers() batch {
 }
 
 func (x *illagerKit) learn(s *Entities) {
-	x.victims = s.typesOf(func(_ registry.ID, k *registry.EntityType) bool { return k.Is("Mob") && k.Class != "Ghast" })
+	x.victims = s.typesOf(func(_ registry.ID, k *registry.EntityType) bool {
+		return k.Is("Mob") && k.Class != "Ghast" || k.Class == "Mannequin"
+	})
 	x.plants = ravagerPlants(s)
 	if items, ok := s.env.Items.(*item.Catalog); ok {
 		var err error

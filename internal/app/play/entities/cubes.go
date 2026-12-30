@@ -286,7 +286,7 @@ func (t *thought) sulfurTempted(x *SulfurCube) {
 	}
 	t.w.room.ents.Around(entity.Grow(t.b.Box(), reach, reach, reach), func(o *entity.Entity) bool {
 		it, ok := o.Logic.(*Item)
-		if !ok || it.Delay != 0 || !likes(it.Stack) {
+		if !ok || !it.forBeings() || !likes(it.Stack) {
 			return true
 		}
 		if entity.Overlap(o.Body.Box(), entity.Grow(t.b.Box(), itemReach, 0, itemReach)) {

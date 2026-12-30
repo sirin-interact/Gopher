@@ -139,6 +139,10 @@ func (c *Commands) addFetchProfile() {
 			}
 			p, ok := c.env.Players.Of(e)
 			if !ok {
+				if profile, ok := c.mannequin(e); ok {
+					c.answer(src, "commands.fetchprofile.entity.success", c.nameOf(e), command.Join(c.linksOf(profile)...))
+					return 1, nil
+				}
 				return 0, command.Fail("commands.fetchprofile.no_profile", c.nameOf(e))
 			}
 			c.env.Access.Profiles.Find(p.Login(), func(x port.Profile, ok bool) { // who is there is known at once
@@ -152,7 +156,17 @@ func (c *Commands) addFetchProfile() {
 	c.add(node)
 }
 
-// profileLinks offers what somebody may want to do with a profile.
+// mannequin returns the profile that a mannequin looks like.
+func (c *Commands) mannequin(e *entity.Entity) (*nbt.Compound, bool) {
+	if c.env.Data.Entities[e.Type].Class != "Mannequin" {
+		return nil, false
+	}
+	if p, ok := c.env.Entities.Save(e).Compound("profile"); ok {
+		return p, true
+	}
+	return nbt.NewCompound(), true
+}
+
 func (c *Commands) profileLinks(p port.Profile) text.Text {
 	saved := nbt.NewCompound().Put("name", p.Name).Put("id", idInts(p.ID))
 	list := nbt.NewList(nbt.CompoundKind)
@@ -166,7 +180,12 @@ func (c *Commands) profileLinks(p port.Profile) text.Text {
 	if list.Len() > 0 {
 		saved.Put("properties", list)
 	}
-	form := nbt.Format(saved)
+	return command.Join(append([]text.Text{text.Plain(p.Name), text.Plain(" ")}, c.linksOf(saved)...)...)
+}
+
+// linksOf offers what somebody may want to do with a profile.
+func (c *Commands) linksOf(profile *nbt.Compound) []text.Text {
+	form := nbt.Format(profile)
 	link := func(label, action, field, value string) text.Text {
 		t := command.Translate("chat.square_brackets", command.Translate(label))
 		if tree, ok := t.Value.(*nbt.Compound); ok {
@@ -174,16 +193,11 @@ func (c *Commands) profileLinks(p port.Profile) text.Text {
 		}
 		return t
 	}
-	links := []text.Text{
-		text.Plain(p.Name), link("commands.fetchprofile.copy_component", "copy_to_clipboard", "value", form),
-		link("commands.fetchprofile.give_item", "run_command", "command", "give @s minecraft:player_head[minecraft:profile="+form+"]"),
+	return []text.Text{
+		link("commands.fetchprofile.copy_component", "copy_to_clipboard", "value", form), text.Plain(" "),
+		link("commands.fetchprofile.give_item", "run_command", "command", "give @s minecraft:player_head[minecraft:profile="+form+"]"), text.Plain(" "),
 		link("commands.fetchprofile.summon_mannequin", "run_command", "command", "summon minecraft:mannequin ~ ~ ~ {profile:"+form+"}"),
 	}
-	parts := links[:1:1]
-	for _, l := range links[1:] {
-		parts = append(parts, text.Plain(" "), l)
-	}
-	return command.Join(parts...)
 }
 
 func idInts(id [16]byte) []int32 {
