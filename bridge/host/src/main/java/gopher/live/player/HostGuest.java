@@ -201,7 +201,7 @@ public abstract class HostGuest implements PlayerConnection {
         @Override
         public void disconnect(Component reason) {
             super.disconnect(reason);
-            Live.core().guestClose(id, Texts.toBytes(reason == null ? Component.empty() : reason));
+            Live.core().guestClose(id, Texts.toBytes(reason == null ? Component.empty() : reason, this));
         }
 
         @Override
@@ -262,7 +262,7 @@ public abstract class HostGuest implements PlayerConnection {
             if (request.replace()) {
                 clearResourcePacks();
             }
-            byte[] prompt = request.prompt() == null ? null : Texts.toBytes(request.prompt());
+            byte[] prompt = request.prompt() == null ? null : Texts.toBytes(request.prompt(), this);
             for (ResourcePackInfo info : request.packs()) {
                 packs.put(info.id(), request.callback());
                 Live.core().guestPack(id, info.id(), info.uri().toString(), info.hash(), request.required(), prompt);
