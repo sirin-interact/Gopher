@@ -138,15 +138,17 @@ func striderBorn(s *Entities, _ *entity.Entity, m *Mob, b *birth) {
 }
 
 func striderBringsPiglin(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
-	if m.Baby() {
+	if m.Baby() || len(e.Riders) > 0 {
 		return
 	}
-	s.rearm(e, m, Saddle, s.one("minecraft:saddle"))
+	if m.Gear[Saddle].Count <= 0 {
+		s.rearm(e, m, Saddle, s.one("minecraft:saddle"))
+	}
 	s.bringRider(e, "minecraft:zombified_piglin", s.one("minecraft:warped_fungus_on_a_stick"))
 }
 
 func striderBringsBaby(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
-	if m.Baby() {
+	if m.Baby() || len(e.Riders) > 0 {
 		return
 	}
 	o, l := s.newMob(e.Type, e.Body.Pos), s.Level(e)
