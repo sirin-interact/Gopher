@@ -171,6 +171,9 @@ final class Rummage {
         Class<?> accessor = Class.forName("net.minecraft.world.level.LevelAccessor");
         expect("The level behind", level, accessor.getMethod("getMinecraftWorld").invoke(level));
         expect("The server of the level", Bukkit.getServer(), invoke(level, "getCraftServer"));
+        Object levels = invoke(invoke(level, "getServer"), "getAllLevels");
+        expect("The first of all levels", level, ((Iterable<?>) levels).iterator().next());
+        expect("The level by its key", level, invoke(invoke(level, "getServer"), "getLevel", invoke(level, "dimension")));
         expectText("The kind of the level", "overworld", invoke(level, "getTypeKey"));
         Object position = invoke(chest, "getPosition");
         Object state = invoke(level, "getBlockStateIfLoaded", position);

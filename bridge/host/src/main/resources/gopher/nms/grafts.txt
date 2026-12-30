@@ -248,6 +248,8 @@ void execute(java.lang.Runnable) = Handles.execute
 static MinecraftServer getServer() = Handles.anyServer
 net.minecraft.commands.Commands getCommands() = Handles.commands
 net.minecraft.server.level.ServerLevel overworld() = Handles.overworld
+net.minecraft.server.level.ServerLevel getLevel(net.minecraft.resources.ResourceKey) = Handles.levelOf
+java.lang.Iterable getAllLevels() = Handles.levels
 
 in net.minecraft.commands.Commands
 com.mojang.brigadier.CommandDispatcher upstreamDispatcher

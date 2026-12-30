@@ -61,6 +61,16 @@ public final class Handles {
         return level(Bukkit.getWorlds().getFirst());
     }
 
+    public static Iterable<Object> levels(Object server) {
+        return Bukkit.getWorlds().stream().map(Handles::level).toList();
+    }
+
+    /** Null when there is no such dimension. */
+    public static Object levelOf(Object server, Object key) {
+        return Bukkit.getWorlds().stream().map(Handles::level).filter(level -> Official.call(level, "dimension") == key)
+                .findFirst().orElse(null);
+    }
+
     public static Object playerList(Object server) {
         return Official.get(Internals.hollow().server(), "playerList");
     }
