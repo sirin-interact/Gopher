@@ -316,7 +316,7 @@ func (p *Player) Teleport(to Place, cause string) bool {
 		p.s.events.Changed(p, from)
 		return true
 	}
-	p.unlink()
+	p.s.opt.Game.Free(p.body)
 	p.place(to.Pos, to.Rot, to.Relative)
 	return true
 }

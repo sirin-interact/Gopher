@@ -65,6 +65,8 @@ type Game interface {
 	Join(e *entity.Entity, at Place)
 	Move(e *entity.Entity, to Place)
 	Leave(*entity.Entity)
+	// Free takes a player off its vehicle and everything off the player, in whatever level it is.
+	Free(*entity.Entity)
 	// Look and Walk carry out what a client has done. Walk returns false when the player is dead or somewhere else afterwards.
 	Look(*entity.Entity, geom.Rot)
 	Walk(e *entity.Entity, to geom.Vec3, ground bool) bool

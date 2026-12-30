@@ -192,6 +192,8 @@ func (g bodies) Move(e *entity.Entity, to session.Place) {
 	g.entities.Move(e, entities.Place{Level: to.Level, Pos: to.Pos, Rot: to.Rot})
 }
 
+func (g bodies) Free(e *entity.Entity) { g.entities.Free(e) }
+
 func (g bodies) Leave(e *entity.Entity) {
 	p := g.personOf(e)
 	g.blocks.StopDigging(p.hand)

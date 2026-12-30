@@ -225,7 +225,7 @@ func (p *Player) Respawn(to Place, keep uint8) {
 	if p.gone {
 		return
 	}
-	p.unlink()
+	p.s.opt.Game.Free(p.body)
 	p.viewer.Leave()
 	p.level = to.Level
 	p.s.opt.Game.Move(p.body, to)
@@ -240,19 +240,6 @@ func (p *Player) spawn(keep uint8) {
 	p.viewer.Send(&out.Respawn{Spawn: spawn, Keep: keep})
 	p.reach(false)
 	p.sendRights()
-}
-
-// unlink takes the player off its vehicle and everything off the player.
-func (p *Player) unlink() {
-	if v := p.level.Ents.ByID(p.body.Vehicle); v != nil {
-		v.Riders = slices.DeleteFunc(slices.Clone(v.Riders), func(id entity.ID) bool { return id == p.body.ID })
-	}
-	for _, id := range p.body.Riders {
-		if r := p.level.Ents.ByID(id); r != nil {
-			r.Vehicle = 0
-		}
-	}
-	p.body.Vehicle, p.body.Riders = 0, nil
 }
 
 // Reconfigure sends the client back to the configuration state. The session ends, and the player joins again when the client is done.
@@ -296,7 +283,7 @@ func (p *Player) remove() {
 	s := p.s
 	p.gone = true
 	s.saves.put(p.profile.ID, s.opt.Game.Save(p.body))
-	p.unlink()
+	s.opt.Game.Free(p.body)
 	s.opt.Game.Leave(p.body)
 	s.opt.Publisher.Remove(p.viewer)
 	s.players = slices.DeleteFunc(s.players, func(o *Player) bool { return o == p })

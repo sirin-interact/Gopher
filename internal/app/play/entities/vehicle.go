@@ -320,6 +320,13 @@ func (s *Entities) letGo(r *room, e *entity.Entity) {
 	e.Riders = nil
 }
 
+// Free is letGo for somebody who stays or is only about to leave.
+func (s *Entities) Free(e *entity.Entity) {
+	if r := s.roomOf(e); r != nil {
+		s.letGo(r, e)
+	}
+}
+
 // Strays reports whether the next call of Placed will be true.
 func (p *Player) Strays() bool { return p.put }
 
@@ -415,7 +422,7 @@ func (s *Entities) tickRiders(*tick.Tick) {
 func (s *Entities) sit(r *room, v *entity.Entity) {
 	for i, id := range v.Riders {
 		o := r.ents.ByID(id)
-		if o == nil {
+		if o == nil || o.Vehicle != v.ID {
 			continue
 		}
 		at := s.seatOf(v, o, i)

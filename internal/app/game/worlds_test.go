@@ -712,3 +712,36 @@ func TestNobodyLivesInAClosedWorld(t *testing.T) {
 		}
 	})
 }
+
+// TestNobodyIsHeldByWhatIsFarAway has a plugin that lets a player ride and sends it elsewhere when the player is just about to go.
+func TestNobodyIsHeldByWhatIsFarAway(t *testing.T) {
+	d := newDisk(testData())
+	worlds := &atlas{Levels: &d.levels, d: d, worlds: map[key.Key]*port.StoredWorld{}, open: map[key.Key]bool{}}
+	h := &host{own: "greet"}
+	r := startWithHost(t, d, h, func(o *Options) { o.Levels = worlds })
+	a := r.join("Alice")
+	who := a.person()
+	cow := r.put("minecraft:cow", geom.Vec3{X: 8, Y: 4, Z: 8})
+	there := plugapi.Loc{W: int32(r.create(arena(stoneFloor)).Index), X: 8, Y: 11, Z: 8}
+	first := true
+	h.On(event.KindEntityLeaves, func(e event.Event) {
+		if e.(*event.EntityLeaves).ID != int32(who.body.ID) || !first {
+			return
+		}
+		first = false
+		if ok, err := h.core.EntityRide(int32(cow.ID), int32(who.body.ID), true); !ok || err != nil {
+			t.Errorf("Alice rides: %v, %v", ok, err)
+		}
+		if ok, err := h.core.EntityTeleport(int32(who.body.ID), there, "PLUGIN", 0); !ok || err != nil {
+			t.Errorf("Alice goes: %v, %v", ok, err)
+		}
+	})
+	r.do(func() {
+		if _, err := h.core.EntityTeleport(int32(who.body.ID), there, "PLUGIN", 0); err != nil {
+			t.Error(err)
+		}
+		if first || who.body.Vehicle != 0 || len(cow.Riders) != 0 {
+			t.Errorf("the cow carries %v, Alice rides %d", cow.Riders, who.body.Vehicle)
+		}
+	})
+}
