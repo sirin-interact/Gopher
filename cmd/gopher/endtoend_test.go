@@ -459,7 +459,12 @@ func (r *running) join(o client.Options) bot {
 	if err != nil {
 		r.Fatalf("%s cannot join: %v", o.Name, err)
 	}
-	r.Cleanup(b.Close)
+	r.Cleanup(func() {
+		if err := b.Err(); err != nil && r.Failed() {
+			r.Logf("%s was gone: %v", o.Name, err)
+		}
+		b.Close()
+	})
 	return bot{b, r.T, r.kit}
 }
 
