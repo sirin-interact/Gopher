@@ -6,6 +6,8 @@ import static gopher.value.Check.needsPack;
 import static gopher.value.Check.patch;
 import static gopher.value.Check.same;
 
+import com.destroystokyo.paper.profile.PlayerProfile;
+import com.destroystokyo.paper.profile.ProfileProperty;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -239,6 +241,11 @@ final class ComponentChecks {
         same(id, profile.uuid());
         same("Steve", profile.name());
         holds(!profile.dynamic() && ResolvableProfile.resolvableProfile().name("x").build().dynamic(), "dynamic");
+        PlayerProfile dressed = Bukkit.createProfileExact(id, "Steve");
+        dressed.setProperty(new ProfileProperty("textures", "abc", "def"));
+        ResolvableProfile skin = ResolvableProfile.resolvableProfile(dressed);
+        same("Steve", skin.name());
+        same(dressed.getProperties(), Set.copyOf(skin.properties()));
     }
 
     public static void defaultsCanBeRemovedAndRestored() {
