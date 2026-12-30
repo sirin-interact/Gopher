@@ -41,7 +41,10 @@ var views = map[string]view{
 	}},
 	"ranks": {get: func(a *API, e *entity.Entity) any {
 		r := a.game.Entities.Ranks(e)
-		return []int32{int32(r[0]), int32(r[1]), int32(r[2]), int32(r[3])}
+		if r == [4]int8{entities.Unruled, entities.Unruled, entities.Unruled, entities.Unruled} {
+			return nil
+		}
+		return nbt.NewCompound().Put("ranks", []int32{int32(r[0]), int32(r[1]), int32(r[2]), int32(r[3])})
 	}},
 }
 
@@ -418,6 +421,14 @@ var entityDeeds = map[string]func(a *API, e *entity.Entity, v any) (any, error){
 		to, ok := spotIn(v)
 		pace, _ := asked(v).Float64("pace")
 		return did(ok && finite(pace) && a.game.Entities.Send(e, to, pace, max(number(v, "reach"), 0)))
+	},
+	// {head, target} of a wither.
+	"prey": func(a *API, e *entity.Entity, v any) (any, error) {
+		o, err := a.optional(number(v, "target"))
+		if err != nil || a.game.Encounters == nil {
+			return nil, err
+		}
+		return did(a.game.Encounters.SetPrey(e, int(number(v, "head")), o))
 	},
 	"halt": func(a *API, e *entity.Entity, _ any) (any, error) { a.game.Entities.Stay(e); return nil, nil },
 	"findWay": func(a *API, e *entity.Entity, v any) (any, error) {

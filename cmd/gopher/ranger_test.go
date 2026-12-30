@@ -192,7 +192,7 @@ func (x *eavesdropper) raids() {
 	x.order("summon minecraft:wither %d %d %d {NoAI:1b}", x.spot.X+6, x.spot.Y, x.spot.Z)
 	x.alice.sees("minecraft:wither")
 	x.command("ranger bar")
-	x.hears("The wither has Mine PURPLE false 0", "Its bar is back for true Mine", "Then it is gone for true")
+	x.hears("The wither hunts Alice", "The wither has Mine PURPLE false 0", "Its bar is back for true Mine", "Then it is gone for true")
 	x.field()
 
 	x.sets(x.at(3, 0, 3), "minecraft:composter")

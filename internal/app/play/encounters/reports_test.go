@@ -156,6 +156,32 @@ func TestOthersHearOfTheStepsOfBosses(t *testing.T) {
 	})
 }
 
+func TestOthersAimWithers(t *testing.T) {
+	eachVersion(t, func(b *lab) {
+		p := b.join("Anna", at(8.5, 64, 0.5))
+		e, cow := b.summon("wither", at(0.5, 64, 0.5), "{NoAI:1b,Invul:0}"), b.summon("cow", at(4.5, 64, 0.5), "")
+		if _, ok := b.s.Prey(cow, 0); ok || b.s.SetPrey(cow, 0, e) || b.s.SetPrey(e, 3, cow) {
+			b.t.Error("a cow is no wither, and a wither has three heads")
+		}
+		for head := range 3 {
+			b.s.SetPrey(e, head, p.Entity)
+			if o, _ := b.s.Prey(e, head); o != p.Entity {
+				b.t.Errorf("head %d hunts %v", head, o)
+			}
+		}
+		b.ears.refuse = only("Targeting")
+		b.s.SetPrey(e, 0, cow)
+		if o, _ := b.s.Prey(e, 0); o != p.Entity {
+			b.t.Error("a target that somebody has refused")
+		}
+		b.ears.refuse = nil
+		b.s.SetPrey(e, 0, nil)
+		if o, _ := b.s.Prey(e, 0); o != nil {
+			b.t.Error("it still hunts")
+		}
+	})
+}
+
 func TestOthersChangeBars(t *testing.T) {
 	eachVersion(t, func(b *lab) {
 		p := b.join("Anna", at(3.5, 64, 0.5))

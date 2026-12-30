@@ -225,6 +225,27 @@ func (s *Service) OpenGateway(l *tick.Level, at *geom.BlockPos) bool {
 	return true
 }
 
+// --- whom a wither hunts ------------------------------------------------------------------------------------------------
+
+// Prey returns whom a head of a wither hunts, the first one for the whole wither. ok is false for anybody else.
+func (s *Service) Prey(e *entity.Entity, head int) (o *entity.Entity, ok bool) {
+	l := s.landWith(e)
+	if l == nil || e.Type != s.known.wither || head < 0 || head >= len(witherMind{}.heads) {
+		return nil, false
+	}
+	return l.ents.ByID(l.withers.mind(e).heads[head].target), true
+}
+
+// SetPrey lets a head of a wither hunt somebody, or nobody, unless somebody objects.
+func (s *Service) SetPrey(e *entity.Entity, head int, o *entity.Entity) bool {
+	_, ok := s.Prey(e, head)
+	if ok {
+		l := s.landWith(e)
+		s.aimWither(l, e, l.withers.mind(e), head, o, entities.AimByPlugin)
+	}
+	return ok
+}
+
 // --- bars ---------------------------------------------------------------------------------------------------------------
 
 // Bar is the boss bar of a raid, a wither or a dragon.

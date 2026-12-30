@@ -177,7 +177,10 @@ public final class RangerPlugin extends JavaPlugin implements Listener {
     private void bar() {
         World world = getServer().getWorlds().getFirst();
         Player alice = getServer().getOnlinePlayers().iterator().next();
-        BossBar bar = world.getEntitiesByClass(Wither.class).iterator().next().getBossBar();
+        Wither wither = world.getEntitiesByClass(Wither.class).iterator().next();
+        wither.setTarget(alice);
+        getLogger().info("The wither hunts " + name(wither.getTarget()));
+        BossBar bar = wither.getBossBar();
         bar.setTitle("Mine");
         bar.setVisible(false);
         getLogger().info("The wither has " + bar.getTitle() + ' ' + bar.getColor() + ' ' + bar.isVisible() + ' ' + bar.getPlayers().size());

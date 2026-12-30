@@ -297,6 +297,11 @@ func (a *API) companion(e *entity.Entity, n Num) int32 {
 		return nobody
 	}
 	if n == NumTarget {
+		if x := a.game.Encounters; x != nil {
+			if o, ok := x.Prey(e, 0); ok {
+				return idOf(o)
+			}
+		}
 		return idOf(level.Ents.ByID(entities.TargetOf(e)))
 	}
 	if n != NumKiller {

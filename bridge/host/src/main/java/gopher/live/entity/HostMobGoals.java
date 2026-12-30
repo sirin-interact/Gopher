@@ -224,7 +224,7 @@ public final class HostMobGoals implements MobGoals {
                 continue;
             }
             if (!entry.types.isEmpty() && own == null) {
-                own = mob.field("ranks") instanceof int[] ranks ? ranks : new int[] {FREE, FREE, FREE, FREE};
+                own = mob.field("ranks") instanceof Compound now && now.get("ranks") instanceof int[] ranks ? ranks : new int[] {FREE, FREE, FREE, FREE};
             }
             if (!beats(entry, own)) {
                 continue;

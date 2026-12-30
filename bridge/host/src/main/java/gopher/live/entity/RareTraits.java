@@ -46,6 +46,7 @@ import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Mannequin;
 import org.bukkit.entity.Sheep;
 import org.bukkit.entity.Warden;
+import org.bukkit.entity.Wither;
 import org.bukkit.entity.ZombieVillager;
 import org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason;
 import org.bukkit.inventory.ItemStack;
@@ -571,7 +572,23 @@ public final class RareTraits {
     }
 
     public static final class OfWither {
+        private static final List<String> HEADS = List.of("DATA_TARGET_A", "DATA_TARGET_B", "DATA_TARGET_C");
+        private static final int CHARGE = 220;
+
         private OfWither() {}
+
+        public static LivingEntity getTarget(HostEntity self, Wither.Head head) {
+            return self.field(HEADS.get(head.ordinal())) instanceof Number id && id.intValue() > 0
+                    && Live.entities().byId(id.intValue()) instanceof LivingEntity target ? target : null;
+        }
+
+        public static void setTarget(HostEntity self, Wither.Head head, LivingEntity target) {
+            self.order("prey", Compound.of("head", head.ordinal()).with("target", Entities.idOf(target)));
+        }
+
+        public static void enterInvulnerabilityPhase(HostEntity self) {
+            ((Wither) self).setInvulnerabilityTicks(CHARGE);
+        }
 
         /** It shows its shield when half of its health is gone. */
         public static boolean isCharged(HostLiving self) {
