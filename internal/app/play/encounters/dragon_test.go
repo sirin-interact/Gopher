@@ -711,3 +711,32 @@ func TestDragonsHitInTheMiddle(t *testing.T) {
 		}
 	})
 }
+
+// Plugins learn of a hit on a dragon what is left of it, and what they make of that counts.
+func TestLayersOfDragonHits(t *testing.T) {
+	eachDragonLand(t, func(b *lab) {
+		p := b.join("Anna", at(0.5, 64, 0.5))
+		src := dragonDamage(b, "player_attack", p.Entity, nil)
+		for _, half := range []bool{false, true} {
+			e, costs := dragonIn(b, dragonHovers, at(0.5, 90, 0.5), ""), float32(3)
+			if half {
+				costs /= 2
+			}
+			var saw entities.Layers
+			b.ears.meddle = func(_ string, _ *entity.Entity, about any) {
+				if h, ok := about.(*entities.Hit); ok {
+					if saw, _ = h.Layers(); half {
+						h.SetBase(float32(saw[entities.LayerBase]) / 2)
+					}
+				}
+			}
+			b.s.aim = aim{dragon: e.ID, part: dragonBody}
+			b.ents.Hurt(e, src, 8)
+			b.s.aim, b.ears.meddle = aim{}, nil
+			if saw != (entities.Layers{entities.LayerBase: 3}) || !dragonNear(200-dragonHealth(e), costs) {
+				b.t.Errorf("half %t: %v, and it loses %v", half, saw, 200-dragonHealth(e))
+			}
+			b.ents.Erase(e, entities.Erased)
+		}
+	})
+}

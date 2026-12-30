@@ -154,7 +154,7 @@ func (s *Entities) look(r *room) {
 	r.humans = r.humans[:0]
 	for i, p := range r.players {
 		if p.Mode != Spectator && !p.Dead() {
-			r.humans = append(r.humans, human{p.Body.Pos, i})
+			r.humans = append(r.humans, human{p.Body.Pos, i, p.stands})
 		}
 	}
 	r.border = border{math.Inf(-1), math.Inf(-1), math.Inf(1), math.Inf(1)}

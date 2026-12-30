@@ -283,6 +283,7 @@ func (s *Entities) Walk(p *Player, to geom.Vec3, ground bool) bool {
 	edit(e, func(b *entity.Body) { b.Pos, b.OnGround = to, ground })
 	r.ents.Moved(e)
 	p.went = plus(p.went, d)
+	p.strides(d)
 	p.tread(s, d)
 	s.fall(r, e, &p.Living, d)
 	if s.in(r, e) && !p.Dead() {
@@ -309,6 +310,7 @@ func (s *Entities) Stroll(p *Player, to geom.Vec3, rot geom.Rot) (ok, crosses bo
 	}
 	edit(e, func(b *entity.Body) { b.Pos, b.OnGround = to, true })
 	p.went = plus(p.went, d)
+	p.strides(d)
 	p.exhaust(cost)
 	p.flew = d
 	return true, !s.roomOf(e).ents.Shifted(e)

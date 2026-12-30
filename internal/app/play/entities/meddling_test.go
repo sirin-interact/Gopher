@@ -297,6 +297,29 @@ func (x *usher) Going(e *entity.Entity, _ *tick.Level, _ Exit) {
 	}
 }
 
+// TestKilledWhileItGoes has a plugin that kills whatever is about to go, such as a fish that a bucket has caught.
+func TestKilledWhileItGoes(t *testing.T) {
+	x := &usher{}
+	b := newPackLab(t, "26.4.1", &testSky{})
+	b.env.Listener = x
+	for what, kill := range map[string]func(e *entity.Entity){
+		"killed":         b.Kill,
+		"hurt":           func(e *entity.Entity) { b.Hurt(e, b.Damage(anything), 1000) },
+		"without health": func(e *entity.Entity) { b.SetHealth(e, 0) },
+	} {
+		e, _ := b.put("cod", 0.5, 64, 0.5)
+		x.going = kill
+		b.Vanish(e)
+		b.pass(30)
+		if n := b.rooms[0].ents.Len(); n != 0 {
+			t.Errorf("%s: %d entities are left", what, n)
+			for _, e := range slices.Collect(b.rooms[0].ents.All()) {
+				b.Vanish(e)
+			}
+		}
+	}
+}
+
 // TestSentAwayWhileItGoes has a plugin that teleports or removes whatever is about to go. None of it may be there twice, or come back.
 func TestSentAwayWhileItGoes(t *testing.T) {
 	x := &usher{}

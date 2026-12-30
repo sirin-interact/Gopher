@@ -54,20 +54,21 @@ func witchSpecies() *species {
 		raiderStrikesBack(1, false), huntsPlayers(3, func(t *thought) bool { return t.m.Nature.(*Witch).care == 0 }),
 	}, []goal{staysAfloat(1), witchMends(1), witchThrows(2), raiderPatrols(2), stroll(2, 1)})
 	k.raids(witchActs)
-	k.wounded, k.wards, k.spawns = witchWounded, witchWards, inTheDark
+	k.wounded, k.wards, k.resists, k.spawns = witchWounded, witchWards, witchResists, inTheDark
 	k.nature = func() nature { return &Witch{} }
 	k.born = func(s *Entities, e *entity.Entity, _ *Mob, b *birth) { raiderBorn(s, e, b) }
 	return k
 }
 
-func witchWards(s *Entities, e *entity.Entity, _ *Mob, h *Hit) bool {
-	if h.By == e {
-		return true
+func witchWards(_ *Entities, e *entity.Entity, _ *Mob, h *Hit) bool {
+	return h.By == e
+}
+
+func witchResists(s *Entities, src *Source) float32 {
+	if s.data.Tagged(damageTypes, "minecraft:witch_resistant_to", src.Type) {
+		return witchShare
 	}
-	if s.data.Tagged(damageTypes, "minecraft:witch_resistant_to", h.Type) {
-		h.Amount *= witchShare
-	}
-	return false
+	return 1
 }
 
 func witchWounded(s *Entities, e *entity.Entity, m *Mob, h *Hit) {

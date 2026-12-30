@@ -41,7 +41,7 @@ public interface LiveObjects extends HostModule {
 
     void playerAdded(PlayerInfo info);
 
-    void entityGone(int entity, Why why, EntityInfo last);
+    void entityGone(int entity, Why why, EntityInfo last, double health, double maxHealth);
 
     /** What is underneath the chunks that a named generator makes for a world, or null when no plugin has it. */
     String generator(String key, String name, String wanted);

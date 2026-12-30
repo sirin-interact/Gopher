@@ -518,7 +518,7 @@ func (t *Tables) Roll(dst []item.Stack, name key.Key, x *Context) ([]item.Stack,
 
 // RollTable is Roll for a table that Read returned.
 func (t *Tables) RollTable(dst []item.Stack, table *Table, x *Context) ([]item.Stack, error) {
-	x.items, x.rolled, x.active, x.rolls, x.effort, x.invalid, x.err = t.items, x.rolled[:0], x.active[:0], 0, 0, false, nil
+	x.items, x.rolled, x.active, x.rolls, x.effort, x.err = t.items, x.rolled[:0], x.active[:0], 0, 0, nil
 	if t.Sequence != nil && table.sequence != "" && !x.Seeded {
 		defer func(r enchant.Rand) { x.Rand = r }(x.Rand)
 		x.Rand = t.Sequence(table.sequence)
@@ -532,6 +532,3 @@ func (x *Context) Rolls() int { return x.rolls }
 
 // Effort is how much the last roll took, and what was asked with the context since, in random numbers that take as long.
 func (x *Context) Effort() int { return x.effort }
-
-// Invalid reports whether a whole sum did not fit since the last roll, so that the number it is part of means nothing.
-func (x *Context) Invalid() bool { return x.invalid }

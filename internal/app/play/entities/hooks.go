@@ -35,6 +35,7 @@ type hooks struct {
 	wards   func(s *Entities, e *entity.Entity, m *Mob, h *Hit) bool // true: the hit does nothing
 	armors  func(m *Mob, h *Hit)                                     // takes a share of what listeners have left
 	wounded func(s *Entities, e *entity.Entity, m *Mob, h *Hit)
+	resists func(s *Entities, src *Source) float32                                               // the share of a hit that it lets through
 	dodges  func(s *Entities, e *entity.Entity, m *Mob, shot *entity.Entity, x *Projectile) bool // true: it is not hit, and the shot flies on
 	blow    func(s *Entities, e *entity.Entity, m *Mob, victim *entity.Entity) float32           // damage of a hit
 

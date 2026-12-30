@@ -25,6 +25,18 @@ final class PacketWorker extends DefaultEventLoop {
         this.logger = logger;
     }
 
+    /** Netty's own loop would end with the first task of a plugin that fails, and nobody on this thread could play any more. */
+    @Override
+    protected void run() {
+        do {
+            Runnable task = takeTask();
+            if (task != null) {
+                safeExecute(task);
+                updateLastExecutionTime();
+            }
+        } while (!confirmShutdown());
+    }
+
     @Override
     public void execute(Runnable task) {
         super.execute(inOrder(PacketLine.placed(task)));
