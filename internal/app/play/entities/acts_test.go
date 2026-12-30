@@ -2,6 +2,7 @@ package entities
 
 import (
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -12,6 +13,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
@@ -479,5 +481,182 @@ func TestOthersSortForCopperGolems(t *testing.T) {
 		equal(t, "a chest with something else", uses(full), true)
 		equal(t, "an empty one", uses(empty), false)
 		r.hears(t, "sort-4 false", "sort-6 true")
+	})
+}
+
+func (r *ranger) Clashing(_, _ *entity.Entity) bool { return r.ask("clash", nil) }
+func (r *ranger) Landing(_ *entity.Entity, at geom.BlockPos, fallen *float64) bool {
+	return r.ask("land", fallen, at.Y, " ", math.Round(*fallen))
+}
+func (r *ranger) Aching(_ *entity.Entity, _ registry.ID, level int32) bool {
+	return r.ask("ache", nil, level)
+}
+func (r *ranger) Scuffing(_ *entity.Entity, _ item.Stack, points int32) int32 {
+	if !r.ask("scuff", &points, points) {
+		return 0
+	}
+	return points
+}
+func (r *ranger) Drenching(_ *entity.Entity, x *Drench) bool {
+	return r.ask("drench", x, len(x.Hurts), len(x.Quenches), len(x.Wets))
+}
+
+// TestNobodyIsAskedInVain has a listener that wants none of the frequent events.
+func TestNobodyIsAskedInVain(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{})
+	r := &ranger{}
+	b.env.Listener = r
+	p, _ := b.join("Anna", 9.5, 66, 0.5)
+	for range 2 {
+		e, _ := b.put("cow", 0.5, 70, 0.5)
+		b.afflict(e, "poison", 0, 200)
+	}
+	b.pass(60)
+	b.Walk(p, geom.Vec3{X: 9.5, Y: 64, Z: 0.5}, true)
+	r.hears(t)
+}
+
+func TestClashesMayBeRefused(t *testing.T) {
+	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
+		r := &ranger{refuse: true, wants: Clashes}
+		b.env.Listener = r
+		b.Entities.hears = r.Wants()
+		one, m := b.put("cow", 0.5, 64, 0.5)
+		other, n := b.put("cow", 0.7, 64, 0.5)
+		m.kind = &species{hooks: m.kind.hooks}
+		n.kind = m.kind
+		apart := func() float64 { return other.Body.Pos.X - one.Body.Pos.X }
+		b.pass(20)
+		near(t, "way between them", apart(), 0.2)
+		if n := r.times("clash"); n < 30 || n > 40 {
+			t.Errorf("asked %d times", n)
+		}
+		r.refuse = false
+		b.pass(40)
+		equal(t, "they are apart", apart() > 0.8, true)
+	})
+}
+
+func TestOthersCushionFalls(t *testing.T) {
+	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
+		r := &ranger{wants: Landings}
+		b.env.Listener = r
+		b.Entities.hears = r.Wants()
+		p, _ := b.join("Anna", 9.5, 64, 0.5)
+		p.Mode = Survival
+		for _, x := range []struct {
+			name    string
+			refuse  bool
+			becomes float64
+			hurts   float32
+		}{{"as it is", false, 0, 7}, {"not at all", true, 0, 0}, {"less", false, 5, 2}, {"no fall", false, -1, 0}} {
+			r.refuse, r.asked = x.refuse, nil
+			r.change = func(about any) {
+				if fallen, ok := about.(*float64); ok && x.becomes != 0 {
+					*fallen = x.becomes
+				}
+			}
+			e, m := b.put("cow", 0.5, 74, 0.5)
+			b.until("the cow lands", 60, func() bool { return e.Body.OnGround })
+			b.pass(2)
+			equal(t, "harm of a cow that falls "+x.name, 10-m.Health, x.hurts)
+			r.hears(t, "land63 10")
+			b.exit(e, entity.Discarded)
+
+			p.pause, p.Fallen = 0, 0
+			b.SetHealth(p.Entity, 20)
+			b.goes(p, 9.5, 74, 0.5)
+			r.asked = nil
+			b.Walk(p, geom.Vec3{X: 9.5, Y: 64, Z: 0.5}, true)
+			equal(t, "harm of a player who falls "+x.name, 20-p.Health, x.hurts)
+			r.hears(t, "land63 10")
+			want := 10.0
+			if x.refuse || x.becomes < 0 {
+				want = 0
+			} else if x.becomes > 0 {
+				want = x.becomes
+			}
+			near(t, "what blocks feel of it", b.Felt(p, 10), want)
+			equal(t, "distance that is left", p.Fallen, 0.0)
+		}
+	})
+}
+
+func TestEffectsAskBeforeTheyWork(t *testing.T) {
+	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
+		r := &ranger{refuse: true, wants: Pangs}
+		b.env.Listener = r
+		b.Entities.hears = r.Wants()
+		e, m := b.put("cow", 0.5, 64, 0.5)
+		b.afflict(e, "poison", 1, 100)
+		b.pass(100)
+		equal(t, "health", m.Health, float32(10))
+		if n := r.times("ache1"); n != 100/12 {
+			t.Errorf("asked %d times", n)
+		}
+		harm := Effect{ID: b.effect("instant_damage"), Ticks: 1}
+		b.dose(e, harm, 1, Source{Type: registry.None}, ByDrink)
+		equal(t, "health", m.Health, float32(10))
+		r.refuse = false
+		b.dose(e, harm, 1, Source{Type: registry.None}, ByDrink)
+		equal(t, "health", m.Health, float32(4))
+		r.hears(t, "ache0", "ache0")
+	})
+}
+
+func TestOthersSpareTheThingsOfMobs(t *testing.T) {
+	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
+		r := &ranger{}
+		b.env.Listener = r
+		e, _ := b.put("zombie", 0.5, 64, 0.5)
+		helmet := b.stack("iron_helmet", 1)
+		for _, x := range []struct {
+			refuse bool
+			change int32
+			worn   int32
+		}{{false, 0, 3}, {true, 0, 0}, {false, 5, 5}} {
+			r.refuse, r.change = x.refuse, func(about any) {
+				if x.change > 0 {
+					*about.(*int32) = x.change
+				}
+			}
+			left, broke := b.scuffed(e, helmet, 3)
+			equal(t, "breaks", broke, false)
+			equal(t, "points", b.env.Items.Damage(left), x.worn)
+		}
+		r.hears(t, "scuff3", "scuff3", "scuff3")
+	})
+}
+
+func TestOthersKeepTheWaterAway(t *testing.T) {
+	eachShore(t, shoreSky{}, func(t *testing.T, b *lab) {
+		r := &ranger{refuse: true}
+		b.env.Listener = r
+		blaze, hot := b.put("blaze", 0.5, 64, 0.5)
+		cow, burning := b.put("cow", 1.5, 64, 0.5)
+		_, dry := b.put("axolotl", -0.5, 64, 0.5)
+		pig, wet := b.put("pig", 0.5, 64, 1.5)
+		for _, m := range []*Mob{hot, burning, dry, wet} {
+			m.Still = true
+		}
+		splash := func() {
+			burning.Fire, dry.Air, wet.Fire = 200, 100, 200
+			hot.pause, hot.Health, wet.Health, wet.pause = 0, 20, 10, 0
+			r.asked = nil
+			b.throwBottle("splash_potion", blaze)
+			equal(t, "times that others were asked", r.times("drench1 2 1"), 1)
+		}
+		splash()
+		equal(t, "nothing happens", fmt.Sprint(hot.Health, burning.Fire > 0, dry.Air < 100), "20 true true")
+		r.refuse = false
+		splash()
+		equal(t, "all is as usual", fmt.Sprint(hot.Health, burning.Fire > 0, dry.Air > 100), "19 false true")
+		r.change = func(about any) {
+			if x, ok := about.(*Drench); ok {
+				x.Hurts, x.Quenches, x.Wets = []*entity.Entity{pig}, []*entity.Entity{cow}, nil
+			}
+		}
+		splash()
+		equal(t, "it is as others want", fmt.Sprint(hot.Health, wet.Health < 10, burning.Fire > 0, wet.Fire > 0, dry.Air < 100), "20 true false true true")
 	})
 }

@@ -50,7 +50,7 @@ type Minor interface {
 }
 
 // Frequent is a set of events that are too frequent to report them to nobody.
-type Frequent uint8
+type Frequent uint16
 
 const (
 	Moves Frequent = 1 << iota
@@ -61,6 +61,9 @@ const (
 	Ways
 	Bounces
 	Stares
+	Clashes
+	Landings
+	Pangs
 )
 
 // Exit says why an entity leaves a level, in the words of the plugin API. It is empty when it only goes to another one.
@@ -238,7 +241,7 @@ func (s *Entities) tellBumps(l *tick.Level, e *entity.Entity, h *Hull) {
 		case !alive(e) || !alive(o):
 		case mounts && takes:
 			x.takes = !s.Mount(o, e)
-		case pushes:
+		case pushes && s.clash(e, o):
 			push := apart(e.Body.Pos, o.Body.Pos, x.force)
 			edit(e, func(b *entity.Body) { b.Vel = plus(b.Vel, push) })
 		}

@@ -71,6 +71,8 @@ type Listener interface {
 	// Selecting is asked before a player picks an offer of a merchant, and Trading before it pays for one.
 	Selecting(w *Window, offer int) bool
 	Trading(w *Window, d *Deal) bool
+	// Quoting is told whenever a merchant has looked anew which offer the payment is for, -1 for none, and what it gives for it.
+	Quoting(w *Window, offer int, gives item.Stack)
 	// Crafted is told what a player has taken out of a crafting grid.
 	Crafted(w *Window, x item.Stack)
 	// Emptying is told what a player takes out of a furnace, and may change the experience for it.

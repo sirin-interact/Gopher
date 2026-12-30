@@ -1,10 +1,13 @@
 package entities
 
 import (
+	"math"
+
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
@@ -43,7 +46,20 @@ type Acts interface {
 	Constructing(e *entity.Entity, l *tick.Level, of []geom.BlockPos) bool
 	// Sorting is asked whether a copper golem puts something into a chest. It returns usual unless somebody has another answer.
 	Sorting(e *entity.Entity, l *tick.Level, chest geom.BlockPos, st item.Stack, usual func() bool) bool
+	// Clashing is asked before something is pushed away from what it touches, when Wants has Clashes.
+	Clashing(e, other *entity.Entity) bool
+	// Landing is asked before a being feels the end of a fall, when Wants has Landings. It may change how deep that was.
+	Landing(e *entity.Entity, at geom.BlockPos, fallen *float64) bool
+	// Aching is asked each time before an effect works, when Wants has Pangs.
+	Aching(e *entity.Entity, effect registry.ID, level int32) bool
+	// Scuffing is asked before something wears off that a being has which is no player. It returns by how much.
+	Scuffing(e *entity.Entity, st item.Stack, points int32) int32
+	// Drenching is asked before a bottle of water does something to the beings around. It may change to whom.
+	Drenching(bottle *entity.Entity, x *Drench) bool
 }
+
+// Drench is whom a bottle of water hurts, whose flames it puts out, and who gets wet that would dry up.
+type Drench struct{ Hurts, Quenches, Wets []*entity.Entity }
 
 // HookState is what a fishing rod has got hold of, with the numbers of the plugin API.
 type HookState uint8
@@ -94,4 +110,82 @@ func (Quiet) Bobbing(*entity.Entity, HookState)                                {
 func (Quiet) Constructing(*entity.Entity, *tick.Level, []geom.BlockPos) bool   { return true }
 func (Quiet) Sorting(_ *entity.Entity, _ *tick.Level, _ geom.BlockPos, _ item.Stack, usual func() bool) bool {
 	return usual()
+}
+
+func (Quiet) Clashing(_, _ *entity.Entity) bool                           { return true }
+func (Quiet) Landing(*entity.Entity, geom.BlockPos, *float64) bool        { return true }
+func (Quiet) Aching(*entity.Entity, registry.ID, int32) bool              { return true }
+func (Quiet) Scuffing(_ *entity.Entity, _ item.Stack, points int32) int32 { return points }
+func (Quiet) Drenching(*entity.Entity, *Drench) bool                      { return true }
+
+// clash reports whether e is pushed away from something that it touches.
+func (s *Entities) clash(e, o *entity.Entity) bool {
+	return s.hears&Clashes == 0 || s.env.Listener.Clashing(e, o) && alive(e)
+}
+
+// clashes is what crowd does when somebody has a say in it.
+func clashes(s *Entities, e *entity.Entity, _ *Mob, d *deed) {
+	if o := s.roomOf(e).ents.ByID(d.other); alive(o) && s.clash(e, o) {
+		push := apart(e.Body.Pos, o.Body.Pos, shove)
+		edit(e, func(b *entity.Body) { b.Vel = plus(b.Vel, push) })
+	}
+}
+
+// feelsFall asks whether a being feels the end of a fall, and remembers how deep that was after all.
+func (s *Entities) feelsFall(e *entity.Entity, l *Living) bool {
+	if s.hears&Landings == 0 {
+		return true
+	}
+	at := e.Body.Pos
+	at.Y -= sole
+	deep := l.Fallen
+	if !s.env.Listener.Landing(e, blockAt(at), &deep) || !(deep > 0) {
+		deep = 0
+	}
+	l.Fallen, l.felt = deep, deep
+	return deep > 0 && alive(e) && !l.Dead()
+}
+
+// Felt returns how deep a player has fallen in the opinion of others when it was fallen blocks.
+func (s *Entities) Felt(p *Player, fallen float64) float64 {
+	if s.hears&Landings == 0 {
+		return fallen
+	}
+	return p.felt
+}
+
+// comesToGround is the end of the fall of a mob when somebody has a say in it.
+func comesToGround(s *Entities, e *entity.Entity, m *Mob, d *deed) {
+	r := s.roomOf(e)
+	was := m.Fallen
+	m.Fallen = float64(d.n)
+	if !s.feelsFall(e, &m.Living) || !s.still(r, e, m) {
+		m.Fallen = was
+		return
+	}
+	deep := m.Fallen
+	if state, _ := r.Blocks.Get(blockAt(d.at)); s.feeling != nil && s.touches[s.data.States[state].Block].hit {
+		s.feeling.Land(r.Level, blockAt(d.at), e, deep)
+	}
+	if !s.still(r, e, m) {
+		return
+	}
+	damage, points := s.impact(r.space, e, &e.Body, &m.Living, geom.Vec3{Y: -deep})
+	m.Fallen = was
+	if points <= 0 {
+		return
+	}
+	m.dropped = drop{deep, m.clung}
+	if s.Hurt(e, s.Damage(damage), points); m.kind.lifeless && s.still(r, e, m) {
+		thuds(s, e, m, &deed{n: points})
+	}
+}
+
+// scuffed is wornDown for what a being has that is no player.
+func (s *Entities) scuffed(e *entity.Entity, st item.Stack, points int32) (left item.Stack, broke bool) {
+	lost := s.wearOf(st, points)
+	if lost > 0 {
+		lost = s.env.Listener.Scuffing(e, st, lost)
+	}
+	return s.lessened(st, min(lost, math.MaxInt32/2))
 }

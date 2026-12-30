@@ -82,7 +82,7 @@ func (s *Entities) fall(r *room, e *entity.Entity, l *Living, d geom.Vec3) {
 			p.cushion = nil
 		}
 	}
-	if e.Body.OnGround && l.Fallen > 0 {
+	if e.Body.OnGround && l.Fallen > 0 && s.feelsFall(e, l) {
 		s.land(r, e, &e.Body, l, d)
 	}
 	if e.Body.OnGround || d.Y > 0 {

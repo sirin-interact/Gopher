@@ -1,6 +1,7 @@
 package plugapi
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 
@@ -58,13 +59,7 @@ func (r raids) Resonating(l *tick.Level, bell geom.BlockPos, raiders []*entity.E
 	}
 	x := event.BellHums{W: int32(l.Index), Block: bell, Shown: idsOf(raiders)}
 	r.bus.Fire(&x)
-	var shown []*entity.Entity
-	for _, id := range x.Shown {
-		if e, err := r.entity(id); err == nil && entities.LivingOf(e) != nil && r.game.Entities.Level(e) == l {
-			shown = append(shown, e)
-		}
-	}
-	return shown
+	return slices.DeleteFunc(r.beingsAmong(x.Shown), func(e *entity.Entity) bool { return r.game.Entities.Level(e) != l })
 }
 
 func (r raids) Revealing(l *tick.Level, bell geom.BlockPos, e *entity.Entity) bool {

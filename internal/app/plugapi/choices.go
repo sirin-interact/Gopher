@@ -78,6 +78,12 @@ func (w windows) Selecting(v *container.Window, offer int) bool {
 	return !e.Cancelled
 }
 
+func (w windows) Quoting(v *container.Window, offer int, gives item.Stack) {
+	if x := w.peer(); x != nil && w.bus.Wants(event.KindTradeQuote) {
+		w.bus.Fire(&event.TradeQuote{P: x.id, View: v.ID(), Offer: int32(offer), Gives: gives})
+	}
+}
+
 func (w windows) Trading(_ *container.Window, d *container.Deal) bool {
 	x := w.peer()
 	if x == nil || !w.bus.Wants(event.KindTradeDone) {

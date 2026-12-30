@@ -27,6 +27,7 @@ type Living struct {
 	Air                int32
 	Fire               int32   // ticks it still burns, below 0 while it cannot catch fire
 	Fallen             float64 // distance since it last stood
+	felt               float64 // what somebody has made of the last fall
 	DeadFor            int32
 	Gear               [gearSlots]item.Stack // as others see it
 	Lungs              int32                 // the most air it has, 0 for the usual
