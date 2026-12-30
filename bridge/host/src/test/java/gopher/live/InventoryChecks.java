@@ -8,6 +8,7 @@ import static gopher.value.Check.fails;
 import static gopher.value.Check.holds;
 import static gopher.value.Check.same;
 
+import com.google.gson.JsonParser;
 import gopher.live.inventory.HostInventory;
 import gopher.live.recipe.Choices;
 import gopher.value.nbt.Compound;
@@ -252,6 +253,10 @@ final class InventoryChecks {
                 RecipeChoice.itemType(ItemType.STONE, ItemType.DIRT), new RecipeChoice.MaterialChoice(Material.STICK))), "smithing");
         same(Snbt.parse("{type:'minecraft:smithing_transform',base:['minecraft:stone','minecraft:dirt'],"
                 + "addition:['minecraft:stick'],result:{id:'minecraft:diamond',count:1}}"), core.recipes().get(key.toString()));
+        holds(Bukkit.removeRecipe(key), "removed");
+        holds(((LiveServer) Bukkit.getServer()).addRecipe(key, JsonParser.parseString("{type:'minecraft:smithing_transform',"
+                + "base:'minecraft:stone',result:{id:'minecraft:diamond'}}").getAsJsonObject()), "smithing without a template");
+        same(RecipeChoice.empty(), ((SmithingTransformRecipe) Bukkit.getRecipe(key)).getTemplate());
         holds(Bukkit.removeRecipe(key), "removed");
         ShapelessRecipe strange = new ShapelessRecipe(key, new ItemStack(Material.DIAMOND));
         holds(Bukkit.addRecipe(strange.addIngredient(new Heavy())), "the core asks");

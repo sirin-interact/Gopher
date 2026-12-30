@@ -150,6 +150,7 @@ public abstract class HostPlayer extends HostHuman implements Player {
     private final Map<UUID, ResourcePackCallback> packs = new ConcurrentHashMap<>();
     private volatile int packStatus = NO_PACK;
     private volatile boolean isStandIn;
+    volatile Players listedBy;
     private PlayerInfo info;
     private double[] lastNumbers;
     private PlayerProfile profile;
@@ -286,12 +287,13 @@ public abstract class HostPlayer extends HostHuman implements Player {
 
     @Override
     public Player getPlayer() {
-        return isOnline() ? this : null;
+        return this;
     }
 
     @Override
     public boolean isOnline() {
-        return Live.players().isOnline(this);
+        Players current = Live.players();
+        return current.isCurrent(this) || current.byUuid(getUniqueId()) != null;
     }
 
     @Override

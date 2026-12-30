@@ -9,6 +9,8 @@ import static gopher.nms.Official.named;
 import static gopher.nms.Official.set;
 import static gopher.nms.Official.type;
 
+import com.google.gson.JsonElement;
+import gopher.live.LiveServer;
 import it.unimi.dsi.fastutil.shorts.Short2ObjectMap;
 import it.unimi.dsi.fastutil.shorts.ShortSet;
 import java.lang.invoke.MethodHandle;
@@ -20,6 +22,7 @@ import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Properties;
 import java.util.UUID;
 import java.util.WeakHashMap;
 import java.util.function.Consumer;
@@ -77,6 +80,14 @@ public final class Additions {
         return callStatic(type("world.item.crafting.Ingredient"), "of", stacks.stream().map(stack -> call(stack, "getItem")));
     }
 
+    /** Recipes of the game come to the core and to other plugins as recipes of the API. */
+    public static void addRecipe(Object manager, Object holder) {
+        Class<?> recipes = type("world.item.crafting.Recipe");
+        String codec = Official.hasField(recipes, "DIRECT_CODEC") ? "DIRECT_CODEC" : "CODEC";
+        JsonElement form = Bridges.toJson(constant(recipes, codec), call(holder, "value"));
+        ((LiveServer) Bukkit.getServer()).addRecipe(Constants.keyOfRecipe(holder), form.getAsJsonObject());
+    }
+
     public static Object fertilize(Object use) {
         Block block = LevelAccess.block(call(use, "getLevel"), call(use, "getClickedPos"));
         boolean grows = block.applyBoneMeal(Spots.face(call(use, "getClickedFace")));
@@ -123,6 +134,11 @@ public final class Additions {
 
     public static Server server(Object level) {
         return Bukkit.getServer();
+    }
+
+    /** The settings of server.properties with other values. The options of the command line change none of them here. */
+    public static Object reload(Object settings, Object registries, Properties values, Object options) {
+        return call(settings, "reload", registries, values);
     }
 
     public static void nothing(Object self, boolean answer) {}
