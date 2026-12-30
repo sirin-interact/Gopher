@@ -7,12 +7,14 @@ import static gopher.value.Check.holds;
 import static gopher.value.Check.needsPack;
 import static gopher.value.Check.same;
 
+import gopher.live.structure.HostStructures;
 import gopher.value.Values;
 import gopher.value.nbt.Compound;
 import gopher.value.nbt.NbtWriter;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
@@ -156,6 +158,8 @@ final class PlaceChecks {
         StructureManager structures = Bukkit.getStructureManager();
         boolean former = Bukkit.getUnsafe().getDataVersion() == 4671;
         same(former ? "structures" : "structure", structures.getStructureFile(new NamespacedKey("rules", "hut")).getParentFile().getName());
+        same(Path.of("world", "generated", "rules"), // plugins and we know the folder of a world as ./world
+                new HostStructures(Path.of(".", "world")).getStructureFile(new NamespacedKey("rules", "hut")).toPath().getParent().getParent());
         Compound old = Compound.builder().put("DataVersion", 3700).put("size", List.<Object>of(2, 1, 1))
                 .put("palette", List.<Object>of(Compound.of("Name", "minecraft:no_such_block"), Compound.of("Name", "minecraft:stone")))
                 .put("blocks", List.<Object>of(Compound.of("pos", List.<Object>of(0, 0, 0)).with("state", 0),
