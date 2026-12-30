@@ -236,6 +236,8 @@ func (b *Beings) Catch(e *entity.Entity) {
 	}
 }
 
+func (b *Beings) Skid(e *entity.Entity) { b.Ents.Skid(e) }
+
 func (b *Beings) Push(e *entity.Entity, speed geom.Vec3) {
 	if p, ok := e.Logic.(*entities.Player); ok && (p.Mode == entities.Spectator || p.Abilities.Flying) {
 		return

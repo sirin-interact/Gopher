@@ -170,7 +170,8 @@ func (x *Stand) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Inten
 	}
 	x.ground = contact
 	w.space.Stick(b, &x.ground, entity.Stance{})
-	f := w.feel(e, &d, speed)
+	f := w.s.feel(w.space, newWay(b.Size, e.Body.Pos, b.Pos, speed), d.fallen)
+	b.Vel.Y = f.carry(b.Vel.Y)
 	x.grip = f.grip
 	switch {
 	case x.fluids.Water > 0:
@@ -188,6 +189,7 @@ func (x *Stand) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Inten
 		drag := float64(slip * legDrag)
 		b.Vel = overlay(b.Vel, drag, airDrag, drag)
 	}
+	f.brake(b)
 	switch {
 	case f.wet:
 		x.Fire = 0

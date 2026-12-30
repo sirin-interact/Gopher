@@ -7,6 +7,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/play/feat"
 	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/domain/block"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
@@ -706,6 +707,7 @@ func (l *level) measureDay(p pos, s state) {
 const (
 	honeyTop  = 0.9375 // height up to which somebody can slide down at its side
 	honeySide = 0.4375
+	skids     = -0.12 // speed from which on it can be heard, a little less than what everything slides with
 )
 
 // slideDown keeps somebody from falling who slides down the side of honey.
@@ -718,6 +720,17 @@ func slideDown(l *level, p pos, s state, e being) {
 	if far+1e-7 <= reach {
 		return
 	}
-	l.b.env.Beings.Catch(e)
+	if b.Vel.Y < skids && (float64(p.Y+1) >= b.Box().Max.Y-1e-5 || l.get(block.Next(p, geom.Up)) != s) {
+		l.b.env.Beings.Skid(e)
+	}
+	switch g := e.Logic.(type) {
+	case *Falling:
+		g.fallen = 0
+		l.setSpeed(e, entity.Slide(b.Vel))
+	case *Primed:
+		l.setSpeed(e, entity.Slide(b.Vel))
+	default: // it has slowed itself down
+		l.b.env.Beings.Catch(e)
+	}
 	l.b.env.Feats.Tell(e, feat.Feat{Kind: "minecraft:slide_down_block", At: &p, State: &s})
 }

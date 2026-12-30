@@ -217,26 +217,27 @@ func (w *worker) travel(b *entity.Body, d *drift, t *entity.Traits) (entity.Cont
 func (w *worker) feel(e *entity.Entity, d *drift, speed geom.Vec3) felt {
 	b := &e.Next
 	f := w.s.feel(w.space, newWay(b.Size, e.Body.Pos, b.Pos, speed), d.fallen)
-	if f.slides && !b.OnGround {
-		b.Vel = slide(b.Vel)
-	}
+	f.brake(b)
 	b.Vel.Y = f.carry(b.Vel.Y)
 	return f
 }
 
-// slide slows down what falls along honey.
-func slide(v geom.Vec3) geom.Vec3 {
-	const gravity, drag = 0.08, float64(float32(0.98))
-	const starts, brakes, pace = -0.08, -0.13, -0.05
-	fall := v.Y/drag + gravity
-	if fall >= starts {
-		return v
+// brake slows down what slides along honey.
+func (f *felt) brake(b *entity.Body) {
+	if f.slides && !b.OnGround {
+		b.Vel = entity.Slide(b.Vel)
 	}
-	if fall < brakes {
-		v.X, v.Z = v.X*pace/fall, v.Z*pace/fall
+}
+
+// slides is brake for a thing that asks no blocks for anything else. It had a speed when it moved.
+func (w *worker) slides(e *entity.Entity, speed geom.Vec3) bool {
+	b := &e.Next
+	if b.OnGround || entity.Slide(b.Vel) == b.Vel {
+		return false
 	}
-	v.Y = (pace - gravity) * drag
-	return v
+	f := w.s.feel(w.space, newWay(b.Size, e.Body.Pos, b.Pos, speed), 0)
+	f.brake(b)
+	return f.slides
 }
 
 // harm appends the damage that blocks and fluids do to a thing in this tick and keeps its fire up to date.

@@ -319,6 +319,7 @@ type crowd struct {
 	blasts   int
 	hatched  []key.Key
 	cradle   geom.Vec3 // of the last one
+	skids    []*entity.Entity
 	shots    int
 	portals  int
 	ailing   []key.Key
@@ -352,6 +353,7 @@ type flash struct {
 func (c *crowd) Omen(*entity.Entity) bool { return c.omen }
 func (c *crowd) Dismiss(e *entity.Entity) { c.Remove(nil, e) }
 func (c *crowd) Catch(*entity.Entity)     {}
+func (c *crowd) Skid(e *entity.Entity)    { c.skids = append(c.skids, e) }
 
 func (c *crowd) HearNote(*tick.Level, geom.BlockPos)        { c.notes++ }
 func (c *crowd) AngerBees(*tick.Level, geom.BlockPos)       { c.angered++ }

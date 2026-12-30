@@ -146,7 +146,7 @@ func (s *Entities) silent(e *entity.Entity) bool {
 // StuckIn returns the block that an arrow sticks in.
 func StuckIn(e *entity.Entity) (at geom.BlockPos, ok bool) {
 	x, ok := e.Logic.(*Projectile)
-	if !ok || !x.stuck {
+	if !ok || !x.stuck || x.returning {
 		return at, false
 	}
 	return x.in, true

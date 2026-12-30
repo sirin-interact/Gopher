@@ -115,6 +115,7 @@ func (x *Boat) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent
 		return dst
 	}
 	x.hits(w, b, speed, hit.X, hit.Z)
+	w.slides(e, speed)
 	b.Vel = plus(b.Vel, x.pushed)
 	if x.taking != 0 || x.noticed {
 		dst = append(dst, tick.Intent{Kind: tick.Custom, Do: x.work})

@@ -402,6 +402,28 @@ func (s *Entities) isInside(l *tick.Level, id entity.ID) {
 	}
 }
 
+const skidOdds = 5 // one of so many ticks that something slides
+
+// Skid lets those around hear and see now and then that something slides down honey.
+func (s *Entities) Skid(e *entity.Entity) {
+	if b := LivingOf(e); b != nil && b.Dead() {
+		return
+	}
+	switch e.Logic.(type) {
+	case *Mob, *Stand, *Cart, *Boat:
+	default:
+		if s.Types.Info(e.Type).Class != "PrimedTnt" {
+			return
+		}
+	}
+	if s.rand.IntN(skidOdds) == 0 {
+		s.play(e, "minecraft:block.honey_block.slide", 1, 1, true)
+	}
+	if s.rand.IntN(skidOdds) == 0 {
+		s.emit(e, "HONEY_SLIDE")
+	}
+}
+
 func feelsBlocks(s *Entities, e *entity.Entity, _ *Mob, _ *deed) { s.isInside(s.Level(e), e.ID) }
 
 func stepsOn(s *Entities, e *entity.Entity, _ *Mob, d *deed) {

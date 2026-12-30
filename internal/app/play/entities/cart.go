@@ -212,7 +212,7 @@ func (x *Cart) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent
 			}
 		}
 	} else {
-		ok = x.tumble(w, b, pace)
+		ok = x.tumble(w, e, b, pace)
 		if x.fallen += max(e.Body.Pos.Y-b.Pos.Y, 0); wet {
 			x.fallen = 0
 		}
@@ -251,7 +251,7 @@ func (x *Cart) busy(e *entity.Entity) bool {
 func limitedTo(v, most float64) float64 { return min(max(v, -most), most) }
 
 // tumble moves a cart without a rail.
-func (x *Cart) tumble(w *worker, b *entity.Body, pace float64) bool {
+func (x *Cart) tumble(w *worker, e *entity.Entity, b *entity.Body, pace float64) bool {
 	b.Vel.X, b.Vel.Z = limitedTo(b.Vel.X, pace), limitedTo(b.Vel.Z, pace)
 	derailed, flying := geom.Vec3{X: groundDrag, Y: groundDrag, Z: groundDrag}, geom.Vec3{X: flyDrag, Y: flyDrag, Z: flyDrag}
 	if x.tuning != nil {
@@ -268,6 +268,9 @@ func (x *Cart) tumble(w *worker, b *entity.Body, pace float64) bool {
 	if hit.X || hit.Z {
 		x.bumped = speed
 		x.hits(w, b, way, hit.X, hit.Z)
+	}
+	if w.slides(e, way) {
+		x.fallen = 0
 	}
 	if !b.OnGround {
 		b.Vel = overlay(b.Vel, flying.X, flying.Y, flying.Z)

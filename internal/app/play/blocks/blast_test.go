@@ -1,6 +1,7 @@
 package blocks
 
 import (
+	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -84,6 +85,42 @@ func TestFallingBlocksThatHoverOrVanish(t *testing.T) {
 			t.Error("CancelDrop is not saved")
 		}
 	}
+}
+
+func TestBodiesSlideDownHoney(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		s := sceneOf(t, d, "minecraft:overworld").floor()
+		s.fill(p3(0, 1, 0), p3(0, 40, 0), "honey_block")
+		s.fill(p3(8, 1, 0), p3(8, 40, 0), "stone")
+		for _, c := range []struct {
+			name  string
+			kind  registry.ID
+			logic func() any
+			x     float64
+			fell  float64 // blocks in 12 ticks
+		}{
+			{"sand at honey", s.b.known.falling, func() any { return &Falling{State: s.state("sand"), table: s.b.table} }, 1.46, 2.853372},
+			{"tnt at honey", s.b.known.primed, func() any { return &Primed{Fuse: 200, State: s.b.known.tnt, table: s.b.table} }, 1.46, 2.853372},
+			{"sand at stone", s.b.known.falling, func() any { return &Falling{State: s.state("sand"), table: s.b.table} }, 9.5, 13.666403},
+		} {
+			s.crowd.skids = nil
+			e := s.crowd.Spawn(s.l.Level, c.kind, geom.Vec3{X: c.x, Y: 30, Z: .5}, geom.Vec3{Y: -1}, c.logic())
+			s.b.Track(s.l.Level, e)
+			s.run(12)
+			if fell := 30 - e.Body.Pos.Y; math.Abs(fell-c.fell) > 1e-5 {
+				t.Errorf("%s falls %v blocks", c.name, fell)
+			}
+			if f, ok := e.Logic.(*Falling); ok && c.x < 2 && f.fallen > .2 {
+				t.Errorf("%s would hit as after a fall of %v blocks", c.name, f.fallen)
+			}
+			// Being next to two blocks of honey does not make it louder.
+			if n := len(s.crowd.skids); c.x < 2 && n != 12 || c.x > 2 && n > 0 {
+				t.Errorf("%s slides %d times in 12 ticks", c.name, n)
+			}
+			s.crowd.Dismiss(e)
+			s.run(1)
+		}
+	})
 }
 
 // Whoever gives them new data takes their logic away.
