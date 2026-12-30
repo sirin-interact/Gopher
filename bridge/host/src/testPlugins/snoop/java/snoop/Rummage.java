@@ -10,6 +10,7 @@ import java.lang.reflect.Modifier;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
+import java.util.Properties;
 import java.util.Random;
 import java.util.Set;
 import java.util.UUID;
@@ -238,6 +239,15 @@ final class Rummage {
     }
 
     /** Builders of heads reach into the class of the meta, because the API had no way for that once. */
+    /** What a plugin gets that wants another server.properties. */
+    private void settings(Object server) throws ReflectiveOperationException {
+        Object usual = invoke(server.getClass().getField("settings").get(server), "getProperties");
+        Properties values = new Properties((Properties) usual.getClass().getField("properties").get(usual));
+        values.setProperty("enforce-secure-profile", "false");
+        Object other = invoke(usual, "reload", invoke(server, "registryAccess"), values, server.getClass().getField("options").get(server));
+        expect("Whether the server wants signatures", false, other.getClass().getField("enforceSecureProfile").get(other));
+    }
+
     /** Since 26.4 the words behind arguments of the game come from such a source. */
     private void proposals(Object source) throws ReflectiveOperationException {
         if (Stream.of(source.getClass().getMethods()).noneMatch(method -> method.getName().equals("entity"))) {
@@ -672,6 +682,7 @@ final class Rummage {
         expect("What whoever runs a command cannot do", List.of(),
                 Stream.of(source.getClass().getMethods()).filter(method -> Modifier.isAbstract(method.getModifiers())).toList());
         proposals(source);
+        settings(invoke(player.getServer(), "getServer"));
         expect("The entity", player, invoke(handle, "getBukkitEntity"));
         long ways = Stream.of(player.getServer().getClass().getMethods()).filter(method -> method.getName().equals("getServer")).count();
         expect("The ways to the official server", 1L, ways);

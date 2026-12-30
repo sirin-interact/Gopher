@@ -707,6 +707,9 @@ boolean contains(java.lang.String) = Additions.contains
 in net.minecraft.world.item.crafting.Ingredient
 static net.minecraft.world.item.crafting.Ingredient ofStacks(java.util.List) = Additions.ingredientOf
 
+in net.minecraft.server.dedicated.DedicatedServerProperties
+net.minecraft.server.dedicated.DedicatedServerProperties reload(net.minecraft.core.HolderGetter$Provider, java.util.Properties, joptsimple.OptionSet) = Additions.reload
+
 in net.minecraft.world.item.crafting.RecipeManager
 void addRecipe(net.minecraft.world.item.crafting.RecipeHolder) = Additions.addRecipe
 

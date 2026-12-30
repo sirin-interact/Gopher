@@ -22,6 +22,7 @@ import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Properties;
 import java.util.UUID;
 import java.util.WeakHashMap;
 import java.util.function.Consumer;
@@ -133,6 +134,11 @@ public final class Additions {
 
     public static Server server(Object level) {
         return Bukkit.getServer();
+    }
+
+    /** The settings of server.properties with other values. The options of the command line change none of them here. */
+    public static Object reload(Object settings, Object registries, Properties values, Object options) {
+        return call(settings, "reload", registries, values);
     }
 
     public static void nothing(Object self, boolean answer) {}
