@@ -133,7 +133,7 @@ public final class Menus {
             OPEN.remove(host.getUniqueId());
             call(menu, "removed", player);
             set(player, "containerMenu", get(player, "inventoryMenu"));
-            LiveItems.settleAll();
+            LiveItems.collectAll();
             host.updateInventory();
         }
 
@@ -187,7 +187,7 @@ public final class Menus {
             if (host != null && host.window() instanceof Window window
                     && (!named || get(packet, "containerId").equals(ofMenu(window.menu, "containerId")))) {
                 handle(window, packet);
-                LiveItems.settleAll();
+                LiveItems.collectAll();
             }
         }));
         return true;

@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 
 	"github.com/sirin-interact/gopher/internal/adapter/store"
 )
@@ -63,6 +65,26 @@ func journalFile(dir string) string { return filepath.Join(dir, workDir, "journa
 func readJournal(dir string) (journal, error) {
 	var j journal
 	return j, readJSON(journalFile(dir), &j)
+}
+
+// check refuses to touch folders that no conversion of this world has had, because the journal comes with the world, and that from anybody.
+func (j journal) check(dir string) error {
+	refused := func(suffix string) error {
+		return fmt.Errorf("%s does not fit to this world, because it names the folder %q. If you got the world from somebody else, delete %s in it and start again",
+			journalFile(dir), dir+suffix, workDir)
+	}
+	for _, suffix := range slices.Concat(j.Roots, j.Gone) {
+		parts := strings.FieldsFunc(suffix, func(r rune) bool { return r == '/' || r == '\\' })
+		if suffix != "" && suffix[0] != '_' || slices.Contains(parts, "..") {
+			return refused(suffix)
+		}
+	}
+	for _, suffix := range j.Roots {
+		if root := dir + suffix; j.Step != stepClean && exists(root) && !exists(filepath.Join(root, workDir)) {
+			return refused(suffix)
+		}
+	}
+	return nil
 }
 
 // enter keeps the step before when the new one cannot be written.

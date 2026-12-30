@@ -3,6 +3,7 @@
 - [The folder .gopher](#the-folder-gopher)
 - [Backups](#backups)
 - [Worlds of plugins](#worlds-of-plugins)
+- [Links in worlds](#links-in-worlds)
 - [Going back](#going-back)
 - [Updates](#updates)
 - [Without internet](#without-internet)
@@ -42,6 +43,16 @@ So the daily backup is your task, as with Paper. Stop the server and copy its fo
 Worlds that a plugin such as Multiverse opens are left alone until the plugin opens them. Then the same happens as with the main world: a backup in `.gopher/backups`, and a conversion if the version is older.
 
 Up to Minecraft 1.21.11 each of them has a folder next to the main world. Since 26.1 they are inside of it, in `dimensions/minecraft/<name>`, and Gopher moves them there. What it did with each of them is added to `.gopher/report.txt`.
+
+## Links in worlds
+
+The folder of a world may itself be a symbolic link, for example to another disk. Links inside of it are only followed when `allowed_symlinks.txt` in the folder of the server has their targets, as on Paper. Without that, a downloaded world could make the server write to files outside of it. Each line is the beginning of a path, or a pattern:
+
+```
+/mnt/disk/
+[glob]/srv/worlds/*/region
+[regex]/home/[a-z]+/maps/.*
+```
 
 ## Going back
 

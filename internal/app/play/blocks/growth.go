@@ -16,7 +16,7 @@ func (l *level) grow(p pos, s, to state) bool { return l.turn(p, s, to, Grows, p
 
 // fertilized applies the changes bone meal makes, when the listener lets it.
 func (l *level) fertilized(p pos, s state, by Player, changes ...Change) bool {
-	if by != nil && !l.b.env.Listener.Fertilizing(by, l.place(p, s), &changes) || l.get(p) != s {
+	if by != nil && !l.b.env.Listener.Fertilizing(by, l.place(p, s), &changes) || l.get(p) != s || !l.feeds(by) {
 		return false
 	}
 	for _, c := range changes {
@@ -524,7 +524,7 @@ func (l *level) growTree(places []pos, s state, features []key.Key, by Player) b
 	for i, p := range places {
 		l.world.Set(p, was[i])
 	}
-	if !ok || !l.b.env.Listener.Growing(l.place(places[0], s), &changes, by) || l.get(places[0]) != was[0] {
+	if !ok || !l.b.env.Listener.Growing(l.place(places[0], s), &changes, by) || l.get(places[0]) != was[0] || !l.feeds(by) {
 		return false
 	}
 	for _, p := range places {
@@ -1126,12 +1126,12 @@ func (l *level) drip(tip, source pos, roll float32) {
 		there := l.get(at)
 		switch {
 		case l.b.is(there, k.cauldron):
-			if !l.stir(at, there, empty, NaturalFill, nil) {
+			if !l.stir(at, there, empty, NaturalFill, nil, nil) {
 				return
 			}
 		case fluid == block.Water && l.b.is(there, k.waterCauldron):
 			if n := t.Get(there, block.Level); n < 3 {
-				if !l.stir(at, there, t.With(there, block.Level, n+1), NaturalFill, nil) {
+				if !l.stir(at, there, t.With(there, block.Level, n+1), NaturalFill, nil, nil) {
 					return
 				}
 			}

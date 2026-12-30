@@ -47,7 +47,12 @@ type Shot struct {
 	Turn   float32  // degrees to the side, for ShootFrom
 	Bow    *BowShot // nil for what no bow or crossbow shoots
 	Thrown *Throw   // nil for what no player throws
+
+	costs *price // unless Bow or Thrown say that nothing is used up
 }
+
+// free reports whether a listener has decided that nothing is used up.
+func (x *Shot) free() bool { return x.Bow != nil && !x.Bow.Uses || x.Thrown != nil && !x.Thrown.Uses }
 
 // BowShot is what a listener may know about a shot from a bow. It can keep the arrow from being used up.
 type BowShot struct {
@@ -118,14 +123,21 @@ func (s *Entities) Shoot(l *tick.Level, x Shot) *entity.Entity {
 			return nil
 		}
 		if x.Bow.Replaced {
+			if !x.free() && !x.costs.paid() {
+				return nil
+			}
 			return e
 		}
 	}
 	if !s.env.Listener.Launching(e, x.By) || x.By != nil && !alive(x.By) || lives && by.Dead() {
 		return nil
 	}
-	if x.Bow != nil && !x.Bow.Uses && p.Pickup == Anybody {
-		p.Pickup = CreativeOnly
+	if x.free() {
+		if p.Pickup == Anybody {
+			p.Pickup = CreativeOnly
+		}
+	} else if !x.costs.paid() {
+		return nil
 	}
 	s.enter(e, l)
 	if x.By != nil {
@@ -285,15 +297,11 @@ func (s *Entities) ThrowItem(p *Player, off bool) bool {
 	}
 	flying := st
 	flying.Count = 1
-	thrown := Throw{Item: st, Uses: true}
-	e := s.ShootFrom(p.Entity, Shot{Kind: s.Types.ID(how.kind), Item: flying, Force: how.force, Spread: 1, Thrown: &thrown}, how.lift)
-	if e == nil {
+	shot := Shot{Kind: s.Types.ID(how.kind), Item: flying, Force: how.force, Spread: 1, Thrown: &Throw{Item: st, Uses: true}, costs: &price{p, slot, st}}
+	if s.ShootFrom(p.Entity, shot, how.lift) == nil {
 		return false
 	}
 	s.play(p.Entity, how.sound, 0.5, 0.4/(s.rand.Float32()*0.4+0.8), true)
-	if thrown.Uses {
-		p.use(slot, st)
-	}
 	return true
 }
 
@@ -375,14 +383,14 @@ func (s *Entities) ShootBow(p *Player, off bool, ticks int32) bool {
 	if free {
 		shot.Pickup = CreativeOnly
 	}
+	if at >= 0 {
+		shot.costs = &price{p, at, arrow}
+	}
 	shot.Bow = &BowShot{Bow: weapon, Arrow: arrow, Off: off, Force: force, Uses: !free}
 	if s.ShootFrom(p.Entity, shot, 0) == nil {
 		return false
 	}
 	s.play(p.Entity, "minecraft:entity.arrow.shoot", 1, 1/(s.rand.Float32()*0.4+1.2)+force*0.5, true)
-	if shot.Bow.Uses && at >= 0 {
-		p.use(at, arrow)
-	}
 	s.tally(p, weapon)
 	s.blunt(p, slot, weapon, 1)
 	return true

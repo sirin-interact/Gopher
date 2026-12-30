@@ -462,8 +462,8 @@ func (s *Entities) useStand(p *Player, e *entity.Entity, x *Stand, t Touch) bool
 	case p.Abilities.Instabuild && old.Count <= 0 && st.Count > 0:
 		s.wear(e, &x.Living, gear, st.WithCount(1))
 	case st.Count <= 1:
+		p.Inventory.Set(slot, old) // before anybody hears of it
 		s.wear(e, &x.Living, gear, st)
-		p.Inventory.Set(slot, old)
 	case old.Count > 0:
 		return false
 	default:
@@ -519,11 +519,10 @@ func (s *Entities) putStand(p *Player, slot int, off bool, kind registry.ID, st 
 		return false
 	}
 	e.Dim = r.Dim.Key
-	if !s.env.Listener.Placing(p, e, on, side, off, st) || !may() || !s.bring(p, e, r.Level, BySomebody) {
+	if !s.env.Listener.Placing(p, e, on, side, off, st) || !may() || !s.bring(&price{p, slot, st}, e, r.Level, BySomebody) {
 		return false
 	}
 	s.play(e, "minecraft:entity.armor_stand.place", 0.75, 0.8, true)
-	p.use(slot, st)
 	return true
 }
 

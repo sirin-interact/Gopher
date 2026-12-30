@@ -261,6 +261,59 @@ func TestHandsInEvents(t *testing.T) {
 	}
 }
 
+// TestBlocksAreUsedUpBeforeAnybodyHears kills or kicks somebody who places a block, in the events that come before and after it is there.
+func TestBlocksAreUsedUpBeforeAnybodyHears(t *testing.T) {
+	for _, kills := range []bool{false, true} {
+		for _, kind := range []event.Kind{event.KindBlockFits, event.KindBlockPhysics, event.KindStatisticGrow} {
+			t.Run(fmt.Sprint(kind, " kills ", kills), func(t *testing.T) {
+				d := newDisk(testData())
+				r, h := startWithPlugins(t, d)
+				a := r.join("Alice")
+				who, at, stone := a.person(), a.at(), stateOf(d.data, "minecraft:stone")
+				armed, heard := false, false
+				on := geom.BlockPos{X: int32(at.X), Y: 3, Z: int32(at.Z) + 2}
+				r.hold(who, 0, "minecraft:stone", 5)
+				h.On(kind, func(event.Event) {
+					if heard || !armed {
+						return
+					}
+					if heard = true; kills {
+						r.entities.Kill(who.body.Entity)
+					} else {
+						who.session.Kick(text.Plain("away"))
+					}
+				})
+				a.settle() // the rarer events are only told once the server knows that somebody listens
+				r.do(func() { armed = true })
+				a.push(in.UseOn{Pos: on, Face: geom.Up, Cursor: [3]float32{0.5, 1, 0.5}, Seq: 1})
+				n := 0
+				if kills {
+					a.settle()
+				} else {
+					r.until("the inventory", func() bool { c, _ := d.players.Load(t.Context(), idOf("Alice")); return c != nil })
+					c, _ := d.players.Load(t.Context(), idOf("Alice"))
+					n = amount(c, "minecraft:stone")
+				}
+				on.Y++
+				if r.block(on) == stone {
+					n++
+				}
+				r.do(func() {
+					r.main().level.Ents.InBox(everywhere, func(e *entity.Entity) bool {
+						if e != who.body.Entity {
+							n += amount(population{r.Game}.Save(e), "minecraft:stone")
+						}
+						return true
+					})
+				})
+				if !heard || n != 5 {
+					t.Errorf("5 stones became %d, heard: %v", n, heard)
+				}
+			})
+		}
+	}
+}
+
 // TestKickedWhileDropping sends a player away while plugins hear that it drops something. Afterwards everything is there once.
 func TestKickedWhileDropping(t *testing.T) {
 	for name, deed := range map[string][]in.Message{
