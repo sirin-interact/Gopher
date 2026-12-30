@@ -73,6 +73,35 @@ func TestItemNames(t *testing.T) {
 	})
 }
 
+// Some items are called after what is in them.
+func TestNamesOfFilledItems(t *testing.T) {
+	eachVersion(t, func(t *testing.T, g *game, c *Commands) {
+		for words, want := range map[string]string{
+			"potion":                                                  "Uncraftable Potion",
+			"potion[potion_contents={potion:water}]":                  "Water Bottle",
+			"potion[potion_contents=water]":                           "Water Bottle",
+			"potion[potion_contents={potion:long_night_vision}]":      "Potion of Night Vision",
+			"splash_potion[potion_contents={potion:strong_healing}]":  "Splash Potion of Healing",
+			"tipped_arrow[potion_contents={potion:poison}]":           "Arrow of Poison",
+			"potion[potion_contents={potion:water},custom_name=Milk]": "Milk",
+			"compass":                               "Compass",
+			"compass[lodestone_tracker={}]":         "Lodestone Compass",
+			"shield":                                "Shield",
+			"shield[base_color=light_blue]":         "Light Blue Shield",
+			"player_head":                           "Player Head",
+			"player_head[profile=Notch]":            "Notch's Head",
+			"player_head[profile={id:[I;1,2,3,4]}]": "Player Head",
+			"written_book[written_book_content={title:Diary,author:Anna}]": "Diary",
+			"diamond_sword": "Diamond Sword",
+		} {
+			s, ok := command.ReadWhole[item.Stack](command.Items(g.data, c.env.Components), words, c.ConsoleSource(false))
+			if name := c.env.Lang.Plain(c.itemName(s)); !ok || name != want {
+				t.Errorf("%s is called %q, want %q", words, name, want)
+			}
+		}
+	})
+}
+
 // everyLine makes every command answer and fail in most of its ways.
 const everyLine = executeLines + conditionLines + dataLines + lootLines + functionLines + advancementLines + recipeLines + `list; list uuids; help; help tp; help nonsense; nonsense; msg Alice hi; msg Nobody hi; say @a; me waves
 gamemode creative Alice; gamemode nonsense; tp Alice 1 2 3; tp @a Bob; tp Alice 30000000 0 0; tp Alice ^ 1 2; tp Alice 1; tp Alice 1 2; tp
