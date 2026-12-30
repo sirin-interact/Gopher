@@ -240,6 +240,55 @@ final class InventoryChecks {
         inventory.clear();
     }
 
+    public static void armorAndExtraContentsShareOnlyTheirSlots() {
+        Player alice = player("Alice");
+        int id = alice.getEntityId();
+        PlayerInventory inventory = alice.getInventory();
+        inventory.clear();
+        try {
+            inventory.setItem(35, stones(8));
+            inventory.setBoots(new ItemStack(Material.IRON_BOOTS));
+            inventory.setHelmet(new ItemStack(Material.IRON_HELMET));
+            inventory.setItemInOffHand(stones(2));
+            gopher.link.TestRegion.inventoryRevision(Live.region(), id, core.inventoryRevision(id));
+            List<Integer> calls = core.record();
+            ItemStack[] extra = inventory.getExtraContents();
+            same(List.of(124), calls);
+            same(inventory.getSize() - 40, extra.length);
+            same(stones(2), extra[0]);
+            ItemStack[] armor = inventory.getArmorContents();
+            same(4, armor.length);
+            same(List.of(124), calls);
+            same(Material.IRON_BOOTS, armor[0].getType());
+            same(null, armor[1]);
+            same(null, armor[2]);
+            same(Material.IRON_HELMET, armor[3].getType());
+            calls = core.record();
+            ItemStack[] all = inventory.getContents();
+            same(stones(8), all[35]);
+            same(List.of(), calls);
+            holds(extra[0] != all[40] && armor[3] != all[39], "separate wrappers");
+            extra[0].setAmount(5);
+            same(5, all[40].getAmount());
+            same(5, core.carried(id, 40).count());
+            gopher.link.TestRegion.inventoryRevision(Live.region(), id, core.inventoryRevision(id));
+            armor[3].editMeta(meta -> meta.setUnbreakable(true));
+            holds(all[39].getItemMeta().isUnbreakable(), "shared helmet");
+            armor[0] = null;
+            extra[0] = null;
+            gopher.link.TestRegion.inventoryRevision(Live.region(), id, core.inventoryRevision(id));
+            same(Material.IRON_BOOTS, inventory.getBoots().getType());
+            same(stones(5), inventory.getExtraContents()[0]);
+            inventory.clear();
+            gopher.link.TestRegion.inventoryRevision(Live.region(), id, core.inventoryRevision(id));
+            same(null, inventory.getExtraContents()[0]);
+            same(null, inventory.getArmorContents()[3]);
+        } finally {
+            gopher.link.TestRegion.inventoryRevision(Live.region(), id, -1);
+            inventory.clear();
+        }
+    }
+
     public static void equalReplacementsDetachExistingViews() {
         Player alice = player("Alice");
         PlayerInventory inventory = alice.getInventory();

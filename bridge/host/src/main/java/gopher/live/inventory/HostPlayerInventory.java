@@ -10,7 +10,6 @@ import gopher.value.item.HostStack;
 import gopher.value.item.Stacks;
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import java.util.function.Consumer;
 import org.bukkit.Location;
@@ -393,7 +392,7 @@ public abstract class HostPlayerInventory extends SlotInventory implements Playe
 
     @Override
     public ItemStack[] getArmorContents() {
-        return Arrays.copyOfRange(getContents(), FEET, OFF_HAND);
+        return equipment(FEET, OFF_HAND);
     }
 
     @Override
@@ -403,7 +402,16 @@ public abstract class HostPlayerInventory extends SlotInventory implements Playe
 
     @Override
     public ItemStack[] getExtraContents() {
-        return Arrays.copyOfRange(getContents(), OFF_HAND, SIZE);
+        return equipment(OFF_HAND, SIZE);
+    }
+
+    private ItemStack[] equipment(int from, int to) {
+        List<HostStack> items = inspect();
+        ItemStack[] contents = new ItemStack[to - from];
+        for (int slot = from; slot < to; slot++) {
+            contents[slot - from] = live(slot, items.get(slot));
+        }
+        return contents;
     }
 
     @Override
