@@ -11,6 +11,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/item/datafile"
 	"github.com/sirin-interact/gopher/internal/domain/item/itemtest"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
@@ -238,6 +239,24 @@ func TestWhomLightningStruck(t *testing.T) {
 			if got := fits(mob{details: map[string]any{"lightning/entity_struck": c.struck}}); n.Err() != nil || got != c.want {
 				t.Errorf("%s: %s: %v (%v)", doc, c.what, got, n.Err())
 			}
+		}
+	}
+}
+
+// TestPotionsOfBeings reads what is in a cloud, by names as up to 26.2, and with its effects.
+func TestPotionsOfBeings(t *testing.T) {
+	l, _ := hills(t)
+	cloud := mob{components: map[key.Key]any{"minecraft:potion_contents": nbt.NewCompound().Put("potion", "minecraft:swiftness")}}
+	for doc, want := range map[string]bool{
+		`{"predicates":{"potion_contents":"swiftness"}}`:                               true,
+		`{"predicates":{"minecraft:potion_contents":["water","minecraft:swiftness"]}}`: true,
+		`{"predicates":{"potion_contents":"water"}}`:                                   false,
+		`{"predicates":{"potion_contents":{"potions":"swiftness"}}}`:                   true,
+		`{"predicates":{"potion_contents":{"potions":["water"]}}}`:                     false,
+	} {
+		n := parse(t, doc)
+		if fits := l.Entity(n); n.Err() != nil || fits(cloud) != want || fits(mob{}) {
+			t.Errorf("%s: %v (%v)", doc, !want, n.Err())
 		}
 	}
 }

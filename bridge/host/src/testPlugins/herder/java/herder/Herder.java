@@ -291,6 +291,25 @@ public final class Herder extends JavaPlugin {
         }
     }
 
+    /** Shows Alice what a horse wears, once her client knows the horse. */
+    private void tack(Runnable done) {
+        Player alice = getServer().getPlayer("Alice");
+        Horse horse = world().spawn(alice.getLocation().add(2, 0, 0), Horse.class, one -> one.setAI(false));
+        horse.getInventory().setSaddle(new ItemStack(Material.SADDLE));
+        getServer().getScheduler().runTaskLater(this, () -> {
+            var view = alice.openInventory(horse.getInventory());
+            check(view != null, "nobody can look into the inventory of a horse");
+            if (view != null) {
+                same(horse.getInventory(), view.getTopInventory(), "the inventory that Alice sees");
+                same(Material.SADDLE, Objects.requireNonNull(view.getItem(0)).getType(), "the saddle that Alice sees");
+                same(List.of(alice), horse.getInventory().getViewers(), "who sees the saddle");
+            }
+            alice.closeInventory();
+            horse.remove();
+            done.run();
+        }, 5);
+    }
+
     /** Lets a being die and gathers what falls. */
     private List<Material> remains(LivingEntity being) {
         Location at = being.getLocation();
@@ -796,7 +815,11 @@ public final class Herder extends JavaPlugin {
                 blocks();
                 return true;
             }
-            case "bags" -> bags();
+            case "bags" -> {
+                bags();
+                tack(() -> tell("the bags"));
+                return true;
+            }
             case "items" -> {
                 items(getServer().getPlayer("Alice").getLocation());
                 return true;

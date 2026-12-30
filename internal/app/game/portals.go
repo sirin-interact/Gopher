@@ -628,15 +628,8 @@ func (g *Game) follow(e *entity.Entity, to *tick.Level, middle geom.BlockPos, ca
 	if played {
 		who.session.Hold() // there may be lava below the portal
 	}
-	g.within(g.limits.passage, func(done func(error)) {
-		g.withChunks(to, middle.Chunk(), 1, func(err error) {
-			if err == nil && played && cause == entities.ThroughEnd && to.Dim.Key != theEnd {
-				g.reachHome(who.body, func(error) { done(nil) }) // else the spawn is good enough
-				return
-			}
-			done(err)
-		})
-	}, func(err error) {
+	var goes func(err error, sent *entities.Place)
+	goes = func(err error, sent *entities.Place) {
 		e := from.Ents.ByID(id)
 		if e != nil && paused {
 			e.Still = false
@@ -646,7 +639,7 @@ func (g *Game) follow(e *entity.Entity, to *tick.Level, middle geom.BlockPos, ca
 				return // somebody has sent the player elsewhere
 			}
 			defer func() {
-				if who.session.Held() {
+				if !x.away && who.session.Held() {
 					who.session.Put()
 				}
 			}()
@@ -663,6 +656,10 @@ func (g *Game) follow(e *entity.Entity, to *tick.Level, middle geom.BlockPos, ca
 			}
 			return
 		}
+		if sent != nil {
+			g.arrive(e, *sent, cause, x)
+			return
+		}
 		way := plugapi.Passage{To: place(e)}
 		if p, ok := e.Logic.(*entities.Player); ok && g.api != nil && cause == entities.ThroughEnd {
 			if !g.api.Porting(p, &way, cause) || e.Removed != entity.Alive || math.IsNaN(way.To.Pos.X) {
@@ -670,6 +667,21 @@ func (g *Game) follow(e *entity.Entity, to *tick.Level, middle geom.BlockPos, ca
 				return
 			}
 		}
-		g.arrive(e, way.To, cause, x)
-	})
+		there := entity.ChunkAt(way.To.Pos)
+		if !played || way.To.Level.Blocks.Column(there) != nil {
+			g.arrive(e, way.To, cause, x)
+			return
+		}
+		x.away = true // a plugin sends the player to land that is not there yet
+		g.within(g.limits.passage, func(done func(error)) { g.withChunks(way.To.Level, there, 1, done) }, func(err error) { goes(err, &way.To) })
+	}
+	g.within(g.limits.passage, func(done func(error)) {
+		g.withChunks(to, middle.Chunk(), 1, func(err error) {
+			if err == nil && played && cause == entities.ThroughEnd && to.Dim.Key != theEnd {
+				g.reachHome(who.body, func(error) { done(nil) }) // else the spawn is good enough
+				return
+			}
+			done(err)
+		})
+	}, func(err error) { goes(err, nil) })
 }
