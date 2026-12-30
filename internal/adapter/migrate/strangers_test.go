@@ -3,6 +3,7 @@ package migrate
 import (
 	"fmt"
 	"maps"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -48,6 +49,34 @@ func TestDimensionsStayInTheWorld(t *testing.T) {
 				}
 				if after := contentOf(t, top); !maps.Equal(before, after) {
 					t.Errorf("%s in %s, %s version: the files are now %q", name, place, version, namesOf(after))
+				}
+			}
+		}
+	}
+}
+
+func TestJournalsAreNotTrusted(t *testing.T) {
+	for _, step := range []string{stepOut, stepIn, stepClean} {
+		for _, suffix := range []string{"/../private", "_x/../private", `_x\..\private`, "_nether", "x"} {
+			for _, list := range []string{"roots", "gone"} {
+				if suffix == "_nether" && (list == "gone" || step == stepClean) {
+					continue // takes away only what conversions have left there
+				}
+				o := options(t.TempDir(), v2641)
+				newPaper(t, o.Dir, v2641)
+				for _, name := range []string{"private", "world_nether", "worldx"} {
+					write(t, filepath.Join(filepath.Dir(o.Dir), name, "plans.txt"), "mine")
+					if name != "world_nether" { // folders of the kind that Gopher deletes
+						must(t, os.MkdirAll(filepath.Join(filepath.Dir(o.Dir), name, workDir, former), 0o755))
+					}
+				}
+				write(t, journalFile(o.Dir), fmt.Sprintf(`{"to":"26.4.1","dataVersion":5141,"step":%q,%q:[%q]}`, step, list, suffix))
+				before := contentOf(t, filepath.Dir(o.Dir))
+				if err := Run(t.Context(), o); err == nil || !strings.Contains(err.Error(), "from somebody else") {
+					t.Errorf("%s, %s %s: got %v", step, list, suffix, err)
+				}
+				if after := contentOf(t, filepath.Dir(o.Dir)); !maps.Equal(before, after) {
+					t.Errorf("%s, %s %s: the files are now %q", step, list, suffix, namesOf(after))
 				}
 			}
 		}
