@@ -306,7 +306,7 @@ func (s *Entities) unseat(r *room, rider *entity.Entity) {
 func (s *Entities) letGo(r *room, e *entity.Entity) {
 	s.unseat(r, e)
 	for _, id := range e.Riders {
-		if rider := r.ents.ByID(id); rider != nil {
+		if rider := r.ents.ByID(id); rider != nil && rider.Vehicle == e.ID {
 			rider.Vehicle = 0
 			if floor := e.Body.Pos.Y; rider.Body.Pos.Y < floor { // the seat was lower than the feet of the vehicle
 				edit(rider, func(b *entity.Body) { b.Pos.Y = floor })

@@ -581,3 +581,77 @@ func TestTakenAwayBeforeItMovesOrMerges(t *testing.T) {
 	equal(t, "items that joined it", x.takes, 1)
 	equal(t, "items that others hear of when it is gone", x.ghosts, 0)
 }
+
+// valet does something to those who come into the world.
+type valet struct {
+	Quiet
+	entered func(e *entity.Entity)
+}
+
+func (x *valet) Entered(e *entity.Entity, _ *tick.Level) { x.entered(e) }
+
+func TestPassengersThatAreMetOnTheWay(t *testing.T) {
+	x := &valet{entered: func(*entity.Entity) {}}
+	b := newMeadow(t, func(e *Env) { e.Listener = x })
+	pig := func(id string) *nbt.Compound {
+		return nbt.NewCompound().Put("id", "minecraft:"+id).Put("Pos", doubles(geom.Vec3{X: 0.5, Y: 64, Z: 0.5}))
+	}
+	check := func(what string) {
+		t.Helper()
+		b.pass(1)
+		b.sweep(nil)
+		ents := b.rooms[0].ents
+		for e := range ents.All() {
+			if v := ents.ByID(e.Vehicle); e.Vehicle != 0 && (v == nil || !slices.Contains(v.Riders, e.ID)) {
+				t.Errorf("%s: %d rides %d, which does not know it", what, e.ID, e.Vehicle)
+			}
+			for _, id := range e.Riders {
+				if o := ents.ByID(id); o == nil || o.Vehicle != e.ID {
+					t.Errorf("%s: %d carries %d, which does not know it", what, e.ID, id)
+				}
+			}
+		}
+	}
+	for what, does := range map[string]func(vehicle, rider, other *entity.Entity){
+		"goes":                          func(_, rider, _ *entity.Entity) { b.Vanish(rider) },
+		"loses its vehicle":             func(vehicle, _, _ *entity.Entity) { b.Vanish(vehicle) },
+		"rides something else":          func(_, rider, other *entity.Entity) { b.Ride(rider, other) },
+		"carries what should carry it":  func(vehicle, rider, _ *entity.Entity) { b.Ride(vehicle, rider) },
+		"goes, and so does its vehicle": func(vehicle, rider, _ *entity.Entity) { b.Vanish(rider); b.Vanish(vehicle) },
+	} {
+		other, _ := b.put("cow", 2.5, 64, 0.5)
+		list := nbt.NewList(nbt.CompoundKind)
+		list.Append(pig("zombie"))
+		e, err := b.Load(pig("cow").Put("Passengers", list))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var rider *entity.Entity
+		x.entered = func(o *entity.Entity) {
+			if o != e && rider == nil {
+				rider = o
+				does(e, o, other)
+			}
+		}
+		if err := b.Enter(e, b.level); err != nil {
+			t.Fatal(err)
+		}
+		if x.entered = func(*entity.Entity) {}; alive(rider) && rider.Vehicle != other.ID && len(rider.Riders) == 0 {
+			b.Ride(rider, other)
+		}
+		check("a passenger that " + what)
+		for _, e := range slices.Collect(b.rooms[0].ents.All()) {
+			b.Vanish(e)
+		}
+	}
+
+	rider, _ := b.put("zombie", 0.5, 64, 0.5)
+	was, _ := b.put("cow", 0.5, 64, 0.5)
+	next, _ := b.put("cow", 2.5, 64, 0.5)
+	b.Ride(rider, was)
+	b.rooms[0].ents.Remove(was.ID, entity.Discarded) // as blocks do
+	b.Ride(rider, next)
+	equal(t, "the zombie rides", rider.Vehicle, next.ID)
+	check("whose vehicle was taken away")
+	equal(t, "the zombie still rides", rider.Vehicle, next.ID)
+}
