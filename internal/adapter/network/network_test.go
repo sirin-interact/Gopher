@@ -206,7 +206,7 @@ func TestShutdownInAnyState(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer c.conn.Close()
-			eventually(t, "connection", func() bool { return n.logins.Load() == 1 })
+			eventually(t, "connection", func() bool { return n.logins.count() == 1 })
 			if reach != nil {
 				reach(t, n, d, c)
 			}
@@ -421,7 +421,7 @@ func TestLoginDoesNotLastForever(t *testing.T) {
 	c.handshake(2)
 	c.flush()
 	c.wantEnd(t)
-	eventually(t, "end of the login", func() bool { return n.logins.Load() == 0 })
+	eventually(t, "end of the login", func() bool { return n.logins.count() == 0 })
 }
 
 func TestStatusIsAnswered(t *testing.T) {
@@ -593,7 +593,7 @@ func TestLogHidesAddresses(t *testing.T) {
 		c.read()
 		addr := c.conn.LocalAddr().String()
 		c.conn.Close()
-		eventually(t, "end of the login", func() bool { return n.logins.Load() == 0 })
+		eventually(t, "end of the login", func() bool { return n.logins.count() == 0 })
 		stop()
 		output.Close()
 		if line := b.String(); !strings.Contains(line, "Disconnecting Steve (") || strings.Contains(line, addr) == hide {
@@ -736,6 +736,45 @@ func TestSocketFile(t *testing.T) {
 	}
 }
 
+// pairs is a listener that hands out two connections without a pause in between.
+type pairs struct {
+	net.Listener
+	second net.Conn
+}
+
+func (p *pairs) Accept() (net.Conn, error) {
+	if c := p.second; c != nil {
+		p.second = nil
+		return c, nil
+	}
+	first, err := p.Listener.Accept()
+	if err == nil {
+		p.second, err = p.Listener.Accept()
+	}
+	return first, err
+}
+
+// TestStrangersMakeRoomAtOnce: a player gets in although the stranger who has the only place was accepted right before.
+func TestStrangersMakeRoomAtOnce(t *testing.T) {
+	n, d := newNetwork(t, options(t, false)), newDoor()
+	n.mostLogins = 1
+	if err := n.Listen("127.0.0.1:0"); err != nil {
+		t.Fatal(err)
+	}
+	n.listener = &pairs{Listener: n.listener}
+	serve(t, n, d)
+	for range 100 {
+		stranger, err := dial(n.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		c, _ := connect(t, n, d, false)
+		stranger.wantEnd(t)
+		stranger.conn.Close()
+		c.conn.Close()
+	}
+}
+
 // TestStrangersMakeRoom fills all places with connections that never log in. Players get in all the same, and stay.
 func TestStrangersMakeRoom(t *testing.T) {
 	for _, online := range []bool{false, true} {
@@ -769,7 +808,7 @@ func TestStrangersMakeRoom(t *testing.T) {
 				before.wantEnd(t)
 			}
 			before = c
-			eventually(t, "connection", func() bool { return n.logins.Load() == 4 })
+			eventually(t, "connection", func() bool { return n.logins.count() == 4 })
 		}
 		c, err := dial(addr)
 		if err != nil {
@@ -778,7 +817,7 @@ func TestStrangersMakeRoom(t *testing.T) {
 		defer c.conn.Close()
 		go func() { _ = c.join("Player4", online) }()
 		receive(t, d.guests, "guest")
-		eventually(t, "end of the others", func() bool { return n.logins.Load() == 4 })
+		eventually(t, "end of the others", func() bool { return n.logins.count() == 4 })
 
 		// All of them are known now.
 		last, err := dial(addr)
@@ -787,7 +826,7 @@ func TestStrangersMakeRoom(t *testing.T) {
 		}
 		defer last.conn.Close()
 		last.wantEnd(t)
-		if got := n.logins.Load(); got != 4 {
+		if got := n.logins.count(); got != 4 {
 			t.Errorf("%d of 4 players are still there", got)
 		}
 	}

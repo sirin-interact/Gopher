@@ -224,6 +224,11 @@ func start(t testing.TB, n *Network, d port.Door) (stop func()) {
 	if err := n.Listen("127.0.0.1:0"); err != nil {
 		t.Fatal(err)
 	}
+	return serve(t, n, d)
+}
+
+func serve(t testing.TB, n *Network, d port.Door) (stop func()) {
+	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() { done <- n.Serve(ctx, d) }()

@@ -153,41 +153,60 @@ func (t *throttle) allow(addr netip.Addr, now time.Duration) bool {
 	return !seen || now-at >= t.wait
 }
 
-// strangers are the connections of which nobody knows yet who it is, the longest waiting first.
-type strangers struct {
-	mu      sync.Mutex
-	waiting list.List // of *stranger
+// places are those of connections that are logging in. Whoever is not known yet has to go when somebody else needs his.
+type places struct {
+	mu        sync.Mutex
+	taken     int
+	strangers list.List // of *place, the longest waiting first
 }
 
-type stranger struct {
-	of    *strangers
-	place *list.Element
-	leave context.CancelCauseFunc
+type place struct {
+	in       *places
+	leave    context.CancelCauseFunc
+	stranger *list.Element
+	lost     bool
 }
 
-func (s *strangers) enter(leave context.CancelCauseFunc) *stranger {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	x := &stranger{of: s, leave: leave}
-	x.place = s.waiting.PushBack(x)
+// take returns nil when players have all places. Otherwise leave gets called if somebody else needs this one.
+func (p *places) take(most int, leave context.CancelCauseFunc) *place {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.taken < most {
+		p.taken++
+	} else {
+		first := p.strangers.Front()
+		if first == nil {
+			return nil
+		}
+		x := p.strangers.Remove(first).(*place)
+		x.lost = true
+		x.leave(errNoRoom)
+	}
+	x := &place{in: p, leave: leave}
+	x.stranger = p.strangers.PushBack(x)
 	return x
 }
 
-// Known is called when a login has a name, or is over.
-func (x *stranger) Known() {
-	x.of.mu.Lock()
-	defer x.of.mu.Unlock()
-	x.of.waiting.Remove(x.place)
+func (p *places) count() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.taken
 }
 
-// makeRoom ends the connection that waits the longest, if there is one.
-func (s *strangers) makeRoom() bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	first := s.waiting.Front()
-	if first == nil {
-		return false
+// Known is called when a login has a name.
+func (x *place) Known() {
+	x.in.mu.Lock()
+	defer x.in.mu.Unlock()
+	x.in.strangers.Remove(x.stranger)
+}
+
+// free is called once, when a login is over.
+func (x *place) free() {
+	x.leave(nil)
+	x.in.mu.Lock()
+	defer x.in.mu.Unlock()
+	x.in.strangers.Remove(x.stranger)
+	if !x.lost {
+		x.in.taken--
 	}
-	s.waiting.Remove(first).(*stranger).leave(errNoRoom)
-	return true
 }
