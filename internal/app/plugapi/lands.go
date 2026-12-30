@@ -68,6 +68,7 @@ func (a *API) forgetWorld(w int32) {
 		}
 	}
 	a.guests.forgetWorld(w)
+	a.forgetChunks(w)
 	levels := slices.Clone(*a.levels.Load())
 	levels[w] = nil
 	a.levels.Store(&levels)

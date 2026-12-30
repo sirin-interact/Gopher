@@ -322,7 +322,7 @@ public abstract class HostWorld implements World {
 
     @Override
     public boolean isChunkLoaded(int x, int z) {
-        return Live.core().worldLoaded(id(), x, z);
+        return LoadedChunks.has(id(), x, z);
     }
 
     @Override
