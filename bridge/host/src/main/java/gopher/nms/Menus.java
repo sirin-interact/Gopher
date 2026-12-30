@@ -21,10 +21,12 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Queue;
 import java.util.Set;
 import java.util.UUID;
 import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.Registry;
@@ -61,6 +63,10 @@ public final class Menus {
     private static final Map<Class<?>, String> OTHERS = Map.of(packet("ContainerButtonClick"), "handleContainerButtonClick",
             packet("RenameItem"), "handleRenameItem", packet("ContainerSlotStateChanged"), "handleContainerSlotStateChanged");
     private static final Set<UUID> OPEN = ConcurrentHashMap.newKeySet();
+    /** What clients have done in such windows and the server thread has not carried out yet. */
+    private static final Queue<Runnable> DONE = new ConcurrentLinkedQueue<>();
+    /** Only for the server thread. */
+    private static boolean catchingUp;
     /** The menus that stand in for windows of the core, with those who look at them. */
     private static final Map<Object, HostHuman> STAND_INS = Collections.synchronizedMap(new WeakHashMap<>());
 
@@ -232,7 +238,7 @@ public final class Menus {
         if (named ? (int) get(packet, "containerId") < FIRST : !OPEN.contains(player)) {
             return false;
         }
-        Live.nextTick(() -> Hollow.attempt(() -> {
+        DONE.add(() -> Hollow.attempt(() -> {
             HostPlayer host = Live.players().byUuid(player);
             if (host != null && host.window() instanceof Window window
                     && (!named || get(packet, "containerId").equals(ofMenu(window.menu, "containerId")))) {
@@ -240,7 +246,23 @@ public final class Menus {
                 LiveItems.collectAll();
             }
         }));
+        Live.nextTick(Menus::catchUp);
         return true;
+    }
+
+    /** Carries out what has come so far. A click may cause a command, which must not run the next click in the middle of this one. */
+    static void catchUp() {
+        if (catchingUp) {
+            return;
+        }
+        catchingUp = true;
+        try {
+            for (Runnable next = DONE.poll(); next != null; next = DONE.poll()) {
+                next.run();
+            }
+        } finally {
+            catchingUp = false;
+        }
     }
 
     private static void handle(Window window, Object packet) {

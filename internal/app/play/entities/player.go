@@ -53,7 +53,8 @@ type Player struct {
 	wielded   registry.ID
 	dread     dread
 	Mode      Mode
-	Previous  Mode // NoMode when it never changed
+	Previous  Mode      // NoMode when it never changed
+	ModeWhy   ModeCause // while listeners are asked about another mode
 	Abilities Abilities
 	Food      Food
 	XP        Experience
@@ -69,6 +70,9 @@ type Player struct {
 
 	went      geom.Vec3        // since the last tick
 	pace      geom.Vec3        // in the last tick
+	stride    float64          // to the side, as its client said last, 0 after a tick without word
+	strode    bool             // in this tick
+	stands    bool             // out, by what it wears
 	touched   touched          // by its spear
 	cushion   *float64         // height from which on a fall counts, after a push by its own wind charge
 	Blown     *Blown           // the last explosion that a fall can follow
@@ -95,6 +99,7 @@ type Player struct {
 	keepsLevels bool      // when it respawns
 	legacy      Legacy
 	dying       bool
+	returns     bool // to life
 	afterwards  []func()
 	line        line  // of its fishing rod
 	plucked     int32 // ticks until an arrow falls off its body
@@ -298,9 +303,21 @@ func (p *Player) wear(s *Entities) {
 		return
 	}
 	p.worn = now
-	if s.dress(p.Entity, &p.Living, p.equipment); p.Gear[MainHand].Item != p.wielded {
+	s.dress(p.Entity, &p.Living, p.equipment)
+	p.stands = s.standsOut(&p.Living)
+	if p.Gear[MainHand].Item != p.wielded {
 		p.wielded, p.swung = p.Gear[MainHand].Item, 1 // the present tick counts
 	}
+}
+
+// strides notes a message of a client about its movement, and rests the end of a tick.
+func (p *Player) strides(d geom.Vec3) { p.stride, p.strode = math.Hypot(d.X, d.Z), true }
+
+func (p *Player) rests() {
+	if !p.strode {
+		p.stride = 0
+	}
+	p.strode = false
 }
 
 // ready lets what somebody holds count now. Otherwise the damage of one item would go with the enchantments of another.
@@ -337,6 +354,7 @@ func (s *Entities) tickPlayer(r *room, p *Player) {
 		p.endCombat()
 	}
 	p.pace, p.went = p.went, geom.Vec3{}
+	p.rests()
 	p.swung++
 	edit(e, func(b *entity.Body) { b.Vel = geom.Vec3{} })
 	if p.Dead() {

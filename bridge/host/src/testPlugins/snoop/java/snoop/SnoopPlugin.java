@@ -207,6 +207,9 @@ public final class SnoopPlugin extends JavaPlugin implements Listener {
                 case "beasts" -> beasts();
                 case "rummage" -> rummage(Bukkit.getPlayerExact(arguments[1]));
                 case "retitle" -> Rummage.retitle(Bukkit.getPlayerExact(arguments[1]));
+                case "treasure" -> treasure(Bukkit.getPlayerExact(arguments[1]));
+                case "count" -> getLogger().info(sender.getName() + " has "
+                        + ((Player) sender).getInventory().all(Material.NETHER_STAR).values().stream().mapToInt(ItemStack::getAmount).sum() + " stars");
                 case "grumble" -> grumble();
                 case "proxy" -> proxy();
                 case "pretend" -> pretend(Bukkit.getPlayerExact(arguments[1]));
@@ -221,6 +224,22 @@ public final class SnoopPlugin extends JavaPlugin implements Listener {
             throw new IllegalStateException(e);
         }
         return true;
+    }
+
+    /** Slow ticks let much arrive between two of them. */
+    private void treasure(Player player) throws ReflectiveOperationException {
+        Rummage.open(player, new ItemStack(Material.NETHER_STAR));
+        int[] left = {20};
+        Bukkit.getScheduler().runTaskTimer(this, task -> {
+            try {
+                Thread.sleep(45);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            if (--left[0] == 0) {
+                task.cancel();
+            }
+        }, 1, 1);
     }
 
     /** Hands over a packet as if the client had sent it, without the context that only handlers have. */

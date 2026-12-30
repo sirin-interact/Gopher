@@ -45,6 +45,8 @@ type Options struct {
 	Data *registry.Data
 	// New is created when there is no world in Dir. Without it Open fails with fs.ErrNotExist.
 	New *NewWorld
+	// Difficulty is what the level gets each time it is opened, except for a hardcore one. Nil leaves it as it was saved.
+	Difficulty *uint8
 	// Dimensions are those of the datapacks, in the form of world_gen_settings. They count more than what the world says.
 	Dimensions *nbt.Compound
 	// Upgrader converts players of older versions, who cannot join otherwise.
@@ -336,6 +338,8 @@ func (l *Level) dimension(name key.Key, entry *nbt.Compound) (*world.Dimension, 
 
 var difficulties = []string{"peaceful", "easy", "normal", "hard"}
 
+const hard = 3 // in difficulties
+
 func (l *Level) info(main *nbt.Compound, dims []*world.Dimension, seed int64) (*port.LevelInfo, error) {
 	i := &port.LevelInfo{Name: filepath.Base(l.o.Dir), Root: l.o.Dir, Seed: seed, Dimensions: dims, WorldIDs: map[key.Key][16]byte{}, Raw: main.Clone()}
 	for _, d := range dims {
@@ -355,6 +359,10 @@ func (l *Level) info(main *nbt.Compound, dims []*world.Dimension, seed int64) (*
 	}
 	i.Spawn, i.SpawnRot = spawnIn(source)
 	i.Difficulty, i.Hardcore, i.Locked = l.difficultyIn(source)
+	if now := l.o.Difficulty; now != nil && !i.Hardcore && *now != i.Difficulty {
+		l.o.Log.Infof("The difficulty of the world is now %s, as the settings say, and no longer %s", difficulties[*now], difficulties[i.Difficulty])
+		i.Difficulty = *now
+	}
 	return i, nil
 }
 

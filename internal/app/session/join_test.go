@@ -74,6 +74,27 @@ func TestJoinOrder(t *testing.T) {
 	}
 }
 
+func TestModesThatAreForced(t *testing.T) {
+	r := newRig(t, nil)
+	var asked string
+	r.game.mode, r.game.force = 0, func(p *Player) int8 {
+		asked = fmt.Sprint(p.Login(), p.Body().ID, len(r.Players()), p.Level() == r.game.level, p.Body().Body.Pos)
+		return creative
+	}
+	steve := r.join("Steve")
+	if login := pick[*out.Login](steve.read())[0]; login.Spawn.Mode != creative || login.Spawn.Previous != -1 {
+		t.Errorf("login: %+v", login.Spawn)
+	}
+	if asked != "Steve1 0 true {8 64 8}" {
+		t.Errorf("asked with %q", asked)
+	}
+	for _, m := range pick[*out.PlayerInfo](steve.got) {
+		if m.Mask&tabAdd != 0 && m.Entries[0].Mode != creative {
+			t.Errorf("the list has %+v", m.Entries[0])
+		}
+	}
+}
+
 func TestAdmission(t *testing.T) {
 	r := newRig(t, func(o *Options) { o.Settings.Max = 2 })
 	bans, addresses := r.access.Bans, r.access.AddressBans
