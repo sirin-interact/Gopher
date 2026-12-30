@@ -192,20 +192,17 @@ func TestLeapsEnd(t *testing.T) {
 	}
 }
 
-func TestOnlyLoyalToPlayers(t *testing.T) {
+func TestLoyalToEverybody(t *testing.T) {
 	b := newMeadow(t, nil)
 	p, _ := b.join("Anna", 0.5, 64, 9.5)
 	cow, _ := b.put("cow", 0.5, 64, 0.5)
-	for _, c := range []struct {
-		by    *entity.Entity
-		comes bool
-	}{{p.Entity, true}, {cow, false}} {
-		e := b.Shoot(b.level, Shot{Kind: b.known.arrow, By: c.by, At: geom.Vec3{X: 9.5, Y: 64.5, Z: 0.5}, Way: geom.Vec3{Y: -1}, Force: 1})
+	for _, by := range []*entity.Entity{p.Entity, cow} {
+		e := b.Shoot(b.level, Shot{Kind: b.known.arrow, By: by, At: geom.Vec3{X: 9.5, Y: 64.5, Z: 0.5}, Way: geom.Vec3{Y: -1}, Force: 1})
 		x := e.Logic.(*Projectile)
 		x.flight, x.loyalty = newFlights()["ThrownTrident"], 3
 		was := e.Body.Pos
 		b.pass(12)
-		equal(t, "comes back", !alive(e) || between(e.Body.Pos, was) > 4, c.comes)
+		equal(t, "comes back", !alive(e) || between(e.Body.Pos, was) > 4, true)
 	}
 }
 

@@ -87,13 +87,15 @@ func (s *Entities) Shoot(l *tick.Level, x Shot) *entity.Entity {
 	}
 	if x.Weapon.Patch != nil {
 		c := &loot.Context{Rand: s.rand, Tool: p.Item}
-		p.loyalty = int32(min(max(s.env.Spells.Change(loot.ReturnSpeed, "", x.Weapon, 0, c), 0), math.MaxInt8))
 		p.Pierce = int8(min(max(s.env.Spells.Change(loot.Piercing, "", x.Weapon, float32(p.Pierce), c), 0), math.MaxInt8))
 		for _, d := range s.env.Spells.Launched(nil, x.Weapon, c) {
 			if d.Kind == loot.Ignites {
 				p.Fire = max(p.Fire, int32(d.Amount*perSecond))
 			}
 		}
+	}
+	if p.flight.kept {
+		p.loyalty = s.loyalty(p.Item)
 	}
 	if x.By != nil {
 		p.shooter, p.Owner = x.By.ID, x.By.UUID
@@ -115,6 +117,9 @@ func (s *Entities) Shoot(l *tick.Level, x Shot) *entity.Entity {
 	b.HeadYaw = b.Rot.Yaw
 	e.Next, e.Dim = *b, l.Dim.Key
 	s.wrap(e, p)
+	if p.flight.kept {
+		s.mark(e, tridentClass, "ID_FOIL", s.glints(p.Item))
+	}
 	e.Dim = l.Dim.Key
 	if x.Dress != nil {
 		x.Dress(e)
@@ -174,6 +179,9 @@ func (s *Entities) wrap(e *entity.Entity, x *Projectile) {
 	}
 	if slot := s.wrapOf(e.Type); slot != entity.NoSlot && x.Item.Count > 0 {
 		e.Set(slot, x.Item)
+	}
+	if x.flight.kept {
+		s.mark(e, tridentClass, "ID_LOYALTY", int8(x.loyalty))
 	}
 	if x.rocket != nil {
 		e.Set(s.Types.Slot(rocketClass, "DATA_SHOT_AT_ANGLE"), x.rocket.aimed)
@@ -461,12 +469,31 @@ func hatches(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entity
 			return
 		}
 		chick := s.newMob(kind, e.Body.Pos)
-		s.finish(chick, s.Level(e), Thrown)
+		if s.Types.Info(kind).Class == "Chicken" {
+			s.outOfEgg(chick, x.Item)
+		} else {
+			s.finish(chick, s.Level(e), Thrown)
+		}
 		s.SetGrowth(chick, -childhood)
 		chick.Body.Rot = geom.Rot{Yaw: e.Body.Rot.Yaw}
 		chick.Next = chick.Body
 		s.appear(chick, s.Level(e), Thrown)
 	}
+}
+
+// outOfEgg gives a chick the look that its egg stands for. Nothing about it is up to chance.
+func (s *Entities) outOfEgg(e *entity.Entity, egg item.Stack) {
+	look, _ := s.part(egg, chickPart).(string)
+	if look == "" {
+		look = "minecraft:temperate"
+	}
+	m := e.Logic.(*Mob)
+	e.Extra.Put("variant", string(canonical(look)))
+	if b := s.breeds[e.Type]; b != nil && len(b.voices) > 0 {
+		e.Extra.Put("sound_variant", "minecraft:classic")
+	}
+	s.SetHealth(e, float32(m.Value(s.known.maxHealth)))
+	s.present(e, m)
 }
 
 // PearlOf returns who threw an ender pearl, or nil for everything else.
@@ -595,9 +622,6 @@ func (s *Entities) loadProjectile(e *entity.Entity, c *nbt.Compound) {
 		x.shake, x.Pierce = number(c, "shake", 0), int8(min(max(number(c, "PierceLevel", 0), 0), math.MaxInt8))
 		x.in, x.held = blockAt(e.Body.Pos), unknownState
 		x.Weapon = s.savedStack(c, "weapon")
-		if x.Weapon.Patch != nil {
-			x.loyalty = int32(min(max(s.env.Spells.Change(loot.ReturnSpeed, "", x.Weapon, 0, &loot.Context{Rand: s.rand}), 0), math.MaxInt8))
-		}
 	}
 	x.Push = decimal(c, "acceleration_power", x.flight.push)
 	if blue, _ := c.Bool("dangerous"); blue {
@@ -611,6 +635,9 @@ func (s *Entities) loadProjectile(e *entity.Entity, c *nbt.Compound) {
 	}
 	if x.Item = s.savedStack(c, name); x.Item.Count <= 0 && x.flight.fallback != "" {
 		x.Item = s.one(x.flight.fallback)
+	}
+	if x.flight.kept {
+		x.loyalty = s.loyalty(x.Item)
 	}
 	if s.isRocket(e.Type) {
 		x.loadRocket(s, c)

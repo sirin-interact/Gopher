@@ -94,7 +94,7 @@ func (b *Beings) Describe(e *entity.Entity) blocks.Being {
 		d.Noisy = false
 	}
 	if l := entities.LivingOf(e); l != nil {
-		d.Living, d.InTheWay, d.Burning = true, true, l.Fire > 0
+		d.Living, d.Dead, d.InTheWay, d.Burning = true, l.Dead(), true, l.Fire > 0
 		if b.firm != registry.None {
 			d.Firm = l.Value(b.firm)
 		}
@@ -235,6 +235,8 @@ func (b *Beings) Catch(e *entity.Entity) {
 		l.Fallen = 0
 	}
 }
+
+func (b *Beings) Skid(e *entity.Entity) { b.Ents.Skid(e) }
 
 func (b *Beings) Push(e *entity.Entity, speed geom.Vec3) {
 	if p, ok := e.Logic.(*entities.Player); ok && (p.Mode == entities.Spectator || p.Abilities.Flying) {

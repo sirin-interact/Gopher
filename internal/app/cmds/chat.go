@@ -144,7 +144,7 @@ func (c *Commands) whisper(src *Source, line *command.Context) (int, error) {
 	said := c.chatLine(src, line, "message", "minecraft:msg_command_incoming", 2*len(targets)) // each is shown to the source, too
 	for _, p := range targets {
 		name := p.Name()
-		if src.typist != nil && !src.mute {
+		if src.typist != nil && src.trace == nil && !src.mute {
 			sent := said
 			sent.Type, sent.Target = "minecraft:msg_command_outgoing", &name
 			c.env.Chat.Only(src.typist, sent)

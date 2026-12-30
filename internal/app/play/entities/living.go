@@ -22,6 +22,8 @@ type Living struct {
 	Attributes
 	Health, Absorption float32
 	Invulnerable       bool
+	Jumping            bool // a request to jump, independent of the keys the client reports
+	jumpWait           uint8
 	Air                int32
 	Fire               int32   // ticks it still burns, below 0 while it cannot catch fire
 	Fallen             float64 // distance since it last stood
@@ -61,6 +63,17 @@ type Living struct {
 type being interface{ living() *Living }
 
 func (l *Living) living() *Living { return l }
+
+// SetJumping changes the current state at once. Mobs also take a request
+// for the next turn of their own movement controls.
+func SetJumping(e *entity.Entity, on bool) {
+	if l := LivingOf(e); l != nil {
+		l.Jumping = on
+		if m, ok := e.Logic.(*Mob); ok && on && !m.Still {
+			m.jumpNext = true
+		}
+	}
+}
 
 // LivingOf returns the living part of an entity, or nil when it has none.
 func LivingOf(e *entity.Entity) *Living {

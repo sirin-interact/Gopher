@@ -125,7 +125,7 @@ public final class Main {
                 case PAINT -> {
                     Place place = place(text(in));
                     Painter.Order wanted = new Painter.Order(in.readByte(), text(in), in.readInt(), in.readInt(), in.readInt(), in.readLong(), text(in),
-                        in.readInt(), in.readBoolean());
+                        in.readInt(), in.readBoolean(), in.readAllBytes());
                     answer(id, place.land.ask(terrain -> terrain.paint(place.dimension, wanted)));
                 }
                 case TREASURE -> {

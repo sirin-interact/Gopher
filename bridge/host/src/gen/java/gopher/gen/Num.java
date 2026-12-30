@@ -57,7 +57,8 @@ public enum Num {
     SPECTATED,
     DEATHAGE,
     FLIGHTFALL,
-    INPUTKEYS;
+    INPUTKEYS,
+    JUMPING;
 
     private static final Num[] ALL = values();
 

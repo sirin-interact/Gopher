@@ -456,7 +456,7 @@ func (l *level) announcePlacing(w *placing, s, old state, against pos, off bool)
 		return false
 	}
 	var more []Change
-	if l.kind(s).followed != nil {
+	if t := l.b.table; l.kind(s).followed != nil && (t.Has(s, block.Half) || t.Has(s, block.Part)) {
 		half := block.Next(w.at, l.otherHalf(s))
 		more = []Change{{half, l.get(half)}}
 	}
@@ -713,10 +713,7 @@ func (l *level) pourInto(at pos, fluid state, own registry.ID, costs price) bool
 		return true
 	}
 	if holds {
-		now := t.Put(s, block.Waterlogged, true)
-		if l.kind(s).is(burnable) {
-			now = t.Put(l.doused(at, s), block.Waterlogged, true)
-		}
+		now := l.flooded(at, s)
 		l.set(at, now, notify)
 		l.wake(at, now)
 	} else {

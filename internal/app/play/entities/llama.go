@@ -131,7 +131,7 @@ func llamaBears(s *Entities, child, a, b *entity.Entity) {
 // --- spit ---------------------------------------------------------------------------------------------------------------
 
 func llamaSpit() *flight {
-	return &flight{gravity: 0.06, drag: float64(float32(0.99)), wetDrag: float64(float32(0.99)), harm: "minecraft:spit", lands: llamaHits, course: course{dries: llamaSpitDries}}
+	return &flight{gravity: 0.06, drag: float64(float32(0.99)), wetDrag: float64(float32(0.99)), harm: "minecraft:spit", lands: llamaHits, aloof: true, course: course{dries: llamaSpitDries}}
 }
 
 func llamaHits(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entity) {

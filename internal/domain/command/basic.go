@@ -211,6 +211,11 @@ func Anchors() Type {
 	return choice{name: "minecraft:entity_anchor", values: []string{"feet", "eyes"}, key: "argument.anchor.invalid", reset: true}
 }
 
+// SwingAnimations accepts how an arm moves. The value is the number of the wire.
+func SwingAnimations() Type {
+	return choice{name: "minecraft:swing_animation", values: []string{"none", "whack", "stab"}, key: "argument.swing_animation.invalid"}
+}
+
 var gameModes = []string{"survival", "creative", "adventure", "spectator"}
 
 // GameModeName is the name of a game mode in commands and translation keys.

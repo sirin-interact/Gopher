@@ -71,6 +71,21 @@ func TestTeamsBiomesAndCopiesOfEveryVersion(t *testing.T) {
 			if id := int32(a.person().body.ID); !has(b, func(m *out.Animation) bool { return m.ID == id && m.Code == out.SwingOff }) {
 				t.Error("nobody sees the arm")
 			}
+			alice := a.person().body
+			r.do(func() { alice.SetSinceSwing(1000) })
+			says("swing Alice", "Made Alice swing an arm")
+			r.do(func() {
+				if reset := alice.SinceSwing() < 1000; reset != (r.data.Version.Protocol < 777) {
+					t.Errorf("the swing took strength: %v", reset)
+				}
+			})
+			if r.data.Version.Protocol >= 777 {
+				says("swing Alice offhand stab 10", "Made Alice swing an arm")
+				b.settle()
+				if id := alice.ID; !has(b, func(m *out.ArmSwing) bool { return *m == out.ArmSwing{ID: int32(id), Off: true, Kind: 2, Ticks: 10} }) {
+					t.Error("nobody sees the stab")
+				}
+			}
 			says("swing @a", "Made 3 entities swing")
 			r.must("summon minecraft:minecart " + place(0, 0, 0))
 			says("swing @e[type=minecart]", "No living entities")

@@ -190,5 +190,8 @@ func (c *Context) Unknown() error {
 // Step runs the step the part of a line ends with.
 func (c *Context) Step(next func(Source)) error { return c.last().Step(c, next) }
 
+// Bare reports whether a trace shows no result of the command.
+func (c *Context) Bare() bool { return c.last().Bare }
+
 // Execute runs the command the line stands for.
 func (c *Context) Execute() (int, error) { return c.last().Exec(c) }

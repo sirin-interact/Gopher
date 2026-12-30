@@ -5,7 +5,10 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 )
 
-const swung = "commands.swing.success."
+const (
+	swung      = "commands.swing.success."
+	swingTicks = 6 // without a duration in the line
+)
 
 // addSwing lets beings move an arm, in versions that have a command for it.
 func (c *Commands) addSwing() {
@@ -21,7 +24,7 @@ func (c *Commands) addSwing() {
 		for _, e := range found {
 			if c.env.Beings.Attributes(e) != nil {
 				arms = append(arms, e)
-				c.env.Swing(e, line.Has("offhand"))
+				c.swing(e, line)
 			}
 		}
 		switch len(arms) {
@@ -34,5 +37,25 @@ func (c *Commands) addSwing() {
 		}
 		return len(arms), nil
 	})
-	c.add(builtin("swing", command.Gamemaster).Do(run).Then(command.Arg("targets", command.Entities(c.env.Data)).Do(run).Then(words(run, "mainhand", "offhand")...)))
+	hands := words(run, "mainhand", "offhand")
+	if c.env.SwingAs != nil && command.HasType(c.env.Data, "swing_animation") {
+		for _, hand := range hands {
+			hand.Then(command.Arg("animation", command.SwingAnimations()).Do(run).Then(command.Arg("duration", command.Time(1)).Do(run)))
+		}
+	}
+	c.add(builtin("swing", command.Gamemaster).Do(run).Then(command.Arg("targets", command.Entities(c.env.Data)).Do(run).Then(hands...)))
+}
+
+func (c *Commands) swing(e *entity.Entity, line *command.Context) {
+	off := line.Has("offhand")
+	kind, own := command.Optional[uint8](line, "animation")
+	if !own {
+		c.env.Swing(e, off)
+		return
+	}
+	ticks, ok := command.Optional[int32](line, "duration")
+	if !ok {
+		ticks = swingTicks
+	}
+	c.env.SwingAs(e, off, kind, ticks)
 }
