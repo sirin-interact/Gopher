@@ -27,6 +27,7 @@ public final class Layout {
     public static final int OFF_SINCE = 0x108;
     public static final int OFF_DEPTH = 0x110;
     public static final int OFF_HEARTBEAT = 0x118;
+    public static final int OFF_ROSTER = 0x180;
     public static final int OFF_THREADS = 0x200;
     public static final int THREADS = 0x8;
     public static final int THREAD_STRIDE = 0x40;
