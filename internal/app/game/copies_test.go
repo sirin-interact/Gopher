@@ -15,6 +15,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/inventory"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
@@ -98,6 +99,14 @@ func TestPluginsCannotCopyItems(t *testing.T) {
 			})
 		}
 		held := func() (item.Stack, int) { return alice.body.Inventory.Get(alice.body.Held), alice.body.Held }
+		carries := func() (all [inventory.PlayerSize]item.Stack) {
+			r.do(func() {
+				for i := range all {
+					all[i] = alice.body.Inventory.Get(i)
+				}
+			})
+			return all
+		}
 		main := r.main().level
 		var nether = r.landNamed(theNether).level
 		clean := func() {
@@ -256,7 +265,7 @@ func TestPluginsCannotCopyItems(t *testing.T) {
 					a.confirm()
 					a.got = nil
 					r.do(func() { r.entities.Select(alice.body, 0); alice.body.Food.Level = 5 })
-					before := total()
+					before, carried := total(), carries()
 					if before == 0 && d.counts == "" {
 						t.Fatalf("no %s", d.give)
 					}
@@ -318,6 +327,9 @@ func TestPluginsCannotCopyItems(t *testing.T) {
 						break
 					}
 					if enough {
+						if where == "" && carries() == carried {
+							t.Errorf("%s (%s, %s): nothing happens to it", d.give, d.how, d.scene)
+						}
 						break
 					}
 				}
