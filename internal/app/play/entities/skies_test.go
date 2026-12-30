@@ -500,7 +500,7 @@ func TestParrots(t *testing.T) {
 		b.SetHealth(e, 6)
 		b.Die(e)
 		message, _ := last[*out.SystemChat](c.got)
-		equal(t, "dies of something else than the last hit", strings.Contains(nbt.Format(message.Text.Value), "death.attack.generic"), true)
+		equal(t, "dies of the last hit", strings.Contains(nbt.Format(message.Text.Value), "death.attack.player"), true)
 		b.SetHealth(e, 6)
 		m.pause = 0
 

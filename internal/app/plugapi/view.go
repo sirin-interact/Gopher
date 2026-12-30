@@ -87,6 +87,7 @@ func (a *API) lectern(p *entities.Player, x *shelf, screen *container.Screen, st
 type around struct {
 	shelves func() int32
 	maps    container.Maps
+	at      *geom.BlockPos
 }
 
 func (a *API) around(l *tick.Level, at geom.BlockPos) around {
@@ -95,7 +96,7 @@ func (a *API) around(l *tick.Level, at geom.BlockPos) around {
 			return 0
 		}
 		return a.game.Blocks.EnchantingPower(l, at)
-	}, a.game.Maps}
+	}, a.game.Maps, &at}
 }
 
 // tables are the blocks whose windows a plugin can open anywhere, by their menu, and the names of these windows.
@@ -103,21 +104,25 @@ var tables = map[key.Key]struct {
 	title string
 	open  func(*container.Screen, around) *container.Window
 }{
-	"minecraft:crafting": {"crafting", func(s *container.Screen, _ around) *container.Window {
-		return s.CraftingTable(container.Station{})
+	"minecraft:crafting": {"crafting", func(s *container.Screen, x around) *container.Window {
+		return s.CraftingTable(container.Station{At: x.at})
 	}},
-	"minecraft:anvil": {"repair", func(s *container.Screen, _ around) *container.Window { return s.Anvil(container.Station{}) }},
+	"minecraft:anvil": {"repair", func(s *container.Screen, x around) *container.Window { return s.Anvil(container.Station{At: x.at}) }},
 	"minecraft:enchantment": {"enchant", func(s *container.Screen, x around) *container.Window {
-		return s.EnchantingTable(container.Station{}, x.shelves)
+		return s.EnchantingTable(container.Station{At: x.at}, x.shelves)
 	}},
-	"minecraft:grindstone": {"grindstone_title", func(s *container.Screen, _ around) *container.Window { return s.Grindstone(container.Station{}) }},
-	"minecraft:loom":       {"loom", func(s *container.Screen, _ around) *container.Window { return s.Loom(container.Station{}) }},
-	"minecraft:smithing": {"upgrade", func(s *container.Screen, _ around) *container.Window {
-		return s.SmithingTable(container.Station{})
+	"minecraft:grindstone": {"grindstone_title", func(s *container.Screen, x around) *container.Window {
+		return s.Grindstone(container.Station{At: x.at})
 	}},
-	"minecraft:stonecutter": {"stonecutter", func(s *container.Screen, _ around) *container.Window { return s.Stonecutter(container.Station{}) }},
+	"minecraft:loom": {"loom", func(s *container.Screen, x around) *container.Window { return s.Loom(container.Station{At: x.at}) }},
+	"minecraft:smithing": {"upgrade", func(s *container.Screen, x around) *container.Window {
+		return s.SmithingTable(container.Station{At: x.at})
+	}},
+	"minecraft:stonecutter": {"stonecutter", func(s *container.Screen, x around) *container.Window {
+		return s.Stonecutter(container.Station{At: x.at})
+	}},
 	"minecraft:cartography_table": {"cartography_table", func(s *container.Screen, x around) *container.Window {
-		return s.CartographyTable(container.Station{}, x.maps)
+		return s.CartographyTable(container.Station{At: x.at}, x.maps)
 	}},
 }
 
@@ -209,7 +214,7 @@ func (o ops) ViewInfo(id int32) (ViewInfo, error) {
 		w = a.game.Screen(p).Window()
 		number = w.ID()
 	}
-	v := ViewInfo{View: number, Top: a.topOf(w), Menu: noMenu, Title: text.Plain("")}
+	v := ViewInfo{View: number, Top: a.topOf(p, w), Menu: noMenu, Title: text.Plain("")}
 	if w.Kind != "" {
 		v.Menu, v.Title = int32(a.data.ID(menuRegistry, w.Kind)), x.title
 	}
@@ -227,7 +232,7 @@ func topSlots(w *container.Window) int {
 
 // topOf returns the inventory above the slots of the player in a window. Slots that belong to no inventory, such as those
 // of a crafting grid with its result, are one of their own as long as the window is open.
-func (a *API) topOf(w *container.Window) int32 {
+func (a *API) topOf(p *entities.Player, w *container.Window) int32 {
 	n := topSlots(w)
 	if n == 0 {
 		return noShelf
@@ -236,6 +241,9 @@ func (a *API) topOf(w *container.Window) int32 {
 		return x.id
 	}
 	x := shelf{kind: kindOf(w), menu: a.data.ID(menuRegistry, w.Kind), holder: nobody}
+	if at := w.Station.At; at != nil {
+		x.at = &Loc{W: a.locOf(p.Entity).W, X: float64(at.X), Y: float64(at.Y), Z: float64(at.Z)}
+	}
 	if x.parts = partsOf(w.Slots[:n]); x.parts != nil {
 		return a.shelve(x)
 	}

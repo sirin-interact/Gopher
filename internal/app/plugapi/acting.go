@@ -41,7 +41,7 @@ func (o ops) ViewMake(id, menu int32, where *Loc, merchant int32) (int32, error)
 		}
 		w = screen.Merchant(container.Station{}, t)
 	}
-	top := a.topOf(w)
+	top := a.topOf(p, w)
 	a.shelves.byID[top].made = true
 	return top, nil
 }
@@ -88,7 +88,7 @@ func (o ops) window(id, top int32) (*container.Window, error) {
 	if w == nil {
 		w = a.game.Screen(p).Window()
 	}
-	if a.topOf(w) != top {
+	if a.topOf(p, w) != top {
 		return nil, ErrGone
 	}
 	return w, nil
