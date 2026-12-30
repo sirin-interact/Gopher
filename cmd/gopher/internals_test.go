@@ -59,7 +59,10 @@ var spigotNamed = []string{"AxGraves", "GSit", "ImageFrame", "InteractiveChat"}
 var innerComplaints = []string{"[missing] org.bukkit.OfflinePlayer#incrementStatistic", "ailed to check for update",
 	"[GrimAC] Failed to register Brigadier native completions",  // its library looks for a class that 26.4 has no longer
 	"Unable to read packet ServerboundChunkBatchReceivedPacket", // from somebody who has just left
-	"[com.sk89q.worldedit.world.registry.LegacyMapper] Unknown"}
+	"[com.sk89q.worldedit.world.registry.LegacyMapper] Unknown",
+	"Failed to parse packetevents version",               // when GitHub has had enough questions for an hour
+	"InteractiveChat is disabled and cannot start tasks", // its settings are still on the way from the web when the server stops
+}
 
 // insider is a server with such a plugin and two players, of whom Alice is an operator.
 type insider struct {
@@ -161,7 +164,10 @@ func (e *insider) end() {
 	known := false
 	for line := range strings.Lines(e.output()) {
 		if strings.HasPrefix(line, "[") && !strings.HasSuffix(line, " WARN]: \n") { // the text of an empty one follows
-			known = slices.ContainsFunc(append(innerComplaints, knownComplaints...), func(c string) bool { return strings.Contains(line, c) })
+			known = false
+		}
+		if !strings.HasPrefix(line, "\t") { // the name of an error also stands below a line without text
+			known = known || slices.ContainsFunc(slices.Concat(innerComplaints, knownComplaints), func(c string) bool { return strings.Contains(line, c) })
 		}
 		bad := strings.HasPrefix(line, "\tat ") || strings.Contains(line, " ERROR]: ") || strings.Contains(line, "[missing]")
 		if bad && !known {
