@@ -32,6 +32,8 @@ type species struct {
 	burns    bool // in the sun
 	breeds   bool
 	flutters bool // falls slowly
+
+	hooks
 }
 
 func animal(voice string, fear, hunger, family float64, diet key.Key) *species {
@@ -67,7 +69,7 @@ func newKinds() map[string]*species {
 	pig.loud = 1
 
 	zombie := monster("zombie", []goal{strikesBack(1, true), huntsPlayers(2, nil), hunts(3, "AbstractVillager", fierce)}, []goal{fights(3, 1, nil), stroll(7, 1)})
-	zombie.gills, zombie.burns, zombie.hit = true, true, kindles
+	zombie.gills, zombie.burns, zombie.hit, zombie.hurry = true, true, kindles, babySpeed
 
 	skeleton := monster("skeleton", []goal{strikesBack(1, false), huntsPlayers(2, nil)}, []goal{
 		hidesFromSun(3, 1), shuns(3, "Wolf", 6, 1, 1.2), shoots(4, 1), fights(4, 1.2, func(t *thought) bool { return !t.holds(bow) }), stroll(5, 1),
@@ -113,10 +115,9 @@ func newKinds() map[string]*species {
 
 // readKinds finds the types of the beings that behave, and those of all classes that others look for.
 func (s *Entities) readKinds() {
-	known := newKinds()
+	known, flights := s.allKinds()
 	s.kinds = make([]*species, len(s.data.Entities))
 	s.classes, s.carriers = map[string][]registry.ID{}, nil
-	flights := newFlights()
 	s.flights = make([]*flight, len(s.data.Entities))
 	for i := range s.data.Entities {
 		info := &s.data.Entities[i]

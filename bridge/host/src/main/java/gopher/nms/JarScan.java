@@ -45,9 +45,11 @@ final class JarScan {
     private static final String COMMAND_LIBRARY = "dev/jorel/commandapi/";
     /** The group of another one, as programs name it that fetch their libraries themselves. */
     private static final String PACKET_LIBRARY = "com.github.retrooper";
+    /** A class of a third one, which finds the argument types of the game by name. */
+    private static final String ARGUMENT_LIBRARY = "commands/bukkit/BukkitLamp";
 
     final String plugin;
-    /** Name and descriptor of each method that is called on an official class. */
+    /** Name and descriptor of each method that is called on an official class, and of each field that is used there. */
     final Set<String> calls = new HashSet<>();
     /** The descriptors with which the plugin calls getHandle, by the class behind the kind of entity. */
     final Map<String, Set<String>> handles = new HashMap<>();
@@ -168,11 +170,12 @@ final class JarScan {
             switch (in.get(at)) {
                 case 1 -> {
                     String text = ConstantOffsets.text(in, at);
+                    looking |= text.endsWith(ARGUMENT_LIBRARY);
                     linked |= text.contains(INTERNALS) || text.contains(ACCOUNTS) || text.contains(CRAFT) || text.contains(CRAFT_META)
                             || text.contains(COMMAND_LIBRARY);
                 }
                 case 8 -> looking |= isNamed(text(in, offsets, at + 1)) && !isEasyGoing(text(in, offsets, offset(in, offsets, self) + 1));
-                case 10, 11 -> {
+                case 9, 10, 11 -> {
                     int owner = offset(in, offsets, at + 1);
                     String name = text(in, offsets, owner + 1);
                     boolean official = name.startsWith(INTERNALS);
@@ -204,18 +207,16 @@ final class JarScan {
         return EASY_GOING.stream().anyMatch(className::contains);
     }
 
-    /** The methods of the class itself, so that what is left comes from above. */
+    /** The members of the class itself, so that what is left comes from above. */
     private static Set<String> declared(ByteBuffer in, int[] offsets) {
         int at = offsets[offsets.length - 1] + 6;
         at += 2 + 2 * Short.toUnsignedInt(in.getShort(at));
         Set<String> names = new HashSet<>();
-        for (boolean methods : new boolean[] {false, true}) {
+        for (int kind = 0; kind < 2; kind++) {
             int left = Short.toUnsignedInt(in.getShort(at));
             at += 2;
             for (; left > 0; left--) {
-                if (methods) {
-                    names.add(text(in, offsets, at + 2) + text(in, offsets, at + 4));
-                }
+                names.add(text(in, offsets, at + 2) + text(in, offsets, at + 4));
                 int attributes = Short.toUnsignedInt(in.getShort(at + 6));
                 at += 8;
                 for (; attributes > 0; attributes--) {

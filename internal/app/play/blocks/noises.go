@@ -20,9 +20,9 @@ func (b *Blocks) acting(by *entity.Entity, at pos) (done func()) {
 	return func() { b.deed = was }
 }
 
-// switches are the classes of blocks that give power when something works them.
+// switches are the classes of blocks that give power when something works them and sculk feels it, unlike a page of a lectern.
 var switches = map[string]bool{
-	"LeverBlock": true, "ButtonBlock": true, "PressurePlateBlock": true, "WeightedPressurePlateBlock": true, "TripWireHookBlock": true, "LecternBlock": true,
+	"LeverBlock": true, "ButtonBlock": true, "PressurePlateBlock": true, "WeightedPressurePlateBlock": true, "TripWireHookBlock": true,
 }
 
 // tellChange makes the noise of a block that has changed.

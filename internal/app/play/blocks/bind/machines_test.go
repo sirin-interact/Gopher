@@ -224,7 +224,7 @@ func TestPlacedBlocksGetTheirDataOnASignal(t *testing.T) {
 func eachWorkshop(t *testing.T, f func(*testing.T, *shop)) {
 	t.Run("test", func(t *testing.T) {
 		d := version()
-		itemtest.Registry(d, "menu", []string{"crafter_3x3", "lectern", "cartography_table"})
+		itemtest.Registry(d, "menu", []string{"crafter_3x3", "lectern", "cartography_table", "jukebox"})
 		song := nbt.NewCompound().Put("length_in_seconds", float32(178)).Put("comparator_output", int32(1))
 		itemtest.Registry(d, "jukebox_song", []string{"cat", "13"}, song, song)
 		for i, name := range machineEvents {

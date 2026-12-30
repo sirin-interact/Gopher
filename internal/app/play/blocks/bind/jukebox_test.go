@@ -2,9 +2,13 @@ package bind
 
 import (
 	"fmt"
+	"math"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/event"
+	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/blocks"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
@@ -48,6 +52,11 @@ func TestJukeboxPlays(t *testing.T) {
 		}
 		s.ents.Players()[0].Mode = entities.Survival
 		s.click(at)
+		for e := range s.items() {
+			if x := e.Body.Pos; math.Abs(x.Y-float64(at.Y)-1.01) > 1e-9 || math.Abs(x.X-float64(at.X)-0.5) > 0.35 || math.Abs(x.Z-float64(at.Z)-0.5) > 0.35 {
+				t.Errorf("the disc comes out at %v", x)
+			}
+		}
 		s.ticks(8)
 		s.hears("SOUND_STOP_JUKEBOX_SONG 0")
 		s.shows(at, "has_record", "false")
@@ -103,13 +112,18 @@ func TestSongsEndWithTheirJukebox(t *testing.T) {
 func TestNotesHaveColors(t *testing.T) {
 	eachWorkshop(t, func(t *testing.T, s *shop) {
 		s.put(at, "jukebox")
+		s.ticks(7) // the song counts and not the time of the world
 		s.hold("music_disc_13")
 		s.click(at)
-		s.ticks(800)
+		s.tick()
+		if len(s.hall.near) != 2 {
+			t.Errorf("the song begins with %+v", s.hall.near)
+		}
+		s.ticks(799)
 		seen := map[float32]int{}
 		for _, m := range s.hall.near {
 			if m, ok := m.(out.Particles); ok {
-				if m.Type != s.d.ID("minecraft:particle_type", "minecraft:note") || m.Count != 0 || m.Speed != 1 {
+				if m.Type != s.d.ID("minecraft:particle_type", "minecraft:note") || m.Count != 0 || m.Speed != 1 || m.At.Y != float64(at.Y)+1.2 || m.Spread[1] != 0 || m.Spread[2] != 0 {
 					t.Fatalf("a jukebox shows %+v", m)
 				}
 				seen[m.Spread[0]*24]++
@@ -158,7 +172,7 @@ func TestPluginsReplaceTheDataOfAJukebox(t *testing.T) {
 			if n := s.held(down, 0); n != c.pulled {
 				t.Errorf("without %v: %d discs are in the hopper", c.without, n)
 			}
-			if n, _ := s.blocks.EntityData(s.level, at).Int64(ticks); c.song != "" && n != 19 {
+			if n, _ := s.blocks.EntityData(s.level, at).Int64(ticks); c.song != "" && n != 20 {
 				t.Errorf("the song of another record is at %d after 20 ticks", n)
 			}
 			for _, p := range []geom.BlockPos{at, lamp, down} {
@@ -246,5 +260,212 @@ func TestTakenDiscStaysAway(t *testing.T) {
 		s.hold("music_disc_13")
 		s.click(at)
 		s.staysAway()
+	})
+}
+
+// With a single chest on it a jukebox plays what is in there, one record after the other.
+func TestJukeboxPlaysAPlaylist(t *testing.T) {
+	const ticks, slot = "ticks_since_song_started", "playlist_position"
+	up, lamp, stop := block.Next(at, geom.Up), block.Next(at, geom.East), "SOUND_STOP_JUKEBOX_SONG 0"
+	eachWorkshop(t, func(t *testing.T, s *shop) {
+		s.put(at, "jukebox")
+		if s.put(up, "chest"); !s.blocks.Table().Has(s.state("jukebox"), block.PlaylistMode) {
+			s.fill(up, 0, "music_disc_13", 1)
+			if s.tick(); s.held(at, 0) != 0 {
+				t.Error("a jukebox takes a record out of the chest above")
+			}
+			return
+		}
+		s.shows(at, "playlist_mode", "true")
+		for _, c := range []struct{ above, list string }{{"stone", "false"}, {"trapped_chest", "true"}, {"chest[type=left]", "false"}, {"chest", "true"}, {"air", "false"}} {
+			s.put(up, c.above)
+			s.shows(at, "playlist_mode", c.list)
+		}
+		source := geom.BlockPos{X: at.X - 3, Y: at.Y, Z: at.Z}
+		// A chest that came or went in silence, or before 26.4, counts once something else changes.
+		for what, change := range map[string]func(){
+			"a block beside": func() { s.put(lamp, "stone") },
+			"a wire nearby":  func() { s.put(source, "redstone_block") },
+		} {
+			s.put(at, "jukebox")
+			s.put(block.Next(source, geom.East), "redstone_wire")
+			for _, c := range []struct{ above, before, after string }{{"chest", "false", "true"}, {"air", "true", "false"}} {
+				s.blocks.Set(s.level, up, s.state(c.above), false)
+				if s.shows(at, "playlist_mode", c.before); t.Failed() {
+					t.Fatal("a chest is noticed too early")
+				}
+				change()
+				if s.shows(at, "playlist_mode", c.after); t.Failed() {
+					t.Fatalf("after %s with %s above", what, c.above)
+				}
+				s.put(lamp, "air")
+				s.put(source, "air")
+			}
+		}
+		s.put(up, "chest")
+		s.blocks.BreakAt(s.level, at, false, nil)
+		s.hold("jukebox")
+		s.click(block.Next(at, geom.Down))
+		s.shows(at, "playlist_mode", "true")
+		s.put(lamp, "redstone_lamp")
+		s.hall.near = nil
+
+		s.fill(up, 3, "music_disc_13", 1)
+		s.fill(up, 4, "stone", 1)
+		s.fill(up, 5, "music_disc_13", 1)
+		s.ticks(2)
+		s.shows(at, "has_record", "true")
+		s.shows(lamp, "lit", "true")
+		s.hears(s.startOf13())
+		data := s.blocks.EntityData(s.level, at)
+		if n, _ := data.Get(slot); n != int32(3) || s.held(at, 0) != 1 || s.held(up, 3) != 0 {
+			t.Errorf("the jukebox saves %s", nbt.Format(data))
+		}
+		s.blocks.SetEntityData(s.level, at, data.Put(ticks, int64(178*20+18)))
+		s.ticks(2)
+		s.hears()
+		s.tick()
+		s.hears(stop, s.startOf13())
+		s.ticks(5)
+		s.shows(lamp, "lit", "true")
+		if s.held(at, 0) != 1 || s.held(up, 3) != 0 || s.held(up, 5) != 1 {
+			t.Errorf("the jukebox leaves %v", s.stored(up))
+		}
+
+		s.hold("")
+		s.click(at)
+		s.hears(stop)
+		s.shows(at, "has_record", "false")
+		for e := range s.items() {
+			if x := e.Body.Pos; x != (geom.Vec3{X: float64(at.X) + 0.5, Y: float64(at.Y) + 2.2, Z: float64(at.Z) + 0.5}) {
+				t.Errorf("the record comes out at %v", x)
+			}
+		}
+		if got := s.lying(); got["music_disc_13"] != 1 {
+			t.Errorf("%v lies there", got)
+		}
+		s.tick()
+		s.shows(at, "has_record", "true")
+		s.hears(s.startOf13())
+	})
+}
+
+// The client marks the record that was played last, so that players see which one comes next.
+func TestChestShowsWhereThePlaylistIs(t *testing.T) {
+	up := block.Next(at, geom.Up)
+	eachWorkshop(t, func(t *testing.T, s *shop) {
+		shows := func(what string, kind key.Key, want ...int16) {
+			t.Helper()
+			s.screen.Sync()
+			var got []int16
+			for _, m := range s.hall.heard {
+				if m, ok := m.(*out.ContainerProperty); ok && m.Prop == 0 {
+					got = append(got, m.Value)
+				}
+			}
+			if s.hall.heard = nil; s.screen.Window().Kind != kind || !slices.Equal(got, want) {
+				t.Errorf("%s: the window %q shows %v, not %q with %v", what, s.screen.Window().Kind, got, kind, want)
+			}
+		}
+		// Versions before 26.4 have no such window.
+		single, start, third, fifth := key.Key("minecraft:jukebox"), []int16{-1}, []int16{3}, []int16{5}
+		if s.d.ID("minecraft:menu", single) < 0 {
+			single, start, third, fifth = "minecraft:generic_9x3", nil, nil, nil
+		}
+		for _, name := range []string{"chest", "trapped_chest", "copper_chest", "waxed_oxidized_copper_chest", "chest[type=left]"} {
+			if s.d.ID("minecraft:block", key.MC(strings.TrimSuffix(name, "[type=left]"))) < 0 {
+				continue // made by hand
+			}
+			s.put(at, "jukebox")
+			s.blocks.Set(s.level, up, s.state(name), false)
+			s.click(up)
+			shows("an empty "+name, single, start...)
+		}
+		s.put(up, "chest")
+		s.fill(up, 3, "music_disc_13", 1)
+		s.fill(up, 5, "music_disc_13", 1)
+		s.click(up)
+		shows("before the first song", single, start...)
+		s.ticks(2)
+		shows("the first song", single, third...)
+		s.ticks(2)
+		shows("the same song", single)
+		if start == nil {
+			return
+		}
+		s.blocks.SetEntityData(s.level, at, s.blocks.EntityData(s.level, at).Put("ticks_since_song_started", int64(178*20+20)))
+		shows("new data", single)
+		s.tick()
+		shows("the next song", single, fifth...)
+		s.click(up)
+		shows("opened again", single, fifth...)
+		s.fill(up, 3, "air", 0)
+		s.fill(up, 5, "air", 0)
+		s.blocks.SetEntityData(s.level, at, s.blocks.EntityData(s.level, at).Put("ticks_since_song_started", int64(178*20+20)))
+		s.tick()
+		shows("a record that is alone", single, start...)
+		s.put(at, "stone")
+		s.put(at, "jukebox")
+		s.fill(up, 7, "music_disc_13", 1)
+		s.ticks(2)
+		shows("another jukebox", single)
+
+		s.put(at, "stone")
+		s.click(up)
+		s.put(at, "jukebox")
+		shows("a jukebox that comes later", "minecraft:generic_9x3")
+		s.put(up, "barrel")
+		s.click(up)
+		shows("a barrel", "minecraft:generic_9x3")
+		s.blocks.Set(s.level, up, s.state("chest[type=left]"), false)
+		s.blocks.Set(s.level, block.Next(up, geom.East), s.state("chest[type=right]"), false)
+		s.click(up)
+		shows("a double chest", "minecraft:generic_9x6")
+	})
+}
+
+// A sculk sensor feels when somebody puts something in or takes it out, but not when a jukebox helps itself.
+func TestMusicAndBooksAreFelt(t *testing.T) {
+	up := block.Next(at, geom.Up)
+	eachShop(t, func(t *testing.T, s *shop) {
+		var felt []string
+		s.bus.On(event.KindGameNoise, func(e event.Event) {
+			x := e.(*event.GameNoise)
+			name := string(s.d.Reg["minecraft:game_event"].Keys[x.What])
+			if x.At.X != float64(at.X)+0.5 || x.At.Y != float64(at.Y)+0.5 || x.At.Z != float64(at.Z)+0.5 {
+				return
+			}
+			if x.By != nobody {
+				name += " by a player"
+			}
+			felt = append(felt, name)
+		})
+		feels := func(what string, do func(), want ...string) {
+			t.Helper()
+			felt = nil
+			do()
+			s.ticks(3)
+			if !slices.Equal(felt, want) {
+				t.Errorf("%s makes %q", what, felt)
+			}
+		}
+		const change = "minecraft:block_change"
+		s.tick() // which looks for listeners
+		s.put(at, "jukebox")
+		s.hold("music_disc_13")
+		feels("a record in the hand", func() { s.click(at) }, change)
+		feels("a record that comes out", func() { s.click(at) }, change)
+		feels("a record that a plugin puts in", func() { s.fill(at, 0, "music_disc_13", 1) }, change)
+		if s.blocks.Table().Has(s.state("jukebox"), block.PlaylistMode) {
+			s.fill(at, 0, "air", 0)
+			s.ticks(2)
+			feels("a playlist", func() { s.put(up, "chest"); s.fill(up, 0, "music_disc_13", 1) })
+			s.put(up, "air")
+		}
+		s.put(at, "lectern")
+		var turn func(int32)
+		feels("a book", func() { turn = s.read() }, change+" by a player")
+		feels("a page", func() { turn(2) })
+		feels("a book that is taken", func() { s.screen.Button(in.ContainerButton{Container: s.screen.Window().ID(), Button: 3}) }, change)
 	})
 }

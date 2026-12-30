@@ -103,6 +103,8 @@ func (s *Entities) tread(r *room, e *entity.Entity, l *Living) {
 		tell(noise.HitGround)
 	case e.Flag(s.known.flags, flagGliding) && s.clock%glideEvery == 0:
 		tell(noise.Glide)
+	case flaps(e) && s.clock%glideEvery == 0:
+		tell(noise.Flap)
 	}
 	if t.drop += max(was.Y-b.Pos.Y, 0); b.OnGround || wet {
 		t.drop = 0

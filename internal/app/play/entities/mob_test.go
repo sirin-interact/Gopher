@@ -320,6 +320,14 @@ func TestDrowningAndSwimming(t *testing.T) {
 	b.until("the cow below the ice drowns", 1000, func() bool { return m.Dead() })
 }
 
+func TestMobsWithBigLungs(t *testing.T) {
+	b := newMeadow(t, nil)
+	_, m := b.put("cow", 0.5, 64, 0.5)
+	m.Lungs, m.Air = 4*fullAir, 3*fullAir
+	b.pass(fullAir)
+	equal(t, "air", m.Air, m.Lungs)
+}
+
 func TestFallsOfMobs(t *testing.T) {
 	b := newMeadow(t, nil)
 	e, m := b.put("cow", 0.5, 71, 0.5)

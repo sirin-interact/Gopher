@@ -1,6 +1,7 @@
 package entities
 
 import (
+	"fmt"
 	"math"
 	"slices"
 	"testing"
@@ -63,7 +64,7 @@ var reelCases = []struct {
 	{"ground", func(b *lab, e *entity.Entity, h *Bobber) *entity.Entity {
 		b.Move(e, Place{Level: b.level, Pos: geom.Vec3{X: 0.5, Y: 64.2, Z: -4.5}})
 		b.SetVelocity(e, geom.Vec3{})
-		b.until("the bobber lies on the ground", 20, func() bool { return h.lies(&e.Body) })
+		b.until("the bobber lies on the ground", 20, func() bool { return e.Body.OnGround })
 		return nil
 	}, InGround, 2},
 	{"item", func(b *lab, _ *entity.Entity, h *Bobber) *entity.Entity {
@@ -116,7 +117,7 @@ func TestReelingIn(t *testing.T) {
 						}
 						equal(t, "wear", b.env.Items.Damage(p.Inventory.Get(p.slot(off))), wear)
 						equal(t, "wear of the other rod", b.env.Items.Damage(p.Inventory.Get(p.slot(!off))), 0)
-						if m, _ := last[*out.Sound](b.audience.near); m == nil || m.Name != "minecraft:entity.fishing_bobber.retrieve" || m.At != p.Body.Pos || m.ID == registry.None && version != "" {
+						if m, _ := last[*out.Sound](b.audience.near); m == nil || m.Name != "minecraft:entity.fishing_bobber.retrieve" || m.At != p.Body.Pos || m.ID == registry.None && version != "" || m.Pitch < 0.33 || m.Pitch > 0.51 {
 							t.Errorf("sounds like %+v", m)
 						}
 					})
@@ -126,13 +127,29 @@ func TestReelingIn(t *testing.T) {
 	}
 }
 
+// TestHalfOfTheReelsAreFromTheGround: on the official server the saved OnGround of a bobber that lies changes in every tick, too.
+func TestHalfOfTheReelsAreFromTheGround(t *testing.T) {
+	b, x, p, _ := pond(t, "")
+	b.UseItem(p, false)
+	b.pass(3)
+	e, h := b.bobber(p)
+	reelCases[2].get(b, e, h)
+	x.no[InGround], x.no[ReelIn] = true, true
+	for i := range 12 {
+		x.states = nil
+		equal(t, "reels in", b.UseItem(p, false), false)
+		equal(t, fmt.Sprintf("states %d ticks later", i), fmt.Sprint(x.states), fmt.Sprint([]FishState{[...]FishState{InGround, ReelIn}[i%2]}))
+		b.pass(1)
+	}
+}
+
 func TestReelTakesTheBestFirst(t *testing.T) {
 	b, x, p, h := bitten(t, "")
 	e, _ := b.bobber(p)
 	cow, _ := b.put("cow", 0.5, 64, -5.5)
-	h.on, h.swims, e.Body.OnGround = cow.ID, false, true
+	h.on, e.Body.OnGround = cow.ID, true
 	x.no, x.states = map[FishState]bool{CaughtEntity: true, CaughtFish: true, InGround: true, ReelIn: true}, nil
-	for _, next := range []func(){func() { h.on = 0 }, func() { h.phase = waiting }, func() { h.swims = true }, func() {}} {
+	for _, next := range []func(){func() { h.on = 0 }, func() { h.phase = waiting }, func() { e.Body.OnGround = false }, func() {}} {
 		equal(t, "reels in", b.reel(p, e, h, false), false)
 		next()
 	}

@@ -11,7 +11,7 @@ import (
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0xe61b1246f141e0ee
+const Schema uint64 = 0xa11b478f38a1a3f7
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -4916,7 +4916,7 @@ func (c Client) Turn() error {
 	return c.T.End(args)
 }
 
-var events = [502]Event{
+var events = [511]Event{
 	1:   {Name: "PlayerJoin", Async: false, write: eventPlayerJoin, read: answerPlayerJoin},
 	2:   {Name: "PlayerQuit", Async: false, write: eventPlayerQuit, read: answerPlayerQuit},
 	3:   {Name: "PlayerInteract", Async: false, write: eventPlayerInteract, read: answerPlayerInteract},
@@ -5167,6 +5167,7 @@ var events = [502]Event{
 	486: {Name: "HostReport", Async: false, write: eventHostReport, read: answerHostReport},
 	500: {Name: "VillagerOffer", Async: false, write: eventVillagerOffer, read: answerVillagerOffer},
 	501: {Name: "VillagerJob", Async: false, write: eventVillagerJob, read: answerVillagerJob},
+	510: {Name: "DigStage", Async: false, write: eventDigStage, read: answerDigStage},
 }
 
 func eventPlayerJoin(res *msg.Writer, ev event.Event) bool {
@@ -11161,4 +11162,20 @@ func answerVillagerJob(args *msg.Reader, ev event.Event) error {
 	}
 	e.Cancelled = changed>>31 != 0
 	return err
+}
+
+func eventDigStage(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.DigStage)
+	if !ok {
+		return false
+	}
+	res.I32(e.P)
+	res.Pos(e.Block)
+	res.U8(e.Stage)
+	return true
+}
+
+func answerDigStage(args *msg.Reader, ev event.Event) error {
+	args.Mask(0)
+	return args.End()
 }

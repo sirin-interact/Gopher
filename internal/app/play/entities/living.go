@@ -42,6 +42,8 @@ type Living struct {
 	lastHurt float32
 	fluids   entity.Immersion
 	attacker entity.ID
+	struck   entity.ID // whom it has hurt last
+	struckAt int32     // its age then
 	byPlayer bool
 	blamedAt int32
 	fellFrom float64 // deepest fall that hurt since the last pause
@@ -183,7 +185,8 @@ func (l *Living) remember(e *entity.Entity, h *hurt) {
 }
 
 func (s *Entities) feet(e *entity.Entity, l *Living) entity.Stance {
-	return entity.Stance{Fallen: l.Fallen, Sinks: e.Flag(s.known.flags, flagSneaking), Snow: s.lightFooted(l.Gear[Feet])}
+	snow, lava := walksOn(e)
+	return entity.Stance{Fallen: l.Fallen, Sinks: e.Flag(s.known.flags, flagSneaking), Snow: snow || s.lightFooted(l.Gear[Feet]), Lava: lava}
 }
 
 // lightFooted reports whether boots carry over powder snow.
@@ -373,6 +376,7 @@ func (s *Entities) perish(e *entity.Entity, l *Living, p *Player, src Source) {
 	if p != nil && l.Dead() {
 		s.farewell(e, l)
 	}
+	s.unpacks(e)
 	for _, st := range d.Drops {
 		s.DropItem(level, mouth, s.scattered(), st, throwDelay)
 	}
@@ -506,6 +510,10 @@ func (s *Entities) voiceOf(e *entity.Entity, sound string) (name key.Key, volume
 	}
 	if pitch = s.voice(); m.Baby() {
 		pitch += 0.5
+	}
+	if m.kind.sound != nil {
+		name, volume, lift := m.kind.sound(m, sound)
+		return name, volume, pitch * lift
 	}
 	if x, ok := m.Nature.(*Slime); ok {
 		return x.voice(sound), 0.4 * float32(x.Size), pitch * 0.8

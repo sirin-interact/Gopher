@@ -1,0 +1,254 @@
+package entities
+
+import (
+	"math"
+
+	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/noise"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+)
+
+const (
+	witchReload   = 60 // ticks between two potions
+	witchReach    = 10.0
+	witchGulp     = 32 // ticks to empty a bottle
+	witchBurnt    = 40 // ticks that it remembers a fire
+	witchSlowed   = -0.25
+	witchThirst   = 11.0 // blocks to a target from which on it hurries
+	witchShare    = 0.15 // of the damage of magic
+	witchSpark    = 0.00075
+	witchCare     = 200 // ticks between two raiders that it heals
+	witchDying    = 4   // health
+	witchForce    = 0.75
+	witchSpread   = 8
+	witchLift     = 0.2
+	witchAimsLow  = 1.1  // blocks below the eyes of its target
+	witchTooClose = 1.5  // blocks at which it throws straight, but not in old versions
+	witchOldAim   = 4671 // the last version of data in which it never does
+
+	witchDrinking key.Key = "minecraft:drinking"
+	splashPotion  key.Key = "minecraft:splash_potion"
+)
+
+// Witch is what only witches have.
+type Witch struct {
+	Raider
+
+	drinks int32 // ticks until its bottle is empty, 0 without one
+	singed int32 // age until which it remembers that fire hurt it last
+	care   int32 // ticks until it heals the next raider
+}
+
+func witchSpecies() *species {
+	k := monster("witch", []goal{
+		strikesBack(1, false), huntsPlayers(3, func(t *thought) bool { return t.m.Nature.(*Witch).care == 0 }),
+		onlyWhen(raiderMarches, hunts(3, "AbstractVillager", nil)), onlyWhen(raiderMarches, hunts(3, "IronGolem", nil)),
+	}, []goal{staysAfloat(1), witchMends(1), witchThrows(2), raiderPatrols(2), stroll(2, 1)})
+	k.raids(witchActs)
+	k.wounded, k.wards, k.spawns = witchWounded, witchWards, inTheDark
+	k.nature = func() nature { return &Witch{} }
+	return k
+}
+
+func witchWards(s *Entities, e *entity.Entity, _ *Mob, h *Hit) bool {
+	if h.By == e {
+		return true
+	}
+	if s.data.Tagged(damageTypes, "minecraft:witch_resistant_to", h.Type) {
+		h.Amount *= witchShare
+	}
+	return false
+}
+
+func witchWounded(s *Entities, e *entity.Entity, m *Mob, h *Hit) {
+	x := m.Nature.(*Witch)
+	if x.singed = 0; s.hurtOf(h.Type).fire {
+		x.singed = e.Age + witchBurnt
+	}
+}
+
+// --- drinking -----------------------------------------------------------------------------------------------------------
+
+func witchActs(t *thought) {
+	raiderHops(t)
+	x := t.m.Nature.(*Witch)
+	x.care = max(x.care-1, 0)
+	if x.drinks > 1 {
+		x.drinks--
+	} else if x.drinks == 1 {
+		t.plan(deed{do: witchSwallows})
+	} else if potion := t.witchWants(x); potion != "" {
+		t.plan(deed{do: witchDrinks, name: potion})
+	}
+	if t.m.mind.dice.share() < witchSpark {
+		t.plan(deed{do: witchSparkles})
+	}
+}
+
+// witchWants returns the potion that would help a witch now, "" for none.
+func (t *thought) witchWants(x *Witch) key.Key {
+	m, k, dice := t.m, &t.w.s.known, &t.m.mind.dice
+	switch {
+	case m.fluids.EyesWet && dice.share() < 0.15 && m.Effect(k.gills) == 0:
+		return "minecraft:water_breathing"
+	case (m.Fire > 0 || t.e.Age < x.singed) && dice.share() < 0.15 && m.Effect(k.fireproof) == 0:
+		return "minecraft:fire_resistance"
+	case m.Health < float32(m.Value(k.maxHealth)) && dice.share() < 0.05:
+		return "minecraft:healing"
+	}
+	if o := t.prey(); o != nil && between(o.Body.Pos, t.b.Pos) >= witchThirst*witchThirst && dice.share() < 0.5 && m.Effect(t.w.s.data.ID(effectTypes, "minecraft:speed")) == 0 {
+		return "minecraft:swiftness"
+	}
+	return ""
+}
+
+func (s *Entities) witchBrew(bottle, potion key.Key) item.Stack {
+	return s.with(s.one(bottle), "minecraft:potion_contents", nbt.NewCompound().Put("potion", string(potion)))
+}
+
+func witchDrinks(s *Entities, e *entity.Entity, m *Mob, d *deed) {
+	m.Nature.(*Witch).drinks = witchGulp
+	s.rearm(e, m, MainHand, s.witchBrew("minecraft:potion", d.name))
+	s.mark(e, "Witch", "DATA_USING_ITEM", true)
+	m.Modify(s.known.speed, out.Modifier{Key: witchDrinking, Amount: witchSlowed, Op: addValue}, true)
+	s.play(e, "minecraft:entity.witch.drink", 1, s.voice(), true)
+	s.noise(e, noise.Action)
+}
+
+func witchSwallows(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
+	m.Nature.(*Witch).drinks = 0
+	s.mark(e, "Witch", "DATA_USING_ITEM", false)
+	m.Unmodify(s.known.speed, witchDrinking)
+	if st := m.Gear[MainHand]; s.isItem(st, "minecraft:potion") {
+		s.rearm(e, m, MainHand, item.Stack{})
+		list, _ := s.potionIn(st, 1)
+		s.drink(e, list, ByDrink)
+	}
+}
+
+func witchSparkles(s *Entities, e *entity.Entity, _ *Mob, _ *deed) { s.emit(e, "WITCH_HAT_MAGIC") }
+
+// --- throwing -----------------------------------------------------------------------------------------------------------
+
+// witchThrows makes a witch go near its target and throw potions at it.
+func witchThrows(rank int8) goal {
+	hunts := func(t *thought) bool { return t.prey() != nil }
+	return goal{rank: rank, uses: walks | looks, each: true, begin: func(t *thought) bool {
+		if !hunts(t) {
+			return false
+		}
+		t.m.mind.rest = witchReload
+		return true
+	}, stay: hunts, run: func(t *thought) {
+		if o := t.prey(); o != nil && t.witchAims(o) {
+			t.plan(deed{do: witchHurls, other: o.ID})
+		}
+	}, end: halts}
+}
+
+// witchAims brings a witch close to somebody. It returns true when the next potion flies.
+func (t *thought) witchAims(o *entity.Entity) bool {
+	m := &t.m.mind
+	beside := between(o.Body.Pos, t.b.Pos) <= witchReach*witchReach && t.sees(o)
+	if beside {
+		t.halt()
+		t.face(o)
+	} else if !t.odd() {
+		t.chase(o, 1, 0)
+	}
+	t.lookAtEntity(o, 30)
+	if m.rest--; m.rest > 0 || !beside || t.m.Nature.(*Witch).drinks > 0 {
+		return false
+	}
+	m.rest = witchReload
+	return true
+}
+
+// witchMends makes a witch heal those who fight in its raid.
+func witchMends(rank int8) goal {
+	needs := func(t *thought, o *entity.Entity, m *Mob) bool {
+		is, x := t.w.s.Types.Info(o.Type), RaiderOf(o)
+		return x != nil && x.Raid == RaiderOf(t.e).Raid && (is.Is("AbstractIllager") || is.Class == "Ravager") && m.Health < float32(m.Value(t.w.s.known.maxHealth))
+	}
+	patient := func(t *thought) *entity.Entity {
+		if o, m := t.mob(t.m.mind.mate); o != nil && needs(t, o, m) {
+			return o
+		}
+		return nil
+	}
+	return goal{rank: rank, uses: walks | looks, each: true, begin: func(t *thought) bool {
+		x, m := t.m.Nature.(*Witch), &t.m.mind
+		if !x.Active || x.care > 0 || m.target != 0 && m.target == t.m.attacker || m.dice.below(huntOdds) != 0 {
+			return false
+		}
+		o := t.closest(t.sight(), 4, func(o *entity.Entity, m *Mob) bool { return needs(t, o, m) && t.sees(o) })
+		if o == nil {
+			return false
+		}
+		m.mate, m.rest = o.ID, witchReload
+		return true
+	}, stay: func(t *thought) bool { return t.m.Nature.(*Witch).care == 0 && patient(t) != nil }, run: func(t *thought) {
+		if o := patient(t); o != nil && t.m.Nature.(*Witch).care == 0 && t.witchAims(o) {
+			t.m.Nature.(*Witch).care = witchCare
+			t.plan(deed{do: witchHurls, other: o.ID, n: 1})
+		}
+	}, end: halts}
+}
+
+// witchHurls throws the potion that fits somebody. n is 1 for one that helps.
+func witchHurls(s *Entities, e *entity.Entity, m *Mob, d *deed) {
+	o := s.roomOf(e).ents.ByID(d.other)
+	if l := LivingOf(o); !alive(o) || l == nil || l.Dead() {
+		return
+	}
+	potion := key.Key("minecraft:regeneration")
+	if d.n == 0 {
+		potion = s.witchBane(o, math.Sqrt(between(o.Body.Pos, e.Body.Pos)))
+	} else if LivingOf(o).Health <= witchDying {
+		potion = "minecraft:healing"
+	}
+	at := e.Body.Pos
+	at.Y += float64(m.eyes) - mouthGap
+	s.Shoot(s.Level(e), Shot{
+		Kind: s.Types.ID(splashPotion), By: e, Item: s.witchBrew(splashPotion, potion), At: at, Way: s.witchAim(e, o, at), Force: witchForce, Spread: witchSpread,
+	})
+	if alive(e) {
+		s.play(e, "minecraft:entity.witch.throw", 1, s.voice(), true)
+	}
+}
+
+// witchBane returns the potion against somebody that is some blocks away.
+func (s *Entities) witchBane(o *entity.Entity, far float64) key.Key {
+	l := LivingOf(o)
+	has := func(effect key.Key) bool { return l.Effect(s.data.ID(effectTypes, effect)) > 0 }
+	switch {
+	case far >= 8 && !has("minecraft:slowness"):
+		return "minecraft:slowness"
+	case l.Health >= 8 && !has("minecraft:poison"):
+		return "minecraft:poison"
+	case far < 3 && !has("minecraft:weakness") && s.rand.Float32() < 0.25:
+		return "minecraft:weakness"
+	}
+	return "minecraft:harming"
+}
+
+// witchAim returns the direction of a throw, which is a bit too high for somebody next to the witch.
+func (s *Entities) witchAim(e, o *entity.Entity, from geom.Vec3) geom.Vec3 {
+	moves := o.Body.Vel
+	if p, ok := o.Logic.(*Player); ok {
+		moves = p.went
+	}
+	to := geom.Vec3{X: o.Body.Pos.X + moves.X, Y: o.Body.Pos.Y, Z: o.Body.Pos.Z + moves.Z}
+	way := geom.Vec3{X: to.X - from.X, Y: to.Y + float64(s.eye(o)) - witchAimsLow - e.Body.Pos.Y, Z: to.Z - from.Z}
+	far := math.Hypot(way.X, way.Z)
+	if s.data.Version.Data > witchOldAim && far < witchTooClose {
+		way.Y = to.Y + float64(o.Body.Size.Height)/2 - from.Y
+		return way
+	}
+	way.Y += far * witchLift
+	return way
+}

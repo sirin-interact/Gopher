@@ -12,8 +12,11 @@ import gopher.value.nbt.Snbt;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import net.kyori.adventure.audience.Audience;
+import net.kyori.adventure.identity.Identity;
 import net.kyori.adventure.key.Key;
 import net.kyori.adventure.nbt.api.BinaryTagHolder;
 import net.kyori.adventure.text.Component;
@@ -31,6 +34,7 @@ import net.kyori.adventure.text.format.TextColor;
 import net.kyori.adventure.text.format.TextDecoration;
 import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer;
 import net.kyori.adventure.text.serializer.gson.GsonDataComponentValue;
+import net.kyori.adventure.translation.GlobalTranslator;
 
 /** Conversion between components and the form they have in NBT, on disk as well as on the bridge. */
 public final class Texts {
@@ -47,6 +51,12 @@ public final class Texts {
         return NbtWriter.network(toNbt(component));
     }
 
+    /** Plugins that bring translations along leave it to the server to put them in, in the language of whoever reads the text. */
+    public static byte[] toBytes(Component text, Audience reader) {
+        boolean translates = GlobalTranslator.translator().sources().iterator().hasNext();
+        return toBytes(translates ? GlobalTranslator.render(text, reader.getOrDefault(Identity.LOCALE, Locale.US)) : text);
+    }
+
     public static Component fromBytes(byte[] network) {
         return fromNbt(NbtReader.network(network));
     }
@@ -54,6 +64,16 @@ public final class Texts {
     /** Addresses in it become links. */
     public static Component fromLegacy(String text) {
         return LegacyText.parse(text);
+    }
+
+    /** Messages of several lines arrive as several messages. */
+    public static List<Component> linesOfLegacy(String text) {
+        return LegacyText.lines(text);
+    }
+
+    /** For names, titles and the like, which have a single line. */
+    public static Component lineOfLegacy(String text) {
+        return LegacyText.lines(text).getFirst();
     }
 
     /** For what nobody can click on. */

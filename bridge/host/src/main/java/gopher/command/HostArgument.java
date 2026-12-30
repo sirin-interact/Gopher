@@ -7,17 +7,20 @@ import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.exceptions.SimpleCommandExceptionType;
 import com.mojang.brigadier.suggestion.Suggestions;
 import com.mojang.brigadier.suggestion.SuggestionsBuilder;
+import io.papermc.paper.command.brigadier.CommandSourceStack;
 import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.ComponentLike;
+import org.bukkit.command.CommandSender;
 
 /** An argument type that the client has as well. The option is explained at TreeNode. */
 record HostArgument<T>(
-        String parser, String option, Double minimum, Parse<T> parse, Supplier<Collection<String>> suggestions)
+        String parser, String option, Double minimum, Parse<T> parse, Function<CommandSender, Collection<String>> suggestions)
         implements ArgumentType<T> {
 
     @FunctionalInterface
@@ -26,7 +29,7 @@ record HostArgument<T>(
     }
 
     static <T> HostArgument<T> of(String parser, Parse<T> parse) {
-        return new HostArgument<>(parser, "", null, parse, List::of);
+        return new HostArgument<>(parser, "", null, parse, sender -> List.of());
     }
 
     HostArgument<T> option(String option) {
@@ -38,6 +41,11 @@ record HostArgument<T>(
     }
 
     HostArgument<T> suggesting(Supplier<Collection<String>> suggestions) {
+        return suggestingTo(sender -> suggestions.get());
+    }
+
+    /** What is suggested depends on who asks. That may be null, when a plugin uses the argument on its own. */
+    HostArgument<T> suggestingTo(Function<CommandSender, Collection<String>> suggestions) {
         return new HostArgument<>(parser, option, minimum, parse, suggestions);
     }
 
@@ -55,7 +63,8 @@ record HostArgument<T>(
     @Override
     public <S> CompletableFuture<Suggestions> listSuggestions(CommandContext<S> context, SuggestionsBuilder builder) {
         String typed = builder.getRemaining().toLowerCase(Locale.ROOT);
-        for (String option : suggestions.get()) {
+        CommandSender sender = context.getSource() instanceof CommandSourceStack source ? source.getSender() : null;
+        for (String option : suggestions.apply(sender)) {
             if (option.toLowerCase(Locale.ROOT).startsWith(typed)) {
                 builder.suggest(option);
             }

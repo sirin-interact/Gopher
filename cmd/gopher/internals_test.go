@@ -387,6 +387,13 @@ func testSnooping(t *testing.T, version string) {
 	e.says("Rummaged through everything")
 	e.gets(e.toAlice, "level_particles")
 	e.gets(e.toAlice, "custom_payload", "snoop:note", "a note")
+	e.command("snoop retitle Alice")
+	e.gets(e.toAlice, "open_screen", "Second")
+	e.alice.until("the window under its new title", func() bool {
+		slots := e.alice.Slots()
+		return e.alice.Window() > 0 && len(slots) > 3 && slots[3].Count == 1
+	})
+	e.alice.must("close the window", e.alice.CloseWindow())
 	e.bob.Close()
 	e.says("Remembers")
 	e.command("snoop trip Alice")

@@ -90,7 +90,7 @@ public final class Merchants {
     public static InventoryView open(HumanEntity player, Merchant merchant) {
         int id = idOf(merchant);
         Component title = merchant instanceof Entity ? Component.empty() : HostObject.<Shop>stateOf(merchant).title();
-        int view = Live.core().tradeOpen(player.getEntityId(), id, Texts.toBytes(title));
+        int view = Live.core().tradeOpen(player.getEntityId(), id, Texts.toBytes(title, player));
         return view == REFUSED ? null : player.getOpenInventory();
     }
 

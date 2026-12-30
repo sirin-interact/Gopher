@@ -49,7 +49,7 @@ var everyEvent = []event.Event{
 	&event.DataRenewed{}, &event.PlayerSpectate{}, &event.GuestArrival{}, &event.GuestGone{}, &event.GuestClick{}, &event.GuestMessage{},
 	&event.GuestPack{}, &event.CookieAnswer{}, &event.GuestSettings{}, &event.LinksSend{},
 	&event.BucketEntity{}, &event.SmashAttack{}, &event.SpinAttack{}, &event.Riptide{},
-	&event.BlockDrops{}, &event.BlockFits{}, &event.DigAborted{}, &event.BlockDestroyed{}, &event.BlockOusted{}, &event.Moisture{}, &event.FluidLevel{},
+	&event.BlockDrops{}, &event.BlockFits{}, &event.DigAborted{}, &event.DigStage{}, &event.BlockDestroyed{}, &event.BlockOusted{}, &event.Moisture{}, &event.FluidLevel{},
 	&event.SpongeSoaks{}, &event.NotePlays{}, &event.TntLit{}, &event.WorkBegins{}, &event.TargetHit{}, &event.Compost{}, &event.BeaconShines{},
 	&event.DispenserPicks{}, &event.LootEjected{}, &event.VaultShows{}, &event.VaultTurns{},
 	&event.EntityEnters{}, &event.EntityLeaves{}, &event.EntitySheds{}, &event.PortalTouch{}, &event.PortalExit{}, &event.PortalReady{}, &event.SpawnPlan{},

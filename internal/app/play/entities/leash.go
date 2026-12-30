@@ -194,8 +194,14 @@ func (s *Entities) tug(r *room, t *lead) {
 		}
 		return
 	}
+	if t.holder != nil && t.holder.Removed == entity.Unloaded {
+		t.holder, t.waits = nil, 0 // it comes back with its chunk
+	}
 	if t.holder == nil {
 		if s.findHolder(r, t); t.holder == nil {
+			if !r.surrounded(blockAt(e.Body.Pos)) {
+				return
+			}
 			if t.waits++; t.waits > leadWaits {
 				s.untie(r, e, drops)
 			}
@@ -234,6 +240,19 @@ func (s *Entities) tug(r *room, t *lead) {
 	if l := LivingOf(e); l != nil && d.Y >= leadLiftsAt {
 		l.Fallen = 0
 	}
+}
+
+// surrounded reports whether all chunks around a place are there, so that everybody shows up who is near.
+func (r *room) surrounded(at geom.BlockPos) bool {
+	mid := at.Chunk()
+	for x := mid.X - 1; x <= mid.X+1; x++ {
+		for z := mid.Z - 1; z <= mid.Z+1; z++ {
+			if r.Blocks.Column(geom.ChunkPos{X: x, Z: z}) == nil {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // drag moves a being along that has no will of its own, and does not fall or walk either.
@@ -395,7 +414,7 @@ func (s *Entities) useLead(p *Player, e *entity.Entity, t Touch) (done bool) {
 		}
 		return true
 	case s.isItem(st, "minecraft:lead"):
-		if tied != nil && (tied.holder == nil || isPlayer(tied.holder)) {
+		if m, ok := e.Logic.(*Mob); ok && m.kind != nil && m.kind.balks != nil && m.kind.balks(s, e, m) || tied != nil && (tied.holder == nil || isPlayer(tied.holder)) {
 			return false
 		}
 		if !s.env.Listener.Tying(e, p.Entity, p, t.Off) {
@@ -406,7 +425,9 @@ func (s *Entities) useLead(p *Player, e *entity.Entity, t Touch) (done bool) {
 			return true
 		}
 		if tied != nil {
-			s.untie(r, e, true)
+			if s.untie(r, e, true); p.Inventory.Get(slot) != st || r.leadOf(e) != nil {
+				return true
+			}
 		}
 		if s.in(r, e) && s.in(r, p.Entity) && (&price{p, slot, st}).paid() && s.Lead(e, p.Entity) {
 			s.play(e, "minecraft:item.lead.tied", 1, 1, true)
@@ -421,6 +442,15 @@ func holderID(t *lead) int32 {
 		return 0
 	}
 	return int32(t.holder.ID)
+}
+
+// monsterRides is a balks hook.
+func monsterRides(s *Entities, e *entity.Entity, _ *Mob) bool {
+	if len(e.Riders) == 0 {
+		return false
+	}
+	by := s.roomOf(e).ents.ByID(e.Riders[0])
+	return by != nil && s.Types.Info(by.Type).Is("Monster")
 }
 
 // tieAll ties everything that a player leads to another holder.

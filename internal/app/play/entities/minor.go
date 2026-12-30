@@ -70,6 +70,7 @@ const (
 	Transformed Exit = "TRANSFORMATION"
 	PutAway     Exit = "UNLOAD"
 	Dropped     Exit = "DISCARD"
+	GoneInside  Exit = "ENTER_BLOCK"
 )
 
 // exits are those that travel in intents.
@@ -116,10 +117,15 @@ func (s *Entities) Erase(e *entity.Entity, why Exit) {
 
 // shed lets an entity leave an item that is no part of its death.
 func (s *Entities) shed(e *entity.Entity, l *tick.Level, at, speed geom.Vec3, st item.Stack) {
+	s.shedAfter(e, l, at, speed, st, pickedAfter)
+}
+
+// shedAfter is shed for an item that nobody can pick up for some ticks.
+func (s *Entities) shedAfter(e *entity.Entity, l *tick.Level, at, speed geom.Vec3, st item.Stack, delay int32) {
 	if st.Count <= 0 {
 		return
 	}
-	x := s.newItem(at, speed, st, pickedAfter)
+	x := s.newItem(at, speed, st, delay)
 	x.Dim = l.Dim.Key
 	if s.env.Listener.Shedding(e, x) && alive(x) {
 		s.release(x, l, x.Logic.(*Item).Stack)
@@ -215,7 +221,7 @@ func (s *Entities) tellBumps(l *tick.Level, e *entity.Entity, h *Hull) {
 			continue
 		}
 		m, isMob := o.Logic.(*Mob)
-		mounts := isMob && x.takes && o.Vehicle == 0 && len(o.Riders) == 0 && o.Body.Size.Width < e.Body.Size.Width && m.kind != nil
+		mounts := isMob && x.takes && o.Vehicle == 0 && len(o.Riders) == 0 && o.Body.Size.Width < e.Body.Size.Width && s.seats(e, o, m)
 		takes, pushes := mounts, !mounts
 		s.env.Listener.Meeting(e, o, &takes, &pushes)
 		switch {

@@ -72,16 +72,23 @@ func NewBeings(d *registry.Data, ents *entities.Entities, others Others, seed ui
 // Renew follows the tags as they are now.
 func (b *Beings) Renew() {
 	for i := range b.hush {
-		b.hush[i] = b.data.Tagged("minecraft:entity_type", "minecraft:dampens_vibrations", registry.ID(i))
+		b.hush[i] = b.data.Entities[i].Class == "Warden" || b.data.Tagged("minecraft:entity_type", "minecraft:dampens_vibrations", registry.ID(i))
 	}
 	for i := range b.soft {
 		b.soft[i] = b.data.Tagged("minecraft:item", "minecraft:dampens_vibrations", registry.ID(i))
 	}
 }
 
+// InPortal keeps bobbers where they are, because portals do not take them along.
+func (b *Beings) InPortal(e *entity.Entity, at blocks.Place) {
+	if _, ok := e.Logic.(*entities.Bobber); !ok {
+		b.Others.InPortal(e, at)
+	}
+}
+
 func (b *Beings) Describe(e *entity.Entity) blocks.Being {
 	_, eyes := b.Ents.Types.Size(e.Type, e.Body.Pose, false)
-	d := blocks.Being{Eyes: eyes, Sneaking: e.Flag(b.flags, sneakingFlag), InTheWay: b.solid[e.Type], Weighs: !b.light[e.Type], Noisy: !b.hush[e.Type]}
+	d := blocks.Being{Eyes: eyes, Sneaking: e.Flag(b.flags, sneakingFlag), Burning: entities.Burns(e), InTheWay: b.solid[e.Type], Weighs: !b.light[e.Type], Noisy: !b.hush[e.Type]}
 	if st := b.Stack(e); st.Item > 0 && b.soft[st.Item] {
 		d.Noisy = false
 	}
@@ -105,6 +112,8 @@ func (b *Beings) Describe(e *entity.Entity) blocks.Being {
 	}
 	return d
 }
+
+func (b *Beings) ShotMayGrief(e *entity.Entity) bool { return b.Ents.Griefs(e) }
 
 func (b *Beings) Spawn(l *tick.Level, kind registry.ID, at, speed geom.Vec3, logic any) *entity.Entity {
 	if kind < 0 || int(kind) >= len(b.data.Entities) {
@@ -320,6 +329,12 @@ func (b *Beings) PlayerBehind(e *entity.Entity) entity.ID { return b.Ents.Player
 
 func (b *Beings) Warn(l *tick.Level, at geom.BlockPos, who *entity.Entity) (level int32, ok bool) {
 	return b.Ents.Warn(l, at, who)
+}
+
+func (b *Beings) Keen(l *tick.Level) []*entity.Entity { return b.Ents.Keen(l) }
+
+func (b *Beings) Hear(e *entity.Entity, what registry.ID, at geom.Vec3, by *entity.Entity) {
+	b.Ents.Hear(e, what, at, by)
 }
 
 func (b *Beings) Darken(l *tick.Level, at geom.BlockPos, level int32) { b.Ents.Darken(l, at, level) }

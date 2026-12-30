@@ -15,6 +15,7 @@ import gopher.value.item.Stacks;
 import io.papermc.paper.event.block.BeaconActivatedEvent;
 import io.papermc.paper.event.block.BeaconDeactivatedEvent;
 import io.papermc.paper.event.block.BlockBreakBlockEvent;
+import io.papermc.paper.event.block.BlockBreakProgressUpdateEvent;
 import io.papermc.paper.event.block.BlockFailedDispenseEvent;
 import io.papermc.paper.event.block.BlockPreDispenseEvent;
 import io.papermc.paper.event.block.CompostItemEvent;
@@ -74,6 +75,7 @@ final class MinorEvents {
         bridge.on(Events.BlockDrops.NUMBER, MinorEvents::dropped, BlockDropItemEvent.class);
         bridge.on(Events.BlockFits.NUMBER, MinorEvents::fitted, BlockCanBuildEvent.class);
         bridge.on(Events.DigAborted.NUMBER, MinorEvents::aborted, BlockDamageAbortEvent.class);
+        bridge.on(Events.DigStage.NUMBER, MinorEvents::cracked, BlockBreakProgressUpdateEvent.class);
         bridge.on(Events.BlockDestroyed.NUMBER, MinorEvents::destroyed, BlockDestroyEvent.class);
         bridge.on(Events.BlockOusted.NUMBER, MinorEvents::ousted, BlockBreakBlockEvent.class);
         bridge.on(Events.Moisture.NUMBER, MinorEvents::dried, MoistureChangeEvent.class);
@@ -134,6 +136,11 @@ final class MinorEvents {
     private static void aborted(Events.DigAborted e) {
         HostPlayer player = Wire.player(e.p());
         EventBridge.call(e, new BlockDamageAbortEvent(player, Wire.block(player, e.block()), Wire.item(e.it())));
+    }
+
+    private static void cracked(Events.DigStage e) {
+        HostPlayer player = Wire.player(e.p());
+        EventBridge.call(e, new BlockBreakProgressUpdateEvent(Wire.block(player, e.block()), e.stage() / 10f, player));
     }
 
     private static void destroyed(Events.BlockDestroyed e) {

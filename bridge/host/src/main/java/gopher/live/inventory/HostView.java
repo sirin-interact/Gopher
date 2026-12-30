@@ -10,6 +10,7 @@ import gopher.value.text.Texts;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Stream;
 import net.kyori.adventure.text.Component;
 import org.bukkit.GameMode;
 import org.bukkit.entity.HumanEntity;
@@ -29,7 +30,9 @@ public abstract class HostView implements InventoryView {
     private static final int OWN = 0;
     private static final int PLANNED = -2;
     private static final int REFUSED = -1;
-    private static final String PREFIX = "org.bukkit.craftbukkit.inventory.Craft";
+    private static final List<String> VIEWS = Stream.concat(Stream.of("InventoryView"), Stream.of("Anvil", "Beacon", "BrewingStand",
+            "Crafter", "Enchantment", "Furnace", "Lectern", "Loom", "Merchant", "Stonecutter").map(kind -> "view." + kind + "View"))
+            .map(name -> "org.bukkit.inventory." + name).toList();
     private static final int HOTBAR = 9;
     private static final int UPPER_ROWS = 27;
     private static final int OWN_ARMOR = 5;
@@ -46,7 +49,15 @@ public abstract class HostView implements InventoryView {
     private boolean shown;
 
     static void install(Synthesizer synthesizer) {
-        synthesizer.register(ClassSpec.named(PREFIX + "InventoryView").extending(HostView.class.getName()));
+        for (String view : VIEWS) {
+            synthesizer.register(ClassSpec.named(className(view)).extending(HostView.class.getName()).implementing(view)
+                    .traits(ViewTraits.of(view.substring(view.lastIndexOf('.') + 1))));
+        }
+    }
+
+    private static String className(String view) {
+        int name = view.lastIndexOf('.') + 1;
+        return "org.bukkit.craftbukkit.inventory." + (view.contains(".view.") ? "view.Craft" : "Craft") + view.substring(name);
     }
 
     static void prepare() {
@@ -56,8 +67,7 @@ public abstract class HostView implements InventoryView {
     private static Class<?> implementation(Class<?> api) {
         return CLASSES.computeIfAbsent(api.getName(), name -> {
             Synthesizer synthesizer = HostContext.current().synthesizer();
-            return synthesizer.load(synthesizer.register(ClassSpec.named(PREFIX + api.getSimpleName())
-                    .extending(HostView.class.getName()).implementing(name).traits(ViewTraits.of(api.getSimpleName()))));
+            return synthesizer.load(className(name));
         });
     }
 
@@ -110,7 +120,7 @@ public abstract class HostView implements InventoryView {
 
     /** Opens a window of a plugin. Answers whether nobody refused. */
     public boolean show() {
-        byte[] text = Texts.toBytes(title);
+        byte[] text = Texts.toBytes(title, player);
         int number = plan.isTable() ? Live.core().viewShow(player.getEntityId(), ((HostInventory) top).id(), text)
                 : Live.core().viewOpen(player.getEntityId(), ((HostInventory) top).id(), text);
         if (number != REFUSED && plan.hasConditions()) {

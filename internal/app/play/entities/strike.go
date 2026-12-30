@@ -47,7 +47,7 @@ func strikes(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	}
 	s.swing(e)
 	weapon, src := m.Gear[MainHand], Source{Type: s.Damage(mobAttack).Type, By: e}
-	if !s.Hurt(o, src, s.sharpened(weapon, o, src, float32(m.Value(s.known.attackDamage)))) {
+	if !s.Hurt(o, src, s.sharpened(weapon, o, src, s.hitsFor(e, m, o))) {
 		return
 	}
 	if alive(o) {
@@ -78,7 +78,7 @@ func (s *Entities) shove(o, by *entity.Entity, points float32) {
 
 // Reaches reports whether a player is close enough to an entity to touch it.
 func (s *Entities) Reaches(p *Player, e *entity.Entity) bool {
-	return s.gapTo(p, e) < p.Value(s.known.entityReach)+s.roomOf(p.Entity).set.Leniency
+	return s.gapTo(p, e) < s.ReachOf(p)
 }
 
 // gapTo returns the distance between the eyes of a player and the box of an entity.
@@ -184,7 +184,7 @@ func (s *Entities) Strike(p *Player, e *entity.Entity) bool {
 	case *Hanging, *Knot, *Cushion:
 		return s.Hurt(e, Source{Type: s.Damage(playerAttack).Type, By: p.Entity}, 0)
 	case *Projectile:
-		return s.deflect(p, e, x)
+		return s.deflect(p, e, x) || s.hitBack(e, x, Source{Type: s.Damage(playerAttack).Type, By: p.Entity})
 	}
 	x := s.blowOf(p, e)
 	s.striking = true

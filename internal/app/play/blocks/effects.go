@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -34,7 +35,7 @@ type sounds struct {
 	BarrelOpen, BarrelClose, ShulkerOpen, ShulkerClose, BulbOn, BulbOff, PumpkinCarve                                                                                                            registry.ID
 	CakeCandle, TurtleCrack, TurtleBreak, EggHatch, IceCrack, GeyserErupts, WindBurst, AmethystHit, AmethystChime                                                                                registry.ID
 	BookIn, BookInMagic, BookOut, BookOutMagic, PotFill, PotFull, ShelfPlace, ShelfTake, ShelfSwap, ShelfSwapAll, ShelfOn, ShelfOff, BeaconOn, BeaconOff, BeaconHums, BeaconChosen, ConduitHits  registry.ID
-	BloomOpens, BloomOpensAll, BloomCloses, BloomClosesAll, SnifferCracks, SnifferHatches, SpawnHatches, GhastChanges                                                                            registry.ID
+	BloomOpens, BloomOpensAll, BloomCloses, BloomClosesAll, SnifferCracks, SnifferHatches, SpawnHatches, GhastChanges, GhastRises, GolemRises                                                    registry.ID
 	VaultWakes, VaultSleeps, VaultOpens, VaultShuts, VaultEjects, VaultTakesKey, VaultRefuses, VaultKnows                                                                                        registry.ID
 	SensorClicks, SensorStops, Resonate, CatalystBlooms                                                                                                                                          registry.ID
 	EnderOpen, EnderClose, HangingWaxFail, AnchorSet, Enchants, ConduitOn, ConduitOff, ConduitHums, ConduitMurmurs, VineCrop, Splash                                                             registry.ID
@@ -63,8 +64,8 @@ var soundNames = map[string]string{
 	"BloomOpens":  "block.eyeblossom.open", "BloomOpensAll": "block.eyeblossom.open_long",
 	"BloomCloses": "block.eyeblossom.close", "BloomClosesAll": "block.eyeblossom.close_long",
 	"SnifferCracks": "block.sniffer_egg.crack", "SnifferHatches": "block.sniffer_egg.hatch", "SpawnHatches": "block.frogspawn.hatch",
-	"GhastChanges": "block.dried_ghast.transition",
-	"VaultWakes":   "block.vault.activate", "VaultSleeps": "block.vault.deactivate", "VaultOpens": "block.vault.open_shutter", "VaultShuts": "block.vault.close_shutter",
+	"GhastChanges": "block.dried_ghast.transition", "GhastRises": "entity.ghastling.spawn", "GolemRises": "entity.copper_golem.spawn",
+	"VaultWakes": "block.vault.activate", "VaultSleeps": "block.vault.deactivate", "VaultOpens": "block.vault.open_shutter", "VaultShuts": "block.vault.close_shutter",
 	"VaultEjects": "block.vault.eject_item", "VaultTakesKey": "block.vault.insert_item", "VaultRefuses": "block.vault.insert_item_fail",
 	"VaultKnows": "block.vault.reject_rewarded_player",
 	"EnderOpen":  "block.ender_chest.open", "EnderClose": "block.ender_chest.close", "HangingWaxFail": "block.hanging_sign.waxed_interact_fail",
@@ -115,6 +116,12 @@ func (l *level) soundFrom(source uint8, at geom.Vec3, id registry.ID, volume, pi
 	m := &l.b.messages.sound
 	*m = out.Sound{ID: id, Range: -1, Source: source, At: at, Entity: -1, Volume: volume, Pitch: pitch, Seed: l.b.rand.Int64()}
 	l.b.env.Audience.Nearby(l.Level, at, near*float64(max(volume, 1)), except, m)
+}
+
+// Sound lets everybody near its place hear a sound, in any of its variants.
+func (b *Blocks) Sound(l *tick.Level, m *out.Sound) {
+	m.Seed = b.rand.Int64()
+	b.env.Audience.Nearby(l, m.At, near*float64(max(m.Volume, 1)), 0, m)
 }
 
 // ownSound plays one of the sounds a block has for itself, the way placing and breaking do.
@@ -175,11 +182,15 @@ func (l *level) show(e blockEvent, s state, unseen bool) {
 }
 
 func (l *level) smoke(at geom.Vec3, name string, count int32, spread float32, speed float32) {
+	l.particles(at, name, count, [3]float32{spread, spread, spread}, speed)
+}
+
+func (l *level) particles(at geom.Vec3, name string, count int32, spread [3]float32, speed float32) {
 	id := l.b.data.ID("minecraft:particle_type", key.MC(strings.ToLower(name)))
 	if id == registry.None {
 		return
 	}
 	m := &l.b.messages.smoke
-	*m = out.Particles{Type: id, At: at, Spread: [3]float32{spread, spread, spread}, Speed: speed, Count: count}
+	*m = out.Particles{Type: id, At: at, Spread: spread, Speed: speed, Count: count}
 	l.b.env.Audience.Nearby(l.Level, at, 32, 0, m)
 }

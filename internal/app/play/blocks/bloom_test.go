@@ -1,9 +1,11 @@
 package blocks
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
 func TestEyeblossomsFollowTheNight(t *testing.T) {
@@ -63,6 +65,9 @@ func TestEggsHatch(t *testing.T) {
 		s.run(3 * ghastStage)
 		if len(s.crowd.hatched) != 1 || s.crowd.hatched[0] != "minecraft:happy_ghast" {
 			t.Errorf("%v hatches", s.crowd.hatched)
+		}
+		if id := s.b.data.ID("minecraft:sound_event", "minecraft:entity.ghastling.spawn"); id != registry.None && !slices.Contains(s.news.sounds, id) {
+			t.Error("nobody hears the ghastling")
 		}
 	})
 }

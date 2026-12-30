@@ -135,9 +135,15 @@ func (s *Entities) readEffects() {
 			}
 		}
 	}
+	// Up to 26.3 the game knows these by heart.
+	for effect, class := range map[registry.ID]string{r.ID("minecraft:wither"): "WitherSkeleton", r.ID("minecraft:weakness"): "Parched"} {
+		if s.isEffect(effect) {
+			s.remedies[effect].spares = slices.Concat(s.remedies[effect].spares, s.classes[class])
+		}
+	}
 	if s.isEffect(s.known.poison) {
 		x := &s.remedies[s.known.poison]
-		x.spares = slices.Concat(x.spares, s.classes["Spider"])
+		x.spares = slices.Concat(x.spares, s.classes["Spider"], s.classes["Nautilus"])
 	}
 }
 

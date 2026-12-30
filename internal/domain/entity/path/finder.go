@@ -14,6 +14,7 @@ type Walker struct {
 	Drop          int32 // blocks it is ready to fall
 	Climb         float64
 	Swims         bool // stays at the surface of water
+	Free          bool // needs no ground
 	Costs         *Costs
 }
 
@@ -106,7 +107,11 @@ func (f *Finder) Find(dst []geom.BlockPos, who *Walker, from, to geom.BlockPos, 
 			best = i
 			break
 		}
-		if n.walked < f.limit {
+		switch {
+		case n.walked >= f.limit:
+		case who.Free:
+			f.drift(i)
+		default:
 			f.spread(i)
 		}
 	}
@@ -446,10 +451,14 @@ func (f *Finder) Ground(p geom.BlockPos, depth int32) geom.BlockPos {
 	return p
 }
 
-// Surface returns the highest place in the water at p, or p itself where it is dry.
+// Surface returns the highest place in the water or lava at p, or p itself where there is none.
 func (f *Finder) Surface(p geom.BlockPos) geom.BlockPos {
+	fluid := f.kindAt(p)
+	if fluid != Water && fluid != Lava {
+		return p
+	}
 	for range farthest {
-		if f.kindAt(p) != Water || f.kindAt(up(p, 1)) != Water {
+		if f.kindAt(up(p, 1)) != fluid {
 			return p
 		}
 		p.Y++

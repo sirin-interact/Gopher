@@ -22,6 +22,7 @@ import org.bukkit.Particle;
 import org.bukkit.Sound;
 import org.bukkit.World;
 import org.bukkit.attribute.Attribute;
+import org.bukkit.attribute.AttributeModifier;
 import org.bukkit.block.Biome;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
@@ -29,6 +30,7 @@ import org.bukkit.block.Container;
 import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Player;
+import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.MenuType;
 import org.bukkit.inventory.PlayerInventory;
@@ -97,6 +99,7 @@ final class Rummage {
         places(chest);
         texts();
         people();
+        shortcuts(chest);
         maps();
         note();
     }
@@ -317,6 +320,72 @@ final class Rummage {
         Field field = target.getClass().getDeclaredField(name);
         field.setAccessible(true);
         return field.get(target);
+    }
+
+    /** Members that other servers have on top of the official ones, which plugins take for granted. */
+    private void shortcuts(Block block) throws ReflectiveOperationException {
+        Object level = invoke(block.getWorld(), "getHandle");
+        Object handle = invoke(player, "getHandle");
+        Object position = invoke(block, "getPosition");
+        Object state = invoke(level, "getBlockState", position);
+        expect("The yaw", player.getLocation().getYaw(), invoke(handle, "getBukkitYaw"));
+        expect("The level of itself", level, invoke(level, "getMinecraftWorld"));
+        expect("The server of the level", Bukkit.getServer(), invoke(level, "getCraftServer"));
+        expect("The state of a loaded block", state, invoke(level, "getBlockStateIfLoaded", position));
+        expect("The data of the state", block.getBlockData(), invoke(state, "asBlockData"));
+        expect("Whether it is itself", true, invoke(state, "is", invoke(state, "getBlock")));
+        Object chunk = invoke(level, "getChunkIfLoaded", position);
+        expect("The place of the chunk", block.getX() >> 4, chunk.getClass().getField("locX").get(chunk));
+        Object ranges = level.getClass().getField("spigotConfig").get(level);
+        expect("The view distance", block.getWorld().getViewDistance(), ranges.getClass().getField("viewDistance").get(ranges));
+        expect("The range of the player", ranges.getClass().getField("playerTrackingRange").get(ranges),
+                invoke("org.spigotmc.TrackingRange", "getEntityTrackingRange", handle, 32));
+        invoke("org.spigotmc.AsyncCatcher", "catchOp", "looking around");
+        expect("The thread", true, invoke("ca.spottedleaf.moonrise.common.util.TickThread", "isTickThreadFor", level, position));
+        Object sword = invoke(CRAFT + "inventory.CraftItemStack", "asNMSCopy", new ItemStack(Material.DIAMOND_SWORD));
+        sword.getClass().getMethod("hurtAndBreak", int.class, level.getClass(), Class.forName("net.minecraft.world.entity.LivingEntity"),
+                Consumer.class).invoke(sword, 5, level, null, (Consumer<Object>) broken -> { });
+        expect("The damage", 5, invoke(sword, "getDamageValue"));
+        invoke(sword, "setItem", invoke(CRAFT + "util.CraftMagicNumbers", "getItem", Material.DIAMOND_AXE));
+        expectText("The other tool", "diamond_axe", sword);
+        expect("The values of an entity", true, ((List<?>) invoke(invoke(handle, "getEntityData"), "packAll")).size() > 5);
+        String info = "net.minecraft.network.protocol.game.ClientboundPlayerInfoUpdatePacket";
+        Object entry = ((List<?>) invoke(invoke(info, "updateListed", player.getUniqueId(), true), "entries")).getFirst();
+        expect("Whether the player is listed", true, invoke(entry, "listed"));
+        entry = ((List<?>) invoke(invoke(info, "createSinglePlayerInitializing", handle, false), "entries")).getFirst();
+        expect("The profile in the list", invoke(player, "getProfile"), invoke(entry, "profile"));
+        expect("Whether the player is hidden", false, invoke(entry, "listed"));
+        Class<?> profiles = Class.forName("com.destroystokyo.paper.profile.CraftPlayerProfile");
+        Object account = invoke(player, "getProfile");
+        expect("The profile", player.getName(), invoke(profiles.getConstructor(account.getClass()).newInstance(account), "getName"));
+        expect("The account", account, invoke(profiles.getName(), "asAuthlib", player.getPlayerProfile()));
+        Object people = invoke(invoke(invoke(level, "getServer"), "services"), "nameToIdCache");
+        expect("Somebody who was here", player.getUniqueId(), invoke(invoke(people, "getIfCached", player.getName()), "id"));
+        expect("Whether nobody was here", true, invoke(people, "getIfCached", "Nobody_9") == null);
+        invoke(player.getScoreboard(), "getHandle");
+        Object map = Bukkit.getCommandMap();
+        expect("The commands", Bukkit.getCommandMap().getKnownCommands(), map.getClass().getDeclaredMethod("getKnownCommands").invoke(map));
+        Object kind = invoke(CRAFT + "inventory.CraftMenuType", "bukkitToMinecraft", MenuType.ANVIL);
+        Object view = invoke(invoke(kind, "create", 1234, invoke(handle, "getInventory")), "getBukkitView");
+        expect("The window of an anvil", CRAFT + "inventory.view.CraftAnvilView", view.getClass().getName());
+        AttributeModifier modifier = new AttributeModifier(new NamespacedKey("snoop", "more"), 2, AttributeModifier.Operation.ADD_SCALAR);
+        String attributes = CRAFT + "attribute.CraftAttributeInstance";
+        expect("The modifier", modifier, invoke(attributes, "convert", invoke(attributes, "convert", modifier)));
+    }
+
+    /** Gives an open window of the API another title with a packet, like many libraries for menus. */
+    static void retitle(Player player) throws ReflectiveOperationException {
+        Inventory shown = Bukkit.createInventory(null, 27, "First");
+        shown.setItem(3, new ItemStack(Material.DIAMOND));
+        player.openInventory(shown);
+        Object handle = invoke(player, "getHandle");
+        Object menu = handle.getClass().getField("containerMenu").get(handle);
+        Object title = invoke(CRAFT + "util.CraftChatMessage", "fromStringOrNull", "Second");
+        Object kind = invoke(menu, "getType");
+        Object packet = Class.forName("net.minecraft.network.protocol.game.ClientboundOpenScreenPacket").getConstructors()[0]
+                .newInstance(menu.getClass().getField("containerId").get(menu), kind, title);
+        invoke(SnoopPlugin.field(handle, "connection"), "send", packet);
+        invoke(menu, "sendAllDataToRemote");
     }
 
     /** Makes a map under a number of its own and hands it to the player. */

@@ -27,6 +27,7 @@ final class FieldNames {
             Map.entry("Fireworks.effects", "explosions"),
             Map.entry("Fireworks.addEffect", "explosions"),
             Map.entry("SignText.lines", "messages"),
+            Map.entry("OverrideText.text", "value"),
             Map.entry("Repairable.types", "items"),
             Map.entry("RemoveStatusEffects.removeEffects", "effects"),
             Map.entry("ConfirmationType.yesButton", "yes"),

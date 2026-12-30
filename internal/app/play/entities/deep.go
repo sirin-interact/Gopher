@@ -111,7 +111,7 @@ func (s *Entities) Darken(l *tick.Level, at geom.BlockPos, level int32) {
 	}
 }
 
-// raiseWarden lets a warden come out of the ground near a place. Nothing comes as long as wardens have no will of their own.
+// raiseWarden lets a warden come out of the ground near a place.
 func (s *Entities) raiseWarden(l *tick.Level, near geom.BlockPos) bool {
 	kind := s.Types.ID(warden)
 	if kind == registry.None || s.kinds[kind] == nil {

@@ -424,6 +424,7 @@ func (b bodies) Walk(e *entity.Entity, to geom.Vec3, ground bool) bool {
 func (bodies) Step(_ *tick.Level, _ *entity.Entity, by geom.Vec3) session.Step {
 	return session.Step{Got: by, Loaded: true}
 }
+func (bodies) Approach(_ session.Place, done func())            { done() }
 func (bodies) Stands(*tick.Level, *entity.Entity, float64) bool { return false }
 func (bodies) Strolls() bool                                    { return false }
 func (bodies) Stroll(int, *tick.Level, *entity.Entity, geom.Vec3, geom.Rot) (ok, crosses bool) {
@@ -713,6 +714,9 @@ func newRig(t testing.TB) *rig {
 		Screen: func(p *entities.Player) *container.Screen { return r.people[p.ID].screen },
 		Level:  func() *port.LevelInfo { return r.info }, Worlds: &atlas{rig: r, values: map[*tick.Level]*nbt.Compound{}}, Sea: func(*tick.Level) int32 { return 63 }, Players: r.disk, Access: lists, OpLevel: 4,
 		Known: func(who string) (port.Profile, bool) {
+			if who == "Stranger" {
+				return port.Profile{ID: idFor(who), Name: who}, true
+			}
 			known := port.Profile{ID: idFor("Alex"), Name: "Alex"}
 			return known, strings.EqualFold(who, known.Name) || who == dashed(known.ID)
 		},
