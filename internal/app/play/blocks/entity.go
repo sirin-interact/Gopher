@@ -7,6 +7,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/loot"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
@@ -214,8 +215,17 @@ func (l *level) fillIn(p pos, e blockEntity) {
 			}
 		}
 	case *Storage:
-		if env.Books != nil && l.b.table.Has(at.State, block.HasBook) && d.Inventory != nil && !empty(d.Inventory.Get(0)) {
-			d.Inventory.Set(0, env.Books(at, d.Inventory.Get(0)))
+		if env.Books == nil || !l.b.table.Has(at.State, block.HasBook) || d.Machine == nil || empty(d.Inventory.Get(0)) {
+			return
+		}
+		book := d.Inventory.Get(0)
+		if filled := env.Books(at, book); !item.Equal(filled, book) {
+			saved := nbt.NewCompound()
+			d.Save(saved)
+			page, _ := saved.Int32("Page")
+			d.Inventory.Set(0, filled) // which opens another book at its first page
+			d.Save(saved)
+			d.Machine.Read(saved.Put("Page", page))
 		}
 	}
 }

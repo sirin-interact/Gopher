@@ -15,6 +15,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
@@ -296,6 +297,42 @@ func TestCauldronsWash(t *testing.T) {
 	})
 }
 
+// thief is a plugin that changes what is in the hand while a cauldron is about to lose water.
+type thief struct {
+	blocks.Listener
+	take func()
+}
+
+func (x thief) Pouring(at blocks.Place, to *registry.State, why blocks.Pour, by *entity.Entity) bool {
+	x.take()
+	return x.Listener.Pouring(at, to, why, by)
+}
+
+func TestWashingDoublesNothing(t *testing.T) {
+	var take func()
+	eachShop(t, func(t *testing.T, s *shop) {
+		dirt := s.made("dirt", "", 5)
+		for _, name := range []string{"red_shulker_box", "leather_boots", "white_banner"} {
+			for _, left := range []item.Stack{{}, dirt} {
+				s.own.Clear()
+				s.put(at, "water_cauldron[level=2]")
+				s.me.SetHeld(false, s.made(name, `"minecraft:dyed_color":255,"minecraft:banner_patterns":[{pattern:"minecraft:cross",color:"red"}]`, 1))
+				take = func() { s.me.SetHeld(false, left) }
+				s.click(at)
+				var got []item.Stack
+				for _, st := range s.own.All() {
+					if !st.Empty() {
+						got = append(got, st)
+					}
+				}
+				if len(got) > 1 || len(got) == 1 && !item.Equal(got[0], left) || len(got) == 0 && !left.Empty() {
+					t.Errorf("%s that a plugin has taken away comes back: %v", name, got)
+				}
+			}
+		}
+	}, func(e *blocks.Env) { e.Listener = thief{e.Listener, func() { take() }} })
+}
+
 func sorted(list []string) []string {
 	slices.Sort(list)
 	return list
@@ -491,6 +528,26 @@ func TestTextsAreFilledIn(t *testing.T) {
 			t.Errorf("a command puts %s on the lectern, want %s", got, want)
 		}
 	}, fill)
+}
+
+// A plugin or a command that sets the page of a book opens it there, also when the book is filled in only now.
+func TestFilledBooksKeepTheirPage(t *testing.T) {
+	var goods *Goods
+	eachShop(t, func(t *testing.T, s *shop) {
+		goods = s.goods
+		s.put(at, "lectern[has_book=true]")
+		const book = `Book:{id:"minecraft:written_book",count:1,components:{"minecraft:written_book_content":{title:"T",author:"A",pages:["a","b","c"]}}}`
+		s.blocks.SetEntityData(s.level, at, parsed(t, `{`+book+`,Page:2}`))
+		lectern := LecternIn(s.blocks.Machine(s.level, at))
+		if said := s.text(lectern.Slots.Get(0)); lectern.Page() != 2 || !strings.Contains(said, "resolved") {
+			t.Errorf("page %d of %s is open", lectern.Page(), said)
+		}
+	}, func(e *blocks.Env) {
+		e.Books = func(_ blocks.Place, book item.Stack) item.Stack {
+			content, _ := goods.Items.Get(book, goods.Items.Types.WrittenBookContent)
+			return goods.Items.With(book, goods.Items.Types.WrittenBookContent, content.(*nbt.Compound).Clone().Put("resolved", int8(1)))
+		}
+	})
 }
 
 func (s *shop) opened() bool {

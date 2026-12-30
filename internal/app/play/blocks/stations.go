@@ -98,26 +98,25 @@ func useCauldronWith(l *level, p pos, s state, c *Click) result {
 	case water:
 		if washed, ok := l.b.env.Items.Washed(c.Stack); ok {
 			why, name := ArmorWash, l.b.data.Items[id].Key
-			take := func() bool {
-				if c.By.Creative() && !c.By.Gone() {
-					c.By.Give(washed)
-					return true
-				}
-				return l.swapFor(c, washed)
-			}
 			switch {
 			case strings.HasSuffix(string(name), "_banner"):
 				why = BannerWash
 			case strings.HasSuffix(string(name), "shulker_box"):
 				why = ShulkerWash
-			default: // the whole stack, in creative mode as well
-				take = func() bool {
-					if c.By.Gone() {
-						return false
-					}
-					c.By.SetHeld(c.Off, washed)
-					return true
+			}
+			take := func() bool {
+				if c.By.Gone() || !item.Equal(c.By.Held(c.Off), c.Stack) { // or what a listener took away would be there twice
+					return false
 				}
+				switch {
+				case why == ArmorWash: // the whole stack, in creative mode as well
+					c.By.SetHeld(c.Off, washed)
+				case c.By.Creative():
+					c.By.Give(washed)
+				default:
+					return l.swapFor(c, washed)
+				}
+				return true
 			}
 			if !l.stir(p, s, l.lowered(s), why, c.By.Body(), take) {
 				return refused
