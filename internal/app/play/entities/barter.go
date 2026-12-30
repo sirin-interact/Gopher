@@ -14,7 +14,7 @@ const (
 	barterLooks   = 120 // ticks
 	barterRefuses = 400 // ticks without a barter after a hit
 	barterThrows  = 0.3 // blocks per tick
-	barterLift    = 0.2
+	barterAside   = 4   // blocks to a place that it throws at when it sees nobody
 
 	barterTable key.Key = "minecraft:gameplay/piglin_bartering"
 )
@@ -53,8 +53,7 @@ func piglinAdmires(rank int8) goal {
 // piglinPutsAway ends the look at something. An ingot is paid for, anything else is kept.
 func piglinPutsAway(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	x, st := m.Nature.(*Piglin), m.Gear[OffHand]
-	busy := x.admires > 0
-	if x.admires = 0; !busy || !s.piglinLoves(st) {
+	if x.admires > 0 || !s.piglinKeepsNot(st) {
 		return
 	}
 	r := s.roomOf(e)
@@ -66,13 +65,13 @@ func piglinPutsAway(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	if !s.still(r, e, m) {
 		return
 	}
-	speed := geom.Vec3{Y: barterThrows}
+	way := geom.Vec3{X: float64(s.rand.IntN(2*barterAside+1) - barterAside), Z: float64(s.rand.IntN(2*barterAside+1) - barterAside)}
 	if o := r.ents.ByID(d.other); alive(o) {
-		way := geom.Vec3{X: o.Body.Pos.X - e.Body.Pos.X, Z: o.Body.Pos.Z - e.Body.Pos.Z}
-		if n := math.Hypot(way.X, way.Z); n > boxMargin {
-			speed = geom.Vec3{X: way.X / n * barterThrows, Y: barterLift, Z: way.Z / n * barterThrows}
-		}
+		way = geom.Vec3{X: o.Body.Pos.X - e.Body.Pos.X, Y: o.Body.Pos.Y - e.Body.Pos.Y, Z: o.Body.Pos.Z - e.Body.Pos.Z}
 	}
+	way.Y++
+	n := barterThrows / max(math.Sqrt(squared(way)), boxMargin)
+	speed := overlay(way, n, n, n)
 	list := s.roll(e, barterTable, Occasion{})
 	if !s.env.Listener.Bartering(e, st, &list) || !s.still(r, e, m) {
 		return

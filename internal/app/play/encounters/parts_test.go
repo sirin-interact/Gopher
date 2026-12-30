@@ -18,7 +18,7 @@ func TestDragonPartsStayInside(t *testing.T) {
 	var parts []geom.AABB
 	for yaw := range 360 {
 		b.Rot.Yaw = float32(yaw - 180)
-		parts = dragonParts(&b, parts)
+		parts = dragonParts(&b, 0, parts)
 		whole := b.Box()
 		for i, x := range parts {
 			if x.Min.X < whole.Min.X || x.Min.Y < whole.Min.Y || x.Min.Z < whole.Min.Z || x.Max.X > whole.Max.X || x.Max.Y > whole.Max.Y || x.Max.Z > whole.Max.Z {
@@ -29,8 +29,13 @@ func TestDragonPartsStayInside(t *testing.T) {
 		if d := math.Remainder(float64(dragonYaw(at(x, 0, z))-b.Rot.Yaw), 360); math.Abs(d) > 1e-3 {
 			t.Errorf("yaw %v flies like yaw %v", b.Rot.Yaw, dragonYaw(at(x, 0, z)))
 		}
-		if head := dragonMouth(&b); math.Abs(head.X-(10+6.5*x)) > 1e-9 || math.Abs(head.Z-(-20+6.5*z)) > 1e-9 || head.Y != 71.5 {
-			t.Errorf("yaw %v: the head is at %v", b.Rot.Yaw, head)
+		for _, turns := range []float32{0, 3, -8} {
+			x, z := dragonAhead(b.Rot.Yaw - turns*18/math.Pi)
+			for i, c := range []geom.AABB{{Min: at(10+6.5*x-0.5, 71, -20+6.5*z-0.5), Max: at(10+6.5*x+0.5, 72, -20+6.5*z+0.5)}, {Min: at(10+5.5*x-1.5, 70, -20+5.5*z-1.5), Max: at(10+5.5*x+1.5, 73, -20+5.5*z+1.5)}} {
+				if got := dragonParts(&b, turns, nil); apart(got[i].Min, c.Min)+apart(got[i].Max, c.Max) > 1e-5 || !slices.Equal(got[2:], parts[2:]) {
+					t.Errorf("yaw %v, after %v degrees: part %d is %v", b.Rot.Yaw, turns, i, got[i])
+				}
+			}
 		}
 	}
 	if len(parts) != 8 {
@@ -78,7 +83,7 @@ func TestAttacksOnParts(t *testing.T) {
 		b.pass(30)
 		_, stands := hit(e.ID + 1)
 		b.pass(30)
-		if _, neck := hit(e.ID + 2); (stands > neck+0.1) != b.s.known.wholeHead {
+		if _, neck := hit(e.ID + 2); (stands > neck+0.1) == b.s.known.wholeNeck {
 			b.t.Errorf("its head takes %v, its neck %v", stands, neck)
 		}
 		b.pass(30)
@@ -158,13 +163,14 @@ func TestDragonsHurtWhatTheyTouch(t *testing.T) {
 			flies bool
 		}{
 			{"its head", dragonHovers, head, entities.Survival, 10, false},
-			{"a wing", dragonHovers, wing, entities.Survival, 5, true},
-			{"a wing from below", dragonHovers, plus(wing, at(0, -3.5, 0)), entities.Survival, 5, true},
+			{"a wing", dragonCircles, wing, entities.Survival, 5, true},
+			{"a wing from below", dragonCharges, plus(wing, at(0, -3.5, 0)), entities.Survival, 5, true},
 			{"a wing at rest", dragonLooks, wing, entities.Survival, 0, true},
 			{"a wing at rest from below", dragonLooks, plus(wing, at(0, -3.5, 0)), entities.Survival, 0, true},
+			{"a wing while it hovers", dragonHovers, wing, entities.Survival, 0, true},
 			{"both wings at rest", dragonLooks, middle, entities.Survival, 0, true},
 			{"its head at rest", dragonLooks, head, entities.Survival, 10, false},
-			{"a wing and a creative player", dragonHovers, wing, entities.Creative, 0, false},
+			{"a wing and a creative player", dragonCircles, wing, entities.Creative, 0, false},
 			{"its head and a spectator", dragonHovers, head, entities.Spectator, 0, false},
 			{"nothing", dragonHovers, at(14, 64, 14), entities.Survival, 0, false},
 		} {
@@ -198,6 +204,25 @@ func TestDragonsHurtWhatTheyTouch(t *testing.T) {
 	})
 }
 
+func TestDragonsAskBeforeTheyThrow(t *testing.T) {
+	eachDragonLand(t, func(b *lab) {
+		x, z := dragonAhead(0)
+		wing := at(5*z, 65, -5*x)
+		for _, refuses := range []bool{false, true} {
+			o := b.summon("cow", wing, "{NoAI:1b}")
+			e := b.summon("ender_dragon", at(0, 64, 0), "{NoAI:1b}")
+			b.ears.calls = nil
+			b.ears.refuse = func(call string) bool { return refuses && call == "Shoving cow PUSH" }
+			b.s.touchDragon(b.land, e, dragonLooks)
+			if b.ears.count("Shoving cow PUSH") != 1 || (o.Body.Vel.Y > 0) == refuses {
+				b.t.Errorf("refused %t: the cow flies with %v, asked %v", refuses, o.Body.Vel, b.ears.calls)
+			}
+			b.ents.Erase(o, entities.Erased)
+			b.ents.Erase(e, entities.Erased)
+		}
+	})
+}
+
 // Those whom a dragon touches may die or vanish while others hear of it.
 func TestDragonsTouchWhoVanishes(t *testing.T) {
 	eachDragonLand(t, func(b *lab) {
@@ -214,7 +239,7 @@ func TestDragonsTouchWhoVanishes(t *testing.T) {
 				}
 			}
 		}
-		dragonIn(b, dragonHovers, at(0.5, 64, 0.5), "")
+		dragonIn(b, dragonCircles, at(0.5, 64, 0.5), "")
 		if n := b.ears.count("Hurting cow"); n != 1 || b.ears.count("Dying cow") != 1 {
 			b.t.Errorf("%d cows are hurt, asked %v", n, b.ears.calls)
 		}
@@ -233,7 +258,7 @@ func TestDragonsTouchWhoVanishes(t *testing.T) {
 					b.ents.Erase(o, entities.Erased)
 				}
 			}
-			b.s.touchDragon(b.land, e, dragonHovers)
+			b.s.touchDragon(b.land, e, dragonCircles)
 			if one.Body.Vel.Y > 0 && !dragon || (dragonHealth(two) == 8) != dragon {
 				b.t.Errorf("the dragon goes: %t, the sheep fly with %v and have %v", dragon, one.Body.Vel, dragonHealth(two))
 			}
@@ -295,7 +320,7 @@ func TestDragonsBreakBlocks(t *testing.T) {
 		b.set(0, 72, 0, "stone")
 		b.set(0, 71, -6, "stone") // in its head and its neck
 		b.set(1, 71, -1, "dragon_egg")
-		breaks := []geom.BlockPos{pos(0, 71, -6), pos(-1, 70, 0), pos(1, 70, 0), pos(-1, 70, 1), pos(1, 70, 1), pos(0, 72, 0)}
+		breaks := []geom.BlockPos{pos(0, 71, -6), pos(1, 71, -1), pos(-1, 70, 0), pos(1, 70, 0), pos(-1, 70, 1), pos(1, 70, 1), pos(0, 72, 0)}
 		b.ears.meddle = func(_ string, _ *entity.Entity, about any) {
 			if x, ok := about.(*blocks.Blast); ok {
 				if len(x.Blocks) != len(breaks) || slices.ContainsFunc(breaks, func(at geom.BlockPos) bool { return !slices.Contains(x.Blocks, at) }) {
@@ -311,8 +336,8 @@ func TestDragonsBreakBlocks(t *testing.T) {
 		if want := []string{"obsidian", "iron_bars", "crying_obsidian", "water", "water", "air", "air", "light", "glowstone"}; !slices.Equal(row(), want) {
 			b.t.Errorf("left are %v", row())
 		}
-		if n := b.name(1, 71, -1); n != "dragon_egg" {
-			b.t.Errorf("instead of an egg there is %s", n)
+		if n := b.name(1, 71, -1); n != "air" || b.lying("dragon_egg") != 0 {
+			b.t.Errorf("instead of an egg there is %s, and %d eggs drop", n, b.lying("dragon_egg"))
 		}
 		if b.ears.count("Exploding ender_dragon") != 1 || len(b.events(b.s.known.dragonBreaks)) != 1 {
 			b.t.Errorf("asked %v, to be seen %d times", b.ears.calls, len(b.events(b.s.known.dragonBreaks)))

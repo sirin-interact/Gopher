@@ -1,6 +1,7 @@
 package config
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -58,4 +59,22 @@ func FuzzProperties(f *testing.F) {
 			t.Fatalf("%q=%q came back as %+v", key, value, v)
 		}
 	})
+}
+
+func TestSettingsOfLaterVersions(t *testing.T) {
+	folder := files{"server.properties": "white-list=false\nallowed-connection-ids=front, back\nenable-legacy-status=false\nstatus-contact-details=me\n"}
+	for version, known := range map[string]bool{"1.21.11": false, "26.1.2": false, "26.2": false, "26.3": false, "26.4": true, "26.4.1": true} {
+		log := &messages{}
+		c, err := load(Options{Version: version, Log: log}, folder.read)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if works := slices.Equal(c.Doors, []string{"front", "back"}) && !c.OldStatus && c.Contact == "me"; works != known || !known && (len(c.Doors) > 0 || !c.OldStatus || c.Contact != "") {
+			t.Errorf("%s: %q, %v, %q", version, c.Doors, c.OldStatus, c.Contact)
+		}
+		const names = ": allowed-connection-ids, enable-legacy-status, status-contact-details in server.properties"
+		if named := slices.ContainsFunc(log.warn, func(line string) bool { return strings.HasSuffix(line, names) }); named == known {
+			t.Errorf("%s: %q", version, log.warn)
+		}
+	}
 }

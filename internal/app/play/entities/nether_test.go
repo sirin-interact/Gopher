@@ -37,6 +37,9 @@ func inTheNether(t *testing.T, test func(t *testing.T, b *lab)) {
 	}
 }
 
+// netherModern reports whether the version is 26.1 or later.
+func (b *lab) netherModern() bool { return b.data.Version.Data > 4671 }
+
 // netherLoot counts how often each table is rolled.
 type netherLoot struct {
 	Loot
@@ -68,6 +71,12 @@ func (b *lab) netherPiglin(x, z float64) (*entity.Entity, *Mob, *Piglin) {
 	e, m := b.put("piglin", x, 64, z)
 	e.Extra.PutBool("CanPickUpLoot", true)
 	return e, m, m.Nature.(*Piglin)
+}
+
+// netherPen keeps all beings close together.
+func (b *lab) netherPen() {
+	b.blocks.Fill(-2, 64, -2, 11, 66, 11, "stone")
+	b.blocks.Fill(-1, 64, -1, 10, 66, 10, "air")
 }
 
 func (b *lab) netherBaby(name string, x, z float64) (*entity.Entity, *Mob) {
@@ -162,16 +171,22 @@ func TestPiglinBarterFromTheGround(t *testing.T) {
 		b.rules.off["minecraft:mob_griefing"] = false
 		b.until("it takes one", 3*lookForItems, func() bool { return m.Gear[OffHand].Count == 1 })
 		equal(t, "ingots on the ground", b.dropped()["minecraft:gold_ingot"], 2)
-		b.pass(barterLooks + 1)
-		equal(t, "rolls", rolls[barterTable], 1)
+		first := b.until("it pays", barterLooks+1, func() bool { return rolls[barterTable] == 1 })
+		equal(t, "it looks for", first, barterLooks)
+		equal(t, "it takes the next one after", b.until("it takes one more", 3, func() bool { return m.Gear[OffHand].Count == 1 }), 0)
+		equal(t, "from ingot to ingot", b.until("it pays again", barterLooks+1, func() bool { return rolls[barterTable] == 2 }), barterLooks)
 
 		b.clearNether()
 		young, m := b.netherBaby("piglin", 0.5, 0.5)
 		young.Extra.PutBool("CanPickUpLoot", true)
 		b.drop("gold_ingot", 2, 0.5, 64, 0.5)
-		b.until("the baby takes them", 3*lookForItems, func() bool { bag := b.bagged(young); return len(bag) == 1 && bag[0].Count == 2 })
-		b.pass(barterLooks + 20)
-		equal(t, "rolls for the baby", rolls[barterTable], 1)
+		x := m.Nature.(*Piglin)
+		b.until("the baby looks at one", 3, func() bool { return m.Gear[OffHand].Count == 1 && x.admires > 0 })
+		b.pass(barterLooks)
+		equal(t, "ingots in its hands", [2]int32{m.Gear[MainHand].Count, m.Gear[OffHand].Count}, [2]int32{1, 1})
+		b.pass(barterLooks)
+		equal(t, "stacks in its bag", len(b.bagged(young)), 1)
+		equal(t, "rolls for the baby", rolls[barterTable], 2)
 	})
 }
 
@@ -304,8 +319,7 @@ func TestPiglinAdmires(t *testing.T) {
 			t.Errorf("it looks at %v, not at what it holds", e.Body.Rot)
 		}
 		b.netherHits(p.Entity, e, 1)
-		equal(t, "hand", m.Gear[OffHand].Count, 0)
-		equal(t, "stacks in the bag", len(b.bagged(e)), 1)
+		equal(t, "clocks in its hands", [2]int32{m.Gear[MainHand].Count, m.Gear[OffHand].Count}, [2]int32{1, 0})
 	})
 }
 
@@ -334,8 +348,8 @@ func TestPiglinThrows(t *testing.T) {
 		for _, c := range []struct {
 			what       string
 			mode       Mode
-			wall, near bool // near is whether it flies to the player
-		}{{what: "one that it sees", near: true}, {what: "a spectator", mode: Spectator}, {what: "one behind a wall", wall: true}} {
+			wall, seen bool
+		}{{what: "one that it sees", seen: true}, {what: "a spectator", mode: Spectator}, {what: "one behind a wall", wall: true}} {
 			wall := "air"
 			if c.wall {
 				wall = "stone"
@@ -344,16 +358,24 @@ func TestPiglinThrows(t *testing.T) {
 			p, _ := b.join("Anna", 0.5, 64, 8.5)
 			p.Mode = c.mode
 			b.netherGild(p, "golden_helmet")
-			e, m, x := b.netherPiglin(0.5, 0.5)
-			piglinAdmiring(b.Entities, e, m, x, b.stack("gold_ingot", 1))
-			b.pass(barterLooks + 1)
-			for o := range b.level.Ents.(*entity.Index).All() {
-				if _, ok := o.Logic.(*Item); ok && (o.Body.Vel.Z > 0.1) != c.near {
-					t.Errorf("for %s it flies with %v", c.what, o.Body.Vel)
+			to := 0
+			for range 30 {
+				e, m, x := b.netherPiglin(0.5, 0.5)
+				piglinAdmiring(b.Entities, e, m, x, b.stack("gold_ingot", 1))
+				x.admires = 1
+				b.pass(1)
+				equal(t, "things that it throws", len(b.dropped()), 1)
+				for o := range b.level.Ents.(*entity.Index).All() {
+					if _, ok := o.Logic.(*Item); ok {
+						near(t, "speed", math.Sqrt(squared(o.Body.Vel)), barterThrows)
+						to += int(switched(math.Abs(o.Body.Vel.X) < 1e-9 && math.Abs(o.Body.Vel.Z-8*o.Body.Vel.Y) < 1e-9))
+					}
 				}
+				b.clearNether()
 			}
-			equal(t, "things that it throws", len(b.dropped()), 1)
-			b.clearNether()
+			if (to == 30) != c.seen {
+				t.Errorf("%d of 30 fly to %s", to, c.what)
+			}
 			b.exit(p.Entity, entity.Unloaded)
 		}
 	})
@@ -368,11 +390,15 @@ func TestPiglinPicksUp(t *testing.T) {
 			baby               bool
 			slot               uint8 // where it ends, 255 for the bag, 254 for eaten, 253 for not at all
 		}{
-			{name: "gold_nugget", slot: 255}, {name: "gold_block", slot: 255}, {name: "porkchop", slot: 254}, {name: "dirt", slot: 253}, {name: "leather", slot: 253},
+			{name: "gold_nugget", slot: MainHand}, {name: "gold_nugget", holds: "iron_sword", slot: 255}, {name: "gold_block", slot: MainHand}, {name: "gold_block", holds: "iron_sword", slot: MainHand},
+			{name: "gold_block", holds: "golden_sword", slot: 255}, {name: "porkchop", slot: 254}, {name: "dirt", slot: MainHand}, {name: "dirt", holds: "iron_sword", slot: 253},
+			{name: "leather", slot: MainHand}, {name: "shield", holds: "iron_sword", slot: OffHand},
 			{name: "golden_helmet", slot: Head}, {name: "golden_boots", wears: "iron_boots", slot: Feet}, {name: "iron_boots", slot: Feet}, {name: "iron_boots", wears: "golden_boots", slot: 253},
 			{name: "golden_sword", slot: MainHand}, {name: "golden_sword", holds: "iron_sword", slot: MainHand}, {name: "iron_sword", holds: "golden_sword", slot: 253},
-			{name: "iron_sword", holds: "stone_sword", slot: MainHand}, {name: "crossbow", holds: "golden_sword", slot: 253}, {name: "golden_sword", holds: "crossbow", slot: 255},
-			{name: "dirt", baby: true, slot: 255}, {name: "leather", baby: true, slot: 253}, {name: "gold_block", baby: true, slot: 255}, {name: "golden_helmet", baby: true, slot: Head},
+			{name: "iron_sword", holds: "stone_sword", slot: MainHand}, {name: "crossbow", holds: "golden_sword", slot: MainHand}, {name: "golden_sword", holds: "crossbow", slot: 255},
+			{name: "golden_axe", holds: "golden_sword", slot: MainHand}, {name: "golden_spear", holds: "golden_sword", slot: MainHand}, {name: "golden_spear", holds: "crossbow", slot: 255},
+			{name: "dirt", baby: true, slot: MainHand}, {name: "dirt", holds: "golden_sword", baby: true, slot: 253}, {name: "leather", baby: true, slot: 253}, {name: "golden_helmet", baby: true, slot: Head},
+			{name: "crossbow", holds: "golden_sword", baby: true, slot: 253}, {name: "gold_ingot", holds: "golden_sword", baby: true, slot: MainHand}, {name: "golden_spear", holds: "golden_sword", baby: true, slot: MainHand},
 		} {
 			e, m, x := b.netherPiglin(0.5, 0.5)
 			if c.baby {
@@ -402,6 +428,10 @@ func TestPiglinPicksUp(t *testing.T) {
 			}
 			if got != c.slot || m.Stays != (c.slot != 253) {
 				t.Errorf("%+v: it ends in %d, stays %v", c, got, m.Stays)
+			}
+			bag := b.bagged(e)
+			if put := len(bag) == 1 && b.data.Items[bag[0].Item].Key == "minecraft:golden_sword"; put != (c.baby && c.slot == MainHand && c.holds != "") && c.name != "golden_sword" {
+				t.Errorf("%+v: it has put its sword away: %v", c, put)
 			}
 			b.clearNether()
 		}
@@ -445,7 +475,7 @@ func TestPiglinGivesUpOnGold(t *testing.T) {
 		b.until("it goes there", 100, func() bool { return x.strives > 0 })
 		b.until("it gives up", piglinGoldFor+20, func() bool { return x.ignores > 0 })
 		b.pass(4)
-		equal(t, "still goes", m.mind.goals&(1<<5), 0)
+		equal(t, "still goes", m.mind.goals&(1<<6), 0)
 		equal(t, "gold that it has", len(b.bagged(e)), 0)
 	})
 }
@@ -455,6 +485,7 @@ func TestPiglinBag(t *testing.T) {
 		p, _ := b.join("Anna", 0.5, 64, 9.5)
 		b.netherGild(p, "golden_helmet")
 		e, m, x := b.netherPiglin(0.5, 0.5)
+		b.rearm(e, m, MainHand, b.stack("golden_sword", 1))
 		for _, name := range []string{"clock", "bell", "gold_block", "raw_gold", "golden_apple", "golden_carrot", "gold_ore"} {
 			x.stows(b.Entities, e, m, b.stack(name, 1))
 		}
@@ -528,6 +559,50 @@ func TestPiglinHoldsWhatItAdmiredBefore(t *testing.T) {
 		b.pass(barterLooks + 1)
 		equal(t, "rolls after it was loaded", rolls[barterTable], 1)
 		equal(t, "hand", again.Logic.(*Mob).Gear[OffHand].Count, 0)
+	})
+}
+
+// TestPiglinOffHand has piglins that come with something in the other hand and look at nothing.
+func TestPiglinOffHand(t *testing.T) {
+	inTheNether(t, func(t *testing.T, b *lab) {
+		rolls := b.netherRolls()
+		for _, c := range []struct {
+			name, holds string
+			baby        bool
+			slot        uint8 // 255 for the bag, 253 for nowhere
+			rolls       int
+		}{
+			{name: "gold_ingot", holds: "iron_sword", slot: 253, rolls: 1}, {name: "gold_ingot", baby: true, slot: MainHand}, {name: "clock", holds: "iron_sword", slot: MainHand},
+			{name: "clock", holds: "golden_sword", slot: 255}, {name: "dirt", holds: "iron_sword", slot: 255}, {name: "totem_of_undying", holds: "crossbow", slot: 255}, {name: "dirt", slot: MainHand},
+			{name: "golden_helmet", holds: "iron_sword", slot: Head}, {name: "crossbow", holds: "golden_sword", slot: MainHand}, {name: "shield", holds: "iron_sword", slot: OffHand},
+		} {
+			clear(rolls)
+			gear := nbt.NewCompound().Put("offhand", nbt.NewCompound().Put("id", "minecraft:"+c.name).Put("count", int32(1)))
+			if c.holds != "" {
+				gear.Put("mainhand", nbt.NewCompound().Put("id", "minecraft:"+c.holds).Put("count", int32(1)))
+			}
+			e, err := b.Load(nbt.NewCompound().Put("id", "minecraft:piglin").Put("Pos", doubles(geom.Vec3{X: 0.5, Y: 64, Z: 0.5})).PutBool("IsBaby", c.baby).Put("equipment", gear))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := b.Enter(e, b.level); err != nil {
+				t.Fatal(err)
+			}
+			b.pass(2)
+			got, want, m := uint8(253), b.stack(c.name, 1).Item, e.Logic.(*Mob)
+			for slot, st := range m.Gear {
+				if st.Count > 0 && st.Item == want {
+					got = uint8(slot)
+				}
+			}
+			if bag := b.bagged(e); len(bag) == 1 && bag[0].Item == want {
+				got = 255
+			}
+			if got != c.slot || rolls[barterTable] != c.rolls {
+				t.Errorf("%+v: it ends in %d after %d rolls", c, got, rolls[barterTable])
+			}
+			b.clearNether()
+		}
 	})
 }
 
@@ -887,6 +962,7 @@ func TestNetherAsksRarely(t *testing.T) {
 
 func TestPiglinHunts(t *testing.T) {
 	inTheNether(t, func(t *testing.T, b *lab) {
+		b.netherPen()
 		var pack []*Mob
 		for i := range 4 {
 			_, m, _ := b.netherPiglin(float64(i)*2+0.5, 0.5)
@@ -905,23 +981,13 @@ func TestPiglinHunts(t *testing.T) {
 			return n
 		}
 		h.Nature.(*Hoglin).CannotBeHunted = true
-		for range 200 {
-			for _, m := range pack {
-				m.Nature.(*Piglin).doubts = 0
-			}
-			b.pass(1)
-		}
+		b.pass(200)
 		equal(t, "hunters of one that may not be hunted", hunting(), 0)
 		h.Nature.(*Hoglin).CannotBeHunted = false
-		b.until("a hunt begins", 4000, func() bool {
-			if hunting() > 0 {
-				return true
-			}
-			for _, m := range pack {
-				m.Nature.(*Piglin).doubts = 0
-			}
-			return false
-		})
+		began := b.until("a hunt begins", piglinLingers+piglinLingersMore+30, func() bool { return hunting() > 0 })
+		if late := began > 30; late == b.netherModern() {
+			t.Errorf("a group begins its first hunt after %d ticks", began)
+		}
 		b.pass(2)
 		equal(t, "hunters", hunting(), 4)
 		equal(t, "target of one that cannot hunt", lazy.mind.target, entity.ID(0))
@@ -957,7 +1023,7 @@ func TestPiglinHunts(t *testing.T) {
 		h.Still = true
 		hunts := func() (seen bool) {
 			for range 200 {
-				x.doubts, x.weary = 0, 0
+				x.weary = 0
 				b.pass(1)
 				seen = seen || one.mind.target != 0
 			}
@@ -965,7 +1031,11 @@ func TestPiglinHunts(t *testing.T) {
 		}
 		equal(t, "one that cannot hunt begins", hunts(), false)
 		x.CannotHunt = false
-		equal(t, "one alone begins", hunts(), true)
+		x.weary = 0
+		b.until("one alone begins", 30, func() bool { return one.mind.target != 0 })
+		if x.weary < piglinLeastRest-30 || x.weary > piglinLeastRest+piglinRestMore {
+			t.Errorf("it rests for %d ticks", x.weary)
+		}
 		b.clearNether()
 		_, one, x = b.netherPiglin(0.5, 0.5)
 		for i := range 2 {
@@ -1498,7 +1568,7 @@ func TestDeadPiglinBirth(t *testing.T) {
 		for range 400 {
 			b.put("chicken", 2.5, 64, 0.5)
 			e, m := b.netherBaby("zombified_piglin", 0.5, 0.5)
-			deadPiglinMounts(b.Entities, e, m, nil)
+			zombieRides(b.Entities, e, m, nil)
 			if e.Vehicle != 0 {
 				met++
 			}
@@ -1506,18 +1576,6 @@ func TestDeadPiglinBirth(t *testing.T) {
 		}
 		if met < 15 || met > 70 {
 			t.Errorf("%d of 400 babies near a chicken ride", met)
-		}
-		takers := 0
-		for range 1000 {
-			e, m := b.put("zombified_piglin", 0.5, 64, 0.5)
-			deadPiglinBorn(b.Entities, e, m, &birth{hard: 1})
-			if may, _ := e.Extra.Bool("CanPickUpLoot"); may {
-				takers++
-			}
-			b.exit(e, entity.Discarded)
-		}
-		if want := 1000 * deadPiglinTakes; math.Abs(float64(takers)-want) > 5*math.Sqrt(want) {
-			t.Errorf("%d of 1000 pick things up, want about %.0f", takers, want)
 		}
 	})
 }
@@ -1747,16 +1805,24 @@ func TestHoglinFlingsNoRocks(t *testing.T) {
 func TestHoglinPays(t *testing.T) {
 	inTheNether(t, func(t *testing.T, b *lab) {
 		p, _ := b.join("Anna", 0.5, 64, 30.5)
-		for name, want := range map[string]int32{"hoglin": hoglinWorth, "piglin": piglinBabyPays} {
+		for _, c := range []struct {
+			name  string
+			baby  bool
+			worth int32
+		}{{"hoglin", true, 3}, {"piglin", true, 5}, {"hoglin", false, 5}, {"piglin", false, 5}} {
 			_, before := b.things()
-			e, _ := b.put(name, 0.5, 64, 0.5)
-			b.SetGrowth(e, -childhood)
+			e, m := b.put(c.name, 0.5, 64, 0.5)
+			if c.baby {
+				b.SetGrowth(e, -childhood)
+			} else {
+				b.rearm(e, m, Feet, b.stack("golden_boots", 1))
+			}
 			b.netherHits(p.Entity, e, 1000)
 			_, after := b.things()
-			equal(t, "a baby "+name+" is worth", after-before, want)
-		}
-		if n := b.dropped()["minecraft:porkchop"]; n != 0 {
-			t.Errorf("a baby hoglin left %d porkchops", n)
+			equal(t, fmt.Sprintf("points for a %s, baby %v", c.name, c.baby), after-before, c.worth)
+			if n := b.dropped()["minecraft:porkchop"]; c.baby && n != 0 {
+				t.Errorf("a baby hoglin left %d porkchops", n)
+			}
 		}
 	})
 }
@@ -1958,10 +2024,10 @@ func TestNetherGrown(t *testing.T) {
 		if len(list) != 1 || list[0] != grown {
 			t.Errorf("%d of them help", len(list))
 		}
-		for range 2 * netherHelpers {
+		for range 40 {
 			b.put("piglin", 5.5, 64, 0.5)
 		}
-		equal(t, "most helpers", len(b.netherGrown(e, anybody)), netherHelpers)
+		equal(t, "helpers of a crowd", len(b.netherGrown(e, anybody)), 41)
 	})
 }
 

@@ -292,8 +292,6 @@ func (s *Entities) loadItem(e *entity.Entity, c *nbt.Compound) error {
 	it.Owner, _ = uuidOf(owner)
 	thrower, _ := c.Get("Thrower")
 	it.Thrower, _ = uuidOf(thrower)
-	may, said := c.Bool("Paper.CanMobPickup")
-	it.guarded = said && !may
 	e.Logic = it
 	s.setStack(e, it, st)
 	return nil

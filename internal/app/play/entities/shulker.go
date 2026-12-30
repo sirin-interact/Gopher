@@ -82,16 +82,13 @@ func (x *Shulker) show(s *Entities, e *entity.Entity) {
 	x.resize(s, e)
 }
 
-// resize makes the box as long as the lid is open. It can only be longer upwards.
+// resize makes the box as long as the lid is open, away from the wall.
 func (x *Shulker) resize(s *Entities, e *entity.Entity) {
-	size, _ := s.Types.Size(e.Type, e.Body.Pose, false)
-	if x.Face == geom.Down {
-		size.Height *= float32(shulkerLength(x.opened))
-	}
-	if size == e.Body.Size {
+	h := entity.Hold{Block: blockAt(e.Body.Pos), Space: shulkerSpace(geom.Vec3{}, x.Face, 0, shulkerLength(x.opened))}
+	if was := e.Body.Hold; was != nil && *was == h {
 		return
 	}
-	edit(e, func(b *entity.Body) { b.Size = size })
+	edit(e, func(b *entity.Body) { b.Hold = &h })
 	if r := s.roomOf(e); r != nil && r.ents.ByID(e.ID) == e {
 		r.ents.Moved(e)
 	}
@@ -100,9 +97,9 @@ func (x *Shulker) resize(s *Entities, e *entity.Entity) {
 // shulkerLength returns the blocks that a shulker takes up from its wall on: 1 when it is closed, 2 when it is open.
 func shulkerLength(opened float32) float64 { return 1 + (1-math.Cos(math.Pi*float64(opened)))/2 }
 
-// shulkerSpace returns what is between two distances from the wall of a shulker.
-func shulkerSpace(p geom.BlockPos, wall geom.Face, from, to float64) geom.AABB {
-	low := geom.Vec3{X: float64(p.X), Y: float64(p.Y), Z: float64(p.Z)}
+// shulkerSpace returns what is between two distances from the wall of a shulker that stands at some place.
+func shulkerSpace(at geom.Vec3, wall geom.Face, from, to float64) geom.AABB {
+	low := plus(at, geom.Vec3{X: -0.5, Z: -0.5})
 	b := geom.AABB{Min: low, Max: plus(low, geom.Vec3{X: 1, Y: 1, Z: 1})}
 	switch wall {
 	case geom.Down:
@@ -137,7 +134,7 @@ func (s *Entities) shulkerFits(r *room, sp *entity.Space, e *entity.Entity, p ge
 	if !here || !there || s.data.States[own].Flags&registry.Air == 0 || s.data.States[wall].Sturdy>>(3*uint(opposite(side)))&1 == 0 {
 		return false
 	}
-	box := entity.Grow(shulkerSpace(p, side, 0, shulkerLength(1)), -boxMargin, -boxMargin, -boxMargin)
+	box := entity.Grow(shulkerSpace(middle(p), side, 0, shulkerLength(1)), -boxMargin, -boxMargin, -boxMargin)
 	if !sp.Free(box, entity.Stance{}) {
 		return false
 	}
@@ -262,8 +259,11 @@ func (s *Entities) shulkerDoubles(l *tick.Level, e *entity.Entity, color int8, a
 
 // shulkerSits keeps a shulker in the middle of its block. It is a moves hook.
 func shulkerSits(t *thought, _ gait) bool {
-	b := t.b
-	b.Pos, b.Vel, b.Rot.Yaw, b.OnGround = middle(blockAt(b.Pos)), geom.Vec3{}, 0, false
+	b, at := t.b, blockAt(t.b.Pos)
+	b.Pos, b.Vel, b.Rot.Yaw, b.OnGround = middle(at), geom.Vec3{}, 0, false
+	if b.Hold != nil && b.Hold.Block != at {
+		b.Hold = &entity.Hold{Block: at, Space: b.Hold.Space}
+	}
 	return true
 }
 
@@ -290,7 +290,7 @@ func shulkerStretches(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 		return
 	}
 	var pushed []*entity.Entity
-	r.ents.InBox(shulkerSpace(blockAt(e.Body.Pos), x.Face, was, now), func(o *entity.Entity) bool {
+	r.ents.InBox(shulkerSpace(e.Body.Pos, x.Face, was, now), func(o *entity.Entity) bool {
 		// The client of a player does this itself.
 		if o != e && !isPlayer(o) && !isShulker(o) && o.Vehicle == 0 && o.Body.Hold == nil && o.Body.Size != (entity.Size{}) {
 			pushed = append(pushed, o)

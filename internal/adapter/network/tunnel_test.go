@@ -6,6 +6,7 @@ import (
 	"net/netip"
 	"reflect"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -31,6 +32,7 @@ type plugins struct {
 	watches bool   // from the first packet
 	vouches []byte // for everybody who says his name
 	paused  sync.Mutex
+	left    atomic.Bool // somebody, so the handlers are gone
 
 	mu         sync.Mutex
 	changed    *sync.Cond
@@ -80,6 +82,9 @@ func (p *plugins) run() {
 				p.send(ring.PacketAdmit, r.connection, p.vouches)
 			}
 			p.send(r.method, r.connection, r.body)
+		case ring.PacketClose:
+			p.left.Store(true)
+			p.send(ring.PacketClose, r.connection, nil)
 		}
 	}
 }
@@ -235,6 +240,41 @@ func TestPluginsPause(t *testing.T) {
 	}
 	i.link.QueueOwn(payload(n, packets, 1))
 	c.wantPayload(t, packets, 1)
+}
+
+// TestHandlersGoFirst: nobody hears that a player has left before the handlers of the plugins are gone, which see the last message.
+func TestHandlersGoFirst(t *testing.T) {
+	for _, watches := range []bool{false, true} {
+		for _, kicked := range []bool{false, true} {
+			n, d, p := withPlugins(t, options(t, false), watches)
+			c, i := connect(t, n, d, false)
+			eventually(t, "player", func() bool { return p.player() != 0 })
+			p.paused.Lock()
+			if kicked {
+				i.link.Close(text.Plain("enough"))
+			} else {
+				c.conn.Close()
+			}
+			select {
+			case <-i.closed:
+				t.Errorf("watched %v, kicked %v: the player has left before the plugins knew", watches, kicked)
+			case <-time.After(200 * time.Millisecond):
+			}
+			p.paused.Unlock()
+			if kicked {
+				if got := c.want(t, gotDisconnect).NBT(); got != "enough" {
+					t.Errorf("disconnected with %v", got)
+				}
+				c.conn.Close()
+			}
+			if !t.Failed() {
+				receive(t, i.closed, "the end")
+			}
+			if !p.left.Load() {
+				t.Error("the handlers are still there")
+			}
+		}
+	}
 }
 
 // TestPluginsLost: who has to leave because the plugins are gone hears why, however soon.

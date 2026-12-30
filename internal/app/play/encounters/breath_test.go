@@ -1,6 +1,7 @@
 package encounters
 
 import (
+	"fmt"
 	"math"
 	"testing"
 
@@ -28,6 +29,24 @@ func onlyDragonBall(b *lab) *entity.Entity {
 	return b.all("dragon_fireball")[0]
 }
 
+// TestFireballsFarAbove has a fireball that vanishes too far above the level since 26.4, and leaves no cloud there.
+func TestFireballsFarAbove(t *testing.T) {
+	eachDragonLand(t, func(b *lab) {
+		b.join("Anna", at(0.5, 64, -30.5))
+		top := float64(b.land.Dim.MinY+b.land.Dim.Height()) + 30
+		for _, c := range []struct {
+			high  float64
+			stays bool
+		}{{-3, true}, {3, b.s.data.Version.Data <= version263}} {
+			ball := b.summon("dragon_fireball", at(0.5, top+c.high, -20.5), "{Motion:[0d,0.5d,0d]}")
+			if b.pass(2); b.s.here(b.land, ball) != c.stays || len(b.all("area_effect_cloud")) != 0 {
+				b.t.Errorf("%v blocks above the limit: there %t, want %t", c.high, !c.stays, c.stays)
+			}
+			b.ents.Erase(ball, entities.Erased)
+		}
+	})
+}
+
 func TestDragonsSpit(t *testing.T) {
 	eachDragonLand(t, func(b *lab) {
 		b.rules["minecraft:natural_health_regeneration"] = 0
@@ -36,8 +55,8 @@ func TestDragonsSpit(t *testing.T) {
 		if b.ears.count("Launching dragon_fireball") != 1 || len(b.events(b.s.known.dragonShoots)) != 1 || dragonPhase(e) != dragonCircles {
 			b.t.Errorf("asked %v, phase %d", b.ears.calls, dragonPhase(e))
 		}
-		if v := ball.Body.Vel; math.Abs(length(v)-1) > 1e-3 {
-			b.t.Errorf("it flies with %v", v)
+		if v, _ := ball.Extra.Float64(dragonPushKey); v != 0.1 || math.Abs(length(ball.Body.Vel)-0.1) > 1e-9 {
+			b.t.Errorf("it starts with %v and gains %v", ball.Body.Vel, v)
 		}
 		for i, again := range []func(){
 			func() {
@@ -50,10 +69,12 @@ func TestDragonsSpit(t *testing.T) {
 				b.t.Errorf("it spits again after %d ticks", ticks)
 			}
 		}
-		for _, x := range b.all("dragon_fireball")[1:] {
+		for _, x := range append(b.all("dragon_fireball"), e) {
 			b.ents.Erase(x, entities.Erased)
 		}
-		b.s.setDragonPhase(e, dragonHovers)
+		e = dragonIn(b, dragonHovers, at(0.5, 80, 0.5), "")
+		b.s.spitDragon(b.land, e, p)
+		b.pass(5)
 		b.restart()
 		e, p, ball = onlyDragon(b), b.people["Anna"], b.all("dragon_fireball")[0]
 		b.news, b.ears.calls = nil, nil
@@ -93,7 +114,7 @@ func TestFireballsThatSomebodyRefuses(t *testing.T) {
 		b.s.setDragonPhase(e, dragonHovers)
 
 		b.ears.calls, b.ears.refuse = nil, only("Striking")
-		b.s.spitDragon(b.land, e, dragonMouth(&e.Body), p)
+		b.s.spitDragon(b.land, e, p)
 		ball := onlyDragonBall(b)
 		b.until("it is gone", 100, func() bool { return !b.s.here(b.land, ball) })
 		if n := b.ears.count("Striking"); n != 2 || len(b.all("area_effect_cloud")) != 0 {
@@ -105,7 +126,7 @@ func TestFireballsThatSomebodyRefuses(t *testing.T) {
 				e.Removed = entity.Discarded
 			}
 		}
-		if b.s.spitDragon(b.land, e, dragonMouth(&e.Body), p); len(b.all("dragon_fireball")) != 0 {
+		if b.s.spitDragon(b.land, e, p); len(b.all("dragon_fireball")) != 0 {
 			b.t.Error("a fireball that was taken away at once flies")
 		}
 
@@ -114,29 +135,119 @@ func TestFireballsThatSomebodyRefuses(t *testing.T) {
 				b.ents.Erase(e, entities.Erased)
 			}
 		}
-		b.s.spitDragon(b.land, e, dragonMouth(&e.Body), p)
+		b.s.spitDragon(b.land, e, p)
 		if b.pass(100); len(b.all("dragon_fireball")) != 0 || len(b.all("area_effect_cloud")) != 0 {
 			b.t.Error("a fireball that was taken away leaves a cloud")
 		}
 	})
 }
 
-// A fireball flies through crystals and dragons, and not for ever.
+// Fireballs start in front of the head, which looks back in a curve, and get faster and faster.
+func TestHowFireballsFly(t *testing.T) {
+	eachDragonLand(t, func(b *lab) {
+		p := b.join("Anna", at(0.5, 64, -90.5))
+		e := dragonIn(b, dragonHovers, at(0.5, 80, 0.5), "")
+		m := b.land.dragons.mind(e)
+		m.turns, e.Body.HeadYaw = 3, -30
+		x, z := dragonAhead(-3 * 18 / math.Pi)
+		head := plus(e.Body.Pos, at(6.5*x, 1, 6.5*z))
+		x, z = dragonAhead(-30)
+		b.s.spitDragon(b.land, e, p)
+		ball := b.all("dragon_fireball")[0]
+		start := ball.Body.Pos
+		if want := plus(head, at(x, 0, z)); apart(start, want) > 1e-5 {
+			b.t.Errorf("it starts at %v and not at %v", start, want)
+		}
+		way := minus(plus(p.Body.Pos, at(0, float64(p.Body.Size.Height)/2, 0)), start)
+		if v := ball.Body.Vel; apart(v, times(way, 0.1/length(way))) > 1e-6 {
+			b.t.Errorf("it starts with %v", v)
+		}
+
+		for _, c := range []struct {
+			saved string
+			went  []float64 // measured blocks in the first ticks
+			later float64   // in the 25th
+		}{
+			{"{Motion:[0.1d,0d,0d],acceleration_power:0.1d}", []float64{0.190, 0.275, 0.357, 0.434, 0.507, 0.577, 0.643, 0.706, 0.766, 0.822}, 1.401},
+			{"{Motion:[0d,1d,0d]}", []float64{1.045, 1.088, 1.128}, 1.650},
+			{"{Motion:[0d,0d,-1d],acceleration_power:0d}", []float64{0.95, 0.902, 0.857}, 0.277},
+			{"{}", []float64{0, 0}, 0},
+		} {
+			x := b.summon("dragon_fireball", at(0.5, 100, 50.5), c.saved)
+			for i := range 25 {
+				from := x.Body.Pos
+				b.pass(1)
+				if went := apart(x.Body.Pos, from); i < len(c.went) && math.Abs(went-c.went[i]) > 1e-3 || i == 24 && math.Abs(went-c.later) > 1e-3 {
+					b.t.Errorf("%s: %v blocks in tick %d", c.saved, went, i+1)
+				}
+			}
+			b.ents.Erase(x, entities.Erased)
+		}
+	})
+}
+
+// Fireballs burst on dragons from everywhere but from inside, also on the dragon that has spat them.
+func TestFireballsAndDragons(t *testing.T) {
+	eachDragonLand(t, func(b *lab) {
+		spared := b.s.known.dives
+		for _, c := range []struct {
+			what        string
+			start, way  geom.Vec3
+			other, mine bool // it bursts
+			at          geom.Vec3
+		}{
+			{"head on", at(0, 1.5, -20), at(0, 0, 1), true, true, at(0, 1.5, -7.3)},
+			{"the tail", at(0, 1.5, 20), at(0, 0, -1), true, true, at(0, 1.5, 7.3)},
+			{"a wing", at(4.5, 20, 0), at(0, -1, 0), true, true, at(4.5, 4.3, 0)},
+			{"the neck from above", at(0, 20, -5.5), at(0, -1, 0), true, true, at(0, 3.3, -5.5)},
+			{"the back", at(0, 20, 0.5), at(0, -1, 0), true, true, geom.Vec3{}},
+			{"the belly", at(0, -12, 0.5), at(0, 1, 0), true, true, geom.Vec3{}},
+			{"the side of the neck", at(1.7, 1, -5.5), at(-1, 0, 0), true, !spared, at(1.5, 1, -5.5)},
+			{"between its body and its neck", at(0, 1.5, -3), at(0, 0, -1), true, !spared, at(0, 1.5, -3.9)},
+			{"out of its head", at(0, 1.5, -6.5), at(0, 0, -1), false, false, geom.Vec3{}},
+			{"out of its neck", at(1.2, 0.5, -5.5), at(1, 0, 0), false, false, geom.Vec3{}},
+		} {
+			for _, owner := range []string{"", "another", "its own"} {
+				e := dragonIn(b, dragonLooks, at(0.5, 80, 0.5), ",NoAI:1b")
+				more, bursts := "", c.other
+				switch owner {
+				case "another":
+					more = ",Owner:[I;1,2,3,4]"
+				case "its own":
+					id := uuidInts(e.UUID)
+					more, bursts = fmt.Sprintf(",Owner:[I;%d,%d,%d,%d]", id[0], id[1], id[2], id[3]), c.mine
+				}
+				v := times(c.way, 0.1)
+				b.summon("dragon_fireball", plus(e.Body.Pos, c.start), fmt.Sprintf("{Motion:[%gd,%gd,%gd]%s}", v.X, v.Y, v.Z, more))
+				b.pass(25)
+				clouds := b.all("area_effect_cloud")
+				if len(clouds) == 1 != bursts || bursts && apart(clouds[0].Body.Pos, plus(e.Body.Pos, c.at)) > 1e-6 {
+					b.t.Errorf("%s, owner %q: %d clouds", c.what, owner, len(clouds))
+				}
+				for _, x := range append(append(clouds, b.all("dragon_fireball")...), e) {
+					b.ents.Erase(x, entities.Erased)
+				}
+			}
+		}
+	})
+}
+
+// A fireball flies through crystals, and not for ever.
 func TestWhatFireballsMeet(t *testing.T) {
 	eachDragonLand(t, func(b *lab) {
 		for _, c := range []struct {
 			name, more string
 			meets      bool
-		}{{"cow", "{NoAI:1b}", true}, {"minecart", "", true}, {"end_crystal", "", false}, {"ender_dragon", "{NoAI:1b}", false}, {"arrow", "", false}} {
+		}{{"cow", "{NoAI:1b}", true}, {"minecart", "", true}, {"end_crystal", "", false}, {"ender_dragon", "{NoAI:1b}", true}, {"arrow", "", false}} {
 			o := b.summon(c.name, at(0.5, 64, 0.5), c.more)
 			if b.s.meetsBall(o) != c.meets {
 				b.t.Errorf("a fireball meets a %s: %t", c.name, !c.meets)
 			}
 			b.ents.Erase(o, entities.Erased)
 		}
-		ball := b.summon("dragon_fireball", at(0.5, 100, 0.5), "{Motion:[0.001d,0d,0d]}")
-		if b.pass(dragonBallLasts); !b.s.here(b.land, ball) || ball.Body.Pos.X < 1.6 {
-			b.t.Errorf("it is at %v", ball.Body.Pos)
+		ball := b.summon("dragon_fireball", at(0.5, 100, 0.5), "{}")
+		if b.pass(dragonBallLasts); !b.s.here(b.land, ball) {
+			b.t.Error("it ends too soon")
 		}
 		if b.pass(1); b.s.here(b.land, ball) {
 			b.t.Error("it never ends")
@@ -156,11 +267,15 @@ func TestTheBreathOfDragons(t *testing.T) {
 		x, z := dragonAhead(0)
 		p := b.join("Anna", plus(perch, at(11*x, 0, 11*z)))
 		e := dragonIn(b, dragonBreathes, perch, "")
+		if b.pass(dragonExhales - 2); len(b.all("area_effect_cloud")) != 0 {
+			b.t.Error("a cloud too soon")
+		}
+		b.pass(1)
 		list := b.all("area_effect_cloud")
 		if len(list) != 1 {
 			b.t.Fatalf("%d clouds", len(list))
 		}
-		if c := list[0].Logic.(*entities.Cloud); c.Radius != 5 || list[0].Body.Pos.Y != 64 || dragonFar(list[0].Body.Pos, plus(perch, at(11.5*x, 0, 11.5*z))) > 0.01 {
+		if c := list[0].Logic.(*entities.Cloud); c.Radius != 5 || c.Waits != 20 || list[0].Body.Pos.Y != 64 || dragonFar(list[0].Body.Pos, plus(perch, at(9*x, 0, 9*z))) > 0.01 {
 			b.t.Errorf("a cloud at %v: %+v", list[0].Body.Pos, c)
 		}
 		if b.pass(dragonMistWaits + 10); p.Health != 17 {
@@ -179,23 +294,23 @@ func TestTheBreathOfDragons(t *testing.T) {
 				b.t.Fatal("two clouds after a restart")
 			}
 		}
-		if ticks < 95 || ticks > 105 {
+		if ticks < 75 || ticks > 85 {
 			b.t.Errorf("it goes on for %d ticks", ticks)
 		}
 		if b.pass(1); len(b.all("area_effect_cloud")) != 0 {
 			b.t.Error("the cloud stays")
 		}
 
-		// It sinks to the ground, is not the cloud of somebody else, and appears only where something runs.
-		b.fill(0, 64, 0, 0, 67, 0, "bedrock")
+		// It sinks to the ground from any height, is not the cloud of somebody else, and appears only where something runs.
 		b.s.setDragonPhase(e, dragonHovers)
-		b.ents.Move(e, entities.Place{Level: b.land.Level, Pos: b.s.perch(b.land)})
+		b.ents.Move(e, entities.Place{Level: b.land.Level, Pos: at(0.5, 120, 0.5)})
 		b.pass(1)
-		where := plus(at(0.5, 64, 0.5), at(11.5*x, 0, 11.5*z))
+		where := plus(at(0.5, 64, 0.5), at(9*x, 0, 9*z))
+		b.set(int32(math.Floor(where.X)), 121, int32(math.Floor(where.Z)), "obsidian")
 		b.s.leaveMist(b.land, where, e.UUID, dragonSpat)
 		b.s.leaveMist(b.land, where, entity.UUID{1}, dragonBreathed)
 		b.s.setDragonPhase(e, dragonBreathes)
-		b.pass(1)
+		b.pass(dragonExhales)
 		if list := b.all("area_effect_cloud"); len(list) != 3 || list[2].Body.Pos.Y != 64 || list[2].ID != b.land.dragons.mind(e).cloud {
 			b.t.Errorf("%d clouds", len(list))
 		}
@@ -206,7 +321,7 @@ func TestTheBreathOfDragons(t *testing.T) {
 		b.pass(1)
 		b.inactive[entity.ChunkAt(where)] = true
 		b.s.setDragonPhase(e, dragonBreathes)
-		if b.pass(1); len(b.all("area_effect_cloud")) != 0 {
+		if b.pass(dragonExhales); len(b.all("area_effect_cloud")) != 0 {
 			b.t.Error("a cloud where nothing runs")
 		}
 		clear(b.inactive)
@@ -215,13 +330,13 @@ func TestTheBreathOfDragons(t *testing.T) {
 
 		// It ends together with the phase.
 		b.s.setDragonPhase(e, dragonBreathes)
-		b.pass(5)
+		b.pass(dragonExhales)
 		if len(b.all("area_effect_cloud")) != 1 {
 			b.t.Fatal("no cloud")
 		}
 		b.s.aim = aim{dragon: e.ID, part: dragonBody}
 		b.hit(b.people["Anna"], e, 210)
-		if b.pass(1); dragonPhase(e) != dragonTakesOff || len(b.all("area_effect_cloud")) != 0 {
+		if b.pass(1); dragonPhase(e) == dragonBreathes || len(b.all("area_effect_cloud")) != 0 {
 			b.t.Errorf("phase %d with %d clouds", dragonPhase(e), len(b.all("area_effect_cloud")))
 		}
 	})

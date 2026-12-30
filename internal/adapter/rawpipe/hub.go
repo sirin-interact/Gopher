@@ -15,7 +15,7 @@ import (
 )
 
 const (
-	answerLimit = 10 * time.Second // a plugin host that collects garbage may need a while
+	answerLimit = 25 * time.Second // the first connection may take plugins long on a slow machine, and clients give up after 30
 	stallLimit  = 30 * time.Second
 	closeLimit  = 5 * time.Second
 )
@@ -112,6 +112,7 @@ func (h *Hub) Detach() {
 	for _, c := range all {
 		c.answer(false)
 		c.straighten()
+		c.settle()
 	}
 }
 
@@ -149,7 +150,7 @@ func (h *Hub) Receive(method uint16, connection uint32, body []byte) error {
 		}
 		c.passed(body)
 	case ring.PacketClose:
-		c.hangUp()
+		c.closed()
 	case ring.PacketAdmit:
 		if len(body) == 0 {
 			return errors.New("empty profile")

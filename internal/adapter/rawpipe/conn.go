@@ -25,6 +25,7 @@ const (
 
 const (
 	legacyWait   = 200 * time.Millisecond
+	retireLimit  = time.Second
 	statusIntent = 1
 )
 
@@ -52,6 +53,8 @@ type Conn struct {
 	answered chan struct{}
 	closing  sync.Once
 	gone     chan struct{} // the socket is closed
+	settled  chan struct{} // the plugins have nothing to do with the connection any more
+	settling sync.Once
 
 	// guarded by the mutex of the flow
 	flying int  // bytes that are still with the plugins
@@ -74,6 +77,7 @@ type Conn struct {
 	admitted  []byte
 	begun     bool
 	speaks    int32
+	left      bool // the plugins know or were told that the connection is over
 
 	// of the link, nil before the game
 	inject func(frame []byte)
@@ -81,7 +85,7 @@ type Conn struct {
 }
 
 func newConn(h *Hub, id uint32, tcp Socket) *Conn {
-	c := &Conn{hub: h, id: id, tcp: tcp, answered: make(chan struct{}), gone: make(chan struct{}), threshold: -1}
+	c := &Conn{hub: h, id: id, tcp: tcp, answered: make(chan struct{}), gone: make(chan struct{}), settled: make(chan struct{}), threshold: -1}
 	c.in.init()
 	c.out.init(c)
 	c.socket.c = c
@@ -121,7 +125,7 @@ func (c *Conn) divert() {
 func (c *Conn) turn() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if !c.legacy && c.hub.send.Load() != nil {
+	if !c.legacy && !c.left && c.hub.send.Load() != nil {
 		c.way = diverted
 	}
 }
@@ -476,10 +480,43 @@ func (c *Conn) passed(body []byte) {
 	c.marks = c.marks[1:]
 }
 
-// hangUp is how plugins end a connection.
-func (c *Conn) hangUp() {
-	c.stopInput(io.EOF)
+// Retire ends the connection for the plugins behind everything so far, and waits a little until their handlers are gone. On a real
+// server that has happened when somebody hears that the player has left.
+func (c *Conn) Retire() {
+	c.leave()
+	patience := time.NewTimer(retireLimit)
+	defer patience.Stop()
+	select {
+	case <-c.settled:
+	case <-patience.C:
+	}
+}
+
+func (c *Conn) leave() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.left {
+		return
+	}
+	c.left = true
+	if !c.hub.tell(ring.PacketClose, c.id, nil) {
+		c.settle()
+	}
+}
+
+func (c *Conn) settle() { c.settling.Do(func() { close(c.settled) }) }
+
+// closed comes when the handlers of the plugins are gone. Unless the server wanted that, a plugin has ended the connection.
+func (c *Conn) closed() {
+	c.mu.Lock()
+	wanted := c.left
+	c.left = true
+	c.mu.Unlock()
+	if !wanted {
+		c.stopInput(io.EOF)
+	}
 	c.straighten()
+	c.settle()
 }
 
 func (c *Conn) stopInput(err error) {
@@ -495,9 +532,10 @@ func (c *Conn) Close() error {
 		c.out.hurry()
 		limit := time.AfterFunc(closeLimit, func() { c.fail(net.ErrClosed) })
 		c.follow(mark{kind: closeSocket})
-		c.hub.tell(ring.PacketClose, c.id, nil)
+		c.leave()
 		<-c.gone
 		limit.Stop()
+		c.hub.forget(c)
 	})
 	return nil
 }
@@ -512,7 +550,6 @@ func (c *Conn) fail(err error) {
 func (c *Conn) finished(err error) {
 	c.fail(err)
 	c.in.stop()
-	c.hub.forget(c)
 	c.straighten()
 	close(c.gone)
 }

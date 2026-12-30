@@ -123,7 +123,7 @@ func TestCreepers(t *testing.T) {
 	b.until("it hisses", 300, func() bool { return x.Swell > 0 })
 	equal(t, "swells", e.Meta[b.known.swelling], any(int32(1)))
 	b.pass(10)
-	b.Move(p.Entity, Place{Level: b.level, Pos: geom.Vec3{X: -14, Y: 64, Z: 0.5}})
+	b.Move(p.Entity, Place{Level: b.level, Pos: geom.Vec3{X: -10, Y: 64, Z: 0.5}})
 	b.pass(25)
 	equal(t, "calms down when the player gets away", [2]any{alive(e), x.Swell < 10}, [2]any{true, true})
 	b.until("it explodes", 600, func() bool { return !alive(e) })
@@ -371,8 +371,8 @@ func TestVanishing(t *testing.T) {
 	}
 	close, middle, kept, cow := put("zombie", 20.5), put("zombie", 60.5), put("zombie", 62.5), put("cow", 64.5)
 	kept.Logic.(*Mob).Stays = true
-	b.pass(500)
-	equal(t, "after 500 ticks", [4]bool{alive(close), alive(middle), alive(kept), alive(cow)}, [4]bool{true, true, true, true})
+	b.pass(boredAfter / hastyFor)
+	equal(t, "after 200 ticks", [4]bool{alive(close), alive(middle), alive(kept), alive(cow)}, [4]bool{true, true, true, true})
 	b.until("the one nobody is close to vanishes", 20000, func() bool { return !alive(middle) })
 	b.Move(p.Entity, Place{Level: b.level, Pos: geom.Vec3{X: -120, Y: 64, Z: 0.5}})
 	b.pass(5)
@@ -481,4 +481,51 @@ func TestTargetsAreAskedFor(t *testing.T) {
 	equal(t, "takes a target", b.SetTarget(z, nil, AimByPlugin), true)
 	equal(t, "target", TargetOf(z), 0)
 	equal(t, "a cow that hunts", b.SetTarget(cow, q.Entity, AimByPlugin), false)
+}
+
+// TestChasersLookForNewWays: on the official server one tick in twenty does so for a victim that stands still. Beings chase in every second tick.
+func TestChasersLookForNewWays(t *testing.T) {
+	b := newMeadow(t, nil)
+	e, m := b.put("zombie", 0.5, 64, 0.5)
+	o, _ := b.put("cow", 8.5, 64, 0.5)
+	e.Body.OnGround = true
+	const many = 4000
+	anew := 0
+	for range many {
+		th := b.shoreThought(e)
+		th.w.turns, m.mind.retry = 1, 0
+		if th.chase(o, 1, 0); th.looked {
+			anew++
+		}
+	}
+	share(t, "new ways", anew, many, 0.1)
+}
+
+// TestHuntersSeeTheirVictims: nobody of the official server begins to hunt through a wall.
+func TestHuntersSeeTheirVictims(t *testing.T) {
+	inEveryPack(t, testSky{darkness: night}, func(t *testing.T, b *lab) {
+		b.rules.difficulty = hard
+		for _, x := range [][2]string{
+			{"zombie", "villager"}, {"zombie", "iron_golem"}, {"skeleton", "iron_golem"}, {"spider", "iron_golem"}, {"enderman", "endermite"}, {"wither_skeleton", "piglin"},
+			{"vindicator", "villager"}, {"evoker", "villager"}, {"pillager", "iron_golem"}, {"ravager", "villager"},
+		} {
+			for _, wall := range []string{"stone", "air"} {
+				b.place(3, 64, -20, 3, 72, 20, wall)
+				e, m := b.put(x[0], 0.5, 64, 0.5)
+				o, n := b.put(x[1], 6.5, 64, 0.5)
+				n.Still = true
+				hunts := false
+				for range 200 {
+					b.setPlace(e, geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, geom.Rot{})
+					if b.pass(1); m.mind.target == o.ID {
+						hunts = true
+						break
+					}
+				}
+				equal(t, x[0]+" hunts "+x[1]+" behind "+wall, hunts, wall == "air")
+				b.exit(e, entity.Discarded)
+				b.exit(o, entity.Discarded)
+			}
+		}
+	})
 }

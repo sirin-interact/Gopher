@@ -1,6 +1,7 @@
 package blocks
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/sirin-interact/gopher/internal/app/play/noise"
@@ -20,6 +21,7 @@ type level struct {
 	b     *Blocks
 	world *world.World
 	space *entity.Space // for the entities blocks move
+	ends  entity.Border
 
 	settings Settings
 	paces    []float32 // share of the random ticks that a block gets, by block; nil when all get theirs
@@ -50,6 +52,7 @@ type level struct {
 	lids      map[pos]int      // how many players look into the ender chests
 	conduits  map[pos]*conduit // that have been awake
 	rung      map[pos]int64    // when bells rang
+	resting   map[pos]int64    // until when gateways lead nobody away
 
 	// Kept because making them anew every tick would cost memory.
 	ticks     func(*world.Column) bool
@@ -67,6 +70,8 @@ type level struct {
 	hot          bool  // water evaporates
 	fastLava     bool
 	anchorsWork  bool
+	days         bool      // the time line of the day counts here
+	leaks        bool      // zombified piglins come out of portals
 	beds, straws BedRule   // of usual beds and of those made of straw
 	infiniburn   block.Set // fire on these never ends
 }
@@ -88,7 +93,7 @@ const deepest = 512
 
 // learn reads the rules of the dimension.
 func (l *level) learn() {
-	l.infiniburn = l.b.group("infiniburn_overworld")
+	l.infiniburn, l.days = l.b.group("infiniburn_overworld"), true
 	kinds := l.b.data.Reg["minecraft:dimension_type"]
 	if kinds == nil || l.Dim.Type < 0 || int(l.Dim.Type) >= len(kinds.Keys) {
 		return
@@ -104,6 +109,12 @@ func (l *level) learn() {
 		}
 	}
 	l.hot, l.fastLava, l.anchorsWork = doc.is("water_evaporates"), doc.is("fast_lava"), doc.is("respawn_anchor_works")
+	if day := l.b.data.ID("minecraft:timeline", "minecraft:day"); day != registry.None {
+		lines, _ := kinds.Values[l.Dim.Type].Get("timelines")
+		known, _ := (&item.Catalog{Data: l.b.data}).Set("minecraft:timeline", lines)
+		l.days = slices.Contains(known, day)
+	}
+	l.leaks = doc.is("nether_portal_spawns_piglin")
 	l.beds, l.straws = doc.bedRule("bed_rule"), doc.bedRule("straw_bed_rule")
 }
 
@@ -124,6 +135,13 @@ func (l *level) air(p pos) bool { return l.b.table.Any(l.get(p), registry.Air) }
 
 func (l *level) inside(p pos) bool {
 	return p.Y >= l.Dim.MinY && p.Y < l.Dim.MinY+l.Dim.Height()
+}
+
+// findEnds takes down where the level ends in this tick. Block entities rest beyond it, everything else goes on there.
+func (l *level) findEnds() {
+	if e := &l.ends; l.b.env.Edges != nil {
+		e.West, e.North, e.East, e.South = l.b.env.Edges(l.Level)
+	}
 }
 
 func (l *level) place(p pos, s state) Place { return Place{Level: l.Level, Pos: p, State: s} }
@@ -228,9 +246,9 @@ func (l *level) wreck(p pos, drops bool, by *entity.Entity, depth int) bool {
 	if !l.b.env.Listener.Wrecking(l.place(p, broken.State), &w) || l.get(p) != broken.State {
 		return false
 	}
+	broken.Entity = l.entity(p)
 	var loot []item.Stack
 	if w.Drops {
-		broken.Entity = l.entity(p)
 		loot = l.loot(&broken)
 	}
 	if !l.put(p, w.To, notify, depth) {
@@ -244,6 +262,7 @@ func (l *level) wreck(p pos, drops bool, by *entity.Entity, depth int) bool {
 	if w.Experience > 0 {
 		l.b.env.Beings.Award(l.Level, block.Middle(p), w.Experience)
 	}
+	l.answer(p, broken.State, broken.Entity)
 	return true
 }
 

@@ -266,6 +266,35 @@ func TestMending(t *testing.T) {
 	b.until("the experience", 100, func() bool { return p.XP.Total == 7 })
 }
 
+// jeweller looks at the orbs that players learn from.
+type jeweller struct {
+	Quiet
+	looks []bool
+}
+
+func (x *jeweller) Mending(_ *Player, orb *entity.Entity, _ item.Stack, _ uint8, _ int32, _ *int32) bool {
+	x.looks = append(x.looks, alive(orb))
+	return true
+}
+
+func (x *jeweller) Learning(_ *Player, orb *entity.Entity, points int32) int32 {
+	x.looks = append(x.looks, alive(orb))
+	return points
+}
+
+func TestOrbsStayUntilTheyAreUsed(t *testing.T) {
+	x := &jeweller{}
+	b := newMeadow(t, func(e *Env) { e.Spells, e.Listener = mending{}, x })
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	p.Inventory.Set(0, b.env.Items.WithDamage(b.enchanted("iron_sword"), 10))
+	b.Award(b.level, p.Body.Pos, 7)
+	b.until("the experience", 100, func() bool { return len(x.looks) > 1 })
+	equal(t, "the orb is there for the one who mends", x.looks[0], true)
+	equal(t, "the orb is there for the one who learns", x.looks[1], true)
+	_, points := b.things()
+	equal(t, "points that are left", points, 0)
+}
+
 // heir decides what is left of a player.
 type heir struct {
 	Quiet

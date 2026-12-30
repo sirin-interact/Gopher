@@ -24,13 +24,13 @@ type Zoglin struct {
 
 func zoglins(lore *netherLore) *species {
 	k := monster("zoglin", []goal{strikesBack(1, false), huntsAny(2, 2*huntOdds, &lore.everyone, nil), huntsPlayers(2, nil)},
-		[]goal{fights(2, 1, nil), zoglinHatesStands(3), heels(4, 1), stroll(5, 0.4)})
+		[]goal{fights(2, 1, nil), zoglinHatesStands(3), heels(4, 1), netherRoams(5, 0.4)})
 	k.gills = true
 	k.nature = func() nature { return &Zoglin{} }
 	k.act = livesAsZoglin
 	k.hit = hoglinFlings
 	k.hooks = hooks{
-		blow: hoglinBlow,
+		blow: hoglinBlow, wilful: true,
 		spares: func(t *thought, o *entity.Entity) bool {
 			x := t.m.Nature.(*Zoglin)
 			return x.spurned > 0 && o.ID == x.spurns || t.hoglinLedBy(o)

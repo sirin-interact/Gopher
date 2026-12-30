@@ -45,7 +45,6 @@ io.papermc.paper.event.player.PlayerToggleEntityAgeLockEvent
 io.papermc.paper.event.server.AsyncServerDataFixerRemoveBlockEntityEvent
 io.papermc.paper.event.world.StructuresLocateEvent
 org.bukkit.event.block.BellResonateEvent
-org.bukkit.event.entity.EntityBreakDoorEvent
 org.bukkit.event.entity.EntityCreatePortalEvent
 org.bukkit.event.inventory.HopperInventorySearchEvent
 org.bukkit.event.world.AsyncStructureGenerateEvent

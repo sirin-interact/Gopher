@@ -182,17 +182,28 @@ func (s *Entities) begin(p *Player, u using) bool {
 	p.using = u
 	p.SetFlag(s.known.living, usesItem, true)
 	p.SetFlag(s.known.living, otherHand, u.off)
-	s.noise(p.Entity, noise.UseStart)
+	if s.audible(u.st) {
+		s.noise(p.Entity, noise.UseStart)
+	}
 	return true
 }
 
 // StopUsing ends the use of an item without any effect.
 func (s *Entities) StopUsing(p *Player) {
 	if p.using.what != idle {
+		st := p.using.st
 		p.using = using{}
 		p.SetFlag(s.known.living, usesItem|otherHand, false)
-		s.noise(p.Entity, noise.UseFinish)
+		if s.audible(st) {
+			s.noise(p.Entity, noise.UseFinish)
+		}
 	}
+}
+
+// audible reports whether sculk hears that somebody begins or ends to use an item.
+func (s *Entities) audible(st item.Stack) bool {
+	heard, told := s.compoundPart(st, effectsPart).Bool("interact_vibrations")
+	return heard || !told
 }
 
 // Using returns the item that a player uses, for how many ticks, and how many are left. The stack is empty when it uses none.
@@ -580,21 +591,20 @@ func (s *Entities) winds(p *Player, u *using) {
 		s.load(p, u.off, u.st)
 		return
 	}
-	sound := key.Key("")
-	switch {
-	case part >= windStart && u.wound == 0:
-		sound = "minecraft:item.crossbow.loading_start"
-	case part >= windMiddle && u.wound == 1:
-		sound = "minecraft:item.crossbow.loading_middle"
-	default:
-		return
+	if part >= windStart && u.wound == 0 || part >= windMiddle && u.wound == 1 {
+		s.creaks(p.Entity, u.st, u.wound)
+		u.wound++
 	}
-	u.wound++
-	if own, ok := s.env.Spells.Voice(loot.CrossbowStart+loot.Voice(u.wound-1), u.st); ok {
+}
+
+// creaks is the sound of a crossbow that somebody begins to draw, or has half drawn when n is 1.
+func (s *Entities) creaks(e *entity.Entity, st item.Stack, n int) {
+	sound := [...]key.Key{"minecraft:item.crossbow.loading_start", "minecraft:item.crossbow.loading_middle"}[n]
+	if own, ok := s.env.Spells.Voice(loot.CrossbowStart+loot.Voice(n), st); ok {
 		sound = s.data.Reg[sounds].Key(own)
 	}
-	if sound != "" {
-		s.play(p.Entity, sound, 0.5, 1, true)
+	if quiet, _ := e.Meta[s.known.silent].(bool); sound != "" && !quiet {
+		s.sound(s.Level(e), e.Body.Pos, sound, sourcePlayers, 0.5, 1)
 	}
 }
 
@@ -617,11 +627,16 @@ func (s *Entities) load(p *Player, off bool, st item.Stack) {
 		list.Append(s.env.Items.Encode(arrow))
 	}
 	p.Inventory.Set(p.slot(off), s.withPart(p.Inventory.Get(p.slot(off)), loadedPart, list))
+	s.clicks(p.Entity, st)
+}
+
+// clicks is the sound of a crossbow that is loaded.
+func (s *Entities) clicks(e *entity.Entity, st item.Stack) {
 	sound := key.Key("minecraft:item.crossbow.loading_end")
 	if own, ok := s.env.Spells.Voice(loot.CrossbowEnd, st); ok {
 		sound = s.data.Reg[sounds].Key(own)
 	}
-	s.play(p.Entity, sound, 1, 1/(s.rand.Float32()*0.5+1)+0.2, true)
+	s.play(e, sound, 1, 1/(s.rand.Float32()*0.5+1)+0.2, true)
 }
 
 // withPart returns a stack with another component.
@@ -702,28 +717,30 @@ func (s *Entities) throwTrident(p *Player, off bool, st item.Stack) bool {
 
 // --- shields ------------------------------------------------------------------------------------------------------------
 
-// shielded returns how much of a hit a raised shield keeps away, if it stops the hit at all, and wears it off. It also throws
-// those back who hit with their hands.
-func (s *Entities) shielded(e *entity.Entity, src *Source, h *hurt, amount float32) (blocked float32, ok bool) {
+// guards returns how much of a hit a raised shield keeps away, if it stops the hit at all.
+func (s *Entities) guards(e *entity.Entity, src *Source, h *hurt, amount float32) (blocked float32, ok bool) {
 	p, ok := e.Logic.(*Player)
 	if !ok || !p.Blocking() {
 		return 0, false
 	}
-	missile, _ := entityLogic[*Projectile](src.Direct)
-	if missile != nil && missile.Pierce > 0 {
+	if missile, _ := entityLogic[*Projectile](src.Direct); missile != nil && missile.Pierce > 0 {
 		return 0, false
 	}
-	st, slot := p.using.st, p.slot(p.using.off)
-	about := s.compoundPart(st, shieldPart)
+	about := s.compoundPart(p.using.st, shieldPart)
 	if through, ok := about.Get("bypassed_by"); ok {
 		if through == noShield && h.ignoresShields || through != noShield && slices.Contains(s.named(damageTypes, through), src.Type) {
 			return 0, false
 		}
 	}
 	// A hit without damage is stopped like the weakest one, but the statistics do not count it.
-	if blocked = s.kept(about, src.Type, s.aside(e, src), max(amount, float32(tiny))); blocked <= 0 {
-		return 0, false
-	}
+	blocked = s.kept(about, src.Type, s.aside(e, src), max(amount, float32(tiny)))
+	return min(blocked, amount), blocked > 0
+}
+
+// blocks wears off a shield that has stopped a hit, and throws those back who hit with their hands.
+func (s *Entities) blocks(p *Player, src *Source, amount, blocked float32) {
+	e, st, slot := p.Entity, p.using.st, p.slot(p.using.off)
+	about := s.compoundPart(st, shieldPart)
 	if amount > 0 {
 		s.tally(p, st)
 		s.env.Count.Add(e, feat.Custom, "minecraft:damage_blocked_by_shield", tenths(blocked))
@@ -737,7 +754,7 @@ func (s *Entities) shielded(e *entity.Entity, src *Source, h *hurt, amount float
 		s.play(e, name, 1, 0.8+s.rand.Float32()*0.4, true)
 	}
 	by := src.By
-	if by != nil && missile == nil && alive(by) && (src.Direct == nil || src.Direct == by) {
+	if missile, _ := entityLogic[*Projectile](src.Direct); by != nil && missile == nil && alive(by) && (src.Direct == nil || src.Direct == by) {
 		if l := LivingOf(by); l != nil {
 			s.Knock(by, l, e, ShovedByShield, 0.5, e.Body.Pos.X-by.Body.Pos.X, e.Body.Pos.Z-by.Body.Pos.Z)
 			seconds := decimal(s.compoundPart(held(by), weaponPart), "disable_blocking_for_seconds", 0) * decimal(about, "disable_cooldown_scale", 1)
@@ -751,7 +768,6 @@ func (s *Entities) shielded(e *entity.Entity, src *Source, h *hurt, amount float
 			}
 		}
 	}
-	return min(blocked, amount), true
 }
 
 // kept returns how much of a hit a shield keeps away that comes from some degrees beside the look of its owner.
@@ -806,7 +822,8 @@ func (s *Entities) savedByTotem(e *entity.Entity, l *Living, h *hurt) bool {
 		return false
 	}
 	hand, _ := s.totemOf(e, l)
-	if !s.env.Listener.Reviving(e, hand) || !l.Dead() || s.roomOf(e) == nil {
+	saves := s.env.Listener.Reviving(e, hand)
+	if e = s.followed(e); !saves || !l.Dead() || s.roomOf(e) == nil {
 		return !l.Dead()
 	}
 	hand, st := s.totemOf(e, l) // the listener may have taken it

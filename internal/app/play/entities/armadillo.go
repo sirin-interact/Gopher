@@ -5,7 +5,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
-	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
@@ -155,11 +155,8 @@ func (t *thought) armadilloMay() bool {
 
 // armadilloOpens reports whether something makes one unroll at once.
 func (t *thought) armadilloOpens() bool {
-	k := &t.w.s.known
-	below := blockAt(geom.Vec3{X: t.b.Pos.X, Y: t.b.Pos.Y - sole, Z: t.b.Pos.Z})
-	state, _ := t.w.room.Blocks.Get(below)
-	return t.w.room.leads[t.e.ID] != nil || t.m.fluids.Water > 0 || t.m.fluids.Lava > 0 || t.m.Fire > 0 || t.frost() > 0 || t.m.Effect(k.poison) > 0 ||
-		t.w.s.touches[t.w.s.data.States[state].Block].kind == hot
+	return t.w.room.leads[t.e.ID] != nil || t.m.fluids.Water > 0 || t.m.fluids.Lava > 0 || t.m.Fire > 0 || t.frost() > 0 || t.m.Effect(t.w.s.known.poison) > 0 ||
+		t.farmStandsOn() == hot
 }
 
 // armadilloThreat reports whether somebody close by scares an armadillo.
@@ -188,24 +185,23 @@ func armadilloTurns(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	x := m.Nature.(*Armadillo)
 	x.Shut = x.rolled()
 	x.show(s, e)
-	sound := "unroll_finish"
 	switch armadilloState(d.n) {
+	case armadilloIdle:
+		s.call(e, "unroll_finish")
 	case armadilloRolling:
-		sound, m.Love = "roll", 0
+		m.Love = 0
+		s.call(e, "roll")
 		s.noise(e, noise.Action)
 	case armadilloScared:
-		sound = "land"
+		s.play(e, "minecraft:entity.armadillo.land", 1, 1, true)
 	case armadilloUnrolling:
-		sound = "unroll_start"
+		s.play(e, "minecraft:entity.armadillo.unroll_start", 1, 1, true)
 		s.noise(e, noise.Action)
 	}
-	s.call(e, sound)
 }
 
-func armadilloLooksOut(s *Entities, e *entity.Entity, _ *Mob, _ *deed) {
-	s.emit(e, "ARMADILLO_PEEK")
-	s.call(e, "peek")
-}
+// armadilloLooksOut shows a peek, whose sound the clients make.
+func armadilloLooksOut(s *Entities, e *entity.Entity, _ *Mob, _ *deed) { s.emit(e, "ARMADILLO_PEEK") }
 
 func armadilloDrops(s *Entities, e *entity.Entity, _ *Mob, _ *deed) {
 	s.call(e, "scute_drop")
@@ -215,7 +211,7 @@ func armadilloDrops(s *Entities, e *entity.Entity, _ *Mob, _ *deed) {
 }
 
 func armadilloWards(s *Entities, _ *entity.Entity, m *Mob, h *Hit) bool {
-	if m.Nature.(*Armadillo).rolled() && !s.hurtOf(h.Type).ignoresInvulnerable {
+	if m.Nature.(*Armadillo).rolled() {
 		h.Amount = max((h.Amount-1)/2, 0)
 	}
 	return false
@@ -226,15 +222,23 @@ func armadilloBrushed(s *Entities, c *click) (done, swings bool) {
 	if c.m.Nature.(*Armadillo).rolled() && c.m.kind.eats(c.st) {
 		return true, false
 	}
-	if !s.isItem(c.st, "minecraft:brush") || c.m.Baby() {
+	if !s.isItem(c.st, "minecraft:brush") || !s.armadilloGives(c.e, c.m, c.st) {
 		return false, false
-	}
-	s.play(c.e, "minecraft:entity.armadillo.brush", 0.9, 1, true)
-	for _, st := range s.roll(c.e, "minecraft:brush/armadillo", Occasion{Tool: c.st}) {
-		s.shed(c.e, s.Level(c.e), c.e.Body.Pos, s.hopping(), st)
 	}
 	s.blunt(c.p, c.slot, c.st, armadilloBrush)
 	return true, true
+}
+
+// armadilloGives brushes a scute off a grown one.
+func (s *Entities) armadilloGives(e *entity.Entity, m *Mob, brush item.Stack) bool {
+	if m.Baby() || m.Dead() {
+		return false
+	}
+	s.play(e, "minecraft:entity.armadillo.brush", 1, 1, true)
+	for _, st := range s.roll(e, "minecraft:brush/armadillo", Occasion{Tool: brush}) {
+		s.shed(e, s.Level(e), e.Body.Pos, s.hopping(), st)
+	}
+	return true
 }
 
 func armadilloSound(m *Mob, sound string) (name key.Key, volume, pitch float32) {

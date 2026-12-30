@@ -30,6 +30,7 @@ What is not in this line works, with one exception. Settings that only tune the 
 |---|---|
 | Threads (`chunk-system.*`, `misc.netty-threads`, `misc.chat-threads.*`) | The number of threads follows the processor. |
 | `chunk-loading-advanced.player-max-concurrent-chunk-loads`, `player-max-concurrent-chunk-generates` | No limit. The rates in `chunk-loading-basic` work. |
+| `players.auto-save.max-per-tick` | No limit. Players are saved in different ticks, and the files are written while the ticks go on. `players.auto-save.rate` works. |
 | `max-tick-time` in `server.properties` | `watchdog.timeout-seconds` ends a server that hangs (`settings.timeout-time` in `spigot.yml`). |
 | `environment.optimize-explosions` | There is only one implementation. |
 | `spam-limiter.incoming-packet-threshold` | Quick clicks are never ignored. `packet-limiter` limits them. |
@@ -42,6 +43,9 @@ Other differences:
 - `misc.catchup-ticks`: `default` stands for 1, so time that is lost in a slow tick is not made up for.
 - `-Xmx` is the memory of the plugins, see [memory](getting-started.md#memory).
 - `update-checker.enabled` decides whether Gopher looks for its own new releases, see [updates](files.md#updates).
+- `enable-jmx-monitoring` in `server.properties` does nothing, because the server does not run in Java. `/mspt` and `/gopher report` show how long ticks take.
+- `text-filtering-config` and `text-filtering-version` in `server.properties` do nothing. They belong to the chat filter of Realms.
+- `allowed-connection-ids`, `enable-legacy-status` and `status-contact-details` in `server.properties` work since Minecraft 26.4, as in the game. With `allowed-connection-ids=front`, players enter `front@play.example.com` as the address. For everybody else the server seems to be offline, also for clients before 26.4.
 - `/reload` does not load plugins again. It would leave parts of the old ones behind, so restart the server. `/minecraft:reload` reads datapacks and settings.
 
 ## Start options

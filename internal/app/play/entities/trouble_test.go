@@ -270,6 +270,7 @@ func TestBrokenArrows(t *testing.T) {
 // TestSearchesTakeTurns has a horde look for ways to somebody they cannot reach.
 func TestSearchesTakeTurns(t *testing.T) {
 	b := newMeadow(t, nil)
+	b.rules.off["minecraft:spawn_mobs"] = true // or they call more and more others
 	b.blocks.Fill(8, 64, 8, 8, 73, 8, "stone")
 	p, _ := b.join("Anna", 8.5, 74, 8.5)
 	b.horde(320, geom.Vec3{X: 8, Y: 64, Z: 8})
@@ -289,8 +290,8 @@ func TestSearchesTakeTurns(t *testing.T) {
 		if f := b.workers[0].paths; f != nil && f.Looked > chunks*chunkPlaces*3/2 {
 			t.Fatalf("%d places in one tick for %d chunks", f.Looked, chunks)
 		}
-		for _, had := range looked {
-			if !had {
+		for id, had := range looked {
+			if !had && b.level.Ents.ByID(id) != nil { // the crowd kills some
 				return false
 			}
 		}
@@ -521,7 +522,7 @@ func (b *lab) loseNothing() {
 		cube, airs := info.Class == "Slime" || own != nil && own.cube != nil, own != nil && own.airs != nil
 		again := b.Save(e)
 		for k, want := range c.All() {
-			if (moves || info.Is("BlockAttachedEntity")) && slices.Contains([]string{"Pos", "Motion", "Rotation", "fall_distance"}, k) || k == "attributes" && cube || k == "Air" && airs || k == "Age" && b.locks[i] == entity.NoSlot {
+			if (moves || info.Is("BlockAttachedEntity")) && slices.Contains([]string{"Pos", "Motion", "Rotation", "fall_distance"}, k) || k == "attributes" && cube || k == "Air" && airs || k == "Age" && (b.locks[i] == entity.NoSlot || info.Class == "CamelHusk") {
 				continue
 			}
 			if got, ok := again.Get(k); !ok || !nbt.Equal(got, want) {

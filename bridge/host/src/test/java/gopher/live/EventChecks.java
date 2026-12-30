@@ -20,7 +20,9 @@ import com.destroystokyo.paper.profile.ProfileProperty;
 import gopher.boot.HostContext;
 import gopher.gen.Events;
 import gopher.gen.In;
+import gopher.gen.Loc;
 import gopher.gen.Out;
+import gopher.gen.Pos;
 import gopher.live.core.EventSamples;
 import gopher.live.core.MemoryCore;
 import gopher.live.event.EventBridge;
@@ -75,6 +77,8 @@ import org.bukkit.event.EventPriority;
 import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.BlockPlaceEvent;
+import org.bukkit.event.entity.EntityBreakDoorEvent;
+import org.bukkit.event.entity.EntityChangeBlockEvent;
 import org.bukkit.event.entity.EntityDeathEvent;
 import org.bukkit.event.inventory.InventoryOpenEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
@@ -285,6 +289,35 @@ final class EventChecks {
         }
         core.sendEverything(false);
         same(Set.of(), ignored);
+    }
+
+    /** Plugins that guard doors listen to an event of their own for that. */
+    public static void brokenDoorsAreHeard() {
+        Pos at = new Pos(4, 100, 4);
+        Block block = Bukkit.getWorlds().getFirst().getBlockAt(at.x(), at.y(), at.z());
+        List<String> heard = new ArrayList<>();
+        listening(event -> {
+            if (event instanceof EntityChangeBlockEvent change) {
+                heard.add(change.getEntityType() + " " + change.getBlock().getType() + " to " + change.getTo() + ": " + (event instanceof EntityBreakDoorEvent));
+            }
+        }, () -> {
+            for (Material was : List.of(Material.OAK_DOOR, Material.STONE)) {
+                for (Material to : List.of(Material.AIR, Material.DIRT)) {
+                    for (String who : List.of("zombie", "wither")) {
+                        block.setType(was);
+                        core.fire(Events.EntityChangeBlock.NUMBER, out -> {
+                            out.i32(core.spawn(who, new Loc(0, 4, 101, 4, 0, 0)));
+                            out.i32(0);
+                            out.pos(at);
+                            out.i32(MemoryCore.state(to));
+                        });
+                    }
+                }
+            }
+        });
+        block.setType(Material.STONE);
+        same(List.of("ZOMBIE OAK_DOOR to AIR: true", "WITHER OAK_DOOR to AIR: false", "ZOMBIE OAK_DOOR to DIRT: false", "WITHER OAK_DOOR to DIRT: false",
+                "ZOMBIE STONE to AIR: false", "WITHER STONE to AIR: false", "ZOMBIE STONE to DIRT: false", "WITHER STONE to DIRT: false"), heard);
     }
 
     public static void handlersChangeWhatHappens() {

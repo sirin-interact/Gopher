@@ -201,8 +201,9 @@ public final class Peer implements Calls {
     }
 
     @Override
-    public void entityGone(int id, Why why, EntityInfo last) {
-        notes.append("gone ").append(id).append(' ').append(why).append(' ').append(last.at().x()).append(';');
+    public void entityGone(int id, Why why, EntityInfo last, double health, double maxHealth) {
+        notes.append("gone ").append(id).append(' ').append(why).append(' ').append(last.at().x()).append(' ')
+                .append(health).append(' ').append(maxHealth).append(';');
     }
 
     @Override

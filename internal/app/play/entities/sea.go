@@ -26,12 +26,13 @@ func sea() batch {
 }
 
 const (
-	seaTop         = 63 // heights between which most of them appear
-	seaBottom      = 50
-	seaTurn        = 10 // degrees that a body turns in a tick
-	seaHop         = 0.4
-	seaStrokeEvery = 1.5  // blocks between two sounds of swimming
-	seaStrokeLoud  = 0.35 // for each block per tick
+	seaTop    = 63 // heights between which most of them appear
+	seaBottom = 50
+	seaTurn   = 10 // degrees that a body turns in a tick
+
+	seaStrokeEvery = 1 / 0.6 // blocks along the ground between two sounds of swimming
+	seaStrokeLoud  = 0.35    // volume with one block per tick up or down
+	seaSplashLoud  = 0.2
 )
 
 // seaBetween lets beings appear between two heights, with water below and plain water above.
@@ -71,36 +72,49 @@ func (t *thought) seaTurns(way geom.Vec3, most float32) {
 }
 
 // seaFlops lets a being hop around that lies on land.
-func (t *thought) seaFlops(side float64) {
+func (t *thought) seaFlops(side, up float64) bool {
 	if t.m.fluids.Water > 0 || !t.b.OnGround || t.e.Vehicle != 0 {
-		return
+		return false
 	}
 	d := &t.m.mind.dice
-	t.b.Vel = plus(t.b.Vel, geom.Vec3{X: (2*d.share() - 1) * side, Y: seaHop, Z: (2*d.share() - 1) * side})
-	t.plan(deed{do: seaCalls, name: "flop"})
+	t.b.Vel = plus(t.b.Vel, geom.Vec3{X: (2*d.share() - 1) * side, Y: up, Z: (2*d.share() - 1) * side})
+	return true
 }
 
 func seaCalls(s *Entities, e *entity.Entity, _ *Mob, d *deed) { s.call(e, string(d.name)) }
 
-// seaStrokes is how far somebody has swum since it was heard last. Natures embed it.
-type seaStrokes float64
+const seaSplash key.Key = "minecraft:entity.generic.splash"
 
-func (x *seaStrokes) swims(t *thought, name key.Key) {
-	v := t.b.Vel
+// seaPlays makes a sound that is always the same.
+func seaPlays(s *Entities, e *entity.Entity, _ *Mob, d *deed) { s.play(e, d.name, 1, 1, true) }
+
+// seaStrokes makes the sounds of those that swim and fall into the water. Natures embed it.
+type seaStrokes struct {
+	went float64 // blocks since it was heard last
+	dry  bool    // it was out of the water
+}
+
+func (x *seaStrokes) swims(t *thought, stroke, splash key.Key) {
 	if t.m.fluids.Water <= 0 {
-		*x = 0
+		x.went, x.dry = 0, true
 		return
 	}
-	speed := math.Sqrt(v.X*v.X + v.Y*v.Y + v.Z*v.Z)
-	if *x += seaStrokes(speed); *x < seaStrokeEvery {
+	v := t.b.Vel
+	way := math.Hypot(v.X, v.Z)
+	force := math.Sqrt(0.2*way*way + v.Y*v.Y)
+	if x.went += way; x.dry {
+		x.dry = false
+		t.plan(deed{do: seaStirs, name: splash, n: float32(force * seaSplashLoud)})
+	}
+	if x.went < seaStrokeEvery {
 		return
 	}
-	*x = 0
+	x.went = math.Mod(x.went, seaStrokeEvery)
 	if _, far := t.nearest(); far < soundReach*soundReach {
-		t.plan(deed{do: seaSwims, name: name, n: float32(speed)})
+		t.plan(deed{do: seaStirs, name: stroke, n: float32(force * seaStrokeLoud)})
 	}
 }
 
-func seaSwims(s *Entities, e *entity.Entity, _ *Mob, d *deed) {
-	s.play(e, d.name, min(d.n*seaStrokeLoud, 1), 0.6+s.rand.Float32()*0.8, true)
+func seaStirs(s *Entities, e *entity.Entity, _ *Mob, d *deed) {
+	s.play(e, d.name, min(d.n, 1), 1+(s.rand.Float32()-s.rand.Float32())*0.4, true)
 }

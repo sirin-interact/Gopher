@@ -49,7 +49,7 @@ func (t *thought) gathers(what func(t *thought, st item.Stack) bool) {
 	}
 	t.w.room.ents.Around(entity.Grow(t.b.Box(), itemReach, 0, itemReach), func(o *entity.Entity) bool {
 		it, ok := o.Logic.(*Item)
-		if !ok || !it.forBeings() || !what(t, it.Stack) {
+		if !ok || !it.forMobs(o) || !what(t, it.Stack) {
 			return true
 		}
 		t.plan(deed{do: gathersOne, other: o.ID})
@@ -71,7 +71,7 @@ func gathersOne(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 // grab takes up to count items off the ground. It returns none when somebody objects or was faster.
 func (s *Entities) grab(e *entity.Entity, m *Mob, o *entity.Entity, it *Item, count int32) item.Stack {
 	r, st := s.roomOf(e), it.Stack
-	if !s.rule(r.Level, "minecraft:mob_griefing") || !it.forBeings() || m.Still {
+	if !s.rule(r.Level, "minecraft:mob_griefing") || !it.forMobs(o) || m.Still {
 		return item.Stack{}
 	}
 	count = min(count, st.Count)

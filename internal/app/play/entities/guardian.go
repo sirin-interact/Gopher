@@ -13,17 +13,19 @@ import (
 )
 
 const (
-	guardianReach   = 15.0 // blocks of the beam, for both
-	guardianClose   = 3.0  // blocks at which it backs off
-	guardianAims    = 10   // ticks before the beam shows
-	guardianCharge  = 80   // ticks until it hurts
-	guardianPause   = 60   // ticks after that
-	guardianHunts   = 10   // one of so many checks finds prey
-	guardianStarts  = 80   // one of so many checks starts a swim
-	guardianSide    = 4    // blocks around in which it looks for a place
+	guardianClose   = 3.0 // blocks at which it backs off
+	guardianAims    = 10  // ticks before the beam shows
+	guardianCharge  = 80  // ticks until it hurts
+	guardianPause   = 60  // ticks after that
+	guardianHunts   = 10  // one of so many checks finds prey
+	guardianStarts  = 80  // one of so many checks starts a swim
+	guardianOpenSea = 20  // one of so many appears where the sky is above the sea
+	guardianSide    = 4   // blocks around in which it looks for a place
 	guardianCruise  = 0.3
-	guardianFlop    = 0.2
+	guardianHop     = 0.5   // blocks per tick, up
+	guardianFlop    = 0.4   // and to each side
 	guardianWeight  = 0.005 // blocks per tick by which it gets faster when it sinks
+	guardianDrifts  = 0.9   // share of its speed that is left after a tick in which it goes nowhere
 	guardianMagic   = 2     // damage before the difficulty
 	guardianSpite   = 2     // more magic in hard worlds
 	guardianThorns  = 2
@@ -59,7 +61,7 @@ func (x *Guardian) show(s *Entities, e *entity.Entity) {
 func guardian(prey *[]registry.ID) *species {
 	k := guardianLike("guardian", guardianCharge, guardianStarts, guardianMagic, prey)
 	k.goals = append([]goal{guardianBacksOff(3)}, k.goals...)
-	k.act = guardianActs
+	k.act, k.spawns = guardianActs, guardianAppears
 	return k
 }
 
@@ -81,9 +83,9 @@ func guardianLike(voice string, charge, starts int32, magic float32, prey *[]reg
 		goals: []goal{guardianBeams(4, charge, magic), guardianRoams(7, starts), watches(8, 8), glances(9)},
 		costs: path.Wet, voice: voice, loud: 1, calls: 160, worth: guardianWorth, prowls: true, gills: true, nature: func() nature { return &Guardian{} },
 		hooks: hooks{
-			roams: swims, cruise: guardianCruise, moves: guardianSinks, wounded: guardianStings, spares: guardianSpares, lurks: true,
+			roams: swims, cruise: guardianCruise, moves: guardianSinks, wounded: guardianStings, spares: guardianSpares,
 			sound: func(m *Mob, sound string) (key.Key, float32, float32) {
-				if sound != "flop" && m.fluids.Water <= 0 {
+				if m.fluids.Water <= 0 {
 					sound += "_land"
 				}
 				return key.Key("minecraft:entity." + voice + "." + sound), 1, 1
@@ -92,10 +94,29 @@ func guardianLike(voice string, charge, starts int32, magic float32, prey *[]reg
 	}
 }
 
-// guardianSinks lets a guardian that goes nowhere sink. It is a moves hook.
+// guardianAppears lets guardians appear in water that something covers, and only now and then in the open sea.
+func guardianAppears(w *worker, d dice, at geom.BlockPos) bool {
+	return w.wet(beside(at, geom.Down)) && (at.Y >= seaTop || d.below(guardianOpenSea) == 0 || !w.seaOpen(at))
+}
+
+// seaOpen reports whether nothing but water and what light passes is above a place in the sea.
+func (w *worker) seaOpen(at geom.BlockPos) bool {
+	for ; at.Y < seaTop; at.Y++ {
+		state, _ := w.room.Blocks.Get(at)
+		if x := &w.s.data.States[state]; x.Dampening > 0 && w.s.data.Fluids[x.Fluid].Amount == 0 {
+			return false
+		}
+	}
+	return w.room.Open(at)
+}
+
+// guardianSinks lets a guardian that goes nowhere sink and drift with the current. It is a moves hook.
 func guardianSinks(t *thought, g gait) bool {
 	if t.free() && g.pace <= 0 {
-		t.b.Vel.Y -= guardianWeight
+		var pull geom.Vec3
+		t.m.fluids.Push(&pull, t.w.room.fastLava, false)
+		v := t.b.Vel // float leaves only the share glideKeeps of it
+		t.b.Vel = geom.Vec3{X: (v.X*guardianDrifts + pull.X) / glideKeeps, Y: v.Y + pull.Y - guardianWeight, Z: (v.Z*guardianDrifts + pull.Z) / glideKeeps}
 	}
 	return seaMoves(seaTurn)(t, g)
 }
@@ -112,7 +133,10 @@ func guardianSpares(t *thought, o *entity.Entity) bool {
 
 func guardianActs(t *thought) {
 	x := t.m.Nature.(*Guardian)
-	t.seaFlops(guardianFlop)
+	if t.seaFlops(guardianFlop, guardianHop) {
+		t.b.Rot = turned(geom.Rot{Yaw: float32(360 * t.m.mind.dice.share())})
+		t.b.HeadYaw = t.b.Rot.Yaw
+	}
 	if x.pause > 0 {
 		x.pause--
 	}
@@ -131,11 +155,11 @@ func guardianMoves(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	x.show(s, e)
 }
 
-// guardianBeams lets a guardian aim at its prey until its beam hurts. That takes some ticks, and nobody may come in between.
+// guardianBeams lets a guardian aim at its prey, as far away as it hunts, until its beam hurts. Nobody may come in between.
 func guardianBeams(rank int8, charge int32, magic float32) goal {
 	able := func(t *thought) bool {
-		o := t.prey()
-		return o != nil && t.m.Nature.(*Guardian).pause <= 0 && between(o.Body.Pos, t.b.Pos) <= guardianReach*guardianReach && t.sees(o)
+		o, reach := t.prey(), t.sight()
+		return o != nil && t.m.Nature.(*Guardian).pause <= 0 && between(o.Body.Pos, t.b.Pos) <= reach*reach && t.sees(o)
 	}
 	return goal{rank: rank, uses: walks | looks, each: true, begin: func(t *thought) bool {
 		if !able(t) {
@@ -234,11 +258,14 @@ func guardianPricks(s *Entities, e *entity.Entity, _ *Mob, d *deed) {
 	}
 }
 
-// elderCursesAll makes all players around tired who are not tired already.
+// elderCursesAll makes all players around tired who are not tired already, and in no team with the elder guardian.
 func elderCursesAll(s *Entities, e *entity.Entity, _ *Mob, _ *deed) {
-	r := s.roomOf(e)
+	r, team := s.roomOf(e), s.team(e)
 	for _, p := range slices.Clone(r.players) {
 		if !s.in(r, p.Entity) || !s.in(r, e) || p.Dead() || p.Mode != Survival && p.Mode != Adventure || between(p.Body.Pos, e.Body.Pos) > elderReach*elderReach {
+			continue
+		}
+		if team != "" && team == s.team(p.Entity) {
 			continue
 		}
 		if x, ok := p.effect(s.known.fatigue); ok && x.Level >= elderLevel && !lasts(elderCurseSpare, x.Ticks) {

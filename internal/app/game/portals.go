@@ -23,6 +23,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
@@ -100,6 +101,9 @@ func (o others) InPortal(e *entity.Entity, at blocks.Place) {
 		if x.rests = g.thisTick() + coolThings; isPlayer {
 			x.rests = g.thisTick() + coolPlayers
 		}
+		return
+	}
+	if g.blocks.GatewayRests(at.Level, at.Pos) {
 		return
 	}
 	nether := g.data.BlockOf(at.State).Class == "NetherPortalBlock"
@@ -521,6 +525,19 @@ func (g *Game) arrive(e *entity.Entity, to entities.Place, cause string, x *pass
 	}
 }
 
+// leak lets somebody out of a portal who does not go back at once.
+func (g *Game) leak(l *tick.Level, kind registry.ID, at geom.Vec3) bool {
+	e := g.entities.Spawn(l, kind, at, blocks.ByPortal)
+	if e == nil {
+		return false
+	}
+	if g.portals.by == nil {
+		g.portals.by = map[entity.ID]*passage{}
+	}
+	g.arrived(e, l, &passage{})
+	return true
+}
+
 // arrived keeps something that has just come out of a portal from going back at once.
 func (g *Game) arrived(now *entity.Entity, l *tick.Level, x *passage) {
 	*x = passage{rests: g.thisTick() + coolThings}
@@ -601,7 +618,7 @@ func (g *Game) throughGateway(e *entity.Entity, at blocks.Place, stay func()) {
 	}
 	g.follow(e, at.Level, middle, entities.ThroughGateway, stay, func(e *entity.Entity) entities.Place {
 		if exact, _ := saved.Bool("ExactTeleport"); !exact {
-			middle = tallestAround(g.data, at.Level, geom.BlockPos{X: middle.X, Y: middle.Y + 2, Z: middle.Z}, gatewayReach, false)
+			middle = tallestAround(g.data, at.Level, geom.BlockPos{X: middle.X, Y: middle.Y + 2, Z: middle.Z}, gatewayReach, true)
 			middle.Y++
 		}
 		if g.entities.Carried(e) {

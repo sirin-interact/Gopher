@@ -41,10 +41,22 @@ func (s *Entities) Dispense(kind string, d Dispenser) (left item.Stack, ok bool)
 		return used, s.dispenseArmor(d, front)
 	case "equip_chest":
 		return used, s.dispenseChest(d, front)
+	case "equip_sulfur_cube":
+		return used, s.dispenseSulfur(d, front)
+	case "ignite":
+		left, _ = s.wornDown(d.Item, 1)
+		return left, s.dispenseFire(d, front)
 	case "shear":
 		for _, e := range s.beingsIn(d.Level, front) {
 			if s.Shear(e, &Shears{At: d.At, Tool: d.Item}) {
 				left, _ = s.wornDown(d.Item, 1)
+				return left, true
+			}
+		}
+	case "brush_armadillo":
+		for _, e := range s.beingsIn(d.Level, front) {
+			if m, ok := e.Logic.(*Mob); ok && s.Types.Info(e.Type).Is("Armadillo") && s.armadilloGives(e, m, d.Item) {
+				left, _ = s.wornDown(d.Item, armadilloBrush)
 				return left, true
 			}
 		}

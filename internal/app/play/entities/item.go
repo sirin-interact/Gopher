@@ -34,7 +34,6 @@ type Item struct {
 	Delay   int32       // ticks until it can be picked up, or NeverPicked; SetDelay changes it
 	Owner   entity.UUID // the only one who may pick it up, zero for everybody
 	Thrower entity.UUID
-	guarded bool // only players may pick it up
 
 	drift
 	life  int32 // ticks after which it vanishes, by the settings
@@ -131,9 +130,6 @@ func (s *Entities) release(e *entity.Entity, l *tick.Level, st item.Stack) bool 
 	return true
 }
 
-// forBeings reports whether beings that are no players may take an item now.
-func (it *Item) forBeings() bool { return it.Delay == 0 && it.Stack.Count > 0 && !it.guarded }
-
 // SetDelay changes after how many ticks the item can be picked up, also while a move of it is on the way.
 func (it *Item) SetDelay(ticks int32) { it.Delay, it.next.delay = ticks, ticks }
 
@@ -142,6 +138,19 @@ func (it *Item) SetAge(ticks int32) {
 	if it.age != ageless {
 		it.age, it.next.age = ticks, ticks
 	}
+}
+
+const savedForMobs = "Paper.CanMobPickup"
+
+// forMobs reports whether a mob may pick a thing up now, which plugins can forbid.
+func (it *Item) forMobs(e *entity.Entity) bool {
+	return it.Delay == 0 && it.Stack.Count > 0 && !guarded(e)
+}
+
+// guarded reports whether only players may pick a thing up.
+func guarded(e *entity.Entity) bool {
+	may, said := e.Extra.Bool(savedForMobs)
+	return said && !may
 }
 
 func (it *Item) bind(s *Entities, l *tick.Level, id entity.ID) {
@@ -243,7 +252,8 @@ func (w *worker) step(e *entity.Entity, n *itemMotion, gravity float64) (f felt,
 	b, friction := &e.Next, itemDrag
 	speed := b.Vel
 	var c entity.Contact
-	stuck := w.space.Stuck(entity.Grow(b.Box(), -boxMargin, -boxMargin, -boxMargin), entity.Stance{})
+	inner := entity.Grow(b.Box(), -boxMargin, -boxMargin, -boxMargin)
+	stuck := w.room.ends.Reaches(inner) || w.space.Stuck(inner, entity.Stance{})
 	if stuck {
 		w.escape(e, b)
 		b.Pos = plus(b.Pos, b.Vel)
@@ -293,7 +303,7 @@ func (w *worker) partner(e *entity.Entity, it *Item) bool {
 	found, compared := false, 0
 	w.room.ents.Around(w.room.mergeBox(&e.Body), func(o *entity.Entity) bool {
 		if other, ok := o.Logic.(*Item); ok && o != e && other.Stack.Item == it.Stack.Item && other.mergeable(w.s) {
-			found = w.s.together(it, other) && !w.room.walled(w.space, e, o)
+			found = w.s.together(e, o) && !w.room.walled(w.space, e, o)
 			compared++
 		}
 		return !found && compared < mostCompared
@@ -302,8 +312,9 @@ func (w *worker) partner(e *entity.Entity, it *Item) bool {
 }
 
 // together reports whether two items fit into one stack.
-func (s *Entities) together(a, b *Item) bool {
-	return a.Stack.Item == b.Stack.Item && a.Owner == b.Owner && a.guarded == b.guarded && a.mergeable(s) && b.mergeable(s) &&
+func (s *Entities) together(e, o *entity.Entity) bool {
+	a, b := e.Logic.(*Item), o.Logic.(*Item)
+	return a.Stack.Item == b.Stack.Item && a.Owner == b.Owner && guarded(e) == guarded(o) && a.mergeable(s) && b.mergeable(s) &&
 		a.Stack.Count+b.Stack.Count <= min(s.env.Items.StackSize(a.Stack), mostPerThing) && item.Same(a.Stack, b.Stack)
 }
 
@@ -322,8 +333,11 @@ func (s *Entities) mergeItem(l *tick.Level, id entity.ID) {
 		return true
 	})
 	for _, o := range near {
+		if !alive(e) {
+			return
+		}
 		other := o.Logic.(*Item)
-		if !alive(o) || !s.together(it, other) {
+		if !alive(o) || !s.together(e, o) {
 			continue
 		}
 		to, from := e, o
@@ -336,7 +350,7 @@ func (s *Entities) mergeItem(l *tick.Level, id entity.ID) {
 		if !alive(e) {
 			return
 		}
-		if !alive(o) || !s.together(it, other) {
+		if !alive(o) || !s.together(e, o) {
 			continue
 		}
 		s.join(to, from)

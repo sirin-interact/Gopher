@@ -88,6 +88,8 @@ type Tunnel interface {
 	// Playing comes after the login. Frames that somebody else wants to send go to inject. pour writes everything that is queued
 	// and calls then before anything else.
 	Playing(player [16]byte, inject func(frame []byte), pour func(then func()))
+	// Retire takes the connection away from the others once they have seen everything so far. It waits for that, but not for long.
+	Retire()
 }
 
 // socket is what a connection needs of a Socket.

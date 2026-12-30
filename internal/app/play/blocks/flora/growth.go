@@ -19,6 +19,7 @@ type growth struct {
 	rand    *rand.Rand
 	planned map[geom.BlockPos]registry.State
 	changes []blocks.Change
+	rooted  bool // the soil below the trunk has changed
 }
 
 const tallest = 48
@@ -113,7 +114,7 @@ func (g *growth) hasRoom(height int32) bool {
 	return true
 }
 
-// roots turns the grass below the trunk into soil.
+// roots turns the grass below the trunk into soil. Most other soil stays.
 func (g *growth) roots() {
 	foot := g.foot
 	if foot == block.Air {
@@ -122,8 +123,9 @@ func (g *growth) roots() {
 	for x := range g.width() {
 		for z := range g.width() {
 			p := block.Add(g.at, x, -1, z)
-			if s, _ := g.get(p); foot != block.Air && g.table.Block(s) != g.table.Block(foot) {
+			if s, _ := g.get(p); foot != block.Air && g.table.Block(s) != g.table.Block(foot) && (g.forced || !g.table.In(s, g.stays)) {
 				g.put(p, foot)
+				g.rooted = true
 			}
 		}
 	}

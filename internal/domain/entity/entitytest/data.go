@@ -325,17 +325,18 @@ func addAttributes(d *registry.Data) {
 		{"block_interaction_range", 4.5, 0, 64}, {"entity_interaction_range", 3, 0, 64}, {"fall_damage_multiplier", 1, 0, 100}, {"follow_range", 32, 0, 2048},
 		{"gravity", 0.08, -1, 1}, {"jump_strength", float64(float32(0.42)), 0, 32}, {"knockback_resistance", 0, -2, 1}, {"max_absorption", 0, 0, 2048},
 		{"max_health", 20, 1, 1024}, {"movement_speed", 0.7, 0, 1024}, {"oxygen_bonus", 0, 0, 1024}, {"safe_fall_distance", 3, -1024, 1024},
-		{"step_height", 0.6, 0, 10}, {"tempt_range", 10, 0, 2048},
+		{"spawn_reinforcements", 0, 0, 1}, {"step_height", 0.6, 0, 10}, {"tempt_range", 10, 0, 2048},
 	} {
 		names = append(names, a.name)
-		d.Attributes = append(d.Attributes, registry.Attribute{Default: a.fallback, Min: a.low, Max: a.high, Synced: a.name != "attack_damage" && a.name != "knockback_resistance"})
+		hidden := a.name == "attack_damage" || a.name == "knockback_resistance" || a.name == "spawn_reinforcements"
+		d.Attributes = append(d.Attributes, registry.Attribute{Default: a.fallback, Min: a.low, Max: a.high, Synced: !hidden})
 	}
 	register(d, "attribute", names...)
 }
 
 func addDamage(d *registry.Data) {
 	names := []string{"cactus", "drown", "fall", "generic_kill", "in_fire", "in_wall", "lava", "mob_attack", "on_fire", "out_of_world", "player_attack", "starve", "stalagmite", "sweet_berry_bush", "hot_floor", "campfire",
-		"cramming", "arrow", "mob_projectile", "thrown", "explosion", "ender_pearl", "magic", "indirect_magic", "wither", "player_explosion"}
+		"cramming", "arrow", "mob_projectile", "thrown", "explosion", "ender_pearl", "magic", "indirect_magic", "wither", "player_explosion", "generic"}
 	register(d, "damage_type", names...)
 	r := d.Reg["minecraft:damage_type"]
 	for _, name := range names {
@@ -354,7 +355,7 @@ func addDamage(d *registry.Data) {
 	tag(d, kind, "is_fire", "in_fire", "on_fire", "lava", "hot_floor", "campfire")
 	tag(d, kind, "is_fall", "fall", "stalagmite")
 	tag(d, kind, "is_drowning", "drown")
-	tag(d, kind, "bypasses_armor", "on_fire", "in_wall", "drown", "starve", "fall", "out_of_world", "generic_kill", "stalagmite", "magic", "indirect_magic", "wither")
+	tag(d, kind, "bypasses_armor", "on_fire", "in_wall", "drown", "starve", "fall", "out_of_world", "generic_kill", "stalagmite", "magic", "indirect_magic", "wither", "generic")
 	tag(d, kind, "bypasses_resistance", "out_of_world", "generic_kill")
 	tag(d, kind, "bypasses_effects", "starve")
 	tag(d, kind, "bypasses_invulnerability", "out_of_world", "generic_kill")
@@ -468,6 +469,7 @@ var (
 		{"item_frame", "ItemFrame HangingEntity BlockAttachedEntity", 0.5, 0, frameFields}, {"glow_item_frame", "GlowItemFrame ItemFrame HangingEntity BlockAttachedEntity", 0.5, 0, frameFields},
 		{"painting", "Painting HangingEntity BlockAttachedEntity", 0.5, 0, []registry.MetaField{field("HangingEntity", "DATA_DIRECTION"), field("Painting", "DATA_PAINTING_VARIANT_ID")}},
 		{"leash_knot", "LeashFenceKnotEntity BlockAttachedEntity", 0.375, 0.0625, nil}, {"ominous_item_spawner", "OminousItemSpawner", 0.25, 0.2125, []registry.MetaField{field("OminousItemSpawner", "DATA_ITEM")}},
+		{"interaction", "Interaction", 1, 0, []registry.MetaField{field("Interaction", "DATA_WIDTH_ID"), field("Interaction", "DATA_HEIGHT_ID"), field("Interaction", "DATA_RESPONSE_ID")}},
 	}
 	missiles = []object{
 		{"arrow", "Arrow AbstractArrow", 0.5, 0.13, arrowFields}, {"spectral_arrow", "SpectralArrow AbstractArrow", 0.5, 0.13, arrowFields},

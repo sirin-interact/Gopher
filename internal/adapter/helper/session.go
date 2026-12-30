@@ -52,6 +52,11 @@ const (
 // errLost means that the JVM ended before it had answered.
 var errLost = errors.New("the process ended")
 
+// errFull is errLost for a JVM that ran out of memory, for which no single request is to blame.
+var errFull = fmt.Errorf("%w for lack of memory", errLost)
+
+const noMemory = "java.lang.OutOfMemoryError"
+
 type answer struct {
 	data []byte
 	err  error
@@ -297,10 +302,13 @@ func (s *session) close(cause error) {
 	if cause != nil {
 		reason = cause.Error()
 	}
+	why := errLost
 	if last := s.tail.last(); last != "" {
-		reason += ": " + last
+		if reason += ": " + last; strings.Contains(last, noMemory) {
+			why = errFull
+		}
 	}
-	s.fail(fmt.Errorf("%w: %s", errLost, reason))
+	s.fail(fmt.Errorf("%w: %s", why, reason))
 }
 
 func (s *session) fail(err error) {

@@ -9,8 +9,7 @@ import (
 
 const (
 	raidOmenTicks = 600
-	worstOmen     = 5 // higher levels of a raid change nothing
-	omenEvery     = 20
+	worstOmen     = 5                    // higher levels of a raid change nothing
 	omenPlace     = "raid_omen_position" // in the file of a player
 )
 
@@ -23,9 +22,7 @@ func (s *Service) runOmens(l *land) {
 		if p.Effect(s.known.raidOmen) > 0 && s.omenIsOver(p) {
 			s.omenComesTrue(l, p)
 		}
-		if (s.now+uint64(p.ID))%omenEvery == 0 {
-			s.omenTurns(l, p)
-		}
+		s.omenTurns(l, p)
 	}
 }
 
@@ -57,15 +54,17 @@ func (s *Service) omenTurns(l *land, p *entities.Player) {
 	}
 }
 
-// omenComesTrue begins a raid where the omen began, or makes one worse that has not started yet.
+// omenComesTrue begins a raid where the omen began, or makes one worse. Nothing comes of an omen without a place.
 func (s *Service) omenComesTrue(l *land, p *entities.Player) {
-	at, level := under(p.Entity), min(p.Effect(s.known.raidOmen), worstOmen)
+	level := min(p.Effect(s.known.raidOmen), worstOmen)
 	saved, _ := p.Kept().Get(omenPlace)
-	if v, _ := saved.([]int32); len(v) == 3 {
-		at = geom.BlockPos{X: v[0], Y: v[1], Z: v[2]}
-	}
 	p.Kept().Delete(omenPlace)
-	if l.quiet || !s.omensWork(l) {
+	v, _ := saved.([]int32)
+	if len(v) != 3 || !s.omensWork(l) {
+		return
+	}
+	at := geom.BlockPos{X: v[0], Y: v[1], Z: v[2]}
+	if !s.raidsBegin(l, at) {
 		return
 	}
 	r := s.raidNear(l, at)
@@ -74,7 +73,7 @@ func (s *Service) omenComesTrue(l *land, p *entities.Player) {
 	}
 	if r == nil {
 		s.beginRaid(l, p, at, level)
-	} else if !r.started && s.herald.Raiding(l.Level, r.report(), p) {
+	} else if r.level < worstOmen && s.herald.Raiding(l.Level, r.report(), p) {
 		r.level = min(r.level+level, worstOmen)
 	}
 }

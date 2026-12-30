@@ -143,7 +143,7 @@ func (s *Server) Serve(ctx context.Context, listener net.Listener) error {
 	}
 }
 
-// serve ends without a word on any mistake, as there is nobody who would read it. It calls loggedIn at the first login or at its end.
+// serve ends without a word on a broken packet, as there is nobody who would read it. It calls loggedIn at the first login or at its end.
 func (s *Server) serve(ctx context.Context, conn net.Conn, loggedIn func()) {
 	defer conn.Close()
 	defer loggedIn()
@@ -153,38 +153,37 @@ func (s *Server) serve(ctx context.Context, conn net.Conn, loggedIn func()) {
 	}
 	for known := false; ; {
 		id, kind, body, err := read(conn)
-		switch {
-		case err != nil, !known && kind != kindLogin:
+		if err != nil {
 			return
+		}
+		switch {
 		case kind == kindLogin:
-			if subtle.ConstantTimeCompare([]byte(body), []byte(s.Password)) != 1 {
-				s.refuse(ctx, conn)
-				return
+			if known = subtle.ConstantTimeCompare([]byte(body), []byte(s.Password)) == 1; known {
+				loggedIn()
+				err = errors.Join(write(conn, id, kindCommand, ""), conn.SetReadDeadline(time.Time{}))
+			} else {
+				err = errors.Join(s.refuse(ctx, conn), conn.SetReadDeadline(time.Now().Add(loginTimeout)))
 			}
-			known = true
-			loggedIn()
-			if write(conn, id, kindCommand, "") != nil || conn.SetReadDeadline(time.Time{}) != nil {
-				return
-			}
-		case kind == kindCommand:
-			if answer(conn, id, s.Execute(ctx, strings.ToValidUTF8(body, "\ufffd"))) != nil {
-				return
-			}
+		case kind != kindCommand:
+			err = answer(conn, id, fmt.Sprintf("Unknown request %x", uint32(kind)))
+		case !known:
+			err = write(conn, refused, kindCommand, "")
 		default:
-			if answer(conn, id, fmt.Sprintf("Unknown request %x", kind)) != nil {
-				return
-			}
+			err = answer(conn, id, s.Execute(ctx, strings.ToValidUTF8(body, "\ufffd")))
+		}
+		if err != nil {
+			return
 		}
 	}
 }
 
-func (s *Server) refuse(ctx context.Context, conn net.Conn) {
+func (s *Server) refuse(ctx context.Context, conn net.Conn) error {
 	s.warnf("RCON: wrong password from %s", conn.RemoteAddr())
 	select {
 	case <-time.After(refusalDelay):
 	case <-ctx.Done():
 	}
-	_ = write(conn, refused, kindCommand, "")
+	return write(conn, refused, kindCommand, "")
 }
 
 func answer(conn net.Conn, id int32, output string) error {

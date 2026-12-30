@@ -55,19 +55,34 @@ func (s *Server) forwarded() bool {
 	return channel == ""
 }
 
+// address splits the host and what newer clients put behind it, which is empty as a whole when a part of it is broken.
+func (h intention) address() (host string, properties url.Values) {
+	host, _, _ = strings.Cut(h.host, "\x00")
+	host, query, _ := strings.Cut(host, "?")
+	if properties, err := url.ParseQuery(query); err == nil {
+		return host, properties
+	}
+	return host, nil
+}
+
+// id is what stands before the @ in the address that the player typed. The last one counts, as in the game.
+func (h intention) id() string {
+	_, properties := h.address()
+	if ids := properties["_id"]; len(ids) > 0 {
+		return ids[len(ids)-1]
+	}
+	return ""
+}
+
 // typed returns the host:port that the player typed. Newer clients keep it in the query when an SRV record led elsewhere.
 func (h intention) typed() string {
-	host, _, _ := strings.Cut(h.host, "\x00")
-	host, query, found := strings.Cut(host, "?")
-	if found {
-		if q, _ := url.ParseQuery(query); q.Get("_o") != "" {
-			typed := q.Get("_o")
-			_, number, err := net.SplitHostPort(typed)
-			if err != nil {
-				host = typed
-			} else if _, err := strconv.ParseUint(number, 10, 16); err == nil {
-				return typed
-			}
+	host, properties := h.address()
+	if typed := properties.Get("_o"); typed != "" {
+		_, number, err := net.SplitHostPort(typed)
+		if err != nil {
+			host = typed
+		} else if _, err := strconv.ParseUint(number, 10, 16); err == nil {
+			return typed
 		}
 	}
 	return net.JoinHostPort(strings.TrimSuffix(host, "."), strconv.Itoa(int(h.port)))

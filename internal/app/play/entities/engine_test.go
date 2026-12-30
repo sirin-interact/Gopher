@@ -13,6 +13,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 	"github.com/sirin-interact/gopher/internal/platform/clock"
 	"github.com/sirin-interact/gopher/internal/platform/offheap"
@@ -148,7 +149,9 @@ func (b *lab) hash() string {
 	slices.SortFunc(list, func(x, y *entity.Entity) int { return int(x.ID - y.ID) })
 	h := fnv.New64a()
 	for _, e := range list {
-		fmt.Fprint(h, e.ID, e.Type, e.Age, e.Body, e.Meta[0])
+		body := e.Body
+		body.Hold = nil // an address
+		fmt.Fprint(h, e.ID, e.Type, e.Age, body, e.Body.Hold, e.Meta[0])
 		switch l := e.Logic.(type) {
 		case *Item:
 			fmt.Fprint(h, l.Stack, l.age, l.fire, l.Delay)
@@ -157,7 +160,12 @@ func (b *lab) hash() string {
 		case *Player:
 			fmt.Fprint(h, l.XP, l.Food, l.Health, l.Inventory.Get(0), l.Inventory.Get(1))
 		case *Mob:
-			fmt.Fprint(h, l.Health, l.Growth, l.Love, l.Fire, l.Fallen, l.Air, l.mind, l.Gear, e.Vehicle, e.Riders)
+			fmt.Fprint(h, l.Health, l.Growth, l.Love, l.Fire, l.Fallen, l.Air, l.mind, e.Vehicle, e.Riders)
+			for _, st := range l.Gear {
+				if st.Count > 0 {
+					fmt.Fprint(h, nbt.Format(b.env.Items.Encode(st)))
+				}
+			}
 		case *Projectile:
 			fmt.Fprint(h, l.stuck, l.life, l.shooter, l.dice)
 		case *Cart:

@@ -105,6 +105,9 @@ func (s *Entities) AttackerOf(e *entity.Entity) *entity.Entity {
 	return nil
 }
 
+// Culprit returns who gets the credit when e dies now, or nil.
+func (s *Entities) Culprit(e *entity.Entity) *entity.Entity { return s.culprit(e, LivingOf(e)) }
+
 // Blame makes by the one who gets the credit when e dies soon. Nil takes the credit away.
 func Blame(e, by *entity.Entity) {
 	l := LivingOf(e)
@@ -170,9 +173,12 @@ func (s *Entities) Rewrite(e *entity.Entity, c *nbt.Compound) error {
 	}
 	if was, ok := e.Logic.(*Mob); ok {
 		now := fresh.Logic.(*Mob)
-		now.mind = was.mind
-		if x, ok := now.Nature.(busy); ok {
+		now.mind, now.clings = was.mind, was.clings
+		switch x := now.Nature.(type) { // what no file has
+		case busy:
 			now.Nature = x.renewed(was.Nature)
+		case interface{ takesOver(*Entities, nature) }:
+			x.takesOver(s, was.Nature)
 		}
 	}
 	if was, now := cargoOf(e), cargoOf(fresh); was != nil && now != nil {
@@ -202,8 +208,9 @@ func (s *Entities) Rewrite(e *entity.Entity, c *nbt.Compound) error {
 		if _, ok := e.Logic.(*Mannequin); ok {
 			b.Pose = fresh.Body.Pose
 		}
-		if b.Size = fresh.Body.Size; fresh.Body.Hold != nil {
-			b.Pos, b.Rot, b.HeadYaw, b.Hold = fresh.Body.Pos, fresh.Body.Rot, fresh.Body.HeadYaw, fresh.Body.Hold
+		b.Size, b.Hold = fresh.Body.Size, fresh.Body.Hold
+		if b.Hold != nil && LivingOf(e) == nil {
+			b.Pos, b.Rot, b.HeadYaw = fresh.Body.Pos, fresh.Body.Rot, fresh.Body.HeadYaw
 		}
 	})
 	if l := s.Level(e); l != nil && l.Ents.ByID(e.ID) == e {

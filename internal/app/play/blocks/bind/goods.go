@@ -407,6 +407,10 @@ func (g *Goods) Imprint(s item.Stack, bare bool) *nbt.Compound {
 		return nil
 	}
 	data, rest := nbt.NewCompound(), nbt.NewCompound()
+	kind := registry.None
+	if b := g.Items.Data.Items[s.Item].Block; b > 0 {
+		kind = g.table.Data.Blocks[b].Entity
+	}
 	for _, v := range s.Patch.Set {
 		switch name := g.Items.Name("minecraft:data_component_type", v.Type); name {
 		case "minecraft:block_entity_data":
@@ -418,7 +422,17 @@ func (g *Goods) Imprint(s item.Stack, bare bool) *nbt.Compound {
 				}
 			}
 		case "minecraft:custom_name":
-			data.Put("CustomName", v.Data)
+			if field := g.nameField(kind); field != "" {
+				data.Put(field, v.Data)
+			} else {
+				rest.Put(string(name), v.Data)
+			}
+		case "minecraft:note_block_sound":
+			if g.nameField(kind) == headName {
+				data.Put("note_block_sound", v.Data)
+			} else {
+				rest.Put(string(name), v.Data)
+			}
 		case "minecraft:container":
 			data.Put("Items", itemsOf(v.Data))
 		case "minecraft:container_loot":
@@ -449,6 +463,24 @@ func (g *Goods) Imprint(s item.Stack, bare bool) *nbt.Compound {
 		return nil
 	}
 	return data
+}
+
+// headName is where heads have their name, other block entities have it in blockName or among their components.
+const (
+	headName  = "custom_name"
+	blockName = "CustomName"
+)
+
+func (g *Goods) nameField(kind registry.ID) string {
+	switch g.Items.Name("minecraft:block_entity_type", kind) {
+	case "minecraft:skull":
+		return headName
+	case "minecraft:banner", "minecraft:barrel", "minecraft:beacon", "minecraft:blast_furnace", "minecraft:brewing_stand", "minecraft:chest", "minecraft:command_block",
+		"minecraft:crafter", "minecraft:dispenser", "minecraft:dropper", "minecraft:enchanting_table", "minecraft:furnace", "minecraft:hopper", "minecraft:shulker_box",
+		"minecraft:smoker", "minecraft:trapped_chest":
+		return blockName
+	}
+	return ""
 }
 
 func (g *Goods) Properties(s item.Stack) *nbt.Compound {
@@ -649,32 +681,53 @@ func (g *Goods) Sample(l *tick.Level, at geom.BlockPos, table key.Key, seed int6
 	return g.Loot.Roll(nil, table, &x)
 }
 
-// sherds returns the four sides of a pot. Older versions save their names in the order back, left, right and front, newer ones
-// have a stack for each side.
+// sherds returns the sides of a pot, in the order in which they fall to the ground.
 func (g *Goods) sherds(name key.Key, e *world.BlockEntity) (list []item.Stack) {
 	if name != "minecraft:sherds" || e == nil {
 		return nil
 	}
-	names, _ := e.Extra.List("sherds")
-	stacks, _ := e.Extra.Compound("sherds")
-	for i, side := range [...]string{"back", "left", "right", "front"} {
-		id := key.Key("minecraft:brick")
-		if i < names.Len() {
-			if text, ok := names.Items[i].(string); ok {
-				id = key.Key(text)
+	switch sides := g.sides(e).(type) {
+	case *nbt.List:
+		for _, side := range sides.Items {
+			if s := (item.Stack{Item: g.Items.Item(key.Key(side.(string))), Count: 1}); s.Item > 0 {
+				list = append(list, s)
 			}
-		} else if text, ok := stacks.String(side); ok {
-			id = key.Key(text)
-		} else if one, ok := stacks.Compound(side); ok {
-			text, _ := one.String("id")
-			id = key.Key(text)
 		}
-		if s := (item.Stack{Item: g.Items.Item(id), Count: 1}); s.Item > 0 {
-			list = append(list, s)
+	case *nbt.Compound:
+		for _, side := range [...]string{"left", "back", "front", "right"} {
+			if one, ok := sides.Compound(side); ok {
+				if s, err := g.Items.Decode(one); err == nil && !s.Empty() {
+					list = append(list, s.WithCount(1))
+				}
+			}
 		}
 	}
 	return list
 }
+
+// sides returns what a pot is made of, in the form of the version. All sides are bricks when nobody has said anything else.
+func (g *Goods) sides(e *world.BlockEntity) any {
+	saved, _ := e.Extra.Get("sherds")
+	bricks := g.Items.PotSides([4]string{plainSide, plainSide, plainSide, plainSide})
+	if _, named := bricks.(*nbt.Compound); named {
+		if c, ok := saved.(*nbt.Compound); ok {
+			return g.Items.Exact(g.Items.Types.PotDecorations, c)
+		}
+	}
+	list, ok := saved.(*nbt.List)
+	if !ok {
+		return bricks
+	}
+	names := [4]string{plainSide, plainSide, plainSide, plainSide}
+	for i, v := range list.Items[:min(list.Len(), len(names))] {
+		if name, ok := v.(string); ok && name != "" {
+			names[i] = item.Canonical(name)
+		}
+	}
+	return g.Items.PotSides(names)
+}
+
+const plainSide = "minecraft:brick"
 
 // self is what loot tables may ask about whoever broke a block.
 type self struct {
@@ -718,7 +771,17 @@ func (g *Goods) kept(e *world.BlockEntity, t registry.ID) (any, bool) {
 		return nil, false
 	}
 	types := &g.Items.Types
-	from := func(name string) (any, bool) { return e.Extra.Get(name) }
+	from := func(name string) (any, bool) {
+		v, ok := e.Extra.Get(name)
+		if ok {
+			v = g.Items.Exact(t, v)
+		}
+		return v, ok
+	}
+	among := func() (any, bool) {
+		rest, _ := e.Extra.Compound("components")
+		return rest.Get(string(g.Items.Name("minecraft:data_component_type", t)))
+	}
 	switch t {
 	case types.Container:
 		if d, ok := e.Data.(*blocks.Storage); ok && d.Inventory != nil {
@@ -727,15 +790,25 @@ func (g *Goods) kept(e *world.BlockEntity, t registry.ID) (any, bool) {
 		}
 		return nil, false
 	case types.CustomName:
-		return from("CustomName")
+		field := g.nameField(e.Type)
+		if field == "" {
+			if v, ok := among(); ok {
+				return v, ok
+			}
+		} else if v, ok := from(field); ok {
+			return v, ok
+		}
+		return from(blockName) // where older worlds of Gopher have it
 	case types.BannerPatterns:
 		return from("patterns")
 	case types.PotDecorations:
-		return from("sherds")
+		return g.sides(e), e.Extra.Has("sherds")
 	case types.Bees:
 		return from("bees")
 	case types.Lock:
-		return from("lock")
+		if v, ok := from("lock"); ok {
+			return v, ok
+		}
 	case types.ContainerLoot:
 		saved := blocks.SavedEntity(e)
 		if table, ok := saved.String("LootTable"); ok {
@@ -746,13 +819,15 @@ func (g *Goods) kept(e *world.BlockEntity, t registry.ID) (any, bool) {
 			return loot, true
 		}
 	}
-	if g.Items.Name("minecraft:data_component_type", t) == "minecraft:profile" {
+	switch g.Items.Name("minecraft:data_component_type", t) {
+	case "minecraft:profile":
 		return from("profile")
+	case "minecraft:note_block_sound":
+		if g.nameField(e.Type) == headName {
+			return from("note_block_sound")
+		}
 	}
-	if rest, ok := e.Extra.Compound("components"); ok {
-		return rest.Get(string(g.Items.Name("minecraft:data_component_type", t)))
-	}
-	return nil, false
+	return among()
 }
 
 func (g *Goods) Experience(tool item.Stack, points int32) int32 {
