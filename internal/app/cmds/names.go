@@ -71,6 +71,11 @@ func (c *Commands) plainName(e *entity.Entity) text.Text {
 	if name, ok := c.env.Entities.CustomName(e); ok {
 		return name
 	}
+	if c.env.Slots != nil && c.env.Data.Entities[e.Type].Key == "minecraft:item" {
+		if s, ok := c.env.Slots.Slot(e, 0); ok {
+			return c.nameIn(s, "item_name")
+		}
+	}
 	return c.kindName(e.Type)
 }
 
@@ -86,8 +91,11 @@ func (c *Commands) component(s item.Stack, name string) (any, bool) {
 	return c.env.Components.Get(s, id)
 }
 
-func (c *Commands) itemName(s item.Stack) text.Text {
-	for _, name := range [...]string{"custom_name", "item_name"} {
+func (c *Commands) itemName(s item.Stack) text.Text { return c.nameIn(s, "custom_name", "item_name") }
+
+// nameIn is the first name that a stack has in one of the components, or the usual one.
+func (c *Commands) nameIn(s item.Stack, components ...string) text.Text {
+	for _, name := range components {
 		switch v, _ := c.component(s, name); v.(type) {
 		case string, *nbt.Compound, *nbt.List:
 			return text.Text{Value: v}
@@ -105,6 +113,9 @@ var rarityColors = map[string]string{"uncommon": "yellow", "rare": "aqua", "epic
 
 // itemLabel is the name of a stack in brackets, in the colour of its rarity.
 func (c *Commands) itemLabel(s item.Stack) text.Text {
+	if s.Empty() {
+		return command.Translate("chat.square_brackets", command.Translate("block.minecraft.air"))
+	}
 	label := wrap(command.Translate("chat.square_brackets", c.itemName(s)))
 	rarity, _ := c.component(s, "rarity")
 	name, _ := rarity.(string)

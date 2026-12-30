@@ -34,14 +34,14 @@ func spoken(part key.Key, name string) hint {
 func numbered(part key.Key, name string, shift, mask int32, names ...string) hint {
 	return hint{"minecraft:" + part, name, func(_ *Entities, v, was any) any {
 		text, _ := v.(string)
-		old, _ := nbt.AsInt64(was)
+		old, _ := nbt.AsInt32(was)
 		if i := slices.Index(names, text); i >= 0 {
-			return int32(old)&^(mask<<shift) | int32(i)<<shift
+			return old&^(mask<<shift) | int32(i)<<shift
 		}
-		return int32(old)
+		return old
 	}, func(_ *Entities, v any) any {
-		n, ok := nbt.AsInt64(v)
-		if i := int(int32(n) >> shift & mask); ok && i < len(names) {
+		n, ok := nbt.AsInt32(v)
+		if i := int(n >> shift & mask); ok && i < len(names) {
 			return names[i]
 		}
 		return nil
@@ -52,9 +52,8 @@ func numbered(part key.Key, name string, shift, mask int32, names ...string) hin
 func dyed(part key.Key, name string, shift int32, small bool) hint {
 	return hint{"minecraft:" + part, name, func(s *Entities, v, was any) any {
 		text, _ := v.(string)
-		old, _ := nbt.AsInt64(was)
+		n, _ := nbt.AsInt32(was)
 		i := slices.IndexFunc(s.data.Enums["DyeColor"], func(name string) bool { return strings.EqualFold(name, text) })
-		n := int32(old)
 		if i >= 0 {
 			n = n&^(0xFF<<shift) | int32(i)<<shift
 		}
@@ -63,9 +62,9 @@ func dyed(part key.Key, name string, shift int32, small bool) hint {
 		}
 		return n
 	}, func(s *Entities, v any) any {
-		n, ok := nbt.AsInt64(v)
+		n, ok := nbt.AsInt32(v)
 		names := s.data.Enums["DyeColor"]
-		if i := int(int32(n) >> shift & 0xFF); ok && i < len(names) {
+		if i := int(n >> shift & 0xFF); ok && i < len(names) {
 			return strings.ToLower(names[i])
 		}
 		return nil
@@ -148,11 +147,11 @@ const shapePatterns = 6 // of each size
 
 func putsPattern(_ *Entities, v, was any) any {
 	text, _ := v.(string)
-	old, _ := nbt.AsInt64(was)
+	old, _ := nbt.AsInt32(was)
 	if i := int32(slices.Index(patterns, text)); i >= 0 {
-		return int32(old)&^0xFFFF | i/shapePatterns | i%shapePatterns<<8
+		return old&^0xFFFF | i/shapePatterns | i%shapePatterns<<8
 	}
-	return int32(old)
+	return old
 }
 
 func takesPattern(_ *Entities, v any) any {

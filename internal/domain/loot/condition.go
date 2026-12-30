@@ -220,7 +220,9 @@ func entityOf(n datafile.Node) func(*Context) Entity {
 		return func(x *Context) Entity { return x.Player }
 	case "attacking_entity":
 		return func(x *Context) Entity { return x.Attacker }
-	case "target_entity", "interacting_entity":
+	case "target_entity":
+		return func(x *Context) Entity { return x.Target }
+	case "interacting_entity":
 		return func(*Context) Entity { return nil } // no table is rolled when somebody touches an entity
 	}
 	n.Failf("unknown entity")

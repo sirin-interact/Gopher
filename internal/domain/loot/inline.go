@@ -9,22 +9,39 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/key"
 )
 
-// Read returns the table that a command names or writes out.
-func (t *Tables) Read(v any) (*Table, error) {
+// What a command names or writes out may only ask for what is given, by the names in the contexts of loot tables, or for
+// anything when that is nil.
+
+// written returns what a command names in a folder of the datapacks or writes out, and who reads it.
+func (t *Tables) written(v any, folder string, given []string) (p parser, n datafile.Node, err error) {
+	p = t.parser
+	p.given = given
 	if name, ok := v.(key.Key); ok {
+		n, err = p.file(folder, name)
+		return p, n, err
+	}
+	return p, datafile.Of(v), nil
+}
+
+// Read returns the table that a command names or writes out.
+func (t *Tables) Read(v any, given ...string) (*Table, error) {
+	if name, ok := v.(key.Key); ok && given == nil {
 		return t.Table(name)
 	}
-	n, p := datafile.Of(v), t.parser
+	p, n, err := t.written(v, "loot_table", given)
+	if err != nil {
+		return nil, err
+	}
 	table := p.table(n)
 	return table, n.Err()
 }
 
 // Predicate returns the condition that a command names or writes out.
-func (t *Tables) Predicate(v any) (func(*Context) bool, error) {
+func (t *Tables) Predicate(v any, given ...string) (func(*Context) bool, error) {
 	if name, ok := v.(key.Key); ok {
 		v = string(name)
 	}
-	n, p := datafile.Of(v), t.parser
+	p, n, _ := t.written(v, "predicate", given)
 	holds := p.condition(n)
 	return holds, n.Err()
 }
@@ -52,39 +69,125 @@ func (t *Tables) Key(v any) (func(item.Stack) bool, error) {
 }
 
 // Number returns a number that a command writes out, or names in a folder of the datapacks, whole and as a fraction.
-func (t *Tables) Number(v any, folder string) (whole func(*Context) int32, real func(*Context) float32, err error) {
-	var n datafile.Node
-	if name, ok := v.(key.Key); ok {
-		p := t.parser
-		n, err = p.file(folder, name)
-	} else {
-		n = datafile.Of(v)
-	}
+func (t *Tables) Number(v any, folder string, given ...string) (whole func(*Context) int32, real func(*Context) float32, err error) {
+	p, n, err := t.written(v, folder, given)
 	if err != nil {
 		return nil, nil, err
 	}
-	x := t.number(n)
+	x := p.number(n)
 	if folder == intFolder {
-		x = t.count(n)
+		x = p.count(n)
 	}
 	return x.whole, x.real, n.Err()
 }
 
 // Modifier returns what changes stacks, which a command names or writes out.
-func (t *Tables) Modifier(v any) (func(*Context, item.Stack) item.Stack, error) {
-	p := t.parser
-	var n datafile.Node
-	if name, ok := v.(key.Key); !ok {
-		n = datafile.Of(v)
-	} else {
-		var err error
-		if n, err = p.file("item_modifier", name); err != nil {
-			return nil, err
-		}
+func (t *Tables) Modifier(v any, given ...string) (func(*Context, item.Stack) item.Stack, error) {
+	p, n, err := t.written(v, "item_modifier", given)
+	if err != nil {
+		return nil, err
 	}
 	apply := p.modifiers(n)
 	if apply == nil {
 		apply = unchanged
 	}
 	return apply, n.Err()
+}
+
+// Slots returns the source of slots that a command names or writes out.
+func (t *Tables) Slots(v any, given ...string) (Slots, error) {
+	p, n, err := t.written(v, "slot_source", given)
+	if err != nil {
+		return nil, err
+	}
+	from := p.slotSource(n)
+	return from, n.Err()
+}
+
+// entityParameters are the names that contexts have for the entities a document asks about.
+var entityParameters = map[string]string{
+	"this": "this_entity", "attacker": "attacking_entity", "direct_attacker": "direct_attacking_entity", "attacking_player": "last_damage_player",
+	"target_entity": "target_entity", "interacting_entity": "interacting_entity",
+}
+
+// need notes a mistake when nothing with a name is given.
+func (p *parser) need(n datafile.Node, name string) {
+	if p.given != nil && !slices.Contains(p.given, name) {
+		n.Failf("there is no %s here", name)
+	}
+}
+
+// entity reads which entity something is about. A condition uses entityOf instead, for it fails when there is none.
+func (p *parser) entity(n datafile.Node) func(*Context) Entity {
+	if name, ok := entityParameters[n.Text()]; ok {
+		p.need(n, name)
+	}
+	return entityOf(n)
+}
+
+// under reads what counts only while a condition holds. When that never happens, because the condition is about something that is
+// not given, the rest may ask for anything.
+func (p *parser) under(condition datafile.Node, read func()) {
+	given := p.given
+	if p.fate(condition) == doomed {
+		p.given = nil
+	}
+	read()
+	p.given = given
+}
+
+// fate is what is known about a condition before anybody asks. One about something that is not given can never hold.
+type fate int8
+
+const (
+	doomed fate = iota - 1
+	open
+	certain
+)
+
+func (p *parser) fate(n datafile.Node) (f fate) {
+	if p.given == nil {
+		return open
+	}
+	if n.IsText() {
+		q := *p // these files count where the condition itself is read
+		q.include("predicate", n, func(p *parser, doc datafile.Node) { f = p.fate(doc) })
+		return f
+	}
+	if !n.IsObject() {
+		return open
+	}
+	name := ""
+	switch n.Field("condition", "type").Name() {
+	case "minecraft:all_of":
+		f = certain
+		for _, term := range n.Field("terms").List() {
+			f = min(f, p.fate(term))
+		}
+		return f
+	case "minecraft:any_of":
+		f = doomed
+		for _, term := range n.Field("terms").List() {
+			f = max(f, p.fate(term))
+		}
+		return f
+	case "minecraft:inverted":
+		return -p.fate(n.Field("term"))
+	case "minecraft:killed_by_player":
+		name = "last_damage_player"
+	case "minecraft:match_tool":
+		name = "tool"
+	case "minecraft:match_block":
+		name = "block_state"
+	case "minecraft:damage_source_properties":
+		name = "damage_source"
+	case "minecraft:enchantment_active_check":
+		name = "enchantment_active"
+	case "minecraft:entity_properties", "minecraft:entity_scores":
+		name = entityParameters[n.Field("entity").Text()]
+	}
+	if name != "" && !slices.Contains(p.given, name) {
+		return doomed
+	}
+	return open
 }

@@ -47,8 +47,10 @@ func (p *parser) modifiers(n datafile.Node) modifier {
 }
 
 func (p *parser) modifier(n datafile.Node) modifier {
-	apply := p.function(n)
-	when := p.condition(n.Field("condition", "conditions"))
+	var apply modifier
+	only := n.Field("condition", "conditions")
+	p.under(only, func() { apply = p.function(n) })
+	when := p.condition(only)
 	return func(x *Context, s item.Stack) item.Stack {
 		if x.effort += functionEffort; when != nil && !when(x) {
 			return s
@@ -100,6 +102,7 @@ func (p *parser) function(n datafile.Node) modifier {
 	case "minecraft:apply_bonus":
 		return p.applyBonus(n)
 	case "minecraft:enchanted_count_increase":
+		p.need(n, "attacking_entity")
 		id, count, limit := p.enchantment(n), p.number(n.Field("count")), n.Field("limit").IntOr(0)
 		return func(x *Context, s item.Stack) item.Stack {
 			level := p.attackerLevel(x, id)
@@ -163,7 +166,7 @@ func (p *parser) function(n datafile.Node) modifier {
 	case "minecraft:set_potion":
 		return p.setComponent(n, c.Types.PotionContents, nbt.NewCompound().Put("potion", n.Field("id").Name()))
 	case "minecraft:set_random_potion":
-		potions := n.Field("options").Set(c, "minecraft:potion")
+		potions := p.inOrder(n.Field("options"), "minecraft:potion")
 		return func(x *Context, s item.Stack) item.Stack {
 			if len(potions) == 0 {
 				return s
@@ -172,7 +175,7 @@ func (p *parser) function(n datafile.Node) modifier {
 			return c.With(s, c.Types.PotionContents, nbt.NewCompound().Put("potion", string(name)))
 		}
 	case "minecraft:set_instrument":
-		instruments := n.Field("options").Set(c, "minecraft:instrument")
+		instruments := p.inOrder(n.Field("options"), "minecraft:instrument")
 		return func(x *Context, s item.Stack) item.Stack {
 			if len(instruments) == 0 {
 				return s
@@ -269,6 +272,7 @@ func (p *parser) limitCount(n datafile.Node) modifier {
 }
 
 func (p *parser) applyBonus(n datafile.Node) modifier {
+	p.need(n, "tool")
 	id, formula, parameters := p.enchantment(n), n.Field("formula"), n.Field("parameters")
 	var bonus func(x *Context, count, level int32) int32
 	switch formula.Name() {
@@ -333,7 +337,7 @@ func (p *parser) stewEffect(n datafile.Node) modifier {
 			}
 		}
 		list.Append(added)
-		return c.With(s, c.Types.SuspiciousStewEffects, list)
+		return p.put(s, c.Types.SuspiciousStewEffects, list)
 	}
 }
 
@@ -372,10 +376,42 @@ func (p *parser) setEnchantments(n datafile.Node) modifier {
 	}
 }
 
+// inOrder reads the entries of a registry that a field names, in the order of the field and of the files of its tags. Whoever chooses
+// one by a random number needs it, for the tags of the version are sorted.
+func (p *parser) inOrder(n datafile.Node, reg key.Key) []registry.ID {
+	ids := n.Set(p.items, reg)
+	_, folder, _ := strings.Cut(string(reg), ":")
+	list, seen := make([]registry.ID, 0, len(ids)), map[string]bool{}
+	var add func([]datafile.Node)
+	add = func(values []datafile.Node) {
+		for _, v := range values {
+			if v.IsObject() {
+				v = v.Field("id")
+			}
+			name := v.Name()
+			if seen[name] {
+				continue
+			}
+			seen[name] = true
+			if tag, ok := strings.CutPrefix(name, "#"); !ok {
+				if id := p.items.ID(reg, key.Key(name)); has(ids, id) {
+					list = append(list, id)
+				}
+			} else if doc, err := p.file("tags/"+folder, key.Key(tag)); err == nil {
+				add(doc.Field("values").List())
+			}
+		}
+	}
+	if add(n.List()); len(list) < len(ids) {
+		return ids // without the files
+	}
+	return list
+}
+
 // options reads the enchantments a function may use. Without the field it may use all of them.
 func (p *parser) options(n datafile.Node) []registry.ID {
 	if o := n.Field("options"); o.Present() {
-		return o.Set(p.items, enchant.Registry)
+		return p.inOrder(o, enchant.Registry)
 	}
 	ids := make([]registry.ID, len(p.items.Data.Reg[enchant.Registry].Keys))
 	for i := range ids {
@@ -387,6 +423,9 @@ func (p *parser) options(n datafile.Node) []registry.ID {
 func (p *parser) enchantRandomly(n datafile.Node) modifier {
 	options, compatible := p.options(n), n.Field("only_compatible").BoolOr(true)
 	surcharge := n.Field("include_additional_cost_component").BoolOr(false)
+	if surcharge {
+		p.need(n, "additional_cost_component_allowed")
+	}
 	return func(x *Context, s item.Stack) item.Stack {
 		fitting := options
 		if compatible && s.Item != p.book {
@@ -401,7 +440,10 @@ func (p *parser) enchantRandomly(n datafile.Node) modifier {
 			return s
 		}
 		id := fitting[x.Rand.IntN(len(fitting))]
-		level := int32(x.Rand.IntN(int(max(p.enchantments.Get(id).Levels, 1)))) + 1
+		level := int32(1)
+		if most := p.enchantments.Get(id).Levels; most > 1 { // or the game takes no random number
+			level += int32(x.Rand.IntN(int(most)))
+		}
 		if surcharge {
 			x.surcharge = 2 + int32(x.Rand.IntN(5+int(level)*10)) + 3*level
 		}
@@ -412,6 +454,9 @@ func (p *parser) enchantRandomly(n datafile.Node) modifier {
 func (p *parser) enchantWithLevels(n datafile.Node) modifier {
 	options, levels := p.options(n), p.count(n.Field("levels"))
 	surcharge := n.Field("include_additional_cost_component").BoolOr(false)
+	if surcharge {
+		p.need(n, "additional_cost_component_allowed")
+	}
 	return func(x *Context, s item.Stack) item.Stack {
 		cost := levels.whole(x)
 		if surcharge {
@@ -443,13 +488,15 @@ func (p *parser) copyComponents(n datafile.Node) modifier {
 	var from func(*Context) get
 	switch source := n.Field("source"); source.Text() {
 	case "block_entity":
+		p.need(source, "block_entity")
 		from = func(x *Context) get { return x.BlockEntity }
 	case "tool":
+		p.need(source, "tool")
 		from = func(x *Context) get {
 			return func(t registry.ID) (any, bool) { return p.items.Get(x.Tool, t) }
 		}
 	default:
-		who := entityOf(source)
+		who := p.entity(source)
 		from = func(x *Context) get {
 			e := who(x)
 			if e == nil {
@@ -473,6 +520,7 @@ func (p *parser) copyComponents(n datafile.Node) modifier {
 }
 
 func (p *parser) copyState(n datafile.Node) modifier {
+	p.need(n, "block_state")
 	c := p.items
 	block := n.Field("block").Set(c, "minecraft:block")
 	var names []string

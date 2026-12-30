@@ -9,6 +9,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/play/blocks"
 	"github.com/sirin-interact/gopher/internal/app/play/container"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
+	"github.com/sirin-interact/gopher/internal/app/play/sites"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/block/blocktest"
@@ -17,6 +18,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/item/enchant"
 	"github.com/sirin-interact/gopher/internal/domain/item/itemtest"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/loot"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
@@ -159,6 +161,45 @@ func TestLootKnowsItsPlace(t *testing.T) {
 		if len(drops) == 1 != smoke || len(sample) == 1 != smoke || chest.Get(0).Empty() == smoke || err != nil {
 			t.Errorf("smoke %v: %v drops, %v given, %v in the chest, %v", smoke, drops, sample, chest.Get(0), err)
 		}
+	}
+}
+
+// A seed of its own counts more than the sequence of a table, and whoever asks for a block gets to know what is in it.
+func TestLootAsksForMore(t *testing.T) {
+	d := version()
+	itemtest.Files(d, map[string]string{
+		"data/a/loot_table/named.json":  `{"random_sequence":"a:b","pools":[{"rolls":1,"entries":[{"type":"item","name":"dirt"},{"type":"item","name":"stone"}]}]}`,
+		"data/a/loot_table/copied.json": `{"pools":[{"rolls":1,"entries":[{"type":"item","name":"dirt","functions":[{"function":"copy_components","source":"block_entity","include":["container"]}]}]}]}`,
+	})
+	goods := stockedWith(t, d)
+	g := newShop(t, goods)
+	asked := 0
+	goods.Loot.Sequence = func(key.Key) enchant.Rand {
+		asked++
+		return enchant.NewSeeded(1)
+	}
+	goods.Roll(g.level, nil, "a:named", &blocks.Broken{Pos: at})
+	for seed, want := range []int{2, 2} {
+		if _, err := goods.Sample(g.level, at, "a:named", int64(seed), loot.Context{}); err != nil || asked != want {
+			t.Errorf("with the seed %d the sequence was asked %d times, want %d; %v", seed, asked, want, err)
+		}
+	}
+	goods.Fill(blocks.Place{Level: g.level, Pos: at}, "a:named", 5, nil, goods.Inventory(1))
+	if asked != 2 {
+		t.Error("a chest with a seed asked for the sequence")
+	}
+
+	g.put(at, "chest")
+	g.fill(at, 3, "dirt", 7)
+	x := &loot.Context{World: sites.Site{Level: g.level, Data: d}}
+	goods.Loot.Block(x, at)
+	list, err := goods.Loot.Roll(nil, "a:copied", x)
+	if err != nil || len(list) != 1 {
+		t.Fatalf("%v, %v", list, err)
+	}
+	v, _ := goods.Items.Get(list[0], goods.Items.Types.Container)
+	if inside, _ := v.(*nbt.List); inside == nil || inside.Len() != 1 {
+		t.Errorf("a chest with dirt leaves %v", v)
 	}
 }
 

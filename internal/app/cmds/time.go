@@ -154,7 +154,7 @@ func (t clockwork) defaultClock(l *tick.Level) registry.ID {
 }
 
 func (t clockwork) gameTime(src *Source, _ *command.Context) (int, error) {
-	now := t.env.Clocks.GameTime(src.Level)
+	now := t.now(src.Level)
 	t.answer(src, "commands.time.query.gametime", now)
 	return int(now % timeLimit), nil
 }

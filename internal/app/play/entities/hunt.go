@@ -130,11 +130,15 @@ func TargetOf(e *entity.Entity) entity.ID {
 func strikesBack(rank int8, calls bool) goal {
 	return goal{rank: rank, uses: aims, begin: func(t *thought) bool {
 		m := t.m
-		if m.attacker == 0 || m.blamedAt == m.mind.noted {
+		by := m.attacker
+		if m.blamedAt == m.mind.noted {
+			by = m.mind.grudge
+		}
+		if by == 0 {
 			return false
 		}
-		m.mind.noted = m.blamedAt
-		o := t.fair(t.w.room.ents.ByID(m.attacker))
+		m.mind.noted, m.mind.grudge = m.blamedAt, 0
+		o := t.fair(t.w.room.ents.ByID(by))
 		if o == nil {
 			return false
 		}

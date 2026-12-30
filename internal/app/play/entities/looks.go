@@ -1,6 +1,7 @@
 package entities
 
 import (
+	"math"
 	"slices"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
@@ -57,12 +58,21 @@ func unflag(_ *Entities, v any) any {
 }
 
 func asInt(_ *Entities, v any) any {
-	n, _ := nbt.AsInt64(v)
-	return int32(n)
+	n, _ := nbt.AsInt32(v)
+	return n
 }
 
-func asByte(_ *Entities, v any) any {
-	n, _ := nbt.AsInt64(v)
+const protocol26_4 = 779
+
+// asByte keeps the low bits of a number. Since 26.4 a fraction becomes the closest byte.
+func asByte(s *Entities, v any) any {
+	n, _ := nbt.AsInt32(v)
+	switch v.(type) {
+	case float32, float64:
+		if s.data.Version.Protocol >= protocol26_4 {
+			n = min(max(n, math.MinInt8), math.MaxInt8)
+		}
+	}
 	return int8(n)
 }
 

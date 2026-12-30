@@ -53,6 +53,7 @@ func TestWrittenTables(t *testing.T) {
 		`{pools:[{rolls:1,entries:[{type:"item",name:"apple"}]},{rolls:1,entries:[{type:"item",name:"stick"},{type:"item",name:"stick"}]}]}`: 2,
 		`{pools:[{rolls:1,entries:[{type:"item",name:"apple"}],conditions:[{condition:"random_chance",chance:0.0f}]}]}`:                      0,
 		`{pools:[{rolls:3,entries:[{type:"tag",name:"both",expand:true,functions:[{function:"set_count",count:2}]}]}]}`:                      6,
+		`{pools:[{rolls:1,entries:[{type:"item",name:"apple",weight:1.5,quality:-1.5}]}]}`:                                                   1, `{pools:[{rolls:1,entries:[{type:"item",name:"apple",weight:0.5}]}]}`: 0,
 	} {
 		table, err := l.Read(snbt(t, text))
 		if err != nil {
@@ -123,7 +124,8 @@ func TestEffort(t *testing.T) {
 		"data/test/predicate/long.json": `{"condition":"any_of","terms":[` + binomials + "]}", "data/test/predicate/longer.json": `{"condition":"any_of","terms":[` + strings.TrimSuffix(strings.Repeat(`"test:long",`, 1000), ",") + "]}",
 		"data/test/item_modifier/tens.json": "[" + strings.TrimSuffix(strings.Repeat(`{"function":"set_count","count":1},`, 10), ",") + "]", "data/test/loot_table/big.json": `{"pools":[{"rolls":100,"entries":[]}],` + comment,
 		"data/test/predicate/noted.json": `{"condition":"killed_by_player",` + comment, "data/test/item_modifier/noted.json": `{"function":"set_count","count":1,` + comment,
-		"data/test/loot_table/noted.json": "{" + comment, "data/test/loot_table/hundred.json": `{"pools":[{"rolls":1,"entries":[{"type":"tag","name":"hundred"}]}],` + comment,
+		"data/test/slot_source/noted.json": `{"type":"empty",` + comment,
+		"data/test/loot_table/noted.json":  "{" + comment, "data/test/loot_table/hundred.json": `{"pools":[{"rolls":1,"entries":[{"type":"tag","name":"hundred"}]}],` + comment,
 	})
 	l := tables(t, d)
 	within := func(what string, got, least, most int) {
@@ -156,6 +158,7 @@ func TestEffort(t *testing.T) {
 		{"a tag with a thousand choices", pool(`rolls:10,entries:[{type:"tag",name:"thousand",expand:true}]`), 10_000, 11_000},
 		{"a file with a hundred rolls", key.Key("test:big"), 1_000_000, 1_100_000}, {"a predicate in a file", pool(`rolls:1,entries:[],conditions:["test:noted"]`), noted, noted + 100},
 		{"a function in a file", pool(`rolls:1,entries:[{type:"item",name:"apple",functions:["test:noted"]}]`), noted, noted + 500}, {"a file", key.Key("test:noted"), noted, noted + 100},
+		{"a slot source in a file", pool(`rolls:1,entries:[{type:"slots",slot_source:"test:noted"}]`), noted, noted + 100},
 		{"a file with a hundred items", key.Key("test:hundred"), 100 * noted, 103 * noted},
 		{"effects of a stew", pool(`rolls:1,entries:[{type:"item",name:"suspicious_stew",functions:[` + strings.Repeat(`{function:"set_stew_effect",effects:[{type:"night_vision",duration:1}]},`, 100) + "]}]"), 100*functionEffort + 4950*effectEffort, 100*functionEffort + 5100*effectEffort},
 		{"dyes", pool(`rolls:1,entries:[{type:"item",name:"apple",functions:[{function:"set_random_dyes",number_of_dyes:1000}]}]`), 1000 * dyeEffort, 1100 * dyeEffort},
@@ -196,8 +199,8 @@ func TestEffort(t *testing.T) {
 
 // Files may include each other, but not without an end, and not so often that it takes one to read them.
 func TestFilesInFiles(t *testing.T) {
-	files := map[string]string{"data/test/predicate/self.json": `"test:self"`, "data/test/predicate/none.json": "null", "data/test/item_modifier/none.json": "null"}
-	for _, kind := range []struct{ folder, end string }{{"predicate", `{"condition":"killed_by_player"}`}, {"item_modifier", `{"function":"set_count","count":1}`}} {
+	files := map[string]string{"data/test/predicate/self.json": `"test:self"`, "data/test/predicate/none.json": "null", "data/test/item_modifier/none.json": "null", "data/test/slot_source/none.json": "null", "data/test/slot_source/self.json": `["test:self"]`}
+	for _, kind := range []struct{ folder, end string }{{"predicate", `{"condition":"killed_by_player"}`}, {"item_modifier", `{"function":"set_count","count":1}`}, {"slot_source", `{"type":"empty"}`}} {
 		at := func(name string, i int) string {
 			return "data/test/" + kind.folder + "/" + name + strconv.Itoa(i) + ".json"
 		}
@@ -214,6 +217,9 @@ func TestFilesInFiles(t *testing.T) {
 		_, err := l.Predicate(key.Key("test:" + name))
 		if (err == nil) != fine {
 			t.Errorf("predicate %s: %v", name, err)
+		}
+		if _, err = l.Slots(snbt(t, `["test:`+name+`"]`)); (err == nil) != fine {
+			t.Errorf("slot source %s: %v", name, err)
 		}
 		if name == "self" {
 			continue
@@ -465,4 +471,188 @@ func TestPackNumbers(t *testing.T) {
 			}
 		}
 	})
+}
+
+// What the official 26.4.1 said when a command named tables of the game.
+func TestPackTablesOfCommands(t *testing.T) {
+	itemtest.EachPack(t, loadPack, func(t *testing.T, d *registry.Data) {
+		if d.Version.Protocol < 779 {
+			t.Skip("commands give everything")
+		}
+		l := tables(t, d)
+		for name, want := range map[string]bool{
+			"blocks/bee_nest": true, "blocks/ice": true, "chests/simple_dungeon": true, "gameplay/fishing": true,
+			"blocks/beehive": false, "blocks/amethyst_cluster": false, "blocks/coal_ore": false, "entities/zombie": false,
+		} {
+			if _, err := l.Read(key.MC(name), "origin", "this_entity"); (err == nil) != want {
+				t.Errorf("%s: %v", name, err)
+			}
+		}
+	})
+}
+
+// A document may only ask for what is given, except where a condition cannot hold without it. The official 26.4.1 decides the same.
+func TestWhatIsGiven(t *testing.T) {
+	const (
+		score     = `{type:"score",target:"attacker",score:"a",fallback:0}`
+		killed    = `{type:"killed_by_player"}`
+		weather   = `{type:"weather_check"}`
+		fortune   = `type:"copy_components",source:"tool"`
+		scoreless = `type:"set_count",count:` + score
+	)
+	l := inlineTables(t)
+	itemtest.Files(l.items.Data, map[string]string{
+		"data/test/loot_table/score.json":  `{"pools":[{"rolls":` + strings.NewReplacer("type:", `"type":`, "target:", `"target":`, "score:", `"score":`, "fallback:", `"fallback":`).Replace(score) + `,"entries":[]}]}`,
+		"data/test/slot_source/block.json": `{"type":"slot_range","source":"block_entity","slots":"container.0"}`,
+		"data/test/predicate/killed.json":  `{"type":"killed_by_player"}`,
+		"data/test/predicate/either.json":  `{"type":"any_of","terms":["test:killed",{"type":"weather_check"}]}`,
+	})
+	table := func(pool string) func(...string) error {
+		return func(given ...string) error {
+			_, err := l.Read(snbt(t, `{pools:[{`+pool+`}]}`), given...)
+			return err
+		}
+	}
+	entry := func(more string) func(...string) error {
+		return table(`rolls:1,entries:[{type:"item",name:"apple",` + more + `}]`)
+	}
+	only := func(condition string) func(...string) error {
+		return entry(`modifier:[{` + scoreless + `,condition:` + condition + `}]`)
+	}
+	not := func(condition string) string { return `{type:"inverted",term:` + condition + `}` }
+	all := func(terms string) string { return `{type:"all_of",terms:[` + terms + `]}` }
+	some := func(terms string) string { return `{type:"any_of",terms:[` + terms + `]}` }
+	number := func(text string) func(...string) error {
+		return func(given ...string) error {
+			_, _, err := l.Number(snbt(t, text), intFolder, given...)
+			return err
+		}
+	}
+	for name, x := range map[string]struct {
+		read func(...string) error
+		ok   bool
+	}{
+		"a table that is written": {table(`rolls:` + score + `,entries:[]`), false},
+		"a table that is named": {func(given ...string) error {
+			_, err := l.Read(key.Key("test:score"), given...)
+			return err
+		}, false},
+		"a table in a table":                    {table(`rolls:1,entries:[{type:"loot_table",value:"test:score"}]`), false},
+		"a table with what is given":            {table(`rolls:{type:"score",target:"this",score:"a",fallback:0},entries:[]`), true},
+		"a function":                            {entry(`modifier:[{` + scoreless + `}]`), false},
+		"a function for tools":                  {entry(`modifier:[{` + fortune + `}]`), false},
+		"a function that never works":           {only(killed), true},
+		"one of nothing that ever is":           {only(some(killed + `,"test:killed"`)), true},
+		"one of nothing":                        {only(some("")), true},
+		"one of two":                            {only(some(killed + `,` + weather)), false},
+		"a function that needs more things":     {only(all(weather + `,` + killed)), true},
+		"a function that needs somebody given":  {only(`{type:"entity_properties",entity:"this",predicate:{}}`), false},
+		"a condition by name":                   {only(`"test:killed"`), true},
+		"a condition by name among others":      {only(all(weather + `,"test:killed"`)), true},
+		"a condition by name that may hold":     {only(`"test:either"`), false},
+		"the opposite":                          {only(not(killed)), false},
+		"the opposite by name":                  {only(not(`"test:killed"`)), false},
+		"the opposite of the opposite":          {only(not(not(killed))), true},
+		"the opposite of what may hold":         {only(not(weather)), false},
+		"the opposite of nothing":               {only(not(all(""))), true},
+		"the opposite of one of nothing":        {only(not(some(""))), false},
+		"the opposite of what always holds":     {only(not(some(weather + `,` + not(killed)))), true},
+		"the opposite of several":               {only(not(all(weather + `,` + not(killed)))), false},
+		"a function of an entry that never is":  {entry(`modifier:[{` + scoreless + `}],condition:` + killed + ``), false},
+		"a pool that never is":                  {table(`rolls:` + score + `,entries:[],condition:` + killed + ``), true},
+		"a pool with a condition by name":       {table(`rolls:` + score + `,entries:[],condition:"test:killed"`), true},
+		"slots of a block":                      {table(`rolls:1,entries:[{type:"slots",slot_source:{type:"slot_range",source:"block_entity",slots:"container.0"}}]`), false},
+		"a condition":                           {entry(`condition:{type:"any_of",terms:[` + killed + `,{type:"entity_scores",entity:"attacker",scores:{}}]}`), true},
+		"a number in a condition":               {entry(`condition:{type:"value_check",value:` + score + `,range:1}`), false},
+		"a number":                              {number(score), false},
+		"a case that never is":                  {number(`{type:"number_dispatcher",cases:[{condition:` + killed + `,value:` + score + `}],default:1}`), true},
+		"what counts otherwise":                 {number(`{type:"number_dispatcher",cases:[{condition:` + killed + `,value:1}],default:` + score + `}`), false},
+		"a case by name that never is":          {number(`{type:"number_dispatcher",cases:[{condition:"test:killed",value:` + score + `}],default:1}`), true},
+		"a number that never is":                {number(`{type:"conditional",condition:` + killed + `,on_true:` + score + `,on_false:1}`), true},
+		"a number by name that never is":        {number(`{type:"conditional",condition:"test:killed",on_true:` + score + `,on_false:1}`), true},
+		"what counts without the condition":     {number(`{type:"conditional",condition:` + killed + `,on_true:1,on_false:` + score + `}`), false},
+		"a source of slots that needs a block":  {func(given ...string) error { _, err := l.Slots(key.Key("test:block"), given...); return err }, false},
+		"one by name in another":                {func(given ...string) error { _, err := l.Slots(snbt(t, `["test:block"]`), given...); return err }, false},
+		"a modifier that asks for the attacker": {func(given ...string) error { _, err := l.Modifier(snbt(t, `{`+scoreless+`}`), given...); return err }, false},
+		"a predicate that asks for a tool": {func(given ...string) error {
+			_, err := l.Predicate(snbt(t, `{type:"match_tool",predicate:{}}`), given...)
+			return err
+		}, true},
+	} {
+		if err := x.read(); err != nil {
+			t.Errorf("%s: %v when anything is given", name, err)
+		}
+		if err := x.read("origin", "this_entity"); (err == nil) != x.ok {
+			t.Errorf("%s: %v", name, err)
+		}
+		if err := x.read("origin", "this_entity", "attacking_entity", "tool", "block_entity"); err != nil {
+			t.Errorf("%s: %v when all of it is given", name, err)
+		}
+	}
+}
+
+// told is a source of random numbers that says what it is told, and then -1.
+type told struct{ numbers []int }
+
+func (r *told) IntN(int) int {
+	if len(r.numbers) == 0 {
+		return -1
+	}
+	next := r.numbers[0]
+	r.numbers = r.numbers[1:]
+	return next
+}
+
+func (r *told) Float32() float32 { return 0 }
+
+// A number stands for the entry at that place of a list or of the file of a tag. The levels of an enchantment with only one take none.
+func TestChoicesHaveAnOrder(t *testing.T) {
+	d := itemtest.Data(itemtest.Spec{Name: "apple"}, itemtest.Spec{Name: "stick"}, itemtest.Spec{Name: "suspicious_stew"})
+	levels := func(n int32) *nbt.Compound { return nbt.NewCompound().Put("max_level", n) }
+	itemtest.Registry(d, "enchantment", []string{"a", "b", "c", "d"}, levels(1), levels(3), levels(1), levels(1))
+	itemtest.Tag(d, "enchantment", "test:inner", "a", "b", "d")
+	itemtest.Tag(d, "enchantment", "test:mixed", "a", "b", "c", "d")
+	itemtest.Tag(d, "enchantment", "test:no_file", "a", "c")
+	itemtest.Tag(d, "item", "test:food", "apple", "stick")
+	itemtest.Files(d, map[string]string{
+		"data/test/tags/enchantment/inner.json": `{"values":["b","a","d"]}`, "data/test/tags/enchantment/mixed.json": `{"values":["d",{"id":"nothing","required":false},"#test:inner","c","b"]}`,
+		"data/test/tags/item/food.json": `{"values":["stick","apple"]}`,
+	})
+	l := tables(t, d)
+	roll := func(entry string, numbers ...int) string {
+		t.Helper()
+		table, err := l.Read(snbt(t, `{pools:[{rolls:1,entries:[{`+entry+`}]}]}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := &told{numbers}
+		stacks, err := l.RollTable(nil, table, &Context{Rand: r})
+		if err != nil || len(stacks) != 1 || len(r.numbers) > 0 {
+			t.Fatalf("%s: %v %v, %v are left", entry, stacks, err, r.numbers)
+		}
+		return nbt.Format(l.items.Encode(stacks[0]))
+	}
+	for options, want := range map[string]string{`["c","a"]`: "ca", `"#test:mixed"`: "dbac", `["a","#test:inner","c"]`: "abdc", `"#test:no_file"`: "ac"} {
+		for i, name := range want {
+			numbers := []int{i}
+			if name == 'b' {
+				numbers = append(numbers, 2)
+			}
+			got := roll(`type:"item",name:"stick",functions:[{function:"enchant_randomly",only_compatible:false,options:`+options+`}]`, numbers...)
+			if level := map[bool]string{true: "3", false: "1"}[name == 'b']; !strings.Contains(got, `"minecraft:enchantments":{"minecraft:`+string(name)+`":`+level+`}`) {
+				t.Errorf("%d of %s is %s", i, options, got)
+			}
+		}
+	}
+	for i, want := range []string{"stick", "apple"} {
+		if got := roll(`type:"tag",name:"test:food",expand:true`, i); !strings.Contains(got, want) {
+			t.Errorf("%d of the food is %s", i, got)
+		}
+	}
+	// The usual time of a stew is not saved.
+	for seconds, saved := range map[string]bool{"8": false, "7": true} {
+		if got := roll(`type:"item",name:"suspicious_stew",functions:[{function:"set_stew_effect",effects:[{type:"poison",duration:`+seconds+`}]}]`, 0); strings.Contains(got, "duration") != saved {
+			t.Errorf("a stew of %s seconds is %s", seconds, got)
+		}
+	}
 }

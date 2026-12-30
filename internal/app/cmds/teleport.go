@@ -169,7 +169,7 @@ func (c *Commands) levelOf(e *entity.Entity) *tick.Level {
 }
 
 func inBounds(p geom.Vec3) bool {
-	return math.Abs(p.X) < farthest && math.Abs(p.Z) < farthest && p.Y >= -highest && p.Y < highest
+	return p.X >= -farthest && p.X < farthest && p.Z >= -farthest && p.Z < farthest && p.Y >= -highest && p.Y < highest
 }
 
 const loadEffort = 1 << 14 // for a chunk that is read or made while everybody waits, 256 of them for a usual line

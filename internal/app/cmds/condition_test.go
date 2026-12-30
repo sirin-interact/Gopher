@@ -530,7 +530,7 @@ func TestConditionCompletion(t *testing.T) {
 		return &tree.Nodes[i]
 	}
 	for path, asks := range map[string]bool{
-		"if biome pos biome": false, "if data storage source": true, "if dimension dimension": false, "if entity entities": false, "if function name": true, "if items entity source slots": false,
+		"if biome pos biome": false, "if data storage source": true, "if dimension dimension": false, "if entity entities": false, "if function name": true, "if items entity source slots": true,
 		"if predicate predicate": true, "if score target": true, "if score target targetObjective": false, "if score target targetObjective < source": true,
 		"unless score target targetObjective >= source sourceObjective": false, "unless stopwatch id": true,
 	} {

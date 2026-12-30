@@ -87,6 +87,50 @@ func TestSavedDisplays(t *testing.T) {
 	}
 }
 
+// Entities round fractions down, and too large ones become the closest number.
+func TestNumbersOfDisplays(t *testing.T) {
+	b := newPackLab(t, versions[0], &testSky{})
+	base := dyed("tropical_fish/base_color", "Variant", 16, false)
+	for in, want := range map[any]int32{3e9: math.MaxInt32, 1e30: math.MaxInt32, float32(3e9): math.MaxInt32, -1.5: -2, -0.5: -1, int64(3e9): -1294967296} {
+		e, err := b.Load(nbt.NewCompound().Put("id", "minecraft:text_display").Put("Pos", doubles(geom.Vec3{Y: 70})).Put("glow_color_override", in).Put("text_opacity", in))
+		if err != nil {
+			t.Fatal(err)
+		}
+		c := b.Save(e)
+		if got, _ := c.Get("glow_color_override"); got != want {
+			t.Errorf("%v is the color %v, want %d", in, got, want)
+		}
+		if got, _ := c.Get("text_opacity"); got != int8(want) {
+			t.Errorf("%v is the opacity %v, want %d", in, got, int8(want))
+		}
+		if got := base.put(b.Entities, "no color", in); got != want {
+			t.Errorf("%v is the variant %v, want %d", in, got, want)
+		}
+	}
+}
+
+// What the official servers made of numbers that do not fit into a byte.
+func TestBytesOfDisplays(t *testing.T) {
+	for _, version := range versions {
+		t.Run(version, func(t *testing.T) {
+			b := newPackLab(t, version, &testSky{})
+			for in, want := range map[any][2]int8{300.7: {44, 127}, -300.7: {-45, -128}, 3e9: {-1, 127}, -1.5: {-2, -2}, int32(300): {44, 44}} {
+				e, err := b.Load(nbt.NewCompound().Put("id", "minecraft:text_display").Put("Pos", doubles(geom.Vec3{Y: 70})).Put("text_opacity", in))
+				if err != nil {
+					t.Fatal(err)
+				}
+				which := 0
+				if version == "26.4.1" {
+					which = 1
+				}
+				if got, _ := b.Save(e).Get("text_opacity"); got != want[which] {
+					t.Errorf("%v is the opacity %v, want %d", in, got, want[which])
+				}
+			}
+		})
+	}
+}
+
 func TestBrokenDisplays(t *testing.T) {
 	for _, v := range []any{nil, "x", nbt.NewCompound(), nbt.NewList(nbt.Float, float32(1)), nbt.NewCompound().Put("translation", nbt.NewList(nbt.String, "a", "b", "c"))} {
 		if p, ok := readPose(v); ok {

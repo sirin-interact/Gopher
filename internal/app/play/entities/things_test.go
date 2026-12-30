@@ -405,7 +405,15 @@ func TestSavedThings(t *testing.T) {
 			t.Errorf("entered twice: %v", err)
 		}
 	}
+	empty := b.drop("stone", 5, 1, 64, 1)
+	b.SetStack(empty, item.Stack{})
+	saved := b.Save(empty)
+	nbt.EncodeNetwork(nil, saved) // must not panic
+	if v, ok := saved.Get("Item"); ok {
+		t.Errorf("an empty item is saved as %v", v)
+	}
 	b.pass(1)
+	equal(t, "an empty item is there", alive(empty), false)
 }
 
 // TestMobWithoutLogic: what nobody models stands still and is saved with everything it had.

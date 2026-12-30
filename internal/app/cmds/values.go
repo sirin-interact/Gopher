@@ -4,7 +4,6 @@ import (
 	"unicode/utf16"
 
 	"github.com/sirin-interact/gopher/internal/domain/command"
-	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/loot"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
@@ -116,9 +115,9 @@ type amount struct {
 }
 
 func (c *Commands) amountArg(kind, context string) *command.Node {
-	return command.Arg("provider", c.document(kind, context, kind, "{-+.0123456789", func(v any) (any, error) {
+	return command.Arg("provider", c.document(kind, context, kind, "{-+.0123456789", func(v any, given ...string) (any, error) {
 		before := c.bytesRead()
-		whole, real, err := c.env.Loot.Number(v, kind)
+		whole, real, err := c.env.Loot.Number(v, kind, given...)
 		size := c.bytesRead() - before
 		if _, named := v.(key.Key); !named {
 			size = command.Size(v)
@@ -171,15 +170,19 @@ func (c *Commands) occasions(compute *command.Node, amounts func(at *command.Nod
 		if err != nil {
 			return nil, err
 		}
-		x := c.occasion(src, geom.Vec3{X: float64(at.X) + 0.5, Y: float64(at.Y) + 0.5, Z: float64(at.Z) + 0.5})
+		x := c.occasion(src, src.Pos)
 		if state, ok := src.Level.Blocks.Get(at); ok {
-			x.State = &state
+			c.showBlock(x, at, state)
 		}
 		return x, nil
 	}
 	aboutEntity := func(src *Source, line *command.Context) (*loot.Context, error) {
-		_, err := c.entity(src, line, "computeTarget") // no number can ask about it yet
-		return c.occasion(src, src.Pos), err
+		e, err := c.entity(src, line, "computeTarget")
+		x := c.occasion(src, src.Pos)
+		if err == nil && c.env.Subject != nil {
+			x.Target = seenFrom(src.Pos, c.env.Subject(e))
+		}
+		return x, err
 	}
 	return compute.Then(
 		amounts(command.Word("default"), "command_compute_default", here),

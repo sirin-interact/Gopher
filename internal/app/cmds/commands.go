@@ -13,6 +13,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item/enchant"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
@@ -117,6 +118,7 @@ type Commands struct {
 	diary    diary
 	dice     dice
 	library  library
+	early    bool                 // while the game time has not moved on yet
 	files    map[string][]key.Key // of the datapacks, by folder
 }
 
@@ -133,6 +135,9 @@ func New(env Env) *Commands {
 	c.types, _ = entity.NewTypes(env.Data) // the entities of the game do not start with data that is wrong
 	for i := range c.kinds {
 		c.kinds[i] = env.Lang.Plain(c.kindName(registry.ID(i)))
+	}
+	if env.Loot != nil {
+		env.Loot.Sequence = func(name key.Key) enchant.Rand { return c.sequence(name) }
 	}
 	c.addHelp()
 	c.addList()

@@ -33,8 +33,9 @@ type mind struct {
 
 	// Whom it has to do with.
 	target entity.ID
-	lost   int32 // ticks since it saw its target
-	noted  int32 // age at the last hit it has reacted to
+	lost   int32     // ticks since it saw its target
+	noted  int32     // age at the last hit it has reacted to
+	grudge entity.ID // who hurt it before a hit that makes nobody angry
 	mate   entity.ID
 	feeder entity.ID // the player whose food it follows
 	parent entity.ID

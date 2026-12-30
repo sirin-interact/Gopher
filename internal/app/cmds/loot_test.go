@@ -12,6 +12,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/inventory"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/loot"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
@@ -85,7 +86,6 @@ func TestLootEverywhere(t *testing.T) {
 			{"insert 4 4 4", 2, nil, []string{"0: 5 stone", "1: 3 dirt"}, 0},
 			{"spawn 1 2 3", 2, nil, nil, 2},
 			{"replace block 4 4 4 container.25", 2, nil, []string{"25: 5 stone", "26: 3 dirt"}, 0},
-			{"replace block 4 4 4 container.26", 1, nil, []string{"26: 5 stone"}, 0},
 			{"replace block 4 4 4 container.3 1", 1, nil, []string{"3: 5 stone"}, 0},
 			{"replace block 4 4 4 container.3 0", 0, nil, nil, 0},
 			{"replace entity @a container.7", 4, []string{"7: 5 stone", "8: 3 dirt"}, nil, 0},
@@ -120,7 +120,9 @@ func TestLootEverywhere(t *testing.T) {
 }
 
 func TestLootFailures(t *testing.T) {
-	g, c := looted()
+	g, _ := looted()
+	g.data.Version.Protocol = protocol26_4 - 1 // later versions do not even take a table that leads back to itself
+	c := New(g.env())
 	const broken = "command.failed"
 	for line, want := range map[string]string{
 		"loot give @e[type=player,name=Carl] loot {}":               "argument.entity.notfound.player",
@@ -138,8 +140,8 @@ func TestLootFailures(t *testing.T) {
 		"loot insert 2 2 2 loot {}":                                 "commands.item.target.not_a_container(2, 2, 2)",
 		"loot replace block 4 -1 4 container.0 loot {}":             "argument.pos.outofworld",
 		"loot replace block 1 2 3 container.0 loot {}":              "commands.item.target.not_a_container(1, 2, 3)",
-		"loot replace block 4 4 4 container.27 loot {}":             "commands.item.target.no_such_slot(container.27)",
-		"loot replace block 4 4 4 weapon.mainhand 3 loot test:pair": "commands.item.target.no_such_slot(weapon.mainhand)",
+		"loot replace block 4 4 4 container.27 loot {}":             "commands.item.target.no_such_slot(27)",
+		"loot replace block 4 4 4 weapon.mainhand 3 loot test:pair": "commands.item.target.no_such_slot(98)",
 		"loot spawn ~ ~ ~ loot test:loop":                           broken,
 		"loot spawn ~ ~ ~ loot " + lootTable(`{rolls:1,entries:[{type:"loot_table",value:"test:loop"}]}`, lootPool("stone", 1)): broken,
 	} {
@@ -259,13 +261,19 @@ func TestLootWithoutRoom(t *testing.T) {
 	}
 	alice.bag.Set(4, item.Stack{Item: 1, Count: 62})
 	chest.Set(4, item.Stack{Item: 1, Count: 62})
-	g.says(t, c, "loot give Alice loot test:pair", "commands.drop.success.multiple(2)")
+	g.says(t, c, "loot give Alice loot test:pair", "commands.drop.success.multiple(0)")
 	equal(t, "her stones", alice.bag.Get(4).Count, 64)
-	equal(t, "stacks beside her", len(g.drops), 2)
+	alice.bag.Set(inventory.Offhand, item.Stack{Item: 2, Count: 60})
+	g.says(t, c, "loot give Alice loot test:pair", "commands.drop.success.single(3, chat.square_brackets(block.minecraft.dirt))")
+	equal(t, "her dirt", alice.bag.Get(inventory.Offhand).Count, 63)
+	alice.mode = creativeMode
+	g.says(t, c, "loot give Alice loot test:pair", "commands.drop.success.multiple(2)")
+	equal(t, "her dirt", alice.bag.Get(inventory.Offhand).Count, 64)
+	g.says(t, c, "loot give Alice loot "+lootTable(lootPool("stone", 0)), "commands.drop.success.multiple(0)")
 	g.says(t, c, "loot insert 4 4 4 loot test:pair", "commands.drop.success.single(2, chat.square_brackets(block.minecraft.stone))")
 	g.says(t, c, "loot insert 4 4 4 loot test:pair", "commands.drop.success.multiple(0)")
 	equal(t, "stones in the chest", chest.Get(4).Count, 64)
-	equal(t, "nothing else fell down", len(g.drops), 2)
+	equal(t, "nothing fell down", len(g.drops), 0)
 }
 
 // Only what was dropped counts, not what a plugin refused.
@@ -318,8 +326,8 @@ func TestLootSlots(t *testing.T) {
 	g.says(t, c, "loot replace block 4 4 4 container.2 3 loot test:pair", "commands.drop.success.multiple(3)")
 	equal(t, "behind the stacks", chest.Get(4), item.Stack{})
 	equal(t, "behind the count", chest.Get(5).Item, 3)
-	g.says(t, c, "loot replace block 4 4 4 container.26 1 loot {}", "commands.drop.success.multiple(1)")
-	g.says(t, c, "loot replace block 4 4 4 container.20 2147483647 loot test:pair", "commands.drop.success.multiple(7)")
+	g.says(t, c, "loot replace block 4 4 4 container.26 1 loot {}", "commands.drop.success.single(0, chat.square_brackets(block.minecraft.air))")
+	g.says(t, c, "loot replace block 4 4 4 container.20 2147483647 loot test:pair", "command.failed")
 	same(t, "the end of the chest", g.content(chest)[len(g.content(chest))-2:], "20: 5 stone", "21: 3 dirt")
 	g.says(t, c, "loot replace entity Alice armor.feet loot test:pair", "commands.drop.success.multiple(2)")
 	same(t, "armour", g.content(alice.bag)[inventory.Feet:inventory.Feet+2], "36: 5 stone", "37: 3 dirt")
@@ -473,4 +481,45 @@ func TestLootOfEveryVersion(t *testing.T) {
 		c.Run(bolt, "loot spawn 1 2 3 mine 2 2 2 mainhand")
 		same(t, "a tool of a lightning bolt", g.console, "Entity can't hold any items")
 	})
+}
+
+// The game fills what is there before it trips over the end of a container, and then no store hears of it.
+func TestLootBeyondTheEnd(t *testing.T) {
+	g, c := looted()
+	chest := g.chest(0, geom.BlockPos{X: 4, Y: 4, Z: 4})
+	g.setScore("a", "kills", 5)
+	for _, line := range []string{"container.26 loot test:pair", "container.26 2 loot " + lootTable(lootPool("stone", 5))} {
+		chest.Set(26, item.Stack{})
+		g.says(t, c, "execute store result score a kills run loot replace block 4 4 4 "+line, "command.failed")
+		same(t, line, g.content(chest), "26: 5 stone")
+	}
+	equal(t, "what was stored", g.kills("a"), 5)
+	g.says(t, c, "loot replace block 4 4 4 container.25 loot test:pair", "commands.drop.success.multiple(2)")
+}
+
+// Functions may leave nothing of a stack, which still counts where it has a place.
+func TestLootOfNothing(t *testing.T) {
+	const air = "chat.square_brackets(block.minecraft.air)"
+	g, c := looted()
+	chest := g.chest(0, geom.BlockPos{X: 4, Y: 4, Z: 4})
+	chest.Set(3, item.Stack{Item: 1, Count: 1})
+	none := " loot " + lootTable(lootPool("stone", 0))
+	g.says(t, c, "loot spawn 1 2 3"+none, "commands.drop.success.single(0, "+air+")")
+	g.says(t, c, "loot spawn 1 2 3 loot "+lootTable(lootPool("stone", -4), lootPool("dirt", 1)), "commands.drop.success.multiple(2)")
+	equal(t, "drops", len(g.drops), 1)
+	g.says(t, c, "loot insert 4 4 4"+none, "commands.drop.success.multiple(0)")
+	g.says(t, c, "loot replace block 4 4 4 container.3"+none, "commands.drop.success.single(0, "+air+")")
+	equal(t, "the slot", chest.Get(3), item.Stack{})
+	g.says(t, c, `loot spawn 1 2 3 loot {pools:[{rolls:1,entries:[{type:"empty"}]}]}`, "commands.drop.success.multiple(0)")
+}
+
+// Whoever keeps the block entities tells the tables what is in one.
+func TestLootOfBlockEntities(t *testing.T) {
+	g, c := looted()
+	g.install(map[string]string{"data/minecraft/loot_table/blocks/chest.json": `{"pools":[{"rolls":1,"entries":[{"type":"dynamic","name":"content"}]}]}`})
+	g.tables.Block = func(x *loot.Context, at geom.BlockPos) {
+		x.Dynamic = func(key.Key) []item.Stack { return []item.Stack{g.chest(0, at).Get(0)} }
+	}
+	g.chest(0, geom.BlockPos{X: 4, Y: 4, Z: 4}).Set(0, item.Stack{Item: 2, Count: 7})
+	g.says(t, c, "loot spawn 1 2 3 mine 4 4 4", "commands.drop.success.single_with_table(7, chat.square_brackets(block.minecraft.dirt), minecraft:blocks/chest)")
 }
