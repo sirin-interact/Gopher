@@ -30,6 +30,7 @@ type bossBar struct {
 
 var (
 	barColors = []string{"pink", "blue", "red", "green", "yellow", "purple", "white"}
+	barTints  = []string{"red", "blue", "dark_red", "green", "yellow", "dark_blue", "white"} // of their names in messages
 	barStyles = []string{"progress", "notched_6", "notched_10", "notched_12", "notched_20"}
 )
 
@@ -386,7 +387,11 @@ func (c *Commands) addBars() {
 			})))))
 }
 
-func (b *bossBar) label() text.Text { return command.Translate("chat.square_brackets", b.title) }
+func (b *bossBar) label() text.Text {
+	hover := nbt.NewCompound().Put("action", "show_text").Put("value", string(b.name))
+	label := wrap(command.Translate("chat.square_brackets", b.title)).Put("color", barTints[b.color])
+	return text.Text{Value: label.Put("hover_event", hover).Put("insertion", string(b.name))}
+}
 
 func (b *bossBar) filled() float32 {
 	if b.progress != nil {

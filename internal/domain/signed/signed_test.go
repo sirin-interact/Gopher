@@ -131,7 +131,11 @@ func TestWindow(t *testing.T) {
 	for _, x := range s {
 		w.Add(x)
 	}
-	if _, ok := w.Take(Seen{Passed: 30, Shown: 1<<20 - 1, Sum: Sum(s[:20])}); ok {
+	wrong := Sum(s[10:]) + 1
+	if wrong == 0 { // which means that the client says nothing
+		wrong++
+	}
+	if _, ok := w.Take(Seen{Passed: 30, Shown: 1<<20 - 1, Sum: wrong}); ok {
 		t.Error("a wrong sum was accepted")
 	}
 	w = Window{}
