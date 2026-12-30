@@ -53,6 +53,7 @@ public final class EventBridge {
         ActEvents.register(this);
         MomentEvents.register(this);
         FrequentEvents.register(this);
+        SearchEvents.register(this);
         RaidEvents.register(this);
     }
 

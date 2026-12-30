@@ -73,8 +73,11 @@ public final class Bars {
         return known;
     }
 
+    /** Tasks of plugins often go on with a player who has left. Nobody would ever take the bar away from that one. */
     public static void show(BossBar bar, Player player) {
-        BossBarImplementation.get(bar, Shown.class).add(player);
+        if (Live.players().isCurrent(player)) {
+            BossBarImplementation.get(bar, Shown.class).add(player);
+        }
     }
 
     public static void hide(BossBar bar, Player player) {

@@ -117,7 +117,9 @@ final class EventChecks {
             Map.entry("CubeSwallows", "io.papermc.paper.event.entity.SulfurCubeSwallowItemEvent"),
             Map.entry("Clash", "io.papermc.paper.event.entity.EntityCollideWithEntityEvent"),
             Map.entry("Lands", "io.papermc.paper.event.entity.EntityLandEvent"),
-            Map.entry("TradeQuote", "io.papermc.paper.event.inventory.TradeResultUpdateEvent"));
+            Map.entry("TradeQuote", "io.papermc.paper.event.inventory.TradeResultUpdateEvent"),
+            Map.entry("GeyserLifts", "io.papermc.paper.event.entity.EntityPotentSulfurLaunchEvent"),
+            Map.entry("RulesSend", "io.papermc.paper.event.connection.configuration.PlayerCodeOfConductSendEvent"));
 
     private EventChecks() {}
 
@@ -525,7 +527,7 @@ final class EventChecks {
     private static Set<String> fromCore() throws IOException {
         try (BufferedReader lines = new BufferedReader(new InputStreamReader(
                 Silence.class.getResourceAsStream("/gopher/plugin/silent-events.txt"), StandardCharsets.UTF_8))) {
-            return lines.lines().filter(line -> line.contains(" ")).map(line -> line.split(" ")[0]).collect(Collectors.toSet());
+            return lines.lines().filter(line -> line.contains(" ") && !line.startsWith("#")).map(line -> line.split(" ")[0]).collect(Collectors.toSet());
         }
     }
 

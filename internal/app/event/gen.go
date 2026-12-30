@@ -309,6 +309,9 @@ const (
 	KindItemScuffs              Kind = 594
 	KindWaterSplash             Kind = 595
 	KindTradeQuote              Kind = 596
+	KindGeyserLifts             Kind = 597
+	KindStructureSearch         Kind = 598
+	KindRulesSend               Kind = 599
 	KindRaidCalled              Kind = 530
 	KindRaidWave                Kind = 531
 	KindRaidDecided             Kind = 532
@@ -3349,6 +3352,36 @@ type TradeQuote struct { // event 596
 }
 
 func (*TradeQuote) Kind() Kind { return KindTradeQuote }
+
+type GeyserLifts struct { // event 597
+	ID    int32
+	W     int32
+	Block geom.BlockPos
+	From  geom.Vec3
+	V     geom.Vec3
+}
+
+func (*GeyserLifts) Kind() Kind { return KindGeyserLifts }
+
+type StructureSearch struct { // event 598
+	Cancel
+	W      int32
+	From   geom.BlockPos
+	Names  []string // mut
+	Radius int32
+	Fresh  bool
+	Found  *geom.BlockPos // mut
+	What   string         // mut
+}
+
+func (*StructureSearch) Kind() Kind { return KindStructureSearch }
+
+type RulesSend struct { // event 599
+	Who   Guest
+	Rules *string // mut
+}
+
+func (*RulesSend) Kind() Kind { return KindRulesSend }
 
 type RaidCalled struct { // event 530
 	Cancel

@@ -33,7 +33,11 @@ public final class TestRegion {
     }
 
     public static void playerInput(Region region, int id, int keys) {
-        playerValue(region, Layout.OFF_INPUTS, id, keys);
+        playerInput(region, id, keys, -1);
+    }
+
+    public static void playerInput(Region region, int id, int keys, int held) {
+        playerValue(region, Layout.OFF_INPUTS, id, keys | (held + 1) << 8);
     }
 
     private static void playerValue(Region region, int base, int id, int value) {

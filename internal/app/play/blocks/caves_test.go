@@ -1,8 +1,10 @@
 package blocks
 
 import (
+	"fmt"
 	"testing"
 
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
@@ -178,8 +180,22 @@ func TestIceCrystalsAndShelfMushroomsHangOnBlocks(t *testing.T) {
 	})
 }
 
+// lifter writes down whom geysers throw up.
+type lifter struct {
+	Quiet
+	lifts []string
+}
+
+func (*lifter) Wants() Frequent { return Geysers }
+
+func (x *lifter) Lifted(at Place, _ *entity.Entity, from geom.Vec3, gain float64) {
+	x.lifts = append(x.lifts, fmt.Sprint(gain, " from ", from.X, " ", from.Y-float64(at.Pos.Y), " ", from.Z))
+}
+
 func TestPotentSulfur(t *testing.T) {
 	whereKnown(t, "minecraft:potent_sulfur", func(t *testing.T, s *scene) {
+		heard := &lifter{}
+		s.b.env.Listener = heard
 		at := p3(0, 2, 0)
 		s.fill(p3(-5, 1, -5), p3(5, 3, 5), "stone")
 		s.put(at, "potent_sulfur")
@@ -203,6 +219,9 @@ func TestPotentSulfur(t *testing.T) {
 		s.run(2)
 		if fish.Body.Vel.Y <= 0 {
 			t.Error("the geyser lifts nothing")
+		}
+		if x := heard.lifts; len(x) == 0 || x[0] != "0.2 from 0.5 2 0.5" {
+			t.Errorf("others heard %q", x)
 		}
 		s.until(3*ticksPerSecond, "the end of it", func() bool { return !erupting() })
 		s.put(p3(0, 1, 0), "lava")

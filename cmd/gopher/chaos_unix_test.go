@@ -52,14 +52,9 @@ func siteOf(i int) geom.BlockPos {
 }
 
 func (l *ledger) prepare() {
-	l.command(fmt.Sprintf("minecraft:forceload add %d 0 %d 15", siteOf(0).X, siteOf(ledgerSites-1).X))
-	l.says("force loaded")
+	l.arrive()
 	for i := range ledgerSites {
 		p := siteOf(i)
-		for loaded := ""; !strings.HasPrefix(loaded, "Test passed"); time.Sleep(50 * time.Millisecond) {
-			l.command(fmt.Sprintf("minecraft:execute if loaded %d %d %d", p.X, p.Y, p.Z))
-			loaded = l.expect(countAnswer, patience)
-		}
 		l.command(fmt.Sprintf("minecraft:setblock %d %d %d minecraft:barrel", p.X, p.Y, p.Z))
 		l.command(fmt.Sprintf(`minecraft:summon minecraft:armor_stand %d %d %d {NoGravity:1b,Invulnerable:1b,Tags:["ledger%d"]}`, p.X, p.Y+2, p.Z+2, i))
 	}
@@ -69,6 +64,20 @@ func (l *ledger) prepare() {
 	}
 	l.command("minecraft:scoreboard objectives add ledger dummy")
 	l.says("Created new objective")
+	l.save() // or a server that is killed soon has none of the places
+}
+
+// arrive waits for the land of all places. After a start only that around the spawn is there, and a crash may have taken the order for the rest.
+func (l *ledger) arrive() {
+	l.Helper()
+	l.command(fmt.Sprintf("minecraft:forceload add %d 0 %d 15", siteOf(0).X, siteOf(ledgerSites-1).X))
+	for i := range ledgerSites {
+		p := siteOf(i)
+		for loaded := ""; !strings.HasPrefix(loaded, "Test passed"); time.Sleep(50 * time.Millisecond) {
+			l.command(fmt.Sprintf("minecraft:execute if loaded %d %d %d", p.X, p.Y, p.Z))
+			loaded = l.expect(countAnswer, patience)
+		}
+	}
 }
 
 func dataOf(n int) string {
@@ -115,6 +124,7 @@ var ledgerAnswer = regexp.MustCompile(`has the following (?:block|entity) data: 
 // check wants the last saved numbers or newer ones.
 func (l *ledger) check() {
 	l.Helper()
+	l.arrive()
 	const path = `components."minecraft:custom_data".n`
 	for what, safe := range l.safe {
 		kind, number, _ := strings.Cut(what, " ")
@@ -206,6 +216,13 @@ func chaosServer(t *testing.T, version, properties string) (*kit, string) {
 	return k, dir
 }
 
+// atFirst is soon for the first player after a start, who may have to wait until the program that makes land has started as well.
+func atFirst(t *testing.T) context.Context {
+	ctx, cancel := context.WithTimeout(t.Context(), startLimit)
+	t.Cleanup(cancel)
+	return ctx
+}
+
 // TestKilledUnderLoad ends a server at any moment with land, plugins and players, and looks for everything that was saved.
 func TestKilledUnderLoad(t *testing.T) {
 	k, dir := chaosServer(t, newest(), "max-players=200\nview-distance=6\n")
@@ -226,7 +243,7 @@ func TestKilledUnderLoad(t *testing.T) {
 		}
 		l.running = k.startLand(t, dir)
 		clerk := l.join(client.Options{Name: "Clerk"})
-		clerk.must("settle", clerk.Settle(soon(t)))
+		clerk.must("settle", clerk.Settle(atFirst(t)))
 		up := time.Since(begun)
 		if first {
 			l.prepare()
@@ -272,7 +289,7 @@ func TestKilledUnderLoad(t *testing.T) {
 	}
 	l.running = k.startLand(t, dir)
 	clerk := l.join(client.Options{Name: "Clerk"})
-	clerk.must("settle", clerk.Settle(soon(t)))
+	clerk.must("settle", clerk.Settle(atFirst(t)))
 	l.check()
 	l.command("stop")
 	l.wantEnd(exitOK)

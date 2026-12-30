@@ -23,7 +23,8 @@ const (
 	maxDescriptor = 1 << 20
 )
 
-var bootstrapper = regexp.MustCompile(`(?m)^["']?bootstrapper["']?\s*:`)
+// bootstrapper also matches descriptions that are written as JSON, which YAML allows.
+var bootstrapper = regexp.MustCompile(`(?m)(?:^|[{,])\s*["']?bootstrapper["']?\s*:`)
 
 // hasBootstrappers looks for plugins that may bring datapacks along or change registries and tags.
 func (s *site) hasBootstrappers() bool {
