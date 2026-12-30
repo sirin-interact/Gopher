@@ -11,7 +11,10 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
-const spectatorMode = 3
+const (
+	creativeMode  = 1
+	spectatorMode = 3
+)
 
 // Cameras let spectators look through the eyes of others.
 type Cameras interface {

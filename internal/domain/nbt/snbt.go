@@ -125,22 +125,25 @@ type SyntaxError struct {
 	Msg string
 }
 
+// EmptyKey is the message for a key without a name. Its place is the end of the value.
+const EmptyKey = "empty key"
+
 func (e *SyntaxError) Error() string { return fmt.Sprintf("snbt: %s at %d", e.Msg, e.Pos) }
 
 // Parse reads one stringified NBT value that spans the whole input.
 func Parse(s string) (any, error) {
-	v, n, err := ParsePrefix(s)
+	p := parser{s: s, unnamed: true}
+	v, err := p.value(0)
 	if err != nil {
 		return nil, err
 	}
-	p := parser{s: s, i: n}
 	if p.space(); p.i != len(s) {
 		return nil, p.errorf("trailing data")
 	}
 	return v, nil
 }
 
-// ParsePrefix reads one value from the start of s and returns the number of bytes consumed.
+// ParsePrefix reads one value from the start of a line that somebody typed and returns the number of bytes consumed.
 func ParsePrefix(s string) (any, int, error) {
 	p := parser{s: s}
 	v, err := p.value(0)
@@ -148,8 +151,9 @@ func ParsePrefix(s string) (any, int, error) {
 }
 
 type parser struct {
-	s string
-	i int
+	s       string
+	i       int
+	unnamed bool // keys may be empty, as they are around the elements of mixed lists
 }
 
 func (p *parser) errorf(format string, args ...any) error {
@@ -278,6 +282,9 @@ func (p *parser) compound(depth int) (any, error) {
 		v, err := p.value(depth + 1)
 		if err != nil {
 			return nil, err
+		}
+		if key == "" && !p.unnamed {
+			return nil, p.errorf(EmptyKey)
 		}
 		c.Put(key, v)
 		if err := p.separator('}'); err != nil {

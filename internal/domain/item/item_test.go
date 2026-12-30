@@ -1,6 +1,7 @@
 package item_test
 
 import (
+	"math"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -136,6 +137,35 @@ func TestSavedForm(t *testing.T) {
 	}
 	if c.EncodeNested(stack(c, "stone", 1)).Has("count") || !c.EncodeNested(stack(c, "stone", 2)).Has("count") {
 		t.Error("nested counts are wrong")
+	}
+}
+
+// Whole numbers of components lose their fraction, as on the official servers. Only too large fractions become the closest number.
+func TestNumbersOfComponents(t *testing.T) {
+	c := testCatalog(t)
+	for _, x := range []struct {
+		in    any
+		whole int32
+		small int8
+	}{
+		{-1.5, -1, -1}, {-0.5, 0, 0}, {float32(-1.5), -1, -1}, {1.9, 1, 1}, {300.7, 300, 44}, {-129.0, -129, 127},
+		{3e9, math.MaxInt32, -1}, {float32(3e9), math.MaxInt32, -1}, {1e30, math.MaxInt32, -1}, {-3e9, math.MinInt32, 0}, {-1e30, math.MinInt32, 0},
+		{int64(3e9), -1294967296, 0}, {int32(300), 300, 44},
+	} {
+		p, err := c.DecodePatch(nbt.NewCompound().Put("dyed_color", x.in).Put("fireworks", nbt.NewCompound().Put("flight_duration", x.in)))
+		if err != nil {
+			t.Errorf("%v: %v", x.in, err)
+			continue
+		}
+		s := stack(c, "stone", 1)
+		s.Patch = p
+		if v, _ := c.Get(s, c.Types.DyedColor); v != x.whole {
+			t.Errorf("%v is the color %v, want %d", x.in, v, x.whole)
+		}
+		v, _ := c.Get(s, component(c, "fireworks"))
+		if n, _ := v.(*nbt.Compound).Int64("flight_duration"); n != int64(x.small) {
+			t.Errorf("%v is the duration %d, want %d", x.in, n, x.small)
+		}
 	}
 }
 
@@ -325,7 +355,7 @@ func TestPackReports(t *testing.T) {
 				}
 				if own, ok := c.Default(s.Item, v.Type); !ok {
 					t.Errorf("%s has no default for %s", name, d.Reg["minecraft:data_component_type"].Key(v.Type))
-				} else if _, raw := own.(item.Opaque); !raw {
+				} else if _, raw := own.(item.Opaque); !raw && (v.Type != c.Types.Instrument || d.Version.Protocol >= 775) {
 					t.Errorf("%s: the default of %s is %v, want %v", name, d.Reg["minecraft:data_component_type"].Key(v.Type), own, v.Data)
 				}
 			}
@@ -366,6 +396,10 @@ func TestPackDefaults(t *testing.T) {
 		}
 		if v, _ := c.Get(stack(c, "flower_banner_pattern", 1), c.Types.ProvidesBannerPatterns); v != "#minecraft:pattern_item/flower" {
 			t.Errorf("the flower pattern provides %v", v)
+		}
+		horn := c.With(stack(c, "goat_horn", 1), c.Types.Instrument, "minecraft:ponder_goat_horn")
+		if kept, before := horn.Patch != nil, d.Version.Protocol < 775; kept != before {
+			t.Errorf("a horn with its usual sound keeps it: %v", kept)
 		}
 		for name, want := range map[string]registry.ID{"damage": c.Types.Damage, "potion_contents": c.Types.PotionContents, "map_id": c.Types.MapID} {
 			if component(c, name) != want || want == registry.None {

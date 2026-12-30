@@ -21,6 +21,7 @@ argument.scoreboardDisplaySlot.invalid 1
 argument.style.invalid 1
 arguments.function.tag.unknown 1
 arguments.function.unknown 1
+arguments.item.overstacked 2
 arguments.nbtpath.node.invalid 0
 arguments.nbtpath.nothing_found 1
 arguments.nbtpath.too_deep 0

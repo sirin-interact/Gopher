@@ -375,13 +375,24 @@ func (s *Entities) hurtLiving(e *entity.Entity, l *Living, src Source, amount fl
 	if p, ok := e.Logic.(*Player); ok {
 		s.WakeUp(p)
 	}
+	calm := s.data.Tagged(damageTypes, "minecraft:no_anger", src.Type)
+	m, mob := e.Logic.(*Mob)
+	bears := mob && calm && !s.goatEnrages(e)
+	if bears && m.blamedAt != m.mind.noted { // it has not thought since somebody else hurt it
+		m.mind.grudge = m.attacker
+	}
 	l.blame(e, src.By)
 	s.credit(e, l, src.By)
+	if !calm && LivingOf(src.By) != nil {
+		l.hurtBy, l.hurtAt = src.By.UUID, e.Age
+	}
 	if s.data.Tagged(damageTypes, dreaded(e), src.Type) {
 		l.scared = e.Age + fright
 	}
-	if m, ok := e.Logic.(*Mob); ok {
-		m.mind.idle = 0
+	if mob {
+		if m.mind.idle = 0; bears {
+			m.mind.noted = m.blamedAt
+		}
 	}
 	s.takeHealth(e, l, &src, h, hit.Amount)
 	hit.over(harm)

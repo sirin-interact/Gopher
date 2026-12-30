@@ -103,16 +103,18 @@ func (c *Commands) conditions(name string, x *command.Node, unless bool) *comman
 			place, who = "source", "source"
 		}
 		word.Then(command.Word("items").Then(c.pockets(place, who, func(at *command.Node, find pocketFinder) {
-			at.Then(command.Arg("slots", command.ItemSlots(d)).Then(count(command.Arg("item_predicate", command.ItemTests(d, env.Components)), c.itemsIn(find))))
+			at.Then(command.Arg("slots", c.severalSlots()).Then(count(command.Arg("item_predicate", command.ItemTests(d, env.Components)), c.itemsIn(find))))
 		})...))
 		if command.HasType(d, "slot_source") {
 			word.Then(command.Word("slots").Then(c.pockets(place, who, func(at *command.Node, find pocketFinder) {
-				at.Then(count(command.Arg("slots", command.ItemSlots(d)), c.slotsIn(find)))
+				at.Then(count(command.Arg("slots", c.severalSlots()), c.slotsIn(find)))
 			})...))
 		}
 	}
 	if env.Loot != nil {
-		predicate := c.document("loot_predicate", "command_predicate", "predicate", "{[", func(v any) (any, error) { return env.Loot.Predicate(v) })
+		predicate := c.document("loot_predicate", "command_predicate", "predicate", "{[", func(v any, given ...string) (any, error) {
+			return env.Loot.Predicate(v, given...)
+		})
 		word.Then(command.Word("predicate").Then(is(command.Arg("predicate", predicate), func(src *Source, line *command.Context) (bool, error) {
 			if !c.work(line.Length("predicate") / askedPerWork) {
 				return false, errVoid
