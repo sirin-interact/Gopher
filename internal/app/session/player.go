@@ -28,12 +28,13 @@ type Player struct {
 	ctx     context.Context // ends with the session
 	cancel  context.CancelFunc
 
-	inbox     inbox
-	errands   errands
-	latency   atomic.Int32 // milliseconds
-	latencyID int32        // protected by s.latencyFeed
-	unlisted  atomic.Bool  // wants no mention in the server list
-	channels  channels
+	inbox       inbox
+	errands     errands
+	latency     atomic.Int32 // milliseconds
+	reportID    int32        // protected by s.reports.mu
+	reportWorld int32        // also protected by s.reports.mu, -1 during a transfer
+	unlisted    atomic.Bool  // wants no mention in the server list
+	channels    channels
 
 	body     *entity.Entity
 	level    *tick.Level
@@ -258,41 +259,64 @@ func (p *Player) Push(m in.Message) error {
 	return p.inbox.put(m)
 }
 
-// Latency is measured by the connection even while a plugin callback is running.
-// Keep the publisher and the identity under the same lock so a previous host or
-// a departed player cannot publish again after detaching.
-type latencyReports struct {
-	mu   sync.Mutex
-	send func(id, millis int32)
+// Connection goroutines measure latency even while a plugin callback runs.
+// Serialize reports with session departure and host shutdown so neither can
+// leave a writer using a retired id or a closed memory mapping.
+type playerReports struct {
+	mu sync.Mutex
+	port.PlayerReports
 }
 
-// ReportLatencies supplies the current players and each subsequent change.
-// A negative value retires the id. Passing nil waits for an ongoing publication.
-// The receiver may run off the tick goroutine and must not call back into the service.
-func (s *Service) ReportLatencies(send func(id, millis int32)) {
-	l := &s.latencyFeed
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	l.send = send
-	if send != nil {
+// ReportPlayers publishes current players on the tick goroutine, then changes.
+// Passing an empty set waits for active reports.
+func (s *Service) ReportPlayers(reports port.PlayerReports) {
+	r := &s.reports
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.PlayerReports = reports
+	if r.Latency != nil || r.World != nil {
 		for _, p := range s.players {
-			send(p.latencyID, p.latency.Load())
+			r.publish(p)
 		}
 	}
 }
 
-func (p *Player) trackLatency(id int32) {
-	l := &p.s.latencyFeed
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if l.send != nil {
-		if id != 0 {
-			l.send(id, p.latency.Load())
-		} else if p.latencyID != 0 {
-			l.send(p.latencyID, -1)
+func (r *playerReports) publish(p *Player) {
+	if r.Latency != nil {
+		r.Latency(p.reportID, p.latency.Load())
+	}
+	if r.World != nil {
+		r.World(p.reportID, p.reportWorld)
+	}
+}
+
+func (p *Player) trackSession(id int32) {
+	r := &p.s.reports
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if id == 0 && p.reportID != 0 {
+		if r.Latency != nil {
+			r.Latency(p.reportID, -1)
+		}
+		if r.World != nil {
+			r.World(p.reportID, -1)
 		}
 	}
-	p.latencyID = id
+	p.reportID = id
+	if id != 0 {
+		p.reportWorld = int32(p.level.Index)
+		r.publish(p)
+	}
+}
+
+func (p *Player) publishWorld(world int32) {
+	r := &p.s.reports
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	p.reportWorld = world
+	if r.World != nil && p.reportID != 0 {
+		r.World(p.reportID, world)
+	}
 }
 
 const worstLatency = 5 * 60 * 1000
@@ -303,16 +327,16 @@ func (p *Player) measure(sent int64) {
 	if took < 0 || took > worstLatency {
 		return
 	}
-	l := &p.s.latencyFeed
-	l.mu.Lock()
-	defer l.mu.Unlock()
+	r := &p.s.reports
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	if old := p.latency.Load(); old != 0 {
 		took = (3*int64(old) + took) / 4
 	}
 	ms := int32(max(took, 1))
 	p.latency.Store(ms)
-	if l.send != nil && p.latencyID != 0 {
-		l.send(p.latencyID, ms)
+	if r.Latency != nil && p.reportID != 0 {
+		r.Latency(p.reportID, ms)
 	}
 }
 
