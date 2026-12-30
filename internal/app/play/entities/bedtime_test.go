@@ -1,6 +1,7 @@
 package entities
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/tick"
@@ -296,5 +297,26 @@ func TestSleepersOfOldFiles(t *testing.T) {
 		equal(t, "asleep", x.asleep, true)
 		b.until("awake", 20, func() bool { return !x.asleep })
 		equal(t, "pose", e.Body.Pose, b.known.standing)
+	})
+}
+
+type poser struct {
+	Quiet
+	poses []uint8
+}
+
+func (x *poser) Posed(_ *entity.Entity, pose uint8) { x.poses = append(x.poses, pose) }
+
+func TestPosesOfSleepersAreHeardOf(t *testing.T) {
+	inBedrooms(t, func(t *testing.T, b *lab, _ *testSky, e *entity.Entity, x *Villager) {
+		heard := &poser{}
+		b.env.Listener = heard
+		bed := x.bed
+		equal(t, "gets up", b.Rouse(b.level, bed), true)
+		liesDown(b.Entities, e, e.Logic.(*Mob), &deed{at: middle(bed)})
+		equal(t, "lies down again", x.asleep, true)
+		if want := []uint8{b.known.standing, b.known.sleeping}; !slices.Equal(heard.poses, want) {
+			t.Errorf("poses %v, want %v", heard.poses, want)
+		}
 	})
 }
