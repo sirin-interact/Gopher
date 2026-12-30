@@ -425,7 +425,9 @@ func TestSentAwayBeforeItDies(t *testing.T) {
 		x := &rescuer{saves: saves}
 		b := newPackLab(t, "26.4.1", &testSky{})
 		b.env.Listener, x.b = x, b
-		x.there = Place{Level: b.addLevel("minecraft:the_nether", 1), Pos: geom.Vec3{X: 3.5, Y: 64, Z: 3.5}}
+		nether := b.addLevel("minecraft:the_nether", 1)
+		x.there = Place{Level: b.addLevel("minecraft:the_end", 2), Pos: geom.Vec3{X: 3.5, Y: 64, Z: 3.5}}
+		b.RemoveLevel(nether)
 		e, m := b.put("pig", 0.5, 64, 0.5)
 		m.Gear[Saddle] = item.Stack{Item: b.data.ID(itemTypes, "minecraft:saddle"), Count: 1}
 		b.Hurt(e, b.Damage(anything), 1000)

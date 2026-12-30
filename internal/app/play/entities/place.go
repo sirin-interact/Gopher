@@ -134,6 +134,9 @@ func (s *Entities) leaves(e *entity.Entity) bool {
 func (s *Entities) followed(e *entity.Entity) *entity.Entity {
 	if e.Removed == entity.ChangedWorld {
 		for _, r := range s.rooms {
+			if r == nil {
+				continue
+			}
 			if o := r.ents.ByUUID(e.UUID); alive(o) {
 				return o
 			}
