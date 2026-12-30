@@ -24,6 +24,8 @@ type Flora struct {
 	plants map[key.Key]*plant // nil entries cannot grow
 	open   block.Set          // what trees grow through
 	soil   block.Set
+	stays  block.Set // soil that trunks do not turn into dirt
+	litter block.Set // soil that becomes podzol around large spruces
 	dirt   registry.State
 	warped block.Set // where twisting vines begin
 
@@ -36,7 +38,8 @@ type plant struct {
 	kind         string
 	trunk, crown placer
 	log, leaf    []registry.State // one of them is chosen for each tree and each leaf
-	foot         registry.State   // below the trunk, air for what is there
+	foot         registry.State   // below the trunk, air for dirt
+	forced       bool             // the foot replaces any soil
 	needs        registry.ID      // block it stands on, or None
 	reach        int32            // of the cap of a mushroom
 	decor        registry.State
@@ -71,8 +74,22 @@ func New(table *block.Table) *Flora {
 			f.open[i] |= more[i]
 		}
 	}
+	earth, _ := table.Tag("minecraft:dirt")
+	tilled, green := f.setOf("farmland"), f.setOf([]any{"grass_block", "mycelium"})
 	if f.soil, ok = table.Tag("minecraft:supports_vegetation"); !ok {
-		f.soil, _ = table.Tag("minecraft:dirt")
+		f.soil = table.NewSet()
+		for i := range f.soil {
+			f.soil[i] = earth[i] | tilled[i]
+		}
+	}
+	if f.stays, ok = table.Tag("minecraft:cannot_replace_below_tree_trunk"); !ok {
+		f.stays = table.NewSet()
+		for i := range f.stays {
+			f.stays[i] = earth[i] &^ green[i]
+		}
+	}
+	if f.litter, ok = table.Tag("minecraft:beneath_tree_podzol_replaceable"); !ok {
+		f.litter = earth
 	}
 	return f
 }
@@ -150,6 +167,7 @@ func (f *Flora) read(feature key.Key) *plant {
 		Foliage       json.RawMessage `json:"foliage_provider"`
 		Below         json.RawMessage `json:"below_trunk_provider"`
 		Dirt          json.RawMessage `json:"dirt_provider"`
+		Force         bool            `json:"force_dirt"`
 		Cap           json.RawMessage `json:"cap_provider"`
 		Stem          json.RawMessage `json:"stem_provider"`
 		FungusStem    json.RawMessage `json:"stem_state"`
@@ -164,8 +182,10 @@ func (f *Flora) read(feature key.Key) *plant {
 	p := &plant{kind: plain(outer.Type), trunk: c.TrunkPlacer, crown: c.FoliagePlacer, needs: registry.None, reach: c.Reach}
 	p.log = f.states(c.Trunk, c.Stem, c.FungusStem)
 	p.leaf = f.states(c.Foliage, c.Cap, c.Hat)
-	if below := f.states(c.Below, c.Dirt); len(below) > 0 {
-		p.foot = below[0]
+	if below := f.states(c.Below); len(below) > 0 {
+		p.foot, p.forced = below[0], true
+	} else if below = f.states(c.Dirt); len(below) > 0 {
+		p.foot, p.forced = below[0], c.Force
 	}
 	if decor := f.states(c.Decor); len(decor) > 0 {
 		p.decor = decor[0]
