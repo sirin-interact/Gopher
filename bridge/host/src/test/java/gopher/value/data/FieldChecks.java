@@ -8,7 +8,6 @@ import io.papermc.paper.datacomponent.DataComponentTypes;
 import io.papermc.paper.datacomponent.item.BlocksAttacks;
 import io.papermc.paper.datacomponent.item.KineticWeapon;
 import io.papermc.paper.datacomponent.item.Tool;
-import io.papermc.paper.datacomponent.item.attribute.AttributeModifierDisplay;
 import io.papermc.paper.datacomponent.item.blocksattacks.DamageReduction;
 import io.papermc.paper.datacomponent.item.blocksattacks.ItemDamageFunction;
 import java.lang.reflect.Field;
@@ -27,7 +26,7 @@ public final class FieldChecks {
 
     public static void everyGetterReadsAFieldThatExists() {
         Set<Class<?>> types = new LinkedHashSet<>(List.of(KineticWeapon.Condition.class, Tool.Rule.class,
-                DamageReduction.class, ItemDamageFunction.class, BlocksAttacks.class, AttributeModifierDisplay.OverrideText.class));
+                DamageReduction.class, ItemDamageFunction.class, BlocksAttacks.class));
         for (Field field : DataComponentTypes.class.getFields()) {
             if (field.getGenericType() instanceof ParameterizedType generic
                     && Elements.rawType(generic.getActualTypeArguments()[0]) instanceof Class<?> type

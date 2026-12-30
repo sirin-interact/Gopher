@@ -36,6 +36,7 @@ import io.papermc.paper.datacomponent.item.TooltipDisplay;
 import io.papermc.paper.datacomponent.item.UseCooldown;
 import io.papermc.paper.datacomponent.item.Weapon;
 import io.papermc.paper.datacomponent.item.WrittenBookContent;
+import io.papermc.paper.datacomponent.item.attribute.AttributeModifierDisplay;
 import io.papermc.paper.datacomponent.item.consumable.ConsumeEffect;
 import io.papermc.paper.datacomponent.item.consumable.ItemUseAnimation;
 import io.papermc.paper.registry.RegistryKey;
@@ -231,6 +232,15 @@ final class ComponentChecks {
                 WrittenBookContent.writtenBookContent("T", "A").addPage(Component.text("p")).build());
         same("T", book.title().raw());
         same(Component.text("p"), book.pages().get(0).raw());
+    }
+
+    public static void modifiersKeepTheTextThatIsShown() {
+        AttributeModifier modifier = new AttributeModifier(new NamespacedKey("a", "b"), 2, AttributeModifier.Operation.ADD_NUMBER);
+        ItemStack stack = new ItemStack(Material.DIAMOND_SWORD);
+        stack.setData(DataComponentTypes.ATTRIBUTE_MODIFIERS, ItemAttributeModifiers.itemAttributes().addModifier(Attribute.ATTACK_DAMAGE,
+                modifier, EquipmentSlotGroup.HAND, AttributeModifierDisplay.override(Component.text("Strong"))).build());
+        AttributeModifierDisplay display = stack.getData(DataComponentTypes.ATTRIBUTE_MODIFIERS).modifiers().getFirst().display();
+        same(Component.text("Strong"), ((AttributeModifierDisplay.OverrideText) display).text());
     }
 
     public static void profiles() {
