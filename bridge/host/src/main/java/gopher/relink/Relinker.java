@@ -79,6 +79,7 @@ public final class Relinker {
     private static final String MATERIAL_DESCRIPTOR = "L" + MATERIAL + ";";
     private static final String OLD_DATA = "org/bukkit/material/";
     private static final String OLD_COMMAND_MAP = "(Lorg/bukkit/Server;)V";
+    private static final String OFFICIAL = "net/minecraft/";
     private static final String OFFICIAL_SERVER = "net/minecraft/server/MinecraftServer";
     private static final String CLOUD_ARGUMENTS = "/bukkit/internal/MinecraftArgumentTypes";
     private static final String CLOUD_LOOKUP = "getClassByKey";
@@ -280,11 +281,13 @@ public final class Relinker {
         return false;
     }
 
-    /** The official classes take no other sets than those of Java. */
+    /** The official classes take no other sets than those of Java. A class that extends one of them names itself instead. */
     private static boolean givesSetsToTheGame(ClassModel model) {
+        String self = model.thisClass().asInternalName();
+        boolean extended = model.superclass().filter(type -> type.asInternalName().startsWith(OFFICIAL)).isPresent();
         for (PoolEntry entry : model.constantPool()) {
-            if (entry instanceof MemberRefEntry member && member.owner().asInternalName().startsWith("net/minecraft/")
-                    && member.type().stringValue().contains(ENUM_SET)) {
+            if (entry instanceof MemberRefEntry member && member.type().stringValue().contains(ENUM_SET)
+                    && (member.owner().asInternalName().startsWith(OFFICIAL) || extended && member.owner().asInternalName().equals(self))) {
                 return true;
             }
         }

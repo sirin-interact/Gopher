@@ -19,6 +19,7 @@ import java.lang.constant.ConstantDescs;
 import java.lang.constant.MethodTypeDesc;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
@@ -177,6 +178,23 @@ class RelinkerTest {
                         code -> code.getstatic(owner, "ALL", sets).areturn()));
         Class<?> adapted = adapted(Map.of("old.Kinds", kinds, "old.Reader", reader)).get("old.Reader");
         assertInstanceOf(FormerEnumSet.class, adapted.getMethod("read").invoke(null));
+    }
+
+    /** Whoever extends a class of the game hands its sets on by a method that seems to be its own. */
+    @Test
+    void childrenOfTheGameKeepTheSetsOfJava() throws IOException {
+        ClassDesc self = ClassDesc.of("old.Walk");
+        byte[] original = ClassFile.of().build(self, type -> type.withSuperclass(ClassDesc.of("net.minecraft.world.entity.ai.goal.Goal"))
+                .withMethodBody("start", ConstantDescs.MTD_void, ClassFile.ACC_PUBLIC, code -> code
+                        .loadConstant(ClassDesc.of("org.bukkit.block.Biome")).pop().aload(0).aconst_null()
+                        .invokevirtual(self, "setFlags", MethodTypeDesc.of(ConstantDescs.CD_void, ClassDesc.of("java.util.EnumSet"))).return_()));
+        Path file = folder.resolve("plugin.jar");
+        try (JarOutputStream jar = new JarOutputStream(Files.newOutputStream(file))) {
+            jar.putNextEntry(new ZipEntry(pathOf("old.Walk")));
+            jar.write(original);
+        }
+        byte[] adapted = new Relinker(INDEX, file, false, true, QUIET).process(pathOf("old.Walk"), original);
+        assertTrue(new String(adapted, StandardCharsets.ISO_8859_1).contains("(Ljava/util/EnumSet;)V"));
     }
 
     private Map<String, Class<?>> adapted(Map<String, byte[]> originals) throws IOException {
