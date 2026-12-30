@@ -185,10 +185,7 @@ func traderSwallows(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 // traderShuns keeps a trader away from its enemies.
 func traderShuns(rank int8, enemies *[]registry.ID) goal {
 	return goal{rank: rank, uses: walks, begin: func(t *thought) bool {
-		if !t.w.room.has(*enemies) {
-			return false
-		}
-		o := t.closest(traderFears, 3, func(o *entity.Entity, m *Mob) bool { return contains(*enemies, o.Type) && !m.harmless() })
+		o := t.closestOf(*enemies, traderFears, 3, func(_ *entity.Entity, m *Mob) bool { return !m.harmless() })
 		if o == nil || !t.mayLook() {
 			return false
 		}

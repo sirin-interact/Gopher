@@ -65,8 +65,7 @@ func (c *Commands) stackSize(s item.Stack) int32 {
 
 // isNothing reports whether s is a stack of air, which a line can name but nobody can hold.
 func (c *Commands) isNothing(s item.Stack) bool {
-	block := c.env.Data.Items[s.Item].Block
-	return block != registry.None && c.isAir(c.env.Data.Blocks[block].Default)
+	return s.Item == c.id("minecraft:item", "minecraft:air")
 }
 
 func (c *Commands) give(src *Source, line *command.Context) (int, error) {

@@ -325,7 +325,7 @@ public final class CommandHub {
         if (runEither(sender, line)) {
             return true;
         }
-        Component message = unknownCommand();
+        Component message = unknownCommand(withoutSlash(line));
         UnknownCommandEvent event = new UnknownCommandEvent(CommandSource.of(sender), line, message);
         server.getPluginManager().callEvent(event);
         if (event.message() != null) {
@@ -334,10 +334,11 @@ public final class CommandHub {
         return false;
     }
 
-    private static Component unknownCommand() {
+    static Component unknownCommand(String line) {
         String own = HostSettings.UNKNOWN_COMMAND;
         if (own == null) {
-            return Component.translatable("command.unknown.command", NamedTextColor.RED);
+            return Component.translatable("command.unknown.command", NamedTextColor.RED)
+                    .append(Component.newline()).append(BrigadierCommand.position(line, 0));
         }
         return own.isEmpty() ? null : LegacyComponentSerializer.legacySection().deserialize(own);
     }

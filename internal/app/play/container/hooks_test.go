@@ -37,7 +37,7 @@ func (d *diary) hooks(p *tester) Hooks {
 		Enchanted: func(made item.Stack, levels int32) {
 			note("enchanted %s %t for %d", p.list([]item.Stack{made}), len(p.book.Enchantments.On(made)) > 0, levels)
 		},
-		Brewed: func(potion key.Key) { note("brewed %s", potion) },
+		Brewed: func(bottle item.Stack) { note("brewed %s", p.book.Potion(bottle)) },
 	}
 }
 
@@ -239,6 +239,13 @@ func TestBrewedHook(t *testing.T) {
 	d.expect(t, "a hopper")
 	p.click(1, 0, in.QuickMove)
 	d.expect(t, "a splash potion", "brewed minecraft:awkward")
+	for protocol, want := range map[int32][]string{anyPotion - 1: nil, anyPotion: {"brewed "}} {
+		p.c.Data.Version.Protocol = protocol
+		b.Slots.Set(0, p.with(p.of("potion", 1), p.c.Types.PotionContents, compound("custom_color", int32(5))))
+		p.Sync()
+		p.click(0, 0, in.QuickMove)
+		d.expect(t, "a potion without a name", want...)
+	}
 }
 
 func TestEnchantedHook(t *testing.T) {
@@ -463,7 +470,7 @@ func TestHooksThatCloseTheWindow(t *testing.T) {
 					hear := func() { heard++; do(p) }
 					p.SetHooks(Hooks{
 						Crafted: func(key.Key, []item.Stack) { hear() }, Cooked: func([]key.Key) { hear() },
-						Enchanted: func(item.Stack, int32) { hear() }, Brewed: func(key.Key) { hear() },
+						Enchanted: func(item.Stack, int32) { hear() }, Brewed: func(item.Stack) { hear() },
 					})
 					m.open(p)
 					p.Sync()
@@ -507,7 +514,7 @@ func TestRandomPlayWithHooks(t *testing.T) {
 			hear := func(what string) { heard[what]++; g.interrupt(p) }
 			p.SetHooks(Hooks{
 				May: knows, Crafted: func(key.Key, []item.Stack) { hear("crafted") }, Cooked: func([]key.Key) { hear("cooked") },
-				Enchanted: func(item.Stack, int32) { hear("enchanted") }, Brewed: func(key.Key) { hear("brewed") },
+				Enchanted: func(item.Stack, int32) { hear("enchanted") }, Brewed: func(item.Stack) { hear("brewed") },
 			})
 		}
 		left := 1500

@@ -5,6 +5,7 @@ import (
 	"compress/gzip"
 	"errors"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -240,6 +241,25 @@ func TestSNBT(t *testing.T) {
 	for _, bad := range []string{``, `{`, `{a}`, `{a:}`, `[1 2]`, `"x`, `{a:1}x`, `[B;300]`, `"\q"`, strings.Repeat("[", 600)} {
 		if v, err := Parse(bad); err == nil {
 			t.Errorf("%q accepted as %s", bad, Format(v))
+		}
+	}
+}
+
+func TestFractionsAsWholeNumbers(t *testing.T) {
+	c := NewCompound()
+	for _, x := range []struct {
+		v     any
+		short int32
+		long  int64
+	}{
+		{1.9, 1, 1}, {-1.5, -2, -2}, {float32(-1.5), -2, -2}, {-0.5, -1, -1}, {-3.0, -3, -3}, {math.NaN(), 0, 0},
+		{3e9, math.MaxInt32, 3e9}, {-3e9, math.MinInt32, -3e9}, {float32(3e9), math.MaxInt32, 3e9}, {1e30, math.MaxInt32, math.MaxInt64}, {-1e30, math.MinInt32, math.MinInt64},
+		{int64(3e9), -1294967296, 3e9}, // only fractions become the closest number
+	} {
+		c.Put("n", x.v)
+		short, _ := c.Int32("n")
+		if long, _ := c.Int64("n"); short != x.short || long != x.long {
+			t.Errorf("%v is %d and %d, want %d and %d", x.v, short, long, x.short, x.long)
 		}
 	}
 }

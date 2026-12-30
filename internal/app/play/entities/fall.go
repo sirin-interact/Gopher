@@ -23,7 +23,23 @@ const (
 
 	glideDrop  = 0.5 // blocks per tick, a flight that sinks more slowly is no fall
 	glideCount = 1   // blocks that it counts all the same
+
+	EveryBlast = 776 // first protocol in which any explosion counts until the next fall is over, and not only a wind charge for a while
+	blastLasts = 40  // ticks after which a player on the ground forgets it before that
 )
+
+// BlownBy remembers an explosion that has reached a player.
+func (s *Entities) BlownBy(p *Player, by *entity.Entity) {
+	p.Blown = nil
+	if s.data.Version.Protocol >= EveryBlast || by != nil && s.Types.Info(by.Type).Key == "minecraft:wind_charge" {
+		p.Blown = &Blown{At: p.Body.Pos, By: by, Amid: p.Fallen > 0, age: p.Age}
+	}
+}
+
+// fades reports whether a player forgets an explosion while it is on the ground.
+func (s *Entities) fades(p *Player) bool {
+	return p.Blown != nil && s.data.Version.Protocol < EveryBlast
+}
 
 // fall follows a being that has moved by d, and hurts it when it lands.
 func (s *Entities) fall(r *room, e *entity.Entity, l *Living, d geom.Vec3) {
@@ -50,9 +66,17 @@ func (s *Entities) fall(r *room, e *entity.Entity, l *Living, d geom.Vec3) {
 	} else if l.fluids.Lava > 0 {
 		l.Fallen *= lavaCushion
 	}
-	if p, ok := e.Logic.(*Player); ok && p.cushion != nil && e.Body.OnGround {
-		l.Fallen = min(l.Fallen, max(*p.cushion-e.Body.Pos.Y, 0))
-		p.cushion, p.Blown = nil, nil
+	if p, ok := e.Logic.(*Player); ok && e.Body.OnGround {
+		if b := p.Blown; s.fades(p) {
+			depth := b.At.Y - e.Body.Pos.Y
+			if p.Age-b.age >= blastLasts || l.Fallen > 0 && (depth <= 0 || depth >= l.Value(s.known.safeFall)+1) {
+				p.Blown = nil
+			}
+		}
+		if p.cushion != nil {
+			l.Fallen = min(l.Fallen, max(*p.cushion-e.Body.Pos.Y, 0))
+			p.cushion = nil
+		}
 	}
 	if e.Body.OnGround && l.Fallen > 0 {
 		s.land(r, e, l, d)

@@ -135,8 +135,8 @@ func frogEats(rank int8, about *shoreline) goal {
 		if t.m.mind.dice.below(10) != 0 || !t.w.room.has(about.snacks) {
 			return false
 		}
-		o := t.closest(frogSight, frogSight, func(o *entity.Entity, _ *Mob) bool {
-			return contains(about.snacks, o.Type) && (x.leaves <= 0 || o.ID != x.missed) && t.w.s.frogFits(o) && between(o.Body.Pos, t.b.Pos) <= frogSight*frogSight &&
+		o := t.closestOf(about.snacks, frogSight, frogSight, func(o *entity.Entity, _ *Mob) bool {
+			return (x.leaves <= 0 || o.ID != x.missed) && t.w.s.frogFits(o) && between(o.Body.Pos, t.b.Pos) <= frogSight*frogSight &&
 				t.fair(o) != nil && t.sees(o)
 		})
 		if o == nil {

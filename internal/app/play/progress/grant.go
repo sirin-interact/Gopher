@@ -221,9 +221,16 @@ func (s *Service) goods(st *state, a *advancement) (list []item.Stack) {
 	if l := s.env.Entities().Level(e); l != nil {
 		s.locate(&x, l)
 	}
-	for _, name := range a.reward.loot {
+	for _, what := range a.reward.loot {
 		var err error
-		if list, err = s.env.Loot.Roll(list, name, &x); err != nil {
+		table, written := what.(*loot.Table)
+		if !written {
+			table, err = s.env.Loot.Table(what.(key.Key))
+		}
+		if err == nil {
+			list, err = s.env.Loot.RollTable(list, table, &x)
+		}
+		if err != nil {
 			s.env.Warn(fmt.Errorf("reward of advancement %s: %w", a.Name, err))
 		}
 	}
@@ -346,17 +353,17 @@ func (s *Service) Criteria(advancement key.Key) (list []string) {
 	return list
 }
 
-// Related returns an advancement with all before it, all after it, or both.
+// Related returns an advancement with all before it, the nearest one first, all after it, or both.
 func (s *Service) Related(name key.Key, before, after bool) []key.Key {
 	a := s.tree.byName[name]
 	if a == nil {
 		return nil
 	}
-	list := []*advancement{a}
+	var list []*advancement
 	for p := a.parent; before && p != nil; p = p.parent {
 		list = append(list, p)
 	}
-	slices.Reverse(list)
+	list = append(list, a)
 	if after {
 		list = append(list, s.tree.all[a.index+1:a.end]...)
 	}

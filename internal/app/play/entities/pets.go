@@ -252,7 +252,7 @@ func petShuns(rank int8, reach, slow, fast float64, kinds *[]registry.ID, fears 
 		if (t.e.Age+int32(t.e.ID))%petLooks != 0 || !t.w.room.has(*kinds) {
 			return false
 		}
-		o := t.closest(reach, 4, func(o *entity.Entity, _ *Mob) bool { return contains(*kinds, o.Type) && fears(t, o) })
+		o := t.closestOf(*kinds, reach, 4, func(o *entity.Entity, _ *Mob) bool { return fears(t, o) })
 		if o == nil || !t.mayLook() {
 			return false
 		}

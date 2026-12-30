@@ -1,6 +1,7 @@
 package command
 
 import (
+	"errors"
 	"strings"
 
 	"github.com/sirin-interact/gopher/internal/domain/key"
@@ -68,6 +69,8 @@ func Documents(d Document) Type {
 		switch {
 		case !known:
 			return nil, r.failAt(start, "argument.resource_or_id.no_such_element", from, d.Registry)
+		case errors.As(err, &failure):
+			return nil, failure
 		case err != nil:
 			return nil, r.failAt(start, "argument.resource_or_id.failed_to_parse", err.Error())
 		}

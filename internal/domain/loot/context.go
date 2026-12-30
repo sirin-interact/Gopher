@@ -1,6 +1,7 @@
 package loot
 
 import (
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/item/enchant"
@@ -15,6 +16,7 @@ type Context struct {
 	Rand  enchant.Rand
 	Luck  float32
 	Tool  item.Stack
+	Bare  bool            // an empty Tool is a hand that holds nothing, which conditions can ask for
 	State *registry.State // the block, for blocks and what was cut or brushed
 
 	Explosion float32 // radius, 0 without an explosion
@@ -24,7 +26,8 @@ type Context struct {
 	Player                 Entity      // that had a part in the kill
 	DamageType             registry.ID // ignored without Damage
 	Damage                 bool
-	Thunder, Rain          bool // weather at the place
+	Target                 Entity // that a command asks about
+	Thunder, Rain          bool   // weather at the place
 
 	At    geom.BlockPos
 	World World // nil: no place
@@ -46,6 +49,19 @@ type Context struct {
 	// Dynamic returns the content that only the block knows, such as the sherds of a pot.
 	Dynamic func(name key.Key) []item.Stack
 
+	Seeded bool // Rand has a seed of its own, which counts more than the sequence of a table
+	Hollow bool // stacks without items count too, as they do for commands
+
+	// Container has the slots that a command names, Pocket those of an entity. Without it nobody can change them. New slots appear
+	// in the items inside when a command is Filling them.
+	Container Pocket
+	Pocket    func(*entity.Entity) Pocket
+	Filling   bool
+	// Most is the effort after which no more slots come, 0 for the usual limit. Room takes bytes that are about to be written into an
+	// item, and reports false when that is too much. What is not done by then stays as it was.
+	Most int
+	Room func(bytes int) bool
+
 	// The state of a roll. Its lists are kept, so a context that is used again costs no memory.
 	items     *item.Catalog
 	rolled    []item.Stack
@@ -55,6 +71,7 @@ type Context struct {
 	effort    int      // so far, in random numbers that take as long to draw
 	rolls     int
 	invalid   bool // a sum did not fit
+	stopped   bool // no more slots
 	surcharge int32
 	level     int32 // of the enchantment that asks
 	err       error // of a table inside another one
