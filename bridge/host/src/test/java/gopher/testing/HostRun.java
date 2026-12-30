@@ -1,5 +1,7 @@
 package gopher.testing;
 
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
+
 import gopher.scenario.ScenarioLauncher;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -33,6 +35,16 @@ public final class HostRun {
     /** Real packs contain data of Mojang, so they are used only where somebody has made them. */
     public static boolean hasRealPacks() {
         return System.getenv(PACKS) != null;
+    }
+
+    /** Copies plugins that are not part of this repository from the folder that GOPHER_PLUGINS names, or skips the test. */
+    public static void installReal(Path folder, String... names) throws IOException {
+        String jars = System.getenv("GOPHER_PLUGINS");
+        assumeTrue(jars != null && hasRealPacks(), "needs GOPHER_PLUGINS and GOPHER_PACKS");
+        Files.createDirectories(folder.resolve("plugins"));
+        for (String name : names) {
+            Files.copy(Path.of(jars, name + ".jar"), folder.resolve("plugins").resolve(name + ".jar"));
+        }
     }
 
     private static Path classpath(String version) {

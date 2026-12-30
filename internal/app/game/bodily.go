@@ -31,7 +31,7 @@ func (bodily) Attributes(e *entity.Entity) cmds.Attributes {
 	return nil
 }
 
-func (b bodily) Ride(rider, vehicle *entity.Entity) bool { return b.entities.Mount(rider, vehicle) }
+func (b bodily) Ride(rider, vehicle *entity.Entity) bool { return b.entities.Ride(rider, vehicle) }
 func (b bodily) Dismount(rider *entity.Entity) bool      { return b.entities.Dismount(rider) }
 
 const (

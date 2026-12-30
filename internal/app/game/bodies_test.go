@@ -72,6 +72,28 @@ func TestThingsFeelBlocksInEveryVersion(t *testing.T) {
 			return alone
 		})
 
+		// The command lets more ride than have room.
+		r.must("summon minecraft:minecart " + place(3, 0, 1) + " {Tags:[full]}")
+		for _, name := range []string{"first", "second"} {
+			r.must("summon minecraft:cow " + place(3, 0, 1) + " {NoAI:1b,Tags:[" + name + "]}")
+			r.must("ride @e[tag=" + name + ",limit=1] mount @e[tag=full,limit=1]")
+		}
+		r.must("kill @e[tag=full]")
+		r.must("kill @e[type=cow]")
+
+		// Who sat low in a boat does not end up in the ground when it breaks.
+		r.must("summon minecraft:oak_boat " + place(3, 0, 1) + " {Tags:[low]}")
+		r.must("summon minecraft:husk " + place(3, 0, 1) + " {NoAI:1b,NoGravity:1b}")
+		r.must("ride @e[type=husk,limit=1] mount @e[tag=low,limit=1]")
+		a.wait(5)
+		sat := height("husk")
+		r.must("kill @e[tag=low]")
+		a.wait(5)
+		if stands := height("husk"); sat >= 0 || stands < 0 {
+			t.Errorf("a husk sits at %v in a boat, and stands at %v without it", sat, stands)
+		}
+		r.must("kill @e[type=husk]")
+
 		// Fields and nests.
 		r.must("kill @e[type=pig]")
 		r.must("setblock " + place(3, -1, -3) + " minecraft:farmland[moisture=7]") // a dry one may turn into dirt by itself

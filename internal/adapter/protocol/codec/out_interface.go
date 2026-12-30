@@ -346,6 +346,7 @@ func dialog(e *Encoder, m *out.Dialog) {
 	case m.Body != nil:
 		e.Packet(1)
 		e.VarInt(inline)
+		checkDialog(e, m.Body)
 		e.NBT(m.Body)
 	default:
 		e.Packet(0)

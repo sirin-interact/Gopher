@@ -74,7 +74,7 @@ Three quarters of the hardware threads belong to the phases of the tick and one 
 
 **Players join between ticks.** Their chunks and data are read in the background. The join itself, with the handlers of plugins, runs in the time that is left before the next tick. If there is none, the player still gets in after a tick or two.
 
-Redstone, fluids, pistons and hoppers run one after the other, as their order is part of the game.
+Redstone, fluids, pistons and hoppers run one after the other, as their order is part of the game. Hoppers without anything to do sleep until a container or block that they look at changes, or something comes by.
 
 ### Memory
 

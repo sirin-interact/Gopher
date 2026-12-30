@@ -85,6 +85,7 @@ func (b *Blocks) Reconfigure() {
 
 // obey takes over the settings of the level.
 func (l *level) obey(set Settings) {
+	l.wakeAll()
 	l.settings, l.paces, l.fruit = set, nil, 1
 	if set.Growth == nil && set.Grass == 1 {
 		return

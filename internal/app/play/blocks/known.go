@@ -29,6 +29,7 @@ type known struct {
 
 	falling, primed, player, trident registry.ID
 	hovers                           entity.Slot // whether an entity knows no gravity
+	fuse, fused                      entity.Slot // of lit TNT: the ticks left, and the block it looks like
 
 	biomes []climate
 }
@@ -103,11 +104,17 @@ func (b *Blocks) findKnown() error {
 	}
 	k.falling, k.primed = b.entityNamed("minecraft:falling_block"), b.entityNamed("minecraft:tnt")
 	k.player, k.trident = b.entityNamed("minecraft:player"), b.entityNamed("minecraft:trident")
-	k.hovers = entity.NoSlot
-	if k.falling != registry.None {
-		for _, f := range b.data.Entities[k.falling].Fields {
-			if f.Name == "DATA_NO_GRAVITY" {
-				k.hovers = entity.Slot(f.Index)
+	k.hovers, k.fuse, k.fused = entity.NoSlot, entity.NoSlot, entity.NoSlot
+	for _, f := range []struct {
+		kind registry.ID
+		name string
+		to   *entity.Slot
+	}{{k.falling, "DATA_NO_GRAVITY", &k.hovers}, {k.primed, "DATA_FUSE_ID", &k.fuse}, {k.primed, "DATA_BLOCK_STATE_ID", &k.fused}} {
+		if f.kind != registry.None {
+			for _, x := range b.data.Entities[f.kind].Fields {
+				if x.Name == f.name {
+					*f.to = entity.Slot(x.Index)
+				}
 			}
 		}
 	}

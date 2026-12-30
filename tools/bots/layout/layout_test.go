@@ -123,6 +123,7 @@ func TestRefused(t *testing.T) {
 		{"light_update", "00 00 01 0000000000000000 00 00 00 00 00", "out of range"},
 		{"light_update", "00 00 01 0000000000000001 00 01 0000000000000001 00 01 0000", "out of range"},
 		{"commands", "02 00 01 01 16 00 01 61 00 00 03 61 3a 62 00", "invalid command tree"},
+		{"commands", "02 00 01 01 06 00 01 61 03 03 61 3a 62 00", "a registry that clients do not have"},
 	})
 	refused(t, 774, []refusal{{"set_player_team", "01 61 02 080000 00 00 00 16 080000 080000", "out of range"}, {"set_time", strings.Repeat("00", 16) + "02", "out of range"}})
 }

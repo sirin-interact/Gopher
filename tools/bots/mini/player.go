@@ -61,6 +61,7 @@ type Player struct {
 	moved   bool  // since the last tick of the client
 	moving  int32 // teleport that the client has not confirmed yet, 0 for none
 	follows bool  // the next packet has the position that belongs to the answer to a teleport
+	greeted bool  // the client has said something, so it can answer batches of chunks
 	failed  error
 }
 
@@ -119,6 +120,10 @@ func (p *Player) join() error {
 	p.chest[0] = item.Stack{Item: d.ID("minecraft:item", "minecraft:stone"), Count: 40}
 	p.Send(&out.Login{Entity: p.entity, Worlds: []key.Key{overworld}, MaxPlayers: 20, View: View, Simulation: View, DeathScreen: true,
 		Spawn: out.Spawn{Dimension: d.ID("minecraft:dimension_type", overworld), World: overworld, Mode: mode, Previous: -1, Flat: true}, Online: s.Online})
+	if s.Hasty {
+		p.Send(&out.BatchStart{})
+		p.Send(&out.BatchEnd{})
+	}
 	p.Send(&out.Abilities{Flags: abilities, Fly: 0.05, Walk: 0.1})
 	p.Send(&out.HeldSlot{})
 	p.Send(&out.Position{ID: teleportID, Pos: p.Pos})
@@ -140,7 +145,7 @@ func (p *Player) join() error {
 		}
 	}
 	p.sendInventory()
-	p.sendChunks()
+	p.greeted = false
 	return p.failed
 }
 
@@ -185,6 +190,10 @@ func (p *Player) leave() {
 }
 
 func (p *Player) handle(ctx context.Context, m in.Message) error {
+	if !p.greeted {
+		p.greeted = true
+		p.sendChunks()
+	}
 	s := p.server
 	if p.follows {
 		p.follows = false
