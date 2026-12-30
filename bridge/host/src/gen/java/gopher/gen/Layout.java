@@ -6,7 +6,7 @@ package gopher.gen;
 public final class Layout {
     public static final long SCHEMA = 0xc6250eccbde4330aL;
     public static final long MAGIC = 0x3142524548504f47L;
-    public static final int VERSION = 0x2;
+    public static final int VERSION = 0x3;
     public static final int OFF_MAGIC = 0x0;
     public static final int OFF_VERSION = 0x8;
     public static final int OFF_CHANNELS = 0xc;
@@ -27,6 +27,11 @@ public final class Layout {
     public static final int OFF_SINCE = 0x108;
     public static final int OFF_DEPTH = 0x110;
     public static final int OFF_HEARTBEAT = 0x118;
+    public static final int OFF_THREADS = 0x200;
+    public static final int THREADS = 0x8;
+    public static final int THREAD_STRIDE = 0x40;
+    public static final int THREAD_GIVEN = 0x0;
+    public static final int THREAD_DONE = 0x4;
     public static final int OFF_WANTED = 0x400;
     public static final int CONTROL_STRIDE = 0x200;
     public static final int CTL_TAIL = 0x0;

@@ -189,6 +189,8 @@ public final class SnoopPlugin extends JavaPlugin implements Listener {
                 case "detour" -> detour(Bukkit.getPlayerExact(arguments[1]));
                 case "echo" -> getLogger().info("Heard the command of " + sender.getName());
                 case "crowd" -> crowd(Integer.parseInt(arguments[1]));
+                case "rush" -> new Rush(this).begin();
+                case "hang" -> hang(channel(Bukkit.getPlayerExact(arguments[1])));
                 default -> getLogger().warning("Knows no " + arguments[0]);
             }
         } catch (Exception e) {
@@ -241,6 +243,17 @@ public final class SnoopPlugin extends JavaPlugin implements Listener {
             player.sendMessage("The first of two");
             player.sendMessage("The second of two");
         }, 2);
+    }
+
+    /** A handler that never returns, such as one that waits for something that waits for it. */
+    private void hang(Channel channel) {
+        channel.pipeline().addBefore("packet_handler", "hang", new ChannelDuplexHandler() {
+            @Override
+            public void write(ChannelHandlerContext context, Object packet, ChannelPromise promise) throws Exception {
+                new CountDownLatch(1).await();
+            }
+        });
+        getLogger().info("The handler hangs from now on");
     }
 
     /** A task for later must not keep the others waiting. */

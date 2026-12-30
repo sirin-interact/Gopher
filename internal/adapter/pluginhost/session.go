@@ -61,6 +61,7 @@ type session struct {
 	async   *async
 	lobby   *lobby
 	packets atomic.Pointer[channel] // nil until plugins ask for packets
+	crew    crew
 
 	turn     atomic.Uint32 // id of the outermost call, 0 while the server thread of the host is idle
 	seen     sighting

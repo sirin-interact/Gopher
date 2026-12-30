@@ -4,6 +4,7 @@ import gopher.gen.Layout;
 import java.io.IOException;
 import java.lang.foreign.MemorySegment;
 import java.nio.ByteBuffer;
+import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.LockSupport;
 import java.util.function.BooleanSupplier;
@@ -90,9 +91,23 @@ public final class PacketPort {
         return down.written();
     }
 
-    /** How much of that the receiving thread has handed over. Only that thread may ask. */
+    /** How much of that the receiving thread has handed over, which is where the present record begins. Only that thread may ask. */
     public long received() {
         return down.read();
+    }
+
+    /** Tells the core how many records one of the threads for the players has got, so that it notices when the thread hangs. */
+    public void given(int thread, int count) {
+        Region.INTS.setOpaque(region.memory, place(thread) + Layout.THREAD_GIVEN, count);
+    }
+
+    /** Tells the core how many of them the thread is done with. */
+    public void done(int thread, int count) {
+        Region.INTS.setOpaque(region.memory, place(thread) + Layout.THREAD_DONE, count);
+    }
+
+    private static long place(int thread) {
+        return Layout.OFF_THREADS + (long) Objects.checkIndex(thread, Layout.THREADS) * Layout.THREAD_STRIDE;
     }
 
     /** Sleeps until there is a record, somebody calls wake, or the time is over. */

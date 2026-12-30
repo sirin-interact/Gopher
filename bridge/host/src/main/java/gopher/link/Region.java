@@ -25,6 +25,8 @@ public final class Region {
 
     final MemorySegment memory;
     private Doors doors;
+    /** Whether the core has got ops of the server thread since the last one that it has answered. Only for that thread. */
+    private boolean unanswered;
 
     private Region(MemorySegment memory) {
         this.memory = memory;
@@ -54,6 +56,15 @@ public final class Region {
     /** Asks the core for the packets of players. Only once per process. */
     public PacketPort openPackets() throws IOException {
         return new PacketPort(this, doors.open(Layout.PACKET_CHANNEL));
+    }
+
+    void unanswered(boolean unanswered) {
+        this.unanswered = unanswered;
+    }
+
+    /** Whether the core may still be busy with something that the server thread told it to do. Only for that thread. */
+    public boolean isUnanswered() {
+        return unanswered;
     }
 
     Ring ring(int channel, boolean up) {
