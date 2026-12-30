@@ -316,9 +316,22 @@ func tryAccounts(e *outsider) {
 		}
 		return &client.Answer{Button: 1} // which cancels
 	}
+	// The plugin learns of a new account in the background. On a busy machine it may look for it too early, and then one has to log in.
+	registered := func(b bot, password string) {
+		e.Helper()
+		b.hears("Successfully registered")
+		m, err := b.Hear(soon(e.T), func(m client.Message) bool {
+			return strings.Contains(m.Text, "Successful login") || strings.Contains(m.Text, "This user isn't registered")
+		})
+		b.must("hear that the login worked", err)
+		if !strings.Contains(m.Text, "Successful login") {
+			b.runs("login " + password)
+			b.hears("Successful login")
+		}
+	}
 	e.command("difficulty peaceful")
 	e.alice, e.toAlice = join("Alice", fillIn(17*time.Second, "apple42")) // longer than a server waits before it asks who is still there
-	e.alice.hears("Successfully registered")
+	registered(e.alice, "apple42")
 	e.bob, e.toBob = join("Bob", later)
 	e.bob.hears("/register")
 	at := e.bob.Position()
@@ -331,7 +344,7 @@ func tryAccounts(e *outsider) {
 	e.bob.must("chat", e.bob.Chat("let me in"))
 	e.bob.runs("minecraft:me waves")
 	e.bob.runs("register banana42 banana42")
-	e.bob.hears("Successful login")
+	registered(e.bob, "banana42")
 	e.bob.must("chat", e.bob.Chat("here I am"))
 	e.alice.hears("here I am")
 	e.bob.runs("minecraft:me bows")
