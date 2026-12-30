@@ -101,6 +101,7 @@ type Storage struct {
 	single   bool  // saved as one item
 	of       blockEntity
 	shown    bool
+	fired    bool // the machine has lit its block itself
 }
 
 var slotsOf = map[string]int{
@@ -505,7 +506,9 @@ func (l *level) work(p pos, s state, e blockEntity) (work Work) {
 	next := s
 	for _, shows := range [...]block.Property{block.Lit, block.Crafting, block.HasRecord, block.HasBook} {
 		if t.Has(s, shows) {
-			next = t.Put(s, shows, now&1 != 0)
+			if on := now&1 != 0; on || d.fired || shows != block.Lit { // builders light furnaces that never burn
+				next, d.fired = t.Put(s, shows, on), on
+			}
 			break
 		}
 	}
@@ -604,6 +607,7 @@ func (l *level) moveOne(from []Port, a Place, to []Port, b Place, pull bool) boo
 		if empty(s) || port.Gives != nil && !port.Gives(s) || !l.roomFor(to, s) {
 			continue
 		}
+		l.tried = true
 		n := min(max(l.settings.HopperAmount, 1), s.Count)
 		if !l.settings.HopperQuiet && l.b.hot&Transfers != 0 {
 			given := s.WithCount(n)

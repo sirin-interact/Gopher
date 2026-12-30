@@ -199,3 +199,40 @@ func TestChatBehindProxy(t *testing.T) {
 	gets(alice, "good evening", "")
 	r.stop()
 }
+
+// TestOtherAccounts lets players come in whom Mojang does not know.
+func TestOtherAccounts(t *testing.T) {
+	service, err := session.Start("127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer service.Close()
+	at := service.URL()
+	for name, c := range map[string]struct {
+		args   []string
+		signed bool
+	}{
+		"hosts": {[]string{"-Dminecraft.api.session.host=" + at, "-Dminecraft.api.services.host=" + at}, true},
+		"agent": {[]string{"-javaagent:authlib-injector.jar=" + at}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			k := *endToEnd(t, newest())
+			k.args = c.args
+			r := k.start(t, k.folder(t, "online-mode=true\n"))
+			alice, bob := r.join(client.Options{Name: "Alice", Account: service.Account("Alice")}), r.join(client.Options{Name: "Bob", Account: service.Account("Bob")})
+			if alice.AllSigned() != c.signed {
+				t.Errorf("chat has to be signed: %v", !c.signed)
+			}
+			alice.must("speak", alice.Chat("hello"))
+			bob.until("a message", func() bool {
+				for _, m := range bob.Heard() {
+					if m.From == "Alice" && m.Text == "hello" {
+						return (m.Original != "") == c.signed
+					}
+				}
+				return false
+			})
+			r.stop()
+		})
+	}
+}

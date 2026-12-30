@@ -55,7 +55,10 @@ public final class PaperPlugin extends JavaPlugin implements Listener {
             libraries.setAccessible(true);
             PluginClassLoaderGroup all = (PluginClassLoaderGroup) storage.getClass().getDeclaredMethod("getGlobalGroup")
                     .invoke(storage);
+            Field sameLibraries = own.getClass().getDeclaredField("libraryLoader");
+            sameLibraries.setAccessible(true);
             getLogger().info("CHECK behind=" + (libraries.get(own) instanceof URLClassLoader) + " "
+                    + (sameLibraries.get(own) == libraries.get(own)) + " "
                     + all.getClassByName("plain.PlainPlugin", false, own).getSimpleName() + " "
                     + Class.forName("io.papermc.paper.util.MappingEnvironment").getMethod("reobf").invoke(null) + " "
                     + (Class.forName("io.papermc.paper.command.brigadier.ApiMirrorRootNode").getMethod("getDispatcher")
@@ -68,6 +71,9 @@ public final class PaperPlugin extends JavaPlugin implements Listener {
     @Override
     public void onEnable() {
         getLogger().info("CHECK origin=" + origin);
+        PaperPlugin twin = new PaperPlugin("twin");
+        getLogger().info("CHECK twin=" + twin.getName() + " " + twin.isEnabled() + " " + (getPlugin(PaperPlugin.class) == twin)
+                + " " + (getServer().getPluginManager().getPlugin(getName()) == this));
         getLogger().info("CHECK joined=" + PlainPlugin.shared());
         getLogger().info("CHECK loader=" + getClass().getClassLoader());
         registerCommand("basic", "A basic command", List.of("simple"),

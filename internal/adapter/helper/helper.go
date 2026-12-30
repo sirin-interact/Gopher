@@ -30,7 +30,7 @@ var (
 	// ErrEULA means that the operator has not accepted the Minecraft EULA.
 	ErrEULA = errors.New("the Minecraft EULA is not accepted")
 	// ErrClosed means that the helper was closed.
-	ErrClosed = errors.New("the helper is closed")
+	ErrClosed = fmt.Errorf("the helper is closed: %w", port.ErrStops)
 	// ErrNoWorld means that terrain was asked for before Open.
 	ErrNoWorld = errors.New("no world is open")
 )
@@ -105,6 +105,7 @@ type Helper struct {
 	mu      sync.Mutex
 	places  map[key.Key]*opened      // the worlds by the names of their dimensions
 	edition int                      // grows with every change of places
+	last    chan struct{}            // closed when the world that was opened last is ready
 	ending  map[string]chan struct{} // folders with begun chunks of dropped worlds that a JVM may still write to
 	session *session
 	leaving *session // the last one that was stopped, which may still write
@@ -150,27 +151,53 @@ func New(o Options) *Helper {
 // the level. It must come before the first Open.
 func (h *Helper) Renew(d *registry.Data, packs string) { h.o.Data, h.packs = d, packs }
 
-// Open lets Generate and Chunk work for a world.
+// Open lets Generate and Chunk work for a world. Only for the level it waits until everything is ready. For all others the calls that need
+// the world do so, because whoever makes a world may hold up the whole server.
 func (h *Helper) Open(w World) error {
 	made, err := h.describe(w)
 	if err != nil {
 		return fmt.Errorf("open world %s for the helper: %w", w.Dir, err)
 	}
+	before, err := h.register(made)
+	if err != nil {
+		return err
+	}
+	if w.Name != "" {
+		go func() {
+			if h.makeReady(made, before); made.err != nil {
+				h.o.Log.Warn("Minecraft's own code cannot make land for a world", "world", w.Name, "error", made.err)
+			}
+		}()
+		return nil
+	}
+	if h.makeReady(made, before); made.err != nil {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		for name := range made.names {
+			delete(h.places, name)
+		}
+		return fmt.Errorf("open world %s for the helper: %w", w.Dir, made.err)
+	}
+	return nil
+}
+
+// register returns what is closed when the world before this one is ready, nil for the first one.
+func (h *Helper) register(made *opened) (before <-chan struct{}, err error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.closed {
-		return ErrClosed
+		return nil, ErrClosed
 	}
 	for name := range made.names {
 		if h.places[name] != nil {
-			return fmt.Errorf("the helper has the world %s already", name)
+			return nil, fmt.Errorf("the helper has the world %s already", name)
 		}
 	}
 	for name := range made.names {
 		h.places[name] = made
 	}
-	h.edition++
-	return nil
+	before, h.last = h.last, made.ready
+	return before, nil
 }
 
 // Drop ends the work for a dimension. What is only begun is written in the background.
@@ -231,8 +258,8 @@ func (h *Helper) Generate(ctx context.Context, d *world.Dimension, p geom.ChunkP
 }
 
 func (h *Helper) generate(ctx context.Context, place key.Key, d *world.Dimension, p geom.ChunkPos) (*world.Column, []*nbt.Compound, error) {
-	if !h.has(place) {
-		return nil, nil, ErrNoWorld
+	if err := h.await(ctx, place); err != nil {
+		return nil, nil, err
 	}
 	request := appendText(nil, string(place))
 	request = binary.BigEndian.AppendUint32(request, uint32(p.X))
@@ -253,16 +280,10 @@ func (h *Helper) generate(ctx context.Context, place key.Key, d *world.Dimension
 	return c, entities, nil
 }
 
-func (h *Helper) has(name key.Key) bool {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	return h.places[name] != nil
-}
-
 // Origin returns the chunk around which the game looks for the spawn of a new world.
 func (h *Helper) Origin(ctx context.Context, d *world.Dimension) (p geom.ChunkPos, err error) {
-	if !h.has(d.Key) {
-		return p, ErrNoWorld
+	if err := h.await(ctx, d.Key); err != nil {
+		return p, err
 	}
 	err = h.ask(ctx, findOrigin, appendText(nil, string(d.Key)), func(_ context.Context, _ *session, answer []byte) error {
 		r := reader{b: answer}
@@ -280,8 +301,8 @@ func (h *Helper) Origin(ctx context.Context, d *world.Dimension) (p geom.ChunkPo
 
 // Treasure finds the nearest structure for a map that leads there.
 func (h *Helper) Treasure(ctx context.Context, d *world.Dimension, w port.Treasure) (found *port.Found, err error) {
-	if !h.has(d.Key) {
-		return nil, ErrNoWorld
+	if err := h.await(ctx, d.Key); err != nil {
+		return nil, err
 	}
 	request := appendText(nil, string(d.Key))
 	for _, n := range [...]int32{w.From.X, w.From.Y, w.From.Z, w.Radius} {
@@ -315,8 +336,8 @@ func (h *Helper) Treasure(ctx context.Context, d *world.Dimension, w port.Treasu
 
 // Locate finds the nearest structure or biome. It returns nil when there is none near enough.
 func (h *Helper) Locate(ctx context.Context, d *world.Dimension, s port.Search) (found *port.Spot, err error) {
-	if !h.has(d.Key) {
-		return nil, ErrNoWorld
+	if err := h.await(ctx, d.Key); err != nil {
+		return nil, err
 	}
 	request := appendText(nil, string(d.Key))
 	for _, n := range [...]int32{s.From.X, s.From.Y, s.From.Z} {
@@ -349,8 +370,8 @@ func (h *Helper) Locate(ctx context.Context, d *world.Dimension, s port.Search) 
 
 // Paint tells what would be different if something were put into the world, whose chunks have to be on the disk.
 func (h *Helper) Paint(ctx context.Context, d *world.Dimension, o port.Painting) (painted *port.Painted, err error) {
-	if !h.has(d.Key) {
-		return nil, ErrNoWorld
+	if err := h.await(ctx, d.Key); err != nil {
+		return nil, err
 	}
 	request := appendText(append(appendText(nil, string(d.Key)), byte(o.Kind)), string(o.Name))
 	for _, n := range [...]int32{o.At.X, o.At.Y, o.At.Z} {
@@ -413,6 +434,7 @@ func (h *Helper) Paint(ctx context.Context, d *world.Dimension, o port.Painting)
 // Chunk upgrades a chunk of an older version. A chunk that was finished comes back finished. When its version lacks steps of the generator,
 // this needs an open world and takes the chunk from its files.
 func (h *Helper) Chunk(ctx context.Context, dim key.Key, from int32, data []byte) ([]byte, error) {
+	_ = h.await(ctx, dim) // most chunks can be upgraded without the world
 	request := binary.BigEndian.AppendUint32(appendText(nil, string(dim)), uint32(from))
 	return h.upgrade(ctx, upgradeChunk, append(request, data...))
 }
@@ -682,10 +704,14 @@ func (h *Helper) Close() error {
 	if h.idle != nil {
 		h.idle.Stop()
 	}
+	ready := h.last
 	h.mu.Unlock()
 	if last != nil {
 		last.abort(ErrClosed)
 		last.stop()
+	}
+	if ready != nil {
+		<-ready // nobody touches the folder from now on
 	}
 	return nil
 }

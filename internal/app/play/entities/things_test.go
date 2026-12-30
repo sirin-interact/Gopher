@@ -411,6 +411,7 @@ func TestSavedThings(t *testing.T) {
 // TestMobWithoutLogic: what nobody models stands still and is saved with everything it had.
 func TestMobWithoutLogic(t *testing.T) {
 	b := newLab(t, nil)
+	b.mindless("horse")
 	at := doubles(geom.Vec3{X: 1.5, Y: 80, Z: 2.5})
 	saved := nbt.NewCompound().Put("id", "minecraft:horse").Put("Pos", at).Put("Motion", doubles(geom.Vec3{Y: -0.5})).
 		Put("Rotation", nbt.NewList(nbt.Float, float32(12), float32(3))).Put("UUID", []int32{1, 2, 3, 4}).PutBool("OnGround", false).

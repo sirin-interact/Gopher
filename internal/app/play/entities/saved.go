@@ -145,6 +145,8 @@ func (s *Entities) Load(c *nbt.Compound) (*entity.Entity, error) {
 			s.loadCushion(e, c)
 		case s.Types.Info(kind).Class == eyeClass:
 			s.loadEye(e, c)
+		case s.Types.Info(kind).Class == "EvokerFangs":
+			s.loadFangs(e, c)
 		case s.Types.Info(kind).Class == "LeashFenceKnotEntity":
 			s.fasten(e, blockAt(e.Body.Pos))
 		case s.shows(kind):

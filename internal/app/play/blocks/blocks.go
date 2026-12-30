@@ -176,6 +176,7 @@ type Beings interface {
 	Cargo(*entity.Entity) Inventory
 	// Blasted shows an explosion to the players near. by is what exploded, nil for a block, and pushed what that did to the speed of everybody.
 	Blasted(l *tick.Level, m *out.Explosion, by *entity.Entity, pushed map[entity.ID]geom.Vec3)
+	Keen
 }
 
 // Being is what blocks have to know about an entity besides its body.
@@ -266,6 +267,7 @@ type Blocks struct {
 	deed              deed
 	noises            noise.IDs       // game events
 	audible, stealthy []bool          // game events that sensors hear, and those that sneaking avoids
+	alarming          []bool          // game events that wardens hear
 	echoes            [15]registry.ID // of amethyst, by frequency
 	sounds            sounds
 	levels            []*level // by level index
@@ -346,12 +348,14 @@ func (b *Blocks) Renew() {
 	b.learnBeings()
 	b.snow = b.group("snow")
 	b.each((*level).learn)
+	b.each((*level).wakeAll)
 }
 
 // AddLevel makes blocks of l live. The engine must know the level already.
 func (b *Blocks) AddLevel(l *tick.Level, w *world.World) {
 	lvl := &level{Level: l, b: b, world: w, space: b.shapes.Space(l.Blocks), announced: map[blockEvent]struct{}{}, burnouts: map[pos]*burnout{}, ears: map[geom.ChunkPos][]*ear{}, audience: map[geom.ChunkPos]bool{}}
 	lvl.ticks, lvl.tickBlock, lvl.tickFluid, lvl.findLying = lvl.active, lvl.runBlock, lvl.runFluid, lvl.addLying
+	lvl.findVisitor = lvl.meet
 	lvl.learn()
 	if lvl.obey(Usual()); b.env.Settings != nil {
 		lvl.obey(b.env.Settings(l))

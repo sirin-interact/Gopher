@@ -73,7 +73,13 @@ func TestSettingsOfHungerAndVoid(t *testing.T) {
 		b.Move(q.Entity, Place{Level: b.level, Pos: geom.Vec3{X: 0.5, Y: y, Z: 5.5}})
 		b.pass(1)
 		equal(t, "health in the void", q.Health, float32(13))
+		damage, ok := b.Void(b.level, y)
+		equal(t, "damage of the void", damage, float32(7))
+		equal(t, "void", ok, true)
 		b.Leave(q)
+	}
+	if _, ok := b.Void(b.level, 127.9); ok {
+		t.Error("the void begins below the ceiling")
 	}
 }
 

@@ -320,6 +320,14 @@ func TestDrowningAndSwimming(t *testing.T) {
 	b.until("the cow below the ice drowns", 1000, func() bool { return m.Dead() })
 }
 
+func TestMobsWithBigLungs(t *testing.T) {
+	b := newMeadow(t, nil)
+	_, m := b.put("cow", 0.5, 64, 0.5)
+	m.Lungs, m.Air = 4*fullAir, 3*fullAir
+	b.pass(fullAir)
+	equal(t, "air", m.Air, m.Lungs)
+}
+
 func TestFallsOfMobs(t *testing.T) {
 	b := newMeadow(t, nil)
 	e, m := b.put("cow", 0.5, 71, 0.5)
@@ -507,3 +515,18 @@ func TestLooks(t *testing.T) {
 
 // sunlight makes the test world know its light: full light of the sky everywhere.
 func (b *lab) sunlight() { b.blocks.Sunlight() }
+
+func TestVillagersAreCalledByTheirProfession(t *testing.T) {
+	b := newLab(t, nil)
+	for job, want := range map[string]string{"minecraft:farmer": "entity.minecraft.villager.farmer"} {
+		e, err := b.Load(nbt.NewCompound().Put("id", "minecraft:villager").Put("Pos", doubles(geom.Vec3{X: 1.5, Y: 64, Z: 2.5})).Put("VillagerData", nbt.NewCompound().Put("profession", job)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range []text.Text{b.NameOf(e), b.TypeName(e)} {
+			if said, _ := name.Value.(*nbt.Compound).String("translate"); said != want {
+				t.Errorf("%q is called %q", job, said)
+			}
+		}
+	}
+}

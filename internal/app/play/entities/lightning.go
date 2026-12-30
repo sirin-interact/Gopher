@@ -35,7 +35,7 @@ type Bolt struct {
 	Effect  bool        // it does nothing but flash
 	By      entity.UUID // the player who has called it, zero for nobody
 
-	turned []entity.ID // mooshrooms, each of which changes only once
+	turned []entity.ID // mooshrooms and copper golems, each of which changes only once
 	struck []*entity.Entity
 	fires  int32 // that it has lit
 	work   func(*tick.Tick)
@@ -107,7 +107,7 @@ func (s *Entities) Thunder(l *tick.Level, at geom.BlockPos, rod bool) {
 	if !rod && s.rule(l, "minecraft:spawn_mobs") && s.rand.Float64() < float64(s.adversity(l, at))*s.rooms[l.Index].set.TrapOdds {
 		if kind := s.Types.ID("minecraft:skeleton_horse"); kind != registry.None {
 			horse := s.newMob(kind, place)
-			horse.Extra.PutBool(savedTrap, true).PutBool("Tame", true)
+			horse.Extra.PutBool(savedTrap, true)
 			s.present(horse, horse.Logic.(*Mob))
 			s.appear(horse, l, StruckByLightning)
 			trap = true
@@ -177,6 +177,8 @@ func (s *Entities) tickTraps(*tick.Tick) {
 func (s *Entities) spring(r *room, e *entity.Entity) {
 	e.Extra.Delete(savedTrap)
 	e.Extra.Delete(savedTrapTime)
+	e.Extra.PutBool("Tame", true)
+	e.Logic.(*Mob).Nature.show(s, e)
 	s.Flash(r.Level, e.Body.Pos, ByTrap, true, nil)
 	if !s.in(r, e) {
 		return
@@ -187,7 +189,7 @@ func (s *Entities) spring(r *room, e *entity.Entity) {
 		horse := s.newMob(e.Type, at)
 		horse.Extra.PutBool("Tame", true)
 		horse.Logic.(*Mob).pause = trapSpared
-		s.present(horse, horse.Logic.(*Mob))
+		s.finish(horse, r.Level, "TRAP")
 		if s.appear(horse, r.Level, "TRAP") {
 			s.saddleUp(r, horse)
 		}
@@ -354,6 +356,10 @@ func (s *Entities) zap(l *tick.Level, e, bolt *entity.Entity, x *Bolt) {
 			c.Charge = true
 			c.show(s, e)
 		}
+		if g, ok := m.Nature.(*CopperGolem); ok && !slices.Contains(x.turned, e.ID) {
+			x.turned = append(x.turned, e.ID)
+			g.brightens(s, e)
+		}
 	}
 }
 
@@ -388,8 +394,8 @@ func (s *Entities) turnsInto(l *tick.Level, e, bolt *entity.Entity, name key.Key
 	if name == "minecraft:zombified_piglin" {
 		m.Gear[MainHand] = s.one("minecraft:golden_sword")
 	}
-	if was.Baby() {
-		o.Extra.PutBool("IsBaby", true)
+	if was.Baby() && s.babies[kind] != entity.NoSlot {
+		s.SetGrowth(o, forever)
 	}
 	m.Stays, m.Still, o.Tags = true, was.Still, slices.Clone(e.Tags)
 	if name, _ := e.Meta[s.known.customName].(*text.Text); name != nil {
@@ -403,8 +409,12 @@ func (s *Entities) turnsInto(l *tick.Level, e, bolt *entity.Entity, name key.Key
 	if !s.env.Listener.Zapping(e, bolt, o) || !alive(e) || !alive(o) {
 		return true
 	}
+	r, riders := s.rooms[l.Index], e.Riders
+	vehicle := r.ents.ByID(e.Vehicle)
 	s.exitAs(e, entity.Discarded, Transformed)
-	s.appear(o, l, StruckByLightning)
+	if s.appear(o, l, StruckByLightning) {
+		s.seatsAgain(r, o, vehicle, riders)
+	}
 	return true
 }
 

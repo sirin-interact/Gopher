@@ -212,6 +212,7 @@ func addServerbound(t *Table) {
 	t.In(774, "pick_item_from_entity", func(d *Decoder) in.Message { return in.PickEntity{Entity: d.VarInt(), Data: d.Bool()} })
 	t.In(774, "bundle_item_selected", func(d *Decoder) in.Message { return in.BundleItem{Slot: d.VarInt(), Item: d.VarInt()} })
 	t.In(774, "change_game_mode", func(d *Decoder) in.Message { return in.ChooseMode{Mode: d.Wrapped(4)} })
+	t.In(774, "lock_difficulty", func(d *Decoder) in.Message { return in.LockDifficulty{On: d.Bool()} })
 	t.In(774, "change_difficulty", func(d *Decoder) in.Message { return in.ChooseDifficulty{Difficulty: d.Wrapped(4)} })
 	t.In(774, "teleport_to_entity", func(d *Decoder) in.Message { return in.Visit{Who: d.UUID()} })
 	t.In(775, "spectate_entity", func(d *Decoder) in.Message { return in.Spectate{Entity: d.VarInt(), Named: true} })

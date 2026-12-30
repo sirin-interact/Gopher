@@ -34,6 +34,7 @@ type Entities interface {
 	// Alive is false for a being whose health has run out, although it may lie there for a while.
 	Alive(*entity.Entity) bool
 	CustomName(*entity.Entity) (text.Text, bool)
+	TypeName(*entity.Entity) text.Text // without a name of its own
 	Team(*entity.Entity) string
 	Score(e *entity.Entity, objective string) (int32, bool)
 	// Advanced reports whether a player has an advancement, or one of its criteria unless criterion is "".

@@ -190,7 +190,42 @@ func (a *API) worldField(name string) worldField {
 			return nbt.NewCompound()
 		}}
 	}
+	if bar, ok := strings.CutPrefix(name, barField); ok && a.game.Commands != nil {
+		return worldField{get: func(a *API, _ *tick.Level) any {
+			if about := a.game.Commands.Bar(key.Key(bar)); about != nil {
+				return about
+			}
+			return nbt.NewCompound()
+		}}
+	}
 	return worldFields[name]
+}
+
+const barField = "bossBar:" // with the name of the bar behind it
+
+func (a *API) barNames(*tick.Level) any {
+	names := nbt.NewList(nbt.String)
+	if a.game.Commands != nil {
+		for _, name := range a.game.Commands.Bars() {
+			names.Append(string(name))
+		}
+	}
+	return names
+}
+
+// setBar changes, makes or removes a bar that has a name.
+func setBar(a *API, v any) bool {
+	change, ok := v.(*nbt.Compound)
+	name, named := change.String("name")
+	if !ok || !named || a.game.Commands == nil {
+		return false
+	}
+	if gone, _ := change.Bool("Gone"); gone {
+		a.game.Commands.RemoveBar(key.Key(name))
+	} else {
+		a.game.Commands.ChangeBar(key.Key(name), change)
+	}
+	return true
 }
 
 // worldFields are the values of world.get and world.set.
@@ -237,6 +272,7 @@ var worldFields = map[string]worldField{
 	"blockEntities":      {get: blockEntities},
 	"forcedChunks":       {(*API).forcedChunks, (*API).forceChunks},
 	"refresh":            {set: refreshChunk},
+	"bossBars":           {get: (*API).barNames},
 }
 
 func (o ops) WorldGet(w int32, field string) (any, error) {
@@ -439,6 +475,7 @@ const mostIdle = math.MaxInt32 / 60 // minutes
 
 // serverFields are the values of server.set.
 var serverFields = map[string]func(a *API, v any) bool{
+	"bossBar":   setBar,
 	"whitelist": switchOf(func(s *session.Settings) *bool { return &s.Whitelist }),
 	"enforceWhitelist": func(a *API, v any) bool {
 		n, ok := nbt.AsInt64(v)

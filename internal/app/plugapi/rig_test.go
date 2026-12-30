@@ -424,6 +424,7 @@ func (b bodies) Walk(e *entity.Entity, to geom.Vec3, ground bool) bool {
 func (bodies) Step(_ *tick.Level, _ *entity.Entity, by geom.Vec3) session.Step {
 	return session.Step{Got: by, Loaded: true}
 }
+func (bodies) Approach(_ session.Place, done func())            { done() }
 func (bodies) Stands(*tick.Level, *entity.Entity, float64) bool { return false }
 func (bodies) Strolls() bool                                    { return false }
 func (bodies) Stroll(int, *tick.Level, *entity.Entity, geom.Vec3, geom.Rot) (ok, crosses bool) {
@@ -532,6 +533,7 @@ func (h herd) Each(l *tick.Level, visit func(*entity.Entity) bool) {
 }
 func (herd) Alive(*entity.Entity) bool                   { return true }
 func (herd) CustomName(*entity.Entity) (text.Text, bool) { return text.Text{}, false }
+func (h herd) TypeName(e *entity.Entity) text.Text       { return h.entities.TypeName(e) }
 func (herd) Team(*entity.Entity) string                  { return "" }
 func (herd) Score(*entity.Entity, string) (int32, bool)  { return 0, false }
 func (herd) Advanced(cmds.Player, key.Key, string) bool  { return false }

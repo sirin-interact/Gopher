@@ -245,7 +245,7 @@ func (s *Entities) dress(e *entity.Entity, l *Living, now func(slot uint8) item.
 		if told {
 			before = append(before, l.Gear[slot])
 		}
-		if l.dressed && st.Count > 0 && st.Item != l.Gear[slot].Item {
+		if l.dressed && st.Count > 0 && st.Item != l.Gear[slot].Item && s.Level(e) != nil {
 			s.rustle(e, slot, st)
 		}
 		l.strip(slot)
@@ -317,7 +317,8 @@ func (s *Entities) rustle(e *entity.Entity, slot uint8, st item.Stack) {
 	if !ok {
 		name = "minecraft:item.armor.equip_generic"
 	}
-	s.play(e, name, 1, 1, true)
+	name, volume, pitch := s.saddles(e, slot, name)
+	s.play(e, name, volume, pitch, true)
 }
 
 func canonical(name string) key.Key {

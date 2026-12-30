@@ -48,6 +48,8 @@ type Shot struct {
 	Bow    *BowShot // nil for what no bow or crossbow shoots
 	Thrown *Throw   // nil for what no player throws
 
+	Dress func(*entity.Entity) // changes it before anybody else hears of it, may be nil
+
 	costs *price // unless Bow or Thrown say that nothing is used up
 }
 
@@ -113,6 +115,9 @@ func (s *Entities) Shoot(l *tick.Level, x Shot) *entity.Entity {
 	e.Next, e.Dim = *b, l.Dim.Key
 	s.wrap(e, p)
 	e.Dim = l.Dim.Key
+	if x.Dress != nil {
+		x.Dress(e)
+	}
 	by := LivingOf(x.By)
 	lives := by != nil && !by.Dead()
 	if p, ok := s.playerOf(x.By); ok && x.Thrown != nil && (!s.env.Listener.Throwing(p, e, x.Thrown) || !alive(x.By) || lives && by.Dead()) {
@@ -227,7 +232,7 @@ func (s *Entities) shooterOf(e *entity.Entity, x *Projectile) *entity.Entity {
 
 // owner finds who belongs to an id, or to a UUID when the id is not known yet.
 func (r *room) owner(id *entity.ID, u entity.UUID) *entity.Entity {
-	if by := r.ents.ByID(*id); alive(by) {
+	if by := r.ents.ByID(*id); alive(by) && (u == entity.UUID{} || by.UUID == u) {
 		return by
 	}
 	if u != (entity.UUID{}) {
@@ -257,7 +262,12 @@ func shootsArrow(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	if m.Fire > 0 {
 		shot.Fire = fireOnHit
 	}
-	shot.Bow = &BowShot{Bow: shot.Weapon, Arrow: s.one("minecraft:arrow"), Force: d.n}
+	arrow := s.one("minecraft:arrow")
+	if m.kind != nil && m.kind.darts != nil {
+		arrow, shot.Fire = m.kind.darts(s, m)
+		shot.Kind, shot.Item = s.arrowKind(arrow), arrow
+	}
+	shot.Bow = &BowShot{Bow: shot.Weapon, Arrow: arrow, Force: d.n}
 	if s.Shoot(s.Level(e), shot) != nil {
 		s.play(e, "minecraft:entity.skeleton.shoot", 1, 1/(s.rand.Float32()*0.4+0.8), true)
 	}
@@ -489,12 +499,15 @@ const (
 	mostChicks = 127
 )
 
-// evades lets an enderman jump away from something that flies at it.
+// evades lets an enderman jump away from something that hurts it or flies at it.
 func (s *Entities) evades(e *entity.Entity, _ *Mob) bool {
+	if e.Vehicle != 0 {
+		return false
+	}
 	r := s.roomOf(e)
 	for range 64 {
 		at := plus(e.Body.Pos, geom.Vec3{X: (s.rand.Float64() - 0.5) * 2 * jumpSide, Y: float64(s.rand.Int32N(jumpUp) - jumpUp/2), Z: (s.rand.Float64() - 0.5) * 2 * jumpSide})
-		if spot, ok := s.landing(r, r.space, e.Body.Size, at); ok {
+		if spot, ok := s.landing(r, r.space, e.Body.Size, at); ok && s.endermanLikes(r, e.Body.Size, spot) {
 			jumpsAway(s, e, nil, &deed{at: spot})
 			return true
 		}

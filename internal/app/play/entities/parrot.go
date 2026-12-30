@@ -1,0 +1,288 @@
+package entities
+
+import (
+	"math"
+	"strings"
+
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/entity/path"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+)
+
+const (
+	parrotFood    key.Key = "minecraft:parrot_food"
+	parrotPoison  key.Key = "minecraft:parrot_poisonous_food"
+	parrotFriends key.Key = "minecraft:followable_friendly_mobs"
+
+	parrotOdds  = 10 // one of so many seeds tames it
+	parrotLook  = "Variant"
+	parrotFlies = "minecraft:entity.parrot.fly"
+	parrotCalls = 0.7
+	parrotFlap  = 0.15
+	parrotHears = 20.0 // blocks
+	parrotLift  = 0.5  // of its pitch when it imitates others
+
+	parrotSick     = 900     // ticks of poison after a cookie
+	parrotImitates = 400     // one of so many ticks it imitates a monster close by
+	parrotMistakes = 120_000 // one of so many ticks it imitates one that is not there: one of 1000 calls
+	parrotFlaps    = 8       // ticks between two flaps
+	parrotCruise   = 1.0
+	parrotPanic    = 1.25
+	parrotStrolls  = 60 // one of so many times it goes somewhere
+	parrotSide     = 8
+	parrotUp       = 7
+	parrotPerches  = 20 // places where it looks for a branch
+	parrotNear     = 3.0
+	parrotFar      = 7.0
+	parrotJoined   = 10  // one of so many times it joins others
+	parrotStays    = 100 // ticks before it lands on a shoulder again
+	parrotHelps    = 12.0
+	parrotAlarm    = 100 // ticks after a hit on its owner in which it does not sit down
+)
+
+// Parrot is what only parrots have.
+type Parrot struct {
+	Tame
+
+	killer *Source // nil when it does not die of a hit
+}
+
+func parrotKind() *species {
+	k := &species{
+		goals: []goal{
+			staysAfloat(0), parrotFlees(1, parrotPanic), parrotSits(2), follows(3, 1, 1, 5), parrotLands(3), heels(4, 1),
+			parrotStroll(4, 1), parrotJoins(5, 1), watches(6, 8), glances(7),
+		},
+		costs: path.Airy, voice: "parrot", loud: 1, calls: 80, worth: 1, flutters: true,
+		nature: func() nature { return &Parrot{} },
+	}
+	k.roams, k.cruise, k.moves = flies, parrotCruise, parrotMoves
+	k.uses, k.wounded, k.sound = parrotUses, parrotHurt, parrotSounds
+	k.spawns = onBlocks("minecraft:parrots_spawnable_on")
+	return k
+}
+
+func (x *Parrot) load(_ *Entities, _ *entity.Entity, c *nbt.Compound) { x.Tame.load(c) }
+
+func (x *Parrot) save(_ *Entities, c *nbt.Compound) { x.Tame.save(c) }
+
+// parrotMoves lets water carry it.
+func parrotMoves(t *thought, g gait) bool {
+	if g.pace == 0 && t.m.fluids.Water > 0 {
+		t.b.Vel.Y += t.m.power(&t.w.s.known).gravity / glideKeeps
+	}
+	return t.float(g)
+}
+
+func parrotSounds(m *Mob, sound string) (key.Key, float32, float32) {
+	name := key.Key("minecraft:entity.parrot." + sound)
+	if sound == "ambient" {
+		return name, parrotCalls, 1
+	}
+	return name, m.kind.loud, 1
+}
+
+func parrotUses(s *Entities, c *click) (done, swings bool) {
+	x, given := c.m.Nature.(*Parrot), func(tag key.Key) bool { return c.st.Count > 0 && s.data.Tagged(itemTypes, tag, c.st.Item) }
+	switch {
+	case given(parrotPoison):
+		if r := s.roomOf(c.e); s.takeOne(c) {
+			s.AddEffect(c.e, Effect{ID: s.known.poison, Ticks: parrotSick, Flags: Visible | Icon}, ByFood, c.p.Entity)
+			if s.still(r, c.e, c.m) {
+				s.Hurt(c.e, Source{Type: s.Damage(playerAttack).Type, By: c.p.Entity, Direct: c.p.Entity}, math.MaxFloat32)
+			}
+		}
+		return true, true
+	case !x.owned() && given(parrotFood):
+		s.munches(c.e, c.m)
+		s.tame(c, parrotOdds)
+		return true, true
+	case x.Owner == c.p.UUID && !c.Off:
+		x.Sits = !x.Sits
+		x.show(s, c.e)
+		return true, true
+	}
+	return false, false
+}
+
+func parrotHurt(s *Entities, e *entity.Entity, m *Mob, h *Hit) {
+	if m.Dead() {
+		m.Nature.(*Parrot).killer = &h.Source
+	}
+	getsUp(s, e, m, h)
+}
+
+// divide is what a being does right after its death. A parrot lets its owner know.
+func (x *Parrot) divide(s *Entities, e *entity.Entity) {
+	l := LivingOf(e)
+	if !x.owned() || !l.Dead() || !s.rule(s.Level(e), "minecraft:show_death_messages") {
+		return
+	}
+	src := s.Damage(anything)
+	if x.killer != nil {
+		src = *x.killer
+	}
+	for _, p := range s.players {
+		if p.UUID == x.Owner {
+			p.Tell(s.deathMessage(e, l, src), false)
+		}
+	}
+}
+
+// parrotFlees is panics, but upwards.
+func parrotFlees(rank int8, pace float64) goal {
+	g := panics(rank, pace)
+	usual := g.begin
+	g.begin = func(t *thought) bool {
+		if t.e.Age >= t.m.scared || t.m.Fire > 0 || !t.mayLook() {
+			return usual(t)
+		}
+		to, ok := t.place(5, 4, nil)
+		if up := (geom.Vec3{X: to.X, Y: 2*t.b.Pos.Y - to.Y, Z: to.Z}); ok && up.Y > to.Y && t.skyOpen(blockAt(up)) {
+			to = up
+		}
+		return ok && t.leave(to, pace)
+	}
+	return g
+}
+
+// parrotSits also calls one down that flies.
+func parrotSits(rank int8) goal {
+	g := sits(rank)
+	g.stay = func(t *thought) bool {
+		x := t.m.Nature.(*Parrot)
+		return x.owned() && x.Sits && t.m.fluids.Water <= 0
+	}
+	told := g.stay
+	g.begin = func(t *thought) bool {
+		if !told(t) {
+			return false
+		}
+		o := t.master()
+		if o == nil || between(o.Body.Pos, t.b.Pos) >= parrotHelps*parrotHelps {
+			return true
+		}
+		l := LivingOf(o)
+		by, _ := t.mob(l.attacker)
+		return by == nil || o.Age-l.blamedAt > parrotAlarm
+	}
+	return g
+}
+
+func parrotLands(rank int8) goal {
+	return goal{rank: rank, begin: func(t *thought) bool {
+		o := t.master()
+		if o == nil || t.e.Age < parrotStays || t.m.Nature.(*Parrot).Sits || t.e.Vehicle != 0 || t.w.room.leads[t.e.ID] != nil {
+			return false
+		}
+		if p, ok := o.Logic.(*Player); ok && entity.Overlap(t.b.Box(), o.Body.Box()) && t.w.s.shoulderBears(t.w.room, p) {
+			t.plan(deed{do: shoulderTakes, other: o.ID})
+		}
+		return false
+	}}
+}
+
+// parrotStroll takes it to a tree if there is one.
+func parrotStroll(rank int8, pace float64) goal {
+	g := stroll(rank, pace)
+	g.begin = func(t *thought) bool {
+		m := &t.m.mind
+		if m.idle >= parrotStays || m.dice.below(parrotStrolls) != 0 || !t.mayLook() {
+			return false
+		}
+		to, ok := t.parrotBranch()
+		if !ok {
+			to, ok = t.place(parrotSide, parrotUp, nil)
+		}
+		return ok && t.leave(to, pace)
+	}
+	return g
+}
+
+func (t *thought) parrotBranch() (geom.Vec3, bool) {
+	d, here, data := &t.m.mind.dice, blockAt(t.b.Pos), t.w.s.data
+	for range parrotPerches {
+		p := geom.BlockPos{X: here.X + d.spread(parrotSide), Y: here.Y + d.spread(parrotUp), Z: here.Z + d.spread(parrotSide)}
+		below, _ := t.w.room.Blocks.Get(geom.BlockPos{X: p.X, Y: p.Y - 1, Z: p.Z})
+		block := data.States[below].Block
+		if (data.Tagged(blocks, "minecraft:leaves", block) || data.Tagged(blocks, "minecraft:logs", block)) && t.skyOpen(p) {
+			return middle(p), true
+		}
+	}
+	return geom.Vec3{}, false
+}
+
+// parrotJoins makes it fly along with others.
+func parrotJoins(rank int8, pace float64) goal {
+	return goal{rank: rank, uses: walks | looks, begin: func(t *thought) bool {
+		if t.m.mind.dice.below(parrotJoined) != 0 {
+			return false
+		}
+		o := t.closest(parrotFar, parrotFar, func(o *entity.Entity, _ *Mob) bool {
+			return o.Type != t.e.Type && t.w.s.data.Tagged(entityTypes, parrotFriends, o.Type)
+		})
+		if o == nil || between(o.Body.Pos, t.b.Pos) <= parrotNear*parrotNear {
+			return false
+		}
+		t.m.mind.parent, t.m.mind.retry = o.ID, 0
+		return true
+	}, stay: func(t *thought) bool {
+		o, _ := t.mob(t.m.mind.parent)
+		if o == nil {
+			return false
+		}
+		far := between(o.Body.Pos, t.b.Pos)
+		return far > parrotNear*parrotNear && far < sq(2*parrotFar)
+	}, run: func(t *thought) {
+		o, _ := t.mob(t.m.mind.parent)
+		t.lookAtEntity(o, headTurn)
+		t.chase(o, pace, 1)
+	}, end: halts}
+}
+
+// parrotActs needs the sounds of the monsters that it knows.
+func parrotActs(s *Entities) func(*thought) {
+	const imitate = "minecraft:entity.parrot.imitate."
+	known, all := map[registry.ID]key.Key{}, []key.Key(nil)
+	for _, name := range s.data.Reg[sounds].Keys {
+		if of, ok := strings.CutPrefix(string(name), imitate); ok {
+			all = append(all, name)
+			if kind := s.Types.ID(key.MC(of)); kind != registry.None {
+				known[kind] = name
+			}
+		}
+	}
+	if spider := known[s.Types.ID("minecraft:spider")]; spider != "" {
+		known[s.Types.ID("minecraft:cave_spider")] = spider
+	}
+	return func(t *thought) {
+		x, d := t.m.Nature.(*Parrot), &t.m.mind.dice
+		x.adopts(t)
+		if t.e.Age%parrotFlaps == 0 && !t.b.OnGround && t.e.Vehicle == 0 && t.m.fluids.Water <= 0 {
+			if _, far := t.nearest(); far < soundReach*soundReach {
+				t.plan(deed{do: parrotSays, name: parrotFlies, n: parrotFlap})
+			}
+		}
+		if t.w.room.difficulty == peaceful || len(all) == 0 {
+			return
+		}
+		if d.below(parrotImitates) == 0 {
+			if o := t.closest(parrotHears, parrotHears, func(o *entity.Entity, _ *Mob) bool { return known[o.Type] != "" }); o != nil {
+				t.plan(deed{do: parrotSays, name: known[o.Type], n: parrotCalls})
+			}
+		} else if d.below(parrotMistakes) == 0 {
+			t.plan(deed{do: parrotSays, name: all[d.below(int32(len(all)))], n: parrotCalls})
+		}
+	}
+}
+
+func parrotSays(s *Entities, e *entity.Entity, _ *Mob, d *deed) {
+	pitch := s.voice()
+	if d.name != parrotFlies {
+		pitch += parrotLift
+	}
+	s.play(e, d.name, d.n, pitch, true)
+}

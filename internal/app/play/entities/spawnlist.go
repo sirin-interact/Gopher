@@ -134,7 +134,7 @@ func (s *Entities) readHabitat(b []byte) (h habitat, err error) {
 				continue
 			}
 			h.totals[group] += x.Weight
-			if s.kinds[kind] == nil {
+			if k := s.kinds[kind]; k == nil || k.lurks {
 				kind = registry.None // it takes its share of the attempts all the same
 			}
 			if x.Count != nil {

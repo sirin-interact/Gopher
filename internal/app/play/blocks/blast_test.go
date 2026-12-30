@@ -15,6 +15,26 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
+// Clients take lit TNT away after 80 ticks unless they know of another fuse.
+func TestClientsKnowUnusualFuses(t *testing.T) {
+	s := newScene(t).floor()
+	s.b.known.fuse, s.b.known.fused = 0, 1
+	for name, c := range map[string]struct {
+		saved *nbt.Compound
+		want  []any
+	}{
+		"usual": {nbt.NewCompound(), []any{nil, nil}},
+		"slow":  {nbt.NewCompound().Put("fuse", int16(400)), []any{int32(400), nil}},
+		"other": {nbt.NewCompound().Put("block_state", nbt.NewCompound().Put("Name", "minecraft:stone")), []any{nil, s.state("stone")}},
+	} {
+		e := &entity.Entity{Type: s.b.known.primed, Extra: c.saved, Meta: make([]any, 2)}
+		s.b.Track(s.l.Level, e)
+		if !slices.Equal(e.Meta, c.want) {
+			t.Errorf("%s: clients hear %v, want %v", name, e.Meta, c.want)
+		}
+	}
+}
+
 func TestSandFalls(t *testing.T) {
 	s := newScene(t).floor()
 	s.put(p3(0, 8, 0), "stone")

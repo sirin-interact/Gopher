@@ -208,3 +208,49 @@ func TestDamagedLinear(t *testing.T) {
 		t.Errorf("an empty file: %v", err)
 	}
 }
+
+// FuzzLinear makes files whose sums are right, whatever is in them.
+func FuzzLinear(f *testing.F) {
+	sizes := make([]byte, perRegion*linearEntry)
+	sizes[3], sizes[linearEntry+3] = 5, 3
+	f.Add(uint8(1), []byte{}, append(sizes, "abcdefgh"...))
+	f.Add(uint8(32), []byte{4, 's', 'i', 'z', 'e', 0, 0, 0, 9, 0}, append([]byte{0, 0, 0, 11}, "12345678abc"...))
+	f.Add(uint8(2), []byte{0}, make([]byte, gridChunk*perRegion))
+	w, err := zstd.NewWriter(nil, zstd.WithEncoderConcurrency(1), zstd.WithEncoderLevel(zstd.SpeedFastest))
+	if err != nil {
+		f.Fatal(err)
+	}
+	f.Fuzz(func(t *testing.T, side uint8, middle, raw []byte) {
+		stream := w.EncodeAll(raw, nil)
+		b := binary.BigEndian.AppendUint64(nil, linearMark)
+		if side <= 1 {
+			b = append(append(b, 1), make([]byte, linearHead-len(b)-1)...)
+			b = append(b, stream...)
+		} else {
+			b = append(append(b, gridVersion), make([]byte, 8)...)
+			b = append(append(b, side), make([]byte, gridHead-gridSize-1+gridBits)...)
+			b = append(b, middle...)
+			var streams []byte
+			for range min(int(side)*int(side), perRegion) {
+				b = append(binary.BigEndian.AppendUint32(b, uint32(len(stream))), 1)
+				b = binary.BigEndian.AppendUint64(b, xxh64(stream))
+				streams = append(streams, stream...)
+			}
+			b = append(b, streams...)
+		}
+		r, err := readLinear(binary.BigEndian.AppendUint64(b, linearMark))
+		if err != nil {
+			if !errors.Is(err, errDamaged) {
+				t.Error(err)
+			}
+			return
+		}
+		held := 0
+		for _, c := range r.chunks {
+			held += len(c)
+		}
+		if held > len(raw)*perRegion {
+			t.Errorf("%d bytes of chunks out of %d", held, len(raw))
+		}
+	})
+}

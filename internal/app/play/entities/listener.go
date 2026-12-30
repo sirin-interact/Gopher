@@ -129,6 +129,7 @@ type Hit struct {
 	Source
 	Amount  float32
 	Refused bool // it does nothing unless a listener takes this back
+	Warded  bool // it does nothing by the rules of the game, so an explosion still pushes who is hit
 
 	// Done is told when a hit on a living being is over, also when a shield held off all of it. It hears nothing of hits that
 	// somebody refused, or of those on stands and things. Nil when nobody asks.
@@ -177,6 +178,7 @@ type Heal string
 const (
 	Satiated  Heal = "SATIATED"
 	Peaceful  Heal = "REGEN"
+	Eating    Heal = "EATING"
 	ByCommand Heal = "CUSTOM"
 
 	ByMagic         Heal = "MAGIC"

@@ -76,9 +76,9 @@ public final class EarlyChanges {
     /** With again, everything has been done by an earlier host, and the handlers only run for what they do besides. */
     public byte[] compose(byte[] bundle, boolean again) {
         below = bundle;
-        if (!again) {
-            settle();
-        }
+        settleUnless(again);
+        // The registries of the game itself, such as items, have their tags before others are filled. Plugins rely on that.
+        fillTags(false, again);
         for (RegistryKey<?> registry : LifecycleTypes.wanted(Step.ADD, Step.COMPOSE)) {
             if (!pack().isData(path(registry))) {
                 logger.warning("Plugins cannot change the registry " + registry.key() + " in Gopher");
@@ -87,19 +87,22 @@ public final class EarlyChanges {
             new Entries(registry, again).run();
         }
         settleUnless(again);
-        for (RegistryKey<?> registry : LifecycleTypes.wanted(Step.TAGS)) {
-            Lines tags = new Lines(registry);
-            LifecycleTypes.fire(Step.TAGS, registry, new TagsEvent(new Unresolved(tags)));
-            tags.write();
-        }
-        settleUnless(again);
-        for (RegistryKey<?> registry : LifecycleTypes.wanted(Step.FLAT_TAGS)) {
-            Lines tags = new Lines(registry);
-            LifecycleTypes.fire(Step.FLAT_TAGS, registry, new TagsEvent(new Resolved(tags)));
-            tags.write();
-        }
-        settleUnless(again);
+        fillTags(true, again);
         return again || files.isEmpty() ? new byte[0] : Datapack.bundle(files);
+    }
+
+    /** For all registries that datapacks fill, or for all others. */
+    private void fillTags(boolean data, boolean again) {
+        for (Step step : List.of(Step.TAGS, Step.FLAT_TAGS)) {
+            for (RegistryKey<?> registry : LifecycleTypes.wanted(step)) {
+                if (pack().isData(path(registry)) == data) {
+                    Lines tags = new Lines(registry);
+                    LifecycleTypes.fire(step, registry, new TagsEvent(step == Step.TAGS ? new Unresolved(tags) : new Resolved(tags)));
+                    tags.write();
+                }
+            }
+            settleUnless(again);
+        }
     }
 
     private void settleUnless(boolean again) {

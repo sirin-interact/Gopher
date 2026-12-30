@@ -32,13 +32,15 @@ type Explosion struct {
 	Harm         key.Key       // damage type of a gust that hurts; empty for one that does not
 	Small, Large registry.ID   // particles, 0 for the usual ones
 	Sound        registry.ID   // 0 for the usual one
+
+	Resists func(s registry.State, usual float32) float32 // replaces how firm a block is, nil for the usual
 }
 
 // Explode lets something explode. It reports false when a listener forbade it.
 func (b *Blocks) Explode(l *tick.Level, x Explosion) bool {
 	return b.of(l).explode(&explosion{
 		at: x.At, power: x.Power, fire: x.Fire, spares: x.Spares, decay: x.Decay, source: x.Source, by: x.By, block: x.Block, gust: x.Gust, hurts: x.Hurts,
-		works: x.Works, walls: x.Walls, harm: x.Harm, particles: [2]registry.ID{x.Small, x.Large}, sound: x.Sound,
+		works: x.Works, walls: x.Walls, harm: x.Harm, particles: [2]registry.ID{x.Small, x.Large}, sound: x.Sound, resists: x.Resists,
 	})
 }
 
@@ -62,6 +64,8 @@ type explosion struct {
 	corner     pos
 	side       int32 // of the cube of places in seen
 	yield      float32
+
+	resists func(state, float32) float32
 }
 
 const (
@@ -151,7 +155,11 @@ func (l *level) findBroken(x *explosion) {
 							force = 0
 						}
 					case !l.b.table.Any(s, registry.Air):
-						force -= (l.toughness(s) + 0.3) * 0.3
+						firm := l.toughness(s)
+						if x.resists != nil {
+							firm = x.resists(s, firm)
+						}
+						force -= (firm + 0.3) * 0.3
 					}
 					if force > 0 && !l.b.table.Any(s, registry.Air) && x.reach(p) {
 						x.broken = append(x.broken, p)
@@ -228,6 +236,12 @@ func (l *level) hurtNear(x *explosion) map[entity.ID]geom.Vec3 {
 		if e.Removed != entity.Alive || who.BlastOff {
 			continue
 		}
+		if m, ok := e.Logic.(limbed); ok && m.Limbs() != nil {
+			if x.gust == 0 || x.harm != "" {
+				l.blowLimbs(x, e, m)
+			}
+			continue
+		}
 		at := e.Body.Pos
 		share := math.Sqrt(squared(at.X-x.at.X, at.Y-x.at.Y, at.Z-x.at.Z)) / reach
 		if share > 1 {
@@ -242,18 +256,8 @@ func (l *level) hurtNear(x *explosion) map[entity.ID]geom.Vec3 {
 			continue
 		}
 		force := (1 - share) * l.exposure(x.at, e.Body.Box())
-		damage := float32((force*force+force)/2*7*reach + 1)
-		source := key.Key("minecraft:explosion")
-		if x.by != nil {
-			source = "minecraft:player_explosion"
-		} else if x.block != block.Air {
-			source = "minecraft:bad_respawn_point"
-		}
-		if x.harm != "" {
-			source = x.harm
-		}
 		if x.gust == 0 || x.harm != "" {
-			if !l.b.env.Beings.Blow(e, source, damage, x.by, x.source) || e.Removed != entity.Alive {
+			if !l.blow(x, e, force) || e.Removed != entity.Alive {
 				continue
 			}
 		}
@@ -269,6 +273,36 @@ func (l *level) hurtNear(x *explosion) map[entity.ID]geom.Vec3 {
 		pushed[e.ID] = push
 	}
 	return pushed
+}
+
+// blow hurts a being with the force that reaches it. It reports whether that may push it, too.
+func (l *level) blow(x *explosion, e being, force float64) bool {
+	source, reach := key.Key("minecraft:explosion"), float64(x.power)*2
+	if x.by != nil {
+		source = "minecraft:player_explosion"
+	} else if x.block != block.Air {
+		source = "minecraft:bad_respawn_point"
+	}
+	if x.harm != "" {
+		source = x.harm
+	}
+	return l.b.env.Beings.Blow(e, source, float32((force*force+force)/2*7*reach+1), x.by, x.source)
+}
+
+// limbed is the logic of a being that is hurt in its parts, which are nil for the usual.
+type limbed interface {
+	Limbs() []geom.AABB
+	HurtLimb(i int, hurt func())
+}
+
+// blowLimbs hurts all parts that are close enough. After the first one only what is more adds up.
+func (l *level) blowLimbs(x *explosion, e being, m limbed) {
+	for i, b := range m.Limbs() {
+		share := math.Sqrt(squared((b.Min.X+b.Max.X)/2-x.at.X, b.Min.Y-x.at.Y, (b.Min.Z+b.Max.Z)/2-x.at.Z)) / (float64(x.power) * 2)
+		if share <= 1 {
+			m.HurtLimb(i, func() { l.blow(x, e, (1-share)*l.exposure(x.at, b)) })
+		}
+	}
 }
 
 func (x *explosion) how() BlastKind {

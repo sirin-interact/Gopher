@@ -62,6 +62,7 @@ public class EditorAdapter {
             }
         });
         EditorNature.register();
+        fixer.learnNumbers();
     }
 
     // ---- blocks ----

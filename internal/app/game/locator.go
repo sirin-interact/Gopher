@@ -37,7 +37,7 @@ func (g *Game) signal(e *entity.Entity) (s publish.Signal) {
 	} else if t := g.teamOf(e); t != nil && t.Color >= 0 && int(t.Color) < len(teamTints) {
 		s.Color = teamTints[t.Color]
 	}
-	if hides := e.Flag(g.sharedFlags, invisible) && p.Mode != entities.Spectator; !hides && !e.Flag(g.sharedFlags, sneaks) {
+	if hides := e.Flag(g.sharedFlags, invisible) && p.Mode != entities.Spectator; !hides && !e.Flag(g.sharedFlags, sneaks) && p.Health > 0 {
 		s.Sends = reach("transmit_range")
 	}
 	return s

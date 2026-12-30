@@ -12,6 +12,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.MalformedURLException;
 import java.net.URL;
+import java.net.URLClassLoader;
 import java.nio.file.Path;
 import java.security.CodeSource;
 import java.util.ArrayList;
@@ -42,6 +43,8 @@ public final class PaperPluginLoader extends PaperPluginClassLoader {
     private final URL location;
     private final Relinker relinker;
     private final PluginClassLoaderGroup group;
+    /** The same as above. Plugins that fetch libraries themselves look for it in the class that they see. */
+    private final URLClassLoader libraryLoader = super.libraryLoader;
     private JavaPlugin plugin;
 
     PaperPluginLoader(PaperPluginMeta meta, Path file, File dataFolder, List<Path> libraryFiles, Relinker relinker,
@@ -119,6 +122,9 @@ public final class PaperPluginLoader extends PaperPluginClassLoader {
         String path = name.replace('.', '/') + ".class";
         JarEntry entry = jar.getJarEntry(path);
         if (entry == null) {
+            if (getURLs().length > 1) { // some plugins add jars to it
+                return super.findClass(name);
+            }
             throw new ClassNotFoundException(name);
         }
         byte[] classFile;
@@ -178,12 +184,9 @@ public final class PaperPluginLoader extends PaperPluginClassLoader {
         return group;
     }
 
-    /** Called by the constructor of JavaPlugin. */
+    /** Called by the constructor of JavaPlugin. Unlike older ones, plugins of this kind may make another object of their class. */
     @Override
     public synchronized void init(JavaPlugin instance) {
-        if (plugin != null) {
-            throw new IllegalArgumentException("Plugin already initialized!");
-        }
         plugin = instance;
         instance.init(Bukkit.getServer(), description(), dataFolder, file.toFile(), this, meta,
                 PaperPluginLogger.getLogger(meta));

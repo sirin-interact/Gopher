@@ -1,0 +1,2050 @@
+package entities
+
+import (
+	"context"
+	"fmt"
+	"math"
+	"math/rand/v2"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/port/fake"
+	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/loot"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/world"
+	"github.com/sirin-interact/gopher/internal/platform/offheap"
+	"github.com/sirin-interact/gopher/internal/platform/work"
+)
+
+type shoreSky struct {
+	testSky
+	thunder bool
+}
+
+func (s *shoreSky) Thundering(*tick.Level) bool { return s.thunder }
+
+// eachShore runs a test in a meadow of each version.
+func eachShore(t *testing.T, sky shoreSky, test func(t *testing.T, b *lab)) {
+	for _, v := range versions {
+		t.Run(v, func(t *testing.T) {
+			own := sky
+			b := newPackLab(t, v, &own.testSky)
+			b.env.Sky = &own
+			test(t, b)
+		})
+	}
+}
+
+// shorePond digs a basin with water in it, so deep that its surface is that of the meadow.
+func (b *lab) shorePond(x0, z0, x1, z1, deep int32) {
+	b.blocks.Fill(x0-1, 62-deep, z0-1, x1+1, 63, z1+1, "stone")
+	b.blocks.Fill(x0, 64-deep, z0, x1, 63, z1, "water")
+}
+
+// shoreClear takes away everything that is no living being.
+func (b *lab) shoreClear() {
+	var list []*entity.Entity
+	for e := range b.rooms[0].ents.All() {
+		if LivingOf(e) == nil {
+			list = append(list, e)
+		}
+	}
+	for _, e := range list {
+		b.exit(e, entity.Discarded)
+	}
+}
+
+// shoreBiome makes a biome that of the whole world. It returns false when the version has none of that tag.
+func (b *lab) shoreBiome(tag key.Key) bool {
+	list := b.data.Tags[biomes][tag]
+	if len(list) == 0 {
+		return false
+	}
+	c := b.blocks.Column(geom.ChunkPos{})
+	for i := range c.Sec {
+		c.Sec[i].Biome = uint16(list[0])
+	}
+	return true
+}
+
+// shoreRain lets rain fall on everything, also through roofs.
+func (b *lab) shoreRain() {
+	b.t.Helper()
+	arena, err := offheap.New[world.Class, world.Ref](2<<20, nil)
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	b.t.Cleanup(func() { arena.Close() })
+	states, err := world.NewStates(b.data)
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	if err := b.blocks.Column(geom.ChunkPos{}).Dim.Bind(arena, states); err != nil {
+		b.t.Fatal(err)
+	}
+	b.shoreBiome("minecraft:is_forest")
+	b.env.Sky.(*shoreSky).raining = true
+}
+
+func (b *lab) shoreBlock(at geom.BlockPos) string {
+	state, _ := b.level.Blocks.Get(at)
+	return string(b.data.BlockOf(state).Key)
+}
+
+func (b *lab) shoreCount(name string) (at []geom.BlockPos) {
+	for x := int32(-48); x <= 48; x++ {
+		for y := int32(58); y <= 70; y++ {
+			for z := int32(-48); z <= 48; z++ {
+				if p := (geom.BlockPos{X: x, Y: y, Z: z}); b.shoreBlock(p) == name {
+					at = append(at, p)
+				}
+			}
+		}
+	}
+	return at
+}
+
+// shoreThought is what a being thinks with when nothing happens.
+func (b *lab) shoreThought(e *entity.Entity) *thought {
+	w := &b.workers[0]
+	w.enter(b.Entities, b.rooms[0])
+	w.looked, e.Next = w.paths.Looked, e.Body
+	return &thought{w: w, e: e, m: e.Logic.(*Mob), b: &e.Next}
+}
+
+// shoreEar refuses new beings, what beings do to blocks, what hurts them and what they turn into, and counts that.
+type shoreEar struct {
+	Quiet
+	asked int
+	why   Reason
+}
+
+func (x *shoreEar) no() bool {
+	x.asked++
+	return false
+}
+
+func (x *shoreEar) Hurting(*entity.Entity, *Hit) bool { return x.no() }
+func (x *shoreEar) Spawning(_ *entity.Entity, _ *tick.Level, why Reason) bool {
+	x.why = why
+	return x.no()
+}
+func (x *shoreEar) Changing(*entity.Entity, geom.BlockPos, registry.State) bool { return x.no() }
+func (x *shoreEar) Transforming(*entity.Entity, []*entity.Entity, string) bool  { return x.no() }
+
+// TestShoreGoalsBegin asks each goal often enough to be sure. Water lies to the east.
+func TestShoreGoalsBegin(t *testing.T) {
+	const land, pond = 0.5, 6.5
+	nothing := func(*lab, *entity.Entity, *Mob) {}
+	carries := func(_ *lab, _ *entity.Entity, m *Mob) {
+		switch x := m.Nature.(type) {
+		case *Turtle:
+			x.Eggs = true
+		case *Frog:
+			x.Pregnant = true
+		}
+	}
+	cube := func(x, z float64, set func(x *Frog, o *entity.Entity)) func(*lab, *entity.Entity, *Mob) {
+		return func(b *lab, _ *entity.Entity, m *Mob) { set(m.Nature.(*Frog), b.shoreCube("slime", x, z, 1)) }
+	}
+	sits := func(under bool) func(*lab, *entity.Entity, *Mob) {
+		return func(b *lab, e *entity.Entity, m *Mob) {
+			o, _ := b.put("cow", land, 64, land)
+			if m.Nature.(*Frog).rests = 0; under {
+				e, o = o, e
+			}
+			b.Seat(o, e)
+			o.Body.OnGround, e.Body.OnGround = true, true
+		}
+	}
+	for _, c := range []struct {
+		name, mob string
+		x         float64
+		darkness  uint8
+		set       func(*lab, *entity.Entity, *Mob)
+		goal      func(x *shoreline) goal
+		want      bool
+	}{
+		{"turtle to the water", "turtle", land, 0, nothing, func(*shoreline) goal { return turtleSeeksWater(0) }, true},
+		{"turtle in the water", "turtle", pond, 0, nothing, func(*shoreline) goal { return turtleSeeksWater(0) }, false},
+		{"turtle with eggs to the water", "turtle", land, 0, carries, func(*shoreline) goal { return turtleSeeksWater(0) }, false},
+		{"turtle to seagrass", "turtle", land, 0, func(b *lab, _ *entity.Entity, _ *Mob) { b.blocks.Fill(4, 61, -2, 8, 63, 2, "seagrass") },
+			func(*shoreline) goal { return turtleSeeksWater(0) }, false},
+		{"turtle lays", "turtle", land, 0, carries, func(*shoreline) goal { return turtleLays(0) }, true},
+		{"turtle lays far from home", "turtle", land, 0, func(b *lab, e *entity.Entity, m *Mob) {
+			carries(b, e, m)
+			m.Nature.(*Turtle).settles(geom.BlockPos{X: -12, Y: 64})
+		}, func(*shoreline) goal { return turtleLays(0) }, false},
+		{"drowned to the water by day", "drowned", land, 0, nothing, func(*shoreline) goal { return drownedSeeksWater(0) }, true},
+		{"drowned to the water by night", "drowned", land, night, nothing, func(*shoreline) goal { return drownedSeeksWater(0) }, false},
+		{"drowned up by night", "drowned", pond, night, nothing, func(*shoreline) goal { return drownedSurfaces(0) }, true},
+		{"drowned up by day", "drowned", pond, 0, nothing, func(*shoreline) goal { return drownedSurfaces(0) }, false},
+		{"frog ashore", "frog", pond, 0, nothing, func(*shoreline) goal { return frogSeeksLand(0) }, true},
+		{"frog with spawn ashore", "frog", pond, 0, carries, func(*shoreline) goal { return frogSeeksLand(0) }, false},
+		{"frog croaks", "frog", land, 0, nothing, func(*shoreline) goal { return frogCroaks(0) }, true},
+		{"frog croaks in the water", "frog", pond, 0, nothing, func(*shoreline) goal { return frogCroaks(0) }, false},
+		{"frog jumps", "frog", land, 0, func(_ *lab, _ *entity.Entity, m *Mob) { m.Nature.(*Frog).rests = 0 }, func(x *shoreline) goal { return frogLeaps(0, x) }, true},
+		{"frog jumps with a rider", "frog", land, 0, sits(false), func(x *shoreline) goal { return frogLeaps(0, x) }, false},
+		{"frog jumps off a mount", "frog", land, 0, sits(true), func(x *shoreline) goal { return frogLeaps(0, x) }, false},
+		{"frog eats", "frog", land, 0, cube(-6.5, 0.5, func(*Frog, *entity.Entity) {}), func(x *shoreline) goal { return frogEats(0, x) }, true},
+		{"frog eats across the corner", "frog", land, 0, cube(-8.5, -8.5, func(*Frog, *entity.Entity) {}), func(x *shoreline) goal { return frogEats(0, x) }, false},
+		{"frog eats the one it missed", "frog", land, 0, cube(-6.5, 0.5, func(x *Frog, o *entity.Entity) { x.missed, x.leaves = o.ID, 1 }),
+			func(x *shoreline) goal { return frogEats(0, x) }, false},
+		{"frog eats the one it missed long ago", "frog", land, 0, cube(-6.5, 0.5, func(x *Frog, o *entity.Entity) { x.missed = o.ID }),
+			func(x *shoreline) goal { return frogEats(0, x) }, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			b, known := newPackLab(t, "26.4.1", &testSky{darkness: c.darkness}), &shoreline{}
+			known.find(b.Entities)
+			b.blocks.Fill(-3, 63, -3, -2, 63, 3, "sand")
+			b.shorePond(4, -2, 8, 2, 3)
+			e, m := b.put(c.mob, c.x, map[float64]float64{land: 64, pond: 61}[c.x], land)
+			b.pass(3)
+			c.set(b, e, m)
+			g, got := c.goal(known), false
+			for range 3000 {
+				if m.mind.way = m.mind.way[:0]; g.begin(b.shoreThought(e)) {
+					got = true
+					break
+				}
+			}
+			equal(t, "begins", got, c.want)
+		})
+	}
+}
+
+func TestShoreGoalsGiveUp(t *testing.T) {
+	b, known := newPackLab(t, "26.4.1", &testSky{}), &shoreline{}
+	known.find(b.Entities)
+	b.blocks.Put(1, 63, 0, "sand")
+	b.shorePond(4, -2, 8, 2, 3)
+	frog, f := b.put("frog", 0.5, 64, 0.5)
+	turtle, u := b.put("turtle", 0.5, 64, 0.5)
+	cube := b.shoreCube("slime", 3.5, 0.5, 1)
+	b.pass(1)
+	x, y := f.Nature.(*Frog), u.Nature.(*Turtle)
+	for name, c := range map[string]struct {
+		e    *entity.Entity
+		g    goal
+		set  func()
+		tire func()
+	}{
+		"to the water":    {turtle, turtleSeeksWater(0), func() {}, func() { y.seeks = turtleGivesUp }},
+		"to a nest":       {turtle, turtleLays(0), func() { y.Eggs, y.nest = true, geom.BlockPos{X: 1, Y: 64} }, func() { y.seeks = turtleGivesUp }},
+		"without eggs":    {turtle, turtleLays(0), func() { y.Eggs, y.nest = true, geom.BlockPos{X: 1, Y: 64} }, func() { y.Eggs = false }},
+		"to lay spawn":    {frog, frogLays(0), func() { x.Pregnant, x.spot = true, geom.BlockPos{X: 6, Y: 64} }, func() { x.waits = frogPatience }},
+		"to eat":          {frog, frogEats(0, known), func() { x.snack = cube.ID }, func() { x.hunted = frogPatience }},
+		"without a way":   {frog, frogEats(0, known), func() { x.snack = cube.ID }, func() { f.mind.failed = mostFailed }},
+		"what is no more": {frog, frogEats(0, known), func() { x.snack = cube.ID }, func() { x.snack = 0 }},
+	} {
+		y.seeks, x.waits, x.hunted, f.mind.failed, x.missed = 0, 0, 0, 0, 0
+		c.set()
+		equal(t, name, c.g.stay(b.shoreThought(c.e)), true)
+		c.tire()
+		equal(t, name+", tired", c.g.stay(b.shoreThought(c.e)), false)
+	}
+}
+
+func TestShoreSounds(t *testing.T) {
+	for _, c := range []struct {
+		mob  string
+		wet  float64
+		far  bool
+		want map[string]int
+	}{
+		{"turtle", 0, false, map[string]int{"turtle.shamble": 2}}, {"turtle", 1, false, map[string]int{"turtle.swim": 1}},
+		{"axolotl", 1, false, map[string]int{"axolotl.swim": 1, "axolotl.splash": 1}}, {"drowned", 0, false, map[string]int{"drowned.step": 2}},
+		{"drowned", 0, true, map[string]int{}},
+	} {
+		b := newPackLab(t, "26.4.1", &testSky{})
+		e, m := b.put(c.mob, 0.5, 64, 0.5)
+		b.join("Anna", map[bool]float64{true: 60, false: 5}[c.far], 64, 0.5)
+		b.pass(2)
+		var x *shoreStroke
+		switch n := m.Nature.(type) {
+		case *Turtle:
+			x = &n.shoreStroke
+		case *Axolotl:
+			x = &n.shoreStroke
+		case *drownedLife:
+			x = &n.shoreStroke
+		}
+		th, got := b.shoreThought(e), map[string]int{}
+		b.audience.near, m.fluids.Water = nil, c.wet
+		for range 9 {
+			e.Next.Pos.X, e.Next.OnGround = e.Next.Pos.X+0.5, true
+			x.goes(th)
+		}
+		b.carryOut(b.level, e.ID)
+		for _, p := range b.audience.near {
+			if p, ok := p.(*out.Sound); ok {
+				got[strings.TrimPrefix(string(p.Name), "minecraft:entity.")]++
+			}
+		}
+		equal(t, fmt.Sprintf("%+v", c), fmt.Sprint(got), fmt.Sprint(c.want))
+	}
+}
+
+func TestAxolotlsLoadInWater(t *testing.T) {
+	eachShore(t, shoreSky{}, func(t *testing.T, b *lab) {
+		b.shorePond(-3, -3, 3, 3, 3)
+		b.join("Anna", 5.5, 64, 0.5)
+		e, _ := b.put("axolotl", 0.5, 62, 0.5)
+		e.Age = 5000
+		saved := b.Save(e)
+		b.exit(e, entity.Unloaded)
+		e, err := b.Load(saved)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b.enter(e, b.level)
+		b.quiet()
+		b.pass(3)
+		equal(t, "age", e.Age > 5000, true)
+		equal(t, "splashes", b.heard("minecraft:entity.axolotl.splash"), 0)
+	})
+}
+
+func TestShoreBeingsAreComplete(t *testing.T) {
+	eachShore(t, shoreSky{}, func(t *testing.T, b *lab) {
+		for _, name := range []string{"axolotl", "turtle", "frog", "tadpole", "drowned"} {
+			for _, wet := range []float64{0, 1} {
+				for _, growth := range []int32{0, -100} {
+					e := b.Spawn(b.level, b.Types.ID(key.MC(name)), geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, Summoned)
+					m := e.Logic.(*Mob)
+					m.fluids.Water = wet
+					b.SetGrowth(e, growth)
+					for _, sound := range []string{"ambient", "hurt", "death", "step", "swim", "splash"} {
+						if m.kind.sound == nil {
+							continue
+						}
+						if id, _, _ := m.kind.sound(m, sound); id != "" && b.data.ID(sounds, id) == registry.None {
+							t.Errorf("no sound %s", id)
+						}
+					}
+					if m.kind.diet != "" && len(m.kind.food) == 0 {
+						t.Errorf("%s has no food", name)
+					}
+					b.again(e)
+					b.pass(3)
+					b.exit(e, entity.Discarded)
+				}
+			}
+		}
+		for _, id := range []key.Key{
+			"entity.axolotl.attack", "entity.turtle.lay_egg", "entity.frog.tongue", "entity.frog.eat", "entity.frog.long_jump", "entity.frog.lay_spawn", "entity.tadpole.flop",
+			"entity.tadpole.grow_up", "entity.drowned.shoot", "entity.tadpole.hurt", "entity.tadpole.death", "item.bucket.fill_axolotl", "item.bucket.fill_tadpole",
+		} {
+			if b.data.ID(sounds, "minecraft:"+id) == registry.None {
+				t.Errorf("no sound %s", id)
+			}
+		}
+		for _, event := range []string{"PARTICLES_AND_SOUND_DESTROY_BLOCK"} {
+			if _, ok := b.data.LevelEvents[event]; !ok {
+				t.Errorf("no event %s", event)
+			}
+		}
+		for _, pose := range []string{"swimming", "croaking", "using_tongue", "long_jumping"} {
+			if b.Types.Pose(pose) == 0 {
+				t.Errorf("no pose %s", pose)
+			}
+		}
+	})
+}
+
+// newShore is a coast with lakes in the world model, and with many of the beings that live there.
+func newShore(t *testing.T, darkness uint8) (*lab, world.Slots) {
+	t.Helper()
+	b := newPackLab(t, "26.4.1", &testSky{darkness: darkness})
+	arena, err := offheap.New[world.Class, world.Ref](64<<20, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { arena.Close() })
+	states, err := world.NewStates(b.data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dim := &world.Dimension{Key: "minecraft:overworld", MinY: -64, Sections: 24, SkyLight: true}
+	if err := dim.Bind(arena, states); err != nil {
+		t.Fatal(err)
+	}
+	w := world.New(dim)
+	for x := int32(-4); x < 4; x++ {
+		for z := int32(-4); z < 4; z++ {
+			if err := w.Add(dim.NewColumn(geom.ChunkPos{X: x, Z: z})); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	b.level = &tick.Level{Dim: dim, Blocks: w}
+	b.AddLevel(b.level)
+	b.place(-64, 55, -64, 63, 63, 63, "sand")
+	for x := int32(-60); x < 50; x += 28 {
+		for z := int32(-60); z < 50; z += 28 {
+			b.place(x, 58, z, x+13, 63, z+13, "water")
+			b.place(x+3, 64, z+3, x+3, 64, z+3, "lily_pad")
+		}
+	}
+	for i := range 4 {
+		b.join(fmt.Sprint("Player", i), float64(i*20-30), 64, float64(i*17-28))
+	}
+	r := rand.New(rand.NewPCG(3, 4))
+	for i := range 300 {
+		name := []string{"axolotl", "turtle", "frog", "tadpole", "drowned", "slime"}[i%6]
+		e := b.Spawn(b.level, b.Types.ID(key.MC(name)), geom.Vec3{X: r.Float64()*110 - 55, Y: 63, Z: r.Float64()*110 - 55}, Summoned)
+		switch x := e.Logic.(*Mob).Nature.(type) {
+		case *Turtle:
+			x.Eggs = i%4 == 1
+		case *Frog:
+			x.Pregnant = i%4 == 2
+		case *Tadpole:
+			x.Age = tadpoleGrown - int32(i)
+		case *Slime:
+			x.become(b.Entities, e, 1)
+		}
+	}
+	return b, arena
+}
+
+func TestShoreOnManyWorkers(t *testing.T) {
+	counts := []int{1, 4}
+	got := make([]string, len(counts))
+	t.Run("group", func(t *testing.T) {
+		for i, workers := range counts {
+			t.Run(fmt.Sprint(workers), func(t *testing.T) {
+				t.Parallel()
+				b, slots := newShore(t, night)
+				pool := work.NewPool(workers)
+				defer pool.Close()
+				e := tick.New(tick.Options{
+					Clock: noWait(), Pool: pool, Plugins: &fake.Plugins{}, Slots: slots,
+					Online: func() int { return 0 }, Log: testLog{t},
+				})
+				e.AddLevel(b.level)
+				b.Install(e, workers)
+				done := 0
+				e.AddEnd(system{"count", func(*tick.Tick) {
+					if done++; done == 60 {
+						got[i] = b.hash()
+						e.Stop("done")
+					}
+				}})
+				if err := e.Run(context.Background()); err != nil {
+					t.Fatal(err)
+				}
+			})
+		}
+	})
+	equal(t, "with more workers", got[1], got[0])
+}
+
+func TestShoreBeingsDoNotAllocate(t *testing.T) {
+	for _, darkness := range []uint8{0, night} {
+		b, _ := newShore(t, darkness)
+		m, tk := motion{b.Entities}, &tick.Tick{Levels: []*tick.Level{b.level}}
+		var chunks []geom.ChunkPos
+		for x := range int32(8) {
+			for z := range int32(8) {
+				chunks = append(chunks, geom.ChunkPos{X: x - 4, Z: z - 4})
+			}
+		}
+		var intents []tick.Intent
+		think := func() { intents = m.Compute(tk, 0, tick.RegionKey{}, chunks, intents[:0]) }
+		const rounds = 100
+		all := 0.0
+		b.pass(600)
+		for range rounds {
+			all += testing.AllocsPerRun(1, think)
+			b.pass(1)
+		}
+		if all >= rounds { // now and then a list grows
+			t.Errorf("%v allocations in %d ticks", all, rounds)
+		}
+	}
+}
+
+// --- axolotls -----------------------------------------------------------------------------------------------------------
+
+func TestAxolotlFaints(t *testing.T) {
+	for _, x := range []struct {
+		lot, force int32
+		damage     float32
+		weak, want bool
+	}{
+		{0, 0, 1, false, true}, {0, 2, 1, false, false}, {0, 2, 1, true, true}, {0, 2, 3, false, true}, {1, 0, 9, true, false}, {2, 0, 9, true, false}, {0, 0, 0, false, false},
+	} {
+		equal(t, fmt.Sprintf("%+v", x), axolotlFaints(x.lot, x.force, x.damage, x.weak), x.want)
+	}
+}
+
+func TestAxolotlPlaysDead(t *testing.T) {
+	eachShore(t, shoreSky{}, func(t *testing.T, b *lab) {
+		b.shorePond(-8, -8, 8, 8, 4)
+		var e *entity.Entity
+		var x *Axolotl
+		var foe *entity.Entity
+		b.until("it plays dead", 200, func() bool {
+			if e != nil && alive(e) {
+				b.exit(e, entity.Discarded)
+				b.exit(foe, entity.Discarded)
+			}
+			var m *Mob
+			e, m = b.put("axolotl", 0.5, 61, 0.5)
+			foe, _ = b.put("drowned", 3.5, 61, 0.5)
+			x = m.Nature.(*Axolotl)
+			b.pass(1)
+			b.SetTarget(foe, e, AtPrey)
+			b.SetTarget(e, foe, AtPrey)
+			m.Health = 6
+			b.Hurt(e, Source{Type: b.Damage(mobAttack).Type, By: foe}, 1)
+			return x.playing > 0
+		})
+		m := e.Logic.(*Mob)
+		equal(t, "others see it", e.Meta[b.Types.Slot("Axolotl", "DATA_PLAYING_DEAD")], any(true))
+		equal(t, "target of the other", TargetOf(foe), entity.ID(0))
+		equal(t, "own target", TargetOf(e), entity.ID(0))
+		if fx, ok := m.effect(b.known.regeneration); !ok || fx.Level != 0 || fx.Ticks != axolotlPlays {
+			t.Errorf("effect %+v", fx)
+		}
+		b.exit(foe, entity.Discarded)
+		b.pass(25) // the blow has pushed it
+		at := e.Body.Pos
+		b.pass(100)
+		equal(t, "still plays", x.playing > 0, true)
+		if d := math.Sqrt(between(at, e.Body.Pos)); d > 0.01 {
+			t.Errorf("it moved %.2f blocks", d)
+		}
+		b.pass(100)
+		equal(t, "it gets up", e.Meta[b.Types.Slot("Axolotl", "DATA_PLAYING_DEAD")], any(false))
+	})
+}
+
+func TestAxolotlNeverFaintsOnLand(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{})
+	for range 40 {
+		e, m := b.put("axolotl", 0.5, 64, 0.5)
+		b.pass(1)
+		m.Health = 5
+		b.Hurt(e, b.Damage(mobAttack), 2)
+		equal(t, "plays dead on land", m.Nature.(*Axolotl).playing, int32(0))
+		b.exit(e, entity.Discarded)
+	}
+}
+
+// TestAxolotlIsWeakBeforeTheHit counts how often a hit of 1 makes one play dead, whose health is above or below half before it.
+func TestAxolotlIsWeakBeforeTheHit(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{})
+	b.shorePond(-3, -3, 3, 3, 3)
+	e, m := b.put("axolotl", 0.5, 62, 0.5)
+	b.pass(1)
+	x := m.Nature.(*Axolotl)
+	for _, c := range [][2]float64{{7.5, 1.0 / 9}, {6.5, 1.0 / 3}} {
+		health, want := float32(c[0]), c[1]
+		n := 0
+		for range 600 {
+			m.Health, m.pause, x.playing = health, 0, 0
+			if b.Hurt(e, b.Damage(mobAttack), 1); x.playing > 0 {
+				n++
+			}
+		}
+		if got := float64(n) / 600; math.Abs(got-want) > 0.07 {
+			t.Errorf("health %v: %.2f play dead, want %.2f", health, got, want)
+		}
+	}
+}
+
+func TestAxolotlNotices(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{})
+	e, m := b.put("axolotl", 0.5, 64, 0.5)
+	b.pass(1)
+	x, th := m.Nature.(*Axolotl), b.shoreThought(e)
+	for _, c := range []struct {
+		far          float64
+		sated, plays int32
+		foe, fish    bool
+	}{{7.9, 0, 0, true, true}, {8.1, 0, 0, false, false}, {1, 5, 0, true, false}, {1, 0, 5, false, false}} {
+		o, _ := b.put("cod", 0.5+c.far, 64, 0.5)
+		x.Sated, x.playing = c.sated, c.plays
+		equal(t, fmt.Sprintf("a foe, %+v", c), axolotlSees(th, o, nil), c.foe)
+		equal(t, fmt.Sprintf("a fish, %+v", c), axolotlHungers(th, o, nil), c.fish)
+	}
+}
+
+func TestAxolotlDoesNotBiteWhileItPlaysDead(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{})
+	b.shorePond(-5, -5, 5, 5, 3)
+	b.mindless("cod")
+	e, m := b.put("axolotl", 0.5, 61, 0.5)
+	cod, o := b.put("cod", 1.2, 61, 0.5)
+	m.Nature.(*Axolotl).playing = 100
+	b.SetTarget(e, cod, AimByPlugin)
+	b.pass(90)
+	equal(t, "health of the fish", o.Health, float32(3))
+	b.until("it bites", 100, func() bool { return o.Health < 3 })
+}
+
+func TestAxolotlBabiesLieStill(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{})
+	b.shorePond(-10, -10, 10, 10, 3)
+	b.put("axolotl", 6.5, 61, 0.5)
+	e, m := b.put("axolotl", -0.5, 61, 0.5)
+	b.SetGrowth(e, -childhood)
+	b.until("it follows", 400, func() bool { return m.mind.parent != 0 && m.mind.at < len(m.mind.way) })
+	m.Nature.(*Axolotl).playing = 150
+	b.pass(20)
+	at := e.Body.Pos
+	b.pass(100)
+	if d := math.Sqrt(between(at, e.Body.Pos)); d > 0.05 {
+		t.Errorf("it moved %.2f blocks", d)
+	}
+}
+
+func TestAxolotlHunts(t *testing.T) {
+	eachShore(t, shoreSky{}, func(t *testing.T, b *lab) {
+		b.mindless("cod")
+		b.mindless("drowned")
+		b.shorePond(-10, -10, 10, 10, 4)
+		e, m := b.put("axolotl", 0.5, 61, 0.5)
+		x := m.Nature.(*Axolotl)
+		cod, _ := b.put("cod", 2.5, 61, 0.5)
+		zombie, _ := b.put("drowned", -4.5, 61, 0.5)
+		zombie.Logic.(*Mob).SetBase(b.known.maxHealth, 1000)
+		zombie.Logic.(*Mob).Health = 1000
+		cod.Logic.(*Mob).Still, zombie.Logic.(*Mob).Still = true, true
+		b.until("it hunts the drowned", 400, func() bool { return m.mind.target == zombie.ID })
+		b.until("it bites", 200, func() bool { return zombie.Logic.(*Mob).Health < 1000 })
+		b.exit(zombie, entity.Discarded)
+		b.until("it kills the fish", 1000, func() bool { return cod.Logic.(*Mob).Dead() })
+		equal(t, "sated", x.Sated > axolotlSated-10, true)
+		b.pass(30)
+		cod, _ = b.put("cod", 2.5, 61, 0.5)
+		cod.Logic.(*Mob).Still = true
+		b.pass(400)
+		equal(t, "bites while it is sated", cod.Logic.(*Mob).Health, float32(3))
+		x.Sated = 0
+		b.until("it is hungry again", 1000, func() bool { return cod.Logic.(*Mob).Dead() })
+		equal(t, "in the water", e.Logic.(*Mob).fluids.Water > 0, true)
+	})
+}
+
+func TestAxolotlLeavesLandAlone(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{})
+	b.mindless("drowned")
+	_, m := b.put("axolotl", 0.5, 64, 0.5)
+	b.put("drowned", 2.5, 64, 0.5)
+	for range 200 {
+		b.pass(1)
+		equal(t, "target", m.mind.target, entity.ID(0))
+	}
+}
+
+func TestAxolotlColors(t *testing.T) {
+	r := rand.New(rand.NewPCG(1, 2))
+	seen := [5]int{}
+	const n = 1200000
+	for range n {
+		seen[axolotlColor(r, 1, 3)]++
+	}
+	if blue := seen[axolotlBlue]; blue < 900 || blue > 1100 || seen[0]+seen[2] != 0 || max(seen[1], seen[3])-min(seen[1], seen[3]) > n/100 {
+		t.Errorf("colors %v", seen)
+	}
+}
+
+func TestAxolotlFamilyColors(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{})
+	all, groups := [5]int{}, 0
+	_, old := b.put("axolotl", 0.5, 64, 0.5)
+	old.Nature.(*Axolotl).Color = axolotlBlue
+	b.pass(5)
+	for range 100 {
+		family, list := map[int32]bool{}, []*entity.Entity{}
+		for i := range 4 {
+			e := b.Spawn(b.level, b.Types.ID("minecraft:axolotl"), geom.Vec3{X: float64(i), Y: 64, Z: 0.5}, Naturally)
+			color := e.Logic.(*Mob).Nature.(*Axolotl).Color
+			family[color] = true
+			all[color]++
+			list = append(list, e)
+			equal(t, "baby", e.Logic.(*Mob).Baby(), false)
+		}
+		if len(family) > 2 {
+			t.Fatalf("a group with %d colors", len(family))
+		}
+		groups += len(family) - 1
+		for _, e := range list {
+			b.exit(e, entity.Discarded)
+		}
+	}
+	if slices.Min(all[:axolotlCommon]) < 40 || all[axolotlBlue] != 0 || groups < 20 {
+		t.Errorf("colors %v, %d groups with two", all, groups)
+	}
+}
+
+func TestAxolotlAir(t *testing.T) {
+	eachShore(t, shoreSky{}, func(t *testing.T, b *lab) {
+		sky := b.env.Sky.(*shoreSky)
+		e := b.Spawn(b.level, b.Types.ID("minecraft:axolotl"), geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, Summoned)
+		m := e.Logic.(*Mob)
+		equal(t, "air", m.Air, int32(axolotlAir))
+		b.pass(100)
+		equal(t, "air on land", m.Air, int32(axolotlAir-100))
+		b.throwBottle("splash_potion", e)
+		if m.Air < axolotlAir-10 {
+			t.Errorf("air after a bottle: %d", m.Air)
+		}
+		m.Air = 100
+		b.throwBottle("lingering_potion", e)
+		if got := m.Air; got < axolotlDrink || got > axolotlDrink+100 {
+			t.Errorf("air after a lingering one: %d", got)
+		}
+		far, other := b.put("axolotl", 5.5, 64, 0.5)
+		m.Air, other.Air = 100, 100
+		b.throwBottle("splash_potion", e)
+		b.Shoot(b.level, Shot{Kind: b.Types.ID("minecraft:splash_potion"), Item: b.potion("splash_potion", "swiftness"), At: far.Body.Pos, Way: geom.Vec3{Y: -1}, Force: 0.5})
+		b.pass(10)
+		equal(t, "one far away drinks, or anything but water", other.Air < 100, true)
+		b.exit(far, entity.Discarded)
+		m.Air = 1
+		b.shoreRain()
+		b.pass(100)
+		equal(t, "air in the rain", m.Air, int32(axolotlAir))
+		sky.raining = false
+		m.Air = 1
+		b.until("it dries out", 2000, m.Dead)
+	})
+}
+
+// throwBottle breaks a bottle of water next to somebody.
+func (b *lab) throwBottle(name string, on *entity.Entity) {
+	b.t.Helper()
+	at := on.Body.Pos
+	at.Y += 1.5
+	if b.Shoot(b.level, Shot{Kind: b.Types.ID(key.MC(name)), Item: b.potion(name, "water"), At: at, Way: geom.Vec3{Y: -1}, Force: 0.5}) == nil {
+		b.t.Fatalf("no %s", name)
+	}
+	b.pass(10)
+}
+
+func TestAxolotlGoesBack(t *testing.T) {
+	eachShore(t, shoreSky{}, func(t *testing.T, b *lab) {
+		b.shorePond(-3, -3, 3, 3, 3)
+		_, m := b.put("axolotl", 15.5, 64, 0.5)
+		m.Air = axolotlAir
+		b.until("it is back in the water", 3000, func() bool { return m.fluids.Water > 0 })
+	})
+}
+
+func TestAxolotlThanks(t *testing.T) {
+	eachShore(t, shoreSky{}, func(t *testing.T, b *lab) {
+		b.mindless("drowned")
+		b.shorePond(-10, -10, 10, 10, 4)
+		_, m := b.put("axolotl", 0.5, 61, 0.5)
+		p, _ := b.join("Anna", 5.5, 64, 0.5)
+		for i, was := range []int32{0, 300, axolotlMostHelp - 20, Endless} {
+			b.RemoveEffect(p.Entity, b.known.regeneration, ByUnknown)
+			if was != 0 {
+				b.AddEffect(p.Entity, Effect{ID: b.known.regeneration, Ticks: was}, ByUnknown, nil)
+			}
+			foe, _ := b.put("drowned", 3.5, 61, 0.5)
+			foe.Logic.(*Mob).Still = true
+			b.until("it hunts", 400, func() bool { return m.mind.target == foe.ID })
+			b.pass(2)
+			b.AddEffect(p.Entity, Effect{ID: b.known.fatigue, Ticks: 1000}, ByUnknown, nil)
+			before, _ := p.effect(b.known.regeneration)
+			b.Hurt(foe, Source{Type: b.Damage(playerAttack).Type, By: p.Entity}, 100)
+			b.pass(4)
+			now, ok := p.effect(b.known.regeneration)
+			want := min(before.Ticks+axolotlHelp, axolotlMostHelp)
+			if was == Endless {
+				want = Endless
+			}
+			if !ok || now.Ticks > want || now.Ticks < want-5 {
+				t.Errorf("%d: effect %+v, want %d ticks", i, now, want)
+			}
+			equal(t, "fatigue", p.Effect(b.known.fatigue), 0)
+			b.pass(30)
+		}
+	})
+}
+
+func TestAxolotlThanksOnlyForTheDead(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{})
+	b.mindless("drowned")
+	b.shorePond(-10, -10, 10, 10, 4)
+	e, m := b.put("axolotl", 0.5, 61, 0.5)
+	p, _ := b.join("Anna", 5.5, 64, 0.5)
+	foe, _ := b.put("drowned", 3.5, 61, 0.5)
+	b.until("it hunts", 400, func() bool { return m.mind.target == foe.ID })
+	b.pass(2)
+	b.Hurt(foe, Source{Type: b.Damage(playerAttack).Type, By: p.Entity}, 1)
+	b.SetTarget(e, nil, Forgotten)
+	b.pass(4)
+	equal(t, "regeneration", p.Effect(b.known.regeneration), 0)
+}
+
+func TestAxolotlBuckets(t *testing.T) {
+	eachShore(t, shoreSky{}, func(t *testing.T, b *lab) {
+		p, _ := b.join("Anna", 0.5, 64, 0.5)
+		kind := b.Types.ID("minecraft:axolotl")
+		e, m := b.put("axolotl", 1.5, 64, 0.5)
+		x := m.Nature.(*Axolotl)
+		x.Color, x.Sated, m.Health = 3, 77, 5
+		b.SetGrowth(e, -500)
+		locks := b.locks[kind] != entity.NoSlot
+		e.Extra.PutBool("AgeLocked", locks)
+		b.present(e, m)
+		b.hold(p, "water_bucket", 1)
+		equal(t, "scooped", b.Interact(p, e, Touch{}), true)
+		st := p.Inventory.Get(p.Held)
+		equal(t, "bucket", b.data.Items[st.Item].Key, key.Key("minecraft:axolotl_bucket"))
+		o := b.Hatch(b.level, nil, st, geom.Vec3{X: 2.5, Y: 64, Z: 0.5}, FromBucket)
+		got, n := o.Logic.(*Mob), o.Logic.(*Mob).Nature.(*Axolotl)
+		equal(t, "color", n.Color, 3)
+		equal(t, "others see its color", o.Meta[b.Types.Slot("Axolotl", "DATA_VARIANT")], any(int32(3)))
+		equal(t, "cooldown", n.Sated, 77)
+		equal(t, "age", got.Growth, -500)
+		equal(t, "stays as young", b.locked(o), locks)
+		b.hold(p, "tropical_fish_bucket", 1)
+		equal(t, "eats", b.Interact(p, o, Touch{}), !locks)
+		equal(t, "health", got.Health, float32(5))
+		equal(t, "stays", got.remains(o), true)
+		plain := b.Hatch(b.level, nil, b.stack("axolotl_bucket", 1), geom.Vec3{X: 2.5, Y: 64, Z: 0.5}, FromBucket).Logic.(*Mob)
+		equal(t, "usual color", plain.Nature.(*Axolotl).Color, 0)
+		equal(t, "usual age", plain.Growth, 0)
+	})
+}
+
+func TestAxolotlIsKept(t *testing.T) {
+	eachShore(t, shoreSky{}, func(t *testing.T, b *lab) {
+		e, m := b.put("axolotl", 0.5, 64, 0.5)
+		x := m.Nature.(*Axolotl)
+		x.Color, x.Sated, m.Air = 2, 90, 4000
+		e.Extra.PutBool(savedBucket, true)
+		saved := b.again(e)
+		b.exit(e, entity.Discarded)
+		fresh, err := b.Load(saved)
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := fresh.Logic.(*Mob).Nature.(*Axolotl)
+		equal(t, "color, cooldown, bucket and air", [4]any{n.Color, n.Sated, fresh.Logic.(*Mob).remains(fresh), fresh.Logic.(*Mob).Air}, [4]any{int32(2), int32(90), true, int32(4000)})
+		equal(t, "ticks in the file", number(farmMemory(saved, axolotlHunted), "ttl", 0), 90)
+		n.Sated = 0
+		equal(t, "forgets the hunt", farmMemory(b.Save(fresh), axolotlHunted) == nil, true)
+		equal(t, "others see its color", fresh.Meta[b.Types.Slot("Axolotl", "DATA_VARIANT")], any(int32(2)))
+		equal(t, "others see the bucket", fresh.Meta[b.Types.Slot("Axolotl", "FROM_BUCKET")], any(true))
+		saved.Delete("Air")
+		if fresh, err = b.Load(saved); err != nil {
+			t.Fatal(err)
+		}
+		equal(t, "air that no file names", fresh.Logic.(*Mob).Air, int32(axolotlAir))
+	})
+}
+
+func TestShoreBucketsKeepThemHere(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{})
+	b.join("Anna", 200, 64, 0.5)
+	for _, bucket := range []bool{true, false} {
+		e, _ := b.put("axolotl", 0.5, 64, 0.5)
+		o, n := b.put("tadpole", 0.5, 64, 4.5)
+		e.Extra.PutBool(savedBucket, bucket)
+		o.Extra.PutBool(savedBucket, bucket)
+		equal(t, "tadpole counts as one that stays", n.remains(o), bucket)
+		b.pass(2 * watchEvery)
+		equal(t, "axolotl stays", alive(e), bucket)
+	}
+}
+
+func TestAxolotlStrays(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{})
+	b.shorePond(0, 0, 4, 4, 3)
+	goes := axolotlSeeksWater(0).begin
+	for _, c := range [][2]float64{{15.5, 1.0 / axolotlLookOdds}, {8.5, 1.0 / axolotlLookOdds / axolotlHomely}, {2.5, 0}} {
+		x, want := c[0], c[1]
+		e, m := b.put("axolotl", x, 64, 2.5)
+		b.pass(3)
+		n := 0
+		for range 20000 {
+			if m.mind.way = m.mind.way[:0]; goes(b.shoreThought(e)) {
+				n++
+			}
+		}
+		if got := float64(n) / 20000; math.Abs(got-want) > want/3 {
+			t.Errorf("it goes in %.4f of all ticks from %v on, want %.4f", got, x, want)
+		}
+	}
+}
+
+func TestAxolotlBreeds(t *testing.T) {
+	eachShore(t, shoreSky{}, func(t *testing.T, b *lab) {
+		b.shorePond(-5, -5, 5, 5, 3)
+		p, _ := b.join("Anna", 0.5, 64, 0.5)
+		for i, color := range []int32{1, 3} {
+			e, m := b.put("axolotl", float64(i)*2-0.5, 62, 0.5)
+			m.Nature.(*Axolotl).Color = color
+			b.hold(p, "tropical_fish_bucket", 1)
+			equal(t, "eats", b.Interact(p, e, Touch{}), true)
+			equal(t, "what is left", b.data.Items[p.Inventory.Get(p.Held).Item].Key, key.Key("minecraft:water_bucket"))
+			equal(t, "in love", m.Love > 0, true)
+			b.hold(p, "tropical_fish_bucket", 1)
+			b.Interact(p, e, Touch{})
+			equal(t, "not twice", b.data.Items[p.Inventory.Get(p.Held).Item].Key, key.Key("minecraft:tropical_fish_bucket"))
+		}
+		b.hold(p, "stone", 1)
+		b.until("a child", 600, func() bool { return len(b.of("axolotl")) == 3 })
+		for _, e := range b.of("axolotl") {
+			if m := e.Logic.(*Mob); m.Baby() {
+				if c := m.Nature.(*Axolotl).Color; c != 1 && c != 3 && c != axolotlBlue {
+					t.Errorf("a child of color %d", c)
+				}
+				equal(t, "air", m.Air, int32(axolotlAir))
+				was := m.Growth
+				b.hold(p, "tropical_fish_bucket", 1)
+				b.Interact(p, e, Touch{})
+				equal(t, "a meal", m.Growth > was+childhood/mealShare-100, true)
+			}
+		}
+	})
+}
+
+func TestAxolotlSpawnsOverClay(t *testing.T) {
+	eachShore(t, shoreSky{}, func(t *testing.T, b *lab) {
+		b.shorePond(0, 0, 4, 4, 3)
+		b.blocks.Put(1, 60, 1, "clay")
+		b.pass(1)
+		w := &b.workers[0]
+		w.enter(b.Entities, b.rooms[0])
+		f := b.kinds[b.Types.ID("minecraft:axolotl")].spawns
+		equal(t, "above clay", f(w, 1, geom.BlockPos{X: 1, Y: 61, Z: 1}), true)
+		equal(t, "above stone", f(w, 1, geom.BlockPos{X: 2, Y: 61, Z: 2}), false)
+		equal(t, "higher", f(w, 1, geom.BlockPos{X: 1, Y: 62, Z: 1}), false)
+	})
+}
+
+// --- turtles ------------------------------------------------------------------------------------------------------------
+
+func (b *lab) shoreHome(saved *nbt.Compound) geom.BlockPos {
+	b.t.Helper()
+	e, err := b.Load(saved)
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	return e.Logic.(*Mob).Nature.(*Turtle).Home
+}
+
+func TestTurtleKeepsItsHome(t *testing.T) {
+	eachShore(t, shoreSky{}, func(t *testing.T, b *lab) {
+		home := geom.BlockPos{X: 3, Y: 64, Z: -5}
+		for name, e := range map[string]*entity.Entity{
+			"hatched":  b.HatchTurtle(b.level, home),
+			"summoned": b.Spawn(b.level, b.Types.ID("minecraft:turtle"), middle(home), Summoned),
+		} {
+			equal(t, name, e.Logic.(*Mob).Nature.(*Turtle).Home, home)
+			equal(t, name+" young", e.Logic.(*Mob).Growth, map[string]int32{"hatched": -childhood}[name])
+			b.Move(e, Place{Level: b.level, Pos: geom.Vec3{X: 20.5, Y: 64, Z: 20.5}})
+			saved := b.again(e)
+			b.exit(e, entity.Discarded)
+			fresh, err := b.Load(saved)
+			if err != nil {
+				t.Fatal(err)
+			}
+			equal(t, name+" and saved", fresh.Logic.(*Mob).Nature.(*Turtle).Home, home)
+			saved.Delete("home_pos")
+			if fresh, err = b.Load(saved); err != nil {
+				t.Fatal(err)
+			}
+			equal(t, name+" with a broken one", b.shoreHome(saved.Clone().Put("home_pos", []int32{1})), geom.BlockPos{X: 20, Y: 64, Z: 20})
+			equal(t, name+" without one in the file", fresh.Logic.(*Mob).Nature.(*Turtle).Home, geom.BlockPos{X: 20, Y: 64, Z: 20})
+		}
+	})
+}
+
+func TestTurtleEggIsRefused(t *testing.T) {
+	b, ear := newPackLab(t, "26.4.1", &testSky{}), &shoreEar{}
+	b.env.Listener = ear
+	equal(t, "nobody", b.HatchTurtle(b.level, geom.BlockPos{Y: 64}) == nil, true)
+	equal(t, "reason", ear.why, Thrown)
+	equal(t, "turtles", len(b.of("turtle")), 0)
+}
+
+func TestTurtleFindsAWayAround(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{})
+	b.blocks.Fill(-3, 64, -12, -3, 67, 12, "stone")
+	b.blocks.Fill(-3, 64, -12, 3, 67, -12, "stone")
+	b.blocks.Fill(-3, 64, 12, 3, 67, 12, "stone")
+	e, m := b.put("turtle", 0.5, 64, 0.5)
+	x := m.Nature.(*Turtle)
+	x.Eggs = true
+	x.settles(geom.BlockPos{X: -30, Y: 64})
+	b.until("it is home", 30000, func() bool { return !x.farFromHome(e.Body.Pos) })
+}
+
+func TestTurtleBreeds(t *testing.T) {
+	eachShore(t, shoreSky{}, func(t *testing.T, b *lab) {
+		p, _ := b.join("Anna", 0.5, 64, 0.5)
+		var both [2]*Mob
+		for i := range both {
+			var e *entity.Entity
+			e, both[i] = b.put("turtle", float64(i)*2+0.5, 64, 2.5)
+			b.hold(p, "seagrass", 1)
+			equal(t, "eats", b.Interact(p, e, Touch{}), true)
+		}
+		b.hold(p, "stone", 1)
+		b.until("they have bred", 600, func() bool { return both[0].Growth > 0 })
+		x, y := both[0].Nature.(*Turtle), both[1].Nature.(*Turtle)
+		equal(t, "one of them carries eggs", x.Eggs != y.Eggs, true)
+		equal(t, "turtles", len(b.of("turtle")), 2)
+		if _, points := b.things(); points < 1 || points > birthWorth {
+			t.Errorf("%d points", points)
+		}
+		for _, e := range b.of("turtle") {
+			m := e.Logic.(*Mob)
+			carries := m.Nature.(*Turtle).Eggs
+			equal(t, "others see it", e.Meta[b.Types.Slot("Turtle", "HAS_EGG")] == any(true), carries)
+			m.Growth, m.Love = 0, 0
+			b.hold(p, "seagrass", 1)
+			b.Move(e, Place{Level: b.level, Pos: plus(p.Body.Pos, geom.Vec3{X: 1})})
+			b.Interact(p, e, Touch{})
+			equal(t, "loves again", m.Love > 0, !carries)
+		}
+	})
+}
+
+func TestTurtleLaysAtHome(t *testing.T) {
+	eachShore(t, shoreSky{}, func(t *testing.T, b *lab) {
+		for i, sand := range []bool{false, true} {
+			if sand {
+				b.blocks.Fill(-24, 63, -4, -16, 63, 4, "sand")
+			}
+			e, m := b.put("turtle", 20.5, 64, float64(i)+0.5)
+			x := m.Nature.(*Turtle)
+			x.Eggs = true
+			x.settles(geom.BlockPos{X: -20, Y: 64})
+			b.until("it is home", 6000, func() bool { return !x.farFromHome(e.Body.Pos) })
+			if !sand {
+				b.pass(1500)
+				equal(t, "it still carries them", x.Eggs, true)
+				equal(t, "eggs on grass", len(b.shoreCount("minecraft:turtle_egg")), 0)
+				b.exit(e, entity.Discarded)
+				continue
+			}
+			b.until("it digs", 1500, func() bool { return e.Meta[b.Types.Slot("Turtle", "LAYING_EGG")] == any(true) })
+			equal(t, "digs before it lays", x.Eggs, true)
+			equal(t, "laid", b.until("eggs", 1000, func() bool { return !x.Eggs }) > turtleDigs/2, true)
+			list := b.shoreCount("minecraft:turtle_egg")
+			if len(list) != 1 {
+				t.Fatalf("eggs at %v", list)
+			}
+			equal(t, "below them", b.shoreBlock(beside(list[0], geom.Down)), "minecraft:sand")
+			b.pass(4)
+			equal(t, "it stops", e.Meta[b.Types.Slot("Turtle", "LAYING_EGG")], any(false))
+		}
+	})
+}
+
+func TestTurtleTakesAnotherNest(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{})
+	b.blocks.Fill(2, 64, 2, 2, 65, 2, "sand") // too high
+	b.blocks.Fill(-6, 63, -3, -5, 63, -2, "sand")
+	for range 8 {
+		e, m := b.put("turtle", 0.5, 64, 0.5)
+		x := m.Nature.(*Turtle)
+		x.Eggs = true
+		b.until("it has laid", 16*turtleGivesUp, func() bool { return !x.Eggs })
+		equal(t, "height of the nest", x.nest.Y, 64)
+		b.blocks.Put(x.nest.X, 64, x.nest.Z, "air")
+		b.exit(e, entity.Discarded)
+	}
+}
+
+func TestTurtleLaysWhereItIs(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{})
+	b.blocks.Fill(-3, 63, -3, 3, 63, 3, "sand")
+	e, m := b.put("turtle", 0.5, 64, 0.5)
+	x := m.Nature.(*Turtle)
+	x.Eggs = true
+	b.until("it digs", 1500, func() bool { return x.digs > turtleDigs/2 })
+	b.Move(e, Place{Level: b.level, Pos: geom.Vec3{X: 30.5, Y: 64, Z: 0.5}})
+	b.pass(turtleDigs)
+	equal(t, "it still carries them", x.Eggs, true)
+	equal(t, "it still digs", e.Meta[b.Types.Slot("Turtle", "LAYING_EGG")], any(false))
+	equal(t, "eggs", len(b.shoreCount("minecraft:turtle_egg")), 0)
+}
+
+func TestTurtleDigsQuietly(t *testing.T) {
+	eachShore(t, shoreSky{}, func(t *testing.T, b *lab) {
+		e, m := b.put("turtle", 0.5, 64, 0.5)
+		m.Nature.(*Turtle).nest = geom.BlockPos{X: 1, Y: 64, Z: 0}
+		quiet, both := b.data.LevelEvents["PARTICLES_DESTROY_BLOCK"]
+		for _, silent := range []bool{false, true} {
+			e.Set(b.known.silent, silent)
+			b.audience.near = nil
+			turtleScatters(b.Entities, e, m, nil)
+			x, ok := last[*out.WorldEvent](b.audience.near)
+			equal(t, "dust", ok, !silent || both)
+			if ok {
+				equal(t, "without a sound", both && x.Code == quiet, silent)
+			}
+		}
+	})
+}
+
+func TestTurtleEggCount(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{})
+	seen := map[string]int{}
+	b.blocks.Fill(0, 63, 0, 9, 63, 9, "sand")
+	e, m := b.put("turtle", 0.5, 64, 0.5)
+	x := m.Nature.(*Turtle)
+	for i := range int32(100) {
+		x.Eggs, x.nest = true, geom.BlockPos{X: i % 10, Y: 64, Z: i / 10}
+		turtleLaysEggs(b.Entities, e, m, nil)
+		state, _ := b.level.Blocks.Get(x.nest)
+		n, _ := b.data.BlockOf(state).Value(state, "eggs")
+		seen[n]++
+	}
+	if len(seen) != turtleMostEggs || seen["1"] == 0 || seen["4"] == 0 {
+		t.Errorf("eggs %v", seen)
+	}
+}
+
+func TestTurtleScute(t *testing.T) {
+	eachShore(t, shoreSky{}, func(t *testing.T, b *lab) {
+		name := "minecraft:turtle_scute"
+		for i, off := range []bool{true, false} {
+			b.rules.off["minecraft:mob_drops"] = off
+			e, m := b.put("turtle", 0.5, 64, 0.5)
+			b.SetGrowth(e, -5)
+			b.pass(3)
+			equal(t, "scutes of a baby", b.dropped()[name], 0)
+			b.pass(8)
+			equal(t, "grown up", m.Growth, 0)
+			equal(t, "scutes", b.dropped()[name], int32(i))
+			b.pass(20)
+			equal(t, "scutes later", b.dropped()[name], int32(i))
+			b.exit(e, entity.Discarded)
+		}
+	})
+}
+
+func TestTurtleIsQuietInTheWater(t *testing.T) {
+	m := &Mob{}
+	name, _, _ := turtleSound(m, "ambient")
+	equal(t, "on land", name, "minecraft:entity.turtle.ambient_land")
+	m.fluids.Water = 1
+	name, _, _ = turtleSound(m, "ambient")
+	equal(t, "in the water", name, "")
+}
+
+func TestTurtlePanicsToWater(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{})
+	b.shorePond(4, -2, 8, 2, 3)
+	e, m := b.put("turtle", -1.5, 64, 0.5)
+	b.pass(3)
+	m.scared = e.Age + 100
+	equal(t, "runs", turtlePanics(0, 1.2).begin(b.shoreThought(e)), true)
+	equal(t, "to", blockAt(m.mind.goal), geom.BlockPos{X: 4, Y: 63})
+	b.Move(e, Place{Level: b.level, Pos: geom.Vec3{X: 6.5, Y: 62, Z: 0.5}})
+	b.pass(1)
+	n := 0
+	for range 100 {
+		if turtlePanics(0, 1.2).begin(b.shoreThought(e)) && blockAt(m.mind.goal) != blockAt(e.Body.Pos) {
+			n++
+		}
+	}
+	equal(t, "runs away in the water", n > 20, true)
+}
+
+func TestTurtleDiesOfLightning(t *testing.T) {
+	eachShore(t, shoreSky{}, func(t *testing.T, b *lab) {
+		e, m := b.put("turtle", 0.5, 64, 0.5)
+		m.SetBase(b.known.maxHealth, 1000)
+		b.Hurt(e, b.Damage("minecraft:lightning_bolt"), 1<<20)
+		equal(t, "dead", m.Dead(), true)
+		equal(t, "bowls", b.dropped()["minecraft:bowl"], 1)
+	})
+}
+
+func TestTurtleSeeksWater(t *testing.T) {
+	eachShore(t, shoreSky{}, func(t *testing.T, b *lab) {
+		b.shorePond(12, -3, 16, 3, 3)
+		_, m := b.put("turtle", -8.5, 64, 0.5)
+		b.until("it is in the water", 6000, func() bool { return m.fluids.Water > 0 })
+	})
+}
+
+func TestTurtleSpawnsOnBeaches(t *testing.T) {
+	eachShore(t, shoreSky{}, func(t *testing.T, b *lab) {
+		b.blocks.Put(1, 63, 1, "sand")
+		b.blocks.Put(1, 66, 3, "sand")
+		b.pass(1)
+		w := &b.workers[0]
+		w.enter(b.Entities, b.rooms[0])
+		f := b.kinds[b.Types.ID("minecraft:turtle")].spawns
+		equal(t, "on sand", f(w, 1, geom.BlockPos{X: 1, Y: 64, Z: 1}), true)
+		equal(t, "on grass", f(w, 1, geom.BlockPos{X: 2, Y: 64, Z: 1}), false)
+		equal(t, "higher", f(w, 1, geom.BlockPos{X: 1, Y: 67, Z: 3}), false)
+		c := b.blocks.Column(geom.ChunkPos{})
+		for i := range c.Sec {
+			if err := c.SetLevels(world.Sky, i, world.Uniform(false)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		equal(t, "in the dark", f(w, 1, geom.BlockPos{X: 1, Y: 64, Z: 1}), false)
+		babies := 0
+		for range 2000 {
+			e := b.newMob(b.Types.ID("minecraft:turtle"), geom.Vec3{X: 0.5, Y: 64, Z: 0.5})
+			if b.finish(e, b.level, Naturally); e.Logic.(*Mob).Baby() {
+				babies++
+			}
+		}
+		if share := float64(babies) / 2000; math.Abs(share-turtleBabies) > 0.02 {
+			t.Errorf("%.3f are babies", share)
+		}
+	})
+}
+
+// --- frogs --------------------------------------------------------------------------------------------------------------
+
+// cube puts a slime or magma cube of a size that does nothing.
+func (b *lab) shoreCube(name string, x, z float64, size int32) *entity.Entity {
+	if name != "slime" {
+		b.mindless(name)
+	}
+	e, m := b.put(name, x, 64, z)
+	if cube, ok := m.Nature.(*Slime); ok {
+		cube.become(b.Entities, e, size)
+	}
+	e.SetInt(b.known.size, size)
+	m.Still, m.Health = true, float32(size*size)
+	return e
+}
+
+func TestFrogEats(t *testing.T) {
+	lights := map[string]string{"cold": "minecraft:verdant_froglight", "warm": "minecraft:pearlescent_froglight", "temperate": "minecraft:ochre_froglight", "": "minecraft:ochre_froglight"}
+	eachShore(t, shoreSky{}, func(t *testing.T, b *lab) {
+		for look, light := range lights {
+			for prey, want := range map[string]string{"magma_cube": light, "slime": "minecraft:slime_ball"} {
+				e, _ := b.put("frog", 0.5, 64, 0.5)
+				if look != "" {
+					e.Extra.Put("variant", "minecraft:"+look)
+				}
+				b.dressUp(e)
+				big := b.shoreCube(prey, 2.5, 4.5, 2)
+				o := b.shoreCube(prey, 6.5, 0.5, 1)
+				tongue := false
+				b.until(look+" eats "+prey, 1200, func() bool {
+					tongue = tongue || e.Body.Pose == b.Types.Pose("using_tongue") && e.Meta[b.Types.Slot("Frog", "DATA_TONGUE_TARGET_ID")] == any(int32(o.ID))
+					return !alive(o)
+				})
+				equal(t, "tongue", tongue, true)
+				got := b.dropped()
+				equal(t, look+" leaves of "+prey, got[want], 1)
+				equal(t, "kinds of drops", len(got), 1)
+				b.pass(20)
+				equal(t, "still eats", e.Body.Pose == b.Types.Pose("using_tongue"), false)
+				equal(t, "tongue is back", e.Meta[b.Types.Slot("Frog", "DATA_TONGUE_TARGET_ID")], nil)
+				equal(t, "the big one", alive(big), true)
+				b.exit(e, entity.Discarded)
+				b.exit(big, entity.Discarded)
+				b.shoreClear()
+			}
+		}
+	})
+}
+
+func TestFrogSpots(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{})
+	b.shorePond(0, 0, 0, 0, 1)
+	b.pass(1)
+	w := &b.workers[0]
+	w.enter(b.Entities, b.rooms[0])
+	at := geom.BlockPos{Y: 64}
+	equal(t, "a single block of water", frogSpot(w, at), false)
+	b.blocks.Put(1, 63, 0, "water[level=3]")
+	equal(t, "beside flowing water", frogSpot(w, at), true)
+	equal(t, "above flowing water", frogSpot(w, beside(at, geom.East)), false)
+	b.blocks.Put(0, 64, 0, "stone")
+	equal(t, "below a block", frogSpot(w, at), false)
+}
+
+func TestFrogBites(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{})
+	e, m := b.put("frog", 0.5, 64, 0.5)
+	x, far, near := m.Nature.(*Frog), b.shoreCube("slime", 4.5, 0.5, 1), b.shoreCube("slime", 1.5, 0.5, 1)
+	frogBites(b.Entities, e, m, &deed{other: far.ID})
+	equal(t, "one that got away lives", alive(far), true)
+	b.env.Listener = &shoreEar{}
+	frogBites(b.Entities, e, m, &deed{other: near.ID})
+	equal(t, "one that nobody may hurt lives", alive(near), true)
+	equal(t, "leaves it alone", x.missed == near.ID && x.leaves > 0, true)
+	b.env.Listener, near.Logic.(*Mob).pause = Quiet{}, 0
+	frogBites(b.Entities, e, m, &deed{other: near.ID})
+	equal(t, "swallowed whole", alive(near), false)
+	equal(t, "drops", b.dropped()["minecraft:slime_ball"], 1)
+}
+
+func TestFrogLooks(t *testing.T) {
+	eachShore(t, shoreSky{}, func(t *testing.T, b *lab) {
+		for tag, want := range map[key.Key]string{"minecraft:spawns_cold_variant_frogs": "cold", "minecraft:spawns_warm_variant_frogs": "warm", "minecraft:is_river": "temperate"} {
+			if want == "temperate" { // rivers are of two kinds
+				id := b.data.ID(biomes, "minecraft:river")
+				for i := range b.blocks.Column(geom.ChunkPos{}).Sec {
+					b.blocks.Column(geom.ChunkPos{}).Sec[i].Biome = uint16(id)
+				}
+			} else if !b.shoreBiome(tag) {
+				t.Fatalf("no biome of %s", tag)
+			}
+			e := b.Spawn(b.level, b.Types.ID("minecraft:frog"), geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, Summoned)
+			look, _ := e.Extra.String("variant")
+			equal(t, "a frog", look, "minecraft:"+want)
+			child := b.newMob(e.Type, e.Body.Pos)
+			b.SetGrowth(child, -childhood)
+			b.bears(child, e, e)
+			look, _ = child.Extra.String("variant")
+			equal(t, "one out of an egg", look, "minecraft:"+want)
+			equal(t, "a small one", child.Logic.(*Mob).Baby(), false)
+			b.exit(e, entity.Discarded)
+
+			tad, m := b.put("tadpole", 0.5, 64, 0.5)
+			m.Nature.(*Tadpole).Age, m.Stays = tadpoleGrown-3, true
+			b.pass(8)
+			equal(t, "tadpoles", alive(tad), false)
+			grown := b.of("frog")
+			if len(grown) != 1 {
+				t.Fatalf("%d frogs", len(grown))
+			}
+			look, _ = grown[0].Extra.String("variant")
+			equal(t, "one that was a tadpole", look, "minecraft:"+want)
+			id := b.data.ID("minecraft:frog_variant", canonical(look))
+			equal(t, "others see it", grown[0].Meta[b.Types.Slot("Frog", "DATA_VARIANT_ID")], any(id))
+			equal(t, "it stays", grown[0].Logic.(*Mob).Stays, true)
+			equal(t, "young", grown[0].Logic.(*Mob).Baby(), false)
+			b.exit(grown[0], entity.Discarded)
+		}
+	})
+}
+
+func TestFrogBreeds(t *testing.T) {
+	eachShore(t, shoreSky{}, func(t *testing.T, b *lab) {
+		p, _ := b.join("Anna", 0.5, 64, 0.5)
+		var both [2]*Mob
+		var list [2]*entity.Entity
+		for i := range both {
+			list[i], both[i] = b.put("frog", float64(i)*2+0.5, 64, 2.5)
+			b.hold(p, "slime_ball", 1)
+			equal(t, "eats", b.Interact(p, list[i], Touch{}), true)
+		}
+		b.hold(p, "stone", 1)
+		b.until("they have bred", 600, func() bool { return both[0].Growth > 0 })
+		carries := 0
+		if both[1].Nature.(*Frog).Pregnant {
+			carries = 1
+		}
+		equal(t, "the other one", both[1-carries].Nature.(*Frog).Pregnant, false)
+		equal(t, "frogs", len(b.of("frog")), 2)
+		b.exit(list[1-carries], entity.Discarded)
+		b.pass(300)
+		saved := b.again(list[carries])
+		b.exit(list[carries], entity.Discarded)
+		fresh, err := b.Load(saved)
+		if err != nil {
+			t.Fatal(err)
+		}
+		x := fresh.Logic.(*Mob).Nature.(*Frog)
+		equal(t, "carries after loading", x.Pregnant, true)
+		b.enter(fresh, b.level)
+		b.shorePond(-14, -3, -10, 3, 2)
+		b.Move(fresh, Place{Level: b.level, Pos: geom.Vec3{X: -6.5, Y: 64, Z: 0.5}})
+		b.env.Listener = &shoreEar{}
+		x.spot = geom.BlockPos{X: -10, Y: 64}
+		frogSpawns(b.Entities, fresh, fresh.Logic.(*Mob), nil)
+		equal(t, "waits when somebody objects", x.waits, int32(frogPatience))
+		equal(t, "and carries them on", x.Pregnant, true)
+		b.env.Listener = Quiet{}
+		b.until("it lays", 3000, func() bool { return !x.Pregnant })
+		spawn := b.shoreCount("minecraft:frogspawn")
+		if len(spawn) != 1 || spawn[0].Y != 64 || b.shoreBlock(beside(spawn[0], geom.Down)) != "minecraft:water" {
+			t.Errorf("spawn at %v", spawn)
+		} else if d := math.Sqrt(between(fresh.Body.Pos, middle(spawn[0]))); d > frogTongue+0.5 {
+			t.Errorf("laid from %.1f blocks away", d)
+		}
+		_, there := func() (any, bool) {
+			brain, _ := b.Save(fresh).Compound("Brain")
+			memories, _ := brain.Compound("memories")
+			return memories.Get(frogCarries)
+		}()
+		equal(t, "carries after that", there, false)
+	})
+}
+
+func TestFrogJumps(t *testing.T) {
+	eachShore(t, shoreSky{}, func(t *testing.T, b *lab) {
+		b.shorePond(-14, -14, 14, 14, 3)
+		b.blocks.Fill(-1, 63, -1, 1, 63, 1, "stone")
+		for _, at := range [][2]int32{{5, 0}, {-4, 2}, {0, 5}, {1, -6}, {-5, -3}, {4, 4}} {
+			b.blocks.Put(at[0], 64, at[1], "lily_pad")
+			b.blocks.Put(-at[1], 63, at[0], "stone")
+		}
+		e, m := b.put("frog", 0.5, 64, 0.5)
+		b.join("Anna", 20.5, 64, 0.5)
+		x := m.Nature.(*Frog)
+		posed, on, was := false, map[string]int{}, int32(0)
+		for range 6000 {
+			b.pass(1)
+			posed = posed || e.Body.Pose == b.Types.Pose("long_jumping")
+			if x.aloft == 0 && was > 0 {
+				on[b.shoreBlock(blockAt(e.Body.Pos))]++
+			}
+			was = x.aloft
+		}
+		if pads := on["minecraft:lily_pad"]; !posed || pads < 10 || pads < 3*on["minecraft:air"] {
+			t.Errorf("posed %v, it came down on %v", posed, on)
+		}
+	})
+}
+
+// shoreLeap waits until a frog is in the middle of a jump.
+func (b *lab) shoreLeap(e *entity.Entity) *Frog {
+	b.t.Helper()
+	x := e.Logic.(*Mob).Nature.(*Frog)
+	b.until("it jumps", 2000, func() bool { return x.aloft == 4 })
+	equal(b.t, "pose", e.Body.Pose, b.Types.Pose("long_jumping"))
+	return x
+}
+
+func TestFrogJumpsEnd(t *testing.T) {
+	for name, meddle := range map[string]func(b *lab, e *entity.Entity){
+		"by itself": func(*lab, *entity.Entity) {},
+		"floating": func(b *lab, e *entity.Entity) {
+			b.AddEffect(e, Effect{ID: b.known.lift, Ticks: Endless}, ByUnknown, nil)
+		},
+		"in a boat": func(b *lab, e *entity.Entity) {
+			b.Ride(e, b.Launch(b.level, b.Types.ID("minecraft:oak_boat"), e.Body.Pos, 0))
+			b.pass(2)
+			equal(b.t, "ticks in the air", e.Logic.(*Mob).Nature.(*Frog).aloft, int32(0))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newPackLab(t, "26.4.1", &testSky{})
+			e, _ := b.put("frog", 0.5, 64, 0.5)
+			x := b.shoreLeap(e)
+			meddle(b, e)
+			b.until("it is over", frogLongest+4, func() bool { return x.aloft == 0 })
+			b.pass(2)
+			equal(t, "pose", e.Body.Pose, b.known.standing)
+		})
+	}
+}
+
+func TestFrogJumpsWhileItCroaks(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{})
+	e, m := b.put("frog", 0.5, 64, 0.5)
+	x := m.Nature.(*Frog)
+	x.rests = math.MaxInt32
+	b.until("it croaks", 6000, func() bool { return e.Body.Pose == b.Types.Pose("croaking") })
+	x.croaks, x.rests = 1000, 0
+	b.shoreLeap(e)
+}
+
+func TestFrogIsPushedInTheAir(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{})
+	e, _ := b.put("frog", 0.5, 64, 0.5)
+	b.shoreLeap(e)
+	b.SetVelocity(e, geom.Vec3{X: 0.3, Y: 0.5, Z: 0.4})
+	from := e.Body.Pos
+	b.pass(3)
+	if x, z := e.Body.Pos.X-from.X, e.Body.Pos.Z-from.Z; x < 0.8 || z < 1.1 {
+		t.Errorf("it moved by %.2f, %.2f", x, z)
+	}
+}
+
+func TestFrogArcs(t *testing.T) {
+	for _, height := range []float64{-3, 0, 1, 3} {
+		for up := frogWeakest; up <= frogStrongest; up += 0.04 {
+			ticks, ok := frogFlight(up, 0.08, height)
+			y, v := 0.0, up
+			for range ticks {
+				y += v
+				v = (v - 0.08) * airDrag
+			}
+			if ok && (y > height || y < height-1.2) {
+				t.Errorf("with %.2f it comes down at %.2f, not %.0f", up, y, height)
+			}
+		}
+	}
+}
+
+func TestFrogArcsAroundNothing(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{})
+	e, _ := b.put("frog", 0.5, 64, 0.5)
+	b.pass(1)
+	_, ok := b.shoreThought(e).frogArc(geom.BlockPos{X: 5, Y: 64})
+	equal(t, "over the meadow", ok, true)
+	b.blocks.Fill(3, 64, -2, 3, 72, 2, "stone")
+	_, ok = b.shoreThought(e).frogArc(geom.BlockPos{X: 5, Y: 64})
+	equal(t, "through a wall", ok, false)
+}
+
+func TestFrogJumpsHigh(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{})
+	b.blocks.Fill(2, 64, -8, 6, 65, 8, "stone")
+	e, _ := b.put("frog", 0.5, 64, 0.5)
+	b.pass(2)
+	high := 0
+	for range 500 {
+		if v, ok := b.shoreThought(e).frogJump(make([]bool, len(b.data.States))); ok && v.Y > 0.6 {
+			high++
+		}
+	}
+	if high < 100 {
+		t.Errorf("%d of 500 jumps are high", high)
+	}
+}
+
+func TestFrogFallsSoftly(t *testing.T) {
+	eachShore(t, shoreSky{}, func(t *testing.T, b *lab) {
+		e, m := b.put("frog", 0.5, 64, 0.5)
+		for _, x := range []struct{ damage, left float32 }{{4, 10}, {5, 10}, {7, 8}} {
+			m.Health = 10
+			b.pass(25)
+			b.Hurt(e, b.Damage("minecraft:fall"), x.damage)
+			equal(t, fmt.Sprint("health after ", x.damage), m.Health, x.left)
+		}
+		b.pass(25)
+		m.Health = 10
+		b.Hurt(e, b.Damage(mobAttack), 4)
+		equal(t, "health after a blow", m.Health, 6)
+	})
+}
+
+func TestFrogCroaks(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{})
+	e, m := b.put("frog", 0.5, 64, 0.5)
+	m.Nature.(*Frog).rests = math.MaxInt32
+	b.until("it croaks", 6000, func() bool { return e.Body.Pose == b.Types.Pose("croaking") })
+	equal(t, "others see it", e.Meta[b.known.pose], any(e.Body.Pose))
+	b.until("it stops", frogCroakLong+10, func() bool { return e.Body.Pose == b.known.standing })
+}
+
+func TestFrogGoesAshore(t *testing.T) {
+	eachShore(t, shoreSky{}, func(t *testing.T, b *lab) {
+		b.shorePond(-6, -6, 6, 6, 4)
+		e, m := b.put("frog", 0.5, 60, 0.5)
+		b.until("it is on land", 3000, func() bool { return m.fluids.Water <= 0 && e.Body.OnGround })
+	})
+}
+
+// --- tadpoles -----------------------------------------------------------------------------------------------------------
+
+func TestTadpoleBuckets(t *testing.T) {
+	eachShore(t, shoreSky{}, func(t *testing.T, b *lab) {
+		p, _ := b.join("Anna", 0.5, 64, 0.5)
+		slot := b.Types.Slot("Tadpole", "AGE_LOCKED")
+		for _, locked := range []bool{false, true} {
+			if locked && slot == entity.NoSlot {
+				continue
+			}
+			e, m := b.put("tadpole", 1.5, 64, 0.5)
+			m.Nature.(*Tadpole).Age, m.Health = 20000, 3
+			if locked {
+				e.Extra.PutBool("AgeLocked", true)
+				b.present(e, m)
+			}
+			b.hold(p, "water_bucket", 1)
+			equal(t, "scooped", b.Interact(p, e, Touch{}), true)
+			st := p.Inventory.Get(p.Held)
+			equal(t, "bucket", b.data.Items[st.Item].Key, key.Key("minecraft:tadpole_bucket"))
+			o := b.Hatch(b.level, nil, st, geom.Vec3{X: 2.5, Y: 64, Z: 0.5}, FromBucket)
+			x := o.Logic.(*Mob).Nature.(*Tadpole)
+			equal(t, "age", x.Age, 20000)
+			equal(t, "health", o.Logic.(*Mob).Health, float32(3))
+			equal(t, "others see the bucket", o.Meta[b.Types.Slot("AbstractFish", "FROM_BUCKET")], any(true))
+			b.pass(10)
+			equal(t, "older", x.Age, map[bool]int32{false: 20010, true: 20000}[locked])
+			b.hold(p, "slime_ball", 2)
+			b.Interact(p, o, Touch{})
+			equal(t, "slime balls", p.Inventory.Get(p.Held).Count, map[bool]int32{false: 1, true: 2}[locked])
+			want := int32(20010 + (tadpoleGrown-20010)/perSecond/mealShare*perSecond)
+			equal(t, "after a meal", x.Age, map[bool]int32{false: want, true: 20000}[locked])
+			saved := b.again(o)
+			equal(t, "saved age", number(saved, "Age", 0), x.Age)
+			equal(t, "saved bucket", number(saved, "FromBucket", 0), int32(1))
+			b.exit(o, entity.Discarded)
+		}
+	})
+}
+
+func TestTadpoleOnLand(t *testing.T) {
+	eachShore(t, shoreSky{}, func(t *testing.T, b *lab) {
+		_, m := b.put("tadpole", 0.5, 64, 0.5)
+		jumped := false
+		b.until("it dries out", 2000, func() bool {
+			jumped = jumped || !m.Dead() && m.fluids.Water <= 0 && b.of("tadpole")[0].Body.Pos.Y > 64.2
+			return m.Dead()
+		})
+		equal(t, "flops", jumped, true)
+		equal(t, "others hear it", slices.ContainsFunc(b.audience.near, func(p out.Message) bool {
+			x, ok := p.(*out.Sound)
+			return ok && x.Name == "minecraft:entity.tadpole.flop"
+		}), true)
+		items, points := b.things()
+		equal(t, "drops", len(items)+int(points), 0)
+	})
+}
+
+func TestTadpoleOfAnyAge(t *testing.T) {
+	for _, age := range []int32{tadpoleGrown, tadpoleGrown + 100, math.MaxInt32} {
+		b := newPackLab(t, "26.4.1", &testSky{})
+		e, m := b.put("tadpole", 0.5, 64, 0.5)
+		m.Nature.(*Tadpole).Age = age
+		b.pass(4)
+		equal(t, fmt.Sprint("is gone at ", age), alive(e), false)
+		equal(t, "frogs", len(b.of("frog")), 1)
+	}
+}
+
+func TestTadpoleAsksAgain(t *testing.T) {
+	b, ear := newPackLab(t, "26.4.1", &testSky{}), &shoreEar{}
+	b.env.Listener = ear
+	b.shorePond(-2, -2, 2, 2, 3)
+	e, m := b.put("tadpole", 0.5, 62, 0.5)
+	m.Nature.(*Tadpole).Age = tadpoleGrown - 1
+	b.pass(5 * tadpoleWaits)
+	equal(t, "asked", ear.asked, 5)
+	b.env.Listener = Quiet{}
+	b.until("it is a frog", tadpoleWaits+2, func() bool { return !alive(e) })
+}
+
+func TestTadpoleSwims(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{})
+	b.shorePond(-6, -6, 6, 6, 4)
+	b.join("Anna", 9.5, 64, 0.5)
+	e, m := b.put("tadpole", 0.5, 62, 0.5)
+	from, far := e.Body.Pos, 0.0
+	for range 1500 {
+		b.pass(1)
+		far = max(far, math.Sqrt(between(from, e.Body.Pos)))
+	}
+	if far < 2 || m.Dead() || m.fluids.Water <= 0 {
+		t.Errorf("it swam %.1f blocks, dead %v", far, m.Dead())
+	}
+}
+
+// --- drowned ------------------------------------------------------------------------------------------------------------
+
+func TestDrownedTargets(t *testing.T) {
+	eachShore(t, shoreSky{}, func(t *testing.T, b *lab) {
+		sky := b.env.Sky.(*shoreSky)
+		b.shorePond(-8, -8, 8, 8, 1)
+		p, _ := b.join("Anna", 40.5, 64, 40.5)
+		for _, name := range []string{"axolotl", "iron_golem"} {
+			b.mindless(name)
+		}
+		for _, time := range []string{"day", "night", "thunder"} {
+			sky.darkness, sky.thunder = 0, time == "thunder"
+			if time == "night" {
+				sky.darkness = night
+			}
+			dark := time != "day"
+			for _, wet := range []bool{false, true} {
+				for _, armed := range []bool{false, true} {
+					for _, victim := range []string{"player", "player in a boat", "villager", "wandering_trader", "iron_golem", "turtle", "baby turtle", "axolotl", "cow"} {
+						at := geom.Vec3{X: 11.5, Y: 64, Z: 0.5}
+						if wet {
+							at = geom.Vec3{X: 5.5, Y: 63, Z: 0.5}
+						}
+						want := dark || wet && !armed
+						var o *entity.Entity
+						switch victim {
+						case "player":
+							o = p.Entity
+							b.Move(o, Place{Level: b.level, Pos: at})
+						case "player in a boat":
+							if !wet {
+								continue
+							}
+							o, want = p.Entity, dark
+							boat := b.launch("oak_boat", at.X, 63.5, at.Z)
+							b.Move(o, Place{Level: b.level, Pos: boat.Body.Pos})
+							equal(t, "rows", b.Mount(o, boat), true)
+						case "turtle", "cow":
+							o, _ = b.put(victim, at.X, at.Y, at.Z)
+							want = false
+						case "baby turtle":
+							o, _ = b.put("turtle", at.X, at.Y, at.Z)
+							b.SetGrowth(o, -1000)
+							want = dark && !wet
+						case "axolotl":
+							o, _ = b.put(victim, at.X, at.Y, at.Z)
+							want = true
+						default:
+							o, _ = b.put(victim, at.X, at.Y, at.Z)
+						}
+						if m, ok := o.Logic.(*Mob); ok {
+							m.Still = true
+						}
+						e, m := b.put("drowned", 0.5, 63, 0.5)
+						if armed {
+							m.Gear[MainHand] = b.stack("trident", 1)
+						}
+						got := false
+						for range 120 {
+							b.pass(1)
+							if got = m.mind.target == o.ID; got {
+								break
+							}
+						}
+						equal(t, fmt.Sprintf("hunts a %s by %s, in water %v, with a trident %v", victim, time, wet, armed), got, want)
+						b.exit(e, entity.Discarded)
+						if o == p.Entity {
+							b.Dismount(o)
+							b.Move(o, Place{Level: b.level, Pos: geom.Vec3{X: 40.5, Y: 64, Z: 40.5}})
+							b.SetHealth(o, 20)
+						} else {
+							b.exit(o, entity.Discarded)
+						}
+						b.shoreClear()
+					}
+				}
+			}
+		}
+	})
+}
+
+func TestDrownedLeaveVillagersAlone(t *testing.T) {
+	eachShore(t, shoreSky{testSky: testSky{darkness: night}}, func(t *testing.T, b *lab) {
+		_, m := b.put("drowned", 0.5, 64, 0.5)
+		m.Stays = true
+		for _, name := range []string{"villager", "wandering_trader", "iron_golem"} {
+			for _, mild := range []bool{false, true} {
+				set := b.rooms[0].set
+				set.MildZombies = mild
+				b.rooms[0].settle(b.Entities, set)
+				o, x := b.put(name, 6.5, 64, 0.5)
+				x.Still = true
+				hunts := false
+				for i := 0; i < 200 && !hunts; i++ {
+					b.pass(1)
+					hunts = m.mind.target == o.ID
+				}
+				equal(t, fmt.Sprintf("hunts a %s, mild %v", name, mild), hunts, !mild || name == "iron_golem")
+				b.exit(o, entity.Discarded)
+			}
+		}
+	})
+}
+
+func TestDrownedForgetsWhoGoesAshore(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{})
+	b.shorePond(-4, -4, 4, 4, 3)
+	p, _ := b.join("Anna", 2.5, 62, 0.5)
+	e, m := b.put("drowned", 0.5, 61, 0.5)
+	b.until("it hunts", 200, func() bool { return m.mind.target == p.ID })
+	b.Move(p.Entity, Place{Level: b.level, Pos: geom.Vec3{X: 7.5, Y: 64, Z: 0.5}})
+	b.pass(4)
+	equal(t, "target", TargetOf(e), entity.ID(0))
+}
+
+func TestDrownedStrikesBack(t *testing.T) {
+	eachShore(t, shoreSky{}, func(t *testing.T, b *lab) {
+		p, _ := b.join("Anna", 6.5, 64, 0.5)
+		e, m := b.put("drowned", 0.5, 64, 0.5)
+		other, x := b.put("drowned", 0.5, 64, 4.5)
+		m.Gear[MainHand] = b.stack("trident", 1)
+		m.SetBase(b.known.maxHealth, 1000)
+		m.Health = 1000
+		b.pass(2)
+		b.Hurt(e, Source{Type: b.Damage("minecraft:trident").Type, By: other}, 1)
+		b.pass(4)
+		equal(t, "target after a stray trident", m.mind.target, entity.ID(0))
+		b.pass(30)
+		b.Hurt(e, Source{Type: b.Damage(playerAttack).Type, By: p.Entity}, 1)
+		b.pass(4)
+		equal(t, "target", m.mind.target, p.ID)
+		equal(t, "of the other", x.mind.target, p.ID)
+	})
+}
+
+func TestDrownedGear(t *testing.T) {
+	eachShore(t, shoreSky{}, func(t *testing.T, b *lab) {
+		kind, seen := b.Types.ID("minecraft:drowned"), map[string]float64{}
+		const n = 20000
+		for range n {
+			e := b.newMob(kind, geom.Vec3{X: 0.5, Y: 64, Z: 0.5})
+			b.finish(e, b.level, ByPlugin)
+			m := e.Logic.(*Mob)
+			for slot, st := range m.Gear {
+				if st.Count > 0 {
+					seen[gearNames[slot]+" "+string(b.data.Items[st.Item].Key)]++
+				}
+			}
+			if m.Gear[OffHand].Count > 0 {
+				chances, _ := e.Extra.Compound("drop_chances")
+				equal(t, "chance to drop the shell", decimal(chances, "offhand", 0), float64(alwaysDropped))
+			}
+			if m.Baby() {
+				seen["baby"]++
+			}
+			if pace := m.Value(b.known.speed) / m.Base(b.known.speed); math.Abs(pace-map[bool]float64{true: 1 + babySpeed, false: 1}[m.Baby()]) > 1e-6 {
+				t.Errorf("baby %v: %.2f times as fast", m.Baby(), pace)
+			}
+		}
+		want := map[string]float64{"mainhand minecraft:trident": 0.0625, "mainhand minecraft:fishing_rod": 0.0375, "offhand minecraft:nautilus_shell": 0.03, "baby": 0.05}
+		for name, share := range want {
+			if got := seen[name] / n; math.Abs(got-share) > 0.007 {
+				t.Errorf("%s: %.4f, want %.4f", name, got, share)
+			}
+		}
+		equal(t, "kinds of gear", len(seen), len(want))
+	})
+}
+
+func TestDrownedRiders(t *testing.T) {
+	eachShore(t, shoreSky{}, func(t *testing.T, b *lab) {
+		b.mindless("chicken")
+		kind := b.Types.ID("minecraft:drowned")
+		for _, x := range []struct {
+			river bool
+			why   Reason
+			share float64
+		}{{false, Naturally, 0.5}, {true, Naturally, 0}, {false, Called, 0}, {false, ByPlugin, 0}} {
+			b.shoreBiome("minecraft:is_ocean")
+			if x.river {
+				b.shoreBiome("minecraft:more_frequent_drowned_spawns")
+			}
+			armed, ride, babies, chickens := 0.0, 0.0, 0.0, 0.0
+			for range 6000 {
+				e := b.newMob(kind, geom.Vec3{X: 0.5, Y: 64, Z: 0.5})
+				b.finish(e, b.level, x.why)
+				m := e.Logic.(*Mob)
+				trident := b.isItem(m.Gear[MainHand], trident)
+				if !trident && !m.Baby() {
+					equal(t, "one without a trident rides", m.Nature.(*drownedLife).rides, "")
+					continue
+				}
+				b.appear(e, b.level, x.why)
+				if rides := m.Nature.(*drownedLife).rides; rides != "" {
+					drownedMounts(b.Entities, e, m, &deed{name: key.Key(rides)})
+				}
+				mount := b.level.Ents.ByID(e.Vehicle)
+				switch {
+				case m.Baby():
+					if babies++; mount != nil {
+						equal(t, "mount of a baby", b.data.Entities[mount.Type].Key, "minecraft:chicken")
+						chickens++
+					}
+				default:
+					if armed++; mount != nil {
+						equal(t, "mount", b.data.Entities[mount.Type].Key, "minecraft:zombie_nautilus")
+						ride++
+					}
+				}
+				if mount != nil {
+					b.exit(mount, entity.Discarded)
+				}
+				if alive(e) {
+					b.exit(e, entity.Discarded)
+				}
+			}
+			if got := ride / armed; math.Abs(got-x.share) > 0.12 {
+				t.Errorf("%+v: %.2f ride", x, got)
+			}
+			if got := chickens / babies; x.why != Called && (got < 0.01 || got > 0.1) || x.why == Called && got != 0 {
+				t.Errorf("%+v: %.2f ride chickens", x, got)
+			}
+		}
+	})
+}
+
+func TestDrownedMountsByItself(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{darkness: night})
+	b.mindless("zombie_nautilus")
+	b.shorePond(-4, -4, 4, 4, 4)
+	e, m := b.put("drowned", 0.5, 61, 0.5)
+	m.Nature.(*drownedLife).rides = "minecraft:zombie_nautilus"
+	b.pass(2)
+	equal(t, "rides", e.Vehicle != 0, true)
+	equal(t, "mounts", len(b.of("zombie_nautilus")), 1)
+	b.pass(20)
+	equal(t, "mounts later", len(b.of("zombie_nautilus")), 1)
+}
+
+func TestDrownedSitsOnChickens(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{})
+	e, _ := b.put("drowned", 0.5, 64, 0.5)
+	mount, m := b.put("chicken", 0.5, 64, 0.5)
+	drownedSits(b.Entities, e, mount)
+	equal(t, "sits", e.Vehicle, mount.ID)
+	equal(t, "chicken of a rider", m.Nature.(*Chicken).Ridden, true)
+}
+
+func TestDrownedSpares(t *testing.T) {
+	eachShore(t, shoreSky{}, func(t *testing.T, b *lab) {
+		o, m := b.put("axolotl", 0.5, 64, 0.5)
+		other, _ := b.put("drowned", 0.5, 64, 0.5)
+		spares := b.kinds[other.Type].spares
+		equal(t, "one of its kind", spares(nil, other), true)
+		equal(t, "an axolotl", spares(nil, o), false)
+		m.Nature.(*Axolotl).playing = 5
+		m.Nature.show(b.Entities, o)
+		equal(t, "one that plays dead", spares(nil, o), true)
+	})
+}
+
+func TestDrownedFollowsTheDay(t *testing.T) {
+	eachShore(t, shoreSky{}, func(t *testing.T, b *lab) {
+		sky := b.env.Sky.(*shoreSky)
+		b.shorePond(-6, -6, 6, 6, 5)
+		sky.darkness = night
+		e, m := b.put("drowned", 0.5, 59, 0.5)
+		b.join("Anna", 40.5, 64, 0.5)
+		swam := false
+		b.until("it is on land by night", 4000, func() bool {
+			swam = swam || e.Body.Pose == b.known.swimming && e.Flag(b.known.flags, flagSwimming)
+			return m.fluids.Water <= 0 && e.Body.OnGround
+		})
+		equal(t, "it swam", swam, true)
+		b.pass(20)
+		equal(t, "pose on land", e.Body.Pose, b.known.standing)
+		b.Move(e, Place{Level: b.level, Pos: geom.Vec3{X: 11.5, Y: 64, Z: 0.5}})
+		sky.darkness = 0
+		m.SetBase(b.known.maxHealth, 1000)
+		m.Health = 1000
+		b.until("it is in the water by day", 4000, func() bool { return m.fluids.Water > 0 })
+		b.until("it is at the bottom", 3000, func() bool { return e.Body.Pos.Y < 59.1 })
+	})
+}
+
+func TestDrownedThrowsTridents(t *testing.T) {
+	eachShore(t, shoreSky{}, func(t *testing.T, b *lab) {
+		b.env.Sky.(*shoreSky).darkness = night
+		e, m := b.put("drowned", 0.5, 64, 0.5)
+		m.Gear[MainHand] = b.stack("trident", 1)
+		p, _ := b.join("Anna", 8.5, 64, 0.5)
+		p.SetBase(b.known.maxHealth, 1000)
+		b.SetHealth(p.Entity, 1000)
+		seen, first, last := map[entity.ID]int{}, 0, 0
+		hits, was := []float32{}, p.Health
+		for n := range 400 {
+			b.pass(1)
+			for _, o := range b.of("trident") {
+				if x := o.Logic.(*Projectile); seen[o.ID] == 0 {
+					equal(t, "picked up by", x.Pickup, Nobody)
+					if last = n; len(seen) == 0 {
+						first = n
+					}
+					seen[o.ID] = n + 1
+				}
+			}
+			if p.Health < was {
+				hits = append(hits, was-p.Health)
+			}
+			was = p.Health
+		}
+		if pause := float64(last-first) / float64(len(seen)-1); len(seen) < 8 || math.Abs(pause-drownedThrowRest) > 2 {
+			t.Errorf("%d tridents, one in %.1f ticks", len(seen), pause)
+		}
+		if len(hits) == 0 || slices.Max(hits) != drownedTrident {
+			t.Errorf("damage %v", hits)
+		}
+		equal(t, "keeps it", m.Gear[MainHand].Count, 1)
+		if d := flat(e, p.Entity); d < 5 {
+			t.Errorf("it came as close as %.1f blocks", d)
+		}
+	})
+}
+
+// loyalSpells lets everything with a patch come back.
+type loyalSpells struct{ noSpells }
+
+func (loyalSpells) Change(q loot.Quantity, _ string, st item.Stack, v float32, _ *loot.Context) float32 {
+	if q == loot.ReturnSpeed && st.Patch != nil {
+		return 3
+	}
+	return v
+}
+
+func TestDrownedThrowsOnlySoFar(t *testing.T) {
+	for far, want := range map[float64]bool{drownedReach - 1: true, drownedReach + 1: false} {
+		b := newPackLab(t, "26.4.1", &testSky{darkness: night})
+		e, m := b.put("drowned", 0.5, 64, 0.5)
+		m.Gear[MainHand] = b.stack("trident", 1)
+		p, _ := b.join("Anna", 0.5+far, 64, 0.5)
+		b.SetTarget(e, p.Entity, AtPlayer)
+		b.pass(4)
+		equal(t, fmt.Sprintf("throws %v blocks far", far), len(b.of("trident")) > 0, want)
+	}
+}
+
+func TestDrownedTridentsDoNotComeBack(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{darkness: night})
+	b.env.Spells = loyalSpells{}
+	_, m := b.put("drowned", 0.5, 64, 0.5)
+	m.Gear[MainHand] = b.env.Items.WithDamage(b.stack("trident", 1), 1)
+	p, _ := b.join("Anna", 8.5, 64, 0.5)
+	p.SetBase(b.known.maxHealth, 1000)
+	b.SetHealth(p.Entity, 1000)
+	b.until("it throws", 400, func() bool { return len(b.of("trident")) > 3 })
+	b.pass(60)
+	for _, o := range b.of("trident") {
+		equal(t, "comes back", o.Logic.(*Projectile).returning, false)
+	}
+}
+
+func TestDrownedSpawns(t *testing.T) {
+	eachShore(t, shoreSky{testSky: testSky{darkness: night}}, func(t *testing.T, b *lab) {
+		b.shorePond(-3, -3, 3, 3, 8)
+		c := b.blocks.Column(geom.ChunkPos{})
+		for i := range c.Sec {
+			if err := c.SetLevels(world.Sky, i, world.Uniform(false)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		b.pass(1)
+		w := &b.workers[0]
+		w.enter(b.Entities, b.rooms[0])
+		f, d := b.kinds[b.Types.ID("minecraft:drowned")].spawns, dice(7)
+		share := func(y int32) float64 {
+			n := 0
+			for range 20000 {
+				if d.next(); f(w, d, geom.BlockPos{X: 0, Y: y, Z: 0}) {
+					n++
+				}
+			}
+			return float64(n) / 20000
+		}
+		b.shoreBiome("minecraft:more_frequent_drowned_spawns")
+		if got := share(62); math.Abs(got-1.0/drownedInRivers) > 0.01 {
+			t.Errorf("share in rivers %.4f", got)
+		}
+		b.shoreBiome("minecraft:is_ocean")
+		if got := share(57); math.Abs(got-1.0/drownedElsewhere) > 0.006 {
+			t.Errorf("share in the sea %.4f", got)
+		}
+		equal(t, "higher", share(58), 0)
+		equal(t, "at the bottom", share(56), 0)
+		equal(t, "on land", share(64), 0)
+		b.sunlight()
+		b.env.Sky.(*shoreSky).darkness = 0
+		b.pass(1)
+		equal(t, "in the light", share(57), 0)
+	})
+}
+
+func TestDrownedKeepsGearWhenTurned(t *testing.T) {
+	eachShore(t, shoreSky{}, func(t *testing.T, b *lab) {
+		e, m := b.put("zombie", 0.5, 64, 0.5)
+		m.Gear[MainHand] = b.stack("iron_sword", 1)
+		to := b.turnInto(e, m, b.Types.ID("minecraft:drowned"), Drowned)
+		equal(t, "sword", to.Logic.(*Mob).Gear[MainHand], b.stack("iron_sword", 1))
+		equal(t, "rides", to.Logic.(*Mob).Nature.(*drownedLife).rides, "")
+	})
+}

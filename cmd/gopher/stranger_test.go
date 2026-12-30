@@ -30,7 +30,7 @@ func testStranger(t *testing.T, k *kit) {
 	own.args = hostOptions
 	k = &own
 	r := k.start(t, k.pluginFolder(t, "difficulty=peaceful\n", jar))
-	wanted := []string{"paper=true", "official=true", "registries=true", "meta=true true Component", "head=profile", "type=COW ANIMAL", "limits=false", "permission=none", "ansi=true", "asm=true"}
+	wanted := []string{"paper=true", "official=true", "registries=true", "meta=true true Component", "head=profile", "type=COW ANIMAL", "limits=false", "permission=none", "ansi=true", "asm=true", "help=true short/long", "commands=taken", "folders=plugins/Stranger plugins . true"}
 	if !strings.HasPrefix(k.version, "26.4") { // Paper has another one since then
 		wanted = append(wanted, "configurate=true")
 	}
@@ -49,7 +49,13 @@ func testStranger(t *testing.T, k *kit) {
 	r.says("CHECK attribute=3.0 true")
 	r.says("CHECK creature=true HostMob Cow")
 	r.says("CHECK hurt=true 6.0")
+	r.says("CHECK item=STONE 10")
+	r.says("CHECK features=true")
+	r.says("CHECK lookup=Cow true")
+	r.says("CHECK save=done")
 	r.says("CHECK back=COW true false")
+	alice.runs("deep")
+	r.says("CHECK deep=Alice")
 	alice.seesCount("minecraft:cow", 1)
 	r.command("stop")
 	r.wantEnd(exitOK)

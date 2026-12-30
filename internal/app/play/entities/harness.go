@@ -51,7 +51,7 @@ func (s *Entities) harness(p *Player, e *entity.Entity, m *Mob, slot int, st ite
 	}
 	place, _ := about.String("slot")
 	gear := slices.Index(gearNames[:], place)
-	if gear < 0 || m.Gear[gear].Count > 0 {
+	if gear < 0 || m.Gear[gear].Count > 0 || !m.wears(uint8(gear)) {
 		return false
 	}
 	if uint8(gear) == BodyArmor || uint8(gear) == Saddle {

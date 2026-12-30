@@ -9,8 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"net/http"
 	"os"
 	"path/filepath"
 	"sync/atomic"
@@ -24,18 +22,13 @@ const (
 	keysEvery   = 24 * time.Hour
 	keysAgain   = time.Minute     // after a failure
 	keysFresh   = 5 * time.Minute // in which a signature that does not fit is wrong
-	keysMax     = 1 << 20
 )
-
-// PublicKeys is where Mojang publishes the keys of its services.
-const PublicKeys = "https://api.minecraftservices.com/publickeys"
 
 // Keys are the public keys with which the account service vouches for the chat keys of players.
 type Keys struct {
-	client *http.Client
-	from   string
-	file   string
-	warnf  func(string, ...any)
+	from  *Directory
+	file  string
+	warnf func(string, ...any)
 
 	known atomic.Pointer[[]*rsa.PublicKey]
 	turn  chan struct{} // held by who asks the service
@@ -46,8 +39,8 @@ type Keys struct {
 var _ port.Notary = (*Keys)(nil)
 
 // NewKeys begins with the keys that an earlier start has left in the file.
-func NewKeys(client *http.Client, from, file string, warnf func(string, ...any)) *Keys {
-	k := &Keys{client: client, from: from, file: file, warnf: warnf, turn: make(chan struct{}, 1)}
+func NewKeys(from *Directory, file string, warnf func(string, ...any)) *Keys {
+	k := &Keys{from: from, file: file, warnf: warnf, turn: make(chan struct{}, 1)}
 	b, err := os.ReadFile(file)
 	if err == nil {
 		err = k.adopt(b)
@@ -142,19 +135,11 @@ func (k *Keys) renew(ctx context.Context, fresh time.Duration) error {
 func (k *Keys) fetch(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, keysTimeout)
 	defer cancel()
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, k.from, nil)
+	at, err := k.from.Services(ctx)
 	if err != nil {
 		return err
 	}
-	reply, err := k.client.Do(request)
-	if err != nil {
-		return err
-	}
-	defer reply.Body.Close()
-	if reply.StatusCode != http.StatusOK {
-		return errors.New("status " + reply.Status)
-	}
-	b, err := io.ReadAll(io.LimitReader(reply.Body, keysMax))
+	_, b, err := k.from.get(ctx, at.Keys)
 	if err != nil {
 		return err
 	}

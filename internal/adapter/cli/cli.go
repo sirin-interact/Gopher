@@ -28,6 +28,7 @@ type Line struct {
 
 	Java       string   // executable or home
 	JVM        []string // options for the JVM that runs the plugins
+	Accounts   Accounts // from options for the JVM
 	KeepHeap   bool
 	NoPlugins  bool
 	NoBackup   bool // of a world that Gopher has not had before
@@ -62,6 +63,9 @@ type Line struct {
 
 	Notes []string // what has no effect and why, for the log
 }
+
+// Accounts says who knows the players instead of Mojang, as the libraries of the game and the agent authlib-injector are told.
+type Accounts struct{ Session, Services, Profiles, Discovery, Agent string }
 
 // Parse reads the arguments that follow the program name.
 func Parse(args []string) (Line, error) {
@@ -181,6 +185,18 @@ func (p *parser) jvm(arg string) error {
 		return nil
 	case "-Dcom.mojang.eula.agree":
 		p.line.EULA = strings.EqualFold(value, "true")
+	case "-Dminecraft.api.session.host":
+		p.line.Accounts.Session = value
+	case "-Dminecraft.api.services.host":
+		p.line.Accounts.Services = value
+	case "-Dminecraft.api.profiles.host":
+		p.line.Accounts.Profiles = value
+	case "-Dminecraft.api.discovery.host":
+		p.line.Accounts.Discovery = value
+	default:
+		if agent, ok := strings.CutPrefix(property, "-javaagent:"); ok && strings.Contains(strings.ToLower(agent), "authlib-injector") {
+			p.line.Accounts.Agent = value
+		}
 	}
 	p.line.JVM = append(p.line.JVM, arg)
 	if slices.Contains(jvmPairs, arg) {

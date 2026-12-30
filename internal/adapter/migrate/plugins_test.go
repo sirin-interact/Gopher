@@ -116,7 +116,7 @@ func TestReport(t *testing.T) {
 			t.Errorf("%q is missing in\n%s", c.want, c.part)
 		}
 	}
-	for _, name := range []string{"Remapped", "Echo", "world_nether\n"} {
+	for _, name := range []string{"Remapped", "Echo", "world_nether\n", "server.properties"} {
 		if strings.Contains(section("\nOther worlds\n", "\nSettings\n"), name) {
 			t.Errorf("the report lists %s", name)
 		}

@@ -93,7 +93,9 @@ func (l *level) hearsAt(e *world.BlockEntity, k *kind) {
 }
 
 // noises answers whether anybody wants to hear of a level at all.
-func (l *level) noises() bool { return len(l.ears) > 0 || l.b.hot&Noises != 0 }
+func (l *level) noises() bool {
+	return len(l.ears) > 0 || l.b.hot&Noises != 0 || len(l.b.env.Beings.Keen(l.Level)) > 0
+}
 
 // noise tells everything near that something happens. by and on may be missing.
 func (l *level) noise(what noise.Event, at geom.Vec3, by being, on state) {
@@ -117,6 +119,7 @@ func (l *level) spread(what registry.ID, at geom.Vec3, by being, on state) {
 	if l.b.hot&Noises != 0 && !l.b.env.Listener.Noising(l.Level, what, at, by, &radius) {
 		return
 	}
+	l.overhear(what, radius, at, by, on)
 	if len(l.ears) == 0 || radius <= 0 {
 		return
 	}
@@ -363,7 +366,7 @@ func removedSensor(l *level, p pos, s state, _ bool) {
 }
 
 func steppedSensor(l *level, p pos, s state, e *entity.Entity) {
-	if l.b.table.Get(s, block.Phase) != block.PhaseInactive || l.b.noises[noise.Step] == registry.None || l.b.data.Entities[e.Type].Class == "Warden" {
+	if l.b.table.Get(s, block.Phase) != block.PhaseInactive || l.b.noises[noise.Step] == registry.None {
 		return
 	}
 	if what := l.b.noises[noise.Step]; !l.b.quiet(e, what) {
@@ -460,9 +463,11 @@ func steppedShrieker(l *level, p pos, s state, e *entity.Entity) {
 func (b *Blocks) learnNoises() {
 	b.noises = noise.Table(b.data)
 	b.audible, b.stealthy = make([]bool, len(b.data.GameEvents)), make([]bool, len(b.data.GameEvents))
+	b.alarming = make([]bool, len(b.data.GameEvents))
 	for i := range b.data.GameEvents {
 		b.audible[i] = b.data.Tagged(gameEvents, "minecraft:vibrations", registry.ID(i))
 		b.stealthy[i] = b.data.Tagged(gameEvents, "minecraft:ignore_vibrations_sneaking", registry.ID(i))
+		b.alarming[i] = b.data.Tagged(gameEvents, "minecraft:warden_can_listen", registry.ID(i))
 	}
 	for i := range b.echoes {
 		b.echoes[i] = b.data.ID(gameEvents, key.Key("minecraft:resonate_"+string(appendNumber(nil, i+1))))
@@ -493,6 +498,7 @@ func (b *Blocks) Within(l *tick.Level, f func(geom.ChunkPos)) (all bool) {
 		return true
 	}
 	clear(lvl.audience)
+	lvl.keenAround()
 	for at := range lvl.ears {
 		for x := at.X - 1; x <= at.X+1; x++ {
 			for z := at.Z - 1; z <= at.Z+1; z++ {

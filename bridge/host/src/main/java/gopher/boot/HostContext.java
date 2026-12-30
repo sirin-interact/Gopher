@@ -34,7 +34,7 @@ public final class HostContext {
         this.loader = loader;
         this.pack = pack;
         this.serverFolder = serverFolder;
-        this.pluginFolder = pluginFolder;
+        this.pluginFolder = fromHere(pluginFolder);
         synthesizer = new Synthesizer(loader);
         version = ApiVersion.read(loader);
         current = this;
@@ -70,6 +70,16 @@ public final class HostContext {
 
     public Path pluginFolder() {
         return pluginFolder;
+    }
+
+    /**
+     * The path as plugins see it. They know theirs as plugins/Name, and some put "./" in front of that to name a database,
+     * so with an absolute path they would look for it somewhere else.
+     */
+    public static Path fromHere(Path path) {
+        Path here = Path.of("").toAbsolutePath();
+        Path whole = path.toAbsolutePath().normalize();
+        return whole.startsWith(here) ? here.relativize(whole) : whole;
     }
 
     public Logger logger() {

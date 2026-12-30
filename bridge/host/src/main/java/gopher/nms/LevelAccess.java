@@ -48,6 +48,10 @@ public final class LevelAccess {
         }
     }
 
+    public static void save(Object level, Object progress, boolean flush, boolean unlessSwitchedOff) {
+        world(level).save(flush);
+    }
+
     public static Object blockState(Object level, Object position) {
         return Bridges.toOfficial(block(level, position).getBlockData());
     }

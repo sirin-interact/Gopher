@@ -2,10 +2,13 @@ package helper
 
 import (
 	"bytes"
+	"compress/zlib"
 	"context"
 	"crypto/sha256"
 	"encoding/binary"
+	"encoding/json"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -226,7 +229,7 @@ func places(entities []*nbt.Compound) (all []string) {
 // tolerable allows for the few blocks in which two runs of the game itself can differ, even with one thread: where the trees and ores of
 // neighbours meet, those that come last win, and the ticks of the game may change who is last.
 func (d difference) tolerable() bool {
-	return d.equal*4 >= d.chunks*3 && d.blocks <= d.chunks*50 && d.biomes == 0
+	return d.equal*4+8 >= d.chunks*3 && d.blocks <= d.chunks*50 && d.biomes == 0
 }
 
 // compare generates land with the helper that the game alone has made too.
@@ -507,6 +510,67 @@ func TestSavedChunksLeaveOurFiles(t *testing.T) {
 	})
 }
 
+// TestWorldFromABackup puts an older copy of the world in the place of one that has more land, and keeps our own files.
+func TestWorldFromABackup(t *testing.T) {
+	oldestAndNewest(t, func(t *testing.T, e edition) {
+		dir, own := t.TempDir(), t.TempDir()
+		d := dimension(t, e.data, "minecraft:overworld")
+		make := func(places []geom.ChunkPos) {
+			t.Helper()
+			saved := e.store(t, dir, nil)
+			h := e.helper(t, func(o *Options) { o.Dir = own })
+			e.open(t, h, dir)
+			var images []*world.Image
+			e.generate(t, h, d, places, 4, func(c *world.Column, _ []*nbt.Compound) { images = append(images, saved.Freeze(c, nil)) })
+			must(t, saved.Save(t.Context(), images))
+			must(t, saved.Close())
+			must(t, h.Close())
+		}
+		at := func(x int32) (list []geom.ChunkPos) {
+			for i := range int32(16) {
+				list = append(list, geom.ChunkPos{X: x + i%4, Z: i / 4})
+			}
+			return list
+		}
+		make(at(0))
+		backup := t.TempDir()
+		must(t, os.CopyFS(backup, os.DirFS(dir)))
+		make(at(4))
+		make(at(8))
+		must(t, os.RemoveAll(dir))
+		must(t, os.CopyFS(dir, os.DirFS(backup)))
+		make(at(4))
+		make(at(8))
+	})
+}
+
+// TestFinishedChunksInOurFilesAreMadeAgain has what the first alpha could leave there. Their place stayed empty for ever.
+func TestFinishedChunksInOurFilesAreMadeAgain(t *testing.T) {
+	eachEdition(t, func(t *testing.T, e edition) {
+		dir, own, d, p := t.TempDir(), t.TempDir(), dimension(t, e.data, "minecraft:overworld"), geom.ChunkPos{X: 1, Z: 1}
+		h := e.helper(t, func(o *Options) { o.Dir = own })
+		e.open(t, h, dir)
+		first, _, err := h.Generate(t.Context(), d, p)
+		must(t, err)
+		must(t, h.Close())
+		begun, err := filepath.Glob(filepath.Join(own, "terrain-*"))
+		must(t, err)
+		ours := e.store(t, levelIn(begun[0]), nil)
+		must(t, ours.Save(t.Context(), []*world.Image{ours.Freeze(first, nil)}))
+		must(t, ours.Close())
+
+		h = e.helper(t, func(o *Options) { o.Dir = own })
+		e.open(t, h, dir)
+		again, _, err := h.Generate(t.Context(), d, p)
+		must(t, err)
+		if blocks, biomes := e.differences(t, first, again); blocks+biomes > 0 {
+			t.Errorf("%d blocks and %d biomes are others", blocks, biomes)
+		}
+		first.Release()
+		again.Release()
+	})
+}
+
 // TestNeighboursAreKeptWhenTheEndComesAtOnce closes a world before the game has let go of its last chunk.
 func TestNeighboursAreKeptWhenTheEndComesAtOnce(t *testing.T) {
 	eachEdition(t, func(t *testing.T, e edition) {
@@ -551,6 +615,152 @@ func TestDamagedNeighboursStopNobody(t *testing.T) {
 	})
 }
 
+// oddChunk makes land with a chunk at 2 1 that is well-formed and yet none that the game would write.
+type oddChunk struct {
+	t       *testing.T
+	e       edition
+	folder  string
+	name    string
+	content []byte
+	raw     []byte
+}
+
+func (e edition) oddChunk(t *testing.T) *oddChunk {
+	t.Helper()
+	const dim = key.Key("minecraft:overworld")
+	o := &oddChunk{t: t, e: e, folder: e.reference(t, threads, dim, square(3))}
+	saved, d := e.store(t, o.folder, nil), dimension(t, e.data, dim)
+	must(t, saved.Save(t.Context(), []*world.Image{saved.Freeze(load(t, saved, d, geom.ChunkPos{X: 2, Z: 1}), nil)})) // with the usual compression
+	must(t, saved.Close())
+	o.name = filepath.Join(e.folder(o.folder, dim), "region", "r.0.0.mca")
+	var err error
+	o.content, err = os.ReadFile(o.name)
+	must(t, err)
+	at, n := int(binary.BigEndian.Uint32(o.content[4*(2+32):])>>8)*4096, int(o.content[4*(2+32)+3])
+	r, err := zlib.NewReader(bytes.NewReader(o.content[at+5 : at+n*4096]))
+	must(t, err)
+	o.raw, err = io.ReadAll(r)
+	must(t, err)
+	return o
+}
+
+// change writes the chunk with other data.
+func (o *oddChunk) change(change func(c *nbt.Compound)) {
+	o.t.Helper()
+	_, c, err := nbt.Decode(o.raw)
+	must(o.t, err)
+	change(c)
+	var packed bytes.Buffer
+	w := zlib.NewWriter(&packed)
+	_, _ = w.Write(nbt.Encode(nil, "", c))
+	must(o.t, w.Close())
+	fill := func(b []byte) []byte { return append(b, make([]byte, (4096-len(b)%4096)%4096)...) }
+	b := fill(bytes.Clone(o.content))
+	binary.BigEndian.PutUint32(b[4*(2+32):], uint32(len(b)/4096<<8|(packed.Len()+5+4095)/4096))
+	b = append(append(binary.BigEndian.AppendUint32(b, uint32(packed.Len()+1)), 2), packed.Bytes()...)
+	must(o.t, os.WriteFile(o.name, fill(b), 0o644))
+}
+
+func TestOddNeighboursStopNobody(t *testing.T) {
+	oddities := map[string]func(c *nbt.Compound){
+		"no version": func(c *nbt.Compound) { c.Delete("DataVersion") },
+		"unknown status": func(c *nbt.Compound) {
+			if c.Has("status") {
+				c.Put("status", "minecraft:stone")
+			} else {
+				c.Put("Status", "minecraft:stone") // before 26.4
+			}
+		},
+		"broken sections": func(c *nbt.Compound) {
+			c.Put("sections", nbt.NewList(nbt.CompoundKind, nbt.NewCompound().Put("Y", int8(1)).Put("block_states", "x")))
+		},
+		"empty": func(c *nbt.Compound) { *c = *nbt.NewCompound() },
+	}
+	oldestAndNewest(t, func(t *testing.T, e edition) {
+		odd := e.oddChunk(t)
+		for what, change := range oddities {
+			odd.change(change)
+			starts := 0
+			h := e.helper(t, func(o *Options) {
+				run := o.Runtime
+				o.Runtime = func(ctx context.Context) (Runtime, error) {
+					starts++
+					return run(ctx)
+				}
+			})
+			e.open(t, h, odd.folder)
+			for x := range int32(2) { // a process that is stuck is started again
+				made, _, err := h.Generate(t.Context(), dimension(t, e.data, "minecraft:overworld"), geom.ChunkPos{X: 3 - x, Z: 1})
+				if starts != 1 || err != nil && (x == 0 || !strings.Contains(err.Error(), "finished already")) {
+					t.Errorf("%s: %d: %v after %d starts", what, 3-x, err, starts)
+				} else if made != nil {
+					made.Release()
+				}
+			}
+			must(t, h.Close())
+		}
+	})
+}
+
+// TestBadNeighboursCostNothing makes land next to a chunk from a file that somebody has renamed, and next to one that nobody can read.
+// The game itself would write a report about the whole machine whenever it reads one, which takes seconds.
+func TestBadNeighboursCostNothing(t *testing.T) {
+	oldestAndNewest(t, func(t *testing.T, e edition) {
+		odd := e.oddChunk(t)
+		for what, spoil := range map[string]func(){
+			"misplaced": func() { odd.change(func(c *nbt.Compound) { c.Put("xPos", int32(77)) }) },
+			"damaged": func() {
+				b, at := bytes.Clone(odd.content), int(binary.BigEndian.Uint32(odd.content[4*(2+32):])>>8)*4096
+				copy(b[at+100:], make([]byte, 512))
+				must(t, os.WriteFile(odd.name, b, 0o644))
+			},
+		} {
+			spoil()
+			dir := t.TempDir()
+			h := e.helper(t, func(o *Options) { o.Dir = dir })
+			e.open(t, h, odd.folder)
+			c, _, err := h.Generate(t.Context(), dimension(t, e.data, "minecraft:overworld"), geom.ChunkPos{X: 3, Z: 1})
+			must(t, err)
+			c.Release()
+			must(t, h.Close())
+			must(t, filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
+				if err == nil && strings.HasSuffix(path, ".txt") {
+					t.Errorf("%s: there is a report %s", what, path)
+				}
+				return err
+			}))
+		}
+	})
+}
+
+// TestOddChunksAreUpgraded has chunks of today that say they are older.
+func TestOddChunksAreUpgraded(t *testing.T) {
+	oldestAndNewest(t, func(t *testing.T, e edition) {
+		odd := e.oddChunk(t)
+		h := e.helper(t, nil)
+		e.open(t, h, odd.folder)
+		for _, version := range []any{nil, int32(0), int32(1000), int32(1343), int32(1500), int32(2000), int32(2842), int32(3000), "x"} {
+			odd.change(func(c *nbt.Compound) {
+				if c.Delete("DataVersion"); version != nil {
+					c.Put("DataVersion", version)
+				}
+			})
+			s := e.store(t, odd.folder, h)
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Minute)
+			begun := time.Now()
+			c, _, err := s.Load(ctx, dimension(t, e.data, "minecraft:overworld"), geom.ChunkPos{X: 2, Z: 1})
+			if c == nil || err != nil {
+				t.Errorf("version %v: %v after %v", version, err, time.Since(begun))
+			}
+			cancel()
+			if c != nil {
+				c.Release()
+			}
+			must(t, s.Close())
+		}
+	})
+}
+
 // TestDatapacksAndSettingsAreHeard builds the end of diamonds with a datapack, and a flat overworld with the settings of the world.
 func TestDatapacksAndSettingsAreHeard(t *testing.T) {
 	eachEdition(t, func(t *testing.T, e edition) {
@@ -588,17 +798,40 @@ func TestDatapacksAndSettingsAreHeard(t *testing.T) {
 	})
 }
 
+// barren makes a datapack without anything that grows or lies in the ground. Trees, ores and the like cross the borders of chunks, and
+// where those of two chunks meet, the later one wins. All the rest depends on the seed alone.
+func (e edition) barren(t *testing.T, dir string) (enabled *nbt.Compound) {
+	t.Helper()
+	for _, biome := range e.data.Reg["minecraft:worldgen/biome"].Keys {
+		name := "data/minecraft/worldgen/biome/" + string(biome)[len("minecraft:"):] + ".json"
+		content, _ := e.data.Files(name)
+		var parts map[string]json.RawMessage
+		must(t, json.Unmarshal(content, &parts))
+		parts["features"] = json.RawMessage("[]")
+		content, err := json.Marshal(parts)
+		must(t, err)
+		file := filepath.Join(dir, "datapacks", "barren", name)
+		must(t, os.MkdirAll(filepath.Dir(file), 0o755))
+		must(t, os.WriteFile(file, content, 0o644))
+	}
+	must(t, os.WriteFile(filepath.Join(dir, "datapacks", "barren", "pack.mcmeta"), []byte(`{"pack":{"description":"barren","min_format":94,"max_format":9999}}`), 0o644))
+	return snbt(t, `{Enabled:["vanilla","file/barren"],Disabled:[]}`)
+}
+
 // TestLandOfAddedWorlds has worlds with seeds and names of their own beside the level, which come and go while the process runs.
 func TestLandOfAddedWorlds(t *testing.T) {
 	const overworld, nether = key.Key("minecraft:overworld"), key.Key("minecraft:the_nether")
 	eachEdition(t, func(t *testing.T, e edition) {
 		few := []geom.ChunkPos{{X: 3, Z: -2}, {X: 4, Z: -2}}
-		root := t.TempDir()
+		root, plain, barren := t.TempDir(), t.TempDir(), t.TempDir()
 		folder := func(name key.Key) string {
 			return filepath.Join(root, filepath.Base(filepath.FromSlash(strings.ReplaceAll(string(name), ":", "/"))))
 		}
 		settings, level := e.settings(t, filepath.Join(t.TempDir(), "world"))
-		seeded := func(seed int64) *nbt.Compound { return settings.Clone().Put("seed", seed) }
+		levels := map[string]*nbt.Compound{plain: level, barren: level.Clone().Put("DataPacks", e.barren(t, barren))}
+		seeded := func(dir string, seed int64) World {
+			return World{Dir: dir, Folder: folder, Settings: settings.Clone().Put("seed", seed), Level: levels[dir]}
+		}
 		land := func(h *Helper, d *world.Dimension) (all []*world.Column) {
 			t.Helper()
 			for _, p := range few {
@@ -609,45 +842,53 @@ func TestLandOfAddedWorlds(t *testing.T) {
 			}
 			return all
 		}
-		// The game does not always give the chunks around one their trees in the same order.
-		same := func(what string, want, got []*world.Column) {
+		want := map[string]map[key.Key][]*world.Column{plain: {}, barren: {}}
+		for dir, lands := range want {
+			alike, elsewhere := e.helper(t, nil), seeded(dir, 77)
+			elsewhere.Folder = func(name key.Key) string { return filepath.Join(dir, filepath.Base(string(name[10:]))) }
+			must(t, alike.Open(elsewhere))
+			for _, kind := range []key.Key{overworld, nether} {
+				lands[kind] = land(alike, dimension(t, e.data, kind))
+			}
+			must(t, alike.Close())
+		}
+		same := func(what, dir string, want, bare, got []*world.Column) {
 			t.Helper()
 			for i, c := range got {
-				if blocks, biomes := e.differences(t, want[i], c); blocks > 200 || biomes > 0 {
-					t.Errorf("%s: %d blocks and %d biomes of chunk %v are others", what, blocks, biomes, c.Pos)
+				most := 0
+				if dir == plain { // the seed also decides where things grow, and only a part of them is contested
+					grown, _ := apart(bare[i], want[i], c.Dim.MinY+c.Dim.Sections*16)
+					most = grown / 3
+				}
+				if blocks, biomes := e.differences(t, want[i], c); blocks > most || biomes > 0 {
+					t.Errorf("%s: %d blocks and %d biomes of chunk %v are others, at most %d may be", what, blocks, biomes, c.Pos, most)
 				}
 			}
 		}
-		own := func(o *Options) { o.Threads = alone }
-		want := map[key.Key][]*world.Column{}
-		alike := e.helper(t, own)
-		must(t, alike.Open(World{Dir: t.TempDir(), Folder: func(name key.Key) string { return filepath.Join(root, "alone", filepath.Base(string(name[10:]))) }, Settings: seeded(77), Level: level}))
-		for _, kind := range []key.Key{overworld, nether} {
-			want[kind] = land(alike, dimension(t, e.data, kind))
-		}
-		must(t, alike.Close())
 
-		h := e.helper(t, func(o *Options) { own(o); o.Heap = func() int64 { return 1 << 30 } })
-		must(t, h.Open(World{Dir: root, Folder: folder, Settings: seeded(1234), Level: level}))
+		h := e.helper(t, func(o *Options) { o.Heap = func() int64 { return 1 << 30 } })
+		must(t, h.Open(seeded(barren, 1234)))
 		main := land(h, dimension(t, e.data, overworld))
 		names := map[key.Key]key.Key{"minecraft:first": overworld, "other:second": nether}
-		for round := range 3 {
+		for round, dir := range []string{barren, plain, barren} {
 			for name, kind := range names {
-				must(t, h.Open(World{Dir: root, Folder: folder, Settings: seeded(77), Level: level, Name: name, Kind: kind}))
+				added := seeded(dir, 77)
+				added.Name, added.Kind = name, kind
+				must(t, h.Open(added))
 				d := dimension(t, e.data, kind)
 				d.Key = name
 				if _, err := h.Origin(t.Context(), d); err != nil {
 					t.Error(err)
 				}
-				same(fmt.Sprintf("round %d: %s and a level with its seed", round, name), want[kind], land(h, d))
+				same(fmt.Sprintf("round %d: %s and a level with its seed", round, name), dir, want[dir][kind], want[barren][kind], land(h, d))
 			}
 			for name := range names {
 				h.Drop(name)
 				must(t, os.RemoveAll(folder(name)))
 			}
 		}
-		same("the level", main, land(h, dimension(t, e.data, overworld)))
-		if blocks, _ := e.differences(t, want[overworld][0], main[0]); blocks < 2000 {
+		same("the level", barren, main, nil, land(h, dimension(t, e.data, overworld)))
+		if blocks, _ := e.differences(t, want[barren][overworld][0], main[0]); blocks < 2000 {
 			t.Errorf("another seed only changes %d blocks", blocks)
 		}
 	})

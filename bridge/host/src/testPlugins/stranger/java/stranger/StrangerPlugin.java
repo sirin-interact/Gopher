@@ -1,11 +1,17 @@
 package stranger;
 
+import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import java.io.File;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Consumer;
 import org.bukkit.Bukkit;
+import org.bukkit.FeatureFlag;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.attribute.Attribute;
@@ -14,8 +20,10 @@ import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Cow;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
+import org.bukkit.entity.Item;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.SpawnCategory;
+import org.bukkit.help.HelpTopic;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.java.JavaPlugin;
 
@@ -72,6 +80,29 @@ public final class StrangerPlugin extends JavaPlugin {
             getServer().getPluginManager().recalculatePermissionDefaults(null);
             return "none";
         });
+        check("folders", () -> (getDataFolder().getPath() + " " + Bukkit.getPluginsFolder() + " " + Bukkit.getWorldContainer() + " "
+                + Bukkit.getWorlds().getFirst().getWorldFolder().getPath().startsWith("./world".replace('/', File.separatorChar))).replace('\\', '/'));
+        check("help", () -> {
+            Object topic = inside(CRAFT, "help.CustomHelpTopic").getConstructor(String.class, String.class, String.class, String.class)
+                    .newInstance("Deep", "short", "long", "");
+            return inside(CRAFT, "help.SimpleHelpMap").isInstance(Bukkit.getHelpMap()) + " " + ((HelpTopic) topic).getFullText(Bukkit.getConsoleSender())
+                    .replace('\n', '/');
+        });
+        check("commands", () -> {
+            Object official = Bukkit.getServer().getClass().getMethod("getServer").invoke(Bukkit.getServer());
+            Object commands = official.getClass().getMethod("getCommands").invoke(official);
+            boolean newer = Arrays.stream(commands.getClass().getMethods()).noneMatch(method -> method.getName().equals("getDispatcher"));
+            @SuppressWarnings("unchecked")
+            CommandDispatcher<Object> dispatcher = (CommandDispatcher<Object>) (newer
+                    ? commands.getClass().getField("upstreamDispatcher").get(commands)
+                    : commands.getClass().getMethod("getDispatcher").invoke(commands));
+            dispatcher.register(LiteralArgumentBuilder.literal("deep").executes(context -> {
+                check("deep", () -> ((CommandSender) context.getSource().getClass().getMethod("getBukkitSender")
+                        .invoke(context.getSource())).getName());
+                return 1;
+            }));
+            return "taken";
+        });
         check("limits", () -> call(inside(CRAFT, "util.CraftSpawnCategory"), "isValidForLimits", SpawnCategory.class, SpawnCategory.MISC));
         check("ansi", () -> inside("net.kyori.adventure.text.serializer.ansi", "ANSIComponentSerializer").getMethod("ansi").invoke(null) != null);
         check("asm", () -> inside("org.objectweb.asm", "ClassReader") != null && inside("org.objectweb.asm.commons", "Remapper") != null);
@@ -114,6 +145,31 @@ public final class StrangerPlugin extends JavaPlugin {
             Object source = sources.getClass().getMethod("generic").invoke(sources);
             Object done = official.getClass().getMethod("hurtOrSimulate", source.getClass(), float.class).invoke(official, source, 4f);
             return done + " " + cow.getHealth();
+        });
+        check("item", () -> {
+            Item item = (Item) at.getWorld().spawnEntity(at, EntityType.ITEM);
+            String found = item.getItemStack().getType() + " " + item.getPickupDelay();
+            item.remove();
+            return found;
+        });
+        check("features", () -> {
+            Object official = Bukkit.getServer().getClass().getMethod("getServer").invoke(Bukkit.getServer());
+            Object data = official.getClass().getMethod("getWorldData").invoke(official);
+            Class<?> flags = inside("net.minecraft.world.flag", "FeatureFlagSet");
+            return ((Set<?>) call(inside("io.papermc.paper.world.flag", "PaperFeatureFlagProviderImpl"), "fromNms", flags,
+                    data.getClass().getMethod("enabledFeatures").invoke(data))).contains(FeatureFlag.VANILLA);
+        });
+        check("lookup", () -> {
+            Object level = at.getWorld().getClass().getMethod("getHandle").invoke(at.getWorld());
+            Object entities = level.getClass().getMethod("moonrise$getEntityLookup").invoke(level);
+            Object found = entities.getClass().getMethod("get", int.class).invoke(entities, cow.getEntityId());
+            return found.getClass().getSimpleName() + " " + inside(CRAFT, "entity.CraftEntity").getMethod("getUniqueId").invoke(cow).equals(cow.getUniqueId());
+        });
+        check("save", () -> {
+            Object level = at.getWorld().getClass().getMethod("getHandle").invoke(at.getWorld());
+            level.getClass().getMethod("save", inside("net.minecraft.util", "ProgressListener"), boolean.class, boolean.class)
+                    .invoke(level, null, true, false);
+            return "done";
         });
         cow.remove();
         Entity back = Bukkit.getEntityFactory().createEntitySnapshot(saved).createEntity(at);

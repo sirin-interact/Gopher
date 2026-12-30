@@ -106,6 +106,7 @@ type rig struct {
 	slots   world.Slots
 	lastID  entity.ID
 	rand    *rand.Rand
+	mute    bool // clients that join say nothing yet
 }
 
 func newRig(tb testing.TB, workers int, change func(*Options)) *rig {
@@ -199,6 +200,9 @@ func (r *rig) join(l *tick.Level, x, z float64, view int32) *client {
 	e := r.spawn(l, playerType, x, z)
 	c := &client{rig: r, link: &fake.Link{Num: uint32(e.ID)}, body: e, level: l}
 	c.Viewer = r.Publisher.Add(c.link, e, view)
+	if !r.mute {
+		c.Awake()
+	}
 	c.reset()
 	c.Enter(l)
 	r.clients = append(r.clients, c)
@@ -297,15 +301,17 @@ func (c *client) take(m out.Message) {
 	case *out.Center:
 		c.center = &geom.ChunkPos{X: m.X, Z: m.Z}
 	case *out.BatchStart:
-		if c.batch >= 0 {
-			c.Error("a batch inside a batch")
+		if c.batch >= 0 || !c.awake {
+			c.Error("a batch inside a batch, or for a client that cannot answer it yet")
 		}
 		c.batch = 0
 	case *publishtest.Chunk:
-		if c.batch < 0 || c.center == nil || distance(*c.center, m.Pos) > c.view+3 {
+		if c.batch < 0 && c.awake || c.center == nil || distance(*c.center, m.Pos) > c.view+3 {
 			c.Errorf("chunk %v outside of a batch or too far from %v", m.Pos, c.center)
 		}
-		c.batch++
+		if c.batch >= 0 {
+			c.batch++
+		}
 		c.chunks[m.Pos] = map[geom.BlockPos]registry.State{}
 		c.fresh[m.Pos] = c.tick.Number
 		for p, s := range m.Blocks {

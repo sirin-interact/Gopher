@@ -345,6 +345,23 @@ func eachVersion(t *testing.T, f func(*testing.T, *registry.Data)) {
 	}
 }
 
+func TestWardensAreQuiet(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		cow, warden := d.ID("minecraft:entity_type", "minecraft:cow"), d.ID("minecraft:entity_type", "minecraft:warden")
+		if warden == registry.None {
+			warden = d.ID("minecraft:entity_type", "minecraft:zombie")
+			d.Entities[warden].Class = "Warden"
+		}
+		g := newGame(t, d)
+		for kind, noisy := range map[registry.ID]bool{cow: true, warden: false} {
+			e := g.ents.Types.New(g.ents.NewID(), entity.UUID{2}, kind)
+			if g.hands.Beings.Describe(e).Noisy != noisy {
+				t.Errorf("sculk hears a %s: %v", d.Entities[kind].Key, !noisy)
+			}
+		}
+	})
+}
+
 func TestPlayerPlacesDigsAndIsBlownAway(t *testing.T) {
 	eachVersion(t, func(t *testing.T, d *registry.Data) {
 		g := newGame(t, d)
