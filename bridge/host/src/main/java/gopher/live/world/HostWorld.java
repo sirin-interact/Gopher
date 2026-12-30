@@ -515,6 +515,9 @@ public abstract class HostWorld implements World {
     // ---- entities ----
 
     List<Entity> entitiesIn(Box box) {
+        if (!isOpen()) {
+            return new ArrayList<>();
+        }
         Crowd found = Live.core().worldEntities(id(), box);
         found.fresh().forEach(Live.entities()::of);
         return Live.entities().all(found.all());
@@ -531,7 +534,7 @@ public abstract class HostWorld implements World {
 
     @Override
     public int getEntityCount() {
-        return Live.core().worldEntities(id(), null).all().length;
+        return !isOpen() ? 0 : Live.core().worldEntities(id(), null).all().length;
     }
 
     @Override

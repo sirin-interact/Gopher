@@ -225,12 +225,19 @@ public final class Players {
         return known;
     }
 
+    /** Nobody is in a world that has been closed. */
     public int count(HostWorld world) {
+        if (!world.isOpen()) {
+            return 0;
+        }
         Members known = members(world);
         return known == null ? Live.core().worldPlayers(world.id()).length : known.ids.length;
     }
 
     public List<Player> in(HostWorld world) {
+        if (!world.isOpen()) {
+            return new ArrayList<>();
+        }
         Members known = members(world);
         if (known == null) {
             return of(Live.core().worldPlayers(world.id()));
