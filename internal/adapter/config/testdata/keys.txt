@@ -288,6 +288,7 @@ honoured world collisions.only-players-collide true
 honoured world entities.armor-stands.tick false
 honoured world entities.behavior.baby-zombie-movement-modifier 417
 honoured world entities.behavior.disable-player-crits true
+honoured world entities.behavior.ender-dragons-death-always-places-dragon-egg true
 honoured world entities.behavior.experience-merge-max-value 417
 honoured world entities.behavior.only-merge-items-horizontally true
 honoured world entities.behavior.zombie-aggressive-towards-villager false
