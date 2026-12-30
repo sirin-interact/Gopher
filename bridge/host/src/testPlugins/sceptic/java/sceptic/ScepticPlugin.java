@@ -181,6 +181,8 @@ public final class ScepticPlugin extends JavaPlugin implements Listener {
                 expect("The world after the arena", Insides.level(player), home.getWorld());
                 expect("Whether chunks are loaded there", block.getChunk().isLoaded(), false);
                 expect("The world of the cow", cow.getWorld(), arena);
+                expect("The players of the closed world", ((List<?>) Insides.invoke(Insides.handle(arena), "players")).size(), 0);
+                Insides.invoke(Insides.handle(arena), "getChunk", 0, 0);
                 getLogger().info("The arena is closed");
             });
         }, 2);

@@ -118,6 +118,8 @@ public abstract class HostWorld implements World {
     private final List<BlockPopulator> populators = new CopyOnWriteArrayList<>();
     /** Null when no plugin makes the chunks. */
     private volatile Terrain terrain;
+    /** What stands for it on the side of the server internals. It lasts as long as this object. */
+    private volatile Object official;
 
     void describe(WorldInfo info) {
         this.info = info;
@@ -133,6 +135,18 @@ public abstract class HostWorld implements World {
     /** The number of this world in the core. */
     public int id() {
         return info.w();
+    }
+
+    public boolean isOpen() {
+        return Live.worlds().byId(id()) == this;
+    }
+
+    public Object official() {
+        return official;
+    }
+
+    public void official(Object official) {
+        this.official = official;
     }
 
     @Override

@@ -282,7 +282,7 @@ public final class Internals {
 
     public static void worldRemoved(World world) {
         if (areReady()) {
-            hollow().levels().forget(world);
+            LevelChunks.forget(world);
         }
     }
 

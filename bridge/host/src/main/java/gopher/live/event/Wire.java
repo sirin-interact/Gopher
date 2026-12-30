@@ -3,6 +3,7 @@ package gopher.live.event;
 import gopher.gen.BlockSet;
 import gopher.gen.Item;
 import gopher.gen.Loc;
+import gopher.gen.OpException;
 import gopher.gen.Pos;
 import gopher.gen.Vec;
 import gopher.live.Live;
@@ -83,10 +84,16 @@ final class Wire {
 
     static HostWorld world(int id) {
         HostWorld world = Live.worlds().byId(id);
-        if (world == null) {
-            throw new IllegalStateException("the core named an unknown world " + id);
+        if (world != null) {
+            return world;
         }
-        return world;
+        try {
+            Live.core().worldLoaded(id, 0, 0);
+        } catch (OpException e) {
+            Live.requireGone(e);
+            throw new Gone(id);
+        }
+        throw new IllegalStateException("the core named an unknown world " + id);
     }
 
     static Block block(int world, Pos at) {
