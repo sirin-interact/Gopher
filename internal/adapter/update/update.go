@@ -222,7 +222,7 @@ func swap(next, path string) (old string, err error) {
 	if err != nil {
 		return "", err
 	}
-	if err = rename(next, path); err != nil && copied && rename(path, old) == nil { // Windows replaces no program that runs, unless it has a second name
+	if err = patiently(func() error { return rename(next, path) }); err != nil && copied && rename(path, old) == nil { // Windows replaces no program that runs, unless it has a second name
 		if err = rename(next, path); err != nil {
 			err = errors.Join(err, rename(old, path))
 		}
@@ -244,6 +244,17 @@ func removeUnfinished(dir string) {
 		if about, err := os.Stat(name); err == nil && time.Since(about.ModTime()) > time.Hour { // the others may be at work
 			_ = os.Remove(name)
 		}
+	}
+}
+
+// patiently repeats what fails on Windows while a virus scanner looks at a new file.
+func patiently(work func() error) error {
+	for wait := 10 * time.Millisecond; ; wait *= 2 {
+		err := work()
+		if err == nil || runtime.GOOS != "windows" || wait > time.Second {
+			return err
+		}
+		time.Sleep(wait)
 	}
 }
 

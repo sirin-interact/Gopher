@@ -257,6 +257,26 @@ func TestUpdateLeavesAProgram(t *testing.T) {
 	}
 }
 
+// TestUpdateWhileAScannerLooks holds the new program open for a moment, as scanners do.
+func TestUpdateWhileAScannerLooks(t *testing.T) {
+	dir := t.TempDir()
+	path, next := filepath.Join(dir, "gopher.exe"), filepath.Join(dir, "next")
+	if err := errors.Join(os.WriteFile(path, []byte("old"), 0o755), os.WriteFile(next, []byte("new"), 0o755)); err != nil {
+		t.Fatal(err)
+	}
+	scanned, err := os.Open(next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.AfterFunc(200*time.Millisecond, func() { _ = scanned.Close() })
+	if _, err := swap(next, path); err != nil {
+		t.Error(err)
+	}
+	if got, err := os.ReadFile(path); err != nil || string(got) != "new" {
+		t.Errorf("the program is %q, %v", got, err)
+	}
+}
+
 const killedUpdate = "GOPHER_TEST_KILLED_UPDATE"
 
 func TestUpdateThatIsKilled(t *testing.T) {
