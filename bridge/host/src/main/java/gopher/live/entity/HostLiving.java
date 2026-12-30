@@ -379,7 +379,7 @@ public abstract class HostLiving extends HostEntity implements LivingEntity {
         return instance;
     }
 
-    private AttrState attribute(int number) {
+    protected AttrState attribute(int number) {
         Glance seen = glance();
         Optional<AttrState> known = seen == null ? null : seen.attribute(number);
         if (known == null) {

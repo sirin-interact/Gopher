@@ -11,7 +11,7 @@ import (
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0x940c3d4bc6b5c7ec
+const Schema uint64 = 0x705e2eb3d7559ce3
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -492,6 +492,17 @@ func readPlayerNumbers(args *msg.Reader) (v plugapi.PlayerNumbers) {
 	v.Held = args.U8()
 	v.Keys = args.U8()
 	v.Cooldown = args.F32()
+	return v
+}
+
+func writePlayerAttribute(res *msg.Writer, v plugapi.PlayerAttribute) {
+	res.I32(v.ID)
+	writeAttrState(res, v.State)
+}
+
+func readPlayerAttribute(args *msg.Reader) (v plugapi.PlayerAttribute) {
+	v.ID = args.I32()
+	v.State = readAttrState(args)
 	return v
 }
 
@@ -1127,6 +1138,7 @@ var ops = [962]Op{
 	127: {Name: "inv.info", Thread: Sync, Oneway: false, run: opInvInfo},
 	128: {Name: "server.playerNumbers", Thread: Sync, Oneway: false, run: opServerPlayerNumbers},
 	129: {Name: "server.playerPlaces", Thread: Sync, Oneway: false, run: opServerPlayerPlaces},
+	130: {Name: "server.playerAttributes", Thread: Sync, Oneway: false, run: opServerPlayerAttributes},
 	200: {Name: "block.set", Thread: Main, Oneway: false, run: opBlockSet},
 	201: {Name: "block.setMany", Thread: Main, Oneway: false, run: opBlockSetMany},
 	202: {Name: "block.setEntity", Thread: Main, Oneway: false, run: opBlockSetEntity},
@@ -1709,6 +1721,20 @@ func opServerPlayerPlaces(core plugapi.Core, args *msg.Reader, res *msg.Writer) 
 		return err
 	}
 	writeList(res, ret, writeLoc)
+	return nil
+}
+
+func opServerPlayerAttributes(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	ids, attr := readList(args, 4, (*msg.Reader).I32), args.I32()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.ServerPlayerAttributes(ids, attr)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	writeList(res, ret, writePlayerAttribute)
 	return nil
 }
 

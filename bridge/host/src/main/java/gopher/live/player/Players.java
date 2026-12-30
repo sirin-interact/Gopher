@@ -2,8 +2,10 @@ package gopher.live.player;
 
 import gopher.boot.HostContext;
 import gopher.boot.HostSender;
+import gopher.gen.AttrState;
 import gopher.gen.EntityInfo;
 import gopher.gen.Loc;
+import gopher.gen.PlayerAttribute;
 import gopher.gen.PlayerInfo;
 import gopher.gen.PlayerNumbers;
 import gopher.gen.Profile;
@@ -52,6 +54,7 @@ public final class Players {
     private final Collection<Player> view = Collections.unmodifiableCollection(order);
     private final PlayerReads<PlayerNumbers> numbers = new PlayerReads<>(ids -> Live.core().serverPlayerNumbers(ids));
     private final PlayerReads<Loc> places = new PlayerReads<>(ids -> Live.core().serverPlayerPlaces(ids));
+    private final Map<Integer, PlayerReads<PlayerAttribute>> attributes = new HashMap<>();
 
     /** Permission plugins look for the field perm in the class of humans. */
     public static void install(Synthesizer synthesizer) {
@@ -153,11 +156,19 @@ public final class Players {
     private void membersChanged() {
         numbers.changed();
         places.changed();
+        attributes.clear();
     }
 
     PlayerNumbers numbers(HostPlayer player) {
         PlayerNumbers row = numbers.of(player, order);
         return row != null && row.id() == player.getEntityId() ? row : null;
+    }
+
+    AttrState attribute(HostPlayer player, int number) {
+        PlayerReads<PlayerAttribute> reads = attributes.computeIfAbsent(number,
+                key -> new PlayerReads<>(ids -> Live.core().serverPlayerAttributes(ids, key)));
+        PlayerAttribute row = reads.of(player, order);
+        return row != null && row.id() == player.getEntityId() ? row.state() : null;
     }
 
     Loc place(HostPlayer player) {

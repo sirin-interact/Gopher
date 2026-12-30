@@ -793,6 +793,17 @@ public final class MemoryCore implements Link {
         return new Loc(in.i32(), in.f64(), in.f64(), in.f64(), in.f32(), in.f32());
     }
 
+    private static void writeAttribute(Out out, AttrState state) {
+        out.f64(state.base());
+        out.f64(state.value());
+        out.list(state.mods(), (w, mod) -> {
+            w.str(mod.key());
+            w.f64(mod.amount());
+            w.u8(mod.op());
+            w.bool(mod.passing());
+        });
+    }
+
     public static void writeEntity(Out out, EntityInfo info) {
         out.i32(info.id());
         out.uuid(info.uuid());
@@ -1104,6 +1115,16 @@ public final class MemoryCore implements Link {
             case 124 -> writeItems(out, entity(in.i32()).carried);
             case 125 -> out.item(inventory(in.i32()).items[in.i32()]);
             case 126 -> writeItems(out, inventory(in.i32()).items);
+            case 130 -> {
+                int[] ids = in.ints();
+                int attribute = in.i32();
+                out.i32(ids.length);
+                for (int id : ids) {
+                    CoreEntity player = entity(id);
+                    out.i32(id);
+                    writeAttribute(out, player.attributes.computeIfAbsent(attribute, n -> new AttrState(1, 1, List.of())));
+                }
+            }
             case 129 -> {
                 int[] ids = in.ints();
                 out.i32(ids.length);
@@ -1417,16 +1438,7 @@ public final class MemoryCore implements Link {
             }
             case 242 -> out.bytes(entity.effects());
             case 243 -> out.opt(entity.attributes.computeIfAbsent(in.i32(), id -> new AttrState(1, 1, List.of())),
-                    (o, state) -> {
-                        o.f64(state.base());
-                        o.f64(state.value());
-                        o.list(state.mods(), (w, mod) -> {
-                            w.str(mod.key());
-                            w.f64(mod.amount());
-                            w.u8(mod.op());
-                            w.bool(mod.passing());
-                        });
-                    });
+                    MemoryCore::writeAttribute);
             case 244 -> {
                 int attribute = in.i32();
                 AttrState before = entity.attributes.get(attribute);

@@ -209,6 +209,9 @@ struct PlayerNumbers { id player; flags u32; health f32; food i32; mode u8; held
 op 128 server.playerNumbers(ids list<player>) -> list<PlayerNumbers> sync pure T0;
 // In request order, with world -1 for a missing player.
 op 129 server.playerPlaces(ids list<player>) -> list<Loc> sync pure T0;
+// Rows that need an individual read have id -1.
+struct PlayerAttribute { id player; state AttrState; }
+op 130 server.playerAttributes(ids list<player>, attr i32) -> list<PlayerAttribute> sync pure T1;
 struct InvInfo { kind str; size i32; menu i32; title opt<text>; at opt<Loc>; holder entity; }
 
 // ---- T1: 10 or more plugins ---------------------------------------------------------------------------------------

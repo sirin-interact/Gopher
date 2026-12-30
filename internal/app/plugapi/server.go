@@ -65,6 +65,32 @@ func (o ops) ServerPlayerPlaces(ids []int32) ([]Loc, error) {
 	return rows, nil
 }
 
+// ServerPlayerAttributes keeps one row per requested player. Only a
+// single player's read needs to fall back when its modifiers are large.
+func (o ops) ServerPlayerAttributes(ids []int32, attribute int32) ([]PlayerAttribute, error) {
+	if len(ids) > playerReadLimit {
+		return nil, ErrArgument
+	}
+	x, err := o.api.attribute(attribute)
+	if err != nil {
+		return nil, err
+	}
+	// Leave room in one 16 KiB fragment for 128 rows and the reply header.
+	const modifierBytes = 96
+	rows := make([]PlayerAttribute, len(ids))
+	for i, id := range ids {
+		rows[i].ID = -1
+		p, _, err := o.api.player(id)
+		if err != nil || !p.Has(x) {
+			continue
+		}
+		if state, ok := readAttribute(&p.Living, x, modifierBytes); ok {
+			rows[i] = PlayerAttribute{ID: id, State: state}
+		}
+	}
+	return rows, nil
+}
+
 func (o ops) ServerOnline() ([]PlayerInfo, error) {
 	online := o.api.game.Sessions.Players()
 	list := make([]PlayerInfo, len(online))
