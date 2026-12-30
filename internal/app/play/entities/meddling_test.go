@@ -469,3 +469,30 @@ func TestTakenAwayBeforeItDivides(t *testing.T) {
 		}
 	}
 }
+
+// healer takes away whoever loses an effect.
+type healer struct {
+	Quiet
+	b    *lab
+	asks int
+}
+
+func (x *healer) Afflicting(e *entity.Entity, _, now Effect, _ Affliction, _ bool) (bool, bool) {
+	if now.Ticks == 0 {
+		x.asks++
+		x.b.Vanish(e)
+	}
+	return true, true
+}
+
+func TestTakenAwayWhileItsEffectsEnd(t *testing.T) {
+	x := &healer{}
+	b := newMeadow(t, func(e *Env) { e.Listener = x })
+	x.b = b
+	e, _ := b.put("zombie", 0.5, 64, 0.5)
+	for _, name := range []key.Key{"minecraft:speed", "minecraft:luck", "minecraft:strength"} {
+		b.AddEffect(e, Effect{ID: b.data.ID(effectTypes, name), Ticks: 200}, ByUnknown, nil)
+	}
+	b.ClearEffects(e, ByMilk)
+	equal(t, "effects that end, as others hear", x.asks, 1)
+}
