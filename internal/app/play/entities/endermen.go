@@ -56,7 +56,7 @@ func (x *Enderman) rages(t *thought) {
 			o = p.Entity
 		}
 		if o != nil {
-			x.Fury.rages(now, endermanRage+m.dice.below(endermanRageMore), o)
+			x.ragesOn(t, now, endermanRage+m.dice.below(endermanRageMore), o)
 		}
 		return
 	}

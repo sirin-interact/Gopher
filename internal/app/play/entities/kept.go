@@ -173,9 +173,12 @@ func (s *Entities) Rewrite(e *entity.Entity, c *nbt.Compound) error {
 	}
 	if was, ok := e.Logic.(*Mob); ok {
 		now := fresh.Logic.(*Mob)
-		now.mind = was.mind
-		if x, ok := now.Nature.(busy); ok {
+		now.mind, now.clings = was.mind, was.clings
+		switch x := now.Nature.(type) { // what no file has
+		case busy:
 			now.Nature = x.renewed(was.Nature)
+		case interface{ takesOver(*Entities, nature) }:
+			x.takesOver(s, was.Nature)
 		}
 	}
 	if was, now := cargoOf(e), cargoOf(fresh); was != nil && now != nil {

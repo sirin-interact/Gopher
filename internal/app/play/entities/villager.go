@@ -129,6 +129,7 @@ func (s *Entities) readOffer(c *nbt.Compound) (o item.Offer, ok bool) {
 	return o, o.First.Count > 0 && o.Result.Count > 0
 }
 
+// takesOver ends a trade, which nobody can go on with: its window belongs to the old one.
 func (x *Villager) save(s *Entities, c *nbt.Compound) {
 	about := nbt.NewCompound().Put("type", string(s.data.Reg[villagerTypes].Key(x.Type))).Put("profession", string(s.data.Reg[professions].Key(x.Job))).
 		Put("level", x.Trader.Level)

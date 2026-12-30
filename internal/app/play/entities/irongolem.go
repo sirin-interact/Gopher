@@ -87,7 +87,7 @@ func ironGolemActs(prey *[]registry.ID) func(*thought) {
 		x, m := t.m.Nature.(*IronGolem), &t.m.mind
 		x.cracks = ironGolemCracks(t.w.s, t.m)
 		if o := t.prey(); o != nil {
-			x.rages(t.w.s.now(t.w.room.Level, t.e), ironGolemRage+m.dice.below(ironGolemRageMore+1), o)
+			x.ragesOn(t, t.w.s.now(t.w.room.Level, t.e), ironGolemRage+m.dice.below(ironGolemRageMore+1), o)
 		}
 		if m.target != 0 || m.dice.below(ironGolemBumpOdds) != 0 {
 			return
@@ -119,9 +119,9 @@ func ironGolemStrikes(s *Entities, e *entity.Entity, m *Mob, _ *entity.Entity) f
 	return power/2 + float32(s.rand.Int32N(int32(power)))
 }
 
-func ironGolemLifts(s *Entities, _ *entity.Entity, _ *Mob, victim *entity.Entity) {
+func ironGolemLifts(s *Entities, e *entity.Entity, _ *Mob, victim *entity.Entity) {
 	if up := ironGolemLift * (1 - LivingOf(victim).Value(s.known.steadiness)); up > 0 {
-		s.SetVelocity(victim, plus(victim.Body.Vel, geom.Vec3{Y: up}))
+		s.Fling(victim, e, ShovedByHit, up, geom.Vec3{Y: up})
 	}
 }
 
@@ -173,21 +173,33 @@ func ironGolemAvenges(rank int8) goal {
 		if t.m.Nature.(*IronGolem).Built || len(t.w.room.players) == 0 {
 			return false
 		}
-		box, villagers := entity.Grow(t.b.Box(), ironGolemSide, ironGolemUp, ironGolemSide), []*Villager(nil)
-		t.w.room.ents.Around(box, func(o *entity.Entity) bool {
-			if x := villagerIn(o); x != nil && x.Trader.Villager && len(x.rumors) > 0 && !LivingOf(o).Dead() && t.sees(o) {
-				villagers = append(villagers, x)
-			}
-			return true
-		})
+		box, near := entity.Grow(t.b.Box(), ironGolemSide, ironGolemUp, ironGolemSide), []*Player(nil)
 		for _, p := range t.w.room.players {
-			hated, at, reach := func(x *Villager) bool { return x.reputation(p.UUID) <= ironGolemEnemy }, p.Body.Pos, max(ironGolemNotices*t.visible(p), leastSight)
-			if entity.Overlap(box, geom.AABB{Min: at, Max: at}) && between(at, t.b.Pos) <= reach*reach && slices.ContainsFunc(villagers, hated) && t.fair(p.Entity) != nil && t.sees(p.Entity) {
-				t.aim(p.Entity, ironGolemDefends)
-				return true
+			at := p.Body.Pos
+			if !entity.Overlap(box, geom.AABB{Min: at, Max: at}) || t.fair(p.Entity) == nil {
+				continue
+			}
+			if reach := max(ironGolemNotices*t.visible(p), leastSight); between(at, t.b.Pos) <= reach*reach {
+				near = append(near, p)
 			}
 		}
-		return false
+		if len(near) == 0 {
+			return false
+		}
+		foe := -1
+		t.w.room.ents.Around(box, func(o *entity.Entity) bool {
+			if x := villagerIn(o); x != nil && x.Trader.Villager && !LivingOf(o).Dead() {
+				foe = slices.IndexFunc(near, func(p *Player) bool { return x.reputation(p.UUID) <= ironGolemEnemy && t.sees(p.Entity) })
+				if foe >= 0 && !t.sees(o) {
+					foe = -1
+				}
+			}
+			return foe < 0
+		})
+		if foe >= 0 {
+			t.aim(near[foe].Entity, ironGolemDefends)
+		}
+		return foe >= 0
 	}, stay: func(t *thought) bool { return t.prey() != nil }, end: gives}
 }
 

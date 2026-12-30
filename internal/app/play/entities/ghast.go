@@ -59,6 +59,14 @@ func (x *Ghast) save(_ *Entities, c *nbt.Compound) {
 	note(c, "ExplosionPower", x.Power, x.Power == ghastPower)
 }
 
+func (x *Ghast) takesOver(_ *Entities, was nature) {
+	if old, ok := was.(*Ghast); ok {
+		power := x.Power
+		*x = *old
+		x.Power = power
+	}
+}
+
 func (*Ghast) show(*Entities, *entity.Entity) {}
 
 func ghastAppears(_ *worker, d dice, _ geom.BlockPos) bool { return d.below(ghastOdds) == 0 }

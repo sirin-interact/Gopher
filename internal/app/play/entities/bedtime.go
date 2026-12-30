@@ -162,11 +162,7 @@ func (x *Villager) rest(s *Entities, e *entity.Entity) {
 	} else {
 		e.Set(s.known.sleepsAt, nil)
 	}
-	if e.Body.Pose != pose {
-		edit(e, func(b *entity.Body) { b.Pose = pose })
-		e.Set(s.known.pose, pose)
-		s.resize(e, e.Logic.(*Mob))
-	}
+	s.poses(e, e.Logic.(*Mob), pose)
 }
 
 // Rouse gets a villager out of a bed that somebody else wants. It returns false when none lies there.

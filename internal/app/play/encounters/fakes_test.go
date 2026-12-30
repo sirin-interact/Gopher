@@ -335,6 +335,9 @@ func (r *recorder) Launching(e, by *entity.Entity) bool { return r.ask(e, by, "L
 func (r *recorder) Striking(e *entity.Entity, h *entities.Impact) bool {
 	return r.ask(e, h, "Striking")
 }
+func (r *recorder) Shoving(e, by *entity.Entity, why entities.Shove, _ float64, push geom.Vec3) (geom.Vec3, bool) {
+	return push, r.ask(e, by, "Shoving", why)
+}
 func (r *recorder) Targeting(e *entity.Entity, to **entity.Entity, why entities.Aim) bool {
 	return r.ask(e, to, "Targeting", why)
 }

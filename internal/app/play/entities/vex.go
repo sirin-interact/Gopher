@@ -52,6 +52,12 @@ func (x *Vex) save(_ *Entities, c *nbt.Compound) {
 	}
 }
 
+func (x *Vex) takesOver(_ *Entities, was nature) {
+	if old, ok := was.(*Vex); ok {
+		x.charges, x.glows = old.charges, old.glows
+	}
+}
+
 func (x *Vex) show(s *Entities, e *entity.Entity) {
 	x.glows = x.charges
 	if slot := s.Types.Of(e.Type, "Vex", "DATA_FLAGS_ID"); slot != entity.NoSlot {

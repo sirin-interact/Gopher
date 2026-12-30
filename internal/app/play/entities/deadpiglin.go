@@ -84,6 +84,12 @@ func (x *DeadPiglin) save(_ *Entities, c *nbt.Compound) {
 	x.Fury.save(c)
 }
 
+func (x *DeadPiglin) takesOver(_ *Entities, was nature) {
+	if old, ok := was.(*DeadPiglin); ok {
+		x.target, x.calls, x.growls, x.fast, x.blames, x.lance, x.anyone = old.target, old.calls, old.growls, old.fast, old.blames, old.lance, old.anyone
+	}
+}
+
 func (*DeadPiglin) show(*Entities, *entity.Entity) {}
 
 func deadPiglinBorn(s *Entities, e *entity.Entity, m *Mob, b *birth) {
@@ -107,7 +113,7 @@ func livesAsDeadPiglin(t *thought) {
 	o := t.prey()
 	if o != nil && (!x.raging(now) || x.At != o.UUID) {
 		t.plan(deed{do: deadPiglinRagesAt, other: o.ID})
-	} else if o != nil && (t.e.Age+int32(t.e.ID))%deadPiglinRenews == 0 {
+	} else if o != nil && t.found == 0 && (t.e.Age+int32(t.e.ID))%deadPiglinRenews == 0 {
 		x.rages(now, deadPiglinRage+m.dice.below(deadPiglinRageMore), o)
 	}
 	raging := x.raging(now)

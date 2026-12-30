@@ -134,6 +134,9 @@ func (s *Entities) leaves(e *entity.Entity) bool {
 func (s *Entities) followed(e *entity.Entity) *entity.Entity {
 	if e.Removed == entity.ChangedWorld {
 		for _, r := range s.rooms {
+			if r == nil {
+				continue
+			}
 			if o := r.ents.ByUUID(e.UUID); alive(o) {
 				return o
 			}
@@ -222,6 +225,14 @@ func limited(v geom.Vec3) (geom.Vec3, bool) {
 
 // SetVelocity replaces the speed of an entity. The client of a player moves its body, so a player keeps it for one tick.
 func (s *Entities) SetVelocity(e *entity.Entity, v geom.Vec3) { s.setVelocity(e, v, v) }
+
+// Fling adds to the speed of somebody whom another being pushes, if nobody objects.
+func (s *Entities) Fling(e, by *entity.Entity, why Shove, strength float64, push geom.Vec3) {
+	l := s.Level(e)
+	if push, ok := s.env.Listener.Shoving(e, by, why, strength, push); ok && alive(e) && s.Level(e) == l {
+		s.SetVelocity(e, plus(e.Body.Vel, push))
+	}
+}
 
 // setVelocity tells the client of a player another speed than the one that later pushes add to.
 func (s *Entities) setVelocity(e *entity.Entity, v, told geom.Vec3) {

@@ -207,6 +207,7 @@ func (r *room) wardenNearest(e *entity.Entity) (found *entity.Entity) {
 
 func (x *Warden) loadAnger(c *nbt.Compound) {
 	saved, _ := c.Compound("anger")
+	x.Grudges, x.unread = nil, nil
 	for one := range compounds(first(saved.List("suspects"))) {
 		v, _ := one.Get("uuid")
 		who, ok := uuidOf(v)

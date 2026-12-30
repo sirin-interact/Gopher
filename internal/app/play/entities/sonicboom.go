@@ -90,7 +90,5 @@ func (s *Entities) sonicPushes(o, by *entity.Entity, way geom.Vec3) {
 	if n := math.Hypot(way.X, way.Z); n > boxMargin {
 		push.X, push.Z = way.X/n*sonicPush*share, way.Z/n*sonicPush*share
 	}
-	if push, ok := s.env.Listener.Shoving(o, by, ShovedByHit, sonicPush*share, push); ok && alive(o) {
-		s.SetVelocity(o, plus(o.Body.Vel, push))
-	}
+	s.Fling(o, by, ShovedByHit, sonicPush*share, push)
 }

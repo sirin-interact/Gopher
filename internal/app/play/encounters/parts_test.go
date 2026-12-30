@@ -204,6 +204,25 @@ func TestDragonsHurtWhatTheyTouch(t *testing.T) {
 	})
 }
 
+func TestDragonsAskBeforeTheyThrow(t *testing.T) {
+	eachDragonLand(t, func(b *lab) {
+		x, z := dragonAhead(0)
+		wing := at(5*z, 65, -5*x)
+		for _, refuses := range []bool{false, true} {
+			o := b.summon("cow", wing, "{NoAI:1b}")
+			e := b.summon("ender_dragon", at(0, 64, 0), "{NoAI:1b}")
+			b.ears.calls = nil
+			b.ears.refuse = func(call string) bool { return refuses && call == "Shoving cow PUSH" }
+			b.s.touchDragon(b.land, e, dragonLooks)
+			if b.ears.count("Shoving cow PUSH") != 1 || (o.Body.Vel.Y > 0) == refuses {
+				b.t.Errorf("refused %t: the cow flies with %v, asked %v", refuses, o.Body.Vel, b.ears.calls)
+			}
+			b.ents.Erase(o, entities.Erased)
+			b.ents.Erase(e, entities.Erased)
+		}
+	})
+}
+
 // Those whom a dragon touches may die or vanish while others hear of it.
 func TestDragonsTouchWhoVanishes(t *testing.T) {
 	eachDragonLand(t, func(b *lab) {
