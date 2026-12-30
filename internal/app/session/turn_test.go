@@ -145,18 +145,22 @@ func TestSpamOfRequests(t *testing.T) {
 
 func TestDoors(t *testing.T) {
 	r := newRig(t, func(o *Options) { o.Settings.Doors, o.Settings.NoLegacy = []string{"front", "back"}, true })
-	for host, opens := range map[string]bool{"front@play.example:25565": true, "back@x": true, "front": false, "play.example:25565": false, "side@x": false, "@front": false} {
-		if s := r.Status(context.Background(), port.StatusQuery{Host: host}); s.Hidden == opens {
-			t.Errorf("%s: hidden %v", host, s.Hidden)
-		}
-		a := r.attempt("Steve")
-		a.Host = host
-		if v := r.admit(a); v.OK != opens {
-			t.Errorf("%s: may join %v", host, v.OK)
+	for id, opens := range map[string]bool{"front": true, "back": true, "Front": false, "side": false, "": false} {
+		if r.Opens(id) != opens {
+			t.Errorf("%q: %v", id, !opens)
 		}
 	}
-	if !r.Status(context.Background(), port.StatusQuery{Host: "front@x", Legacy: true}).Hidden {
+	old := port.StatusQuery{Legacy: true}
+	if !r.Status(context.Background(), old).Hidden {
 		t.Error("old clients get an answer")
+	}
+	r.Change(func(s *Settings) { s.NoLegacy = false })
+	if !r.Status(context.Background(), old).Hidden || r.Status(context.Background(), port.StatusQuery{}).Hidden {
+		t.Error("old clients, which cannot name an id, get an answer, or others get none")
+	}
+	r.Change(func(s *Settings) { s.Doors = nil })
+	if r.Status(context.Background(), old).Hidden || !r.Opens("") {
+		t.Error("the server is shut although it asks for no id")
 	}
 }
 
@@ -459,13 +463,75 @@ func TestInboxIsLimited(t *testing.T) {
 	}
 }
 
+func TestMovementInboxOwnsEachBatch(t *testing.T) {
+	var p Player
+	put := func(n int) {
+		t.Helper()
+		m := in.Move{Pos: geom.Vec3{X: float64(n)}, HasPos: true}
+		if err := p.PushMove(m); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(batch []in.Message, first, count int) {
+		t.Helper()
+		if len(batch) != count {
+			t.Fatalf("got %d messages, want %d", len(batch), count)
+		}
+		for i, msg := range batch {
+			if move, ok := msg.(*in.Move); ok {
+				msg = *move
+			}
+			if m, ok := msg.(in.Move); !ok || !m.HasPos || m.Pos.X != float64(first+i) {
+				t.Fatalf("move %d: %+v", first+i, msg)
+			}
+		}
+	}
+
+	put(0)
+	if err := p.Push(in.TickEnd{}); err != nil {
+		t.Fatal(err)
+	}
+	put(1)
+	batch := p.inbox.take()
+	for i := range mostAtOnce + 2 {
+		put(i)
+	}
+	check(batch[:1], 0, 1)
+	if _, ok := batch[1].(in.TickEnd); !ok {
+		t.Fatal("the tick boundary moved")
+	}
+	check(batch[2:], 1, 1)
+	batch = p.inbox.take()
+	put(mostAtOnce + 2)
+	check(batch, 0, mostAtOnce)
+	batch = p.inbox.take()
+	for i := range inboxSize {
+		put(i)
+	}
+	check(batch, mostAtOnce, 3)
+	if err := p.PushMove(in.Move{}); !errors.Is(err, errFlood) {
+		t.Fatalf("full: %v", err)
+	}
+	p.inbox.close(errGone)
+	if err := p.PushMove(in.Move{}); !errors.Is(err, errGone) {
+		t.Fatalf("closed: %v", err)
+	}
+	var paused Player
+	paused.inbox.pause()
+	if err := paused.PushMove(in.Move{}); err != nil || len(paused.inbox.take()) != 0 {
+		t.Fatalf("paused: %v", err)
+	}
+}
+
 func TestInboxDoesNotAllocate(t *testing.T) {
 	if raceEnabled {
 		t.Skip("the race detector allocates")
 	}
-	var b inbox
+	var p Player
+	b := &p.inbox
 	m := in.Message(in.TickEnd{})
 	fill := func() {
+		p.PushMove(in.Move{HasRot: true})
 		for range 20 {
 			b.put(m)
 		}
@@ -476,6 +542,74 @@ func TestInboxDoesNotAllocate(t *testing.T) {
 	if n := testing.AllocsPerRun(100, fill); n != 0 {
 		t.Errorf("%v allocations", n)
 	}
+}
+
+func TestLatencyReportsFollowConnectionsAndHost(t *testing.T) {
+	r := newRig(t, nil)
+	a := r.ready("A")
+	r.time.Store(int64(time.Hour))
+	now := time.Hour.Milliseconds()
+	a.push(in.KeepAlive{ID: now - 80})
+	first := map[int32]int32{}
+	r.ReportLatencies(func(id, ms int32) { first[id] = ms })
+	id := int32(a.Body().ID)
+	if first[id] != 80 {
+		t.Fatalf("initial latency %v", first)
+	}
+	b := r.ready("B")
+	other := int32(b.Body().ID)
+	if ms, ok := first[other]; !ok || ms != 0 {
+		t.Fatalf("new player %v", first)
+	}
+	r.time.Store(int64(time.Hour))
+	a.push(in.KeepAlive{ID: now - 40})
+	if first[id] != 70 {
+		t.Fatalf("measurement not visible immediately: %v", first)
+	}
+	r.ReportLatencies(nil)
+	a.push(in.KeepAlive{ID: now - 30})
+	if first[id] != 70 {
+		t.Fatalf("wrote to detached host: %v", first)
+	}
+	next := map[int32]int32{}
+	r.ReportLatencies(func(id, ms int32) { next[id] = ms })
+	if next[id] != 60 || len(next) != 2 {
+		t.Fatalf("after restart: %v", next)
+	}
+	a.Closed(nil)
+	r.steps(2)
+	a.measure(now - 20)
+	if next[id] != -1 || next[other] != 0 {
+		t.Fatalf("after disconnect: %v", next)
+	}
+	r.ReportLatencies(nil)
+}
+
+// Keep-alive responses come from connection goroutines, even during a host restart.
+func TestLatencyReportsStopBeforeDetachReturns(t *testing.T) {
+	r := newRig(t, nil)
+	a := r.ready("A")
+	r.time.Store(int64(time.Hour))
+	when := time.Hour.Milliseconds() - 33
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		for range 1000 {
+			a.measure(when)
+		}
+	}()
+	for range 100 {
+		var detached atomic.Bool
+		r.ReportLatencies(func(id, ms int32) {
+			if detached.Load() {
+				t.Errorf("report after detach: %d %d", id, ms)
+			}
+		})
+		r.ReportLatencies(nil)
+		detached.Store(true)
+	}
+	wg.Wait()
 }
 
 func TestLatencyAndPing(t *testing.T) {

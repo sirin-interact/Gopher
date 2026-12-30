@@ -63,7 +63,8 @@ type Game struct {
 	Items       *item.Catalog
 	Recipes     *recipe.Book
 	Screen      func(*entities.Player) *container.Screen
-	Entered     func(*tick.Level, *entity.Entity) // hears of entities that plugins have put into a level; may be nil
+	Mount       func(p *entities.Player, mount *entity.Entity, title text.Text) bool // opens the window of an animal; may be nil
+	Entered     func(*tick.Level, *entity.Entity)                                    // hears of entities that plugins have put into a level; may be nil
 	Statistic   func(p *entities.Player, kind, name key.Key) int32
 	// SetStatistic reports false for a statistic that the version does not have.
 	SetStatistic func(p *entities.Player, kind, name key.Key, value int32) bool
@@ -270,6 +271,7 @@ type API struct {
 	unborn       []*entity.Entity // made by plugins and in no level yet
 	expected     *peer            // whose client has no world yet
 	arriving     []*entity.Entity // plugins are being asked whether they may appear
+	parted       []*entity.Entity // gone, but events of this tick are about them
 	era          int              // counts the plugin hosts
 	rights       map[string]string
 	chores       chores
@@ -337,7 +339,7 @@ func (a *API) recipesChanged() {
 }
 
 func (a *API) forget() {
-	a.tickets, a.unborn, a.arriving, a.expected, a.byPlugin = map[ticketKey]func(){}, nil, nil, nil, 0
+	a.tickets, a.unborn, a.arriving, a.parted, a.expected, a.byPlugin = map[ticketKey]func(){}, nil, nil, nil, nil, 0
 	a.merchants = map[int32]*container.Trader{}
 	a.readings = map[int64]rereading{}
 	a.era++

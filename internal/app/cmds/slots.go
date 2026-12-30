@@ -45,7 +45,7 @@ func (c *Commands) severalSlots() command.Type {
 	if c.env.Loot == nil || !command.HasType(c.env.Data, "slot_source") {
 		return command.ItemSlots(c.env.Data)
 	}
-	return command.SlotSources(c.env.Data, c.written("slot_source", "command_slot_source", "slot_source", "{[\"'", func(v any, given ...string) (any, error) {
+	return command.SlotSources(c.env.Data, c.written("slot_source", "command_slot_source", "slot_source", func(v any, given ...string) (any, error) {
 		slots, err := c.env.Loot.Slots(v, given...)
 		file, _ := v.(key.Key)
 		return slotSource{slots, file}, err

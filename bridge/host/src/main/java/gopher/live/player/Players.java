@@ -11,6 +11,7 @@ import gopher.live.Live;
 import gopher.live.Registries;
 import gopher.live.entity.BeingTraits;
 import gopher.live.world.Places;
+import gopher.nms.Internals;
 import gopher.synth.ClassSpec;
 import gopher.synth.Synthesizer;
 import java.util.ArrayList;
@@ -125,6 +126,7 @@ public final class Players {
         if (player != null) {
             byUuid.remove(player.getUniqueId(), player);
             byName.remove(player.getName().toLowerCase(Locale.ROOT), player);
+            Internals.left(player);
         }
     }
 

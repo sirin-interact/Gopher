@@ -362,6 +362,39 @@ func TestWardensAreQuiet(t *testing.T) {
 	})
 }
 
+func TestShotsOfMobsSpareBlocks(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		trident := d.ID("minecraft:entity_type", "minecraft:trident")
+		if !d.Tagged("minecraft:entity_type", "minecraft:impact_projectiles", trident) {
+			t.Skip("needs the tags of the game")
+		}
+		g := newGame(t, d)
+		g.rules["minecraft:projectiles_can_break_blocks"] = 1
+		at := geom.BlockPos{X: 0, Y: 1, Z: 2}
+		p := g.join(geom.Vec3{X: 0.5, Y: 1, Z: 0.5})
+		cow := g.ents.Spawn(g.level, d.ID("minecraft:entity_type", "minecraft:cow"), geom.Vec3{X: 4.5, Y: 1, Z: 0.5}, "COMMAND")
+		if cow == nil {
+			t.Fatal("no cow")
+		}
+		for _, name := range []string{"decorated_pot", "chorus_flower", "pointed_dripstone"} {
+			for _, c := range []struct {
+				by     *entity.Entity
+				griefs int32
+				breaks bool
+			}{{cow, 0, false}, {cow, 1, d.Version.Name != "26.3"}, {p.Entity, 0, true}, {nil, 0, true}} {
+				g.rules["minecraft:mob_griefing"] = c.griefs
+				g.put(geom.BlockPos{Y: 0, Z: 2}, "end_stone")
+				g.put(at, name)
+				shot := g.ents.Shoot(g.level, entities.Shot{Kind: trident, By: c.by, At: geom.Vec3{X: 0.5, Y: 3, Z: 2.5}, Way: geom.Vec3{Y: -1}, Force: 2})
+				g.blocks.Strike(g.level, at, geom.Up, block.Middle(at), shot)
+				if gone := g.name(at) == "minecraft:air"; gone != c.breaks {
+					t.Errorf("%s breaks: %t, want %+v", name, gone, c)
+				}
+			}
+		}
+	})
+}
+
 func TestPlayerPlacesDigsAndIsBlownAway(t *testing.T) {
 	eachVersion(t, func(t *testing.T, d *registry.Data) {
 		g := newGame(t, d)

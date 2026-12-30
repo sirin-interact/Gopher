@@ -20,7 +20,12 @@ import (
 )
 
 func (o ops) EntityInfo(id int32) (EntityInfo, error) {
-	e, err := o.api.entity(id)
+	for _, e := range o.api.parted {
+		if int32(e.ID) == id {
+			return o.api.infoOf(e), nil
+		}
+	}
+	e, err := o.api.look(id)
 	if err != nil {
 		return EntityInfo{}, err
 	}
@@ -28,7 +33,7 @@ func (o ops) EntityInfo(id int32) (EntityInfo, error) {
 }
 
 func (o ops) EntityLoc(id int32) (Loc, error) {
-	e, err := o.api.entity(id)
+	e, err := o.api.look(id)
 	if err != nil {
 		return Loc{}, err
 	}

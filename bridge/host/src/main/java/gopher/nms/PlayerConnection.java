@@ -57,7 +57,6 @@ final class PlayerConnection implements PlayerChannel.Wire {
     /** How the packets of the present bundle go on. Plugins may come and go in the middle of one. */
     private boolean asObjects;
     private boolean inBundle;
-    private boolean closedByCore;
     private boolean complained;
     private boolean admitted;
     private List<Object> bundle;
@@ -368,19 +367,22 @@ final class PlayerConnection implements PlayerChannel.Wire {
     }
 
     void closeFromCore() {
-        line.add(() -> {
-            closedByCore = true;
-            channel.close();
-        });
+        line.add(channel::close);
     }
 
     @Override
     public void closed() {
         line.release();
-        if (!closedByCore) {
-            connections.send(Layout.PACKET_CLOSE, id, new byte[0]);
-        }
         connections.forget(this);
+        if (!channel.isRegistered()) {
+            gone();
+        }
+    }
+
+    /** The core tells nobody that the player has left before it knows this. */
+    @Override
+    public void gone() {
+        connections.send(Layout.PACKET_CLOSE, id, new byte[0]);
     }
 
     UUID player() {

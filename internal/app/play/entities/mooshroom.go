@@ -7,6 +7,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
 const (
@@ -78,7 +79,8 @@ func mooshroomBears(s *Entities, child, a, b *entity.Entity) {
 // --- what players do with them ------------------------------------------------------------------------------------------
 
 func mooshroomUses(s *Entities, c *click) (done, swings bool) {
-	if c.st.Count <= 0 || c.m.Baby() {
+	// Babies ate flowers for their first stew until golden dandelions came.
+	if c.st.Count <= 0 || c.m.Baby() && s.data.ID(itemTypes, "minecraft:golden_dandelion") != registry.None {
 		return false, false
 	}
 	meal, ok := mooshroomMeals[s.data.Items[c.st.Item].Key]
@@ -133,8 +135,5 @@ func mooshroomShears(s *Entities, e *entity.Entity, m *Mob, by *Shears) bool {
 }
 
 func mooshroomSound(m *Mob, sound string) (name key.Key, volume, pitch float32) {
-	if sound == "eat" {
-		return "minecraft:entity.mooshroom.eat", 1, 1
-	}
 	return key.Key("minecraft:entity.cow." + sound), m.kind.loud, 1
 }

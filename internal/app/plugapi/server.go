@@ -15,6 +15,13 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
 
+// ReportLatencies links the connection measurements to the current plugin host.
+func (s serverThread) ReportLatencies(send func(id, millis int32)) {
+	if players := s.ops.api.game.Sessions; players != nil {
+		players.ReportLatencies(send)
+	}
+}
+
 func (o ops) ServerOnline() ([]PlayerInfo, error) {
 	online := o.api.game.Sessions.Players()
 	list := make([]PlayerInfo, len(online))

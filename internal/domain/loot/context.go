@@ -70,8 +70,8 @@ type Context struct {
 	active    []*Table // those being rolled, the outermost first
 	effort    int      // so far, in random numbers that take as long to draw
 	rolls     int
-	invalid   bool // a sum did not fit
-	stopped   bool // no more slots
+	wrong     string // why the present number cannot be worked out
+	stopped   bool   // no more slots
 	surcharge int32
 	level     int32 // of the enchantment that asks
 	err       error // of a table inside another one

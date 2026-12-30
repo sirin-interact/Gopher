@@ -88,6 +88,10 @@ const (
 	containerPart
 	recipesPart
 	debugPart
+	damagePart
+	effectsPart
+	hidingPart
+	rarityPart
 	itemParts
 )
 
@@ -98,6 +102,8 @@ var partNames = [itemParts]key.Key{
 	"minecraft:attack_range", "minecraft:piercing_weapon", "minecraft:kinetic_weapon", "minecraft:minimum_attack_charge",
 	"minecraft:instrument", "minecraft:ominous_bottle_amplifier", "minecraft:bundle_contents", "minecraft:cushion/color",
 	"minecraft:lodestone_tracker", "minecraft:container", "minecraft:recipes", "minecraft:debug_stick_state",
+	"minecraft:damage_type", "minecraft:use_effects", "minecraft:mob_visibility",
+	"minecraft:rarity",
 }
 
 // readParts finds the components of the plain items.
@@ -166,6 +172,16 @@ func (s *Entities) part(st item.Stack, p part) any {
 func (s *Entities) compoundPart(st item.Stack, p part) *nbt.Compound {
 	c, _ := s.part(st, p).(*nbt.Compound)
 	return c
+}
+
+// damageOf returns the kind of damage that a hit with a weapon does, which is the usual one unless the weapon has its own.
+func (s *Entities) damageOf(weapon item.Stack, usual key.Key) registry.ID {
+	if name, ok := s.part(weapon, damagePart).(string); ok {
+		if own := s.Damage(canonical(name)).Type; own != registry.None {
+			return own
+		}
+	}
+	return s.Damage(usual).Type
 }
 
 // breakings are the events that show how a worn or held item breaks.

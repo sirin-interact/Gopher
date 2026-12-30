@@ -14,6 +14,7 @@ type Tame struct {
 	Sits  bool        // is told to
 
 	tamed bool      // although nobody owns it, which only plugins can do
+	alone bool      // its owner is not in the level, so that it sits without being told
 	owner entity.ID // of the last look
 	heard int32     // age of its owner at the last hit it has reacted to
 	shown int8      // bits that were set last
@@ -55,7 +56,7 @@ func (x *Tame) save(c *nbt.Compound) {
 
 func (x *Tame) show(s *Entities, e *entity.Entity) {
 	x.shown = 0
-	if x.Sits {
+	if x.Sits || x.alone {
 		x.shown |= sitting
 	}
 	if x.tamed {
@@ -83,8 +84,24 @@ func (s *Entities) petFlags(e *entity.Entity) entity.Slot {
 
 func obeysFlags(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	x := m.Nature.(pet).pet()
-	x.shown, _ = e.Meta[s.petFlags(e)].(int8)
-	x.Sits = x.shown&sitting != 0
+	now, _ := e.Meta[s.petFlags(e)].(int8)
+	if (now^x.shown)&sitting != 0 {
+		x.Sits = now&sitting != 0
+	}
+	x.shown = now
+}
+
+// minds notices whether the owner of a pet is in the level.
+func (x *Tame) minds(t *thought) {
+	if x.alone != (x.owned() && t.master() == nil) {
+		t.plan(deed{do: waitsForOwner})
+	}
+}
+
+func waitsForOwner(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
+	x := m.Nature.(pet).pet()
+	x.alone = !x.alone
+	m.Nature.show(s, e)
 }
 
 // master returns the owner of a being when it is in the same level, or nil.
@@ -100,33 +117,35 @@ func (t *thought) master() *entity.Entity {
 	return nil
 }
 
-// sits keeps a pet where it was told to stay.
+// sits keeps a pet where it was told to stay, or where it has lost its owner.
 func sits(rank int8) goal {
 	told := func(t *thought) bool {
 		x := t.m.Nature.(pet).pet()
-		return x.owned() && x.Sits && t.b.OnGround && t.m.fluids.Water <= 0
+		return x.owned() && (x.Sits || x.alone) && t.b.OnGround && t.m.fluids.Water <= 0
 	}
 	return goal{rank: rank, uses: walks | jumps, begin: told, stay: told, run: halts}
 }
 
-// follows takes a pet to its owner when it is far away, and to far from there it teleports.
-func follows(rank int8, pace, near, far float64) goal {
-	wants := func(t *thought) *entity.Entity {
-		o := t.master()
-		if o == nil || t.m.Nature.(pet).pet().Sits || t.e.Vehicle != 0 {
-			return nil
-		}
-		if p, ok := o.Logic.(*Player); ok && p.Mode == Spectator {
-			return nil
-		}
-		return o
+// leader returns whom a pet follows, or nil.
+func (t *thought) leader() *entity.Entity {
+	o := t.master()
+	if o == nil || t.m.Nature.(pet).pet().Sits || t.e.Vehicle != 0 {
+		return nil
 	}
+	if p, ok := o.Logic.(*Player); ok && p.Mode == Spectator {
+		return nil
+	}
+	return o
+}
+
+// follows takes a pet to its owner when it is far away, and too far from there it teleports.
+func follows(rank int8, pace, near, far float64) goal {
 	return goal{rank: rank, uses: walks | looks, begin: func(t *thought) bool {
-		o := wants(t)
+		o := t.leader()
 		t.m.mind.retry = 0
 		return o != nil && between(o.Body.Pos, t.b.Pos) > far*far
 	}, stay: func(t *thought) bool {
-		o := wants(t)
+		o := t.leader()
 		return o != nil && between(o.Body.Pos, t.b.Pos) > near*near
 	}, run: func(t *thought) {
 		o := t.master()
@@ -135,14 +154,18 @@ func follows(rank int8, pace, near, far float64) goal {
 			t.chase(o, pace, 1)
 			return
 		}
-		if t.m.mind.retry--; t.m.mind.retry > 0 || !o.Body.OnGround {
-			return
-		}
-		t.m.mind.retry = 5
-		if at, ok := t.beside(o); ok {
-			t.plan(deed{do: joins, other: o.ID, at: at})
+		if t.m.mind.retry--; t.m.mind.retry <= 0 && o.Body.OnGround {
+			t.m.mind.retry = 5
+			t.rejoins(o)
 		}
 	}, end: halts}
+}
+
+// rejoins teleports a pet to somebody if there is a place for it.
+func (t *thought) rejoins(o *entity.Entity) {
+	if at, ok := t.beside(o); ok {
+		t.plan(deed{do: joins, other: o.ID, at: at})
+	}
 }
 
 // beside picks a place at the edge of the square around somebody.
@@ -154,11 +177,24 @@ func (t *thought) beside(o *entity.Entity) (geom.Vec3, bool) {
 			continue
 		}
 		p := geom.BlockPos{X: here.X + dx, Y: here.Y + d.spread(1), Z: here.Z + dz}
-		if t.w.paths.Kind(p) == path.Walkable && t.w.space.Free(t.b.Size.At(middle(p)), entity.Stance{}) {
+		if t.w.paths.Kind(p) == path.Walkable && t.landsOn(p) && t.w.space.Free(t.b.Size.At(middle(p)), entity.Stance{}) {
 			return middle(p), true
 		}
 	}
 	return geom.Vec3{}, false
+}
+
+// landsOn reports whether a pet would teleport onto a block that it could walk on.
+func (t *thought) landsOn(p geom.BlockPos) bool {
+	d := t.w.s.data
+	here, _ := t.w.room.Blocks.Get(p)
+	below, _ := t.w.room.Blocks.Get(geom.BlockPos{X: p.X, Y: p.Y - 1, Z: p.Z})
+	switch d.BlockOf(below).Class {
+	case "PointedDripstoneBlock", "SulfurSpikeBlock", "IcicleBlock":
+		return false
+	}
+	id := d.States[below].Block
+	return d.BlockOf(here).Class != "WitherRoseBlock" && !d.Tagged(blocks, "minecraft:trapdoors", id) && (t.free() || !d.Tagged(blocks, "minecraft:leaves", id))
 }
 
 func joins(s *Entities, e *entity.Entity, _ *Mob, d *deed) {
@@ -184,7 +220,7 @@ func guards(rank int8) goal {
 		}
 		x.heard = at
 		victim := t.fair(t.w.room.ents.ByID(by))
-		if victim == nil {
+		if victim == nil || t.w.s.sided(t.w.room, t.e, t.m, victim) {
 			return false
 		}
 		t.aim(victim, why)
@@ -207,6 +243,20 @@ func sparesOwn(t *thought, o *entity.Entity) bool {
 	}
 	y, ok := m.Nature.(pet)
 	return ok && y.pet().Owner == x.Owner
+}
+
+// sided reports whether somebody is on the team of a pet or on that of its owner.
+func (s *Entities) sided(r *room, e *entity.Entity, m *Mob, o *entity.Entity) bool {
+	side := s.team(o)
+	if side == "" || side == s.team(e) {
+		return side != ""
+	}
+	x := m.Nature.(pet).pet()
+	if !x.owned() {
+		return false
+	}
+	by := r.owner(&x.owner, x.Owner)
+	return by != nil && side == s.team(by)
 }
 
 // tame uses up one item. One of so many makes the being belong to the player.

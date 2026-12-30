@@ -28,13 +28,13 @@ type catPose uint8
 const (
 	catStands catPose = iota
 	catPerches
+	catNestles // before it lies down beside its owner
 	catLies
-	catRelaxes // lies with its head up
 )
 
 const (
 	catOdds      = 3 // one of so many fish tames
-	catMeal      = 2 // health
+	catMeal      = 1 // health for each point of nutrition
 	catSeek      = 4 // blocks to what it sits on
 	catSeekPause = 40
 	catTires     = 200 // ticks to get there
@@ -44,23 +44,21 @@ const (
 	catPurrPause = 40
 	catPurreows  = 4   // one of so many calls
 	catPurrSoft  = 0.2 // least volume beside its owner
-	catFullMoon  = 0.9 // from which on there are black ones
 
-	catDyes  key.Key = "minecraft:cat_collar_dyes"
-	catBlack key.Key = "minecraft:all_black"
+	catDyes key.Key = "minecraft:cat_collar_dyes"
 )
 
 func newCat(f *petFinds) *species {
 	return &species{
 		goals: []goal{
-			staysAfloat(0), panics(1, 1.5), petSits(1), catGoesToBed(2), petWhen(stalkLured(3, petStray), petStray),
+			staysAfloat(0), petPanics(1, 1.5), petSits(2), catGoesToBed(2), petWhen(stalkLured(3, petStray), petStray),
 			shunsPlayers(4, stalkAwe, stalkUsual, stalkFast, func(t *thought, _ *Player) bool { return petStray(t) }), heels(4, 1),
 			petFollows(5, 1, 5, 10), catSitsOnBlocks(6), stalkPrey(7), breeds(8, stalkUsual), stroll(9, stalkUsual), watches(10, 10),
 		},
 		hunts: []goal{onlyWhen(petStray, huntsAny(2, 10, &f.catPrey, f.stalkNear))},
 		costs: path.Plain, act: catLives, voice: "cat", loud: 1, calls: 120, worth: 1, diet: "minecraft:cat_food", grazes: true, breeds: true,
 		nature: func() nature { return &Cat{Pet: Pet{Collar: petRed, finds: f}} },
-		hooks:  hooks{spares: sparesOwn, born: catBorn, uses: catUses, bears: catBears, wounded: catWounded, pairs: catPairs, sound: catSound},
+		hooks:  hooks{spares: sparesOwn, uses: catUses, bears: catBears, wounded: catWounded, pairs: catPairs, sound: catSound, even: true},
 	}
 }
 
@@ -72,8 +70,8 @@ func (x *Cat) show(s *Entities, e *entity.Entity) {
 	x.voice = petVoiceOf(e, x.finds.catVoices)
 	x.Pet.show(s, e, x.pose == catPerches)
 	s.mark(e, "Cat", "DATA_COLLAR_COLOR", int32(x.Collar))
-	s.mark(e, "Cat", "IS_LYING", x.pose >= catLies)
-	s.mark(e, "Cat", "RELAX_STATE_ONE", x.pose == catRelaxes)
+	s.mark(e, "Cat", "IS_LYING", x.pose == catLies)
+	s.mark(e, "Cat", "RELAX_STATE_ONE", x.pose == catNestles)
 	x.posed = x.pose
 }
 
@@ -90,18 +88,6 @@ func catSound(m *Mob, sound string) (key.Key, float32, float32) {
 	}
 	name, lilt := x.voice.of(m, sound)
 	return name, 1, lilt
-}
-
-// catBorn makes some cats black that appear at full moon.
-func catBorn(s *Entities, e *entity.Entity, _ *Mob, b *birth) {
-	day := int64(0)
-	if s.env.Sky != nil {
-		day = s.env.Sky.DayTime(b.level)
-	}
-	looks := s.breeds[e.Type]
-	if looks != nil && moon(day) >= catFullMoon && s.data.ID("minecraft:cat_variant", catBlack) != registry.None && s.rand.IntN(len(looks.looks)+1) == 0 {
-		e.Extra.Put("variant", string(catBlack))
-	}
 }
 
 // catPairs reports whether two cats can have kittens: one of them at least has to stand.
@@ -123,9 +109,9 @@ func catBears(s *Entities, child, a, b *entity.Entity) {
 	s.petBears(child, heir, one, two)
 }
 
-func catWounded(s *Entities, e *entity.Entity, m *Mob, h *Hit) {
+// catWounded lets a cat run, but it keeps its order to sit.
+func catWounded(_ *Entities, e *entity.Entity, m *Mob, h *Hit) {
 	petOf(m).suffers(e, m, h)
-	getsUp(s, e, m, h)
 }
 
 // CatOn reports whether a cat sits on a block, which keeps a chest shut.

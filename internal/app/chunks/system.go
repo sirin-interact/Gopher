@@ -24,6 +24,9 @@ type system struct {
 func (s system) Name() string     { return s.name }
 func (s system) Run(t *tick.Tick) { s.run(t) }
 
+// Began says whether there has been a tick, so whether the server has started.
+func (s *Service) Began() bool { return s.now > 0 }
+
 func (s *Service) startTick(t *tick.Tick) {
 	if s.main == nil {
 		return

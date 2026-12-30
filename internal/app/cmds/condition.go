@@ -112,7 +112,7 @@ func (c *Commands) conditions(name string, x *command.Node, unless bool) *comman
 		}
 	}
 	if env.Loot != nil {
-		predicate := c.document("loot_predicate", "command_predicate", "predicate", "{[", func(v any, given ...string) (any, error) {
+		predicate := c.document("loot_predicate", "command_predicate", "predicate", func(v any, given ...string) (any, error) {
 			return env.Loot.Predicate(v, given...)
 		})
 		word.Then(command.Word("predicate").Then(is(command.Arg("predicate", predicate), func(src *Source, line *command.Context) (bool, error) {

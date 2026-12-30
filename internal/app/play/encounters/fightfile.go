@@ -12,12 +12,13 @@ const (
 	fightOwedTag  = "Gopher.Podium" // a dragon has died where its podium was not loaded
 	fightEggTag   = "Gopher.Egg"
 	fightFreshTag = "Gopher.Fresh" // ticks
+	fightSpikeTag = "Gopher.Spikes"
 	respawnOldTag = "IsRespawning" // instead of the stage in the files of older versions, which cannot start with it
 )
 
 // loadFight gets nil when there is no file.
 func (s *Service) loadFight(l *land, c *nbt.Compound) {
-	f := &fight{raw: c, scan: !c.Has("dragon_killed"), bar: bar{flags: fightBar}}
+	f := &fight{raw: c, scan: !c.Has("dragon_killed"), bar: bar{flags: fightBar, value: 1}}
 	l.fight = f
 	if scan, ok := c.Bool("needs_state_scanning"); ok {
 		f.scan = scan
@@ -31,6 +32,10 @@ func (s *Service) loadFight(l *land, c *nbt.Compound) {
 	f.dragon, _ = uuidOf(id)
 	f.portal = fightPlace(c, "exit_portal_location")
 	f.gateways = s.loadGateways(c)
+	v, _ := c.Get(fightSpikeTag)
+	if list, _ := v.([]int32); len(list) == len(endSpikes) && slices.Min(list) >= spikeLow && slices.Max(list) < spikeLow+int32(len(list))*spikeStep {
+		f.spikes = list
+	}
 	if f.killed {
 		f.loadRespawn(c)
 	}
@@ -106,6 +111,9 @@ func (s *Service) saveFight(l *land) *nbt.Compound {
 	}
 	if c.Delete(fightFreshTag); f.fresh > 0 {
 		c.Put(fightFreshTag, f.fresh)
+	}
+	if c.Delete(fightSpikeTag); f.spikes != nil {
+		c.Put(fightSpikeTag, f.spikes)
 	}
 	if c.Has(respawnOldTag) {
 		c.PutBool(respawnOldTag, false)

@@ -63,7 +63,7 @@ func (g *Goods) Pick(b *blocks.Blocks, l *tick.Level, at geom.BlockPos, whole bo
 	if !whole || data == nil || e == nil {
 		return x
 	}
-	keep(types.Container, types.CustomName, types.BannerPatterns, types.PotDecorations, types.Bees, g.Items.ID(componentTypes, "minecraft:profile"))
+	keep(types.Container, types.CustomName, types.BannerPatterns, types.PotDecorations, types.Bees, g.Items.ID(componentTypes, "minecraft:profile"), g.Items.ID(componentTypes, "minecraft:note_block_sound"))
 	if table, ok := data.String("LootTable"); ok {
 		loot := nbt.NewCompound().Put("loot_table", table)
 		if seed, _ := data.Int64("LootTableSeed"); seed != 0 {
@@ -76,12 +76,25 @@ func (g *Goods) Pick(b *blocks.Blocks, l *tick.Level, at geom.BlockPos, whole bo
 			x = with
 		}
 	}
-	for _, name := range [...]string{"id", "x", "y", "z", "keepPacked", "components", "Items", "CustomName", "patterns", "sherds", "bees", "profile", "LootTable", "LootTableSeed"} {
+	for _, name := range [...]string{"id", "x", "y", "z", "keepPacked", "components", "Items", blockName, headName, "note_block_sound", "patterns", "sherds", "bees", "profile", "LootTable", "LootTableSeed"} {
 		data.Delete(name)
 	}
 	if data.Len() > 0 {
 		data.Put("id", string(g.Items.Name("minecraft:block_entity_type", e.Type)))
 		x = g.Items.With(x, g.Items.ID(componentTypes, "minecraft:block_entity_data"), data)
+	}
+	return x
+}
+
+// Entire returns a hive as an item with its bees and its honey.
+func (g *Goods) Entire(b *blocks.Broken) item.Stack {
+	info := &g.table.Data.Blocks[g.table.Block(b.State)]
+	x := g.Items.Clean(item.Stack{Item: g.itemFor(info, b.State), Count: 1})
+	if honey, ok := info.Value(b.State, "honey_level"); ok {
+		x = g.Items.With(x, g.Items.Types.BlockState, nbt.NewCompound().Put("honey_level", honey))
+	}
+	if bees, ok := g.kept(b.Entity, g.Items.Types.Bees); ok {
+		x = g.Items.With(x, g.Items.Types.Bees, bees)
 	}
 	return x
 }

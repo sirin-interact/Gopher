@@ -63,7 +63,7 @@ func TestTeamsBiomesAndCopiesOfEveryVersion(t *testing.T) {
 		says("execute in minecraft:the_nether if block 1 40 1 minecraft:air", "passed")
 		says("execute if block "+place(0, 1, 3)+" minecraft:gold_block", "passed")
 		if r.data.Version.Protocol >= 777 {
-			says("compute default float 2.5 2", "returned value 5")
+			says("compute default float {type:\"constant\",value:2.5} 2", "returned value 2.5 (rounded to 5)")
 		}
 		if r.data.Version.Protocol >= 775 {
 			says("swing Alice offhand", "Made Alice swing an arm")

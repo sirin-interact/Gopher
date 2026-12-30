@@ -173,9 +173,171 @@ func TestPetsDoAsTheyAreTold(t *testing.T) {
 			equal(t, "it sits after the second time", pet.Sits || b.sits(e), false)
 			b.Interact(p, e, Touch{})
 			b.pass(3)
+			at = e.Body.Pos
 			b.Hurt(e, b.Damage("minecraft:cactus"), 1)
-			equal(t, "it sits when it is hurt", pet.Sits || b.sits(e), false)
+			equal(t, kind+": the order after a hit", pet.Sits, kind == "cat")
+			b.until(kind+" runs", 20, func() bool { return between(at, e.Body.Pos) > 1 && !b.sits(e) })
+			b.goes(p, 0.5, 64, 30)
+			if b.pass(200); kind == "cat" {
+				equal(t, "a cat sits again", b.sits(e), true)
+				equal(t, "it is far from its owner", flat(e, p.Entity) > teleportsFrom, true)
+			}
+			b.goes(p, 0.5, 64, 0.5)
 			b.exit(e, entity.Discarded)
+		}
+	})
+}
+
+func TestPetsWaitForTheirOwner(t *testing.T) {
+	petLabs(t, testSky{}, func(t *testing.T, b *lab) {
+		nether := b.addLevel("minecraft:the_nether", 1)
+		p, _ := b.join("Anna", 0.5, 64, 0.5)
+		b.mindless("skeleton")
+		for _, kind := range []string{"wolf", "cat", "parrot"} {
+			e, m := b.put(kind, 1.5, 64, 0.5)
+			pet := m.Nature.(pet).pet()
+			pet.Owner, m.Stays = p.UUID, true
+			m.Nature.show(b.Entities, e)
+			b.pass(5)
+			equal(t, kind+" sits beside its owner", b.sits(e), false)
+			b.Move(p.Entity, Place{Level: nether, Pos: geom.Vec3{X: 0.5, Y: 64, Z: 0.5}})
+			foe, _ := b.put("skeleton", 4.5, 64, 0.5)
+			b.until(kind+" sits alone", 20, func() bool { return b.sits(e) })
+			at := e.Body.Pos
+			b.pass(100)
+			near(t, "way of "+kind, math.Sqrt(between(at, e.Body.Pos)), 0)
+			equal(t, "whom it hunts", TargetOf(e), 0)
+			c := nbt.NewCompound()
+			m.Nature.save(b.Entities, c)
+			told, _ := c.Bool("Sitting")
+			equal(t, kind+" was told to", pet.Sits || told, false)
+			b.exit(foe, entity.Discarded)
+			b.Move(p.Entity, Place{Level: b.level, Pos: geom.Vec3{X: 0.5, Y: 64, Z: 0.5}})
+			b.pass(4)
+			equal(t, kind+" sits when its owner is back", b.sits(e), false)
+			b.exit(e, entity.Discarded)
+		}
+	})
+}
+
+func TestPluginsDoNotTellWaitingPetsToSit(t *testing.T) {
+	petLabs(t, testSky{}, func(t *testing.T, b *lab) {
+		nether := b.addLevel("minecraft:the_nether", 1)
+		p, _ := b.join("Anna", 0.5, 64, 0.5)
+		for _, kind := range []string{"wolf", "cat", "parrot"} {
+			e, m := b.put(kind, 1.5, 64, 0.5)
+			pet := m.Nature.(pet).pet()
+			pet.Owner, m.Stays = p.UUID, true
+			m.Nature.show(b.Entities, e)
+			b.pass(5)
+			b.Move(p.Entity, Place{Level: nether, Pos: geom.Vec3{X: 0.5, Y: 64, Z: 0.5}})
+			b.until(kind+" sits alone", 20, func() bool { return b.sits(e) })
+			e.SetFlag(b.petFlags(e), belonging, true)
+			b.Heed(e)
+			b.pass(5)
+			equal(t, kind+" was told to", pet.Sits, false)
+			equal(t, kind+" still waits", b.sits(e), true)
+			b.Move(p.Entity, Place{Level: b.level, Pos: geom.Vec3{X: 0.5, Y: 64, Z: 0.5}})
+			b.pass(4)
+			equal(t, kind+" sits when its owner is back", b.sits(e), false)
+			b.exit(e, entity.Discarded)
+		}
+	})
+}
+
+// TestPetsArriveOnGoodGround holds what the official servers of 1.21.11 and 26.4.1 do.
+func TestPetsArriveOnGoodGround(t *testing.T) {
+	petHomes(t, testSky{}, func(t *testing.T, b *lab) {
+		p, _ := b.join("Anna", 0.5, 80, 0.5)
+		b.place(-1, 79, -1, 1, 79, 1, "stone")
+		ring := func(side, y int32, name string) {
+			for i := -side; i <= side; i++ {
+				for _, at := range [][2]int32{{i, -side}, {i, side}, {-side, i}, {side, i}} {
+					b.place(at[0], y, at[1], at[0], y, at[1], name)
+				}
+			}
+		}
+		for _, x := range []struct {
+			ground, feet, head, below, beside string
+			good                              bool
+		}{
+			{ground: "stone", good: true}, {ground: "glass", good: true}, {ground: "ice", good: true}, {ground: "stone_slab", good: true}, {ground: "farmland", good: true},
+			{ground: "soul_sand", good: true}, {ground: "slime_block", good: true}, {ground: "snow_block", good: true}, {ground: "chest", good: true}, {ground: "composter", good: true},
+			{ground: "cauldron", good: true}, {ground: "campfire[lit=false]", good: true}, {ground: "red_bed", good: true}, {ground: "dirt_path", good: true}, {ground: "mud", good: true},
+			{ground: "hopper", good: true}, {ground: "lantern", good: true}, {ground: "oak_leaves"}, {ground: "magma_block"}, {ground: "campfire[lit=true]"},
+			{ground: "honey_block"}, {ground: "oak_fence"}, {ground: "cobblestone_wall"}, {ground: "oak_trapdoor"}, {ground: "lava_cauldron"}, {ground: "powder_snow"},
+			{ground: "cobweb"}, {ground: "scaffolding[distance=0,bottom=false]"}, {ground: "pointed_dripstone[vertical_direction=up]", below: "stone"},
+			{ground: "sulfur_spike[vertical_direction=up]", below: "stone"}, {ground: "icicle[vertical_direction=up]", below: "stone"},
+			{ground: "stone", feet: "wither_rose"}, {ground: "stone", feet: "sweet_berry_bush"}, {ground: "stone", feet: "white_carpet"}, {ground: "stone", feet: "fire"},
+			{ground: "stone", feet: "water"}, {ground: "stone", feet: "lava"}, {ground: "stone", feet: "powder_snow"}, {ground: "stone", feet: "snow[layers=4]"},
+			{ground: "stone", feet: "short_grass", good: true}, {ground: "stone", feet: "torch", good: true}, {ground: "stone", feet: "snow[layers=1]", good: true},
+			{ground: "stone", feet: "oak_pressure_plate", good: true}, {ground: "stone", feet: "rail", good: true}, {ground: "stone", feet: "cobweb", good: true},
+			{ground: "stone", head: "stone", good: true}, {ground: "stone", head: "water"},
+			{ground: "stone", beside: "water"}, {ground: "stone", beside: "lava"}, {ground: "stone", beside: "magma_block"},
+		} {
+			if b.data.ID(blocks, key.MC(strings.Split(x.ground, "[")[0])) == registry.None {
+				continue
+			}
+			for side := int32(2); side <= 3; side++ {
+				for y := int32(78); y <= 81; y++ {
+					ring(side, y, "air")
+				}
+			}
+			ring(2, 79, x.ground)
+			for _, l := range []struct {
+				side, y int32
+				name    string
+			}{{2, 80, x.feet}, {2, 81, x.head}, {2, 78, x.below}, {3, 79, x.beside}} {
+				if l.name != "" {
+					ring(l.side, l.y, l.name)
+				}
+			}
+			for _, kind := range []string{"wolf", "cat", "parrot"} {
+				b.goes(p, 0.5, 80, 0.5)
+				e, m := b.put(kind, 0.5, 64, 0.5)
+				m.Nature.(pet).pet().Owner, m.Stays = p.UUID, true
+				good := x.good || kind == "parrot" && x.ground == "oak_leaves"
+				came := false
+				for range 60 {
+					b.pass(1)
+					came = came || e.Body.Pos.Y > 75
+				}
+				if came != good {
+					t.Errorf("a %s arrives beside its owner %v on %+v", kind, came, x)
+				}
+				b.exit(e, entity.Discarded)
+			}
+		}
+	})
+}
+
+func TestFrightenedPetsGoToTheirOwner(t *testing.T) {
+	petLabs(t, testSky{}, func(t *testing.T, b *lab) {
+		p, _ := b.join("Anna", 0.5, 64, 0.5)
+		for _, kind := range []string{"wolf", "cat"} {
+			for _, x := range []struct {
+				far    float64
+				change func(e *entity.Entity, pet *Pet)
+				jumps  bool
+			}{
+				{13, func(*entity.Entity, *Pet) {}, true}, {4, func(*entity.Entity, *Pet) {}, false},
+				{20, func(e *entity.Entity, _ *Pet) { b.Lead(e, b.company(e)) }, false},
+			} {
+				e, _, pet := b.own(p, kind, 0.5, 0.5+x.far)
+				x.change(e, pet)
+				b.Hurt(e, b.Damage("minecraft:cactus"), 1)
+				jumped := false
+				for range 20 {
+					was := e.Body.Pos
+					b.pass(1)
+					jumped = jumped || between(was, e.Body.Pos) > 4
+				}
+				equal(t, fmt.Sprintf("%s jumps from %v blocks", kind, x.far), jumped, x.jumps)
+				b.exit(e, entity.Discarded)
+				for _, o := range b.of("cow") {
+					b.exit(o, entity.Discarded)
+				}
+			}
 		}
 	})
 }
@@ -418,6 +580,15 @@ func TestWolvesAreFed(t *testing.T) {
 		e, m, pet := b.own(p, "wolf", 1.5, 0.5)
 		equal(t, "kinds of food", len(b.data.Tags[itemTypes]["minecraft:wolf_food"]), len(heals))
 		for name, points := range heals {
+			if name != "rabbit_stew" {
+				b.SetHealth(e, 5)
+				b.hold(p, name, 2)
+				b.Interact(p, e, Touch{})
+				equal(t, "health after one of two "+name, m.Health, 5+points)
+			}
+			if b.data.Version.Data <= petLastMeal {
+				points = 2
+			}
 			b.SetHealth(e, 5)
 			b.hold(p, name, 1)
 			equal(t, name, b.Interact(p, e, Touch{}), true)
@@ -544,6 +715,9 @@ func TestWolvesHelpTheirOwner(t *testing.T) {
 	petLabs(t, testSky{}, func(t *testing.T, b *lab) {
 		p, _ := b.join("Anna", 0.5, 64, 0.5)
 		other, _ := b.join("Bert", 1.5, 64, 6.5)
+		belongs := func(to *Player) func(*entity.Entity, *Mob) {
+			return func(_ *entity.Entity, m *Mob) { m.Nature.(pet).pet().Owner = to.UUID }
+		}
 		for _, x := range []struct {
 			victim string
 			change func(e *entity.Entity, m *Mob)
@@ -553,9 +727,10 @@ func TestWolvesHelpTheirOwner(t *testing.T) {
 			{"horse", func(e *entity.Entity, _ *Mob) {
 				e.SetFlag(b.Types.Of(e.Type, "AbstractHorse", "DATA_ID_FLAGS"), 2, true)
 			}, false},
-			{"cat", func(_ *entity.Entity, m *Mob) { petOf(m).Owner = p.UUID }, false}, {"cat", func(_ *entity.Entity, m *Mob) { petOf(m).Owner = other.UUID }, true},
+			{"cat", nil, true}, {"cat", belongs(p), false}, {"cat", belongs(other), true}, {"parrot", belongs(other), true},
+			{"wolf", belongs(p), false}, {"wolf", belongs(other), true},
 		} {
-			if x.victim != "cat" {
+			if slices.Contains([]string{"cow", "creeper", "ghast"}, x.victim) {
 				b.mindless(x.victim)
 			}
 			o, victim := b.put(x.victim, 5.5, 64, 0.5)
@@ -593,6 +768,58 @@ func TestWolvesHelpTheirOwner(t *testing.T) {
 			equal(t, "hunts a player", m.mind.target == other.ID, !off)
 			b.exit(e, entity.Discarded)
 		}
+	})
+}
+
+func TestWolvesSpareTheirTeam(t *testing.T) {
+	petLabs(t, testSky{}, func(t *testing.T, b *lab) {
+		teams := map[entity.ID]string{}
+		b.env.Team = func(e *entity.Entity) string { return teams[e.ID] }
+		p, _ := b.join("Anna", 0.5, 64, 0.5)
+		b.mindless("husk")
+		b.mindless("skeleton")
+		foe, _ := b.put("husk", 5.5, 64, 0.5)
+		for _, x := range []struct {
+			owner, wolf, foe string
+			tame, spares     bool
+		}{
+			{"", "", "", true, false}, {"red", "", "blue", true, false}, {"red", "", "red", true, true}, {"", "red", "red", true, true}, {"red", "", "", true, false},
+			{"", "", "red", false, false}, {"", "red", "red", false, true},
+		} {
+			teams[p.ID], teams[foe.ID] = x.owner, x.foe
+			for _, how := range []string{"hurts the owner", "is hurt by the owner", "hurts the wolf", "hurts another wolf"} {
+				if !x.tame && strings.HasSuffix(how, "the owner") {
+					continue
+				}
+				e, m, pet := b.own(p, "wolf", 1.5, 0.5)
+				o, _, second := b.own(p, "wolf", 2.5, 1.5)
+				if !x.tame {
+					pet.Owner, second.Owner = entity.UUID{}, entity.UUID{}
+				}
+				teams[e.ID] = x.wolf
+				b.pass(1)
+				switch how {
+				case "hurts the owner":
+					b.hurts(p.Entity, foe, 1)
+				case "is hurt by the owner":
+					b.hurts(foe, p.Entity, 1)
+				case "hurts the wolf":
+					b.hurts(e, foe, 1)
+				default:
+					b.hurts(o, foe, 1)
+				}
+				b.pass(4)
+				equal(t, fmt.Sprintf("%+v: %s, hunted", x, how), m.mind.target == foe.ID, !x.spares)
+				b.exit(e, entity.Discarded)
+				b.exit(o, entity.Discarded)
+			}
+		}
+
+		// Prey is prey.
+		bones, _ := b.put("skeleton", 5.5, 64, 0.5)
+		e, m, _ := b.own(p, "wolf", 1.5, 0.5)
+		teams[p.ID], teams[e.ID], teams[bones.ID] = "red", "red", "red"
+		b.until("it hunts a skeleton", 400, func() bool { return m.mind.target == bones.ID })
 	})
 }
 
@@ -845,6 +1072,7 @@ func TestWolfArmor(t *testing.T) {
 		}
 		equal(t, "a dispenser may", m.wears(BodyArmor), true)
 
+		var pitches []float32
 		for i, name := range b.data.Reg[damageTypes].Keys {
 			b.SetHealth(e, wolfHealth)
 			b.rearm(e, m, BodyArmor, b.stack("wolf_armor", 1))
@@ -861,7 +1089,17 @@ func TestWolfArmor(t *testing.T) {
 			equal(t, "wear by "+string(name), points, int32(2))
 			equal(t, "hurt by "+string(name), hurt, false)
 			equal(t, "sound of "+string(name), b.heard("minecraft:item.wolf_armor.damage"), 1)
+			for _, x := range b.audience.near {
+				if x, ok := x.(*out.Sound); ok && x.Name == "minecraft:item.wolf_armor.damage" {
+					pitches = append(pitches, x.Pitch)
+					equal(t, "volume of "+string(name), x.Volume, float32(1))
+				}
+			}
 			equal(t, "cry at "+string(name), b.heard(petOf(m).voice.grown["hurt"]), 0)
+		}
+
+		if low, high := slices.Min(pitches), slices.Max(pitches); low < 0.8 || low > 0.95 || high < 1.05 || high > 1.2 {
+			t.Errorf("the pitch is between %.2f and %.2f", low, high)
 		}
 
 		b.rearm(e, m, BodyArmor, b.stack("wolf_armor", 1))
@@ -892,7 +1130,9 @@ func TestWolfArmor(t *testing.T) {
 		b.Hurt(e, b.Damage("minecraft:cactus"), 30)
 		equal(t, "armor after a hard hit", m.Gear[BodyArmor].Count, int32(0))
 		equal(t, "health after it", m.Health, float32(wolfHealth))
-		equal(t, "sound of the end", b.heard("minecraft:item.wolf_armor.break"), 1)
+		for name, count := range map[key.Key]int{"minecraft:item.wolf_armor.break": 0, "minecraft:item.wolf_armor.damage": 1, "minecraft:item.wolf_armor.crack": 0, petOf(m).voice.grown["hurt"]: 0} {
+			equal(t, "at the end: "+string(name), b.heard(name), count)
+		}
 		equal(t, "seen", b.shown("BODY_BREAK"), 1)
 	})
 }
@@ -1078,13 +1318,23 @@ func TestCatsAreFed(t *testing.T) {
 		b.hold(p, "cod", 5)
 		b.quiet()
 		equal(t, "fish of the owner", b.Interact(p, e, Touch{}), true)
-		equal(t, "health", m.Health, float32(5+catMeal))
+		equal(t, "health", m.Health, float32(5+2))
 		equal(t, "sound", b.heard(pet.voice.grown["eat"]), 1)
 		equal(t, "love of one that is hurt", m.Love, int32(0))
 		b.SetHealth(e, 10)
 		b.Interact(p, e, Touch{})
 		equal(t, "love", m.Love > 0, true)
 		equal(t, "fish left", p.Inventory.Get(p.Held).Count, int32(3))
+		for mode, points := range map[Mode]float32{Survival: map[bool]float32{true: 1, false: 2}[b.data.Version.Data <= petLastMeal], Creative: 2} {
+			b.SetMode(p, mode)
+			b.SetHealth(e, 5)
+			b.hold(p, "salmon", 1)
+			b.Interact(p, e, Touch{})
+			equal(t, "health after the last fish", m.Health, 5+points)
+		}
+		b.SetMode(p, Survival)
+		b.SetHealth(e, 10)
+		b.hold(p, "cod", 3)
 		equal(t, "sits", pet.Sits, false)
 		b.Interact(p, e, Touch{})
 		equal(t, "sits when it wants no more", pet.Sits, true)
@@ -1121,6 +1371,7 @@ func TestLooksOfCats(t *testing.T) {
 		want int
 	}{{0, 11}, {24000, 10}, {8 * 24000, 11}} {
 		petLabs(t, testSky{day: x.day}, func(t *testing.T, b *lab) {
+			b.pass(1)
 			looks, black := map[string]bool{}, 0
 			const tries = 1100
 			for range tries {
@@ -1134,6 +1385,33 @@ func TestLooksOfCats(t *testing.T) {
 			equal(t, "looks", len(looks), x.want)
 			if x.want == 11 && (black < 60 || black > 140) {
 				t.Errorf("%d of %d are black", black, tries)
+			}
+		})
+	}
+}
+
+func TestLooksByTheMoonInDatapacks(t *testing.T) {
+	for _, x := range []struct {
+		limit string
+		days  []int64 // on which there are black cats
+	}{{"1.0", []int64{0}}, {"0.5", []int64{2, 6}}, {`{"min":0.75}`, []int64{0, 1, 7}}, {`{"max":0.25}`, []int64{3, 4, 5}}, {`{"min":0.5,"max":0.5}`, []int64{2, 6}}, {"{}", []int64{0, 1, 2, 3, 4, 5, 6, 7}}, {`"full"`, nil}} {
+		petLabs(t, testSky{}, func(t *testing.T, b *lab) {
+			files := b.data.Files
+			b.data.Files = func(path string) ([]byte, bool) {
+				if path == "data/minecraft/cat_variant/all_black.json" {
+					return []byte(`{"spawn_conditions":[{"priority":1,"condition":{"type":"minecraft:moon_brightness","range":` + x.limit + `}}]}`), true
+				}
+				return files(path)
+			}
+			if err := b.readBreeds(); err != nil {
+				t.Fatal(err)
+			}
+			for day := range int64(8) {
+				look := nbt.NewCompound()
+				b.rooms[b.level.Index].moon = moon(day * 24000)
+				b.pickBreed(b.Types.ID("minecraft:cat"), 0, b.level, geom.BlockPos{Y: 64}, look)
+				name, _ := look.String("variant")
+				equal(t, fmt.Sprintf("%s: black on day %d", x.limit, day), name == string(catBlack), slices.Contains(x.days, day))
 			}
 		})
 	}
@@ -1212,6 +1490,32 @@ func TestStraysGoAway(t *testing.T) {
 	})
 }
 
+// TestStraysAndTheLimitsOfTheOwner has a player above a cat and a zombie, which both go away by the same distances.
+func TestStraysAndTheLimitsOfTheOwner(t *testing.T) {
+	petLabs(t, testSky{}, func(t *testing.T, b *lab) {
+		p, _ := b.join("Anna", 0.5, 64, 0.5)
+		for _, cylinder := range []bool{false, true} {
+			set := Usual()
+			own := Group{Limit: -1, Every: -1, Stay: -1, Gone: 110, StayUp: -1, GoneUp: 40}
+			set.Cylinder, set.Groups = cylinder, map[string]Group{"creature": own, "monster": own}
+			b.rooms[0].settle(b.Entities, set)
+			for up, gone := range map[float64]bool{30: false, 60: true} {
+				b.goes(p, 0.5, 64+up, 0.5)
+				cat, _ := b.put("cat", 0.5, 64, 0.5)
+				zombie, _ := b.put("zombie", 4.5, 64, 0.5)
+				cat.Age = petStrayAge
+				b.pass(2 * watchEvery)
+				equal(t, "a stray cat and a zombie are gone", [2]bool{!alive(cat), !alive(zombie)}, [2]bool{gone, gone})
+				for _, e := range []*entity.Entity{cat, zombie} {
+					if alive(e) {
+						b.exit(e, entity.Discarded)
+					}
+				}
+			}
+		}
+	})
+}
+
 func TestStalkers(t *testing.T) {
 	petLabs(t, testSky{}, func(t *testing.T, b *lab) {
 		b.join("Anna", 0.5, 64, 40)
@@ -1266,7 +1570,8 @@ func TestCatsAndOcelotsAreHarmless(t *testing.T) {
 			b.pass(10)
 			equal(t, "a "+kind+" that was told hunts", m.mind.target, z.ID)
 			if kind == "cat" {
-				b.Interact(p, e, Touch{})
+				b.setPlace(e, p.Body.Pos, geom.Rot{})
+				equal(t, "told to sit", b.Interact(p, e, Touch{}), true)
 				equal(t, "a cat that sits hunts", m.mind.target, 0)
 			}
 			b.exit(e, entity.Discarded)
@@ -1368,7 +1673,7 @@ func TestCatsSitOnBlocks(t *testing.T) {
 				m.Health, m.mind.watching = 10, 1
 				b.pass(6)
 				equal(t, "a cat that is tired of it", b.CatOn(b.level, at), false)
-				b.until("it sits again", 400, func() bool { return b.CatOn(b.level, at) })
+				b.until("it sits again", 4000, func() bool { return b.CatOn(b.level, at) })
 				b.place(3, 64, 0, 3, 64, 0, "air")
 				b.pass(3)
 				equal(t, "a cat without a block", b.CatOn(b.level, at), false)
@@ -1404,9 +1709,16 @@ func TestCatsSleepWithTheirOwner(t *testing.T) {
 					t.Fatal("she cannot sleep")
 				}
 				if x.ticks > DeeplyAfter {
-					b.pass(60)
+					nestles := 0
+					for range 60 {
+						b.pass(1)
+						if b.metaOf(e, "Cat", "RELAX_STATE_ONE") == true {
+							nestles++
+							equal(t, x.what+": it lies at once", b.metaOf(e, "Cat", "IS_LYING"), any(false))
+						}
+					}
 					equal(t, x.what+": it lies", b.metaOf(e, "Cat", "IS_LYING"), any(x.visits))
-					equal(t, x.what+": it has its head up", b.metaOf(e, "Cat", "RELAX_STATE_ONE"), any(x.visits))
+					equal(t, x.what+": ticks before that", nestles, map[bool]int{true: catSettles}[x.visits])
 				} else {
 					b.pass(int(x.ticks))
 				}
@@ -1445,6 +1757,49 @@ func TestCatsSleepWithTheirOwner(t *testing.T) {
 	})
 }
 
+func TestOneCatLiesOnTheBed(t *testing.T) {
+	petHomes(t, testSky{darkness: night}, func(t *testing.T, b *lab) {
+		p, _ := b.join("Anna", 0.5, 64, 0.5)
+		bed := Bed{Head: geom.BlockPos{X: 1, Y: 64, Z: 0}, Foot: geom.BlockPos{X: 1, Y: 64, Z: 1}, Way: geom.North}
+		b.place(1, 64, 0, 1, 64, 0, "red_bed[part=head,facing=north]")
+		b.place(1, 64, 1, 1, 64, 1, "red_bed[part=foot,facing=north]")
+		total := 0
+		for range 10 {
+			for i := range 4 {
+				b.own(p, "cat", -1.5+2*float64(i), 4.5)
+			}
+			if b.GoToBed(p, bed, Sleeps) != Sleeps {
+				t.Fatal("she cannot sleep")
+			}
+			for range 150 {
+				b.pass(1)
+				lie := 0
+				for _, e := range b.of("cat") {
+					if b.metaOf(e, "Cat", "IS_LYING") == true || b.metaOf(e, "Cat", "RELAX_STATE_ONE") == true {
+						lie++
+					}
+				}
+				if lie > 1 {
+					t.Fatalf("%d cats lie on the bed", lie)
+				}
+			}
+			p.slept = DeeplyAfter
+			b.pass(1)
+			b.WakeUp(p)
+			b.pass(2)
+			gifts := len(b.of("item"))
+			if total += gifts; gifts > 1 {
+				t.Errorf("%d gifts", gifts)
+			}
+			for _, e := range slices.Concat(b.of("item"), b.of("cat")) {
+				b.exit(e, entity.Discarded)
+			}
+			b.goes(p, 0.5, 64, 0.5)
+		}
+		equal(t, "there are gifts", total > 2, true)
+	})
+}
+
 func TestCatsInABoatBringSomething(t *testing.T) {
 	petHomes(t, testSky{darkness: night}, func(t *testing.T, b *lab) {
 		p, _ := b.join("Anna", 0.5, 64, 0.5)
@@ -1477,6 +1832,30 @@ func TestCatsInABoatBringSomething(t *testing.T) {
 			b.exit(e, entity.Discarded)
 			b.exit(boat, entity.Discarded)
 		}
+	})
+}
+
+func TestCatsDoNotJumpOntoDangerousGround(t *testing.T) {
+	petHomes(t, testSky{}, func(t *testing.T, b *lab) {
+		_, named := b.data.TagsOf(blocks)[landable]
+		p, _ := b.join("Anna", 0.5, 64, 0.5)
+		for _, ground := range []string{"grass_block", "campfire[lit=false]"} {
+			b.place(-32, 63, -32, 31, 63, 31, ground)
+			moved := false
+			for range 20 {
+				e, m, _ := b.own(p, "cat", 0.5, 0.5)
+				catGives(b.Entities, e, m, nil)
+				moved = moved || between(e.Body.Pos, geom.Vec3{X: 0.5, Y: 64, Z: 0.5}) > 0.1
+				b.exit(e, entity.Discarded)
+			}
+			equal(t, "a cat jumps on "+ground, moved, !named || ground == "grass_block")
+		}
+		b.place(-32, 63, -32, 31, 63, 31, "grass_block")
+		b.place(3, 64, 3, 3, 64, 3, "oak_sign")
+		r := b.rooms[0]
+		spot, ok := b.landing(r, r.space, entity.Size{Width: 0.6, Height: 0.7}, geom.Vec3{X: 3.5, Y: 66, Z: 3.5})
+		equal(t, "there is a place on the sign", ok, true)
+		equal(t, "its height", spot.Y, map[bool]float64{true: 64, false: 65}[named])
 	})
 }
 
@@ -1682,6 +2061,15 @@ func TestWhereOcelotsAppear(t *testing.T) {
 			if want := float64(most) * 2 / 3; n > 0 != (most > 0) || math.Abs(float64(n)-want) > 200 {
 				t.Errorf("%d of %d tries at %v", n, most, at)
 			}
+		}
+		for sea, want := range map[int32]bool{64: true, 65: false} {
+			b.env.Sea = func(*tick.Level) int32 { return sea }
+			found := false
+			for range 100 {
+				d.next()
+				found = found || ocelotSpawns(w, d, geom.BlockPos{Y: 64})
+			}
+			equal(t, fmt.Sprintf("at 64 where the sea is at %d", sea), found, want)
 		}
 		babies, families := 0, 0
 		for range 2000 {
@@ -2149,6 +2537,15 @@ func TestWhereFoxesDoNotJump(t *testing.T) {
 	})
 }
 
+func TestFoxesAppearInBushes(t *testing.T) {
+	petLabs(t, testSky{}, func(t *testing.T, b *lab) {
+		b.blocks.Put(0, 64, 0, "sweet_berry_bush[age=3]")
+		for _, name := range []string{"fox", "wolf", "rabbit", "chicken"} {
+			equal(t, name, b.roomy(b.rooms[0], b.Types.ID(key.MC(name)), geom.BlockPos{Y: 64}), name == "fox")
+		}
+	})
+}
+
 func TestFoxesRest(t *testing.T) {
 	petLabs(t, testSky{darkness: night}, func(t *testing.T, b *lab) {
 		b.join("Anna", 0.5, 64, 40)
@@ -2156,10 +2553,28 @@ func TestFoxesRest(t *testing.T) {
 		k := *m.kind
 		k.goals = []goal{foxRests(11)}
 		m.kind = &k
-		b.until("it sits", 20*foxRestOdds, func() bool { return foxOf(m).shown == foxSits })
-		n := b.until("it gets up", 2*(foxRestLeast+foxRestMore), func() bool { return foxOf(m).shown == 0 })
-		if n < foxRestLeast-3 || n > foxRestLeast+foxRestMore+3 {
-			t.Errorf("it has sat for %d ticks", n)
+		x := foxOf(m)
+		const ticks = 20000
+		sits, turned, last, looks := 0, 0, int32(0), [5]int{}
+		for now := range ticks {
+			b.pass(1)
+			if x.shown == foxSits {
+				sits++
+			}
+			if x.turns > last {
+				looks[x.turns+1]++
+			} else if x.turns < last && (now-turned < 78 || now-turned > 100) {
+				t.Fatalf("it looks at one side for %d ticks", now-turned)
+			}
+			if x.turns != last {
+				last, turned = x.turns, now
+			}
+		}
+		if sits < ticks*65/100 || sits > ticks*80/100 {
+			t.Errorf("it sits for %d of %d ticks", sits, ticks)
+		}
+		for n, count := range looks[2:] {
+			equal(t, fmt.Sprintf("it looks at %d sides now and then", n+2), count > 8, true)
 		}
 	})
 }
@@ -2508,10 +2923,38 @@ func TestPetsDoNotAllocate(t *testing.T) {
 			if m, ok := e.Logic.(*Mob); ok {
 				cat, _ := m.Nature.(*Cat)
 				fox, _ := m.Nature.(*Fox)
-				slept = slept || cat != nil && cat.pose == catRelaxes || fox != nil && fox.bits == foxSleeps
+				slept = slept || cat != nil && cat.pose == catLies || fox != nil && fox.bits == foxSleeps
 			}
 		}
 		equal(t, "one of them sleeps", slept, true)
 		equal(t, "allocations", testing.AllocsPerRun(300, round), 0.0)
+	}
+}
+
+func TestFoxesGoToVillagesByNight(t *testing.T) {
+	for _, x := range []struct {
+		sky   testSky
+		beds  int32
+		start float64
+		comes bool
+	}{{testSky{darkness: night}, 5, 50, true}, {testSky{darkness: night}, 0, 50, false}, {testSky{darkness: night}, 5, 100, false}, {testSky{}, 5, 50, false}} {
+		b, _ := newVisitorLab(t, "26.4.1", &x.sky)
+		b.catsVillage(x.beds)
+		for _, e := range b.of("villager") {
+			e.Logic.(*Mob).Still = true
+		}
+		const foxes, ticks = 12, 6000
+		for i := range foxes {
+			_, m := b.put("fox", x.start, 64, float64(4*i-24)+0.5)
+			m.Stays = true
+		}
+		b.pass(ticks)
+		far := 0.0
+		for _, e := range b.of("fox") {
+			far += (x.start - e.Body.Pos.X) / foxes
+		}
+		if far > 10 != x.comes {
+			t.Errorf("%d beds, darkness %d, from %.0f blocks: they come %.1f blocks closer", x.beds, x.sky.darkness, x.start, far)
+		}
 	}
 }

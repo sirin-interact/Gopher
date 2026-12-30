@@ -74,8 +74,8 @@ func TestReadAndFiles(t *testing.T) {
 				asked = append(asked, name)
 				return nil, nil
 			})
-			if !slices.Equal(asked, want) || l.end != (dimension == theEnd) || (l.fight != nil) != l.end || l.quiet != (dimension == nether) {
-				b.t.Errorf("%s is asked for %v, end: %t, without raids: %t", dimension, asked, l.end, l.quiet)
+			if !slices.Equal(asked, want) || l.end != (dimension == theEnd) || (l.fight != nil) != l.end || b.s.raidsBegin(l, pos(0, 64, 0)) != (dimension != nether) {
+				b.t.Errorf("%s is asked for %v, end: %t", dimension, asked, l.end)
 			}
 		}
 		if len(b.warnings) > 0 {
@@ -95,8 +95,8 @@ func TestReadAndFiles(t *testing.T) {
 			}
 			b.pass(40)
 			for l := range b.lands() {
-				if l.quiet != (broken == raidsFile || l.Dim.Key == nether) || (l.fight != nil) != (l.end && broken == raidsFile) {
-					b.t.Errorf("without %s, %s has raids: %t, a fight: %t", broken, l.Dim.Key, !l.quiet, l.fight != nil)
+				if l.noRaids != (broken == raidsFile) || (l.fight != nil) != (l.end && broken == raidsFile) {
+					b.t.Errorf("without %s, %s has raids: %t, a fight: %t", broken, l.Dim.Key, !l.noRaids, l.fight != nil)
 				}
 				if slices.ContainsFunc(b.s.Files(l.Level), func(f File) bool { return f.Name == broken }) {
 					b.t.Errorf("%s is written over", broken)

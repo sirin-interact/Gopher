@@ -18,6 +18,26 @@ const (
 
 func (m Mode) Valid() bool { return m >= Survival && m <= Spectator }
 
+// FlightFall has the order of TriState in the plugin API.
+type FlightFall uint8
+
+const (
+	FlightFallUnset FlightFall = iota // none, like in the game
+	FlightFallHarmless
+	FlightFallHurts
+)
+
+// ModeCause says why a game mode changes.
+type ModeCause uint8
+
+const (
+	ModeUnexplained ModeCause = iota
+	ModeByCommand
+	ModeByKeys    // with which operators switch their own
+	ModeByDefault // which the owner forces on everybody
+	ModeByDeath   // in a hardcore world
+)
+
 // Abilities are what a player may do beyond the rules of nature.
 type Abilities struct {
 	Invulnerable, Flying, MayFly bool
@@ -56,14 +76,15 @@ const (
 )
 
 // SetMode changes the game mode. It returns false when the player has it already or a plugin refuses.
-func (s *Entities) SetMode(p *Player, m Mode) bool {
-	if !m.Valid() || p.Mode == m || !s.env.Listener.ModeChanging(p, m) {
+func (s *Entities) SetMode(p *Player, m Mode) bool { return s.SetModeFor(p, m, ModeUnexplained) }
+
+// SetModeFor is SetMode for a reason, which listeners find in ModeWhy.
+func (s *Entities) SetModeFor(p *Player, m Mode, why ModeCause) bool {
+	was, ok := s.become(p, m, why)
+	if !ok {
 		return false
 	}
-	p.Previous, p.Mode = p.Mode, m
-	p.Abilities.follow(m)
-	p.reach(s)
-	p.SetFlag(s.known.flags, flagInvisible, m == Spectator)
+	p.Previous = was
 	if m == Spectator {
 		s.Dismount(p.Entity)
 	}
@@ -71,6 +92,32 @@ func (s *Entities) SetMode(p *Player, m Mode) bool {
 	p.send(p.Abilities.Message())
 	s.env.Audience.Everyone(&out.PlayerInfo{Mask: infoMode, Entries: []out.InfoEntry{{ID: p.UUID, Mode: int32(m)}}})
 	return true
+}
+
+// ForceMode gives somebody who is about to join the mode that the owner wants, unless a plugin refuses. Nobody is told, and the mode
+// before stays the one that was saved.
+func (s *Entities) ForceMode(p *Player, m Mode) bool {
+	_, ok := s.become(p, m, ModeByDefault)
+	return ok
+}
+
+// become changes the mode and what follows from it, and returns the one before.
+func (s *Entities) become(p *Player, m Mode, why ModeCause) (was Mode, ok bool) {
+	if !m.Valid() || p.Mode == m || !s.asks(p, m, why) {
+		return p.Mode, false
+	}
+	was, p.Mode = p.Mode, m
+	p.Abilities.follow(m)
+	p.reach(s)
+	p.SetFlag(s.known.flags, flagInvisible, m == Spectator)
+	return was, true
+}
+
+func (s *Entities) asks(p *Player, m Mode, why ModeCause) bool {
+	was := p.ModeWhy
+	p.ModeWhy = why
+	defer func() { p.ModeWhy = was }()
+	return s.env.Listener.ModeChanging(p, m)
 }
 
 // SetFlying takes over what a client says about flying. It returns false when the player may not, and the client is told.

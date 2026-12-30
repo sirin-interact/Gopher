@@ -9,7 +9,10 @@ import (
 )
 
 const (
-	endermanTires = 25 * perSecond // ticks between two moments in which it loses its target in the light of the day
+	endermanRage     = 20 * perSecond
+	endermanRageMore = 19*perSecond + 1 // at random
+	endermanHunts    = 30 * perSecond   // ticks for which it hunts a target at least, also in the light of the day
+	endermanTires    = 23               // it then gives up in one of so many ticks
 
 	endermanShuns key.Key = "minecraft:enderman_does_not_teleport_to"
 )
@@ -23,6 +26,7 @@ func altersEnderman(s *Entities, k *species) {
 	was := k.act
 	k.act = func(t *thought) {
 		planned := len(t.m.deeds)
+		t.m.Nature.(*Enderman).rages(t)
 		endermanForgets(t)
 		was(t)
 		list := t.m.deeds[:planned]
@@ -35,9 +39,45 @@ func altersEnderman(s *Entities, k *species) {
 	}
 }
 
+// endermanKeeps is keeps for one that hunts a player through walls, at any distance and into other levels.
+func endermanKeeps(t *thought) bool {
+	if p := t.w.s.PlayerByID(t.m.mind.target); p != nil {
+		return t.fair(p.Entity) != nil
+	}
+	return keeps(t)
+}
+
+// rages keeps it angry for as long as it has a target, and some time longer.
+func (x *Enderman) rages(t *thought) {
+	m, now := &t.m.mind, t.w.s.now(t.w.room.Level, t.e)
+	if m.target != 0 {
+		o := t.w.room.ents.ByID(m.target)
+		if p := t.w.s.PlayerByID(m.target); p != nil {
+			o = p.Entity
+		}
+		if o != nil {
+			x.ragesOn(t, now, endermanRage+m.dice.below(endermanRageMore), o)
+		}
+		return
+	}
+	if !x.raging(now) {
+		x.calmsDown()
+		return
+	}
+	for _, p := range t.w.s.Players() {
+		if p.UUID == x.At && (p.Abilities.Invulnerable || p.Mode == Spectator || p.Dead() && t.w.s.rule(t.w.room.Level, "minecraft:forgive_dead_players")) {
+			x.calmsDown()
+		}
+	}
+}
+
 // endermanForgets lets it get away from its target in the light of the day.
 func endermanForgets(t *thought) {
-	if t.m.mind.target != 0 && (t.e.Age+int32(t.e.ID))%endermanTires == 0 && t.w.room.sunny && t.w.room.Open(blockAt(t.b.Pos)) {
+	x, m := t.m.Nature.(*Enderman), &t.m.mind
+	if x.hunting++; x.was != m.target {
+		x.was, x.hunting = m.target, 0
+	}
+	if m.target != 0 && x.hunting >= endermanHunts && t.w.room.sunny && t.w.room.Open(blockAt(t.b.Pos)) && m.dice.below(endermanTires) == 0 {
 		gives(t)
 		t.jumpAway(nil)
 	}
@@ -45,17 +85,25 @@ func endermanForgets(t *thought) {
 
 // endermanLikes reports whether nothing at a place keeps an enderman from jumping there.
 func (s *Entities) endermanLikes(r *room, size entity.Size, at geom.Vec3) bool {
+	if s.has("minecraft:cushion") && !r.border.holds(at) { // up to 26.2 they pass the border
+		return false
+	}
+	return !s.shunned(r, size, at, endermanShuns)
+}
+
+// shunned reports whether something at a place or right below it has a tag. No block has one that the version does not know.
+func (s *Entities) shunned(r *room, size entity.Size, at geom.Vec3, tag key.Key) bool {
 	box := size.At(at)
 	box.Min.Y--
 	for p := range cellsIn(box).all() {
-		if state, _ := r.Blocks.Get(p); s.data.Tagged(blocks, endermanShuns, s.data.States[state].Block) {
-			return false
+		if state, _ := r.Blocks.Get(p); s.data.Tagged(blocks, tag, s.data.States[state].Block) {
+			return true
 		}
 	}
-	return true
+	return false
 }
 
-// endermanEscapes lets it jump away from what is no being, once the hit is over, because a listener of the jump may kill it.
+// endermanEscapes lets it try to jump away from what is no being, once the hit is over, because a listener of the jump may kill it.
 func endermanEscapes(_ *Entities, _ *entity.Entity, m *Mob, h *Hit) {
 	if h.By == nil {
 		m.deeds = append(m.deeds, deed{do: endermanFlees})
@@ -64,7 +112,7 @@ func endermanEscapes(_ *Entities, _ *entity.Entity, m *Mob, h *Hit) {
 
 func endermanFlees(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	if !m.Dead() {
-		s.evades(e, m)
+		s.flees(e)
 	}
 }
 
@@ -80,7 +128,7 @@ func endermanInVehicle(_ *Entities, e *entity.Entity, _ *Mob, shot *entity.Entit
 }
 
 func endermanSounds(m *Mob, sound string) (name key.Key, volume, pitch float32) {
-	if sound == "ambient" && (m.Nature.(*Enderman).angry || m.mind.target != 0) {
+	if sound == "ambient" && m.mind.target != 0 {
 		sound = "scream"
 	}
 	return key.Key("minecraft:entity.enderman." + sound), m.kind.loud, 1

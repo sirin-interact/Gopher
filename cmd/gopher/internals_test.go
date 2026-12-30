@@ -59,7 +59,10 @@ var spigotNamed = []string{"AxGraves", "GSit", "ImageFrame", "InteractiveChat"}
 var innerComplaints = []string{"[missing] org.bukkit.OfflinePlayer#incrementStatistic", "ailed to check for update",
 	"[GrimAC] Failed to register Brigadier native completions",  // its library looks for a class that 26.4 has no longer
 	"Unable to read packet ServerboundChunkBatchReceivedPacket", // from somebody who has just left
-	"[com.sk89q.worldedit.world.registry.LegacyMapper] Unknown"}
+	"[com.sk89q.worldedit.world.registry.LegacyMapper] Unknown",
+	"Failed to parse packetevents version",               // when GitHub has had enough questions for an hour
+	"InteractiveChat is disabled and cannot start tasks", // its settings are still on the way from the web when the server stops
+}
 
 // insider is a server with such a plugin and two players, of whom Alice is an operator.
 type insider struct {
@@ -161,7 +164,10 @@ func (e *insider) end() {
 	known := false
 	for line := range strings.Lines(e.output()) {
 		if strings.HasPrefix(line, "[") && !strings.HasSuffix(line, " WARN]: \n") { // the text of an empty one follows
-			known = slices.ContainsFunc(append(innerComplaints, knownComplaints...), func(c string) bool { return strings.Contains(line, c) })
+			known = false
+		}
+		if !strings.HasPrefix(line, "\t") { // the name of an error also stands below a line without text
+			known = known || slices.ContainsFunc(slices.Concat(innerComplaints, knownComplaints), func(c string) bool { return strings.Contains(line, c) })
 		}
 		bad := strings.HasPrefix(line, "\tat ") || strings.Contains(line, " ERROR]: ") || strings.Contains(line, "[missing]")
 		if bad && !known {
@@ -394,6 +400,18 @@ func testSnooping(t *testing.T, version string) {
 		return e.alice.Window() > 0 && len(slots) > 3 && slots[3].Count == 1
 	})
 	e.alice.must("close the window", e.alice.CloseWindow())
+	for stars := range 5 {
+		e.command("snoop treasure Alice")
+		e.alice.until("a treasure", func() bool {
+			slots := e.alice.Slots()
+			return e.alice.Window() > 0 && len(slots) == 27+36 && slots[0].Count == 1
+		})
+		e.alice.must("take the star", e.alice.Click(0, 0, client.Pickup))
+		e.alice.must("keep the star", e.alice.Click(27+9+stars, 0, client.Pickup))
+		e.alice.must("close the window", e.alice.CloseWindow())
+		e.alice.runs("snoop count")
+		e.says(fmt.Sprintf("Alice has %d stars", stars+1))
+	}
 	e.bob.Close()
 	e.says("Remembers")
 	e.command("snoop trip Alice")
@@ -413,6 +431,12 @@ func testSnooping(t *testing.T, version string) {
 		b.Close()
 	}
 	e.says("Nobody is stuck")
+	first, _ := e.enter("Carl")
+	carl, _ := e.enter("Carl") // instead of the first
+	<-first.Done()
+	e.command("kick Carl")
+	<-carl.Done()
+	e.says("Remembers Carl")
 	if complaint := regexp.MustCompile(`(?:WARN|ERROR)\]: \[SnoopPlugin\].*`).FindString(e.output()); complaint != "" {
 		t.Error(complaint)
 	}
@@ -537,7 +561,11 @@ func tryHiddenOres(e *insider) {
 	hole := geom.BlockPos{X: from.X, Y: from.Y + 4, Z: from.Z + 4}
 	e.command("gamemode creative Alice")
 	e.says("Creative Mode")
-	e.alice.must("dig", e.alice.Dig(soon(e.T), hole, geom.West))
+	e.alice.seesBlock(hole, "minecraft:stone")                                              // the plugin takes a while for what she gets
+	if err := e.alice.Dig(soon(e.T), hole, geom.West); !errors.Is(err, client.ErrRefused) { // the plugin holds up changes, but not the answer
+		e.alice.must("dig", err)
+	}
+	e.alice.seesBlock(hole, "minecraft:air")
 	hole.X++
 	carl.seesBlock(hole, ore)
 	carl.Close()

@@ -106,12 +106,13 @@ func (g *Game) seekIsland(l *tick.Level, spot func(float64) geom.BlockPos, far f
 // linkGateway chooses the place in a chunk whose surroundings are loaded, and joins the gateways there and here.
 func (g *Game) linkGateway(l *tick.Level, at, near geom.BlockPos) {
 	stone, _ := g.blocks.Table().Find("minecraft:end_stone")
-	ground, ok := g.islandIn(l, near.Chunk(), stone)
-	if !ok {
+	p := near.Chunk()
+	ground := geom.BlockPos{X: p.X<<4 + 15, Z: p.Z<<4 + 15} // the game always begins in this corner
+	if !g.islandIn(l, p, stone) {
 		ground = geom.BlockPos{X: near.X, Y: islandHeight, Z: near.Z}
 		g.raiseIsland(l, ground, stone)
 	}
-	exit := tallestAround(g.data, l, ground, exitAround, true)
+	exit := tallestAround(g.data, l, ground, exitAround, false)
 	exit.Y = min(exit.Y+exitAbove, l.Dim.MinY+l.Dim.Height()-3)
 	gateway, _ := g.blocks.Table().Find("minecraft:end_gateway")
 	bedrock, _ := g.blocks.Table().Find("minecraft:bedrock")
@@ -142,31 +143,26 @@ func (g *Game) setExit(l *tick.Level, at, exit geom.BlockPos) {
 	g.blocks.SetEntityData(l, at, saved.Put(savedExit, []int32{exit.X, exit.Y, exit.Z}))
 }
 
-// islandIn returns the ground in a chunk that is closest to the middle of the world and has room above it.
-func (g *Game) islandIn(l *tick.Level, p geom.ChunkPos, stone registry.State) (best geom.BlockPos, found bool) {
+// islandIn reports whether a chunk has ground with room above it.
+func (g *Game) islandIn(l *tick.Level, p geom.ChunkPos, stone registry.State) bool {
 	c := l.Blocks.Column(p)
 	if c == nil {
-		return best, false
+		return false
 	}
 	free := func(at geom.BlockPos) bool {
 		s, ok := l.Blocks.Get(at)
 		return ok && g.data.States[s].Flags&registry.Solid == 0
 	}
-	far := func(at geom.BlockPos) float64 {
-		x, y, z := float64(at.X)+0.5, float64(at.Y)+0.5, float64(at.Z)+0.5
-		return x*x + y*y + z*z
-	}
 	for i := range int32(256) {
 		x, z := p.X<<4+i&15, p.Z<<4+i>>4
 		for y := c.Height(world.WorldSurface, x, z) - 1; y >= islandLeast; y-- {
 			at := geom.BlockPos{X: x, Y: y, Z: z}
-			if s, _ := l.Blocks.Get(at); s != stone || found && far(at) >= far(best) || !free(block.Next(at, geom.Up)) || !free(geom.BlockPos{X: x, Y: y + 2, Z: z}) {
-				continue
+			if s, _ := l.Blocks.Get(at); s == stone && free(block.Next(at, geom.Up)) && free(geom.BlockPos{X: x, Y: y + 2, Z: z}) {
+				return true
 			}
-			best, found = at, true
 		}
 	}
-	return best, found
+	return false
 }
 
 // raiseIsland makes a small island that gets narrower towards its bottom.
@@ -185,18 +181,18 @@ func (g *Game) raiseIsland(l *tick.Level, top geom.BlockPos, stone registry.Stat
 	}
 }
 
-// tallestAround returns the highest full block near a place, or the place itself.
-func tallestAround(d *registry.Data, l *tick.Level, at geom.BlockPos, reach int32, bedrock bool) geom.BlockPos {
+// tallestAround returns the highest full block near a place, or the place itself. Nobody lands on bedrock or in the column of the place.
+func tallestAround(d *registry.Data, l *tick.Level, at geom.BlockPos, reach int32, lands bool) geom.BlockPos {
 	best, found := at, false
 	for x := at.X - reach; x <= at.X+reach; x++ {
 		for z := at.Z - reach; z <= at.Z+reach; z++ {
 			c := l.Blocks.Column(geom.BlockPos{X: x, Z: z}.Chunk())
-			if c == nil {
+			if c == nil || lands && x == at.X && z == at.Z {
 				continue
 			}
 			for y := c.Height(world.WorldSurface, x, z) - 1; y >= l.Dim.MinY && (!found || y > best.Y); y-- {
 				s, _ := l.Blocks.Get(geom.BlockPos{X: x, Y: y, Z: z})
-				if d.States[s].Flags&registry.Solid != 0 && (bedrock || d.BlockOf(s).Key != "minecraft:bedrock") {
+				if d.States[s].Flags&registry.FullCollision != 0 && (!lands || d.BlockOf(s).Key != "minecraft:bedrock") {
 					best, found = geom.BlockPos{X: x, Y: y, Z: z}, true
 					break
 				}

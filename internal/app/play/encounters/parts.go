@@ -43,30 +43,37 @@ func dragonAhead(yaw float32) (x, z float64) {
 
 func dragonYaw(way geom.Vec3) float32 { return yawOf(times(way, -1)) }
 
-// dragonParts writes the boxes of all parts into a list, which it makes when there is none.
-func dragonParts(b *entity.Body, to []geom.AABB) []geom.AABB {
+// dragonBends is how far the head and the neck of a dragon stay behind for each degree that it turns in a tick.
+const dragonBends = 0.1 * 180 / math.Pi
+
+// dragonParts writes the boxes of all parts into a list, which it makes when there is none. turns is what it has turned
+// in the last tick.
+func dragonParts(b *entity.Body, turns float32, to []geom.AABB) []geom.AABB {
 	if len(to) != len(dragonLimbs) {
 		to = make([]geom.AABB, len(dragonLimbs))
 	}
-	x, z := dragonAhead(b.Rot.Yaw)
+	x, z := dragonAhead(b.Rot.Yaw - dragonBends*turns)
 	for i, p := range dragonLimbs {
+		if i == dragonBody {
+			x, z = dragonAhead(b.Rot.Yaw)
+		}
 		to[i] = p.size.At(plus(b.Pos, geom.Vec3{X: x*p.ahead - z*p.side, Y: p.up, Z: z*p.ahead + x*p.side}))
 	}
 	return to
 }
 
 // shapeDragon puts the parts of a dragon where it is, and returns them.
-func (s *Service) shapeDragon(e *entity.Entity) []geom.AABB {
+func (s *Service) shapeDragon(l *land, e *entity.Entity) []geom.AABB {
 	mob := e.Logic.(*entities.Mob)
-	mob.Parts = dragonParts(&e.Body, mob.Parts)
+	mob.Parts = dragonParts(&e.Body, l.dragons.mind(e).turns, mob.Parts)
 	return mob.Parts
 }
 
-// dragonMouth returns the middle of its head.
-func dragonMouth(b *entity.Body) geom.Vec3 {
-	x, z := dragonAhead(b.Rot.Yaw)
-	p := dragonLimbs[dragonHead]
-	return plus(b.Pos, geom.Vec3{X: x * p.ahead, Y: p.up + float64(p.size.Height)/2, Z: z * p.ahead})
+// dragonMouth returns where a fireball starts, which is one block in front of its head.
+func (s *Service) dragonMouth(l *land, e *entity.Entity) geom.Vec3 {
+	head := s.shapeDragon(l, e)[dragonHead]
+	x, z := dragonAhead(e.Body.HeadYaw)
+	return geom.Vec3{X: (head.Min.X+head.Max.X)/2 + x, Y: head.Min.Y, Z: (head.Min.Z+head.Max.Z)/2 + z}
 }
 
 // --- what others do to it -----------------------------------------------------------------------------------------------
@@ -88,7 +95,7 @@ func (s *Service) Attack(p *entities.Player, id entity.ID) bool {
 	}
 	e := l.dragons.list[i]
 	part := int(id-e.ID) - 1
-	if gap(s.shapeDragon(e)[part], s.eyes(p.Entity)) >= s.env.Entities().ReachOf(p) {
+	if gap(s.shapeDragon(l, e)[part], s.eyes(p.Entity)) >= s.env.Entities().ReachOf(p) {
 		return true
 	}
 	was := s.aim
@@ -125,7 +132,7 @@ const (
 
 // touchDragon hurts and throws those who get in its way, unless it was hurt just before.
 func (s *Service) touchDragon(l *land, e *entity.Entity, phase int32) {
-	mob, ents, parts := e.Logic.(*entities.Mob), s.env.Entities(), s.shapeDragon(e)
+	mob, ents, parts := e.Logic.(*entities.Mob), s.env.Entities(), s.shapeDragon(l, e)
 	if mob.Pause() > mob.MostPause()/2 {
 		return
 	}
@@ -140,7 +147,7 @@ func (s *Service) touchDragon(l *land, e *entity.Entity, phase int32) {
 		if !s.lives(l, e) {
 			return
 		}
-		if s.here(l, o) && !dragonSits(phase) {
+		if s.here(l, o) && !dragonRests(phase) {
 			ents.Hurt(o, src, dragonWingHit)
 		}
 		if !s.here(l, o) {
@@ -151,8 +158,9 @@ func (s *Service) touchDragon(l *land, e *entity.Entity, phase int32) {
 		if far := length(way); far > 0 {
 			way = times(way, min(dragonGust/far, dragonHurls)/far)
 		}
+		force := length(way)
 		way.Y = dragonLifts
-		ents.SetVelocity(o, plus(o.Body.Vel, way))
+		ents.Fling(o, e, entities.ShovedAside, force, way)
 	}
 	for _, o := range s.dragonVictims(l, front) {
 		if !s.lives(l, e) {
@@ -184,7 +192,7 @@ func (s *Service) crashDragon(l *land, e *entity.Entity) {
 		return
 	}
 	var list []geom.BlockPos
-	for _, b := range s.shapeDragon(e)[dragonHead : dragonBody+1] {
+	for _, b := range s.shapeDragon(l, e)[dragonHead : dragonBody+1] {
 		from, to := block.At(b.Min), block.At(b.Max)
 		for x := from.X; x <= to.X; x++ {
 			for y := from.Y; y <= to.Y; y++ {
@@ -220,9 +228,8 @@ func (s *Service) crashDragon(l *land, e *entity.Entity) {
 	}
 }
 
-// dragonBreaks spares the egg, too, because there is only one.
 func (s *Service) dragonBreaks(st registry.State) bool {
-	if st == s.known.egg || s.table.Any(st, registry.Air) {
+	if s.table.Any(st, registry.Air) {
 		return false
 	}
 	kind := s.table.Block(st)

@@ -84,7 +84,7 @@ func (l *level) feel(e being) (grip geom.Vec3) {
 				case k.is(portal):
 					if !gated {
 						gated = true
-						insidePortal(l, p, s, e)
+						k.inside(l, p, s, e)
 					}
 				case k.is(bubbles):
 					l.buoy(e, p, s)

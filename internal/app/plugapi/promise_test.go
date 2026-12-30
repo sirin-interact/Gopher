@@ -95,7 +95,7 @@ func TestUnloadedEntity(t *testing.T) {
 	})
 	r.heard("the goodbye", func() bool { return len(r.host.gone) > 0 })
 	r.do(func() {
-		if g := r.host.gone; len(g) != 1 || g[0].id != cow || g[0].why != WhyUnloaded || g[0].last.At.X != 33*16+1 {
+		if g := r.host.gone; len(g) != 1 || g[0].id != cow || g[0].why != WhyUnloaded || g[0].last.At.X != 33*16+1 || g[0].health != 10 || g[0].maxHealth != 10 {
 			t.Errorf("the plugins, who know one of the two cows, heard %+v", g)
 		}
 		if i, j := slices.Index(r.host.log, "unload"), slices.Index(r.host.log, "gone unloaded"); i < 0 || j < i {

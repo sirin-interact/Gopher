@@ -179,9 +179,12 @@ func difficultyName(d uint8) text.Text {
 	return command.Translate("options.difficulty." + difficulties[min(int(d), len(difficulties)-1)])
 }
 
+// namesDifficulties is the protocol from which on also a failure shows the name of a difficulty, and no longer its id.
+const namesDifficulties = 776
+
 func (c *Commands) difficulty(src *Source, value uint8) (int, error) {
 	if c.env.Difficulty.Difficulty(src.Level) == value {
-		if c.env.Data.Version.Protocol < changedAdvancements { // the word of the command instead of a name
+		if c.env.Data.Version.Protocol < namesDifficulties {
 			return 0, command.Fail("commands.difficulty.failure", difficulties[value])
 		}
 		return 0, command.Fail("commands.difficulty.failure", difficultyName(value))

@@ -162,7 +162,11 @@ func because(doing string, err error, key string) error {
 	return &Refusal{Message: translate(key), Err: err}
 }
 
-// Accept serves a new connection. After a status request the session is nil without an error. The caller always closes raw.
+// doorman is a door that opens only for some ids.
+type doorman interface{ Opens(id string) bool }
+
+// Accept serves a new connection. After a status request, or when the door stays shut, the session is nil without an error.
+// The caller always closes raw.
 func (s *Server) Accept(ctx context.Context, raw net.Conn, remote netip.AddrPort, door port.Door) (*Session, error) {
 	remote = netip.AddrPortFrom(remote.Addr().Unmap(), remote.Port())
 	session, err := s.accept(ctx, raw, remote, door)
@@ -186,6 +190,10 @@ func (s *Server) accept(ctx context.Context, raw net.Conn, remote netip.AddrPort
 	h, err := s.readIntention(c, greet != nil)
 	if err != nil {
 		return nil, fmt.Errorf("login: handshake: %w", err)
+	}
+	if d, ok := door.(doorman); ok && !d.Opens(h.id()) {
+		c.linger(s.lingerTime)
+		return nil, nil
 	}
 	if h.next == nextStatus {
 		return nil, s.status(ctx, c, h, remote, door)

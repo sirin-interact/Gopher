@@ -156,7 +156,7 @@ func newSulfurTrait(d *registry.Data, f *sulfurFile) (*sulfurTrait, error) {
 }
 
 // sulfurPlain is for blocks that only commands put into a cube.
-var sulfurPlain = &sulfurTrait{ahead: hitPush, up: hitPush / 4, harm: registry.None}
+var sulfurPlain = &sulfurTrait{ahead: 0.33, up: 0.06, harm: registry.None}
 
 func (all *sulfurTraits) of(d *registry.Data, st item.Stack) *sulfurTrait {
 	if st.Count <= 0 {
@@ -171,8 +171,9 @@ func (all *sulfurTraits) of(d *registry.Data, st item.Stack) *sulfurTrait {
 }
 
 const (
-	sulfurForce = 0.1 // share that each point of damage adds to a launch
-	sulfurPunch = 0.5 // share that each level of an enchantment adds
+	sulfurPunch = 0.125 // share that each level of an enchantment adds to a launch
+	sulfurTilts = 0.8   // of the angle to who hits it
+	sulfurTurns = 1.6   // times the angle by which somebody aims past the middle
 
 	sulfurImmune key.Key = "minecraft:sulfur_cube_with_block_immune_to"
 )
@@ -194,44 +195,93 @@ func sulfurWards(s *Entities, e *entity.Entity, m *Mob, h *Hit) bool {
 		return x.Fuse >= 0
 	}
 	// Spears push by themselves, and only those whom they hurt.
-	if at, ok := h.position(); ok && !about.blast && (h.By != nil || !about.noKnockback) {
-		s.sulfurFlies(e, m, h, at)
+	if _, ok := h.position(); ok && !about.blast && (h.By != nil || !about.noKnockback) {
+		s.sulfurFlies(e, m, h)
 		s.aftermath(e, h.Source, weaponOf(&h.Source))
 	}
 	return true
 }
 
-// sulfurFlies launches a cube away from a place, the harder the more a hit would have hurt it.
-func (s *Entities) sulfurFlies(e *entity.Entity, m *Mob, h *Hit, from geom.Vec3) {
-	trait := m.Nature.(*SulfurCube).trait
+// sulfurFlies launches a cube, the farther the more a hit would have hurt it. What nobody does, and what does no harm, only pushes it.
+func (s *Entities) sulfurFlies(e *entity.Entity, m *Mob, h *Hit) {
+	trait, by, why := m.Nature.(*SulfurCube).trait, h.By, ShovedByHit
 	if trait.hit != "" {
 		s.play(e, trait.hit, 1, 1, true)
 	}
-	force := (1 + float64(h.Amount)*sulfurForce + float64(s.punch(weaponOf(&h.Source), e, h.Source, 0))*sulfurPunch) * max(1-m.Value(s.known.steadiness), 0)
+	if by == nil {
+		by, why = h.Direct, ShovedByDamage
+	}
+	if by == nil || h.Amount <= 0 {
+		at, _ := h.position()
+		s.Knock(e, &m.Living, h.By, why, hitPush, at.X-e.Body.Pos.X, at.Z-e.Body.Pos.Z)
+		return
+	}
+	punch := float64(s.punch(weaponOf(&h.Source), e, h.Source, 0))
+	if l := LivingOf(by); l != nil {
+		punch += l.Value(s.known.attackPush)
+	}
+	force := hitPush * math.Sqrt(float64(h.Amount)) * (1 + punch*sulfurPunch) * (1 - m.Value(s.known.steadiness))
 	if force <= 0 {
 		return
 	}
-	x, z := e.Body.Pos.X-from.X, e.Body.Pos.Z-from.Z
-	n := math.Hypot(x, z)
-	if n*n < tiny {
-		x, z, n = 1, 0, 1
+	way := geom.Vec3{X: e.Body.Pos.X - by.Body.Pos.X, Z: e.Body.Pos.Z - by.Body.Pos.Z}
+	turn := sulfurTurns * float64(between180(by.Body.Rot.Yaw-yawTo(way)))
+	if h.Direct != nil {
+		if _, ok := h.Direct.Logic.(*Projectile); ok {
+			way = geom.Vec3{X: h.Direct.Body.Vel.X, Z: h.Direct.Body.Vel.Z}
+		}
 	}
-	why := ShovedByDamage
-	if h.By != nil {
-		why = ShovedByHit
+	ahead, up := trait.launch(&e.Body, &by.Body, float64(s.eye(by)))
+	push := geom.Vec3{Y: up * force}
+	if way != (geom.Vec3{}) {
+		sin, cos := math.Sincos((float64(yawTo(way)) - turn) * math.Pi / 180)
+		push.X, push.Z = -sin*ahead*force, cos*ahead*force
 	}
-	was := e.Body.Vel
-	push := geom.Vec3{X: x/n*trait.ahead*force - was.X/2, Y: trait.up*force - min(was.Y, 0), Z: z/n*trait.ahead*force - was.Z/2}
 	if push, ok := s.env.Listener.Shoving(e, h.By, why, trait.ahead*force, push); ok && alive(e) {
-		s.SetVelocity(e, plus(was, push))
+		s.SetVelocity(e, plus(e.Body.Vel, push))
 	}
 }
 
-func (s *Entities) sulfurLights(e *entity.Entity, x *SulfurCube, fuse int32) {
+// launch returns how far ahead and up a hit sends a cube: up when somebody aims at its foot, ahead at its top, all of it
+// tilted when they are not at the same height.
+func (x *sulfurTrait) launch(b, by *entity.Body, eye float64) (ahead, up float64) {
+	far, height := math.Hypot(b.Pos.X-by.Pos.X, b.Pos.Z-by.Pos.Z), b.Pos.Y-by.Pos.Y
+	low, high, share := math.Atan2(height-eye, far), math.Atan2(height-eye+float64(b.Size.Height), far), 0.0
+	if low, high = math.Sin(low), math.Sin(high); high > low {
+		share = min(max((direction(by.Rot).Y-low)/(high-low), 0), 1)
+	}
+	ahead, up = x.ahead*(1+2*share), x.up*(3-2*share)
+	sin, cos := math.Sincos(sulfurTilts * math.Atan2(height, far))
+	ahead, up = (ahead*cos-up*sin)/2, (ahead*sin+up*cos)*1.5
+	less := 1.0
+	if n := math.Abs(ahead); n > x.ahead {
+		less = x.ahead / n
+	}
+	if n := math.Abs(up); n > 3*x.up {
+		less = min(less, 3*x.up/n)
+	}
+	return ahead * less, up * less
+}
+
+// sulfurLights lights a cube with a block that explodes. It returns false where nothing may.
+func (s *Entities) sulfurLights(e *entity.Entity, x *SulfurCube, fuse int32) bool {
+	if !s.rule(s.Level(e), "minecraft:tnt_explodes") {
+		return false
+	}
 	x.Fuse, x.most = fuse, fuse
 	x.show(s, e)
 	s.emit(e, "TNT_PRIME")
-	s.play(e, "minecraft:entity.tnt.primed", 1, 1, true)
+	s.play(e, "minecraft:entity.tnt.primed", sulfurLoud*sulfurLarge, s.voice(), true)
+	return true
+}
+
+// sulfurFeels lights a cube whose middle is where redstone would light TNT.
+func sulfurFeels(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
+	x, at := m.Nature.(*SulfurCube), e.Body.Pos
+	at.Y += float64(e.Body.Size.Height) / 2
+	if x.trait != nil && x.Fuse < 0 && s.feeling != nil && s.feeling.Powered(s.Level(e), blockAt(at)) {
+		s.sulfurLights(e, x, x.trait.fuse)
+	}
 }
 
 func sulfurExplodes(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
@@ -281,7 +331,7 @@ func sulfurRolls(t *thought, g gait) bool {
 		return false
 	}
 	if m.ground.Y && b.Vel.Y > 0 {
-		t.plan(deed{do: sulfurSounds, name: "minecraft:entity.sulfur_cube.bounce"})
+		t.plan(deed{do: sulfurCries, name: "bounce"})
 	}
 	b.Vel.Y -= gravity
 	b.Vel = overlay(b.Vel, aside, drag, aside)
@@ -304,6 +354,8 @@ func (t *thought) sulfurActs(x *SulfurCube) {
 			t.plan(deed{do: sulfurExplodes})
 			return
 		}
+	} else if trait.fuse > 0 {
+		t.plan(deed{do: sulfurFeels})
 	}
 	if x.quiet > 0 {
 		x.quiet--

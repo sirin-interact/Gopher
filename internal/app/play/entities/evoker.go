@@ -13,7 +13,6 @@ import (
 )
 
 const (
-	evokerMemory  = 150 // half ticks without seeing a target
 	evokerScope   = 16.0
 	evokerVexes   = 3
 	evokerCrowd   = 8 // vexes around that are enough
@@ -79,17 +78,11 @@ var (
 	evokerSpells = [evokerCodes]*evokerSpell{1: &evokerSummons, 2: &evokerFangs, 3: &evokerDyes, 4: &illusionerMirrors, 5: &illusionerBlinds}
 )
 
-func evokerSpecies() *species {
-	hunts := []goal{
-		strikesBack(1, true), huntsPlayers(2, raiderSeeks), onlyWhen(raiderSeeks, hunts(3, "AbstractVillager", nil)), onlyWhen(raiderSeeks, hunts(3, "IronGolem", nil)),
-	}
-	for i := range hunts {
-		hunts[i].stay = evokerKeeps
-	}
-	k := illagerSpecies("evoker", 3, hunts, []goal{
-		staysAfloat(0), evokerCasts(1), shuns(2, "Creaking", 8, 1, 1.2), shunsPlayers(2, 10, 0.6, 1, nil), evokerBegins(4, &evokerSummons), evokerBegins(5, &evokerFangs), evokerBegins(6, &evokerDyes),
+func evokerSpecies(x *illagerKit) *species {
+	k := illagerSpecies("evoker", 3, evokerHunts(), []goal{
+		staysAfloat(0), evokerCasts(1), x.fetchesBanner(1, bannerWalk), shuns(2, "Creaking", 8, 1, 1.2), shunsPlayers(2, 10, 0.6, 1, nil), evokerBegins(4, &evokerSummons), evokerBegins(5, &evokerFangs), evokerBegins(6, &evokerDyes),
 	})
-	k.act, k.worth = evokerActs, 10
+	k.act, k.worth = x.takesBanners(evokerActs), 10
 	k.nature = func() nature { return &Caster{} }
 	k.born = func(s *Entities, e *entity.Entity, _ *Mob, b *birth) {
 		raiderBorn(s, e, b, Hatched, Dispensed, FromCage, FromTrial, Summoned)
@@ -97,16 +90,11 @@ func evokerSpecies() *species {
 	return k
 }
 
-// evokerKeeps is keeps for those that do not forget a target soon.
-func evokerKeeps(t *thought) bool {
-	m, o, reach := &t.m.mind, t.prey(), t.sight()
-	if o == nil || between(o.Body.Pos, t.b.Pos) > reach*reach {
-		return false
-	}
-	if m.lost++; t.sees(o) {
-		m.lost = 0
-	}
-	return m.lost <= evokerMemory
+// evokerHunts is raiderHunts for evokers and illusioners, who never forget a villager or a golem behind a wall.
+func evokerHunts() []goal {
+	hunts := raiderHunts(2)
+	hunts[0].stay, hunts[1].stay, hunts[2], hunts[3] = keepsLong, keepsLong, remembers(hunts[2]), remembers(hunts[3])
+	return hunts
 }
 
 // --- casting ------------------------------------------------------------------------------------------------------------
@@ -130,7 +118,6 @@ func evokerBegins(rank int8, p *evokerSpell) goal {
 func evokerCasts(rank int8) goal {
 	busy := func(t *thought) bool { return t.caster().Ticks > 0 }
 	return goal{rank: rank, uses: walks | looks, begin: busy, stay: busy, run: func(t *thought) {
-		t.halt()
 		o := t.prey()
 		if o == nil {
 			o = t.w.room.ents.ByID(t.caster().about)
@@ -238,6 +225,9 @@ func evokerCallsVexes(s *Entities, e *entity.Entity, _ *Caster, _ *entity.Entity
 		}
 		s.finish(vex, r.Level, Conjured)
 		if s.appear(vex, r.Level, Conjured) {
+			if s.env.Join != nil {
+				s.env.Join(vex, e)
+			}
 			s.noise(vex, noise.Place)
 		}
 	}

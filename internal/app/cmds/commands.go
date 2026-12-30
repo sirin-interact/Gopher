@@ -74,6 +74,8 @@ type Env struct {
 	Interests   Interests
 	Check       func(out.Message) error // whether a message can be sent; may be nil
 	Packs       Packs                   // nil when the datapacks stay as they are
+	// ForceMode gives the new default mode to all who are online, if the owner wants that, and returns how many have changed. It may be nil.
+	ForceMode func(uint8) int
 	// Reach waits until the chunk around a place is there.
 	Reach func(*tick.Level, geom.Vec3) error
 	// Fetch loads chunks that stay until release is called. done comes on the tick goroutine, maybe much later but never at once.

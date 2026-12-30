@@ -92,6 +92,10 @@ func (s *Service) enter(p *Player, saved *nbt.Compound, opening uint64) error {
 	if p.bring != nil {
 		p.bring(&a.At)
 	}
+	p.level, p.body.Body.Pos, p.body.Body.Rot = a.At.Level, a.At.Pos, a.At.Rot // plugins may ask from now on
+	if a.Force != nil {
+		a.Mode = a.Force(p)
+	}
 	s.events.Settling(p, &a.At)
 	p.body, p.level, p.mode, p.previous = a.Body, a.At.Level, a.Mode, a.Previous
 	p.refresh()
@@ -105,6 +109,7 @@ func (s *Service) enter(p *Player, saved *nbt.Compound, opening uint64) error {
 	}
 	s.players = append(s.players, p)
 	s.byBody[p.body.ID], s.byID[p.profile.ID] = p, p
+	p.trackLatency(int32(p.body.ID))
 	s.list()
 
 	login := s.opt.Worlds.Login(p.level)
@@ -225,10 +230,17 @@ func (p *Player) Respawn(to Place, keep uint8) {
 	if p.gone {
 		return
 	}
-	p.unlink()
+	p.s.opt.Game.Free(p.body)
 	p.viewer.Leave()
 	p.level = to.Level
-	p.s.opt.Game.Move(p.body, to)
+	there := p.s.opt.Game.Move(p.body, to)
+	if p.gone {
+		return // whoever heard of it has kicked the player
+	}
+	if p.level != there || there != to.Level { // or has sent it elsewhere
+		p.viewer.Leave()
+		p.level = there
+	}
 	p.spawn(keep)
 	p.arrive()
 }
@@ -242,19 +254,6 @@ func (p *Player) spawn(keep uint8) {
 	p.sendRights()
 }
 
-// unlink takes the player off its vehicle and everything off the player.
-func (p *Player) unlink() {
-	if v := p.level.Ents.ByID(p.body.Vehicle); v != nil {
-		v.Riders = slices.DeleteFunc(slices.Clone(v.Riders), func(id entity.ID) bool { return id == p.body.ID })
-	}
-	for _, id := range p.body.Riders {
-		if r := p.level.Ents.ByID(id); r != nil {
-			r.Vehicle = 0
-		}
-	}
-	p.body.Vehicle, p.body.Riders = 0, nil
-}
-
 // Reconfigure sends the client back to the configuration state. The session ends, and the player joins again when the client is done.
 func (p *Player) Reconfigure() {
 	opening, open := p.s.gate.opening()
@@ -263,7 +262,7 @@ func (p *Player) Reconfigure() {
 	}
 	p.inbox.pause()
 	p.returns = true
-	p.s.leave(p, "Reconfiguring")
+	p.s.leave(p, "Reconfiguring", nil)
 	given := p.given
 	given.opening, given.channels = opening, p.channels
 	p.s.passes.give(p.profile.ID, p.link.Remote(), given)
@@ -274,8 +273,9 @@ func (p *Player) Reconfigure() {
 	}
 }
 
-// leave ends a session. The player is still online and in the world while plugins hear about it.
-func (s *Service) leave(p *Player, why string) {
+// leave ends a session. The player is still online and in the world while plugins hear about it. They may use a connection that is
+// open, so hangUp, which may be nil, has to wait for them.
+func (s *Service) leave(p *Player, why string, hangUp func()) {
 	if p.gone || p.leaving {
 		return
 	}
@@ -283,6 +283,9 @@ func (s *Service) leave(p *Player, why string) {
 	s.log.Infof("%s lost connection: %s", p.profile.Name, why)
 	message := coloured("yellow", "multiplayer.player.left", s.opt.NameOf(p))
 	s.events.Left(p, &message)
+	if hangUp != nil {
+		hangUp()
+	}
 	p.remove()
 	p.inbox.close(errGone)
 	p.cancel()
@@ -296,10 +299,11 @@ func (p *Player) remove() {
 	s := p.s
 	p.gone = true
 	s.saves.put(p.profile.ID, s.opt.Game.Save(p.body))
-	p.unlink()
+	s.opt.Game.Free(p.body)
 	s.opt.Game.Leave(p.body)
 	s.opt.Publisher.Remove(p.viewer)
 	s.players = slices.DeleteFunc(s.players, func(o *Player) bool { return o == p })
+	p.trackLatency(0)
 	delete(s.byBody, p.body.ID)
 	delete(s.byID, p.profile.ID)
 	s.list()

@@ -11,6 +11,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/loot"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
 // Loot rolls loot tables and trades. The tables of package loot implement it.
@@ -40,8 +41,11 @@ func (s *Entities) roll(e *entity.Entity, table key.Key, x Occasion) []item.Stac
 	return drops
 }
 
+// warn may be called by workers, which look at items, too.
 func (s *Entities) warn(err error) {
 	if s.env.Warn != nil {
+		s.warning.Lock()
+		defer s.warning.Unlock()
 		s.env.Warn(err)
 	}
 }
@@ -166,7 +170,7 @@ func (x subject) Component(name key.Key) any {
 	_, path, _ := strings.Cut(string(name), ":")
 	kind, about, ok := strings.Cut(path, "/")
 	if !ok {
-		return nil
+		return x.common(path)
 	}
 	if about == "color" && m != nil {
 		if sheep, ok := m.Nature.(*Sheep); ok {
@@ -192,6 +196,23 @@ func (x subject) Component(name key.Key) any {
 		return "minecraft:temperate" // what a frog without one looks like
 	}
 	return nil
+}
+
+// common returns a component that is not about how a kind of being looks.
+func (x subject) common(name string) (v any) {
+	switch cloud, ok := x.e.Logic.(*Cloud); {
+	case name == "custom_name":
+		if given, ok := x.e.Meta[x.s.known.customName].(*text.Text); ok && given != nil {
+			return given.Value
+		}
+	case name == "custom_data":
+		v, _ = x.e.Extra.Get("data")
+	case ok && name == "potion_contents" && cloud.contents != nil:
+		return cloud.contents
+	case ok && name == "potion_duration_scale":
+		return float32(cloud.scale)
+	}
+	return v
 }
 
 // dye returns the name of a color as data files spell it.

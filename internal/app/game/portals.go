@@ -23,6 +23,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
@@ -100,6 +101,9 @@ func (o others) InPortal(e *entity.Entity, at blocks.Place) {
 		if x.rests = g.thisTick() + coolThings; isPlayer {
 			x.rests = g.thisTick() + coolPlayers
 		}
+		return
+	}
+	if g.blocks.GatewayRests(at.Level, at.Pos) {
 		return
 	}
 	nether := g.data.BlockOf(at.State).Class == "NetherPortalBlock"
@@ -521,6 +525,19 @@ func (g *Game) arrive(e *entity.Entity, to entities.Place, cause string, x *pass
 	}
 }
 
+// leak lets somebody out of a portal who does not go back at once.
+func (g *Game) leak(l *tick.Level, kind registry.ID, at geom.Vec3) bool {
+	e := g.entities.Spawn(l, kind, at, blocks.ByPortal)
+	if e == nil {
+		return false
+	}
+	if g.portals.by == nil {
+		g.portals.by = map[entity.ID]*passage{}
+	}
+	g.arrived(e, l, &passage{})
+	return true
+}
+
 // arrived keeps something that has just come out of a portal from going back at once.
 func (g *Game) arrived(now *entity.Entity, l *tick.Level, x *passage) {
 	*x = passage{rests: g.thisTick() + coolThings}
@@ -601,7 +618,7 @@ func (g *Game) throughGateway(e *entity.Entity, at blocks.Place, stay func()) {
 	}
 	g.follow(e, at.Level, middle, entities.ThroughGateway, stay, func(e *entity.Entity) entities.Place {
 		if exact, _ := saved.Bool("ExactTeleport"); !exact {
-			middle = tallestAround(g.data, at.Level, geom.BlockPos{X: middle.X, Y: middle.Y + 2, Z: middle.Z}, gatewayReach, false)
+			middle = tallestAround(g.data, at.Level, geom.BlockPos{X: middle.X, Y: middle.Y + 2, Z: middle.Z}, gatewayReach, true)
 			middle.Y++
 		}
 		if g.entities.Carried(e) {
@@ -628,15 +645,8 @@ func (g *Game) follow(e *entity.Entity, to *tick.Level, middle geom.BlockPos, ca
 	if played {
 		who.session.Hold() // there may be lava below the portal
 	}
-	g.within(g.limits.passage, func(done func(error)) {
-		g.withChunks(to, middle.Chunk(), 1, func(err error) {
-			if err == nil && played && cause == entities.ThroughEnd && to.Dim.Key != theEnd {
-				g.reachHome(who.body, func(error) { done(nil) }) // else the spawn is good enough
-				return
-			}
-			done(err)
-		})
-	}, func(err error) {
+	var goes func(err error, sent *entities.Place)
+	goes = func(err error, sent *entities.Place) {
 		e := from.Ents.ByID(id)
 		if e != nil && paused {
 			e.Still = false
@@ -646,7 +656,7 @@ func (g *Game) follow(e *entity.Entity, to *tick.Level, middle geom.BlockPos, ca
 				return // somebody has sent the player elsewhere
 			}
 			defer func() {
-				if who.session.Held() {
+				if !x.away && who.session.Held() {
 					who.session.Put()
 				}
 			}()
@@ -663,6 +673,10 @@ func (g *Game) follow(e *entity.Entity, to *tick.Level, middle geom.BlockPos, ca
 			}
 			return
 		}
+		if sent != nil {
+			g.arrive(e, *sent, cause, x)
+			return
+		}
 		way := plugapi.Passage{To: place(e)}
 		if p, ok := e.Logic.(*entities.Player); ok && g.api != nil && cause == entities.ThroughEnd {
 			if !g.api.Porting(p, &way, cause) || e.Removed != entity.Alive || math.IsNaN(way.To.Pos.X) {
@@ -670,6 +684,21 @@ func (g *Game) follow(e *entity.Entity, to *tick.Level, middle geom.BlockPos, ca
 				return
 			}
 		}
-		g.arrive(e, way.To, cause, x)
-	})
+		there := entity.ChunkAt(way.To.Pos)
+		if !played || way.To.Level.Blocks.Column(there) != nil {
+			g.arrive(e, way.To, cause, x)
+			return
+		}
+		x.away = true // a plugin sends the player to land that is not there yet
+		g.within(g.limits.passage, func(done func(error)) { g.withChunks(way.To.Level, there, 1, done) }, func(err error) { goes(err, &way.To) })
+	}
+	g.within(g.limits.passage, func(done func(error)) {
+		g.withChunks(to, middle.Chunk(), 1, func(err error) {
+			if err == nil && played && cause == entities.ThroughEnd && to.Dim.Key != theEnd {
+				g.reachHome(who.body, func(error) { done(nil) }) // else the spawn is good enough
+				return
+			}
+			done(err)
+		})
+	}, func(err error) { goes(err, nil) })
 }

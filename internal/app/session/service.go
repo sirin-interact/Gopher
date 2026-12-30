@@ -41,6 +41,8 @@ type Avatar struct {
 	Mode, Previous int8 // Previous is -1 when there is none
 	Death          *out.Death
 	PortalCooldown int32
+	// Force may change the mode, and returns it, once Player has its body. It may be nil.
+	Force func(*Player) (mode int8)
 }
 
 // Step is what the blocks say about a step of a player.
@@ -60,11 +62,13 @@ type Game interface {
 	// Approach loads the land at a place and calls done, perhaps at once, when it is there or cannot be had.
 	Approach(at Place, done func())
 	Save(*entity.Entity) *nbt.Compound
-	// Join puts a new player into a level. Move puts it somewhere else, perhaps in another level, also after it died. Leave takes it
-	// out of the world. None of them asks plugins or tells the client of the player.
+	// Join puts a new player into a level. Move puts it somewhere else, perhaps in another level, also after it died, and returns the
+	// level that it is in then. Leave takes it out of the world. None of them asks plugins or tells the client of the player.
 	Join(e *entity.Entity, at Place)
-	Move(e *entity.Entity, to Place)
+	Move(e *entity.Entity, to Place) *tick.Level
 	Leave(*entity.Entity)
+	// Free takes a player off its vehicle and everything off the player, in whatever level it is.
+	Free(*entity.Entity)
 	// Look and Walk carry out what a client has done. Walk returns false when the player is dead or somewhere else afterwards.
 	Look(*entity.Entity, geom.Rot)
 	Walk(e *entity.Entity, to geom.Vec3, ground bool) bool
@@ -142,7 +146,7 @@ type Settings struct {
 	Tabs, Recipes           Spam // requests for suggestions, and clicks in the recipe book
 
 	NoLegacy bool     // clients before 1.7 get no answer
-	Doors    []string // what has to stand before the @ in the address, empty when it does not matter
+	Doors    []string // the ids that open the server, empty when none is needed
 
 	HideAddrs bool // in the log
 
@@ -153,12 +157,6 @@ type Settings struct {
 
 // Spam limits what a client asks for. The count rises by Step each time and falls by one per tick. Without Most there is no limit.
 type Spam struct{ Step, Most int }
-
-// opens reports whether somebody may see and enter the server by an address.
-func (s *Settings) opens(host string) bool {
-	id, _, _ := strings.Cut(host, "@")
-	return len(s.Doors) == 0 || strings.Contains(host, "@") && slices.Contains(s.Doors, id)
-}
 
 func (s Settings) completed() *Settings {
 	if s.MovedTooQuickly == 0 {
@@ -206,11 +204,12 @@ type Service struct {
 	settled  bool // clients say where a teleport left them
 	ranks    [len(rankEvents)]registry.EntityEvent
 
-	gate     gate
-	passes   passes
-	passage  passage
-	doorstep chan struct{}
-	saves    *saver
+	latencyFeed latencyReports
+	gate        gate
+	passes      passes
+	passage     passage
+	doorstep    chan struct{}
+	saves       *saver
 
 	visiting sync.Mutex
 	visitors map[*Visitor]struct{} // whose clients are being configured
@@ -283,6 +282,12 @@ func Handle[M in.Message](s *Service, f func(*Player, M)) {
 
 // Settings returns the current settings. Any goroutine may call it, nobody may change the result.
 func (s *Service) Settings() *Settings { return s.settings.Load() }
+
+// Opens reports whether a client that names this id may see and enter the server. Any goroutine may ask.
+func (s *Service) Opens(id string) bool {
+	doors := s.Settings().Doors
+	return len(doors) == 0 || slices.Contains(doors, id)
+}
 
 // Change replaces the settings and tells the clients what concerns them.
 func (s *Service) Change(f func(*Settings)) {
@@ -391,9 +396,7 @@ func (s *Service) SaveOne(p *Player) { s.saves.put(p.profile.ID, s.opt.Game.Save
 func (s *Service) Disconnect(reason text.Text) {
 	s.sendAway(reason)
 	for _, p := range slices.Clone(s.players) {
-		p.viewer.CatchUp()
-		p.link.Close(reason)
-		s.leave(p, s.opt.Plain(reason))
+		p.end(reason)
 	}
 }
 

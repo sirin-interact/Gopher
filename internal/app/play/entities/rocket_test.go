@@ -118,6 +118,28 @@ func TestRocketsPullGliders(t *testing.T) {
 	equal(t, "health", p.Health, float32(20))
 }
 
+func TestRocketsBreakLeads(t *testing.T) {
+	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
+		p, _ := b.join("Anna", 0.5, 100, 2.5)
+		q, _ := b.join("Bela", 2.5, 64, 2.5)
+		p.Body.OnGround, p.Next.OnGround = false, false
+		mine, m := b.put("cow", 0.5, 99, 0.5)
+		other, n := b.put("cow", 2.5, 64, 0.5)
+		m.Still, n.Still = true, true
+		b.Lead(mine, p.Entity)
+		b.Lead(other, q.Entity)
+		p.Inventory.Set(p.Held, b.rocketOf(1, 0))
+		p.Inventory.Set(inventorySlots[Chest], b.stack("elytra", 1))
+		p.wear(b.Entities)
+		b.SetGliding(p, true)
+		equal(t, "leads before", [2]bool{b.HolderOf(mine) != nil, b.HolderOf(other) != nil}, [2]bool{true, true})
+		equal(t, "boost", b.UseItem(p, false), true)
+		equal(t, "leads after it", [2]bool{b.HolderOf(mine) != nil, b.HolderOf(other) != nil}, [2]bool{false, true})
+		equal(t, "leads on the ground", b.dropped()["minecraft:lead"], 1)
+		equal(t, "sounds", len(b.soundsOf("item.lead.break")), 1)
+	})
+}
+
 func TestCrossbowsShootRockets(t *testing.T) {
 	b := newMeadow(t, nil)
 	p, _ := b.join("Anna", 0.5, 64, 0.5)

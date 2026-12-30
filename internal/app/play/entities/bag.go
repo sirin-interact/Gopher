@@ -110,13 +110,7 @@ func (m *Mob) keepBag(s *Entities, e *entity.Entity, was *Mob) {
 	}
 	if n, key, numbered := s.bagOf(e); n == was.bag.Len() {
 		m.bag = was.bag
-		fresh := s.env.Stores.Hold(n)
-		fresh.Read(s.packed(e.Extra, key, numbered))
-		for i := range n {
-			if st := fresh.Get(i); !item.Equal(m.bag.Get(i), st) {
-				m.bag.Set(i, st)
-			}
-		}
+		m.bag.Read(s.packed(e.Extra, key, numbered))
 	}
 }
 

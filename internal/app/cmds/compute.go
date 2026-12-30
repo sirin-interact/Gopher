@@ -1,23 +1,21 @@
 package cmds
 
 import (
-	"math"
-
 	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/loot"
 )
 
 // computeAnswer returns the name of a message, whose beginning was misspelt in 26.3.
 func (c *Commands) computeAnswer(name string) string {
-	if key := "commands.compute.result.unnamed." + name; c.env.Lang.Has(key) {
+	if key := "commands.compute.result." + name; c.env.Lang.Has(key) {
 		return key
 	}
-	return "command.compute.result.unnamed." + name
+	return "command.compute.result." + name
 }
 
 // addCompute shows numbers of the datapacks, in versions that have them.
 func (c *Commands) addCompute() {
-	if c.env.Loot == nil || !command.HasType(c.env.Data, wholeNumber) || !c.env.Lang.Has(c.computeAnswer("exact")) {
+	if c.env.Loot == nil || !command.HasType(c.env.Data, wholeNumber) || !c.env.Lang.Has(c.computeAnswer("unnamed.exact")) {
 		return
 	}
 	amounts := func(at *command.Node, context string, find occasion) *command.Node {
@@ -40,25 +38,41 @@ func (c *Commands) compute(src *Source, line *command.Context, x *loot.Context) 
 	if !c.work(n.work) {
 		return 0, errVoid
 	}
-	exact, whole := 0.0, line.Has("integer")
-	if whole {
-		exact = float64(n.whole(x))
-	} else if exact = float64(n.real(x)); !whole {
-		if scale, ok := command.Optional[float32](line, "scale"); ok {
-			exact *= float64(scale)
+	var (
+		result int32
+		shown  any
+		wrong  error
+	)
+	if line.Has("integer") {
+		result, wrong = n.whole(x)
+		shown = result
+	} else {
+		var v float32
+		v, wrong = n.real(x)
+		scale, ok := command.Optional[float32](line, "scale")
+		if !ok {
+			scale = 1
+		}
+		scaled := v * scale
+		result, shown = int32(command.Floor(float64(scaled))), v
+		if float32(result) == v {
+			shown = result
 		}
 	}
 	if !c.work(x.Effort() / drawsPerWork) {
 		return 0, errVoid
 	}
-	if x.Invalid() || math.IsNaN(exact) || math.IsInf(exact, 0) {
-		return 0, command.Fail(c.computeAnswer("invalid"), exact)
+	about, args := "unnamed.", []any(nil)
+	if n.name != "" {
+		about, args = "named.", []any{n.name}
 	}
-	rounded := int(command.Whole(math.Floor(exact)))
-	if float64(rounded) == exact {
-		c.report(src, c.computeAnswer("exact"), rounded)
-	} else {
-		c.report(src, c.computeAnswer("rounded"), exact, rounded)
+	switch {
+	case wrong != nil:
+		return 0, command.Fail(c.computeAnswer(about+"invalid"), append(args, wrong.Error())...)
+	case shown == any(result):
+		c.answer(src, c.computeAnswer(about+"exact"), append(args, result)...)
+	default:
+		c.answer(src, c.computeAnswer(about+"rounded"), append(args, shown, result)...)
 	}
-	return rounded, nil
+	return int(result), nil
 }

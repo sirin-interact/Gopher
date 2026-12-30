@@ -1,6 +1,8 @@
 package cmds
 
 import (
+	"errors"
+
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/domain/command"
@@ -68,7 +70,7 @@ func (c *Commands) addDialog() {
 	}
 	targets := func() *command.Node { return command.Arg("targets", command.Players(d)) }
 	dialogs := command.Documents(command.Document{
-		Type: "dialog", Registry: "minecraft:dialog", Starts: "{",
+		Type: "dialog", Registry: "minecraft:dialog",
 		Names: func() []key.Key { return d.Reg["minecraft:dialog"].Keys },
 		Read: func(v any) (any, bool, error) {
 			m := out.Dialog{ID: registry.None}
@@ -76,7 +78,9 @@ func (c *Commands) addDialog() {
 				m.ID = d.ID("minecraft:dialog", name)
 				return m, m.ID != registry.None, nil
 			}
-			m.Body, _ = v.(*nbt.Compound)
+			if m.Body, _ = v.(*nbt.Compound); m.Body == nil {
+				return nil, true, errors.New("want an object")
+			}
 			if c.env.Check != nil {
 				if err := c.env.Check(&m); err != nil {
 					return nil, true, err

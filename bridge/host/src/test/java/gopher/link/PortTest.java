@@ -127,7 +127,7 @@ class PortTest {
         public void playerAdded(PlayerInfo info) {}
 
         @Override
-        public void entityGone(int id, Why why, EntityInfo last) {}
+        public void entityGone(int id, Why why, EntityInfo last, double health, double maxHealth) {}
 
         @Override
         public void done(long token, boolean ok) {
@@ -207,6 +207,22 @@ class PortTest {
     private static void increment(int op, In arguments, Out result) {
         assertEquals(GET_NUMBER, op);
         result.f64(arguments.i32() + 1);
+    }
+
+    @Test
+    void pingSlotsRequireTheSameEntityId() throws Exception {
+        start(0);
+        Region region = core.region;
+        assertEquals(-1, region.latency(0));
+        assertEquals(-1, region.latency(35));
+        TestRegion.latency(region, 35, 0);
+        assertEquals(0, region.latency(35));
+        int other = 35 + Layout.LATENCY_SLOTS;
+        TestRegion.latency(region, other, 71);
+        assertEquals(-1, region.latency(35));
+        assertEquals(71, region.latency(other));
+        TestRegion.latency(region, other, -1);
+        assertEquals(-1, region.latency(other));
     }
 
     @Test

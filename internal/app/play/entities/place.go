@@ -106,12 +106,18 @@ func (s *Entities) exit(e *entity.Entity, why entity.Removal) { s.exitAs(e, why,
 
 // exitAs is exit for something else than the usual reason.
 func (s *Entities) exitAs(e *entity.Entity, why entity.Removal, as Exit) {
-	if !s.tellExit(e, s.Level(e), as) {
+	if d := s.departs(e); d != nil && d.why == entity.Unloaded {
+		why = d.why // its file has everything that it carries
+	}
+	if !s.tellExit(e, s.Level(e), why, as) {
 		return
 	}
 	r := s.roomOf(e)
 	s.letGo(r, e)
 	r.ents.Remove(e.ID, why)
+	if l := LivingOf(e); l != nil && why != entity.ChangedWorld {
+		l.fight = nil // or those who hit each other would keep all others in memory
+	}
 	if len(r.tied) > 0 && r.leadOf(e) != nil {
 		if why == entity.Unloaded {
 			r.cutLead(e)
@@ -127,7 +133,36 @@ func (s *Entities) exitAs(e *entity.Entity, why entity.Removal, as Exit) {
 
 // leaves reports whether others hear right now that an entity goes. It goes nowhere else then, or there would be two of it.
 func (s *Entities) leaves(e *entity.Entity) bool {
-	return !isPlayer(e) && slices.Contains(s.going, e.ID)
+	return !isPlayer(e) && s.departs(e) != nil
+}
+
+type departure struct {
+	id  entity.ID
+	why entity.Removal
+}
+
+func (s *Entities) departs(e *entity.Entity) *departure {
+	for i := range s.going {
+		if s.going[i].id == e.ID {
+			return &s.going[i]
+		}
+	}
+	return nil
+}
+
+// followed returns what an entity has become in another level if a plugin has just sent it there, or else the entity itself.
+func (s *Entities) followed(e *entity.Entity) *entity.Entity {
+	if e.Removed == entity.ChangedWorld {
+		for _, r := range s.rooms {
+			if r == nil {
+				continue
+			}
+			if o := r.ents.ByUUID(e.UUID); alive(o) {
+				return o
+			}
+		}
+	}
+	return e
 }
 
 // Move puts an entity somewhere else without asking a plugin or telling a client. In another level it is a new entity,
@@ -159,10 +194,10 @@ func (s *Entities) Move(e *entity.Entity, to Place) *entity.Entity {
 		return e
 	}
 	s.exit(e, entity.ChangedWorld)
+	if e.Removed != entity.ChangedWorld && !alive(e) {
+		return e
+	}
 	if !isPlayer(e) {
-		if e.Removed != entity.ChangedWorld && !alive(e) {
-			return e
-		}
 		copied := *e
 		e = &copied
 		e.ID, e.Seen = s.NewID(), false
@@ -210,6 +245,14 @@ func limited(v geom.Vec3) (geom.Vec3, bool) {
 
 // SetVelocity replaces the speed of an entity. The client of a player moves its body, so a player keeps it for one tick.
 func (s *Entities) SetVelocity(e *entity.Entity, v geom.Vec3) { s.setVelocity(e, v, v) }
+
+// Fling adds to the speed of somebody whom another being pushes, if nobody objects.
+func (s *Entities) Fling(e, by *entity.Entity, why Shove, strength float64, push geom.Vec3) {
+	l := s.Level(e)
+	if push, ok := s.env.Listener.Shoving(e, by, why, strength, push); ok && alive(e) && s.Level(e) == l {
+		s.SetVelocity(e, plus(e.Body.Vel, push))
+	}
+}
 
 // setVelocity tells the client of a player another speed than the one that later pushes add to.
 func (s *Entities) setVelocity(e *entity.Entity, v, told geom.Vec3) {
@@ -260,6 +303,7 @@ func (s *Entities) Walk(p *Player, to geom.Vec3, ground bool) bool {
 	edit(e, func(b *entity.Body) { b.Pos, b.OnGround = to, ground })
 	r.ents.Moved(e)
 	p.went = plus(p.went, d)
+	p.strides(d)
 	p.tread(s, d)
 	s.fall(r, e, &p.Living, d)
 	if s.in(r, e) && !p.Dead() {
@@ -286,6 +330,7 @@ func (s *Entities) Stroll(p *Player, to geom.Vec3, rot geom.Rot) (ok, crosses bo
 	}
 	edit(e, func(b *entity.Body) { b.Pos, b.OnGround = to, true })
 	p.went = plus(p.went, d)
+	p.strides(d)
 	p.exhaust(cost)
 	p.flew = d
 	return true, !s.roomOf(e).ents.Shifted(e)

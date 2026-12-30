@@ -1,6 +1,7 @@
 package entities
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
@@ -30,7 +31,12 @@ type Villager struct {
 	restocks int   // today
 	day      int64 // of the last look at its stock
 	restock  int64 // time of the last one
-	site     geom.BlockPos
+
+	claims [claimKinds]Spot // without a dimension for none
+	village
+	gossip
+	slumber
+	lookout
 }
 
 const (
@@ -55,7 +61,8 @@ var levelXP = [mostLevels]int32{10, 70, 150, 250, 1 << 30}
 // workplaces are the blocks that make villagers take up a job.
 var workplaces = map[key.Key]key.Key{
 	"minecraft:barrel": "minecraft:fisherman", "minecraft:blast_furnace": "minecraft:armorer", "minecraft:brewing_stand": "minecraft:cleric",
-	"minecraft:cartography_table": "minecraft:cartographer", "minecraft:cauldron": "minecraft:leatherworker", "minecraft:composter": "minecraft:farmer",
+	"minecraft:cartography_table": "minecraft:cartographer", "minecraft:cauldron": "minecraft:leatherworker", "minecraft:water_cauldron": "minecraft:leatherworker",
+	"minecraft:lava_cauldron": "minecraft:leatherworker", "minecraft:powder_snow_cauldron": "minecraft:leatherworker", "minecraft:composter": "minecraft:farmer",
 	"minecraft:fletching_table": "minecraft:fletcher", "minecraft:grindstone": "minecraft:weaponsmith", "minecraft:lectern": "minecraft:librarian",
 	"minecraft:loom": "minecraft:shepherd", "minecraft:smithing_table": "minecraft:toolsmith", "minecraft:smoker": "minecraft:butcher", "minecraft:stonecutter": "minecraft:mason",
 }
@@ -83,6 +90,10 @@ func (x *Villager) load(s *Entities, _ *entity.Entity, c *nbt.Compound) {
 	}
 	x.Trader.Level, x.Trader.XP = min(max(number(about, "level", 1), 1), mostLevels), number(c, "Xp", 0)
 	x.restocks, x.day = int(number(c, "RestocksToday", 0)), sometime
+	x.loadClaims(c)
+	x.gossip.load(c)
+	x.slumber.load(c)
+	x.lookout.load(c)
 	saved, _ := c.Compound("Offers")
 	if _, ok := saved.List("Recipes"); ok {
 		x.stocked = true
@@ -118,10 +129,15 @@ func (s *Entities) readOffer(c *nbt.Compound) (o item.Offer, ok bool) {
 	return o, o.First.Count > 0 && o.Result.Count > 0
 }
 
+// takesOver ends a trade, which nobody can go on with: its window belongs to the old one.
 func (x *Villager) save(s *Entities, c *nbt.Compound) {
 	about := nbt.NewCompound().Put("type", string(s.data.Reg[villagerTypes].Key(x.Type))).Put("profession", string(s.data.Reg[professions].Key(x.Job))).
 		Put("level", x.Trader.Level)
 	c.Put("VillagerData", about).Put("Xp", x.Trader.XP).Put("RestocksToday", int32(x.restocks))
+	x.saveClaims(c)
+	x.gossip.save(c)
+	x.slumber.save(c)
+	x.lookout.save(c)
 	if !x.stocked {
 		c.Delete("Offers")
 		return
@@ -151,6 +167,23 @@ func (s *Entities) WriteOffers(offers []item.Offer, unread ...*nbt.Compound) *nb
 		list.Append(c)
 	}
 	return nbt.NewCompound().Put("Recipes", list)
+}
+
+// goesOn takes over from its former state who trades with it, and when it works.
+func (x *Villager) goesOn(was *Villager) {
+	x.customer, x.wait, x.day, x.restock = was.customer, was.wait, was.day, was.restock
+	x.village, x.talked, x.buyer = was.village, was.talked, was.buyer
+	x.Trader.ID, x.Trader.Traded = was.Trader.ID, was.Trader.Traded
+}
+
+// renewed changes the former state in place, because windows show its offers.
+func (x *Villager) renewed(was nature) nature {
+	if old, ok := was.(*Villager); ok {
+		x.goesOn(old)
+		*old = *x
+		return old
+	}
+	return x
 }
 
 func villagerIn(e *entity.Entity) *Villager {
@@ -190,18 +223,21 @@ func (s *Entities) Trade(p *Player, e *entity.Entity) bool {
 
 func (x *Villager) show(s *Entities, e *entity.Entity) {
 	e.Set(s.known.villager, [3]int32{int32(x.Type), int32(x.Job), x.Trader.Level})
+	x.rest(s, e)
 }
 
+const eggsKnowBiomes = 775 // protocol from which on villagers out of eggs look like others
+
 // settleIn makes a new villager look like those of its biome.
-func (x *Villager) settleIn(s *Entities, biome registry.ID) {
+func (x *Villager) settleIn(s *Entities, biome registry.ID, why Reason) {
 	name := ""
-	if r := s.data.Reg[biomes]; r != nil && biome != registry.None {
+	if r := s.data.Reg[biomes]; r != nil && biome != registry.None && (why != Hatched && why != Dispensed || s.data.Version.Protocol >= eggsKnowBiomes) {
 		name = string(r.Key(biome))
 	}
 	style := "plains"
 	for _, known := range [...][2]string{
-		{"desert", "desert"}, {"badlands", "desert"}, {"jungle", "jungle"}, {"savanna", "savanna"}, {"snowy", "snow"}, {"frozen", "snow"}, {"ice_spikes", "snow"}, {"grove", "snow"},
-		{"swamp", "swamp"}, {"taiga", "taiga"}, {"windswept", "taiga"},
+		{"desert", "desert"}, {"badlands", "desert"}, {"jungle", "jungle"}, {"savanna", "savanna"}, {"swamp", "swamp"}, {"cherry", "plains"},
+		{"snowy", "snow"}, {"frozen", "snow"}, {"ice_", "snow"}, {"grove", "snow"}, {"jagged", "snow"}, {"taiga", "taiga"}, {"windswept", "taiga"},
 	} {
 		if strings.Contains(name, known[0]) {
 			style = known[1]
@@ -286,6 +322,7 @@ func (s *Entities) trade(p *Player, e *entity.Entity, m *Mob, x *Villager) bool 
 	if s.env.Shops == nil {
 		return false
 	}
+	s.haggle(x, p.UUID)
 	if x.customer = p.ID; !s.env.Shops.Open(p, e, &x.Trader) {
 		s.EndTrade(p, e)
 		return false
@@ -298,6 +335,7 @@ func (s *Entities) EndTrade(p *Player, e *entity.Entity) {
 	if m, ok := e.Logic.(*Mob); ok {
 		if x := shopOf(m); x != nil && x.customer == p.ID {
 			x.customer, x.wait = 0, learnPause
+			s.haggled(x)
 		}
 	}
 }
@@ -315,6 +353,9 @@ func (s *Entities) Serves(p *Player, e *entity.Entity) bool {
 func (s *Entities) traded(e *entity.Entity, x *Villager, o *item.Offer, gives bool) {
 	if !alive(e) {
 		return
+	}
+	if p := s.byBody[x.customer]; p != nil {
+		x.buyer = p.UUID
 	}
 	before := x.Trader.XP
 	x.Trader.XP += o.XP
@@ -338,22 +379,30 @@ func works(t *thought) {
 			t.plan(deed{do: cheersUp})
 		}
 	}
-	if x.customer != 0 && t.player(x.customer) == nil {
+	if x.customer != 0 && !t.there(x.customer) {
 		x.customer, x.wait = 0, learnPause
+		t.w.s.haggled(x)
 	}
 	if x.customer == 0 && x.wait > 0 {
 		if x.wait--; x.wait == 0 && x.Trader.XP >= levelXP[x.Trader.Level-1] {
 			t.plan(deed{do: rises})
 		}
 	}
+	x.gossips(t)
 	switch now := t.e.Age + int32(t.e.ID); {
 	case now%stockEvery == 0 && x.stocked && x.customer == 0:
 		t.plan(deed{do: fillsUp})
-	case now%jobEvery == 0 && !t.m.Baby() && x.Trader.XP == 0 && t.w.s.data.Reg[professions].Key(x.Job) == noJob:
-		if at, ok := t.workplace(); ok {
+	case now%jobEvery == 0 && t.seeksWork(x):
+		if at, ok := t.workplace(x); ok {
 			t.plan(deed{do: takesJob, at: middle(at)})
 		}
 	}
+}
+
+// there reports whether a customer can still trade. Spectators keep the window that they had open.
+func (t *thought) there(id entity.ID) bool {
+	e := t.w.room.ents.ByID(id)
+	return alive(e) && !LivingOf(e).Dead()
 }
 
 func cheersUp(s *Entities, e *entity.Entity, _ *Mob, _ *deed) { e.SetInt(s.known.unhappy, 0) }
@@ -373,7 +422,7 @@ func rises(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 func fillsUp(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	x, now := m.Nature.(*Villager), int64(e.Age)
 	if s.env.Sky != nil {
-		now = s.env.Sky.DayTime(s.Level(e))
+		now = s.DayTime(s.Level(e), Days)
 	}
 	if day := now / dayLength; day != x.day {
 		if x.day != sometime {
@@ -414,13 +463,19 @@ func fillsUp(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 }
 
 // workplace finds a block around that makes a job.
-func (t *thought) workplace() (geom.BlockPos, bool) {
-	here := blockAt(t.b.Pos)
+func (t *thought) workplace(x *Villager) (geom.BlockPos, bool) {
+	here, asked, taken := blockAt(t.b.Pos), false, []geom.BlockPos(nil)
 	for dy := int32(-1); dy <= 1; dy++ {
 		for dx := int32(-jobSide); dx <= jobSide; dx++ {
 			for dz := int32(-jobSide); dz <= jobSide; dz++ {
 				p := geom.BlockPos{X: here.X + dx, Y: here.Y + dy, Z: here.Z + dz}
-				if state, _ := t.w.room.Blocks.Get(p); t.w.s.jobs[t.w.s.data.States[state].Block] != registry.None {
+				if state, _ := t.w.room.Blocks.Get(p); !t.w.s.employs(state, x) {
+					continue
+				}
+				if !asked {
+					asked, taken = true, t.w.room.taken(t.e, claimWork)
+				}
+				if !slices.Contains(taken, p) {
 					return p, true
 				}
 			}
@@ -432,27 +487,17 @@ func (t *thought) workplace() (geom.BlockPos, bool) {
 func takesJob(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	x, at, r := m.Nature.(*Villager), blockAt(d.at), s.roomOf(e)
 	state, _ := r.Blocks.Get(at)
+	if !s.employs(state, x) || s.resting(r.Level) || x.raided(e) || slices.Contains(r.taken(e, claimWork), at) {
+		return
+	}
 	job := s.jobs[s.data.States[state].Block]
-	if job == registry.None || !s.jobless(x) {
+	hires := job != x.Job
+	if hires && !s.env.Listener.Hiring(e, &job) {
 		return
 	}
-	const around = 48
-	taken := false
-	r.ents.InBox(entity.Grow(e.Body.Box(), around, around, around), func(o *entity.Entity) bool {
-		if n, ok := o.Logic.(*Mob); ok && o != e {
-			y, ok := n.Nature.(*Villager)
-			taken = ok && y.site == at && !s.jobless(y)
-		}
-		return !taken
-	})
-	if taken {
-		return
+	if x.claims[claimWork] = (Spot{r.Dim.Key, at}); hires {
+		s.SetJob(e, job, 1)
 	}
-	if !s.env.Listener.Hiring(e, &job) {
-		return
-	}
-	x.site = at
-	s.SetJob(e, job, 1)
 	s.show(e, &out.EntityStatus{ID: int32(e.ID), Code: s.known.happy})
 }
 

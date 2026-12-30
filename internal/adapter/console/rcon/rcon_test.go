@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -112,13 +113,15 @@ func TestStrangersAreRefused(t *testing.T) {
 		t.Error("a command ran")
 		return ""
 	})
-	wrong := dial()
-	wrong.send(1, kindLogin, "a guess")
-	wrong.expect(refused, kindCommand, "")
-	wrong.expectEnd()
-	early := dial()
-	early.send(1, kindCommand, "op me")
-	early.expectEnd()
+	c := dial()
+	for range 2 {
+		c.send(1, kindCommand, "op me")
+		c.expect(refused, kindCommand, "")
+		c.send(2, kindLogin, "a guess")
+		c.expect(refused, kindCommand, "")
+		c.send(3, -1, "op me")
+		c.expect(3, kindOutput, "Unknown request ffffffff")
+	}
 	for _, size := range []uint32{0, overhead - 1, overhead + maxCommand + 1, 1 << 31, 1<<32 - 1} {
 		c := dial()
 		if _, err := c.Write(binary.LittleEndian.AppendUint32(nil, size)); err != nil {
@@ -187,7 +190,32 @@ func TestClientsMayLogInAgain(t *testing.T) {
 	}
 	c.send(4, kindLogin, "another")
 	c.expect(refused, kindCommand, "")
-	c.expectEnd()
+	c.send(5, kindCommand, "say hi")
+	c.expect(refused, kindCommand, "")
+	c.send(6, kindLogin, "a secret")
+	c.expect(6, kindCommand, "")
+	c.send(7, kindCommand, "say hi")
+	c.expect(7, kindOutput, "say hi")
+}
+
+func TestStrangersHaveLittleTime(t *testing.T) { synctest.Test(t, testStrangersHaveLittleTime) }
+
+func testStrangersHaveLittleTime(t *testing.T) {
+	s := &Server{Password: "a secret", Execute: func(context.Context, string) string { return "" }}
+	for _, words := range [][]string{nil, {"a guess"}, {"a secret", "a guess"}} {
+		server, conn := net.Pipe()
+		go s.serve(t.Context(), server, func() {})
+		c := client{t, conn}
+		for _, word := range words {
+			c.send(1, kindLogin, word)
+			c.expect(map[bool]int32{true: 1, false: refused}[word == s.Password], kindCommand, "")
+			time.Sleep(loginTimeout / 2)
+		}
+		began := time.Now()
+		if c.expectEnd(); time.Since(began) > loginTimeout {
+			t.Errorf("%q: the connection stayed for %v", words, time.Since(began))
+		}
+	}
 }
 
 // failing is a listener that has no file descriptor left for a while.

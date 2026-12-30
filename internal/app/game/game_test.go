@@ -477,6 +477,15 @@ func TestStepsAndFloating(t *testing.T) {
 		if place(1000, 90, 1000); !b.Stands(l, e, 0.55) {
 			t.Error("where nothing is known nobody floats")
 		}
+		solid := &l.Ents.(*entity.Index).Solid
+		*solid = append(*solid, geom.AABB{Min: geom.Vec3{X: 6, Y: 10, Z: 6}, Max: geom.Vec3{X: 10, Y: 14, Z: 10}})
+		if place(8.5, 14, 8.5); !b.Stands(l, e, 0.55) {
+			t.Error("a solid being does not hold")
+		}
+		if s := b.Step(l, e, geom.Vec3{Y: -1}); !s.Loaded || s.Got.Y != 0 {
+			t.Errorf("into a solid being: %+v", s)
+		}
+		*solid = nil
 		place(8.5, 4, 8.5)
 		if !b.Floats(l, e) {
 			t.Error("the ground does not hold")
