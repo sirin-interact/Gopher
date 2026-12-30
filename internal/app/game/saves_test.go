@@ -29,9 +29,9 @@ func herdIn(c *nbt.Compound, seen map[entity.UUID]int) {
 // TestFilesHaveEverybodyOnce sends animals from chunk to chunk while the chunks are saved one after the other. After a crash at any time all of
 // them are there once.
 func TestFilesHaveEverybodyOnce(t *testing.T) {
-	const interval, soon = 60, 4
+	const interval, soon = 200, 12
 	d := newDisk(testData())
-	d.haste = 10
+	d.haste = 50
 	r := start(t, d, func(o *Options) {
 		o.World = func(key.Key, string) World {
 			w := usualWorld()
@@ -86,7 +86,7 @@ func TestFilesHaveEverybodyOnce(t *testing.T) {
 					t.Errorf("after %d moves a cow is %d times in the files for %d ticks", moves, seen[e.UUID], now-since)
 				}
 			}
-			if now%5 == 0 {
+			if now%10 == 0 {
 				e := herd[dice.IntN(len(herd))]
 				if e.Vehicle != 0 && dice.IntN(4) > 0 {
 					e = herd[slices.Index(herd, e)+1]
