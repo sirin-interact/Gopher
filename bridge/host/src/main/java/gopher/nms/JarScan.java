@@ -43,6 +43,8 @@ final class JarScan {
             List.of("/adventure/platform/bukkit/", "/cloud/bukkit/", "/commodore/", "/xseries/reflection/", "/reflectionremapper/");
     /** A library that links to internals. Plugins may fetch it when they are loaded, which is too late to look into it. */
     private static final String COMMAND_LIBRARY = "dev/jorel/commandapi/";
+    /** The group of another one, as programs name it that fetch their libraries themselves. */
+    private static final String PACKET_LIBRARY = "com.github.retrooper";
 
     final String plugin;
     /** Name and descriptor of each method that is called on an official class. */
@@ -195,7 +197,7 @@ final class JarScan {
     }
 
     private static boolean isNamed(String text) {
-        return text.equals(NAMED) || text.startsWith(NAMED + '.');
+        return text.equals(NAMED) || text.startsWith(NAMED + '.') || text.replace("{}", ".").equals(PACKET_LIBRARY);
     }
 
     private static boolean isEasyGoing(String className) {

@@ -403,6 +403,7 @@ abstract CraftEntity extends gopher.boot.HostSender implements org.bukkit.entity
 CraftServer server
 Entity entity
 Entity getHandle() = Handles.entity
+Entity getHandleRaw() = Handles.entity
 org.bukkit.craftbukkit.persistence.CraftPersistentDataContainer getPersistentDataContainer() = Handles.dataOf
 
 abstract CraftLivingEntity extends gopher.live.entity.HostEntity

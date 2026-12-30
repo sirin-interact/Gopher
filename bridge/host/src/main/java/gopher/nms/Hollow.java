@@ -122,6 +122,9 @@ final class Hollow {
         set(commands, "upstreamDispatcher", dispatcher);
         if (Official.hasField(commands.getClass(), "dispatcher")) {
             set(commands, "dispatcher", dispatcher);
+        } else {
+            set(commands, "parseBox", callStatic(type("commands.ParseBox"), "fromFullTree", dispatcher));
+            set(commands, "suggestionBox", callStatic(type("commands.SuggestionBox"), "fromFullTree", dispatcher));
         }
         return commands;
     }
