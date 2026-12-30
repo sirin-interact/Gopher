@@ -46,7 +46,10 @@ jobs:
           go mod tidy
           git diff --exit-code
       - run: go vet ./...
-      - run: go test ./...
+      - run: go test -vet=off ./...
+        env: # On Windows the usual folder is on a much slower disk.
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
 
   race:
     strategy:

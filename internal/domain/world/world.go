@@ -28,6 +28,7 @@ type World struct {
 
 	touched touched
 	watch   func(x, y, z int32)
+	coming  func(geom.ChunkPos)
 }
 
 type entry struct {
@@ -146,6 +147,9 @@ func (w *World) Add(c *Column) error {
 	c.list()
 	w.BlockTicks.attach(c)
 	w.FluidTicks.attach(c)
+	if w.coming != nil {
+		w.coming(c.Pos)
+	}
 	return nil
 }
 
@@ -181,5 +185,8 @@ func (w *World) Remove(p geom.ChunkPos) bool {
 	w.FluidTicks.detach(c)
 	w.touched.remove(c)
 	c.Release()
+	if w.coming != nil {
+		w.coming(p)
+	}
 	return true
 }

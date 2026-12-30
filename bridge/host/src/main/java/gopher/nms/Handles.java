@@ -314,10 +314,11 @@ public final class Handles {
     public static Object entityOf(Object official) {
         Object entity = EntityAccess.get(official, "bukkitEntity");
         if (entity == null) {
-            if (Official.type("world.entity.player.Player").isInstance(official)) {
-                throw new IllegalStateException("this player exists only inside the plugin that made it, not on the server");
+            if (!Official.type("server.level.ServerPlayer").isInstance(official)) {
+                return Newcomers.prepare(official);
             }
-            return Newcomers.prepare(official);
+            // characters of plugins, which only exist in their packets
+            return Official.create(Official.named("org.bukkit.craftbukkit.entity.CraftPlayer"), Bukkit.getServer(), official);
         }
         return entity;
     }

@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.mojang.brigadier.arguments.ArgumentType;
@@ -24,6 +25,7 @@ import java.net.URLClassLoader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -38,6 +40,8 @@ import org.bukkit.GameMode;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.DisabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 
 class RelinkerTest {
@@ -213,6 +217,49 @@ class RelinkerTest {
                 Throwable noServer = assertThrows(InvocationTargetException.class, () -> read.invoke(null, (Object) null)).getCause();
                 assertTrue(Arrays.stream(noServer.getStackTrace()).anyMatch(at -> at.getMethodName().equals("handleOf")), noServer::toString);
             }
+        }
+    }
+
+    /** Some plugins delete the jars of their libraries while they still use them. */
+    @Test
+    @DisabledOnOs(value = OS.WINDOWS, disabledReason = "Windows does not delete open files")
+    void partsLoadFromADeletedJar() throws IOException, ClassNotFoundException {
+        Path file = folder.resolve("parts.jar");
+        try (JarOutputStream jar = new JarOutputStream(Files.newOutputStream(file))) {
+            for (String name : List.of("part.First", "part.Second")) {
+                jar.putNextEntry(new ZipEntry(pathOf(name)));
+                jar.write(ClassFile.of().build(ClassDesc.of(name), type -> { }));
+            }
+        }
+        try (URLClassLoader parts = new ModuleLoader(new URL[] {file.toUri().toURL()})) {
+            parts.loadClass("part.First");
+            Files.delete(file);
+            assertEquals("part.Second", parts.loadClass("part.Second").getName());
+        }
+    }
+
+    /** The class loader of a Paper plugin says nothing about files that are not its own, not even those of Java. */
+    @Test
+    void partsKnowTheClassesOfJava() throws Exception {
+        ClassDesc stack = ClassDesc.of("org.bukkit.craftbukkit.inventory.CraftItemStack");
+        byte[] part = ClassFile.of().build(ClassDesc.of("part.Chooser"), type -> type.withFlags(ClassFile.ACC_PUBLIC)
+                .withMethodBody("choose", MethodTypeDesc.of(ConstantDescs.CD_Object, ConstantDescs.CD_Object, ConstantDescs.CD_boolean),
+                        ClassFile.ACC_PUBLIC | ClassFile.ACC_STATIC, code -> code.iload(1)
+                                .ifThen(handle -> handle.aload(0).checkcast(stack).getfield(stack, "handle", ConstantDescs.CD_Object).pop())
+                                .iload(1).ifThenElse(yes -> yes.loadConstant(5).invokestatic(ConstantDescs.CD_Integer, "valueOf",
+                                        MethodTypeDesc.of(ConstantDescs.CD_Integer, ConstantDescs.CD_int)), no -> no.loadConstant("no")).areturn()));
+        Path place = Files.createDirectories(folder.resolve("parts/part")).getParent();
+        Files.write(place.resolve("part/Chooser.class"), part);
+        ClassLoader silent = new ClassLoader(RelinkerTest.class.getClassLoader()) {
+            @Override
+            public URL getResource(String name) {
+                return null;
+            }
+        };
+        try (URLClassLoader parts = new ModuleLoader(new URL[] {place.toUri().toURL()}, silent)) {
+            Object chosen = assertTimeoutPreemptively(Duration.ofSeconds(30), () ->
+                    parts.loadClass("part.Chooser").getMethod("choose", Object.class, boolean.class).invoke(null, null, false));
+            assertEquals("no", chosen);
         }
     }
 

@@ -341,7 +341,8 @@ func (r *rig) join(name string) *client {
 		r.Fatal(err)
 	}
 	teleport := last[*out.Position](c)
-	c.push(in.TeleportDone{ID: teleport.ID, Pos: teleport.Pos, Rot: teleport.Rot}, in.Loaded{})
+	// Without the last one no chunks come after the first nine, and the client only sees who is near.
+	c.push(in.TeleportDone{ID: teleport.ID, Pos: teleport.Pos, Rot: teleport.Rot}, in.Loaded{}, in.BatchDone{ChunksPerTick: 64})
 	c.settle()
 	return c
 }

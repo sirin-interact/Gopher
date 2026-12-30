@@ -173,12 +173,13 @@ func (s *Server) Accept(ctx context.Context, raw net.Conn, remote netip.AddrPort
 }
 
 func (s *Server) accept(ctx context.Context, raw net.Conn, remote netip.AddrPort, door port.Door) (*Session, error) {
-	if err := raw.SetReadDeadline(time.Now().Add(s.loginTimeout)); err != nil {
+	until := time.Now().Add(s.loginTimeout * 59 / 60) // the client hangs up a little later and would not see why
+	if err := raw.SetReadDeadline(until); err != nil {
 		return nil, fmt.Errorf("login: %w", err)
 	}
 	c := newStream(raw, s.frames)
 	defer c.leash(ctx, s.lingerTime)()
-	if done, err := s.legacyPing(ctx, c, remote, door); done || err != nil {
+	if done, err := s.legacyPing(ctx, c, until, remote, door); done || err != nil {
 		return nil, err
 	}
 	greet := door.Greeter()
@@ -189,7 +190,7 @@ func (s *Server) accept(ctx context.Context, raw net.Conn, remote netip.AddrPort
 	if h.next == nextStatus {
 		return nil, s.status(ctx, c, h, remote, door)
 	}
-	a := &attempt{Server: s, stream: c, door: door, greet: greet, intention: h, remote: remote}
+	a := &attempt{Server: s, stream: c, door: door, greet: greet, intention: h, remote: remote, until: until}
 	session, err := a.run(ctx)
 	if err != nil {
 		return nil, a.fail(err)

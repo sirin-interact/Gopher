@@ -10,6 +10,7 @@ import (
 	"net/netip"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/sirin-interact/gopher/internal/adapter/auth"
@@ -500,6 +501,44 @@ func TestSlowLogin(t *testing.T) {
 	c.hello("Steve")
 	c.wantDisconnect("multiplayer.disconnect.slow_login")
 	receive(t, done)
+}
+
+// TestPatientLogin: plugins get as long as on Paper, almost until the client gives up.
+func TestPatientLogin(t *testing.T) { synctest.Test(t, testPatientLogin) }
+
+func testPatientLogin(t *testing.T) {
+	takes := func(wait time.Duration) *door {
+		return &door{admit: func(ctx context.Context, a port.LoginAttempt) (port.Admission, error) {
+			select {
+			case <-time.After(wait):
+				return port.Admission{OK: true, Profile: a.Profile}, nil
+			case <-ctx.Done():
+				return port.Admission{}, ctx.Err()
+			}
+		}}
+	}
+	o := options(latest)
+	o.Threshold = -1
+	c, done := dialPipe(t, newServer(t, o), takes(29*time.Second))
+	c.hello("Steve")
+	c.want("login_finished")
+	time.Sleep(2 * time.Second) // the way to the client and back
+	c.send("login_acknowledged", nil)
+	c.state = "configuration"
+	c.want("custom_payload")
+	c.conn.Close()
+	receive(t, done)
+
+	for name, begin := range map[string]func(){"a slow plugin": func() { c.hello("Steve") }, "no name": func() { c.handshake("localhost", nextLogin); c.flush() }} {
+		start := time.Now()
+		c, done = dialPipe(t, newServer(t, options(latest)), takes(time.Minute))
+		begin()
+		c.wantDisconnect("multiplayer.disconnect.slow_login")
+		if took := time.Since(start); took >= 30*time.Second {
+			t.Errorf("%s: the client learns after %v why it cannot join", name, took)
+		}
+		receive(t, done)
+	}
 }
 
 func TestCancelledServer(t *testing.T) {

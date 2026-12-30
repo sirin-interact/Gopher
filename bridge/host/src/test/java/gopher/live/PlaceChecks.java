@@ -14,6 +14,7 @@ import gopher.value.nbt.NbtWriter;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.lang.reflect.Method;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -24,6 +25,7 @@ import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.TreeType;
+import org.bukkit.UnsafeValues;
 import org.bukkit.block.Beacon;
 import org.bukkit.block.Biome;
 import org.bukkit.block.Block;
@@ -109,6 +111,19 @@ final class PlaceChecks {
         same(70, Bukkit.getMonsterSpawnLimit());
         ChunkSnapshot empty = world().getEmptyChunkSnapshot(5, 5, true, true);
         holds(empty.isSectionEmpty(0) && empty.getBlockType(3, 70, 3).isAir(), "air");
+    }
+
+    /** EssentialsX asks for the key of a biome before each random teleport. Newer versions do not have the method any more. */
+    public static void biomesHaveKeys() throws ReflectiveOperationException {
+        Block block = world().getBlockAt(84, 70, 80);
+        for (Method method : UnsafeValues.class.getMethods()) {
+            if (method.getName().equals("getBiomeKey")) {
+                same(block.getBiome().getKey(), method.invoke(Bukkit.getUnsafe(), world(), 84, 70, 80));
+            } else if (method.getName().equals("setBiomeKey")) {
+                method.invoke(Bukkit.getUnsafe(), world(), 84, 70, 80, Biome.DESERT.getKey());
+                same(Biome.DESERT, block.getBiome());
+            }
+        }
     }
 
     // ---- structures ----
