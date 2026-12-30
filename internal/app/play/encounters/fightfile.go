@@ -11,7 +11,7 @@ import (
 const (
 	fightOwedTag  = "Gopher.Podium" // a dragon has died where its podium was not loaded
 	fightEggTag   = "Gopher.Egg"
-	respawnOldTag = "IsRespawning" // instead of the stage in the files of older versions
+	respawnOldTag = "IsRespawning" // instead of the stage in the files of older versions, which cannot start with it
 )
 
 // loadFight gets nil when there is no file.
@@ -103,7 +103,7 @@ func (s *Service) saveFight(l *land) *nbt.Compound {
 		c.PutBool(fightEggTag, true)
 	}
 	if c.Has(respawnOldTag) {
-		c.PutBool(respawnOldTag, f.stage != "")
+		c.PutBool(respawnOldTag, false)
 	}
 	if f.stage == "" {
 		c.Delete("respawn_stage")
