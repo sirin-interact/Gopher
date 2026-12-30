@@ -11,7 +11,7 @@ import (
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0xccb30697c4849c5c
+const Schema uint64 = 0x740b9295c9c001ab
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -469,6 +469,29 @@ func writeInventoryChanges(res *msg.Writer, v plugapi.InventoryChanges) {
 func readInventoryChanges(args *msg.Reader) (v plugapi.InventoryChanges) {
 	v.Revision = args.I64()
 	v.Slots = args.I64()
+	return v
+}
+
+func writePlayerNumbers(res *msg.Writer, v plugapi.PlayerNumbers) {
+	res.I32(v.ID)
+	res.U32(v.Flags)
+	res.F32(v.Health)
+	res.I32(v.Food)
+	res.U8(v.Mode)
+	res.U8(v.Held)
+	res.U8(v.Keys)
+	res.F32(v.Cooldown)
+}
+
+func readPlayerNumbers(args *msg.Reader) (v plugapi.PlayerNumbers) {
+	v.ID = args.I32()
+	v.Flags = args.U32()
+	v.Health = args.F32()
+	v.Food = args.I32()
+	v.Mode = args.U8()
+	v.Held = args.U8()
+	v.Keys = args.U8()
+	v.Cooldown = args.F32()
 	return v
 }
 
@@ -1102,6 +1125,7 @@ var ops = [962]Op{
 	125: {Name: "inv.get", Thread: Sync, Oneway: false, run: opInvGet},
 	126: {Name: "inv.all", Thread: Sync, Oneway: false, run: opInvAll},
 	127: {Name: "inv.info", Thread: Sync, Oneway: false, run: opInvInfo},
+	128: {Name: "server.playerNumbers", Thread: Sync, Oneway: false, run: opServerPlayerNumbers},
 	200: {Name: "block.set", Thread: Main, Oneway: false, run: opBlockSet},
 	201: {Name: "block.setMany", Thread: Main, Oneway: false, run: opBlockSetMany},
 	202: {Name: "block.setEntity", Thread: Main, Oneway: false, run: opBlockSetEntity},
@@ -1656,6 +1680,20 @@ func opInvInfo(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
 		return err
 	}
 	writeInvInfo(res, ret)
+	return nil
+}
+
+func opServerPlayerNumbers(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	ids := readList(args, 4, (*msg.Reader).I32)
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.ServerPlayerNumbers(ids)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	writeList(res, ret, writePlayerNumbers)
 	return nil
 }
 

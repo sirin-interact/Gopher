@@ -204,6 +204,9 @@ op 349 player.invChanges(p player, since i64) -> InventoryChanges sync pure T0;
 op 125 inv.get(i inv, slot i32) -> item sync pure T0;
 op 126 inv.all(i inv) -> list<item> sync pure T0;
 op 127 inv.info(i inv) -> InvInfo sync pure T0;
+// In request order. A player who has left is represented by id -1.
+struct PlayerNumbers { id player; flags u32; health f32; food i32; mode u8; held u8; keys u8; cooldown f32; }
+op 128 server.playerNumbers(ids list<player>) -> list<PlayerNumbers> sync pure T0;
 struct InvInfo { kind str; size i32; menu i32; title opt<text>; at opt<Loc>; holder entity; }
 
 // ---- T1: 10 or more plugins ---------------------------------------------------------------------------------------

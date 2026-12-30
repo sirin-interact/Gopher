@@ -256,7 +256,7 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
     }
 
     /** The number, or 0 when entities of this kind have none. */
-    public final double number(Num what) {
+    public double number(Num what) {
         Glance seen = glance();
         if (seen != null) {
             double known = what == Num.FLAGS ? Integer.toUnsignedLong(info().flags()) : seen.number(what);
