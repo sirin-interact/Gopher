@@ -336,6 +336,35 @@ func TestUpdateOfARunningProgram(t *testing.T) {
 	}
 }
 
+// TestUpdateBesideAScanner has something hold the new program for a moment.
+func TestUpdateBesideAScanner(t *testing.T) {
+	defer func() { rename = os.Rename }()
+	for refusals, works := range map[int]bool{0: true, 3: true, 1000: false} {
+		dir := t.TempDir()
+		path, next := filepath.Join(dir, "gopher"), filepath.Join(dir, "next")
+		for name, content := range map[string]string{path: "old", next: "new"} {
+			if err := os.WriteFile(name, []byte(content), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		left := refusals
+		rename = func(from, to string) error {
+			if left--; left >= 0 {
+				return os.ErrPermission
+			}
+			return os.Rename(from, to)
+		}
+		_, err := swap(next, path)
+		want := "old"
+		if works {
+			want = "new"
+		}
+		if got, _ := os.ReadFile(path); (err == nil) != works || string(got) != want {
+			t.Errorf("after %d refusals the program is %q, %v", refusals, got, err)
+		}
+	}
+}
+
 type transport func(*http.Request) (*http.Response, error)
 
 func (f transport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
