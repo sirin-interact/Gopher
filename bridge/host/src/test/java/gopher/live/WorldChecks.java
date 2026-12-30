@@ -50,6 +50,20 @@ final class WorldChecks {
 
     private WorldChecks() {}
 
+    public static void theWorldListIsAnEditableCopy() {
+        List<World> kept = Bukkit.getWorlds();
+        List<World> worlds = Bukkit.getWorlds();
+        World first = kept.getFirst();
+        same(first, worlds.removeFirst());
+        worlds.add(first);
+        worlds.set(0, first);
+        worlds.clear();
+        holds(worlds.isEmpty(), "edited copy");
+        same(first, kept.getFirst());
+        same(kept, Bukkit.getWorlds());
+        same(first, Bukkit.getWorld(first.getUID()));
+    }
+
     public static void playerListsFollowWorldTransfers() {
         HostWorld home = (HostWorld) world();
         Player alice = LiveChecks.player("Alice");

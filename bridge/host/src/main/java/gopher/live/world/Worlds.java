@@ -7,6 +7,7 @@ import gopher.live.boss.HostRaid;
 import gopher.live.boss.WorldFights;
 import gopher.synth.ClassSpec;
 import gopher.synth.Synthesizer;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -45,7 +46,7 @@ public final class Worlds {
     }
 
     public List<World> all() {
-        return List.copyOf(loaded);
+        return new ArrayList<>(loaded);
     }
 
     /** The world with this number of the core, or null. */
