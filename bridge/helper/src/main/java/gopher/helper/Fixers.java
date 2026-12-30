@@ -20,7 +20,10 @@ final class Fixers {
     /** What a chunk is upgraded to when it was finished in a version that made chunks in another way. */
     private static final Set<String> FINISHED_BEFORE = Set.of("minecraft:full", "minecraft:spawn");
     private static final String CONTEXT = "__context";
-    private static final String DEEPER = "below_zero_retrogen";
+    /** What the upgrade notes about steps that a chunk lacks. The first name is that of 26.4. */
+    private static final String[] LACKS = {"retrogen", "below_zero_retrogen"};
+    /** The version of the data since which worlds go below zero. */
+    private static final int DEEP = 2860;
     /** What the game itself drops when it saves an upgraded chunk. */
     private static final String[] LEFT_OVER = {CONTEXT, "ToBeTicked", "LiquidsToBeTicked", "CarvingMasks"};
 
@@ -181,18 +184,20 @@ final class Fixers {
         }
     }
 
-    /** Calls a chunk finished that lacks nothing but the land below the height at which it ended before 1.18. */
-    static void stayShallow(Object chunk) {
-        Object record = Nbt.compound(chunk, DEEPER);
-        if (record != null && FINISHED_BEFORE.contains(Nbt.string(record, "target_status"))) {
-            call(chunk, "remove", DEEPER);
-            call(chunk, "putString", Nbt.string(chunk, "status").isEmpty() ? "Status" : "status", "minecraft:full");
+    /** Calls a chunk finished that was finished before 1.18, so that it gets no land below the height at which it ended. */
+    static void stayShallow(Object chunk, int from) {
+        if (from >= DEEP || !lacksSteps(chunk)) {
+            return;
         }
+        for (String key : LACKS) {
+            call(chunk, "remove", key);
+        }
+        call(chunk, "putString", Nbt.string(chunk, "status").isEmpty() ? "Status" : "status", "minecraft:full");
     }
 
     /** Reports whether an upgraded chunk was finished before and lacks steps that are new since then. */
     static boolean lacksSteps(Object chunk) {
-        for (String key : new String[]{"retrogen", DEEPER}) {
+        for (String key : LACKS) {
             Object record = Nbt.compound(chunk, key);
             if (record != null && FINISHED_BEFORE.contains(Nbt.string(record, "target_status"))) {
                 return !wasFinished(chunk);

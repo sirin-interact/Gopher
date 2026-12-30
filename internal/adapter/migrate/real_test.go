@@ -336,7 +336,7 @@ func TestRealChunksOfOldVersions(t *testing.T) {
 	}
 }
 
-// TestRealChunksStayShallow: the owner decides whether chunks of Minecraft 1.17 get land below zero.
+// TestRealChunksStayShallow: the owner decides whether chunks of Minecraft 1.16 get land below zero.
 func TestRealChunksStayShallow(t *testing.T) {
 	t.Parallel()
 	old := os.Getenv("GOPHER_OLD_WORLDS")
@@ -351,7 +351,7 @@ func TestRealChunksStayShallow(t *testing.T) {
 				h := to.helper(t)
 				o := Options{Dir: filepath.Join(dir, "world"), Own: filepath.Join(dir, ".gopher"), Version: to.data.Version, Upgrader: h}
 				writeOldLevel(t, o.Dir, "")
-				must(t, os.CopyFS(filepath.Join(o.Dir, "region"), os.DirFS(filepath.Join(old, "1.17.1"))))
+				must(t, os.CopyFS(filepath.Join(o.Dir, "region"), os.DirFS(filepath.Join(old, "1.16"))))
 				must(t, Run(t.Context(), o))
 				w := to.open(t, o.Dir, h, func(w *helper.World) { w.Shallow = func(key.Key) bool { return shallow } })
 				bedrock := to.data.Blocks[to.data.ID("minecraft:block", "minecraft:bedrock")].Default
@@ -362,10 +362,21 @@ func TestRealChunksStayShallow(t *testing.T) {
 					if c == nil || c.Status != world.Full {
 						continue
 					}
-					if c.Get(7, -40, 7) != 0 || c.Get(3, -20, 9) != 0 {
+					below, rocks := 0, 0
+					for i := range int32(256) {
+						for y := int32(-64); y < 0; y++ {
+							if c.Get(i&15, y, i>>4) != 0 {
+								below++
+							}
+						}
+						if c.Get(i&15, 0, i>>4) == bedrock {
+							rocks++
+						}
+					}
+					if below > 0 {
 						deep++
 					}
-					if c.Get(5, 0, 5) == bedrock {
+					if rocks > 0 {
 						floor++
 					}
 					c.Release()

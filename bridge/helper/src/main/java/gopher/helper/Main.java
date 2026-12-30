@@ -234,7 +234,7 @@ public final class Main {
         Place place = places.get(dimension);
         Object chunk = f.chunk(Nbt.read(data), from, place == null ? dimension : place.dimension, place == null ? "" : place.land.world.generator(place.dimension));
         if (shallow) {
-            Fixers.stayShallow(chunk);
+            Fixers.stayShallow(chunk, from);
         }
         if (!Fixers.lacksSteps(chunk)) {
             Fixers.finish(chunk);
