@@ -87,7 +87,7 @@ func ironGolemActs(prey *[]registry.ID) func(*thought) {
 		x, m := t.m.Nature.(*IronGolem), &t.m.mind
 		x.cracks = ironGolemCracks(t.w.s, t.m)
 		if o := t.prey(); o != nil {
-			x.rages(t.w.s.now(t.w.room.Level, t.e), ironGolemRage+m.dice.below(ironGolemRageMore+1), o)
+			x.ragesOn(t, t.w.s.now(t.w.room.Level, t.e), ironGolemRage+m.dice.below(ironGolemRageMore+1), o)
 		}
 		if m.target != 0 || m.dice.below(ironGolemBumpOdds) != 0 {
 			return

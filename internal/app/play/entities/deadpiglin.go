@@ -113,7 +113,7 @@ func livesAsDeadPiglin(t *thought) {
 	o := t.prey()
 	if o != nil && (!x.raging(now) || x.At != o.UUID) {
 		t.plan(deed{do: deadPiglinRagesAt, other: o.ID})
-	} else if o != nil && (t.e.Age+int32(t.e.ID))%deadPiglinRenews == 0 {
+	} else if o != nil && t.found == 0 && (t.e.Age+int32(t.e.ID))%deadPiglinRenews == 0 {
 		x.rages(now, deadPiglinRage+m.dice.below(deadPiglinRageMore), o)
 	}
 	raging := x.raging(now)
