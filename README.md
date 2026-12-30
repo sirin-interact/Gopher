@@ -10,7 +10,7 @@ Gopher is a Minecraft: Java Edition server written in Go that runs existing Bukk
 
 The network, the tick loop, the world and the storage are Go. Plugins run unmodified in a JVM next to it and talk to the server through shared memory. One binary covers Minecraft 1.21.11, 26.1.2, 26.2, 26.3 and 26.4.1.
 
-There is no stable release yet. Survival is playable and most plugins we tried do their job, but parts of the game are still being built, so keep a backup of any world you care about.
+There is no stable release yet. All of survival is there, from villages and raids to the wither and the dragon, and most plugins that we tried do their job. Keep a backup of any world you care about.
 
 ## Performance
 
@@ -121,10 +121,10 @@ On the main channel the side that waits first spins, usually for up to 200 µs, 
 The 228 calls and 152 events of the bridge are declared in [`bridge.idl`](bridge/idl/bridge.idl), and the code that packs and unpacks them is generated from it for both sides.
 
 - **Events that nobody listens to stay in Go.** The JVM keeps one bit per event in shared memory, and the server looks at it before it builds an event.
-- **Repeated block reads stay in the JVM.** When a plugin reads a chunk section for the second time in a tick, the JVM gets a copy of all of it. Counters in shared memory go up with every change, and a read compares them before it uses the copy. That takes a few nanoseconds.
+- **Repeated questions stay in the JVM.** When a plugin reads a chunk section for the second time in a tick, the JVM gets a copy of all of it. Counters in shared memory go up with every change, and a read compares them before it uses the copy. That takes a few nanoseconds. The inventory of a player and the list of players in a world work the same way. The world and the ping of each player lie in shared memory themselves, and what a plugin has read about a mob counts until something can have changed.
 - **The API comes from Paper.** Plugins link against the `paper-api` jar of your Minecraft version. The classes that connect its interfaces to our code are written as bytecode when they are first used, with the class file API of the JDK. That is how one plugin host serves five versions of the API. The log names methods and events that a plugin uses and Gopher does not have.
 - **Old plugins are adapted while they load.** Every jar is compared with the API, and calls that no longer fit are rewritten. Plugins from before 1.13 can go on using the old material names. On 1.21.11, plugins built against the names of Spigot are translated as on Paper; the names come from the server jar that Paper left in `versions`, or that you put into `.gopher/names`.
-- **Server internals exist when they are asked for.** ProtocolLib, ViaVersion or TAB reach for `net.minecraft`. If a jar needs that, the classes of Mojang's server jar on your machine are loaded, and what Paper adds to them is patched in. The server object that plugins find never ran; it holds what they usually read there, filled in from the Go side. A player's packets pass through the JVM only if a plugin has hooked into that connection, or into all of them.
+- **Server internals exist when they are asked for.** ProtocolLib, ViaVersion or TAB reach for `net.minecraft`. If a jar needs that, the classes of Mojang's server jar on your machine are loaded, and what Paper adds to them is patched in. The server object that plugins find never ran; it holds what they usually read there, filled in from the Go side. A player's packets pass through the JVM only if a plugin has hooked into that connection, or into all of them. Up to eight threads run these hooks, and each player stays on one of them, so a hook that hangs holds up only the players on its thread.
 
 ### Storage
 
@@ -172,21 +172,27 @@ Every change is tested on Linux and Windows, there also with the race detector, 
 
 ## Plugins
 
-We put 67 popular plugins on Gopher and had bots use them: buy from a shop, roll back griefing, log in, claim land. 58 work, 2 work in part, 7 don't.
+We put 343 plugins on Gopher, among them many of the most popular ones, and had bots use them: buy from a shop, roll back griefing, log in, claim land. Where something looked wrong we tried the same on Paper.
 
-| | Working |
+| | |
+|---|---:|
+| Work | 289 |
+| Work in part | 13 |
+| Start, but the bots lacked something to try them, such as a proxy or a mod | 13 |
+| Do not work | 28 |
+
+More than half of those that do not work fail on Paper as well or have no release for these versions. [All of them by name](docs/plugin-list.md), with what is wrong. Some that work:
+
+| | |
 |---|---|
 | Permissions, economy, chat | LuckPerms, VaultUnlocked, EssentialsX, PlaceholderAPI, PlayerPoints, CarbonChat, LPC, InteractiveChat |
-| Protection, moderation | WorldGuard, GriefPrevention, Towny, CoreProtect, LibertyBans, AuthMe, Grimac, Orebfuscator |
+| Protection, moderation | WorldGuard, GriefPrevention, Towny, CoreProtect, LibertyBans, AuthMe, GrimAC, Orebfuscator |
 | Building, worlds | WorldEdit, FastAsyncWorldEdit, Multiverse-Core, Chunky, HuskHomes |
 | Gameplay | Skript, AuraSkills, LevelledMobs, SmartSpawner, LifeStealZ, QuickShop-Hikari, ChestShop, CrazyCrates, DeluxeMenus, zMenu, GSit, InvSee++, Parkour, ScreamingBedWars, BentoBox |
 | Packets, display | ProtocolLib, PacketEvents, ViaVersion, TAB, FancyNpcs, FancyHolograms, NBT-API, SimpleScore |
-| Other | Geyser, Floodgate, BedrockParity, DiscordSRV, Simple Voice Chat, SkinsRestorer, AzuVotifier, Plan, MiniMOTD, BlueMap |
+| Other | Geyser, Floodgate, BedrockParity, DiscordSRV, Simple Voice Chat, SkinsRestorer, AzuVotifier, Plan, MiniMOTD, BlueMap, Dynmap |
 
-- In part: CrateReloaded (only 1.21.11), VeinMiner (only 1.21.11 and 26.4.1)
-- No release for 26.4.1: DecentHolograms (works on 1.21.11), BedWars1058, EzChestShop, Themis, ZNPCsPlus, Novaconomy, ServerUtils
-
-The bots check what a plugin is mainly used for, not every setting. ViaVersion and PacketEvents only ran along, and Geyser and DiscordSRV were tried without a Bedrock client and without Discord. If yours misbehaves, open an issue with its name and version.
+The bots check what a plugin is mainly used for, not every setting. If yours misbehaves, open an issue with its name and version.
 
 ## Getting started
 
