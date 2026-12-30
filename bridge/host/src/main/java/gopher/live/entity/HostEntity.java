@@ -111,6 +111,7 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
         first = now;
         id = now.id();
         glance = null;
+        look = null;
     }
 
     /** The core does not have the entity yet. It is described the first time and again when it is there. */

@@ -11,6 +11,7 @@ import static gopher.value.Check.same;
 
 import gopher.boot.HostContext;
 import gopher.gen.Loc;
+import gopher.gen.Num;
 import gopher.link.TestRegion;
 import gopher.live.entity.EntityKinds;
 import java.lang.ref.WeakReference;
@@ -332,6 +333,7 @@ final class EntityChecks {
             cow.getAttribute(Attribute.MAX_HEALTH);
         }
         holds(ops.size() < 10, ops.size() + " questions about one cow");
+        holds(Num.values().length <= Long.SIZE, "a glance has one bit for each kind of number");
         cow.damage(5);
         same(15.0, cow.getHealth());
         cow.getAttribute(Attribute.MAX_HEALTH).setBaseValue(30);
