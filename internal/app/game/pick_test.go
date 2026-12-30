@@ -100,11 +100,12 @@ func TestPickOfEveryVersion(t *testing.T) {
 		r.must("gamemode creative Alice")
 		r.must(fmt.Sprintf("setblock %d %d %d minecraft:stone", at.X, at.Y+1, at.Z)) // vines hang from it
 		a.fill(map[int]string{0: "dirt"})
-		for block, want := range map[string]string{
-			"diamond_block": "diamond_block", "wheat": "wheat_seeds", "potted_poppy": "poppy", "flower_pot": "flower_pot", "redstone_wire": "redstone", "wall_torch": "torch",
-			"piston_head[type=sticky,facing=up]": "sticky_piston", "attached_melon_stem": "melon_seeds", "tall_seagrass": "seagrass", "cave_vines_plant": "glow_berries",
-			"candle_cake": "cake", "water": "", "powder_snow": "powder_snow_bucket", "oak_wall_sign": "oak_sign", "light[level=7]": "light",
+		for _, c := range [][2]string{
+			{"diamond_block", "diamond_block"}, {"wheat", "wheat_seeds"}, {"potted_poppy", "poppy"}, {"flower_pot", "flower_pot"}, {"redstone_wire", "redstone"}, {"wall_torch", "torch"},
+			{"piston_head[type=sticky,facing=up]", "sticky_piston"}, {"attached_melon_stem", "melon_seeds"}, {"tall_seagrass", "seagrass"}, {"cave_vines_plant", "glow_berries"},
+			{"candle_cake", "cake"}, {"powder_snow", "powder_snow_bucket"}, {"oak_wall_sign", "oak_sign"}, {"light[level=7]", "light"}, {"water", ""}, // which flows into others
 		} {
+			block, want := c[0], c[1]
 			set(block)
 			a.fill(nil)
 			pick(false)
@@ -112,6 +113,7 @@ func TestPickOfEveryVersion(t *testing.T) {
 				t.Errorf("%s gives %q", block, got)
 			}
 		}
+		r.must(fmt.Sprintf("fill %d %d %d %d %d %d air replace minecraft:water", at.X-8, at.Y, at.Z-8, at.X+8, at.Y, at.Z+8))
 		set("light[level=7]")
 		a.fill(nil)
 		if pick(false); !strings.Contains(a.slot(0), `level: "7"`) && !strings.Contains(a.slot(0), `level:"7"`) {

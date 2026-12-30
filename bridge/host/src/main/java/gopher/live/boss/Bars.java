@@ -3,11 +3,13 @@ package gopher.live.boss;
 import gopher.boot.HostContext;
 import gopher.gen.BarFlag;
 import gopher.gen.BarPart;
+import gopher.live.Live;
 import gopher.synth.ClassSpec;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import net.kyori.adventure.bossbar.BossBar;
@@ -33,31 +35,42 @@ public final class Bars {
     public static void install(HostContext context) {
         context.provider(PROVIDER, Provider.class.getName());
         context.synthesizer().register(ClassSpec.named(HostBossBar.CLASS).extending(HostBossBar.class.getName()));
-        context.synthesizer().register(ClassSpec.named(HostBossBar.KEYED).extending(HostBossBar.class.getName())
+        context.synthesizer().register(ClassSpec.named(HostBossBar.KEYED).extending(NamedBossBar.class.getName())
                 .implementing(KeyedBossBar.class.getName()));
     }
 
     public static KeyedBossBar create(NamespacedKey key, String title, BarColor color, BarStyle style,
             org.bukkit.boss.BarFlag... flags) {
         KeyedBossBar bar = HostBossBar.of(key, title, color, style, flags);
+        ((NamedBossBar) bar).begin();
         NAMED.put(key, bar);
         return bar;
     }
 
+    /** Commands make and remove such bars, too. */
     public static KeyedBossBar get(NamespacedKey key) {
-        return NAMED.get(key);
+        if (!Live.onServerThread()) {
+            return NAMED.get(key);
+        }
+        if (!NamedBossBar.isThere(key)) {
+            NAMED.remove(key);
+            return null;
+        }
+        return NAMED.computeIfAbsent(key, name -> HostBossBar.of(name, "", BarColor.WHITE, BarStyle.SOLID));
     }
 
     public static List<KeyedBossBar> named() {
-        return List.copyOf(NAMED.values());
+        return Live.onServerThread() ? NamedBossBar.names().stream().map(Bars::get).filter(Objects::nonNull).toList()
+                : List.copyOf(NAMED.values());
     }
 
     public static boolean remove(NamespacedKey key) {
-        KeyedBossBar bar = NAMED.remove(key);
-        if (bar != null) {
-            bar.removeAll();
+        boolean known = get(key) != null;
+        NAMED.remove(key);
+        if (known) {
+            NamedBossBar.remove(key);
         }
-        return bar != null;
+        return known;
     }
 
     public static void show(BossBar bar, Player player) {

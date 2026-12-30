@@ -528,7 +528,7 @@ func (f *fixture) ticks(n int) {
 // until ticks until cond holds.
 func (f *fixture) until(what string, cond func() bool) {
 	f.t.Helper()
-	for end := time.Now().Add(time.Minute); !cond(); {
+	for end := time.Now().Add(5 * time.Minute); !cond(); { // Java alone may need one to start
 		if time.Now().After(end) {
 			f.t.Fatalf("timeout: %s", what)
 		}

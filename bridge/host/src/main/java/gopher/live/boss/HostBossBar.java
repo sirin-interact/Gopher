@@ -25,14 +25,14 @@ public abstract class HostBossBar implements BossBar {
         org.bukkit.boss.BarFlag.PLAY_BOSS_MUSIC, org.bukkit.boss.BarFlag.CREATE_FOG};
 
     private final WireBar bar = new WireBar();
-    private final Set<Player> players = new LinkedHashSet<>();
-    private final Set<org.bukkit.boss.BarFlag> flags = EnumSet.noneOf(org.bukkit.boss.BarFlag.class);
+    final Set<Player> players = new LinkedHashSet<>();
+    final Set<org.bukkit.boss.BarFlag> flags = EnumSet.noneOf(org.bukkit.boss.BarFlag.class);
     private NamespacedKey key;
-    private Component title = Component.empty();
-    private BarColor color;
-    private BarStyle style;
-    private double progress = 1;
-    private boolean visible = true;
+    Component title = Component.empty();
+    BarColor color;
+    BarStyle style;
+    double progress = 1;
+    boolean visible = true;
 
     public static BossBar of(String title, BarColor color, BarStyle style, org.bukkit.boss.BarFlag... flags) {
         return fill(HostContext.current().synthesizer().<HostBossBar>create(CLASS), null, title, color, style, flags);
@@ -62,10 +62,35 @@ public abstract class HostBossBar implements BossBar {
         return new WireBar.Look(title, (float) progress, color.ordinal(), style.ordinal(), bits);
     }
 
-    private void changed(BarPart part) {
+    /** Brings in what others have changed. */
+    void follow() {}
+
+    void changed(BarPart part) {
         if (!players.isEmpty()) {
             bar.update(look(), WireBar.bit(part));
         }
+    }
+
+    /** The player is among those who see it already. */
+    void show(Player player) {
+        if (players.size() == 1) {
+            bar.create(look());
+        }
+        bar.add(player);
+        Bars.watches(player, this, true);
+    }
+
+    void hide(Player player) {
+        Bars.watches(player, this, false);
+        bar.remove(player);
+        if (players.isEmpty()) {
+            bar.free();
+        }
+    }
+
+    void hideFromAll() {
+        players.forEach(player -> Bars.watches(player, this, false));
+        bar.free();
     }
 
     public NamespacedKey getKey() {
@@ -74,11 +99,13 @@ public abstract class HostBossBar implements BossBar {
 
     @Override
     public synchronized String getTitle() {
+        follow();
         return Texts.toLegacy(title);
     }
 
     @Override
     public synchronized void setTitle(String title) {
+        follow();
         Component wanted = title == null ? Component.empty() : Texts.fromLegacy(title);
         if (!wanted.equals(this.title)) {
             this.title = wanted;
@@ -88,11 +115,13 @@ public abstract class HostBossBar implements BossBar {
 
     @Override
     public synchronized BarColor getColor() {
+        follow();
         return color;
     }
 
     @Override
     public synchronized void setColor(BarColor color) {
+        follow();
         if (color != this.color) {
             this.color = color;
             changed(BarPart.STYLE);
@@ -101,11 +130,13 @@ public abstract class HostBossBar implements BossBar {
 
     @Override
     public synchronized BarStyle getStyle() {
+        follow();
         return style;
     }
 
     @Override
     public synchronized void setStyle(BarStyle style) {
+        follow();
         if (style != this.style) {
             this.style = style;
             changed(BarPart.STYLE);
@@ -114,6 +145,7 @@ public abstract class HostBossBar implements BossBar {
 
     @Override
     public synchronized void addFlag(org.bukkit.boss.BarFlag flag) {
+        follow();
         if (flags.add(flag)) {
             changed(BarPart.FLAGS);
         }
@@ -121,6 +153,7 @@ public abstract class HostBossBar implements BossBar {
 
     @Override
     public synchronized void removeFlag(org.bukkit.boss.BarFlag flag) {
+        follow();
         if (flags.remove(flag)) {
             changed(BarPart.FLAGS);
         }
@@ -128,16 +161,19 @@ public abstract class HostBossBar implements BossBar {
 
     @Override
     public synchronized boolean hasFlag(org.bukkit.boss.BarFlag flag) {
+        follow();
         return flags.contains(flag);
     }
 
     @Override
     public synchronized double getProgress() {
+        follow();
         return progress;
     }
 
     @Override
     public synchronized void setProgress(double progress) {
+        follow();
         if (!(progress >= 0 && progress <= 1)) {
             throw new IllegalArgumentException("a bar cannot be filled to " + progress);
         }
@@ -149,50 +185,44 @@ public abstract class HostBossBar implements BossBar {
 
     @Override
     public synchronized void addPlayer(Player player) {
-        if (!player.isOnline()) {
-            return;
-        }
-        if (players.isEmpty()) {
-            bar.create(look());
-        }
-        if (players.add(player)) {
-            bar.add(player);
-            Bars.watches(player, this, true);
+        follow();
+        if (player.isOnline() && players.add(player)) {
+            show(player);
         }
     }
 
     @Override
     public synchronized void removePlayer(Player player) {
+        follow();
         if (players.remove(player)) {
-            Bars.watches(player, this, false);
-            bar.remove(player);
-            if (players.isEmpty()) {
-                bar.free();
-            }
+            hide(player);
         }
     }
 
     @Override
     public synchronized void removeAll() {
+        follow();
         if (!players.isEmpty()) {
-            players.forEach(player -> Bars.watches(player, this, false));
+            hideFromAll();
             players.clear();
-            bar.free();
         }
     }
 
     @Override
     public synchronized List<Player> getPlayers() {
+        follow();
         return List.copyOf(players);
     }
 
     @Override
     public synchronized boolean isVisible() {
+        follow();
         return visible;
     }
 
     @Override
     public synchronized void setVisible(boolean visible) {
+        follow();
         if (this.visible != visible) {
             this.visible = visible;
             changed(BarPart.FLAGS);
