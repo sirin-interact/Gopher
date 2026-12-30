@@ -437,6 +437,8 @@ honoured global spam-limiter.recipe-spam-limit 50
 honoured global spam-limiter.tab-spam-increment 2
 honoured global spam-limiter.tab-spam-limit 50
 silent world chunks.unload-frozen-chunks true
+silent world hopper.can-load-chunks true
+silent spigot world-settings.default.hopper-can-load-chunks true
 honoured world entities.spawning.disable-mob-spawner-spawn-egg-transformation true
 honoured world entities.spawning.duplicate-uuid.mode DELETE
 honoured world entities.spawning.duplicate-uuid.safe-regen-delete-range 5

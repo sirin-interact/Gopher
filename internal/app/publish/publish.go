@@ -44,6 +44,8 @@ type Options struct {
 	Workers int // of the pool that runs the publish phase
 	// Reach overrides how many chunks away an entity type is visible in a level.
 	Reach func(*tick.Level, registry.ID) int32
+	// Height is how many blocks above or below its viewers an entity type is visible in a level, 0 for any. Nil stands for any everywhere.
+	Height func(*tick.Level, registry.ID) int32
 	// SendRate is the most chunks per second for one player, 0 for no limit.
 	SendRate float32
 	// AntiXray returns which blocks of a level clients do not learn about, nil for none anywhere. It is asked once per level.
@@ -69,6 +71,7 @@ type Publisher struct {
 	looks   Looks
 	chunks  Chunks
 	reachOf func(*tick.Level, registry.ID) int32
+	height  func(*tick.Level, registry.ID) int32
 	log     tick.Logger
 
 	antiXray func(*tick.Level) AntiXray
@@ -116,7 +119,7 @@ const ticksPerSecond = 20
 
 func New(o Options) *Publisher {
 	p := &Publisher{
-		data: o.Data, codec: o.Codec, framer: o.Framer, network: o.Network, looks: o.Looks, chunks: o.Chunks, reachOf: o.Reach, log: o.Log,
+		data: o.Data, codec: o.Codec, framer: o.Framer, network: o.Network, looks: o.Looks, chunks: o.Chunks, reachOf: o.Reach, height: o.Height, log: o.Log,
 		antiXray: o.AntiXray, trusted: o.Trusted, explores: o.Explores, signalOf: o.Signal,
 		sendRate: math.MaxFloat32, workers: make([]worker, max(1, o.Workers)), bodies: map[entity.ID]*Viewer{}, byDim: map[key.Key]*level{},
 	}

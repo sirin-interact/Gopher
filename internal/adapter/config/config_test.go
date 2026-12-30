@@ -136,7 +136,7 @@ func TestEveryKeyIsTreatedByItsClass(t *testing.T) {
 			t.Errorf("%s %s=%s: is listed as %s, but changed the result: %v", file, key, value, class, changed)
 		}
 	}
-	if count["honoured"] != 409 || count["silent"] != 63 {
+	if count["honoured"] != 409 || count["silent"] != 65 {
 		t.Errorf("unexpected number of keys: %v", count)
 	}
 	for _, table := range []struct {
@@ -146,8 +146,8 @@ func TestEveryKeyIsTreatedByItsClass(t *testing.T) {
 	}{
 		{"server.properties", "", unsupported.properties, 3},
 		{"global", "", unsupported.global, 2},
-		{"world", "", unsupported.world, 39},
-		{"spigot", "world-settings.default.", unsupported.spigotWorld, 4},
+		{"world", "", unsupported.world, 38},
+		{"spigot", "world-settings.default.", unsupported.spigotWorld, 3},
 	} {
 		n := 0
 		eachLeaf(table.prefix, table.root, func(key string, leaf *yaml.Node) {
@@ -613,10 +613,10 @@ func TestManyChangesAreNamedOnce(t *testing.T) {
 	_, log := files{
 		"server.properties": "white-list=false\n",
 		worldPath:           "entities: {spawning: {wandering-trader: {spawn-chance-max: 1, spawn-chance-min: 1, spawn-day-length: 1}}}\n",
-		"spigot.yml":        "world-settings:\n  default:\n    below-zero-generation-in-existing-chunks: false\n  world_nether:\n    hopper-can-load-chunks: true\n",
+		"spigot.yml":        "world-settings:\n  default:\n    below-zero-generation-in-existing-chunks: false\n  world_nether:\n    below-zero-generation-in-existing-chunks: false\n",
 	}.load(t)
 	want := "These changed settings have no effect in Gopher: entities.spawning.wandering-trader.* in config/paper-world-defaults.yml; " +
-		"world-settings.default.below-zero-generation-in-existing-chunks, world-settings.world_nether.hopper-can-load-chunks in spigot.yml"
+		"world-settings.default.below-zero-generation-in-existing-chunks, world-settings.world_nether.below-zero-generation-in-existing-chunks in spigot.yml"
 	if len(log.warn) != 1 || log.warn[0] != want {
 		t.Errorf("got %q", log.warn)
 	}

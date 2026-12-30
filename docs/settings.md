@@ -23,7 +23,7 @@ Files of forks, such as `purpur.yml` or `pufferfish.yml`, are not read. The log 
 At each start the log names the settings that you have changed and that do nothing here:
 
 ```
-[12:00:00 WARN]: These changed settings have no effect in Gopher: misc.use-dimension-type-for-custom-spawners in config/paper-global.yml; hopper.can-load-chunks in config/paper-world-defaults.yml
+[12:00:00 WARN]: These changed settings have no effect in Gopher: misc.below-zero-generation-in-existing-chunks in config/paper-global.yml; environment.fix-missing-tree-snow in config/paper-world-defaults.yml
 ```
 
 What is not in this line works, with one exception. Settings that only tune the inside of Paper pass without a word, because Gopher is built differently. These are the ones that people ask about:
@@ -34,6 +34,7 @@ What is not in this line works, with one exception. Settings that only tune the 
 | `chunk-loading-advanced.player-max-concurrent-chunk-loads`, `player-max-concurrent-chunk-generates` | No limit. The rates in `chunk-loading-basic` work. |
 | `players.auto-save.max-per-tick` | No limit. Players are saved in different ticks, and the files are written while the ticks go on. `players.auto-save.rate` works. |
 | `max-tick-time` in `server.properties` | `watchdog.timeout-seconds` ends a server that hangs (`settings.timeout-time` in `spigot.yml`). |
+| `hopper.can-load-chunks` | Hoppers run only where the chunks around them are loaded, so they have none to load. |
 | `environment.optimize-explosions` | There is only one implementation. |
 | `spam-limiter.incoming-packet-threshold` | Quick clicks are never ignored. `packet-limiter` limits them. |
 | `key-rotation-period-seconds` in `server.properties` | Every connection has a key of its own. |

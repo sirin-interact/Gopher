@@ -51,6 +51,8 @@ type Settings struct {
 	Cylinder   bool // the distances in Groups count apart for the height, not as an ellipsoid
 	NoArrivals bool // nothing appears by itself
 
+	OneOverworld bool // phantoms, traders, patrols, cats and sieges come to the overworld only, not to others of its kind
+
 	QuickShields bool // a hit that a shield stops is not followed by a pause
 	LazyGear     bool // what somebody holds counts from the next tick on, not at once
 

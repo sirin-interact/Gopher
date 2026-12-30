@@ -46,8 +46,6 @@ environment:
   treasure-maps: !together
     find-already-discovered:
       villager-trade: false
-hopper:
-  can-load-chunks: false
 misc:
   allow-remote-ender-dragon-respawning: false
   sound-radius:

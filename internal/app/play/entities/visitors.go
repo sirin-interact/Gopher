@@ -30,9 +30,12 @@ func (s *Entities) visitorsOf(level int) *visitorTimes {
 	return v
 }
 
-// visited reports whether visitors know a level. They only come to worlds of the kind of the overworld.
+// visited reports whether visitors know a level. They only come to worlds of the kind of the overworld, or to that one alone.
 func (s *Entities) visited(l *tick.Level) bool {
-	return l.Dim.Type == s.data.ID("minecraft:dimension_type", "minecraft:overworld")
+	if l.Dim.Key == "minecraft:overworld" {
+		return true
+	}
+	return l.Dim.Type == s.data.ID("minecraft:dimension_type", "minecraft:overworld") && !s.rooms[l.Index].set.OneOverworld
 }
 
 // tickVisitors lets phantoms, wandering traders, patrols, cats and sieges come.
