@@ -38,6 +38,7 @@ var (
 		"entities.spawning.ticks-per-spawn.water_creature":             "ticks-per.water-spawns",
 	}
 	spigotGlobal = map[string]string{
+		belowZero:                                           "world-settings.default.below-zero-generation-in-existing-chunks",
 		"advancements.disable-saving":                       "advancements.disable-saving",
 		"advancements.disabled":                             "advancements.disabled",
 		"anticheat.moved-too-quickly-multiplier":            "settings.moved-too-quickly-multiplier",

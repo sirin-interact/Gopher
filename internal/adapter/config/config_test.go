@@ -136,50 +136,23 @@ func TestEveryKeyIsTreatedByItsClass(t *testing.T) {
 			t.Errorf("%s %s=%s: is listed as %s, but changed the result: %v", file, key, value, class, changed)
 		}
 	}
-	if count["honoured"] != 453 || count["silent"] != 61 {
+	if count["honoured"] != 456 || count["silent"] != 61 {
 		t.Errorf("unexpected number of keys: %v", count)
 	}
-	for _, table := range []struct {
-		file, prefix string
-		root         *yaml.Node
-		count        int
-	}{
-		{"server.properties", "", unsupported.properties, 3},
-		{"global", "", unsupported.global, 1},
-		{"world", "", unsupported.world, 1},
-		{"spigot", "world-settings.default.", unsupported.spigotWorld, 1},
-	} {
-		n := 0
-		eachLeaf(table.prefix, table.root, func(key string, leaf *yaml.Node) {
-			n++
-			value := "417"
-			if leaf.Kind == yaml.SequenceNode {
-				value = "[other]"
-			} else if leaf.Kind == yaml.MappingNode {
-				value = "{other: 1}"
-			}
-			got, log := one(t, table.file, key, value)
-			if len(log.warn) != 1 || !strings.Contains(log.warn[0], " "+key+" in ") {
-				t.Errorf("%s %s=%s: want one warning with the key, got %q", table.file, key, value, log.warn)
-			}
-			if !reflect.DeepEqual(got, usual) {
-				t.Errorf("%s %s has an effect but is listed as unsupported", table.file, key)
-			}
-		})
-		if n != table.count {
-			t.Errorf("%s has %d unsupported keys, want %d", table.file, n, table.count)
+	n := 0
+	entries(unsupported.properties, func(key string, _ *yaml.Node) {
+		n++
+		got, log := one(t, "server.properties", key, "417")
+		if len(log.warn) != 1 || !strings.Contains(log.warn[0], " "+key+" in server.properties") {
+			t.Errorf("%s=417: want one warning with the key, got %q", key, log.warn)
 		}
-	}
-}
-
-func eachLeaf(prefix string, table *yaml.Node, f func(key string, leaf *yaml.Node)) {
-	entries(table, func(name string, n *yaml.Node) {
-		if n.Kind == yaml.MappingNode && len(n.Content) > 0 && n.Tag != whole {
-			eachLeaf(prefix+name+".", n, f)
-		} else {
-			f(prefix+name, n)
+		if !reflect.DeepEqual(got, usual) {
+			t.Errorf("%s has an effect but is listed as unsupported", key)
 		}
 	})
+	if n != 3 {
+		t.Errorf("%d settings have no effect", n)
+	}
 }
 
 func TestLimitsOfTexts(t *testing.T) {
@@ -208,16 +181,12 @@ func TestFormerNames(t *testing.T) {
 }
 
 func TestUnsupportedDefaultsAreSilent(t *testing.T) {
-	folder := files{"server.properties": "white-list=false\n"}
-	for name, file := range map[string]string{"global": globalPath, "world": worldPath} {
-		data, err := unsupportedFiles.ReadFile("unsupported/" + name + ".yml")
-		if err != nil {
-			t.Fatal(err)
-		}
-		folder[file] = strings.ReplaceAll(string(data), whole, "")
-	}
-	if _, log := folder.load(t); len(log.warn) > 0 {
+	c, log := files{"server.properties": "white-list=false\nenable-jmx-monitoring=False\ntext-filtering-config=\ntext-filtering-version=0.0\n"}.load(t)
+	if len(log.warn) > 0 {
 		t.Errorf("got %q", log.warn)
+	}
+	if c.opt.Version = "1.21.11"; len(c.ignored) > 0 {
+		t.Errorf("got %q", c.ignored)
 	}
 }
 
@@ -287,13 +256,13 @@ func TestWorldFiles(t *testing.T) {
 	folder := files{
 		"server.properties": "white-list=false\n",
 		worldPath:           "chunks: {view-distance: 6, simulation-distance: 5}\n",
-		former:              "chunks: {view-distance: 3}\nenvironment: {fix-missing-tree-snow: true}\n",
+		former:              "chunks: {view-distance: 3}\nenvironment: {fix-missing-tree-snow: maybe}\n",
 	}
 	c, log := folder.load(t)
 	if w := world(t, c, "world", place, former); w.ViewDistance != 3 || w.SimulationDistance != 5 {
 		t.Errorf("former place: got %+v", w)
 	}
-	if len(log.warn) != 1 || !strings.HasSuffix(log.warn[0], "environment.fix-missing-tree-snow in "+former) {
+	if len(log.warn) != 1 || !strings.Contains(log.warn[0], former+": environment.fix-missing-tree-snow") {
 		t.Errorf("got %q", log.warn)
 	}
 	folder[place] = "chunks: {view-distance: 4}\n"
@@ -609,16 +578,26 @@ func TestReplyToUnknownCommands(t *testing.T) {
 	}
 }
 
-func TestChangesOfAllFilesAreNamedOnce(t *testing.T) {
-	_, log := files{
-		"server.properties": "white-list=false\n",
-		worldPath:           "unsupported-settings: {fix-invulnerable-end-crystal-exploit: false}\n",
-		"spigot.yml":        "world-settings:\n  default:\n    below-zero-generation-in-existing-chunks: false\n  world_nether:\n    below-zero-generation-in-existing-chunks: false\n",
-	}.load(t)
-	want := "These changed settings have no effect in Gopher: unsupported-settings.fix-invulnerable-end-crystal-exploit in config/paper-world-defaults.yml; " +
-		"world-settings.default.below-zero-generation-in-existing-chunks, world-settings.world_nether.below-zero-generation-in-existing-chunks in spigot.yml"
-	if len(log.warn) != 1 || log.warn[0] != want {
+func TestChangesWithoutEffectAreNamedOnce(t *testing.T) {
+	_, log := files{"server.properties": "white-list=false\nenable-jmx-monitoring=true\ntext-filtering-version=2\n"}.load(t)
+	if want := "These changed settings have no effect in Gopher: enable-jmx-monitoring, text-filtering-version in server.properties"; len(log.warn) != 1 || log.warn[0] != want {
 		t.Errorf("got %q", log.warn)
+	}
+}
+
+func TestBelowZeroForEachWorld(t *testing.T) {
+	const name = "below-zero-generation-in-existing-chunks"
+	for _, c := range []struct {
+		folder     files
+		world, end bool
+	}{
+		{files{}, true, true}, {files{globalPath: "misc: {" + name + ": false}\n"}, false, false},
+		{files{"spigot.yml": "world-settings: {default: {" + name + ": false}, world_the_end: {" + name + ": true}}\n"}, false, true},
+	} {
+		loaded, _ := c.folder.load(t)
+		if got := [2]bool{world(t, loaded, "world").BelowZero, world(t, loaded, "world_the_end").BelowZero}; got != [2]bool{c.world, c.end} {
+			t.Errorf("%v: got %v", c.folder, got)
+		}
 	}
 }
 

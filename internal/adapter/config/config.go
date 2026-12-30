@@ -63,7 +63,7 @@ type Config struct {
 	hasGlobal   bool
 	hasOld      bool
 	before119   bool // paper.yml counts, as long as the files that have replaced it do not exist
-	ignored     []ignored
+	ignored     []string
 	warned      sync.Map // what was said about settings that several worlds share
 }
 
@@ -157,9 +157,9 @@ func (c *Config) loadProperties() error {
 	file := layer{file: c.opt.PropertiesFile, root: parseProperties(data), flat: true}
 	c.properties = settings{layers: []layer{file, {file: "command line", root: mapping(c.opt.Properties), flat: true}}, warnf: c.warnf}
 	c.Properties = c.properties.server(c.opt.Version)
-	c.lookForUnsupported(file.file, "", file.root, unsupported.properties, nil)
+	c.lookForUnsupported(file.root, unsupported.properties)
 	if !atLeast(c.opt.Version, "26.4") {
-		c.lookForUnsupported(file.file, "", file.root, unsupported.laterProperties, nil)
+		c.lookForUnsupported(file.root, unsupported.laterProperties)
 		c.OldStatus, c.Doors, c.Contact = true, nil, ""
 	}
 	c.reportRemoved(file.root)
@@ -264,16 +264,11 @@ func (c *Config) loadPaper() error {
 		c.oldWorld("default"),
 		paperWorld(worldFile, worlds),
 	}
-	c.lookForUnsupported(globalFile, "", global, unsupported.global, formerGlobal)
-	c.lookForUnsupported(worldFile, "", worlds, unsupported.world, formerWorld)
 	if list := at(spigot, coreOrders); list != nil {
 		c.CoreOrders = words(list)
 	} else if spigot != nil || !atLeast(c.opt.Version, "26.4") {
 		c.CoreOrders = slices.Clone(usualCoreOrders)
 	}
-	entries(c.perWorld, func(name string, world *yaml.Node) {
-		c.lookForUnsupported(c.opt.SpigotFile, "world-settings."+name+".", world, unsupported.spigotWorld, nil)
-	})
 	return nil
 }
 
@@ -303,8 +298,6 @@ func (c *Config) World(name string, files ...string) (World, error) {
 		}
 		if root != nil {
 			layers = append(layers, paperWorld(file, root))
-			c.lookForUnsupported(file, "", root, unsupported.world, formerWorld)
-			c.reportUnsupported()
 			break
 		}
 	}

@@ -2,6 +2,7 @@ package migrate
 
 import (
 	"context"
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
@@ -107,7 +108,7 @@ type opened struct {
 }
 
 // open needs a helper only for a world whose chunks are from older versions.
-func (e edition) open(t *testing.T, dir string, h *helper.Helper) *opened {
+func (e edition) open(t *testing.T, dir string, h *helper.Helper, change ...func(*helper.World)) *opened {
 	t.Helper()
 	w := &opened{data: e.data}
 	var upgrader port.Upgrader
@@ -122,7 +123,11 @@ func (e edition) open(t *testing.T, dir string, h *helper.Helper) *opened {
 	if h != nil {
 		settings, err := w.level.Saved(nil, "minecraft:world_gen_settings")
 		must(t, err)
-		must(t, h.Open(helper.World{Dir: dir, Folder: w.level.Folder, Settings: settings, Level: w.info.Raw}))
+		about := helper.World{Dir: dir, Folder: w.level.Folder, Settings: settings, Level: w.info.Raw}
+		for _, f := range change {
+			f(&about)
+		}
+		must(t, h.Open(about))
 		t.Cleanup(func() {
 			dimensions, _ := settings.Compound("dimensions")
 			for name := range dimensions.All() {
@@ -328,6 +333,51 @@ func TestRealChunksOfOldVersions(t *testing.T) {
 				t.Errorf("%d chunks with %d kinds of blocks", chunks, len(kinds))
 			}
 		})
+	}
+}
+
+// TestRealChunksStayShallow: the owner decides whether chunks of Minecraft 1.17 get land below zero.
+func TestRealChunksStayShallow(t *testing.T) {
+	t.Parallel()
+	old := os.Getenv("GOPHER_OLD_WORLDS")
+	if old == "" {
+		t.Skip("GOPHER_OLD_WORLDS is not set")
+	}
+	for _, to := range editions(t) {
+		for _, shallow := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/%v", to, shallow), func(t *testing.T) {
+				t.Parallel()
+				dir := t.TempDir()
+				h := to.helper(t)
+				o := Options{Dir: filepath.Join(dir, "world"), Own: filepath.Join(dir, ".gopher"), Version: to.data.Version, Upgrader: h}
+				writeOldLevel(t, o.Dir, "")
+				must(t, os.CopyFS(filepath.Join(o.Dir, "region"), os.DirFS(filepath.Join(old, "1.17.1"))))
+				must(t, Run(t.Context(), o))
+				w := to.open(t, o.Dir, h, func(w *helper.World) { w.Shallow = func(key.Key) bool { return shallow } })
+				bedrock := to.data.Blocks[to.data.ID("minecraft:block", "minecraft:bedrock")].Default
+				chunks, deep, floor := 0, 0, 0
+				for i := range int32(64 * 64) {
+					c, _, err := w.chunks.Load(t.Context(), w.main, geom.ChunkPos{X: i%64 - 32, Z: i/64 - 32})
+					must(t, err)
+					if c == nil || c.Status != world.Full {
+						continue
+					}
+					if c.Get(7, -40, 7) != 0 || c.Get(3, -20, 9) != 0 {
+						deep++
+					}
+					if c.Get(5, 0, 5) == bedrock {
+						floor++
+					}
+					c.Release()
+					if chunks++; chunks == 12 {
+						break
+					}
+				}
+				if want := [2]int{chunks, 0}; !shallow && [2]int{deep, floor} != want || shallow && [2]int{floor, deep} != want || chunks < 12 {
+					t.Errorf("%d of %d chunks have land below zero, and %d have bedrock at zero", deep, chunks, floor)
+				}
+			})
+		}
 	}
 }
 
