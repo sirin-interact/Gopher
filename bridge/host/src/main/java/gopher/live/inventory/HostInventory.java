@@ -1,5 +1,6 @@
 package gopher.live.inventory;
 
+import gopher.boot.HostContext;
 import gopher.gen.InvInfo;
 import gopher.gen.Item;
 import gopher.gen.Loc;
@@ -7,6 +8,7 @@ import gopher.gen.OpException;
 import gopher.live.Lent;
 import gopher.live.Live;
 import gopher.live.world.Places;
+import gopher.synth.HostObject;
 import gopher.value.item.HostStack;
 import gopher.value.item.Stacks;
 import gopher.value.text.Texts;
@@ -34,6 +36,8 @@ public abstract class HostInventory extends SlotInventory {
     private InventoryHolder holder;
     private Component title;
     private NamedContainer container;
+    private HostInventory original;
+    private Location openedAt;
     /** Where the items are when the core does not have them, or null. */
     private SlotSource source;
 
@@ -73,7 +77,7 @@ public abstract class HostInventory extends SlotInventory {
     }
 
     public final int id() {
-        return id;
+        return original == null ? id : original.id();
     }
 
     final void id(int renewed) {
@@ -82,6 +86,51 @@ public abstract class HostInventory extends SlotInventory {
 
     final Loc at() {
         return info.at();
+    }
+
+    /** A plugin-supplied holder uses a custom window even for a furnace or hopper. */
+    final boolean hasMenuSlots() {
+        if (info.at() != null) {
+            return true;
+        }
+        return holder == null && source == null && info.holder() < 0 && switch (type) {
+            case HOPPER, DISPENSER, DROPPER, FURNACE, BLAST_FURNACE, SMOKER, BREWING, CRAFTER -> true;
+            default -> false;
+        };
+    }
+
+    final void openedBy(HumanEntity player) {
+        if (info.at() == null && hasMenuSlots()) {
+            openedAt = new Location(player.getWorld(), 0, 0, 0);
+        }
+    }
+
+    /** Keep the registered inventory alive. Its number can change when the core forgets a block. */
+    final HostInventory menuTop() {
+        HostInventory top = HostContext.current().synthesizer().instantiate(getClass(), HostObject.stateOf(this));
+        top.original = this;
+        top.info = info;
+        top.type = type;
+        top.title = title;
+        top.container = container;
+        if (container != null) {
+            top.field$inventory(container);
+        }
+        return top;
+    }
+
+    @Override
+    public int getMaxStackSize() {
+        return original == null ? super.getMaxStackSize() : original.getMaxStackSize();
+    }
+
+    @Override
+    public void setMaxStackSize(int size) {
+        if (original == null) {
+            super.setMaxStackSize(size);
+        } else {
+            original.setMaxStackSize(size);
+        }
     }
 
     /** What the window is called when a plugin opens it, or null for the usual name. */
@@ -110,6 +159,9 @@ public abstract class HostInventory extends SlotInventory {
      * its new number. Everything else has nothing in it any more.
      */
     private <T> T ask(IntFunction<T> op, T nothing) {
+        if (original != null) {
+            return original.ask(op, nothing);
+        }
         try {
             return op.apply(id);
         } catch (OpException e) {
@@ -201,6 +253,12 @@ public abstract class HostInventory extends SlotInventory {
 
     @Override
     public Location getLocation() {
+        if (original != null) {
+            return original.getLocation();
+        }
+        if (openedAt != null) {
+            return openedAt.clone();
+        }
         if (info.at() != null) {
             return Places.toJava(info.at());
         }
@@ -209,17 +267,17 @@ public abstract class HostInventory extends SlotInventory {
 
     @Override
     public boolean equals(Object other) {
-        return other instanceof HostInventory inventory && inventory.id == id
+        return other instanceof HostInventory inventory && inventory.id() == id()
                 && (source == null ? inventory.source == null : inventory.source != null && inventory.source.container() == source.container());
     }
 
     @Override
     public int hashCode() {
-        return source == null ? id : System.identityHashCode(source.container());
+        return source == null ? id() : System.identityHashCode(source.container());
     }
 
     @Override
     public String toString() {
-        return getClass().getSimpleName() + "{type=" + type + ", size=" + getSize() + ", id=" + id + "}";
+        return getClass().getSimpleName() + "{type=" + type + ", size=" + getSize() + ", id=" + id() + "}";
     }
 }

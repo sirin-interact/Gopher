@@ -207,6 +207,47 @@ final class InventoryChecks {
         alice.closeInventory();
     }
 
+    public static void menuTopsShareTheUnderlyingInventory() {
+        Player alice = player("Alice");
+        try {
+            for (InventoryType type : List.of(InventoryType.HOPPER, InventoryType.DISPENSER, InventoryType.DROPPER,
+                    InventoryType.FURNACE, InventoryType.BLAST_FURNACE, InventoryType.SMOKER, InventoryType.BREWING,
+                    InventoryType.CRAFTER)) {
+                Inventory made = Bukkit.createInventory(null, type);
+                same(null, made.getLocation());
+                Inventory top = alice.openInventory(made).getTopInventory();
+                holds(top != made && top.equals(made) && made.equals(top), "a menu has its own wrapper");
+                same(made.hashCode(), top.hashCode());
+                holds(top == alice.getOpenInventory().getTopInventory(), "the same open menu");
+                var origin = new org.bukkit.Location(alice.getWorld(), 0, 0, 0);
+                same(origin, top.getLocation());
+                top.getLocation().add(1, 2, 3);
+                same(origin, made.getLocation());
+                made.setMaxStackSize(17);
+                same(17, top.getMaxStackSize());
+                top.setMaxStackSize(16);
+                same(16, made.getMaxStackSize());
+                made.setItem(0, stones(3));
+                same(stones(3), top.getItem(0));
+                top.setItem(0, stones(5));
+                same(stones(5), made.getItem(0));
+                alice.closeInventory();
+                same(origin, made.getLocation());
+                Inventory next = alice.openInventory(made).getTopInventory();
+                holds(top != next && top.equals(next), "another view of the same inventory");
+                same(stones(5), next.getItem(0));
+                alice.closeInventory();
+
+                Inventory owned = Bukkit.createInventory(alice, type);
+                holds(owned == alice.openInventory(owned).getTopInventory(), "a custom window keeps its inventory");
+                same(null, owned.getLocation());
+                alice.closeInventory();
+            }
+        } finally {
+            alice.closeInventory();
+        }
+    }
+
     public static void mirrorsShareComponentsButNotChanges() {
         var original = Stacks.unwrap(new ItemStack(Material.DIAMOND_SWORD));
         original.editMeta(meta -> meta.setUnbreakable(true));

@@ -44,6 +44,7 @@ public abstract class HostView implements InventoryView {
     private HumanEntity player;
     private ViewInfo info;
     private Inventory top;
+    private HostInventory menuTop;
     private Component title;
     /** How a plugin has made it. */
     private MenuBuilder<?> plan;
@@ -92,6 +93,8 @@ public abstract class HostView implements InventoryView {
         HostInventory top = Live.inventories().byId(info.top());
         if (info.view() == OWN && top != null) {
             top.belongsTo(player);
+        } else if (top != null) {
+            top.openedBy(player);
         }
         return create(player, info, top, Registries.MENUS.get(info.menu()));
     }
@@ -149,6 +152,7 @@ public abstract class HostView implements InventoryView {
     public void over() {
         if (plan != null) {
             shown = false;
+            menuTop = null;
             info = new ViewInfo(PLANNED, CURRENT, info.menu(), info.title());
             if (plan.isTable()) {
                 top = null;
@@ -171,6 +175,12 @@ public abstract class HostView implements InventoryView {
     public Inventory getTopInventory() {
         if (top == null) {
             top = plan.top(player);
+        }
+        if (info.top() != CURRENT && info.view() > OWN && top instanceof HostInventory host && host.hasMenuSlots()) {
+            if (menuTop == null) {
+                menuTop = host.menuTop();
+            }
+            return menuTop;
         }
         return top;
     }
