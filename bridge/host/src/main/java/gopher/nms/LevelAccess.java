@@ -145,6 +145,15 @@ public final class LevelAccess {
         return world(Official.get(chunks, "level")).isChunkLoaded(x, z);
     }
 
+    /** The number holds x in its lower half and z in the upper one. */
+    public static boolean isChunkTicking(Object level, long chunk) {
+        return world(level).isChunkLoaded((int) chunk, (int) (chunk >>> 32));
+    }
+
+    public static boolean isChunkTicking(Object level, Object chunk) {
+        return world(level).isChunkLoaded((int) get(chunk, "x"), (int) get(chunk, "z"));
+    }
+
     /** Nothing moves in a hollow level, so nothing has to collide. */
     public static Object noChunk(Object level, int x, int z) {
         return null;
