@@ -107,6 +107,7 @@ public final class Relinker {
     /** Only used once server internals are there. */
     private static final ClassDesc BRIDGES = ClassDesc.of("gopher.nms.Bridges");
     private static final ClassDesc HANDLES = ClassDesc.of("gopher.nms.Handles");
+    private static final ClassDesc NEWCOMERS = ClassDesc.of("gopher.nms.Newcomers");
     private static final ClassDesc REFLECTIONS = descOf(Reflections.class);
     private static final ClassDesc MODERN_REFLECTIONS = descOf(Reflections.Modern.class);
     private static final ClassDesc WHOLE_SERVER = descOf(WholeServer.class);
@@ -776,7 +777,7 @@ public final class Relinker {
 
     private boolean rewriteCall(CodeBuilder code, InvokeInstruction call, boolean formerEnums, ClassDesc self) {
         if (call.opcode() == Opcode.INVOKESPECIAL && isOfficialTick(call.method())) {
-            code.pop();
+            code.invokestatic(NEWCOMERS, "live", MethodTypeDesc.of(CD_void, CD_Object));
             return true;
         }
         String owner = call.owner().asInternalName();

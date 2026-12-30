@@ -32,6 +32,7 @@ import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
+import org.bukkit.event.entity.CreatureSpawnEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerKickEvent;
 import org.bukkit.event.player.PlayerLoginEvent;
@@ -358,7 +359,23 @@ public final class SnoopPlugin extends JavaPlugin implements Listener {
             entity.remove();
             seen++;
         }
+        statue(world);
         getLogger().info("Looked behind " + (seen > 100 ? "all" : seen) + " beasts");
+    }
+
+    /** A being of a class of the plugin falls like any other, because its tick goes on to that of the game. */
+    private void statue(World world) throws ReflectiveOperationException {
+        Location place = world.getSpawnLocation();
+        place.setY(world.getHighestBlockYAt(place) + 6);
+        Object level = call(world, "getHandle");
+        Statue statue = (Statue) Statue.class.getConstructors()[0].newInstance(level, place.getX(), place.getY(), place.getZ());
+        Rummage.invoke(level, "addFreshEntity", statue, CreatureSpawnEvent.SpawnReason.CUSTOM);
+        Entity seen = (Entity) call(statue, "getBukkitEntity");
+        Bukkit.getScheduler().runTaskLater(this, () -> {
+            boolean fell = place.getY() - seen.getLocation().getY() > 4;
+            getLogger().info("The statue " + (fell && statue.ticks > 10 ? "has come down" : "floats after " + statue.ticks + " ticks"));
+            seen.remove();
+        }, 40);
     }
 
     /** A being behind the class of a plugin, which only adds to the one of the server, and one that is in no world yet. */

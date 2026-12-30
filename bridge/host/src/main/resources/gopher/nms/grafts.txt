@@ -515,6 +515,7 @@ void markDirty(net.minecraft.network.syncher.EntityDataAccessor) = Handles.markD
 in Entity
 CraftEntity bukkitEntity
 java.lang.Object refreshed
+boolean lively
 boolean persist = true
 boolean valid
 CraftEntity getBukkitEntity() = Handles.entityOf

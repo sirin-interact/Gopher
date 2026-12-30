@@ -171,6 +171,20 @@ public final class Newcomers {
         return false;
     }
 
+    /**
+     * The class of a plugin wants what the game does with such an entity in every tick, besides its own work. From then on the core
+     * does it.
+     */
+    public static void live(Object official) {
+        HostEntity host = host(official);
+        if (host == null || host.isGone() || (boolean) get(official, "lively")) {
+            return;
+        }
+        set(official, "lively", true);
+        host.field("still", (byte) 0);
+        Hollow.attempt(() -> MobMinds.adoptOwn(official, host));
+    }
+
     /** What plugins have changed goes to the core, then the classes of plugins get their tick. */
     static void tick() {
         EntityAccess.settle();
