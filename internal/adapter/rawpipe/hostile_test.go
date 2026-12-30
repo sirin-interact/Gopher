@@ -74,11 +74,34 @@ func TestBehindWithTheServer(t *testing.T) {
 	for range 40 {
 		s.send(packet)
 	}
-	if other.Pending() == 0 {
-		t.Error("nobody notices that the plugins are far behind")
+	if n := other.Pending(); n != 0 {
+		t.Errorf("%d bytes of others hold up somebody who has nothing with the plugins", n)
+	}
+	other.send(packet)
+	if n := other.Pending(); n < 2<<20 {
+		t.Errorf("only %d bytes are on their way, although the plugins are far behind", n)
 	}
 	h.Detach()
 	until(t, "an empty queue", func() bool { return other.Pending() == 0 })
+}
+
+// TestOthersGoOn: a plugin hangs with the packets of one player, and more piles up for him than for all others.
+func TestOthersGoOn(t *testing.T) {
+	h := newHub(t)
+	attach(t, h, true)
+	next := *h.send.Load()
+	h.Attach(func(method uint16, connection uint32, body []byte) bool {
+		return connection == 1 && method != ring.PacketOpen || next(method, connection, body)
+	})
+	hung, _ := pair(t, h)
+	s, p := pair(t, h)
+	s.play()
+	packet := string(bytes.Repeat([]byte{1}, 1<<20))
+	for range 20 {
+		hung.send(packet)
+	}
+	p.send("hello")
+	s.want("hello+")
 }
 
 // TestLastWords: the plugins are still busy with a packet when the client leaves.

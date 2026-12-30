@@ -27,11 +27,12 @@ func (f *flow) add(c *Conn, n int) {
 }
 
 // wait returns when there is room for n bytes, which it adds, or false when nobody wants to hear from the client any more.
+// Whoever has nothing with the plugins may go on with small packets, because others may only wait for a thread of their own.
 func (f *flow) wait(c *Conn, n int) bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.waiting++
-	for !c.deaf && (c.flying > inboxSlow || f.total > 0 && f.total+n > mostWithPlugins) {
+	for !c.deaf && (c.flying > inboxSlow || (c.flying > 0 || n > 0) && f.total > 0 && f.total+n > mostWithPlugins) {
 		f.changed.Wait()
 	}
 	f.waiting--
@@ -50,9 +51,12 @@ func (f *flow) deafen(c *Conn) {
 	f.changed.Broadcast()
 }
 
-// behind is how much c has to wait for, also when others caused it.
+// behind is how much c has to wait for. What others have there counts only when c has something there as well.
 func (f *flow) behind(c *Conn) int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if c.flying == 0 {
+		return 0
+	}
 	return c.flying + max(0, f.total-mostWithPlugins)
 }
