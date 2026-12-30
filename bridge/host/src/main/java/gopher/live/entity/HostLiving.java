@@ -82,9 +82,14 @@ public abstract class HostLiving extends HostEntity implements LivingEntity {
     protected double lastNumber(Num what, EntityInfo last) {
         return switch (what) {
             case HEALTH -> lastHealth;
-            case MAXHEALTH -> lastMaxHealth;
+            case MAXHEALTH -> formerMaxHealth();
             default -> super.lastNumber(what, last);
         };
+    }
+
+    private double formerMaxHealth() {
+        Double usual = lastMaxHealth > 0 ? null : AttributeValues.usual(getType().getKey(), Attribute.MAX_HEALTH);
+        return usual == null ? lastMaxHealth : usual;
     }
 
     @Override
@@ -364,7 +369,7 @@ public abstract class HostLiving extends HostEntity implements LivingEntity {
         }
         Double usual = AttributeValues.usual(getType().getKey(), attribute);
         if (state == null) {
-            return isGone() ? former(attribute, usual) : null;
+            return isDead() ? former(attribute, usual) : null;
         }
         HostAttribute instance = AttributeValues.of(attribute, usual == null ? state.base() : usual,
                 changed -> store(number, changed.store()));
@@ -374,7 +379,7 @@ public abstract class HostLiving extends HostEntity implements LivingEntity {
 
     /** Plugins divide the health of who has just died or left by the most that it had. */
     private AttributeInstance former(Attribute attribute, Double usual) {
-        Double base = attribute == Attribute.MAX_HEALTH && lastMaxHealth > 0 ? Double.valueOf(lastMaxHealth) : usual;
+        Double base = attribute == Attribute.MAX_HEALTH ? Double.valueOf(formerMaxHealth()) : usual;
         return base == null ? null : AttributeValues.of(attribute, base, changed -> {});
     }
 
@@ -435,7 +440,7 @@ public abstract class HostLiving extends HostEntity implements LivingEntity {
                 | (effect.hasParticles() ? 1 << EffectFlag.PARTICLES.ordinal() : 0)
                 | (effect.hasIcon() ? 1 << EffectFlag.ICON.ordinal() : 0);
         int type = Registries.EFFECTS.of(effect.getType());
-        return Boolean.TRUE.equals(ask(id -> Live.core().entityEffectAdd(
+        return Boolean.TRUE.equals(act(id -> Live.core().entityEffectAdd(
                 id, type, effect.getDuration(), effect.getAmplifier(), flags)));
     }
 

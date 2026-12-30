@@ -239,6 +239,11 @@ final class EntityChecks {
     /** Another thread may ask for an entity before the server thread hears of its end. */
     public static void otherThreadsMeetTheDead() throws InterruptedException {
         Cow cow = world().spawn(place(), Cow.class);
+        Cow seen = world().spawn(place(), Cow.class);
+        elsewhere(() -> holds(seen.isValid(), "alive"), 0);
+        Runnable late = core.killSilently(seen.getEntityId());
+        elsewhere(() -> holds(seen.getAttribute(Attribute.MAX_HEALTH) != null && seen.isDead(), "dead"), 0);
+        late.run();
         Runnable news = core.killSilently(cow.getEntityId());
         elsewhere(() -> {
             same(place(), cow.getLocation());
@@ -288,12 +293,12 @@ final class EntityChecks {
                 same(20.0, cow.getHealth());
                 same(10.0, cow.getLocation().getX());
             }
-            holds(ops.size() < 3000, ops.size() + " questions about one cow"); // without a memory there are 7000
+            holds(ops.size() < 2000, ops.size() + " questions about one cow"); // without a memory there are 7000
             cow.setHealth(4);
             same(4.0, cow.getHealth());
             cow.setGlowing(true);
             holds(cow.isGlowing(), "it sees what it has done");
-        });
+        }, 0);
     }
 
     /** What leaves with its chunk was healthy. */
