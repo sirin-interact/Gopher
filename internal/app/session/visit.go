@@ -181,7 +181,11 @@ func (v *Visitor) prepare(ctx context.Context, who port.Player, given pass) erro
 		s.turnedAway(attempt, reason)
 		return &ending{reason, errRefused}
 	}
-	v.bring = bring
+	if v.bring = bring; bring == nil {
+		if err := s.approach(ctx, saved); err != nil {
+			return err
+		}
+	}
 	select {
 	case s.doorstep <- struct{}{}:
 	case <-ctx.Done():
@@ -196,6 +200,30 @@ func (v *Visitor) prepare(ctx context.Context, who port.Player, given pass) erro
 	given.visitor = v
 	s.passes.give(id, v.Remote(), given)
 	return nil
+}
+
+// approach waits for the land where a player has been last. Plugins look at it when he joins, and everybody would have to wait for them.
+func (s *Service) approach(ctx context.Context, saved *nbt.Compound) error {
+	if !port.HasPlayed(saved) {
+		return nil
+	}
+	there := make(chan struct{})
+	err := s.opt.Loop.Ask(ctx, func() {
+		if at := s.opt.Game.Place(saved); at.Level != nil {
+			s.opt.Game.Approach(at, func() { close(there) })
+		} else {
+			close(there)
+		}
+	})
+	if err != nil {
+		return err
+	}
+	select {
+	case <-there:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 func (v *Visitor) Hear(m in.Message) {

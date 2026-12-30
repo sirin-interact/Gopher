@@ -424,6 +424,7 @@ func (b bodies) Walk(e *entity.Entity, to geom.Vec3, ground bool) bool {
 func (bodies) Step(_ *tick.Level, _ *entity.Entity, by geom.Vec3) session.Step {
 	return session.Step{Got: by, Loaded: true}
 }
+func (bodies) Approach(_ session.Place, done func())            { done() }
 func (bodies) Stands(*tick.Level, *entity.Entity, float64) bool { return false }
 func (bodies) Strolls() bool                                    { return false }
 func (bodies) Stroll(int, *tick.Level, *entity.Entity, geom.Vec3, geom.Rot) (ok, crosses bool) {
