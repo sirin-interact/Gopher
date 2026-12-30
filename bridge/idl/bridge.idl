@@ -1092,6 +1092,20 @@ event 544 EndermanDares main cancel E2 { id entity; p player; stared bool; }
 event 545 AgeLock main cancel E2 { p player; id entity; it item; hand u8; locks bool; }
 // Phases count as in the game.
 event 529 DragonPhase main cancel E2 { id entity; was u8; mut now u8; }
+// An enderman jumps away. from: 0 daylight, 1 shots, 2 harm, 3 stares, 4 water.
+event 570 EndermanEscapes main cancel E2 { id entity; from u8; }
+// A turtle with eggs is about to go home, to dig a nest, and to lay some eggs into it. Less than one is none.
+event 571 TurtleGoes main cancel E2 { id entity; }
+event 572 TurtleDigs main cancel E2 { id entity; w world; block pos; }
+event 573 TurtleLays main cancel E2 { id entity; w world; block pos; mut eggs i32; }
+// what a witch does with a potion: 0 takes it into its hand, 1 drinks it, 2 throws it at the target.
+event 574 WitchPotion main cancel E2 { id entity; what u8; target entity; mut it item; }
+// A pufferfish is about to have another size, from 0 to 2.
+event 575 FishPuffs main cancel E2 { id entity; size i32; }
+// A dragon spits a fireball, which leaves a cloud later. near are the living beings around that. The breath of a dragon leaves one, too.
+event 576 DragonSpits main cancel E2 { id entity; ball entity; }
+event 577 DragonBallHits main cancel E2 { id entity; cloud entity; near list<entity>; }
+event 578 DragonBreathes main cancel E2 { id entity; cloud entity; }
 
 // ---- events: raids -----------------------------------------------------------------------------------------------------
 // raid has the form of those in the field raids of a world. A player brings a raid over a village, or makes one worse.

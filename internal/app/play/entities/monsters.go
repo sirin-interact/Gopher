@@ -577,21 +577,21 @@ func flickers(t *thought) {
 	}
 	switch {
 	case wet && m.dice.below(4) == 0:
-		t.jumpAway(nil)
+		t.jumpAway(nil, FromWater)
 	case o != nil:
 		if p, ok := o.Logic.(*Player); ok && t.staredAt(p) {
 			if between(o.Body.Pos, t.b.Pos) < 16 {
-				t.jumpAway(nil)
+				t.jumpAway(nil, FromStares)
 			}
 			x.hurried = 0
 		} else if between(o.Body.Pos, t.b.Pos) > stareFar {
 			if x.hurried++; x.hurried >= 30 {
 				x.hurried = 0
-				t.jumpAway(&o.Body.Pos)
+				t.jumpAway(&o.Body.Pos, 0)
 			}
 		}
 	case t.w.room.sunny && t.e.Age >= 600 && t.w.room.Open(blockAt(t.b.Pos)) && m.dice.below(100) == 0:
-		t.jumpAway(nil)
+		t.jumpAway(nil, FromDaylight)
 	}
 }
 
@@ -608,8 +608,8 @@ func hurries(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	}
 }
 
-// jumpAway plans a jump through space, anywhere or closer to a place.
-func (t *thought) jumpAway(to *geom.Vec3) {
+// jumpAway plans a jump through space, away from something or closer to a place.
+func (t *thought) jumpAway(to *geom.Vec3, from Scare) {
 	m := &t.m.mind
 	at := plus(t.b.Pos, geom.Vec3{X: (m.dice.share() - 0.5) * 2 * jumpSide, Y: float64(m.dice.below(jumpUp) - jumpUp/2), Z: (m.dice.share() - 0.5) * 2 * jumpSide})
 	if to != nil {
@@ -621,8 +621,10 @@ func (t *thought) jumpAway(to *geom.Vec3) {
 			}
 		}
 	}
-	if spot, ok := t.w.s.landing(t.w.room, t.w.space, t.b.Size, at); ok {
+	if spot, ok := t.w.s.landing(t.w.room, t.w.space, t.b.Size, at); ok && to != nil {
 		t.plan(deed{do: jumpsAway, at: spot})
+	} else if ok {
+		t.plan(deed{do: escapes, at: spot, n: float32(from)})
 	}
 }
 
@@ -650,6 +652,12 @@ func (s *Entities) landing(r *room, sp *entity.Space, size entity.Size, at geom.
 const landable key.Key = "minecraft:entities_can_teleport_to"
 
 const byItself = "ENTITY"
+
+func escapes(s *Entities, e *entity.Entity, m *Mob, d *deed) {
+	if s.env.Listener.Escaping(e, Scare(d.n)) && alive(e) && !m.Dead() {
+		jumpsAway(s, e, m, d)
+	}
+}
 
 func jumpsAway(s *Entities, e *entity.Entity, _ *Mob, d *deed) {
 	from, l := blockAt(e.Body.Pos), s.Level(e)
