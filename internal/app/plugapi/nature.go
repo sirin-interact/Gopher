@@ -42,7 +42,9 @@ func (p prepared) WorldRemake(int32, *int64, []int32, []int32) ([]NewChunk, erro
 
 func (a *API) fix(ctx context.Context, kind uint8, from int32, thing []byte) ([]byte, error) {
 	b, err := a.game.Nature.Fix(ctx, port.OldKind(kind), from, thing)
-	if err != nil {
+	if errors.Is(err, port.ErrStops) {
+		return nil, fmt.Errorf("%w: %v", ErrGone, err)
+	} else if err != nil {
 		return nil, fmt.Errorf("something of an older version stays as it is: %w", err)
 	}
 	return b, nil
