@@ -127,12 +127,7 @@ func (e *outsider) prepare(t *testing.T, files map[string]string) {
 	write("bStats/config.yml", "enabled: false\n")
 	for name, text := range files {
 		for strings.Contains(text, "PORT") {
-			free, err := net.ListenPacket("udp", "127.0.0.1:0")
-			if err != nil {
-				t.Fatal(err)
-			}
-			port := free.LocalAddr().(*net.UDPAddr).Port
-			free.Close()
+			port := freePort(t)
 			e.ports, text = append(e.ports, port), strings.Replace(text, "PORT", strconv.Itoa(port), 1)
 		}
 		write(name, text)
