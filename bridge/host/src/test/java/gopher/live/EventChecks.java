@@ -104,7 +104,10 @@ final class EventChecks {
             "org.bukkit.event.player.PlayerChatTabCompleteEvent", SLIMES + "SlimePathfindEvent", SLIMES + "SlimeWanderEvent",
             SLIMES + "SlimeTargetLivingEntityEvent", SLIMES + "SlimeSwimEvent", SLIMES + "SlimeChangeDirectionEvent");
 
-    private static final Map<String, String> NEWER = Map.of("Lunge", "io.papermc.paper.event.entity.EntityLungeEvent",
+    private static final Map<String, String> NEWER = Map.of(
+            "HopperChoice", "io.papermc.paper.event.inventory.PrepareHopperTransferEvent",
+            "PlaylistTurn", "io.papermc.paper.event.block.JukeboxPlaylistAdvanceEvent",
+            "Lunge", "io.papermc.paper.event.entity.EntityLungeEvent",
             "AgeLock", "io.papermc.paper.event.player.PlayerToggleEntityAgeLockEvent",
             "BundleChoice", "io.papermc.paper.event.inventory.PlayerBundleItemSelectEvent",
             "AdvancementRevoke", "io.papermc.paper.event.player.PlayerAdvancementCriterionRevokeEvent",

@@ -286,6 +286,9 @@ public final class Events {
             case 531 -> new RaidWave(in);
             case 532 -> new RaidDecided(in);
             case 533 -> new RaidEnds(in);
+            case 550 -> new HopperSearch(in);
+            case 551 -> new HopperChoice(in);
+            case 552 -> new PlaylistTurn(in);
             default -> throw new IllegalArgumentException("unknown event " + number);
         };
         in.end();
@@ -12383,6 +12386,148 @@ public final class Events {
 
         public String why() {
             return this.why;
+        }
+
+        @Override
+        void body(Out out) {
+        }
+    }
+
+    public static final class HopperSearch extends Event {
+        public static final int NUMBER = 550;
+        private final int w;
+        private final Pos hopper;
+        private final Pos at;
+        private final boolean pull;
+        private int i;
+
+        HopperSearch(In in) {
+            super(NUMBER, false);
+            this.w = in.i32();
+            this.hopper = in.pos();
+            this.at = in.pos();
+            this.pull = in.bool();
+            this.i = in.i32();
+        }
+
+        public int w() {
+            return this.w;
+        }
+
+        public Pos hopper() {
+            return this.hopper;
+        }
+
+        public Pos at() {
+            return this.at;
+        }
+
+        public boolean pull() {
+            return this.pull;
+        }
+
+        public int i() {
+            return this.i;
+        }
+
+        public void i(int v) {
+            this.i = v;
+            changed |= 0x1;
+        }
+
+        @Override
+        void body(Out out) {
+            if ((changed & 0x1) != 0) {
+                out.i32(this.i);
+            }
+        }
+    }
+
+    public static final class HopperChoice extends Event {
+        public static final int NUMBER = 551;
+        private final int from;
+        private final int to;
+        private final boolean pull;
+        private long barred;
+
+        HopperChoice(In in) {
+            super(NUMBER, false);
+            this.from = in.i32();
+            this.to = in.i32();
+            this.pull = in.bool();
+            this.barred = in.i64();
+        }
+
+        public int from() {
+            return this.from;
+        }
+
+        public int to() {
+            return this.to;
+        }
+
+        public boolean pull() {
+            return this.pull;
+        }
+
+        public long barred() {
+            return this.barred;
+        }
+
+        public void barred(long v) {
+            this.barred = v;
+            changed |= 0x1;
+        }
+
+        @Override
+        void body(Out out) {
+            if ((changed & 0x1) != 0) {
+                out.i64(this.barred);
+            }
+        }
+    }
+
+    public static final class PlaylistTurn extends Event {
+        public static final int NUMBER = 552;
+        private final int w;
+        private final Pos block;
+        private final int list;
+        private final int slot;
+        private final Item next;
+        private final Item now;
+
+        PlaylistTurn(In in) {
+            super(NUMBER, true);
+            this.w = in.i32();
+            this.block = in.pos();
+            this.list = in.i32();
+            this.slot = in.i32();
+            this.next = in.item();
+            this.now = in.item();
+        }
+
+        public int w() {
+            return this.w;
+        }
+
+        public Pos block() {
+            return this.block;
+        }
+
+        public int list() {
+            return this.list;
+        }
+
+        public int slot() {
+            return this.slot;
+        }
+
+        public Item next() {
+            return this.next;
+        }
+
+        public Item now() {
+            return this.now;
         }
 
         @Override

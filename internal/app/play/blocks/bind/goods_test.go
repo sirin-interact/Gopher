@@ -130,7 +130,8 @@ func TestContentTravelsWithTheItem(t *testing.T) {
 	v := g.Inventory(27)
 	v.Set(4, item.Stack{Item: dirt, Count: 7})
 	box := g.Items.With(item.Stack{Item: dirt, Count: 1}, g.Items.Types.Container, g.contentOf(v))
-	data := g.Imprint(box, false)
+	chest := g.table.Data.ID(entityTypes, "minecraft:chest")
+	data := g.Imprint(box, chest, false)
 	items, ok := data.List("Items")
 	if !ok {
 		t.Fatalf("the block gets %v", data)
@@ -139,7 +140,7 @@ func TestContentTravelsWithTheItem(t *testing.T) {
 	if again.Read(items); again.Get(4) != (item.Stack{Item: dirt, Count: 7}) {
 		t.Errorf("slot 4 holds %v", again.Get(4))
 	}
-	if g.Imprint(item.Stack{Item: dirt, Count: 1}, false) != nil {
+	if g.Imprint(item.Stack{Item: dirt, Count: 1}, chest, false) != nil {
 		t.Error("a plain item leaves a mark")
 	}
 }

@@ -89,7 +89,7 @@ func (c *Commands) give(src *Source, line *command.Context) (int, error) {
 	size := c.stackSize(stack)
 	label := c.itemLabel(stack)
 	if most := size * mostStacks; count > most {
-		return 0, command.Fail("commands.give.failed.toomanyitems", most, label)
+		return c.refused(src, 0, "commands.give.failed.toomanyitems", most, label)
 	}
 	left := count
 	if c.isNothing(stack) {

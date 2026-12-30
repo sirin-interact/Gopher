@@ -469,3 +469,45 @@ func TestMusicAndBooksAreFelt(t *testing.T) {
 		feels("a book that is taken", func() { s.screen.Button(in.ContainerButton{Container: s.screen.Window().ID(), Button: 3}) }, change)
 	})
 }
+
+// choosy decides about the records of playlists.
+type choosy struct {
+	blocks.Quiet
+	said []string
+	act  func() bool
+}
+
+func (c *choosy) Advancing(at, list blocks.Place, slot int, next, now item.Stack) bool {
+	c.said = append(c.said, fmt.Sprint(at.Pos, list.Pos, slot, next.Count, now.Count))
+	return c.act()
+}
+
+func TestListenerHearsOfPlaylists(t *testing.T) {
+	up := block.Next(at, geom.Up)
+	eachWorkshop(t, func(t *testing.T, s *shop) {
+		if !s.blocks.Table().Has(s.state("jukebox"), block.PlaylistMode) {
+			return
+		}
+		c := &choosy{act: func() bool { return false }}
+		g := newGame(t, s.d, func(e *blocks.Env) { e.Items, e.Goods, e.Spoils, e.Listener = s.goods, s.goods, s.goods, c })
+		s = &shop{game: g, goods: s.goods, me: s.me}
+		s.put(at, "jukebox")
+		s.put(up, "chest")
+		s.fill(up, 3, "music_disc_13", 1)
+		s.fill(up, 5, "music_disc_13", 1)
+		s.ticks(3)
+		first := fmt.Sprint(at, up, 3, 1, 0)
+		if s.held(at, 0) != 0 || !slices.Equal(c.said, []string{first, first, first}) {
+			t.Errorf("against refusals %d records are in the jukebox, asked was %q", s.held(at, 0), c.said)
+		}
+		c.act = func() bool { s.fill(up, 3, "stone", 1); return true }
+		if s.tick(); s.held(at, 0) != 0 || s.held(up, 3) != 1 {
+			t.Error("a stone that came meanwhile gets into the jukebox")
+		}
+		c.said, c.act = nil, func() bool { return true }
+		s.ticks(3)
+		if s.held(at, 0) != 1 || s.held(up, 5) != 0 || !slices.Equal(c.said, []string{fmt.Sprint(at, up, 5, 1, 0)}) {
+			t.Errorf("%d records are in the jukebox, asked was %q", s.held(at, 0), c.said)
+		}
+	})
+}

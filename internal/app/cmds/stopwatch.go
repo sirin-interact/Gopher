@@ -77,7 +77,7 @@ func (c *Commands) addStopwatch() {
 		if scale, ok := command.Optional[float64](line, "scale"); ok {
 			seconds *= scale
 		}
-		return int(int32(seconds))
+		return int(toInt(seconds))
 	})
 	c.add(builtin("stopwatch", command.Gamemaster).Then(
 		command.Word("create").Then(command.Arg("id", command.Key()).Do(c.do(func(src *Source, line *command.Context) (int, error) {

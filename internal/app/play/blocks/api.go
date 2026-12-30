@@ -189,6 +189,10 @@ func (b *Blocks) Power(l *tick.Level, at geom.BlockPos, side geom.Face, strong b
 func (b *Blocks) HoldLid(l *tick.Level, at geom.BlockPos, open bool) bool {
 	lvl := b.of(l)
 	s := lvl.get(at)
+	if b.table.In(s, b.enders) {
+		lvl.holdEnderLid(at, s, open)
+		return true
+	}
 	k, d := lvl.kind(s), lvl.peek(at)
 	if d == nil || !k.is(chest) && !k.is(shulkerBox) && !b.table.Has(s, block.Open) {
 		return false
@@ -205,7 +209,9 @@ func (b *Blocks) HoldLid(l *tick.Level, at geom.BlockPos, open bool) bool {
 }
 
 // Fertilize uses bone meal on a block. It reports false when that does nothing there.
-func (b *Blocks) Fertilize(l *tick.Level, at geom.BlockPos) bool { return b.of(l).fertilize(at, nil) }
+func (b *Blocks) Fertilize(l *tick.Level, at geom.BlockPos) bool {
+	return b.of(l).fertilize(at, feeder{})
+}
 
 // Tree plans a tree of a species, or nothing where it has no room. It changes nothing, and is false for a species that cannot grow in this version.
 func (b *Blocks) Tree(l *tick.Level, at geom.BlockPos, species int, r *rand.Rand) (changes []Change, known bool) {

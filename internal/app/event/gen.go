@@ -285,6 +285,9 @@ const (
 	KindRaidWave                Kind = 531
 	KindRaidDecided             Kind = 532
 	KindRaidEnds                Kind = 533
+	KindHopperSearch            Kind = 550
+	KindHopperChoice            Kind = 551
+	KindPlaylistTurn            Kind = 552
 )
 
 func (c *Cancel) SetCancelled(v bool) { c.Cancelled = v }
@@ -3103,3 +3106,34 @@ type RaidEnds struct { // event 533
 }
 
 func (*RaidEnds) Kind() Kind { return KindRaidEnds }
+
+type HopperSearch struct { // event 550
+	W      int32
+	Hopper geom.BlockPos
+	At     geom.BlockPos
+	Pull   bool
+	I      int32 // mut
+}
+
+func (*HopperSearch) Kind() Kind { return KindHopperSearch }
+
+type HopperChoice struct { // event 551
+	From   int32
+	To     int32
+	Pull   bool
+	Barred int64 // mut
+}
+
+func (*HopperChoice) Kind() Kind { return KindHopperChoice }
+
+type PlaylistTurn struct { // event 552
+	Cancel
+	W     int32
+	Block geom.BlockPos
+	List  int32
+	Slot  int32
+	Next  item.Stack
+	Now   item.Stack
+}
+
+func (*PlaylistTurn) Kind() Kind { return KindPlaylistTurn }

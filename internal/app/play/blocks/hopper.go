@@ -80,12 +80,17 @@ func isFull(l *level, v Inventory) bool {
 func (l *level) push(p pos, s state, own []Port) (moved, full bool) {
 	way := l.b.table.Facing(s)
 	at := block.Next(p, way)
-	to, whose := l.reach(l.beside[:0], at, block.Opposite(way))
-	if l.beside = to; len(to) == 0 {
+	me := l.place(p, s)
+	to, whose := l.search(me, at, block.Opposite(way), false)
+	if len(to) == 0 {
 		return false, false
 	}
 	next := l.emptyHopper(at)
-	if !l.moveOne(own, l.place(p, s), to, whose, false) {
+	if whose.Stash != 0 {
+		next = nil
+	}
+	own = l.offered(own, me, whose, false)
+	if !l.moveOne(own, me, to, whose, false) {
 		return false, !slices.ContainsFunc(own, func(port Port) bool {
 			stack := port.Inventory.Get(port.Index)
 			return !empty(stack) && l.roomFor(to, stack)
@@ -134,13 +139,52 @@ func (l *level) reach(list []Port, at pos, side face) ([]Port, Place) {
 	return list, whose
 }
 
+// search is reach for a hopper. A listener may name another container.
+func (l *level) search(me Place, at pos, side face, pull bool) ([]Port, Place) {
+	list, whose := l.reach(l.beside[:0], at, side)
+	if l.b.hot&Searches != 0 && me.Cart == nil {
+		l.tried = true
+		if slots, other := l.b.env.Listener.Searching(me, &whose, pull, len(list) > 0); other {
+			list = list[:0]
+			for _, v := range slots {
+				list = allPorts(list, v, nil)
+			}
+		}
+	}
+	l.beside = list
+	return list, whose
+}
+
+// offered returns those slots of a source that a listener lets a hopper take from.
+func (l *level) offered(from []Port, a, b Place, pull bool) []Port {
+	if l.b.hot&Offers == 0 || !slices.ContainsFunc(from, func(x Port) bool { return !empty(x.Inventory.Get(x.Index)) }) {
+		return from
+	}
+	barred := uint64(0)
+	if l.b.env.Listener.Offering(a, b, pull, &barred); barred == 0 {
+		return from
+	}
+	l.tried = true
+	var left []Port
+	before, last := 0, from[0].Inventory
+	for _, x := range from {
+		if x.Inventory != last { // the second half of a large chest
+			before, last = before+last.Len(), x.Inventory
+		}
+		if slot := before + x.Index; slot >= 64 || barred&(1<<slot) == 0 {
+			left = append(left, x)
+		}
+	}
+	return left
+}
+
 var fullBlock = geom.AABB{Max: geom.Vec3{X: 1, Y: 1, Z: 1}}
 
 // pull takes one item from the container above, or one of the items in an area. me is the hopper, own are its slots.
 func (l *level) pull(up pos, area geom.AABB, own []Port, me Place) bool {
-	from, whose := l.reach(l.beside[:0], up, geom.Down)
-	if l.beside = from; len(from) > 0 || l.kind(l.get(up)).is(composter) {
-		return l.moveOne(from, whose, own, me, true)
+	from, whose := l.search(me, up, geom.Down, true)
+	if len(from) > 0 || l.kind(l.get(up)).is(composter) {
+		return l.moveOne(l.offered(from, whose, me, true), whose, own, me, true)
 	}
 	above := l.get(up)
 	if me.Cart == nil && l.b.table.Any(above, registry.FullCollision) && !l.b.table.In(above, l.b.tags.NoHopperBlock) {

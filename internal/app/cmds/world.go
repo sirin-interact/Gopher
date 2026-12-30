@@ -164,12 +164,13 @@ var skyTicks = [...][2]int32{{12000, 168001}, {12000, 12001}, {3600, 12001}}
 
 func (c *Commands) weather(src *Source, line *command.Context, sky Sky) (int, error) {
 	ticks, given := command.Optional[int32](line, "duration")
+	result := int(ticks)
 	if !given {
-		ticks = skyTicks[sky][0] + rand.Int32N(skyTicks[sky][1])
+		ticks, result = skyTicks[sky][0]+rand.Int32N(skyTicks[sky][1]), -1
 	}
 	c.env.Weather.SetWeather(src.Level, sky, ticks)
 	c.report(src, "commands.weather.set."+skies[sky])
-	return int(ticks), nil
+	return result, nil
 }
 
 var difficulties = [...]string{"peaceful", "easy", "normal", "hard"}

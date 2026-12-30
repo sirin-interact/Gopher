@@ -7,6 +7,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/domain/inventory"
 	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/item/itemtest"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
 
@@ -98,6 +99,19 @@ func TestLecternOpensEveryBook(t *testing.T) {
 	l.Slots.Set(0, p.of("stone", 1)) // as a plugin does
 	if p.Sync(); p.Window() != p.own {
 		t.Error("the window stays open with a stone")
+	}
+}
+
+// A written book without a word has one empty page.
+func TestLecternOpensBareBooks(t *testing.T) {
+	d := testData()
+	itemtest.Tag(d, "item", "lectern_books", "written_book")
+	p := newTester(t, newBook(t, d), nil)
+	l := NewLectern(p.c)
+	for name, want := range map[string]bool{"written_book": true, "stone": false} {
+		if l.Slots.Set(0, p.of(name, 1)); l.Readable() != want || l.Signal() != 15 {
+			t.Errorf("%s: readable %t, signal %d", name, l.Readable(), l.Signal())
+		}
 	}
 }
 

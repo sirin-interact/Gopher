@@ -276,6 +276,14 @@ public final class Inventories {
         return true;
     }
 
+    /** The number of an inventory, NONE for none, or another number for one that a plugin has written itself. */
+    public int numberOf(Inventory inventory, int other) {
+        if (inventory == null) {
+            return NONE;
+        }
+        return inventory instanceof HostInventory own && own.source() == null ? own.id() : other;
+    }
+
     /**
      * Opens a window unless somebody refuses, or the player is dead. An inventory that a plugin has written itself is
      * copied, because the core cannot ask it.

@@ -22,6 +22,7 @@ type known struct {
 	mover, pistonHead                                                                                              state
 	cauldron, waterCauldron, lavaCauldron, snowyPot                                                                state
 	pistonEntity                                                                                                   registry.ID
+	signText                                                                                                       registry.ID // component
 
 	flint, fireCharge, boneMeal, eye, shears, potion, glowstone, ink, glowInk registry.ID
 	bucket, waterBucket, lavaBucket, snowBucket, bottle, honeyBottle          registry.ID
@@ -122,6 +123,7 @@ func (b *Blocks) findKnown() error {
 		b.drives[i] = b.data.ID("minecraft:block", key.MC(string(name)))
 	}
 	k.pistonEntity = b.data.ID("minecraft:block_entity_type", "minecraft:piston")
+	k.signText = b.data.ID("minecraft:data_component_type", "minecraft:sign_text_front")
 	for _, name := range b.data.Enums["DyeColor"] {
 		b.dyes = append(b.dyes, strings.ToLower(name))
 	}

@@ -291,7 +291,9 @@ func (b *Blocks) runBlockEntities(*tick.Tick) {
 		gone := false
 		for i := 0; i < len(l.tickers); i++ {
 			t := l.tickers[i]
-			if t.asleep && l.sleeps(t, i) {
+			if t.asleep && b.hot&Searches != 0 {
+				l.rouse(t) // a listener may find something for it
+			} else if t.asleep && l.sleeps(t, i) {
 				continue
 			}
 			s, ok := l.world.Get(t.at)
