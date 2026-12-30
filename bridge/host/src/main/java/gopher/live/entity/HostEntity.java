@@ -922,7 +922,7 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
 
     @Override
     public void setCustomName(String name) {
-        customName(name == null || name.isEmpty() ? null : Texts.fromLegacy(name));
+        customName(name == null || name.isEmpty() ? null : Texts.lineOfLegacy(name));
     }
 
     @Override

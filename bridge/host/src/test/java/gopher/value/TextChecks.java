@@ -83,6 +83,14 @@ final class TextChecks {
         }
     }
 
+    public static void linesOfOldTextsStandAlone() {
+        same(List.of("\u00a7c\u00a7mred", "\u00a7c\u00a7mand \u00a7athen", "\u00a7a\u00a7lbold", "\u00a7a\u00a7lend"),
+                Texts.linesOfLegacy("\u00a7c\u00a7mred\nand \u00a7athen\n\u00a7lbold\n\nend\n").stream().map(Texts::toLegacy).toList());
+        same(List.of(Component.empty()), Texts.linesOfLegacy("\n"));
+        same(List.of(Component.empty()), Texts.linesOfLegacy(""));
+        same("title", Texts.toLegacy(Texts.lineOfLegacy("title\nmore")));
+    }
+
     public static void eventsHaveTheNamesOfToday() {
         roundTrip("{text:x,click_event:{action:run_command,command:'/say hi'}}",
                 Component.text("x").clickEvent(ClickEvent.runCommand("/say hi")));

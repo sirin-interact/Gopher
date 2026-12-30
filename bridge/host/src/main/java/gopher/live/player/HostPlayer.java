@@ -778,7 +778,7 @@ public abstract class HostPlayer extends HostHuman implements Player {
 
     @Override
     public void sendRawMessage(String message) {
-        send(Texts.fromLegacy(message), false);
+        Texts.linesOfLegacy(message).forEach(line -> send(line, false));
     }
 
     @Override
@@ -794,7 +794,7 @@ public abstract class HostPlayer extends HostHuman implements Player {
     @Override
     public void sendActionBar(String message) {
         if (message != null && !message.isEmpty()) {
-            send(Texts.fromLegacy(message), true);
+            send(Texts.lineOfLegacy(message), true);
         }
     }
 
@@ -980,8 +980,8 @@ public abstract class HostPlayer extends HostHuman implements Player {
         clearTitle();
     }
 
-    private static Component legacy(String text) {
-        return text == null ? null : Texts.fromLegacy(text);
+    private static Component line(String text) {
+        return text == null ? null : Texts.lineOfLegacy(text);
     }
 
     private static Component plain(String text) {
@@ -995,7 +995,7 @@ public abstract class HostPlayer extends HostHuman implements Player {
 
     @Override
     public void sendTitle(String title, String subtitle, int in, int stay, int out) {
-        title(legacy(title), legacy(subtitle), in, stay, out, false);
+        title(line(title), line(subtitle), in, stay, out, false);
     }
 
     @Override
@@ -1096,7 +1096,7 @@ public abstract class HostPlayer extends HostHuman implements Player {
 
     @Override
     public void setPlayerListName(String name) {
-        playerListName(legacy(name));
+        playerListName(line(name));
     }
 
     @Override

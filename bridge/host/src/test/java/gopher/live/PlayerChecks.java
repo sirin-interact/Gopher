@@ -102,11 +102,12 @@ final class PlayerChecks {
         int since = core.sent().size();
         alice.sendMessage(Component.text("hello", NamedTextColor.RED));
         alice.sendMessage("\u00a7aold colours");
+        alice.sendMessage("\u00a7btwo\nlines");
         alice.sendActionBar(Component.text("bar"));
         alice.sendTitle("big", "small", 1, 2, 3);
         Bukkit.broadcast(Component.text("everybody"));
         holds(heard(since, "Alice <- \u00a7chello") && heard(since, "\u00a7aold colours")
-                && heard(since, "Alice <= bar") && heard(since, "big / small 1 2 3")
+                && heard(since, "Alice <- \u00a7btwo") && heard(since, "Alice <- \u00a7blines") && heard(since, "Alice <= bar") && heard(since, "big / small 1 2 3")
                 && heard(since, "Alice <- everybody"), "all of it");
     }
 

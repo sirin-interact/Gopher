@@ -66,6 +66,16 @@ public final class Texts {
         return LegacyText.parse(text);
     }
 
+    /** Messages of several lines arrive as several messages. */
+    public static List<Component> linesOfLegacy(String text) {
+        return LegacyText.lines(text);
+    }
+
+    /** For names, titles and the like, which have a single line. */
+    public static Component lineOfLegacy(String text) {
+        return LegacyText.lines(text).getFirst();
+    }
+
     /** For what nobody can click on. */
     public static Component fromPlainLegacy(String text) {
         return LegacyText.parse(text, false);
