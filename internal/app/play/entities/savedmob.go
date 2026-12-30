@@ -355,6 +355,10 @@ func (s *Entities) unload(e *entity.Entity) *nbt.Compound {
 			}
 		}
 	}
+	s.going = s.going[:n]
+	if !alive(e) {
+		return nil
+	}
 	var c *nbt.Compound
 	if !Fleeting(e) && !carried(e) {
 		if c = s.Save(e); len(riders) > 0 {
@@ -365,7 +369,6 @@ func (s *Entities) unload(e *entity.Entity) *nbt.Compound {
 			c.Put(passengers, list)
 		}
 	}
-	s.going = s.going[:n]
 	s.remove(e, entity.Unloaded)
 	return c
 }
