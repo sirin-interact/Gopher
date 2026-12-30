@@ -3,26 +3,30 @@ package proc
 import (
 	"errors"
 	"os"
+	"runtime/debug"
 	"testing"
 	"time"
 )
 
 func TestUsageOfThisProcess(t *testing.T) {
+	debug.FreeOSMemory() // or the block takes the place of one that was there
 	before, err := UsageOf(os.Getpid())
 	if err != nil {
 		t.Fatal(err)
 	}
-	const mib, busy = 1 << 20, 200 * time.Millisecond
+	const mib, busy = 1 << 20, 20 * time.Millisecond
 	block := make([]byte, 64*mib)
-	for start, i := time.Now(), 0; time.Since(start) < busy; i++ {
-		block[i*4096%len(block)]++
+	after := before
+	for start := time.Now(); after.CPU-before.CPU < busy && time.Since(start) < time.Minute; { // others may need the processor as well
+		for i := 0; i < len(block); i += 512 {
+			block[i]++
+		}
+		if after, err = UsageOf(os.Getpid()); err != nil {
+			t.Fatal(err)
+		}
 	}
-	after, err := UsageOf(os.Getpid())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if spent := after.CPU - before.CPU; spent < busy/10 || spent > time.Hour {
-		t.Errorf("%v of processor time for a loop of %v", spent, busy)
+	if spent := after.CPU - before.CPU; spent < busy || spent > time.Hour {
+		t.Errorf("%v of processor time in a minute", spent)
 	}
 	if grown := after.Memory - before.Memory; grown < 32*mib || grown > 1024*mib {
 		t.Errorf("%d bytes more, from %d to %d", grown, before.Memory, after.Memory)
