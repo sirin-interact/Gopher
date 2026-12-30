@@ -200,7 +200,7 @@ func (s *Service) crashDragon(l *land, e *entity.Entity) {
 	if len(list) == 0 {
 		return
 	}
-	blast := &blocks.Blast{Level: l.Level, At: e.Body.Pos, Source: e, Blocks: list}
+	blast := &blocks.Blast{Level: l.Level, At: e.Body.Pos, Source: e, Blocks: list, How: blocks.BreaksBlocks}
 	if !s.floor.Exploding(blast) {
 		return
 	}

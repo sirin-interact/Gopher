@@ -70,13 +70,14 @@ var jobBlocks = [...]key.Key{
 	"minecraft:loom", "minecraft:smithing_table", "minecraft:smoker", "minecraft:stonecutter",
 }
 
-func findKnown(d *registry.Data) (known, error) {
+// findKnown fails when the version lacks something. A tag that a datapack took away is only missing, and nothing has it then.
+func findKnown(d *registry.Data) (k known, missing []string, err error) {
 	types, err := entity.NewTypes(d)
 	if err != nil {
-		return known{}, err
+		return known{}, nil, err
 	}
 	f := &finder{d: d, types: types}
-	k := known{
+	k = known{
 		wither: f.kind("wither"), skull: f.kind("wither_skull"), dragon: f.kind("ender_dragon"), fireball: f.kind("dragon_fireball"), crystal: f.kind("end_crystal"),
 		pillager: f.kind("pillager"), vindicator: f.kind("vindicator"), evoker: f.kind("evoker"), witch: f.kind("witch"), ravager: f.kind("ravager"),
 		villager: f.kind("villager"), ghast: f.kind("ghast"),
@@ -119,7 +120,7 @@ func findKnown(d *registry.Data) (known, error) {
 	if _, k.dives = d.TagsOf(damageTypes)["minecraft:cannot_hurt_perching_ender_dragon"]; k.dives {
 		k.sparesPerched = f.tag(damageTypes, "cannot_hurt_perching_ender_dragon")
 	}
-	return k, errors.Join(f.problems...)
+	return k, f.missing, errors.Join(f.problems...)
 }
 
 // finder looks things up and remembers what is missing.
@@ -127,6 +128,7 @@ type finder struct {
 	d        *registry.Data
 	types    *entity.Types
 	problems []error
+	missing  []string // tags
 }
 
 func (f *finder) miss(format string, args ...any) {
@@ -170,7 +172,7 @@ func (f *finder) event(name string) registry.LevelEvent {
 func (f *finder) tag(in key.Key, name string) set {
 	ids, ok := f.d.TagsOf(in)[key.MC(name)]
 	if !ok {
-		f.miss("no tag %s for %s", name, in)
+		f.missing = append(f.missing, name)
 	}
 	return f.fill(in, ids)
 }

@@ -283,6 +283,33 @@ func TestDragonsGiveUp(t *testing.T) {
 	})
 }
 
+// TestPluginsSendDragons sets what clients see, as plugins do, also before the first tick of a dragon.
+func TestPluginsSendDragons(t *testing.T) {
+	eachDragonLand(t, func(b *lab) {
+		dragonGuest(b, at(0.5, 64, -20.5))
+		e := must(b.ents.Load(being("minecraft:ender_dragon", at(0.5, 90, 0.5), 0)))
+		send := func(to, want int32) {
+			b.t.Helper()
+			e.SetInt(b.s.known.phase, to)
+			b.pass(1)
+			if shown, _ := e.Meta[b.s.known.phase].(int32); dragonPhase(e) != want || shown != want {
+				b.t.Errorf("sent to phase %d it is in phase %d and shows %d", to, dragonPhase(e), shown)
+			}
+		}
+		if err := b.ents.Enter(e, b.land.Level); err != nil {
+			b.t.Fatal(err)
+		}
+		send(dragonCircles, dragonCircles)
+		send(dragonApproaches, dragonApproaches)
+		send(dragonHovers, dragonHovers)
+		send(dragonHovers+1, dragonHovers)
+		extra(e).Put(dragonPhaseKey, dragonCircles) // by the command
+		if b.pass(1); dragonPhase(e) != dragonCircles {
+			b.t.Errorf("a command leads to phase %d", dragonPhase(e))
+		}
+	})
+}
+
 func TestDragonsInPeace(t *testing.T) {
 	eachDragonLand(t, func(b *lab) {
 		b.difficulty = peaceful

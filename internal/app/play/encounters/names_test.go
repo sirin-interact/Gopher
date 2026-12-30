@@ -65,22 +65,58 @@ func TestMissingNames(t *testing.T) {
 	for _, version := range versions {
 		t.Run(version, func(t *testing.T) {
 			d := *loadPack(t, version)
-			d.Reg, d.Tags, d.LevelEvents = maps.Clone(d.Reg), maps.Clone(d.Tags), maps.Clone(d.LevelEvents)
+			d.Reg, d.LevelEvents = maps.Clone(d.Reg), maps.Clone(d.LevelEvents)
 			effects := *d.Reg[effectTypes]
 			effects.ByKey = maps.Clone(effects.ByKey)
 			delete(effects.ByKey, "minecraft:raid_omen")
 			d.Reg[effectTypes] = &effects
-			d.Tags[damageTypes] = maps.Clone(d.Tags[damageTypes])
-			delete(d.Tags[damageTypes], "minecraft:wither_immune_to")
 			delete(d.LevelEvents, "SOUND_DRAGON_DEATH")
 			_, err := New(Env{Data: &d})
 			if err == nil {
 				t.Fatal("everything is there")
 			}
-			for _, name := range []string{version, "raid_omen", "wither_immune_to", "SOUND_DRAGON_DEATH"} {
+			for _, name := range []string{version, "raid_omen", "SOUND_DRAGON_DEATH"} {
 				if !strings.Contains(err.Error(), name) {
 					t.Errorf("no word of %s in %q", name, err)
 				}
+			}
+		})
+	}
+}
+
+// TestNoTags starts with a datapack that has taken away all tags that only the fights need.
+func TestNoTags(t *testing.T) {
+	for _, version := range versions {
+		t.Run(version, func(t *testing.T) {
+			t.Parallel()
+			d := loadPack(t, version)
+			tags := maps.Clone(d.Tags)
+			for in, names := range map[key.Key][]key.Key{
+				blockTypes:  {"minecraft:wither_summon_base_blocks", "minecraft:wither_immune", "minecraft:dragon_immune", "minecraft:dragon_transparent", "minecraft:beds"},
+				entityTypes: {"minecraft:wither_friends"},
+				damageTypes: {"minecraft:always_hurts_ender_dragons", "minecraft:wither_immune_to", "minecraft:bypasses_invulnerability", "minecraft:is_explosion"},
+			} {
+				tags[in] = maps.Clone(tags[in])
+				for _, name := range names {
+					delete(tags[in], name)
+				}
+			}
+			for _, home := range []key.Key{overworld, theEnd} {
+				newLab(t, d.With(&registry.Fresh{Tags: tags, File: d.Files, List: d.Dir}), home).run(func(b *lab) {
+					if len(b.warnings) != 1 || !strings.Contains(b.warnings[0], "wither_immune_to") {
+						t.Errorf("warnings: %q", b.warnings)
+					}
+					b.warnings = nil
+					p := b.join("Anna", at(6.5, 64, 6.5))
+					p.Abilities.Invulnerable = true
+					b.village(0, 64, 0)
+					b.s.beginRaid(b.land, p, pos(0, 64, 0), 1)
+					b.summon("wither", at(30.5, 70, 0.5), "")
+					b.pass(400)
+					if home == theEnd && len(b.all("ender_dragon")) != 1 {
+						t.Error("there is no dragon")
+					}
+				})
 			}
 		})
 	}
@@ -121,8 +157,8 @@ func TestOtherTags(t *testing.T) {
 				tries("with other tags", map[string]int{"stone": 0, "soul_sand": 1})
 				b.data.Renew(fresh())
 				b.s.Renew()
-				tries("without the tag", map[string]int{"stone": 0, "soul_sand": 1})
-				if len(b.warnings) != 1 {
+				tries("without the tag", map[string]int{"stone": 0, "soul_sand": 0})
+				if len(b.warnings) != 1 || !strings.Contains(b.warnings[0], "wither_summon_base_blocks") {
 					b.t.Errorf("warnings: %q", b.warnings)
 				}
 				b.warnings = nil

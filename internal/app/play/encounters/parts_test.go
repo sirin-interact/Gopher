@@ -301,6 +301,9 @@ func TestDragonsBreakBlocks(t *testing.T) {
 				if len(x.Blocks) != len(breaks) || slices.ContainsFunc(breaks, func(at geom.BlockPos) bool { return !slices.Contains(x.Blocks, at) }) {
 					b.t.Errorf("asked for %v, not for %v", x.Blocks, breaks)
 				}
+				if x.How != blocks.BreaksBlocks || x.Yield != 0 { // guards take no notice of what keeps blocks
+					b.t.Errorf("an explosion of the kind %d that lets %v of the blocks drop", x.How, x.Yield)
+				}
 				x.Blocks = append(slices.DeleteFunc(x.Blocks, func(at geom.BlockPos) bool { return at == pos(1, 70, 1) }), pos(5000, 70, 0))
 			}
 		}
