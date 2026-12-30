@@ -70,10 +70,13 @@ func (s *Entities) file(here lot, ents *entity.Index, saved []*entity.Entity) {
 		f.held = false
 		s.adrift = append(s.adrift, f)
 	}
-	s.adrift = slices.DeleteFunc(s.adrift, func(f *filed) bool { // whoever is here and not in the file is one of too many
-		at, ok := s.lotOf(f.who)
-		return !ok || f.held || at == here
-	})
+	if _, ok := s.wanted[here]; ok {
+		delete(s.wanted, here)
+		s.adrift = slices.DeleteFunc(s.adrift, func(f *filed) bool { // whoever is here and not in the file is one of too many
+			at, ok := s.lotOf(f.who)
+			return !ok || f.held || at == here
+		})
+	}
 	if len(now) == 0 {
 		delete(s.files, here)
 		return
@@ -135,11 +138,13 @@ func (s *Entities) Stale(chunk func(level int16, p geom.ChunkPos), player func(*
 		s.follows(x, chunk)
 	}
 	s.stale = s.stale[:0]
+	clear(s.wanted)
 	s.adrift = slices.DeleteFunc(s.adrift, func(f *filed) bool {
 		at, ok := s.lotOf(f.who)
 		if !ok || f.held {
 			return true
 		}
+		s.wanted[at] = struct{}{}
 		s.follows(at, chunk)
 		return false
 	})

@@ -219,8 +219,8 @@ func (s *Service) payFight(l *land) {
 		s.raisePodium(l, true)
 		s.openGateway(l)
 	}
-	if egg {
-		s.layEgg(l)
+	if egg || opens {
+		s.layEgg(l, egg)
 	}
 }
 

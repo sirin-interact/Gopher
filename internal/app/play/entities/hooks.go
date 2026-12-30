@@ -31,6 +31,8 @@ type hooks struct {
 	uses    func(s *Entities, c *click) (done, swings bool)
 	shears  func(s *Entities, e *entity.Entity, m *Mob, by *Shears) bool // asks Listener.Shearing itself
 	begets  func(s *Entities, a, b *entity.Entity) registry.ID           // type of their child, None for no child
+	lays    func(s *Entities, mother *entity.Entity)                     // instead of a child
+	either  bool                                                         // both can be the mother
 	bears   func(s *Entities, child, a, b *entity.Entity)
 	wards   func(s *Entities, e *entity.Entity, m *Mob, h *Hit) bool // true: the hit does nothing
 	armors  func(m *Mob, h *Hit)                                     // takes a share of what listeners have left

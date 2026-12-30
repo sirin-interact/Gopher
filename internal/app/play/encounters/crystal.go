@@ -7,6 +7,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
 
 // crystalMind is what is known of an end crystal, which otherwise belongs to the entities.
@@ -39,9 +40,16 @@ func (s *Service) meetCrystals(l *land) {
 
 // guardCrystals keeps the crystals on the spikes from harm while the dragon is on its way back.
 func (s *Service) guardCrystals(l *land) {
-	f := l.fight
+	returns := l.fight != nil && l.fight.stage != ""
 	for _, e := range l.crystals.list {
-		l.crystals.mind(e).safe = f != nil && f.stage != "" && spikeUnder(under(e))
+		m, safe := l.crystals.mind(e), returns && spikeUnder(under(e))
+		if returns && m.safe && !safe && s.settings(l).LooseGuard {
+			if e.Extra == nil {
+				e.Extra = nbt.NewCompound()
+			}
+			e.Extra.PutBool("Invulnerable", true)
+		}
+		m.safe = safe
 	}
 }
 

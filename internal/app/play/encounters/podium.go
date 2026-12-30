@@ -196,13 +196,17 @@ func (s *Service) openGatewayAt(l *land, at geom.BlockPos) {
 }
 
 // layEgg puts the egg of a land onto whatever is the highest there.
-func (s *Service) layEgg(l *land) {
+func (s *Service) layEgg(l *land, leaves bool) {
 	at := geom.BlockPos{Y: l.Blocks.Column(geom.ChunkPos{}).Height(world.MotionBlocking, 0, 0)}
-	if !s.everyEgg(l) && l.stateAt(block.Next(at, geom.Down)) == s.known.egg { // it is from before a crash
+	if leaves && !s.everyEgg(l) && l.stateAt(block.Next(at, geom.Down)) == s.known.egg { // it is from before a crash
+		return
+	}
+	egg := s.known.egg
+	if !s.herald.Bequeathing(l.Level, at, &egg, leaves) {
 		return
 	}
 	s.env.Blocks().BreakAt(l.Level, at, true, nil)
-	s.env.Blocks().Set(l.Level, at, s.known.egg, true)
+	s.env.Blocks().Set(l.Level, at, egg, true)
 }
 
 // podiumFoot returns the middle of the lower side of a block.

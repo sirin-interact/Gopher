@@ -170,7 +170,9 @@ func TestPetsDoAsTheyAreTold(t *testing.T) {
 			b.goes(p, 0.5, 64, 0.5)
 
 			b.Interact(p, e, Touch{})
-			equal(t, "it sits after the second time", pet.Sits || b.sits(e), false)
+			equal(t, "told the second time", pet.Sits, false)
+			b.pass(2)
+			equal(t, "it sits after the second time", b.sits(e), false)
 			b.Interact(p, e, Touch{})
 			b.pass(3)
 			at = e.Body.Pos

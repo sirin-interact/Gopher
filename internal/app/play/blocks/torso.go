@@ -16,6 +16,7 @@ type torso struct {
 	why   string
 	at    geom.Vec3
 	parts []pos // that go with the head
+	free  []pos // that have to be empty
 	chest pos   // of copper
 	box   state // what it becomes, air when there is none
 }
@@ -46,11 +47,12 @@ func (l *level) torsoAt(p pos) (torso, bool) {
 		chest, feet := block.Next(p, c.down), block.Far(p, c.down, 2)
 		left, right := block.Next(chest, c.arm), block.Next(chest, block.Opposite(c.arm))
 		iron := func(p pos) bool { return l.b.is(l.get(p), k.ironBlock) }
-		free := func(p pos) bool {
-			return l.air(block.Next(p, c.arm)) && l.air(block.Next(p, block.Opposite(c.arm)))
-		}
+		beside := func(p pos) [2]pos { return [2]pos{block.Next(p, c.arm), block.Next(p, block.Opposite(c.arm))} }
+		free := func(p pos) bool { return l.air(beside(p)[0]) && l.air(beside(p)[1]) }
 		if iron(chest) && iron(feet) && iron(left) && iron(right) && free(p) && free(feet) {
-			return torso{kind: "minecraft:iron_golem", why: "BUILD_IRONGOLEM", at: stands(feet), parts: []pos{chest, left, right, feet}}, true
+			return torso{kind: "minecraft:iron_golem", why: "BUILD_IRONGOLEM", at: stands(feet), parts: []pos{chest, left, right, feet}, free: []pos{
+				beside(p)[0], beside(p)[1], beside(feet)[0], beside(feet)[1],
+			}}, true
 		}
 	}
 	for _, down := range spines {

@@ -17,7 +17,9 @@ import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.tree.CommandNode;
 import com.mojang.brigadier.tree.RootCommandNode;
 import gopher.gen.Events;
+import gopher.gen.Layout;
 import gopher.gen.Out;
+import gopher.link.TestRegion;
 import gopher.live.core.CoreExtras;
 import gopher.live.player.Addresses;
 import gopher.synth.Missing;
@@ -371,6 +373,26 @@ final class PlayerChecks {
             core.quit(second.getEntityId());
             core.quit(third.getEntityId());
             core.quit(fourth.getEntityId());
+        }
+    }
+
+    public static void inputReadsUseOnlyTheCurrentSession() {
+        Player alice = player("Alice");
+        int id = alice.getEntityId();
+        core.keys(id, 2);
+        try {
+            TestRegion.playerInput(Live.region(), id, 1);
+            List<Integer> calls = core.record();
+            var before = alice.getCurrentInput();
+            holds(before.isForward() && !before.isBackward(), "local input");
+            TestRegion.playerInput(Live.region(), id, 0);
+            holds(!alice.getCurrentInput().isForward() && before.isForward(), "released key");
+            same(List.of(), calls);
+            TestRegion.playerInput(Live.region(), id + Layout.PLAYER_SLOTS, 4);
+            holds(alice.getCurrentInput().isBackward(), "the slot belongs to another player");
+        } finally {
+            TestRegion.playerInput(Live.region(), id, -1);
+            core.keys(id, 0);
         }
     }
 
