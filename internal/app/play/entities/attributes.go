@@ -25,7 +25,9 @@ type Attributes struct {
 	kind    *registry.EntityType
 	changed []attribute // by id
 	unread  []*nbt.Compound
-	rev     uint32 // grows with every change
+	rev     uint32   // grows with every change
+	beacons *beacons // of the level it is in, nil for players
+	marked  bool     // one of them although nobody sees it from afar
 }
 
 type attribute struct {
@@ -103,7 +105,7 @@ func (a *Attributes) SetBase(id registry.ID, v float64) {
 	if a.Base(id) != v {
 		x := a.own(id)
 		x.base = v
-		x.update(a.data)
+		a.update(x)
 	}
 }
 
@@ -124,7 +126,7 @@ func (a *Attributes) modify(m modifier) {
 	} else {
 		return
 	}
-	x.update(a.data)
+	a.update(x)
 }
 
 // passOn takes over the modifiers that are never saved, except for those of equipment.
@@ -135,6 +137,11 @@ func (a *Attributes) passOn(from *Attributes) {
 				a.modify(m)
 			}
 		}
+	}
+	if a.beacons = from.beacons; a.beacons != nil {
+		reach := a.beacons.reach
+		a.marked = from.marked && (a.Value(reach) > 0 || from.Value(reach) <= 0)
+		a.beacons.stale = true
 	}
 }
 
@@ -164,7 +171,7 @@ func (a *Attributes) modifier(id registry.ID, k key.Key) float64 {
 func (a *Attributes) Unmodify(id registry.ID, k key.Key) {
 	if x := a.find(id); x != nil {
 		a.rev++
-		x.drop(a.data, func(m modifier) bool { return m.Key == k })
+		a.drop(x, func(m modifier) bool { return m.Key == k })
 	}
 }
 
@@ -172,7 +179,7 @@ func (a *Attributes) Unmodify(id registry.ID, k key.Key) {
 func (a *Attributes) unmodifyAll() {
 	a.rev++
 	for i := range a.changed {
-		a.changed[i].drop(a.data, func(modifier) bool { return true })
+		a.drop(&a.changed[i], func(modifier) bool { return true })
 	}
 }
 
@@ -180,18 +187,19 @@ func (a *Attributes) unmodifyAll() {
 func (a *Attributes) strip(slot uint8) {
 	a.rev++
 	for i := range a.changed {
-		a.changed[i].drop(a.data, func(m modifier) bool { return m.worn == slot+1 })
+		a.drop(&a.changed[i], func(m modifier) bool { return m.worn == slot+1 })
 	}
 }
 
-func (x *attribute) drop(d *registry.Data, which func(modifier) bool) {
+func (a *Attributes) drop(x *attribute, which func(modifier) bool) {
 	n := len(x.mods)
 	if x.mods = slices.DeleteFunc(x.mods, which); len(x.mods) != n {
-		x.update(d)
+		a.update(x)
 	}
 }
 
-func (x *attribute) update(d *registry.Data) {
+func (a *Attributes) update(x *attribute) {
+	was := x.value
 	base := x.base
 	for _, m := range x.mods {
 		if m.Op == addValue {
@@ -209,11 +217,15 @@ func (x *attribute) update(d *registry.Data) {
 			v *= 1 + m.Amount
 		}
 	}
-	limit := &d.Attributes[x.id]
+	limit := &a.data.Attributes[x.id]
 	if !(v >= limit.Min) {
 		v = limit.Min
 	}
 	x.value, x.dirty = min(v, limit.Max), true
+	if a.beacons != nil && x.id == a.beacons.reach {
+		a.marked = a.marked && x.value > 0
+		a.beacons.stale = a.beacons.stale || was <= 0 && x.value > 0
+	}
 }
 
 // news returns the attributes that changed for clients since the last call, or with all set everything that differs from the type.

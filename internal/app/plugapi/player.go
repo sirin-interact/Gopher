@@ -47,6 +47,21 @@ func (o ops) PlayerSetInvItem(id int32, slot int16, it item.Stack) error {
 	return err
 }
 
+func (o ops) PlayerInvChanges(id int32, since int64) (InventoryChanges, error) {
+	p, s, err := o.api.player(id)
+	if err != nil {
+		return InventoryChanges{}, err
+	}
+	if since < 0 {
+		return InventoryChanges{}, ErrArgument
+	}
+	now := int64(p.Inventory.Rev() + 1)
+	if now <= 0 || since > now {
+		return InventoryChanges{Revision: max(now, 0), Slots: 1<<inventory.PlayerSize - 1}, nil
+	}
+	return InventoryChanges{Revision: now, Slots: s.ReplacedSlots(uint64(since))}, nil
+}
+
 func (o ops) PlayerInvAll(id int32) ([]item.Stack, error) {
 	p, _, err := o.api.player(id)
 	if err != nil {

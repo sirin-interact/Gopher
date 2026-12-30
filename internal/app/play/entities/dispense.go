@@ -3,6 +3,7 @@ package entities
 import (
 	"slices"
 
+	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -30,7 +31,7 @@ func (s *Entities) Dispense(kind string, d Dispenser) (left item.Stack, ok bool)
 		return used, s.dispenseShot(d)
 	case "spawn_mob":
 		// Older versions lose the egg of a monster in a peaceful world.
-		return used, s.Hatch(d.Level, nil, d.Item, middle(front), Dispensed) != nil || !s.has("minecraft:sulfur_cube") && s.banned(d.Level, s.inside(d.Item))
+		return used, s.Hatch(d.Level, nil, d.Item, s.nestIn(d.Level, front, s.inside(d.Item)), Dispensed) != nil || !s.has("minecraft:sulfur_cube") && s.banned(d.Level, s.inside(d.Item))
 	case "place_boat":
 		return used, s.dispenseBoat(d, front)
 	case "place_armor_stand":
@@ -47,8 +48,8 @@ func (s *Entities) Dispense(kind string, d Dispenser) (left item.Stack, ok bool)
 		left, _ = s.wornDown(d.Item, 1)
 		return left, s.dispenseFire(d, front)
 	case "shear":
-		for _, e := range s.beingsIn(d.Level, front) {
-			if s.Shear(e, &Shears{At: d.At, Tool: d.Item}) {
+		for _, e := range s.clippedIn(d.Level, front) {
+			if s.snip(s.rooms[d.Level.Index], e, nil, false) || s.Shear(e, &Shears{At: d.At, Tool: d.Item}) {
 				left, _ = s.wornDown(d.Item, 1)
 				return left, true
 			}
@@ -56,12 +57,31 @@ func (s *Entities) Dispense(kind string, d Dispenser) (left item.Stack, ok bool)
 	case "brush_armadillo":
 		for _, e := range s.beingsIn(d.Level, front) {
 			if m, ok := e.Logic.(*Mob); ok && s.Types.Info(e.Type).Is("Armadillo") && s.armadilloGives(e, m, d.Item) {
+				s.noise(e, noise.Shear)
 				left, _ = s.wornDown(d.Item, armadilloBrush)
 				return left, true
 			}
 		}
 	}
 	return d.Item, false
+}
+
+// nestIn returns where a mob out of an egg stands: on what is in the block, but not on fences and walls, which reach higher.
+func (s *Entities) nestIn(l *tick.Level, p geom.BlockPos, kind registry.ID) geom.Vec3 {
+	at := middle(p)
+	state, ok := l.Blocks.Get(p)
+	if !ok || kind == registry.None {
+		return at
+	}
+	size, _ := s.Types.Size(kind, 0, false)
+	low, high, top := 0.5-float64(size.Width)/2, 0.5+float64(size.Width)/2, 0.0
+	for _, b := range s.data.Shapes[s.data.States[state].Collision] {
+		if b.Max.Y <= 1 && b.Min.X < high && b.Max.X > low && b.Min.Z < high && b.Max.Z > low {
+			top = max(top, b.Max.Y)
+		}
+	}
+	at.Y += top
+	return at
 }
 
 // facing returns the direction of a side of a block.
@@ -85,6 +105,17 @@ func (s *Entities) dispenseShot(d Dispenser) bool {
 	return s.Shoot(d.Level, x) != nil
 }
 
+const (
+	vesselGap  = 0.5625 // from the middle of a dispenser to the edge of a boat
+	cartHeight = 0.1    // of a cart over its rails before it rolls
+)
+
+// ahead returns the place of a vehicle that leaves a dispenser: so far from its middle, up and down always as far as a cart.
+func ahead(d Dispenser, far float64) geom.Vec3 {
+	at, way := middle(d.At), facing(d.Way)
+	return plus(at, geom.Vec3{X: way.X * far, Y: 0.5 + way.Y*2*vesselGap, Z: way.Z * far})
+}
+
 func (s *Entities) dispenseBoat(d Dispenser, front geom.BlockPos) bool {
 	kind := s.Types.ID(s.data.Items[d.Item.Item].Key)
 	if kind == registry.None {
@@ -95,8 +126,7 @@ func (s *Entities) dispenseBoat(d Dispenser, front geom.BlockPos) bool {
 		f := &s.data.Fluids[s.data.States[state].Fluid]
 		return f.Amount > 0 && s.data.Tagged("minecraft:fluid", "minecraft:water", f.Fluid)
 	}
-	at := middle(front)
-	at = plus(at, geom.Vec3{X: facing(d.Way).X * 0.25, Z: facing(d.Way).Z * 0.25})
+	at := ahead(d, vesselGap+float64(s.Types.Info(kind).Width)/2)
 	switch {
 	case wet(front):
 		at.Y++
@@ -113,18 +143,25 @@ func (s *Entities) dispenseCart(d Dispenser, front geom.BlockPos) bool {
 	}
 	for _, p := range [...]geom.BlockPos{front, beside(front, geom.Down)} {
 		if state, _ := d.Level.Blocks.Get(p); s.tracks[state] != nil {
-			at := middle(p)
-			at.Y += railHeight
+			at := ahead(d, 2*vesselGap)
+			if at.Y = float64(p.Y) + cartHeight; s.tracks[state].rise != 0 {
+				at.Y += 0.5
+			}
 			return s.launch(d.Level, kind, at, 0, d.Item, nil, nil) != nil
 		}
 	}
 	return false
 }
 
-func (s *Entities) beingsIn(l *tick.Level, p geom.BlockPos) (list []*entity.Entity) {
+func (s *Entities) beingsIn(l *tick.Level, p geom.BlockPos) []*entity.Entity {
+	return slices.DeleteFunc(s.clippedIn(l, p), func(e *entity.Entity) bool { return LivingOf(e) == nil })
+}
+
+// clippedIn returns the beings in a block, and the boats and knots, which may have leads.
+func (s *Entities) clippedIn(l *tick.Level, p geom.BlockPos) (list []*entity.Entity) {
 	low := geom.Vec3{X: float64(p.X), Y: float64(p.Y), Z: float64(p.Z)}
 	l.Ents.InBox(geom.AABB{Min: low, Max: plus(low, geom.Vec3{X: 1, Y: 1, Z: 1})}, func(e *entity.Entity) bool {
-		if LivingOf(e) != nil && hittable(e) {
+		if hittable(e) {
 			list = append(list, e)
 		}
 		return true

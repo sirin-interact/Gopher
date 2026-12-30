@@ -88,7 +88,10 @@ type Settings struct {
 	EggsLast     bool              // zombies leave those of turtles alone
 	PiglinsShare bool              // they do not mind who opens or breaks what is theirs
 	NoPatrols    bool
+	Patrols      PatrolTimes
 	CreativeRest bool // no phantoms come to players in creative mode
+	Phantoms     PhantomTimes
+	Traders      TraderTimes
 
 	Dozes    [Herds]Doze
 	Unseen   bool // spectators keep nothing awake
@@ -101,6 +104,28 @@ type Slimes struct {
 	Everywhere      bool
 	Salt            int64   // of the chunks that have them
 	Deep, Low, High float64 // below the first in those chunks, between the others in swamps
+}
+
+// PatrolTimes says when patrols come.
+type PatrolTimes struct {
+	Every int32   // ticks between two tries, and up to a minute more
+	Odds  float64 // of a try
+	Day   int32   // on which the first one comes
+	// Each player waits for patrols of its own, and has to play until Day itself.
+	Apart, Lived bool
+}
+
+// PhantomTimes says when phantoms come and whom they hunt.
+type PhantomTimes struct {
+	Least, Most int32 // seconds between two tries
+	Awake       int32 // ticks without sleep before they come, below 0 for never
+	Fair        bool  // they spare players who have slept
+}
+
+// TraderTimes says when wandering traders come. The odds are in percent.
+type TraderTimes struct {
+	Minute, Every     int32 // ticks after which the time that is left becomes less, and between two tries
+	First, More, Most int32 // odds of the first try, what each one in vain adds, and where that ends
 }
 
 // Group is a category of mobs, such as "monster". Values below 0 stand for those of the game.
@@ -133,8 +158,11 @@ func Usual() Settings {
 		Hunger:     Hunger{Hit: attackCost, Jump: jumpCost, SprintJump: sprintJumpCost, Heal: healCost, Sprint: sprintCost, Swim: swimCost},
 		VoidDamage: voidDamage, VoidDepth: voidDepth, Pushes: mostPushes, Leniency: lagReach, SpawnReach: spawnReach, SpawnLight: -1, Lived: -1,
 		Lead: leadBreaks, BabySpeed: babySpeed, TrapOdds: trapOdds, MostInOrb: -1, HangingCheck: looksEvery, BiteLeast: 100, BiteMost: 600, OrbGroups: orbGroups,
-		Banned: []string{"Pos", "Motion", "sleeping_pos"},
-		Slimes: Slimes{Salt: slimeSalt, Deep: deepSlime, Low: 50, High: 70},
+		Banned:   []string{"Pos", "Motion", "sleeping_pos"},
+		Slimes:   Slimes{Salt: slimeSalt, Deep: deepSlime, Low: 50, High: 70},
+		Patrols:  PatrolTimes{Every: patrolsEvery, Odds: patrolsOdds, Day: patrolsDay},
+		Phantoms: PhantomTimes{Least: 60, Most: 119, Awake: phantomsAwake},
+		Traders:  TraderTimes{Minute: arrivalMinute, Every: arrivalEvery, First: arrivalFirst, More: arrivalFirst, Most: arrivalMost},
 	}
 }
 
@@ -156,6 +184,7 @@ func (s *Entities) Reconfigure() {
 			r.settle(s, s.settingsOf(r.Level))
 		}
 	}
+	s.hurryVisitors()
 }
 
 // settle takes over the settings of a level.

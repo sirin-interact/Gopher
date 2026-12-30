@@ -33,6 +33,7 @@ type known struct {
 	standing, gliding, sleeping, swimming, crouching, dying, spinning uint8
 
 	maxHealth, maxAbsorption, armor, toughness, steadiness registry.ID
+	waypoints                                              registry.ID // how far locator bars show a being
 	safeFall, fallDamage, oxygen, speed                    registry.ID
 	blockReach, entityReach                                registry.ID
 	gravity, stepHeight, jumpStrength                      registry.ID
@@ -163,6 +164,7 @@ func (s *Entities) findKnown() (known, error) {
 		}
 	}
 	k.sweeping, k.burning = s.data.ID(attributes, "minecraft:sweeping_damage_ratio"), s.data.ID(attributes, "minecraft:burning_time")
+	k.waypoints = s.data.ID(attributes, "minecraft:waypoint_transmit_range")
 	k.dirt = s.plainState("minecraft:dirt")
 	return k, errors.Join(problems...)
 }

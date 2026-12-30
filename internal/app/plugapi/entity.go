@@ -182,7 +182,7 @@ func (o ops) EntityVelocity(id int32, v geom.Vec3) error {
 	if !finite(v.X, v.Y, v.Z) {
 		return ErrArgument
 	}
-	o.api.game.Entities.SetVelocity(e, v)
+	o.api.game.Entities.OfferVelocity(e, v)
 	return nil
 }
 

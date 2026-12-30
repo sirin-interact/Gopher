@@ -18,29 +18,39 @@ var teamTints = [...]int32{
 	0x555555, 0x5555FF, 0x55FF55, 0x55FFFF, 0xFF5555, 0xFF55FF, 0xFFFF55, 0xFFFFFF,
 }
 
-// signal is what the locator bars of others show of a player.
+// signal is what the locator bars of others show of a player or another being.
 func (g *Game) signal(e *entity.Entity) (s publish.Signal) {
-	const sneaks, invisible = 2, 32 // in the shared flags
-	p, ok := e.Logic.(*entities.Player)
-	if !ok || (rules{g}).Rule(g.entities.Level(e), "minecraft:locator_bar") == 0 {
+	if entities.LivingOf(e) == nil || (rules{g}).Rule(g.entities.Level(e), "minecraft:locator_bar") == 0 {
 		return s
 	}
-	reach := func(name string) float64 {
-		id := g.data.ID("minecraft:attribute", key.Key("minecraft:waypoint_"+name))
-		if id == registry.None {
-			return 0
-		}
-		return p.Value(id)
+	if _, ok := e.Logic.(*entities.Player); ok {
+		s.Hears = g.waypointRange(e, "receive")
 	}
-	s.Hears = reach("receive_range")
 	if s.Color, s.Style = iconOf(e); s.Color >= 0 {
 	} else if t := g.teamOf(e); t != nil && t.Color >= 0 && int(t.Color) < len(teamTints) {
 		s.Color = teamTints[t.Color]
 	}
-	if hides := e.Flag(g.sharedFlags, invisible) && p.Mode != entities.Spectator; !hides && !e.Flag(g.sharedFlags, sneaks) && p.Health > 0 {
-		s.Sends = reach("transmit_range")
-	}
+	s.Sends = g.seenFrom(e)
 	return s
+}
+
+func (g *Game) waypointRange(e *entity.Entity, way string) float64 {
+	id := g.data.ID("minecraft:attribute", key.Key("minecraft:waypoint_"+way+"_range"))
+	if id == registry.None {
+		return 0
+	}
+	return entities.LivingOf(e).Value(id)
+}
+
+// seenFrom tells how far away others see a being on their locator bars.
+func (g *Game) seenFrom(e *entity.Entity) float64 {
+	const sneaks, invisible = 2, 32 // in the shared flags
+	if p, ok := e.Logic.(*entities.Player); ok {
+		if e.Flag(g.sharedFlags, invisible) && p.Mode != entities.Spectator || e.Flag(g.sharedFlags, sneaks) || p.Health <= 0 || g.waypointRange(e, "receive") <= 0 {
+			return 0 // who sees nobody is not seen either
+		}
+	}
+	return g.waypointRange(e, "transmit")
 }
 
 // Saved keys. Both also belong to plugins, which change them with the other data of an entity.
@@ -73,17 +83,18 @@ func (marks) Tint(color uint8) int32 { return teamTints[color] }
 
 func (m marks) Waypoints(l *tick.Level) (list []*entity.Entity) {
 	for _, p := range m.people {
-		if e := p.body.Entity; m.entities.Level(e) == l && m.signal(e).Sends > 0 {
+		if e := p.body.Entity; m.entities.Level(e) == l && m.seenFrom(e) > 0 {
 			list = append(list, e)
 		}
 	}
-	return list
+	return append(list, m.entities.Beacons(l)...)
 }
 
-func (marks) SetIcon(e *entity.Entity, change func(color *int32, style *key.Key)) bool {
+func (m marks) SetIcon(e *entity.Entity, change func(color *int32, style *key.Key)) bool {
 	if entities.LivingOf(e) == nil {
 		return false
 	}
+	m.entities.Mark(e)
 	color, style := iconOf(e)
 	if change(&color, &style); color < 0 && style == "" {
 		e.Extra.Delete(savedIcon)

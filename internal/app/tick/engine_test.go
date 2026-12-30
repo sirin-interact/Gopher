@@ -563,6 +563,65 @@ func TestPluginsHearOfTheEndOfATick(t *testing.T) {
 	}
 }
 
+func TestStatsCountWorkBetweenTicksOnce(t *testing.T) {
+	e := newEngine(t, 1)
+	const ms = time.Millisecond
+	now := time.Hour
+	e.clock.Now = func() time.Duration { return now }
+	e.due = now + 7*ms
+	e.Reenter(func() { now += 2 * ms })
+	e.Post(func() { now += 5 * ms })
+	e.AddEnd(serialFunc{"end", func(*Tick) { now += ms }})
+	e.testPlugins.On(event.KindTickEnd, func(event.Event) { now += 3 * ms })
+	e.idle()
+	e.step()
+	if s := e.Stats(); s.MSPT[0] != 11*ms || s.Phase[PhaseIdle] != 7*ms || s.Phase[PhaseEnd] != 4*ms {
+		t.Errorf("first tick: %+v", s)
+	}
+	now += 40 * ms
+	e.step()
+	if s := e.Stats(); s.MSPT[0] != 7500*time.Microsecond || s.Least[0] != 4*ms {
+		t.Errorf("second tick: %+v", s)
+	}
+}
+
+func TestSpinCountsOnlyTheWork(t *testing.T) {
+	e := newEngine(t, 1)
+	now := time.Hour
+	e.clock.Now = func() time.Duration { return now }
+	e.clock.Pause = func() { now += time.Millisecond }
+	e.due = now + 5*time.Millisecond
+	e.Reenter(func() { now += 2 * time.Millisecond })
+	e.spin()
+	e.step()
+	if s := e.Stats(); s.MSPT[0] != 2*time.Millisecond || s.Phase[PhaseIdle] != s.MSPT[0] {
+		t.Errorf("work in the spin: %+v", s)
+	}
+}
+
+func TestTickTimesOfCompletedTicks(t *testing.T) {
+	e := newEngine(t, 1)
+	if got := e.TickTimes(); len(got) != 0 {
+		t.Fatalf("before the first tick: %v", got)
+	}
+	for n := 1; n <= longWindow+7; n++ {
+		e.meter.record(time.Duration(n))
+	}
+	times := e.TickTimes()
+	if len(times) != shortWindow {
+		t.Fatalf("got %d samples", len(times))
+	}
+	for i, d := range times {
+		if want := int64(longWindow + 7 - i); d != want {
+			t.Fatalf("sample %d: got %d, want %d", i, d, want)
+		}
+	}
+	times[0] = -1
+	if e.TickTimes()[0] != longWindow+7 {
+		t.Error("the caller changed the samples")
+	}
+}
+
 func TestStats(t *testing.T) {
 	e := newEngine(t, 1)
 	if s := e.Stats(); s != (Stats{}) {

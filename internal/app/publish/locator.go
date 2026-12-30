@@ -9,7 +9,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/key"
 )
 
-// Signal is what the locator bars of others get from a player.
+// Signal is what the locator bars of others get from a player or another being.
 type Signal struct {
 	Sends, Hears float64 // how far, in blocks
 	Color        int32   // RGB, below 0 for the usual one
@@ -36,7 +36,7 @@ const (
 	waypointAngle
 )
 
-// beacon is a player who can be on locator bars.
+// beacon is somebody who can be on locator bars.
 type beacon struct {
 	Signal
 	id        entity.UUID
@@ -73,6 +73,17 @@ func (p *Publisher) signal() {
 			v.level.beacons = append(v.level.beacons, beacon{s, v.body.UUID, v.body.Body.Pos, v.spectator})
 		}
 	}
+	if p.beaconsOf == nil {
+		return
+	}
+	for _, l := range p.open {
+		if l.viewers == 0 {
+			continue
+		}
+		for _, e := range p.beaconsOf(l.Level) {
+			l.beacons = append(l.beacons, beacon{Signal: p.signalOf(e), id: e.UUID, pos: e.Body.Pos})
+		}
+	}
 }
 
 // locate brings the locator bar of a client up to date.
@@ -81,12 +92,13 @@ func (w *worker) locate(v *Viewer) {
 		return
 	}
 	at, found := v.body.Body.Pos, 0
+	everything := v.spectator && v.hears > 0 // however far away it is
 	for i := range v.level.beacons {
 		b := &v.level.beacons[i]
 		reach := min(b.Sends, v.hears)
 		dx, dy, dz := b.pos.X-at.X, b.pos.Y-at.Y, b.pos.Z-at.Z
 		away := dx*dx + dy*dy + dz*dz
-		if b.id == v.body.UUID || away >= reach*reach || b.spectator && !v.spectator || v.Hides(b.id) {
+		if b.id == v.body.UUID || !everything && away >= reach*reach || b.spectator && !v.spectator || v.Hides(b.id) {
 			continue
 		}
 		old, known := v.waypoints[b.id]

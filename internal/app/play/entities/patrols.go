@@ -3,6 +3,7 @@ package entities
 import (
 	"encoding/json"
 	"math"
+	"slices"
 	"strings"
 
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -13,7 +14,8 @@ import (
 const (
 	patrolsEvery  = 12000 // ticks between two tries, and less than patrolsMore on top of them
 	patrolsMore   = 1200
-	patrolsOdds   = 5   // one try in so many
+	patrolsOdds   = 0.2
+	patrolsDay    = 5
 	patrolsNear   = 24  // blocks from the player along both axes, and less than twice as many
 	patrolsRoom   = 10  // blocks around the captain that have to be loaded
 	patrolsSpread = 4   // blocks from one to the next along both axes
@@ -22,16 +24,42 @@ const (
 	patrolsGoal   = 500 // most blocks along both axes to where they go
 )
 
-func (s *Entities) patrolsPause() int32 { return patrolsEvery + s.rand.Int32N(patrolsMore) }
+func (s *Entities) patrolsPause(set *Settings) int32 {
+	return min(set.Patrols.Every, math.MaxInt32-patrolsMore) + s.rand.Int32N(patrolsMore)
+}
 
-// patrolsCome lets a captain with some pillagers appear not far from a player.
-func (s *Entities) patrolsCome(r *room) {
-	kind, ok := s.visitorKind("minecraft:pillager")
-	if !ok || r.set.NoPatrols || r.darkness >= sunset || !s.visitorFoes(r, "minecraft:spawn_patrols") || s.rand.IntN(patrolsOdds) != 0 {
+// awaitPatrols counts down to the next try, for the whole level or for each player.
+func (s *Entities) awaitPatrols(r *room, left *int32) {
+	if !r.set.Patrols.Apart {
+		if *left--; *left <= 0 {
+			*left = s.patrolsPause(&r.set)
+			s.patrolsCome(r)
+		}
 		return
 	}
-	p := s.visitorHost(r)
-	if p == nil || p.Mode == Spectator {
+	for _, p := range slices.Clone(r.players) {
+		if p.patrol == 0 {
+			p.patrol = s.patrolsPause(&r.set)
+		}
+		if p.patrol--; p.patrol <= 0 {
+			p.patrol = s.patrolsPause(&r.set)
+			s.patrolComes(r, p)
+		}
+	}
+}
+
+func (s *Entities) patrolsCome(r *room) { s.patrolComes(r, nil) }
+
+// patrolComes lets a captain with some pillagers appear not far from a player, nil for any.
+func (s *Entities) patrolComes(r *room, p *Player) {
+	kind, ok := s.visitorKind("minecraft:pillager")
+	if !ok || r.set.NoPatrols || r.darkness >= sunset || !s.visitorFoes(r, "minecraft:spawn_patrols") || s.rand.Float64() >= r.set.Patrols.Odds {
+		return
+	}
+	if p == nil {
+		p = s.visitorHost(r)
+	}
+	if p == nil || !s.in(r, p.Entity) || p.Dead() || p.Unnoticed || p.Mode == Spectator {
 		return
 	}
 	at := blockAt(p.Body.Pos)
@@ -48,7 +76,7 @@ func (s *Entities) patrolsCome(r *room) {
 		}
 	}
 	on, spot, ok := s.patrolsSpot(r, kind, at)
-	if !ok || !s.patrolsMay(r, on) {
+	if !ok || !s.patrolsMay(r, p, on) {
 		return
 	}
 	goal := on
@@ -86,8 +114,8 @@ func (s *Entities) patrolsSpot(r *room, kind registry.ID, near geom.BlockPos) (a
 	return at, spot, ok && w.lamps(at) <= patrolsLamps
 }
 
-// patrolsMay reports whether the biome of a place and the age of the world let patrols come. The files of the game say it.
-func (s *Entities) patrolsMay(r *room, at geom.BlockPos) bool {
+// patrolsMay reports whether the biome of a place and the age of the world let patrols come. The files of the game say it, and the settings when.
+func (s *Entities) patrolsMay(r *room, p *Player, at geom.BlockPos) bool {
 	const rule = "minecraft:gameplay/can_pillager_patrol_spawn"
 	if s.data.Files == nil {
 		return true
@@ -106,8 +134,14 @@ func (s *Entities) patrolsMay(r *room, at geom.BlockPos) bool {
 		return false
 	}
 	may, now := true, int64(0)
+	if r.set.Patrols.Lived {
+		return s.env.Played != nil && s.env.Played(p) >= int64(r.set.Patrols.Day)*dayLength
+	}
 	if s.env.Sky != nil {
 		now = s.env.Sky.DayTime(r.Level)
+	}
+	if r.set.Patrols.Day != patrolsDay {
+		return now >= int64(r.set.Patrols.Day)*dayLength
 	}
 	if b, ok := s.data.File("data/minecraft/timeline/early_game.json"); ok && json.Unmarshal(b, &early) == nil {
 		for _, k := range early.Tracks[rule].Keyframes {

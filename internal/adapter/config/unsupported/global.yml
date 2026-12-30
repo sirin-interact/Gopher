@@ -1,3 +1,2 @@
 misc:
   below-zero-generation-in-existing-chunks: true
-  use-dimension-type-for-custom-spawners: false
