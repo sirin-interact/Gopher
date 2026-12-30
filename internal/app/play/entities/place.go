@@ -106,7 +106,10 @@ func (s *Entities) exit(e *entity.Entity, why entity.Removal) { s.exitAs(e, why,
 
 // exitAs is exit for something else than the usual reason.
 func (s *Entities) exitAs(e *entity.Entity, why entity.Removal, as Exit) {
-	if !s.tellExit(e, s.Level(e), as) {
+	if d := s.departs(e); d != nil && d.why == entity.Unloaded {
+		why = d.why // its file has everything that it carries
+	}
+	if !s.tellExit(e, s.Level(e), why, as) {
 		return
 	}
 	r := s.roomOf(e)
@@ -127,7 +130,21 @@ func (s *Entities) exitAs(e *entity.Entity, why entity.Removal, as Exit) {
 
 // leaves reports whether others hear right now that an entity goes. It goes nowhere else then, or there would be two of it.
 func (s *Entities) leaves(e *entity.Entity) bool {
-	return !isPlayer(e) && slices.Contains(s.going, e.ID)
+	return !isPlayer(e) && s.departs(e) != nil
+}
+
+type departure struct {
+	id  entity.ID
+	why entity.Removal
+}
+
+func (s *Entities) departs(e *entity.Entity) *departure {
+	for i := range s.going {
+		if s.going[i].id == e.ID {
+			return &s.going[i]
+		}
+	}
+	return nil
 }
 
 // followed returns what an entity has become in another level if a plugin has just sent it there, or else the entity itself.
@@ -174,10 +191,10 @@ func (s *Entities) Move(e *entity.Entity, to Place) *entity.Entity {
 		return e
 	}
 	s.exit(e, entity.ChangedWorld)
+	if e.Removed != entity.ChangedWorld && !alive(e) {
+		return e
+	}
 	if !isPlayer(e) {
-		if e.Removed != entity.ChangedWorld && !alive(e) {
-			return e
-		}
 		copied := *e
 		e = &copied
 		e.ID, e.Seen = s.NewID(), false
@@ -283,6 +300,7 @@ func (s *Entities) Walk(p *Player, to geom.Vec3, ground bool) bool {
 	edit(e, func(b *entity.Body) { b.Pos, b.OnGround = to, ground })
 	r.ents.Moved(e)
 	p.went = plus(p.went, d)
+	p.strides(d)
 	p.tread(s, d)
 	s.fall(r, e, &p.Living, d)
 	if s.in(r, e) && !p.Dead() {
@@ -309,6 +327,7 @@ func (s *Entities) Stroll(p *Player, to geom.Vec3, rot geom.Rot) (ok, crosses bo
 	}
 	edit(e, func(b *entity.Body) { b.Pos, b.OnGround = to, true })
 	p.went = plus(p.went, d)
+	p.strides(d)
 	p.exhaust(cost)
 	p.flew = d
 	return true, !s.roomOf(e).ents.Shifted(e)

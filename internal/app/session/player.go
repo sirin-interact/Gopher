@@ -127,14 +127,12 @@ func (p *Player) Kick(reason text.Text) {
 
 // end closes the connection with a message.
 func (p *Player) end(reason text.Text) {
-	if p.gone || p.leaving {
-		return
-	}
-	if p.viewer != nil {
-		p.viewer.CatchUp()
-	}
-	p.link.Close(reason)
-	p.s.leave(p, p.s.opt.Plain(reason))
+	p.s.leave(p, p.s.opt.Plain(reason), func() {
+		if p.viewer != nil {
+			p.viewer.CatchUp()
+		}
+		p.link.Close(reason)
+	})
 }
 
 func (p *Player) fault(key string) { p.end(translate(key)) }

@@ -25,6 +25,7 @@ final class PacketLoop extends SingleThreadEventLoop {
     private static final int SPINS = 1_000;
     private static final long PATIENT_AFTER = 2_000_000L;
     private static final long NAP = 100_000L;
+    private static final long RECOVERY = 100_000_000L;
     /** Nobody waits longer for this thread, which plugins may hold up while somebody connects. */
     private static final long LONGEST = 10_000_000_000L;
 
@@ -112,6 +113,7 @@ final class PacketLoop extends SingleThreadEventLoop {
                 }
             } catch (Throwable e) {
                 logger.log(Level.SEVERE, "The network thread of the plugins failed", e);
+                LockSupport.parkNanos(RECOVERY); // or what fails all the time fills the disk with this line
             }
         }
         while (!confirmShutdown()) {

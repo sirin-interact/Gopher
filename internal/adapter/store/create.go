@@ -81,6 +81,9 @@ func (l *Level) create() error {
 		data.Put("version_history", nbt.NewList(nbt.Int, l.version))
 	}
 	info := &port.LevelInfo{Difficulty: w.Difficulty, Hardcore: w.Hardcore, Raw: data}
+	if w.Hardcore {
+		info.Difficulty = hard
+	}
 	if l.layout.old {
 		intoLevel(data, genSettings, settings)
 		data.Put("DayTime", int64(0))

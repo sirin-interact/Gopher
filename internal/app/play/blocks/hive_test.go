@@ -1,6 +1,7 @@
 package blocks
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/domain/block"
@@ -69,13 +70,17 @@ func TestRobbedAndBrokenHives(t *testing.T) {
 			do            func()
 			flown, chased int
 			angered       int
+			barred        int32 // ticks
 		}{
-			{"robbed", "stone", func() { p.hold("shears", 1); p.click(at, geom.North) }, 2, 2, 1},
-			{"robbed in smoke", "campfire", func() { p.hold("shears", 1); p.click(at, geom.North) }, 0, 0, 0},
-			{"broken", "stone", func() { s.b.breakBy(p, at) }, 2, 2, 1},
-			{"broken in smoke", "campfire", func() { s.b.breakBy(p, at) }, 2, 0, 1},
-			{"blown up", "stone", func() { s.l.explode(&explosion{at: block.Middle(at), power: 4}) }, 2, 0, 0},
-			{"burnt", "stone", func() { s.put(block.Next(at, geom.Up), "fire") }, 2, 0, 0},
+			{"robbed", "stone", func() { p.hold("shears", 1); p.click(at, geom.North) }, 2, 2, 1, 0},
+			{"robbed in smoke", "campfire", func() { p.hold("shears", 1); p.click(at, geom.North) }, 0, 0, 0, 0},
+			{"broken", "stone", func() { s.b.breakBy(p, at) }, 2, 2, 1, 0},
+			{"broken in smoke", "campfire", func() { s.b.breakBy(p, at) }, 2, 0, 1, hiveShuns},
+			{"blown up", "stone", func() { s.l.explode(&explosion{at: block.Middle(at), power: 4}) }, 2, 0, 1, 0},
+			{"blown up in smoke", "campfire", func() { s.l.explode(&explosion{at: block.Middle(at), power: 4}) }, 2, 0, 1, 0},
+			{"burnt", "stone", func() { s.put(block.Next(at, geom.Up), "fire") }, 2, 0, 0, 0},
+			{"burnt from below", "stone", func() { s.put(block.Next(at, geom.Down), "fire") }, 2, 0, 0, 0},
+			{"above a fire of souls", "air", func() { s.put(p3(2, 1, 2), "soul_sand"); s.put(p3(2, 2, 2), "soul_fire") }, 0, 0, 0, 0},
 		} {
 			t.Run(c.what, func(t *testing.T) {
 				s.put(block.Next(at, geom.Up), "air")
@@ -83,8 +88,8 @@ func TestRobbedAndBrokenHives(t *testing.T) {
 				s.put(at, "air")
 				s.put(at, "beehive[facing=north,honey_level=5]")
 				*s.crowd = crowd{scene: s, store: s.crowd.store, types: s.crowd.types, last: s.crowd.last, dropped: map[string]int32{}}
-				s.enter(at, false, 600)
-				s.enter(at, false, 600)
+				s.enter(at, true, 600)
+				s.enter(at, true, 600)
 				p.hands[0].Count = 0
 				c.do()
 				chased := 0
@@ -96,7 +101,212 @@ func TestRobbedAndBrokenHives(t *testing.T) {
 				if len(s.crowd.flown) != c.flown || chased != c.chased || s.crowd.angered != c.angered {
 					t.Errorf("%d bees flew out, %d chase the player, %d times others got angry", len(s.crowd.flown), chased, s.crowd.angered)
 				}
+				for _, bee := range s.crowd.flown {
+					nectar, _ := bee.Bool("HasNectar")
+					if barred, _ := bee.Int32("CannotEnterHiveTicks"); !nectar || barred != c.barred {
+						t.Errorf("a bee with nectar %v stays away for %d ticks", nectar, barred)
+					}
+				}
 			})
+		}
+	})
+}
+
+// TestHivesAreKept lets nobody lose bees, and no hive be written when nothing happens in it.
+func TestHivesAreKept(t *testing.T) {
+	eachHive(t, func(t *testing.T, s *scene, at pos) {
+		p := s.player()
+		fresh := func(what string) {
+			s.put(at, "air")
+			s.put(at, what)
+			*s.crowd = crowd{scene: s, store: s.crowd.store, types: s.crowd.types, last: s.crowd.last, dropped: map[string]int32{}}
+			s.enter(at, false, 600)
+			s.enter(at, true, 600)
+		}
+		fresh("beehive[facing=north]")
+		c := s.l.world.Column(at.Chunk())
+		c.Dirty = false
+		if s.run(10); c.Dirty {
+			t.Error("a hive in which bees rest is written")
+		}
+
+		p.creative = true
+		s.b.breakBy(p, at)
+		if n := s.crowd.dropped["beehive"]; n != 2 {
+			t.Errorf("%d bees are in the hive that a player broke in creative mode", n)
+		}
+		s.put(at, "beehive[facing=north]")
+		s.crowd.dropped = map[string]int32{}
+		if s.b.breakBy(p, at); len(s.crowd.dropped) != 0 {
+			t.Errorf("an empty hive leaves %v in creative mode", s.crowd.dropped)
+		}
+
+		from := block.Next(at, geom.Down)
+		s.put(from, "dispenser[facing=up]")
+		for _, tool := range []string{"shears", "glass_bottle"} {
+			for _, dark := range []uint8{0, 11} {
+				fresh("beehive[facing=north,honey_level=5]")
+				s.sky.dark = dark
+				s.stock(from, 0, tool, 1)
+				s.put(block.Next(from, geom.Down), "redstone_block")
+				s.run(6)
+				s.put(block.Next(from, geom.Down), "stone")
+				s.run(6)
+				inside := 0
+				if dark > 0 {
+					inside = 2
+				}
+				if left := len(beesIn(s.l.entity(at))); left != inside || len(s.crowd.flown) != 2-inside || s.b.table.Get(s.l.get(at), block.Honey) != 0 {
+					t.Errorf("%s in darkness %d: %d bees flew out, %d are inside", tool, dark, len(s.crowd.flown), left)
+				}
+			}
+		}
+	})
+}
+
+// A plugin is asked once for each bee, also when it says no.
+func TestDoorsOfHives(t *testing.T) {
+	eachHive(t, func(t *testing.T, s *scene, at pos) {
+		p, front, side := s.player(), block.Next(at, geom.North), block.Next(at, geom.East)
+		for before, door := range map[string]pos{"air": front, "cobweb": front, "stone": at, "white_carpet": at} {
+			for what, do := range map[string]func(){
+				"robbed": func() { p.hold("shears", 1); p.click(at, geom.South) }, "broken": func() { s.b.breakBy(p, at) }, "beside a fire": func() { s.put(side, "fire") },
+			} {
+				for _, refused := range []bool{false, true} {
+					s.put(side, "air")
+					s.put(at, "air")
+					s.put(at, "beehive[facing=north,honey_level=5]")
+					s.put(front, before)
+					*s.crowd = crowd{scene: s, store: s.crowd.store, types: s.crowd.types, last: s.crowd.last, dropped: map[string]int32{}, walled: refused}
+					s.enter(at, true, 600)
+					s.enter(at, true, 600)
+					if do(); !slices.Equal(s.crowd.doors, []pos{door, door}) {
+						t.Errorf("%s with %s in front, refused %v: tried %v", what, before, refused, s.crowd.doors)
+					}
+				}
+			}
+		}
+	})
+}
+
+// Nobody minds when a hive without bees is robbed, whose smoke comes from a campfire or a fire right below.
+func TestEmptyHives(t *testing.T) {
+	eachHive(t, func(t *testing.T, s *scene, at pos) {
+		p := s.player()
+		for _, tool := range []string{"shears", "glass_bottle"} {
+			s.put(at, "beehive[facing=north,honey_level=5]")
+			p.hold(tool, 1)
+			if p.click(at, geom.North); s.crowd.angered != 0 || s.b.table.Get(s.l.get(at), block.Honey) != 0 {
+				t.Errorf("%s: %d times others got angry", tool, s.crowd.angered)
+			}
+			if m := s.l.b.messages.sound; m.At != p.body.Body.Pos {
+				t.Errorf("%s are heard at %v", tool, m.At)
+			}
+		}
+		for below, calm := range map[string]bool{"fire": true, "soul_fire": false, "campfire[lit=true]": true, "campfire[lit=false]": false, "air": false} {
+			s.put(block.Next(at, geom.Down), "air")
+			if s.put(block.Next(at, geom.Down), below); s.l.smoky(at) != calm {
+				t.Errorf("%s below: smoky %v", below, !calm)
+			}
+		}
+	})
+}
+
+func TestDispensersRobHives(t *testing.T) {
+	eachHive(t, func(t *testing.T, s *scene, at pos) {
+		by := block.Next(at, geom.Up)
+		for _, c := range []struct {
+			what   string
+			dark   uint8
+			rain   bool
+			walled bool
+			below  string
+			flown  int
+		}{
+			{"by day", 0, false, false, "stone", 2}, {"in smoke", 0, false, false, "campfire", 2}, {"at night", 11, false, false, "stone", 0},
+			{"in rain", 0, true, false, "stone", 0}, {"without a way out", 0, false, true, "stone", 0},
+		} {
+			for _, tool := range []string{"shears", "glass_bottle"} {
+				s.put(at, "air")
+				s.put(block.Next(at, geom.Down), c.below)
+				s.put(at, "beehive[facing=north,honey_level=5]")
+				s.put(by, "dispenser[facing=down]")
+				s.stock(by, 0, tool, 1)
+				*s.crowd = crowd{scene: s, store: s.crowd.store, types: s.crowd.types, last: s.crowd.last, dropped: map[string]int32{}, walled: c.walled}
+				s.enter(at, true, 600)
+				s.enter(at, true, 600)
+				s.sky.dark, s.sky.rain = c.dark, c.rain
+				tickDispenser(s.l, by, s.l.get(by))
+				if left := len(beesIn(s.l.entity(at))); len(s.crowd.flown) != c.flown || left != 2-c.flown || s.crowd.angered != 0 || s.b.table.Get(s.l.get(at), block.Honey) != 0 {
+					t.Errorf("%s %s: %d bees flew out, %d stay, %d times others got angry", tool, c.what, len(s.crowd.flown), left, s.crowd.angered)
+				}
+				for i, bee := range s.crowd.flown {
+					if nectar, _ := bee.Bool("HasNectar"); !nectar || s.crowd.chased[i] != nil {
+						t.Errorf("%s %s: a bee with nectar %v chases %v", tool, c.what, nectar, s.crowd.chased[i])
+					}
+				}
+			}
+		}
+	})
+}
+
+func TestWhatHivesKeep(t *testing.T) {
+	eachHive(t, func(t *testing.T, s *scene, at pos) {
+		flower, others := []int32{1, 2, 3}, []int32{4, 5, 6}
+		bee := nbt.NewCompound().Put("id", "minecraft:bee").PutBool("HasNectar", true).Put("CustomName", "Hum").Put("Age", int32(-100)).Put("InLove", int32(30))
+		for _, name := range hiveForgets {
+			bee.Put(name, int32(1))
+		}
+		s.b.EnterHive(s.l.Level, at, bee.Clone().Put("flower_pos", flower), 40)
+		inside, _ := beesIn(s.l.entity(at))[0].(*nbt.Compound).Compound("entity_data")
+		for _, name := range hiveForgets {
+			if inside.Has(name) {
+				t.Errorf("a hive keeps %s", name)
+			}
+		}
+		if own, _ := s.l.entity(at).Extra.Get("flower_pos"); !slices.Equal(own.([]int32), flower) {
+			t.Errorf("the hive knows the flower %v", own)
+		}
+		s.run(41)
+		if len(s.crowd.flown) != 0 {
+			t.Error("a bee left too early")
+		}
+		s.run(1)
+		if len(s.crowd.flown) != 1 {
+			t.Fatal("no bee left")
+		}
+		for name, want := range map[string]any{"CustomName": "Hum", "Age": int32(-58), "InLove": int32(0), "HasNectar": int8(0)} {
+			if got, _ := s.crowd.flown[0].Get(name); got != want {
+				t.Errorf("%s is %v", name, got)
+			}
+		}
+		if got, _ := s.crowd.flown[0].Get("hive_pos"); !slices.Equal(got.([]int32), []int32{at.X, at.Y, at.Z}) {
+			t.Errorf("its hive is %v", got)
+		}
+		s.crowd.flown = nil
+		const bees = 300
+		for i := range bees {
+			young := nbt.NewCompound().Put("id", "minecraft:bee").Put("Age", int32(5000))
+			if i == 0 {
+				young.Put("flower_pos", others)
+			}
+			s.b.EnterHive(s.l.Level, at, young, 0)
+			if i == 0 {
+				s.l.entity(at).Extra.Put("flower_pos", flower)
+			}
+			s.run(2)
+		}
+		told := 0
+		for i, bee := range s.crowd.flown {
+			got, ok := bee.Get("flower_pos")
+			if i == 0 && !slices.Equal(got.([]int32), others) {
+				t.Errorf("a bee forgot its flower for %v", got)
+			} else if ok {
+				told++
+			}
+		}
+		if age, _ := s.crowd.flown[0].Int32("Age"); age != 4998 || len(s.crowd.flown) != bees || told < bees*8/10 || told == bees {
+			t.Errorf("%d bees left, %d know a flower, the first is %d ticks old", len(s.crowd.flown), told, age)
 		}
 	})
 }

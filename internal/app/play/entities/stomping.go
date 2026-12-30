@@ -39,7 +39,7 @@ func stompsEggs(rank int8, eggs *[]registry.State) goal {
 	}
 	return goal{rank: rank, uses: walks | jumps, each: true, begin: func(t *thought) bool {
 		m := &t.m.mind
-		if t.e.Age < m.stomps.next || !t.w.s.rule(t.w.room.Level, "minecraft:mob_griefing") {
+		if t.e.Age < m.stomps.next || t.w.room.set.EggsLast || !t.w.s.rule(t.w.room.Level, "minecraft:mob_griefing") {
 			return false
 		}
 		at, ok := t.seekFrom(beside(blockAt(t.b.Pos), geom.Down), stompSide, stompUp, *eggs, func(p geom.BlockPos) bool { return open(t, p) })
@@ -105,7 +105,8 @@ func stomps(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	if ticks <= stompLasts {
 		return
 	}
-	if !s.change(e, blockAt(d.at), s.plainState("minecraft:air")) {
+	r, at := s.roomOf(e), blockAt(d.at)
+	if !s.env.Listener.Trampling(e, at) || !s.still(r, e, m) || !s.change(e, at, s.plainState("minecraft:air")) {
 		m.mind.stomps.ticks = 0 // somebody objects, so it starts all over
 		return
 	}

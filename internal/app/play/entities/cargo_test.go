@@ -64,6 +64,7 @@ func (v *testHold) Retire() (list []item.Stack) {
 }
 
 func (v *testHold) Read(l *nbt.List) {
+	clear(v.slots)
 	for c := range compounds(l) {
 		if st, err := v.items.Decode(c); err == nil {
 			v.Set(int(number(c, "Slot", 0)), st)

@@ -187,6 +187,7 @@ func (s *scene) run(ticks int) {
 		t := &tick.Tick{Number: s.ticks, Levels: []*tick.Level{s.l.Level}}
 		s.l.world.Time++
 		s.b.hot = s.b.env.Listener.Wants()
+		s.b.each((*level).findEnds)
 		s.b.runBlockTicks(t)
 		s.b.runFluidTicks(t)
 		s.b.advanceDigging(t)
@@ -338,6 +339,7 @@ type crowd struct {
 	angered   int
 	cats      map[pos]bool // that sit on chests
 	walled    bool         // no bee gets out
+	doors     []pos        // through which bees tried to
 	flown     []*nbt.Compound
 	chased    []being // by the bees that flew out
 }
@@ -355,7 +357,8 @@ func (c *crowd) HearNote(*tick.Level, geom.BlockPos)        { c.notes++ }
 func (c *crowd) AngerBees(*tick.Level, geom.BlockPos)       { c.angered++ }
 func (c *crowd) CatOn(_ *tick.Level, at geom.BlockPos) bool { return c.cats[at] }
 
-func (c *crowd) LeaveHive(_ *tick.Level, _ geom.BlockPos, bee *nbt.Compound, angryAt *entity.Entity) bool {
+func (c *crowd) LeaveHive(_ *tick.Level, door geom.BlockPos, bee *nbt.Compound, angryAt *entity.Entity) bool {
+	c.doors = append(c.doors, door)
 	if !c.walled {
 		c.flown, c.chased = append(c.flown, bee), append(c.chased, angryAt)
 	}
@@ -659,7 +662,10 @@ func (s spoils) Drops(_ *tick.Level, dst []item.Stack, b *Broken) []item.Stack {
 	return dst
 }
 func (s spoils) Roll(_ *tick.Level, dst []item.Stack, _ key.Key, _ *Broken) []item.Stack { return dst }
-func (spoils) Experience(_ item.Stack, points int32) int32                               { return points }
+func (s spoils) Entire(b *Broken) item.Stack {
+	return item.Stack{Item: s.d.BlockOf(b.State).Item, Count: int32(len(beesIn(b.Entity)))}
+}
+func (spoils) Experience(_ item.Stack, points int32) int32 { return points }
 
 type tools struct {
 	d    *registry.Data

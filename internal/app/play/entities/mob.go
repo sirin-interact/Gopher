@@ -531,7 +531,7 @@ func (t *thought) vanishes() bool {
 	default:
 		m.mind.idle += watchEvery
 	}
-	if p == nil || about.Persistent && !m.jockeyed() || m.remains(t.e) || t.tied() {
+	if p == nil || about.Persistent && !m.jockeyed() || m.remains(t.e) || t.tied() || t.pampered() {
 		return false
 	}
 	return t.forsaken(p, far) || m.mind.idle > boredAfter && m.mind.dice.below(vanishOdds) == 0 && !patrolling(t.e)
@@ -546,14 +546,14 @@ func (t *thought) forsaken(p *Player, far float64) bool {
 	return r.beyond(p, t.e.Body.Pos, r.groups[category].Vanish, r.heights[category][1])
 }
 
-// tamed reports whether a being is a pet, whoever has tamed it.
+// tamed reports whether a being is a pet, whoever has tamed it. What is tame from birth is none.
 func (m *Mob) tamed() bool {
 	x, ok := m.Nature.(pet)
 	if !ok {
 		return false
 	}
 	h, ok := m.Nature.(interface{ self() *Steed })
-	return x.pet().owned() || ok && h.self().Tamed
+	return x.pet().owned() || ok && h.self().Tamed && !h.self().ever
 }
 
 // hasty reports whether time without players counts more for a being: for raiders and vexes always, for other monsters in the light.
@@ -581,6 +581,15 @@ const leadFrees = 4671 // the last version of data in which beings vanish althou
 // tied reports whether a being is on a lead that keeps it from vanishing.
 func (t *thought) tied() bool {
 	return t.w.s.data.Version.Data > leadFrees && t.w.room.leadOf(t.e) != nil
+}
+
+// pampered reports whether a being has a name and is of a kind that stays because of that. For all others a name tag says so, and not the name.
+func (t *thought) pampered() bool {
+	if t.e.Meta[t.w.s.known.customName] == nil {
+		return false
+	}
+	info := t.w.s.Types.Info(t.e.Type)
+	return info.Is("AbstractFish") || info.Is("Axolotl")
 }
 
 func sq(v int32) float64 { return float64(v) * float64(v) }

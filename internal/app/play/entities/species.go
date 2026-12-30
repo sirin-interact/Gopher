@@ -144,6 +144,7 @@ func (s *Entities) readKinds() {
 
 // look takes down what beings have to know about a level in this tick.
 func (s *Entities) look(r *room) {
+	r.findStill()
 	r.difficulty, r.cramming = s.env.Rules.Difficulty(r.Level), s.env.Rules.Rule(r.Level, "minecraft:max_entity_cramming")
 	r.darkness, r.raining, r.moon = 0, false, 1
 	if s.env.Sky != nil {

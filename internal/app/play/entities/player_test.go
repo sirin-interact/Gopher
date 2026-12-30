@@ -3,6 +3,7 @@ package entities
 import (
 	"math"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -252,6 +253,12 @@ func TestFallsThatDoNotHurt(t *testing.T) {
 		b.Walk(p, geom.Vec3{X: 0.5, Y: 65, Z: 0.5}, false)
 		b.Walk(p, geom.Vec3{X: 0.5, Y: 65.5, Z: 0.5}, false)
 	}), 20)
+	allow := func(answer FlightFall) func(*lab, *Player) {
+		return func(_ *lab, p *Player) { p.Abilities.MayFly, p.FlightFall = true, answer }
+	}
+	equal(t, "may fly", fall(allow(FlightFallUnset)), 20)
+	equal(t, "may fly, falls are harmless", fall(allow(FlightFallHarmless)), 20)
+	equal(t, "may fly, falls hurt", fall(allow(FlightFallHurts)), 13)
 	equal(t, "longer legs", fall(func(b *lab, p *Player) { p.SetBase(b.known.safeFall, 6) }), 16)
 }
 
@@ -473,6 +480,56 @@ func TestModes(t *testing.T) {
 	n := len(c.got)
 	equal(t, "flying in survival", b.SetFlying(p, true), false)
 	equal(t, "the client is corrected", len(c.got), n+1)
+}
+
+// reasons writes down why modes change.
+type reasons struct {
+	Quiet
+	heard  []ModeCause
+	refuse bool
+}
+
+func (r *reasons) ModeChanging(p *Player, to Mode) bool {
+	r.heard = append(r.heard, p.ModeWhy)
+	return !r.refuse
+}
+
+func TestReasonsOfModes(t *testing.T) {
+	r := &reasons{}
+	b := newLab(t, func(e *Env) { e.Listener = r })
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	b.SetMode(p, Creative)
+	b.SetModeFor(p, Adventure, ModeByCommand)
+	b.SetModeFor(p, Adventure, ModeByKeys)
+	r.refuse = true
+	equal(t, "refused", b.SetModeFor(p, Spectator, ModeByDeath), false)
+	if want := []ModeCause{ModeUnexplained, ModeByCommand, ModeByDeath}; !slices.Equal(r.heard, want) {
+		t.Errorf("heard %v instead of %v", r.heard, want)
+	}
+	if p.ModeWhy != ModeUnexplained || p.Mode != Adventure || p.Previous != Creative {
+		t.Errorf("mode %d after %d, because of %d", p.Mode, p.Previous, p.ModeWhy)
+	}
+}
+
+func TestForcedModeBeforeJoining(t *testing.T) {
+	r := &reasons{}
+	b := newLab(t, func(e *Env) { e.Listener = r })
+	p, c := b.join("Anna", 0.5, 64, 0.5)
+	b.SetMode(p, Creative)
+	b.SetMode(p, Spectator)
+	told, listed := len(c.got), len(b.audience.everyone)
+	r.refuse, r.heard = true, nil
+	equal(t, "refused", b.ForceMode(p, Survival), false)
+	r.refuse = false
+	equal(t, "forced", b.ForceMode(p, Survival), true)
+	equal(t, "forced again", b.ForceMode(p, Survival), false)
+	if want := []ModeCause{ModeByDefault, ModeByDefault}; !slices.Equal(r.heard, want) {
+		t.Errorf("heard %v instead of %v", r.heard, want)
+	}
+	if p.Mode != Survival || p.Previous != Creative || p.Abilities.MayFly || p.Abilities.Flying || p.Flag(b.known.flags, flagInvisible) {
+		t.Errorf("mode %d after %d with %+v", p.Mode, p.Previous, p.Abilities)
+	}
+	equal(t, "messages", len(c.got)+len(b.audience.everyone), told+listed)
 }
 
 func TestPoses(t *testing.T) {

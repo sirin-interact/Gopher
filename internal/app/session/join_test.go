@@ -74,6 +74,27 @@ func TestJoinOrder(t *testing.T) {
 	}
 }
 
+func TestModesThatAreForced(t *testing.T) {
+	r := newRig(t, nil)
+	var asked string
+	r.game.mode, r.game.force = 0, func(p *Player) int8 {
+		asked = fmt.Sprint(p.Login(), p.Body().ID, len(r.Players()), p.Level() == r.game.level, p.Body().Body.Pos)
+		return creative
+	}
+	steve := r.join("Steve")
+	if login := pick[*out.Login](steve.read())[0]; login.Spawn.Mode != creative || login.Spawn.Previous != -1 {
+		t.Errorf("login: %+v", login.Spawn)
+	}
+	if asked != "Steve1 0 true {8 64 8}" {
+		t.Errorf("asked with %q", asked)
+	}
+	for _, m := range pick[*out.PlayerInfo](steve.got) {
+		if m.Mask&tabAdd != 0 && m.Entries[0].Mode != creative {
+			t.Errorf("the list has %+v", m.Entries[0])
+		}
+	}
+}
+
 func TestAdmission(t *testing.T) {
 	r := newRig(t, func(o *Options) { o.Settings.Max = 2 })
 	bans, addresses := r.access.Bans, r.access.AddressBans
@@ -369,6 +390,35 @@ func TestLeaveFiresWhileThePlayerIsThere(t *testing.T) {
 	}
 	if err := b.Push(in.TickEnd{}); err == nil {
 		t.Error("the session still takes messages")
+	}
+}
+
+// TestKickedAfterPluginsHear: plugins still use the connection of somebody who is kicked while they hear that he leaves.
+func TestKickedAfterPluginsHear(t *testing.T) {
+	for name, kick := range map[string]func(*rig, *Player){
+		"kicked":  func(_ *rig, p *Player) { p.Kick(text.Plain("enough")) },
+		"evicted": func(r *rig, p *Player) { r.evict(p.profile.ID) },
+		"stopped": func(r *rig, _ *Player) { r.Disconnect(text.Plain("enough")) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t, nil)
+			c := r.ready("A")
+			heard := 0
+			r.plugin.left = func(p *Player, _ *text.Text) {
+				heard++
+				if c.ended() != "" {
+					t.Error("the connection is closed before the event")
+				}
+				if err := c.Push(in.TickEnd{}); err != nil {
+					t.Errorf("a message of the client during the event: %v", err)
+				}
+				p.Kick(text.Plain("again"))
+			}
+			kick(r, c.Player)
+			if why := c.ended(); heard != 1 || why == "" || why == "again" || !c.Gone() {
+				t.Errorf("heard %d times, disconnected with %q, gone %v", heard, why, c.Gone())
+			}
+		})
 	}
 }
 

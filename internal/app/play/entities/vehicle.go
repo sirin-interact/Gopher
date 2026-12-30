@@ -313,7 +313,7 @@ func (s *Entities) unseat(r *room, rider *entity.Entity) {
 func (s *Entities) letGo(r *room, e *entity.Entity) {
 	s.unseat(r, e)
 	for _, id := range e.Riders {
-		if rider := r.ents.ByID(id); rider != nil {
+		if rider := r.ents.ByID(id); rider != nil && rider.Vehicle == e.ID {
 			rider.Vehicle = 0
 			if floor := e.Body.Pos.Y; rider.Body.Pos.Y < floor { // the seat was lower than the feet of the vehicle
 				edit(rider, func(b *entity.Body) { b.Pos.Y = floor })
@@ -325,6 +325,13 @@ func (s *Entities) letGo(r *room, e *entity.Entity) {
 		}
 	}
 	e.Riders = nil
+}
+
+// Free is letGo for somebody who stays or is only about to leave.
+func (s *Entities) Free(e *entity.Entity) {
+	if r := s.roomOf(e); r != nil {
+		s.letGo(r, e)
+	}
 }
 
 // Strays reports whether the next call of Placed will be true.
@@ -425,7 +432,7 @@ func (s *Entities) tickRiders(*tick.Tick) {
 func (s *Entities) sit(r *room, v *entity.Entity) {
 	for i, id := range v.Riders {
 		o := r.ents.ByID(id)
-		if o == nil {
+		if o == nil || o.Vehicle != v.ID {
 			continue
 		}
 		at := s.seatOf(v, o, i)

@@ -10,6 +10,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/loot"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
@@ -28,7 +29,9 @@ const (
 	sweepSide   = 1.0
 	sweepUp     = 0.25
 	sweepReach  = 9.0 // squared
+	sweepPace   = 2.5 // times its speed: who moves faster does not sweep
 	attackCost  = 0.1
+	early       = 5 // ticks that a hit may come before a weapon is ready for it
 	lagReach    = 3 // blocks that a client may be ahead
 	halfSwing   = 0.5
 	mostAttacks = 20 // ticks per second
@@ -46,7 +49,8 @@ func strikes(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 		return
 	}
 	s.swing(e)
-	weapon, src := m.Gear[MainHand], Source{Type: s.Damage(mobAttack).Type, By: e}
+	weapon := m.Gear[MainHand]
+	src := Source{Type: s.damageOf(weapon, mobAttack), By: e}
 	if !s.Hurt(o, src, s.sharpened(weapon, o, src, s.hitsFor(e, m, o))) {
 		return
 	}
@@ -78,7 +82,14 @@ func (s *Entities) shove(o, by *entity.Entity, points float32) {
 
 // Reaches reports whether a player is close enough to an entity to touch it.
 func (s *Entities) Reaches(p *Player, e *entity.Entity) bool {
-	return s.gapTo(p, e) < s.ReachOf(p)
+	return s.gapTo(p, e) < p.Value(s.known.entityReach)+s.roomOf(p.Entity).set.Leniency
+}
+
+// Hits reports whether an entity is where a player hits it with what it holds.
+func (s *Entities) Hits(p *Player, e *entity.Entity) bool {
+	least, most := s.hitsFrom(p)
+	gap := s.gapTo(p, e)
+	return gap >= least && gap < most
 }
 
 // gapTo returns the distance between the eyes of a player and the box of an entity.
@@ -102,6 +113,12 @@ func (s *Entities) SwingPause(p *Player) float64 { return mostAttacks / p.Value(
 func (p *Player) SinceSwing() int32              { return p.swung }
 func (p *Player) SetSinceSwing(ticks int32)      { p.swung = max(ticks, 0) }
 
+// charged reports whether the pause since the last hit was long enough for a weapon that has to be ready for the next one.
+func (s *Entities) charged(p *Player, st item.Stack) bool {
+	least, ok := nbt.AsFloat64(s.part(st, readyPart))
+	return !ok || min((float64(p.swung)+early)/s.SwingPause(p), 1) >= least
+}
+
 // blow is one hit of a player with what it holds.
 type blow struct {
 	weapon item.Stack
@@ -118,20 +135,22 @@ type blow struct {
 }
 
 func (s *Entities) blowOf(p *Player, e *entity.Entity) blow {
-	x := blow{weapon: p.equipment(MainHand), slot: p.Held, force: s.Force(p), src: Source{Type: s.Damage(playerAttack).Type, By: p.Entity}}
+	x := blow{weapon: p.equipment(MainHand), slot: p.Held, force: s.Force(p), src: Source{By: p.Entity}}
 	x.strong, x.runs = x.force > fullForce, p.Flag(s.known.flags, flagSprinting)
 	usual := float32(p.Value(s.known.attackDamage))
 	if p.spin.left > 0 {
 		x.weapon, usual = p.spin.with, spinHurts
 	}
+	usualType := playerAttack
 	if s.isItem(x.weapon, "minecraft:mace") {
 		if x.smash = p.Fallen > smashFrom && !p.Flag(s.known.flags, flagGliding); LivingOf(e) != nil {
 			x.smash = s.env.Listener.Smashing(p.Entity, e, x.weapon, x.smash)
 		}
 		if x.smash {
-			x.src.Type = s.Damage(maceSmash).Type
+			usualType = maceSmash
 		}
 	}
+	x.src.Type = s.damageOf(x.weapon, usualType)
 	extra := s.sharpened(x.weapon, e, x.src, usual) - usual
 	x.damage = usual * (weakShare + x.force*x.force*(1-weakShare))
 	if x.smash {
@@ -164,7 +183,10 @@ func (s *Entities) smashed(p *Player, weapon item.Stack, e *entity.Entity, src S
 
 // Attack lets a player hit an entity. It returns false when that is not possible.
 func (s *Entities) Attack(p *Player, e *entity.Entity) bool {
-	return alive(p.Entity) && alive(e) && s.roomOf(e) == s.roomOf(p.Entity) && s.Reaches(p, e) && s.Strike(p, e)
+	if !alive(p.Entity) || !alive(e) || s.roomOf(e) != s.roomOf(p.Entity) || !s.charged(p, p.equipment(MainHand)) {
+		return false
+	}
+	return s.Hits(p, e) && s.Strike(p, e)
 }
 
 // Strike is Attack for an entity that may be out of reach.
@@ -176,8 +198,12 @@ func (s *Entities) Strike(p *Player, e *entity.Entity) bool {
 	if !s.env.Listener.Attacking(p, e, !unhittable) || !alive(p.Entity) || !alive(e) || p.Dead() || s.roomOf(e) != s.roomOf(p.Entity) {
 		return false
 	}
-	s.noteClick(p, e, "attack")
-	p.ready(s)
+	if s.noteClick(p, e, "attack"); s.silent(e) {
+		return true
+	}
+	if p.ready(s); !alive(p.Entity) || !alive(e) || p.Dead() {
+		return false
+	}
 	switch x := e.Logic.(type) {
 	case thing:
 		return false
@@ -224,7 +250,7 @@ func (s *Entities) Strike(p *Player, e *entity.Entity) bool {
 	if x.push > 0 && !s.roomOf(p.Entity).set.KeepSprint {
 		s.SetSprinting(p, false)
 	}
-	sweeps := x.strong && !x.crit && !x.runs && p.Body.OnGround && x.weapon.Count > 0 && s.data.Tagged(itemTypes, "minecraft:swords", x.weapon.Item)
+	sweeps := x.strong && !x.crit && !x.runs && p.Body.OnGround && p.stride < sweepPace*p.Value(s.known.speed) && x.weapon.Count > 0 && s.data.Tagged(itemTypes, "minecraft:swords", x.weapon.Item)
 	switch {
 	case x.smash:
 		s.smashes(p, e)

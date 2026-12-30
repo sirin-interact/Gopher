@@ -80,6 +80,7 @@ type land struct {
 	balls    flock[flight]
 
 	villagers flock[struct{}]
+	claims    claims
 	bells     []bell // that have been rung
 
 	raids      raids
@@ -259,6 +260,8 @@ func (s *Service) AddLevel(l *tick.Level, f Files) {
 		withers:    flock[witherMind]{kind: k.wither}, dragons: flock[dragonMind]{kind: k.dragon}, crystals: flock[crystalMind]{kind: k.crystal},
 		skulls: flock[flight]{kind: k.skull}, balls: flock[flight]{kind: k.fireball}, villagers: flock[struct{}]{kind: k.villager},
 	}
+	x.space.Beings = x.ents
+	x.space.Border = s.env.Entities().Border(l)
 	for len(s.lands) <= int(l.Index) {
 		s.lands = append(s.lands, nil)
 	}

@@ -2500,6 +2500,22 @@ func TestStompingIsRefused(t *testing.T) {
 		t.Errorf("asked %d times in %d ticks", ear.asked, 10*stompLasts)
 	}
 	equal(t, "eggs", b.shoreBlock(geom.BlockPos{Y: 64}), "minecraft:turtle_egg")
+	feet := &guardedGround{}
+	b.env.Listener = feet
+	b.pass(10 * stompLasts)
+	equal(t, "asked about its feet", feet.asked >= 6 && feet.asked <= 10, true)
+	equal(t, "eggs that nobody may trample", b.shoreBlock(geom.BlockPos{Y: 64}), "minecraft:turtle_egg")
+}
+
+// guardedGround only lets nobody trample something, which most plugins hear of in this way.
+type guardedGround struct {
+	Quiet
+	asked int
+}
+
+func (x *guardedGround) Trampling(*entity.Entity, geom.BlockPos) bool {
+	x.asked++
+	return false
 }
 
 // The official server gives points for each piece that does not fall, also when a curse makes it vanish.

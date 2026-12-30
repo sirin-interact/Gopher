@@ -34,11 +34,40 @@ func (s *Service) homes(l *land) iter.Seq[geom.BlockPos] {
 	}
 }
 
+// section is a cube of 16 blocks to each side.
+type section struct{ x, y, z int32 }
+
+func sectionOf(at geom.BlockPos) section { return section{at.X >> 4, at.Y >> 4, at.Z >> 4} }
+
+// claims are the sections in which villagers have claimed something, as they were in one tick.
+type claims struct {
+	in    map[section]struct{}
+	since uint64 // tick
+}
+
 // inVillage reports whether villagers have claimed something up to reach sections away from a place, to each side, up and down.
+// It looks at all villagers once in a tick, however many players and monsters ask.
 func (s *Service) inVillage(l *land, at geom.BlockPos, reach int32) bool {
-	for p := range s.homes(l) {
-		if max(p.X>>4-at.X>>4, at.X>>4-p.X>>4, p.Y>>4-at.Y>>4, at.Y>>4-p.Y>>4, p.Z>>4-at.Z>>4, at.Z>>4-p.Z>>4) <= reach {
-			return true
+	if x := &l.claims; x.in == nil || x.since != s.now {
+		if x.since = s.now; x.in == nil {
+			x.in = map[section]struct{}{}
+		}
+		clear(x.in)
+		for p := range s.homes(l) {
+			x.in[sectionOf(p)] = struct{}{}
+		}
+	}
+	if len(l.claims.in) == 0 {
+		return false
+	}
+	middle := sectionOf(at)
+	for x := middle.x - reach; x <= middle.x+reach; x++ {
+		for y := middle.y - reach; y <= middle.y+reach; y++ {
+			for z := middle.z - reach; z <= middle.z+reach; z++ {
+				if _, ok := l.claims.in[section{x, y, z}]; ok {
+					return true
+				}
+			}
 		}
 	}
 	return false

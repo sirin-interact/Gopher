@@ -1,6 +1,7 @@
 package cmds
 
 import (
+	"errors"
 	"math/rand/v2"
 	"strings"
 
@@ -47,17 +48,27 @@ var offered = map[string][]string{
 	"command_compute_position": {"origin", "this_entity", "block_state", "block_entity"},
 }
 
-// document is an argument for the name of a file in a folder of datapacks, or its contents, which begin with one of starts.
-func (c *Commands) document(kind, context, folder, starts string, read reader) command.Type {
-	return command.Documents(c.written(kind, context, folder, starts, read))
+// document is an argument for the name of a file in a folder of datapacks, or its contents.
+func (c *Commands) document(kind, context, folder string, read reader) command.Type {
+	return command.Documents(c.written(kind, context, folder, structured(read)))
+}
+
+// structured refuses a text in quotes, which is no name.
+func structured(read reader) reader {
+	return func(v any, given ...string) (any, error) {
+		if _, ok := v.(string); ok {
+			return nil, errors.New("want an object")
+		}
+		return read(v, given...)
+	}
 }
 
 // reader reads a document that may only ask for what is given, or for anything without that.
 type reader func(v any, given ...string) (any, error)
 
-func (c *Commands) written(kind, context, folder, starts string, read reader) command.Document {
+func (c *Commands) written(kind, context, folder string, read reader) command.Document {
 	return command.Document{
-		Type: kind, Context: key.MC(context), Registry: key.MC(folder), Starts: starts,
+		Type: kind, Context: key.MC(context), Registry: key.MC(folder),
 		Names: func() []key.Key { return c.fileNames(folder, ".json") },
 		Read: func(v any) (value any, known bool, err error) {
 			if name, ok := v.(key.Key); ok {

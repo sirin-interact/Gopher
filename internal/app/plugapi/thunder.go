@@ -44,19 +44,19 @@ func (b beings) Zapping(e, bolt, into *entity.Entity) bool {
 	ok := true
 	if b.bus.Wants(event.KindEntityZap) {
 		ok = b.introducing(into, func() bool {
-			x := event.EntityZap{ID: idOf(e), Bolt: idOf(bolt), Into: idOf(into)}
+			x := event.EntityZap{ID: idOf(e), Bolt: b.partedOf(bolt), Into: idOf(into)}
 			b.bus.Fire(&x)
 			return !x.Cancelled
 		})
 	}
-	return ok && b.Transforming(e, []*entity.Entity{into}, string(entities.StruckByLightning))
+	return ok && e.Removed == entity.Alive && b.Transforming(e, []*entity.Entity{into}, string(entities.StruckByLightning))
 }
 
 func (b beings) Charging(e, bolt *entity.Entity) bool {
 	if !b.bus.Wants(event.KindEntityZap) {
 		return true
 	}
-	x := event.EntityZap{ID: idOf(e), Bolt: idOf(bolt), Into: nobody}
+	x := event.EntityZap{ID: idOf(e), Bolt: b.partedOf(bolt), Into: nobody}
 	b.bus.Fire(&x)
 	return !x.Cancelled
 }

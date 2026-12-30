@@ -35,6 +35,7 @@ func (g *Game) addBlocks(table *block.Table) (err error) {
 		Data: o.Data, Items: g.goods, Goods: g.goods, Spoils: g.goods, Flora: flora.New(table), Rules: rules{g}, Sky: heavens{g}, Audience: g.publisher,
 		Beings: g.beings, Machines: orders{g}, Log: g.log, Active: g.chunks.Active, Regions: g.chunks.Regions, Settings: func(l *tick.Level) blocks.Settings { return g.landOf(l.Dim).settings.Blocks }, Chained: o.Chained, Frozen: o.Frozen, Seed: g.rand.Uint64(), Conceals: g.publisher.Conceals, Structures: g.workStructure, Signs: g.signed, Loud: g.loud,
 		Feat: g.progress.Feat, Feats: g.feats, Count: g.counts,
+		Edges: func(l *tick.Level) (west, north, east, south float64) { return g.landOf(l.Dim).edges() },
 	}
 	g.goods.Loot.Lucky = o.LuckyLoot
 	g.goods.Decided = func(l *tick.Level) *blocks.Settings { return &g.landOf(l.Dim).settings.Blocks }
@@ -106,6 +107,9 @@ func (o others) Hatch(l *tick.Level, kind key.Key, at geom.Vec3, why string) boo
 	if id == registry.None {
 		return false
 	}
+	if why == blocks.ByPortal {
+		return o.leak(l, id, at)
+	}
 	var data *nbt.Compound
 	if special := newborns[kind]; special != nil {
 		data = special()
@@ -114,7 +118,8 @@ func (o others) Hatch(l *tick.Level, kind key.Key, at geom.Vec3, why string) boo
 	case "minecraft:turtle":
 		return o.entities.HatchTurtle(l, block.At(at)) != nil
 	case "minecraft:copper_golem":
-		data = nbt.NewCompound().Put("weather_state", o.weathered(l, block.Next(block.At(at), geom.Down)))
+		copper, _ := o.blocks.CopperOf(l, block.At(at))
+		data = nbt.NewCompound().Put("weather_state", o.weathered(copper))
 	}
 	_, err := spawner{o.Game}.bring(l, id, at, geom.Rot{}, data, entities.Reason(why))
 	if err != nil && !errors.Is(err, cmds.ErrSummon) {
@@ -142,8 +147,7 @@ func (o others) Revive(l *tick.Level, at geom.Vec3, yaw float32, name any) bool 
 }
 
 // weathered tells how old the copper is that a golem is made of.
-func (o others) weathered(l *tick.Level, at geom.BlockPos) string {
-	s, _ := l.Blocks.Get(at)
+func (o others) weathered(s registry.State) string {
 	name := string(o.data.BlockOf(s).Key)
 	for _, age := range [...]string{"exposed", "weathered", "oxidized"} {
 		if strings.Contains(name, age) {

@@ -306,7 +306,7 @@ func (d *dispensing) fillBottle() bool {
 	s := l.get(d.front())
 	switch {
 	case l.kind(s).is(hive) && t.Get(s, block.Honey) == hiveFull:
-		l.set(d.front(), t.With(s, block.Honey, 0), notify)
+		l.tapHive(d.front(), s)
 		d.spend(one(l.b.known.honeyBottle))
 	case t.Liquid(s) == block.Water:
 		d.spend(l.b.env.Items.Bottled())

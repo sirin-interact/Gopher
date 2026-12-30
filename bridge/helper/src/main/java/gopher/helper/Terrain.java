@@ -8,7 +8,9 @@ import static gopher.helper.Reflect.getStatic;
 import gopher.helper.ChunkForm.Finished;
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Queue;
 import java.util.concurrent.CompletableFuture;
@@ -34,8 +36,10 @@ final class Terrain {
     private static final long WORLD = 48L << 20; // that every further world needs before it has chunks
     private static final long CHUNK = 90L << 10;
     private static final long FEWEST = 1024;
-    /** What is left for worlds besides the game itself and the work under way. */
-    private static final long ROOM = Runtime.getRuntime().maxMemory() - GAME - Integer.getInteger("max.bg.threads", 1) * THREAD;
+    /** What is left for worlds besides the game itself, the work under way, and what the garbage collector needs to get on. */
+    private static final long ROOM = Runtime.getRuntime().maxMemory() / 10 * 9 - GAME - Integer.getInteger("max.bg.threads", 1) * THREAD;
+    /** So long others may go first because they need less room. */
+    private static final long TURN = TimeUnit.SECONDS.toNanos(2);
     private static final int WORLDS = Math.clamp(ROOM / (WORLD + FEWEST * CHUNK), 1, 8);
     /** So long a world stays without work while there are others, or while others wait for its place. */
     private static final long REST = TimeUnit.SECONDS.toNanos(60);
@@ -43,9 +47,14 @@ final class Terrain {
     private static final Semaphore ROOMS = new Semaphore(WORLDS, true);
     private static final AtomicInteger RUNNING = new AtomicInteger();
     private static final long CLOSING = TimeUnit.SECONDS.toNanos(20);
+    private static final String CLOSED = "the world is not open any more";
 
     /** A finished chunk and the dimension that can write it. */
     record Made(Dimension dimension, Finished chunk) {
+    }
+
+    /** A chunk for which there was no room yet. */
+    private record Asked(Dimension dimension, int x, int z, boolean old, long since, CompletableFuture<Finished> made) {
     }
 
     private final World world;
@@ -54,11 +63,13 @@ final class Terrain {
     private final CompletableFuture<Void> opened = new CompletableFuture<>();
     private final CompletableFuture<Void> closed = new CompletableFuture<>();
     private final Map<String, Dimension> dimensions = new HashMap<>();
+    private final List<Asked> asked = new ArrayList<>();
     private final CompletableFuture<Void> before;
     private final Predicate<Terrain> rests;
     private Game game;
     private volatile boolean closing;
     private boolean full; // so that new requests have to wait until chunks have gone
+    private boolean changed; // since somebody looked for room for those who were asked for
 
     /** Starts when before is done. It asks rests whether it may end, once it has nothing to do. */
     Terrain(World world, CompletableFuture<Void> before, Predicate<Terrain> rests) {
@@ -74,9 +85,13 @@ final class Terrain {
     CompletableFuture<Made> chunk(String dimension, int x, int z, boolean old) {
         return ask(() -> {
             Dimension found = dimensions.get(dimension);
-            return found == null
-                ? CompletableFuture.failedFuture(new IOException("the world has no dimension " + dimension))
-                : found.request(x, z, old).thenApply(chunk -> new Made(found, chunk));
+            if (found == null) {
+                return CompletableFuture.failedFuture(new IOException("the world has no dimension " + dimension));
+            }
+            Asked next = new Asked(found, x, z, old, System.nanoTime(), new CompletableFuture<>());
+            asked.add(next);
+            changed = true;
+            return next.made.thenApply(chunk -> new Made(found, chunk));
         });
     }
 
@@ -162,7 +177,7 @@ final class Terrain {
 
     private void live() {
         if (closing) {
-            opened.completeExceptionally(new IOException("the world is not open any more"));
+            opened.completeExceptionally(new IOException(CLOSED));
             return;
         }
         try {
@@ -264,6 +279,9 @@ final class Terrain {
             task.run();
             busy = true;
         }
+        while (!full && changed && begin()) {
+            busy = true;
+        }
         for (Dimension dimension : dimensions.values()) {
             busy |= dimension.poll();
         }
@@ -271,24 +289,64 @@ final class Terrain {
         return busy;
     }
 
-    private int size() {
-        return dimensions.values().stream().mapToInt(Dimension::size).sum();
+    /**
+     * Begins with one of the chunks that were asked for, unless there is no room for what the game needs around it. Those that need least go
+     * first, because the game has most of their surroundings already.
+     */
+    private boolean begin() {
+        changed = false;
+        if (closing) {
+            asked.forEach(one -> one.made.completeExceptionally(new IOException(CLOSED)));
+            asked.clear();
+        }
+        if (asked.isEmpty()) {
+            return false;
+        }
+        long least = most() - load();
+        int next = isBusy() ? -1 : 0;
+        boolean waits = next == 0 || System.nanoTime() - asked.getFirst().since > TURN;
+        for (int i = 0; i < (waits ? 1 : asked.size()); i++) {
+            Asked one = asked.get(i);
+            long needs = one.dimension.needs(one.x, one.z);
+            if (needs <= least) {
+                least = needs - 1;
+                next = i;
+            }
+        }
+        if (next < 0) {
+            return false;
+        }
+        Asked one = asked.remove(next);
+        changed = true;
+        one.dimension.request(one.x, one.z, one.old).whenComplete((chunk, problem) -> {
+            if (problem == null) {
+                one.made.complete(chunk);
+            } else {
+                one.made.completeExceptionally(problem);
+            }
+        });
+        return true;
     }
 
-    /** How many chunks this world may keep. */
+    private long load() {
+        return dimensions.values().stream().mapToLong(Dimension::load).sum();
+    }
+
+    /** How much memory the chunks of this world may take. */
     private static long most() {
         long worlds = Math.max(RUNNING.get(), 1);
-        return Math.max((ROOM - (worlds - 1) * WORLD) / CHUNK / worlds, FEWEST);
+        return Math.max((ROOM - (worlds - 1) * WORLD) / worlds, FEWEST * CHUNK);
     }
 
     private void tick(boolean leaving) throws IOException {
-        int size = size();
+        long load = load();
         long most = most();
         full = false;
         for (Dimension dimension : dimensions.values()) {
-            dimension.tick(leaving, size > most);
-            full |= size > most + most / 8 && dimension.willLetGo();
+            dimension.tick(leaving, load > most || !asked.isEmpty());
+            full |= load > most + most / 8 && dimension.willLetGo();
         }
+        changed = true;
         ((Queue<?>) get(game.server, "pendingRunnables")).clear(); // points of interest for villagers, which the core finds by itself
     }
 

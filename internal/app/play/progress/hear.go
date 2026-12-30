@@ -60,6 +60,37 @@ func isStand(e *entity.Entity) bool {
 	return ok
 }
 
+func (s *Service) isInteraction(e *entity.Entity) bool {
+	return s.env.Items.Data.Entities[e.Type].Key == "minecraft:interaction"
+}
+
+// Touching notices a click on an interaction, of which nothing else comes.
+func (b beings) Touching(p *entities.Player, e *entity.Entity, t entities.Touch) bool {
+	if !b.Listener.Touching(p, e, t) {
+		return false
+	}
+	if e.Removed == entity.Alive && b.s.isInteraction(e) {
+		slot := p.Held
+		if t.Off {
+			slot = inventory.Offhand
+		}
+		b.s.Happened(p, "minecraft:player_interacted_with_entity", Happening{Item: p.Inventory.Get(slot), Entity: e})
+	}
+	return true
+}
+
+// Attacking notices a hit on an interaction. It counts as one point of damage by nobody, whatever the weapon.
+func (b beings) Attacking(p *entities.Player, e *entity.Entity, can bool) bool {
+	if !b.Listener.Attacking(p, e, can) {
+		return false
+	}
+	if e.Removed == entity.Alive && b.s.isInteraction(e) {
+		src := b.s.env.Entities().Damage("minecraft:generic")
+		b.s.Happened(p, "minecraft:player_hurt_entity", Happening{Source: &src, Dealt: 1, Taken: 1, Entity: e})
+	}
+	return true
+}
+
 func (b beings) Hurting(e *entity.Entity, h *entities.Hit) bool {
 	src := h.Source
 	if !b.Listener.Hurting(e, h) {

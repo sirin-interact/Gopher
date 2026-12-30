@@ -324,7 +324,7 @@ func foxFetches(rank int8) goal {
 			return false
 		}
 		it, ok := o.Logic.(*Item)
-		return ok && it.Delay == 0 && t.w.s.foxWants(t.m, it.Stack)
+		return ok && it.forMobs(o) && t.w.s.foxWants(t.m, it.Stack)
 	}
 	return goal{rank: rank, uses: walks, begin: func(t *thought) bool {
 		if (t.e.Age+int32(t.e.ID))%foxFetchWait != 0 || !foxIdles(t) {
@@ -355,7 +355,7 @@ func (t *thought) foxGathers() {
 	}
 	t.w.room.ents.Around(entity.Grow(t.b.Box(), itemReach, 0, itemReach), func(o *entity.Entity) bool {
 		it, ok := o.Logic.(*Item)
-		if !ok || it.Delay != 0 || !t.w.s.foxWants(t.m, it.Stack) {
+		if !ok || !it.forMobs(o) || !t.w.s.foxWants(t.m, it.Stack) {
 			return true
 		}
 		t.plan(deed{do: foxTakes, other: o.ID})

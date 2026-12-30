@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"math/rand/v2"
 	"net"
 	"os"
 	"os/exec"
@@ -91,17 +92,33 @@ func (k *kit) pluginFolder(t *testing.T, properties string, jars ...string) stri
 		}
 	}
 	// Plan opens a port of its own, which another server on this machine may have.
-	free, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := free.Addr().(*net.TCPAddr).Port
-	if err := errors.Join(free.Close(), os.MkdirAll(filepath.Join(dir, "plugins", "Plan"), 0o755), os.MkdirAll(filepath.Join(dir, "plugins", "bStats"), 0o755),
+	port := freePort(t)
+	if err := errors.Join(os.MkdirAll(filepath.Join(dir, "plugins", "Plan"), 0o755), os.MkdirAll(filepath.Join(dir, "plugins", "bStats"), 0o755),
 		os.WriteFile(filepath.Join(dir, "plugins", "bStats", "config.yml"), []byte("enabled: false\n"), 0o644),
 		os.WriteFile(filepath.Join(dir, "plugins", "Plan", "config.yml"), fmt.Appendf(nil, "Webserver:\n    Port: %d\n    Internal_IP: 127.0.0.1\n", port), 0o644)); err != nil {
 		t.Fatal(err)
 	}
 	return dir
+}
+
+// freePort finds a port for a plugin that opens it much later. Those that the system hands out itself may have gone to others by then.
+func freePort(t *testing.T) int {
+	t.Helper()
+	for range 100 {
+		port := 10000 + rand.IntN(15000)
+		tcp, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
+		if err != nil {
+			continue
+		}
+		udp, err := net.ListenPacket("udp", fmt.Sprintf("127.0.0.1:%d", port))
+		tcp.Close()
+		if err == nil {
+			udp.Close()
+			return port
+		}
+	}
+	t.Fatal("no port is free")
+	return 0
 }
 
 const refusal = "command.unknown.command"

@@ -142,6 +142,15 @@ func (p *parser) unknown(n datafile.Node, what, kind string) {
 	}
 }
 
+// lacksTable notes a loot table that is not there. In a file it only counts as an empty one.
+func (p *parser) lacksTable(n datafile.Node) {
+	if p.within == "" || p.tables.Warn == nil {
+		n.Failf("no such loot table")
+	} else if n.Err() == nil {
+		p.tables.Warn(fmt.Errorf("%s: there is no loot table %s, the rest still counts", p.within, n.Key()))
+	}
+}
+
 func (p *parser) document(kind string, name key.Key) ([]byte, bool) {
 	namespace, path, _ := strings.Cut(string(name), ":")
 	return p.items.Data.File("data/" + namespace + "/" + kind + "/" + path + ".json")
@@ -372,19 +381,23 @@ func (p *parser) tagEntry(n datafile.Node) entry {
 func (p *parser) tableEntry(n datafile.Node) func(*Context) {
 	if n.IsText() {
 		name, tables := n.Key(), p.tables
-		if _, ok := p.document("loot_table", name); !ok {
-			n.Failf("no such loot table")
+		if _, ok := p.document("loot_table", name); !ok && name != noLoot {
+			p.lacksTable(n)
 		}
 		if p.given != nil {
 			p.include("loot_table", n, func(p *parser, doc datafile.Node) { p.table(doc) })
 		}
+		told := new(sync.Once)
 		return func(x *Context) {
 			t, err := tables.Table(name)
-			if err != nil {
+			switch {
+			case err == nil:
+				t.roll(x)
+			case tables.Warn == nil:
 				x.err = err
-				return
+			case !errors.Is(err, errNoFile): // of which the owner knows
+				told.Do(func() { tables.Warn(err) })
 			}
-			t.roll(x)
 		}
 	}
 	return p.table(n).roll
@@ -505,7 +518,7 @@ func (t *Tables) Roll(dst []item.Stack, name key.Key, x *Context) ([]item.Stack,
 
 // RollTable is Roll for a table that Read returned.
 func (t *Tables) RollTable(dst []item.Stack, table *Table, x *Context) ([]item.Stack, error) {
-	x.items, x.rolled, x.active, x.rolls, x.effort, x.invalid, x.err = t.items, x.rolled[:0], x.active[:0], 0, 0, false, nil
+	x.items, x.rolled, x.active, x.rolls, x.effort, x.err = t.items, x.rolled[:0], x.active[:0], 0, 0, nil
 	if t.Sequence != nil && table.sequence != "" && !x.Seeded {
 		defer func(r enchant.Rand) { x.Rand = r }(x.Rand)
 		x.Rand = t.Sequence(table.sequence)
@@ -519,6 +532,3 @@ func (x *Context) Rolls() int { return x.rolls }
 
 // Effort is how much the last roll took, and what was asked with the context since, in random numbers that take as long.
 func (x *Context) Effort() int { return x.effort }
-
-// Invalid reports whether a whole sum did not fit since the last roll, so that the number it is part of means nothing.
-func (x *Context) Invalid() bool { return x.invalid }

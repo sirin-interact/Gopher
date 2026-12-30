@@ -130,18 +130,6 @@ func (s *Entities) readOffer(c *nbt.Compound) (o item.Offer, ok bool) {
 }
 
 // takesOver ends a trade, which nobody can go on with: its window belongs to the old one.
-func (x *Villager) takesOver(s *Entities, was nature) {
-	old, ok := was.(*Villager)
-	if !ok {
-		return
-	}
-	x.wait, x.buyer, x.talked = old.wait, old.buyer, old.talked
-	if old.customer != 0 {
-		x.wait = learnPause
-		s.haggled(x)
-	}
-}
-
 func (x *Villager) save(s *Entities, c *nbt.Compound) {
 	about := nbt.NewCompound().Put("type", string(s.data.Reg[villagerTypes].Key(x.Type))).Put("profession", string(s.data.Reg[professions].Key(x.Job))).
 		Put("level", x.Trader.Level)
@@ -179,6 +167,23 @@ func (s *Entities) WriteOffers(offers []item.Offer, unread ...*nbt.Compound) *nb
 		list.Append(c)
 	}
 	return nbt.NewCompound().Put("Recipes", list)
+}
+
+// goesOn takes over from its former state who trades with it, and when it works.
+func (x *Villager) goesOn(was *Villager) {
+	x.customer, x.wait, x.day, x.restock = was.customer, was.wait, was.day, was.restock
+	x.village, x.talked, x.buyer = was.village, was.talked, was.buyer
+	x.Trader.ID, x.Trader.Traded = was.Trader.ID, was.Trader.Traded
+}
+
+// renewed changes the former state in place, because windows show its offers.
+func (x *Villager) renewed(was nature) nature {
+	if old, ok := was.(*Villager); ok {
+		x.goesOn(old)
+		*old = *x
+		return old
+	}
+	return x
 }
 
 func villagerIn(e *entity.Entity) *Villager {
@@ -459,12 +464,18 @@ func fillsUp(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 
 // workplace finds a block around that makes a job.
 func (t *thought) workplace(x *Villager) (geom.BlockPos, bool) {
-	here, taken := blockAt(t.b.Pos), t.w.room.taken(t.e, claimWork)
+	here, asked, taken := blockAt(t.b.Pos), false, []geom.BlockPos(nil)
 	for dy := int32(-1); dy <= 1; dy++ {
 		for dx := int32(-jobSide); dx <= jobSide; dx++ {
 			for dz := int32(-jobSide); dz <= jobSide; dz++ {
 				p := geom.BlockPos{X: here.X + dx, Y: here.Y + dy, Z: here.Z + dz}
-				if state, _ := t.w.room.Blocks.Get(p); t.w.s.employs(state, x) && !slices.Contains(taken, p) {
+				if state, _ := t.w.room.Blocks.Get(p); !t.w.s.employs(state, x) {
+					continue
+				}
+				if !asked {
+					asked, taken = true, t.w.room.taken(t.e, claimWork)
+				}
+				if !slices.Contains(taken, p) {
 					return p, true
 				}
 			}

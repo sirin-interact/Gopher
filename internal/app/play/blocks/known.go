@@ -144,7 +144,7 @@ func (b *Blocks) findKnown() error {
 
 // tags are the groups of blocks that rules ask for.
 type tags struct {
-	Leaves, WoodenFences, CampfireSmoke, KeepsFarmland, GrowsCrops, StopsLeafDecay, SoulBase, WallPost, FluidDams                                block.Set
+	Leaves, Flowers, WoodenFences, CampfireSmoke, KeepsFarmland, GrowsCrops, StopsLeafDecay, SoulBase, WallPost, FluidDams                       block.Set
 	WarmsEggs, BeaconBase, ConduitFrame, MeltsIcicles, FeedsGeyser, StirsGeyser, Rods, Muffles, StopsNoise, Resonates, FeedsSculk                block.Set
 	ShadyMushrooms, NoSnow, SnowAnyway, BubblesDown, BubblesUp, NoHopperBlock, StopsLavaFire, Sand, HoldsLily, PowerProviders, PowerTransmitters block.Set
 }
@@ -153,6 +153,7 @@ type tags struct {
 // with @ and blocks.
 var tagSources = map[string][]string{
 	"Leaves":        {"leaves"},
+	"Flowers":       {"flowers"},
 	"WoodenFences":  {"wooden_fences"},
 	"CampfireSmoke": {"", "hay_block"},
 

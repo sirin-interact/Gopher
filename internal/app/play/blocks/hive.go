@@ -20,7 +20,13 @@ const (
 	hiveShuns  = 400 // ticks for which bees stay away from a hive that was broken in smoke
 	hiveNight  = 4   // darkness from which on bees stay inside
 	smokeRises = 5   // blocks
+	hiveBorn   = 600 // ticks for which the first bees of a nest stay inside
+	hiveGuides = 0.9 // chance that a bee without a flower gets that of its hive
 )
+
+// hiveForgets names what a hive does not keep of a bee.
+var hiveForgets = [...]string{"Air", "Brain", "CanPickUpLoot", "CannotEnterHiveTicks", "CropsGrownSincePollination", "DeathTime", "FallFlying", "Fire", "HurtByTimestamp", "HurtTime",
+	"LeftHanded", "Motion", "NoGravity", "OnGround", "PortalCooldown", "Pos", "Rotation", "TicksSincePollination", "UUID", "drop_chances", "equipment", "fall_distance", "hive_pos"}
 
 // beesIn returns the bees inside of a hive, in the form in which they are saved.
 func beesIn(e blockEntity) []any {
@@ -31,6 +37,11 @@ func beesIn(e blockEntity) []any {
 		return list.Items
 	}
 	return nil
+}
+
+// beesFly reports whether bees leave a hive by themselves now.
+func (l *level) beesFly() bool {
+	return !l.b.env.Sky.Raining(l.Level) && l.b.env.Sky.Darkness(l.Level) < hiveNight
 }
 
 func setBees(e blockEntity, bees []any) {
@@ -53,42 +64,96 @@ func (b *Blocks) EnterHive(l *tick.Level, at geom.BlockPos, bee *nbt.Compound, s
 	if e == nil || len(bees) >= hiveRoom {
 		return false
 	}
-	setBees(e, append(bees, nbt.NewCompound().Put("entity_data", bee.Clone()).Put("min_ticks_in_hive", stays).Put("ticks_in_hive", int32(0))))
+	bee = bee.Clone()
+	for _, name := range hiveForgets {
+		bee.Delete(name)
+	}
+	setBees(e, append(bees, nbt.NewCompound().Put("entity_data", bee).Put("min_ticks_in_hive", stays).Put("ticks_in_hive", int32(0))))
+	if flower, ok := bee.Get("flower_pos"); ok {
+		e.Extra.Put("flower_pos", flower)
+	}
 	lvl.touched(at)
 	lvl.noiseAt(noise.BlockChange, at, nil, s)
 	return true
 }
 
-// letOut lets a bee leave a hive, which takes it back when it has no room at any of the places.
-func (l *level) letOut(e blockEntity, inside *nbt.Compound, angryAt being, places ...pos) bool {
+// inhabit puts the first two or three bees into a nest that has grown with its tree. Each has been in there for a while.
+func (l *level) inhabit(p pos) {
+	e := l.entity(p)
+	if e == nil || !l.kind(l.get(p)).is(hive) || len(beesIn(e)) > 0 {
+		return
+	}
+	bees := make([]any, 2+l.b.rand.IntN(2))
+	for i := range bees {
+		bee := nbt.NewCompound().Put("id", "minecraft:bee")
+		bees[i] = nbt.NewCompound().Put("entity_data", bee).Put("min_ticks_in_hive", int32(hiveBorn)).Put("ticks_in_hive", l.b.rand.Int32N(hiveBorn))
+	}
+	setBees(e, bees)
+	l.touched(p)
+}
+
+// outOf returns a bee as it leaves its hive.
+func (l *level) outOf(p pos, e blockEntity, inside, bee *nbt.Compound) *nbt.Compound {
+	bee = bee.Clone().Put("hive_pos", []int32{p.X, p.Y, p.Z})
+	since, _ := inside.Int32("ticks_in_hive")
+	age, _ := bee.Int32("Age")
+	love, _ := bee.Int32("InLove")
+	if age < 0 {
+		age = min(age+since, 0)
+	} else {
+		age = max(age-since, 0)
+	}
+	bee.Put("Age", age).Put("InLove", max(love-since, 0))
+	if _, own := bee.Get("flower_pos"); !own && l.b.rand.Float32() < hiveGuides {
+		if flower, ok := e.Extra.Get("flower_pos"); ok {
+			bee.Put("flower_pos", flower)
+		}
+	}
+	return bee
+}
+
+// letOut lets a bee leave a hive at p through a place, which takes it back when it has no room there or somebody objects. One that has worked leaves its nectar.
+func (l *level) letOut(p pos, e blockEntity, inside *nbt.Compound, worked bool, angryAt being, door pos) bool {
 	setBees(e, slices.DeleteFunc(slices.Clone(beesIn(e)), func(x any) bool { return x == any(inside) }))
 	bee, _ := inside.Compound("entity_data")
 	name, _ := bee.String("id")
 	if !l.b.data.Tagged("minecraft:entity_type", "minecraft:beehive_inhabitors", l.b.entityNamed(key.Key(name))) {
 		return true // items can hold anything
 	}
-	for _, at := range places {
-		if l.b.env.Beings.LeaveHive(l.Level, at, bee, angryAt) {
-			return true
-		}
+	bee = l.outOf(p, e, inside, bee)
+	if worked {
+		bee.PutBool("HasNectar", false)
+	}
+	if l.b.env.Beings.LeaveHive(l.Level, door, bee, angryAt) {
+		return true
 	}
 	setBees(e, append(beesIn(e), inside))
 	return false
 }
 
-// emptyHive lets all bees out, also at night. Those that a hive does not hold any more need no room in front of it.
+// emptyHive lets all bees out, also at night. When something solid is in front, they come out where the hive is, even if it still stands.
 func (l *level) emptyHive(p pos, s state, e blockEntity, angryAt being) {
-	calm := l.smoky(p)
-	if calm {
-		angryAt = nil
+	door := block.Next(p, l.b.table.Facing(s))
+	if !l.loaded(door) || len(l.b.table.Walls(l.get(door))) > 0 {
+		door = p
 	}
 	for _, x := range beesIn(e) {
-		inside := x.(*nbt.Compound)
-		if bee, ok := inside.Compound("entity_data"); ok && calm {
-			bee.Put("CannotEnterHiveTicks", int32(hiveShuns))
-		}
-		l.letOut(e, inside, angryAt, block.Next(p, l.b.table.Facing(s)), p)
+		l.letOut(p, e, x.(*nbt.Compound), false, angryAt, door)
 	}
+	l.changed(p)
+}
+
+// tapHive takes the honey out of a hive for a dispenser. The bees come out calmly, unless they would stay at home anyway.
+func (l *level) tapHive(p pos, s state) {
+	l.set(p, l.b.table.With(s, block.Honey, 0), notify)
+	e := l.entity(p)
+	if !l.beesFly() {
+		return
+	}
+	for _, x := range beesIn(e) {
+		l.letOut(p, e, x.(*nbt.Compound), false, nil, block.Next(p, l.b.table.Facing(s)))
+	}
+	l.changed(p)
 }
 
 func runHive(l *level, p pos, s state, e *world.BlockEntity) {
@@ -99,18 +164,21 @@ func runHive(l *level, p pos, s state, e *world.BlockEntity) {
 	if l.oneIn(hiveHums) {
 		l.sound(p, l.b.sounds.HiveHums, 1, 1, 0)
 	}
-	l.world.Column(p.Chunk()).Dirty = true
-	flies := !l.b.env.Sky.Raining(l.Level) && l.b.env.Sky.Darkness(l.Level) < hiveNight
+	flies := l.beesFly()
 	for _, x := range bees {
 		inside := x.(*nbt.Compound)
 		since, _ := inside.Int32("ticks_in_hive")
 		stays, _ := inside.Int32("min_ticks_in_hive")
 		inside.Put("ticks_in_hive", since+1)
-		if since < stays || !flies {
+		if since <= stays || !flies {
 			continue
 		}
 		bee, _ := inside.Compound("entity_data")
-		if nectar, _ := bee.Bool("HasNectar"); l.letOut(e, inside, nil, block.Next(p, l.b.table.Facing(s))) && nectar {
+		nectar, _ := bee.Bool("HasNectar")
+		if !l.letOut(p, e, inside, true, nil, block.Next(p, l.b.table.Facing(s))) {
+			continue
+		}
+		if l.changed(p); nectar {
 			l.sweeten(p)
 		}
 	}
@@ -135,30 +203,48 @@ func updateHive(l *level, p pos, s state, _ registry.ID, _ bool) {
 	}
 }
 
-// dugHive makes the bees angry at a player, unless they stay in the item.
+// dugHive makes the bees angry at a player, unless they stay in the item. Smoke calms only those inside.
 func dugHive(l *level, p pos, s state, broken *Broken, by Player) {
 	if by == nil || by.Creative() || l.gentle(broken.Tool) {
 		return
 	}
-	l.emptyHive(p, s, broken.Entity, by.Body())
+	angryAt := by.Body()
+	if l.smoky(p) {
+		angryAt = nil
+		for _, x := range beesIn(broken.Entity) {
+			if bee, ok := x.(*nbt.Compound).Compound("entity_data"); ok {
+				bee.Put("CannotEnterHiveTicks", int32(hiveShuns))
+			}
+		}
+	}
+	l.emptyHive(p, s, broken.Entity, angryAt)
 	l.b.env.Beings.AngerBees(l.Level, p)
 }
 
-func blownHive(l *level, p pos, s state, broken *Broken) { l.emptyHive(p, s, broken.Entity, nil) }
+func blownHive(l *level, p pos, s state, broken *Broken) {
+	l.emptyHive(p, s, broken.Entity, nil)
+	l.b.env.Beings.AngerBees(l.Level, p)
+}
+
+// burns reports whether there is a fire at a place, and none of souls.
+func (l *level) burns(p pos) bool { return l.kind(l.get(p)) == l.kind(l.b.known.fire) }
 
 func (l *level) fireBeside(p pos) bool {
 	for side := geom.Down; side <= geom.East; side++ {
-		if l.kind(l.get(block.Next(p, side))).is(fire) {
+		if l.burns(block.Next(p, side)) {
 			return true
 		}
 	}
 	return false
 }
 
-// smoky reports whether the smoke of a campfire calms the bees at a place. A block right above the campfire lets it through.
+// smoky reports whether the smoke of a campfire, or of a fire right below, calms the bees at a place. A block right above the campfire lets it through.
 func (l *level) smoky(p pos) bool {
 	t := l.b.table
 	smokes := func(p pos) bool { s := l.get(p); return l.kind(s).is(campfire) && t.Is(s, block.Lit) }
+	if l.burns(block.Next(p, geom.Down)) {
+		return true
+	}
 	for range smokeRises {
 		if p = block.Next(p, geom.Down); smokes(p) {
 			return true

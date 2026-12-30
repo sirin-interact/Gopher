@@ -89,23 +89,33 @@ func (b *Blocks) learnBeings() {
 	}
 }
 
-// trees are the features a sapling may become. Those of square need four saplings.
-type trees struct{ alone, square []key.Key }
+// trees are the features a sapling may become. Those of square need four saplings, those of buzzing a flower near.
+type trees struct{ alone, square, buzzing []key.Key }
 
-const plainOaks = 9 // of ten
+const (
+	plainOaks     = 9  // of ten
+	tallMangroves = 17 // of twenty
+)
+
+func often(n int, name key.Key, rare ...key.Key) []key.Key {
+	return append(slices.Repeat([]key.Key{name}, n), rare...)
+}
 
 var saplings = map[key.Key]trees{
-	"oak_sapling":        {alone: append(slices.Repeat([]key.Key{"minecraft:oak"}, plainOaks), "minecraft:fancy_oak")},
+	"oak_sapling": {
+		alone:   often(plainOaks, "minecraft:oak", "minecraft:fancy_oak"),
+		buzzing: often(plainOaks, "minecraft:oak_bees_005", "minecraft:fancy_oak_bees_005"),
+	},
 	"spruce_sapling":     {alone: []key.Key{"minecraft:spruce"}, square: []key.Key{"minecraft:mega_spruce", "minecraft:mega_pine"}},
-	"birch_sapling":      {alone: []key.Key{"minecraft:birch"}},
+	"birch_sapling":      {alone: []key.Key{"minecraft:birch"}, buzzing: []key.Key{"minecraft:birch_bees_005"}},
 	"jungle_sapling":     {alone: []key.Key{"minecraft:jungle_tree_no_vine"}, square: []key.Key{"minecraft:mega_jungle_tree"}},
 	"acacia_sapling":     {alone: []key.Key{"minecraft:acacia"}},
-	"cherry_sapling":     {alone: []key.Key{"minecraft:cherry"}},
+	"cherry_sapling":     {alone: []key.Key{"minecraft:cherry"}, buzzing: []key.Key{"minecraft:cherry_bees_005"}},
 	"dark_oak_sapling":   {square: []key.Key{"minecraft:dark_oak"}},
 	"pale_oak_sapling":   {square: []key.Key{"minecraft:pale_oak_bonemeal"}},
 	"azalea":             {alone: []key.Key{"minecraft:azalea_tree"}},
 	"flowering_azalea":   {alone: []key.Key{"minecraft:azalea_tree"}},
-	"mangrove_propagule": {alone: []key.Key{"minecraft:mangrove", "minecraft:tall_mangrove"}},
+	"mangrove_propagule": {alone: append(often(tallMangroves, "minecraft:tall_mangrove"), often(20-tallMangroves, "minecraft:mangrove")...)},
 	"poplar_sapling":     {alone: []key.Key{"minecraft:red_poplar", "minecraft:orange_poplar", "minecraft:yellow_poplar"}},
 }
 
@@ -122,7 +132,7 @@ func Plants(d *registry.Data) (list []key.Key) {
 	for i := range d.Blocks {
 		b := &d.Blocks[i]
 		kinds := saplings[key.Key(strings.TrimPrefix(string(b.Key), "minecraft:"))]
-		list = append(append(list, kinds.alone...), kinds.square...)
+		list = slices.Concat(list, kinds.alone, kinds.square, kinds.buzzing)
 		if f, ok := b.Extra["feature"].(string); ok && b.Class != "BonemealableFeaturePlacerBlock" {
 			list = append(list, key.Key(f))
 		}

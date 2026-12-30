@@ -38,7 +38,7 @@ const (
 
 // zombieGains gives a new zombie of any kind what is up to chance besides its age and its gear.
 func zombieGains(s *Entities, e *entity.Entity, m *Mob, b *birth) {
-	s.scavenges(e, b.hard)
+	s.scavenges(e, b, s.rooms[b.level.Index].set.ZombiesTake)
 	hard, calls := float64(b.hard), s.data.ID(attributes, callsAttr)
 	m.Modify(s.known.steadiness, out.Modifier{Key: bonusKey, Amount: s.rand.Float64() * zombieFirm}, false)
 	if far := s.rand.Float64() * zombieSees * hard; far > 1 {
@@ -74,9 +74,8 @@ func zombieActs(t *thought) {
 		m.mounts = false
 		t.plan(deed{do: zombieRides})
 	}
-	m.breaks = false
-	if t.w.room.difficulty == hard {
-		m.breaks, _ = t.e.Extra.Bool(mayBreak)
+	if m.breaks, _ = t.e.Extra.Bool(mayBreak); m.breaks {
+		m.breaks = t.w.room.breaksDoors(t.w.s.Types.Info(t.e.Type), 1<<hard)
 	}
 	t.undeadGathers()
 }

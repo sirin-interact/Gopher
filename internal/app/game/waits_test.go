@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/sirin-interact/gopher/internal/app/chunks"
+	"github.com/sirin-interact/gopher/internal/app/event"
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
@@ -319,6 +320,37 @@ func TestTheWayHomeIsLoaded(t *testing.T) {
 			r.blocks.Set(end, geom.BlockPos{X: 0, Y: 5, Z: 0}, stateOf(r.data, "minecraft:end_portal"), true)
 		})
 		r.until("Alice at home", func() bool { return a.at().X > 1590 })
+	})
+}
+
+// TestPluginsSendTravellersToNewLand has a plugin change where an end portal leads. Nobody is sent there before the land is there.
+func TestPluginsSendTravellersToNewLand(t *testing.T) {
+	eachRealVersion(t, func(t *testing.T, r *rig, h *host) {
+		tap := newTap(t)
+		r.disk.slow(func(name key.Key, p geom.ChunkPos) bool { return name == overworld && p.X >= 80 }, func() { <-tap.gate })
+		a := r.join("Alice")
+		who := a.person()
+		asked := hear(h, func(e *event.PlayerPortal) { e.To = event.Loc{X: 1600.5, Y: 4, Z: 1600.5} })
+		r.must("setblock 4 4 4 minecraft:end_portal")
+		r.must("tp Alice 4.5 4 4.5")
+		a.confirm()
+		r.until("the question to the plugin", func() (yes bool) {
+			r.do(func() { yes = len(*asked) > 0 })
+			return yes
+		})
+		r.until("a word for Alice", func() bool { return a.hears("multiplayer.downloadingTerrain") })
+		r.do(func() {
+			if at := who.body.Body.Pos; at.X > 100 || len(*asked) != 1 {
+				t.Errorf("Alice is at %v before the land is there, and the plugin was asked %d times", at, len(*asked))
+			}
+		})
+		tap.open()
+		r.until("the far land", func() bool { return a.at().X > 1590 })
+		a.confirm()
+		a.wait(5)
+		if at := a.at(); at.X != 1600.5 || at.Z != 1600.5 {
+			t.Errorf("Alice arrives at %v", at)
+		}
 	})
 }
 

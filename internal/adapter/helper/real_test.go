@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -17,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -464,6 +466,30 @@ func TestTerrainGoesOnAfterACrash(t *testing.T) {
 	})
 }
 
+// TestLandForAScatteredCrowd asks for land in many places at once, which needs many more chunks around it than land in one place.
+func TestLandForAScatteredCrowd(t *testing.T) {
+	oldestAndNewest(t, func(t *testing.T, e edition) {
+		var starts atomic.Int32
+		h := e.helper(t, func(o *Options) {
+			o.Threads, o.Heap, o.Log = 8, func() int64 { return 512 << 20 }, slog.New(slog.NewTextHandler(logTo{t}, nil))
+			o.Running = func(on bool) {
+				if on {
+					starts.Add(1)
+				}
+			}
+		})
+		e.open(t, h, t.TempDir())
+		places := square(8)
+		for i := range places {
+			places[i].X, places[i].Z = places[i].X*200, places[i].Z*200
+		}
+		e.generate(t, h, dimension(t, e.data, "minecraft:overworld"), places, h.Parallel(), func(c *world.Column, _ []*nbt.Compound) { c.Release() })
+		if starts.Load() != 1 {
+			t.Errorf("the helper ran %d times", starts.Load())
+		}
+	})
+}
+
 // keptIn lists the chunks of all region files below a folder.
 func keptIn(tb testing.TB, root string) map[geom.ChunkPos]bool {
 	tb.Helper()
@@ -501,8 +527,7 @@ func TestSavedChunksLeaveOurFiles(t *testing.T) {
 		must(t, saved.Save(t.Context(), images))
 		h = e.helper(t, func(o *Options) { o.Dir = own })
 		e.open(t, h, dir)
-		_, err := h.Origin(t.Context(), dimension(t, e.data, "minecraft:overworld"))
-		must(t, err)
+		e.generate(t, h, d, []geom.ChunkPos{{X: 100}}, 1, func(c *world.Column, _ []*nbt.Compound) { c.Release() }) // or it would end at once
 		must(t, h.Close())
 		if kept := keptIn(t, own); kept[geom.ChunkPos{X: 1, Z: 1}] || !kept[geom.ChunkPos{X: 3, Z: 1}] {
 			t.Errorf("%d chunks are left, but not those that are needed", len(kept))

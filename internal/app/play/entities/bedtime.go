@@ -18,6 +18,7 @@ const (
 	bedLost  = 1.14 // blocks from it at which one that was pushed or carried away wakes up
 	bedLow   = 0.4  // height above the floor of its bed below which one that fell out wakes up
 	upAgain  = 100  // ticks until one that was woken lies down again
+	upLate   = 1200 // ticks in which a villager gets into its bed, or it looks for another one
 	bedAbove = 1.1  // height above a bed without any place around it at which one gets up
 
 	sleepsIn = "sleeping_pos"
@@ -28,6 +29,7 @@ type slumber struct {
 	asleep       bool
 	bed          geom.BlockPos
 	slept, woken int64
+	waits        int32 // ticks in this night without getting into its bed
 }
 
 func (x *slumber) load(c *nbt.Compound) {
@@ -101,6 +103,19 @@ func villagerSleeps(rank int8) goal {
 		t.halt()
 		t.plan(deed{do: leavesBed})
 	}}
+}
+
+// late reports whether a villager has tried for too long to get into its bed. It is asked in every look for something to claim.
+func (x *Villager) late(t *thought) bool {
+	switch {
+	case t.sleeps:
+		return false
+	case x.asleep || x.claims[claimHome].Dim == "" || x.customer != 0 || x.mood(t.e) != NoAlarm || !t.w.s.resting(t.w.room.Level):
+		x.waits = 0
+		return false
+	}
+	x.waits += claimEvery
+	return x.waits > upLate
 }
 
 // pillow returns the head of a bed and whether somebody lies in it.

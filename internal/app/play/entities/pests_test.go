@@ -1357,8 +1357,8 @@ func TestSulfurCubeDivides(t *testing.T) {
 			}}
 			b.env.Listener = l
 			e, _, x := b.sulfur("", 0.5, 64, 0.5)
-			b.Vanish(e)
 			x.divide(b.Entities, e)
+			b.Vanish(e)
 			equal(t, "parts without the first", len(b.of("sulfur_cube")), int(max(parts-1, 0)))
 			for _, o := range b.of("sulfur_cube") {
 				b.Vanish(o)

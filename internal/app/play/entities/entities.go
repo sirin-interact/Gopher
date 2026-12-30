@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"slices"
+	"sync"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/feat"
@@ -161,6 +162,7 @@ type Entities struct {
 	mimics    mimicry
 	lore      []batch
 	env       Env
+	warning   sync.Mutex // held while Env.Warn runs
 	data      *registry.Data
 	shapes    *entity.Shapes
 	terrain   *path.Terrain
@@ -197,7 +199,7 @@ type Entities struct {
 	byName    map[key.Key]*room
 	players   []*Player
 	leaving   []entity.ID    // riders about whom the listener is asked
-	going     []entity.ID    // entities that the listener is told about right now
+	going     []departure    // of whom the listener hears right now
 	hears     Frequent       // events somebody waits for
 	protected *entity.Entity // the last one that the listener let nobody hurt
 	byBody    map[entity.ID]*Player
@@ -223,6 +225,7 @@ type room struct {
 	sites.Site
 	ents     *entity.Index
 	space    *entity.Space
+	ends     entity.Border
 	players  []*Player
 	humans   []human // those of them whom beings notice, in this tick
 	set      Settings
@@ -250,7 +253,8 @@ type room struct {
 
 	moon float64
 
-	ridden []entity.ID // everything with riders
+	ridden []entity.ID      // everything with riders
+	still  []*entity.Entity // happy ghasts that carry everything
 	leads  map[entity.ID]*lead
 	tied   []*lead // the same in the order they came
 	gloom  gloom
@@ -302,9 +306,7 @@ func New(env Env) (*Entities, error) {
 	if err := s.readHabitats(); err != nil {
 		return nil, fmt.Errorf("biomes of version %s: %w", env.Data.Version.Name, err)
 	}
-	if err := s.readHaunts(); err != nil {
-		return nil, fmt.Errorf("structures of version %s: %w", env.Data.Version.Name, err)
-	}
+	s.readHaunts()
 	return s, nil
 }
 
@@ -363,8 +365,8 @@ func (s *Entities) Rename(e *entity.Entity) { e.UUID = s.newUUID() }
 
 // AddLevel gives l its entity store. The engine must know the level already.
 func (s *Entities) AddLevel(l *tick.Level) {
-	r := &room{Site: sites.Site{Level: l, Data: s.data}, ents: entity.NewIndex(l.Dim.Key), space: s.shapes.Space(l.Blocks), fastLava: s.fastLava(l.Dim.Type), gloom: s.gloomOf(l.Dim.Type)}
-	r.ents.Common = s.known.player
+	r := &room{Site: sites.Site{Level: l, Data: s.data}, ents: entity.NewIndex(l.Dim.Key), space: s.shapes.Space(l.Blocks), fastLava: s.fastLava(l.Dim.Type), gloom: s.gloomOf(l.Dim.Type), ends: entity.NoBorder}
+	r.ents.Common, r.space.Beings, r.space.Border = s.known.player, r.ents, &r.ends
 	r.settle(s, s.settingsOf(l))
 	l.Ents = r.ents
 	for len(s.rooms) <= int(l.Index) {
@@ -372,6 +374,15 @@ func (s *Entities) AddLevel(l *tick.Level) {
 	}
 	s.rooms[l.Index] = r
 	s.byName[l.Dim.Key] = r
+}
+
+// Empty takes everybody but players out of a level whose chunks are gone.
+func (s *Entities) Empty(l *tick.Level) {
+	for _, e := range slices.Collect(s.rooms[l.Index].ents.All()) {
+		if !isPlayer(e) {
+			s.exit(e, entity.Unloaded)
+		}
+	}
 }
 
 // RemoveLevel forgets a level, and who has got into it since its chunks are gone. Players have to leave it before.
@@ -413,6 +424,7 @@ func (s *Entities) Install(e *tick.Engine, workers int) {
 	e.SetRule(tick.RemoveEntity, tick.Rule{Commit: s.commitRemoval})
 	e.SetRule(tick.SpawnEntity, tick.Rule{Commit: s.commitSpawn})
 	e.AddSerial(system{"hearers", func(*tick.Tick) { s.hears = s.env.Listener.Wants() }})
+	e.AddSerial(system{"borders", s.findEnds})
 	e.AddParallel(tick.RandomTicks, tick.RestingWorkers(spawning{s}))
 	e.AddParallel(tick.Entities, tick.RestingWorkers(motion{s}))
 	e.AddCommit(tick.Entities, turns{s})

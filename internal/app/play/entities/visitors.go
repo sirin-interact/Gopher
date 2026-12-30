@@ -93,5 +93,5 @@ func (s *Entities) visitorSpot(r *room, kind registry.ID, x, z int32, ground uin
 	at.Y = c.Height(ground, x, z)
 	spot = middle(at)
 	spot.Y = r.floorBelow(s, spot)
-	return at, spot, s.roomy(r, kind, at) && r.space.Free(s.sizeOf(kind).At(spot), entity.Stance{})
+	return at, spot, r.ends.Holds(at) && s.roomy(r, kind, at) && r.space.Free(s.sizeOf(kind).At(spot), entity.Stance{})
 }

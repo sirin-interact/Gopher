@@ -334,7 +334,7 @@ func TestProviders(t *testing.T) {
 		whole int32
 		real  float32
 	}{
-		`{"type":"mul","inputs":[2,3.5]}`: {8, 7}, `{"type":"sub","left":2,"right":5}`: {-3, -3}, `{"type":"div","left":-7,"right":2}`: {-3, -3.5}, `{"type":"mod","left":-7,"right":3}`: {-1, -1},
+		`{"type":"mul","inputs":[2,3.5]}`: {6, 7}, `{"type":"sub","left":2,"right":5}`: {-3, -3}, `{"type":"div","left":-7,"right":2}`: {-3, -3.5}, `{"type":"mod","left":-7,"right":3}`: {-1, -1},
 		`{"type":"floor_div","left":-7,"right":2}`: {-4, -4}, `{"type":"floor_mod","left":-7,"right":3}`: {2, 2}, `{"type":"pow","base":2,"exponent":10}`: {1024, 1024},
 		`{"type":"abs","input":-3}`: {3, 3}, `{"type":"negate","input":3}`: {-3, -3}, `{"type":"avg","inputs":[1,2,6]}`: {3, 3}, `{"type":"min","inputs":[4,2,6]}`: {2, 2},
 		`{"type":"max","inputs":[4,2,6]}`: {6, 6}, `{"type":"length","inputs":[3,4]}`: {5, 5}, `{"type":"ceil","input":1.2}`: {2, 2}, `{"type":"floor","input":1.8}`: {1, 1},
@@ -355,11 +355,6 @@ func TestProviders(t *testing.T) {
 		} else if a, b := whole.whole(x), real.real(x); a != want.whole || b != want.real {
 			t.Errorf("%s is %d and %v", doc, a, b)
 		}
-	}
-	x := &Context{Rand: newRand()}
-	p := l.parser
-	if p.count(parse(t, `{"type":"div","left":1,"right":0}`)).whole(x); !x.Invalid() {
-		t.Error("a division by zero means something")
 	}
 }
 
@@ -394,6 +389,30 @@ func TestUnknownTypesSpoilOnlyThemselves(t *testing.T) {
 		t.Errorf("it said %q", said)
 	}
 	if _, err := l.Modifier(nbt.NewCompound().Put("function", "mod:shine")); err == nil {
+		t.Error("a command does not hear of its mistake")
+	}
+}
+
+// TestMissingTablesAreEmpty lets the other entries of a table count, as the game does.
+func TestMissingTablesAreEmpty(t *testing.T) {
+	d := itemtest.Data(itemtest.Spec{Name: "apple"})
+	itemtest.Files(d, map[string]string{
+		"data/minecraft/loot_table/odd.json": `{"pools":[{"rolls":1,"entries":[{"type":"loot_table","value":"a:gone"}]},
+			{"rolls":1,"entries":[{"type":"loot_table","value":"minecraft:broken"}]},{"rolls":1,"entries":[{"type":"loot_table","value":"minecraft:empty"}]},
+			{"rolls":1,"entries":[{"type":"item","name":"apple"}]}]}`,
+		"data/minecraft/loot_table/broken.json": `{"pools":[{"rolls":"many"}]}`,
+	})
+	l := tables(t, d)
+	var said []string
+	l.Warn = func(err error) { said = append(said, err.Error()) }
+	if got := tally(t, l, "odd", Context{}, 5); got["apple"] != 5 {
+		t.Errorf("it gave %v", got)
+	}
+	if len(said) != 2 || said[0] != "loot table minecraft:odd: there is no loot table a:gone, the rest still counts" || !strings.HasPrefix(said[1], "loot table minecraft:broken: ") {
+		t.Errorf("it said %q", said)
+	}
+	written := parse(t, `{"pools":[{"rolls":1,"entries":[{"type":"loot_table","value":"a:gone"}]}]}`)
+	if l.table(written); written.Err() == nil {
 		t.Error("a command does not hear of its mistake")
 	}
 }

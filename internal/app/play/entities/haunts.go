@@ -35,9 +35,10 @@ type hauntFile struct {
 	} `json:"spawn_overrides"`
 }
 
-func (s *Entities) readHaunts() error {
+// readHaunts leaves out the structures of datapacks that it does not understand.
+func (s *Entities) readHaunts() {
 	if s.data.Files == nil || s.data.Dir == nil {
-		return nil
+		return
 	}
 	s.haunts = map[string]*haunt{}
 	for _, path := range s.data.List("data/") {
@@ -49,13 +50,13 @@ func (s *Entities) readHaunts() error {
 		}
 		var f hauntFile
 		if err := json.Unmarshal(b, &f); err != nil {
-			return fmt.Errorf("%s: %w", path, err)
+			s.warn(fmt.Errorf("nobody appears by itself in a structure: %s: %w", path, err))
+			continue
 		}
 		if len(f.Overrides) > 0 {
 			s.haunts[space+":"+name] = s.hauntOf(&f)
 		}
 	}
-	return nil
 }
 
 func (s *Entities) hauntOf(f *hauntFile) *haunt {

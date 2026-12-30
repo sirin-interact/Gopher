@@ -197,7 +197,7 @@ func piglinSpurns(t *thought, p *Player) bool {
 // AngerPiglins makes piglins angry at a player who opens (seen) or breaks what they guard. They are looked for around the player.
 func (s *Entities) AngerPiglins(p *Player, _ geom.BlockPos, seen bool) {
 	r := s.roomOf(p.Entity)
-	if r == nil || p.Flag(s.known.flags, flagInvisible) {
+	if r == nil || r.set.PiglinsShare || p.Flag(s.known.flags, flagInvisible) {
 		return
 	}
 	for _, o := range s.netherGrown(p.Entity, func(o *entity.Entity, m *Mob, class string) bool {

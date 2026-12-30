@@ -2,6 +2,7 @@ package entities
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/domain/entity"
@@ -124,4 +125,22 @@ func TestBeingsOfStructuresAppear(t *testing.T) {
 		b.blocks.Put(8, 73, 8, "stone")
 		equal(t, "wither skeletons in a room of two blocks", often("wither_skeleton", geom.BlockPos{X: 8, Y: 71, Z: 8}), 0)
 	})
+}
+
+// TestStructuresThatNobodyUnderstands has a datapack with numbers of monsters that no version knows.
+func TestStructuresThatNobodyUnderstands(t *testing.T) {
+	d := loadPack(t, "26.4.1")
+	files, dir := d.Files, d.Dir
+	const odd = "data/a/worldgen/structure/odd.json"
+	d.Files = func(path string) ([]byte, bool) {
+		if path == odd {
+			return []byte(`{"spawn_overrides": {"monster": {"bounding_box": "piece", "spawns": [{"type": "zombie", "weight": 1, "count": "many"}]}}}`), true
+		}
+		return files(path)
+	}
+	d.Dir = func(prefix string) []string { return append([]string{odd}, dir(prefix)...) }
+	var warned []string
+	b := newLabWith(t, d, func(e *Env) { e.Warn = func(err error) { warned = append(warned, err.Error()) } })
+	equal(t, "warnings", len(warned) == 1 && strings.Contains(warned[0], odd), true)
+	equal(t, "others are known", b.haunts["a:odd"] == nil && b.haunts[fortress] != nil, true)
 }

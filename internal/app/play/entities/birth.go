@@ -437,9 +437,9 @@ func (s *Entities) leave(e *entity.Entity, m *Mob, src Source, d *Death) {
 		}
 		switch {
 		case !vanishes && chance > 1:
-			d.Drops = append(d.Drops, st)
+			d.Drops, d.shed[slot] = append(d.Drops, st), true
 		case !vanishes && byPlayer && !young && s.rand.Float64() < chance:
-			d.Drops = append(d.Drops, s.battered(st))
+			d.Drops, d.shed[slot] = append(d.Drops, s.battered(st)), true
 		default: // only what does not fall gives points
 			worn += 1 + s.rand.Int32N(gearPoints)
 		}

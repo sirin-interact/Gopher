@@ -14,6 +14,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
@@ -520,4 +521,111 @@ func TestHeroesGetGifts(t *testing.T) {
 			b.RemoveEffect(p.Entity, hero.ID, ByUnknown)
 		}
 	})
+}
+
+// TestVillagersForgetWhatIsOutOfReach has villagers who were carried away from their village, and beds that nobody gets to.
+func TestVillagersForgetWhatIsOutOfReach(t *testing.T) {
+	for name, was := range map[string]func(b *lab) Spot{
+		"far away":           func(b *lab) Spot { return Spot{b.level.Dim.Key, geom.BlockPos{X: 900, Y: 64, Z: 3}} },
+		"in another land":    func(*lab) Spot { return Spot{"minecraft:the_nether", geom.BlockPos{X: 6, Y: 64, Z: 4}} },
+		"on top of a pillar": func(b *lab) Spot { return Spot{b.level.Dim.Key, geom.BlockPos{X: 20, Y: 68, Z: 4}} },
+		"behind a wall": func(b *lab) Spot {
+			b.place(-21, 64, 2, -19, 67, 5, "stone")
+			b.place(-20, 64, 3, -20, 66, 4, "air")
+			b.villageBed(-20, 64, 4)
+			return Spot{b.level.Dim.Key, geom.BlockPos{X: -20, Y: 64, Z: 4}}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			inVillages(t, func(t *testing.T, b *lab, sky *testSky, _ *bobberFeels) {
+				sky.day = restFrom
+				b.env.Clock = func(*tick.Level) int64 { return 5000 + int64(b.clock) }
+				b.place(18, 64, 2, 22, 67, 6, "stone")
+				b.villageBed(20, 68, 4)
+				b.villageBed(6, 64, 4)
+				_, _, x := b.villager(2.5, 2.5)
+				for kind := range x.claims {
+					x.claims[kind] = was(b)
+				}
+				b.until("asleep in a bed close by", 3000, func() bool { return x.asleep && x.bed == geom.BlockPos{X: 6, Y: 64, Z: 4} })
+				equal(t, "its home", x.claims[claimHome], Spot{b.level.Dim.Key, x.bed})
+			})
+		})
+	}
+}
+
+// TestVillagersClaimWhatTheyReach has beds that are closer than the only one that somebody gets to.
+func TestVillagersClaimWhatTheyReach(t *testing.T) {
+	inVillages(t, func(t *testing.T, b *lab, _ *testSky, _ *bobberFeels) {
+		for x := int32(8); x <= 20; x += 4 {
+			b.place(x-1, 64, 7, x+1, 67, 11, "stone")
+			b.villageBed(x, 68, 10)
+		}
+		b.villageBed(-40, 64, 0)
+		_, m, x := b.villager(2.5, 2.5)
+		m.Modify(b.known.speed, out.Modifier{Key: "test:slow", Amount: -1, Op: 1}, false)
+		b.until("a bed", 600, func() bool { return x.claims[claimHome].Pos == geom.BlockPos{X: -40, Y: 64} })
+	})
+}
+
+// TestVillagersShareNoBed lets two villagers have the same one, as after a time in which only one of them was loaded.
+func TestVillagersShareNoBed(t *testing.T) {
+	inVillages(t, func(t *testing.T, b *lab, sky *testSky, _ *bobberFeels) {
+		sky.day = restFrom
+		b.env.Clock = func(*tick.Level) int64 { return 5000 + int64(b.clock) }
+		b.villageBed(6, 64, 4)
+		b.villageBed(-6, 64, 4)
+		_, _, x := b.villager(2.5, 2.5)
+		_, _, y := b.villager(3.5, 2.5)
+		x.claims[claimHome] = Spot{b.level.Dim.Key, geom.BlockPos{X: 6, Y: 64, Z: 4}}
+		y.claims[claimHome] = x.claims[claimHome]
+		b.until("both are asleep", 3000, func() bool { return x.asleep && y.asleep })
+	})
+}
+
+// villageBlocks counts how often somebody asks for a block.
+type villageBlocks struct {
+	world.Blocks
+	asked int
+}
+
+func (c *villageBlocks) Get(p geom.BlockPos) (registry.State, bool) {
+	c.asked++
+	return c.Blocks.Get(p)
+}
+
+// TestGolemsIgnoreGossipAboutTheAbsent has a golem in a hall of villagers who have traded with players that are far away.
+func TestGolemsIgnoreGossipAboutTheAbsent(t *testing.T) {
+	asked := func(rumors bool) int {
+		b := newPackLab(t, "26.4.1", &testSky{day: 2500})
+		p, _ := b.join("Anna", 40.5, 64, 0.5)
+		_, m := b.put("iron_golem", 0.5, 64, 0.5)
+		m.kind.goals = nil
+		for i := range 40 {
+			_, m, x := b.villager(float64(i%8)-3.5, float64(i/8)+2.5)
+			if m.Still = true; rumors {
+				x.notes(p.UUID, hasTraded, 2)
+			}
+		}
+		b.pass(5)
+		c := &villageBlocks{Blocks: b.level.Blocks}
+		b.level.Blocks = c
+		b.pass(20)
+		return c.asked
+	}
+	if with, without := asked(true), asked(false); with > without {
+		t.Errorf("%d blocks looked at with rumors, %d without", with, without)
+	}
+}
+
+// TestJoblessVillagersAskNobody has no block to work at around a villager, who then does not have to know what others have claimed.
+func TestJoblessVillagersAskNobody(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{day: 2500})
+	e, m, x := b.villager(0.5, 0.5)
+	_, _, y := b.villager(2.5, 0.5)
+	y.claims[claimWork] = Spot{b.level.Dim.Key, geom.BlockPos{X: 20, Y: 64}}
+	th := &thought{w: &worker{s: b.Entities, room: b.rooms[0]}, e: e, m: m, b: &e.Body}
+	if n := testing.AllocsPerRun(10, func() { th.workplace(x) }); n > 0 {
+		t.Errorf("%v allocations in a look for work", n)
+	}
 }
