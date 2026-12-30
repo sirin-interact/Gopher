@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -189,7 +190,19 @@ func testEditor(t *testing.T, version string) {
 	e.alice.seesBlock(geom.BlockPos{X: corner.X, Y: corner.Y + 3, Z: corner.Z}, "minecraft:glass")
 	edit("/undo", "Undid 1")
 	e.alice.selects(at(3, 0, 8), at(11, 8, 16))
+	for deadline := time.Now().Add(startLimit); ; time.Sleep(100 * time.Millisecond) {
+		names, _ := os.ReadFile(filepath.Join(dir, helperDir, "names.txt"))
+		if bytes.Contains(names, []byte("minecraft:music_disc_wait")) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("nobody learns the names behind old numbers")
+		}
+	}
 	edit("/generate oak_log[axis=x] x^2+y^2+z^2<1", "blocks have been created")
+	if out := e.output(); strings.Contains(out, "reads something of an older version") {
+		t.Error("everybody waited for the names behind old numbers")
+	}
 	e.alice.seesState(at(7, 4, 12), "oak_log[axis=x]")
 	e.alice.seesBlock(at(3, 0, 8), "minecraft:air")
 	edit("/set air", "blocks")
