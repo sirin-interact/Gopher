@@ -1,6 +1,7 @@
 package config
 
 import (
+	"os"
 	"reflect"
 	"slices"
 	"strings"
@@ -16,7 +17,7 @@ settings:
   packet-limiter: {kick-message: '&cSent too many packets', limits: {all: {interval: 3.0, max-packet-rate: 900.0}}}
 messages:
   no-permission: '&cNo &lway <you>'
-  kick: {flying-player: Flying is not enabled on this server, connection-throttle: '&eslow'}
+  kick: {authentication-servers-down: '', flying-player: Flying is not enabled on this server, connection-throttle: '&eslow'}
 world-settings:
   default:
     anti-xray: {enabled: true, engine-mode: 2, max-block-height: 80, hidden-blocks: [gold_ore, chest]}
@@ -40,7 +41,7 @@ func TestSettingsFromBefore119(t *testing.T) {
 		c.PacketLimit.Rate != 900 || c.PacketLimit.Interval != 3*time.Second || c.NoPermission != `<red>No <bold>way \<you>` {
 		t.Errorf("the server has %+v", c.Global)
 	}
-	if !reflect.DeepEqual(c.PacketLimit.Message, usual.PacketLimit.Message) || !reflect.DeepEqual(c.Kick.FlyingPlayer, usual.Kick.FlyingPlayer) ||
+	if !reflect.DeepEqual(c.PacketLimit.Message, usual.PacketLimit.Message) || !reflect.DeepEqual(c.Kick.AuthenticationDown, usual.Kick.AuthenticationDown) || !reflect.DeepEqual(c.Kick.FlyingPlayer, usual.Kick.FlyingPlayer) ||
 		reflect.DeepEqual(c.Kick.ConnectionThrottle, usual.Kick.ConnectionThrottle) {
 		t.Errorf("the messages are %+v", c.Kick)
 	}
@@ -74,5 +75,41 @@ func TestSettingsOfForks(t *testing.T) {
 	}
 	if _, log := (files{"server.properties": "white-list=false\n"}).load(t); len(log.warn) != 0 {
 		t.Errorf("without any such file: %q", log.warn)
+	}
+}
+
+// TestEveryNameFromBefore119 gives all settings of paper.yml that have a new name another value.
+func TestEveryNameFromBefore119(t *testing.T) {
+	usual, _ := files{}.load(t)
+	list, err := os.ReadFile("testdata/keys.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	values := map[string]string{"duplicate-uuid-resolver": "delete", "treasure-maps-find-already-discovered.loot-tables": "true"}
+	for line := range strings.Lines(string(list)) {
+		if words := strings.SplitN(strings.TrimSpace(line), " ", 4); words[0] == "honoured" {
+			if old := map[string]map[string]string{"global": oldGlobal, "world": oldWorlds}[words[1]][words[2]]; old != "" && values[old] == "" {
+				values[old] = words[3]
+			}
+		}
+	}
+	for prefix, names := range map[string]map[string]string{"": oldGlobal, "world-settings.default.": oldWorlds} {
+		for now, old := range names {
+			value := values[old]
+			if value == "" {
+				t.Errorf("no value for %s", now)
+				continue
+			}
+			if strings.HasPrefix(old, "settings.velocity-support.") {
+				continue
+			}
+			c, log := files{"paper.yml": nested(prefix+old, value)}.load(t)
+			if got, want := seen(t, c), seen(t, usual); reflect.DeepEqual(got, want) {
+				t.Errorf("%s: %s changes nothing", old, value)
+			}
+			if len(log.warn) > 2 { // about the file and the whitelist
+				t.Errorf("%s: %s warns: %q", old, value, log.warn)
+			}
+		}
 	}
 }
