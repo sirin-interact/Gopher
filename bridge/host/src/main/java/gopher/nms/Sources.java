@@ -82,7 +82,6 @@ public final class Sources {
                 });
     }
 
-    /** What the game makes of a source has the same voice. */
     /** Fills the sender that libraries for commands make when somebody lets another one run a command. */
     public static void proxy(Object sender, Object source, CommandSender caller, CommandSender callee) {
         ((ProxiedSender) sender).describe(source, caller, callee);
@@ -92,6 +91,7 @@ public final class Sources {
         return ((ProxiedSender) sender).source();
     }
 
+    /** What the game makes of a source has the same voice. */
     public static CommandSender sender(Object source) {
         return get(source, "source") instanceof Supplier<?> voice ? (CommandSender) voice.get() : Bukkit.getConsoleSender();
     }
