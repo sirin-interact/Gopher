@@ -170,13 +170,16 @@ func (s *scene) turn(p *person) {
 	if st == nil {
 		return
 	}
-	before, heard := *st, len(p.got)
+	before, heard, blown := *st, len(p.got), entities.Blown{}
+	if p.Blown != nil {
+		blown = *p.Blown
+	}
 	if s.Idles(p.Player, s.now) {
 		idle := *st
 		*st = before
 		if s.Turn(p.Player, s.now); len(p.got) != heard {
 			s.t.Errorf("%s was idle in tick %d and gets %T", p.Name, s.now, p.got[heard])
-		} else if !reflect.DeepEqual(idle, *st) {
+		} else if !reflect.DeepEqual(idle, *st) || blown != (entities.Blown{}) && (p.Blown == nil || *p.Blown != blown) {
 			s.t.Errorf("%s was idle in tick %d, but a turn does more", p.Name, s.now)
 		}
 		s.idle++

@@ -258,7 +258,7 @@ func (s *Entities) Walk(p *Player, to geom.Vec3, ground bool) bool {
 func (s *Entities) Stroll(p *Player, to geom.Vec3, rot geom.Rot) (ok, crosses bool) {
 	e, l, from := p.Entity, &p.Living, &p.Body
 	if !alive(e) || l.Dead() || p.sleeps || e.Vehicle != 0 || !from.OnGround || to.Y != from.Pos.Y || to != bounded(to) || l.Fallen != 0 ||
-		l.fluids != (entity.Immersion{}) || p.cushion != nil || p.Flag(s.known.flags, flagGliding) {
+		l.fluids != (entity.Immersion{}) || p.cushion != nil || s.fades(p) || p.Flag(s.known.flags, flagGliding) {
 		return false, false
 	}
 	d := geom.Vec3{X: to.X - from.Pos.X, Z: to.Z - from.Pos.Z}

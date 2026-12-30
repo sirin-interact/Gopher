@@ -601,6 +601,32 @@ func TestRewards(t *testing.T) {
 	}
 }
 
+// Every form in which the loot of a reward can be written since 26.3.
+func TestLootOfRewards(t *testing.T) {
+	gives := func(item string) string {
+		return `{"pools":[{"rolls":1,"entries":[{"type":"item","name":"` + item + `"}]}]}`
+	}
+	forms := map[string]string{
+		`"a:egg"`: "egg", `["a:egg","a:coal"]`: "egg coal", gives("torch"): "torch", `[` + gives("torch") + `,"a:egg",` + gives("stick") + `]`: "torch egg stick", `"#a:both"`: "coal egg",
+	}
+	for form, want := range forms {
+		var got []string
+		s := newScene(t, map[string]string{
+			"data/a/advancement/a.json": goal(`,"rewards":{"loot":`+form+`}`, "x"), "data/a/loot_table/egg.json": gives("egg"), "data/a/loot_table/coal.json": gives("coal"),
+			"data/a/tags/loot_table/both.json": `{"values":["a:coal","#a:one"]}`, "data/a/tags/loot_table/one.json": `{"values":["a:egg"]}`,
+		}, func(env *Env) {
+			env.Give = func(_ *entities.Player, x item.Stack) {
+				got = append(got, strings.TrimPrefix(string(env.Items.Data.Items[x.Item].Key), "minecraft:"))
+			}
+		})
+		p := s.join("Alice", nil)
+		s.Grant(p.Entity, "a:a", "", true)
+		if s.turns(1, p); strings.Join(got, " ") != want || len(s.warned) > 0 {
+			t.Errorf("%s gives %q, want %q, %v", form, got, want, s.warned)
+		}
+	}
+}
+
 // What is left of a finished advancement can be granted, but it does not pop up again.
 func TestToastOnlyOnce(t *testing.T) {
 	s := newScene(t, map[string]string{"data/a/advancement/a.json": goal(drawn, "x y")}, nil)
@@ -877,7 +903,7 @@ func TestRelated(t *testing.T) {
 		want          string
 	}{
 		{"a:b", false, false, "b"}, {"a:b", true, false, "a b"}, {"a:b", false, true, "b c d e"}, {"a:b", true, true, "a b c d e"},
-		{"a:e", true, true, "a b d e"}, {"a:a", true, true, "a b c d e f"}, {"a:z", true, true, "z"}, {"a:none", true, true, ""},
+		{"a:e", true, true, "d b a e"}, {"a:e", true, false, "d b a e"}, {"a:a", true, true, "a b c d e f"}, {"a:z", true, true, "z"}, {"a:none", true, true, ""},
 	} {
 		var got []string
 		for _, name := range s.Related(c.name, c.before, c.after) {

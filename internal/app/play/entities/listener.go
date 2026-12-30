@@ -129,6 +129,17 @@ type Hit struct {
 	Source
 	Amount  float32
 	Refused bool // it does nothing unless a listener takes this back
+
+	// Done is told when a hit on a living being is over, also when a shield held off all of it. It hears nothing of hits that
+	// somebody refused, or of those on stands and things. Nil when nobody asks.
+	Done func(Harm)
+}
+
+// Harm is what a hit was before armor, enchantments and effects count.
+type Harm struct {
+	Dealt   float32 // as strong as it came
+	Taken   float32 // what a shield and a helmet have left, or more for those who suffer from the cold
+	Blocked bool    // by a shield, also when it came without damage
 }
 
 // Death is what a being leaves behind.

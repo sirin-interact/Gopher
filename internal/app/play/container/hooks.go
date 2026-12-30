@@ -18,8 +18,8 @@ type Hooks struct {
 	Cooked func(recipes []key.Key)
 	// Enchanted is told the levels that the player paid, not those that the offer asked for.
 	Enchanted func(made item.Stack, levels int32)
-	// Brewed is told about a bottle that the player took out of a brewing stand.
-	Brewed func(potion key.Key)
+	// Brewed is told about a potion that the player took out of a brewing stand.
+	Brewed func(bottle item.Stack)
 }
 
 // SetHooks replaces who is told what the player makes.

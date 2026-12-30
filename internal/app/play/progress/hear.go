@@ -25,6 +25,7 @@ const (
 type heard struct {
 	now, swept uint64
 	hits       map[entity.ID]hit // by victim
+	freed      entity.ID         // from the lead of a player, who has not used its item for that
 }
 
 type hit struct {
@@ -68,21 +69,27 @@ func (b beings) Hurting(e *entity.Entity, h *entities.Hit) bool {
 	if l == nil || l.Dead() || e.Removed != entity.Alive || isStand(e) {
 		return true
 	}
-	// Protection counts later, so nobody knows the amounts yet.
-	s, about := b.s, Happening{Source: &src, Dealt: h.Amount, Unsure: true}
-	if by := s.of(src.By); by != nil {
-		if src.By != e {
-			if s.heard.hits == nil {
-				s.heard.hits = map[entity.ID]hit{}
-			}
-			s.heard.hits[e.ID] = hit{src.By.ID, s.heard.now}
+	s := b.s
+	by, st := s.of(src.By), s.of(e)
+	if by != nil && src.By != e {
+		if s.heard.hits == nil {
+			s.heard.hits = map[entity.ID]hit{}
 		}
-		about.Entity = e
-		s.Happened(by.p, "minecraft:player_hurt_entity", about)
+		s.heard.hits[e.ID] = hit{src.By.ID, s.heard.now}
 	}
-	if st := s.of(e); st != nil {
-		about.Entity = src.By
-		s.Happened(st.p, "minecraft:entity_hurt_player", about)
+	if by == nil && st == nil {
+		return true
+	}
+	h.Done = func(x entities.Harm) {
+		about := Happening{Source: &src, Dealt: x.Dealt, Taken: x.Taken, Blocked: x.Blocked}
+		if by != nil {
+			about.Entity = e
+			s.Happened(by.p, "minecraft:player_hurt_entity", about)
+		}
+		if st != nil {
+			about.Entity = src.By
+			s.Happened(st.p, "minecraft:entity_hurt_player", about)
+		}
 	}
 	return true
 }
@@ -229,6 +236,15 @@ func (b beings) Reviving(e *entity.Entity, hand uint8) bool {
 	return true
 }
 
+// Afflicting keeps who has given somebody an effect until the next look at it.
+func (b beings) Afflicting(e *entity.Entity, was, now entities.Effect, x entities.Affliction, replace bool) (replaces, ok bool) {
+	replaces, ok = b.Listener.Afflicting(e, was, now, x, replace)
+	if st := b.s.of(e); st != nil && ok && x.By != nil && (was.Ticks == 0 || replaces) {
+		st.watch.givers = append(st.watch.givers, x.By)
+	}
+	return replaces, ok
+}
+
 const (
 	assembled   = "BUILD_" // how the reasons of golems begin
 	golemPride  = 5        // blocks from which players count as its makers
@@ -245,13 +261,25 @@ func (b beings) Spawning(e *entity.Entity, l *tick.Level, why entities.Reason) b
 	return true
 }
 
+func (b beings) Untying(e *entity.Entity, p *entities.Player, why entities.Untying, off bool, drops *bool) bool {
+	ok := b.Listener.Untying(e, p, why, off, drops)
+	if ok && why == entities.ByHand {
+		b.s.heard.freed = e.ID
+	}
+	return ok
+}
+
 // Touched is told when a player has done something with an entity, and with what.
 func (s *Service) Touched(p *entities.Player, e *entity.Entity, with item.Stack) {
+	if s.heard.freed == e.ID {
+		with = item.Stack{}
+	}
+	s.heard.freed = 0
 	s.Happened(p, "minecraft:player_interacted_with_entity", Happening{Item: with, Entity: e})
 }
 
 // Feat notices what blocks tell about themselves.
-func (s *Service) Feat(at blocks.Place, what blocks.Feat, by *entity.Entity, name key.Key, n int) {
+func (s *Service) Feat(at blocks.Place, what blocks.Feat, by *entity.Entity, name key.Key, n int, of []item.Stack) {
 	number, around := float64(n), block.Placed(geom.AABB{Max: geom.Vec3{X: 1, Y: 1, Z: 1}}, at.Pos)
 	switch what {
 	case blocks.TargetHit:
@@ -265,7 +293,7 @@ func (s *Service) Feat(at blocks.Place, what blocks.Feat, by *entity.Entity, nam
 			s.Happened(st.p, "minecraft:player_generates_container_loot", Happening{Name: name})
 		}
 	case blocks.CrafterThrew:
-		s.near(at.Level, entity.Grow(around, crafterView, crafterView, crafterView), "minecraft:crafter_recipe_crafted", Happening{Name: name})
+		s.near(at.Level, entity.Grow(around, crafterView, crafterView, crafterView), "minecraft:crafter_recipe_crafted", Happening{Name: name, Items: of})
 	case blocks.BeaconLit:
 		around.Min.Y -= 4 // the pyramid
 		s.near(at.Level, entity.Grow(around, 10, 5, 10), "minecraft:construct_beacon", Happening{Number: &number})

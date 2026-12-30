@@ -5,6 +5,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 )
 
@@ -170,7 +171,7 @@ func TestCampfiresCook(t *testing.T) {
 func TestBeacons(t *testing.T) {
 	whereKnown(t, "minecraft:beacon", func(t *testing.T, s *scene) {
 		at, lit := p3(0, 5, 0), 0
-		s.b.env.Feat = func(at Place, what Feat, _ *entity.Entity, _ key.Key, n int) {
+		s.b.env.Feat = func(at Place, what Feat, _ *entity.Entity, _ key.Key, n int, _ []item.Stack) {
 			if what == BeaconLit && at.Pos == p3(0, 5, 0) {
 				lit = n
 			}

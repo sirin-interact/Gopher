@@ -61,7 +61,7 @@ type Env struct {
 	// Frozen are the classes of blocks that keep their state, whatever is next to them.
 	Frozen []string
 	// Feat hears of what players can be proud of. by is who or what is at work, nil for a machine. It may be nil.
-	Feat func(at Place, what Feat, by *entity.Entity, name key.Key, n int)
+	Feat func(at Place, what Feat, by *entity.Entity, name key.Key, n int, of []item.Stack)
 	// Signs does what a click on a line of a sign asks for. It may be nil.
 	Signs func(p Player, at Place, front bool, click *nbt.Compound)
 	// Loud lets all players of the server hear a level event. It is false when only those near shall hear it. It may be nil.
@@ -174,8 +174,8 @@ type Beings interface {
 	// CargoIn returns a vehicle inside of a box that carries something, and what that is, or nil. Cargo asks one vehicle.
 	CargoIn(l *tick.Level, in geom.AABB) (*entity.Entity, Inventory)
 	Cargo(*entity.Entity) Inventory
-	// Blasted shows an explosion to the players near. pushed holds what it did to the speed of everybody.
-	Blasted(l *tick.Level, m *out.Explosion, pushed map[entity.ID]geom.Vec3)
+	// Blasted shows an explosion to the players near. by is what exploded, nil for a block, and pushed what that did to the speed of everybody.
+	Blasted(l *tick.Level, m *out.Explosion, by *entity.Entity, pushed map[entity.ID]geom.Vec3)
 }
 
 // Being is what blocks have to know about an entity besides its body.

@@ -44,7 +44,6 @@ type diligent struct {
 	*scene
 	p     *person
 	works bool // every effect
-	found bool // every structure
 	known map[entity.ID]animal
 	kinds map[string]bool // of entities
 }
@@ -54,7 +53,6 @@ func playEverything(t *testing.T, d *registry.Data) *diligent {
 	x.scene = sceneOf(t, d, func(e *Env) {
 		e.Effect = func(*entities.Player, registry.ID) (Effect, bool) { return Effect{Ticks: 100}, x.works }
 		e.About = func(e *entity.Entity) loot.Entity { a := x.known[e.ID]; a.simple = simple{e}; return a }
-		e.Within = func(*tick.Level, geom.BlockPos, []registry.ID) bool { return x.found }
 	})
 	x.rules["minecraft:fall_damage"] = 0
 	x.level.Blocks = land{x.blocks, x.level.Dim.NewColumn(geom.ChunkPos{})}
@@ -105,7 +103,7 @@ func (x *diligent) clicks(before, after, with string) {
 func (x *diligent) attack(e *entity.Entity, damage, through string) {
 	src := x.source(damage, x.p.Entity)
 	src.Direct = x.spawn(through, 51, 64, 0)
-	x.Beings(nil).Hurting(e, &entities.Hit{Source: src, Amount: 1})
+	x.hits(nil, e, &entities.Hit{Source: src, Amount: 1})
 	x.Beings(nil).Dying(e, &entities.Death{Source: src})
 	x.turn()
 }
@@ -214,7 +212,7 @@ func (x *diligent) byItself() {
 	}
 	hooks.Crafted("minecraft:decorated_pot", slices.Repeat([]item.Stack{x.stack("angler_pottery_sherd", 1)}, 4))
 	hooks.Enchanted(x.stack("iron_sword", 1), 1)
-	hooks.Brewed("minecraft:water")
+	hooks.Brewed(x.bottle("water"))
 	x.turn()
 }
 
@@ -338,20 +336,19 @@ func (x *diligent) byHearsay() {
 	smash.Direct, shot.Direct = p.Entity, arrow
 	p.Gear[entities.MainHand] = x.stack("mace", 1)
 	x.happens("player_hurt_entity", Happening{Entity: phantom, Source: &smash, Dealt: 100, Taken: 100})
-	x.happens("entity_hurt_player", Happening{Entity: phantom, Source: &shot, Dealt: 3, Blocked: 3})
+	x.happens("entity_hurt_player", Happening{Entity: phantom, Source: &shot, Dealt: 3, Blocked: true})
 	strider := x.spawn("strider", 0, 64, 0)
 	x.mount(p.Entity, strider)
 	x.happens("item_durability_changed", Happening{Item: x.stack("warped_fungus_on_a_stick", 1), Number: number(-1), Durability: number(99)})
 	x.happens("ride_entity_in_lava", Happening{Entity: strider, Start: &geom.Vec3{X: 51}})
-	x.found = true
-	x.turns(placeEvery, p)
 }
 
 // Somebody does whatever there is, and has all advancements of every version in the end. Those that are drawn are counted after each part.
 func TestPackEverything(t *testing.T) {
 	want := map[string][3]int{"1.21.11": {40, 64, 76}, "26.1.2": {40, 64, 76}, "26.2": {40, 65, 77}, "26.3": {40, 65, 77}, "26.4.1": {40, 66, 78}}
-	never := []string{ // nobody knows what players look at
-		"adventure/spyglass_at_parrot", "adventure/spyglass_at_ghast", "adventure/spyglass_at_dragon", "recipes/root",
+	never := []string{ // nobody knows what players look at, and this land has no structures
+		"adventure/minecraft_trials_edition", "adventure/spyglass_at_parrot", "adventure/spyglass_at_ghast", "adventure/spyglass_at_dragon",
+		"end/find_end_city", "nether/find_bastion", "nether/find_fortress", "recipes/root", "story/follow_ender_eye",
 	}
 	itemtest.EachPack(t, loadPack, func(t *testing.T, d *registry.Data) {
 		x := playEverything(t, d)

@@ -9,6 +9,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 )
 
@@ -424,7 +425,7 @@ func TestPistonsWaitForTheirChunk(t *testing.T) {
 func TestTargetsTellHowWellTheyWereHit(t *testing.T) {
 	var told []string
 	s := newScene(t, func(e *Env) {
-		e.Feat = func(_ Place, what Feat, by *entity.Entity, _ key.Key, n int) {
+		e.Feat = func(_ Place, what Feat, by *entity.Entity, _ key.Key, n int, _ []item.Stack) {
 			told = append(told, fmt.Sprint(what == TargetHit, by.ID, n))
 		}
 	}).floor()

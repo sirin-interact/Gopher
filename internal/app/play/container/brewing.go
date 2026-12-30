@@ -6,7 +6,6 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/inventory"
 	"github.com/sirin-interact/gopher/internal/domain/item"
-	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/recipe"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
@@ -179,14 +178,22 @@ func (b *Brewing) Write(c *nbt.Compound) {
 	c.Put("total_brew_time", b.needed).Put("Fuel", b.fuel).Put("total_fuel", b.full).Put("speed_multiplier", b.speed)
 }
 
+// anyPotion is the first protocol in which potions without a name count as brewed, too.
+const anyPotion = 777
+
+func (s *Screen) brewed(x item.Stack) bool {
+	_, contents := s.book.Items.Get(x, s.book.Items.Types.PotionContents)
+	return contents && s.book.Items.Data.Version.Protocol >= anyPotion || s.book.Potion(x) != ""
+}
+
 // BrewingStand returns the window of a brewing stand.
 func (s *Screen) BrewingStand(st Station, b *Brewing) *Window {
 	w := newWindow(s, "brewing_stand", st)
 	slots := b.slots()
 	for i := range bottles {
 		slots[i].Taken = func(x item.Stack) {
-			if name := s.book.Potion(x); name != "" && s.hooks.Brewed != nil {
-				s.hooks.Brewed(key.Key(name))
+			if s.hooks.Brewed != nil && s.brewed(x) {
+				s.hooks.Brewed(x)
 			}
 		}
 	}

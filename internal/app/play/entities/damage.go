@@ -308,17 +308,30 @@ const (
 	hard
 )
 
+func (h *Hit) over(x Harm) {
+	if h.Done != nil {
+		h.Done(x)
+	}
+}
+
+// pushesAnyway reports whether something throws players back also without damage, as snowballs do since 26.4.1.
+func (s *Entities) pushesAnyway(src *Source) bool {
+	x, ok := entityLogic[*Projectile](src.Direct)
+	return ok && s.Types.Info(src.Direct.Type).Class == "Snowball" && s.data.Tagged(itemTypes, "minecraft:knocks_back_players_even_with_zero_damage", x.Item.Item)
+}
+
 func (s *Entities) hurtLiving(e *entity.Entity, l *Living, src Source, amount float32) bool {
 	h := s.hurtOf(src.Type)
 	if l.Dead() || s.spared(e, l, &src, h) || h.fire && l.Effect(s.known.fireproof) > 0 {
 		return false
 	}
 	if _, ok := e.Logic.(*Player); ok {
-		if amount = s.byDifficulty(s.Level(e), &src, h, amount); amount == 0 {
+		if amount = s.byDifficulty(s.Level(e), &src, h, amount); amount == 0 && !s.pushesAnyway(&src) {
 			return false
 		}
 	}
 	amount = max(amount, 0)
+	harm := Harm{Dealt: countable(amount)}
 	if h.freezing && s.data.Tagged(entityTypes, "minecraft:freeze_hurts_extra_types", e.Type) {
 		amount *= freezeExtra
 	}
@@ -335,22 +348,27 @@ func (s *Entities) hurtLiving(e *entity.Entity, l *Living, src Source, amount fl
 		}
 		hit.Amount -= l.lastHurt
 	}
+	earlier := amount - hit.Amount
 	if !s.permits(e, &hit) || !alive(e) || l.Dead() {
 		return false
 	}
+	hit.Amount = countable(hit.Amount)
 	l.lastHurt = amount
 	before := l.pause
 	if fresh {
 		l.pause = l.MostPause()
 	}
-	if blocked := s.shielded(e, &src, h, hit.Amount); blocked >= hit.Amount && blocked > 0 {
+	harm.Taken = earlier + hit.Amount
+	if blocked, ok := s.shielded(e, &src, h, hit.Amount); ok && blocked >= hit.Amount {
 		if l.lastHurt = 0; alive(e) && s.roomOf(e).set.QuickShields {
 			l.pause = before
 		}
+		hit.over(Harm{Dealt: harm.Dealt, Blocked: true})
 		return false
-	} else if blocked > 0 {
+	} else if ok {
 		hit.Amount -= blocked
 		l.lastHurt -= blocked
+		harm.Taken, harm.Blocked = harm.Taken-blocked, true
 	}
 	if p, ok := e.Logic.(*Player); ok {
 		s.WakeUp(p)
@@ -362,7 +380,8 @@ func (s *Entities) hurtLiving(e *entity.Entity, l *Living, src Source, amount fl
 	if m, ok := e.Logic.(*Mob); ok {
 		m.mind.idle = 0
 	}
-	s.takeHealth(e, l, &src, h, countable(hit.Amount))
+	s.takeHealth(e, l, &src, h, hit.Amount)
+	hit.over(harm)
 	s.smarts(e, l)
 	s.noise(e, noise.Hurt)
 	if fresh {

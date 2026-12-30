@@ -41,6 +41,9 @@ func (x *plugin) Breeding(_, _, _, _ *entity.Entity, _ item.Stack, _ *int32) boo
 func (x *plugin) Consuming(*entities.Player, *item.Stack, bool, **item.Stack) bool {
 	return x.answer()
 }
+func (x *plugin) Afflicting(_ *entity.Entity, _, _ entities.Effect, _ entities.Affliction, replace bool) (bool, bool) {
+	return replace, x.answer()
+}
 func (x *plugin) Resting(_ *entities.Player, _ geom.BlockPos, how entities.BedResult) entities.BedResult {
 	if !x.answer() {
 		return entities.NoReason
@@ -60,13 +63,22 @@ func (s *scene) stand() *entity.Entity {
 	return e
 }
 
+// hits lets a plugin decide about a hit that nothing holds off, and tells how it went.
+func (s *scene) hits(next entities.Listener, e *entity.Entity, h *entities.Hit) bool {
+	ok := s.Beings(next).Hurting(e, h)
+	if ok && h.Done != nil {
+		h.Done(entities.Harm{Dealt: h.Amount, Taken: h.Amount})
+	}
+	return ok
+}
+
 func TestHurting(t *testing.T) {
 	s := noticing(t, map[string][2]string{
 		"cow":   {"player_hurt_entity", `{"entity":{"type":"minecraft:entity_properties","entity":"this","predicate":{"type":"cow"}}}`},
 		"melee": {"player_hurt_entity", `{"damage":{"type":{"direct_entity":{"type":"player"},"source_entity":{"type":"player"}}}}`},
 		"shot":  {"player_hurt_entity", `{"damage":{"type":{"direct_entity":{"type":"item"}}}}`},
 		"hurt":  {"entity_hurt_player", ""}, "burnt": {"entity_hurt_player", `{"damage":{"type":{"tags":[{"id":"is_fire","expected":true}]}}}`},
-		"by_cow": {"entity_hurt_player", `{"damage":{"source_entity":{"type":"cow"}}}`}, "hard": {"entity_hurt_player", `{"damage":{"dealt":{"min":1}}}`},
+		"by_cow": {"entity_hurt_player", `{"damage":{"source_entity":{"type":"cow"}}}`}, "hard": {"entity_hurt_player", `{"damage":{"dealt":{"min":4}}}`},
 	}, nil)
 	a, b, cow := s.enter("Alice"), s.enter("Bob"), s.spawn("cow", 1, 64, 1)
 	thing := s.beings.DropItem(s.level, geom.Vec3{Y: 70}, geom.Vec3{}, s.stack("egg", 1), 0)
@@ -89,7 +101,7 @@ func TestHurting(t *testing.T) {
 	} {
 		for _, next := range []*plugin{{}, {refuses: true}} {
 			h := &entities.Hit{Source: x.src, Amount: 3}
-			if got := s.Beings(next).Hurting(x.victim, h); got == next.refuses {
+			if got := s.hits(next, x.victim, h); got == next.refuses {
 				t.Errorf("%s: %v", x.about, got)
 			}
 			if next.refuses {
@@ -100,11 +112,9 @@ func TestHurting(t *testing.T) {
 		}
 	}
 	// A listener may do anything before it allows a hit.
-	hits := s.Beings(&plugin{do: func() { s.beings.SetHealth(b.Entity, 0) }})
-	hits.Hurting(b.Entity, &entities.Hit{Source: s.source("player_attack", a.Entity), Amount: 1})
+	s.hits(&plugin{do: func() { s.beings.SetHealth(b.Entity, 0) }}, b.Entity, &entities.Hit{Source: s.source("player_attack", a.Entity), Amount: 1})
 	s.expect(a, "the victim died in the middle")
-	hits = s.Beings(&plugin{do: func() { s.Service.Leave(a.Player) }})
-	if !hits.Hurting(cow, &entities.Hit{Source: s.source("player_attack", a.Entity), Amount: 1}) || len(s.heard.hits) != 2 {
+	if !s.hits(&plugin{do: func() { s.Service.Leave(a.Player) }}, cow, &entities.Hit{Source: s.source("player_attack", a.Entity), Amount: 1}) || len(s.heard.hits) != 2 {
 		t.Errorf("%d victims are remembered", len(s.heard.hits)) // the cow and Bob, of before
 	}
 }
@@ -437,7 +447,8 @@ func TestFeats(t *testing.T) {
 		"hit":   {"target_hit", ""}, "bullseye": {"target_hit", `{"signal_strength":15,"projectile":{"type":"minecraft:entity_properties","entity":"this","predicate":{"distance":{"horizontal":{"min":30}}}}}`},
 		"beacon": {"construct_beacon", `{"level":{"min":1}}`}, "full": {"construct_beacon", `{"level":4}`},
 		"glass": {"crafter_recipe_crafted", `{"recipe_id":"a:glass"}`}, "loot": {"player_generates_container_loot", `{"loot_table":"a:chest"}`},
-		"touched": {"player_interacted_with_entity", `{"item":{"items":"egg"}}`},
+		"eggs":    {"crafter_recipe_crafted", `{"recipe_id":"a:glass","ingredients":[{"items":"egg","count":{"min":2}}]}`},
+		"touched": {"player_interacted_with_entity", `{"item":{"items":"egg"}}`}, "bare": {"player_interacted_with_entity", `{"item":{"count":{"max":0}}}`},
 	}, nil)
 	a, far := s.enter("Alice"), s.enter("Bob")
 	s.move(far, s.level, 40, 64, 1)
@@ -454,16 +465,25 @@ func TestFeats(t *testing.T) {
 		{"a golem", func() { s.Beings(nil).Spawning(cow, s.level, "BUILD_IRONGOLEM") }, []string{"golem"}, nil},
 		{"a cow", func() { s.Beings(nil).Spawning(cow, s.level, entities.Naturally) }, nil, nil},
 		{"a refused golem", func() { s.Beings(&plugin{refuses: true}).Spawning(cow, s.level, "BUILD_IRONGOLEM") }, nil, nil},
-		{"a shot from afar", func() { s.Feat(at, blocks.TargetHit, arrow, "", 15) }, nil, []string{"bullseye", "hit"}},
-		{"a bad shot", func() { s.Feat(at, blocks.TargetHit, arrow, "", 3) }, nil, []string{"hit"}},
-		{"a target hit by nobody", func() { s.Feat(at, blocks.TargetHit, cow, "", 15) }, nil, nil},
-		{"a small beacon", func() { s.Feat(at, blocks.BeaconLit, nil, "", 1) }, []string{"beacon"}, nil},
-		{"a big beacon", func() { s.Feat(at, blocks.BeaconLit, nil, "", 4) }, []string{"beacon", "full"}, nil},
-		{"a craft", func() { s.Feat(at, blocks.CrafterThrew, nil, "a:glass", 0) }, []string{"glass"}, nil},
-		{"another craft", func() { s.Feat(at, blocks.CrafterThrew, nil, "a:stone", 0) }, nil, nil},
-		{"loot", func() { s.Feat(at, blocks.LootFound, far.Entity, "a:chest", 0) }, nil, []string{"loot"}},
-		{"loot for a hopper", func() { s.Feat(at, blocks.LootFound, nil, "a:chest", 0) }, nil, nil},
+		{"a shot from afar", func() { s.Feat(at, blocks.TargetHit, arrow, "", 15, nil) }, nil, []string{"bullseye", "hit"}},
+		{"a bad shot", func() { s.Feat(at, blocks.TargetHit, arrow, "", 3, nil) }, nil, []string{"hit"}},
+		{"a target hit by nobody", func() { s.Feat(at, blocks.TargetHit, cow, "", 15, nil) }, nil, nil},
+		{"a small beacon", func() { s.Feat(at, blocks.BeaconLit, nil, "", 1, nil) }, []string{"beacon"}, nil},
+		{"a big beacon", func() { s.Feat(at, blocks.BeaconLit, nil, "", 4, nil) }, []string{"beacon", "full"}, nil},
+		{"a craft", func() { s.Feat(at, blocks.CrafterThrew, nil, "a:glass", 0, nil) }, []string{"glass"}, nil},
+		{"a craft of one egg", func() { s.Feat(at, blocks.CrafterThrew, nil, "a:glass", 0, []item.Stack{s.stack("egg", 1)}) }, []string{"glass"}, nil},
+		{"a craft of an egg out of two", func() { s.Feat(at, blocks.CrafterThrew, nil, "a:glass", 0, []item.Stack{{}, s.stack("egg", 2)}) }, []string{"eggs", "glass"}, nil},
+		{"another craft", func() { s.Feat(at, blocks.CrafterThrew, nil, "a:stone", 0, nil) }, nil, nil},
+		{"loot", func() { s.Feat(at, blocks.LootFound, far.Entity, "a:chest", 0, nil) }, nil, []string{"loot"}},
+		{"loot for a hopper", func() { s.Feat(at, blocks.LootFound, nil, "a:chest", 0, nil) }, nil, nil},
 		{"a cow and an egg", func() { s.Touched(a.Player, cow, s.stack("egg", 1)) }, []string{"touched"}, nil},
+		{"a cow and an empty hand", func() { s.Touched(a.Player, cow, item.Stack{}) }, []string{"bare"}, nil},
+		{"a cow that is let go", func() {
+			drops := true
+			s.Beings(nil).Untying(cow, a.Player, entities.ByHand, false, &drops)
+			s.Touched(a.Player, cow, s.stack("egg", 1))
+		}, []string{"bare"}, nil},
+		{"the same cow again", func() { s.Touched(a.Player, cow, s.stack("egg", 1)) }, []string{"touched"}, nil},
 	} {
 		x.do()
 		s.expect(a, x.about, x.a...)

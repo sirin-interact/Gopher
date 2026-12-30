@@ -1,6 +1,7 @@
 package entities
 
 import (
+	"cmp"
 	"math"
 	"slices"
 
@@ -588,7 +589,7 @@ func (s *Entities) pierce(r *room, e *entity.Entity, x *Projectile, o *entity.En
 	}
 	s.aftermath(o, src, x.Weapon)
 	if s.in(r, o) && x.flight.taints != nil {
-		x.flight.taints(s, x, o, by)
+		x.flight.taints(s, x, o, cmp.Or(by, e))
 	}
 	if !s.in(r, e) {
 		return

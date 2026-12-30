@@ -112,7 +112,7 @@ func (s *Entities) Respawn(p *Player, to Place) (Place, bool) {
 		s.exit(p.Entity, entity.Killed)
 	}
 	s.StopUsing(p)
-	p.Food, p.pauses = fed, nil
+	p.Food, p.pauses, p.cushion, p.Blown = fed, nil, nil, nil
 	if !p.keepsLevels {
 		p.Score, p.XP = 0, Experience{Seed: p.XP.Seed, Level: max(p.legacy.Level, 0), Total: max(p.legacy.Total, 0)}
 		p.SetInt(s.known.score, 0)

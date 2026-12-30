@@ -461,8 +461,10 @@ func (c *crowd) Warn(*tick.Level, geom.BlockPos, *entity.Entity) (int32, bool) {
 func (c *crowd) Darken(_ *tick.Level, _ geom.BlockPos, level int32) {
 	c.darkened = append(c.darkened, level)
 }
-func (*crowd) PlayerNear(*tick.Level, geom.Vec3, float64) bool                { return true }
-func (c *crowd) Blasted(*tick.Level, *out.Explosion, map[entity.ID]geom.Vec3) { c.blasts++ }
+func (*crowd) PlayerNear(*tick.Level, geom.Vec3, float64) bool { return true }
+func (c *crowd) Blasted(*tick.Level, *out.Explosion, *entity.Entity, map[entity.ID]geom.Vec3) {
+	c.blasts++
+}
 
 // lying is a dropped item.
 type lying struct{ stack item.Stack }
