@@ -34,6 +34,7 @@ public final class Ranges {
         Object settings = create(named("org.spigotmc.SpigotWorldConfig"));
         YamlConfiguration file = RemovedMembers.spigotConfig(Bukkit.spigot());
         TRACKING.forEach((field, setting) -> set(settings, field, file.getInt(SETTINGS + setting.getKey(), setting.getValue())));
+        set(settings, "mobSpawnRange", (byte) file.getInt("world-settings.default.mob-spawn-range", 8));
         set(settings, "viewDistance", world.getViewDistance());
         set(settings, "simulationDistance", world.getSimulationDistance());
         return settings;

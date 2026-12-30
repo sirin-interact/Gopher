@@ -136,7 +136,7 @@ func TestEveryKeyIsTreatedByItsClass(t *testing.T) {
 			t.Errorf("%s %s=%s: is listed as %s, but changed the result: %v", file, key, value, class, changed)
 		}
 	}
-	if count["honoured"] != 409 || count["silent"] != 63 {
+	if count["honoured"] != 452 || count["silent"] != 61 {
 		t.Errorf("unexpected number of keys: %v", count)
 	}
 	for _, table := range []struct {
@@ -145,9 +145,9 @@ func TestEveryKeyIsTreatedByItsClass(t *testing.T) {
 		count        int
 	}{
 		{"server.properties", "", unsupported.properties, 3},
-		{"global", "", unsupported.global, 2},
-		{"world", "", unsupported.world, 39},
-		{"spigot", "world-settings.default.", unsupported.spigotWorld, 4},
+		{"global", "", unsupported.global, 1},
+		{"world", "", unsupported.world, 2},
+		{"spigot", "world-settings.default.", unsupported.spigotWorld, 1},
 	} {
 		n := 0
 		eachLeaf(table.prefix, table.root, func(key string, leaf *yaml.Node) {
@@ -214,7 +214,7 @@ func TestUnsupportedDefaultsAreSilent(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		folder[file] = strings.NewReplacer(whole, "", together, "").Replace(string(data))
+		folder[file] = strings.ReplaceAll(string(data), whole, "")
 	}
 	if _, log := folder.load(t); len(log.warn) > 0 {
 		t.Errorf("got %q", log.warn)
@@ -287,13 +287,13 @@ func TestWorldFiles(t *testing.T) {
 	folder := files{
 		"server.properties": "white-list=false\n",
 		worldPath:           "chunks: {view-distance: 6, simulation-distance: 5}\n",
-		former:              "chunks: {view-distance: 3}\nmisc: {sound-radius: {dragon-death: 9}}\n",
+		former:              "chunks: {view-distance: 3}\nenvironment: {fix-missing-tree-snow: true}\n",
 	}
 	c, log := folder.load(t)
 	if w := world(t, c, "world", place, former); w.ViewDistance != 3 || w.SimulationDistance != 5 {
 		t.Errorf("former place: got %+v", w)
 	}
-	if len(log.warn) != 1 || !strings.HasSuffix(log.warn[0], "misc.sound-radius.dragon-death in "+former) {
+	if len(log.warn) != 1 || !strings.HasSuffix(log.warn[0], "environment.fix-missing-tree-snow in "+former) {
 		t.Errorf("got %q", log.warn)
 	}
 	folder[place] = "chunks: {view-distance: 4}\n"
@@ -609,14 +609,14 @@ func TestReplyToUnknownCommands(t *testing.T) {
 	}
 }
 
-func TestManyChangesAreNamedOnce(t *testing.T) {
+func TestChangesOfAllFilesAreNamedOnce(t *testing.T) {
 	_, log := files{
 		"server.properties": "white-list=false\n",
-		worldPath:           "entities: {spawning: {wandering-trader: {spawn-chance-max: 1, spawn-chance-min: 1, spawn-day-length: 1}}}\n",
-		"spigot.yml":        "world-settings:\n  default:\n    below-zero-generation-in-existing-chunks: false\n  world_nether:\n    hopper-can-load-chunks: true\n",
+		worldPath:           "unsupported-settings: {fix-invulnerable-end-crystal-exploit: false}\n",
+		"spigot.yml":        "world-settings:\n  default:\n    below-zero-generation-in-existing-chunks: false\n  world_nether:\n    below-zero-generation-in-existing-chunks: false\n",
 	}.load(t)
-	want := "These changed settings have no effect in Gopher: entities.spawning.wandering-trader.* in config/paper-world-defaults.yml; " +
-		"world-settings.default.below-zero-generation-in-existing-chunks, world-settings.world_nether.hopper-can-load-chunks in spigot.yml"
+	want := "These changed settings have no effect in Gopher: unsupported-settings.fix-invulnerable-end-crystal-exploit in config/paper-world-defaults.yml; " +
+		"world-settings.default.below-zero-generation-in-existing-chunks, world-settings.world_nether.below-zero-generation-in-existing-chunks in spigot.yml"
 	if len(log.warn) != 1 || log.warn[0] != want {
 		t.Errorf("got %q", log.warn)
 	}

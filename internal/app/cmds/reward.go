@@ -40,6 +40,7 @@ func (c *Commands) reward(tick uint64, function key.Key, first bool, run func())
 	}
 	defer func() {
 		c.running, r.rest = false, c.budget
+		c.closeTrace()
 		r.used += r.share() - before
 	}()
 	c.work(r.whole.effort / mostRewards)

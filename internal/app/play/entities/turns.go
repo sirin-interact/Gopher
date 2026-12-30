@@ -51,7 +51,7 @@ func (x turns) Run(*tick.Tick) {
 // It runs on the workers, so it touches nothing but the player.
 func (s *Entities) idles(sp *entity.Space, r *room, p *Player) bool {
 	e, l, k, now := p.Entity, &p.Living, &s.known, p.Age+1
-	if p.Mode == Spectator || l.Dead() || p.sleeps || p.mounted || e.Vehicle != 0 || p.using.what != idle || p.spin.left > 0 ||
+	if p.Mode == Spectator || l.Dead() || l.Jumping || l.jumpWait > 0 || p.coasting || p.velocityDue || p.sleeps || p.mounted || e.Vehicle != 0 || p.using.what != idle || p.spin.left > 0 ||
 		l.Fire > 0 || l.Air != l.MostAir() || e.Flag(k.flags, flagGliding|flagSwimming) || r.void(e.Body.Pos.Y) || s.chilly(e, l, false) {
 		return false
 	}
@@ -99,7 +99,7 @@ func (s *Entities) idles(sp *entity.Space, r *room, p *Player) bool {
 	p.pace, p.went = p.went, geom.Vec3{}
 	p.rests()
 	p.swung++
-	edit(e, func(b *entity.Body) { b.Vel = geom.Vec3{} })
+	p.coastAtRest(k)
 	food.timer = 0
 	return true
 }

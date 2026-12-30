@@ -44,7 +44,10 @@ func (c *Commands) begin(src *Source) (end func()) {
 		return func() {}
 	}
 	c.budget = c.unused(src)
-	return func() { c.running = false }
+	return func() {
+		c.running = false
+		c.closeTrace()
+	}
 }
 
 // unused is a budget that nothing has been taken from.
@@ -131,7 +134,23 @@ var (
 	errVoid = errors.New("nothing was returned")
 	// errFailed is a failure on purpose, which nobody has to be told about.
 	errFailed = errors.New("failed on purpose")
+	// errLater means that the rest of a command is in body.
+	errLater = errors.New("there is more to do")
 )
+
+// body is the part of a command that waits until the command has begun for all sources of the line.
+type body func() (int, error)
+
+// put is the end of a command that has a body.
+func (c *Commands) put(b body) (int, error) {
+	c.body = b
+	return 0, errLater
+}
+
+// told is a failure that the source knows already.
+type told struct{ error }
+
+func (t told) Unwrap() error { return t.error }
 
 // perform runs every step of a line for all sources before the next one, then the command for each of them.
 func (c *Commands) perform(stages []command.Context, src *Source) (total int, err error) {
@@ -143,22 +162,30 @@ func (c *Commands) perform(stages []command.Context, src *Source) (total int, er
 			return 0, errVoid
 		}
 		var next []*Source
+		most := max(c.forks, 1)
 		for _, s := range sources {
 			if !c.work(1) {
 				return 0, errVoid
 			}
 			stage.Source = s.now()
 			err := stage.Step(func(to command.Source) {
-				if len(next) <= c.forks {
+				if len(next) < most {
 					next = append(next, to.(*Source))
 				}
 			})
 			switch {
-			case len(next) > c.forks:
-				return 0, command.Fail("command.forkLimit", c.forks)
+			case len(next) == most:
+				err = command.Fail("command.forkLimit", c.forks)
+				if c.trace.failure(err); next[0].forked {
+					return 0, errVoid
+				}
+				c.traceAnswer(s, stage.Line, err)
+				return 0, err
 			case c.effort < 0 && isFailure(err): // what is cut does not know why it failed
 				return 0, errVoid
 			case err != nil && (!s.forked || !isFailure(err)):
+				c.trace.failure(err)
+				c.traceAnswer(s, stage.Line, err)
 				return 0, err
 			}
 		}
@@ -169,27 +196,54 @@ func (c *Commands) perform(stages []command.Context, src *Source) (total int, er
 		}
 	}
 	stage, void := stages[last], true
-	for _, s := range sources {
-		if !c.spend() {
-			break
-		}
-		stage.Source = s.now()
-		result, err := stage.Execute()
+	settle := func(s *Source, result int, err error) error {
 		switch {
 		case err == nil:
 			void = false
 			total += result
 			s.tell(true, result)
 		case errors.Is(err, errVoid), c.effort < 0 && isFailure(err):
-		case !isFailure(err):
-			return 0, err
-		default:
+			return nil
+		case isFailure(err):
 			s.tell(false, 0)
-			if !s.forked {
-				return 0, err
+		}
+		c.traceEnd(s, &stage, result, err)
+		if s.forked && isFailure(err) {
+			return nil
+		}
+		return err
+	}
+	type begun struct {
+		by   *Source
+		body body
+	}
+	var bodies []begun
+	for _, s := range sources {
+		if !c.spend() {
+			break
+		}
+		stage.Source = s.now()
+		result, err := stage.Execute()
+		if err == errLater {
+			if len(sources) > 1 {
+				bodies = append(bodies, begun{s, c.body})
+				continue
 			}
+			result, err = c.body()
+		}
+		if err := settle(s, result, err); err != nil {
+			return 0, err
 		}
 		if s.frame.ended {
+			break
+		}
+	}
+	for _, b := range bodies {
+		result, err := b.body()
+		if err := settle(b.by, result, err); err != nil {
+			return 0, err
+		}
+		if b.by.frame.ended {
 			break
 		}
 	}
@@ -251,9 +305,13 @@ func (c *Commands) turn(change func(src *Source, line *command.Context) error) c
 // fork is a step after which any number of sources go on.
 func (c *Commands) fork(run func(src *Source, line *command.Context, next func(Source)) error) command.Step {
 	return func(line *command.Context, next func(command.Source)) error {
-		return run(line.Source.(*Source), line, func(s Source) {
+		err := run(line.Source.(*Source), line, func(s Source) {
 			s.forked = true
 			next(&s)
 		})
+		if isFailure(err) { // those that would come behind it are on their own, and there are none
+			return nil
+		}
+		return err
 	}
 }

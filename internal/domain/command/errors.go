@@ -1,7 +1,9 @@
 package command
 
 import (
+	"strconv"
 	"strings"
+	"unicode/utf16"
 	"unicode/utf8"
 
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
@@ -62,6 +64,22 @@ func (e *Error) Context() (text.Text, bool) {
 	parts = append(parts, nbt.NewCompound().Put("translate", hereKey).Put("color", "red").PutBool("italic", true))
 	click := nbt.NewCompound().Put("action", "suggest_command").Put("command", "/"+e.Line)
 	return text.Text{Value: literal("").Put("extra", nbt.NewList(nbt.CompoundKind, parts...)).Put("color", "gray").Put("click_event", click)}, true
+}
+
+// Spelled is the failure with its place in the line, as the game writes it inside of other messages.
+func (e *Error) Spelled(l *Lang) string {
+	why := l.Plain(e.Text())
+	if e.At < 0 {
+		return why
+	}
+	before, at := e.Line[:e.At], 0
+	for _, r := range before {
+		at += utf16.RuneLen(r)
+	}
+	if cut := tail(before, shownBefore); cut > 0 {
+		before = "..." + before[cut:]
+	}
+	return why + " at position " + strconv.Itoa(at) + ": " + before + "<--[HERE]"
 }
 
 // tail returns where the last n characters of s start.

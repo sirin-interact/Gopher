@@ -40,7 +40,7 @@ On the flat world Gopher took 256 MB of memory with 100 players, 533 MB with 500
 
 **How it was measured.** Minecraft 26.3, Paper build 278 with a heap of 10 GB and Aikar's flags. The servers ran one after the other on a Ryzen 9 9950X with Debian 13 and could use all 16 cores. The players are bots on another machine that walk, dig, build, chat and fight within 48 blocks of spawn, on a flat world with view distance 10. Each number comes from one run: 45 seconds to warm up after the last login, then 60 seconds measured.
 
-Paper sends about three times as much, which filled the line between the two machines at 300 and 500 players, and 29 of the 500 bots dropped out. We repeated these runs with the bots on the server itself: Paper had a median of 33.5 ms with 300 players and fell to 3.5 ticks per second with 500, Gopher took 3.4 ms with 500 and kept 20. Mobs on Gopher do less than on Paper so far.
+Paper sends about three times as much, which filled the line between the two machines at 300 and 500 players, and 29 of the 500 bots dropped out. We repeated these runs with the bots on the server itself: Paper had a median of 33.5 ms with 300 players and fell to 3.5 ticks per second with 500, Gopher took 3.4 ms with 500 and kept 20. The numbers are from a time when mobs on Gopher did less than on Paper. The AI of the remaining mobs, raids and boss fights came later and are not in them.
 
 To try it on your hardware, set `online-mode=false`, `white-list=false` and `max-players=500`, and run the bots from this repository:
 
@@ -118,7 +118,7 @@ Both processes map the same 15 MiB of memory. It holds three pairs of ring buffe
 
 On the main channel the side that waits first spins, usually for up to 200 µs, and then sleeps. Only a sleeping side is woken through the kernel, with one byte over a socket. While both sides are awake, an event there and back takes 0.2 to 0.4 µs and a call into the server 0.2 µs, measured on the machine above without Bukkit on top.
 
-The 228 calls and 152 events of the bridge are declared in [`bridge.idl`](bridge/idl/bridge.idl), and the code that packs and unpacks them is generated from it for both sides.
+The calls and events of the bridge, more than 500 together, are declared in [`bridge.idl`](bridge/idl/bridge.idl), and the code that packs and unpacks them is generated from it for both sides.
 
 - **Events that nobody listens to stay in Go.** The JVM keeps one bit per event in shared memory, and the server looks at it before it builds an event.
 - **Repeated questions stay in the JVM.** When a plugin reads a chunk section for the second time in a tick, the JVM gets a copy of all of it. Counters in shared memory go up with every change, and a read compares them before it uses the copy. That takes a few nanoseconds. The inventory of a player and the list of players in a world work the same way. The world and the ping of each player lie in shared memory themselves, and what a plugin has read about a mob counts until something can have changed.
@@ -141,7 +141,7 @@ Blocks, items, recipes, loot tables and collision shapes are not in this reposit
 
 The pack also holds a fingerprint for the layout of every packet, item component, particle and metadata type, 559 for 26.4.1. At each start they are compared with the ones that the code was written for. A layout that has changed stops the start with its name, instead of disconnecting players later.
 
-All five versions share one codec. A layout is registered under the first protocol that uses it, and later versions add only what is different: 1.21.11 brings 98 encoders and 60 decoders, the four versions after it 24 and 7 more.
+All five versions share one codec. A layout is registered under the first protocol that uses it, and later versions add only what is different: 1.21.11 brings 111 encoders and 63 decoders, the four versions after it 28 and 9 more.
 
 ### When something goes wrong
 
@@ -164,7 +164,7 @@ All five versions share one codec. A layout is registered under the first protoc
 
 [A test](internal/arch/arch_test.go) checks which of our packages may import which, and allows `unsafe` in nine of them only.
 
-Every change is tested on Linux and Windows, there also with the race detector, with the arena in ordinary memory so that the detector sees block data as well. Every night 36 fuzz targets run for ten minutes each, and the plugin bridge for half an hour with 32 threads that call the server at once. Before larger merges we also run by hand what needs files of Minecraft or Paper:
+Every change is tested on Linux and Windows, there also with the race detector, with the arena in ordinary memory so that the detector sees block data as well. Every night more than 40 fuzz targets run for ten minutes each, and the plugin bridge for half an hour with 32 threads that call the server at once. Before larger merges we also run by hand what needs files of Minecraft or Paper:
 
 - the most frequent packets, chunks, a join and a session of a bot, decoded and encoded again by the classes of Mojang's client and server, for all five versions
 - 228 scenes that bots play on Paper and on Gopher, comparing what the clients receive
@@ -176,8 +176,8 @@ We put 343 plugins on Gopher, among them many of the most popular ones, and had 
 
 | | |
 |---|---:|
-| Work | 289 |
-| Work in part | 13 |
+| Work | 290 |
+| Work in part | 12 |
 | Start, but the bots lacked something to try them, such as a proxy or a mod | 13 |
 | Do not work | 28 |
 
@@ -188,7 +188,7 @@ More than half of those that do not work fail on Paper as well or have no releas
 | Permissions, economy, chat | LuckPerms, VaultUnlocked, EssentialsX, PlaceholderAPI, PlayerPoints, CarbonChat, LPC, InteractiveChat |
 | Protection, moderation | WorldGuard, GriefPrevention, Towny, CoreProtect, LibertyBans, AuthMe, GrimAC, Orebfuscator |
 | Building, worlds | WorldEdit, FastAsyncWorldEdit, Multiverse-Core, Chunky, HuskHomes |
-| Gameplay | Skript, AuraSkills, LevelledMobs, SmartSpawner, LifeStealZ, QuickShop-Hikari, ChestShop, CrazyCrates, DeluxeMenus, zMenu, GSit, InvSee++, Parkour, ScreamingBedWars, BentoBox |
+| Gameplay | Skript, AuraSkills, LevelledMobs, SmartSpawner, LifeStealZ, QuickShop-Hikari, ChestShop, CrazyCrates, DeluxeMenus, zMenu, GSit, InvSee++, Parkour, ScreamingBedWars, BentoBox, VeinMiner |
 | Packets, display | ProtocolLib, PacketEvents, ViaVersion, TAB, FancyNpcs, FancyHolograms, NBT-API, SimpleScore |
 | Other | Geyser, Floodgate, BedrockParity, DiscordSRV, Simple Voice Chat, SkinsRestorer, AzuVotifier, Plan, MiniMOTD, BlueMap, Dynmap |
 

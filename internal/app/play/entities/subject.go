@@ -138,6 +138,9 @@ func (x subject) Flag(name string) bool {
 		if l := LivingOf(e); l != nil {
 			return l.Fire > 0
 		}
+		if d, _ := loose(e); d != nil {
+			return d.fire > 0 || e.Alight
+		}
 		return e.Flag(k.flags, flagBurning)
 	case "is_sneaking":
 		return e.Flag(k.flags, flagSneaking)

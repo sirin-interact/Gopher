@@ -1,7 +1,11 @@
 package ranger;
 
 import com.destroystokyo.paper.event.entity.CreeperIgniteEvent;
+import com.destroystokyo.paper.event.entity.EndermanAttackPlayerEvent;
 import com.destroystokyo.paper.event.entity.EntityJumpEvent;
+import com.destroystokyo.paper.event.entity.EntityPathfindEvent;
+import com.destroystokyo.paper.event.entity.SlimePathfindEvent;
+import com.destroystokyo.paper.event.entity.SlimeTargetLivingEntityEvent;
 import io.papermc.paper.event.entity.WardenAngerChangeEvent;
 import java.util.HashSet;
 import java.util.List;
@@ -36,6 +40,7 @@ import org.bukkit.event.entity.HorseJumpEvent;
 import org.bukkit.event.entity.PigZombieAngerEvent;
 import org.bukkit.event.entity.PiglinBarterEvent;
 import org.bukkit.event.entity.StriderTemperatureChangeEvent;
+import org.bukkit.event.entity.VillagerCareerChangeEvent;
 import org.bukkit.event.raid.RaidEvent;
 import org.bukkit.event.raid.RaidFinishEvent;
 import org.bukkit.event.raid.RaidSpawnWaveEvent;
@@ -52,7 +57,8 @@ public final class RangerPlugin extends JavaPlugin implements Listener {
             WardenAngerChangeEvent.class, BatToggleSleepEvent.class, StriderTemperatureChangeEvent.class,
             EntityTransformEvent.class, EntityBreedEvent.class, RaidTriggerEvent.class, RaidSpawnWaveEvent.class,
             RaidStopEvent.class, RaidFinishEvent.class, EnderDragonChangePhaseEvent.class, CreeperIgniteEvent.class,
-            EntityJumpEvent.class);
+            EntityJumpEvent.class, EntityPathfindEvent.class, SlimePathfindEvent.class, EndermanAttackPlayerEvent.class,
+            VillagerCareerChangeEvent.class);
 
     private final Set<String> said = new HashSet<>();
     private final Set<String> refused = new HashSet<>();
@@ -115,6 +121,15 @@ public final class RangerPlugin extends JavaPlugin implements Listener {
             case EntityBreedEvent e -> name(e.getEntity()) + " of " + name(e.getMother()) + " by " + name(e.getBreeder());
             case CreeperIgniteEvent e -> name(e.getEntity()) + ' ' + e.isIgnited();
             case EntityJumpEvent e -> name(e.getEntity());
+            case EntityPathfindEvent e -> name(e.getEntity()) + " after " + name(e.getTargetEntity());
+            case SlimeTargetLivingEntityEvent e -> name(e.getEntity()) + " after " + name(e.getTarget());
+            case SlimePathfindEvent e -> name(e.getEntity());
+            case EndermanAttackPlayerEvent e -> {
+                boolean starts = !e.isCancelled();
+                e.setCancelled(false);
+                yield name(e.getEntity()) + " at " + name(e.getPlayer()) + ' ' + starts;
+            }
+            case VillagerCareerChangeEvent e -> e.getProfession().getKey().getKey() + ' ' + e.getReason();
             case RaidTriggerEvent e -> name(e.getPlayer()) + ' ' + about(e);
             case RaidSpawnWaveEvent e -> name(e.getPatrolLeader()) + ' ' + (e.getRaiders().size() > 3) + ' '
                     + e.getRaiders().getFirst().getRaid().equals(e.getRaid()) + ' ' + about(e);
@@ -141,6 +156,10 @@ public final class RangerPlugin extends JavaPlugin implements Listener {
             }
             case "dragon" -> {
                 dragon();
+                return true;
+            }
+            case "goals" -> {
+                new Shepherd(this).goals();
                 return true;
             }
             case "walk" -> {

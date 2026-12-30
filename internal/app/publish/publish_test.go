@@ -319,9 +319,18 @@ func TestSpawnComesBeforeTheFirstStep(t *testing.T) {
 	}
 }
 
-func TestEverybodySeesWhatTheyShould(t *testing.T) {
+func TestEverybodySeesWhatTheyShould(t *testing.T) { crowded(t, nil) }
+
+// TestHeightsLimitSight lets everything move up and down as well.
+func TestHeightsLimitSight(t *testing.T) {
+	crowded(t, func(_ *tick.Level, kind registry.ID) int32 {
+		return []int32{playerType: 20, cowType: 7, arrowType: 0, markerType: 5}[kind]
+	})
+}
+
+func crowded(t *testing.T, height func(*tick.Level, registry.ID) int32) {
 	for _, workers := range []int{1, 4} {
-		r := newRig(t, workers, nil)
+		r := newRig(t, workers, func(o *Options) { o.Height = height })
 		levels := []*tick.Level{r.addLevel(1), r.addLevel(1)}
 		for _, l := range levels {
 			r.loadAround(l, 14)
@@ -394,8 +403,14 @@ func TestEverybodySeesWhatTheyShould(t *testing.T) {
 				at := c.body.Body.Pos
 				r.moveTo(c.level, c.body, at.X+r.rand.Float64()*4-2, at.Z+r.rand.Float64()*4-2)
 				c.body.Body.OnGround = r.rand.IntN(5) == 0
+				if height != nil {
+					c.body.Body.Pos.Y = 64 + r.rand.Float64()*30
+				}
 			}
 			for _, m := range mobs {
+				if height != nil && r.rand.IntN(8) == 0 {
+					m.Body.Pos.Y = 64 + r.rand.Float64()*30
+				}
 				if r.rand.IntN(2) == 0 {
 					at := m.Body.Pos
 					r.moveTo(m.level, m.Entity, at.X+r.rand.Float64()*3-1.5, at.Z+r.rand.Float64()*3-1.5)
@@ -672,8 +687,68 @@ func TestLocatorBar(t *testing.T) {
 	seen("out of reach")
 	signals[b.body.ID] = Signal{Sends: 1000, Color: -1}
 	seen("back", out.Waypoint{Kind: waypointAngle, Color: -1, Angle: -math.Pi / 2})
+	signals[a.body.ID] = Signal{Hears: 300, Color: -1}
+	seen("too far to hear", out.Waypoint{Op: forgetWaypoint, Color: -1})
+	a.SetSpectator(true)
+	seen("to a spectator nothing is too far", out.Waypoint{Kind: waypointAngle, Color: -1, Angle: -math.Pi / 2})
+	signals[a.body.ID] = Signal{Color: -1}
+	seen("a spectator without a locator bar", out.Waypoint{Op: forgetWaypoint, Color: -1})
+	a.SetSpectator(false)
+	signals[a.body.ID] = Signal{Hears: 1000, Color: -1}
+	seen("back again", out.Waypoint{Kind: waypointAngle, Color: -1, Angle: -math.Pi / 2})
 	r.leave(b)
 	seen("gone", out.Waypoint{Op: forgetWaypoint, Color: -1})
+}
+
+func TestBeacons(t *testing.T) {
+	var pig, marked *entity.Entity
+	signals := map[entity.ID]Signal{}
+	var l *tick.Level
+	r := newRig(t, 2, func(o *Options) {
+		o.Signal = func(e *entity.Entity) Signal { return signals[e.ID] }
+		o.Beacons = func(of *tick.Level) (list []*entity.Entity) {
+			if of == l && pig != nil {
+				list = append(list, pig, marked)
+			}
+			return list
+		}
+	})
+	l = r.addLevel(1)
+	other := r.addLevel(1)
+	r.loadAround(l, 6)
+	r.loadAround(other, 6)
+	near, away := r.join(l, 0, 0, 3), r.join(other, 0, 0, 3)
+	signals[near.body.ID], signals[away.body.ID] = Signal{Hears: 1000, Color: -1}, Signal{Hears: 1000, Color: -1}
+	pig, marked = r.spawn(l, 1, 20, 0), r.spawn(l, 1, 5, 0)
+	signals[pig.ID] = Signal{Sends: 1000, Color: 0xFF0000, Style: "minecraft:bowtie"}
+	seen := func(what string, want ...out.Waypoint) {
+		t.Helper()
+		near.other, away.other = nil, nil
+		for range 2 * locatorPause {
+			r.step()
+		}
+		var got []out.Waypoint
+		for _, m := range near.other {
+			if m, ok := m.(*out.Waypoint); ok {
+				got = append(got, *m)
+			}
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: %+v, want %+v", what, got, want)
+		}
+		if slices.ContainsFunc(away.other, func(m out.Message) bool { _, ok := m.(*out.Waypoint); return ok }) {
+			t.Errorf("%s: another level hears of it", what)
+		}
+	}
+	there := geom.BlockPos{X: 20, Y: 64}
+	seen("a pig", out.Waypoint{ID: pig.UUID, Kind: waypointBlock, Color: 0xFF0000, Style: "minecraft:bowtie", Place: there})
+	near.SetSpectator(true)
+	seen("a spectator sees what sends nothing", out.Waypoint{ID: marked.UUID, Kind: waypointBlock, Place: geom.BlockPos{X: 5, Y: 64}})
+	near.SetSpectator(false)
+	seen("others do not", out.Waypoint{ID: marked.UUID, Op: forgetWaypoint, Color: -1})
+	was := pig.UUID
+	pig = nil
+	seen("no pig", out.Waypoint{ID: was, Op: forgetWaypoint, Color: -1})
 }
 
 // Clients play what a block does with the blocks they still have.

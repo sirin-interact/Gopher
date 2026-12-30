@@ -5,32 +5,45 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
 
 const (
-	phantomsEvery = 1200  // ticks between two tries at least, and at most twice as many
 	phantomsAwake = 72000 // ticks without sleep before they come
 	usualSea      = 63    // height of the sea, below which nobody is looked for
 	phantomsHard  = 3     // difficulty of a place that is enough in any case
 	phantomsLow   = 20    // blocks above the player
 	phantomsHigh  = 34
 	phantomsSide  = 10
+
+	phantomHaunts = "Paper.SpawningEntity" // who has not slept
 )
 
-func (s *Entities) phantomsPause() int32 { return phantomsEvery + s.rand.Int32N(phantomsEvery+1) }
+func (s *Entities) phantomsPause(set *Settings) int32 {
+	x := &set.Phantoms
+	return 20 * (x.Least + s.rand.Int32N(max(x.Most-x.Least, 0)+1))
+}
+
+// noteSleepers tells workers which players have not slept for long.
+func (s *Entities) noteSleepers(r *room) {
+	for _, p := range r.players {
+		p.weary = s.env.Rested != nil && s.env.Rested(p) >= int64(r.set.Phantoms.Awake)
+	}
+}
 
 // phantomsCome looks for players under the open sky who have not slept for long.
 func (s *Entities) phantomsCome(r *room) {
 	kind, ok := s.visitorKind("minecraft:phantom")
 	// A thunderstorm is darker than sunset, too.
-	if !ok || s.env.Rested == nil || r.darkness < sunset || !s.visitorFoes(r, "minecraft:spawn_phantoms") {
+	awake := int64(r.set.Phantoms.Awake)
+	if !ok || s.env.Rested == nil || awake < 0 || r.darkness < sunset || !s.visitorFoes(r, "minecraft:spawn_phantoms") {
 		return
 	}
 	sea := s.sea(r.Level)
 	for _, p := range slices.Clone(r.players) {
 		at := blockAt(p.Body.Pos)
 		if !s.in(r, p.Entity) || p.Mode == Spectator || p.Mode == Creative && r.set.CreativeRest || p.Unnoticed || p.Dead() || at.Y < sea || !r.Open(at) ||
-			float64(s.adversity(r.Level, at)) <= s.rand.Float64()*phantomsHard || s.rand.Int64N(max(s.env.Rested(p), 1)) < phantomsAwake {
+			float64(s.adversity(r.Level, at)) <= s.rand.Float64()*phantomsHard || s.rand.Int64N(max(s.env.Rested(p), 1)) < awake {
 			continue
 		}
 		at.X += s.rand.Int32N(2*phantomsSide+1) - phantomsSide
@@ -41,7 +54,16 @@ func (s *Entities) phantomsCome(r *room) {
 			continue
 		}
 		for range 1 + s.rand.Int32N(int32(r.difficulty)+1) {
-			s.Spawn(r.Level, kind, spot, Naturally)
+			if ok, stop := s.env.Listener.Haunting(r.Level, spot, p); ok {
+				if e := s.Spawn(r.Level, kind, spot, Naturally); alive(e) {
+					if e.Extra == nil {
+						e.Extra = nbt.NewCompound()
+					}
+					e.Extra.Put(phantomHaunts, uuidInts(p.UUID))
+				}
+			} else if stop {
+				break
+			}
 		}
 	}
 }

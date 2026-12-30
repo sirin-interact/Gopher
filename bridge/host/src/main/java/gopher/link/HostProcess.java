@@ -142,6 +142,21 @@ public final class HostProcess implements Calls {
         return main;
     }
 
+    private Link link() {
+        return new Link() {
+            @Override
+            public Port port(int thread) {
+                return HostProcess.this.port(thread);
+            }
+
+            @Override
+            public long moment() {
+                live.settle();
+                return main.moment() + async.changes();
+            }
+        };
+    }
+
     private Port port(int thread) {
         if (Thread.currentThread() == serverThread) {
             live.settle();
@@ -175,7 +190,7 @@ public final class HostProcess implements Calls {
     @Override
     public void boot(byte[] data, String dir, String version) {
         Path folder = Path.of(dir).toAbsolutePath().normalize();
-        live.connect(new Core(this::port), region);
+        live.connect(new Core(link()), region);
         runtime.boot(data, folder, PluginJars.folder(folder), version);
         runtime.plugins().activity().sendTo((plugin, since, depth) ->
                 region.busyWith(plugin, main.current(), since, depth));

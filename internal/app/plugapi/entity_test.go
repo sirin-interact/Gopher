@@ -133,6 +133,7 @@ func TestEntityNumbersCanBeSet(t *testing.T) {
 			{c.id, NumHeldSlot, 4, nil}, {c.id, NumHeldSlot, 9, ErrArgument}, {c.id, NumFire, 60, nil}, {c.id, NumFallen, 2.5, nil}, {c.id, NumAir, 100, nil},
 			{c.id, NumImmuneFor, 11, nil}, {c.id, NumLastDamage, 3, nil}, {c.id, NumLevel, 5, nil}, {c.id, NumLevelBar, 0.5, nil}, {c.id, NumLevelBar, 2, ErrArgument},
 			{c.id, NumTotalExperience, 90, nil}, {c.id, NumWalkSpeed, 0.25, nil}, {c.id, NumFlySpeed, 5, ErrArgument}, {c.id, NumFrozen, 20, nil},
+			{c.id, NumJumping, 1, nil}, {c.id, NumJumping, 2, ErrArgument}, {cow, NumJumping, 1, nil}, {cow, NumJumping, 0, nil}, {drop, NumJumping, 1, ErrUnsupported},
 			{c.id, NumFlightFall, 2, nil}, {c.id, NumFlightFall, 3, ErrArgument}, {cow, NumFlightFall, 1, ErrUnsupported},
 			{c.id, NumPing, 3, ErrUnsupported}, {c.id, NumPortalCooldown, 9, nil}, {c.id, NumArrows, 2, nil}, {c.id, NumStingers, 1, nil},
 			{drop, NumPickupDelay, 40, nil}, {drop, NumAge, 100, nil}, {drop, NumFire, 5, nil}, {drop, NumFallen, 1, nil}, {drop, NumHealth, 2, nil},
@@ -221,8 +222,8 @@ func TestTeleport(t *testing.T) {
 		}
 		_, err = core.EntityInfo(cow)
 		r.wantErr("the cow in its old form", err, ErrGone)
-		if list, _ := core.WorldEntities(1, nil); len(list) != 2 {
-			t.Errorf("%d entities in the other world", len(list))
+		if list, _ := core.WorldEntities(1, nil); len(list.All) != 2 {
+			t.Errorf("%d entities in the other world", len(list.All))
 		}
 	})
 	r.do(func() {
@@ -638,7 +639,7 @@ func TestSpawning(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if list, _ := core.WorldEntities(0, nil); len(list) != 0 {
+		if list, _ := core.WorldEntities(0, nil); len(list.All) != 0 {
 			t.Errorf("the world has %+v", list)
 		}
 		if v, _ := core.EntityGetNumber(id, uint16(NumBreedingAge)); v != -5 {
@@ -657,8 +658,14 @@ func TestSpawning(t *testing.T) {
 			t.Errorf("reasons %v, gone %+v", reasons, r.host.gone)
 		}
 		box := &Box{Min: geom.Vec3{X: 2, Y: 0, Z: 2}, Max: geom.Vec3{X: 4, Y: 4, Z: 4}}
-		if list, _ := core.WorldEntities(0, box); len(list) != 1 {
-			t.Errorf("%d entities in the box", len(list))
+		refuse = false
+		stranger := r.entities.Spawn(r.levels[0], registry.ID(r.typeOf("pig")), geom.Vec3{X: 3, Y: 1, Z: 3}, entities.Naturally)
+		stranger.Seen = false // as when no plugin listens to spawns
+		if list, _ := core.WorldEntities(0, box); len(list.All) != 2 || len(list.Fresh) != 1 || list.Fresh[0].ID != int32(stranger.ID) {
+			t.Errorf("in the box are %+v, where the plugins know the cow", list)
+		}
+		if list, _ := core.WorldEntities(0, box); len(list.All) != 2 || len(list.Fresh) != 0 {
+			t.Errorf("a second look finds %+v", list)
 		}
 		if err := core.EntityRemove(id); err != nil {
 			t.Error(err)

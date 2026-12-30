@@ -83,7 +83,7 @@ func (s *Entities) fall(r *room, e *entity.Entity, l *Living, d geom.Vec3) {
 		}
 	}
 	if e.Body.OnGround && l.Fallen > 0 {
-		s.land(r, e, l, d)
+		s.land(r, e, &e.Body, l, d)
 	}
 	if e.Body.OnGround || d.Y > 0 {
 		l.Fallen = 0
@@ -93,14 +93,15 @@ func (s *Entities) fall(r *room, e *entity.Entity, l *Living, d geom.Vec3) {
 	}
 }
 
-func (s *Entities) land(r *room, e *entity.Entity, l *Living, d geom.Vec3) {
+// land hurts a being that has come to the ground on the way d, with its own body or that of what it rides.
+func (s *Entities) land(r *room, e *entity.Entity, body *entity.Body, l *Living, d geom.Vec3) {
 	if p, ok := e.Logic.(*Player); ok && p.Abilities.MayFly && p.FlightFall != FlightFallHurts {
 		return
 	}
 	if l.Fallen >= countedFall {
 		s.env.Count.Add(e, feat.Custom, "minecraft:fall_one_cm", int64(math.Round(min(l.Fallen, math.MaxInt32)*100)))
 	}
-	damage, points := s.impact(r.space, e, &e.Body, l, d)
+	damage, points := s.impact(r.space, e, body, l, d)
 	if points <= 0 {
 		return
 	}

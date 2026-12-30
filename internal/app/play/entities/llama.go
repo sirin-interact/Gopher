@@ -131,7 +131,7 @@ func llamaBears(s *Entities, child, a, b *entity.Entity) {
 // --- spit ---------------------------------------------------------------------------------------------------------------
 
 func llamaSpit() *flight {
-	return &flight{gravity: 0.06, drag: float64(float32(0.99)), wetDrag: float64(float32(0.99)), harm: "minecraft:spit", lands: llamaHits, course: course{dries: llamaSpitDries}}
+	return &flight{gravity: 0.06, drag: float64(float32(0.99)), wetDrag: float64(float32(0.99)), harm: "minecraft:spit", lands: llamaHits, aloof: true, course: course{dries: llamaSpitDries}}
 }
 
 func llamaHits(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entity) {
@@ -170,7 +170,7 @@ func llamaStrikesBack(rank int8) goal {
 // llamaSpits keeps a llama in the reach of its target and spits. Who has hurt it gets off with one, unless it is on a lead.
 func llamaSpits(rank int8, pace float64) goal {
 	hates := func(t *thought) bool { return t.prey() != nil && len(t.e.Riders) == 0 }
-	return goal{rank: rank, uses: walks | looks, each: true, begin: func(t *thought) bool {
+	return goal{name: "ranged_attack", rank: rank, uses: walks | looks, each: true, begin: func(t *thought) bool {
 		if !hates(t) {
 			return false
 		}
@@ -226,7 +226,7 @@ func llamaScares(_ *thought, _ *entity.Entity, m *Mob) bool {
 
 // llamaGuards makes a llama hunt whoever hurts the trader that leads it.
 func llamaGuards(rank int8) goal {
-	return goal{rank: rank, uses: aims, begin: func(t *thought) bool {
+	return goal{name: "trader_llama_defend_wandering_trader", rank: rank, uses: aims, begin: func(t *thought) bool {
 		trader := t.w.s.llamaTrader(t.w.room, t.e, t.m)
 		if trader == nil {
 			return false
@@ -374,7 +374,7 @@ func llamaFollows(rank int8) goal {
 		t.plan(deed{do: llamaParts})
 		return false
 	}
-	return goal{rank: rank, uses: walks, begin: func(t *thought) bool {
+	return goal{name: "llama_follow_caravan", rank: rank, uses: walks, begin: func(t *thought) bool {
 		r := t.w.room
 		if x := t.m.Nature.(caravaner).llama(); x.ahead != 0 {
 			return follows(t)

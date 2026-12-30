@@ -24,9 +24,13 @@ func (g *Game) wild() entities.Wild {
 		Taming:  taming,
 		Clock:   timepiece{Game: g}.GameTime,
 		Rested:  func(p *entities.Player) int64 { return int64(g.statistic(p, custom, sinceRest)) },
+		Played:  func(p *entities.Player) int64 { return int64(g.statistic(p, custom, playTime)) },
+		Visited: func(l *tick.Level) bool { return g.opt.VisitAll || g.land(l) == g.main() || g.land(l).own != nil },
 		Sea:     func(l *tick.Level) int32 { return g.seaLevel(g.land(l)) },
 		Saddle:  g.showMount,
 		Village: g.encounters.Village,
+		Chart:   g.soldMap,
+		Vain:    g.vain,
 		Team: func(e *entity.Entity) string {
 			if len(g.boards.Main().Teams()) == 0 { // mobs ask often, and teamOf writes the name of each
 				return ""

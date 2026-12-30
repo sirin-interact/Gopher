@@ -3,6 +3,7 @@ package cmds
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/sirin-interact/gopher/internal/app/tick"
@@ -38,14 +39,14 @@ func (c *Commands) addFunctions() {
 			return c.runFunctions(src, line, with)
 		})
 	}
-	name := c.functionArg().Do(run(func(*Source, *command.Context) (*nbt.Compound, error) { return nil, nil }))
+	name := c.functionArg().DoBare(run(func(*Source, *command.Context) (*nbt.Compound, error) { return nil, nil }))
 	name.Then(
-		command.Arg("arguments", command.Compound()).Do(run(func(_ *Source, line *command.Context) (*nbt.Compound, error) {
+		command.Arg("arguments", command.Compound()).DoBare(run(func(_ *Source, line *command.Context) (*nbt.Compound, error) {
 			return command.Value[*nbt.Compound](line, "arguments"), nil
 		})),
 		command.Word("with").Then(c.holders("source", "sourcePos", false, func(at *command.Node, find finder) {
 			with := run(func(src *Source, line *command.Context) (*nbt.Compound, error) { return c.argumentsOf(src, line, find) })
-			at.Do(with).Then(command.Arg("path", command.Paths()).Do(with))
+			at.DoBare(with).Then(command.Arg("path", command.Paths()).DoBare(with))
 		})...))
 	c.add(builtin("function", command.Gamemaster).Then(name), c.returning())
 }
@@ -95,12 +96,12 @@ func (c *Commands) lookup(name command.FunctionName) ([]*function, error) {
 	case !ok:
 		return nil, command.Fail("arguments.function.tag.unknown", name.Key)
 	case len(list) == 0:
-		return nil, command.Fail("commands.function.scheduled.no_functions", name)
+		return nil, command.Fail("commands.function.scheduled.no_functions", name.Key)
 	}
 	return list, nil
 }
 
-// runFunctions runs what the argument name stands for and adds up what is returned.
+// runFunctions runs what the argument name stands for and adds up what is returned. Its body begins with the first function.
 func (c *Commands) runFunctions(src *Source, line *command.Context, args *nbt.Compound) (int, error) {
 	list, err := c.lookup(command.Value[command.FunctionName](line, "name"))
 	if err != nil {
@@ -113,6 +114,7 @@ func (c *Commands) runFunctions(src *Source, line *command.Context, args *nbt.Co
 	// Macros get args as they are now. The first one that cannot use them is the end of the list.
 	var macros [][]funcLine
 	var refused error
+	all := list
 	for i, f := range list {
 		if len(f.names) == 0 {
 			continue
@@ -125,46 +127,60 @@ func (c *Commands) runFunctions(src *Source, line *command.Context, args *nbt.Co
 		macros = append(macros, lines)
 	}
 	if !src.mute {
-		c.announce(src, list)
+		c.announce(src, all)
 	}
-	total, void := 0, true
-	for _, f := range list {
-		lines := f.lines
-		if len(f.names) > 0 {
-			lines, macros = macros[0], macros[1:]
+	if refused != nil {
+		if errors.Is(refused, errVoid) {
+			return 0, errVoid
 		}
-		n, err := c.call(f, lines, src)
-		if errors.Is(err, errVoid) {
-			continue
+		if c.trace.failure(refused); !src.forked && !src.mute {
+			c.fail(src, line.Line, refused)
 		}
-		total, void = total+n, false
-		c.answer(src, "commands.function.result", f.name, n)
-		if one {
-			return n, err
-		}
+		refused = told{refused}
 	}
-	switch {
-	case c.left < 0: // what is cut has no result
-		return 0, errVoid
-	case refused != nil:
-		return 0, refused
-	case void:
-		return 0, errVoid
-	}
-	return total, nil
+	return c.put(func() (int, error) {
+		total, void := 0, true
+		for _, f := range list {
+			lines := f.lines
+			if len(f.names) > 0 {
+				lines, macros = macros[0], macros[1:]
+			}
+			in := &frame{level: src.frame.inside(), name: f.name}
+			if !src.mute {
+				in.asker = src
+			}
+			n, err := c.call(f, lines, src, in)
+			if errors.Is(err, errVoid) {
+				continue
+			}
+			total, void = total+n, false
+			if one {
+				return n, err
+			}
+		}
+		switch {
+		case c.left < 0: // what is cut has no result
+			return 0, errVoid
+		case refused != nil:
+			return 0, refused
+		case void:
+			return 0, errVoid
+		}
+		return total, nil
+	})
 }
 
 func (c *Commands) announce(src *Source, list []*function) {
 	switch len(list) {
 	case 0:
 	case 1:
-		c.answer(src, "commands.function.scheduled.single", list[0].name)
+		c.report(src, "commands.function.scheduled.single", list[0].name)
 	default:
 		var names []text.Text
 		for _, f := range list[:min(len(list), mostNames)] {
 			names = append(names, text.Plain(string(f.name)))
 		}
-		c.answer(src, "commands.function.scheduled.multiple", joined(names))
+		c.report(src, "commands.function.scheduled.multiple", joined(names))
 	}
 }
 
@@ -174,11 +190,15 @@ func (c *Commands) ask(src *Source, line *command.Context) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	for _, f := range list {
-		if len(f.names) > 0 {
-			return false, nil
+	if i := slices.IndexFunc(list, func(f *function) bool { return len(f.names) > 0 }); i >= 0 {
+		if c.trace != nil {
+			_, err := c.prepare(list[i], nil)
+			c.trace.failure(err)
 		}
-		if n, err := c.call(f, f.lines, src); !errors.Is(err, errVoid) {
+		list = list[:i]
+	}
+	for _, f := range list {
+		if n, err := c.call(f, f.lines, src, &frame{level: src.frame.inside() + 1}); !errors.Is(err, errVoid) {
 			return n != 0, nil // 0 for a failure
 		}
 	}
@@ -186,7 +206,7 @@ func (c *Commands) ask(src *Source, line *command.Context) (bool, error) {
 }
 
 // call runs lines, which prepare made from f, until one of them returns.
-func (c *Commands) call(f *function, lines []funcLine, src *Source) (int, error) {
+func (c *Commands) call(f *function, lines []funcLine, src *Source, in *frame) (int, error) {
 	if c.depth == deepest {
 		c.left = min(c.left, 0)
 	}
@@ -196,8 +216,10 @@ func (c *Commands) call(f *function, lines []funcLine, src *Source) (int, error)
 	c.depth++
 	defer func() { c.depth-- }()
 	s := *src
-	s.mute, s.Quiet, s.frame, s.wants, s.forked = true, true, &frame{}, nil, false
+	s.mute, s.Quiet, s.frame, s.wants, s.forked = src.trace == nil || src.mute, true, in, in.wants, false
+	c.trace.call(in.level, f, len(lines))
 	for i := range lines {
+		c.trace.command(in.level+1, lines[i].stages[0].Line)
 		if _, err := c.perform(lines[i].stages, &s); err != nil && !errors.Is(err, errVoid) && !isFailure(err) {
 			c.blame(f, fmt.Sprintf("Line %d of function %s failed: %v", lines[i].number, f.name, err))
 		}
@@ -205,13 +227,14 @@ func (c *Commands) call(f *function, lines []funcLine, src *Source) (int, error)
 			break
 		}
 	}
-	switch {
-	case !s.frame.ended || c.left < 0: // or the command behind return was cut
+	if !in.ended || c.left < 0 { // or the command behind return was cut
 		return 0, errVoid
-	case !s.frame.ok:
+	}
+	c.tellReturn(in)
+	if !in.ok {
 		return 0, errFailed
 	}
-	return s.frame.result, nil
+	return in.result, nil
 }
 
 // blame tells the console what is wrong with a function. It does so once, because functions may run in every tick.
@@ -274,7 +297,7 @@ func (c *Commands) runQuietly(src *Source, list ...*function) {
 			c.blame(f, c.explain(err))
 			continue
 		}
-		_, _ = c.call(f, lines, src)
+		_, _ = c.call(f, lines, src, &frame{level: src.frame.inside()})
 	}
 }
 

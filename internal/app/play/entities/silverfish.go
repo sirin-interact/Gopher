@@ -67,7 +67,7 @@ func newSilverfish(homes *silverfishHomes) *species {
 // silverfishHunts makes it hunt the closest player, also behind walls.
 func silverfishHunts(rank int8) goal {
 	anybody := func(*thought, *Player) bool { return true }
-	return goal{rank: rank, uses: aims, begin: func(t *thought) bool { return t.picksPlayer(t.sight(), nil, anybody) }, stay: func(t *thought) bool {
+	return goal{name: "nearest_attackable", rank: rank, uses: aims, begin: func(t *thought) bool { return t.picksPlayer(t.sight(), nil, anybody) }, stay: func(t *thought) bool {
 		o, reach := t.prey(), t.sight()
 		return o != nil && between(o.Body.Pos, t.b.Pos) <= reach*reach
 	}, end: gives}
@@ -82,7 +82,7 @@ func silverfishHurts(s *Entities, _ *entity.Entity, m *Mob, h *Hit) {
 // silverfishWakes calls the others some time after a hit that it has survived.
 func silverfishWakes(rank int8) goal {
 	waits := func(t *thought) bool { return t.m.Nature.(*Silverfish).wakes > 0 }
-	return goal{rank: rank, each: true, begin: waits, stay: waits, run: func(t *thought) {
+	return goal{name: "silverfish_wake_up_friends", rank: rank, each: true, begin: waits, stay: waits, run: func(t *thought) {
 		if x := t.m.Nature.(*Silverfish); x.wakes > 0 {
 			if x.wakes--; x.wakes == 0 {
 				t.plan(deed{do: silverfishCalls})
@@ -140,6 +140,7 @@ var silverfishSides = [...]geom.BlockPos{{X: 1}, {X: -1}, {Y: 1}, {Y: -1}, {Z: 1
 // silverfishHides takes it around while it has nobody to hunt, until it goes into a block next to it.
 func silverfishHides(rank int8) goal {
 	g := stroll(rank, 1)
+	g.name = "silverfish_merge_with_stone"
 	strolls := g.begin
 	g.begin = func(t *thought) bool {
 		m := &t.m.mind

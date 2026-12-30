@@ -132,14 +132,14 @@ func TestFunctionAnswers(t *testing.T) {
 		"commands.function.result(test:five, 5)", "commands.function.result(test:fail, 0)")
 	s.says(t, s.c, "function test:no", "arguments.function.unknown(test:no)")
 	s.says(t, s.c, "function #test:no", "arguments.function.tag.unknown(test:no)")
-	s.says(t, s.c, "function #test:empty", "commands.function.scheduled.no_functions(#test:empty)")
+	s.says(t, s.c, "function #test:empty", "commands.function.scheduled.no_functions(test:empty)")
 	s.says(t, s.c, "function test:broken", "commands.function.scheduled.single(test:broken)", "Line 1 of function test:broken failed: broken", "minecraft:say_command Server: on")
 	s.says(t, s.c, "function test:broken", "commands.function.scheduled.single(test:broken)", "minecraft:say_command Server: on")
 	alice.said()
 	s.console = nil
 	s.c.Run(PlayerSource(alice, s.levels[0]), "function test:five")
 	same(t, "a player hears", alice.said(), "commands.function.scheduled.single(test:five)", "msg_command_incoming Alice: psst", "commands.function.result(test:five, 5)")
-	same(t, "others hear", s.console, "minecraft:say_command Alice: hi")
+	same(t, "others hear", s.console, "chat.type.admin(Alice, commands.function.scheduled.single(test:five))", "minecraft:say_command Alice: hi", "chat.type.admin(Alice, commands.function.result(test:five, 5))")
 }
 
 // A function has the place and the runner of the line that calls it, but not what waits for its result.
@@ -319,14 +319,18 @@ func TestFunctionWith(t *testing.T) {
 		s.run(line)
 		same(t, line, *said, want)
 	}
-	for line, want := range map[string]string{
+	for line, want := range map[string]string{ // the first ones say before that the function runs
 		"function test:echo": failed + "missing_arguments(test:echo))", "function test:echo {m:1}": failed + "missing_argument(test:echo, n))", call + "storage test:none": failed + "missing_argument(test:echo, n))",
 		call + who + " x.y": "arguments.nbtpath.nothing_found(x.y)", call + who + " l[]": "commands.data.get.multiple",
 		call + who + " l": "commands.function.error.argument_not_compound(LIST)", call + who + " t": "commands.function.error.argument_not_compound(STRING)", call + who + " b": "commands.function.error.argument_not_compound(BYTE[])",
 		call + "block 1 2 4": "commands.data.block.invalid", call + "block 99 2 4": "argument.pos.unloaded",
 	} {
 		*said = nil
-		s.says(t, s.c, line, want)
+		if strings.HasPrefix(want, failed) {
+			s.says(t, s.c, line, "commands.function.scheduled.single(test:echo)", want)
+		} else {
+			s.says(t, s.c, line, want)
+		}
 		equal(t, line+" ran", len(*said), 0)
 	}
 	*said = nil
@@ -343,7 +347,7 @@ func TestRefusedInTag(t *testing.T) {
 	}
 	same(t, "told", s.told, "Server false 0")
 	same(t, "said", *said, "a")
-	same(t, "console", s.console, "commands.function.scheduled.single(test:a)", "commands.function.result(test:a, 1)", refused)
+	same(t, "console", s.console, "commands.function.scheduled.multiple(test:a, test:b, test:c)", refused, "commands.function.result(test:a, 1)")
 }
 
 // A tag that is cut has no result, whatever its functions returned before.

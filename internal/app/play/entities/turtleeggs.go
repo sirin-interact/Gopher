@@ -26,6 +26,7 @@ type turtleNest struct {
 	seeks  int32 // ticks on the way
 	digs   int32 // ticks since it has begun to dig
 	missed int32 // nests in a row that it did not get to
+	leaves bool  // it may go home
 }
 
 func (x *turtleNest) reached(at geom.Vec3) bool {
@@ -41,10 +42,23 @@ func turtleGoesHome(rank int8) goal {
 		x := t.m.Nature.(*Turtle)
 		return x.Eggs && x.farFromHome(t.b.Pos)
 	}
-	return goal{rank: rank, uses: walks, begin: func(t *thought) bool {
+	return goal{name: "turtle_go_home", rank: rank, uses: walks, begin: func(t *thought) bool {
+		x := t.m.Nature.(*Turtle)
 		t.m.mind.retry = 0
-		return goes(t)
+		if !goes(t) {
+			return false
+		}
+		if !x.leaves {
+			t.plan(deed{do: turtleSetsOut})
+			return false
+		}
+		x.leaves = false
+		return true
 	}, stay: goes, run: func(t *thought) { shoreTravels(t, middle(t.m.Nature.(*Turtle).Home)) }, end: halts}
+}
+
+func turtleSetsOut(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
+	m.Nature.(*Turtle).leaves = s.env.Listener.Homebound(e)
 }
 
 // turtleLikes reports whether eggs can be laid into a block: there is air above sand.
@@ -54,7 +68,7 @@ func turtleLikes(w *worker, at geom.BlockPos) bool {
 }
 
 func turtleLays(rank int8) goal {
-	return goal{rank: rank, uses: walks | looks, each: true, begin: func(t *thought) bool {
+	return goal{name: "turtle_lay_egg", rank: rank, uses: walks | looks, each: true, begin: func(t *thought) bool {
 		x := t.m.Nature.(*Turtle)
 		if !x.Eggs || x.farFromHome(t.b.Pos) || t.m.mind.dice.below(shorePatience) != 0 {
 			return false
@@ -76,6 +90,10 @@ func turtleLays(rank int8) goal {
 			return
 		}
 		t.halt()
+		if x.digs == 0 {
+			t.plan(deed{do: turtleBegins})
+			return
+		}
 		switch x.digs++; {
 		case x.digs > turtleDigs:
 			x.digs = 0
@@ -95,6 +113,14 @@ func turtleLays(rank int8) goal {
 
 func turtleRests(s *Entities, e *entity.Entity, m *Mob, _ *deed) { m.Nature.show(s, e) }
 
+func turtleBegins(s *Entities, e *entity.Entity, m *Mob, d *deed) {
+	x := m.Nature.(*Turtle)
+	if s.env.Listener.Digging(e, x.nest) && alive(e) && !m.Dead() {
+		x.digs = 1
+		turtleScatters(s, e, m, d)
+	}
+}
+
 // turtleScatters throws up some of the sand that a turtle digs in.
 func turtleScatters(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	x := m.Nature.(*Turtle)
@@ -112,9 +138,12 @@ func turtleScatters(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 
 func turtleLaysEggs(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	x := m.Nature.(*Turtle)
-	b := s.data.BlockOf(s.plainState("minecraft:turtle_egg"))
-	eggs, ok := b.With(b.Default, "eggs", strconv.Itoa(1+s.rand.IntN(turtleMostEggs)))
-	if !ok || !x.Eggs || !s.change(e, x.nest, eggs) {
+	b, n := s.data.BlockOf(s.plainState("minecraft:turtle_egg")), 1+s.rand.IntN(turtleMostEggs)
+	if !x.Eggs || !s.env.Listener.Laying(e, x.nest, &n) || n <= 0 || !alive(e) {
+		return
+	}
+	eggs, ok := b.With(b.Default, "eggs", strconv.Itoa(min(n, turtleMostEggs)))
+	if !ok || !s.change(e, x.nest, eggs) {
 		return
 	}
 	x.Eggs, x.missed = false, 0

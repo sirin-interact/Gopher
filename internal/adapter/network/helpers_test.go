@@ -16,6 +16,7 @@ import (
 	"os"
 	"slices"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -287,6 +288,13 @@ type client struct {
 
 func dial(addr string) (*client, error) {
 	conn, err := net.Dial("tcp", addr)
+	for range 20 {
+		if !errors.Is(err, syscall.Errno(10055)) { // WSAENOBUFS: Windows is short of ports for a moment
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+		conn, err = net.Dial("tcp", addr)
+	}
 	if err != nil {
 		return nil, err
 	}

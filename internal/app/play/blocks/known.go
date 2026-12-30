@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 
 	"github.com/sirin-interact/gopher/internal/domain/block"
@@ -29,11 +30,15 @@ type known struct {
 	magicBook                                                                 registry.ID
 
 	falling, primed, omen, player, trident registry.ID
+	monsters                               []bool      // by type, those that conduits fight
 	hovers                                 entity.Slot // whether an entity knows no gravity
 	fuse, fused                            entity.Slot // of lit TNT: the ticks left, and the block it looks like
 
 	biomes []climate
 }
+
+// tame are the classes that count as monsters where they appear, but do no harm.
+var tame = []string{"CamelHusk", "ZombieHorse", "ZombieNautilus", "SulfurCube"}
 
 // settings are parts of the file of a dimension type or biome. The registries hold only what clients know of them.
 type settings struct {
@@ -105,6 +110,11 @@ func (b *Blocks) findKnown() error {
 	}
 	k.falling, k.primed, k.omen = b.entityNamed("minecraft:falling_block"), b.entityNamed("minecraft:tnt"), b.entityNamed("minecraft:ominous_item_spawner")
 	k.player, k.trident = b.entityNamed("minecraft:player"), b.entityNamed("minecraft:trident")
+	k.monsters = make([]bool, len(b.data.Entities))
+	for i := range b.data.Entities {
+		x := &b.data.Entities[i]
+		k.monsters[i] = int(x.Category) < len(b.data.Categories) && !b.data.Categories[x.Category].Friendly && !slices.ContainsFunc(tame, x.Is)
+	}
 	k.hovers, k.fuse, k.fused = entity.NoSlot, entity.NoSlot, entity.NoSlot
 	for _, f := range []struct {
 		kind registry.ID

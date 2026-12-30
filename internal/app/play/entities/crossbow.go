@@ -26,7 +26,7 @@ const (
 // firesCrossbow makes a being go near its target, load its crossbow, wait and shoot.
 func firesCrossbow(rank int8, pace, within float64) goal {
 	armed := func(t *thought) bool { return t.prey() != nil && t.holds(crossbow) }
-	return goal{rank: rank, uses: walks | looks, each: true, begin: armed, stay: armed, run: func(t *thought) {
+	return goal{name: "ranged_crossbow_attack", rank: rank, uses: walks | looks, each: true, begin: armed, stay: armed, run: func(t *thought) {
 		m, o := &t.m.mind, t.prey()
 		if o == nil {
 			return

@@ -55,8 +55,8 @@ var (
 
 	standingSign = signing(behavior{place: placeRotated, stands: onSolid, needs: below, traits: sign})
 	statue       = behavior{place: placeToward, use: useStatue, useWith: useStatue, measure: statueMeasure}
-	wallHead     = behavior{place: placeHead, traits: skull | onWallForm}
-	standingHead = behavior{place: placeRotated, traits: skull}
+	wallHead     = behavior{place: placeHead, update: updateHeadPower, traits: skull | onWallForm}
+	standingHead = behavior{place: placeStandingHead, update: updateHeadPower, traits: skull}
 )
 
 // with returns a copy of a behaviour that has something more.
@@ -75,7 +75,7 @@ func aging(b behavior) behavior {
 	return b
 }
 
-func opened(kind WindowKind) behavior { return behavior{use: opening(kind)} }
+func opened(kind WindowKind) behavior { return behavior{use: opening(kind), views: true} }
 
 func facing(place func(*level, *placing, state) (state, bool)) behavior {
 	return behavior{place: place}
@@ -240,7 +240,7 @@ var classes = map[string]behavior{
 	"ConcretePowderBlock": with(falls, func(b *behavior) {
 		b.place, b.shape, b.traits = placeConcrete, shapeConcretePowder, concretePowder
 	}),
-	"AnvilBlock":     with(falls, func(b *behavior) { b.place, b.use, b.traits = placeRightOf, opening(Anvil), anvil }),
+	"AnvilBlock":     with(falls, func(b *behavior) { b.place, b.use, b.views, b.traits = placeRightOf, opening(Anvil), true, anvil }),
 	"DragonEggBlock": with(falls, func(b *behavior) { b.use, b.attacked, b.traits = useEgg, attackEgg, dragonEgg }),
 	"BrushableBlock": with(falls, func(b *behavior) { b.tick, b.entity, b.read = tickBrushable, newDusty, readDusty }),
 
@@ -288,13 +288,13 @@ var classes = map[string]behavior{
 	"BellBlock":             {place: placeBell, stands: holdsBell, shape: shapeBell, update: updateBell, use: useBell, struck: struckBell, gusted: gustedBell, event: silentEvent},
 
 	// Things to use.
-	"CraftingTableBlock":    {use: opening(Crafting)},
-	"CartographyTableBlock": {use: opening(Cartography)},
-	"SmithingTableBlock":    {use: opening(Smithing)},
-	"StonecutterBlock":      {place: placeToward, use: opening(Stonecutting)},
-	"LoomBlock":             {place: placeToward, use: opening(Loom)},
-	"GrindstoneBlock":       {place: placeMounted, use: opening(Grindstone)},
-	"EnchantingTableBlock":  {use: opening(Enchanting)},
+	"CraftingTableBlock":    opened(Crafting),
+	"CartographyTableBlock": opened(Cartography),
+	"SmithingTableBlock":    opened(Smithing),
+	"StonecutterBlock":      {place: placeToward, use: opening(Stonecutting), views: true},
+	"LoomBlock":             {place: placeToward, use: opening(Loom), views: true},
+	"GrindstoneBlock":       {place: placeMounted, use: opening(Grindstone), views: true},
+	"EnchantingTableBlock":  opened(Enchanting),
 	"BedBlock":              {place: placeBed, followed: followBed, shape: shapeBed, use: useBed, traits: bed},
 	"StrawBedBlock":         {place: placeBed, followed: followBed, shape: shapeBed, use: useStrawBed, traits: bed},
 	"RespawnAnchorBlock":    {use: useAnchor, useWith: useAnchorWith, measure: anchorMeasure, traits: anchor},
@@ -316,7 +316,7 @@ var classes = map[string]behavior{
 	"TrappedChestBlock":          storing("TrappedChestBlock", with(chestLike, func(b *behavior) { b.power, b.strong = trappedPower, trappedStrong })),
 	"EnderChestBlock":            {place: placeToward, use: useEnderChest, event: silentEvent},
 	"BarrelBlock":                storing("BarrelBlock", facing(placeTowardAny)),
-	"ShulkerBoxBlock":            storing("ShulkerBoxBlock", behavior{place: placeOut, use: openShulker, emptied: keepContent, event: silentEvent, traits: shulkerBox}),
+	"ShulkerBoxBlock":            storing("ShulkerBoxBlock", behavior{place: placeOut, use: openShulker, views: true, emptied: keepContent, event: silentEvent, traits: shulkerBox}),
 	"FurnaceBlock":               storing("FurnaceBlock", oven), "BlastFurnaceBlock": storing("BlastFurnaceBlock", oven), "SmokerBlock": storing("SmokerBlock", oven),
 	"BrewingStandBlock": storing("BrewingStandBlock", behavior{run: runMachine}),
 	"DispenserBlock":    storing("DispenserBlock", behavior{place: placeTowardAny, update: updateDispenser, tick: tickDispenser}),
@@ -337,13 +337,13 @@ var classes = map[string]behavior{
 		place: placeJukebox, shape: shapeJukebox, update: updateJukebox, use: useJukebox, useWith: useJukeboxWith, run: runJukebox, power: jukeboxPower, measure: gauge,
 	}),
 	"LecternBlock": storing("LecternBlock", behavior{
-		place: placeToward, use: useLectern, useWith: useLecternWith, run: runLectern, tick: tickLectern, removed: removedPlate,
+		place: placeToward, use: useLectern, views: true, useWith: useLecternWith, run: runLectern, tick: tickLectern, removed: removedPlate,
 		power: whenPowered, strong: plateStrong, measure: gauge,
 	}),
 
-	// Blocks that hold something but do not yet work with it. They are placed and kept like in the game.
-	"BeaconBlock":  {use: opening(Beacon), entity: newBeacon, read: readBeacon, run: runBeacon, removed: removedBeacon},
-	"ConduitBlock": {place: placeSoaked, run: runConduit, removed: removedConduit},
+	// Blocks that do something of their own, most of them with a block entity. Test blocks are only placed and kept.
+	"BeaconBlock":  {use: opening(Beacon), views: true, entity: newBeacon, read: readBeacon, run: runBeacon, removed: removedBeacon},
+	"ConduitBlock": {place: placeSoaked, entity: newConduit, read: readConduit, run: runConduit},
 	"SpawnerBlock": {entity: newCage, read: readCage, run: runCage, useWith: useCageWith, event: silentEvent}, "TrialSpawnerBlock": {entity: newTrial, read: readTrial, run: runTrial, useWith: useTrialWith},
 	"VaultBlock": {place: placeToward, entity: newVault, read: readVault, run: runVault, useWith: useVaultWith, emptied: spillVault}, "StructureBlock": {update: updateStructure},
 	"CommandBlock": {
@@ -357,7 +357,7 @@ var classes = map[string]behavior{
 	"SculkCatalystBlock": {entity: newCatalyst, read: readCatalyst, tick: tickCatalyst, hears: sensorReach}, "SculkSensorBlock": hearing,
 	"CalibratedSculkSensorBlock": with(hearing, func(b *behavior) { b.place, b.hears = placeAhead, calibratedReach }),
 	"SculkShriekerBlock":         {place: placeSoaked, entity: newShrieker, read: readShrieker, tick: tickShrieker, stepOn: steppedShrieker, dug: dugShrieker, hears: sensorReach},
-	"DriedGhastBlock":            {place: placeToward, random: randomGhast, tick: tickGhast},
+	"DriedGhastBlock":            {place: placeToward, followed: followGhast, random: randomGhast, tick: tickGhast},
 	"SnifferEggBlock":            {placed: placedSniffer, tick: tickSniffer},
 
 	"BeehiveBlock":   {place: placeToward, useWith: useHiveWith, measure: hiveMeasure, update: updateHive, run: runHive, dug: dugHive, blown: blownHive, traits: hive},

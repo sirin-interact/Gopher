@@ -139,7 +139,7 @@ func (x *Stand) weightless(s *Entities, e *entity.Entity) bool {
 }
 
 func (x *Stand) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent {
-	if x.idle || w.room.set.StillStands && !x.lively || e.Vehicle != 0 && x.Fire <= 0 || x.rests(w, e) {
+	if x.idle || w.room.set.StillStands && !x.lively || e.Vehicle != 0 && x.Fire <= 0 || !x.Jumping && x.jumpWait == 0 && x.rests(w, e) {
 		return dst
 	}
 	b := &e.Next
@@ -162,6 +162,7 @@ func (x *Stand) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Inten
 	}
 	x.fluids = w.fluidsAround(b, x.eyes)
 	b.Vel = halted(b.Vel)
+	x.leap(s, w.space, b, &x.ground, x.eyes)
 	speed, d := b.Vel, drift{grip: x.grip, fallen: x.Fallen}
 	contact, ok := w.travel(b, &d, &entity.Traits{Gravity: standWeight, Drag: float32(airDrag), Living: true})
 	if !ok {
@@ -170,7 +171,8 @@ func (x *Stand) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Inten
 	}
 	x.ground = contact
 	w.space.Stick(b, &x.ground, entity.Stance{})
-	f := w.feel(e, &d, speed)
+	f := w.s.feel(w.space, newWay(b.Size, e.Body.Pos, b.Pos, speed), d.fallen)
+	b.Vel.Y = f.carry(b.Vel.Y)
 	x.grip = f.grip
 	switch {
 	case x.fluids.Water > 0:
@@ -188,6 +190,7 @@ func (x *Stand) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Inten
 		drag := float64(slip * legDrag)
 		b.Vel = overlay(b.Vel, drag, airDrag, drag)
 	}
+	f.brake(b)
 	switch {
 	case f.wet:
 		x.Fire = 0
@@ -521,5 +524,11 @@ func (s *Entities) dispenseStand(d Dispenser, front geom.BlockPos) bool {
 		return false
 	}
 	e.Dim = d.Level.Dim.Key
-	return s.appear(e, d.Level, "DISPENSER")
+	if !s.appear(e, d.Level, "DISPENSER") {
+		return false
+	}
+	if s.has("minecraft:frostbite") {
+		s.sound(d.Level, e.Body.Pos, "minecraft:entity.armor_stand.place", sourceBlocks, 0.75, 0.8)
+	}
+	return true
 }

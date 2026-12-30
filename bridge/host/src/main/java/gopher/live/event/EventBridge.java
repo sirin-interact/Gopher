@@ -50,6 +50,7 @@ public final class EventBridge {
         WindowEvents.register(this);
         DoingEvents.register(this);
         MobEvents.register(this);
+        ActEvents.register(this);
         RaidEvents.register(this);
     }
 

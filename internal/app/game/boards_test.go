@@ -50,8 +50,12 @@ func TestScoreboardSurvivesARestart(t *testing.T) {
 	if !has(b, func(m *out.Score) bool { return m.Value == 7 }) || !has(b, func(m *out.ShowObjective) bool { return m.Slot == int32(scoreboard.Sidebar) }) {
 		t.Error("Bob does not see the scores")
 	}
-	r.join("Alice")
+	alice := r.join("Alice")
 	r.until("the greeting", func() bool { return r.log.count("[R] Alice joined the game") > 0 })
+	alice.push(in.Chat{Text: "hello"})
+	r.until("the chat", func() bool { return r.log.count("[Not Secure] <Alice> hello") == 1 })
+	r.Execute("execute as Alice run say hi")
+	r.until("the command", func() bool { return r.log.count("[Not Secure] [[R] Alice] hi") == 1 })
 	if got := r.run("list"); !strings.Contains(got, "[R] Alice") {
 		t.Errorf("the list says %s", got)
 	}

@@ -319,9 +319,11 @@ type crowd struct {
 	blasts   int
 	hatched  []key.Key
 	cradle   geom.Vec3 // of the last one
+	skids    []*entity.Entity
 	shots    int
 	portals  int
 	ailing   []key.Key
+	dead     *entity.Entity
 	refuses  bool // everything that spawners let out
 	refused  int
 	pushed   geom.Vec3
@@ -352,6 +354,7 @@ type flash struct {
 func (c *crowd) Omen(*entity.Entity) bool { return c.omen }
 func (c *crowd) Dismiss(e *entity.Entity) { c.Remove(nil, e) }
 func (c *crowd) Catch(*entity.Entity)     {}
+func (c *crowd) Skid(e *entity.Entity)    { c.skids = append(c.skids, e) }
 
 func (c *crowd) HearNote(*tick.Level, geom.BlockPos)        { c.notes++ }
 func (c *crowd) AngerBees(*tick.Level, geom.BlockPos)       { c.angered++ }
@@ -375,7 +378,7 @@ func (c *crowd) Push(e *entity.Entity, v geom.Vec3) { c.pushed, e.Body.Vel = v, 
 func (c *crowd) Describe(e *entity.Entity) Being {
 	name := c.scene.data.Entities[e.Type].Key
 	living := name == "minecraft:cow" || name == "minecraft:stray" || name == "minecraft:player"
-	return Being{Eyes: 0.5, Living: living, InTheWay: living, Weighs: true, Burning: c.burning, Noisy: !c.hushed, Sneaking: c.sneaks}
+	return Being{Eyes: 0.5, Living: living, Dead: e == c.dead, InTheWay: living, Weighs: true, Burning: c.burning, Noisy: !c.hushed, Sneaking: c.sneaks}
 }
 
 func (*crowd) ShotMayGrief(*entity.Entity) bool { return true }

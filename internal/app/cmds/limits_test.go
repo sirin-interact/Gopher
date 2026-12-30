@@ -34,8 +34,8 @@ func TestLimits(t *testing.T) {
 		{"one function too deep", 1 << 30, usualLimit, "function test:endless", deepest, "commands.function.scheduled.single(test:endless)"},
 		{"commands of aliases", 5, usualLimit, "again", 2, cut},
 		{"aliases", usualLimit, usualLimit, "again", mostAliasRuns, "Command /again failed: alias again runs too many other aliases"},
-		{"sources", usualLimit, 4, double(2), 4, ""},
-		{"one source too many", usualLimit, 3, double(2), 0, "command.forkLimit(3)"},
+		{"sources", usualLimit, 5, double(2), 4, ""},
+		{"one source too many", usualLimit, 4, double(2), 0, ""},
 		{"many sources", 1 << 30, 1 << 30, double(18), mostSources, ""},
 		{"more sources because of the rule", 1 << 30, 1 << 30, double(19), 2 * mostSources, ""},
 		{"words", usualLimit, usualLimit, strings.Repeat("execute run ", 8189) + "execute if entity @a run count", 1, ""},
@@ -43,7 +43,7 @@ func TestLimits(t *testing.T) {
 		{"work", usualLimit, usualLimit, "execute if function test:roll run count", rolls, cut},
 		{"chunks that entities load", usualLimit, usualLimit, "execute if function test:far run count", usualEffort/loadEffort - 1, cut},
 		{"blocks", usualLimit, usualLimit, "execute if blocks 0 0 0 31 31 31 0 0 0 all run count", 1, ""},
-		{"too many blocks", usualLimit, usualLimit, "execute if blocks 0 0 0 31 32 31 0 0 0 all run count", 0, "commands.execute.blocks.toobig(32768, 33792)"},
+		{"too many blocks", usualLimit, usualLimit, "execute if blocks 0 0 0 31 32 31 0 0 0 all", 0, "commands.execute.blocks.toobig(32768, 33792)"},
 	} {
 		s, _ := withFunctions(map[string]string{"three": "count\ncount\ncount", "roll": "loot spawn ~ ~ ~ loot {}\ncount\nfunction test:roll", "far": "summon pig 1000 0 0\ncount\nfunction test:far", "endless": "count\nfunction test:endless"})
 		counted := 0

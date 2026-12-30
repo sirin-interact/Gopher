@@ -13,6 +13,8 @@ import (
 const (
 	dispenserDelay = 4
 	equips         = "equip"
+	brushes        = "brush_armadillo"
+	shoots         = "shoot_projectile"
 	quietBottles   = 5023 // the last version of data in which a dispenser that fills a bottle, also out of a hive, only clicks
 )
 
@@ -111,15 +113,19 @@ func (l *level) dispense(p pos, s state, d *Storage, slot int, how func(item.Sta
 	}
 	d.Inventory.Take(slot, 1) // before others hear of its use, because they may break the block
 	used.stack, used.info = given, how(given)
+	works := false
 	for _, kind := range used.info.Kinds {
 		do, ok := dispensers[kind]
 		if !ok {
 			do = (*dispensing).byBeing
 			used.kind = kind
 		}
-		if do(used) {
+		if works = do(used); works {
 			break
 		}
+	}
+	if !works {
+		used.sound(false)
 	}
 	left := used.stack
 	switch replaced := !item.Same(given, single); {
@@ -156,12 +162,42 @@ func (d *dispensing) sound(ok bool) {
 		name = "SOUND_DISPENSER_FAIL"
 	}
 	d.l.happen(d.at, name, 0, 0)
-	if ok {
-		d.smoke()
-	}
+	d.smoke()
 }
 
 func (d *dispensing) smoke() { d.l.happen(d.at, "PARTICLES_SHOOT_SMOKE", int32(d.way), 0) }
+
+const launched = "SOUND_DISPENSER_PROJECTILE_LAUNCH"
+
+// older tells versions that have an event for the launch. The others name most sounds of dispensers themselves.
+func (d *dispensing) older() bool {
+	_, ok := d.l.b.data.LevelEvents[launched]
+	return ok
+}
+
+// launch lets everybody hear and see that something flies away.
+func (d *dispensing) launch() {
+	b, id := d.l.b, d.info.Sound
+	name := b.data.Reg["minecraft:sound_event"].Key(id)
+	event, volume, pitch := launched, float32(1), float32(1.2)
+	switch name {
+	case "minecraft:entity.blaze.shoot":
+		event, volume, pitch = "SOUND_BLAZE_FIREBALL", 2, 0.8+b.rand.Float32()*0.4
+	case "minecraft:entity.firework_rocket.shoot":
+		event = "SOUND_FIREWORK_SHOOT"
+	case "minecraft:entity.wind_charge.throw":
+		event, volume, pitch = "SOUND_WIND_CHARGE_SHOOT", 0.5, 0.4/(b.rand.Float32()*0.4+0.8)
+	default:
+		id = b.sounds.Launch
+	}
+	if d.older() {
+		d.l.happen(d.at, event, 0, 0)
+	} else {
+		at, to := block.Middle(d.at), block.Toward(d.way)
+		d.l.soundAt(geom.Vec3{X: at.X + to.X/2, Y: at.Y + to.Y/2, Z: at.Z + to.Z/2}, id, volume, pitch, 0)
+	}
+	d.smoke()
+}
 
 // dispensers are the kinds that have to do with blocks. Everything else is the business of entities.
 var dispensers = map[string]func(*dispensing) bool{
@@ -197,6 +233,11 @@ func (d *dispensing) moisten() bool {
 	if !d.l.b.env.Items.IsWater(d.stack) || !d.l.muddy(d.front(), nil, nil) {
 		return false
 	}
+	corner := geom.Vec3{X: float64(d.at.X), Y: float64(d.at.Y) + 1, Z: float64(d.at.Z)}
+	for range 5 { // above the dispenser, not the mud
+		d.l.smoke(geom.Vec3{X: corner.X + d.l.b.rand.Float64(), Y: corner.Y, Z: corner.Z + d.l.b.rand.Float64()}, "splash", 1, 0, 1)
+	}
+	d.l.sound(d.at, d.l.b.sounds.BottleEmpty, 1, 1, 0)
 	d.spend(one(d.l.b.known.bottle))
 	d.sound(true)
 	return true
@@ -221,11 +262,22 @@ func (d *dispensing) crown() bool {
 
 func (d *dispensing) byBeing() bool {
 	left, ok := d.l.b.env.Beings.Dispense(d.l.place(d.at, d.state), d.way, d.kind, d.stack, d.info)
-	if ok {
-		d.stack = left
+	if !ok {
+		d.l.b.brushFailed = d.l.b.brushFailed || d.kind == brushes
+		return false
+	}
+	d.stack = left
+	switch d.kind {
+	case shoots:
+		d.launch()
+	case "ignite":
+		d.struck()
+	case brushes:
+		d.sound(!d.older() || !d.l.b.brushFailed)
+	default:
 		d.sound(true)
 	}
-	return ok
+	return true
 }
 
 func (d *dispensing) drop() bool {
@@ -265,6 +317,8 @@ func (d *dispensing) emptyBucket() bool {
 		if !d.l.air(d.front()) || !d.l.set(d.front(), d.l.b.kinds[d.l.b.blockOf(d.stack)].base, notify) {
 			return false
 		}
+		d.l.sound(d.front(), d.l.b.sounds.BucketEmptySnow, 1, 1, 0)
+		d.l.noiseAt(noise.BlockPlace, d.front(), nil, 0)
 	default:
 		if d.l.b.data.InBucket(d.stack.Item) == registry.None {
 			return false
@@ -282,20 +336,27 @@ func (d *dispensing) emptyBucket() bool {
 func (d *dispensing) fillBucket() bool {
 	l, t, k := d.l, d.l.b.table, &d.l.b.known
 	s := l.get(d.front())
-	full := k.waterBucket
+	full, sound := k.waterBucket, l.b.sounds.BucketFill
 	switch {
 	case l.kind(s).is(powderSnow):
-		full = k.snowBucket
+		full, sound = k.snowBucket, l.b.sounds.BucketFillSnow
 	case !l.scooped(s):
 		return false
 	case t.Liquid(s) == block.Lava:
-		full = k.lavaBucket
+		full, sound = k.lavaBucket, l.b.sounds.BucketFillLava
 	}
 	rest := block.Air
 	if t.Is(s, block.Waterlogged) {
 		rest = t.Put(s, block.Waterlogged, false)
 	}
 	l.set(d.front(), rest, notify)
+	l.noiseAt(noise.FluidPickup, d.front(), nil, 0)
+	if full == k.snowBucket {
+		l.b.showBreak(l, d.front(), s, 0)
+	}
+	if !d.older() {
+		l.sound(d.front(), sound, 1, 1, 0)
+	}
 	d.spend(one(full))
 	d.sound(true)
 	return true
@@ -323,6 +384,11 @@ func (d *dispensing) fillBottle() bool {
 	return true
 }
 
+// wasteful tells 26.2 and 26.3, where flint and steel wears and clicks as if it had lit something, whatever is there.
+func (d *dispensing) wasteful() bool {
+	return d.older() && d.l.b.entityNamed("minecraft:sulfur_cube") != registry.None
+}
+
 func (d *dispensing) ignite() bool {
 	if d.kind = "ignite"; d.byBeing() {
 		return true
@@ -338,18 +404,32 @@ func (d *dispensing) ignite() bool {
 		}
 	case l.kind(s).is(burnable) && !t.Is(s, block.Lit) && !t.Is(s, block.Waterlogged):
 		l.set(at, t.Put(s, block.Lit, true), notify)
+		l.noiseAt(noise.BlockChange, at, nil, s)
 	case t.Any(s, registry.Air) && (l.kind(fire).stands(l, at, fire) || l.portalFits(at, block.Right(d.way))):
 		if ok = l.b.env.Listener.Igniting(l.place(at, s), ByFlint, nil, d.at) && l.get(at) == s; ok {
 			l.set(at, fire, notify)
+			l.noiseAt(noise.BlockPlace, at, nil, fire)
 		}
 	default:
-		ok = false
+		ok = d.wasteful()
 	}
 	if ok {
 		d.stack = l.b.env.Items.Worn(d.stack, l.b.env.Items.Wear(d.stack, 1))
+		d.struck()
+	} else {
+		d.sound(false)
 	}
-	d.sound(ok)
 	return true
+}
+
+// struck is how flint and steel sounds that has worked.
+func (d *dispensing) struck() {
+	if d.older() {
+		d.sound(true)
+		return
+	}
+	d.l.sound(d.front(), d.l.b.sounds.FlintUse, 1, d.l.b.rand.Float32()*0.4+0.8, 0)
+	d.smoke()
 }
 
 func (d *dispensing) growPlant() bool {
@@ -389,6 +469,8 @@ func (d *dispensing) placeBlock() bool {
 		s := l.b.table.Turn(l.soaked(at, l.b.kinds[id].base), side)
 		if ok = l.free(at, s) && l.set(at, s, notify); ok {
 			l.imprint(at, d.stack, nil)
+			l.ownSound(at, s, placeSound, 0)
+			l.noiseAt(noise.BlockPlace, at, nil, s)
 			d.spend(item.Stack{})
 		}
 	}
@@ -399,10 +481,15 @@ func (d *dispensing) placeBlock() bool {
 func (d *dispensing) chargeAnchor() bool {
 	at := d.front()
 	s := d.l.get(at)
-	if !d.l.kind(s).is(anchor) || d.l.b.table.Get(s, block.Charges) >= 4 {
+	if !d.l.kind(s).is(anchor) {
 		return false
 	}
+	if d.l.b.table.Get(s, block.Charges) >= 4 {
+		d.sound(false)
+		return true
+	}
 	d.l.set(at, d.l.b.table.With(s, block.Charges, d.l.b.table.Get(s, block.Charges)+1), notify)
+	d.l.noiseAt(noise.BlockChange, at, nil, s)
 	d.l.sound(at, d.l.b.sounds.AnchorCharge, 1, 1, 0)
 	d.spend(item.Stack{})
 	d.sound(true)
@@ -424,6 +511,14 @@ func (d *dispensing) transform() bool {
 			next = l.b.table.Copy(s, next)
 		}
 		l.set(at, next, notify)
+		if !d.older() {
+			l.noiseAt(noise.BlockChange, at, nil, next)
+		}
+		sound := t.Sound
+		if sound == registry.None && t.LevelEvent.Number != 0 && t.LevelEvent == l.b.data.LevelEvents["PARTICLES_WAX_ON"] {
+			sound = l.b.sounds.Wax // the event is silent since 26.3
+		}
+		l.sound(at, sound, 1, 1, 0)
 		if t.LevelEvent.Number != 0 {
 			l.showEvent(at, t.LevelEvent, 0, 0)
 		}

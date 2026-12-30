@@ -204,7 +204,7 @@ func (s *schema) javaLayout() []byte {
 		{"OFF_TABLE", ring.OffTable}, {"TABLE_STRIDE", ring.TableStride}, {"TABLE_CONTROL", ring.TableControl}, {"TABLE_DOWN_LOG2", ring.TableDownLog2},
 		{"TABLE_UP_LOG2", ring.TableUpLog2}, {"TABLE_DOWN", ring.TableDown}, {"TABLE_UP", ring.TableUp}, {"TABLE_FRAGMENT", ring.TableFragment},
 		{"OFF_PLUGIN", ring.OffPlugin}, {"OFF_EVENT", ring.OffEvent}, {"OFF_SINCE", ring.OffSince}, {"OFF_DEPTH", ring.OffDepth},
-		{"OFF_HEARTBEAT", ring.OffHeartbeat}, {"OFF_THREADS", ring.OffThreads}, {"THREADS", ring.Threads}, {"THREAD_STRIDE", ring.ThreadStride},
+		{"OFF_HEARTBEAT", ring.OffHeartbeat}, {"OFF_ROSTER", ring.OffRoster}, {"OFF_THREADS", ring.OffThreads}, {"THREADS", ring.Threads}, {"THREAD_STRIDE", ring.ThreadStride},
 		{"THREAD_GIVEN", ring.ThreadGiven}, {"THREAD_DONE", ring.ThreadDone}, {"OFF_WANTED", ring.OffWanted}, {"CONTROL_STRIDE", ring.ControlStride}, {"CTL_TAIL", ring.CtlTail},
 		{"CTL_HEAD", ring.CtlHead}, {"CTL_CONSUMER", ring.CtlConsumer}, {"CTL_PRODUCER", ring.CtlProducer}, {"OFF_SECTIONS", ring.OffSections},
 		{"SECTIONS", ring.Sections}, {"OFF_LATENCIES", ring.OffLatencies},
@@ -303,6 +303,10 @@ func (s *schema) javaCore() []byte {
 	g.p("    private final Link link;\n")
 	g.p("    public Core(Link link) {")
 	g.p("        this.link = link;")
+	g.p("    }\n")
+	g.p("    /** See {@link Link#moment}. */")
+	g.p("    public long moment() {")
+	g.p("        return link.moment();")
 	g.p("    }")
 	for _, m := range s.methods {
 		if m.kind != "op" {
@@ -326,7 +330,11 @@ func (s *schema) javaCore() []byte {
 		case m.result == nil:
 			g.p("        port.call(%d);", m.number)
 		default:
-			g.p("        In ans = port.call(%d);", m.number)
+			send := "call"
+			if m.pure {
+				send = "ask"
+			}
+			g.p("        In ans = port.%s(%d);", send, m.number)
 			g.p("        return %s;", javaRead("ans", *m.result))
 		}
 		g.p("    }")

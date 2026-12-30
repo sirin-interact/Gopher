@@ -8,9 +8,11 @@ import gopher.live.Live;
 import gopher.live.entity.HostEntity;
 import gopher.value.item.HostStack;
 import gopher.value.item.Stacks;
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.function.Consumer;
 import org.bukkit.Location;
 import org.bukkit.entity.HumanEntity;
 import org.bukkit.event.inventory.InventoryType;
@@ -55,6 +57,7 @@ public abstract class HostPlayerInventory extends SlotInventory implements Playe
         if (!Live.onServerThread()) {
             return null;
         }
+        Lent.hurry(); // as before every op: plugins may have changed an item in its official form
         int id = owner.getEntityId();
         int revision = entity.isInWorld() && Live.players().byUuid(owner.getUniqueId()) == owner
                 ? Live.region().inventoryRevision(id) : -1;
@@ -74,6 +77,7 @@ public abstract class HostPlayerInventory extends SlotInventory implements Playe
     }
 
     public void remember() {
+        views = null;
         reading = null;
         last = readAll();
     }
@@ -146,20 +150,116 @@ public abstract class HostPlayerInventory extends SlotInventory implements Playe
 
     @Override
     protected void write(int slot, ItemStack item) {
+        if (Live.onServerThread() && views != null) {
+            views[slot] = null;
+        }
+        store(slot, item);
+    }
+
+    private void store(int slot, ItemStack item) {
         entity.change(core -> core.playerSetInvItem(owner.getEntityId(), (short) slot, Stacks.toWire(item)));
         Lent.changed();
     }
 
     @Override
     protected void writeAll(List<ItemStack> items) {
+        if (Live.onServerThread()) {
+            views = null;
+        }
         List<Item> stored = items.stream().map(Stacks::toWire).toList();
         entity.change(core -> core.playerSetInvAll(owner.getEntityId(), stored));
         Lent.changed();
     }
 
+    // Distinct wrappers for one slot share the same item. A retained wrapper
+    // must not keep a player alive, or an inventory keep unused items alive.
+    private static final class View extends WeakReference<HostPlayerInventory> implements Consumer<HostStack> {
+        private final int slot;
+        private WeakReference<HostStack> item;
+
+        View(HostPlayerInventory inventory, int slot) {
+            super(inventory);
+            this.slot = slot;
+        }
+
+        HostStack open(HostStack content) {
+            HostStack stack = Stacks.mirror(content, this);
+            item = new WeakReference<>(stack);
+            return stack;
+        }
+
+        @Override
+        public void accept(HostStack changed) {
+            if (!Live.onServerThread()) {
+                item.clear();
+                return;
+            }
+            HostPlayerInventory inventory = get();
+            if (inventory != null && item.get() == changed) {
+                inventory.writeBack(slot, this, changed);
+            }
+        }
+    }
+
+    private View[] views;
+    private int viewsPlayer;
+    private long viewsRevision;
+
+    private boolean refreshViews() {
+        int id = owner.getEntityId();
+        if (views == null || viewsPlayer != id) {
+            views = new View[SIZE];
+            viewsPlayer = id;
+            viewsRevision = 0;
+        }
+        int revision = Live.region().inventoryRevision(id);
+        if (revision > 0 && (viewsRevision == 0 || revision == viewsRevision)) {
+            viewsRevision = revision;
+            return true;
+        }
+        View[] tracked = views;
+        var changes = entity.ask(player -> Live.core().playerInvChanges(player, viewsRevision));
+        if (tracked != views || owner.getEntityId() != id || changes == null || changes.revision() <= 0) {
+            return false;
+        }
+        for (long dirty = changes.slots(); dirty != 0; dirty &= dirty - 1) {
+            views[Long.numberOfTrailingZeros(dirty)] = null;
+        }
+        viewsRevision = changes.revision();
+        return true;
+    }
+
     @Override
     protected ItemStack live(int slot, HostStack content) {
-        return entity.isGone() ? present(content) : Mirrors.of(this, slot, content);
+        if (content.isEmpty()) {
+            return null;
+        }
+        if (!Live.onServerThread() || entity.isGone()) {
+            return content;
+        }
+        if (!refreshViews()) {
+            return content.clone();
+        }
+        HostStack stack = views[slot] == null ? null : views[slot].item.get();
+        if (stack == null) {
+            View view = new View(this, slot);
+            stack = view.open(content);
+            views[slot] = view;
+        }
+        return stack.view();
+    }
+
+    private void writeBack(int slot, View view, HostStack stack) {
+        if (entity.isGone() || views == null || views[slot] != view || !refreshViews() || views[slot] != view) {
+            return;
+        }
+        // An edit replaces the wire value once but keeps the same live item.
+        // This also covers reducing a stack to zero and raising the count again.
+        long before = viewsRevision;
+        store(slot, stack);
+        if (views != null && views[slot] == view) {
+            viewsRevision = before + 1;
+        }
     }
 
     private static int slotOf(EquipmentSlot slot) {

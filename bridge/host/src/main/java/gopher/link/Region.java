@@ -88,6 +88,11 @@ public final class Region {
         return playerValue(Layout.OFF_LATENCIES, id);
     }
 
+    /** Changes on a join, departure or transfer. Zero until a player has been reported. */
+    public long rosterRevision() {
+        return (long) LONGS.getVolatile(memory, (long) Layout.OFF_ROSTER);
+    }
+
     /** A world transfer may be in progress, or the slot may belong to another session. */
     public int playerWorld(int id) {
         return playerValue(Layout.OFF_PLAYER_WORLDS, id);

@@ -78,7 +78,7 @@ func (c *client) introduce(voucher string) *writer {
 	if err != nil {
 		c.Fatal(err)
 	}
-	w := &writer{client: c, session: &signed.Session{Expires: time.Now().Add(time.Hour).UnixMilli(), Key: b, Voucher: []byte(voucher)}}
+	w := &writer{client: c, clock: time.Now().UnixMilli(), session: &signed.Session{Expires: time.Now().Add(time.Hour).UnixMilli(), Key: b, Voucher: []byte(voucher)}}
 	rand.Read(w.session.ID[:])
 	c.push(in.ChatSession{Session: *w.session})
 	return w
@@ -294,6 +294,124 @@ func TestUnsignedChat(t *testing.T) {
 	a.expect("disguised hi") // because its client accepts nothing else
 }
 
+// TestMarkInTheLog tells owners which lines nobody can prove.
+func TestMarkInTheLog(t *testing.T) {
+	for _, strict := range []bool{false, true} {
+		_, options := secured(strict)
+		r := newRig(t, options)
+		r.plugin.chatting = func(_ context.Context, _ *Player, s *Said) error {
+			switch s.Content.Value {
+			case "change":
+				s.Content = text.Plain("changed")
+			case "format":
+				s.Line = &text.Text{Value: "[A] format"}
+			}
+			return nil
+		}
+		a, b := r.ready("A"), r.ready("B")
+		logs := func(want string) {
+			t.Helper()
+			a.lines(1)
+			b.lines(1)
+			r.log.mu.Lock()
+			defer r.log.mu.Unlock()
+			if !slices.Contains(r.log.lines, want) {
+				t.Errorf("strict %v: no %q in %q", strict, want, r.log.lines)
+			}
+			r.log.lines = nil
+		}
+		a.push(in.Chat{Text: "early"})
+		logs("[Not Secure] <A> early")
+		a.push(in.Chat{Text: "format"})
+		logs("[Not Secure] [A] format")
+		w := a.introduce("good")
+		w.known()
+		w.say("hello")
+		logs("<A> hello")
+		w.say("change")
+		logs("<A> changed")
+		w.say("format")
+		logs("[A] format")
+		a.Speak("by a plugin")
+		logs("[Not Secure] <A> by a plugin")
+
+		const late = "A has signed a message more than 5 minutes ago"
+		w = a.introduce("good")
+		w.clock -= (5*time.Minute - 20*time.Second).Milliseconds()
+		w.say("slow")
+		logs("<A> slow")
+		w = a.introduce("good")
+		w.clock -= (5*time.Minute + time.Second).Milliseconds()
+		w.say("late")
+		b.expect("signed late late")
+		a.lines(1)
+		if !r.log.has("[Not Secure] <A> late") || !r.log.has(late) {
+			t.Errorf("strict %v: a late message is logged as %q", strict, r.log.lines)
+		}
+	}
+}
+
+// TestWrongSignatures are refused, but not when a proxy may be the reason for them and nobody has to sign.
+func TestWrongSignatures(t *testing.T) {
+	for _, c := range []struct{ strict, direct bool }{{true, false}, {true, true}, {false, true}, {false, false}} {
+		t.Run(fmt.Sprintf("%+v", c), func(t *testing.T) {
+			_, options := secured(c.strict)
+			r := newRig(t, func(o *Options) { options(o); o.Settings.Direct = c.direct })
+			a, b := r.ready("A"), r.ready("B")
+			w := a.introduce("good")
+			w.known()
+			w.next++
+			w.say("a gap")
+			w.say("then")
+			if !c.strict && !c.direct {
+				b.expect("disguised a gap", "disguised then")
+				if r.log.has("cannot chat") || !r.log.has("[Not Secure] <A> then") {
+					t.Errorf("log %q", r.log.lines)
+				}
+				return
+			}
+			w.order("me", "in a command")
+			a.expect("system chat.disabled.invalid_signature", "system chat.disabled.chain_broken", "system chat.disabled.chain_broken")
+			w = a.introduce("good")
+			w.session.Expires = 1
+			w.push(in.ChatSession{Session: *w.session})
+			w.say("too old")
+			a.expect("system chat.disabled.expiredProfileKey")
+			if !r.log.has("A cannot chat: chat.disabled.expiredProfileKey") || !r.log.has("A cannot chat: chat.disabled.chain_broken") {
+				t.Errorf("log %q", r.log.lines)
+			}
+			if list := b.read(); len(pick[*out.PlayerChat](list))+len(pick[*out.DisguisedChat](list)) != 0 || len(r.commands.lines) != 0 {
+				t.Errorf("others hear %v, commands %q", list, r.commands.lines)
+			}
+		})
+	}
+}
+
+// TestSpeechWithinCommands is not signed by clients, so nobody may ask for that.
+func TestSpeechWithinCommands(t *testing.T) {
+	_, options := secured(true)
+	r := newRig(t, func(o *Options) { options(o); o.Settings.CommandLines = -1 })
+	a, b := r.ready("A"), r.ready("B")
+	r.commands.run = func(p *Player, line string) {
+		if proof, ok := p.Vouched("hi"); ok {
+			r.Chat(&out.PlayerChat{Sender: p.profile.ID, Content: line, Proof: proof}, r.Players())
+		}
+	}
+	a.introduce("good").known()
+	for _, line := range []string{"execute run say hi", "function a:b", "return run me hi", "sayings hi"} {
+		a.push(in.RunCommand{Line: line})
+		b.expect("disguised " + line)
+		a.lines(1)
+	}
+	for _, line := range []string{"say hi", "me hi", "msg B hi", "tell B hi", "w B hi", "teammsg hi", "tm hi", "minecraft:say hi"} {
+		a.push(in.RunCommand{Line: line})
+		a.expect("system chat.disabled.invalid_command_signature")
+	}
+	if n := r.log.count("A has sent a command without the signature that it needs"); n != 8 {
+		t.Errorf("%d lines in the log", n)
+	}
+}
+
 // TestSlowKey holds back what a player says until its key is checked, and keeps the order.
 func TestSlowKey(t *testing.T) {
 	n, options := secured(true)
@@ -439,5 +557,50 @@ func TestManySigners(t *testing.T) {
 			}
 			return count == 40
 		})
+	}
+}
+
+func TestNamesInChat(t *testing.T) {
+	teams := false
+	here := func(p *Player) {
+		if p.gone {
+			t.Error("asked about somebody who has left")
+		}
+	}
+	r := newRig(t, func(o *Options) {
+		o.NameOf = func(p *Player) text.Text { here(p); return text.Plain("[Red] " + p.profile.Name) }
+		o.TeamNames = func(p *Player) bool { here(p); return teams }
+	})
+	a, b := r.ready("A"), r.ready("B")
+	for _, c := range []struct {
+		teams, leaves bool
+		want          string
+	}{{false, false, "A"}, {true, false, "[Red] A"}, {true, true, "[Red] A"}} {
+		teams = c.teams
+		a.Speak("hi")
+		if c.leaves {
+			a.Kick(text.Plain("enough"))
+		}
+		var names []string
+		b.until("a line", func() bool {
+			for _, m := range b.read() {
+				switch m := m.(type) {
+				case *out.PlayerChat:
+					names = append(names, plainText(m.Name))
+				case *out.DisguisedChat:
+					names = append(names, plainText(m.Name))
+				}
+			}
+			return len(names) > 0
+		})
+		if !slices.Equal(names, []string{c.want}) {
+			t.Errorf("%+v: chat calls the player %q", c, names)
+		}
+		r.log.mu.Lock()
+		if !slices.Contains(r.log.lines, "[Not Secure] <"+c.want+"> hi") {
+			t.Errorf("%+v: log %q", c, r.log.lines)
+		}
+		r.log.lines = nil
+		r.log.mu.Unlock()
 	}
 }

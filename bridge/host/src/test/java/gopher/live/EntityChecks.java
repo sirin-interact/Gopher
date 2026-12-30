@@ -11,6 +11,7 @@ import static gopher.value.Check.same;
 
 import gopher.boot.HostContext;
 import gopher.gen.Loc;
+import gopher.gen.Num;
 import gopher.link.TestRegion;
 import gopher.live.entity.EntityKinds;
 import gopher.live.world.HostWorld;
@@ -120,6 +121,35 @@ final class EntityChecks {
         same(home, alice.getWorld());
     }
 
+    public static void fillingLocationsKeepsTheCallersObject() {
+        Player alice = player("Alice");
+        Location target = new Location(null, 0, -20, 0, 40, 60);
+        holds(alice.getLocation(target) == target, "same object");
+        same(alice.getLocation(), target);
+        target.setY(-20);
+        same(alice.getLocation(), alice.getLocation(target));
+        target.setWorld(Bukkit.getWorld("world_nether"));
+        same(alice.getLocation(), alice.getLocation(target));
+
+        class Target extends Location {
+            private int assigned;
+
+            Target() {
+                super(alice.getWorld(), 0, 0, 0);
+            }
+
+            @Override
+            public void setWorld(World world) {
+                assigned++;
+                super.setWorld(world);
+            }
+        }
+        Target custom = new Target();
+        int before = custom.assigned;
+        holds(alice.getLocation(custom) == custom, "plugin location");
+        same(before + 1, custom.assigned);
+    }
+
     public static void oneObjectStandsForOneEntity() {
         Cow cow = world().spawn(place(), Cow.class);
         same(true, Bukkit.getEntity(cow.getUniqueId()) == cow);
@@ -188,6 +218,17 @@ final class EntityChecks {
         holds(sheep.isValid(), "in the world");
     }
 
+    /** Plugins may have it for long, so it stays the one, although another thread has seen its new number earlier. */
+    public static void anEntityIsOneObjectInEveryWorld() {
+        Cow cow = world().spawn(place(), Cow.class);
+        int old = cow.getEntityId();
+        Runnable note = core.renumberSilently(old);
+        holds(Bukkit.getEntity(cow.getUniqueId()).getEntityId() != old, "a new number");
+        note.run();
+        holds(Bukkit.getEntity(cow.getUniqueId()) == cow && cow.getEntityId() != old && cow.isValid(), "the same one");
+        cow.remove();
+    }
+
     public static void entitiesAreChanged() {
         Zombie zombie = world().spawn(place(), Zombie.class);
         zombie.setVelocity(new Vector(0, 1, 0));
@@ -214,6 +255,22 @@ final class EntityChecks {
         Rabbit rabbit = world().spawn(place(), Rabbit.class);
         rabbit.setRabbitType(Rabbit.Type.THE_KILLER_BUNNY);
         same(Rabbit.Type.THE_KILLER_BUNNY, rabbit.getRabbitType());
+    }
+
+    public static void jumpingIsIndependentOfInput() {
+        Player alice = player("Alice");
+        var keys = alice.getCurrentInput();
+        Cow cow = world().spawn(place(), Cow.class);
+        for (LivingEntity who : List.<LivingEntity>of(alice, cow)) {
+            var before = who.getVelocity();
+            who.setJumping(true);
+            holds(who.isJumping(), "jumping");
+            same(before, who.getVelocity());
+            who.setJumping(false);
+            holds(!who.isJumping(), "stopped jumping");
+        }
+        same(keys, alice.getCurrentInput());
+        cow.remove();
     }
 
     public static void effectsAndAttributesCount() {
@@ -339,6 +396,49 @@ final class EntityChecks {
             cow.setGlowing(true);
             holds(cow.isGlowing(), "it sees what it has done");
         }, 0);
+    }
+
+    /** Some plugins look at all mobs around each player, every second. Whatever may change something ends what is remembered. */
+    public static void theServerAsksOnceUntilSomethingChanges() {
+        Cow cow = world().spawn(place(), Cow.class);
+        Cow calf = world().spawn(place(), Cow.class);
+        cow.setHealth(20);
+        List<Integer> ops = core.record();
+        for (int i = 0; i < 100; i++) {
+            holds(cow.isValid() && cow.isAdult() && !cow.isInsideVehicle(), "it lives");
+            same(20.0, cow.getHealth());
+            same(10.0, cow.getLocation().getX());
+            same(world(), cow.getWorld());
+            cow.getAttribute(Attribute.MAX_HEALTH);
+        }
+        holds(ops.size() < 10, ops.size() + " questions about one cow");
+        holds(Num.values().length <= Long.SIZE, "a glance has one bit for each kind of number");
+        cow.damage(5);
+        same(15.0, cow.getHealth());
+        cow.getAttribute(Attribute.MAX_HEALTH).setBaseValue(30);
+        same(30.0, cow.getAttribute(Attribute.MAX_HEALTH).getValue());
+        same(null, calf.getVehicle());
+        cow.addPassenger(calf);
+        same(cow, calf.getVehicle());
+        cow.teleport(place().add(0, 5, 0));
+        same(place().getY() + 5, cow.getLocation().getY());
+        core.kill(cow.getEntityId());
+        holds(cow.isDead(), "dead");
+    }
+
+    /** The core hears of changed blocks before anything is said about entities, whether that is remembered or not. */
+    public static void looksAtEntitiesHoldNothingBack() {
+        Cow cow = world().spawn(place(), Cow.class);
+        cow.setHealth(20);
+        world().getBlockAt(12, 100, 12).setType(Material.STONE, false);
+        world().getBlockAt(12, 101, 12).setType(Material.STONE, false);
+        cow.getHealth();
+        same(20.0, cow.getHealth());
+        List<Integer> ops = core.record();
+        world().getBlockAt(12, 100, 12).setType(Material.GOLD_BLOCK, false);
+        holds(ops.isEmpty(), "only the first changes of a tick do not wait");
+        same(20.0, cow.getHealth());
+        holds(!ops.isEmpty(), "the block still waits");
     }
 
     /** What leaves with its chunk was healthy. */

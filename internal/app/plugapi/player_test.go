@@ -47,6 +47,12 @@ func TestPlayers(t *testing.T) {
 		}
 		_, err = core.PlayerInvItem(c.id, 41)
 		r.wantErr("slot 41", err, ErrArgument)
+		changes, err := core.PlayerInvChanges(c.id, 0)
+		if err != nil || changes.Revision < 1 {
+			t.Errorf("inventory revision %d, %v", changes.Revision, err)
+		}
+		_, err = core.PlayerInvChanges(c.id, -1)
+		r.wantErr("inventory revision", err, ErrArgument)
 
 		if err := core.PlayerSetMode(c.id, 1); err != nil {
 			t.Error(err)
@@ -283,8 +289,8 @@ func TestRespawn(t *testing.T) {
 		if err := core.EntitySetNumber(c.id, uint16(NumHealth), 0); err != nil {
 			t.Error(err)
 		}
-		if list, _ := core.WorldEntities(0, nil); len(list) != 3 {
-			t.Errorf("%d entities after a death with two stacks", len(list))
+		if list, _ := core.WorldEntities(0, nil); len(list.All) != 3 {
+			t.Errorf("%d entities after a death with two stacks", len(list.All))
 		}
 		body := r.people[entity.ID(c.id)].body
 		to, ok := r.entities.Respawn(body, r.homeOf())
@@ -345,7 +351,7 @@ func TestServer(t *testing.T) {
 			t.Errorf("sizes of all entities %v, %v", sizes, err)
 		}
 		times, _ := s.Get("tickTimes")
-		if list, _ := times.([]int64); len(list) == 0 || len(list) > tickSamples || slices.Min(list) <= 0 {
+		if list, _ := times.([]int64); len(list) == 0 || len(list) > 100 || slices.Min(list) <= 0 || !slices.Equal(list, r.engine.TickTimes()) {
 			t.Errorf("tick times %v", times)
 		}
 		if p, err := core.ServerOfflineByName("steve"); err != nil || p == nil || p.ID != idFor("Steve") {

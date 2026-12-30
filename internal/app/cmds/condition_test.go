@@ -20,7 +20,7 @@ const conditionLines = `execute if entity @a; execute if entity Nobody; execute 
 execute if biome 1 2 3 plains; execute unless biome 1 2 3 nonsense; execute if biome 100 2 3 plains; execute if biome 1 999 3 plains; execute if block 1 2 3 #logs; execute unless block 1 2 3 nonsense; execute if block 100 2 3 air
 execute if blocks 0 40 0 3 43 3 4 40 4 all; execute if blocks 0 40 0 3 43 3 4 40 4 masked; execute unless blocks 0 40 0 3 43 3 4 40 4 all; execute if blocks 0 0 0 31 31 32 0 0 0 all; execute if blocks 0 0 0 31 32 31 0 0 0 all
 execute if data block 1 40 3 x; execute if data entity Alice Pos[]; execute if data entity Nobody Pos; execute if data storage test:none x; execute unless data storage test:none x; execute if data storage test:none x[
-execute if dimension overworld; execute if dimension the_nether; execute if dimension nonsense; execute if function test:none; execute if function test:none run seed; execute if loaded 1 2 3; execute if loaded 100 2 3
+execute if dimension overworld; execute if dimension the_nether; execute if dimension nonsense; execute if function test:none; function test:none; execute if loaded 1 2 3; execute if loaded 100 2 3
 execute if items block 1 40 3 container.* *; execute if items entity Alice weapon.mainhand *; execute if items entity Nobody weapon *; execute if items entity Alice nonsense *; execute if items entity Alice weapon #nonsense
 execute if predicate {condition:"random_chance",chance:1}; execute if predicate {condition:"nonsense"}; execute if predicate test:none; execute if slots entity Alice weapon.*; execute if slots block 1 40 3 container.*
 execute if score Alice kills matches 1..; execute if score Alice kills = Bob kills; execute if score Alice nonsense matches 1; execute if score * kills matches 1; execute if score @a kills matches 1; execute if score Alice kills matches 2..1
@@ -152,10 +152,13 @@ func askEverything(t *testing.T, g *game, c *Commands) {
 		}
 	}
 	for _, f := range fails {
-		for _, line := range []string{"execute if " + f.line, "execute unless " + f.line, "execute if " + f.line + " run spy 1", "execute unless " + f.line + " run spy 1"} {
+		for _, line := range []string{"execute if " + f.line, "execute unless " + f.line} {
 			_, ok := c.Run(src, line)
 			equal(t, line, ok, false)
 			same(t, line, alice.said(), f.message)
+			_, ok = c.Run(src, line+" run spy 1") // which ends without a word, as on the official server
+			equal(t, line+" run", ok, true)
+			same(t, line+" run", alice.said())
 			equal(t, line+" lets the source through", len(seen.names()), 0)
 		}
 	}
@@ -268,7 +271,8 @@ func TestConditionsInLines(t *testing.T) {
 		{"x ask nobody if entity @a", 0, true, "", "", ""},
 		{"x all ask if entity @s[name=Bob]", 1, true, "commands.execute.conditional.pass_count(1)", "Alice false 0, Bob true 1", ""},
 		{"x all ask if entity @a", 4, true, "commands.execute.conditional.pass_count(2) commands.execute.conditional.pass_count(2)", "Alice true 2, Bob true 2", ""},
-		{"x if block 100 0 0 air run spy 5", 0, false, "argument.pos.unloaded", "", ""},
+		{"x if block 100 0 0 air run spy 5", 0, true, "", "", ""},
+		{"x if block 100 0 0 air", 0, false, "argument.pos.unloaded", "", ""},
 		{"x all ask unless block 100 0 0 air", 0, true, "", "Alice false 0, Bob false 0", ""},
 		{"x all ask unless block 100 0 0 air run spy 5", 0, true, "", "", ""},
 		{"x if entity @a ask run spy fail", 0, true, "", "Server false 0", "Server"},
@@ -296,7 +300,7 @@ func TestFunctionCondition(t *testing.T) {
 		if _, ok := c.Run(c.ConsoleSource(false), "execute "+word+" function test:none"); ok || !strings.HasPrefix(g.console[0], "command.unknown.command") {
 			t.Errorf("%s function at the end: %v %q", word, ok, g.console)
 		}
-		g.says(t, c, "execute "+word+" function test:none run seed", "arguments.function.unknown(test:none)")
+		g.says(t, c, "execute "+word+" function test:none run seed")
 	}
 }
 

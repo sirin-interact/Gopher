@@ -277,11 +277,13 @@ func (c chat) message(l *cmds.Line) *out.PlayerChat {
 
 func (c chat) Everyone(l cmds.Line) {
 	if l.From.Player == nil {
-		c.sessions.Broadcast(c.decorated(&l))
+		line := c.decorated(&l)
+		c.log.Infof("%s%s", session.Mark(nil), c.lang.Coded(line))
+		c.publisher.Readers(&out.SystemChat{Text: line})
 		return
 	}
 	if m := c.message(&l); m != nil {
-		c.log.Infof("%s", c.lang.Coded(c.decorated(&l)))
+		c.log.Infof("%s%s", session.Mark(m.Proof), c.lang.Coded(c.decorated(&l)))
 		c.sessions.Chat(m, c.sessions.Players())
 	}
 }

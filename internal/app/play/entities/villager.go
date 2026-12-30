@@ -10,6 +10,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/loot"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
@@ -288,7 +289,13 @@ func (s *Entities) stock(e *entity.Entity, x *Villager, from int32) {
 }
 
 func (s *Entities) offer(e *entity.Entity, x *Villager, set key.Key) {
-	offers, err := s.env.Loot.Offers(set, s.context(e, Occasion{}))
+	about := s.context(e, Occasion{})
+	if s.env.Chart != nil {
+		about.Treasure = func(st item.Stack, want loot.Treasure) item.Stack {
+			return s.env.Chart(s.Level(e), blockAt(e.Body.Pos), st, want)
+		}
+	}
+	offers, err := s.env.Loot.Offers(set, about)
 	if err != nil {
 		s.warn(err)
 	}
@@ -310,6 +317,9 @@ func (s *Entities) trade(p *Player, e *entity.Entity, m *Mob, x *Villager) bool 
 	s.env.Count.Once(p.Entity, "minecraft:talked_to_villager")
 	if !x.stocked {
 		s.stock(e, x, 1)
+	}
+	if s.env.Vain != nil {
+		x.Trader.Offers = slices.DeleteFunc(x.Trader.Offers, func(o item.Offer) bool { return s.env.Vain(o.Result) })
 	}
 	if len(x.Trader.Offers) == 0 {
 		e.SetInt(s.known.unhappy, refusal)
@@ -507,7 +517,7 @@ func trades(rank int8) goal {
 		p := t.player(shopOf(t.m).customer)
 		return p != nil && between(p.Body.Pos, t.b.Pos) < tradeReach
 	}
-	return goal{rank: rank, uses: walks | jumps | looks, begin: busy, stay: busy, run: func(t *thought) {
+	return goal{name: "villager_trade_with_player", rank: rank, uses: walks | jumps | looks, begin: busy, stay: busy, run: func(t *thought) {
 		t.halt()
 		t.lookAtEntity(t.player(shopOf(t.m).customer).Entity, headTurn)
 	}}

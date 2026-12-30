@@ -11,7 +11,7 @@ enum Flag : u8 { burning, sneaking, sprinting, swimming, invisible, glowing, gli
 enum Num : u8 { flags, health, maxHealth, absorption, air, maxAir, fire, frozen, fallen, age, immuneFor, maxImmuneFor, lastDamage, portalCooldown,
 	width, height, eyeHeight, headYaw, bodyYaw, pose, vehicle, killer, target, leashHolder, arrows, stingers, hurtFor, usedFor, useLeft,
 	breedingAge, inLove, pickupDelay, experience, fuse, yield, food, saturation, exhaustion, mode, previousMode, level, levelBar, totalExperience,
-	heldSlot, sleptFor, attackCooldown, flySpeed, walkSpeed, ping, viewDistance, simulationDistance, spectated, deathAge, flightFall, inputKeys }
+	heldSlot, sleptFor, attackCooldown, flySpeed, walkSpeed, ping, viewDistance, simulationDistance, spectated, deathAge, flightFall, inputKeys, jumping }
 // Bits of the flags of teleports: these stay as they are, or are relative to what they were.
 enum Keep : u8 { x, y, z, yaw, pitch, velocityX, velocityY, velocityZ, turnVelocity, passengers, vehicle, view }
 // Bits of the flags of effects.
@@ -179,28 +179,31 @@ note 15 opChanged(id uuid, on bool);
 call 16 generator(key str, name str, wanted str) -> opt<str>;
 
 // ---- T0: 30 or more plugins ---------------------------------------------------------------------------------------
-op 100 server.online() -> list<PlayerInfo> sync T0;
+op 100 server.online() -> list<PlayerInfo> sync pure T0;
 // The file of a player, with his statistics added under the name stats.
 op 101 server.offline(id uuid) -> opt<nbt> sync T0;
 op 102 server.offlineByName(name str) -> opt<Profile> sync T0;
 op 103 server.dispatch(sender entity, line str) -> bool main T0;
-op 104 server.worlds() -> list<WorldInfo> sync T0;
-op 105 server.state() -> nbt sync T0;
-op 106 server.commands() -> list<CoreCommand> sync T0;
+op 104 server.worlds() -> list<WorldInfo> sync pure T0;
+op 105 server.state() -> nbt sync pure T0;
+op 106 server.commands() -> list<CoreCommand> sync pure T0;
 op 107 server.set(field str, v nbt) main T2;
 op 110 block.get(w world, p pos) -> state sync loads T0;
 op 111 block.view(w world, p pos) -> BlockView sync loads T0;
 op 112 block.section(w world, x i32, y i32, z i32) -> bytes sync loads T0;
 op 113 block.light(w world, x i32, y i32, z i32) -> bytes sync loads T2;
 op 114 block.biomes(w world, x i32, y i32, z i32) -> bytes sync loads T2;
-op 120 entity.info(id entity) -> EntityInfo sync T0;
-op 121 entity.loc(id entity) -> Loc sync T0;
+op 120 entity.info(id entity) -> EntityInfo sync pure T0;
+op 121 entity.loc(id entity) -> Loc sync pure T0;
 op 122 player.message(p player, m text, bar bool) free oneway T0;
-op 123 player.invItem(p player, slot i16) -> item sync T0;
-op 124 player.invAll(p player) -> list<item> sync T0;
-op 125 inv.get(i inv, slot i32) -> item sync T0;
-op 126 inv.all(i inv) -> list<item> sync T0;
-op 127 inv.info(i inv) -> InvInfo sync T0;
+op 123 player.invItem(p player, slot i16) -> item sync pure T0;
+op 124 player.invAll(p player) -> list<item> sync pure T0;
+struct InventoryChanges { revision i64; slots i64; }
+// Slots replaced after a player inventory report, including replacements of equal value.
+op 349 player.invChanges(p player, since i64) -> InventoryChanges sync pure T0;
+op 125 inv.get(i inv, slot i32) -> item sync pure T0;
+op 126 inv.all(i inv) -> list<item> sync pure T0;
+op 127 inv.info(i inv) -> InvInfo sync pure T0;
 struct InvInfo { kind str; size i32; menu i32; title opt<text>; at opt<Loc>; holder entity; }
 
 // ---- T1: 10 or more plugins ---------------------------------------------------------------------------------------
@@ -210,22 +213,24 @@ op 202 block.setEntity(w world, p pos, data nbt) main loads T1;
 op 203 block.breakNaturally(w world, p pos, tool item) -> bool main loads T1;
 op 210 world.chunk(w world, x i32, z i32, load bool) -> bool main loads T1;
 op 211 world.chunkAsync(w world, x i32, z i32, gen bool, token i64) sync oneway T1;
-op 212 world.loaded(w world, x i32, z i32) -> bool sync T1;
-op 213 world.players(w world) -> list<player> sync T1;
-op 214 world.entities(w world, box opt<Box>) -> list<EntityInfo> sync T1;
+op 212 world.loaded(w world, x i32, z i32) -> bool sync pure T1;
+op 213 world.players(w world) -> list<player> sync pure T1;
+op 214 world.entities(w world, box opt<Box>) -> Crowd sync pure T1;
 op 215 world.spawn(at Loc, type i32, data nbt, reason str) -> entity main T1;
 op 216 world.dropItem(at Loc, it item, natural bool) -> entity main T1;
 op 217 world.sound(at Loc, id str, src u8, vol f32, pitch f32, seed i64, to list<player>) free oneway T1;
 op 218 world.particle(at Loc, type i32, opt bytes, count i32, spread vec, speed f64, force bool, to list<player>) free oneway T1;
-op 219 world.spawnPoint(w world) -> Loc sync T1;
-op 220 world.border(w world) -> Border sync T1;
+op 219 world.spawnPoint(w world) -> Loc sync pure T1;
+op 220 world.border(w world) -> Border sync pure T1;
 struct Box { min vec; max vec; }
+// fresh has those that the plugins hear of for the first time.
+struct Crowd { all list<entity>; fresh list<EntityInfo>; }
 struct Border { x f64; z f64; size f64; target f64; millis i64; damage f64; buffer f64; warn i32; warnTime i32; }
 op 221 world.make(at Loc, type i32, data nbt) -> entity sync T1;
 op 222 world.add(id entity, reason str) -> bool main T1;
-op 223 world.get(w world, field str) -> nbt sync T1;
+op 223 world.get(w world, field str) -> nbt sync pure T1;
 op 224 world.set(w world, field str, v nbt) main T1;
-op 225 server.known() -> list<Profile> sync T1;
+op 225 server.known() -> list<Profile> sync pure T1;
 op 226 block.inventory(w world, p pos, whole bool) -> inv sync loads T1;
 op 230 entity.remove(id entity) main T1;
 op 231 entity.teleport(id entity, to Loc, cause str, flags u32) -> bool main loads T1;
@@ -233,20 +238,20 @@ op 232 entity.teleportAsync(id entity, to Loc, cause str, flags u32, token i64) 
 op 233 entity.velocity(id entity, v vec) sync T1;
 op 234 entity.setFlags(id entity, mask u32, value u32) sync T1;
 op 235 entity.setNumber(id entity, what u16, v f64) sync T1;
-op 236 entity.getNumber(id entity, what u16) -> f64 sync T1;
+op 236 entity.getNumber(id entity, what u16) -> f64 sync pure T1;
 op 237 entity.setName(id entity, name opt<text>, shown bool) sync T1;
-op 238 entity.riders(id entity) -> list<entity> sync T1;
+op 238 entity.riders(id entity) -> list<entity> sync pure T1;
 op 239 entity.eject(id entity) -> bool main T1;
-op 240 entity.item(id entity) -> item sync T1;
+op 240 entity.item(id entity) -> item sync pure T1;
 op 241 entity.effectAdd(id entity, type i32, ticks i32, amp i32, flags u8) -> bool main T1;
-op 242 entity.effects(id entity) -> bytes sync T1;
-op 243 entity.attribute(id entity, attr i32) -> opt<AttrState> sync T1;
+op 242 entity.effects(id entity) -> bytes sync pure T1;
+op 243 entity.attribute(id entity, attr i32) -> opt<AttrState> sync pure T1;
 op 244 entity.setAttribute(id entity, attr i32, base f64) sync T1;
 struct AttrState { base f64; value f64; mods list<AttrMod>; }
-op 245 entity.pdc(id entity) -> nbt sync T1;
+op 245 entity.pdc(id entity) -> nbt sync pure T1;
 op 246 entity.setPdc(id entity, data nbt) sync T1;
-op 247 entity.shooter(id entity) -> entity sync T1;
-op 248 entity.byUuid(id uuid) -> entity sync T1;
+op 247 entity.shooter(id entity) -> entity sync pure T1;
+op 248 entity.byUuid(id uuid) -> entity sync pure T1;
 op 249 entity.inventory(id entity, which u8) -> inv sync T1;
 op 250 player.kick(p player, why text) main T1;
 op 251 player.setInvItem(p player, slot i16, it item) sync T1;
@@ -267,7 +272,7 @@ op 270 inv.create(size i32, menu i32, title text) -> inv sync T1;
 op 271 inv.free(i inv) free oneway T1;
 op 272 inv.set(i inv, slot i32, it item) sync T1;
 op 273 inv.setAll(i inv, items list<item>) sync T1;
-op 274 inv.viewers(i inv) -> list<player> sync T1;
+op 274 inv.viewers(i inv) -> list<player> sync pure T1;
 op 275 view.open(p player, i inv, title text) -> i32 main T1;
 op 276 view.close(p player, reason str) main T1;
 op 277 view.cursor(p player) -> item sync T1;
@@ -281,13 +286,13 @@ op 283 bar.free(id uuid) free oneway T1;
 
 // ---- T2: 4 to 9 plugins; the same shapes, more fields --------------------------------------------------------------
 op 300 world.setTime(w world, clock i32, ticks i64) main T2;
-op 301 world.time(w world) -> i64 sync T2;
+op 301 world.time(w world) -> i64 sync pure T2;
 op 302 world.weather(w world, rain i32, thunder i32) main T2;
-op 303 world.rule(w world, rule str) -> str sync T2;
+op 303 world.rule(w world, rule str) -> str sync pure T2;
 op 304 world.setRule(w world, rule str, v str) -> bool main T2;
 op 305 world.explode(at Loc, power f32, fire bool, breaks bool, source entity) -> bool main T2;
 op 306 world.highest(w world, x i32, z i32, map u8) -> i32 sync loads T2;
-op 307 world.rayTrace(from Loc, dir vec, dist f64, fluid u8, passable bool, ents bool) -> opt<Hit> sync T2;
+op 307 world.rayTrace(from Loc, dir vec, dist f64, fluid u8, passable bool, ents bool) -> opt<Hit> sync pure T2;
 struct Hit { p pos; face u8; at vec; id entity; }
 op 308 world.save(w world, flush bool) main T2;
 // Opens a world that exists, or makes one. Both come with worldAdded, during which a plugin may still choose the spawn.
@@ -301,13 +306,13 @@ op 315 world.effect(w world, p pos, id i32, data i32, to list<player>) free onew
 op 316 world.chunkData(w world, x i32, z i32) -> nbt sync loads T2;
 op 317 world.setChunkData(w world, x i32, z i32, data nbt) main loads T2;
 op 318 world.tiles(w world, x i32, z i32) -> list<pos> sync loads T2;
-op 319 world.trackedBy(w world, x i32, z i32) -> list<player> sync T2;
+op 319 world.trackedBy(w world, x i32, z i32) -> list<player> sync pure T2;
 op 320 entity.damage(id entity, amount f64, type i32, by entity) main T2;
 op 321 entity.effectRemove(id entity, type i32) main T2;
 op 322 entity.ride(id entity, rider entity, on bool) -> bool main T2;
-op 323 entity.equip(id entity) -> list<item> sync T2;
+op 323 entity.equip(id entity) -> list<item> sync pure T2;
 op 324 entity.setEquip(id entity, slot u8, it item, chance f32) sync T2;
-op 325 entity.meta(id entity, field str) -> nbt sync T2;
+op 325 entity.meta(id entity, field str) -> nbt sync pure T2;
 op 326 entity.setMeta(id entity, field str, v nbt) sync T2;
 op 327 entity.launch(id entity, type i32, vel vec) -> entity main T2;
 op 328 entity.target(id entity, target entity) main T2;
@@ -317,15 +322,15 @@ op 331 player.listName(p player, name opt<text>, order i32) free oneway T2;
 op 332 player.clientTime(p player, ticks i64, fixed bool, reset bool) sync T2;
 op 333 player.clientWeather(p player, rain i8) sync T2;
 op 334 player.compass(p player, to Loc) free oneway T2;
-op 335 player.respawnAt(p player) -> opt<Loc> sync T2;
-op 336 player.stat(p player, kind str, key str) -> i32 sync T2;
+op 335 player.respawnAt(p player) -> opt<Loc> sync pure T2;
+op 336 player.stat(p player, kind str, key str) -> i32 sync pure T2;
 op 337 player.dialog(p player, d nbt) free oneway T2;
 op 338 player.border(p player, b opt<Border>) free oneway T2;
 op 339 server.ban(list str, target str, why str, until i64, source str) main T2;
 op 340 server.pardon(list str, target str) main T2;
 op 341 server.op(id uuid, on bool) main T2;
 op 342 server.stop() free oneway T2;
-op 343 server.list(name str) -> list<ListEntry> sync T2;
+op 343 server.list(name str) -> list<ListEntry> sync pure T2;
 struct ListEntry { id uuid; target str; why str; since i64; until i64; source str; }
 op 344 player.respawn(p player) main T2;
 // Opens what a click on a workbench, an anvil or a similar block at this place opens, whether or not there is one. Answers the window or -1.
@@ -1045,7 +1050,7 @@ event 486 HostReport main E2 { what u8; about str; mut names list<str>; mut nano
 
 // A villager is about to get another offer, or to fill one up that has been used.
 event 500 VillagerOffer main cancel E2 { id entity; fills bool; mut offer nbt; }
-// A villager takes up a profession.
+// A villager takes up a profession, or loses the one that it has, which leaves it without.
 event 501 VillagerJob main cancel E2 { id entity; mut job str; }
 
 // ---- events: how blocks break ------------------------------------------------------------------------------------------
@@ -1076,8 +1081,36 @@ event 535 CreeperLit main cancel E2 { id entity; mut lit bool; }
 event 536 TrapSprings main cancel E2 { id entity; near list<player>; }
 // A copper golem is about to open a chest.
 event 537 GolemVisits main E2 { id entity; w world; block pos; mut allowed bool; }
+// A mob is about to go somewhere. Without a target it is only a place.
+event 540 MobPath main cancel E2 { id entity; to Loc; target entity; }
+// The enchantment of a spear pulls somebody forward.
+event 541 Lunge main cancel E2 { id entity; mut power i32; }
+// what a slime begins: 0 a jump, 1 a jump towards its target, 2 to swim, 3 to turn, which is all that yaw is for.
+event 542 SlimeHops main cancel E2 { id entity; what u8; target entity; mut yaw f32; }
+// A phantom might come for somebody who does not sleep. stop keeps the others of its group away, too.
+event 543 PhantomPlan main cancel E2 { at Loc; about entity; mut stop bool; }
+// An enderman looks at a player nearby. Unless that one stares at it the event begins as cancelled.
+event 544 EndermanDares main cancel E2 { id entity; p player; stared bool; }
+// A player keeps an animal from growing up, or lets it grow again.
+event 545 AgeLock main cancel E2 { p player; id entity; it item; hand u8; locks bool; }
+// Beings are about to look for places around a player, not further away than so many chunks.
+event 546 PlayerLures main cancel E2 { p player; mut reach i32; }
 // Phases count as in the game.
 event 529 DragonPhase main cancel E2 { id entity; was u8; mut now u8; }
+// An enderman jumps away. from: 0 daylight, 1 shots, 2 harm, 3 stares, 4 water.
+event 570 EndermanEscapes main cancel E2 { id entity; from u8; }
+// A turtle with eggs is about to go home, to dig a nest, and to lay some eggs into it. Less than one is none.
+event 571 TurtleGoes main cancel E2 { id entity; }
+event 572 TurtleDigs main cancel E2 { id entity; w world; block pos; }
+event 573 TurtleLays main cancel E2 { id entity; w world; block pos; mut eggs i32; }
+// what a witch does with a potion: 0 takes it into its hand, 1 drinks it, 2 throws it at the target.
+event 574 WitchPotion main cancel E2 { id entity; what u8; target entity; mut it item; }
+// A pufferfish is about to have another size, from 0 to 2.
+event 575 FishPuffs main cancel E2 { id entity; size i32; }
+// A dragon spits a fireball, which leaves a cloud later. near are the living beings around that. The breath of a dragon leaves one, too.
+event 576 DragonSpits main cancel E2 { id entity; ball entity; }
+event 577 DragonBallHits main cancel E2 { id entity; cloud entity; near list<entity>; }
+event 578 DragonBreathes main cancel E2 { id entity; cloud entity; }
 
 // ---- events: raids -----------------------------------------------------------------------------------------------------
 // raid has the form of those in the field raids of a world. A player brings a raid over a village, or makes one worse.

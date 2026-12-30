@@ -40,10 +40,13 @@ final class CoreEntity {
     Vec velocity = new Vec(0, 0, 0);
     byte[] name;
     boolean added = true;
+    boolean seen;
 
     /** The rest is only for players. */
     String login;
     Item[] carried;
+    int inventoryRevision = 1;
+    int[] inventoryWrites;
     Item cursor = Item.EMPTY;
     int view;
     int top;

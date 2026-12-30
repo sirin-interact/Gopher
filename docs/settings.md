@@ -23,7 +23,7 @@ Files of forks, such as `purpur.yml` or `pufferfish.yml`, are not read. The log 
 At each start the log names the settings that you have changed and that do nothing here:
 
 ```
-[12:00:00 WARN]: These changed settings have no effect in Gopher: misc.use-dimension-type-for-custom-spawners in config/paper-global.yml; hopper.can-load-chunks in config/paper-world-defaults.yml
+[12:00:00 WARN]: These changed settings have no effect in Gopher: misc.below-zero-generation-in-existing-chunks in config/paper-global.yml; environment.fix-missing-tree-snow in config/paper-world-defaults.yml
 ```
 
 What is not in this line works, with one exception. Settings that only tune the inside of Paper pass without a word, because Gopher is built differently. These are the ones that people ask about:
@@ -34,6 +34,7 @@ What is not in this line works, with one exception. Settings that only tune the 
 | `chunk-loading-advanced.player-max-concurrent-chunk-loads`, `player-max-concurrent-chunk-generates` | No limit. The rates in `chunk-loading-basic` work. |
 | `players.auto-save.max-per-tick` | No limit. Players are saved in different ticks, and the files are written while the ticks go on. `players.auto-save.rate` works. |
 | `max-tick-time` in `server.properties` | `watchdog.timeout-seconds` ends a server that hangs (`settings.timeout-time` in `spigot.yml`). |
+| `hopper.can-load-chunks` | Hoppers run only where the chunks around them are loaded, so they have none to load. |
 | `environment.optimize-explosions` | There is only one implementation. |
 | `spam-limiter.incoming-packet-threshold` | Quick clicks are never ignored. `packet-limiter` limits them. |
 | `key-rotation-period-seconds` in `server.properties` | Every connection has a key of its own. |
@@ -43,11 +44,15 @@ Other differences:
 
 - `item-validation.book.author`, `page` and `title`, `display-name` and `lore-line`: what is too long is cut, on items that players in creative mode make up, in books that players write, and in the names of anvils. Commands and plugins may give longer texts, which stay until a player in creative mode moves the item.
 - `misc.redstone-implementation`: `ALTERNATE_CURRENT` and `EIGENCRAFT` are the same here. A whole net of redstone wire changes at once, and each block around it hears of that once. Machines that depend on the order of updates may behave differently.
+- `entities.tracking-range-y`: a group that says `default` has no limit up and down.
+- `environment.generate-flat-bedrock` counts for land that Minecraft's generator makes. What was bedrock above the lowest layer or below the roof becomes deepslate, in the nether netherrack.
+- `environment.locate-structures-outside-world-border`: when the nearest structure lies outside of the border, `/locate` and eyes of ender find none, also if there is one farther away inside.
 - `misc.catchup-ticks`: `default` stands for 1, so time that is lost in a slow tick is not made up for.
 - `-Xmx` is the memory of the plugins, see [memory](getting-started.md#memory).
 - `update-checker.enabled` decides whether Gopher looks for its own new releases, see [updates](files.md#updates).
 - `enable-jmx-monitoring` in `server.properties` does nothing, because the server does not run in Java. `/mspt` and `/gopher report` show how long ticks take.
 - `text-filtering-config` and `text-filtering-version` in `server.properties` do nothing. They belong to the chat filter of Realms.
+- `enforce-secure-profile` in `server.properties` counts only with `online-mode=true`, as in the game, so nobody behind a proxy has to sign the chat. `[Not Secure]` before a line of chat in the log says that no signature proves who has said it.
 - `allowed-connection-ids`, `enable-legacy-status` and `status-contact-details` in `server.properties` work since Minecraft 26.4, as in the game. With `allowed-connection-ids=front`, players enter `front@play.example.com` as the address. For everybody else the server seems to be offline, also for clients before 26.4.
 - `/reload` does not load plugins again. It would leave parts of the old ones behind, so restart the server. `/minecraft:reload` reads datapacks and settings.
 

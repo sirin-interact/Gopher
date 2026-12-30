@@ -428,7 +428,9 @@ final class Grafts {
     }
 
     private static void finish(CodeBuilder code, ClassDesc from, ClassDesc to) {
-        if (!from.equals(to)) {
+        if (to.equals(ConstantDescs.CD_void) && !from.equals(to)) {
+            code.pop();
+        } else if (!from.equals(to)) {
             code.checkcast(to);
         }
         code.return_(TypeKind.from(to));

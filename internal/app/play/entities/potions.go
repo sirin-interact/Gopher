@@ -289,6 +289,30 @@ func lingers(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entity
 	}
 }
 
+// leavesCloud leaves the effects of a creeper behind that explodes.
+func (s *Entities) leavesCloud(e *entity.Entity, m *Mob) {
+	r, kind := s.roomOf(e), s.Types.ID("minecraft:area_effect_cloud")
+	if len(m.ailments) == 0 || r.set.NoClouds || kind == registry.None {
+		return
+	}
+	list := nbt.NewList(nbt.CompoundKind)
+	for i := range m.ailments {
+		list.Append(s.saveEffect(&ailment{Effect: m.ailments[i].Effect}).Put("id", string(s.data.Reg[effectTypes].Key(m.ailments[i].ID))))
+	}
+	c := &Cloud{Radius: creeperCloud, OnUse: -cloudShrinks, Fades: -creeperCloud / creeperLasts, Waits: cloudWaits, Pauses: cloudPause, Lasts: creeperLasts, Owner: e.UUID, shooter: e.ID}
+	c.fill(s, nbt.NewCompound().Put("custom_effects", list), cloudShare)
+	cloud := s.Types.New(s.NewID(), s.newUUID(), kind)
+	cloud.Extra, cloud.Logic, cloud.Dim = nbt.NewCompound(), c, r.Level.Dim.Key
+	cloud.Body.Pos = e.Body.Pos
+	c.show(s, cloud)
+	s.enter(cloud, r.Level)
+}
+
+const (
+	creeperCloud = 2.5
+	creeperLasts = 300
+)
+
 const (
 	breathReach = 2   // blocks around a player from which it fills a bottle
 	breathTaken = 0.5 // blocks of the radius that are gone then

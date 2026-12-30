@@ -170,7 +170,7 @@ func snowGolemSnows(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 // snowGolemThrows makes a snow golem throw snowballs at its target, from farther away when it cannot get closer.
 func snowGolemThrows(rank int8) goal {
 	hunting := func(t *thought) bool { return t.prey() != nil }
-	return goal{rank: rank, uses: walks | looks, each: true, begin: func(t *thought) bool {
+	return goal{name: "ranged_attack", rank: rank, uses: walks | looks, each: true, begin: func(t *thought) bool {
 		t.m.mind.retry, t.m.mind.failed = 0, 0
 		return hunting(t)
 	}, stay: hunting, run: func(t *thought) {
@@ -221,7 +221,7 @@ func snowGolemShorn(s *Entities, e *entity.Entity, m *Mob, by *Shears) bool {
 	}
 	x.Pumpkin = false
 	x.show(s, e)
-	s.play(e, "minecraft:entity.snow_golem.shear", 1, 1, true)
+	s.clipped(e, by, "minecraft:entity.snow_golem.shear")
 	s.golemDrops(r.Level, e, by.Drops...)
 	return true
 }

@@ -73,12 +73,16 @@ type bound interface {
 	bind(s *Entities, l *tick.Level, id entity.ID)
 }
 
-func (s *Entities) enter(e *entity.Entity, l *tick.Level) {
+func (s *Entities) enter(e *entity.Entity, l *tick.Level) { s.enterAs(e, e, l) }
+
+// enterAs is enter for what was somebody else until now.
+func (s *Entities) enterAs(e, was *entity.Entity, l *tick.Level) {
 	r := s.rooms[l.Index]
 	r.ents.Add(e)
 	if b := LivingOf(e); b != nil && len(b.ailments) > 0 {
 		s.listAiling(e, b)
 	}
+	r.beacons.welcome(e)
 	switch x := e.Logic.(type) {
 	case *Player:
 		r.players = append(r.players, x)
@@ -91,6 +95,9 @@ func (s *Entities) enter(e *entity.Entity, l *tick.Level) {
 	if e.Extra != nil {
 		s.setTrap(e, l)
 		s.remindLead(r, e)
+	}
+	if was != e {
+		s.env.Listener.Crossed(was, e)
 	}
 	s.env.Listener.Entered(e, l)
 }
@@ -106,12 +113,15 @@ func (s *Entities) exit(e *entity.Entity, why entity.Removal) { s.exitAs(e, why,
 
 // exitAs is exit for something else than the usual reason.
 func (s *Entities) exitAs(e *entity.Entity, why entity.Removal, as Exit) {
-	if d := s.departs(e); d != nil && d.why == entity.Unloaded {
-		why = d.why // its file has everything that it carries
+	if d := s.departs(e); d != nil && d.why == entity.Unloaded && as != Taken && as != Merged {
+		return // its file gets everything that it carries
 	}
-	if !s.tellExit(e, s.Level(e), why, as) {
-		return
+	if s.tellExit(e, s.Level(e), why, as) {
+		s.remove(e, why)
 	}
+}
+
+func (s *Entities) remove(e *entity.Entity, why entity.Removal) {
 	r := s.roomOf(e)
 	s.letGo(r, e)
 	r.ents.Remove(e.ID, why)
@@ -133,8 +143,15 @@ func (s *Entities) exitAs(e *entity.Entity, why entity.Removal, as Exit) {
 
 // leaves reports whether others hear right now that an entity goes. It goes nowhere else then, or there would be two of it.
 func (s *Entities) leaves(e *entity.Entity) bool {
-	return !isPlayer(e) && s.departs(e) != nil
+	if isPlayer(e) {
+		return false
+	}
+	r := s.roomOf(e)
+	return s.departs(e) != nil || r != nil && r.held
 }
+
+// Hold keeps everybody but the players in a level, or lets them go again.
+func (s *Entities) Hold(l *tick.Level, on bool) { s.rooms[l.Index].held = on }
 
 type departure struct {
 	id  entity.ID
@@ -185,6 +202,9 @@ func (s *Entities) Move(e *entity.Entity, to Place) *entity.Entity {
 		m.ground, m.rest = entity.Contact{}, rest{}
 		m.mind.way, m.mind.at = m.mind.way[:0], 0
 	}
+	if x, ok := e.Logic.(*Boat); ok {
+		x.start = to.Pos
+	}
 	if s.Level(e) == to.Level {
 		r := s.roomOf(e)
 		s.unseat(r, e)
@@ -197,15 +217,19 @@ func (s *Entities) Move(e *entity.Entity, to Place) *entity.Entity {
 	if e.Removed != entity.ChangedWorld && !alive(e) {
 		return e
 	}
+	was := e
 	if !isPlayer(e) {
 		copied := *e
 		e = &copied
 		e.ID, e.Seen = s.NewID(), false
 		s.reserve(e)
 		e.Meta, e.Tags = slices.Clone(e.Meta), slices.Clone(e.Tags)
+		if f, ok := e.Filed.(*filed); ok {
+			f.who = e
+		}
 	}
 	s.setPlace(e, to.Pos, to.Rot)
-	s.enter(e, to.Level)
+	s.enterAs(e, was, to.Level)
 	if carried(e) {
 		x := e.Logic.(*Projectile)
 		if by := s.throwerOf(e, x); by != nil {
@@ -243,6 +267,54 @@ func limited(v geom.Vec3) (geom.Vec3, bool) {
 	return geom.Vec3{X: keep(v.X), Y: keep(v.Y), Z: keep(v.Z)}, true
 }
 
+// VelocityOf is what a plugin reads. Keep the small downward speed of a
+// standing player separate from the speed of a push which game logic uses.
+func VelocityOf(e *entity.Entity) geom.Vec3 {
+	v := e.Body.Vel
+	if p, ok := e.Logic.(*Player); ok && v == (geom.Vec3{}) {
+		v.Y = p.restY
+	}
+	return v
+}
+
+// OfferVelocity applies a plugin's change at once. The last change before
+// the player's turn is the one to ask listeners about and send to the client.
+func (s *Entities) OfferVelocity(e *entity.Entity, v geom.Vec3) {
+	p, player := e.Logic.(*Player)
+	if !player {
+		s.SetVelocity(e, v)
+		return
+	}
+	if v, ok := limited(v); ok {
+		p.velocityDue, p.coasting, p.restY = true, true, 0
+		edit(e, func(b *entity.Body) { b.Vel = v })
+	}
+}
+
+func (p *Player) sendVelocity(s *Entities, r *room) {
+	p.velocityDue = false
+	was := VelocityOf(p.Entity)
+	v, send := s.env.Listener.Hurling(p, was)
+	if !s.in(r, p.Entity) {
+		return
+	}
+	if !send {
+		p.velocityDue = true
+		return
+	}
+	if v, ok := limited(v); ok {
+		if v != was {
+			p.coasting, p.restY = true, 0
+			edit(p.Entity, func(b *entity.Body) { b.Vel = v })
+		} else if p.velocityDue {
+			// A listener called setVelocity on the player and left the event alone.
+			v = VelocityOf(p.Entity)
+		}
+		p.velocityDue = false
+		p.send(&out.EntityVelocity{ID: int32(p.ID), Vel: v})
+	}
+}
+
 // SetVelocity replaces the speed of an entity. The client of a player moves its body, so a player keeps it for one tick.
 func (s *Entities) SetVelocity(e *entity.Entity, v geom.Vec3) { s.setVelocity(e, v, v) }
 
@@ -278,6 +350,7 @@ func (s *Entities) setVelocity(e *entity.Entity, v, told geom.Vec3) {
 	}
 	edit(e, func(b *entity.Body) { b.Vel = v })
 	if p != nil {
+		p.restY, p.velocityDue, p.coasting = 0, false, false
 		p.send(&out.EntityVelocity{ID: int32(e.ID), Vel: told})
 	}
 }

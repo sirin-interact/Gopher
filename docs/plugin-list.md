@@ -4,8 +4,8 @@
 
 | | |
 |---|---:|
-| [Work](#work) | 289 |
-| [Work in part](#work-in-part) | 13 |
+| [Work](#work) | 290 |
+| [Work in part](#work-in-part) | 12 |
 | [Start, but we could not see them work](#start-but-we-could-not-see-them-work) | 13 |
 | [Do not work](#do-not-work) | 28 |
 
@@ -38,7 +38,7 @@ On 1.21.11 some plugins use the names of Spigot for server internals. They need 
 | **S** | SCore, ScreamingBedWars, SealLib, SeeMore, SetHome, SetHome GUI, Shopkeepers Addon, SignedVelocity, SilkSpawners, SimpleClaimSystem, SimpleClans, Simple CombatLog, SimpleHome, SimpleHomes, SimpleLogin, SimpleNicks, Simple Ranks, Simple RTP, SimpleScore, SimpleTPA, Simple TPA (Vexo), Simple Voice Chat, Sit (stairsit), SkBee, SkinsRestorer, Skript, Slash String, Sleeper, SleepFixer, SmartSpawner, Spawn, squaremap, SquidServers, Stargate, StringDupersReturn, Superenchants, SuperHarvest, Superheroes, SuperVanish |
 | **T** | TAB, TabListPing, TabTPS, TerraformGenerator, Thizzy'z Tree Feller, Timber, TimberReplant, Timber (treetimber), TNTimer, ToolStats, Towny, TPA, Trade Cycle, TreeChopper, Tree Cutter, TreeMiner, TripWire Duper |
 | **U** | UberEnchant, UltimateShop, Universal Vein Miner, Unstable SMP Scripted Plugin |
-| **V** | Vane, VaultUnlocked, Verity, ViaRewind Legacy Support, ViaVersion, ViaVersionStatus, Villager in a Bucket, Villager Trade Reroll, VoidGen |
+| **V** | Vane, VaultUnlocked, VeinMiner, Verity, ViaRewind Legacy Support, ViaVersion, ViaVersionStatus, Villager in a Bucket, Villager Trade Reroll, VoidGen |
 | **W** | Waypoints, WildRTP, WorldEdit, WorldEditSUI, WorldGuard, WorldGuard ExtraFlags Plus, WorldGuardRegionProtect |
 | **X** | Xaero's Map support |
 | **Z** | zMenu |
@@ -58,7 +58,6 @@ On 1.21.11 some plugins use the names of Spigot for server internals. They need 
 | UltimateTeams | Version 5.1 fails in most commands on 26.3, on Paper too. Works on 1.21.11 |
 | UltraCosmetics | Pets do not follow their owner |
 | UltraSetHome | `/homes` fails, all else works |
-| VeinMiner | Only on 1.21.11 and 26.4.1 |
 | Worlds | Cannot make new worlds, all else works |
 
 ## Start, but we could not see them work

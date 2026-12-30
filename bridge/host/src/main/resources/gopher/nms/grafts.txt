@@ -110,6 +110,42 @@ CraftLivingEntity getBukkitEntity() = Handles.entityOf
 
 in net.minecraft.world.entity.Mob
 boolean aware = true
+java.lang.Object lentMind
+net.minecraft.world.entity.LivingEntity getTarget() = MobMinds.target with official
+void setTarget(net.minecraft.world.entity.LivingEntity) = MobMinds.aim with official
+void removeFreeWill() = MobMinds.lame with official
+boolean isNoAi() = MobMinds.isStill with official
+void setNoAi(boolean) = MobMinds.still with official
+boolean isAggressive() = MobMinds.isAngry with official
+void setAggressive(boolean) = MobMinds.anger with official
+
+in net.minecraft.world.entity.ai.goal.Goal
+java.lang.Object lentMind
+com.destroystokyo.paper.entity.ai.Goal asPaperGoal() = MobMinds.paperGoal
+
+in net.minecraft.world.entity.ai.goal.GoalSelector
+java.lang.Object lentMind
+void addGoal(int, net.minecraft.world.entity.ai.goal.Goal) = MobMinds.added with official
+void removeGoal(net.minecraft.world.entity.ai.goal.Goal) = MobMinds.removed with official
+void removeAllGoals(java.util.function.Predicate) = MobMinds.removed with official
+java.util.Set getAvailableGoals() = MobMinds.goals with official
+
+in net.minecraft.world.entity.ai.navigation.PathNavigation
+net.minecraft.world.level.pathfinder.Path createPath(java.util.Set, int, boolean, int, float) = MobMinds.find with official
+net.minecraft.world.level.pathfinder.Path getPath() = MobMinds.way with official
+boolean moveTo(net.minecraft.world.level.pathfinder.Path, double) = MobMinds.follow with official
+void setSpeedModifier(double) = MobMinds.hurry with official
+boolean isDone() = MobMinds.rests with official
+void stop() = MobMinds.halt with official
+
+in net.minecraft.world.entity.ai.control.MoveControl
+void setWantedPosition(double, double, double, double) = MobMinds.steer with official
+
+in net.minecraft.world.entity.ai.control.JumpControl
+void jump() = MobMinds.hop with official
+
+in net.minecraft.world.entity.ai.control.StandardLookControl
+void setLookAt(double, double, double, float, float) = MobMinds.look with official
 
 in net.minecraft.world.entity.item.ItemEntity
 boolean canMobPickup = true
@@ -206,6 +242,18 @@ net.minecraft.world.Container getInventory() = Menus.container
 in org.bukkit.craftbukkit.inventory.CraftInventoryMerchant
 net.minecraft.world.inventory.MerchantContainer getInventory() = Menus.merchant
 
+interface org.bukkit.craftbukkit.inventory.CraftMerchant
+net.minecraft.world.item.trading.Merchant getMerchant()
+
+in org.bukkit.craftbukkit.inventory.CraftMerchantCustom implements org.bukkit.craftbukkit.inventory.CraftMerchant
+net.minecraft.world.item.trading.Merchant getMerchant() = Menus.trader
+
+in org.bukkit.craftbukkit.entity.CraftVillager implements org.bukkit.craftbukkit.inventory.CraftMerchant
+net.minecraft.world.item.trading.Merchant getMerchant() = Menus.trader
+
+in org.bukkit.craftbukkit.entity.CraftWanderingTrader implements org.bukkit.craftbukkit.inventory.CraftMerchant
+net.minecraft.world.item.trading.Merchant getMerchant() = Menus.trader
+
 class org.bukkit.craftbukkit.inventory.CraftResultInventory extends org.bukkit.craftbukkit.inventory.CraftInventory
 
 in org.bukkit.craftbukkit.inventory.CraftInventoryView
@@ -301,6 +349,13 @@ static com.mojang.brigadier.arguments.ArgumentType serializableOrThrow(com.mojan
 class org.bukkit.craftbukkit.command.VanillaCommandWrapper
 static CommandSourceStack getListener(org.bukkit.command.CommandSender) = Handles.commandSource
 
+class org.bukkit.craftbukkit.command.ProxiedNativeCommandSender extends gopher.command.ProxiedSender
+void <init>(CommandSourceStack, org.bukkit.command.CommandSender, org.bukkit.command.CommandSender) = Sources.proxy
+CommandSourceStack getHandle() = Sources.ofProxy
+
+class org.bukkit.craftbukkit.CraftLootTable
+static org.bukkit.loot.LootTable minecraftToBukkit(Identifier) = Constants.lootTable
+
 in net.minecraft.world.entity.InsideBlockEffectApplier$StepBasedCollector
 void advanceStep(int, net.minecraft.core.BlockPos) = Handles.step
 
@@ -314,6 +369,7 @@ net.minecraft.world.level.material.FluidState getFluidIfLoaded(net.minecraft.cor
 
 in net.minecraft.world.level.Level
 class org.spigotmc.SpigotWorldConfig
+byte mobSpawnRange
 int viewDistance
 int simulationDistance
 int playerTrackingRange
@@ -356,6 +412,7 @@ boolean canSpawnEntitiesInChunk(net.minecraft.world.level.ChunkPos) = LevelAcces
 void save(net.minecraft.util.ProgressListener, boolean, boolean) = LevelAccess.save
 ca.spottedleaf.moonrise.patches.chunk_system.level.entity.EntityLookup moonrise$getEntityLookup() = LevelEntities.of
 java.util.List players() = Handles.playersIn
+org.bukkit.entity.Entity[] getChunkEntities(int, int) = LevelEntities.inChunk
 LevelChunk getChunkIfLoaded(int, int) = LevelChunks.loadedIn
 LevelChunk getChunkIfLoadedImmediately(int, int) = LevelChunks.loadedIn
 void levelEvent(Entity, int, net.minecraft.core.BlockPos, int) = LevelAccess.levelEvent
@@ -368,6 +425,7 @@ LevelChunk getChunkIfLoaded(net.minecraft.core.BlockPos) = Additions.chunkIfLoad
 java.util.UUID uuid
 boolean addWithUUID(Entity, org.bukkit.event.entity.CreatureSpawnEvent$SpawnReason) = Newcomers.add
 void addFreshEntityWithPassengers(Entity) = Newcomers.addAll
+void addFreshEntityWithPassengers(Entity, org.bukkit.event.entity.CreatureSpawnEvent$SpawnReason) = Newcomers.addAll
 boolean tryAddFreshEntityWithPassengers(Entity, org.bukkit.event.entity.CreatureSpawnEvent$SpawnReason) = Newcomers.addAll
 net.minecraft.world.level.saveddata.maps.MapItemSavedData getMapData(net.minecraft.world.level.saveddata.maps.MapId) = MapAccess.of
 void setMapData(net.minecraft.world.level.saveddata.maps.MapId, net.minecraft.world.level.saveddata.maps.MapItemSavedData) = MapAccess.put
@@ -419,10 +477,16 @@ Entity get(java.util.UUID) = LevelEntities.byId
 net.minecraft.world.level.entity.EntityAccess get(int) = LevelEntities.byNumber
 net.minecraft.world.level.entity.EntityAccess get(java.util.UUID) = LevelEntities.byId
 java.lang.Iterable getAll() = LevelEntities.all
+ca.spottedleaf.moonrise.patches.chunk_system.level.entity.ChunkEntitySlices getChunk(int, int) = LevelEntities.chunk
 boolean addNewEntity(Entity) = Newcomers.add
 void get(net.minecraft.world.level.entity.EntityTypeTest, net.minecraft.util.AbortableIterationConsumer) = LevelEntities.ofKind
 void get(net.minecraft.world.phys.AABB, java.util.function.Consumer) = LevelEntities.inside
 void get(net.minecraft.world.level.entity.EntityTypeTest, net.minecraft.world.phys.AABB, net.minecraft.util.AbortableIterationConsumer) = LevelEntities.ofKindInside
+
+class ca.spottedleaf.moonrise.patches.chunk_system.level.entity.ChunkEntitySlices
+org.bukkit.entity.Entity[] here
+boolean isEmpty() = LevelEntities.isNobodyHere
+java.util.List getAllEntities() = LevelEntities.everybodyHere
 
 interface ca.spottedleaf.moonrise.common.PlatformHooks
 static ca.spottedleaf.moonrise.common.PlatformHooks get() = ChunkSystem.hooks
@@ -488,12 +552,14 @@ DedicatedServer console
 DedicatedPlayerList playerList
 DedicatedServer getServer() = Handles.server
 DedicatedPlayerList getHandle() = Handles.playerList
+org.bukkit.command.SimpleCommandMap getCommandMap() = Handles.commandMap
 
 abstract CraftEntity extends gopher.boot.HostSender implements org.bukkit.entity.Entity
 CraftServer server
 Entity entity
 Entity getHandle() = Handles.entity
 Entity getHandleRaw() = Handles.entity
+static CraftEntity getEntity(CraftServer, Entity) = Handles.entityBehind
 org.bukkit.craftbukkit.persistence.CraftPersistentDataContainer getPersistentDataContainer() = Handles.dataOf
 
 in CraftPlayer
@@ -738,6 +804,9 @@ net.minecraft.server.level.ServerLevel getMinecraftWorld() = Additions.levelOf
 in net.minecraft.network.syncher.SynchedEntityData
 java.util.List packAll() = SyncedData.all
 java.util.List getNonDefaultValues() = SyncedData.changed with official
+
+in net.minecraft.network.protocol.game.ClientboundLevelChunkWithLightPacket
+void <init>(LevelChunk, net.minecraft.world.level.lighting.LevelLightEngine, java.util.BitSet, java.util.BitSet, boolean) = this(0, 1, 2, 3)
 
 in net.minecraft.network.protocol.game.ClientboundSectionBlocksUpdatePacket
 void <init>(net.minecraft.core.SectionPos, it.unimi.dsi.fastutil.shorts.ShortSet, net.minecraft.world.level.block.state.BlockState[]) = Additions.blocks

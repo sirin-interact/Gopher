@@ -9,6 +9,7 @@ import static gopher.value.Check.holds;
 import static gopher.value.Check.needsPack;
 import static gopher.value.Check.same;
 
+import gopher.link.TestRegion;
 import gopher.live.core.MemoryCore;
 import gopher.live.world.HostWorld;
 import gopher.live.world.Reactions;
@@ -33,6 +34,7 @@ import org.bukkit.WorldCreator;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
 import org.bukkit.entity.Cow;
+import org.bukkit.entity.Player;
 import org.bukkit.persistence.PersistentDataContainer;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.util.BoundingBox;
@@ -47,6 +49,40 @@ final class WorldChecks {
     private static final int GROUND = 63;
 
     private WorldChecks() {}
+
+    public static void playerListsFollowWorldTransfers() {
+        HostWorld home = (HostWorld) world();
+        Player alice = LiveChecks.player("Alice");
+        HostWorld nether = (HostWorld) Bukkit.getWorld("world_nether");
+        int id = alice.getEntityId();
+        Location start = alice.getLocation();
+        try {
+            TestRegion.roster(Live.region(), 7);
+            List<Integer> calls = core.record();
+            List<Player> first = home.getPlayers();
+            holds(first.contains(alice), "the player is in the list");
+            List<Player> order = List.copyOf(first);
+            first.clear();
+            same(order.size(), home.getPlayerCount());
+            same(order, home.getPlayers());
+            same(List.of(213), calls);
+
+            holds(alice.teleport(nether.getSpawnLocation()), "went to the other world");
+            TestRegion.roster(Live.region(), 8);
+            calls = core.record();
+            int count = nether.getPlayerCount();
+            holds(nether.getPlayers().contains(alice), "in the other world");
+            same(count, nether.getPlayers().size());
+            holds(!home.getPlayers().contains(alice), "left home");
+            same(List.of(213, 213), calls);
+        } finally {
+            TestRegion.roster(Live.region(), 0);
+            alice.teleport(start);
+        }
+        List<Integer> calls = core.record();
+        same(home.getPlayerCount(), home.getPlayers().size());
+        same(List.of(213, 213), calls);
+    }
 
     /** Plugins look at the flags before they let anything appear. */
     public static void theUsualGameIsSwitchedOn() {

@@ -107,6 +107,8 @@ public final class MemoryCore implements Link {
 
     private final Region region;
     private final java.util.concurrent.atomic.AtomicInteger askedForChunks = new java.util.concurrent.atomic.AtomicInteger();
+    /** Grows with everything that may have changed something. */
+    private volatile long moment = 1;
     private final Thread serverThread = Thread.currentThread();
     /** Held while an op runs, but not while handlers do: they may wait for other threads that use the core. */
     private final ReentrantLock lock = new ReentrantLock();
@@ -160,6 +162,15 @@ public final class MemoryCore implements Link {
     /** Runs again and again while another thread takes its time, and should let ticks go by. */
     public void meanwhile(Runnable action) {
         meanwhile = action;
+    }
+
+    /** Data of plugins from an earlier visit. */
+    public void keep(int id, String key, Object value) {
+        entity(id).data = entity(id).data.with(key, value);
+    }
+
+    public Compound kept(int id) {
+        return entity(id).data;
     }
 
     /** Runs whenever somebody is in the world already, but the plugins have not been told yet. */
@@ -236,6 +247,12 @@ public final class MemoryCore implements Link {
         return new Port() {
             @Override
             public In call(int op) {
+                moment++;
+                return ask(op);
+            }
+
+            @Override
+            public In ask(int op) {
                 Out result = new Out();
                 lock.lock();
                 try {
@@ -264,6 +281,14 @@ public final class MemoryCore implements Link {
                 }
             }
         };
+    }
+
+    @Override
+    public long moment() {
+        if (live != null) {
+            live.settle();
+        }
+        return moment;
     }
 
     /** Whether the host has asked for an event. */
@@ -303,9 +328,11 @@ public final class MemoryCore implements Link {
             lock.unlock();
         }
         depth++;
+        moment++;
         try {
             handlers.run();
         } finally {
+            moment++;
             depth--;
             for (int i = 0; i < held; i++) {
                 lock.lock();
@@ -320,6 +347,7 @@ public final class MemoryCore implements Link {
     }
 
     public void tick() {
+        moment++;
         for (int left = later.size(); left > 0; left--) {
             later.remove().run();
         }
@@ -423,6 +451,7 @@ public final class MemoryCore implements Link {
         CoreEntity player = new CoreEntity(++lastEntity, uuid, entityType("player"), worlds.get(0).spawn);
         player.login = name;
         player.carried = CoreEntity.empty(CoreEntity.CARRIED);
+        player.inventoryWrites = new int[CoreEntity.CARRIED];
         player.title = Texts.toBytes(Component.empty());
         player.top = add("CRAFTING", 5, NONE, null, null, player.id).id;
         entities.put(player.id, player);
@@ -451,6 +480,7 @@ public final class MemoryCore implements Link {
     }
 
     private void remove(int id, Why why) {
+        moment++;
         CoreEntity gone = entities.remove(id);
         if (gone != null) {
             goodbye(id, why, gone);
@@ -473,17 +503,20 @@ public final class MemoryCore implements Link {
 
     /** An entity dies, which the plugins hear only when the returned action runs. */
     public Runnable killSilently(int id) {
+        moment++;
         CoreEntity gone = entities.remove(id);
         return () -> goodbye(id, Why.KILLED, gone);
     }
 
-    /** Everything but a player gets another number in another world. */
-    private void renumber(CoreEntity entity) {
+    /** Everything but a player gets another number in another world. The plugins hear of it when the returned action runs. */
+    public Runnable renumberSilently(int id) {
+        moment++;
+        CoreEntity entity = entity(id);
         int old = entity.id;
         entities.remove(old);
         entity.id = ++lastEntity;
         entities.put(entity.id, entity);
-        goodbye(old, Why.WORLD, entity);
+        return () -> goodbye(old, Why.WORLD, entity);
     }
 
     /** Every entity of this type leaves with its chunk and comes back as another one with the same UUID. */
@@ -705,6 +738,10 @@ public final class MemoryCore implements Link {
         return entity(entity).at;
     }
 
+    public int inventoryRevision(int player) {
+        return entity(player).inventoryRevision;
+    }
+
     public Item carried(int player, int slot) {
         return entity(player).carried[slot];
     }
@@ -830,6 +867,7 @@ public final class MemoryCore implements Link {
     }
 
     public void keys(int id, int keys) {
+        moment++;
         entity(id).set(Num.INPUTKEYS, keys);
     }
 
@@ -1144,9 +1182,11 @@ public final class MemoryCore implements Link {
             case 214 -> {
                 int world = in.i32();
                 Box box = in.opt(i -> new Box(i.vec(), i.vec()));
-                out.list(entities.values().stream().filter(entity -> entity.added && entity.at.w() == world)
-                        .filter(entity -> box == null || inside(box, entity.at)).map(CoreEntity::info).toList(),
-                        MemoryCore::writeEntity);
+                List<CoreEntity> found = entities.values().stream().filter(entity -> entity.added && entity.at.w() == world)
+                        .filter(entity -> box == null || inside(box, entity.at)).toList();
+                out.ints(found.stream().mapToInt(entity -> entity.id).toArray());
+                out.list(found.stream().filter(entity -> !entity.seen).map(CoreEntity::info).toList(), MemoryCore::writeEntity);
+                found.forEach(entity -> entity.seen = true);
             }
             case 215 -> {
                 CoreEntity entity = make(in);
@@ -1314,7 +1354,7 @@ public final class MemoryCore implements Link {
                 out.i32(from);
             });
         } else if (from != entity.at.w()) {
-            renumber(entity);
+            renumberSilently(entity.id).run();
         }
         return true;
     }
@@ -1411,12 +1451,17 @@ public final class MemoryCore implements Link {
             case 251 -> {
                 CoreEntity player = entity(in.i32());
                 int slot = in.i16();
-                player.carried[slot == NONE ? (int) player.get(Num.HELDSLOT) : slot] = in.item();
+                int at = slot == NONE ? (int) player.get(Num.HELDSLOT) : slot;
+                player.carried[at] = in.item();
+                player.inventoryWrites[at] = ++player.inventoryRevision;
             }
             case 252 -> {
                 CoreEntity player = entity(in.i32());
                 Item[] items = readItems(in);
                 System.arraycopy(items, 0, player.carried, 0, items.length);
+                for (int i = 0; i < items.length; i++) {
+                    player.inventoryWrites[i] = ++player.inventoryRevision;
+                }
             }
             case 253, 262 -> entity(in.i32());
             case 254 -> mode(entity(in.i32()), in.u8());
@@ -1759,6 +1804,18 @@ public final class MemoryCore implements Link {
                 o.i64(entry.until());
                 o.str(entry.source());
             });
+            case 349 -> {
+                CoreEntity player = entity(in.i32());
+                long since = in.i64();
+                long slots = 0;
+                for (int i = 0; i < player.inventoryWrites.length; i++) {
+                    if (since > player.inventoryRevision || player.inventoryWrites[i] > since) {
+                        slots |= 1L << i;
+                    }
+                }
+                out.i64(player.inventoryRevision);
+                out.i64(slots);
+            }
             case 348 -> {
                 in.i32();
                 statistics.put(in.str() + ' ' + in.str(), in.i32());

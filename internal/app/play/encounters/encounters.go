@@ -35,6 +35,7 @@ type Env struct {
 	Blocks   func() *blocks.Blocks
 	Rules    entities.Rules
 	Audience entities.Audience
+	Settings func(*tick.Level) Settings            // nil stands for those of the game
 	Active   func(*tick.Level, geom.ChunkPos) bool // nil stands for all loaded chunks
 	// Hold keeps the chunks up to radius away loaded, and those up to active away running. It may be nil.
 	Hold func(l *tick.Level, at geom.ChunkPos, radius, active int) (release func())
@@ -63,6 +64,7 @@ type Service struct {
 	lands  []*land // by level index
 	now    uint64  // number of the tick
 	aim    aim
+	seen   map[entity.ID]bool // who sees the wither whose bar is shown right now
 }
 
 // land is a level with everything that goes on in it.
@@ -110,7 +112,7 @@ func New(env Env) (*Service, error) {
 	}
 	s := &Service{
 		env: env, herald: env.Raids, data: env.Data, known: k, spells: spells, shapes: entity.NewShapes(env.Data), rand: rand.New(rand.NewPCG(env.Seed, 3)),
-		ears: entities.Quiet{}, floor: blocks.Quiet{},
+		ears: entities.Quiet{}, floor: blocks.Quiet{}, seen: map[entity.ID]bool{},
 	}
 	if env.Watchers == nil {
 		s.env.Watchers = s.watchers

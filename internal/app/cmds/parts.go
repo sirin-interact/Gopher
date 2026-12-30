@@ -36,6 +36,10 @@ type Parts struct {
 	Repaint func(l *tick.Level, at geom.ChunkPos)
 	// Swing shows the movement of an arm. Nil leaves out swing.
 	Swing func(e *entity.Entity, off bool)
+	// SwingAs is Swing with a kind of movement and its duration, both as in out.ArmSwing. Nil leaves out these arguments.
+	SwingAs func(e *entity.Entity, off bool, kind uint8, ticks int32)
+	// PaintsWritten tells that Painter takes features that a line writes out.
+	PaintsWritten bool
 	// FunctionLevel is the operator level of functions, nil for the usual one.
 	FunctionLevel *int
 }

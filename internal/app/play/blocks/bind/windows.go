@@ -30,7 +30,7 @@ type Screens struct {
 	Unlocks func(lock any, key item.Stack) bool
 	// Bus tells plugins who opens containers, with a lock or without one. It may be nil.
 	Bus event.Bus
-	// Rest opens what is no container: command blocks and beds.
+	// Rest are the beds. All windows of the game are opened here.
 	Rest Windows
 	// Maps knows the maps of the server. While it is nil, a cartography table only copies them.
 	Maps container.Maps

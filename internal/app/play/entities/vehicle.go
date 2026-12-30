@@ -5,6 +5,7 @@ import (
 	"math"
 	"slices"
 
+	"github.com/sirin-interact/gopher/internal/app/play/cage"
 	"github.com/sirin-interact/gopher/internal/app/play/machine"
 	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/app/tick"
@@ -22,6 +23,7 @@ type Hull struct {
 	Damage float32 // it breaks above 40
 	Item   key.Key // it leaves when it breaks
 
+	drift
 	rocking int32       // ticks since the last hit
 	side    int32       // it leans to
 	was     entity.Body // before its last move
@@ -110,15 +112,51 @@ func (s *Entities) seats(vessel, o *entity.Entity, m *Mob) bool {
 	return !s.data.Tagged(entityTypes, "minecraft:cannot_be_pushed_onto_boats", o.Type)
 }
 
-// notice finds out whether a block around a body wants to hear of it, such as a portal or a detector rail.
-func (w *worker) notice(b *entity.Body) bool {
-	for p := range cellsIn(entity.Grow(b.Box(), -touchMargin, -touchMargin, -touchMargin)).all() {
-		state, _ := w.room.Blocks.Get(p)
-		if w.s.touches[w.s.data.States[state].Block].inside {
-			return true
+// brush lets the blocks that a vessel was in since it was at from do what they do, which happens twice in each tick. It appends the
+// damage, and what comes of a fire that goes out.
+func (h *Hull) brush(w *worker, e *entity.Entity, from, speed geom.Vec3, dst []tick.Intent) []tick.Intent {
+	f := w.feelFrom(e, &h.drift, from, speed)
+	h.noticed = h.noticed || f.noticed
+	burned := h.fire > 0
+	dst = w.sear(e, &h.drift, &f, dst)
+	if h.grip = f.grip; f.held || f.wet || f.slides && !e.Next.OnGround {
+		h.fallen = 0
+	}
+	if h.fire > 0 && (f.wet || f.snowed || w.s.soaked(w.room, &e.Next)) {
+		if h.fire = 0; burned {
+			s := w.s
+			dst = append(dst, tick.Intent{Kind: tick.Custom, Do: func(*tick.Tick) { s.putOut(e, from) }})
 		}
 	}
-	return false
+	return dst
+}
+
+// putOut lets everybody hear that a vessel has stopped burning. All snow that it was in melts.
+func (s *Entities) putOut(e *entity.Entity, from geom.Vec3) {
+	if !alive(e) || s.roomOf(e) == nil {
+		return
+	}
+	s.play(e, "minecraft:entity.generic.extinguish_fire", 0.7, 1.6+(s.rand.Float32()-s.rand.Float32())*0.4, true)
+	for p := range Crossed(e.Body.Size, from, e.Body.Pos) {
+		if state, _ := s.roomOf(e).Blocks.Get(p); s.touches[s.data.States[state].Block].kind == snow {
+			s.melts(e, p)
+		}
+	}
+}
+
+// keep writes what all vessels save.
+func (h *Hull) keep(c *nbt.Compound) {
+	note(c, "Fire", short(h.fire), h.fire == 0)
+	note(c, "fall_distance", h.fallen, h.fallen == 0)
+	h.cargo.save(c)
+}
+
+// fell counts how far a vessel falls.
+func (h *Hull) fell(e *entity.Entity) {
+	h.fallen += max(e.Body.Pos.Y-e.Next.Pos.Y, 0)
+	if e.Next.OnGround {
+		h.fallen = 0
+	}
 }
 
 func isVessel(e *entity.Entity) bool {
@@ -208,7 +246,7 @@ func (s *Entities) hasSeat(rider, vehicle *entity.Entity) bool {
 		return false
 	}
 	if v, ok := vehicle.Logic.(vessel); ok {
-		return len(vehicle.Riders) < v.seats()
+		return len(vehicle.Riders) < v.seats() && !s.drowned(vehicle)
 	}
 	return len(vehicle.Riders) < seatsOn(vehicle)
 }
@@ -222,7 +260,7 @@ func (s *Entities) seatless(e *entity.Entity) bool {
 
 // rideable reports whether one being could ride on another if there were room.
 func (s *Entities) rideable(rider, vehicle *entity.Entity) bool {
-	if !alive(rider) || !alive(vehicle) || rider == vehicle || rider.Vehicle == vehicle.ID || s.seatless(vehicle) {
+	if !alive(rider) || !alive(vehicle) || rider == vehicle || rider.Vehicle == vehicle.ID || s.seatless(vehicle) || s.leaves(rider) || s.leaves(vehicle) {
 		return false
 	}
 	r := s.roomOf(vehicle)
@@ -355,6 +393,12 @@ func (s *Entities) exitOf(r *room, rider, vehicle *entity.Entity) geom.Vec3 {
 	if m, ok := vehicle.Logic.(*Mob); ok && isSteed(m) {
 		return s.steedExit(r, rider, vehicle)
 	}
+	if _, ok := vehicle.Logic.(*Boat); ok {
+		if at, ok := s.ashore(r, rider, v); ok {
+			return at
+		}
+		return top
+	}
 	gap := float64(v.Size.Width+size.Width)/2 + 0.1
 	for _, turn := range [...]float64{90, -90, 180, 0, 135, -135, 45, -45} {
 		sin, cos := math.Sincos((float64(v.Rot.Yaw) + turn) * math.Pi / 180)
@@ -368,6 +412,35 @@ func (s *Entities) exitOf(r *room, rider, vehicle *entity.Entity) geom.Vec3 {
 		}
 	}
 	return top
+}
+
+// ashore finds the place in front of who gets off a boat. It may be under water, but nobody jumps down into some.
+func (s *Entities) ashore(r *room, rider *entity.Entity, boat *entity.Body) (geom.Vec3, bool) {
+	size := rider.Body.Size
+	sin, cos := math.Sincos(float64(rider.Body.Rot.Yaw) * math.Pi / 180)
+	reach := (float64(boat.Size.Width)*math.Sqrt2 + float64(size.Width)) / 2 / max(math.Abs(sin), math.Abs(cos))
+	at := geom.Vec3{X: boat.Pos.X - sin*reach, Y: boat.Pos.Y + float64(boat.Size.Height), Z: boat.Pos.Z + cos*reach}
+	p := blockAt(at)
+	for range 2 {
+		under := geom.BlockPos{X: p.X, Y: p.Y - 1, Z: p.Z}
+		state, _ := r.Blocks.Get(p)
+		below, _ := r.Blocks.Get(under)
+		if floor := s.terrain.Top(state); floor > 0 && floor < 1 {
+			at.Y = float64(p.Y) + float64(floor)
+		} else if floor = s.terrain.Top(below); floor >= 1 && s.terrain.Top(state) <= 0 {
+			at.Y = float64(under.Y) + float64(floor)
+		} else {
+			at.Y = math.Inf(-1)
+		}
+		if !math.IsInf(at.Y, -1) && r.space.Free(size.At(at), entity.Stance{}) {
+			return at, true
+		}
+		if water, _ := r.space.Fluids(below, under); water > 0 {
+			break
+		}
+		p = under
+	}
+	return at, false
 }
 
 // floorBelow returns the height at which one stands at a place.
@@ -384,7 +457,8 @@ func (r *room) floorBelow(s *Entities, at geom.Vec3) float64 {
 
 const (
 	rootVehicle = "RootVehicle"
-	besideMount = 100.0 // squared blocks
+	attached    = "Attach" // the seat of the player among what it rides
+	besideMount = 100.0    // squared blocks
 )
 
 // remount brings back the vehicle in the file of a player, where the game itself keeps it while its rider is away. It waits for
@@ -404,7 +478,7 @@ func (s *Entities) remount(r *room, p *Player) {
 	}
 	p.data.Delete(rootVehicle)
 	_ = s.Enter(e, r.Level) // which fails when it was saved with its chunk, too
-	seat, _ := saved.Get("Attach")
+	seat, _ := saved.Get(attached)
 	id, _ := uuidOf(seat)
 	if v := r.ents.ByUUID(id); v != nil && p.Vehicle == 0 && !p.Dead() && !p.sleeps && between(v.Body.Pos, p.Body.Pos) < besideMount {
 		s.Seat(p.Entity, v)
@@ -653,6 +727,7 @@ func (s *Entities) hurtVessel(e *entity.Entity, v vessel, src Source, amount flo
 	}
 	h.Damage += countable(amount) * hullHit
 	h.show(s, e)
+	s.hiss(e, src.Type)
 	p, _ := s.playerOf(src.By)
 	creative := p != nil && p.Abilities.Instabuild
 	lights := x != nil && x.bomb != nil && (about.fire || about.blast || burningMissile(src.Direct))
@@ -707,7 +782,7 @@ func (s *Entities) board(p *Player, e *entity.Entity, t Touch) bool {
 		return s.stoke(p, e, x, t.Off)
 	case isCart && !x.Seat:
 		return s.showCargo(p, e)
-	case t.Sneaks, len(e.Riders) >= v.seats():
+	case t.Sneaks, len(e.Riders) >= v.seats(), s.drowned(e):
 		return s.showCargo(p, e)
 	}
 	return s.Mount(p.Entity, e)
@@ -729,7 +804,8 @@ func (s *Entities) launch(l *tick.Level, kind registry.ID, at geom.Vec3, yaw flo
 	e.Body.Pos, e.Body.Rot.Yaw = bounded(at), yaw
 	e.Body.HeadYaw = yaw
 	e.Next = e.Body
-	if !r.space.Free(entity.Grow(e.Body.Box(), -boxMargin, -boxMargin, -boxMargin), entity.Stance{}) {
+	dispensed := costs == nil && from.Count > 0 // that needs no room
+	if !dispensed && !r.space.Free(entity.Grow(e.Body.Box(), -boxMargin, -boxMargin, -boxMargin), entity.Stance{}) {
 		return nil
 	}
 	s.loadVessel(e, e.Extra)
@@ -749,6 +825,7 @@ func (s *Entities) launch(l *tick.Level, kind registry.ID, at geom.Vec3, yaw flo
 func (s *Entities) loadVessel(e *entity.Entity, c *nbt.Compound) {
 	info := s.Types.Info(e.Type)
 	h := Hull{side: 1, Item: info.Key, cargo: s.stow(e, c)}
+	h.fire, h.fallen = number(c, "Fire", 0), decimal(c, "fall_distance", 0)
 	if s.data.ID(itemTypes, h.Item) == registry.None || info.Class == "MinecartCommandBlock" {
 		h.Item = "minecraft:minecart"
 	}
@@ -769,6 +846,8 @@ func (s *Entities) loadVessel(e *entity.Entity, c *nbt.Compound) {
 			m := machine.Read(c)
 			x.order = &m
 			s.showOrder(e, x)
+		case "MinecartSpawner":
+			x.cage = cage.Read(c)
 		case "MinecartTNT":
 			x.bomb = &bomb{fuse: number(c, "fuse", unlit), power: decimal(c, "explosion_power", bombPower), factor: decimal(c, "explosion_speed_factor", 1)}
 		}
@@ -783,32 +862,39 @@ func (s *Entities) loadVessel(e *entity.Entity, c *nbt.Compound) {
 // TakeVehicle moves what a player rides into its file, together with the other riders, when it leaves the game. A vehicle that
 // carries another player stays.
 func (s *Entities) TakeVehicle(p *Player, file *nbt.Compound) {
-	if root := s.NoteVehicle(p, file); root != nil {
-		s.unload(root)
+	if root, seat := s.stackOf(p); root != nil {
+		var all []*entity.Entity
+		if saved := s.unload(root, &all); saved != nil {
+			file.Put(rootVehicle, nbt.NewCompound().Put(attached, uuidInts(seat.UUID)).Put("Entity", saved))
+		}
+		s.unfile(all)
 	}
 }
 
-// NoteVehicle writes what a player rides into its file, so that both are together again after a crash. It returns the lowest
-// of the vehicles, or nil when the player rides on nothing of its own.
-func (s *Entities) NoteVehicle(p *Player, file *nbt.Compound) *entity.Entity {
+// NoteVehicle writes what a player rides into its file, so that both are together again after a crash.
+func (s *Entities) NoteVehicle(p *Player, file *nbt.Compound) {
+	if root, seat := s.stackOf(p); root != nil && !Fleeting(root) {
+		file.Put(rootVehicle, nbt.NewCompound().Put(attached, uuidInts(seat.UUID)).Put("Entity", s.Save(root)))
+	}
+}
+
+// stackOf returns the lowest of the vehicles and the one that a player sits on. They are nil when the player rides on nothing of its own.
+func (s *Entities) stackOf(p *Player) (root, seat *entity.Entity) {
 	r := s.roomOf(p.Entity)
 	if r == nil || !s.in(r, p.Entity) || p.Vehicle == 0 {
-		return nil
+		return nil, nil
 	}
-	seat := r.ents.ByID(p.Vehicle)
-	root := seat
+	seat = r.ents.ByID(p.Vehicle)
+	root = seat
 	for range deepestStack {
 		if above := r.ents.ByID(entityOf(root).Vehicle); above != nil {
 			root = above
 		}
 	}
 	if !alive(seat) || !alive(root) || isPlayer(root) || s.crew(r, root, 0) != 1 {
-		return nil
+		return nil, nil
 	}
-	if !Fleeting(root) {
-		file.Put(rootVehicle, nbt.NewCompound().Put("Attach", uuidInts(seat.UUID)).Put("Entity", s.Save(root)))
-	}
-	return root
+	return root, seat
 }
 
 func entityOf(e *entity.Entity) *entity.Entity {

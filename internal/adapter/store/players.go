@@ -192,6 +192,9 @@ func (p *Players) Save(ctx context.Context, id [16]byte, data *nbt.Compound) err
 	return nil
 }
 
+// LastName returns the name under which a player came last, or nothing when that is forgotten.
+func (p *Players) LastName(id [16]byte) string { return p.names.Last(id) }
+
 // Names returns all known players, some without a name. It opens the files of those who are not cached and can take seconds.
 func (p *Players) Names(ctx context.Context) (map[[16]byte]string, error) {
 	names := p.names.All()

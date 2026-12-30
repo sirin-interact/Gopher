@@ -3,6 +3,7 @@ package blocks
 import (
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/tick"
@@ -11,6 +12,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
 func TestWireLosesPowerWithDistance(t *testing.T) {
@@ -123,6 +125,64 @@ func TestRepeaterDelays(t *testing.T) {
 		s.run(2 * delay)
 		s.expect(p3(3, 1, 0), "redstone_wire[power=0]")
 	}
+}
+
+func TestAdventurersLeaveCircuitsAlone(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		s := sceneOf(t, d, "minecraft:overworld").floor()
+		p, at := s.player(), p3(0, 1, 2)
+		for _, c := range []struct{ is, becomes string }{
+			{"repeater[delay=1]", "repeater[delay=2]"}, {"comparator[mode=compare]", "comparator[mode=subtract]"},
+			{"daylight_detector[inverted=false]", "daylight_detector[inverted=true]"},
+			{"redstone_wire[east=side,north=side,south=side,west=side]", "redstone_wire[east=none,north=none,south=none,west=none]"},
+		} {
+			s.put(at, c.is)
+			p.fits = func(pos) bool { return false }
+			p.click(at, geom.Up)
+			s.expect(at, c.is)
+			p.fits = nil
+			p.click(at, geom.Up)
+			s.expect(at, c.becomes)
+		}
+		s.put(at, "repeater[delay=1]")
+		p.fits = func(pos) bool { return true }
+		p.hold("stone", 1)
+		p.click(at, geom.Up)
+		s.expect(at, "repeater[delay=1]")
+		s.expect(p3(0, 2, 2), "stone")
+	})
+}
+
+func TestPowerMovesHeads(t *testing.T) {
+	whereKnown(t, "minecraft:dragon_head", func(t *testing.T, s *scene) {
+		at, power := p3(0, 1, 2), p3(1, 1, 2)
+		for i := range s.data.Blocks {
+			b := &s.data.Blocks[i]
+			if b.Key != "minecraft:skeleton_skull" && !strings.HasSuffix(string(b.Key), "_head") && !strings.HasSuffix(string(b.Key), "_skull") || b.Class == "PistonHeadBlock" {
+				continue
+			}
+			name := strings.TrimPrefix(string(b.Key), "minecraft:")
+			s.put(at, name)
+			s.put(p3(0, 1, 3), "observer[facing=north]")
+			s.expect(at, name+"[powered=false]")
+			s.put(power, "redstone_block")
+			s.expect(at, name+"[powered=true]")
+			s.run(2)
+			s.expect(p3(0, 1, 3), "observer[powered=true]")
+			s.put(power, "air")
+			s.expect(at, name+"[powered=false]")
+			s.put(p3(0, 1, 3), "air")
+		}
+		s.put(at, "air")
+		s.put(power, "redstone_block")
+		p := s.player()
+		p.hold("dragon_head", 9)
+		p.click(p3(0, 0, 2), geom.Up)
+		s.expect(at, "dragon_head[powered=true]")
+		p.stand(1.5, 1, 0.5, 0, 0)
+		p.click(power, geom.North)
+		s.expect(p3(1, 1, 1), "dragon_wall_head[facing=north,powered=true]")
+	})
 }
 
 func TestRepeaterStretchesShortPulse(t *testing.T) {

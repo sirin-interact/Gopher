@@ -467,9 +467,9 @@ func (s *Service) showWithers(l *land) {
 }
 
 func (s *Service) showWither(l *land, e *entity.Entity) {
-	var who []entity.ID
-	s.env.Watchers(e, func(id entity.ID) { who = append(who, id) })
-	l.witherBar(e).showTo(s, s.env.Entities().NameOf(e), 1-l.withers.mind(e).empty, func(p *entities.Player, _ bool) bool { return slices.Contains(who, p.ID) })
+	clear(s.seen)
+	s.env.Watchers(e, func(id entity.ID) { s.seen[id] = true })
+	l.witherBar(e).showTo(s, s.env.Entities().NameOf(e), 1-l.withers.mind(e).empty, func(p *entities.Player, _ bool) bool { return s.seen[p.ID] })
 }
 
 // watchers calls f with the players who are near enough to see an entity.

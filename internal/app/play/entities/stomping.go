@@ -37,7 +37,7 @@ func stompsEggs(rank int8, eggs *[]registry.State) goal {
 		}
 		return true
 	}
-	return goal{rank: rank, uses: walks | jumps, each: true, begin: func(t *thought) bool {
+	return goal{name: "zombie_attack_turtle_egg", rank: rank, uses: walks | jumps, each: true, begin: func(t *thought) bool {
 		m := &t.m.mind
 		if t.e.Age < m.stomps.next || t.w.room.set.EggsLast || !t.w.s.rule(t.w.room.Level, "minecraft:mob_griefing") {
 			return false

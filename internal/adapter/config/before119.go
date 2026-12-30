@@ -42,6 +42,25 @@ var (
 			"entities.armor-stands.tick":                                    "armor-stands-tick",
 			"entities.behavior.baby-zombie-movement-modifier":               "baby-zombie-movement-modifier",
 			"entities.behavior.disable-player-crits":                        "game-mechanics.disable-player-crits",
+			"entities.behavior.cooldown-failed-beehive-releases":            "cooldown-failed-beehive-releases",
+			"entities.behavior.disable-chest-cat-detection":                 "game-mechanics.disable-chest-cat-detection",
+			"entities.behavior.disable-creeper-lingering-effect":            "disable-creeper-lingering-effect",
+			"entities.behavior.parrots-are-unaffected-by-player-movement":   "parrots-are-unaffected-by-player-movement",
+			"entities.behavior.zombie-villager-infection-chance":            "zombie-villager-infection-chance",
+			"entities.mob-effects.immune-to-wither-effect.wither":           "mob-effects.immune-to-wither-effect.wither",
+			"entities.mob-effects.immune-to-wither-effect.wither-skeleton":  "mob-effects.immune-to-wither-effect.wither-skeleton",
+			"entities.mob-effects.spiders-immune-to-poison-effect":          "mob-effects.spiders-immune-to-poison-effect",
+			"entities.spawning.iron-golems-can-spawn-in-air":                "iron-golems-can-spawn-in-air",
+			"entities.spawning.wateranimal-spawn-height.maximum":            "wateranimal-spawn-height.maximum",
+			"entities.spawning.wateranimal-spawn-height.minimum":            "wateranimal-spawn-height.minimum",
+			"entities.behavior.phantoms-do-not-spawn-on-creative-players":   "phantoms-do-not-attack-creative-players",
+			"entities.behavior.phantoms-only-attack-insomniacs":             "phantoms-only-attack-insomniacs",
+			"entities.behavior.pillager-patrols.disable":                    "game-mechanics.pillager-patrols.disable",
+			"entities.behavior.pillager-patrols.spawn-chance":               "game-mechanics.pillager-patrols.spawn-chance",
+			"entities.behavior.pillager-patrols.spawn-delay.per-player":     "game-mechanics.pillager-patrols.spawn-delay.per-player",
+			"entities.behavior.pillager-patrols.spawn-delay.ticks":          "game-mechanics.pillager-patrols.spawn-delay.ticks",
+			"entities.behavior.pillager-patrols.start.day":                  "game-mechanics.pillager-patrols.start.day",
+			"entities.behavior.pillager-patrols.start.per-player":           "game-mechanics.pillager-patrols.start.per-player",
 			"entities.behavior.experience-merge-max-value":                  "experience-merge-max-value",
 			"entities.spawning.all-chunks-are-slime-chunks":                 "all-chunks-are-slime-chunks",
 			"entities.spawning.alt-item-despawn-rate.enabled":               "alt-item-despawn-rate.enabled",
@@ -92,6 +111,9 @@ var (
 			"enabled", "engine-mode", "hidden-blocks", "replacement-blocks", "lava-obscures", "max-block-height", "update-radius", "use-permission",
 		} {
 			names["anticheat.anti-xray."+name] = "anti-xray." + name
+		}
+		for _, name := range []string{"spawn-minute-length", "spawn-day-length", "spawn-chance-failure-increment", "spawn-chance-min", "spawn-chance-max"} {
+			names["entities.spawning.wandering-trader."+name] = "wandering-trader." + name
 		}
 		for _, kind := range []string{"ambient", "axolotls", "creature", "misc", "monster", "underground_water_creature", "water_ambient", "water_creature"} {
 			names["entities.spawning.spawn-limits."+kind] = "spawn-limits." + kind

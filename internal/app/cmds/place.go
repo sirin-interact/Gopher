@@ -9,6 +9,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/structure"
 )
 
@@ -51,11 +52,8 @@ func (c *Commands) addPlace() {
 
 func (c *Commands) addPainting(place *command.Node) {
 	d := c.env.Data
-	// Since 26.3 features have a type of their own and another folder, since 26.4 the others are entries of a registry.
-	features, featureType, others := "worldgen/configured_feature", "resource_key", "resource_key"
-	if command.HasType(d, "feature") {
-		features, featureType = "worldgen/feature", "feature"
-	}
+	// Since 26.4 structures and pools are entries of a registry.
+	others := "resource_key"
 	if !command.HasType(d, "resource_key") {
 		others = "resource"
 	}
@@ -66,12 +64,19 @@ func (c *Commands) addPainting(place *command.Node) {
 		}
 		return key
 	}
-	about := key.MC(features)
-	if featureType == "feature" {
-		about = ""
+	features := command.Filed("resource_key", "minecraft:worldgen/configured_feature", unknown("commands.place.feature.invalid"), files("worldgen/configured_feature"))
+	if command.HasType(d, "feature") { // since 26.3
+		features = c.writtenFeatures()
 	}
 	feature := c.inLevel(func(src *Source, line *command.Context) (int, error) {
-		return c.paint(src, line, "pos", "feature", port.Painting{Kind: port.Feature, Name: command.Value[key.Key](line, "feature")})
+		what := port.Painting{Kind: port.Feature}
+		switch v := command.Value[any](line, "feature").(type) {
+		case key.Key:
+			what.Name = v
+		case *nbt.Compound:
+			what.Written = v
+		}
+		return c.paint(src, line, "pos", "feature", what)
 	})
 	structure := c.inLevel(func(src *Source, line *command.Context) (int, error) {
 		return c.paint(src, line, "pos", "structure", port.Painting{Kind: port.Structure, Name: command.Value[key.Key](line, "structure")})
@@ -81,12 +86,30 @@ func (c *Commands) addPainting(place *command.Node) {
 			Target: command.Value[key.Key](line, "target"), Depth: command.Value[int32](line, "max_depth")})
 	})
 	place.Then(
-		command.Word("feature").Then(command.Arg("feature", command.Filed(featureType, about, unknown("commands.place.feature.invalid"), files(features))).Do(feature).Then(
+		command.Word("feature").Then(command.Arg("feature", features).Do(feature).Then(
 			command.Arg("pos", command.BlockPos()).Do(feature))),
 		command.Word("jigsaw").Then(command.Arg("pool", command.Filed(others, "minecraft:worldgen/template_pool", unknown("commands.place.jigsaw.invalid"), files("worldgen/template_pool"))).Then(
 			command.Arg("target", command.Key()).Then(command.Arg("max_depth", command.Int(1, 20)).Do(jigsaw).Then(command.Arg("position", command.BlockPos()).Do(jigsaw))))),
 		command.Word("structure").Then(command.Arg("structure", command.Filed(others, "minecraft:worldgen/structure", unknown("commands.place.structure.invalid"), files("worldgen/structure"))).Do(structure).Then(
 			command.Arg("pos", command.BlockPos()).Do(structure))))
+}
+
+// writtenFeatures are the names of features and what a line writes out. The value is a key.Key or an *nbt.Compound, which only the game can read.
+func (c *Commands) writtenFeatures() command.Type {
+	doc := c.written("feature", "", "worldgen/feature", func(v any, _ ...string) (any, error) {
+		switch v := v.(type) {
+		case key.Key:
+			return v, nil
+		case *nbt.Compound:
+			if c.env.PaintsWritten {
+				return v, nil
+			}
+			return nil, errors.New("only the names of features can be used here")
+		}
+		return nil, errors.New("Not a map: " + nbt.Format(v))
+	})
+	doc.Context = ""
+	return command.Documents(doc)
 }
 
 // paint has the game put something down. The answer comes when it is there.
@@ -99,7 +122,10 @@ func (c *Commands) paint(src *Source, line *command.Context, place, kind string,
 	return c.awaits(src, line.Line, func(done func(ending)) {
 		c.env.Painter.Paint(src.Level, what, func(err error) {
 			done(func(src *Source) (int, error) {
+				var wrong port.ErrWritten
 				switch {
+				case errors.As(err, &wrong):
+					return 0, command.Fail("argument.resource_or_id.failed_to_parse", string(wrong))
 				case errors.Is(err, port.ErrUnsaved):
 					return 0, command.Fail("argument.pos.unloaded")
 				case errors.Is(err, ErrNoRoom):
@@ -108,6 +134,8 @@ func (c *Commands) paint(src *Source, line *command.Context, place, kind string,
 					return 0, err
 				case what.Kind == port.Jigsaw:
 					c.report(src, "commands.place.jigsaw.success", at.X, at.Y, at.Z)
+				case what.Written != nil:
+					c.report(src, "commands.place.feature.success.inline", at.X, at.Y, at.Z)
 				default:
 					c.report(src, "commands.place."+kind+".success", what.Name, at.X, at.Y, at.Z)
 				}

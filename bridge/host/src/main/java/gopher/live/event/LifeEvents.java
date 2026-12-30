@@ -3,6 +3,7 @@ package gopher.live.event;
 import com.destroystokyo.paper.event.entity.EntityAddToWorldEvent;
 import com.destroystokyo.paper.event.entity.EntityRemoveFromWorldEvent;
 import com.destroystokyo.paper.event.entity.ExperienceOrbMergeEvent;
+import com.destroystokyo.paper.event.entity.PlayerNaturallySpawnCreaturesEvent;
 import com.destroystokyo.paper.event.entity.PreCreatureSpawnEvent;
 import com.destroystokyo.paper.event.entity.PreSpawnerSpawnEvent;
 import gopher.gen.Events;
@@ -70,6 +71,7 @@ final class LifeEvents {
         bridge.on(Events.PortalExit.NUMBER, LifeEvents::arrived, EntityPortalExitEvent.class);
         bridge.on(Events.PortalReady.NUMBER, LifeEvents::readied, EntityPortalReadyEvent.class);
         bridge.on(Events.SpawnPlan.NUMBER, LifeEvents::planned, PreCreatureSpawnEvent.class);
+        bridge.on(Events.PlayerLures.NUMBER, LifeEvents::lured, PlayerNaturallySpawnCreaturesEvent.class);
         bridge.on(Events.VehicleBump.NUMBER, LifeEvents::bumped, VehicleBlockCollisionEvent.class,
                 VehicleEntityCollisionEvent.class);
         bridge.on(Events.VehicleTick.NUMBER, LifeEvents::ticked, VehicleUpdateEvent.class);
@@ -101,7 +103,8 @@ final class LifeEvents {
     private static void hired(Events.VillagerJob e) {
         Villager.Profession job = Registry.VILLAGER_PROFESSION.get(NamespacedKey.fromString(e.job()));
         VillagerCareerChangeEvent event = new VillagerCareerChangeEvent(Wire.entity(e.id(), Villager.class), job,
-                VillagerCareerChangeEvent.ChangeReason.EMPLOYED);
+                job == Villager.Profession.NONE ? VillagerCareerChangeEvent.ChangeReason.LOSING_JOB
+                        : VillagerCareerChangeEvent.ChangeReason.EMPLOYED);
         if (EventBridge.call(e, event)) {
             e.job(event.getProfession().getKey().toString());
         }
@@ -166,6 +169,15 @@ final class LifeEvents {
         EventBridge.call(e, event);
         if (event.shouldAbortSpawn()) {
             e.stop(true);
+        }
+    }
+
+    private static void lured(Events.PlayerLures e) {
+        byte usual = (byte) Math.min(e.reach(), Byte.MAX_VALUE);
+        PlayerNaturallySpawnCreaturesEvent event = new PlayerNaturallySpawnCreaturesEvent(Wire.player(e.p()), usual);
+        EventBridge.call(e, event);
+        if (event.getSpawnRadius() != usual) {
+            e.reach(event.getSpawnRadius());
         }
     }
 

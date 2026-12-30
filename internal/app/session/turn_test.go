@@ -612,6 +612,20 @@ func TestLatencyReportsStopBeforeDetachReturns(t *testing.T) {
 	wg.Wait()
 }
 
+func TestReplacedSlotsIncludeEqualWrites(t *testing.T) {
+	r := newRig(t, nil)
+	p := r.ready("Alice")
+	p.ReportInventory(40)
+	p.ReportSlot(4, 41)
+	p.ReportSlot(40, 42)
+	p.ReportSlot(4, 43)
+	for since, want := range map[uint64]int64{41: 1<<4 | 1<<40, 42: 1<<4 | 1<<40, 43: 1 << 4, 44: 0} {
+		if got := p.ReplacedSlots(since); got != want {
+			t.Errorf("slots since %d: %x, want %x", since, got, want)
+		}
+	}
+}
+
 func TestInventoryReportsNeverWrap(t *testing.T) {
 	r := newRig(t, nil)
 	a := r.ready("A")

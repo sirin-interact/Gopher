@@ -600,3 +600,12 @@ commands.waypoint.list.success 3
 commands.waypoint.modify.color 1
 commands.waypoint.modify.color.reset 0
 commands.waypoint.modify.style 0
+argument.swing_animation.invalid 1
+commands.debug.function.noRecursion 0
+commands.debug.function.noReturnRun 0
+commands.debug.function.success.multiple 3
+commands.debug.function.success.single 3
+commands.debug.function.traceFailed 0
+commands.swing.failed.notliving 0
+commands.swing.success.multiple 1
+commands.swing.success.single 1

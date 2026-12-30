@@ -128,6 +128,7 @@ type Settings struct {
 	Joins            int  // in one tick, 0 for no limit
 	Online           bool // accounts are verified, so clients can make a chat session
 	Secure           bool // whoever has an account has to sign what it says
+	Direct           bool // no proxy may change or hold back what players say, so a wrong signature is refused also without Secure
 	View, Simulation int32
 	Whitelist        bool
 
@@ -186,6 +187,7 @@ type Options struct {
 	May       func(p *Player, level int, permission string) bool // nil: operators of that level
 	Plain     func(text.Text) string                             // renders a text for the log, with section signs for colours
 	NameOf    func(*Player) text.Text                            // how messages call a player, nil for Name
+	TeamNames func(*Player) bool                                 // whether chat calls a player by NameOf, as in the game; nil: always by the bare name
 	Static    []out.Message                                      // sent to everybody after the login, such as recipes
 	Settings  Settings
 	WorldName func(*tick.Level) string    // for the log, nil for the name of the dimension

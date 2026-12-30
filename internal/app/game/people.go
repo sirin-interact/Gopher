@@ -158,18 +158,20 @@ func (g *Game) start() entities.Place {
 // Save returns the data of a player. Of somebody who leaves it also has what was on the cursor and in the crafting grid.
 func (g bodies) Save(e *entity.Entity) *nbt.Compound {
 	p := g.personOf(e)
-	if p.session != nil && p.session.Gone() {
+	gone, rides := p.session != nil && p.session.Gone(), nbt.NewCompound()
+	if gone { // before anything is written, because plugins hear of it
 		p.screen.Close(container.Disconnected)
 		p.count(custom, leaves, 1)
+		g.entities.TakeVehicle(p.body, rides)
+	} else {
+		g.entities.NoteVehicle(p.body, rides)
 	}
 	c := g.entities.SavePlayer(p.body)
-	g.progress.Write(p.body, c)
-	if p.session != nil && p.session.Gone() {
-		g.entities.TakeVehicle(p.body, c)
-	} else {
-		g.entities.NoteVehicle(p.body, c)
+	for name, x := range rides.All() {
+		c.Put(name, x)
 	}
-	g.writePearls(p, c, p.session != nil && p.session.Gone())
+	g.progress.Write(p.body, c)
+	g.writePearls(p, c, gone)
 	if g.opt.Statistics {
 		c.Put(savedTally, p.tally.save(g.now))
 	}
@@ -180,7 +182,7 @@ func (g bodies) Join(e *entity.Entity, at session.Place) {
 	p := g.personOf(e)
 	p.session = g.sessions.Of(e.ID)
 	inv := p.screen.Inv
-	inv.Watch(func(int) { p.session.ReportInventory(inv.Rev()) })
+	inv.Watch(func(slot int) { p.session.ReportSlot(slot, inv.Rev()) })
 	p.session.ReportInventory(inv.Rev())
 	g.entities.Join(p.body, entities.Place{Level: at.Level, Pos: at.Pos, Rot: at.Rot})
 	g.entities.Refresh(p.body)
@@ -527,7 +529,15 @@ func (g *Game) showSwing(e *entity.Entity, off bool) {
 	if off {
 		code = out.SwingOff
 	}
+	if p := g.personOf(e); p != nil && g.toldSwings { // up to 26.2 a swing costs strength
+		p.body.SetSinceSwing(0)
+	}
 	g.publisher.Entity(e, &out.Animation{ID: int32(e.ID), Code: code}, true)
+}
+
+// showArm is showSwing with a kind of movement and a duration.
+func (g *Game) showArm(e *entity.Entity, off bool, kind uint8, ticks int32) {
+	g.publisher.Entity(e, &out.ArmSwing{ID: int32(e.ID), Off: off, Kind: kind, Ticks: ticks}, true)
 }
 
 // used shows the arm that has used something. Clients of versions with a packet for every swing have told that themselves.

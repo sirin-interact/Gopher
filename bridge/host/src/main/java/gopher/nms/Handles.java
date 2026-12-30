@@ -19,10 +19,12 @@ import java.util.stream.Stream;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
+import org.bukkit.Server;
 import org.bukkit.World;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockState;
+import org.bukkit.command.CommandMap;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
@@ -68,6 +70,10 @@ public final class Handles {
         return Official.get(Internals.hollow().server(), "playerList");
     }
 
+    public static CommandMap commandMap(Object server) {
+        return ((Server) server).getCommandMap();
+    }
+
     public static Object player(Object player) {
         HostPlayer host = (HostPlayer) player;
         Object handle = host.official();
@@ -96,6 +102,10 @@ public final class Handles {
             EntityAccess.refresh(handle, host);
         }
         return handle;
+    }
+
+    public static Object entityBehind(Object server, Object official) {
+        return official == null ? null : entityOf(official);
     }
 
     /** Runs work on the server thread like the official server: at once when this is it, otherwise in the next tick. */

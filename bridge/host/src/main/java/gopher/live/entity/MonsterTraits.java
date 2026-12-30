@@ -1,11 +1,16 @@
 package gopher.live.entity;
 
 import gopher.gen.Flag;
+import gopher.live.FieldTable;
+import gopher.live.Live;
 import gopher.live.boss.FightBar;
 import gopher.live.world.HostWorld;
+import gopher.value.nbt.Compound;
 import gopher.value.nbt.Nbt;
+import java.util.UUID;
 import org.bukkit.boss.BossBar;
 import org.bukkit.entity.Entity;
+import org.bukkit.entity.LivingEntity;
 
 /** Creatures that attack. */
 public final class MonsterTraits {
@@ -87,6 +92,51 @@ public final class MonsterTraits {
         /** The core does not remember who it was. */
         public static Entity getIgniter(HostEntity self) {
             return null;
+        }
+    }
+
+    /** Those that hit from afar. */
+    public static final class Shooting {
+        private Shooting() {}
+
+        public static void rangedAttack(HostEntity self, LivingEntity target, float force) {
+            self.order("fire", Compound.of("target", target.getEntityId()).with("force", (double) force));
+        }
+
+        public static void setChargingAttack(HostEntity self, boolean charging) {
+            self.flag(Flag.AGGRESSIVE, charging);
+        }
+
+        public static boolean isChargingAttack(HostEntity self) {
+            return self.flag(Flag.AGGRESSIVE);
+        }
+    }
+
+    public static final class OfBullet {
+        private OfBullet() {}
+
+        public static Entity getTarget(HostEntity self) {
+            return self.field("prey") instanceof Compound prey && !prey.isEmpty() ? Live.entities().byId(prey.integer("target", -1)) : null;
+        }
+
+        public static void setTarget(HostEntity self, Entity target) {
+            self.order("aim", Entities.idOf(target));
+        }
+    }
+
+    public static final class OfGoat {
+        private OfGoat() {}
+
+        public static void ram(HostEntity self, LivingEntity target) {
+            self.order("ram", target.getEntityId());
+        }
+    }
+
+    public static final class OfPhantom {
+        private OfPhantom() {}
+
+        public static UUID getSpawningEntity(HostEntity self) {
+            return FieldTable.uuid(self.field("Paper.SpawningEntity"));
         }
     }
 

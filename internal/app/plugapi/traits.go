@@ -390,6 +390,11 @@ func (a *API) livingNumber(e *entity.Entity, n Num) (float64, bool) {
 		return a.savedHealth(e, n)
 	}
 	switch n {
+	case NumJumping:
+		if l.Jumping {
+			return 1, true
+		}
+		return 0, true
 	case NumHealth:
 		return float64(l.Health), true
 	case NumMaxHealth:
@@ -627,6 +632,12 @@ func (a *API) setLiving(e *entity.Entity, n Num, v float64) (bool, error) {
 		return false, nil
 	}
 	switch n {
+	case NumJumping:
+		if v != 0 && v != 1 {
+			return true, ErrArgument
+		}
+		entities.SetJumping(e, v == 1)
+		return true, nil
 	case NumHealth:
 		return true, a.setHealth(e, l, v)
 	case NumMaxHealth:

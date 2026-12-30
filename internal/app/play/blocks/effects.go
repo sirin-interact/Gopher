@@ -26,7 +26,7 @@ type messages struct {
 
 // sounds are numbers of the version. soundNames has an entry for every field.
 type sounds struct {
-	SignWaxFail, GlowInk, Ink, Dye                                                                                                                                                               registry.ID
+	SignWaxFail, GlowInk, Ink, Dye, Wax, Launch                                                                                                                                                  registry.ID
 	LeverClick, TripwireAttach, TripwireDetach, TripwireClickOn, TripwireClickOff, ComparatorClick, PistonExtend                                                                                 registry.ID
 	PistonContract, FireExtinguish, CandleExtinguish, BottleFill, BottleEmpty, BucketFill, BucketEmpty                                                                                           registry.ID
 	BucketFillLava, BucketEmptyLava, BucketFillSnow, BucketEmptySnow, BucketEmptyFish, BucketEmptyAxolotl, BucketEmptyTadpole, BucketEmptyCube, FlintUse, ChargeUse, AnchorCharge, AnchorDeplete registry.ID
@@ -35,7 +35,7 @@ type sounds struct {
 	BarrelOpen, BarrelClose, ShulkerOpen, ShulkerClose, BulbOn, BulbOff, PumpkinCarve                                                                                                            registry.ID
 	CakeCandle, TurtleCrack, TurtleBreak, EggHatch, IceCrack, GeyserErupts, WindBurst, AmethystHit, AmethystChime                                                                                registry.ID
 	BookIn, BookInMagic, BookOut, BookOutMagic, PotFill, PotFull, ShelfPlace, ShelfTake, ShelfSwap, ShelfSwapAll, ShelfOn, ShelfOff, BeaconOn, BeaconOff, BeaconHums, BeaconChosen, ConduitHits  registry.ID
-	BloomOpens, BloomOpensAll, BloomCloses, BloomClosesAll, SnifferCracks, SnifferHatches, SpawnHatches, GhastChanges, GhastRises, GolemRises                                                    registry.ID
+	BloomOpens, BloomOpensAll, BloomCloses, BloomClosesAll, SnifferCracks, SnifferHatches, SpawnHatches, GhastPlaced, GhastSoaks, GhastChanges, GhastRises, GolemRises                           registry.ID
 	VaultWakes, VaultSleeps, VaultOpens, VaultShuts, VaultEjects, VaultTakesKey, VaultRefuses, VaultKnows                                                                                        registry.ID
 	SensorClicks, SensorStops, Resonate, CatalystBlooms                                                                                                                                          registry.ID
 	EnderOpen, EnderClose, HangingWaxFail, AnchorSet, Enchants, ConduitOn, ConduitOff, ConduitHums, ConduitMurmurs, VineCrop, Splash                                                             registry.ID
@@ -50,7 +50,7 @@ var soundNames = map[string]string{
 	"BottleEmpty": "item.bottle.empty", "BucketFill": "item.bucket.fill", "BucketEmpty": "item.bucket.empty", "BucketFillLava": "item.bucket.fill_lava",
 	"BucketEmptyLava": "item.bucket.empty_lava", "BucketFillSnow": "item.bucket.fill_powder_snow", "BucketEmptySnow": "item.bucket.empty_powder_snow",
 	"BucketEmptyFish": "item.bucket.empty_fish", "BucketEmptyAxolotl": "item.bucket.empty_axolotl", "BucketEmptyTadpole": "item.bucket.empty_tadpole", "BucketEmptyCube": "item.bucket.empty_sulfur_cube",
-	"FlintUse": "item.flintandsteel.use", "ChargeUse": "item.firecharge.use", "AnchorCharge": "block.respawn_anchor.charge", "AnchorDeplete": "block.respawn_anchor.deplete",
+	"FlintUse": "item.flintandsteel.use", "Wax": "item.honeycomb.wax_on", "Launch": "block.dispenser.launch", "ChargeUse": "item.firecharge.use", "AnchorCharge": "block.respawn_anchor.charge", "AnchorDeplete": "block.respawn_anchor.deplete",
 	"SpongeAbsorb": "block.sponge.absorb", "SpongeDry": "block.wet_sponge.dries",
 	"TntPrimed": "entity.tnt.primed", "Explode": "entity.generic.explode", "ComposterEmpty": "block.composter.empty", "ComposterReady": "block.composter.ready", "BellUse": "block.bell.use",
 	"DripleafDown": "block.big_dripleaf.tilt_down",
@@ -64,7 +64,7 @@ var soundNames = map[string]string{
 	"BloomOpens":  "block.eyeblossom.open", "BloomOpensAll": "block.eyeblossom.open_long",
 	"BloomCloses": "block.eyeblossom.close", "BloomClosesAll": "block.eyeblossom.close_long",
 	"SnifferCracks": "block.sniffer_egg.crack", "SnifferHatches": "block.sniffer_egg.hatch", "SpawnHatches": "block.frogspawn.hatch",
-	"GhastChanges": "block.dried_ghast.transition", "GhastRises": "entity.ghastling.spawn", "GolemRises": "entity.copper_golem.spawn",
+	"GhastPlaced": "block.dried_ghast.place", "GhastSoaks": "block.dried_ghast.place_in_water", "GhastChanges": "block.dried_ghast.transition", "GhastRises": "entity.ghastling.spawn", "GolemRises": "entity.copper_golem.spawn",
 	"VaultWakes": "block.vault.activate", "VaultSleeps": "block.vault.deactivate", "VaultOpens": "block.vault.open_shutter", "VaultShuts": "block.vault.close_shutter",
 	"VaultEjects": "block.vault.eject_item", "VaultTakesKey": "block.vault.insert_item", "VaultRefuses": "block.vault.insert_item_fail",
 	"VaultKnows": "block.vault.reject_rewarded_player",

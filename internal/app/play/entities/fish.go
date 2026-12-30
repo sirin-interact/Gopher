@@ -79,7 +79,7 @@ func schoolAppears(anywhere bool) func(*worker, dice, geom.BlockPos) bool {
 		if w.s.data.Tagged(biomes, "minecraft:reduce_water_ambient_spawns", biome) && d.share() >= schoolRiver {
 			return false
 		}
-		return w.seaDeep(at) && (at.Y >= seaBottom && at.Y <= seaTop || anywhere && w.s.data.Tagged(biomes, "minecraft:allows_tropical_fish_spawns_at_any_height", biome))
+		return w.seaDeep(at) && (w.seaUsual(at) || anywhere && w.s.data.Tagged(biomes, "minecraft:allows_tropical_fish_spawns_at_any_height", biome))
 	}
 }
 
@@ -101,7 +101,7 @@ func schoolActs(t *thought) {
 // schoolSwims keeps a fish with its leader. Without one it looks for a school that has room for it.
 func schoolSwims(rank int8, most int32) goal {
 	follows := func(t *thought) bool { return t.schoolLeader() != nil }
-	return goal{rank: rank, uses: walks, begin: func(t *thought) bool {
+	return goal{name: "schoolable_fish_follow_flock_leader", rank: rank, uses: walks, begin: func(t *thought) bool {
 		x := schoolIn(t.m)
 		if x.Leader != 0 {
 			return follows(t)

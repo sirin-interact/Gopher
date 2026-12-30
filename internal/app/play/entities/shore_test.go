@@ -2229,7 +2229,7 @@ func TestDrownedThrowsOnlySoFar(t *testing.T) {
 	}
 }
 
-func TestDrownedTridentsDoNotComeBack(t *testing.T) {
+func TestDrownedTridentsComeBack(t *testing.T) {
 	b := newPackLab(t, "26.4.1", &testSky{darkness: night})
 	b.env.Spells = loyalSpells{}
 	_, m := b.put("drowned", 0.5, 64, 0.5)
@@ -2237,11 +2237,11 @@ func TestDrownedTridentsDoNotComeBack(t *testing.T) {
 	p, _ := b.join("Anna", 8.5, 64, 0.5)
 	p.SetBase(b.known.maxHealth, 1000)
 	b.SetHealth(p.Entity, 1000)
-	b.until("it throws", 400, func() bool { return len(b.of("trident")) > 3 })
-	b.pass(60)
-	for _, o := range b.of("trident") {
-		equal(t, "comes back", o.Logic.(*Projectile).returning, false)
-	}
+	b.until("it throws", 400, func() bool { return len(b.of("trident")) > 0 })
+	first := b.of("trident")[0]
+	b.until("it comes back", 60, func() bool { return first.Logic.(*Projectile).returning })
+	b.until("it is there again", 60, func() bool { return !alive(first) })
+	equal(t, "items", len(b.of("item")), 0)
 }
 
 func TestDrownedSpawns(t *testing.T) {
