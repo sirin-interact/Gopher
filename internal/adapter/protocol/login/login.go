@@ -179,7 +179,7 @@ func (s *Server) accept(ctx context.Context, raw net.Conn, remote netip.AddrPort
 	}
 	c := newStream(raw, s.frames)
 	defer c.leash(ctx, s.lingerTime)()
-	if done, err := s.legacyPing(ctx, c, remote, door); done || err != nil {
+	if done, err := s.legacyPing(ctx, c, until, remote, door); done || err != nil {
 		return nil, err
 	}
 	greet := door.Greeter()
