@@ -85,28 +85,37 @@ type land struct {
 
 // New fails with everything that the loaded version lacks.
 func New(env Env) (*Service, error) {
-	k, err := findKnown(env.Data)
+	k, missing, err := findKnown(env.Data)
 	if err != nil {
 		return nil, fmt.Errorf("raids and bosses of version %s: %w", env.Data.Version.Name, err)
 	}
 	if env.Count == nil {
 		env.Count = func(*entities.Player, key.Key) {}
 	}
-	return &Service{
+	s := &Service{
 		env: env, data: env.Data, known: k, shapes: entity.NewShapes(env.Data), rand: rand.New(rand.NewPCG(env.Seed, 3)),
 		ears: entities.Quiet{}, floor: blocks.Quiet{},
-	}, nil
+	}
+	s.miss(missing)
+	return s, nil
+}
+
+func (s *Service) miss(tags []string) {
+	if len(tags) > 0 {
+		s.env.Warn("No datapack has the tags %s, so nothing has them for raids and bosses", strings.Join(tags, ", "))
+	}
 }
 
 // Renew follows the tags as they are now. No worker may be at work.
 func (s *Service) Renew() {
 	s.shapes.Renew()
-	k, err := findKnown(s.data)
+	k, missing, err := findKnown(s.data)
 	if err != nil {
 		s.env.Warn("Raids and bosses keep the old tags: %v", err)
 		return
 	}
 	s.known = k
+	s.miss(missing)
 }
 
 // Install has to come directly after that of the entities.
