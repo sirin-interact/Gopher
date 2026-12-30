@@ -702,28 +702,30 @@ func (s *Entities) throwTrident(p *Player, off bool, st item.Stack) bool {
 
 // --- shields ------------------------------------------------------------------------------------------------------------
 
-// shielded returns how much of a hit a raised shield keeps away, if it stops the hit at all, and wears it off. It also throws
-// those back who hit with their hands.
-func (s *Entities) shielded(e *entity.Entity, src *Source, h *hurt, amount float32) (blocked float32, ok bool) {
+// guards returns how much of a hit a raised shield keeps away, if it stops the hit at all.
+func (s *Entities) guards(e *entity.Entity, src *Source, h *hurt, amount float32) (blocked float32, ok bool) {
 	p, ok := e.Logic.(*Player)
 	if !ok || !p.Blocking() {
 		return 0, false
 	}
-	missile, _ := entityLogic[*Projectile](src.Direct)
-	if missile != nil && missile.Pierce > 0 {
+	if missile, _ := entityLogic[*Projectile](src.Direct); missile != nil && missile.Pierce > 0 {
 		return 0, false
 	}
-	st, slot := p.using.st, p.slot(p.using.off)
-	about := s.compoundPart(st, shieldPart)
+	about := s.compoundPart(p.using.st, shieldPart)
 	if through, ok := about.Get("bypassed_by"); ok {
 		if through == noShield && h.ignoresShields || through != noShield && slices.Contains(s.named(damageTypes, through), src.Type) {
 			return 0, false
 		}
 	}
 	// A hit without damage is stopped like the weakest one, but the statistics do not count it.
-	if blocked = s.kept(about, src.Type, s.aside(e, src), max(amount, float32(tiny))); blocked <= 0 {
-		return 0, false
-	}
+	blocked = s.kept(about, src.Type, s.aside(e, src), max(amount, float32(tiny)))
+	return min(blocked, amount), blocked > 0
+}
+
+// blocks wears off a shield that has stopped a hit, and throws those back who hit with their hands.
+func (s *Entities) blocks(p *Player, src *Source, amount, blocked float32) {
+	e, st, slot := p.Entity, p.using.st, p.slot(p.using.off)
+	about := s.compoundPart(st, shieldPart)
 	if amount > 0 {
 		s.tally(p, st)
 		s.env.Count.Add(e, feat.Custom, "minecraft:damage_blocked_by_shield", tenths(blocked))
@@ -737,7 +739,7 @@ func (s *Entities) shielded(e *entity.Entity, src *Source, h *hurt, amount float
 		s.play(e, name, 1, 0.8+s.rand.Float32()*0.4, true)
 	}
 	by := src.By
-	if by != nil && missile == nil && alive(by) && (src.Direct == nil || src.Direct == by) {
+	if missile, _ := entityLogic[*Projectile](src.Direct); by != nil && missile == nil && alive(by) && (src.Direct == nil || src.Direct == by) {
 		if l := LivingOf(by); l != nil {
 			s.Knock(by, l, e, ShovedByShield, 0.5, e.Body.Pos.X-by.Body.Pos.X, e.Body.Pos.Z-by.Body.Pos.Z)
 			seconds := decimal(s.compoundPart(held(by), weaponPart), "disable_blocking_for_seconds", 0) * decimal(about, "disable_cooldown_scale", 1)
@@ -751,7 +753,6 @@ func (s *Entities) shielded(e *entity.Entity, src *Source, h *hurt, amount float
 			}
 		}
 	}
-	return min(blocked, amount), true
 }
 
 // kept returns how much of a hit a shield keeps away that comes from some degrees beside the look of its owner.
