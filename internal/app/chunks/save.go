@@ -266,15 +266,18 @@ func (s *Service) newRound(lv *level) {
 	lv.roundEnds = s.now + uint64(max(s.opt.AutoSave(lv.Dim), 1))
 }
 
-// saveStale saves the chunks that belong to others which are on the disk already.
+// ages notes a chunk that belongs to another one which is on the disk already.
+func (s *Service) ages(level int16, p geom.ChunkPos) {
+	lv := s.levels[level]
+	if c := lv.chunks[p]; c != nil && !c.stale && !lv.closed.Load() && !lv.manual && s.opt.AutoSave(lv.Dim) > 0 {
+		c.stale = true
+		s.stale.push(spot{lv, p})
+	}
+}
+
+// saveStale saves the chunks that follow others.
 func (s *Service) saveStale(until time.Duration) {
-	s.opt.Entities.Stale(func(level int16, p geom.ChunkPos) {
-		lv := s.levels[level]
-		if c := lv.chunks[p]; c != nil && !c.stale && !lv.closed.Load() && !lv.manual && s.opt.AutoSave(lv.Dim) > 0 {
-			c.stale = true
-			s.stale.push(spot{lv, p})
-		}
-	})
+	s.opt.Entities.Stale(s.aged)
 	for n := s.stale.len(); n > 0 && !s.writes.full() && s.opt.Clock() < until; n-- {
 		at := s.stale.pop()
 		c := at.level.chunks[at.pos]

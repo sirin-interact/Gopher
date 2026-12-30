@@ -107,6 +107,7 @@ type Service struct {
 	failed    fifo[deadline]
 	unloads   fifo[spot] // asked for by plugins
 	stale     fifo[spot] // to be saved before others
+	aged      func(level int16, p geom.ChunkPos)
 	leaving   *level     // whose entities leave with their chunk at the moment
 	raw       fifo[spot] // chunks to settle
 	stalled   bool       // nobody makes or upgrades chunks at the moment
@@ -192,6 +193,7 @@ func New(o Options) (*Service, error) {
 		failing: map[fileKey]bool{}, cancelAll: cancel, gone: &level{},
 	}
 	s.gone.closed.Store(true)
+	s.aged = s.ages
 	s.inbox.post = func() { s.post(s.receive) }
 	s.loads = newLoader(ctx, o, rules, s.inbox.addLoad)
 	s.writes = newWriter(o, s.inbox.addWrite)
