@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/binary"
+	"encoding/json"
 	"fmt"
 	"io"
 	"io/fs"
@@ -798,17 +799,40 @@ func TestDatapacksAndSettingsAreHeard(t *testing.T) {
 	})
 }
 
+// barren makes a datapack without anything that grows or lies in the ground. Trees, ores and the like cross the borders of chunks, and
+// where those of two chunks meet, the later one wins. All the rest depends on the seed alone.
+func (e edition) barren(t *testing.T, dir string) (enabled *nbt.Compound) {
+	t.Helper()
+	for _, biome := range e.data.Reg["minecraft:worldgen/biome"].Keys {
+		name := "data/minecraft/worldgen/biome/" + string(biome)[len("minecraft:"):] + ".json"
+		content, _ := e.data.Files(name)
+		var parts map[string]json.RawMessage
+		must(t, json.Unmarshal(content, &parts))
+		parts["features"] = json.RawMessage("[]")
+		content, err := json.Marshal(parts)
+		must(t, err)
+		file := filepath.Join(dir, "datapacks", "barren", name)
+		must(t, os.MkdirAll(filepath.Dir(file), 0o755))
+		must(t, os.WriteFile(file, content, 0o644))
+	}
+	must(t, os.WriteFile(filepath.Join(dir, "datapacks", "barren", "pack.mcmeta"), []byte(`{"pack":{"description":"barren","min_format":94,"max_format":9999}}`), 0o644))
+	return snbt(t, `{Enabled:["vanilla","file/barren"],Disabled:[]}`)
+}
+
 // TestLandOfAddedWorlds has worlds with seeds and names of their own beside the level, which come and go while the process runs.
 func TestLandOfAddedWorlds(t *testing.T) {
 	const overworld, nether = key.Key("minecraft:overworld"), key.Key("minecraft:the_nether")
 	eachEdition(t, func(t *testing.T, e edition) {
 		few := []geom.ChunkPos{{X: 3, Z: -2}, {X: 4, Z: -2}}
-		root := t.TempDir()
+		root, plain, barren := t.TempDir(), t.TempDir(), t.TempDir()
 		folder := func(name key.Key) string {
 			return filepath.Join(root, filepath.Base(filepath.FromSlash(strings.ReplaceAll(string(name), ":", "/"))))
 		}
 		settings, level := e.settings(t, filepath.Join(t.TempDir(), "world"))
-		seeded := func(seed int64) *nbt.Compound { return settings.Clone().Put("seed", seed) }
+		levels := map[string]*nbt.Compound{plain: level, barren: level.Clone().Put("DataPacks", e.barren(t, barren))}
+		seeded := func(dir string, seed int64) World {
+			return World{Dir: dir, Folder: folder, Settings: settings.Clone().Put("seed", seed), Level: levels[dir]}
+		}
 		land := func(h *Helper, d *world.Dimension) (all []*world.Column) {
 			t.Helper()
 			for _, p := range few {
@@ -819,45 +843,54 @@ func TestLandOfAddedWorlds(t *testing.T) {
 			}
 			return all
 		}
-		// The game does not always give the chunks around one their trees in the same order.
-		same := func(what string, want, got []*world.Column) {
+		own := func(o *Options) { o.Threads = alone }
+		want := map[string]map[key.Key][]*world.Column{plain: {}, barren: {}}
+		for dir, lands := range want {
+			alike, elsewhere := e.helper(t, own), seeded(dir, 77)
+			elsewhere.Folder = func(name key.Key) string { return filepath.Join(dir, filepath.Base(string(name[10:]))) }
+			must(t, alike.Open(elsewhere))
+			for _, kind := range []key.Key{overworld, nether} {
+				lands[kind] = land(alike, dimension(t, e.data, kind))
+			}
+			must(t, alike.Close())
+		}
+		same := func(what, dir string, want, bare, got []*world.Column) {
 			t.Helper()
 			for i, c := range got {
-				if blocks, biomes := e.differences(t, want[i], c); blocks > 200 || biomes > 0 {
-					t.Errorf("%s: %d blocks and %d biomes of chunk %v are others", what, blocks, biomes, c.Pos)
+				most := 0
+				if dir == plain { // the seed also decides where things grow, and only a part of them is contested
+					grown, _ := apart(bare[i], want[i], c.Dim.MinY+c.Dim.Sections*16)
+					most = grown / 3
+				}
+				if blocks, biomes := e.differences(t, want[i], c); blocks > most || biomes > 0 {
+					t.Errorf("%s: %d blocks and %d biomes of chunk %v are others, at most %d may be", what, blocks, biomes, c.Pos, most)
 				}
 			}
 		}
-		own := func(o *Options) { o.Threads = alone }
-		want := map[key.Key][]*world.Column{}
-		alike := e.helper(t, own)
-		must(t, alike.Open(World{Dir: t.TempDir(), Folder: func(name key.Key) string { return filepath.Join(root, "alone", filepath.Base(string(name[10:]))) }, Settings: seeded(77), Level: level}))
-		for _, kind := range []key.Key{overworld, nether} {
-			want[kind] = land(alike, dimension(t, e.data, kind))
-		}
-		must(t, alike.Close())
 
 		h := e.helper(t, func(o *Options) { own(o); o.Heap = func() int64 { return 1 << 30 } })
-		must(t, h.Open(World{Dir: root, Folder: folder, Settings: seeded(1234), Level: level}))
+		must(t, h.Open(seeded(barren, 1234)))
 		main := land(h, dimension(t, e.data, overworld))
 		names := map[key.Key]key.Key{"minecraft:first": overworld, "other:second": nether}
-		for round := range 3 {
+		for round, dir := range []string{barren, plain, barren} {
 			for name, kind := range names {
-				must(t, h.Open(World{Dir: root, Folder: folder, Settings: seeded(77), Level: level, Name: name, Kind: kind}))
+				added := seeded(dir, 77)
+				added.Name, added.Kind = name, kind
+				must(t, h.Open(added))
 				d := dimension(t, e.data, kind)
 				d.Key = name
 				if _, err := h.Origin(t.Context(), d); err != nil {
 					t.Error(err)
 				}
-				same(fmt.Sprintf("round %d: %s and a level with its seed", round, name), want[kind], land(h, d))
+				same(fmt.Sprintf("round %d: %s and a level with its seed", round, name), dir, want[dir][kind], want[barren][kind], land(h, d))
 			}
 			for name := range names {
 				h.Drop(name)
 				must(t, os.RemoveAll(folder(name)))
 			}
 		}
-		same("the level", main, land(h, dimension(t, e.data, overworld)))
-		if blocks, _ := e.differences(t, want[overworld][0], main[0]); blocks < 2000 {
+		same("the level", barren, main, nil, land(h, dimension(t, e.data, overworld)))
+		if blocks, _ := e.differences(t, want[barren][overworld][0], main[0]); blocks < 2000 {
 			t.Errorf("another seed only changes %d blocks", blocks)
 		}
 	})
