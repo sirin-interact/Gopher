@@ -6,6 +6,7 @@ import io.papermc.paper.event.entity.EntityLandEvent;
 import io.papermc.paper.event.inventory.TradeResultUpdateEvent;
 import org.bukkit.entity.Entity;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.Merchant;
 import org.bukkit.inventory.MerchantRecipe;
 import org.bukkit.inventory.view.MerchantView;
 
@@ -47,7 +48,9 @@ final class NewerFrequentEvents {
 
         private static void quoted(Events.TradeQuote e) {
             if (Wire.player(e.p()).view(e.view()) instanceof MerchantView view) {
-                MerchantRecipe offer = e.offer() < 0 ? null : view.getMerchant().getRecipe(e.offer());
+                Merchant merchant = view.getMerchant();
+                boolean known = e.offer() >= 0 && e.offer() < merchant.getRecipeCount();
+                MerchantRecipe offer = known ? merchant.getRecipe(e.offer()) : null;
                 ItemStack gives = Wire.itemOrNull(e.gives());
                 EventBridge.call(e, new TradeResultUpdateEvent(view, offer, gives == null || gives.isEmpty() ? null : gives));
             }
