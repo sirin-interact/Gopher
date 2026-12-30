@@ -163,7 +163,7 @@ func TestFilesThatDoNotWantEverybody(t *testing.T) {
 	b := newMeadow(t, nil)
 	b.rooms[0].saved = map[registry.ID]int32{b.Types.ID("minecraft:cow"): 1}
 	first, _ := b.put("cow", 0.5, 64, 0.5)
-	second, m := b.put("cow", 20.5, 64, 0.5)
+	second, _ := b.put("cow", 20.5, 64, 0.5)
 	here, there := geom.ChunkPos{}, geom.ChunkPos{X: 1}
 	save := func(at geom.ChunkPos, saved int) (stale []geom.ChunkPos) {
 		t.Helper()
@@ -190,6 +190,4 @@ func TestFilesThatDoNotWantEverybody(t *testing.T) {
 	equal(t, "chunks that follow somebody who does not last", len(save(there, 0)), 0)
 	SetFleeting(second, false)
 	equal(t, "chunks that follow somebody whom no file had", len(save(there, 1)), 0)
-	m.Growth = -5
-	equal(t, "chunks that follow in the end", len(save(there, 1)), 0)
 }

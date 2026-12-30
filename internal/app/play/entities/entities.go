@@ -223,6 +223,7 @@ type Entities struct {
 	turn     []*Player         // buffer
 	quiet    []bool            // by turn, the players that a worker has dealt with
 	near     []*entity.Entity  // buffer
+	asked    []*Player         // buffer
 }
 
 // room is one level with what it takes to move things in it.
@@ -433,6 +434,7 @@ func (s *Entities) Install(e *tick.Engine, workers int) {
 	e.SetRule(tick.SpawnEntity, tick.Rule{Commit: s.commitSpawn})
 	e.AddSerial(system{"hearers", func(*tick.Tick) { s.hears = s.env.Listener.Wants() }})
 	e.AddSerial(system{"borders", s.findEnds})
+	e.AddSerial(tick.Resting(system{"lures", s.askLures}))
 	e.AddParallel(tick.RandomTicks, tick.RestingWorkers(spawning{s}))
 	e.AddParallel(tick.Entities, tick.RestingWorkers(motion{s}))
 	e.AddCommit(tick.Entities, turns{s})

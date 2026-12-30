@@ -94,6 +94,16 @@ func (b beings) Planning(l *tick.Level, where geom.Vec3, kind registry.ID, why e
 	return !x.Cancelled, x.Cancelled && x.Stop
 }
 
+func (b beings) Luring(p *entities.Player, reach *int32) bool {
+	if !b.bus.Wants(event.KindPlayerLures) || b.peers.find(int32(p.ID)) == nil {
+		return true
+	}
+	x := event.PlayerLures{P: int32(p.ID), Reach: *reach}
+	b.bus.Fire(&x)
+	*reach = x.Reach
+	return !x.Cancelled
+}
+
 func (b beings) Fusing(orb, into *entity.Entity) bool {
 	if !b.bus.Wants(event.KindOrbMerge) {
 		return true

@@ -2,7 +2,6 @@ com.destroystokyo.paper.event.entity.EnderDragonFireballHitEvent
 com.destroystokyo.paper.event.entity.EnderDragonFlameEvent
 com.destroystokyo.paper.event.entity.EnderDragonShootFireballEvent
 com.destroystokyo.paper.event.entity.EndermanEscapeEvent
-com.destroystokyo.paper.event.entity.PlayerNaturallySpawnCreaturesEvent
 com.destroystokyo.paper.event.entity.TurtleGoHomeEvent
 com.destroystokyo.paper.event.entity.TurtleLayEggEvent
 com.destroystokyo.paper.event.entity.TurtleStartDiggingEvent

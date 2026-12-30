@@ -227,6 +227,7 @@ func TestNothingWithoutListeners(t *testing.T) {
 			"going":      func() { beings.Going(it, r.levels[0], entities.Died) },
 			"shedding":   func() { beings.Shedding(it, it) },
 			"planning":   func() { beings.Planning(r.levels[0], geom.Vec3{}, 0, "", nil) },
+			"luring":     func() { beings.Luring(p, &number) },
 			"fusing":     func() { beings.Fusing(it, it) },
 			"lunge":      func() { beings.Lunging(it, &number) },
 			"phantom":    func() { beings.Haunting(r.levels[0], geom.Vec3{}, p) },
