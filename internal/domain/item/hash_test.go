@@ -51,6 +51,8 @@ func TestHash(t *testing.T) {
 		{"damage", int32(5), 0x2672e6ef},
 		{"custom_name", "Blade", 0x9fd0cf29},
 		{"custom_name", compound().Put("text", "Blade"), 0x9fd0cf29},
+		{"custom_name", compound().Put("text", "Blade").Put("unheard_of", int32(1)), 0x9fd0cf29},
+		{"custom_name", nbt.NewList(nbt.String, "Blade"), 0x9fd0cf29},
 		{"unbreakable", item.Unit{}, 0xc574b4c8},
 		{"unbreakable", compound(), 0xc574b4c8},
 		{"lore", &nbt.List{}, 0x8a1a0212},
@@ -80,7 +82,7 @@ func TestHash(t *testing.T) {
 		t.Errorf("container hashes %08x and %08x", uint32(a), uint32(b))
 	}
 	for name, data := range map[string]any{
-		"damage": "five", "lore": int32(1), "unbreakable": int32(1), "custom_name": compound().Put("text", "a").Put("unheard_of", int32(1)),
+		"damage": "five", "lore": int32(1), "unbreakable": int32(1), "custom_name": compound().Put("selector", "@a"),
 		"container": nbt.NewList(nbt.CompoundKind, compound()), "creative_slot_lock": item.Unit{}, "custom_data": item.Opaque{1},
 	} {
 		if _, ok := c.Hash(component(c, name), data); ok {
@@ -126,11 +128,15 @@ func TestHashGolden(t *testing.T) {
 			}
 			name, _, _ := strings.Cut(v.Name, " ")
 			id := c.ID("minecraft:data_component_type", key.Key(item.Canonical(name)))
-			doc, err := datafile.Parse(v.Persistent)
+			data, err := nbt.Parse(string(v.Persistent)) // where whole numbers are ints
 			if err != nil {
-				t.Fatal(err)
+				doc, err := datafile.Parse(v.Persistent)
+				if err != nil {
+					t.Fatal(err)
+				}
+				data = doc.NBT()
 			}
-			got, ok := c.Hash(id, doc.NBT())
+			got, ok := c.Hash(id, data)
 			if !ok || got != int32(want) {
 				t.Errorf("%s: %08x %v, want %08x for %s", v.Name, uint32(got), ok, uint32(int32(want)), v.Persistent)
 			}

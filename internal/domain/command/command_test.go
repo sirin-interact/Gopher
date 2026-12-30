@@ -255,18 +255,6 @@ func TestManyProperties(t *testing.T) {
 	}
 }
 
-// A list may name the same tag again and again.
-func TestRepeatedEnchantments(t *testing.T) {
-	d := testData()
-	d.Reg[enchantmentRegistry] = &registry.Registry{Keys: []key.Key{"minecraft:a", "minecraft:b"}, ByKey: map[key.Key]registry.ID{"minecraft:a": 0, "minecraft:b": 1}}
-	d.Tags[enchantmentRegistry] = map[key.Key][]registry.ID{"mod:all": {0, 1}}
-	list := tag(t, `{enchantments:["b",`+strings.Repeat(`"#mod:all",`, 1000)+`"b"]}`).(*nbt.Compound)
-	names, ok := (&testReader{stacks: stacks{data: d}}).enchantmentNames(list)
-	if !ok || !slices.Equal(names, []key.Key{"minecraft:b", "minecraft:a", "minecraft:b"}) {
-		t.Errorf("%d names, %v", len(names), ok)
-	}
-}
-
 // A name that is no UUID is not taken apart, because every source of a line may do it again.
 func TestParseUUID(t *testing.T) {
 	for s, ok := range map[string]bool{

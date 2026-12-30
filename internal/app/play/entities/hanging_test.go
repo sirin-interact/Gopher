@@ -490,6 +490,31 @@ func TestStandsKeepTheirPose(t *testing.T) {
 	}
 }
 
+// Lists of files and commands may have numbers of several kinds.
+func TestMixedNumbers(t *testing.T) {
+	b, _, _ := newGallery(t)
+	mixed := func(v ...any) *nbt.List {
+		l := &nbt.List{}
+		for _, x := range v {
+			l.Append(nbt.NewCompound().Put("", x))
+		}
+		return l
+	}
+	e, _ := b.stand(t, geom.Vec3{X: 0.5, Y: 70, Z: 1.5}, "Rotation", mixed(int8(90), float32(0.5)), "Motion", mixed(int8(0), 0.25, int8(0)),
+		"Pose", nbt.NewCompound().Put("Head", mixed(int8(10), float32(0.5), int8(0))))
+	equal(t, "turn", e.Body.Rot, geom.Rot{Yaw: 90, Pitch: 0.5})
+	equal(t, "speed", e.Body.Vel, geom.Vec3{Y: 0.25})
+	pose, _ := b.Save(e).Compound("Pose")
+	if got, _ := pose.Get("Head"); !nbt.Equal(got, nbt.NewList(nbt.Float, float32(10), float32(0.5), float32(0))) {
+		t.Errorf("the head is turned by %s", nbt.Format(got))
+	}
+	d := nbt.NewCompound().Put("translation", mixed(int8(0), float32(0.5), 0.25)).Put("scale", mixed(int8(1), float32(0.5), int8(1))).
+		Put("left_rotation", mixed(int8(0), int8(0), int8(0), float32(1))).Put("right_rotation", nbt.NewList(nbt.Float, float32(0), float32(0), float32(0), float32(1)))
+	if p, ok := readPose(d); !ok || p.scale != [3]float32{1, 0.5, 1} || p.move != [3]float32{0, 0.5, 0.25} {
+		t.Errorf("a display is posed as %v, %v", p, ok)
+	}
+}
+
 func TestStandsThatRestCostNothing(t *testing.T) {
 	b, _, _ := newGallery(t)
 	e, _ := b.stand(t, geom.Vec3{X: 0.5, Y: 64, Z: 1.5})
