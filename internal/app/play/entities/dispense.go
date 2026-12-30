@@ -74,14 +74,8 @@ func facing(side geom.Face) geom.Vec3 {
 var dispensed = map[key.Key]key.Key{"minecraft:fire_charge": "minecraft:small_fireball", rocketItem: rocketItem}
 
 func (s *Entities) dispenseShot(d Dispenser) bool {
-	x := Shot{Item: d.Item.WithCount(1), Way: facing(d.Way), Force: d.How.Power, Spread: d.How.Uncertainty, Pickup: Anybody}
-	if s.data.Tagged(itemTypes, "minecraft:arrows", d.Item.Item) {
-		x.Kind = s.arrowKind(d.Item)
-	} else if how, ok := throws[s.data.Items[d.Item.Item].Key]; ok {
-		x.Kind = s.Types.ID(how.kind)
-	} else if kind, ok := dispensed[s.data.Items[d.Item.Item].Key]; ok {
-		x.Kind = s.Types.ID(kind)
-	} else {
+	x := Shot{Kind: s.shotOf(d.Item), Item: d.Item.WithCount(1), Way: facing(d.Way), Force: d.How.Power, Spread: d.How.Uncertainty, Pickup: Anybody}
+	if x.Kind == registry.None {
 		return false
 	}
 	x.At = middle(d.At)
@@ -165,6 +159,8 @@ func (s *Entities) wearer(d Dispenser, front geom.BlockPos) (*entity.Entity, int
 		case *Stand:
 			disabled, _ := e.Extra.Int32("DisabledSlots")
 			room = x.Gear[gear].Count <= 0 && disabled>>disabledBits[gear]&1 == 0
+		case *Mannequin:
+			room = x.Gear[gear].Count <= 0 && gear != int(BodyArmor) && gear != int(Saddle)
 		case *Mob:
 			room = x.Gear[gear].Count <= 0 && (limited || x.kind != nil && s.Types.Info(e.Type).Is("Monster")) && x.wears(uint8(gear))
 		}
@@ -184,7 +180,7 @@ func (s *Entities) dispenseArmor(d Dispenser, front geom.BlockPos) bool {
 	switch x := e.Logic.(type) {
 	case *Player:
 		x.Inventory.Set(inventorySlots[gear], one)
-	case *Stand:
+	case *Stand, *Mannequin:
 		s.wear(e, l, uint8(gear), one)
 	case *Mob:
 		s.equip(e, x, uint8(gear), one)

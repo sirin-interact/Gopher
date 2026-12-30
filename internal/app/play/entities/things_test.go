@@ -255,6 +255,10 @@ func TestItemsBreak(t *testing.T) {
 	equal(t, "damaged", alive(fresh), true)
 	b.Kill(fresh)
 	equal(t, "killed", fresh.Removed, entity.Killed)
+	lasting := b.drop("stone", 1, 0, 64, 0)
+	lasting.Logic.(*Item).Health = math.MaxInt32
+	b.Hurt(lasting, b.Damage("minecraft:cactus"), 4)
+	equal(t, "one with the most health is still there", alive(lasting), true)
 }
 
 func TestItemLeavesABlock(t *testing.T) {

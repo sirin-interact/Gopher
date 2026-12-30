@@ -336,6 +336,20 @@ final class PlayerChecks {
         holds(alice.isSleepingIgnored(), "need not sleep");
     }
 
+    public static void playerInputIsAValue() {
+        Player alice = player("Alice");
+        int id = alice.getEntityId();
+        core.keys(id, 1 | 4 | 16 | 64);
+        var first = alice.getCurrentInput();
+        holds(first.isForward() && first.isLeft() && first.isJump() && first.isSprint(), "keys pressed");
+        holds(!first.isBackward() && !first.isRight() && !first.isSneak(), "keys released");
+        core.keys(id, 2 | 8 | 32);
+        var other = alice.getCurrentInput();
+        holds(other.isBackward() && other.isRight() && other.isSneak(), "new input");
+        holds(!other.isJump() && first.isJump() && !first.isSneak(), "held input did not change");
+        core.keys(id, 0);
+    }
+
     public static void playersTravel() {
         Player alice = player("Alice");
         Location nether = new Location(Bukkit.getWorld("world_nether"), 1, 70, 1);
@@ -618,6 +632,31 @@ final class PlayerChecks {
         NamespacedKey key = new NamespacedKey("rules", "home");
         player("Alice").getPersistentDataContainer().set(key, PersistentDataType.STRING, "sea");
         same("sea", player("Alice").getPersistentDataContainer().get(key, PersistentDataType.STRING));
+    }
+
+    public static void anOldQuitCannotRemoveANewLogin() throws InterruptedException {
+        var online = Bukkit.getOnlinePlayers();
+        int before = online.size();
+        Player one = player("Rejoining");
+        var first = online.iterator();
+        same(before + 1, online.size());
+        core.join("Rejoining");
+        Player two = Bukkit.getPlayerExact("Rejoining");
+        holds(one != two && one.isOnline() && two.isOnline(), "the UUID is online");
+        same(before + 1, online.size());
+        core.quit(one.getEntityId());
+        holds(one.isOnline() && !one.isConnected() && one.getPlayer() == one, "old handle after reconnect");
+        holds(two.isConnected() && two.getPlayer() == two, "new handle");
+        holds(two == Bukkit.getPlayer(one.getUniqueId()) && two == Bukkit.getPlayerExact("rejoining"), "still present");
+        holds(online.stream().anyMatch(p -> p == two) && online.stream().noneMatch(p -> p == one), "fresh traversal");
+        List<Player> earlier = new java.util.ArrayList<>();
+        first.forEachRemaining(earlier::add);
+        holds(earlier.getLast() == one, "join order during a traversal");
+        fails(UnsupportedOperationException.class, online::clear);
+        core.quit(two.getEntityId());
+        same(before, online.size());
+        holds(!one.isOnline() && !two.isOnline() && Bukkit.getPlayer(two.getUniqueId()) == null, "both away");
+        holds(one.getPlayer() == one && two.getPlayer() == two, "each handle returns itself");
     }
 
     public static void strangersAndTheAbsent() {

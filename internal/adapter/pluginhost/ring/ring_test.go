@@ -305,27 +305,34 @@ func TestRegion(t *testing.T) {
 	}
 }
 
-func TestLatencySlotsAreTaggedAndSeparate(t *testing.T) {
+func TestPlayerSlotsAreTaggedAndSeparate(t *testing.T) {
 	r := region(t)
-	if OffLatencies < OffSections+Sections*4 || OffLatencies%8 != 0 || OffLatencies+LatencySlots*8 > OffData {
-		t.Fatal("invalid latency region")
+	if OffLatencies < OffSections+Sections*4 || OffLatencies%8 != 0 || OffLatencies+PlayerSlots*8 > OffPlayerWorlds ||
+		OffPlayerWorlds%8 != 0 || OffPlayerWorlds+PlayerSlots*8 > OffData {
+		t.Fatal("invalid player regions")
 	}
-	for id := int32(1); id <= LatencySlots; id++ {
+	for id := int32(1); id <= PlayerSlots; id++ {
 		r.PublishLatency(id, id+42)
+		r.PublishPlayerWorld(id, id-1)
 	}
-	for id := int32(1); id <= LatencySlots; id++ {
-		row := at[atomic.Uint64](r, OffLatencies+uintptr(id%LatencySlots)*8)
-		if value := row.Load(); int32(value>>32) != id || int32(value) != id+42 {
-			t.Fatalf("slot for %d: %#x", id, value)
+	for id := int32(1); id <= PlayerSlots; id++ {
+		offset := uintptr(id%PlayerSlots) * 8
+		ping := at[atomic.Uint64](r, OffLatencies+offset)
+		level := at[atomic.Uint64](r, OffPlayerWorlds+offset)
+		if ping.Load() != uint64(id)<<32|uint64(id+42) || level.Load() != uint64(id)<<32|uint64(id-1) {
+			t.Fatalf("bad initial values for %d", id)
 		}
-		next := id + LatencySlots
+		next := id + PlayerSlots
 		r.PublishLatency(next, 0)
+		r.PublishPlayerWorld(next, 1)
 		r.PublishLatency(id, -1)
-		if row.Load() != uint64(next)<<32 {
+		r.PublishPlayerWorld(id, -1)
+		if ping.Load() != uint64(next)<<32 || level.Load() != uint64(next)<<32|1 {
 			t.Fatalf("wrong session removed %d", next)
 		}
 		r.PublishLatency(next, -1)
-		if row.Load() != 0 {
+		r.PublishPlayerWorld(next, -1)
+		if ping.Load() != 0 || level.Load() != 0 {
 			t.Fatalf("entry survived disconnect %d", next)
 		}
 	}

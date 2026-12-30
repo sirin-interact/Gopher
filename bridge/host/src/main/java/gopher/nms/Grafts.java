@@ -48,7 +48,7 @@ final class Grafts {
             "(?<static>static )?(?<type>\\S+) (?<name>[\\w<>$]+)(?:\\((?<parameters>[^)]*)\\)"
                     + "(?: = (?:(?<helper>\\w+)\\.(?<method>\\w+)(?<kept> with official)?|this\\((?<passed>.*)\\)))?)?(?: = (?<initial>true|new|\\d+))?");
     private static final List<String> OFFICIAL = List.of("net.minecraft.", "com.mojang.", "org.bukkit.craftbukkit.",
-            "io.papermc.paper.adventure.", "io.papermc.paper.network.");
+            "io.papermc.paper.adventure.", "io.papermc.paper.network.", "joptsimple.");
     private static final Map<String, ClassDesc> PRIMITIVES = Map.of("void", ConstantDescs.CD_void,
             "boolean", ConstantDescs.CD_boolean, "byte", ConstantDescs.CD_byte, "char", ConstantDescs.CD_char,
             "short", ConstantDescs.CD_short, "int", ConstantDescs.CD_int, "long", ConstantDescs.CD_long,

@@ -191,7 +191,7 @@ func (s *Entities) lightFooted(boots item.Stack) bool {
 }
 
 func (s *Entities) eye(e *entity.Entity) float32 {
-	if m, ok := e.Logic.(*Mob); ok {
+	if m := bodyOf(e); m != nil {
 		return m.eyes
 	}
 	_, eye := s.Types.Size(e.Type, e.Body.Pose, false)
@@ -347,7 +347,7 @@ func (s *Entities) perish(e *entity.Entity, l *Living, p *Player, src Source) {
 	l.leaving = true
 	dies := s.env.Listener.Dying(e, &d)
 	l.leaving = false
-	if now, ok := e.Logic.(*Mob); ok {
+	if now := bodyOf(e); now != nil {
 		m, l = now, &now.Living // a plugin may have rewritten it
 	}
 	if !dies {
@@ -529,8 +529,8 @@ func (s *Entities) call(e *entity.Entity, sound string) {
 
 // voiceOf returns one of the sounds of a mob, or no name.
 func (s *Entities) voiceOf(e *entity.Entity, sound string) (name key.Key, volume, pitch float32) {
-	m, ok := e.Logic.(*Mob)
-	if !ok || m.kind == nil || m.kind.voice == "" {
+	m := bodyOf(e)
+	if m == nil || m.kind == nil || m.kind.voice == "" {
 		return "", 0, 0
 	}
 	if pitch = s.voice(); m.Baby() {

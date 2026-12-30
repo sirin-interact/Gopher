@@ -95,6 +95,7 @@ import org.bukkit.Sound;
 import org.bukkit.SoundCategory;
 import org.bukkit.Statistic;
 import org.bukkit.WeatherType;
+import org.bukkit.World;
 import org.bukkit.WorldBorder;
 import org.bukkit.advancement.Advancement;
 import org.bukkit.advancement.AdvancementProgress;
@@ -150,6 +151,7 @@ public abstract class HostPlayer extends HostHuman implements Player {
     private final Map<UUID, ResourcePackCallback> packs = new ConcurrentHashMap<>();
     private volatile int packStatus = NO_PACK;
     private volatile boolean isStandIn;
+    volatile Players listedBy;
     private PlayerInfo info;
     private double[] lastNumbers;
     private PlayerProfile profile;
@@ -286,12 +288,13 @@ public abstract class HostPlayer extends HostHuman implements Player {
 
     @Override
     public Player getPlayer() {
-        return isOnline() ? this : null;
+        return this;
     }
 
     @Override
     public boolean isOnline() {
-        return Live.players().isOnline(this);
+        Players current = Live.players();
+        return current.isCurrent(this) || current.byUuid(getUniqueId()) != null;
     }
 
     @Override
@@ -373,6 +376,20 @@ public abstract class HostPlayer extends HostHuman implements Player {
     @Override
     public InetSocketAddress getSocketAddress() {
         return getAddress();
+    }
+
+    @Override
+    public World getWorld() {
+        if (Live.onServerThread() && isInWorld() && Live.players().byUuid(getUniqueId()) == this) {
+            int world = Live.region().playerWorld(getEntityId());
+            if (world >= 0) {
+                World current = Live.worlds().byId(world);
+                if (current != null) {
+                    return current;
+                }
+            }
+        }
+        return super.getWorld();
     }
 
     @Override

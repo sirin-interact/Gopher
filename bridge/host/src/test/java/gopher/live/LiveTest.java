@@ -118,7 +118,7 @@ class LiveTest {
                 () -> assertEquals(List.of("true true"), run.checks("quitting")),
                 () -> assertEquals(List.of("Alice online false valid false health 13.0 food 20 y 64 teleported false"),
                         run.checks("kept player")),
-                () -> assertEquals(List.of("true online true old online false"), run.checks("new player")),
+                () -> assertEquals(List.of("true online true old online true"), run.checks("new player")),
                 () -> assertEquals(List.of("true valid true old valid false same id false name null"),
                         run.checks("new cow")),
                 () -> assertTrue(run.results("timing").stream().anyMatch(line ->

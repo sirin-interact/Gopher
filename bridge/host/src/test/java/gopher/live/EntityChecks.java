@@ -13,6 +13,7 @@ import gopher.boot.HostContext;
 import gopher.gen.Loc;
 import gopher.link.TestRegion;
 import gopher.live.entity.EntityKinds;
+import gopher.live.world.HostWorld;
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.List;
@@ -23,6 +24,7 @@ import java.util.UUID;
 import java.util.WeakHashMap;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
+import org.bukkit.Color;
 import org.bukkit.DyeColor;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -48,6 +50,7 @@ import org.bukkit.entity.Player;
 import org.bukkit.entity.Rabbit;
 import org.bukkit.entity.Sheep;
 import org.bukkit.entity.Tameable;
+import org.bukkit.entity.TextDisplay;
 import org.bukkit.entity.Wolf;
 import org.bukkit.entity.Zombie;
 import org.bukkit.event.EventHandler;
@@ -95,6 +98,26 @@ final class EntityChecks {
             TestRegion.latency(Live.region(), id, -1);
         }
         same(25, alice.getPing());
+    }
+
+    public static void theWorldOfAPlayerCanChangeDuringAHandler() {
+        Player alice = player("Alice");
+        int id = alice.getEntityId();
+        HostWorld home = (HostWorld) world();
+        HostWorld nether = (HostWorld) Bukkit.getWorld("world_nether");
+        try {
+            TestRegion.playerWorld(Live.region(), id, nether.id());
+            List<Integer> calls = core.record();
+            same(nether, alice.getWorld());
+            TestRegion.playerWorld(Live.region(), id, home.id());
+            same(home, alice.getWorld());
+            same(List.of(), calls);
+            TestRegion.playerWorld(Live.region(), id, Integer.MAX_VALUE);
+            same(home, alice.getWorld());
+        } finally {
+            TestRegion.playerWorld(Live.region(), id, -1);
+        }
+        same(home, alice.getWorld());
     }
 
     public static void oneObjectStandsForOneEntity() {
@@ -352,6 +375,21 @@ final class EntityChecks {
         cow.setVelocity(new Vector(1, 1, 1));
         holds(!cow.teleport(place()) && !cow.addPassenger(world().spawn(place(), Cow.class)), "nothing happens");
         same("Berta", cow.getCustomName());
+        if (EntityType.COW.hasDefaultAttributes()) { // only with the packs of the game
+            cow.getAttribute(Attribute.MOVEMENT_SPEED).setBaseValue(3);
+            same(EntityType.COW.getDefaultAttributes().getAttribute(Attribute.MOVEMENT_SPEED).getValue(),
+                    cow.getAttribute(Attribute.MOVEMENT_SPEED).getValue());
+        }
+        same(null, cow.getAttribute(Attribute.ATTACK_DAMAGE));
+    }
+
+    public static void textsNeedNoBackground() {
+        TextDisplay text = world().spawn(place(), TextDisplay.class);
+        text.setBackgroundColor(Color.fromARGB(1, 2, 3, 4));
+        same(Color.fromARGB(1, 2, 3, 4), text.getBackgroundColor());
+        text.setBackgroundColor(null);
+        same(null, text.getBackgroundColor());
+        text.remove();
     }
 
     /** Any matrix comes out of its parts again, also one that mirrors, shears or makes something flat. */

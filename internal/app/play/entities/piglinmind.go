@@ -54,7 +54,7 @@ func (x *Piglin) looksAround(t *thought) {
 	t.w.room.ents.Around(entity.Grow(t.b.Box(), netherSight, netherSight, netherSight), func(o *entity.Entity) bool {
 		switch l := o.Logic.(type) {
 		case *Item:
-			if s.piglinLoves(l.Stack) && x.takes(s, t.e, t.m, l.Stack, t.w.room.difficulty) {
+			if !guarded(o) && s.piglinLoves(l.Stack) && x.takes(s, t.e, t.m, l.Stack, t.w.room.difficulty) {
 				closest(&v.gold, &gold, o, piglinGold)
 			}
 		case *Mob:

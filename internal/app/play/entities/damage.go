@@ -244,7 +244,7 @@ func (s *Entities) spill(e *entity.Entity, st item.Stack) {
 
 // worn returns the health that is left after damage.
 func worn(health int32, amount float32) int32 {
-	return int32(max(float64(float32(health)-amount), math.MinInt32))
+	return int32(min(max(float64(float32(health)-amount), math.MinInt32), math.MaxInt32))
 }
 
 // countable turns what is no number into the most damage there is.

@@ -325,6 +325,8 @@ func (s *Entities) Show(e *entity.Entity, slot entity.Slot, v any) bool {
 			s.shape(e, x)
 			return true
 		}
+	case *Mannequin:
+		return s.showMannequin(e, x, slot, v)
 	}
 	return false
 }
