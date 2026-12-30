@@ -442,6 +442,9 @@ final class InventoryChecks {
         same(9, alice.getItemOnCursor().getAmount());
         alice.closeInventory();
         same(InventoryType.CRAFTING, alice.getOpenInventory().getType());
+        same(null, alice.getOpenInventory().getMenuType());
+        same(alice.getLocation(), alice.getOpenInventory().getTopInventory().getLocation());
+        same(null, Bukkit.createInventory(alice, InventoryType.CHEST).getLocation());
         same(0, owner.getInventory().getViewers().size());
         alice.setItemOnCursor(null);
     }
@@ -451,6 +454,7 @@ final class InventoryChecks {
         same(null, alice.openWorkbench(null, false));
         InventoryView bench = alice.openWorkbench(null, true);
         same(InventoryType.WORKBENCH, bench.getType());
+        same(InventoryType.WORKBENCH.getMenuType(), bench.getMenuType());
         same(10, bench.getTopInventory().getSize());
         world().getBlockAt(0, 90, 0).setType(Material.ANVIL);
         same(InventoryType.ANVIL, alice.openAnvil(world().getBlockAt(0, 90, 0).getLocation(), false).getType());
