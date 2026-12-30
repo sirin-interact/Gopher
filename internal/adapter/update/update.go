@@ -3,7 +3,6 @@ package update
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -211,11 +210,29 @@ func (s Source) Install(ctx context.Context, r Release, path string) (old string
 	if err := os.Chmod(f.Name(), about.Mode().Perm()|0o100); err != nil {
 		return "", err
 	}
-	if old, err = setAside(path); err != nil {
+	return swap(f.Name(), path)
+}
+
+var link, rename = os.Link, os.Rename
+
+// swap puts the program at next in the place of the one at path, and returns where the old one is now.
+// A complete program is at path at any moment, so that a power cut leaves one of them.
+func swap(next, path string) (old string, err error) {
+	old, copied, err := keep(path)
+	if err != nil {
 		return "", err
 	}
-	if err := os.Rename(f.Name(), path); err != nil {
-		return "", errors.Join(err, os.Rename(old, path))
+	if err = rename(next, path); err != nil && copied && rename(path, old) == nil { // Windows replaces no program that runs, unless it has a second name
+		if err = rename(next, path); err != nil {
+			err = errors.Join(err, rename(old, path))
+		}
+	}
+	if err != nil {
+		return "", err
+	}
+	if dir, err := os.Open(filepath.Dir(path)); err == nil {
+		_ = dir.Sync() // Windows does not need it and refuses
+		_ = dir.Close()
 	}
 	return old, nil
 }
@@ -230,20 +247,45 @@ func removeUnfinished(dir string) {
 	}
 }
 
-// setAside gives the old program another name. Windows does not replace one that still runs, as after a restart in the same window.
-func setAside(path string) (old string, err error) {
+// keep gives the program a second name, or copies it where the disk knows no second names. Windows does not give the name of one that still runs
+// to another, as after a restart in the same window.
+func keep(path string) (old string, copied bool, err error) {
 	names := []string{path + ".old", path + ".old2", path + ".old3"}
-	for _, name := range names[1:] {
+	for _, name := range names {
 		_ = os.Remove(name)
 	}
 	for _, name := range names {
-		failed := os.Rename(path, name)
-		if failed == nil {
-			return name, nil
+		if link(path, name) == nil {
+			return name, false, nil
 		}
-		err = cmp.Or(err, failed)
 	}
-	return "", err
+	for _, name := range names {
+		if err = duplicate(path, name); err == nil {
+			return name, true, nil
+		}
+	}
+	return "", false, err
+}
+
+func duplicate(from, to string) error {
+	in, err := os.Open(from)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	about, err := in.Stat()
+	if err != nil {
+		return err
+	}
+	out, err := os.OpenFile(to, os.O_WRONLY|os.O_CREATE|os.O_EXCL, about.Mode().Perm())
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(out, in)
+	if err = errors.Join(err, out.Sync(), out.Close()); err != nil {
+		_ = os.Remove(to)
+	}
+	return err
 }
 
 func sumOf(sums []byte, name string) (string, error) {

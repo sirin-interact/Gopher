@@ -11,9 +11,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/iotest"
@@ -209,6 +211,128 @@ func TestBrokenDownload(t *testing.T) {
 	}
 	if got, err := os.ReadFile(path); err != nil || string(got) != "mine" {
 		t.Errorf("the program is %q, %v", got, err)
+	}
+}
+
+// TestUpdateLeavesAProgram: whenever the power fails, there has to be one.
+func TestUpdateLeavesAProgram(t *testing.T) {
+	for name, links := range map[string]bool{"with second names": true, "without them": false} {
+		t.Run(name, func(t *testing.T) {
+			dir, steps := t.TempDir(), 0
+			path, next := filepath.Join(dir, "gopher.exe"), filepath.Join(dir, "next")
+			look := func() {
+				if got, err := os.ReadFile(path); err != nil || string(got) != "old" && string(got) != "new" {
+					t.Errorf("after %d steps the program is %q, %v", steps, got, err)
+				}
+				steps++
+			}
+			link = func(from, to string) error {
+				look()
+				defer look()
+				if !links {
+					return errors.ErrUnsupported
+				}
+				return os.Link(from, to)
+			}
+			rename = func(from, to string) error {
+				look()
+				defer look()
+				return os.Rename(from, to)
+			}
+			t.Cleanup(func() { link, rename = os.Link, os.Rename })
+			if err := errors.Join(os.WriteFile(path, []byte("old"), 0o755), os.WriteFile(next, []byte("new"), 0o755), os.WriteFile(path+".old", []byte("older"), 0o755)); err != nil {
+				t.Fatal(err)
+			}
+			old, err := swap(next, path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if was, err := os.ReadFile(old); err != nil || string(was) != "old" || old != path+".old" || steps < 4 {
+				t.Errorf("after %d steps %s is %q, %v", steps, old, was, err)
+			}
+			if got, err := os.ReadFile(path); err != nil || string(got) != "new" {
+				t.Errorf("the program is %q, %v", got, err)
+			}
+		})
+	}
+}
+
+const killedUpdate = "GOPHER_TEST_KILLED_UPDATE"
+
+func TestUpdateThatIsKilled(t *testing.T) {
+	contents := []string{strings.Repeat("one", 1<<16), strings.Repeat("two", 1<<16)}
+	if dir := os.Getenv(killedUpdate); dir != "" {
+		for i := 0; ; i++ {
+			next := filepath.Join(dir, unfinished+"1")
+			if err := os.WriteFile(next, []byte(contents[i%2]), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := swap(next, filepath.Join(dir, "gopher.exe")); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, "gopher.exe")
+	if err := os.WriteFile(path, []byte(contents[1]), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range 10 {
+		c := exec.Command(self, "-test.run=^TestUpdateThatIsKilled$")
+		c.Env = append(os.Environ(), killedUpdate+"="+dir)
+		if err := c.Start(); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(time.Duration(50+37*i) * time.Millisecond)
+		if err := c.Process.Kill(); err != nil {
+			t.Error("it ended by itself: ", err)
+		}
+		_ = c.Wait()
+		if got, err := os.ReadFile(path); err != nil || !slices.Contains(contents, string(got)) {
+			t.Fatalf("the program has %d bytes, %v", len(got), err)
+		}
+	}
+}
+
+// TestUpdateOfARunningProgram: this is what "gopher update" does to the server next to it, and to itself.
+func TestUpdateOfARunningProgram(t *testing.T) {
+	if os.Getenv(killedUpdate) != "" {
+		time.Sleep(time.Minute)
+	}
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, "gopher.exe")
+	if err := duplicate(self, path); err != nil {
+		t.Fatal(err)
+	}
+	c := exec.Command(path, "-test.run=^TestUpdateOfARunningProgram$")
+	c.Env = append(os.Environ(), killedUpdate+"=running")
+	if err := c.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer c.Wait()
+	defer c.Process.Kill()
+	for i, want := range []string{".old", ".old2", ".old2"} {
+		if runtime.GOOS != "windows" {
+			want = ".old"
+		}
+		next, content := filepath.Join(dir, "next"), strconv.Itoa(i)
+		if err := os.WriteFile(next, []byte(content), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if old, err := swap(next, path); err != nil || old != path+want {
+			t.Fatalf("the old program is %s, %v", old, err)
+		}
+		if got, err := os.ReadFile(path); err != nil || string(got) != content {
+			t.Errorf("the program is %q, %v", got, err)
+		}
 	}
 }
 
