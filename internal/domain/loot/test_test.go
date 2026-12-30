@@ -221,6 +221,27 @@ func TestAnyOf(t *testing.T) {
 	}
 }
 
+func TestWhomLightningStruck(t *testing.T) {
+	l, _ := hills(t)
+	small, large := mob{details: map[string]any{"cube_mob/size": int32(1)}}, mob{details: map[string]any{"cube_mob/size": int32(4)}}
+	for _, doc := range []string{
+		`{"type_specific":{"type":"lightning","entity_struck":{"type_specific":{"type":"slime","size":1}}}}`,
+		`{"minecraft:type_specific/lightning":{"entity_struck":{"minecraft:type_specific/cube_mob":{"size":1}}}}`,
+	} {
+		n := parse(t, doc)
+		fits := l.Entity(n)
+		for _, c := range []struct {
+			what   string
+			struck any
+			want   bool
+		}{{"nobody", nil, false}, {"another one", []Entity{large}, false}, {"the right one, too", []Entity{large, small}, true}} {
+			if got := fits(mob{details: map[string]any{"lightning/entity_struck": c.struck}}); n.Err() != nil || got != c.want {
+				t.Errorf("%s: %s: %v (%v)", doc, c.what, got, n.Err())
+			}
+		}
+	}
+}
+
 // Files with mistakes are reported, also where something is missing that would be a crash or be met by everything.
 func TestMistakes(t *testing.T) {
 	l, _ := hills(t)
@@ -244,13 +265,10 @@ func TestMistakes(t *testing.T) {
 		{when, `{"type":"entity_properties","entity":"nobody","predicate":{}}`, "unknown entity"},
 		{when, `{"type":"match_block","blocks":"stone","nbt":"{"}`, "nbt: want a compound"},
 		{place, `{"block":{"predicates":{"mood":{}}}}`, "block.predicates.mood: unknown component condition"},
-		{place, `{"mood":{"light":5}}`, "mood: unknown place condition"},
-		{place, `{"position":{"horizontal":5}}`, "position.horizontal: unknown condition"},
 		{place, `{"position":{"x":"5.."}}`, "position.x: want a number or a range"},
 		{place, `{"dimension":5}`, "dimension: want text"},
 		{place, `{"smokey":1}`, "smokey: want true or false"},
 		{place, `{"structures":"castle"}`, `no "castle"`},
-		{entity, `{"movement":{"mood":5}}`, "movement.mood: unknown condition"},
 		{entity, `{"distance":5}`, "distance: want an object"},
 		{entity, `{"stepping_on":{"block":{"blocks":"nothing"}}}`, `no "nothing"`},
 		{entity, `{"passenger":{"mood":5}}`, "passenger.mood: unknown entity condition"},

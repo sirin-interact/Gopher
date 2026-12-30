@@ -2,6 +2,7 @@ package progress
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/domain/command"
@@ -89,7 +90,7 @@ func (r *reader) conditions(kind key.Key, n datafile.Node) test {
 				t.blocks = b.Set(r.items, "minecraft:block")
 			}
 		case "recipe", "recipes", "recipe_id", "loot_table", "loot_tables":
-			t.names = keys(v)
+			t.names = r.names(name, v)
 		}
 	}
 	t.meets = func(x *occasion) bool {
@@ -169,7 +170,7 @@ func (r *reader) field(kind key.Key, n datafile.Node, name string, v datafile.No
 		fits := r.loot.Potion(v)
 		return func(x *occasion) bool { return fits(x.Tool) }
 	case "recipe", "recipes", "recipe_id", "loot_table", "loot_tables", "to":
-		names := keys(v)
+		names := r.names(name, v)
 		return func(x *occasion) bool { return slices.Contains(names, x.what.Name) }
 	case "from":
 		from := v.Key()
@@ -198,8 +199,21 @@ func (r *reader) field(kind key.Key, n datafile.Node, name string, v datafile.No
 	case "effects":
 		return r.effects(v)
 	}
-	v.Failf("unknown condition")
-	return never.meets
+	v.Ignore()
+	return func(*occasion) bool { return true }
+}
+
+// names reads the name of something or several of them. Loot tables may also be a tag.
+func (r *reader) names(field string, n datafile.Node) (list []key.Key) {
+	if !strings.HasPrefix(field, "loot_table") {
+		return keys(n)
+	}
+	for _, x := range r.loot.Several(n) {
+		if name, ok := x.(key.Key); ok {
+			list = append(list, name)
+		}
+	}
+	return list
 }
 
 // person reads conditions about one entity, the name of a file with one, or a predicate alone.
@@ -327,7 +341,7 @@ func (r *reader) damage(n datafile.Node) check {
 				return within(float64(amount))
 			})
 		default:
-			v.Failf("unknown condition about damage")
+			v.Ignore()
 		}
 	}
 	return func(x *occasion) bool {
@@ -380,7 +394,7 @@ func effectTest(n datafile.Node) func(Effect) bool {
 			want := v.BoolOr(true)
 			checks = append(checks, func(e Effect) bool { return e.Visible == want })
 		default:
-			v.Failf("unknown condition")
+			v.Ignore()
 		}
 	}
 	return func(e Effect) bool {

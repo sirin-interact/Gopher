@@ -1,6 +1,7 @@
 package entities
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/sirin-interact/gopher/internal/domain/entity"
@@ -8,6 +9,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/loot"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
@@ -158,11 +160,11 @@ func (x subject) Flag(name string) bool {
 	return false
 }
 
-// Component reads a variant. It is spelled as in the saved form.
+// Component reads what tells the kinds of a mob apart, such as a variant.
 func (x subject) Component(name key.Key) any {
 	m, _ := x.e.Logic.(*Mob)
 	_, path, _ := strings.Cut(string(name), ":")
-	_, about, ok := strings.Cut(path, "/")
+	kind, about, ok := strings.Cut(path, "/")
 	if !ok {
 		return nil
 	}
@@ -171,12 +173,22 @@ func (x subject) Component(name key.Key) any {
 			return x.s.dye(sheep.Color)
 		}
 	}
-	for _, saved := range [...]string{about, strings.ToUpper(about[:1]) + about[1:]} {
-		if v, ok := x.e.Extra.Get(saved); ok {
-			return v
+	i := slices.IndexFunc(hints, func(h hint) bool { return h.part == name })
+	if i < 0 || m == nil || key.Key("minecraft:"+kind) != x.s.Types.Info(x.e.Type).Key {
+		return nil
+	}
+	v, ok := x.e.Extra.Get(hints[i].name)
+	if m.Nature != nil {
+		own := nbt.NewCompound()
+		m.Nature.save(x.s, own)
+		if now, kept := own.Get(hints[i].name); kept {
+			v, ok = now, true
 		}
 	}
-	if name == "minecraft:frog/variant" {
+	switch {
+	case ok:
+		return hints[i].take(x.s, v)
+	case kind == "frog":
 		return "minecraft:temperate" // what a frog without one looks like
 	}
 	return nil
@@ -194,8 +206,15 @@ func (x subject) Detail(kind, name string) any {
 	if h, ok := x.e.Logic.(*Bobber); ok && name == "in_open_water" {
 		return h.open
 	}
-	if b, ok := x.e.Logic.(*Bolt); ok && name == "blocks_set_on_fire" {
-		return b.fires
+	if b, ok := x.e.Logic.(*Bolt); ok {
+		if name != "entity_struck" {
+			return b.fires
+		}
+		list := make([]loot.Entity, len(b.struck))
+		for i, e := range b.struck {
+			list[i] = subject{x.s, e}
+		}
+		return list
 	}
 	if p, ok := x.e.Logic.(*Player); ok && kind == "player" {
 		return x.player(p, name)
