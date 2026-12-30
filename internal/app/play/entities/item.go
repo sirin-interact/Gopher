@@ -144,8 +144,13 @@ const savedForMobs = "Paper.CanMobPickup"
 
 // forMobs reports whether a mob may pick a thing up now, which plugins can forbid.
 func (it *Item) forMobs(e *entity.Entity) bool {
+	return it.Delay == 0 && it.Stack.Count > 0 && !guarded(e)
+}
+
+// guarded reports whether only players may pick a thing up.
+func guarded(e *entity.Entity) bool {
 	may, said := e.Extra.Bool(savedForMobs)
-	return it.Delay == 0 && it.Stack.Count > 0 && (may || !said)
+	return said && !may
 }
 
 func (it *Item) bind(s *Entities, l *tick.Level, id entity.ID) {
@@ -298,7 +303,7 @@ func (w *worker) partner(e *entity.Entity, it *Item) bool {
 	found, compared := false, 0
 	w.room.ents.Around(w.room.mergeBox(&e.Body), func(o *entity.Entity) bool {
 		if other, ok := o.Logic.(*Item); ok && o != e && other.Stack.Item == it.Stack.Item && other.mergeable(w.s) {
-			found = w.s.together(it, other) && !w.room.walled(w.space, e, o)
+			found = w.s.together(e, o) && !w.room.walled(w.space, e, o)
 			compared++
 		}
 		return !found && compared < mostCompared
@@ -307,8 +312,9 @@ func (w *worker) partner(e *entity.Entity, it *Item) bool {
 }
 
 // together reports whether two items fit into one stack.
-func (s *Entities) together(a, b *Item) bool {
-	return a.Stack.Item == b.Stack.Item && a.Owner == b.Owner && a.mergeable(s) && b.mergeable(s) &&
+func (s *Entities) together(e, o *entity.Entity) bool {
+	a, b := e.Logic.(*Item), o.Logic.(*Item)
+	return a.Stack.Item == b.Stack.Item && a.Owner == b.Owner && guarded(e) == guarded(o) && a.mergeable(s) && b.mergeable(s) &&
 		a.Stack.Count+b.Stack.Count <= min(s.env.Items.StackSize(a.Stack), mostPerThing) && item.Same(a.Stack, b.Stack)
 }
 
@@ -331,7 +337,7 @@ func (s *Entities) mergeItem(l *tick.Level, id entity.ID) {
 			return
 		}
 		other := o.Logic.(*Item)
-		if !alive(o) || !s.together(it, other) {
+		if !alive(o) || !s.together(e, o) {
 			continue
 		}
 		to, from := e, o
@@ -344,7 +350,7 @@ func (s *Entities) mergeItem(l *tick.Level, id entity.ID) {
 		if !alive(e) {
 			return
 		}
-		if !alive(o) || !s.together(it, other) {
+		if !alive(o) || !s.together(e, o) {
 			continue
 		}
 		s.join(to, from)

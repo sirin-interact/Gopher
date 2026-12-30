@@ -135,16 +135,12 @@ func (b *Beings) Spawn(l *tick.Level, kind registry.ID, at, speed geom.Vec3, log
 	return e
 }
 
-func (b *Beings) Hang(l *tick.Level, at geom.Vec3, s item.Stack) *entity.Entity {
-	e := b.Spawn(l, b.data.ID("minecraft:entity_type", "minecraft:ominous_item_spawner"), at, geom.Vec3{}, nil)
-	if e == nil {
-		return nil
-	}
-	entities.SetFleeting(e, true)
-	if slot := b.Ents.Types.Slot("OminousItemSpawner", "DATA_ITEM"); int(slot) < len(e.Meta) {
-		e.Set(slot, s)
-	}
-	return e
+func (b *Beings) Hang(l *tick.Level, at geom.Vec3, s item.Stack, after int64) *entity.Entity {
+	return b.Ents.HangItem(l, at, s, after)
+}
+
+func (b *Beings) LetGo(e *entity.Entity, how func(item.Stack) *registry.Dispense) bool {
+	return b.Ents.LetGo(e, how)
 }
 
 func (b *Beings) Pour(l *tick.Level, at geom.BlockPos, bucket item.Stack) {
