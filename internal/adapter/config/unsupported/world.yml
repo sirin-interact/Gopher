@@ -9,7 +9,6 @@ entities:
       zombie: [HARD]
       zombie_villager: [HARD]
       zombified_piglin: [HARD]
-    ender-dragons-death-always-places-dragon-egg: false
     mobs-can-always-pick-up-loot:
       skeletons: false
       zombies: false

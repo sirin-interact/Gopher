@@ -315,6 +315,13 @@ func (b *Bot) onBossBar(r *layout.Reader) error {
 	return nil
 }
 
+// BossBars returns how many boss bars are on the screen.
+func (b *Bot) BossBars() int {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return len(b.bossBars)
+}
+
 func (b *Bot) onObjective(r *layout.Reader) error {
 	name, method := r.String(wire.MaxString), r.U8()
 	if b.objectives[name] == (method == listAdd) {
