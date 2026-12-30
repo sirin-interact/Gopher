@@ -292,6 +292,18 @@ public final class Events {
             case 576 -> new DragonSpits(in);
             case 577 -> new DragonBallHits(in);
             case 578 -> new DragonBreathes(in);
+            case 579 -> new ElderAppears(in);
+            case 580 -> new ShulkerSplits(in);
+            case 581 -> new CubeSwallows(in);
+            case 582 -> new EggFertilized(in);
+            case 583 -> new SitsDown(in);
+            case 584 -> new HookState(in);
+            case 585 -> new PetMourned(in);
+            case 586 -> new BeingBuilt(in);
+            case 587 -> new GolemSorts(in);
+            case 588 -> new BellHums(in);
+            case 589 -> new BellReveals(in);
+            case 590 -> new DragonEgg(in);
             case 530 -> new RaidCalled(in);
             case 531 -> new RaidWave(in);
             case 532 -> new RaidDecided(in);
@@ -12574,6 +12586,414 @@ public final class Events {
 
         @Override
         void body(Out out) {
+        }
+    }
+
+    public static final class ElderAppears extends Event {
+        public static final int NUMBER = 579;
+        private final int id;
+        private final int p;
+
+        ElderAppears(In in) {
+            super(NUMBER, true);
+            this.id = in.i32();
+            this.p = in.i32();
+        }
+
+        public int id() {
+            return this.id;
+        }
+
+        public int p() {
+            return this.p;
+        }
+
+        @Override
+        void body(Out out) {
+        }
+    }
+
+    public static final class ShulkerSplits extends Event {
+        public static final int NUMBER = 580;
+        private final int id;
+        private final int parent;
+
+        ShulkerSplits(In in) {
+            super(NUMBER, true);
+            this.id = in.i32();
+            this.parent = in.i32();
+        }
+
+        public int id() {
+            return this.id;
+        }
+
+        public int parent() {
+            return this.parent;
+        }
+
+        @Override
+        void body(Out out) {
+        }
+    }
+
+    public static final class CubeSwallows extends Event {
+        public static final int NUMBER = 581;
+        private final int id;
+        private final int p;
+        private final Item was;
+        private Item it;
+
+        CubeSwallows(In in) {
+            super(NUMBER, true);
+            this.id = in.i32();
+            this.p = in.i32();
+            this.was = in.item();
+            this.it = in.item();
+        }
+
+        public int id() {
+            return this.id;
+        }
+
+        public int p() {
+            return this.p;
+        }
+
+        public Item was() {
+            return this.was;
+        }
+
+        public Item it() {
+            return this.it;
+        }
+
+        public void it(Item v) {
+            this.it = v;
+            changed |= 0x1;
+        }
+
+        @Override
+        void body(Out out) {
+            if ((changed & 0x1) != 0) {
+                out.item(this.it);
+            }
+        }
+    }
+
+    public static final class EggFertilized extends Event {
+        public static final int NUMBER = 582;
+        private final int id;
+        private final int father;
+        private final int by;
+        private final Item meal;
+        private int xp;
+
+        EggFertilized(In in) {
+            super(NUMBER, true);
+            this.id = in.i32();
+            this.father = in.i32();
+            this.by = in.i32();
+            this.meal = in.item();
+            this.xp = in.i32();
+        }
+
+        public int id() {
+            return this.id;
+        }
+
+        public int father() {
+            return this.father;
+        }
+
+        public int by() {
+            return this.by;
+        }
+
+        public Item meal() {
+            return this.meal;
+        }
+
+        public int xp() {
+            return this.xp;
+        }
+
+        public void xp(int v) {
+            this.xp = v;
+            changed |= 0x1;
+        }
+
+        @Override
+        void body(Out out) {
+            if ((changed & 0x1) != 0) {
+                out.i32(this.xp);
+            }
+        }
+    }
+
+    public static final class SitsDown extends Event {
+        public static final int NUMBER = 583;
+        private final int id;
+        private final boolean on;
+
+        SitsDown(In in) {
+            super(NUMBER, true);
+            this.id = in.i32();
+            this.on = in.bool();
+        }
+
+        public int id() {
+            return this.id;
+        }
+
+        public boolean on() {
+            return this.on;
+        }
+
+        @Override
+        void body(Out out) {
+        }
+    }
+
+    public static final class HookState extends Event {
+        public static final int NUMBER = 584;
+        private final int id;
+        private final int now;
+
+        HookState(In in) {
+            super(NUMBER, false);
+            this.id = in.i32();
+            this.now = in.u8();
+        }
+
+        public int id() {
+            return this.id;
+        }
+
+        public int now() {
+            return this.now;
+        }
+
+        @Override
+        void body(Out out) {
+        }
+    }
+
+    public static final class PetMourned extends Event {
+        public static final int NUMBER = 585;
+        private final int id;
+        private byte[] note;
+
+        PetMourned(In in) {
+            super(NUMBER, true);
+            this.id = in.i32();
+            this.note = in.bytes();
+        }
+
+        public int id() {
+            return this.id;
+        }
+
+        public byte[] note() {
+            return this.note;
+        }
+
+        public void note(byte[] v) {
+            this.note = v;
+            changed |= 0x1;
+        }
+
+        @Override
+        void body(Out out) {
+            if ((changed & 0x1) != 0) {
+                out.bytes(this.note);
+            }
+        }
+    }
+
+    public static final class BeingBuilt extends Event {
+        public static final int NUMBER = 586;
+        private final int id;
+        private final int w;
+        private final List<Pos> of;
+
+        BeingBuilt(In in) {
+            super(NUMBER, true);
+            this.id = in.i32();
+            this.w = in.i32();
+            this.of = in.list(In::pos);
+        }
+
+        public int id() {
+            return this.id;
+        }
+
+        public int w() {
+            return this.w;
+        }
+
+        public List<Pos> of() {
+            return this.of;
+        }
+
+        @Override
+        void body(Out out) {
+        }
+    }
+
+    public static final class GolemSorts extends Event {
+        public static final int NUMBER = 587;
+        private final int id;
+        private final Item it;
+        private final int i;
+        private int result;
+
+        GolemSorts(In in) {
+            super(NUMBER, false);
+            this.id = in.i32();
+            this.it = in.item();
+            this.i = in.i32();
+            this.result = in.u8();
+        }
+
+        public int id() {
+            return this.id;
+        }
+
+        public Item it() {
+            return this.it;
+        }
+
+        public int i() {
+            return this.i;
+        }
+
+        public int result() {
+            return this.result;
+        }
+
+        public void result(int v) {
+            this.result = v;
+            changed |= 0x1;
+        }
+
+        @Override
+        void body(Out out) {
+            if ((changed & 0x1) != 0) {
+                out.u8(this.result);
+            }
+        }
+    }
+
+    public static final class BellHums extends Event {
+        public static final int NUMBER = 588;
+        private final int w;
+        private final Pos block;
+        private int[] shown;
+
+        BellHums(In in) {
+            super(NUMBER, false);
+            this.w = in.i32();
+            this.block = in.pos();
+            this.shown = in.ints();
+        }
+
+        public int w() {
+            return this.w;
+        }
+
+        public Pos block() {
+            return this.block;
+        }
+
+        public int[] shown() {
+            return this.shown;
+        }
+
+        public void shown(int[] v) {
+            this.shown = v;
+            changed |= 0x1;
+        }
+
+        @Override
+        void body(Out out) {
+            if ((changed & 0x1) != 0) {
+                out.ints(this.shown);
+            }
+        }
+    }
+
+    public static final class BellReveals extends Event {
+        public static final int NUMBER = 589;
+        private final int w;
+        private final Pos block;
+        private final int id;
+
+        BellReveals(In in) {
+            super(NUMBER, true);
+            this.w = in.i32();
+            this.block = in.pos();
+            this.id = in.i32();
+        }
+
+        public int w() {
+            return this.w;
+        }
+
+        public Pos block() {
+            return this.block;
+        }
+
+        public int id() {
+            return this.id;
+        }
+
+        @Override
+        void body(Out out) {
+        }
+    }
+
+    public static final class DragonEgg extends Event {
+        public static final int NUMBER = 590;
+        private final int w;
+        private final Pos block;
+        private final boolean leaves;
+        private int to;
+
+        DragonEgg(In in) {
+            super(NUMBER, true);
+            this.w = in.i32();
+            this.block = in.pos();
+            this.leaves = in.bool();
+            this.to = in.i32();
+        }
+
+        public int w() {
+            return this.w;
+        }
+
+        public Pos block() {
+            return this.block;
+        }
+
+        public boolean leaves() {
+            return this.leaves;
+        }
+
+        public int to() {
+            return this.to;
+        }
+
+        public void to(int v) {
+            this.to = v;
+            changed |= 0x1;
+        }
+
+        @Override
+        void body(Out out) {
+            if ((changed & 0x1) != 0) {
+                out.i32(this.to);
+            }
         }
     }
 

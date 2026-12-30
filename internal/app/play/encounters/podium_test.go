@@ -194,13 +194,13 @@ func TestEggLiesOnTop(t *testing.T) {
 			b.s.raisePodium(b.land, true)
 			b.fill(0, 66, 0, 0, 70, 0, "air")
 			b.set(0, 66, 0, c.on)
-			b.s.layEgg(b.land)
+			b.s.layEgg(b.land, true)
 			if b.pass(5); b.name(0, c.y, 0) != "dragon_egg" || b.name(0, c.y+1, 0) != "air" || c.lies != "" && b.lying(c.lies) != 1 {
 				b.t.Errorf("on %s: at %d is %s", c.on, c.y, b.name(0, c.y, 0))
 			}
 		}
 		b.fill(0, 66, 0, 0, top-1, 0, "stone")
-		b.s.layEgg(b.land)
+		b.s.layEgg(b.land, true)
 		if n := b.name(0, top-1, 0); n != "stone" || b.land.stateAt(pos(0, top, 0)) != registry.State(0) {
 			b.t.Errorf("at the top of the world is %s", n)
 		}
@@ -224,6 +224,33 @@ func TestEveryDragonLeavesAnEgg(t *testing.T) {
 			if want := []int{1, 1, 2, 3}[i]; endEggs(b) != want {
 				b.t.Errorf("%d eggs after dragon %d", endEggs(b), i+1)
 			}
+		}
+	})
+}
+
+// TestOthersDecideAboutEggs has listeners who forbid the egg of the first dragon, let the second one leave one, and the third one gold.
+func TestOthersDecideAboutEggs(t *testing.T) {
+	eachVersionIn(t, theEnd, func(b *lab) {
+		_, dragon := endBegins(b)
+		gold := b.state("gold_block")
+		for i, c := range []*crier{{refuse: true}, {refuse: true}, {refuse: true, legacy: gold}} {
+			b.s.herald = c
+			if i > 0 {
+				b.land.fight.killed = false
+				b.until("the next dragon", fightAgain+1, func() bool { return len(b.all("ender_dragon")) == 1 })
+				dragon = endDragon(b)
+			}
+			endKill(b, dragon)
+			b.pass(1)
+			if want := []string{"bequeathing true", "bequeathing false", "bequeathing false"}[i]; !slices.Equal(c.calls, []string{want}) {
+				b.t.Errorf("dragon %d: asked %q, not %s", i+1, c.calls, want)
+			}
+			if want := []int{0, 1, 1}[i]; endEggs(b) != want {
+				b.t.Errorf("%d eggs after dragon %d", endEggs(b), i+1)
+			}
+		}
+		if n := b.name(0, b.land.fight.portal.Y+podiumHeight+1, 0); n != "gold_block" {
+			b.t.Errorf("the third dragon leaves %s", n)
 		}
 	})
 }

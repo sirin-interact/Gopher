@@ -58,12 +58,16 @@ type World struct {
 	NoStrayDragons   bool // a dragon without a podium goes
 	WideSearch       bool // structures are also found outside of the world border
 	FlatBedrock      bool
+	TreeSnow         bool // on all layers of leaves in new chunks
+	BelowZero        bool // chunks from before 1.18 get land below the height at which they ended
+	LooseGuard       bool // crystals that are moved while a dragon comes back stay safe
 	TeamNames        bool // names in chat look as the team of the player says
 	TrackingHeights  TrackingHeights
 	ToldSigns        bool // players read why the command of a sign failed
 	EndCredits       bool
 	EveryDragonEgg   bool // not only the first dragon leaves one
 	OldTreasures     bool // maps also lead to where somebody has been
+	OldWares         bool // and those that villagers sell
 	Refills          Refills
 	Seeds            Seeds
 	Lived            int                        // ticks that players spent near any chunk, below 0 to count them
@@ -318,6 +322,9 @@ func (s *settings) world(server Properties) World {
 		NoStrayDragons:      s.flag("entities.behavior.should-remove-dragon", false),
 		WideSearch:          s.flag("environment.locate-structures-outside-world-border", false),
 		FlatBedrock:         s.flag("environment.generate-flat-bedrock", false),
+		TreeSnow:            s.flag("environment.fix-missing-tree-snow", false),
+		BelowZero:           s.flagElsewhere(belowZero, true),
+		LooseGuard:          !s.flag("unsupported-settings.fix-invulnerable-end-crystal-exploit", true),
 		TeamNames:           s.flag("scoreboards.use-vanilla-world-scoreboard-name-coloring", false),
 		ToldSigns:           s.flag("misc.show-sign-click-command-failure-msgs-to-player", false),
 		WindowPause:         s.number("tick-rates.container-update", 1, 1, math.MaxInt32),
@@ -363,6 +370,7 @@ func (s *settings) world(server Properties) World {
 		EndCredits:     !s.flag("misc.disable-end-credits", false),
 		EveryDragonEgg: s.flag("entities.behavior.ender-dragons-death-always-places-dragon-egg", false),
 		OldTreasures:   s.choice("environment.treasure-maps.find-already-discovered.loot-tables", 0, byGame, "true", "false") == 1,
+		OldWares:       s.flag("environment.treasure-maps.find-already-discovered.villager-trade", false),
 		Refills: Refills{
 			Enabled:       s.flag("lootables.auto-replenish", false),
 			Most:          s.number("lootables.max-refills", -1, -1, math.MaxInt32),
@@ -449,6 +457,8 @@ func (s *settings) world(server Properties) World {
 }
 
 const (
+	belowZero = "misc.below-zero-generation-in-existing-chunks"
+
 	usualSlimes  = 987234911
 	tallest      = 4064 // that a world can be
 	longestWait  = 1 << 30

@@ -2,6 +2,7 @@ package snoop;
 
 import com.destroystokyo.paper.entity.ai.MobGoals;
 import java.util.EnumSet;
+import java.util.List;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
@@ -80,10 +81,21 @@ final class Tamer {
         }
     }
 
+    @SuppressWarnings("unchecked")
     void run() throws ReflectiveOperationException {
         MobGoals goals = Bukkit.getMobGoals();
         expect("A new cow has goals", true, goals.getAllGoals(cow).size() > 5);
-        expect("So does the official one", true, ((Set<?>) Rummage.invoke(selector("goalSelector"), "getAvailableGoals")).size() > 5);
+        Set<Object> official = (Set<Object>) Rummage.invoke(selector("goalSelector"), "getAvailableGoals");
+        expect("So does the official one", true, official.size() > 5);
+        Object only = Rummage.make("net.minecraft.world.entity.ai.goal.WrappedGoal", 1, new Follow());
+        Bukkit.getScheduler().runTaskLaterAsynchronously(plugin, () -> {
+            official.removeAll(List.copyOf(official));
+            official.add(only);
+        }, 5);
+        soon("The cow has one goal left", () -> goals.getAllGoals(cow).size() == 1, () -> tame(goals));
+    }
+
+    private void tame(MobGoals goals) throws ReflectiveOperationException {
         Predicate<Object> all = goal -> true;
         Rummage.invoke(selector("goalSelector"), "removeAllGoals", all);
         expect("Goals that are left", 0, goals.getAllGoals(cow).size());

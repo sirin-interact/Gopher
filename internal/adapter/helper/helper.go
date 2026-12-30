@@ -81,6 +81,7 @@ type World struct {
 	Settings *nbt.Compound        // saved data minecraft:world_gen_settings
 	Level    *nbt.Compound        // level.dat
 	Seeds    func(key.Key) Seeds  // of a dimension, may be nil
+	Shallow  func(key.Key) bool   // whether chunks from before 1.18 stay as high as they were, may be nil
 
 	// Name is empty for the level itself. Any other world has one dimension, which the server calls so, and Kind is its name in Settings.
 	Name, Kind key.Key
@@ -439,11 +440,23 @@ func (h *Helper) Paint(ctx context.Context, d *world.Dimension, o port.Painting)
 }
 
 // Chunk upgrades a chunk of an older version. A chunk that was finished comes back finished. When its version lacks steps of the generator,
-// this needs an open world and takes the chunk from its files.
+// this needs an open world and takes the chunk from its files, unless the world wants to stay without them.
 func (h *Helper) Chunk(ctx context.Context, dim key.Key, from int32, data []byte) ([]byte, error) {
 	_ = h.await(ctx, dim) // most chunks can be upgraded without the world
 	request := binary.BigEndian.AppendUint32(appendText(nil, string(dim)), uint32(from))
+	if h.shallow(dim) {
+		request = append(request, 1)
+	} else {
+		request = append(request, 0)
+	}
 	return h.upgrade(ctx, upgradeChunk, append(request, data...))
+}
+
+func (h *Helper) shallow(dim key.Key) bool {
+	h.mu.Lock()
+	w := h.places[dim]
+	h.mu.Unlock()
+	return w != nil && w.world.Shallow != nil && w.world.Shallow(dim)
 }
 
 // Player upgrades the file of a player.

@@ -17,7 +17,9 @@ import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.tree.CommandNode;
 import com.mojang.brigadier.tree.RootCommandNode;
 import gopher.gen.Events;
+import gopher.gen.Layout;
 import gopher.gen.Out;
+import gopher.link.TestRegion;
 import gopher.live.core.CoreExtras;
 import gopher.live.player.Addresses;
 import gopher.synth.Missing;
@@ -335,6 +337,63 @@ final class PlayerChecks {
         alice.setHealthScaled(false);
         alice.setSleepingIgnored(true);
         holds(alice.isSleepingIgnored(), "need not sleep");
+    }
+
+    public static void readingSeveralPlayersAtOnce() {
+        Player first = player("Alice");
+        Player second = player("Scout");
+        Player third = player("Ranger");
+        Player fourth = player("Warden");
+        try {
+            fourth.setFoodLevel(12);
+            core.keys(fourth.getEntityId(), 16);
+            List<Integer> calls = core.record();
+            first.getHealth();
+            second.getHealth();
+            first.getHealth();
+            same(List.of(236, 236), calls);
+            same(20, third.getFoodLevel());
+            same(12, fourth.getFoodLevel());
+            same(20.0, fourth.getHealth());
+            holds(fourth.getCurrentInput().isJump(), "the right keys");
+            same(List.of(236, 236, 128), calls);
+            fourth.setFoodLevel(4);
+            same(4, fourth.getFoodLevel());
+            third.getHealth();
+            first.getHealth();
+            core.keys(fourth.getEntityId(), 0);
+            holds(!fourth.getCurrentInput().isJump(), "the keys changed");
+
+            first.getHealth();
+            second.getHealth();
+            core.quit(fourth.getEntityId());
+            fourth = player("Warden");
+            same(20, fourth.getFoodLevel());
+        } finally {
+            core.quit(second.getEntityId());
+            core.quit(third.getEntityId());
+            core.quit(fourth.getEntityId());
+        }
+    }
+
+    public static void inputReadsUseOnlyTheCurrentSession() {
+        Player alice = player("Alice");
+        int id = alice.getEntityId();
+        core.keys(id, 2);
+        try {
+            TestRegion.playerInput(Live.region(), id, 1);
+            List<Integer> calls = core.record();
+            var before = alice.getCurrentInput();
+            holds(before.isForward() && !before.isBackward(), "local input");
+            TestRegion.playerInput(Live.region(), id, 0);
+            holds(!alice.getCurrentInput().isForward() && before.isForward(), "released key");
+            same(List.of(), calls);
+            TestRegion.playerInput(Live.region(), id + Layout.PLAYER_SLOTS, 4);
+            holds(alice.getCurrentInput().isBackward(), "the slot belongs to another player");
+        } finally {
+            TestRegion.playerInput(Live.region(), id, -1);
+            core.keys(id, 0);
+        }
     }
 
     public static void playerInputIsAValue() {

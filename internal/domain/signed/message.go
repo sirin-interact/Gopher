@@ -43,6 +43,11 @@ type Message struct {
 	Signature       *Signature
 }
 
+const mostDelay = 5 * 60 * 1000 // milliseconds
+
+// Late reports whether a message comes so long after it was signed that it proves little, for example because a clock is wrong.
+func (m *Message) Late(now int64) bool { return now-m.Time > mostDelay }
+
 func (m *Message) digest() (sum [sha256.Size]byte) {
 	const version = 1
 	seconds := m.Time / 1000

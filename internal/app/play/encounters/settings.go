@@ -10,11 +10,12 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
-// Settings is what the owner of a server decides about the bosses of one level. The empty one is the game.
+// Settings is what the owner of a server decides about the bosses of one level. The empty one is the usual one.
 type Settings struct {
 	// Blocks within which players hear that a dragon dies or that a wither is ready, when not everybody does. 0 stands for the usual ones.
 	DragonHeard, WitherHeard float64
 	PodiumOnly               bool // a crystal that players put up elsewhere calls no dragon back, whatever stands on the podium
+	LooseGuard               bool // crystals that somebody moves off their spikes while a dragon is on its way back stay safe for good, as in the game
 	NoStrays                 bool // a dragon goes that is there without a podium when the fight of a land begins
 }
 

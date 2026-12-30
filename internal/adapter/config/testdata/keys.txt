@@ -338,6 +338,7 @@ honoured world feature-seeds.features.minecraft:ore_iron -8585005412882693964
 honoured world feature-seeds.generate-random-seeds-for-all true
 silent world maps.item-frame-map-cursor-update-interval 417
 honoured world environment.treasure-maps.find-already-discovered.loot-tables true
+honoured world environment.treasure-maps.find-already-discovered.villager-trade true
 honoured world chunks.delay-chunk-unloads-by 5s
 silent world tick-rates.behavior.villager.validatenearbypoi 60
 silent world tick-rates.sensor.villager.secondarypoisensor 80
@@ -502,6 +503,10 @@ honoured world misc.allow-remote-ender-dragon-respawning true
 honoured world entities.behavior.should-remove-dragon true
 honoured world environment.locate-structures-outside-world-border true
 honoured world environment.generate-flat-bedrock true
+honoured world environment.fix-missing-tree-snow true
+honoured global misc.below-zero-generation-in-existing-chunks false
+honoured spigot world-settings.default.below-zero-generation-in-existing-chunks false
+honoured world unsupported-settings.fix-invulnerable-end-crystal-exploit false
 honoured world scoreboards.use-vanilla-world-scoreboard-name-coloring true
 honoured world entities.tracking-range-y.enabled true
 honoured world entities.tracking-range-y.animal 3

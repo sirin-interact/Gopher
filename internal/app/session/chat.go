@@ -51,8 +51,19 @@ type lastRead struct {
 
 // word is the chat message in a command.
 type word struct {
-	proof   *signed.Message // nil when nobody can be sure
-	refused bool
+	proof    *signed.Message // nil when nobody can be sure
+	signable bool
+	refused  bool
+}
+
+// speaks reports whether clients sign the message in a command. They do not when it is within another one, such as execute.
+func speaks(line string) bool {
+	name, _, _ := strings.Cut(line, " ")
+	switch strings.TrimPrefix(name, "minecraft:") {
+	case "say", "me", "msg", "tell", "w", "teammsg", "tm":
+		return true
+	}
+	return false
 }
 
 func (s *Service) checksChat() bool { return s.Settings().Online && s.opt.Notary != nil }
@@ -144,10 +155,15 @@ func (p *Player) prove(m *signed.Message, command string, then func(*signed.Mess
 	accept := func(err error) {
 		switch {
 		case err == nil:
+			if m.Late(time.Now().UnixMilli()) {
+				p.s.log.Warnf("%s has signed a message more than 5 minutes ago. Is the clock of the player or of the server wrong?", p.profile.Name)
+			}
 			p.s.said.add(m)
 			then(m)
 		case p.mustSign(err):
-			p.Send(coloured("red", refusals[err]))
+			why := coloured("red", refusals[err])
+			p.s.log.Warnf("%s cannot chat: %s", p.profile.Name, p.s.opt.Plain(why))
+			p.Send(why)
 		default:
 			then(nil)
 		}
@@ -171,6 +187,9 @@ func (p *Player) prove(m *signed.Message, command string, then func(*signed.Mess
 
 // mustSign reports whether a player may not go on without a signature, for this reason.
 func (p *Player) mustSign(why error) bool {
+	if why != signed.ErrMissing && p.s.Settings().Direct {
+		return !p.proof.lost
+	}
 	fetching := why == signed.ErrMissing && p.proof.session == nil && p.s.now-p.proof.since < keyTime
 	return p.proof.asked && !p.proof.excused && !fetching
 }
@@ -224,7 +243,7 @@ func (p *Player) say(m *out.PlayerChat, said *Said) {
 	m.Type = p.s.opt.Data.ID("minecraft:chat_type", "minecraft:chat")
 	if said.Line != nil {
 		if !said.Unlogged {
-			p.s.log.Infof("%s", p.s.opt.Plain(*said.Line))
+			p.s.log.Infof("%s%s", Mark(m.Proof), p.s.opt.Plain(*said.Line))
 		}
 		if m.Proof == nil {
 			p.s.toEach(said.To, &out.SystemChat{Text: *said.Line})
@@ -233,13 +252,21 @@ func (p *Player) say(m *out.PlayerChat, said *Said) {
 		m.Shown, m.Type = said.Line, registry.None
 	} else {
 		if !said.Unlogged {
-			p.s.log.Infof("<%s> %s", p.profile.Name, p.s.opt.Plain(said.Content))
+			p.s.log.Infof("%s<%s> %s", Mark(m.Proof), p.s.opt.Plain(m.Name), p.s.opt.Plain(said.Content))
 		}
 		if shown, plain := said.Content.Value.(string); !plain || shown != m.Content || m.Proof != nil && shown != m.Proof.Content {
 			m.Shown = &said.Content
 		}
 	}
 	p.s.Chat(m, said.To)
+}
+
+// Mark is what stands in the log before a line of chat, depending on the proof of who has said it.
+func Mark(proof *signed.Message) string {
+	if proof == nil || proof.Late(time.Now().UnixMilli()) {
+		return "[Not Secure] "
+	}
+	return ""
 }
 
 func (p *Player) reading() publish.Reading {
@@ -347,10 +374,11 @@ func (p *Player) Signed(content string) *signed.Message {
 func (p *Player) Vouched(content string) (*signed.Message, bool) {
 	proof, w := p.Signed(content), p.proof.word
 	switch {
-	case proof != nil, w == nil, !p.mustSign(signed.ErrMissing):
+	case proof != nil, w == nil, !w.signable, !p.mustSign(signed.ErrMissing):
 		return proof, true
 	case !w.refused:
 		w.refused = true
+		p.s.log.Warnf("%s has sent a command without the signature that it needs", p.profile.Name)
 		p.Send(coloured("red", "chat.disabled.invalid_command_signature"))
 	}
 	return nil, false

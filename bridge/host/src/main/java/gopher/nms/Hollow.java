@@ -81,6 +81,7 @@ final class Hollow {
         tasks = (Queue<Runnable>) Official.get(server, "processQueue");
         set(server, "storageSource", allocate(type("world.level.storage.LevelStorageSource$LevelStorageAccess")));
         set(server, "tickRateManager", create(type("server.ServerTickRateManager"), server));
+        set(server, "tickTimes1m", new TickData(ticks::sortedMinute));
         for (int seconds : new int[] {5, 10, 60}) {
             set(server, "tickTimes" + seconds + "s", new TickData(() -> ticks.last(seconds * TickHistory.SECOND)));
         }

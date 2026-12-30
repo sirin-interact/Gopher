@@ -155,6 +155,22 @@ func TestFlatBedrock(t *testing.T) {
 	}
 }
 
+func TestSnowOfNewLand(t *testing.T) {
+	r := start(t, newDisk(testData()), func(o *Options) { o.Terrain = &guide{} })
+	r.do(func() {
+		l := r.lands[1]
+		for _, wanted := range []bool{false, true} {
+			l.settings.TreeSnow = wanted
+			for kind, may := range map[string]bool{"minecraft:noise": true, "minecraft:flat": false} {
+				l.generator = nbt.NewCompound().Put("type", kind)
+				if snows := r.levels.finish(l.dim).snow != nil; snows != (wanted && may) {
+					t.Errorf("wanted %v in a world of the type %s: %v", wanted, kind, snows)
+				}
+			}
+		}
+	})
+}
+
 func TestTeamsInChat(t *testing.T) {
 	r := startWithHost(t, newDisk(testData()), &host{}, func(o *Options) {
 		o.World = func(key.Key, string) World {

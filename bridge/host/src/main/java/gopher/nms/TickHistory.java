@@ -27,6 +27,13 @@ final class TickHistory {
         }
     }
 
+    /** The minute report lists durations in ascending order. */
+    long[] sortedMinute() {
+        long[] times = last(LENGTH);
+        Arrays.sort(times);
+        return times;
+    }
+
     synchronized long[] last(int ticks) {
         long[] now = newest.get();
         if (ticks <= now.length || older.length == 0) {
