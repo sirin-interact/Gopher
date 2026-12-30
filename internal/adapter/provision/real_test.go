@@ -18,6 +18,7 @@ func TestRealVersions(t *testing.T) {
 	}
 	for _, rel := range releases {
 		t.Run(rel.version, func(t *testing.T) {
+			t.Parallel()
 			files := map[string][]byte{"server": readTestFile(t, filepath.Join(dir, rel.version, "server.jar"))}
 			if rel.mappings != nil {
 				files["server_mappings"] = readTestFile(t, filepath.Join(dir, rel.version, "server_mappings.txt"))

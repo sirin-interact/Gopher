@@ -27,6 +27,7 @@ func eachVersion(t *testing.T, f func(t *testing.T, d *registry.Data)) {
 	}
 	for _, v := range versions {
 		t.Run(v, func(t *testing.T) {
+			t.Parallel()
 			d := readPack(t, filepath.Join(dir, v))
 			d.Entities = testData().Entities
 			f(t, d)
