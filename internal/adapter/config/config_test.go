@@ -136,7 +136,7 @@ func TestEveryKeyIsTreatedByItsClass(t *testing.T) {
 			t.Errorf("%s %s=%s: is listed as %s, but changed the result: %v", file, key, value, class, changed)
 		}
 	}
-	if count["honoured"] != 426 || count["silent"] != 65 {
+	if count["honoured"] != 440 || count["silent"] != 64 {
 		t.Errorf("unexpected number of keys: %v", count)
 	}
 	for _, table := range []struct {
@@ -146,7 +146,7 @@ func TestEveryKeyIsTreatedByItsClass(t *testing.T) {
 	}{
 		{"server.properties", "", unsupported.properties, 3},
 		{"global", "", unsupported.global, 1},
-		{"world", "", unsupported.world, 24},
+		{"world", "", unsupported.world, 11},
 		{"spigot", "world-settings.default.", unsupported.spigotWorld, 1},
 	} {
 		n := 0
@@ -612,10 +612,10 @@ func TestReplyToUnknownCommands(t *testing.T) {
 func TestManyChangesAreNamedOnce(t *testing.T) {
 	_, log := files{
 		"server.properties": "white-list=false\n",
-		worldPath:           "entities: {spawning: {wandering-trader: {spawn-chance-max: 1, spawn-chance-min: 1, spawn-day-length: 1}}}\n",
+		worldPath:           "entities: {mob-effects: {immune-to-wither-effect: {wither: false, wither-skeleton: false}, spiders-immune-to-poison-effect: false}}\n",
 		"spigot.yml":        "world-settings:\n  default:\n    below-zero-generation-in-existing-chunks: false\n  world_nether:\n    below-zero-generation-in-existing-chunks: false\n",
 	}.load(t)
-	want := "These changed settings have no effect in Gopher: entities.spawning.wandering-trader.* in config/paper-world-defaults.yml; " +
+	want := "These changed settings have no effect in Gopher: entities.mob-effects.* in config/paper-world-defaults.yml; " +
 		"world-settings.default.below-zero-generation-in-existing-chunks, world-settings.world_nether.below-zero-generation-in-existing-chunks in spigot.yml"
 	if len(log.warn) != 1 || log.warn[0] != want {
 		t.Errorf("got %q", log.warn)

@@ -671,11 +671,12 @@ func TestVisitorsKnowTheirWorlds(t *testing.T) {
 	copied.Dim.Type = b.level.Dim.Type
 	b.visits = slices.Delete(b.visits, 2, 3)
 	for _, one := range []bool{true, false} {
-		b.rooms[3].set.OneOverworld = one
+		b.env.Visited = func(l *tick.Level) bool { return !one || l != copied }
 		b.tickVisitors(nil)
 		equal(t, "visitors of a second world of this kind", len(b.visits) > 3, !one)
 		equal(t, "a trader to save there", b.SaveTrader(copied) != nil, !one)
 	}
+	b.env.Visited = nil
 	b.RemoveLevel(copied)
 	usual := b.level.Dim.Type
 	b.level.Dim.Type = nether.Dim.Type

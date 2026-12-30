@@ -2,17 +2,6 @@
 entities:
   behavior:
     cooldown-failed-beehive-releases: true
-    phantoms-spawn-attempt-max-seconds: 119
-    phantoms-spawn-attempt-min-seconds: 60
-    pillager-patrols: !together
-      spawn-chance: 0.2
-      spawn-delay:
-        per-player: false
-        ticks: 12000
-      start:
-        day: 5
-        per-player: false
-    player-insomnia-start-ticks: 72000
     zombie-villager-infection-chance: default
   mob-effects: !together
     immune-to-wither-effect:
@@ -21,12 +10,6 @@ entities:
     spiders-immune-to-poison-effect: true
   spawning:
     iron-golems-can-spawn-in-air: false
-    wandering-trader: !together
-      spawn-chance-failure-increment: 25
-      spawn-chance-max: 75
-      spawn-chance-min: 25
-      spawn-day-length: 24000
-      spawn-minute-length: 1200
     wateranimal-spawn-height:
       maximum: default
       minimum: default

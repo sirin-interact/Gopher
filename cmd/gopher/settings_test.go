@@ -283,11 +283,7 @@ func TestUsualSettingsAreThoseOfTheGame(t *testing.T) {
 		t.Errorf("got %+v", beings)
 	}
 	beings.Dozes, beings.Tireless, beings.Fearful = usual.Dozes, false, false
-	beings.Breakers, beings.CreativeRest = nil, false // Paper names the difficulties of the game, and spares players in creative mode
-	if !beings.OneOverworld {
-		t.Error("visitors come to all worlds")
-	}
-	beings.OneOverworld = false
+	beings.Breakers, beings.CreativeRest, beings.Phantoms.Fair = nil, false, false // Paper names the difficulties of the game, and spares players in creative mode and those who have slept
 	beings.MergeOrbs, beings.Groups = 0, nil
 	if !reflect.DeepEqual(beings, usual) {
 		t.Errorf("beings: got %+v, want %+v", beings, usual)
@@ -340,7 +336,7 @@ func TestSettingsOfWorlds(t *testing.T) {
 		t.Errorf("got %+v", b)
 	}
 	if want := map[key.Key]uint8{"minecraft:zombie": 0, "minecraft:husk": 1<<1 | 1<<3, "minecraft:zombie_villager": 1 << 3, "minecraft:zombified_piglin": 1 << 3, "minecraft:vindicator": 1<<2 | 1<<3}; !maps.Equal(b.Breakers, want) ||
-		!b.EggsLast || !b.BonesTake || b.ZombiesTake || !b.PiglinsShare || !b.NoPatrols || !b.CreativeRest || b.OneOverworld {
+		!b.EggsLast || !b.BonesTake || b.ZombiesTake || !b.PiglinsShare || !b.NoPatrols || !b.CreativeRest {
 		t.Errorf("got %+v", b)
 	}
 	if got := frozen(c); !slices.Equal(got, []string{"NoteBlock"}) || !w.TreasureMaps || *blocksOf(&w, c).TNTCeiling != 90 {
@@ -368,5 +364,25 @@ func TestSettingsOfWorlds(t *testing.T) {
 	}}
 	if unknown := raiseLimits(d, c.Highest); len(unknown) != 0 || d.Attributes[0].Max != 5000 {
 		t.Errorf("got %+v, unknown %v", d.Attributes, unknown)
+	}
+}
+
+func TestTimesOfVisitors(t *testing.T) {
+	c := load(t, map[string]string{"config/paper-world-defaults.yml": "entities:\n  behavior:\n    phantoms-spawn-attempt-min-seconds: 1\n    phantoms-spawn-attempt-max-seconds: 2\n    player-insomnia-start-ticks: 3\n" +
+		"    pillager-patrols: {spawn-chance: 0.4, spawn-delay: {per-player: true, ticks: 5}, start: {day: 6, per-player: true}}\n" +
+		"  spawning:\n    wandering-trader: {spawn-chance-failure-increment: 7, spawn-chance-max: 8, spawn-chance-min: 1, spawn-day-length: 9, spawn-minute-length: 10}\n"})
+	w, err := c.World("world")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := beingsOf(&w, c, overworld)
+	if want := (entities.PhantomTimes{Least: 1, Most: 2, Awake: 3, Fair: true}); b.Phantoms != want {
+		t.Errorf("got %+v", b.Phantoms)
+	}
+	if want := (entities.PatrolTimes{Every: 5, Odds: 0.4, Day: 6, Apart: true, Lived: true}); b.Patrols != want {
+		t.Errorf("got %+v", b.Patrols)
+	}
+	if want := (entities.TraderTimes{Minute: 10, Every: 9, First: 1, More: 7, Most: 8}); b.Traders != want {
+		t.Errorf("got %+v", b.Traders)
 	}
 }

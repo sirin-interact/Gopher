@@ -89,9 +89,9 @@ type Global struct {
 	CatchUp            Int       // ticks that follow each other without a pause after a slow one
 	Leniency           float64   // blocks that a client may touch beyond its reach
 	EmptyTeams         bool      // are saved
+	VisitorsAnywhere   bool      // phantoms, patrols and the like come to all dimensions of the type of the overworld
 	LuckyLoot          bool      // luck counts for all loot, not only for what has a quality
 	KindTraders        bool      // prices never fall because nobody buys something
-	WideArrivals       bool      // phantoms, traders and patrols come to all worlds of the kind of the overworld
 
 	MinimumAPI       string // empty for any
 	PermissionsFile  string
@@ -204,14 +204,16 @@ func (s *settings) global(version string) Global {
 			Message:  s.message("packet-limiter.kick-message", "<red><lang:disconnect.exceeded_packet_rate>", ""),
 			Own:      s.packetRules("packet-limiter.overrides"),
 		},
-		TabLimit:     SpamLimit{s.number("spam-limiter.tab-spam-increment", 1, 0, math.MaxInt16), s.number("spam-limiter.tab-spam-limit", 500, 0, math.MaxInt32)},
-		RecipeLimit:  SpamLimit{s.number("spam-limiter.recipe-spam-increment", 1, 0, math.MaxInt16), s.number("spam-limiter.recipe-spam-limit", 20, 0, math.MaxInt32)},
-		CatchUp:      s.optional("misc.catchup-ticks", byGame, 0),
-		Leniency:     s.decimalOr("misc.client-interaction-leniency-distance", byGame, 3),
-		EmptyTeams:   s.flag("scoreboards.save-empty-scoreboard-teams", true),
-		LuckyLoot:    s.flag("misc.use-alternative-luck-formula", false),
-		KindTraders:  s.flag("misc.prevent-negative-villager-demand", false),
-		WideArrivals: s.flag("misc.use-dimension-type-for-custom-spawners", false),
+		TabLimit:    SpamLimit{s.number("spam-limiter.tab-spam-increment", 1, 0, math.MaxInt16), s.number("spam-limiter.tab-spam-limit", 500, 0, math.MaxInt32)},
+		RecipeLimit: SpamLimit{s.number("spam-limiter.recipe-spam-increment", 1, 0, math.MaxInt16), s.number("spam-limiter.recipe-spam-limit", 20, 0, math.MaxInt32)},
+		CatchUp:     s.optional("misc.catchup-ticks", byGame, 0),
+		Leniency:    s.decimalOr("misc.client-interaction-leniency-distance", byGame, 3),
+		EmptyTeams:  s.flag("scoreboards.save-empty-scoreboard-teams", true),
+		LuckyLoot:   s.flag("misc.use-alternative-luck-formula", false),
+
+		VisitorsAnywhere: s.flag("misc.use-dimension-type-for-custom-spawners", false),
+
+		KindTraders: s.flag("misc.prevent-negative-villager-demand", false),
 
 		MinimumAPI:       s.text("misc.minimum-api", "none"),
 		PermissionsFile:  s.text("misc.permissions-file", "permissions.yml"),

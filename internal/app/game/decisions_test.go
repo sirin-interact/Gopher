@@ -155,29 +155,6 @@ func TestFlatBedrock(t *testing.T) {
 	}
 }
 
-func TestVisitorsOfWorldsOfPlugins(t *testing.T) {
-	d := newDisk(testData())
-	a := &atlas{Levels: &d.levels, d: d, worlds: map[key.Key]*port.StoredWorld{}, open: map[key.Key]bool{}}
-	r := start(t, d, func(o *Options) {
-		o.Levels = a
-		o.World = func(key.Key, string) World {
-			w := usualWorld()
-			w.Beings.OneOverworld = true
-			return w
-		}
-	})
-	l := r.create(arena(stoneFloor))
-	r.do(func() {
-		if one := r.beingsIn(r.main().level).OneOverworld; !one {
-			t.Error("a dimension of the level has visitors although only the overworld should")
-		}
-		if r.beingsIn(l).OneOverworld {
-			t.Error("a world of a plugin has no visitors")
-		}
-	})
-	r.stop(server.ExitOK)
-}
-
 func TestTeamsInChat(t *testing.T) {
 	r := startWithHost(t, newDisk(testData()), &host{}, func(o *Options) {
 		o.World = func(key.Key, string) World {
