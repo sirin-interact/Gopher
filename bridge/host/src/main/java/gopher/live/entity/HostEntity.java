@@ -229,6 +229,7 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
         return switch (what) {
             case FLAGS -> last.flags();
             case VEHICLE, KILLER, TARGET, LEASHHOLDER, SPECTATED -> Entities.NOBODY;
+            case WIDTH, HEIGHT, EYEHEIGHT -> Live.entities().size(last.type(), what);
             default -> 0;
         };
     }

@@ -2909,3 +2909,16 @@ func TestLedHappyGhastsSettle(t *testing.T) {
 		}
 	})
 }
+
+// TestShutInBees has a bee whose hive has a block in front of it. It tries to get out in every tick, so that must not cost anything.
+func TestShutInBees(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{})
+	e, _ := b.put("bee", 0.5, 65, 0.5)
+	bee := b.Save(e)
+	b.Vanish(e)
+	left := false
+	if n := testing.AllocsPerRun(20, func() { left = left || b.LeaveHive(b.level, geom.BlockPos{Y: 63}, bee, nil) }); left || n > 0 {
+		t.Errorf("a bee gets into a block: %v, %v allocations", left, n)
+	}
+	equal(t, "leaves", b.LeaveHive(b.level, geom.BlockPos{Y: 64}, bee, nil), true)
+}

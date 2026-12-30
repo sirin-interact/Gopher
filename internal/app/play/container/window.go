@@ -111,7 +111,7 @@ type Offer struct {
 // Window is one menu of one player. Only the tick goroutine may use it.
 type Window struct {
 	inventory.Menu
-	Kind    key.Key // entry of the menu registry, "" for the window every player has
+	Kind    key.Key // entry of the menu registry, "" for the window every player has. That of a mount has no entry
 	Station Station
 
 	id, state    int32
@@ -138,6 +138,7 @@ type Window struct {
 	trading *trading
 	cooks   *Furnace
 	lectern *Lectern
+	mount   *out.MountScreen // opens it in place of a menu
 
 	seen struct { // by the client
 		slots   []item.Stack

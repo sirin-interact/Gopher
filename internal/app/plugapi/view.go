@@ -237,6 +237,11 @@ func (a *API) topOf(p *entities.Player, w *container.Window) int32 {
 	if n == 0 {
 		return noShelf
 	}
+	if id := w.MountID(); id != 0 {
+		if e := a.find(entity.ID(id)); e != nil {
+			return a.CargoOf(e)
+		}
+	}
 	if x := a.shelves.byContent[content{w, n}]; x != nil {
 		return x.id
 	}
@@ -272,7 +277,7 @@ func kindOf(w *container.Window) string {
 	if w.Kind == "" {
 		return kindCrafting
 	}
-	if about, ok := menus[w.Kind]; ok {
+	if about, ok := menus[w.Kind]; ok && w.Kind != "minecraft:jukebox" { // that one shows the chest on a jukebox
 		return about.kind
 	}
 	return kindChest

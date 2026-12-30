@@ -65,7 +65,7 @@ func Ranges(n datafile.Node, known ...string) []func(float64) bool {
 		if at := slices.Index(known, name); at >= 0 {
 			list[at] = Within(values[i])
 		} else {
-			values[i].Failf("unknown condition")
+			values[i].Ignore()
 		}
 	}
 	return list

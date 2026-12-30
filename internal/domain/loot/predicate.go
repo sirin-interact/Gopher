@@ -64,7 +64,7 @@ func (p *parser) itemTest(n datafile.Node) itemTest {
 				tests = append(tests, func(s item.Stack) bool { return test(s, func(t registry.ID) (any, bool) { return c.Get(s, t) }) })
 			}
 		default:
-			v.Failf("unknown item condition")
+			v.Ignore()
 		}
 	}
 	return all(tests)
@@ -104,12 +104,16 @@ func (p *parser) enchantmentTest(stored bool, n datafile.Node) func(item.Stack) 
 func (p *parser) entityTest(n datafile.Node) entityTest {
 	var tests []func(Entity) bool
 	names, values := n.Fields()
+	for i, name := range names { // first, because it spares most of the others, which cost much more
+		if name = bare(name); name == "type" || name == "entity_type" {
+			ids := values[i].Set(p.items, "minecraft:entity_type")
+			tests = append(tests, func(e Entity) bool { return has(ids, e.Type()) })
+		}
+	}
 	for i, name := range names {
 		v := values[i]
 		switch name = bare(name); name {
 		case "type", "entity_type":
-			ids := v.Set(p.items, "minecraft:entity_type")
-			tests = append(tests, func(e Entity) bool { return has(ids, e.Type()) })
 		case "flags":
 			flags, wanted := v.Fields()
 			for k, flag := range flags {
@@ -212,13 +216,25 @@ func (p *parser) entityTest(n datafile.Node) entityTest {
 			tests = append(tests, p.details(bare(v.Field("type").Name()), v)...)
 		default:
 			kind, specific := strings.CutPrefix(name, "type_specific/")
-			if !specific {
+			switch {
+			case specific:
+				tests = append(tests, p.details(kind, v)...)
+			case p.items.Data.Version.Protocol >= namedConditions:
 				v.Failf("unknown entity condition")
+			default:
+				v.Ignore()
 			}
-			tests = append(tests, p.details(kind, v)...)
 		}
 	}
 	return all(tests)
+}
+
+// namedConditions is the first protocol in which every key of a predicate about an entity has to be the name of a condition.
+const namedConditions = 776
+
+// known are the details of the kinds of entities that have any.
+var known = map[string][]string{
+	"lightning": {"blocks_set_on_fire", "entity_struck"}, "fishing_hook": {"in_open_water"}, "raider": {"has_raid", "is_captain"}, "sheep": {"sheared"}, "cube_mob": {"size"},
 }
 
 func (p *parser) details(kind string, n datafile.Node) []func(Entity) bool {
@@ -231,8 +247,20 @@ func (p *parser) details(kind string, n datafile.Node) []func(Entity) bool {
 	var tests []func(Entity) bool
 	names, values := n.Fields()
 	for i, name := range names {
-		if v := values[i]; name == "type" {
+		v := values[i]
+		if name == "type" {
 			continue
+		}
+		if list, ok := known[kind]; ok && !slices.Contains(list, name) {
+			v.Ignore()
+			continue
+		}
+		if name == "entity_struck" {
+			test := p.entityTest(v)
+			tests = append(tests, func(e Entity) bool {
+				struck, _ := e.Detail(kind, name).([]Entity)
+				return slices.ContainsFunc(struck, test)
+			})
 		} else if v.IsNumber() || v.IsObject() {
 			want := readBounds(v)
 			tests = append(tests, func(e Entity) bool {
@@ -383,7 +411,7 @@ func (p *parser) placeTest(n datafile.Node) placeTest {
 			ids := v.Set(p.items, "minecraft:worldgen/structure")
 			tests = append(tests, func(w World, at geom.Vec3) bool { s, ok := w.(Site); return ok && s.Within(blockAt(at), ids) })
 		default:
-			v.Failf("unknown place condition")
+			v.Ignore()
 		}
 	}
 	return func(w World, at geom.Vec3) bool {

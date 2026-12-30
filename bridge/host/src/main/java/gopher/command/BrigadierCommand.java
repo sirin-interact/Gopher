@@ -68,10 +68,9 @@ public final class BrigadierCommand extends Command implements PluginIdentifiabl
         try {
             dispatcher.execute(Internals.whileParsing(sender, () -> dispatcher.parse(input, CommandSource.of(sender))));
         } catch (CommandSyntaxException e) {
-            sender.sendMessage(TextMessage.toComponent(e.getRawMessage()).colorIfAbsent(NamedTextColor.RED));
-            if (e.getInput() != null && e.getCursor() >= 0) {
-                sender.sendMessage(position(e.getInput(), e.getCursor()));
-            }
+            Component problem = TextMessage.toComponent(e.getRawMessage()).colorIfAbsent(NamedTextColor.RED);
+            sender.sendMessage(e.getInput() == null || e.getCursor() < 0 ? problem
+                    : Component.textOfChildren(problem, Component.newline(), position(e.getInput(), e.getCursor())));
         } catch (RuntimeException | Error e) {
             throw new CommandException("Unhandled exception executing command '" + getName() + "'", e);
         }

@@ -214,6 +214,9 @@ func (s *levels) takeWorld(t *snapshot, l *land, clocks []key.Key) {
 	if l.values != nil {
 		t.add(l.dim, valuesData, l.values.Clone())
 	}
+	for _, f := range s.game.encounters.Files(l.level) {
+		t.add(l.dim, f.Name, f.Body)
+	}
 }
 
 // changed leaves out what the files hold already. Dimensions may share a file, so all of them are written when one has changed.

@@ -31,6 +31,7 @@ type Others interface {
 type Beings struct {
 	Ents *entities.Entities
 	Others
+	blocks.Wildlife
 
 	data  *registry.Data
 	flags entity.Slot
@@ -52,7 +53,7 @@ const (
 
 func NewBeings(d *registry.Data, ents *entities.Entities, others Others, seed uint64) *Beings {
 	b := &Beings{
-		Ents: ents, Others: others, data: d, flags: ents.Types.Slot("Entity", "DATA_SHARED_FLAGS_ID"), stack: ents.Types.Slot("ItemEntity", "DATA_ITEM"),
+		Ents: ents, Others: others, Wildlife: ents, data: d, flags: ents.Types.Slot("Entity", "DATA_SHARED_FLAGS_ID"), stack: ents.Types.Slot("ItemEntity", "DATA_ITEM"),
 		firm: d.ID("minecraft:attribute", "minecraft:explosion_knockback_resistance"), solid: make([]bool, len(d.Entities)), light: make([]bool, len(d.Entities)),
 		rand: rand.New(rand.NewPCG(seed, 1)), hush: make([]bool, len(d.Entities)), soft: make([]bool, len(d.Items)),
 	}

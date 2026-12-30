@@ -31,7 +31,7 @@ type sounds struct {
 	PistonContract, FireExtinguish, CandleExtinguish, BottleFill, BottleEmpty, BucketFill, BucketEmpty                                                                                           registry.ID
 	BucketFillLava, BucketEmptyLava, BucketFillSnow, BucketEmptySnow, BucketEmptyFish, BucketEmptyAxolotl, BucketEmptyTadpole, BucketEmptyCube, FlintUse, ChargeUse, AnchorCharge, AnchorDeplete registry.ID
 	SpongeAbsorb, SpongeDry, TntPrimed, Explode, ComposterEmpty, ComposterReady, BellUse                                                                                                         registry.ID
-	DripleafDown, DripleafUp, BerriesPick, CaveVinesPick, HiveShear, ChestOpen, ChestClose                                                                                                       registry.ID
+	DripleafDown, DripleafUp, BerriesPick, CaveVinesPick, HiveShear, HiveHums, ChestOpen, ChestClose                                                                                             registry.ID
 	BarrelOpen, BarrelClose, ShulkerOpen, ShulkerClose, BulbOn, BulbOff, PumpkinCarve                                                                                                            registry.ID
 	CakeCandle, TurtleCrack, TurtleBreak, EggHatch, IceCrack, GeyserErupts, WindBurst, AmethystHit, AmethystChime                                                                                registry.ID
 	BookIn, BookInMagic, BookOut, BookOutMagic, PotFill, PotFull, ShelfPlace, ShelfTake, ShelfSwap, ShelfSwapAll, ShelfOn, ShelfOff, BeaconOn, BeaconOff, BeaconHums, BeaconChosen, ConduitHits  registry.ID
@@ -55,7 +55,7 @@ var soundNames = map[string]string{
 	"TntPrimed": "entity.tnt.primed", "Explode": "entity.generic.explode", "ComposterEmpty": "block.composter.empty", "ComposterReady": "block.composter.ready", "BellUse": "block.bell.use",
 	"DripleafDown": "block.big_dripleaf.tilt_down",
 	"DripleafUp":   "block.big_dripleaf.tilt_up", "BerriesPick": "block.sweet_berry_bush.pick_berries", "CaveVinesPick": "block.cave_vines.pick_berries",
-	"HiveShear": "block.beehive.shear", "ChestOpen": "block.chest.open", "ChestClose": "block.chest.close",
+	"HiveShear": "block.beehive.shear", "HiveHums": "block.beehive.work", "ChestOpen": "block.chest.open", "ChestClose": "block.chest.close",
 	"BarrelOpen": "block.barrel.open", "BarrelClose": "block.barrel.close", "ShulkerOpen": "block.shulker_box.open", "ShulkerClose": "block.shulker_box.close",
 	"BulbOn": "block.copper_bulb.turn_on", "BulbOff": "block.copper_bulb.turn_off", "PumpkinCarve": "block.pumpkin.carve",
 	"IceCrack": "block.brittle_ice.crack", "GeyserErupts": "block.potent_sulfur.geyser_eruption",

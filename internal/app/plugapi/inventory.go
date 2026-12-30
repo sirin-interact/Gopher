@@ -440,7 +440,7 @@ func (o ops) InvViewers(id int32) ([]int32, error) {
 	var list []int32
 	for _, s := range o.api.game.Sessions.Players() {
 		w := o.api.game.Screen(bodyOf(s)).Window()
-		if w == x.window || len(x.parts) > 0 && w.Shows(x.parts[0]) {
+		if w == x.window || len(x.parts) > 0 && w.Shows(x.parts[0]) || x.mount != nil && w.MountID() == idOf(x.mount.beast) {
 			list = append(list, idOf(s.Body()))
 		}
 	}

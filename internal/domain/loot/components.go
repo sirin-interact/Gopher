@@ -530,7 +530,7 @@ func (p *parser) playerTests(n datafile.Node) (tests []func(Entity) bool) {
 				tests = append(tests, p.about(func(e *entity.Entity) bool { return value.has(float64(p.server().Statistic(e, kind, stat))) }))
 			}
 		default:
-			v.Failf("unknown player condition")
+			v.Ignore()
 		}
 	}
 	return tests

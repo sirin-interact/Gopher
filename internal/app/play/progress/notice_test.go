@@ -12,7 +12,6 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/entity/entitytest"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
-	"github.com/sirin-interact/gopher/internal/domain/inventory"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/loot"
@@ -341,44 +340,34 @@ func TestUsed(t *testing.T) {
 	p := s.enter("Alice")
 	at, stick := geom.BlockPos{X: 2, Y: 64}, s.stack("stick", 1)
 	s.blocks.Put(2, 64, 0, "snow[layers=4]")
-	s.Used(p.Player, at, s.state("snow[layers=3]"), stick, blocks.ByItem)
+	s.Used(p.Player, at, s.state("snow[layers=3]"), stick, stick, blocks.ByItem)
 	s.expect(p, "from three layers to four", "any", "by_item", "place3", "place4", "same", "state3", "state4")
-	s.Used(p.Player, at, s.state("snow[layers=2]"), stick, blocks.ByItem)
+	s.Used(p.Player, at, s.state("snow[layers=2]"), stick, stick, blocks.ByItem)
 	s.expect(p, "from two layers to four", "any", "by_item", "place4", "same", "state4")
-	s.Used(p.Player, at, s.state("snow[layers=3]"), s.stack("coal", 1), blocks.ByItem)
+	s.Used(p.Player, at, s.state("snow[layers=3]"), s.stack("coal", 1), s.stack("coal", 1), blocks.ByItem)
 	s.expect(p, "with something else", "any", "by_item", "same")
-	s.Used(p.Player, at, s.state("snow[layers=3]"), item.Stack{}, blocks.ByBlock)
+	s.Used(p.Player, at, s.state("snow[layers=3]"), item.Stack{}, item.Stack{}, blocks.ByBlock)
 	s.expect(p, "with an empty hand", "any", "bare", "by_block")
-	s.Used(p.Player, at, s.state("snow[layers=3]"), stick, blocks.ByBlock)
+	s.Used(p.Player, at, s.state("snow[layers=3]"), stick, stick, blocks.ByBlock)
 	s.expect(p, "a block that needs no stick", "any", "by_block", "place3", "place4")
-	for _, hand := range []int{p.Player.Held, inventory.Offhand} {
-		p.inv.Set(hand, stick)
-		s.turns(1, p)
-		s.noticed(p)
-		p.inv.Set(hand, item.Stack{})
-		s.Used(p.Player, at, s.state("snow[layers=3]"), stick, blocks.ByItem)
-		s.expect(p, "the last stick", "any", "bare", "by_item", "same", "state3", "state4")
-		s.turns(1, p)
-	}
-	p.inv.Set(inventory.Offhand, stick) // nobody has looked since
-	s.Used(p.Player, at, s.state("snow[layers=3]"), item.Stack{}, blocks.ByBlock)
-	s.expect(p, "with an empty hand and something new in the other one", "any", "bare", "by_block")
+	s.Used(p.Player, at, s.state("snow[layers=3]"), stick, item.Stack{}, blocks.ByItem)
+	s.expect(p, "the last stick", "any", "bare", "by_item", "same", "state3", "state4")
 	for _, nothing := range []blocks.Reaction{blocks.Passed, blocks.Denied} {
-		s.Used(p.Player, at, s.state("snow[layers=3]"), stick, nothing)
+		s.Used(p.Player, at, s.state("snow[layers=3]"), stick, stick, nothing)
 		s.expect(p, "without an effect")
 	}
 	s.blocks.Put(2, 64, 0, "air")
-	s.Used(p.Player, at, s.state("snow[layers=3]"), stick, blocks.ByItem)
+	s.Used(p.Player, at, s.state("snow[layers=3]"), stick, stick, blocks.ByItem)
 	s.expect(p, "a block that is gone", "any", "by_item", "nothing", "place3", "state3")
-	s.Used(p.Player, geom.BlockPos{X: 4000}, s.state("stone"), stick, blocks.ByItem)
+	s.Used(p.Player, geom.BlockPos{X: 4000}, s.state("stone"), stick, stick, blocks.ByItem)
 	s.expect(p, "a block that is not loaded", "any", "by_item")
 	home := p.Dim
 	p.Dim = "a:gone"
-	s.Used(p.Player, at, s.state("stone"), stick, blocks.ByItem)
+	s.Used(p.Player, at, s.state("stone"), stick, stick, blocks.ByItem)
 	s.expect(p, "in a level that is gone")
 	p.Dim = home
 	s.Service.Leave(p.Player)
-	s.Used(p.Player, at, s.state("stone"), stick, blocks.ByItem) // a plugin may have kicked the player
+	s.Used(p.Player, at, s.state("stone"), stick, stick, blocks.ByItem) // a plugin may have kicked the player
 }
 
 // What a player makes in a window counts.

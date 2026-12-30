@@ -23,8 +23,9 @@ const (
 )
 
 type file struct {
-	err  error
-	size int
+	err     error
+	ignored []string
+	size    int
 }
 
 // Node is a value of a file, or a missing value. The first problem anywhere in a file is kept with its place.
@@ -87,6 +88,12 @@ func (n Node) Failf(format string, args ...any) {
 		n.f.err = fmt.Errorf("%s: %s", strings.TrimPrefix(path, "."), fmt.Sprintf(format, args...))
 	}
 }
+
+// Ignore notes a field that nobody knows. The game says nothing about it, and does without.
+func (n Node) Ignore() { n.f.ignored = append(n.f.ignored, strings.TrimPrefix(n.path, ".")) }
+
+// Ignored returns the places of such fields.
+func (n Node) Ignored() []string { return n.f.ignored }
 
 // Size is how many bytes the whole file has.
 func (n Node) Size() int { return n.f.size }

@@ -430,6 +430,7 @@ func (l *level) breakBlown(x *explosion) {
 			continue
 		}
 		k := l.kind(s)
+		broken := Broken{Pos: p, State: s, Entity: l.entity(p), By: x.by}
 		if k.is(explosive) {
 			from := Nowhere
 			if x.source == nil {
@@ -439,7 +440,6 @@ func (l *level) breakBlown(x *explosion) {
 				continue
 			}
 		} else {
-			broken := Broken{Pos: p, State: s, Entity: l.entity(p), By: x.by}
 			if x.yield < 1 {
 				broken.Blast = 1 / max(x.yield, 0.001)
 			}
@@ -453,7 +453,7 @@ func (l *level) breakBlown(x *explosion) {
 		}
 		l.set(p, block.Air, notify)
 		if k.blown != nil {
-			k.blown(l, p, s)
+			k.blown(l, p, s, &broken)
 		}
 	}
 	for _, h := range heaps {

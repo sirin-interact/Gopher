@@ -2,6 +2,7 @@ package blocks
 
 import (
 	"github.com/sirin-interact/gopher/internal/app/play/noise"
+	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
@@ -36,6 +37,11 @@ func (d *Storage) song() registry.ID {
 		return m.Song()
 	}
 	return registry.None
+}
+
+// Plays reports whether a jukebox plays a song.
+func (b *Blocks) Plays(l *tick.Level, at geom.BlockPos) bool {
+	return b.of(l).peek(at).song() != registry.None
 }
 
 func useJukeboxWith(l *level, p pos, _ state, c *Click) result {

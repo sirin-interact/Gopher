@@ -68,7 +68,7 @@ func newWolf(f *petFinds) *species {
 				return m.Nature.(*Wolf).raging(s.now(s.Level(e), e))
 			},
 			spawns: onBlocks("minecraft:wolves_spawnable_on"), spares: wolfSpares, uses: wolfUses, bears: wolfBears,
-			wards: wolfWards, wounded: wolfWounded, wears: wolfWears, pairs: wolfPairs, sound: wolfSound, dreads: "minecraft:panic_environmental_causes", flock: 8,
+			wards: wolfWards, armors: wolfArmors, wounded: wolfWounded, wears: wolfWears, pairs: wolfPairs, sound: wolfSound, dreads: "minecraft:panic_environmental_causes", flock: 8,
 		},
 	}
 }

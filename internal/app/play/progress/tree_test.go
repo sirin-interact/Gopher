@@ -247,22 +247,17 @@ func TestImpossibleCriteria(t *testing.T) {
 		{`null`, "trigger: want text"},
 		{`{"trigger":"dance"}`, "unknown trigger"},
 		{`{"trigger":"tick","conditions":5}`, "want an object"},
-		{`{"trigger":"tick","conditions":{"mood":"good"}}`, "conditions.mood: unknown condition"},
 		{`{"trigger":"tick","conditions":{"player":[{"type":"mood"}]}}`, "unknown condition"},
 		{`{"trigger":"tick","conditions":{"player":{"mood":"good"}}}`, "unknown entity condition"},
 		{`{"trigger":"tick","conditions":{"location":{"type":"all_of"}}}`, "terms: want conditions"},
 		{`{"trigger":"tick","conditions":{"item":{"items":"nothing"}}}`, `no "nothing"`},
-		{`{"trigger":"tick","conditions":{"item":{"mood":"good"}}}`, "unknown item condition"},
 		{`{"trigger":"tick","conditions":{"block":"nothing"}}`, `no "nothing"`},
 		{`{"trigger":"tick","conditions":{"effects":{"nothing":{}}}}`, "unknown effect"},
 		{`{"trigger":"tick","conditions":{"effects":{"speed":{"visible":1}}}}`, "visible: want true or false"},
-		{`{"trigger":"tick","conditions":{"effects":{"speed":{"mood":"good"}}}}`, "speed.mood: unknown condition"},
 		{`{"trigger":"tick","conditions":{"effects":{"speed":5}}}`, "speed: want an object"},
 		{`{"trigger":"tick","conditions":{"potion":{"potions":"a:b"}}}`, `no "a:b"`},
 		{`{"trigger":"tick","conditions":{"potion":5}}`, "potion: want"},
-		{`{"trigger":"tick","conditions":{"damage":{"mood":"good"}}}`, "unknown condition about damage"},
 		{`{"trigger":"tick","conditions":{"distance":5}}`, "want an object"},
-		{`{"trigger":"tick","conditions":{"slots":{"used":5}}}`, "used: unknown condition"},
 		{`{"trigger":"tick","conditions":{"level":"5.."}}`, "want a number or a range"},
 		{`{"trigger":"tick","conditions":{"recipes":"#a:b"}}`, "is not a name"},
 		{`{"trigger":"tick","conditions":{"from":["overworld"]}}`, "want text"},
@@ -279,6 +274,37 @@ func TestImpossibleCriteria(t *testing.T) {
 		}
 		if bad, good := tr.criteria[0], tr.criteria[1]; bad.trigger != nil || bad.test.meets(seen(Happening{})) || good.trigger == nil || !good.test.meets(seen(Happening{})) {
 			t.Errorf("%s: %v %v", c.criterion, bad, good)
+		}
+	}
+}
+
+// The game does without fields that nobody knows, and popular datapacks have some of them.
+func TestStrangeFields(t *testing.T) {
+	for _, c := range []struct{ doc, field string }{
+		{`{"mood":"good","item":{"items":"egg"}}`, "mood"},
+		{`{"item":{"items":"egg","mood":"good"}}`, "item.mood"},
+		{`{"item":{"items":"egg"},"player":{"mood":"good"}}`, "player.mood"},
+		{`{"item":{"items":"egg"},"player":{"type_specific":{"type":"player","mood":"good"}}}`, "player.type_specific.mood"},
+		{`{"item":{"items":"egg"},"player":{"type_specific":{"type":"lightning","mood":"good"}}}`, "player.type_specific.mood"},
+		{`{"item":{"items":"egg"},"location":{"type":"location_check","predicate":{"mood":"good"}}}`, "location.predicate.mood"},
+		{`{"item":{"items":"egg"},"location":{"type":"location_check","predicate":{"position":{"dimension":"a:b"}}}}`, "location.predicate.position.dimension"},
+	} {
+		d := testData(map[string]string{"data/a/advancement/a.json": `{"criteria":{"x":{"trigger":"tick","conditions":` + c.doc + `}}}`})
+		if strings.HasPrefix(c.field, "player") {
+			d.Version.Protocol = 775 // since 776 the names of these fields are looked up
+		}
+		n := finder{t, newReader(t, d)}
+		tr, err := n.r.tree(nil)
+		if want := "data/a/advancement/a.json: criterion x: criteria.x.conditions." + c.field + " is unknown, and the rest still counts"; err == nil || err.Error() != want {
+			t.Errorf("%s: %v", c.doc, err)
+		}
+		holds := func(what string) bool {
+			x := seen(Happening{Item: n.stack(what, 1)}, n.puppet("player"))
+			x.World = &stage{}
+			return tr.criteria[0].test.meets(x)
+		}
+		if !holds("egg") || holds("stick") {
+			t.Errorf("%s: met with an egg: %v, with a stick: %v", c.doc, holds("egg"), holds("stick"))
 		}
 	}
 }

@@ -905,6 +905,10 @@ public final class MemoryCore implements Link {
                     out.list(List.of("container.crafting", "Crafting"), Out::str);
                     return;
                 }
+                if (op > WORDS) {
+                    extras.run(op, in, out);
+                    return;
+                }
                 out.i64(ELSEWHERE.busy());
                 out.i64(ELSEWHERE.memory());
                 out.i64(ELSEWHERE.most());

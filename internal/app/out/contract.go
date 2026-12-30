@@ -284,6 +284,10 @@ type (
 		Menu      registry.ID
 		Title     text.Text
 	}
+	MountScreen struct { // mount_screen_open
+		base
+		Container, Columns, Mount int32 // columns of three slots
+	}
 	CloseScreen struct {
 		base
 		Container int32

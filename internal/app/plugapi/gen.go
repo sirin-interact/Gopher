@@ -1593,6 +1593,7 @@ type Core interface {
 	ServerUsage() (Usage, error)                                                                                                 // op 900, free
 	ServerRuleDefault(name string) (string, error)                                                                               // op 901, sync
 	ServerWords() ([]string, error)                                                                                              // op 910, free
+	ServerSizes() ([]float64, error)                                                                                             // op 950, free
 	EntityFight(id int32) (Fight, error)                                                                                         // op 960, main
 	EntitySetFight(id int32, pains []Pain) error                                                                                 // op 961, main
 }
@@ -2050,5 +2051,6 @@ func (Unsupported) BlockBreakWhole(int32, geom.BlockPos, item.Stack) (ret bool, 
 func (Unsupported) ServerUsage() (ret Usage, err error)              { return ret, ErrUnsupported }
 func (Unsupported) ServerRuleDefault(string) (ret string, err error) { return ret, ErrUnsupported }
 func (Unsupported) ServerWords() (ret []string, err error)           { return ret, ErrUnsupported }
+func (Unsupported) ServerSizes() (ret []float64, err error)          { return ret, ErrUnsupported }
 func (Unsupported) EntityFight(int32) (ret Fight, err error)         { return ret, ErrUnsupported }
 func (Unsupported) EntitySetFight(int32, []Pain) error               { return ErrUnsupported }

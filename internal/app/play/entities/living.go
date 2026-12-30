@@ -338,9 +338,10 @@ func (s *Entities) die(e *entity.Entity, l *Living, src Source) {
 // perish is the death of somebody. p is nil for what is no player.
 func (s *Entities) perish(e *entity.Entity, l *Living, p *Player, src Source) {
 	if p != nil && s.env.Parting != nil {
-		if s.env.Parting(p); !alive(e) {
-			return
-		}
+		s.env.Parting(p)
+	}
+	if !alive(e) {
+		return // whoever was asked about a totem or a statistic took it away
 	}
 	d, level, at, mouth := Death{Source: src}, s.Level(e), e.Body.Pos, s.mouth(e)
 	if p != nil {

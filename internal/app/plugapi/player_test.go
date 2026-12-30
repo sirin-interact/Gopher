@@ -323,6 +323,10 @@ func TestServer(t *testing.T) {
 				t.Errorf("%s is %s, want %s", field, nbt.Format(v), want)
 			}
 		}
+		cow := 3 * r.data.ID("minecraft:entity_type", "minecraft:cow")
+		if sizes, err := core.ServerSizes(); err != nil || len(sizes) != 3*len(r.data.Entities) || !slices.Equal(sizes[cow:cow+3], []float64{float64(float32(0.9)), float64(float32(1.4)), float64(float32(1.3))}) {
+			t.Errorf("sizes of all entities %v, %v", sizes, err)
+		}
 		times, _ := s.Get("tickTimes")
 		if list, _ := times.([]int64); len(list) == 0 || len(list) > tickSamples || slices.Min(list) <= 0 {
 			t.Errorf("tick times %v", times)

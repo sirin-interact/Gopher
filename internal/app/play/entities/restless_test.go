@@ -163,3 +163,50 @@ func TestRestingCatsAndOcelots(t *testing.T) {
 		b.until(version+": a stray goes away", 8000, func() bool { return !alive(stray) })
 	}
 }
+
+// TestFishRest puts everybody that never leaves the water into a pond far away from a player.
+func TestFishRest(t *testing.T) {
+	for _, version := range versions {
+		t.Run(version, func(t *testing.T) {
+			z := &zoo{lab: drowsyLab(t, version)}
+			z.rules.difficulty = normal
+			z.blocks.Fill(-41, 49, -41, -23, 63, -23, "stone")
+			z.blocks.Fill(-40, 50, -40, -24, 63, -24, "water")
+			p, _ := z.join("Anna", 40.5, 64, 40.5)
+			away, rested := p.Body.Pos, 0
+			for _, kind := range z.minds() {
+				if z.kinds[kind].roams != swims {
+					continue
+				}
+				e := z.Spawn(z.level, kind, pondAt, Summoned)
+				m, name := e.Logic.(*Mob), z.name(kind)
+				m.Stays = true
+				z.SetGrowth(e, 0)
+				z.pass(5 * perSecond)
+				rests := z.herds[kind] == Water && name != "tadpole"
+				equal(t, name+" rests", z.rests(m), rests)
+				if rests {
+					rested++
+					was := e.Body.Pos
+					z.pass(5 * perSecond)
+					equal(t, name+" stays where it is", e.Body.Pos, was)
+					z.SetVelocity(e, geom.Vec3{X: 0.4})
+					z.pass(5)
+					equal(t, name+" can be pushed", e.Body.Pos.X > was.X+0.4, true)
+					z.pass(5 * perSecond)
+					equal(t, name+" rests again", z.rests(m), true)
+					z.Move(p.Entity, Place{Level: z.level, Pos: geom.Vec3{X: -20.5, Y: 64, Z: -20.5}})
+					was = e.Body.Pos
+					z.until(name+" swims around a player", 60*perSecond, func() bool { return between(e.Body.Pos, was) > 1 })
+					z.Move(p.Entity, Place{Level: z.level, Pos: away})
+					z.pass(5 * perSecond)
+					z.blocks.Fill(-40, 50, -40, -24, 63, -24, "air")
+					z.until(name+" falls when its pond is gone", 2*perSecond, func() bool { return e.Body.Vel.Y < -0.1 })
+					z.blocks.Fill(-40, 50, -40, -24, 63, -24, "water")
+				}
+				z.exit(e, entity.Discarded)
+			}
+			equal(t, "some rest", rested > 5, true)
+		})
+	}
+}

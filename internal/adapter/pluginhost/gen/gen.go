@@ -11,7 +11,7 @@ import (
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0x4db1e96b35e3fe24
+const Schema uint64 = 0xf41ccc1db8af1753
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -1335,6 +1335,7 @@ var ops = [962]Op{
 	900: {Name: "server.usage", Thread: Free, Oneway: false, run: opServerUsage},
 	901: {Name: "server.ruleDefault", Thread: Sync, Oneway: false, run: opServerRuleDefault},
 	910: {Name: "server.words", Thread: Free, Oneway: false, run: opServerWords},
+	950: {Name: "server.sizes", Thread: Free, Oneway: false, run: opServerSizes},
 	960: {Name: "entity.fight", Thread: Main, Oneway: false, run: opEntityFight},
 	961: {Name: "entity.setFight", Thread: Main, Oneway: false, run: opEntitySetFight},
 }
@@ -4682,6 +4683,19 @@ func opServerWords(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
 		return err
 	}
 	writeList(res, ret, (*msg.Writer).Str)
+	return nil
+}
+
+func opServerSizes(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.ServerSizes()
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	writeList(res, ret, (*msg.Writer).F64)
 	return nil
 }
 
