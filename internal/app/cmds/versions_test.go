@@ -13,7 +13,9 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/structure"
 )
 
 func envDir(t testing.TB, name string) string {
@@ -44,7 +46,7 @@ func eachVersion(t *testing.T, f func(*testing.T, *game, *Commands)) {
 			if env.Lang, err = command.ParseLang(messages, renames); err != nil {
 				t.Fatal(err)
 			}
-			env.Marks, env.Interests, env.Painter = &badges{game: g}, nowhere{}, brush{}
+			env.Marks, env.Interests, env.Painter, env.Templates = &badges{game: g}, nowhere{}, brush{}, drawer{}
 			f(t, g, New(env))
 		})
 	}
@@ -54,6 +56,13 @@ func eachVersion(t *testing.T, f func(*testing.T, *game, *Commands)) {
 type brush struct{}
 
 func (brush) Paint(_ *tick.Level, _ port.Painting, done func(error)) { done(ErrNoRoom) }
+
+// drawer has no structures.
+type drawer struct{}
+
+func (drawer) Names() []key.Key                                       { return nil }
+func (drawer) Template(_ key.Key, done func(*structure.Structure))    { done(nil) }
+func (drawer) Lay(*tick.Level, *structure.Structure, structure.Order) {}
 
 // nowhere has no points of interest.
 type nowhere struct{}
