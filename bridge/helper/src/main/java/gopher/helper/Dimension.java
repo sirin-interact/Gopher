@@ -12,7 +12,6 @@ import static gopher.helper.Reflect.set;
 
 import gopher.helper.ChunkForm.Finished;
 import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
@@ -358,9 +357,13 @@ final class Dimension implements Source {
                 Integer last = stored.get(key(x, z));
                 boolean newer = world.saved(x, z) >= (last != null ? last : own.saved(x, z));
                 Object tag = world.read(x, z);
-                return tag != null && (newer || Fixers.wasFinished(tag)) ? tag : null;
+                if (tag == null || !newer && !Fixers.wasFinished(tag)) {
+                    return null;
+                }
+                Fixers.place(tag, x, z);
+                return tag;
             } catch (IOException e) {
-                throw new UncheckedIOException(e);
+                return null; // the game would begin the chunk anew as well, after a long report about the machine each time that it reads it
             }
         }, files);
     }

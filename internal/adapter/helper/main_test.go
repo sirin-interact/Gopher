@@ -44,6 +44,17 @@ func eachEdition(t *testing.T, f func(t *testing.T, e edition)) {
 	}
 }
 
+// oldestAndNewest is for tests that take long.
+func oldestAndNewest(t *testing.T, f func(t *testing.T, e edition)) {
+	all := provision.Versions()
+	eachEdition(t, func(t *testing.T, e edition) {
+		if name := e.data.Version.Name; name != all[0] && name != all[len(all)-1] {
+			t.Skip("tried with the oldest and the newest version")
+		}
+		f(t, e)
+	})
+}
+
 func openEdition(tb testing.TB, dir, version string) edition {
 	tb.Helper()
 	server := tb.TempDir()

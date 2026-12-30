@@ -143,6 +143,14 @@ final class Fixers {
         return upgraded;
     }
 
+    /** Lets a chunk be where its file has it. The game makes a long report about each that says something else, as in files that were renamed. */
+    static void place(Object chunk, int x, int z) {
+        Object old = Nbt.compound(chunk, "Level");
+        Object places = old != null ? old : chunk;
+        call(places, "putInt", "xPos", x);
+        call(places, "putInt", "zPos", z);
+    }
+
     static String status(Object chunk) {
         String status = Nbt.string(chunk, "status");
         return status.isEmpty() ? Nbt.string(chunk, "Status") : status;
