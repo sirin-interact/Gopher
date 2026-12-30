@@ -6,6 +6,7 @@ import gopher.command.Conversations;
 import gopher.gen.BlockSet;
 import gopher.gen.EntityInfo;
 import gopher.gen.Flag;
+import gopher.gen.Loc;
 import gopher.gen.Num;
 import gopher.gen.PlayerInfo;
 import gopher.gen.PlayerNumbers;
@@ -380,6 +381,18 @@ public abstract class HostPlayer extends HostHuman implements Player {
     @Override
     public InetSocketAddress getSocketAddress() {
         return getAddress();
+    }
+
+    @Override
+    protected final Loc place() {
+        Players current = listedBy;
+        if (current != null && Live.onServerThread() && isInWorld()) {
+            Loc answer = current.place(this);
+            if (answer != null && answer.w() >= 0) {
+                return answer;
+            }
+        }
+        return super.place();
     }
 
     @Override

@@ -1104,6 +1104,13 @@ public final class MemoryCore implements Link {
             case 124 -> writeItems(out, entity(in.i32()).carried);
             case 125 -> out.item(inventory(in.i32()).items[in.i32()]);
             case 126 -> writeItems(out, inventory(in.i32()).items);
+            case 129 -> {
+                int[] ids = in.ints();
+                out.i32(ids.length);
+                for (int id : ids) {
+                    writeLoc(out, entity(id).at);
+                }
+            }
             case 128 -> {
                 int[] ids = in.ints();
                 out.i32(ids.length);

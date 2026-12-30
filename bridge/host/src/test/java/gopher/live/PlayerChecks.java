@@ -337,6 +337,42 @@ final class PlayerChecks {
         holds(alice.isSleepingIgnored(), "need not sleep");
     }
 
+    public static void readingSeveralLocations() {
+        Player first = player("Alice");
+        Player second = player("Scout");
+        Player third = player("Ranger");
+        Player fourth = player("Warden");
+        try {
+            Location before = new Location(world(), 4, 64, -6, 10, 15);
+            Location after = new Location(Bukkit.getWorld("world_nether"), 9, 81, 11, 25, 42);
+            holds(fourth.teleport(before), "first move");
+            List<Integer> calls = core.record();
+            first.getLocation();
+            second.getX();
+            first.getY();
+            same(List.of(120, 120), calls);
+            third.getLocation();
+            Location copy = fourth.getLocation();
+            same(before, copy);
+            copy.setZ(0);
+            same(before.getZ(), fourth.getZ());
+            same(before, fourth.getLocation(copy));
+            same(List.of(120, 120, 129), calls);
+
+            holds(fourth.teleport(after), "changed worlds");
+            same(after, fourth.getLocation());
+            third.getLocation();
+            first.getLocation();
+            core.quit(fourth.getEntityId());
+            fourth = player("Warden");
+            same(world(), fourth.getLocation().getWorld());
+        } finally {
+            core.quit(second.getEntityId());
+            core.quit(third.getEntityId());
+            core.quit(fourth.getEntityId());
+        }
+    }
+
     public static void readingSeveralPlayersAtOnce() {
         Player first = player("Alice");
         Player second = player("Scout");

@@ -11,7 +11,7 @@ import (
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0x740b9295c9c001ab
+const Schema uint64 = 0x89de930a43e7c8da
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -1126,6 +1126,7 @@ var ops = [962]Op{
 	126: {Name: "inv.all", Thread: Sync, Oneway: false, run: opInvAll},
 	127: {Name: "inv.info", Thread: Sync, Oneway: false, run: opInvInfo},
 	128: {Name: "server.playerNumbers", Thread: Sync, Oneway: false, run: opServerPlayerNumbers},
+	129: {Name: "server.playerPlaces", Thread: Sync, Oneway: false, run: opServerPlayerPlaces},
 	200: {Name: "block.set", Thread: Main, Oneway: false, run: opBlockSet},
 	201: {Name: "block.setMany", Thread: Main, Oneway: false, run: opBlockSetMany},
 	202: {Name: "block.setEntity", Thread: Main, Oneway: false, run: opBlockSetEntity},
@@ -1694,6 +1695,20 @@ func opServerPlayerNumbers(core plugapi.Core, args *msg.Reader, res *msg.Writer)
 		return err
 	}
 	writeList(res, ret, writePlayerNumbers)
+	return nil
+}
+
+func opServerPlayerPlaces(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	ids := readList(args, 4, (*msg.Reader).I32)
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.ServerPlayerPlaces(ids)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	writeList(res, ret, writeLoc)
 	return nil
 }
 
