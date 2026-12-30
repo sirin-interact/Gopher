@@ -179,6 +179,13 @@ final class Rummage {
         invoke(level, "addFreshEntityWithPassengers", drop, CreatureSpawnEvent.SpawnReason.CUSTOM);
         Item dropped = (Item) invoke(drop, "getBukkitEntity");
         expect("Whether the apple is there", true, dropped.isValid());
+        Object here = invoke(invoke(level, "moonrise$getEntityLookup"), "getChunk", chest.getX() >> 4, chest.getZ() >> 4);
+        expect("Whether nobody is in the chunk", false, invoke(here, "isEmpty"));
+        expect("Whether the apple is in the chunk", true, ((List<?>) invoke(here, "getAllEntities")).contains(drop));
+        expect("Whether the apple is in the chunk, too", true,
+                List.of((Object[]) invoke(level, "getChunkEntities", chest.getX() >> 4, chest.getZ() >> 4)).contains(dropped));
+        expect("A chunk that is not there", true, invoke(invoke(level, "moonrise$getEntityLookup"), "getChunk", 9999, 9999) == null);
+        expect("The range of new mobs", (byte) 8, SnoopPlugin.field(SnoopPlugin.field(level, "spigotConfig"), "mobSpawnRange"));
         dropped.remove();
         if (Bukkit.getMinecraftVersion().equals("1.21.11")) {
             expectText("The copy of an apple", "golden_apple", invoke("net.minecraft.world.item.ItemStack", "fromBukkitCopy", new ItemStack(Material.GOLDEN_APPLE)));

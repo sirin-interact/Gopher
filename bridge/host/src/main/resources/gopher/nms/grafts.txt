@@ -333,6 +333,7 @@ net.minecraft.world.level.material.FluidState getFluidIfLoaded(net.minecraft.cor
 
 in net.minecraft.world.level.Level
 class org.spigotmc.SpigotWorldConfig
+byte mobSpawnRange
 int viewDistance
 int simulationDistance
 int playerTrackingRange
@@ -375,6 +376,7 @@ boolean canSpawnEntitiesInChunk(net.minecraft.world.level.ChunkPos) = LevelAcces
 void save(net.minecraft.util.ProgressListener, boolean, boolean) = LevelAccess.save
 ca.spottedleaf.moonrise.patches.chunk_system.level.entity.EntityLookup moonrise$getEntityLookup() = LevelEntities.of
 java.util.List players() = Handles.playersIn
+org.bukkit.entity.Entity[] getChunkEntities(int, int) = LevelEntities.inChunk
 LevelChunk getChunkIfLoaded(int, int) = LevelChunks.loadedIn
 LevelChunk getChunkIfLoadedImmediately(int, int) = LevelChunks.loadedIn
 void levelEvent(Entity, int, net.minecraft.core.BlockPos, int) = LevelAccess.levelEvent
@@ -439,10 +441,16 @@ Entity get(java.util.UUID) = LevelEntities.byId
 net.minecraft.world.level.entity.EntityAccess get(int) = LevelEntities.byNumber
 net.minecraft.world.level.entity.EntityAccess get(java.util.UUID) = LevelEntities.byId
 java.lang.Iterable getAll() = LevelEntities.all
+ca.spottedleaf.moonrise.patches.chunk_system.level.entity.ChunkEntitySlices getChunk(int, int) = LevelEntities.chunk
 boolean addNewEntity(Entity) = Newcomers.add
 void get(net.minecraft.world.level.entity.EntityTypeTest, net.minecraft.util.AbortableIterationConsumer) = LevelEntities.ofKind
 void get(net.minecraft.world.phys.AABB, java.util.function.Consumer) = LevelEntities.inside
 void get(net.minecraft.world.level.entity.EntityTypeTest, net.minecraft.world.phys.AABB, net.minecraft.util.AbortableIterationConsumer) = LevelEntities.ofKindInside
+
+class ca.spottedleaf.moonrise.patches.chunk_system.level.entity.ChunkEntitySlices
+org.bukkit.entity.Entity[] here
+boolean isEmpty() = LevelEntities.isNobodyHere
+java.util.List getAllEntities() = LevelEntities.everybodyHere
 
 interface ca.spottedleaf.moonrise.common.PlatformHooks
 static ca.spottedleaf.moonrise.common.PlatformHooks get() = ChunkSystem.hooks
