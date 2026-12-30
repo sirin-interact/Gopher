@@ -4,6 +4,7 @@ import gopher.boot.HostContext;
 import gopher.gen.BarPart;
 import gopher.gen.BarFlag;
 import gopher.live.Enums;
+import gopher.live.Live;
 import gopher.value.text.Texts;
 import java.util.EnumSet;
 import java.util.LinkedHashSet;
@@ -190,7 +191,7 @@ public abstract class HostBossBar implements BossBar {
     @Override
     public synchronized void addPlayer(Player player) {
         follow();
-        if (player.isOnline() && players.add(player)) {
+        if (Live.players().isCurrent(player) && players.add(player)) {
             show(player);
         }
     }

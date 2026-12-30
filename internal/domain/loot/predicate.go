@@ -42,26 +42,29 @@ func all[T any](tests []func(T) bool) func(T) bool {
 }
 
 func (p *parser) itemTest(n datafile.Node) itemTest {
-	c := p.items
 	var tests []func(item.Stack) bool
 	names, values := n.Fields()
 	for i, name := range names {
 		v := values[i]
+		if !v.Present() {
+			continue
+		}
 		switch name {
 		case "items":
-			ids := v.Set(c, "minecraft:item")
+			ids := p.set(v, "minecraft:item")
 			tests = append(tests, func(s item.Stack) bool { return has(ids, s.Item) })
 		case "count":
-			count := readBounds(v)
+			count := readWholes(v)
 			tests = append(tests, func(s item.Stack) bool { return count.has(float64(s.Count)) })
 		case "components":
-			patch := v.Patch(c)
-			tests = append(tests, func(s item.Stack) bool { return item.Same(c.Overlay(s, patch), s) })
+			for _, want := range p.partsWanted(v) {
+				tests = append(tests, func(s item.Stack) bool { return want(p.partsOf(s)) })
+			}
 		case "predicates":
 			kinds, wanted := v.Fields()
 			for k, kind := range kinds {
 				test := p.componentTest(bare(kind), wanted[k])
-				tests = append(tests, func(s item.Stack) bool { return test(s, func(t registry.ID) (any, bool) { return c.Get(s, t) }) })
+				tests = append(tests, func(s item.Stack) bool { return test(s, p.partsOf(s)) })
 			}
 		default:
 			v.Ignore()
@@ -77,11 +80,12 @@ func (p *parser) enchantmentTest(stored bool, n datafile.Node) func(item.Stack) 
 		levels bounds
 	}
 	var list []wanted
-	for _, w := range n.List() {
+	for _, w := range listed(n) {
+		wantObject(w)
 		ids := w.Field("enchantments")
-		want := wanted{any: !ids.Present(), levels: readBounds(w.Field("levels"))}
+		want := wanted{any: !ids.Present(), levels: readWholes(w.Field("levels"))}
 		if !want.any {
-			want.ids = ids.Set(p.items, enchant.Registry)
+			want.ids = p.set(ids, enchant.Registry)
 		}
 		list = append(list, want)
 	}
@@ -168,15 +172,20 @@ func (p *parser) entityTest(n datafile.Node) entityTest {
 		case "predicates":
 			kinds, wanted := v.Fields()
 			for k, kind := range kinds {
-				name := p.component(kind, wanted[k])
-				if name != "minecraft:potion_contents" && !wanted[k].IsObject() {
-					tests = append(tests, p.variantTest(name, wanted[k]))
+				if bare(kind) == "potion_contents" { // in both forms, whatever the version is
+					fits := p.potionTest(wanted[k])
+					tests = append(tests, func(e Entity) bool {
+						v := e.Component("minecraft:potion_contents")
+						return v != nil && fits(v)
+					})
 					continue
 				}
 				test := p.componentTest(bare(kind), wanted[k])
 				tests = append(tests, func(e Entity) bool {
-					v := e.Component(name)
-					return v != nil && test(item.Stack{}, func(registry.ID) (any, bool) { return v, true })
+					return test(item.Stack{}, func(t registry.ID) (any, bool) {
+						v := e.Component(p.items.Name(componentTypes, t))
+						return v, v != nil
+					})
 				})
 			}
 		case "effects":
@@ -298,22 +307,10 @@ func amount(detail any) (float64, bool) {
 // component returns the full name of a component, which has to exist.
 func (p *parser) component(name string, n datafile.Node) key.Key {
 	k := key.Key(item.Canonical(name))
-	if p.items.ID("minecraft:data_component_type", k) == registry.None {
+	if p.items.ID(componentTypes, k) == registry.None {
 		n.Failf("unknown component")
 	}
 	return k
-}
-
-// variantTest compares the variant of an entity with a name, a tag or a list of names.
-func (p *parser) variantTest(kind key.Key, n datafile.Node) func(Entity) bool {
-	var names []string
-	for _, v := range n.List() {
-		names = append(names, v.Name())
-	}
-	return func(e Entity) bool {
-		name, ok := e.Component(kind).(string)
-		return ok && slices.Contains(names, item.Canonical(name))
-	}
 }
 
 func sameValue(have, want any) bool {
