@@ -102,7 +102,7 @@ func TestWhoIsBehindAnExplosion(t *testing.T) {
 	r.run("difficulty normal")
 	hits := hear[event.EntityDamage](h, nil)
 	who := r.join("Alice").person()
-	at := who.body.Body.Pos
+	at := r.where(who.body.Entity)
 	heard := func(what string, by, direct *entity.Entity) {
 		t.Helper()
 		r.until("the explosion", func() (done bool) {
@@ -147,7 +147,7 @@ func TestProtectedFromExplosions(t *testing.T) {
 	protects := true
 	h.On(event.KindEntityDamage, func(e event.Event) { e.(*event.EntityDamage).Cancelled = protects })
 	body := r.join("Alice").person().body
-	cow := r.put("minecraft:cow", plusX(body.Body.Pos, 2))
+	cow := r.put("minecraft:cow", plusX(r.where(body.Entity), 2))
 	blown := func() (list [2]geom.Vec3) {
 		r.do(func() {
 			body.SetPause(0)

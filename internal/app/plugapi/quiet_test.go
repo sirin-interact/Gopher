@@ -63,41 +63,44 @@ func TestNothingWithoutListeners(t *testing.T) {
 			amount  float32
 			number  int32
 			count   int
-			stack   item.Stack
-			spread  inventory.Spread
-			crowd   = r.api.Sessions()
-			beings  = r.api.Beings()
-			raids   = r.api.Raids()
-			always  = func() bool { return true }
-			windows = r.api.Windows(p)
-			lands   = r.api.Lands()
-			attempt port.LoginAttempt
-			query   port.StatusQuery
-			payload in.Payload
-			victim  = p.Entity
-			shot    entities.BowShot
-			rest    *item.Stack
-			way     Passage
-			burst   entities.Burst
-			shears  entities.Shears
-			catch   = entities.Catch{Hook: it}
-			color   uint8
-			levels  []enchant.Level
-			yes     = true
-			ticks   = int64(1)
-			border  = cmds.Border{Size: 5}
-			name    key.Key
-			effect  registry.ID
-			state   registry.State
-			flag    bool
-			deal    container.Deal
-			feats   = r.api.Feats()
-			thrown  entities.Throw
-			home    entities.Homing
-			repair  container.Repair
-			note    *text.Text
-			mistake session.Mistake
-			at      = &container.Window{Station: container.Station{At: &geom.BlockPos{}}}
+
+			distance float64
+			drench   entities.Drench
+			stack    item.Stack
+			spread   inventory.Spread
+			crowd    = r.api.Sessions()
+			beings   = r.api.Beings()
+			raids    = r.api.Raids()
+			always   = func() bool { return true }
+			windows  = r.api.Windows(p)
+			lands    = r.api.Lands()
+			attempt  port.LoginAttempt
+			query    port.StatusQuery
+			payload  in.Payload
+			victim   = p.Entity
+			shot     entities.BowShot
+			rest     *item.Stack
+			way      Passage
+			burst    entities.Burst
+			shears   entities.Shears
+			catch    = entities.Catch{Hook: it}
+			color    uint8
+			levels   []enchant.Level
+			yes      = true
+			ticks    = int64(1)
+			border   = cmds.Border{Size: 5}
+			name     key.Key
+			effect   registry.ID
+			state    registry.State
+			flag     bool
+			deal     container.Deal
+			feats    = r.api.Feats()
+			thrown   entities.Throw
+			home     entities.Homing
+			repair   container.Repair
+			note     *text.Text
+			mistake  session.Mistake
+			at       = &container.Window{Station: container.Station{At: &geom.BlockPos{}}}
 		)
 		for name, report := range map[string]func(){
 			"ping":       func() { crowd.Ping(ctx, query, &reply) },
@@ -242,6 +245,12 @@ func TestNothingWithoutListeners(t *testing.T) {
 			"fireball":    func() { beings.Spitting(it, it) },
 			"dragon ball": func() { beings.Splitting(it, it, nil) },
 			"dragon mist": func() { beings.Flaming(it, it) },
+			"clash":       func() { beings.Clashing(it, it) },
+			"landing":     func() { beings.Landing(it, geom.BlockPos{}, &distance) },
+			"pang":        func() { beings.Aching(it, 0, 0) },
+			"scuff":       func() { beings.Scuffing(it, stack, 1) },
+			"water":       func() { beings.Drenching(it, &drench) },
+			"quote":       func() { windows.Quoting(w, 0, stack) },
 			"curse":       func() { beings.Cursing(it, p) },
 			"doubling":    func() { beings.Doubling(it, it) },
 			"swallowing":  func() { beings.Swallowing(it, p, stack, &stack) },
@@ -331,6 +340,7 @@ func TestOpsAllocateOnlyTheirAnswer(t *testing.T) {
 			"entity.loc":           {0, func() { _, _ = core.EntityLoc(c.id) }},
 			"entity.getNumber":     {0, func() { _, _ = core.EntityGetNumber(c.id, uint16(NumHealth)) }},
 			"server.playerNumbers": {1, func() { _, _ = core.ServerPlayerNumbers(ids) }},
+			"server.playerPlaces":  {1, func() { _, _ = core.ServerPlayerPlaces(ids) }},
 			"entity.setFlags":      {0, func() { _ = core.EntitySetFlags(cow, 1<<FlagSilent, 0) }},
 			"entity.velocity":      {0, func() { _ = core.EntityVelocity(cow, geom.Vec3{}) }},
 			"player.invItem":       {0, func() { _, _ = core.PlayerInvItem(c.id, 0) }},

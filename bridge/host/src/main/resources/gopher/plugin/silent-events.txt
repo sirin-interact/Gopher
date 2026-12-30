@@ -1,12 +1,6 @@
 com.destroystokyo.paper.event.player.IllegalPacketEvent
 io.papermc.paper.event.connection.configuration.PlayerCodeOfConductSendEvent
-io.papermc.paper.event.entity.EntityCollideWithEntityEvent
-io.papermc.paper.event.entity.EntityDamageItemEvent
-io.papermc.paper.event.entity.EntityEffectTickEvent
-io.papermc.paper.event.entity.EntityLandEvent
 io.papermc.paper.event.entity.EntityPotentSulfurLaunchEvent
-io.papermc.paper.event.entity.WaterBottleSplashEvent
-io.papermc.paper.event.inventory.TradeResultUpdateEvent
 io.papermc.paper.event.server.AsyncServerDataFixerRemoveBlockEntityEvent
 io.papermc.paper.event.world.StructuresLocateEvent
 org.bukkit.event.entity.EntityCreatePortalEvent

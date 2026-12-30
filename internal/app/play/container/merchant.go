@@ -45,6 +45,18 @@ func (t *trading) find(in *inventory.Inventory) item.Stack {
 	return item.Stack{}
 }
 
+// quoted returns the number of the offer that the inputs are meant for, also when it is sold out, or -1.
+func (t *trading) quoted(in *inventory.Inventory) int {
+	o := t.offer
+	for payer := 0; payer < 2 && o == nil; payer++ {
+		o = t.match(in.Get(payer), in.Get(1-payer))
+	}
+	if o == nil {
+		return -1
+	}
+	return t.trader.index(o)
+}
+
 func (t *trading) match(first, second item.Stack) *item.Offer {
 	offers := t.trader.Offers
 	if t.chosen > 0 && t.chosen < len(offers) {
@@ -118,6 +130,11 @@ func (s *Screen) Merchant(st Station, trader *Trader) *Window {
 	w.trading = t
 	made := w.station(s, false, t.find, t.pay, inventory.Slot{}, inventory.Slot{})
 	made.count = s.countMade
+	made.told = func(gives *item.Stack) {
+		if s.listener != nil {
+			s.listener.Quoting(w, t.quoted(made.in), *gives)
+		}
+	}
 	w.Slots[result].Output = till{made, s, w, t}
 	w.addPlayer()
 	w.NoCollect = true

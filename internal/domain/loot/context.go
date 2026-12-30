@@ -27,6 +27,7 @@ type Context struct {
 	DamageType             registry.ID // ignored without Damage
 	Damage                 bool
 	Target                 Entity // that a command asks about
+	Toucher                Entity // that uses something on a block
 	Thunder, Rain          bool   // weather at the place
 
 	At    geom.BlockPos

@@ -1,10 +1,12 @@
 package main
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/sirin-interact/gopher/internal/adapter/protocol/wire"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 )
 
@@ -25,9 +27,14 @@ func TestTattler(t *testing.T) {
 			x.bells()
 			x.families()
 			x.casts()
+			x.pangs()
+			x.splashes()
 			if version == newest() {
 				x.builds()
 				x.swallows()
+				x.falls()
+				x.crowds()
+				x.bargains()
 			}
 			if strings.Contains(x.output(), "wrong thread") || strings.Contains(x.output(), "Could not pass event") {
 				t.Error("an event did not work")
@@ -217,5 +224,84 @@ func (x *eavesdropper) swallows() {
 	x.holds("minecraft:stone", " 5")
 	x.feeds(cube, "Changed SulfurCubeSwallowItemEvent entity=SULFUR_CUBE newitem=DIRTx1 olditem=AIRx0 player=Alice")
 	x.tells(`@e[type=sulfur_cube,nbt={equipment:{body:{id:"minecraft:dirt"}}}]`, "dirt in a cube")
+	x.field()
+}
+
+func (x *eavesdropper) pangs() {
+	x.Helper()
+	x.refuses("EntityEffectTickEvent")
+	x.summons("cow", 2, "{NoAI:1b}")
+	x.order("effect give @e[type=cow] minecraft:poison 100 1")
+	x.hears("Refused EntityEffectTickEvent amplifier=1 entity=COW type=poison")
+	x.tells("@e[type=cow,nbt={Health:10f}]", "a cow that poison spares")
+	x.allows("EntityEffectTickEvent")
+	x.hears("Heard EntityEffectTickEvent amplifier=1 entity=COW type=poison")
+	x.tells("@e[type=cow,nbt=!{Health:10f}]", "a cow that poison hurts")
+	x.field()
+
+	x.alters("EntityDamageItemEvent", "setDamage", "7")
+	x.order("time set noon")
+	x.summons("zombie", 4, `{NoAI:1b,IsBaby:0b,equipment:{head:{id:"minecraft:leather_helmet",count:1}}}`)
+	x.hears("Heard EntityDamageItemEvent damage=1 entity=ZOMBIE item=LEATHER_HELMETx1")
+	x.tells("@e[type=zombie,nbt={equipment:{head:{components:{\"minecraft:damage\":7}}}}]", "a worn helmet")
+	x.field()
+}
+
+func (x *eavesdropper) splashes() {
+	x.Helper()
+	x.refuses("WaterBottleSplashEvent")
+	throw := func() {
+		x.order(`summon minecraft:splash_potion %d %d %d {Item:{id:"minecraft:splash_potion",count:1,components:{"minecraft:potion_contents":"minecraft:water"}}}`,
+			x.spot.X+4, x.spot.Y+2, x.spot.Z)
+	}
+	x.summons("blaze", 4, "{NoAI:1b}")
+	throw()
+	const said = "WaterBottleSplashEvent"
+	x.expect(regexp.MustCompile("Refused "+said+" .*todamage=\\[BLAZE\\]"), patience)
+	x.tells("@e[type=blaze,nbt={Health:20f}]", "a blaze that is dry")
+	x.allows("WaterBottleSplashEvent")
+	throw()
+	x.expect(regexp.MustCompile("Heard "+said+" .*todamage=\\[BLAZE\\]"), patience)
+	x.tells("@e[type=blaze,nbt=!{Health:20f}]", "a blaze that is wet")
+	x.field()
+}
+
+func (x *eavesdropper) falls() {
+	x.Helper()
+	x.refuses("EntityLandEvent")
+	drop := func() {
+		x.order("summon minecraft:cow %d %d %d", x.spot.X+3, x.spot.Y+9, x.spot.Z)
+	}
+	drop()
+	x.expect(regexp.MustCompile("Refused EntityLandEvent block=GRASS_BLOCK entity=COW falldistance=9"), patience)
+	x.tells("@e[type=cow,nbt={Health:10f}]", "a cow that fell softly")
+	x.field()
+	x.allows("EntityLandEvent")
+	x.alters("EntityLandEvent", "setFallDistance", "5")
+	drop()
+	x.expect(regexp.MustCompile("Heard EntityLandEvent block=GRASS_BLOCK entity=COW falldistance=9"), patience)
+	x.tells("@e[type=cow,nbt={Health:8f}]", "a cow that fell five blocks")
+	x.allows("EntityLandEvent")
+	x.field()
+}
+
+func (x *eavesdropper) crowds() {
+	x.Helper()
+	x.summons("pig", 4, "{}")
+	x.summons("sheep", 4.2, "{}")
+	x.hears("Heard EntityCollideWithEntityEvent entities=[PIG, SHEEP]")
+	x.field()
+}
+
+func (x *eavesdropper) bargains() {
+	x.Helper()
+	trader := x.summons("wandering_trader", 1.5, `{NoAI:1b,Offers:{Recipes:[{buy:{id:"minecraft:emerald",count:1},sell:{id:"minecraft:bread",count:3},maxUses:9}]}}`)
+	x.holds("minecraft:emerald", " 5")
+	x.alice.must("trade", x.alice.Meet(trader.ID))
+	x.expect(regexp.MustCompile("Heard TradeResultUpdateEvent .*recipe=nothing result=nothing"), patience)
+	x.alice.until("the offers", func() bool { return x.alice.Window() != 0 })
+	x.alice.must("choose bread", x.alice.Raw("select_trade", func(w *wire.Writer) { w.VarInt(0) }))
+	x.expect(regexp.MustCompile("Heard TradeResultUpdateEvent .*recipe=an offer of BREADx3 result=BREADx3"), patience)
+	x.alice.must("close the window", x.alice.CloseWindow())
 	x.field()
 }

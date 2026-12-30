@@ -182,9 +182,15 @@ func tickGhast(l *level, p pos, s state) {
 const poses = 4
 
 func useStatue(l *level, p pos, s state, c *Click) result {
-	if c.By.Spectator() || !empty(c.Stack) && l.b.env.Items.Transformer(c.Stack) != "" {
+	if c.By.Spectator() || l.b.isTool(c.Stack.Item, "axes") {
 		return passed
 	}
+	if c.Stack.Item == l.b.known.honeycomb {
+		if waxes, _ := l.chosen(l.b.transforms[honeycombs], p, c.Side); waxes != nil {
+			return passed
+		}
+	}
+	l.sound(p, l.b.sounds.StatuePoses, 1, 1, 0)
 	l.set(p, l.b.table.With(s, block.Pose, (l.b.table.Get(s, block.Pose)+1)%poses), notify)
 	return done
 }

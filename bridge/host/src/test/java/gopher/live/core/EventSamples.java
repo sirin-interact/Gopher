@@ -75,7 +75,8 @@ public final class EventSamples {
             Map.entry("DragonBreathes.id", "ender_dragon"), Map.entry("DragonBreathes.cloud", "area_effect_cloud"),
             Map.entry("ElderAppears.id", "elder_guardian"), Map.entry("ShulkerSplits.id", "shulker"), Map.entry("ShulkerSplits.parent", "shulker"),
             Map.entry("CubeSwallows.id", "sulfur_cube"), Map.entry("HookState.id", "fishing_bobber"), Map.entry("PetMourned.id", "wolf"),
-            Map.entry("BellReveals.id", "pillager"), Map.entry("GolemSorts.id", "copper_golem"));
+            Map.entry("BellReveals.id", "pillager"), Map.entry("GolemSorts.id", "copper_golem"),
+            Map.entry("WaterSplash.id", "splash_potion"));
     /** Entities that change what an event is about, and are missing here. */
     private static final Set<String> NOBODY = Set.of("EntityPickupItem.arrow", "ItemWear.orb", "BlockDispense.onto");
     /** Events of several kinds are tried once for each that can be forbidden. */
@@ -95,7 +96,7 @@ public final class EventSamples {
     private static final Map<String, Material> ITEMS =
             Map.of("PlayerEditBook", Material.WRITABLE_BOOK, "LecternInsert", Material.WRITTEN_BOOK);
     /** Events about a window that has to be open. */
-    private static final Set<String> WINDOWS = Set.of("TakeMade", "WindowChoice", "TradeSelect", "AnvilWear");
+    private static final Set<String> WINDOWS = Set.of("TakeMade", "WindowChoice", "TradeSelect", "TradeQuote", "AnvilWear");
     private static final Pos PLACE = new Pos(4, 100, 4);
 
     /** An event of the schema. */
@@ -137,7 +138,7 @@ public final class EventSamples {
                 case "PrepareAnvil", "AnvilWear" -> player.openAnvil(null, true);
                 case "TakeMade" -> player.openSmithingTable(null, true);
                 case "WindowChoice" -> player.openLoom(null, true);
-                case "TradeSelect" -> player.openMerchant(Bukkit.createMerchant(), true);
+                case "TradeSelect", "TradeQuote" -> player.openMerchant(Bukkit.createMerchant(), true);
                 case "Enchant" -> player.openEnchanting(null, true);
                 case "PrepareResult", "CraftItem" -> player.closeInventory();
                 case "LecternTake", "LecternPage" ->

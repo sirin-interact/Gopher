@@ -1,29 +1,35 @@
 package gopher.live.player;
 
-import gopher.gen.PlayerNumbers;
 import gopher.live.Live;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Function;
 import org.bukkit.entity.Player;
 
 /** Reads each group of online players once when a plugin goes through the list. Server thread only. */
-final class PlayerReads {
+final class PlayerReads<T> {
     private static final int LIMIT = 128;
     private static final int NONE = -1;
 
-    private static final class Group {
+    private static final class Group<T> {
         final int[] ids;
         long when;
-        List<PlayerNumbers> answers;
+        List<T> answers;
 
         Group(int count) {
             ids = new int[count];
         }
     }
 
-    private Group[] groups;
+    private final Function<int[], List<T>> read;
+    private List<Group<T>> groups;
     private long moment;
     private int first;
     private int second;
+
+    PlayerReads(Function<int[], List<T>> read) {
+        this.read = read;
+    }
 
     void changed() {
         groups = null;
@@ -31,20 +37,20 @@ final class PlayerReads {
     }
 
     private void arrange(List<Player> order) {
-        groups = new Group[(order.size() + LIMIT - 1) / LIMIT];
+        groups = new ArrayList<>((order.size() + LIMIT - 1) / LIMIT);
         int index = 0;
         for (Player member : order) {
             HostPlayer player = (HostPlayer) member;
             if (index % LIMIT == 0) {
-                groups[index / LIMIT] = new Group(Math.min(order.size() - index, LIMIT));
+                groups.add(new Group<>(Math.min(order.size() - index, LIMIT)));
             }
             player.readIndex = index;
-            groups[index / LIMIT].ids[index % LIMIT] = player.getEntityId();
+            groups.get(index / LIMIT).ids[index % LIMIT] = player.getEntityId();
             index++;
         }
     }
 
-    PlayerNumbers of(HostPlayer player, List<Player> order) {
+    T of(HostPlayer player, List<Player> order) {
         if (order.size() < 3) {
             return null;
         }
@@ -74,21 +80,20 @@ final class PlayerReads {
             arrange(order);
         }
         int index = player.readIndex;
-        Group group = groups[index / LIMIT];
+        Group<T> group = groups.get(index / LIMIT);
         int slot = index % LIMIT;
         if (group.ids[slot] != id) {
             changed();
             return null;
         }
         if (group.when != now) {
-            List<PlayerNumbers> rows = Live.core().serverPlayerNumbers(group.ids);
+            List<T> rows = read.apply(group.ids);
             if (now != Live.core().moment() || now != moment || rows.size() != group.ids.length) {
                 return null;
             }
             group.answers = rows;
             group.when = now;
         }
-        PlayerNumbers row = group.answers.get(slot);
-        return row.id() == id ? row : null;
+        return group.answers.get(slot);
     }
 }

@@ -754,6 +754,44 @@ func TestNobodyLeavesAWorldThatIsSaved(t *testing.T) {
 	})
 }
 
+// TestAWorldStaysWhileSomebodyComes has a plugin that closes a world when it hears that somebody comes into it with a chunk.
+func TestAWorldStaysWhileSomebodyComes(t *testing.T) {
+	d := newDisk(testData())
+	worlds := &atlas{Levels: &d.levels, d: d, worlds: map[key.Key]*port.StoredWorld{}, open: map[key.Key]bool{}}
+	h := &host{own: "greet"}
+	r := startWithHost(t, d, h, func(o *Options) { o.Levels = worlds })
+	l := r.create(arena(stoneFloor))
+	w, cow := int32(l.Index), int32(r.disk.data.ID("minecraft:entity_type", "minecraft:cow"))
+	d.chunks.mu.Lock()
+	d.chunks.home = l.Dim.Key
+	d.chunks.mu.Unlock()
+	loaded := func() (yes bool) { r.do(func() { yes, _ = h.core.WorldLoaded(w, 20, 20) }); return yes }
+	r.do(func() {
+		for range 2 {
+			if _, err := h.core.WorldSpawn(plugapi.Loc{W: w, X: 20*16 + 8, Y: 11, Z: 20*16 + 8}, cow, nil, "CUSTOM"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		_, _ = h.core.WorldChunk(w, 20, 20, false)
+	})
+	r.until("the chunk to go", func() bool { return !loaded() })
+	came := 0
+	h.On(event.KindEntityEnters, func(event.Event) {
+		came++
+		if ok, _ := h.core.WorldUnload(w, false); ok {
+			t.Error("the world is closed while its beings come")
+		}
+	})
+	r.do(func() {
+		if ok, err := h.core.WorldChunk(w, 20, 20, true); !ok || err != nil || came != 2 {
+			t.Errorf("the chunk: %v, %v, and %d came", ok, err, came)
+		}
+		if ok, err := h.core.WorldUnload(w, false); !ok || err != nil {
+			t.Errorf("the world stays later: %v, %v", ok, err)
+		}
+	})
+}
+
 // TestNobodyIsHeldByWhatIsFarAway has a plugin that lets a player ride and sends it elsewhere when the player is just about to go.
 func TestNobodyIsHeldByWhatIsFarAway(t *testing.T) {
 	d := newDisk(testData())
