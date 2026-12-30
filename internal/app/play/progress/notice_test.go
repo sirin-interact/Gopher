@@ -12,9 +12,11 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/entity/entitytest"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/inventory"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/loot"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 	"github.com/sirin-interact/gopher/internal/domain/world"
@@ -89,6 +91,10 @@ func (s *scene) stack(name string, n int32) item.Stack {
 		s.t.Fatalf("no item %s", name)
 	}
 	return item.Stack{Item: id, Count: n}
+}
+
+func (s *scene) bottle(potion string) item.Stack {
+	return s.env.Items.With(s.stack("egg", 1), s.env.Items.Types.PotionContents, nbt.NewCompound().Put("potion", "minecraft:"+potion))
 }
 
 func (s *scene) state(name string) registry.State {
@@ -313,7 +319,7 @@ func TestPlacesOfEntities(t *testing.T) {
 
 // Some criteria describe a block before the click and some after it, through its state or through the place.
 func TestUsed(t *testing.T) {
-	const tool = `{"type":"minecraft:match_tool","predicate":{"items":"stick"}}`
+	const tool, none = `{"type":"minecraft:match_tool","predicate":{"items":"stick"}}`, `{"type":"minecraft:match_tool","predicate":{"count":{"max":0}}}`
 	state := func(layers string) string {
 		return `{"type":"minecraft:match_block","blocks":"snow","state":{"layers":"` + layers + `"}}`
 	}
@@ -329,6 +335,7 @@ func TestUsed(t *testing.T) {
 		"mixed": {"item_used_on_block", both(state("3"), place("4"))}, "same": {"item_used_on_block", both(state("4"), place("4"))},
 		"nothing": {"any_block_use", `{"location":{"type":"minecraft:match_block","blocks":"air"}}`},
 		"any":     {"any_block_use", ""}, "by_item": {"item_used_on_block", ""}, "by_block": {"default_block_use", ""},
+		"told": {"default_block_use", `{"location":` + tool + `}`}, "bare": {"any_block_use", `{"location":` + none + `}`}, "bare_block": {"default_block_use", `{"location":` + none + `}`},
 		"under": {"default_block_use", `{"location":{"type":"minecraft:location_check","offsetY":-1,"predicate":{"block":{"blocks":"snow"}}}}`},
 	}, nil)
 	p := s.enter("Alice")
@@ -341,9 +348,21 @@ func TestUsed(t *testing.T) {
 	s.Used(p.Player, at, s.state("snow[layers=3]"), s.stack("coal", 1), blocks.ByItem)
 	s.expect(p, "with something else", "any", "by_item", "same")
 	s.Used(p.Player, at, s.state("snow[layers=3]"), item.Stack{}, blocks.ByBlock)
-	s.expect(p, "with an empty hand", "any", "by_block")
+	s.expect(p, "with an empty hand", "any", "bare", "by_block")
 	s.Used(p.Player, at, s.state("snow[layers=3]"), stick, blocks.ByBlock)
 	s.expect(p, "a block that needs no stick", "any", "by_block", "place3", "place4")
+	for _, hand := range []int{p.Player.Held, inventory.Offhand} {
+		p.inv.Set(hand, stick)
+		s.turns(1, p)
+		s.noticed(p)
+		p.inv.Set(hand, item.Stack{})
+		s.Used(p.Player, at, s.state("snow[layers=3]"), stick, blocks.ByItem)
+		s.expect(p, "the last stick", "any", "bare", "by_item", "same", "state3", "state4")
+		s.turns(1, p)
+	}
+	p.inv.Set(inventory.Offhand, stick) // nobody has looked since
+	s.Used(p.Player, at, s.state("snow[layers=3]"), item.Stack{}, blocks.ByBlock)
+	s.expect(p, "with an empty hand and something new in the other one", "any", "bare", "by_block")
 	for _, nothing := range []blocks.Reaction{blocks.Passed, blocks.Denied} {
 		s.Used(p.Player, at, s.state("snow[layers=3]"), stick, nothing)
 		s.expect(p, "without an effect")
@@ -395,13 +414,13 @@ func TestHooks(t *testing.T) {
 	s.expect(p, "one level", "cheap")
 	h.Enchanted(s.stack("coal", 1), 3)
 	s.expect(p, "three levels", "dear")
-	h.Brewed("minecraft:water")
+	h.Brewed(s.bottle("water"))
 	s.expect(p, "water", "brewed")
-	h.Brewed("minecraft:swiftness")
+	h.Brewed(s.bottle("swiftness"))
 	s.expect(p, "a potion", "brewed", "swift")
 	h.Cooked([]key.Key{"minecraft:coal", "my:unknown"})
 	s.expect(p, "coal from a furnace", "cooked")
 	s.Service.Leave(p.Player)
-	h.Brewed("minecraft:water")
+	h.Brewed(s.bottle("water"))
 	p.screen.Close(container.Disconnected)
 }

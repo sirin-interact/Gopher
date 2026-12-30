@@ -124,7 +124,7 @@ func (c *Commands) schedule(src *Source, line *command.Context, again bool) (int
 		return 0, command.Fail("commands.schedule.macro")
 	}
 	d := c.appointments()
-	at := c.env.Clocks.GameTime(nil) + int64(ticks)
+	at := c.now(nil) + int64(ticks)
 	if !again {
 		d.strike(name.String())
 	}
@@ -160,7 +160,7 @@ func (c *Commands) keepAppointments() {
 	if len(d.list) == 0 {
 		return
 	}
-	now := c.env.Clocks.GameTime(nil)
+	now := c.now(nil)
 	n := 0
 	for n < len(d.list) && d.list[n].at <= now {
 		n++

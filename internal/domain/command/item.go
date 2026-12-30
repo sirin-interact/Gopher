@@ -111,8 +111,20 @@ func (p *stackReader) readComponents() *Error {
 			return p.fail("arguments.item.component.expected")
 		}
 	}
+	plain := item.Stack{Item: p.out.Item, Count: 1}
+	patch.Set = slices.DeleteFunc(patch.Set, func(v item.Value) bool {
+		usual, ok := p.parts.Get(plain, v.Type)
+		return ok && nbt.Equal(usual, v.Data) && !item.KeepsChoice(p.data, v.Type)
+	})
+	patch.Removed = slices.DeleteFunc(patch.Removed, func(id registry.ID) bool {
+		_, ok := p.parts.Get(plain, id)
+		return !ok
+	})
 	slices.SortFunc(patch.Set, func(a, b item.Value) int { return int(a.Type - b.Type) })
 	slices.Sort(patch.Removed)
+	if len(patch.Set)+len(patch.Removed) == 0 {
+		p.out.Patch = nil
+	}
 	if failure := p.expect(']'); failure != nil {
 		return failure
 	}

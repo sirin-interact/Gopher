@@ -39,7 +39,7 @@ func (c *Commands) addDayTime() {
 	}
 	c.add(builtin("time", command.Gamemaster).Then(set, command.Word("add").Then(add), command.Word("query").Then(
 		query("daytime", func(l *tick.Level) int64 { return c.dayTime(l) % dayLength }),
-		query("gametime", func(l *tick.Level) int64 { return c.env.Clocks.GameTime(l) % timeLimit }),
+		query("gametime", func(l *tick.Level) int64 { return c.now(l) % timeLimit }),
 		query("day", func(l *tick.Level) int64 { return c.dayTime(l) / dayLength % timeLimit }))))
 }
 

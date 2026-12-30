@@ -191,12 +191,8 @@ func (t *thought) phantomGoes(to geom.Vec3, pace float64) {
 
 // phantomShuns reports whether a cat is close by, which hisses then.
 func (t *thought) phantomShuns() bool {
-	kinds := t.w.s.classes["Cat"]
-	if !t.w.room.has(kinds) {
-		return false
-	}
-	o := t.closest(phantomCats, phantomCats, func(o *entity.Entity, _ *Mob) bool {
-		return contains(kinds, o.Type) && between(o.Body.Pos, t.b.Pos) <= phantomCats*phantomCats
+	o := t.closestOf(t.w.s.classes["Cat"], phantomCats, phantomCats, func(o *entity.Entity, _ *Mob) bool {
+		return between(o.Body.Pos, t.b.Pos) <= phantomCats*phantomCats
 	})
 	if o == nil {
 		return false

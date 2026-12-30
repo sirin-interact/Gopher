@@ -255,7 +255,7 @@ func traderLlamaLives(t *thought) {
 		return
 	}
 	trader := t.w.s.llamaTrader(t.w.room, t.e, t.m)
-	if l := t.w.room.leads[t.e.ID]; trader == nil && l != nil && l.holder != nil {
+	if trader == nil && t.tied() {
 		return
 	}
 	if trader != nil && t.e.Age%asksTrader == 0 {

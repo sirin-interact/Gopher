@@ -11,6 +11,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/item/enchant"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/loot"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
 // fileNames lists what the datapacks have in a folder such as loot_table.
@@ -36,9 +37,26 @@ func filePath(name key.Key, folder, ending string) string {
 	return "data/" + space + "/" + folder + "/" + path + ending
 }
 
+const protocol26_4 = 779
+
+// offered are the values that documents of commands may ask for, by context. Before 26.4 they may ask for anything.
+var offered = map[string][]string{
+	"chest": {"origin", "this_entity"}, "fishing": {"origin", "this_entity", "tool"}, "command_predicate": {"origin", "this_entity"},
+	"command_modifier": {"origin", "this_entity"}, "command_slot_source": {"origin", "this_entity", "container"},
+	"command_compute_default": {"origin", "this_entity"}, "command_compute_entity": {"origin", "this_entity", "target_entity"},
+	"command_compute_position": {"origin", "this_entity", "block_state", "block_entity"},
+}
+
 // document is an argument for the name of a file in a folder of datapacks, or its contents, which begin with one of starts.
-func (c *Commands) document(kind, context, folder, starts string, read func(v any) (any, error)) command.Type {
-	return command.Documents(command.Document{
+func (c *Commands) document(kind, context, folder, starts string, read reader) command.Type {
+	return command.Documents(c.written(kind, context, folder, starts, read))
+}
+
+// reader reads a document that may only ask for what is given, or for anything without that.
+type reader func(v any, given ...string) (any, error)
+
+func (c *Commands) written(kind, context, folder, starts string, read reader) command.Document {
+	return command.Document{
 		Type: kind, Context: key.MC(context), Registry: key.MC(folder), Starts: starts,
 		Names: func() []key.Key { return c.fileNames(folder, ".json") },
 		Read: func(v any) (value any, known bool, err error) {
@@ -48,9 +66,15 @@ func (c *Commands) document(kind, context, folder, starts string, read func(v an
 				}
 			}
 			value, err = read(v)
+			if err == nil && c.env.Data.Version.Protocol >= protocol26_4 {
+				if _, wrong := read(v, offered[context]...); wrong != nil {
+					c.env.Print("Failed to validate " + folder + ": " + wrong.Error())
+					err = command.Fail("argument.resource.validation_failed")
+				}
+			}
 			return value, true, err
 		},
-	})
+	}
 }
 
 // occasion is what loot tables, predicates and numbers may ask when src uses them at a place.
@@ -65,6 +89,13 @@ func (c *Commands) occasion(src *Source, at geom.Vec3) *loot.Context {
 		x.This = seenFrom(at, c.env.Subject(src.Body))
 	}
 	return x
+}
+
+// showBlock lets x ask for the block at a place, whose state is known.
+func (c *Commands) showBlock(x *loot.Context, at geom.BlockPos, state registry.State) {
+	if x.State = &state; c.env.Loot.Block != nil {
+		c.env.Loot.Block(x, at)
+	}
 }
 
 // seen is an entity whose distance is measured from a place, and not from itself.

@@ -50,6 +50,10 @@ func (s *sequence) below(n uint32) uint32 {
 	return uint32(product >> 32)
 }
 
+func (s *sequence) IntN(n int) int { return int(s.below(uint32(n))) }
+
+func (s *sequence) Float32() float32 { return float32(s.next()>>40) / (1 << 24) }
+
 // dice holds all sequences that somebody has used, and how new ones begin.
 type dice struct {
 	sequences     map[key.Key]*sequence
@@ -91,6 +95,18 @@ func (c *Commands) sequences() *dice {
 		}
 	}
 	return d
+}
+
+// sequence returns the one with this name, whose numbers somebody is about to use.
+func (c *Commands) sequence(name key.Key) *sequence {
+	d := c.sequences()
+	d.changed = true
+	s := d.sequences[name]
+	if s == nil {
+		s = newSequence(name, c.worldSeed(), d.salt, d.seeded, d.named)
+		d.sequences[name] = s
+	}
+	return s
 }
 
 func (d *dice) save() *nbt.Compound {
@@ -162,13 +178,7 @@ func (c *Commands) random(src *Source, line *command.Context) (int, error) {
 	}
 	v := low
 	if name, ok := command.Optional[key.Key](line, "sequence"); ok {
-		d := c.sequences()
-		s := d.sequences[name]
-		if s == nil {
-			s = newSequence(name, c.worldSeed(), d.salt, d.seeded, d.named)
-			d.sequences[name] = s
-		}
-		v, d.changed = low+int32(s.below(uint32(n))), true
+		v += int32(c.sequence(name).below(uint32(n)))
 	} else {
 		v += rand.Int32N(int32(n))
 	}

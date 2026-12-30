@@ -69,9 +69,9 @@ type Player struct {
 
 	went      geom.Vec3        // since the last tick
 	pace      geom.Vec3        // in the last tick
-	touched   []touched        // by its spear
+	touched   touched          // by its spear
 	cushion   *float64         // height from which on a fall counts, after a push by its own wind charge
-	Blown     *Blown           // since its last landing
+	Blown     *Blown           // the last explosion that a fall can follow
 	swung     int32            // ticks since its last hit
 	wants     uint8            // what its client wants a vehicle to do
 	put       bool             // moved by the server without a teleport
@@ -140,10 +140,13 @@ func (p *Player) endCombat() {
 	}
 }
 
-// Blown is an explosion of its own that has thrown a player up.
+// Blown is an explosion that has reached a player: where the player was, and what exploded. By is nil for a block.
 type Blown struct {
-	At geom.Vec3
-	By *entity.Entity
+	At   geom.Vec3
+	By   *entity.Entity
+	Amid bool  // the player is still in the fall in which it came, which does not count
+	Fell bool  // the player has begun to fall since
+	age  int32 // of the player then
 }
 
 // Spot is a block in a dimension.

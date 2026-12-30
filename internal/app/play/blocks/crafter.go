@@ -18,8 +18,8 @@ type Crafter interface {
 	// Craft uses up the ingredients of one recipe and returns what comes out, the result first. ask may change the result, or
 	// refuse, and then ok is false.
 	Craft(ask func(recipe key.Key, made *item.Stack) bool) (made []item.Stack, ok bool)
-	// Recipe is that of the last craft.
-	Recipe() key.Key
+	// Crafted returns the recipe of the last craft, and all stacks as they were before it.
+	Crafted() (recipe key.Key, of []item.Stack)
 }
 
 func (l *level) crafterAt(p pos) Crafter {
@@ -64,7 +64,8 @@ func tickCrafter(l *level, p pos, s state) {
 		return
 	}
 	// The ingredients are gone, so everything has to come out whatever a listener does.
-	way, thrown, recipe := l.crafterFront(s), false, m.Recipe()
+	way, thrown := l.crafterFront(s), false
+	recipe, of := m.Crafted()
 	for _, x := range made {
 		if l.crafterAt(p) == m { // a crafter that is gone moves nothing
 			x = l.deliver(p, way, x)
@@ -77,7 +78,7 @@ func tickCrafter(l *level, p pos, s state) {
 		}
 	}
 	if thrown {
-		l.feat(p, s, CrafterThrew, recipe, 0)
+		l.feat(p, s, CrafterThrew, recipe, 0, of)
 		l.happen(p, "SOUND_CRAFTER_CRAFT", 0, 0)
 		l.happen(p, "PARTICLES_SHOOT_WHITE_SMOKE", int32(way), 0)
 	}

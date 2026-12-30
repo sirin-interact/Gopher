@@ -153,13 +153,22 @@ func TestAroundFindsTheSame(t *testing.T) {
 		slices.Sort(out)
 		return out
 	}
+	aroundOf := func(kinds []registry.ID, box geom.AABB) (out []ID) {
+		set := KindsOf(kinds)
+		x.AroundOf(&set, box, func(e *Entity) bool { out = append(out, e.ID); return true })
+		slices.Sort(out)
+		return out
+	}
 	var list []*Entity
-	most := 0
+	most, some := 0, 0
 	for step := range 600 {
 		if step%200 < 120 {
 			for range 5 {
 				p := random()
 				e := at(ID(step*5+len(list)*4000+1), p.X, p.Y, p.Z, float32(r.IntN(30))/10)
+				if e.Type = 100; r.IntN(20) == 0 {
+					e.Type = registry.ID(r.IntN(3) * 64)
+				}
 				x.Add(e)
 				list = append(list, e)
 			}
@@ -189,16 +198,28 @@ func TestAroundFindsTheSame(t *testing.T) {
 			if got := around(box); !slices.Equal(got, want) {
 				t.Fatalf("step %d: %v has %v, want %v", step, box, got, want)
 			}
+			kinds := [][]registry.ID{nil, {0}, {64, 128}, {100}, {5, 70}}[r.IntN(5)]
+			want = slices.DeleteFunc(want, func(id ID) bool { return !slices.Contains(kinds, x.ByID(id).Type) })
+			if got := aroundOf(kinds, box); !slices.Equal(got, want) {
+				t.Fatalf("step %d: %v has %v of the types %v, want %v", step, box, got, kinds, want)
+			}
+			some += len(want)
 		}
 		most = max(most, len(list))
 	}
 	if most < 300 {
 		t.Errorf("only %d entities are no crowd", most)
 	}
+	if some == 0 {
+		t.Error("nobody was found by type")
+	}
 	inf := math.Inf(1)
 	for _, d := range []float64{1e9, 1e12, inf} {
 		if got := around(geom.AABB{Min: geom.Vec3{X: -d, Y: -d, Z: -d}, Max: geom.Vec3{X: d, Y: d, Z: d}}); len(got) != len(list) {
 			t.Errorf("%d of %d entities within %g blocks", len(got), len(list), d)
+		}
+		if got := aroundOf([]registry.ID{5}, geom.AABB{Min: geom.Vec3{X: -d, Y: -d, Z: -d}, Max: geom.Vec3{X: d, Y: d, Z: d}}); len(got) != 0 {
+			t.Errorf("found %v of a type that nobody has", got)
 		}
 		around(geom.AABB{Min: geom.Vec3{X: d}, Max: geom.Vec3{X: d}})
 	}

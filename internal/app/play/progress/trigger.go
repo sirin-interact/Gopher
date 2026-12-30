@@ -25,12 +25,11 @@ type Happening struct {
 	Victims []*entity.Entity
 
 	Source       *entities.Source // of damage
-	Dealt, Taken float32          // before and after protection
-	Blocked      float32          // by a shield
-	Unsure       bool             // the amounts are not known yet, so that conditions about them are not met
+	Dealt, Taken float32          // before and after a shield and a helmet, but before armor counts
+	Blocked      bool             // by a shield
 	At           *geom.BlockPos
 	State        *registry.State
-	Name, From   key.Key    // recipe, loot table, potion or the dimension somebody came to; From is the one it left
+	Name, From   key.Key    // recipe, loot table or the dimension somebody came to; From is the one it left
 	Start        *geom.Vec3 // where a way or a fall began
 	Number       *float64   // level, count, signal, bees, kinds, duration, or change of the durability
 	Durability   *float64   // what is left
@@ -120,7 +119,10 @@ func (r *reader) field(kind key.Key, n datafile.Node, name string, v datafile.No
 	case "player", "entity", "parent", "partner", "child", "projectile", "source", "cause", "bystander", "lightning", "villager", "zombie":
 		when := r.person(v)
 		return func(x *occasion) bool { return about(x, x.whose(name), when) }
-	case "level", "levels", "count", "signal_strength", "num_bees_inside", "unique_entity_types", "delta", "duration":
+	case "count": // of those a spear has hit, so many or more
+		least := float64(v.IntOr(0))
+		return func(x *occasion) bool { return x.what.Number != nil && *x.what.Number >= least }
+	case "level", "levels", "signal_strength", "num_bees_inside", "unique_entity_types", "delta", "duration":
 		within := loot.Within(v)
 		return func(x *occasion) bool { return x.what.Number != nil && within(*x.what.Number) }
 	case "durability":
@@ -154,8 +156,8 @@ func (r *reader) field(kind key.Key, n datafile.Node, name string, v datafile.No
 		fits := r.loot.Item(v)
 		return func(x *occasion) bool { return oneFits(x.what.Items, fits) }
 	case "item", "fired_from_weapon":
-		fits := r.loot.Item(v)
-		return func(x *occasion) bool { return !x.Tool.Empty() && fits(x.Tool) }
+		fits, bare := r.loot.Item(v), kind == "minecraft:player_interacted_with_entity" // where an empty hand can fit, too
+		return func(x *occasion) bool { return (bare || !x.Tool.Empty()) && fits(x.Tool) }
 	case "items":
 		return r.holds(v)
 	case "slots":
@@ -164,7 +166,8 @@ func (r *reader) field(kind key.Key, n datafile.Node, name string, v datafile.No
 		fits := r.loot.State(n.Field("block", "blocks"), n.Field("state"))
 		return func(x *occasion) bool { return x.State != nil && fits(*x.State) }
 	case "potion":
-		return r.potion(v)
+		fits := r.loot.Potion(v)
+		return func(x *occasion) bool { return fits(x.Tool) }
 	case "recipe", "recipes", "recipe_id", "loot_table", "loot_tables", "to":
 		names := keys(v)
 		return func(x *occasion) bool { return slices.Contains(names, x.what.Name) }
@@ -260,23 +263,6 @@ func matched[T any](tests []func(T, *occasion) bool, have []T, x *occasion) bool
 	return true
 }
 
-// potion reads names, or since 26.3 what the component with the potion has to be.
-func (r *reader) potion(n datafile.Node) check {
-	if n.IsObject() {
-		names, values := n.Fields()
-		for i, name := range names {
-			if name != "potions" {
-				values[i].Failf("unknown condition")
-			}
-		}
-		if n = n.Field("potions"); !n.Present() {
-			return func(x *occasion) bool { return x.what.Name != "" }
-		}
-	}
-	names := keys(n)
-	return func(x *occasion) bool { return slices.Contains(names, x.what.Name) }
-}
-
 // holds compares one condition with the stack that changed, and several of them with everything the player has.
 func (r *reader) holds(n datafile.Node) check {
 	var each []func(item.Stack) bool
@@ -330,7 +316,7 @@ func (r *reader) damage(n datafile.Node) check {
 			checks = append(checks, func(x *occasion) bool { return x.Attacker != nil && fits(x.Attacker) })
 		case "blocked":
 			want := v.BoolOr(true)
-			checks = append(checks, func(x *occasion) bool { return !x.what.Unsure && x.what.Blocked > 0 == want })
+			checks = append(checks, func(x *occasion) bool { return x.what.Blocked == want })
 		case "dealt", "taken":
 			within := loot.Within(v)
 			checks = append(checks, func(x *occasion) bool {
@@ -338,7 +324,7 @@ func (r *reader) damage(n datafile.Node) check {
 				if name == "taken" {
 					amount = x.what.Taken
 				}
-				return !x.what.Unsure && within(float64(amount))
+				return within(float64(amount))
 			})
 		default:
 			v.Failf("unknown condition about damage")

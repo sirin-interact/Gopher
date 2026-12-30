@@ -119,7 +119,7 @@ func (s *Entities) startUse(p *Player, slot int, off bool, st item.Stack) (begun
 		done := s.blow(p, off, st)
 		return done, done
 	case s.part(st, kineticPart) != nil:
-		p.touched = p.touched[:0]
+		p.touched = touched{}
 		return s.begin(p, using{what: holdsSpear, off: off, st: st, lasts: forEver}), false
 	case name == rocketItem:
 		done := s.pull(p, off, st)
@@ -702,30 +702,32 @@ func (s *Entities) throwTrident(p *Player, off bool, st item.Stack) bool {
 
 // --- shields ------------------------------------------------------------------------------------------------------------
 
-// shielded returns how much of a hit a raised shield keeps away, and wears it off. It also throws those back who hit with
-// their hands.
-func (s *Entities) shielded(e *entity.Entity, src *Source, h *hurt, amount float32) float32 {
+// shielded returns how much of a hit a raised shield keeps away, if it stops the hit at all, and wears it off. It also throws
+// those back who hit with their hands.
+func (s *Entities) shielded(e *entity.Entity, src *Source, h *hurt, amount float32) (blocked float32, ok bool) {
 	p, ok := e.Logic.(*Player)
-	if !ok || !p.Blocking() || amount <= 0 {
-		return 0
+	if !ok || !p.Blocking() {
+		return 0, false
 	}
 	missile, _ := entityLogic[*Projectile](src.Direct)
 	if missile != nil && missile.Pierce > 0 {
-		return 0
+		return 0, false
 	}
 	st, slot := p.using.st, p.slot(p.using.off)
 	about := s.compoundPart(st, shieldPart)
 	if through, ok := about.Get("bypassed_by"); ok {
 		if through == noShield && h.ignoresShields || through != noShield && slices.Contains(s.named(damageTypes, through), src.Type) {
-			return 0
+			return 0, false
 		}
 	}
-	blocked := s.kept(about, src.Type, s.aside(e, src), amount)
-	if blocked <= 0 {
-		return 0
+	// A hit without damage is stopped like the weakest one, but the statistics do not count it.
+	if blocked = s.kept(about, src.Type, s.aside(e, src), max(amount, float32(tiny))); blocked <= 0 {
+		return 0, false
 	}
-	s.tally(p, st)
-	s.env.Count.Add(e, feat.Custom, "minecraft:damage_blocked_by_shield", tenths(blocked))
+	if amount > 0 {
+		s.tally(p, st)
+		s.env.Count.Add(e, feat.Custom, "minecraft:damage_blocked_by_shield", tenths(blocked))
+	}
 	wear, _ := about.Compound("item_damage")
 	if float64(amount) >= decimal(wear, "threshold", 1) {
 		points := math.Floor(decimal(wear, "base", 0) + decimal(wear, "factor", 1)*float64(amount))
@@ -749,7 +751,7 @@ func (s *Entities) shielded(e *entity.Entity, src *Source, h *hurt, amount float
 			}
 		}
 	}
-	return blocked
+	return min(blocked, amount), true
 }
 
 // kept returns how much of a hit a shield keeps away that comes from some degrees beside the look of its owner.

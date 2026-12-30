@@ -149,7 +149,7 @@ func (h *Bobber) hits(w *worker, e *entity.Entity, way geom.Vec3) (hangs bool) {
 		if o == e || o == by || o.ID == by.Vehicle || o.Vehicle != 0 && (o.Vehicle == by.Vehicle || o.Vehicle == by.ID) || !w.s.hookable(o) || slices.Contains(h.spared, o.ID) {
 			return true
 		}
-		if t, _, ok := entity.Clip(entity.Grow(o.Body.Box(), widestHit, widestHit, widestHit), from, to); ok && t < share {
+		if t, ok := Meets(o, from, to, widestHit); ok && t < share {
 			h.met.other, share, h.meets = o.ID, t, true
 		}
 		return true

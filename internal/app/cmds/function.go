@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
@@ -226,20 +227,30 @@ const (
 	tickTag key.Key = "minecraft:tick"
 )
 
-// Tick runs the functions of minecraft:tick, the first time after those of minecraft:load.
+// Tick runs the functions of minecraft:tick, the first time after those of minecraft:load, and then what is scheduled.
 func (c *Commands) Tick() {
 	if !c.library.loaded {
 		c.library.loaded = true
 		c.runTag(loadTag)
 	}
-	c.keepAppointments()
 	c.runTag(tickTag)
+	c.keepAppointments()
 }
 
 func (c *Commands) runTag(name key.Key) {
 	if list := c.library.tags[name]; len(list) > 0 {
+		c.early = true
+		defer func() { c.early = false }()
 		c.runQuietly(c.ConsoleSource(true), list...)
 	}
+}
+
+// now is the game time, which only moves on after the functions of minecraft:tick.
+func (c *Commands) now(l *tick.Level) int64 {
+	if c.early {
+		return c.env.Clocks.GameTime(l) - 1
+	}
+	return c.env.Clocks.GameTime(l)
 }
 
 // RunFunction runs a function for src, who hears nothing about it. It reports false when there is none.

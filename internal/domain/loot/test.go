@@ -29,7 +29,10 @@ type Site interface {
 
 // The conditions of other data files. A mistake is in the error of the file.
 
-func (t *Tables) When(n datafile.Node) func(*Context) bool   { return t.needed(n) }
+func (t *Tables) When(n datafile.Node) func(*Context) bool {
+	p := t.parser
+	return p.needed(n)
+}
 func (t *Tables) Hurts(n datafile.Node) func(*Context) bool  { return t.damageSource(n) }
 func (t *Tables) Item(n datafile.Node) func(item.Stack) bool { return t.itemTest(n) }
 func (t *Tables) Entity(n datafile.Node) func(Entity) bool   { return t.entityTest(n) }
@@ -38,6 +41,14 @@ func (t *Tables) Place(n datafile.Node) func(World, geom.Vec3) bool {
 }
 func (t *Tables) State(blocks, state datafile.Node) func(registry.State) bool {
 	return t.stateTest(blocks, state)
+}
+
+func (t *Tables) Potion(n datafile.Node) func(item.Stack) bool {
+	test := t.potionTest(n)
+	return func(s item.Stack) bool {
+		v, ok := t.items.Get(s, t.items.Types.PotionContents)
+		return ok && test(v)
+	}
 }
 
 // Within reads a number or a range.

@@ -1,8 +1,11 @@
 package entities
 
 import (
+	"fmt"
 	"testing"
 
+	"github.com/sirin-interact/gopher/internal/app/play/feat"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
@@ -63,4 +66,51 @@ func TestSpearsHitWithSpeed(t *testing.T) {
 	if m.Health >= 10 {
 		t.Errorf("a run at a cow does nothing, Anna is at %v", p.Body.Pos)
 	}
+}
+
+// Everybody whom a spear touches while it is held out counts once, however long ago that was.
+func TestSpearCountsWhomItTouches(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{})
+	var got []float64
+	b.env.Feats = func(_ *entity.Entity, f feat.Feat) {
+		if f.Kind == "minecraft:spear_mobs" {
+			got = append(got, *f.Number)
+		}
+	}
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	b.hold(p, "iron_spear", 1)
+	b.Look(p.Entity, geom.Rot{Pitch: 8})
+	// run meets a horse of its own, or the last one again, at full speed.
+	var horse *entity.Entity
+	run := func(another bool) {
+		if another {
+			if horse != nil {
+				b.exit(horse, entity.Killed)
+			}
+			var m *Mob
+			horse, m = b.put("horse", 0.5, 64, 0)
+			m.Still, m.Health = true, 1000
+		}
+		b.pass(12) // longer than the spear leaves anybody in peace
+		n := len(got)
+		for range 30 {
+			b.Walk(p, geom.Vec3{X: 0.5, Y: 64, Z: p.Body.Pos.Z + 0.35}, true)
+			horse.Body.Pos = geom.Vec3{X: 0.5, Y: 64, Z: p.Body.Pos.Z + 3}
+			horse.Next.Pos = horse.Body.Pos
+			b.level.Ents.(*entity.Index).Moved(horse)
+			if b.pass(1); len(got) > n {
+				return
+			}
+		}
+		t.Fatalf("the spear hits nobody, Anna is at %v", p.Body.Pos)
+	}
+	b.UseItem(p, false)
+	run(true)
+	run(false)
+	run(true)
+	run(true)
+	b.StopUsing(p)
+	b.UseItem(p, false)
+	run(true)
+	equal(t, "touched", fmt.Sprint(got), "[1 1 2 3 1]")
 }

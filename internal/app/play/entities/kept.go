@@ -85,6 +85,26 @@ func (l *Living) SetLastHurt(v float32) { l.lastHurt = v }
 // Attacker returns who hurt a being last, or 0.
 func (l *Living) Attacker() entity.ID { return l.attacker }
 
+// ByPlayer reports whether a player, or a pet of one, gets the credit when e dies now.
+func (l *Living) ByPlayer(e *entity.Entity) bool { return l.byPlayer && e.Age-l.blamedAt <= blameTicks }
+
+// AttackerOf returns the last being that hurt e, which commands know for five seconds and in every dimension, or nil.
+func (s *Entities) AttackerOf(e *entity.Entity) *entity.Entity {
+	l := LivingOf(e)
+	if l == nil || l.hurtBy == (entity.UUID{}) || e.Age-l.hurtAt > blameTicks {
+		return nil
+	}
+	for _, r := range s.rooms {
+		if r == nil {
+			continue
+		}
+		if by := r.ents.ByUUID(l.hurtBy); alive(by) {
+			return by
+		}
+	}
+	return nil
+}
+
 // Blame makes by the one who gets the credit when e dies soon. Nil takes the credit away.
 func Blame(e, by *entity.Entity) {
 	l := LivingOf(e)
@@ -138,6 +158,7 @@ func (s *Entities) Rewrite(e *entity.Entity, c *nbt.Compound) error {
 		}
 		now.pause, now.lastHurt, now.lastPain, now.scared = was.pause, was.lastHurt, was.lastPain, was.scared
 		now.attacker, now.byPlayer, now.blamedAt = was.attacker, was.byPlayer, was.blamedAt
+		now.hurtBy, now.hurtAt = was.hurtBy, was.hurtAt
 		now.Aloof, now.Lungs, now.Shock = was.Aloof, was.Lungs, was.Shock
 		now.passOn(&was.Attributes)
 	}

@@ -2,6 +2,7 @@ package nbt
 
 import (
 	"maps"
+	"math"
 	"slices"
 )
 
@@ -114,8 +115,8 @@ func (c *Compound) Int64(key string) (int64, bool) {
 }
 
 func (c *Compound) Int32(key string) (int32, bool) {
-	v, ok := c.Int64(key)
-	return int32(v), ok
+	v, _ := c.Get(key)
+	return AsInt32(v)
 }
 
 func (c *Compound) Float64(key string) (float64, bool) {
@@ -146,6 +147,7 @@ func (c *Compound) List(key string) (*List, bool) {
 	return l, ok
 }
 
+// AsInt64 rounds fractions down. Too large ones become the closest number, and what is no number 0.
 func AsInt64(v any) (int64, bool) {
 	switch v := v.(type) {
 	case int8:
@@ -157,11 +159,29 @@ func AsInt64(v any) (int64, bool) {
 	case int64:
 		return v, true
 	case float32:
-		return int64(v), true
+		return AsInt64(float64(v))
 	case float64:
+		switch v = math.Floor(v); {
+		case math.IsNaN(v):
+			return 0, true
+		case v >= math.MaxInt64:
+			return math.MaxInt64, true
+		case v <= math.MinInt64:
+			return math.MinInt64, true
+		}
 		return int64(v), true
 	}
 	return 0, false
+}
+
+// AsInt32 keeps the low bits of a longer whole number, and turns a fraction that is too large into the closest number.
+func AsInt32(v any) (int32, bool) {
+	n, ok := AsInt64(v)
+	switch v.(type) {
+	case float32, float64:
+		n = min(max(n, math.MinInt32), math.MaxInt32)
+	}
+	return int32(n), ok
 }
 
 func AsFloat64(v any) (float64, bool) {

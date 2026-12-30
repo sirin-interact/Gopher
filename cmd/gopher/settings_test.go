@@ -221,8 +221,8 @@ func TestMessagesWithPlugins(t *testing.T) {
 		alice, bob := r.join(client.Options{Name: "Alice"}), r.join(client.Options{Name: "Bob"})
 		alice.runs("nonsense")
 		alice.hears("What is that?")
-		alice.runs("secret")
-		alice.hears("Not for you")
+		alice.runs("secret") // which she may not know of
+		alice.hears("What is that?")
 		alice.runs("help Rules")
 		alice.hears("Be nice to everybody")
 		alice.runs("wave Bob")

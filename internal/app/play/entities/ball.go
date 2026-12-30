@@ -1,6 +1,8 @@
 package entities
 
 import (
+	"cmp"
+
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
@@ -87,7 +89,7 @@ func withers(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entity
 			s.Heal(by, skullHeals, ByMagic)
 		} else if id := s.data.ID(effectTypes, "minecraft:wither"); alive(victim) && id != registry.None {
 			if seconds := [...]int32{0, 0, 10, 40}[min(s.env.Rules.Difficulty(s.Level(victim)), hard)]; seconds > 0 {
-				s.AddEffect(victim, Effect{ID: id, Level: 1, Ticks: seconds * perSecond, Flags: Visible | Icon}, ByHit, by)
+				s.AddEffect(victim, Effect{ID: id, Level: 1, Ticks: seconds * perSecond, Flags: Visible | Icon}, ByHit, cmp.Or(by, e))
 			}
 		}
 	}
@@ -111,7 +113,7 @@ func blows(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entity) 
 	if p, ok := s.playerOf(by); ok && alive(by) && between(by.Body.Pos, at) < float64(4*power*power) {
 		// What it falls from here on counts only below this place.
 		height := by.Body.Pos.Y
-		p.cushion, p.Blown = &height, &Blown{at, e}
+		p.cushion = &height
 	}
 }
 

@@ -365,6 +365,8 @@ func TestTeleport(t *testing.T) {
 	g.says(t, c, "tp Bob 0 0 0 facing entity Alice eyes", "commands.teleport.success.location.single(Bob, 0.500000, 0.000000, 0.500000)")
 	g.says(t, c, "tp @a Bob", "commands.teleport.success.entity.multiple(2, Bob)")
 	g.says(t, c, "tp Bob 30000000 0 0", "commands.teleport.invalidPosition")
+	g.says(t, c, "tp Bob 0 0 30000000", "commands.teleport.invalidPosition")
+	g.says(t, c, "tp Bob -30000000.0 -20000000 -30000000.0", "commands.teleport.success.location.single(Bob, -30000000.000000, -20000000.000000, -30000000.000000)")
 	huge := strings.Repeat("9", 40)
 	c.Run(c.ConsoleSource(false), "tp Bob 0 0 0 "+huge+" -"+huge)
 	equal(t, "no such angle", bob.body.Body.Rot, geom.Rot{})
