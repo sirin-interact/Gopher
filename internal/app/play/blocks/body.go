@@ -516,7 +516,7 @@ func dugTnt(l *level, p pos, s state, _ *Broken, by Player) {
 }
 
 // blownTnt shortens the fuse of TNT that another explosion lit.
-func blownTnt(l *level, p pos, _ state) {
+func blownTnt(l *level, p pos, _ state, _ *Broken) {
 	l.prime(p, nil, l.b.rand.Int32N(primeFuse/4)+primeFuse/8)
 }
 

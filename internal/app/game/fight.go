@@ -29,7 +29,7 @@ func (g *Game) addEntities(listener entities.Listener) (err error) {
 	}
 	complained := map[string]bool{}
 	g.entities, err = entities.New(entities.Env{
-		Data: g.data, Items: g.items, Rules: rules{g}, Audience: audience{g}, Listener: g.progress.Beings(factions{listener, g}), Spells: spells, Loot: g.goods.Loot, Shops: shops{g}, Stores: stores{g}, Machines: orders{g}, Feats: g.feats, Count: g.counts,
+		Data: g.data, Items: g.items, Rules: rules{g}, Audience: audience{g}, Listener: g.encounters.Beings(g.progress.Beings(factions{listener, g})), Spells: spells, Loot: g.goods.Loot, Shops: shops{g}, Stores: stores{g}, Machines: orders{g}, Feats: g.feats, Count: g.counts,
 		Sky: heavens{g}, Blasts: ground{g}, Ground: ground{g}, Active: g.chunks.Active, Settings: func(l *tick.Level) entities.Settings { return g.landOf(l.Dim).settings.Beings }, Component: g.opt.Component, Travel: g.travel, Parting: g.part, Mourn: g.mourn,
 		Framed: func(e *entity.Entity, st item.Stack) { g.atlas.Framed(e, st) }, Seek: g.seek,
 		Call: func(e *entity.Entity, function key.Key) {
@@ -39,7 +39,7 @@ func (g *Game) addEntities(listener entities.Listener) (err error) {
 		},
 		Open: g.openBook,
 		Seen: func(st item.Stack) item.Stack { return g.veil.Over(st) },
-		Seed: g.rand.Uint64(), Warn: func(err error) {
+		Wild: g.wild(), Seed: g.rand.Uint64(), Warn: func(err error) {
 			if said := err.Error(); !complained[said] {
 				complained[said] = true
 				g.log.Warnf("%s", said)
@@ -134,7 +134,13 @@ func (w stores) Show(p *entities.Player, vehicle *entity.Entity, v entities.Hold
 		return who.screen.Open(who.screen.Hopper(st, content), title)
 	}
 	window, err := who.screen.Chest(st, content)
-	return err == nil && who.screen.Open(window, title)
+	if err != nil || !who.screen.Open(window, title) {
+		return false
+	}
+	if p.Mode != entities.Spectator {
+		w.entities.AngerPiglins(p, block.At(vehicle.Body.Pos), true)
+	}
+	return true
 }
 
 const hopperSlots = 5
@@ -153,11 +159,16 @@ func (w shops) Open(p *entities.Player, trader *entity.Entity, t *container.Trad
 		w.counts(p.Entity, custom, "minecraft:traded_with_villager", 1)
 		w.progress.Happened(p, "minecraft:villager_trade", progress.Happening{Item: o.Result, Entity: trader})
 	}
+	undo := w.encounters.Haggle(p, t)
 	window := who.screen.Merchant(container.Station{
 		Valid:  func() bool { return w.entities.Serves(p, trader) },
-		Closed: func() { w.entities.EndTrade(p, trader) },
+		Closed: func() { undo(); w.entities.EndTrade(p, trader) },
 	}, t)
-	return window != nil && who.screen.Open(window, w.entities.NameOf(trader))
+	if window == nil || !who.screen.Open(window, w.entities.NameOf(trader)) {
+		undo()
+		return false
+	}
+	return true
 }
 
 // travel takes a player to another place together with its client.
@@ -186,7 +197,10 @@ func (g *Game) attack(p *person, m in.Attack) {
 		g.spectate(p, in.Spectate{Entity: m.Entity, Named: true})
 		return
 	}
-	if e := p.session.Level().Ents.ByID(entity.ID(m.Entity)); e != nil && !p.session.Viewer().Ignores(e.UUID) && !g.spares(p, e) {
+	e := p.session.Level().Ents.ByID(entity.ID(m.Entity))
+	if e == nil {
+		g.encounters.Attack(p.body, entity.ID(m.Entity)) // perhaps a part of a dragon
+	} else if !p.session.Viewer().Ignores(e.UUID) && !g.spares(p, e) {
 		g.entities.Attack(p.body, e)
 	}
 }

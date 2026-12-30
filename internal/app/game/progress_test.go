@@ -11,6 +11,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/play/blocks"
 	"github.com/sirin-interact/gopher/internal/app/play/container"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/inventory"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
@@ -33,6 +34,12 @@ func TestAdvancements(t *testing.T) {
 		{"click", "default_block_use", `"location":{"type":"location_check","predicate":{"block":{"blocks":"chest"}}}`, func() {
 			r.run("setblock 9 4 9 minecraft:chest")
 			a.push(in.UseOn{Pos: chest, Face: geom.Up})
+		}},
+		{"last", "any_block_use", `"location":{"type":"match_tool","predicate":{"count":{"max":0}}}`, func() { // which it did not hold a moment ago
+			r.do(func() {
+				who.body.Inventory.Set(inventory.Offhand, item.Stack{Item: itemOf(r.data, "minecraft:stone"), Count: 1})
+				r.useOn(who, in.UseOn{Pos: geom.BlockPos{X: 10, Y: 3, Z: 9}, Face: geom.Up, Off: true})
+			})
 		}},
 		{"kill", "player_killed_entity", `"entity":{"type":"entity_properties","entity":"this","predicate":{"minecraft:flags":{"is_baby":true}}}`, func() {
 			r.run("summon minecraft:cow 8 4 10 {Age:-24000}")

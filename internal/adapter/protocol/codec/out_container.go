@@ -13,6 +13,11 @@ func addContainers(t *Table) {
 		e.ID("minecraft:menu", m.Menu)
 		e.Component(m.Title)
 	}, "open_screen")
+	Out(t, 774, func(e *Encoder, m *out.MountScreen) {
+		e.VarInt(m.Container)
+		e.VarInt(m.Columns)
+		e.I32(m.Mount)
+	}, "mount_screen_open")
 	Out(t, 774, func(e *Encoder, m *out.CloseScreen) { e.VarInt(m.Container) }, "container_close")
 	Out(t, 774, func(e *Encoder, m *out.Contents) {
 		e.VarInt(m.Container)

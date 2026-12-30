@@ -201,7 +201,7 @@ func (p *tester) Send(m out.Message) {
 	case *out.OpenScreen:
 		p.away = false
 		p.station, p.props, p.menu, p.cursor = map[int]item.Stack{}, map[int16]int16{}, m.Menu, item.Stack{}
-	case *out.CloseScreen:
+	case *out.MountScreen, *out.CloseScreen:
 		p.closeClient()
 	case *out.Contents:
 		p.expectWindow(m.Container)

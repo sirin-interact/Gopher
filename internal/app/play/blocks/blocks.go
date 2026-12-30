@@ -179,6 +179,17 @@ type Beings interface {
 	// Blasted shows an explosion to the players near. by is what exploded, nil for a block, and pushed what that did to the speed of everybody.
 	Blasted(l *tick.Level, m *out.Explosion, by *entity.Entity, pushed map[entity.ID]geom.Vec3)
 	Keen
+	Wildlife
+}
+
+// Wildlife is what animals have to do with blocks.
+type Wildlife interface {
+	CatOn(l *tick.Level, at geom.BlockPos) bool
+	// LeaveHive lets a bee out in front of its hive. It is false when there is no room, or a plugin objects.
+	LeaveHive(l *tick.Level, front geom.BlockPos, bee *nbt.Compound, angryAt *entity.Entity) bool
+	// AngerBees turns the bees around a hive against the players near it.
+	AngerBees(l *tick.Level, at geom.BlockPos)
+	HearNote(l *tick.Level, at geom.BlockPos)
 }
 
 // Being is what blocks have to know about an entity besides its body.

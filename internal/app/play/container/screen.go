@@ -101,7 +101,12 @@ func (s *Screen) Open(w *Window, title text.Text) bool {
 }
 
 func (s *Screen) show(w *Window, title text.Text) {
-	s.player.Send(&out.OpenScreen{Container: w.id, Menu: s.book.Items.ID("minecraft:menu", w.Kind), Title: title})
+	if w.mount != nil {
+		w.mount.Container = w.id
+		s.player.Send(w.mount)
+	} else {
+		s.player.Send(&out.OpenScreen{Container: w.id, Menu: s.book.Items.ID("minecraft:menu", w.Kind), Title: title})
+	}
 	s.full = false
 	w.resend(s.player.Send)
 	if w.opened != nil {
@@ -478,6 +483,9 @@ func (s *Screen) Clear(match func(item.Stack) bool, most int) (count int) {
 	}
 	return count
 }
+
+// Grid is what the player crafts with outside of a crafting table.
+func (s *Screen) Grid() *inventory.Inventory { return s.own.crafts.in }
 
 // SetCursor replaces what the cursor holds. What it held is gone.
 func (s *Screen) SetCursor(x item.Stack) { s.Window().Carried = x }

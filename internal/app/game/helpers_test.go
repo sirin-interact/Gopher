@@ -89,6 +89,7 @@ type disk struct {
 type chunkStore struct {
 	fake.Chunks
 	mu     sync.Mutex
+	home   key.Key // the only dimension that is kept
 	images map[geom.ChunkPos]*world.Image
 	mobs   map[geom.ChunkPos][]*nbt.Compound
 	delay  func(key.Key, geom.ChunkPos)
@@ -98,7 +99,7 @@ type chunkStore struct {
 func (c *chunkStore) Freeze(col *world.Column, mobs []*nbt.Compound) *world.Image {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if col.Dim.Key == overworld {
+	if col.Dim.Key == c.home {
 		c.mobs[col.Pos] = mobs
 	}
 	return world.NewImage(col, nil)
@@ -114,7 +115,7 @@ func (c *chunkStore) Save(ctx context.Context, images []*world.Image) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for _, im := range images {
-		if im.Dim.Key == overworld {
+		if im.Dim.Key == c.home {
 			c.images[im.Pos] = im
 		}
 	}
@@ -132,7 +133,7 @@ func (c *chunkStore) Load(_ context.Context, d *world.Dimension, p geom.ChunkPos
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	im := c.images[p]
-	if im == nil || d.Key != overworld {
+	if im == nil || d.Key != c.home {
 		return nil, nil, nil
 	}
 	col := d.NewColumn(p)
@@ -149,7 +150,7 @@ func (c *chunkStore) Load(_ context.Context, d *world.Dimension, p geom.ChunkPos
 
 func newDisk(data *registry.Data) *disk {
 	d := &disk{data: data, lists: session.Access{Ops: &fake.Access{}, Whitelist: &fake.Access{}, Bans: &fake.Access{}, AddressBans: &fake.Access{}}}
-	d.chunks.images, d.chunks.mobs = map[geom.ChunkPos]*world.Image{}, map[geom.ChunkPos][]*nbt.Compound{}
+	d.chunks.home, d.chunks.images, d.chunks.mobs = overworld, map[geom.ChunkPos]*world.Image{}, map[geom.ChunkPos][]*nbt.Compound{}
 	d.levels.Info = port.LevelInfo{Raw: nbt.NewCompound().PutBool("initialized", false), Spawn: geom.BlockPos{X: 8, Y: 0, Z: 8}, Dimensions: []*world.Dimension{d.dimension(overworld), d.dimension("minecraft:the_nether")}}
 	d.home = d.levels.Info.Dimensions[0]
 	if _, err := d.levels.Open(context.Background()); err != nil {
@@ -167,7 +168,11 @@ func newDisk(data *registry.Data) *disk {
 }
 
 func (d *disk) dimension(name key.Key) *world.Dimension {
-	return &world.Dimension{Key: name, Type: d.data.ID("minecraft:dimension_type", name), Sections: 4, SkyLight: name == overworld, Coord: 1}
+	made := &world.Dimension{Key: name, Type: d.data.ID("minecraft:dimension_type", name), Sections: 4, SkyLight: name == overworld, Coord: 1}
+	if name == theEnd { // dragons fly high
+		made.Sections = 16
+	}
+	return made
 }
 
 func (d *disk) put(name key.Key, c *nbt.Compound) {

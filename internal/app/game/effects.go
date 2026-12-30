@@ -42,7 +42,7 @@ func (v vitals) AddEffect(e *entity.Entity, x cmds.Effect) bool {
 	if x.Particles {
 		flags = entities.Visible | entities.Icon
 	}
-	return v.entities.AddEffect(e, entities.Effect{ID: x.ID, Level: int32(x.Amplifier), Ticks: x.Ticks, Flags: flags}, entities.ByOrder, nil)
+	return v.entities.AddEffect(e, entities.Effect{ID: x.ID, Level: int32(x.Amplifier), Ticks: x.Ticks, Flags: flags}, entities.ByOrder, x.Source)
 }
 
 func (v vitals) RemoveEffect(e *entity.Entity, id registry.ID) bool {

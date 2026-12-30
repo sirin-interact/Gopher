@@ -111,6 +111,19 @@ func TestInventories(t *testing.T) {
 	})
 }
 
+func TestChestOnAJukeboxIsAChest(t *testing.T) {
+	r := newRig(t)
+	c := r.join("Steve")
+	r.do(func() {
+		s := r.screen(c)
+		s.Open(s.Playlist(container.Station{}, inventory.New(r.items, 27), func() int { return -1 }), text.Plain(""))
+		view, _ := r.api.Core().ViewInfo(c.id)
+		if info, err := r.api.Core().InvInfo(view.Top); err != nil || info.Kind != "CHEST" || info.Size != 27 {
+			t.Errorf("plugins see %+v, %v", info, err)
+		}
+	})
+}
+
 func TestForgottenInventories(t *testing.T) {
 	r := newRig(t)
 	r.do(func() {
