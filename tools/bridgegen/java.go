@@ -214,6 +214,9 @@ func (s *schema) javaLayout() []byte {
 		{"PACKET_CHANNEL", ring.PacketChannel}, {"PACKET_OPEN", ring.PacketOpen}, {"PACKET_ANSWER", ring.PacketAnswer}, {"PACKET_IN", ring.PacketIn},
 		{"PACKET_OUT", ring.PacketOut}, {"PACKET_INJECT", ring.PacketInject}, {"PACKET_MARK", ring.PacketMark}, {"PACKET_DIVERT", ring.PacketDivert},
 		{"PACKET_PLAYING", ring.PacketPlaying}, {"PACKET_CLOSE", ring.PacketClose}, {"PACKET_ADMIT", ring.PacketAdmit},
+		{"PACKET_DEFINE", ring.PacketDefine}, {"PACKET_CHUNK", ring.PacketChunk}, {"PACKET_ECHO", ring.PacketEcho},
+		{"ANSWER_DIVERT", ring.AnswerDivert}, {"ANSWER_CHUNKS", ring.AnswerChunks},
+		{"CHUNK_SLOTS", ring.ChunkSlots}, {"MAX_CHUNK_BODY", ring.MaxChunkBody},
 		{"CALL", int(ring.Call)}, {"RETURN", int(ring.Return)}, {"ONEWAY", int(ring.Oneway)}, {"PAD", int(ring.Pad)}, {"ERROR", int(ring.Error)},
 		{"EVENT", int(ring.Event)}, {"PREWAKE", int(ring.Prewake)}, {"HELLO", int(ring.Hello)}, {"MORE", ring.More}, {"HEADER", ring.HeaderSize},
 	} {
@@ -307,6 +310,10 @@ func (s *schema) javaCore() []byte {
 	g.p("    /** See {@link Link#moment}. */")
 	g.p("    public long moment() {")
 	g.p("        return link.moment();")
+	g.p("    }\n")
+	g.p("    /** See {@link Link#lastMoment}. */")
+	g.p("    public long lastMoment() {")
+	g.p("        return link.lastMoment();")
 	g.p("    }")
 	for _, m := range s.methods {
 		if m.kind != "op" {

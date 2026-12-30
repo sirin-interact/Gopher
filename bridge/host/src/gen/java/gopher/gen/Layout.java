@@ -6,7 +6,7 @@ package gopher.gen;
 public final class Layout {
     public static final long SCHEMA = 0x28c32500150afb0cL;
     public static final long MAGIC = 0x3142524548504f47L;
-    public static final int VERSION = 0x6;
+    public static final int VERSION = 0x7;
     public static final int OFF_MAGIC = 0x0;
     public static final int OFF_VERSION = 0x8;
     public static final int OFF_CHANNELS = 0xc;
@@ -61,6 +61,13 @@ public final class Layout {
     public static final int PACKET_PLAYING = 0x8;
     public static final int PACKET_CLOSE = 0x9;
     public static final int PACKET_ADMIT = 0xa;
+    public static final int PACKET_DEFINE = 0xb;
+    public static final int PACKET_CHUNK = 0xc;
+    public static final int PACKET_ECHO = 0xd;
+    public static final int ANSWER_DIVERT = 0x1;
+    public static final int ANSWER_CHUNKS = 0x2;
+    public static final int CHUNK_SLOTS = 0x40;
+    public static final int MAX_CHUNK_BODY = 0x20000;
     public static final int CALL = 0x1;
     public static final int RETURN = 0x2;
     public static final int ONEWAY = 0x3;

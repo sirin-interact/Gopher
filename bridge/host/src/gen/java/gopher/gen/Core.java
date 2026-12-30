@@ -18,6 +18,11 @@ public final class Core {
         return link.moment();
     }
 
+    /** See {@link Link#lastMoment}. */
+    public long lastMoment() {
+        return link.lastMoment();
+    }
+
     /** Op 100, sync, pure. */
     public List<PlayerInfo> serverOnline() {
         Stack.check(100);

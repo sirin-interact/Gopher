@@ -134,6 +134,34 @@ func (l *link) Remote() netip.AddrPort { return l.remote }
 // Queue copies the frame, so the caller may release it at once.
 func (l *link) Queue(f *buf.Frame) { l.QueueOwn(f.B) }
 
+// QueueChunk preserves the frame identity before the tick buffer flattens
+// it. Only bypass gathering for an eager tunnel with no earlier work.
+func (l *link) QueueChunk(f *buf.Frame, raw []byte) {
+	if l.tunnel == nil {
+		l.Queue(f)
+		return
+	}
+	l.mu.Lock()
+	if !l.takes(len(f.B)) {
+		l.mu.Unlock()
+		return
+	}
+	if l.begun && !l.busy && l.tick == nil && l.side == nil && l.ready == nil && l.tunnel.Eager() {
+		if chunks, ok := l.tunnel.(interface {
+			QueueChunk(*buf.Frame, []byte) error
+		}); ok {
+			if err := chunks.QueueChunk(f, raw); err != nil {
+				l.drop(fmt.Errorf("network: %w", err))
+			}
+			l.mu.Unlock()
+			return
+		}
+	}
+	l.reserve(len(f.B))
+	l.tick.B = append(l.tick.B, f.B...)
+	l.unlock()
+}
+
 func (l *link) QueueOwn(frame []byte) {
 	l.mu.Lock()
 	defer l.unlock()

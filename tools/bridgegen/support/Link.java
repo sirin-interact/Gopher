@@ -17,4 +17,9 @@ public interface Link {
     default long moment() {
         return 0;
     }
+
+    /** The same number at once, although something may still wait to be told to the core. */
+    default long lastMoment() {
+        return 0;
+    }
 }

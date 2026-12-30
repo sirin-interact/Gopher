@@ -1,0 +1,137 @@
+package sceptic;
+
+import java.lang.invoke.MethodType;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import org.bukkit.block.Block;
+import org.bukkit.entity.Entity;
+import org.bukkit.entity.Player;
+import org.bukkit.inventory.ItemStack;
+
+/** The classes of the official server, through which plugins change things without telling anybody. */
+final class Insides {
+    private static final String CRAFT = "org.bukkit.craftbukkit.";
+    /** The start of these names is how the server finds out what a plugin needs. */
+    private static final String INTERNALS = "net/minecraft/";
+
+    private record Wanted(Class<?> type, String name, int arguments) {}
+
+    private static final Map<Wanted, Method[]> METHODS = new ConcurrentHashMap<>();
+
+    private Insides() {}
+
+    private static boolean fits(Class<?>[] types, Object[] arguments) {
+        for (int i = 0; i < types.length; i++) {
+            if (arguments[i] != null && !MethodType.methodType(types[i]).wrap().returnType().isInstance(arguments[i])) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    static Object invoke(Object target, String name, Object... arguments) {
+        try {
+            boolean isStatic = target instanceof String;
+            Class<?> type = isStatic ? Class.forName((String) target) : target.getClass();
+            for (Method method : METHODS.computeIfAbsent(new Wanted(type, name, arguments.length), wanted ->
+                    java.util.Arrays.stream(type.getMethods()).filter(one -> one.getName().equals(name) && one.getParameterCount() == arguments.length
+                            && Modifier.isStatic(one.getModifiers()) == isStatic).toArray(Method[]::new))) {
+                if (fits(method.getParameterTypes(), arguments)) {
+                    method.setAccessible(true);
+                    return method.invoke(isStatic ? null : target, arguments);
+                }
+            }
+            throw new IllegalStateException(type.getName() + " has no " + name + " in " + INTERNALS);
+        } catch (InvocationTargetException e) {
+            throw e.getCause() instanceof RuntimeException failure ? failure : new IllegalStateException(e.getCause());
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    static Object handle(Object of) {
+        return invoke(of, "getHandle");
+    }
+
+    static Object official(ItemStack item) {
+        return invoke(CRAFT + "inventory.CraftItemStack", "asNMSCopy", item);
+    }
+
+    static ItemStack item(Object official) {
+        return (ItemStack) invoke(CRAFT + "inventory.CraftItemStack", "asBukkitCopy", official);
+    }
+
+    static Object pack(Player player) {
+        return invoke(handle(player), "getInventory");
+    }
+
+    static ItemStack carried(Player player, int slot) {
+        return item(invoke(pack(player), "getItem", slot));
+    }
+
+    /** Changes a stack in the hands of its owner. */
+    static void resize(Player player, int slot, int count) {
+        invoke(invoke(pack(player), "getItem", slot), "setCount", count);
+    }
+
+    static void put(Player player, int slot, ItemStack item) {
+        invoke(pack(player), "setItem", slot, official(item));
+    }
+
+    /** Writes the data of plugins into the stack itself, like libraries for NBT. */
+    static void mark(Player player, int slot, String word) {
+        Object stack = invoke(pack(player), "getItem", slot);
+        if ((boolean) invoke(stack, "isEmpty")) {
+            return;
+        }
+        Object tag = invoke("net.minecraft.nbt.TagParser", "parseCompoundFully", "{word:\"" + word + "\"}");
+        Object kind = constant("net.minecraft.core.component.DataComponents", "CUSTOM_DATA");
+        invoke(stack, "set", kind, invoke("net.minecraft.world.item.component.CustomData", "of", tag));
+    }
+
+    static Object constant(String type, String name) {
+        try {
+            return Class.forName(type).getField(name).get(null);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    static void setBlock(Block block, org.bukkit.block.data.BlockData data) {
+        invoke(handle(block.getWorld()), "setBlock", invoke(block, "getPosition"), invoke(data, "getState"), 3);
+    }
+
+    static org.bukkit.block.data.BlockData block(Block block) {
+        return (org.bukkit.block.data.BlockData) invoke(invoke(handle(block.getWorld()), "getBlockState", invoke(block, "getPosition")), "asBlockData");
+    }
+
+    static void move(Entity entity, double x, double y, double z) {
+        invoke(handle(entity), "setPos", x, y, z);
+    }
+
+    static List<Object> place(Entity entity) {
+        Object handle = handle(entity);
+        return List.of(x(handle), invoke(handle, "getY"), invoke(handle, "getZ"));
+    }
+
+    static Object x(Object handle) {
+        return invoke(handle, "getX");
+    }
+
+    static String mode(Player player) {
+        try {
+            Object handle = handle(player);
+            return ((Enum<?>) invoke(handle.getClass().getField("gameMode").get(handle), "getGameModeForPlayer")).name();
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    static Object level(Entity entity) {
+        return invoke(invoke(handle(entity), "level"), "getWorld");
+    }
+}

@@ -19,6 +19,7 @@ import gopher.live.player.HostPlayer;
 import io.netty.channel.ChannelFuture;
 import io.netty.channel.ChannelHandler;
 import java.lang.invoke.MethodHandle;
+import java.lang.invoke.VarHandle;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
 import java.nio.file.Path;
@@ -329,8 +330,8 @@ final class Hollow {
     /** Like on a real server, there is no connection before the player joins. */
     private void join(Object handle, HostPlayer player, Object connection) {
         call(handle, "setId", player.getEntityId());
-        set(handle, "early", connection == null);
         if (connection == null) {
+            set(handle, "early", true);
             return;
         }
         Object listener = Official.get(connection, "packetListener");
@@ -340,6 +341,8 @@ final class Hollow {
         }
         set(listener, "player", handle);
         set(handle, "connection", listener);
+        VarHandle.releaseFence();
+        set(handle, "early", false); // last, because other threads look at it without the lock
     }
 
     static Object profileOf(HostPlayer player) {
