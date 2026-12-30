@@ -22,7 +22,7 @@ data get storage a:b; data merge storage a:b {n:1,l:[1,2],s:"text",c:{d:1.5f},m:
 data modify storage a:b l append value 3; data modify storage a:b l insert 9 value 3; data modify storage a:b n append value 3; data modify storage a:b l merge value {}; data modify storage a:b c merge value 1; data modify storage a:b n set value 1
 data modify storage a:b t set string storage a:b s 1 2; data modify storage a:b t set string storage a:b s 3 2; data modify storage a:b t set string storage a:b s 9; data modify storage a:b t set string storage a:b c
 data modify storage a:b t set from storage a:b nothing; data modify storage a:b t set from entity Alice Pos; data modify storage a:b {} set value {}; data modify storage a:b t set value {; data modify storage a:b t
-data modify storage a:b f set compute default float 1.5; data modify storage a:b f set compute default integer {type:"uniform",min:1,max:2}; data modify storage a:b f set compute block 1 2 3 integer nonsense; data modify storage a:b f set compute entity Alice float {}
+data modify storage a:b f set compute default float {type:"constant",value:1.5}; data modify storage a:b f set compute default integer {type:"uniform",min:1,max:2}; data modify storage a:b f set compute block 1 2 3 integer nonsense; data modify storage a:b f set compute entity Alice float {}
 data remove storage a:b s; data remove storage a:b s; data remove storage a:b {}
 `
 
@@ -128,7 +128,7 @@ func TestDataChanges(t *testing.T) {
 			{"modify # t merge value {a:2,b:{c:1}}", "", `{l:[0,"n",1,2],a:2,b:{c:1}}`},
 			{"modify # t set from # t.b", "", `{c:1}`},
 			{"modify # t.c set string storage x:x n", "", `{c:"n"}`},
-			{"modify # t.c set compute default integer 5", "", `{c:5}`},
+			{`modify # t.c set compute default integer {type:"constant",value:5}`, "", `{c:5}`},
 			{"modify # t.c append value 2", "commands.data.modify.expected_list(5)", `{c:5}`},
 			{"modify # t.c merge value {}", "commands.data.modify.expected_object(5)", `{c:5}`},
 			{"modify # t.d.e set value 1b", "", `{c:5,d:{e:1b}}`},
@@ -376,7 +376,7 @@ func TestFailedInsert(t *testing.T) {
 func TestDataOfEveryVersion(t *testing.T) {
 	eachVersion(t, func(t *testing.T, g *game, c *Commands) {
 		computes := g.data.Version.Protocol >= 777
-		c.Run(c.ConsoleSource(true), "data modify storage a:b x set compute default integer 5")
+		c.Run(c.ConsoleSource(true), `data modify storage a:b x set compute default integer {type:"constant",value:5}`)
 		equal(t, "compute", stored(t, c, "a:b") == "{x:5}", computes)
 		for word, folder := range map[string]string{"integer": wholeNumber, "float": realNumber} {
 			read, names := 0, c.fileNames(folder, ".json")

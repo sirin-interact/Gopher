@@ -239,7 +239,8 @@ func (w *worker) step(e *entity.Entity, n *itemMotion, gravity float64) (f felt,
 	b, friction := &e.Next, itemDrag
 	speed := b.Vel
 	var c entity.Contact
-	stuck := w.space.Stuck(entity.Grow(b.Box(), -boxMargin, -boxMargin, -boxMargin), entity.Stance{})
+	inner := entity.Grow(b.Box(), -boxMargin, -boxMargin, -boxMargin)
+	stuck := w.room.ends.Reaches(inner) || w.space.Stuck(inner, entity.Stance{})
 	if stuck {
 		w.escape(e, b)
 		b.Pos = plus(b.Pos, b.Vel)
@@ -318,6 +319,9 @@ func (s *Entities) mergeItem(l *tick.Level, id entity.ID) {
 		return true
 	})
 	for _, o := range near {
+		if !alive(e) {
+			return
+		}
 		other := o.Logic.(*Item)
 		if !alive(o) || !s.together(it, other) {
 			continue

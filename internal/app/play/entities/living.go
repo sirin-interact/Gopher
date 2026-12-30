@@ -320,6 +320,9 @@ func (s *Entities) burn(e *entity.Entity, l *Living) {
 
 // die is called once, right after the health ran out.
 func (s *Entities) die(e *entity.Entity, l *Living, src Source) {
+	if l.leaving {
+		return // it is already dying
+	}
 	p, isPlayer := e.Logic.(*Player)
 	if !isPlayer {
 		s.perish(e, l, nil, src)
@@ -340,7 +343,7 @@ func (s *Entities) perish(e *entity.Entity, l *Living, p *Player, src Source) {
 	if p != nil && s.env.Parting != nil {
 		s.env.Parting(p)
 	}
-	if !alive(e) {
+	if !alive(e) || s.leaves(e) {
 		return // whoever was asked about a totem or a statistic took it away
 	}
 	d, level, at, mouth := Death{Source: src}, s.Level(e), e.Body.Pos, s.mouth(e)
@@ -352,9 +355,13 @@ func (s *Entities) perish(e *entity.Entity, l *Living, p *Player, src Source) {
 		s.leave(e, m, src, &d)
 	}
 	d.Cry, d.Health = s.lastCry(e), l.Value(s.known.maxHealth)
+	worn := l.Gear
 	l.leaving = true
 	dies := s.env.Listener.Dying(e, &d)
 	l.leaving = false
+	if now, ok := e.Logic.(*Mob); ok {
+		m, l = now, &now.Living // a plugin may have rewritten it
+	}
 	if !dies {
 		if alive(e) && l.Dead() {
 			s.SetHealth(e, float32(min(d.Health, l.Value(s.known.maxHealth))))
@@ -362,6 +369,10 @@ func (s *Entities) perish(e *entity.Entity, l *Living, p *Player, src Source) {
 		return
 	}
 	if !alive(e) {
+		if p == nil && e.Removed == entity.Discarded { // plugins do that who want no corpses, but the loot
+			s.unpacks(e)
+			s.bequeath(e, &d, level, at, mouth)
+		}
 		return
 	}
 	if p != nil {
@@ -378,7 +389,7 @@ func (s *Entities) perish(e *entity.Entity, l *Living, p *Player, src Source) {
 		s.show(e, &out.EntityStatus{ID: int32(e.ID), Code: s.known.death})
 		s.setPose(e, s.known.dying)
 	}
-	if isMob {
+	if isMob && alive(e) {
 		if x, ok := m.Nature.(interface {
 			divide(*Entities, *entity.Entity)
 		}); ok {
@@ -389,6 +400,22 @@ func (s *Entities) perish(e *entity.Entity, l *Living, p *Player, src Source) {
 		s.farewell(e, l)
 	}
 	s.unpacks(e)
+	if l = LivingOf(e); d.shed != [gearSlots]bool{} && alive(e) { // before anybody hears of the drops
+		s.dress(e, l, func(slot uint8) item.Stack {
+			if st := l.Gear[slot]; !d.shed[slot] || !item.Equal(st, worn[slot]) { // a plugin may have given it something else
+				return st
+			}
+			return item.Stack{}
+		})
+	}
+	if s.in(s.rooms[level.Index], e) {
+		s.noise(e, noise.Die)
+	}
+	s.bequeath(e, &d, level, at, mouth)
+}
+
+// bequeath leaves the loot and the experience of somebody who has died.
+func (s *Entities) bequeath(e *entity.Entity, d *Death, level *tick.Level, at, mouth geom.Vec3) {
 	for _, st := range d.Drops {
 		s.DropItem(level, mouth, s.scattered(), st, throwDelay)
 	}
@@ -397,9 +424,6 @@ func (s *Entities) perish(e *entity.Entity, l *Living, p *Player, src Source) {
 		if by := level.Ents.ByID(LivingOf(e).Attacker()); by != nil && worth > 0 {
 			s.env.Feats.Tell(by, feat.Feat{Kind: "minecraft:kill_mob_near_sculk_catalyst", Entity: e})
 		}
-	}
-	if s.in(s.rooms[level.Index], e) {
-		s.noise(e, noise.Die)
 	}
 	s.Award(level, at, d.Experience)
 }

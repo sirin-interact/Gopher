@@ -5,6 +5,7 @@ import com.destroystokyo.paper.entity.TargetEntityInfo;
 import gopher.boot.HostContext;
 import gopher.gen.AttrState;
 import gopher.gen.EffectFlag;
+import gopher.gen.EntityInfo;
 import gopher.gen.Flag;
 import gopher.gen.Num;
 import gopher.live.FieldTable;
@@ -67,8 +68,30 @@ public abstract class HostLiving extends HostEntity implements LivingEntity {
     private static final Key USUAL_STYLE = Key.key("minecraft", "default");
 
     private volatile HostEquipment equipment;
+    private double lastHealth;
+    private double lastMaxHealth;
 
     // ---- health ----
+
+    /** Whoever leaves with its chunk keeps its health. */
+    final void ended(double health, double maxHealth) {
+        lastHealth = health;
+        lastMaxHealth = maxHealth;
+    }
+
+    @Override
+    protected double lastNumber(Num what, EntityInfo last) {
+        return switch (what) {
+            case HEALTH -> lastHealth;
+            case MAXHEALTH -> formerMaxHealth();
+            default -> super.lastNumber(what, last);
+        };
+    }
+
+    private double formerMaxHealth() {
+        Double usual = lastMaxHealth > 0 ? null : AttributeValues.usual(getType().getKey(), Attribute.MAX_HEALTH);
+        return usual == null ? lastMaxHealth : usual;
+    }
 
     @Override
     public double getHealth() {
@@ -345,24 +368,23 @@ public abstract class HostLiving extends HostEntity implements LivingEntity {
             change(core -> core.entitySetAttribute(getEntityId(), number, Double.NaN));
             state = ask(id -> Live.core().entityAttribute(id, number));
         }
+        Double usual = AttributeValues.usual(getType().getKey(), attribute);
         if (state == null) {
-            return isDead() ? formerAttribute(attribute) : null;
+            return isDead() ? former(attribute, usual) : null;
         }
-        AttributeInstance usual = AttributeValues.defaults(getType().getKey()).getAttribute(attribute);
-        HostAttribute instance = AttributeValues.of(attribute, usual == null ? state.base() : usual.getBaseValue(),
+        HostAttribute instance = AttributeValues.of(attribute, usual == null ? state.base() : usual,
                 changed -> store(number, changed.store()));
         instance.load(state);
         return instance;
     }
 
-    /** What is gone has the values of its kind, and changes lead nowhere. */
-    private AttributeInstance formerAttribute(Attribute attribute) {
-        AttributeInstance usual = AttributeValues.defaults(getType().getKey()).getAttribute(attribute);
-        if (usual == null && (official() == null || !Handles.knows(official(), attribute))) {
-            return null;
+    /** Plugins divide the health of who has just died or left by the most that it had. */
+    private AttributeInstance former(Attribute attribute, Double usual) {
+        Double base = attribute == Attribute.MAX_HEALTH ? Double.valueOf(formerMaxHealth()) : usual;
+        if (base == null && official() != null && Handles.knows(official(), attribute)) {
+            base = ElementKinds.Attributes.getDefaultValue(attribute); // a plugin has given it to the being
         }
-        return AttributeValues.of(attribute, usual == null ? ElementKinds.Attributes.getDefaultValue(attribute) : usual.getBaseValue(),
-                changed -> { });
+        return base == null ? null : AttributeValues.of(attribute, base, changed -> {});
     }
 
     private void store(int attribute, AttrState state) {
@@ -422,7 +444,7 @@ public abstract class HostLiving extends HostEntity implements LivingEntity {
                 | (effect.hasParticles() ? 1 << EffectFlag.PARTICLES.ordinal() : 0)
                 | (effect.hasIcon() ? 1 << EffectFlag.ICON.ordinal() : 0);
         int type = Registries.EFFECTS.of(effect.getType());
-        return Boolean.TRUE.equals(ask(id -> Live.core().entityEffectAdd(
+        return Boolean.TRUE.equals(act(id -> Live.core().entityEffectAdd(
                 id, type, effect.getDuration(), effect.getAmplifier(), flags)));
     }
 

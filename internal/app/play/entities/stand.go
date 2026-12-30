@@ -348,14 +348,16 @@ func (s *Entities) fell(e *entity.Entity, x *Stand, src Source, drops []item.Sta
 			}
 		}
 	}
-	if !s.env.Listener.Dying(e, &d) || !alive(e) {
+	if !s.env.Listener.Dying(e, &d) || !alive(e) && e.Removed != entity.Discarded {
 		return
 	}
-	if drops != nil {
+	if alive(e) && drops != nil {
 		s.play(e, "minecraft:entity.armor_stand.break", 1, 1, true)
 		s.splinter(e)
 	}
-	s.exit(e, entity.Killed)
+	if alive(e) {
+		s.exit(e, entity.Killed)
+	}
 	for _, st := range d.Drops {
 		if st.Count > 0 {
 			s.Pop(l, at, st)

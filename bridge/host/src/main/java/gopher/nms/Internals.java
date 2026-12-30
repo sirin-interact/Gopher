@@ -248,6 +248,13 @@ public final class Internals {
         }
     }
 
+    /** Somebody has left, and all plugins have heard of it. */
+    public static void left(HostPlayer player) {
+        if (areReady()) {
+            hollow().connections().left(player.getUniqueId());
+        }
+    }
+
     /** Somebody looks at another window, or at none when the number is zero. */
     public static void windowChanged(HostHuman player, int number) {
         if (current != null && player.official() != null && areReady()) {
@@ -272,6 +279,14 @@ public final class Internals {
     public static void mapChanged(HostMapView view, MapInfo info) {
         if (areReady()) {
             MapAccess.adorn(view, info);
+        }
+    }
+
+    /** A command is about to run. What its player did before in a window that only plugins know waits for the next tick. */
+    public static void beforeCommand() {
+        Internals internals = current;
+        if (internals != null && internals.hollow.state() == Future.State.SUCCESS) {
+            Menus.catchUp();
         }
     }
 

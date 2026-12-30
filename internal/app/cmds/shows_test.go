@@ -107,6 +107,27 @@ func stageGame() (*game, *Commands) {
 	return g, New(env)
 }
 
+func TestForcedModes(t *testing.T) {
+	g, _ := stageGame()
+	alice := g.join("Alice", 0, 0, 0, 4)
+	env, forced := g.env(), -1
+	env.DefaultMode = func(uint8) { forced = 0 }
+	run := func(want int) {
+		t.Helper()
+		if n, ok := New(env).Run(PlayerSource(alice, g.levels[0]), "defaultgamemode creative"); n != want || !ok {
+			t.Errorf("returned %d, %v instead of %d", n, ok, want)
+		}
+	}
+	run(0)
+	env.ForceMode = func(mode uint8) int {
+		if forced++; mode != 1 || forced != 1 {
+			t.Errorf("mode %d, call %d after the default mode", mode, forced)
+		}
+		return 7
+	}
+	run(7)
+}
+
 func TestShows(t *testing.T) {
 	g, c := stageGame()
 	alice, bob := g.join("Alice", 0, 0, 0, 4), g.join("Bob", 20, 0, 0, 0)

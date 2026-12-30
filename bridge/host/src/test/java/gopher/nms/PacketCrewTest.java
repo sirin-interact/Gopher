@@ -94,6 +94,22 @@ class PacketCrewTest {
         assertEquals(List.of("1:2", "0:1", "0:3"), desk.done);
     }
 
+    /** As on a real server, a task that fails costs nobody else anything. */
+    @Test
+    @Timeout(value = 90, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    void tasksOfPluginsMayFail() throws Exception {
+        Desk desk = new Desk(1);
+        desk.threads.getFirst().execute(() -> {
+            throw new IllegalStateException("on purpose");
+        });
+        desk.threads.getFirst().execute(() -> {
+            throw new StackOverflowError("on purpose");
+        });
+        desk.wire.send(Layout.PACKET_OUT, 0, 1);
+        desk.until(() -> desk.done.contains("0:1"));
+        assertFalse(desk.threads.getFirst().isShuttingDown());
+    }
+
     /** A real server sends from the thread that plugins give their work to, so that work never overtakes a packet. */
     @Test
     @Timeout(value = 90, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)

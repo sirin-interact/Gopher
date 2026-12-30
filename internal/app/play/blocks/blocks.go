@@ -51,6 +51,8 @@ type Env struct {
 	Regions func(*tick.Level, []tick.RegionKey) []tick.RegionKey
 	// Settings returns what the owner has decided about a level. Nil stands for the usual settings everywhere.
 	Settings func(*tick.Level) Settings
+	// Edges returns where the border of a level is. Nil stands for levels without one.
+	Edges func(*tick.Level) (west, north, east, south float64)
 	// Chained is the longest chain of neighbour updates one change may start. Negative means no limit.
 	Chained int
 	// Conceals names places that clients must not learn about. It may be nil.
@@ -368,9 +370,10 @@ func (b *Blocks) Renew() {
 
 // AddLevel makes blocks of l live. The engine must know the level already.
 func (b *Blocks) AddLevel(l *tick.Level, w *world.World) {
-	lvl := &level{Level: l, b: b, world: w, space: b.shapes.Space(l.Blocks), announced: map[blockEvent]struct{}{}, burnouts: map[pos]*burnout{}, ears: map[geom.ChunkPos][]*ear{}, audience: map[geom.ChunkPos]bool{}}
+	lvl := &level{Level: l, b: b, world: w, space: b.shapes.Space(l.Blocks), ends: entity.NoBorder, announced: map[blockEvent]struct{}{}, burnouts: map[pos]*burnout{}, ears: map[geom.ChunkPos][]*ear{}, audience: map[geom.ChunkPos]bool{}}
 	lvl.ticks, lvl.tickBlock, lvl.tickFluid, lvl.findLying = lvl.active, lvl.runBlock, lvl.runFluid, lvl.addLying
 	lvl.findVisitor = lvl.meet
+	lvl.space.Border = &lvl.ends
 	lvl.learn()
 	if lvl.obey(Usual()); b.env.Settings != nil {
 		lvl.obey(b.env.Settings(l))
@@ -407,6 +410,7 @@ type Engine interface {
 func (b *Blocks) Install(e Engine, workers int) {
 	b.picks = make([]picks, workers)
 	e.AddSerial(system{"listeners", func(*tick.Tick) { b.hot = b.env.Listener.Wants() }})
+	e.AddSerial(system{"borders", func(*tick.Tick) { b.each((*level).findEnds) }})
 	e.AddSerial(tick.Resting(system{"block ticks", b.runBlockTicks}))
 	e.AddSerial(tick.Resting(system{"fluid ticks", b.runFluidTicks}))
 	e.AddSerial(system{"digging", b.advanceDigging})

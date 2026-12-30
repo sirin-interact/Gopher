@@ -396,7 +396,7 @@ func (s *Entities) useLead(p *Player, e *entity.Entity, t Touch) (done bool) {
 	r, slot := s.roomOf(e), p.slot(t.Off)
 	st, tied := p.Inventory.Get(slot), r.leadOf(e)
 	if t.Sneaks && len(r.tied) > 0 {
-		if s.tieAll(r, p, e, t.Off) {
+		if s.tieAll(r, p, e, t.Off) || !alive(e) {
 			return true
 		}
 	}
@@ -456,7 +456,10 @@ func monsterRides(s *Entities, e *entity.Entity, _ *Mob) bool {
 // tieAll ties everything that a player leads to another holder.
 func (s *Entities) tieAll(r *room, p *Player, to *entity.Entity, off bool) (some bool) {
 	for _, e := range r.heldBy(p.Entity, to.Body.Pos) {
-		if e == to || s.HolderOf(to) == e || !s.env.Listener.Tying(e, to, p, off) || !s.in(r, e) || !s.in(r, to) || s.HolderOf(e) != p.Entity {
+		if !alive(to) {
+			break
+		}
+		if !alive(e) || e == to || s.HolderOf(to) == e || !s.env.Listener.Tying(e, to, p, off) || !s.in(r, e) || !s.in(r, to) || s.HolderOf(e) != p.Entity {
 			continue
 		}
 		some = s.Lead(e, to) || some

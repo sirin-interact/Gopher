@@ -394,6 +394,18 @@ func testSnooping(t *testing.T, version string) {
 		return e.alice.Window() > 0 && len(slots) > 3 && slots[3].Count == 1
 	})
 	e.alice.must("close the window", e.alice.CloseWindow())
+	for stars := range 5 {
+		e.command("snoop treasure Alice")
+		e.alice.until("a treasure", func() bool {
+			slots := e.alice.Slots()
+			return e.alice.Window() > 0 && len(slots) == 27+36 && slots[0].Count == 1
+		})
+		e.alice.must("take the star", e.alice.Click(0, 0, client.Pickup))
+		e.alice.must("keep the star", e.alice.Click(27+9+stars, 0, client.Pickup))
+		e.alice.must("close the window", e.alice.CloseWindow())
+		e.alice.runs("snoop count")
+		e.says(fmt.Sprintf("Alice has %d stars", stars+1))
+	}
 	e.bob.Close()
 	e.says("Remembers")
 	e.command("snoop trip Alice")
@@ -413,6 +425,12 @@ func testSnooping(t *testing.T, version string) {
 		b.Close()
 	}
 	e.says("Nobody is stuck")
+	first, _ := e.enter("Carl")
+	carl, _ := e.enter("Carl") // instead of the first
+	<-first.Done()
+	e.command("kick Carl")
+	<-carl.Done()
+	e.says("Remembers Carl")
 	if complaint := regexp.MustCompile(`(?:WARN|ERROR)\]: \[SnoopPlugin\].*`).FindString(e.output()); complaint != "" {
 		t.Error(complaint)
 	}
@@ -537,6 +555,7 @@ func tryHiddenOres(e *insider) {
 	hole := geom.BlockPos{X: from.X, Y: from.Y + 4, Z: from.Z + 4}
 	e.command("gamemode creative Alice")
 	e.says("Creative Mode")
+	e.alice.seesBlock(hole, "minecraft:stone") // the plugin takes a while for what she gets
 	e.alice.must("dig", e.alice.Dig(soon(e.T), hole, geom.West))
 	hole.X++
 	carl.seesBlock(hole, ore)

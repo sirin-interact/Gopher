@@ -41,6 +41,8 @@ type Avatar struct {
 	Mode, Previous int8 // Previous is -1 when there is none
 	Death          *out.Death
 	PortalCooldown int32
+	// Force may change the mode, and returns it, once Player has its body. It may be nil.
+	Force func(*Player) (mode int8)
 }
 
 // Step is what the blocks say about a step of a player.
@@ -60,11 +62,13 @@ type Game interface {
 	// Approach loads the land at a place and calls done, perhaps at once, when it is there or cannot be had.
 	Approach(at Place, done func())
 	Save(*entity.Entity) *nbt.Compound
-	// Join puts a new player into a level. Move puts it somewhere else, perhaps in another level, also after it died. Leave takes it
-	// out of the world. None of them asks plugins or tells the client of the player.
+	// Join puts a new player into a level. Move puts it somewhere else, perhaps in another level, also after it died, and returns the
+	// level that it is in then. Leave takes it out of the world. None of them asks plugins or tells the client of the player.
 	Join(e *entity.Entity, at Place)
-	Move(e *entity.Entity, to Place)
+	Move(e *entity.Entity, to Place) *tick.Level
 	Leave(*entity.Entity)
+	// Free takes a player off its vehicle and everything off the player, in whatever level it is.
+	Free(*entity.Entity)
 	// Look and Walk carry out what a client has done. Walk returns false when the player is dead or somewhere else afterwards.
 	Look(*entity.Entity, geom.Rot)
 	Walk(e *entity.Entity, to geom.Vec3, ground bool) bool
@@ -391,9 +395,7 @@ func (s *Service) SaveOne(p *Player) { s.saves.put(p.profile.ID, s.opt.Game.Save
 func (s *Service) Disconnect(reason text.Text) {
 	s.sendAway(reason)
 	for _, p := range slices.Clone(s.players) {
-		p.viewer.CatchUp()
-		p.link.Close(reason)
-		s.leave(p, s.opt.Plain(reason))
+		p.end(reason)
 	}
 }
 

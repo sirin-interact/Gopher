@@ -135,6 +135,8 @@ type Hit struct {
 	// Done is told when a hit on a living being is over, also when a shield held off all of it. It hears nothing of hits that
 	// somebody refused, or of those on stands and things. Nil when nobody asks.
 	Done func(Harm)
+
+	layering
 }
 
 // Harm is what a hit was before armor, enchantments and effects count.
@@ -159,7 +161,8 @@ type Death struct {
 	Health     float64 // of who lives on after all
 	Cry        Cry
 
-	worth int32 // what a catalyst gets out of it, also when no player had a part in it
+	shed  [gearSlots]bool // pieces of equipment that are among the drops
+	worth int32           // what a catalyst gets out of it, also when no player had a part in it
 }
 
 // Legacy is the experience that a player begins its next life with.

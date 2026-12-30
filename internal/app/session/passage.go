@@ -91,7 +91,7 @@ func (s *Service) await(a *arrival) {
 // depart lets the player leave after those who have lost the connection before.
 func (s *Service) depart(p *Player, why string) {
 	p.lost = true
-	s.passage.out = append(s.passage.out, func() { s.leave(p, why) })
+	s.passage.out = append(s.passage.out, func() { s.leave(p, why, nil) })
 	s.next()
 }
 

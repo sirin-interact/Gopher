@@ -251,14 +251,13 @@ func (s *Entities) takeOrb(p *Player, e *entity.Entity, o *Orb) {
 		return
 	}
 	s.taken(e, p.Entity, 1)
-	o.Count--
-	if o.Count <= 0 {
-		s.exitAs(e, entity.Killed, Taken)
-	}
 	if left := s.mend(p, e, o.Value); left > 0 {
 		if left = s.env.Listener.Learning(p, e, left); left != 0 {
 			s.AddExperience(p, left)
 		}
+	}
+	if o.Count--; o.Count <= 0 && alive(e) { // only now, because listeners look at it
+		s.exitAs(e, entity.Killed, Taken)
 	}
 }
 

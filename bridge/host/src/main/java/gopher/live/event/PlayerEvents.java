@@ -360,6 +360,7 @@ final class PlayerEvents {
     }
 
     private static void command(Events.PlayerCommandPreprocess e) {
+        Internals.beforeCommand();
         String line = '/' + e.line();
         PlayerCommandPreprocessEvent event = new PlayerCommandPreprocessEvent(
                 Wire.player(e.p()), line, new HashSet<>(Live.players().online()));

@@ -575,6 +575,9 @@ func TestWorldState(t *testing.T) {
 	g.says(t, c, "gamerule random_tick_speed 0", "commands.gamerule.set(random_tick_speed, 0)")
 	g.says(t, c, "difficulty", "commands.difficulty.query(options.difficulty.easy)")
 	g.says(t, c, "difficulty easy", "commands.difficulty.failure(options.difficulty.easy)")
+	g.data.Version.Protocol = namesDifficulties - 1
+	g.says(t, c, "difficulty easy", "commands.difficulty.failure(easy)")
+	g.data.Version.Protocol = 779
 	g.says(t, c, "difficulty hard", "commands.difficulty.success(options.difficulty.hard)")
 	equal(t, "difficulty", g.level, 3)
 	g.says(t, c, "weather rain 10s", "commands.weather.set.rain")
