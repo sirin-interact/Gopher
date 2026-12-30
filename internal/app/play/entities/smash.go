@@ -141,7 +141,7 @@ func (s *Entities) spins(r *room, p *Player) {
 			return
 		}
 		if s.env.Listener.Spinning(p.Entity, victim) && s.in(r, victim) && s.in(r, p.Entity) {
-			s.Attack(p, victim)
+			s.Strike(p, victim) // whatever the main hand holds, they touch
 			if s.in(r, p.Entity) {
 				s.SetVelocity(p.Entity, scaled(p.pace, geom.Vec3{X: 1, Y: 1, Z: 1}, spinBounce))
 			}

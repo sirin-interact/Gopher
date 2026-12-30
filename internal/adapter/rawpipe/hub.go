@@ -112,6 +112,7 @@ func (h *Hub) Detach() {
 	for _, c := range all {
 		c.answer(false)
 		c.straighten()
+		c.settle()
 	}
 }
 
@@ -149,7 +150,7 @@ func (h *Hub) Receive(method uint16, connection uint32, body []byte) error {
 		}
 		c.passed(body)
 	case ring.PacketClose:
-		c.hangUp()
+		c.closed()
 	case ring.PacketAdmit:
 		if len(body) == 0 {
 			return errors.New("empty profile")

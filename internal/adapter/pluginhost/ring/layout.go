@@ -84,7 +84,7 @@ const (
 	PacketMark               // comes back when everything before it has passed
 	PacketDivert             // up: from now on plugins want to see this connection
 	PacketPlaying            // down: the login is over, payload: uuid of the player
-	PacketClose              // either side ends the connection
+	PacketClose              // either side ends the connection. Up: the handlers of the plugins are gone
 	PacketAdmit              // up: a plugin vouches for a player, payload: his profile and address. The packet with his name comes next
 )
 

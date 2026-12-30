@@ -12,7 +12,6 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
-	"github.com/sirin-interact/gopher/internal/domain/loot"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
@@ -146,7 +145,7 @@ const (
 
 // Hurt damages an entity and reports whether that did anything. The entity may be gone afterwards.
 func (s *Entities) Hurt(e *entity.Entity, src Source, amount float32) bool {
-	if !alive(e) || s.leaves(e) {
+	if !alive(e) || s.leaves(e) { // or a fish that a bucket has caught would leave its loot as well
 		return false
 	}
 	switch l := e.Logic.(type) {
@@ -334,43 +333,59 @@ func (s *Entities) hurtLiving(e *entity.Entity, l *Living, src Source, amount fl
 	}
 	amount = max(amount, 0)
 	harm := Harm{Dealt: countable(amount)}
-	if h.freezing && s.data.Tagged(entityTypes, "minecraft:freeze_hurts_extra_types", e.Type) {
+	cold := h.freezing && s.data.Tagged(entityTypes, "minecraft:freeze_hurts_extra_types", e.Type)
+	if cold {
 		amount *= freezeExtra
 	}
-	if h.onHelmet && l.Gear[Head].Count > 0 {
-		s.wearOff(e, l, src.Type, amount, Head)
+	struck := amount
+	helmet := h.onHelmet && l.Gear[Head].Count > 0
+	if helmet {
 		amount *= helmetShare
 	}
 	amount = countable(amount)
 	fresh := l.pause <= l.MostPause()/2 || h.ignoresCooldown // later only the difference to a harder hit counts
-	hit := Hit{Source: src, Amount: amount}
+	hit := Hit{Source: src, Amount: amount, layering: layering{of: s, victim: e, about: h, base: harm.Dealt, cold: cold, helmet: helmet, last: amount}}
 	if !fresh {
 		if amount <= l.lastHurt {
+			if helmet {
+				s.wearOff(e, l, src.Type, struck, Head)
+			}
 			return false
 		}
+		hit.earlier = l.lastHurt
 		hit.Amount -= l.lastHurt
 	}
+	hit.whole = hit.Amount
 	earlier := amount - hit.Amount
 	if s.wards(e, &hit) || !s.permits(e, &hit) || !alive(e) || LivingOf(e) != l || l.Dead() {
 		return false
 	}
+	if helmet {
+		s.wearOff(e, l, src.Type, struck, Head)
+	}
 	hit.Amount = countable(hit.Amount)
 	armored(e, &hit)
-	l.lastHurt = amount
+	layers := *hit.layered()
+	l.lastHurt = hit.last
 	before := l.pause
 	if fresh {
 		l.pause = l.MostPause()
 	}
 	harm.Taken = earlier + hit.Amount
-	if blocked, ok := s.shielded(e, &src, h, hit.Amount); ok && blocked >= hit.Amount {
-		if l.lastHurt = 0; alive(e) && s.roomOf(e).set.QuickShields {
-			l.pause = before
+	if hit.guarded {
+		blocked := hit.Amount - layers.Until(LayerShield)
+		if p, ok := e.Logic.(*Player); ok && p.Blocking() { // a listener may have lowered the shield
+			s.blocks(p, &src, hit.Amount, blocked)
 		}
-		hit.over(Harm{Dealt: harm.Dealt, Blocked: true})
-		return false
-	} else if ok {
+		if blocked >= hit.Amount {
+			if l.lastHurt = 0; alive(e) && s.roomOf(e).set.QuickShields {
+				l.pause = before
+			}
+			hit.over(Harm{Dealt: harm.Dealt, Blocked: true})
+			return false
+		}
 		hit.Amount -= blocked
-		l.lastHurt -= blocked
+		l.lastHurt = max(l.lastHurt-blocked, 0)
 		harm.Taken, harm.Blocked = harm.Taken-blocked, true
 	}
 	if p, ok := e.Logic.(*Player); ok {
@@ -395,7 +410,7 @@ func (s *Entities) hurtLiving(e *entity.Entity, l *Living, src Source, amount fl
 			m.mind.noted = m.blamedAt
 		}
 	}
-	s.takeHealth(e, l, &src, h, hit.Amount)
+	s.takeHealth(e, l, &src, h, &layers)
 	hit.over(harm)
 	s.smarts(e, l)
 	s.noise(e, noise.Hurt)
@@ -423,36 +438,17 @@ func (s *Entities) countPain(e *entity.Entity, src *Source, suffered, dealt key.
 	}
 }
 
-// takeHealth takes the damage that armor, enchantments and absorption leave.
-func (s *Entities) takeHealth(e *entity.Entity, l *Living, src *Source, h *hurt, amount float32) {
-	if !h.ignoresArmor {
-		if _, ok := e.Logic.(*Player); ok {
-			s.wearOff(e, l, src.Type, amount, Feet, Legs, Chest, Head)
-		}
-		armor, toughness := float32(math.Floor(l.Value(s.known.armor))), float32(l.Value(s.known.toughness))
-		share := min(max(armor-amount/(2+toughness/4), armor*0.2), 20) / armorDivisor
-		if weapon := weaponOf(src); weapon.Patch != nil {
-			share = min(max(s.env.Spells.Change(loot.ArmorShare, gearNames[MainHand], weapon, share, s.hitContext(e, *src)), 0), 1)
-		}
-		amount *= 1 - share
+// takeHealth takes what armor, enchantments and absorption leave of a hit, and wears them off.
+func (s *Entities) takeHealth(e *entity.Entity, l *Living, src *Source, h *hurt, x *Layers) {
+	if _, ok := e.Logic.(*Player); ok && !h.ignoresArmor {
+		s.wearOff(e, l, src.Type, x.Until(LayerShield), Feet, Legs, Chest, Head)
 	}
-	if level := l.Effect(s.known.resistance); level > 0 && !h.ignoresEffects && !h.ignoresResistance {
-		less := amount * (1 - float32(min(level, fullShare))/fullShare)
-		s.countPain(e, src, "minecraft:damage_resisted", "minecraft:damage_dealt_resisted", amount-less)
-		amount = less
+	if resisted := x.Until(LayerArmor) - x.Until(LayerResistance); resisted > 0 {
+		s.countPain(e, src, "minecraft:damage_resisted", "minecraft:damage_dealt_resisted", resisted)
 	}
-	if !h.ignoresEffects && !h.ignoresEnchantments {
-		var points float32
-		for slot, st := range l.Gear {
-			if st.Count > 0 && st.Patch != nil {
-				points = s.env.Spells.Change(loot.Protection, gearNames[slot], st, points, s.hitContext(e, *src))
-			}
-		}
-		amount *= 1 - min(max(points, 0), 20)/armorDivisor
-	}
-	left := max(amount-l.Absorption, 0)
-	s.countPain(e, src, "minecraft:damage_absorbed", "minecraft:damage_dealt_absorbed", amount-left)
-	s.SetAbsorption(e, l.Absorption-(amount-left))
+	left, absorbed := x.Until(LayerAbsorption), min(countable(float32(-x[LayerAbsorption])), x.Until(LayerMagic))
+	s.countPain(e, src, "minecraft:damage_absorbed", "minecraft:damage_dealt_absorbed", absorbed)
+	s.SetAbsorption(e, l.Absorption-absorbed)
 	if left == 0 {
 		return
 	}

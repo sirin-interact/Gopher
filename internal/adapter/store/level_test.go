@@ -663,3 +663,41 @@ func treesBelow(t *testing.T, dir string) map[string]*nbt.Compound {
 	}
 	return out
 }
+
+func TestHardcoreIsAlwaysHard(t *testing.T) {
+	normal := uint8(2)
+	for _, version := range []int32{4671, 4790, 4903, 5023, 5141} {
+		o := Options{Dir: filepath.Join(t.TempDir(), "world"), Data: testData(t, version), New: &NewWorld{Difficulty: 1, Hardcore: true}, Difficulty: &normal}
+		for _, when := range []string{"new", "after a change by another program"} {
+			l, info := openLevel(t, o)
+			if info.Difficulty != 3 || !info.Hardcore || info.Locked {
+				t.Errorf("version %d, %s: %+v", version, when, info)
+			}
+			info.Difficulty = 1
+			must(t, l.Save(info))
+			must(t, l.Close())
+		}
+	}
+}
+
+func TestDifficultyOfEachStart(t *testing.T) {
+	for _, version := range []int32{4671, 4790, 4903, 5023, 5141} {
+		o := Options{Dir: filepath.Join(t.TempDir(), "world"), Data: testData(t, version), New: &NewWorld{Difficulty: 1}}
+		start := func(what string, difficulty uint8, locked bool, then uint8) {
+			t.Helper()
+			l, info := openLevel(t, o)
+			if info.Difficulty != difficulty || info.Locked != locked {
+				t.Errorf("version %d, %s: %+v", version, what, info)
+			}
+			info.Difficulty, info.Locked = then, true
+			must(t, l.Save(info))
+			must(t, l.Close())
+		}
+		start("new", 1, false, 3)
+		start("without a setting", 3, true, 3)
+		wanted := uint8(2)
+		o.Difficulty = &wanted
+		start("with a setting", 2, true, 0)
+		start("once more", 2, true, 2)
+	}
+}

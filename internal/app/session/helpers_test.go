@@ -112,6 +112,7 @@ type game struct {
 	step   func(e *entity.Entity, by geom.Vec3) Step
 	floats bool
 	mode   int8
+	force  func(*Player) int8
 	moved  atomic.Int32
 	broken bool
 	cursed entity.ID // whose data cannot be collected
@@ -136,7 +137,7 @@ func (g *game) Create(p port.Profile, saved *nbt.Compound) (Avatar, error) {
 	} else {
 		e.Extra.Put("visits", int32(1))
 	}
-	return Avatar{Body: e, At: at, Mode: g.mode, Previous: -1}, nil
+	return Avatar{Body: e, At: at, Mode: g.mode, Previous: -1, Force: g.force}, nil
 }
 
 func (g *game) Place(*nbt.Compound) Place {

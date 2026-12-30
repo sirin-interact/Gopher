@@ -206,7 +206,7 @@ func (s *Service) hitsDragon(l *land, e *entity.Entity, h *entities.Hit) bool {
 		part = limb
 	} else if a.part >= 0 && a.direct == h.Direct {
 		part = a.part
-	} else if p != nil && h.Direct == nil && !k.blasts.has(h.Type) && s.env.Entities().Reaches(p, e) { // a client that knows no parts
+	} else if p != nil && h.Direct == nil && !k.blasts.has(h.Type) && s.env.Entities().Hits(p, e) { // a client that knows no parts
 		s.shapeDragon(e)
 		closest, far := closestPart(e, s.eyes(p.Entity))
 		if far >= s.env.Entities().ReachOf(p) {

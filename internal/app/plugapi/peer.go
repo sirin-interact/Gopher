@@ -116,7 +116,8 @@ func (a *API) expect(s *session.Player) *peer {
 // part tells the plugins how a player was in the end. It never comes back; the next session is somebody new to them.
 func (a *API) part(p *peer) {
 	last := a.infoOf(p.Body())
-	a.tellHost(func(h Host) error { return h.EntityGone(p.id, WhyQuit, last) })
+	health, most := a.vigour(p.Body())
+	a.tellHost(func(h Host) error { return h.EntityGone(p.id, WhyQuit, last, health, most) })
 	a.peers.remove(p.id)
 	a.reveal(p.Body().UUID)
 	a.bars.dismiss(p.id)
@@ -177,12 +178,19 @@ func (a *API) goodbye(e *entity.Entity) {
 		}
 	}
 	last := a.infoOf(now)
-	if a.tellHost(func(h Host) error { return h.EntityGone(int32(e.ID), reasons[e.Removed], last) }) {
+	health, most := a.vigour(now)
+	if a.tellHost(func(h Host) error { return h.EntityGone(int32(e.ID), reasons[e.Removed], last, health, most) }) {
 		e.Seen = false
 	}
 	if now == e {
 		a.reveal(e.UUID)
 	}
+}
+
+func (a *API) vigour(e *entity.Entity) (health, most float64) {
+	health, _ = a.livingNumber(e, NumHealth)
+	most, _ = a.livingNumber(e, NumMaxHealth)
+	return health, most
 }
 
 // reveal ends that players do not see somebody. Whoever comes back is somebody new to the plugins, which would not know of it.

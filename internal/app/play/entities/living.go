@@ -343,7 +343,7 @@ func (s *Entities) perish(e *entity.Entity, l *Living, p *Player, src Source) {
 	if p != nil && s.env.Parting != nil {
 		s.env.Parting(p)
 	}
-	if !alive(e) {
+	if !alive(e) || s.leaves(e) {
 		return // whoever was asked about a totem or a statistic took it away
 	}
 	d, level, at, mouth := Death{Source: src}, s.Level(e), e.Body.Pos, s.mouth(e)
