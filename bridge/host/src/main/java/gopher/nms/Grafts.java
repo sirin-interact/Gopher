@@ -58,7 +58,7 @@ final class Grafts {
     private record Member(boolean isStatic, ClassDesc type, String name, MethodTypeDesc method, ClassDesc helper,
             String target, List<Integer> passed, boolean isSet, boolean isKept) {}
 
-    /** The others are the superclass of a new class, or interfaces that an existing one gets. Its code gets other numbers. */
+    /** The others are the superclass and interfaces of a new class, or interfaces that an existing one gets. Its code gets other numbers. */
     private record Owner(String name, Kind kind, List<String> others, List<Member> members, Map<Integer, Integer> numbers) {}
 
     private final Map<String, Owner> owners = new LinkedHashMap<>();
@@ -201,7 +201,8 @@ final class Grafts {
                 ClassDesc parent = owner.others.isEmpty()
                         ? ConstantDescs.CD_Object : ClassDesc.of(owner.others.getFirst());
                 int flags = ClassFile.ACC_PUBLIC | ClassFile.ACC_SUPER;
-                type.withFlags(owner.kind == Kind.ABSTRACT ? flags | ClassFile.ACC_ABSTRACT : flags).withSuperclass(parent);
+                type.withFlags(owner.kind == Kind.ABSTRACT ? flags | ClassFile.ACC_ABSTRACT : flags).withSuperclass(parent)
+                        .withInterfaceSymbols(owner.others.stream().skip(1).map(ClassDesc::of).toList());
                 type.withMethodBody(ConstantDescs.INIT_NAME, ConstantDescs.MTD_void, ClassFile.ACC_PUBLIC, code ->
                         code.aload(0).invokespecial(parent, ConstantDescs.INIT_NAME, ConstantDescs.MTD_void).return_());
             }

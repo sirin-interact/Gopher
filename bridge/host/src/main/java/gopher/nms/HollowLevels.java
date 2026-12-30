@@ -123,6 +123,7 @@ final class HollowLevels {
         set(level, "palettedContainerFactory", containers);
         set(level, "chunkSource", chunks);
         set(level, "bukkitWorld", world);
+        set(level, "uuid", world.getUID());
         set(level, "players", new AbstractList<>() {
             @Override
             public Object get(int index) {
@@ -143,6 +144,7 @@ final class HollowLevels {
         set(chunkMap, "level", level);
         set(chunkMap, "worldGenContext", worldGenContext(level));
         set(level, "entityManager", Newcomers.manager(level));
+        set(level, "waypointManager", create(type("server.waypoints.ServerWaypointManager")));
         addBiomes(level, world);
         return level;
     }

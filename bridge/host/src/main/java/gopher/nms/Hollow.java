@@ -22,10 +22,12 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Queue;
 import java.util.Set;
 import java.util.UUID;
@@ -91,6 +93,8 @@ final class Hollow {
         set(server, "worldData", Stand.in(type("world.level.storage.WorldData"),
                 Map.of("enabledFeatures", features, "getGameType", survival)));
         set(server, "scoreboard", create(type("server.ServerScoreboard"), server));
+        set(server, "options", call(create(Official.named("joptsimple.OptionParser")), "parse", (Object) new String[0]));
+        set(server, "services", services());
         set(server, "debugSubscribers", create(type("util.debug.ServerDebugSubscribers"), server));
         Object recipes = allocate(type("world.item.crafting.RecipeManager"));
         fillCollections(recipes);
@@ -101,6 +105,15 @@ final class Hollow {
             set(managers, "fullRegistryHolder", create(type("server.ReloadableServerRegistries$Holder"), data.access));
         }
         set(server, "resources", create(type("server.MinecraftServer$ReloadableResources"), null, managers));
+    }
+
+    /** Plugins look up players by their names there. */
+    private static Object services() {
+        Stand.Reply known = arguments -> Optional.ofNullable(arguments[0] instanceof UUID id
+                ? Additions.known(id) : Additions.known(null, (String) arguments[0]));
+        Class<?> type = type("server.Services");
+        return create(type, Arrays.stream(type.getRecordComponents()).map(part -> !part.getName().equals("nameToIdCache") ? null
+                : Stand.in(part.getType(), Map.of("get", known))).toArray());
     }
 
     /** The statistics and advancements of a player are not here. */
@@ -125,6 +138,7 @@ final class Hollow {
 
     void tick() {
         ticks.tick();
+        Official.write(Official.field(server.getClass(), "currentTick"), null, Live.tick());
         set(server, "recentTps", Bukkit.getTPS());
         Loans.tick();
         Newcomers.tick();

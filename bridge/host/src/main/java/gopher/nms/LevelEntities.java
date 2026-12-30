@@ -16,7 +16,8 @@ import org.bukkit.entity.Entity;
 import org.bukkit.util.BoundingBox;
 
 /** What the official code asks a level about its entities: the ones of the core. */
-final class LevelEntities implements InvocationHandler {
+public final class LevelEntities implements InvocationHandler {
+    private static final String LOOKUP = "ca.spottedleaf.moonrise.patches.chunk_system.level.entity.EntityLookup";
     private static final Class<?> BOX = Official.type("world.phys.AABB");
 
     private final World world;
@@ -28,6 +29,41 @@ final class LevelEntities implements InvocationHandler {
     static Object of(Object level) {
         Class<?> type = Official.type("world.level.entity.LevelEntityGetter");
         return Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[] {type}, new LevelEntities(LevelAccess.world(level)));
+    }
+
+    /** The same with the type that Paper has for it. */
+    public static Object lookup(Object level) {
+        Object lookup = Official.allocate(Official.named(LOOKUP));
+        Official.set(lookup, "entities", of(level));
+        return lookup;
+    }
+
+    private static LevelEntities behind(Object lookup) {
+        return (LevelEntities) Proxy.getInvocationHandler(Official.get(lookup, "entities"));
+    }
+
+    public static Object get(Object lookup, int number) {
+        return behind(lookup).get(new Object[] {number});
+    }
+
+    public static Object get(Object lookup, UUID id) {
+        return behind(lookup).get(new Object[] {id});
+    }
+
+    public static Iterable<?> all(Object lookup) {
+        return officials(behind(lookup).world.getEntities());
+    }
+
+    public static void each(Object lookup, Object kind, Object consumer) {
+        behind(lookup).get(new Object[] {kind, consumer});
+    }
+
+    public static void each(Object lookup, Object box, Consumer<?> consumer) {
+        behind(lookup).get(new Object[] {box, consumer});
+    }
+
+    public static void each(Object lookup, Object kind, Object box, Object consumer) {
+        behind(lookup).get(new Object[] {kind, box, consumer});
     }
 
     @Override
