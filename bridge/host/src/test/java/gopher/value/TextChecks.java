@@ -11,6 +11,7 @@ import java.text.MessageFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.stream.Collectors;
 import net.kyori.adventure.audience.Audience;
 import net.kyori.adventure.identity.Identity;
 import net.kyori.adventure.key.Key;
@@ -140,6 +141,21 @@ final class TextChecks {
                 + "text:\"\"}", Snbt.print(Texts.toNbt(Texts.fromLegacy("\u00a76Blade"))));
         same("\u00a76ab\u00a7r c", Texts.toLegacy(Component.text().append(
                 Component.text("a", NamedTextColor.GOLD).append(Component.text("b"))).append(Component.text(" c")).asComponent()));
+    }
+
+    /** Items are only equal to those that another server has saved if the formats that are switched off are the same ones. */
+    public static void formatsEndLikeOnOtherServers() {
+        String none = "bold:0b,color:\"%s\",italic:0b,obfuscated:0b,strikethrough:0b,text:\"%s\",underlined:0b";
+        Map<String, List<String>> wanted = Map.of(
+                "\u00a77Spawns \u00a7ePig", List.of(none.formatted("gray", "Spawns "), "color:\"yellow\",italic:0b,text:\"Pig\""),
+                "\u00a76\u00a7lOld\u00a7e new", List.of("bold:1b,color:\"gold\",italic:0b,obfuscated:0b,strikethrough:0b,text:\"Old\",underlined:0b",
+                        "bold:0b,color:\"yellow\",italic:0b,text:\" new\""),
+                "\u00a7f*\u00a7c\u00a7m--\u00a7f*", List.of(none.formatted("white", "*"), "color:\"red\",italic:0b,strikethrough:1b,text:\"--\"",
+                        "color:\"white\",italic:0b,strikethrough:0b,text:\"*\""),
+                "\u00a7x\u00a70\u00a70\u00a7f\u00a7f\u00a7d\u00a7dPvP \u00a77Bob \u00a7fis", List.of(none.formatted("#00FFDD", "PvP "),
+                        none.formatted("gray", "Bob "), "color:\"white\",italic:0b,text:\"is\""));
+        wanted.forEach((text, parts) -> same("{extra:[" + parts.stream().map(part -> '{' + part + '}').collect(Collectors.joining(","))
+                + "],text:\"\"}", Snbt.print(Texts.toNbt(Texts.fromLegacy(text)))));
     }
 
     /** The address and the one that is opened, or null. */

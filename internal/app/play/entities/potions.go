@@ -113,9 +113,9 @@ func (s *Entities) drink(e *entity.Entity, list []Effect, why Dose) {
 	}
 }
 
-// dose gives somebody a share of an effect.
+// dose gives somebody a share of an effect. Nobody is immune to those that work at once.
 func (s *Entities) dose(e *entity.Entity, x Effect, share float64, by Source, why Dose) {
-	if !s.isEffect(x.ID) || s.immune(e, x.ID) {
+	if !s.isEffect(x.ID) {
 		return
 	}
 	if f := s.remedies[x.ID].atOnce; f != nil && s.data.Effects[x.ID].Instant {

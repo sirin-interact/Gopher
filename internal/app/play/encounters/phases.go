@@ -6,6 +6,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
 // dragonGait is how a dragon moves in a phase.
@@ -43,10 +44,12 @@ const (
 	dragonShoots   = 64
 	dragonAims     = 5  // ticks
 	dragonNarrow   = 10 // degrees
+	dragonHeadTurn = 75 // most degrees between its head and its body
 	dragonNotices  = 20 // blocks around its perch
 	dragonListens  = 25 // ticks on its perch before it roars
 	dragonWaits    = 100
 	dragonRoarsFor = 40
+	dragonExhales  = 10 // ticks until its breath is there
 	dragonBreath   = 200
 	dragonBreaths  = 4
 	dragonReached  = 5 // blocks to where it charges
@@ -59,7 +62,7 @@ const (
 
 // thinkDragon is one tick of a dragon that has a will. What it does next begins in the next tick.
 func (s *Service) thinkDragon(l *land, e *entity.Entity, m *dragonMind, phase int32) {
-	at, perch, calm := e.Body.Pos, s.dragonLanding(l, m), s.difficulty(l) == peaceful
+	at, perch, calm := e.Body.Pos, s.dragonLanding(l), s.difficulty(l) == peaceful
 	next := phase
 	switch phase {
 	case dragonCircles:
@@ -110,10 +113,6 @@ func (s *Service) thinkDragon(l *land, e *entity.Entity, m *dragonMind, phase in
 			s.finishDragon(l, e)
 		}
 	case dragonBreathes, dragonLooks, dragonRoars:
-		if apart(at, perch) > dragonTouches { // it was carried away, or its perch has changed
-			next = dragonLands
-			break
-		}
 		next = s.sitDragon(l, e, m, phase, calm)
 	}
 	if next != phase && dragonPhase(e) == phase {
@@ -124,12 +123,16 @@ func (s *Service) thinkDragon(l *land, e *entity.Entity, m *dragonMind, phase in
 	s.flyDragon(l, e, m, phase, perch)
 }
 
-// dragonLanding returns where a dragon comes down.
-func (s *Service) dragonLanding(l *land, m *dragonMind) geom.Vec3 {
+// dragonLanding returns where a dragon comes down, outside of the End in the middle of the world.
+func (s *Service) dragonLanding(l *land) geom.Vec3 {
 	if l.end {
 		return s.perch(l)
 	}
-	return m.home
+	var at geom.BlockPos
+	if c := l.Blocks.Column(at.Chunk()); c != nil {
+		at.Y = c.Height(world.MotionBlocking, at.X, at.Z)
+	}
+	return podiumFoot(at)
 }
 
 func (s *Service) dragonCrystals(l *land) int {
@@ -187,14 +190,14 @@ func (s *Service) strafeDragon(l *land, e *entity.Entity, m *dragonMind, calm bo
 		return dragonCircles
 	}
 	m.goal = p.Body.Pos
-	head, eyes := dragonMouth(&e.Body), s.eyes(p.Entity)
-	if m.aimed++; apart(e.Body.Pos, p.Body.Pos) > dragonShoots || !dragonFaces(e, p.Body.Pos) || !l.space.Clear(head, eyes) {
+	head := s.shapeDragon(l, e)[dragonHead]
+	if m.aimed++; apart(e.Body.Pos, p.Body.Pos) > dragonShoots || !dragonFaces(e, p.Body.Pos) || !l.space.Clear(times(plus(head.Min, head.Max), 0.5), s.eyes(p.Entity)) {
 		m.aimed = 0
 	}
 	if m.aimed < dragonAims {
 		return dragonStrafes
 	}
-	s.spitDragon(l, e, head, p)
+	s.spitDragon(l, e, p)
 	return dragonCircles
 }
 
@@ -227,7 +230,7 @@ func (s *Service) sitDragon(l *land, e *entity.Entity, m *dragonMind, phase int3
 	}
 	switch phase {
 	case dragonBreathes:
-		if m.timer == 1 {
+		if m.timer == 1 || m.timer == dragonExhales {
 			s.breatheDragon(l, e, m)
 		}
 		if m.timer < dragonBreath {
@@ -269,7 +272,13 @@ func (s *Service) flyDragon(l *land, e *entity.Entity, m *dragonMind, phase int3
 	if gait.turn > 0 && flat > 0 {
 		b.Rot.Yaw = turned(b.Rot.Yaw, dragonYaw(way), gait.turn)
 	}
-	b.HeadYaw = b.Rot.Yaw
+	m.turns = float32(math.Remainder(float64(b.Rot.Yaw-e.Body.Rot.Yaw), 360))
+	b.HeadYaw = turned(b.Rot.Yaw, b.HeadYaw, dragonHeadTurn)
+	if gait.speed > 0 || phase == dragonHovers && s.known.drifts {
+		m.shove = times(plus(m.shove, minus(b.Vel, m.left)), 0.9)
+	} else {
+		m.shove = geom.Vec3{}
+	}
 	if gait.speed == 0 {
 		m.speed, m.rise = 0, 0
 	} else {
@@ -285,7 +294,7 @@ func (s *Service) flyDragon(l *land, e *entity.Entity, m *dragonMind, phase int3
 		m.rise = (m.rise + min(max(way.Y/max(flat, 1), -gait.speed), gait.speed)*lift) * 0.91
 	}
 	x, z := dragonAhead(b.Rot.Yaw)
-	b.Vel = geom.Vec3{X: x * m.speed, Y: m.rise, Z: z * m.speed}
+	b.Vel = plus(geom.Vec3{X: x * m.speed, Y: m.rise, Z: z * m.speed}, m.shove)
 	to := plus(b.Pos, b.Vel)
 	if far := math.Hypot(to.X-perch.X, to.Z-perch.Z); far > dragonRange && far > math.Hypot(b.Pos.X-perch.X, b.Pos.Z-perch.Z) {
 		to.X, to.Z, b.Vel.X, b.Vel.Z = b.Pos.X, b.Pos.Z, 0, 0

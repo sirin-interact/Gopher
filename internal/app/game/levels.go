@@ -29,6 +29,7 @@ const (
 	rulesData    = key.Key("minecraft:game_rules")
 	clocksData   = key.Key("minecraft:world_clocks")
 	weatherData  = key.Key("minecraft:weather")
+	traderData   = key.Key("minecraft:wandering_trader")
 	borderData   = key.Key("minecraft:world_border")
 	ticketData   = key.Key("minecraft:chunk_tickets")
 	valuesData   = key.Key("paper:persistent_data_container")
@@ -206,6 +207,9 @@ func (s *levels) takeWorld(t *snapshot, l *land, clocks []key.Key) {
 	if l.level != nil {
 		if tickets := s.game.chunks.SaveForced(l.level); tickets != nil {
 			t.add(l.dim, ticketData, tickets)
+		}
+		if next := s.game.entities.SaveTrader(l.level); next != nil {
+			t.add(l.dim, traderData, next)
 		}
 	}
 	if l.own != nil {

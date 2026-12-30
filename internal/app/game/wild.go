@@ -7,6 +7,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/inventory"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
@@ -26,6 +27,25 @@ func (g *Game) wild() entities.Wild {
 		Sea:     func(l *tick.Level) int32 { return g.seaLevel(g.land(l)) },
 		Saddle:  g.showMount,
 		Village: g.encounters.Village,
+		Team: func(e *entity.Entity) string {
+			if len(g.boards.Main().Teams()) == 0 { // mobs ask often, and teamOf writes the name of each
+				return ""
+			}
+			if t := g.teamOf(e); t != nil {
+				return t.Name
+			}
+			return ""
+		},
+		Join: func(e, of *entity.Entity) {
+			if t := g.teamOf(of); t != nil {
+				g.boards.Main().Join(t, []string{ownerOf(e)})
+			}
+		},
+		Start: func(l *tick.Level) (geom.BlockPos, bool) {
+			place := g.land(l)
+			at, _ := g.spawnIn(place)
+			return at, place.own != nil || place == g.main()
+		},
 	}
 }
 

@@ -1,0 +1,186 @@
+package entities
+
+import (
+	"fmt"
+	"slices"
+	"testing"
+
+	"github.com/sirin-interact/gopher/internal/app/play/noise"
+	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+)
+
+// woolenGround hears what no wool muffles.
+type woolenGround struct {
+	listeningGround
+	data *registry.Data
+}
+
+func (g *woolenGround) Noise(l *tick.Level, what noise.Event, at geom.Vec3, by *entity.Entity, on registry.State) {
+	if !g.data.Tagged("minecraft:block", "minecraft:dampens_vibrations", g.data.States[on].Block) {
+		g.listeningGround.Noise(l, what, at, by, on)
+	}
+}
+
+func inTheWool(t *testing.T, test func(t *testing.T, b *lab, ground *woolenGround)) {
+	inTheDeep(t, func(t *testing.T, b *lab, _ *testSky) {
+		ground := &woolenGround{data: b.data}
+		b.SetFeeling(ground)
+		test(t, b, ground)
+	})
+}
+
+func TestCarpetsMuffleSteps(t *testing.T) {
+	inTheWool(t, func(t *testing.T, b *lab, ground *woolenGround) {
+		p, _ := b.join("Anna", 0.5, 64, 0.5)
+		for _, c := range []struct {
+			block string
+			high  float64
+			heard bool
+		}{{"air", 0, true}, {"white_carpet", 0.0625, false}, {"moss_carpet", 0.0625, true}, {"snow[layers=1]", 0, true}, {"white_wool", 1, false}, {"stone", 1, true}} {
+			b.blocks.Fill(-2, 64, -2, 14, 64, 2, c.block)
+			walk := func(up float64, ground bool) {
+				edit(p.Entity, func(b *entity.Body) { b.Pos.Y, b.OnGround = 64+c.high+up, ground })
+				b.pass(1)
+			}
+			edit(p.Entity, func(b *entity.Body) { b.Pos.X = 0.5 })
+			walk(0, true)
+			walk(0, true)
+			ground.heard = nil
+			for range 20 {
+				edit(p.Entity, func(b *entity.Body) { b.Pos.X += 0.25 })
+				walk(0, true)
+			}
+			equal(t, "steps on "+c.block, slices.Contains(ground.heard, noise.Step), c.heard)
+			ground.heard = nil
+			walk(1, false)
+			walk(0.2, false)
+			walk(0, true)
+			equal(t, "a landing on "+c.block, slices.Contains(ground.heard, noise.HitGround), c.heard)
+		}
+	})
+}
+
+func TestVesselsAreHeard(t *testing.T) {
+	inTheWool(t, func(t *testing.T, b *lab, ground *woolenGround) {
+		b.blocks.Fill(0, 64, 0, 14, 64, 0, "rail[shape=east_west]")
+		b.blocks.Fill(0, 63, 2, 14, 63, 2, "white_wool")
+		b.blocks.Fill(0, 64, 2, 14, 64, 2, "rail[shape=east_west]")
+		b.blocks.Fill(0, 61, 4, 14, 61, 8, "stone")
+		b.blocks.Fill(0, 62, 4, 14, 63, 8, "water")
+		for _, c := range []struct {
+			what, kind string
+			y, z, pace float64
+			rider      bool
+			want       []noise.Event
+		}{
+			{"a minecart", "minecart", 64.0625, 0.5, 0.3, false, []noise.Event{noise.Step}}, {"a minecart with a rider", "minecart", 64.0625, 0.5, 0.3, true, []noise.Event{noise.Step}},
+			{"one that stands", "minecart", 64.0625, 0.5, 0, false, nil}, {"one above wool", "minecart", 64.0625, 2.5, 0.3, false, nil}, {"one in the air", "minecart", 80, -5.5, 0.3, false, nil},
+			{"a boat", "oak_boat", 63.6, 6.5, 0.3, false, []noise.Event{noise.Swim}}, {"a boat that lies still", "oak_boat", 63.6, 6.5, 0, false, nil}, {"a boat on land", "oak_boat", 64, -3.5, 0.3, false, nil},
+		} {
+			e := b.launch(c.kind, 2.5, c.y, c.z)
+			if c.rider {
+				p, _ := b.join("Anna", 2.5, 64, c.z)
+				equal(t, c.what+", rides", b.Mount(p.Entity, e), true)
+			}
+			b.pass(5)
+			ground.heard = nil
+			for range 10 {
+				b.SetVelocity(e, geom.Vec3{X: c.pace})
+				b.pass(1)
+			}
+			heard := slices.DeleteFunc(slices.Clone(ground.heard), func(x noise.Event) bool { return x != noise.Step && x != noise.Swim })
+			equal(t, c.what, slices.Equal(slices.Compact(heard), c.want), true)
+			b.exit(e, entity.Discarded)
+			for _, p := range b.byClass("Player") {
+				b.exit(p, entity.Quit)
+			}
+		}
+	})
+}
+
+func TestRowedBoatsAreHeard(t *testing.T) {
+	inTheWool(t, func(t *testing.T, b *lab, ground *woolenGround) {
+		b.blocks.Fill(4, 61, -2, 20, 61, 2, "stone")
+		b.blocks.Fill(4, 62, -2, 20, 63, 2, "water")
+		p, _ := b.join("Anna", -2.5, 64, 0.5)
+		e := b.launch("oak_boat", -2.5, 64, 0.5)
+		equal(t, "gets in", b.Mount(p.Entity, e), true)
+		b.pass(5)
+		for _, c := range []struct {
+			what string
+			y    float64
+			want []noise.Event
+		}{{"on land", 64, nil}, {"into the water", 63.6, []noise.Event{noise.Swim}}, {"above the water", 64.6, nil}} {
+			ground.heard = nil
+			for range 40 {
+				equal(t, "rows "+c.what, b.Drive(p, geom.Vec3{X: e.Body.Pos.X + 0.2, Y: c.y, Z: 0.5}, geom.Rot{}, true), true)
+				b.pass(1)
+			}
+			equal(t, "noises "+c.what, fmt.Sprint(slices.Compact(ground.heard)), fmt.Sprint(c.want))
+		}
+	})
+}
+
+func TestLandingsOnSlimeBounce(t *testing.T) {
+	inTheWool(t, func(t *testing.T, b *lab, ground *woolenGround) {
+		bounces := noise.HitGround
+		if b.data.Version.Data >= 4903 { // 26.2
+			bounces = noise.Bounce
+		}
+		p, _ := b.join("Anna", 0.5, 66, 0.5)
+		for _, c := range []struct {
+			block string
+			want  noise.Event
+		}{{"stone", noise.HitGround}, {"honey_block", noise.HitGround}, {"slime_block", bounces}, {"red_bed", bounces}} {
+			b.blocks.Fill(-2, 63, -2, 2, 63, 2, c.block)
+			e, _ := b.put("cow", 0.5, 67, 0.5)
+			ground.heard = nil
+			b.until("it lands on "+c.block, 60, func() bool { return len(ground.heard) > 0 })
+			equal(t, "lands on "+c.block, ground.heard[0], c.want)
+			b.exit(e, entity.Discarded)
+			for _, sneaks := range []bool{false, true} {
+				b.SetSneaking(p, sneaks)
+				for _, up := range []float64{2, 2, 1, 0} {
+					ground.heard = nil
+					edit(p.Entity, func(b *entity.Body) { b.Pos, b.OnGround = geom.Vec3{X: 0.5, Y: 64 + up, Z: 0.5}, up == 0 })
+					b.pass(1)
+				}
+				want := c.want
+				if sneaks {
+					want = noise.HitGround
+				}
+				equal(t, fmt.Sprintf("a player lands on %s, sneaks: %t", c.block, sneaks), slices.Equal(ground.heard, []noise.Event{want}), true)
+			}
+		}
+	})
+}
+
+func TestWhoIsToBlameForAMount(t *testing.T) {
+	inTheDeep(t, func(t *testing.T, b *lab, _ *testSky) {
+		for _, c := range []struct {
+			kind, saddle, hand string
+			blames             bool
+		}{{"minecart", "", "", false}, {"oak_boat", "", "", true}, {"pig", "", "", false}, {"pig", "saddle", "", false}, {"pig", "saddle", "carrot_on_a_stick", true}} {
+			p, _ := b.join("Anna", 0.5, 64, 0.5)
+			var e *entity.Entity
+			if c.kind == "pig" {
+				e, _ = b.put(c.kind, 0.5, 64, 0.5)
+			} else {
+				e = b.launch(c.kind, 0.5, 64, 0.5)
+			}
+			if c.saddle != "" {
+				e.Logic.(*Mob).Gear[Saddle] = b.stack(c.saddle, 1)
+			}
+			if c.hand != "" {
+				b.hold(p, c.hand, 1)
+			}
+			equal(t, "mounts", b.Mount(p.Entity, e), true)
+			equal(t, fmt.Sprintf("blames who rides %s with %q and %q", c.kind, c.saddle, c.hand), b.PlayerBehind(e) == p.ID, c.blames)
+			b.exit(e, entity.Discarded)
+			b.exit(p.Entity, entity.Quit)
+		}
+	})
+}

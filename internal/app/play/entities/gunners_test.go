@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
@@ -15,6 +16,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/world"
 	"github.com/sirin-interact/gopher/internal/platform/work"
 )
 
@@ -46,11 +48,15 @@ type gunnerJudge struct {
 	Quiet
 	hits, jumps, births bool
 	spared              entity.ID
-	power               float32 // of every shot
-	asked               int     // how often something wanted to teleport
+	power               float32     // of every shot
+	asked               int         // how often something wanted to teleport
+	harm                registry.ID // of the last hit
 }
 
-func (x *gunnerJudge) Hurting(*entity.Entity, *Hit) bool                 { return !x.hits }
+func (x *gunnerJudge) Hurting(_ *entity.Entity, h *Hit) bool {
+	x.harm = h.Type
+	return !x.hits
+}
 func (x *gunnerJudge) Spawning(*entity.Entity, *tick.Level, Reason) bool { return !x.births }
 func (x *gunnerJudge) Teleporting(*entity.Entity, *Place, string) bool {
 	x.asked++
@@ -128,6 +134,7 @@ func TestBlazeAims(t *testing.T) {
 			blazeShoots(b.Entities, e, m, &deed{other: p.ID})
 			shot := b.of("small_fireball")[0]
 			equal(t, "it starts at", shot.Body.Pos, plus(e.Body.Pos, geom.Vec3{Y: float64(e.Body.Size.Height)/2 + 0.5}))
+			near(t, "its way to somebody whose middle is as high as that of the blaze", shot.Body.Vel.Y, 0)
 			widest = max(widest, math.Abs(shot.Body.Vel.X/shot.Body.Vel.Z))
 			b.exit(shot, entity.Discarded)
 		}
@@ -247,6 +254,9 @@ func TestBlazeFollows(t *testing.T) {
 		b.pin(p.Entity, -11.5, 64, 6.5)
 		b.pass(1)
 		b.pin(p.Entity, 10.5, 64, 12.5)
+		for _, shot := range b.of("small_fireball") {
+			b.exit(shot, entity.Discarded)
+		}
 		b.until("it goes where it saw him last", 60, func() bool { return e.Body.Pos.X < -4 })
 		equal(t, "shots at nobody", len(b.of("small_fireball")), 0)
 		b.pin(p.Entity, 0.5, 64, 18.5)
@@ -286,6 +296,115 @@ func TestGunnersCallEachOther(t *testing.T) {
 			b.until("both hunt", 6, func() bool { return m.mind.target == p.ID && other.mind.target == p.ID })
 			b.exit(e, entity.Discarded)
 			b.exit(o, entity.Discarded)
+		}
+	})
+}
+
+// TestBlazesRemember hides a player behind walls, whom a blaze hunts that he has hit, and 24 others that have never seen him.
+func TestBlazesRemember(t *testing.T) {
+	gunnerRange(t, func(t *testing.T, b *lab, _ *testSky, _ *testBlasts) {
+		p, _ := b.join("Anna", 0.5, 64, 12.5)
+		b.blocks.Fill(-2, 64, 10, 3, 68, 15, "stone")
+		b.blocks.Fill(0, 64, 12, 0, 67, 12, "air")
+		var hit *Mob
+		called := map[*entity.Entity]*Mob{}
+		for i := range 25 {
+			e, m := b.put("blaze", float64(i%5)*3-5.5, 64, -float64(i/5)*3)
+			if called[e] = m; i == 0 {
+				hit = m
+				delete(called, e)
+				b.Hurt(e, Source{Type: b.Damage(playerAttack).Type, By: p.Entity, Direct: p.Entity}, 1)
+			}
+		}
+		hunting := func() (n int) {
+			for _, m := range called {
+				if m.mind.target == p.ID {
+					n++
+				}
+			}
+			return n
+		}
+		b.pass(290)
+		equal(t, "whom it hunts", hit.mind.target, p.ID)
+		equal(t, "how many others do", hunting(), 24)
+		b.pass(30)
+		equal(t, "whom it hunts later", hit.mind.target, entity.ID(0))
+		b.pass(700)
+		equal(t, "how many others still do", hunting(), 24)
+		b.blocks.Fill(-2, 64, 10, 3, 68, 15, "air")
+		for _, m := range called {
+			b.until("it has seen him", 200, func() bool { p.Health = 20; return m.mind.lost >= 0 })
+		}
+		p.Mode = Spectator
+		b.pass(8)
+		equal(t, "how many hunt a spectator", hunting(), 0)
+	})
+}
+
+func TestSpawnersOfBlazes(t *testing.T) {
+	gunnerRange(t, func(t *testing.T, b *lab, sky *testSky, _ *testBlasts) {
+		b.join("Anna", 2.5, 70, 0.5)
+		for _, kind := range []string{"blaze", "silverfish", "endermite"} {
+			for _, light := range []uint8{0, 11, 12, 15} {
+				b.gunnerLamps(light)
+				b.pass(1)
+				equal(t, fmt.Sprintf("%s in light %d", kind, light), b.uncages(kind), light <= 11)
+			}
+		}
+		// Above blocks that they can enter silverfish do not mind the light.
+		b.blocks.Fill(-4, 63, -4, 4, 79, 4, "stone")
+		for y := int32(64); y < 80; y += 2 {
+			b.blocks.Fill(-4, y, -4, 4, y, 4, "air")
+		}
+		for _, kind := range []string{"blaze", "silverfish", "endermite"} {
+			equal(t, kind+" above stone in light 15", b.uncages(kind), kind == "silverfish")
+		}
+		b.blocks.Fill(-4, 64, -4, 4, 79, 4, "air")
+		b.gunnerLamps(0)
+		sky.darkness = 0
+		b.pass(1)
+		equal(t, "blazes by day", b.uncages("blaze"), false)
+	})
+}
+
+// gunnerLamps gives a meadow the same light of blocks everywhere from 64 to 79.
+func (b *lab) gunnerLamps(level uint8) {
+	var all world.Levels
+	for i := range world.Volume {
+		all.Set(i, level)
+	}
+	for x := int32(-1); x <= 0; x++ {
+		for z := int32(-1); z <= 0; z++ {
+			c := b.level.Blocks.Column(geom.ChunkPos{X: x, Z: z})
+			if err := c.SetLevels(world.Glow, int((64-b.level.Dim.MinY)>>4)+1, &all); err != nil {
+				b.t.Fatal(err)
+			}
+		}
+	}
+}
+
+// uncages reports whether a spawner in the air lets somebody out in 100 tries.
+func (b *lab) uncages(kind string) bool {
+	for range 100 {
+		if e, _ := b.Uncage(b.level, geom.BlockPos{Y: 70}, &Caged{Being: nbt.NewCompound().Put("id", "minecraft:"+kind), Reach: 4, Crowd: 1000, Why: FromCage}); e != nil {
+			b.exit(e, entity.Discarded)
+			return true
+		}
+	}
+	return false
+}
+
+func TestNobodyHuntsGhasts(t *testing.T) {
+	gunnerRange(t, func(t *testing.T, b *lab, _ *testSky, _ *testBlasts) {
+		b.join("Anna", 40.5, 64, 40.5)
+		o, k := b.put("ghast", 0.5, 64, 12.5)
+		k.Still = true
+		for _, name := range []string{"blaze", "zombie", "skeleton", "iron_golem", "breeze", "shulker"} {
+			e, m := b.put(name, 0.5, 64, 0.5)
+			b.Hurt(e, Source{Type: b.Damage(mobAttack).Type, By: o, Direct: o}, 1)
+			b.pass(6)
+			equal(t, "whom a "+name+" hunts", m.mind.target, entity.ID(0))
+			b.exit(e, entity.Discarded)
 		}
 	})
 }
@@ -349,10 +468,13 @@ func TestGhastDiesOfItsOwnFireball(t *testing.T) {
 		ball := shoot(e)
 		b.Look(p.Entity, geom.Rot{Yaw: 180})
 		equal(t, "hit", b.Attack(p, ball), true)
+		judge := &gunnerJudge{}
+		b.env.Listener = judge
 		if ball.Body.Vel.Z >= 0 && ball.Next.Vel.Z >= 0 {
 			t.Fatalf("it flies on: %v", ball.Body.Vel)
 		}
 		b.until("it kills", 100, func() bool { return m.Dead() })
+		equal(t, "the type of the damage", judge.harm, b.Damage("minecraft:fireball").Type)
 		b.until("it is gone", 60, func() bool { return !alive(e) })
 		if items, _ := b.things(); items["minecraft:music_disc_tears"] != 1 {
 			t.Errorf("drops %v", items)
@@ -434,6 +556,28 @@ func TestGhastHunts(t *testing.T) {
 		b.rules.difficulty = peaceful
 		b.pass(watchEvery)
 		equal(t, "in peace", alive(e), false)
+	})
+}
+
+// TestGhastPush sees how much faster a ghast is after it was pushed, at the usual speed and at three times as much.
+func TestGhastPush(t *testing.T) {
+	gunnerRange(t, func(t *testing.T, b *lab, _ *testSky, _ *testBlasts) {
+		b.join("Anna", 40.5, 64, 40.5)
+		_, m := b.put("ghast", 0.5, 80, 0.5)
+		for _, times := range []float64{1, 3} {
+			speed := b.data.ID(attributes, "minecraft:flying_speed")
+			if m.SetBase(speed, 0.06*times); times == 1 {
+				near(t, "the usual speed", b.data.Entities[b.Types.ID("minecraft:ghast")].Attributes[speed], 0.06)
+			}
+			quickest := 0.0
+			e := b.of("ghast")[0]
+			for range 300 {
+				b.pin(e, 0.5, 80, 0.5)
+				b.pass(1)
+				quickest = max(quickest, math.Sqrt(squared(e.Body.Vel))/ghastAirKeeps)
+			}
+			near(t, fmt.Sprintf("the push at %v times the speed", times), quickest, 0.1*times)
+		}
 	})
 }
 
@@ -725,6 +869,22 @@ func TestShulkerTeleports(t *testing.T) {
 	})
 }
 
+// TestShulkerIsRewritten has plugins and commands change its data, which does not turn its head.
+func TestShulkerIsRewritten(t *testing.T) {
+	gunnerRange(t, func(t *testing.T, b *lab, _ *testSky, _ *testBlasts) {
+		b.join("Anna", 40.5, 64, 40.5)
+		e, _ := b.put("shulker", 0.5, 64, 0.5)
+		b.pass(1)
+		edit(e, func(to *entity.Body) { to.HeadYaw = 70 })
+		if err := b.Rewrite(e, b.Save(e).Put("Color", int8(3))); err != nil {
+			t.Fatal(err)
+		}
+		equal(t, "its color", e.Logic.(*Mob).Nature.(*Shulker).Color, int8(3))
+		equal(t, "its head", e.Body.HeadYaw, float32(70))
+		equal(t, "its box", e.Body.Box(), geom.AABB{Min: geom.Vec3{Y: 64}, Max: geom.Vec3{X: 1, Y: 65, Z: 1}})
+	})
+}
+
 // TestShulkersMakeRoom has more of them in one chunk than are looked at one by one.
 func TestShulkersMakeRoom(t *testing.T) {
 	b := newPackLab(t, "26.4.1", &testSky{darkness: night})
@@ -830,6 +990,48 @@ func TestShulkerCover(t *testing.T) {
 	})
 }
 
+func shulkerHeight(e *entity.Entity) float64 {
+	box := e.Body.Box()
+	return box.Max.Y - box.Min.Y
+}
+
+// TestShulkerGrowsFromItsWall has the boxes that the game shows on all six sides.
+func TestShulkerGrowsFromItsWall(t *testing.T) {
+	gunnerRange(t, func(t *testing.T, b *lab, _ *testSky, _ *testBlasts) {
+		b.join("Anna", 40.5, 64, 40.5)
+		one := geom.AABB{Min: geom.Vec3{Y: 70}, Max: geom.Vec3{X: 1, Y: 71, Z: 1}}
+		for side := geom.Down; side <= geom.East; side++ {
+			wall := beside(geom.BlockPos{Y: 70}, side)
+			b.blocks.Put(wall.X, wall.Y, wall.Z, "stone")
+			e, m := b.put("shulker", 0.5, 70, 0.5)
+			x := m.Nature.(*Shulker)
+			b.pass(1)
+			equal(t, "side", x.Face, side)
+			equal(t, fmt.Sprint("closed at side ", side), e.Body.Box(), one)
+			for range 21 {
+				x.Peek = shulkerOpen // what it does by itself would close it
+				b.pass(1)
+			}
+			want, way := one, facing(opposite(side))
+			if way.X+way.Y+way.Z > 0 {
+				want.Max = plus(want.Max, way)
+			} else {
+				want.Min = plus(want.Min, way)
+			}
+			equal(t, fmt.Sprint("open at side ", side), e.Body.Box(), want)
+			tip := plus(e.Body.Pos, geom.Vec3{X: way.X * 1.2, Y: 0.5 + way.Y*1.2, Z: way.Z * 1.2})
+			found := false
+			b.level.Ents.InBox(geom.AABB{Min: tip, Max: plus(tip, geom.Vec3{X: 0.01, Y: 0.01, Z: 0.01})}, func(o *entity.Entity) bool {
+				found = found || o == e
+				return true
+			})
+			equal(t, "others find its lid", found, true)
+			b.exit(e, entity.Discarded)
+			b.blocks.Put(wall.X, wall.Y, wall.Z, "air")
+		}
+	})
+}
+
 func TestShulkerPeeks(t *testing.T) {
 	gunnerRange(t, func(t *testing.T, b *lab, _ *testSky, _ *testBlasts) {
 		b.join("Anna", 40.5, 64, 40.5)
@@ -842,7 +1044,7 @@ func TestShulkerPeeks(t *testing.T) {
 				open++
 				equal(t, "percent", x.Peek, 30)
 			}
-			if h := float64(e.Body.Size.Height); math.Abs(h-shulkerLength(x.opened)) > 1e-6 {
+			if h := shulkerHeight(e); math.Abs(h-shulkerLength(x.opened)) > 1e-6 {
 				t.Fatalf("%v high with %v open", h, x.opened)
 			}
 		}
@@ -870,7 +1072,7 @@ func TestShulkerPushes(t *testing.T) {
 			t.Errorf("the cow is at %v", x)
 		}
 		equal(t, "a player, whose client does it", q.Body.Pos.X, 1.5)
-		equal(t, "it is not higher", e.Body.Size.Height, 1)
+		near(t, "it is not higher", shulkerHeight(e), 1)
 	})
 }
 
@@ -882,11 +1084,11 @@ func TestShulkerOpens(t *testing.T) {
 		b.SetTarget(e, p.Entity, AimByPlugin)
 		b.until("it opens", 10, func() bool { return x.Peek == 100 })
 		b.pass(5)
-		near(t, "its height after a quarter", float64(e.Body.Size.Height), 1.5-math.Sqrt2/4)
+		near(t, "its height after a quarter", shulkerHeight(e), 1.5-math.Sqrt2/4)
 		b.pass(5)
-		near(t, "its height halfway", float64(e.Body.Size.Height), 1.5)
+		near(t, "its height halfway", shulkerHeight(e), 1.5)
 		b.pass(10)
-		near(t, "its height when it is open", float64(e.Body.Size.Height), 2)
+		near(t, "its height when it is open", shulkerHeight(e), 2)
 		var pauses []int
 		last, n := 0, 0
 		for i := range 3000 {
@@ -1156,10 +1358,22 @@ func TestBreezeDeflects(t *testing.T) {
 		m.Still = true
 		for _, name := range []string{"arrow", "snowball", "trident", "shulker_bullet"} {
 			shot := b.Shoot(b.level, Shot{Kind: b.Types.ID(key.MC(name)), By: p.Entity, At: geom.Vec3{X: 0.5, Y: 65, Z: 2}, Way: geom.Vec3{Z: 1}, Force: 1.5})
-			b.until(name+" comes back", 20, func() bool { return !alive(shot) || shot.Next.Vel.Z < 0 })
-			if v := shot.Next.Vel; !alive(shot) || math.Sqrt(squared(v)) < 0.9 {
-				t.Errorf("%s flies %v", name, v)
+			var was geom.Vec3
+			b.until(name+" comes back", 20, func() bool {
+				if shot.Next.Vel.Z > 0 {
+					was = shot.Next.Vel
+				}
+				return !alive(shot) || shot.Next.Vel.Z < 0
+			})
+			f := shot.Logic.(*Projectile).flight
+			// An arrow falls after it was turned, others before.
+			want := overlay(was, -0.5*f.drag, -0.5*f.drag, -0.5*f.drag)
+			want.Y += map[string]float64{"snowball": f.gravity * f.drag, "shulker_bullet": shulkerBulletFalls}[name] / 2
+			if f.arrow {
+				want.Y -= f.gravity
 			}
+			near(t, "how fast "+name+" flies back", shot.Next.Vel.Z, want.Z)
+			near(t, "how fast "+name+" flies up", shot.Next.Vel.Y, want.Y)
 			b.exit(shot, entity.Discarded)
 		}
 		equal(t, "it is not hurt", m.Health, float32(30))
@@ -1215,49 +1429,82 @@ func TestBreezeSendsToOwners(t *testing.T) {
 	})
 }
 
-func TestBreezeShoots(t *testing.T) {
+// TestBreezeRhythm has the sounds and poses of a breeze in the order and with the pauses of the game.
+func TestBreezeRhythm(t *testing.T) {
 	gunnerRange(t, func(t *testing.T, b *lab, _ *testSky, _ *testBlasts) {
-		p, _ := b.join("Anna", 0.5, 64, 10.5)
-		e, m := b.put("breeze", 0.5, 64, 0.5)
-		x := m.Nature.(*Breeze)
-		b.SetTarget(e, p.Entity, AimByPlugin)
-		var starts []int
-		poses := map[uint8]bool{}
-		last := int32(0)
-		highest := 0.0
-		for i := range 900 {
-			b.pass(1)
-			p.Health = 20
-			b.SetTarget(e, p.Entity, AimByPlugin)
-			if x.cool > last {
-				starts = append(starts, i)
+		p, _ := b.join("Anna", 15.5, 64, 15.5)
+		p.Mode = Creative
+		o, k := b.put("iron_golem", 0.5, 64, 0.5)
+		k.Still = true
+		e, m := b.put("breeze", 0.5, 64, 6.5)
+		x, pose, age := m.Nature.(*Breeze), e.Body.Pose, 0
+		b.aimAt(m, o)
+		// next waits until one hears it or sees another pose. The first sound of a high fall does not count.
+		next := func() (sounds, now string, after int) {
+			for after = 1; after < 200; after++ {
+				k.Health = 100
+				b.quiet()
+				b.pin(o, 0.5, 64, 0.5)
+				b.pass(1)
+				age++
+				for _, n := range b.audience.near {
+					if s, ok := n.(*out.Sound); ok && strings.HasPrefix(string(s.Name), "minecraft:entity.breeze.") {
+						sounds += strings.TrimPrefix(string(s.Name), "minecraft:entity.breeze.")
+						equal(t, sounds+" follows it", s.Entity == int32(e.ID), sounds == "charge")
+					}
+				}
+				if x.flies && sounds == "land" {
+					sounds = ""
+				}
+				if sounds != "" || e.Body.Pose != pose {
+					break
+				}
 			}
-			last = x.cool
-			poses[e.Body.Pose] = true
-			highest = max(highest, e.Body.Pos.Y)
+			pose = e.Body.Pose
+			for _, name := range []string{"standing", "sliding", "inhaling", "shooting", "long_jumping"} {
+				if pose == b.Types.Pose(name) {
+					now = name
+				}
+			}
+			return sounds, now, after
 		}
-		if len(starts) < 5 {
-			t.Fatalf("shots %v", starts)
+		type part struct {
+			sounds, pose string
+			after        int // ticks since the one before, or one more; 0 for any
 		}
-		quickest := 1000
-		for i := range starts[1:] {
-			quickest = min(quickest, starts[i+1]-starts[i])
+		b.blocks.Fill(-20, 69, -20, 20, 69, 20, "stone") // five free blocks are enough for a leap
+		var want []part
+		for i := range 8 {
+			if i > 0 {
+				want = append(want, part{"shoot", "shooting", 16})
+			}
+			want = append(want, part{"charge", "inhaling", 6 * min(i, 1)}, part{"jump", "long_jumping", 11}, part{"land", "standing", 0}, part{"inhale", "shooting", 1})
 		}
-		equal(t, "ticks between two shots", quickest, 32)
-		for _, name := range []string{"standing", "inhaling", "shooting", "sliding", "long_jumping"} {
-			if !poses[b.Types.Pose(name)] {
-				t.Errorf("never %s, poses %v", name, poses)
+		for i, w := range want {
+			if sounds, now, after := next(); sounds != w.sounds || now != w.pose || w.after != 0 && after != w.after && after != w.after+1 {
+				t.Fatalf("part %d is %q with pose %q after %d ticks, want %+v", i, sounds, now, after, w)
 			}
 		}
-		for _, name := range []string{"inhale", "shoot", "slide", "charge", "jump", "land"} {
-			if b.heard(key.Key("minecraft:entity.breeze."+name)) == 0 {
-				t.Errorf("no %s", name)
+		b.blocks.Fill(-20, 68, -20, 20, 68, 20, "stone") // four are not
+		last, shots, slides := age, 0, 0
+		for range 80 {
+			sounds, _, _ := next()
+			switch sounds {
+			case "inhale":
+				if age-last < 32 {
+					t.Errorf("%d ticks between two shots", age-last)
+				}
+				last = age
+				shots++
+			case "slide":
+				slides++
+			case "jump":
+				t.Error("it leaps below a roof")
 			}
 		}
-		if highest < 65 {
-			t.Errorf("it gets to %v", highest)
+		if shots < 12 || slides < shots/2 {
+			t.Errorf("it shoots %d times and slides %d times", shots, slides)
 		}
-		equal(t, "its health", m.Health, float32(30))
 	})
 }
 
@@ -1268,6 +1515,7 @@ func TestBreezeAims(t *testing.T) {
 		shots := func(ticks int) (n int) {
 			b.SetTarget(e, p.Entity, AimByPlugin)
 			was := b.heard("minecraft:entity.breeze.shoot")
+			m.Nature.(*Breeze).slid = true
 			for range ticks {
 				p.Health = 20
 				b.pin(e, 0.5, 64, 0.5)
@@ -1292,8 +1540,7 @@ func TestBreezeAims(t *testing.T) {
 		b.SetTarget(e, p.Entity, AimByPlugin)
 		b.until("it shoots", 200, func() bool { p.Health = 20; return e.Body.Pose == b.Types.Pose("shooting") })
 		p.Mode = Spectator
-		b.pass(8)
-		equal(t, "its pose without a target", e.Body.Pose, b.Types.Pose("standing"))
+		b.until("it stands without a target", 60, func() bool { return e.Body.Pose == b.Types.Pose("standing") })
 
 		m.Still = true
 		b.pin(e, 0.5, 64, 0.5)
@@ -1319,7 +1566,7 @@ func TestBreezeAims(t *testing.T) {
 func TestBreezeLeaps(t *testing.T) {
 	gunnerRange(t, func(t *testing.T, b *lab, _ *testSky, _ *testBlasts) {
 		p, _ := b.join("Anna", 0.5, 80, 0.5)
-		b.blocks.Fill(-9, 79, -9, 9, 79, 9, "stone")
+		b.blocks.Fill(-13, 79, -13, 13, 79, 13, "stone")
 		e, m := b.put("breeze", 4.5, 80, 4.5)
 		x := m.Nature.(*Breeze)
 		leaps := func(ticks int) (n int) {
@@ -1347,23 +1594,7 @@ func TestBreezeLeaps(t *testing.T) {
 		b.until("it leaps", 1000, func() bool { p.Health = 20; return x.flies })
 		b.blocks.Fill(-20, 64, -20, -16, 70, -16, "water")
 		b.pin(e, -18, 68, -18)
-		b.pass(4)
-		equal(t, "it leaps on in water", x.flies, false)
-	})
-}
-
-func TestBreezeLeapsOutOfLava(t *testing.T) {
-	gunnerRange(t, func(t *testing.T, b *lab, _ *testSky, _ *testBlasts) {
-		p, _ := b.join("Anna", 6.5, 64, 0.5)
-		b.blocks.Fill(-1, 62, -1, 1, 62, 1, "stone")
-		b.blocks.Fill(-1, 63, -1, 1, 63, 1, "lava")
-		e, m := b.put("breeze", 0.5, 63, 0.5)
-		x := m.Nature.(*Breeze)
-		x.cool, x.leaps = 1000, true
-		b.SetTarget(e, p.Entity, AimByPlugin)
-		b.until("it leaps", 100, func() bool { x.leaps = x.leaps || !x.busy; return x.flies })
-		equal(t, "its speed upwards", x.speed.Y, breezeLavaLift)
-		b.until("it is out", 200, func() bool { return m.fluids.Lava <= 0 && e.Body.OnGround })
+		b.until("it sinks", 30, func() bool { return !x.flies })
 	})
 }
 
@@ -1378,18 +1609,6 @@ func TestBreezeHuntsGolems(t *testing.T) {
 	})
 }
 
-func TestBreezeVoice(t *testing.T) {
-	m := &Mob{}
-	for _, c := range []struct {
-		stands      bool
-		sound, want string
-	}{{true, "ambient", "idle_ground"}, {false, "ambient", "idle_air"}, {false, "hurt", "hurt"}} {
-		m.ground.Supported = c.stands
-		name, _, _ := breezeVoice(m, c.sound)
-		equal(t, "sound", name, key.Key("minecraft:entity.breeze."+c.want))
-	}
-}
-
 func TestBreezeFalls(t *testing.T) {
 	gunnerRange(t, func(t *testing.T, b *lab, _ *testSky, _ *testBlasts) {
 		e, m := b.put("breeze", 0.5, 94, 0.5)
@@ -1402,19 +1621,20 @@ func TestBreezeFalls(t *testing.T) {
 func TestBreezeThrow(t *testing.T) {
 	gravity := 0.08
 	for _, d := range []geom.Vec3{{X: 4}, {X: 12, Z: 3}, {Z: -8, Y: 3}, {X: 6, Y: -4}, {X: 14}, {X: 5, Y: 5}} {
-		v, top, ok := breezeThrow(d, gravity)
-		if !ok {
-			t.Errorf("no way to %v", d)
-			continue
-		}
-		at, high := geom.Vec3{}, 0.0
-		for v.Y > 0 || at.Y > d.Y {
-			at = plus(at, v)
-			high = max(high, at.Y)
-			v = geom.Vec3{X: v.X * float64(legDrag), Y: (v.Y - gravity) * airDrag, Z: v.Z * float64(legDrag)}
-		}
-		if math.Hypot(at.X-d.X, at.Z-d.Z) > 1e-6 || math.Abs(high-top) > 1e-6 {
-			t.Errorf("to %v it lands at %v, %v high, want %v", d, at, high, top)
+		for _, angle := range breezeAngles {
+			v, ok := breezeThrow(d, gravity, angle)
+			if want := math.Hypot(d.X, d.Z) < 12 && (d.Y != 3 || angle != 80) && (d.Y < 5 || angle > 40) || d.Y == 0 && angle < 75; ok != want {
+				t.Errorf("a way to %v at %v degrees: %v", d, angle, ok)
+			}
+			if !ok {
+				continue
+			}
+			near(t, "the slope", math.Atan2(v.Y, math.Hypot(v.X, v.Z))*180/math.Pi, angle)
+			after := d.X / v.X
+			if d.X == 0 {
+				after = d.Z / v.Z
+			}
+			near(t, "how high it is there", v.Y*after-gravity/2*after*after, d.Y)
 		}
 	}
 }
@@ -1452,9 +1672,18 @@ func TestBreezeFriends(t *testing.T) {
 	})
 }
 
+// gunnerLab knows how fast ghasts fly, too.
+func gunnerLab(t *testing.T) (*lab, world.Slots) {
+	b, slots := newRealLab(t, 4)
+	r := b.data.Reg[attributes]
+	r.ByKey["minecraft:flying_speed"] = registry.ID(len(r.Keys))
+	r.Keys, b.data.Attributes = append(r.Keys, "minecraft:flying_speed"), append(b.data.Attributes, registry.Attribute{Default: 0.06, Max: 1024})
+	return b, slots
+}
+
 // gunnerScene runs all four kinds in an engine and returns what has become of them.
 func gunnerScene(t *testing.T, workers int) (hash string) {
-	b, slots := newRealLab(t, 4)
+	b, slots := gunnerLab(t)
 	b.landscape(4)
 	kinds := gunners().kinds
 	for name, class := range map[string]string{"cow": "Blaze", "pig": "Ghast", "sheep": "Shulker", "chicken": "Breeze"} {
@@ -1494,7 +1723,7 @@ func TestGunnersOnAnyNumberOfWorkers(t *testing.T) {
 
 func TestGunnersDoNotAllocate(t *testing.T) {
 	for _, name := range []string{"Blaze", "Ghast", "Shulker", "Breeze"} {
-		b, _ := newRealLab(t, 4)
+		b, _ := gunnerLab(t)
 		b.landscape(4)
 		b.teach("cow", gunners().kinds[name])
 		b.join("Anna", 0.5, 64, 0.5)

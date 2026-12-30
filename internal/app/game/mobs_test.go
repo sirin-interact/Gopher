@@ -187,17 +187,22 @@ func TestBirthsOfEveryVersion(t *testing.T) {
 		})
 		if r.data.ID("minecraft:entity_type", "minecraft:copper_golem") != registry.None {
 			at.Z += 2
-			r.set(at, "waxed_weathered_copper")
-			r.set(block.Next(at, geom.Up), "carved_pumpkin[facing=north]")
-			list := r.of("minecraft:copper_golem")
-			if len(list) != 1 {
-				t.Fatalf("%d copper golems", len(list))
-			}
-			r.do(func() {
-				if x := list[0].Logic.(*entities.Mob).Nature.(*entities.CopperGolem); x.Weather != 2 {
-					t.Errorf("the golem is as old as %d", x.Weather)
+			for i, side := range [...]geom.Face{geom.Up, geom.Down, geom.West} {
+				at.Z += 3
+				at.Y = int32(a.at().Y) + 1
+				r.set(at, [...]string{"waxed_weathered_copper", "copper_block", "exposed_copper"}[i])
+				r.set(block.Next(at, side), "carved_pumpkin[facing=north]")
+				list := r.of("minecraft:copper_golem")
+				if len(list) != 1 {
+					t.Fatalf("%d copper golems with the head at side %d", len(list), side)
 				}
-			})
+				r.do(func() {
+					if x := list[0].Logic.(*entities.Mob).Nature.(*entities.CopperGolem); int(x.Weather) != [...]int{2, 0, 1}[i] {
+						t.Errorf("golem %d is as old as %d", i, x.Weather)
+					}
+					r.entities.Vanish(list[0])
+				})
+			}
 		}
 		who := a.person()
 		r.hold(who, 0, "minecraft:cod_bucket", 1)

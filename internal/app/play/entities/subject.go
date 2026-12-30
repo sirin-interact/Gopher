@@ -41,8 +41,11 @@ func (s *Entities) roll(e *entity.Entity, table key.Key, x Occasion) []item.Stac
 	return drops
 }
 
+// warn may be called by workers, which look at items, too.
 func (s *Entities) warn(err error) {
 	if s.env.Warn != nil {
+		s.warning.Lock()
+		defer s.warning.Unlock()
 		s.env.Warn(err)
 	}
 }

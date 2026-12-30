@@ -186,17 +186,16 @@ func wardenHates(rank int8) goal {
 	}, end: gives}
 }
 
-// wardenSmelled returns the closest being that a warden smells, players first.
-func (r *room) wardenSmelled(e *entity.Entity) (found *entity.Entity) {
+// wardenNearest returns the closest being that a warden knows of, players first.
+func (r *room) wardenNearest(e *entity.Entity) (found *entity.Entity) {
 	most := math.Inf(1)
-	r.ents.InBox(entity.Grow(e.Body.Box(), wardenSmellSide, wardenSmellUp, wardenSmellSide), func(o *entity.Entity) bool {
-		dx, dz := o.Body.Pos.X-e.Body.Pos.X, o.Body.Pos.Z-e.Body.Pos.Z
-		far := dx*dx + dz*dz
-		if far > wardenSmellSide*wardenSmellSide || math.Abs(o.Body.Pos.Y-e.Body.Pos.Y) > wardenSmellUp || !wardenMinds(e, o) {
+	r.ents.InBox(entity.Grow(e.Body.Box(), wardenHunts, wardenHunts, wardenHunts), func(o *entity.Entity) bool {
+		if !wardenMinds(e, o) {
 			return true
 		}
+		far := between(o.Body.Pos, e.Body.Pos)
 		if !isPlayer(o) {
-			far += wardenSmellSide * wardenSmellSide
+			far += 4 * 3 * wardenHunts * wardenHunts // farther than any player
 		}
 		if far < most {
 			found, most = o, far
@@ -208,6 +207,7 @@ func (r *room) wardenSmelled(e *entity.Entity) (found *entity.Entity) {
 
 func (x *Warden) loadAnger(c *nbt.Compound) {
 	saved, _ := c.Compound("anger")
+	x.Grudges, x.unread = nil, nil
 	for one := range compounds(first(saved.List("suspects"))) {
 		v, _ := one.Get("uuid")
 		who, ok := uuidOf(v)

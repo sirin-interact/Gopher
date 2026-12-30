@@ -3,12 +3,19 @@ package entities
 import (
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
 // SkeletonHorse is a horse that lightning may have brought.
 type SkeletonHorse struct{ Steed }
+
+// ZombieHorse is a horse that comes with a zombie.
+type ZombieHorse struct {
+	Steed
+	brings bool // a zombie that will ride on it
+}
 
 const undeadPanic = 2 // place of the goal among those of undead horses
 
@@ -31,7 +38,7 @@ func undeadHorseKind(voice string, meals []steedMeal, diet key.Key, wild bool) *
 		horseLives(t)
 		t.staysFoal()
 	}
-	k.uses = steedUses(steedWays{meals: meals, wild: wild, picky: true})
+	k.uses = steedUses(steedWays{meals: meals, wild: wild})
 	return k
 }
 
@@ -52,27 +59,21 @@ func skeletonHorseKind() *species {
 func zombieHorseKind() *species {
 	k := undeadHorseKind("zombie_horse", zombieHorseMeals[:], "minecraft:zombie_horse_food", true)
 	k.burns, k.shade, k.balks = true, BodyArmor, monsterRides
-	usual := mountSound("zombie_horse", "", horseLoud)
-	k.sound = func(m *Mob, sound string) (key.Key, float32, float32) {
-		name, volume, pitch := usual(m, sound)
-		if sound == "angry" {
-			volume = 1
+	k.sound = mountSound("zombie_horse", "", horseLoud)
+	k.nature = func() nature { return &ZombieHorse{} }
+	lives := k.act
+	k.act = func(t *thought) {
+		if x := t.m.Nature.(*ZombieHorse); x.brings {
+			x.brings = false
+			t.plan(deed{do: zombieHorseBringsZombie})
 		}
-		return name, volume, pitch
+		lives(t)
 	}
-	k.uses = monsterMount(k.uses)
+	k.clings = true
 	k.spawns = func(w *worker, d dice, at geom.BlockPos) bool {
-		return w.stands(at, "minecraft:animals_spawnable_on") && underTheSky(w, d, at)
+		return w.stands(at, "minecraft:animals_spawnable_on") && inTheDark(w, d, at)
 	}
 	return k
-}
-
-// monsterMount keeps a mount that would vanish like a monster once a player has touched it.
-func monsterMount(uses func(*Entities, *click) (bool, bool)) func(*Entities, *click) (bool, bool) {
-	return func(s *Entities, c *click) (bool, bool) {
-		c.m.Stays = true
-		return uses(s, c)
-	}
 }
 
 // undeadHorsesAlter takes from undead horses what they do no more in newer versions.
@@ -101,9 +102,32 @@ func (t *thought) staysFoal() {
 
 func steedStaysFoal(s *Entities, e *entity.Entity, _ *Mob, _ *deed) { s.SetGrowth(e, forever) }
 
-func undeadHorseBorn(s *Entities, e *entity.Entity, m *Mob, _ *birth) {
-	if s.data.Entities[e.Type].Class == "ZombieHorse" {
+func undeadHorseBorn(s *Entities, _ *entity.Entity, m *Mob, b *birth) {
+	if x, ok := m.Nature.(*ZombieHorse); ok {
+		x.brings = b.why == Naturally && s.env.Rules.Difficulty(b.level) != peaceful
 		m.SetBase(s.known.speed, zombieHorseRuns.at(s.luck()))
 		m.SetBase(s.known.jumpStrength, zombieHorseJump.at(s.luck()))
+	}
+}
+
+func zombieHorseBringsZombie(s *Entities, e *entity.Entity, _ *Mob, _ *deed) {
+	s.bringRider(e, "minecraft:zombie", s.one(ironSpear))
+}
+
+const ironSpear key.Key = "minecraft:iron_spear"
+
+// bringRider puts a new being on one that has just appeared itself. Its own weapon gives way to what it shall hold, if anything.
+func (s *Entities) bringRider(mount *entity.Entity, kind key.Key, holds item.Stack) {
+	r, id := s.roomOf(mount), s.Types.ID(kind)
+	if id == registry.None {
+		return
+	}
+	rider := s.newMob(id, mount.Body.Pos)
+	s.finish(rider, r.Level, Jockey)
+	if holds.Count > 0 {
+		s.rearm(rider, rider.Logic.(*Mob), MainHand, holds)
+	}
+	if s.appear(rider, r.Level, Jockey) && s.in(r, mount) && s.in(r, rider) {
+		s.Seat(rider, mount)
 	}
 }

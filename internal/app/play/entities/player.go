@@ -65,6 +65,8 @@ type Player struct {
 	Unnoticed bool  // no monsters appear because of it
 	Away      bool  // it watches the end of the game, and nothing hurts it
 	Keys      uint8 // that its client holds down, as in in.Input
+	// FlightFall is what plugins say about damage from falls while it may fly.
+	FlightFall FlightFall
 	// HealthScale is what the own client believes the most health to be, 0 for the truth.
 	HealthScale float32
 

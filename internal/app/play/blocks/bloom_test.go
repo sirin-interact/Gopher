@@ -1,9 +1,11 @@
 package blocks
 
 import (
+	"fmt"
 	"slices"
 	"testing"
 
+	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
@@ -39,6 +41,42 @@ func TestWitherRosesHurt(t *testing.T) {
 	})
 }
 
+func TestDragonEggsTeleport(t *testing.T) {
+	whereKnown(t, "minecraft:dragon_egg", func(t *testing.T, s *scene) {
+		_, shown := s.b.data.LevelEvents["PARTICLES_DRAGON_EGG_TELEPORT"]
+		at, floating := p3(0, 1, 0), 0
+		for range 30 {
+			s.raw(at, "dragon_egg")
+			s.news.happens = nil
+			s.l.teleportEgg(at, s.l.get(at))
+			var eggs []pos
+			for x := int32(-16); x <= 16; x++ {
+				for y := int32(-8); y <= 9; y++ {
+					for z := int32(-16); z <= 16; z++ {
+						if s.name(p3(x, y, z)) == "dragon_egg" {
+							eggs = append(eggs, p3(x, y, z))
+						}
+					}
+				}
+			}
+			if len(eggs) != 1 || eggs[0] == at {
+				t.Fatalf("eggs at %v", eggs)
+			}
+			to := eggs[0]
+			if s.l.air(block.Next(to, geom.Down)) {
+				floating++
+			}
+			if events := s.news.happens; len(events) == 1 != shown || shown && (events[0].Pos != at || events[0].Data != (to.X+16)<<16|(to.Y+7)<<8|(to.Z+16)) {
+				t.Errorf("on the way to %v: %+v", to, events)
+			}
+			s.raw(to, "air")
+		}
+		if old := s.b.data.ID("minecraft:item", "minecraft:golden_dandelion") == registry.None; floating > 0 != old {
+			t.Errorf("%d of 30 eggs have nothing below them", floating)
+		}
+	})
+}
+
 func TestEggsHatch(t *testing.T) {
 	whereKnown(t, "minecraft:sniffer_egg", func(t *testing.T, s *scene) {
 		s.put(p3(0, 1, 0), "sniffer_egg")
@@ -56,13 +94,22 @@ func TestEggsHatch(t *testing.T) {
 		}
 	})
 	whereKnown(t, "minecraft:dried_ghast", func(t *testing.T, s *scene) {
-		s.put(p3(0, 1, 0), "dried_ghast[waterlogged=false]")
+		at := p3(0, 1, 0)
+		chance := func() { s.l.kind(s.l.get(at)).random(s.l, at, s.l.get(at)) }
+		s.put(at, "dried_ghast[waterlogged=false]")
+		chance()
 		s.run(ghastStage + 1)
-		s.expect(p3(0, 1, 0), "dried_ghast[hydration=0]")
-		s.put(p3(0, 1, 0), "dried_ghast[waterlogged=true]")
-		s.run(ghastStage)
-		s.expect(p3(0, 1, 0), "dried_ghast[hydration=1]")
-		s.run(3 * ghastStage)
+		s.expect(at, "dried_ghast[hydration=0]")
+		s.put(at, "dried_ghast[waterlogged=true]")
+		for n := range ghastWet + 1 {
+			s.run(ghastStage + 1)
+			s.expect(at, fmt.Sprintf("dried_ghast[hydration=%d]", n)) // nothing happens before a random tick
+			chance()
+			s.run(ghastStage - 1)
+			chance()
+			s.expect(at, fmt.Sprintf("dried_ghast[hydration=%d]", n))
+			s.run(1)
+		}
 		if len(s.crowd.hatched) != 1 || s.crowd.hatched[0] != "minecraft:happy_ghast" {
 			t.Errorf("%v hatches", s.crowd.hatched)
 		}

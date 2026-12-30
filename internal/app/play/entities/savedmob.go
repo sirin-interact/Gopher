@@ -32,6 +32,9 @@ func (s *Entities) loadMob(e *entity.Entity, c *nbt.Compound) {
 		m.wild = why == string(Naturally) || why == grownWith
 	}
 	m.Invulnerable, _ = c.Bool("Invulnerable")
+	if s.data.Version.Data >= immuneSince {
+		m.immune = e.Age + number(c, savedImmune, 0)
+	}
 	m.Air, m.Fire, m.DeadFor = number(c, "Air", fullAir), number(c, "Fire", 0), number(c, "DeathTime", 0)
 	m.Fallen = decimal(c, "fall_distance", 0)
 	if m.Nature != nil {
@@ -93,11 +96,17 @@ func (s *Entities) Describe(e *entity.Entity) *nbt.Compound {
 	for _, name := range []string{"PersistenceRequired", "NoAI", "CanPickUpLoot", "LeftHanded"} {
 		usual(name, int8(0))
 	}
+	if s.Types.Info(e.Type).Is("Zombie") {
+		usual(mayBreak, int8(0))
+	}
 	if s.Types.Info(e.Type).Is("AgeableMob") {
 		usual("Age", int32(0))
 		usual("InLove", int32(0))
 	} else if s.babies[e.Type] != entity.NoSlot {
 		usual("IsBaby", int8(0))
+	}
+	for _, name := range s.turnTimes(e) {
+		usual(name, int32(-1))
 	}
 	return c
 }
@@ -126,6 +135,7 @@ func (m *Mob) save(s *Entities, e *entity.Entity, c *nbt.Compound) {
 	note(c, "Fire", short(m.Fire), m.Fire == 0)
 	note(c, "fall_distance", m.Fallen, m.Fallen == 0)
 	note(c, "Invulnerable", switched(m.Invulnerable), !m.Invulnerable)
+	m.saveImmune(c, e.Age)
 	note(c, "PersistenceRequired", switched(m.Stays), !m.Stays)
 	note(c, "NoAI", switched(m.Still), !m.Still)
 	note(c, savedAware, switched(!m.Dull), !m.Dull)

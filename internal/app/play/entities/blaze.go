@@ -130,9 +130,10 @@ func blazeShoots(s *Entities, e *entity.Entity, _ *Mob, d *deed) {
 		return
 	}
 	at := e.Body.Pos
-	at.Y += float64(e.Body.Size.Height)/2 + blazeAbove
+	at.Y += float64(e.Body.Size.Height) / 2
 	miss := blazeSpread * math.Sqrt(math.Sqrt(between(o.Body.Pos, e.Body.Pos)))
 	way := plus(gunnerWay(at, o), geom.Vec3{X: miss * (s.rand.Float64() - s.rand.Float64()), Z: miss * (s.rand.Float64() - s.rand.Float64())})
+	at.Y += blazeAbove // so they fly over the middle of their target
 	if s.Shoot(s.Level(e), Shot{Kind: s.Types.ID("minecraft:small_fireball"), By: e, At: at, Way: way, Force: blazeForce}) != nil && alive(e) {
 		s.gunnerEvent(e, "SOUND_BLAZE_FIREBALL")
 	}

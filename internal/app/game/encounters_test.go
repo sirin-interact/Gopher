@@ -161,6 +161,7 @@ func TestRaidOfEveryVersion(t *testing.T) {
 		r.must("setblock 5 4 5 minecraft:red_bed[facing=north,part=foot]")
 		for x := range 3 {
 			r.must(fmt.Sprintf(`summon minecraft:villager %d.5 4 1.5 {NoAI:1b,PersistenceRequired:1b,Invulnerable:1b,VillagerData:{profession:"minecraft:farmer",level:2,type:"minecraft:plains"},`+
+				`Brain:{memories:{"minecraft:meeting_point":{value:{dimension:"minecraft:overworld",pos:[I;4,4,4]}}}},`+
 				`Offers:{Recipes:[{buy:{id:"minecraft:emerald",count:20},sell:{id:"minecraft:bread",count:1},maxUses:10}]}}`, 2+3*x))
 		}
 		r.must("tp Alice 6.5 4 7.5")
@@ -228,6 +229,23 @@ func TestRaidOfEveryVersion(t *testing.T) {
 		a.settle()
 		if n := discount(); n != 0 {
 			t.Errorf("others pay %d more", n)
+		}
+	})
+}
+
+// TestBarOfAWitherOfEveryVersion goes so far away that the client forgets the wither, but not the server.
+func TestBarOfAWitherOfEveryVersion(t *testing.T) {
+	eachRealVersion(t, func(t *testing.T, r *rig, _ *host) {
+		a, _ := r.comes("Alice")
+		r.must("tp Alice 4.5 4 7.5")
+		a.confirm()
+		r.must("summon minecraft:wither 4.5 6 4.5 {NoAI:1b}")
+		r.until("the bar", func() bool { return len(a.bars()) == 1 })
+		r.must("tp Alice 100.5 4 7.5")
+		a.confirm()
+		r.until("the end of the bar", func() bool { return len(a.bars()) == 0 })
+		if n := len(r.those(overworld, "minecraft:wither")); n != 1 {
+			t.Errorf("%d withers are there", n)
 		}
 	})
 }

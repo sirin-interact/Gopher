@@ -188,6 +188,15 @@ func TestCapsBelongToPlayers(t *testing.T) {
 	if n, m := around(b.Players()[0]), around(q); n > 72 || m < 30 || m > 72 {
 		t.Errorf("%d and %d monsters around two players", n, m)
 	}
+	r, group := b.rooms[0], b.data.Entities[b.Types.ID("minecraft:zombie")].Category
+	b.count(r)
+	for i := range r.census.at {
+		r.census.at[i][group] = 70
+	}
+	r.census.total[group] = 0
+	equal(t, "room around a player who has enough", b.allows(r, group, geom.ChunkPos{X: 10}), false)
+	// A group that begins around a player may stray into a chunk that is in reach of nobody.
+	equal(t, "room beyond the reach of all players", b.allows(r, group, geom.ChunkPos{X: 0, Z: 0}), true)
 	b.Leave(q)
 	b.Leave(b.Players()[0])
 	b.appearFor(4)
@@ -200,22 +209,24 @@ func TestCensusCountsForEverybodyAround(t *testing.T) {
 	for range 50 {
 		c := census{reach: spawnReach}
 		for range r.IntN(40) {
-			c.homes = append(c.homes, chunk())
+			home := chunk()
+			at := geom.Vec3{X: float64(home.X<<4) + 16*r.Float64(), Z: float64(home.Z<<4) + 16*r.Float64()}
+			c.homes = append(c.homes, flock{home: home, box: geom.AABB{Min: at, Max: at}})
 			c.at = append(c.at, make([]int32, 2))
 		}
-		slices.SortFunc(c.homes, byPlace)
+		slices.SortFunc(c.homes, func(a, b flock) int { return byPlace(a.home, b.home) })
 		want := make([]int32, len(c.homes))
 		for range 200 {
 			p := chunk()
 			c.add(p, 1)
-			for i, h := range c.homes {
-				if max(abs(h.X-p.X), abs(h.Z-p.Z)) <= spawnReach {
+			for i, f := range c.homes {
+				if math.Hypot(float64(p.X*16+8)-f.box.Min.X, float64(p.Z*16+8)-f.box.Min.Z) < 128 {
 					want[i]++
 				}
 			}
 		}
 		for i := range want {
-			equal(t, fmt.Sprint("beings around ", c.homes[i]), c.at[i][1], want[i])
+			equal(t, fmt.Sprint("beings around ", c.homes[i].home), c.at[i][1], want[i])
 		}
 	}
 }

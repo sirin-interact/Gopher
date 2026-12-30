@@ -34,7 +34,11 @@ func (x *plugin) Hurting(*entity.Entity, *entities.Hit) bool                 { r
 func (x *plugin) Dying(*entity.Entity, *entities.Death) bool                 { return x.answer() }
 func (x *plugin) Picking(_, _ *entity.Entity, _ int32) bool                  { return x.answer() }
 func (x *plugin) Burning(_ *entity.Entity, ticks *int32) bool                { *ticks = 7; return x.answer() }
-func (x *plugin) Respawning(*entities.Player, *entities.Place)               { x.answer() }
+func (x *plugin) Touching(*entities.Player, *entity.Entity, entities.Touch) bool {
+	return x.answer()
+}
+func (x *plugin) Attacking(*entities.Player, *entity.Entity, bool) bool { return x.answer() }
+func (x *plugin) Respawning(*entities.Player, *entities.Place)          { x.answer() }
 
 func (x *plugin) Bending(_, _ *entity.Entity, _ *entities.BowShot) bool           { return x.answer() }
 func (x *plugin) Breeding(_, _, _, _ *entity.Entity, _ item.Stack, _ *int32) bool { return x.answer() }
@@ -116,6 +120,46 @@ func TestHurting(t *testing.T) {
 	s.expect(a, "the victim died in the middle")
 	if !s.hits(&plugin{do: func() { s.Service.Leave(a.Player) }}, cow, &entities.Hit{Source: s.source("player_attack", a.Entity), Amount: 1}) || len(s.heard.hits) != 2 {
 		t.Errorf("%d victims are remembered", len(s.heard.hits)) // the cow and Bob, of before
+	}
+}
+
+// What an interaction makes of clicks and hits is what the official servers did.
+func TestInteractions(t *testing.T) {
+	s := noticing(t, map[string][2]string{
+		"clicked": {"player_interacted_with_entity", `{"entity":{"type":"minecraft:entity_properties","entity":"this","predicate":{"type":"interaction"}}}`},
+		"stick":   {"player_interacted_with_entity", `{"item":{"items":"stick"}}`}, "egg": {"player_interacted_with_entity", `{"item":{"items":"egg"}}`},
+		"hit":    {"player_hurt_entity", `{"entity":{"type":"minecraft:entity_properties","entity":"this","predicate":{"type":"interaction"}}}`},
+		"one":    {"player_hurt_entity", `{"damage":{"dealt":{"min":1,"max":1},"taken":{"min":1,"max":1},"blocked":false}}`},
+		"by_her": {"player_hurt_entity", `{"damage":{"source_entity":{"type":"player"}}}`}, "through": {"player_hurt_entity", `{"damage":{"type":{"direct_entity":{"type":"player"}}}}`},
+		"generic": {"player_hurt_entity", `{"damage":{"type":{"tags":[{"id":"bypasses_armor","expected":true}]}}}`},
+	}, nil)
+	p, target, cow := s.enter("Alice"), s.spawn("interaction", 1, 64, 1), s.spawn("cow", 1, 64, 1)
+	p.inv.Set(p.Held(), s.stack("stick", 1))
+	p.inv.Set(inventory.Offhand, s.stack("egg", 1))
+	s.turns(1, p)
+	s.noticed(p)
+	touches := func(e *entity.Entity, off bool) func(entities.Listener) bool {
+		return func(l entities.Listener) bool { return l.Touching(p.Player, e, entities.Touch{Off: off}) }
+	}
+	hits := func(e *entity.Entity) func(entities.Listener) bool {
+		return func(l entities.Listener) bool { return l.Attacking(p.Player, e, true) }
+	}
+	for _, x := range []struct {
+		about string
+		do    func(entities.Listener) bool
+		want  []string
+	}{
+		{"a click", touches(target, false), []string{"clicked", "stick"}}, {"a click with the other hand", touches(target, true), []string{"clicked", "egg"}},
+		{"a hit", hits(target), []string{"generic", "hit", "one"}}, {"a click on a cow", touches(cow, false), nil}, {"a hit on a cow", hits(cow), nil},
+	} {
+		if x.do(s.Beings(&plugin{refuses: true})) {
+			t.Errorf("%s: a plugin cannot refuse", x.about)
+		}
+		s.expect(p, x.about+", which is refused")
+		if !x.do(s.Beings(nil)) {
+			t.Errorf("%s: refused", x.about)
+		}
+		s.expect(p, x.about, x.want...)
 	}
 }
 
