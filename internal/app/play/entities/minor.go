@@ -101,13 +101,13 @@ func usualExit(why entity.Removal) Exit {
 }
 
 // tellExit reports whether an entity is still there after others have heard that it goes.
-func (s *Entities) tellExit(e *entity.Entity, l *tick.Level, why Exit) bool {
-	if slices.Contains(s.going, e.ID) {
+func (s *Entities) tellExit(e *entity.Entity, l *tick.Level, why entity.Removal, as Exit) bool {
+	if s.departs(e) != nil {
 		return true
 	}
 	n := len(s.going)
-	s.going = append(s.going, e.ID)
-	s.env.Listener.Going(e, l, why)
+	s.going = append(s.going, departure{e.ID, why})
+	s.env.Listener.Going(e, l, as)
 	s.going = s.going[:n]
 	return alive(e)
 }

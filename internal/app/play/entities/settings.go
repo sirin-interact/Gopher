@@ -67,6 +67,7 @@ type Settings struct {
 	TrapOdds            float64  // of a skeleton horse in lightning, for each point of difficulty
 	FlatMerge           bool     // items flow together sideways only
 	WalledMerge         bool     // and not where a block is between them
+	SlickBorder         bool     // spiders do not climb the border of the world
 	OrbGroups           int32    // orbs of different ones never flow together
 	Banned              []string // NBT paths that items say nothing about to the beings that come out of them
 	MostInOrb           int32    // experience, below 1 for no limit

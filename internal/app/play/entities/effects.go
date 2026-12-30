@@ -329,7 +329,7 @@ func (s *Entities) undoEffect(e *entity.Entity, l *Living, id registry.ID) {
 // RemoveEffect ends an effect. It returns false when there is none, or somebody objects.
 func (s *Entities) RemoveEffect(e *entity.Entity, id registry.ID, why Dose) bool {
 	l := LivingOf(e)
-	if l == nil || l.ailment(id) == nil {
+	if l == nil || l.ailment(id) == nil || !alive(e) && !isPlayer(e) {
 		return false
 	}
 	if _, ok := s.env.Listener.Afflicting(e, l.ailment(id).Effect, Effect{ID: id}, Affliction{Why: why}, true); !ok || l.ailment(id) == nil {
@@ -349,6 +349,9 @@ func (s *Entities) ClearEffects(e *entity.Entity, why Dose) bool {
 	}
 	cleared := false
 	for _, x := range l.Effects() {
+		if !alive(e) && !isPlayer(e) {
+			return cleared
+		}
 		_, ok := s.env.Listener.Afflicting(e, x, Effect{ID: x.ID}, Affliction{Why: why, Clear: true}, true)
 		if !ok || l.ailment(x.ID) == nil {
 			continue
@@ -447,6 +450,9 @@ func (s *Entities) ail(e *entity.Entity, l *Living) {
 		ids = append(ids, l.ailments[i].ID)
 	}
 	for _, id := range ids {
+		if !alive(e) {
+			return // whoever heard that the last effect ends took it away
+		}
 		x := l.ailment(id)
 		if x == nil {
 			continue

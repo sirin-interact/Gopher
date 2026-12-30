@@ -398,6 +398,18 @@ func testSnooping(t *testing.T, version string) {
 		return e.alice.Window() > 0 && len(slots) > 3 && slots[3].Count == 1
 	})
 	e.alice.must("close the window", e.alice.CloseWindow())
+	for stars := range 5 {
+		e.command("snoop treasure Alice")
+		e.alice.until("a treasure", func() bool {
+			slots := e.alice.Slots()
+			return e.alice.Window() > 0 && len(slots) == 27+36 && slots[0].Count == 1
+		})
+		e.alice.must("take the star", e.alice.Click(0, 0, client.Pickup))
+		e.alice.must("keep the star", e.alice.Click(27+9+stars, 0, client.Pickup))
+		e.alice.must("close the window", e.alice.CloseWindow())
+		e.alice.runs("snoop count")
+		e.says(fmt.Sprintf("Alice has %d stars", stars+1))
+	}
 	e.bob.Close()
 	e.says("Remembers")
 	e.command("snoop trip Alice")

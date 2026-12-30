@@ -76,7 +76,7 @@ func (b beings) Shedding(e, dropped *entity.Entity) bool {
 		return true
 	}
 	return b.introducing(dropped, func() bool {
-		x := event.EntitySheds{ID: idOf(e), It: idOf(dropped)}
+		x := event.EntitySheds{ID: b.partedOf(e), It: idOf(dropped)}
 		b.bus.Fire(&x)
 		return !x.Cancelled
 	})
