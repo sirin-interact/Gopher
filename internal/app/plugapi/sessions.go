@@ -292,7 +292,12 @@ func (a *API) replace(to *session.Place, wish Loc) bool {
 	return true
 }
 
+// Teleporting also refuses a world that somebody closes meanwhile.
 func (c crowd) Teleporting(p *session.Player, to *session.Place, cause string) bool {
+	return c.sending(p, to, cause) && c.open(to.Level)
+}
+
+func (c crowd) sending(p *session.Player, to *session.Place, cause string) bool {
 	if cause == entities.ThroughNether || cause == entities.ThroughEnd || !c.bus.Wants(event.KindPlayerTeleport) {
 		return true // portals have an event of their own
 	}

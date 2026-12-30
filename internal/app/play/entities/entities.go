@@ -7,6 +7,7 @@ package entities
 import (
 	"fmt"
 	"math/rand/v2"
+	"slices"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/feat"
@@ -352,9 +353,12 @@ func (s *Entities) AddLevel(l *tick.Level) {
 	s.byName[l.Dim.Key] = r
 }
 
-// RemoveLevel forgets a level that nobody is in any more.
+// RemoveLevel forgets a level, and who has got into it since its chunks are gone. Players have to leave it before.
 func (s *Entities) RemoveLevel(l *tick.Level) {
 	r := s.rooms[l.Index]
+	for _, e := range slices.Collect(r.ents.All()) {
+		r.ents.Remove(e.ID, entity.Unloaded)
+	}
 	if s.rooms[l.Index] = nil; s.byName[l.Dim.Key] == r {
 		delete(s.byName, l.Dim.Key)
 	}

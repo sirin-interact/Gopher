@@ -33,6 +33,7 @@ type advancement struct {
 	criteria   []criterion
 	needs      [][]int // one criterion of each group, counted from first
 	reward     reward
+	strange    []error // fields that nobody knows
 }
 
 type criterion struct {
@@ -111,6 +112,9 @@ func (r *reader) tree(disabled []string) (*tree, error) {
 			problems = append(problems, fmt.Errorf("%s: %w", path, err))
 		}
 		if a != nil {
+			if len(a.strange) > 0 {
+				problems = append(problems, fmt.Errorf("%s: %w", path, errors.Join(a.strange...)))
+			}
 			t.byName[name] = a
 		}
 	}
@@ -203,6 +207,9 @@ func (r *reader) criteria(a *advancement, all datafile.Node) error {
 		if err := f.Err(); err != nil {
 			problems = append(problems, fmt.Errorf("criterion %s: %w", c.name, err))
 			continue
+		}
+		for _, field := range f.Ignored() {
+			a.strange = append(a.strange, fmt.Errorf("criterion %s: %s is unknown, and the rest still counts", c.name, field))
 		}
 		c.kind, c.test = kind, t
 	}

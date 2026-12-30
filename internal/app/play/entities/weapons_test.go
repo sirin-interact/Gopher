@@ -1,6 +1,7 @@
 package entities
 
 import (
+	"fmt"
 	"math"
 	"testing"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/loot"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
@@ -366,6 +368,32 @@ func TestLootSubjects(t *testing.T) {
 	equal(t, "hand", about.Equipment("mainhand"), b.stack("stone", 2))
 	equal(t, "no hand", about.Equipment("tail"), item.Stack{})
 	equal(t, "hand of an item", b.About(b.drop("stone", 1, 0, 70, 0)).Equipment("mainhand"), item.Stack{})
+}
+
+// TestVariantsForLoot: conditions name what files have as numbers, and find it wherever a being keeps it.
+func TestVariantsForLoot(t *testing.T) {
+	for _, version := range versions {
+		t.Run(version, func(t *testing.T) {
+			b := newPackLab(t, version, &testSky{})
+			for _, c := range []struct{ kind, data, part, want string }{
+				{"parrot", "{Variant:4}", "parrot/variant", "gray"}, {"axolotl", "{Variant:4}", "axolotl/variant", "blue"}, {"axolotl", "{}", "axolotl/variant", "lucy"},
+				{"horse", "{Variant:258}", "horse/variant", "chestnut"}, {"llama", "{Variant:3}", "llama/variant", "gray"}, {"rabbit", "{RabbitType:99}", "rabbit/variant", "evil"},
+				{"fox", `{Type:"snow"}`, "fox/variant", "snow"}, {"mooshroom", `{Type:"brown"}`, "mooshroom/variant", "brown"}, {"tropical_fish", "{Variant:65536}", "tropical_fish/base_color", "orange"},
+				{"cat", `{variant:"minecraft:tabby"}`, "cat/variant", "minecraft:tabby"}, {"cat", "{CollarColor:3b}", "cat/collar", "light_blue"}, {"sheep", "{Color:14b}", "sheep/color", "red"},
+				{"frog", "{}", "frog/variant", "minecraft:temperate"}, {"wolf", `{variant:"minecraft:ashen"}`, "cat/variant", "<nil>"}, {"horse", "{Variant:2}", "llama/variant", "<nil>"},
+			} {
+				saved, err := nbt.Parse(c.data)
+				if err != nil {
+					t.Fatal(err)
+				}
+				e, err := b.Load(saved.(*nbt.Compound).Put("id", "minecraft:"+c.kind).Put("Pos", doubles(geom.Vec3{Y: 64})))
+				if err != nil {
+					t.Fatal(err)
+				}
+				equal(t, c.kind+c.data+" "+c.part, fmt.Sprint(b.About(e).Component(key.MC(c.part))), c.want)
+			}
+		})
+	}
 }
 
 func (g *testGround) Form(l *tick.Level, at geom.BlockPos, to registry.State, _ *entity.Entity, _ key.Key) bool {

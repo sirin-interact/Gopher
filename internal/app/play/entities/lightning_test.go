@@ -1,6 +1,7 @@
 package entities
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/tick"
@@ -70,8 +71,15 @@ func TestLightningChangesBeings(t *testing.T) {
 				t.Error("it lights fires")
 			}
 			ground.hit = nil
-			b.Flash(b.level, at, ByWeather, false, nil)
+			bolt := b.Flash(b.level, at, ByWeather, false, nil)
 			b.pass(60)
+			struck, _ := b.About(bolt).Detail("lightning", "entity_struck").([]loot.Entity)
+			hits := func(o *entity.Entity) bool {
+				return slices.ContainsFunc(struck, func(x loot.Entity) bool { return x.(loot.Being).Being() == o })
+			}
+			if !hits(cow) || !hits(villager) || hits(far) {
+				t.Errorf("conditions see %d who were struck", len(struck))
+			}
 			if alive(pig) || len(b.byClass("ZombifiedPiglin")) != 1 {
 				t.Error("the pig is still a pig")
 			} else if o := b.byClass("ZombifiedPiglin")[0]; o.Logic.(*Mob).Gear[MainHand].Item != b.stack("golden_sword", 1).Item || !o.Logic.(*Mob).Stays {
