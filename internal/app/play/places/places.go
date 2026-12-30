@@ -270,23 +270,29 @@ func (m *Map) Release(at geom.BlockPos, of Kinds) {
 	}
 }
 
-// Confirm says that somebody who remembers the place has come, once for each. It only matters where no file has kept the tickets up to date.
-func (m *Map) Confirm(at geom.BlockPos, of Kinds) {
-	if !m.change(at, of, m.confirm) {
+// Confirm says that somebody who remembers the place has come, once for each. It only matters where no file has kept the tickets up to date,
+// or where nobody has the place.
+// It is false when others have all its tickets.
+func (m *Map) Confirm(at geom.BlockPos, of Kinds) (ok bool) {
+	ok = true
+	if !m.change(at, of, func(h *chunk, p *Place) { ok = m.confirm(h, p) }) {
 		m.owe(debt{at: at, of: of, sure: 1})
 	}
+	return ok
 }
 
-func (m *Map) confirm(h *chunk, p *Place) {
-	if !h.old {
-		return
+func (m *Map) confirm(h *chunk, p *Place) bool {
+	if !h.old && p.Taken > 0 {
+		return true
 	}
 	if p.Doubt > 0 {
 		p.Doubt--
 	}
 	if p.Taken < m.book.seats[p.Kind] {
 		p.Taken++
+		return true
 	}
+	return false
 }
 
 func (m *Map) owe(o debt) {
@@ -318,6 +324,9 @@ func (m *Map) settle(c *world.Column, h *chunk) {
 	}
 	delete(m.owed, c.Pos)
 }
+
+// Forgive forgets what is still owed to a chunk that has been loaded or was never made.
+func (m *Map) Forgive(p geom.ChunkPos) { delete(m.owed, p) }
 
 // Owed returns the chunks that are not loaded and have tickets to give back.
 func (m *Map) Owed() (list []geom.ChunkPos) {

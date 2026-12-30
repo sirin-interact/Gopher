@@ -26,7 +26,7 @@ type search struct {
 
 // claiming lets villagers look for a bed and a bell now and then, and give up what is gone or out of their reach.
 func claiming() villagerPart {
-	return villagerPart{act: claimsPlaces, renews: func(x, was *Villager) { x.search = was.search }, parts: (*Entities).dropsAll}
+	return villagerPart{act: claimsPlaces, renews: func(x, was *Villager) { x.search, x.Mind.shares = was.search, was.Mind.shares }, parts: (*Entities).dropsAll}
 }
 
 func claimsPlaces(t *thought, x *Villager) {
@@ -41,8 +41,14 @@ func claimsPlaces(t *thought, x *Villager) {
 		x.Mind.lost[hopeClaim] += claimEvery
 	}
 	for c := range claimKinds {
-		if at := *x.spot(c); at.Dim != "" && (t.forsakes(c, at) || c == homeClaim && late || c == hopeClaim && x.Mind.lost[c] > claimLate) {
+		at := *x.spot(c)
+		if at.Dim == "" {
+			continue
+		}
+		if t.forsakes(c, at) || c == homeClaim && late || c == hopeClaim && x.Mind.lost[c] > claimLate {
 			t.plan(deed{do: losesClaim, n: float32(c)})
+		} else if p, ok := t.w.room.places.At(at.Pos); ok && p.Taken == 0 && at.Dim == t.w.room.Dim.Key {
+			t.plan(deed{do: claimsAgain, n: float32(c)})
 		}
 	}
 	if x.search.rests > 0 {
@@ -125,6 +131,15 @@ func (t *thought) arrives(at geom.BlockPos) bool {
 	return found
 }
 
+// claimsAgain takes the ticket for a place that a villager remembers, but nobody has: it was put back, or somebody else who had it gave it up.
+func claimsAgain(s *Entities, e *entity.Entity, m *Mob, d *deed) {
+	x, c, r := m.Nature.(*Villager), claim(d.n), s.roomOf(e)
+	at := *x.spot(c)
+	if p, ok := r.places.At(at.Pos); ok && p.Taken == 0 && at.Dim == r.Dim.Key && r.places.Take(at.Pos, s.claimed[c]) {
+		x.Mind.shares[c] = false
+	}
+}
+
 func takesClaim(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	s.takes(e, m.Nature.(*Villager), claim(d.n), blockAt(d.at))
 }
@@ -133,7 +148,8 @@ func takesClaim(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 func losesClaim(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	x, c := m.Nature.(*Villager), claim(d.n)
 	if none := s.data.ID(professions, noJob); c == siteClaim && x.Trader.XP == 0 && x.Trader.Level <= 1 && !s.jobless(x) && none != registry.None {
-		if x.customer != 0 || !s.env.Listener.Hiring(e, &none) || !s.still(s.roomOf(e), e, m) {
+		r, at := s.roomOf(e), x.Mind.Site
+		if x.customer != 0 || !s.env.Listener.Hiring(e, &none) || !s.in(r, e) || LivingOf(e).Dead() || villagerOf(e) != x || x.Mind.Site != at {
 			return
 		}
 		if none != x.Job {

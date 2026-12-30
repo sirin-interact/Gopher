@@ -51,6 +51,7 @@ func (s *Entities) turnInto(e *entity.Entity, m *Mob, kind registry.ID, why Reas
 	vehicle, riders, held := r.ents.ByID(e.Vehicle), e.Riders, s.holdings(e, m)
 	s.unpacks(e)
 	s.exitAs(e, entity.Discarded, Transformed)
+	s.moveIn(to)
 	s.enter(to, r.Level)
 	for _, st := range held {
 		s.shedAfter(to, r.Level, s.mouth(to), s.scattered(), st, throwDelay)

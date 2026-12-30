@@ -126,7 +126,7 @@ func (s *Entities) exitAs(e *entity.Entity, why entity.Removal, as Exit) {
 
 func (s *Entities) remove(e *entity.Entity, why entity.Removal) {
 	r := s.roomOf(e)
-	if why == entity.Killed || why == entity.Discarded {
+	if why == entity.Killed || why == entity.Discarded || why == entity.Unloaded && Fleeting(e) {
 		s.folkParts(e, false)
 	}
 	s.letGo(r, e)
@@ -157,7 +157,30 @@ func (s *Entities) leaves(e *entity.Entity) bool {
 }
 
 // Hold keeps everybody but the players in a level, or lets them go again.
-func (s *Entities) Hold(l *tick.Level, on bool) { s.rooms[l.Index].held = on }
+func (s *Entities) Hold(l *tick.Level, on bool) {
+	r := s.rooms[l.Index]
+	if r.held = on; on {
+		s.partFleeting(r)
+	}
+}
+
+// Part comes before the last save of all levels.
+func (s *Entities) Part() {
+	for _, r := range s.rooms {
+		if r != nil {
+			s.partFleeting(r)
+		}
+	}
+}
+
+// partFleeting frees the places of villagers that are not saved, or they would be taken for ever.
+func (s *Entities) partFleeting(r *room) {
+	for e := range r.ents.All() {
+		if villagerOf(e) != nil && Fleeting(e) {
+			s.folkParts(e, false)
+		}
+	}
+}
 
 type departure struct {
 	id  entity.ID

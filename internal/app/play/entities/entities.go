@@ -277,7 +277,8 @@ type room struct {
 
 	places *places.Map
 	met    map[entity.UUID]struct{} // villagers who have been in any level since this one is there
-	called map[geom.ChunkPos]func() // chunks that are only loaded until a place in them is free, with what lets go of them
+	called map[geom.ChunkPos]uint64 // chunks to visit because a place in them is free, with the tick from which on they may be asked for
+	visits int                      // that are on their way
 
 	stopped stopped
 	start   geom.Vec3 // around which nobody appears by itself
@@ -411,9 +412,6 @@ func (s *Entities) RemoveLevel(l *tick.Level) {
 	r := s.rooms[l.Index]
 	for _, e := range slices.Collect(r.ents.All()) {
 		r.ents.Remove(e.ID, entity.Unloaded)
-	}
-	for _, release := range r.called {
-		release()
 	}
 	if s.rooms[l.Index] = nil; s.byName[l.Dim.Key] == r {
 		delete(s.byName, l.Dim.Key)

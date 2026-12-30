@@ -1,6 +1,7 @@
 package entities
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/tick"
@@ -196,13 +197,12 @@ func (b *lab) forgets() {
 	}
 }
 
-// reload saves the middle chunk, takes it out of the level and brings it back, with some of its villagers. If it is changed meanwhile, the
-// server starts anew.
+// reload takes the middle chunk out of the level and brings it back, with some of its villagers. If it is changed meanwhile, the server
+// starts anew.
 func (b *lab) reload(change func(c *world.Column), keep func(i int) bool) {
 	b.t.Helper()
 	c := b.level.Blocks.Column(geom.ChunkPos{})
-	saved := b.SaveChunk(b.level, c.Pos)
-	b.UnloadChunk(b.level, c.Pos)
+	saved := b.UnloadChunk(b.level, c.Pos)
 	if change != nil {
 		change(c)
 		b.forgets()
@@ -291,8 +291,7 @@ func TestBedsStayTakenBesideDoubts(t *testing.T) {
 				var others []*nbt.Compound
 				away := blockAt(e.Body.Pos).Chunk()
 				if away != (geom.ChunkPos{}) {
-					others = b.SaveChunk(b.level, away)
-					b.UnloadChunk(b.level, away)
+					others = b.UnloadChunk(b.level, away)
 				}
 				b.reload(func(c *world.Column) {
 					taken, _ := c.Extra.Compound(world.InterestKey)
@@ -311,11 +310,9 @@ func TestBedsStayTakenBesideDoubts(t *testing.T) {
 				}
 
 				c := b.level.Blocks.Column(geom.ChunkPos{})
-				here := b.SaveChunk(b.level, c.Pos)
-				b.UnloadChunk(b.level, c.Pos)
+				here := b.UnloadChunk(b.level, c.Pos)
 				if away != c.Pos {
-					others = b.SaveChunk(b.level, away)
-					b.UnloadChunk(b.level, away)
+					others = b.UnloadChunk(b.level, away)
 				}
 				b.RemoveLevel(b.level)
 				b.AddLevel(b.level)
@@ -340,17 +337,17 @@ func TestVillagersCountOnce(t *testing.T) {
 		bell, away := geom.BlockPos{Y: 64}, geom.ChunkPos{X: -2}
 		e, m, x := b.villager(-20.5, 2.5)
 		m.Still, x.Mind.Bell = true, b.here(0, 64, 0)
-		saved := b.SaveChunk(b.level, away)
-		b.UnloadChunk(b.level, away)
+		saved := b.UnloadChunk(b.level, away)
 		b.forgets()
 		for range 3 {
 			b.enters(saved, func(int) bool { return true })
 			equal(t, "tickets", b.taken(bell), 1)
-			saved = b.SaveChunk(b.level, away)
-			b.UnloadChunk(b.level, away)
+			saved = b.UnloadChunk(b.level, away)
 		}
 		b.enters(saved, func(int) bool { return true })
-		b.Kill(b.level.Ents.ByUUID(e.UUID))
+		e = b.level.Ents.ByUUID(e.UUID)
+		b.Kill(e)
+		b.exit(e, entity.Killed)
 		equal(t, "tickets of nobody", b.taken(bell), 0)
 		equal(t, "villagers it knows", len(b.roomOf(e).met), 0)
 	})
@@ -360,13 +357,9 @@ func TestVillagersCountOnce(t *testing.T) {
 func TestPlacesFarAway(t *testing.T) {
 	inVillages(t, func(t *testing.T, b *lab, _ *testSky, _ *bobberFeels) {
 		b.feeling = nil
-		var held []geom.ChunkPos
-		let := 0
-		b.env.Hold = func(_ *tick.Level, at geom.ChunkPos, radius, active int) func() {
-			equal(t, "chunks", [2]int{radius, active}, [2]int{0, -1})
-			held = append(held, at)
-			return func() { let++ }
-		}
+		var called []geom.ChunkPos
+		var came func(error)
+		b.env.Visit = func(_ *tick.Level, at geom.ChunkPos, done func(error)) { called, came = append(called, at), done }
 		ticks := func() {
 			for range 3 {
 				b.clock += owedEvery - b.clock%owedEvery
@@ -380,16 +373,20 @@ func TestPlacesFarAway(t *testing.T) {
 		bed := geom.BlockPos{X: 6, Y: 64, Z: 4}
 		b.takes(e, x, homeClaim, bed)
 		c, w := b.level.Blocks.Column(geom.ChunkPos{}), b.level.Blocks.(*world.World)
-		b.SaveChunk(b.level, c.Pos)
 		b.UnloadChunk(b.level, c.Pos)
 		saved := c.Extra.Clone()
 		w.Remove(geom.ChunkPos{})
 		ticks()
-		equal(t, "loaded for nothing", len(held), 0)
+		equal(t, "asked for nothing", len(called), 0)
 		b.Kill(e)
 		ticks()
-		equal(t, "loaded", len(held) == 1 && held[0] == geom.ChunkPos{}, true)
-		equal(t, "let go too soon", let, 0)
+		equal(t, "asked for the chunk", len(called) == 1 && called[0] == geom.ChunkPos{}, true)
+		came(errors.New("the disk is busy"))
+		ticks()
+		equal(t, "asked again at once", len(called), 1)
+		b.clock += owedAgain
+		ticks()
+		equal(t, "asked again later", len(called), 2)
 
 		c = b.level.Dim.NewColumn(geom.ChunkPos{})
 		if c.Extra = saved; w.Add(c) != nil {
@@ -397,8 +394,177 @@ func TestPlacesFarAway(t *testing.T) {
 		}
 		b.villageBed(6, 64, 4)
 		b.LandArrives(b.level, c)
+		came(nil)
 		equal(t, "tickets", b.taken(bed), 0)
 		ticks()
-		equal(t, "loaded and let go", [2]int{len(held), let}, [2]int{1, 1})
+		equal(t, "asked for in the end", len(called), 2)
+	})
+}
+
+// TestPlacesInMissingLand has places in chunks that were never made or cannot be read, which must not keep others taken.
+func TestPlacesInMissingLand(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{day: 2500})
+	var called []geom.ChunkPos
+	missing := errors.New("the disk is busy")
+	b.env.Visit = func(_ *tick.Level, at geom.ChunkPos, done func(error)) {
+		if called = append(called, at); at.X < 200 {
+			done(missing)
+			return
+		}
+		done(nil)
+	}
+	ticks := func() {
+		b.clock += owedEvery - b.clock%owedEvery
+		b.tickOwed(nil)
+	}
+	for i := range int32(2 * owedMost) {
+		b.Places(b.level).Release(geom.BlockPos{X: (100 + i) << 4, Y: 64}, b.claimed[homeClaim])
+	}
+	for i := range int32(3) {
+		b.Places(b.level).Release(geom.BlockPos{X: (200 + i) << 4, Y: 64}, b.claimed[homeClaim])
+	}
+	ticks()
+	ticks()
+	equal(t, "asked", len(called), 2*owedMost+3)
+	equal(t, "owed to what cannot be read", len(b.Places(b.level).Owed()), 2*owedMost)
+}
+
+// owners returns how many remember a place.
+func (b *lab) owners(c claim, at geom.BlockPos) (n int) {
+	for _, e := range b.of("villager") {
+		if *villagerOf(e).spot(c) == (Spot{b.level.Dim.Key, at}) {
+			n++
+		}
+	}
+	return n
+}
+
+// tally returns the tickets of a place and how many remember it.
+func (b *lab) tally(c claim, at geom.BlockPos) [2]int {
+	return [...]int{int(b.taken(at)), b.owners(c, at)}
+}
+
+// TestOwnersWhoComeLate has a world without records whose chunk with two beds is saved while only one of the owners is there.
+func TestOwnersWhoComeLate(t *testing.T) {
+	inVillages(t, func(t *testing.T, b *lab, _ *testSky, _ *bobberFeels) {
+		b.feeling = nil
+		one, two, away := geom.BlockPos{X: 6, Y: 64, Z: 4}, geom.BlockPos{X: 9, Y: 64, Z: 4}, geom.ChunkPos{X: -2}
+		b.villageBed(one.X, one.Y, one.Z)
+		b.villageBed(two.X, two.Y, two.Z)
+		_, m, x := b.villager(-20.5, 2.5)
+		m.Still, x.Mind.Home = true, b.here(two.X, two.Y, two.Z)
+		late := b.UnloadChunk(b.level, away)
+		_, m, y := b.villager(0.5, 2.5)
+		m.Still, y.Mind.Home = true, b.here(one.X, one.Y, one.Z)
+		b.reload(func(c *world.Column) { c.Extra.Delete(world.InterestKey) }, func(int) bool { return true })
+		equal(t, "the first bed", b.tally(homeClaim, one), [2]int{1, 1})
+		b.reload(nil, func(int) bool { return true })
+		b.enters(late, func(int) bool { return true })
+		equal(t, "the bed of the late one", b.tally(homeClaim, two), [2]int{1, 1})
+	})
+}
+
+// TestCopiesOfVillagers has a copy that remembers the workplace of the first one and goes again.
+func TestCopiesOfVillagers(t *testing.T) {
+	inVillages(t, func(t *testing.T, b *lab, _ *testSky, _ *bobberFeels) {
+		b.feeling = nil
+		loom := geom.BlockPos{X: 4, Y: 64, Z: 2}
+		b.place(loom.X, loom.Y, loom.Z, loom.X, loom.Y, loom.Z, "loom")
+		e, _, _ := b.villager(2.5, 2.5)
+		b.until("a job", 4*jobEvery, func() bool { return !b.jobless(villagerOf(e)) })
+		copied := func() *entity.Entity {
+			o, err := b.Load(b.Save(e).Clone())
+			if err != nil {
+				t.Fatal(err)
+			}
+			b.Rename(o)
+			if ok, err := b.Introduce(o, b.level, "CUSTOM"); !ok || err != nil {
+				t.Fatal(ok, err)
+			}
+			equal(t, "both remember it", b.tally(siteClaim, loom), [2]int{1, 2})
+			return o
+		}
+		b.Dismiss(copied())
+		equal(t, "the copy has gone", b.tally(siteClaim, loom), [2]int{1, 1})
+		o := copied()
+		b.exit(e, entity.Discarded)
+		equal(t, "the first one has gone", b.tally(siteClaim, loom), [2]int{0, 1})
+		b.pass(claimEvery)
+		equal(t, "the copy has it", b.tally(siteClaim, loom), [2]int{1, 1})
+		b.Dismiss(o)
+		equal(t, "both have gone", b.tally(siteClaim, loom), [2]int{})
+	})
+}
+
+// midwife changes what appears.
+type midwife struct {
+	Quiet
+	births func(*entity.Entity)
+}
+
+func (m *midwife) Spawning(e *entity.Entity, _ *tick.Level, _ Reason) bool {
+	m.births(e)
+	return true
+}
+
+// TestVillagersWithMemoriesFromPlugins has a listener that gives a villager its bell while it appears.
+func TestVillagersWithMemoriesFromPlugins(t *testing.T) {
+	inVillages(t, func(t *testing.T, b *lab, _ *testSky, _ *bobberFeels) {
+		b.feeling = nil
+		bell := geom.BlockPos{Y: 64}
+		first, _, x := b.villager(9.5, 9.5)
+		b.takes(first, x, bellClaim, bell)
+		b.reload(nil, func(int) bool { return true }) // from now on a file says who has the bell
+		b.env.Listener = &midwife{births: func(e *entity.Entity) {
+			if err := b.Rewrite(e, b.Save(e).Put("Brain", nbt.NewCompound().Put("memories", nbt.NewCompound().Put("minecraft:meeting_point", remembered(b.here(0, 64, 0)))))); err != nil {
+				t.Error(err)
+			}
+		}}
+		e := b.Spawn(b.level, b.Types.ID("minecraft:villager"), geom.Vec3{X: 2.5, Y: 64, Z: 2.5}, "CUSTOM")
+		equal(t, "one that appears", b.tally(bellClaim, bell), [2]int{2, 2})
+		b.Dismiss(e)
+		equal(t, "it has gone", b.tally(bellClaim, bell), [2]int{1, 1})
+	})
+}
+
+// TestRevivedVillagersCountOnce has a plugin that brings a dying villager back.
+func TestRevivedVillagersCountOnce(t *testing.T) {
+	inVillages(t, func(t *testing.T, b *lab, _ *testSky, _ *bobberFeels) {
+		b.feeling = nil
+		bell, away := geom.BlockPos{Y: 64}, geom.ChunkPos{X: -2}
+		b.LandArrives(b.level, b.level.Blocks.Column(geom.ChunkPos{})) // of which no file says anything
+		e, m, x := b.villager(-20.5, 2.5)
+		m.Still = true
+		b.Kill(e)
+		b.SetHealth(e, 20)
+		b.takes(e, x, bellClaim, bell)
+		for range 2 {
+			b.enters(b.UnloadChunk(b.level, away), func(int) bool { return true })
+			equal(t, "the bell", b.tally(bellClaim, bell), [2]int{1, 1})
+		}
+	})
+}
+
+// TestVillagersThatAreNotSaved leave with their chunk for good.
+func TestVillagersThatAreNotSaved(t *testing.T) {
+	inVillages(t, func(t *testing.T, b *lab, _ *testSky, _ *bobberFeels) {
+		b.feeling = nil
+		bed, bell := geom.BlockPos{X: 6, Y: 64, Z: 4}, geom.BlockPos{Y: 64}
+		b.villageBed(bed.X, bed.Y, bed.Z)
+		settles := func(z float64) {
+			e, m, x := b.villager(-20.5, z)
+			m.Still = true
+			SetFleeting(e, true)
+			equal(t, "takes its places", b.takes(e, x, homeClaim, bed) && b.takes(e, x, bellClaim, bell), true)
+		}
+		b.followPlaces()
+		settles(2.5)
+		equal(t, "saved", len(b.UnloadChunk(b.level, geom.ChunkPos{X: -2})), 0)
+		equal(t, "tickets of the one that has gone", [...]uint8{b.taken(bed), b.taken(bell)}, [...]uint8{0, 0})
+
+		settles(2.5)
+		b.Part()
+		b.reload(nil, func(int) bool { return false })
+		equal(t, "tickets when the server has stopped", [...]uint8{b.taken(bed), b.taken(bell)}, [...]uint8{0, 0})
 	})
 }

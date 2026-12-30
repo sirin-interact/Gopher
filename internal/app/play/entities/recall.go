@@ -39,8 +39,9 @@ type recall struct {
 	Slept, Woke, Worked    int64 // age of the world, 0 for never
 	Golem                  int32 // ticks for which it knows of a golem
 
-	lost  [claimKinds]int32 // ticks for which it has not got there, although it should
-	fresh bool              // it was loaded, and has been in no level since
+	lost   [claimKinds]int32 // ticks for which it has not got there, although it should
+	shares [claimKinds]bool  // it only remembers the place, and somebody else has the ticket
+	fresh  bool              // it was loaded, and has been in no level since
 }
 
 func (x *Villager) spot(c claim) *Spot {
@@ -122,7 +123,7 @@ func (s *Entities) takes(e *entity.Entity, x *Villager, c claim, at geom.BlockPo
 	switch {
 	case *x.spot(c) == to:
 		return true
-	case c == siteClaim && x.Mind.Hope == to: // which it has a ticket for
+	case c == siteClaim && x.Mind.Hope == to && !x.Mind.shares[hopeClaim]: // which it has a ticket for
 		x.Mind.Hope, x.Mind.lost[hopeClaim] = Spot{}, 0
 	case !r.places.Take(at, s.claimed[c]):
 		return false
@@ -135,8 +136,10 @@ func (s *Entities) takes(e *entity.Entity, x *Villager, c claim, at geom.BlockPo
 // drops lets a villager forget a place, which is free for others then.
 func (s *Entities) drops(x *Villager, c claim) {
 	at := x.spot(c)
-	s.frees(*at, c)
-	*at, x.Mind.lost[c] = Spot{}, 0
+	if !x.Mind.shares[c] {
+		s.frees(*at, c)
+	}
+	*at, x.Mind.lost[c], x.Mind.shares[c] = Spot{}, 0, false
 }
 
 func (s *Entities) frees(at Spot, c claim) {
@@ -146,9 +149,11 @@ func (s *Entities) frees(at Spot, c claim) {
 }
 
 // dropsAll is drops for everything. It is a part of leaving for good.
-func (s *Entities) dropsAll(e *entity.Entity, x *Villager, _ bool) {
+func (s *Entities) dropsAll(e *entity.Entity, x *Villager, dies bool) {
 	for _, r := range s.byName {
-		delete(r.met, e.UUID)
+		if !dies { // it may come back to life
+			delete(r.met, e.UUID)
+		}
 	}
 	for c := range claimKinds {
 		s.drops(x, c)
@@ -166,9 +171,16 @@ func (s *Entities) confirms(e *entity.Entity, x *Villager) {
 		}
 		for c := range claimKinds {
 			if at := x.spot(c); at.Dim == dim {
-				r.places.Confirm(at.Pos, s.claimed[c])
+				x.Mind.shares[c] = !r.places.Confirm(at.Pos, s.claimed[c])
 			}
 		}
+	}
+}
+
+// moveIn gives a being that is new to the world the places that somebody has made it remember.
+func (s *Entities) moveIn(e *entity.Entity) {
+	if x := villagerOf(e); x != nil && x.Mind.fresh {
+		s.swaps([claimKinds]Spot{}, x)
 	}
 }
 
@@ -177,12 +189,15 @@ func (s *Entities) swaps(was [claimKinds]Spot, x *Villager) {
 	now := x.Mind.spots()
 	for c := range claimKinds {
 		if was[c] != now[c] {
-			s.frees(was[c], c)
+			if !x.Mind.shares[c] {
+				s.frees(was[c], c)
+			}
+			x.Mind.shares[c] = false
 		}
 	}
 	for c, at := range now {
 		if r := s.byName[at.Dim]; r != nil && was[c] != at {
-			r.places.Take(at.Pos, s.claimed[c])
+			x.Mind.shares[c] = !r.places.Take(at.Pos, s.claimed[c])
 		}
 	}
 	x.Mind.fresh = false

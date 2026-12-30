@@ -139,6 +139,29 @@ func TestVillagersWorkAtTheirOwnBlock(t *testing.T) {
 	}
 }
 
+// TestVillagersLoseTheirWorkOnce has a plugin that rewrites a villager when it hears that it has no job any more.
+func TestVillagersLoseTheirWorkOnce(t *testing.T) {
+	at := geom.BlockPos{X: 4, Y: 64, Z: 2}
+	inVillages(t, func(t *testing.T, b *lab, _ *testSky, _ *bobberFeels) {
+		r := &ranger{}
+		b.env.Listener = r
+		b.place(at.X, at.Y, at.Z, at.X, at.Y, at.Z, "loom")
+		e, m, _ := b.villager(2.5, 2.5)
+		m.Modify(b.known.speed, out.Modifier{Key: "test:slow", Amount: -1, Op: 1}, false)
+		b.until("a job", 4*jobEvery, func() bool { return !b.jobless(villagerOf(e)) })
+		r.asked, r.change = nil, func(any) {
+			if err := b.Rewrite(e, b.Save(e)); err != nil {
+				t.Error(err)
+			}
+		}
+		b.place(at.X, at.Y, at.Z, at.X, at.Y, at.Z, "air")
+		b.pass(4 * claimEvery)
+		equal(t, "asked", len(r.asked), 1)
+		equal(t, "it has no job", b.jobless(villagerOf(e)), true)
+		equal(t, "its place of work", villagerOf(e).Mind.Site, Spot{})
+	})
+}
+
 // TestVillagersGiveUpHope has one who never gets to the block where it wants to work, and one beside it.
 func TestVillagersGiveUpHope(t *testing.T) {
 	at := geom.BlockPos{X: 20, Y: 64, Z: 2}

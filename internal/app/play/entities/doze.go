@@ -212,7 +212,7 @@ func (t *thought) nap() bool {
 
 // labors is what villagers go on with while they doze.
 func (t *thought) labors() {
-	if set := &t.w.room.set; set.Tireless && t.m.kind.act != nil && t.w.s.herds[t.e.Type] == Villagers {
+	if set := &t.w.room.set; set.Tireless && !t.m.Still && t.m.kind.act != nil && t.w.s.herds[t.e.Type] == Villagers {
 		t.m.kind.act(t)
 	}
 }

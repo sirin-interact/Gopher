@@ -1,6 +1,8 @@
 package entities
 
 import (
+	"math"
+
 	"github.com/sirin-interact/gopher/internal/app/play/places"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -11,8 +13,9 @@ import (
 const (
 	interests key.Key = "minecraft:point_of_interest_type"
 
-	owedEvery = 20 // ticks between two looks for chunks in which a place is free again
-	owedMost  = 16 // of them that are loaded at once in a level
+	owedEvery = 20   // ticks between two looks for chunks in which a place is free again
+	owedMost  = 16   // of them that are loaded at once in a level
+	owedAgain = 1200 // ticks after which one that could not be read is asked for again
 )
 
 // Places returns the beds, bells and other places of a level that villagers claim. Workers read it while the world is frozen.
@@ -43,27 +46,33 @@ func (s *Entities) followPlaces() {
 
 // tickOwed loads chunks for a moment in which a villager had a place that has died or gone elsewhere.
 func (s *Entities) tickOwed(*tick.Tick) {
-	if s.env.Hold == nil || s.clock%owedEvery != 0 {
+	if s.env.Visit == nil || s.clock%owedEvery != 0 {
 		return
 	}
 	for _, r := range s.rooms {
 		if r == nil {
 			continue
 		}
-		for p, release := range r.called {
-			if r.Blocks.Column(p) != nil {
-				release()
-				delete(r.called, p)
-			}
-		}
 		for _, p := range r.places.Owed() {
-			if _, ok := r.called[p]; ok || len(r.called) >= owedMost {
+			if r.visits >= owedMost {
+				break
+			}
+			if s.clock < r.called[p] {
 				continue
 			}
 			if r.called == nil {
-				r.called = map[geom.ChunkPos]func(){}
+				r.called = map[geom.ChunkPos]uint64{}
 			}
-			r.called[p] = s.env.Hold(r.Level, p, 0, -1)
+			r.visits++
+			r.called[p] = math.MaxUint64
+			s.env.Visit(r.Level, p, func(err error) {
+				if r.visits--; err != nil {
+					r.called[p] = s.clock + owedAgain
+					return
+				}
+				delete(r.called, p)
+				r.places.Forgive(p)
+			})
 		}
 	}
 }

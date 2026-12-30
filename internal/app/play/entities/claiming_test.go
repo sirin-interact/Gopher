@@ -212,3 +212,44 @@ func TestVillagersShareNoBed(t *testing.T) {
 		b.until("both are asleep", 3000, func() bool { return x.slumber.asleep && y.slumber.asleep })
 	})
 }
+
+// TestBlocksThatComeBack has a player who breaks the block of a villager and puts it back before anybody has looked.
+func TestBlocksThatComeBack(t *testing.T) {
+	inVillages(t, func(t *testing.T, b *lab, _ *testSky, _ *bobberFeels) {
+		b.feeling = nil
+		at := geom.BlockPos{X: 4, Y: 64, Z: 2}
+		b.place(at.X, at.Y, at.Z, at.X, at.Y, at.Z, "loom")
+		e, _, x := b.villager(2.5, 2.5)
+		b.until("a job", 4*jobEvery, func() bool { return !b.jobless(villagerOf(e)) })
+		x.Trader.XP = 5
+		b.until("a look", claimEvery, func() bool { return (e.Age+int32(e.ID))%claimEvery == 1 })
+		b.place(at.X, at.Y, at.Z, at.X, at.Y, at.Z, "air")
+		b.pass(2)
+		b.place(at.X, at.Y, at.Z, at.X, at.Y, at.Z, "loom")
+		b.pass(1)
+		equal(t, "right after that", b.tally(siteClaim, at), [2]int{0, 1})
+		b.pass(claimEvery)
+		equal(t, "later", b.tally(siteClaim, at), [2]int{1, 1})
+	})
+}
+
+// TestShopkeepersStayAsTheyAre has a villager without a will of its own and nobody around.
+func TestShopkeepersStayAsTheyAre(t *testing.T) {
+	inVillages(t, func(t *testing.T, b *lab, _ *testSky, _ *bobberFeels) {
+		b.feeling = nil
+		at := geom.BlockPos{X: 4, Y: 64, Z: 2}
+		b.place(at.X, at.Y, at.Z, at.X, at.Y, at.Z, "loom")
+		b.villageBed(6, 64, 4)
+		e, m, x := b.villager(2.5, 2.5)
+		shepherd := b.data.ID(professions, "minecraft:shepherd")
+		b.SetJob(e, shepherd, 1)
+		m.Still = true
+		drowsy(nil)(&b.env)
+		b.Reconfigure()
+		b.pass(2 * jobEvery)
+		equal(t, "places", x.Mind.spots(), [claimKinds]Spot{})
+		b.place(at.X, at.Y, at.Z, at.X, at.Y, at.Z, "air")
+		b.pass(2 * claimEvery)
+		equal(t, "job", x.Job, shepherd)
+	})
+}

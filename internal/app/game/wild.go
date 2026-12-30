@@ -1,8 +1,10 @@
 package game
 
 import (
+	"errors"
 	"slices"
 
+	"github.com/sirin-interact/gopher/internal/app/chunks"
 	"github.com/sirin-interact/gopher/internal/app/play/container"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/tick"
@@ -31,8 +33,13 @@ func (g *Game) wild() entities.Wild {
 		Village: g.encounters.Village,
 		Chart:   g.soldMap,
 		Vain:    g.vain,
-		Hold: func(l *tick.Level, at geom.ChunkPos, radius, active int) func() {
-			return g.chunks.Ticket(l, at, radius, active).Release
+		Visit: func(l *tick.Level, at geom.ChunkPos, done func(error)) {
+			g.chunks.Request(l, at, false, func(err error) {
+				if errors.Is(err, chunks.ErrAbsent) {
+					err = nil
+				}
+				done(err)
+			})
 		},
 		Team: func(e *entity.Entity) string {
 			if len(g.boards.Main().Teams()) == 0 { // mobs ask often, and teamOf writes the name of each
