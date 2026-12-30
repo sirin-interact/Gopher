@@ -184,7 +184,7 @@ func TestFishRest(t *testing.T) {
 				z.SetGrowth(e, 0)
 				z.pass(5 * perSecond)
 				rests := z.herds[kind] == Water && name != "tadpole"
-				equal(t, name+" rests", z.rests(m), rests)
+				equal(t, name+" rests", z.rests(m) && m.rest.now, rests)
 				if rests {
 					rested++
 					was := e.Body.Pos
@@ -207,6 +207,40 @@ func TestFishRest(t *testing.T) {
 				z.exit(e, entity.Discarded)
 			}
 			equal(t, "some rest", rested > 5, true)
+		})
+	}
+}
+
+// TestFliersRest lets those that fly rest high in the air. Some of them come down first.
+func TestFliersRest(t *testing.T) {
+	for _, version := range versions {
+		t.Run(version, func(t *testing.T) {
+			b := drowsyLab(t, version)
+			b.rules.difficulty = normal
+			p, _ := b.join("Anna", 60.5, 64, 0.5)
+			away, z := p.Body.Pos, &zoo{lab: b}
+			for _, kind := range z.minds() {
+				if b.kinds[kind].roams < flies {
+					continue
+				}
+				e := b.Spawn(b.level, kind, geom.Vec3{X: 0.5, Y: 80, Z: 0.5}, Summoned)
+				m, name := e.Logic.(*Mob), z.name(kind)
+				m.Stays = true
+				b.SetGrowth(e, 0)
+				b.pass(20 * perSecond)
+				equal(t, name+" rests", b.rests(m) && m.rest.now, true)
+				was := e.Body.Pos
+				b.pass(5 * perSecond)
+				equal(t, name+" stays where it is", e.Body.Pos, was)
+				b.SetVelocity(e, geom.Vec3{X: 0.4})
+				b.pass(5)
+				equal(t, name+" can be pushed", e.Body.Pos.X > was.X+0.2, true)
+				b.Move(p.Entity, Place{Level: b.level, Pos: geom.Vec3{X: 10.5, Y: 64, Z: 0.5}})
+				was = e.Body.Pos
+				b.until(name+" flies around a player", 60*perSecond, func() bool { return between(e.Body.Pos, was) > 1 })
+				b.Move(p.Entity, Place{Level: b.level, Pos: away})
+				b.exit(e, entity.Discarded)
+			}
 		})
 	}
 }

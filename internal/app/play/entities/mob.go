@@ -73,7 +73,7 @@ type rest struct {
 // rests reports whether nothing has changed for a being that stood still.
 func (t *thought) rests() bool {
 	r := &t.m.rest
-	if !r.now || t.b.Vel != r.speed || (t.e.Age+int32(t.e.ID))%restingGap == 0 || t.m.fluids.Water > 0 && !t.sleeps {
+	if !r.now || t.b.Vel != r.speed || (t.e.Age+int32(t.e.ID))%restingGap == 0 || !t.sleeps && (t.m.fluids.Water > 0 || !t.b.OnGround) {
 		return false
 	}
 	base, _ := t.w.room.Blocks.Get(t.m.ground.Support)
@@ -84,7 +84,7 @@ func (t *thought) rests() bool {
 // settleDown remembers how a being stands when it does not move.
 func (t *thought) settleDown() {
 	m, b := t.m, t.b
-	stands := b.OnGround && m.ground.Supported && m.fluids.Water <= 0 || t.sleeps && t.atHome() && b.Vel.Y == 0
+	stands := b.OnGround && m.ground.Supported && m.fluids.Water <= 0 || t.sleeps && (t.atHome() || m.kind.roams >= flies) && b.Vel.Y == 0
 	m.rest.now = stands && b.Pos == t.e.Body.Pos && b.Vel.X == 0 && b.Vel.Z == 0 && m.fluids.Lava <= 0 && !m.clings && m.grip == (geom.Vec3{})
 	if m.rest.now {
 		m.rest.speed = b.Vel
