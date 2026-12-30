@@ -103,6 +103,23 @@ func TestPlayers(t *testing.T) {
 	})
 }
 
+func TestPlayerInputIsReadOnly(t *testing.T) {
+	r := newRig(t)
+	c := r.join("Steve")
+	r.do(func() {
+		core := r.api.Core()
+		body := r.people[entity.ID(c.id)].body
+		for keys := range 128 {
+			body.Keys = uint8(keys)
+			if got, err := core.EntityGetNumber(c.id, uint16(NumInputKeys)); err != nil || got != float64(keys) {
+				t.Errorf("keys %d read as %v, %v", keys, got, err)
+				return
+			}
+		}
+		r.wantErr("input", core.EntitySetNumber(c.id, uint16(NumInputKeys), 0), ErrUnsupported)
+	})
+}
+
 func TestVisibility(t *testing.T) {
 	r := newRig(t)
 	a, b := r.join("Steve"), r.join("Alex")

@@ -20,7 +20,7 @@ public final class Mirrors {
             return content;
         }
         HostStack[] seen = {content.clone()};
-        return Stacks.mirror(Stacks.toWire(content), changed -> {
+        return Stacks.mirror(content, changed -> {
             if (seen[0] == null) {
                 return;
             }
