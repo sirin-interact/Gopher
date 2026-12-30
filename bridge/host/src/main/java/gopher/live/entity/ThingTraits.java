@@ -138,7 +138,7 @@ public final class ThingTraits {
 
         /** Whether it hangs that way now. Without force it has to find a wall there. */
         static boolean hang(HostEntity self, BlockFace face, String variant, boolean force) {
-            return Boolean.TRUE.equals(self.ask(id -> Live.core().entityHang(id, Places.number(face), variant, force)));
+            return Boolean.TRUE.equals(self.act(id -> Live.core().entityHang(id, Places.number(face), variant, force)));
         }
 
         public static void setFacingDirection(HostEntity self, BlockFace face) {

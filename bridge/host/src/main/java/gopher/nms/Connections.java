@@ -176,6 +176,7 @@ public final class Connections implements PacketLoop.Sorter {
             whole.release(); // a plugin has kept the connection from its thread, where nothing can pass
             if (method == Layout.PACKET_CLOSE) {
                 forget(target);
+                target.gone();
             }
             return;
         }
@@ -310,11 +311,20 @@ public final class Connections implements PacketLoop.Sorter {
         }
     }
 
+    /** Plugins may still ask for the connection while they hear that its player has left. */
     void forget(PlayerConnection connection) {
         open.remove(connection.id);
         waiting.remove(connection.channel);
-        if (connection.player() != null) {
+        if (connection.player() != null && Live.players().byUuid(connection.player()) == null) {
             players.remove(connection.player(), connection);
+        }
+    }
+
+    /** The player is not in the game any more. */
+    void left(UUID player) {
+        PlayerConnection connection = players.get(player);
+        if (connection != null && !connection.channel.isOpen()) {
+            players.remove(player, connection);
         }
     }
 
