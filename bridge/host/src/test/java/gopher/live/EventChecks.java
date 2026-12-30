@@ -157,7 +157,6 @@ final class EventChecks {
         return event != null && !HostContext.current().synthesizer().exists(event);
     }
 
-    /** Every event of the schema becomes one of the API, whose methods all answer. */
     /** A handler has kicked somebody whom the core had still something to say about. */
     public static void eventsAboutThoseWhoHaveGoneAreSkipped() {
         Player henry = LiveChecks.player("Henry");
@@ -175,6 +174,7 @@ final class EventChecks {
         same(1L, heard.stream().filter("PlayerChangedWorldEvent"::equals).count());
     }
 
+    /** Every event of the schema becomes one of the API, whose methods all answer. */
     public static void everyEventArrives() throws IOException {
         core.sendEverything(true);
         Set<String> failed = new TreeSet<>();
