@@ -391,9 +391,7 @@ func (s *Service) SaveOne(p *Player) { s.saves.put(p.profile.ID, s.opt.Game.Save
 func (s *Service) Disconnect(reason text.Text) {
 	s.sendAway(reason)
 	for _, p := range slices.Clone(s.players) {
-		p.viewer.CatchUp()
-		p.link.Close(reason)
-		s.leave(p, s.opt.Plain(reason))
+		p.end(reason)
 	}
 }
 
