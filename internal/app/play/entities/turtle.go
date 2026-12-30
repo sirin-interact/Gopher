@@ -7,7 +7,6 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
-	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
 const (
@@ -56,7 +55,7 @@ func newTurtle() *species {
 		uses: func(_ *Entities, c *click) (done, swings bool) {
 			return c.m.Nature.(*Turtle).Eggs && c.m.kind.eats(c.st), false
 		},
-		begets: turtleBegets,
+		either: true, lays: turtleConceives,
 	}
 	return k
 }
@@ -129,15 +128,10 @@ func turtleSheds(s *Entities, e *entity.Entity, _ *Mob, _ *deed) {
 	}
 }
 
-// turtleBegets lets one of two turtles carry eggs. There is no child yet.
-func turtleBegets(s *Entities, a, b *entity.Entity) registry.ID {
-	if s.rand.IntN(2) == 0 {
-		a = b
-	}
-	x := a.Logic.(*Mob).Nature.(*Turtle)
+func turtleConceives(s *Entities, mother *entity.Entity) {
+	x := mother.Logic.(*Mob).Nature.(*Turtle)
 	x.Eggs = true
-	x.show(s, a)
-	return registry.None
+	x.show(s, mother)
 }
 
 // HatchTurtle lets a baby out of an egg. It comes back to that place to lay its own. It returns nil when somebody objects.

@@ -106,6 +106,9 @@ func TestFramesBecomeWithers(t *testing.T) {
 				b.ents.Erase(e, entities.Erased)
 			}
 		}
+		if n := b.ears.count("Constructing wither 9"); n != 3*36 {
+			b.t.Errorf("asked %d times about what is built", n)
+		}
 		if n := b.ears.count("Spawning wither BUILD_WITHER"); n != 3*36 {
 			b.t.Errorf("asked %d times", n)
 		}

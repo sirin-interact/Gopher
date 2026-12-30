@@ -23,6 +23,7 @@ type Panda struct {
 	sulks  int32 // ticks until it shakes its head again
 	shakes int32 // ticks in which it shakes its head
 	food   entity.ID
+	seat   seat
 }
 
 // pandaDeed is what a panda does with its whole body. Its values are bits that clients know.
@@ -112,7 +113,10 @@ func (x *Panda) show(s *Entities, e *entity.Entity) {
 		x.gene = gene
 		s.pandaGrows(e, gene)
 	}
-	bits := uint8(x.does)
+	bits := uint8(x.does &^ pandaEats)
+	if x.seat.sits {
+		bits |= uint8(pandaEats)
+	}
 	if x.sneeze > 0 {
 		bits |= pandaSneezes
 	}
@@ -193,7 +197,14 @@ func (t *thought) pandaFree() bool {
 // begins starts something that takes a while, or ends it.
 func (x *Panda) begins(t *thought, what pandaDeed, ticks int32) {
 	x.does, x.left = what, ticks
-	t.plan(deed{do: showsItself})
+	t.plan(deed{do: pandaShows})
+}
+
+func pandaShows(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
+	x := m.Nature.(*Panda)
+	if x.seat.settles(s, e, x.does == pandaEats); alive(e) {
+		x.show(s, e)
+	}
 }
 
 // pandaMinds lets babies sneeze, adults pick up food, and counts.

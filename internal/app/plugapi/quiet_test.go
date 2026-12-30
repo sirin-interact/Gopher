@@ -67,6 +67,8 @@ func TestNothingWithoutListeners(t *testing.T) {
 			spread  inventory.Spread
 			crowd   = r.api.Sessions()
 			beings  = r.api.Beings()
+			raids   = r.api.Raids()
+			always  = func() bool { return true }
 			windows = r.api.Windows(p)
 			lands   = r.api.Lands()
 			attempt port.LoginAttempt
@@ -240,6 +242,18 @@ func TestNothingWithoutListeners(t *testing.T) {
 			"fireball":    func() { beings.Spitting(it, it) },
 			"dragon ball": func() { beings.Splitting(it, it, nil) },
 			"dragon mist": func() { beings.Flaming(it, it) },
+			"curse":       func() { beings.Cursing(it, p) },
+			"doubling":    func() { beings.Doubling(it, it) },
+			"swallowing":  func() { beings.Swallowing(it, p, stack, &stack) },
+			"conceiving":  func() { beings.Fertilizing(it, it, nil, stack, &number) },
+			"sitting":     func() { beings.Sitting(it, true) },
+			"mourning":    func() { beings.Mourning(it, &message) },
+			"bobbing":     func() { beings.Bobbing(it, entities.OnWater) },
+			"building":    func() { beings.Constructing(it, r.levels[0], nil) },
+			"sorting":     func() { beings.Sorting(it, r.levels[0], geom.BlockPos{}, stack, always) },
+			"hum":         func() { raids.Resonating(r.levels[0], geom.BlockPos{}, nil) },
+			"raider":      func() { raids.Revealing(r.levels[0], geom.BlockPos{}, it) },
+			"dragon egg":  func() { raids.Bequeathing(r.levels[0], geom.BlockPos{}, &state, true) },
 			"age lock":    func() { beings.Rooting(p, it, stack, false, true) },
 			"pose":        func() { beings.Posed(p.Entity, 0) },
 			"step":        func() { beings.Moving(it, &to, &to) },
