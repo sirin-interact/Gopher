@@ -891,11 +891,17 @@ func TestBreedingIsHeardOf(t *testing.T) {
 			heard = append(heard, f)
 		}
 	}
+	bred := int64(0)
+	b.env.Count = func(by *entity.Entity, kind, name key.Key, n int64) {
+		if by == p.Entity && kind == feat.Custom && name == "minecraft:animals_bred" {
+			bred += n
+		}
+	}
 	for _, c := range []struct {
 		name, meal string
 		told       int // without a child, for the listener knows of the others
-	}{{"cow", "wheat", 0}, {"turtle", "seagrass", 1}} {
-		heard = nil
+	}{{"cow", "wheat", 0}, {"turtle", "seagrass", 1}, {"frog", "slime_ball", 1}, {"sniffer", "torchflower_seeds", 1}} {
+		heard, bred = nil, 0
 		x, m := b.put(c.name, 2.5, 64, 0.5)
 		y, o := b.put(c.name, 4.5, 64, 0.5)
 		b.hold(p, c.meal, 2)
@@ -903,6 +909,7 @@ func TestBreedingIsHeardOf(t *testing.T) {
 			equal(t, "eats", b.Interact(p, e, Touch{}), true)
 		}
 		b.until("they are done", 400, func() bool { return m.Love <= 0 && o.Love <= 0 })
+		equal(t, c.name+": counted", bred, int64(c.told))
 		if equal(t, c.name+": told", len(heard), c.told); c.told > 0 {
 			h := heard[0]
 			equal(t, "both parents", h.Entity == x && h.Partner == y || h.Entity == y && h.Partner == x, true)

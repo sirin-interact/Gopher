@@ -94,6 +94,7 @@ func (s *Entities) court(e *entity.Entity, costs *price) bool {
 	if !s.env.Listener.Courting(e, p, &ticks) || !alive(e) || !costs.paid() {
 		return false
 	}
+	m = e.Logic.(*Mob) // which may have been rewritten
 	m.Love, m.fed, m.meal = ticks, 0, item.Stack{}
 	if costs != nil {
 		m.fed, m.meal = p.ID, costs.item
@@ -119,7 +120,8 @@ func givesBirth(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	}
 	if child != nil {
 		child.Dim = e.Dim
-		if !s.env.Listener.Breeding(child, e, o, feeder, m.meal, &points) || !alive(e) || !alive(o) {
+		born := s.env.Listener.Breeding(child, e, o, feeder, m.meal, &points)
+		if m, x = e.Logic.(*Mob), o.Logic.(*Mob); !born || !alive(e) || !alive(o) { // which may have been rewritten
 			m.Love, x.Love = 0, 0
 			return
 		}
@@ -128,7 +130,8 @@ func givesBirth(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	if child != nil && (!alive(child) || !s.appear(child, s.Level(e), Bred)) || !alive(e) {
 		return
 	}
-	if child == nil { // otherwise Breeding has told it
+	if child == nil { // otherwise Breeding has told and counted it
+		s.env.Count.Once(feeder, "minecraft:animals_bred")
 		s.env.Feats.Tell(feeder, feat.Feat{Kind: "minecraft:bred_animals", Entity: e, Partner: o})
 	}
 	s.show(e, &out.EntityStatus{ID: int32(e.ID), Code: s.known.hearts})
