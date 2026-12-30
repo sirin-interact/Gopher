@@ -145,18 +145,22 @@ func TestSpamOfRequests(t *testing.T) {
 
 func TestDoors(t *testing.T) {
 	r := newRig(t, func(o *Options) { o.Settings.Doors, o.Settings.NoLegacy = []string{"front", "back"}, true })
-	for host, opens := range map[string]bool{"front@play.example:25565": true, "back@x": true, "front": false, "play.example:25565": false, "side@x": false, "@front": false} {
-		if s := r.Status(context.Background(), port.StatusQuery{Host: host}); s.Hidden == opens {
-			t.Errorf("%s: hidden %v", host, s.Hidden)
-		}
-		a := r.attempt("Steve")
-		a.Host = host
-		if v := r.admit(a); v.OK != opens {
-			t.Errorf("%s: may join %v", host, v.OK)
+	for id, opens := range map[string]bool{"front": true, "back": true, "Front": false, "side": false, "": false} {
+		if r.Opens(id) != opens {
+			t.Errorf("%q: %v", id, !opens)
 		}
 	}
-	if !r.Status(context.Background(), port.StatusQuery{Host: "front@x", Legacy: true}).Hidden {
+	old := port.StatusQuery{Legacy: true}
+	if !r.Status(context.Background(), old).Hidden {
 		t.Error("old clients get an answer")
+	}
+	r.Change(func(s *Settings) { s.NoLegacy = false })
+	if !r.Status(context.Background(), old).Hidden || r.Status(context.Background(), port.StatusQuery{}).Hidden {
+		t.Error("old clients, which cannot name an id, get an answer, or others get none")
+	}
+	r.Change(func(s *Settings) { s.Doors = nil })
+	if r.Status(context.Background(), old).Hidden || !r.Opens("") {
+		t.Error("the server is shut although it asks for no id")
 	}
 }
 

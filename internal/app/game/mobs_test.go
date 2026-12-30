@@ -20,6 +20,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
 // set puts a block near the middle of the world.
@@ -88,6 +89,21 @@ func TestMountsOfEveryVersion(t *testing.T) {
 		})
 		r.must("tp Bob Alice")
 		b.confirm()
+		b.look(0, 0)
+		b.wait(3) // Bob's client has to know the donkey
+		r.do(func() {
+			id, _ := h.core.EntityInventory(int32(donkey.ID), 0)
+			if view, err := h.core.ViewOpen(int32(bob.body.ID), id, text.Plain("Bags")); view <= 0 || err != nil {
+				t.Errorf("a plugin opens the bags of a donkey as window %d: %v", view, err)
+			}
+			if view, _ := h.core.ViewInfo(int32(bob.body.ID)); view.Top != id {
+				t.Errorf("Bob sees inventory %d in place of %d", view.Top, id)
+			}
+		})
+		b.settle()
+		if m := last[*out.MountScreen](b); m.Columns != 5 || m.Mount != int32(donkey.ID) {
+			t.Errorf("Bob sees %+v", m)
+		}
 		b.push(in.Interact{Entity: int32(donkey.ID), Sneaking: true})
 		b.settle()
 		click := func(c *client, p *person, slot int, mode in.ClickMode) {
@@ -271,6 +287,14 @@ func TestHivesOfEveryVersion(t *testing.T) {
 			}
 			return angry
 		})
+		r.must("kill @e[type=!minecraft:player]")
+		r.must("gamemode creative Alice")
+		r.set(hive, `beehive[honey_level=3]{bees:[{entity_data:{id:"minecraft:bee",HasNectar:1b},min_ticks_in_hive:5000,ticks_in_hive:7}]}`)
+		a.push(in.Dig{Action: in.StartDig, Pos: hive, Face: geom.Up})
+		r.until("a hive to pick up", func() bool { return len(r.of("minecraft:item")) == 1 })
+		if said := r.run("data get entity @e[type=item,limit=1] Item"); !strings.Contains(said, "min_ticks_in_hive: 5000") || !strings.Contains(said, `honey_level: "3"`) {
+			t.Errorf("the hive lost something: %s", said)
+		}
 	})
 }
 
