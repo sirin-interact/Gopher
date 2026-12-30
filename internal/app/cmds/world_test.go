@@ -46,6 +46,7 @@ type game struct {
 	failure error
 	known   map[string][16]byte
 	later   []func()
+	lands   []func() // that commands wait for
 	boards  *boards.Boards
 	passed  int64 // ticks
 
@@ -485,9 +486,15 @@ func (g *game) env() Env {
 		Levels: func() []*tick.Level { return g.levels }, Chat: g, Modes: g, Mover: g, Inventories: g, Blocks: editor{g}, Spawner: g, Vitals: g,
 		Experience: experience{}, Rules: g, Clocks: g, Weather: g, Difficulty: g, Spawns: g, Borders: g, Saver: saver{g}, Scoreboard: g.boards, Version: "1.2.3",
 		Access: &Access{Ops: &list{}, Whitelist: &list{}, Bans: &list{}, AddressBans: &list{}, Door: g, Profiles: g, OpLevel: 4},
-		Forced: fort{}, Pace: &drum{tick.Pace{Rate: 20}}, Reach: func(*tick.Level, geom.Vec3) error { return nil }, Locator: guide{},
+		Forced: fort{}, Pace: &drum{tick.Pace{Rate: 20}}, Reach: func(*tick.Level, geom.Vec3) error { return nil }, Fetch: g.fetch, Locator: guide{},
 		Seed: func(*tick.Level) int64 { return -42 }, Stop: func() { g.note("stop") }, Parts: g.parts(),
 	}
+}
+
+// fetch finds nothing.
+func (g *game) fetch(_ *tick.Level, _ []geom.ChunkPos, done func(error)) func() {
+	g.lands = append(g.lands, func() { done(nil) })
+	return func() {}
 }
 
 // says runs a line from the console and compares what it prints.
@@ -495,6 +502,9 @@ func (g *game) says(t *testing.T, c *Commands, line string, want ...string) {
 	t.Helper()
 	g.console = nil
 	c.Run(c.ConsoleSource(false), line)
+	for ; len(g.lands) > 0; g.lands = g.lands[1:] {
+		g.lands[0]()
+	}
 	if !slices.Equal(g.console, want) {
 		t.Errorf("%s\n got %q\nwant %q", line, g.console, want)
 	}

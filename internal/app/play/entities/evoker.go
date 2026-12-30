@@ -164,6 +164,9 @@ func evokerRaisesArms(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	if x.from[p.code] = e.Age + p.rest; p.allows != nil && !p.allows(s, e) {
 		return
 	}
+	if r := s.roomOf(e); !s.env.Listener.Casting(e, uint8(p.code)) || !s.still(r, e, m) {
+		return
+	}
 	x.spell, x.about, x.warm, x.Ticks = p, d.other, p.warms, p.lasts
 	x.show(s, e)
 	s.play(e, p.sound, 1, 1, true)

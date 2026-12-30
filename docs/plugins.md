@@ -68,7 +68,7 @@ If a jar links to `net.minecraft`, Gopher loads the classes of Mojang's server o
 - Registries, items, components, packets and codecs are real.
 - `getHandle()` works for the usual classes of `org.bukkit.craftbukkit`, for example `CraftPlayer`, `CraftWorld` and `CraftItemStack`.
 - `MinecraftServer`, levels and entities are there, but they never tick. They hold what plugins usually read. Changing a field in them, or calling a method that would act on the world, does not reach the real one. Use the API for that.
-- A handler that you add to the Netty pipeline of a player sees the packets of that player and may change or drop them.
+- A handler that you add to the Netty pipeline of a player sees the packets of that player and may change or drop them. As on Paper, the players are shared out among up to four network threads. A handler that takes its time, or calls the API, holds up the other players of its thread, so keep it short.
 - Mixins and patches of the server have nothing to work on.
 
 What can be done with the API works better here, and in the next version of Minecraft too.

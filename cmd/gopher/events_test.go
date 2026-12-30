@@ -126,7 +126,7 @@ func (x *eavesdropper) settles() {
 func testEvents(t *testing.T, version string) {
 	x := eavesdrop(t, version, "ear")
 	r := x.running
-	x.hears("EarPlugin listens to events that this server does not have yet: EntityTameEvent",
+	x.hears("EarPlugin listens to events that this server does not have yet: BellResonateEvent",
 		"Heard PlayerSpawnLocationEvent Alice", "Heard PlayerChunkLoadEvent", "Heard EntitiesLoadEvent", "Heard PlayerClientLoadedWorldEvent")
 	x.settles()
 

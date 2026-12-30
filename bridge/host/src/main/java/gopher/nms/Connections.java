@@ -16,12 +16,13 @@ import io.netty.channel.Channel;
 import io.netty.channel.ChannelFuture;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelInitializer;
+import io.netty.channel.EventLoop;
+import io.netty.util.concurrent.EventExecutor;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -36,7 +37,7 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 
 /** All connections of the server, as far as plugins can touch them. */
-public final class Connections implements PacketPort.Receiver {
+public final class Connections implements PacketLoop.Sorter {
     private static final int PATIENCE_SECONDS = 5;
 
     private final Protocols protocols;
@@ -44,16 +45,21 @@ public final class Connections implements PacketPort.Receiver {
     private final Logger logger;
     private final Map<Integer, PlayerConnection> open = new ConcurrentHashMap<>();
     private final Map<UUID, PlayerConnection> players = new ConcurrentHashMap<>();
-    private final Map<Channel, PlayerConnection> waiting = new HashMap<>();
-    private final Set<PlayerConnection> unflushed = new LinkedHashSet<>();
-    /** Gets a packet of the server at the moment. Only for the network thread. */
-    private PlayerConnection sending;
+    /** Those whose channel has not come to its thread yet. */
+    private final Map<Channel, PlayerConnection> waiting = new ConcurrentHashMap<>();
+    /** The connection that gets a packet of the server on this thread at the moment. */
+    private final ThreadLocal<PlayerConnection> sending = new ThreadLocal<>();
+    /** The connections of this thread that got something to write since their last flush. */
+    private final ThreadLocal<Set<PlayerConnection>> unflushed = ThreadLocal.withInitial(LinkedHashSet::new);
+    /** The threads that the reading thread has something for. Only that thread uses it. */
+    private final Set<PacketWorker> busy = new LinkedHashSet<>();
     /** The number of the packet after which the client leaves the play phase. */
     private final int leavePlay;
     /** The number of the packet around packets that belong together. */
     private final int delimiter;
     private PacketPort port;
     private PacketLoop loop;
+    private PacketCrew crew;
     private ChannelFuture gate;
     private ByteBuf pieces;
 
@@ -69,7 +75,8 @@ public final class Connections implements PacketPort.Receiver {
     ChannelFuture listen(PacketPort port, InetSocketAddress address) {
         this.port = port;
         loop = new PacketLoop(port, this, logger);
-        gate = new ServerBootstrap().group(loop).channelFactory(GateChannel::new)
+        crew = new PacketCrew(loop, logger);
+        gate = new ServerBootstrap().group(loop, crew).channelFactory(GateChannel::new)
                 .childHandler(new Initializer()).bind(address).syncUninterruptibly();
         loop.open();
         return gate;
@@ -78,7 +85,7 @@ public final class Connections implements PacketPort.Receiver {
     private final class Initializer extends ChannelInitializer<Channel> {
         @Override
         protected void initChannel(Channel channel) {
-            waiting.get(channel).initialise();
+            waiting.remove(channel).initialise();
             ChannelListeners.afterInit(channel);
         }
     }
@@ -161,16 +168,40 @@ public final class Connections implements PacketPort.Receiver {
             }
             return;
         }
+        PacketWorker worker = target.worker();
+        if (worker == null) {
+            whole.release(); // a plugin has kept the connection from its thread, where nothing can pass
+            if (method == Layout.PACKET_CLOSE) {
+                forget(target);
+            }
+            return;
+        }
+        worker.take(() -> handle(method, target, whole));
+        busy.add(worker);
+    }
+
+    /** The threads of the players begin with what has been read for them, and flush at its end. */
+    @Override
+    public void handOver() {
+        for (PacketWorker worker : busy) {
+            worker.take(this::flush);
+            worker.handOver();
+        }
+        busy.clear();
+    }
+
+    /** One record of the core, on the thread of its connection. */
+    private void handle(int method, PlayerConnection target, ByteBuf whole) {
         switch (method) {
             case Layout.PACKET_IN -> target.clientPacket(whole);
             case Layout.PACKET_OUT -> {
-                sending = target;
+                sending.set(target);
                 try {
                     target.serverPacket(whole);
                 } finally {
-                    sending = null;
+                    sending.set(null);
                 }
-                unflushed.add(target);
+                unflushed.get().add(target);
             }
             default -> {
                 try {
@@ -180,6 +211,14 @@ public final class Connections implements PacketPort.Receiver {
                 }
             }
         }
+    }
+
+    private void flush() {
+        Set<PlayerConnection> written = unflushed.get();
+        for (PlayerConnection connection : written) {
+            connection.channel.flush();
+        }
+        written.clear();
     }
 
     private void control(int method, PlayerConnection target, ByteBuf body) {
@@ -204,18 +243,8 @@ public final class Connections implements PacketPort.Receiver {
 
     /** Where the packets of a player wait when a plugin takes the one that it has just got to the server thread. */
     Turn turn() {
-        PlayerConnection connection = loop.inEventLoop() ? sending : null;
+        PlayerConnection connection = sending.get();
         return connection == null ? null : connection.line.reserve();
-    }
-
-    void flush() {
-        if (unflushed.isEmpty()) {
-            return;
-        }
-        for (PlayerConnection connection : unflushed) {
-            connection.channel.flush();
-        }
-        unflushed.clear();
     }
 
     private void accept(int id, String address) {
@@ -229,12 +258,19 @@ public final class Connections implements PacketPort.Receiver {
             gate().accept(connection.channel);
         } catch (RuntimeException e) {
             logger.log(Level.WARNING, "A plugin failed to accept a connection", e);
-        } finally {
-            waiting.remove(connection.channel);
         }
-        // Plugins often add their handlers in a task of their own.
-        loop.execute(() -> connection.answer(
-                hollow.gateIsTouched(gate()) || ChannelListeners.exist() || Clicks.areWanted()));
+        EventLoop thread = loop;
+        try {
+            thread = connection.channel.eventLoop();
+        } catch (IllegalStateException e) {
+            waiting.remove(connection.channel); // a plugin has kept the channel from its thread
+        }
+        // The thread of the connection now builds its pipeline. Plugins often add their handlers in a task of their own
+        // then, so the answer is given in a task that is made behind that.
+        EventLoop own = thread;
+        Runnable answer = () -> connection.answer(
+                hollow.gateIsTouched(gate()) || ChannelListeners.exist() || Clicks.areWanted());
+        own.execute(() -> own.execute(answer));
     }
 
     void send(int method, int connection, byte[] body) {
@@ -305,16 +341,32 @@ public final class Connections implements PacketPort.Receiver {
     /** The Connection of a player, or null when the core has none for him. */
     Object connectionOf(UUID player) {
         PlayerConnection connection = players.get(player);
-        if (connection == null && !loop.inEventLoop()) {
+        if (connection == null && !onNetworkThread()) {
             try {
-                loop.submit(() -> {}).get(PATIENCE_SECONDS, TimeUnit.SECONDS);
+                long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(PATIENCE_SECONDS);
+                loop.submit(() -> {}).get(end - System.nanoTime(), TimeUnit.NANOSECONDS);
+                for (EventExecutor thread : crew) {
+                    thread.submit(() -> {}).get(Math.max(end - System.nanoTime(), 1), TimeUnit.NANOSECONDS);
+                }
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             } catch (ExecutionException | TimeoutException e) {
-                logger.log(Level.WARNING, "The network thread of the plugins is stuck", e);
+                logger.log(Level.WARNING, "A network thread of the plugins is stuck", e);
             }
             connection = players.get(player);
         }
         return connection == null ? null : connection.connection;
+    }
+
+    private boolean onNetworkThread() {
+        if (loop.inEventLoop()) {
+            return true;
+        }
+        for (EventExecutor thread : crew) {
+            if (thread.inEventLoop()) {
+                return true;
+            }
+        }
+        return false;
     }
 }

@@ -21,7 +21,7 @@ import org.bukkit.entity.Player;
 public abstract class HostBossBar implements BossBar {
     static final String CLASS = "org.bukkit.craftbukkit.boss.CraftBossBar";
     static final String KEYED = "org.bukkit.craftbukkit.boss.CraftKeyedBossbar";
-    private static final org.bukkit.boss.BarFlag[] FLAGS = {org.bukkit.boss.BarFlag.DARKEN_SKY,
+    static final org.bukkit.boss.BarFlag[] FLAGS = {org.bukkit.boss.BarFlag.DARKEN_SKY,
         org.bukkit.boss.BarFlag.PLAY_BOSS_MUSIC, org.bukkit.boss.BarFlag.CREATE_FOG};
 
     private final WireBar bar = new WireBar();
@@ -57,9 +57,13 @@ public abstract class HostBossBar implements BossBar {
     private WireBar.Look look() {
         int bits = visible ? WireBar.bit(BarFlag.VISIBLE) : 0;
         for (org.bukkit.boss.BarFlag flag : flags) {
-            bits |= 1 << Enums.number(FLAGS, flag);
+            bits |= bit(flag);
         }
         return new WireBar.Look(title, (float) progress, color.ordinal(), style.ordinal(), bits);
+    }
+
+    static int bit(org.bukkit.boss.BarFlag flag) {
+        return 1 << Enums.number(FLAGS, flag);
     }
 
     /** Brings in what others have changed. */

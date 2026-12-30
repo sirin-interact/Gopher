@@ -32,8 +32,12 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.jar.JarFile;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -58,6 +62,7 @@ import org.bukkit.plugin.java.PluginClassLoader;
 
 /** Loads, enables and disables plugins. Everything but dependency questions happens on the server thread. */
 public final class PluginHost implements DependencyContext {
+    private static final int LIBRARIES_AT_ONCE = 4;
     private static volatile PluginHost current;
 
     private final HostContext context;
@@ -67,10 +72,11 @@ public final class PluginHost implements DependencyContext {
     private final Subscriptions subscriptions = new Subscriptions();
     private final Silence silence = new Silence();
     private final EarlyChanges changes;
+    /** One for each thread, because it can only work for one plugin at a time. */
+    private final ThreadLocal<LibraryLoader> libraryLoaders = ThreadLocal.withInitial(() -> new LibraryLoader(PluginHost.this.logger));
     private volatile List<PluginEntry> plugins = List.of();
     private ShownPlugins shown;
     private PermissionFile permissionFile;
-    private LibraryLoader libraryLoader;
     private boolean commandsCollected;
 
     public PluginHost(HostContext context) {
@@ -307,7 +313,7 @@ public final class PluginHost implements DependencyContext {
                 }
             });
             for (ClassPathLibrary library : requested) {
-                files.addAll(LibrarySource.fetch(library, entry.meta.getName(), logger, () -> {
+                files.addAll(LibrarySource.usual().fetch(library, entry.meta.getName(), logger, () -> {
                     List<Path> found = new ArrayList<>();
                     library.register(found::add);
                     return found;
@@ -319,9 +325,12 @@ public final class PluginHost implements DependencyContext {
 
     /** Creates every plugin, then calls onLoad of each. Returns all names, so that a position names a plugin. */
     public List<String> load() {
-        for (PluginEntry entry : plugins) {
-            if (entry.state != PluginEntry.State.FAILED) {
-                construct(entry);
+        try (ExecutorService pool = Executors.newFixedThreadPool(LIBRARIES_AT_ONCE)) {
+            fetchLibraries(pool);
+            for (PluginEntry entry : plugins) {
+                if (entry.state != PluginEntry.State.FAILED) {
+                    construct(entry);
+                }
             }
         }
         for (PluginEntry entry : plugins) {
@@ -366,12 +375,14 @@ public final class PluginHost implements DependencyContext {
         Bukkit.getUnsafe().checkSupported(description);
         List<Path> extra = libraries(entry, description.getPaperPluginLoader());
         ClassLoader libraries = null;
-        if (!description.getLibraries().isEmpty() || !extra.isEmpty()) {
-            if (libraryLoader == null) {
-                libraryLoader = new LibraryLoader(logger);
+        if (entry.libraries != null) {
+            try {
+                libraries = entry.libraries.get();
+            } catch (ExecutionException e) {
+                throw e.getCause() instanceof Exception reason ? reason : e;
             }
-            libraries = LibrarySource.fetch(libraryLoader, description.getName(), logger,
-                    () -> libraryLoader.createLoader(description, extra));
+        } else if (!description.getLibraries().isEmpty() || !extra.isEmpty()) {
+            libraries = named(description, extra);
         }
         JarFile jar = new JarFile(entry.file.toFile(), true, ZipFile.OPEN_READ, Runtime.version());
         try {
@@ -382,6 +393,38 @@ public final class PluginHost implements DependencyContext {
         } catch (Throwable e) {
             jar.close();
             throw e;
+        }
+    }
+
+    /** Fetches what a plugin.yml names. */
+    private ClassLoader named(PluginDescriptionFile description, List<Path> extra) throws Exception {
+        LibraryLoader loader = libraryLoaders.get();
+        return LibrarySource.usual().fetch(loader, description.getName(), logger, () -> loader.createLoader(description, extra));
+    }
+
+    /** Begins with the libraries of all plugins that need no code of their own for that. After an update that can be hundreds of files. */
+    private void fetchLibraries(ExecutorService pool) {
+        List<PluginEntry> those = plugins.stream().filter(entry -> entry.state != PluginEntry.State.FAILED
+                && entry.meta instanceof PluginDescriptionFile description && description.getPaperPluginLoader() == null
+                && !description.getLibraries().isEmpty()).toList();
+        if (those.size() < 2) {
+            return;
+        }
+        AtomicInteger done = new AtomicInteger();
+        for (PluginEntry entry : those) {
+            PluginDescriptionFile description = (PluginDescriptionFile) entry.meta;
+            entry.libraries = CompletableFuture.supplyAsync(() -> {
+                try {
+                    return named(description, List.of());
+                } catch (Exception e) {
+                    throw new CompletionException(e);
+                } finally {
+                    int ready = done.incrementAndGet();
+                    if (LibrarySource.usual().hasFetched()) {
+                        logger.info("The libraries of " + ready + " of " + those.size() + " plugins are here");
+                    }
+                }
+            }, pool);
         }
     }
 

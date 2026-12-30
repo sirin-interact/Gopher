@@ -99,7 +99,7 @@ func (s *Service) awaitWave(l *land, r *raid) {
 		r.site = s.raidSite(l, r, raidLastTry)
 	}
 	if r.site == nil {
-		r.status = raidStopped
+		r.status, r.why = raidStopped, NoPlace
 		return
 	}
 	s.sendWave(l, r)
@@ -166,6 +166,7 @@ func (s *Service) sendWave(l *land, r *raid) {
 	}) {
 		s.joinRaid(e, r)
 	}
+	s.herald.Arrived(l.Level, r.report(), slices.Clone(r.alive))
 }
 
 var raidArms = map[key.Key]string{raidPillager: "minecraft:crossbow", raidVindicator: "minecraft:iron_axe"}

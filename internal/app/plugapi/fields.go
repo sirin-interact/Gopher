@@ -198,6 +198,21 @@ func (a *API) worldField(name string) worldField {
 			return nbt.NewCompound()
 		}}
 	}
+	if a.game.Encounters == nil {
+		return worldFields[name]
+	}
+	if id, ok := strings.CutPrefix(name, raidField); ok {
+		return worldField{set: func(a *API, l *tick.Level, v any) bool { return setRaid(a, l, id, v) }}
+	}
+	if of, ok := strings.CutPrefix(name, fightBarField); ok {
+		return worldField{func(a *API, l *tick.Level) any { return a.fightBarOf(l, of) }, func(a *API, l *tick.Level, v any) bool { return setFightBar(a, l, of, v) }}
+	}
+	switch name {
+	case "raids":
+		return worldField{get: (*API).raidsOf}
+	case "dragonFight":
+		return worldField{(*API).dragonFight, setDragonFight}
+	}
 	return worldFields[name]
 }
 

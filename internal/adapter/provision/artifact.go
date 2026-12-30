@@ -4,10 +4,17 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"path"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
+	"sync"
+	"time"
 )
+
+const librariesAtOnce = 6
 
 // Artifact is a library from a Maven repository, pinned by content.
 type Artifact struct {
@@ -36,15 +43,29 @@ func (p *Provisioner) Libraries(ctx context.Context, list []Artifact) ([]string,
 		return paths, nil
 	}
 	err := p.locked(ctx, func(scratch string) error {
-		for _, i := range missing {
-			if list[i].digest().checkFile(paths[i]) == nil {
-				continue
-			}
-			if err := p.library(ctx, list[i], paths[i], filepath.Join(scratch, "library.jar")); err != nil {
-				return err
-			}
+		missing = slices.DeleteFunc(missing, func(i int) bool { return list[i].digest().checkFile(paths[i]) == nil })
+		ctx, cancel := context.WithCancelCause(ctx)
+		defer cancel(nil)
+		var jobs sync.WaitGroup
+		next, news := make(chan int), progress{log: p.options.Log, all: len(missing)}
+		for range min(librariesAtOnce, len(missing)) {
+			jobs.Go(func() {
+				for i := range next {
+					downloaded, err := p.library(ctx, list[i], paths[i], filepath.Join(scratch, strconv.Itoa(i)+".jar"))
+					if err != nil {
+						cancel(err) // the others only end because of it
+					} else {
+						news.add(downloaded)
+					}
+				}
+			})
 		}
-		return nil
+		for _, i := range missing {
+			next <- i
+		}
+		close(next)
+		jobs.Wait()
+		return context.Cause(ctx)
 	})
 	if err != nil {
 		return nil, fmt.Errorf("prepare libraries: %w", err)
@@ -52,7 +73,35 @@ func (p *Provisioner) Libraries(ctx context.Context, list []Artifact) ([]string,
 	return paths, nil
 }
 
-func (p *Provisioner) library(ctx context.Context, a Artifact, to, scratch string) error {
+// progress tells now and then how many libraries are there.
+type progress struct {
+	log *slog.Logger
+	all int
+
+	mu     sync.Mutex
+	done   int
+	loaded int
+	told   time.Time
+}
+
+func (p *progress) add(downloaded bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.done++
+	if downloaded {
+		p.loaded++
+	}
+	if now := time.Now(); p.loaded > 0 && (now.Sub(p.told) >= progressEvery || p.done == p.all) {
+		p.told = now
+		p.log.Info(fmt.Sprintf("%d of %d libraries are here", p.done, p.all))
+	}
+}
+
+// library puts a library in its place, and reports whether it had to be downloaded.
+func (p *Provisioner) library(ctx context.Context, a Artifact, to, scratch string) (downloaded bool, err error) {
+	if ctx.Err() != nil {
+		return false, ctx.Err()
+	}
 	relative := filepath.FromSlash(a.Path)
 	copies := []string{filepath.Join(p.options.ServerDir, libraryDir, relative)}
 	for _, rel := range p.releases {
@@ -61,18 +110,17 @@ func (p *Provisioner) library(ctx context.Context, a Artifact, to, scratch strin
 	good := func() error { return a.digest().checkFile(to) }
 	for _, path := range copies {
 		if copyVerified(path, scratch, a.digest()) == nil {
-			return place(scratch, to, good)
+			return false, place(scratch, to, good)
 		}
 	}
 	if p.options.Offline {
-		return fmt.Errorf("%w: %s is missing; copy it to %s (sha256 %s)", ErrOffline, path.Base(a.Path), copies[0], a.SHA256)
+		return false, fmt.Errorf("%w: %s is missing; copy it to %s (sha256 %s)", ErrOffline, path.Base(a.Path), copies[0], a.SHA256)
 	}
 	if !strings.HasPrefix(a.URL, "https://") && !strings.HasPrefix(a.URL, "http://") {
-		return errors.New("no download address for " + a.Path)
+		return false, errors.New("no download address for " + a.Path)
 	}
-	p.options.Log.Info("Downloading library", "name", path.Base(a.Path))
 	if err := p.fetcher.download(ctx, a.URL, scratch, a.digest()); err != nil {
-		return err
+		return true, err
 	}
-	return place(scratch, to, good)
+	return true, place(scratch, to, good)
 }

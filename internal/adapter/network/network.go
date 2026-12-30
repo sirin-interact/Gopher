@@ -250,7 +250,7 @@ func (n *Network) acceptNext() (Socket, error) {
 	if err != nil {
 		return nil, err
 	}
-	return conn.(Socket), nil
+	return patient(conn.(Socket)), nil
 }
 
 // serve is the goroutine of one connection. Nobody else closes the socket. attempt ends before ctx when somebody else needs the place.

@@ -38,8 +38,10 @@ type Env struct {
 	Active   func(*tick.Level, geom.ChunkPos) bool // nil stands for all loaded chunks
 	// Hold keeps the chunks up to radius away loaded, and those up to active away running. It may be nil.
 	Hold  func(l *tick.Level, at geom.ChunkPos, radius, active int) (release func())
+	Eggs  func(*tick.Level) bool                      // whether every dragon leaves one, not only the first; may be nil
 	Count func(p *entities.Player, statistic key.Key) // of minecraft:custom_stat; may be nil
 	Feats feat.Hear                                   // for advancements, afterwards; may be nil
+	Raids Herald                                      // may be nil
 	Warn  func(format string, args ...any)
 	Seed  uint64
 }
@@ -54,8 +56,9 @@ type Service struct {
 	rand   *rand.Rand
 	ears   entities.Listener // who else hears of beings, asked about our own acts
 	floor  blocks.Listener   // the same for blocks
-	lands  []*land           // by level index
-	now    uint64            // number of the tick
+	herald Herald
+	lands  []*land // by level index
+	now    uint64  // number of the tick
 	aim    aim
 }
 
@@ -92,8 +95,11 @@ func New(env Env) (*Service, error) {
 	if env.Count == nil {
 		env.Count = func(*entities.Player, key.Key) {}
 	}
+	if env.Raids == nil {
+		env.Raids = silent{}
+	}
 	s := &Service{
-		env: env, data: env.Data, known: k, shapes: entity.NewShapes(env.Data), rand: rand.New(rand.NewPCG(env.Seed, 3)),
+		env: env, herald: env.Raids, data: env.Data, known: k, shapes: entity.NewShapes(env.Data), rand: rand.New(rand.NewPCG(env.Seed, 3)),
 		ears: entities.Quiet{}, floor: blocks.Quiet{},
 	}
 	s.miss(missing)

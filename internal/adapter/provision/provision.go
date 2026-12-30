@@ -83,8 +83,11 @@ func New(options Options) (*Provisioner, error) {
 		return nil, err
 	}
 	return &Provisioner{
-		options:  options,
-		fetcher:  fetcher{client: options.Client, log: options.Log, retryDelay: time.Second, stallTimeout: stallTimeout},
+		options: options,
+		fetcher: fetcher{
+			client: options.Client, log: options.Log, retryDelay: time.Second, stallTimeout: stallTimeout, patience: patience,
+			places: newPlaces(filepath.Join(options.CacheDir, RefusedFile)),
+		},
 		releases: releases,
 		classes:  classes,
 		findJava: func(ctx context.Context) (Java, error) { return FindJava(ctx, options.JavaPath) },

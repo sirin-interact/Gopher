@@ -73,7 +73,11 @@ func piglinPutsAway(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 			speed = geom.Vec3{X: way.X / n * barterThrows, Y: barterLift, Z: way.Z / n * barterThrows}
 		}
 	}
-	for _, got := range s.roll(e, barterTable, Occasion{}) {
+	list := s.roll(e, barterTable, Occasion{})
+	if !s.env.Listener.Bartering(e, st, &list) || !s.still(r, e, m) {
+		return
+	}
+	for _, got := range list {
 		s.shed(e, r.Level, s.mouth(e), speed, got)
 	}
 	s.env.Audience.Watchers(e, &out.Animation{ID: int32(e.ID), Code: out.SwingOff})

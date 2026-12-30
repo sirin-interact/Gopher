@@ -97,6 +97,11 @@ enum Cauldron : u8 { bucketFill, bucketEmpty, bottleFill, bottleEmpty, bannerWas
 // viewDistance, simulationDistance and autoSave are those of one world. animals and voidEnabled (0 or 1), voidDepth (blocks below the world) and voidDamage
 // last until the server stops, like spawnLimit:CATEGORY (mobs per player) and spawnPace:CATEGORY (ticks), which take -1 for what the settings say. A
 // category that never appears by itself has none. usualRule:NAME is the value that a game rule begins with.
+// raids of world.get are compounds with id, omen, center, status, started, spawned, groups, waves, ticks, health, heroes (ids), raiders (numbers of entities)
+// and data. world.set takes omen, groups and data as raid:ID. dragonFight has dragon and the crystals calling and healing (numbers), portal, before, stage and
+// gateways, or nothing where there is no such fight. It takes one of before, stage, call (crystals, none for those around the podium), podium (whether it is
+// open), dim and gateway (a place, or nothing for the next one). fightBar:raid:ID, fightBar:wither:ENTITY and fightBar:dragon have title, value, color, style,
+// flags, hidden and players (numbers), and also take show and hide with a player.
 // Fields of server.state: onlineMode, proxyOnlineMode, velocity, bungee (which proxy players come through), hardcore, whitelist, enforceWhitelist, allowFlight, allowNether, allowEnd, paused (0 or 1), pauseWhenEmpty (seconds),
 // maxPlayers, port, viewDistance, simulationDistance, spawnProtection, idleTimeout, gameMode, tickTimes (nanoseconds, a long array), ip, motd, level (strings).
 // server.set takes whitelist, enforceWhitelist and idleTimeout, which server.properties keeps, and maxPlayers, gameMode, motd, pauseWhenEmpty and awake
@@ -1045,3 +1050,38 @@ event 501 VillagerJob main cancel E2 { id entity; mut job str; }
 // ---- events: how blocks break ------------------------------------------------------------------------------------------
 // The cracks in a block that somebody digs have got another size, from 0 to 9, or are gone, which is 0 as well.
 event 510 DigStage main E2 { p player; block pos; stage u8; }
+
+// ---- events: what mobs do in ways of their own -------------------------------------------------------------------------
+// A being is about to belong to somebody.
+event 520 Tame main cancel E2 { id entity; by entity; }
+// A piglin pays for what it has looked at.
+event 521 Barter main cancel E2 { id entity; it item; mut items list<item>; }
+// The mount of a player jumps or dashes, with a power up to 1.
+event 522 MountJump main cancel E2 { id entity; power f32; }
+// A being disappears in a block, such as a bee in its hive.
+event 523 GoesInside main cancel E2 { id entity; w world; block pos; }
+// Spells count as in the game.
+event 524 SpellCast main cancel E2 { id entity; spell u8; }
+event 525 PiglinRage main cancel E2 { id entity; target entity; mut ticks i32; }
+event 526 WardenRage main cancel E2 { id entity; target entity; was i32; mut now i32; }
+// Bats sleep while they hang.
+event 527 BatSleeps main cancel E2 { id entity; on bool; }
+event 528 StriderShivers main cancel E2 { id entity; on bool; }
+// A mob jumps from the ground.
+event 534 MobHops main cancel E2 { id entity; }
+// A player lights a creeper.
+event 535 CreeperLit main cancel E2 { id entity; mut lit bool; }
+// A skeleton horse brings lightning and skeletons, because these players are close.
+event 536 TrapSprings main cancel E2 { id entity; near list<player>; }
+// A copper golem is about to open a chest.
+event 537 GolemVisits main E2 { id entity; w world; block pos; mut allowed bool; }
+// Phases count as in the game.
+event 529 DragonPhase main cancel E2 { id entity; was u8; mut now u8; }
+
+// ---- events: raids -----------------------------------------------------------------------------------------------------
+// raid has the form of those in the field raids of a world. A player brings a raid over a village, or makes one worse.
+event 530 RaidCalled main cancel E2 { w world; raid nbt; p player; }
+event 531 RaidWave main E2 { w world; raid nbt; wave list<entity>; }
+// The raid is won, or lost when there are no heroes.
+event 532 RaidDecided main E2 { w world; raid nbt; heroes list<player>; }
+event 533 RaidEnds main E2 { w world; raid nbt; why str; }

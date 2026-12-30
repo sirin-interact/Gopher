@@ -66,6 +66,7 @@ type Game struct {
 	Players Players
 	Listen  func(context.Context) error // binds the port
 	Serve   func(context.Context) error // accepts connections until its context ends
+	Waits   func() string               // what the end waits for besides the disk, empty when there is nothing; may be nil
 }
 
 type Options struct {

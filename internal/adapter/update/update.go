@@ -222,8 +222,8 @@ func swap(next, path string) (old string, err error) {
 	if err != nil {
 		return "", err
 	}
-	if err = rename(next, path); err != nil && copied && rename(path, old) == nil { // Windows replaces no program that runs, unless it has a second name
-		if err = rename(next, path); err != nil {
+	if err = replace(next, path); err != nil && copied && rename(path, old) == nil { // Windows replaces no program that runs, unless it has a second name
+		if err = replace(next, path); err != nil {
 			err = errors.Join(err, rename(old, path))
 		}
 	}
@@ -235,6 +235,16 @@ func swap(next, path string) (old string, err error) {
 		_ = dir.Close()
 	}
 	return old, nil
+}
+
+// replace tries for a second, because Windows refuses while something that looks for viruses still reads the new file.
+func replace(next, path string) (err error) {
+	for wait := 10 * time.Millisecond; ; wait *= 2 {
+		if err = rename(next, path); err == nil || wait > 500*time.Millisecond {
+			return err
+		}
+		time.Sleep(wait)
+	}
 }
 
 // removeUnfinished deletes what is left of updates that were killed.

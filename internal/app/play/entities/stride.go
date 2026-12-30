@@ -212,7 +212,7 @@ func (t *thought) leap(want bool) bool {
 		if force > 1e-5 {
 			b.Vel.Y = max(b.Vel.Y, float64(force))
 		}
-		m.landed = jumpPause
+		m.landed, m.hopped = jumpPause, true
 	}
 	return true
 }

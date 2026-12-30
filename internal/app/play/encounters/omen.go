@@ -74,7 +74,7 @@ func (s *Service) omenComesTrue(l *land, p *entities.Player) {
 	}
 	if r == nil {
 		s.beginRaid(l, p, at, level)
-	} else if !r.started {
+	} else if !r.started && s.herald.Raiding(l.Level, r.report(), p) {
 		r.level = min(r.level+level, worstOmen)
 	}
 }

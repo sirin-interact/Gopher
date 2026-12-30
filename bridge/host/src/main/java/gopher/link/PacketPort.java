@@ -85,6 +85,16 @@ public final class PacketPort {
         return count;
     }
 
+    /** How far the core has written. Any thread may ask. */
+    public long sent() {
+        return down.written();
+    }
+
+    /** How much of that the receiving thread has handed over. Only that thread may ask. */
+    public long received() {
+        return down.read();
+    }
+
     /** Sleeps until there is a record, somebody calls wake, or the time is over. */
     public void sleep(long nanos, BooleanSupplier hasWork) throws IOException {
         asleep.set(true);

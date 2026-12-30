@@ -264,7 +264,7 @@ func newFake(t testing.TB, options Options, rel release) *Provisioner {
 func useFakes(p *Provisioner, rel release, java string) {
 	p.releases = []release{rel}
 	p.classes = fstest.MapFS{"gopher/extractor/Main.class": {Data: []byte("class")}}
-	p.fetcher.retryDelay = time.Millisecond
+	p.fetcher.retryDelay, p.fetcher.patience = time.Millisecond, 200*time.Millisecond
 	p.findJava = func(context.Context) (Java, error) { return Java{Path: java, Major: 25}, nil }
 }
 

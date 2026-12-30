@@ -390,6 +390,21 @@ func (r *running) command(line string) {
 	}
 }
 
+// loads waits for a chunk that something holds.
+func (r *running) loads(x, z int, limit time.Duration) {
+	r.Helper()
+	answer := regexp.MustCompile(`Test (passed|failed)`)
+	for end := time.Now().Add(limit); ; time.Sleep(100 * time.Millisecond) {
+		r.command(fmt.Sprintf("minecraft:execute if loaded %d 64 %d", x, z))
+		if r.expect(answer, patience) == "Test passed" {
+			return
+		}
+		if time.Now().After(end) {
+			r.Fatalf("the chunk with block %d %d does not come", x, z)
+		}
+	}
+}
+
 // wantEnd waits for the end of the process.
 func (r *running) wantEnd(code int) {
 	r.Helper()
