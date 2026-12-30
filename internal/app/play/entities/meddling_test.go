@@ -686,3 +686,122 @@ func TestTakenAwayAsItIsTied(t *testing.T) {
 		equal(t, what+" is taken away: others hear of it afterwards", x.ghosts, 0)
 	}
 }
+
+// undertaker does something to whoever dies while others are asked about it.
+type undertaker struct {
+	Quiet
+	dies          func(e *entity.Entity)
+	refuses, busy bool
+}
+
+func (x *undertaker) Dying(e *entity.Entity, _ *Death) bool {
+	if !x.busy {
+		x.busy = true
+		x.dies(e)
+		x.busy = false
+	}
+	return !x.refuses
+}
+
+// TestWhatTheDeadCarryIsThereOnce counts what animals and monsters carry when plugins get in the way of their death.
+func TestWhatTheDeadCarryIsThereOnce(t *testing.T) {
+	everyVersion(t, func(t *testing.T, b *lab) {
+		x := &undertaker{}
+		b.env.Listener = x
+		type load struct {
+			slot uint8
+			name string
+		}
+		carriers := map[string][]load{
+			"donkey": {{Saddle, "saddle"}}, "mule": {{Saddle, "saddle"}}, "llama": {{BodyArmor, "red_carpet"}}, "horse": {{Saddle, "saddle"}, {BodyArmor, "diamond_horse_armor"}},
+			"pig": {{Saddle, "saddle"}}, "strider": {{Saddle, "saddle"}}, "camel": {{Saddle, "saddle"}}, "wolf": {{BodyArmor, "wolf_armor"}},
+			"zombie": {{MainHand, "diamond_sword"}, {Head, "diamond_helmet"}, {Feet, "diamond_boots"}}, "allay": {{MainHand, "emerald"}}, "fox": {{MainHand, "emerald"}},
+			"piglin": {{MainHand, "golden_sword"}}, "villager": nil, "pillager": nil, "enderman": nil,
+		}
+		for name, worn := range carriers {
+			for what, does := range map[string]struct {
+				dies            func(e *entity.Entity)
+				refuses         bool
+				ground, carried int32
+			}{
+				"is left alone":              {func(*entity.Entity) {}, false, 1, 0},
+				"is taken away":              {func(e *entity.Entity) { b.Vanish(e) }, false, 1, 0},
+				"lives on":                   {func(e *entity.Entity) { b.SetHealth(e, 5) }, false, 1, 0},
+				"lives on and dies again":    {func(e *entity.Entity) { b.SetHealth(e, 5); b.Kill(e) }, false, 1, 0},
+				"dies twice":                 {func(e *entity.Entity) { b.Kill(e) }, false, 1, 0},
+				"may not die":                {func(*entity.Entity) {}, true, 0, 1},
+				"may not die, but goes away": {func(e *entity.Entity) { b.Vanish(e) }, true, 0, 0},
+			} {
+				e, m := b.put(name, 0.5, 64, 0.5)
+				want := map[string]int32{}
+				for _, l := range worn {
+					b.Harness(e, l.slot, b.stack(l.name, 1))
+					want["minecraft:"+l.name]++
+				}
+				if b.packable(e) {
+					e.Extra.PutBool(savedChested, true)
+					want["minecraft:chest"]++
+				}
+				if n, _, _ := b.bagOf(e); n > 0 && slices.ContainsFunc(emptied, b.Types.Info(e.Type).Is) {
+					b.Bag(e).Set(n-1, b.stack("diamond", 1))
+					want["minecraft:diamond"]++
+				}
+				if o, ok := m.Nature.(*Enderman); ok {
+					o.Carries = b.state("dirt")
+					want["minecraft:dirt"]++
+				}
+				x.dies, x.refuses = does.dies, does.refuses
+				b.Hurt(e, b.Damage(Killed), 1000)
+				b.pass(1)
+				ground := b.dropped()
+				carried := map[string]int32{}
+				if alive(e) {
+					for _, st := range append(slices.Clone(m.Gear[:]), b.holdings(e, m)...) {
+						if st.Count > 0 {
+							carried[string(b.data.Items[st.Item].Key)] += st.Count
+						}
+					}
+				}
+				for thing := range want {
+					equal(t, name+" "+what+": "+thing+" on the ground", ground[thing], does.ground)
+					equal(t, name+" "+what+": "+thing+" with it", carried[thing], does.carried)
+				}
+				x.dies, x.refuses = func(*entity.Entity) {}, false
+				for _, e := range slices.Collect(b.rooms[0].ents.All()) {
+					b.exit(e, entity.Discarded)
+				}
+			}
+		}
+	})
+}
+
+func TestWhatDeadPlayersCarryIsThereOnce(t *testing.T) {
+	x := &undertaker{}
+	b := newMeadow(t, func(e *Env) { e.Listener = x })
+	for what, dies := range map[string]func(e *entity.Entity){
+		"is left alone":           func(*entity.Entity) {},
+		"lives on":                func(e *entity.Entity) { b.SetHealth(e, 5) },
+		"lives on and dies again": func(e *entity.Entity) { b.SetHealth(e, 5); b.Kill(e) },
+		"dies twice":              func(e *entity.Entity) { b.Kill(e) },
+	} {
+		for _, keeps := range []bool{false, true} {
+			for _, refuses := range []bool{false, true} {
+				b.rules.off["keep"], x.dies, x.refuses = !keeps, dies, refuses
+				p, _ := b.join("Anna", 0.5, 64, 0.5)
+				p.Inventory.Set(3, b.stack("emerald", 5))
+				b.Kill(p.Entity)
+				ground, carried := b.dropped()["minecraft:emerald"], p.Inventory.Get(3).Count
+				if keeps || refuses {
+					equal(t, what+": emeralds that stay", [2]int32{ground, carried}, [2]int32{0, 5})
+				} else {
+					equal(t, what+": emeralds that go", [2]int32{ground, carried}, [2]int32{5, 0})
+				}
+				equal(t, what+": is still about to die", p.dying || p.leaving, false)
+				b.Leave(p)
+				for _, e := range slices.Collect(b.rooms[0].ents.All()) {
+					b.Vanish(e)
+				}
+			}
+		}
+	}
+}

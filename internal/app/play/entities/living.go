@@ -320,6 +320,9 @@ func (s *Entities) burn(e *entity.Entity, l *Living) {
 
 // die is called once, right after the health ran out.
 func (s *Entities) die(e *entity.Entity, l *Living, src Source) {
+	if l.leaving {
+		return // it is already dying
+	}
 	p, isPlayer := e.Logic.(*Player)
 	if !isPlayer {
 		s.perish(e, l, nil, src)
@@ -352,6 +355,7 @@ func (s *Entities) perish(e *entity.Entity, l *Living, p *Player, src Source) {
 		s.leave(e, m, src, &d)
 	}
 	d.Cry, d.Health = s.lastCry(e), l.Value(s.known.maxHealth)
+	worn := l.Gear
 	l.leaving = true
 	dies := s.env.Listener.Dying(e, &d)
 	l.leaving = false
@@ -397,6 +401,14 @@ func (s *Entities) perish(e *entity.Entity, l *Living, p *Player, src Source) {
 		s.noise(e, noise.Die)
 	}
 	s.bequeath(e, &d, level, at, mouth)
+	if d.shed != [gearSlots]bool{} && alive(e) {
+		s.dress(e, l, func(slot uint8) item.Stack {
+			if st := l.Gear[slot]; !d.shed[slot] || st != worn[slot] { // a plugin may have given it something else
+				return st
+			}
+			return item.Stack{}
+		})
+	}
 }
 
 // bequeath leaves the loot and the experience of somebody who has died.
