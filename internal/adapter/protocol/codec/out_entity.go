@@ -73,6 +73,28 @@ func addEntities(t *Table) {
 		e.U8(e.Ordinal(animations, m.Code))
 	}, "animate")
 	OutOf(t, 777, animation, "animate", "swing_animation")
+	Out(t, 774, func(e *Encoder, m *out.ArmSwing) {
+		code := out.SwingMain
+		if m.Off {
+			code = out.SwingOff
+		}
+		e.VarInt(m.ID)
+		e.U8(e.Ordinal(animations, code))
+	}, "animate")
+	Out(t, 777, func(e *Encoder, m *out.ArmSwing) {
+		if m.Kind > swingStab {
+			e.want("a kind of swing", m.Kind)
+			return
+		}
+		e.VarInt(m.ID)
+		hand := int32(0)
+		if m.Off {
+			hand = 1
+		}
+		e.VarInt(hand)
+		e.VarInt(int32(m.Kind))
+		e.VarInt(m.Ticks)
+	}, "swing_animation")
 	Out(t, 774, func(e *Encoder, m *out.Hurt) {
 		e.VarInt(m.ID)
 		e.ID(damageTypes, m.Type)
@@ -212,6 +234,7 @@ func entityAttributes(e *Encoder, m *out.Attributes) {
 
 const (
 	swingWhack    = 1
+	swingStab     = 2
 	swingDuration = 6
 )
 

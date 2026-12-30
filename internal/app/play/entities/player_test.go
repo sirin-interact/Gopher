@@ -147,6 +147,77 @@ func TestAbsorption(t *testing.T) {
 	equal(t, "absorption that is left", p.Absorption, 0)
 }
 
+func TestPlayerJumpIsSeparateFromTheKeys(t *testing.T) {
+	b := newLab(t, nil)
+	b.blocks.Put(0, 63, 0, "stone")
+	p, c := b.join("Anna", 0.5, 64, 0.5)
+	var jumps int64
+	b.env.Count = func(e *entity.Entity, kind, name key.Key, n int64) {
+		if e == p.Entity && kind == "minecraft:custom" && name == "minecraft:jump" {
+			jumps += n
+		}
+	}
+	p.SetBase(b.known.jumpStrength, 0.6)
+	p.Keys = WantsUp
+	b.pass(5)
+	if p.Jumping || count[*out.EntityVelocity](c.got) != 0 {
+		t.Fatal("a key press forced a jump")
+	}
+	equal(t, "jumps from a key", jumps, 0)
+	p.Keys = 0
+	p.Jumping = true
+	at := p.Body.Pos
+	b.pass(1)
+	first := (float64(float32(0.6)) - 0.08) * airDrag
+	near(t, "speed", p.Body.Vel.Y, first)
+	equal(t, "first jump", jumps, 1)
+	equal(t, "effort", p.Food.Exhaustion, jumpCost)
+	if !p.Jumping || p.Keys != 0 || p.Body.OnGround || p.Body.Pos != at {
+		t.Fatal("a jump must work without a key press and leave the position to the client")
+	}
+	b.pass(1)
+	near(t, "next speed", p.Body.Vel.Y, (first-0.08)*airDrag)
+	b.pass(jumpPause - 2)
+	if !p.Body.OnGround || p.Body.Vel.Y > 0 {
+		t.Errorf("still in the air: %+v", p.Body)
+	}
+	b.pass(1)
+	near(t, "jump again", p.Body.Vel.Y, first)
+	p.Jumping = false
+	b.pass(jumpPause + 1)
+	if !p.Body.OnGround || p.Body.Vel.Y > 0 || p.Body.Pos != at {
+		t.Error("did not come to rest")
+	}
+	equal(t, "jumps from the ground", jumps, 2)
+	equal(t, "effort of both jumps", p.Food.Exhaustion, 2*jumpCost)
+	equal(t, "no velocity override", count[*out.EntityVelocity](c.got), 0)
+}
+
+func TestMobJumpRequestLastsOneTurn(t *testing.T) {
+	b := newLab(t, nil)
+	b.blocks.Fill(-8, 63, -8, 8, 63, 8, "stone")
+	b.join("Anna", 0.5, 64, 0.5)
+	cow := b.cow(3.5, 64, 3.5)
+	m := cow.Logic.(*Mob)
+	b.pass(5)
+	SetJumping(cow, true)
+	if !m.Jumping || !cow.Body.OnGround {
+		t.Fatal("the request must precede the jump")
+	}
+	SetJumping(cow, false)
+	if m.Jumping {
+		t.Fatal("the flag did not clear")
+	}
+	b.pass(1)
+	if !m.Jumping || cow.Body.OnGround || cow.Body.Vel.Y <= 0 {
+		t.Fatal("the controls have not taken the request")
+	}
+	b.pass(1)
+	if m.Jumping {
+		t.Fatal("the controls repeated the request")
+	}
+}
+
 func TestKnockback(t *testing.T) {
 	b := newLab(t, nil)
 	p, c := b.join("Anna", 0.5, 64, 0.5)

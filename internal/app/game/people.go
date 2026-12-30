@@ -527,7 +527,15 @@ func (g *Game) showSwing(e *entity.Entity, off bool) {
 	if off {
 		code = out.SwingOff
 	}
+	if p := g.personOf(e); p != nil && g.toldSwings { // up to 26.2 a swing costs strength
+		p.body.SetSinceSwing(0)
+	}
 	g.publisher.Entity(e, &out.Animation{ID: int32(e.ID), Code: code}, true)
+}
+
+// showArm is showSwing with a kind of movement and a duration.
+func (g *Game) showArm(e *entity.Entity, off bool, kind uint8, ticks int32) {
+	g.publisher.Entity(e, &out.ArmSwing{ID: int32(e.ID), Off: off, Kind: kind, Ticks: ticks}, true)
 }
 
 // used shows the arm that has used something. Clients of versions with a packet for every swing have told that themselves.

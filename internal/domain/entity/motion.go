@@ -179,6 +179,21 @@ func (s *Space) Ground(box geom.AABB) float32 {
 	return sum / float32(n)
 }
 
+// Slide slows down what falls along the side of honey.
+func Slide(v geom.Vec3) geom.Vec3 {
+	const gravity, drag = 0.08, float64(float32(0.98))
+	const starts, brakes, pace = -0.08, -0.13, -0.05
+	fall := v.Y/drag + gravity
+	if fall >= starts {
+		return v
+	}
+	if fall < brakes {
+		v.X, v.Z = v.X*pace/fall, v.Z*pace/fall
+	}
+	v.Y = (pace - gravity) * drag
+	return v
+}
+
 // Slip is Friction for a being that walks.
 func (s *Space) Slip(b *Body, c *Contact) float32 {
 	return s.groundAt(s.below(b, c, dragDepth)).friction

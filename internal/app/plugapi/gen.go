@@ -481,9 +481,10 @@ const (
 	NumDeathAge
 	NumFlightFall
 	NumInputKeys
+	NumJumping
 )
 
-var namesNum = [...]string{"flags", "health", "maxHealth", "absorption", "air", "maxAir", "fire", "frozen", "fallen", "age", "immuneFor", "maxImmuneFor", "lastDamage", "portalCooldown", "width", "height", "eyeHeight", "headYaw", "bodyYaw", "pose", "vehicle", "killer", "target", "leashHolder", "arrows", "stingers", "hurtFor", "usedFor", "useLeft", "breedingAge", "inLove", "pickupDelay", "experience", "fuse", "yield", "food", "saturation", "exhaustion", "mode", "previousMode", "level", "levelBar", "totalExperience", "heldSlot", "sleptFor", "attackCooldown", "flySpeed", "walkSpeed", "ping", "viewDistance", "simulationDistance", "spectated", "deathAge", "flightFall", "inputKeys"}
+var namesNum = [...]string{"flags", "health", "maxHealth", "absorption", "air", "maxAir", "fire", "frozen", "fallen", "age", "immuneFor", "maxImmuneFor", "lastDamage", "portalCooldown", "width", "height", "eyeHeight", "headYaw", "bodyYaw", "pose", "vehicle", "killer", "target", "leashHolder", "arrows", "stingers", "hurtFor", "usedFor", "useLeft", "breedingAge", "inLove", "pickupDelay", "experience", "fuse", "yield", "food", "saturation", "exhaustion", "mode", "previousMode", "level", "levelBar", "totalExperience", "heldSlot", "sleptFor", "attackCooldown", "flySpeed", "walkSpeed", "ping", "viewDistance", "simulationDistance", "spectated", "deathAge", "flightFall", "inputKeys", "jumping"}
 
 func (v Num) String() string {
 	if int(v) < len(namesNum) {

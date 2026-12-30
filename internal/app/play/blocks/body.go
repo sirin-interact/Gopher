@@ -244,8 +244,12 @@ func shapeFalling(l *level, p pos, s state, _ face, _ state) state {
 
 func tickFalling(l *level, p pos, s state) {
 	if p.Y >= l.Dim.MinY && l.fallsThrough(l.get(block.Next(p, geom.Down))) {
-		if f := l.fall(p, s); f != nil && l.kind(s).is(anvil) {
+		switch f, k := l.fall(p, s), l.kind(s); {
+		case f == nil:
+		case k.is(anvil):
 			f.Hurts = 2
+		case l.b.table.Has(s, block.Dusted):
+			f.Never = true
 		}
 	}
 }
@@ -316,9 +320,18 @@ func (l *level) runFalling(e being, f *Falling) {
 	}
 	if f.Never {
 		l.b.env.Beings.Erase(e, "DESPAWN")
+		l.crumble(e, f, p)
 		return
 	}
 	l.land(e, f, p, here)
+}
+
+// crumble shows how suspicious sand and gravel break where they land.
+func (l *level) crumble(e being, f *Falling, p pos) {
+	if l.b.table.Has(f.State, block.Dusted) {
+		l.b.showBreak(l, p, f.State, 0)
+		l.noiseAt(noise.BlockDestroy, p, e, f.State)
+	}
 }
 
 // land puts a falling block down again, or lets it drop when there is no room.
@@ -335,6 +348,7 @@ func (l *level) land(e being, f *Falling, p pos, here state) {
 		if k.thud != "" {
 			l.happen(p, k.thud, 0, 0)
 		}
+		l.crumble(e, f, p)
 		return
 	}
 	s = l.soaked(p, s)

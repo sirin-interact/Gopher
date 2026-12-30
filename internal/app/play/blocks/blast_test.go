@@ -1,11 +1,13 @@
 package blocks
 
 import (
+	"math"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
@@ -64,6 +66,58 @@ func TestSandFalls(t *testing.T) {
 	}
 }
 
+func TestSuspiciousBlocksBreakWhenTheyLand(t *testing.T) {
+	for _, name := range []string{"suspicious_sand", "suspicious_gravel"} {
+		whereKnown(t, key.MC(name), func(t *testing.T, s *scene) {
+			s.crowd.keen = []*entity.Entity{s.crowd.add("cow", geom.Vec3{X: 4.5, Y: 1, Z: 0.5})}
+			for _, ground := range []string{"stone", "oak_slab[type=bottom]"} {
+				from, to := p3(0, 6, 0), p3(0, 1, 0)
+				s.fill(p3(0, 1, 0), from, "air")
+				if ground != "stone" {
+					s.put(to, ground)
+				}
+				s.news.happens = nil
+				s.put(from, name)
+				s.run(3)
+				if s.expect(from, "air"); len(s.l.bodies) != 1 {
+					t.Fatalf("%d blocks fall", len(s.l.bodies))
+				}
+				saved := nbt.NewCompound()
+				s.l.bodies[0].Logic.(*Falling).Save(saved)
+				if never, _ := saved.Bool("CancelDrop"); !never {
+					t.Error("others would not know that it breaks")
+				}
+				s.run(40)
+				if len(s.l.bodies) != 0 || s.crowd.popped != 0 {
+					t.Errorf("on %s %d still fall and %v lie there", ground, len(s.l.bodies), s.crowd.dropped)
+				}
+				breaks := s.data.LevelEvents["PARTICLES_AND_SOUND_DESTROY_BLOCK"]
+				if len(s.news.happens) != 1 || s.news.happens[0].Code != breaks || s.news.happens[0].Pos != to || state(s.news.happens[0].Data) != s.state(name) {
+					t.Errorf("on %s clients see %+v", ground, s.news.happens)
+				}
+				if destroyed := s.b.noises[noise.BlockDestroy]; destroyed != registry.None && !slices.Contains(s.crowd.heard, destroyed) {
+					t.Errorf("on %s nobody hears more than %v", ground, s.crowd.heard)
+				}
+				if s.crowd.heard = nil; ground == "stone" {
+					s.expect(to, "air")
+				} else {
+					s.expect(to, ground)
+				}
+			}
+			// One that a command makes can land, and shows the same when there is no room.
+			for ground, lies := range map[string]int{"stone": 0, "oak_slab[type=bottom]": 1} {
+				s.raw(p3(0, 1, 0), "air")
+				s.raw(p3(0, 0, 0), ground)
+				s.news.happens, s.crowd.popped = nil, 0
+				s.b.Track(s.l.Level, s.crowd.Spawn(nil, s.b.known.falling, geom.Vec3{X: 0.5, Y: 3, Z: 0.5}, geom.Vec3{}, &Falling{State: s.state(name), Ticks: 1}))
+				if s.run(40); len(s.news.happens) != lies || s.crowd.popped != lies || (s.name(p3(0, 1, 0)) == name) != (lies == 0) {
+					t.Errorf("on %s clients see %+v, %d items lie there, and there is %s", ground, s.news.happens, s.crowd.popped, s.name(p3(0, 1, 0)))
+				}
+			}
+		})
+	}
+}
+
 func TestFallingBlocksThatHoverOrVanish(t *testing.T) {
 	s := newScene(t).floor()
 	for x, name := range []string{"NoGravity", "CancelDrop"} {
@@ -84,6 +138,42 @@ func TestFallingBlocksThatHoverOrVanish(t *testing.T) {
 			t.Error("CancelDrop is not saved")
 		}
 	}
+}
+
+func TestBodiesSlideDownHoney(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		s := sceneOf(t, d, "minecraft:overworld").floor()
+		s.fill(p3(0, 1, 0), p3(0, 40, 0), "honey_block")
+		s.fill(p3(8, 1, 0), p3(8, 40, 0), "stone")
+		for _, c := range []struct {
+			name  string
+			kind  registry.ID
+			logic func() any
+			x     float64
+			fell  float64 // blocks in 12 ticks
+		}{
+			{"sand at honey", s.b.known.falling, func() any { return &Falling{State: s.state("sand"), table: s.b.table} }, 1.46, 2.853372},
+			{"tnt at honey", s.b.known.primed, func() any { return &Primed{Fuse: 200, State: s.b.known.tnt, table: s.b.table} }, 1.46, 2.853372},
+			{"sand at stone", s.b.known.falling, func() any { return &Falling{State: s.state("sand"), table: s.b.table} }, 9.5, 13.666403},
+		} {
+			s.crowd.skids = nil
+			e := s.crowd.Spawn(s.l.Level, c.kind, geom.Vec3{X: c.x, Y: 30, Z: .5}, geom.Vec3{Y: -1}, c.logic())
+			s.b.Track(s.l.Level, e)
+			s.run(12)
+			if fell := 30 - e.Body.Pos.Y; math.Abs(fell-c.fell) > 1e-5 {
+				t.Errorf("%s falls %v blocks", c.name, fell)
+			}
+			if f, ok := e.Logic.(*Falling); ok && c.x < 2 && f.fallen > .2 {
+				t.Errorf("%s would hit as after a fall of %v blocks", c.name, f.fallen)
+			}
+			// Being next to two blocks of honey does not make it louder.
+			if n := len(s.crowd.skids); c.x < 2 && n != 12 || c.x > 2 && n > 0 {
+				t.Errorf("%s slides %d times in 12 ticks", c.name, n)
+			}
+			s.crowd.Dismiss(e)
+			s.run(1)
+		}
+	})
 }
 
 // Whoever gives them new data takes their logic away.

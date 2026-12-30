@@ -156,6 +156,8 @@ type Beings interface {
 	Erase(e *entity.Entity, why string)
 	// Catch keeps a being from falling any farther.
 	Catch(*entity.Entity)
+	// Skid tells in every tick that something slides down honey, which others hear and see now and then.
+	Skid(*entity.Entity)
 	// Push changes the speed of an entity. The client of a player is told.
 	Push(e *entity.Entity, speed geom.Vec3)
 	// Lift moves an entity up a little, so that it does not get stuck in a block that grew.
@@ -211,6 +213,7 @@ type Wildlife interface {
 type Being struct {
 	Eyes     float32 // height above its feet
 	Living   bool
+	Dead     bool // it falls over
 	Sneaking bool
 	Burning  bool
 	InTheWay bool    // no block may be put where it is

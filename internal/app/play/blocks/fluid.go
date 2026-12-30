@@ -328,7 +328,7 @@ func (l *level) flowTo(from pos, s state, to pos, there state, side face, next s
 		return
 	}
 	if t.Has(there, block.Waterlogged) {
-		l.set(to, t.Put(l.doused(to, there), block.Waterlogged, true), notify)
+		l.set(to, l.flooded(to, there), notify)
 		l.wake(to, l.get(to))
 		return
 	}

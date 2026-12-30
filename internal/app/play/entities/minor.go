@@ -74,6 +74,7 @@ const (
 	Transformed Exit = "TRANSFORMATION"
 	PutAway     Exit = "UNLOAD"
 	Dropped     Exit = "DISCARD"
+	AsItem      Exit = "DROP"
 	GoneInside  Exit = "ENTER_BLOCK"
 )
 

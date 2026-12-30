@@ -183,36 +183,37 @@ func (t *thought) climbs(b *entity.Body) bool {
 	return t.w.s.touches[t.w.s.data.States[state].Block].kind == hold
 }
 
-// leap starts a jump, or swims up. It returns whether the being still wants to jump.
-func (t *thought) leap(want bool) bool {
-	m, b, im := t.m, t.b, &t.m.fluids
-	if m.landed > 0 {
-		m.landed--
-	}
-	if !want {
-		m.landed = 0
+// leap starts a jump, or swims up. It reports a jump from the ground.
+func (l *Living) leap(s *Entities, sp *entity.Space, b *entity.Body, ground *entity.Contact, eyes float32) bool {
+	if !l.Jumping {
+		l.jumpWait = 0
 		return false
 	}
+	if l.jumpWait > 0 {
+		l.jumpWait--
+	}
+	im := &l.fluids
 	depth := max(im.Lava, 0)
 	if im.Water > 0 {
 		depth = im.Water
 	}
 	deep := wadeDepth
-	if m.eyes < wadeDepth {
+	if eyes < wadeDepth {
 		deep = 0
 	}
 	switch {
 	case depth > 0 && (!b.OnGround || depth > deep):
 		b.Vel.Y += paddle
-	case (b.OnGround || im.Water > 0 && depth <= deep) && m.landed == 0:
-		force := float32(m.power(&t.w.s.known).jump) * t.w.space.Spring(b, &m.ground)
-		if len(m.ailments) > 0 {
-			force += hopHigher * float32(m.Effect(t.w.s.known.hop))
+	case (b.OnGround || im.Water > 0 && depth <= deep) && l.jumpWait == 0:
+		force := float32(l.Value(s.known.jumpStrength)) * sp.Spring(b, ground)
+		if len(l.ailments) > 0 {
+			force += hopHigher * float32(l.Effect(s.known.hop))
 		}
 		if force > 1e-5 {
 			b.Vel.Y = max(b.Vel.Y, float64(force))
 		}
-		m.landed, m.hopped = jumpPause, true
+		l.jumpWait = jumpPause
+		return true
 	}
-	return true
+	return false
 }

@@ -52,7 +52,8 @@ type Projectile struct {
 	stuck     bool
 	dealt     bool // a trident hits only once
 	loyalty   int32
-	returning bool           // to its owner
+	returning bool           // to its owner, through everything
+	rested    int32          // ticks in a row that it has been stuck
 	in        geom.BlockPos  // that it is stuck in
 	held      registry.State // of that block
 	shake     int32
@@ -94,6 +95,7 @@ type flight struct {
 	breaks                 bool                                                        // spills over everybody around instead of hitting somebody
 	kept                   bool                                                        // only who threw it can take it back
 	burns, large           bool                                                        // is a fireball, and one that others can hit
+	aloof                  bool                                                        // honey does not slow it down
 	push                   float64                                                     // blocks per tick that it gains in every tick
 	harm                   key.Key                                                     // damage type when that is not the one of thrown things
 	fallback               key.Key                                                     // item when the saved form names none
@@ -200,20 +202,31 @@ func (x *Projectile) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.
 		x.deeds = append(x.deeds, impact{high: true})
 		return append(dst, tick.Intent{Kind: tick.Custom, Do: x.work})
 	}
-	if x.loyalty > 0 && (x.dealt || x.stuck && x.life > returnAfter) {
-		if by := x.shooterIn(r); by != nil && isPlayer(by) && hittable(by) { // nobody else would catch it
-			x.comeBack(b, by, float64(w.s.eye(by)))
+	if x.flight.kept && x.stuck && x.rested > restsFor {
+		x.dealt = true // it hurts nobody when it gets loose
+	}
+	if x.loyalty > 0 && x.dealt {
+		var gone bool
+		if dst, gone = x.comeBack(w, e, dst); gone {
 			return dst
 		}
 	}
+	if x.returning {
+		x.drift(w, e)
+		return dst
+	}
 	if x.flight.arrow {
 		if x.stuck && !x.loose(w, b) {
+			if x.rested++; x.waits() {
+				return dst
+			}
 			if x.life++; x.life >= x.lasts(&r.set) {
 				dst = append(dst, removeLater(e.ID, Despawned))
 			}
 			return dst
 		}
-		if limit := r.set.FlyingArrows; !x.stuck && limit >= 0 && e.Age > limit {
+		x.rested = 0
+		if limit := r.set.FlyingArrows; !x.stuck && limit >= 0 && e.Age > limit && !x.waits() {
 			if x.life++; x.life >= x.lasts(&r.set) {
 				return append(dst, removeLater(e.ID, Despawned))
 			}
@@ -265,10 +278,12 @@ func (x *Projectile) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.
 	}
 	before := len(x.deeds)
 	stops := x.fly(w, e, b, speed)
+	f := w.s.feel(w.space, newWay(b.Size, e.Body.Pos, b.Pos, speed), 0)
 	if x.flight.arrow {
 		if stops {
 			speed, b.Vel = b.Vel, geom.Vec3{}
 		} else {
+			f.brake(b)
 			b.Vel = overlay(b.Vel, drag, drag, drag)
 			b.Vel.Y -= weight
 		}
@@ -281,31 +296,16 @@ func (x *Projectile) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.
 			dst = append(dst, removeLater(e.ID, Dropped))
 		}
 	}
+	if !x.flight.arrow && !stops && !x.flight.aloof {
+		f.brake(b)
+	}
 	if x.flight.harm != "minecraft:wind_charge" {
-		f := w.s.feel(w.space, newWay(b.Size, e.Body.Pos, b.Pos, speed), 0)
 		b.Vel.Y = f.carry(b.Vel.Y)
 	}
 	if len(x.deeds) > before {
 		dst = append(dst, tick.Intent{Kind: tick.Custom, Do: x.work})
 	}
 	return dst
-}
-
-const returnAfter = 4 // ticks that a loyal trident stays in a block
-
-// comeBack flies a loyal trident to its owner, through everything.
-func (x *Projectile) comeBack(b *entity.Body, by *entity.Entity, eyes float64) {
-	way := geom.Vec3{X: by.Body.Pos.X - b.Pos.X, Y: by.Body.Pos.Y + eyes - b.Pos.Y, Z: by.Body.Pos.Z - b.Pos.Z}
-	x.dealt, x.stuck, x.returning = true, false, true
-	b.Pos.Y += way.Y * 0.015 * float64(x.loyalty)
-	n := math.Sqrt(way.X*way.X + way.Y*way.Y + way.Z*way.Z)
-	b.Vel = overlay(b.Vel, 0.95, 0.95, 0.95)
-	if n > tiny {
-		f := 0.05 * float64(x.loyalty) / n
-		b.Vel = plus(b.Vel, geom.Vec3{X: way.X * f, Y: way.Y * f, Z: way.Z * f})
-	}
-	b.Pos = plus(b.Pos, b.Vel)
-	x.turn(b, b.Vel)
 }
 
 // loose reports whether an arrow falls out of its block, because that has changed and nothing else holds it.
@@ -459,11 +459,15 @@ func (x *Projectile) settle(s *Entities, e *entity.Entity) {
 	s.flame(e, x.Fire > 0 || x.flight.burns)
 	if x.flight.arrow {
 		e.SetFlag(s.known.arrowFlags, arrowCrit, x.Crit)
+		e.SetFlag(s.known.arrowFlags, arrowFree, x.returning)
 		e.Set(s.known.inGround, x.stuck)
 	}
 }
 
-const arrowCrit = 1
+const (
+	arrowCrit = 1
+	arrowFree = 2 // flies through blocks
+)
 
 // impacts lets a projectile act on what it ran into.
 func (s *Entities) impacts(l *tick.Level, id entity.ID) {

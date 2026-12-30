@@ -230,9 +230,7 @@ func (w *worker) feelFrom(e *entity.Entity, d *drift, from, speed geom.Vec3) fel
 	if _, ok := e.Logic.(*Boat); ok {
 		f.up.top, f.down.top = 0, 0 // see Boat.shaken
 	}
-	if f.slides && !b.OnGround {
-		b.Vel = slide(b.Vel)
-	}
+	f.brake(b)
 	b.Vel.Y = f.carry(b.Vel.Y)
 	return f
 }
@@ -243,19 +241,11 @@ func (w *worker) weightless(e *entity.Entity) bool {
 	return on
 }
 
-// slide slows down what falls along honey.
-func slide(v geom.Vec3) geom.Vec3 {
-	const gravity, drag = 0.08, float64(float32(0.98))
-	const starts, brakes, pace = -0.08, -0.13, -0.05
-	fall := v.Y/drag + gravity
-	if fall >= starts {
-		return v
+// brake slows down what slides along honey.
+func (f *felt) brake(b *entity.Body) {
+	if f.slides && !b.OnGround {
+		b.Vel = entity.Slide(b.Vel)
 	}
-	if fall < brakes {
-		v.X, v.Z = v.X*pace/fall, v.Z*pace/fall
-	}
-	v.Y = (pace - gravity) * drag
-	return v
 }
 
 // harm appends the damage that blocks and fluids do to a thing in this tick and keeps its fire up to date.

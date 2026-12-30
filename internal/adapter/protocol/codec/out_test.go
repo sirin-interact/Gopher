@@ -6,6 +6,7 @@ import (
 	"go/parser"
 	"go/token"
 	"math"
+	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -56,6 +57,8 @@ var outVectors = []struct {
 	{"minecraft:animate [action 2]", "animate", &out.Animation{ID: 300, Code: out.MagicCriticalHit}, "ac0202"},
 	{"minecraft:swing_animation", "swing_animation", &out.Animation{ID: 300, Code: out.SwingMain}, "ac02000106"},
 	{"swing_animation [hand]", "swing_animation", &out.Animation{ID: 300, Code: out.SwingOff}, "ac02010106"},
+	{"", "swing_animation", &out.ArmSwing{ID: 300, Kind: 1, Ticks: 6}, "ac02000106"},
+	{"", "swing_animation", &out.ArmSwing{ID: 300, Off: true, Kind: 2, Ticks: 300}, "ac020102ac02"},
 	{"minecraft:entity_position_sync [linear]", "entity_position_sync", &out.EntitySync{ID: 300, Pos: far, Rot: geom.Rot{Yaw: 90, Pitch: 10}, HeadYaw: 45, OnGround: true}, "ac02003ff80000000000004050000000000000c00400000000000042b40000412000004234000001"},
 	{"minecraft:move_entity_pos", "move_entity_pos", &out.EntityMove{ID: 300, DX: 0x1000, DY: -1, DZ: 0x800, HasPos: true, OnGround: true}, "ac02011000ffff0800"},
 	{"minecraft:move_entity_pos_rot", "move_entity_pos_rot", &out.EntityMove{ID: 300, DX: 0x1000, DY: -1, DZ: 0x800, Rot: geom.Rot{Yaw: 90, Pitch: -9.84375}, HasPos: true, HasRot: true, OnGround: true}, "ac02011000ffff080040f9"},
@@ -467,7 +470,8 @@ func TestBrokenTextsStayReadable(t *testing.T) {
 }
 
 func TestEveryMessageHasAnEncoder(t *testing.T) {
-	f, err := parser.ParseFile(token.NewFileSet(), filepath.Join("..", "..", "..", "app", "out", "contract.go"), nil, 0)
+	dir := filepath.Join("..", "..", "..", "app", "out")
+	files, err := os.ReadDir(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -476,7 +480,7 @@ func TestEveryMessageHasAnEncoder(t *testing.T) {
 		registered[m.Elem().Name()] = true
 	}
 	n := 0
-	ast.Inspect(f, func(node ast.Node) bool {
+	count := func(node ast.Node) bool {
 		spec, ok := node.(*ast.TypeSpec)
 		if !ok {
 			return true
@@ -489,7 +493,14 @@ func TestEveryMessageHasAnEncoder(t *testing.T) {
 			t.Errorf("no encoder for %s", spec.Name.Name)
 		}
 		return true
-	})
+	}
+	for _, file := range files {
+		f, err := parser.ParseFile(token.NewFileSet(), filepath.Join(dir, file.Name()), nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ast.Inspect(f, count)
+	}
 	if n != len(registered) {
 		t.Errorf("%d messages, %d encoders", n, len(registered))
 	}

@@ -61,11 +61,11 @@ func TestMacroFailures(t *testing.T) {
 	const failed = "commands.function.instantiationFailure(test:two, "
 	for args, want := range map[string]string{
 		`{a:1,c:"spy"}`:          failed + "commands.function.error.missing_argument(test:two, b))",
-		`{a:1,b:2,c:"no"}`:       failed + "commands.function.error.parse(test:two, no 5, command.unknown.command))",
-		`{a:1,b:2,c:"stop now"}`: failed + "commands.function.error.parse(test:two, stop now 5, command.unknown.command))",
-		`{a:1,b:2,c:""}`:         failed + "commands.function.error.parse(test:two,  5, command.unknown.command))",
+		`{a:1,b:2,c:"no"}`:       failed + "commands.function.error.parse(test:two, no 5, command.unknown.command at position 0: <--[HERE]))",
+		`{a:1,b:2,c:"stop now"}`: failed + "commands.function.error.parse(test:two, stop now 5, command.unknown.command at position 0: <--[HERE]))",
+		`{a:1,b:2,c:""}`:         failed + "commands.function.error.parse(test:two,  5, command.unknown.command at position 0: <--[HERE]))",
 	} {
-		s.says(t, s.c, "function test:two "+args, want)
+		s.says(t, s.c, "function test:two "+args, "commands.function.scheduled.single(test:two)", want)
 		equal(t, args+" ran", len(*said), 0)
 	}
 	if n, ok := s.run(`function test:two {a:"x y",b:{q:1},c:"spy"}`); n != 3 || !ok {
@@ -164,7 +164,7 @@ func TestLongMacros(t *testing.T) {
 	if err := s.c.storageHolder("test:s").edit(put("y", text)); err != nil {
 		t.Fatal(err)
 	}
-	s.says(t, s.c, "function test:long with storage test:s", "commands.function.instantiationFailure(test:long, its lines are too long with these arguments)")
+	s.says(t, s.c, "function test:long with storage test:s", "commands.function.scheduled.single(test:long)", "commands.function.instantiationFailure(test:long, its lines are too long with these arguments)")
 }
 
 // Lines that have to be read again count as work, and so do long arguments, many places for them, also when nothing goes in there, and many other lines.

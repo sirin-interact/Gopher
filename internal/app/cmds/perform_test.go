@@ -8,6 +8,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
 
 // stepped is a game with Alice, Bob, the command spy and a command x, whose words are steps that go on in every way there is.
@@ -115,9 +116,9 @@ func TestEnds(t *testing.T) {
 // What a function returned is in its frame.
 func TestFrame(t *testing.T) {
 	s := newStepped()
-	for line, want := range map[string]frame{
-		"spy 5": {}, "x return run spy 5": {true, true, 5}, "x return run spy fail": {true, false, 0}, "x return run spy void": {true, false, 0},
-		"x return nobody run spy 5": {true, false, 0}, "x return all run spy 5": {true, true, 5}, "x all return run spy 5": {true, true, 5},
+	for line, want := range map[string]string{
+		"spy 5": "false false 0", "x return run spy 5": "true true 5", "x return run spy fail": "true false 0", "x return run spy void": "true false 0",
+		"x return nobody run spy 5": "true false 0", "x return all run spy 5": "true true 5", "x all return run spy 5": "true true 5",
 	} {
 		src := s.c.ConsoleSource(true)
 		src.frame = &frame{}
@@ -128,7 +129,7 @@ func TestFrame(t *testing.T) {
 		end := s.c.begin(src)
 		_, _ = s.c.perform(parsed.Stages(), src)
 		end()
-		equal(t, line, *src.frame, want)
+		equal(t, line, fmt.Sprint(src.frame.ended, src.frame.ok, src.frame.result), want)
 	}
 }
 
@@ -140,18 +141,42 @@ func TestOrder(t *testing.T) {
 	same(t, "commands", s.names(), "Alice", "Bob", "Alice", "Bob")
 }
 
+// Some of the sources may fail before their function begins.
+func TestResultsOfFunctions(t *testing.T) {
+	s, _ := withFunctions(map[string]string{"macro": "$return $(n)"})
+	s.online[1].(*player).Body().Extra = nbt.NewCompound().Put("args", nbt.NewCompound().Put("n", int32(7)))
+	if n, ok := s.run("x all ask run function test:macro with entity @s args"); n != 7 || !ok {
+		t.Errorf("the line gives %d %v", n, ok)
+	}
+	same(t, "told", s.told, "Alice false 0", "Bob true 7")
+}
+
 func TestForkLimit(t *testing.T) {
 	s := newStepped()
-	s.rules[forkRule] = 4
+	s.rules[forkRule] = 5
 	if n, ok := s.run("x all all run spy 1"); n != 4 || !ok {
-		t.Errorf("exactly the limit gives %d %v", n, ok)
+		t.Errorf("one less than the limit gives %d %v", n, ok)
 	}
 	s.names()
-	s.rules[forkRule] = 3
-	if _, ok := s.run("x ask all all run spy 1"); ok || len(s.ran) > 0 || len(s.told) > 0 {
-		t.Error("ran over the limit", s.ran, s.told)
+	for rule, lines := range map[int32]map[string]string{ // as the official server does it
+		4: {"x ask all all run spy 1": "", "x ask log all run spy 1": "ran"},
+		1: {"x ask run spy 1": "command.forkLimit(1)", "x all run spy 1": "", "x nobody run spy 1": "", "spy 1": "ran"},
+		0: {"x ask run spy 1": "command.forkLimit(0)", "x all run spy 1": "", "x nobody run spy 1": ""},
+	} {
+		s.rules[forkRule] = rule
+		for line, says := range lines {
+			_, ok := s.run(line)
+			if says == "ran" {
+				says = ""
+				equal(t, line+" ran", len(s.ran) > 0, true)
+			} else {
+				equal(t, line+" ran", len(s.ran)+len(s.told), 0)
+			}
+			equal(t, line, ok, says == "")
+			equal(t, line+" says", strings.Join(s.console, " "), says)
+			s.names()
+		}
 	}
-	same(t, "over the limit", s.console, "command.forkLimit(3)")
 }
 
 func TestSequenceLimit(t *testing.T) {
@@ -249,7 +274,7 @@ func TestEffort(t *testing.T) {
 	x := builtin("x", command.Gamemaster)
 	x.Then(command.Word("run").To(c.root),
 		command.Word("many").Via(x, c.fork(func(src *Source, _ *command.Context, next func(Source)) error {
-			for range usualLimit {
+			for range usualLimit - 1 {
 				next(*src)
 			}
 			return nil

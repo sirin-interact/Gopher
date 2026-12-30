@@ -165,6 +165,15 @@ func faultText(err error) text.Text {
 	return text.Plain(err.Error())
 }
 
+// spelled is faultText for the middle of another text.
+func (c *Commands) spelled(err error) text.Text {
+	var failure *command.Error
+	if errors.As(err, &failure) {
+		return text.Plain(failure.Spelled(c.env.Lang))
+	}
+	return text.Plain(err.Error())
+}
+
 // explain is faultText for the console, with the place in the line.
 func (c *Commands) explain(err error) string {
 	why := c.env.Lang.Plain(faultText(err))

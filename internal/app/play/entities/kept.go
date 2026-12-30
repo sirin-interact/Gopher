@@ -189,6 +189,7 @@ func (s *Entities) Rewrite(e *entity.Entity, c *nbt.Compound) error {
 		if was.Owner == now.Owner {
 			now.shooter = was.shooter
 		}
+		now.returning, now.rested = was.returning, was.rested
 		if was.rocket != nil && now.rocket != nil {
 			if now.rocket.pulls = was.rocket.pulls; now.rocket.pulls != 0 {
 				e.SetInt(s.Types.Slot(rocketClass, "DATA_ATTACHED_TO_TARGET"), int32(now.rocket.pulls))

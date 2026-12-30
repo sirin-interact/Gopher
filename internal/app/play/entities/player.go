@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/feat"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
@@ -74,6 +75,7 @@ type Player struct {
 	pace      geom.Vec3        // in the last tick
 	stride    float64          // to the side, as its client said last, 0 after a tick without word
 	strode    bool             // in this tick
+	rising    bool             // still moving from a requested jump
 	touched   touched          // by its spear
 	cushion   *float64         // height from which on a fall counts, after a push by its own wind charge
 	Blown     *Blown           // the last explosion that a fall can follow
@@ -333,6 +335,57 @@ func (s *Entities) Select(p *Player, slot int) {
 	}
 }
 
+// The player's client owns its position. A jump requested by a plugin still
+// goes through the living tick, including contact with the ground. Predict
+// the vertical motion at that position without sending a velocity override.
+func (p *Player) stepJump(s *Entities, r *room) {
+	e := p.Entity
+	if !p.Jumping && !p.rising || p.Dead() || p.sleeps || p.Mode == Spectator || e.Vehicle != 0 || p.Abilities.Flying {
+		p.rising, p.jumpWait = false, 0
+		edit(e, func(b *entity.Body) { b.Vel = geom.Vec3{} })
+		return
+	}
+	b := e.Body
+	b.Vel = geom.Vec3{Y: halted(b.Vel).Y}
+	k := &s.known
+	gravity := p.Value(k.gravity)
+	if weightless, _ := e.Meta[k.noGravity].(bool); weightless {
+		gravity = 0
+	}
+	if b.Vel.Y <= 0 && p.Effect(k.softFall) > 0 {
+		gravity = min(gravity, softGravity)
+	}
+	jumped := p.leap(s, r.space, &b, &entity.Contact{}, s.eye(e))
+	falling := b.Vel.Y <= 0
+	traits := entity.Traits{Stance: s.feet(e, &p.Living), Gravity: gravity, Drag: float32(airDrag), Living: true}
+	if _, ok := r.space.Move(&b, &traits); !ok {
+		p.rising = false
+		edit(e, func(b *entity.Body) { b.Vel = geom.Vec3{} })
+		return
+	}
+	switch {
+	case p.fluids.Water > 0:
+		b.Vel.Y = sinking(b.Vel.Y*swimDrag, gravity, falling)
+	case p.fluids.Lava > wadeDepth:
+		b.Vel.Y = b.Vel.Y*0.5 - gravity/4
+	case p.fluids.Lava > 0:
+		b.Vel.Y = sinking(b.Vel.Y*swimDrag, gravity, falling) - gravity/4
+	default:
+		if lift := p.Effect(k.lift); lift > 0 {
+			b.Vel.Y += (liftSpeed*float64(lift) - b.Vel.Y) * liftShare
+		} else {
+			b.Vel.Y -= gravity
+		}
+		b.Vel.Y *= airDrag
+	}
+	p.rising = !b.OnGround && b.Vel.Y != 0
+	edit(e, func(current *entity.Body) { current.Vel, current.OnGround = b.Vel, b.OnGround })
+	if jumped {
+		s.env.Count.Add(e, feat.Custom, "minecraft:jump", 1)
+		p.jump(s)
+	}
+}
+
 func (s *Entities) tickPlayer(r *room, p *Player) {
 	e := p.Entity
 	e.Age++
@@ -355,7 +408,10 @@ func (s *Entities) tickPlayer(r *room, p *Player) {
 	p.pace, p.went = p.went, geom.Vec3{}
 	p.rests()
 	p.swung++
-	edit(e, func(b *entity.Body) { b.Vel = geom.Vec3{} })
+	p.stepJump(s, r)
+	if !s.in(r, e) {
+		return
+	}
 	if p.Dead() {
 		s.rot(e, &p.Living)
 	} else {

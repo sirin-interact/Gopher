@@ -92,6 +92,7 @@ const (
 	effectsPart
 	hidingPart
 	rarityPart
+	chickPart
 	itemParts
 )
 
@@ -103,7 +104,7 @@ var partNames = [itemParts]key.Key{
 	"minecraft:instrument", "minecraft:ominous_bottle_amplifier", "minecraft:bundle_contents", "minecraft:cushion/color",
 	"minecraft:lodestone_tracker", "minecraft:container", "minecraft:recipes", "minecraft:debug_stick_state",
 	"minecraft:damage_type", "minecraft:use_effects", "minecraft:mob_visibility",
-	"minecraft:rarity",
+	"minecraft:rarity", "minecraft:chicken/variant",
 }
 
 // readParts finds the components of the plain items.
@@ -147,14 +148,7 @@ func (s *Entities) part(st item.Stack, p part) any {
 	if st.Patch != nil {
 		for i := range st.Patch.Set {
 			if v := &st.Patch.Set[i]; v.Type == s.partTypes[p] {
-				if wire, ok := v.Data.(item.Opaque); ok {
-					saved, err := s.savedPart(v.Type, nil, wire)
-					if err != nil {
-						s.warn(err)
-					}
-					return saved
-				}
-				return v.Data
+				return s.saved(v)
 			}
 		}
 		for _, t := range st.Patch.Removed {
@@ -167,6 +161,19 @@ func (s *Entities) part(st item.Stack, p part) any {
 		return all[p]
 	}
 	return nil
+}
+
+// saved returns what a patch sets in its saved form, or nil.
+func (s *Entities) saved(v *item.Value) any {
+	wire, ok := v.Data.(item.Opaque)
+	if !ok {
+		return v.Data
+	}
+	saved, err := s.savedPart(v.Type, nil, wire)
+	if err != nil {
+		s.warn(err)
+	}
+	return saved
 }
 
 func (s *Entities) compoundPart(st item.Stack, p part) *nbt.Compound {

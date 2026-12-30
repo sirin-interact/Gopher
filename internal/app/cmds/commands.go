@@ -117,6 +117,8 @@ type Commands struct {
 	stopwatches stopwatches
 	aliasRuns   int // since the source typed the line
 	budget
+	trace    *trace // of the line that runs, nil for nearly all
+	body     body   // of the command that has just begun
 	rewards  rewards
 	storages storages
 	diary    diary
@@ -174,6 +176,7 @@ func New(env Env) *Commands {
 	c.addData()
 	c.addLoot()
 	c.addFunctions()
+	c.addDebug()
 	c.addSchedule()
 	c.addRandom()
 	c.addForced()
@@ -288,7 +291,9 @@ func (c *Commands) Run(src *Source, line string) (result int, ok bool) {
 	if err == nil || errors.Is(err, errVoid) || errors.Is(err, errFailed) {
 		return result, true
 	}
-	c.fail(src, line, err)
+	if !errors.As(err, new(told)) {
+		c.fail(src, line, err)
+	}
 	return 0, false
 }
 

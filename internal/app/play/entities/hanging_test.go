@@ -515,6 +515,22 @@ func TestMixedNumbers(t *testing.T) {
 	}
 }
 
+func TestStandJumpsAfterRest(t *testing.T) {
+	b, _, _ := newGallery(t)
+	e, stand := b.stand(t, geom.Vec3{X: 0.5, Y: 64, Z: 1.5})
+	b.pass(10)
+	stand.Jumping = true
+	b.pass(1)
+	if e.Body.Pos.Y <= 64 || e.Body.Vel.Y <= 0 {
+		t.Errorf("the stand stayed at %v with speed %v", e.Body.Pos, e.Body.Vel)
+	}
+	stand.Jumping = false
+	b.pass(20)
+	if !e.Body.OnGround || e.Body.Pos.Y != 64 {
+		t.Errorf("the stand is still at %v", e.Body.Pos)
+	}
+}
+
 func TestStandsThatRestCostNothing(t *testing.T) {
 	b, _, _ := newGallery(t)
 	e, _ := b.stand(t, geom.Vec3{X: 0.5, Y: 64, Z: 1.5})
