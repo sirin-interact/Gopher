@@ -13,11 +13,14 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
 func testFetcher() *fetcher {
-	return &fetcher{client: http.DefaultClient, log: slog.New(slog.DiscardHandler), retryDelay: time.Millisecond, stallTimeout: time.Minute}
+	return &fetcher{
+		client: http.DefaultClient, log: slog.New(slog.DiscardHandler), retryDelay: time.Millisecond, stallTimeout: time.Minute, patience: time.Minute, places: newPlaces(""),
+	}
 }
 
 func TestDownload(t *testing.T) {
@@ -118,11 +121,13 @@ func TestDownloadOverABadLine(t *testing.T) {
 				_, _ = w.Write(body[from:min(from+piece, len(body))])
 			}))
 			defer server.Close()
-			err := testFetcher().download(t.Context(), server.URL, filepath.Join(t.TempDir(), "file"), digestOf(body))
+			f := testFetcher()
+			f.patience = 300 * time.Millisecond
+			err := f.download(t.Context(), server.URL, filepath.Join(t.TempDir(), "file"), digestOf(body))
 			if ranges && (err != nil || calls != 10) {
 				t.Errorf("%d calls, error %v", calls, err)
 			}
-			if !ranges && (err == nil || calls != maxAttempts) {
+			if !ranges && (err == nil || calls < 3) {
 				t.Errorf("%d calls without progress, error %v", calls, err)
 			}
 		})
@@ -154,6 +159,129 @@ func TestMirrorsHelpOut(t *testing.T) {
 			t.Errorf("after status %d: asked for %q, got %q, %v", status, asked, got, err)
 		}
 	}
+}
+
+// TestRefusalsAreRemembered: a hoster's network may be refused for hours, and then nobody has to ask for every file.
+func TestRefusalsAreRemembered(t *testing.T) {
+	var asked []string
+	refuses := true
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked = append(asked, r.URL.Path)
+		if strings.HasPrefix(r.URL.Path, "/central/") && refuses {
+			w.WriteHeader(http.StatusTooManyRequests)
+			return
+		}
+		_, _ = fmt.Fprint(w, r.URL.Path)
+	}))
+	defer server.Close()
+	other := httptest.NewServer(server.Config.Handler)
+	defer other.Close()
+	mirrors[server.URL+"/central/"] = other.URL + "/mirror/"
+	defer delete(mirrors, server.URL+"/central/")
+	var log bytes.Buffer
+	dir := t.TempDir()
+	file := filepath.Join(dir, "cache", "places")
+	begin := func() *fetcher {
+		f := testFetcher()
+		f.places, f.log = newPlaces(file), slog.New(slog.NewTextHandler(&log, nil))
+		return f
+	}
+	f := begin()
+	get := func(name string, want ...string) {
+		t.Helper()
+		asked = nil
+		if err := f.download(t.Context(), server.URL+"/central/"+name, filepath.Join(dir, "file"), digestOf([]byte("/mirror/"+name))); err != nil {
+			t.Error(err)
+		}
+		if !slices.Equal(asked, want) {
+			t.Errorf("asked for %q, want %q", asked, want)
+		}
+	}
+	get("a", "/central/a", "/mirror/a")
+	get("b", "/mirror/b")
+	f = begin()
+	get("c", "/mirror/c")
+	if n := strings.Count(log.String(), "level=WARN"); n != 1 || !strings.Contains(log.String(), "429") {
+		t.Errorf("%d warnings: %s", n, &log)
+	}
+	if err := os.WriteFile(file, []byte(fmt.Sprintf("%s %d\nnonsense\n", strings.TrimPrefix(server.URL, "http://"), time.Now().Add(-time.Second).Unix())), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	f = begin()
+	get("d", "/central/d", "/mirror/d")
+	refuses = false
+	if err := os.WriteFile(file, []byte(fmt.Sprintf("%s %d\n", strings.TrimPrefix(server.URL, "http://"), time.Now().Add(1000*time.Hour).Unix())), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	f = begin()
+	asked = nil
+	if err := f.download(t.Context(), server.URL+"/central/e", filepath.Join(dir, "file"), digestOf([]byte("/central/e"))); err != nil || !slices.Equal(asked, []string{"/central/e"}) {
+		t.Errorf("after a wrong clock: asked for %q, %v", asked, err)
+	}
+}
+
+func TestDownloadsObeyWhoAsksForPatience(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		begin, body := time.Now(), []byte("the content of a library")
+		var asked []time.Duration
+		f := testFetcher()
+		f.patience, f.retryDelay = patience, time.Second
+		f.client = &http.Client{Transport: answers(func(*http.Request) (int, string, []byte) {
+			if asked = append(asked, time.Since(begin)); len(asked) == 1 {
+				return http.StatusTooManyRequests, "90", nil
+			}
+			return http.StatusOK, "", body
+		})}
+		path := filepath.Join(t.TempDir(), "file")
+		if err := f.download(t.Context(), "http://example.org/a", path, digestOf(body)); err != nil || !slices.Equal(asked, []time.Duration{0, 90 * time.Second}) {
+			t.Errorf("asked after %v, %v", asked, err)
+		}
+		begin, asked = time.Now(), nil
+		f.client = &http.Client{Transport: answers(func(*http.Request) (int, string, []byte) {
+			asked = append(asked, time.Since(begin))
+			return http.StatusTooManyRequests, begin.Add(time.Hour).UTC().Format(http.TimeFormat), nil
+		})}
+		err := f.download(t.Context(), "http://example.org/a", path, digestOf(body))
+		if err == nil || !strings.Contains(err.Error(), "429") || len(asked) != 1 || time.Since(begin) > time.Second {
+			t.Errorf("asked after %v, %v", asked, err)
+		}
+		if err := f.download(t.Context(), "http://example.org/b", path, digestOf(body)); err == nil || !strings.Contains(err.Error(), "come back at") || len(asked) != 1 {
+			t.Errorf("asked after %v, %v", asked, err)
+		}
+	})
+}
+
+func TestDownloadsAreTriedForMinutes(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		begin, asked := time.Now(), 0
+		var log bytes.Buffer
+		f := testFetcher()
+		f.patience, f.retryDelay, f.log = patience, time.Second, slog.New(slog.NewTextHandler(&log, nil))
+		f.client = &http.Client{Transport: answers(func(*http.Request) (int, string, []byte) {
+			asked++
+			return http.StatusServiceUnavailable, "", nil
+		})}
+		err := f.download(t.Context(), "https://repo.maven.apache.org/maven2/a", filepath.Join(t.TempDir(), "file"), digest{size: 1})
+		if took := time.Since(begin); err == nil || took < patience-longestDelay || took > patience || asked < 20 || asked > 60 {
+			t.Errorf("asked %d times in %v, %v", asked, took, err)
+		}
+		if n := strings.Count(log.String(), "The next try is in"); n < 5 || n > 25 {
+			t.Errorf("the log has %d lines: %s", n, &log)
+		}
+	})
+}
+
+type answers func(*http.Request) (status int, later string, body []byte)
+
+func (a answers) RoundTrip(r *http.Request) (*http.Response, error) {
+	status, later, body := a(r)
+	w := httptest.NewRecorder()
+	if later != "" {
+		w.Header().Set("Retry-After", later)
+	}
+	w.WriteHeader(status)
+	_, _ = w.Write(body)
+	return w.Result(), nil
 }
 
 func TestStalledTransfersAreRepeated(t *testing.T) {
