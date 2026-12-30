@@ -1,6 +1,7 @@
 package main
 
 import (
+	"slices"
 	"strings"
 	"time"
 
@@ -45,6 +46,17 @@ func beingsOf(w *config.World, c *config.Config, dim key.Key) entities.Settings 
 	s.StrayPearls, s.WalledMerge, s.Banned, s.Hoarding = how.StrayPearls, how.ItemsMergeWalled, how.Banned, w.WholeLoot
 	s.Leniency, s.KindTraders = c.Leniency, c.KindTraders
 	s.OrbGroups, s.FlyingArrows = int32(orElse(c.OrbGroups, int(entities.Usual().OrbGroups))), int32(w.FlyingArrows)
+	s.ZombiesTake, s.BonesTake, s.EggsLast, s.PiglinsShare = how.ZombiesTakeAll, how.SkeletonsTakeAll, !how.EggsAreTrampled, !how.PiglinsGuardChests
+	s.NoPatrols, s.CreativeRest, s.Breakers = !how.Patrols, how.PhantomsSpareCreative, map[key.Key]uint8{}
+	for name, when := range how.DoorBreakers {
+		var bits uint8
+		for i, difficulty := range []string{"PEACEFUL", "EASY", "NORMAL", "HARD"} {
+			if slices.Contains(when, difficulty) {
+				bits |= 1 << i
+			}
+		}
+		s.Breakers[canonical(name)] = bits
+	}
 	for name, life := range w.Lives {
 		if s.Lives == nil {
 			s.Lives = map[key.Key]int32{}

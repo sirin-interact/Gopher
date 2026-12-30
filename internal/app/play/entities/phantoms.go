@@ -31,7 +31,7 @@ func (s *Entities) phantomsCome(r *room) {
 	}
 	for _, p := range slices.Clone(r.players) {
 		at := blockAt(p.Body.Pos)
-		if !s.in(r, p.Entity) || p.Mode == Spectator || p.Unnoticed || p.Dead() || at.Y < sea || !r.Open(at) ||
+		if !s.in(r, p.Entity) || p.Mode == Spectator || p.Mode == Creative && r.set.CreativeRest || p.Unnoticed || p.Dead() || at.Y < sea || !r.Open(at) ||
 			float64(s.adversity(r.Level, at)) <= s.rand.Float64()*phantomsHard || s.rand.Int64N(max(s.env.Rested(p), 1)) < phantomsAwake {
 			continue
 		}

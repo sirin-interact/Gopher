@@ -39,7 +39,7 @@ func stompsEggs(rank int8, eggs *[]registry.State) goal {
 	}
 	return goal{rank: rank, uses: walks | jumps, each: true, begin: func(t *thought) bool {
 		m := &t.m.mind
-		if t.e.Age < m.stomps.next || !t.w.s.rule(t.w.room.Level, "minecraft:mob_griefing") {
+		if t.e.Age < m.stomps.next || t.w.room.set.EggsLast || !t.w.s.rule(t.w.room.Level, "minecraft:mob_griefing") {
 			return false
 		}
 		at, ok := t.seekFrom(beside(blockAt(t.b.Pos), geom.Down), stompSide, stompUp, *eggs, func(p geom.BlockPos) bool { return open(t, p) })

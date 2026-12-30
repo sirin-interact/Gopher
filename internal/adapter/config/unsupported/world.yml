@@ -3,15 +3,6 @@ entities:
   behavior:
     allow-spider-world-border-climbing: true
     cooldown-failed-beehive-releases: true
-    door-breaking-difficulty:
-      husk: [HARD]
-      vindicator: [NORMAL, HARD]
-      zombie: [HARD]
-      zombie_villager: [HARD]
-      zombified_piglin: [HARD]
-    mobs-can-always-pick-up-loot:
-      skeletons: false
-      zombies: false
     phantoms-spawn-attempt-max-seconds: 119
     phantoms-spawn-attempt-min-seconds: 60
     pillager-patrols: !together

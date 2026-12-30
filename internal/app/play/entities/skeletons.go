@@ -56,7 +56,7 @@ func skeletonArcher(skeleton *species, voice string, effect key.Key, ticks int32
 	}
 	k.born = func(s *Entities, e *entity.Entity, m *Mob, b *birth) {
 		s.charms(m, b.hard)
-		s.scavenges(e, b.hard)
+		skeletonGains(s, e, m, b)
 	}
 	return k
 }
@@ -73,7 +73,7 @@ func witherSkeleton(skeleton *species) *species {
 	}
 	k.born = func(s *Entities, e *entity.Entity, m *Mob, b *birth) {
 		m.SetBase(s.known.attackDamage, witherSkeletonHits)
-		s.scavenges(e, b.hard)
+		skeletonGains(s, e, m, b)
 	}
 	return k
 }

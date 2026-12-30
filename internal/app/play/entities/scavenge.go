@@ -13,13 +13,15 @@ const (
 )
 
 // scavenges lets some new beings pick up what lies around.
-func (s *Entities) scavenges(e *entity.Entity, harsh float32) {
-	if s.rand.Float32() < scavengers*harsh {
+func (s *Entities) scavenges(e *entity.Entity, b *birth, all bool) {
+	if s.rand.Float32() < scavengers*b.hard || all {
 		e.Extra.PutBool(mayGather, true)
 	}
 }
 
-func skeletonGains(s *Entities, e *entity.Entity, _ *Mob, b *birth) { s.scavenges(e, b.hard) }
+func skeletonGains(s *Entities, e *entity.Entity, _ *Mob, b *birth) {
+	s.scavenges(e, b, s.rooms[b.level.Index].set.BonesTake)
+}
 
 func skeletonActs(t *thought) { t.undeadGathers() }
 

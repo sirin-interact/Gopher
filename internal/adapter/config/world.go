@@ -199,6 +199,13 @@ type Behavior struct {
 	FishingLeast, FishingMost       int            // ticks until something bites
 	SaveLimits                      map[string]int // entities of a type that are saved with one chunk
 	Slimes                          Slimes
+	DoorBreakers                    map[string][]string // the difficulties in which some mobs break doors, others do so as in the game
+	ZombiesTakeAll                  bool                // every one of them picks up what lies around, and skeletons do
+	SkeletonsTakeAll                bool
+	EggsAreTrampled                 bool // those of turtles, by zombies
+	PiglinsGuardChests              bool
+	Patrols                         bool
+	PhantomsSpareCreative           bool // they do not come to players in creative mode
 }
 
 type Slimes struct {
@@ -424,8 +431,23 @@ func (s *settings) behavior() Behavior {
 			SurfaceLow:  s.decimal(spawns+"slime-spawn-height.surface-biome.minimum", 50),
 			SurfaceHigh: s.decimal(spawns+"slime-spawn-height.surface-biome.maximum", 70),
 		},
+		DoorBreakers: map[string][]string{
+			"husk":             s.words(acts+"door-breaking-difficulty.husk", difficulties, "HARD"),
+			"vindicator":       s.words(acts+"door-breaking-difficulty.vindicator", difficulties, "NORMAL", "HARD"),
+			"zombie":           s.words(acts+"door-breaking-difficulty.zombie", difficulties, "HARD"),
+			"zombie_villager":  s.words(acts+"door-breaking-difficulty.zombie_villager", difficulties, "HARD"),
+			"zombified_piglin": s.words(acts+"door-breaking-difficulty.zombified_piglin", difficulties, "HARD"),
+		},
+		ZombiesTakeAll:        s.flag(acts+"mobs-can-always-pick-up-loot.zombies", false),
+		SkeletonsTakeAll:      s.flag(acts+"mobs-can-always-pick-up-loot.skeletons", false),
+		EggsAreTrampled:       s.flag(acts+"zombies-target-turtle-eggs", true),
+		PiglinsGuardChests:    s.flag(acts+"piglins-guard-chests", true),
+		Patrols:               !s.flag(acts+"pillager-patrols.disable", false),
+		PhantomsSpareCreative: s.flag(acts+"phantoms-do-not-spawn-on-creative-players", true),
 	}
 }
+
+var difficulties = []string{"PEACEFUL", "EASY", "NORMAL", "HARD"}
 
 func (s *settings) activation() Activation {
 	const prefix = "entities.activation-range."
