@@ -16,6 +16,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/publish"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/inventory"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 	"github.com/sirin-interact/gopher/internal/platform/buf"
 )
@@ -29,14 +30,15 @@ type Player struct {
 	ctx     context.Context // ends with the session
 	cancel  context.CancelFunc
 
-	inbox        inbox
-	errands      errands
-	latency      atomic.Int32 // milliseconds
-	reportID     int32        // protected by s.reports.mu
-	reportWorld  int32        // also protected by s.reports.mu, -1 during a transfer
-	inventoryRev int32        // protected by s.reports.mu, zero before the inventory arrives
-	unlisted     atomic.Bool  // wants no mention in the server list
-	channels     channels
+	inbox           inbox
+	errands         errands
+	latency         atomic.Int32                  // milliseconds
+	reportID        int32                         // protected by s.reports.mu
+	reportWorld     int32                         // also protected by s.reports.mu, -1 during a transfer
+	inventoryRev    int32                         // protected by s.reports.mu, zero before the inventory arrives
+	inventoryWrites *[inventory.PlayerSize]uint64 // last replacement, on the tick goroutine
+	unlisted        atomic.Bool                   // wants no mention in the server list
+	channels        channels
 
 	body     *entity.Entity
 	level    *tick.Level
@@ -53,6 +55,7 @@ type Player struct {
 	gone     bool
 	leaving  bool
 	lost     bool // the connection, so that the player will leave soon
+	kept     bool // the connection, while plugins hear that the player leaves
 	returns  bool // when its client has been configured again
 
 	tab  tab
@@ -123,10 +126,35 @@ func (p *Player) Send(t text.Text) {
 
 // Kick ends the session unless a plugin objects.
 func (p *Player) Kick(reason text.Text) {
-	if p.gone || p.leaving || !p.s.events.Kicking(p, &reason) {
+	if p.gone || p.leaving {
 		return
 	}
-	p.end(reason)
+	defer p.keep()()
+	if p.s.events.Kicking(p, &reason) {
+		p.end(reason)
+	}
+}
+
+// keep holds back the end of the connection until the result is called, because plugins often take their handlers out of it in
+// events. If the client has just gone, it waits until the handlers have gone as well.
+func (p *Player) keep() (release func()) {
+	link, ok := p.link.(port.Steady)
+	if !ok || p.lost || p.kept {
+		return func() {}
+	}
+	p.kept = true
+	free, gone := link.Keep()
+	if gone != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), partingLimit)
+		defer cancel()
+		_ = p.s.opt.Loop.Wait(ctx, gone)
+	}
+	return func() {
+		p.kept = false
+		if free != nil {
+			free()
+		}
+	}
 }
 
 // end closes the connection with a message.
@@ -156,6 +184,8 @@ const (
 	inboxSize = 8192 // enough for a minute in which a plugin holds up the ticks
 	creative  = 1
 	spectator = 3
+
+	partingLimit = time.Second // for the handlers of plugins, which may hang
 )
 
 // Game events of out.Event.
@@ -315,6 +345,28 @@ func (p *Player) trackSession(id int32) {
 		p.reportWorld = int32(p.level.Index)
 		r.publish(p)
 	}
+}
+
+// ReportSlot remembers which slot was replaced, even when it got an equal stack.
+func (p *Player) ReportSlot(slot int, revision uint64) {
+	if p.inventoryWrites == nil {
+		p.inventoryWrites = new([inventory.PlayerSize]uint64)
+	}
+	p.inventoryWrites[slot] = revision + 1
+	p.ReportInventory(revision)
+}
+
+// ReplacedSlots returns the slots written after the given inventory report.
+func (p *Player) ReplacedSlots(since uint64) int64 {
+	var mask int64
+	if p.inventoryWrites != nil {
+		for i, at := range p.inventoryWrites {
+			if at > since {
+				mask |= 1 << i
+			}
+		}
+	}
+	return mask
 }
 
 // ReportInventory publishes a positive change number. A missing inventory or

@@ -49,6 +49,16 @@ func beingsOf(w *config.World, c *config.Config, dim key.Key) entities.Settings 
 	s.OrbGroups, s.FlyingArrows = int32(orElse(c.OrbGroups, int(entities.Usual().OrbGroups))), int32(w.FlyingArrows)
 	s.ZombiesTake, s.BonesTake, s.EggsLast, s.PiglinsShare = how.ZombiesTakeAll, how.SkeletonsTakeAll, !how.EggsAreTrampled, !how.PiglinsGuardChests
 	s.NoPatrols, s.CreativeRest, s.Breakers = !how.Patrols, how.PhantomsSpareCreative, map[key.Key]uint8{}
+	s.Patrols = entities.PatrolTimes{Every: int32(how.PatrolTimes.Every), Odds: how.PatrolTimes.Odds, Day: int32(how.PatrolTimes.Day), Apart: how.PatrolTimes.PerPlayer, Lived: how.PatrolTimes.DayPlayed}
+	s.Phantoms = entities.PhantomTimes{Least: int32(how.Phantoms.Shortest), Most: int32(how.Phantoms.Longest), Awake: int32(how.Phantoms.Insomnia), Fair: how.Phantoms.SpareRested}
+	s.WeakWithers, s.WeakBones, s.WeakSpiders, s.LooseGolems = !how.WithersImmune, !how.WitherSkeletonsImmune, !how.SpidersImmune, how.GolemsInAir
+	s.WaterLow, s.WaterHigh = int32(orElse(how.WaterLow, int(entities.Usual().WaterLow))), int32(orElse(how.WaterHigh, int(entities.Usual().WaterHigh)))
+	s.NoClouds, s.FastParrots, s.Infection = !how.CreeperClouds, how.ParrotsHoldOn, how.Infection
+	if s.Infection > 0 {
+		s.Infection /= 100
+	}
+	trader := &how.Traders
+	s.Traders = entities.TraderTimes{Minute: int32(trader.MinuteLength), Every: int32(trader.DayLength), First: int32(trader.ChanceMin), More: int32(trader.Bonus), Most: int32(trader.ChanceMax)}
 	for name, when := range how.DoorBreakers {
 		var bits uint8
 		for i, difficulty := range []string{"PEACEFUL", "EASY", "NORMAL", "HARD"} {
@@ -171,6 +181,7 @@ func blocksOf(w *config.World, c *config.Config) blocks.Settings {
 		s.PortalHeard = w.PortalHeard
 	}
 	s.Wires, s.FixedCages, s.TightPortals = blocks.Wires(w.Wires), w.FixedCages, !w.Behavior.PortalPiglins
+	s.HeedlessLids, s.PatientBees = !w.Behavior.CatsShutChests, w.Behavior.BeesWait
 	s.LastingFrost, s.FrostLeast, s.FrostMost = !w.Frost.Ends, int32(w.Frost.Least), int32(w.Frost.Most)
 	s.OverLava, s.Hoarding, s.Forgetful = int32(w.OverLava), w.WholeLoot, !w.KeepsLoot
 	if w.TNTHeight.Set {

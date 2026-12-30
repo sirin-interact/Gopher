@@ -38,6 +38,7 @@ type behavior struct {
 
 	use       func(l *level, p pos, s state, c *Click) result
 	useWith   func(l *level, p pos, s state, c *Click) result // with the item in the hand
+	views     bool                                            // use only opens a window, which spectators may look into
 	attacked  func(l *level, p pos, s state, by Player)
 	fertilize func(l *level, p pos, s state, by Player) bool // bone meal, reports whether it was used up
 	dug       func(l *level, p pos, s state, broken *Broken, by Player)

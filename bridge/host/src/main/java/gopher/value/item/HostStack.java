@@ -37,6 +37,8 @@ public final class HostStack extends CraftItemStack {
     private static final String ENCHANTMENTS = "minecraft:enchantments";
     private static final String DAMAGE = "minecraft:damage";
 
+    // Views of a slot share its content and official handle. A clone owns its data.
+    private final HostStack data;
     private ItemKind kind;
     private int count;
     private Compound patch;
@@ -53,63 +55,75 @@ public final class HostStack extends CraftItemStack {
     }
 
     HostStack(ItemKind kind, int count, Compound patch) {
+        data = this;
         this.kind = kind;
         this.count = count;
         this.patch = patch;
     }
 
+    private HostStack(HostStack source) {
+        data = source.data;
+    }
+
+    /** A distinct wrapper around the same live item. */
+    public HostStack view() {
+        return new HostStack(this);
+    }
+
     void onChange(Consumer<HostStack> onChange) {
-        this.onChange = onChange;
+        data.onChange = onChange;
     }
 
     /** Whether it stands for a place in the core, which hears of every change. */
     public boolean isMirror() {
-        return onChange != null;
+        return data.onChange != null;
     }
 
     /** The other form of this stack, or null. */
     public Twin twin() {
-        return twin;
+        return data.twin;
     }
 
     public void twin(Twin twin) {
-        this.twin = twin;
+        data.twin = twin;
     }
 
     /** Takes over what the other form has become. */
     public void replace(ItemKind kind, int count, Compound patch) {
-        this.kind = kind;
-        this.count = count;
-        this.patch = patch;
-        if (onChange != null) {
-            onChange.accept(this);
-        }
+        data.kind = kind;
+        data.count = count;
+        data.patch = patch;
+        report();
     }
 
     private void pull() {
-        if (twin != null) {
-            twin.pull(this);
+        if (data.twin != null) {
+            data.twin.pull(data);
         }
     }
 
     private void changed() {
-        if (twin != null) {
-            twin.push(this);
+        if (data.twin != null) {
+            data.twin.push(data);
         }
-        if (onChange != null) {
-            onChange.accept(this);
+        report();
+    }
+
+    private void report() {
+        if (data.onChange != null) {
+            data.onChange.accept(data);
         }
     }
 
     public ItemKind kind() {
         pull();
-        return kind;
+        return data.kind;
     }
 
     /** The components that differ from those of the item type. */
     public Compound patch() {
         pull();
-        return patch;
+        return data.patch;
     }
 
     /** The same without components that are never saved. */
@@ -125,7 +139,7 @@ public final class HostStack extends CraftItemStack {
 
     /** Replaces all components. The values must be normalised. */
     public void patch(Compound replacement) {
-        patch = kind().withoutDefaults(replacement);
+        data.patch = kind().withoutDefaults(replacement);
         changed();
     }
 
@@ -142,20 +156,20 @@ public final class HostStack extends CraftItemStack {
     /** Sets the normalised value of a component. */
     public void component(String name, Object value) {
         Compound rest = patch().without(ComponentShapes.REMOVED + name);
-        patch = Nbt.equal(value, kind().defaults().get(name)) ? rest.without(name) : rest.with(name, value);
+        data.patch = Nbt.equal(value, kind().defaults().get(name)) ? rest.without(name) : rest.with(name, value);
         changed();
     }
 
     private void removeComponent(String name) {
         Compound rest = patch().without(name);
-        patch = kind().defaults().has(name) ? rest.with(ComponentShapes.REMOVED + name, Compound.EMPTY) : rest;
+        data.patch = kind().defaults().has(name) ? rest.with(ComponentShapes.REMOVED + name, Compound.EMPTY) : rest;
         changed();
     }
 
     @Override
     public boolean isEmpty() {
         pull();
-        return count <= 0 || kind().isAir();
+        return data.count <= 0 || data.kind.isAir();
     }
 
     @Override
@@ -170,10 +184,10 @@ public final class HostStack extends CraftItemStack {
             throw new IllegalArgumentException(type + " is not an item");
         }
         if (isEmpty() && !wanted.isAir()) {
-            count = Math.max(count, 1);
+            data.count = Math.max(data.count, 1);
         }
-        kind = wanted;
-        patch = kind().withoutDefaults(patch());
+        data.kind = wanted;
+        data.patch = wanted.withoutDefaults(data.patch);
         changed();
     }
 
@@ -186,13 +200,13 @@ public final class HostStack extends CraftItemStack {
 
     @Override
     public int getAmount() {
-        return isEmpty() ? 0 : count;
+        return isEmpty() ? 0 : data.count;
     }
 
     @Override
     public void setAmount(int amount) {
         pull();
-        count = amount;
+        data.count = amount;
         changed();
     }
 
@@ -232,12 +246,12 @@ public final class HostStack extends CraftItemStack {
 
     @Override
     public int hashCode() {
-        return isEmpty() ? 0 : 31 * (31 * kind().id() + count) + patch().hashCode();
+        return isEmpty() ? 0 : 31 * (31 * kind().id() + data.count) + patch().hashCode();
     }
 
     @Override
     public HostStack clone() {
-        return new HostStack(kind(), count, patch());
+        return new HostStack(kind(), data.count, patch());
     }
 
     @Override
@@ -398,7 +412,7 @@ public final class HostStack extends CraftItemStack {
     @Override
     public void resetData(DataComponentType type) {
         String name = DataComponents.name(type);
-        patch = patch().without(name).without(ComponentShapes.REMOVED + name);
+        data.patch = patch().without(name).without(ComponentShapes.REMOVED + name);
         changed();
     }
 

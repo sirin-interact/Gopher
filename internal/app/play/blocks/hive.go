@@ -21,6 +21,7 @@ const (
 	hiveNight  = 4   // darkness from which on bees stay inside
 	smokeRises = 5   // blocks
 	hiveBorn   = 600 // ticks for which the first bees of a nest stay inside
+	hiveAgain  = 300 // ticks between two tries of a patient bee
 	hiveGuides = 0.9 // chance that a bee without a flower gets that of its hive
 )
 
@@ -170,7 +171,7 @@ func runHive(l *level, p pos, s state, e *world.BlockEntity) {
 		since, _ := inside.Int32("ticks_in_hive")
 		stays, _ := inside.Int32("min_ticks_in_hive")
 		inside.Put("ticks_in_hive", since+1)
-		if since <= stays || !flies {
+		if since <= stays || !flies || l.settings.PatientBees && (since-stays)%hiveAgain != 1 {
 			continue
 		}
 		bee, _ := inside.Compound("entity_data")

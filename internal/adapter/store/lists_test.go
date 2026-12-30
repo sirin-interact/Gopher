@@ -204,6 +204,10 @@ func TestNameCache(t *testing.T) {
 	if len(c.All()) != 1 {
 		t.Errorf("names are %v", c.All())
 	}
+	expired, _ := ParseUUID("21111111-2222-4333-8444-555555555555")
+	if _, _, ok := c.Find("Old"); ok || c.Last(expired) != "Old" || c.Last([16]byte{9}) != "" {
+		t.Errorf("found %v, last names are %q and %q", ok, c.Last(expired), c.Last([16]byte{9}))
+	}
 	for i, name := range []string{"A", "B", "C", "a"} {
 		must(t, c.Add([16]byte{byte(i)}, name))
 	}
@@ -224,6 +228,20 @@ func TestNameCache(t *testing.T) {
 	must(t, os.WriteFile(file, []byte("{"), 0o644))
 	if c, err := OpenNames(file, 3); err == nil || c == nil || c.Add([16]byte{1}, "X") != nil {
 		t.Errorf("a damaged cache: %v, %v", c, err)
+	}
+}
+
+func TestNamesThatOthersTook(t *testing.T) {
+	c, err := OpenNames(filepath.Join(t.TempDir(), "usercache.json"), 10)
+	must(t, err)
+	must(t, c.Add([16]byte{1}, "Zed"))
+	must(t, c.Add([16]byte{2}, "zed"))
+	if id, _, _ := c.Find("Zed"); id != [16]byte{2} || c.Last([16]byte{1}) != "Zed" {
+		t.Errorf("Zed is %x now, and the first one was %q", id, c.Last([16]byte{1}))
+	}
+	must(t, c.Add([16]byte{1}, "Yan"))
+	if got := c.Last([16]byte{1}); got != "Yan" || len(c.All()) != 2 {
+		t.Errorf("the last name is %q, all are %v", got, c.All())
 	}
 }
 

@@ -111,7 +111,14 @@ func (x *Villager) cureTakes(o *Villager) {
 
 // deadInfects makes a villager that a zombie has killed one, too. It is a wounded hook.
 func deadInfects(s *Entities, e *entity.Entity, m *Mob, h *Hit) {
-	if !m.Dead() || h.By == nil || !s.Types.Info(h.By.Type).Is("Zombie") || s.rand.Float64() >= deadOdds[min(s.env.Rules.Difficulty(s.Level(e)), hard)] {
+	if !m.Dead() || h.By == nil || !s.Types.Info(h.By.Type).Is("Zombie") {
+		return
+	}
+	odds := s.roomOf(e).set.Infection
+	if odds < 0 {
+		odds = deadOdds[min(s.env.Rules.Difficulty(s.Level(e)), hard)]
+	}
+	if s.rand.Float64() >= odds {
 		return
 	}
 	if hand, _ := s.totemOf(e, &m.Living); hand != NoTotem {

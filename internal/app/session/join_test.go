@@ -74,6 +74,19 @@ func TestJoinOrder(t *testing.T) {
 	}
 }
 
+func TestJoiningUnderANewName(t *testing.T) {
+	r := newRig(t, nil)
+	r.store.last = map[string]string{"Alex": "Sandy", "Steve": "STEVE"}
+	r.join("Steve")
+	r.join("Alex")
+	r.join("Kai")
+	for _, want := range []string{"multiplayer.player.joined Steve", "multiplayer.player.joined.renamed Alex Sandy", "multiplayer.player.joined Kai"} {
+		if !r.log.has(want) {
+			t.Errorf("no %q in the log: %q", want, r.log.lines)
+		}
+	}
+}
+
 func TestModesThatAreForced(t *testing.T) {
 	r := newRig(t, nil)
 	var asked string
@@ -419,6 +432,76 @@ func TestKickedAfterPluginsHear(t *testing.T) {
 				t.Errorf("heard %d times, disconnected with %q, gone %v", heard, why, c.Gone())
 			}
 		})
+	}
+}
+
+// steadyLink leads through handlers of plugins.
+type steadyLink struct {
+	port.Link
+	kept, times int
+	gone        chan struct{} // nil while the client is there
+}
+
+func (l *steadyLink) Keep() (release func(), gone <-chan struct{}) {
+	l.times++
+	if l.gone != nil {
+		return nil, l.gone
+	}
+	l.kept++
+	return func() { l.kept-- }, nil
+}
+
+// TestConnectionsAreSteady: the handlers of plugins neither come nor go during the events of somebody who leaves.
+func TestConnectionsAreSteady(t *testing.T) {
+	for name, end := range map[string]func(*rig, *Player){
+		"kicked":       func(_ *rig, p *Player) { p.Kick(text.Plain("enough")) },
+		"evicted":      func(r *rig, p *Player) { r.evict(p.profile.ID) },
+		"reconfigured": func(_ *rig, p *Player) { p.Reconfigure() },
+	} {
+		for _, going := range []bool{false, true} {
+			t.Run(fmt.Sprint(name, ", going ", going), func(t *testing.T) {
+				r := newRig(t, nil)
+				c := r.ready("A")
+				l := &steadyLink{Link: c.link}
+				c.Player.link = l
+				waited := 0
+				if going {
+					l.gone = make(chan struct{})
+					r.loop.wait = func(done <-chan struct{}) {
+						waited++
+						if done != (<-chan struct{})(l.gone) {
+							t.Error("waits for something else")
+						}
+					}
+				}
+				check := func() {
+					if (l.kept == 1) == going || (waited == 1) != going {
+						t.Errorf("held %d times, waited %d times", l.kept, waited)
+					}
+				}
+				r.plugin.kicking = func(*Player, *text.Text) bool { check(); return true }
+				r.plugin.left = func(*Player, *text.Text) { check() }
+				end(r, c.Player)
+				if l.kept != 0 || l.times != 1 || !c.Gone() {
+					t.Errorf("held %d times, asked %d times, gone %v", l.kept, l.times, c.Gone())
+				}
+			})
+		}
+	}
+
+	r := newRig(t, nil)
+	c := r.ready("A")
+	l := &steadyLink{Link: c.link}
+	c.Player.link = l
+	r.plugin.kicking = func(*Player, *text.Text) bool { return false }
+	c.Kick(text.Plain("enough"))
+	if l.kept != 0 || l.times != 1 || c.Gone() {
+		t.Errorf("after a kick that a plugin has refused: held %d times, asked %d times, gone %v", l.kept, l.times, c.Gone())
+	}
+	c.Closed(errFlood)
+	r.steps(2)
+	if l.times != 1 || !c.Gone() {
+		t.Errorf("after the end of the connection: asked %d times, gone %v", l.times, c.Gone())
 	}
 }
 

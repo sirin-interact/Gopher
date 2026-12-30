@@ -121,6 +121,35 @@ final class EntityChecks {
         same(home, alice.getWorld());
     }
 
+    public static void fillingLocationsKeepsTheCallersObject() {
+        Player alice = player("Alice");
+        Location target = new Location(null, 0, -20, 0, 40, 60);
+        holds(alice.getLocation(target) == target, "same object");
+        same(alice.getLocation(), target);
+        target.setY(-20);
+        same(alice.getLocation(), alice.getLocation(target));
+        target.setWorld(Bukkit.getWorld("world_nether"));
+        same(alice.getLocation(), alice.getLocation(target));
+
+        class Target extends Location {
+            private int assigned;
+
+            Target() {
+                super(alice.getWorld(), 0, 0, 0);
+            }
+
+            @Override
+            public void setWorld(World world) {
+                assigned++;
+                super.setWorld(world);
+            }
+        }
+        Target custom = new Target();
+        int before = custom.assigned;
+        holds(alice.getLocation(custom) == custom, "plugin location");
+        same(before + 1, custom.assigned);
+    }
+
     public static void oneObjectStandsForOneEntity() {
         Cow cow = world().spawn(place(), Cow.class);
         same(true, Bukkit.getEntity(cow.getUniqueId()) == cow);
@@ -187,6 +216,17 @@ final class EntityChecks {
         same(DyeColor.RED, sheep.getColor());
         same("Dolly", sheep.getCustomName());
         holds(sheep.isValid(), "in the world");
+    }
+
+    /** Plugins may have it for long, so it stays the one, although another thread has seen its new number earlier. */
+    public static void anEntityIsOneObjectInEveryWorld() {
+        Cow cow = world().spawn(place(), Cow.class);
+        int old = cow.getEntityId();
+        Runnable note = core.renumberSilently(old);
+        holds(Bukkit.getEntity(cow.getUniqueId()).getEntityId() != old, "a new number");
+        note.run();
+        holds(Bukkit.getEntity(cow.getUniqueId()) == cow && cow.getEntityId() != old && cow.isValid(), "the same one");
+        cow.remove();
     }
 
     public static void entitiesAreChanged() {

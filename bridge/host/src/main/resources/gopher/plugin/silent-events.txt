@@ -1,14 +1,3 @@
-com.destroystokyo.paper.event.entity.EnderDragonFireballHitEvent
-com.destroystokyo.paper.event.entity.EnderDragonFlameEvent
-com.destroystokyo.paper.event.entity.EnderDragonShootFireballEvent
-com.destroystokyo.paper.event.entity.EndermanEscapeEvent
-com.destroystokyo.paper.event.entity.PlayerNaturallySpawnCreaturesEvent
-com.destroystokyo.paper.event.entity.TurtleGoHomeEvent
-com.destroystokyo.paper.event.entity.TurtleLayEggEvent
-com.destroystokyo.paper.event.entity.TurtleStartDiggingEvent
-com.destroystokyo.paper.event.entity.WitchConsumePotionEvent
-com.destroystokyo.paper.event.entity.WitchReadyPotionEvent
-com.destroystokyo.paper.event.entity.WitchThrowPotionEvent
 com.destroystokyo.paper.event.player.IllegalPacketEvent
 io.papermc.paper.event.block.BellRevealRaiderEvent
 io.papermc.paper.event.block.DragonEggFormEvent
@@ -24,7 +13,6 @@ io.papermc.paper.event.entity.EntityPotentSulfurLaunchEvent
 io.papermc.paper.event.entity.EntityToggleSitEvent
 io.papermc.paper.event.entity.FishHookStateChangeEvent
 io.papermc.paper.event.entity.ItemTransportingEntitySortEvent
-io.papermc.paper.event.entity.PufferFishStateChangeEvent
 io.papermc.paper.event.entity.ShulkerDuplicateEvent
 io.papermc.paper.event.entity.SulfurCubeSwallowItemEvent
 io.papermc.paper.event.entity.TameableDeathMessageEvent

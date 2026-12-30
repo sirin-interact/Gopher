@@ -31,7 +31,7 @@ func (e *Engine) idle() {
 	e.free = sleepUntil
 	defer func() { e.free = 0 }()
 	for slept := false; ; {
-		e.Serve()
+		e.serveWhileIdle()
 		if e.detour != nil || e.reason.Load() != nil {
 			return
 		}
@@ -43,11 +43,7 @@ func (e *Engine) idle() {
 			break
 		}
 		if e.runPosted() {
-			took := e.clock.Now() - now
-			e.meter.phase[PhaseIdle] += took
-			if e.survey != nil {
-				e.survey.sum.Between += took
-			}
+			e.between(now)
 			slept = false
 			continue
 		}
@@ -61,6 +57,24 @@ func (e *Engine) idle() {
 	e.free = 0
 	if e.exact {
 		e.spin()
+	}
+}
+
+// Only time calls that are ready. The rest of the wait until the next
+// tick does not count as work.
+func (e *Engine) serveWhileIdle() {
+	if e.Pending() {
+		start := e.clock.Now()
+		e.Serve()
+		e.between(start)
+	}
+}
+
+func (e *Engine) between(start time.Duration) {
+	took := e.clock.Now() - start
+	e.meter.phase[PhaseIdle] += took
+	if e.survey != nil {
+		e.survey.sum.Between += took
 	}
 }
 
@@ -94,7 +108,7 @@ func (e *Engine) spin() {
 		if now >= e.due {
 			return
 		}
-		e.Serve()
+		e.serveWhileIdle()
 		if !e.nap(e.due - work.Rising - now) {
 			e.clock.Pause()
 		}

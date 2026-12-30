@@ -39,6 +39,12 @@ type loop struct {
 	tick.Loop
 	mu    sync.Mutex
 	queue []func()
+	wait  func(done <-chan struct{})
+}
+
+func (l *loop) Wait(_ context.Context, done <-chan struct{}) error {
+	l.wait(done)
+	return nil
 }
 
 func (l *loop) Post(f func()) {
@@ -439,6 +445,16 @@ type players struct {
 	panic func(id [16]byte) bool
 	block chan struct{}
 	saves atomic.Int32
+	last  map[string]string // by the present name
+}
+
+func (p *players) LastName(id [16]byte) string {
+	for now, last := range p.last {
+		if profile(now).ID == id {
+			return last
+		}
+	}
+	return ""
 }
 
 func (p *players) Load(ctx context.Context, id [16]byte) (*nbt.Compound, error) {

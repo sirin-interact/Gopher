@@ -52,6 +52,9 @@ func TestRocketsRise(t *testing.T) {
 	e := b.of("firework_rocket")[0]
 	near(t, "height at the start", e.Body.Pos.Y, 64.15)
 	b.pass(10)
+	if list := b.soundsOf("entity.firework_rocket.launch"); len(list) != 1 || list[0].Source != sourceAmbient {
+		t.Errorf("starts with the sounds %+v", list)
+	}
 	if e.Body.Pos.Y < 66 || math.Hypot(e.Body.Pos.X-4.5, e.Body.Pos.Z-4.5) > 1 {
 		t.Errorf("after ten ticks it is at %v", e.Body.Pos)
 	}

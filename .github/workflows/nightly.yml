@@ -100,7 +100,7 @@ jobs:
         with:
           distribution: temurin
           java-version: 25
-      - run: go test ./...
+      - run: go test -gcflags=all=-d=fmahash=qn ./... # rounds like packaging/build.sh
         env:
           GOPHER_NETWORK: 1
 

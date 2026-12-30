@@ -122,7 +122,7 @@ func mooshroomShears(s *Entities, e *entity.Entity, m *Mob, by *Shears) bool {
 		return false
 	}
 	s.SetHealth(cow, health)
-	s.play(cow, "minecraft:entity.mooshroom.shear", 1, 1, true)
+	s.clipped(cow, by, "minecraft:entity.mooshroom.shear")
 	s.noise(cow, noise.Shear)
 	s.mooshroomPuff(cow, "minecraft:explosion", 1)
 	up := cow.Body.Pos

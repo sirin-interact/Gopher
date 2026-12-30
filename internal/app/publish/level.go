@@ -46,6 +46,7 @@ type level struct {
 	ahead  []nearby // before the blocks that changed, also in sounds
 
 	viewers int
+	limited bool // the height counts for some of the entities that were here
 	beacons []beacon
 }
 
@@ -112,6 +113,7 @@ type tracked struct {
 	last     *cell // where it was before it left the world
 	mark     uint64
 	reach    int32
+	height   float64 // blocks upwards and downwards, 0 for any
 	interval uint64
 	owner    *Viewer // the player whose body it is
 	motion   motion
@@ -158,6 +160,10 @@ func (l *level) track(p *Publisher, e *entity.Entity) *tracked {
 		return nil
 	}
 	t := &tracked{entity: e, id: e.ID, reach: reach, interval: p.interval(e.Type), owner: p.bodies[e.ID]}
+	if p.height != nil {
+		t.height = float64(p.height(l.Level, e.Type))
+		l.limited = l.limited || t.height > 0
+	}
 	if t.owner != nil {
 		t.owner.own = t
 	}

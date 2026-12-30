@@ -3,6 +3,7 @@ package blocks
 import (
 	"time"
 
+	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/block"
@@ -13,6 +14,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/loot"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/text"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
@@ -218,7 +220,7 @@ func storing(class string, b behavior) behavior {
 		b.emptied = spill
 	}
 	if b.use == nil {
-		b.use = openStorage
+		b.use, b.views = openStorage, true
 	}
 	return b
 }
@@ -230,6 +232,12 @@ func (l *level) peek(p pos) *Storage {
 		return d
 	}
 	return nil
+}
+
+// unrolled reports whether the loot of a container still waits for the first look.
+func (l *level) unrolled(p pos) bool {
+	d := l.peek(p)
+	return d != nil && d.table != ""
 }
 
 func (l *level) isVacant(p pos) bool {
@@ -375,7 +383,7 @@ func gauge(l *level, p pos, _ state) int {
 
 // lidBlocked reports whether something above keeps a chest shut.
 func (l *level) lidBlocked(p pos) bool {
-	return l.b.table.Any(l.get(block.Next(p, geom.Up)), registry.Conducts) || l.b.env.Beings.CatOn(l.Level, p)
+	return l.b.table.Any(l.get(block.Next(p, geom.Up)), registry.Conducts) || !l.settings.HeedlessLids && l.b.env.Beings.CatOn(l.Level, p)
 }
 
 func openStorage(l *level, p pos, s state, c *Click) result {
@@ -386,6 +394,10 @@ func openStorage(l *level, p pos, s state, c *Click) result {
 	if l.peek(first) == nil {
 		return passed
 	}
+	if c.By.Spectator() && (l.unrolled(first) || double && l.unrolled(second)) {
+		c.By.Send(&out.SystemChat{Text: text.Text{Value: nbt.NewCompound().Put("translate", "container.spectatorCantOpen").Put("color", "red")}, ActionBar: true})
+		return refused
+	}
 	halves := func(find func(pos) *Storage) (all [2]*world.BlockEntity) {
 		if find(first) != nil {
 			all[0] = l.entity(first)
@@ -395,10 +407,11 @@ func openStorage(l *level, p pos, s state, c *Click) result {
 		}
 		return all
 	}
-	by := c.By.Body()
-	c.By.Open(l.place(p, s), Window{Kind: Container, Entities: halves(l.peek), Fill: func() [2]*world.BlockEntity {
-		return halves(func(p pos) *Storage { return l.storageFor(p, by) })
-	}})
+	find, by := l.peek, c.By.Body()
+	if !c.By.Spectator() {
+		find = func(p pos) *Storage { return l.storageFor(p, by) }
+	}
+	c.By.Open(l.place(p, s), Window{Kind: Container, Entities: halves(l.peek), Fill: func() [2]*world.BlockEntity { return halves(find) }})
 	return done
 }
 

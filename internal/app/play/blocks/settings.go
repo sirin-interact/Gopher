@@ -59,6 +59,8 @@ type Settings struct {
 	PortalReach int32   // blocks from a traveller within which a new portal is made
 
 	TightPortals bool // no zombified piglins come out of them
+	HeedlessLids bool // cats do not keep chests shut
+	PatientBees  bool // those that cannot leave their hive try it again after a while, not in the next tick
 }
 
 // Usual are the settings of the game.

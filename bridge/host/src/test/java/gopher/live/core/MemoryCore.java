@@ -164,6 +164,15 @@ public final class MemoryCore implements Link {
         meanwhile = action;
     }
 
+    /** Data of plugins from an earlier visit. */
+    public void keep(int id, String key, Object value) {
+        entity(id).data = entity(id).data.with(key, value);
+    }
+
+    public Compound kept(int id) {
+        return entity(id).data;
+    }
+
     /** Runs whenever somebody is in the world already, but the plugins have not been told yet. */
     public void beforeArrivals(Runnable action) {
         beforeArrival = action;
@@ -442,6 +451,7 @@ public final class MemoryCore implements Link {
         CoreEntity player = new CoreEntity(++lastEntity, uuid, entityType("player"), worlds.get(0).spawn);
         player.login = name;
         player.carried = CoreEntity.empty(CoreEntity.CARRIED);
+        player.inventoryWrites = new int[CoreEntity.CARRIED];
         player.title = Texts.toBytes(Component.empty());
         player.top = add("CRAFTING", 5, NONE, null, null, player.id).id;
         entities.put(player.id, player);
@@ -498,13 +508,15 @@ public final class MemoryCore implements Link {
         return () -> goodbye(id, Why.KILLED, gone);
     }
 
-    /** Everything but a player gets another number in another world. */
-    private void renumber(CoreEntity entity) {
+    /** Everything but a player gets another number in another world. The plugins hear of it when the returned action runs. */
+    public Runnable renumberSilently(int id) {
+        moment++;
+        CoreEntity entity = entity(id);
         int old = entity.id;
         entities.remove(old);
         entity.id = ++lastEntity;
         entities.put(entity.id, entity);
-        goodbye(old, Why.WORLD, entity);
+        return () -> goodbye(old, Why.WORLD, entity);
     }
 
     /** Every entity of this type leaves with its chunk and comes back as another one with the same UUID. */
@@ -724,6 +736,10 @@ public final class MemoryCore implements Link {
 
     public Loc place(int entity) {
         return entity(entity).at;
+    }
+
+    public int inventoryRevision(int player) {
+        return entity(player).inventoryRevision;
     }
 
     public Item carried(int player, int slot) {
@@ -1338,7 +1354,7 @@ public final class MemoryCore implements Link {
                 out.i32(from);
             });
         } else if (from != entity.at.w()) {
-            renumber(entity);
+            renumberSilently(entity.id).run();
         }
         return true;
     }
@@ -1435,12 +1451,17 @@ public final class MemoryCore implements Link {
             case 251 -> {
                 CoreEntity player = entity(in.i32());
                 int slot = in.i16();
-                player.carried[slot == NONE ? (int) player.get(Num.HELDSLOT) : slot] = in.item();
+                int at = slot == NONE ? (int) player.get(Num.HELDSLOT) : slot;
+                player.carried[at] = in.item();
+                player.inventoryWrites[at] = ++player.inventoryRevision;
             }
             case 252 -> {
                 CoreEntity player = entity(in.i32());
                 Item[] items = readItems(in);
                 System.arraycopy(items, 0, player.carried, 0, items.length);
+                for (int i = 0; i < items.length; i++) {
+                    player.inventoryWrites[i] = ++player.inventoryRevision;
+                }
             }
             case 253, 262 -> entity(in.i32());
             case 254 -> mode(entity(in.i32()), in.u8());
@@ -1783,6 +1804,18 @@ public final class MemoryCore implements Link {
                 o.i64(entry.until());
                 o.str(entry.source());
             });
+            case 349 -> {
+                CoreEntity player = entity(in.i32());
+                long since = in.i64();
+                long slots = 0;
+                for (int i = 0; i < player.inventoryWrites.length; i++) {
+                    if (since > player.inventoryRevision || player.inventoryWrites[i] > since) {
+                        slots |= 1L << i;
+                    }
+                }
+                out.i64(player.inventoryRevision);
+                out.i64(slots);
+            }
             case 348 -> {
                 in.i32();
                 statistics.put(in.str() + ' ' + in.str(), in.i32());

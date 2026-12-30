@@ -151,7 +151,7 @@ func plus(a, b geom.Vec3) geom.Vec3 { return geom.Vec3{X: a.X + b.X, Y: a.Y + b.
 
 func between(a, b geom.Vec3) float64 {
 	x, y, z := a.X-b.X, a.Y-b.Y, a.Z-b.Z
-	return x*x + y*y + z*z
+	return float64(x*x) + float64(y*y) + float64(z*z) // the conversions keep ARM from rounding differently in every caller
 }
 
 func (w *worker) inLava(p geom.Vec3) bool {

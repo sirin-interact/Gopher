@@ -227,6 +227,12 @@ func TestMobsMakeNoise(t *testing.T) {
 			{"is shorn", "sheep", cuts, shear},
 			{"is shorn", "mooshroom", cuts, shear},
 			{"is shorn", "bogged", cuts, shear},
+			{"is cut loose", "cow", func(e *entity.Entity, _ *Mob) {
+				if b.Lead(e, p.Entity) {
+					ground.heard = nil
+					b.snip(b.rooms[0], e, nil, false)
+				}
+			}, shear},
 			{"rolls up", "armadillo", func(e *entity.Entity, m *Mob) { armadilloTurns(b.Entities, e, m, &deed{n: float32(armadilloRolling)}) }, act},
 			{"is rolled up", "armadillo", func(e *entity.Entity, m *Mob) { armadilloTurns(b.Entities, e, m, &deed{n: float32(armadilloScared)}) }, nil},
 			{"unrolls", "armadillo", func(e *entity.Entity, m *Mob) {

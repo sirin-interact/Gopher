@@ -70,11 +70,12 @@ type player struct {
 	bag    *inventory.Inventory
 	held   int // the slot in the main hand
 	heard  []string
+	last   text.Text
 }
 
 func (p *player) May(level int, name string) bool { return p.perms.May(p.level, level, name) }
 func (p *player) Name() text.Text                 { return text.Plain(p.login) }
-func (p *player) Send(t text.Text)                { p.heard = append(p.heard, lang.Plain(t)) }
+func (p *player) Send(t text.Text)                { p.heard, p.last = append(p.heard, lang.Plain(t)), t }
 func (p *player) Login() string                   { return p.login }
 func (p *player) Body() *entity.Entity            { return p.body }
 func (p *player) Mode() uint8                     { return p.mode }

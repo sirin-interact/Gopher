@@ -16,12 +16,17 @@ type Minor interface {
 	Wants() Frequent
 	// Entered tells that an entity is in a level now, and Going that it is about to leave it.
 	Entered(e *entity.Entity, l *tick.Level)
+	// Crossed comes before Entered when an entity goes on as another one in the level that it has come to.
+	Crossed(from, to *entity.Entity)
 	Going(e *entity.Entity, l *tick.Level, why Exit)
 	// Shedding is asked before an entity leaves an item that is no part of its death.
 	Shedding(e, dropped *entity.Entity) bool
 	// Planning is asked before a being is made that would appear by itself. cage is the spawner it comes from, or nil. stop keeps
 	// others of its group from appearing, too.
 	Planning(l *tick.Level, at geom.Vec3, kind registry.ID, why Reason, cage *geom.BlockPos) (ok, stop bool)
+	// Luring is asked in every tick in which beings may appear by themselves around a player. It may change how many chunks
+	// around the player count. False lets nothing appear because of this player, who still keeps beings away from close by.
+	Luring(p *Player, reach *int32) bool
 	// Fusing is asked before an orb becomes a part of another one.
 	Fusing(orb, into *entity.Entity) bool
 	Posed(e *entity.Entity, pose uint8)
@@ -242,8 +247,10 @@ func (s *Entities) tellBumps(l *tick.Level, e *entity.Entity, h *Hull) {
 
 func (Quiet) Wants() Frequent                                  { return 0 }
 func (Quiet) Entered(*entity.Entity, *tick.Level)              {}
+func (Quiet) Crossed(_, _ *entity.Entity)                      {}
 func (Quiet) Going(*entity.Entity, *tick.Level, Exit)          {}
 func (Quiet) Shedding(_, _ *entity.Entity) bool                { return true }
+func (Quiet) Luring(*Player, *int32) bool                      { return true }
 func (Quiet) Fusing(_, _ *entity.Entity) bool                  { return true }
 func (Quiet) Posed(*entity.Entity, uint8)                      {}
 func (Quiet) Moving(_ *entity.Entity, _, _ *Place) bool        { return true }

@@ -88,6 +88,7 @@ func (b *lab) appearFor(ticks int) {
 	x := spawning{b.Entities}
 	for n := range ticks {
 		tk := &tick.Tick{Number: uint64(n)}
+		b.askLures(tk)
 		var intents []tick.Intent
 		for _, k := range x.Regions(tk, nil) {
 			var chunks [16]geom.ChunkPos

@@ -12,7 +12,7 @@ class TickHistoryTest {
 
     /** Every tick takes as long as its number. */
     private long[] last(int ticks) {
-        return LongStream.range(0, Math.min(ticks, tick)).map(i -> tick - i).toArray();
+        return LongStream.rangeClosed(Math.max(1, tick - ticks + 1), tick).toArray();
     }
 
     @Test
@@ -25,6 +25,10 @@ class TickHistoryTest {
                 assertArrayEquals(last(wanted), history.last(wanted), "after " + tick);
             }
             tick++; // the server tells first
+            assertEquals(tick, history.last(1)[0]);
+            long[] sample = history.last(STEP);
+            assertArrayEquals(last(STEP), sample);
+            sample[sample.length - 1] = -1;
             assertEquals(tick, history.last(1)[0]);
             tick--;
         }

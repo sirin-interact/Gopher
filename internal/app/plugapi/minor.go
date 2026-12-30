@@ -57,6 +57,9 @@ func (b beings) Entered(e *entity.Entity, l *tick.Level) {
 	b.entering(e, l)
 }
 
+// Crossed tells the plugins that it is the same entity before they can meet it under its new number.
+func (b beings) Crossed(from, _ *entity.Entity) { b.goodbye(from) }
+
 func (a *API) entering(e *entity.Entity, l *tick.Level) {
 	a.bus.Fire(&event.EntityEnters{Info: a.infoOf(e), W: int32(l.Index)})
 }
@@ -92,6 +95,16 @@ func (b beings) Planning(l *tick.Level, where geom.Vec3, kind registry.ID, why e
 	}
 	b.bus.Fire(&x)
 	return !x.Cancelled, x.Cancelled && x.Stop
+}
+
+func (b beings) Luring(p *entities.Player, reach *int32) bool {
+	if !b.bus.Wants(event.KindPlayerLures) || b.peers.find(int32(p.ID)) == nil {
+		return true
+	}
+	x := event.PlayerLures{P: int32(p.ID), Reach: *reach}
+	b.bus.Fire(&x)
+	*reach = x.Reach
+	return !x.Cancelled
 }
 
 func (b beings) Fusing(orb, into *entity.Entity) bool {

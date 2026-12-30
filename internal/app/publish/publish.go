@@ -44,12 +44,16 @@ type Options struct {
 	Workers int // of the pool that runs the publish phase
 	// Reach overrides how many chunks away an entity type is visible in a level.
 	Reach func(*tick.Level, registry.ID) int32
+	// Height is how many blocks above or below its viewers an entity type is visible in a level, 0 for any. Nil stands for any everywhere.
+	Height func(*tick.Level, registry.ID) int32
 	// SendRate is the most chunks per second for one player, 0 for no limit.
 	SendRate float32
 	// AntiXray returns which blocks of a level clients do not learn about, nil for none anywhere. It is asked once per level.
 	AntiXray func(*tick.Level) AntiXray
-	// Signal tells what locator bars show of a player, nil for no locator bars. It is asked every few ticks.
+	// Signal tells what locator bars show of a player or one of the Beacons, nil for no locator bars. It is asked every few ticks.
 	Signal func(*entity.Entity) Signal
+	// Beacons returns what else than players can be on the locator bars of a level, nil for nothing.
+	Beacons func(*tick.Level) []*entity.Entity
 	// Trusted reports whether a player sees hidden blocks in levels with AntiXray.Permission.
 	Trusted func(*entity.Entity) bool
 	// Explores reports whether spectators make new land in a level. Nil stands for yes.
@@ -69,6 +73,7 @@ type Publisher struct {
 	looks   Looks
 	chunks  Chunks
 	reachOf func(*tick.Level, registry.ID) int32
+	height  func(*tick.Level, registry.ID) int32
 	log     tick.Logger
 
 	antiXray func(*tick.Level) AntiXray
@@ -76,6 +81,7 @@ type Publisher struct {
 	explores func(*tick.Level) bool
 
 	signalOf     func(*entity.Entity) Signal
+	beaconsOf    func(*tick.Level) []*entity.Entity
 	locatorPause uint64 // ticks after which a client is next
 
 	sendRate float32 // chunks per tick
@@ -116,8 +122,8 @@ const ticksPerSecond = 20
 
 func New(o Options) *Publisher {
 	p := &Publisher{
-		data: o.Data, codec: o.Codec, framer: o.Framer, network: o.Network, looks: o.Looks, chunks: o.Chunks, reachOf: o.Reach, log: o.Log,
-		antiXray: o.AntiXray, trusted: o.Trusted, explores: o.Explores, signalOf: o.Signal,
+		data: o.Data, codec: o.Codec, framer: o.Framer, network: o.Network, looks: o.Looks, chunks: o.Chunks, reachOf: o.Reach, height: o.Height, log: o.Log,
+		antiXray: o.AntiXray, trusted: o.Trusted, explores: o.Explores, signalOf: o.Signal, beaconsOf: o.Beacons,
 		sendRate: math.MaxFloat32, workers: make([]worker, max(1, o.Workers)), bodies: map[entity.ID]*Viewer{}, byDim: map[key.Key]*level{},
 	}
 	p.SetSendRate(o.SendRate)
