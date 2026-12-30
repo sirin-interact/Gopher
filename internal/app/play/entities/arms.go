@@ -91,6 +91,7 @@ const (
 	damagePart
 	effectsPart
 	hidingPart
+	rarityPart
 	itemParts
 )
 
@@ -102,6 +103,7 @@ var partNames = [itemParts]key.Key{
 	"minecraft:instrument", "minecraft:ominous_bottle_amplifier", "minecraft:bundle_contents", "minecraft:cushion/color",
 	"minecraft:lodestone_tracker", "minecraft:container", "minecraft:recipes", "minecraft:debug_stick_state",
 	"minecraft:damage_type", "minecraft:use_effects", "minecraft:mob_visibility",
+	"minecraft:rarity",
 }
 
 // readParts finds the components of the plain items.

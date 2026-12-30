@@ -19,6 +19,7 @@ public final class Task implements ScheduledTask, Comparable<Task> {
     private final BukkitTask view = new View();
     private long due;
     private ExecutionState state = ExecutionState.IDLE;
+    private int running;
     private volatile Runnable onEnd = () -> { };
     private volatile Runnable afterRun = () -> { };
 
@@ -128,7 +129,8 @@ public final class Task implements ScheduledTask, Comparable<Task> {
     }
 
     private synchronized boolean begin() {
-        if (state == ExecutionState.IDLE || state == ExecutionState.RUNNING && !sync) {
+        if (state == ExecutionState.IDLE || state == ExecutionState.RUNNING && !sync && period > 0) {
+            running++;
             state = ExecutionState.RUNNING;
             return true;
         }
@@ -138,6 +140,9 @@ public final class Task implements ScheduledTask, Comparable<Task> {
     private void end() {
         boolean over;
         synchronized (this) {
+            if (--running != 0) {
+                return;
+            }
             if (state == ExecutionState.RUNNING) {
                 state = period > 0 ? ExecutionState.IDLE : ExecutionState.FINISHED;
             } else if (state == ExecutionState.CANCELLED_RUNNING) {

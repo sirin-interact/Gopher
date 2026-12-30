@@ -33,7 +33,7 @@ func (x *Pig) show(_ *Entities, e *entity.Entity) {
 func pigAlters(s *Entities, k *species) {
 	mountable(k, nil)
 	k.goals = slices.Insert(slices.Clone(k.goals), 4, pigLured(3, 1.2))
-	k.nature, k.sound = func() nature { return &Pig{} }, s.pigSound
+	k.nature, k.sound, k.shrill = func() nature { return &Pig{} }, s.pigSound, true
 	k.born = func(s *Entities, e *entity.Entity, _ *Mob, b *birth) { s.mountLitter(e, b, pigBabies) }
 }
 
@@ -45,6 +45,9 @@ func (s *Entities) pigSound(m *Mob, sound string) (name key.Key, volume, pitch f
 		if own := key.Key("minecraft:entity." + who + "." + sound); s.data.ID(sounds, own) != registry.None {
 			return own, 1, 1
 		}
+	}
+	if sound == "eat" {
+		return "", 0, 0
 	}
 	return key.Key("minecraft:entity.generic." + sound), 1, 1
 }

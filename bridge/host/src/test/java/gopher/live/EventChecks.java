@@ -47,6 +47,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashSet;
 import gopher.testing.PackWriter;
 import org.bukkit.NamespacedKey;
@@ -69,6 +70,7 @@ import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.block.Block;
+import org.bukkit.entity.Cow;
 import org.bukkit.entity.Player;
 import org.bukkit.event.Cancellable;
 import org.bukkit.event.Event;
@@ -79,6 +81,8 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.entity.EntityBreakDoorEvent;
 import org.bukkit.event.entity.EntityChangeBlockEvent;
+import org.bukkit.event.entity.EntityDamageEvent;
+import org.bukkit.event.entity.EntityDamageEvent.DamageModifier;
 import org.bukkit.event.entity.EntityDeathEvent;
 import org.bukkit.event.inventory.InventoryOpenEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
@@ -582,5 +586,52 @@ final class EventChecks {
         listening(look, () -> holds(!core.place(alice, 30, 64, 30, Material.STONE), "refused"));
         same(List.of(Material.STONE, Material.STONE, Material.AIR), seen);
         same(Material.AIR, block.getType());
+    }
+
+    /** Handlers decide over every part of a hit. When they only make it harder the core counts the rest again. */
+    public static void aHitHasParts() {
+        Player alice = LiveChecks.player("Alice");
+        int cow = world().spawn(new Location(world(), 40, 64, 40), Cow.class).getEntityId();
+        double absorption = alice.getAbsorptionAmount();
+        alice.setAbsorptionAmount(1);
+        double[] parts = {10, 0, 0, 0, 0, -5, -1, 0, -1};
+        same("3.0 of 10.0, blocks true, kept", struck(alice.getEntityId(), parts, event -> { }));
+        same("7.0 of 20.0, blocks true, 20.0", struck(alice.getEntityId(), parts, event -> event.setDamage(20)));
+        same("8.0 of 10.0, blocks true, 10.0 [10.0, 0.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.0, -1.0]",
+                struck(alice.getEntityId(), parts, event -> event.setDamage(DamageModifier.ARMOR, 0)));
+        same("3.0 of 10.0, blocks false, kept", struck(cow, parts, event -> { }));
+        same("4.0 of 4.0, blocks false, kept", struck(cow, new double[0], event -> { }));
+        alice.setAbsorptionAmount(absorption);
+    }
+
+    private static String struck(int victim, double[] parts, Consumer<EntityDamageEvent> change) {
+        StringBuilder seen = new StringBuilder();
+        MemoryCore.Answer[] answer = new MemoryCore.Answer[1];
+        Consumer<Event> look = event -> {
+            if (event instanceof EntityDamageEvent hit) {
+                change.accept(hit);
+                seen.append(hit.getFinalDamage()).append(" of ").append(hit.getDamage()).append(", blocks ")
+                        .append(hit.isApplicable(DamageModifier.BLOCKING)).append(", ");
+            }
+        };
+        listening(look, () -> answer[0] = core.fire(Events.EntityDamage.NUMBER, out -> {
+            out.i32(victim);
+            out.str("CONTACT");
+            out.i32(0);
+            out.i32(-1);
+            out.i32(-1);
+            out.pos(new Pos(0, Integer.MIN_VALUE, 0));
+            out.bool(false);
+            out.bool(false);
+            out.f64(parts.length == 0 ? 4 : parts[0]);
+            out.doubles(parts);
+        }));
+        if (answer[0].has(0)) {
+            seen.append(answer[0].changed().f64());
+        }
+        if (answer[0].has(1)) {
+            seen.append(' ').append(Arrays.toString(answer[0].changed().doubles()));
+        }
+        return seen + (answer[0].has(0) || answer[0].has(1) ? "" : "kept");
     }
 }

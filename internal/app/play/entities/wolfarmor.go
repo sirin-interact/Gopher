@@ -2,6 +2,7 @@ package entities
 
 import (
 	"math"
+	"slices"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
@@ -48,20 +49,18 @@ func (s *Entities) wolfArmorTakes(e *entity.Entity, m *Mob, x *Wolf) {
 	was := s.env.Items.MaxDamage(armor) - s.env.Items.Damage(armor)
 	left, broke := s.wornDown(armor, points)
 	s.rearm(e, m, BodyArmor, left)
+	now := int32(0)
 	if broke {
-		s.play(e, "minecraft:item.wolf_armor.break", 1, 1, true)
-		s.shatter(e, BodyArmor)
-		s.wolfScatters(e)
-		return
+		s.shatter(e, BodyArmor) // players hear it break
+	} else {
+		now = s.env.Items.MaxDamage(left) - s.env.Items.Damage(left)
 	}
-	s.play(e, "minecraft:item.wolf_armor.damage", 1, 1, true)
-	now := s.env.Items.MaxDamage(left) - s.env.Items.Damage(left)
-	for _, at := range wolfCracks {
-		if was > at && now <= at {
-			s.play(e, "minecraft:item.wolf_armor.crack", 1, 1, true)
-			s.wolfScatters(e)
-			return
-		}
+	cracks := slices.ContainsFunc(wolfCracks[:], func(at int32) bool { return was > at && now <= at })
+	if cracks {
+		s.play(e, "minecraft:item.wolf_armor.crack", 1, 1, true)
+	}
+	if cracks || broke {
+		s.wolfScatters(e)
 	}
 }
 

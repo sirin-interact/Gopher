@@ -88,14 +88,19 @@ func (s *Entities) endermanLikes(r *room, size entity.Size, at geom.Vec3) bool {
 	if s.has("minecraft:cushion") && !r.border.holds(at) { // up to 26.2 they pass the border
 		return false
 	}
+	return !s.shunned(r, size, at, endermanShuns)
+}
+
+// shunned reports whether something at a place or right below it has a tag. No block has one that the version does not know.
+func (s *Entities) shunned(r *room, size entity.Size, at geom.Vec3, tag key.Key) bool {
 	box := size.At(at)
 	box.Min.Y--
 	for p := range cellsIn(box).all() {
-		if state, _ := r.Blocks.Get(p); s.data.Tagged(blocks, endermanShuns, s.data.States[state].Block) {
-			return false
+		if state, _ := r.Blocks.Get(p); s.data.Tagged(blocks, tag, s.data.States[state].Block) {
+			return true
 		}
 	}
-	return true
+	return false
 }
 
 // endermanEscapes lets it try to jump away from what is no being, once the hit is over, because a listener of the jump may kill it.

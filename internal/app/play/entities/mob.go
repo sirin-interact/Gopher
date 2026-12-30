@@ -258,6 +258,9 @@ func (t *thought) live() {
 		return
 	}
 	if g := &t.gait; rests && g.ahead == 0 && g.side == 0 && !g.jump && b.Vel == m.rest.speed {
+		if !b.OnGround {
+			w.s.clutches(w.room.Blocks, &m.Living, b.Pos, m.fluids.Water > 0)
+		}
 		t.crowd()
 		return
 	}
@@ -311,6 +314,7 @@ func (t *thought) land(f *felt) {
 	} else if m.fluids.Lava > 0 {
 		m.Fallen *= lavaCushion
 	}
+	t.w.s.clutches(t.w.room.Blocks, &m.Living, b.Pos, f.wet || m.fluids.Water > 0)
 	if !b.OnGround {
 		return
 	}
@@ -330,10 +334,11 @@ func (t *thought) land(f *felt) {
 			m.kind.falls(t)
 		}
 		if damage, points := t.w.s.impact(t.w.space, t.e, b, &m.Living, d); points > 0 {
+			m.dropped = drop{m.Fallen, m.clung}
 			t.hurt(damage, points)
 		}
 	}
-	m.Fallen = 0
+	m.Fallen, m.clung = 0, cling{}
 }
 
 // suffer is what the place of a being does to it before it moves.

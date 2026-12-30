@@ -148,7 +148,7 @@ func parrotSits(rank int8) goal {
 	g := sits(rank)
 	g.stay = func(t *thought) bool {
 		x := t.m.Nature.(*Parrot)
-		return x.owned() && x.Sits && t.m.fluids.Water <= 0
+		return x.owned() && (x.Sits || x.alone) && t.m.fluids.Water <= 0
 	}
 	told := g.stay
 	g.begin = func(t *thought) bool {
@@ -276,6 +276,7 @@ func (x *mimicry) around(s *Entities, r *room, box geom.AABB, below func(int32) 
 func parrotActs(t *thought) {
 	x, d, mimics := t.m.Nature.(*Parrot), &t.m.mind.dice, &t.w.s.mimics
 	x.adopts(t)
+	x.minds(t)
 	if t.e.Age%parrotFlaps == 0 && !t.b.OnGround && t.e.Vehicle == 0 && t.m.fluids.Water <= 0 {
 		if _, far := t.nearest(); far < soundReach*soundReach {
 			t.plan(deed{do: parrotBeats})
