@@ -35,7 +35,7 @@ func TestPockets(t *testing.T) {
 		slots map[int]bool
 	}{
 		{"chest", chest, map[int]bool{-1: false, 0: true, 26: true, 27: false, command.SlotMainHand: false}},
-		{"player", c.entityPocket(alice.body), map[int]bool{-1: false, 0: true, 35: true, 36: false, command.SlotOffHand: true, command.SlotHead: true, command.SlotBody: false, command.SlotEnder + 26: true, command.SlotHorse + 3: true, command.SlotHorse + 4: false}},
+		{"player", c.entityPocket(alice.body), map[int]bool{-1: false, 0: true, 35: true, 36: false, command.SlotOffHand: true, command.SlotHead: true, 41: false, 42: false, command.SlotEnder + 26: true, command.SlotHorse + 3: true, command.SlotHorse + 4: false}},
 		{"cow", c.entityPocket(g.spawn(0, 0, 0, 0, 0)), map[int]bool{0: false, command.SlotMainHand: true, command.SlotFeet: true, command.SlotEnder: false}},
 		{"lightning", c.entityPocket(g.spawn(5, 0, 0, 0, 0)), map[int]bool{0: false, command.SlotMainHand: false}},
 	} {
@@ -45,6 +45,13 @@ func TestPockets(t *testing.T) {
 			equal(t, x.name+" has the slot", ok, want)
 			equal(t, x.name+" has it", s == stone, want)
 		}
+	}
+	for _, n := range []int{command.SlotBody, command.SlotSaddle} {
+		p := c.entityPocket(alice.body)
+		_, ok := p.Get(n)
+		equal(t, "player equipment slot", ok, true)
+		equal(t, "refuses stone", p.Set(n, stone), false)
+		equal(t, "accepts an empty stack", p.Set(n, item.Stack{}), true)
 	}
 	equal(t, "in the hand", alice.bag.Get(0), stone)
 	g.refuse = true

@@ -332,10 +332,11 @@ func TestLootSlots(t *testing.T) {
 	g.says(t, c, "loot replace entity Alice armor.feet loot test:pair", "commands.drop.success.multiple(2)")
 	same(t, "armour", g.content(alice.bag)[inventory.Feet:inventory.Feet+2], "36: 5 stone", "37: 3 dirt")
 	g.says(t, c, "loot replace entity Alice horse.14 2147483647 loot test:pair", "commands.drop.success.multiple(0)")
-	// The bag, the hands, the armour, the ender chest, the cursor and where she crafts.
-	g.says(t, c, "loot replace entity Alice contents 2147483647 loot {}", "commands.drop.success.multiple(74)")
+	// The bag, the hands, the armour, the saddle, the ender chest, the cursor and where she crafts.
+	g.says(t, c, "loot replace entity Alice contents 2147483647 loot {}", "commands.drop.success.multiple(76)")
 	same(t, "an empty bag", g.content(alice.bag))
 
+	// Neither body armour nor saddle accepts stone.
 	many := lootTable(lootPool("stone", 64*600))
 	g.says(t, c, "loot replace entity Alice container.0 loot "+many, "commands.drop.success.multiple(74)")
 	equal(t, "her helmet", alice.bag.Get(inventory.Head).Count, 64)

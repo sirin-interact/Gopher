@@ -20,6 +20,8 @@ const (
 	Chest      = 38
 	Head       = 39
 	Offhand    = 40
+	BodyArmor  = 41
+	Saddle     = 42
 	PlayerSize = 43
 )
 
