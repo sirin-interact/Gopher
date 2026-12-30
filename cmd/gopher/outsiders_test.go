@@ -333,9 +333,7 @@ func tryAccounts(e *outsider) {
 	short, cancel := context.WithTimeout(e.Context(), 3*time.Second) // whoever does not log in has to leave after a while
 	_ = e.bob.WalkTo(short, at.X+2, at.Z)
 	cancel()
-	if d := distance(e.bob.Position(), at); d > 1 {
-		e.Errorf("Bob walks %.2f blocks before he has logged in", d)
-	}
+	e.bob.until("himself put back, because he has not logged in", func() bool { return distance(e.bob.Position(), at) <= 1 })
 	e.bob.must("chat", e.bob.Chat("let me in"))
 	e.bob.runs("minecraft:me waves")
 	e.bob.runs("register banana42 banana42")
