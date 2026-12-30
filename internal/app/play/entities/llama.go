@@ -272,7 +272,7 @@ func llamaStays(s *Entities, e *entity.Entity, m *Mob, _ *Player) bool {
 func traderLlamaLives(t *thought) {
 	llamaLives(t)
 	x := t.m.Nature.(*TraderLlama)
-	if x.tame() || len(t.e.Riders) == 1 && t.player(t.e.Riders[0]) != nil || t.w.s.modernMounts(t.e) && t.m.Stays {
+	if x.tame() || len(t.e.Riders) == 1 && t.player(t.e.Riders[0]) != nil || t.w.s.modernMounts(t.e) && (t.m.Stays || x.Bred) {
 		return
 	}
 	trader := t.w.s.llamaTrader(t.w.room, t.e, t.m)

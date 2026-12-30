@@ -1723,6 +1723,16 @@ func TestBredTraderLlamasStay(t *testing.T) {
 	})
 }
 
+// TestBredTraderLlamasOfOldFilesStay is about those that 0.1.0-alpha.2 has saved. They say that they were bred, but not that they stay.
+func TestBredTraderLlamasOfOldFilesStay(t *testing.T) {
+	everyVersion(t, func(t *testing.T, b *lab) {
+		b.join("Anna", 0.5, 64, 0.5)
+		e, _ := b.loadIllager("trader_llama", geom.Vec3{X: 3.5, Y: 64, Z: 0.5}, "Bred", int8(1), "DespawnDelay", int32(20))
+		b.pass(40)
+		equal(t, "it is still there", alive(e), b.modernMounts(e))
+	})
+}
+
 // spits counts how often llamas spit in some ticks.
 func (b *lab) spits(ticks int) int {
 	seen := map[entity.ID]bool{}
