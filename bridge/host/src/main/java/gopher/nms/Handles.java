@@ -20,6 +20,7 @@ import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.World;
+import org.bukkit.attribute.Attribute;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockState;
 import org.bukkit.command.CommandSender;
@@ -288,6 +289,11 @@ public final class Handles {
 
     public static Object profile(Object player) {
         return Official.get(player(player), "gameProfile");
+    }
+
+    /** Whether the official entity has an attribute. Plugins add some there that the kind of entity does not have. */
+    public static boolean knows(Object official, Attribute attribute) {
+        return (boolean) Official.call(Official.call(official, "getAttributes"), "hasAttribute", Constants.holderOf(attribute));
     }
 
     public static Object entityOf(Object official) {

@@ -310,6 +310,7 @@ func TestEntityState(t *testing.T) {
 	r := newRig(t)
 	c := r.join("Steve")
 	speed := r.data.ID("minecraft:attribute", "minecraft:movement_speed")
+	bonus := r.data.ID("minecraft:attribute", "minecraft:oxygen_bonus")
 	r.do(func() {
 		core := r.api.Core()
 		cow := r.spawnCow(r.here(3, 1, 3))
@@ -367,8 +368,14 @@ func TestEntityState(t *testing.T) {
 		if s, _ := core.EntityAttribute(c.id, int32(speed)); s.Value != 1.5 {
 			t.Errorf("attribute with one modifier: %+v", s)
 		}
-		if s, err := core.EntityAttribute(c.id, int32(r.data.ID("minecraft:attribute", "minecraft:oxygen_bonus"))); s != nil || err != nil {
+		if s, err := core.EntityAttribute(c.id, int32(bonus)); s != nil || err != nil {
 			t.Errorf("an attribute that players do not have: %+v, %v", s, err)
+		}
+		if err := core.EntitySetAttribute(c.id, int32(bonus), math.NaN()); err != nil {
+			t.Error(err)
+		}
+		if s, err := core.EntityAttribute(c.id, int32(bonus)); err != nil || s == nil || s.Base != r.data.Attributes[bonus].Default {
+			t.Errorf("an attribute that only Steve has: %+v, %v", s, err)
 		}
 		_, err := core.EntityAttribute(c.id, 99)
 		r.wantErr("an unknown attribute", err, ErrArgument)
