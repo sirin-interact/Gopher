@@ -1,5 +1,7 @@
 package gopher.live.entity;
 
+import gopher.gen.Err;
+import gopher.gen.OpException;
 import gopher.live.Live;
 import gopher.live.Registries;
 import gopher.live.world.Places;
@@ -82,10 +84,17 @@ public final class Spawner {
         return type == EntityType.ITEM && data.get("Item") == null ? NAMELESS_ITEM : data;
     }
 
-    /** Whether nobody has forbidden it. */
+    /** Whether nobody has forbidden it. Some plugins remove an entity before it is there, because they only want to measure it. */
     public static boolean add(Entity entity, SpawnReason reason) {
         ((HostEntity) entity).outside(false);
-        return Live.core().worldAdd(entity.getEntityId(), reason.name());
+        try {
+            return Live.core().worldAdd(entity.getEntityId(), reason.name());
+        } catch (OpException e) {
+            if (e.code == Err.GONE) {
+                return false;
+            }
+            throw e;
+        }
     }
 
     /** The API promises an entity even when somebody has forbidden it. That one is in no world and never will be. */

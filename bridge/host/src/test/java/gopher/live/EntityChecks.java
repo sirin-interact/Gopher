@@ -289,6 +289,7 @@ final class EntityChecks {
         same("Berta", cow.getCustomName());
         same(10.0, cow.getLocation().getX());
         same(null, Bukkit.getEntity(uuid));
+        same(1.5, cow.getBoundingBox().getHeight());
         cow.remove();
         cow.customName(Component.text("Resi"));
         cow.setVelocity(new Vector(1, 1, 1));
