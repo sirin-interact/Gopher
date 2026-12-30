@@ -184,6 +184,7 @@ func (g bodies) Join(e *entity.Entity, at session.Place) {
 	inv := p.screen.Inv
 	inv.Watch(func(slot int) { p.session.ReportSlot(slot, inv.Rev()) })
 	p.session.ReportInventory(inv.Rev())
+	p.body.WatchSelection(p.session.ReportHeld)
 	g.entities.Join(p.body, entities.Place{Level: at.Level, Pos: at.Pos, Rot: at.Rot})
 	g.entities.Refresh(p.body)
 	g.people = append(g.people, p)
@@ -212,6 +213,7 @@ func (g bodies) Leave(e *entity.Entity) {
 		x.letGo()
 	}
 	p.screen.Inv.Watch(nil)
+	p.body.WatchSelection(nil)
 	g.entities.Leave(p.body)
 	g.progress.Leave(p.body)
 	p.here = false

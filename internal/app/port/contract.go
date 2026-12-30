@@ -271,13 +271,14 @@ type Plugins interface {
 }
 
 // PlayerReports sends session changes to the current plugin host. Each optional
-// receiver takes the entity id and a nonnegative value, or -1 on withdrawal.
+// receiver takes the entity id and its current values. Withdrawal sets all
+// values to -1. The held slot alone is -1 until the inventory arrives.
 // Receivers must not call back into the service.
 type PlayerReports struct {
 	Latency   func(id, millis int32)
 	World     func(id, level int32)
 	Inventory func(id, revision int32)
-	Input     func(id, keys int32)
+	Input     func(id, keys, held int32)
 }
 
 type Boot struct {
