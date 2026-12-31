@@ -72,7 +72,7 @@ func (s *Entities) smashes(p *Player, e *entity.Entity) {
 		if deep {
 			force *= 2
 		}
-		if force <= 0 {
+		if force <= 0 || s.Rooted(o) {
 			continue
 		}
 		push := geom.Vec3{X: way.X / max(far, tiny) * force, Y: waveUp, Z: way.Z / max(far, tiny) * force}

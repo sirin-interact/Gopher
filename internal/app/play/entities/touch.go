@@ -44,6 +44,7 @@ const (
 
 // How much of its way a thing gets on inside of a block. It stops afterwards.
 var (
+	bushGrip = geom.Vec3{X: float64(float32(0.8)), Y: 0.75, Z: float64(float32(0.8))}
 	webGrip  = geom.Vec3{X: 0.25, Y: float64(float32(0.05)), Z: 0.25}
 	snowGrip = geom.Vec3{X: float64(float32(0.9)), Y: 1.5, Z: float64(float32(0.9))}
 )
@@ -103,9 +104,18 @@ type felt struct {
 	snow                          geom.BlockPos
 	caught                        bool // does not fall any longer
 	held                          bool // the same for vessels, which fall through bushes
+	bushed                        bool // is in a bush, which holds only the living
 	slides                        bool // along the side of a honey block
 	up, down                      lift
 	foam                          geom.BlockPos // the upper end of the column that it is in
+}
+
+// clutch is the grip of the blocks on somebody who lives. Bushes let some through.
+func (f *felt) clutch(slips bool) geom.Vec3 {
+	if f.bushed && !slips && f.grip == (geom.Vec3{}) {
+		return bushGrip
+	}
+	return f.grip
 }
 
 // lift counts the blocks of a bubble column that a thing is in.
@@ -255,7 +265,7 @@ func (s *Entities) meet(sp *entity.Space, w *way, l *leg, p geom.BlockPos, falle
 	case web:
 		f.grip, f.caught, f.held = webGrip, true, true
 	case bush:
-		f.caught = true
+		f.caught, f.bushed = true, true
 		if s.value(state, t.only) != "0" {
 			f.thorns = t.damage
 		}

@@ -196,7 +196,8 @@ func TestWardensComeUp(t *testing.T) {
 		for _, c := range []struct {
 			what, in, above string
 			comes           bool
-		}{{"dry ground", "air", "air", true}, {"water", "water", "water", false}, {"a plate below water", "stone_pressure_plate", "water", true}} {
+			calls           float32
+		}{{"dry ground", "air", "air", true, 1}, {"water", "water", "water", false, wardenTries}, {"a plate below water", "stone_pressure_plate", "water", true, 1}} {
 			b.blocks.Fill(-7, 64, -7, 7, 64, 7, c.in)
 			b.blocks.Fill(-7, 65, -7, 7, 65, 7, c.above)
 			b.audience.near = nil
@@ -204,7 +205,7 @@ func TestWardensComeUp(t *testing.T) {
 			up := b.of("warden")
 			equal(t, "comes up from "+c.what, len(up), map[bool]int{true: 1}[c.comes])
 			n, volume := b.deepHeard("entity.warden.agitated")
-			equal(t, "is heard from "+c.what, [2]float32{float32(n), volume}, map[bool][2]float32{true: {1, 5}}[c.comes])
+			equal(t, "is heard from "+c.what, [2]float32{float32(n), volume}, [2]float32{c.calls, 5})
 			for _, e := range up {
 				b.exit(e, entity.Discarded)
 			}

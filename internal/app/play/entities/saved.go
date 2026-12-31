@@ -407,9 +407,7 @@ func (s *Entities) SavePlayer(p *Player) *nbt.Compound {
 	if d := p.LastDeath; d != nil {
 		c.Put("LastDeathLocation", d.save())
 	}
-	if c.Has(savedDread) || p.dread.level > 0 {
-		c.Put(savedDread, p.dread.save())
-	}
+	c.Put(savedDread, p.dread.save())
 	c.Delete("respawn")
 	if h := p.Home; h != nil {
 		c.Put("respawn", h.save().Put("yaw", h.Rot.Yaw).Put("pitch", h.Rot.Pitch).PutBool("forced", h.Forced))

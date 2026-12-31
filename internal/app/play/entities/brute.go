@@ -31,7 +31,7 @@ type Brute struct {
 }
 
 func brutes(lore *netherLore) *species {
-	k := monster("piglin_brute", netherTold(), []goal{opensDoors(0), closesIn(4, piglinPause, nil), bruteRoams(7), netherWatches(8, true)})
+	k := monster("piglin_brute", netherTold(), []goal{opensDoors(0), netherClosesIn(4, piglinPause, nil), bruteRoams(7), netherWatches(8, true)})
 	k.costs[path.WoodenDoor] = 0
 	k.worth = bruteWorth
 	k.nature = func() nature { return &Brute{} }

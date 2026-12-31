@@ -34,6 +34,7 @@ const (
 	heartBeats   = 10   // ticks between two sounds of that
 	heartWeeps   = 50   // ticks in which one sees it
 	heartSap     = 20   // particles at once
+	heartShows   = 512  // blocks from which one sees that
 	heartRoots   = 2    // logs that resin runs along
 	heartNear    = 0.2  // where the sound begins on the way from the creaking to the heart
 
@@ -74,6 +75,9 @@ func (d *heart) Save(into *nbt.Compound) {
 		into.Put("creaking", savedID(d.creaking))
 	}
 }
+
+// ClientData is empty: clients only learn that there is a heart.
+func (d *heart) ClientData() *nbt.Compound { return nbt.NewCompound() }
 
 func (l *level) heartIs(s state, what string) bool {
 	v, _ := l.b.data.BlockOf(s).Value(s, heartState)
@@ -233,7 +237,7 @@ func (l *level) weep(p pos, being *entity.Entity, n int, color int32) {
 	for range n {
 		at, target := within(from), within(to)
 		way := nbt.NewCompound().Put("target", nbt.NewList(nbt.Double, target.X, target.Y, target.Z)).Put("color", color).Put("duration", 10+l.b.rand.Int32N(40))
-		l.b.env.Audience.Nearby(l.Level, at, 32, 0, &out.Particles{Type: l.b.data.ID("minecraft:particle_type", "minecraft:trail"), Options: way, At: at, Count: 1})
+		l.b.env.Audience.Nearby(l.Level, at, heartShows, 0, &out.Particles{Type: l.b.data.ID("minecraft:particle_type", "minecraft:trail"), Options: way, Force: true, Always: true, At: at, Count: 1})
 	}
 }
 

@@ -104,6 +104,25 @@ func TestSensorsHear(t *testing.T) {
 	})
 }
 
+// TestSensorsCountWholeBlocks: the power of a sensor depends on the block of the noise, not on the place in it.
+func TestSensorsCountWholeBlocks(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		for _, c := range []struct {
+			at   geom.Vec3
+			want int
+		}{{geom.Vec3{X: 4.05, Y: 1.05, Z: 0.05}, 8}, {geom.Vec3{X: 4.95, Y: 1.95, Z: 1.95}, 8}, {geom.Vec3{X: 5.95, Y: 1.05, Z: 2.95}, 5}, {geom.Vec3{X: 6.05, Y: 1.05, Z: 3.05}, 3}} {
+			s := sculkScene(t, d)
+			at := p3(0, 1, 0)
+			s.put(at, "sculk_sensor")
+			s.b.Noise(s.l.Level, noise.BlockOpen, c.at, nil, 0)
+			s.until(12, "the sensor wakes up", func() bool { return s.power(at) > 0 })
+			if n := s.power(at); n != c.want {
+				t.Errorf("a noise at %v gives the power %d instead of %d", c.at, n, c.want)
+			}
+		}
+	})
+}
+
 // Everything that players do near a sensor reaches it through the blocks themselves.
 func TestBlocksMakeNoise(t *testing.T) {
 	s := sculkScene(t, readyVersion(t))

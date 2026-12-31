@@ -2,6 +2,7 @@ package entities
 
 import (
 	"bufio"
+	"fmt"
 	"math"
 	"os"
 	"strconv"
@@ -158,4 +159,23 @@ func (b *lab) replay(file string, tolerance float64, start func(w []string, at, 
 		}
 	}
 	return compared
+}
+
+// TestWhoLeavesTheWater: whoever swims against the shore leaps out, after 26.3 only in a tick in which it jumps.
+func TestWhoLeavesTheWater(t *testing.T) {
+	inTheDeep(t, func(t *testing.T, b *lab, _ *testSky) {
+		b.blocks.Fill(0, 60, 0, 4, 63, 0, "water")
+		for _, jumps := range []bool{true, false} {
+			e, m := b.put("cow", 4.54, 63.4, 0.5)
+			m.Dull = true
+			b.pass(2)
+			th := b.shoreThought(e)
+			th.b.Pos, th.b.Vel, th.b.Rot.Yaw = geom.Vec3{X: 4.54, Y: 63.5, Z: 0.5}, geom.Vec3{}, -90
+			d := drift{}
+			equal(t, "moves", th.stride(gait{ahead: 1, pace: 0.2, jump: jumps}, &d), true)
+			equal(t, "is at the shore", m.ground.X, true)
+			equal(t, fmt.Sprintf("leaps out, jumps: %t", jumps), th.b.Vel.Y == hopOut, jumps || b.data.Version.Data <= version263)
+			b.exit(e, entity.Discarded)
+		}
+	})
 }

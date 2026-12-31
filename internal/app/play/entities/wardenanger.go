@@ -21,8 +21,10 @@ const (
 
 	wardenShotsWithin = 5 * perSecond // ticks in which a second projectile counts in full
 	wardenShotReach   = 30.0          // blocks to who shot it
-	wardenHunts       = 24.0          // blocks around its box in which it hunts
+	wardenKnows       = 24.0          // blocks around its box in which it knows of others
+	wardenLunges      = 2             // ticks until it can hit a new target
 	wardenRemembers   = 32            // beings at most
+	wardenForgives    = 4903          // the version of data since which files say nothing of a warden that is angry at nobody
 )
 
 // wardenGrudge is how angry a warden is at somebody.
@@ -52,8 +54,11 @@ func (x *Warden) anger(who entity.UUID) int32 {
 	return 0
 }
 
-// top returns the anger at whom it hates most.
+// top returns the anger at whom it hates most, nothing before it knows them again.
 func (x *Warden) top() (most int32) {
+	if x.strange > 0 {
+		return 0
+	}
 	for i := range x.Grudges {
 		most = max(most, x.Grudges[i].points)
 	}
@@ -63,11 +68,12 @@ func (x *Warden) top() (most int32) {
 // adds makes a warden angrier at somebody. It forgets the least one when there are too many.
 func (x *Warden) adds(who entity.UUID, points int32) {
 	i, ok := slices.BinarySearchFunc(x.Grudges, who, wardenByUUID)
-	if ok {
-		x.Grudges[i].points = min(x.Grudges[i].points+points, wardenFury)
-		return
+	if !ok {
+		x.Grudges = slices.Insert(x.Grudges, i, wardenGrudge{who: who})
 	}
-	x.Grudges = slices.Insert(x.Grudges, i, wardenGrudge{who: who, points: min(points, wardenFury)})
+	if x.Grudges[i].points += points; x.strange == 0 { // it does not mind its limit before it knows them again
+		x.Grudges[i].points = min(x.Grudges[i].points, wardenFury)
+	}
 	if len(x.Grudges) > wardenRemembers {
 		least := 0
 		for i := range x.Grudges {
@@ -85,7 +91,7 @@ func (x *Warden) shots(by entity.ID) int32 {
 	if x.recent > 0 && x.shooter == by {
 		points = wardenNoticed
 	}
-	x.recent, x.shooter = wardenShotsWithin, by
+	x.recent, x.shooter = wardenShotsWithin+1, by
 	return points
 }
 
@@ -93,13 +99,17 @@ func (x *Warden) shots(by entity.ID) int32 {
 func (s *Entities) wardenAngers(e *entity.Entity, m *Mob, o *entity.Entity, points int32) {
 	if x := m.Nature.(*Warden); wardenMinds(e, o) {
 		r, was := s.roomOf(e), x.anger(o.UUID)
-		now := min(was+points, wardenFury)
+		now := was + points
+		if x.strange == 0 {
+			now = min(now, wardenFury)
+		}
 		if !s.env.Listener.Fuming(e, o, was, &now) || !s.still(r, e, m) {
 			return
 		}
 		x.adds(o.UUID, now-x.anger(o.UUID))
-		x.calm = wardenCalm
-		x.show(s, e)
+		if x.calm = wardenCalm; x.spared == o.ID {
+			x.spared = 0
+		}
 	}
 }
 
@@ -109,34 +119,48 @@ func wardenAngered(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	}
 }
 
-// wardenCools takes a point off every grudge, and those against the dead and against who is in another level away.
+// wardenCools takes a point off every grudge, and those against who is in another level away. Then clients hear how angry a warden is.
 func wardenCools(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	x := m.Nature.(*Warden)
 	x.Grudges = slices.DeleteFunc(x.Grudges, func(g wardenGrudge) bool {
-		return g.points <= 1 || slices.ContainsFunc(s.rooms, func(r *room) bool {
-			if r == nil {
-				return false
-			}
-			o := r.ents.ByUUID(g.who)
-			return o != nil && (o.Dim != e.Dim || !wardenMinds(e, o))
-		})
+		return g.points <= 1 || slices.ContainsFunc(s.rooms, func(r *room) bool { return r != nil && r.ents != nil && wardenGone(e, r.ents.ByUUID(g.who)) })
 	})
 	for i := range x.Grudges {
 		x.Grudges[i].points--
 	}
-	x.show(s, e)
+	if slot := s.Types.Slot("Warden", "CLIENT_ANGER_LEVEL"); x.top() > 0 || int(slot) < len(e.Meta) && e.Meta[slot] != nil {
+		s.mark(e, "Warden", "CLIENT_ANGER_LEVEL", x.top())
+	}
 }
 
-// wardenFoe returns whom a warden hates most of those it can hunt, players first.
-func (t *thought) wardenFoe(x *Warden) (foe *entity.Entity) {
+// wardenGone reports whether somebody that a warden was angry at is dead, protected or in another level.
+func wardenGone(e, o *entity.Entity) bool { return o != nil && (o.Dim != e.Dim || !wardenMinds(e, o)) }
+
+func (t *thought) wardenLost(x *Warden) bool {
+	for i := range x.Grudges {
+		if g := &x.Grudges[i]; wardenGone(t.e, t.w.room.owner(&g.id, g.who)) {
+			return true
+		}
+	}
+	return false
+}
+
+// wardenForgets takes the grudges against the dead away.
+func wardenForgets(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
+	x, r := m.Nature.(*Warden), s.roomOf(e)
+	x.Grudges = slices.DeleteFunc(x.Grudges, func(g wardenGrudge) bool { return wardenGone(e, r.ents.ByUUID(g.who)) })
+}
+
+// wardenFoe returns whom a warden hates most, players first.
+func (r *room) wardenFoe(e *entity.Entity, x *Warden) (foe *entity.Entity) {
 	most := int32(0)
 	for i := range x.Grudges {
 		g := &x.Grudges[i]
 		if g.points < wardenAngry {
 			continue
 		}
-		o := t.fair(t.w.room.owner(&g.id, g.who))
-		if o == nil || !t.wardenTracks(o) {
+		o := r.owner(&g.id, g.who)
+		if o == nil || !wardenMinds(e, o) || o.ID == x.spared {
 			continue
 		}
 		points := g.points
@@ -150,18 +174,19 @@ func (t *thought) wardenFoe(x *Warden) (foe *entity.Entity) {
 	return foe
 }
 
-func (t *thought) wardenTracks(o *entity.Entity) bool {
-	return entity.Overlap(entity.Grow(t.b.Box(), wardenHunts, wardenHunts, wardenHunts), o.Body.Box())
-}
-
-// wardenHates makes a warden hunt whom it is angry at.
+// wardenHates makes a warden hunt who has just hit it, or at whom it has roared.
 func wardenHates(rank int8) goal {
 	return goal{rank: rank, uses: aims, begin: func(t *thought) bool {
 		x := t.m.Nature.(*Warden)
-		if len(x.Grudges) == 0 || x.buried() || t.m.mind.dice.below(huntOdds) != 0 {
+		who := x.struck
+		if who == 0 && x.raves && x.busy[wardenRoars] == 0 {
+			who = x.foe
+		}
+		if who == 0 || x.buried() {
 			return false
 		}
-		o := t.wardenFoe(x)
+		x.struck, x.foe, x.raves, x.busy[wardenRoars], x.sulks = 0, 0, false, 0, wardenBreath
+		o := t.fair(t.w.room.ents.ByID(who))
 		if o == nil {
 			return false
 		}
@@ -170,11 +195,12 @@ func wardenHates(rank int8) goal {
 			why = AtPlayer
 		}
 		t.aim(o, why)
-		x.hunted, x.booms = o.ID, sonicWait
+		x.hunted, x.booms, x.spared, t.m.mind.rest = o.ID, sonicWait, o.ID, wardenLunges
+		t.plan(deed{do: wardenHunting, other: o.ID})
 		return true
 	}, stay: func(t *thought) bool {
 		x, o := t.m.Nature.(*Warden), t.prey()
-		if o == nil || !t.wardenTracks(o) {
+		if o == nil {
 			return false
 		}
 		if x.hunted != o.ID { // somebody else has chosen it
@@ -182,20 +208,23 @@ func wardenHates(rank int8) goal {
 			t.plan(deed{do: wardenAngered, other: o.ID, n: wardenHurt})
 			return true
 		}
-		return x.anger(o.UUID) >= wardenAngry && (isPlayer(o) || !isPlayer(t.wardenFoe(x)))
+		return x.anger(o.UUID) >= wardenAngry && (isPlayer(o) || !isPlayer(t.w.room.wardenFoe(t.e, x)))
 	}, end: gives}
 }
+
+// wardenHunting comes about only when nobody objects to a target.
+func wardenHunting(_ *Entities, _ *entity.Entity, m *Mob, _ *deed) { m.Nature.(*Warden).spared = 0 }
 
 // wardenNearest returns the closest being that a warden knows of, players first.
 func (r *room) wardenNearest(e *entity.Entity) (found *entity.Entity) {
 	most := math.Inf(1)
-	r.ents.InBox(entity.Grow(e.Body.Box(), wardenHunts, wardenHunts, wardenHunts), func(o *entity.Entity) bool {
+	r.ents.InBox(entity.Grow(e.Body.Box(), wardenKnows, wardenKnows, wardenKnows), func(o *entity.Entity) bool {
 		if !wardenMinds(e, o) {
 			return true
 		}
 		far := between(o.Body.Pos, e.Body.Pos)
 		if !isPlayer(o) {
-			far += 4 * 3 * wardenHunts * wardenHunts // farther than any player
+			far += 4 * 3 * wardenKnows * wardenKnows // farther than any player
 		}
 		if far < most {
 			found, most = o, far
@@ -207,7 +236,7 @@ func (r *room) wardenNearest(e *entity.Entity) (found *entity.Entity) {
 
 func (x *Warden) loadAnger(c *nbt.Compound) {
 	saved, _ := c.Compound("anger")
-	x.Grudges, x.unread = nil, nil
+	x.Grudges, x.unread, x.strange = nil, nil, 1
 	for one := range compounds(first(saved.List("suspects"))) {
 		v, _ := one.Get("uuid")
 		who, ok := uuidOf(v)
@@ -220,9 +249,14 @@ func (x *Warden) loadAnger(c *nbt.Compound) {
 	}
 }
 
-func (x *Warden) saveAnger(c *nbt.Compound) {
+func (x *Warden) saveAnger(s *Entities, c *nbt.Compound) {
 	saved, known := c.Compound("anger")
-	if !known && len(x.Grudges) == 0 {
+	if len(x.Grudges)+len(x.unread) == 0 && s.data.Version.Data >= wardenForgives {
+		if known {
+			saved.Delete("suspects")
+		} else {
+			c.Put("anger", nbt.NewCompound())
+		}
 		return
 	}
 	list := nbt.NewList(nbt.CompoundKind)

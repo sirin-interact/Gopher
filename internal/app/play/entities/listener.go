@@ -140,6 +140,8 @@ type Hit struct {
 	// somebody refused, or of those on stands and things. Nil when nobody asks.
 	Done func(Harm)
 
+	felt bool // it hurts nobody, but counts as a hit
+
 	layering
 }
 
