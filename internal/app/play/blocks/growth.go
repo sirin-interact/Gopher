@@ -416,9 +416,9 @@ func usePlucked(l *level, p pos, s state, c *Click) result {
 	if !l.b.env.Listener.Harvesting(c.By, l.place(p, s), c.Off, &drops) || l.get(p) != s {
 		return refused
 	}
-	l.scatter(p, drops)
 	l.sound(p, l.b.sounds.CaveVinesPick, 1, 0.8+l.b.rand.Float32()*0.4, 0)
-	l.swap(p, s, t.Put(s, block.Berries, false), 0)
+	l.set(p, t.Put(s, block.Berries, false), 0)
+	l.scatter(p, drops)
 	return done
 }
 
@@ -431,9 +431,9 @@ func useBerryBush(l *level, p pos, s state, c *Click) result {
 	if !l.b.env.Listener.Harvesting(c.By, l.place(p, s), c.Off, &drops) || l.get(p) != s {
 		return refused
 	}
-	l.scatter(p, drops)
 	l.sound(p, l.b.sounds.BerriesPick, 1, 0.8+l.b.rand.Float32()*0.4, 0)
-	l.swap(p, s, t.With(s, block.Age, 1), 0)
+	l.set(p, t.With(s, block.Age, 1), 0)
+	l.scatter(p, drops)
 	return done
 }
 
@@ -772,7 +772,7 @@ func dugIce(l *level, p pos, s state, broken *Broken, by Player) {
 
 func randomSnow(l *level, p pos, s state) {
 	if l.lamp(p) > 11 && l.b.env.Listener.Becoming(l.place(p, s), block.Air, Fades, p) && l.get(p) == s {
-		l.crumble(p, s)
+		l.spoil(&Broken{Pos: p, State: s}, l.remains(s), notify)
 	}
 }
 
@@ -818,7 +818,7 @@ func randomLeaves(l *level, p pos, s state) {
 	if idleLeaves(l, p, s) || !l.b.env.Listener.Decaying(l.place(p, s)) || l.get(p) != s {
 		return
 	}
-	l.crumble(p, s)
+	l.spoil(&Broken{Pos: p, State: s}, l.remains(s), notify)
 }
 
 func (l *level) wetCoral(p pos, s state) bool {

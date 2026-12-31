@@ -518,14 +518,11 @@ func (d *dispensing) placeBlock() bool {
 	if !ok || s == block.Air {
 		return false
 	}
-	if s = l.b.marked(s, d.stack); !l.free(at, s) || !l.set(at, s, notify) {
+	if s = l.b.marked(s, d.stack); !l.free(at, s) || !l.setWith(at, s, notify, func() { l.imprint(at, d.stack, nil) }) {
 		return false
 	}
-	if now := l.get(at); l.kind(now) == l.kind(s) {
-		l.imprint(at, d.stack, nil)
-		if k := l.kind(now); k.followed != nil {
-			k.followed(l, at, now, c)
-		}
+	if now := l.get(at); l.kind(now) == l.kind(s) && l.kind(now).followed != nil {
+		l.kind(now).followed(l, at, now, c)
 	}
 	l.ownSound(at, s, placeSound, 0)
 	l.noiseAt(noise.BlockPlace, at, nil, s)

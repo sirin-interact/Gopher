@@ -230,7 +230,7 @@ func (b *Blocks) breakBy(p Player, at pos) bool {
 		return false
 	}
 	harvests := !p.Creative() && b.harvests(&tool, s)
-	br := &Break{Place: l.place(at, s), Drops: !p.Creative()}
+	br := &Break{Place: l.place(at, s), Drops: true}
 	if harvests {
 		br.Experience = l.experience(s, p.Held(false))
 	}
@@ -240,15 +240,13 @@ func (b *Blocks) breakBy(p Player, at pos) bool {
 	if l.get(at) != s {
 		return true
 	}
-	if !br.Drops && !p.Creative() { // a listener may have given the player already what is inside
-		defer func(outer bool) { b.barren = outer }(b.barren)
-		b.barren = true
-	}
+	defer b.Barren(b.Barren(!br.Drops)) // a listener may have given the player already what is inside
+	br.Drops = br.Drops && !p.Creative()
 	if !br.Drops || b.hot&Yields == 0 {
 		return b.takeApart(p, br, tool, harvests)
 	}
 	var gone bool
-	items := b.env.Beings.Withhold(func() { gone = b.takeApart(p, br, tool, harvests) })
+	items := b.env.Beings.Withhold(l.Level, func() { gone = b.takeApart(p, br, tool, harvests) })
 	if gone {
 		items = b.env.Listener.Yielding(p, br.Place, items)
 	}
@@ -306,7 +304,7 @@ func (b *Blocks) takeApart(p Player, br *Break, tool Tool, harvests bool) bool {
 	}
 	p.Tire(0.005)
 	l.scatter(at, loot)
-	if br.Drops && br.Experience > 0 {
+	if br.Experience > 0 { // which is no item
 		b.env.Beings.Award(l.Level, block.Middle(at), br.Experience)
 	}
 	return true
@@ -351,4 +349,10 @@ func (l *level) experience(s state, tool item.Stack) int32 {
 // BreakAt destroys a block for a being, or for nobody when by is nil.
 func (b *Blocks) BreakAt(l *tick.Level, at geom.BlockPos, drops bool, by *entity.Entity) bool {
 	return b.of(l).wreck(at, drops, by, deepest)
+}
+
+// BreakWith lets nobody break a block with a tool, which leaves what a player would get with it.
+func (b *Blocks) BreakWith(l *tick.Level, at geom.BlockPos, tool item.Stack) bool {
+	lvl := b.of(l)
+	return lvl.wreckWith(at, b.Harvests(tool, lvl.get(at)), tool, nil, deepest)
 }

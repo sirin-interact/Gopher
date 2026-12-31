@@ -444,12 +444,9 @@ func (l *level) build(at pos, c *Click) result {
 	if !ours { // a listener has made something else of it, such as burning TNT
 		return done
 	}
-	l.set(w.at, s, notify)
-	if now := l.get(w.at); l.kind(now) == l.kind(s) {
-		l.imprint(w.at, c.Stack, p)
-		if k := l.kind(now); k.followed != nil {
-			k.followed(l, w.at, now, w)
-		}
+	l.setWith(w.at, s, notify, func() { l.imprint(w.at, c.Stack, p) })
+	if now := l.get(w.at); l.kind(now) == l.kind(s) && l.kind(now).followed != nil {
+		l.kind(now).followed(l, w.at, now, w)
 	}
 	l.ownSound(w.at, s, placeSound, p.Body().ID)
 	l.noiseAt(noise.BlockPlace, w.at, p.Body(), s)

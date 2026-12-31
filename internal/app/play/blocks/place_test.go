@@ -445,6 +445,14 @@ func TestNothingFallsOutWhenAPluginSaysSo(t *testing.T) {
 	if s.b.breakBy(p, at); s.crowd.dropped["stone"] == before {
 		t.Error("in creative mode nothing falls out of a chest")
 	}
+	none := false
+	r.drops = &none
+	s.put(at, "chest")
+	s.l.peek(at).Inventory.Set(3, item.Stack{Item: s.data.ID("minecraft:item", "minecraft:stone"), Count: 7})
+	before = s.crowd.dropped["stone"]
+	if s.b.breakBy(p, at); s.crowd.dropped["stone"] != before {
+		t.Error("in creative mode something falls out of a chest although a plugin has forbidden it")
+	}
 }
 
 // Only what the item in the hand did counts as its use.

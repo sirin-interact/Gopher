@@ -100,7 +100,7 @@ func TestMachinesThatBreakAtWork(t *testing.T) {
 			out = append(out, done.Spill)
 		}
 	}
-	if left := p.list(out); !slices.Equal(left, []string{"1 minecraft:lingering_potion", "1 minecraft:dragon_breath"}) {
+	if left := p.list(out); !slices.Equal(left, []string{"1 minecraft:lingering_potion", "1 minecraft:glass_bottle"}) {
 		t.Errorf("a brewing stand leaves %v", left)
 	}
 }
