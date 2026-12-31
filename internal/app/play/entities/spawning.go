@@ -240,6 +240,7 @@ type census struct {
 	homes   []flock   // the players when it was taken, by row
 	at      [][]int32 // by home and category
 	charges []charge
+	here    []tally // the beings of the chunk that is being counted
 	reach   int32   // chunks around a home that count for it
 	more    int32   // chunks beyond that which count for some of them
 	open    uint64  // categories with room for more, one bit each
@@ -270,6 +271,7 @@ func (s *Entities) count(r *room) {
 	c.luck = d.share()
 	defer func() { c.before = append(c.before[:0], c.total...) }()
 	for p := range r.ents.Chunks() {
+		c.here = c.here[:0]
 		for _, e := range r.ents.InChunk(p) {
 			m, ok := e.Logic.(*Mob)
 			if !ok || m.exempt(e) || !m.wild && !r.set.CountAll {
@@ -277,13 +279,14 @@ func (s *Entities) count(r *room) {
 			}
 			group := s.data.Entities[e.Type].Category
 			c.total[group]++
-			c.add(p, group)
+			c.meet(group)
 			if h := s.habitat(r, blockAt(e.Body.Pos)); h != nil && len(h.costs) > 0 {
 				if cost, ok := h.costs[e.Type]; ok {
 					c.charges = append(c.charges, charge{e.Body.Pos, cost.charge})
 				}
 			}
 		}
+		c.addAll(p)
 	}
 }
 
@@ -292,6 +295,38 @@ func (c *census) add(p geom.ChunkPos, group uint8) {
 	for i, end := c.rows(p); i < end; i++ {
 		if f := &c.homes[i]; f.reaches(p, c.reach+f.more) {
 			c.at[i][group]++
+		}
+	}
+}
+
+// tally is how many beings of a category a chunk has.
+type tally struct {
+	group uint8
+	n     int32
+}
+
+// meet counts one more being of a category in the chunk at hand.
+func (c *census) meet(group uint8) {
+	for i := range c.here {
+		if c.here[i].group == group {
+			c.here[i].n++
+			return
+		}
+	}
+	c.here = append(c.here, tally{group, 1})
+}
+
+// addAll counts the beings of a chunk for everybody who lives around it. It looks for them once for the chunk and not for each
+// being, of which a farm has hundreds.
+func (c *census) addAll(p geom.ChunkPos) {
+	if len(c.here) == 0 {
+		return
+	}
+	for i, end := c.rows(p); i < end; i++ {
+		if f := &c.homes[i]; f.reaches(p, c.reach+f.more) {
+			for _, t := range c.here {
+				c.at[i][t.group] += t.n
+			}
 		}
 	}
 }
