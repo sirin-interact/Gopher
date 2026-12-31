@@ -37,6 +37,7 @@ type worker struct {
 
 	places []places.Place  // that somebody looks at
 	spare  []geom.BlockPos // the room of a way that nobody goes
+	gone   []geom.BlockPos // the way that somebody has just gone to its end
 
 	around, close []flock // players near the region and the chunk where beings appear
 

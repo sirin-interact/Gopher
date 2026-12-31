@@ -173,7 +173,9 @@ func (r *room) netherPrefers(e, foe *entity.Entity, now entity.ID) bool {
 
 // netherClosesIn is fights for those that stand still in the tick after they have reached their target.
 func netherClosesIn(rank int8, pause int32, when func(*thought) bool) goal {
-	g := fights(rank, 1, func(t *thought) bool { return t.m.Nature.(netherMinded).mind().lag == 0 && (when == nil || when(t)) })
+	g := fightsWith(rank, 1, func(t *thought) bool {
+		return t.m.Nature.(netherMinded).mind().lag == 0 && (when == nil || when(t))
+	}, fighting{pause: strikePause, hit: strikes, ready: true})
 	run := g.run
 	g.run = func(t *thought) {
 		m := &t.m.mind
