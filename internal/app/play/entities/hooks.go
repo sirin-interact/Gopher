@@ -57,6 +57,7 @@ type hooks struct {
 	scale func(m *Mob) float32
 	sound func(m *Mob, sound string) (name key.Key, volume, pitch float32) // "" is silence
 	balks func(s *Entities, e *entity.Entity, m *Mob) bool                 // takes no lead now
+	cries func(s *Entities, e *entity.Entity, m *Mob)                      // when a hit makes it cry
 
 	strokes func(m *Mob) key.Key // its sound while it swims, nil for none
 
@@ -99,6 +100,8 @@ type hooks struct {
 	ghosts bool      // pushes nobody, but other mobs push it and themselves apart
 	keen   bool      // sees invisible players like others
 	clings bool      // never vanishes once a player has touched it
+	fussy  bool      // a mount that eats no grass by itself
+	stiff  bool      // a mount that neither rears nor shows that it eats
 	exempt bool      // fills no limit while stays holds, unlike most
 	mute   bool      // makes no sound when it is fed
 	even   bool      // eats at a steady pitch

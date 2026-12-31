@@ -39,7 +39,7 @@ const mountCalls = 400
 // mountable gives a species what all mounts have in common.
 func mountable(k *species, r *riding) *species {
 	if k.rides, k.wards, k.wounded = r, mountSpared, mountWounded; r != nil {
-		k.calls = mountCalls
+		k.calls, k.cries = mountCalls, steedFrets
 	}
 	k.wears = func(m *Mob, _ uint8) bool { return !m.Baby() && mountTame(m) }
 	return k

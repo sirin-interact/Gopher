@@ -18,6 +18,7 @@ type Steed struct {
 	Temper int32
 
 	ever                 bool    // tame, whoever it belongs to
+	stirs                int32   // age from which on it may rear by itself
 	rears, chews, grazes int32   // ages until which it does so
 	poses                int8    // those of them that others see
 	fell                 float64 // blocks at its last look
@@ -45,8 +46,12 @@ const (
 	steedRearing = 20 // ticks
 	steedChewing = 30
 	horseGrazing = 50
-	grazeOdds    = 150 // one of so many looks, two ticks apart
-	rearOdds     = 1000
+	grazeOdds    = 300   // one of so many ticks on grass
+	fretOdds     = 3     // one of so many hits makes it rear
+	stirRests    = 800   // ticks before it may rear by itself, and
+	stirOdds     = 10000 // one of so many looks, two ticks apart, more and more often,
+	stirRears    = 10    // of which one of so many makes it rear
+	horseStrolls = 0.7
 )
 
 func (x *Steed) self() *Steed { return x }
@@ -102,8 +107,8 @@ func (x *Steed) show(s *Entities, e *entity.Entity) {
 
 func horseKind(voice string) *species {
 	k := mountable(animal(voice, 1.2, 1.25, 1, "minecraft:horse_tempt_items"), &riding{holds: steedHolds, pace: horsePace, leaps: horseLeaps})
-	k.goals[1] = mountPanics(1, steedHurry)
-	k.goals = append(slices.Insert(k.goals, 1, steedBucks(1, steedHurry)), horseIdles(6))
+	k.goals[1], k.goals[5] = mountPanics(1, steedHurry), stroll(5, horseStrolls)
+	k.goals = append(slices.Insert(k.goals, 1, steedBucks(1, steedHurry)), horseStirs(6))
 	k.nature, k.act = func() nature { return &Steed{} }, horseLives
 	k.born, k.begets, k.bears, k.pairs = horseBorn, horseBegets, horseBears, horsePairs
 	k.uses = steedUses(steedWays{meals: horseMeals[:], wild: true})
@@ -132,7 +137,7 @@ func horsePace(s *Entities, _ *entity.Entity, m *Mob) float64 {
 
 func horseLeaps(s *Entities, e *entity.Entity, m *Mob, x *ridden, share float64) {
 	x.rise = leapHeight(m.Value(s.known.jumpStrength)*share+float64(hopHigher*float32(m.Effect(s.known.hop))), m.Value(s.known.gravity))
-	steedOf(m).rears = e.Age + steedRearing
+	steedRises(e, m)
 	name, volume := key.Key("minecraft:entity.horse.jump"), float32(0.4)
 	if own := key.Key("minecraft:entity." + m.kind.voice + ".jump"); s.data.ID(sounds, own) != registry.None {
 		name = own
@@ -148,6 +153,14 @@ func steedLives(t *thought) {
 	x, m, now := steedOf(t.m), t.m, t.e.Age
 	if m.mind.dice.below(steedMends) == 0 && m.Health < float32(m.Value(t.w.s.known.maxHealth)) {
 		t.plan(deed{do: mends})
+	}
+	if !m.kind.fussy && now >= x.grazes && len(t.e.Riders) == 0 && m.mind.dice.below(grazeOdds) == 0 {
+		if _, _, ok := t.w.s.grass(t.w.room, t.b.Pos); ok {
+			x.grazes = now + horseGrazing
+		}
+	}
+	if now < x.rears || now < x.grazes && len(t.e.Riders) == 0 {
+		m.mind.want = steering{} // later it goes on to where it wanted to be
 	}
 	poses := int8(0)
 	if now < x.grazes && len(t.e.Riders) == 0 {
@@ -191,26 +204,42 @@ func steedThumps(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	s.play(e, name, 0.4, 1, true)
 }
 
-// horseIdles makes horses eat grass, of which they leave everything, and rear for no reason.
-func horseIdles(rank int8) goal {
-	busy := func(t *thought) bool {
-		x := steedOf(t.m)
-		return t.e.Age < max(x.grazes, x.rears)
+// steedRises makes a mount stand on its hind legs, which ends its meal.
+func steedRises(e *entity.Entity, m *Mob) {
+	if x := steedOf(m); !m.kind.stiff {
+		x.rears, x.grazes = e.Age+steedRearing, 0
 	}
-	return goal{name: "horse_random_stand", rank: rank, uses: walks | looks, begin: func(t *thought) bool {
+}
+
+// steedFrets lets a mount that was hurt rear now and then.
+func steedFrets(s *Entities, e *entity.Entity, m *Mob) {
+	if s.rand.Int32N(fretOdds) == 0 {
+		steedRises(e, m)
+	}
+}
+
+// horseStirs makes horses rear for no reason.
+func horseStirs(rank int8) goal {
+	return goal{name: "horse_random_stand", rank: rank, begin: func(t *thought) bool {
 		x, d := steedOf(t.m), &t.m.mind.dice
-		if len(t.e.Riders) > 0 || !t.b.OnGround {
+		if x.stirs == 0 {
+			x.stirs = t.e.Age + stirRests
+		}
+		if len(t.e.Riders) > 0 || d.below(stirOdds) >= t.e.Age-x.stirs {
 			return false
 		}
-		if d.below(grazeOdds) == 0 {
-			if _, _, ok := t.w.s.grass(t.w.room, t.b.Pos); ok {
-				x.grazes = t.e.Age + horseGrazing
-			}
-		} else if d.below(rearOdds) == 0 && !t.m.Baby() {
-			x.rears = t.e.Age + steedRearing
+		if x.stirs = t.e.Age + stirRests; d.below(stirRears) == 0 {
+			t.plan(deed{do: horseStands})
 		}
-		return busy(t)
-	}, stay: busy, end: func(t *thought) { steedOf(t.m).grazes = 0 }}
+		return false
+	}}
+}
+
+func horseStands(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
+	steedRises(e, m)
+	if name, _, pitch := s.voiceOf(e, "ambient"); name != "" {
+		s.play(e, name, 1, pitch, true) // louder than usual
+	}
 }
 
 // --- taming -------------------------------------------------------------------------------------------------------------
@@ -259,7 +288,7 @@ func steedDecides(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 
 // steedRages shows that a mount does not like what somebody does to it.
 func (s *Entities) steedRages(e *entity.Entity, m *Mob) {
-	steedOf(m).rears = e.Age + steedRearing
+	steedRises(e, m)
 	if name, volume, _ := m.kind.sound(m, "angry"); s.data.ID(sounds, name) != registry.None {
 		s.play(e, name, volume, s.voice(), true)
 	}
@@ -298,7 +327,9 @@ func (s *Entities) steedEats(c *click, meal *steedMeal) bool {
 	if !heals && !grows && !calms && !loves || !s.still(s.roomOf(c.p.Entity), e, m) || !loves && !s.takeOne(c) {
 		return loves
 	}
-	x.chews = e.Age + steedChewing
+	if !m.kind.stiff {
+		x.chews = e.Age + steedChewing
+	}
 	s.munches(e, m)
 	if calms {
 		x.Temper = min(x.Temper+meal.calms, s.steedLimit(e))

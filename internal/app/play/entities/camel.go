@@ -56,7 +56,7 @@ func camelKind() *species {
 	}
 	k.uses = steedUses(steedWays{meals: camelMeals[:], wild: true})
 	k.sound = mountSound("camel", "", horseLoud)
-	k.spawns = onBlocks("minecraft:camels_spawnable_on")
+	k.spawns, k.stiff = onBlocks("minecraft:camels_spawnable_on"), true
 	return k
 }
 
