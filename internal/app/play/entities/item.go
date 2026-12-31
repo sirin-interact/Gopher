@@ -447,7 +447,7 @@ func (s *Entities) pick(p *Player, e *entity.Entity, it *Item) {
 		return
 	}
 	before := it.Stack
-	if !s.env.Listener.Picking(p.Entity, e, max(before.Count-room, 0)) || !alive(e) || !alive(p.Entity) || it.Stack.Count <= 0 {
+	if !s.env.Listener.Picking(p.Entity, e, max(before.Count-room, 0)) || !alive(e) || e.Logic != it || p.gone() || it.Stack.Count <= 0 {
 		return
 	}
 	st := it.Stack

@@ -201,7 +201,9 @@ func allayUses(s *Entities, c *click) (done, swings bool) {
 		s.swing(c.e, c.m)
 		s.allayTold(c, "minecraft:entity.allay.item_taken", allayTaken)
 		s.noise(c.e, noise.Action)
-		if left := c.p.Inventory.Give(held, c.p.Held); left.Count > 0 {
+		if c.p.gone() { // because of somebody who has heard of it
+			s.shed(c.e, s.Level(c.e), s.mouth(c.e), s.scattered(), held)
+		} else if left := c.p.Inventory.Give(held, c.p.Held); left.Count > 0 {
 			s.Throw(c.p, left)
 		}
 		if bag.Count > 0 {
