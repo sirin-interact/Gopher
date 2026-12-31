@@ -17,7 +17,6 @@ import (
 	"net"
 	"os"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -108,7 +107,7 @@ func (h *Helper) launch(ctx context.Context, s *session) error {
 	defer l.Close()
 	var token [tokenSize]byte
 	rand.Read(token[:])
-	env, native := mem.Native(environment(os.Environ()))
+	env, native := mem.Native(proc.JavaEnvironment(os.Environ()))
 	s.child, err = proc.Start(proc.Command{
 		Path:     r.Java,
 		Args:     append(native, args...),
@@ -167,15 +166,6 @@ func (h *Helper) arguments(r Runtime, dir, jar string) ([]string, error) {
 		args = append(args, "--enable-final-field-mutation=ALL-UNNAMED")
 	}
 	return append(args, "-cp", strings.Join(entries, string(os.PathListSeparator)), mainClass), nil
-}
-
-// environment drops what changes the options of every JVM, and has Java on Linux find files with any name.
-func environment(all []string) []string {
-	kept := slices.DeleteFunc(slices.Clone(all), func(entry string) bool {
-		name, _, _ := strings.Cut(entry, "=")
-		return slices.Contains([]string{"JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS", "_JAVA_OPTIONS", "CLASSPATH", "LC_ALL"}, strings.ToUpper(name))
-	})
-	return append(kept, "LC_ALL=C.UTF-8")
 }
 
 // writeJar puts our classes into a file whose name changes with its content.

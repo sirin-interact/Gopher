@@ -8,8 +8,10 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
 import java.util.function.Predicate;
 import net.kyori.adventure.text.Component;
@@ -33,15 +35,18 @@ final class EntitySelector {
 
         void apply(List<Entity> entities, Location origin) {
             switch (this) {
-                case NEAREST -> entities.sort(byDistance(origin));
-                case FURTHEST -> entities.sort(byDistance(origin).reversed());
+                case NEAREST -> entities.sort(byDistance(entities, origin));
+                case FURTHEST -> entities.sort(byDistance(entities, origin).reversed());
                 case RANDOM -> Collections.shuffle(entities);
                 case ARBITRARY -> { }
             }
         }
 
-        private static Comparator<Entity> byDistance(Location origin) {
-            return Comparator.comparingDouble(entity -> distanceSquared(entity, origin));
+        /** Sorting compares each of them many times, so they are only asked once where they are. */
+        private static Comparator<Entity> byDistance(List<Entity> entities, Location origin) {
+            Map<Entity, Double> distances = new IdentityHashMap<>();
+            entities.forEach(entity -> distances.put(entity, distanceSquared(entity, origin)));
+            return Comparator.comparingDouble(distances::get);
         }
     }
 

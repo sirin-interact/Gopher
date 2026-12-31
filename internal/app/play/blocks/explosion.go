@@ -145,27 +145,33 @@ func (l *level) findBroken(x *explosion) {
 				dx, dy, dz := float64(i)/last*2-1, float64(j)/last*2-1, float64(k)/last*2-1
 				n := math.Sqrt(dx*dx + dy*dy + dz*dz)
 				step := geom.Vec3{X: dx / n * rayStep, Y: dy / n * rayStep, Z: dz / n * rayStep}
-				at := x.at
+				at, last := x.at, Nowhere
+				var air, holds bool
+				var firm float32
 				for force := x.power * (0.7 + r.Float32()*0.6); force > 0; force -= rayLoss {
 					p := block.At(at)
-					s, ok := l.world.Get(p)
-					if !ok || !l.inside(p) {
-						break
+					enters := p != last // about every other step stays in the block of the one before
+					if enters {
+						s, ok := l.world.Get(p)
+						if !ok || !l.inside(p) {
+							break
+						}
+						last, air, holds = p, l.b.table.Any(s, registry.Air), false
+						if x.works || x.walls != nil {
+							if slices.Contains(x.walls, l.b.table.Block(s)) {
+								force = 0
+							}
+						} else if holds = !air; holds {
+							if firm = l.toughness(s); x.resists != nil {
+								firm = x.resists(s, firm)
+							}
+						}
 					}
-					switch {
-					case x.works || x.walls != nil:
-						if slices.Contains(x.walls, l.b.table.Block(s)) {
-							force = 0
-						}
-					case !l.b.table.Any(s, registry.Air):
-						firm := l.toughness(s)
-						if x.resists != nil {
-							firm = x.resists(s, firm)
-						}
+					if holds {
 						force -= (firm + 0.3) * 0.3
 					}
-					if force > 0 && x.reach(p) {
-						if x.reached++; !l.b.table.Any(s, registry.Air) {
+					if enters && force > 0 && x.reach(p) {
+						if x.reached++; !air {
 							x.broken = append(x.broken, p)
 							l.behead(x, p)
 						}
@@ -236,6 +242,8 @@ func (l *level) hurtNear(x *explosion) map[entity.ID]geom.Vec3 {
 		return true
 	})
 	pushed := map[entity.ID]geom.Vec3{}
+	var last geom.AABB
+	seen := -1.0 // how much of last the blast can see, below 0 when blocks may have changed since
 	for _, e := range near {
 		if !l.has(e) { // the one before was not the only one that a listener has taken away
 			continue
@@ -247,6 +255,7 @@ func (l *level) hurtNear(x *explosion) map[entity.ID]geom.Vec3 {
 		if m, ok := e.Logic.(limbed); ok && m.Limbs() != nil {
 			if x.gust == 0 || x.harm != "" {
 				l.blowLimbs(x, e, m)
+				seen = -1
 			}
 			continue
 		}
@@ -263,9 +272,16 @@ func (l *level) hurtNear(x *explosion) map[entity.ID]geom.Vec3 {
 		if n == 0 {
 			continue
 		}
-		force := (1 - share) * l.exposure(x.at, e.Body.Box())
+		if own := e.Body.Box(); seen < 0 || own != last { // cannons pile up TNT in one place
+			last, seen = own, l.exposure(x.at, own)
+		}
+		force := (1 - share) * seen
 		if x.gust == 0 || x.harm != "" {
-			if !l.blow(x, e, force) || !l.has(e) {
+			pushes := l.blow(x, e, force)
+			if !unfeeling(e) {
+				seen = -1
+			}
+			if !pushes || !l.has(e) {
 				continue
 			}
 		}
@@ -276,11 +292,20 @@ func (l *level) hurtNear(x *explosion) map[entity.ID]geom.Vec3 {
 			continue
 		}
 		push := geom.Vec3{X: dx / n * force, Y: dy / n * force, Z: dz / n * force}
-		push = scale(push, 1-who.Firm)
+		push = push.Times(1 - who.Firm)
 		l.setSpeed(e, geom.Vec3{X: e.Body.Vel.X + push.X, Y: e.Body.Vel.Y + push.Y, Z: e.Body.Vel.Z + push.Z})
 		pushed[e.ID] = push
 	}
 	return pushed
+}
+
+// unfeeling reports whether nothing comes of a hit on an entity, not even a question to a listener.
+func unfeeling(e being) bool {
+	switch e.Logic.(type) {
+	case *Primed, *Falling:
+		return true
+	}
+	return false
 }
 
 // blow hurts a being with the force that reaches it. It reports whether that may push it, too.
@@ -419,6 +444,9 @@ func (l *level) pile(heaps []heap, p pos, s item.Stack) []heap {
 		h := &heaps[i].stack
 		if n := min(most-h.Count, s.Count); n > 0 && item.Same(*h, s) {
 			h.Count, s.Count = h.Count+n, s.Count-n
+			if s.Count == 0 {
+				return heaps
+			}
 		}
 	}
 	if !empty(s) {

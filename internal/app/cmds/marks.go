@@ -136,7 +136,7 @@ func (c *Commands) listWaypoints(src *Source, _ *command.Context) (int, error) {
 
 // pointer is the name of a waypoint in its colour, which leads there.
 func (c *Commands) pointer(e *entity.Entity, dimension, color string) text.Text {
-	name, insertion := c.plainName(e), formatUUID(e.UUID)
+	name, insertion := c.plainName(e), entity.UUID(e.UUID).String()
 	if p, ok := c.env.Players.Of(e); ok {
 		name, insertion = text.Plain(p.Login()), p.Login()
 	}

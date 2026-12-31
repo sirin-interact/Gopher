@@ -66,7 +66,7 @@ func (s *Entities) growFangs(by *entity.Entity, at geom.Vec3, low, high, angle f
 
 func (s *Entities) loadFangs(e *entity.Entity, c *nbt.Compound) {
 	x := &Fangs{Warmup: min(max(number(c, "Warmup", 0), 0), fangsLatest)}
-	x.Owner, _ = uuidOf(first(c.Get("Owner")))
+	x.Owner, _ = entity.ReadUUID(first(c.Get("Owner")))
 	e.Logic = x
 }
 

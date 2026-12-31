@@ -182,3 +182,54 @@ func TestSlimesByTheMoon(t *testing.T) {
 		equal(t, "slimes by the moon of the nether", b.says.slimes.Number(&nether), 0)
 	})
 }
+
+// TestWhatHoldsForARegion compares what beings ask for once in a region with an answer for each of them, in and out of the desert, where a
+// datapack turns some of it around.
+func TestWhatHoldsForARegion(t *testing.T) {
+	for what, files := range map[string]map[string]string{"plain": nil, "patched": {
+		"worldgen/biome/desert": `{"attributes":{"minecraft:gameplay/bees_stay_in_hive":{"modifier":"or","argument":true},"minecraft:gameplay/villager_activity":"meet"}}`,
+	}} {
+		t.Run(what, func(t *testing.T) {
+			inEveryClimate(t, &testSky{day: 1}, func(t *testing.T, b *lab) {
+				b.patch(files)
+				b.climate("desert")
+				asked, resting := 0, 0
+				k := *b.kinds[b.Types.ID("minecraft:villager")]
+				k.act = func(t *thought) {
+					for range 2 {
+						for _, a := range []*ambience.Attribute{b.says.burns, b.says.hives, b.says.zombify, b.says.melts} {
+							if got, want := t.grants(a), t.w.room.grants(a, blockAt(t.b.Pos)); got != want {
+								b.t.Fatalf("at %v on tick %d it is %v, want %v", t.b.Pos, b.env.Sky.(*testSky).day, got, want)
+							}
+						}
+						tracked := b.customs.adultTrack
+						if t.m.Baby() {
+							tracked = b.customs.childTrack
+						}
+						if got, want := t.scheduledDuty(), t.asksDuty(tracked); got != want {
+							b.t.Fatalf("at %v on tick %d it is time for %v, want %v", t.b.Pos, b.env.Sky.(*testSky).day, got, want)
+						} else if got == Rest {
+							resting++
+						}
+						asked++
+					}
+				}
+				b.teach("villager", &k)
+				for i := range 6 {
+					e, _ := b.put("villager", 14.5+float64(i%3), 64, 4.5+float64(i)) // in the desert and out of it
+					if i > 2 {
+						b.SetGrowth(e, forever)
+					}
+				}
+				sky := b.env.Sky.(*testSky)
+				for sky.day = 1; sky.day < 26000; sky.day += 499 {
+					sky.raining = sky.day%3 == 0
+					b.pass(1)
+				}
+				if asked < 500 || resting == 0 || resting == asked {
+					t.Errorf("asked %d times, %d of them at night", asked, resting)
+				}
+			})
+		})
+	}
+}

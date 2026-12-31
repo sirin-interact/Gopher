@@ -9,7 +9,7 @@ import (
 
 // HasType reports whether clients of the version know an argument type.
 func HasType(d *registry.Data, name string) bool {
-	return lookup(d, "minecraft:command_argument_type", key.MC(name)) != registry.None
+	return d.ID("minecraft:command_argument_type", key.MC(name)) != registry.None
 }
 
 // FunctionName is the name of a function or of a tag with functions.

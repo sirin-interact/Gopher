@@ -165,12 +165,14 @@ func guardianReaches(t *thought, o *entity.Entity, _ *Mob) bool {
 }
 
 // guardianSpares lets those live that play dead.
-func guardianSpares(t *thought, o *entity.Entity) bool {
-	slot := t.w.s.Types.Of(o.Type, "Axolotl", "DATA_PLAYING_DEAD")
+func guardianSpares(t *thought, o *entity.Entity) bool { return t.w.s.playsDead(o) }
+
+func (s *Entities) playsDead(e *entity.Entity) bool {
+	slot := s.feigns[e.Type]
 	if slot == entity.NoSlot {
 		return false
 	}
-	dead, _ := o.Meta[slot].(bool)
+	dead, _ := e.Meta[slot].(bool)
 	return dead
 }
 

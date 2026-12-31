@@ -12,6 +12,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/wire"
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/port"
+	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 )
 
@@ -77,7 +78,7 @@ func (a *attempt) run(ctx context.Context) (*Session, error) {
 		return nil, because("admission", err, "multiplayer.disconnect.generic")
 	}
 	if !admitted && !validName(name, a.AnyName) {
-		return nil, &Refusal{Message: translate("multiplayer.disconnect.unverified_username"), Err: fmt.Errorf("invalid name %q", name)}
+		return nil, &Refusal{Message: command.Translate("multiplayer.disconnect.unverified_username"), Err: fmt.Errorf("invalid name %q", name)}
 	}
 	a.name = name
 
@@ -209,7 +210,7 @@ func (a *attempt) checkVersion() error {
 		if a.intention.protocol < firstIncompatible {
 			key = "multiplayer.disconnect.outdated_client"
 		}
-		message = translate(key, version.Name)
+		message = command.Translate(key, version.Name)
 	}
 	return &Refusal{Message: message, Err: fmt.Errorf("client has protocol %d, not %d", a.intention.protocol, version.Protocol)}
 }

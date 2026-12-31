@@ -282,7 +282,7 @@ func traderLlamaLives(t *thought) {
 		t.plan(deed{do: llamaAsksTrader, other: trader.ID})
 	}
 	if x.Leaves--; x.Leaves <= 0 {
-		t.plan(deed{do: traderLlamaGoes})
+		t.plan(deed{do: goesAway})
 	}
 }
 
@@ -295,10 +295,6 @@ func llamaAsksTrader(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 			m.Nature.(*TraderLlama).Leaves = max(trader.leavesIn()-1, 1)
 		}
 	}
-}
-
-func traderLlamaGoes(s *Entities, e *entity.Entity, _ *Mob, _ *deed) {
-	s.exitAs(e, entity.Discarded, Despawned)
 }
 
 // --- caravans -----------------------------------------------------------------------------------------------------------

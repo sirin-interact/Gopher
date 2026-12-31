@@ -12,6 +12,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/adapter/store"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/platform/filesys"
 	"github.com/sirin-interact/gopher/internal/platform/log"
 )
 
@@ -34,13 +35,13 @@ func guest(tb testing.TB, from, to registry.Version, kind string) (Options, Worl
 	tb.Helper()
 	top := tb.TempDir()
 	o := options(top, to)
-	if to.Data >= newFolders {
+	if to.Data >= store.NewFolders {
 		newPaper(tb, o.Dir, to)
 	} else {
 		oldBukkit(tb, o.Dir, to)
 	}
 	w := World{Name: "Lobby", Kind: kind, Dir: filepath.Join(top, "Lobby")}
-	if to.Data >= newFolders {
+	if to.Data >= store.NewFolders {
 		w.To = filepath.Join(o.Dir, "dimensions", "minecraft", "lobby")
 	}
 	lobby(tb, w.Dir, from, kind)
@@ -87,7 +88,7 @@ func TestWorldsOfPluginsMoveIntoTheLevel(t *testing.T) {
 				if want := snbt(t, `{game_time:9L,game_type:0,initialized:1b,spawn:{pos:[I;9,70,0],yaw:0f,pitch:0f}}`); !nbt.Equal(own, want) {
 					t.Errorf("its own settings are %s", nbt.Format(own))
 				}
-				if exists(w.Dir) || exists(filepath.Join(o.Dir, workDir)) {
+				if filesys.Exists(w.Dir) || filesys.Exists(filepath.Join(o.Dir, workDir)) {
 					t.Error("something is left behind")
 				}
 				for name, content := range contentOf(t, o.Dir) {
@@ -164,7 +165,7 @@ func TestWorldsOfPluginsThatAreRefused(t *testing.T) {
 			if err := NewWorlds(o).TakeOver(t.Context(), w); err == nil || !strings.Contains(err.Error(), c.want) {
 				t.Errorf("got %v", err)
 			}
-			if !maps.Equal(before, contentOf(t, filepath.Dir(o.Dir))) || exists(filepath.Join(o.Own, backups)) {
+			if !maps.Equal(before, contentOf(t, filepath.Dir(o.Dir))) || filesys.Exists(filepath.Join(o.Own, backups)) {
 				t.Error("something was changed")
 			}
 		})
@@ -192,7 +193,7 @@ func TestWorldsOfPluginsThatAreThereAlready(t *testing.T) {
 	must(t, os.RemoveAll(w.Dir))
 	write(t, filepath.Join(w.Dir, "config.yml"), "of a plugin")
 	must(t, NewWorlds(o).TakeOver(t.Context(), w))
-	if exists(w.To) || exists(filepath.Join(o.Own, backups)) {
+	if filesys.Exists(w.To) || filesys.Exists(filepath.Join(o.Own, backups)) {
 		t.Error("a folder without a world was taken over")
 	}
 }
@@ -215,7 +216,7 @@ func TestInterruptedMoveOfAWorld(t *testing.T) {
 		}
 		o.before = nil
 		must(t, NewWorlds(o).TakeOver(t.Context(), w))
-		if after := contentOf(t, w.To); !strings.HasPrefix(after["region/r.0.0.mca"], "lobby") || exists(w.Dir) || len(backupsOf(t, o, "Lobby")) != 1 {
+		if after := contentOf(t, w.To); !strings.HasPrefix(after["region/r.0.0.mca"], "lobby") || filesys.Exists(w.Dir) || len(backupsOf(t, o, "Lobby")) != 1 {
 			t.Errorf("stop %d: the world has %v", stops, namesOf(after))
 		}
 	}
@@ -234,12 +235,12 @@ func TestWorldsAreCompleteBeforePlugins(t *testing.T) {
 		o.before = nil
 		worlds := NewWorlds(o)
 		worlds.Finish(t.Context())
-		if seen := contentOf(t, w.Dir); !strings.HasPrefix(seen["region/r.0.0.mca"], "lobby") || !hasLevel(w.Dir) || seen["uid.dat"] != uid('l') {
+		if seen := contentOf(t, w.Dir); !strings.HasPrefix(seen["region/r.0.0.mca"], "lobby") || !store.HasLevel(w.Dir) || seen["uid.dat"] != uid('l') {
 			t.Fatalf("stop %d: plugins find %v", stops, namesOf(seen))
 		}
 		must(t, worlds.TakeOver(t.Context(), w))
 		report, _ := os.ReadFile(filepath.Join(o.Own, reportFile))
-		if exists(filepath.Join(w.Dir, workDir)) || len(backupsOf(t, o, "Lobby")) != 1 || !strings.Contains(string(report), "World Lobby") {
+		if filesys.Exists(filepath.Join(w.Dir, workDir)) || len(backupsOf(t, o, "Lobby")) != 1 || !strings.Contains(string(report), "World Lobby") {
 			t.Errorf("stop %d: %d backups, the report says %s", stops, len(backupsOf(t, o, "Lobby")), report)
 		}
 	}
@@ -251,7 +252,7 @@ func TestWorldsAreCompleteBeforePlugins(t *testing.T) {
 	must(t, os.Remove(filepath.Join(w.Dir, "level.dat")))
 	o.before = nil
 	NewWorlds(o).Finish(t.Context())
-	if exists(w.Dir) || !hasChunks(w.To) {
+	if filesys.Exists(w.Dir) || !hasChunks(w.To) {
 		t.Error("the former folder of a world is still there")
 	}
 }
@@ -274,7 +275,7 @@ func TestCopiesOfAWorldHaveOneBackup(t *testing.T) {
 			}
 			must(t, os.CopyFS(next.Dir, os.DirFS(copied)))
 			must(t, worlds.TakeOver(t.Context(), next))
-			if w.To != "" && !exists(filepath.Join(next.To, "region", "r.0.0.mca")) {
+			if w.To != "" && !filesys.Exists(filepath.Join(next.To, "region", "r.0.0.mca")) {
 				t.Errorf("round %d has no land", round)
 			}
 		}
@@ -309,7 +310,7 @@ func TestCopiesOfLandAloneHaveNoBackup(t *testing.T) {
 		region(t, next.Dir, "a map")
 		must(t, worlds.TakeOver(t.Context(), next))
 	}
-	if exists(filepath.Join(o.Own, backups)) {
+	if filesys.Exists(filepath.Join(o.Own, backups)) {
 		t.Error("the copies fill the disk with backups")
 	}
 	must(t, os.Remove(filepath.Join(w.Dir, "level.dat")))

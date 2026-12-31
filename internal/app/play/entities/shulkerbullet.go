@@ -3,6 +3,7 @@ package entities
 import (
 	"math"
 
+	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
@@ -32,7 +33,7 @@ func shulkerFires(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 		return
 	}
 	face := m.Nature.(*Shulker).Face
-	way := facing(opposite(face))
+	way := facing(block.Opposite(face))
 	at := plus(e.Body.Pos, geom.Vec3{X: way.X / 2, Y: 0.5 + way.Y/2, Z: way.Z / 2})
 	shot := s.Shoot(s.Level(e), Shot{Kind: s.Types.ID("minecraft:shulker_bullet"), By: e, At: at, Way: way})
 	if shot == nil {
@@ -74,7 +75,7 @@ func (w *worker) shulkerBulletPrey(e *entity.Entity, x *Projectile) *entity.Enti
 	var id entity.UUID
 	if w.room.ents.ByID(x.prey) == nil {
 		saved, _ := e.Extra.Get("Target")
-		id, _ = uuidOf(saved)
+		id, _ = entity.ReadUUID(saved)
 	}
 	o := w.room.owner(&x.prey, id)
 	if o == nil {
@@ -118,7 +119,7 @@ func shulkerBulletSteers(w *worker, e *entity.Entity, x *Projectile) {
 func (x *Projectile) shulkerBulletTurns(w *worker, at geom.Vec3, here, there geom.BlockPos, way geom.Vec3) {
 	x.turns = shulkerBulletStep * (1 + x.dice.below(shulkerBulletSteps))
 	if center := plus(middle(there), geom.Vec3{Y: 0.5}); between(center, at) < shulkerBulletClose*shulkerBulletClose {
-		f := shulkerBulletSpeed / max(math.Sqrt(squared(way)), tiny)
+		f := shulkerBulletSpeed / max(math.Sqrt(way.Squared()), tiny)
 		x.sided, x.wish = false, overlay(way, f, f, f)
 		return
 	}

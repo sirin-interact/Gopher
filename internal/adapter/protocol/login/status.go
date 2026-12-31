@@ -1,18 +1,19 @@
 package login
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/netip"
-	"unicode/utf16"
 
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/wire"
 	"github.com/sirin-interact/gopher/internal/app/port"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
 type statusJSON struct {
@@ -93,7 +94,7 @@ func (s *Server) statusResponse(reply port.StatusReply) ([]byte, error) {
 	if reply.Online >= 0 {
 		v.Players = &statusPlayers{Max: reply.Max, Online: reply.Online}
 		for _, p := range reply.Sample {
-			v.Players.Sample = append(v.Players.Sample, statusPlayer{dashed(p.ID), p.Name})
+			v.Players.Sample = append(v.Players.Sample, statusPlayer{entity.UUID(p.ID).String(), p.Name})
 		}
 	}
 	if reply.Protocol != 0 {
@@ -106,7 +107,7 @@ func (s *Server) statusResponse(reply port.StatusReply) ([]byte, error) {
 		v.Description = appendJSON(nil, reply.MOTD.Value)
 	}
 	if len(reply.Icon) > 0 {
-		v.Favicon = "data:image/png;base64," + base64.StdEncoding.EncodeToString(reply.Icon)
+		v.Favicon = s.favicon(reply.Icon)
 	}
 	b, err := json.Marshal(v)
 	if err == nil && v.Favicon != "" && tooLong(b) {
@@ -116,16 +117,25 @@ func (s *Server) statusResponse(reply port.StatusReply) ([]byte, error) {
 	return b, err
 }
 
-// tooLong counts UTF-16 units, as the client does.
-func tooLong(b []byte) bool {
-	n := 0
-	for _, r := range string(b) {
-		n += utf16.RuneLen(r)
-	}
-	return n > wire.MaxString
+// favicon is an icon as text, which stays the same for nearly everybody who asks.
+type favicon struct {
+	icon []byte
+	text string
 }
 
-func dashed(id [16]byte) string {
-	s := hex.EncodeToString(id[:])
-	return s[:8] + "-" + s[8:12] + "-" + s[12:16] + "-" + s[16:20] + "-" + s[20:]
+func (s *Server) favicon(icon []byte) string {
+	last := s.icon.Load()
+	if last == nil || !bytes.Equal(last.icon, icon) {
+		last = &favicon{bytes.Clone(icon), "data:image/png;base64," + base64.StdEncoding.EncodeToString(icon)}
+		s.icon.Store(last)
+	}
+	return last.text
+}
+
+// tooLong counts UTF-16 units, as the client does. There are never more of them than bytes.
+func tooLong(b []byte) bool {
+	if len(b) <= wire.MaxString {
+		return false
+	}
+	return text.Units(string(b)) > wire.MaxString
 }

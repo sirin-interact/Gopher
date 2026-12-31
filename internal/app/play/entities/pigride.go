@@ -24,7 +24,7 @@ func (*Pig) save(*Entities, *nbt.Compound)                 {}
 
 func (x *Pig) show(_ *Entities, e *entity.Entity) {
 	name, _ := e.Extra.String("sound_variant")
-	_, x.voice, _ = strings.Cut(string(canonical(name)), ":")
+	_, x.voice, _ = strings.Cut(string(key.Full(name)), ":")
 }
 
 // pigAlters gives pigs their voices, and lets them follow the stick that steers them.

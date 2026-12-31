@@ -434,12 +434,11 @@ func fizzles(s *Entities, e *entity.Entity, m *Mob, _ *deed) { s.fizzle(e, &m.Li
 const (
 	playerFirePause = 20                      // ticks in flames before a player catches fire
 	scratches       = float64(float32(0.003)) // slower movements inside of a bush do not hurt
-	soles           = 0.2
 )
 
 // heat returns the damage of the block below somebody's feet.
 func (s *Entities) heat(sp *entity.Space, feet geom.Vec3) float32 {
-	feet.Y -= soles
+	feet.Y -= sole
 	state, _ := sp.Blocks.Get(blockAt(feet))
 	if t := &s.touches[s.data.States[state].Block]; t.kind == hot {
 		return t.damage
@@ -485,9 +484,7 @@ func (c cells) all() iter.Seq[geom.BlockPos] {
 	}
 }
 
-func blockAt(p geom.Vec3) geom.BlockPos {
-	return geom.BlockPos{X: int32(math.Floor(p.X)), Y: int32(math.Floor(p.Y)), Z: int32(math.Floor(p.Z))}
-}
+func blockAt(p geom.Vec3) geom.BlockPos { return p.Block() }
 
 // isInside tells the blocks around an entity that it is there.
 func (s *Entities) isInside(l *tick.Level, id entity.ID) {

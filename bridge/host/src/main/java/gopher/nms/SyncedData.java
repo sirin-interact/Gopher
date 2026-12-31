@@ -51,7 +51,7 @@ public final class SyncedData {
         form("COMPONENT", value -> Bridges.toOfficial(Texts.fromNbt(value)));
         form("OPTIONAL_COMPONENT", value -> Optional.of(Bridges.toOfficial(Texts.fromNbt(value))));
         form("ITEM_STACK", value -> Bridges.toOfficial(Stacks.fromForeign((Compound) value)));
-        form("BLOCK_STATE", value -> Bridges.toOfficial(BlockForms.of(((Number) value).intValue())));
+        form("BLOCK_STATE", value -> Bridges.toOfficialState(((Number) value).intValue()));
         form("VECTOR3", value -> new Vector3f(number(value, 0), number(value, 1), number(value, 2)));
         form("QUATERNION", value -> new Quaternionf(number(value, 0), number(value, 1), number(value, 2), number(value, 3)));
     }

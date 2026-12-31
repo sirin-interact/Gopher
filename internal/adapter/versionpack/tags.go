@@ -48,7 +48,7 @@ func (e *tagEntry) UnmarshalJSON(b []byte) error {
 	if id == "" {
 		return errors.New("tag entry without id")
 	}
-	e.id = toKey(id)
+	e.id = key.Full(id)
 	return nil
 }
 

@@ -7,16 +7,7 @@ import (
 	"strings"
 
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
-	"github.com/sirin-interact/gopher/internal/domain/text"
 )
-
-func translate(key string, args ...any) text.Text {
-	c := nbt.NewCompound().Put("translate", key)
-	if len(args) > 0 {
-		c.Put("with", nbt.NewList(nbt.String, args...))
-	}
-	return text.Text{Value: c}
-}
 
 // NBT has no booleans, but the JSON form of a component insists on them here.
 var flags = map[string]bool{
@@ -40,7 +31,7 @@ func appendJSON(b []byte, v any) []byte {
 	case []int64:
 		return appendArray(b, len(v), func(b []byte, i int) []byte { return strconv.AppendInt(b, v[i], 10) })
 	case *nbt.List:
-		return appendArray(b, v.Len(), func(b []byte, i int) []byte { return appendJSON(b, unwrap(v.Items[i])) })
+		return appendArray(b, v.Len(), func(b []byte, i int) []byte { return appendJSON(b, nbt.Unwrap(v.Items[i])) })
 	case *nbt.Compound:
 		b = append(b, '{')
 		for i := range v.Len() {
@@ -81,19 +72,9 @@ func appendFloat(b []byte, v float64, bits int) []byte {
 	return strconv.AppendFloat(b, v, 'g', -1, bits)
 }
 
-// unwrap undoes {"": value}, the form of list elements when a list mixes types.
-func unwrap(v any) any {
-	if c, ok := v.(*nbt.Compound); ok && c.Len() == 1 {
-		if inner, ok := c.Get(""); ok {
-			return inner
-		}
-	}
-	return v
-}
-
 // plain is the text without styles, for logs and for clients that know no components.
 func plain(v any) string {
-	switch v := unwrap(v).(type) {
+	switch v := nbt.Unwrap(v).(type) {
 	case string:
 		return v
 	case *nbt.List:

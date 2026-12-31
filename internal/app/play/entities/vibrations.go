@@ -42,13 +42,14 @@ type keen struct {
 // Keen returns the beings of a level that hear noises as sculk does.
 func (s *Entities) Keen(l *tick.Level) []*entity.Entity {
 	r := s.rooms[l.Index]
-	if r == nil || !r.has(s.classes["Warden"]) {
+	kinds := s.classes["Warden"]
+	if r == nil || !r.has(kinds) {
 		return nil
 	}
 	if k := &r.keen; k.seen != s.clock+1 {
 		k.list, k.seen = k.list[:0], s.clock+1
 		for e := range r.ents.All() {
-			if contains(s.classes["Warden"], e.Type) {
+			if contains(kinds, e.Type) {
 				k.list = append(k.list, e)
 			}
 		}
@@ -147,16 +148,16 @@ func (s *Entities) loadNoise(from *nbt.Compound) vibration {
 	one, _ := from.Compound("event")
 	at, ok := vector(one, "pos")
 	name, _ := one.String("game_event")
-	what := s.data.ID(gameEvents, canonical(name))
+	what := s.data.ID(gameEvents, key.Full(name))
 	if !ok || what == registry.None {
 		return vibration{}
 	}
 	far := decimal(one, "distance", 0)
 	v := vibration{on: true, far: far * far, at: at, what: what}
 	source, _ := one.Get("source")
-	v.by, _ = uuidOf(source)
+	v.by, _ = entity.ReadUUID(source)
 	owner, _ := one.Get("projectile_owner")
-	v.owner, _ = uuidOf(owner)
+	v.owner, _ = entity.ReadUUID(owner)
 	return v
 }
 

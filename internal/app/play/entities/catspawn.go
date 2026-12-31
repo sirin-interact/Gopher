@@ -33,7 +33,7 @@ func (s *Entities) catsCome(r *room) {
 	if !s.active(r, at.Chunk()) || !s.roomy(r, kind, at) || !r.space.Free(s.sizeOf(kind).At(spot), entity.Stance{}) {
 		return
 	}
-	low := geom.Vec3{X: float64(at.X), Y: float64(at.Y), Z: float64(at.Z)}
+	low := at.Corner()
 	here := geom.AABB{Min: low, Max: plus(low, geom.Vec3{X: 1, Y: 1, Z: 1})}
 	others := 0
 	r.ents.InBox(entity.Grow(here, catsSide, catsUp, catsSide), func(e *entity.Entity) bool {

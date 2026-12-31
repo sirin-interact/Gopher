@@ -16,7 +16,6 @@ import (
 )
 
 func TestZombiesHunt(t *testing.T) {
-	t.Skip("the new steering is on its way")
 	b := newMeadow(t, nil)
 	p, _ := b.join("Anna", 0.5, 64, 0.5)
 	z, m := b.put("zombie", 14.5, 64, 0.5)

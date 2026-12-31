@@ -82,13 +82,6 @@ func wrap(degrees float32) float32 {
 	return float32(d)
 }
 
-func minus(a, b geom.Vec3) geom.Vec3 { return geom.Vec3{X: a.X - b.X, Y: a.Y - b.Y, Z: a.Z - b.Z} }
-func squared(v geom.Vec3) float64    { return v.X*v.X + v.Y*v.Y + v.Z*v.Z }
-
-func chunkOf(p geom.Vec3) geom.ChunkPos {
-	return geom.ChunkPos{X: int32(math.Floor(p.X / 16)), Z: int32(math.Floor(p.Z / 16))}
-}
-
 const badMove = "multiplayer.disconnect.invalid_player_movement"
 
 func (p *Player) move(m in.Move) {
@@ -139,7 +132,7 @@ func (p *Player) step(m in.Move) {
 	if p.body.Vehicle == 0 && m.HasPos {
 		to.Pos = geom.Vec3{X: clamp(m.Pos.X, farthest), Y: clamp(m.Pos.Y, highest), Z: clamp(m.Pos.Z, farthest)}
 		if from.Pose == poseSleeping {
-			if squared(minus(to.Pos, from.Pos)) > 1 {
+			if to.Pos.Minus(from.Pos).Squared() > 1 {
 				p.place(from.Pos, from.Rot, 0)
 			}
 			return
@@ -192,30 +185,30 @@ func (p *Player) allowed(from *entity.Body, to geom.Vec3) bool {
 	}
 	if p.hurries(from, to, w.moves) {
 		ok, warns := p.fails(to, TooQuickly, true)
-		if whole := minus(to, w.start); warns {
+		if whole := to.Minus(w.start); warns {
 			p.scold("%s moved too quickly! %v,%v,%v", p.profile.Name, whole.X, whole.Y, whole.Z)
 		}
 		if !ok {
 			return false
 		}
 	}
-	if p.level.Blocks.Column(chunkOf(to)) == nil {
+	if p.level.Blocks.Column(to.Chunk()) == nil {
 		ok, _ := p.fails(to, IntoTheUnknown, false)
 		return ok
 	}
 	if p.mode == spectator {
 		return true
 	}
-	by := minus(to, from.Pos)
+	by := to.Minus(from.Pos)
 	s := p.s.opt.Game.Step(p.level, p.body, by)
 	if !s.Loaded {
 		return false
 	}
-	rest := minus(by, s.Got)
+	rest := by.Minus(s.Got)
 	if math.Abs(rest.Y) < 0.5 {
 		rest.Y = 0
 	}
-	if wrong := p.mode != creative && squared(rest) > p.s.Settings().MovedWrongly; wrong && !s.Stuck {
+	if wrong := p.mode != creative && rest.Squared() > p.s.Settings().MovedWrongly; wrong && !s.Stuck {
 		ok, warns := p.fails(to, Wrongly, true)
 		if warns {
 			p.scold("%s moved wrongly!", p.profile.Name)
@@ -249,7 +242,7 @@ func (p *Player) hurries(from *entity.Body, to geom.Vec3, moves int) bool {
 		moves = 1
 	}
 	scale := p.s.Settings().MovedTooQuickly / usualSpeed
-	return squared(minus(to, p.walk.start))-squared(from.Vel) > limit*scale*scale*float64(moves) && p.s.opt.Game.Hurries(p.level, p.body)
+	return to.Minus(p.walk.start).Squared()-from.Vel.Squared() > limit*scale*scale*float64(moves) && p.s.opt.Game.Hurries(p.level, p.body)
 }
 
 const scoldEvery = 20 // ticks
@@ -278,7 +271,7 @@ func (p *Player) jump(to *entity.Body) bool {
 // far notices that a player is so far from the last place that plugins should hear of it.
 func (w *walk) far(to geom.Vec3, rot geom.Rot) bool {
 	turned := math.Abs(float64(w.toldAngle.Yaw-rot.Yaw)) + math.Abs(float64(w.toldAngle.Pitch-rot.Pitch))
-	if squared(minus(to, w.told)) <= eventMove && turned <= eventTurn {
+	if to.Minus(w.told).Squared() <= eventMove && turned <= eventTurn {
 		return false
 	}
 	w.told, w.toldAngle = to, rot

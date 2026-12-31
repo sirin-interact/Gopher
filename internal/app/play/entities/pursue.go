@@ -9,11 +9,15 @@ import (
 
 // pursuit is what a being remembers from tick to tick about whom it goes after, fights or climbs to.
 type pursuit struct {
+	begun uint64 // when its fight began
 	seen  uint64 // the last tick in which it wanted to get closer
 	wait  int32  // looks until it asks for another way
 	tried bool   // it has just looked for one, and wait does not count yet whether that got there
 
 	looked uint64 // when it looked last whether it can fight
+
+	climbs, over bool // to the block at up, once its way is over
+	up           geom.BlockPos
 }
 
 const mostFailed = 4 // ways in a row that make a being less eager
@@ -34,7 +38,7 @@ func (t *thought) closesIn(o *entity.Entity, pace float64) {
 	from, at := m.from, m.at
 	w.gone = append(w.gone[:0], m.way...)
 	t.headsFor(o, pace, 0)
-	if from == m.from && slices.Equal(w.gone, m.way) {
+	if m.pursuit.climbs, m.pursuit.up = true, blockAt(o.Body.Pos); from == m.from && slices.Equal(w.gone, m.way) {
 		m.at = at
 	}
 }
@@ -122,7 +126,9 @@ func fightsWith(rank int8, pace float64, when func(*thought) bool, f fighting) g
 		if !f.begins(t, whom) {
 			return false
 		}
-		t.plan(deed{do: threatens, n: 1})
+		if t.m.mind.pursuit.begun = t.w.s.clock; !f.arms {
+			t.plan(deed{do: threatens, n: 1})
+		}
 		return true
 	}, stay: func(t *thought) bool { return f.goesOn(t, whom(t)) }, run: func(t *thought) {
 		m, o := &t.m.mind, t.prey()
@@ -142,13 +148,16 @@ func fightsWith(rank int8, pace float64, when func(*thought) bool, f fighting) g
 		if !f.arms {
 			return
 		}
-		if up := f.raises(t, o); up != t.e.Flag(t.w.s.known.mobFlags, mobAngry) {
+		if up := f.raises(t); up != t.e.Flag(t.w.s.known.mobFlags, mobAngry) {
 			t.plan(deed{do: threatens, n: float32(switched(up))})
 		}
 	}, end: standsDown}
 }
 
-const fightLooks = 20 // ticks between two looks whether a being can fight, also while there is nobody to
+const (
+	fightLooks = 20 // ticks between two looks whether a being can fight, also while there is nobody to
+	armsRise   = 4  // ticks after the beginning
+)
 
 // begins reports whether a being starts to fight now. That needs a way, even one that does not get there.
 func (f *fighting) begins(t *thought, whom func(*thought) *entity.Entity) bool {
@@ -175,7 +184,7 @@ func (f *fighting) begins(t *thought, whom func(*thought) *entity.Entity) bool {
 		return false
 	}
 	m.rest = 0
-	*x = pursuit{seen: now, looked: now}
+	*x = pursuit{seen: now, looked: now, climbs: true, up: blockAt(o.Body.Pos)}
 	return true
 }
 
@@ -189,18 +198,26 @@ func (f *fighting) strikes(t *thought, o *entity.Entity) bool {
 	return t.m.mind.rest == 0 && t.reaches(o) && t.sees(o)
 }
 
-// raises reports whether the arms of a being that fights are up now.
-func (f *fighting) raises(*thought, *entity.Entity) bool { return true }
+// raises reports whether the arms of a being that fights are up now: some ticks after the beginning, and in the second half of each pause.
+func (f *fighting) raises(t *thought) bool {
+	return t.w.s.clock-t.m.mind.pursuit.begun >= armsRise && t.m.mind.rest < f.pause/2
+}
 
 // --- walls --------------------------------------------------------------------------------------------------------------
 
-// climbsOn reports whether a being that can climb goes straight to a place in this tick, whatever its way says.
+// climbsOn reports whether a being that can climb goes straight to a place in this tick: once its way is over, to the corner of the block that
+// its target was in when it looked for that way. If it is close to the middle of that block by then, it stays where it is.
 func (t *thought) climbsOn() (to geom.Vec3, on bool) {
-	// Behind the end of its way it goes straight on, up the walls.
-	o := t.prey()
-	if o == nil || t.walking() {
+	m := &t.m.mind
+	x := &m.pursuit
+	was := x.over
+	if x.over = !t.walking(); !x.over || !was || !x.climbs || t.prey() == nil {
 		return geom.Vec3{}, false
 	}
-	t.m.mind.pace = 1
-	return o.Body.Pos, true
+	p, near := x.up, float64(t.b.Size.Width)
+	if x.climbs = between(geom.Vec3{X: float64(p.X) + 0.5, Y: float64(p.Y) + 0.5, Z: float64(p.Z) + 0.5}, t.b.Pos) >= near*near; !x.climbs {
+		return geom.Vec3{}, false
+	}
+	m.pace = 1
+	return geom.Vec3{X: float64(p.X), Y: float64(p.Y), Z: float64(p.Z)}, true
 }

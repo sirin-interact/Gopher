@@ -223,7 +223,7 @@ func crowded(t *testing.T, workers int) uint64 {
 	e.AddSerial(serialFunc{"index", func(*Tick) {
 		clear(byChunk)
 		for id := range entity.ID(entities) {
-			c := chunkOf(st.list[id+1].Body.Pos)
+			c := st.list[id+1].Body.Pos.Chunk()
 			byChunk[c] = append(byChunk[c], id+1)
 		}
 	}})

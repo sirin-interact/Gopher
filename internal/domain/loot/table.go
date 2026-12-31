@@ -164,8 +164,7 @@ func (p *parser) lacksTable(n datafile.Node) {
 }
 
 func (p *parser) document(kind string, name key.Key) ([]byte, bool) {
-	namespace, path, _ := strings.Cut(string(name), ":")
-	if file := "data/" + namespace + "/" + kind + "/" + path + ".json"; !p.early {
+	if file := registry.PathOf(kind, name, ".json"); !p.early {
 		return p.items.Data.File(file)
 	} else if p.items.Data.Files != nil {
 		return p.items.Data.Files(file)

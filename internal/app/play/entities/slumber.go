@@ -6,6 +6,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/app/play/places"
 	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/entity/path"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -165,7 +166,7 @@ func villagerVisits(rank int8) goal {
 // footOf returns where the other half of a bed is.
 func (s *Entities) footOf(head registry.State, at geom.BlockPos) geom.BlockPos {
 	way, _ := s.data.BlockOf(head).Value(head, "facing")
-	return beside(at, opposite(geom.Face(slices.Index(copperGolemFaces, way))))
+	return beside(at, block.Opposite(geom.Face(slices.Index(copperGolemFaces, way))))
 }
 
 // occupy marks both halves of a bed as used or free.

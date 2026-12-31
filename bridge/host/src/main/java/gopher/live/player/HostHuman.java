@@ -5,12 +5,14 @@ import gopher.gen.Flag;
 import gopher.gen.Loc;
 import gopher.gen.Num;
 import gopher.gen.OpException;
+import gopher.gen.ViewInfo;
 import gopher.live.Lent;
 import gopher.live.Live;
 import gopher.live.Registries;
 import gopher.live.entity.Entities;
 import gopher.live.entity.HostLiving;
 import gopher.live.entity.Spawner;
+import gopher.live.inventory.HostInventory;
 import gopher.live.inventory.HostPlayerInventory;
 import gopher.live.inventory.HostView;
 import gopher.live.inventory.PluginWindow;
@@ -120,7 +122,12 @@ public abstract class HostHuman extends HostLiving implements HumanEntity {
     public HostView view(int id) {
         HostView known = view;
         if (known == null || id == HostView.CURRENT || known.id() != id) {
-            HostView fresh = HostView.current(this);
+            ViewInfo open = Live.core().viewInfo(getEntityId());
+            HostInventory top = HostView.topOf(this, open);
+            if (planned == null && known != null && known.id() == open.view()) {
+                return known;
+            }
+            HostView fresh = HostView.open(this, open, top);
             if (planned != null && planned.becomes(fresh)) {
                 fresh = planned;
             }
@@ -406,7 +413,7 @@ public abstract class HostHuman extends HostLiving implements HumanEntity {
 
     @Override
     public int getCooldown(Key group) {
-        return field("cooldown:" + group.asString()) instanceof Number ticks ? ticks.intValue() : 0;
+        return integer("cooldown:" + group.asString(), 0);
     }
 
     @Override

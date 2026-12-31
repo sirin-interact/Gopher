@@ -12,6 +12,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/entity/entitytest"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
@@ -482,5 +483,35 @@ func BenchmarkMove(b *testing.B) {
 	for range b.N {
 		body := entity.Body{Pos: geom.Vec3{X: 0.5, Y: 64.02, Z: 0.5}, Vel: geom.Vec3{X: 0.1, Y: -0.04, Z: 0.1}, Size: entity.Size{Width: 0.25, Height: 0.25}}
 		space.Move(&body, &traits)
+	}
+}
+
+// TestFluidsOfStates compares what shapes know about water and lava with the tags, also when a datapack changes those.
+func TestFluidsOfStates(t *testing.T) {
+	const fluids = "minecraft:fluid"
+	d := entitytest.New()
+	d.Fluids = append(d.Fluids, registry.FluidState{Fluid: 1}, registry.FluidState{Fluid: 2, Amount: 8}) // water that ran dry, and other lava
+	d.States[len(d.States)-1].Fluid, d.States[len(d.States)-2].Fluid = uint16(len(d.Fluids)-1), uint16(len(d.Fluids)-2)
+	shapes := entity.NewShapes(d)
+	for _, tags := range []map[key.Key][]registry.ID{d.Tags[fluids], {"minecraft:water": {2}, "minecraft:lava": {1}}, {"minecraft:water": {1, 2}, "minecraft:lava": {2}}, {}} {
+		d.Tags[fluids] = tags
+		shapes.Renew()
+		wet, hot := 0, 0
+		for i := range d.States {
+			f, state := d.Fluids[d.States[i].Fluid], registry.State(i)
+			water, lava := f.Amount > 0 && d.Tagged(fluids, "minecraft:water", f.Fluid), f.Amount > 0 && d.Tagged(fluids, "minecraft:lava", f.Fluid)
+			if shapes.Water(state) != water || shapes.Lava(state) != lava {
+				t.Fatalf("state %d has water %v and lava %v, want %v and %v", i, shapes.Water(state), shapes.Lava(state), water, lava)
+			}
+			if water {
+				wet++
+			}
+			if lava {
+				hot++
+			}
+		}
+		if len(tags) > 0 && (wet == 0 || hot == 0) {
+			t.Error("there are no fluids")
+		}
 	}
 }

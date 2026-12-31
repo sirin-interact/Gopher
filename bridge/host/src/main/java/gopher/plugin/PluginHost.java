@@ -74,9 +74,10 @@ public final class PluginHost implements DependencyContext {
     private final Subscriptions subscriptions = new Subscriptions();
     private final Silence silence = new Silence();
     private final EarlyChanges changes;
+    private final InternalsList internals = new InternalsList();
     /** One for each thread, because it can only work for one plugin at a time. */
     private final ThreadLocal<LibraryLoader> libraryLoaders = ThreadLocal.withInitial(() -> new LibraryLoader(PluginHost.this.logger));
-    private volatile List<PluginEntry> plugins = List.of();
+    private volatile PluginTable plugins = new PluginTable(List.of());
     private ShownPlugins shown;
     private PermissionFile permissionFile;
     private boolean commandsCollected;
@@ -156,7 +157,6 @@ public final class PluginHost implements DependencyContext {
 
     /** Reads the plugin folder. Plugins that cannot work here are left out and named. */
     public void discover() {
-        InternalsList internals = new InternalsList();
         Map<String, PluginEntry> found = new LinkedHashMap<>();
         List<Path> more = PluginJars.more(context.serverFolder());
         for (PluginEntry entry : new PluginFolder(folder, more, HostSettings.UPDATE_FOLDER, logger).read()) {
@@ -171,11 +171,12 @@ public final class PluginHost implements DependencyContext {
                         + ", ignoring " + entry.file.getFileName());
             }
         }
-        plugins = LoadOrder.of(found.values(), cycle ->
+        List<PluginEntry> sorted = LoadOrder.of(found.values(), cycle ->
                 logger.warning("Plugins depend on each other in a circle, their order is a guess: " + cycle));
-        for (int i = 0; i < plugins.size(); i++) {
-            plugins.get(i).index = i;
+        for (int i = 0; i < sorted.size(); i++) {
+            sorted.get(i).index = i;
         }
+        plugins = new PluginTable(sorted);
         permissionFile = new PermissionFile(context.serverFolder().resolve(HostSettings.PERMISSION_FILE), Bukkit.getPluginManager(), logger);
     }
 
@@ -183,11 +184,11 @@ public final class PluginHost implements DependencyContext {
     public void link() {
         int threads = Math.clamp(Runtime.getRuntime().availableProcessors() / 2, 1, 4);
         try (ExecutorService pool = Executors.newFixedThreadPool(threads)) {
-            for (PluginEntry entry : plugins) {
+            for (PluginEntry entry : plugins.entries()) {
                 pool.execute(() -> entry.relinker = relinker(entry));
             }
         }
-        for (PluginEntry entry : plugins) {
+        for (PluginEntry entry : plugins.entries()) {
             reportLinks(entry);
         }
     }
@@ -196,7 +197,7 @@ public final class PluginHost implements DependencyContext {
         String apiVersion = entry.meta.getAPIVersion();
         boolean legacy = entry.paper() == null
                 && (apiVersion == null || Arrays.compare(versionNumbers(apiVersion), new int[] {1, 13, 0}) < 0);
-        return new Relinker(context.synthesizer().index(), entry.file, legacy, !new InternalsList().hides(entry.name()), logger);
+        return new Relinker(context.synthesizer().index(), entry.file, legacy, !internals.hides(entry.name()), logger);
     }
 
     private void reportLinks(PluginEntry entry) {
@@ -209,7 +210,7 @@ public final class PluginHost implements DependencyContext {
 
     /** One line for each plugin that uses something that is not here. */
     public List<String> doubts() {
-        return plugins.stream().filter(entry -> entry.relinker != null && !entry.relinker.report().complete())
+        return plugins.entries().stream().filter(entry -> entry.relinker != null && !entry.relinker.report().complete())
                 .map(PluginHost::about).toList();
     }
 
@@ -224,7 +225,7 @@ public final class PluginHost implements DependencyContext {
 
     /** Runs the loaders and bootstrappers of paper-plugin.yml plugins, before anything else of any plugin. */
     public void bootstrap() {
-        for (PluginEntry entry : LoadOrder.forBootstrap(plugins, cycle ->
+        for (PluginEntry entry : LoadOrder.forBootstrap(plugins.entries(), cycle ->
                 logger.warning("Bootstrappers depend on each other in a circle: " + cycle))) {
             if (entry.paper() == null) {
                 continue;
@@ -331,18 +332,18 @@ public final class PluginHost implements DependencyContext {
     public List<String> load() {
         try (ExecutorService pool = Executors.newFixedThreadPool(LIBRARIES_AT_ONCE)) {
             fetchLibraries(pool);
-            for (PluginEntry entry : plugins) {
+            for (PluginEntry entry : plugins.entries()) {
                 if (entry.state != PluginEntry.State.FAILED) {
                     construct(entry);
                 }
             }
         }
-        for (PluginEntry entry : plugins) {
+        for (PluginEntry entry : plugins.entries()) {
             if (entry.state == PluginEntry.State.LOADED) {
                 onLoad(entry);
             }
         }
-        return plugins.stream().map(PluginEntry::name).toList();
+        return plugins.entries().stream().map(PluginEntry::name).toList();
     }
 
     private void construct(PluginEntry entry) {
@@ -356,6 +357,7 @@ public final class PluginHost implements DependencyContext {
                 }
             }
             entry.plugin = entry.paper() == null ? createPlugin(entry) : createPaperPlugin(entry);
+            plugins = new PluginTable(plugins.entries());
             shown.add(entry.plugin);
             entry.state = PluginEntry.State.LOADED;
         } catch (UnknownDependencyException e) {
@@ -408,7 +410,7 @@ public final class PluginHost implements DependencyContext {
 
     /** Begins with the libraries of all plugins that need no code of their own for that. After an update that can be hundreds of files. */
     private void fetchLibraries(ExecutorService pool) {
-        List<PluginEntry> those = plugins.stream().filter(entry -> entry.state != PluginEntry.State.FAILED
+        List<PluginEntry> those = plugins.entries().stream().filter(entry -> entry.state != PluginEntry.State.FAILED
                 && entry.meta instanceof PluginDescriptionFile description && description.getPaperPluginLoader() == null
                 && !description.getLibraries().isEmpty()).toList();
         if (those.size() < 2) {
@@ -433,8 +435,7 @@ public final class PluginHost implements DependencyContext {
     }
 
     private ClassLoader sight(PluginEntry entry) {
-        InternalsList known = new InternalsList();
-        return known.hides(entry.name()) ? new Blinkers(context.loader(), known.looksAround(entry.name())) : context.loader();
+        return internals.hides(entry.name()) ? new Blinkers(context.loader(), internals.looksAround(entry.name())) : context.loader();
     }
 
     private void onLoad(PluginEntry entry) {
@@ -470,12 +471,12 @@ public final class PluginHost implements DependencyContext {
     /** Adapts one class. Called by the class loader of the API. */
     public byte[] relink(PluginDescriptionFile description, String path, byte[] classFile) {
         int index = indexOf(description);
-        PluginEntry entry = index == Activity.NOBODY ? null : plugins.get(index);
+        PluginEntry entry = index == Activity.NOBODY ? null : plugins.entries().get(index);
         return entry == null || entry.relinker == null ? classFile : entry.relinker.process(path, classFile);
     }
 
     public void enable(PluginLoadOrder stage) {
-        for (PluginEntry entry : plugins) {
+        for (PluginEntry entry : plugins.entries()) {
             if (entry.state == PluginEntry.State.LOADED && entry.meta.getLoadOrder() == stage) {
                 enable(entry);
             }
@@ -483,7 +484,7 @@ public final class PluginHost implements DependencyContext {
     }
 
     void enable(Plugin plugin) {
-        PluginEntry entry = entryOf(plugin);
+        PluginEntry entry = plugins.of(plugin);
         if (entry == null) {
             throw new IllegalArgumentException(plugin.getName() + " was not loaded by this server");
         }
@@ -546,14 +547,14 @@ public final class PluginHost implements DependencyContext {
     }
 
     void disable(Plugin plugin) {
-        PluginEntry entry = entryOf(plugin);
+        PluginEntry entry = plugins.of(plugin);
         if (entry != null) {
             disable(entry);
         }
     }
 
     public void disableAll() {
-        for (PluginEntry entry : plugins.reversed()) {
+        for (PluginEntry entry : plugins.entries().reversed()) {
             if (entry.plugin != null) {
                 disable(entry);
             }
@@ -618,25 +619,25 @@ public final class PluginHost implements DependencyContext {
     /** Loads a jar while the server runs, for plugin managers. The caller enables it. */
     Plugin loadLate(Path file) throws InvalidPluginException {
         PluginEntry entry = read(file);
-        String reason = new InternalsList().lateRefusal(entry.name());
+        String reason = internals.lateRefusal(entry.name());
         if (reason != null) {
             throw new InvalidPluginException(entry.name() + ' ' + entry.meta.getVersion() + " is not loaded: it " + reason);
         }
-        PluginEntry earlier = plugins.stream().filter(known -> known.name().equals(entry.name())).findAny().orElse(null);
+        PluginEntry earlier = plugins.entries().stream().filter(known -> known.name().equals(entry.name())).findAny().orElse(null);
         if (earlier != null && earlier.state == PluginEntry.State.ENABLED) {
             throw new InvalidPluginException(entry.name() + " is enabled already");
         }
         if (earlier != null && earlier.plugin != null) {
             shown.remove(earlier.plugin);
         }
-        entry.index = earlier == null ? plugins.size() : earlier.index;
-        List<PluginEntry> changed = new ArrayList<>(plugins);
+        entry.index = earlier == null ? plugins.entries().size() : earlier.index;
+        List<PluginEntry> changed = new ArrayList<>(plugins.entries());
         if (earlier == null) {
             changed.add(entry);
         } else {
             changed.set(earlier.index, entry);
         }
-        plugins = List.copyOf(changed);
+        plugins = new PluginTable(changed);
         entry.relinker = relinker(entry);
         reportLinks(entry);
         if (entry.paper() != null) {
@@ -659,30 +660,15 @@ public final class PluginHost implements DependencyContext {
 
     /** Plugins that a plugin manager has removed are not found. */
     private PluginEntry find(String name) {
-        PluginEntry provider = null;
-        for (PluginEntry entry : plugins) {
-            if (!entry.answersTo(name) || entry.plugin != null && !shown.contains(entry.plugin)) {
-                continue;
-            }
-            if (entry.name().equals(name)) {
-                return entry;
-            }
-            provider = provider == null ? entry : provider;
-        }
-        return provider;
+        return plugins.find(name, this::isShown);
     }
 
-    private PluginEntry entryOf(Plugin plugin) {
-        for (PluginEntry entry : plugins) {
-            if (entry.plugin == plugin) {
-                return entry;
-            }
-        }
-        return null;
+    private boolean isShown(PluginEntry entry) {
+        return entry.plugin == null || shown.contains(entry.plugin);
     }
 
     int indexOf(PluginMeta plugin) {
-        for (PluginEntry entry : plugins) {
+        for (PluginEntry entry : plugins.entries()) {
             if (entry.meta == plugin) {
                 return entry.index;
             }
@@ -691,7 +677,7 @@ public final class PluginHost implements DependencyContext {
     }
 
     int indexOf(Plugin plugin) {
-        PluginEntry entry = plugin == null ? null : entryOf(plugin);
+        PluginEntry entry = plugins.of(plugin);
         return entry == null ? Activity.NOBODY : entry.index;
     }
 
@@ -701,7 +687,8 @@ public final class PluginHost implements DependencyContext {
     }
 
     Plugin[] plugins() {
-        return plugins.stream().filter(entry -> entry.plugin != null && shown.lists(entry.plugin))
+        Set<Object> listed = new HashSet<>(Arrays.asList(shown.plugins().toArray())); // a copy, because other threads ask too
+        return plugins.entries().stream().filter(entry -> entry.plugin != null && listed.contains(entry.plugin))
                 .map(entry -> entry.plugin).toArray(Plugin[]::new);
     }
 
@@ -717,36 +704,25 @@ public final class PluginHost implements DependencyContext {
 
     /** Whether the plugin names the other one, directly or through others, as a hard or soft dependency. */
     boolean dependsOn(PluginMeta plugin, PluginMeta dependency) {
-        return dependsOn(plugin, dependency, new HashSet<>());
+        return PluginTable.isNamed(neededBy(plugin), dependency);
     }
 
-    /** Whether the plugin is one of these, or one that these name, directly or through others. */
-    boolean leadsTo(List<String> names, PluginMeta plugin) {
-        return anyLeadsTo(names, plugin, new HashSet<>());
+    /** The names of all that the plugin has as hard or soft dependencies, directly or through others. */
+    Set<String> neededBy(PluginMeta plugin) {
+        List<String> names = new ArrayList<>(plugin.getPluginDependencies());
+        names.addAll(plugin.getPluginSoftDependencies());
+        return namesFrom(names);
     }
 
-    private boolean dependsOn(PluginMeta plugin, PluginMeta dependency, Set<String> seen) {
-        return anyLeadsTo(plugin.getPluginDependencies(), dependency, seen)
-                || anyLeadsTo(plugin.getPluginSoftDependencies(), dependency, seen);
-    }
-
-    private boolean anyLeadsTo(List<String> names, PluginMeta dependency, Set<String> seen) {
-        for (String name : names) {
-            if (name.equals(dependency.getName()) || dependency.getProvidedPlugins().contains(name)) {
-                return true;
-            }
-            PluginEntry entry = find(name);
-            if (entry != null && seen.add(name) && dependsOn(entry.meta, dependency, seen)) {
-                return true;
-            }
-        }
-        return false;
+    /** These names, and those that the plugins behind them need. */
+    Set<String> namesFrom(List<String> names) {
+        return plugins.namesFrom(names, this::isShown);
     }
 
     /** The plugin whose code is on the stack of a thread, or null. */
     private String ownerOf(StackTraceElement[] stack) {
         for (StackTraceElement frame : stack) {
-            for (PluginEntry entry : plugins) {
+            for (PluginEntry entry : plugins.entries()) {
                 if (entry.plugin != null && frame.getClassLoaderName() != null
                         && frame.getClassLoaderName().equals(entry.plugin.getClass().getClassLoader().getName())) {
                     return entry.name();
@@ -758,7 +734,7 @@ public final class PluginHost implements DependencyContext {
 
     /** The jar of a plugin, or null. */
     public Path fileOf(Plugin plugin) {
-        PluginEntry entry = entryOf(plugin);
+        PluginEntry entry = plugins.of(plugin);
         return entry == null ? null : entry.file;
     }
 
@@ -768,7 +744,7 @@ public final class PluginHost implements DependencyContext {
 
     /** The name of the plugin with an index of Activity, or null for nobody. */
     public String nameOf(int index) {
-        return index == Activity.NOBODY ? null : plugins.get(index).name();
+        return index == Activity.NOBODY ? null : plugins.entries().get(index).name();
     }
 
     /** Names the threads that plugins forgot to stop. Idle ones have no plugin code on their stack. */

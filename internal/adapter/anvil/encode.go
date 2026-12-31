@@ -151,10 +151,7 @@ func (c *dialect) appendBlockEntities(b []byte, col *world.Column) []byte {
 		b = appendInt(b, "z", e.Pos.Z)
 		all := e.Extra
 		if d, ok := e.Data.(BlockEntityData); ok {
-			all = nbt.NewCompound()
-			for name, v := range e.Extra.All() {
-				all.Put(name, v)
-			}
+			all = e.Extra.Copy()
 			d.Save(all)
 		}
 		for name, v := range all.All() {

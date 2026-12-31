@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/sirin-interact/gopher/internal/adapter/store"
+	"github.com/sirin-interact/gopher/internal/platform/filesys"
 )
 
 const movedFile = "moved.json"
@@ -44,7 +45,7 @@ func NewWorlds(o Options) *Worlds {
 	}
 	for _, dir := range found {
 		w.early[sameName(dir)] = true
-		if exists(filepath.Join(dir, workDir)) {
+		if filesys.Exists(filepath.Join(dir, workDir)) {
 			w.begun = append(w.begun, dir)
 		}
 	}
@@ -70,10 +71,10 @@ func (w *Worlds) Finish(ctx context.Context) {
 
 func (t *takeover) finish(ctx context.Context) error {
 	var m moved
-	if err := readJSON(filepath.Join(t.Dir, workDir, movedFile), &m); err == nil && exists(m.To) {
+	if err := readJSON(filepath.Join(t.Dir, workDir, movedFile), &m); err == nil && filesys.Exists(m.To) {
 		return t.dropMoved()
 	}
-	if !exists(journalFile(t.Dir)) {
+	if !filesys.Exists(journalFile(t.Dir)) {
 		return nil // nothing of the world itself has changed
 	}
 	if err := t.lock([]string{""}); err != nil {
@@ -103,7 +104,7 @@ func worldsIn(top string) (found []string, err error) {
 			return nil
 		case err != nil || !d.IsDir() && d.Type()&fs.ModeSymlink == 0 || path == top:
 			return err
-		case hasLevel(path) || exists(filepath.Join(path, workDir)):
+		case store.HasLevel(path) || filesys.Exists(filepath.Join(path, workDir)):
 			found = append(found, path)
 		case d.IsDir() && !strings.HasPrefix(name, ".") && !slices.Contains([]string{"plugins", "libraries", "versions", "cache", "logs"}, name) &&
 			strings.Count(name, string(filepath.Separator)) < worldsDeep-1:
@@ -114,10 +115,6 @@ func worldsIn(top string) (found []string, err error) {
 		}
 		return nil
 	})
-}
-
-func hasLevel(dir string) bool {
-	return exists(filepath.Join(dir, "level.dat")) || exists(filepath.Join(dir, "level.dat_old"))
 }
 
 // TakeOver gets a world ready for this server before it is opened. It does nothing for one that is new or was ready before.
@@ -147,7 +144,7 @@ func (t *takeover) hasBackup(w origin) bool {
 		return false
 	}
 	for _, r := range t.known() {
-		if r.Seed == seed && r.Backup != "" && exists(r.Backup) {
+		if r.Seed == seed && r.Backup != "" && filesys.Exists(r.Backup) {
 			return true
 		}
 	}
@@ -164,24 +161,24 @@ type moved struct {
 
 // bring moves the world of a plugin into the level, where servers have such worlds since 26.1.
 func (t *takeover) bring(ctx context.Context) error {
-	if !exists(t.Dir) {
+	if !filesys.Exists(t.Dir) {
 		return nil
 	}
 	if info, err := os.Lstat(t.world.To); err == nil && info.IsDir() {
 		_ = os.Remove(t.world.To) // works only for an empty folder
 	}
-	if exists(t.world.To) {
+	if filesys.Exists(t.world.To) {
 		return t.leave()
 	}
-	if exists(journalFile(t.level)) {
+	if filesys.Exists(journalFile(t.level)) {
 		return fmt.Errorf("the conversion of %s is not finished", t.level)
 	}
-	if exists(filepath.Join(t.Dir, workDir)) { // left by a server for an older version
+	if filesys.Exists(filepath.Join(t.Dir, workDir)) { // left by a server for an older version
 		if err := errors.Join(t.lock([]string{""}), t.resume(ctx)); err != nil {
 			return err
 		}
 	}
-	if !hasLevel(t.Dir) {
+	if !store.HasLevel(t.Dir) {
 		if hasChunks(t.Dir) {
 			return errNoLevel
 		}
@@ -256,10 +253,10 @@ func (t *takeover) settle(ctx context.Context, w origin, files tree, work string
 	if err := t.stopped(stageMove); err != nil {
 		return err
 	}
-	if err := store.Rename(placed.path(folder), t.world.To); err != nil {
+	if err := filesys.Rename(placed.path(folder), t.world.To); err != nil {
 		return err
 	}
-	return errors.Join(store.SyncDir(filepath.Dir(t.world.To)), t.stopped(stageClean))
+	return errors.Join(filesys.SyncDir(filepath.Dir(t.world.To)), t.stopped(stageClean))
 }
 
 // placesOf returns where the files of the dimension are after Minecraft's own upgrade.
@@ -279,9 +276,9 @@ func (t *takeover) leave() error {
 		return t.dropMoved() // the server was interrupted here
 	}
 	switch {
-	case !hasLevel(t.Dir) && !hasChunks(t.Dir):
+	case !store.HasLevel(t.Dir) && !hasChunks(t.Dir):
 		return nil
-	case !exists(filepath.Join(t.world.To, "data")) && !hasChunks(t.world.To):
+	case !filesys.Exists(filepath.Join(t.world.To, "data")) && !hasChunks(t.world.To):
 		return fmt.Errorf("%s is in the way, although no world is in it. Put its files somewhere else", t.world.To)
 	}
 	t.Log.Warnf("The world %q is in %s, so the one in %s is not used. To have that instead, stop the server, put %s somewhere else and start again",

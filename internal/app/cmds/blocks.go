@@ -123,8 +123,7 @@ func (c *Commands) fill(src *Source, line *command.Context) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	low := geom.BlockPos{X: min(from.X, to.X), Y: min(from.Y, to.Y), Z: min(from.Z, to.Z)}
-	high := geom.BlockPos{X: max(from.X, to.X), Y: max(from.Y, to.Y), Z: max(from.Z, to.Z)}
+	low, high := boxOf(from, to)
 	limit := int32(defaultFillLimit)
 	if c.env.Rules != nil {
 		limit = c.env.Rules.Rule(src.Level, "minecraft:max_block_modifications")

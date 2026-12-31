@@ -2,9 +2,7 @@
 
 package gopher.gen;
 
-import java.util.List;
-
-public record Team(String name, byte[] title, byte[] prefix, byte[] suffix, byte color, int options, int tags, int deaths, int collision, List<String> members) {
+public record Team(String name, byte[] title, byte[] prefix, byte[] suffix, byte color, int options, int tags, int deaths, int collision) {
     static void write(Out out, Team v) {
         out.str(v.name());
         out.bytes(v.title());
@@ -15,10 +13,9 @@ public record Team(String name, byte[] title, byte[] prefix, byte[] suffix, byte
         out.u8(v.tags());
         out.u8(v.deaths());
         out.u8(v.collision());
-        out.list(v.members(), Out::str);
     }
 
     static Team read(In in) {
-        return new Team(in.str(), in.bytes(), in.bytes(), in.bytes(), in.i8(), in.u8(), in.u8(), in.u8(), in.u8(), in.list(In::str));
+        return new Team(in.str(), in.bytes(), in.bytes(), in.bytes(), in.i8(), in.u8(), in.u8(), in.u8(), in.u8());
     }
 }

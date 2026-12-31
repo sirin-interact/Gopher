@@ -2,7 +2,6 @@ package gopher.boot.registry;
 
 import io.papermc.paper.registry.TypedKey;
 import io.papermc.paper.registry.tag.TagKey;
-import java.util.Locale;
 import net.kyori.adventure.key.Key;
 import org.bukkit.NamespacedKey;
 import org.bukkit.util.OldEnum;
@@ -20,7 +19,7 @@ public final class ElementTraits {
     }
 
     public static String name(Object self) {
-        return Element.of(self).key().getKey().toUpperCase(Locale.ROOT).replace('.', '_').replace('/', '_');
+        return Element.of(self).constantName();
     }
 
     public static String getName(Object self) {

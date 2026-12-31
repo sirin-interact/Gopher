@@ -29,7 +29,7 @@ func (s *Service) loadFight(l *land, c *nbt.Compound) {
 	f.egg, _ = c.Bool(fightEggTag)
 	f.fresh, _ = c.Int32(fightFreshTag)
 	id, _ := c.Get("dragon_uuid")
-	f.dragon, _ = uuidOf(id)
+	f.dragon, _ = entity.ReadUUID(id)
 	f.portal = fightPlace(c, "exit_portal_location")
 	f.gateways = s.loadGateways(c)
 	v, _ := c.Get(fightSpikeTag)
@@ -82,7 +82,7 @@ func (f *fight) loadRespawn(c *nbt.Compound) {
 		return
 	}
 	for _, v := range list.Items {
-		if id, ok := uuidOf(v); ok {
+		if id, ok := entity.ReadUUID(v); ok {
 			f.crystals = append(f.crystals, id)
 		}
 	}
@@ -93,7 +93,7 @@ func (s *Service) saveFight(l *land) *nbt.Compound {
 	c := fileCopy(f.raw)
 	c.PutBool("needs_state_scanning", f.scan).PutBool("dragon_killed", f.killed).PutBool("previously_killed", f.before)
 	if f.dragon != (entity.UUID{}) {
-		c.Put("dragon_uuid", uuidInts(f.dragon))
+		c.Put("dragon_uuid", f.dragon.Ints())
 	}
 	if f.portal != nil {
 		c.Put("exit_portal_location", []int32{f.portal.X, f.portal.Y, f.portal.Z})
@@ -126,7 +126,7 @@ func (s *Service) saveFight(l *land) *nbt.Compound {
 	}
 	crystals := nbt.NewList(nbt.IntArray)
 	for _, id := range f.crystals {
-		crystals.Append(uuidInts(id))
+		crystals.Append(id.Ints())
 	}
 	return c.Put("respawn_stage", f.stage).Put("respawn_time", f.time).Put("respawn_crystals", crystals)
 }

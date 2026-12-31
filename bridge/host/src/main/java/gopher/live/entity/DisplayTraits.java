@@ -67,7 +67,7 @@ public final class DisplayTraits {
     }
 
     public static Display.Brightness getBrightness(HostEntity self) {
-        int packed = self.field(BRIGHTNESS) instanceof Number number ? number.intValue() : NONE;
+        int packed = self.integer(BRIGHTNESS, NONE);
         return packed == NONE ? null : new Display.Brightness(packed >> 4 & 15, packed >> 20 & 15);
     }
 
@@ -77,7 +77,7 @@ public final class DisplayTraits {
     }
 
     public static Color getGlowColorOverride(HostEntity self) {
-        int color = self.field(GLOW) instanceof Number number ? number.intValue() : NONE;
+        int color = self.integer(GLOW, NONE);
         return color == NONE ? null : Color.fromARGB(color);
     }
 
@@ -94,7 +94,7 @@ public final class DisplayTraits {
         private OfText() {}
 
         private static int style(HostEntity self) {
-            return self.field(STYLE) instanceof Number number ? number.intValue() : 0;
+            return self.integer(STYLE, 0);
         }
 
         public static String getText(HostEntity self) {

@@ -71,9 +71,11 @@ public final class Core {
     }
 
     /** Op 105, sync, pure. */
-    public byte[] serverState() {
+    public byte[] serverGet(String field) {
         Stack.check(105);
         Port port = link.port(Link.SYNC);
+        Out req = port.out;
+        req.str(field);
         In ans = port.ask(105);
         return ans.bytes();
     }
@@ -361,7 +363,7 @@ public final class Core {
     }
 
     /** Op 203, main, loads. */
-    public boolean blockBreakNaturally(int w, int pX, int pY, int pZ, Item tool) {
+    public boolean blockBreakNaturally(int w, int pX, int pY, int pZ, Item tool, boolean suits) {
         Stack.check(203);
         Port port = link.port(Link.MAIN);
         Out req = port.out;
@@ -370,6 +372,7 @@ public final class Core {
         req.i32(pY);
         req.i32(pZ);
         req.item(tool);
+        req.bool(suits);
         In ans = port.call(203);
         return ans.bool();
     }
@@ -430,6 +433,18 @@ public final class Core {
         req.i32(w);
         req.opt(box, Box::write);
         In ans = port.ask(214);
+        return Crowd.read(ans);
+    }
+
+    /** Op 228, sync, pure. */
+    public Crowd worldChunkEntities(int w, int x, int z) {
+        Stack.check(228);
+        Port port = link.port(Link.SYNC);
+        Out req = port.out;
+        req.i32(w);
+        req.i32(x);
+        req.i32(z);
+        In ans = port.ask(228);
         return Crowd.read(ans);
     }
 
@@ -1040,13 +1055,13 @@ public final class Core {
         port.call(276);
     }
 
-    /** Op 277, sync. */
+    /** Op 277, sync, pure. */
     public Item viewCursor(int p) {
         Stack.check(277);
         Port port = link.port(Link.SYNC);
         Out req = port.out;
         req.i32(p);
-        In ans = port.call(277);
+        In ans = port.ask(277);
         return ans.item();
     }
 
@@ -1137,17 +1152,6 @@ public final class Core {
         req.i32(w);
         In ans = port.ask(301);
         return ans.i64();
-    }
-
-    /** Op 302, main. */
-    public void worldWeather(int w, int rain, int thunder) {
-        Stack.check(302);
-        Port port = link.port(Link.MAIN);
-        Out req = port.out;
-        req.i32(w);
-        req.i32(rain);
-        req.i32(thunder);
-        port.call(302);
     }
 
     /** Op 303, sync, pure. */
@@ -1286,7 +1290,7 @@ public final class Core {
     }
 
     /** Op 314, main. */
-    public List<Item> blockDrops(int w, int pX, int pY, int pZ, Item tool, int by) {
+    public List<Item> blockDrops(int w, int pX, int pY, int pZ, Item tool, boolean suits, int by) {
         Stack.check(314);
         Port port = link.port(Link.MAIN);
         Out req = port.out;
@@ -1295,6 +1299,7 @@ public final class Core {
         req.i32(pY);
         req.i32(pZ);
         req.item(tool);
+        req.bool(suits);
         req.i32(by);
         In ans = port.call(314);
         return ans.list(In::item);
@@ -1624,6 +1629,17 @@ public final class Core {
         return ans.list(ListEntry::read);
     }
 
+    /** Op 350, sync, pure. */
+    public ListEntry serverListed(String name, String target) {
+        Stack.check(350);
+        Port port = link.port(Link.SYNC);
+        Out req = port.out;
+        req.str(name);
+        req.str(target);
+        In ans = port.ask(350);
+        return ans.opt(ListEntry::read);
+    }
+
     /** Op 344, main. */
     public void playerRespawn(int p) {
         Stack.check(344);
@@ -1713,24 +1729,24 @@ public final class Core {
         port.send(401);
     }
 
-    /** Op 402, sync. */
+    /** Op 402, sync, pure. */
     public List<Objective> boardObjectives(int b) {
         Stack.check(402);
         Port port = link.port(Link.SYNC);
         Out req = port.out;
         req.i32(b);
-        In ans = port.call(402);
+        In ans = port.ask(402);
         return ans.list(Objective::read);
     }
 
-    /** Op 403, sync. */
+    /** Op 403, sync, pure. */
     public Objective boardObjective(int b, String name) {
         Stack.check(403);
         Port port = link.port(Link.SYNC);
         Out req = port.out;
         req.i32(b);
         req.str(name);
-        In ans = port.call(403);
+        In ans = port.ask(403);
         return ans.opt(Objective::read);
     }
 
@@ -1777,38 +1793,27 @@ public final class Core {
         port.call(407);
     }
 
-    /** Op 408, sync. */
+    /** Op 408, sync, pure. */
     public List<String> boardDisplayed(int b) {
         Stack.check(408);
         Port port = link.port(Link.SYNC);
         Out req = port.out;
         req.i32(b);
-        In ans = port.call(408);
+        In ans = port.ask(408);
         return ans.list(In::str);
     }
 
-    /** Op 409, sync. */
+    /** Op 409, sync, pure. */
     public List<String> boardOwners(int b) {
         Stack.check(409);
         Port port = link.port(Link.SYNC);
         Out req = port.out;
         req.i32(b);
-        In ans = port.call(409);
+        In ans = port.ask(409);
         return ans.list(In::str);
     }
 
-    /** Op 410, sync. */
-    public List<Score> boardScores(int b, String owner) {
-        Stack.check(410);
-        Port port = link.port(Link.SYNC);
-        Out req = port.out;
-        req.i32(b);
-        req.str(owner);
-        In ans = port.call(410);
-        return ans.list(Score::read);
-    }
-
-    /** Op 411, sync. */
+    /** Op 411, sync, pure. */
     public Score boardScore(int b, String objective, String owner) {
         Stack.check(411);
         Port port = link.port(Link.SYNC);
@@ -1816,7 +1821,7 @@ public final class Core {
         req.i32(b);
         req.str(objective);
         req.str(owner);
-        In ans = port.call(411);
+        In ans = port.ask(411);
         return ans.opt(Score::read);
     }
 
@@ -1842,36 +1847,47 @@ public final class Core {
         port.call(413);
     }
 
-    /** Op 414, sync. */
-    public List<Team> boardTeams(int b) {
+    /** Op 414, sync, pure. */
+    public List<String> boardTeams(int b) {
         Stack.check(414);
         Port port = link.port(Link.SYNC);
         Out req = port.out;
         req.i32(b);
-        In ans = port.call(414);
-        return ans.list(Team::read);
+        In ans = port.ask(414);
+        return ans.list(In::str);
     }
 
-    /** Op 415, sync. */
+    /** Op 415, sync, pure. */
     public Team boardTeam(int b, String name) {
         Stack.check(415);
         Port port = link.port(Link.SYNC);
         Out req = port.out;
         req.i32(b);
         req.str(name);
-        In ans = port.call(415);
+        In ans = port.ask(415);
         return ans.opt(Team::read);
     }
 
-    /** Op 416, sync. */
-    public Team boardTeamOf(int b, String owner) {
+    /** Op 416, sync, pure. */
+    public String boardTeamOf(int b, String owner) {
         Stack.check(416);
         Port port = link.port(Link.SYNC);
         Out req = port.out;
         req.i32(b);
         req.str(owner);
-        In ans = port.call(416);
-        return ans.opt(Team::read);
+        In ans = port.ask(416);
+        return ans.opt(In::str);
+    }
+
+    /** Op 422, sync, pure. */
+    public List<String> boardEntries(int b, String team) {
+        Stack.check(422);
+        Port port = link.port(Link.SYNC);
+        Out req = port.out;
+        req.i32(b);
+        req.str(team);
+        In ans = port.ask(422);
+        return ans.list(In::str);
     }
 
     /** Op 417, sync. */
@@ -2197,6 +2213,16 @@ public final class Core {
         req.i32(p);
         In ans = port.call(576);
         return ans.opt(Trading::read);
+    }
+
+    /** Op 584, sync, pure. */
+    public int[] tradeCustomers(int id) {
+        Stack.check(584);
+        Port port = link.port(Link.SYNC);
+        Out req = port.out;
+        req.i32(id);
+        In ans = port.ask(584);
+        return ans.ints();
     }
 
     /** Op 577, sync. */
@@ -3161,7 +3187,7 @@ public final class Core {
     }
 
     /** Op 839, main, loads. */
-    public boolean blockBreakWhole(int w, int pX, int pY, int pZ, Item tool) {
+    public boolean blockBreakWhole(int w, int pX, int pY, int pZ, Item tool, boolean suits) {
         Stack.check(839);
         Port port = link.port(Link.MAIN);
         Out req = port.out;
@@ -3170,6 +3196,7 @@ public final class Core {
         req.i32(pY);
         req.i32(pZ);
         req.item(tool);
+        req.bool(suits);
         In ans = port.call(839);
         return ans.bool();
     }

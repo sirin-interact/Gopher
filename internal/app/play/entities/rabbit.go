@@ -240,7 +240,7 @@ func rabbitEatsCarrots(rank int8, f *farmFinds) goal {
 			return false
 		}
 		x.raid = 0
-		if x.killer || x.Fed > 0 || t.w.s.env.Rules.Rule(t.w.room.Level, "minecraft:mob_griefing") == 0 {
+		if x.killer || x.Fed > 0 || !t.w.room.griefs {
 			return false
 		}
 		at, ok := t.seek(rabbitCrops, rabbitDepth, f.carrots)

@@ -329,7 +329,7 @@ func (r *reading) roots(n *nbt.Compound) (roots []*nbt.Compound) {
 	} else if written, ok := n.String("entity"); ok && c.env.Entities != nil {
 		if who, ok := command.ReadSelector(c.env.Data, written, r.src); ok {
 			for _, e := range c.search(r.src, who).run(r.src) {
-				if data, err := c.entityHolder(e).read(); err == nil {
+				if data, err := c.entityHolder(r.src, e).read(); err == nil {
 					roots = append(roots, data)
 				}
 			}

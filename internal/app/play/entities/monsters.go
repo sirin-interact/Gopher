@@ -111,7 +111,7 @@ func fuses(t *thought) {
 		}
 	case x.Swell > 0:
 		if x.Swell--; x.Swell == 0 {
-			t.plan(deed{do: calmsDown})
+			t.plan(deed{do: showsItself})
 		}
 	}
 	if t.odd() && x.Swell > 0 {
@@ -125,9 +125,22 @@ func hisses(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	s.noise(e, noise.PrimeFuse)
 }
 
-func calmsDown(s *Entities, e *entity.Entity, m *Mob, _ *deed) { m.Nature.show(s, e) }
+// Deeds that many beings have in common.
 
 func showsItself(s *Entities, e *entity.Entity, m *Mob, _ *deed) { m.Nature.show(s, e) }
+
+// mends gives back half a heart.
+func mends(s *Entities, e *entity.Entity, _ *Mob, _ *deed) { s.Heal(e, 1, Peaceful) }
+
+// callsOut makes one of the sounds of a being, which differ with its type and age.
+func callsOut(s *Entities, e *entity.Entity, _ *Mob, d *deed) { s.call(e, string(d.name)) }
+
+// makesSound makes a sound that is always the same.
+func makesSound(s *Entities, e *entity.Entity, _ *Mob, d *deed) { s.play(e, d.name, 1, 1, true) }
+
+func goesAway(s *Entities, e *entity.Entity, _ *Mob, _ *deed) {
+	s.exitAs(e, entity.Discarded, Despawned)
+}
 
 func explodes(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	x, l := m.Nature.(*Creeper), s.Level(e)
@@ -534,14 +547,8 @@ func (t *thought) staredAt(p *Player) bool {
 	if n < tiny {
 		return false
 	}
-	look := direction(geom.Rot{Yaw: p.facing, Pitch: p.Body.Rot.Pitch})
+	look := geom.Rot{Yaw: p.facing, Pitch: p.Body.Rot.Pitch}.Direction()
 	return (look.X*d.X+look.Y*d.Y+look.Z*d.Z)/n > 1-gazeWidth/n && t.sees(p.Entity)
-}
-
-// direction returns where somebody looks.
-func direction(r geom.Rot) geom.Vec3 {
-	yaw, pitch := float64(r.Yaw)*math.Pi/180, float64(r.Pitch)*math.Pi/180
-	return geom.Vec3{X: -math.Sin(yaw) * math.Cos(pitch), Y: -math.Sin(pitch), Z: math.Cos(yaw) * math.Cos(pitch)}
 }
 
 // notices makes an enderman attack players who go on looking into its eyes, and whom it sees while it is angry at them.
@@ -701,14 +708,14 @@ func (t *thought) jumpAway(to *entity.Entity, from Scare) bool {
 func (s *Entities) landing(r *room, sp *entity.Space, size entity.Size, at geom.Vec3) (geom.Vec3, bool) {
 	d, p := s.data, blockAt(at)
 	above := at.Y - math.Floor(at.Y)
-	_, named := d.TagsOf(blocks)[landable]
+	ground, named := d.TagsOf(blocks)[landable]
 	for p.Y = min(p.Y-1, r.Dim.MinY+r.Dim.Height()); p.Y > r.Dim.MinY; p.Y-- {
 		state, ok := r.Blocks.Get(p)
 		if !ok {
 			return at, false
 		}
 		info := &d.States[state]
-		if named && !d.Tagged(blocks, landable, info.Block) || info.Flags&registry.Solid == 0 {
+		if named && !isOne(ground, info.Block) || info.Flags&registry.Solid == 0 {
 			continue
 		}
 		spot := geom.Vec3{X: at.X, Y: float64(p.Y) + 1 + above, Z: at.Z}
@@ -812,7 +819,7 @@ func putsBlock(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	if s.feeling != nil {
 		state, stays = s.feeling.Settles(r.Level, p, state)
 	}
-	box := geom.AABB{Min: geom.Vec3{X: float64(p.X), Y: float64(p.Y), Z: float64(p.Z)}, Max: geom.Vec3{X: float64(p.X) + 1, Y: float64(p.Y) + 1, Z: float64(p.Z) + 1}}
+	box := geom.AABB{Min: p.Corner(), Max: geom.Vec3{X: float64(p.X) + 1, Y: float64(p.Y) + 1, Z: float64(p.Z) + 1}}
 	free := true
 	r.ents.InBox(box, func(*entity.Entity) bool { free = false; return false })
 	if !free || !stays {

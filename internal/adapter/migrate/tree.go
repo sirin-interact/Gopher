@@ -10,10 +10,9 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
-	"sync/atomic"
-	"syscall"
 	"time"
+
+	"github.com/sirin-interact/gopher/internal/platform/work"
 )
 
 const (
@@ -140,21 +139,7 @@ func (t tree) copyTo(ctx context.Context, dir string, link func(name string) boo
 
 // each stops at the first error.
 func (t tree) each(ctx context.Context, workers int, do func(file) error) error {
-	ctx, cancel := context.WithCancelCause(ctx)
-	defer cancel(nil)
-	var next atomic.Int64
-	var all sync.WaitGroup
-	for range min(workers, len(t)) {
-		all.Go(func() {
-			for i := next.Add(1) - 1; i < int64(len(t)) && ctx.Err() == nil; i = next.Add(1) - 1 {
-				if err := do(t[i]); err != nil {
-					cancel(err)
-				}
-			}
-		})
-	}
-	all.Wait()
-	return context.Cause(ctx)
+	return work.Each(ctx, workers, len(t), func(i int) error { return do(t[i]) })
 }
 
 func (f file) copy(to string) (err error) {
@@ -183,10 +168,4 @@ func (f file) copy(to string) (err error) {
 // isRegion reports whether a file holds chunks. No conversion of folders changes these, and nearly all of a world is in them.
 func isRegion(name string) bool {
 	return strings.HasSuffix(name, ".mca") || strings.HasSuffix(name, ".mcc")
-}
-
-// exists is also true for what the system does not show. Linux has an error of its own for what would be below a file.
-func exists(name string) bool {
-	_, err := os.Stat(name)
-	return !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, syscall.ENOTDIR)
 }

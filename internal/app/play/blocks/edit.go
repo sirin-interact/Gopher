@@ -32,15 +32,15 @@ func (b *Blocks) Edit(l *tick.Level, c *world.Column, section int, cells *Cells)
 	if n, ok := c.Replace(section, cells); n == 0 || !ok {
 		return false
 	}
-	if lvl.sleepers.near(cellAt(c, section, 0)) {
+	if lvl.sleepers.near(c.Spot(section, 0)) {
 		for i, v := range cells {
 			if before[i] != v {
-				lvl.wakeAt(cellAt(c, section, i))
+				lvl.wakeAt(c.Spot(section, i))
 			}
 		}
 	}
 	for _, i := range b.owners {
-		p := cellAt(c, section, int(i))
+		p := c.Spot(section, int(i))
 		if after := lvl.kind(state(cells[i])); after.entity != nil {
 			if loses(lvl.kind(state(before[i])), after) {
 				lvl.dropEntity(p)
@@ -51,10 +51,6 @@ func (b *Blocks) Edit(l *tick.Level, c *world.Column, section int, cells *Cells)
 		}
 	}
 	return true
-}
-
-func cellAt(c *world.Column, section, i int) pos {
-	return pos{X: c.Pos.X<<4 | int32(i&15), Y: c.Dim.MinY + int32(section-1)<<4 + int32(i>>8), Z: c.Pos.Z<<4 | int32(i>>4&15)}
 }
 
 // reaction tells what a state has to do with changes.
@@ -122,7 +118,7 @@ func (b *Blocks) React(l *tick.Level, c *world.Column, section int, cells *world
 	var news Cells // what an earlier reaction has changed has been announced by it
 	c.Blocks(section).Unpack(news[:])
 	cells.Each(func(i int) {
-		p, old, now := cellAt(c, section, i), state(olds[i]), state(news[i])
+		p, old, now := c.Spot(section, i), state(olds[i]), state(news[i])
 		if now == old || lvl.get(p) != now {
 			return
 		}

@@ -76,6 +76,9 @@ func ownerOf(e *entity.Entity) string {
 }
 
 func (g *Game) teamOf(e *entity.Entity) *scoreboard.Team {
+	if len(g.boards.Main().Teams()) == 0 { // mobs and selectors ask often, and ownerOf writes a name for each being
+		return nil
+	}
 	if _, player := e.Logic.(*entities.Player); !player {
 		if l := g.entities.Level(e); l != nil && g.land(l).settings.OnlyPlayerTeams {
 			return nil

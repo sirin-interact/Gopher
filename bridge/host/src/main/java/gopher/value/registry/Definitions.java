@@ -4,8 +4,9 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
-import gopher.boot.pack.PackTables;
+import gopher.boot.pack.Pack;
 import gopher.boot.registry.Element;
+import gopher.value.Columns;
 import gopher.value.Values;
 import gopher.value.data.Elements;
 import gopher.value.data.Forms;
@@ -66,18 +67,13 @@ final class Definitions {
     /** Whether a set of entries has this one, without making the objects of the API for all of them. */
     static boolean contains(Object element, String field, RegistryKey<?> registry, String name) {
         return switch (of(element).get(field)) {
-            case JsonArray names -> names.asList().stream().anyMatch(entry -> full(entry.getAsString()).equals(name));
+            case JsonArray names -> names.asList().stream().anyMatch(entry -> Pack.qualified(entry.getAsString()).equals(name));
             case JsonPrimitive text when text.getAsString().startsWith("#") -> Values.current().host().pack()
-                    .tags(registry.key().value()).getOrDefault(full(text.getAsString().substring(1)), Set.of())
+                    .tags(registry.key().value()).getOrDefault(Pack.qualified(text.getAsString().substring(1)), Set.of())
                     .contains(name);
-            case JsonPrimitive text -> full(text.getAsString()).equals(name);
+            case JsonPrimitive text -> Pack.qualified(text.getAsString()).equals(name);
             case null, default -> false;
         };
-    }
-
-    /** Datapacks may leave out the usual namespace. */
-    private static String full(String name) {
-        return name.indexOf(':') < 0 ? "minecraft:" + name : name;
     }
 
     static boolean isTagged(Object element, String... tags) {
@@ -97,12 +93,12 @@ final class Definitions {
     }
 
     /** The row of a table that has one for every entry, or -1. */
-    static int row(PackTables.Table table, Object element) {
+    static int row(Columns table, Object element) {
         int id = Element.of(element).id();
         return id >= 0 && id < table.rows() ? id : -1;
     }
 
-    static PackTables.Table table(String name) {
-        return Values.current().host().pack().tables().table(name);
+    static Columns table(String name) {
+        return new Columns(Values.current().host().pack().tables().table(name));
     }
 }

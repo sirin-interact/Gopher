@@ -9,10 +9,8 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
-import java.util.Objects;
 import java.util.Set;
 import java.util.function.Supplier;
-import java.util.stream.Stream;
 import org.bukkit.Bukkit;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
@@ -167,13 +165,16 @@ final class LiveItems extends AbstractList<Object> {
         }
     }
 
-    private static void collect(Iterable<LiveItems> those) {
+    /** Some places may be empty. */
+    private static void collect(LiveItems[] those) {
         if (busy) {
             return;
         }
         busy = true;
         for (LiveItems items : those) {
-            Hollow.attempt(items::collect);
+            if (items != null) {
+                Hollow.attempt(items::collect);
+            }
         }
         busy = false;
     }
@@ -181,13 +182,13 @@ final class LiveItems extends AbstractList<Object> {
     /** Many plugins go through all players, so this does not look at everybody. */
     static void collectNewest() {
         if (!busy && NEWEST[0] != null) {
-            collect(Stream.of(NEWEST).filter(Objects::nonNull).toList());
+            collect(NEWEST.clone());
         }
     }
 
     static void collectAll() {
         if (!busy && !USED.isEmpty()) {
-            collect(List.copyOf(USED));
+            collect(USED.toArray(LiveItems[]::new));
         }
     }
 
@@ -211,7 +212,7 @@ final class LiveItems extends AbstractList<Object> {
 
     static void tick() {
         if (!EARLIER.isEmpty()) {
-            List<LiveItems> those = List.copyOf(EARLIER);
+            LiveItems[] those = EARLIER.toArray(LiveItems[]::new);
             EARLIER.clear();
             collect(those);
         }

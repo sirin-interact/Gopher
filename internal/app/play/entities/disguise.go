@@ -40,9 +40,9 @@ func (s *Entities) means(reg key.Key, v any, id registry.ID) bool {
 	switch x := v.(type) {
 	case string:
 		if len(x) > 0 && x[0] == '#' {
-			return s.data.Tagged(reg, canonical(x[1:]), id)
+			return s.data.Tagged(reg, key.Full(x[1:]), id)
 		}
-		return s.data.ID(reg, canonical(x)) == id
+		return s.data.ID(reg, key.Full(x)) == id
 	case *nbt.List:
 		for _, one := range x.Items {
 			if s.means(reg, one, id) {

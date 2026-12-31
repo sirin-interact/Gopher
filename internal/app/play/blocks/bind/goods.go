@@ -43,7 +43,7 @@ type Goods struct {
 
 	table     *block.Table
 	rand      *rand.Rand
-	tools     map[registry.ID]blocks.Tool // of plain items
+	tools     map[registry.ID]blocks.Tool // of items without a component of their own
 	tool      registry.ID                 // component
 	potion    registry.ID                 // item
 	flags     entity.Slot                 // sneaking and the like
@@ -159,7 +159,9 @@ func (g *Goods) Tool(s item.Stack) blocks.Tool {
 	if s.Empty() {
 		return blocks.Tool{Speed: 1}
 	}
-	if s.Patch == nil {
+	// Damage and enchantments leave the component alone, so nearly every tool in use digs like a new one.
+	_, own, gone := s.Patch.Lookup(g.tool)
+	if !own && !gone {
 		if t, ok := g.tools[s.Item]; ok {
 			return t
 		}
@@ -171,7 +173,7 @@ func (g *Goods) Tool(s item.Stack) blocks.Tool {
 			g.complain(g.Items.Name("minecraft:item", s.Item), err)
 		}
 	}
-	if s.Patch == nil {
+	if !own && !gone {
 		g.tools[s.Item] = t
 	}
 	return t
@@ -563,12 +565,13 @@ func (g *Goods) Roll(l *tick.Level, dst []item.Stack, table key.Key, b *blocks.B
 
 // about lets a roll ask what a block entity holds, which may be nil.
 func (g *Goods) about(x *loot.Context, e *world.BlockEntity) {
+	if e == nil { // as for nearly every block that breaks
+		x.BlockData, x.BlockEntity, x.Dynamic = noData, noComponent, noContent
+		return
+	}
 	x.BlockData = func() *nbt.Compound { return blocks.SavedEntity(e) }
 	var saved *nbt.Compound
 	x.BlockEntity = func(t registry.ID) (any, bool) {
-		if e == nil {
-			return nil, false
-		}
 		if saved == nil {
 			saved = blocks.SavedEntity(e)
 		}
@@ -576,6 +579,10 @@ func (g *Goods) about(x *loot.Context, e *world.BlockEntity) {
 	}
 	x.Dynamic = func(name key.Key) []item.Stack { return g.sherds(name, e) }
 }
+
+func noData() *nbt.Compound               { return nil }
+func noComponent(registry.ID) (any, bool) { return nil, false }
+func noContent(key.Key) []item.Stack      { return nil }
 
 // Sample returns what a table gives at a place on the occasion x. A seed of 0 is a random one.
 func (g *Goods) Sample(l *tick.Level, at geom.BlockPos, table key.Key, seed int64, x loot.Context) ([]item.Stack, error) {
@@ -588,7 +595,7 @@ func (g *Goods) Sample(l *tick.Level, at geom.BlockPos, table key.Key, seed int6
 
 // sherds returns the sides of a pot, in the order in which they fall to the ground.
 func (g *Goods) sherds(name key.Key, e *world.BlockEntity) (list []item.Stack) {
-	if name != "minecraft:sherds" || e == nil {
+	if name != "minecraft:sherds" {
 		return nil
 	}
 	switch sides := g.sides(e).(type) {

@@ -176,5 +176,5 @@ func TestFileNames(t *testing.T) {
 	env := newGame().env()
 	env.Data.Dir = nil
 	equal(t, "without a list of files", len(New(env).fileNames("loot_table", ".json")), 0)
-	equal(t, "path", filePath("a:b/c", "function", ".mcfunction"), "data/a/function/b/c.mcfunction")
+	equal(t, "path", registry.PathOf("function", "a:b/c", ".mcfunction"), "data/a/function/b/c.mcfunction")
 }

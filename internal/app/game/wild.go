@@ -41,15 +41,7 @@ func (g *Game) wild() entities.Wild {
 				done(err)
 			})
 		},
-		Team: func(e *entity.Entity) string {
-			if len(g.boards.Main().Teams()) == 0 { // mobs ask often, and teamOf writes the name of each
-				return ""
-			}
-			if t := g.teamOf(e); t != nil {
-				return t.Name
-			}
-			return ""
-		},
+		Team: population{g}.Team,
 		Join: func(e, of *entity.Entity) {
 			if t := g.teamOf(of); t != nil {
 				g.boards.Main().Join(t, []string{ownerOf(e)})

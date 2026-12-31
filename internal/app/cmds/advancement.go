@@ -131,7 +131,7 @@ func (c *Commands) advance(src *Source, line *command.Context) (int, error) {
 			list = slices.DeleteFunc(slices.Clone(list), func(a key.Key) bool { return !moved[a] })
 		}
 	}
-	answer, args := c.aboutAdvancements("commands.advancement."+action, list, criterion, targets)
+	answer, args := c.aboutAdvancements(src, "commands.advancement."+action, list, criterion, targets)
 	if total > 0 && protocol == changedAdvancements {
 		if len(list) > 1 {
 			args[0] = total
@@ -148,7 +148,7 @@ func (c *Commands) advance(src *Source, line *command.Context) (int, error) {
 }
 
 // aboutAdvancements completes a message key and returns what to fill in: a name, or a number where there is more than one.
-func (c *Commands) aboutAdvancements(answer string, list []key.Key, criterion string, targets []Player) (string, []any) {
+func (c *Commands) aboutAdvancements(src *Source, answer string, list []key.Key, criterion string, targets []Player) (string, []any) {
 	subject, args := ".many", []any{len(list)}
 	if len(list) == 1 {
 		title, _ := c.env.Advancements.Title(list[0])
@@ -158,7 +158,7 @@ func (c *Commands) aboutAdvancements(answer string, list []key.Key, criterion st
 		subject, args = ".criterion", slices.Insert(args, 0, any(criterion))
 	}
 	if len(targets) == 1 {
-		return answer + subject + ".to.one", append(args, c.nameOf(targets[0].Body()))
+		return answer + subject + ".to.one", append(args, c.nameFor(src, targets[0].Body()))
 	}
 	return answer + subject + ".to.many", append(args, len(targets))
 }

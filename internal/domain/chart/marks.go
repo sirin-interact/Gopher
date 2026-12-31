@@ -36,16 +36,7 @@ func NewSigns(d *registry.Data) *Signs {
 }
 
 // ID returns a type by its name, or None.
-func (s *Signs) ID(name key.Key) registry.ID {
-	if s.reg == nil {
-		return registry.None
-	}
-	id, ok := s.reg.ByKey[name]
-	if !ok {
-		return registry.None
-	}
-	return id
-}
+func (s *Signs) ID(name key.Key) registry.ID { return s.reg.ID(name) }
 
 func (m *Map) spot(x, z float64) (float64, float64) {
 	size := float64(int32(1) << m.Scale)

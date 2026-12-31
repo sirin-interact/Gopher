@@ -7,7 +7,6 @@ import (
 	"io/fs"
 	"path/filepath"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/sirin-interact/gopher/internal/adapter/anvil"
@@ -15,6 +14,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/world"
 	"github.com/sirin-interact/gopher/internal/platform/log"
 	"github.com/sirin-interact/gopher/internal/platform/offheap"
+	"github.com/sirin-interact/gopher/internal/platform/work"
 )
 
 const (
@@ -114,24 +114,18 @@ func (c *converter) region(ctx context.Context, d *world.Dimension, at [2]int32,
 		var mu sync.Mutex
 		var images []*world.Image
 		var problems []error
-		var next atomic.Int64
-		var all sync.WaitGroup
-		for range min(c.chunks.Parallel(), convertedOne) {
-			all.Go(func() {
-				for i := int(next.Add(1)) - 1; i < convertedOne && ctx.Err() == nil; i = int(next.Add(1)) - 1 {
-					n := int32(from + i)
-					im, err := c.chunk(ctx, d, geom.ChunkPos{X: at[0]*regionSide + n%regionSide, Z: at[1]*regionSide + n/regionSide})
-					mu.Lock()
-					if err != nil {
-						problems = append(problems, err)
-					} else if im != nil {
-						images = append(images, im)
-					}
-					mu.Unlock()
-				}
-			})
-		}
-		all.Wait()
+		_ = work.Each(ctx, c.chunks.Parallel(), convertedOne, func(i int) error {
+			n := int32(from + i)
+			im, err := c.chunk(ctx, d, geom.ChunkPos{X: at[0]*regionSide + n%regionSide, Z: at[1]*regionSide + n/regionSide})
+			mu.Lock()
+			defer mu.Unlock()
+			if err != nil {
+				problems = append(problems, err)
+			} else if im != nil {
+				images = append(images, im)
+			}
+			return nil
+		})
 		if ctx.Err() != nil {
 			return changed, ctx.Err()
 		}

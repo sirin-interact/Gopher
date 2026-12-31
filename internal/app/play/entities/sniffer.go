@@ -328,7 +328,7 @@ func snifferTurns(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 
 // snifferFinds drops what was in the ground at the nose of a sniffer.
 func snifferFinds(s *Entities, e *entity.Entity, _ *Mob, _ *deed) {
-	look := direction(geom.Rot{Yaw: e.Body.Rot.Yaw})
+	look := geom.Rot{Yaw: e.Body.Rot.Yaw}.Direction()
 	at := plus(e.Body.Pos, geom.Vec3{X: look.X * snifferReach, Y: 0.2, Z: look.Z * snifferReach})
 	for _, st := range s.roll(e, snifferLoot, Occasion{}) {
 		s.shed(e, s.Level(e), at, s.hopping(), st)

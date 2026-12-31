@@ -102,12 +102,8 @@ public final class WorldSearches {
             PersistentDataContainer getPersistentDataContainer) implements GeneratedStructure {}
 
     static Object find(HostWorld self, Location at, String what, Compound question) {
-        return NbtReader.network(Live.core().worldFind(Places.toWire(at.getWorld() == null ? in(self, at) : at), what,
+        return NbtReader.network(Live.core().worldFind(Places.toWire(at.getWorld() == null ? Places.in(self, at) : at), what,
                 NbtWriter.network(question)));
-    }
-
-    private static Location in(HostWorld self, Location at) {
-        return new Location(self, at.getX(), at.getY(), at.getZ());
     }
 
     static Compound question(Collection<String> names, int radius) {
@@ -145,7 +141,7 @@ public final class WorldSearches {
             return nearest(self, from, names, chunks);
         }
         List<Structure> usual = behind(names);
-        StructuresLocateEvent event = SearchEvents.ask(in(self, from), usual, chunks, unexplored);
+        StructuresLocateEvent event = SearchEvents.ask(Places.in(self, from), usual, chunks, unexplored);
         if (event.isCancelled()) {
             return null;
         }
@@ -200,12 +196,10 @@ public final class WorldSearches {
         Compound question = Compound.builder().put("chunk", Nbt.flag(chunk)).put("names", wanted == null ? List.of()
                 : List.of(structures().getKeyOrThrow(wanted).toString())).build();
         List<GeneratedStructure> found = new ArrayList<>();
-        List<Object> all = Nbt.elements(find(self, at, "ruins", question));
-        for (Object each : all == null ? List.of() : all) {
+        for (Object each : Nbt.list(find(self, at, "ruins", question))) {
             Compound ruin = (Compound) each;
             List<StructurePiece> pieces = new ArrayList<>();
-            List<Object> boxes = Nbt.elements(ruin.get("pieces"));
-            for (Object piece : boxes == null ? List.of() : boxes) {
+            for (Object piece : ruin.list("pieces")) {
                 pieces.add(new Piece(box((int[]) piece)));
             }
             Structure structure = structures().get(NamespacedKey.fromString(ruin.string("name")));

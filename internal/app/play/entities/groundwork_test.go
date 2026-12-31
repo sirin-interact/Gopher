@@ -143,7 +143,7 @@ func TestPets(t *testing.T) {
 		equal(t, "heard of it", slices.Equal(heard, []*entity.Entity{e}), true)
 		equal(t, "bones", p.Inventory.Get(p.Held).Count, int32(2))
 		owner, _ := b.Save(e).Get("Owner")
-		id, _ := uuidOf(owner)
+		id, _ := entity.ReadUUID(owner)
 		equal(t, "saved owner", id, p.UUID)
 
 		b.Move(p.Entity, Place{Level: b.level, Pos: geom.Vec3{X: 30.5, Y: 64, Z: 0.5}})

@@ -4,12 +4,14 @@ import (
 	"encoding/binary"
 	"fmt"
 	"os"
+
+	"github.com/sirin-interact/gopher/internal/platform/filesys"
 )
 
 // Tidy writes a region file anew without the gaps that chunks leave when they grow. Nobody may have it open. It returns how many bytes that saves,
 // and leaves a file alone in which something is wrong.
 func Tidy(name string) (saved int64, err error) {
-	content, err := readFile(name)
+	content, err := filesys.Read(name)
 	if err != nil {
 		return 0, err
 	}

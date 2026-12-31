@@ -623,10 +623,10 @@ func TestPluginsChangeBlocks(t *testing.T) {
 		if n, err := core.BlockSetMany(0, []plugapi.BlockSet{{X: at.X, Y: 6, Z: at.Z, S: stone}, {X: at.X, Y: 7, Z: at.Z, S: stone}}, true); n != 2 || err != nil {
 			t.Errorf("%d blocks changed, %v", n, err)
 		}
-		if drops, err := core.BlockDrops(0, geom.BlockPos{X: at.X, Y: 6, Z: at.Z}, item.Stack{}, -1); len(drops) != 1 || err != nil {
+		if drops, err := core.BlockDrops(0, geom.BlockPos{X: at.X, Y: 6, Z: at.Z}, item.Stack{}, true, -1); len(drops) != 1 || err != nil {
 			t.Errorf("a stone leaves %v, %v", drops, err)
 		}
-		if ok, err := core.BlockBreakNaturally(0, geom.BlockPos{X: at.X, Y: 6, Z: at.Z}, item.Stack{}); !ok || err != nil {
+		if ok, err := core.BlockBreakNaturally(0, geom.BlockPos{X: at.X, Y: 6, Z: at.Z}, item.Stack{}, true); !ok || err != nil {
 			t.Errorf("a stone breaks: %v, %v", ok, err)
 		}
 		if ok, err := core.WorldExplode(plugapi.Loc{X: float64(at.X), Y: 30, Z: float64(at.Z)}, 1, false, false, -1); !ok || err != nil {

@@ -23,6 +23,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import net.kyori.adventure.sound.Sound.Source;
 import org.bukkit.Location;
@@ -167,7 +168,7 @@ public final class RareTraits {
         }
 
         public static double getMaxSpeed(HostEntity self) {
-            return self.field(PACE) instanceof Number pace ? pace.doubleValue() : USUAL_PACE;
+            return self.decimal(PACE, USUAL_PACE);
         }
 
         /** The API leaves out what makes no sense. */
@@ -178,7 +179,7 @@ public final class RareTraits {
         }
 
         public static boolean isSlowWhenEmpty(HostEntity self) {
-            return BeingTraits.flag(self, "slowWhenEmpty", true);
+            return self.flag("slowWhenEmpty", true);
         }
 
         public static void setSlowWhenEmpty(HostEntity self, boolean slow) {
@@ -194,7 +195,7 @@ public final class RareTraits {
         private OfBomb() {}
 
         public static boolean isIgnited(HostEntity self) {
-            return BeingTraits.number(self, FUSE, -1) >= 0;
+            return self.integer(FUSE, -1) >= 0;
         }
 
         public static void ignite(HostEntity self) {
@@ -215,7 +216,7 @@ public final class RareTraits {
         }
 
         public static float getExplosionSpeedFactor(HostEntity self) {
-            return self.field(FACTOR) instanceof Number factor ? factor.floatValue() : 1;
+            return (float) self.decimal(FACTOR, 1);
         }
 
         public static void setExplosionSpeedFactor(HostEntity self, float factor) {
@@ -331,8 +332,7 @@ public final class RareTraits {
 
         public static List<SuspiciousEffectEntry> getStewEffects(HostEntity self) {
             List<SuspiciousEffectEntry> effects = new ArrayList<>();
-            List<Object> stored = Nbt.elements(self.field(STEW));
-            for (Object each : stored == null ? List.of() : stored) {
+            for (Object each : Nbt.list(self.field(STEW))) {
                 Compound effect = (Compound) each;
                 PotionEffectType type = Registry.MOB_EFFECT.get(NamespacedKey.fromString(effect.string("id")));
                 if (type != null) {
@@ -403,7 +403,7 @@ public final class RareTraits {
         private OfPanda() {}
 
         public static boolean isEating(HostEntity self) {
-            return BeingTraits.number(self, EATS, 0) > 0;
+            return self.integer(EATS, 0) > 0;
         }
 
         public static void setEating(HostEntity self, boolean eats) {
@@ -456,8 +456,7 @@ public final class RareTraits {
         /** The core has one entry for each player and kind of gossip. */
         public static Map<UUID, Reputation> getReputations(HostEntity self) {
             Map<UUID, Reputation> all = new HashMap<>();
-            List<Object> gossips = Nbt.elements(self.field(GOSSIPS));
-            for (Object each : gossips == null ? List.of() : gossips) {
+            for (Object each : Nbt.list(self.field(GOSSIPS))) {
                 Compound gossip = (Compound) each;
                 UUID player = FieldTable.uuid(gossip.get("Target"));
                 if (player != null) {
@@ -519,8 +518,7 @@ public final class RareTraits {
 
         private static Map<UUID, Integer> angers(HostEntity self) {
             Map<UUID, Integer> angers = new HashMap<>();
-            List<Object> suspects = self.field("anger") instanceof Compound anger ? Nbt.elements(anger.get("suspects")) : null;
-            for (Object each : suspects == null ? List.of() : suspects) {
+            for (Object each : self.field("anger") instanceof Compound anger ? anger.list("suspects") : List.of()) {
                 Compound suspect = (Compound) each;
                 angers.put(FieldTable.uuid(suspect.get("uuid")), suspect.integer("anger", 0));
             }
@@ -603,7 +601,7 @@ public final class RareTraits {
             if (self.isDead() || self instanceof Ageable being && !being.isAdult()) {
                 return false;
             }
-            return !BeingTraits.flag(self, "DATA_SHEARED", false)
+            return !self.flag("DATA_SHEARED", false)
                     && !(self instanceof Sheep sheep && sheep.isSheared())
                     && !(self instanceof org.bukkit.entity.Snowman snowman && snowman.isDerp());
         }
@@ -633,11 +631,13 @@ public final class RareTraits {
     /** Monsters that burn unless a plugin has forbidden it. */
     public static final class Sunburnt {
         private static final String BURNS = "Paper.ShouldBurnInDay";
+        /** By their names, because older versions of the API do not know all of them. */
+        private static final Set<String> FIREPROOF = Set.of("HUSK", "WITHER_SKELETON", "PARCHED", "ZOMBIFIED_PIGLIN");
 
         private Sunburnt() {}
 
         public static boolean shouldBurnInDay(HostEntity self) {
-            return BeingTraits.flag(self, BURNS, !self.getType().name().matches("HUSK|WITHER_SKELETON|PARCHED|ZOMBIFIED_PIGLIN"));
+            return self.flag(BURNS, !FIREPROOF.contains(self.getType().name()));
         }
 
         public static void setShouldBurnInDay(HostEntity self, boolean burns) {
@@ -649,7 +649,7 @@ public final class RareTraits {
         private OfHoglin() {}
 
         public static boolean isConverting(HostEntity self) {
-            return BeingTraits.number(self, "TimeInOverworld", 0) > 0;
+            return self.integer("TimeInOverworld", 0) > 0;
         }
     }
 
@@ -659,7 +659,7 @@ public final class RareTraits {
         private OfShulker() {}
 
         public static BlockFace getAttachedFace(HostEntity self) {
-            return Places.face(BeingTraits.number(self, FACE, 0));
+            return Places.face(self.integer(FACE, 0));
         }
 
         public static void setAttachedFace(HostEntity self, BlockFace face) {
@@ -694,7 +694,7 @@ public final class RareTraits {
         }
 
         public static MainHand getMainHand(HostEntity self) {
-            return MainHand.values()[BeingTraits.number(self, HAND, MainHand.RIGHT.ordinal()) & 1];
+            return MainHand.values()[self.integer(HAND, MainHand.RIGHT.ordinal()) & 1];
         }
 
         public static void setMainHand(HostEntity self, MainHand hand) {
@@ -702,7 +702,7 @@ public final class RareTraits {
         }
 
         public static SkinParts.Mutable getSkinParts(HostEntity self) {
-            return HostSkinParts.of(BeingTraits.number(self, PARTS, HostSkinParts.ALL));
+            return HostSkinParts.of(self.integer(PARTS, HostSkinParts.ALL));
         }
 
         public static void setSkinParts(HostEntity self, SkinParts parts) {

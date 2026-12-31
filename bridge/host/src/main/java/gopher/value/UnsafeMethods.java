@@ -4,7 +4,6 @@ import com.destroystokyo.paper.SkinParts;
 import com.google.common.collect.Multimap;
 import com.google.gson.JsonObject;
 import gopher.boot.HostContext;
-import gopher.boot.pack.PackTables;
 import gopher.relink.ApiNames;
 import gopher.relink.LegacyMaterials;
 import gopher.synth.HostObject;
@@ -179,7 +178,7 @@ public final class UnsafeMethods {
     }
 
     public static String getTranslationKey(Object self, EntityType type) {
-        return Entities.string(type, "translation");
+        return Entities.translation(type);
     }
 
     public static List<Component> computeTooltipLines(
@@ -271,28 +270,27 @@ public final class UnsafeMethods {
 
     /** What the version pack knows about types of entities. */
     private static final class Entities {
-        private Entities() {}
+        private static final Columns TABLE = new Columns(Values.current().host().pack().tables().table("entity_type"));
+        private static final String[] TRANSLATIONS = TABLE.strings("translation", null);
+        private static final int[] CATEGORIES = TABLE.ints("category");
+        private static final String[] CATEGORY_NAMES =
+                new Columns(Values.current().host().pack().tables().table("mob_category")).strings("name", null);
 
-        private static PackTables.Table table() {
-            return Values.current().host().pack().tables().table("entity_type");
-        }
+        private Entities() {}
 
         private static int row(EntityType type) {
             return Values.current().shapes().vocabulary().id("entity_type", type.getKey().toString());
         }
 
-        static String string(EntityType type, String column) {
-            return table().rows() == 0 ? "entity.minecraft." + type.getKey().getKey()
-                    : table().strings(column)[row(type)];
+        static String translation(EntityType type) {
+            return TABLE.rows() == 0 ? "entity.minecraft." + type.getKey().getKey() : TRANSLATIONS[row(type)];
         }
 
         static SpawnCategory category(EntityType type) {
-            PackTables.Table categories = Values.current().host().pack().tables().table("mob_category");
-            if (table().rows() == 0 || categories.rows() == 0) {
+            if (TABLE.rows() == 0 || CATEGORY_NAMES.length == 0) {
                 return SpawnCategory.MISC;
             }
-            String name = categories.strings("name")[table().ints("category")[row(type)]];
-            return switch (name) {
+            return switch (CATEGORY_NAMES[CATEGORIES[row(type)]]) {
                 case "monster" -> SpawnCategory.MONSTER;
                 case "creature" -> SpawnCategory.ANIMAL;
                 case "ambient" -> SpawnCategory.AMBIENT;

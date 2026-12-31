@@ -35,7 +35,7 @@ func infests(s *Entities, e *entity.Entity, _ *Living) {
 		if !alive(e) {
 			return
 		}
-		way := direction(geom.Rot{Yaw: e.Body.Rot.Yaw + (s.rand.Float32()-0.5)*180, Pitch: e.Body.Rot.Pitch})
+		way := geom.Rot{Yaw: e.Body.Rot.Yaw + (s.rand.Float32()-0.5)*180, Pitch: e.Body.Rot.Pitch}.Direction()
 		fish := s.newMob(kind, at)
 		s.finish(fish, s.Level(e), ByEffect)
 		edit(fish, func(b *entity.Body) { b.Vel = geom.Vec3{X: way.X * 0.3, Y: way.Y * 0.3 * 1.5, Z: way.Z * 0.3} })

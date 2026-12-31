@@ -115,8 +115,8 @@ func (f *fight) enter(stage string) {
 func (s *Service) respawnCorners(l *land) (four []*entity.Entity) {
 	for _, side := range [...]geom.Face{geom.North, geom.East, geom.South, geom.West} {
 		at := block.Far(block.Next(*l.fight.portal, geom.Up), side, 2)
-		low := geom.Vec3{X: float64(at.X), Y: float64(at.Y), Z: float64(at.Z)}
-		box := geom.AABB{Min: low, Max: plus(low, geom.Vec3{X: 1, Y: 1, Z: 1})}
+		low := at.Corner()
+		box := geom.AABB{Min: low, Max: low.Plus(geom.Vec3{X: 1, Y: 1, Z: 1})}
 		i := slices.IndexFunc(l.crystals.list, func(e *entity.Entity) bool {
 			return s.here(l, e) && (s.known.shares || !slices.Contains(four, e)) && entity.Overlap(e.Body.Box(), box)
 		})
@@ -224,7 +224,7 @@ func (s *Service) runRespawn(l *land) {
 
 // restoreSpike builds a spike again and brings its crystal back.
 func (s *Service) restoreSpike(l *land, top geom.BlockPos) {
-	s.blast(l, blocks.Explosion{At: podiumFoot(top), Power: spikePower, Spares: true})
+	s.blast(l, blocks.Explosion{At: top.Foot(), Power: spikePower, Spares: true})
 	plan := s.spike(l, top)
 	for _, c := range plan {
 		if x := l.Blocks.Column(c.Pos.Chunk()); x != nil && x.Entity(c.Pos) != nil { // what it holds falls out

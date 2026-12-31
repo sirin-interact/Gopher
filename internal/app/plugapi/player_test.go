@@ -418,28 +418,38 @@ func TestSavedFromDeath(t *testing.T) {
 	})
 }
 
+func TestNamesInAnyCase(t *testing.T) {
+	// What String.equalsIgnoreCase answers.
+	for _, x := range []struct {
+		a, b string
+		same bool
+	}{{"Alex", "aLEX", true}, {"Alex", "Alexa", false}, {"", "", true}, {"", "a", false}, {"i", "\u0131", true}, {"\u0130", "i", true}, {"\u212a", "k", true},
+		{"stra\u00dfe", "STRASSE", false}, {"\u03c3", "\u03c2", true}, {"_1", "_1", true}, {"_", "-", false}} {
+		if sameLetters(x.a, x.b) != x.same || sameLetters(x.b, x.a) != x.same {
+			t.Errorf("%q and %q", x.a, x.b)
+		}
+	}
+}
+
 func TestServer(t *testing.T) {
 	r := newRig(t)
 	c := r.join("Steve")
 	r.ticks(3)
 	r.do(func() {
 		core := r.api.Core()
-		state, err := core.ServerState()
-		if err != nil {
-			t.Fatal(err)
-		}
-		s := state.(*nbt.Compound)
 		for field, want := range map[string]string{"maxPlayers": "20", "port": "25565", "motd": `"Hello"`, "allowNether": "1b", "velocity": "0b", "allowEnd": "0b", "viewDistance": "3",
 			"level": `"world"`, "spawnProtection": "16", "gameMode": "0", "ip": `""`, "whitelist": "0b"} {
-			if v, _ := s.Get(field); nbt.Format(v) != want {
-				t.Errorf("%s is %s, want %s", field, nbt.Format(v), want)
+			if v, err := core.ServerGet(field); err != nil || nbt.Format(v) != want {
+				t.Errorf("%s is %s, want %s: %v", field, nbt.Format(v), want, err)
 			}
 		}
 		cow := 3 * r.data.ID("minecraft:entity_type", "minecraft:cow")
 		if sizes, err := core.ServerSizes(); err != nil || len(sizes) != 3*len(r.data.Entities) || !slices.Equal(sizes[cow:cow+3], []float64{float64(float32(0.9)), float64(float32(1.4)), float64(float32(1.3))}) {
 			t.Errorf("sizes of all entities %v, %v", sizes, err)
 		}
-		times, _ := s.Get("tickTimes")
+		_, err := core.ServerGet("awake")
+		r.wantErr("a field that is only for setting", err, ErrUnsupported)
+		times, _ := core.ServerGet("tickTimes")
 		if list, _ := times.([]int64); len(list) == 0 || len(list) > 100 || slices.Min(list) <= 0 || !slices.Equal(list, r.engine.TickTimes()) {
 			t.Errorf("tick times %v", times)
 		}
@@ -462,7 +472,7 @@ func TestServer(t *testing.T) {
 		}
 
 		until := time.UnixMilli(time.Now().Add(time.Hour).UnixMilli())
-		for _, x := range []struct{ list, target string }{{"players", "Alex"}, {"addresses", "192.0.2.9"}, {"whitelist", dashed(idFor("Steve"))}, {"ops", "Alex"}} {
+		for _, x := range []struct{ list, target string }{{"players", "Alex"}, {"addresses", "192.0.2.9"}, {"whitelist", entity.UUID(idFor("Steve")).String()}, {"ops", "Alex"}} {
 			if err := core.ServerBan(x.list, x.target, "why", until.UnixMilli(), "me"); err != nil {
 				t.Errorf("%s: %v", x.list, err)
 			}
@@ -472,6 +482,16 @@ func TestServer(t *testing.T) {
 			}
 			if x.list != "ops" && (list[0].Why != "why" || list[0].Until != until.UnixMilli() || list[0].Source != "me") {
 				t.Errorf("%s: %+v", x.list, list[0])
+			}
+			for target, listed := range map[string]bool{list[0].Target: true, strings.ToUpper(list[0].Target): true, entity.UUID(list[0].ID).String(): true, "Nobody": false} {
+				if e, err := core.ServerListed(x.list, target); err != nil || (e != nil) != listed || listed && *e != list[0] {
+					t.Errorf("%s: %q is %+v, %v", x.list, target, e, err)
+				}
+			}
+			if id := entity.UUID(list[0].ID).String(); strings.ToUpper(id) != id {
+				if e, err := core.ServerListed(x.list, strings.ToUpper(id)); e != nil || err != nil {
+					t.Errorf("%s: an id in capitals is %+v, %v", x.list, e, err)
+				}
 			}
 			if err := core.ServerPardon(x.list, x.target); err != nil {
 				t.Error(err)
@@ -484,6 +504,8 @@ func TestServer(t *testing.T) {
 			t.Error("the plugins did not hear about the operator")
 		}
 		_, err = core.ServerList("bans")
+		r.wantErr("an unknown list", err, ErrArgument)
+		_, err = core.ServerListed("bans", "Alex")
 		r.wantErr("an unknown list", err, ErrArgument)
 		r.wantErr("a ban of somebody unknown", core.ServerBan("players", "Nobody", "", 0, ""), ErrArgument)
 
@@ -564,7 +586,7 @@ func TestLogin(t *testing.T) {
 		t.Errorf("Mallory: %+v", a)
 	}
 	for _, name := range []string{"Oscar", "Trent"} {
-		if err := r.lists.Bans.Put(port.Access{ID: dashed(idFor(name)), Name: name, Reason: "cheating"}); err != nil {
+		if err := r.lists.Bans.Put(port.Access{ID: entity.UUID(idFor(name)).String(), Name: name, Reason: "cheating"}); err != nil {
 			t.Fatal(err)
 		}
 	}

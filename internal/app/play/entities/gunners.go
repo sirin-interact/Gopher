@@ -43,13 +43,13 @@ func gunnerReturns(s *Entities, e *entity.Entity, x *Projectile, src Source) boo
 	}
 	s.SetShooter(e, by)
 	x.Push = ballPush
-	s.SetVelocity(e, direction(by.Body.Rot))
+	s.SetVelocity(e, by.Body.Rot.Direction())
 	return true
 }
 
 // gunnerGoesAlong sends a fireball or a wind charge the way of a bullet that has hit it.
 func (s *Entities) gunnerGoesAlong(e *entity.Entity, x, bullet *Projectile, by *entity.Entity) bool {
-	n := math.Sqrt(squared(bullet.was))
+	n := math.Sqrt(bullet.was.Squared())
 	if n < tiny || !s.gunnerStruck(e, Source{Type: s.Damage(bullet.flight.harm).Type, By: by}) {
 		return false
 	}

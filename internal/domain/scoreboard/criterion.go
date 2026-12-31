@@ -45,9 +45,6 @@ func KillOf(color int8) Criterion { return Criterion{Name: killsOfTeam + key.Key
 // KilledBy counts how often a member of a team of this colour has killed somebody.
 func KilledBy(color int8) Criterion { return Criterion{Name: killedByTeam + key.Key(Colors[color])} }
 
-// Plain lists the criteria that are no statistics.
-func Plain() []key.Key { return slices.Clone(simple) }
-
 // ParseCriterion reads the form of commands and files, such as "health" or "minecraft.mined:minecraft.stone". It does not know
 // which statistics there are.
 func ParseCriterion(s string) (c Criterion, ok bool) {

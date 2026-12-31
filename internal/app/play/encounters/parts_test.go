@@ -97,7 +97,7 @@ func TestDragonsTakeTheirHeadsAlong(t *testing.T) {
 			for _, up := range []float64{60, -60} {
 				e := dragonIn(b, phase, at(0.5, 150, 0.5), "")
 				b.pass(20)
-				b.ents.Move(e, entities.Place{Level: b.land.Level, Pos: plus(e.Body.Pos, at(0, up, 0))})
+				b.ents.Move(e, entities.Place{Level: b.land.Level, Pos: e.Body.Pos.Plus(at(0, up, 0))})
 				for tick := range 12 {
 					b.pass(1)
 					if head := b.s.shapeDragon(b.land, e)[dragonHead].Min.Y - e.Body.Pos.Y; math.Abs(head-1) > 4 {
@@ -204,7 +204,7 @@ func TestArrowsHitPartsOfDragons(t *testing.T) {
 		for i, part := range e.Logic.(*entities.Mob).Parts {
 			b.ents.SetHealth(e, 200)
 			e.Logic.(*entities.Mob).SetPause(0)
-			middle := times(plus(part.Min, part.Max), 0.5)
+			middle := part.Min.Plus(part.Max).Times(0.5)
 			var hit aim
 			b.ears.meddle = func(call string, _ *entity.Entity, _ any) {
 				if call == "Hurting ender_dragon" {
@@ -234,9 +234,9 @@ func TestDragonsHurtWhatTheyTouch(t *testing.T) {
 		}{
 			{"its head", dragonHovers, head, entities.Survival, 10, false},
 			{"a wing", dragonCircles, wing, entities.Survival, 5, true},
-			{"a wing from below", dragonCharges, plus(wing, at(0, -3.5, 0)), entities.Survival, 5, true},
+			{"a wing from below", dragonCharges, wing.Plus(at(0, -3.5, 0)), entities.Survival, 5, true},
 			{"a wing at rest", dragonLooks, wing, entities.Survival, 0, true},
-			{"a wing at rest from below", dragonLooks, plus(wing, at(0, -3.5, 0)), entities.Survival, 0, true},
+			{"a wing at rest from below", dragonLooks, wing.Plus(at(0, -3.5, 0)), entities.Survival, 0, true},
 			{"a wing while it hovers", dragonHovers, wing, entities.Survival, 0, true},
 			{"both wings at rest", dragonLooks, middle, entities.Survival, 0, true},
 			{"its head at rest", dragonLooks, head, entities.Survival, 10, false},
@@ -244,8 +244,8 @@ func TestDragonsHurtWhatTheyTouch(t *testing.T) {
 			{"its head and a spectator", dragonHovers, head, entities.Spectator, 0, false},
 			{"nothing", dragonHovers, at(14, 64, 14), entities.Survival, 0, false},
 		} {
-			perch := plus(b.s.dragonLanding(b.land), at(0, 10, 0))
-			p := b.join("Anna", plus(minus(c.where, at(0, 64, 0)), perch))
+			perch := b.s.dragonLanding(b.land).Plus(at(0, 10, 0))
+			p := b.join("Anna", c.where.Minus(at(0, 64, 0)).Plus(perch))
 			p.Mode = c.mode
 			other := b.summon("ender_dragon", at(-2, 64, 2), "{NoAI:1b}")
 			e := b.summon("ender_dragon", perch, "{NoAI:1b}")
@@ -258,7 +258,7 @@ func TestDragonsHurtWhatTheyTouch(t *testing.T) {
 			if away := (p.Body.Pos.X-perch.X)*p.Body.Vel.X + (p.Body.Pos.Z-perch.Z)*p.Body.Vel.Z; c.flies && away <= 0 {
 				b.t.Errorf("%s: thrown with %v from %v", c.what, p.Body.Vel, p.Body.Pos)
 			}
-			if thrown := minus(p.Body.Vel, v); c.flies && c.hit == 0 && apart(thrown, thrownBy(perch, p.Body.Pos)) > 1e-6 {
+			if thrown := p.Body.Vel.Minus(v); c.flies && c.hit == 0 && apart(thrown, thrownBy(perch, p.Body.Pos)) > 1e-6 {
 				b.t.Errorf("%s: thrown with %v", c.what, thrown)
 			}
 			e.Logic.(*entities.Mob).SetPause(e.Logic.(*entities.Mob).MostPause())
@@ -284,8 +284,8 @@ func thrownBy(dragon, who geom.Vec3) geom.Vec3 {
 // A wing throws before it hurts, so the knockback of the hit leaves only half of the throw.
 func TestWingsThrowBeforeTheyHurt(t *testing.T) {
 	eachDragonLand(t, func(b *lab) {
-		perch := plus(b.s.dragonLanding(b.land), at(0, 10, 0))
-		pig := b.summon("pig", plus(perch, at(8, 1, 0)), "{NoAI:1b,NoGravity:1b}")
+		perch := b.s.dragonLanding(b.land).Plus(at(0, 10, 0))
+		pig := b.summon("pig", perch.Plus(at(8, 1, 0)), "{NoAI:1b,NoGravity:1b}")
 		e := b.summon("ender_dragon", perch, "{NoAI:1b}")
 		b.pass(1)
 		b.ents.SetVelocity(pig, geom.Vec3{}) // the dragon has pushed it aside
@@ -302,7 +302,7 @@ func TestWingsThrowBeforeTheyHurt(t *testing.T) {
 func TestWhenDragonsHit(t *testing.T) {
 	eachDragonLand(t, func(b *lab) {
 		start := at(8.5, 80, 11.5)
-		p := b.join("Anna", plus(start, at(40, 0, 0)))
+		p := b.join("Anna", start.Plus(at(40, 0, 0)))
 		p.Abilities.Flying = true
 		e := b.summon("ender_dragon", start, "{DragonPhase:8,Rotation:[90f,0f]}")
 		b.until("it hits", 60, func() bool { return p.Health < 20 })

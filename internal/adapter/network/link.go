@@ -14,6 +14,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/login"
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/port"
+	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/signed"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 	"github.com/sirin-interact/gopher/internal/platform/buf"
@@ -439,7 +440,7 @@ func (l *link) shut(cause error, withTick bool) {
 	}
 	reason := known.Reason()
 	if reason.Value == nil {
-		reason = translate("multiplayer.disconnect.generic")
+		reason = command.Translate("multiplayer.disconnect.generic")
 	}
 	last, err := l.encode(&out.Disconnect{Reason: reason})
 	if err != nil {

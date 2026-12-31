@@ -52,7 +52,7 @@ func (s *Entities) smashes(p *Player, e *entity.Entity) {
 	}
 	s.play(p.Entity, sound, 1, 1, true)
 	below := e.Body.Pos
-	below.Y -= soles
+	below.Y -= sole
 	s.happen(r.Level, blockAt(below), "PARTICLES_SMASH_ATTACK", waveDust)
 	var near []*entity.Entity
 	r.ents.InBox(entity.Grow(e.Body.Box(), waveReach, waveReach, waveReach), func(o *entity.Entity) bool {
@@ -67,7 +67,7 @@ func (s *Entities) smashes(p *Player, e *entity.Entity) {
 			continue
 		}
 		way := geom.Vec3{X: o.Body.Pos.X - e.Body.Pos.X, Y: o.Body.Pos.Y - e.Body.Pos.Y, Z: o.Body.Pos.Z - e.Body.Pos.Z}
-		far := math.Sqrt(squared(way))
+		far := math.Sqrt(way.Squared())
 		force := (waveReach - far) * waveShare * (1 - l.Value(s.known.steadiness))
 		if deep {
 			force *= 2
@@ -92,7 +92,7 @@ func (s *Entities) tamedBy(e *entity.Entity, owner entity.UUID) bool {
 	if !ok {
 		return false
 	}
-	of, _ := uuidOf(id)
+	of, _ := entity.ReadUUID(id)
 	return of == owner
 }
 
@@ -102,7 +102,7 @@ func (s *Entities) whirl(p *Player, slot int, st item.Stack, force float64) {
 	if p.fluids.Water <= 0 && !s.soaked(r, &p.Body) {
 		return
 	}
-	way := direction(p.Body.Rot)
+	way := p.Body.Rot.Direction()
 	push := geom.Vec3{X: way.X * force, Y: way.Y * force, Z: way.Z * force}
 	if !s.env.Listener.Whirling(p, st, push) || !s.in(r, p.Entity) || p.Dead() || p.Inventory.Get(slot) != st {
 		return

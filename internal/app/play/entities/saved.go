@@ -10,6 +10,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
@@ -132,7 +133,7 @@ func (s *Entities) Load(c *nbt.Compound) (*entity.Entity, error) {
 // revive is Load for what may be in the world already.
 func (s *Entities) revive(c *nbt.Compound) (*entity.Entity, error) {
 	name, _ := c.String("id")
-	kind := s.Types.ID(canonical(name))
+	kind := s.Types.ID(key.Full(name))
 	if kind == registry.None || kind == s.known.player {
 		return nil, fmt.Errorf("no entity of type %q can be loaded", name)
 	}
@@ -196,7 +197,7 @@ func (s *Entities) revive(c *nbt.Compound) (*entity.Entity, error) {
 
 func loadUUID(c *nbt.Compound) (entity.UUID, bool) {
 	v, _ := c.Get("UUID")
-	return uuidOf(v)
+	return entity.ReadUUID(v)
 }
 
 // Enter puts a loaded entity into a level.
@@ -354,9 +355,9 @@ func (s *Entities) loadItem(e *entity.Entity, c *nbt.Compound) error {
 	it := &Item{Health: brief(c, "Health", itemHealth), Delay: brief(c, "PickupDelay", 0)}
 	it.age, it.fire = brief(c, "Age", 0), brief(c, "Fire", 0)
 	owner, _ := c.Get("Owner")
-	it.Owner, _ = uuidOf(owner)
+	it.Owner, _ = entity.ReadUUID(owner)
 	thrower, _ := c.Get("Thrower")
-	it.Thrower, _ = uuidOf(thrower)
+	it.Thrower, _ = entity.ReadUUID(thrower)
 	e.Logic = it
 	s.setStack(e, it, st)
 	return nil
@@ -470,7 +471,7 @@ func (s *Entities) LoadPlayer(p *Player, c *nbt.Compound) (at Place) {
 	at = s.SavedPlace(c)
 	// Somebody who leaves before joining is saved where it was.
 	dim, _ := c.String("Dimension")
-	p.Dim = canonical(dim)
+	p.Dim = key.Full(dim)
 	s.setPlace(p.Entity, at.Pos, at.Rot)
 	return at
 }
@@ -479,7 +480,7 @@ func (s *Entities) LoadPlayer(p *Player, c *nbt.Compound) (at Place) {
 func (s *Entities) SavedPlace(c *nbt.Compound) (at Place) {
 	dim, _ := c.String("Dimension")
 	pos, ok := vector(c, "Pos")
-	if r := s.byName[canonical(dim)]; r != nil && ok {
+	if r := s.byName[key.Full(dim)]; r != nil && ok {
 		at.Level = r.Level
 	}
 	at.Pos = bounded(pos)
@@ -496,7 +497,7 @@ func readSpot(c *nbt.Compound) (Spot, bool) {
 	if dim == "" || len(pos) != 3 {
 		return Spot{}, false
 	}
-	return Spot{canonical(dim), geom.BlockPos{X: pos[0], Y: pos[1], Z: pos[2]}}, true
+	return Spot{key.Full(dim), geom.BlockPos{X: pos[0], Y: pos[1], Z: pos[2]}}, true
 }
 
 func (s Spot) save() *nbt.Compound {

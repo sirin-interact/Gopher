@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
@@ -26,7 +27,7 @@ func TestBulletFlies(t *testing.T) {
 			m.Still, m.Nature.(*Shulker).Face = true, side
 			shulkerFires(b.Entities, e, m, &deed{other: p.ID})
 			s := b.of("shulker_bullet")[0]
-			way := facing(opposite(side))
+			way := facing(block.Opposite(side))
 			equal(t, fmt.Sprint("where it begins at side ", side), s.Body.Pos, geom.Vec3{X: 0.5 + way.X/2, Y: 80.5 + way.Y/2, Z: 0.5 + way.Z/2})
 			equal(t, "its speed there", s.Body.Vel, geom.Vec3{})
 			x := s.Logic.(*Projectile)
@@ -122,7 +123,7 @@ func TestShotsTurnFireballs(t *testing.T) {
 			shot = b.Shoot(b.level, Shot{Kind: b.Types.ID(key.MC(name)), By: by, At: geom.Vec3{X: 0.5, Y: 70.5, Z: -2.5}, Way: geom.Vec3{Z: 1}, Force: force})
 			shot.Logic.(*Projectile).away = true
 			for range 20 {
-				if b.pass(1); math.Sqrt(squared(ball.Body.Vel)) > 0.5 || !alive(shot) {
+				if b.pass(1); math.Sqrt(ball.Body.Vel.Squared()) > 0.5 || !alive(shot) {
 					break
 				}
 			}

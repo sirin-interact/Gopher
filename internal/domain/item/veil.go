@@ -127,15 +127,15 @@ func filled(spells any) bool {
 
 // Bare returns the saved form of the stacks in a container, a bundle or a crossbow without what is special about them.
 func Bare(content any) any {
-	n := length(content)
+	n := Length(content)
 	if n < 0 {
 		return &nbt.List{}
 	}
 	plain := make([]any, n)
 	for i := range plain {
-		plain[i] = bare(element(content, i))
+		plain[i] = bare(Element(content, i))
 	}
-	return pack(plain)
+	return Pack(plain)
 }
 
 func bare(stack any) any {

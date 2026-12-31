@@ -62,7 +62,7 @@ func (g *Game) endTurn(p *person) {
 		p.session.Put()
 	}
 	if g.progress.Turn(p.body, g.now); !p.session.Gone() {
-		every := uint64(max(g.landOf(p.session.Level().Dim).settings.WindowPause, 1))
+		every := uint64(max(g.land(p.session.Level()).settings.WindowPause, 1))
 		if g.now%every == 0 {
 			p.screen.Sync()
 		} else {
