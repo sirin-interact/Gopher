@@ -107,14 +107,21 @@ func TestOmenFromTheBottleToTheRaid(t *testing.T) {
 		if r := b.land.raids.list[0]; r.level != 3 || r.center != b.s.villageMiddle(b.land, pos(2, 64, 3)) || omenSpot(p) != nil {
 			b.t.Errorf("a raid of level %d at %v, the player remembers %v", r.level, r.center, omenSpot(p))
 		}
-		if b.pass(2); p.Effect(b.s.known.raidOmen) != 0 || len(b.land.raids.list) != 1 {
-			b.t.Errorf("the omen stays, or %d raids", len(b.land.raids.list))
+		for i, want := range []struct{ omen, bars int }{{1, 0}, {0, 0}, {0, 1}} { // the bar comes a tick after the omen has gone
+			if omen, bars := p.Effect(b.s.known.raidOmen) > 0, len(b.bars(p)); omen != (want.omen > 0) || bars != want.bars {
+				b.t.Errorf("%d ticks after the last one of the omen it is there: %t, with %d bars", i, omen, bars)
+			}
+			b.pass(1)
+		}
+		if len(b.land.raids.list) != 1 {
+			b.t.Errorf("%d raids", len(b.land.raids.list))
 		}
 	})
 }
 
-// TestOmenThatNothingComesOf also gives an omen afterwards, which must not count at the place of the old one.
+// TestOmenThatNothingComesOf also gives an omen from a command afterwards, which counts at the place of one that somebody took away.
 func TestOmenThatNothingComesOf(t *testing.T) {
+	taken := []string{"milk", "command", "death", "ghost"}
 	for name, stop := range map[string]func(b *lab, p *entities.Player){
 		"milk": func(b *lab, p *entities.Player) {
 			b.holding(p, "milk_bucket", 1)
@@ -146,15 +153,19 @@ func TestOmenThatNothingComesOf(t *testing.T) {
 					}
 				}
 				b.rules["minecraft:raids"], b.difficulty, p.Mode = 1, normal, entities.Survival
-				if b.pass(5); omenSpot(p) != nil {
-					b.t.Errorf("the player still remembers %v", omenSpot(p))
+				want := 0
+				if slices.Contains(taken, name) {
+					want = 1
+				}
+				if b.pass(5); (omenSpot(p) != nil) != (want == 1) {
+					b.t.Errorf("the player remembers %v", omenSpot(p))
 				}
 				b.carry(p, b.land, at(-20.5, 64, 9.5))
 				b.pass(1)
-				omenGive(b, p, b.s.known.raidOmen, 100, 3)
+				b.ents.AddEffect(p.Entity, entities.Effect{ID: b.s.known.raidOmen, Level: 99, Ticks: 3}, entities.ByOrder, nil)
 				b.pass(2)
-				if len(b.land.raids.list) != 1 || b.land.raids.list[0].level != worstOmen || b.land.raids.list[0].center != b.s.villageMiddle(b.land, pos(-21, 64, 9)) {
-					b.t.Errorf("%d raids after an omen from a command", len(b.land.raids.list))
+				if list := b.land.raids.list; len(list) != want || want == 1 && (list[0].level != worstOmen || list[0].center != b.s.villageMiddle(b.land, pos(2, 64, 3))) {
+					b.t.Errorf("%d raids after an omen from a command", len(list))
 				}
 			})
 		})
@@ -167,13 +178,16 @@ func TestOmenStaysWithoutAVillageToRaid(t *testing.T) {
 		p := b.join("Anna", at(2.5, 64, 3.5))
 		omenGive(b, p, b.s.known.badOmen, 2, 5000)
 		for name, c := range map[string]struct{ now, later func() }{
-			"rule":        {func() { b.rules["minecraft:raids"] = 0 }, func() { b.rules["minecraft:raids"] = 1 }},
 			"peaceful":    {func() { b.difficulty = peaceful }, func() { b.difficulty = normal }},
 			"broken file": {func() { b.land.noRaids = true }, func() { b.land.noRaids = false }},
 			"ghost":       {func() { p.Mode = entities.Spectator }, func() { p.Mode = entities.Survival }},
 			"refused":     {func() { b.ears.refuse = only("Afflicting") }, func() { b.ears.refuse = nil }},
 			"worst raid": {
 				func() { b.s.beginRaid(b.land, p, pos(8, 64, 8), worstOmen) },
+				func() { b.s.closeRaids(b.land); b.land.raids.list = nil },
+			},
+			"after the worst raid": {
+				func() { b.s.beginRaid(b.land, p, pos(8, 64, 8), worstOmen); raidNow(b).status = raidWon },
 				func() { b.s.closeRaids(b.land); b.land.raids.list = nil },
 			},
 		} {
@@ -185,6 +199,33 @@ func TestOmenStaysWithoutAVillageToRaid(t *testing.T) {
 			}
 		}
 		b.until("raid omen", 1, func() bool { return p.Effect(b.s.known.raidOmen) == 2 })
+	})
+}
+
+func TestOmenWithoutTheRule(t *testing.T) {
+	eachVersion(t, func(b *lab) {
+		b.village(8, 64, 8)
+		p := b.join("Anna", at(2.5, 64, 3.5))
+		b.rules["minecraft:raids"] = 0
+		omenGive(b, p, b.s.known.badOmen, 2, 5000)
+		b.until("raid omen", 1, func() bool { return p.Effect(b.s.known.raidOmen) == 2 && p.Effect(b.s.known.badOmen) == 0 })
+		b.until("the end", raidOmenTicks, func() bool { return p.Effect(b.s.known.raidOmen) == 0 })
+		if len(b.land.raids.list) != 0 || omenSpot(p) != nil {
+			b.t.Errorf("%d raids, the player remembers %v", len(b.land.raids.list), omenSpot(p))
+		}
+	})
+}
+
+// TestOmenAfterTheVictory comes true while the bar still tells of the last raid, which nothing comes of.
+func TestOmenAfterTheVictory(t *testing.T) {
+	eachVersion(t, func(b *lab) {
+		p, r := raidHere(b, 1)
+		b.pass(5)
+		r.status, r.after = raidWon, 0
+		omenGive(b, p, b.s.known.raidOmen, 3, 5)
+		if b.pass(10); raidNow(b) != r || r.level != 1 || r.status != raidWon || omenSpot(p) != nil {
+			b.t.Errorf("a raid %+v, the player remembers %v", raidNow(b), omenSpot(p))
+		}
 	})
 }
 

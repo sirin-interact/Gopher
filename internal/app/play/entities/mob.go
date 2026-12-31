@@ -545,8 +545,10 @@ func (t *thought) vanishes() bool {
 		return false
 	}
 	switch {
-	case t.w.s.data.Version.Data < staysRest && m.remains(t.e) && !raided(t.e):
+	case t.w.s.data.Version.Data < staysRest && m.remains(t.e):
 		m.mind.idle = 0
+	case m.Still && t.w.s.herds[t.e.Type] == Raiders:
+		m.mind.idle += (hastyFor - 1) * watchEvery
 	case t.hasty(info):
 		m.mind.idle += hastyFor * watchEvery
 	default:

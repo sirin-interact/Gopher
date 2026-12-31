@@ -173,11 +173,11 @@ func (s *Service) run(l *land) {
 	s.meetCrystals(l)
 	s.frames(l)
 	l.placed = l.placed[:0]
-	s.runOmens(l)
 	s.runBells(l)
 	if !l.noRaids {
 		s.runRaids(l)
 	}
+	s.runOmens(l) // after the raids, which begin once the omen is over
 	s.runWithers(l)
 	s.runSkulls(l)
 	if l.fight != nil {
@@ -264,6 +264,7 @@ func (s *Service) AddLevel(l *tick.Level, f Files) {
 	}
 	x.space.Beings = x.ents
 	x.space.Border = s.env.Entities().Border(l)
+	s.env.Entities().WatchRaids(s.raided)
 	for len(s.lands) <= int(l.Index) {
 		s.lands = append(s.lands, nil)
 	}
@@ -297,9 +298,7 @@ func (s *Service) Files(l *tick.Level) (list []File) {
 		return nil
 	}
 	if !x.noRaids {
-		if c := s.saveRaids(x); c != nil {
-			list = append(list, File{raidsFile, c})
-		}
+		list = append(list, File{raidsFile, s.saveRaids(x)})
 	}
 	if x.fight != nil {
 		if c := s.saveFight(x); c != nil {

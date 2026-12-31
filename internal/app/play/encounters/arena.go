@@ -26,6 +26,11 @@ func (a *arena) hold(s *Service, l *land, near bool) {
 	if a.free == nil && s.env.Hold != nil {
 		a.free = s.env.Hold(l.Level, a.at, arenaLoaded, arenaActive)
 	}
+	a.look(s, l)
+}
+
+// look finds out whether all of the land runs, whoever keeps it.
+func (a *arena) look(s *Service, l *land) {
 	a.ready = true
 	for x := -arenaActive; x <= arenaActive && a.ready; x++ {
 		for z := -arenaActive; z <= arenaActive && a.ready; z++ {

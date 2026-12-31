@@ -184,7 +184,7 @@ func (s *Entities) wrap(e *entity.Entity, x *Projectile) {
 		s.mark(e, tridentClass, "ID_LOYALTY", int8(x.loyalty))
 	}
 	if x.rocket != nil {
-		e.Set(s.Types.Slot(rocketClass, "DATA_SHOT_AT_ANGLE"), x.rocket.aimed)
+		e.Switch(s.Types.Slot(rocketClass, "DATA_SHOT_AT_ANGLE"), x.rocket.aimed)
 	}
 }
 

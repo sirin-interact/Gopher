@@ -202,12 +202,13 @@ type Entities struct {
 	going     []departure // of whom the listener hears right now
 	files     map[lot][]*filed
 	filings   uint64
-	adrift    []*filed         // in no file, although they have been in one
-	wanted    map[lot]struct{} // files that somebody adrift belongs to
-	late      []*Player        // whose files are to be written
-	stale     []lot            // chunks whose files are older than those that others have been saved to
-	hears     Frequent         // events somebody waits for
-	protected *entity.Entity   // the last one that the listener let nobody hurt
+	adrift    []*filed                  // in no file, although they have been in one
+	wanted    map[lot]struct{}          // files that somebody adrift belongs to
+	late      []*Player                 // whose files are to be written
+	stale     []lot                     // chunks whose files are older than those that others have been saved to
+	hears     Frequent                  // events somebody waits for
+	protected *entity.Entity            // the last one that the listener let nobody hurt
+	raided    func(*entity.Entity) bool // or nil
 	byBody    map[entity.ID]*Player
 	traps     []trap
 	hangings  hangings
