@@ -2,6 +2,7 @@ package entities
 
 import (
 	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
@@ -47,13 +48,25 @@ func (t *thought) gathers(what func(t *thought, st item.Stack) bool) {
 	if (t.e.Age+int32(t.e.ID))%lookForItems != 0 || t.m.Dead() {
 		return
 	}
-	t.w.room.ents.Around(entity.Grow(t.b.Box(), itemReach, 0, itemReach), func(o *entity.Entity) bool {
-		it, ok := o.Logic.(*Item)
-		if !ok || !it.forMobs(o) || !what(t, it.Stack) {
+	t.takesUp(gathersOne, what)
+}
+
+// takesUp plans a deed for the first item at the feet of a being that it wants, in every tick.
+func (t *thought) takesUp(do func(*Entities, *entity.Entity, *Mob, *deed), wants func(t *thought, st item.Stack) bool) {
+	t.w.items(entity.Grow(t.b.Box(), itemReach, 0, itemReach), func(o *entity.Entity, it *Item) bool {
+		if !it.forMobs(o) || !wants(t, it.Stack) {
 			return true
 		}
-		t.plan(deed{do: gathersOne, other: o.ID})
+		t.plan(deed{do: do, other: o.ID})
 		return false
+	})
+}
+
+// items calls visit with the items that lie in a box until it returns false. It takes next to no time where there are none.
+func (w *worker) items(box geom.AABB, visit func(o *entity.Entity, it *Item) bool) {
+	w.room.ents.AroundOf(&w.s.known.things, box, func(o *entity.Entity) bool {
+		it, ok := o.Logic.(*Item)
+		return !ok || visit(o, it)
 	})
 }
 

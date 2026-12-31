@@ -145,13 +145,13 @@ func (t *thought) creakingHeld() bool {
 	x.checked, x.held, x.noticed = t.e.Age+1, false, false
 	eyes := t.b.Pos
 	eyes.Y += float64(t.m.eyes)
-	for _, p := range t.w.room.players {
-		far := between(p.Body.Pos, t.b.Pos)
+	for _, g := range t.w.humans(creakingSeen) {
+		p, far := t.w.room.players[g.who], between(g.at, t.b.Pos)
 		near := far <= creakingWakesAt*creakingWakesAt
 		if x.held && (x.noticed || !near) { // another look changes nothing
 			continue
 		}
-		if p.Dead() || p.Mode != Survival && p.Mode != Adventure || far > creakingSeen*creakingSeen || !t.w.s.creakingSeenBy(p, eyes) || !t.creakingShows(p) {
+		if p.Mode != Survival && p.Mode != Adventure || far > creakingSeen*creakingSeen || !t.w.s.creakingSeenBy(p, eyes) || !t.creakingShows(p) {
 			continue
 		}
 		x.noticed = x.noticed || near
@@ -269,9 +269,7 @@ func (t *thought) creakingNotices() bool {
 
 func (t *thought) creakingSqueezed() bool {
 	box := t.b.Box()
-	return slices.ContainsFunc(t.w.room.players, func(p *Player) bool {
-		return p.Mode != Spectator && !p.Dead() && entity.Overlap(box, p.Body.Box())
-	})
+	return slices.ContainsFunc(t.w.humans(nearSight), func(g human) bool { return entity.Overlap(box, t.w.room.players[g.who].Body.Box()) })
 }
 
 // creakingOrphaned reports whether the heart of a creaking is gone, or belongs to another one. One that somebody has sent so far away that

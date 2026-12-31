@@ -194,9 +194,10 @@ func (w *worker) follow(e *entity.Entity, b *entity.Body, n *orbMotion) {
 	if !w.attracts(to) || between(to.Body.Pos, b.Pos) > orbReach*orbReach {
 		to, n.target = nil, 0
 		nearest := orbReach * orbReach
-		for _, p := range w.room.players {
-			if d := between(p.Body.Pos, b.Pos); d < nearest && w.attracts(p.Entity) && !p.Dead() {
-				to, n.target, nearest = p.Entity, p.ID, d
+		for _, g := range w.humans(orbReach) {
+			if d := between(g.at, b.Pos); d < nearest {
+				to, nearest = w.room.players[g.who].Entity, d
+				n.target = to.ID
 			}
 		}
 	}
@@ -238,7 +239,7 @@ func (r *room) twins(e *entity.Entity, o *Orb, x *entity.Entity) (*Orb, bool) {
 
 func (w *worker) twin(e *entity.Entity, o *Orb) bool {
 	found := false
-	w.room.ents.Around(entity.Grow(e.Body.Box(), orbMerge, orbMerge, orbMerge), func(x *entity.Entity) bool {
+	w.room.ents.AroundOf(&w.s.known.orbs, entity.Grow(e.Body.Box(), orbMerge, orbMerge, orbMerge), func(x *entity.Entity) bool {
 		_, found = w.room.twins(e, o, x)
 		return !found
 	})

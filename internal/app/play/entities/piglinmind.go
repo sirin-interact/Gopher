@@ -85,8 +85,8 @@ func (x *Piglin) looksAround(t *thought) {
 		}
 		return true
 	})
-	for _, p := range t.w.room.players {
-		if p.Mode != Spectator && !p.Dead() && between(p.Body.Pos, t.b.Pos) <= netherSight*netherSight && (s.piglinLoves(p.Gear[MainHand]) || s.piglinLoves(p.Gear[OffHand])) {
+	for _, g := range t.w.humans(netherSight) {
+		if p := t.w.room.players[g.who]; between(g.at, t.b.Pos) <= netherSight*netherSight && (s.piglinLoves(p.Gear[MainHand]) || s.piglinLoves(p.Gear[OffHand])) {
 			v.envies = true
 		}
 	}

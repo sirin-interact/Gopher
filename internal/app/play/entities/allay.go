@@ -379,7 +379,7 @@ func allayFetches(rank int8, pace float64) goal {
 			return false
 		}
 		most := math.Inf(1)
-		t.w.room.ents.Around(entity.Grow(geom.AABB{Min: home, Max: home}, allaySeeks, allaySeeks, allaySeeks), func(o *entity.Entity) bool {
+		t.w.room.ents.AroundOf(&t.w.s.known.things, entity.Grow(geom.AABB{Min: home, Max: home}, allaySeeks, allaySeeks, allaySeeks), func(o *entity.Entity) bool {
 			if far := between(o.Body.Pos, t.b.Pos); far < most && between(o.Body.Pos, home) <= allaySeeks*allaySeeks && t.allayFits(o) {
 				x.wants, most = o.ID, far
 			}

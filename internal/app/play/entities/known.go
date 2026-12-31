@@ -14,6 +14,7 @@ type known struct {
 	player, item, orb, arrow registry.ID
 
 	firm, vessels entity.Kinds // those that stop everybody, and those that everybody stops
+	things, orbs  entity.Kinds // item and orb alone
 
 	flags, air, pose                  entity.Slot
 	customName, nameShown             entity.Slot
@@ -78,6 +79,7 @@ func (s *Entities) findKnown() (known, error) {
 			problems = append(problems, fmt.Errorf("no entity type %s", w.name))
 		}
 	}
+	k.things, k.orbs = entity.KindsOf([]registry.ID{k.item}), entity.KindsOf([]registry.ID{k.orb})
 	for _, w := range []struct {
 		to           *entity.Slot
 		class, field string

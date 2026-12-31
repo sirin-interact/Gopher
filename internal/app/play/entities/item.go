@@ -301,8 +301,8 @@ func (r *room) mergeBox(b *entity.Body) geom.AABB {
 // partner reports whether something around e may flow together with it.
 func (w *worker) partner(e *entity.Entity, it *Item) bool {
 	found, compared := false, 0
-	w.room.ents.Around(w.room.mergeBox(&e.Body), func(o *entity.Entity) bool {
-		if other, ok := o.Logic.(*Item); ok && o != e && other.Stack.Item == it.Stack.Item && other.mergeable(w.s) {
+	w.items(w.room.mergeBox(&e.Body), func(o *entity.Entity, other *Item) bool {
+		if o != e && other.Stack.Item == it.Stack.Item && other.mergeable(w.s) {
 			found = w.s.together(e, o) && !w.room.walled(w.space, e, o)
 			compared++
 		}

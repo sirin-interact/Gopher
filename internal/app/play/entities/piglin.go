@@ -159,7 +159,7 @@ func livesAsPiglin(t *thought, lore *netherLore) {
 		t.plan(deed{do: piglinPutsAway, other: t.netherWitness(netherSight)})
 	}
 	t.opened()
-	t.netherGathers(piglinPicksUp, func(t *thought, st item.Stack) bool {
+	t.takesUp(piglinPicksUp, func(t *thought, st item.Stack) bool {
 		return t.m.Nature.(*Piglin).picks(t.w.s, t.e, t.m, st, t.w.room.difficulty)
 	})
 	x.stepsBack(t)
@@ -191,9 +191,9 @@ func (x *Piglin) stepsBack(t *thought) {
 // netherWitness returns the closest player that a being sees up to some distance, or 0.
 func (t *thought) netherWitness(reach float64) (id entity.ID) {
 	most := reach * reach
-	for _, p := range t.w.room.players {
-		if d := between(p.Body.Pos, t.b.Pos); d < most && p.Mode != Spectator && !p.Dead() && t.sees(p.Entity) {
-			id, most = p.ID, d
+	for _, g := range t.w.humans(reach) {
+		if p := t.w.room.players[g.who]; between(g.at, t.b.Pos) < most && t.sees(p.Entity) {
+			id, most = p.ID, between(g.at, t.b.Pos)
 		}
 	}
 	return id

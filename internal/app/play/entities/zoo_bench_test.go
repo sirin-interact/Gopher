@@ -395,6 +395,69 @@ func BenchmarkKinds(b *testing.B) {
 	}
 }
 
+// BenchmarkRooms measures what one being costs one worker where many of a kind look around in every tick: villagers among things that lie
+// about, points around players, and monsters in the sun. The fastest rounds count, as in BenchmarkMobs.
+func BenchmarkRooms(b *testing.B) {
+	for _, room := range []struct {
+		name string
+		n    int
+		sky  testSky
+		fill func(z *zooPark, r *rand.Rand, n int) // up to n beings, called before each round
+	}{
+		{"villagers among things", 1250, testSky{day: 2500}, func(z *zooPark, r *rand.Rand, n int) {
+			for i := z.level.Ents.(*entity.Index).Count(z.Types.ID("minecraft:villager")); i < n; i++ {
+				z.settle(z.Types.ID("minecraft:villager"), z.floor(r))
+			}
+			for i := z.level.Ents.(*entity.Index).Count(z.known.item); i < 100; i++ {
+				z.DropItem(z.level, z.floor(r), geom.Vec3{}, z.stack([]string{"stone", "diamond", "iron_sword"}[i%3], 1), 0)
+			}
+		}},
+		{"villagers alone", 1250, testSky{day: 2500}, func(z *zooPark, r *rand.Rand, n int) {
+			for i := z.level.Ents.(*entity.Index).Count(z.Types.ID("minecraft:villager")); i < n; i++ {
+				z.settle(z.Types.ID("minecraft:villager"), z.floor(r))
+			}
+		}},
+		{"points around players", 1500, testSky{darkness: night}, func(z *zooPark, r *rand.Rand, n int) {
+			for i := z.level.Ents.(*entity.Index).Count(z.known.orb); i < n; i++ {
+				z.enter(z.newOrb(z.floor(r), orbSizes[r.IntN(len(orbSizes))]), z.level)
+			}
+		}},
+		{"monsters in the sun", 1250, testSky{day: 6000}, func(z *zooPark, r *rand.Rand, n int) {
+			if len(z.all()) < n {
+				z.populate(n, func(z *zooPark, kind registry.ID) bool { return z.kinds[kind].burns && z.walker(kind) }, "crowd")
+			}
+		}},
+	} {
+		b.Run(room.name, func(b *testing.B) {
+			z, r := newZooPark(b, zooLatest, geom.ChunkPos{X: herdRegionsX, Z: herdRegionsZ}, false), rand.New(rand.NewPCG(4, 4))
+			*z.env.Sky.(*testSky) = room.sky
+			z.invite(zooGuests, func(i int) geom.Vec3 {
+				if i < 4 {
+					return z.floor(r)
+				}
+				return z.spot(r, z.known.player, z.anywhere(r))
+			})
+			var took []time.Duration
+			for i := range 100 + b.N {
+				room.fill(z, r, room.n)
+				z.now++
+				if long := z.compute(); i >= 100 {
+					took = append(took, long)
+				}
+				z.heal()
+			}
+			slices.Sort(took)
+			b.ReportMetric(float64(took[len(took)/10].Nanoseconds())/float64(room.n), "ns/being")
+			b.ReportMetric(0, "ns/op")
+		})
+	}
+}
+
+// floor returns a place on 2x2 chunks of land.
+func (z *zooPark) floor(r *rand.Rand) geom.Vec3 {
+	return geom.Vec3{X: 33 + r.Float64()*30, Y: 52, Z: 1 + r.Float64()*30}
+}
+
 // compute runs one tick on one worker and returns how long the parallel part of it took.
 func (z *zooPark) compute() (took time.Duration) {
 	m, tk := motion{z.Entities}, &tick.Tick{Levels: []*tick.Level{z.level}}

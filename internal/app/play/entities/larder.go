@@ -134,7 +134,7 @@ func villagerFetches(rank int8) goal {
 		}
 		var best *entity.Entity
 		most := math.Inf(1)
-		t.w.room.ents.Around(entity.Grow(t.b.Box(), fetchReach, fetchReach, fetchReach), func(o *entity.Entity) bool {
+		t.w.room.ents.AroundOf(&t.w.s.known.things, entity.Grow(t.b.Box(), fetchReach, fetchReach, fetchReach), func(o *entity.Entity) bool {
 			if d := between(o.Body.Pos, t.b.Pos); d < most && t.findsFood(x, o) {
 				best, most = o, d
 			}
@@ -154,13 +154,7 @@ func villagerFetches(rank int8) goal {
 // keepsHouse picks up what a villager touches, and gives something to whom it talks to.
 func keepsHouse(t *thought, x *Villager) {
 	if t.gathersFood(x) {
-		t.w.room.ents.Around(entity.Grow(t.b.Box(), itemReach, 0, itemReach), func(o *entity.Entity) bool {
-			if !t.findsFood(x, o) {
-				return true
-			}
-			t.plan(deed{do: stocksUp, other: o.ID})
-			return false
-		})
+		t.takesUp(stocksUp, func(t *thought, st item.Stack) bool { return t.w.s.stores(x, t.m.bag, st) > 0 })
 	}
 	if x.larder.hands > 0 {
 		o, m := t.mob(x.larder.guest)

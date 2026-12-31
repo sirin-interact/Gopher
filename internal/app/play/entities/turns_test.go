@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 )
 
@@ -150,5 +151,123 @@ func TestNearestOfManyPlayers(t *testing.T) {
 	}
 	if asked < 500 || close == 0 {
 		t.Errorf("only %d beings were asked, %d players were close", asked, close)
+	}
+}
+
+// TestSearchesFindTheSame compares what beings find among items, points and players around them with a look at everybody.
+func TestSearchesFindTheSame(t *testing.T) {
+	b, _ := newPlain(t)
+	r := rand.New(rand.NewPCG(8, 9))
+	at := func() geom.Vec3 { // on 4x4 chunks, crowded ones and others
+		x, z := r.Float64()*30+1, r.Float64()*60+1
+		if r.IntN(4) == 0 {
+			x += 32
+		}
+		return geom.Vec3{X: x, Y: 57 + r.Float64()*3, Z: z}
+	}
+	k, items, orbs, witnesses, pulls, victims := animal("cow", 1, 1, 1, ""), 0, 0, 0, 0, 0
+	k.goals = nil
+	k.act = func(t *thought) {
+		around := func(box geom.AABB, fits func(o *entity.Entity) bool) (list []*entity.Entity) {
+			t.w.room.ents.Around(box, func(o *entity.Entity) bool {
+				if fits(o) {
+					list = append(list, o)
+				}
+				return true
+			})
+			return list
+		}
+		for _, reach := range []float64{itemReach, 4, 16, 200} {
+			box := entity.Grow(t.b.Box(), reach, reach/2, reach)
+			want := around(box, func(o *entity.Entity) bool { _, ok := o.Logic.(*Item); return ok })
+			var got []*entity.Entity
+			t.w.items(box, func(o *entity.Entity, it *Item) bool {
+				if o.Logic != it {
+					b.t.Fatal("an item with the logic of another one")
+				}
+				got = append(got, o)
+				return true
+			})
+			if items += len(want); !slices.Equal(got, want) {
+				b.t.Fatalf("%d items within %v blocks, want %d", len(got), reach, len(want))
+			}
+			most := len(want) / 2
+			got = got[:0]
+			if t.w.items(box, func(o *entity.Entity, _ *Item) bool { got = append(got, o); return len(got) < most }); most > 0 && !slices.Equal(got, want[:most]) {
+				b.t.Fatal("a search does not end when it should")
+			}
+		}
+		for _, e := range around(entity.Grow(t.b.Box(), 3, 3, 3), func(o *entity.Entity) bool { return o.Type == t.w.s.known.orb }) {
+			o := e.Logic.(*Orb)
+			near := around(entity.Grow(e.Body.Box(), orbMerge, orbMerge, orbMerge), func(x *entity.Entity) bool { _, ok := t.w.room.twins(e, o, x); return ok })
+			if orbs++; t.w.twin(e, o) != (len(near) > 0) {
+				b.t.Fatalf("an orb with %d others like it finds %v", len(near), len(near) == 0)
+			}
+		}
+		var witness, puller entity.ID
+		seen, pulled := netherSight*netherSight, orbReach*orbReach
+		for _, p := range t.w.room.players {
+			d := between(p.Body.Pos, t.b.Pos)
+			if d < seen && p.Mode != Spectator && !p.Dead() && t.sees(p.Entity) {
+				witness, seen = p.ID, d
+			}
+			if d < pulled && t.w.attracts(p.Entity) && !p.Dead() {
+				puller, pulled = p.ID, d
+			}
+		}
+		if id := t.netherWitness(netherSight); id != witness {
+			b.t.Fatalf("player %d sees it, want %d", id, witness)
+		}
+		body, n := *t.b, orbMotion{}
+		if t.w.follow(t.e, &body, &n); n.target != puller {
+			b.t.Fatalf("player %d pulls an orb, want %d", n.target, puller)
+		}
+		witnesses, pulls = witnesses+int(switched(witness != 0)), pulls+int(switched(puller != 0))
+
+		var victim *entity.Entity
+		most := goatFar * goatFar
+		compare := func(o *entity.Entity) bool {
+			far := between(o.Body.Pos, t.b.Pos)
+			if far >= goatNear*goatNear && far <= most && goatIsStill(o) && t.goatFair(o) != nil {
+				victim, most = o, far
+			}
+			return true
+		}
+		t.w.room.ents.Around(entity.Grow(t.b.Box(), goatFar, goatNear, goatFar), compare)
+		for _, p := range t.w.room.players {
+			compare(p.Entity)
+		}
+		if victim != nil && !t.sees(victim) {
+			victim = nil
+		}
+		if o := t.goatVictim(); o != victim {
+			b.t.Fatal("a goat rams somebody else")
+		} else if o != nil && isPlayer(o) {
+			victims++
+		}
+	}
+	b.teach("cow", k)
+	for i := range 40 {
+		p, _ := b.join(fmt.Sprint("Player", i), 0, 0, 0)
+		to := at()
+		if i%4 == 3 { // around the region
+			to.X += 60
+		}
+		b.Move(p.Entity, Place{Level: b.level, Pos: to})
+		if i%8 == 0 {
+			b.SetMode(p, Spectator)
+		}
+		if i%8 == 1 {
+			b.SetHealth(p.Entity, 0)
+		}
+	}
+	for i := range 90 {
+		b.Spawn(b.level, b.Types.ID("minecraft:cow"), at(), Summoned)
+		b.DropItem(b.level, at(), geom.Vec3{}, b.stack([]string{"stone", "egg"}[i%2], 1), 0)
+		b.enter(b.newOrb(at(), orbSizes[7+i%2]), b.level)
+	}
+	b.pass(30)
+	if items == 0 || orbs == 0 || witnesses == 0 || pulls == 0 || victims == 0 {
+		t.Errorf("saw %d items, %d orbs, %d witnesses, %d who pull orbs and %d to ram", items, orbs, witnesses, pulls, victims)
 	}
 }

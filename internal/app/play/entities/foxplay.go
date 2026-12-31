@@ -336,7 +336,7 @@ func foxFetches(rank int8) goal {
 		}
 		var best *entity.Entity
 		most := math.Inf(1)
-		t.w.room.ents.Around(entity.Grow(t.b.Box(), foxFetchSide, foxFetchSide/2, foxFetchSide), func(o *entity.Entity) bool {
+		t.w.room.ents.AroundOf(&t.w.s.known.things, entity.Grow(t.b.Box(), foxFetchSide, foxFetchSide/2, foxFetchSide), func(o *entity.Entity) bool {
 			if d := between(o.Body.Pos, t.b.Pos); d < most && fits(t, o) {
 				best, most = o, d
 			}
@@ -357,14 +357,7 @@ func (t *thought) foxGathers() {
 	if (t.e.Age+int32(t.e.ID))%lookForItems != 0 || t.m.Dead() {
 		return
 	}
-	t.w.room.ents.Around(entity.Grow(t.b.Box(), itemReach, 0, itemReach), func(o *entity.Entity) bool {
-		it, ok := o.Logic.(*Item)
-		if !ok || !it.forMobs(o) || !t.w.s.foxWants(t.m, it.Stack) {
-			return true
-		}
-		t.plan(deed{do: foxTakes, other: o.ID})
-		return false
-	})
+	t.takesUp(foxTakes, func(t *thought, st item.Stack) bool { return t.w.s.foxWants(t.m, st) })
 }
 
 // foxTakes picks up one thing. A fox spits out what it had in its mouth.

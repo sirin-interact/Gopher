@@ -5,7 +5,6 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
-	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
@@ -150,18 +149,6 @@ func (t *thought) notices(o *entity.Entity) bool {
 		reach = max(reach*t.visible(p), leastSight)
 	}
 	return between(o.Body.Pos, t.b.Pos) <= reach*reach
-}
-
-// netherGathers is gathers with another deed for what lies at the feet of a being, in every tick.
-func (t *thought) netherGathers(do func(*Entities, *entity.Entity, *Mob, *deed), wants func(t *thought, st item.Stack) bool) {
-	t.w.room.ents.Around(entity.Grow(t.b.Box(), itemReach, 0, itemReach), func(o *entity.Entity) bool {
-		it, ok := entityLogic[*Item](o)
-		if !ok || !it.forMobs(o) || !wants(t, it.Stack) {
-			return true
-		}
-		t.plan(deed{do: do, other: o.ID})
-		return false
-	})
 }
 
 // netherGrown returns the grown beings within 16 blocks that fit. It is not for workers.

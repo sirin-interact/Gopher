@@ -231,8 +231,8 @@ func deadPiglinRages(rank int8) goal {
 		if !x.anyone {
 			return false
 		}
-		for _, p := range t.w.room.players {
-			if near(p.Entity) {
+		for _, g := range t.w.humans(t.sight()) {
+			if p := t.w.room.players[g.who]; near(p.Entity) {
 				t.aim(p.Entity, AtPlayer)
 				return true
 			}

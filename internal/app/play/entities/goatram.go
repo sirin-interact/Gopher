@@ -94,8 +94,8 @@ func (t *thought) goatVictim() *entity.Entity {
 		return true
 	}
 	t.w.room.ents.Around(entity.Grow(t.b.Box(), goatFar, goatNear, goatFar), compare)
-	for _, p := range t.w.room.players {
-		compare(p.Entity)
+	for _, g := range t.w.humans(goatFar) {
+		compare(t.w.room.players[g.who].Entity)
 	}
 	if best == nil || !t.sees(best) {
 		return nil

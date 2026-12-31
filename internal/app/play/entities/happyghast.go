@@ -232,8 +232,9 @@ func (t *thought) happyCarries() bool {
 		return false
 	}
 	box := t.b.Box()
-	for _, p := range t.w.room.players {
-		if p.Vehicle != 0 || p.Dead() || p.Mode == Spectator {
+	for _, g := range t.w.humans(nearSight) {
+		p := t.w.room.players[g.who]
+		if p.Vehicle != 0 {
 			continue
 		}
 		up, side := p.Body.Pos.Y-box.Max.Y, float64(p.Body.Size.Width)/2

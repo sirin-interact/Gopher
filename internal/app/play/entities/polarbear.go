@@ -78,8 +78,8 @@ func bearGuardsCub(rank int8) goal {
 			return false
 		}
 		box := entity.Grow(t.b.Box(), bearSide, bearUp, bearSide)
-		for _, p := range t.w.room.players {
-			if entity.Overlap(box, p.Body.Box()) && t.fair(p.Entity) != nil && t.sees(p.Entity) {
+		for _, g := range t.w.humans(nearSight) {
+			if p := t.w.room.players[g.who]; entity.Overlap(box, p.Body.Box()) && t.fair(p.Entity) != nil && t.sees(p.Entity) {
 				t.aim(p.Entity, AtPlayer)
 				return true
 			}
