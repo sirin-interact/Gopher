@@ -12,6 +12,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/play/blocks"
 	"github.com/sirin-interact/gopher/internal/app/play/container"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
+	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -622,7 +623,7 @@ func TestRecordsAndBooksFallOut(t *testing.T) {
 	})
 }
 
-// A hopper does not pause because the container below is full.
+// Without the setting of Paper a hopper does not pause because the container below is full.
 func TestHoppersSeeRoomAtOnce(t *testing.T) {
 	eachWorkshop(t, func(t *testing.T, s *shop) {
 		up := block.Next(at, geom.Up)
@@ -639,6 +640,12 @@ func TestHoppersSeeRoomAtOnce(t *testing.T) {
 				t.Fatalf("after %d ticks the hopper does not see the room", wait)
 			}
 			s.fill(up, 0, "stone", 5)
+		}
+	}, func(e *blocks.Env) {
+		e.Settings = func(*tick.Level) blocks.Settings {
+			set := blocks.Usual()
+			set.HopperWaits = false
+			return set
 		}
 	})
 }
