@@ -1366,6 +1366,7 @@ public final class MemoryCore implements Link {
 
     private boolean spawn(CoreEntity entity, String reason) {
         entities.put(entity.id, entity);
+        entity.fields.put("Paper.SpawnReason", reason);
         return admitted(entity, fire(Events.CreatureSpawn.NUMBER, out -> {
             writeEntity(out, entity.info());
             out.str(reason);

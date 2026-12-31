@@ -57,6 +57,7 @@ import org.bukkit.entity.Zombie;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
+import org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason;
 import org.bukkit.event.entity.EntitySpawnEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.EquipmentSlotGroup;
@@ -202,6 +203,30 @@ final class EntityChecks {
         }
         holds(places.stream().distinct().count() > 10, "scattered");
         same(place(), world().dropItem(place(), stone, fresh -> { }).getLocation());
+    }
+
+    public static void aSpawnReasonDoesNotMakeASpawner() {
+        Cow cow = world().spawn(place(), Cow.class, fresh -> {
+            same(null, fresh.getEntitySpawnReason());
+            same(false, fresh.fromMobSpawner());
+        }, SpawnReason.SPAWNER);
+        try {
+            same(SpawnReason.SPAWNER, cow.getEntitySpawnReason());
+            same(false, cow.fromMobSpawner());
+            ((gopher.live.entity.HostEntity) cow).field("Paper.FromMobSpawner", (byte) 1);
+            same(true, cow.fromMobSpawner());
+        } finally {
+            cow.remove();
+        }
+        Sheep sheep = world().createEntity(place(), Sheep.class);
+        try {
+            same(null, sheep.getEntitySpawnReason());
+            holds(sheep.spawnAt(place(), SpawnReason.NATURAL), "added to the world");
+            same(SpawnReason.NATURAL, sheep.getEntitySpawnReason());
+            same(false, sheep.fromMobSpawner());
+        } finally {
+            sheep.remove();
+        }
     }
 
     /** The function sees the entity before anybody else does. */
