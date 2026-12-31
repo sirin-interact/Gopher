@@ -84,10 +84,12 @@ func (b *lab) light(ground int32) {
 }
 
 // spawn runs the system for natural spawning alone.
-func (b *lab) appearFor(ticks int) {
+func (b *lab) appearFor(ticks int) { b.appearFrom(0, ticks) }
+
+func (b *lab) appearFrom(start, ticks int) {
 	x := spawning{b.Entities}
 	for n := range ticks {
-		tk := &tick.Tick{Number: uint64(n)}
+		tk := &tick.Tick{Number: uint64(start + n)}
 		b.askLures(tk)
 		var intents []tick.Intent
 		for _, k := range x.Regions(tk, nil) {
@@ -98,8 +100,68 @@ func (b *lab) appearFor(ticks int) {
 			intents = x.Compute(tk, 0, k, chunks[:], intents)
 		}
 		for i := range intents {
-			b.commitSpawn(tk, b.level, &intents[i])
+			b.noteSpawn(tk, b.level, &intents[i])
 		}
+		b.settleSpawns(tk)
+	}
+}
+
+// overfull is how far beyond a limit an attempt may go that has begun below it: it ends with its fourth being.
+const overfull = mostInGroup - 1
+
+// crowds returns how much of the limit for monsters is used up in the level, and around a player.
+func (b *lab) crowds(p *Player) (all, around int64) {
+	shares, _ := b.Shares(b.level)
+	return shares[0].Have, b.SharesOf(p)[0].Have
+}
+
+func TestBeingsAppearEverywhere(t *testing.T) {
+	b := newWild(t, oldBiome, &testSky{darkness: night})
+	b.place(-192, -62, -192, 191, -62, 191, "stone") // so low that a chunk finds the ground at once
+	b.light(-64)
+	p, _ := b.join("Anna", 8.5, -61, 8.5)
+	const fills = 160
+	var sides [8]int
+	all, most := 0, int64(0)
+	for i := range fills {
+		b.appearFrom(i*2*spawnTurns, 2*spawnTurns)
+		monsters := slices.Concat(b.of("zombie"), b.of("spider"))
+		n, _ := b.crowds(p)
+		all, most = all+len(monsters), max(most, n)
+		for _, e := range monsters {
+			angle := math.Atan2(e.Body.Pos.Z-8.5, e.Body.Pos.X-8.5) + math.Pi
+			sides[int(angle*4/math.Pi)&7]++
+			b.exit(e, entity.Discarded)
+		}
+		for _, e := range append(b.of("skeleton"), b.of("chicken")...) { // some ride, and others are ridden
+			b.exit(e, entity.Discarded)
+		}
+	}
+	for _, n := range sides {
+		if share := float64(n) / float64(all) * 8; share < 0.8 || share > 1.2 {
+			t.Errorf("%d monsters by direction", sides)
+			break
+		}
+	}
+	if all < 65*fills || most <= 70 || most > 70+overfull {
+		t.Errorf("%d monsters at most and %d in %d fillings with a limit of 70", most, all, fills)
+	}
+}
+
+func TestLimitsGoWithTheLandThatRuns(t *testing.T) {
+	for _, c := range []struct{ loaded, runs, want int32 }{
+		{12, 12, 70},            // 289 chunks
+		{12, 5, 70 * 121 / 289}, // a simulation distance of 5
+		{8, 7, 70 * 256 / 289},  // chunks at the edge of the loaded land need their neighbors to run
+		{12, -1, 0},
+	} {
+		b, _ := newRealLab(t, c.loaded)
+		b.join("Anna", 8.5, 64, 8.5)
+		b.env.Active = func(_ *tick.Level, p geom.ChunkPos) bool {
+			return max(abs(p.X), abs(p.Z)) <= c.runs && p.X < c.loaded-1 && p.Z < c.loaded-1
+		}
+		b.appearFor(1)
+		equal(t, fmt.Sprintf("limit with %d chunks loaded and %d at work", c.loaded, c.runs), b.rooms[0].limit(int(b.data.Entities[b.Types.ID("minecraft:zombie")].Category)), int64(c.want))
 	}
 }
 
@@ -114,7 +176,7 @@ func TestNaturalSpawning(t *testing.T) {
 	zone := len(b.rooms[0].zone.chunks)
 	equal(t, "chunks of the zone", zone, 289)
 	zombies, spiders, cows := b.of("zombie"), b.of("spider"), b.of("cow")
-	if n := len(zombies) + len(spiders); n < 55 || n > 70 || len(zombies) == 0 || len(spiders) <= len(zombies) {
+	if n, _ := b.crowds(b.Players()[0]); n < 55 || n > 70+overfull || len(zombies) == 0 || len(spiders) <= len(zombies) {
 		t.Errorf("%d zombies and %d spiders", len(zombies), len(spiders))
 	}
 	if len(cows) < 4 || len(cows) >= 10+mostInGroup {
@@ -140,7 +202,7 @@ func TestNaturalSpawning(t *testing.T) {
 	b.appearFor(4000)
 	equal(t, "monsters by day", len(b.of("zombie"))+len(b.of("spider")), 0)
 	cows = b.of("cow")
-	if len(cows) < 4 || len(cows) > 10 {
+	if len(cows) < 4 || len(cows) > 10+overfull {
 		t.Errorf("%d cows", len(cows))
 	}
 	for _, e := range cows {
@@ -170,26 +232,24 @@ func TestCapsBelongToPlayers(t *testing.T) {
 	b := newWild(t, oldBiome, sky)
 	b.place(-192, 63, -192, 191, 63, 191, "stone")
 	b.light(64)
-	b.join("Anna", 0.5, 64, 0.5)
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
 	b.join("Bela", 3.5, 64, 0.5)
 	b.appearFor(1600)
-	if n := len(b.of("zombie")) + len(b.of("spider")); n > 70 {
+	if n, _ := b.crowds(p); n > 70+overfull {
 		t.Errorf("two players in one place have %d monsters", n)
+	}
+	for _, e := range append(b.of("zombie"), b.of("spider")...) {
+		b.exit(e, entity.Discarded)
 	}
 	q := b.Players()[1]
 	b.Move(b.Players()[0].Entity, Place{Level: b.level, Pos: geom.Vec3{X: -170, Y: 64, Z: 0.5}})
 	b.Move(q.Entity, Place{Level: b.level, Pos: geom.Vec3{X: 170, Y: 64, Z: 0.5}})
 	b.appearFor(2400)
-	around := func(p *Player) (n int) {
-		for _, e := range append(b.of("zombie"), b.of("spider")...) {
-			if c, h := entity.ChunkAt(e.Body.Pos), entity.ChunkAt(p.Body.Pos); max(abs(h.X-c.X), abs(h.Z-c.Z)) <= spawnReach {
-				n++
-			}
-		}
-		return n
-	}
-	if n, m := around(b.Players()[0]), around(q); n > 72 || m < 30 || m > 72 {
-		t.Errorf("%d and %d monsters around two players", n, m)
+	// The land ends close behind them, so there is room for 82 in all.
+	all, n := b.crowds(p)
+	const least = 82 - 70 - overfull
+	if _, m := b.crowds(q); n < least || n > 70+overfull || m < least || m > 70+overfull || all > 82+overfull {
+		t.Errorf("%d and %d monsters around two players, and %d in all", n, m, all)
 	}
 	r, group := b.rooms[0], b.data.Entities[b.Types.ID("minecraft:zombie")].Category
 	b.count(r)

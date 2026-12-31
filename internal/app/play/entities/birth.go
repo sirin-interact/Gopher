@@ -103,9 +103,12 @@ func Arrived(e *entity.Entity, why Reason) {
 		}
 	}
 	if m, ok := e.Logic.(*Mob); ok {
-		m.wild = why == Naturally || why == grownWith
+		m.wild = appears(why)
 	}
 }
+
+// appears reports whether somebody has come by itself. Only those fill the limits, as on Paper.
+func appears(why Reason) bool { return why == Naturally || why == grownWith }
 
 // What Paper saves about how something came into the world.
 const (
