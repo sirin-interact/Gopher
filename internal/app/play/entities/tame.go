@@ -87,9 +87,7 @@ func (x *Tame) adopts(t *thought) {
 	}
 }
 
-func (s *Entities) petFlags(e *entity.Entity) entity.Slot {
-	return s.Types.Of(e.Type, "TamableAnimal", "DATA_FLAGS_ID")
-}
+func (s *Entities) petFlags(e *entity.Entity) entity.Slot { return s.tames[e.Type] }
 
 func obeysFlags(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	x := m.Nature.(pet).pet()

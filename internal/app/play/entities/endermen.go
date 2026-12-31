@@ -97,10 +97,11 @@ func (s *Entities) endermanLikes(r *room, size entity.Size, at geom.Vec3) bool {
 
 // shunned reports whether something at a place or right below it has a tag. No block has one that the version does not know.
 func (s *Entities) shunned(r *room, size entity.Size, at geom.Vec3, tag key.Key) bool {
+	list := s.data.TagsOf(blocks)[tag]
 	box := size.At(at)
 	box.Min.Y--
 	for p := range cellsIn(box).all() {
-		if state, _ := r.Blocks.Get(p); s.data.Tagged(blocks, tag, s.data.States[state].Block) {
+		if state, _ := r.Blocks.Get(p); isOne(list, s.data.States[state].Block) {
 			return true
 		}
 	}

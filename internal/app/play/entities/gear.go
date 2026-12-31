@@ -146,7 +146,10 @@ func (s *Entities) savedModifiers(data any) []modifier {
 
 // component returns the changed data of a component. plain is true when the item has it as it was made.
 func (s *Entities) component(st item.Stack, name key.Key) (data any, plain bool) {
-	t := s.data.ID(components, name)
+	return changed(st, s.data.ID(components, name))
+}
+
+func changed(st item.Stack, t registry.ID) (data any, plain bool) {
 	if t == registry.None {
 		return nil, false
 	}
@@ -168,11 +171,11 @@ func (s *Entities) carries(st item.Stack, name key.Key) bool {
 	if st.Count <= 0 || st.Item < 0 || int(st.Item) >= len(s.data.Items) {
 		return false
 	}
-	data, plain := s.component(st, name)
+	t := s.data.ID(components, name)
+	data, plain := changed(st, t)
 	if !plain {
 		return data != nil
 	}
-	t := s.data.ID(components, name)
 	return slices.ContainsFunc(s.data.Items[st.Item].Components, func(c registry.Component) bool { return c.Type == t })
 }
 
@@ -192,13 +195,13 @@ func (s *Entities) resists(st item.Stack, damage registry.ID) bool {
 	if st.Count <= 0 || st.Item < 0 || int(st.Item) >= len(s.data.Items) {
 		return false
 	}
-	data, plain := s.component(st, resistantComponent)
+	t := s.data.ID(components, resistantComponent)
+	data, plain := changed(st, t)
 	if !plain {
 		c, _ := data.(*nbt.Compound)
 		name, _ := c.String("types")
 		return s.oneOf(name, damage)
 	}
-	t := s.data.ID(components, resistantComponent)
 	for _, c := range s.data.Items[st.Item].Components {
 		if c.Type == t {
 			return s.wireSetHas(c.Wire, damage)

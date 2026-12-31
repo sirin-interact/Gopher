@@ -52,7 +52,7 @@ func (s *Entities) smashes(p *Player, e *entity.Entity) {
 	}
 	s.play(p.Entity, sound, 1, 1, true)
 	below := e.Body.Pos
-	below.Y -= soles
+	below.Y -= sole
 	s.happen(r.Level, blockAt(below), "PARTICLES_SMASH_ATTACK", waveDust)
 	var near []*entity.Entity
 	r.ents.InBox(entity.Grow(e.Body.Box(), waveReach, waveReach, waveReach), func(o *entity.Entity) bool {

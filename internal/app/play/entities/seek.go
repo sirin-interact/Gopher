@@ -80,8 +80,8 @@ func mayHold(p world.Packed, wants []registry.State) bool {
 	return p.May(func(v uint16) bool { return isOne(wants, registry.State(v)) })
 }
 
-func isOne(sorted []registry.State, s registry.State) bool {
-	_, ok := slices.BinarySearch(sorted, s)
+func isOne[T registry.State | registry.ID](sorted []T, x T) bool {
+	_, ok := slices.BinarySearch(sorted, x)
 	return ok
 }
 

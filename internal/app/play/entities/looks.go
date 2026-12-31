@@ -438,6 +438,7 @@ type seen struct {
 func (s *Entities) readLooks() {
 	s.looks, s.unsaid = make([][]seen, len(s.data.Entities)), make([][]bool, len(s.data.Entities))
 	s.babies, s.locks = make([]entity.Slot, len(s.data.Entities)), make([]entity.Slot, len(s.data.Entities))
+	s.tames, s.dances, s.feigns = s.slotsOf("TamableAnimal", "DATA_FLAGS_ID"), s.slotsOf("Allay", "DATA_DANCING"), s.slotsOf("Axolotl", "DATA_PLAYING_DEAD")
 	for i := range s.data.Entities {
 		info, kind := &s.data.Entities[i], registry.ID(i)
 		for _, l := range allLooks {
@@ -467,6 +468,15 @@ func (s *Entities) readLooks() {
 			}
 		}
 	}
+}
+
+// slotsOf returns where each type keeps a field of a class.
+func (s *Entities) slotsOf(class, field string) []entity.Slot {
+	list := make([]entity.Slot, len(s.data.Entities))
+	for i := range list {
+		list[i] = s.Types.Of(registry.ID(i), class, field)
+	}
+	return list
 }
 
 // dressUp gives an entity the look that its saved form describes.

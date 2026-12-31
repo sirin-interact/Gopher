@@ -41,13 +41,14 @@ type keen struct {
 // Keen returns the beings of a level that hear noises as sculk does.
 func (s *Entities) Keen(l *tick.Level) []*entity.Entity {
 	r := s.rooms[l.Index]
-	if r == nil || !r.has(s.classes["Warden"]) {
+	kinds := s.classes["Warden"]
+	if r == nil || !r.has(kinds) {
 		return nil
 	}
 	if k := &r.keen; k.seen != s.clock+1 {
 		k.list, k.seen = k.list[:0], s.clock+1
 		for e := range r.ents.All() {
-			if contains(s.classes["Warden"], e.Type) {
+			if contains(kinds, e.Type) {
 				k.list = append(k.list, e)
 			}
 		}

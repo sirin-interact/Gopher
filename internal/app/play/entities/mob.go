@@ -135,6 +135,7 @@ type thought struct {
 	far   float64 // squared distance to near
 	asked bool    // whether near is known
 	drift drift   // of a move that is not the usual one
+	heat  float32 // of the ground below it, as bear has found it
 	yoke  limb    // what its own goals may not use, because a mob steers it
 
 	sleeps bool      // no player is near, so it only looks after its body
@@ -318,7 +319,7 @@ func (t *thought) live() {
 	}
 	t.bear(&f)
 	t.tramps()
-	if t.settleDown(); f.flame+f.embers+f.spines+f.thorns > 0 || b.OnGround && w.s.heat(w.space, b.Pos) > 0 {
+	if t.settleDown(); f.flame+f.embers+f.spines+f.thorns > 0 || t.heat > 0 {
 		m.rest.now = false // what hurts it does so in every tick
 	}
 	t.crowd()
@@ -432,6 +433,9 @@ func (t *thought) suffer(rests bool) {
 // bear is what the blocks do that a being got into.
 func (t *thought) bear(f *felt) {
 	w, m, b := t.w, t.m, t.b
+	if t.heat = 0; b.OnGround {
+		t.heat = w.s.heat(w.space, b.Pos)
+	}
 	if m.Dead() {
 		return
 	}
@@ -448,10 +452,8 @@ func (t *thought) bear(f *felt) {
 		if f.embers > 0 {
 			t.hurt(campfire, f.embers)
 		}
-		if b.OnGround {
-			if heat := w.s.heat(w.space, b.Pos); heat > 0 {
-				t.hurt(hotFloor, heat)
-			}
+		if t.heat > 0 {
+			t.hurt(hotFloor, t.heat)
 		}
 	}
 	if f.spines > 0 {

@@ -118,9 +118,7 @@ func (t *thought) openSpot(side, up int32, away *geom.Vec3) (best geom.Vec3, fou
 }
 
 // airspeed is a speed that no potion changes.
-func (s *Entities) airspeed(m *Mob) float64 {
-	return m.Value(s.data.ID("minecraft:attribute", "minecraft:flying_speed"))
-}
+func (s *Entities) airspeed(m *Mob) float64 { return m.Value(s.known.airspeed) }
 
 // headway returns the blocks per tick that a being is expected to get on with. Legs push with their speed, and by it.
 func (t *thought) headway() float64 {

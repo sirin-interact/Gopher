@@ -181,13 +181,16 @@ type Entities struct {
 	looks     [][]seen     // by entity type
 	babies    []entity.Slot
 	locks     []entity.Slot // of babies that never grow up
+	tames     []entity.Slot // of the flags of pets
+	dances    []entity.Slot
+	feigns    []entity.Slot // of who can play dead
 	unsaid    [][]bool      // the metadata of each type that no file has
 	breeds    map[registry.ID]*breed
-	classes   map[string][]registry.ID // entity types that extend a class
-	warmed    []bool                   // never freeze, by entity type
-	lawn      []bool                   // grass, by block
-	fodder    []bool                   // what sheep eat, by block
-	tracks    map[registry.State]*track
+	classes   map[string][]registry.ID    // entity types that extend a class
+	warmed    []bool                      // never freeze, by entity type
+	lawn      []bool                      // grass, by block
+	fodder    []bool                      // what sheep eat, by block
+	tracks    []*track                    // by state
 	glides    bool                        // the experiment for minecarts is on
 	living    entity.Kinds                // types of all that can push a minecart then
 	carriers  []registry.ID               // entity types that carry something

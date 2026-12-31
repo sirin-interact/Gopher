@@ -13,8 +13,6 @@ import (
 type shoreline struct {
 	hostile, prey []registry.ID // of axolotls
 	quench        []registry.ID // potions that give axolotls air
-	axolotls      []registry.ID
-	playing       entity.Slot   // whether an axolotl plays dead
 	young         entity.Slot   // whether a tadpole stays one
 	snacks        []registry.ID // of frogs
 	seats         []bool        // by block state, where frogs like to jump
@@ -56,19 +54,10 @@ func (x *shoreline) find(s *Entities) {
 	of := func(classes ...string) []registry.ID {
 		return s.typesOf(func(_ registry.ID, k *registry.EntityType) bool { return slices.ContainsFunc(classes, k.Is) })
 	}
-	x.folk, x.golems, x.turtles, x.axolotls = of("AbstractVillager"), of("IronGolem"), of("Turtle"), of("Axolotl")
+	x.folk, x.golems, x.turtles = of("AbstractVillager"), of("IronGolem"), of("Turtle")
 	x.eggs = s.statesOf(func(b *registry.Block, _ registry.ID) bool { return b.Class == "TurtleEggBlock" })
 	x.drowned = s.Types.ID("minecraft:drowned")
-	x.playing, x.young = s.Types.Slot("Axolotl", "DATA_PLAYING_DEAD"), s.Types.Slot("Tadpole", "AGE_LOCKED")
-}
-
-// lies reports whether somebody is an axolotl that plays dead.
-func (x *shoreline) lies(o *entity.Entity) bool {
-	if x.playing == entity.NoSlot || !contains(x.axolotls, o.Type) {
-		return false
-	}
-	on, _ := o.Meta[x.playing].(bool)
-	return on
+	x.young = s.Types.Slot("Tadpole", "AGE_LOCKED")
 }
 
 // locked reports whether a tadpole does not grow.

@@ -691,14 +691,14 @@ func (t *thought) jumpAway(to *entity.Entity, from Scare) bool {
 func (s *Entities) landing(r *room, sp *entity.Space, size entity.Size, at geom.Vec3) (geom.Vec3, bool) {
 	d, p := s.data, blockAt(at)
 	above := at.Y - math.Floor(at.Y)
-	_, named := d.TagsOf(blocks)[landable]
+	ground, named := d.TagsOf(blocks)[landable]
 	for p.Y = min(p.Y-1, r.Dim.MinY+r.Dim.Height()); p.Y > r.Dim.MinY; p.Y-- {
 		state, ok := r.Blocks.Get(p)
 		if !ok {
 			return at, false
 		}
 		info := &d.States[state]
-		if named && !d.Tagged(blocks, landable, info.Block) || info.Flags&registry.Solid == 0 {
+		if named && !isOne(ground, info.Block) || info.Flags&registry.Solid == 0 {
 			continue
 		}
 		spot := geom.Vec3{X: at.X, Y: float64(p.Y) + 1 + above, Z: at.Z}

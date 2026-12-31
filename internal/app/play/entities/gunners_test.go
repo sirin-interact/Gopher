@@ -1679,6 +1679,7 @@ func gunnerLab(t *testing.T) (*lab, world.Slots) {
 	r := b.data.Reg[attributes]
 	r.ByKey["minecraft:flying_speed"] = registry.ID(len(r.Keys))
 	r.Keys, b.data.Attributes = append(r.Keys, "minecraft:flying_speed"), append(b.data.Attributes, registry.Attribute{Default: 0.06, Max: 1024})
+	b.known.airspeed = b.data.ID(attributes, "minecraft:flying_speed")
 	return b, slots
 }
 

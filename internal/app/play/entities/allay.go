@@ -135,7 +135,7 @@ func allayRecalls(c *nbt.Compound, name string, v any) {
 
 // allayDances reports whether an allay dances. Only what others see of it says so, which plugins change, too.
 func (s *Entities) allayDances(e *entity.Entity) bool {
-	slot := s.Types.Of(e.Type, "Allay", "DATA_DANCING")
+	slot := s.dances[e.Type]
 	if int(slot) >= len(e.Meta) {
 		return false
 	}
