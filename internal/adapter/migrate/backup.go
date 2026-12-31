@@ -12,7 +12,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sirin-interact/gopher/internal/adapter/store"
 	"github.com/sirin-interact/gopher/internal/platform/filesys"
 )
 
@@ -136,10 +135,10 @@ func finishFolder(unfinished, name string) error {
 	if err := syncFolder(unfinished); err != nil {
 		return err
 	}
-	if err := store.Rename(unfinished, name); err != nil {
+	if err := filesys.Rename(unfinished, name); err != nil {
 		return err
 	}
-	return store.SyncDir(filepath.Dir(name))
+	return filesys.SyncDir(filepath.Dir(name))
 }
 
 // roots are the folders of a world, with the files in them.

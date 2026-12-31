@@ -104,7 +104,7 @@ func worldsIn(top string) (found []string, err error) {
 			return nil
 		case err != nil || !d.IsDir() && d.Type()&fs.ModeSymlink == 0 || path == top:
 			return err
-		case hasLevel(path) || filesys.Exists(filepath.Join(path, workDir)):
+		case store.HasLevel(path) || filesys.Exists(filepath.Join(path, workDir)):
 			found = append(found, path)
 		case d.IsDir() && !strings.HasPrefix(name, ".") && !slices.Contains([]string{"plugins", "libraries", "versions", "cache", "logs"}, name) &&
 			strings.Count(name, string(filepath.Separator)) < worldsDeep-1:
@@ -115,10 +115,6 @@ func worldsIn(top string) (found []string, err error) {
 		}
 		return nil
 	})
-}
-
-func hasLevel(dir string) bool {
-	return filesys.Exists(filepath.Join(dir, "level.dat")) || filesys.Exists(filepath.Join(dir, "level.dat_old"))
 }
 
 // TakeOver gets a world ready for this server before it is opened. It does nothing for one that is new or was ready before.
@@ -182,7 +178,7 @@ func (t *takeover) bring(ctx context.Context) error {
 			return err
 		}
 	}
-	if !hasLevel(t.Dir) {
+	if !store.HasLevel(t.Dir) {
 		if hasChunks(t.Dir) {
 			return errNoLevel
 		}
@@ -257,10 +253,10 @@ func (t *takeover) settle(ctx context.Context, w origin, files tree, work string
 	if err := t.stopped(stageMove); err != nil {
 		return err
 	}
-	if err := store.Rename(placed.path(folder), t.world.To); err != nil {
+	if err := filesys.Rename(placed.path(folder), t.world.To); err != nil {
 		return err
 	}
-	return errors.Join(store.SyncDir(filepath.Dir(t.world.To)), t.stopped(stageClean))
+	return errors.Join(filesys.SyncDir(filepath.Dir(t.world.To)), t.stopped(stageClean))
 }
 
 // placesOf returns where the files of the dimension are after Minecraft's own upgrade.
@@ -280,7 +276,7 @@ func (t *takeover) leave() error {
 		return t.dropMoved() // the server was interrupted here
 	}
 	switch {
-	case !hasLevel(t.Dir) && !hasChunks(t.Dir):
+	case !store.HasLevel(t.Dir) && !hasChunks(t.Dir):
 		return nil
 	case !filesys.Exists(filepath.Join(t.world.To, "data")) && !hasChunks(t.world.To):
 		return fmt.Errorf("%s is in the way, although no world is in it. Put its files somewhere else", t.world.To)

@@ -35,13 +35,13 @@ func guest(tb testing.TB, from, to registry.Version, kind string) (Options, Worl
 	tb.Helper()
 	top := tb.TempDir()
 	o := options(top, to)
-	if to.Data >= newFolders {
+	if to.Data >= store.NewFolders {
 		newPaper(tb, o.Dir, to)
 	} else {
 		oldBukkit(tb, o.Dir, to)
 	}
 	w := World{Name: "Lobby", Kind: kind, Dir: filepath.Join(top, "Lobby")}
-	if to.Data >= newFolders {
+	if to.Data >= store.NewFolders {
 		w.To = filepath.Join(o.Dir, "dimensions", "minecraft", "lobby")
 	}
 	lobby(tb, w.Dir, from, kind)
@@ -235,7 +235,7 @@ func TestWorldsAreCompleteBeforePlugins(t *testing.T) {
 		o.before = nil
 		worlds := NewWorlds(o)
 		worlds.Finish(t.Context())
-		if seen := contentOf(t, w.Dir); !strings.HasPrefix(seen["region/r.0.0.mca"], "lobby") || !hasLevel(w.Dir) || seen["uid.dat"] != uid('l') {
+		if seen := contentOf(t, w.Dir); !strings.HasPrefix(seen["region/r.0.0.mca"], "lobby") || !store.HasLevel(w.Dir) || seen["uid.dat"] != uid('l') {
 			t.Fatalf("stop %d: plugins find %v", stops, namesOf(seen))
 		}
 		must(t, worlds.TakeOver(t.Context(), w))

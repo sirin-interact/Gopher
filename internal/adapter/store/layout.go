@@ -15,8 +15,8 @@ const (
 	end       = key.Key("minecraft:the_end")
 )
 
-// newFolders is the data version from which on every dimension has its folder below dimensions/.
-const newFolders = 4772
+// NewFolders is the data version from which on every dimension has its folder below dimensions/.
+const NewFolders = 4772
 
 // layout says where the files of a world are. There are four: up to 1.21.11 and since 26.1, each as vanilla and as Paper has it.
 type layout struct {
@@ -27,14 +27,14 @@ type layout struct {
 }
 
 func findLayout(dir string, version int32) layout {
-	l := layout{dir: dir, old: version < newFolders, paper: true, added: &places{}}
+	l := layout{dir: dir, old: version < NewFolders, paper: true, added: &places{}}
 	switch {
 	case l.old:
 		// Paper gives each dimension a world folder of its own, next to that of the overworld.
 		if !filesys.Exists(dir+"_nether") && !filesys.Exists(dir+"_the_end") {
 			l.paper = !filesys.Exists(filepath.Join(dir, "DIM-1")) && !filesys.Exists(filepath.Join(dir, "DIM1"))
 		}
-	case hasLevel(dir):
+	case HasLevel(dir):
 		for _, name := range []key.Key{metadata, overrides, genSettings} {
 			l.paper = l.paper && filesys.Exists(l.own(overworld, name))
 		}
@@ -109,14 +109,8 @@ func shared(name key.Key) bool {
 	return strings.HasPrefix(string(name), "minecraft:maps/") || strings.HasSuffix(string(name), ":command_storage")
 }
 
-// oncePerServer lists what vanilla keeps once and Paper once for each dimension.
-func oncePerServer(name key.Key) bool {
-	switch name {
-	case genSettings, clocks, "minecraft:game_rules", "minecraft:weather", "minecraft:scheduled_events", "minecraft:wandering_trader":
-		return true
-	}
-	return false
-}
+// OncePerServer lists what vanilla keeps once and Paper once for each dimension.
+var OncePerServer = [...]key.Key{"minecraft:game_rules", "minecraft:scheduled_events", "minecraft:wandering_trader", "minecraft:weather", clocks, genSettings}
 
 func dataPath(folder string, name key.Key) string {
 	namespace, path := split(name)
@@ -142,7 +136,7 @@ func (l layout) file(dim, name key.Key) (path, other string) {
 	switch {
 	case shared(name):
 		return server, ""
-	case added || !oncePerServer(name):
+	case added || !slices.Contains(OncePerServer[:], name):
 		return l.own(dim, name), ""
 	case l.paper:
 		return l.own(dim, name), server

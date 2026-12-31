@@ -144,7 +144,7 @@ func (l *Level) AddWorld(w port.NewWorld) (*port.StoredWorld, error) {
 		return nil, err
 	}
 	if !l.layout.old && !filesys.Exists(at.folder) {
-		if former := l.layout.former(w.Name); former != "" && hasLevel(former) {
+		if former := l.layout.former(w.Name); former != "" && HasLevel(former) {
 			return nil, fmt.Errorf("the world in %s has to be taken over first", former)
 		}
 	}

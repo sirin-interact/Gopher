@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/sirin-interact/gopher/internal/adapter/store"
 	"github.com/sirin-interact/gopher/internal/platform/filesys"
 )
 
@@ -132,8 +131,8 @@ func replaceFile(name string, content []byte) error {
 	if err := errors.Join(err, f.Sync(), f.Close()); err != nil {
 		return err
 	}
-	if err := store.Rename(temporary, name); err != nil {
+	if err := filesys.Rename(temporary, name); err != nil {
 		return err
 	}
-	return store.SyncDir(filepath.Dir(name))
+	return filesys.SyncDir(filepath.Dir(name))
 }

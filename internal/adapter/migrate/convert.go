@@ -2,7 +2,6 @@ package migrate
 
 import (
 	"context"
-	"crypto/rand"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -58,7 +57,7 @@ func (t *takeover) convert(ctx context.Context, w origin, files roots) (exchange
 		}
 	}
 	level := parts[""]
-	if t.Version.Data >= newFolders && (len(w.sides) > 0 || w.old && w.bukkit) {
+	if t.Version.Data >= store.NewFolders && (len(w.sides) > 0 || w.old && w.bukkit) {
 		p := paperWorld{dir: level, version: t.Version.Data}
 		if err := p.arrange(w, files, parts); err != nil {
 			return nil, nil, fmt.Errorf("arrange the files of the dimensions: %w", err)
@@ -191,7 +190,7 @@ func (t *takeover) setAside(dir string, files tree) error {
 		name := filepath.Join(dir, filepath.FromSlash(f.name))
 		if _, err := store.ReadNBT(name); err == nil || errors.Is(err, fs.ErrNotExist) {
 			continue
-		} else if renamed := store.Rename(name, name+"_damaged"); renamed != nil {
+		} else if renamed := filesys.Rename(name, name+"_damaged"); renamed != nil {
 			return renamed
 		} else {
 			t.Log.Warnf("Structures of old chunks may be incomplete, because %s is damaged: %v", f.path, err)
@@ -230,7 +229,7 @@ func versionOf(dir string) (int32, error) {
 }
 
 func playerFolder(dir string, version int32) string {
-	if version < newFolders {
+	if version < store.NewFolders {
 		return filepath.Join(dir, "playerdata")
 	}
 	return filepath.Join(dir, "players", "data")
@@ -293,8 +292,13 @@ type paperWorld struct {
 	version int32
 }
 
-// perDimension lists what vanilla has once for the whole server and Paper once for every dimension.
-var perDimension = []string{"game_rules", "scheduled_events", "wandering_trader", "weather", "world_clocks", "world_gen_settings"}
+// perDimension lists what vanilla has once for the whole server and Paper once for every dimension, without the namespace.
+var perDimension = func() (names []string) {
+	for _, name := range store.OncePerServer {
+		names = append(names, strings.TrimPrefix(string(name), "minecraft:"))
+	}
+	return names
+}()
 
 func (p paperWorld) path(name string) string { return filepath.Join(p.dir, filepath.FromSlash(name)) }
 
@@ -382,7 +386,7 @@ func (p paperWorld) gather(from, folder string, places []place, all bool) error 
 			if err := os.MkdirAll(filepath.Dir(to), 0o755); err != nil {
 				return err
 			}
-			if err := store.Rename(f.path, to); err != nil {
+			if err := filesys.Rename(f.path, to); err != nil {
 				return err
 			}
 		}
@@ -470,9 +474,7 @@ func worldID(dir string) ([]int32, error) {
 		}
 	}
 	if len(id) != 16 {
-		id = make([]byte, 16)
-		_, _ = rand.Read(id) // never fails
-		id[6], id[8] = id[6]&0x0F|0x40, id[8]&0x3F|0x80
+		return entity.UUID(store.NewID()).Ints(), nil
 	}
 	return entity.UUID(id).Ints(), nil
 }
@@ -489,7 +491,7 @@ func (p paperWorld) tidy() error {
 	}
 	const config = "paper-world.yml"
 	if to := p.path(overworld + "/" + config); filesys.Exists(p.path(config)) && !filesys.Exists(to) {
-		return store.Rename(p.path(config), to)
+		return filesys.Rename(p.path(config), to)
 	}
 	return nil
 }

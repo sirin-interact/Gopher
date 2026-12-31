@@ -51,9 +51,3 @@ func ReadNBT(name string) (*nbt.Compound, error) {
 	}
 	return parseNBT(content)
 }
-
-// Rename also works on Windows while somebody looks into the file for a moment.
-func Rename(from, to string) error { return filesys.Rename(from, to) }
-
-// SyncDir makes renamed files in a folder survive a power loss.
-func SyncDir(name string) error { return filesys.SyncDir(name) }

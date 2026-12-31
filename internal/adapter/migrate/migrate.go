@@ -221,7 +221,9 @@ func (t *takeover) takeOver(ctx context.Context, w origin, convert, isKnown bool
 }
 
 // merges reports whether the dimensions of a world move into the folder of the level.
-func (t *takeover) merges(w origin) bool { return t.Version.Data >= newFolders && len(w.sides) > 0 }
+func (t *takeover) merges(w origin) bool {
+	return t.Version.Data >= store.NewFolders && len(w.sides) > 0
+}
 
 func (t *takeover) lock(suffixes []string) error {
 	for _, suffix := range suffixes {
@@ -424,7 +426,7 @@ func (t *takeover) backwards(j *journal) error {
 		return err
 	}
 	// Without the journal nobody goes on with what is deleted next.
-	if err := errors.Join(os.Remove(journalFile(t.Dir)), store.SyncDir(filepath.Join(t.Dir, workDir))); err != nil {
+	if err := errors.Join(os.Remove(journalFile(t.Dir)), filesys.SyncDir(filepath.Join(t.Dir, workDir))); err != nil {
 		return err
 	}
 	if err := t.discard(slices.Concat(j.Roots, j.Gone)); err != nil {
@@ -467,11 +469,11 @@ func (t *takeover) moveAll(from, to string) error {
 		}
 		if target := filepath.Join(to, e.Name()); filesys.Exists(target) {
 			return fmt.Errorf("%s exists already, so %w", target, errUsed)
-		} else if err := store.Rename(filepath.Join(from, e.Name()), target); err != nil {
+		} else if err := filesys.Rename(filepath.Join(from, e.Name()), target); err != nil {
 			return err
 		}
 	}
-	return errors.Join(store.SyncDir(from), store.SyncDir(to))
+	return errors.Join(filesys.SyncDir(from), filesys.SyncDir(to))
 }
 
 // conclude reports first, so that the report comes again when the record is missing.

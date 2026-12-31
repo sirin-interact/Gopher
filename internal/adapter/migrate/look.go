@@ -24,11 +24,6 @@ const (
 	brand    = "Gopher"
 	vanilla  = "vanilla Minecraft"
 
-	// newFolders is the data version from which on every dimension has its folder below dimensions/.
-	newFolders = 4772
-	// levelFormat is that of level.dat since Minecraft 1.2.
-	levelFormat = 19133
-
 	overworld = "dimensions/minecraft/overworld"
 )
 
@@ -120,10 +115,10 @@ func lookAlone(dir string) (origin, error) {
 	if w.name, _ = version.String("Name"); w.name == "" {
 		w.name = "1.8 or older" // since 1.9 the name is there
 	}
-	if format, ok := w.level.Int32("version"); ok && format < levelFormat {
+	if format, ok := w.level.Int32("version"); ok && format < store.LevelFormat {
 		return w, fmt.Errorf("the world %s is from before Minecraft 1.2. Open it once with a newer Minecraft, then come back", dir)
 	}
-	w.old = w.version < newFolders
+	w.old = w.version < store.NewFolders
 	if !w.old {
 		w.paper = true
 		for _, name := range []string{"paper/metadata", "paper/level_overrides", "minecraft/world_gen_settings"} {

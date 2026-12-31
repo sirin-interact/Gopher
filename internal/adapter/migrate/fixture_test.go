@@ -199,7 +199,7 @@ func (f fakeUpgrader) Folder(ctx context.Context, dir string) error {
 	}
 	level, _ := root.Compound("Data")
 	from, _ := level.Int32("DataVersion")
-	if from < newFolders && f.version.Data >= newFolders {
+	if from < store.NewFolders && f.version.Data >= store.NewFolders {
 		for old, now := range map[string]string{
 			"region": overworld + "/region", "entities": overworld + "/entities", "DIM-1": nether.folder, "DIM1": theEnd.folder,
 			"playerdata": "players/data", "data": "data/minecraft",

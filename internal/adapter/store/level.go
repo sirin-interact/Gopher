@@ -127,7 +127,8 @@ func (l *Level) Folder(dim key.Key) string { return l.layout.folder(dim) }
 
 func levelFile(dir string) string { return filepath.Join(dir, "level.dat") }
 
-func hasLevel(dir string) bool {
+// HasLevel reports whether dir has a level.dat, or that of the save before.
+func HasLevel(dir string) bool {
 	return filesys.Exists(levelFile(dir)) || filesys.Exists(levelFile(dir)+"_old")
 }
 
@@ -157,7 +158,7 @@ func (l *Level) Open(ctx context.Context) (*port.LevelInfo, error) {
 }
 
 func (l *Level) start() (*port.LevelInfo, error) {
-	created := hasLevel(l.o.Dir)
+	created := HasLevel(l.o.Dir)
 	if !created && l.o.New == nil {
 		return nil, fs.ErrNotExist
 	}
@@ -646,7 +647,7 @@ func (l *Level) worldID(dim key.Key) ([16]byte, error) {
 	id, stored, err := l.findID(dim)
 	if other, taken := l.ids.dimension(id); taken && err == nil { // its folder is a copy
 		l.o.Log.Infof("%s gets an id of its own, because it has that of %s", dim, other)
-		id, stored = newID(), false
+		id, stored = NewID(), false
 	}
 	switch {
 	case err != nil || stored:
@@ -681,10 +682,11 @@ func (l *Level) findID(dim key.Key) (id [16]byte, stored bool, err error) {
 	if len(b) == len(id) {
 		return [16]byte(b), l.layout.old, nil
 	}
-	return newID(), false, nil
+	return NewID(), false, nil
 }
 
-func newID() (id [16]byte) {
+// NewID makes an id for a world.
+func NewID() (id [16]byte) {
 	_, _ = rand.Read(id[:]) // never fails
 	id[6], id[8] = id[6]&0x0F|0x40, id[8]&0x3F|0x80
 	return id
