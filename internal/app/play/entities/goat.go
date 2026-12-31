@@ -4,6 +4,7 @@ import (
 	"math"
 
 	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/entity/path"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
@@ -237,7 +238,7 @@ func (t *thought) goatLedge(x *Goat) bool {
 			continue
 		}
 		for ; p.Y >= here.Y-goatWide; p.Y-- {
-			if !f.Stands(p) || t.m.kind.costs[f.Kind(p)] != 0 || t.frogWalks(here, p) {
+			if on := f.Kind(p); !f.Stands(p) || on != path.Rail && t.m.kind.costs[on] != 0 || t.frogWalks(here, p) {
 				continue
 			}
 			if v, ok := t.goatArc(p); ok {

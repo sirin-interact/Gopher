@@ -63,7 +63,7 @@ func asksForWay(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 // Stay ends the way of a being.
 func (s *Entities) Stay(e *entity.Entity) {
 	if m, ok := e.Logic.(*Mob); ok {
-		m.mind.way, m.mind.at, m.mind.since = m.mind.way[:0], 0, s.clock
+		m.mind.way, m.mind.at, m.mind.since, m.mind.pursuit.climbs = m.mind.way[:0], 0, s.clock, false
 	}
 }
 
@@ -93,7 +93,7 @@ func (s *Entities) Follow(e *entity.Entity, way Way, to geom.Vec3, pace float64)
 	m := &t.m.mind
 	t.setsOut()
 	m.way, m.at, m.pace = append(m.way[:0], way.Places...), way.Next, pace
-	m.origin, m.slow, m.goal = t.b.Pos, 0, to
+	m.origin, m.slow, m.goal, m.pursuit.climbs = t.b.Pos, 0, to, false
 	m.rule.straightens()
 	return s.mayGo(e, t.m, nil, to)
 }

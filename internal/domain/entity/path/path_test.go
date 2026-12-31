@@ -29,9 +29,9 @@ func at(x, y, z int32) geom.BlockPos { return geom.BlockPos{X: x, Y: y, Z: z} }
 
 func TestWays(t *testing.T) {
 	thin, wide := path.Walks(0.6, 1.95), path.Walks(1.4, 0.9)
-	opener := thin
+	opener, railed := thin, thin
 	costs := path.Plain
-	costs[path.WoodenDoor] = 0
+	costs[path.WoodenDoor], railed.Rails = 0, true
 	opener.Costs = &costs
 	for _, c := range []struct {
 		name  string
@@ -70,6 +70,10 @@ func TestWays(t *testing.T) {
 			s.Fill(2, 64, -20, 2, 66, 20, "stone")
 			s.Fill(2, 64, 0, 2, 65, 0, "oak_door[open=true]")
 		}, thin, at(4, 64, 0), true, 4},
+		{"over rails", func(s scene) { s.Fill(2, 64, -20, 2, 64, 20, "rail") }, thin, at(4, 64, 0), false, 0},
+		{"around rails", func(s scene) { s.Fill(2, 64, -3, 2, 64, 3, "rail") }, thin, at(4, 64, 0), true, 10},
+		{"over rails from other rails", func(s scene) { s.Fill(2, 64, -20, 2, 64, 20, "rail") }, railed, at(4, 64, 0), true, 4},
+		{"over sunken rails", func(s scene) { s.Fill(2, 62, -20, 2, 62, 20, "stone"); s.Fill(2, 63, -20, 2, 63, 20, "rail") }, thin, at(4, 64, 0), true, 4},
 		{"across water", func(s scene) { s.Fill(2, 63, -20, 3, 63, 20, "water"); s.Fill(2, 62, -20, 3, 62, 20, "stone") }, thin, at(5, 64, 0), true, 0},
 	} {
 		t.Run(c.name, func(t *testing.T) {
