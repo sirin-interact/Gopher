@@ -28,8 +28,8 @@ const (
 	kindFunc  = "density_function"
 )
 
-// Files is a set of files of a data pack. kind is "noise" or "density_function",
-// id is a namespaced id such as "minecraft:overworld/offset", without the ".json".
+// Files is a set of files of a data pack. kind is "noise", "density_function" or
+// another folder of worldgen, id is a namespaced id such as "minecraft:overworld/offset", without the ".json".
 type Files interface {
 	JSON(kind, id string) ([]byte, error)
 }
@@ -54,8 +54,8 @@ func (d Dir) JSON(kind, id string) ([]byte, error) {
 
 // splitID splits an id into a namespace, a path, and checks both.
 func splitID(kind, id string) (ns, path string, err error) {
-	if kind != kindNoise && kind != kindFunc {
-		return "", "", fmt.Errorf("%w: the kind %q", ErrUnsupported, kind)
+	if !validName(kind) || kind == "" || strings.Contains(kind, "..") {
+		return "", "", fmt.Errorf("the kind %q", kind)
 	}
 	i := strings.Index(id, ":")
 	if i < 0 {
@@ -76,7 +76,7 @@ func validName(s string) bool {
 	for _, c := range []byte(s) {
 		switch {
 		case c >= 'a' && c <= 'z', c >= '0' && c <= '9':
-		case c == '_', c == '.', c == '-', c == '/', c == ':':
+		case c == '_', c == '.', c == '-', c == '/':
 		default:
 			return false
 		}
