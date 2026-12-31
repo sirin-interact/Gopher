@@ -272,6 +272,7 @@ type API struct {
 	unborn       []*entity.Entity // made by plugins and in no level yet
 	expected     *peer            // whose client has no world yet
 	arriving     []*entity.Entity // plugins are being asked whether they may appear
+	awaited      []*entity.Entity // no plugin minds that they appear in this tick
 	parted       []*entity.Entity // gone, but events of this tick are about them
 	discarded    []sectionKey     // the lowest sections of chunks that leave without being saved
 	era          int              // counts the plugin hosts
@@ -340,7 +341,7 @@ func (a *API) recipesChanged() {
 }
 
 func (a *API) forget() {
-	a.tickets, a.unborn, a.arriving, a.parted, a.expected, a.byPlugin = map[ticketKey]func(){}, nil, nil, nil, nil, 0
+	a.tickets, a.unborn, a.arriving, a.awaited, a.parted, a.expected, a.byPlugin = map[ticketKey]func(){}, nil, nil, nil, nil, nil, 0
 	a.merchants = map[int32]*container.Trader{}
 	a.readings = map[int64]rereading{}
 	a.era++
@@ -361,7 +362,9 @@ func (e endOfTick) Run(t *tick.Tick) {
 	e.sendTrees()
 	e.tellChunks()
 	e.tellSights()
+	e.missAny()
 	e.sayGoodbye()
+	e.parted = nil
 	e.guests.deliver()
 	if e.shelves.sweep(t.Number); t.Number%sweepEvery == 0 && len(e.shelves.byID) > manyShelves {
 		e.log.Warnf("The plugins keep %d inventories. One of them may create them again and again without letting go", len(e.shelves.byID))

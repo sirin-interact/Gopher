@@ -99,7 +99,7 @@ func (c *Commands) give(src *Source, line *command.Context) (int, error) {
 		return 0, errVoid
 	}
 	for p := range playing(targets) {
-		for left := left; left > 0; left -= stack.Count {
+		for left := left; left > 0 && !gone(p); left -= stack.Count {
 			stack.Count = min(left, size)
 			c.env.Inventories.Give(p, stack)
 		}
