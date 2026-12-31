@@ -570,7 +570,7 @@ func (w *worker) attempt(d *dice, p geom.ChunkPos, group uint8, dst []tick.Inten
 	r, s := w.room, w.s
 	c := r.Blocks.Column(p)
 	x, z := p.X<<4+d.below(16), p.Z<<4+d.below(16)
-	y := r.Dim.MinY + d.below(c.Height(world.WorldSurface, x, z)-r.Dim.MinY+2)
+	y := r.Dim.MinY + d.below(c.Height(world.WorldSurface, x, z)-r.Dim.MinY+1)
 	if state, _ := r.Blocks.Get(geom.BlockPos{X: x, Y: y, Z: z}); y <= r.Dim.MinY || s.data.States[state].Flags&registry.Conducts != 0 {
 		return dst
 	}
@@ -697,9 +697,16 @@ func (s *Entities) roomy(r *room, kind registry.ID, at geom.BlockPos) bool {
 	for up := range int32(2) {
 		state, _ := r.Blocks.Get(geom.BlockPos{X: at.X, Y: at.Y + up, Z: at.Z})
 		info := &s.data.States[state]
-		if info.Flags&(registry.FullCollision|registry.SignalSource) != 0 || s.data.Fluids[info.Fluid].Amount > 0 || s.touches[info.Block].kind == flame ||
-			s.touches[info.Block].kind == bush && !s.unhurtBy(kind, info.Block) || s.data.Tagged(blocks, "minecraft:prevent_mob_spawning_inside", info.Block) {
+		if info.Flags&(registry.FullCollision|registry.SignalSource) != 0 || s.data.Fluids[info.Fluid].Amount > 0 || s.data.Tagged(blocks, "minecraft:prevent_mob_spawning_inside", info.Block) {
 			return false
+		}
+		switch s.touches[info.Block].kind {
+		case flame:
+			return false
+		case bush, snow, wilts:
+			if !s.unhurtBy(kind, info.Block) {
+				return false
+			}
 		}
 	}
 	return true
