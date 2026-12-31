@@ -181,7 +181,7 @@ func (t *thought) busy() bool {
 	case *Sheep:
 		return x.Sheared
 	case *Villager:
-		return x.customer != 0
+		return x.customer != 0 || t.e.Age < x.alarm.until
 	}
 	return t.restless()
 }

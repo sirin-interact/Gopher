@@ -539,56 +539,6 @@ func TestRaidersCallAll(t *testing.T) {
 	})
 }
 
-func TestVillagersRunFromIllagers(t *testing.T) {
-	inIllagerLabs(t, func(t *testing.T, b *lab) {
-		b.raidWatcher(0.5, 20.5)
-		for _, w := range []struct {
-			name      string
-			near, far float64
-		}{{"pillager", 14, 16}, {"evoker", 11, 13}, {"illusioner", 11, 13}, {"vindicator", 9, 11}, {"vex", 7, 9}, {"ravager", 11, 13.5}} {
-			for _, far := range []float64{w.near, w.far} {
-				v, m := b.put("villager", 0.5, 64, 0.5)
-				e, x := b.put(w.name, 0.5+far, 64, 0.5)
-				x.Still = true
-				at := v.Body.Pos
-				for range 10 {
-					b.Move(v, Place{Level: b.level, Pos: at})
-					b.pass(1)
-				}
-				equal(t, w.name+" frightens villagers", m.mind.feared == e.ID, far == w.near)
-				b.exit(v, entity.Discarded)
-				b.exit(e, entity.Discarded)
-			}
-		}
-	})
-}
-
-func TestVillagersSeldomLookForIllagers(t *testing.T) {
-	inIllagerLabs(t, func(t *testing.T, b *lab) {
-		for _, name := range []string{"pillager", "evoker", "illusioner", "vindicator", "vex", "ravager", "zoglin"} {
-			v, m := b.put("villager", 0.5, 64, 0.5)
-			e, x := b.put(name, 5.5, 64, 0.5)
-			x.Still = true
-			const ticks = 100
-			seen := 0
-			for range ticks {
-				v.Age++
-				for i := range m.kind.goals {
-					m.mind.feared = 0
-					if b.begins(v, m, &m.kind.goals[i]); m.mind.feared == e.ID {
-						seen++
-					}
-				}
-			}
-			if seen < 1 || seen > ticks/10 {
-				t.Errorf("notices a %s in %d of %d ticks", name, seen, ticks)
-			}
-			b.exit(v, entity.Discarded)
-			b.exit(e, entity.Discarded)
-		}
-	})
-}
-
 func TestIllagersRunFromCreakings(t *testing.T) {
 	inIllagerLabs(t, func(t *testing.T, b *lab) {
 		b.raidWatcher(0.5, 20.5)

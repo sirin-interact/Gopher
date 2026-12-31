@@ -1,6 +1,7 @@
 package entities
 
 import (
+	"fmt"
 	"math"
 	"slices"
 	"testing"
@@ -28,6 +29,24 @@ func TestVillagersRingTheBell(t *testing.T) {
 		})
 		if away < 16 || bell.by != e || bell.at[0] != (geom.BlockPos{Y: 64}) {
 			t.Errorf("it rings %v and goes %v away", bell.at, away)
+		}
+	})
+}
+
+// TestChildrenDoNotRingTheBell lets a child run around while a raid waits, also past its bell.
+func TestChildrenDoNotRingTheBell(t *testing.T) {
+	inVillages(t, func(t *testing.T, b *lab, _ *testSky, bell *bobberFeels) {
+		child, m, x := b.villager(4.5, 4.5)
+		m.Growth, x.Mind.Bell = -20000, b.here(0, 64, 0)
+		b.Alarm(child, WaveComes, 2000)
+		ran := 0
+		for range 2000 {
+			if b.pass(1); runs(child) {
+				ran++
+			}
+		}
+		if ran < 1000 || len(bell.at) > 0 {
+			t.Errorf("a child runs for %d of 2000 ticks and rings the bell %d times", ran, len(bell.at))
 		}
 	})
 }
@@ -97,7 +116,7 @@ func TestWhereVillagersHide(t *testing.T) {
 			}
 			b.pass(2 * hideLooks)
 			for _, e := range b.of("villager") {
-				seen[e.Logic.(*Mob).Nature.(*Villager).alarm.shelter] = true
+				seen[e.Logic.(*Mob).Nature.(*Villager).alarm.shelter.Pos] = true
 				b.exit(e, entity.Discarded)
 			}
 			for _, p := range c.wants {
@@ -112,6 +131,207 @@ func TestWhereVillagersHide(t *testing.T) {
 		}
 	})
 }
+
+// TestVillagersBesideABedStay has another bed close by, to which nobody goes.
+func TestVillagersBesideABedStay(t *testing.T) {
+	inVillages(t, func(t *testing.T, b *lab, _ *testSky, _ *bobberFeels) {
+		b.villageBed(9, 64, 0)
+		b.villageBed(-9, 64, 0)
+		for range 10 {
+			e, _, _ := b.villager(10.5, 1.5)
+			b.Alarm(e, BellRung, 300)
+			if b.pass(200); math.Sqrt(between(e.Body.Pos, geom.Vec3{X: 10.5, Y: 64, Z: 1.5})) > 0.1 {
+				t.Fatalf("it goes to %v", e.Body.Pos)
+			}
+			b.exit(e, entity.Discarded)
+		}
+	})
+}
+
+// TestVillagersWithoutABedStandStill has a zombie come, somebody hurt them, and a bed appear in the end.
+func TestVillagersWithoutABedStandStill(t *testing.T) {
+	inVillages(t, func(t *testing.T, b *lab, _ *testSky, _ *bobberFeels) {
+		b.raidWatcher(0.5, 12.5) // or nobody would stroll
+		var all []*entity.Entity
+		for i := range 8 {
+			e, _, _ := b.villager(float64(3*i)-10, 5.5)
+			all = append(all, e)
+		}
+		b.until("somebody strolls", 1000, func() bool { return slices.ContainsFunc(all, moves) })
+		for _, e := range all {
+			b.Alarm(e, BellRung, 300)
+		}
+		b.until("all stand still", 200, func() bool { return !slices.ContainsFunc(all, moves) })
+		stand := func(what string, ticks int) {
+			t.Helper()
+			for range ticks {
+				if b.pass(1); slices.ContainsFunc(all, moves) {
+					t.Fatal("somebody moves " + what)
+				}
+			}
+		}
+		stand("after the bell", 400)
+		b.threat("zombie", 0.5, 8.5)
+		stand("near a zombie", 60) // which burns in the sun
+		b.exit(b.of("zombie")[0], entity.Discarded)
+		b.Hurt(all[0], b.Damage("minecraft:cactus"), 1)
+		stand("after it was hurt", 60)
+		b.villageBed(0, 64, 20)
+		b.pass(10)
+		for i, e := range all {
+			equal(t, fmt.Sprintf("villager %d sets out", i), moves(e), true)
+		}
+		b.until("somebody strolls again", 2000, func() bool {
+			return slices.ContainsFunc(all, func(e *entity.Entity) bool {
+				return e.Logic.(*Mob).Nature.(*Villager).mood(e) == NoAlarm && moves(e)
+			})
+		})
+	})
+}
+
+// TestVillagersStandStillUntilTheyClaimABed has a free bed 50 blocks away, and later one 40 blocks away, which a villager can claim.
+func TestVillagersStandStillUntilTheyClaimABed(t *testing.T) {
+	inVillages(t, func(t *testing.T, b *lab, _ *testSky, _ *bobberFeels) {
+		e, _, x := b.villager(0.5, 5.5)
+		b.villageBed(0, 64, 55)
+		b.Alarm(e, BellRung, 300)
+		b.pass(5)
+		for range claimEvery * (claimPause + 2) {
+			if b.pass(1); moves(e) || x.Mind.Home.Dim != "" {
+				t.Fatal("it moves or has claimed a bed 50 blocks away")
+			}
+		}
+		b.villageBed(0, 64, 45)
+		b.until("it claims the bed", claimEvery*(claimPause+2), func() bool { return x.Mind.Home == b.here(0, 64, 45) })
+		b.until("it is there", 400, func() bool { return x.mood(e) == NoAlarm && between(e.Body.Pos, geom.Vec3{X: 0.5, Y: 64, Z: 45.5}) < 9 })
+	})
+}
+
+// TestVillagersInHidingAreNotAfraid has a zombie come close to a bed.
+func TestVillagersInHidingAreNotAfraid(t *testing.T) {
+	inVillages(t, func(t *testing.T, b *lab, _ *testSky, _ *bobberFeels) {
+		b.villageBed(9, 64, 0)
+		e, _, x := b.villager(10.5, 1.5)
+		b.Alarm(e, BellRung, 300)
+		b.pass(10)
+		b.threat("zombie", 10.5, 6.5)
+		at := e.Body.Pos
+		for range 280 {
+			if b.pass(1); e.Body.Pos != at || x.fears.of != 0 {
+				t.Fatalf("it is afraid of %d and goes to %v", x.fears.of, e.Body.Pos)
+			}
+		}
+		b.until("it runs from the zombie after that", 60, func() bool { return x.fears.of != 0 && runs(e) })
+	})
+}
+
+// TestVillagersRunFromBedToBed compares raiders with a bell, after which villagers stay at the first bed.
+func TestVillagersRunFromBedToBed(t *testing.T) {
+	inVillages(t, func(t *testing.T, b *lab, _ *testSky, _ *bobberFeels) {
+		beds := []geom.BlockPos{{X: 12, Y: 64}, {X: -12, Y: 64}, {Y: 64, Z: 12}, {Y: 64, Z: -12}}
+		for _, p := range beds {
+			b.villageBed(p.X, p.Y, p.Z)
+		}
+		for what, want := range map[Alarm]int{WaveFights: len(beds), BellRung: 1} {
+			e, _, _ := b.villager(3.5, 3.5)
+			b.Alarm(e, what, 2000)
+			seen := map[int]bool{}
+			for range 2000 {
+				b.pass(1)
+				if i := slices.IndexFunc(beds, func(p geom.BlockPos) bool { return between(middle(p), e.Body.Pos) < hideBeside*hideBeside }); i >= 0 {
+					seen[i] = true
+				}
+			}
+			equal(t, fmt.Sprintf("beds at alarm %d", what), len(seen), want)
+			b.exit(e, entity.Discarded)
+		}
+	})
+}
+
+// TestVillagersStayWhereOtherBedsAreFar has a second bed 28 blocks from the first one, which only a bell makes them run to.
+func TestVillagersStayWhereOtherBedsAreFar(t *testing.T) {
+	inVillages(t, func(t *testing.T, b *lab, _ *testSky, _ *bobberFeels) {
+		beds := []geom.BlockPos{{X: 13, Y: 64}, {X: -15, Y: 64}}
+		for _, p := range beds {
+			b.villageBed(p.X, p.Y, p.Z)
+		}
+		for what, want := range map[Alarm]bool{WaveFights: false, BellRung: true} {
+			far := false
+			for range 12 {
+				e, _, _ := b.villager(12.5, 3.5)
+				b.Alarm(e, what, 300)
+				b.pass(290)
+				far = far || between(middle(beds[1]), e.Body.Pos) < hideNear*hideNear
+				b.exit(e, entity.Discarded)
+			}
+			equal(t, fmt.Sprintf("somebody runs to the far bed at alarm %d", what), far, want)
+		}
+	})
+}
+
+func TestVillagersDanceAfterAVictory(t *testing.T) {
+	inVillages(t, func(t *testing.T, b *lab, _ *testSky, _ *bobberFeels) {
+		b.env.Listener = &villageRockets{}
+		e, _, _ := b.villager(3.5, 3.5)
+		moved := func(ticks int) (n int) {
+			for range ticks {
+				if b.pass(1); moves(e) {
+					n++
+				}
+			}
+			return n
+		}
+		if n := moved(300); n > 150 {
+			t.Errorf("it moves for %d of 300 ticks without a victory", n)
+		}
+		b.Alarm(e, RaidWon, 600)
+		if n := moved(600); n < 480 {
+			t.Errorf("it moves for %d of 600 ticks after a victory", n)
+		}
+		moved(100)
+		if n := moved(300); n > 150 {
+			t.Errorf("it moves for %d of 300 ticks when all is over", n)
+		}
+	})
+}
+
+// TestVillagersGiveUpBeds has a bed behind a wall. They run as close to it as they can and live on after a while.
+func TestVillagersGiveUpBeds(t *testing.T) {
+	inVillages(t, func(t *testing.T, b *lab, _ *testSky, _ *bobberFeels) {
+		b.place(-8, 64, -8, 8, 66, 8, "glass")
+		b.place(-7, 64, -7, 7, 66, 7, "air")
+		b.villageBed(18, 64, 0)
+		b.raidWatcher(-5.5, 5.5) // or nobody would stroll
+		e, _, x := b.villager(-4.5, 0.5)
+		b.Alarm(e, BellRung, 300)
+		b.until("it is at the wall", 100, func() bool { return e.Body.Pos.X > 6 })
+		b.pass(299 - 100)
+		equal(t, "it hides", x.mood(e), BellRung)
+		b.pass(101)
+		equal(t, "it still hides", x.mood(e), NoAlarm)
+		b.until("it goes away from the wall", 3000, func() bool { return e.Body.Pos.X < 4 })
+	})
+}
+
+// TestRestingVillagersHide has a bell wake up villagers that rest because no player is near.
+func TestRestingVillagersHide(t *testing.T) {
+	for _, version := range versions {
+		b := drowsyLab(t, version)
+		set := b.rooms[0].set
+		b.farmLand(4)
+		b.rooms[0].settle(b.Entities, set)
+		b.join("Anna", -20.5, 64, 0.5)
+		e, m := b.put("villager", 25.5, 64, 0.5)
+		b.pass(3 * perSecond)
+		equal(t, version+": it rests", b.rests(m), true)
+		b.villageBed(40, 64, 0)
+		b.Alarm(e, BellRung, 300)
+		b.until(version+": it is at the bed", 200, func() bool { return between(middle(geom.BlockPos{X: 40, Y: 64}), e.Body.Pos) < hideNear*hideNear })
+		b.until(version+": it rests again", 400, func() bool { return b.rests(m) })
+	}
+}
+
+func moves(e *entity.Entity) bool { return math.Hypot(e.Body.Vel.X, e.Body.Vel.Z) > 0.01 }
 
 // TestChildrenHide has nobody grown up close by: children know themselves where to go.
 func TestChildrenHide(t *testing.T) {
