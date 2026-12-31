@@ -312,14 +312,18 @@ func (s *Entities) clipped(e *entity.Entity, by *Shears, name key.Key) {
 	s.play(e, name, 1, 1, true)
 }
 
-// Dye gives a sheep another color.
-func (s *Entities) Dye(e *entity.Entity, p *Player, color uint8) bool {
+// dyeWool gives a sheep another color. costs is nil when no player pays for it.
+func (s *Entities) dyeWool(e *entity.Entity, costs *price, color uint8) bool {
 	m, ok := e.Logic.(*Mob)
 	if !ok || !alive(e) || m.Dead() {
 		return false
 	}
+	var p *Player
+	if costs != nil {
+		p = costs.by
+	}
 	x, ok := m.Nature.(*Sheep)
-	if !ok || p != nil && x.Sheared || x.Color == color&woolBits || !s.env.Listener.Dyeing(e, p, &color) || !alive(e) || p != nil && p.gone() {
+	if !ok || p != nil && x.Sheared || x.Color == color&woolBits || !s.env.Listener.Dyeing(e, p, &color) || !alive(e) || !costs.paid() {
 		return false
 	}
 	x.Color = color & woolBits
@@ -450,8 +454,7 @@ func (s *Entities) interact(p *Player, e *entity.Entity, t Touch) bool {
 		s.blunt(p, slot, st, 1)
 		return true
 	case s.data.Items[st.Item].Dye != registry.None:
-		if s.Dye(e, p, uint8(s.data.Items[st.Item].Dye)) {
-			p.use(slot, st)
+		if s.dyeWool(e, costs, uint8(s.data.Items[st.Item].Dye)) {
 			return true
 		}
 	case s.isItem(st, "minecraft:bucket") && s.Types.Info(e.Type).Is("AbstractCow") && !m.Baby():

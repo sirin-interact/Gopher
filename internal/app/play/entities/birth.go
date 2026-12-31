@@ -143,18 +143,9 @@ type price struct {
 	item item.Stack
 }
 
-// paid takes the item away, and is false when the player has gone. It is asked when nobody can refuse any more, but before anybody can react to
-// what is paid for: a listener may kill or kick the player, whose items lie around or are saved then.
-func (x *price) paid() bool {
-	if x == nil {
-		return true
-	}
-	if x.by.gone() {
-		return false
-	}
-	x.by.use(x.slot, x.item)
-	return true
-}
+// paid takes the item away, and is false when the player has gone or has the item no longer. It is asked when nobody can refuse any more, but before
+// anybody can react to what is paid for: a listener may kill or kick the player, whose items lie around or are saved then, or put the item elsewhere.
+func (x *price) paid() bool { return x == nil || !x.by.gone() && x.by.use(x.slot, x.item) }
 
 // gone reports whether nobody is there any more who could pay.
 func (p *Player) gone() bool { return p.Dead() || !alive(p.Entity) }

@@ -806,8 +806,14 @@ func putsBlock(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	box := geom.AABB{Min: geom.Vec3{X: float64(p.X), Y: float64(p.Y), Z: float64(p.Z)}, Max: geom.Vec3{X: float64(p.X) + 1, Y: float64(p.Y) + 1, Z: float64(p.Z) + 1}}
 	free := true
 	r.ents.InBox(box, func(*entity.Entity) bool { free = false; return false })
-	if free && stays && (state == 0 || s.change(e, p, state)) { // a flower on stone is lost
-		x.Carries = 0
-		x.show(s, e)
+	if !free || !stays {
+		return
 	}
+	carried := x.Carries
+	x.Carries = 0 // before anybody hears of it, who may kill the enderman
+	if state != 0 && !s.change(e, p, state) {
+		x.Carries = carried
+		return
+	}
+	x.show(s, e) // a flower on stone is lost
 }

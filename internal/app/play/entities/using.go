@@ -544,7 +544,7 @@ func (s *Entities) putOn(p *Player, slot int, st item.Stack) bool {
 	if to == slot || item.Same(was, st) || s.env.Spells.Binds(was) && !p.Abilities.Instabuild {
 		return false
 	}
-	if !s.env.Listener.Exchanging(p, st, uint8(gear), was) || p.Inventory.Get(slot) != st || p.Inventory.Get(to) != was {
+	if !s.env.Listener.Exchanging(p, st, uint8(gear), was) || p.gone() || p.Inventory.Get(slot) != st || p.Inventory.Get(to) != was {
 		return false
 	}
 	p.Inventory.Set(to, st.WithCount(1))
@@ -620,16 +620,29 @@ func (s *Entities) load(p *Player, off bool, st item.Stack) {
 	if !s.env.Listener.Loading(p.Entity, st, off, &uses) || p.Inventory.Get(p.slot(off)) != st || at >= 0 && p.Inventory.Get(at).Item != arrow.Item {
 		return
 	}
-	if uses && at >= 0 {
-		p.use(at, arrow)
-	}
+	paid := uses && at >= 0 && !p.Abilities.Instabuild && p.use(at, arrow)
 	count := int(min(max(s.env.Spells.Change(loot.ProjectileCount, "", st, 1, &loot.Context{Rand: s.rand, Tool: st}), 1), mostLoaded))
 	list := nbt.NewList(nbt.CompoundKind)
-	for range count {
-		list.Append(s.env.Items.Encode(arrow))
+	for i := range count {
+		if i == 0 && paid {
+			list.Append(s.env.Items.Encode(arrow))
+		} else { // nobody may get an arrow back that has cost nothing
+			list.Append(s.env.Items.Encode(s.with(arrow, freeArrow, nbt.NewCompound())))
+		}
 	}
 	p.Inventory.Set(p.slot(off), s.withPart(p.Inventory.Get(p.slot(off)), loadedPart, list))
 	s.clicks(p.Entity, st)
+}
+
+// freeArrow marks an arrow in a crossbow that was not taken from anybody.
+const freeArrow key.Key = "minecraft:intangible_projectile"
+
+// countsNot returns an arrow without its mark, and whether it had one.
+func (s *Entities) countsNot(arrow item.Stack) (item.Stack, bool) {
+	if marked, _ := s.component(arrow, freeArrow); marked == nil {
+		return arrow, false
+	}
+	return s.with(arrow, freeArrow, nil), true
 }
 
 // clicks is the sound of a crossbow that is loaded.
@@ -662,8 +675,9 @@ func (s *Entities) shootCrossbow(p *Player, off bool, st item.Stack) bool {
 	flew, wear := false, int32(1)
 	look := p.Body.Rot
 	for i, arrow := range arrows {
+		arrow, free := s.countsNot(arrow)
 		shot := Shot{Kind: s.arrowKind(arrow), Item: arrow, Weapon: st, Force: crossbowForce, Spread: 1, Crit: true, Pickup: Anybody}
-		if i > 0 || p.Abilities.Instabuild {
+		if i > 0 || free || p.Abilities.Instabuild {
 			shot.Pickup = CreativeOnly
 		}
 		if s.isItem(arrow, rocketItem) {

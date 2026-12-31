@@ -2092,7 +2092,8 @@ func TestNautilusBreeds(t *testing.T) {
 	b, p := seaLab(t, "26.4.1")
 	for i := range 2 {
 		e, _ := b.nautilusOf(p, "nautilus", float64(i)*2, 60, 0.5)
-		equal(t, "in love", b.court(e, &price{by: p, item: b.stack("cod", 1)}), true)
+		b.hold(p, "cod", 1)
+		equal(t, "in love", b.court(e, &price{p, p.Held, p.Inventory.Get(p.Held)}), true)
 	}
 	b.until("there is a small one", 600, func() bool { return len(b.of("nautilus")) == 3 })
 	for _, e := range b.of("nautilus") {

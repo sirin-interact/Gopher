@@ -561,3 +561,24 @@ func (s *shop) refuses() bool {
 		return ok && chat.ActionBar && strings.Contains(nbt.Format(chat.Text.Value), "sign.click_actions_disabled")
 	})
 }
+
+// TestLootedBoxesStayLooted: where containers get new loot, the item of one that was looted must not be full again wherever it is put down.
+func TestLootedBoxesStayLooted(t *testing.T) {
+	eachShop(t, func(t *testing.T, s *shop) {
+		const loot = `"minecraft:container_loot":{loot_table:"minecraft:chests/igloo_chest",seed:5L}`
+		s.lay(s.made("red_shulker_box", loot, 1))
+		table := s.goods.Items.ID(componentTypes, "minecraft:container_loot")
+		if got := s.goods.Pick(s.blocks, s.level, at, true); !s.goods.Items.Has(got, table) {
+			t.Error("a box that nobody has opened loses its loot")
+		}
+		saved := s.blocks.EntityData(s.level, at)
+		saved.Put("Items", nbt.NewList(nbt.CompoundKind)).Put("Paper.LootableData", nbt.NewCompound().Put("lastFill", int64(1)).Put("nextRefill", int64(1<<60)).Put("numRefills", int32(1)))
+		s.blocks.SetEntityData(s.level, at, saved)
+		if d := s.entity(at).Data.(*blocks.Storage); d.Unrolled() {
+			t.Fatal("the box waits for its first look")
+		}
+		if got := s.goods.Pick(s.blocks, s.level, at, true); s.goods.Items.Has(got, table) {
+			t.Errorf("a looted box is %s", s.text(got))
+		}
+	})
+}

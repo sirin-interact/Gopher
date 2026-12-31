@@ -282,6 +282,6 @@ func evokerMayDye(s *Entities, e *entity.Entity) bool {
 
 func evokerDyesRed(s *Entities, _ *entity.Entity, _ *Caster, o *entity.Entity) {
 	if red := slices.Index(s.data.Enums["DyeColor"], "RED"); red >= 0 {
-		s.Dye(o, nil, uint8(red))
+		s.dyeWool(o, nil, uint8(red))
 	}
 }

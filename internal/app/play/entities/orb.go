@@ -37,6 +37,7 @@ type Orb struct {
 	drift
 	ripe   uint64    // clock from which on players take it, so that clients see it before
 	target entity.ID // player it flies to
+	given  bool      // a player gets its points just now
 	next   orbMotion
 	merge  func(*tick.Tick)
 }
@@ -282,11 +283,13 @@ func (s *Entities) takeOrb(p *Player, e *entity.Entity, o *Orb) {
 		return
 	}
 	s.taken(e, p.Entity, 1)
+	o.given = true
 	if left := s.mend(p, e, o.Value); left > 0 {
 		if left = s.env.Listener.Learning(p, e, left); left != 0 {
 			s.AddExperience(p, left)
 		}
 	}
+	o.given = false
 	if o.Count > 0 { // only now, because listeners look at it
 		o.Count--
 	}

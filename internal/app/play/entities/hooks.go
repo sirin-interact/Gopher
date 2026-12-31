@@ -335,6 +335,7 @@ func (s *Entities) unpacks(e *entity.Entity) {
 	s.emptyBag(e, func(v Hold, slot int) { v.Set(slot, item.Stack{}) })
 	if s.chested(e) {
 		e.Extra.Delete(savedChested)
+		m.losesBag(e)
 	}
 }
 

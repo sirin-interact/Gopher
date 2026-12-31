@@ -522,8 +522,8 @@ func (s *Entities) hurtHanging(e *entity.Entity, h *Hanging, src Source, amount 
 		}
 		return s.unhang(e, h, why, by)
 	}
-	hit := Hit{Source: src, Amount: amount}
-	if !s.env.Listener.Hurting(e, &hit) || !alive(e) || p != nil && !s.env.Listener.Framing(p, e, &st, FrameRemove) || !alive(e) || s.framed(e).Count <= 0 {
+	hit, was := Hit{Source: src, Amount: amount}, st
+	if !s.env.Listener.Hurting(e, &hit) || !alive(e) || p != nil && !s.env.Listener.Framing(p, e, &st, FrameRemove) || !alive(e) || !item.Equal(s.framed(e), was) {
 		return false
 	}
 	s.setFramed(e, h, item.Stack{})

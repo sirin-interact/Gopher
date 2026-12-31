@@ -163,6 +163,9 @@ func (g *Goods) taken(h home, e *world.BlockEntity, saved *nbt.Compound) (any, b
 		return content, content.Len() > 0
 	case "LootTable":
 		table, ok := saved.String("LootTable")
+		if d, holds := e.Data.(*blocks.Storage); holds && !d.Unrolled() { // or every new block of the item would be full again
+			return nil, false
+		}
 		loot := nbt.NewCompound().Put("loot_table", table)
 		if seed, _ := saved.Int64("LootTableSeed"); seed != 0 {
 			loot.Put("seed", seed)

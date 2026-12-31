@@ -178,6 +178,13 @@ func TestDrag(t *testing.T) {
 	b.chest.Clear()
 	dragOver(b.Menu, dragClone, true, 0, 2)
 	b.expect(t, "clone", item.Stack{}, of(c, "dirt", 64), item.Stack{}, of(c, "dirt", 64))
+	b.chest.Clear()
+	b.Carried = of(c, "dirt", 1)
+	b.Click(Click{Slot: Outside, Button: dragClone << 2, Mode: Drag, Creative: true})
+	b.Click(Click{Slot: 0, Button: dragClone<<2 | 1, Mode: Drag, Creative: true})
+	b.Click(Click{Slot: 2, Button: dragClone<<2 | 1, Mode: Drag, Creative: true})
+	b.Click(Click{Slot: Outside, Button: dragClone<<2 | 2, Mode: Drag})
+	b.expect(t, "creative mode ends during a drag", of(c, "dirt", 1), item.Stack{}, item.Stack{}, item.Stack{})
 }
 
 func TestCollectAndThrow(t *testing.T) {
