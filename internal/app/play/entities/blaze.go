@@ -15,6 +15,7 @@ const (
 	blazeVolley  = 3
 	blazePause   = 100
 	blazeNear    = 2.0 // blocks, closer it hits with its body
+	blazeFollows = 4   // ticks that it goes on towards whom it does not see any more
 	blazeMoods   = 100 // ticks that it keeps a height
 	blazeOver    = 0.5 // blocks above its eyes that its target may be, on average
 	blazeVary    = 6.891
@@ -42,8 +43,7 @@ type Blaze struct {
 	mood  int32   // ticks until that changes
 	shots int32   // one more than it has shot in this volley, 0 between two of them
 	wait  int32   // ticks until its next shot or volley
-	seen  geom.Vec3
-	lost  bool // it has set out for where it saw its target last
+	blind int32   // ticks since it saw its target
 }
 
 func (*Blaze) load(*Entities, *entity.Entity, *nbt.Compound) {}
@@ -68,12 +68,10 @@ func blazeRises(t *thought) {
 func blazeFires(rank int8) goal {
 	hunting := func(t *thought) bool { return t.prey() != nil }
 	return goal{name: "blaze_attack", rank: rank, uses: walks | looks, each: true, begin: func(t *thought) bool {
-		o := t.prey()
-		if o == nil {
+		if t.prey() == nil {
 			return false
 		}
-		x := t.m.Nature.(*Blaze)
-		x.seen, x.lost = o.Body.Pos, false
+		t.m.Nature.(*Blaze).blind = 0
 		return true
 	}, stay: hunting, run: func(t *thought) {
 		x, m, o := t.m.Nature.(*Blaze), &t.m.mind, t.prey()
@@ -82,16 +80,14 @@ func blazeFires(rank int8) goal {
 			return
 		}
 		if !t.sees(o) {
-			if !x.lost && t.b.OnGround && t.mayLook() {
-				x.lost = true
-				t.walk(x.seen, 1, 0)
+			if x.blind++; x.blind <= blazeFollows {
+				m.want = steering{to: o.Body.Pos, pace: 1, on: true}
 			}
 			return
 		}
-		x.seen, x.lost = o.Body.Pos, false
+		x.blind = 0
 		t.halt()
 		t.lookAtEntity(o, 30)
-		t.face(o)
 		if between(o.Body.Pos, t.b.Pos) >= blazeNear*blazeNear {
 			x.fires(t, o)
 		} else if m.rest == 0 {
@@ -113,7 +109,7 @@ func (x *Blaze) fires(t *thought, o *entity.Entity) {
 		t.plan(deed{do: blazeGlows})
 	case x.shots <= blazeVolley:
 		x.shots, x.wait = x.shots+1, blazeGap
-		t.plan(deed{do: blazeShoots, other: o.ID})
+		t.plan(deed{do: blazeShoots, other: o.ID, at: t.b.Pos})
 	default:
 		x.shots, x.wait = 0, blazePause
 		t.plan(deed{do: blazeGlows})
@@ -124,14 +120,15 @@ func blazeGlows(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	e.SetFlag(s.Types.Of(e.Type, "Blaze", "DATA_FLAGS_ID"), blazeBurns, m.Nature.(*Blaze).shots > 0)
 }
 
+// blazeShoots lets a fireball begin where the blaze was before it moved in this tick.
 func blazeShoots(s *Entities, e *entity.Entity, _ *Mob, d *deed) {
 	o := s.roomOf(e).ents.ByID(d.other)
 	if !alive(o) {
 		return
 	}
-	at := e.Body.Pos
+	at := d.at
+	miss := blazeSpread * math.Sqrt(math.Sqrt(between(o.Body.Pos, at)))
 	at.Y += float64(e.Body.Size.Height) / 2
-	miss := blazeSpread * math.Sqrt(math.Sqrt(between(o.Body.Pos, e.Body.Pos)))
 	way := plus(gunnerWay(at, o), geom.Vec3{X: miss * (s.rand.Float64() - s.rand.Float64()), Z: miss * (s.rand.Float64() - s.rand.Float64())})
 	at.Y += blazeAbove // so they fly over the middle of their target
 	if s.Shoot(s.Level(e), Shot{Kind: s.Types.ID("minecraft:small_fireball"), By: e, At: at, Way: way, Force: blazeForce}) != nil && alive(e) {

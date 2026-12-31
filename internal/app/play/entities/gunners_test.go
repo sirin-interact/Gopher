@@ -131,7 +131,7 @@ func TestBlazeAims(t *testing.T) {
 		m.Still = true
 		widest := 0.0
 		for range 500 {
-			blazeShoots(b.Entities, e, m, &deed{other: p.ID})
+			blazeShoots(b.Entities, e, m, &deed{other: p.ID, at: e.Body.Pos})
 			shot := b.of("small_fireball")[0]
 			equal(t, "it starts at", shot.Body.Pos, plus(e.Body.Pos, geom.Vec3{Y: float64(e.Body.Size.Height)/2 + 0.5}))
 			near(t, "its way to somebody whose middle is as high as that of the blaze", shot.Body.Vel.Y, 0)
@@ -238,48 +238,43 @@ func TestBlazeHeights(t *testing.T) {
 	})
 }
 
-func TestBlazeFollows(t *testing.T) {
+// TestBlazesStayWithoutSight has the player go around a corner.
+func TestBlazesStayWithoutSight(t *testing.T) {
 	gunnerRange(t, func(t *testing.T, b *lab, _ *testSky, _ *testBlasts) {
 		p, _ := b.join("Anna", 0.5, 64, 12.5)
 		p.Mode = Creative
 		b.blocks.Fill(3, 64, 0, 3, 74, 30, "stone")
 		e, m := b.put("blaze", 0.5, 64, 0.5)
 		x := m.Nature.(*Blaze)
-		x.mood, x.over = 1000, 5 // it does not rise
+		x.mood, x.over = 1000, 100 // it does not rise
 		b.aimAt(m, p.Entity)
 		p.Mode = Survival
 		b.pass(4)
-		equal(t, "it stands still", m.mind.at < len(m.mind.way), false)
+		equal(t, "where it stands", e.Body.Pos, geom.Vec3{X: 0.5, Y: 64, Z: 0.5})
 		x.wait = 0
-		b.pin(p.Entity, -11.5, 64, 6.5)
-		b.pass(1)
-		b.pin(p.Entity, 10.5, 64, 12.5)
-		for _, shot := range b.of("small_fireball") {
-			b.exit(shot, entity.Discarded)
+		b.pin(p.Entity, 12.5, 64, 0.5)
+		b.pass(58)
+		if d := e.Body.Pos.X - 0.5; math.Abs(d-0.46) > 0.01 || e.Body.Pos.Z != 0.5 {
+			t.Errorf("it is at %v, not half a block closer to him", e.Body.Pos)
 		}
-		b.until("it goes where it saw him last", 60, func() bool { return e.Body.Pos.X < -4 })
+		equal(t, "the player that it hunts", m.mind.target, p.ID)
 		equal(t, "shots at nobody", len(b.of("small_fireball")), 0)
-		b.pin(p.Entity, 0.5, 64, 18.5)
-		b.pass(2)
-		equal(t, "it stands still again", m.mind.at < len(m.mind.way), false)
 	})
 }
 
 func TestBlazesAvoidWater(t *testing.T) {
 	gunnerRange(t, func(t *testing.T, b *lab, _ *testSky, _ *testBlasts) {
-		p, _ := b.join("Anna", 0.5, 64, 12.5)
+		p, _ := b.join("Anna", 20.5, 64, 12.5)
+		p.Mode = Spectator
 		b.blocks.Fill(-30, 62, 4, 30, 62, 8, "stone")
 		b.blocks.Fill(-30, 63, 4, 30, 63, 8, "water")
-		b.blocks.Fill(3, 64, 0, 3, 74, 30, "stone")
 		e, m := b.put("blaze", 0.5, 64, 0.5)
-		x := m.Nature.(*Blaze)
-		x.mood, x.over = 1000, 5
-		b.aimAt(m, p.Entity)
-		b.pass(4)
-		b.pin(p.Entity, 10.5, 64, 12.5)
-		b.until("it goes to the shore", 60, func() bool { return e.Body.Pos.Z > 2 })
+		b.pass(5)
+		x := &thought{w: &b.workers[0], e: e, m: m, b: &e.Next}
+		x.w.enter(b.Entities, b.rooms[0])
+		equal(t, "it goes to the shore", x.leave(geom.Vec3{X: 0.5, Y: 64, Z: 12.5}, 1), true)
 		b.pass(60)
-		if e.Body.Pos.Z > 5 || m.fluids.Water > 0 {
+		if e.Body.Pos.Z < 2 || e.Body.Pos.Z > 5 || m.fluids.Water > 0 {
 			t.Errorf("it is at %v", e.Body.Pos)
 		}
 	})
@@ -450,7 +445,7 @@ func TestGhastFireballs(t *testing.T) {
 		equal(t, "shots", b.events("SOUND_GHAST_FIREBALL"), 1)
 		b.exit(ball, entity.Discarded)
 		b.env.Listener = &gunnerJudge{power: 5}
-		ghastShoots(b.Entities, e, m, &deed{other: p.ID})
+		ghastShoots(b.Entities, e, m, &deed{other: p.ID, at: e.Body.Pos})
 		equal(t, "the power that a listener chooses", b.of("fireball")[0].Logic.(*Projectile).Power, float32(5))
 	})
 }
