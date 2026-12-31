@@ -108,6 +108,7 @@ func horseKind(voice string) *species {
 	k.born, k.begets, k.bears, k.pairs = horseBorn, horseBegets, horseBears, horsePairs
 	k.uses = steedUses(steedWays{meals: horseMeals[:], wild: true})
 	k.sound, k.spawns, k.flock = mountSound(voice, "", horseLoud), onBlocks("minecraft:animals_spawnable_on"), horseGroup
+	k.rides.early = voice == "horse"
 	return k
 }
 
@@ -341,13 +342,14 @@ func steedUses(ways steedWays) func(s *Entities, c *click) (done, swings bool) {
 		if i >= 0 && s.steedEats(c, &ways.meals[i]) {
 			return true, true
 		}
-		if m.Baby() || !x.tame() && !ways.wild {
-			return true, false
+		slot, fits := s.mountSlot(c)
+		if !x.tame() && !ways.wild {
+			return !fits || slot != Saddle, false // which harness puts on
 		}
 		if s.isItem(c.st, mountChest) && s.packable(e) && !s.chested(e) {
 			return s.steedLoads(c, x)
 		}
-		if slot, ok := s.mountSlot(c); ok {
+		if fits {
 			if !x.tame() {
 				s.steedRages(e, m)
 				return true, true
@@ -361,7 +363,7 @@ func steedUses(ways steedWays) func(s *Entities, c *click) (done, swings bool) {
 			s.steedRages(e, m)
 			return true, true
 		}
-		if c.Sneaks || i >= 0 || ways.stays != nil && ways.stays(s, e, m, c.p) {
+		if c.Sneaks || i >= 0 || m.Baby() || ways.stays != nil && ways.stays(s, e, m, c.p) {
 			return true, false
 		}
 		return true, s.Mount(c.p.Entity, e)

@@ -27,7 +27,7 @@ var saddleSounds = map[string]struct {
 }{
 	"Pig":       {"minecraft:entity.pig.saddle", 0.5, 1},
 	"Strider":   {"minecraft:entity.strider.saddle", 0.5, 1},
-	"Camel":     {"minecraft:entity.camel.saddle", 0.5, 0.8},
+	"Camel":     {"minecraft:entity.camel.saddle", 1, 1},
 	"CamelHusk": {"minecraft:entity.camel_husk.saddle", 1, 1},
 
 	"Nautilus": {nautilusSaddle, 1, 1}, "ZombieNautilus": {nautilusSaddle, 1, 1},
@@ -44,7 +44,7 @@ func (s *Entities) mountSlot(c *click) (slot uint8, ok bool) {
 	about := s.compoundPart(c.st, wornPart)
 	place, _ := about.String("slot")
 	i := slices.Index(gearNames[:], place)
-	if i != int(Saddle) && i != int(BodyArmor) || c.m.Baby() || c.m.Gear[i].Count > 0 || !s.fitsOn(about, c.e) {
+	if i != int(Saddle) && i != int(BodyArmor) || !c.m.puts(uint8(i)) || c.m.Gear[i].Count > 0 || !s.fitsOn(about, c.e) {
 		return 0, false
 	}
 	return uint8(i), true
@@ -58,7 +58,9 @@ func (s *Entities) mountDress(c *click, slot uint8) (done, swings bool) {
 	if !s.takeOne(c) {
 		return true, false
 	}
+	stays := c.m.Stays || !s.has("minecraft:sulfur_cube")
 	s.equip(c.e, c.m, slot, c.st.WithCount(1))
+	c.m.Stays = stays
 	return true, true
 }
 
@@ -82,16 +84,6 @@ func (s *Entities) saddles(e *entity.Entity, slot uint8, name key.Key) (own key.
 	return x.name, x.volume, x.pitch
 }
 
-// mountDropsGear lets a dying mount drop what it wears for sure, also when no player has put it on.
-func mountDropsGear(e *entity.Entity, m *Mob) {
-	chances, _ := e.Extra.Compound(savedChances)
-	for _, slot := range [...]uint8{BodyArmor, Saddle} {
-		if !chances.Has(gearNames[slot]) && m.Gear[slot].Count > 0 {
-			SetDropChance(e, slot, alwaysDropped)
-		}
-	}
-}
-
 // --- chests -------------------------------------------------------------------------------------------------------------
 
 // packable reports whether a mount can carry a chest, and chested whether it does.
@@ -106,11 +98,10 @@ func (s *Entities) chested(e *entity.Entity) bool {
 
 // packs gives a mount a chest. It is false for one that has one, or carries none.
 func (x *Steed) packs(s *Entities, e *entity.Entity, m *Mob) bool {
-	if !s.packable(e) || s.chested(e) || !x.tame() || m.Baby() {
+	if !s.packable(e) || s.chested(e) || !x.tame() {
 		return false
 	}
 	e.Extra.PutBool(savedChested, true)
-	m.Stays = true
 	m.Nature.show(s, e)
 	return true
 }
