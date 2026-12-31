@@ -119,7 +119,7 @@ func mooshroomShears(s *Entities, e *entity.Entity, m *Mob, by *Shears) bool {
 	r := s.roomOf(e)
 	// The table that picks one by color asks for a component that no being answers.
 	by.Drops = s.roll(e, key.Key("minecraft:shearing/mooshroom/"+mooshroomColorOf(e)), Occasion{Tool: by.Tool})
-	if !s.env.Listener.Shearing(e, by) || !s.in(r, e) {
+	if !s.env.Listener.Shearing(e, by) {
 		return false
 	}
 	m = e.Logic.(*Mob) // which may have been rewritten

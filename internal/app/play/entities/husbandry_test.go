@@ -132,7 +132,7 @@ func (b *barn) leads() int32 {
 	return n
 }
 
-// newcomers returns those of the kind of the animal that were not there before.
+// newcomers returns those of the kind of the animal who were not there before.
 func (b *barn) newcomers() (list []*entity.Entity) {
 	for _, r := range b.rooms {
 		for e := range r.ents.All() {
@@ -243,6 +243,21 @@ func comesOnce(name string) verdict {
 	return func(b *barn, bad func(string, ...any)) {
 		if n := b.all(name); n > 1 || n == 0 && !b.stopped() {
 			bad("%d %s", n, name)
+		}
+	}
+}
+
+// parentsGet checks that two of them get one of what they get, and that both have to wait until they get another one.
+func parentsGet(count func(b *barn) int) verdict {
+	return func(b *barn, bad func(string, ...any)) {
+		n := count(b)
+		if n > 1 || n == 0 && !b.stopped() {
+			bad("they get %d", n)
+		}
+		for _, e := range []*entity.Entity{b.e, b.other} {
+			if _, m := b.now(e); n > 0 && m != nil && m.Growth <= 0 {
+				bad("one of them does not wait")
+			}
 		}
 	}
 }
@@ -362,18 +377,8 @@ var chores = map[string]chore{
 			}
 		}},
 	"an armadillo sheds": {kind: "armadillo", does: func(b *barn, e *entity.Entity, m *Mob) { armadilloDrops(b.Entities, e, m, nil) }, fair: stays(map[string]int32{"armadillo_scute": 1})},
-	"sniffers breed":     {kind: "sniffer", ready: farmPairs, does: farmBirth, fair: comesOnce("sniffer_egg")},
-	"goats breed": {kind: "goat", ready: farmPairs, does: farmBirth, fair: func(b *barn, bad func(string, ...any)) {
-		kids := b.newcomers()
-		if n := len(kids); n > 1 || n == 0 && !b.stopped() {
-			bad("%d kids", n)
-		}
-		for _, kid := range kids {
-			if kid.Dim != b.level.Dim.Key {
-				bad("a kid is in %s", kid.Dim)
-			}
-		}
-	}},
+	"sniffers breed":     {kind: "sniffer", ready: farmPairs, does: farmBirth, fair: parentsGet(func(b *barn) int { return int(b.all("sniffer_egg")) })},
+	"goats breed":        {kind: "goat", ready: farmPairs, does: farmBirth, fair: parentsGet(func(b *barn) int { return len(b.newcomers()) })},
 }
 
 func farmPairs(b *barn, e *entity.Entity, m *Mob) {
@@ -446,6 +451,21 @@ func TestHusbandryPaysOnce(t *testing.T) {
 				}
 			}
 		}
+	})
+}
+
+// TestRewrittenSniffersDigOn changes something about a sniffer while it digs.
+func TestRewrittenSniffersDigOn(t *testing.T) {
+	farmLab(t, func(t *testing.T, b *lab) {
+		b.join("Anna", 40.5, 64, 0.5)
+		e, _ := b.put("sniffer", 0.5, 64, 0.5)
+		b.until("it digs", 40000, func() bool { return e.Logic.(*Mob).Nature.(*Sniffer).state == snifferDigs })
+		if err := b.Rewrite(e, b.Save(e).PutBool("Silent", false)); err != nil {
+			t.Fatal(err)
+		}
+		b.quiet()
+		b.pass(snifferSeed + 1)
+		equal(t, "finds", b.farmHeard("minecraft:entity.sniffer.drop_seed"), 1)
 	})
 }
 

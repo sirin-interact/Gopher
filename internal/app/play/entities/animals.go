@@ -119,8 +119,7 @@ func (s *Entities) court(e *entity.Entity, costs *price) bool {
 
 // givesBirth ends the courtship of two animals.
 func givesBirth(s *Entities, e *entity.Entity, m *Mob, d *deed) {
-	r := s.roomOf(e)
-	o := r.ents.ByID(d.other)
+	o := s.roomOf(e).ents.ByID(d.other)
 	if !alive(o) {
 		return
 	}
@@ -130,9 +129,9 @@ func givesBirth(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	}
 	var child *entity.Entity
 	points := 1 + s.rand.Int32N(birthWorth)
-	feeder := r.ents.ByID(m.fed)
+	feeder := s.roomOf(e).ents.ByID(m.fed)
 	if feeder == nil {
-		feeder = r.ents.ByID(x.fed)
+		feeder = s.roomOf(e).ents.ByID(x.fed)
 	}
 	mother, father, lays := e, o, m.kind.lays
 	if lays != nil {
@@ -156,7 +155,7 @@ func givesBirth(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	if lays != nil {
 		lays(s, mother)
 	}
-	if child != nil && (!alive(child) || !s.appear(child, r.Level, Bred)) || !alive(e) {
+	if child != nil && (!alive(child) || !s.appear(child, s.Level(e), Bred)) || !alive(e) {
 		return
 	}
 	if child == nil { // otherwise Breeding has told and counted it
@@ -290,15 +289,12 @@ func (s *Entities) Shear(e *entity.Entity, by *Shears) bool {
 	if !ok || x.Sheared || m.Baby() || m.Dead() {
 		return false
 	}
-	r := s.roomOf(e)
 	by.Drops = s.roll(e, "minecraft:shearing/sheep", Occasion{Tool: by.Tool})
-	if !s.env.Listener.Shearing(e, by) || !s.in(r, e) {
+	if !s.env.Listener.Shearing(e, by) || !alive(e) {
 		return false
 	}
-	if m = e.Logic.(*Mob); m.Dead() { // which may have been rewritten
-		return false
-	}
-	if x = m.Nature.(*Sheep); x.Sheared {
+	m = e.Logic.(*Mob) // which may have been rewritten
+	if x = m.Nature.(*Sheep); x.Sheared || m.Dead() {
 		return false
 	}
 	s.clipped(e, by, "minecraft:entity.sheep.shear")
@@ -309,7 +305,7 @@ func (s *Entities) Shear(e *entity.Entity, by *Shears) bool {
 	up.Y++
 	for _, st := range by.Drops {
 		spread := func() float64 { return (s.rand.Float64() - s.rand.Float64()) * 0.1 }
-		s.shed(e, r.Level, up, geom.Vec3{X: spread(), Y: s.rand.Float64() * 0.05, Z: spread()}, st)
+		s.shed(e, s.Level(e), up, geom.Vec3{X: spread(), Y: s.rand.Float64() * 0.05, Z: spread()}, st)
 	}
 	return true
 }
