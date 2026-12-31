@@ -131,12 +131,17 @@ func (t *Table) component(s item.Stack) registry.ID {
 }
 
 // On returns the enchantments of s, for books the stored ones, ordered by id. Enchantments this version lacks are not listed.
-func (t *Table) On(s item.Stack) []Level { return t.read(s, t.component(s)) }
+func (t *Table) On(s item.Stack) []Level { return t.read(nil, s, t.component(s)) }
 
 // Attached returns the enchantments that work, so not those a book only stores.
-func (t *Table) Attached(s item.Stack) []Level { return t.read(s, t.items.Types.Enchantments) }
+func (t *Table) Attached(s item.Stack) []Level { return t.AppendAttached(nil, s) }
 
-func (t *Table) Stored(s item.Stack) []Level { return t.read(s, t.items.Types.StoredEnchantments) }
+// AppendAttached appends what Attached returns.
+func (t *Table) AppendAttached(dst []Level, s item.Stack) []Level {
+	return t.read(dst, s, t.items.Types.Enchantments)
+}
+
+func (t *Table) Stored(s item.Stack) []Level { return t.read(nil, s, t.items.Types.StoredEnchantments) }
 
 // Active returns the level of an enchantment that works, or 0.
 func (t *Table) Active(s item.Stack, id registry.ID) int32 {
@@ -154,21 +159,22 @@ func (t *Table) Affects(s item.Stack, effect string) bool {
 	return slices.ContainsFunc(t.Attached(s), func(l Level) bool { return t.list[l.ID].Effects.Has(effect) })
 }
 
-func (t *Table) read(s item.Stack, component registry.ID) []Level {
+func (t *Table) read(dst []Level, s item.Stack, component registry.ID) []Level {
 	v, _ := t.items.Get(s, component)
 	c, _ := v.(*nbt.Compound)
 	if c.Len() == 0 {
-		return nil
+		return dst
 	}
-	levels := make([]Level, 0, c.Len())
-	for name, v := range c.All() {
+	first, dst := len(dst), slices.Grow(dst, c.Len())
+	for i := range c.Len() { // not a range over All, for which dst would have to be on the heap
+		name, v := c.At(i)
 		n, _ := nbt.AsInt64(v)
 		if id := t.items.ID(Registry, key.Key(item.Canonical(name))); id != registry.None && n > 0 {
-			levels = append(levels, Level{id, int32(min(n, MaxLevel))})
+			dst = append(dst, Level{id, int32(min(n, MaxLevel))})
 		}
 	}
-	slices.SortFunc(levels, func(a, b Level) int { return cmp.Compare(a.ID, b.ID) })
-	return levels
+	slices.SortFunc(dst[first:], func(a, b Level) int { return cmp.Compare(a.ID, b.ID) })
+	return dst
 }
 
 // With replaces the enchantments of s.

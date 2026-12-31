@@ -1,8 +1,10 @@
 package enchant_test
 
 import (
+	"cmp"
 	"math/rand/v2"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/adapter/versionpack"
@@ -174,4 +176,70 @@ func TestLevelsHaveALimit(t *testing.T) {
 	if got := table.On(sword); len(got) != 1 || got[0].Level != enchant.MaxLevel {
 		t.Errorf("the levels are %v", got)
 	}
+}
+
+// TestLevelsAreAsWritten reads random enchantments of all items and compares them with a list that is made and sorted anew.
+func TestLevelsAreAsWritten(t *testing.T) {
+	itemtest.EachPack(t, loadPack, func(t *testing.T, d *registry.Data) {
+		c, err := item.NewCatalog(d)
+		if err != nil {
+			t.Fatal(err)
+		}
+		table, err := enchant.Load(c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		plainly := func(s item.Stack, component registry.ID) (levels []enchant.Level) {
+			v, _ := c.Get(s, component)
+			saved, _ := v.(*nbt.Compound)
+			for name, v := range saved.All() {
+				n, _ := nbt.AsInt64(v)
+				if id := c.ID(enchant.Registry, key.Full(name)); id != registry.None && n > 0 {
+					levels = append(levels, enchant.Level{ID: id, Level: int32(min(n, enchant.MaxLevel))})
+				}
+			}
+			slices.SortFunc(levels, func(a, b enchant.Level) int { return cmp.Compare(a.ID, b.ID) })
+			return levels
+		}
+		r, names := rand.New(rand.NewPCG(5, 6)), d.Reg[enchant.Registry].Keys
+		random := func() any {
+			all := nbt.NewCompound()
+			for range r.IntN(12) {
+				name := string(names[r.IntN(len(names))])
+				switch r.IntN(6) {
+				case 0:
+					name = strings.TrimPrefix(name, "minecraft:")
+				case 1:
+					name = "my:" + name
+				}
+				all.Put(name, int32(r.IntN(300)-10))
+			}
+			return all
+		}
+		for id := range d.Items {
+			for i := range 20 {
+				s := item.Stack{Item: registry.ID(id), Count: 1}
+				if i > 0 {
+					s = c.With(c.With(s, c.Types.Enchantments, random()), c.Types.StoredEnchantments, random())
+				}
+				on, stored := plainly(s, c.Types.Enchantments), plainly(s, c.Types.StoredEnchantments)
+				before := []enchant.Level{{ID: 99, Level: 1}}
+				if got := table.AppendAttached(before, s); !slices.Equal(got, append(before, on...)) {
+					t.Fatalf("%+v has %v, want %v", s.Patch, got, on)
+				}
+				if got := table.Attached(s); !slices.Equal(got, on) {
+					t.Fatalf("%+v has %v, want %v", s.Patch, got, on)
+				}
+				if got := table.Stored(s); !slices.Equal(got, stored) {
+					t.Fatalf("%+v stores %v, want %v", s.Patch, got, stored)
+				}
+				if id == int(c.Item("minecraft:enchanted_book")) {
+					on = stored
+				}
+				if got := table.On(s); !slices.Equal(got, on) {
+					t.Fatalf("%+v shows %v, want %v", s.Patch, got, on)
+				}
+			}
+		}
+	})
 }

@@ -556,7 +556,8 @@ func (s *Spells) numbered(slot string, st item.Stack, f func(int, *spell, int32)
 	if s == nil || st.Patch == nil || st.Empty() {
 		return
 	}
-	for _, l := range s.enchantments.Attached(st) {
+	var few [8]enchant.Level
+	for _, l := range s.enchantments.AppendAttached(few[:0], st) {
 		if l.Level > 0 && l.ID >= 0 && int(l.ID) < len(s.list) && (slot == "" || s.list[l.ID].worksIn(slot)) {
 			f(int(l.ID), &s.list[l.ID], l.Level)
 		}
