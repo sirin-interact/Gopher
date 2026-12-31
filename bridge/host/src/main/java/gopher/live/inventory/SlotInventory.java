@@ -51,7 +51,7 @@ public abstract class SlotInventory implements Inventory {
 
     void checkSlot(int slot) {
         if (slot < 0 || slot >= getSize()) {
-            throw new IndexOutOfBoundsException("slot " + slot + " of " + getSize());
+            throw new ArrayIndexOutOfBoundsException(slot);
         }
     }
 

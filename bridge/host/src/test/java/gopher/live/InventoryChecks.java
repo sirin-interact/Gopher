@@ -71,7 +71,11 @@ final class InventoryChecks {
         chest.clear();
         holds(chest.isEmpty(), "empty");
         fails(IllegalArgumentException.class, () -> Bukkit.createInventory(null, 10));
-        fails(IndexOutOfBoundsException.class, () -> chest.getItem(9));
+        for (int slot : new int[] {-1, 9, Integer.MAX_VALUE}) {
+            fails(ArrayIndexOutOfBoundsException.class, () -> chest.getItem(slot));
+            fails(ArrayIndexOutOfBoundsException.class, () -> chest.setItem(slot, stones(1)));
+        }
+        holds(chest.isEmpty(), "the invalid writes left no items");
     }
 
     public static void theEndOfAPlayerInventory() {
