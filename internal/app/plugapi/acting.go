@@ -224,7 +224,7 @@ func idOr(id entity.ID) int32 {
 	return int32(id)
 }
 
-func (o ops) BlockBreakWhole(w int32, at geom.BlockPos, tool item.Stack) (bool, error) {
+func (o ops) BlockBreakWhole(w int32, at geom.BlockPos, tool item.Stack, suits bool) (bool, error) {
 	l, ok, err := o.api.changing(w, at)
 	if err != nil || !ok {
 		return false, err
@@ -232,5 +232,5 @@ func (o ops) BlockBreakWhole(w int32, at geom.BlockPos, tool item.Stack) (bool, 
 	if o.api.game.Works == nil {
 		return false, ErrUnsupported
 	}
-	return o.api.game.Works.BreakWhole(l, at, tool), nil
+	return o.api.game.Works.BreakWhole(l, at, tool, suits), nil
 }

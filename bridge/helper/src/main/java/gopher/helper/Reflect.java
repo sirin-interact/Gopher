@@ -38,18 +38,52 @@ final class Reflect {
     private record FieldKey(Class<?> owner, String name) {
     }
 
-    private static final Map<MethodKey, List<Method>> METHODS = new ConcurrentHashMap<>();
+    /** A method or a constructor with the types that its arguments have to be of. */
+    private static final class Candidate<T extends Executable> {
+        private final T member;
+        private final Class<?>[] parameters;
+        private final Class<?>[] boxed;
+
+        Candidate(T member) {
+            this.member = member;
+            parameters = member.getParameterTypes();
+            boxed = MethodType.methodType(void.class, parameters).wrap().parameterArray();
+        }
+
+        /** Whether it takes these arguments, of which there are as many as it has parameters. */
+        boolean accepts(Object[] arguments) {
+            for (int i = 0; i < parameters.length; i++) {
+                if (arguments[i] == null ? parameters[i].isPrimitive() : !boxed[i].isInstance(arguments[i])) {
+                    return false;
+                }
+            }
+            return true;
+        }
+    }
+
+    private static final Map<String, Optional<Class<?>>> TYPES = new ConcurrentHashMap<>();
+    private static final Map<Class<?>, List<Candidate<Constructor<?>>>> CONSTRUCTORS = new ConcurrentHashMap<>();
+    private static final Map<MethodKey, List<Candidate<Method>>> METHODS = new ConcurrentHashMap<>();
     private static final Map<FieldKey, Optional<Field>> FIELDS = new ConcurrentHashMap<>();
 
     private Reflect() {
     }
 
-    static Class<?> type(String name) {
-        try {
-            return Class.forName(name);
-        } catch (ClassNotFoundException e) {
-            throw new Missing("class " + name);
+    private static Optional<Class<?>> find(String name) {
+        Optional<Class<?>> known = TYPES.get(name);
+        if (known == null) {
+            try {
+                known = Optional.of(Class.forName(name));
+            } catch (ClassNotFoundException e) {
+                known = Optional.empty();
+            }
+            TYPES.put(name, known);
         }
+        return known;
+    }
+
+    static Class<?> type(String name) {
+        return find(name).orElseThrow(() -> new Missing("class " + name));
     }
 
     static Class<?> game(String name) {
@@ -57,34 +91,41 @@ final class Reflect {
     }
 
     static boolean hasGame(String name) {
-        try {
-            game(name);
-            return true;
-        } catch (Missing e) {
-            return false;
-        }
+        return find("net.minecraft." + name).isPresent();
     }
 
-    private static List<Method> methods(Class<?> owner, String name, int arguments, boolean isStatic) {
+    private static List<Candidate<Method>> methods(Class<?> owner, String name, int arguments, boolean isStatic) {
         MethodKey key = new MethodKey(owner, name, arguments, isStatic);
-        List<Method> known = METHODS.get(key);
+        List<Candidate<Method>> known = METHODS.get(key);
         if (known == null) {
             known = new ArrayList<>();
             collect(owner, key, known, new HashSet<>());
-            known.forEach(m -> m.setAccessible(true));
+            known.forEach(m -> m.member.setAccessible(true));
             METHODS.put(key, known);
         }
         return known;
     }
 
-    private static void collect(Class<?> type, MethodKey key, List<Method> found, Set<Class<?>> seen) {
+    private static List<Candidate<Constructor<?>>> constructors(Class<?> type) {
+        List<Candidate<Constructor<?>>> known = CONSTRUCTORS.get(type);
+        if (known == null) {
+            known = new ArrayList<>();
+            for (Constructor<?> c : type.getDeclaredConstructors()) {
+                known.add(new Candidate<>(c));
+            }
+            CONSTRUCTORS.put(type, known);
+        }
+        return known;
+    }
+
+    private static void collect(Class<?> type, MethodKey key, List<Candidate<Method>> found, Set<Class<?>> seen) {
         if (type == null || !seen.add(type)) {
             return;
         }
         for (Method m : type.getDeclaredMethods()) {
             boolean fits = m.getName().equals(key.name) && m.getParameterCount() == key.arguments && Modifier.isStatic(m.getModifiers()) == key.isStatic;
             if (fits && !m.isBridge()) {
-                found.add(m);
+                found.add(new Candidate<>(m));
             }
         }
         collect(type.getSuperclass(), key, found, seen);
@@ -93,25 +134,9 @@ final class Reflect {
         }
     }
 
-    private static boolean accepts(Executable member, Object[] arguments) {
-        Class<?>[] parameters = member.getParameterTypes();
-        for (int i = 0; i < parameters.length; i++) {
-            Class<?> parameter = parameters[i];
-            if (parameter.isPrimitive()) {
-                parameter = MethodType.methodType(parameter).wrap().returnType();
-                if (!parameter.isInstance(arguments[i])) {
-                    return false;
-                }
-            } else if (arguments[i] != null && !parameter.isInstance(arguments[i])) {
-                return false;
-            }
-        }
-        return true;
-    }
-
     static boolean accepts(Class<?> type, int arguments) {
-        for (Constructor<?> c : type.getDeclaredConstructors()) {
-            if (c.getParameterCount() == arguments) {
+        for (Candidate<Constructor<?>> c : constructors(type)) {
+            if (c.parameters.length == arguments) {
                 return true;
             }
         }
@@ -131,12 +156,12 @@ final class Reflect {
     }
 
     private static Object dispatch(Class<?> owner, Object target, String name, Object[] arguments) {
-        for (Method m : methods(owner, name, arguments.length, target == null)) {
-            if (!accepts(m, arguments)) {
+        for (Candidate<Method> m : methods(owner, name, arguments.length, target == null)) {
+            if (!m.accepts(arguments)) {
                 continue;
             }
             try {
-                return m.invoke(target, arguments);
+                return m.member.invoke(target, arguments);
             } catch (InvocationTargetException e) {
                 throw rethrow(e.getCause());
             } catch (IllegalAccessException e) {
@@ -152,13 +177,13 @@ final class Reflect {
     }
 
     static Object construct(Class<?> type, Object... arguments) {
-        for (Constructor<?> c : type.getDeclaredConstructors()) {
-            if (c.getParameterCount() != arguments.length || !accepts(c, arguments)) {
+        for (Candidate<Constructor<?>> c : constructors(type)) {
+            if (c.parameters.length != arguments.length || !c.accepts(arguments)) {
                 continue;
             }
             try {
-                c.setAccessible(true);
-                return c.newInstance(arguments);
+                c.member.setAccessible(true);
+                return c.member.newInstance(arguments);
             } catch (InvocationTargetException e) {
                 throw rethrow(e.getCause());
             } catch (ReflectiveOperationException e) {

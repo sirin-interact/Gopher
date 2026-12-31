@@ -86,7 +86,7 @@ func (s *Entities) farmerWants(st item.Stack) bool {
 	return false
 }
 
-// gleans reports whether a villager picks things up. Those of older worlds do not know it.
+// gleans reports whether a being picks things up. Those of older worlds do not know it.
 func gleans(e *entity.Entity) bool {
 	may, said := e.Extra.Bool(mayGather)
 	if !said {
@@ -117,7 +117,7 @@ func (s *Entities) stores(x *Villager, bag Hold, st item.Stack) (room int32) {
 
 // gathersFood reports whether a villager looks for things on the ground now.
 func (t *thought) gathersFood(x *Villager) bool {
-	return !x.slumber.asleep && gleans(t.e) && !t.m.Dead() && t.w.s.rule(t.w.room.Level, "minecraft:mob_griefing")
+	return !x.slumber.asleep && gleans(t.e) && !t.m.Dead() && t.w.room.griefs
 }
 
 func (t *thought) findsFood(x *Villager, o *entity.Entity) bool {
@@ -134,7 +134,7 @@ func villagerFetches(rank int8) goal {
 		}
 		var best *entity.Entity
 		most := math.Inf(1)
-		t.w.room.ents.Around(entity.Grow(t.b.Box(), fetchReach, fetchReach, fetchReach), func(o *entity.Entity) bool {
+		t.w.room.ents.AroundOf(&t.w.s.known.things, entity.Grow(t.b.Box(), fetchReach, fetchReach, fetchReach), func(o *entity.Entity) bool {
 			if d := between(o.Body.Pos, t.b.Pos); d < most && t.findsFood(x, o) {
 				best, most = o, d
 			}
@@ -154,13 +154,7 @@ func villagerFetches(rank int8) goal {
 // keepsHouse picks up what a villager touches, and gives something to whom it talks to.
 func keepsHouse(t *thought, x *Villager) {
 	if t.gathersFood(x) {
-		t.w.room.ents.Around(entity.Grow(t.b.Box(), itemReach, 0, itemReach), func(o *entity.Entity) bool {
-			if !t.findsFood(x, o) {
-				return true
-			}
-			t.plan(deed{do: stocksUp, other: o.ID})
-			return false
-		})
+		t.takesUp(stocksUp, func(t *thought, st item.Stack) bool { return t.w.s.stores(x, t.m.bag, st) > 0 })
 	}
 	if x.larder.hands > 0 {
 		o, m := t.mob(x.larder.guest)

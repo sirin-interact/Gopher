@@ -1,8 +1,8 @@
 package gopher.value.registry;
 
-import gopher.boot.pack.PackTables;
 import gopher.boot.registry.Element;
 import gopher.boot.registry.ElementTraits;
+import gopher.value.Columns;
 import gopher.value.Values;
 import gopher.value.data.Elements;
 import java.util.LinkedHashMap;
@@ -22,11 +22,19 @@ public final class EffectTraits {
     private EffectTraits() {}
 
     private static final class Table {
-        private static final PackTables.Table EFFECTS = Definitions.table("mob_effect");
-        private static final boolean KNOWN = EFFECTS.rows() > 0;
-        private static final String[] CATEGORIES = KNOWN ? EFFECTS.strings("category") : new String[0];
-        private static final int[] COLORS = KNOWN ? EFFECTS.ints("color") : new int[0];
-        private static final int[] INSTANT = KNOWN ? EFFECTS.ints("instant") : new int[0];
+        private static final Columns EFFECTS = Definitions.table("mob_effect");
+        private static final String[] CATEGORIES = EFFECTS.strings("category", null);
+        private static final int[] COLORS = EFFECTS.ints("color");
+        private static final int[] INSTANT = EFFECTS.ints("instant");
+    }
+
+    private static final class Modifiers {
+        private static final Columns MODIFIERS = Definitions.table("mob_effect_modifier");
+        private static final int[] EFFECTS = MODIFIERS.ints("effect");
+        private static final int[] ATTRIBUTES = MODIFIERS.ints("attribute");
+        private static final String[] IDS = MODIFIERS.strings("id", null);
+        private static final double[] AMOUNTS = MODIFIERS.doubles("amount");
+        private static final int[] OPERATIONS = MODIFIERS.ints("operation");
     }
 
     /** The API still counts from 1, as the game did once. */
@@ -71,20 +79,12 @@ public final class EffectTraits {
 
     public static Map<Attribute, AttributeModifier> getEffectAttributes(Object self) {
         Map<Attribute, AttributeModifier> modifiers = new LinkedHashMap<>();
-        PackTables.Table table = Definitions.table("mob_effect_modifier");
-        if (table.rows() > 0) {
-            int[] effects = table.ints("effect");
-            int[] attributes = table.ints("attribute");
-            String[] ids = table.strings("id");
-            double[] amounts = table.doubles("amount");
-            int[] operations = table.ints("operation");
-            for (int i = 0; i < effects.length; i++) {
-                if (effects[i] == Element.of(self).id()) {
-                    String attribute = Values.current().shapes().vocabulary().names("attribute").get(attributes[i]);
-                    modifiers.put(Elements.require(Attribute.class, attribute), new AttributeModifier(
-                            NamespacedKey.minecraft(ids[i]), amounts[i],
-                            AttributeModifier.Operation.values()[operations[i]]));
-                }
+        for (int i = 0; i < Modifiers.EFFECTS.length; i++) {
+            if (Modifiers.EFFECTS[i] == Element.of(self).id()) {
+                String attribute = Values.current().shapes().vocabulary().names("attribute").get(Modifiers.ATTRIBUTES[i]);
+                modifiers.put(Elements.require(Attribute.class, attribute), new AttributeModifier(
+                        NamespacedKey.minecraft(Modifiers.IDS[i]), Modifiers.AMOUNTS[i],
+                        AttributeModifier.Operation.values()[Modifiers.OPERATIONS[i]]));
             }
         }
         return Map.copyOf(modifiers);

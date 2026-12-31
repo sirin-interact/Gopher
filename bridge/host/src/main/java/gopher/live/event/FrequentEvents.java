@@ -2,11 +2,9 @@ package gopher.live.event;
 
 import gopher.gen.Events;
 import gopher.live.Registries;
-import gopher.live.entity.Entities;
 import io.papermc.paper.event.entity.EntityDamageItemEvent;
 import io.papermc.paper.event.entity.EntityEffectTickEvent;
 import io.papermc.paper.event.entity.WaterBottleSplashEvent;
-import java.util.Collection;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.Map;
@@ -61,25 +59,17 @@ final class FrequentEvents {
             return;
         }
         if (!beings(e.hurts()).equals(Set.copyOf(event.getToDamage()))) {
-            e.hurts(ids(event.getToDamage()));
+            e.hurts(Wire.ids(event.getToDamage()));
         }
         if (!wet.equals(Set.copyOf(event.getToRehydrate()))) {
-            e.wets(ids(event.getToRehydrate()));
+            e.wets(Wire.ids(event.getToRehydrate()));
         }
         if (!quenched.equals(Set.copyOf(event.getToExtinguish()))) {
-            e.quenches(ids(event.getToExtinguish()));
+            e.quenches(Wire.ids(event.getToExtinguish()));
         }
     }
 
     private static Set<LivingEntity> beings(int[] ids) {
-        Set<LivingEntity> beings = new LinkedHashSet<>();
-        for (int id : ids) {
-            beings.add(Wire.entity(id, LivingEntity.class));
-        }
-        return beings;
-    }
-
-    private static int[] ids(Collection<LivingEntity> beings) {
-        return beings.stream().mapToInt(Entities::idOf).toArray();
+        return new LinkedHashSet<>(Wire.entities(ids, LivingEntity.class));
     }
 }

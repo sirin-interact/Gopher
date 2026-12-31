@@ -60,7 +60,7 @@ func FeaturesOf(meta []byte) []key.Key {
 
 func (m *packMeta) features() (list []key.Key) {
 	for _, name := range m.Features.Enabled {
-		list = append(list, toKey(name))
+		list = append(list, key.Full(name))
 	}
 	return list
 }

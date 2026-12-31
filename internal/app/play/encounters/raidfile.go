@@ -1,6 +1,7 @@
 package encounters
 
 import (
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
@@ -59,7 +60,7 @@ func readRaid(c *nbt.Compound) *raid {
 	}
 	if heroes, ok := c.List("heroes_of_the_village"); ok {
 		for _, v := range heroes.Items {
-			if id, ok := uuidOf(v); ok {
+			if id, ok := entity.ReadUUID(v); ok {
 				r.heroes = append(r.heroes, id)
 			}
 		}
@@ -84,7 +85,7 @@ func (s *Service) saveRaids(l *land) *nbt.Compound {
 func (r *raid) save() *nbt.Compound {
 	heroes := nbt.NewList(nbt.IntArray)
 	for _, id := range r.heroes {
-		heroes.Append(uuidInts(id))
+		heroes.Append(id.Ints())
 	}
 	return fileCopy(r.raw).Put("id", r.id).PutBool("started", r.started).PutBool("active", r.arena.ready).Put("ticks_active", r.ticks).
 		Put("raid_omen_level", r.level).Put("groups_spawned", r.spawned).Put("cooldown_ticks", r.cooldown).Put("post_raid_ticks", r.after).

@@ -2,7 +2,6 @@ package plugapi
 
 import (
 	"fmt"
-	"strings"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/tick"
@@ -137,7 +136,7 @@ func (v voice) PlayerTabHeader(id int32, header, footer text.Text) error {
 }
 
 func (v voice) PlayerStopSound(id int32, name string, source int8) error {
-	return v.one(id, &out.StopSound{Source: source, Name: soundKey(name)})
+	return v.one(id, &out.StopSound{Source: source, Name: key.Full(name)})
 }
 
 func (v voice) PlayerPayload(id int32, channel string, data []byte) error {
@@ -240,20 +239,12 @@ func (v voice) PlayerListName(id int32, name *text.Text, order int32) error {
 
 const soundReach = 16.0
 
-// soundKey completes a name as plugins write it. No name stands for every sound.
-func soundKey(name string) key.Key {
-	if name == "" || strings.Contains(name, ":") {
-		return key.Key(name)
-	}
-	return key.MC(name)
-}
-
 func (v voice) WorldSound(where Loc, name string, source uint8, volume, pitch float32, seed int64, to []int32) error {
 	l, p, _, err := v.api.place(where)
 	if err != nil {
 		return err
 	}
-	id := soundKey(name)
+	id := key.Full(name)
 	m := &out.Sound{ID: v.api.data.ID("minecraft:sound_event", id), Name: id, Range: -1, Source: source, At: p, Entity: -1,
 		Volume: volume, Pitch: pitch, Seed: seed}
 	return v.around(l, p, soundReach*float64(max(volume, 1)), to, m)

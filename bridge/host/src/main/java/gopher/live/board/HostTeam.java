@@ -59,18 +59,26 @@ public abstract class HostTeam implements Team {
         return now;
     }
 
+    private List<String> entries() {
+        List<String> entries = Live.core().boardEntries(board(), name);
+        if (entries.isEmpty()) {
+            now(); // fails when there is no such team
+        }
+        return entries;
+    }
+
     private void change(TeamPart part, gopher.gen.Team changed) {
         Live.core().boardSetTeam(board(), changed, 1 << part.ordinal());
     }
 
-    /** One text goes into all fields, of which only one counts. */
     private void text(TeamPart part, Component text) {
         byte[] wire = text == null ? NOTHING : Texts.toBytes(text);
-        change(part, new gopher.gen.Team(name, wire, wire, wire, COLORLESS, 0, 0, 0, 0, List.of()));
+        change(part, new gopher.gen.Team(name, part == TeamPart.TITLE ? wire : NOTHING, part == TeamPart.PREFIX ? wire : NOTHING,
+                part == TeamPart.SUFFIX ? wire : NOTHING, COLORLESS, 0, 0, 0, 0));
     }
 
     private void look(TeamPart part, byte color, int options, int relation) {
-        change(part, new gopher.gen.Team(name, NOTHING, NOTHING, NOTHING, color, options, relation, relation, relation, List.of()));
+        change(part, new gopher.gen.Team(name, NOTHING, NOTHING, NOTHING, color, options, relation, relation, relation));
     }
 
     @Override
@@ -266,18 +274,18 @@ public abstract class HostTeam implements Team {
 
     @Override
     public Set<String> getEntries() {
-        return new LinkedHashSet<>(now().members());
+        return new LinkedHashSet<>(entries());
     }
 
     @Override
     public int getSize() {
-        return now().members().size();
+        return entries().size();
     }
 
     @Override
     @SuppressWarnings("deprecation")
     public Set<OfflinePlayer> getPlayers() {
-        return now().members().stream().map(HostScoreboard::playerOf).collect(Collectors.toCollection(LinkedHashSet::new));
+        return entries().stream().map(HostScoreboard::playerOf).collect(Collectors.toCollection(LinkedHashSet::new));
     }
 
     @Override
@@ -334,8 +342,7 @@ public abstract class HostTeam implements Team {
 
     @Override
     public boolean hasEntry(String entry) {
-        gopher.gen.Team team = Live.core().boardTeamOf(board(), HostScoreboard.checked(entry, "An entry"));
-        return team != null && team.name().equals(name);
+        return name.equals(Live.core().boardTeamOf(board(), HostScoreboard.checked(entry, "An entry")));
     }
 
     @Override
@@ -353,7 +360,7 @@ public abstract class HostTeam implements Team {
     @Override
     public Iterable<? extends Audience> audiences() {
         List<Player> here = new ArrayList<>();
-        for (String entry : now().members()) {
+        for (String entry : entries()) {
             Player player = Bukkit.getPlayerExact(entry);
             if (player != null) {
                 here.add(player);

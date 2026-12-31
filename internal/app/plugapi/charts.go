@@ -58,10 +58,8 @@ func (a *API) Filled(p *entities.Player, blank, made item.Stack) item.Stack {
 
 func (a *API) mapInfo(m *chart.Map) MapInfo {
 	info := MapInfo{ID: m.ID, W: -1, X: m.X, Z: m.Z, Scale: m.Scale, Tracking: m.Tracking, Unlimited: m.Unlimited, Locked: m.Locked}
-	for _, l := range *a.levels.Load() {
-		if l != nil && l.Dim.Key == m.Dim {
-			info.W = int32(l.Index)
-		}
+	if l := a.levelNamed(m.Dim); l != nil {
+		info.W = int32(l.Index)
 	}
 	return info
 }

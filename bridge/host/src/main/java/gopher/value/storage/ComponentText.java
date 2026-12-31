@@ -1,5 +1,6 @@
 package gopher.value.storage;
 
+import gopher.boot.pack.Pack;
 import gopher.value.Values;
 import gopher.value.component.ComponentShapes;
 import gopher.value.nbt.Compound;
@@ -32,7 +33,6 @@ public final class ComponentText {
     }
 
     private static String name(SnbtParser in) {
-        String name = in.name();
-        return name.indexOf(':') < 0 ? "minecraft:" + name : name;
+        return Pack.qualified(in.name());
     }
 }

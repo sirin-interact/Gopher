@@ -141,9 +141,7 @@ func (a *API) buildSection(c *world.Column, i int, blocks, biomes []byte) error 
 	}
 	for at, s := range cells {
 		if kind := a.data.Blocks[a.data.States[s].Block].Entity; kind != registry.None {
-			c.PutEntity(&world.BlockEntity{Type: kind, Pos: geom.BlockPos{
-				X: c.Pos.X<<4 | int32(at&15), Y: c.Dim.MinY + int32(i-1)<<4 | int32(at>>8), Z: c.Pos.Z<<4 | int32(at>>4&15),
-			}, Extra: nbt.NewCompound()})
+			c.PutEntity(&world.BlockEntity{Type: kind, Pos: c.Spot(i, at), Extra: nbt.NewCompound()})
 		}
 	}
 	size := a.data.BiomeSize

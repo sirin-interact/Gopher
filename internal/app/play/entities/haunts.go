@@ -8,6 +8,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
@@ -148,7 +149,7 @@ func (s *Entities) within(l *tick.Level, at geom.BlockPos, some []registry.ID) b
 	saved, _ := c.Extra.Compound("structures")
 	near, _ := saved.Compound("References")
 	for name, v := range near.All() {
-		if !slices.Contains(some, s.data.ID(structures, canonical(name))) {
+		if !slices.Contains(some, s.data.ID(structures, key.Full(name))) {
 			continue
 		}
 		starts, _ := v.([]int64)

@@ -153,7 +153,7 @@ var layouts = map[string]func(t *testing.T, dir string, version registry.Version
 	"spigot":  toBukkit,
 	"paper": func(t *testing.T, dir string, version registry.Version) {
 		toBukkit(t, dir, version)
-		if version.Data >= newFolders { // before, both are the same
+		if version.Data >= store.NewFolders { // before, both are the same
 			must(t, Run(t.Context(), Options{Dir: dir, Own: t.TempDir(), Version: version}))
 		}
 	},
@@ -162,7 +162,7 @@ var layouts = map[string]func(t *testing.T, dir string, version registry.Version
 func toBukkit(t *testing.T, dir string, version registry.Version) {
 	for i, s := range []side{nether, theEnd} {
 		folder := dir + s.suffix
-		inside := filepath.FromSlash(s.inside(version.Data < newFolders))
+		inside := filepath.FromSlash(s.inside(version.Data < store.NewFolders))
 		must(t, os.MkdirAll(filepath.Dir(filepath.Join(folder, inside)), 0o755))
 		must(t, os.Rename(filepath.Join(dir, inside), filepath.Join(folder, inside)))
 		root := readData(t, filepath.Join(dir, "level.dat"))
@@ -170,7 +170,7 @@ func toBukkit(t *testing.T, dir string, version registry.Version) {
 		level.Put("Time", int64(1000+i))
 		must(t, writeNBT(filepath.Join(folder, "level.dat"), root))
 		write(t, filepath.Join(folder, "uid.dat"), uid(byte('b'+i)))
-		if version.Data >= newFolders {
+		if version.Data >= store.NewFolders {
 			must(t, os.CopyFS(filepath.Join(folder, "data"), os.DirFS(filepath.Join(dir, "data"))))
 		}
 	}

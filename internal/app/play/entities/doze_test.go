@@ -8,6 +8,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 )
 
 // drowsy lets everything rest that is farther than 32 blocks from a player.
@@ -237,7 +238,7 @@ func (b *lab) spread(n int) {
 			at.X = r.Float64()*float64(herdRegionsX*64-250) + 200
 		}
 		kind := []string{"cow", "sheep", "zombie", "pig", "chicken"}[i/10%5]
-		e := b.Spawn(b.level, b.Types.ID(canonical(kind)), at, Summoned)
+		e := b.Spawn(b.level, b.Types.ID(key.Full(kind)), at, Summoned)
 		e.Logic.(*Mob).Stays = true
 	}
 }

@@ -34,15 +34,6 @@ import org.bukkit.util.Vector;
 public final class StationTraits {
     private StationTraits() {}
 
-    private static int integer(HostBlockState self, String field, int absent) {
-        return self.field(field) instanceof Number number ? number.intValue() : absent;
-    }
-
-    private static List<Object> list(HostBlockState self, String field) {
-        List<Object> saved = Nbt.elements(self.field(field));
-        return saved == null ? List.of() : saved;
-    }
-
     public static final class OfBeacon {
         private static final String RANGE = "Paper.Range";
         private static final int TICKS_PER_SECOND = 20;
@@ -50,7 +41,7 @@ public final class StationTraits {
         private OfBeacon() {}
 
         public static int getTier(HostBlockState self) {
-            return integer(self, "Levels", 0);
+            return self.integer("Levels", 0);
         }
 
         /** As the game gives it, which lasts longer and gets stronger with the pyramid. */
@@ -98,21 +89,12 @@ public final class StationTraits {
     public static final class OfHive {
         private static final String BEES = "bees";
         private static final String FLOWER = "flower_pos";
-        private static final int ROOM = 3;
         private static final int SMOKE = 5;
 
         private OfHive() {}
 
         public static int getEntityCount(HostBlockState self) {
-            return list(self, BEES).size();
-        }
-
-        public static int getMaxEntities(HostBlockState self) {
-            return ROOM;
-        }
-
-        public static boolean isFull(HostBlockState self) {
-            return getEntityCount(self) >= ROOM;
+            return Nbt.list(self.field(BEES)).size();
         }
 
         public static void clearEntities(HostBlockState self) {
@@ -120,13 +102,11 @@ public final class StationTraits {
         }
 
         public static Location getFlower(HostBlockState self) {
-            List<Object> at = list(self, FLOWER);
-            return at.size() < 3 ? null : new Location(self.hasPlace() ? self.getWorld() : null, ((Number) at.get(0)).intValue(),
-                    ((Number) at.get(1)).intValue(), ((Number) at.get(2)).intValue());
+            return Locations.in(self.hasPlace() ? self.getWorld() : null, self.field(FLOWER));
         }
 
         public static void setFlower(HostBlockState self, Location flower) {
-            self.field(FLOWER, flower == null ? Compound.EMPTY : Locations.stored(flower).get("pos"));
+            self.field(FLOWER, Locations.position(flower));
         }
 
         /** The smoke of a campfire below calms the bees, as far as nothing is in its way. */
@@ -162,7 +142,7 @@ public final class StationTraits {
         }
 
         public static Map<DecoratedPot.Side, Material> getSherds(HostBlockState self) {
-            List<Object> saved = list(self, SHERDS);
+            List<Object> saved = Nbt.list(self.field(SHERDS));
             Map<DecoratedPot.Side, Material> sherds = new EnumMap<>(DecoratedPot.Side.class);
             for (int i = 0; i < SIDES.size(); i++) {
                 Object side = self.field(SHERDS) instanceof Compound sides ? sides.get(nameOf(SIDES.get(i)))
@@ -215,7 +195,7 @@ public final class StationTraits {
 
         public static boolean isSlotDisabled(HostBlockState self, int slot) {
             check(slot);
-            return list(self, DISABLED).stream().anyMatch(each -> ((Number) each).intValue() == slot);
+            return Nbt.list(self.field(DISABLED)).stream().anyMatch(each -> ((Number) each).intValue() == slot);
         }
 
         public static void setSlotDisabled(HostBlockState self, int slot, boolean disabled) {
@@ -262,12 +242,11 @@ public final class StationTraits {
         private OfCommands() {}
 
         public static Component name(HostBlockState self) {
-            Object name = self.field(NAME);
-            return name instanceof Compound none && none.isEmpty() ? USUAL : Texts.fromNbt(name);
+            return TileTraits.textOf(self, NAME, USUAL);
         }
 
         public static void name(HostBlockState self, Component name) {
-            self.field(NAME, name == null ? Compound.EMPTY : Texts.toNbt(name));
+            TileTraits.text(self, NAME, name);
         }
 
         public static String getName(HostBlockState self) {
@@ -315,7 +294,7 @@ public final class StationTraits {
         }
 
         private static BlockVector vector(HostBlockState self, String field) {
-            return new BlockVector(integer(self, field + 'X', 0), integer(self, field + 'Y', 0), integer(self, field + 'Z', 0));
+            return new BlockVector(self.integer(field + 'X', 0), self.integer(field + 'Y', 0), self.integer(field + 'Z', 0));
         }
 
         private static void vector(HostBlockState self, String field, BlockVector to) {

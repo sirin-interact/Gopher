@@ -119,12 +119,7 @@ func LoginOptions(d *registry.Data) login.Options {
 
 // NewCodec connects the codec with the world model.
 func NewCodec(d *registry.Data) (*codec.Codec, error) {
-	return codec.New(codec.Config{Table: codec.NewTable(), Data: d, Packets: d.Packets, Views: codec.Views{
-		Blocks: func(c *world.Column, i int) codec.Cells { return codec.Cells(c.Blocks(i)) },
-		Biomes: func(c *world.Column, i int) codec.Cells { return codec.Cells(c.Biomes(i)) },
-		Sky:    func(c *world.Column, i int) *[2048]byte { return (*[2048]byte)(c.Levels(world.Sky, i)) },
-		Glow:   func(c *world.Column, i int) *[2048]byte { return (*[2048]byte)(c.Levels(world.Glow, i)) },
-	}})
+	return codec.New(codec.Config{Table: codec.NewTable(), Data: d, Packets: d.Packets})
 }
 
 // build lays a floor of two blocks around the spawn and puts the chest on it.

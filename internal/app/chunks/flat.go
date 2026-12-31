@@ -87,16 +87,16 @@ func FlatSettings(settings string) (*nbt.Compound, error) {
 	}
 	layers, structures := nbt.NewList(nbt.CompoundKind), nbt.NewList(nbt.String)
 	for _, l := range set.Layers {
-		layers.Append(nbt.NewCompound().Put("block", string(fullKey(l.Block))).Put("height", int32(l.Height)))
+		layers.Append(nbt.NewCompound().Put("block", string(key.Named(l.Block))).Put("height", int32(l.Height)))
 	}
 	biome := "minecraft:plains"
 	if set.Biome != "" {
-		biome = string(fullKey(set.Biome))
+		biome = string(key.Named(set.Biome))
 	}
 	if list, ok := set.Structures.([]any); ok {
 		for _, v := range list {
 			if name, ok := v.(string); ok {
-				structures.Append(string(fullKey(name)))
+				structures.Append(string(key.Named(name)))
 			}
 		}
 	}
@@ -145,7 +145,7 @@ func newFlat(d *registry.Data, set flatSettings) (*Flat, error) {
 	f := &Flat{}
 	solid, total := 0, 0
 	for i, l := range set.Layers {
-		id := d.ID("minecraft:block", fullKey(l.Block))
+		id := d.ID("minecraft:block", key.Named(l.Block))
 		if id == registry.None {
 			return nil, fmt.Errorf("layer %d of the flat world is made of unknown block %q", i+1, l.Block)
 		}
@@ -162,7 +162,7 @@ func newFlat(d *registry.Data, set flatSettings) (*Flat, error) {
 		}
 	}
 	f.layers = f.layers[:solid]
-	biome := fullKey(set.Biome)
+	biome := key.Named(set.Biome)
 	if set.Biome == "" {
 		biome = "minecraft:plains"
 	}
@@ -183,13 +183,6 @@ func newFlat(d *registry.Data, set flatSettings) (*Flat, error) {
 	none, isList := set.Structures.([]any)
 	f.structures = !isList || len(none) > 0
 	return f, nil
-}
-
-func fullKey(name string) key.Key {
-	if strings.Contains(name, ":") {
-		return key.Key(name)
-	}
-	return key.MC(name)
 }
 
 // Structures reports whether Minecraft would also place structures such as villages in this world. Flat never does.

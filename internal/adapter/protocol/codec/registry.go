@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
@@ -63,21 +64,21 @@ func Set(reg key.Key) Shape {
 			if name, ok := v.(string); ok {
 				if tag, ok := strings.CutPrefix(name, "#"); ok {
 					e.VarInt(0)
-					e.Tag(reg, key.Key(canonical(tag)))
+					e.Tag(reg, key.Named(tag))
 					return
 				}
 				e.VarInt(2)
 				e.Named(reg, name)
 				return
 			}
-			at, n := elements(v)
+			n := item.Length(v)
 			if n < 0 {
 				e.want("a tag or names from "+string(reg), v)
 				return
 			}
 			e.VarInt(int32(n) + 1)
 			for i := 0; i < n && e.err == nil; i++ {
-				name, _ := at(i).(string)
+				name, _ := item.Element(v, i).(string)
 				e.Named(reg, name)
 			}
 		},
@@ -105,7 +106,7 @@ func Set(reg key.Key) Shape {
 			if len(names) == 1 {
 				return names[0]
 			}
-			return pack(names)
+			return item.Pack(names)
 		},
 	}
 }
@@ -140,7 +141,7 @@ var TagName = Shape{
 			e.want("a tag", v)
 			return
 		}
-		e.Key(key.Key(canonical(tag)))
+		e.Key(key.Named(tag))
 	},
 	func(d *Decoder) any { return "#" + d.Identifier() },
 }
@@ -155,7 +156,7 @@ func Tagged(reg key.Key, layouts map[string]Shape) Shape {
 				return
 			}
 			name, _ := c.String("type")
-			s, ok := layouts[canonical(name)]
+			s, ok := layouts[string(key.Named(name))]
 			if !ok {
 				e.want("a type from "+string(reg), name)
 				return

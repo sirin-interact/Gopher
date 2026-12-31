@@ -19,6 +19,11 @@ public final class Places {
         return new Location(Live.worlds().byId(place.w()), place.x(), place.y(), place.z(), place.yaw(), place.pitch());
     }
 
+    /** The same place in a world. */
+    static Location in(HostWorld world, Location at) {
+        return new Location(world, at.getX(), at.getY(), at.getZ());
+    }
+
     /** Fills the given location instead of a new one. */
     public static Location into(Location target, Loc place) {
         HostWorld world = Live.worlds().byId(place.w());

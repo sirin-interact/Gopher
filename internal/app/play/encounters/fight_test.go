@@ -512,7 +512,7 @@ func TestFightLeavesThePodiumAlone(t *testing.T) {
 		// Servers of 1.21.11 forget that a dragon was on its way, and only its crystals tell why the way home is shut.
 		b.s.raisePodium(b.land, false)
 		for side := geom.North; side <= geom.East; side++ {
-			b.summon("end_crystal", podiumFoot(block.Far(block.Next(at, geom.Up), side, 3)), "")
+			b.summon("end_crystal", block.Far(block.Next(at, geom.Up), side, 3).Foot(), "")
 		}
 		b.land.fight.fresh = 0
 		b.restart()

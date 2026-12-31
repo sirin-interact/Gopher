@@ -64,8 +64,8 @@ public abstract class ValueServer extends HostServer {
             throw new IllegalArgumentException("a profile needs an id or a name");
         }
         Player player = id != null ? Bukkit.getPlayer(id) : Bukkit.getPlayerExact(name);
-        return player instanceof OfflinePlayer known && known.getPlayerProfile() != null
-                ? known.getPlayerProfile() : createProfileExact(id, name);
+        PlayerProfile profile = player instanceof OfflinePlayer known ? known.getPlayerProfile() : null;
+        return profile != null ? profile : createProfileExact(id, name);
     }
 
     @Override

@@ -131,7 +131,7 @@ var wholeStories = map[string]*wholeStory{
 			}
 			b.holding(p, "end_crystal", 1)
 			on := block.Far(*f.portal, respawnSides[tick%4], 3)
-			b.carry(p, b.land, podiumFoot(block.Far(block.Next(on, geom.Up), respawnSides[tick%4], 2)))
+			b.carry(p, b.land, block.Far(block.Next(on, geom.Up), respawnSides[tick%4], 2).Foot())
 			b.use(p, on, geom.Up)
 			b.carry(p, b.land, at(20.5, 64, 0.5))
 		},
@@ -379,8 +379,8 @@ func TestArrowsAroundADragon(t *testing.T) {
 		r := rand.New(rand.NewPCG(1, 2))
 		for range 300 {
 			for range 4 {
-				from := plus(e.Body.Pos, geom.Vec3{X: r.Float64()*30 - 15, Y: r.Float64()*8 - 2, Z: r.Float64()*30 - 15})
-				b.shoot(nil, from, minus(e.Body.Pos, from), 1)
+				from := e.Body.Pos.Plus(geom.Vec3{X: r.Float64()*30 - 15, Y: r.Float64()*8 - 2, Z: r.Float64()*30 - 15})
+				b.shoot(nil, from, e.Body.Pos.Minus(from), 1)
 			}
 			b.pass(1)
 		}

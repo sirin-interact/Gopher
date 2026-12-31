@@ -1,7 +1,6 @@
 package blocks
 
 import (
-	"encoding/binary"
 	"math"
 	"slices"
 
@@ -95,11 +94,7 @@ func (b *Blocks) readBody(e *entity.Entity, saved *nbt.Compound) {
 		}
 		p.Fire, _ = saved.Bool("incendiary")
 		owner, _ := saved.Get("owner")
-		if ints, ok := owner.([]int32); ok && len(ints) == 4 {
-			for i, v := range ints {
-				binary.BigEndian.PutUint32(p.By[4*i:], uint32(v))
-			}
-		}
+		p.By, _ = entity.ReadUUID(owner)
 		e.Logic = p
 		b.showFuse(e, p)
 		return
@@ -126,7 +121,7 @@ func (b *Blocks) stateOr(saved *nbt.Compound, name string, usual key.Key) state 
 
 // Save writes the logic of a falling block into the saved form of its entity.
 func (f *Falling) Save(into *nbt.Compound) {
-	into.Put("BlockState", stateName(f.table, f.State)).Put("Time", f.Ticks).PutBool("DropItem", !f.NoItem).PutBool("HurtEntities", f.Hurts > 0).
+	into.Put("BlockState", f.table.Data.SaveState(f.State)).Put("Time", f.Ticks).PutBool("DropItem", !f.NoItem).PutBool("HurtEntities", f.Hurts > 0).
 		PutBool("CancelDrop", f.Never).Put("FallHurtAmount", f.Hurts).Put("FallHurtMax", f.Most).Put("fall_distance", f.fallen)
 	if f.Data != nil {
 		into.Put("TileEntityData", f.Data)
@@ -134,14 +129,10 @@ func (f *Falling) Save(into *nbt.Compound) {
 }
 
 func (p *Primed) Save(into *nbt.Compound) {
-	into.Put("fuse", int16(min(max(p.Fuse, 0), math.MaxInt16))).Put("explosion_power", p.Power).Put("block_state", stateName(p.table, p.State))
+	into.Put("fuse", int16(min(max(p.Fuse, 0), math.MaxInt16))).Put("explosion_power", p.Power).Put("block_state", p.table.Data.SaveState(p.State))
 	into.Delete("yield") // of a plugin, it would win over a power that is written later
 	if p.By != (entity.UUID{}) {
-		owner := make([]int32, 4)
-		for i := range owner {
-			owner[i] = int32(binary.BigEndian.Uint32(p.By[4*i:]))
-		}
-		into.Put("owner", owner)
+		into.Put("owner", p.By.Ints())
 	}
 }
 
@@ -213,7 +204,7 @@ func (l *level) fallsThrough(s state) bool {
 // fall turns the block at p into one that falls.
 func (l *level) fall(p pos, s state) *Falling {
 	b, t := l.b, l.b.table
-	at := geom.Vec3{X: float64(p.X) + 0.5, Y: float64(p.Y), Z: float64(p.Z) + 0.5}
+	at := p.Foot()
 	f := &Falling{State: t.Put(s, block.Waterlogged, false), Most: 40, table: t}
 	was := l.get(p)
 	if !b.env.Listener.Touching(nil, l.place(p, was), l.remains(was)) || l.get(p) != was {
@@ -321,7 +312,7 @@ func (l *level) runFalling(e being, f *Falling) {
 			l.loseBody(e, f)
 			return
 		}
-		e.Body.Vel = scale(e.Body.Vel, airDrag)
+		e.Body.Vel = e.Body.Vel.Times(airDrag)
 		return
 	}
 	if f.Hurts > 0 {
@@ -461,7 +452,7 @@ func (l *level) prime(p pos, by being, fuse int32) being {
 	if !l.flag("minecraft:tnt_explodes") {
 		return nil
 	}
-	at := geom.Vec3{X: float64(p.X) + 0.5, Y: float64(p.Y), Z: float64(p.Z) + 0.5}
+	at := p.Foot()
 	turn := b.rand.Float64() * 2 * halfTurn
 	logic := &Primed{Fuse: fuse, Power: blastPower, State: b.known.tnt, table: b.table}
 	if by != nil {
@@ -501,7 +492,7 @@ func (l *level) runPrimed(e being, p *Primed) {
 		l.b.env.Beings.Erase(e, "OUT_OF_WORLD")
 		return
 	}
-	e.Body.Vel = scale(e.Body.Vel, airDrag)
+	e.Body.Vel = e.Body.Vel.Times(airDrag)
 	if grounded {
 		e.Body.Vel = geom.Vec3{X: e.Body.Vel.X * slowdown, Y: e.Body.Vel.Y * bounce, Z: e.Body.Vel.Z * slowdown}
 	}
@@ -574,8 +565,4 @@ func dugTnt(l *level, p pos, s state, _ *Broken, by Player) {
 // blownTnt shortens the fuse of TNT that another explosion lit.
 func blownTnt(l *level, p pos, _ state, _ *Broken) {
 	l.prime(p, nil, l.b.rand.Int32N(primeFuse/4)+primeFuse/8)
-}
-
-func scale(v geom.Vec3, by float64) geom.Vec3 {
-	return geom.Vec3{X: v.X * by, Y: v.Y * by, Z: v.Z * by}
 }

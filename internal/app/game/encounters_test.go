@@ -407,7 +407,7 @@ func TestDragonOfEveryVersion(t *testing.T) {
 		// A crystal on the podium belongs to the next dragon.
 		side := block.Add(found["minecraft:dragon_egg"][0], 3, -4, 0)
 		r.must("kill @e[type=!minecraft:player]") // nothing can be put on top of what lies there
-		put(plusX(middleOf(side), 2))
+		put(plusX(side.Foot(), 2))
 		r.hold(who, who.body.Held, "minecraft:end_crystal", 1)
 		a.clicks(side)
 		if n := len(r.those(theEnd, "minecraft:end_crystal")); n != 1 {
@@ -415,7 +415,7 @@ func TestDragonOfEveryVersion(t *testing.T) {
 		}
 
 		// The gateway leads far out, and back.
-		put(middleOf(gates[0]))
+		put(gates[0].Foot())
 		r.until("the outer islands", func() bool { at := a.at(); return at.X*at.X+at.Z*at.Z > 700*700 })
 		a.confirm()
 		far := block.At(a.at())
@@ -425,7 +425,7 @@ func TestDragonOfEveryVersion(t *testing.T) {
 			t.Fatalf("Alice comes to %v, the gateways there are at %v", far, back)
 		}
 		a.wait(15) // until it takes somebody again
-		put(middleOf(back[0]))
+		put(back[0].Foot())
 		r.until("the way back", func() bool { at := a.at(); return at.X*at.X+at.Z*at.Z < 110*110 })
 		if at := a.at(); at.Y != 4 {
 			t.Errorf("Alice comes back to %v", at)

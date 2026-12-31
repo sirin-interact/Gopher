@@ -100,7 +100,7 @@ func (s *Entities) putCrystal(p *Player, slot int, off bool, kind registry.ID, s
 	may := func() bool {
 		above, ok := r.Blocks.Get(at)
 		free := ok && s.data.States[above].Flags&registry.Air != 0
-		low := geom.Vec3{X: float64(at.X), Y: float64(at.Y), Z: float64(at.Z)}
+		low := at.Corner()
 		r.ents.InBox(geom.AABB{Min: low, Max: plus(low, geom.Vec3{X: 1, Y: crystalRoom, Z: 1})}, func(o *entity.Entity) bool {
 			p, isPlayer := o.Logic.(*Player)
 			free = free && isPlayer && p.Mode == Spectator

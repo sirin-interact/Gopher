@@ -198,26 +198,6 @@ func readState(d *registry.Data, v any) (s registry.State, known, old bool) {
 	return s, true, old
 }
 
-func writeState(d *registry.Data, s registry.State) any {
-	b := d.BlockOf(s)
-	id, properties := "Name", "Properties"
-	if d.Version.Data >= shortStates {
-		if s == b.Default {
-			return string(b.Key)
-		}
-		id, properties = "id", "properties"
-	}
-	c := nbt.NewCompound().Put(id, string(b.Key))
-	if len(b.Props) > 0 {
-		props := nbt.NewCompound()
-		for i := range b.Props {
-			props.Put(b.Props[i].Name, b.Props[i].Values[b.Index(s, i)])
-		}
-		c.Put(properties, props)
-	}
-	return c
-}
-
 // listOf makes a list of names and compounds, in which names have to be compounds as well when there are both.
 func listOf(states []any) *nbt.List {
 	mixed := slices.ContainsFunc(states, func(v any) bool { _, ok := v.(*nbt.Compound); return ok })
@@ -245,7 +225,7 @@ func Write(d *registry.Data, s *Structure, author string) *nbt.Compound {
 	for i, p := range s.Palettes {
 		states := make([]any, len(p))
 		for i, state := range p {
-			states[i] = writeState(d, state)
+			states[i] = d.SaveState(state)
 		}
 		palettes[i] = listOf(states)
 	}
@@ -267,7 +247,7 @@ func Write(d *registry.Data, s *Structure, author string) *nbt.Compound {
 	}
 	bodies := make([]any, len(s.Bodies))
 	for i, x := range s.Bodies {
-		in := geom.BlockPos{X: int32(math.Floor(x.At.X)), Y: int32(math.Floor(x.At.Y)), Z: int32(math.Floor(x.At.Z))}
+		in := x.At.Block()
 		bodies[i] = nbt.NewCompound().Put("pos", nbt.NewList(nbt.Double, x.At.X, x.At.Y, x.At.Z)).Put("blockPos", whole(in)).Put("nbt", x.Data)
 	}
 	return c.Put("blocks", nbt.NewList(nbt.CompoundKind, cells...)).Put("entities", nbt.NewList(nbt.CompoundKind, bodies...))

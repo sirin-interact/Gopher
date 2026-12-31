@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
@@ -106,7 +107,7 @@ func (s *static) readBlocks() {
 		b := &s.data.Blocks[i]
 		*b = registry.Block{
 			Key: keys[i], Extra: parsed[extra[i]], First: first[i], Default: defaults[i], Props: strides(properties, props.at(i)),
-			Item: items[i], Entity: entities[i], Loot: toKey(loot[i]),
+			Item: items[i], Entity: entities[i], Loot: key.Full(loot[i]),
 			Resistance: resistance[i], Friction: friction[i], Speed: speed[i], Jump: jump[i], Bounce: bounce[i], FallReduction: fall[i], FallDamage: fallDamage[i],
 			XPMin: xpMin[i], XPMax: xpMax[i], Offset: offset[i], MaxOffsetXZ: offsetXZ[i], MaxOffsetY: offsetY[i],
 			IgniteOdds: ignite[i], BurnOdds: burn[i], DynamicShape: dynamic[i],

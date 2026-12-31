@@ -3,7 +3,6 @@ package publish
 import (
 	"crypto/rand"
 	"slices"
-	"strings"
 
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -118,11 +117,7 @@ func (v *veil) mark(b *registry.Block, kind uint8) {
 // named finds the blocks of a list from the configuration.
 func (p *Publisher) named(l *tick.Level, names []string) (list []*registry.Block) {
 	for _, name := range names {
-		k := key.Key(name)
-		if !strings.Contains(name, ":") {
-			k = key.MC(name)
-		}
-		if id := p.data.ID("minecraft:block", k); id != registry.None {
+		if id := p.data.ID("minecraft:block", key.Named(name)); id != registry.None {
 			list = append(list, &p.data.Blocks[id])
 		} else {
 			p.log.Warnf("Anti-xray of %s names the unknown block %s", l.Dim.Key, name)

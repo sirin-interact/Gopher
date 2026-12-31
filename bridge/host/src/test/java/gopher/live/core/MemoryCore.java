@@ -64,8 +64,11 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Consumer;
+import java.util.function.LongPredicate;
+import java.util.function.Predicate;
 import java.util.logging.Logger;
 import java.util.stream.IntStream;
+import java.util.stream.LongStream;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Material;
 import org.bukkit.block.TileState;
@@ -93,6 +96,7 @@ public final class MemoryCore implements Link {
     private static final int CRAFT = 784;
     private static final int RULE_DEFAULT = 901;
     private static final int WORDS = 910;
+    private static final String FORCED = "forced:";
     private static final int SERVER_LINKS = 813;
 
     /** What came back from the handlers of an event. */
@@ -151,6 +155,11 @@ public final class MemoryCore implements Link {
                 "simulationDistance", 10, "motd", "A Minecraft Server", "ip", "", "level", "world", "gameMode", 0,
                 "tickTimes", new long[] {5_000_000, 7_000_000}));
         settings.put("spawnProtection", 16);
+        settings.putAll(Map.of("idleTimeout", 0, "pauseWhenEmpty", 0));
+        for (String off : List.of("paused", "proxyOnlineMode", "velocity", "bungee", "hardcore", "whitelist", "enforceWhitelist",
+                "allowFlight", "allowNether", "allowEnd", "secureChat")) {
+            settings.put(off, (byte) 0);
+        }
     }
 
     public void attach(LiveObjects live) {
@@ -373,6 +382,11 @@ public final class MemoryCore implements Link {
     public void wasHere(UUID id, String name) {
         names.put(id, name);
         offline.put(id, Compound.of("Health", 20F));
+    }
+
+    /** What is saved of somebody who is away. */
+    public void file(UUID id, Compound saved) {
+        offline.put(id, saved);
     }
 
     /** The files of those who are away. */
@@ -739,7 +753,7 @@ public final class MemoryCore implements Link {
         return NONE;
     }
 
-    private int[] players() {
+    int[] players() {
         return entities.values().stream().filter(entity -> entity.login != null).mapToInt(entity -> entity.id).toArray();
     }
 
@@ -821,6 +835,15 @@ public final class MemoryCore implements Link {
         out.vec(info.vel());
         out.i32(info.flags());
         out.opt(info.name(), Out::bytes);
+    }
+
+    private static void writeListed(Out out, ListEntry entry) {
+        out.uuid(entry.id());
+        out.str(entry.target());
+        out.str(entry.why());
+        out.i64(entry.since());
+        out.i64(entry.until());
+        out.str(entry.source());
     }
 
     private static void writeProfile(Out out, Profile profile) {
@@ -1072,7 +1095,13 @@ public final class MemoryCore implements Link {
                 out.bool(true);
             }
             case 104 -> out.list(worlds.values().stream().map(world -> world.info).toList(), MemoryCore::writeWorld);
-            case 105 -> out.bytes(nbt(Compound.owning(new LinkedHashMap<>(settings))));
+            case 105 -> {
+                String field = in.str();
+                if (!settings.containsKey(field)) {
+                    throw error(Err.UNSUPPORTED, "the server has no field " + field);
+                }
+                out.bytes(nbt(settings.get(field)));
+            }
             case 106 -> out.list(List.of(new CoreCommand(
                     "gamemode", "Changes the mode of a player", "minecraft.command.gamemode")), (o, command) -> {
                         o.str(command.name());
@@ -1222,6 +1251,7 @@ public final class MemoryCore implements Link {
                 CoreWorld world = world(in.i32());
                 Pos at = in.pos();
                 in.item();
+                in.bool();
                 boolean solid = world.get(at.x(), at.y(), at.z()) != world.air();
                 set(world, at.x(), at.y(), at.z(), world.air());
                 out.bool(solid);
@@ -1259,11 +1289,13 @@ public final class MemoryCore implements Link {
             case 214 -> {
                 int world = in.i32();
                 Box box = in.opt(i -> new Box(i.vec(), i.vec()));
-                List<CoreEntity> found = entities.values().stream().filter(entity -> entity.added && entity.at.w() == world)
-                        .filter(entity -> box == null || inside(box, entity.at)).toList();
-                out.ints(found.stream().mapToInt(entity -> entity.id).toArray());
-                out.list(found.stream().filter(entity -> !entity.seen).map(CoreEntity::info).toList(), MemoryCore::writeEntity);
-                found.forEach(entity -> entity.seen = true);
+                crowd(out, world, entity -> box == null || inside(box, entity.at));
+            }
+            case 228 -> {
+                int world = in.i32();
+                int x = in.i32();
+                int z = in.i32();
+                crowd(out, world, entity -> (int) Math.floor(entity.at.x()) >> 4 == x && (int) Math.floor(entity.at.z()) >> 4 == z);
             }
             case 215 -> {
                 CoreEntity entity = make(in);
@@ -1320,13 +1352,22 @@ public final class MemoryCore implements Link {
             case 223 -> {
                 CoreWorld world = world(in.i32());
                 String field = in.str();
-                out.bytes(nbt(field.equals("loadedChunks")
-                        ? world.loaded.stream().mapToLong(chunk -> chunk).toArray() : world.fields.get(field)));
+                long[] forced = world.fields.get("forcedChunks") instanceof long[] list ? list : new long[0];
+                out.bytes(nbt(field.equals("loadedChunks") ? world.loaded.stream().mapToLong(chunk -> chunk).toArray()
+                        : field.startsWith(FORCED) ? (byte) (Arrays.stream(forced).anyMatch(is(field)) ? 1 : 0)
+                        : world.fields.get(field)));
             }
             case 224 -> {
                 CoreWorld world = world(in.i32());
                 String field = in.str();
                 Object value = nbt(in.bytes());
+                if (field.startsWith(FORCED)) {
+                    long[] before = world.fields.get("forcedChunks") instanceof long[] list ? list : new long[0];
+                    LongStream others = Arrays.stream(before).filter(is(field).negate());
+                    world.fields.put("forcedChunks",
+                            ((Number) value).intValue() == 0 ? others.toArray() : LongStream.concat(others, LongStream.of(chunk(field))).toArray());
+                    return;
+                }
                 world.fields.put(field, value);
                 if (field.equals("spawn")) {
                     List<Object> at = ((Compound) value).list("pos");
@@ -1356,6 +1397,25 @@ public final class MemoryCore implements Link {
             }
             default -> throw error(Err.UNSUPPORTED, "op " + op);
         }
+    }
+
+    private void crowd(Out out, int world, Predicate<CoreEntity> wanted) {
+        List<CoreEntity> found = entities.values().stream().filter(entity -> entity.added && entity.at.w() == world)
+                .filter(wanted).toList();
+        out.ints(found.stream().mapToInt(entity -> entity.id).toArray());
+        out.list(found.stream().filter(entity -> !entity.seen).map(CoreEntity::info).toList(), MemoryCore::writeEntity);
+        found.forEach(entity -> entity.seen = true);
+    }
+
+    /** The chunk of a field such as forced:3,-4. */
+    private static long chunk(String field) {
+        String[] parts = field.substring(FORCED.length()).split(",");
+        return CoreWorld.pack(Integer.parseInt(parts[0]), Integer.parseInt(parts[1]));
+    }
+
+    private static LongPredicate is(String field) {
+        long wanted = chunk(field);
+        return chunk -> chunk == wanted;
     }
 
     private int containerFor(String block, boolean isDouble, int world, Pos at) {
@@ -1746,6 +1806,7 @@ public final class MemoryCore implements Link {
                 CoreWorld world = world(in.i32());
                 Pos at = in.pos();
                 in.item();
+                in.bool();
                 in.i32();
                 Material block = Values.current().blocks().ofState(world.get(at.x(), at.y(), at.z())).material();
                 out.list(block.isAir() || !block.isItem() ? List.of() : List.of(new Item(item(block), 1, new byte[0])),
@@ -1881,14 +1942,13 @@ public final class MemoryCore implements Link {
                 }
             }
             case 342 -> tell("stop");
-            case 343 -> out.list(lists.getOrDefault(in.str(), List.of()), (o, entry) -> {
-                o.uuid(entry.id());
-                o.str(entry.target());
-                o.str(entry.why());
-                o.i64(entry.since());
-                o.i64(entry.until());
-                o.str(entry.source());
-            });
+            case 343 -> out.list(lists.getOrDefault(in.str(), List.of()), MemoryCore::writeListed);
+            case 350 -> {
+                List<ListEntry> list = lists.getOrDefault(in.str(), List.of());
+                String target = in.str();
+                out.opt(list.stream().filter(entry -> entry.target().equalsIgnoreCase(target) || entry.id().toString().equals(target))
+                        .findFirst().orElse(null), MemoryCore::writeListed);
+            }
             case 349 -> {
                 CoreEntity player = entity(in.i32());
                 long since = in.i64();

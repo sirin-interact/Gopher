@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/sirin-interact/gopher/internal/app/port"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
@@ -44,14 +45,16 @@ func banned(ban port.Access, key string) text.Text {
 func (p *Player) refresh() {
 	p.op = 0
 	if ops := p.s.opt.Access.Ops; ops != nil {
-		if a, ok := ops.Get(dashed(p.profile.ID)); ok {
+		if a, ok := ops.Get(entity.UUID(p.profile.ID).String()); ok {
 			p.op = a.Level
 		}
 	}
 }
 
 // Operator reports whether the player is on the list of operators, at whatever level.
-func (p *Player) Operator() bool { return listed(p.s.opt.Access.Ops, dashed(p.profile.ID)) }
+func (p *Player) Operator() bool {
+	return listed(p.s.opt.Access.Ops, entity.UUID(p.profile.ID).String())
+}
 
 // Promoted tells the client that its operator level, and with it the commands it may use, have changed.
 func (p *Player) Promoted() {

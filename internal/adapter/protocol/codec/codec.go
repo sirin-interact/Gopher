@@ -21,9 +21,9 @@ type Config struct {
 	Table   *Table
 	Data    *registry.Data
 	Packets map[string][]string // names by id for "play.serverbound" and "play.clientbound"
-	Views   Views
-	Whole   []string    // components with other items that everybody gets in full, however large they are
-	Warn    func(error) // receives item components that had to be left out, on any goroutine; may be nil
+	Views   Views               // nothing for the memory of package world
+	Whole   []string            // components with other items that everybody gets in full, however large they are
+	Warn    func(error)         // receives item components that had to be left out, on any goroutine; may be nil
 }
 
 // Codec writes and reads the packets of one version. It is safe for concurrent use.
@@ -31,6 +31,8 @@ type Codec struct {
 	data  *registry.Data
 	views Views
 	warn  func(error)
+
+	items, types *registry.Registry // those of items and their components, which every slot needs
 
 	out        map[reflect.Type]boundOut
 	in         []boundIn
@@ -64,11 +66,19 @@ const chunkPacket = "level_chunk_with_light"
 // New fails when the table lacks a layout of the version, or the pack a name that the table needs. The error lists all of them.
 func New(c Config) (*Codec, error) {
 	d, t := c.Data, c.Table
-	x := &Codec{data: d, views: c.Views, warn: c.Warn, chunk: chunkLayoutOf(d), out: map[reflect.Type]boundOut{}}
+	x := &Codec{data: d, views: c.Views, warn: c.Warn, items: d.Reg[items], types: d.Reg[componentTypes], chunk: chunkLayoutOf(d), out: map[reflect.Type]boundOut{}}
 	x.encoders.New = func() any { return &Encoder{codec: x} }
 	x.decoders.New = func() any { return &Decoder{codec: x} }
 	if x.warn == nil {
 		x.warn = func(error) {}
+	}
+	if x.views.Blocks == nil {
+		x.views = Views{
+			Blocks: func(c *world.Column, i int) Cells { return Cells(c.Blocks(i)) },
+			Biomes: func(c *world.Column, i int) Cells { return Cells(c.Biomes(i)) },
+			Sky:    func(c *world.Column, i int) *[lightSize]byte { return (*[lightSize]byte)(c.Levels(world.Sky, i)) },
+			Glow:   func(c *world.Column, i int) *[lightSize]byte { return (*[lightSize]byte)(c.Levels(world.Glow, i)) },
+		}
 	}
 	problems := slices.Concat(x.bindOut(t, c.Packets["play.clientbound"]), x.bindIn(t, c.Packets["play.serverbound"]), x.bindEnums(), x.bindMetadata(t))
 	x.components = bindShapes(d, componentTypes, t.components, &problems)
@@ -149,7 +159,7 @@ func (c *Codec) lookup(reg key.Key, name string) (registry.ID, bool) {
 	if r == nil {
 		return registry.None, false
 	}
-	id, ok := r.ByKey[key.Key(canonical(name))]
+	id, ok := r.ByKey[key.Named(name)]
 	return id, ok
 }
 

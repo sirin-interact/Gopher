@@ -137,7 +137,7 @@ public final class LootTraits {
         }
 
         public static long getSeed(Fields self) {
-            return self.field(name(self, SEED)) instanceof Number seed ? seed.longValue() : 0;
+            return self.longInteger(name(self, SEED), 0);
         }
 
         public static void setSeed(Fields self, long seed) {

@@ -31,13 +31,26 @@ func packed(p geom.ChunkPos) int64 { return int64(p.Z)<<32 | int64(uint32(p.X)) 
 func unpacked(v int64) geom.ChunkPos { return geom.ChunkPos{X: int32(v), Z: int32(v >> 32)} }
 
 // generatedAt reads the field that asks whether a chunk exists, on the disk or in the world.
-func generatedAt(field string) (p geom.ChunkPos, ok bool) {
-	at, ok := strings.CutPrefix(field, "generated:")
+func generatedAt(field string) (geom.ChunkPos, bool) { return chunkIn(field, "generated:") }
+
+// chunkIn reads a field that is about one chunk, such as generated:3,-4.
+func chunkIn(field, what string) (p geom.ChunkPos, ok bool) {
+	at, ok := strings.CutPrefix(field, what)
 	if !ok {
 		return p, false
 	}
 	n, _ := fmt.Sscanf(at, "%d,%d", &p.X, &p.Z)
 	return p, n == 2
+}
+
+// forcedField is about whether one chunk is kept loaded.
+func forcedField(at geom.ChunkPos) worldField {
+	return flagField(func(a *API, l *tick.Level) bool { return a.game.Chunks.IsForced(l, at) },
+		func(a *API, l *tick.Level, on bool) {
+			if checkChunk(at) == nil {
+				a.game.Chunks.Force(l, at, on)
+			}
+		})
 }
 
 type worldField struct {
@@ -179,6 +192,9 @@ func quota(name string) *worldField {
 }
 
 func (a *API) worldField(name string) worldField {
+	if at, ok := chunkIn(name, "forced:"); ok {
+		return forcedField(at)
+	}
 	if f := quota(name); f != nil {
 		return *f
 	}
@@ -464,93 +480,108 @@ func (a *API) forceChunks(l *tick.Level, v any) bool {
 	return true
 }
 
-// ServerState names its fields like the comment in the schema.
-func (o ops) ServerState() (any, error) {
-	a, g := o.api, &o.api.game
-	set, own := g.Sessions.Settings(), g.Properties()
-	info := a.levelInfo()
-	times := a.opt.Loop.TickTimes()
-	c := nbt.NewCompound().
-		Put("maxPlayers", int32(set.Max)).Put("viewDistance", set.View).Put("simulationDistance", set.Simulation).
-		Put("port", own.Port).Put("spawnProtection", own.SpawnProtection).Put("gameMode", int32(own.Mode)).
-		Put("idleTimeout", int32(set.IdleTimeout.Minutes())).Put("pauseWhenEmpty", own.PauseAfter).Put("tickTimes", times).
-		Put("ip", own.IP).Put("motd", own.MOTD).Put("level", info.Name)
-	if a.motd != nil {
-		c.Put("motd", *a.motd)
-	}
-	for name, on := range map[string]bool{
-		"paused": own.Paused, "onlineMode": set.Online, "proxyOnlineMode": own.ProxyOnline, "velocity": own.Velocity, "bungee": own.Bungee, "hardcore": info.Hardcore, "whitelist": set.Whitelist,
-		"enforceWhitelist": own.EnforceWhitelist, "allowFlight": set.AllowFlight, "allowNether": own.AllowNether, "allowEnd": own.AllowEnd,
-		"secureChat": g.Sessions.Enforced(),
-	} {
-		c.PutBool(name, on)
-	}
-	return c, nil
-}
-
 const mostIdle = math.MaxInt32 / 60 // minutes
 
-// serverFields are the values of server.set.
-var serverFields = map[string]func(a *API, v any) bool{
-	"bossBar":   setBar,
-	"whitelist": switchOf(func(s *session.Settings) *bool { return &s.Whitelist }),
-	"enforceWhitelist": func(a *API, v any) bool {
+type serverField struct {
+	get func(a *API) any         // nil for what only can be set
+	set func(a *API, v any) bool // nil for what cannot be set, false for a value that does not fit
+}
+
+// serverFields are the values of server.get and server.set.
+var serverFields = map[string]serverField{
+	"bossBar": {set: setBar},
+	"whitelist": {settingFlag(func(s *session.Settings) bool { return s.Whitelist }),
+		switchOf(func(s *session.Settings) *bool { return &s.Whitelist })},
+	"enforceWhitelist": {ownSetting(func(p Properties) any { return truth(p.EnforceWhitelist) }), func(a *API, v any) bool {
 		n, ok := nbt.AsInt64(v)
 		if ok {
 			a.game.Enforce(n != 0)
 		}
 		return ok
-	},
-	"gameMode": func(a *API, v any) bool {
+	}},
+	"gameMode": {ownSetting(func(p Properties) any { return int32(p.Mode) }), func(a *API, v any) bool {
 		n, ok := nbt.AsInt64(v)
 		if ok = ok && n >= 0 && n <= int64(entities.Spectator); ok {
 			a.game.WelcomeAs(entities.Mode(n))
 		}
 		return ok
-	},
-	"pauseWhenEmpty": func(a *API, v any) bool {
+	}},
+	"pauseWhenEmpty": {ownSetting(func(p Properties) any { return p.PauseAfter }), func(a *API, v any) bool {
 		n, ok := nbt.AsInt64(v)
 		if ok = ok && n >= math.MinInt32 && n <= math.MaxInt32/60; ok {
 			a.game.PauseAfter(int(n))
 		}
 		return ok
-	},
-	"awake": func(a *API, v any) bool {
+	}},
+	"awake": {set: func(a *API, v any) bool {
 		n, ok := nbt.AsInt64(v)
 		if ok {
 			a.game.Awake(n != 0)
 		}
 		return ok
-	},
-	"spawnProtection": func(a *API, v any) bool {
+	}},
+	"spawnProtection": {ownSetting(func(p Properties) any { return p.SpawnProtection }), func(a *API, v any) bool {
 		n, ok := nbt.AsInt64(v)
 		if ok = ok && n >= 0 && n <= math.MaxInt32; ok {
 			a.game.Protect(int(n))
 		}
 		return ok
-	},
-	"maxPlayers": func(a *API, v any) bool {
+	}},
+	"maxPlayers": {setting(func(s *session.Settings) any { return int32(s.Max) }), func(a *API, v any) bool {
 		n, ok := nbt.AsInt64(v)
 		if ok = ok && n >= 0 && n <= math.MaxInt32; ok {
 			a.game.Sessions.Change(func(s *session.Settings) { s.Max = int(n) })
 		}
 		return ok
-	},
-	"idleTimeout": func(a *API, v any) bool {
+	}},
+	"idleTimeout": {setting(func(s *session.Settings) any { return int32(s.IdleTimeout.Minutes()) }), func(a *API, v any) bool {
 		n, ok := nbt.AsInt64(v)
 		if ok = ok && n >= 0 && n <= mostIdle; ok {
 			a.game.Sessions.Change(func(s *session.Settings) { s.IdleTimeout = time.Duration(n) * time.Minute })
 		}
 		return ok
-	},
-	"motd": func(a *API, v any) bool {
+	}},
+	"motd": {func(a *API) any {
+		if a.motd != nil {
+			return *a.motd
+		}
+		return a.game.Properties().MOTD
+	}, func(a *API, v any) bool {
 		line, ok := v.(string)
 		if ok {
 			a.motd = &line
 			a.game.Sessions.Change(func(s *session.Settings) { s.MOTD = text.Plain(line) })
 		}
 		return ok
-	},
+	}},
+	"viewDistance":       {get: setting(func(s *session.Settings) any { return s.View })},
+	"simulationDistance": {get: setting(func(s *session.Settings) any { return s.Simulation })},
+	"onlineMode":         {get: settingFlag(func(s *session.Settings) bool { return s.Online })},
+	"allowFlight":        {get: settingFlag(func(s *session.Settings) bool { return s.AllowFlight })},
+	"secureChat":         {get: func(a *API) any { return truth(a.game.Sessions.Enforced()) }},
+	"tickTimes":          {get: func(a *API) any { return a.opt.Loop.TickTimes() }},
+	"level":              {get: func(a *API) any { return a.levelInfo().Name }},
+	"hardcore":           {get: func(a *API) any { return truth(a.levelInfo().Hardcore) }},
+	"port":               {get: ownSetting(func(p Properties) any { return p.Port })},
+	"ip":                 {get: ownSetting(func(p Properties) any { return p.IP })},
+	"paused":             {get: ownSetting(func(p Properties) any { return truth(p.Paused) })},
+	"proxyOnlineMode":    {get: ownSetting(func(p Properties) any { return truth(p.ProxyOnline) })},
+	"velocity":           {get: ownSetting(func(p Properties) any { return truth(p.Velocity) })},
+	"bungee":             {get: ownSetting(func(p Properties) any { return truth(p.Bungee) })},
+	"allowNether":        {get: ownSetting(func(p Properties) any { return truth(p.AllowNether) })},
+	"allowEnd":           {get: ownSetting(func(p Properties) any { return truth(p.AllowEnd) })},
+}
+
+func setting(of func(*session.Settings) any) func(*API) any {
+	return func(a *API) any { return of(a.game.Sessions.Settings()) }
+}
+
+func settingFlag(of func(*session.Settings) bool) func(*API) any {
+	return setting(func(s *session.Settings) any { return truth(of(s)) })
+}
+
+func ownSetting(of func(Properties) any) func(*API) any {
+	return func(a *API) any { return of(a.game.Properties()) }
 }
 
 func switchOf(part func(*session.Settings) *bool) func(*API, any) bool {
@@ -563,9 +594,17 @@ func switchOf(part func(*session.Settings) *bool) func(*API, any) bool {
 	}
 }
 
+func (o ops) ServerGet(field string) (any, error) {
+	get := serverFields[field].get
+	if get == nil {
+		return nil, fmt.Errorf("%w: the server has no field %q", ErrUnsupported, field)
+	}
+	return get(o.api), nil
+}
+
 // ServerSet changes a setting. The whitelist and the idle timeout outlast the server.
 func (o ops) ServerSet(field string, v any) error {
-	set := serverFields[field]
+	set := serverFields[field].set
 	if set == nil {
 		return fmt.Errorf("%w: the server has no field %q that can be set", ErrUnsupported, field)
 	}

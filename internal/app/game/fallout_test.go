@@ -25,7 +25,7 @@ func TestPluginsBreakForThemselves(t *testing.T) {
 		h.On(event.KindBlockPhysics, func(event.Event) {
 			if now, _ := l.Blocks.Get(at); now == 0 && !acted {
 				acted = true
-				if ok, err := h.core.BlockBreakNaturally(0, other, item.Stack{}); !ok || err != nil {
+				if ok, err := h.core.BlockBreakNaturally(0, other, item.Stack{}, true); !ok || err != nil {
 					t.Errorf("the other barrel stays: %v", err)
 				}
 			}

@@ -114,8 +114,5 @@ func (b *Book) Set(names ...key.Key) (k Kinds) {
 
 // within reports whether a section may have places.
 func (b *Book) within(p world.Packed) bool {
-	if p.Bits == 0 {
-		return b.Kind(registry.State(p.Single)) != registry.None
-	}
-	return p.Palette == nil || slices.ContainsFunc(p.Palette, func(s uint16) bool { return b.Kind(registry.State(s)) != registry.None })
+	return p.May(func(s uint16) bool { return b.Kind(registry.State(s)) != registry.None })
 }

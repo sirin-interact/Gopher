@@ -273,6 +273,22 @@ func TestColorsOfLambs(t *testing.T) {
 		got[names[child.Logic.(*Mob).Nature.(*Sheep).Color]] = true
 	}
 	equal(t, "colors that do not mix", [3]any{len(got), got["RED"], got["BLACK"]}, [3]any{2, true, true})
+	for x := range uint8(17) { // the last one is none
+		for y := range uint8(17) {
+			want, mixes := uint8(0), false
+			for _, m := range [][3]string{
+				{"RED", "YELLOW", "ORANGE"}, {"BLUE", "WHITE", "LIGHT_BLUE"}, {"BLUE", "GREEN", "CYAN"}, {"BLACK", "WHITE", "GRAY"}, {"GRAY", "WHITE", "LIGHT_GRAY"},
+				{"GREEN", "WHITE", "LIME"}, {"RED", "WHITE", "PINK"}, {"PURPLE", "PINK", "MAGENTA"}, {"RED", "BLUE", "PURPLE"},
+			} {
+				if max(x, y) < 16 && (m[0] == names[x] && m[1] == names[y] || m[0] == names[y] && m[1] == names[x]) {
+					want, mixes = color(m[2]), true
+				}
+			}
+			if got, ok := b.mixedDye(x, y); got != want || ok != mixes {
+				t.Errorf("colors %d and %d make %d, %v, want %d, %v", x, y, got, ok, want, mixes)
+			}
+		}
+	}
 }
 
 // testGround refuses to change the first blocks that mobs want to change.

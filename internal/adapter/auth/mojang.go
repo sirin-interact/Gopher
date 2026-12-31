@@ -13,6 +13,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/port"
+	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
@@ -56,16 +57,16 @@ func (m *Mojang) Verify(ctx context.Context, name, serverID string, addr netip.A
 	if err != nil {
 		message := m.Down
 		if message.Value == nil {
-			message = translate("multiplayer.disconnect.authservers_down")
+			message = command.Translate("multiplayer.disconnect.authservers_down")
 		}
 		return port.Profile{}, denied(message, "session service: %w", err)
 	}
 	if reply == nil {
-		return port.Profile{}, denied(translate("multiplayer.disconnect.unverified_username"), "%q has no valid session", name)
+		return port.Profile{}, denied(command.Translate("multiplayer.disconnect.unverified_username"), "%q has no valid session", name)
 	}
 	id, err := parseID(reply.ID)
 	if err != nil {
-		return port.Profile{}, denied(translate("multiplayer.disconnect.unverified_username"), "session service: %w", err)
+		return port.Profile{}, denied(command.Translate("multiplayer.disconnect.unverified_username"), "session service: %w", err)
 	}
 	if reply.Name != "" {
 		name = reply.Name

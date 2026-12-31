@@ -3,13 +3,14 @@ package entity
 import (
 	"math"
 
+	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 )
 
 // Box returns the space the body takes up.
 func (b *Body) Box() geom.AABB {
 	if b.Hold != nil {
-		return shift(b.Hold.Space, b.Pos)
+		return block.Shift(b.Hold.Space, b.Pos.X, b.Pos.Y, b.Pos.Z)
 	}
 	return b.Size.At(b.Pos)
 }
@@ -44,30 +45,11 @@ func Grow(b geom.AABB, x, y, z float64) geom.AABB {
 	return b
 }
 
-func shift(b geom.AABB, d geom.Vec3) geom.AABB {
-	b.Min, b.Max = add(b.Min, d), add(b.Max, d)
-	return b
-}
-
-// sweep returns the box around b and everywhere it gets when it moves by d.
-func sweep(b geom.AABB, d geom.Vec3) geom.AABB {
-	b.Min.X, b.Max.X = b.Min.X+min(d.X, 0), b.Max.X+max(d.X, 0)
-	b.Min.Y, b.Max.Y = b.Min.Y+min(d.Y, 0), b.Max.Y+max(d.Y, 0)
-	b.Min.Z, b.Max.Z = b.Min.Z+min(d.Z, 0), b.Max.Z+max(d.Z, 0)
-	return b
-}
-
-func add(a, b geom.Vec3) geom.Vec3 { return geom.Vec3{X: a.X + b.X, Y: a.Y + b.Y, Z: a.Z + b.Z} }
-
-func scale(v geom.Vec3, f float64) geom.Vec3 { return geom.Vec3{X: v.X * f, Y: v.Y * f, Z: v.Z * f} }
-
-func squared(v geom.Vec3) float64 { return v.X*v.X + v.Y*v.Y + v.Z*v.Z }
-
 // shortest is the length below which a vector has no direction.
 const shortest = float64(float32(1e-5))
 
 func normalize(v geom.Vec3) geom.Vec3 {
-	n := math.Sqrt(squared(v))
+	n := math.Sqrt(v.Squared())
 	if n < shortest {
 		return geom.Vec3{}
 	}
@@ -75,10 +57,6 @@ func normalize(v geom.Vec3) geom.Vec3 {
 }
 
 func floor(v float64) int32 { return int32(math.Floor(v)) }
-
-func blockAt(p geom.Vec3) geom.BlockPos {
-	return geom.BlockPos{X: floor(p.X), Y: floor(p.Y), Z: floor(p.Z)}
-}
 
 // ChunkAt returns the chunk that p lies in, or the outermost one in that direction.
 func ChunkAt(p geom.Vec3) geom.ChunkPos {

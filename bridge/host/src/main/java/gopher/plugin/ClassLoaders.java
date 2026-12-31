@@ -7,7 +7,9 @@ import io.papermc.paper.plugin.provider.classloader.PaperClassLoaderStorage;
 import io.papermc.paper.plugin.provider.classloader.PluginClassLoaderGroup;
 import java.io.IOException;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Predicate;
 import org.bukkit.plugin.java.PluginClassLoader;
 
 /** Lets plugins see each other's classes, as far as their descriptors allow it. */
@@ -16,6 +18,20 @@ public final class ClassLoaders implements PaperClassLoaderStorage {
     private static final ClassLoaderAccess EVERYTHING = other -> true;
 
     private final List<ConfiguredPluginClassLoader> members = new CopyOnWriteArrayList<>();
+
+    /** Shows a plugin those that it wants to use, and what they depend on, because their methods take and return classes of it. */
+    public record Named(List<String> used) implements ClassLoaderAccess {
+        @Override
+        public boolean canAccess(ConfiguredPluginClassLoader other) {
+            return now().test(other);
+        }
+
+        /** For many at once, because it takes a while to find out who depends on whom. */
+        Predicate<ConfiguredPluginClassLoader> now() {
+            Set<String> names = PluginHost.current().namesFrom(used);
+            return other -> PluginTable.isNamed(names, other.getConfiguration());
+        }
+    }
 
     /** All groups share one list of members, each with its own rule. */
     public record Group(ClassLoaderAccess access, List<ConfiguredPluginClassLoader> members)
@@ -27,17 +43,18 @@ public final class ClassLoaders implements PaperClassLoaderStorage {
 
         @Override
         public Class<?> getClassByName(String name, boolean resolve, ConfiguredPluginClassLoader requester) {
-            PluginMeta plugin = requester.getConfiguration();
-            Class<?> found = search(name, resolve, requester, plugin, true);
-            return found == null ? search(name, resolve, requester, plugin, false) : found;
+            Set<String> needed = PluginHost.current().neededBy(requester.getConfiguration());
+            Predicate<ConfiguredPluginClassLoader> visible = access instanceof Named named ? named.now() : access::canAccess;
+            Class<?> found = search(name, resolve, requester, visible, needed, true);
+            return found == null ? search(name, resolve, requester, visible, needed, false) : found;
         }
 
         /** Declared dependencies come first, and only their libraries can be seen. Members never ask their groups. */
         private Class<?> search(String name, boolean resolve, ConfiguredPluginClassLoader requester,
-                PluginMeta plugin, boolean dependencies) {
+                Predicate<ConfiguredPluginClassLoader> visible, Set<String> needed, boolean dependencies) {
             for (ConfiguredPluginClassLoader member : members) {
-                if (member == requester || !access.canAccess(member)
-                        || dependencies != PluginHost.current().dependsOn(plugin, member.getConfiguration())) {
+                if (member == requester || !visible.test(member)
+                        || dependencies != PluginTable.isNamed(needed, member.getConfiguration())) {
                     continue;
                 }
                 try {

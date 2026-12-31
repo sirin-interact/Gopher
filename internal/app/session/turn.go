@@ -6,11 +6,11 @@ import (
 	"reflect"
 	"slices"
 	"strings"
-	"unicode/utf16"
 
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/domain/signed"
+	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
 const (
@@ -348,13 +348,6 @@ func shortened(line string) string {
 	return fmt.Sprintf("%s... (%d bytes)", strings.ToValidUTF8(line[:longestLogged], ""), len(line))
 }
 
-func units(s string) (n int) {
-	for _, r := range s {
-		n += utf16.RuneLen(r)
-	}
-	return n
-}
-
 // complete answers the newest request for suggestions, at most one in a tick.
 func (p *Player) complete() {
 	m := p.talk.wanted
@@ -362,7 +355,7 @@ func (p *Player) complete() {
 		return
 	}
 	p.talk.wanted = nil
-	if p.s.Settings().NoTab || units(m.Line) > longestCompletion && p.op < commandBlockLevel {
+	if p.s.Settings().NoTab || text.Units(m.Line) > longestCompletion && p.op < commandBlockLevel {
 		return
 	}
 	if p.s.opt.Events == nil {
@@ -384,8 +377,8 @@ func (p *Player) complete() {
 }
 
 func (p *Player) suggest(m *in.Suggest, c *Completion) {
-	line := units(m.Line)
-	word := units(m.Line[:strings.LastIndexByte(m.Line, ' ')+1])
+	line := text.Units(m.Line)
+	word := text.Units(m.Line[:strings.LastIndexByte(m.Line, ' ')+1])
 	reply := out.Suggestions{ID: m.ID, Start: int32(word)}
 	if c == nil || !c.Done {
 		var start int

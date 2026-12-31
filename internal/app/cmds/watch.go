@@ -134,7 +134,7 @@ func (c *Commands) addFetchProfile() {
 	}
 	node := builtin("fetchprofile", command.Gamemaster).Then(
 		command.Word("name").Then(command.Arg("name", command.Rest()).Do(find("name", func(line *command.Context) string { return command.Value[string](line, "name") }))),
-		command.Word("id").Then(command.Arg("id", command.UUID()).Do(find("id", func(line *command.Context) string { return formatUUID(command.Value[[16]byte](line, "id")) }))))
+		command.Word("id").Then(command.Arg("id", command.UUID()).Do(find("id", func(line *command.Context) string { return entity.UUID(command.Value[[16]byte](line, "id")).String() }))))
 	if c.env.Lang.Has("commands.fetchprofile.entity.success") {
 		node.Then(command.Word("entity").Then(command.Arg("entity", command.Entity(c.env.Data)).Do(c.do(func(src *Source, line *command.Context) (int, error) {
 			e, err := c.entity(src, line, "entity")
@@ -172,7 +172,7 @@ func (c *Commands) mannequin(e *entity.Entity) (*nbt.Compound, bool) {
 }
 
 func (c *Commands) profileLinks(p port.Profile) text.Text {
-	saved := nbt.NewCompound().Put("name", p.Name).Put("id", idInts(p.ID))
+	saved := nbt.NewCompound().Put("name", p.Name).Put("id", entity.UUID(p.ID).Ints())
 	list := nbt.NewList(nbt.CompoundKind)
 	for _, x := range p.Properties {
 		one := nbt.NewCompound().Put("name", x.Name).Put("value", x.Value)
@@ -202,12 +202,4 @@ func (c *Commands) linksOf(profile *nbt.Compound) []text.Text {
 		link("commands.fetchprofile.give_item", "run_command", "command", "give @s minecraft:player_head[minecraft:profile="+form+"]"), text.Plain(" "),
 		link("commands.fetchprofile.summon_mannequin", "run_command", "command", "summon minecraft:mannequin ~ ~ ~ {profile:"+form+"}"),
 	}
-}
-
-func idInts(id [16]byte) []int32 {
-	list := make([]int32, 4)
-	for i, x := range id {
-		list[i/4] = list[i/4]<<8 | int32(x)
-	}
-	return list
 }

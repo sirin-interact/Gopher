@@ -14,9 +14,8 @@ import (
 
 // owner is somebody with scores or in a team, who need not be in the game.
 type owner struct {
-	name  string
-	shown text.Text
-	body  *entity.Entity // nil for a name alone
+	name string
+	body *entity.Entity // nil for a name alone
 }
 
 // ownerName is how boards call an entity.
@@ -27,7 +26,15 @@ func (c *Commands) ownerName(e *entity.Entity) string {
 	return e.UUID.String()
 }
 
-func (c *Commands) ownerOf(e *entity.Entity) owner { return owner{c.ownerName(e), c.ownerShown(e), e} }
+func (c *Commands) ownerOf(e *entity.Entity) owner { return owner{c.ownerName(e), e} }
+
+// shown is how messages to src call an owner.
+func (c *Commands) shown(src *Source, who owner) text.Text {
+	if who.body == nil {
+		return text.Plain(who.name)
+	}
+	return labelFor(c, src, c.ownerShown, who.body)
+}
 
 // ownerShown is the name of an entity that shows under the mouse how boards call it.
 func (c *Commands) ownerShown(e *entity.Entity) text.Text {
@@ -79,12 +86,12 @@ func (c *Commands) owners(src *Source, line *command.Context, name string, every
 		list = append(list, c.ownerOf(e))
 	}
 	for _, name := range names {
-		list = append(list, owner{name: name, shown: text.Plain(name)})
+		list = append(list, owner{name: name})
 	}
 	return list, err
 }
 
-// ownerNames is owners without how messages call them.
+// ownerNames is owners when only the board matters.
 func (c *Commands) ownerNames(src *Source, line *command.Context, name string, everybody func() []string) ([]string, error) {
 	found, names, err := c.whom(src, line, name, everybody)
 	for _, e := range found {
@@ -112,9 +119,9 @@ func (c *Commands) targets(src *Source, line *command.Context) ([]owner, error) 
 }
 
 // aboutOwners picks the message for one owner or for several of them, and what it says about them.
-func aboutOwners(key string, list []owner) (string, any) {
+func (c *Commands) aboutOwners(src *Source, key string, list []owner) (string, any) {
 	if len(list) == 1 {
-		return key + ".single", list[0].shown
+		return key + ".single", c.shown(src, list[0])
 	}
 	return key + ".multiple", len(list)
 }
@@ -145,6 +152,11 @@ func bracketed(title text.Text, name string) *nbt.Compound {
 
 func objectiveLabel(o *scoreboard.Objective) text.Text {
 	return text.Text{Value: bracketed(o.Title, o.Name)}
+}
+
+// objectiveFor is objectiveLabel for what is told to src.
+func (c *Commands) objectiveFor(src *Source, o *scoreboard.Objective) text.Text {
+	return labelFor(c, src, objectiveLabel, o)
 }
 
 const listEffort = 2 // for each entry of a list, which is made also when nobody reads it
@@ -381,13 +393,13 @@ func (c *Commands) listScores(src *Source, line *command.Context) (int, error) {
 		}
 	}
 	if len(having) == 0 {
-		c.answer(src, "commands.scoreboard.players.list.entity.empty", who[0].shown)
+		c.answer(src, "commands.scoreboard.players.list.entity.empty", c.shown(src, who[0]))
 		return 0, nil
 	}
 	c.work(listEffort * len(having))
-	c.answer(src, "commands.scoreboard.players.list.entity.success", who[0].shown, len(having))
+	c.answer(src, "commands.scoreboard.players.list.entity.success", c.shown(src, who[0]), len(having))
 	for _, o := range having {
-		c.answer(src, "commands.scoreboard.players.list.entity.entry", objectiveLabel(o), o.Score(who[0].name).Value)
+		c.answer(src, "commands.scoreboard.players.list.entity.entry", c.objectiveFor(src, o), o.Score(who[0].name).Value)
 	}
 	return len(having), nil
 }
@@ -403,9 +415,9 @@ func (c *Commands) getScore(src *Source, line *command.Context) (int, error) {
 	}
 	s := o.Score(who[0].name)
 	if s == nil {
-		return 0, command.Fail("commands.scoreboard.players.get.null", o.Name, who[0].shown)
+		return 0, command.Fail("commands.scoreboard.players.get.null", o.Name, c.shown(src, who[0]))
 	}
-	c.answer(src, "commands.scoreboard.players.get.success", who[0].shown, s.Value, objectiveLabel(o))
+	c.answer(src, "commands.scoreboard.players.get.success", c.shown(src, who[0]), s.Value, c.objectiveFor(src, o))
 	return int(s.Value), nil
 }
 
@@ -437,12 +449,12 @@ func (c *Commands) setScores(change func(old, amount int32) int32, key string) f
 			if amount == 0 && c.env.Data.Version.Protocol >= changedRecipes {
 				list = nil // the game names nobody when the result is 0
 			}
-			set, who := aboutOwners("commands.scoreboard.players.set.success", list)
-			c.report(src, set, objectiveLabel(o), who, amount)
+			set, who := c.aboutOwners(src, "commands.scoreboard.players.set.success", list)
+			c.report(src, set, c.objectiveFor(src, o), who, amount)
 			return sum, nil
 		}
-		changed, who := aboutOwners(key, list)
-		args := []any{amount, objectiveLabel(o), who}
+		changed, who := c.aboutOwners(src, key, list)
+		args := []any{amount, c.objectiveFor(src, o), who}
 		if len(list) == 1 {
 			args = append(args, sum)
 		}
@@ -460,7 +472,7 @@ func (c *Commands) resetScores(src *Source, line *command.Context) (int, error) 
 		for _, who := range list {
 			c.board().Reset(nil, who.name)
 		}
-		key, who := aboutOwners("commands.scoreboard.players.reset.all", list)
+		key, who := c.aboutOwners(src, "commands.scoreboard.players.reset.all", list)
 		c.report(src, key, who)
 		return len(list), nil
 	}
@@ -471,8 +483,8 @@ func (c *Commands) resetScores(src *Source, line *command.Context) (int, error) 
 	for _, who := range list {
 		c.board().Reset(o, who.name)
 	}
-	key, who := aboutOwners("commands.scoreboard.players.reset.specific", list)
-	c.report(src, key, objectiveLabel(o), who)
+	key, who := c.aboutOwners(src, "commands.scoreboard.players.reset.specific", list)
+	c.report(src, key, c.objectiveFor(src, o), who)
 	return len(list), nil
 }
 
@@ -511,8 +523,8 @@ func (c *Commands) enable(src *Source, line *command.Context) (int, error) {
 	if c.env.Data.Version.Protocol >= changedRecipes {
 		list = changed
 	}
-	key, who := aboutOwners("commands.scoreboard.players.enable.success", list)
-	c.report(src, key, objectiveLabel(o), who)
+	key, who := c.aboutOwners(src, "commands.scoreboard.players.enable.success", list)
+	c.report(src, key, c.objectiveFor(src, o), who)
 	return len(changed), nil
 }
 
@@ -534,12 +546,12 @@ func (c *Commands) nameScores(src *Source, line *command.Context) (int, error) {
 		c.editScore(o, who.name, func(s *scoreboard.Score) { s.Shown = shown })
 	}
 	if !given {
-		key, who := aboutOwners("commands.scoreboard.players.display.name.clear.success", list)
-		c.report(src, key, who, objectiveLabel(o))
+		key, who := c.aboutOwners(src, "commands.scoreboard.players.display.name.clear.success", list)
+		c.report(src, key, who, c.objectiveFor(src, o))
 		return len(list), nil
 	}
-	key, who := aboutOwners("commands.scoreboard.players.display.name.set.success", list)
-	c.report(src, key, name, who, objectiveLabel(o))
+	key, who := c.aboutOwners(src, "commands.scoreboard.players.display.name.set.success", list)
+	c.report(src, key, name, who, c.objectiveFor(src, o))
 	return len(list), nil
 }
 
@@ -559,8 +571,8 @@ func (c *Commands) formatScores(src *Source, line *command.Context) (int, error)
 	for _, who := range list {
 		c.editScore(o, who.name, func(s *scoreboard.Score) { s.Format = look })
 	}
-	key, who := aboutOwners(key, list)
-	c.report(src, key, who, objectiveLabel(o))
+	key, who := c.aboutOwners(src, key, list)
+	c.report(src, key, who, c.objectiveFor(src, o))
 	return len(list), nil
 }
 
@@ -608,9 +620,9 @@ func (c *Commands) calculate(src *Source, line *command.Context) (int, error) {
 		sum += int(valueOf(o, who.name))
 	}
 	if len(list) == 1 {
-		c.report(src, "commands.scoreboard.players.operation.success.single", objectiveLabel(o), list[0].shown, sum)
+		c.report(src, "commands.scoreboard.players.operation.success.single", c.objectiveFor(src, o), c.shown(src, list[0]), sum)
 	} else {
-		c.report(src, "commands.scoreboard.players.operation.success.multiple", objectiveLabel(o), len(list))
+		c.report(src, "commands.scoreboard.players.operation.success.multiple", c.objectiveFor(src, o), len(list))
 	}
 	return sum, nil
 }
@@ -661,7 +673,7 @@ func (c *Commands) trigger(src *Source, line *command.Context) (int, error) {
 	if s == nil || !s.Open {
 		return 0, command.Fail("commands.trigger.failed.unprimed")
 	}
-	key, value, args := "commands.trigger.simple.success", s.Value+1, []any{objectiveLabel(o)}
+	key, value, args := "commands.trigger.simple.success", s.Value+1, []any{c.objectiveFor(src, o)}
 	if v, ok := command.Optional[int32](line, "value"); ok {
 		key, value, args = "commands.trigger.set.success", v, append(args, v)
 		if line.Has("add") {

@@ -427,16 +427,9 @@ func cartMeasure(l *level, p pos, s state) int {
 	if v == nil {
 		return 0
 	}
-	filled := float32(0)
-	for i := range v.Len() {
-		if st := v.Get(i); !empty(st) {
-			filled += float32(st.Count) / float32(max(l.b.env.Items.StackSize(st), 1))
-		}
-	}
-	if filled == 0 {
-		return 0
-	}
-	return 1 + int(filled/float32(v.Len())*14)
+	var x filling
+	x.add(l.b, v)
+	return x.signal()
 }
 
 func (l *level) detect(p pos, s state) {

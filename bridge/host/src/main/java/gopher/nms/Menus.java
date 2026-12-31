@@ -392,12 +392,11 @@ public final class Menus {
     }
 
     public static MenuType menuType(Object official) {
-        Object key = call(constant(type("core.registries.BuiltInRegistries"), "MENU"), "getKey", official);
-        return Registry.MENU.get(Bridges.fromOfficialNamespacedKey(key));
+        return Registry.MENU.get(Constants.keyIn("MENU", official));
     }
 
     public static Object officialMenuType(MenuType kind) {
-        return call(constant(type("core.registries.BuiltInRegistries"), "MENU"), "getValue", Bridges.toOfficial(kind.getKey()));
+        return Constants.builtIn("MENU", kind);
     }
 
     /** Chests are as big as they are, whatever their kind says. */

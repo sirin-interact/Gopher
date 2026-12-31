@@ -129,7 +129,7 @@ func (s *Entities) silverfishLeaves(r *room, e *entity.Entity, homes *silverfish
 	if !s.rule(r.Level, "minecraft:block_drops") {
 		return
 	}
-	if o := s.Spawn(r.Level, e.Type, geom.Vec3{X: float64(p.X) + 0.5, Y: float64(p.Y), Z: float64(p.Z) + 0.5}, Emerged); o != nil {
+	if o := s.Spawn(r.Level, e.Type, p.Foot(), Emerged); o != nil {
 		s.emit(o, "SILVERFISH_MERGE_ANIM")
 	}
 }

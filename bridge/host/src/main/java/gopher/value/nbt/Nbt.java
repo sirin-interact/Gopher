@@ -137,6 +137,12 @@ public final class Nbt {
         };
     }
 
+    /** Like elements, but empty for other values. */
+    public static List<Object> list(Object value) {
+        List<Object> elements = elements(value);
+        return elements == null ? List.of() : elements;
+    }
+
     private static List<Object> view(int size, IntFunction<Object> element) {
         return new AbstractList<>() {
             @Override

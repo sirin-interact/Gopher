@@ -2,6 +2,7 @@ package gopher.value.storage;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import gopher.boot.pack.Pack;
 import gopher.value.Values;
 import gopher.value.item.HostStack;
 import gopher.value.item.ItemKind;
@@ -177,7 +178,7 @@ public final class StackStorage {
     public static HostStack parse(String text) {
         int bracket = text.indexOf('[');
         String id = (bracket < 0 ? text : text.substring(0, bracket)).trim();
-        ItemKind kind = Values.current().items().byName(id.indexOf(':') < 0 ? "minecraft:" + id : id);
+        ItemKind kind = Values.current().items().byName(Pack.qualified(id));
         if (kind == null) {
             throw new IllegalArgumentException("there is no item " + id);
         }

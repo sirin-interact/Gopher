@@ -97,7 +97,7 @@ func checkComponent(t *testing.T, c *Codec, name, wire, persistent string) {
 		t.Fatal(name, err)
 	}
 	d := decoder(c, unhex(t, wire))
-	if got := plain(s.Read(d)); d.Close() != nil || !nbt.Equal(got, want) {
+	if got := item.Plain(s.Read(d)); d.Close() != nil || !nbt.Equal(got, want) {
 		t.Errorf("%s: %s: read %s, %v, want %s", version, name, nbt.Format(got), d.Err(), persistent)
 	}
 	if b, err := encoded(c, func(e *Encoder) { s.Write(e, want) }); err != nil || hex.EncodeToString(b) != wire {
@@ -163,7 +163,7 @@ func TestShortPersistentForms(t *testing.T) {
 			t.Errorf("%s: %s gives %x, %s gives %x", v.component, v.short, forms[0], v.long, forms[1])
 		}
 		d := decoder(c, forms[0])
-		if got := nbt.Format(plain(s.Read(d))); got != v.long {
+		if got := nbt.Format(item.Plain(s.Read(d))); got != v.long {
 			t.Errorf("%s: read back as %s", v.component, got)
 		}
 	}
@@ -299,17 +299,17 @@ func goldenComponents(t *testing.T, r release, c *Codec) {
 		b, err := encoded(c, func(e *Encoder) { s.Write(e, got) })
 		name, isName := got.(string)
 		short := r.protocol == 774 && isName && strings.HasSuffix(v.Hex, hex.EncodeToString([]byte(name))) // this server refers to known entries by id
-		if again := s.Read(decoder(c, b)); err != nil || len(b) != len(v.Hex)/2 && !short || render(plain(again)) != render(plain(got)) {
+		if again := s.Read(decoder(c, b)); err != nil || len(b) != len(v.Hex)/2 && !short || render(item.Plain(again)) != render(item.Plain(got)) {
 			t.Errorf("%s: wrote %x, %v, want %s", v.Name, b, err, v.Hex)
 		}
 		if _, transient := got.(item.Opaque); transient {
 			continue
 		}
-		if want := asJSON(v.Persistent); render(plain(got)) != render(want) {
-			t.Errorf("%s: read %s, want %s", v.Name, render(plain(got)), render(want))
+		if want := asJSON(v.Persistent); render(item.Plain(got)) != render(want) {
+			t.Errorf("%s: read %s, want %s", v.Name, render(item.Plain(got)), render(want))
 		}
-		if hash, ok := v.CRC.(float64); ok && !slices.Contains(hashes(plain(got)), uint32(int32(hash))) {
-			t.Errorf("%s: %s does not hash to %d", v.Name, nbt.Format(plain(got)), int32(hash))
+		if hash, ok := v.CRC.(float64); ok && !slices.Contains(hashes(item.Plain(got)), uint32(int32(hash))) {
+			t.Errorf("%s: %s does not hash to %d", v.Name, nbt.Format(item.Plain(got)), int32(hash))
 		}
 	}
 	for id := range c.components {
@@ -395,10 +395,10 @@ func asJSON(v any) any {
 
 // render compares values without their numeric types, which JSON does not keep.
 func render(v any) string {
-	if at, n := elements(v); n >= 0 {
+	if n := item.Length(v); n >= 0 {
 		parts := make([]string, n)
 		for i := range parts {
-			parts[i] = render(at(i))
+			parts[i] = render(item.Element(v, i))
 		}
 		return "[" + strings.Join(parts, " ") + "]"
 	}
@@ -466,11 +466,11 @@ func hashes(v any) []uint32 {
 		}
 		return out
 	}
-	at, n := elements(v)
+	n := item.Length(v)
 	forms := [][]byte{{4}}
 	for i := range n {
 		var next [][]byte
-		for _, h := range hashes(at(i)) {
+		for _, h := range hashes(item.Element(v, i)) {
 			for _, f := range forms {
 				next = append(next, le.AppendUint32(slices.Clone(f), h))
 			}

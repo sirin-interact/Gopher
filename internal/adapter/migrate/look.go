@@ -16,17 +16,13 @@ import (
 	"github.com/sirin-interact/gopher/internal/adapter/store"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/platform/filesys"
 )
 
 const (
 	lockFile = "session.lock"
 	brand    = "Gopher"
 	vanilla  = "vanilla Minecraft"
-
-	// newFolders is the data version from which on every dimension has its folder below dimensions/.
-	newFolders = 4772
-	// levelFormat is that of level.dat since Minecraft 1.2.
-	levelFormat = 19133
 
 	overworld = "dimensions/minecraft/overworld"
 )
@@ -93,7 +89,7 @@ func look(dir string) (origin, error) {
 		return w, err
 	}
 	for _, s := range sidesOf(w.dimensions()) {
-		if !w.paper && (exists(filepath.Join(dir+s.suffix, s.inside(w.old))) || w.old && exists(filepath.Join(dir+s.suffix, "level.dat"))) {
+		if !w.paper && (filesys.Exists(filepath.Join(dir+s.suffix, s.inside(w.old))) || w.old && filesys.Exists(filepath.Join(dir+s.suffix, "level.dat"))) {
 			linear, err := hasLinear(dir + s.suffix)
 			if err != nil {
 				return w, err
@@ -119,14 +115,14 @@ func lookAlone(dir string) (origin, error) {
 	if w.name, _ = version.String("Name"); w.name == "" {
 		w.name = "1.8 or older" // since 1.9 the name is there
 	}
-	if format, ok := w.level.Int32("version"); ok && format < levelFormat {
+	if format, ok := w.level.Int32("version"); ok && format < store.LevelFormat {
 		return w, fmt.Errorf("the world %s is from before Minecraft 1.2. Open it once with a newer Minecraft, then come back", dir)
 	}
-	w.old = w.version < newFolders
+	w.old = w.version < store.NewFolders
 	if !w.old {
 		w.paper = true
 		for _, name := range []string{"paper/metadata", "paper/level_overrides", "minecraft/world_gen_settings"} {
-			w.paper = w.paper && exists(filepath.Join(dir, overworld, "data", name+".dat"))
+			w.paper = w.paper && filesys.Exists(filepath.Join(dir, overworld, "data", name+".dat"))
 		}
 	}
 	for _, settings := range w.settings() {
@@ -148,7 +144,7 @@ func lookAlone(dir string) (origin, error) {
 // regionFolders returns the folders with chunks that a world folder has, in the places of all versions.
 func regionFolders(dir string) (found []string) {
 	for _, folder := range []string{"", nether.old, theEnd.old} {
-		if folder = filepath.Join(dir, folder, "region"); exists(folder) {
+		if folder = filepath.Join(dir, folder, "region"); filesys.Exists(folder) {
 			found = append(found, folder)
 		}
 	}

@@ -209,16 +209,16 @@ func TestHowFireballsFly(t *testing.T) {
 		m := b.land.dragons.mind(e)
 		m.bent, e.Body.HeadYaw = 3, -30
 		x, z := dragonAhead(-3 * 18 / math.Pi)
-		head := plus(e.Body.Pos, at(6.5*x, 1, 6.5*z))
+		head := e.Body.Pos.Plus(at(6.5*x, 1, 6.5*z))
 		x, z = dragonAhead(-30)
 		b.s.spitDragon(b.land, e, p)
 		ball := b.all("dragon_fireball")[0]
 		start := ball.Body.Pos
-		if want := plus(head, at(x, 0, z)); apart(start, want) > 1e-5 {
+		if want := head.Plus(at(x, 0, z)); apart(start, want) > 1e-5 {
 			b.t.Errorf("it starts at %v and not at %v", start, want)
 		}
-		way := minus(plus(p.Body.Pos, at(0, float64(p.Body.Size.Height)/2, 0)), start)
-		if v := ball.Body.Vel; apart(v, times(way, 0.1/length(way))) > 1e-6 {
+		way := p.Body.Pos.Plus(at(0, float64(p.Body.Size.Height)/2, 0)).Minus(start)
+		if v := ball.Body.Vel; apart(v, way.Times(0.1/length(way))) > 1e-6 {
 			b.t.Errorf("it starts with %v", v)
 		}
 
@@ -273,14 +273,14 @@ func TestFireballsAndDragons(t *testing.T) {
 				case "another":
 					more = ",Owner:[I;1,2,3,4]"
 				case "its own":
-					id := uuidInts(e.UUID)
+					id := e.UUID.Ints()
 					more, bursts = fmt.Sprintf(",Owner:[I;%d,%d,%d,%d]", id[0], id[1], id[2], id[3]), c.mine
 				}
-				v := times(c.way, 0.1)
-				b.summon("dragon_fireball", plus(e.Body.Pos, c.start), fmt.Sprintf("{Motion:[%gd,%gd,%gd]%s}", v.X, v.Y, v.Z, more))
+				v := c.way.Times(0.1)
+				b.summon("dragon_fireball", e.Body.Pos.Plus(c.start), fmt.Sprintf("{Motion:[%gd,%gd,%gd]%s}", v.X, v.Y, v.Z, more))
 				b.pass(25)
 				clouds := b.all("area_effect_cloud")
-				if len(clouds) == 1 != bursts || bursts && apart(clouds[0].Body.Pos, plus(e.Body.Pos, c.at)) > 1e-6 {
+				if len(clouds) == 1 != bursts || bursts && apart(clouds[0].Body.Pos, e.Body.Pos.Plus(c.at)) > 1e-6 {
 					b.t.Errorf("%s, owner %q: %d clouds", c.what, owner, len(clouds))
 				}
 				for _, x := range append(append(clouds, b.all("dragon_fireball")...), e) {
@@ -324,7 +324,7 @@ func TestTheBreathOfDragons(t *testing.T) {
 		b.rules["minecraft:natural_health_regeneration"] = 0
 		perch := b.s.dragonLanding(b.land)
 		x, z := dragonAhead(0)
-		p := b.join("Anna", plus(perch, at(11*x, 0, 11*z)))
+		p := b.join("Anna", perch.Plus(at(11*x, 0, 11*z)))
 		e := dragonIn(b, dragonBreathes, perch, "")
 		if b.pass(dragonExhales - 2); len(b.all("area_effect_cloud")) != 0 {
 			b.t.Error("a cloud too soon")
@@ -334,7 +334,7 @@ func TestTheBreathOfDragons(t *testing.T) {
 		if len(list) != 1 {
 			b.t.Fatalf("%d clouds", len(list))
 		}
-		if c := list[0].Logic.(*entities.Cloud); c.Radius != 5 || c.Waits != 20 || list[0].Body.Pos.Y != 64 || dragonFar(list[0].Body.Pos, plus(perch, at(9*x, 0, 9*z))) > 0.01 {
+		if c := list[0].Logic.(*entities.Cloud); c.Radius != 5 || c.Waits != 20 || list[0].Body.Pos.Y != 64 || dragonFar(list[0].Body.Pos, perch.Plus(at(9*x, 0, 9*z))) > 0.01 {
 			b.t.Errorf("a cloud at %v: %+v", list[0].Body.Pos, c)
 		}
 		if b.pass(dragonMistWaits + 10); p.Health != 17 {
@@ -364,7 +364,7 @@ func TestTheBreathOfDragons(t *testing.T) {
 		b.s.setDragonPhase(e, dragonHovers)
 		b.ents.Move(e, entities.Place{Level: b.land.Level, Pos: at(0.5, 120, 0.5)})
 		b.pass(1)
-		where := plus(at(0.5, 64, 0.5), at(9*x, 0, 9*z))
+		where := at(0.5, 64, 0.5).Plus(at(9*x, 0, 9*z))
 		b.set(int32(math.Floor(where.X)), 121, int32(math.Floor(where.Z)), "obsidian")
 		b.s.leaveMist(b.land, where, e.UUID, dragonSpat, anyMist)
 		b.s.leaveMist(b.land, where, entity.UUID{1}, dragonBreathed, anyMist)

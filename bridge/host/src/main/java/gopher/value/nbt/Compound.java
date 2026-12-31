@@ -65,8 +65,7 @@ public final class Compound {
 
     /** The elements of a list or a numeric array, empty for everything else. */
     public List<Object> list(String key) {
-        List<Object> elements = Nbt.elements(get(key));
-        return elements == null ? List.of() : elements;
+        return Nbt.list(get(key));
     }
 
     public int integer(String key, int absent) {

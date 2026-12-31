@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+
+	"github.com/sirin-interact/gopher/internal/platform/proc"
 )
 
 // temurinVersion is the Java that is fetched when the machine has none that fits.
@@ -128,7 +130,7 @@ func tryJava(ctx context.Context, path string) error {
 	ctx, cancel := context.WithTimeout(ctx, javaProbeTimeout)
 	defer cancel()
 	command := exec.CommandContext(ctx, path, "-version")
-	command.Env = javaEnvironment(os.Environ())
+	command.Env = proc.JavaEnvironment(os.Environ())
 	hideWindow(command)
 	if output, err := command.CombinedOutput(); err != nil {
 		return fmt.Errorf("the downloaded Java does not run on this system: %w\n%s", err, output)

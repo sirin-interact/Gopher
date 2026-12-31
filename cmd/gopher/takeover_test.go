@@ -19,6 +19,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/adapter/auth"
 	"github.com/sirin-interact/gopher/internal/adapter/provision"
 	"github.com/sirin-interact/gopher/internal/adapter/store"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
@@ -213,7 +214,7 @@ func writeOldFiles(t *testing.T, level string, version int32) (kept map[string]s
 
 	profile, err := auth.Offline{}.Verify(t.Context(), "Alice", "", netip.Addr{})
 	must(err)
-	alice := store.FormatUUID(profile.ID)
+	alice := entity.UUID(profile.ID).String()
 	parse := func(text string) *nbt.Compound {
 		t.Helper()
 		v, err := nbt.Parse(text)

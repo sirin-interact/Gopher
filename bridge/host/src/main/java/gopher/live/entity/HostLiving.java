@@ -474,8 +474,26 @@ public abstract class HostLiving extends HostEntity implements LivingEntity {
 
     @Override
     public Collection<PotionEffect> getActivePotionEffects() {
+        return effects(null);
+    }
+
+    /** Only the server thread knows when they can have changed. The others always ask. */
+    private byte[] packedEffects() {
+        Glance seen = Live.onServerThread() ? glance() : null;
+        byte[] packed = seen == null ? null : seen.effects();
+        if (packed == null) {
+            packed = ask(Live.core()::entityEffects);
+            if (seen != null) {
+                seen.effects(packed);
+            }
+        }
+        return packed;
+    }
+
+    /** The effects of one type, or all of them for null. */
+    private List<PotionEffect> effects(PotionEffectType wanted) {
         List<PotionEffect> effects = new ArrayList<>();
-        byte[] packed = ask(Live.core()::entityEffects);
+        byte[] packed = packedEffects();
         if (packed == null) {
             return effects;
         }
@@ -485,7 +503,7 @@ public abstract class HostLiving extends HostEntity implements LivingEntity {
             int ticks = in.getInt();
             int amplifier = in.getInt();
             int flags = in.get();
-            if (type != null) {
+            if (type != null && (wanted == null || type.equals(wanted))) {
                 effects.add(effect(type, ticks, amplifier, flags));
             }
         }
@@ -497,18 +515,20 @@ public abstract class HostLiving extends HostEntity implements LivingEntity {
                 has(flags, EffectFlag.PARTICLES), has(flags, EffectFlag.ICON));
     }
 
+    public static int flagsOf(PotionEffect effect) {
+        return (effect.isAmbient() ? 1 << EffectFlag.AMBIENT.ordinal() : 0)
+                | (effect.hasParticles() ? 1 << EffectFlag.PARTICLES.ordinal() : 0)
+                | (effect.hasIcon() ? 1 << EffectFlag.ICON.ordinal() : 0);
+    }
+
     private static boolean has(int flags, EffectFlag flag) {
         return (flags & 1 << flag.ordinal()) != 0;
     }
 
     @Override
     public PotionEffect getPotionEffect(PotionEffectType type) {
-        for (PotionEffect effect : getActivePotionEffects()) {
-            if (effect.getType().equals(type)) {
-                return effect;
-            }
-        }
-        return null;
+        List<PotionEffect> found = type == null ? List.of() : effects(type);
+        return found.isEmpty() ? null : found.getFirst();
     }
 
     @Override
@@ -518,9 +538,7 @@ public abstract class HostLiving extends HostEntity implements LivingEntity {
 
     @Override
     public boolean addPotionEffect(PotionEffect effect) {
-        int flags = (effect.isAmbient() ? 1 << EffectFlag.AMBIENT.ordinal() : 0)
-                | (effect.hasParticles() ? 1 << EffectFlag.PARTICLES.ordinal() : 0)
-                | (effect.hasIcon() ? 1 << EffectFlag.ICON.ordinal() : 0);
+        int flags = flagsOf(effect);
         int type = Registries.EFFECTS.of(effect.getType());
         return Boolean.TRUE.equals(act(id -> Live.core().entityEffectAdd(
                 id, type, effect.getDuration(), effect.getAmplifier(), flags)));
@@ -714,7 +732,7 @@ public abstract class HostLiving extends HostEntity implements LivingEntity {
 
     @Override
     public boolean getRemoveWhenFarAway() {
-        return !(field("PersistenceRequired") instanceof Number stays) || stays.intValue() == 0;
+        return !flag("PersistenceRequired", false);
     }
 
     @Override
@@ -744,8 +762,7 @@ public abstract class HostLiving extends HostEntity implements LivingEntity {
 
     @Override
     public EquipmentSlot getActiveItemHand() {
-        return field("DATA_LIVING_ENTITY_FLAGS") instanceof Number flags && (flags.intValue() & 2) != 0
-                ? EquipmentSlot.OFF_HAND : EquipmentSlot.HAND;
+        return (integer("DATA_LIVING_ENTITY_FLAGS", 0) & 2) != 0 ? EquipmentSlot.OFF_HAND : EquipmentSlot.HAND;
     }
 
     @Override

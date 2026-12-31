@@ -42,7 +42,7 @@ func (t *BlockTest) Matches(d *registry.Data, s registry.State, data func() *nbt
 		return false
 	}
 	for _, want := range t.Props {
-		if value, ok := propertyOf(&d.Blocks[id], s, want.Name); !ok || value != want.Value {
+		if value, ok := d.Blocks[id].Value(s, want.Name); !ok || value != want.Value {
 			return false
 		}
 	}
@@ -51,15 +51,6 @@ func (t *BlockTest) Matches(d *registry.Data, s registry.State, data func() *nbt
 	}
 	c := data()
 	return c != nil && Covers(c, t.Data)
-}
-
-func propertyOf(b *registry.Block, s registry.State, name string) (string, bool) {
-	for i := range b.Props {
-		if p := &b.Props[i]; p.Name == name {
-			return p.Values[int(s-b.First)/int(p.Stride)%len(p.Values)], true
-		}
-	}
-	return "", false
 }
 
 type blocks struct {
@@ -91,7 +82,7 @@ func (b blocks) parse(r *Reader, _ Source) (any, *Error) {
 	block := &b.data.Blocks[p.kinds[0]]
 	out := Block{State: block.Default, Data: p.content}
 	for _, s := range p.settings {
-		out.State = withProperty(block, out.State, s)
+		out.State, _ = block.With(out.State, s.Name, s.Value) // which the block has, or reading failed
 		out.Fixed = append(out.Fixed, s.Name)
 	}
 	return out, nil
@@ -103,17 +94,6 @@ func (b blocks) suggest(c *Completion) {
 	if p.give != nil {
 		p.give(c, p.at)
 	}
-}
-
-// withProperty needs a setting that was checked against the block.
-func withProperty(b *registry.Block, s registry.State, want Setting) registry.State {
-	for i := range b.Props {
-		if p := &b.Props[i]; p.Name == want.Name {
-			old := int(s-b.First) / int(p.Stride) % len(p.Values)
-			return registry.State(int(s) + (slices.Index(p.Values, want.Value)-old)*int(p.Stride))
-		}
-	}
-	return s
 }
 
 type blockReader struct {
@@ -178,7 +158,7 @@ func (p *blockReader) readName(start int) *Error {
 		p.name, p.kinds = "minecraft:", ids
 		return nil
 	}
-	id := lookup(p.data, blockRegistry, name)
+	id := p.data.ID(blockRegistry, name)
 	if id == registry.None {
 		return p.failAt(start, "argument.block.id.invalid", name)
 	}

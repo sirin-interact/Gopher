@@ -299,9 +299,7 @@ func (s *Entities) FindSpawn(l *tick.Level, around geom.BlockPos) geom.Vec3 {
 	return at
 }
 
-func middle(p geom.BlockPos) geom.Vec3 {
-	return geom.Vec3{X: float64(p.X) + 0.5, Y: float64(p.Y), Z: float64(p.Z) + 0.5}
-}
+func middle(p geom.BlockPos) geom.Vec3 { return p.Foot() }
 
 func (s *Entities) wetAt(b world.Blocks, p geom.Vec3) bool {
 	state, _ := b.Get(blockAt(p))
@@ -323,21 +321,4 @@ func (s *Entities) surface(r *room, x, z int32, size entity.Size) (geom.Vec3, bo
 	return at, r.space.Free(size.At(at), entity.Stance{})
 }
 
-func uuidInts(u entity.UUID) []int32 {
-	v := make([]int32, 4)
-	for i := range v {
-		v[i] = int32(uint32(u[4*i])<<24 | uint32(u[4*i+1])<<16 | uint32(u[4*i+2])<<8 | uint32(u[4*i+3]))
-	}
-	return v
-}
-
-func uuidOf(v any) (u entity.UUID, ok bool) {
-	ints, ok := v.([]int32)
-	if !ok || len(ints) != 4 {
-		return u, false
-	}
-	for i, n := range ints {
-		u[4*i], u[4*i+1], u[4*i+2], u[4*i+3] = byte(uint32(n)>>24), byte(uint32(n)>>16), byte(uint32(n)>>8), byte(n)
-	}
-	return u, true
-}
+func uuidInts(u entity.UUID) []int32 { return u.Ints() }

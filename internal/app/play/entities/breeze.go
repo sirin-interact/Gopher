@@ -108,7 +108,7 @@ func breezeCools(t *thought) {
 // breezeLands lets everybody hear a breeze that falls. After a high leap one hears that twice.
 func breezeLands(t *thought) {
 	if t.m.Fallen > breezeFalls {
-		t.plan(deed{do: ravagerCries, name: "minecraft:entity.breeze.land"})
+		t.plan(deed{do: makesSound, name: "minecraft:entity.breeze.land"})
 	}
 }
 

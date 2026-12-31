@@ -46,38 +46,12 @@ public abstract class RegistryCatalog implements RegistryAccess {
             "item", "org.bukkit.inventory.ItemType$Typed",
             "menu", "org.bukkit.inventory.MenuType$Typed");
 
-    private final Map<RegistryKey<?>, Class<?>> types = new LinkedHashMap<>();
-    private final Map<Class<?>, RegistryKey<?>> keys = new HashMap<>();
     private final Map<RegistryKey<?>, HostRegistry<?>> registries = new ConcurrentHashMap<>();
     private final Map<String, Queue<String>> placeholders = new ConcurrentHashMap<>();
     private final HostContext context = HostContext.current();
 
     public static void install(HostContext context) {
         context.synthesizer().register(ClassSpec.named(REGISTRY_CLASS).extending(HostRegistry.class.getName()));
-    }
-
-    protected RegistryCatalog() {
-        for (Field field : RegistryKey.class.getFields()) {
-            if (field.getType() == RegistryKey.class) {
-                Type element = ((ParameterizedType) field.getGenericType()).getActualTypeArguments()[0];
-                Class<?> type = (Class<?>) (element instanceof ParameterizedType generic ? generic.getRawType() : element);
-                RegistryKey<?> key = keyIn(field);
-                types.put(key, type);
-                keys.put(type, key);
-            }
-        }
-    }
-
-    private static RegistryKey<?> keyIn(Field field) {
-        try {
-            return (RegistryKey<?>) field.get(null);
-        } catch (IllegalAccessException e) {
-            throw new IllegalStateException(e);
-        }
-    }
-
-    Map<RegistryKey<?>, Class<?>> types() {
-        return types;
     }
 
     /** Names constants of the API that this Minecraft version does not have. */
@@ -90,14 +64,14 @@ public abstract class RegistryCatalog implements RegistryAccess {
     @Override
     @SuppressWarnings("unchecked")
     public <T extends Keyed> Registry<T> getRegistry(Class<T> type) {
-        RegistryKey<?> key = keys.get(type);
+        RegistryKey<?> key = RegistryTypes.keyOf(type);
         return key == null ? null : (Registry<T>) registry(key);
     }
 
     @Override
     @SuppressWarnings("unchecked")
     public <T extends Keyed> Registry<T> getRegistry(RegistryKey<T> key) {
-        if (!types.containsKey(key)) {
+        if (RegistryTypes.typeOf(key) == null) {
             throw new NoSuchElementException("No registry " + key.key());
         }
         return (Registry<T>) registry(key);
@@ -110,8 +84,8 @@ public abstract class RegistryCatalog implements RegistryAccess {
         }
         // These initialisers may come back here, so their class locks have to be taken before the monitor.
         Synthesizer.initialise(Registry.class);
-        if (hasOwnConstants(types.get(key))) {
-            Synthesizer.initialise(types.get(key));
+        if (hasOwnConstants(RegistryTypes.typeOf(key))) {
+            Synthesizer.initialise(RegistryTypes.typeOf(key));
         }
         synchronized (registries) {
             known = registries.get(key);
@@ -125,7 +99,7 @@ public abstract class RegistryCatalog implements RegistryAccess {
 
     @SuppressWarnings({"unchecked", "rawtypes"})
     private HostRegistry<?> open(RegistryKey<?> key) {
-        Class<?> type = types.get(key);
+        Class<?> type = RegistryTypes.typeOf(key);
         HostRegistry registry = context.synthesizer().create(REGISTRY_CLASS);
         if (hasOwnConstants(type)) {
             Map<NamespacedKey, Object> constants = constantsOf(type);
@@ -139,7 +113,7 @@ public abstract class RegistryCatalog implements RegistryAccess {
     /** Reads the registries that datapacks fill again. Only before there is a game. */
     public void renew() {
         registries.forEach((key, registry) -> {
-            if (!hasOwnConstants(types.get(key)) && context.pack().isData(key.key().value())) {
+            if (!hasOwnConstants(RegistryTypes.typeOf(key)) && context.pack().isData(key.key().value())) {
                 registry.renew(keysOf(key));
             }
         });

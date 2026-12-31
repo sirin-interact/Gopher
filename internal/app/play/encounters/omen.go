@@ -1,8 +1,6 @@
 package encounters
 
 import (
-	"slices"
-
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 )
@@ -28,7 +26,8 @@ func (s *Service) runOmens(l *land) {
 
 // omenIsOver reports whether the raid omen of a player is in its last tick.
 func (s *Service) omenIsOver(p *entities.Player) bool {
-	return slices.ContainsFunc(p.Effects(), func(x entities.Effect) bool { return x.ID == s.known.raidOmen && x.Ticks == 1 })
+	x, ok := p.Affected(s.known.raidOmen)
+	return ok && x.Ticks == 1
 }
 
 // omensWork reports whether bad omens become raid omens, which they also do without the rule for raids.

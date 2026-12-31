@@ -63,6 +63,19 @@ func BenchmarkLoad(b *testing.B) {
 	}
 }
 
+// BenchmarkSaveVillage saves a chunk again whose taken places are the same, as with every autosave.
+func BenchmarkSaveVillage(b *testing.B) {
+	f := newFixture(b, 5141, nil)
+	c := f.dim.NewColumn(village)
+	c.Extra = nbt.NewCompound().Put(world.InterestKey, taken(b, true, bedTaken+","+bellTaken+","+loomTaken+","+bedFree))
+	f.save(b, c)
+	b.ReportAllocs()
+	for b.Loop() {
+		f.save(b, c)
+		f.disk.log = f.disk.log[:0]
+	}
+}
+
 func BenchmarkPack(b *testing.B) {
 	s, _, columns, entities := terrain(b)
 	var images []*world.Image

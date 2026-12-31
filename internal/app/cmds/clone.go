@@ -35,10 +35,8 @@ func (c *Commands) levelIn(src *Source, line *command.Context, word string) (*ti
 	if !ok {
 		return src.Level, nil
 	}
-	for _, l := range c.env.Levels() {
-		if l.Dim.Key == name {
-			return l, nil
-		}
+	if l := c.levelNamed(name); l != nil {
+		return l, nil
 	}
 	return nil, command.Fail("argument.dimension.invalid", name)
 }

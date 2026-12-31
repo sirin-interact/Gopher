@@ -3,7 +3,6 @@ package command
 import (
 	"strconv"
 	"strings"
-	"unicode/utf16"
 	"unicode/utf8"
 
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
@@ -72,10 +71,8 @@ func (e *Error) Spelled(l *Lang) string {
 	if e.At < 0 {
 		return why
 	}
-	before, at := e.Line[:e.At], 0
-	for _, r := range before {
-		at += utf16.RuneLen(r)
-	}
+	before := e.Line[:e.At]
+	at := text.Units(before)
 	if cut := tail(before, shownBefore); cut > 0 {
 		before = "..." + before[cut:]
 	}

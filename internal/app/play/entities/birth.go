@@ -442,7 +442,7 @@ func (s *Entities) leave(e *entity.Entity, m *Mob, src Source, d *Death) {
 	}
 	table := info.Loot
 	if own, ok := e.Extra.String("DeathLootTable"); ok {
-		table = canonical(own)
+		table = key.Full(own)
 	}
 	var tool item.Stack
 	if src.By != nil {
