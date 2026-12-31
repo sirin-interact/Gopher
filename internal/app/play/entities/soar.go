@@ -77,11 +77,12 @@ func (t *thought) soar(g gait) bool {
 func takesOff(s *Entities, e *entity.Entity, _ *Mob, d *deed) { e.Switch(s.known.noGravity, d.n > 0) }
 
 // line is the way to a place from which nothing separates a being, block by block. It keeps off the ground in between.
-func (t *thought) line(to geom.BlockPos) {
+// It returns false when a place on it is one of those that the being never enters.
+func (t *thought) line(to geom.BlockPos) bool {
 	m, f, from := &t.m.mind, t.w.paths, blockAt(t.b.Pos)
 	if away := middle(from); max(math.Abs(float64(to.X)-away.X), math.Abs(float64(to.Y)-away.Y), math.Abs(float64(to.Z)-away.Z)) > wingFar {
 		m.way = append(m.way, to)
-		return
+		return true
 	}
 	d := geom.BlockPos{X: to.X - from.X, Y: to.Y - from.Y, Z: to.Z - from.Z}
 	n := max(max(d.X, -d.X), max(d.Y, -d.Y), max(d.Z, -d.Z), 1)
@@ -95,8 +96,12 @@ func (t *thought) line(to geom.BlockPos) {
 		if above := (geom.BlockPos{X: p.X, Y: p.Y + 1, Z: p.Z}); i > 0 && i < last && f.Kind(p) == path.Walkable && f.Kind(above) == path.Open {
 			p = above
 		}
+		if on := f.Kind(p); i > 0 && t.m.kind.costs[on] < 0 && !(on == path.Rail && t.onRails()) {
+			return false
+		}
 		m.way = append(m.way, p)
 	}
+	return true
 }
 
 // skips reports whether a being with wings turns to the place after the next one. It does so early, so that it flies in curves.

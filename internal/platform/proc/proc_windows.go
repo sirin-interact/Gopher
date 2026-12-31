@@ -57,6 +57,8 @@ func launch(cmd *exec.Cmd) error { return cmd.Start() }
 func adjust(int, int) error      { return nil }
 func forget(int)                 {}
 
+const killedCode = 1 // that os.Process.Kill gives
+
 func exitOf(s *os.ProcessState) Exit { return Exit{Code: s.ExitCode()} }
 
 // Reap collects orphans when this process is pid 1 of a container. Only Linux needs it.

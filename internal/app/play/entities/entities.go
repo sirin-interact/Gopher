@@ -281,6 +281,7 @@ type room struct {
 	scorch         float64 // chance of the sun to set on fire in a tick
 	now            ambience.Scene
 	cramming       int32
+	storms         bool    // there is a thunderstorm, in which monsters appear by day
 	griefs         bool    // beings may change blocks and pick things up
 	cartPace       float64 // blocks per tick in the experiment for minecarts
 	border         border

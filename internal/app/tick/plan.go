@@ -45,10 +45,11 @@ type job struct {
 	open       int32 // intents left for the commit phase
 }
 
-// task is one call of Compute.
+// task is one call of Compute or ComputePart.
 type task struct {
 	job      int32
 	lo, hi   int32 // chunks of the region
+	part     int32 // of the only chunk, counted from 1, or 0 for all of what the chunks have
 	worker   int32
 	from, to int32 // intents in the buffer of the worker
 	local    int32
@@ -150,22 +151,56 @@ func (p *plan) collect(t *Tick) (total time.Duration) {
 	return total
 }
 
-// split cuts expensive regions into chunks so that none of them holds up the phase.
+// split cuts expensive regions into chunks so that none of them holds up the phase, and the chunks of a system that shares
+// them into their parts.
 func (p *plan) split(total time.Duration) {
 	p.tasks = p.tasks[:0]
 	limit := max(total/time.Duration(2*len(p.workers)), minSplit)
 	for i := range p.jobs {
 		j := &p.jobs[i]
-		cost, size := j.region.loads[j.sys].cost, int32(regionChunks)
-		if len(p.workers) > 1 && cost > limit {
-			cost, size = cost/regionChunks, 1
-		}
+		cost := j.region.loads[j.sys].cost
 		j.first = int32(len(p.tasks))
-		for lo := int32(0); lo < regionChunks; lo += size {
-			p.tasks = append(p.tasks, task{job: int32(i), lo: lo, hi: lo + size, cost: cost})
+		switch s := p.e.parallel[j.sys]; {
+		case len(p.workers) == 1 || cost <= limit:
+			p.tasks = append(p.tasks, task{job: int32(i), hi: regionChunks, cost: cost})
+		case s.parts != nil:
+			p.divide(int32(i), s.parts, cost, limit)
+		default:
+			for lo := int32(0); lo < regionChunks; lo++ {
+				p.tasks = append(p.tasks, task{job: int32(i), lo: lo, hi: lo + 1, cost: cost / regionChunks})
+			}
 		}
 		j.end = int32(len(p.tasks))
 	}
+}
+
+// divide makes the tasks of an expensive region whose system knows the parts of its chunks. Each part is taken to cost the
+// same, and a chunk stays whole unless it is expensive by itself.
+func (p *plan) divide(job int32, s Divisible, cost, limit time.Duration) {
+	key := p.jobs[job].region.key
+	var parts [regionChunks]int32
+	all := int32(0)
+	for n := range parts {
+		parts[n] = int32(max(s.Parts(&p.e.tick, key, chunkIn(key, int32(n))), 0))
+		all += parts[n]
+	}
+	for n, own := range parts {
+		lo := int32(n)
+		switch whole := cost * time.Duration(own) / time.Duration(max(all, 1)); {
+		case own == 0:
+		case own == 1 || whole <= limit:
+			p.tasks = append(p.tasks, task{job: job, lo: lo, hi: lo + 1, cost: whole})
+		default:
+			for part := int32(1); part <= own; part++ {
+				p.tasks = append(p.tasks, task{job: job, lo: lo, hi: lo + 1, part: part, cost: whole / time.Duration(own)})
+			}
+		}
+	}
+}
+
+// chunkIn returns chunk n of a region.
+func chunkIn(key RegionKey, n int32) geom.ChunkPos {
+	return geom.ChunkPos{X: key.X<<RegionShift + n&(regionSide-1), Z: key.Z<<RegionShift + n>>RegionShift}
 }
 
 func (p *plan) runTask(w, item int) {
@@ -176,11 +211,15 @@ func (p *plan) runTask(w, item int) {
 	key := j.region.key
 	chunks := me.chunks[:0]
 	for n := tk.lo; n < tk.hi; n++ {
-		chunks = append(chunks, geom.ChunkPos{X: key.X<<RegionShift + n&(regionSide-1), Z: key.Z<<RegionShift + n>>RegionShift})
+		chunks = append(chunks, chunkIn(key, n))
 	}
 	from := len(me.intents)
 	start := p.e.clock.Now()
-	me.intents = s.sys.Compute(&p.e.tick, w, key, chunks, me.intents)
+	if tk.part > 0 {
+		me.intents = s.parts.ComputePart(&p.e.tick, w, key, chunks[0], int(tk.part-1), me.intents)
+	} else {
+		me.intents = s.sys.Compute(&p.e.tick, w, key, chunks, me.intents)
+	}
 	tk.cost = p.e.clock.Now() - start
 	if len(me.intents) < from {
 		panic("tick: " + s.name + " did not return the intents it was given")

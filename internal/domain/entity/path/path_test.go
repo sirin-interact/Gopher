@@ -8,6 +8,9 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/entity/entitytest"
 	"github.com/sirin-interact/gopher/internal/domain/entity/path"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/world"
+	"github.com/sirin-interact/gopher/internal/platform/offheap"
 )
 
 type scene struct {
@@ -26,9 +29,9 @@ func at(x, y, z int32) geom.BlockPos { return geom.BlockPos{X: x, Y: y, Z: z} }
 
 func TestWays(t *testing.T) {
 	thin, wide := path.Walks(0.6, 1.95), path.Walks(1.4, 0.9)
-	opener := thin
+	opener, railed := thin, thin
 	costs := path.Plain
-	costs[path.WoodenDoor] = 0
+	costs[path.WoodenDoor], railed.Rails = 0, true
 	opener.Costs = &costs
 	for _, c := range []struct {
 		name  string
@@ -67,6 +70,10 @@ func TestWays(t *testing.T) {
 			s.Fill(2, 64, -20, 2, 66, 20, "stone")
 			s.Fill(2, 64, 0, 2, 65, 0, "oak_door[open=true]")
 		}, thin, at(4, 64, 0), true, 4},
+		{"over rails", func(s scene) { s.Fill(2, 64, -20, 2, 64, 20, "rail") }, thin, at(4, 64, 0), false, 0},
+		{"around rails", func(s scene) { s.Fill(2, 64, -3, 2, 64, 3, "rail") }, thin, at(4, 64, 0), true, 10},
+		{"over rails from other rails", func(s scene) { s.Fill(2, 64, -20, 2, 64, 20, "rail") }, railed, at(4, 64, 0), true, 4},
+		{"over sunken rails", func(s scene) { s.Fill(2, 62, -20, 2, 62, 20, "stone"); s.Fill(2, 63, -20, 2, 63, 20, "rail") }, thin, at(4, 64, 0), true, 4},
 		{"across water", func(s scene) { s.Fill(2, 63, -20, 3, 63, 20, "water"); s.Fill(2, 62, -20, 3, 62, 20, "stone") }, thin, at(5, 64, 0), true, 0},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -335,3 +342,230 @@ func benchFind(b *testing.B, to geom.BlockPos, visits int) {
 
 func BenchmarkStroll(b *testing.B)      { benchFind(b, at(-7, 64, 5), 256) }
 func BenchmarkUnreachable(b *testing.B) { benchFind(b, at(10, 64, 0), 256) }
+
+// unknown hides from a finder that its blocks are those of a world, so that it looks at every block.
+type unknown struct{ world.Blocks }
+
+// A finder that knows what the sections around hold says the same about every place as one that looks at each block,
+// also right after blocks have changed.
+func TestSectionsTellWhatIsAround(t *testing.T) {
+	d := entitytest.New()
+	states, err := world.NewStates(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	slots, err := offheap.New[world.Class, world.Ref](64<<20, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer slots.Close()
+	dim := &world.Dimension{Key: "minecraft:overworld", MinY: -16, Sections: 3}
+	if err := dim.Bind(slots, states); err != nil {
+		t.Fatal(err)
+	}
+	w := world.New(dim)
+	for x := int32(-1); x <= 0; x++ {
+		for z := int32(-1); z <= 0; z++ {
+			if err := w.Add(dim.NewColumn(geom.ChunkPos{X: x, Z: z})); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	state := func(name string) registry.State {
+		s, err := d.ParseState(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	var usual, minded, many []registry.State
+	for _, name := range []string{"air", "air", "air", "stone", "stone", "oak_slab", "oak_fence"} {
+		usual = append(usual, state(name))
+	}
+	for _, name := range []string{"water", "lava", "cactus", "fire", "magma_block", "sweet_berry_bush"} {
+		minded = append(minded, state(name))
+	}
+	for s := range d.States {
+		many = append(many, registry.State(s))
+	}
+	terrain := path.NewTerrain(d)
+	quick, slow := terrain.Finder(w, dim.MinY), terrain.Finder(unknown{w}, dim.MinY)
+	r := rand.New(rand.NewPCG(3, 4))
+	spot := func() geom.BlockPos { return at(r.Int32N(40)-20, r.Int32N(56)-20, r.Int32N(40)-20) }
+	kinds := map[path.Kind]int{}
+	compare := func(round int, p geom.BlockPos) {
+		got, want := quick.Kind(p), slow.Kind(p)
+		if got != want {
+			t.Fatalf("round %d: the place %v is of kind %d, a look at every block says %d", round, p, got, want)
+		}
+		kinds[got]++
+	}
+	const each = 20 // rounds in the same land
+	for round := range 24 * each {
+		harm := minded[round/each%len(minded)] // the only thing to mind in this land
+		if round%each == 0 {
+			for x := int32(-16); x < 16; x++ {
+				for z := int32(-16); z < 16; z++ {
+					for y := dim.MinY; y < dim.MinY+dim.Height(); y++ {
+						s := usual[r.IntN(len(usual))]
+						if y > 8 && r.IntN(3) > 0 {
+							s = usual[0]
+						}
+						w.Set(at(x, y, z), s)
+					}
+				}
+			}
+			if round/each%8 == 5 { // more kinds of blocks in a section than its short list has room for
+				for i, s := range many {
+					w.Set(at(-16+int32(i&15), 20+int32(i>>8), -16+int32(i>>4&15)), s)
+				}
+			}
+			for c := range w.All() {
+				c.Compact() // or the sections would remember what the last land had
+			}
+		}
+		for range 300 {
+			compare(round, spot())
+		}
+		for range 1 + r.IntN(2) {
+			p := spot()
+			w.Set(p, harm)
+			for dx := int32(-1); dx <= 1; dx++ {
+				for dy := int32(-1); dy <= 2; dy++ {
+					for dz := int32(-1); dz <= 1; dz++ {
+						compare(round, at(p.X+dx, p.Y+dy, p.Z+dz))
+					}
+				}
+			}
+			if r.IntN(2) == 0 {
+				w.Set(p, usual[0])
+				compare(round, at(p.X, p.Y+1, p.Z))
+			}
+		}
+		if round%7 == 0 {
+			quick.Forget()
+		}
+	}
+	for _, k := range []path.Kind{path.Open, path.Walkable, path.Blocked, path.NearWater, path.NearFire, path.NearThorns} {
+		if kinds[k] < 50 {
+			t.Errorf("only %d places of kind %d were looked at: %v", kinds[k], k, kinds)
+		}
+	}
+}
+
+func BenchmarkStrollOnLand(b *testing.B) {
+	d := entitytest.New()
+	states, err := world.NewStates(d)
+	if err != nil {
+		b.Fatal(err)
+	}
+	slots, err := offheap.New[world.Class, world.Ref](64<<20, nil)
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer slots.Close()
+	dim := &world.Dimension{Key: "minecraft:overworld", MinY: -64, Sections: 24}
+	if err := dim.Bind(slots, states); err != nil {
+		b.Fatal(err)
+	}
+	w := world.New(dim)
+	for x := int32(-2); x < 2; x++ {
+		for z := int32(-2); z < 2; z++ {
+			if err := w.Add(dim.NewColumn(geom.ChunkPos{X: x, Z: z})); err != nil {
+				b.Fatal(err)
+			}
+		}
+	}
+	stone, _ := d.ParseState("stone")
+	for x := int32(-32); x < 32; x++ {
+		for z := int32(-32); z < 32; z++ {
+			w.Set(at(x, 63, z), stone)
+			if (x*7+z*13)%11 == 0 {
+				w.Set(at(x, 64, z), stone)
+			}
+		}
+	}
+	water, _ := d.ParseState("water")
+	for _, c := range []struct {
+		name   string
+		blocks world.Blocks
+		pond   bool
+	}{{"sections", w, false}, {"blocks", unknown{w}, false}, {"sections, with ponds", w, true}, {"blocks, with ponds", unknown{w}, true}} {
+		if c.pond { // off the way, but in every section that it leads through
+			for x := int32(-2); x < 2; x++ {
+				for z := int32(-2); z < 2; z++ {
+					w.Set(at(x*16+15, 70, z*16+15), water)
+				}
+			}
+		}
+		b.Run(c.name, func(b *testing.B) {
+			finder := path.NewTerrain(d).Finder(c.blocks, dim.MinY)
+			who := path.Walks(0.6, 1.95)
+			var way []geom.BlockPos
+			b.ReportAllocs()
+			for b.Loop() {
+				way, _ = finder.Find(way[:0], &who, at(1, 64, 1), at(-20, 64, 17), 0, 60, 256)
+			}
+		})
+	}
+}
+
+// A finder remembers the sections of a few chunks only. Those of many chunks that have changed equally often, and of which
+// every third one has water, must not be taken for each other.
+func TestSectionsOfManyChunks(t *testing.T) {
+	d := entitytest.New()
+	states, err := world.NewStates(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	slots, err := offheap.New[world.Class, world.Ref](64<<20, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer slots.Close()
+	dim := &world.Dimension{Key: "minecraft:overworld", MinY: 0, Sections: 2}
+	if err := dim.Bind(slots, states); err != nil {
+		t.Fatal(err)
+	}
+	w := world.New(dim)
+	stone, _ := d.ParseState("stone")
+	water, _ := d.ParseState("water")
+	const chunks = 400
+	for x := int32(0); x < chunks; x++ {
+		if err := w.Add(dim.NewColumn(geom.ChunkPos{X: x, Z: x % 7})); err != nil {
+			t.Fatal(err)
+		}
+		low := at(x*16, 0, x%7*16)
+		for dx := int32(4); dx < 12; dx++ {
+			for dz := int32(4); dz < 12; dz++ {
+				w.Set(at(low.X+dx, 3, low.Z+dz), stone)
+			}
+		}
+		if x%3 == 0 {
+			w.Set(at(low.X+8, 4, low.Z+8), water)
+		} else {
+			w.Set(at(low.X+8, 4, low.Z+8), stone) // so that it has changed as often
+		}
+	}
+	terrain := path.NewTerrain(d)
+	quick, slow := terrain.Finder(w, dim.MinY), terrain.Finder(unknown{w}, dim.MinY)
+	r := rand.New(rand.NewPCG(6, 7))
+	wet, dry := 0, 0
+	for range 20000 {
+		x := r.Int32N(chunks)
+		p := at(x*16+5+r.Int32N(6), 4, x%7*16+5+r.Int32N(6))
+		got, want := quick.Kind(p), slow.Kind(p)
+		if got != want {
+			t.Fatalf("the place %v is of kind %d, a look at every block says %d", p, got, want)
+		}
+		switch got {
+		case path.NearWater:
+			wet++
+		case path.Walkable:
+			dry++
+		}
+	}
+	if wet < 1000 || dry < 1000 {
+		t.Errorf("%d places beside water and %d on dry land were looked at, that is no good test", wet, dry)
+	}
+}

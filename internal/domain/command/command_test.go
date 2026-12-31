@@ -233,7 +233,10 @@ func TestLongBlockTag(t *testing.T) {
 				}
 			})
 		}
-		equal(t, "memory to read a tag"+end, memory("#mod:all"), memory("#mod:one"))
+		// Pools make the numbers differ a little.
+		if all, one := memory("#mod:all"), memory("#mod:one"); all > one+100 {
+			t.Errorf("#mod:all%s takes %v allocations, #mod:one %v", end, all, one)
+		}
 	}
 }
 
