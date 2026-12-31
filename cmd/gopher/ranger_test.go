@@ -205,7 +205,7 @@ func (x *eavesdropper) walks() {
 
 func (x *eavesdropper) workers() {
 	x.Helper()
-	work := x.at(2, 1, 2)
+	work := x.at(2, 0, 2)
 	x.sets(work, "minecraft:composter")
 	x.order("summon minecraft:villager %d %d %d {Invulnerable:1b}", x.spot.X+3, x.spot.Y, x.spot.Z+3)
 	x.hears("Heard VillagerCareerChangeEvent farmer EMPLOYED")
@@ -240,7 +240,8 @@ func (x *eavesdropper) raids() {
 	x.allows("RaidTriggerEvent")
 	x.order("effect give Alice minecraft:bad_omen 1000")
 	x.hears("Heard RaidTriggerEvent Alice ONGOING 0 false 1")
-	x.hears("Heard RaidSpawnWaveEvent PILLAGER true true ONGOING 1 true 1")
+	// A quarter of the first waves has a vindicator, who leads them.
+	x.expect(regexp.MustCompile(`Heard RaidSpawnWaveEvent (PILLAGER|VINDICATOR) true true ONGOING 1 true 1\r?\n`), patience)
 	x.order("tick rate 20")
 	x.command("ranger raid")
 	x.hears("The raid 1 true 3 3 4 true true kept 0 true", "Its bar is GREEN SEGMENTED_10")
