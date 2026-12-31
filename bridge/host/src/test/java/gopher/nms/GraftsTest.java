@@ -10,6 +10,7 @@ import java.io.UncheckedIOException;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.ClassModel;
 import java.lang.classfile.constantpool.StringEntry;
+import java.lang.classfile.instruction.InvokeInstruction;
 import java.lang.constant.ClassDesc;
 import java.net.URISyntaxException;
 import java.nio.file.Files;
@@ -43,6 +44,23 @@ class GraftsTest {
         assertTrue(grafts.concerns(craft));
         assertEquals(List.of("getHandle()" + pig.descriptorString()), ClassFile.of().parse(grafts.graft(craft, empty)).methods().stream()
                 .map(method -> method.methodName().stringValue() + method.methodType().stringValue()).toList());
+    }
+
+    @Test
+    void unwrappingAnItemUsesTheLiveHandle() {
+        String craft = "org.bukkit.craftbukkit.inventory.CraftItemStack";
+        byte[] empty = ClassFile.of().build(ClassDesc.of(craft), type -> {});
+        for (String version : Differences.VERSIONS) {
+            Grafts grafts = new Grafts(Differences.of(version));
+            ClassModel model = ClassFile.of().parse(grafts.graft(craft, empty));
+            var unwrap = model.methods().stream()
+                    .filter(method -> method.methodName().equalsString("unwrap")).findFirst().orElseThrow();
+            assertTrue(unwrap.code().orElseThrow().elementStream()
+                    .filter(InvokeInstruction.class::isInstance)
+                    .map(InvokeInstruction.class::cast)
+                    .anyMatch(call -> call.owner().asInternalName().equals("gopher/nms/Bridges")
+                            && call.name().equalsString("liveHandle")), version);
+        }
     }
 
     @Test

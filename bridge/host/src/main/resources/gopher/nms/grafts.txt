@@ -651,7 +651,7 @@ static org.bukkit.craftbukkit.inventory.CraftItemStack getCraftStack(org.bukkit.
 static org.bukkit.inventory.ItemStack asBukkitMirror(ItemStack) = Bridges.mirror
 static org.bukkit.craftbukkit.inventory.CraftItemStack asCraftMirror(ItemStack) = Bridges.mirror
 static org.bukkit.craftbukkit.inventory.CraftItemStack asCraftCopy(org.bukkit.inventory.ItemStack) = Bridges.copy
-static ItemStack unwrap(org.bukkit.inventory.ItemStack) = Bridges.toOfficial
+static ItemStack unwrap(org.bukkit.inventory.ItemStack) = Bridges.liveHandle
 static org.bukkit.inventory.meta.ItemMeta getItemMeta(ItemStack) = Bridges.metaOf
 static boolean setItemMeta(ItemStack, org.bukkit.inventory.meta.ItemMeta) = Constants.setMeta
 
