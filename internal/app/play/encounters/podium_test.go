@@ -174,7 +174,7 @@ func TestPodiumDropsWhatIsInItsPlace(t *testing.T) {
 		podiumStands(b, false)
 		b.s.raisePodium(b.land, true)
 		podiumStands(b, true)
-		if lie, broken := len(b.all("item")), len(b.events(b.s.known.blockBreaks)); lie != 3 || broken != 2 {
+		if lie, broken := len(b.all("item")), len(b.events(b.s.known.blockBreaks)); lie != 9 || broken != 12 { // two torches when it closes, and four of them and the pillar when it opens again
 			b.t.Errorf("%d things on the ground, and %d blocks were seen to break", lie, broken)
 		}
 		b.pass(5)
@@ -194,8 +194,9 @@ func TestEggLiesOnTop(t *testing.T) {
 			b.s.raisePodium(b.land, true)
 			b.fill(0, 66, 0, 0, 70, 0, "air")
 			b.set(0, 66, 0, c.on)
+			lay := b.lying(c.lies)
 			b.s.layEgg(b.land, true)
-			if b.pass(5); b.name(0, c.y, 0) != "dragon_egg" || b.name(0, c.y+1, 0) != "air" || c.lies != "" && b.lying(c.lies) != 1 {
+			if b.pass(5); b.name(0, c.y, 0) != "dragon_egg" || b.name(0, c.y+1, 0) != "air" || c.lies != "" && b.lying(c.lies) != lay+1 {
 				b.t.Errorf("on %s: at %d is %s", c.on, c.y, b.name(0, c.y, 0))
 			}
 		}

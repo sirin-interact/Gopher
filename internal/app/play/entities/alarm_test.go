@@ -89,6 +89,7 @@ func TestVillagersHide(t *testing.T) {
 func TestWhereVillagersHide(t *testing.T) {
 	bed := func(x, y int32) geom.BlockPos { return geom.BlockPos{X: x, Y: y} }
 	inVillages(t, func(t *testing.T, b *lab, _ *testSky, _ *bobberFeels) {
+		b.place(0, 64, 0, 0, 64, 0, "air") // or they stand on the bell
 		for _, c := range []struct {
 			what  string
 			beds  []geom.BlockPos
@@ -108,7 +109,8 @@ func TestWhereVillagersHide(t *testing.T) {
 			}
 			seen := map[geom.BlockPos]bool{}
 			for range 30*len(c.wants) - 29 { // many push each other away
-				e, _, x := b.villager(0.5, 0.5)
+				e, m, x := b.villager(0.5, 0.5)
+				m.Modify(b.known.speed, out.Modifier{Key: "test:slow", Amount: -1, Op: 1}, false)
 				if x.search.next[homeClaim] = 1000; c.own != (geom.BlockPos{}) {
 					x.Mind.Home = Spot{b.level.Dim.Key, c.own}
 				}

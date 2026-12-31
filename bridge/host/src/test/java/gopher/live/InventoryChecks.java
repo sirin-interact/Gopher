@@ -6,10 +6,12 @@ import static gopher.live.LiveChecks.ticks;
 import static gopher.live.LiveChecks.world;
 import static gopher.value.Check.fails;
 import static gopher.value.Check.holds;
+import static gopher.value.Check.needsPack;
 import static gopher.value.Check.same;
 
 import com.google.gson.JsonParser;
 import gopher.live.inventory.HostInventory;
+import gopher.live.inventory.HostPlayerInventory;
 import gopher.live.inventory.Mirrors;
 import gopher.live.recipe.Choices;
 import gopher.value.item.Stacks;
@@ -30,6 +32,7 @@ import org.bukkit.GameMode;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.block.Block;
+import org.bukkit.block.ShulkerBox;
 import org.bukkit.entity.Item;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Zombie;
@@ -50,6 +53,7 @@ import org.bukkit.inventory.RecipeChoice;
 import org.bukkit.inventory.ShapedRecipe;
 import org.bukkit.inventory.ShapelessRecipe;
 import org.bukkit.inventory.SmithingTransformRecipe;
+import org.bukkit.inventory.meta.BlockStateMeta;
 
 /** Inventories of players, blocks and plugins. */
 final class InventoryChecks {
@@ -646,6 +650,104 @@ final class InventoryChecks {
         mine.setAmount(1);
         same(7, inventory.getItem(4).getAmount());
         inventory.clear();
+    }
+
+    /** Two plugins take an item each. When the second one is not heard, its reward is free. */
+    public static void allStacksOfOnePlaceSeeItsChanges() {
+        Player alice = player("Alice");
+        Block block = world().getBlockAt(0, 97, 0);
+        block.setType(Material.CHEST);
+        Inventory chest = Live.inventories().of(block, true);
+        chest.setItem(3, stones(5));
+        ItemStack first = chest.getItem(3);
+        ItemStack second = chest.getContents()[3];
+        takeOne(first);
+        takeOne(second);
+        same(3, chest.getItem(3).getAmount());
+        chest.setItem(3, new ItemStack(Material.DIAMOND));
+        takeOne(first);
+        same(new ItemStack(Material.DIAMOND), chest.getItem(3));
+
+        alice.setItemOnCursor(stones(5));
+        ItemStack cursor = alice.getItemOnCursor();
+        ItemStack again = alice.getItemOnCursor();
+        takeOne(cursor);
+        takeOne(again);
+        same(stones(3), alice.getItemOnCursor());
+        alice.setItemOnCursor(null);
+
+        Zombie zombie = world().spawn(alice.getLocation(), Zombie.class);
+        zombie.getEquipment().setHelmet(stones(5));
+        ItemStack helmet = zombie.getEquipment().getHelmet();
+        ItemStack hat = zombie.getEquipment().getHelmet();
+        takeOne(helmet);
+        takeOne(hat);
+        same(stones(3), zombie.getEquipment().getHelmet());
+        zombie.remove();
+    }
+
+    private static void takeOne(ItemStack stack) {
+        stack.setAmount(stack.getAmount() - 1);
+    }
+
+    /** One handler takes what the event names, another one what the hand holds. */
+    public static void eventsShareTheItemInTheHand() {
+        PlayerInventory inventory = player("Alice").getInventory();
+        inventory.setHeldItemSlot(2);
+        inventory.setItem(2, stones(5));
+        ItemStack ofEvent = ((HostPlayerInventory) inventory).held(0, Stacks.toWire(stones(5)));
+        ItemStack ofHand = inventory.getItemInMainHand();
+        takeOne(ofHand);
+        takeOne(ofEvent);
+        same(stones(3), inventory.getItem(2));
+        inventory.clear();
+    }
+
+    /** Plugins ask a database first and take the voucher on the thread that got the answer. */
+    public static void otherThreadsTakeItemsToo() throws Exception {
+        PlayerInventory inventory = player("Alice").getInventory();
+        Inventory shop = Bukkit.createInventory(null, 9);
+        inventory.setItem(5, stones(5));
+        inventory.setItem(6, stones(5));
+        shop.setItem(1, stones(5));
+        ItemStack[] vouchers = {inventory.getItem(5), inventory.getItem(6), shop.getItem(1)};
+        Thread other = new Thread(() -> {
+            for (ItemStack voucher : vouchers) {
+                takeOne(voucher);
+            }
+        });
+        other.start();
+        other.join();
+        inventory.setItem(6, new ItemStack(Material.DIAMOND));
+        ticks(1);
+        same(stones(4), inventory.getItem(5));
+        same(new ItemStack(Material.DIAMOND), inventory.getItem(6));
+        same(stones(4), shop.getItem(1));
+        inventory.clear();
+    }
+
+    /** What players take out of a box in the hand must not be in the box when the plugin puts it back into its item. */
+    public static void boxesInTheHandLoseWhatIsTaken() {
+        needsPack();
+        Player alice = player("Alice");
+        ItemStack item = new ItemStack(Material.SHULKER_BOX);
+        BlockStateMeta meta = (BlockStateMeta) item.getItemMeta();
+        ShulkerBox box = (ShulkerBox) meta.getBlockState();
+        box.getInventory().setItem(0, stones(5));
+        box.getInventory().setItem(1, stones(7));
+        InventoryView view = alice.openInventory(box.getInventory());
+        view.getTopInventory().setItem(0, null); // as a click does
+        view.getTopInventory().setItem(2, new ItemStack(Material.DIAMOND));
+        same(null, box.getInventory().getItem(0));
+        box.getInventory().setItem(1, stones(6));
+        same(stones(6), view.getTopInventory().getItem(1));
+        alice.closeInventory();
+        meta.setBlockState(box);
+        item.setItemMeta(meta);
+        Inventory now = ((ShulkerBox) ((BlockStateMeta) item.getItemMeta()).getBlockState()).getInventory();
+        same(null, now.getItem(0));
+        same(stones(6), now.getItem(1));
+        same(new ItemStack(Material.DIAMOND), now.getItem(2));
     }
 
     /** The same goes for the cursor, for what creatures wear and for things on the ground. Otherwise items double. */

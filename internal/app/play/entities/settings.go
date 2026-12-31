@@ -383,7 +383,7 @@ func (s *Entities) absorb(r *room, at geom.Vec3) (points int32) {
 	}
 	var near []*entity.Entity
 	r.ents.InBox(entity.Grow(geom.AABB{Min: at, Max: at}, reach, reach, reach), func(x *entity.Entity) bool {
-		if o, ok := x.Logic.(*Orb); ok && o.Value > 0 && o.Count > 0 && int64(points)+int64(o.Value)*int64(o.Count) <= int64(r.mostInOrb()) {
+		if o, ok := x.Logic.(*Orb); ok && !o.given && o.Value > 0 && o.Count > 0 && int64(points)+int64(o.Value)*int64(o.Count) <= int64(r.mostInOrb()) {
 			points += o.Value * o.Count
 			near = append(near, x)
 		}

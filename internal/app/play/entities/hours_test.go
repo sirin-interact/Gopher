@@ -1,6 +1,7 @@
 package entities
 
 import (
+	"math"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/tick"
@@ -91,27 +92,39 @@ func TestChildrenSleepByTheirOwnHours(t *testing.T) {
 	})
 }
 
-// TestVillagersStrollAlone compares how much they walk about with the official server. No player is there.
+// TestVillagersStrollAlone compares how much they walk about with the official server. No player is there. Those who meet others stand
+// together and walk less.
 func TestVillagersStrollAlone(t *testing.T) {
 	inVillages(t, func(t *testing.T, b *lab, sky *testSky, _ *bobberFeels) {
 		sky.day = 1000
 		b.place(0, 64, 0, 0, 64, 0, "air")
-		var folk []*entity.Entity
-		for i := range 12 {
-			e, _, _ := b.villager(float64(i%4*20)-30.5, float64(i/4*20)-20.5)
-			folk = append(folk, e)
-		}
-		moves, n := 0.0, 0.0
-		for range 2000 {
-			b.pass(1)
-			for _, e := range folk {
-				if n++; e.Logic.(*Mob).moving() {
-					moves++
+		for _, c := range []struct {
+			folk, ticks int
+			x, z        float64 // of the first one
+			share       float64 // of the time, officially
+		}{{1, 8000, 0.5, 0.5, 0.445}, {12, 2000, -30.5, -20.5, 0.305}} {
+			moves, n := 0.0, 0.0
+			for range 12 {
+				var folk []*entity.Entity
+				for i := range c.folk {
+					e, _, _ := b.villager(c.x+float64(i%4*20), c.z+float64(i/4*20))
+					folk = append(folk, e)
+				}
+				for range c.ticks {
+					b.pass(1)
+					for _, e := range folk {
+						if n++; e.Logic.(*Mob).moving() {
+							moves++
+						}
+					}
+				}
+				for _, e := range folk {
+					b.exit(e, entity.Discarded)
 				}
 			}
-		}
-		if share := moves / n; share < 0.2 || share > 0.65 { // officially .5, here about a third
-			t.Errorf("they walk for %.2f of the time", share)
+			if share := moves / n; math.Abs(share-c.share) > 0.04 {
+				t.Errorf("%d walk for %.3f of the time, not %.3f", c.folk, share, c.share)
+			}
 		}
 	})
 }

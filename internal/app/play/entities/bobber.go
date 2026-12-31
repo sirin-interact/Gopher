@@ -200,7 +200,7 @@ func (h *Bobber) hits(w *worker, e *entity.Entity, way geom.Vec3) (hangs bool) {
 		to = block.At
 	}
 	share := math.Inf(1)
-	w.room.ents.Around(entity.Grow(sweptBox(e.Body.Box(), way), 1, 1, 1), func(o *entity.Entity) bool {
+	w.room.ents.Around(reachable(e.Body.Box(), way), func(o *entity.Entity) bool {
 		if o == e || o == by || o.ID == by.Vehicle || o.Vehicle != 0 && (o.Vehicle == by.Vehicle || o.Vehicle == by.ID) || !w.s.hookable(o) || slices.Contains(h.spared, o.ID) {
 			return true
 		}

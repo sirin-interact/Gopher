@@ -369,7 +369,7 @@ func (s *Entities) bottleBreath(p *Player, slot int, st item.Stack) bool {
 	c := cloud.Logic.(*Cloud)
 	c.Radius -= breathTaken
 	c.show(s, cloud)
-	s.play(p.Entity, "minecraft:item.bottle.fill_dragonbreath", 1, 1, true)
+	s.sound(r.Level, p.Body.Pos, "minecraft:item.bottle.fill_dragonbreath", sourceNeutral, 1, 1)
 	full := item.Stack{Item: breath, Count: 1}
 	switch {
 	case p.Abilities.Instabuild:
@@ -396,10 +396,10 @@ func (c *Cloud) bind(s *Entities, l *tick.Level, id entity.ID) {
 
 func (c *Cloud) show(s *Entities, e *entity.Entity) {
 	const class = "AreaEffectCloud"
-	if slot := s.Types.Of(e.Type, class, "DATA_RADIUS"); slot != entity.NoSlot {
+	if slot := s.Types.Of(e.Type, class, "DATA_RADIUS"); slot != entity.NoSlot && (e.Meta[slot] != nil || c.Radius != cloudRadius) {
 		e.SetFloat(slot, float32(c.Radius))
 	}
-	if slot := s.Types.Of(e.Type, class, "DATA_WAITING"); slot != entity.NoSlot {
+	if slot := s.Types.Of(e.Type, class, "DATA_WAITING"); slot != entity.NoSlot && e.Age > 0 {
 		e.Set(slot, e.Age < c.Waits)
 	}
 	if slot := s.Types.Of(e.Type, class, "DATA_PARTICLE"); slot != entity.NoSlot && e.Meta[slot] == nil {
@@ -414,12 +414,13 @@ func (c *Cloud) show(s *Entities, e *entity.Entity) {
 func (c *Cloud) act(_ *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent {
 	e.Next = e.Body
 	dst = append(dst, moved(e))
-	if c.Lasts != Endless && int64(e.Age) >= int64(c.Waits)+int64(c.Lasts) || c.Radius < cloudLeast {
+	age := e.Age + 1 // with this tick
+	if c.Lasts != Endless && int64(age) >= int64(c.Waits)+int64(c.Lasts) || c.Radius < cloudLeast {
 		return append(dst, removeLater(e.ID, Despawned))
 	}
-	if e.Age >= c.Waits {
+	if age >= c.Waits {
 		c.Radius = min(c.Radius+c.Fades, cloudWidest)
-		if e.Age%cloudEvery == 0 {
+		if age%cloudEvery == 0 {
 			dst = append(dst, tick.Intent{Kind: tick.Custom, Do: c.work})
 		}
 	}

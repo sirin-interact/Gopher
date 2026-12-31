@@ -161,8 +161,7 @@ func (g *Game) beginMap(p *person, off bool) bool {
 	if !p.alive() {
 		return true
 	}
-	if now := p.screen.Inv.Get(slot); now.Empty() || now.Item != st.Item { // a plugin has heard of the map
-		p.screen.Give(made)
+	if now := p.screen.Inv.Get(slot); now.Empty() || now.Item != st.Item { // a plugin has heard of the map and taken the empty one away
 		return true
 	}
 	if !p.Creative() {

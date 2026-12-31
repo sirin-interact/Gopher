@@ -106,20 +106,40 @@ func (b *Bot) onChunk(r *layout.Reader) error {
 	return nil
 }
 
-// Settle waits until the bot has everything that the server owes it: its inventory, all chunks in view, and the end of what has begun.
+// Settle waits for the inventory, the chunks within the view distance
+// and the end of any open batch or bundle.
 func (b *Bot) Settle(ctx context.Context) error {
-	var missing error
-	err := b.await(ctx, func() (bool, error) {
-		missing = b.owed()
-		return missing == nil, nil
-	})
-	if err != nil && ctx.Err() != nil {
-		return fmt.Errorf("%w: %w", err, missing)
-	}
+	_, err := b.settle(ctx, false)
 	return err
 }
 
-func (b *Bot) owed() error {
+// FinalStats waits as Settle does, including the outer chunks Gopher sends.
+// It takes the snapshot under the same lock as the final check. On error
+// it returns the partial counts for the report.
+func (b *Bot) FinalStats(ctx context.Context) (Stats, error) {
+	return b.settle(ctx, true)
+}
+
+func (b *Bot) settle(ctx context.Context, fullView bool) (Stats, error) {
+	var stats Stats
+	var missing error
+	err := b.await(ctx, func() (bool, error) {
+		if missing = b.owed(fullView); missing != nil {
+			return false, nil
+		}
+		stats = b.stats
+		return true, nil
+	})
+	if err != nil {
+		if ctx.Err() != nil && missing != nil {
+			err = fmt.Errorf("%w: %w", err, missing)
+		}
+		return b.Stats(), err
+	}
+	return stats, nil
+}
+
+func (b *Bot) owed(fullView bool) error {
 	at := blockAt(b.body.pos).Chunk()
 	switch {
 	case !b.spawned:
@@ -136,13 +156,26 @@ func (b *Bot) owed() error {
 	view := min(b.view, int32(b.options.View))
 	for x := -view; x <= view; x++ {
 		for z := -view; z <= view; z++ {
+			if !expectedChunk(x, z, view, fullView) {
+				continue
+			}
 			p := geom.ChunkPos{X: b.center.X + x, Z: b.center.Z + z}
-			if x*x+z*z <= view*view && b.world.columns[p] == nil {
+			if b.world.columns[p] == nil {
 				return fmt.Errorf("chunk %d %d is missing", p.X, p.Z)
 			}
 		}
 	}
 	return nil
+}
+
+func expectedChunk(x, z, view int32, fullView bool) bool {
+	if !fullView {
+		return x*x+z*z <= view*view
+	}
+	// Match publish.area.has. A closed batch can still leave another
+	// batch of chunks at the edge of the view on its way.
+	dx, dz := max(0, abs(x)-1), max(0, abs(z)-1)
+	return dx*dx+dz*dz < view*view
 }
 
 func (b *Bot) loaded(p geom.ChunkPos) (*column, error) {

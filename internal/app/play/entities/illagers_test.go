@@ -1638,6 +1638,7 @@ func TestWitchOfAPatrol(t *testing.T) {
 	inIllagerLabs(t, func(t *testing.T, b *lab) {
 		b.raidWatcher(0.5, 20.5)
 		e, m := b.put("witch", 0.5, 64, 0.5)
+		m.Modify(b.known.speed, out.Modifier{Key: "test:slow", Amount: -1, Op: 1}, false) // or it walks away
 		mate, n := b.put("pillager", -2.5, 64, 0.5)
 		n.Still = true
 		golem, _ := b.put("iron_golem", 6.5, 64, 0.5)
@@ -2671,7 +2672,7 @@ func TestVexesFly(t *testing.T) {
 		b.until("it hits", 40, func() bool { return p.Health < 20 })
 		equal(t, "charges after the hit", x.charges, false)
 		drifts, charges := 0, 0
-		for range 8000 {
+		for range 12000 { // 15 to 28 charges in 4000 ticks, by luck
 			b.SetHealth(p.Entity, 20)
 			bound, was := x.pace, x.charges
 			b.pass(1)
@@ -2684,7 +2685,7 @@ func TestVexesFly(t *testing.T) {
 				drifts++
 			}
 		}
-		if charges < 20 || drifts < 20 {
+		if charges < 45 || drifts < 60 {
 			t.Errorf("%d charges and %d drifts", charges, drifts)
 		}
 	})
@@ -2697,6 +2698,7 @@ func TestRavagerAndShields(t *testing.T) {
 		p, client := b.join("Anna", 0.5, 64, 0.5)
 		p.Inventory.Set(inventorySlots[OffHand], b.stack("shield", 1))
 		e, m := b.put("ravager", 0.5, 64, 2.6)
+		m.Still = true // or it may walk before it bites
 		x := m.Nature.(*Ravager)
 		b.Look(p.Entity, geom.Rot{})
 		b.UseItem(p, true)
@@ -2712,7 +2714,7 @@ func TestRavagerAndShields(t *testing.T) {
 		}
 		stuns, pushes := 0, 0
 		for range 200 {
-			p.pause, p.Body.Vel, client.got = 0, geom.Vec3{}, nil
+			p.pause, p.Body.Vel, p.sway, client.got = 0, geom.Vec3{}, sway{}, nil
 			*x = Ravager{}
 			p.Inventory.Set(inventorySlots[OffHand], b.stack("shield", 1))
 			m.deeds = append(m.deeds[:0], deed{do: strikes, other: p.ID})
@@ -3105,7 +3107,7 @@ func TestRavagersGoOnAfterBites(t *testing.T) {
 	})
 }
 
-// A ravager that bites somebody who walks around it looks for new ways all the time, also during a bite, and does not stop for long.
+// A ravager that bites somebody who walks around it does not stop for long.
 func TestRavagersFollowWhomTheyBite(t *testing.T) {
 	inIllagerLabs(t, func(t *testing.T, b *lab) {
 		p, _ := b.join("Anna", 3.5, 64, 0.5)
@@ -3174,23 +3176,21 @@ func TestHedgesHoldRavagersUp(t *testing.T) {
 	})
 }
 
-// A wall that appears in its way stops a ravager one step before it. Until then it keeps its way, as long as its target stands still.
+// A wall that appears between a ravager and somebody who stands still stops it one step before the wall.
 func TestWallsStopRavagers(t *testing.T) {
 	inIllagerLabs(t, func(t *testing.T, b *lab) {
 		p, _ := b.join("Anna", 20.5, 64, 0.5)
-		e, m := b.put("ravager", 0.5, 64, 0.5)
+		e, _ := b.put("ravager", 0.5, 64, 0.5)
 		b.SetTarget(e, p.Entity, AimByPlugin)
 		b.until("it is on its way", 60, func() bool { return e.Body.Pos.X > 2 })
-		kept, high := m.mind.since, 0.0
 		b.pass(15)
 		b.blocks.Fill(15, 64, -4, 15, 67, 4, "stone")
-		b.pass(5)
-		equal(t, "it keeps its way", m.mind.since, kept)
-		b.until("it stops", 60, func() bool {
-			high = max(high, e.Body.Pos.Y)
-			return m.mind.since != kept
+		was, high := 0.0, 0.0
+		b.until("it stops", 65, func() bool {
+			pace := e.Body.Pos.X - was
+			was, high = e.Body.Pos.X, max(high, e.Body.Pos.Y)
+			return pace < 0.05
 		})
-		b.pass(3)
 		if x := e.Body.Pos.X; x < 12.6 || x > 13.2 || high > 64 {
 			t.Errorf("it stops at %v and has been at a height of %v", x, high)
 		}

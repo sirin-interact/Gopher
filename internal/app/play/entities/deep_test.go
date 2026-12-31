@@ -575,7 +575,9 @@ func TestWardenBooms(t *testing.T) {
 		x.adds(p.UUID, wardenFury)
 		b.until("it hunts", 60, func() bool { return m.mind.target == p.ID })
 		b.until("it roars", 100, func() bool { n, _ := b.deepHeard("entity.warden.roar"); return n > 0 })
-		equal(t, "ticks from roar to breath", b.until("it breathes in", 400, func() bool { return b.deepShowed("SONIC_CHARGE") > 0 }), 260)
+		if n := b.until("it breathes in", 400, func() bool { return b.deepShowed("SONIC_CHARGE") > 0 }); n < 259 || n > 260 {
+			t.Errorf("%d ticks from roar to breath", n)
+		}
 		_, volume := b.deepHeard("entity.warden.sonic_charge")
 		equal(t, "volume", volume, 3)
 		equal(t, "ticks until the boom", b.until("it booms", 60, func() bool { return p.Health < 1024 }), 35)

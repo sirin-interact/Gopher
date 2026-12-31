@@ -85,7 +85,7 @@ type Listener interface {
 type Repair struct {
 	Made      item.Stack
 	Cost      int32 // levels
-	Materials int32 // taken from the second slot
+	Materials int32 // taken from the second slot, 0 for all of them unless it only gives a name
 	Limits
 }
 

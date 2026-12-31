@@ -329,6 +329,7 @@ type Blocks struct {
 	gone              *level   // stands in for those that were removed
 	rand              *rand.Rand
 	shapes            *entity.Shapes
+	barren            bool // nothing falls out of what breaks just now
 
 	fitsInBox            func(item.Stack) bool
 	transforms           map[string][]Transform // of the tables, by tool

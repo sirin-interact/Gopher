@@ -335,7 +335,7 @@ func happyJoins(rank int8, pace float64) goal {
 		if o == nil || between(o.Body.Pos, t.b.Pos) <= happyNear*happyNear {
 			return false
 		}
-		x.friend, x.bored, t.m.mind.retry = o.ID, happyBoredom, 0
+		x.friend, x.bored = o.ID, happyBoredom
 		return true
 	}, stay: func(t *thought) bool {
 		x := t.m.Nature.(*HappyGhast)

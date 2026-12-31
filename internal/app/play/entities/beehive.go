@@ -140,7 +140,7 @@ func (s *Entities) LeaveHive(l *tick.Level, front geom.BlockPos, bee *nbt.Compou
 		x.show(s, e)
 	}
 	if !s.appear(e, l, FromHive) {
-		return false
+		return !alive(e) // it has come out, but somebody took it away at once
 	}
 	s.sound(l, door, "minecraft:block.beehive.exit", sourceBlocks, 1, 1)
 	if x != nil && angryAt != nil {

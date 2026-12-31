@@ -35,6 +35,10 @@ func (s *Server) crash(v any, stack []byte) int {
 			s.saveAfterCrash("save the worlds", g.Worlds.Save)
 		}
 		s.attempt("disconnect the players", func() { g.Players.Disconnect(crashedMessage) })
+		if s.worldsOpen { // once more, because what players take along or leave behind must not be in both places
+			s.saveAfterCrash("save the players", g.Players.Save)
+			s.saveAfterCrash("save the worlds", g.Worlds.Save)
+		}
 		if s.stopServe != nil {
 			s.attempt("close the connections", s.stopServe)
 		}

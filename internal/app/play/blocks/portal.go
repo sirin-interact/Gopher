@@ -201,6 +201,15 @@ func insidePortal(l *level, p pos, s state, e being) {
 	}
 }
 
+// endPortalTop is the height of its upper face.
+const endPortalTop = 0.75
+
+func insideEndPortal(l *level, p pos, s state, e being) {
+	if e.Body.Box().Min.Y < float64(p.Y)+endPortalTop {
+		insidePortal(l, p, s, e)
+	}
+}
+
 const (
 	gatewayRests = 40   // ticks
 	gatewayShows = 2400 // ticks between two beams

@@ -52,16 +52,21 @@ func strolls(rank int8, pace float64, every int32) goal {
 	const patience = 100
 	return goal{name: "water_avoiding_random_stroll", rank: rank, uses: walks, begin: func(t *thought) bool {
 		m := &t.m.mind
-		if m.idle >= patience && !t.m.kind.roves || len(t.e.Riders) > 0 || m.dice.below(every) != 0 || !t.mayLook() {
-			return false
-		}
-		side := int32(10)
-		if t.m.fluids.Water > 0 && !t.m.kind.strict {
-			side = 15
-		}
-		to, ok := t.spot(side, 7, nil, true)
-		return ok && t.leave(to, pace)
+		return (m.idle < patience || t.m.kind.roves) && m.dice.below(every) == 0 && t.saunters(pace)
 	}, stay: walking, end: halts}
+}
+
+// saunters sets out to some place around.
+func (t *thought) saunters(pace float64) bool {
+	if len(t.e.Riders) > 0 || !t.mayLook() {
+		return false
+	}
+	side := int32(10)
+	if t.m.fluids.Water > 0 && !t.m.kind.strict {
+		side = 15
+	}
+	to, ok := t.spot(side, 7, nil, true)
+	return ok && t.leave(to, pace)
 }
 
 const lookOdds = 0.02
@@ -128,18 +133,22 @@ func (t *thought) mob(id entity.ID) (*entity.Entity, *Mob) {
 // panics makes a being run from what hurts it.
 func panics(rank int8, pace float64) goal {
 	return goal{name: "panic", rank: rank, uses: walks, begin: func(t *thought) bool {
-		m := t.m
-		if t.e.Age >= m.scared && m.Fire <= 0 || !t.mayLook() {
-			return false
-		}
-		if m.Fire > 0 {
-			if at, ok := t.water(5); ok {
-				return t.leave(at, pace)
-			}
-		}
-		to, ok := t.place(5, 4, nil)
-		return ok && t.leave(to, pace)
+		return (t.e.Age < t.m.scared || t.m.Fire > 0) && t.bolts(pace)
 	}, stay: walking, end: halts}
+}
+
+// bolts sets out to some place close by, or to water when a being is on fire.
+func (t *thought) bolts(pace float64) bool {
+	if !t.mayLook() {
+		return false
+	}
+	if t.m.Fire > 0 {
+		if at, ok := t.water(5); ok {
+			return t.leave(at, pace)
+		}
+	}
+	to, ok := t.place(5, 4, nil)
+	return ok && t.leave(to, pace)
 }
 
 // water finds the closest water around a being on its own level.
@@ -168,8 +177,13 @@ func (k *species) eats(st item.Stack) bool {
 const temptSight = 64 // more than any being can be tempted from
 
 // tempted makes a being follow a player who holds its food.
-func tempted(rank int8, pace float64) goal {
-	const near, calm = 6.25, 50
+func tempted(rank int8, pace float64) goal { return tempts(rank, pace, temptedNear) }
+
+const temptedNear = 2.5 // blocks from the food at which most beings stop
+
+// tempts is tempted for a being that stops at some distance.
+func tempts(rank int8, pace, near float64) goal {
+	const calm = 50
 	holds := func(t *thought, p *Player) bool {
 		return t.m.kind.eats(p.Gear[MainHand]) || t.m.kind.eats(p.Gear[OffHand])
 	}
@@ -200,7 +214,7 @@ func tempted(rank int8, pace float64) goal {
 	}, run: func(t *thought) {
 		p := t.player(t.m.mind.feeder)
 		t.lookAtEntity(p.Entity, mostHeadTurn+20)
-		if between(p.Body.Pos, t.b.Pos) < near {
+		if between(p.Body.Pos, t.b.Pos) < near*near {
 			t.halt()
 		} else {
 			t.chase(p.Entity, pace, 1)
@@ -210,33 +224,6 @@ func tempted(rank int8, pace float64) goal {
 		t.halt()
 	}}
 }
-
-// chase keeps a being on the way to another one without looking for a new way all the time.
-func (t *thought) chase(o *entity.Entity, pace float64, reach int32) {
-	m := &t.m.mind
-	if m.retry--; m.retry > 0 || t.walking() && between(o.Body.Pos, m.goal) < 1 && m.dice.below(10) != 0 || !t.mayLook() {
-		return
-	}
-	m.retry = 2 + m.dice.below(4)
-	far := between(o.Body.Pos, t.b.Pos)
-	if far > 32*32 {
-		m.retry += 5
-	} else if far > 16*16 {
-		m.retry += 2
-	}
-	t.after = o.ID
-	found := t.walk(o.Body.Pos, pace, reach)
-	t.after = 0
-	if found {
-		m.failed = 0
-		return
-	}
-	// It is less and less eager where there is no way.
-	m.failed = min(m.failed+1, mostFailed)
-	m.retry += 7 * m.failed
-}
-
-const mostFailed = 4
 
 // closest finds the nearest being around that fits.
 func (t *thought) closest(side, up float64, fits func(*entity.Entity, *Mob) bool) (best *entity.Entity) {
@@ -389,7 +376,7 @@ func chews(s *Entities, e *entity.Entity, _ *Mob, _ *deed) {
 func shuns(rank int8, class string, reach, slow, fast float64) goal {
 	return goal{name: "avoid_entity", rank: rank, uses: walks, begin: func(t *thought) bool {
 		o := t.menaced(class, reach)
-		if o == nil || !t.mayLook() {
+		if o == nil || between(o.Body.Pos, t.b.Pos) > reach*reach || !t.mayLook() {
 			return false
 		}
 		from := o.Body.Pos

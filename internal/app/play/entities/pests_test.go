@@ -714,7 +714,7 @@ func TestEndermenDropTheirBlock(t *testing.T) {
 			m.Nature.(*Enderman).Carries = state
 			b.hits(p, e, 1000)
 			equal(t, "it has nothing any more", m.Nature.(*Enderman).Carries, registry.State(0))
-			b.pass(25)
+			b.pass(pickedAfter - 1) // or she may pick it up
 			all := b.dropped()
 			delete(all, "minecraft:ender_pearl")
 			for _, o := range b.of("item") {

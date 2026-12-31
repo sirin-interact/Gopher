@@ -366,11 +366,12 @@ func trySkills(e *insider) {
 func tryLevels(e *insider) {
 	e.settle()
 	e.command("minecraft:effect give Alice minecraft:resistance 600 4 true") // or the zombies win
-	e.alice.runs("lm summon 1 zombie 30")
+	// One zombie in twenty is a baby, and the plugin leaves the level out of their names.
+	e.alice.runs("lm summon 1 wither_skeleton 30")
 	e.alice.hears("Lvl.30")
-	e.gets(e.toAlice, "set_entity_data", "30 ", "entity.minecraft.zombie") // the names are packets
+	e.gets(e.toAlice, "set_entity_data", "30 ", "entity.minecraft.wither_skeleton") // the names are packets
 	e.takes(e.alice, "minecraft:diamond_sword[enchantments={sharpness:40}]")
-	e.alice.slays(e.alice.sees("minecraft:zombie"))
+	e.alice.slays(e.alice.sees("minecraft:wither_skeleton"))
 	e.command("minecraft:summon zombie 3 -60 3")
 	e.alice.slays(e.alice.sees("minecraft:zombie"))
 }

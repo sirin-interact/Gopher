@@ -117,7 +117,7 @@ func newWarden() *species {
 			wardenBusy{what: wardenDigs, lasts: wardenDigging, sound: "dig", loud: wardenDigLoud, when: wardenRetires, done: wardenLeaves}.goal(0),
 			wardenBusy{what: wardenRoars, lasts: wardenRoaring, sound: "roar", loud: wardenRoarLoud, late: wardenRoarsLate, when: wardenWarns, done: wardenRaves}.goal(1),
 			wardenBooms(2),
-			fightsWith(3, 1.2, nil, wardenPause, wardenStrikes),
+			fightsWith(3, 1.2, nil, fighting{pause: wardenPause, hit: wardenStrikes}),
 			wardenBusy{what: wardenSniffs, lasts: wardenSniffing, sound: "sniff", loud: wardenSniffLoud, when: wardenSeeks, done: wardenSmells}.goal(4),
 			wardenListens(5), stroll(6, 0.5),
 		},

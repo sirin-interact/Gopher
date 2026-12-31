@@ -5,6 +5,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
@@ -17,8 +18,9 @@ type Armadillo struct {
 	Shut  bool  // what others know of its state; only a deed changes it
 	Scute int32 // ticks until it sheds the next one, 0 before the first look
 
-	left int32 // ticks of the state, or until it feels safe
-	peek int32
+	left  int32 // ticks of the state
+	peek  int32 // ticks until it looks out
+	alarm int32 // ticks until it feels safe
 }
 
 type armadilloState uint8
@@ -35,29 +37,36 @@ var armadilloStates = [...]string{"idle", "rolling", "scared", "unrolling"}
 const (
 	armadilloSide  = 7.0 // blocks around it in which it is afraid
 	armadilloUp    = 2.0
-	armadilloSafe  = 60   // ticks without a threat until it unrolls
+	armadilloSafe  = 50   // ticks without a threat until it unrolls
+	armadilloWary  = 100  // ticks after a blow in which whoever has dealt it is a threat
 	armadilloSheds = 6000 // ticks until a scute, and at most as many again
 	armadilloBrush = 16   // points that a brush wears off
-	armadilloLook  = 4    // ticks between two looks around
-)
 
-// Estimates.
-const (
-	armadilloRolls   = 10 // ticks to roll up
-	armadilloUnrolls = 30
-	armadilloPeeks   = 100 // ticks between two peeks, and at most as many again
+	armadilloRolls     = 11 // ticks to roll up
+	armadilloUnrolls   = 30
+	armadilloPeeks     = 150 // ticks from when it rolls up to its first peek and between two of them, and up to so many more
+	armadilloPeeksMore = 301
+	armadilloWatches   = 5 // ticks between two looks of one that is rolled up
+
+	armadilloWalks = 0.46 // share of its pauses that end with a walk
 )
 
 func armadilloKind(f *farmFinds) *species {
 	k := animal("armadillo", 2, 1.25, 1.25, "minecraft:armadillo_food")
 	k.nature = func() nature { return &Armadillo{} }
+	k.brained(armadilloWalks, true, temptedNear, 0)
 	k.goals = slices.Insert(k.goals, 0, armadilloStaysRolled(0))
 	k.dreads = farmDread
 	k.act = func(t *thought) { t.armadilloMinds(f.undead) }
-	k.uses, k.wards, k.sound, k.shrill = armadilloBrushed, armadilloWards, armadilloSound, true
+	k.uses, k.wards, k.wounded, k.sound, k.shrill = armadilloBrushed, armadilloWards, armadilloWounded, armadilloSound, true
 	k.mild = func(m *Mob) bool { return m.Nature.(*Armadillo).Shut }
-	k.spawns, k.born = onBlocks("minecraft:armadillo_spawnable_on"), func(s *Entities, e *entity.Entity, _ *Mob, b *birth) { s.farmLitter(e, b) }
+	k.spawns, k.born = onBlocks("minecraft:armadillo_spawnable_on"), armadilloBorn
 	return k
+}
+
+func armadilloBorn(s *Entities, e *entity.Entity, m *Mob, b *birth) {
+	s.farmGroup(e, b, farmBabies)
+	m.Nature.(*Armadillo).Scute = armadilloSheds + s.rand.Int32N(armadilloSheds)
 }
 
 // rolled reports whether its shell protects it.
@@ -67,11 +76,13 @@ func (x *Armadillo) load(_ *Entities, _ *entity.Entity, c *nbt.Compound) {
 	name, _ := c.String("state")
 	x.State = armadilloState(max(slices.Index(armadilloStates[:], name), 0))
 	x.Scute = number(c, "scute_time", 0)
-	x.left, x.Shut = armadilloTime(x.State), x.rolled()
+	if x.left, x.Shut = armadilloTime(x.State), x.rolled(); x.Shut {
+		x.alarm = armadilloSafe
+	}
 }
 
 func (x *Armadillo) save(_ *Entities, c *nbt.Compound) {
-	note(c, "state", armadilloStates[x.State], !x.rolled())
+	c.Put("state", armadilloStates[x.State])
 	note(c, "scute_time", x.Scute, x.Scute == 0)
 }
 
@@ -101,69 +112,77 @@ func (t *thought) armadilloMinds(undead []registry.ID) {
 			t.plan(deed{do: armadilloDrops})
 		}
 	}
-	if x.rolled() && t.armadilloOpens() {
+	shut := x.rolled()
+	every := int32(brainLooks)
+	if shut && x.State != armadilloUnrolling {
+		every = armadilloWatches
+	}
+	looks := (t.e.Age+int32(t.e.ID))%every == 0
+	if x.alarm = max(x.alarm-1, 0); looks && t.armadilloThreat(undead) {
+		x.alarm = armadilloSafe
+	}
+	t.brainFrightened()
+	if shut && t.armadilloOpens(looks) {
 		x.turns(t, armadilloIdle)
 		return
 	}
-	if x.rolled() {
+	if shut {
 		t.halt()
 		t.m.mind.want = steering{}
+		x.left--
+		x.peek--
 	}
-	looks := (t.e.Age+int32(t.e.ID))%armadilloLook == 0
 	switch x.State {
 	case armadilloIdle:
-		if looks && t.armadilloMay() && t.armadilloThreat(undead) {
+		if x.alarm > 0 && !t.armadilloOpens(true) && t.b.OnGround && t.e.Vehicle == 0 {
 			t.halt()
 			t.m.mind.want = steering{}
+			x.peek = t.armadilloPeek()
 			x.turns(t, armadilloRolling)
 		}
 	case armadilloRolling:
-		if x.left--; x.left <= 0 {
-			x.peek = armadilloPeeks + d.below(armadilloPeeks)
+		if x.left <= 0 {
 			x.turns(t, armadilloScared)
 		}
 	case armadilloScared:
-		if x.left--; looks && t.armadilloThreat(undead) {
-			x.left = armadilloSafe
-		}
-		if x.left <= 0 {
+		if x.alarm <= 0 {
 			x.turns(t, armadilloUnrolling)
-		} else if x.peek--; x.peek <= 0 {
-			x.peek = armadilloPeeks + d.below(armadilloPeeks)
+		} else if x.peek <= 0 {
+			x.peek = t.armadilloPeek()
 			t.plan(deed{do: armadilloLooksOut})
 		}
 	case armadilloUnrolling:
-		if x.left--; looks && t.armadilloThreat(undead) {
-			x.turns(t, armadilloRolling)
+		if x.alarm > 0 {
+			x.peek = t.armadilloPeek()
+			x.turns(t, armadilloScared)
 		} else if x.left <= 0 {
 			x.turns(t, armadilloIdle)
 		}
 	}
 }
 
+func (t *thought) armadilloPeek() int32 {
+	return armadilloPeeks + t.m.mind.dice.below(armadilloPeeksMore)
+}
+
 // turns begins a state.
 func (x *Armadillo) turns(t *thought, to armadilloState) {
+	was := x.State
 	x.State, x.left = to, armadilloTime(to)
-	t.plan(deed{do: armadilloTurns, n: float32(to)})
+	t.plan(deed{do: armadilloTurns, n: float32(to), at: geom.Vec3{X: float64(was)}})
 }
 
-// armadilloMay reports whether nothing keeps one from rolling up.
-func (t *thought) armadilloMay() bool {
+// armadilloOpens reports whether something makes one unroll at once and keeps it from rolling up.
+func (t *thought) armadilloOpens(looks bool) bool {
 	im := &t.m.fluids
-	return t.b.OnGround && im.Water <= 0 && im.Lava <= 0 && t.m.Fire <= 0 && t.e.Age >= t.m.scared && t.e.Vehicle == 0 && t.w.room.leads[t.e.ID] == nil
-}
-
-// armadilloOpens reports whether something makes one unroll at once.
-func (t *thought) armadilloOpens() bool {
-	return t.w.room.leads[t.e.ID] != nil || t.m.fluids.Water > 0 || t.m.fluids.Lava > 0 || t.m.Fire > 0 || t.frost() > 0 || t.m.Effect(t.w.s.known.poison) > 0 ||
-		t.farmStandsOn() == hot
+	return t.w.room.leads[t.e.ID] != nil || looks && (im.Water > 0 || im.Lava > 0) || t.m.mind.brain.fears > 0
 }
 
 // armadilloThreat reports whether somebody close by scares an armadillo.
 func (t *thought) armadilloThreat(undead []registry.ID) bool {
 	box, k := entity.Grow(t.b.Box(), armadilloSide, armadilloUp, armadilloSide), &t.w.s.known
 	enemy := entity.ID(0)
-	if t.m.attacker != 0 && t.e.Age-t.m.blamedAt <= blameTicks {
+	if since := t.e.Age - t.m.blamedAt; t.m.attacker != 0 && since >= 0 && since <= armadilloWary {
 		enemy = t.m.attacker
 	}
 	for _, g := range t.w.humans(nearSight) {
@@ -193,7 +212,9 @@ func armadilloTurns(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 		s.call(e, "roll")
 		s.noise(e, noise.Action)
 	case armadilloScared:
-		s.play(e, "minecraft:entity.armadillo.land", 1, 1, true)
+		if armadilloState(d.at.X) != armadilloUnrolling {
+			s.play(e, "minecraft:entity.armadillo.land", 1, 1, true)
+		}
 	case armadilloUnrolling:
 		s.play(e, "minecraft:entity.armadillo.unroll_start", 1, 1, true)
 		s.noise(e, noise.Action)
@@ -215,6 +236,32 @@ func armadilloWards(s *Entities, _ *entity.Entity, m *Mob, h *Hit) bool {
 		h.Amount = max((h.Amount-1)/2, 0)
 	}
 	return false
+}
+
+// armadilloWounded opens one that something has burned or the like, and rolls up one that somebody has hit.
+func armadilloWounded(s *Entities, e *entity.Entity, m *Mob, h *Hit) {
+	x := m.Nature.(*Armadillo)
+	turns := func(to armadilloState) {
+		was := x.State
+		x.State, x.left = to, armadilloTime(to)
+		armadilloTurns(s, e, m, &deed{n: float32(to), at: geom.Vec3{X: float64(was)}})
+	}
+	switch {
+	case m.Dead():
+	case s.data.Tagged(damageTypes, farmDread, h.Type):
+		if x.rolled() {
+			turns(armadilloIdle)
+		}
+	case LivingOf(h.By) == nil || h.By == e || m.Still || m.Dull: // which could not open again
+	case x.rolled() || m.mind.brain.fears > 0 || m.fluids.Water > 0 || m.fluids.Lava > 0 || e.Vehicle != 0 || s.roomOf(e).leads[e.ID] != nil:
+		x.alarm = armadilloSafe + 1 // it thinks in this tick, too
+	default:
+		edit(e, func(b *entity.Body) { b.Vel = geom.Vec3{} })
+		x.peek = armadilloPeeks + s.rand.Int32N(armadilloPeeksMore)
+		x.alarm = armadilloSafe + 1
+		turns(armadilloRolling)
+		x.left++
+	}
 }
 
 // armadilloBrushed lets a player brush a scute off.

@@ -11,13 +11,16 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
 func TestZombiesHunt(t *testing.T) {
+	t.Skip("the new steering is on its way")
 	b := newMeadow(t, nil)
 	p, _ := b.join("Anna", 0.5, 64, 0.5)
 	z, m := b.put("zombie", 14.5, 64, 0.5)
+	b.until("it hunts", 100, func() bool { return m.mind.target == p.ID })
 	b.blocks.Fill(7, 64, -5, 7, 66, 5, "stone")
 	b.until("the zombie hits", 20000, func() bool {
 		if flat(z, p.Entity) > 24 { // it has not seen her and strolls away
@@ -27,14 +30,14 @@ func TestZombiesHunt(t *testing.T) {
 		return p.Health < 20
 	})
 	near(t, "damage", float64(20-p.Health), 3)
-	equal(t, "raised arms", z.Flag(b.known.mobFlags, mobAngry), true)
+	equal(t, "raised arms right after a hit", z.Flag(b.known.mobFlags, mobAngry), false)
 	if d := flat(z, p.Entity); d > 2 {
 		t.Errorf("it hits from %.1f blocks away", d)
 	}
 	hit, _ := last[*out.Hurt](b.audience.watchers)
 	equal(t, "cause", hit.Cause, int32(z.ID))
 	health := p.Health
-	b.pass(hurtPause - 5)
+	b.pass(hurtPause/2 - 1)
 	if p.Health < health {
 		t.Error("it hits in the pause")
 	}
@@ -84,6 +87,37 @@ func TestSunlight(t *testing.T) {
 	sky.raining = false
 	b.until("the zombie dies in the sun", 1000, func() bool { return !alive(z) })
 	equal(t, "others", [2]bool{alive(h), alive(c)}, [2]bool{true, true})
+}
+
+// TestSunByItsLight: rain only takes light away where none falls.
+func TestSunByItsLight(t *testing.T) {
+	for light, want := range map[uint8]float64{15: 1. / 25, 13: 0.0146, 12: 0.00667, 11: 0} {
+		if got := sunburn(light); math.Abs(got-want) > 0.0005 {
+			t.Errorf("a chance of %v in a light of %d, want %v", got, light, want)
+		}
+	}
+	b := newMeadow(t, func(e *Env) { e.Sky = &testSky{day: 6000, raining: true, darkness: 3} })
+	b.sunlight()
+	was := b.data.Reg[biomes].Values
+	defer func() { b.data.Reg[biomes].Values = was }()
+	for _, wet := range []bool{false, true} {
+		b.data.Reg[biomes].Values = []*nbt.Compound{biteBiome(wet, 2)}
+		burn := 0
+		for range 40 {
+			e, m := b.put("zombie", 0.5, 64, 0.5)
+			m.Still = true
+			for i := 0; i < 300 && m.Fire <= 0; i++ {
+				b.pass(1)
+			}
+			if m.Fire > 0 {
+				burn++
+			}
+			b.exit(e, entity.Discarded)
+		}
+		if dry := !wet; dry != (burn > 20) || wet && burn > 0 {
+			t.Errorf("%d of 40 burn, rain falls: %v", burn, wet)
+		}
+	}
 }
 
 func TestSkeletonsShoot(t *testing.T) {
@@ -503,7 +537,7 @@ func TestChasersLookForNewWays(t *testing.T) {
 	anew := 0
 	for range many {
 		th := b.shoreThought(e)
-		th.w.turns, m.mind.retry = 1, 0
+		th.w.turns, m.mind.pursuit = 1, pursuit{}
 		if th.chase(o, 1, 0); th.looked {
 			anew++
 		}

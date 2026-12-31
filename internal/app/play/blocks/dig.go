@@ -240,6 +240,10 @@ func (b *Blocks) breakBy(p Player, at pos) bool {
 	if l.get(at) != s {
 		return true
 	}
+	if !br.Drops && !p.Creative() { // a listener may have given the player already what is inside
+		defer func(outer bool) { b.barren = outer }(b.barren)
+		b.barren = true
+	}
 	if !br.Drops || b.hot&Yields == 0 {
 		return b.takeApart(p, br, tool, harvests)
 	}

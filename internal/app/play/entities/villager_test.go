@@ -3,6 +3,7 @@ package entities
 import (
 	"testing"
 
+	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/container"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
@@ -84,6 +85,10 @@ func TestTrading(t *testing.T) {
 	if between(at, e.Body.Pos) > 0.01 {
 		t.Errorf("walks away from its customer to %v", e.Body.Pos)
 	}
+	b.quiet()
+	b.call(e, "ambient")
+	call, _ := last[*out.Sound](b.audience.near)
+	equal(t, "call while it trades", call != nil && call.Name == "minecraft:entity.villager.trade", true)
 	trade := func() {
 		o := &shop.trader.Offers[0]
 		o.Uses++
