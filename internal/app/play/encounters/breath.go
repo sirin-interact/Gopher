@@ -251,6 +251,6 @@ func (s *Service) angerDragon(l *land, e *entity.Entity, m *dragonMind, at geom.
 		}
 		p = prey[0]
 	}
-	m.target, m.timer, m.aimed = p.ID, 0, 0
+	m.target, m.timer, m.hunt = p.ID, 0, dragonHunt{}
 	s.setDragonPhase(e, dragonStrafes)
 }

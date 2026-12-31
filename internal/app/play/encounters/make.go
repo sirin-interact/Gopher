@@ -290,8 +290,6 @@ func times(a geom.Vec3, by float64) geom.Vec3 {
 	return geom.Vec3{X: a.X * by, Y: a.Y * by, Z: a.Z * by}
 }
 
-func dot(a, b geom.Vec3) float64 { return a.X*b.X + a.Y*b.Y + a.Z*b.Z }
-
 func length(a geom.Vec3) float64 { return math.Sqrt(a.X*a.X + a.Y*a.Y + a.Z*a.Z) }
 
 func apart(a, b geom.Vec3) float64 { return length(minus(a, b)) }

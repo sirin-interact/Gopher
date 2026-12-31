@@ -802,13 +802,16 @@ func TestDragonsHitInTheMiddle(t *testing.T) {
 		for _, goes := range []bool{false, true} {
 			e = dragonIn(b, dragonHovers, at(0.5, 80, 0.5), ",Health:100f")
 			b.until("its crystal feeds it", dragonFedEvery, func() bool { return b.s.now%dragonFedEvery == 0 })
+			m := b.land.dragons.mind(e)
+			m.target, m.phase, m.heals, b.ears.meddle = p.ID, dragonStrafes, crystal, nil
+			for range 4 { // it shoots at the fifth look
+				b.s.strafeDragon(b.land, e, m)
+			}
 			b.ears.calls, b.ears.meddle = nil, func(call string, _ *entity.Entity, _ any) {
 				if strings.HasPrefix(call, "Healing ender_dragon") && goes {
 					b.ents.Erase(e, entities.Erased)
 				}
 			}
-			m := b.land.dragons.mind(e)
-			m.target, m.phase, m.aimed, m.heals = p.ID, dragonStrafes, dragonAims, crystal
 			b.s.setDragonPhase(e, dragonStrafes)
 			if b.s.leadDragon(b.land, e, m); (b.ears.count("Launching") == 0) != goes {
 				b.t.Errorf("it goes: %t, asked %v", goes, b.ears.calls)

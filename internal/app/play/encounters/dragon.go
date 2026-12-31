@@ -51,14 +51,15 @@ type dragonMind struct {
 	goal    geom.Vec3
 	way     []geom.Vec3 // where it flies to after that
 	places  int32       // that it has set out for
-	turns   float32     // degrees in its last tick
+	steer   dragonSteer
+	hunt    dragonHunt
+	bent    float32     // degrees that its body has just turned, which bends its neck
 	heights [11]float64 // where it was before the last ticks, the latest one first
 	left    float64     // where its last tick left it
 	back    bool        // it flies the other way round
 	stuck   bool        // something holds it up that it cannot break
 	quiet   int32       // ticks since its last call, from below 0 on
 	timer   int32       // ticks in this phase
-	aimed   int32       // ticks it has seen its target
 	passed  int32       // grows since it has been where it charges
 	breaths int32
 	heals   *entity.Entity // the crystal that heals it
@@ -153,7 +154,7 @@ func (s *Service) leadDragon(l *land, e *entity.Entity, m *dragonMind) {
 		s.beginDragon(l, m, phase)
 	}
 	if mob.Still {
-		e.Body.Vel, e.Next.Vel, m.turns = geom.Vec3{}, geom.Vec3{}, 0
+		e.Body.Vel, e.Next.Vel, m.steer, m.bent = geom.Vec3{}, geom.Vec3{}, dragonSteer{}, 0
 		m.level(e.Body.Pos.Y)
 		if phase == dragonDying { // it cannot fly home
 			s.finishDragon(l, e)

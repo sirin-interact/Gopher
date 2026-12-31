@@ -8,41 +8,15 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
-// dragonGait is how a dragon flies in a phase.
-type dragonGait struct {
-	flies bool
-	steep float64 // most blocks up or down for each block ahead that it aims at
-	agile bool    // it turns as fast as it can, however fast it flies
-}
-
-var dragonGaits = [dragonHovers + 1]dragonGait{
-	dragonCircles:    {flies: true, steep: 0.6},
-	dragonStrafes:    {flies: true, steep: 0.6},
-	dragonApproaches: {flies: true, steep: 0.6},
-	dragonLands:      {flies: true, steep: 1.5, agile: true},
-	dragonTakesOff:   {flies: true, steep: 0.6},
-	dragonCharges:    {flies: true, steep: 3},
-	dragonDying:      {flies: true, steep: 3},
-	dragonHovers:     {flies: true, steep: 0.6},
-}
-
 const (
-	dragonThrust    = 0.06                   // blocks per tick that each tick adds
-	dragonTurns     = 0.1                    // degrees per tick that each degree adds that it is off its way
-	dragonFarOff    = 50                     // degrees from which on it does not turn harder
-	dragonHeavy     = 0.7                    // of its turning when it stands still
-	dragonKeepsTurn = 0.8                    // of its turning in the tick before
-	dragonStuck     = 0.8                    // of its way in walls
-	dragonSinks     = float64(float32(0.91)) // of its way up or down in the tick before
-	dragonVaries    = 20                     // blocks
-	dragonOver      = 15                     // blocks above the ground
-	dragonLowest    = 73
-	dragonAt        = 10 // blocks to a place that count as reached
-	dragonSees      = 150
-	dragonLost      = 130  // blocks to the closest place from which on it finds none, between 128 and 135 as measured
-	dragonSquare    = 9.25 // degrees below which it does not turn on its perch, between 8.8 and 9.7 as measured
-	dragonOuter     = 12   // places of the outer ring
-	dragonInner     = 8
+	dragonVaries = 20 // blocks
+	dragonOver   = 15 // blocks above the ground
+	dragonLowest = 73
+	dragonAt     = 10 // blocks to a place that count as reached
+	dragonSees   = 150
+	dragonLost   = 130 // blocks to the closest place from which on it finds none, between 128 and 135 as measured
+	dragonOuter  = 12  // places of the outer ring
+	dragonInner  = 8
 )
 
 // dragonPlaces are where dragons fly to: a ring of twelve, 60 blocks wide, one of eight inside, and four near the middle. They
@@ -185,57 +159,18 @@ func dragonArrives(e *entity.Entity, m *dragonMind) bool {
 
 // flyDragon moves a dragon towards its goal.
 func (s *Service) flyDragon(l *land, e *entity.Entity, m *dragonMind, phase int32) {
-	gait, b := dragonGaits[phase], e.Body
-	if !gait.flies {
+	if dragonSits(phase) {
 		s.restDragon(l, e, m, phase)
 		return
 	}
-	way, v := minus(m.goal, b.Pos), b.Vel
-	flat := math.Hypot(way.X, way.Z)
-	lift := 0.01
-	if s.known.dives {
-		lift = 0.1
-	}
-	if flat > 0 {
-		v.Y += lift * min(max(way.Y/flat, -gait.steep), gait.steep)
-	}
-	x, z := dragonAhead(b.Rot.Yaw)
-	ahead := geom.Vec3{X: x, Y: v.Y, Z: z}
-	ahead = times(ahead, 1/length(ahead))
-
-	if m.turns *= dragonKeepsTurn; flat > 0 {
-		off := math.Remainder(float64(dragonYaw(way)-b.Rot.Yaw), 360)
-		heavy := 1.0
-		if !gait.agile {
-			fast := 1 + math.Hypot(v.X, v.Z)
-			heavy = dragonHeavy / (fast * fast)
-		}
-		m.turns += float32(dragonTurns * heavy * min(max(off, -dragonFarOff), dragonFarOff))
-	}
-	b.Rot.Yaw = float32(math.Remainder(float64(b.Rot.Yaw+m.turns), 360))
+	from := e.Body
+	b := s.steerDragon(from, m.goal, phase, m.stuck, &m.steer)
+	m.bent = turned(0, b.Rot.Yaw-from.Rot.Yaw, 180)
 	if s.known.dives {
 		b.HeadYaw = turned(b.Rot.Yaw, b.HeadYaw, dragonHeadTurn)
 	}
-
-	far, off := length(way), 1.0 // it flies slower or even back when it is there, but looks elsewhere
-	if far > 0 {
-		off = min(1-dot(ahead, way)/far, 1.5)
-	}
-	thrust := dragonThrust * (1 - off*4/3/(far*far+1))
-	x, z = dragonAhead(b.Rot.Yaw)
-	v.X, v.Z = v.X+x*thrust, v.Z+z*thrust
-	step := v
-	if m.stuck {
-		step = times(v, dragonStuck)
-	}
-	drag := 0.8
-	if fast := length(v); fast > 0 {
-		drag += 0.15 * (1 + dot(v, ahead)/fast) / 2
-	}
-	from := b.Pos
-	b.Pos, b.Vel = plus(b.Pos, step), geom.Vec3{X: v.X * drag, Y: v.Y * dragonSinks, Z: v.Z * drag}
 	if !s.move(l, e, b) { // nothing runs there, so it turns around
-		b.Pos, b.Vel = from, geom.Vec3{}
+		b.Pos, b.Vel = from.Pos, geom.Vec3{}
 		s.move(l, e, b)
 		if phase == dragonCircles {
 			m.goal = geom.Vec3{X: 0.5, Y: m.goal.Y, Z: 0.5}
@@ -247,13 +182,8 @@ func (s *Service) flyDragon(l *land, e *entity.Entity, m *dragonMind, phase int3
 func (s *Service) restDragon(l *land, e *entity.Entity, m *dragonMind, phase int32) {
 	b := e.Body
 	if phase == dragonLooks {
-		way := minus(m.goal, b.Pos)
-		if off := math.Remainder(float64(dragonYaw(way)-b.Rot.Yaw), 360); way.X == 0 && way.Z == 0 || math.Abs(off) < dragonSquare {
-			m.turns = 0
-		} else {
-			m.turns = m.turns*dragonKeepsTurn + dragonGlances(math.Hypot(way.X, way.Z), off)
-			b.Rot.Yaw = float32(math.Remainder(float64(b.Rot.Yaw+m.turns), 360))
-		}
+		b.Rot.Yaw = s.perchedYaw(b, m.goal, &m.steer)
+		m.bent = turned(0, b.Rot.Yaw-e.Body.Rot.Yaw, 180)
 	}
 	if s.known.dives {
 		b.HeadYaw = turned(b.Rot.Yaw, b.HeadYaw, dragonHeadTurn)
@@ -262,11 +192,4 @@ func (s *Service) restDragon(l *land, e *entity.Entity, m *dragonMind, phase int
 		b.Pos, b.Vel = e.Body.Pos, geom.Vec3{}
 		s.move(l, e, b)
 	}
-}
-
-// dragonGlances returns how much a dragon on its perch turns to somebody who is so far away from it and so many degrees off. It is only
-// close to what was measured: from afar it is too much.
-func dragonGlances(far, off float64) float32 {
-	by := dragonTurns * min(math.Abs(off), dragonFarOff) / (far*(1-math.Cos(off*math.Pi/180)) + 1.4)
-	return float32(math.Copysign(by, off))
 }

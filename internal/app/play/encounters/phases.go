@@ -11,11 +11,8 @@ import (
 )
 
 const (
-	dragonFlips    = 8 // one of so many times it turns round
-	dragonTouches  = 1 // blocks to its perch
-	dragonShoots   = 64
-	dragonAims     = 5   // ticks that it sees somebody before it shoots
-	dragonNarrow   = 9.5 // degrees aside at which it still shoots, between 9.37 and 9.55 as measured
+	dragonFlips    = 8   // one of so many times it turns round
+	dragonTouches  = 1   // blocks to its perch
 	dragonHeadTurn = 75  // most degrees between its head and its body
 	dragonNotices  = 20  // blocks around its perch
 	dragonWatches  = 128 // blocks that it sees from there
@@ -62,7 +59,7 @@ func (s *Service) beginDragon(l *land, m *dragonMind, phase int32) {
 	if m.phase == dragonBreathes {
 		s.endBreath(l, m)
 	}
-	m.phase, m.timer, m.aimed = phase, 0, 0
+	m.phase, m.timer, m.hunt = phase, 0, dragonHunt{}
 }
 
 // wantsDragon returns the phase that a dragon is in from now on, and chooses where it flies to.
@@ -194,18 +191,13 @@ func (s *Service) strafeDragon(l *land, e *entity.Entity, m *dragonMind) int32 {
 		s.nextDragonPlace(m)
 	} else {
 		if len(m.way) == 0 {
-			m.goal = to
-			m.goal.Y += math.Hypot(to.X-at.X, to.Z-at.Z)/80 - 0.6
+			m.goal = dragonClosesIn(e.Body, p.Body)
 		}
 		if dragonArrives(e, m) && !s.nextDragonPlace(m) {
 			s.roundDragon(l, e, m)
 		}
 	}
-	head := s.shapeDragon(l, e)[dragonHead]
-	if m.aimed++; apart(at, to) > dragonShoots || !l.space.Clear(times(plus(head.Min, head.Max), 0.5), s.eyes(p.Entity)) {
-		m.aimed = 0
-	}
-	if m.aimed < dragonAims || !dragonFaces(e, to) {
+	if !s.dragonShoots(l, e, p, &m.hunt) {
 		return dragonStrafes
 	}
 	s.spitDragon(l, e, p)
@@ -215,11 +207,6 @@ func (s *Service) strafeDragon(l *land, e *entity.Entity, m *dragonMind) int32 {
 // dragonPrey reports whether a dragon can hunt a player.
 func (s *Service) dragonPrey(l *land, p *entities.Player) bool {
 	return p != nil && s.here(l, p.Entity) && !p.Dead() && p.Mode != entities.Spectator && p.Mode != entities.Creative
-}
-
-func dragonFaces(e *entity.Entity, at geom.Vec3) bool {
-	by := math.Remainder(float64(dragonYaw(minus(at, e.Body.Pos))-e.Body.Rot.Yaw), 360)
-	return math.Abs(by) <= dragonNarrow
 }
 
 // dragonApproach leads a dragon to where its landing starts, on the side that is away from the closest player.

@@ -38,7 +38,7 @@ func TestDragonsFlyOn(t *testing.T) {
 					far := []float64{30, 200}[r.IntN(2)]
 					b.carry(p, b.land, at((r.Float64()-0.5)*far, 64, (r.Float64()-0.5)*far))
 				}
-				if far := dragonFar(e.Body.Pos, at(0, 0, 0)); !(far < 160) || !(e.Body.Pos.Y > 40 && e.Body.Pos.Y < 200) || math.Abs(math.Remainder(float64(e.Body.HeadYaw-e.Body.Rot.Yaw), 360)) > 75.01+22.5 {
+				if far := dragonFar(e.Body.Pos, at(0, 0, 0)); !(far < 160) || !(e.Body.Pos.Y > 40 && e.Body.Pos.Y < 200) {
 					b.t.Fatalf("seed %d: in phase %d it is %+v", seed, was, e.Body)
 				}
 				if math.Abs(math.Remainder(float64(e.Body.HeadYaw-e.Body.Rot.Yaw), 360)) > 75.01 {
@@ -595,7 +595,7 @@ func TestDragonsTakeAim(t *testing.T) {
 			e := dragonIn(b, dragonHovers, at(0.5, 70, 0.5), ",NoAI:1b")
 			c.act(e, p)
 			m, next := &dragonMind{target: p.ID}, dragonStrafes
-			for tick := range dragonAims {
+			for tick := range 5 {
 				if next != dragonStrafes || len(b.all("dragon_fireball")) != 0 {
 					if c.balls > 0 {
 						b.t.Errorf("%s: it spits after %d ticks", c.what, tick)
@@ -702,21 +702,69 @@ func TestHowDragonsMove(t *testing.T) {
 // Walls that it cannot break hold a dragon up.
 func TestWallsSlowDragons(t *testing.T) {
 	eachDragonLand(t, func(b *lab) {
+		flies := func(what string, breaks int32) float64 {
+			b.rules["minecraft:mob_griefing"] = breaks
+			b.fill(20, 84, -8, 50, 98, 8, what)
+			start := at(40.5, 90, 0.5)
+			e := b.summon("ender_dragon", start, "{DragonPhase:3,Rotation:[-90f,0f]}")
+			b.pass(10)
+			far := apart(e.Body.Pos, start)
+			b.fill(20, 84, -8, 50, 98, 8, "air")
+			b.ents.Erase(e, entities.Erased)
+			return far
+		}
+		free := flies("air", 0)
 		for _, c := range []struct {
 			what   string
 			breaks int32
 			slow   bool
-		}{{"obsidian", 1, true}, {"stone", 1, false}, {"stone", 0, true}, {"air", 0, false}} {
-			b.rules["minecraft:mob_griefing"] = c.breaks
-			b.fill(30, 90, -2, 34, 92, 2, c.what)
-			e := dragonIn(b, dragonCircles, at(32, 90, 0), "")
-			from := e.Body
-			b.pass(1)
-			if went, free := minus(e.Body.Pos, from.Pos), e.Body.Vel.Y/0.9100000262; math.Abs(went.Y-free) < 1e-9 == c.slow || c.slow && math.Abs(went.Y-0.8*free) > 1e-9 {
-				b.t.Errorf("in %s, rule %d, it flies %v up, and %v without it", c.what, c.breaks, went.Y, free)
+		}{{"obsidian", 1, true}, {"stone", 1, false}, {"stone", 0, true}} {
+			if far := flies(c.what, c.breaks); (far < 0.95*free) != c.slow || !c.slow && far != free {
+				b.t.Errorf("in %s, rule %d, it flies %v blocks, and %v in the air", c.what, c.breaks, far, free)
 			}
-			b.fill(30, 90, -2, 34, 92, 2, "air")
+		}
+	})
+}
+
+// The speed over ground and the way up and down of a dragon that circles, and the ticks of a landing, as measured on the official
+// servers. The land is flat here, so they are only about the same.
+func TestHowFastDragonsFly(t *testing.T) {
+	eachDragonLand(t, func(b *lab) {
+		fast, lands := 0.73, 160.0
+		if b.s.known.dives {
+			fast, lands = 0.84, 65
+		}
+		var way, ticks, highest, took, landings float64
+		for seed := range uint64(6) {
+			b.s.rand = rand.New(rand.NewPCG(seed, 5))
+			e := dragonIn(b, dragonCircles, at(40.5, 90, 0.5), "")
+			var since float64
+			was := dragonPhase(e)
+			for n := range 6000 {
+				from := e.Body.Pos
+				b.pass(1)
+				now := dragonPhase(e)
+				if now == dragonCircles && was == now && n > 200 {
+					way, ticks = way+dragonFar(e.Body.Pos, from), ticks+1
+					highest = max(highest, math.Abs(e.Body.Pos.Y-from.Y))
+				}
+				if since++; now != was {
+					if was == dragonLands {
+						took, landings = took+since, landings+1
+					}
+					since, was = 0, now
+				}
+			}
 			b.ents.Erase(e, entities.Erased)
+		}
+		if got := way / ticks; math.Abs(got-fast) > 0.07 {
+			b.t.Errorf("it circles with %v blocks per tick, not %v", got, fast)
+		}
+		if (highest > 0.067) != b.s.known.dives {
+			b.t.Errorf("it gets %v blocks up or down in a tick", highest)
+		}
+		if got := took / landings; !(math.Abs(got-lands) < lands/6) {
+			b.t.Errorf("a landing takes %v ticks, not %v", got, lands)
 		}
 	})
 }

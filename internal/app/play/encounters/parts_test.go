@@ -33,7 +33,7 @@ func TestDragonPartsStayInside(t *testing.T) {
 		for _, turns := range []float32{0, 3, -8} {
 			x, z := dragonAhead(b.Rot.Yaw - turns*18/math.Pi)
 			for i, c := range []geom.AABB{{Min: at(10+6.5*x-0.5, 71, -20+6.5*z-0.5), Max: at(10+6.5*x+0.5, 72, -20+6.5*z+0.5)}, {Min: at(10+5.5*x-1.5, 70, -20+5.5*z-1.5), Max: at(10+5.5*x+1.5, 73, -20+5.5*z+1.5)}} {
-				if got := dragonParts(&b, &dragonMind{turns: turns}, nil); apart(got[i].Min, c.Min)+apart(got[i].Max, c.Max) > 1e-5 || !slices.Equal(got[2:], parts[2:]) {
+				if got := dragonParts(&b, &dragonMind{bent: turns}, nil); apart(got[i].Min, c.Min)+apart(got[i].Max, c.Max) > 1e-5 || !slices.Equal(got[2:], parts[2:]) {
 					t.Errorf("yaw %v, after %v degrees: part %d is %v", b.Rot.Yaw, turns, i, got[i])
 				}
 			}

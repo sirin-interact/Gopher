@@ -73,7 +73,7 @@ func dragonParts(b *entity.Body, m *dragonMind, to []geom.AABB) []geom.AABB {
 	if len(to) != len(dragonLimbs) {
 		to = make([]geom.AABB, len(dragonLimbs))
 	}
-	x, z := dragonAhead(b.Rot.Yaw - dragonBends*m.turns)
+	x, z := dragonAhead(b.Rot.Yaw - dragonBends*m.bent)
 	up, flat := math.Sincos((m.heights[5] - m.heights[10]) * dragonTilts * math.Pi / 180)
 	x, z = x*flat, z*flat
 	behind := m.heights[0] - m.heights[5]

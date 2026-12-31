@@ -433,8 +433,10 @@ func TestRespawnGoesOn(t *testing.T) {
 			}
 			respawnCall(b, respawnSides...)
 			done := 0
-			for len(b.all("ender_dragon")) == 0 {
-				b.pass(1)
+			for ticks := 0; len(b.all("ender_dragon")) == 0; ticks++ {
+				if b.pass(1); ticks > 5000 {
+					b.t.Fatalf("no dragon after %d ticks of the respawn", done)
+				}
 				now := respawnDone(b)
 				if now < done || now > done+1 {
 					b.t.Fatalf("after %d ticks of the respawn come %d", done, now)

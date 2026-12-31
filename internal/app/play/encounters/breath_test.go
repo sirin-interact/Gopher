@@ -67,7 +67,7 @@ func TestDragonsSpit(t *testing.T) {
 			func() { b.pass(1); b.s.setDragonPhase(e, dragonStrafes) },
 		} {
 			again()
-			if ticks := b.until("one more", dragonGivesUp, func() bool { return b.ears.count("Launching") > i+1 }); ticks < dragonAims {
+			if ticks := b.until("one more", dragonGivesUp, func() bool { return b.ears.count("Launching") > i+1 }); ticks < 5 {
 				b.t.Errorf("it spits again after %d ticks", ticks)
 			}
 		}
@@ -207,7 +207,7 @@ func TestHowFireballsFly(t *testing.T) {
 		p := b.join("Anna", at(0.5, 64, -90.5))
 		e := dragonIn(b, dragonHovers, at(0.5, 80, 0.5), "")
 		m := b.land.dragons.mind(e)
-		m.turns, e.Body.HeadYaw = 3, -30
+		m.bent, e.Body.HeadYaw = 3, -30
 		x, z := dragonAhead(-3 * 18 / math.Pi)
 		head := plus(e.Body.Pos, at(6.5*x, 1, 6.5*z))
 		x, z = dragonAhead(-30)
