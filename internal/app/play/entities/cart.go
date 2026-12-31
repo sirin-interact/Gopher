@@ -38,6 +38,7 @@ type Cart struct {
 	wet    bool       // it was in water after its last move
 	cage   *cage.Cage // nil for one without a spawner
 	tuning *tuning    // nil for the motion of the game
+	*glide            // nil without the experiment
 }
 
 // pulse is what the activator rail below a minecart says.
@@ -168,12 +169,14 @@ func (t *track) at(block geom.BlockPos, p geom.Vec3) geom.Vec3 {
 }
 
 // trackAt finds the rail that a cart is on, in its block or below it.
-func (w *worker) trackAt(p geom.Vec3) (geom.BlockPos, *track) {
+func (w *worker) trackAt(p geom.Vec3) (geom.BlockPos, *track) { return w.s.trackAt(w.room, p) }
+
+func (s *Entities) trackAt(r *room, p geom.Vec3) (geom.BlockPos, *track) {
 	at := blockAt(p)
 	for _, y := range [...]int32{at.Y - 1, at.Y} {
 		q := geom.BlockPos{X: at.X, Y: y, Z: at.Z}
-		state, _ := w.room.Blocks.Get(q)
-		if t := w.s.tracks[state]; t != nil {
+		state, _ := r.Blocks.Get(q)
+		if t := s.tracks[state]; t != nil {
 			return q, t
 		}
 	}
@@ -204,27 +207,42 @@ func (x *Cart) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent
 		pace *= wetPace / cartPace
 	}
 	at, rail := w.trackAt(b.Pos)
-	ok := true
+	ok, landed := true, !x.railed
+	if x.glide != nil {
+		if landed && rail != nil && at.Y != blockAt(b.Pos).Y && (rail.rise == 0 || b.Pos.Y > float64(at.Y)+1+glideHeight) {
+			rail = nil // it is still above
+		}
+		x.begin(w, wet)
+		pace = x.pace
+	}
 	x.pulse, x.bumped, x.landed, x.jolt, x.noticed, x.railed = noRail, 0, 0, 0, false, rail != nil
 	if rail != nil {
-		ok = x.roll(w, e, b, at, rail, pace, wet)
-		if x.fallen = 0; rail.kind == activator {
-			x.pulse = railOff
-			if rail.on {
-				x.pulse = railOn
-			}
+		x.feel(rail)
+		if x.fallen = 0; x.glide != nil {
+			ok = x.follow(w, e, b, at, rail, wet, landed, &dst)
+		} else {
+			ok = x.roll(w, e, b, at, rail, pace, wet)
 		}
 	} else {
 		ok = x.tumble(w, e, b, pace, &dst)
 	}
 	if !ok {
-		e.Next = e.Body
+		if e.Next = e.Body; x.glide != nil {
+			x.halt()
+		}
 		return dst
 	}
-	x.turnTo(&e.Body, b)
-	fast := b.Vel.X*b.Vel.X+b.Vel.Z*b.Vel.Z > pickUpSpeed
-	x.meet(w, e, b, cartPush, x.Seat && len(e.Riders) == 0 && fast && x.pulse != railOn)
-	b.Vel = plus(b.Vel, x.pushed)
+	if x.glide != nil {
+		if rail == nil {
+			x.fly(b, e.Body.Pos)
+		}
+		x.crowd(w, e, b)
+	} else {
+		x.turnTo(&e.Body, b)
+		fast := b.Vel.X*b.Vel.X+b.Vel.Z*b.Vel.Z > pickUpSpeed
+		x.meet(w, e, b, cartPush, x.Seat && len(e.Riders) == 0 && fast && x.pulse != railOn)
+		b.Vel = plus(b.Vel, x.pushed)
+	}
 	if rail != nil {
 		dst = x.brush(w, e, b.Pos, b.Vel, dst)
 	}
@@ -246,7 +264,7 @@ func (x *Cart) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent
 // busy reports whether a minecart does something to others or to itself in this tick.
 func (x *Cart) busy(e *entity.Entity) bool {
 	switch {
-	case x.jolt > 0 && len(e.Riders) > 0:
+	case x.jolt > 0 && len(e.Riders) > 0, x.glide != nil && len(x.nudge) > 0:
 		return true
 	case x.bomb != nil:
 		return x.bomb.fuse >= 0 || x.pulse == railOn || x.bumped >= pickUpSpeed || x.landed >= bombFalls
@@ -273,11 +291,19 @@ func (x *Cart) tumble(w *worker, e *entity.Entity, b *entity.Body, pace float64,
 		b.Vel = overlay(b.Vel, derailed.X, derailed.Y, derailed.Z)
 	}
 	speed, way := flatSquare(b.Vel), b.Vel
+	if x.glide != nil {
+		x.scout(w, e, b, way)
+		w.space.Extra = x.boxes
+	}
 	hit, ok := w.travel(b, &x.drift, &entity.Traits{Gravity: cartWeight, Drag: float32(flyDrag)})
-	if !ok {
+	if w.space.Extra = nil; !ok {
 		return false
 	}
-	if hit.X || hit.Z {
+	if x.glide != nil {
+		byX, byZ := x.touch(w, b, way, hit)
+		x.hits(w, b, way, hit.X && !byX, hit.Z && !byZ)
+		x.pick(w, e, b, way)
+	} else if hit.X || hit.Z {
 		x.bumped = speed
 		x.hits(w, b, way, hit.X, hit.Z)
 	}
@@ -537,6 +563,9 @@ func (s *Entities) runCart(l *tick.Level, e *entity.Entity, x *Cart) bool {
 		if s.jolt(e, e, x.jolt); !alive(e) {
 			return false
 		}
+	}
+	if x.glide != nil && s.hears&Bumps == 0 {
+		s.nudgeOthers(l, e, x)
 	}
 	switch {
 	case x.bomb != nil:

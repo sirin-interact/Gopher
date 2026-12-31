@@ -228,6 +228,7 @@ func (s *Entities) tellBumps(l *tick.Level, e *entity.Entity, h *Hull) {
 			s.env.Listener.Bumping(e, *x.wall, x.speed)
 		}
 	}
+	c, _ := e.Logic.(*Cart)
 	for _, id := range slices.Clone(x.met) {
 		o := l.Ents.ByID(id)
 		if !alive(e) || !alive(o) {
@@ -235,13 +236,19 @@ func (s *Entities) tellBumps(l *tick.Level, e *entity.Entity, h *Hull) {
 		}
 		m := bodyOf(o)
 		mounts := m != nil && x.takes && o.Vehicle == 0 && len(o.Riders) == 0 && o.Body.Size.Width < e.Body.Size.Width && s.seats(e, o, m)
+		if c != nil && c.glide != nil && !mounts && !slices.Contains(c.nudge, id) && !slices.Contains(c.felt, id) {
+			continue // it was only near enough to get in, and somebody else did
+		}
 		takes, pushes := mounts, !mounts
 		s.env.Listener.Meeting(e, o, &takes, &pushes)
 		switch {
 		case !alive(e) || !alive(o):
 		case mounts && takes:
 			x.takes = !s.Mount(o, e)
-		case pushes && s.clash(e, o):
+		case !pushes || !s.clash(e, o):
+		case c != nil && c.glide != nil:
+			c.meets(e, o)
+		default:
 			push := apart(e.Body.Pos, o.Body.Pos, x.force)
 			edit(e, func(b *entity.Body) { b.Vel = plus(b.Vel, push) })
 		}

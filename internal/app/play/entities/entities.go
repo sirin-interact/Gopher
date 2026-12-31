@@ -183,6 +183,8 @@ type Entities struct {
 	lawn      []bool                   // grass, by block
 	fodder    []bool                   // what sheep eat, by block
 	tracks    map[registry.State]*track
+	glides    bool                        // the experiment for minecarts is on
+	living    entity.Kinds                // types of all that can push a minecart then
 	carriers  []registry.ID               // entity types that carry something
 	buckets   map[registry.ID]registry.ID // items that beings of a type fit into
 	jobs      []registry.ID               // professions that blocks lead to, by block
@@ -259,6 +261,7 @@ type room struct {
 	darkness       uint8
 	raining, sunny bool
 	cramming       int32
+	cartPace       float64 // blocks per tick in the experiment for minecarts
 	border         border
 
 	moon float64
@@ -309,6 +312,7 @@ func New(env Env) (*Entities, error) {
 	s.readStands()
 	s.readMannequins()
 	s.readTracks()
+	s.glides, s.living = slices.Contains(env.Data.Features, cartFeature), entity.KindsOf(s.classes["LivingEntity"])
 	s.readJobs()
 	s.readBuckets()
 	s.readSiegeHour()

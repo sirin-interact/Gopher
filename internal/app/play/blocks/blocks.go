@@ -351,6 +351,7 @@ type Blocks struct {
 	small, large         registry.ID // particles of explosions
 	breath, storm        registry.ID // and of gusts
 	arrows, carts, boats []bool      // by entity type
+	directed             bool        // power flows through wires the way of the redstone experiment
 	brushFailed          bool        // a dispenser has tried in vain to brush since the start
 
 	diggers  map[entity.ID]*digger
@@ -380,6 +381,7 @@ func New(env Env) (*Blocks, error) {
 		env: env, data: env.Data, table: table, diggers: map[entity.ID]*digger{},
 		rand: rand.New(rand.NewPCG(env.Seed, 0)), shapes: entity.NewShapes(env.Data), fitsInBox: env.Items.FitsInBox,
 	}
+	b.directed = slices.Contains(env.Data.Features, flowFeature)
 	if env.Listener == nil {
 		b.env.Listener = Quiet{}
 	}

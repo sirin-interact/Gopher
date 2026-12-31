@@ -150,6 +150,31 @@ func TestArriveSeesWhatIsAtTheEnd(t *testing.T) {
 	}
 }
 
+func TestMoreInTheWay(t *testing.T) {
+	d := entitytest.New()
+	blocks := entitytest.NewBlocks(d, 2)
+	blocks.Put(3, 64, 0, "stone")
+	space := entity.NewShapes(d).Space(blocks)
+	go3 := func() float64 {
+		body := entity.Body{Pos: geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, Size: entity.Size{Width: 1, Height: 1}, Vel: geom.Vec3{X: 3}}
+		if _, ok := space.Move(&body, &entity.Traits{Drag: 1}); !ok {
+			t.Fatal("no chunks")
+		}
+		return body.Pos.X
+	}
+	if x := go3(); math.Abs(x-2.5) > 1e-6 {
+		t.Errorf("the block stops it at %v", x)
+	}
+	space.Spared = &geom.BlockPos{X: 3, Y: 64}
+	if x := go3(); x != 3.5 {
+		t.Errorf("a block that is spared stops it at %v", x)
+	}
+	space.Extra = []geom.AABB{{Min: geom.Vec3{X: 1.5, Y: 64.5}, Max: geom.Vec3{X: 2, Y: 65, Z: 1}}}
+	if x := go3(); math.Abs(x-1) > 1e-6 {
+		t.Errorf("a box in the way stops it at %v", x)
+	}
+}
+
 func TestMoveWaitsForChunks(t *testing.T) {
 	d := entitytest.New()
 	b := entitytest.NewBlocks(d, 1)

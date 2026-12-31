@@ -12,8 +12,10 @@ import (
 // Space moves entities through the blocks of one dimension. It has buffers of its own, so goroutines must not share one.
 type Space struct {
 	Blocks world.Blocks
-	Beings *Index  // whose solid ones are in the way like blocks, nil for none
-	Border *Border // stops what moves, but nothing else asks for it; nil for none
+	Beings *Index         // whose solid ones are in the way like blocks, nil for none
+	Border *Border        // stops what moves, but nothing else asks for it; nil for none
+	Extra  []geom.AABB    // more that is in the way of the next moves
+	Spared *geom.BlockPos // a block that is not, nil for none
 	shapes *Shapes
 	found  []geom.AABB
 	odd    bool // some blocks of the last search are no cubes, so that what they put in the way depends on more than the place
@@ -94,8 +96,15 @@ func (s *Space) collect(area geom.AABB, feet float64, st Stance) bool {
 			}
 		}
 	}
+	for _, b := range s.Extra {
+		if collide(area, b) {
+			s.found, s.odd = append(s.found, b), true
+		}
+	}
 	return s.search(area, func(p geom.BlockPos, state registry.State) bool {
-		s.append(area, p, state, feet, st)
+		if s.Spared == nil || *s.Spared != p {
+			s.append(area, p, state, feet, st)
+		}
 		return true
 	})
 }

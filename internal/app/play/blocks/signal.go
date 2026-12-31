@@ -93,8 +93,12 @@ func strongMount(l *level, p pos, s state, side face) int {
 }
 
 func (l *level) aroundMount(p pos, s state) {
+	mount, lean := l.mount(s), block.Opposite(l.b.table.Facing(s))
+	if mount == geom.Down {
+		lean = block.Opposite(lean)
+	}
 	l.around(p, l.b.table.Block(s), noFace)
-	l.around(block.Next(p, l.mount(s)), l.b.table.Block(s), noFace)
+	l.aroundLeaning(block.Next(p, mount), l.b.table.Block(s), noFace, lean)
 }
 
 func removedMounted(l *level, p pos, s state, moved bool) {
@@ -266,11 +270,19 @@ func (l *level) aroundAll(p pos, s state) {
 	}
 }
 
-func placedTorch(l *level, p pos, s, _ state, _ bool) { l.aroundAll(p, s) }
+func placedTorch(l *level, p pos, s, _ state, _ bool) {
+	lean := noFace
+	if mount := l.foothold(s); mount != geom.Down {
+		lean = mount
+	}
+	for side := geom.Down; side <= geom.East; side++ {
+		l.aroundLeaning(block.Next(p, side), l.b.table.Block(s), noFace, lean)
+	}
+}
 
 func removedTorch(l *level, p pos, s state, moved bool) {
 	if !moved {
-		l.aroundAll(p, s)
+		placedTorch(l, p, s, s, false)
 	}
 }
 
@@ -418,10 +430,13 @@ func tickObserver(l *level, p pos, s state) {
 
 // aroundBack tells what is behind a block that faces its input.
 func (l *level) aroundBack(p pos, s state) {
-	facing := l.b.table.Facing(s)
+	facing, lean := l.b.table.Facing(s), noFace
+	if !l.kind(s).is(observer) {
+		lean = block.Opposite(facing)
+	}
 	back := block.Next(p, block.Opposite(facing))
 	l.tell(back, l.b.table.Block(s), p)
-	l.around(back, l.b.table.Block(s), facing)
+	l.aroundLeaning(back, l.b.table.Block(s), facing, lean)
 }
 
 func placedObserver(l *level, p pos, s, old state, _ bool) {

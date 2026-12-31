@@ -177,6 +177,9 @@ func (l *level) track(p *Publisher, e *entity.Entity) *tracked {
 	}
 	t.motion.living = p.data.Entities[e.Type].Is("LivingEntity")
 	t.motion.start(&e.Body)
+	if g, ok := e.Logic.(glider); ok {
+		g.TakePath() // clients begin at the end of it
+	}
 	if t.owner == nil {
 		e.MetaDirt = 0 // its first viewers get everything
 	}
