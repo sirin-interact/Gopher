@@ -537,7 +537,9 @@ func TestIronGolemGift(t *testing.T) {
 		equal(t, "to nobody", begins(often), false)
 		child, _ := b.put("villager", 2.5, 64, 0.5)
 		b.SetGrowth(child, -1000)
-		equal(t, "to a baby", begins(often), false)
+		equal(t, "to a child", begins(often), true)
+		b.exit(child, entity.Discarded)
+		m.deeds = nil
 		friend, y := b.put("copper_golem", 2.5, 64, 0.5)
 		y.Still = true
 		sky.darkness = night
@@ -554,6 +556,8 @@ func TestIronGolemGift(t *testing.T) {
 		}
 		equal(t, "whom", x.friend, friend.ID)
 		m.mind.goals |= 1 << at
+		stroll := goalOf(t, m, "golem_random_stroll_in_village")
+		stroll.begin = func(*thought) bool { return false }
 		b.pass(ironGolemGiftTicks - 10)
 		equal(t, "offers", [2]int{b.shown("OFFER_FLOWER"), b.shown("STOP_OFFER_FLOWER")}, [2]int{1, 0})
 		equal(t, "nothing yet", y.Gear[Saddle].Count, 0)
@@ -579,6 +583,24 @@ func TestIronGolemGift(t *testing.T) {
 		b.pass(3)
 		equal(t, "a hit ends it", b.shown("STOP_OFFER_FLOWER"), 1)
 		equal(t, "without a gift", y.Gear[Saddle].Count, 0)
+
+		b.exit(e, entity.Discarded)
+		e, m = b.put("iron_golem", 0.5, 64, 0.5)
+		if !begins(often) {
+			t.Fatal("another one offers no poppy")
+		}
+		m.mind.goals |= 1 << at
+		b.pass(50)
+		b.quiet()
+		stroll.begin = func(*thought) bool { return true }
+		b.pass(4)
+		equal(t, "a stroll ends it", b.shown("STOP_OFFER_FLOWER"), 1)
+		b.exit(friend, entity.Discarded)
+		for away, want := range map[float64]bool{5.5: true, 6.5: false} {
+			o, _ := b.put("villager", 0.5+away, 64, 0.5)
+			equal(t, "to somebody so many blocks away", begins(often), want)
+			b.exit(o, entity.Discarded)
+		}
 	})
 }
 
