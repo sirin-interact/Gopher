@@ -8,6 +8,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/entity/path"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
 // mind is what a being thinks about. Nobody else looks at it while the world is frozen.
@@ -387,6 +388,9 @@ func (t *thought) lookAtEntity(o *entity.Entity, turn float32) {
 
 func (t *thought) turnHead() {
 	b, m := t.b, t.m
+	if t.walking() { // the body follows only when it gets on
+		m.mind.posture.yaw = b.Rot.Yaw
+	}
 	ahead := m.mind.posture.ahead(b, m.mind.went)
 	if m.mind.went = 0; m.mind.looking > 0 {
 		m.mind.looking--
@@ -404,6 +408,9 @@ func (t *thought) turnHead() {
 		} else {
 			b.Rot.Pitch = 0
 		}
+	}
+	if ahead != b.Rot.Yaw && m.kind.neck == 0 {
+		return
 	}
 	if t.walking() {
 		most := cmp.Or(m.kind.neck, mostHeadTurn)
@@ -604,6 +611,13 @@ func (t *thought) setsOut() {
 	}
 }
 
+<<<<<<< origin/main
+// centers lets a being whose way ends in the block where it is walk to the middle of that.
+func (t *thought) centers() {
+	if m := &t.m.mind; t.looked && !t.walking() {
+		m.way = append(m.way, m.from)
+	}
+=======
 // stepsAnew reports whether the next block of a way is another one than before. After 26.3 each has 100 ticks for itself, on legs also when the
 // way is found again. Before, each way that is found has.
 func (t *thought) stepsAnew() bool {
@@ -635,6 +649,7 @@ func (t *thought) strands() bool {
 		m.origin, m.slow = b.Pos, 0
 	}
 	return !t.free() && m.step.is > m.step.may
+>>>>>>> a10f054f
 }
 
 // follow goes on with the way of a being.
@@ -683,6 +698,19 @@ func (t *thought) place(side, up int32, away *geom.Vec3) (best geom.Vec3, found 
 
 // spot is place. With grounded it passes over what is in the air, instead of taking the ground below.
 func (t *thought) spot(side, up int32, away *geom.Vec3, grounded bool) (best geom.Vec3, found bool) {
+	return t.draws(side, up, away, func(p geom.BlockPos, y int32) bool { return !grounded || p.Y >= y })
+}
+
+// firmSpot is place for those that want ground at just the height that they draw, and a whole block below it that nobody sees through.
+func (t *thought) firmSpot(side, up int32) (best geom.Vec3, found bool) {
+	return t.draws(side, up, nil, func(p geom.BlockPos, y int32) bool {
+		st, ok := t.w.room.Blocks.Get(geom.BlockPos{X: p.X, Y: p.Y - 1, Z: p.Z})
+		return p.Y == y && ok && t.w.s.data.States[st].Flags&registry.SolidRender != 0
+	})
+}
+
+// draws picks a spot whose ground p fits to the height y that it has drawn.
+func (t *thought) draws(side, up int32, away *geom.Vec3, fits func(p geom.BlockPos, y int32) bool) (best geom.Vec3, found bool) {
 	if t.free() && !t.m.kind.tamely {
 		return t.openSpot(side, up, away)
 	}
@@ -700,7 +728,7 @@ func (t *thought) spot(side, up int32, away *geom.Vec3, grounded bool) (best geo
 		if t.heldFrom(p) {
 			continue
 		}
-		if p = f.Ground(p, 2*up); grounded && p.Y < here.Y+d.Y {
+		if p = f.Ground(p, 2*up); !fits(p, here.Y+d.Y) {
 			continue
 		}
 		if t.m.kind.tamely && t.free() { // it stays in the water, on its ground

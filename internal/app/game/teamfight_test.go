@@ -10,6 +10,7 @@ import (
 func TestIllagersOfTwoTeamsFight(t *testing.T) {
 	inHaste(t, 20, func(t *testing.T, r *rig, _ *host) {
 		r.join("Alice")
+		r.must("gamemode creative Alice") // or he goes after her
 		r.must("team add red")
 		r.must("team add blue")
 		r.must(`summon vindicator ~ ~ ~ {Johnny:1b}`)

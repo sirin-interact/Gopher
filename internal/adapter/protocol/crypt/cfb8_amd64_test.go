@@ -1,12 +1,15 @@
 package crypt
 
-import "testing"
-
-func forEachPath(t *testing.T, f func(*testing.T)) {
-	if accelerated {
-		t.Run("assembly", f)
+// onEachPath runs f with every way to encrypt that this CPU has.
+func onEachPath(f func(name string)) {
+	defer func(a, v bool) { accelerated, vaes = a, v }(accelerated, vaes)
+	if vaes {
+		f("vaes")
 	}
-	defer func(v bool) { accelerated = v }(accelerated)
+	vaes = false
+	if accelerated {
+		f("aesni")
+	}
 	accelerated = false
-	t.Run("generic", f)
+	f("generic")
 }

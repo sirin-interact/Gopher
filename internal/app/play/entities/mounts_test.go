@@ -1023,6 +1023,7 @@ func TestSkeletonHorsesSink(t *testing.T) {
 		b.blocks.Fill(-6, 55, -6, 6, 55, 6, "stone")
 		p, _ := b.join("Anna", 0.5, 57, 0.5)
 		e, m := b.tamely("skeleton_horse", 0.5, 0.5)
+		m.SetBase(b.data.ID(attributes, "minecraft:movement_speed"), 0)
 		b.Move(e, Place{Level: b.level, Pos: geom.Vec3{X: 0.5, Y: 60, Z: 0.5}})
 		b.until("it is at the ground", 400, func() bool { return e.Body.Pos.Y == 56 })
 		name, _, _ := m.kind.sound(m, "ambient")
