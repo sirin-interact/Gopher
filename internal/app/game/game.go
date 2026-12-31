@@ -92,6 +92,8 @@ type World struct {
 	WindowPause int
 	// AntiXray says which blocks clients do not learn about.
 	AntiXray publish.AntiXray
+	// AntiSeedCrack enables cryptographic seed isolation for client hashedSeed and slime chunks.
+	AntiSeedCrack bool
 }
 
 // Twins says what happens to an entity of a chunk whose UUID is in the world already.

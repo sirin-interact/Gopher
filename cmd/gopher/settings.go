@@ -74,7 +74,7 @@ func beingsOf(w *config.World, c *config.Config, dim key.Key) entities.Settings 
 		}
 		s.Lives[canonical(name)] = int32(life)
 	}
-	s.Slimes = entities.Slimes{Everywhere: how.Slimes.Everywhere, Salt: int64(how.Slimes.Salt), Deep: how.Slimes.ChunkHigh, Low: how.Slimes.SurfaceLow, High: how.Slimes.SurfaceHigh}
+	s.Slimes = entities.Slimes{Everywhere: how.Slimes.Everywhere, AntiSeedCrack: w.AntiSeedCrack, Salt: int64(how.Slimes.Salt), Deep: how.Slimes.ChunkHigh, Low: how.Slimes.SurfaceLow, High: how.Slimes.SurfaceHigh}
 	for name, most := range how.SaveLimits {
 		if most < 0 {
 			continue

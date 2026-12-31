@@ -111,6 +111,7 @@ type Settings struct {
 // Slimes says where they live.
 type Slimes struct {
 	Everywhere      bool
+	AntiSeedCrack   bool    // use cryptographic per-chunk slime distribution instead of vanilla 48-bit LCG
 	Salt            int64   // of the chunks that have them
 	Deep, Low, High float64 // below the first in those chunks, between the others in swamps
 }

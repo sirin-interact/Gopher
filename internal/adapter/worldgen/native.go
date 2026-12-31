@@ -1,27 +1,13 @@
-// Package worldgen adapts Gopher's pure-Go world generation engine
-// (internal/domain/worldgen) onto the application ports port.Generator and
-// port.Locator.
-//
-// The adapter is responsible for:
-//
-//   - resolving REAL block default-state IDs and biome IDs from a
-//     *registry.Data (gracefully degrading to 0 / caller fallbacks when a
-//     minimal test registry is supplied),
-//   - wiring the Anti-SeedCracker SeedShield (enabled by default),
-//   - running the whole Overworld pipeline (terrain -> carve -> decorate ->
-//     column fill -> height build) in ONE fused pass over pooled scratch
-//     buffers, so sections are never unpacked and repacked,
-//   - dispatching Nether / End / custom dimensions to their dedicated
-//     generators (or an optional user supplied fallback).
-//
-// Imports are restricted to the Go standard library, internal/app/* and
-// internal/domain/* packages. No unsafe, no third-party code.
+// Package worldgen adapts Gopher's pure-Go internal/domain/worldgen engine to
+// Gopher's port.Generator, port.Locator, and optional helper capabilities.
 package worldgen
 
 import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
+	"strings"
 	"sync"
 
 	"github.com/sirin-interact/gopher/internal/app/port"
@@ -33,60 +19,40 @@ import (
 	wg "github.com/sirin-interact/gopher/internal/domain/worldgen"
 )
 
-// Compile-time interface assertions.
-var (
-	_ port.Generator = (*Native)(nil)
-	_ port.Locator   = (*Native)(nil)
-)
-
-// Dimension keys understood natively by this adapter.
 const (
-	keyOverworld = "minecraft:overworld"
-	keyNether    = "minecraft:the_nether"
-	keyEnd       = "minecraft:the_end"
+	keyOverworld key.Key = "minecraft:overworld"
+	keyNether    key.Key = "minecraft:the_nether"
+	keyEnd       key.Key = "minecraft:the_end"
 
-	biomeRegistryKey = "minecraft:worldgen/biome"
-	blockRegistryKey = "minecraft:block"
-)
+	biomeRegistryKey key.Key = "minecraft:worldgen/biome"
+	blockRegistryKey key.Key = "minecraft:block"
 
-// Overworld geometry.
-const (
 	overworldMinY     int32 = -64
 	overworldHeight   int32 = 384
+	overworldSections int   = 24
 	overworldSeaLevel int32 = 63
-	overworldSections       = 24
 
-	// biomeCellsPerSection is the 4x4x4 biome grid resolution (4*4*4 = 64).
 	biomeCellsPerSection = 64
+	scratchBlocks        = overworldSections * world.Volume
+	scratchBiomes        = overworldSections * biomeCellsPerSection
+	scratchLen           = scratchBlocks + scratchBiomes
+
+	locateStep     int64 = 32
+	locateMaxRings int64 = 200 // 200 * 32 == 6400 blocks
 )
 
-// Scratch geometry: one pooled []uint16 holding every block cell of every
-// section followed by every biome cell of every section.
-const (
-	scratchBlocks = overworldSections * world.Volume
-	scratchLen    = scratchBlocks + overworldSections*biomeCellsPerSection
-)
-
-// /locate tuning.
-const (
-	locateStep  = 32
-	locateRings = 200
-	locateSpotY = 64
-)
-
-// Options configures a Native generator.
+// Options configures a Native pure-Go world generator instance.
 type Options struct {
 	Seed          int64
 	Data          *registry.Data
-	AntiSeedCrack bool           // defaults to true when using DefaultOptions; disables SeedShield only when false
-	SeedPepper    []byte         // optional secret HMAC pepper for Anti-SeedCracker
+	AntiSeedCrack bool           // default true in DefaultOptions
+	SeedPepper    []byte         // optional secret HMAC pepper
 	Carve         bool           // run WorldCarver on Overworld chunks
-	Decorate      bool           // run FeaturePlacer (ores, trees, flora) on Overworld chunks
-	Fallback      port.Generator // optional fallback for custom dimensions or structure /locate
+	Decorate      bool           // run FeaturePlacer on Overworld chunks
+	Fallback      port.Generator // optional fallback for custom dimensions / optional capabilities
 }
 
-// DefaultOptions returns the canonical Overworld configuration: Anti-SeedCracker
-// on, carving and decoration on.
+// DefaultOptions returns recommended options with AntiSeedCrack enabled.
 func DefaultOptions(seed int64, data *registry.Data) Options {
 	return Options{
 		Seed:          seed,
@@ -97,36 +63,49 @@ func DefaultOptions(seed int64, data *registry.Data) Options {
 	}
 }
 
-// Native is the concrete port.Generator / port.Locator implementation.
-//
-// All fields are immutable after New, and every mutable resource (scratch
-// buffers) is pooled, so Native is safe for concurrent use.
+// Native implements port.Generator, port.Locator, and forwards optional
+// capabilities (Treasurer, Painter, Fixer, Remaker, Renewer, Origin) to
+// Fallback when present.
 type Native struct {
 	opt      Options
 	shield   *wg.SeedShield
-	overworld *wg.ChunkGenerator
-	carver   *wg.WorldCarver
-	placer   *wg.FeaturePlacer
-	nether   *wg.NetherGenerator
-	end      *wg.EndGenerator
-
 	fallback port.Generator
-	locator  port.Locator
 
-	// Resolved registries.
-	states     map[key.Key]uint16 // block name -> default state id
-	biomeIDs   map[key.Key]uint16 // biome name -> biome id
-	biomeNames map[uint16]key.Key // biome id -> biome name
+	overworld *wg.ChunkGenerator
+	carver    *wg.WorldCarver
+	placer    *wg.FeaturePlacer
+	nether128 *wg.NetherGenerator
+	nether256 *wg.NetherGenerator
+	end       *wg.EndGenerator
 
-	// Pools. Both store pointer types so Put never boxes an allocation.
-	bufPool sync.Pool // *[]uint16
-	arrPool sync.Pool // *[world.Volume]uint16
+	airIsZero  bool
+	states     map[key.Key]uint16
+	biomeIDs   map[key.Key]uint16
+	biomeNames map[uint16]key.Key
+
+	owBiomeSet     map[uint16]struct{}
+	netherBiomeSet map[uint16]struct{}
+	endBiomeSet    map[uint16]struct{}
+
+	bufPool  sync.Pool // *[]uint16 of len scratchLen
+	arrPool  sync.Pool // *[world.Volume]uint16
+	bio4Pool sync.Pool // *[world.Volume]uint16 (for Minecraft 26.4.1 BiomeSize == 4096)
 }
 
-// New validates opt and builds every sub-generator.
+var (
+	_ port.Generator = (*Native)(nil)
+	_ port.Locator   = (*Native)(nil)
+	_ port.Treasurer = (*Native)(nil)
+	_ port.Painter   = (*Native)(nil)
+	_ port.Fixer     = (*Native)(nil)
+	_ port.Remaker   = (*Native)(nil)
+	_ port.Renewer   = (*Native)(nil)
+)
+
+// New constructs a concurrency-safe Native generator bound to opt.Data.
 func New(opt Options) (*Native, error) {
 	if opt.Data == nil {
-		return nil, errors.New("worldgen: Options.Data is required")
+		return nil, errors.New("worldgen: nil registry data")
 	}
 
 	shield := wg.NewSeedShield(opt.Seed, wg.SeedShieldConfig{
@@ -138,33 +117,31 @@ func New(opt Options) (*Native, error) {
 		opt:        opt,
 		shield:     shield,
 		fallback:   opt.Fallback,
-		states:     make(map[key.Key]uint16, len(requiredBlocks)),
-		biomeIDs:   make(map[key.Key]uint16, 128),
-		biomeNames: make(map[uint16]key.Key, 128),
-	}
-	if l, ok := opt.Fallback.(port.Locator); ok && l != nil {
-		n.locator = l
+		states:     make(map[key.Key]uint16, 48),
+		biomeIDs:   make(map[key.Key]uint16, 64),
+		biomeNames: make(map[uint16]key.Key, 64),
 	}
 
-	// --- block default states -------------------------------------------------
-	for _, name := range requiredBlocks {
-		n.states[name] = stateOf(opt.Data, name)
+	// Cache default states for all blocks referenced by the generators.
+	for _, bk := range usedBlockKeys {
+		n.states[bk] = stateOf(opt.Data, bk)
 	}
+	n.airIsZero = n.states["minecraft:air"] == 0
 
-	// --- biomes ---------------------------------------------------------------
-	if reg, ok := opt.Data.Reg[biomeRegistryKey]; ok {
+	// Build bidirectional biome registry maps (guarding nil *registry.Registry).
+	if reg := opt.Data.Reg[biomeRegistryKey]; reg != nil {
 		for _, k := range reg.Keys {
 			id := reg.ID(k)
 			if id == registry.None {
 				continue
 			}
 			u := uint16(id)
-			n.biomeIDs[k] = u
-			n.biomeNames[u] = k
+			nk := normalizeKey(k)
+			n.biomeIDs[nk] = u
+			n.biomeNames[u] = nk
 		}
 	}
 
-	// --- sub generators -------------------------------------------------------
 	st := func(name key.Key) uint16 { return n.BlockState(name) }
 	bio := func(name key.Key) uint16 { return n.BiomeID(name, 0) }
 
@@ -194,6 +171,11 @@ func New(opt Options) (*Native, error) {
 		River:       bio("minecraft:river"),
 		Badlands:    bio("minecraft:badlands"),
 	}
+	n.owBiomeSet = idSet(
+		owBiomes.Plains, owBiomes.Forest, owBiomes.Desert, owBiomes.Taiga,
+		owBiomes.SnowyPlains, owBiomes.Mountains, owBiomes.Ocean,
+		owBiomes.DeepOcean, owBiomes.River, owBiomes.Badlands,
+	)
 
 	var err error
 	n.overworld, err = wg.NewOverworldGenerator(wg.GeneratorConfig{
@@ -277,66 +259,72 @@ func New(opt Options) (*Native, error) {
 		})
 	}
 
-	n.nether, err = wg.NewNetherGenerator(wg.NetherConfig{
-		Seed:    shield.DeriveSeed64(wg.DomainNether),
-		MinY:    0,
-		Height:  128,
-		LavaSea: 31,
-		Blocks: wg.NetherBlocks{
-			Air:           owBlocks.Air,
-			Netherrack:    st("minecraft:netherrack"),
-			Bedrock:       owBlocks.Bedrock,
-			Lava:          st("minecraft:lava"),
-			SoulSand:      st("minecraft:soul_sand"),
-			SoulSoil:      st("minecraft:soul_soil"),
-			Gravel:        owBlocks.Gravel,
-			CrimsonNylium: st("minecraft:crimson_nylium"),
-			WarpedNylium:  st("minecraft:warped_nylium"),
-			Basalt:        st("minecraft:basalt"),
-			Blackstone:    st("minecraft:blackstone"),
-		},
-		Biomes: wg.NetherBiomes{
-			NetherWastes:   bio("minecraft:nether_wastes"),
-			SoulSandValley: bio("minecraft:soul_sand_valley"),
-			CrimsonForest:  bio("minecraft:crimson_forest"),
-			WarpedForest:   bio("minecraft:warped_forest"),
-			BasaltDeltas:   bio("minecraft:basalt_deltas"),
-		},
+	netherBlocks := wg.NetherBlocks{
+		Air:           owBlocks.Air,
+		Netherrack:    st("minecraft:netherrack"),
+		Bedrock:       owBlocks.Bedrock,
+		Lava:          st("minecraft:lava"),
+		SoulSand:      st("minecraft:soul_sand"),
+		SoulSoil:      st("minecraft:soul_soil"),
+		Gravel:        owBlocks.Gravel,
+		CrimsonNylium: st("minecraft:crimson_nylium"),
+		WarpedNylium:  st("minecraft:warped_nylium"),
+		Basalt:        st("minecraft:basalt"),
+		Blackstone:    st("minecraft:blackstone"),
+	}
+	netherBiomes := wg.NetherBiomes{
+		NetherWastes:   bio("minecraft:nether_wastes"),
+		SoulSandValley: bio("minecraft:soul_sand_valley"),
+		CrimsonForest:  bio("minecraft:crimson_forest"),
+		WarpedForest:   bio("minecraft:warped_forest"),
+		BasaltDeltas:   bio("minecraft:basalt_deltas"),
+	}
+	n.netherBiomeSet = idSet(
+		netherBiomes.NetherWastes, netherBiomes.SoulSandValley,
+		netherBiomes.CrimsonForest, netherBiomes.WarpedForest, netherBiomes.BasaltDeltas,
+	)
+
+	n.nether128, err = wg.NewNetherGenerator(wg.NetherConfig{
+		Seed: opt.Seed, Shield: shield, MinY: 0, Height: 128, LavaSea: 31,
+		Blocks: netherBlocks, Biomes: netherBiomes,
+	})
+	if err != nil {
+		return nil, err
+	}
+	n.nether256, err = wg.NewNetherGenerator(wg.NetherConfig{
+		Seed: opt.Seed, Shield: shield, MinY: 0, Height: 256, LavaSea: 31,
+		Blocks: netherBlocks, Biomes: netherBiomes,
 	})
 	if err != nil {
 		return nil, err
 	}
 
+	endBiomes := wg.EndBiomes{
+		TheEnd:          bio("minecraft:the_end"),
+		EndHighlands:    bio("minecraft:end_highlands"),
+		EndMidlands:     bio("minecraft:end_midlands"),
+		SmallEndIslands: bio("minecraft:small_end_islands"),
+		EndBarrens:      bio("minecraft:end_barrens"),
+	}
+	n.endBiomeSet = idSet(
+		endBiomes.TheEnd, endBiomes.EndHighlands, endBiomes.EndMidlands,
+		endBiomes.SmallEndIslands, endBiomes.EndBarrens,
+	)
 	n.end, err = wg.NewEndGenerator(wg.EndConfig{
-		Seed:   shield.DeriveSeed64(wg.DomainEnd),
+		Seed:   opt.Seed,
+		Shield: shield,
 		MinY:   0,
 		Height: 256,
-		Blocks: wg.EndBlocks{
-			Air:      owBlocks.Air,
-			EndStone: st("minecraft:end_stone"),
-		},
-		Biomes: wg.EndBiomes{
-			TheEnd:          bio("minecraft:the_end"),
-			EndHighlands:    bio("minecraft:end_highlands"),
-			EndMidlands:     bio("minecraft:end_midlands"),
-			SmallEndIslands: bio("minecraft:small_end_islands"),
-			EndBarrens:      bio("minecraft:end_barrens"),
-		},
+		Blocks: wg.EndBlocks{Air: owBlocks.Air, EndStone: st("minecraft:end_stone")},
+		Biomes: endBiomes,
 	})
 	if err != nil {
 		return nil, err
 	}
 
-	// --- pools ----------------------------------------------------------------
-	n.bufPool.New = func() any {
-		b := make([]uint16, scratchLen)
-		return &b
-	}
-	n.arrPool.New = func() any {
-		a := new([world.Volume]uint16)
-		return a
-	}
-
+	n.bufPool.New = func() any { b := make([]uint16, scratchLen); return &b }
+	n.arrPool.New = func() any { return new([world.Volume]uint16) }
+	n.bio4Pool.New = func() any { return new([world.Volume]uint16) }
 	return n, nil
 }
 
@@ -345,10 +333,11 @@ func (n *Native) Shield() *wg.SeedShield { return n.shield }
 
 // BlockState resolves a block name to its default state ID (0 when unknown).
 func (n *Native) BlockState(name key.Key) uint16 {
-	if id, ok := n.states[normalizeKey(name)]; ok {
+	nk := normalizeKey(name)
+	if id, ok := n.states[nk]; ok {
 		return id
 	}
-	return stateOf(n.opt.Data, name)
+	return stateOf(n.opt.Data, nk)
 }
 
 // BiomeID resolves a biome name to its registry ID (fallback when unknown).
@@ -359,8 +348,13 @@ func (n *Native) BiomeID(name key.Key, fallback uint16) uint16 {
 	return fallback
 }
 
-// Generate implements port.Generator.
+// Generate implements port.Generator for Overworld, Nether (128 or 256 high), and The End.
 func (n *Native) Generate(ctx context.Context, d *world.Dimension, p geom.ChunkPos) (*world.Column, []*nbt.Compound, error) {
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			return nil, nil, err
+		}
+	}
 	if d == nil {
 		return nil, nil, errors.New("worldgen: nil dimension")
 	}
@@ -368,11 +362,16 @@ func (n *Native) Generate(ctx context.Context, d *world.Dimension, p geom.ChunkP
 	switch d.Key {
 	case keyOverworld:
 		if d.MinY == overworldMinY && d.Height() == overworldHeight {
-			return n.generateOverworld(d, p)
+			return n.generateOverworld(ctx, d, p)
 		}
 	case keyNether:
-		if d.MinY == 0 && d.Height() == 128 {
-			return n.nether.Generate(ctx, d, p)
+		if d.MinY == 0 {
+			switch d.Height() {
+			case 128:
+				return n.nether128.Generate(ctx, d, p)
+			case 256:
+				return n.nether256.Generate(ctx, d, p)
+			}
 		}
 	case keyEnd:
 		if d.MinY == 0 && d.Height() == 256 {
@@ -387,17 +386,48 @@ func (n *Native) Generate(ctx context.Context, d *world.Dimension, p geom.ChunkP
 		string(d.Key), d.MinY, d.Height())
 }
 
-// generateOverworld runs terrain, carving and decoration into pooled scratch
-// buffers and fills the column exactly once.
-func (n *Native) generateOverworld(d *world.Dimension, p geom.ChunkPos) (*world.Column, []*nbt.Compound, error) {
-	if err := ctxNoop(); err != nil {
-		return nil, nil, err
+func (n *Native) generateOverworld(ctx context.Context, d *world.Dimension, p geom.ChunkPos) (*world.Column, []*nbt.Compound, error) {
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			return nil, nil, err
+		}
 	}
 
 	bufp := n.bufPool.Get().(*[]uint16)
 	buf := *bufp
 	blocks := buf[:scratchBlocks]
 	biomes := buf[scratchBlocks:scratchLen]
+
+	// 1. Terrain + 6D biomes
+	n.overworld.GenerateIntoBuffers(p, blocks, biomes)
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			n.bufPool.Put(bufp)
+			return nil, nil, err
+		}
+	}
+
+	// 2. Cross-chunk cave & canyon carving
+	if n.carver != nil {
+		n.carver.CarveBuffers(p, blocks)
+		if ctx != nil {
+			if err := ctx.Err(); err != nil {
+				n.bufPool.Put(bufp)
+				return nil, nil, err
+			}
+		}
+	}
+
+	// 3. Ores, biome trees & surface flora
+	if n.placer != nil {
+		n.placer.DecorateBuffers(p, blocks, biomes)
+		if ctx != nil {
+			if err := ctx.Err(); err != nil {
+				n.bufPool.Put(bufp)
+				return nil, nil, err
+			}
+		}
+	}
 
 	col := d.NewColumn(p)
 	if col == nil {
@@ -409,43 +439,28 @@ func (n *Native) generateOverworld(d *world.Dimension, p geom.ChunkPos) (*world.
 	if sections > overworldSections {
 		sections = overworldSections
 	}
-	if sections < 0 {
-		sections = 0
-	}
 
-	// 1. terrain
-	n.overworld.GenerateIntoBuffers(p, blocks, biomes)
-
-	// 2. carving
-	if n.carver != nil {
-		n.carver.CarveBuffers(p, blocks)
-	}
-
-	// 3. decoration
-	if n.placer != nil {
-		n.placer.DecorateBuffers(p, blocks, biomes)
-	}
-
-	// 4. fill blocks (skip uniform-air sections entirely)
+	// 4. Fill block sections (skip uniform-air sections only when Air == 0).
 	arrp := n.arrPool.Get().(*[world.Volume]uint16)
-	arr := arrp
 	for i := 1; i <= sections; i++ {
 		off := (i - 1) * world.Volume
 		seg := blocks[off : off+world.Volume]
 
-		air := true
-		for _, v := range seg {
-			if v != 0 {
-				air = false
-				break
+		if n.airIsZero {
+			air := true
+			for _, v := range seg {
+				if v != 0 {
+					air = false
+					break
+				}
+			}
+			if air {
+				continue
 			}
 		}
-		if air {
-			continue
-		}
 
-		copy(arr[:], seg)
-		if err := col.Fill(i, arr); err != nil {
+		copy(arrp[:], seg)
+		if err := col.Fill(i, arrp); err != nil {
 			col.Release()
 			n.arrPool.Put(arrp)
 			n.bufPool.Put(bufp)
@@ -454,160 +469,462 @@ func (n *Native) generateOverworld(d *world.Dimension, p geom.ChunkPos) (*world.
 	}
 	n.arrPool.Put(arrp)
 
-	// 5. fill biomes
-	for i := 1; i <= sections; i++ {
-		off := (i - 1) * biomeCellsPerSection
-		if err := col.FillBiomes(i, biomes[off:off+biomeCellsPerSection]); err != nil {
-			col.Release()
-			n.bufPool.Put(bufp)
-			return nil, nil, fmt.Errorf("worldgen: fill biomes %d: %w", i, err)
+	// 5. Fill biome sections (supports both BiomeSize == 64 and MC 26.4.1 BiomeSize == 4096).
+	if d.BiomeSize() == world.Volume {
+		b4 := n.bio4Pool.Get().(*[world.Volume]uint16)
+		for i := 1; i <= sections; i++ {
+			off := (i - 1) * biomeCellsPerSection
+			quart := biomes[off : off+biomeCellsPerSection]
+			for ly := 0; ly < 16; ly++ {
+				byOff := (ly >> 2) << 4
+				yOff := ly << 8
+				for lz := 0; lz < 16; lz++ {
+					bzOff := byOff | ((lz >> 2) << 2)
+					zOff := yOff | (lz << 4)
+					for lx := 0; lx < 16; lx++ {
+						b4[zOff|lx] = quart[bzOff|(lx>>2)]
+					}
+				}
+			}
+			if err := col.FillBiomes(i, b4[:]); err != nil {
+				col.Release()
+				n.bio4Pool.Put(b4)
+				n.bufPool.Put(bufp)
+				return nil, nil, fmt.Errorf("worldgen: fill biomes section %d: %w", i, err)
+			}
+		}
+		n.bio4Pool.Put(b4)
+	} else {
+		for i := 1; i <= sections; i++ {
+			off := (i - 1) * biomeCellsPerSection
+			if err := col.FillBiomes(i, biomes[off:off+biomeCellsPerSection]); err != nil {
+				col.Release()
+				n.bufPool.Put(bufp)
+				return nil, nil, fmt.Errorf("worldgen: fill biomes section %d: %w", i, err)
+			}
 		}
 	}
 
-	// 6. heights
 	col.BuildHeights()
-
 	n.bufPool.Put(bufp)
 	return col, nil, nil
 }
 
-// Locate implements port.Locator.
+// Locate implements port.Locator. Biomes in Overworld, Nether, and The End are
+// located via fast spiral search over the native climate/biome generators
+// (supporting both individual biome keys and #tag searches); structures and
+// custom dimensions delegate to Fallback.
 func (n *Native) Locate(ctx context.Context, d *world.Dimension, s port.Search) (*port.Spot, error) {
-	if !s.Biome {
-		if n.locator != nil {
-			return n.locator.Locate(ctx, d, s)
-		}
-		return nil, nil
-	}
-
-	target := normalizeKey(key.Key(s.Name))
-	id, ok := n.biomeIDs[target]
-	if !ok {
-		if n.locator != nil {
-			return n.locator.Locate(ctx, d, s)
-		}
-		return nil, nil
-	}
-
-	fx, fz := int32(s.From.X), int32(s.From.Z)
-
-	// Ring 0.
-	if n.overworld.BiomeAt(fx, fz) == id {
-		return &port.Spot{At: geom.BlockPos{X: fx, Y: locateSpotY, Z: fz}, Name: n.biomeNames[id]}, nil
-	}
-
-	// Outward square spiral, step 32, up to 6400 blocks (200 rings).
-	for ring := 1; ring <= locateRings; ring++ {
+	if ctx != nil {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		rad := int32(ring * locateStep)
-
-		for dz := -rad; dz <= rad; dz += locateStep {
-			if n.overworld.BiomeAt(fx+rad, fz+dz) == id {
-				return &port.Spot{At: geom.BlockPos{X: fx + rad, Y: locateSpotY, Z: fz + dz}, Name: n.biomeNames[id]}, nil
-			}
-			if n.overworld.BiomeAt(fx-rad, fz+dz) == id {
-				return &port.Spot{At: geom.BlockPos{X: fx - rad, Y: locateSpotY, Z: fz + dz}, Name: n.biomeNames[id]}, nil
-			}
-			if dz != -rad && dz != rad {
-				if n.overworld.BiomeAt(fx+dz, fz+rad) == id {
-					return &port.Spot{At: geom.BlockPos{X: fx + dz, Y: locateSpotY, Z: fz + rad}, Name: n.biomeNames[id]}, nil
-				}
-				if n.overworld.BiomeAt(fx+dz, fz-rad) == id {
-					return &port.Spot{At: geom.BlockPos{X: fx + dz, Y: locateSpotY, Z: fz - rad}, Name: n.biomeNames[id]}, nil
-				}
-			}
+	}
+	if d == nil {
+		return nil, errors.New("worldgen: Locate: nil dimension")
+	}
+	if !s.Biome {
+		if loc, ok := n.fallback.(port.Locator); ok {
+			return loc.Locate(ctx, d, s)
 		}
+		return nil, nil
 	}
 
-	if n.locator != nil {
-		return n.locator.Locate(ctx, d, s)
+	var (
+		dimSet   map[uint16]struct{}
+		sampleFn func(x, z int32, hint *int32) uint16
+	)
+	switch d.Key {
+	case keyOverworld:
+		dimSet = n.owBiomeSet
+		sampleFn = func(x, z int32, hint *int32) uint16 {
+			id, nh := n.overworld.BiomeAtWithHint(x, z, *hint)
+			*hint = nh
+			return id
+		}
+	case keyNether:
+		dimSet = n.netherBiomeSet
+		sampleFn = func(x, z int32, _ *int32) uint16 {
+			return n.nether256.BiomeAt(x, z)
+		}
+	case keyEnd:
+		dimSet = n.endBiomeSet
+		sampleFn = func(x, z int32, _ *int32) uint16 {
+			return n.end.BiomeAt(x, z)
+		}
+	default:
+		if loc, ok := n.fallback.(port.Locator); ok {
+			return loc.Locate(ctx, d, s)
+		}
+		return nil, nil
+	}
+
+	targets := n.resolveBiomeTargets(s.Name, dimSet)
+	if len(targets) == 0 {
+		return nil, nil
+	}
+
+	fx := int64(s.From.X)
+	fz := int64(s.From.Z)
+	hint := int32(-1)
+	checks := 0
+
+	check := func(x64, z64 int64) (*port.Spot, error) {
+		if x64 < math.MinInt32 || x64 > math.MaxInt32 || z64 < math.MinInt32 || z64 > math.MaxInt32 {
+			return nil, nil
+		}
+		checks++
+		if checks&31 == 0 && ctx != nil {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+		}
+		x, z := int32(x64), int32(z64)
+		id := sampleFn(x, z, &hint)
+		if _, ok := targets[id]; ok {
+			name := n.biomeNames[id]
+			if name == "" {
+				name = normalizeKey(key.Key(strings.TrimPrefix(s.Name, "#")))
+			}
+			return &port.Spot{At: geom.BlockPos{X: x, Y: 64, Z: z}, Name: name}, nil
+		}
+		return nil, nil
+	}
+
+	if spot, err := check(fx, fz); spot != nil || err != nil {
+		return spot, err
+	}
+
+	for ring := int64(1); ring <= locateMaxRings; ring++ {
+		if ctx != nil {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+		}
+		rad := ring * locateStep
+		for x := fx - rad; x <= fx+rad; x += locateStep {
+			if spot, err := check(x, fz-rad); spot != nil || err != nil {
+				return spot, err
+			}
+			if spot, err := check(x, fz+rad); spot != nil || err != nil {
+				return spot, err
+			}
+		}
+		for z := fz - rad + locateStep; z <= fz+rad-locateStep; z += locateStep {
+			if spot, err := check(fx-rad, z); spot != nil || err != nil {
+				return spot, err
+			}
+			if spot, err := check(fx+rad, z); spot != nil || err != nil {
+				return spot, err
+			}
+		}
 	}
 	return nil, nil
 }
 
-// ---------------------------------------------------------------------------
-// registry helpers
-// ---------------------------------------------------------------------------
-
-// blockRegistries are probed in order so that minimal / renamed test
-// registries still resolve.
-var blockRegistries = [...]key.Key{
-	blockRegistryKey,
-	"minecraft:block_state",
-	"minecraft:state",
-}
-
-// normalizeKey adds the "minecraft:" namespace when one is missing.
-func normalizeKey(name key.Key) key.Key {
-	if name == "" {
-		return name
+func (n *Native) resolveBiomeTargets(query string, dimSet map[uint16]struct{}) map[uint16]struct{} {
+	q := strings.TrimSpace(query)
+	if q == "" {
+		return nil
 	}
-	for i := 0; i < len(name); i++ {
-		if name[i] == ':' {
-			return name
+	out := make(map[uint16]struct{}, 4)
+	if strings.HasPrefix(q, "#") {
+		tagKey := normalizeKey(key.Key(strings.TrimPrefix(q, "#")))
+		if tags := n.opt.Data.Tags[biomeRegistryKey]; tags != nil {
+			for _, id := range tags[tagKey] {
+				u := uint16(id)
+				if _, ok := dimSet[u]; ok {
+					out[u] = struct{}{}
+				}
+			}
+		}
+		return out
+	}
+	if id, ok := n.biomeIDs[normalizeKey(key.Key(q))]; ok {
+		if _, inDim := dimSet[id]; inDim {
+			out[id] = struct{}{}
 		}
 	}
-	return key.Key("minecraft:" + string(name))
+	return out
 }
 
-// stateOf resolves the default block state ID for name, returning 0 when the
-// registry (or the entry) is missing so minimal test registries keep working.
+// ---------------------------------------------------------------------------
+// Optional capability forwarding (preserves all helper features)
+// ---------------------------------------------------------------------------
+
+func (n *Native) Treasure(ctx context.Context, d *world.Dimension, w port.Treasure) (*port.Found, error) {
+	if tr, ok := n.fallback.(port.Treasurer); ok {
+		return tr.Treasure(ctx, d, w)
+	}
+	return nil, nil
+}
+
+func (n *Native) Paint(ctx context.Context, d *world.Dimension, w port.Painting) (*port.Painted, error) {
+	if p, ok := n.fallback.(port.Painter); ok {
+		return p.Paint(ctx, d, w)
+	}
+	return nil, errors.ErrUnsupported
+}
+
+func (n *Native) Fix(ctx context.Context, kind port.OldKind, from int32, data []byte) ([]byte, error) {
+	if f, ok := n.fallback.(port.Fixer); ok {
+		return f.Fix(ctx, kind, from, data)
+	}
+	return nil, errors.ErrUnsupported
+}
+
+func (n *Native) Remake(ctx context.Context, d *world.Dimension, seed *int64, p geom.ChunkPos) (*world.Column, error) {
+	if seed == nil {
+		col, _, err := n.Generate(ctx, d, p)
+		return col, err
+	}
+	if r, ok := n.fallback.(port.Remaker); ok {
+		return r.Remake(ctx, d, seed, p)
+	}
+	return nil, errors.ErrUnsupported
+}
+
+func (n *Native) Structure(ctx context.Context, from int32, data []byte) ([]byte, error) {
+	if r, ok := n.fallback.(port.Renewer); ok {
+		return r.Structure(ctx, from, data)
+	}
+	return nil, errors.ErrUnsupported
+}
+
+// Origin implements chunks.Seeker by delegating spawn origin lookup to Fallback.
+func (n *Native) Origin(ctx context.Context, d *world.Dimension) (geom.ChunkPos, error) {
+	type seeker interface {
+		Origin(context.Context, *world.Dimension) (geom.ChunkPos, error)
+	}
+	if s, ok := n.fallback.(seeker); ok {
+		return s.Origin(ctx, d)
+	}
+	return geom.ChunkPos{}, nil
+}
+
+// ---------------------------------------------------------------------------
+// Multi-world Router (authoritative per-world seed from level.dat / AddWorld)
+// ---------------------------------------------------------------------------
+
+// Router routes per-dimension chunk generation and /locate calls to per-world
+// *Native generators initialized with each world's authoritative level.dat
+// seed and AntiSeedCrack setting, while forwarding all other operations to
+// Fallback.
+type Router struct {
+	data     *registry.Data
+	fallback port.Generator
+
+	mu     sync.RWMutex
+	worlds map[key.Key]*Native
+}
+
+var (
+	_ port.Generator = (*Router)(nil)
+	_ port.Locator   = (*Router)(nil)
+	_ port.Treasurer = (*Router)(nil)
+	_ port.Painter   = (*Router)(nil)
+	_ port.Fixer     = (*Router)(nil)
+	_ port.Remaker   = (*Router)(nil)
+	_ port.Renewer   = (*Router)(nil)
+)
+
+// NewRouter creates a multi-world native generator router backed by fallback.
+func NewRouter(data *registry.Data, fallback port.Generator) *Router {
+	return &Router{
+		data:     data,
+		fallback: fallback,
+		worlds:   make(map[key.Key]*Native),
+	}
+}
+
+// Register creates and binds a *Native generator for dimKey using its
+// authoritative seed and AntiSeedCrack flag.
+func (r *Router) Register(dimKey key.Key, seed int64, antiSeedCrack bool) error {
+	nat, err := New(Options{
+		Seed:          seed,
+		Data:          r.data,
+		AntiSeedCrack: antiSeedCrack,
+		Carve:         true,
+		Decorate:      true,
+		Fallback:      r.fallback,
+	})
+	if err != nil {
+		return err
+	}
+	r.mu.Lock()
+	r.worlds[dimKey] = nat
+	r.mu.Unlock()
+	return nil
+}
+
+// Drop removes a world's native generator when the world is unloaded.
+func (r *Router) Drop(dimKey key.Key) {
+	r.mu.Lock()
+	delete(r.worlds, dimKey)
+	r.mu.Unlock()
+}
+
+func (r *Router) of(d *world.Dimension) *Native {
+	if d == nil {
+		return nil
+	}
+	r.mu.RLock()
+	nat := r.worlds[d.Key]
+	r.mu.RUnlock()
+	return nat
+}
+
+func (r *Router) Generate(ctx context.Context, d *world.Dimension, p geom.ChunkPos) (*world.Column, []*nbt.Compound, error) {
+	if nat := r.of(d); nat != nil {
+		return nat.Generate(ctx, d, p)
+	}
+	if r.fallback != nil {
+		return r.fallback.Generate(ctx, d, p)
+	}
+	return nil, nil, errors.New("worldgen: no generator registered for dimension")
+}
+
+func (r *Router) Locate(ctx context.Context, d *world.Dimension, s port.Search) (*port.Spot, error) {
+	if nat := r.of(d); nat != nil {
+		return nat.Locate(ctx, d, s)
+	}
+	if loc, ok := r.fallback.(port.Locator); ok {
+		return loc.Locate(ctx, d, s)
+	}
+	return nil, nil
+}
+
+func (r *Router) Treasure(ctx context.Context, d *world.Dimension, w port.Treasure) (*port.Found, error) {
+	if tr, ok := r.fallback.(port.Treasurer); ok {
+		return tr.Treasure(ctx, d, w)
+	}
+	return nil, nil
+}
+
+func (r *Router) Paint(ctx context.Context, d *world.Dimension, w port.Painting) (*port.Painted, error) {
+	if p, ok := r.fallback.(port.Painter); ok {
+		return p.Paint(ctx, d, w)
+	}
+	return nil, errors.ErrUnsupported
+}
+
+func (r *Router) Fix(ctx context.Context, kind port.OldKind, from int32, data []byte) ([]byte, error) {
+	if f, ok := r.fallback.(port.Fixer); ok {
+		return f.Fix(ctx, kind, from, data)
+	}
+	return nil, errors.ErrUnsupported
+}
+
+func (r *Router) Remake(ctx context.Context, d *world.Dimension, seed *int64, p geom.ChunkPos) (*world.Column, error) {
+	if nat := r.of(d); nat != nil {
+		return nat.Remake(ctx, d, seed, p)
+	}
+	if rm, ok := r.fallback.(port.Remaker); ok {
+		return rm.Remake(ctx, d, seed, p)
+	}
+	return nil, errors.ErrUnsupported
+}
+
+func (r *Router) Structure(ctx context.Context, from int32, data []byte) ([]byte, error) {
+	if rn, ok := r.fallback.(port.Renewer); ok {
+		return rn.Structure(ctx, from, data)
+	}
+	return nil, errors.ErrUnsupported
+}
+
+func (r *Router) Origin(ctx context.Context, d *world.Dimension) (geom.ChunkPos, error) {
+	type seeker interface {
+		Origin(context.Context, *world.Dimension) (geom.ChunkPos, error)
+	}
+	if s, ok := r.fallback.(seeker); ok {
+		return s.Origin(ctx, d)
+	}
+	return geom.ChunkPos{}, nil
+}
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+func normalizeKey(k key.Key) key.Key {
+	s := strings.TrimSpace(string(k))
+	if s == "" {
+		return ""
+	}
+	if !strings.Contains(s, ":") {
+		return key.Key("minecraft:" + s)
+	}
+	return key.Key(s)
+}
+
 func stateOf(d *registry.Data, name key.Key) uint16 {
 	if d == nil {
 		return 0
 	}
-	n := normalizeKey(name)
-	for _, reg := range blockRegistries {
-		id := d.ID(reg, n)
-		if id == registry.None {
-			continue
-		}
-		if int(id) < len(d.Blocks) {
-			return uint16(d.Blocks[id].Default)
-		}
-	}
-	return 0
-}
-
-// biomeOf resolves a biome registry ID, falling back to fallback when the
-// biome registry or the entry is missing.
-func biomeOf(d *registry.Data, name key.Key, fallback uint16) uint16 {
-	if d == nil {
-		return fallback
-	}
-	reg, ok := d.Reg[biomeRegistryKey]
-	if !ok {
-		return fallback
-	}
-	id := reg.ID(normalizeKey(name))
+	id := d.ID(blockRegistryKey, normalizeKey(name))
 	if id == registry.None {
-		return fallback
+		return 0
 	}
-	return uint16(id)
+	idx := int(id)
+	if idx < 0 || idx >= len(d.Blocks) {
+		return 0
+	}
+	return uint16(d.Blocks[idx].Default)
 }
 
-// ctxNoop is a tiny indirection keeping the hot path free of a nil-context
-// branch at every call site.
-func ctxNoop() error { return nil }
+func idSet(ids ...uint16) map[uint16]struct{} {
+	m := make(map[uint16]struct{}, len(ids))
+	for _, id := range ids {
+		m[id] = struct{}{}
+	}
+	return m
+}
 
-// requiredBlocks lists every block the adapter resolves up front. Missing
-// entries degrade to state 0 (air) instead of failing construction.
-var requiredBlocks = [...]key.Key{
-	"minecraft:air", "minecraft:stone", "minecraft:bedrock",
-	"minecraft:water", "minecraft:lava",
-	"minecraft:granite", "minecraft:diorite", "minecraft:andesite", "minecraft:deepslate",
-	"minecraft:dirt", "minecraft:grass_block", "minecraft:sand", "minecraft:gravel",
-	"minecraft:sandstone", "minecraft:obsidian", "minecraft:netherrack", "minecraft:end_stone",
-	"minecraft:coal_ore", "minecraft:iron_ore", "minecraft:copper_ore", "minecraft:gold_ore",
-	"minecraft:redstone_ore", "minecraft:lapis_ore", "minecraft:emerald_ore", "minecraft:diamond_ore",
-	"minecraft:deepslate_coal_ore", "minecraft:deepslate_iron_ore", "minecraft:deepslate_copper_ore",
-	"minecraft:deepslate_gold_ore", "minecraft:deepslate_redstone_ore", "minecraft:deepslate_lapis_ore",
-	"minecraft:deepslate_emerald_ore", "minecraft:deepslate_diamond_ore",
-	"minecraft:nether_gold_ore", "minecraft:nether_quartz_ore", "minecraft:ancient_debris",
-	"minecraft:oak_log", "minecraft:spruce_log", "minecraft:birch_log", "minecraft:jungle_log",
-	"minecraft:oak_leaves", "minecraft:spruce_leaves",
-	"minecraft:short_grass", "minecraft:tall_grass", "minecraft:fern", "minecraft:large_fern",
-	"minecraft:poppy", "minecraft:dandelion",
+var usedBlockKeys = [...]key.Key{
+	"minecraft:air",
+	"minecraft:stone",
+	"minecraft:deepslate",
+	"minecraft:bedrock",
+	"minecraft:water",
+	"minecraft:lava",
+	"minecraft:grass_block",
+	"minecraft:dirt",
+	"minecraft:sand",
+	"minecraft:sandstone",
+	"minecraft:gravel",
+	"minecraft:snow_block",
+	"minecraft:terracotta",
+	"minecraft:netherrack",
+	"minecraft:soul_sand",
+	"minecraft:soul_soil",
+	"minecraft:crimson_nylium",
+	"minecraft:warped_nylium",
+	"minecraft:basalt",
+	"minecraft:blackstone",
+	"minecraft:end_stone",
+	"minecraft:coal_ore",
+	"minecraft:deepslate_coal_ore",
+	"minecraft:iron_ore",
+	"minecraft:deepslate_iron_ore",
+	"minecraft:copper_ore",
+	"minecraft:deepslate_copper_ore",
+	"minecraft:gold_ore",
+	"minecraft:deepslate_gold_ore",
+	"minecraft:redstone_ore",
+	"minecraft:deepslate_redstone_ore",
+	"minecraft:diamond_ore",
+	"minecraft:deepslate_diamond_ore",
+	"minecraft:lapis_ore",
+	"minecraft:deepslate_lapis_ore",
+	"minecraft:oak_log",
+	"minecraft:oak_leaves",
+	"minecraft:birch_log",
+	"minecraft:birch_leaves",
+	"minecraft:spruce_log",
+	"minecraft:spruce_leaves",
+	"minecraft:cactus",
+	"minecraft:short_grass",
+	"minecraft:poppy",
+	"minecraft:dandelion",
+	"minecraft:dead_bush",
 }

@@ -203,7 +203,13 @@ func (s *Entities) Lived(l *tick.Level, c *world.Column) int64 {
 func (s *Entities) Slimes(l *tick.Level, p geom.ChunkPos) bool {
 	r := s.rooms[l.Index]
 	set := &r.set.Slimes
-	return set.Everywhere || slimy(r.seed, set.Salt, p.X, p.Z)
+	if set.Everywhere {
+		return true
+	}
+	if set.AntiSeedCrack && set.Salt == slimeSalt && r.seedShield != nil {
+		return r.seedShield.IsSlimeChunk(p.X, p.Z)
+	}
+	return slimy(r.seed, set.Salt, p.X, p.Z)
 }
 
 func byPlace(a, b geom.ChunkPos) int {

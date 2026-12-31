@@ -393,30 +393,16 @@ func (s *site) rules(f *archive, c *config.Config) (game.Options, error) {
 	}
 	terrain := watchLand(s.helper)
 	if os.Getenv("GOPHER_NATIVE_WORLDGEN") == "1" {
-		var seed int64
-		if c.Seed != nil {
-			seed = *c.Seed
+		if s.native == nil {
+			s.native = worldgen.NewRouter(s.data, terrain)
 		}
-		native, err := worldgen.New(worldgen.Options{
-			Seed:          seed,
-			Data:          s.data,
-			AntiSeedCrack: main.AntiSeedCrack,
-			Carve:         true,
-			Decorate:      true,
-			Fallback:      terrain,
-		})
-		if err != nil {
-			s.log.Warnf("native worldgen unavailable, falling back to helper: %v", err)
-		} else {
-			terrain = native
-			s.log.Infof("native Go worldgen enabled (anti-seed-crack=%v)", main.AntiSeedCrack)
-		}
+		terrain = s.native
 	}
 	o := game.Options{
 		Engine: s.server.Engine(), Stop: func() { s.server.Stop(server.Command) }, Restart: s.restart, Reload: s.reload, Clock: clock.Now, Pool: s.pool, Background: s.background,
 		Workers: s.helpers, Slots: s.arena, Log: s.log, Version: buildinfo.String(), Newer: s.newer, Data: s.data,
 		Memory: s.memory, Usage: s.usage, Machine: s.machine, Profiler: profiler{s}, Blame: s.blame,
-		Levels: helped{f.level, s.helper, s.guests, lands, s.log, &root{}, s.shares, convert}, Chunks: f.chunks, Players: f.level.Players(f.names).WithAdvancements(c.Save.Advancements), Lists: f.lists,
+		Levels: helped{f.level, s.helper, s.native, s.guests, lands, s.log, &root{}, s.shares, convert}, Chunks: f.chunks, Players: f.level.Players(f.names).WithAdvancements(c.Save.Advancements), Lists: f.lists,
 		Sessions: session.Settings{
 			MOTD: c.MOTD, Icon: s.icon(), VersionName: brand + " " + s.data.Version.Name, Contact: c.Contact, Links: s.links(), Hidden: !c.Status, Anonymous: c.HideOnlinePlayers,
 			Max: c.MaxPlayers, Joins: c.JoinsPerTick, Online: online, Secure: c.SecureChat && !proxied, Direct: !proxied, View: int32(main.ViewDistance), Simulation: int32(main.SimulationDistance), Whitelist: c.Whitelist,

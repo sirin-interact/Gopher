@@ -28,6 +28,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
+	"github.com/sirin-interact/gopher/internal/domain/worldgen"
 )
 
 // Env is what the package needs from the rest of the server. Workers call Items, Rules, Sky and Active at the same time.
@@ -253,9 +254,10 @@ type room struct {
 	beacons  beacons
 	humans   []human     // those of them whom beings notice, in this tick
 	unseen   []geom.Vec3 // where the others are
-	set      Settings
-	seed     int64                 // of the terrain
-	doze     float64               // blocks from a player to where everything dozes, 0 when nothing does
+	set        Settings
+	seed       int64                // of the terrain
+	seedShield *worldgen.SeedShield // cached cryptographic shield for slime chunks
+	doze       float64              // blocks from a player to where everything dozes, 0 when nothing does
 	tired    [Herds]int32          // that wanted to wake up in the last tick
 	groups   []registry.Category   // with the limits of the settings
 	every    []int32               // ticks between the attempts of each group
@@ -380,7 +382,11 @@ func (s *Entities) SetFeeling(f Feeling) {
 }
 
 // SetWorldSeed names the seed of the terrain of a level that was just added.
-func (s *Entities) SetWorldSeed(l *tick.Level, seed int64) { s.rooms[l.Index].seed = seed }
+func (s *Entities) SetWorldSeed(l *tick.Level, seed int64) {
+	r := s.rooms[l.Index]
+	r.seed = seed
+	r.seedShield = worldgen.NewSeedShield(seed, worldgen.SeedShieldConfig{})
+}
 
 // NewID returns the next network id.
 func (s *Entities) NewID() entity.ID {

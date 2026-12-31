@@ -18,6 +18,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
+	"github.com/sirin-interact/gopher/internal/domain/worldgen"
 )
 
 const (
@@ -516,10 +517,14 @@ type scenery struct{ *Game }
 func (s scenery) Login(l *tick.Level) out.Login {
 	r, place := rules{s.Game}, s.land(l)
 	kind, _ := generatorOf(place.generator)
+	clientSeed := veiled(place.seed)
+	if place.settings.AntiSeedCrack {
+		clientSeed = worldgen.NewSeedShield(place.seed, worldgen.SeedShieldConfig{}).ClientHashedSeed()
+	}
 	m := out.Login{
 		Hardcore: s.levels.info.Hardcore, ReducedDebug: r.on(l, "minecraft:reduced_debug_info"),
 		DeathScreen: !r.on(l, "minecraft:immediate_respawn"), Crafting: r.on(l, "minecraft:limited_crafting"),
-		Spawn: out.Spawn{Dimension: l.Dim.Type, World: l.Dim.Key, Flat: kind == "minecraft:flat", SeaLevel: s.seaLevel(place), Seed: veiled(place.seed)},
+		Spawn: out.Spawn{Dimension: l.Dim.Type, World: l.Dim.Key, Flat: kind == "minecraft:flat", SeaLevel: s.seaLevel(place), Seed: clientSeed},
 	}
 	for other := range s.all() {
 		m.Worlds = append(m.Worlds, other.dim.Key)

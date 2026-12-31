@@ -230,3 +230,88 @@ func BenchmarkNativeLocateBiome(b *testing.B) {
 		}
 	}
 }
+
+func TestNativeAdapterAuditRegressions(t *testing.T) {
+	data := testAdapterRegistry()
+	data.Tags = map[key.Key]map[key.Key][]registry.ID{
+		"minecraft:worldgen/biome": {
+			"minecraft:is_forest": {1, 3}, // forest, taiga
+		},
+	}
+
+	native, err := New(DefaultOptions(12345, data))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. Cancelled context MUST immediately abort Generate and Locate (even before Ring 0!)
+	owDim, reclaimOW := testAdapterDim(t, data, "minecraft:overworld", -64, 24)
+	defer reclaimOW()
+	canceled, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, _, err := native.Generate(canceled, owDim, geom.ChunkPos{}); err != context.Canceled {
+		t.Fatalf("expected context.Canceled from Generate, got %v", err)
+	}
+	if _, err := native.Locate(canceled, owDim, port.Search{Biome: true, Name: "minecraft:plains"}); err != context.Canceled {
+		t.Fatalf("expected context.Canceled from Locate, got %v", err)
+	}
+
+	// 2. Real 256-high Nether MUST work natively
+	nether256, reclaimN := testAdapterDim(t, data, "minecraft:the_nether", 0, 16)
+	defer reclaimN()
+	nCol, _, err := native.Generate(context.Background(), nether256, geom.ChunkPos{X: 0, Z: 0})
+	if err != nil {
+		t.Fatalf("256-high Nether failed: %v", err)
+	}
+	nCol.Release()
+
+	// 3. Locate MUST respect dimension key & #tag biome searches!
+	if spot, err := native.Locate(context.Background(), nether256, port.Search{Biome: true, Name: "minecraft:plains"}); err != nil || spot != nil {
+		t.Fatalf("Locate(plains) in Nether returned (%v, %v), want (nil, nil)", spot, err)
+	}
+	nSpot, err := native.Locate(context.Background(), nether256, port.Search{Biome: true, Name: "minecraft:nether_wastes"})
+	if err != nil || nSpot == nil {
+		t.Fatalf("Locate(nether_wastes) in Nether failed: (%v, %v)", nSpot, err)
+	}
+	tagSpot, err := native.Locate(context.Background(), owDim, port.Search{Biome: true, Name: "#minecraft:is_forest"})
+	if err != nil || tagSpot == nil {
+		t.Fatalf("Locate(#minecraft:is_forest) in Overworld failed: (%v, %v)", tagSpot, err)
+	}
+
+	// 4. Minecraft 26.4.1 BiomeSize == 4096 across Overworld, Nether (256), and End
+	d4096 := testAdapterRegistry()
+	d4096.BiomeSize = 4096
+	nat4096, err := New(DefaultOptions(42, d4096))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, spec := range []struct {
+		k        key.Key
+		minY     int32
+		sections int32
+	}{
+		{"minecraft:overworld", -64, 24},
+		{"minecraft:the_nether", 0, 16},
+		{"minecraft:the_end", 0, 16},
+	} {
+		dim, rec := testAdapterDim(t, d4096, spec.k, spec.minY, spec.sections)
+		col, _, err := nat4096.Generate(context.Background(), dim, geom.ChunkPos{X: 0, Z: 0})
+		if err != nil {
+			t.Fatalf("BiomeSize=4096 %s failed: %v", spec.k, err)
+		}
+		col.Release()
+		rec()
+	}
+
+	// 5. Router per-dimension seed registration & drop
+	router := NewRouter(data, nil)
+	if err := router.Register("minecraft:overworld", 999999, true); err != nil {
+		t.Fatal(err)
+	}
+	col, _, err := router.Generate(context.Background(), owDim, geom.ChunkPos{X: 1, Z: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	col.Release()
+	router.Drop("minecraft:overworld")
+}

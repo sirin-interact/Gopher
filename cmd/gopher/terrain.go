@@ -12,6 +12,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/adapter/helper"
 	"github.com/sirin-interact/gopher/internal/adapter/migrate"
 	"github.com/sirin-interact/gopher/internal/adapter/store"
+	"github.com/sirin-interact/gopher/internal/adapter/worldgen"
 	"github.com/sirin-interact/gopher/internal/app/game"
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/domain/key"
@@ -78,6 +79,7 @@ func (s *site) runtime(ctx context.Context) (helper.Runtime, error) {
 type helped struct {
 	*store.Level
 	helper *helper.Helper
+	native *worldgen.Router // optional native pure-Go worldgen router
 	guests *migrate.Worlds
 	lands  *lands
 	log    log.Logger
@@ -112,6 +114,19 @@ func (h helped) Open(ctx context.Context) (*port.LevelInfo, error) {
 	}
 	if err != nil {
 		return nil, errors.Join(fmt.Errorf("prepare the terrain: %w", err), h.Level.Close())
+	}
+	if h.native != nil {
+		for _, d := range info.Dimensions {
+			if isFlatDimension(settings, d.Key) {
+				continue
+			}
+			shielded := h.lands.orUsual(d.Key, game.WorldName(info.Name, d.Key)).AntiSeedCrack
+			if rerr := h.native.Register(d.Key, info.Seed, shielded); rerr != nil {
+				h.log.Warnf("native worldgen skipped for %s: %v", d.Key, rerr)
+			} else {
+				h.log.Infof("native Go worldgen active for %s (anti-seed-crack=%v)", d.Key, shielded)
+			}
+		}
 	}
 	if h.convert != nil {
 		if err := h.convert.convert(ctx, info.Dimensions); err != nil {
@@ -166,10 +181,39 @@ func (h helped) AddWorld(w port.NewWorld) (*port.StoredWorld, error) {
 			h.log.Warnf("Chunks of %s are converted when they are needed: %v", w.Name, err)
 		}
 	}
+	if h.native != nil && !isFlatDimension(settings, made.Dimension.Key) {
+		shielded := h.lands.orUsual(made.Dimension.Key, w.Name).AntiSeedCrack
+		if rerr := h.native.Register(made.Dimension.Key, made.Seed, shielded); rerr != nil {
+			h.log.Warnf("native worldgen skipped for %s: %v", w.Name, rerr)
+		}
+	}
 	return made, nil
 }
 
+func isFlatDimension(settings *nbt.Compound, dim key.Key) bool {
+	if settings == nil {
+		return false
+	}
+	dims, ok := settings.Compound("dimensions")
+	if !ok {
+		return false
+	}
+	entry, ok := dims.Compound(string(dim))
+	if !ok {
+		return false
+	}
+	gen, ok := entry.Compound("generator")
+	if !ok {
+		return false
+	}
+	kind, _ := gen.String("type")
+	return kind == "minecraft:flat"
+}
+
 func (h helped) DropWorld(d *world.Dimension) error {
+	if h.native != nil {
+		h.native.Drop(d.Key)
+	}
 	h.helper.Drop(d.Key)
 	return h.Level.DropWorld(d)
 }
