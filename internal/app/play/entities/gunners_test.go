@@ -337,6 +337,32 @@ func TestBlazesRemember(t *testing.T) {
 	})
 }
 
+func TestBlazesAppearInDimLight(t *testing.T) {
+	everyVersion(t, func(t *testing.T, b *lab) {
+		c, at := b.blocks.Column(geom.ChunkPos{}), geom.BlockPos{X: 4, Y: 64, Z: 4}
+		section := int((at.Y-c.Dim.MinY)>>4) + 1
+		c.LightValid = true
+		b.look(b.rooms[0])
+		w := &b.workers[0]
+		w.enter(b.Entities, b.rooms[0])
+		for _, level := range []uint8{0, 7, 8, 11, 12, 15} {
+			var lamps world.Levels
+			for i := range world.Volume {
+				lamps.Set(i, level)
+			}
+			if c.SetLevels(world.Sky, section, world.Uniform(false)) != nil || c.SetLevels(world.Glow, section, &lamps) != nil {
+				t.Fatal("no memory for the light")
+			}
+			for n := range 50 {
+				d := dice(n)
+				if got, want := w.suits(&d, b.Types.ID("minecraft:blaze"), at, 30*30), level <= 11; got != want {
+					t.Fatalf("a blaze in light %d: %v, want %v", level, got, want)
+				}
+			}
+		}
+	})
+}
+
 func TestSpawnersOfBlazes(t *testing.T) {
 	gunnerRange(t, func(t *testing.T, b *lab, sky *testSky, _ *testBlasts) {
 		b.join("Anna", 2.5, 70, 0.5)
