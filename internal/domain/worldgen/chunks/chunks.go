@@ -320,12 +320,31 @@ func (m *Maker) Ground(x, z int32) *feature.Chunk {
 	return c
 }
 
-// Decorate puts the features of the middle chunk into it and those around. chunks has them by z and x from the lowest.
-func (m *Maker) Decorate(chunks [9]*feature.Chunk) {
+func (m *Maker) area(chunks [9]*feature.Chunk) *feature.Area {
 	g := m.g
 	a := feature.NewArea(g.facts, g.o.Seed, g.o.Bottom, g.o.Bottom+g.o.Height, g.ground.SeaLevel, chunks)
 	a.Warm = g.warmth
 	a.Roof = min(a.Top, g.ground.Top)
+	return a
+}
+
+// Fit lets those blocks of the middle chunk look at their neighbours that have to, once everything around it is there.
+func (m *Maker) Fit(chunks [9]*feature.Chunk) {
+	c := chunks[4]
+	if len(c.Loose) == 0 {
+		return
+	}
+	a := m.area(chunks)
+	for _, p := range c.Loose {
+		a.Fit(p.X, p.Y, p.Z)
+	}
+	c.Loose = nil
+}
+
+// Decorate puts the features of the middle chunk into it and those around. chunks has them by z and x from the lowest.
+func (m *Maker) Decorate(chunks [9]*feature.Chunk) {
+	g := m.g
+	a := m.area(chunks)
 	var before func(step int, w *random.WorldGen, seed int64)
 	if g.planner != nil {
 		starts := m.Structures(a.X, a.Z)
