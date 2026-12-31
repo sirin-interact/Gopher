@@ -36,6 +36,7 @@ type mind struct {
 	origin  geom.Vec3 // where it was when it was looked after last
 	slow    int32     // ticks since then
 	heels   bool      // whether its way leads to whoever holds its lead
+	railed  bool      // whether its way began on rails, so that it does not mind others
 	gave    bool      // up its way
 	step    toil
 
@@ -490,11 +491,16 @@ func (t *thought) walker() *path.Walker {
 	*w = path.Walks(t.legs().Size.Width, t.legs().Size.Height)
 	w.Costs, w.Climb = &t.treads().costs, max(w.Climb, t.m.power(&t.w.s.known).step)
 	w.Drop = t.mostFall()
+	t.m.mind.railed = t.onRails() || t.m.mind.railed && t.walking()
+	w.Rails = t.m.mind.railed
 	if f := t.treads().tolls; f != nil {
 		w.Costs = f(t.m)
 	}
 	return w
 }
+
+// onRails reports whether a being stands on rails.
+func (t *thought) onRails() bool { return t.w.paths.Kind(blockAt(t.legs().Pos)) == path.Rail }
 
 // inset is how far the middle of a being is from the corner of the blocks it takes up.
 func (t *thought) inset() float64 { return float64(int32(t.legs().Size.Width+1)) / 2 }
@@ -607,6 +613,7 @@ func (t *thought) finds(to geom.Vec3, pace float64, reach int32) bool {
 	if t.w.s.data.Version.Data <= version263 || t.free() {
 		m.origin, m.slow = b.Pos, 0
 	}
+	m.pursuit.climbs, m.pursuit.up = true, blockAt(to)
 	return found
 }
 
@@ -727,7 +734,7 @@ func (t *thought) draws(side, up int32, away *geom.Vec3, fits func(p geom.BlockP
 		return t.openSpot(side, up, away)
 	}
 	m, f, here := &t.m.mind, t.w.paths, blockAt(t.legs().Pos)
-	most := math.Inf(-1)
+	most, railed := math.Inf(-1), t.onRails()
 	for range placeTries {
 		d := geom.BlockPos{X: m.dice.spread(side), Y: m.dice.spread(up), Z: m.dice.spread(side)}
 		if away != nil {
@@ -755,9 +762,9 @@ func (t *thought) draws(side, up int32, away *geom.Vec3, fits func(p geom.BlockP
 			}
 			return middle(p), true
 		}
-		if k := t.treads(); k.skims && f.Kind(p) == path.Lava {
+		if k, on := t.treads(), f.Kind(p); k.skims && on == path.Lava {
 			p = f.Surface(p)
-		} else if !f.Stands(p) || k.costs[f.Kind(p)] != 0 {
+		} else if !f.Stands(p) || k.costs[on] != 0 && !(railed && on == path.Rail) {
 			continue
 		}
 		if k := t.m.kind; k.keeps != nil && !k.keeps(t.m, middle(p)) {

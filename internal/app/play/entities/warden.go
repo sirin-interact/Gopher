@@ -160,7 +160,7 @@ func newWarden() *species {
 		costs: path.Plain, act: wardenLives, voice: "warden", loud: wardenVoice, calls: 80, worth: 5, prowls: true,
 		nature: func() nature { return &Warden{calm: wardenCalm, waits: wardenSettles} },
 	}
-	for _, kind := range [...]path.Kind{path.Fire, path.Thorns, path.Snow, path.Lava, path.Water, path.NearFire, path.NearThorns, path.NearWater} {
+	for _, kind := range [...]path.Kind{path.Fire, path.Thorns, path.Snow, path.Lava, path.Water, path.Rail, path.NearFire, path.NearThorns, path.NearWater} {
 		k.costs[kind] = 0
 	}
 	k.spares = func(t *thought, o *entity.Entity) bool { return o.Type == t.e.Type }

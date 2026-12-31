@@ -148,7 +148,7 @@ func partsWays(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 
 // cradle looks for a bed for a child. sure is false while the villager may not look for a way.
 func (t *thought) cradle(x *Villager) (at geom.BlockPos, found, sure bool) {
-	w, f := t.w, t.w.paths
+	w := t.w
 	w.places = w.room.places.Near(w.places[:0], blockAt(t.b.Pos), claimReach, w.s.claimed[homeClaim], true)
 	for i := range w.places {
 		at = w.places[i].At
@@ -161,7 +161,7 @@ func (t *thought) cradle(x *Villager) (at geom.BlockPos, found, sure bool) {
 		if !t.mayLook() {
 			return at, false, false
 		}
-		if _, ok := f.Find(nil, t.walker(), f.Surface(blockAt(t.b.Pos)), at, 1, claimReach, claimReach*visitsPerBlock); ok {
+		if t.arrives(at, 1) {
 			return at, true, true
 		}
 		x.court.shut = append(x.court.shut, at)
