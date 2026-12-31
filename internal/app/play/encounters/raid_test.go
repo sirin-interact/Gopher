@@ -658,7 +658,7 @@ func TestRaidWithoutAWait(t *testing.T) {
 			b.t.Fatalf("wave %d after the last raider has left, %d ticks to wait", r.spawned, r.cooldown)
 		}
 		for _, at := range r.places() {
-			if far := apart(at, geom.Vec3{X: 0.5, Y: 64, Z: 0.5}); far > raidClosest+2 {
+			if far := apart(at, geom.Vec3{X: 0.5, Y: 64, Z: 0.5}); far > 12 {
 				b.t.Errorf("the wave comes at %v", at)
 			}
 		}
