@@ -4,10 +4,12 @@ import (
 	"math"
 	"slices"
 
+	"github.com/sirin-interact/gopher/internal/app/play/places"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/entity/path"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
@@ -20,27 +22,50 @@ const (
 	upAgain  = 100  // ticks until one that was woken lies down again
 	bedAbove = 1.1  // height above a bed without any place around it at which one gets up
 
+	visitOdds = 150 // a villager without a bed walks to one in one of so many thoughts
+	leaveOdds = 3   // one of so many strolls that begin under a roof is a long one
+	visitNear = 48  // blocks
+	visitEnd  = 2   // blocks along the axes from a bed at which it stops, one of them because the way leads to the top of the bed
+
 	sleepsIn = "sleeping_pos"
+
+	anyBed   key.Key = "minecraft:beds"
+	folksBed key.Key = "minecraft:villagers_can_sleep_on_bed" // tag, from 26.3 on
 )
 
 // slumber is where a villager sleeps.
 type slumber struct {
 	asleep bool
 	bed    geom.BlockPos
+	visits bool // it is on its way to the bed of somebody else
 }
 
 // sleeping lets villagers lie in their beds at night.
 func sleeping() villagerPart {
 	return villagerPart{
-		goals: []goal{villagerSleeps(3)}, load: loadSlumber, save: saveSlumber,
+		goals: []goal{villagerSleeps(3), villagerVisits(5)}, load: loadSlumber, save: saveSlumber, learn: learnBedding,
+		act: func(t *thought, x *Villager) {
+			if t.sleeps && x.slumber.asleep && (t.e.Age+int32(t.e.ID))%dutyEvery == 0 {
+				if _, ok := t.w.s.bedding(t.w.room, x.slumber.bed); !ok {
+					t.plan(deed{do: leavesBed})
+				}
+			}
+		},
 		wounded: func(s *Entities, e *entity.Entity, m *Mob, _ *Hit) { leavesBed(s, e, m, nil) },
+	}
+}
+
+func learnBedding(s *Entities) {
+	s.customs.bed = anyBed
+	if _, ok := s.data.TagsOf(blocks)[folksBed]; ok {
+		s.customs.bed = folksBed
 	}
 }
 
 func loadSlumber(_ *Entities, x *Villager, c *nbt.Compound) {
 	at, _ := c.Get(sleepsIn)
 	if p, ok := at.([]int32); ok && len(p) == 3 {
-		x.slumber = slumber{true, geom.BlockPos{X: p[0], Y: p[1], Z: p[2]}}
+		x.slumber = slumber{asleep: true, bed: geom.BlockPos{X: p[0], Y: p[1], Z: p[2]}}
 	}
 }
 
@@ -56,7 +81,7 @@ func saveSlumber(_ *Entities, x *Villager, c *nbt.Compound) {
 func villagerSleeps(rank int8) goal {
 	tired := func(t *thought) bool {
 		x := t.villager()
-		return t.w.s.resting(t.w.room.Level) && x.mood(t.e) == NoAlarm && t.e.Age >= t.m.scared && t.m.Fire <= 0 &&
+		return t.needs(homeClaim) && x.mood(t.e) == NoAlarm && t.e.Age >= t.m.scared && t.m.Fire <= 0 &&
 			(x.slumber.asleep || x.Mind.Woke == 0 || t.w.s.now(t.w.room.Level, t.e) >= x.Mind.Woke+upAgain)
 	}
 	near := func(t *thought, bed geom.BlockPos, reach float64) bool {
@@ -73,7 +98,7 @@ func villagerSleeps(rank int8) goal {
 		if home.Dim != t.w.room.Dim.Key || !tired(t) || t.e.Vehicle != 0 {
 			return false
 		}
-		if _, taken, ok := t.w.s.pillow(t.w.room, home.Pos); !ok || taken {
+		if taken, ok := t.w.s.bedding(t.w.room, home.Pos); !ok || taken {
 			return false
 		}
 		return near(t, home.Pos, bedReach) || (t.e.Age+int32(t.e.ID))%hideLooks == 0 && t.mayLook() && t.leave(middle(home.Pos), bedPace)
@@ -85,7 +110,7 @@ func villagerSleeps(rank int8) goal {
 		if !x.slumber.asleep {
 			return t.walking() || near(t, x.Mind.Home.Pos, bedReach)
 		}
-		_, _, ok := t.w.s.pillow(t.w.room, x.slumber.bed)
+		_, ok := t.w.s.bedding(t.w.room, x.slumber.bed)
 		return ok && near(t, x.slumber.bed, bedLost) && t.b.Pos.Y > float64(x.slumber.bed.Y)+bedLow
 	}, run: func(t *thought) {
 		if x := t.villager(); !x.slumber.asleep && near(t, x.Mind.Home.Pos, bedReach) {
@@ -104,8 +129,37 @@ func (s *Entities) pillow(r *room, at geom.BlockPos) (state registry.State, take
 	b := s.data.BlockOf(state)
 	part, _ := b.Value(state, "part")
 	used, _ := b.Value(state, "occupied")
-	ok = ok && part == "head" && s.data.Tagged(blocks, "minecraft:beds", s.data.States[state].Block)
+	ok = ok && part == "head" && s.data.Tagged(blocks, anyBed, s.data.States[state].Block)
 	return state, ok && used == "true", ok
+}
+
+// bedding is pillow for a bed that villagers sleep in.
+func (s *Entities) bedding(r *room, at geom.BlockPos) (taken, ok bool) {
+	state, taken, ok := s.pillow(r, at)
+	return taken, ok && (s.customs.bed == anyBed || s.data.Tagged(blocks, s.customs.bed, s.data.States[state].Block))
+}
+
+// homeless reports whether a villager has no bed to sleep in now.
+func (t *thought) homeless(x *Villager) bool {
+	return x.day.now == Rest && x.Mind.Home.Dim != t.w.room.Dim.Key
+}
+
+// villagerVisits lets a villager without a bed walk to the closest one now and then, whoever has it.
+func villagerVisits(rank int8) goal {
+	return goal{rank: rank, uses: walks, begin: func(t *thought) bool {
+		x := t.villager()
+		if t.walking() || t.e.Vehicle != 0 || !t.homeless(x) {
+			return false
+		}
+		if goesOn := x.slumber.visits && (t.e.Age+int32(t.e.ID))%hideLooks == 0; !goesOn && t.m.mind.dice.below(visitOdds) != 0 || !t.mayLook() {
+			return false
+		}
+		w := t.w
+		w.places = w.room.places.Near(w.places[:0], blockAt(t.b.Pos), visitNear, w.s.claimed[homeClaim], false)
+		i := slices.IndexFunc(w.places, func(p places.Place) bool { _, ok := w.s.bedding(w.room, p.At); return ok })
+		x.slumber.visits = i >= 0 && between(middle(w.places[i].At), t.b.Pos) > bedReach*bedReach && t.nears(w.places[i].At, roamPace, visitEnd)
+		return x.slumber.visits
+	}, stay: func(t *thought) bool { return t.walking() && t.homeless(t.villager()) }, end: halts}
 }
 
 // footOf returns where the other half of a bed is.
@@ -136,7 +190,7 @@ func (s *Entities) occupy(r *room, at geom.BlockPos, taken string) {
 
 func liesDown(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	x, r, bed := m.Nature.(*Villager), s.roomOf(e), blockAt(d.at)
-	if _, taken, ok := s.pillow(r, bed); !ok || taken || x.slumber.asleep || m.Dead() { // or somebody else was faster
+	if taken, ok := s.bedding(r, bed); !ok || taken || x.slumber.asleep || m.Dead() { // or somebody else was faster
 		return
 	}
 	s.occupy(r, bed, "true")
@@ -238,10 +292,17 @@ func leavesBed(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	r.ents.Moved(e)
 }
 
-// LieDown lets a being sleep at a place, with or without a bed. Players have GoToBed.
+// LieDown lets a being sleep at a place. Villagers need a free bed there, and players have GoToBed.
 func (s *Entities) LieDown(e *entity.Entity, at geom.BlockPos) bool {
 	if LivingOf(e) == nil || s.known.sleeping == 0 {
 		return false
+	}
+	if x := villagerOf(e); x != nil {
+		if x.slumber.asleep || e.Vehicle != 0 || s.Level(e) == nil {
+			return false
+		}
+		liesDown(s, e, e.Logic.(*Mob), &deed{at: middle(at)})
+		return x.slumber.asleep
 	}
 	e.Set(s.known.sleepsAt, &at)
 	e.Replace(s.known.pose, s.known.sleeping)
@@ -253,6 +314,10 @@ func (s *Entities) LieDown(e *entity.Entity, at geom.BlockPos) bool {
 func (s *Entities) GetUp(e *entity.Entity) bool {
 	if e.Body.Pose != s.known.sleeping || s.known.sleeping == 0 {
 		return false
+	}
+	if x := villagerOf(e); x != nil && x.slumber.asleep {
+		leavesBed(s, e, e.Logic.(*Mob), nil)
+		return true
 	}
 	e.Replace(s.known.sleepsAt, nil)
 	e.Replace(s.known.pose, s.known.standing)

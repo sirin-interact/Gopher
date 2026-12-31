@@ -1,6 +1,8 @@
 package entities
 
 import (
+	"fmt"
+	"maps"
 	"slices"
 	"testing"
 
@@ -8,6 +10,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
 // inBedrooms runs a test in every version, at the time to sleep, with a villager who has a bed close by.
@@ -318,5 +321,255 @@ func TestPosesOfSleepersAreHeardOf(t *testing.T) {
 		if want := []uint8{b.known.standing, b.known.sleeping}; !slices.Equal(heard.poses, want) {
 			t.Errorf("poses %v, want %v", heard.poses, want)
 		}
+	})
+}
+
+// TestVillagersGoHome has beds at several distances, the last one farther away than a villager sees.
+func TestVillagersGoHome(t *testing.T) {
+	inVillages(t, func(t *testing.T, b *lab, sky *testSky, _ *bobberFeels) {
+		sky.day = 11980
+		var folk []*Villager
+		for i, far := range [...]int32{3, 12, 40, 90} {
+			z := int32(i*20 - 40)
+			b.villageBed(-50+far, 64, z)
+			_, _, x := b.villager(-49.5, float64(z)+0.5)
+			x.Mind.Home = b.here(-50+far, 64, z)
+			folk = append(folk, x)
+		}
+		slept := map[int]int64{}
+		b.lives(sky, 900, func() {
+			for i, x := range folk {
+				if x.slumber.asleep && slept[i] == 0 {
+					slept[i] = sky.day - 12000
+				}
+			}
+		})
+		for i, most := range [...]int64{120, 230, 450, 800} { // officially 58, 196, 480 and 710 at most
+			if slept[i] == 0 || slept[i] > most {
+				t.Errorf("bed %d: asleep after %d ticks", i, slept[i])
+			}
+		}
+	})
+}
+
+// TestTwoVillagersAndABed lets the second one get in when the first one gets up.
+func TestTwoVillagersAndABed(t *testing.T) {
+	inVillages(t, func(t *testing.T, b *lab, sky *testSky, _ *bobberFeels) {
+		sky.day = restFrom
+		b.env.Clock = func(*tick.Level) int64 { return 5000 + int64(b.clock) }
+		b.villageBed(6, 64, 4)
+		e, _, x := b.villager(2.5, 4.5)
+		o, _, y := b.villager(9.5, 4.5)
+		x.Mind.Home, y.Mind.Home = b.here(6, 64, 4), b.here(6, 64, 4)
+		b.until("one sleeps", 200, func() bool { return x.slumber.asleep || y.slumber.asleep })
+		for range 600 {
+			if b.pass(1); x.slumber.asleep == y.slumber.asleep {
+				t.Fatal("both sleep, or none")
+			}
+		}
+		if y.slumber.asleep {
+			e, x, y = o, y, x
+		}
+		y.Mind.Home = b.here(6, 64, 4)
+		b.feeling = nil
+		b.Hurt(e, b.Damage("minecraft:generic_kill"), 1000)
+		equal(t, "halves of the bed in use", b.bedUsed(), 0)
+		b.until("the other one sleeps", 1500, func() bool { return y.slumber.asleep })
+	})
+}
+
+// TestVillagersLockedInGiveTheirBedUp has one that cannot get home for a whole night.
+func TestVillagersLockedInGiveTheirBedUp(t *testing.T) {
+	inVillages(t, func(t *testing.T, b *lab, sky *testSky, _ *bobberFeels) {
+		sky.day = 11000
+		b.place(-2, 64, 8, 4, 67, 14, "stone")
+		b.place(-1, 64, 9, 3, 66, 13, "air")
+		b.villageBed(20, 64, 11)
+		_, _, x := b.villager(1.5, 11.5)
+		x.Mind.Home = b.here(20, 64, 11)
+		b.lives(sky, 1000+claimLate-60, nil)
+		equal(t, "has its bed after a while", x.Mind.Home, b.here(20, 64, 11))
+		b.lives(sky, 200, nil)
+		equal(t, "has its bed after 1200 ticks", x.Mind.Home, Spot{})
+	})
+}
+
+// TestSleepersStayInUnloadedLand lets the land of a sleeper go and come back, once at night and once by day.
+func TestSleepersStayInUnloadedLand(t *testing.T) {
+	inBedrooms(t, func(t *testing.T, b *lab, sky *testSky, e *entity.Entity, x *Villager) {
+		for _, day := range [...]int64{restFrom + 100, dayLength + 1000} {
+			c := b.Save(e)
+			b.exit(e, entity.Unloaded)
+			equal(t, "halves of the bed in use while it is away", b.bedUsed(), 2)
+			sky.day = day
+			var err error
+			if e, err = b.Load(c); err != nil {
+				t.Fatal(err)
+			}
+			b.enter(e, b.level)
+			x = villagerOf(e)
+			b.pass(60)
+			equal(t, "asleep", x.slumber.asleep, day < dayLength)
+			equal(t, "halves of the bed in use", b.bedUsed() == 2, day < dayLength)
+		}
+	})
+}
+
+// TestVillagersWithoutBeds lets them visit the beds of others, and take short steps under a roof.
+func TestVillagersWithoutBeds(t *testing.T) {
+	inVillages(t, func(t *testing.T, b *lab, sky *testSky, _ *bobberFeels) {
+		b.place(0, 64, 0, 0, 64, 0, "air")
+		sky.day = restFrom
+		bed := geom.BlockPos{X: 20, Y: 64, Z: 4}
+		b.villageBed(bed.X, bed.Y, bed.Z)
+		b.occupy(b.rooms[0], bed, "true")
+		equal(t, "somebody else has the bed", b.Places(b.level).Take(bed, b.claimed[homeClaim]), true)
+		var folk []*entity.Entity
+		for i := range 4 {
+			e, _, _ := b.villager(float64(12*i)-22.5, 24.5)
+			folk = append(folk, e)
+		}
+		visits, there := 0, map[*entity.Entity]bool{}
+		for range 3000 {
+			b.pass(1)
+			for _, e := range folk {
+				now := between(e.Body.Pos, middle(bed)) < 1.5*1.5
+				if now && !there[e] {
+					visits++
+				}
+				if there[e] = now; villagerOf(e).slumber.asleep {
+					t.Fatal("sleeps in the bed of somebody else")
+				}
+			}
+		}
+		if visits < 4 || visits > 40 { // each one about every 700 ticks
+			t.Errorf("%d visits in 3000 ticks", visits)
+		}
+		for _, e := range folk {
+			b.exit(e, entity.Discarded)
+		}
+
+		b.place(-40, 67, -40, -10, 67, -10, "stone")
+		b.landArrives()
+		short, long := 0, 0
+		for range 12 {
+			e, m, _ := b.villager(-25.5, -25.5)
+			b.pass(dutyEvery + 1)
+			for range 400 {
+				was := m.moving()
+				if b.pass(1); m.moving() && !was {
+					if end := m.mind.way[len(m.mind.way)-1]; steps(end, blockAt(e.Body.Pos)) <= 3 {
+						short++
+					} else {
+						long++
+					}
+				}
+			}
+			b.exit(e, entity.Discarded)
+		}
+		if share := float64(short) / float64(short+long); share < 0.45 || share > 0.85 { // officially two of three
+			t.Errorf("%d short walks and %d long ones under a roof", short, long)
+		}
+	})
+}
+
+// TestVillagersSleepInTheirKindOfBed takes red beds out of the tag that says so, which only newer versions have.
+func TestVillagersSleepInTheirKindOfBed(t *testing.T) {
+	inVillages(t, func(t *testing.T, b *lab, sky *testSky, _ *bobberFeels) {
+		all, limited := b.data.TagsOf(blocks)[folksBed]
+		equal(t, "beds that are not for villagers", limited, b.data.Reg[blocks].ID("minecraft:straw_bed") >= 0)
+		if !limited {
+			t.Skip("villagers sleep in every bed")
+		}
+		tags, red := maps.Clone(b.data.AllTags()), b.data.ID(blocks, "minecraft:red_bed")
+		tags[blocks] = maps.Clone(tags[blocks])
+		tags[blocks][folksBed] = slices.DeleteFunc(slices.Clone(all), func(id registry.ID) bool { return id == red })
+		t.Cleanup(func() { b.data.Renew(nil) })
+		b.data.Renew(&registry.Fresh{Tags: tags, File: b.data.Files, List: b.data.Dir})
+		b.Renew()
+
+		sky.day = restFrom
+		for i, c := range [...]struct {
+			bed  string
+			fits bool
+		}{{"red", false}, {"blue", true}, {"straw", false}} {
+			at := geom.BlockPos{X: 6, Y: 64, Z: int32(10*i) + 4}
+			b.place(at.X, at.Y, at.Z, at.X, at.Y, at.Z, c.bed+"_bed[part=head,facing=south]")
+			b.place(at.X, at.Y, at.Z-1, at.X, at.Y, at.Z-1, c.bed+"_bed[part=foot,facing=south]")
+			e, _, x := b.villager(4.5, float64(at.Z)+0.5)
+			x.Mind.Home = b.here(at.X, at.Y, at.Z)
+			b.pass(300)
+			equal(t, c.bed+": somebody sleeps in it", x.slumber.asleep, c.fits)
+			b.GetUp(e)
+			equal(t, c.bed+": lies down for a plugin", b.LieDown(e, at), c.fits)
+			b.exit(e, entity.Discarded)
+		}
+	})
+}
+
+// TestSleepersWakeWithoutPlayers has beds next to where their owners go by day, and sleepers who are loaded by day.
+func TestSleepersWakeWithoutPlayers(t *testing.T) {
+	inVillages(t, func(t *testing.T, b *lab, sky *testSky, _ *bobberFeels) {
+		b.env.Clock = func(*tick.Level) int64 { return 5000 + int64(b.clock) }
+		drowsy(nil)(&b.env)
+		b.Reconfigure()
+		b.villageBed(3, 64, 2)
+		b.place(4, 64, 2, 4, 64, 2, "composter")
+		e, m, x := b.villager(2.5, 3.5)
+		x.Mind.Home, x.Mind.Site, x.Mind.Bell = b.here(3, 64, 2), b.here(4, 64, 2), b.here(0, 64, 0)
+		for _, loaded := range [...]bool{false, true} {
+			for _, hour := range [...]int64{1000, 6000, 9500, 11500} {
+				sky.day = 13000
+				b.until("asleep", 400, func() bool { return x.slumber.asleep })
+				b.pass(wayThere + 100)
+				equal(t, "rests in bed", x.slumber.asleep && b.rests(m), true)
+				sky.day = dayLength + hour
+				if loaded {
+					c := b.Save(e)
+					b.exit(e, entity.Unloaded)
+					var err error
+					if e, err = b.Load(c); err != nil {
+						t.Fatal(err)
+					}
+					b.enter(e, b.level)
+					m, x = e.Logic.(*Mob), villagerOf(e)
+				}
+				b.until(fmt.Sprintf("up at %d, loaded %t", hour, loaded), 6, func() bool { return !x.slumber.asleep })
+				b.pass(dutyEvery + 1) // until it knows the time
+			}
+		}
+	})
+}
+
+// TestPluginsPutVillagersToBed uses what Villager.sleep and wakeup call.
+func TestPluginsPutVillagersToBed(t *testing.T) {
+	inVillages(t, func(t *testing.T, b *lab, sky *testSky, _ *bobberFeels) {
+		b.env.Clock = func(*tick.Level) int64 { return 5000 + int64(b.clock) }
+		at := geom.BlockPos{X: 6, Y: 64, Z: 4}
+		sky.day = restFrom
+		b.villageBed(6, 64, 4)
+		e, _, x := b.villager(30.5, 30.5)
+		o, _, _ := b.villager(30.5, 20.5)
+		equal(t, "wakes up without sleep", b.GetUp(e), false)
+		equal(t, "sleeps on the ground", b.LieDown(e, geom.BlockPos{X: 9, Y: 64, Z: 9}), false)
+		equal(t, "sleeps at the foot of a bed", b.LieDown(e, geom.BlockPos{X: 6, Y: 64, Z: 3}), false)
+		equal(t, "sleeps", b.LieDown(e, at), true)
+		equal(t, "remembers when", x.Mind.Slept, 5000+int64(b.clock))
+		equal(t, "halves of the bed in use", b.bedUsed(), 2)
+		equal(t, "sleeps twice", b.LieDown(e, at), false)
+		equal(t, "two in one bed", b.LieDown(o, at), false)
+		b.pass(100)
+		equal(t, "still sleeps", x.slumber.asleep && between(e.Body.Pos, middle(at)) < 1, true)
+		equal(t, "wakes up", b.GetUp(e), true)
+		equal(t, "remembers when it woke", x.Mind.Woke, 5000+int64(b.clock))
+		equal(t, "halves of the bed in use later", b.bedUsed(), 0)
+		equal(t, "pose", e.Body.Pose, b.known.standing)
+		sky.day = 3000
+		b.pass(dutyEvery + 1)
+		equal(t, "sleeps by day", b.LieDown(e, at), true)
+		b.pass(4)
+		equal(t, "gets up at once", x.slumber.asleep, false)
+		cow, _ := b.put("cow", 2.5, 64, 2.5)
+		equal(t, "a cow lies down anywhere", b.LieDown(cow, blockAt(cow.Body.Pos)) && b.GetUp(cow), true)
 	})
 }

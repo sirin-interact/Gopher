@@ -95,7 +95,7 @@ func (x *Villager) late(t *thought) bool {
 	switch {
 	case t.sleeps:
 		return false
-	case x.slumber.asleep || x.Mind.Home.Dim == "" || x.customer != 0 || x.mood(t.e) != NoAlarm || !t.w.s.resting(t.w.room.Level):
+	case x.slumber.asleep || x.Mind.Home.Dim == "" || x.customer != 0 || x.mood(t.e) != NoAlarm || !t.needs(homeClaim):
 		*lost = 0
 		return false
 	}
