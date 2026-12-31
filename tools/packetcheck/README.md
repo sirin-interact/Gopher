@@ -33,9 +33,12 @@ runs. Keep separate reports for separate attempts.
   version, Rush on the oldest and newest, and a Snoop callback test on the
   newest. Use trusted local plugin files. The command selects the freshly
   built host even if `GOPHER_HOST_JAR` is set.
-- `codec` runs `TestSession` for every supported version, plus
-  `TestFaultsAreNoticed` and `TestWrongConfigurations` against the game
-  codecs. This is a separate check with separate inputs.
+- `codec` shows packets to the game's own codecs, for every supported
+  version. `TestEveryMessage` and `TestEveryAnswer` have an example of each
+  packet that the server sends and of each packet that a client sends while
+  it plays, `TestArrivals` those of the login, and `TestSession` lets a bot
+  play. `TestFaultsAreNoticed` and `TestWrongConfigurations` check the check.
+  This is a separate suite with separate inputs.
 - `load` opts into the long TCP test described below. Run it on an idle
   machine, separately from builds and other tests.
 

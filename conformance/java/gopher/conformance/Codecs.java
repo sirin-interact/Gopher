@@ -11,15 +11,7 @@ final class Codecs {
     private static final String PROTOCOL = "network.protocol.";
 
     private final Map<String, Object> codecs = new LinkedHashMap<>();
-    private final Class<?> unpooled = external("io.netty.buffer.Unpooled");
-
-    private static Class<?> external(String name) {
-        try {
-            return Class.forName(name);
-        } catch (ClassNotFoundException e) {
-            throw new IllegalStateException("the jars have no class " + name, e);
-        }
-    }
+    private final Class<?> unpooled = Reflect.external("io.netty.buffer.Unpooled");
 
     /** The play codecs depend on the registries of the client. */
     void bindPlay(Object registries) {
