@@ -9,6 +9,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
@@ -30,6 +31,14 @@ func vector(c *nbt.Compound, name string) (v geom.Vec3, ok bool) {
 		}
 	}
 	return v, true
+}
+
+// brief reads a number whose field has 16 bits.
+func brief(c *nbt.Compound, name string, fallback int32) int32 {
+	if v, ok := c.Int32(name); ok {
+		return int32(int16(v))
+	}
+	return fallback
 }
 
 func short(v int32) int16 { return int16(min(max(v, math.MinInt16), math.MaxInt16)) }
@@ -79,16 +88,23 @@ func (s *Entities) saveBody(e *entity.Entity, c *nbt.Compound) {
 		c.Delete("Tags")
 	}
 	put := func(name string, on bool) {
-		if _, known := c.Get(name); on || known {
+		if on {
 			c.PutBool(name, on)
+		} else {
+			c.Delete(name)
 		}
 	}
 	for _, x := range s.switches() {
 		on, _ := e.Meta[x.slot].(bool)
 		put(x.name, on)
 	}
-	if ticks, _ := e.Meta[s.known.frozen].(int32); ticks > 0 || c.Has("TicksFrozen") {
+	if ticks, _ := e.Meta[s.known.frozen].(int32); ticks > 0 {
 		c.Put("TicksFrozen", ticks)
+	} else {
+		c.Delete("TicksFrozen")
+	}
+	if burns, _ := c.Bool("HasVisualFire"); !burns {
+		c.Delete("HasVisualFire")
 	}
 	put("Glowing", e.Flag(s.known.flags, flagGlowing))
 	if name, _ := e.Meta[s.known.customName].(*text.Text); name != nil {
@@ -188,9 +204,18 @@ func (s *Entities) Enter(e *entity.Entity, l *tick.Level) error {
 	if l.Ents.ByUUID(e.UUID) != nil {
 		return ErrDuplicate
 	}
-	s.enter(e, l)
+	s.admit(e, l)
 	s.seat(e, 0)
 	return nil
+}
+
+// admit is enter for what was loaded. An item without anything in it stays outside, and only the command that has summoned it goes on with it.
+func (s *Entities) admit(e *entity.Entity, l *tick.Level) {
+	if it, ok := e.Logic.(*Item); ok && it.Stack.Count <= 0 {
+		e.Dim, e.Removed = l.Dim.Key, entity.Discarded
+		return
+	}
+	s.enter(e, l)
 }
 
 type savedSwitch struct {
@@ -220,6 +245,24 @@ func savedTurn(c *nbt.Compound) (geom.Rot, bool) {
 	return turned(geom.Rot{Yaw: float32(yaw), Pitch: float32(pitch)}), true
 }
 
+// readText returns a text in the short form that files have, or nil for what is none.
+func readText(v any) *text.Text {
+	switch saved, ok := item.Text(v); {
+	case ok:
+		return &text.Text{Value: saved}
+	case item.Foreign(v):
+		return &text.Text{Value: v}
+	}
+	return nil
+}
+
+func readWords(_ *Entities, v any) any {
+	if t := readText(v); t != nil {
+		return *t
+	}
+	return nil
+}
+
 func (s *Entities) loadBody(e *entity.Entity, c *nbt.Compound) {
 	b := &e.Body
 	if v, ok := vector(c, "Motion"); ok && max(math.Abs(v.X), math.Abs(v.Y), math.Abs(v.Z)) <= fastest {
@@ -233,7 +276,7 @@ func (s *Entities) loadBody(e *entity.Entity, c *nbt.Compound) {
 	tags, _ := c.List("Tags")
 	if tags != nil {
 		for _, t := range tags.Items {
-			if name, ok := t.(string); ok {
+			if name, ok := nbt.Unwrap(t).(string); ok && !slices.Contains(e.Tags, name) {
 				e.Tags = append(e.Tags, name)
 			}
 		}
@@ -244,7 +287,9 @@ func (s *Entities) loadBody(e *entity.Entity, c *nbt.Compound) {
 		}
 	}
 	if v, ok := c.Get("CustomName"); ok {
-		e.Set(s.known.customName, &text.Text{Value: v})
+		if name := readText(v); name != nil {
+			e.Set(s.known.customName, name)
+		}
 	}
 	if ticks := number(c, "TicksFrozen", 0); ticks > 0 {
 		e.SetInt(s.known.frozen, ticks)
@@ -292,17 +337,22 @@ func decimal(c *nbt.Compound, name string, fallback float64) float64 {
 // drawable reports whether clients can work with a number.
 func drawable(v float64) bool { return math.Abs(v) <= math.MaxFloat32 }
 
+var errNoItem = errors.New("no item in it")
+
 func (s *Entities) loadItem(e *entity.Entity, c *nbt.Compound) error {
-	saved, _ := c.Compound("Item")
-	st, err := s.env.Items.Decode(saved)
-	if err != nil {
-		return err
+	var st item.Stack // without an item it is air
+	if c.Has("Item") {
+		saved, _ := c.Compound("Item")
+		var err error
+		if st, err = s.env.Items.Decode(saved); err != nil {
+			return err
+		}
+		if st.Count <= 0 {
+			return errNoItem
+		}
 	}
-	if st.Count <= 0 {
-		return errors.New("no item in it")
-	}
-	it := &Item{Health: number(c, "Health", itemHealth), Delay: number(c, "PickupDelay", 0)}
-	it.age, it.fire = number(c, "Age", 0), number(c, "Fire", 0)
+	it := &Item{Health: brief(c, "Health", itemHealth), Delay: brief(c, "PickupDelay", 0)}
+	it.age, it.fire = brief(c, "Age", 0), brief(c, "Fire", 0)
 	owner, _ := c.Get("Owner")
 	it.Owner, _ = uuidOf(owner)
 	thrower, _ := c.Get("Thrower")
@@ -318,7 +368,7 @@ func (o *Orb) save(c *nbt.Compound) {
 
 func (s *Entities) loadOrb(e *entity.Entity, c *nbt.Compound) {
 	o := &Orb{Value: number(c, "Value", 0), Count: max(number(c, "Count", 1), 1), Health: number(c, "Health", orbHealth)}
-	o.age, o.fire = number(c, "Age", 0), number(c, "Fire", 0)
+	o.age, o.fire = brief(c, "Age", 0), brief(c, "Fire", 0)
 	e.Logic = o
 	e.SetInt(s.known.value, o.Value)
 }
@@ -377,7 +427,7 @@ func (s *Entities) LoadPlayer(p *Player, c *nbt.Compound) (at Place) {
 	p.Invulnerable, _ = c.Bool("Invulnerable")
 	gliding, _ := c.Bool("FallFlying")
 	p.SetFlag(s.known.flags, flagGliding, gliding)
-	p.Air, p.Fire, p.DeadFor = number(c, "Air", fullAir), number(c, "Fire", -playerFirePause), number(c, "DeathTime", 0)
+	p.Air, p.Fire, p.DeadFor = brief(c, "Air", fullAir), brief(c, "Fire", -playerFirePause), brief(c, "DeathTime", 0)
 	p.Fallen = decimal(c, "fall_distance", 0)
 	p.Score, p.Held = number(c, "Score", 0), min(max(int(number(c, "SelectedItemSlot", 0)), 0), hotbarSlots-1)
 	p.SetInt(s.known.score, p.Score)

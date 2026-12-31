@@ -1,6 +1,7 @@
 package cmds
 
 import (
+	"cmp"
 	"math"
 	"slices"
 
@@ -17,7 +18,7 @@ type holder struct {
 	name []any  // in the messages
 	// read returns the data as it is now. Nobody may change it.
 	read func() (*nbt.Compound, error)
-	// edit lets change work on the data and keeps it. A change that fails has to leave the data as it was.
+	// edit lets change work on the data and keeps it. What a change did before it failed stays in a storage, but not in anything else.
 	edit func(change func(data *nbt.Compound) error) error
 }
 
@@ -92,6 +93,9 @@ func (c *Commands) blockHolder(src *Source, at geom.BlockPos) (*holder, error) {
 				data.Put("id", string(r.Keys[id]))
 			}
 		}
+		if !data.Has("components") {
+			data.Put("components", nbt.NewCompound())
+		}
 		return data, c.weigh(saved)
 	}
 	h.edit = func(change func(*nbt.Compound) error) error {
@@ -108,8 +112,12 @@ func (c *Commands) blockHolder(src *Source, at geom.BlockPos) (*holder, error) {
 		for _, k := range blockKeys {
 			data.Delete(k)
 		}
+		if parts, _ := data.Compound("components"); parts.Len() == 0 {
+			data.Delete("components")
+		}
 		state, _ := l.Blocks.Get(at)
-		if !c.env.Blocks.Place(l, at, command.Block{State: state, Data: data}, true) {
+		c.env.Blocks.Place(l, at, command.Block{State: state, Data: data}, true)
+		if c.env.Blocks.Saved(l, at) == nil {
 			return command.Fail("commands.data.block.invalid")
 		}
 		return nil
@@ -126,7 +134,7 @@ func (c *Commands) entityHolder(e *entity.Entity) *holder {
 	}
 	h.edit = func(change func(*nbt.Compound) error) error {
 		// Who is dying must not come back and leave everything a second time.
-		if _, player := c.env.Players.Of(e); player || e.Removed != 0 || !c.env.Entities.Alive(e) {
+		if _, player := c.env.Players.Of(e); player || !c.env.Entities.Alive(e) {
 			return command.Fail("commands.data.entity.invalid")
 		}
 		old, err := h.read()
@@ -151,6 +159,13 @@ func (c *Commands) entityHolder(e *entity.Entity) *holder {
 func (c *Commands) savedEntity(e *entity.Entity) *nbt.Compound {
 	data := c.env.Entities.Save(e)
 	data.Delete("id")
+	if tags, ok := data.List("Tags"); ok { // the game keeps them in a hash set
+		slices.SortStableFunc(tags.Items, func(x, y any) int {
+			a, _ := x.(string)
+			b, _ := y.(string)
+			return cmp.Compare(bucket(a, tags.Len()), bucket(b, tags.Len()))
+		})
+	}
 	if _, player := c.env.Players.Of(e); !player {
 		return data
 	}
@@ -198,12 +213,12 @@ func (c *Commands) rewrite(e *entity.Entity, old, data *nbt.Compound) error {
 	}
 	to := Place{Level: c.levelOf(e), Pos: e.Body.Pos, Rot: e.Body.Rot}
 	if moved {
-		to.Pos = geom.Vec3{X: pos[0], Y: pos[1], Z: pos[2]}
+		to.Pos = geom.Vec3{X: pos[0], Y: min(max(pos[1], -highest), highest), Z: pos[2]}
 	}
 	if turned {
 		to.Rot = geom.Rot{Yaw: float32(rot[0]), Pitch: float32(rot[1])}
 	}
-	goes := (moved || turned) && c.env.Mover != nil && to.Level != nil && inBounds(to.Pos)
+	goes := (moved || turned) && c.env.Mover != nil && to.Level != nil && inBounds(geom.Vec3{X: to.Pos.X, Z: to.Pos.Z})
 	if goes && !c.reach(to.Level, to.Pos) {
 		return errVoid
 	}
@@ -228,19 +243,27 @@ func (c *Commands) rewrite(e *entity.Entity, old, data *nbt.Compound) error {
 	return nil
 }
 
-// changedNumbers returns the n numbers under a key when they are not what they were.
+// changedNumbers returns the n numbers under a key when they are not what they were. All are 0 when there are not n numbers.
 func changedNumbers(old, data *nbt.Compound, name string, n int) ([]float64, bool) {
 	was, _ := old.Get(name)
 	now, _ := data.Get(name)
-	list, ok := command.Elements(now)
-	if !ok || len(list) != n || nbt.Equal(was, now) {
+	if nbt.Equal(was, now) {
 		return nil, false
 	}
 	out := make([]float64, n)
+	list, _ := command.Elements(now)
+	if len(list) != n {
+		return out, true
+	}
 	for i, v := range list {
-		if out[i], ok = nbt.AsFloat64(v); !ok || out[i] != out[i] {
+		x, ok := nbt.AsFloat64(v)
+		switch {
+		case !ok:
+			return make([]float64, n), true
+		case x != x:
 			return nil, false
 		}
+		out[i] = x
 	}
 	return out, true
 }

@@ -141,6 +141,23 @@ func TestFurnaceProgress(t *testing.T) {
 	}
 }
 
+func TestFreshFurnaceIsSaved(t *testing.T) {
+	p := newTester(t, newBook(t, testData()), nil)
+	f, saved := NewFurnace(p.book, recipe.Furnace), nbt.NewCompound()
+	f.Write(saved)
+	if total, _ := saved.Int64("cooking_total_time"); total != 0 {
+		t.Errorf("a furnace that never had anything to cook saves %s", nbt.Format(saved))
+	}
+	f.Slots.Set(furnaceInput, p.of("raw_iron", 1))
+	f.Write(saved)
+	next := NewFurnace(p.book, recipe.Furnace) // which knows its item from the start, but not how long it takes
+	next.Read(saved.Put("lit_time_remaining", int16(100)))
+	next.Tick()
+	if left := next.Slots.Get(furnaceInput); left != p.of("raw_iron", 1) {
+		t.Errorf("after one tick there is %+v", left)
+	}
+}
+
 func TestFurnaceIsSaved(t *testing.T) {
 	for _, protocol := range []int32{776, 779} {
 		d := testData()

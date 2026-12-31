@@ -133,7 +133,6 @@ func (a *API) tellHost(tell func(Host) error) bool { return tell(a.opt.Host()) =
 // sayGoodbye tells the plugins about entities they know that have gone in this tick.
 func (a *API) sayGoodbye() {
 	a.eachGone(func(e *entity.Entity) { a.goodbye(e) })
-	a.parted = nil
 }
 
 func (a *API) eachGone(f func(*entity.Entity)) {

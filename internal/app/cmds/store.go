@@ -93,7 +93,7 @@ func (c *Commands) intoData(find finder, number func(float64) any) target {
 				if err := c.walk(data, path); err != nil {
 					return err
 				}
-				_, err := c.changePath(path, data, c.room, func(any) (any, error) { return c.keep(number(float64(v)*scale), path.Len()) })
+				_, err := c.changePath(path, data, c.room, func(any) (any, error) { return c.keep(number(float64(v)*scale+0), path.Len()) })
 				return err
 			})
 		}, nil
@@ -111,11 +111,11 @@ func (c *Commands) intoBar(most bool) target {
 }
 
 func (c *Commands) intoScore(src *Source, line *command.Context) (func(int32), error) {
-	o, err := c.writable(line, "objective")
+	names, err := c.ownerNames(src, line, "targets", c.everybody)
 	if err != nil {
 		return nil, err
 	}
-	names, err := c.ownerNames(src, line, "targets", c.everybody)
+	o, err := c.objective(line, "objective")
 	if err != nil {
 		return nil, err
 	}
@@ -123,6 +123,10 @@ func (c *Commands) intoScore(src *Source, line *command.Context) (func(int32), e
 		return nil, errVoid
 	}
 	return func(v int32) {
+		if o.Criterion.Fixed() { // the game finds out too late, too
+			c.tripped = c.tripped || len(names) > 0
+			return
+		}
 		for _, name := range names {
 			c.board().Put(o, name, v)
 		}

@@ -149,15 +149,19 @@ func TestDozingItems(t *testing.T) {
 	b.pass(60)
 	near(t, "height of a stone that fell", falls.Body.Pos.Y, 64)
 	it := falls.Logic.(*Item)
-	equal(t, "asleep", it.lies(&b.workers[0], falls) || (falls.Age+1+int32(falls.ID))%napGap == 0, true)
+	equal(t, "asleep", it.lies(&b.workers[0], falls) || (falls.Age+1+int32(falls.ID))%napGap == 0 || (falls.Age+1)%mergeResting == 0, true)
 	b.place(38, 63, -2, 42, 63, 2, "air")
 	b.pass(60)
 	if falls.Body.Pos.Y > 63 {
 		t.Errorf("the stone is at %v although its ground is gone", falls.Body.Pos)
 	}
-	one, two := b.drop("stone", 1, 40.5, 64, 20.5), b.drop("stone", 1, 40.7, 64, 20.5)
-	b.pass(100)
-	equal(t, "heaps that flowed together", alive(one) != alive(two), true)
+	for range 5 { // whatever their numbers are
+		one, two := b.drop("stone", 1, 40.5, 64, 20.5), b.drop("stone", 1, 40.7, 64, 20.5)
+		b.pass(mergeResting)
+		equal(t, "heaps that flowed together", alive(one) != alive(two), true)
+		b.Vanish(one)
+		b.Vanish(two)
+	}
 	b.pass(100)
 	equal(t, "stone after its time", alive(falls), false)
 }

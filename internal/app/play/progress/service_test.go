@@ -330,9 +330,14 @@ func TestPackStory(t *testing.T) {
 			hears(turn(), x.heard)
 		}
 		s.said = nil
-		unknown := slices.DeleteFunc(s.Recipes(), func(name key.Key) bool { return s.Knows(p.Entity, name) || s.recipes.byName[name] == nil })
-		if got := o.run(c, "recipe give Alice *"); !strings.HasPrefix(got, fmt.Sprint(len(unknown), " ")) {
-			t.Errorf("%q for %d recipes", got, len(unknown))
+		unknown := 0
+		for _, name := range s.Recipes() {
+			if e := s.recipes.byName[name]; e != nil && !s.Knows(p.Entity, name) {
+				unknown += len(e.all())
+			}
+		}
+		if got := o.run(c, "recipe give Alice *"); !strings.HasPrefix(got, fmt.Sprint(unknown, " ")) {
+			t.Errorf("%q for %d recipes", got, unknown)
 		}
 		turn()
 		for range 20 { // there is a budget for what follows from it

@@ -200,3 +200,17 @@ func TestWaxOnSignsIsSeenAndHeard(t *testing.T) {
 		}
 	})
 }
+
+func TestSignsHaveFourLines(t *testing.T) {
+	s := newScene(t).floor()
+	at := p3(0, 1, 0)
+	s.put(at, "oak_sign")
+	for text, want := range map[string]string{`["a","b"]`: `["","","",""]`, `["a","b","c","d"]`: `["a","b","c","d"]`, `["a","b","c","d","e"]`: `["","","",""]`} {
+		lines, _ := nbt.Parse(text)
+		s.b.SetEntityData(s.l.Level, at, nbt.NewCompound().Put("front_text", nbt.NewCompound().Put("messages", lines)))
+		side, _ := s.b.Saved(s.l.Level, at).Compound("front_text")
+		if got, _ := side.List("messages"); nbt.Format(got) != want {
+			t.Errorf("%s is %s", text, nbt.Format(got))
+		}
+	}
+}

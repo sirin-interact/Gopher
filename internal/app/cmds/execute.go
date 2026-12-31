@@ -188,9 +188,6 @@ func (c *Commands) related(e *entity.Entity, relation string) []*entity.Entity {
 
 // summonRunner makes an entity that runs the rest of the line.
 func (c *Commands) summonRunner(s *Source, line *command.Context) error {
-	if !c.spend() {
-		return errVoid
-	}
 	e, err := c.spawn(s, command.Value[registry.ID](line, "entity"), s.Pos, nil)
 	if err == nil {
 		c.become(s, e)

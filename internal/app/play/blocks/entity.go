@@ -350,6 +350,7 @@ func (l *level) describe(at pos, data *nbt.Compound) bool {
 	}
 	was, _ := e.Data.(*Storage)
 	woken, _ := e.Data.(*conduit)
+	ran, _ := e.Data.(*commandData)
 	song := was.song()
 	e.Extra = data.Clone()
 	k := l.kind(l.get(at))
@@ -368,7 +369,7 @@ func (l *level) describe(at pos, data *nbt.Compound) bool {
 	if now, ok := e.Data.(*conduit); ok && woken != nil {
 		now.awake, now.loaded, now.murmurs = woken.awake, woken.loaded, woken.murmurs
 	}
-	if d, ok := e.Data.(*commandData); ok && d.always && !d.powered {
+	if d, ok := e.Data.(*commandData); ok && d.always && !d.powered && !(ran != nil && ran.always) {
 		l.startCommand(at, l.get(at), d)
 	}
 	l.watch(e)

@@ -209,6 +209,8 @@ type Wildlife interface {
 	// AngerBees turns the bees around a hive against the players near it.
 	AngerBees(l *tick.Level, at geom.BlockPos)
 	HearNote(l *tick.Level, at geom.BlockPos)
+	// HearMusic comes every second from a jukebox that plays.
+	HearMusic(l *tick.Level, at geom.BlockPos)
 	// LandArrives finds the beds, bells and other places in a chunk that villagers claim.
 	LandArrives(l *tick.Level, c *world.Column)
 }

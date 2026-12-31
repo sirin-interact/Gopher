@@ -11,9 +11,6 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
-// Since this protocol players also learn the recipes that clients know nothing about.
-const specialsAreLearned = 777
-
 // Form is the way a recipe is shown.
 type Form uint8
 
@@ -38,6 +35,7 @@ type View struct {
 	At            Station // for what is cooked
 	Ticks         int32
 	Experience    float32
+	More          []View // further entries of the same recipe
 }
 
 // Gap reports whether a cell of a shaped recipe stays empty.
@@ -87,15 +85,18 @@ func (b *Book) Views(labels map[key.Key]Label) []View {
 		}
 		l := labels[name]
 		v.Name, v.Category, v.Group, v.Quiet = name, category(&v, l.Category), l.Group, l.Quiet
+		for i := range v.More {
+			m := &v.More[i]
+			m.Name, m.Category, m.Group, m.Quiet = v.Name, v.Category, v.Group, v.Quiet
+		}
 		list = append(list, v)
 	}
 	for _, e := range b.crafting {
 		l := labels[e.Name]
 		if l.Special && !isAdded(e.crafter) {
-			if b.Items.Data.Version.Protocol >= specialsAreLearned {
-				list = append(list, View{Name: e.Name, Form: Shapeless, Quiet: l.Quiet})
-			}
-		} else if v, ok := b.view(e.crafter); ok {
+			continue // clients know nothing about it, and nobody can learn it
+		}
+		if v, ok := b.view(e.crafter); ok {
 			add(e.Name, v)
 		}
 	}
@@ -201,11 +202,23 @@ func (b *Book) view(c crafter) (View, bool) {
 	return View{}, false
 }
 
-func (b *Book) transmuted(r *transmute) (View, bool) {
+// transmuted has an entry for each number of the material that makes something.
+func (b *Book) transmuted(r *transmute) (v View, ok bool) {
+	for n := r.min; n <= r.max; n++ {
+		if one, some := b.transmutedBy(r, n); some && !ok {
+			v, ok = one, true
+		} else if some {
+			v.More = append(v.More, one)
+		}
+	}
+	return v, ok
+}
+
+func (b *Book) transmutedBy(r *transmute, n int32) (View, bool) {
 	made := func(id registry.ID) item.Stack {
 		out := r.result.from(b.Items, item.Stack{Item: id, Count: 1})
 		if r.addCount {
-			out.Count += r.min
+			out.Count += n
 		}
 		return out
 	}
@@ -214,6 +227,6 @@ func (b *Book) transmuted(r *transmute) (View, bool) {
 	if len(input) == 0 {
 		return View{}, false
 	}
-	parts := append([]Ingredient{input}, slices.Repeat([]Ingredient{r.material}, int(r.min))...)
+	parts := append([]Ingredient{input}, slices.Repeat([]Ingredient{r.material}, int(n))...)
 	return View{Form: Shapeless, Inputs: plainly(parts...), Result: made(input[0])}, true
 }

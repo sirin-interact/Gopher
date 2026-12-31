@@ -55,7 +55,7 @@ func (c *Commands) addList() {
 		})).
 		Then(command.Word("uuids").Do(c.do(func(src *Source, _ *command.Context) (int, error) {
 			return c.list(src, func(p Player) text.Text {
-				return command.Translate("commands.list.nameAndId", p.Name(), formatUUID(p.Body().UUID))
+				return command.Translate("commands.list.nameAndId", p.Login(), formatUUID(p.Body().UUID))
 			})
 		}))))
 }
@@ -70,14 +70,14 @@ func (c *Commands) list(src *Source, show func(Player) text.Text) (int, error) {
 	return len(seen), nil
 }
 
-// joined puts commas between texts.
+// joined puts gray commas between texts.
 func joined(names []text.Text) text.Text {
 	if len(names) == 0 {
 		return text.Plain("")
 	}
 	parts := names[:1:1]
 	for _, n := range names[1:] {
-		parts = append(parts, text.Plain(", "), n)
+		parts = append(parts, styled(text.Plain(", "), "gray", false), n)
 	}
 	return command.Join(parts...)
 }

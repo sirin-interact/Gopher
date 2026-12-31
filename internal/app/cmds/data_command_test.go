@@ -37,7 +37,7 @@ func repeated(t *testing.T, c *Commands, times int, line string) (worked int, er
 		t.Fatal(err)
 	}
 	for stages := parsed.Stages(); worked < times; worked++ {
-		if _, err = c.perform(stages, src); err != nil {
+		if _, err = c.perform(stages, src, alone); err != nil {
 			break
 		}
 	}
@@ -75,7 +75,7 @@ func TestDataGet(t *testing.T) {
 		{"data get storage a:b c.x -3", -3, "commands.data.storage.get(c.x, a:b, -3.00, -3)"},
 		{"data get storage a:b s 1", 0, "commands.data.get.invalid(s)"},
 		{"data get storage a:b l 1", 0, "commands.data.get.invalid(l)"},
-		{"data get storage a:b x.y", 0, "arguments.nbtpath.nothing_found(x.y)"},
+		{"data get storage a:b x.y", 0, "arguments.nbtpath.nothing_found(x)"},
 		{"data get storage a:b l[]", 0, "commands.data.get.multiple"},
 		{"data get storage a:b i[] 2", 0, "commands.data.get.multiple"},
 	} {
@@ -159,7 +159,7 @@ func TestDataResults(t *testing.T) {
 	for _, x := range []struct {
 		line string
 		want int
-	}{{"merge storage a:b {l:[1,2,3],x:1,y:2}", 1}, {"modify storage a:b l[] set value 5", 3}, {"remove storage a:b l[]", 1}} {
+	}{{"merge storage a:b {l:[1,2,3],x:1,y:2}", 1}, {"modify storage a:b l[] set value 5", 3}, {"remove storage a:b l[]", 3}} {
 		equal(t, x.line, g.result(c, "data "+x.line), x.want)
 	}
 }
@@ -330,7 +330,7 @@ func TestDataCompletion(t *testing.T) {
 		"source", "target")
 }
 
-// A line that fails leaves everything as it was.
+// A line that fails leaves a block as it was. Storages keep what it has done, see TestModifyStopsHalfway.
 func TestFailedDataLines(t *testing.T) {
 	r := rand.New(rand.NewPCG(3, 4))
 	g := newGame()
@@ -341,18 +341,22 @@ func TestFailedDataLines(t *testing.T) {
 	for range 4000 {
 		c.storages = storages{}
 		c.Run(c.ConsoleSource(true), `data merge storage a:b {l:[{x:1},{x:[1,2],y:2},[3],4],c:{d:1,l:["a","b"]},n:1}`)
-		was := stored(t, c, "a:b")
+		c.Run(c.ConsoleSource(true), "setblock 1 2 3 stone")
+		c.Run(c.ConsoleSource(true), "setblock 1 2 3 chest")
+		c.Run(c.ConsoleSource(true), "data modify block 1 2 3 {} merge from storage a:b")
+		now := func() string { return nbt.Format(blockEntity(g.levels[0], geom.BlockPos{X: 1, Y: 2, Z: 3}).Extra) }
+		was := now()
 		how := pick("append", "prepend", "insert "+pick("0", "1", "2", "-2", "9"), "merge", "set")
-		value := pick("value 1", "value {x:2}", "value {}", "value [1]", "value "+strings.Repeat("[", 249)+strings.Repeat("]", 249), "from storage a:b", "from storage a:b "+pick(paths...), "string storage a:b "+pick(paths...)+pick("", " 0 1", " 1", " 5"))
-		line := "data modify storage a:b " + pick(paths...) + " " + how + " " + value
+		value := pick("value 1", "value {w:2}", "value {}", "value [1]", "value "+strings.Repeat("[", 249)+strings.Repeat("]", 249), "from storage a:b", "from storage a:b "+pick(paths...), "string storage a:b "+pick(paths...)+pick("", " 0 1", " 1", " 5"))
+		line := "data modify block 1 2 3 " + pick(paths...) + " " + how + " " + value
 		if _, ok := c.Run(c.ConsoleSource(true), line); ok {
-			if stored(t, c, "a:b") == was {
+			if now() == was {
 				t.Fatalf("%s changes nothing", line)
 			}
 			continue
 		}
-		if failed++; stored(t, c, "a:b") != was {
-			t.Fatalf("%s fails and leaves %s", line, stored(t, c, "a:b"))
+		if failed++; now() != was {
+			t.Fatalf("%s fails and leaves %s", line, now())
 		}
 	}
 	if failed < 1000 || failed > 3500 {
@@ -360,7 +364,7 @@ func TestFailedDataLines(t *testing.T) {
 	}
 }
 
-// A list that has grown has memory for more, which a line must not touch when it fails at the next one.
+// A list that has grown has memory for more. A line changes it only once, also when it fails at the next one.
 func TestFailedInsert(t *testing.T) {
 	g := newGame()
 	c := New(g.env())
@@ -369,7 +373,7 @@ func TestFailedInsert(t *testing.T) {
 		c.Run(c.ConsoleSource(true), "data modify storage a:b l[0] append value 2")
 	}
 	g.says(t, c, "data modify storage a:b l[] prepend value 0", "commands.data.modify.expected_list(5)")
-	equal(t, "what is left", stored(t, c, "a:b"), nbt.Format(compound("{l:[[1,2,2,2,2],5]}")))
+	equal(t, "what is left", stored(t, c, "a:b"), nbt.Format(compound("{l:[[0,1,2,2,2,2],5]}")))
 }
 
 // Numbers are there from 26.3 on, also with the names that the version has.

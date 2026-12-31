@@ -6,9 +6,11 @@ import "github.com/sirin-interact/gopher/internal/domain/key"
 type frame struct {
 	ended, ok bool
 	result    int
+	times     int     // it has returned, more than once when many sources did in one line
 	level     int     // how far in it is in a trace
 	name      key.Key // of the function
 	asker     *Source // is told what the function returns, may be nil
+	told      bool
 	wants     []func(ok bool, result int)
 }
 
@@ -25,12 +27,13 @@ func (f *frame) inside() int {
 // returns ends f for good and tells what it returns.
 func (c *Commands) returns(f *frame, ok bool, result int) {
 	f.end(ok, result)
+	f.times++
 	c.tellReturn(f)
 }
 
 func (c *Commands) tellReturn(f *frame) {
-	if to := f.asker; to != nil {
-		f.asker = nil
-		c.report(to, "commands.function.result", f.name, f.result)
+	f.told = true
+	if f.asker != nil {
+		c.report(f.asker, "commands.function.result", f.name, f.result)
 	}
 }

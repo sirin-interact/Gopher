@@ -55,7 +55,6 @@ func (s *Service) runFight(l *land) {
 		return
 	}
 	if !f.settled {
-		f.settled = true
 		s.settleFight(l)
 		s.payFight(l)
 	}
@@ -98,6 +97,9 @@ func (f *fight) sees(s *Service, l *land) bool {
 func (s *Service) settleFight(l *land) {
 	s.dropStray(l)
 	f := l.fight
+	if f.settled = f.sees(s, l); !f.settled { // whoever heard of that has taken the land away
+		return
+	}
 	if f.scan {
 		f.scan = false
 		if at, found := s.findPodium(l); found {
@@ -218,7 +220,11 @@ func (s *Service) payFight(l *land) {
 		s.raisePodium(l, true)
 		s.openGateway(l)
 	}
-	if egg || opens {
+	switch {
+	case !egg && !opens:
+	case f.sees(s, l):
 		s.layEgg(l, egg)
+	default: // whoever heard of the rest has taken the land away
+		f.egg = egg
 	}
 }

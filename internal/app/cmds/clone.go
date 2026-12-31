@@ -121,8 +121,13 @@ func (c *Commands) clone(src *Source, line *command.Context) (int, error) {
 		}
 	}
 	for i := range list {
-		x := &list[i]
-		x.old, x.done = c.place(target, shifted(x.from, shift), x.block, placing{strict: true})
+		x, at := &list[i], shifted(list[i].from, shift)
+		was, there := target.Blocks.Get(at)
+		if x.block.Data != nil && there { // a copy is always new, so command blocks run again
+			c.env.Blocks.Place(target, at, command.Block{State: c.air()}, true)
+		}
+		_, x.done = c.place(target, at, x.block, placing{strict: true})
+		x.old = was
 	}
 	for _, x := range list {
 		if line.Has("strict") {
