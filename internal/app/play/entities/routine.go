@@ -224,7 +224,7 @@ func (t *thought) needs(c claim) bool {
 	case bellClaim:
 		return now == Meet
 	default:
-		return now == Work || now == Idle
+		return now == Work
 	}
 }
 

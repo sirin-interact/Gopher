@@ -1,6 +1,7 @@
 package entities
 
 import (
+	"encoding/json"
 	"strconv"
 	"testing"
 
@@ -30,7 +31,8 @@ func TestVillagersLiveByTheOverworld(t *testing.T) {
 				b.env.Sky = villageSky{sky}
 				b.landOf(dimension, int16(i+1), 2)
 				b.place(7, 64, 5, 7, 64, 5, "composter")
-				_, m, x := b.villager(5.5, 5.5)
+				e, m, x := b.villager(5.75, 5.5)
+				b.env.Clock = func(*tick.Level) int64 { return sky.day }
 				m.Modify(b.known.speed, out.Modifier{Key: "test:slow", Amount: -1, Op: 1}, false)
 				none := x.Job
 				b.pass(3 * jobEvery)
@@ -44,7 +46,7 @@ func TestVillagersLiveByTheOverworld(t *testing.T) {
 					want int32
 				}{{2600, 0}, {4900, 5}, {5100, 0}, {9000, 5}, {26500, 0}, {28000, 5}, {29000, 0}} {
 					sky.day, x.Trader.Offers[0].Uses = c.day, 5
-					b.pass(stockEvery)
+					b.works(e)
 					equal(t, "uses of an offer at "+strconv.FormatInt(c.day, 10), x.Trader.Offers[0].Uses, c.want)
 				}
 
@@ -53,4 +55,42 @@ func TestVillagersLiveByTheOverworld(t *testing.T) {
 			})
 		}
 	}
+}
+
+// TestHoursOfVillagers has those of the data files of the game.
+func TestHoursOfVillagers(t *testing.T) {
+	names := map[string]Duty{"minecraft:idle": Idle, "minecraft:work": Work, "minecraft:meet": Meet, "minecraft:rest": Rest, "minecraft:play": Play}
+	inEveryVersion(t, func(t *testing.T, version string) {
+		sky := &testSky{}
+		b := newPackLab(t, version, sky)
+		var file struct {
+			Tracks map[string]struct {
+				Keyframes []struct {
+					Ticks int64
+					Value string
+				}
+			}
+		}
+		raw, _ := b.data.Files("data/minecraft/timeline/villager_schedule.json")
+		if err := json.Unmarshal(raw, &file); err != nil {
+			t.Fatal(err)
+		}
+		for track, baby := range map[string]bool{"minecraft:gameplay/villager_activity": false, "minecraft:gameplay/baby_villager_activity": true} {
+			frames := file.Tracks[track].Keyframes
+			if len(frames) == 0 {
+				t.Fatalf("no %s", track)
+			}
+			what := names[frames[len(frames)-1].Value]
+			for sky.day = 0; sky.day < dayLength; sky.day += 10 {
+				for _, x := range frames {
+					if x.Ticks == sky.day {
+						what = names[x.Value]
+					}
+				}
+				if got := b.duty(b.level, baby); got != what {
+					t.Fatalf("%s at %d: %v, not %v", track, sky.day, got, what)
+				}
+			}
+		}
+	})
 }

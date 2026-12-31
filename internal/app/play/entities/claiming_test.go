@@ -1,17 +1,21 @@
 package entities
 
 import (
+	"fmt"
 	"slices"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
 func TestVillagersClaim(t *testing.T) {
-	inVillages(t, func(t *testing.T, b *lab, _ *testSky, _ *bobberFeels) {
+	inVillages(t, func(t *testing.T, b *lab, sky *testSky, _ *bobberFeels) {
 		b.villageBed(20, 64, 0)
 		b.place(-22, 64, -2, -18, 67, 2, "stone")
 		b.villageBed(-20, 65, 0) // nobody gets there
@@ -49,9 +53,21 @@ func TestVillagersClaim(t *testing.T) {
 		}
 		equal(t, "without memories", ClaimsOf(first), [3]Spot{})
 
+		b.until("other places", 200, func() bool { return x.Mind.Home.Dim != "" && x.Mind.Bell.Dim != "" })
 		b.place(-2, 64, -2, 30, 65, 4, "air")
+		for _, e := range []*entity.Entity{first, second} {
+			b.Move(e, Place{Level: b.level, Pos: geom.Vec3{X: 15.5, Y: 64, Z: 2.5}}) // from where both see the beds and the bell
+		}
 		b.pass(2 * claimEvery)
-		equal(t, "nothing is left", ClaimsOf(first), [3]Spot{})
+		equal(t, "places of work", [2]Spot{x.Mind.Site, y.Mind.Site}, [2]Spot{})
+		equal(t, "nobody misses a bed or a bell now", x.Mind.Home.Dim != "" && x.Mind.Bell.Dim != "" && y.Mind.Home.Dim != "" && y.Mind.Bell.Dim != "", true)
+		sky.day = 9500
+		b.pass(2 * claimEvery)
+		equal(t, "bells in the evening", [2]Spot{x.Mind.Bell, y.Mind.Bell}, [2]Spot{})
+		equal(t, "beds in the evening", x.Mind.Home.Dim != "" && y.Mind.Home.Dim != "", true)
+		sky.day = 13000
+		b.pass(2 * claimEvery)
+		equal(t, "nothing is left at night", ClaimsOf(first), [3]Spot{})
 		equal(t, "of the other one either", ClaimsOf(second), [3]Spot{})
 	})
 }
@@ -196,6 +212,255 @@ func TestVillagersClaimWhatTheyReach(t *testing.T) {
 		m.Modify(b.known.speed, out.Modifier{Key: "test:slow", Amount: -1, Op: 1}, false)
 		b.until("a bed", 600, func() bool { return x.Mind.Home.Pos == geom.BlockPos{X: -40, Y: 64} })
 	})
+}
+
+// still keeps a being where it is.
+func (b *lab) still(m *Mob) {
+	m.Modify(b.known.speed, out.Modifier{Key: "test:slow", Amount: -1, Op: 1}, false)
+}
+
+// TestVillagersTryFiveBeds has beds in boxes and a free one behind them.
+func TestVillagersTryFiveBeds(t *testing.T) {
+	inVillages(t, func(t *testing.T, b *lab, _ *testSky, _ *bobberFeels) {
+		for _, boxes := range []int32{claimTries - 1, claimTries, 2*claimTries - 1} {
+			for i := range boxes {
+				x := 6 + 3*i
+				b.place(x-1, 64, 7, x+1, 66, 10, "stone")
+				b.villageBed(x, 64, 9)
+			}
+			b.villageBed(-40, 64, 0)
+			e, m, x := b.villager(2.5, 2.5)
+			b.still(m)
+			b.pass(claimEvery)
+			equal(t, fmt.Sprintf("tries only once behind %d boxes", boxes), x.Mind.Home.Dim != "", boxes < claimTries)
+			b.until("the free bed", 3*claimEvery, func() bool { return x.Mind.Home == b.here(-40, 64, 0) })
+			b.exit(e, entity.Discarded)
+			b.place(4, 64, 6, 40, 66, 12, "air")
+		}
+	})
+}
+
+// TestBedsAmongStones was compared with the official server.
+func TestBedsAmongStones(t *testing.T) {
+	for name, c := range map[string]struct {
+		stones [][3]int32
+		want   bool
+	}{
+		"free":                           {nil, true},
+		"above the pillow":               {[][3]int32{{0, 1, 0}}, true},
+		"above all of it":                {[][3]int32{{0, 1, 0}, {0, 1, -1}}, true},
+		"two above it":                   {[][3]int32{{0, 2, 0}}, true},
+		"around the pillow":              {[][3]int32{{1, 0, 0}, {-1, 0, 0}, {0, 0, 1}}, true},
+		"on both sides of it":            {[][3]int32{{1, 0, 0}, {-1, 0, 0}, {0, 0, 1}, {1, 0, -1}, {-1, 0, -1}}, true},
+		"around the pillow and above it": {[][3]int32{{1, 0, 0}, {-1, 0, 0}, {0, 0, 1}, {0, 1, 0}}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			inVillages(t, func(t *testing.T, b *lab, _ *testSky, _ *bobberFeels) {
+				b.villageBed(7, 64, 2)
+				for _, s := range c.stones {
+					b.place(7+s[0], 64+s[1], 2+s[2], 7+s[0], 64+s[1], 2+s[2], "stone")
+				}
+				_, m, x := b.villager(2.5, 2.5)
+				b.still(m)
+				b.pass(4 * claimEvery)
+				equal(t, "has the bed", x.Mind.Home.Dim != "", c.want)
+			})
+		})
+	}
+}
+
+// TestVillagersLikeNoStraw has a closer bed that is only for others.
+func TestVillagersLikeNoStraw(t *testing.T) {
+	inVillages(t, func(t *testing.T, b *lab, _ *testSky, _ *bobberFeels) {
+		if b.data.Reg[blocks].ID("minecraft:straw_bed") == registry.None {
+			return
+		}
+		b.place(5, 64, 5, 5, 64, 5, "straw_bed[part=head,facing=south]")
+		b.place(5, 64, 4, 5, 64, 4, "straw_bed[part=foot,facing=south]")
+		_, m, x := b.villager(2.5, 2.5)
+		b.still(m)
+		b.pass(10 * claimEvery)
+		equal(t, "a bed of straw", x.Mind.Home, Spot{})
+		b.villageBed(20, 64, 5)
+		b.until("another bed", 200, func() bool { return x.Mind.Home == b.here(20, 64, 5) })
+	})
+}
+
+// TestVillagersMissWhatTheySee breaks blocks at which others work.
+func TestVillagersMissWhatTheySee(t *testing.T) {
+	for _, c := range []struct {
+		far  int32
+		xp   int32
+		site bool
+		job  bool
+	}{{2, 0, false, false}, {15, 0, false, false}, {17, 0, true, true}, {2, 5, false, true}, {15, 5, false, true}, {17, 5, true, true}} {
+		t.Run(fmt.Sprint(c.far, " blocks, experience ", c.xp), func(t *testing.T) {
+			inVillages(t, func(t *testing.T, b *lab, sky *testSky, _ *bobberFeels) {
+				for _, hour := range []int64{1000, 2500, 7000, 9500, 11500, 12500} {
+					sky.day = hour
+					at := geom.BlockPos{X: 2 + c.far, Y: 64, Z: 2}
+					e, m, x := b.villager(2.5, 2.5)
+					b.still(m)
+					b.SetJob(e, b.data.ID(professions, "minecraft:shepherd"), 1)
+					b.employ(e, "loom", at)
+					x.Trader.XP = c.xp
+					b.pass(claimEvery + 1)
+					equal(t, "works there", x.Mind.Site.Pos, at)
+					b.place(at.X, at.Y, at.Z, at.X, at.Y, at.Z, "air")
+					b.pass(claimEvery + 1)
+					equal(t, fmt.Sprint("has a place and a job at ", hour), [2]bool{x.Mind.Site.Dim != "", !b.jobless(x)}, [2]bool{c.site, c.job})
+					b.exit(e, entity.Discarded)
+				}
+			})
+		})
+	}
+}
+
+// TestBlocksOfOtherJobs replaces the block of a villager by one for another job, as on the official server.
+func TestBlocksOfOtherJobs(t *testing.T) {
+	inVillages(t, func(t *testing.T, b *lab, _ *testSky, _ *bobberFeels) {
+		b.followPlaces()
+		at := geom.BlockPos{X: 4, Y: 64, Z: 2}
+		for _, xp := range []int32{0, 5} {
+			b.place(at.X, at.Y, at.Z, at.X, at.Y, at.Z, "loom")
+			e, m, x := b.villager(2.75, 2.5)
+			b.still(m)
+			b.until("a job", 4*jobEvery, func() bool { return !b.jobless(x) })
+			x.Trader.XP = xp
+			b.place(at.X, at.Y, at.Z, at.X, at.Y, at.Z, "lectern")
+			b.pass(8 * jobEvery)
+			job, site := key.Key("minecraft:librarian"), b.here(at.X, at.Y, at.Z)
+			if xp > 0 {
+				job, site = "minecraft:shepherd", Spot{}
+			}
+			equal(t, fmt.Sprint("job with experience ", xp), b.data.Reg[professions].Key(x.Job), job)
+			equal(t, fmt.Sprint("block with experience ", xp), x.Mind.Site, site)
+			b.exit(e, entity.Discarded)
+		}
+	})
+}
+
+// TestJobsFromCommands gives a villager another job than its block has, as on the official server.
+func TestJobsFromCommands(t *testing.T) {
+	inVillages(t, func(t *testing.T, b *lab, _ *testSky, _ *bobberFeels) {
+		at := geom.BlockPos{X: 4, Y: 64, Z: 2}
+		b.place(at.X, at.Y, at.Z, at.X, at.Y, at.Z, "loom")
+		b.followPlaces()
+		for _, xp := range []int32{0, 5} {
+			e, m, x := b.villager(2.75, 2.5)
+			b.still(m)
+			b.until("a job", 4*jobEvery, func() bool { return !b.jobless(x) })
+			x.Trader.XP = xp
+			c := b.Save(e)
+			first(c.Compound("VillagerData")).Put("profession", "minecraft:cleric")
+			if err := b.Rewrite(e, c); err != nil {
+				t.Fatal(err)
+			}
+			b.pass(8 * jobEvery)
+			job, site := key.Key("minecraft:shepherd"), b.here(at.X, at.Y, at.Z)
+			if xp > 0 {
+				job, site = "minecraft:cleric", Spot{}
+			}
+			x = villagerOf(e)
+			equal(t, fmt.Sprint("job with experience ", xp), b.data.Reg[professions].Key(x.Job), job)
+			equal(t, fmt.Sprint("block with experience ", xp), x.Mind.Site, site)
+			b.exit(e, entity.Discarded)
+		}
+	})
+}
+
+// TestJobsThatOthersGive has a plugin that makes a fisherman of everybody. That one keeps its block, also after it was loaded.
+func TestJobsThatOthersGive(t *testing.T) {
+	inVillages(t, func(t *testing.T, b *lab, _ *testSky, _ *bobberFeels) {
+		at := geom.BlockPos{X: 4, Y: 64, Z: 2}
+		g := &guild{job: b.data.ID(professions, "minecraft:fisherman")}
+		b.env.Listener = g
+		b.place(at.X, at.Y, at.Z, at.X, at.Y, at.Z, "loom")
+		b.followPlaces()
+		first, m, x := b.villager(2.75, 2.5)
+		b.still(m)
+		b.until("a job", 4*jobEvery, func() bool { return !b.jobless(x) })
+		b.pass(4 * jobEvery)
+		equal(t, "job and block", [2]any{x.Job, x.Mind.Site}, [2]any{g.job, b.here(at.X, at.Y, at.Z)})
+		e, err := b.Load(b.Save(first))
+		if err != nil {
+			t.Fatal(err)
+		}
+		b.exit(first, entity.Discarded)
+		b.enter(e, b.level)
+		fisherman := g.job
+		x, g.job = villagerOf(e), b.data.ID(professions, noJob)
+		b.pass(4 * jobEvery)
+		equal(t, "after it was loaded", [2]any{x.Job, x.Mind.Site}, [2]any{fisherman, b.here(at.X, at.Y, at.Z)})
+		b.place(at.X, at.Y, at.Z, at.X, at.Y, at.Z, "lectern")
+		b.pass(claimEvery + 1)
+		equal(t, "has a job at another block", b.jobless(x), true)
+	})
+}
+
+// TestVillagersFarFromTheirWork has some in cells, as many blocks away from their block and their bed as on the official server.
+func TestVillagersFarFromTheirWork(t *testing.T) {
+	for _, c := range []struct {
+		far  int32
+		site bool
+	}{{20, false}, {60, false}, {100, false}, {102, true}, {320, true}} {
+		t.Run(fmt.Sprint(c.far, " blocks"), func(t *testing.T) {
+			inVillages(t, func(t *testing.T, b *lab, sky *testSky, _ *bobberFeels) {
+				b.place(1, 64, 1, 3, 66, 3, "stone")
+				b.place(2, 64, 2, 2, 65, 2, "air")
+				e, _, x := b.villager(2.5, 2.5)
+				b.SetJob(e, b.data.ID(professions, "minecraft:shepherd"), 1)
+				at := b.here(2+c.far, 64, 2)
+				x.Mind.Site, x.Mind.Home, x.Trader.XP = at, at, 5
+				if c.far == 20 {
+					x.Mind.Home = Spot{}
+					b.place(at.Pos.X, 64, 2, at.Pos.X, 64, 2, "loom")
+				}
+				home := x.Mind.Home
+				b.pass(claimLate - 2*claimEvery)
+				equal(t, "work before", x.Mind.Site, at)
+				b.pass(6 * claimEvery)
+				equal(t, "has work after", x.Mind.Site.Dim != "", c.site)
+				b.pass(claimLate)
+				equal(t, "has work later", x.Mind.Site.Dim != "", c.site)
+				equal(t, "bed by day", x.Mind.Home, home)
+				sky.day = restFrom
+				b.pass(claimLate - 2*claimEvery)
+				equal(t, "bed in the evening", x.Mind.Home, home)
+				b.pass(6 * claimEvery)
+				equal(t, "bed at night", x.Mind.Home, Spot{})
+			})
+		})
+	}
+}
+
+// TestLossesThatOthersRefuse has a plugin that wants all villagers to keep their jobs, and blocks that are gone or that nobody gets to.
+func TestLossesThatOthersRefuse(t *testing.T) {
+	for name, c := range map[string]struct {
+		block string
+		first int // ticks until the first question
+	}{"gone": {"air", 0}, "out of reach": {"loom", claimLate}} {
+		t.Run(name, func(t *testing.T) {
+			inVillages(t, func(t *testing.T, b *lab, _ *testSky, _ *bobberFeels) {
+				r := &ranger{refuse: true}
+				b.env.Listener = r
+				b.place(1, 64, 1, 3, 66, 3, "stone")
+				b.place(2, 64, 2, 2, 65, 2, "air")
+				e, _, x := b.villager(2.5, 2.5)
+				shepherd := b.data.ID(professions, "minecraft:shepherd")
+				b.SetJob(e, shepherd, 1)
+				b.employ(e, c.block, geom.BlockPos{X: 14, Y: 64, Z: 2})
+				b.pass(c.first + 20*jobEvery)
+				if n := len(r.asked); n < 10 || n > 21 {
+					t.Errorf("%d questions in %d ticks", n, 20*jobEvery)
+				}
+				equal(t, "its job", x.Job, shepherd)
+				if n := len(x.search.shut[hopeClaim]); n > 1 {
+					t.Errorf("remembers the same block %d times", n)
+				}
+			})
+		})
+	}
 }
 
 // TestVillagersShareNoBed lets two villagers have the same one, as after a time in which only one of them was loaded.

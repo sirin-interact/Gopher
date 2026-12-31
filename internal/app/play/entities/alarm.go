@@ -1,8 +1,11 @@
 package entities
 
 import (
+	"math"
+	"slices"
 	"strings"
 
+	"github.com/sirin-interact/gopher/internal/app/play/places"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
@@ -22,43 +25,53 @@ const (
 
 const (
 	warnPace   = 0.75
-	warnReach  = 2.5 // blocks to the bell
+	warnReach  = 2   // blocks from which it can ring the bell
+	warnTurns  = 1.3 // blocks to the bell where it turns around
+	warnOdds   = 20  // one of so many ticks that close to it
 	warnStray  = 10  // blocks to a place between two visits
-	hidePace   = 0.7
-	hideReach  = 32 // blocks to a bed that somebody else may have claimed
-	hideNear   = 2.5
-	hideLooks  = 20  // ticks between two looks for a way
-	sweatOdds  = 125 // one of so many ticks
+	hidePace   = 0.625
+	hideReach  = 32  // blocks to a bed that somebody else may have claimed
+	fleePace   = 0.7 // from bed to bed while raiders are there
+	fleeReach  = 24
+	hideBeside = 1.6 // blocks to the bed at which a villager stops
+	hideNear   = 2.5 // blocks to its bed from which on one that was pushed away goes back
+	hideLooks  = 20  // one of so many ticks for another look where the last way got it no closer
+	sweatOdds  = 100 // one of so many ticks
 	cheerOdds  = 100
 	rocketOdds = 200
-	rocketMore = 3 // ways how far a rocket flies
+	rocketMore = 3    // ways how far a rocket flies
+	partyPace  = 0.55 // after the victory
+	partyStray = 10   // blocks to the next place
 )
 
 // alarm is what a villager has heard. It is told again after a restart.
 type alarm struct {
 	what    Alarm
 	until   int32 // age
-	shelter geom.BlockPos
+	shelter Spot
+	closest float64 // blocks from there to where its last way began
+	settled bool    // it has got to its shelter, or as close as it can
 	toBell  bool
 }
 
 // alarming lets villagers warn each other, hide, and celebrate when it is over.
 func alarming() villagerPart {
-	return villagerPart{goals: []goal{villagerWarns(2), villagerHides(2)}, act: reacts, renews: func(x, was *Villager) { x.alarm = was.alarm }}
+	return villagerPart{goals: []goal{villagerWarns(2), villagerHides(2), villagerDances(2)}, act: reacts, renews: func(x, was *Villager) { x.alarm = was.alarm }}
 }
 
-// Alarm tells a villager for so many ticks what goes on in its village. A bell changes nothing in a raid.
+// Alarm tells a villager for so many ticks what goes on in its village. A bell changes nothing in a raid, and whoever hears it has to find a
+// bed before life goes on.
 func (s *Entities) Alarm(e *entity.Entity, what Alarm, ticks int32) {
 	if x := villagerOf(e); x != nil && (what != BellRung || !x.raided(e)) {
-		x.alarm.what, x.alarm.until = what, e.Age+ticks
+		x.alarm.what, x.alarm.until, x.alarm.settled = what, e.Age+ticks, false
 	}
 }
 
 func (x *Villager) mood(e *entity.Entity) Alarm {
-	if e.Age >= x.alarm.until {
-		return NoAlarm
+	if e.Age < x.alarm.until || x.alarm.what == BellRung && !x.alarm.settled {
+		return x.alarm.what
 	}
-	return x.alarm.what
+	return NoAlarm
 }
 
 func (x *Villager) raided(e *entity.Entity) bool {
@@ -79,12 +92,9 @@ func villagerWarns(rank int8) goal {
 		}
 		to, ok := t.place(warnStray, warnStray, nil)
 		return ok && t.leave(to, warnPace)
-	}, stay: func(t *thought) bool { return t.walking() && t.villager().mood(t.e) == WaveComes }, run: func(t *thought) {
+	}, stay: func(t *thought) bool {
 		x := t.villager()
-		if at := middle(x.Mind.Bell.Pos); x.alarm.toBell && between(at, t.b.Pos) < warnReach*warnReach {
-			t.halt()
-			t.plan(deed{do: ringsBell, at: at})
-		}
+		return t.walking() && x.mood(t.e) == WaveComes && (!x.alarm.toBell || between(middle(x.Mind.Bell.Pos), t.b.Pos) > warnTurns*warnTurns)
 	}, end: halts}
 }
 
@@ -104,50 +114,98 @@ func ringsBell(s *Entities, e *entity.Entity, _ *Mob, d *deed) {
 	}
 }
 
-// anyBed returns one of the beds up to reach blocks away, each as likely as the others.
-func (t *thought) anyBed(reach int32) (geom.BlockPos, bool) {
-	w := t.w
+// refuge returns the bed to which a villager runs: any close by but the last one, each as likely as the others, or its own however far away
+// that is. After a bell it stays where it is if a bed is right there.
+func (t *thought) refuge(last Spot, stays bool) Spot {
+	w, reach := t.w, int32(fleeReach)
+	if stays {
+		reach = hideReach
+	}
 	w.places = w.room.places.Near(w.places[:0], blockAt(t.b.Pos), reach, w.s.claimed[homeClaim], false)
 	if len(w.places) == 0 {
-		return geom.BlockPos{}, false
+		if home := t.villager().Mind.Home; home.Dim == w.room.Dim.Key {
+			return home
+		}
+		return Spot{}
 	}
-	return w.places[t.m.mind.dice.below(int32(len(w.places)))].At, true
+	if stays && between(middle(w.places[0].At), t.b.Pos) < hideBeside*hideBeside {
+		return Spot{w.room.Dim.Key, w.places[0].At}
+	}
+	if len(w.places) > 1 {
+		w.places = slices.DeleteFunc(w.places, func(p places.Place) bool { return p.At == last.Pos && last.Dim != "" })
+	}
+	return Spot{w.room.Dim.Key, w.places[t.m.mind.dice.below(int32(len(w.places)))].At}
 }
 
-// villagerHides lets villagers run to any bed close by and stay there while raiders are around or after somebody has rung a bell. Without
-// one they run to their own, however far away it is.
+// villagerHides lets villagers get where they are going and then run to a bed after somebody has rung a bell, or from bed to bed while raiders
+// are around. Without any bed they stand still.
 func villagerHides(rank int8) goal {
 	afraid := func(t *thought) bool {
 		what := t.villager().mood(t.e)
 		return what == WaveFights || what == BellRung
 	}
-	near := func(t *thought) bool { return between(middle(t.villager().alarm.shelter), t.b.Pos) < hideNear*hideNear }
-	return farmRarely(hideLooks, goal{rank: rank, uses: walks, begin: func(t *thought) bool {
-		if !afraid(t) || !t.mayLook() {
+	return goal{rank: rank, uses: walks, begin: func(t *thought) bool {
+		falls := !t.b.OnGround && t.m.fluids.Water <= 0 && t.e.Vehicle == 0
+		if !afraid(t) || t.walking() || falls || !t.mayLook() {
 			return false
 		}
-		bed, ok := t.anyBed(hideReach)
-		if home := t.villager().Mind.Home; !ok && home.Dim == t.w.room.Dim.Key {
-			bed, ok = home.Pos, true
-		}
-		if !ok {
-			return false
-		}
-		t.villager().alarm.shelter = bed
-		return near(t) || t.leave(middle(bed), hidePace)
-	}, stay: afraid, run: func(t *thought) {
-		if near(t) {
-			t.halt()
-		} else if !t.walking() && t.m.mind.dice.below(hideLooks) == 0 && t.mayLook() { // by chance, so that two in a door do not block each other for ever
-			t.leave(middle(t.villager().alarm.shelter), hidePace)
-		}
-	}, end: halts})
+		t.villager().alarm.shelter = Spot{}
+		t.hides()
+		return true
+	}, stay: afraid, run: (*thought).hides, end: halts}
 }
 
-// reacts is what villagers do on the way: they sweat in a raid and celebrate its end.
+func (t *thought) hides() {
+	x := &t.villager().alarm
+	pace, fights := hidePace, x.what == WaveFights
+	if fights {
+		pace = fleePace
+	}
+	fresh := x.shelter.Dim == "" || fights && t.toShelter() < hideBeside
+	if fresh {
+		if x.shelter, x.closest, x.settled = t.refuge(x.shelter, !fights), math.Inf(1), false; x.shelter.Dim == "" {
+			return
+		}
+	}
+	away := t.toShelter()
+	switch closer := away < x.closest-1; {
+	case away < hideBeside || x.settled && away < hideNear:
+		if x.settled = true; t.walking() {
+			t.halt()
+		}
+	case t.walking() && !fresh || !t.mayLook():
+	case closer || t.m.mind.dice.below(hideLooks) == 0: // it goes a long way in parts, but two in a door do not block each other for ever
+		x.closest = away
+		t.leave(middle(x.shelter.Pos), pace)
+	default:
+		x.settled = true
+	}
+}
+
+// toShelter returns how many blocks a villager is from its bed.
+func (t *thought) toShelter() float64 {
+	return math.Sqrt(between(middle(t.villager().alarm.shelter.Pos), t.b.Pos))
+}
+
+// villagerDances lets villagers run around after a victory.
+func villagerDances(rank int8) goal {
+	return goal{rank: rank, uses: walks, begin: func(t *thought) bool {
+		if t.villager().mood(t.e) != RaidWon || !t.mayLook() {
+			return false
+		}
+		to, ok := t.place(partyStray, 7, nil)
+		return ok && t.leave(to, partyPace)
+	}, stay: func(t *thought) bool { return t.walking() }}
+}
+
+// reacts is what villagers do on the way: they ring the bell and sweat in a raid, and celebrate its end.
 func reacts(t *thought, x *Villager) {
 	dice := &t.m.mind.dice
-	switch x.mood(t.e) {
+	what := x.mood(t.e)
+	if at := middle(x.Mind.Bell.Pos); what == WaveComes && !t.m.Baby() && x.Mind.Bell.Dim == t.w.room.Dim.Key && between(at, t.b.Pos) < warnReach*warnReach && dice.below(warnOdds) == 0 {
+		t.plan(deed{do: ringsBell, at: at})
+	}
+	switch what {
 	case WaveComes, WaveFights:
 		if dice.below(sweatOdds) == 0 {
 			t.plan(deed{do: villagerSweats})

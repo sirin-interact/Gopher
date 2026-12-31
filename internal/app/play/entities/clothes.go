@@ -1,28 +1,36 @@
 package entities
 
 import (
-	"strings"
-
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
 const eggsKnowBiomes = 775 // protocol from which on villagers out of eggs look like others
 
+// clothes are the biomes whose villagers do not look like those of the plains.
+var clothes = map[key.Key]string{
+	"minecraft:desert": "desert", "minecraft:badlands": "desert", "minecraft:eroded_badlands": "desert", "minecraft:wooded_badlands": "desert",
+
+	"minecraft:jungle": "jungle", "minecraft:bamboo_jungle": "jungle", "minecraft:sparse_jungle": "jungle",
+
+	"minecraft:savanna": "savanna", "minecraft:savanna_plateau": "savanna", "minecraft:windswept_savanna": "savanna",
+
+	"minecraft:swamp": "swamp", "minecraft:mangrove_swamp": "swamp",
+
+	"minecraft:snowy_plains": "snow", "minecraft:snowy_beach": "snow", "minecraft:snowy_slopes": "snow", "minecraft:snowy_taiga": "snow",
+	"minecraft:frozen_ocean": "snow", "minecraft:deep_frozen_ocean": "snow", "minecraft:frozen_river": "snow", "minecraft:frozen_peaks": "snow",
+	"minecraft:ice_spikes": "snow", "minecraft:ice_caves": "snow", "minecraft:grove": "snow", "minecraft:jagged_peaks": "snow",
+
+	"minecraft:taiga": "taiga", "minecraft:old_growth_pine_taiga": "taiga", "minecraft:old_growth_spruce_taiga": "taiga",
+	"minecraft:windswept_hills": "taiga", "minecraft:windswept_gravelly_hills": "taiga", "minecraft:windswept_forest": "taiga",
+}
+
 // settleIn makes a new villager look like those of its biome.
 func (x *Villager) settleIn(s *Entities, biome registry.ID, why Reason) {
-	name := ""
-	if r := s.data.Reg[biomes]; r != nil && biome != registry.None && (why != Hatched && why != Dispensed || s.data.Version.Protocol >= eggsKnowBiomes) {
-		name = string(r.Key(biome))
-	}
 	style := "plains"
-	for _, known := range [...][2]string{
-		{"desert", "desert"}, {"badlands", "desert"}, {"jungle", "jungle"}, {"savanna", "savanna"}, {"swamp", "swamp"}, {"cherry", "plains"},
-		{"snowy", "snow"}, {"frozen", "snow"}, {"ice_", "snow"}, {"grove", "snow"}, {"jagged", "snow"}, {"taiga", "taiga"}, {"windswept", "taiga"},
-	} {
-		if strings.Contains(name, known[0]) {
-			style = known[1]
-			break
+	if r := s.data.Reg[biomes]; r != nil && biome != registry.None && (why != Hatched && why != Dispensed || s.data.Version.Protocol >= eggsKnowBiomes) {
+		if known, ok := clothes[r.Key(biome)]; ok {
+			style = known
 		}
 	}
 	x.Type, x.Job = max(s.data.ID(villagerTypes, key.MC(style)), 0), max(s.data.ID(professions, noJob), 0)

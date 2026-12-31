@@ -245,9 +245,6 @@ func (s *Entities) Strike(p *Player, e *entity.Entity) bool {
 		}
 	}
 	if alive(e) {
-		if m, ok := e.Logic.(*Mob); ok && !m.Dead() && s.Types.Info(e.Type).Is("Villager") {
-			s.show(e, &out.EntityStatus{ID: int32(e.ID), Code: s.known.angry})
-		}
 		s.shove(e, p.Entity, x.push)
 	}
 	if x.push > 0 && !s.roomOf(p.Entity).set.KeepSprint {

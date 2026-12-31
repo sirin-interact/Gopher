@@ -191,6 +191,7 @@ type Entities struct {
 	book      *places.Book
 	claimed   [claimKinds]places.Kinds // what villagers claim, by claim
 	folk      []villagerPart
+	village   folkBlocks        // what villagers look for
 	habitats  []habitat         // by biome
 	haunts    map[string]*haunt // by the name of the structure
 	siegeHour int64             // tick of a day at which sieges are drawn, or -1

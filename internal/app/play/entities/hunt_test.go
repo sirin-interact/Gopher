@@ -242,10 +242,7 @@ func TestVillagersFlee(t *testing.T) {
 	v, _ := b.put("villager", 0.5, 64, 0.5)
 	z, m := b.put("zombie", 5.5, 64, 0.5)
 	m.Still = true
-	b.pass(100)
-	if d := flat(v, z); d < 7 {
-		t.Errorf("the villager stays %.1f blocks from the zombie", d)
-	}
+	b.until("the villager has run away from the zombie", 1200, func() bool { return flat(v, z) > zombieDread })
 	b.Move(v, Place{Level: b.level, Pos: geom.Vec3{X: 5.5, Y: 64, Z: 4.5}})
 	m.Still, v.Logic.(*Mob).Still = false, true
 	b.until("the zombie hunts the villager", 1200, func() bool { return v.Logic.(*Mob).Health < 20 })
