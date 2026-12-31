@@ -34,7 +34,8 @@ type worker struct {
 	every  bool           // near is not known
 	tired  [][Herds]int32 // that wanted to wake up in this tick, by level index
 
-	places []places.Place // that somebody looks at
+	places []places.Place  // that somebody looks at
+	spare  []geom.BlockPos // the room of a way that nobody goes
 
 	around, close []flock // players near the region and the chunk where beings appear
 

@@ -293,6 +293,18 @@ type shoal struct {
 	lot     float64 // that they have drawn
 	variety int32   // of tropical fish
 	settled bool    // whether they have one yet
+	size    int32   // those who have appeared so far
+}
+
+// shoalOf returns what a being has in common with those who appear together with it.
+func (s *Entities) shoalOf(b *birth) *shoal {
+	if b.lot == alone {
+		return &shoal{}
+	}
+	if s.shoal.lot != b.lot {
+		s.shoal = shoal{lot: b.lot}
+	}
+	return &s.shoal
 }
 
 // tropicalVariety draws the variety of a new fish. The rest of a school looks like the first of them with a usual one.
@@ -311,13 +323,7 @@ func tropicals() *species {
 	k := schoolsOf(tropicalSchool, tropicalFlock, schoolFish("tropical_fish", func() nature { return &TropicalFish{} }))
 	k.spawns = schoolAppears(true)
 	k.born = func(s *Entities, _ *entity.Entity, m *Mob, b *birth) {
-		school := &shoal{}
-		if b.lot != alone {
-			if school = &s.shoal; school.lot != b.lot {
-				*school = shoal{lot: b.lot}
-			}
-		}
-		m.Nature.(*TropicalFish).Variant = s.tropicalVariety(school)
+		m.Nature.(*TropicalFish).Variant = s.tropicalVariety(s.shoalOf(b))
 	}
 	return k
 }

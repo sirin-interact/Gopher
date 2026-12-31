@@ -22,6 +22,7 @@ type Mob struct {
 	Love     int32      // ticks in which it looks for a partner
 	fed      entity.ID  // who has made it look for a partner
 	thriving int32      // ticks in which it still shows that a meal did it good
+	dusted   int32      // and that a golden dandelion stopped its growth, or let it go on
 	meal     item.Stack // that was used for it
 	Stays    bool       // never vanishes by itself
 	Still    bool       // has no will of its own
@@ -262,6 +263,7 @@ func (t *thought) live() {
 	default:
 		t.think()
 	}
+	m.mind.brain.passes()
 	if e.Vehicle != 0 {
 		t.bids()
 		return // it goes where its vehicle goes

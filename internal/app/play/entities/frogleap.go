@@ -109,13 +109,13 @@ func (t *thought) frogJump(seats []bool) (geom.Vec3, bool) {
 // flatly returns the square of the distance along the ground.
 func flatly(a, b geom.BlockPos) int32 { return (b.X-a.X)*(b.X-a.X) + (b.Z-a.Z)*(b.Z-a.Z) }
 
-// frogWalks reports whether the ground is level on the straight way to a place.
+// frogWalks reports whether the ground is level on the straight way to a place, and nowhere such that it does not go there.
 func (t *thought) frogWalks(from, to geom.BlockPos) bool {
 	high, steps := t.w.paths.Floor(from), max(abs(to.X-from.X), abs(to.Z-from.Z))
 	for i := int32(1); i <= steps; i++ {
 		share := float64(i) / float64(steps)
 		p := geom.BlockPos{X: from.X + int32(math.Round(share*float64(to.X-from.X))), Y: from.Y, Z: from.Z + int32(math.Round(share*float64(to.Z-from.Z)))}
-		if !t.w.paths.Stands(p) || t.w.paths.Floor(p) != high {
+		if !t.w.paths.Stands(p) || t.w.paths.Floor(p) != high || t.m.kind.costs[t.w.paths.Kind(p)] < 0 {
 			return false
 		}
 	}

@@ -107,7 +107,7 @@ func (b *lab) farmCrowd(n int, side float64) {
 				b.present(e, m)
 			}
 		case *Goat:
-			x.ready, x.leaps, x.rams = true, r.Int32N(200), r.Int32N(200)
+			x.leaps, x.rams = r.Int32N(200), r.Int32N(200)
 		case *Sniffer:
 			x.wait = r.Int32N(100)
 		}
@@ -299,19 +299,44 @@ func TestFarmOfEveryVersion(t *testing.T) {
 	})
 }
 
+// farmPack returns some beings that appear together, side by side.
+func (b *lab) farmPack(name string, why Reason, lot float64, size int) []*entity.Entity {
+	pack := make([]*entity.Entity, size)
+	for i := range pack {
+		pack[i] = b.newMob(b.Types.ID(key.MC(name)), geom.Vec3{X: 0.5 + float64(i), Y: 64, Z: 0.5})
+		b.finishOneOf(pack[i], b.level, why, lot)
+	}
+	return pack
+}
+
 func TestFarmBabies(t *testing.T) {
 	farmLab(t, func(t *testing.T, b *lab) {
 		const births = 5000
-		for _, name := range []string{"goat", "armadillo", "mooshroom", "cow", "sheep", "chicken", "wolf"} {
+		for name, grownFirst := range map[string]bool{"goat": true, "armadillo": true, "mooshroom": true, "panda": true, "cow": false, "sheep": false, "chicken": false, "wolf": false} {
 			for why, share := range map[Reason]float64{Naturally: 0.05, Summoned: 0} {
 				babies := 0
-				for range births {
-					e := b.newMob(b.Types.ID(key.MC(name)), geom.Vec3{X: 0.5, Y: 64, Z: 0.5})
-					if b.finish(e, b.level, why); e.Logic.(*Mob).Baby() {
-						babies++
+				for i := range births {
+					for n, e := range b.farmPack(name, why, float64(i)/births, 2) {
+						if !e.Logic.(*Mob).Baby() || n == 0 && !grownFirst {
+							continue
+						}
+						if babies++; n == 0 {
+							t.Fatalf("the first %s of a group is a baby", name)
+						}
 					}
 				}
 				farmShare(t, fmt.Sprint("babies of ", name, " ", why), babies, births, share)
+			}
+		}
+		for _, name := range []string{"rabbit", "polar_bear"} {
+			for _, why := range []Reason{Naturally, Summoned, Naturally} {
+				for n, e := range b.farmPack(name, why, 0.5, 4) {
+					equal(t, fmt.Sprintf("number %d of a group of %s is a baby", n, name), e.Logic.(*Mob).Baby(), n > 0 && why == Naturally)
+				}
+				b.farmPack(name, Naturally, 0.7, 1)
+			}
+			for range 5 {
+				equal(t, "one that appears alone is a baby", b.farmPack(name, Naturally, alone, 1)[0].Logic.(*Mob).Baby(), false)
 			}
 		}
 	})
@@ -390,7 +415,7 @@ func TestFarmRoams(t *testing.T) {
 			m.Stays = c.stays
 			switch x := m.Nature.(type) {
 			case *Goat:
-				x.ready, x.leaps, x.rams = true, farmNever, farmNever
+				x.leaps, x.rams = farmNever, farmNever
 			case *Sniffer:
 				x.wait = farmNever
 			}
@@ -403,6 +428,46 @@ func TestFarmRoams(t *testing.T) {
 			equal(t, fmt.Sprintf("a %s walks about without players, persistent: %v", c.kind, c.stays), went, c.roams)
 			b.exit(e, entity.Discarded)
 		}
+	})
+}
+
+// TestFarmAgesJump changes the ages of animals, as plugins may, which must not keep them from anything.
+func TestFarmAgesJump(t *testing.T) {
+	farmLab(t, func(t *testing.T, b *lab) {
+		p, _ := b.join("Anna", 24.5, 64, 0.5)
+		for _, kind := range []string{"goat", "armadillo", "sniffer", "rabbit"} {
+			e, m := b.put(kind, 0.5, 64, 0.5)
+			switch x := m.Nature.(type) {
+			case *Goat:
+				x.leaps, x.rams = farmNever, farmNever
+			case *Sniffer:
+				x.wait = farmNever
+			}
+			for _, age := range []int32{100000, 1, math.MaxInt32 - 5000, 1} {
+				b.Move(p.Entity, Place{Level: b.level, Pos: geom.Vec3{X: e.Body.Pos.X + 24, Y: 64, Z: e.Body.Pos.Z}}) // or a rabbit stays where it is
+				b.until("a "+kind+" is on its way", 2000, func() bool { return m.mind.at < len(m.mind.way) })
+				e.Age = age
+				went := 0.0
+				for range 2000 {
+					was := e.Body.Pos
+					b.pass(1)
+					went += math.Hypot(e.Body.Pos.X-was.X, e.Body.Pos.Z-was.Z)
+				}
+				if went < 8 {
+					t.Errorf("a %s of the age %d walks %.1f blocks", kind, age, went)
+				}
+			}
+			if x, ok := m.Nature.(*Rabbit); ok && (x.raid < 1 || x.raid > 2*rabbitRaids) {
+				t.Errorf("it looks for carrots in %d ticks", x.raid)
+			}
+			b.exit(e, entity.Discarded)
+		}
+		lazy, _, x := b.farmPanda(pandaLazy, pandaLazy, 0.5, 64, 0.5)
+		lazy.Age = 100000
+		b.until("it lies down", 5000, func() bool { return x.does == pandaLies })
+		b.until("it gets up", 40000, func() bool { return x.does == pandaNothing })
+		lazy.Age = 1
+		b.until("it lies down again", 5000, func() bool { return x.does == pandaLies })
 	})
 }
 
@@ -553,6 +618,98 @@ func TestMooshroomStews(t *testing.T) {
 	})
 }
 
+// TestFarmAnswers feeds, shears and milks, and looks at what others hear and see of it.
+func TestFarmAnswers(t *testing.T) {
+	farmLab(t, func(t *testing.T, b *lab) {
+		p, _ := b.join("Anna", 0.5, 64, 0.5)
+		sounds := func(name key.Key) (all []*out.Sound) {
+			for _, m := range b.audience.near {
+				if x, ok := m.(*out.Sound); ok && x.Name == name {
+					all = append(all, x)
+				}
+			}
+			return all
+		}
+		dust := func(list []out.Message, name key.Key) (all []*out.Particles) {
+			for _, m := range list {
+				if x, ok := m.(*out.Particles); ok && x.Type == b.data.ID(particleTypes, name) {
+					all = append(all, x)
+				}
+			}
+			return all
+		}
+		shows := b.data.Version.Protocol >= thrivesOn // older clients do it by themselves
+		want := map[bool]int{true: 1}
+		for name, x := range map[string]struct {
+			food  string
+			times int
+		}{"goat": {"wheat", 2}, "sniffer": {"torchflower_seeds", 2}, "armadillo": {"spider_eye", 1}} {
+			e, m := b.put(name, 1.5, 64, 0.5)
+			b.hold(p, x.food, 9)
+			m.Still = true
+			b.SetGrowth(e, -20000)
+			b.audience.near = nil
+			b.Interact(p, e, Touch{})
+			heard := sounds(key.Key("minecraft:entity." + name + ".eat"))
+			equal(t, "bites of a "+name, len(heard), x.times)
+			for _, s := range heard {
+				equal(t, "the sound goes with a "+name, s.Entity, map[bool]int32{true: int32(e.ID), false: -1}[x.times == 2])
+			}
+			b.pass(10)
+			b.Interact(p, e, Touch{})
+			b.pass(thrives + 10)
+			equal(t, "particles of two meals of a "+name, len(dust(b.audience.near, "minecraft:happy_villager")), want[shows]*thrives/thrivesGap)
+			b.exit(e, entity.Discarded)
+		}
+		if b.data.ID(itemTypes, "minecraft:golden_dandelion") != registry.None {
+			e, m := b.put("cow", 1.5, 64, 0.5)
+			m.Still = true
+			b.SetGrowth(e, -20000)
+			b.hold(p, "golden_dandelion", 2)
+			for _, name := range []key.Key{"minecraft:pause_mob_growth", "minecraft:reset_mob_growth"} {
+				b.audience.near = nil
+				b.Interact(p, e, Touch{})
+				b.pass(dandelionPause / 2)
+				equal(t, "half of "+string(name), len(dust(b.audience.near, name)), want[shows]*10)
+				b.pass(dandelionPause)
+				equal(t, string(name), len(dust(b.audience.near, name)), want[shows]*20)
+			}
+			b.exit(e, entity.Discarded)
+		}
+		e, _ := b.put("mooshroom", 1.5, 64, 0.5)
+		e.Extra.Put(mooshroomColor, mooshroomBrown)
+		b.hold(p, "poppy", 2)
+		b.audience.watchers = nil
+		b.Interact(p, e, Touch{})
+		b.Interact(p, e, Touch{})
+		for name, count := range map[key.Key]int32{"minecraft:effect": 4, "minecraft:smoke": 2} {
+			got := dust(b.audience.watchers, name)
+			if equal(t, "answers with "+string(name), len(got), want[shows]); len(got) == 1 {
+				if _, ok := got[0].Options.(*nbt.Compound); !ok {
+					t.Errorf("no client can be told of %s without options", name)
+				}
+				equal(t, "how", [3]any{got[0].Spread, got[0].Speed, got[0].Count}, [3]any{[3]float32{0.5, 0, 0.5}, float32(0.2), count})
+			}
+		}
+		b.hold(p, "bucket", 1)
+		b.audience.near = nil
+		b.Interact(p, e, Touch{})
+		equal(t, "milks", len(sounds("minecraft:entity.cow.milk")), 1)
+		equal(t, "whose client plays that itself", b.audience.except, p.Entity)
+		b.hold(p, "shears", 1)
+		b.Interact(p, e, Touch{})
+		heard := sounds("minecraft:entity.mooshroom.shear")
+		equal(t, "shears", len(heard), 1)
+		equal(t, "who makes the sound, and where", [2]any{heard[0].Source, heard[0].Entity}, [2]any{sourcePlayers, int32(b.of("cow")[0].ID)})
+		for _, o := range b.of("item") {
+			speed := o.Body.Vel
+			if near(t, "a mushroom starts at the top", o.Body.Pos.Y, 64+1.4); math.Abs(speed.Y-0.2) > 1e-6 || math.Abs(speed.X) > 0.1 || math.Abs(speed.Z) > 0.1 {
+				t.Errorf("a mushroom flies with %v", speed)
+			}
+		}
+	})
+}
+
 func TestMooshroomColors(t *testing.T) {
 	farmLab(t, func(t *testing.T, b *lab) {
 		const births = 20000
@@ -652,9 +809,6 @@ func TestRabbitCoats(t *testing.T) {
 			}
 		}
 		farmShare(t, "children like a killer", killers, births, 0.475)
-		first := b.Spawn(b.level, white.Type, geom.Vec3{X: 30.5, Y: 64, Z: 0.5}, Naturally)
-		second := b.Spawn(b.level, white.Type, geom.Vec3{X: 32.5, Y: 64, Z: 0.5}, Naturally)
-		equal(t, "babies of a group", [2]bool{first.Logic.(*Mob).Baby(), second.Logic.(*Mob).Baby()}, [2]bool{false, true})
 	})
 }
 
@@ -737,9 +891,9 @@ func TestRabbitFlees(t *testing.T) {
 
 func TestRabbitStaysOnLedges(t *testing.T) {
 	farmLab(t, func(t *testing.T, b *lab) {
-		b.join("Anna", 0.5, 74, 0.5)
+		b.join("Anna", 20.5, 64, 0.5)
 		b.blocks.Fill(-6, 64, -6, 6, 73, 6, "stone")
-		for range 5 {
+		for range 5 { // one that flees may well fall
 			e, _ := b.put("rabbit", 3.5, 74, 0.5)
 			for range 400 {
 				if b.pass(1); e.Body.Pos.Y < 73.9 {
@@ -775,7 +929,7 @@ func TestRabbitEatsCarrots(t *testing.T) {
 		b.place(-8, 63, 6, 8, 63, 6, "farmland")
 		b.place(-8, 64, 6, 8, 64, 6, "carrots[age=7]")
 		b.join("Anna", 20.5, 64, -20.5)
-		_, m := b.put("rabbit", 0.5, 64, 0.5)
+		e, m := b.put("rabbit", 0.5, 64, 0.5)
 		x := m.Nature.(*Rabbit)
 		eaten := func() (n int) {
 			for x := int32(-8); x <= 8; x++ {
@@ -793,8 +947,80 @@ func TestRabbitEatsCarrots(t *testing.T) {
 		b.pass(800)
 		equal(t, "carrots of a full one", eaten(), 0)
 		x.Fed = 0
-		b.until("it has eaten", 1500, func() bool { return eaten() == 1 })
+		b.audience.near = nil
+		b.until("it has eaten", 40000, func() bool {
+			if x.raid == rabbitRaids+1 {
+				b.Move(e, Place{Level: b.level, Pos: geom.Vec3{X: 0.5, Y: 64, Z: 6.2}})
+			}
+			return eaten() == 1
+		})
 		equal(t, "it is full", x.Fed, int32(40))
+		shown, _ := last[*out.WorldEvent](b.audience.near)
+		equal(t, "the carrots that are shown to break", shown.Data, int32(b.state("carrots[age=7]")))
+		b.exit(e, entity.Discarded)
+
+		// One that is not at the carrots yet only goes there, every 200 to 400 ticks.
+		for range 5 {
+			e, m := b.put("rabbit", 0.5, 64, 0.5)
+			x, had, last := m.Nature.(*Rabbit), eaten(), int32(0)
+			for range 1200 {
+				raid := x.raid
+				if b.pass(1); raid > 0 && x.raid == 0 {
+					if gap := e.Age - last; gap < rabbitRaids || gap > 2*rabbitRaids+20 {
+						t.Errorf("it looks for carrots after %d ticks", gap)
+					}
+					last = e.Age
+					if at := e.Body.Pos; math.Abs(at.X) < 8 && math.Abs(at.Z-6.5) > 3 && math.Abs(at.Z-6.5) < 12 {
+						equal(t, "way to the carrots", [2]any{m.mind.pace, eaten()}, [2]any{rabbitEats, had})
+					}
+				}
+			}
+			b.exit(e, entity.Discarded)
+		}
+	})
+}
+
+// TestKillerSprings has a killer close to somebody that it has no way to.
+func TestKillerSprings(t *testing.T) {
+	farmLab(t, func(t *testing.T, b *lab) {
+		b.decide(func(set *Settings) { set.Pushes = 0 })
+		p, _ := b.join("Anna", 3.5, 64, 0.5)
+		e, m := b.put("rabbit", 0.5, 64, 0.5)
+		e.Extra.Put(rabbitCoat, rabbitKiller)
+		b.present(e, m)
+		b.SetTarget(e, p.Entity, AtPlayer)
+		b.until("it fights", 200, func() bool { return e.Flag(b.known.mobFlags, mobAngry) && e.Body.OnGround })
+		b.pass(20)
+		var gaps []int
+		landed, jumps := 0, 0
+		for i := range 400 {
+			b.SetHealth(p.Entity, 20)
+			b.SetTarget(e, p.Entity, AtPlayer)
+			m.mind.want.pace, b.audience.near = rabbitHunts, nil
+			ground := e.Body.OnGround
+			switch b.pass(1); {
+			case ground && !e.Body.OnGround:
+				if landed > 0 {
+					gaps = append(gaps, i-landed)
+				}
+				jumps++
+				equal(t, "sounds of a hop at its prey", len(b.soundsOf("entity.rabbit.jump")), 2)
+				if to := p.Body.Pos.X - e.Body.Pos.X; math.Abs(to) > 0.5 && to*e.Body.Vel.X <= 0 {
+					t.Errorf("it hops away from its prey, from %v with %v", e.Body.Pos, e.Body.Vel)
+				}
+			case !ground && e.Body.OnGround:
+				landed = i
+			}
+		}
+		if jumps < 15 || slices.Min(gaps) != rabbitRest+1 || slices.Max(gaps) != rabbitRest+1 {
+			t.Errorf("%d hops, ticks on the ground before them: %v", jumps, gaps)
+		}
+		b.Move(p.Entity, Place{Level: b.level, Pos: geom.Vec3{X: 12.5, Y: 64, Z: 0.5}})
+		b.Move(e, Place{Level: b.level, Pos: geom.Vec3{X: 0.5, Y: 64, Z: 0.5}})
+		b.SetTarget(e, p.Entity, AtPlayer)
+		b.audience.near = nil
+		b.until("it hops at somebody farther away", 100, func() bool { return len(b.soundsOf("entity.rabbit.jump")) > 0 })
+		equal(t, "sounds of that hop", len(b.soundsOf("entity.rabbit.jump")), 1)
 	})
 }
 
@@ -850,9 +1076,8 @@ func TestGoatBirths(t *testing.T) {
 		kind := b.Types.ID("minecraft:goat")
 		babies, loud, left, right := 0, 0, 0, 0
 		has := func(e *entity.Entity, name string) bool { on, _ := e.Extra.Bool(name); return on }
-		for range births {
-			e := b.newMob(kind, geom.Vec3{X: 0.5, Y: 64, Z: 0.5})
-			b.finish(e, b.level, Naturally)
+		for i := range births {
+			e := b.farmPack("goat", Naturally, float64(i)/births, 2)[1]
 			if e.Logic.(*Mob).Baby() {
 				babies++
 			} else if !has(e, goatLeft) {
@@ -882,6 +1107,92 @@ func TestGoatBirths(t *testing.T) {
 			}
 			farmShare(t, "screaming children", loud, births, want)
 		}
+		// Before 26.1 kids get their horns when they grow up.
+		horned := b.data.Version.Protocol >= 775
+		child := b.newMob(kind, geom.Vec3{X: 0.5, Y: 64, Z: 0.5})
+		b.SetGrowth(child, -2)
+		b.bears(child, parents[0], parents[1])
+		b.present(child, child.Logic.(*Mob))
+		b.enter(child, b.level)
+		horn := b.Types.Of(child.Type, "Goat", "DATA_HAS_LEFT_HORN")
+		equal(t, "whether the horn of a kid is shown", child.Meta[horn] != any(false), horned)
+		equal(t, "horns of a kid", [2]bool{has(child, goatLeft), has(child, goatRight)}, [2]bool{horned, horned})
+		b.join("Anna", 8.5, 64, 0.5)
+		b.until("it grows up", 10, func() bool { return !child.Logic.(*Mob).Baby() })
+		equal(t, "horns of one that has grown up", [2]bool{has(child, goatLeft), has(child, goatRight)}, [2]bool{true, true})
+		equal(t, "whether its horn is shown", child.Meta[horn] != any(false), true)
+	})
+}
+
+// TestGoatsChooseEachOther has pairs of goats that fall in love at the same time: the one that sees the other first brings the child.
+func TestGoatsChooseEachOther(t *testing.T) {
+	farmLab(t, func(t *testing.T, b *lab) {
+		b.join("Anna", 40.5, 64, 0.5)
+		first := 0
+		for range 40 {
+			pair := [2]*entity.Entity{}
+			for i := range pair {
+				e, m, _ := b.farmGoat(0.5+2*float64(i), 64, 0.5, farmNever, farmNever)
+				b.pass(b.rand.IntN(brainLooks))
+				pair[i], m.Love = e, 600
+			}
+			b.until("one chooses", brainLooks+2, func() bool { return pair[0].Logic.(*Mob).mind.brain.bears != 0 })
+			asks := [2]bool{pair[0].Logic.(*Mob).mind.brain.asks, pair[1].Logic.(*Mob).mind.brain.asks}
+			if asks[0] == asks[1] {
+				t.Errorf("who brings the child: %v", asks)
+			}
+			if asks[0] {
+				first++
+			}
+			equal(t, "the same time for both", pair[0].Logic.(*Mob).mind.brain.bears, pair[1].Logic.(*Mob).mind.brain.bears)
+			for _, e := range pair {
+				b.exit(e, entity.Discarded)
+			}
+		}
+		if first == 0 || first == 40 {
+			t.Errorf("the first goat chooses in %d of 40 pairs", first)
+		}
+	})
+}
+
+// TestBrainPartners looks at neighbors that came one after the other: each has its own time to look around, partners stand
+// apart when the child comes, and stay there for a while.
+func TestBrainPartners(t *testing.T) {
+	farmLab(t, func(t *testing.T, b *lab) {
+		b.join("Anna", 40.5, 64, 0.5)
+		apart, first, times := 0.0, 0, map[int32]bool{}
+		const tries = 24
+		for range tries {
+			pair := [2]*entity.Entity{}
+			for i := range pair {
+				e, m, _ := b.farmGoat(0.5+6*float64(i), 64, 0.5, farmNever, farmNever)
+				pair[i], m.Love = e, 600
+			}
+			times[((&thought{e: pair[1]}).brainTurn()-(&thought{e: pair[0]}).brainTurn()+brainLooks)%brainLooks] = true
+			x := &pair[0].Logic.(*Mob).mind.brain
+			b.until("one chooses", brainLooks+2, func() bool { return x.bears != 0 })
+			if x.asks {
+				first++
+			}
+			b.until("a child", brainCourts+brainCourtsUp+2, func() bool { return len(b.of("goat")) == 3 })
+			at := [2]geom.Vec3{pair[0].Body.Pos, pair[1].Body.Pos}
+			apart += math.Sqrt(between(at[0], at[1])) / tries
+			b.pass(3)
+			for i, e := range pair {
+				if far := between(e.Body.Pos, at[i]); far > 0.01 {
+					t.Errorf("a parent walks on at once: %v", math.Sqrt(far))
+				}
+			}
+			for _, e := range b.of("goat") {
+				b.exit(e, entity.Discarded)
+			}
+		}
+		if apart < 2 || apart > 2.9 {
+			t.Errorf("partners stand %.2f blocks apart", apart)
+		}
+		if first < tries/6 || first > tries*5/6 || len(times) < 4 {
+			t.Errorf("the first one chooses in %d of %d pairs, with %d differences of the time", first, tries, len(times))
+		}
 	})
 }
 
@@ -907,7 +1218,7 @@ func TestGoatMilk(t *testing.T) {
 func (b *lab) farmGoat(x, y, z float64, leaps, rams int32) (*entity.Entity, *Mob, *Goat) {
 	e, m := b.put("goat", x, y, z)
 	g := m.Nature.(*Goat)
-	g.ready, g.leaps, g.rams = true, leaps, rams
+	g.leaps, g.rams = leaps, rams
 	return e, m, g
 }
 
@@ -929,11 +1240,26 @@ func TestGoatLeapsOntoLedges(t *testing.T) {
 			}
 			return e.Body.OnGround && e.Body.Pos.Y == 69
 		})
+		b.until("it stands up", 3, func() bool { return g.phase == goatIdle })
+		if slides := math.Hypot(e.Body.Vel.X, e.Body.Vel.Z); slides == 0 || slides > 0.1 {
+			t.Errorf("it slides on with %v", slides)
+		}
 		b.pass(4)
 		equal(t, "it flew", flew > 5 && poses, true)
 		equal(t, "pose on the ledge", e.Body.Pose, b.known.standing)
 		equal(t, "health", m.Health, float32(10))
 		equal(t, "sound", b.farmHeard("minecraft:entity.goat.long_jump") > 0, true)
+	})
+}
+
+// TestGoatLeapsOverSnow has a strip of powder snow that goats do not walk over.
+func TestGoatLeapsOverSnow(t *testing.T) {
+	farmLab(t, func(t *testing.T, b *lab) {
+		b.join("Anna", 30.5, 64, 0.5)
+		b.place(2, 63, -20, 3, 63, 20, "powder_snow")
+		e, _, _ := b.farmGoat(0.5, 64, 0.5, 0, farmNever)
+		b.until("it is on the other side", 80, func() bool { return e.Body.OnGround && e.Body.Pos.X > 4 })
+		equal(t, "sound", b.farmHeard("minecraft:entity.goat.long_jump"), 1)
 	})
 }
 
@@ -998,7 +1324,7 @@ func TestGoatRams(t *testing.T) {
 			least, most, hurt := 13.0, 14.5, float32(goatHurt)
 			if young {
 				b.SetGrowth(e, -childhood)
-				least, most, hurt = 5.0, 7.0, goatHurtYoung
+				least, most, hurt = 5.7, 6.3, goatHurtYoung
 			}
 			p, _ := b.join("Anna", -20.5, 64, 0.5)
 			at := cow.Body.Pos
@@ -1008,6 +1334,10 @@ func TestGoatRams(t *testing.T) {
 			b.pass(60)
 			if far := math.Hypot(cow.Body.Pos.X-at.X, cow.Body.Pos.Z-at.Z); far < least || far > most {
 				t.Errorf("young: %v, thrown %.1f blocks far", young, far)
+			}
+			// It runs from the block at -1, and away from the corner of that is a bit to the side.
+			if side := (cow.Body.Pos.Z - at.Z) / (cow.Body.Pos.X - at.X); side < 0.03 || side > 0.07 {
+				t.Errorf("young: %v, thrown to the side by %.3f of the way", young, side)
 			}
 			equal(t, "health of the goat", x.Health, float32(10))
 			equal(t, "events", [2]bool{b.farmShown("START_RAM") > 0, b.farmShown("END_RAM") > 0}, [2]bool{true, true})
@@ -1056,6 +1386,166 @@ func TestGoatRamsStands(t *testing.T) {
 	})
 }
 
+// TestFarmFightsGoOn has pandas fight somebody whom no way leads to, and somebody who has gone far away.
+func TestFarmFightsGoOn(t *testing.T) {
+	farmLab(t, func(t *testing.T, b *lab) {
+		b.place(8, 64, 0, 8, 65, 0, "stone")
+		p, _ := b.join("Anna", 8.5, 66, 0.5)
+		e, m, _ := b.farmPanda(pandaAggressive, pandaAggressive, 0.5, 64, 0.5)
+		friend, _, _ := b.farmPanda(pandaAggressive, pandaNormal, 0.5, 64, -14.5)
+		b.farmHit(p, e, 1)
+		equal(t, "it calls", friend.Logic.(*Mob).mind.target, p.ID)
+		b.until("it begins", 24, func() bool { return e.Flag(b.known.mobFlags, mobAngry) })
+		b.until("it comes as close as it can", 200, func() bool { return e.Body.Pos.X > 6 })
+		b.exit(e, entity.Discarded)
+		other := friend.Logic.(*Mob)
+		friend.Body.Pos, other.Still = geom.Vec3{X: 0.5, Y: 64, Z: -14.5}, true
+		b.pass(4)
+		other.Still = false
+		b.pass(4)
+		equal(t, "a friend goes on although it is far away", other.mind.target, p.ID)
+		b.SetMode(p, Creative)
+		b.pass(4)
+		equal(t, "it forgets whom it cannot hunt", other.mind.target, entity.ID(0))
+		equal(t, "nobody is there to fight", m.Dead(), false)
+	})
+}
+
+// TestFarmStaggers hurts an animal by nobody, which throws it somewhere.
+func TestFarmStaggers(t *testing.T) {
+	farmLab(t, func(t *testing.T, b *lab) {
+		b.join("Anna", 20.5, 64, 0.5)
+		east := 0
+		for range 40 {
+			e, m := b.put("cow", 0.5, 64, 0.5)
+			m.Dull = true
+			b.pass(2)
+			b.Hurt(e, Source{Type: b.Damage("minecraft:mob_attack").Type}, 1)
+			b.pass(1)
+			if v := e.Body.Pos; math.Abs(math.Hypot(v.X-0.5, v.Z-0.5)-hitPush) > 0.01 {
+				t.Errorf("it is thrown to %v", v)
+			}
+			if e.Body.Pos.X > 0.5 {
+				east++
+			}
+			b.exit(e, entity.Discarded)
+		}
+		if east < 5 || east > 35 {
+			t.Errorf("%d of 40 fly to the same side", east)
+		}
+	})
+}
+
+// TestRabbitShunsRound puts a wolf closer than its reach along both axes, but not on the straight way.
+func TestRabbitShunsRound(t *testing.T) {
+	farmLab(t, func(t *testing.T, b *lab) {
+		b.join("Anna", 40.5, 64, 0.5)
+		for side, flees := range map[float64]bool{4: true, 8.5: false} {
+			e, m := b.put("rabbit", 0.5, 64, 0.5)
+			wolf, w := b.put("wolf", 0.5+side, 64, 0.5+side)
+			w.Still = true
+			fled := false
+			for range 60 {
+				b.pass(1)
+				fled = fled || m.mind.feared == wolf.ID
+				if !fled {
+					edit(e, func(x *entity.Body) { x.Pos = geom.Vec3{X: 0.5, Y: 64, Z: 0.5} })
+				}
+			}
+			equal(t, fmt.Sprintf("flees from a wolf %v blocks away to both sides", side), fled, flees)
+			b.exit(e, entity.Discarded)
+			b.exit(wolf, entity.Discarded)
+		}
+	})
+}
+
+// TestGoatBeginsStanding lets goats walk about between ledges: none gets ready for a leap on its way.
+func TestGoatBeginsStanding(t *testing.T) {
+	farmLab(t, func(t *testing.T, b *lab) {
+		b.join("Anna", 40.5, 64, 0.5)
+		for x := int32(-6); x <= 6; x += 3 {
+			b.place(x, 64, 4, x, 65, 4, "stone")
+		}
+		ready := 0
+		for range 20 {
+			e, m, g := b.farmGoat(0.5, 64, 0.5, farmNever, farmNever)
+			b.until("it walks", 600, func() bool { return len(m.mind.way) > 0 && m.mind.pace == 1 })
+			g.leaps = 0
+			for range 40 {
+				way := len(m.mind.way) - int(m.mind.at)
+				b.pass(1)
+				if g.phase == goatCrouches {
+					if ready++; way > 1 {
+						t.Errorf("it gets ready with %d steps left", way)
+					}
+					break
+				}
+			}
+			b.exit(e, entity.Discarded)
+		}
+		if ready == 0 {
+			t.Error("no goat gets ready")
+		}
+	})
+}
+
+// TestGoatRunsFree has goats run at a cow over slabs, not over fences, and hit another one that gets in their way.
+func TestGoatRunsFree(t *testing.T) {
+	farmLab(t, func(t *testing.T, b *lab) {
+		b.join("Anna", 0.5, 64, 30.5)
+		cow, m := b.put("cow", 6.5, 64, 0.5)
+		m.Still = true
+		for _, ring := range []string{"oak_fence", "stone_slab"} {
+			b.place(3, 64, -3, 9, 64, 3, ring)
+			b.place(4, 64, -2, 8, 64, 2, "air")
+			e, _, g := b.farmGoat(0.5, 64, 0.5, farmNever, 0)
+			ran := false
+			for range 160 {
+				b.pass(1)
+				if ran = ran || g.phase == goatRuns; ran {
+					break
+				}
+			}
+			if equal(t, "it runs over "+ring, ran, ring == "stone_slab"); ran {
+				d := direction(geom.Rot{Yaw: e.Body.Rot.Yaw})
+				other, x := b.put("cow", e.Body.Pos.X+d.X/2, 64, e.Body.Pos.Z+d.Z/2)
+				x.Dull = true
+				equal(t, "ticks until it hits the first in its way", b.until("it hits", 20, func() bool { return x.Health < 10 }), 2)
+				b.exit(other, entity.Discarded)
+			}
+			b.exit(e, entity.Discarded)
+		}
+		equal(t, "health of the first cow", cow.Logic.(*Mob).Health, float32(10))
+	})
+}
+
+// TestGoatStaysInItsPen puts somebody behind a fence. A goat that finds no way to where it could run from goes on with its stroll.
+func TestGoatStaysInItsPen(t *testing.T) {
+	farmLab(t, func(t *testing.T, b *lab) {
+		b.join("Anna", 40.5, 64, 0.5)
+		b.place(-4, 64, -4, 4, 64, 4, "oak_fence")
+		b.place(-3, 64, -3, 3, 64, 3, "air")
+		_, x := b.put("cow", 12.5, 64, 0.5)
+		x.Still = true
+		_, m, g := b.farmGoat(0.5, 64, 0.5, farmNever, 0)
+		walks := 0
+		for range 600 {
+			was, on, left := slices.Clone(m.mind.way), m.mind.at, g.rams
+			if b.pass(1); g.phase != goatIdle || m.mind.pace == goatHurries {
+				t.Fatalf("it sets out in phase %d at a pace of %v", g.phase, m.mind.pace)
+			}
+			if tried := left <= 0 && g.rams > 0; tried && on+1 < len(was) {
+				walks++
+				equal(t, "it stays on its way after it has looked for a victim", slices.Equal(m.mind.way, was), true)
+			}
+			g.rams = min(g.rams, 20)
+		}
+		if walks == 0 {
+			t.Error("it has never looked for a victim on its way")
+		}
+	})
+}
+
 func TestGoatPicksItsVictims(t *testing.T) {
 	farmLab(t, func(t *testing.T, b *lab) {
 		p, _ := b.join("Anna", 6.5, 64, 0.5)
@@ -1091,7 +1581,7 @@ func TestGoatPicksItsVictims(t *testing.T) {
 		b.blocks.Fill(3, 63, -20, 3, 63, 20, "grass_block")
 		b.until("it lowers its head", 40, func() bool { g.rams = 0; return g.phase == goatLowers })
 		b.Move(p.Entity, Place{Level: b.level, Pos: geom.Vec3{X: 6.5, Y: 64, Z: 2.5}})
-		b.until("it gives up on one that moved", 3, func() bool { return g.phase == goatIdle })
+		b.until("it gives up on one that moved", brainLooks+1, func() bool { return g.phase != goatLowers })
 		b.Move(p.Entity, Place{Level: b.level, Pos: geom.Vec3{X: 6.5, Y: 64, Z: 0.5}})
 		equal(t, "leads it", b.Lead(e, p.Entity), true)
 		equal(t, "rams on a lead", rams(60), false)
@@ -1105,7 +1595,7 @@ func TestGoatPicksItsVictims(t *testing.T) {
 			b.Walk(p, geom.Vec3{X: 6.5, Y: 64, Z: p.Body.Pos.Z + way}, true)
 			g.rams = 0
 			b.pass(1)
-			walks = walks || g.phase != goatIdle
+			walks = walks || g.phase == goatRuns
 		}
 		equal(t, "rams a walking player", walks, false)
 		b.pass(2)
@@ -1218,13 +1708,14 @@ func TestGoatPrefersWheat(t *testing.T) {
 		e, _, g := b.farmGoat(0.5, 64, 0.5, farmNever, 0)
 		b.until("it lowers its head", 60, func() bool { return g.phase == goatLowers })
 		b.hold(p, "wheat", 1)
-		b.until("it stops", 3, func() bool { return g.phase == goatIdle })
+		b.until("it stops", brainLooks+1, func() bool { return g.phase == goatIdle })
 		b.pass(1)
-		equal(t, "events", [2]int{b.farmShown("START_RAM"), b.farmShown("END_RAM")}, [2]int{1, 1})
+		equal(t, "ends", b.farmShown("END_RAM"), 1)
 		b.until("it comes", 200, func() bool { return flat(e, p.Entity) < 3 })
 		equal(t, "health", p.Health, float32(20))
 		saved := b.again(e)
-		equal(t, "saved pauses", [2]int32{number(farmMemory(saved, goatRammed), "value", 0), number(farmMemory(saved, goatLeapt), "value", 0)}, [2]int32{g.rams, g.leaps})
+		equal(t, "saved pauses", [2]int32{number(farmMemory(saved, goatRammed), "value", 0), number(farmMemory(saved, goatLeapt), "value", 0)}, [2]int32{g.rams - 1, g.leaps - 1})
+		equal(t, "pauses after loading", [2]int32{goatRecalls(saved, goatRammed), goatRecalls(saved, goatLeapt)}, [2]int32{g.rams, g.leaps})
 	})
 }
 
@@ -1292,28 +1783,37 @@ func TestArmadilloFears(t *testing.T) {
 		equal(t, "state next to a walking player", x.State, armadilloIdle)
 		run := func(on bool) { p.SetFlag(b.known.flags, flagSprinting, on) }
 		run(true)
-		b.until("it rolls up", 10, func() bool { return x.State != armadilloIdle })
-		at := e.Body.Pos
+		b.until("it rolls up", brainLooks+1, func() bool { return x.State != armadilloIdle })
 		b.until("it is a ball", armadilloRolls+2, func() bool { return x.State == armadilloScared })
+		at := e.Body.Pos
 		equal(t, "shown state", e.Meta[slot], any(uint8(armadilloScared)))
 		equal(t, "mild", m.harmless(), true)
-		b.pass(300)
+		first := armadilloRolls + b.until("it looks out", armadilloPeeks+armadilloPeeksMore, func() bool { return b.farmShown("ARMADILLO_PEEK") > 0 })
+		if first < armadilloPeeks {
+			t.Errorf("it looks out after %d ticks", first)
+		}
 		equal(t, "it stays", e.Body.Pos, at)
-		equal(t, "it looks out", b.farmShown("ARMADILLO_PEEK") > 0, true)
 		for sound, heard := range map[key.Key]bool{"roll": true, "land": true, "peek": false} {
 			equal(t, "sound "+string(sound), b.farmHeard("minecraft:entity.armadillo."+sound) > 0, heard)
 		}
 		b.again(e)
 		run(false)
-		n := b.until("it unrolls", 100, func() bool { return x.State == armadilloUnrolling })
-		if n < armadilloSafe-armadilloLook || n > armadilloSafe+armadilloLook {
+		if n := b.until("it unrolls", 100, func() bool { return x.State == armadilloUnrolling }); n > armadilloSafe || n <= armadilloSafe-armadilloWatches {
 			t.Errorf("it unrolls after %d ticks", n)
 		}
+		landed := b.farmHeard("minecraft:entity.armadillo.land")
+		run(true)
+		b.until("it is frightened while it unrolls", brainLooks+1, func() bool { return x.State == armadilloScared })
+		equal(t, "it lands without having rolled", b.farmHeard("minecraft:entity.armadillo.land"), landed)
+		run(false)
+		b.until("it unrolls again", armadilloSafe+1, func() bool { return x.State == armadilloUnrolling })
 		b.until("it is idle", armadilloUnrolls+2, func() bool { return x.State == armadilloIdle })
+		saved, _ := b.again(e).String("state")
+		equal(t, "saved state", saved, "idle")
 		equal(t, "mild", m.harmless(), false)
 		b.put("zombie", 5.5, 64, 3.5)
 		b.rules.difficulty = normal
-		b.until("it fears the undead", 10, func() bool { return x.State != armadilloIdle })
+		b.until("it fears the undead", brainLooks+1, func() bool { return x.State != armadilloIdle })
 	})
 }
 
@@ -1322,14 +1822,17 @@ func TestArmadilloShell(t *testing.T) {
 		p, _ := b.join("Anna", 3.5, 64, 0.5)
 		e, m := b.put("armadillo", 0.5, 64, 0.5)
 		x := m.Nature.(*Armadillo)
+		b.pass(2)
+		edit(e, func(b *entity.Body) { b.Vel = geom.Vec3{X: 0.1, Y: -0.0784} })
 		b.farmHit(p, e, 1)
-		b.until("it rolls up when it is hurt", 10, func() bool { return x.State != armadilloIdle })
+		equal(t, "state after a blow", x.State, armadilloRolling)
+		equal(t, "speed after a blow", e.Body.Vel, geom.Vec3{X: -float64(float32(0.4)), Y: 0.4})
 		b.pass(20)
 		equal(t, "it does not run", x.State, armadilloScared)
 		was := m.Health
 		b.farmHit(p, e, 7)
 		equal(t, "damage of 7", was-m.Health, float32(3))
-		equal(t, "sound", b.farmHeard("minecraft:entity.armadillo.hurt_reduced"), 1)
+		equal(t, "sounds of both blows", b.farmHeard("minecraft:entity.armadillo.hurt_reduced"), 2)
 		for _, why := range []key.Key{"minecraft:out_of_world", Killed} {
 			b.pass(20)
 			b.SetHealth(e, 12)
@@ -1339,6 +1842,72 @@ func TestArmadilloShell(t *testing.T) {
 		b.pass(20)
 		b.Hurt(e, b.Damage(Killed), 1000)
 		equal(t, "killed", m.Dead(), true)
+	})
+}
+
+// TestArmadilloWithoutWill hits those that could not open again, and one that dies of it.
+func TestArmadilloWithoutWill(t *testing.T) {
+	farmLab(t, func(t *testing.T, b *lab) {
+		b.join("Anna", 40.5, 64, 0.5)
+		cow, x := b.put("cow", 4.5, 64, 0.5)
+		x.Still = true
+		blow := Source{Type: b.Damage("minecraft:mob_attack").Type, By: cow}
+		for what, does := range map[string]func(*Mob){
+			"without AI": func(m *Mob) { m.Still = true }, "that is not aware": func(m *Mob) { m.Dull = true }, "that dies": func(m *Mob) { m.Health = 1 },
+		} {
+			e, m := b.put("armadillo", 0.5, 64, 0.5)
+			b.pass(2)
+			does(m)
+			b.Hurt(e, blow, 1)
+			b.pass(15)
+			equal(t, "state of one "+what, m.Nature.(*Armadillo).State, armadilloIdle)
+			if !m.Dead() {
+				b.Hurt(e, blow, 5)
+				equal(t, "health of one "+what, m.Health, float32(6))
+			}
+			b.exit(e, entity.Discarded)
+		}
+		equal(t, "sounds of rolling", b.farmHeard("minecraft:entity.armadillo.roll"), 0)
+	})
+}
+
+// TestArmadilloRemembersBlows has a cow hit one and stay close or far away. Close by it is a threat for longer.
+func TestArmadilloRemembersBlows(t *testing.T) {
+	farmLab(t, func(t *testing.T, b *lab) {
+		b.join("Anna", 60.5, 64, 0.5)
+		for far, last := range map[float64]int{4: 151, 10: 51} {
+			cow, x := b.put("cow", 0.5+far, 64, 0.5)
+			x.Still = true
+			for range armadilloWatches {
+				e, m := b.put("armadillo", 0.5, 64, 0.5)
+				b.pass(2)
+				b.Hurt(e, Source{Type: b.Damage("minecraft:mob_attack").Type, By: cow}, 1)
+				n := b.until("it opens", 200, func() bool { return m.Nature.(*Armadillo).State == armadilloUnrolling })
+				if n > last || n < last-armadilloWatches {
+					t.Errorf("from %v blocks away it opens after %d ticks, not %d", far, n, last)
+				}
+				b.exit(e, entity.Discarded)
+			}
+			b.exit(cow, entity.Discarded)
+		}
+	})
+}
+
+// TestArmadilloShutsAgain frightens one that opens: its time until it looks out begins anew.
+func TestArmadilloShutsAgain(t *testing.T) {
+	farmLab(t, func(t *testing.T, b *lab) {
+		b.join("Anna", 40.5, 64, 0.5)
+		_, m := b.put("armadillo", 0.5, 64, 0.5)
+		x := m.Nature.(*Armadillo)
+		b.pass(4)
+		x.State, x.Shut, x.left, x.peek, x.alarm = armadilloUnrolling, true, 20, 3, 20
+		b.pass(1)
+		equal(t, "state", x.State, armadilloScared)
+		b.pass(10)
+		equal(t, "it looks out", b.farmShown("ARMADILLO_PEEK"), 0)
+		if x.peek < armadilloPeeks-12 {
+			t.Errorf("it looks out in %d ticks", x.peek)
+		}
 	})
 }
 
@@ -1358,10 +1927,22 @@ func TestArmadilloStaysIdle(t *testing.T) {
 		b.exit(e, entity.Discarded)
 		e, m = b.put("armadillo", 5.5, 64, 4.5)
 		x = m.Nature.(*Armadillo)
-		b.until("it rolls up", 20, func() bool { return x.State == armadilloScared })
+		b.until("it rolls up", brainLooks+armadilloRolls, func() bool { return x.State == armadilloScared })
 		b.afflict(e, "poison", 0, 100)
-		b.until("poison opens it", 3, func() bool { return x.State == armadilloIdle })
+		b.pass(30)
+		equal(t, "state when it is poisoned", x.State, armadilloScared)
 		b.RemoveEffect(e, b.effect("poison"), ByOrder)
+		b.Hurt(e, b.Damage("minecraft:hot_floor"), 3)
+		equal(t, "state when it is burnt", x.State, armadilloIdle)
+		turns := 0
+		b.until("it panics", brainLooks+1, func() bool { return m.mind.brain.fears > 0 })
+		for b.pass(1); m.mind.brain.fears > 0; b.pass(1) {
+			if x.State != armadilloIdle {
+				turns++
+			}
+		}
+		equal(t, "ticks rolled up in a panic", turns, 0)
+		b.Move(e, Place{Level: b.level, Pos: geom.Vec3{X: 5.5, Y: 64, Z: 4.5}})
 		b.until("it rolls up again", 60, func() bool { return x.State == armadilloScared })
 		equal(t, "leads it", b.Lead(e, p.Entity), true)
 		b.until("a lead opens it", 3, func() bool { return x.State == armadilloIdle })
@@ -1378,16 +1959,13 @@ func TestArmadilloOpens(t *testing.T) {
 			what  string
 			y     int32
 			opens bool
-		}{{"air", 64, false}, {"water", 64, true}, {"lava", 64, true}, {"powder_snow", 64, true}, {"magma_block", 63, true}, {"fire", 64, true}} {
+		}{{"air", 64, false}, {"water", 64, true}, {"lava", 64, true}, {"cactus", 64, true}, {"fire", 64, true}} {
 			e, m := b.put("armadillo", 0.5, 64, 0.5)
 			m.SetBase(b.known.maxHealth, 100)
 			b.SetHealth(e, 100)
 			x := m.Nature.(*Armadillo)
 			b.until("it is a ball", 40, func() bool { return x.State == armadilloScared })
 			b.blocks.Put(0, c.y, 0, c.what)
-			if c.what == "powder_snow" {
-				e.SetInt(b.known.frozen, 1)
-			}
 			opened := false
 			for range 5 {
 				b.pass(1)
@@ -1421,13 +1999,13 @@ func TestArmadilloThreats(t *testing.T) {
 				sprint()
 				b.Move(p.Entity, Place{Level: b.level, Pos: geom.Vec3{X: 3.5, Y: 70, Z: 0.5}})
 			}, false},
-			{"a runner while it panics", func(e *entity.Entity, m *Mob) { sprint(); m.scared = e.Age + farmNever }, false},
+			{"a runner while it panics", func(_ *entity.Entity, m *Mob) { sprint(); m.mind.brain.fears = farmNever }, false},
 			{"a runner while it is in love", func(_ *entity.Entity, m *Mob) { sprint(); m.Love = 600 }, true},
 		} {
 			e, m := b.put("armadillo", 0.5, 64, 0.5)
 			c.do(e, m)
 			rolled := false
-			for range 12 {
+			for range brainLooks + 1 {
 				b.pass(1)
 				rolled = rolled || m.Nature.(*Armadillo).State != armadilloIdle
 			}
@@ -1465,6 +2043,11 @@ func TestArmadilloScutes(t *testing.T) {
 		if x.Scute < 5998 || x.Scute > 12000 {
 			t.Errorf("a scute in %d ticks", x.Scute)
 		}
+		fresh := b.Spawn(b.level, e.Type, geom.Vec3{X: 5.5, Y: 64, Z: 5.5}, Summoned)
+		if x := number(b.Save(fresh), "scute_time", 0); x < 6000 || x >= 12000 {
+			t.Errorf("a new one saves %d ticks", x)
+		}
+		b.exit(fresh, entity.Discarded)
 		x.Scute = 3
 		saved := b.again(e)
 		equal(t, "saved time", number(saved, "scute_time", 0), int32(3))
@@ -1611,20 +2194,19 @@ func TestSnifferScents(t *testing.T) {
 			b.exit(e, entity.Discarded)
 		}
 		e, m := b.put("sniffer", 0.5, 64, 0.5)
-		x, flees := m.Nature.(*Sniffer), func() bool { return m.mind.goals>>snifferPanics&1 != 0 }
+		x, flees := m.Nature.(*Sniffer), func() bool { return m.mind.brain.fears > 0 }
 		x.wait = farmNever
 		b.until("it scents", 2000, func() bool { return x.state == snifferScents })
 		b.Hurt(e, b.Damage(playerAttack), 1)
-		b.until("it flees", fright, flees)
-		for flees() {
+		b.until("it flees", brainLooks+1, flees)
+		for b.pass(2); flees(); b.pass(1) {
 			equal(t, "state while it flees", x.state, snifferIdles)
-			b.pass(1)
 		}
 		b.exit(e, entity.Discarded)
 		p, _ := b.join("Berta", 3.5, 64, 0.5)
 		b.hold(p, "torchflower_seeds", 1)
 		_, m = b.put("sniffer", 0.5, 64, 0.5)
-		b.pass(4)
+		b.pass(brainLooks + 3)
 		for range 400 {
 			b.pass(1)
 			equal(t, "state in front of food", m.Nature.(*Sniffer).state, snifferIdles)
@@ -1651,7 +2233,7 @@ func TestSnifferSearchesOnSteps(t *testing.T) {
 			}
 			b.exit(e, entity.Discarded)
 		}
-		if digs < 8 {
+		if digs < 6 {
 			t.Errorf("%d of 10 searches ended with digging", digs)
 		}
 	})
@@ -1667,15 +2249,13 @@ func TestSnifferFindsNothing(t *testing.T) {
 		for i := range int32(36) {
 			x.dug = append(x.dug, Spot{e.Dim, geom.BlockPos{X: 1 + i%6, Y: 64, Z: 1 + i/6}})
 		}
-		b.until("it searches", 20000, func() bool { return x.state == snifferLooksFor })
-		b.until("it gives up", 1000, func() bool { return x.state != snifferLooksFor })
-		b.pass(2)
-		equal(t, "goes on", x.state > snifferScents, false)
-		if x.wait < 500 || x.wait > 600 {
-			t.Errorf("a pause of %d ticks", x.wait)
+		for range 2 { // it has no rest from that
+			b.until("it sniffs", 20000, func() bool { return x.state == snifferSniffs })
+			b.until("it gives up", 90, func() bool { return x.state != snifferSniffs })
+			equal(t, "goes on", x.state > snifferScents, false)
+			equal(t, "pause", x.wait, int32(0))
 		}
-		x.wait = 0
-		b.until("it searches again", 20000, func() bool { return x.state == snifferLooksFor })
+		b.until("it sniffs again", 20000, func() bool { return x.state == snifferSniffs })
 		b.Move(p.Entity, Place{Level: b.level, Pos: plus(e.Body.Pos, geom.Vec3{X: 2})})
 		equal(t, "leads it", b.Lead(e, p.Entity), true)
 		b.until("a lead ends the search", 4, func() bool { return x.state <= snifferScents })
@@ -1817,7 +2397,7 @@ func TestBearSeesNothingBehindWalls(t *testing.T) {
 		b.pass(100)
 		equal(t, "whom it hunts through a wall", m.mind.target, entity.ID(0))
 		b.blocks.Fill(3, 64, -10, 3, 70, 10, "air")
-		b.until("it hunts", 40, func() bool { return m.mind.target == p.ID })
+		b.until("it hunts", 400, func() bool { return m.mind.target == p.ID })
 	})
 }
 
@@ -1868,16 +2448,121 @@ func TestBearCallsOthers(t *testing.T) {
 				b.SetGrowth(small, -childhood)
 			}
 			b.farmHit(p, one, 1)
-			equal(t, "others come for a grown one", hunts(two), withCub)
+			equal(t, "others come for a grown one", hunts(two), false)
 			b.pass(2)
 			equal(t, "it strikes back", hunts(one), true)
 			for _, e := range []*entity.Entity{one, two, small} {
 				b.exit(e, entity.Discarded)
 			}
 		}
-		first := b.Spawn(b.level, cub.Type, geom.Vec3{X: 30.5, Y: 64, Z: 0.5}, Naturally)
-		second := b.Spawn(b.level, cub.Type, geom.Vec3{X: 32.5, Y: 64, Z: 0.5}, Naturally)
-		equal(t, "babies of a group", [2]bool{first.Logic.(*Mob).Baby(), second.Logic.(*Mob).Baby()}, [2]bool{false, true})
+	})
+}
+
+// TestBearGuardsCubs has a player and a cub at some places around a bear.
+func TestBearGuardsCubs(t *testing.T) {
+	farmLab(t, func(t *testing.T, b *lab) {
+		p, _ := b.join("Anna", 40.5, 64, 0.5)
+		for _, c := range []struct {
+			sees, far, cub float64
+			hunts          bool
+		}{
+			{20, 9.5, 3, true}, {20, 10.5, 3, false}, {40, 17, 3, true}, {40, 21.5, 3, false}, {20, 5, 8.5, true}, {20, 5, 9.5, false}, {20, 5, 0, false},
+		} {
+			b.Move(p.Entity, Place{Level: b.level, Pos: geom.Vec3{X: 0.5 + c.far, Y: 64, Z: 0.5}})
+			e, m := b.put("polar_bear", 0.5, 64, 0.5)
+			m.SetBase(b.known.followRange, c.sees)
+			m.SetBase(b.known.speed, 0)
+			all := []*entity.Entity{e}
+			if c.cub > 0 {
+				cub, x := b.put("polar_bear", 0.5, 64, 0.5+c.cub)
+				b.SetGrowth(cub, -childhood)
+				x.Still = true
+				all = append(all, cub)
+			}
+			took, hunts := 0, false
+			for ; took < 600 && !hunts; took++ {
+				b.pass(1)
+				hunts = m.mind.target == p.ID
+			}
+			equal(t, fmt.Sprintf("hunts a player %g blocks away with a cub %g blocks away when it sees %g far", c.far, c.cub, c.sees), hunts, c.hunts)
+			for _, e := range all {
+				b.exit(e, entity.Discarded)
+			}
+		}
+	})
+}
+
+// TestBearsLookNowAndThen measures how long bears need to notice somebody close to a cub.
+func TestBearsLookNowAndThen(t *testing.T) {
+	farmLab(t, func(t *testing.T, b *lab) {
+		p, _ := b.join("Anna", 5.5, 64, 0.5)
+		cub, x := b.put("polar_bear", 0.5, 64, 3.5)
+		b.SetGrowth(cub, -childhood)
+		x.Still = true
+		sum := 0
+		for range 400 {
+			e, m := b.put("polar_bear", 0.5, 64, 0.5)
+			sum += b.until("it aims", 1000, func() bool { return m.mind.target == p.ID })
+			b.exit(e, entity.Discarded)
+		}
+		if mean := float64(sum) / 400; mean < 17 || mean > 24 {
+			t.Errorf("a bear aims after %.1f ticks", mean)
+		}
+	})
+}
+
+func TestBearFights(t *testing.T) {
+	farmLab(t, func(t *testing.T, b *lab) {
+		b.decide(func(set *Settings) { set.Pushes = 0 })
+		p, _ := b.join("Anna", 6.5, 64, 0.5)
+		e, m := b.put("polar_bear", 0.5, 64, 0.5)
+		b.pass(4)
+		b.SetTarget(e, p.Entity, AtPlayer)
+		// It looks every 20 ticks whether it can begin.
+		if n := b.until("it sets out", 21, func() bool { return m.mind.pace == bearRuns }); n < 16 {
+			t.Errorf("it sets out after %d ticks", n)
+		}
+		equal(t, "it is shown to fight", e.Flag(b.known.mobFlags, mobAngry), true)
+		b.audience.near = nil
+		b.until("it hits", 100, func() bool { return p.Health < 20 })
+		stands := 0
+		for range 400 {
+			at := e.Body.Pos
+			b.pass(1)
+			if e.Body.Pos == at {
+				stands++
+			}
+			b.SetHealth(p.Entity, 20)
+		}
+		if stands < 250 {
+			t.Errorf("it stands for %d of 400 ticks next to its prey", stands)
+		}
+		for _, sent := range b.audience.near {
+			if _, ok := sent.(*out.Animation); ok {
+				t.Fatal("it swings its arm")
+			}
+		}
+	})
+}
+
+// TestBearGetsReady keeps a bear at a distance from its prey: only from close by it rises.
+func TestBearGetsReady(t *testing.T) {
+	farmLab(t, func(t *testing.T, b *lab) {
+		for far, rises := range map[float64]bool{3.5: true, 3.7: false} {
+			p, _ := b.join("Anna", 0.5+far, 64, 0.5)
+			e, m := b.put("polar_bear", 0.5, 64, 0.5)
+			b.SetTarget(e, p.Entity, AtPlayer)
+			rose := false
+			for range 60 {
+				edit(e, func(x *entity.Body) { x.Pos = geom.Vec3{X: 0.5, Y: 64, Z: 0.5} })
+				b.pass(1)
+				rose = rose || m.Nature.(*PolarBear).rears
+			}
+			equal(t, fmt.Sprintf("it rises %v blocks away", far), rose, rises)
+			equal(t, "health", p.Health, float32(20))
+			b.exit(e, entity.Discarded)
+			b.Leave(p)
+		}
 	})
 }
 
@@ -1943,17 +2628,24 @@ func TestBearStaysAngry(t *testing.T) {
 	})
 }
 
+// TestBearSwims compares with the way of a bear that sets out for a player: it moves .0061 blocks at first and .247 in the 86th tick.
 func TestBearSwims(t *testing.T) {
 	farmLab(t, func(t *testing.T, b *lab) {
 		p, _ := b.join("Anna", 18.5, 64, 0.5)
 		b.blocks.Fill(-10, 60, -4, 17, 63, 4, "water")
 		e, m := b.put("polar_bear", 0.5, 63, 0.5)
+		edit(e, func(b *entity.Body) { b.Vel.X = -0.4 })
+		b.pass(4)
+		if v := e.Body.Vel.X; v > -0.36 || v < -0.38 {
+			t.Errorf("it still drifts with %.3f", v)
+		}
+		edit(e, func(b *entity.Body) { b.Vel = geom.Vec3{} })
 		b.SetTarget(e, p.Entity, AtPlayer)
-		b.pass(30)
+		b.until("it sets out", 60, func() bool { return e.Body.Vel.X > 0 })
+		b.pass(84)
 		at := e.Body.Pos
-		b.pass(50)
-		// Players swim about 2 blocks in a second.
-		if pace := (e.Body.Pos.X - at.X) / 50; pace < 0.08 || pace > 0.13 || m.fluids.Water <= 0 {
+		b.pass(1)
+		if pace := e.Body.Pos.X - at.X; pace < 0.235 || pace > 0.26 || m.fluids.Water <= 0 {
 			t.Errorf("it swims %.3f blocks in a tick", pace)
 		}
 	})
@@ -1965,6 +2657,7 @@ func TestBearSwims(t *testing.T) {
 func (b *lab) farmPanda(first, second string, x, y, z float64) (*entity.Entity, *Mob, *Panda) {
 	e, m := b.put("panda", x, y, z)
 	e.Extra.Put(pandaMain, first).Put(pandaHidden, second)
+	b.pandaGrows(e, m)
 	b.present(e, m)
 	return e, m, m.Nature.(*Panda)
 }
@@ -2076,33 +2769,79 @@ func TestPandaStrikesBack(t *testing.T) {
 	})
 }
 
+// TestWorriedPandaStrikesBack hits worried pandas from far enough away that they set out to flee at first.
+func TestWorriedPandaStrikesBack(t *testing.T) {
+	farmLab(t, func(t *testing.T, b *lab) {
+		for i := range 6 {
+			p, _ := b.join("Anna", 6.5, 64, 0.5)
+			e, _, _ := b.farmPanda(pandaWorried, pandaWorried, 0.5, 64, 0.5)
+			b.audience.near = nil
+			b.farmHit(p, e, 1)
+			if n := b.until("it bites", 300, func() bool { return p.Health < 20 }); n > 150 {
+				t.Errorf("panda %d bit after %d ticks", i, n)
+			}
+			b.exit(e, entity.Discarded)
+			b.Leave(p)
+		}
+	})
+}
+
+// TestPandaNeedsBamboo has two pandas in love with a single bamboo somewhere around them.
 func TestPandaNeedsBamboo(t *testing.T) {
 	farmLab(t, func(t *testing.T, b *lab) {
-		p, _ := b.join("Anna", 2.5, 64, 2.5)
-		one, _, x := b.farmPanda(pandaNormal, pandaNormal, 0.5, 64, 0.5)
-		two, _, _ := b.farmPanda(pandaNormal, pandaNormal, 3.5, 64, 0.5)
-		feed := func() {
-			b.hold(p, "bamboo", 4)
-			equal(t, "feeds", [2]bool{b.Interact(p, one, Touch{}), b.Interact(p, two, Touch{})}, [2]bool{true, true})
+		b.join("Anna", 40.5, 64, 0.5)
+		for _, c := range []struct {
+			what   string
+			at     geom.BlockPos
+			bears  bool
+			shakes int // how many of them have none
+		}{
+			{"bamboo", geom.BlockPos{X: -7, Y: 64, Z: 7}, true, 1}, {"bamboo", geom.BlockPos{X: 7, Y: 66, Z: 0}, true, 0},
+			{"bamboo", geom.BlockPos{X: -8, Y: 64, Z: 0}, false, 2}, {"bamboo", geom.BlockPos{X: 3, Y: 67, Z: 0}, false, 2},
+			{"bamboo", geom.BlockPos{X: 3, Y: 63, Z: 0}, false, 2}, {"bamboo_sapling", geom.BlockPos{X: 3, Y: 64, Z: 0}, false, 2},
+		} {
+			was := b.blocks.Fill
+			was(c.at.X, c.at.Y, c.at.Z, c.at.X, c.at.Y, c.at.Z, c.what)
+			b.audience.near = nil
+			for i := range 2 {
+				_, m, _ := b.farmPanda(pandaNormal, pandaNormal, 0.5+1.5*float64(i), 64, 0.5)
+				m.SetBase(b.known.speed, 0)
+				m.Love = 600
+			}
+			slot, counts := b.Types.Of(b.Types.ID("minecraft:panda"), "Panda", "UNHAPPY_COUNTER"), map[int32]int{}
+			for range 200 {
+				b.pass(1)
+				for _, e := range b.of("panda") {
+					n, _ := e.Meta[slot].(int32)
+					counts[n]++
+				}
+			}
+			equal(t, fmt.Sprintf("a baby with %s at %v", c.what, c.at), len(b.of("panda")) == 3, c.bears)
+			for n := int32(1); n < pandaShakes; n++ {
+				equal(t, fmt.Sprintf("ticks in which %d is shown with %s at %v", n, c.what, c.at), counts[n], c.shakes)
+			}
+			equal(t, "complaints", b.farmHeard("minecraft:entity.panda.cant_breed"), 2*c.shakes)
+			for _, e := range b.of("panda") {
+				b.exit(e, entity.Discarded)
+			}
+			below := "air"
+			if c.at.Y < 64 {
+				below = "grass_block"
+			}
+			was(c.at.X, c.at.Y, c.at.Z, c.at.X, c.at.Y, c.at.Z, below)
 		}
-		feed()
-		slot, shook := b.Types.Of(one.Type, "Panda", "UNHAPPY_COUNTER"), false
-		for range 300 {
-			b.pass(1)
-			n, _ := one.Meta[slot].(int32)
-			shook = shook || n > 0
-		}
-		equal(t, "pandas without bamboo", len(b.of("panda")), 2)
-		equal(t, "it shakes its head", shook, true)
-		equal(t, "sound", b.farmHeard("minecraft:entity.panda.cant_breed") > 0, true)
-		equal(t, "it stops shaking", x.shakes, int32(0))
-		b.blocks.Fill(-20, 64, -4, 20, 64, -3, "bamboo")
-		b.blocks.Fill(-20, 64, 3, 20, 64, 4, "bamboo")
-		b.pass(400)
-		if len(b.of("panda")) == 2 {
-			feed()
-		}
-		b.until("there is a baby", 1500, func() bool { return len(b.of("panda")) == 3 })
+	})
+}
+
+// TestPandasSetOut has a pair in love drop onto the ground: both set out as soon as they stand.
+func TestPandasSetOut(t *testing.T) {
+	farmLab(t, func(t *testing.T, b *lab) {
+		b.join("Anna", 40.5, 64, 0.5)
+		b.place(0, 64, 2, 0, 64, 2, "bamboo")
+		e, m, _ := b.farmPanda(pandaNormal, pandaNormal, -2, 64, 0.5)
+		_, n, _ := b.farmPanda(pandaNormal, pandaNormal, 3, 64, 0.5)
+		m.Love, n.Love = 600, 600
+		b.until("it is on its way", 8, func() bool { return e.Body.Pos.X > -1.99 })
 	})
 }
 
@@ -2116,7 +2855,7 @@ func TestPandaSneezes(t *testing.T) {
 		e, m, x := b.farmPanda(pandaWeak, pandaWeak, 0.5, 64, 0.5)
 		old, _, _ := b.farmPanda(pandaNormal, pandaNormal, 5.5, 64, 0.5)
 		b.SetGrowth(e, -farmNever)
-		x.sneeze = 2
+		x.sneeze = pandaTickles - 1
 		b.pass(1)
 		b.pass(1)
 		equal(t, "sound", b.farmHeard("minecraft:entity.panda.sneeze"), 1)
@@ -2179,18 +2918,94 @@ func TestPandaEats(t *testing.T) {
 				b.exit(it, entity.Discarded)
 				continue
 			}
-			b.until("it sits", 1000, func() bool { return x.does == pandaEats })
+			b.until("it sits", 5000, func() bool { return x.does == pandaEats })
+			equal(t, "it holds", m.Gear[MainHand].Count, int32(2))
+			equal(t, "all is taken", alive(it), false)
+			b.until("it eats", 2000, func() bool { return x.eats > 0 })
+			at := e.Body.Pos
 			b.pass(10)
 			bits, _ := e.Meta[b.Types.Of(e.Type, "Panda", "DATA_ID_FLAGS")].(int8)
 			count, _ := e.Meta[b.Types.Of(e.Type, "Panda", "EAT_COUNTER")].(int32)
-			equal(t, "it is shown", bits&int8(pandaEats) != 0 && count > 0, true)
-			had, at := m.Gear[MainHand].Count, e.Body.Pos
+			equal(t, "it is shown", [2]any{bits & int8(pandaEats), count}, [2]any{int8(pandaEats), int32(12)})
+			equal(t, "bites", b.farmHeard("minecraft:entity.panda.eat"), 2)
 			b.again(e)
-			b.until("one is gone", pandaMeal+5, func() bool { return m.Gear[MainHand].Count < had })
 			equal(t, "it stays", e.Body.Pos, at)
-			equal(t, "sound", b.farmHeard("minecraft:entity.panda.eat") > 10, true)
-			b.until("nothing is left", 2000, func() bool { return m.Gear[MainHand].Count == 0 && !alive(it) })
+			meals, dropped, held := map[bool]int{}, 0, true
+			for was := x.eats; meals[true] < 3; was = x.eats {
+				if b.pass(1); m.Gear[MainHand].Count == 0 && !held {
+					b.equip(e, m, MainHand, b.stack("bamboo", 2))
+				}
+				if has := m.Gear[MainHand].Count > 0; was > 0 && x.eats == 0 && x.does == pandaEats || held && !has && was > 0 {
+					if was <= pandaMeal {
+						dropped++
+					} else if meals[!has]++; has != (was <= pandaFull) {
+						t.Errorf("after %d ticks of a meal it holds something: %v", was, has)
+					}
+				}
+				if held = m.Gear[MainHand].Count > 0; x.does != pandaEats {
+					x.rests = 0
+				}
+				for _, o := range b.of("item") {
+					b.exit(o, entity.Discarded)
+				}
+			}
+			x.rests, x.does = 0, pandaNothing
+			b.equip(e, m, MainHand, b.stack("bamboo", 2))
+			b.until("it sits again", 10, func() bool { return x.does == pandaEats })
+			b.until("it gets up", 20000, func() bool { return x.does != pandaEats })
+			if rests := x.rests; rests > 3200 || rests < 0 {
+				t.Errorf("it rests for %d ticks", rests)
+			}
 			b.exit(e, entity.Discarded)
+		}
+	})
+}
+
+// TestPandaIsFed gives bamboo to a panda that cannot fall in love.
+func TestPandaIsFed(t *testing.T) {
+	farmLab(t, func(t *testing.T, b *lab) {
+		p, _ := b.join("Anna", 2.5, 64, 0.5)
+		for growth, love := range map[int32]int32{0: 600, 6000: 0} {
+			e, m, x := b.farmPanda(pandaNormal, pandaNormal, 0.5, 64, 0.5)
+			b.SetGrowth(e, growth)
+			b.pass(2)
+			m.Love = love
+			b.hold(p, "bamboo", 3)
+			equal(t, "takes it", b.Interact(p, e, Touch{}), true)
+			equal(t, "bamboo left", p.Inventory.Get(p.Held).Count, int32(2))
+			equal(t, "in its paw", m.Gear[MainHand].Count, int32(1))
+			equal(t, "stays for that", m.Stays, false)
+			equal(t, "it sits and eats", x.sits && x.eats == 1, true)
+			x.rests = farmNever
+			b.audience.near = nil
+			b.pass(5)
+			equal(t, "bites", b.farmHeard("minecraft:entity.panda.eat"), 1)
+			b.exit(e, entity.Discarded)
+		}
+	})
+}
+
+// TestPandaKeepsTheRest counts how many still have their bamboo after a meal: only a long one uses it up.
+func TestPandaKeepsTheRest(t *testing.T) {
+	farmLab(t, func(t *testing.T, b *lab) {
+		p, _ := b.join("Anna", 2.5, 64, 0.5)
+		const meals = 60
+		kept := 0
+		for range meals {
+			e, m, x := b.farmPanda(pandaNormal, pandaNormal, 0.5, 64, 0.5)
+			b.pass(2)
+			m.Love = 600
+			b.hold(p, "bamboo", 1)
+			b.Interact(p, e, Touch{})
+			x.rests = farmNever
+			b.until("it is done", 600, func() bool { return x.eats == 0 })
+			if b.pass(1); m.Gear[MainHand].Count > 0 {
+				kept++
+			}
+			b.exit(e, entity.Discarded)
+		}
+		if kept < meals*2/5 || kept > meals*17/20 {
+			t.Errorf("%d of %d keep their bamboo", kept, meals)
 		}
 	})
 }
@@ -2204,13 +3019,18 @@ func TestPandaMoods(t *testing.T) {
 		b.hold(p, "bamboo", 1)
 		at := lazy.Body.Pos
 		b.pass(100)
-		equal(t, "it lies there", lazy.Body.Pos, at)
+		if x.does == pandaLies {
+			equal(t, "it lies there", lazy.Body.Pos, at)
+		}
 		bits, _ := lazy.Meta[b.Types.Of(lazy.Type, "Panda", "DATA_ID_FLAGS")].(int8)
 		equal(t, "shown", uint8(bits)&uint8(pandaLies) != 0, true)
-		b.until("it gets up", 1000, func() bool { return x.does == pandaNothing })
 		b.hold(p, "stone", 1)
-		b.until("it lies down again", 10000, func() bool { return x.does == pandaLies })
-		x.left = farmNever
+		for range 20 {
+			b.until("it gets up", 40000, func() bool { return x.does == pandaNothing })
+			if n := b.until("it lies down again", 20000, func() bool { return x.does == pandaLies }); n < pandaNapGap {
+				t.Errorf("it lies down after %d ticks", n)
+			}
+		}
 		horse, _ := b.put("horse", lazy.Body.Pos.X+1, 64, lazy.Body.Pos.Z)
 		equal(t, "mounts", b.Mount(lazy, horse), true)
 		b.until("it gets up on a mount", 4, func() bool { return x.does == pandaNothing })

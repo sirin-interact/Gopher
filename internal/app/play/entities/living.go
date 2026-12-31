@@ -512,14 +512,17 @@ const (
 // play lets everybody around hear a sound of e. The client of a player makes some sounds itself, so that it only gets
 // the others, which are for all.
 func (s *Entities) play(e *entity.Entity, name key.Key, volume, pitch float32, all bool) {
-	if quiet, _ := e.Meta[s.known.silent].(bool); quiet {
-		return
-	}
-	source, except := s.sourceOf(e), e
+	except := e
 	if all {
 		except = nil
 	}
-	s.soundExcept(s.Level(e), e.Body.Pos, name, source, volume, pitch, except)
+	s.playExcept(e, name, volume, pitch, except)
+}
+
+func (s *Entities) playExcept(e *entity.Entity, name key.Key, volume, pitch float32, except *entity.Entity) {
+	if quiet, _ := e.Meta[s.known.silent].(bool); !quiet {
+		s.soundExcept(s.Level(e), e.Body.Pos, name, s.sourceOf(e), volume, pitch, except)
+	}
 }
 
 // Pocket lets everybody around hear that somebody was given an item without picking it up.

@@ -16,7 +16,8 @@ type Sniffer struct {
 	state snifferState
 	left  int32 // ticks of the state
 	wait  int32 // ticks until it may search again
-	tries int32 // to find a place, that are left
+	walks bool  // it wants to go for a walk
+	found bool  // it has dug something out
 	place Spot  // where it digs
 	dug   []Spot
 }
@@ -35,44 +36,45 @@ const (
 
 const (
 	snifferChildhood = 48000 // ticks
-	snifferPause     = 9600  // ticks from one find to the next search
+	snifferPause     = 9600  // ticks from the end of one digging to the next search
 	snifferKnows     = 20    // places where it has dug
 	snifferReach     = 2.25  // blocks from its middle to its nose
 	snifferLoot      = "minecraft:gameplay/sniffer_digging"
 	snifferCooldown  = "minecraft:sniff_cooldown"
 	snifferExplored  = "minecraft:sniffer_explored_positions"
 
-	snifferPanics  = 1 // places of goals in its list
-	snifferTempted = 3
+	snifferScenting = 41  // ticks, and at most 40 more
+	snifferSniffing = 40  // ticks, and at most as many again
+	snifferSeed     = 120 // ticks of digging until it finds something
+	snifferBuried   = 40  // ticks that it digs on, and at most 20 more
+	snifferRising   = 41
+	snifferJoy      = 40   // and at most 60 more
+	snifferPace     = 1.25 // on its way to a place
+	snifferSide     = 10
+	snifferSated    = 3.5 // blocks from the food at which it stops
+
+	// What it chooses between when it has nothing to do, and how often. On a walk it does not think of another one.
+	snifferWalks  = 6
+	snifferSmells = 6
+	snifferRests  = 11
+	snifferPauses = 8 // ticks of a rest, and at most 15 more
 )
 
 // Estimates.
 const (
-	snifferScenting = 41  // ticks, and at most 40 more
-	snifferIdling   = 28  // ticks between two scents, on average
-	snifferMoods    = 56  // half ticks until it begins a search that it may begin, on average
-	snifferSniffing = 40  // ticks, and at most as many again
-	snifferSeed     = 120 // ticks of digging until it finds something
-	snifferBuried   = 40  // ticks that it digs on, and at most 20 more
-	snifferRising   = 40
-	snifferJoy      = 40 // and at most 60 more
-	snifferSide     = 16
-	snifferUp       = 4
-	snifferSpots    = 10 // places that one look tries
-	snifferLooks    = 8  // looks for a place
-	snifferEvery    = 10 // ticks between two looks
-	snifferRests    = 600
-	snifferPace     = 1.25 // on its way to a place
+	snifferMoods = 56 // half ticks until it begins a search that it may begin, on average
+	snifferUp    = 4
+	snifferSpots = 10 // places that one look tries
 )
 
 func snifferKind() *species {
 	k := animal("sniffer", 2, 1.25, 1.25, "minecraft:sniffer_food")
 	k.nature = func() nature { return &Sniffer{} }
-	k.goals = []goal{
-		staysAfloat(0), panics(1, 2), breeds(2, 1), tempted(3, 1.25), heels(4, 1), snifferSearches(4), stroll(5, 1), watches(6, 6), glances(7),
-	}
+	k.brained(0, false, snifferSated, 2)
+	k.goals = slices.DeleteFunc(k.goals, func(g goal) bool { return g.name == "follow_parent" || g.name == "water_avoiding_random_stroll" })
+	k.goals = append(k.goals, snifferSearches(4), snifferStrolls(5))
 	k.costs[path.Water] = -1
-	k.act, k.lays, k.bears, k.sound = snifferWaits, snifferLays, snifferBears, snifferSound
+	k.act, k.lays, k.bears, k.sound, k.smacks = snifferWaits, snifferLays, snifferBears, snifferSound, true
 	return k
 }
 
@@ -113,21 +115,50 @@ func (x *Sniffer) show(s *Entities, e *entity.Entity) {
 	s.mark(e, "Sniffer", "DATA_STATE", uint8(x.state))
 }
 
-// snifferWaits also lets a sniffer smell the air now and then.
+// snifferWaits lets a sniffer choose between a walk, a smell of the air and a rest, again and again.
 func snifferWaits(t *thought) {
-	x, d := t.m.Nature.(*Sniffer), &t.m.mind.dice
+	x, m := t.m.Nature.(*Sniffer), &t.m.mind
 	x.wait = max(x.wait-1, 0)
-	busy := t.m.mind.goals&(1<<snifferPanics|1<<snifferTempted) != 0
-	switch x.state {
-	case snifferIdles:
-		if !busy && d.below(snifferIdling) == 0 {
-			x.turns(t, snifferScents, snifferScenting+d.below(41))
-		}
-	case snifferScents:
-		if x.left--; busy || x.left <= 0 {
-			x.turns(t, snifferIdles, 0)
+	busy := m.brain.fears > 0
+	for i := range t.m.kind.goals {
+		if m.goals>>i&1 != 0 {
+			switch t.m.kind.goals[i].name {
+			case "panic", "tempt", "breed":
+				busy = true
+			}
 		}
 	}
+	if x.state == snifferScents {
+		if x.left--; busy || x.left <= 0 {
+			x.turns(t, snifferIdles, 0)
+			m.brain.muses = 1
+		}
+		return
+	}
+	if busy || x.state != snifferIdles || m.brain.muses > 0 {
+		return
+	}
+	first := int32(0)
+	if t.walking() {
+		first = snifferWalks
+	}
+	switch n := first + m.dice.below(snifferWalks+snifferSmells+snifferRests-first); {
+	case n < snifferWalks:
+		x.walks, m.brain.muses = true, 2
+	case n < snifferWalks+snifferSmells:
+		x.turns(t, snifferScents, snifferScenting+m.dice.below(41))
+	default:
+		m.brain.muses = snifferPauses + m.dice.below(16)
+	}
+}
+
+func snifferStrolls(rank int8) goal {
+	return goal{name: "water_avoiding_random_stroll", rank: rank, uses: walks, begin: func(t *thought) bool {
+		x := t.m.Nature.(*Sniffer)
+		wants := x.walks
+		x.walks = false
+		return wants && t.saunters(1)
+	}, stay: walking, end: halts}
 }
 
 // --- children -----------------------------------------------------------------------------------------------------------
@@ -165,14 +196,19 @@ func snifferSearches(rank int8) goal {
 		t.snifferGoesOn(t.m.Nature.(*Sniffer))
 	}, end: func(t *thought) {
 		x := t.m.Nature.(*Sniffer)
-		if x.wait <= 0 {
-			x.wait = snifferRests
-		}
+		x.rises()
 		t.halt()
 		if x.state != snifferIdles {
 			x.turns(t, snifferIdles, 0)
 		}
 	}}
+}
+
+// rises lets the time to the next search begin, once it has found something.
+func (x *Sniffer) rises() {
+	if x.found {
+		x.found, x.wait = false, snifferPause
+	}
 }
 
 // snifferMay reports whether nothing keeps a sniffer from its search.
@@ -190,19 +226,25 @@ func (t *thought) snifferGoesOn(x *Sniffer) {
 	x.left--
 	switch x.state {
 	case snifferSniffs:
-		if x.left <= 0 {
-			x.tries = snifferLooks
+		if x.left > 0 {
+			return
+		}
+		if at, ok := t.snifferPlace(x); ok && t.mayLook() && t.walk(middle(at), snifferPace, 1) && t.walking() {
+			x.place = Spot{t.e.Dim, at}
 			x.turns(t, snifferLooksFor, 0)
+		} else {
+			x.turns(t, snifferIdles, 0)
 		}
 	case snifferLooksFor:
 		if t.b.OnGround && !t.walking() {
 			t.snifferArrives(x)
 		}
 	case snifferDigs:
-		if x.left <= 0 && x.wait <= 0 {
-			x.wait, x.left = snifferPause, snifferBuried+d.below(21)
+		if x.left <= 0 && !x.found {
+			x.found, x.left = true, snifferBuried+d.below(21)
 			t.plan(deed{do: snifferFinds})
 		} else if x.left <= 0 {
+			x.rises()
 			x.turns(t, snifferRises, snifferRising)
 		}
 	case snifferRises:
@@ -216,28 +258,18 @@ func (t *thought) snifferGoesOn(x *Sniffer) {
 	}
 }
 
-// snifferArrives begins to dig at the place that was looked for, or looks for another one.
+// snifferArrives begins to dig at the place that was looked for.
 func (t *thought) snifferArrives(x *Sniffer) {
-	if x.place.Dim == t.e.Dim && between(middle(x.place.Pos), t.b.Pos) < snifferReach*snifferReach && t.snifferDiggable(x.place.Pos) {
-		if len(x.dug) >= snifferKnows {
-			x.dug = slices.Delete(x.dug, 0, 1)
-		}
-		x.dug, x.place = append(x.dug, x.place), Spot{}
-		x.turns(t, snifferDigs, snifferSeed)
-		return
-	}
-	x.place = Spot{}
-	if x.left > 0 || !t.mayLook() {
-		return
-	}
-	x.left = snifferEvery
-	if x.tries--; x.tries < 0 {
+	at := x.place
+	if x.place = (Spot{}); at.Dim != t.e.Dim || between(middle(at.Pos), t.b.Pos) >= snifferReach*snifferReach || !t.snifferDiggable(at.Pos) {
 		x.turns(t, snifferIdles, 0)
 		return
 	}
-	if at, ok := t.snifferPlace(x); ok && t.walk(middle(at), snifferPace, 0) && t.walking() {
-		x.place = Spot{t.e.Dim, at}
+	if len(x.dug) >= snifferKnows {
+		x.dug = slices.Delete(x.dug, 0, 1)
 	}
+	x.dug = append(x.dug, at)
+	x.turns(t, snifferDigs, snifferSeed)
 }
 
 // snifferPlace picks a place around where it has not dug yet.
@@ -286,7 +318,7 @@ func snifferFinds(s *Entities, e *entity.Entity, _ *Mob, _ *deed) {
 	look := direction(geom.Rot{Yaw: e.Body.Rot.Yaw})
 	at := plus(e.Body.Pos, geom.Vec3{X: look.X * snifferReach, Y: 0.2, Z: look.Z * snifferReach})
 	for _, st := range s.roll(e, snifferLoot, Occasion{}) {
-		s.shed(e, s.Level(e), at, geom.Vec3{}, st)
+		s.shed(e, s.Level(e), at, s.hopping(), st)
 	}
 	s.play(e, "minecraft:entity.sniffer.drop_seed", 1, 1, true)
 }

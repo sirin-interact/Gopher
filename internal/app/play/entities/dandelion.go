@@ -1,16 +1,14 @@
 package entities
 
 import (
-	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
-	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
 const (
 	dandelionPause = 40 // ticks until the next one works on the same being
-	dandelionDust  = 8  // particles, an estimate
+	dandelionGap   = 2  // ticks between two of the particles that it leaves meanwhile
 	dandelionLock  = "AgeLocked"
 )
 
@@ -36,19 +34,29 @@ func (s *Entities) staysYoung(c *click) bool {
 	c.e.Set(slot, !was)
 	c.e.Extra.PutBool(dandelionLock, !was)
 	s.dandelionRestarts(c.e, c.m)
-	sound, dust := key.Key("minecraft:item.golden_dandelion.use"), key.Key("minecraft:pause_mob_growth")
+	sound := key.Key("minecraft:item.golden_dandelion.use")
 	if was {
-		sound, dust = "minecraft:item.golden_dandelion.unuse", "minecraft:reset_mob_growth"
+		sound = "minecraft:item.golden_dandelion.unuse"
 	} else {
 		c.m.Stays = true
 	}
 	s.sound(s.Level(c.e), plus(middle(blockAt(c.e.Body.Pos)), geom.Vec3{Y: 0.5}), sound, sourcePlayers, 1, 1)
-	if kind := s.data.ID("minecraft:particle_type", dust); kind != registry.None {
-		size, at := c.e.Body.Size, c.e.Body.Pos
-		at.Y += float64(size.Height) / 2
-		s.env.Audience.Watchers(c.e, &out.Particles{Type: kind, At: at, Spread: [3]float32{size.Width / 2, size.Height / 2, size.Width / 2}, Count: dandelionDust})
+	if s.data.Version.Protocol >= thrivesOn {
+		c.m.dusted = dandelionPause
 	}
 	return true
+}
+
+func dandelionDusts(s *Entities, e *entity.Entity, _ *Mob, _ *deed) {
+	slot := s.locks[e.Type]
+	if slot == entity.NoSlot {
+		slot = s.Types.Of(e.Type, "Tadpole", "AGE_LOCKED")
+	}
+	if on, _ := e.Meta[slot].(bool); on {
+		s.sparkles(e, "minecraft:pause_mob_growth")
+	} else {
+		s.sparkles(e, "minecraft:reset_mob_growth")
+	}
 }
 
 // dandelionRestarts lets a childhood begin again.

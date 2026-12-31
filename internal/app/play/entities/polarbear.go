@@ -14,16 +14,18 @@ type PolarBear struct {
 
 	rears bool
 	warns int32 // ticks until it warns again
+	brawl
 }
 
 const (
-	bearFront   = 3.0  // blocks to its prey at which it rears
+	bearFront   = 3.0  // blocks to its prey at which it gets ready, and the width of that one
 	bearCubSide = 20.0 // blocks around a cub in which others hear that it is hurt
 	bearCallUp  = 10.0
 	bearSide    = 8.0 // blocks around a bear in which a cub counts
 	bearUp      = 4.0
-	bearFar     = bearSide + 2
-	bearStroke  = 0.98 // as players swim
+	bearGuard   = 0.5  // of its follow range, within which it guards a cub against players
+	bearOdds    = 2    // it looks half as often as others do
+	bearGlides  = 0.98 // of its speed is left after a tick in water
 )
 
 // Estimates.
@@ -51,7 +53,7 @@ func bearKind(f *farmFinds) *species {
 	k.costs[path.Water], k.costs[path.NearWater] = 0, 0
 	k.breeds, k.dreads, k.wounded = false, farmDread, bearCallsOthers
 	k.act, k.moves, k.sound = bearMinds, bearSwims, bearSound
-	k.born = func(s *Entities, e *entity.Entity, _ *Mob, b *birth) { s.farmFollows(e, b) }
+	k.born = func(s *Entities, e *entity.Entity, _ *Mob, b *birth) { s.farmGroup(e, b, 1) }
 	onIce, onGrass := onBlocks("minecraft:polar_bears_spawnable_on_alternate"), onBlocks("minecraft:animals_spawnable_on")
 	k.spawns = func(w *worker, d dice, at geom.BlockPos) bool {
 		if w.s.data.Tagged(biomes, "minecraft:polar_bears_spawn_on_alternate_blocks", w.room.Biome(at)) {
@@ -70,22 +72,13 @@ func (x *PolarBear) show(s *Entities, e *entity.Entity) {
 
 // bearGuardsCub makes a bear hunt players who come close to a cub.
 func bearGuardsCub(rank int8) goal {
-	return farmRarely(20, goal{name: "polar_bear_attack_players", rank: rank, uses: aims, begin: func(t *thought) bool {
-		if _, far := t.nearest(); far > 2*bearFar*bearFar || t.w.room.difficulty == peaceful {
-			return false
-		}
-		if t.closest(bearSide, bearUp, func(o *entity.Entity, m *Mob) bool { return o.Type == t.e.Type && m.Baby() }) == nil {
-			return false
-		}
-		box := entity.Grow(t.b.Box(), bearSide, bearUp, bearSide)
-		for _, p := range t.w.room.players {
-			if entity.Overlap(box, p.Body.Box()) && t.fair(p.Entity) != nil && t.sees(p.Entity) {
-				t.aim(p.Entity, AtPlayer)
-				return true
-			}
-		}
-		return false
-	}, stay: keeps, end: gives})
+	cub := func(t *thought) bool {
+		return t.m.mind.dice.below(bearOdds) == 0 && t.w.room.difficulty != peaceful &&
+			t.closest(bearSide, bearUp, func(o *entity.Entity, m *Mob) bool { return o.Type == t.e.Type && m.Baby() }) != nil
+	}
+	return goal{name: "polar_bear_attack_players", rank: rank, uses: aims, begin: func(t *thought) bool {
+		return t.picksPlayer(t.sight()*bearGuard, cub, seesPlayer)
+	}, stay: keeps, end: gives}
 }
 
 // bearRemembers makes a bear go on hunting whoever it was angry at when it was saved.
@@ -114,18 +107,20 @@ func bearRemembers(rank int8) goal {
 // bearFights is fights for those that rear before they hit.
 func bearFights(rank int8) goal {
 	return goal{name: "polar_bear_melee_attack", rank: rank, uses: walks | looks, each: true, begin: func(t *thought) bool {
-		t.m.mind.retry, t.m.mind.rest = 0, bearStrikes
-		return t.prey() != nil
+		if !t.m.Nature.(brawler).fight().begins(t, bearRuns) {
+			return false
+		}
+		t.m.mind.rest = bearStrikes
+		t.plan(deed{do: threatens, n: 1})
+		return true
 	}, stay: func(t *thought) bool { return t.prey() != nil }, run: func(t *thought) {
 		m, o, x := &t.m.mind, t.prey(), t.m.Nature.(*PolarBear)
 		if o == nil {
 			return
 		}
 		t.lookAtEntity(o, 30)
-		if !t.odd() {
-			t.chase(o, bearRuns, 0)
-		}
-		if between(o.Body.Pos, t.b.Pos) > bearFront*bearFront {
+		x.closesIn(t, o, bearRuns)
+		if front := bearFront + float64(o.Body.Size.Width); between(o.Body.Pos, t.b.Pos) > front*front {
 			m.rest = min(m.rest+1, bearStrikes)
 			t.bearRears(x, false)
 			return
@@ -135,10 +130,10 @@ func bearFights(rank int8) goal {
 		if m.rest == 0 && t.reaches(o) && t.sees(o) {
 			m.rest = bearStrikes
 			t.bearRears(x, false)
-			t.plan(deed{do: strikes, other: o.ID})
+			t.plan(deed{do: hits, other: o.ID})
 		}
 	}, end: func(t *thought) {
-		t.halt()
+		standsDown(t)
 		t.bearRears(t.m.Nature.(*PolarBear), false)
 	}}
 }
@@ -162,40 +157,39 @@ func bearStands(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 
 func bearMinds(t *thought) {
 	x := t.m.Nature.(*PolarBear)
+	t.farmForgives()
+	x.passes()
 	x.warns = max(x.warns-1, 0)
 	if x.Until != calm && !x.raging(t.w.s.now(t.w.room.Level, t.e)) {
 		x.calmsDown()
 	}
 }
 
-// bearSwims lets bears swim as fast as players.
+// bearSwims lets water slow bears down as little as air, so they gather speed.
 func bearSwims(t *thought, g gait) bool {
-	if t.m.fluids.Water > 0 && g.pace > 0 {
-		g.ahead = bearStroke
+	wet := t.m.fluids.Water > 0
+	if !t.stride(g, &t.drift) {
+		return false
 	}
-	return t.stride(g, &t.drift)
+	if wet {
+		t.b.Vel.X, t.b.Vel.Z = t.b.Vel.X*(bearGlides/swimDrag), t.b.Vel.Z*(bearGlides/swimDrag)
+	}
+	return true
 }
 
-// bearCallsOthers makes the bears around defend each other when a cub is close, and cubs run from whatever hurts them. One that
-// dies at once calls nobody.
+// bearCallsOthers makes the bears around defend a cub, which runs from whatever hurts it. One that dies at once calls nobody, and
+// neither do grown ones.
 func bearCallsOthers(s *Entities, e *entity.Entity, m *Mob, h *Hit) {
 	if m.Dead() {
 		return
 	}
-	grown := func(o *Mob) bool { return !o.Baby() }
 	if m.Baby() {
 		if s.data.Tagged(damageTypes, usualDread, h.Type) {
 			m.scared = e.Age + fright
 		}
-		s.farmAlarm(e, h, bearCubSide, bearCallUp, grown)
-		return
-	}
-	if !s.farmBlames(e, h) {
-		return
-	}
-	m.Nature.(*PolarBear).rages(s.now(s.Level(e), e), bearAnger, h.By)
-	if s.roomOf(e).farmHas(e, bearSide, bearUp, true) {
-		s.farmAlarm(e, h, bearCallUp, bearCallUp, grown)
+		s.farmAlarm(e, h, bearCubSide, bearCallUp, func(o *Mob) bool { return !o.Baby() })
+	} else if s.farmBlames(e, h) {
+		m.Nature.(*PolarBear).rages(s.now(s.Level(e), e), bearAnger, h.By)
 	}
 }
 

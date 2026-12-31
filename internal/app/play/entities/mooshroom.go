@@ -4,7 +4,6 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
-	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
@@ -15,7 +14,6 @@ const (
 	mooshroomRed   = "red"
 	mooshroomBrown = "brown"
 	mooshroomTurns = 1024 // one of so many children has the other color
-	mooshroomPuffs = 2    // estimate
 )
 
 // mooshroomMeals are the flowers that change the stew of a brown one, with the effect and its ticks.
@@ -65,7 +63,7 @@ func mooshroomOther(color string) string {
 
 func mooshroomBorn(s *Entities, e *entity.Entity, _ *Mob, b *birth) {
 	e.Extra.Put(mooshroomColor, mooshroomRed)
-	s.farmLitter(e, b)
+	s.farmGroup(e, b, farmBabies)
 }
 
 func mooshroomBears(s *Entities, child, a, b *entity.Entity) {
@@ -88,7 +86,7 @@ func mooshroomUses(s *Entities, c *click) (done, swings bool) {
 		return false, false
 	}
 	if stew, _ := c.e.Extra.List(savedStew); stew.Len() > 0 {
-		s.mooshroomPuff(c.e, "minecraft:smoke", mooshroomPuffs)
+		s.mooshroomAnswers(c.e, "minecraft:smoke", 2)
 		return true, false
 	}
 	if !s.takeOne(c) {
@@ -96,13 +94,21 @@ func mooshroomUses(s *Entities, c *click) (done, swings bool) {
 	}
 	c.e.Extra.Put(savedStew, nbt.NewList(nbt.CompoundKind, nbt.NewCompound().Put("id", string(meal.effect)).Put("duration", meal.ticks)))
 	s.play(c.e, "minecraft:entity.mooshroom.eat", 2, 1, true)
+	s.mooshroomAnswers(c.e, "minecraft:effect", 4)
 	return true, true
 }
 
-func (s *Entities) mooshroomPuff(e *entity.Entity, particle key.Key, count int32) {
-	at := e.Body.Pos
-	at.Y += float64(e.Body.Size.Height) / 2
-	s.env.Audience.Watchers(e, &out.Particles{Type: s.data.ID("minecraft:particle_type", particle), At: at, Count: count})
+// mooshroomAnswers shows what it thinks of a flower. Older clients do that by themselves.
+func (s *Entities) mooshroomAnswers(e *entity.Entity, particle key.Key, count int32) {
+	if s.data.Version.Protocol >= thrivesOn {
+		s.mooshroomPuff(e, &out.Particles{Type: s.data.ID(particleTypes, particle), Options: nbt.NewCompound(), Spread: [3]float32{0.5, 0, 0.5}, Speed: 0.2, Count: count})
+	}
+}
+
+func (s *Entities) mooshroomPuff(e *entity.Entity, p *out.Particles) {
+	p.At = e.Body.Pos
+	p.At.Y += float64(e.Body.Size.Height) / 2
+	s.env.Audience.Watchers(e, p)
 }
 
 // mooshroomShears leaves a cow and some mushrooms.
@@ -122,14 +128,17 @@ func mooshroomShears(s *Entities, e *entity.Entity, m *Mob, by *Shears) bool {
 		return false
 	}
 	s.SetHealth(cow, health)
-	s.clipped(cow, by, "minecraft:entity.mooshroom.shear")
+	if by.By != nil {
+		s.farmTellsAs(cow, sourcePlayers, "minecraft:entity.mooshroom.shear", 1, 1)
+	} else {
+		s.clipped(cow, by, "minecraft:entity.mooshroom.shear")
+	}
 	s.noise(cow, noise.Shear)
-	s.mooshroomPuff(cow, "minecraft:explosion", 1)
+	s.mooshroomPuff(cow, &out.Particles{Type: s.data.ID(particleTypes, "minecraft:explosion"), Count: 1})
 	up := cow.Body.Pos
-	up.Y++
-	spread := func() float64 { return (s.rand.Float64() - s.rand.Float64()) * 0.1 }
+	up.Y += float64(cow.Body.Size.Height)
 	for _, st := range by.Drops {
-		s.shed(cow, r.Level, up, geom.Vec3{X: spread(), Y: s.rand.Float64() * 0.05, Z: spread()}, st)
+		s.shed(cow, r.Level, up, s.hopping(), st)
 	}
 	return true
 }

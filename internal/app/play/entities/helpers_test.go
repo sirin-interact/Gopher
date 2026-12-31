@@ -137,14 +137,15 @@ func (r *testRules) Difficulty(*tick.Level) uint8 { return r.difficulty }
 
 type testAudience struct {
 	watchers, everyone, near []out.Message
+	except                   *entity.Entity // of the last near
 }
 
 func (a *testAudience) Watchers(_ *entity.Entity, m out.Message) { a.watchers = append(a.watchers, m) }
-func (a *testAudience) Near(l *tick.Level, _ geom.Vec3, _ float64, _ *entity.Entity, m out.Message) {
+func (a *testAudience) Near(l *tick.Level, _ geom.Vec3, _ float64, but *entity.Entity, m out.Message) {
 	if l == nil {
 		panic("somebody in no level is heard")
 	}
-	a.near = append(a.near, m)
+	a.near, a.except = append(a.near, m), but
 }
 func (a *testAudience) Everyone(m out.Message) { a.everyone = append(a.everyone, m) }
 

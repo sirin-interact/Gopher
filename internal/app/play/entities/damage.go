@@ -49,6 +49,7 @@ type Source struct {
 	By     *entity.Entity // who is to blame, nil for nobody
 	Direct *entity.Entity // what hit when it was not By itself, such as an arrow
 	At     *geom.Vec3     // where it came from without an entity
+	from   *geom.Vec3     // where the attacker was, if it has moved on since
 
 	Critical bool // by a player who falls, or an arrow of a bow that was drawn to the end
 }
@@ -60,6 +61,8 @@ func (x *Source) position() (geom.Vec3, bool) {
 	switch {
 	case x.At != nil:
 		return *x.At, true
+	case x.from != nil:
+		return *x.from, true
 	case x.Direct != nil:
 		return x.Direct.Body.Pos, true
 	case x.By != nil:
@@ -527,6 +530,8 @@ func (s *Entities) showHit(e *entity.Entity, l *Living, src *Source, h *hurt) {
 			p.send(&out.HurtTilt{ID: int32(e.ID), Yaw: float32(math.Atan2(z, x)*180/math.Pi) - e.Body.Rot.Yaw})
 		}
 		s.Knock(e, l, src.By, why, hitPush, x, z)
+	} else {
+		s.Knock(e, l, nil, ShovedByDamage, hitPush, 0, 0) // somewhere
 	}
 }
 
