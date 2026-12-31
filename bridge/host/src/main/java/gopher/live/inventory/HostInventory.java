@@ -269,6 +269,25 @@ public abstract class HostInventory extends SlotInventory {
     }
 
     @Override
+    protected List<HostStack> transferSlots() {
+        return container == null ? readAll() : new ArrayList<>(inspect());
+    }
+
+    @Override
+    protected HostStack resize(int slot, HostStack stack, int amount) {
+        if (container == null || !stack.isMirror()) {
+            return super.resize(slot, stack, amount);
+        }
+        // The transfer writes the replacement once. Earlier wrappers keep the adjusted stack.
+        container.replaced(slot);
+        if (amount == 0) {
+            return Stacks.empty();
+        }
+        stack.setAmount(amount);
+        return stack.clone();
+    }
+
+    @Override
     protected List<HostStack> readAll() {
         List<HostStack> all = new ArrayList<>(getSize());
         if (source != null) {
