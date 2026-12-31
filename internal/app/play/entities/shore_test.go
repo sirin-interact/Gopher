@@ -247,9 +247,9 @@ func TestShoreGoalsGiveUp(t *testing.T) {
 		"to a nest":       {turtle, turtleLays(0), func() { y.Eggs, y.nest = true, geom.BlockPos{X: 1, Y: 64} }, func() { y.seeks = turtleGivesUp }},
 		"without eggs":    {turtle, turtleLays(0), func() { y.Eggs, y.nest = true, geom.BlockPos{X: 1, Y: 64} }, func() { y.Eggs = false }},
 		"to lay spawn":    {frog, frogLays(0), func() { x.Pregnant, x.spot = true, geom.BlockPos{X: 6, Y: 64} }, func() { x.waits = frogPatience }},
-		"to eat":          {frog, frogEats(0), func() { x.snack = cube.ID }, func() { x.hunted = frogPatience }},
-		"without a way":   {frog, frogEats(0), func() { x.snack = cube.ID }, func() { f.mind.failed = frogTries }},
-		"what is no more": {frog, frogEats(0), func() { x.snack = cube.ID }, func() { x.snack = 0 }},
+		"to eat":          {frog, frogEats(0), func() { x.snack, f.mind.target = cube.ID, cube.ID }, func() { x.hunted = frogPatience }},
+		"without a way":   {frog, frogEats(0), func() { x.snack, f.mind.target = cube.ID, cube.ID }, func() { f.mind.failed = frogTries }},
+		"what is no more": {frog, frogEats(0), func() { x.snack, f.mind.target = cube.ID, cube.ID }, func() { x.snack = 0 }},
 	} {
 		y.seeks, x.waits, x.hunted, f.mind.failed, x.missed = 0, 0, 0, 0, 0
 		c.set()
@@ -1694,6 +1694,66 @@ func TestFrogsEatNoPlayers(t *testing.T) {
 	equal(t, "takes the target", b.SetTarget(e, p.Entity, AtPrey), true)
 	equal(t, "still has it", m.mind.target, p.ID)
 	equal(t, "goes to eat her", frogEats(0).begin(b.shoreThought(e)), false)
+}
+
+// frogKeeper is a plugin that lets no frog take aim at anybody.
+type frogKeeper struct{ Quiet }
+
+func (frogKeeper) Targeting(_ *entity.Entity, to **entity.Entity, _ Aim) bool { return *to == nil }
+
+// What a plugin keeps from a frog, or takes away from it, is not eaten.
+func TestFrogsLeaveWhatPluginsKeep(t *testing.T) {
+	for _, late := range []bool{false, true} {
+		b := newPackLab(t, "26.4.1", &testSky{})
+		b.join("Anna", 0.5, 64, 9.5)
+		if !late {
+			b.env.Listener = frogKeeper{}
+		}
+		e, m := b.put("frog", 0.5, 64, 0.5)
+		o := b.shoreCube("slime", 5.5, 0.5, 1)
+		if late {
+			b.until("it takes aim", 400, func() bool { return m.mind.target == o.ID })
+			b.SetTarget(e, nil, AimByPlugin)
+			b.env.Listener = frogKeeper{}
+		}
+		b.pass(600)
+		equal(t, "the slime lives", alive(o), true)
+	}
+}
+
+// On a lead in the water they rest beside whoever holds it.
+func TestTiedSwimmersRest(t *testing.T) {
+	for _, name := range []string{"axolotl", "frog"} {
+		b := newPackLab(t, "26.4.1", &testSky{})
+		b.shorePond(-10, -10, 10, 10, 6)
+		p, _ := b.join("Anna", 0.5, 62, 0.5)
+		e, m := b.put(name, 3.5, 62, 0.5)
+		b.Lead(e, p.Entity)
+		ways, was := 0, m.mind.since
+		for range 1000 {
+			if b.pass(1); m.mind.since != was {
+				ways, was = ways+1, m.mind.since
+			}
+		}
+		if ways > 60 {
+			t.Errorf("a tied %s looks for %d ways in 1000 ticks", name, ways)
+		}
+	}
+}
+
+// Nobody takes aim at somebody in the corner of what they look through, whom they would lose again at once.
+func TestHuntersLookInACircle(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{})
+	b.join("Anna", 0.5, 64, 40.5)
+	e, m := b.put("iron_golem", 0.5, 64, 0.5)
+	m.SetBase(b.known.speed, 0)
+	b.place(14, 77, 0, 14, 77, 0, "stone")
+	_, z := b.put("zombie", 14.5, 78, 0.5)
+	z.Still = true
+	for range 400 {
+		b.pass(1)
+		equal(t, "target of "+string(b.Types.Info(e.Type).Key), m.mind.target, entity.ID(0))
+	}
 }
 
 func TestFrogSpots(t *testing.T) {

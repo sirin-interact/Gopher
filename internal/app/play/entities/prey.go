@@ -28,8 +28,9 @@ func huntsUp(rank int8, odds int32, up float64, kinds *[]registry.ID, fits func(
 		if t.m.mind.dice.below(odds) != 0 || !t.w.room.has(*kinds) {
 			return false
 		}
-		o := t.closestOf(*kinds, t.sight(), min(up, t.sight()), func(o *entity.Entity, m *Mob) bool {
-			return t.fair(o) != nil && (fits == nil || fits(t, o, m)) && t.sees(o)
+		reach := t.sight()
+		o := t.closestOf(*kinds, reach, min(up, reach), func(o *entity.Entity, m *Mob) bool {
+			return between(o.Body.Pos, t.b.Pos) <= reach*reach && t.fair(o) != nil && (fits == nil || fits(t, o, m)) && t.sees(o)
 		})
 		if o == nil {
 			return false

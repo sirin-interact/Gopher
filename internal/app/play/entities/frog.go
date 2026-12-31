@@ -171,6 +171,9 @@ func frogEats(rank int8) goal {
 		return true
 	}, stay: func(t *thought) bool {
 		x := t.m.Nature.(*Frog)
+		if t.m.mind.target != x.snack { // somebody objects, or has taken it away
+			return false
+		}
 		if x.tongue > 0 {
 			return x.tongue <= frogMouthful
 		}
@@ -203,8 +206,12 @@ func frogEats(rank int8) goal {
 		}
 		t.chase(o, frogEager, 0)
 	}, end: func(t *thought) {
-		if x := t.m.Nature.(*Frog); x.tongue <= frogMouthful {
+		x := t.m.Nature.(*Frog)
+		if x.tongue <= frogMouthful {
 			t.plan(deed{do: frogCloses})
+		}
+		if t.m.mind.target != x.snack {
+			t.halt()
 		}
 	}}
 }
@@ -321,7 +328,10 @@ func frogRoams(t *thought) bool {
 	}
 	switch t.m.mind.dice.below(6) {
 	case 0, 1:
-		if at, ok := shoreFind(t, frogFinds, -frogFinds, frogFinds, shoreDry); ok && !t.m.Nature.(*Frog).Pregnant && t.walk(middle(at), frogLeaves, 1) {
+		if t.m.Nature.(*Frog).Pregnant {
+			break
+		}
+		if at, ok := shoreFind(t, frogFinds, -frogFinds, frogFinds, shoreDry); ok && t.walk(middle(at), frogLeaves, 1) {
 			return true
 		}
 	case 2:
