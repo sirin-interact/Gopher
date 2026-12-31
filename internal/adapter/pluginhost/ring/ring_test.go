@@ -361,6 +361,30 @@ func TestWorldListsFollowEvenCollidingPlayers(t *testing.T) {
 	}
 }
 
+func TestInventoryCounters(t *testing.T) {
+	r := region(t)
+	if OffShelves < OffAttributes+PlayerSlots*8 || OffShelves%8 != 0 || OffShelves+ShelfSlots*8 > OffData {
+		t.Fatal("invalid inventory counters")
+	}
+	for i := int32(1); i <= ShelfSlots; i++ {
+		row := at[atomic.Uint64](r, OffShelves+uintptr(i%ShelfSlots)*8)
+		if row.Load() != 0 {
+			t.Fatalf("initial count for %d", i)
+		}
+		r.TouchShelf(i)
+		r.TouchShelf(i + ShelfSlots)
+		r.TouchShelf(i)
+		if row.Load() != 3 {
+			t.Fatalf("missed change for %d", i)
+		}
+	}
+	r.TouchShelf(0)
+	r.TouchShelf(-1)
+	if at[atomic.Uint64](r, OffShelves).Load() != 3 {
+		t.Fatal("changed an unrelated count")
+	}
+}
+
 func TestPlayerSlotsAreTaggedAndSeparate(t *testing.T) {
 	r := region(t)
 	if OffLatencies < OffSections+Sections*4 || OffLatencies%8 != 0 || OffLatencies+PlayerSlots*8 > OffPlayerWorlds ||

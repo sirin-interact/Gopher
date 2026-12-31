@@ -2,6 +2,7 @@ package gopher.live.inventory;
 
 import gopher.boot.HostContext;
 import gopher.gen.SlotContent;
+import gopher.live.Lent;
 import gopher.live.Live;
 import gopher.synth.ClassSpec;
 import gopher.synth.Synthesizer;
@@ -9,6 +10,7 @@ import gopher.value.item.HostStack;
 import gopher.value.item.Stacks;
 import gopher.value.text.Texts;
 import java.util.Arrays;
+import java.util.List;
 import net.kyori.adventure.text.Component;
 
 /** What plugins find inside an inventory that one of them has made. Some change the title in there before they open the window. */
@@ -17,6 +19,19 @@ public abstract class NamedContainer {
 
     private String given;
     private View[] slots;
+    private int shelf;
+    private volatile Reading reading;
+
+    static final class Reading {
+        final long revision;
+        final HostStack[] slots;
+        List<HostStack> all;
+
+        Reading(long revision, int size) {
+            this.revision = revision;
+            slots = new HostStack[size];
+        }
+    }
 
     public abstract String field$title();
 
@@ -34,11 +49,35 @@ public abstract class NamedContainer {
         return container;
     }
 
+    void track(int id) {
+        shelf = id;
+    }
+
+    // Called only on the server thread. An intervening write makes the previous reading unusable,
+    // even when a nested call returns after a newer read.
+    Reading current() {
+        if (shelf <= 0) {
+            return null;
+        }
+        Lent.hurry();
+        long revision = Live.region().shelfRevision(shelf);
+        if (revision == 0) {
+            return reading = null;
+        }
+        Reading known = reading;
+        if (known == null || known.revision != revision) {
+            reading = known = new Reading(revision, slots.length);
+        }
+        return known;
+    }
+
     void replaced(int slot) {
+        reading = null;
         slots[slot] = null;
     }
 
     void replacedAll() {
+        reading = null;
         Arrays.fill(slots, null);
     }
 
@@ -62,8 +101,12 @@ public abstract class NamedContainer {
         view.item = Stacks.mirror(row.stack(), changed -> {
             if (!Live.onServerThread()) {
                 view.revision = 0;
+                reading = null;
             } else if (slots[slot] == view && view.revision > 0) {
                 view.revision = inventory.writeBack(slot, view.revision, changed);
+                if (view.revision == 0) {
+                    reading = null;
+                }
             }
         });
         slots[slot] = view;

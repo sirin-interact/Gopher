@@ -231,6 +231,11 @@ public abstract class HostInventory extends SlotInventory {
         }, null);
     }
 
+    // Only invCreate installs a counter. A menu made by the core can have a custom title too.
+    final void trackChanges() {
+        container.track(id);
+    }
+
     final long writeBack(int slot, long revision, HostStack changed) {
         Item item = Stacks.toWire(changed);
         long next = ask(number -> Live.core().invWriteBack(number, slot, revision, item), 0L);
@@ -245,6 +250,10 @@ public abstract class HostInventory extends SlotInventory {
         if (container == null || !Live.onServerThread()) {
             return readAll();
         }
+        NamedContainer.Reading reading = container.current();
+        if (reading != null && reading.all != null) {
+            return reading.all;
+        }
         List<SlotContent> rows = ask(Live.core()::invSlots, null);
         if (rows == null) {
             return Collections.nCopies(getSize(), Stacks.empty());
@@ -253,14 +262,29 @@ public abstract class HostInventory extends SlotInventory {
         for (int i = 0; i < rows.size(); i++) {
             all.add(container.observed(this, i, rows.get(i)));
         }
+        if (reading != null && rows.size() == reading.slots.length) {
+            all.toArray(reading.slots);
+            reading.all = all;
+        }
         return all;
     }
 
     @Override
     protected HostStack read(int slot) {
         if (container != null && Live.onServerThread()) {
+            NamedContainer.Reading reading = container.current();
+            if (reading != null && reading.slots[slot] != null) {
+                return reading.slots[slot];
+            }
             SlotContent row = ask(number -> Live.core().invSlot(number, slot), null);
-            return row == null ? Stacks.empty() : container.observed(this, slot, row);
+            if (row == null) {
+                return Stacks.empty();
+            }
+            HostStack stack = container.observed(this, slot, row);
+            if (reading != null) {
+                reading.slots[slot] = stack;
+            }
+            return stack;
         }
         if (source != null) {
             return source.read(slot);

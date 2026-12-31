@@ -60,6 +60,27 @@ func (a *API) clearCounts(w int32) {
 	}
 }
 
+// Hold the lock until a write to the current host's mapping has finished.
+type inventoryReports struct {
+	mu   sync.Mutex
+	send func(id int32)
+}
+
+func (s serverThread) ReportInventoryChanges(send func(int32)) {
+	r := &s.ops.api.inventoryChanges
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.send = send
+}
+
+func (r *inventoryReports) touch(id int32) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.send != nil {
+		r.send(id)
+	}
+}
+
 type sectionKey struct{ w, x, y, z int32 }
 
 // revisions watches the counter of the one section whose copy in the plugin host a write is going to bring up to date.

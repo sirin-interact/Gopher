@@ -165,6 +165,13 @@ func (h *Host) reportChanges(r *ring.Region) {
 		}
 		src.ReportWorldCounts(report)
 	}
+	if src, ok := h.game.Core.(interface{ ReportInventoryChanges(func(int32)) }); ok {
+		var report func(int32)
+		if r != nil {
+			report = r.TouchShelf
+		}
+		src.ReportInventoryChanges(report)
+	}
 }
 
 func (h *Host) Prewake() {

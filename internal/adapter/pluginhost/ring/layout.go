@@ -11,7 +11,7 @@ import (
 
 const (
 	Magic   = 0x3142524548504f47 // "GOPHERB1"
-	Version = 8
+	Version = 9
 
 	OffMagic    = 0x00
 	OffVersion  = 0x08
@@ -71,7 +71,9 @@ const (
 
 	OffInputs     = OffInventories + PlayerSlots*8
 	OffAttributes = OffInputs + PlayerSlots*8
-	OffData       = OffAttributes + PlayerSlots*8
+	OffShelves    = OffAttributes + PlayerSlots*8
+	ShelfSlots    = 4096
+	OffData       = OffShelves + ShelfSlots*8
 
 	// CallFlag marks a call instead of an event in the status block.
 	CallFlag = 1 << 16
@@ -258,6 +260,14 @@ func (r *Region) publishPlayer(base uintptr, id, value int32) {
 		return
 	}
 	row.Store(uint64(id)<<32 | uint64(value))
+}
+
+// TouchShelf invalidates reads of a plugin inventory. Collisions cost a
+// fresh read, never a missed change. A zero counter disables reuse.
+func (r *Region) TouchShelf(id int32) {
+	if id > 0 {
+		at[atomic.Uint64](r, OffShelves+uintptr(id%ShelfSlots)*8).Add(1)
+	}
 }
 
 // SectionSlot maps a section to its counter. Neighbours within 16 sections never share one.

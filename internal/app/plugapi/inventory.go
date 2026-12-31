@@ -150,6 +150,7 @@ func (s *shelf) set(slot int, it item.Stack) {
 
 // shelves are the inventories that plugins know.
 type shelves struct {
+	changes   *inventoryReports
 	byID      map[int32]*shelf
 	byContent map[content]*shelf
 	last      int32
@@ -175,6 +176,10 @@ func (s *shelves) put(x *shelf) *shelf {
 }
 
 func (s *shelves) drop(x *shelf) {
+	if x.revisions != nil {
+		x.parts[0].Watch(nil)
+		s.changes.touch(x.id)
+	}
 	delete(s.byID, x.id)
 	delete(s.byContent, x.key)
 }
@@ -346,9 +351,15 @@ func (o ops) InvCreate(size, menu int32, title text.Text) (int32, error) {
 	// Watch the backing inventory so equal replacements and window clicks count too.
 	revisions := make([]int64, size)
 	x.revisions = revisions
-	x.parts[0].Watch(func(slot int) { revisions[slot]++ })
+	changes := o.api.shelves.changes
+	x.parts[0].Watch(func(slot int) {
+		revisions[slot]++
+		changes.touch(x.id)
+	})
 	x.key = content{x.parts[0], int(size)}
-	return o.api.shelves.put(x).id, nil
+	id := o.api.shelves.put(x).id
+	changes.touch(id)
+	return id, nil
 }
 
 func (a *API) freeInventory(id int32) {

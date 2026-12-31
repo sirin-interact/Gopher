@@ -107,6 +107,15 @@ public final class Region {
         return playerValue(Layout.OFF_PLAYER_WORLDS, id);
     }
 
+    /** A shared counter for plugin inventories. Different inventories can invalidate each other's reads. */
+    public long shelfRevision(int id) {
+        if (id <= 0 || unanswered) {
+            return 0;
+        }
+        long offset = Layout.OFF_SHELVES + (id % Layout.SHELF_SLOTS) * Long.BYTES;
+        return (long) LONGS.getVolatile(memory, offset);
+    }
+
     /** A positive revision identifies this session's inventory contents. */
     public int inventoryRevision(int id) {
         return playerValue(Layout.OFF_INVENTORIES, id);

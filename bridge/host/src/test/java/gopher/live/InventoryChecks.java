@@ -486,6 +486,63 @@ final class InventoryChecks {
         inventory.clear();
     }
 
+    public static void customInventoryReadsFollowTheCounter() {
+        Inventory inventory = Bukkit.createInventory(null, 9);
+        int id = ((HostInventory) inventory).id();
+        inventory.setItem(4, stones(2));
+        try {
+            gopher.link.TestRegion.shelfRevision(Live.region(), id, 1);
+            ItemStack held = inventory.getItem(4);
+            List<Integer> calls = core.record();
+            ItemStack other = inventory.getItem(4);
+            holds(other != held, "the same wrapper twice");
+            same(stones(2), other);
+            same(List.of(), calls);
+            inventory.getContents()[4] = null;
+            calls = core.record();
+            same(stones(2), inventory.getStorageContents()[4]);
+            same(4, inventory.first(Material.STONE));
+            same(null, inventory.getItem(0));
+            same(List.of(), calls);
+
+            Live.core().invSet(id, 4, Stacks.toWire(stones(2)));
+            gopher.link.TestRegion.shelfRevision(Live.region(), id, 2);
+            ItemStack current = inventory.getItem(4);
+            held.setAmount(6);
+            same(stones(2), current);
+            same(stones(2), inventory.getItem(4));
+
+            Lent.lender(new Lent.Lender() {
+                private boolean told;
+
+                @Override
+                public void hurry() {
+                    if (!told) {
+                        told = true;
+                        Live.core().invSet(id, 4, Stacks.toWire(stones(5)));
+                        gopher.link.TestRegion.shelfRevision(Live.region(), id, 3);
+                    }
+                }
+
+                @Override
+                public void collect(boolean isLast) {}
+
+                @Override
+                public void changed() {}
+            });
+            same(stones(5), inventory.getItem(4));
+            same(stones(5), inventory.getContents()[4]);
+            gopher.link.TestRegion.shelfRevision(Live.region(), id, 0);
+            Live.core().invSet(id, 4, Stacks.toWire(stones(3)));
+            same(stones(3), inventory.getItem(4));
+            Live.core().invSet(id, 4, gopher.gen.Item.EMPTY);
+            same(null, inventory.getContents()[4]);
+        } finally {
+            Lent.lender(null);
+            gopher.link.TestRegion.shelfRevision(Live.region(), id, 0);
+        }
+    }
+
     public static void repeatedReadsOfACustomSlotShareItsItem() {
         Inventory inventory = Bukkit.createInventory(null, 9);
         ItemStack source = stones(4);

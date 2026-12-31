@@ -34,6 +34,11 @@ public final class TestRegion {
         playerValue(region, Layout.OFF_PLAYER_WORLDS, id, world);
     }
 
+    public static void shelfRevision(Region region, int id, long revision) {
+        long offset = Layout.OFF_SHELVES + (id % Layout.SHELF_SLOTS) * Long.BYTES;
+        Region.LONGS.setVolatile(region.memory, offset, revision);
+    }
+
     public static void inventoryRevision(Region region, int id, int revision) {
         playerValue(region, Layout.OFF_INVENTORIES, id, revision);
     }

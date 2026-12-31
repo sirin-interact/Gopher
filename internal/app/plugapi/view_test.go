@@ -20,6 +20,57 @@ func (r *rig) stones(n int32) item.Stack {
 	return item.Stack{Item: r.item("minecraft:stone"), Count: n}
 }
 
+func TestInventoryChangeReports(t *testing.T) {
+	r := newRig(t)
+	r.do(func() {
+		core := r.api.Core()
+		reports := core.(interface{ ReportInventoryChanges(func(int32)) })
+		var calls []int32
+		reports.ReportInventoryChanges(func(id int32) { calls = append(calls, id) })
+		defer reports.ReportInventoryChanges(nil)
+		id, err := core.InvCreate(9, noMenu, text.Plain("Shop"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		v := r.api.Contents(id)[0]
+		v.Set(4, r.stones(2))
+		v.Set(4, r.stones(2))
+		row, err := core.InvSlot(id, 4)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if next, err := core.InvWriteBack(id, 4, row.Revision, r.stones(1)); err != nil || next == 0 {
+			t.Fatalf("write returned %d, %v", next, err)
+		}
+		if next, err := core.InvWriteBack(id, 4, row.Revision, r.stones(3)); err != nil || next != 0 {
+			t.Fatalf("stale write returned %d, %v", next, err)
+		}
+		if len(calls) != 4 {
+			t.Fatalf("creation and three changes reported as %v", calls)
+		}
+		for _, got := range calls {
+			if got != id {
+				t.Fatalf("reported %d instead of %d", got, id)
+			}
+		}
+		reports.ReportInventoryChanges(nil)
+		v.Set(1, r.stones(2))
+		if len(calls) != 4 {
+			t.Fatal("notified a host that has stopped")
+		}
+		var count int
+		reports.ReportInventoryChanges(func(int32) { count++ })
+		v.Set(2, r.stones(1))
+		if err := core.InvFree(id); err != nil {
+			t.Fatal(err)
+		}
+		v.Set(3, r.stones(2))
+		if count != 2 {
+			t.Errorf("wanted a change and removal, got %d reports", count)
+		}
+	})
+}
+
 func TestPluginInventoryViews(t *testing.T) {
 	r := newRig(t)
 	r.do(func() {

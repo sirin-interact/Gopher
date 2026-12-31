@@ -281,14 +281,15 @@ type API struct {
 	lastReading  int64
 	motd         *string // that a plugin has set
 
-	counts    countReports
-	revisions revisions
-	section   section
-	wanted    [world.Volume]uint16 // buffer for edits
-	moves     spare[event.PlayerMove]
-	hits      spare[event.EntityDamage]
-	steps     spare[event.EntityMove]
-	byPlugin  int // ops that run now and cause events which name their cause
+	counts           countReports
+	inventoryChanges inventoryReports
+	revisions        revisions
+	section          section
+	wanted           [world.Volume]uint16 // buffer for edits
+	moves            spare[event.PlayerMove]
+	hits             spare[event.EntityDamage]
+	steps            spare[event.EntityMove]
+	byPlugin         int // ops that run now and cause events which name their cause
 }
 
 // New returns an API without a game. Its listeners can be handed out before Attach.
@@ -344,7 +345,7 @@ func (a *API) forget() {
 	a.merchants = map[int32]*container.Trader{}
 	a.readings = map[int64]rereading{}
 	a.era++
-	a.shelves = shelves{byID: map[int32]*shelf{}, byContent: map[content]*shelf{}, last: a.shelves.last}
+	a.shelves = shelves{byID: map[int32]*shelf{}, byContent: map[content]*shelf{}, last: a.shelves.last, changes: &a.inventoryChanges}
 	a.panels = panels{byID: map[int32]*boards.Board{}, last: a.panels.last}
 	a.peers.clear()
 	a.bars.clear()

@@ -259,7 +259,9 @@ public final class Inventories {
         int number = type == InventoryType.PLAYER ? NONE : Registries.MENUS.of(menu);
         byte[] text = Texts.toBytes(shown);
         int id = Live.core().invCreate(size, number, text);
-        return enter(id, new InvInfo(type.name(), size, number, text, null, NONE), holder, shown);
+        HostInventory inventory = enter(id, new InvInfo(type.name(), size, number, text, null, NONE), holder, shown);
+        inventory.trackChanges();
+        return inventory;
     }
 
     /** Finds the inventory of a block again under its new number. Answers whether there still is one. */
