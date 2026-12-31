@@ -11,6 +11,7 @@ import java.lang.classfile.ClassFile;
 import java.lang.classfile.ClassModel;
 import java.lang.classfile.constantpool.StringEntry;
 import java.lang.constant.ClassDesc;
+import java.lang.reflect.AccessFlag;
 import java.net.URISyntaxException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -29,6 +30,26 @@ class GraftsTest {
     @Test
     void everyLineNamesAMethodThatExists() {
         Differences.VERSIONS.forEach(version -> new Grafts(Differences.of(version)).check());
+    }
+
+    @Test
+    void itemCopiesAcceptSingleStacksAndLists() {
+        String craft = "org.bukkit.craftbukkit.inventory.CraftItemStack";
+        byte[] empty = ClassFile.of().build(ClassDesc.of(craft), type -> {});
+        for (String version : Differences.VERSIONS) {
+            Grafts grafts = new Grafts(Differences.of(version));
+            ClassModel model = ClassFile.of().parse(grafts.graft(craft, empty));
+            Set<String> copies = new TreeSet<>();
+            for (var method : model.methods()) {
+                if (method.methodName().equalsString("asNMSCopy")) {
+                    assertTrue(method.flags().has(AccessFlag.STATIC));
+                    assertTrue(method.flags().has(AccessFlag.PUBLIC));
+                    copies.add(method.methodType().stringValue());
+                }
+            }
+            assertEquals(Set.of("(Lorg/bukkit/inventory/ItemStack;)Lnet/minecraft/world/item/ItemStack;",
+                    "(Ljava/util/List;)Ljava/util/List;"), copies, version);
+        }
     }
 
     @Test

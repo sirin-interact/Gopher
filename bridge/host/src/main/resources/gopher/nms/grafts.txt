@@ -645,6 +645,7 @@ class org.bukkit.craftbukkit.inventory.CraftItemStack extends org.bukkit.invento
 ItemStack handle
 void <init>(org.bukkit.inventory.ItemStack) = Bridges.fill
 static ItemStack asNMSCopy(org.bukkit.inventory.ItemStack) = Bridges.toOfficial
+static java.util.List asNMSCopy(java.util.List) = Bridges.copyItems
 static org.bukkit.inventory.ItemStack asBukkitCopy(ItemStack) = Bridges.fromOfficial
 static org.bukkit.inventory.ItemStack asBukkitCopy(net.minecraft.world.item.ItemInstance) = Bridges.fromOfficial
 static org.bukkit.craftbukkit.inventory.CraftItemStack getCraftStack(org.bukkit.inventory.ItemStack) = Bridges.same
