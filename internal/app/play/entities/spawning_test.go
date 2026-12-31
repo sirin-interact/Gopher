@@ -227,6 +227,45 @@ func TestNaturalSpawning(t *testing.T) {
 	equal(t, "only gentle ones in a peaceful world", [2]bool{len(b.of("spider")) > 0, len(b.of("zombie")) > 0}, [2]bool{true, false})
 }
 
+func TestNobodyStartsAboveTheGround(t *testing.T) {
+	b := newWild(t, oldBiome, &testSky{darkness: night})
+	b.place(-192, -62, -192, 191, -62, 191, "glass")
+	b.place(48, -61, -192, 191, -61, 191, "stone")
+	b.light(-64)
+	b.join("Anna", 8.5, -61, 8.5)
+	from := func(p geom.ChunkPos) (came int) {
+		x := spawning{b.Entities}
+		for n := range 8000 {
+			tk := &tick.Tick{Number: uint64(n)}
+			for _, k := range x.Regions(tk, nil) {
+				if k.X == p.X>>tick.RegionShift && k.Z == p.Z>>tick.RegionShift {
+					came += len(x.Compute(tk, 0, k, []geom.ChunkPos{p}, nil))
+				}
+			}
+		}
+		return came
+	}
+	equal(t, "groups that begin a block lower and come over", from(geom.ChunkPos{X: 2}), 0)
+	equal(t, "some begin on the ground itself", from(geom.ChunkPos{X: 3}) > 0, true)
+}
+
+func TestHarmfulBlocksKeepBeingsAway(t *testing.T) {
+	everyVersion(t, func(t *testing.T, b *lab) {
+		for block, safe := range map[string][]string{
+			"wither_rose": {"wither_skeleton"}, "powder_snow": {"stray", "polar_bear"}, "sweet_berry_bush[age=3]": nil,
+			"cobweb": {"zombie", "stray", "wither_skeleton", "polar_bear", "cow"},
+		} {
+			for _, name := range []string{"zombie", "stray", "wither_skeleton", "polar_bear", "cow"} {
+				for up := range int32(2) {
+					b.blocks.Fill(4, 64, 4, 4, 65, 4, "air")
+					b.blocks.Put(4, 64+up, 4, block)
+					equal(t, fmt.Sprintf("%s with %s %d above the ground", name, block, up), b.roomy(b.rooms[0], b.Types.ID(key.MC(name)), geom.BlockPos{X: 4, Y: 64, Z: 4}), slices.Contains(safe, name))
+				}
+			}
+		}
+	})
+}
+
 func TestCapsBelongToPlayers(t *testing.T) {
 	sky := &testSky{darkness: night}
 	b := newWild(t, oldBiome, sky)
