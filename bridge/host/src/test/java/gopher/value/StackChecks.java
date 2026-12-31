@@ -105,6 +105,44 @@ final class StackChecks {
         same(5, written.size());
     }
 
+    public static void countWritesKeepTheLinkedComponents() {
+        List<Item> written = new ArrayList<>();
+        List<Integer> counts = new ArrayList<>();
+        HostStack stack = Stacks.mirror(Stacks.toWire(new ItemStack(Material.STONE, 2)),
+                changed -> written.add(Stacks.toWire(changed)));
+        stack.twin(new HostStack.Twin() {
+            @Override
+            public void pull(HostStack stack) {}
+
+            @Override
+            public void push(HostStack stack) {
+                counts.add(null);
+            }
+
+            @Override
+            public void pushCount(HostStack stack, int count) {
+                same(stack.getAmount(), count);
+                counts.add(count);
+            }
+        });
+        stack.view().setAmount(4);
+        stack.setAmount(4);
+        same(List.of(4, 4), counts);
+        same(2, written.size());
+        same(stack, Stacks.fromWire(written.getLast()));
+
+        counts.clear();
+        stack.setAmount(0);
+        stack.setAmount(3);
+        stack.setAmount(-1);
+        stack.setAmount(2);
+        stack.setType(Material.DIRT);
+        same(5, counts.size());
+        holds(counts.stream().allMatch(n -> n == null), "the whole stack must be written");
+        same(7, written.size());
+        same(stack, Stacks.fromWire(written.getLast()));
+    }
+
     public static void bridgeCarriesOnlyDifferences() {
         ItemStack stack = new ItemStack(Material.IRON_PICKAXE);
         same(0, Stacks.toWire(stack).patch().length);

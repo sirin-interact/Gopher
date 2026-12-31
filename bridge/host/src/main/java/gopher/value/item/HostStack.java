@@ -52,6 +52,11 @@ public final class HostStack extends CraftItemStack {
 
         /** Brings changes from here to the other form. */
         void push(HostStack stack);
+
+        /** The type and components are unchanged and both amounts are positive. */
+        default void pushCount(HostStack stack, int count) {
+            push(stack);
+        }
     }
 
     HostStack(ItemKind kind, int count, Compound patch) {
@@ -206,8 +211,14 @@ public final class HostStack extends CraftItemStack {
     @Override
     public void setAmount(int amount) {
         pull();
+        int before = data.count;
         data.count = amount;
-        changed();
+        if (data.twin != null && before > 0 && amount > 0 && !data.kind.isAir()) {
+            data.twin.pushCount(data, amount);
+            report();
+        } else {
+            changed();
+        }
     }
 
     @Override
