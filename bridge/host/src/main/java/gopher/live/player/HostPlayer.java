@@ -410,11 +410,14 @@ public abstract class HostPlayer extends HostHuman implements Player {
 
     @Override
     public World getWorld() {
-        if (Live.onServerThread() && isInWorld() && Live.players().isCurrent(this)) {
-            int world = Live.region().playerWorld(getEntityId());
+        if (isInWorld() && Live.players().isCurrent(this)) {
+            int id = getEntityId();
+            int world = Live.region().playerWorld(id);
             if (world >= 0) {
                 World current = Live.worlds().byId(world);
-                if (current != null) {
+                // A transfer or reconnect can race an off-thread lookup.
+                if (current != null && (Live.onServerThread()
+                        || getEntityId() == id && Live.players().isCurrent(this) && Live.region().playerWorld(id) == world)) {
                     return current;
                 }
             }
