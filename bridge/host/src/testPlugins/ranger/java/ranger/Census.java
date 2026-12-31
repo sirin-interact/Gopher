@@ -157,7 +157,10 @@ final class Census {
         keeps(Horse.class, "domestication", 40, Horse::setDomestication, Horse::getDomestication);
         keeps(Horse.class, "most domestication", 60, Horse::setMaxDomestication, Horse::getMaxDomestication);
         keeps(Horse.class, "jumps", 0.9, Horse::setJumpStrength, Horse::getJumpStrength);
-        keeps(Horse.class, "eating", true, Horse::setEating, Horse::isEating);
+        keeps(Horse.class, "eating", true, (one, on) -> {
+            one.setAware(false); // or it may think of something else
+            one.setEating(on);
+        }, Horse::isEating);
         keeps(Donkey.class, "chest", true, ChestedHorse::setCarryingChest, ChestedHorse::isCarryingChest);
         keeps(SkeletonHorse.class, "trap", true, SkeletonHorse::setTrapped, SkeletonHorse::isTrapped);
         keeps(Llama.class, "strength", 4, Llama::setStrength, Llama::getStrength);
