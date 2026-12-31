@@ -166,11 +166,19 @@ func witchThrows(rank int8) goal {
 	}, end: halts}
 }
 
-// witchAims brings a witch close to somebody. It returns true when the next potion flies, which it does from as far as she sees. One that would
-// fly while she drinks is lost.
+// witchAims is pelts for witches. A potion that would fly while she drinks is lost.
 func (t *thought) witchAims(o *entity.Entity) bool {
+	return t.pelts(o, witchReach, 1, witchReload) && t.m.Nature.(*Witch).drinks == 0
+}
+
+// pelts brings a being so close to somebody, and stops it when it has seen him for so many ticks. It returns true when it throws the next thing, which
+// it does from as far as it sees.
+func (t *thought) pelts(o *entity.Entity, near float64, sure, pause int32) bool {
 	m, sees := &t.m.mind, t.sees(o)
-	if sees && between(o.Body.Pos, t.b.Pos) <= witchReach*witchReach {
+	if m.sighted++; !sees {
+		m.sighted = 0
+	}
+	if m.sighted >= sure && between(o.Body.Pos, t.b.Pos) <= near*near {
 		t.halt()
 		t.face(o)
 	} else {
@@ -180,8 +188,8 @@ func (t *thought) witchAims(o *entity.Entity) bool {
 	if m.rest--; m.rest > 0 || !sees {
 		return false
 	}
-	m.rest = witchReload
-	return t.m.Nature.(*Witch).drinks == 0
+	m.rest = pause
+	return true
 }
 
 // witchMends makes a witch heal those who fight in its raid.

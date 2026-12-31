@@ -2,6 +2,7 @@ package entities
 
 import (
 	"math"
+	"slices"
 
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/entity/path"
@@ -16,7 +17,8 @@ type mind struct {
 
 	// Where it goes.
 	way     []geom.BlockPos
-	at      int // place in way
+	at      int  // place in way
+	low     bool // whether it goes along the ground of the water, after somebody who is not in there
 	pace    float64
 	goal    geom.Vec3     // that way was found for
 	from    geom.BlockPos // where way began
@@ -249,7 +251,7 @@ const (
 // steer turns the wish to be somewhere into the way the legs go.
 func (t *thought) steer() {
 	m, b, w := t.m, t.b, &t.m.mind.want
-	speed := float32(w.pace * m.power(&t.w.s.known).speed)
+	speed := float32(t.hurries(w.pace * m.power(&t.w.s.known).speed))
 	if m.kind.wings != nil {
 		speed = t.wingbeat()
 	}
@@ -271,14 +273,18 @@ func (t *thought) steer() {
 		if d.X*d.X+d.Y*d.Y+d.Z*d.Z < leastWay {
 			return
 		}
-		b.Rot.Yaw = turned(geom.Rot{Yaw: towards(b.Rot.Yaw, yawTo(d), sharpestTurn)}).Yaw
+		most := float32(sharpestTurn)
+		if m.kind.turns > 0 {
+			most = m.kind.turns
+		}
+		b.Rot.Yaw = turned(geom.Rot{Yaw: towards(b.Rot.Yaw, yawTo(d), most)}).Yaw
 		t.gait.ahead, t.gait.pace = float64(speed), speed
 		if t.gait.heads = true; m.kind.wings != nil {
 			// Never level: at the right height it sinks.
 			if t.gait.rise = float64(speed); d.Y <= 0 {
 				t.gait.rise = -t.gait.rise
 			}
-		} else if !(m.kind.strict && t.free()) && t.blocked(d) {
+		} else if !t.strict() && t.blocked(d) {
 			t.gait.jump, w.hopping = true, true
 		}
 	}
@@ -306,7 +312,8 @@ func (t *thought) slide() {
 // blocked reports whether a being has to jump to get on.
 func (t *thought) blocked(d geom.Vec3) bool {
 	b := t.legs()
-	if d.Y > t.m.power(&t.w.s.known).step && d.X*d.X+d.Z*d.Z < float64(max(1, b.Size.Width)) {
+	step := t.m.power(&t.w.s.known).step
+	if (d.Y > step || d.Y == step && t.m.kind.tamely && t.free()) && d.X*d.X+d.Z*d.Z < float64(max(1, b.Size.Width)) {
 		return true
 	}
 	p := blockAt(b.Pos)
@@ -532,10 +539,11 @@ func (t *thought) foothold(who *path.Walker) geom.BlockPos {
 }
 
 func (t *thought) finds(to geom.Vec3, pace float64, reach int32) bool {
-	if t.glides(to) {
+	m, b, f := &t.m.mind, t.legs(), t.w.paths
+	m.low = t.m.kind.tamely && t.free() && t.after != 0 && t.after == m.target && !t.preyInWater()
+	if !m.low && t.glides(to) {
 		return t.glide(to, pace, reach)
 	}
-	m, b, f := &t.m.mind, t.legs(), t.w.paths
 	if !b.OnGround && t.m.fluids.Water <= 0 && t.m.fluids.Lava <= 0 {
 		return false // nobody turns around in the air
 	}
@@ -552,6 +560,14 @@ func (t *thought) finds(to geom.Vec3, pace float64, reach int32) bool {
 	m.way, found = f.Find(m.way, who, from, goal, reach, float32(max(limit, leastLimit)), int(limit*visitsPerBlock))
 	m.toll = int32(f.Looked - before)
 	t.w.toll = m.toll
+	if m.low && len(m.way) > 0 {
+		m.way = slices.Insert(m.way, 0, from)
+		for i := range m.way {
+			for t.w.wet(m.way[i]) && t.w.wet(beside(m.way[i], geom.Down)) {
+				m.way[i].Y--
+			}
+		}
+	}
 	m.origin, m.from, m.slow, m.goal, m.since, t.looked = b.Pos, blockAt(b.Pos), 0, to, t.w.s.clock, true
 	t.stepsOn()
 	return found
@@ -560,7 +576,7 @@ func (t *thought) finds(to geom.Vec3, pace float64, reach int32) bool {
 // leave is walk for a goal that begins with it. It returns whether there is a way at least part of the distance.
 func (t *thought) leave(to geom.Vec3, pace float64) bool {
 	reach := int32(1)
-	if t.m.kind.strict && t.free() {
+	if t.strict() {
 		reach = 0
 	}
 	t.walk(to, pace, reach)
@@ -580,7 +596,7 @@ func (t *thought) follow() {
 	if !t.walking() || m.unsure {
 		return
 	}
-	if t.m.kind.strict && t.free() {
+	if t.strict() || m.low && t.free() {
 		t.seaFollows()
 		return
 	}
@@ -625,7 +641,7 @@ func (t *thought) place(side, up int32, away *geom.Vec3) (best geom.Vec3, found 
 
 // spot is place. With grounded it passes over what is in the air, instead of taking the ground below.
 func (t *thought) spot(side, up int32, away *geom.Vec3, grounded bool) (best geom.Vec3, found bool) {
-	if t.free() {
+	if t.free() && !t.m.kind.tamely {
 		return t.openSpot(side, up, away)
 	}
 	m, f, here := &t.m.mind, t.w.paths, blockAt(t.legs().Pos)
@@ -644,6 +660,18 @@ func (t *thought) spot(side, up int32, away *geom.Vec3, grounded bool) (best geo
 		}
 		if p = f.Ground(p, 2*up); grounded && p.Y < here.Y+d.Y {
 			continue
+		}
+		if t.m.kind.tamely && t.free() { // it stays in the water, on its ground
+			if !t.legs().OnGround {
+				return best, false
+			}
+			if !t.w.wet(p) {
+				continue
+			}
+			for t.w.wet(geom.BlockPos{X: p.X, Y: p.Y - 1, Z: p.Z}) {
+				p.Y--
+			}
+			return middle(p), true
 		}
 		if k := t.treads(); k.skims && f.Kind(p) == path.Lava {
 			p = f.Surface(p)

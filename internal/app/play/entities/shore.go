@@ -125,14 +125,123 @@ func shoreTravels(t *thought, to geom.Vec3) {
 	}
 }
 
-// shoreCrawls slows a being down as long as it is out of the water.
-func shoreCrawls(t *thought, most float64) {
-	m := &t.m.mind
-	if t.m.fluids.Water > 0 {
-		m.pace = max(m.pace, 1)
-		return
+const (
+	shoreTurn = 10    // degrees that their bodies turn in a tick
+	shoreLift = 0.005 // blocks per tick by which water carries frogs up
+	shoreSide = 10    // blocks to each side that they go at a time
+	shoreUp   = 7
+
+	shoreSight = 16 // blocks from which they notice players
+
+	shoreFirst = 150 // ticks after which some of them give a way up
+	shoreLast  = 250 // and all of them
+)
+
+const shoreLooksEvery = 20 // ticks
+
+// shoreEyes is whom a being has noticed.
+type shoreEyes struct{ seen entity.ID }
+
+// shoreLooks reports whether one of the senses of a being is at work in this tick. Each being has times of its own for each of them.
+func (t *thought) shoreLooks(sense uint32) bool {
+	lot := int32((uint32(t.e.ID)*2+sense)*2654435769>>16%(shoreLooksEvery/2)) * 2 // it aims in every second tick
+	return (t.e.Age+int32(t.e.ID)+lot)%shoreLooksEvery == 0
+}
+
+// shoreNotices makes a being hunt whom one sense has found as soon as the other one thinks of it.
+func shoreNotices(rank int8, eyes func(m *Mob) *shoreEyes, finds func(t *thought) *entity.Entity, stay func(t *thought) bool) goal {
+	return goal{name: "nearest_attackable", rank: rank, uses: aims, begin: func(t *thought) bool {
+		x := eyes(t.m)
+		if t.shoreLooks(0) {
+			x.seen = 0
+			if o := finds(t); o != nil {
+				x.seen = o.ID
+			}
+		}
+		if x.seen == 0 || !t.shoreLooks(1) {
+			return false
+		}
+		o, _ := t.mob(x.seen)
+		if x.seen = 0; t.fair(o) == nil {
+			return false
+		}
+		t.aim(o, AtPrey)
+		return true
+	}, stay: stay, end: gives}
+}
+
+// shoreLegs leaves a being a share of its speed on land.
+func shoreLegs(share float64) func(*thought, float64) float64 {
+	return func(_ *thought, speed float64) float64 { return speed * share }
+}
+
+// shoreSwims lets a being push where its nose points.
+func (t *thought) shoreSwims(g gait, lift float64) bool {
+	t.b.Vel.Y += lift
+	t.seaNoses(g, t.m.kind.cruise)
+	return t.seaGlides(0)
+}
+
+// shoreRoams is for those that never rest: where one way ends the next one begins, or whatever else picks starts.
+func shoreRoams(rank int8, picks func(t *thought) bool) goal {
+	return goal{name: "random_stroll", rank: rank, uses: walks, begin: func(t *thought) bool {
+		return len(t.e.Riders) == 0 && t.mayLook() && picks(t)
+	}, stay: func(t *thought) bool { return t.walking() && !t.shoreTires() }, end: halts}
+}
+
+// shoreTires reports whether a being gives its way up, which happens at some time between two.
+func (t *thought) shoreTires() bool {
+	left := shoreLast - int32(t.w.s.clock-t.m.mind.since)
+	return left <= shoreLast-shoreFirst && t.m.mind.dice.below(max(left/2, 1)) == 0
+}
+
+// shoreCuts returns where a straight way to a place ends when something is in the way.
+func (t *thought) shoreCuts(to geom.Vec3) geom.Vec3 {
+	at := t.b.Pos
+	hit, met := t.w.space.Trace(at, to)
+	if far := math.Sqrt(between(at, to)); met && far > 0 {
+		part := max(math.Sqrt(between(at, hit.At))-0.01, 0) / far
+		to = geom.Vec3{X: at.X + (to.X-at.X)*part, Y: at.Y + (to.Y-at.Y)*part, Z: at.Z + (to.Z-at.Z)*part}
 	}
-	m.pace, m.want.pace = min(m.pace, most), min(m.want.pace, most)
+	return to
+}
+
+// shoreLifts returns the place above one on the ground of the water, where there is water, too.
+func (t *thought) shoreLifts(at geom.BlockPos) geom.BlockPos {
+	over := beside(at, geom.Up)
+	if t.w.wet(at) && t.w.wet(over) && !t.w.wet(beside(at, geom.Down)) {
+		return over
+	}
+	return at
+}
+
+// shoreGoes takes a being to any place around, in the water up to what is in the way.
+func (t *thought) shoreGoes(pace float64, side, up int32) bool {
+	if !t.free() {
+		to, ok := t.spot(side, up, nil, true)
+		return ok && t.leave(to, pace)
+	}
+	d, here := &t.m.mind.dice, blockAt(t.b.Pos)
+	for range placeTries {
+		p := geom.BlockPos{X: here.X + d.spread(side), Y: here.Y + d.spread(up), Z: here.Z + d.spread(side)}
+		if p = blockAt(t.shoreCuts(middle(p))); t.w.wet(p) {
+			if t.m.kind.lifts {
+				p = t.shoreLifts(p)
+			}
+			return t.leave(middle(p), pace)
+		}
+	}
+	return false
+}
+
+// shoreMeets takes a being closer to a player whom it sees.
+func (t *thought) shoreMeets(pace float64) bool {
+	const near = 3
+	p, far := t.nearest()
+	if p == nil || far > shoreSight*shoreSight || far <= near*near || !t.sees(p.Entity) {
+		return false
+	}
+	return t.leave(p.Body.Pos, pace)
 }
 
 const (
