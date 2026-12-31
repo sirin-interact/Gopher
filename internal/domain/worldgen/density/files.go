@@ -52,6 +52,15 @@ func (d Dir) JSON(kind, id string) ([]byte, error) {
 	return data, nil
 }
 
+// Structure returns a file with blocks: data/<namespace>/structure/<path>.nbt.
+func (d Dir) Structure(id string) ([]byte, error) {
+	ns, path, err := splitID("structure", id)
+	if err != nil {
+		return nil, err
+	}
+	return os.ReadFile(filepath.Join(string(d), "data", ns, "structure", filepath.FromSlash(path)+".nbt"))
+}
+
 // splitID splits an id into a namespace, a path, and checks both.
 func splitID(kind, id string) (ns, path string, err error) {
 	if !validName(kind) || kind == "" || strings.Contains(kind, "..") {

@@ -57,6 +57,16 @@ func (l layers) JSON(kind, id string) ([]byte, error) {
 	return nil, fs.ErrNotExist
 }
 
+func (l layers) Structure(id string) ([]byte, error) {
+	for _, d := range l {
+		raw, err := d.Structure(id)
+		if !errors.Is(err, fs.ErrNotExist) {
+			return raw, err
+		}
+	}
+	return nil, fs.ErrNotExist
+}
+
 func options(tb testing.TB, dimension, datapack string) chunks.Options {
 	d := data(tb)
 	files := layers{density.Dir(filepath.Join(where, version))}

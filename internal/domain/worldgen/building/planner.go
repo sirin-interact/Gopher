@@ -1,0 +1,332 @@
+// Package building makes structures: where they begin, of which pieces they are, and what each piece puts into a chunk.
+package building
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"strings"
+
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/structure"
+	"github.com/sirin-interact/gopher/internal/domain/worldgen/random"
+)
+
+// ErrUnsupported is what every error about something wraps that this package does not know, such as a new type of structure.
+var ErrUnsupported = errors.New("not supported")
+
+const biomeKey key.Key = "minecraft:worldgen/biome"
+
+// Files finds the files of data packs. The kind is a folder below worldgen, ids have a namespace.
+type Files interface {
+	JSON(kind, id string) ([]byte, error)
+	Structure(id string) ([]byte, error) // the file with the blocks
+}
+
+// Land is what a structure asks about the land before there is any.
+type Land interface {
+	// Biome returns the biome of a cell of four blocks.
+	Biome(x, y, z int32) uint16
+	// Free returns the first height above the ground of a column. With floor water counts as nothing.
+	Free(x, z int32, floor bool) int32
+}
+
+// Piece is a part of a structure.
+type Piece interface {
+	Box() Box
+	Save() *nbt.Compound // as chunks have it
+}
+
+// Start is a structure with all its pieces, in the chunk where it begins.
+type Start struct {
+	ID     string
+	Number int32 // of the kind among all of its step
+	X, Z   int32 // the chunk
+	Pieces []Piece
+}
+
+// Options describes a dimension.
+type Options struct {
+	Seed           int64
+	Data           *registry.Data
+	Files          Files
+	Bottom, Height int32
+	SeaLevel       int32
+	Biomes         func(uint16) bool // whether the dimension has a biome
+}
+
+// Planner finds the structures of a dimension. It does not change, so many goroutines may use it.
+type Planner struct {
+	Options
+	seed      int64
+	sets      []*set
+	pools     map[string]*pool
+	templates map[string]*template
+}
+
+// set is a group of structures of which one comes at each place.
+type set struct {
+	id        string
+	placement placement
+	entries   []setEntry
+	total     int32
+}
+
+type setEntry struct {
+	kind   *kind
+	weight int32
+}
+
+// kind is one file of a structure.
+type kind struct {
+	id     string
+	biomes []bool // where it may be
+	step   string
+	adapts string // how the land fits itself to it
+	layout layout
+}
+
+// layout finds the pieces of one type of structure.
+type layout interface {
+	// find returns the place where the biome counts and what makes the pieces after that, or false for no structure.
+	find(s *site) (at geom.BlockPos, build func() []Piece, ok bool)
+}
+
+// site is a chunk where a structure is about to begin.
+type site struct {
+	*Planner
+	land Land
+	r    *random.WorldGen
+	x, z int32 // the chunk
+}
+
+// layouts has a reader for each type of structure.
+var layouts = map[string]func(p *Planner, raw json.RawMessage) (layout, error){}
+
+// NewPlanner reads the sets of structures with these names, in the order in which the game has them.
+func NewPlanner(o Options, sets []string) (*Planner, error) {
+	p := &Planner{Options: o, seed: o.Seed, pools: map[string]*pool{}, templates: map[string]*template{}}
+	kinds := map[string]*kind{}
+	byID := map[string]*set{}
+	for _, id := range sets {
+		raw, err := o.Files.JSON("structure_set", id)
+		if err != nil {
+			return nil, err
+		}
+		var f struct {
+			Placement  json.RawMessage
+			Structures []struct {
+				Structure string
+				Weight    int32
+			}
+		}
+		if err := json.Unmarshal(raw, &f); err != nil {
+			return nil, fmt.Errorf("%s: %w", id, err)
+		}
+		s := &set{id: id}
+		if s.placement, err = p.placement(f.Placement); err != nil {
+			return nil, fmt.Errorf("%s: %w", id, err)
+		}
+		byID[id] = s
+		somewhere := false
+		for _, e := range f.Structures {
+			k := kinds[e.Structure]
+			if k == nil {
+				if k, err = p.kind(e.Structure); err != nil {
+					return nil, err
+				}
+				kinds[e.Structure] = k
+			}
+			s.entries = append(s.entries, setEntry{k, e.Weight})
+			s.total += e.Weight
+			for b, in := range k.biomes {
+				somewhere = somewhere || in && o.Biomes(uint16(b))
+			}
+		}
+		if somewhere {
+			p.sets = append(p.sets, s)
+		}
+	}
+	for _, s := range byID {
+		if at, ok := s.placement.(*spread); ok && at.exclusion != nil {
+			other := byID[at.exclusion.set]
+			if other == nil {
+				return nil, fmt.Errorf("%s keeps away from %s, which is not there", s.id, at.exclusion.set)
+			}
+			at.exclusion.other = other.placement
+		}
+	}
+	return p, nil
+}
+
+// kind reads the file of a structure.
+func (p *Planner) kind(id string) (*kind, error) {
+	raw, err := p.Files.JSON("structure", id)
+	if err != nil {
+		return nil, err
+	}
+	var f struct {
+		Type   string
+		Biomes json.RawMessage
+		Step   string
+		Adapts string `json:"terrain_adaptation"`
+	}
+	if err := json.Unmarshal(raw, &f); err != nil {
+		return nil, fmt.Errorf("%s: %w", id, err)
+	}
+	k := &kind{id: id, step: f.Step, adapts: f.Adapts}
+	if k.biomes, err = p.biomes(f.Biomes); err != nil {
+		return nil, fmt.Errorf("%s: %w", id, err)
+	}
+	read := layouts[strings.TrimPrefix(f.Type, "minecraft:")]
+	if read == nil {
+		return nil, fmt.Errorf("%w: %s is a %s", ErrUnsupported, id, f.Type)
+	}
+	if k.layout, err = read(p, raw); err != nil {
+		return nil, fmt.Errorf("%s: %w", id, err)
+	}
+	return k, nil
+}
+
+// biomes reads one biome, a list of them or a tag.
+func (p *Planner) biomes(raw json.RawMessage) ([]bool, error) {
+	reg := p.Data.Reg[biomeKey]
+	if reg == nil {
+		return nil, errors.New("there are no biomes")
+	}
+	of := make([]bool, len(reg.Keys))
+	var names []string
+	var one string
+	if json.Unmarshal(raw, &one) == nil {
+		names = []string{one}
+	} else if err := json.Unmarshal(raw, &names); err != nil {
+		return nil, err
+	}
+	for _, n := range names {
+		if strings.HasPrefix(n, "#") {
+			ids, ok := p.Data.TagsOf(biomeKey)[key.Key(n[1:])]
+			if !ok {
+				return nil, fmt.Errorf("there is no tag %s", n)
+			}
+			for _, id := range ids {
+				of[id] = true
+			}
+			continue
+		}
+		id := reg.ID(key.Key(n))
+		if id == registry.None {
+			return nil, fmt.Errorf("there is no biome %s", n)
+		}
+		of[id] = true
+	}
+	return of, nil
+}
+
+// Prepare finds the places that depend on the biomes of the whole world. It has to be called once before Starts.
+func (p *Planner) Prepare(land Land) {
+	for _, s := range p.sets {
+		if r, ok := s.placement.(*rings); ok {
+			r.measure(land)
+		}
+	}
+}
+
+// Starts returns the structures that begin in a chunk.
+func (p *Planner) Starts(land Land, x, z int32) []*Start {
+	var l []*Start
+	for _, s := range p.sets {
+		if s.placement.begins(x, z) {
+			if made := p.begin(s, land, x, z); made != nil {
+				l = append(l, made)
+			}
+		}
+	}
+	return l
+}
+
+// begin tries the structures of a set until one fits.
+func (p *Planner) begin(s *set, land Land, x, z int32) *Start {
+	if len(s.entries) == 1 {
+		return p.try(s.entries[0].kind, land, x, z)
+	}
+	r := random.NewWorldGen(random.NewLegacy(0))
+	r.SetLargeFeatureSeed(p.seed, x, z)
+	left, total := append([]setEntry(nil), s.entries...), s.total
+	for len(left) > 0 {
+		k, i := r.IntN(total), 0
+		for ; i < len(left)-1; i++ {
+			if k -= left[i].weight; k < 0 {
+				break
+			}
+		}
+		if made := p.try(left[i].kind, land, x, z); made != nil {
+			return made
+		}
+		total -= left[i].weight
+		left = append(left[:i], left[i+1:]...)
+	}
+	return nil
+}
+
+func (p *Planner) try(k *kind, land Land, x, z int32) *Start {
+	s := &site{Planner: p, land: land, r: random.NewWorldGen(random.NewLegacy(0)), x: x, z: z}
+	s.r.SetLargeFeatureSeed(p.seed, x, z)
+	at, build, ok := k.layout.find(s)
+	if !ok || !k.biomes[land.Biome(at.X>>2, at.Y>>2, at.Z>>2)] {
+		return nil
+	}
+	pieces := build()
+	if len(pieces) == 0 {
+		return nil
+	}
+	return &Start{ID: k.id, X: x, Z: z, Pieces: pieces}
+}
+
+// template is a file with blocks, which many pieces share.
+type template struct {
+	*structure.Structure
+	id     string
+	joints [4][]joint // by turn, as the game goes through them
+}
+
+// template reads a file once.
+func (p *Planner) template(id string) (*template, error) {
+	if t := p.templates[id]; t != nil {
+		return t, nil
+	}
+	raw, err := p.Files.Structure(id)
+	if errors.Is(err, fs.ErrNotExist) { // the game has pools with files that are not there, and goes on with nothing
+		t := &template{Structure: &structure.Structure{}, id: id}
+		p.templates[id] = t
+		return t, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	tag, err := structure.Unpack(raw)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", id, err)
+	}
+	s, err := structure.Read(p.Data, tag)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", id, err)
+	}
+	t := &template{Structure: s, id: id}
+	if err := t.findJoints(p.Data); err != nil {
+		return nil, fmt.Errorf("%s: %w", id, err)
+	}
+	p.templates[id] = t
+	return t, nil
+}
+
+// box returns what the template covers when it is turned and put to a place.
+func (t *template) box(turn structure.Turn, at geom.BlockPos) Box {
+	low, high := structure.Pose{Turn: turn}.Box(t.Size)
+	return Box{at.X + low.X, at.Y + low.Y, at.Z + low.Z, at.X + high.X, at.Y + high.Y, at.Z + high.Z}
+}
+
+var turnNames = [4]string{"NONE", "CLOCKWISE_90", "CLOCKWISE_180", "COUNTERCLOCKWISE_90"}

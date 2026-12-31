@@ -9,6 +9,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/worldgen/building"
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/climate"
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/feature"
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/terrain"
@@ -19,6 +20,7 @@ const biomes key.Key = "minecraft:worldgen/biome"
 // Files finds the JSON of data packs. The kind is a folder below worldgen, the id has a namespace.
 type Files interface {
 	JSON(kind, id string) ([]byte, error)
+	Structure(id string) ([]byte, error) // the blocks of a structure
 }
 
 // Options describes a dimension.
@@ -29,6 +31,7 @@ type Options struct {
 	Settings       string // id of the noise settings
 	Biomes         string // overworld and nether for the presets of those names, the_end, or the id of the only biome
 	Bottom, Height int32
+	Structures     []string // ids of the sets of structures, in the order of the game; none for land without
 }
 
 // Generator makes the chunks of one dimension. Many goroutines may use it, each with a Maker of its own.
@@ -38,6 +41,8 @@ type Generator struct {
 	ground *terrain.Dimension
 	plan   *feature.Plan
 	biomes []biome // by number
+
+	planner *building.Planner // nil without structures
 }
 
 // biome is what a biome says about its land.
@@ -147,9 +152,36 @@ func New(o Options) (*Generator, error) {
 	if g.plan, err = book.Plan(lists); err != nil {
 		return nil, err
 	}
-	g.ground, err = w.NewDimension(o.Height, source, all, func(b uint16) []*terrain.Carver { return g.biomes[b].carvers })
-	return g, err
+	if g.ground, err = w.NewDimension(o.Height, source, all, func(b uint16) []*terrain.Carver { return g.biomes[b].carvers }); err != nil {
+		return nil, err
+	}
+	if len(o.Structures) > 0 {
+		has := make([]bool, len(reg.Keys))
+		for _, id := range used {
+			has[id] = true
+		}
+		g.planner, err = building.NewPlanner(building.Options{
+			Seed: o.Seed, Data: o.Data, Files: o.Files, Bottom: o.Bottom, Height: o.Height, SeaLevel: w.SeaLevel, Biomes: func(b uint16) bool { return has[b] },
+		}, o.Structures)
+		if err != nil {
+			return nil, err
+		}
+		h, err := g.ground.NewHeights()
+		if err != nil {
+			return nil, err
+		}
+		g.planner.Prepare(land{h, source})
+	}
+	return g, nil
 }
+
+// land answers what structures ask.
+type land struct {
+	*terrain.Heights
+	source climate.Source
+}
+
+func (l land) Biome(x, y, z int32) uint16 { return l.source.At(x, y, z) }
 
 // source returns where biomes are and which there are, in the order of the game.
 func (o *Options) source(w *terrain.World) (climate.Source, []uint16, error) {
@@ -194,12 +226,25 @@ func (o *Options) source(w *terrain.World) (climate.Source, []uint16, error) {
 type Maker struct {
 	g      *Generator
 	ground *terrain.Maker
+	land   land
 }
 
 // NewMaker returns a maker with memory of its own.
 func (g *Generator) NewMaker() (*Maker, error) {
 	m, err := g.ground.NewMaker()
-	return &Maker{g: g, ground: m}, err
+	if err != nil {
+		return nil, err
+	}
+	h, err := g.ground.NewHeights()
+	return &Maker{g: g, ground: m, land: land{h, g.ground.Source}}, err
+}
+
+// Starts returns the structures that begin in a chunk.
+func (m *Maker) Starts(x, z int32) []*building.Start {
+	if m.g.planner == nil {
+		return nil
+	}
+	return m.g.planner.Starts(m.land, x, z)
 }
 
 // Ground returns a chunk with nothing on its ground.
