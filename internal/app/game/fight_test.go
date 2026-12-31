@@ -511,6 +511,16 @@ func TestSticksAndBooks(t *testing.T) {
 				t.Errorf("Alice knows sticks %v and holds %v", r.progress.Knows(who.body.Entity, "minecraft:stick"), who.screen.Inv.Get(0))
 			}
 		})
+		for _, recipes := range []string{"'minecraft:nothing','minecraft:chest'", ""} { // such a book teaches nothing and is used up all the same
+			r.must("give Alice minecraft:knowledge_book[minecraft:recipes=[" + recipes + "]]")
+			a.push(in.Use{})
+			a.settle()
+			r.do(func() {
+				if r.progress.Knows(who.body.Entity, "minecraft:chest") || !who.screen.Inv.Get(0).Empty() {
+					t.Errorf("a book of %q: Alice knows chests %v and holds %v", recipes, r.progress.Knows(who.body.Entity, "minecraft:chest"), who.screen.Inv.Get(0))
+				}
+			})
+		}
 		r.must("op Alice")
 		r.must("gamemode creative Alice")
 		r.must("give Alice minecraft:debug_stick")
