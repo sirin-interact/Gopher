@@ -166,10 +166,7 @@ func (p *Players) Save(ctx context.Context, id [16]byte, data *nbt.Compound) err
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	out := nbt.NewCompound()
-	for name, v := range data.All() {
-		out.Put(name, v)
-	}
+	out := data.Copy()
 	stats, counted := out.Compound(savedStats)
 	out.Delete(savedStats)
 	out.Put("DataVersion", p.version)

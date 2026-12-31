@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -194,19 +195,24 @@ func parseNBT(content []byte) (*nbt.Compound, error) {
 }
 
 func writeNBT(name, old string, root *nbt.Compound) error {
-	content, err := packNBT(root)
+	content, err := PackNBT(root)
 	if err != nil {
 		return err
 	}
 	return replaceFile(name, old, content)
 }
 
-func packNBT(root *nbt.Compound) ([]byte, error) {
+var packers = sync.Pool{New: func() any { return gzip.NewWriter(nil) }} // each has tables of a megabyte
+
+// PackNBT returns the content of a compressed file.
+func PackNBT(root *nbt.Compound) ([]byte, error) {
 	var b bytes.Buffer
-	w := gzip.NewWriter(&b)
-	if _, err := w.Write(nbt.Encode(nil, "", root)); err != nil {
-		return nil, err
+	w := packers.Get().(*gzip.Writer)
+	w.Reset(&b)
+	_, err := w.Write(nbt.Encode(nil, "", root))
+	if err := errors.Join(err, w.Close()); err != nil {
+		return nil, err // nobody uses this writer again
 	}
-	err := w.Close()
-	return b.Bytes(), err
+	packers.Put(w)
+	return b.Bytes(), nil
 }

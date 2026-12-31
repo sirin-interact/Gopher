@@ -119,12 +119,8 @@ func (a *Advancements) Save(ctx context.Context, id [16]byte, data *nbt.Compound
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	rest := nbt.NewCompound()
-	for name, v := range data.All() {
-		if name != savedAdvancements {
-			rest.Put(name, v)
-		}
-	}
+	rest := data.Copy()
+	rest.Delete(savedAdvancements)
 	var err error
 	if earned, ok := data.Compound(savedAdvancements); ok && a.write {
 		err = a.writeAdvancements(id, earned)

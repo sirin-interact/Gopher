@@ -1,7 +1,6 @@
 package migrate
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
 	"errors"
@@ -14,8 +13,6 @@ import (
 	"slices"
 	"strings"
 	"sync/atomic"
-
-	"github.com/klauspost/compress/gzip"
 
 	"github.com/sirin-interact/gopher/internal/adapter/anvil"
 	"github.com/sirin-interact/gopher/internal/adapter/store"
@@ -280,16 +277,14 @@ func (t *takeover) upgradePlayer(ctx context.Context, name string) error {
 
 // writeNBT is for files that nobody relies on yet, so it does not wait for the device.
 func writeNBT(name string, root *nbt.Compound) error {
-	var b bytes.Buffer
-	w := gzip.NewWriter(&b)
-	_, err := w.Write(nbt.Encode(nil, "", root))
-	if err := errors.Join(err, w.Close()); err != nil {
+	content, err := store.PackNBT(root)
+	if err != nil {
 		return err
 	}
 	if err := os.MkdirAll(filepath.Dir(name), 0o755); err != nil {
 		return err
 	}
-	return os.WriteFile(name, b.Bytes(), 0o644)
+	return os.WriteFile(name, content, 0o644)
 }
 
 // paperWorld arranges a world as Paper has it since 26.1, where every dimension keeps rules, weather and more of its own.
