@@ -149,7 +149,7 @@ func (c *Codec) lookup(reg key.Key, name string) (registry.ID, bool) {
 	if r == nil {
 		return registry.None, false
 	}
-	id, ok := r.ByKey[key.Key(string(key.Named(name)))]
+	id, ok := r.ByKey[key.Named(name)]
 	return id, ok
 }
 

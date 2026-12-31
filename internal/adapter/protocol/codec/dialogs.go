@@ -131,7 +131,7 @@ var dialogItem = Shape{Write: func(e *Encoder, v any) {
 // checkDialogs takes a tag, a name, a dialog, or a list of the latter two.
 func checkDialogs(e *Encoder, v any) {
 	if s, ok := v.(string); ok && strings.HasPrefix(s, "#") {
-		e.Tag("minecraft:dialog", key.Key(string(key.Named(s[1:]))))
+		e.Tag("minecraft:dialog", key.Named(s[1:]))
 		return
 	}
 	if n := item.Length(v); n > 1 && e.codec.data.Version.Protocol < mixedLists {

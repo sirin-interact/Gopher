@@ -180,7 +180,7 @@ func writeIdentifier(e *Encoder, v any) {
 		e.want("an identifier", v)
 		return
 	}
-	e.Key(key.Key(string(key.Named(s))))
+	e.Key(key.Named(s))
 }
 
 func writeAssetPath(e *Encoder, v any) {

@@ -253,11 +253,11 @@ func writeTemplate(e *Encoder, v any, counted bool) {
 		count = 1
 	}
 	if counted {
-		e.stack(key.Key(string(key.Named(name))), count)
+		e.stack(key.Named(name), count)
 		e.Named(items, name)
 	} else {
 		e.Named(items, name)
-		e.stack(key.Key(string(key.Named(name))), count)
+		e.stack(key.Named(name), count)
 	}
 	components, _ := c.Compound("components")
 	e.persistentPatch(components)
