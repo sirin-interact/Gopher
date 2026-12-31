@@ -9,6 +9,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -211,7 +212,7 @@ public final class SpigotNames {
             Files.createDirectories(file.getParent());
             Path part = Files.createTempFile(file.getParent(), "names", ".part");
             try {
-                Files.write(part, text);
+                Files.write(part, text, StandardOpenOption.WRITE, StandardOpenOption.SYNC);
                 Files.move(part, file, StandardCopyOption.REPLACE_EXISTING);
             } finally {
                 Files.deleteIfExists(part);
