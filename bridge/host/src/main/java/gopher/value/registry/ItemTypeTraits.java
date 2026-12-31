@@ -1,7 +1,6 @@
 package gopher.value.registry;
 
 import com.google.common.collect.ImmutableMultimap;
-import com.google.common.collect.LinkedHashMultimap;
 import com.google.common.collect.Multimap;
 import gopher.boot.registry.Element;
 import gopher.value.Values;
@@ -129,13 +128,7 @@ public final class ItemTypeTraits {
     }
 
     public static Multimap<Attribute, AttributeModifier> getDefaultAttributeModifiers(Object self, EquipmentSlot slot) {
-        Multimap<Attribute, AttributeModifier> modifiers = LinkedHashMultimap.create();
-        getDefaultAttributeModifiers(self).forEach((attribute, modifier) -> {
-            if (modifier.getSlotGroup().test(slot)) {
-                modifiers.put(attribute, modifier);
-            }
-        });
-        return ImmutableMultimap.copyOf(modifiers);
+        return ImmutableMultimap.copyOf(Modifiers.in(slot, getDefaultAttributeModifiers(self)));
     }
 
     /** The client decides about the tabs of its inventory, so no server knows them. */

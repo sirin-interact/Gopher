@@ -43,8 +43,8 @@ public final class WarmUp {
         Synthesizer.initialise(Registry.class);
         RegistryCatalog catalog = (RegistryCatalog) RegistryAccess.registryAccess();
         int elements = 0;
-        for (RegistryKey<?> key : catalog.types().keySet()) {
-            Synthesizer.initialise(catalog.types().get(key));
+        for (RegistryKey<?> key : RegistryTypes.all().keySet()) {
+            Synthesizer.initialise(RegistryTypes.typeOf(key));
             for (Object ignored : catalog.registry(key)) {
                 elements++;
             }
