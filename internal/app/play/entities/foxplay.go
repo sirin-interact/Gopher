@@ -94,13 +94,20 @@ func foxNaps(rank int8) goal {
 	}, stay: func(t *thought) bool { return foxOf(t.m).day.sleepsOn(t) }, run: func(t *thought) {
 		t.halt()
 		foxOf(t.m).poses(foxSleeps)
-	}, end: func(t *thought) { foxOf(t.m).poses(0) }}
+	}, end: func(t *thought) {
+		x := foxOf(t.m)
+		x.day.tired = false
+		x.poses(0)
+	}}
 }
 
 // foxMinds reports whether anybody but another fox is so close to a fox that it does not rest, seen or not.
 func foxMinds(t *thought) (found bool) {
 	x := foxOf(t.m)
 	t.w.room.ents.Around(entity.Grow(t.b.Box(), foxEars, foxEarsUp, foxEars), func(o *entity.Entity) bool {
+		if o.Type == t.e.Type {
+			return true
+		}
 		l := LivingOf(o)
 		if l == nil {
 			return true
@@ -112,7 +119,7 @@ func foxMinds(t *thought) (found bool) {
 		case *Player:
 			found = !l.Dead() && l.Mode != Creative && l.Mode != Spectator && !x.trusts(o.UUID) && !o.Flag(t.w.s.known.flags, flagSneaking)
 		case *Mob:
-			found = o.Type != t.e.Type && !l.Dead() && !petTame(o)
+			found = !l.Dead() && !petTame(o)
 		case *Stand:
 			found = true
 		}

@@ -438,7 +438,6 @@ func TestFoxesGetUpForAWalk(t *testing.T) {
 }
 
 func TestFoxesStandBeforeTheySleep(t *testing.T) {
-	t.Skip("the new habits of pets are on their way")
 	petLabs(t, testSky{}, func(t *testing.T, b *lab) {
 		b.shade(true)
 		b.join("Anna", 0.5, 64, 40)
@@ -710,6 +709,63 @@ func TestFoxesRunOutOfTheSun(t *testing.T) {
 		sky.darkness = 0
 		b.until("it is in the shade", 20000, func() bool { return e.Body.Pos.X >= 16 && m.mind.at >= len(m.mind.way) })
 		stays("in the shade")
+	})
+}
+
+func TestWhenFoxesRunInTheSun(t *testing.T) {
+	petHomes(t, testSky{}, func(t *testing.T, b *lab) {
+		b.join("Anna", 0.5, 64, 28)
+		waits := map[int]int{}
+		for range 10 {
+			e, m := b.put("fox", 0.5, 64, 0.5)
+			k := *m.kind
+			k.goals = []goal{foxSeeksShade(6)}
+			m.kind = &k
+			for now, last, first := 1, 0, true; now < 1000; now++ {
+				at := e.Body.Pos
+				if b.pass(1); flat(e, &entity.Entity{Body: entity.Body{Pos: at}}) < 0.003 {
+					continue
+				}
+				if wait := now - last; first {
+					first = false
+					waits[wait/2+1000]++
+				} else if wait > 1 {
+					waits[wait]++
+				}
+				last = now
+			}
+			b.exit(e, entity.Discarded)
+		}
+		// A fox that finds no place waits once more, which happens seldom.
+		if on := waits[1000+50]; on < 8 {
+			t.Errorf("%d of 10 foxes run for the first time after 100 ticks", on)
+		}
+		on, all := waits[195]+waits[196], 0
+		for wait, n := range waits {
+			if wait < 1000 {
+				all += n
+			}
+		}
+		if all < 25 || on < all*9/10 {
+			t.Errorf("%d of %d foxes run again after 195 ticks: %v", on, all, waits)
+		}
+	})
+}
+
+func TestRewrittenFoxesGoOn(t *testing.T) {
+	petHomes(t, testSky{}, func(t *testing.T, b *lab) {
+		b.join("Anna", 0.5, 64, 28)
+		e, m := b.put("fox", 0.5, 64, 0.5)
+		k := *m.kind
+		k.goals = []goal{foxSeeksShade(6)}
+		m.kind = &k
+		for range 20 {
+			b.pass(7)
+			b.rewrites(e).kind = &k
+		}
+		if at := e.Body.Pos; math.Hypot(at.X-0.5, at.Z-0.5) < 0.5 {
+			t.Error("it does not run out of the sun")
+		}
 	})
 }
 
