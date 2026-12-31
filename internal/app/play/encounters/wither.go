@@ -307,10 +307,10 @@ func (s *Service) witherBreaks(l *land, e *entity.Entity, m *witherMind) {
 	for i := range int32(3 * 4 * 3) {
 		at := block.Add(foot, i%3-1, i/9, i/3%3-1)
 		st, ok := l.Blocks.Get(at)
-		if !ok || s.table.Any(st, registry.Air|registry.Liquid) || s.known.witherProof.has(s.table.Block(st)) || !s.ears.Changing(e, at, block.Air) {
+		if !ok || s.table.Any(st, registry.Air|registry.Liquid) || s.known.witherProof.has(s.table.Block(st)) {
 			continue
 		}
-		if l.stateAt(at) == st {
+		if s.ears.Changing(e, at, block.Air) && s.here(l, e) && l.stateAt(at) == st {
 			broke = s.env.Blocks().BreakAt(l.Level, at, true, e) || broke
 		}
 		if !s.here(l, e) {
