@@ -90,8 +90,15 @@ func (s *Entities) grab(e *entity.Entity, m *Mob, o *entity.Entity, it *Item, co
 
 // equip gives a being a piece of gear that it drops again in any case. What it wore falls down, or breaks if it came with it.
 func (s *Entities) equip(e *entity.Entity, m *Mob, slot uint8, st item.Stack) {
-	was, l := m.Gear[slot], s.Level(e)
-	falls := s.rand.Float32() < DropChance(e, slot)
+	l := s.Level(e)
+	if now := bodyOf(e); now != nil {
+		m = now // others may have rewritten it
+	}
+	if !alive(e) || m.Dead() {
+		s.shed(e, l, s.mouth(e), s.scattered(), st)
+		return
+	}
+	was, falls := m.Gear[slot], s.rand.Float32() < DropChance(e, slot)
 	SetDropChance(e, slot, alwaysDropped) // before dress, which may be the end of it
 	m.Stays = true
 	s.dress(e, &m.Living, func(i uint8) item.Stack {

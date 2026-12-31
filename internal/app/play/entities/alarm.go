@@ -253,7 +253,7 @@ func villagerFires(s *Entities, e *entity.Entity, _ *Mob, _ *deed) {
 	}
 	x := o.Logic.(*Projectile)
 	x.shooter, x.Owner, o.Dim = e.ID, e.UUID, e.Dim
-	if s.env.Listener.Launching(o, e) && alive(e) {
+	if s.env.Listener.Launching(o, e) && alive(o) && alive(e) {
 		s.enter(o, s.Level(e))
 	}
 }

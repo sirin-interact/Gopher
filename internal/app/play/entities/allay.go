@@ -191,7 +191,11 @@ func allayUses(s *Entities, c *click) (done, swings bool) {
 		s.skyUndress(c.e, c.m, MainHand)
 		s.play(c.e, "minecraft:entity.allay.item_taken", allayHands, allayTaken, true)
 		s.noise(c.e, noise.Action)
-		if left := c.p.Inventory.Give(held, c.p.Held); left.Count > 0 {
+		left := held
+		if alive(c.p.Entity) { // whoever heard of it may have kicked the player
+			left = c.p.Inventory.Give(held, c.p.Held)
+		}
+		if left.Count > 0 {
 			s.Throw(c.p, left)
 		}
 		if bag.Count > 0 {

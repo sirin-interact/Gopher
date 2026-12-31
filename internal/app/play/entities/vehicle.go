@@ -1142,7 +1142,7 @@ func (s *Entities) launch(l *tick.Level, kind registry.ID, at geom.Vec3, yaw flo
 		e.Set(s.known.customName, &text.Text{Value: name})
 	}
 	e.Dim = l.Dim.Key
-	if ask != nil && !ask(e) || !s.env.Listener.Spawning(e, l, ByDefault) || !alive(e) || l.Ents.ByID(e.ID) != nil || !costs.paid() {
+	if ask != nil && !ask(e) || !s.env.Listener.Spawning(e, l, ByDefault) || !alive(e) || l.Ents.ByID(e.ID) != nil || !costs.held() || !costs.paid() {
 		return nil
 	}
 	s.enter(e, l)

@@ -123,7 +123,7 @@ func (s *Entities) appear(e *entity.Entity, l *tick.Level, why Reason) bool {
 
 // bring is appear for what a player pays for with an item.
 func (s *Entities) bring(costs *price, e *entity.Entity, l *tick.Level, why Reason) bool {
-	if !s.welcome(e, l, why) || l.Ents.ByID(e.ID) != nil || !costs.paid() {
+	if !s.welcome(e, l, why) || l.Ents.ByID(e.ID) != nil || !costs.held() || !costs.paid() {
 		return false
 	}
 	s.moveIn(e)
@@ -152,6 +152,15 @@ func (x *price) paid() bool {
 	}
 	x.by.use(x.slot, x.item)
 	return true
+}
+
+// held reports whether the item is still where it was. A listener may have put it somewhere else.
+func (x *price) held() bool {
+	if x == nil || x.by.Abilities.Instabuild {
+		return true
+	}
+	st := x.by.Inventory.Get(x.slot)
+	return st.Count > 0 && st.Item == x.item.Item
 }
 
 // gone reports whether nobody is there any more who could pay.

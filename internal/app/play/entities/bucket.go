@@ -131,7 +131,7 @@ func (s *Entities) scoopUp(p *Player, e *entity.Entity, m *Mob, off bool, slot i
 		s.swap(p, slot, got)
 	}
 	s.env.Feats.Tell(p.Entity, feat.Feat{Kind: "minecraft:filled_bucket", Item: got})
-	if alive(e) {
+	if e = s.followed(e); alive(e) {
 		s.exit(e, entity.Discarded)
 	}
 	return true

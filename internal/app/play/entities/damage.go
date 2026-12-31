@@ -368,7 +368,7 @@ func (s *Entities) hurtLiving(e *entity.Entity, l *Living, src Source, amount fl
 	}
 	hit.Amount = countable(hit.Amount)
 	armored(e, &hit)
-	layers := *hit.layered()
+	layers, life := *hit.layered(), l.life
 	l.lastHurt = hit.last
 	before := l.pause
 	if fresh {
@@ -417,11 +417,13 @@ func (s *Entities) hurtLiving(e *entity.Entity, l *Living, src Source, amount fl
 	if mob {
 		m.mind.idle = 0
 	}
-	s.takeHealth(e, l, &src, h, &layers)
+	if !s.takeHealth(e, l, &src, h, &layers, life) {
+		return true // whoever was asked about its armor or a statistic has ended it already
+	}
+	ends := l.Dead() // of this hit, before anybody hears of it who may kill as well
 	hit.over(harm)
 	s.smarts(e, l)
 	s.noise(e, noise.Hurt)
-	ends := l.Dead()
 	if s.wounded(e, &hit); fresh && alive(e) && !hit.Unseen {
 		s.showHit(e, l, &src, h)
 	}
@@ -446,8 +448,10 @@ func (s *Entities) countPain(e *entity.Entity, src *Source, suffered, dealt key.
 	}
 }
 
-// takeHealth takes what armor, enchantments and absorption leave of a hit, and wears them off.
-func (s *Entities) takeHealth(e *entity.Entity, l *Living, src *Source, h *hurt, x *Layers) {
+// takeHealth takes what armor, enchantments and absorption leave of a hit, and wears them off. It returns false when others have ended the life
+// that was hit meanwhile.
+func (s *Entities) takeHealth(e *entity.Entity, l *Living, src *Source, h *hurt, x *Layers, life int32) bool {
+	goes := func() bool { return alive(e) && !l.Dead() && l.life == life }
 	if _, ok := e.Logic.(*Player); ok && !h.ignoresArmor {
 		s.wearOff(e, l, src.Type, x.Until(LayerShield), Feet, Legs, Chest, Head)
 	}
@@ -456,9 +460,12 @@ func (s *Entities) takeHealth(e *entity.Entity, l *Living, src *Source, h *hurt,
 	}
 	left, absorbed := x.Until(LayerAbsorption), min(countable(float32(-x[LayerAbsorption])), x.Until(LayerMagic))
 	s.countPain(e, src, "minecraft:damage_absorbed", "minecraft:damage_dealt_absorbed", absorbed)
+	if !goes() {
+		return false
+	}
 	s.SetAbsorption(e, l.Absorption-absorbed)
 	if left == 0 {
-		return
+		return true
 	}
 	m, _ := e.Logic.(*Mob)
 	if p, ok := s.playerOf(src.By); ok && s.striking && min(left, l.Health) > 2 && (m == nil || m.Limb() < 0) {
@@ -469,8 +476,12 @@ func (s *Entities) takeHealth(e *entity.Entity, l *Living, src *Source, h *hurt,
 		s.env.Count.Add(e, feat.Custom, "minecraft:damage_taken", tenths(left))
 		p.beginCombat(src.By)
 	}
+	if !goes() {
+		return false
+	}
 	s.record(e, l, src, left)
 	s.SetHealth(e, l.Health-left)
+	return true
 }
 
 func (s *Entities) wearOff(e *entity.Entity, l *Living, damage registry.ID, amount float32, slots ...uint8) {

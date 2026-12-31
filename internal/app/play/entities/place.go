@@ -155,10 +155,11 @@ func (s *Entities) remove(e *entity.Entity, why entity.Removal) {
 	s.empty(e, r.Level, why)
 }
 
-// leaves reports whether others hear right now that an entity goes. It goes nowhere else then, or there would be two of it.
+// leaves reports whether others hear right now that an entity goes. It goes nowhere else then, or there would be two of it. A player does so
+// only when it leaves the game, because its file is written already.
 func (s *Entities) leaves(e *entity.Entity) bool {
-	if isPlayer(e) {
-		return false
+	if p, ok := e.Logic.(*Player); ok {
+		return s.quits(p)
 	}
 	r := s.roomOf(e)
 	return s.departs(e) != nil || r != nil && r.held
@@ -413,20 +414,26 @@ func (s *Entities) Walk(p *Player, to geom.Vec3, ground bool) bool {
 		return false
 	}
 	to = bounded(to)
-	d := geom.Vec3{X: to.X - e.Body.Pos.X, Y: to.Y - e.Body.Pos.Y, Z: to.Z - e.Body.Pos.Z}
+	from := e.Body.Pos
+	d := geom.Vec3{X: to.X - from.X, Y: to.Y - from.Y, Z: to.Z - from.Z}
+	stays := func(at geom.Vec3) bool { return s.in(r, e) && !p.Dead() && e.Body.Pos == at } // every step may ask a listener
 	if e.Body.OnGround && !ground && d.Y > 0 {
-		p.jump(s)
+		if p.jump(s); !stays(from) {
+			return false
+		}
 	}
 	edit(e, func(b *entity.Body) { b.Pos, b.OnGround = to, ground })
 	r.ents.Moved(e)
 	p.went = plus(p.went, d)
 	p.strides(d)
-	p.tread(s, d)
-	s.fall(r, e, &p.Living, d)
-	if s.in(r, e) && !p.Dead() {
-		s.crash(r, p, d)
+	if p.tread(s, d); !stays(to) {
+		return false
 	}
-	return s.in(r, e) && !p.Dead() && e.Body.Pos == to
+	if s.fall(r, e, &p.Living, d); !stays(to) {
+		return false
+	}
+	s.crash(r, p, d)
+	return stays(to)
 }
 
 // Stroll is Look and Walk for a player on level ground whose way has no other effects. It reports false, and has changed nothing, for

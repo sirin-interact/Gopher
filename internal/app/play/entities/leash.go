@@ -592,7 +592,7 @@ func (s *Entities) Tie(p *Player, at geom.BlockPos, off bool) bool {
 	if fresh := knot == nil; fresh && kind != registry.None {
 		knot = s.newKnot(kind, at)
 		knot.Dim = r.Dim.Key
-		if !s.env.Listener.Placing(p, knot, at, noSide, off, item.Stack{}) || !s.in(r, p.Entity) || !s.isFence(r, at) {
+		if !s.env.Listener.Placing(p, knot, at, noSide, off, item.Stack{}) || !alive(knot) || !s.in(r, p.Entity) || !s.isFence(r, at) {
 			return false
 		}
 		s.enter(knot, r.Level)

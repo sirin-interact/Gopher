@@ -140,8 +140,8 @@ func (s *Entities) Harness(e *entity.Entity, gear uint8, st item.Stack) {
 	if !ok || gear >= gearSlots {
 		return
 	}
+	SetDropChance(e, gear, alwaysDropped) // before anybody hears of it, who may kill
 	s.wear(e, &m.Living, gear, st)
-	SetDropChance(e, gear, alwaysDropped)
 }
 
 // SetDropChance changes how probable it is that a mob leaves a piece of its equipment when a player kills it. With more than 1

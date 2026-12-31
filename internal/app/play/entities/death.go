@@ -132,7 +132,7 @@ func (s *Entities) Respawn(p *Player, to Place) (Place, bool) {
 	s.ClearEffects(p.Entity, ByDeath)
 	p.unmodifyAll()
 	p.reach(s)
-	p.Living = Living{Attributes: p.Attributes, listed: p.listed, Air: fullAir, Fire: -playerFirePause, Invulnerable: p.Invulnerable}
+	p.Living = Living{Attributes: p.Attributes, listed: p.listed, life: p.life + 1, Air: fullAir, Fire: -playerFirePause, Invulnerable: p.Invulnerable}
 	p.Age, p.level, p.orbPause = 0, 0, 0
 	p.Replace(s.known.flags, int8(0))
 	p.SetFlag(s.known.flags, flagInvisible, p.Mode == Spectator)

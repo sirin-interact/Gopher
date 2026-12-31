@@ -121,7 +121,9 @@ func mooshroomShears(s *Entities, e *entity.Entity, m *Mob, by *Shears) bool {
 	if cow == nil {
 		return false
 	}
-	s.SetHealth(cow, health)
+	if !LivingOf(cow).Dead() {
+		s.SetHealth(cow, health)
+	}
 	s.clipped(cow, by, "minecraft:entity.mooshroom.shear")
 	s.noise(cow, noise.Shear)
 	s.mooshroomPuff(cow, "minecraft:explosion", 1)

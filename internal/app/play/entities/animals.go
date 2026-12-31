@@ -285,7 +285,7 @@ func (s *Entities) Shear(e *entity.Entity, by *Shears) bool {
 		return false
 	}
 	by.Drops = s.roll(e, "minecraft:shearing/sheep", Occasion{Tool: by.Tool})
-	if !s.env.Listener.Shearing(e, by) || !alive(e) || x.Sheared {
+	if r := s.roomOf(e); !s.env.Listener.Shearing(e, by) || !s.still(r, e, m) || x.Sheared {
 		return false
 	}
 	s.clipped(e, by, "minecraft:entity.sheep.shear")
@@ -320,7 +320,8 @@ func (s *Entities) Dye(e *entity.Entity, p *Player, color uint8) bool {
 		return false
 	}
 	x, ok := m.Nature.(*Sheep)
-	if !ok || p != nil && x.Sheared || x.Color == color&woolBits || !s.env.Listener.Dyeing(e, p, &color) || !alive(e) || p != nil && p.gone() {
+	r := s.roomOf(e)
+	if !ok || p != nil && x.Sheared || x.Color == color&woolBits || !s.env.Listener.Dyeing(e, p, &color) || !s.still(r, e, m) || p != nil && p.gone() {
 		return false
 	}
 	x.Color = color & woolBits

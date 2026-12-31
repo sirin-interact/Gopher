@@ -139,14 +139,13 @@ func (s *Entities) Shoot(l *tick.Level, x Shot) *entity.Entity {
 			return e
 		}
 	}
-	if !s.env.Listener.Launching(e, x.By) || x.By != nil && !alive(x.By) || lives && by.Dead() {
+	if !alive(e) || !s.env.Listener.Launching(e, x.By) || !alive(e) || x.By != nil && !alive(x.By) || lives && by.Dead() {
 		return nil
 	}
-	if x.free() {
-		if p.Pickup == Anybody {
-			p.Pickup = CreativeOnly
-		}
-	} else if !x.costs.paid() {
+	if (x.free() || !x.costs.held()) && p.Pickup == Anybody { // or there would be two of it
+		p.Pickup = CreativeOnly
+	}
+	if !x.free() && !x.costs.paid() {
 		return nil
 	}
 	s.enter(e, l)
@@ -434,17 +433,24 @@ func (s *Entities) collect(p *Player, e *entity.Entity, x *Projectile) {
 		x.flight.kept && x.Owner != (entity.UUID{}) && x.Owner != p.UUID {
 		return
 	}
+	var left item.Stack
 	if x.Pickup == Anybody && !p.Abilities.Instabuild {
 		if p.room(s, x.Item) <= 0 {
 			return
 		}
 		st, ok := s.env.Listener.Taking(p, e, x.Item, max(x.Item.Count-p.room(s, x.Item), 0))
-		if !ok || !alive(e) || !alive(p.Entity) || p.Dead() || p.Inventory.Give(st, p.Held).Count > 0 {
+		if !ok || !alive(e) || !alive(p.Entity) || p.Dead() {
+			return
+		}
+		if left = p.Inventory.Give(st, p.Held); left.Count > 0 && left.Count == st.Count {
 			return
 		}
 	}
 	s.taken(e, p.Entity, 1)
 	s.exitAs(e, entity.Discarded, Taken)
+	if left.Count > 0 { // a listener has made more of it than fits
+		s.Throw(p, left)
+	}
 }
 
 // --- what they do when they land ----------------------------------------------------------------------------------------

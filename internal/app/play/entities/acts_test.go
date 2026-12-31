@@ -649,7 +649,7 @@ func TestOthersSpareTheThingsOfMobs(t *testing.T) {
 	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
 		r := &ranger{}
 		b.env.Listener = r
-		e, _ := b.put("zombie", 0.5, 64, 0.5)
+		e, m := b.put("zombie", 0.5, 64, 0.5)
 		helmet := b.stack("iron_helmet", 1)
 		for _, x := range []struct {
 			refuse bool
@@ -661,8 +661,8 @@ func TestOthersSpareTheThingsOfMobs(t *testing.T) {
 					*about.(*int32) = x.change
 				}
 			}
-			left, broke := b.scuffed(e, helmet, 3)
-			equal(t, "breaks", broke, false)
+			left, broke, ok := b.scuffs(e, m, Head, helmet, 3)
+			equal(t, "breaks, and goes on", [2]bool{broke, ok}, [2]bool{false, true})
 			equal(t, "points", b.env.Items.Damage(left), x.worn)
 		}
 		r.hears(t, "scuff3", "scuff3", "scuff3")

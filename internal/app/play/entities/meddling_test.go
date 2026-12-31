@@ -158,7 +158,7 @@ func TestRemovedBeforeTheyAppear(t *testing.T) {
 		equal(t, "turns", b.turnInto(zombie, z, b.Types.ID("minecraft:drowned"), Drowned) != nil, false)
 	}
 	equal(t, "appears", b.Spawn(b.level, b.Types.ID("minecraft:cow"), geom.Vec3{Y: 64}, Naturally) != nil, false)
-	equal(t, "leaves the shoulder", b.shoulderFrees(p, parrot), false)
+	equal(t, "leaves the shoulder", b.shoulderFrees(p, parrot, shoulders[0].saved), false)
 	b.Interact(p, allay, Touch{})
 	equal(t, "shards", p.Inventory.Get(p.Held).Count, int32(1))
 	for name, want := range map[string]int{"zombie": 1, "drowned": 0, "cow": 0, "parrot": 0, "allay": 1} {

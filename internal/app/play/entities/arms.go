@@ -224,33 +224,34 @@ func (s *Entities) lessened(st item.Stack, points int32) (left item.Stack, broke
 }
 
 // wearSlot wears off what a player has in a slot of its inventory, unless a listener has put something else there. gear is the
-// place that others see break.
-func (s *Entities) wearSlot(p *Player, slot int, gear uint8, was item.Stack, points int32) {
+// place that others see break. It returns whether that has happened.
+func (s *Entities) wearSlot(p *Player, slot int, gear uint8, was item.Stack, points int32) (broke bool) {
 	st := p.Inventory.Get(slot)
 	if p.Abilities.Instabuild || st.Count <= 0 || st.Item != was.Item {
-		return
+		return false
 	}
 	lost := s.wearOf(st, points)
 	if lost <= 0 {
-		return
+		return false
 	}
 	if lost = s.env.Listener.Wearing(p, st, gear, points, lost); p.Inventory.Get(slot) != st {
 		// The listener may have changed the item, but only the same kind of tool wears off.
 		if now := p.Inventory.Get(slot); now.Item != st.Item || now.Count <= 0 {
-			return
+			return false
 		}
 		st = p.Inventory.Get(slot)
 	}
-	most, was32 := s.env.Items.MaxDamage(st), s.env.Items.Damage(st)
-	s.env.Feats.Tell(p.Entity, feat.Feat{Kind: "minecraft:item_durability_changed", Item: st, Number: feat.Num(float64(-lost)), Durability: feat.Num(float64(most - was32 - lost))})
 	left, broke := s.lessened(st, min(lost, math.MaxInt32/2))
 	if left != st {
-		p.Inventory.Set(slot, left)
+		p.Inventory.Set(slot, left) // before anybody hears of it, who may kill the player
 	}
+	most, was32 := s.env.Items.MaxDamage(st), s.env.Items.Damage(st)
+	s.env.Feats.Tell(p.Entity, feat.Feat{Kind: "minecraft:item_durability_changed", Item: st, Number: feat.Num(float64(-lost)), Durability: feat.Num(float64(most - was32 - lost))})
 	if broke {
 		s.env.Count.Add(p.Entity, feat.Broken, s.data.Items[st.Item].Key, 1)
 		s.shatter(p.Entity, gear)
 	}
+	return broke
 }
 
 // Shatter shows how an item breaks that a being holds or wears.
@@ -262,13 +263,13 @@ func (s *Entities) shatter(e *entity.Entity, gear uint8) {
 	}
 }
 
-// blunt wears off what a player holds in a hand.
-func (s *Entities) blunt(p *Player, slot int, was item.Stack, points int32) {
+// blunt wears off what a player holds in a hand, and returns whether that is the end of it.
+func (s *Entities) blunt(p *Player, slot int, was item.Stack, points int32) (broke bool) {
 	gear := MainHand
 	if slot == inventorySlots[OffHand] {
 		gear = OffHand
 	}
-	s.wearSlot(p, slot, gear, was, points)
+	return s.wearSlot(p, slot, gear, was, points)
 }
 
 // hitContext describes a hit for enchantments.
