@@ -47,7 +47,7 @@ const (
 )
 
 func newWolf(f *petFinds) *species {
-	return &species{
+	k := &species{
 		goals: []goal{
 			staysAfloat(0), petStaysDown(), petPanics(1, 1.5), petSits(2),
 			onlyWhen(petStray, petShuns(3, wolfFearsLlama, 1.5, 1.5, &f.llamas, f.wolfFears)),
@@ -69,6 +69,8 @@ func newWolf(f *petFinds) *species {
 			aids: wolfAids, wards: wolfWards, armors: wolfArmors, wounded: wolfWounded, wears: wolfWears, pairs: wolfPairs, sound: wolfSound, dreads: "minecraft:panic_environmental_causes", flock: 8,
 		},
 	}
+	k.costs[path.OnSnow] = -1
+	return k
 }
 
 func (x *Wolf) load(s *Entities, _ *entity.Entity, c *nbt.Compound) {

@@ -81,6 +81,7 @@ func goatKind() *species {
 	k.act, k.moves, k.uses, k.sound, k.smacks = goatWaits, goatMoves, goatMilk, goatSound, true
 	k.spawns, k.born, k.bears = onBlocks("minecraft:goats_spawnable_on"), goatBorn, goatBears
 	k.soft, k.grows = goatSafe, goatGrows
+	k.costs[path.OnSnow] = -1
 	return k
 }
 
