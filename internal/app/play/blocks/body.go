@@ -215,11 +215,16 @@ func (l *level) fall(p pos, s state) *Falling {
 	b, t := l.b, l.b.table
 	at := geom.Vec3{X: float64(p.X) + 0.5, Y: float64(p.Y), Z: float64(p.Z) + 0.5}
 	f := &Falling{State: t.Put(s, block.Waterlogged, false), Most: 40, table: t}
-	if was := l.get(p); !b.env.Listener.Touching(nil, l.place(p, was), l.remains(was)) || l.get(p) != was {
+	was := l.get(p)
+	if !b.env.Listener.Touching(nil, l.place(p, was), l.remains(was)) || l.get(p) != was {
 		return nil
 	}
 	e := b.env.Beings.Spawn(l.Level, b.known.falling, at, geom.Vec3{}, f)
 	if e == nil {
+		return nil
+	}
+	if l.get(p) != was { // or there would be two of it
+		b.env.Beings.Erase(e, "DESPAWN")
 		return nil
 	}
 	l.remove(p, notify)
@@ -293,7 +298,8 @@ func (l *level) runFalling(e being, f *Falling) {
 	if !ok {
 		return
 	}
-	if f.grip = l.feel(e); e.Removed != entity.Alive {
+	at := e.Body.Pos
+	if f.grip = l.feel(e); e.Removed != entity.Alive || e.Body.Pos != at {
 		return
 	}
 	if high := l.settings.FallCeiling; high != nil && e.Body.Pos.Y > float64(*high) {
@@ -313,7 +319,10 @@ func (l *level) runFalling(e being, f *Falling) {
 		return
 	}
 	if f.Hurts > 0 {
-		l.hitBelow(e, f)
+		if l.hitBelow(e, f); e.Removed != entity.Alive {
+			return
+		}
+		here = l.get(p)
 	}
 	e.Body.Vel = geom.Vec3{X: e.Body.Vel.X * slowdown, Y: e.Body.Vel.Y * bounce, Z: e.Body.Vel.Z * slowdown}
 	if l.kind(here).is(movingPiston) {
@@ -321,14 +330,14 @@ func (l *level) runFalling(e being, f *Falling) {
 	}
 	if f.Never {
 		l.b.env.Beings.Erase(e, "DESPAWN")
-		l.crumble(e, f, p)
+		l.showCrumbs(e, f, p)
 		return
 	}
 	l.land(e, f, p, here)
 }
 
-// crumble shows how suspicious sand and gravel break where they land.
-func (l *level) crumble(e being, f *Falling, p pos) {
+// showCrumbs shows how suspicious sand and gravel break where they land.
+func (l *level) showCrumbs(e being, f *Falling, p pos) {
 	if l.b.table.Has(f.State, block.Dusted) {
 		l.b.showBreak(l, p, f.State, 0)
 		l.noiseAt(noise.BlockDestroy, p, e, f.State)
@@ -349,7 +358,7 @@ func (l *level) land(e being, f *Falling, p pos, here state) {
 		if k.thud != "" {
 			l.happen(p, k.thud, 0, 0)
 		}
-		l.crumble(e, f, p)
+		l.showCrumbs(e, f, p)
 		return
 	}
 	s = l.soaked(p, s)
@@ -365,7 +374,7 @@ func (l *level) land(e being, f *Falling, p pos, here state) {
 		return
 	}
 	l.b.env.Beings.Erase(e, "DESPAWN")
-	if f.Data != nil {
+	if f.Data != nil && l.kind(l.get(p)) == l.kind(s) {
 		b.SetEntityData(l.Level, p, f.Data)
 	}
 	if k.is(anvil) {
@@ -404,7 +413,9 @@ func (l *level) hitBelow(e being, f *Falling) {
 		return true
 	})
 	for _, o := range hit {
-		l.b.env.Beings.Hurt(o, source, damage, nil, e)
+		if l.has(o) {
+			l.b.env.Beings.Hurt(o, source, damage, nil, e)
+		}
 	}
 	if l.kind(f.State).is(anvil) && damage > 0 && l.chance(0.05+float32(fallen)*0.05) {
 		if next := l.kind(f.State).second; next != block.Air {
@@ -423,11 +434,25 @@ func (l *level) lights(p pos, s state, why Fuse, by being, from pos) bool {
 	return !l.flag("minecraft:tnt_explodes") || l.b.env.Listener.Lighting(l.place(p, s), why, by, from) && l.get(p) == s
 }
 
-// prime replaces the TNT at p by a lit one, which has to be gone from the world already or is taken away.
-func (l *level) prime(p pos, by being, fuse int32) bool {
+// detonate replaces the TNT at p by a lit one. It is false when nothing comes of that, or when a listener has put something else there.
+func (l *level) detonate(p pos, s state, by being) bool {
+	e := l.prime(p, by, primeFuse)
+	if e == nil {
+		return false
+	}
+	if l.get(p) != s { // or there would be two of it
+		l.b.env.Beings.Erase(e, "DESPAWN")
+		return false
+	}
+	l.remove(p, notify)
+	return true
+}
+
+// prime brings lit TNT, or returns nil. The block has to be gone from the world already.
+func (l *level) prime(p pos, by being, fuse int32) being {
 	b := l.b
 	if !l.flag("minecraft:tnt_explodes") {
-		return false
+		return nil
 	}
 	at := geom.Vec3{X: float64(p.X) + 0.5, Y: float64(p.Y), Z: float64(p.Z) + 0.5}
 	turn := b.rand.Float64() * 2 * halfTurn
@@ -437,13 +462,13 @@ func (l *level) prime(p pos, by being, fuse int32) bool {
 	}
 	e := b.env.Beings.Spawn(l.Level, b.known.primed, at, geom.Vec3{X: -sin(turn) * 0.02, Y: 0.2, Z: -cos(turn) * 0.02}, logic)
 	if e == nil {
-		return false
+		return nil
 	}
 	b.showFuse(e, logic)
 	l.bodies = append(l.bodies, e)
 	l.soundAt(at, b.sounds.TntPrimed, 1, 1, 0)
 	l.noise(noise.PrimeFuse, at, by, 0)
-	return true
+	return e
 }
 
 // showFuse tells clients what is unusual about lit TNT. They count the fuse down themselves, and take the TNT away when it is over.
@@ -492,14 +517,14 @@ func (l *level) runPrimed(e being, p *Primed) {
 }
 
 func placedTnt(l *level, p pos, s, old state, _ bool) {
-	if l.kind(s) != l.kind(old) && l.powered(p) && l.lights(p, s, FuseBySignal, nil, Nowhere) && l.prime(p, nil, primeFuse) {
-		l.remove(p, notify)
+	if l.kind(s) != l.kind(old) && l.powered(p) && l.lights(p, s, FuseBySignal, nil, Nowhere) {
+		l.detonate(p, s, nil)
 	}
 }
 
 func updateTnt(l *level, p pos, s state, _ registry.ID, _ bool) {
-	if l.powered(p) && l.lights(p, s, FuseBySignal, nil, Nowhere) && l.prime(p, nil, primeFuse) {
-		l.remove(p, notify)
+	if l.powered(p) && l.lights(p, s, FuseBySignal, nil, Nowhere) {
+		l.detonate(p, s, nil)
 	}
 }
 
@@ -508,10 +533,9 @@ func useTntWith(l *level, p pos, s state, c *Click) result {
 	if id != k.flint && id != k.fireCharge {
 		return passed
 	}
-	if !l.flag("minecraft:tnt_explodes") || !l.lights(p, s, FuseByPlayer, c.By.Body(), Nowhere) || id == k.fireCharge && !l.spend(c) || !l.prime(p, c.By.Body(), primeFuse) {
+	if !l.flag("minecraft:tnt_explodes") || !l.lights(p, s, FuseByPlayer, c.By.Body(), Nowhere) || id == k.fireCharge && !l.spend(c) || !l.detonate(p, s, c.By.Body()) {
 		return refused
 	}
-	l.set(p, block.Air, notify)
 	if id == k.flint {
 		l.wearOut(c, 1)
 	}
@@ -522,8 +546,8 @@ func struckTnt(l *level, p pos, s state, by being, _ face, _ geom.Vec3) {
 	if by == nil || !l.b.env.Beings.Describe(by).Burning || !l.b.env.Beings.ShotMayGrief(by) || !l.b.env.Listener.Touching(by, l.place(p, s), block.Air) || l.get(p) != s {
 		return
 	}
-	if l.lights(p, s, FuseByProjectile, by, Nowhere) && l.prime(p, by, primeFuse) {
-		l.remove(p, notify)
+	if l.lights(p, s, FuseByProjectile, by, Nowhere) {
+		l.detonate(p, s, by)
 	}
 }
 

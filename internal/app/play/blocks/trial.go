@@ -212,11 +212,11 @@ func (l *level) vaultAt(p pos) *vault {
 func (l *level) newGuest(p pos, v *vault, reach float64) bool {
 	middle := block.Middle(p)
 	v.watched = v.watched[:0]
-	for _, e := range l.playersIn(box(p, reach)) {
+	l.visit(box(p, reach), l.plays, func(e being) {
 		if apart(e.Body.Pos, middle) <= reach*reach && !slices.Contains(v.served, e.UUID) {
 			v.watched = append(v.watched, e.UUID)
 		}
-	}
+	})
 	return len(v.watched) > 0
 }
 
@@ -519,10 +519,14 @@ func (d *trial) forget() {
 
 // darken makes a trial harder when somebody brings a bad omen.
 func (l *level) darken(p pos, s state, d *trial) bool {
-	reach, middle := float64(d.reach), block.Middle(p)
-	if len(d.ominous.mobs) == 0 || !slices.ContainsFunc(slices.Clone(l.playersIn(box(p, reach))), func(e being) bool {
-		return apart(e.Body.Pos, middle) <= reach*reach && !l.b.env.Beings.Describe(e).Creative && l.b.env.Beings.Omen(e)
-	}) || l.get(p) != s {
+	if len(d.ominous.mobs) == 0 {
+		return false
+	}
+	reach, middle, omen := float64(d.reach), block.Middle(p), false
+	l.visit(box(p, reach), l.plays, func(e being) {
+		omen = omen || apart(e.Body.Pos, middle) <= reach*reach && !l.b.env.Beings.Describe(e).Creative && l.b.env.Beings.Omen(e)
+	})
+	if !omen || l.get(p) != s {
 		return false
 	}
 	for _, id := range d.mobs {
@@ -544,11 +548,11 @@ func (l *level) darken(p pos, s state, d *trial) bool {
 // meet notes the players who take part, and reports whether there is a new one.
 func (d *trial) meet(l *level, p pos) (more bool) {
 	reach, middle := float64(d.reach), block.Middle(p)
-	for _, e := range l.playersIn(box(p, reach)) {
+	l.visit(box(p, reach), l.plays, func(e being) {
 		if len(d.guests) < mostTrialGuest && apart(e.Body.Pos, middle) <= reach*reach && !l.b.env.Beings.Describe(e).Creative && !slices.Contains(d.guests, e.UUID) {
 			d.guests, more = append(d.guests, e.UUID), true
 		}
-	}
+	})
 	return more
 }
 

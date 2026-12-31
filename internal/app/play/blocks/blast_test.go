@@ -309,7 +309,7 @@ func TestBodiesLandOnSolidBeings(t *testing.T) {
 	if s.crowd.dropped["sand"] != 1 || len(s.l.bodies) != 0 {
 		t.Errorf("dropped %v, %d bodies", s.crowd.dropped, len(s.l.bodies))
 	}
-	if !s.l.prime(p3(0, 10, 0), nil, 80) {
+	if s.l.prime(p3(0, 10, 0), nil, 80) == nil {
 		t.Fatal("no TNT")
 	}
 	if s.run(30); len(s.l.bodies) != 1 || s.l.bodies[0].Body.Pos.Y != 8 {
@@ -331,7 +331,7 @@ func TestBodiesLandOnBoats(t *testing.T) {
 	}
 	s.expect(p3(0, 1, 0), "sand")
 	s.put(p3(0, 1, 0), "air")
-	if !s.l.prime(p3(0, 6, 0), nil, 80) {
+	if s.l.prime(p3(0, 6, 0), nil, 80) == nil {
 		t.Fatal("no TNT")
 	}
 	if s.run(30); len(s.l.bodies) != 1 || s.l.bodies[0].Body.Pos.Y != 1.5625 {

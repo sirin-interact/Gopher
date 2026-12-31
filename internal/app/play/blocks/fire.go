@@ -43,7 +43,7 @@ func placedFire(l *level, p pos, s, old state, _ bool) {
 	if l.kind(old) == l.kind(s) {
 		return
 	}
-	if !l.kind(old).is(fire) && l.lightPortal(p) {
+	if !l.kind(old).is(fire) && (l.lightPortal(p) || l.get(p) != s) {
 		return
 	}
 	if !l.kind(s).stands(l, p, s) {

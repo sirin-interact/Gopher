@@ -51,7 +51,8 @@ type Furnace struct {
 	Slots    *inventory.Inventory
 	Listener Worker // may be nil
 	Meter    Meter  // may be nil
-	// Spill receives the empty bucket of a fuel of which more is left, so that it has no place in the furnace.
+	// Spill receives what has no place in the furnace: the empty bucket of a fuel of which more is left, and what is ready when somebody has
+	// just broken the furnace.
 	Spill func(item.Stack)
 
 	book         *recipe.Book
@@ -208,8 +209,8 @@ func (f *Furnace) finish(r *recipe.Cooking) {
 		}
 	}
 	in := f.Slots.Take(furnaceInput, 1)
-	if !made.Empty() {
-		f.Slots.Put(furnaceResult, made)
+	if left := f.Slots.Put(furnaceResult, made); !left.Empty() && f.Spill != nil {
+		f.Spill(left)
 	}
 	f.owed[r.Name]++
 	bucket := f.Slots.Get(furnaceFuel)

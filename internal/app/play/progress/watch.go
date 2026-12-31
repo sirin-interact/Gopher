@@ -91,7 +91,9 @@ func (s *Service) look(st *state, now uint64) {
 	if p.Age%placeEvery == 0 {
 		s.happened(st, placeTrigger, Happening{})
 	}
-	s.lookInside(st)
+	if s.lookInside(st); !s.here(st) || p.Removed != entity.Alive || s.env.Entities().Level(p.Entity) != l {
+		return // the listener has sent it elsewhere
+	}
 	s.lookAround(st, l)
 	if w.fall.goes && p.Fallen <= 0 {
 		s.happened(st, "minecraft:fall_from_height", Happening{Start: &w.fall.from})
@@ -199,6 +201,9 @@ func (s *Service) lookInside(st *state) {
 	}
 	cleared := false // slots that become empty together, such as by a command, are one change
 	for i, x := range w.carried {
+		if !s.here(st) { // the listener has sent it away
+			return
+		}
 		_, shown := st.screen.SlotOf(i)
 		found := opened && shown && !x.Empty()
 		if changed[i] && !s.carries(st, i, before[i], x) {

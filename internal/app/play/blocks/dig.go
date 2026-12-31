@@ -73,8 +73,8 @@ func (b *Blocks) Dig(p Player, m *in.Dig) {
 	case in.StartDig:
 		b.startDigging(p, m.Pos, m.Face)
 	case in.AbortDig:
-		b.StopDigging(p)
-		if l := b.of(p.Level()); l.loaded(m.Pos) && b.inReach(p, m.Pos) {
+		l := b.of(p.Level())
+		if b.StopDigging(p); l.hosts(p) && l.loaded(m.Pos) && b.inReach(p, m.Pos) {
 			b.env.Listener.Aborting(p, l.place(m.Pos, l.get(m.Pos)))
 		}
 	case in.FinishDig:
@@ -83,8 +83,10 @@ func (b *Blocks) Dig(p Player, m *in.Dig) {
 }
 
 func (b *Blocks) startDigging(p Player, at pos, side face) {
-	b.StopDigging(p)
 	l := b.of(p.Level())
+	if b.StopDigging(p); !l.hosts(p) {
+		return
+	}
 	if side > geom.East || !b.inReach(p, at) || !l.loaded(at) || p.Spectator() {
 		b.correct(p, at)
 		return
@@ -102,11 +104,14 @@ func (b *Blocks) startDigging(p Player, at pos, side face) {
 	}
 	share := b.Speed(p, s)
 	instant := share >= 1
-	if !b.env.Listener.Damaging(p, l.place(at, s), side, &instant) || l.get(at) != s {
+	if !b.env.Listener.Damaging(p, l.place(at, s), side, &instant) || l.get(at) != s || !l.hosts(p) {
 		b.correct(p, at)
 		return
 	}
-	if l.attack(p, at, s); l.get(at) != s && share < 1 {
+	if l.attack(p, at, s); !l.hosts(p) {
+		return
+	}
+	if l.get(at) != s && share < 1 {
 		s = l.get(at)
 	}
 	if instant {
@@ -153,7 +158,7 @@ func (d *digger) goesOn() bool {
 
 func (d *digger) finish(b *Blocks) {
 	b.StopDigging(d.player)
-	if !b.inReach(d.player, d.at) || !b.breakBy(d.player, d.at) {
+	if !d.goesOn() || !b.inReach(d.player, d.at) || !b.breakBy(d.player, d.at) {
 		b.correct(d.player, d.at)
 	}
 }

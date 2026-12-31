@@ -144,6 +144,11 @@ func (l *level) oneIn(n int) bool { return l.b.rand.IntN(n) == 0 }
 
 func (l *level) set(p pos, s state, how change) bool { return l.put(p, s, how, deepest) }
 
+// swap is set for a block that a listener may have replaced meanwhile. Then it stays as it is now.
+func (l *level) swap(p pos, was, s state, how change) bool {
+	return l.get(p) == was && l.set(p, s, how)
+}
+
 // put changes one block with everything that belongs to it. depth limits how far shapes change.
 func (l *level) put(p pos, s state, how change, depth int) bool {
 	old, ok := l.world.Set(p, s)
@@ -176,9 +181,12 @@ func (l *level) put(p pos, s state, how change, depth int) bool {
 	if after.entity != nil && l.kind(l.get(p)) == after {
 		l.ensureEntity(p, s)
 	}
-	if l.get(p) != s {
+	if now := l.get(p); now != s {
 		if how&notify != 0 && t.Any(old, registry.AnalogOutput) {
 			l.measured(p, after.id) // who changed the block again knows nothing of the old one
+		}
+		if l.kind(now).entity != nil { // that of the old one was in its place
+			l.ensureEntity(p, now)
 		}
 		return true
 	}
@@ -267,6 +275,12 @@ func (l *level) loot(broken *Broken) []item.Stack {
 
 // spoil drops what a broken block leaves.
 func (l *level) spoil(broken *Broken) { l.scatter(broken.Pos, l.loot(broken)) }
+
+// crumble is spoil for a block that is still there, and then goes.
+func (l *level) crumble(p pos, s state) {
+	l.spoil(&Broken{Pos: p, State: s})
+	l.swap(p, s, l.remains(s), notify)
+}
 
 // oust drops what a block leaves that a piston or a fluid breaks.
 func (l *level) oust(broken *Broken, by pos) {
@@ -404,4 +418,30 @@ func (l *level) entity(p pos) *world.BlockEntity {
 		return c.Entity(p)
 	}
 	return nil
+}
+
+// has reports whether a being is still in this level. A listener may have sent it elsewhere.
+func (l *level) has(e being) bool { return e.Removed == entity.Alive && e.Dim == l.Dim.Key }
+
+// hosts is has for a player, who also has to live.
+func (l *level) hosts(p Player) bool { return !p.Gone() && p.Level() == l.Level }
+
+// visit does something with the beings in a box that want chooses. Listeners may take some of them away before it is their turn, and begin
+// another visit.
+func (l *level) visit(box geom.AABB, want func(being) bool, do func(being)) {
+	list := l.riders[:0]
+	l.riders = nil
+	l.Ents.InBox(box, func(e being) bool {
+		if want(e) {
+			list = append(list, e)
+		}
+		return true
+	})
+	for _, e := range list {
+		if l.has(e) {
+			do(e)
+		}
+	}
+	clear(list)
+	l.riders = list
 }

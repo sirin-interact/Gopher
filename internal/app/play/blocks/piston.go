@@ -314,7 +314,22 @@ func (l *level) stroke(p pos, s state, facing face, extend bool) bool {
 		if !l.kind(gone[i]).is(fire) {
 			l.b.showBreak(l, at, gone[i], 0)
 		}
-		l.set(at, block.Air, rigid)
+		l.swap(at, gone[i], block.Air, rigid)
+	}
+	missed := func() {
+		for i := len(breaks) - 1; i >= 0; i-- {
+			l.reshapeAround(breaks[i], block.Air, 0, deepest-1)
+			l.around(breaks[i], t.Block(gone[i]), noFace)
+		}
+	}
+	// Who has heard of the drops may have put something in the way, or taken the piston.
+	open := !slices.ContainsFunc(breaks, func(at pos) bool { return !l.air(at) }) && l.get(p) == now
+	for i, at := range push {
+		open = open && l.get(at) == states[i]
+	}
+	if !open {
+		missed()
+		return false
 	}
 	arrives := func(at pos) {
 		if i := slices.Index(left, at); i >= 0 {
@@ -354,10 +369,7 @@ func (l *level) stroke(p pos, s state, facing face, extend bool) bool {
 		}
 		l.reshapeAround(at, block.Air, 0, deepest-1)
 	}
-	for i := len(breaks) - 1; i >= 0; i-- {
-		l.reshapeAround(breaks[i], block.Air, 0, deepest-1)
-		l.around(breaks[i], t.Block(gone[i]), noFace)
-	}
+	missed()
 	for i := len(push) - 1; i >= 0; i-- {
 		l.around(push[i], t.Block(states[i]), noFace)
 	}
@@ -504,17 +516,9 @@ func (l *level) carry(p pos, m *movingData, next float64) {
 	if l.b.is(m.state, l.b.known.honey) && block.Horizontal(m.way()) {
 		top := geom.AABB{Min: geom.Vec3{Y: 0.9375}, Max: geom.Vec3{X: 1, Y: 1.5, Z: 1}}
 		at := block.Shift(block.Placed(top, p), way.X*off, 0, way.Z*off)
-		l.Ents.InBox(at, func(e being) bool {
-			if e.Body.OnGround && !slices.Contains(hit, e) {
-				hit = append(hit, e)
-				l.riders = append(l.riders, e)
-			}
-			return true
-		})
-		for _, e := range l.riders {
+		l.visit(at, func(e being) bool { return e.Body.OnGround && !slices.Contains(hit, e) }, func(e being) {
 			l.shove(e, geom.Vec3{X: way.X * step, Z: way.Z * step})
-		}
-		l.riders = l.riders[:0]
+		})
 	}
 }
 

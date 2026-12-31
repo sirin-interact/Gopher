@@ -167,7 +167,7 @@ func (l *level) facingFront(p pos, s state, who geom.Vec3) bool {
 const signPlaced, signClicked, signByPlugin = "PLACE", "INTERACT", "PLUGIN"
 
 func followSign(l *level, p pos, s state, c *placing) {
-	if d := l.signAt(p); d != nil && c.by != nil {
+	if d := l.signAt(p); d != nil && c.by != nil && l.hosts(c.by) {
 		if opens := !d.waxed && editable(d.sides[0]); !opens || !l.b.signItems() && !d.fresh() {
 			return
 		}

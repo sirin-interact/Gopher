@@ -93,6 +93,10 @@ func (s *Screen) Open(w *Window, title text.Text) bool {
 	for s.open != nil { // the listener may have opened another one
 		s.Close(Replaced)
 	}
+	if s.over { // and sent the player away when that closed
+		s.release(w)
+		return false
+	}
 	s.lastID = s.lastID%maxWindowID + 1
 	w.id, s.open = s.lastID, w
 	w.learn(s.own)
@@ -127,9 +131,11 @@ func (s *Screen) Retitle(title text.Text) bool {
 }
 
 // Close ends the open window. The client is told unless another one takes its place: it would put the pointer of the mouse
-// into the middle. Items that would be gone with the window go back to the player.
+// into the middle. Items that would be gone with the window go back to the player. What comes after the player has left falls on the ground.
 func (s *Screen) Close(why Reason) {
-	s.over = s.over || why == Disconnected
+	if s.over = s.over || why == Disconnected; s.over {
+		defer s.Inv.Seal()
+	}
 	if s.closing {
 		if s.over { // the listener has sent the player away, and what the window still has would miss the saved inventory
 			if s.open != nil {

@@ -112,6 +112,9 @@ func (l *level) outOf(p pos, e blockEntity, inside, bee *nbt.Compound) *nbt.Comp
 
 // letOut lets a bee leave a hive at p through a place, which takes it back when it has no room there or somebody objects. One that has worked leaves its nectar.
 func (l *level) letOut(p pos, e blockEntity, inside *nbt.Compound, worked bool, angryAt being, door pos) bool {
+	if !slices.Contains(beesIn(e), any(inside)) { // the one before has made the others leave
+		return true
+	}
 	setBees(e, slices.DeleteFunc(slices.Clone(beesIn(e)), func(x any) bool { return x == any(inside) }))
 	bee, _ := inside.Compound("entity_data")
 	name, _ := bee.String("id")
@@ -143,7 +146,9 @@ func (l *level) emptyHive(p pos, s state, e blockEntity, angryAt being) {
 
 // tapHive takes the honey out of a hive for a dispenser. The bees come out calmly, unless they would stay at home anyway.
 func (l *level) tapHive(p pos, s state) {
-	l.set(p, l.b.table.With(s, block.Honey, 0), notify)
+	if !l.swap(p, s, l.b.table.With(s, block.Honey, 0), notify) {
+		return
+	}
 	e := l.entity(p)
 	if !l.beesFly(p) {
 		return
@@ -173,7 +178,11 @@ func runHive(l *level, p pos, s state, e *world.BlockEntity) {
 		}
 		bee, _ := inside.Compound("entity_data")
 		nectar, _ := bee.Bool("HasNectar")
-		if !l.letOut(p, e, inside, true, nil, block.Next(p, l.b.table.Facing(s))) {
+		left := l.letOut(p, e, inside, true, nil, block.Next(p, l.b.table.Facing(s)))
+		if l.entity(p) != e {
+			return // whoever is still inside goes with the hive
+		}
+		if !left {
 			continue
 		}
 		if l.changed(p); nectar {
