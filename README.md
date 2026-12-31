@@ -10,37 +10,37 @@ Gopher is a Minecraft: Java Edition server written in Go that runs existing Bukk
 
 The network, the tick loop, the world and the storage are Go. Plugins run unmodified in a JVM next to it and talk to the server through shared memory. One binary covers Minecraft 1.21.11, 26.1.2, 26.2, 26.3 and 26.4.1.
 
-There is no stable release yet. Survival is playable and most plugins we tried do their job, but parts of the game are still being built, so keep a backup of any world you care about.
+There is no stable release yet. All of survival is there, from villages and raids to the wither and the dragon, and most plugins that we tried do their job. Keep a backup of any world you care about.
 
 ## Performance
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/assets/paper-dark.svg">
-  <img src=".github/assets/paper-light.svg" alt="Median tick time. 100 players: Gopher 0.9 ms, Paper 6.5 ms. 300 players: Gopher 1.8 ms, Paper 27.7 ms. 500 players: Gopher 2.9 ms, Paper 79.9 ms. A tick must stay below 50 ms.">
+  <img src=".github/assets/paper-light.svg" alt="Median tick time. 100 players: Gopher 0.7 ms, Paper 6.2 ms. 300 players: Gopher 1.5 ms, Paper 44.9 ms. 500 players: Gopher 2.3 ms, Paper 75.2 ms. A tick must stay below 50 ms.">
 </picture>
 
 | Players | Server | Median tick | 99th percentile | Slowest | Ticks per second | CPU cores in use |
 |---:|---|---:|---:|---:|---:|---:|
-| 100 | Gopher | 0.9 ms | 1.5 ms | 1.7 ms | 20.0 | 0.6 |
-| | Paper | 6.5 ms | 9.4 ms | 11.2 ms | 20.0 | 0.5 |
-| 300 | Gopher | 1.8 ms | 2.4 ms | 3.4 ms | 20.0 | 0.8 |
-| | Paper | 27.7 ms | 73.9 ms | 106.0 ms | 19.8 | 3.0 |
-| 500 | Gopher | 2.9 ms | 3.7 ms | 4.5 ms | 20.0 | 0.9 |
-| | Paper | 79.9 ms | 119.1 ms | 128.8 ms | 12.5 | 3.4 |
+| 100 | Gopher | 0.7 ms | 1.2 ms | 1.5 ms | 20.0 | 0.2 |
+| | Paper | 6.2 ms | 9.2 ms | 10.7 ms | 20.0 | 0.7 |
+| 300 | Gopher | 1.5 ms | 1.9 ms | 2.0 ms | 20.0 | 0.4 |
+| | Paper | 44.9 ms | 129.7 ms | 171.3 ms | 19.2 | 4.6 |
+| 500 | Gopher | 2.3 ms | 3.0 ms | 3.9 ms | 20.0 | 0.6 |
+| | Paper | 75.2 ms | 984.3 ms | 2,667.5 ms | 4.1 | 5.4 |
+| 1,000 | Gopher | 4.3 ms | 5.2 ms | 6.3 ms | 20.0 | 1.0 |
 
-Median and 99th percentile of other runs:
+Median and 99th percentile of other runs with 100 players:
 
 | | Gopher | Paper |
 |---|---:|---:|
-| 100 players with 12 plugins, among them LuckPerms, EssentialsX, HuskHomes and Plan | 0.9 / 2.4 ms | 6.6 / 8.9 ms |
-| 100 players spread over generated terrain | 1.2 / 2.0 ms | 9.9 / 13.4 ms |
-| 1,000 players, bots on the server itself | 6.3 / 7.7 ms | not run |
+| 12 plugins, among them LuckPerms, EssentialsX, HuskHomes and Plan | 0.9 / 2.4 ms | 7.2 / 10.4 ms |
+| Spread over generated terrain | 1.2 / 2.1 ms | 10.2 / 14.5 ms |
 
-On the flat world Gopher took 256 MB of memory with 100 players, 533 MB with 500 and 905 MB with 1,000. With the 12 plugins it was 1.0 GB together with their JVM, on generated terrain 1.3 GB together with the terrain JVM.
+On the flat world Gopher took 258 MB of memory with 100 players, 536 MB with 500 and 979 MB with 1,000. With the 12 plugins it was 892 MB together with their JVM, on generated terrain 1.3 GB together with the terrain JVM.
 
-**How it was measured.** Minecraft 26.3, Paper build 278 with a heap of 10 GB and Aikar's flags. The servers ran one after the other on a Ryzen 9 9950X with Debian 13 and could use all 16 cores. The players are bots on another machine that walk, dig, build, chat and fight within 48 blocks of spawn, on a flat world with view distance 10. Each number comes from one run: 45 seconds to warm up after the last login, then 60 seconds measured.
+**How it was measured.** Minecraft 26.3, Paper build 278 with a heap of 10 GB and Aikar's flags. The servers ran one after the other on a Ryzen 9 9950X with Debian 13 and could use all 16 cores. The players are bots on the same machine that walk, dig, build, chat and fight within 48 blocks of spawn, on a flat world with view distance 10. Each number comes from one run: 45 seconds to warm up after the last login, then 40 seconds measured. We did not run Paper with 1,000 players.
 
-Paper sends about three times as much, which filled the line between the two machines at 300 and 500 players, and 29 of the 500 bots dropped out. We repeated these runs with the bots on the server itself: Paper had a median of 33.5 ms with 300 players and fell to 3.5 ticks per second with 500, Gopher took 3.4 ms with 500 and kept 20. The numbers are from a time when mobs on Gopher did less than on Paper. The AI of the remaining mobs, raids and boss fights came later and are not in them.
+On the flat world with 100 and 300 players Paper sends each of them three to five times as much data. Some mobs still do less on Gopher than on Paper, so the work of the two is close, but not the same.
 
 To try it on your hardware, set `online-mode=false`, `white-list=false` and `max-players=500`, and run the bots from this repository:
 
@@ -121,10 +121,10 @@ On the main channel the side that waits first spins, usually for up to 200 µs, 
 The calls and events of the bridge, more than 500 together, are declared in [`bridge.idl`](bridge/idl/bridge.idl), and the code that packs and unpacks them is generated from it for both sides.
 
 - **Events that nobody listens to stay in Go.** The JVM keeps one bit per event in shared memory, and the server looks at it before it builds an event.
-- **Repeated block reads stay in the JVM.** When a plugin reads a chunk section for the second time in a tick, the JVM gets a copy of all of it. Counters in shared memory go up with every change, and a read compares them before it uses the copy. That takes a few nanoseconds.
+- **Repeated questions stay in the JVM.** When a plugin reads a chunk section for the second time in a tick, the JVM gets a copy of all of it. Counters in shared memory go up with every change, and a read compares them before it uses the copy. That takes a few nanoseconds. The inventory of a player and the list of players in a world work the same way. The world and the ping of each player lie in shared memory themselves, and what a plugin has read about a mob counts until something can have changed.
 - **The API comes from Paper.** Plugins link against the `paper-api` jar of your Minecraft version. The classes that connect its interfaces to our code are written as bytecode when they are first used, with the class file API of the JDK. That is how one plugin host serves five versions of the API. The log names methods and events that a plugin uses and Gopher does not have.
 - **Old plugins are adapted while they load.** Every jar is compared with the API, and calls that no longer fit are rewritten. Plugins from before 1.13 can go on using the old material names. On 1.21.11, plugins built against the names of Spigot are translated as on Paper; the names come from the server jar that Paper left in `versions`, or that you put into `.gopher/names`.
-- **Server internals exist when they are asked for.** ProtocolLib, ViaVersion or TAB reach for `net.minecraft`. If a jar needs that, the classes of Mojang's server jar on your machine are loaded, and what Paper adds to them is patched in. The server object that plugins find never ran; it holds what they usually read there, filled in from the Go side. A player's packets pass through the JVM only if a plugin has hooked into that connection, or into all of them.
+- **Server internals exist when they are asked for.** ProtocolLib, ViaVersion or TAB reach for `net.minecraft`. If a jar needs that, the classes of Mojang's server jar on your machine are loaded, and what Paper adds to them is patched in. The server object that plugins find never ran; it holds what they usually read there, filled in from the Go side. A player's packets pass through the JVM only if a plugin has hooked into that connection, or into all of them. Up to eight threads run these hooks, and each player stays on one of them, so a hook that hangs holds up only the players on its thread.
 
 ### Storage
 
@@ -172,21 +172,27 @@ Every change is tested on Linux and Windows, there also with the race detector, 
 
 ## Plugins
 
-We put 67 popular plugins on Gopher and had bots use them: buy from a shop, roll back griefing, log in, claim land. 59 work, 1 works in part, 7 don't.
+We put 343 plugins on Gopher, among them many of the most popular ones, and had bots use them: buy from a shop, roll back griefing, log in, claim land. Where something looked wrong we tried the same on Paper.
 
-| | Working |
+| | |
+|---|---:|
+| Work | 290 |
+| Work in part | 12 |
+| Start, but the bots lacked something to try them, such as a proxy or a mod | 13 |
+| Do not work | 28 |
+
+More than half of those that do not work fail on Paper as well or have no release for these versions. [All of them by name](docs/plugin-list.md), with what is wrong. Some that work:
+
+| | |
 |---|---|
 | Permissions, economy, chat | LuckPerms, VaultUnlocked, EssentialsX, PlaceholderAPI, PlayerPoints, CarbonChat, LPC, InteractiveChat |
-| Protection, moderation | WorldGuard, GriefPrevention, Towny, CoreProtect, LibertyBans, AuthMe, Grimac, Orebfuscator |
+| Protection, moderation | WorldGuard, GriefPrevention, Towny, CoreProtect, LibertyBans, AuthMe, GrimAC, Orebfuscator |
 | Building, worlds | WorldEdit, FastAsyncWorldEdit, Multiverse-Core, Chunky, HuskHomes |
 | Gameplay | Skript, AuraSkills, LevelledMobs, SmartSpawner, LifeStealZ, QuickShop-Hikari, ChestShop, CrazyCrates, DeluxeMenus, zMenu, GSit, InvSee++, Parkour, ScreamingBedWars, BentoBox, VeinMiner |
 | Packets, display | ProtocolLib, PacketEvents, ViaVersion, TAB, FancyNpcs, FancyHolograms, NBT-API, SimpleScore |
-| Other | Geyser, Floodgate, BedrockParity, DiscordSRV, Simple Voice Chat, SkinsRestorer, AzuVotifier, Plan, MiniMOTD, BlueMap |
+| Other | Geyser, Floodgate, BedrockParity, DiscordSRV, Simple Voice Chat, SkinsRestorer, AzuVotifier, Plan, MiniMOTD, BlueMap, Dynmap |
 
-- In part: CrateReloaded (only 1.21.11, as it cannot read version numbers like 26.1)
-- No release for 26.4.1: DecentHolograms (works on 1.21.11), BedWars1058, EzChestShop, Themis, ZNPCsPlus, Novaconomy, ServerUtils
-
-The bots check what a plugin is mainly used for, not every setting. ViaVersion and PacketEvents only ran along, and Geyser and DiscordSRV were tried without a Bedrock client and without Discord. If yours misbehaves, open an issue with its name and version.
+The bots check what a plugin is mainly used for, not every setting. If yours misbehaves, open an issue with its name and version.
 
 ## Getting started
 

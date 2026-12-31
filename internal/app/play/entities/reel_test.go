@@ -77,6 +77,18 @@ var reelCases = []struct {
 		h.on = o.ID
 		return o
 	}, CaughtEntity, 5},
+	{"item on the ground", func(b *lab, e *entity.Entity, h *Bobber) *entity.Entity {
+		o := b.DropItem(b.level, geom.Vec3{X: 0.5, Y: 64, Z: -5.5}, geom.Vec3{}, b.stack("stone", 1), 1000)
+		h.on, e.Body.OnGround = o.ID, true
+		b.pass(3)
+		return o
+	}, CaughtEntity, 2},
+	{"cow, on the ground", func(b *lab, e *entity.Entity, h *Bobber) *entity.Entity {
+		o, _ := b.put("cow", 0.5, 64, -5.5)
+		h.on, e.Body.OnGround = o.ID, true
+		b.pass(3)
+		return o
+	}, CaughtEntity, 2},
 }
 
 func TestReelingIn(t *testing.T) {
@@ -421,67 +433,49 @@ func TestReelBeforeAJourney(t *testing.T) {
 	}
 }
 
-func TestReeledCatchesArrive(t *testing.T) {
-	for _, version := range ponds {
-		t.Run(version, func(t *testing.T) {
-			b, _, p, _ := pond(t, version)
-			b.reelStones(1)
-			stones := int32(0)
-			for d := 2.6; d < 31.5; d += 0.7 {
-				b.hold(p, "fishing_rod", 1)
-				b.UseItem(p, false)
-				e, h := b.bobber(p)
-				b.Move(e, Place{Level: b.level, Pos: geom.Vec3{X: 0.5, Y: 63.8, Z: 0.5 + d}})
-				b.SetVelocity(e, geom.Vec3{})
-				b.pass(1)
-				h.phase, h.left = biting, 40
-				b.pass(3)
-				equal(t, "reels in", b.UseItem(p, false), true)
-				equal(t, "items", len(b.of("item")), 1)
-				b.until("the item arrives", 13, func() bool { return len(b.of("item")) == 0 })
-				stones++
+// TestCatchesFlyAsMeasured: bobbers of the official server that lay so far from the feet of their player, how the catch left them, and for how
+// many ticks it was there.
+func TestCatchesFlyAsMeasured(t *testing.T) {
+	for _, c := range []struct {
+		far, up, speed, lift float64
+		ticks                int
+	}{
+		{3, 0.4857259606370974, 0.3, 0.18803596170728404, 6},
+		{9, 0.4507322004233387, 0.9, 0.2852235672373187, 10},
+		{20, 0.4804379397965235, 2, 0.4058662722729542, 11},
+		{6, 5.481808895323574, 0.6, 0.7762458512740141, 9},
+		{6, 15.477284051365679, 0.6, 1.87366914080574, 10},
+		{30, 0.476504968491831, 3, 0.48585617673520864, 11},
+	} {
+		b, x, p, _ := pond(t, "")
+		b.reelStones(1)
+		var got geom.Vec3
+		x.do = func(_ *Player, c *Catch) {
+			if c.State == CaughtFish {
+				got = c.Got.Body.Vel
 			}
-			equal(t, "stones", p.Inventory.Get(1).Count, stones)
-		})
-	}
-}
-
-// TestReeledCatchesClimb lets a player stand in the water or at the edge of something high.
-func TestReeledCatchesClimb(t *testing.T) {
-	for _, up := range []int32{-2, -1, 1, 3, 8, 20} {
-		z := 1.7
-		if up < 0 {
-			z = 3.5
 		}
-		for d := 3.0; d*d+float64(up*up) < 31*31; d += 2 {
-			b, _, p, _ := pond(t, "")
-			if up > 0 {
-				b.blocks.Fill(-1, 63+up, -1, 1, 63+up, 1, "stone")
-			}
-			stay := func() {
-				b.setPlace(p.Entity, geom.Vec3{X: 0.5, Y: 64 + float64(up), Z: z}, geom.Rot{})
-				b.level.Ents.(*entity.Index).Moved(p.Entity)
-			}
+		place := geom.Vec3{X: 0.5, Y: 64 + math.Floor(c.up), Z: 3.5}
+		stay := func() {
+			b.setPlace(p.Entity, place, geom.Rot{})
+			b.level.Ents.(*entity.Index).Moved(p.Entity)
+		}
+		stay()
+		b.UseItem(p, false)
+		e, h := b.bobber(p)
+		b.Move(e, Place{Level: b.level, Pos: geom.Vec3{X: 0.5, Y: place.Y - c.up, Z: 3.5 + c.far}})
+		h.phase, h.left = biting, 40
+		b.UseItem(p, false)
+		near(t, "speed aside", got.X, 0)
+		near(t, "speed ahead", got.Z, -c.speed)
+		near(t, "speed upwards", got.Y, c.lift)
+		ticks := 0
+		for ; ticks <= 20 && len(b.of("item")) > 0; ticks++ {
 			stay()
-			b.UseItem(p, false)
-			e, h := b.bobber(p)
-			b.Move(e, Place{Level: b.level, Pos: geom.Vec3{X: 0.5, Y: 63.8, Z: z + d}})
-			b.SetVelocity(e, geom.Vec3{})
 			b.pass(1)
-			h.phase, h.left = biting, 40
-			b.pass(1)
-			stay()
-			b.UseItem(p, false)
-			if len(b.of("item")) != 1 {
-				t.Fatalf("%d up and %v away nothing is caught", up, d)
-			}
-			for n := 0; len(b.of("item")) > 0; n++ {
-				if n > 12 {
-					t.Fatalf("%d up and %v away the item does not arrive", up, d)
-				}
-				b.pass(1)
-				stay()
-			}
+		}
+		if ticks != c.ticks {
+			t.Errorf("from %v away and %.2f below it takes %d ticks, want %d", c.far, c.up, ticks, c.ticks)
 		}
 	}
 }
@@ -526,7 +520,7 @@ func TestReelPulls(t *testing.T) {
 				b.UseItem(p, false)
 				e, h := b.bobber(p)
 				h.on = o.ID
-				b.pass(1)
+				b.pass(2)
 				from, away := o.Body.Vel, flat(o, p.Entity)
 				equal(t, "reels in", b.UseItem(p, false), true)
 				equal(t, "clients that hear of it", slices.Equal(heard.pulls, []*entity.Entity{e}), true)

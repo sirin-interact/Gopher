@@ -6,6 +6,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/codec"
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
@@ -70,13 +71,14 @@ func TestBitesComeAndGo(t *testing.T) {
 		t.Run(version, func(t *testing.T) {
 			b, x, _, e, h := biteFloats(t, version)
 			shown := b.Types.Slot("FishingHook", "DATA_BITING")
+			equal(t, "what the client hears of a hook without anything", e.Meta[b.Types.Slot("FishingHook", "DATA_HOOKED_ENTITY")], nil)
 			const rounds = 8
 			var ticks [3]int
 			for was, passed := h.phase, 0; len(x.states) <= 3*rounds; was, passed = h.phase, passed+1 {
 				if b.pass(1); passed > rounds*750 {
 					t.Fatalf("only %v in %d ticks", x.states, passed)
 				}
-				if e.Meta[shown] != (h.phase == biting) {
+				if on, told := e.Meta[shown].(bool); on != (h.phase == biting) || told != (len(x.states) > 2) {
 					t.Fatalf("the client sees %v in phase %d", e.Meta[shown], h.phase)
 				}
 				if h.deep {
@@ -623,5 +625,169 @@ func TestBitesOnTheWire(t *testing.T) {
 				t.Error(err)
 			}
 		})
+	}
+}
+
+// TestDipsLeaveWhatListenersDo: a bite takes a bobber down in its own tick, and changes nothing else that a listener has given it.
+func TestDipsLeaveWhatListenersDo(t *testing.T) {
+	speed, look, aside := geom.Vec3{X: 0.5, Y: 0.6}, geom.Rot{Yaw: 77, Pitch: 12}, geom.Vec3{X: 3}
+	for name, do := range map[string]func(b *lab, e *entity.Entity){
+		"nothing": func(*lab, *entity.Entity) {},
+		"speed":   func(b *lab, e *entity.Entity) { b.SetVelocity(e, speed) },
+		"look":    func(b *lab, e *entity.Entity) { b.Look(e, look) },
+		"place": func(b *lab, e *entity.Entity) {
+			b.Move(e, Place{Level: b.level, Pos: plus(e.Body.Pos, aside), Rot: e.Body.Rot})
+		},
+	} {
+		b, x, _, e, h := biteFloats(t, "")
+		b.pass(40)
+		var asked entity.Body
+		x.do = func(_ *Player, c *Catch) {
+			if c.State == Bite {
+				do(b, e)
+				asked = e.Body
+			}
+		}
+		h.phase, h.left = coming, 1
+		from := e.Body.Pos
+		b.until(name+": a bite", 3, func() bool { return h.phase == biting })
+		if name == "place" {
+			equal(t, name+": place", e.Body.Pos, asked.Pos)
+			continue
+		}
+		if down := from.Y - e.Body.Pos.Y; down < 0.2 || down > 0.45 {
+			t.Errorf("%s: it goes down by %v", name, down)
+		}
+		if v := e.Body.Vel; v.Y > -0.2 {
+			t.Errorf("%s: its speed is %v", name, v)
+		}
+		if name == "look" {
+			equal(t, name, e.Body.Rot, look)
+		}
+		if name != "speed" {
+			continue
+		}
+		equal(t, name+" ahead", e.Body.Vel.X, speed.X)
+		b.pass(3)
+		if far := e.Body.Pos.X - from.X; far < 1 || far > 1.3 {
+			t.Errorf("it gets %v aside", far)
+		}
+	}
+}
+
+// TestDipsAfterAJourney has somebody take the bobber away after it has moved and before the fish bites in the same tick.
+func TestDipsAfterAJourney(t *testing.T) {
+	b, _, _, e, h := biteFloats(t, "")
+	w := &b.workers[0]
+	w.enter(b.Entities, b.rooms[0])
+	h.phase, h.left = coming, 1
+	h.act(w, e, nil)
+	b.settle(e)
+	to := plus(e.Body.Pos, geom.Vec3{X: 4})
+	b.Move(e, Place{Level: b.level, Pos: to})
+	b.tend(b.level, e.ID)
+	equal(t, "phase", h.phase, biting)
+	equal(t, "place", e.Body.Pos, to)
+}
+
+// TestDipsInWebs: what holds a bobber holds it when a fish bites, too.
+func TestDipsInWebs(t *testing.T) {
+	b, _, _, e, h := biteFloats(t, "")
+	b.pass(40)
+	at := blockAt(e.Body.Pos)
+	b.Move(e, Place{Level: b.level, Pos: geom.Vec3{X: float64(at.X) + 0.95, Y: e.Body.Pos.Y, Z: float64(at.Z) + 0.5}})
+	b.blocks.Fill(at.X+1, at.Y-1, at.Z, at.X+1, at.Y+1, at.Z, "cobweb")
+	b.pass(2)
+	from := e.Body.Pos.Y
+	h.phase, h.left = coming, 1
+	b.until("a bite", 3, func() bool { return h.phase == biting })
+	if down := from - e.Body.Pos.Y; down < 0.005 || down > 0.05 {
+		t.Errorf("it goes down by %v", down)
+	}
+}
+
+// TestDipsInBubbles: bubbles that rise slow a bobber down when a fish bites, too.
+func TestDipsInBubbles(t *testing.T) {
+	for _, bubbles := range []bool{false, true} {
+		b, _, _, e, h := biteFloats(t, "")
+		b.env.Clock = func(*tick.Level) int64 { return 5 } // the dice of the fish are always the same
+		b.pass(40)
+		if at := blockAt(e.Body.Pos); bubbles {
+			b.blocks.Fill(at.X, 60, at.Z, at.X, 63, at.Z, "bubble_column[drag=false]")
+		}
+		h.phase, h.left = coming, 1
+		b.until("a bite", 3, func() bool { return h.phase == biting })
+		if slower := e.Body.Vel.Y + b.jerk(b.level, e)*bobberDrag; bubbles != (slower > 0.05) {
+			t.Errorf("with bubbles (%v) it is slower by %v", bubbles, slower)
+		}
+	}
+}
+
+// TestSplashesWhileWaiting: how often the water moves, by the ticks until a fish comes. Counted on the official server.
+func TestSplashesWhileWaiting(t *testing.T) {
+	const ticks = 4000
+	b, _, p, e, h := biteFloats(t, "")
+	b.blocks.Fill(-20, 50, 2, 20, 63, 40, "water")
+	weather := biteWeather(t, b)
+	weather("plains", false, true)
+	for _, c := range []struct {
+		left  int32
+		share float64
+	}{{500, 0.15}, {60, 0.15}, {50, 0.25}, {40, 0.35}, {39, 0.17}, {30, 0.35}, {20, 0.55}, {19, 0.2}, {10, 0.65}, {3, 1}, {1, 1}} {
+		b.audience.near = nil
+		for range ticks {
+			h.phase, h.left = waiting, c.left+1
+			b.wait(b.rooms[0], p, e, h)
+		}
+		if share := float64(len(b.audience.near)) / ticks; math.Abs(share-c.share) > 0.03 {
+			t.Errorf("%d ticks before a fish comes the water moves in %.3f of the ticks, want %.2f", c.left, share, c.share)
+		}
+	}
+}
+
+// TestTrailsAsMeasured: a fish turns by the difference of two dice, and lets a bubble rise in 15 of 100 ticks.
+func TestTrailsAsMeasured(t *testing.T) {
+	const ticks = 40000
+	b, _, p, e, h := biteFloats(t, "")
+	b.blocks.Fill(-20, 50, 2, 20, 63, 40, "water")
+	weather := biteWeather(t, b)
+	weather("plains", false, true)
+	b.audience.near = nil
+	sum, most := 0.0, 0.0
+	for range ticks {
+		h.phase, h.left, h.angle = coming, 21, 0
+		b.wait(b.rooms[0], p, e, h)
+		sum, most = sum+h.angle*h.angle, max(most, math.Abs(h.angle))
+	}
+	if middle := math.Sqrt(sum / ticks); math.Abs(middle-0.0655) > 0.002 || most > 0.1604 || most < 0.15 {
+		t.Errorf("turns by %v in the middle and at most by %v", middle, most)
+	}
+	if share := float64(len(b.audience.near)-2*ticks) / ticks; math.Abs(share-0.15) > 0.006 {
+		t.Errorf("a bubble in %v of the ticks", share)
+	}
+}
+
+// TestPitchOfBites: 1816 bites of the official server had pitches from 0.606 to 1.39, mostly near 1, with a deviation of 0.161.
+func TestPitchOfBites(t *testing.T) {
+	const bites = 4000
+	b, _, p, e, h := biteFloats(t, "")
+	b.audience.near = nil
+	sum, heard := 0.0, 0
+	for range bites {
+		h.phase, h.left = coming, 1
+		b.wait(b.rooms[0], p, e, h)
+	}
+	for _, m := range b.audience.near {
+		if x, ok := m.(*out.Sound); ok && x.Name == "minecraft:entity.fishing_bobber.splash" {
+			heard++
+			sum += float64((x.Pitch - 1) * (x.Pitch - 1))
+			if x.Pitch < 0.6 || x.Pitch > 1.4 {
+				t.Fatalf("a pitch of %v", x.Pitch)
+			}
+		}
+	}
+	equal(t, "sounds", heard, bites)
+	if deviation := math.Sqrt(sum / bites); math.Abs(deviation-0.1633) > 0.008 {
+		t.Errorf("a deviation of %.4f", deviation)
 	}
 }

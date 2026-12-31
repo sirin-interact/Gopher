@@ -210,6 +210,12 @@ func (r *javaRandom) bits31() int32 {
 	return int32(*r >> 17)
 }
 
+// share draws a number from 0 to 1.
+func (r *javaRandom) share() float64 {
+	*r = (*r*javaFactor + 0xB) & javaMask
+	return float64(*r>>24) / (1 << 24)
+}
+
 func (r *javaRandom) below(n int32) int32 {
 	for {
 		v := r.bits31()

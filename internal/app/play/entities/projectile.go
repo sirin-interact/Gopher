@@ -369,13 +369,17 @@ func (x *Projectile) buried(w *worker, p geom.Vec3) bool {
 
 // turn lets a projectile look a little more to where it flies. Fireballs, skulls and wind charges look the other way round.
 func (x *Projectile) turn(b *entity.Body, speed geom.Vec3) {
-	yaw := float32(math.Atan2(speed.X, speed.Z) * 180 / math.Pi)
-	pitch := float32(math.Atan2(speed.Y, math.Hypot(speed.X, speed.Z)) * 180 / math.Pi)
+	to := heading(speed)
 	if x.flight.push > 0 || x.flight.gusts {
-		yaw, pitch = 180-yaw, -pitch
+		to = geom.Rot{Yaw: 180 - to.Yaw, Pitch: -to.Pitch}
 	}
-	b.Rot.Yaw = lerpAngle(b.Rot.Yaw, yaw)
-	b.Rot.Pitch = lerpAngle(b.Rot.Pitch, pitch)
+	b.Rot.Yaw = lerpAngle(b.Rot.Yaw, to.Yaw)
+	b.Rot.Pitch = lerpAngle(b.Rot.Pitch, to.Pitch)
+}
+
+// heading is how shots look that fly with a speed, which is not how beings look.
+func heading(speed geom.Vec3) geom.Rot {
+	return geom.Rot{Yaw: float32(math.Atan2(speed.X, speed.Z) * 180 / math.Pi), Pitch: float32(math.Atan2(speed.Y, math.Hypot(speed.X, speed.Z)) * 180 / math.Pi)}
 }
 
 func lerpAngle(from, to float32) float32 { return between180(to - turnRest*between180(to-from)) }

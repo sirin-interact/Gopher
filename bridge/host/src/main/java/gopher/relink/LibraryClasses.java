@@ -11,8 +11,11 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.jar.JarFile;
 
-/** Loads the libraries that plugins only name. Those that look for something of the game find it like the plugins themselves. */
-public final class LibraryClasses extends ModuleLoader {
+/**
+ * Loads the libraries that plugins only name, or fetch themselves and add to their own class loader. Those that look for something of
+ * the game find it like the plugins themselves.
+ */
+public class LibraryClasses extends ModuleLoader {
     static {
         registerAsParallelCapable();
     }

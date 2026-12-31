@@ -597,9 +597,11 @@ func (s *Entities) gather(r *room, p *Player) {
 			s.pick(p, e, x)
 		case *Projectile:
 			s.collect(p, e, x)
-		default:
-			list[orbs] = e
-			orbs++
+		case *Orb:
+			if x.ripe <= s.clock {
+				list[orbs] = e
+				orbs++
+			}
 		}
 	}
 	if orbs > 0 && s.in(r, p.Entity) {

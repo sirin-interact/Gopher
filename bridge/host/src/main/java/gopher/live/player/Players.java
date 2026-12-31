@@ -64,7 +64,7 @@ public final class Players {
                         RarePlayer.class.getName(), BeingTraits.OfLiving.class.getName(),
                         BeingTraits.OfAll.class.getName())
                 .field(HostSender.PERMISSION_FIELD, PermissibleBase.class.getName()).open());
-        synthesizer.register(ClassSpec.named(PLAYER).extending(HUMAN).traits(HostPlayer.Traits.class.getName()));
+        synthesizer.register(ClassSpec.named(PLAYER).extending(HUMAN).implementing(Player.class.getName()).traits(HostPlayer.Traits.class.getName()));
         synthesizer.register(ClassSpec.named(OFFLINE).extending(HostOfflinePlayer.class.getName())
                 .traits(OfflineStatistics.class.getName()));
         synthesizer.register(ClassSpec.named(HostConnection.CLASS).extending(HostConnection.class.getName()));

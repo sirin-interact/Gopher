@@ -128,6 +128,7 @@ func TestSteepCasts(t *testing.T) {
 		if v := e.Body.Vel; math.Abs(v.Y-c.up) > 0.06 || math.Abs(math.Sqrt(squared(v))-c.speed) > 0.06 {
 			t.Errorf("a pitch of %v gives %v, want %v up and a speed of %v", pitch, v, c.up, c.speed)
 		}
+		equal(t, "looks along its way", e.Body.Rot, heading(e.Body.Vel))
 	}
 }
 
@@ -211,14 +212,18 @@ func TestUsingARodAgain(t *testing.T) {
 	e, _ := b.bobber(p)
 	equal(t, "reels in", b.UseItem(p, false), true)
 	equal(t, "removed", e.Removed, entity.Discarded)
-	equal(t, "a third time", b.UseItem(p, false), false)
-	equal(t, "bobbers", len(b.of("fishing_bobber")), 0)
+	equal(t, "casts in the same tick", b.UseItem(p, false), true)
+	equal(t, "bobbers", len(b.of("fishing_bobber")), 1)
+	for range mostUses {
+		b.UseItem(p, false)
+	}
+	equal(t, "too many times", b.UseItem(p, false), false)
 	b.pass(1)
-	equal(t, "casts in the next tick", b.UseItem(p, false), true)
+	equal(t, "uses it in the next tick", b.UseItem(p, false), true)
 	for i, want := range []FishState{Casting, ReelIn, Casting} {
 		equal(t, "question", x.states[i], want)
 	}
-	equal(t, "questions", len(x.states), 3)
+	equal(t, "questions", len(x.states), mostUses+1)
 }
 
 func TestFloodOfUses(t *testing.T) {
@@ -319,6 +324,7 @@ func TestCastingFromFarAway(t *testing.T) {
 	equal(t, "wear", b.used(), 0)
 }
 
+// TestCastingAtAWall: a bobber begins 0.3 blocks in front of the eyes, also when that is in the face of a wall.
 func TestCastingAtAWall(t *testing.T) {
 	const wall = 9
 	b, _, p, _ := pond(t, "")
@@ -331,7 +337,7 @@ func TestCastingAtAWall(t *testing.T) {
 		b.pass(1)
 		equal(t, "casts", b.UseItem(p, false), true)
 		e, _ := b.bobber(p)
-		if b.rooms[0].space.Blocked(e.Body.Box()) || e.Body.Pos.Z > wall {
+		if d := flat(e, p.Entity); math.Abs(d-castGap) > 1e-6 || e.Body.Pos.Y != p.Body.Pos.Y+float64(b.eye(p.Entity)) || e.Body.Pos.Z > wall {
 			t.Fatalf("%v from the wall it starts at %v", wall-z, e.Body.Pos)
 		}
 		b.pass(5)
@@ -393,6 +399,22 @@ func TestExperienceOfACatchFlowsTogether(t *testing.T) {
 	if o := orbs[0].Logic.(*Orb); o.Value <= 50 || o.Value > 56 {
 		t.Errorf("it holds %d points", o.Value)
 	}
+}
+
+// TestOrbsOfACatchAreSeen: the official server lets an orb lie for a tick before its player takes it, half a block up and to the south of the feet.
+func TestOrbsOfACatchAreSeen(t *testing.T) {
+	b, _, p, _ := bitten(t, "")
+	b.UseItem(p, false)
+	b.workers[0].enter(b.Entities, b.rooms[0])
+	orbs := b.of("experience_orb")
+	equal(t, "orbs", len(orbs), 1)
+	equal(t, "place", orbs[0].Body.Pos, plus(p.Body.Pos, geom.Vec3{Y: 0.5, Z: 0.5}))
+	equal(t, "ripe", orbs[0].Logic.(*Orb).ripe, b.clock+1)
+	points := p.XP.Total
+	b.pass(1)
+	equal(t, "is there after a tick", alive(orbs[0]), true)
+	equal(t, "points after a tick", p.XP.Total, points)
+	b.until("the player takes it", 3, func() bool { return !alive(orbs[0]) })
 }
 
 // TestPluginsDecideAboutBobbers changes how long a fish takes, and what hangs on the bobber.
