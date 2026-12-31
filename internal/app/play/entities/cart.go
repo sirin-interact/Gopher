@@ -35,6 +35,7 @@ type Cart struct {
 	landed float64    // blocks that it fell until this tick
 	jolt   float64    // the same for its riders
 	railed bool       // is on rails
+	pace   float64    // the most that it could move in this tick, on each axis
 	wet    bool       // it was in water after its last move
 	cage   *cage.Cage // nil for one without a spawner
 	tuning *tuning    // nil for the motion of the game
@@ -84,6 +85,7 @@ const (
 	wetWeight   = 0.005
 	cartPace    = 0.4 // blocks per tick
 	wetPace     = 0.2
+	furnacePace = 0.2
 	mostPace    = 2.0
 	railHeight  = 0.0625
 	downhill    = 0.0078125 // speed gained per tick on a slope
@@ -102,7 +104,6 @@ const (
 	groundDrag  = 0.5
 	flyDrag     = 0.95
 	footPush    = 0.001 // of a rider who wants to get on
-	cartPush    = 0.05
 	furnaceDrag = 0.8
 	leastSlide  = 0.01
 	turnsAt     = 0.001
@@ -182,7 +183,8 @@ func (w *worker) trackAt(p geom.Vec3) (geom.BlockPos, *track) {
 
 func (x *Cart) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent {
 	b := &e.Next
-	e.Next, x.was = e.Body, e.Body
+	e.Next, x.was, x.stood = e.Body, e.Body, e.Body
+	x.stood.Pos, x.paid, x.acted = plus(e.Body.Pos, x.owed), x.owed, w.s.clock+1
 	x.calm()
 	dst = append(dst, moved(e))
 	if w.room.void(b.Pos.Y) {
@@ -204,6 +206,10 @@ func (x *Cart) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent
 		pace *= wetPace / cartPace
 	}
 	at, rail := w.trackAt(b.Pos)
+	if x.burner {
+		pace *= furnacePace / cartPace
+	}
+	x.pace = pace
 	ok := true
 	x.pulse, x.bumped, x.landed, x.jolt, x.noticed, x.railed = noRail, 0, 0, 0, false, rail != nil
 	if rail != nil {
@@ -222,9 +228,7 @@ func (x *Cart) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent
 		return dst
 	}
 	x.turnTo(&e.Body, b)
-	fast := b.Vel.X*b.Vel.X+b.Vel.Z*b.Vel.Z > pickUpSpeed
-	x.meet(w, e, b, cartPush, x.Seat && len(e.Riders) == 0 && fast && x.pulse != railOn)
-	b.Vel = plus(b.Vel, x.pushed)
+	x.meet(w, e, b, x.pulse != railOn)
 	if rail != nil {
 		dst = x.brush(w, e, b.Pos, b.Vel, dst)
 	}
@@ -237,7 +241,7 @@ func (x *Cart) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent
 		x.fallen *= lavaCushion
 		dst = append(dst, hurtLater(e.ID, w.s.Damage(inLava).Type, lavaDamage))
 	}
-	if x.taking != 0 || x.noticed || x.busy(e) {
+	if x.meets || x.noticed || x.busy(e) {
 		dst = append(dst, tick.Intent{Kind: tick.Custom, Do: x.work})
 	}
 	return dst
@@ -260,6 +264,15 @@ func (x *Cart) busy(e *entity.Entity) bool {
 	return x.Seat && x.pulse == railOn
 }
 
+// paced returns how far a minecart gets on rails in a tick.
+func (x *Cart) paced(e *entity.Entity, v geom.Vec3) geom.Vec3 {
+	share := 1.0
+	if len(e.Riders) > 0 {
+		share = loadShare
+	}
+	return geom.Vec3{X: limitedTo(v.X*share, x.pace), Z: limitedTo(v.Z*share, x.pace)}
+}
+
 func limitedTo(v, most float64) float64 { return min(max(v, -most), most) }
 
 // tumble moves a cart without a rail.
@@ -273,13 +286,12 @@ func (x *Cart) tumble(w *worker, e *entity.Entity, b *entity.Body, pace float64,
 		b.Vel = overlay(b.Vel, derailed.X, derailed.Y, derailed.Z)
 	}
 	speed, way := flatSquare(b.Vel), b.Vel
-	hit, ok := w.travel(b, &x.drift, &entity.Traits{Gravity: cartWeight, Drag: float32(flyDrag)})
+	hit, ok := w.travel(b, &x.drift, &entity.Traits{Stance: entity.Stance{By: e}, Gravity: cartWeight, Drag: float32(flyDrag)})
 	if !ok {
 		return false
 	}
-	if hit.X || hit.Z {
+	if x.hits(w, b, way, &hit) {
 		x.bumped = speed
-		x.hits(w, b, way, hit.X, hit.Z)
 	}
 	if b.OnGround {
 		x.landed = x.fallen + max(e.Body.Pos.Y-b.Pos.Y, 0)
@@ -319,19 +331,18 @@ func (x *Cart) roll(w *worker, e *entity.Entity, b *entity.Body, at geom.BlockPo
 	}
 	on := rail.at(at, b.Pos)
 	b.Pos.X, b.Pos.Z = on.X, on.Z
-	share := 1.0
-	if len(e.Riders) > 0 {
-		share = loadShare
+	way := x.paced(e, b.Vel)
+	if rail.straight {
+		way.X += x.owed.X * math.Abs(float64(rail.to.X))
+		way.Z += x.owed.Z * math.Abs(float64(rail.to.Z))
 	}
-	way := geom.Vec3{X: limitedTo(b.Vel.X*share, pace), Z: limitedTo(b.Vel.Z*share, pace)}
 	speed := b.Vel
-	hit, ok := w.travelBy(b, way, &x.drift, &entity.Traits{Gravity: cartWeight, Drag: 1})
+	hit, ok := w.travelBy(b, way, &x.drift, &entity.Traits{Stance: entity.Stance{By: e}, Gravity: cartWeight, Drag: 1})
 	if !ok {
 		return false
 	}
-	if hit.X || hit.Z {
+	if x.hits(w, b, speed, &hit) {
 		x.bumped = flatSquare(speed)
-		x.hits(w, b, speed, hit.X, hit.Z)
 	}
 	if b.Vel.X != 0 {
 		b.Vel.X = speed.X
@@ -484,6 +495,7 @@ func (x *Cart) turnTo(was, b *entity.Body) {
 }
 
 func (x *Cart) settle(s *Entities, e *entity.Entity) {
+	x.owed, x.paid = x.due(), geom.Vec3{}
 	if x.show(s, e); x.burner {
 		e.Set(x.lamp, x.Fuel > 0)
 	}

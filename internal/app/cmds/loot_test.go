@@ -27,14 +27,14 @@ loot replace entity Alice hotbar.5 2 loot {}; loot replace entity Alice hotbar.*
 
 // lootPool is a pool that gives a number of one item.
 func lootPool(name string, count int) string {
-	return fmt.Sprintf(`{rolls:1,entries:[{type:"item",name:"%s",functions:[{function:"set_count",count:%d}]}]}`, name, count)
+	return fmt.Sprintf(`{rolls:1,entries:[{type:"item",name:"%s",modifier:[{type:"set_count",count:%d}]}]}`, name, count)
 }
 
 func lootTable(pools ...string) string { return "{pools:[" + strings.Join(pools, ",") + "]}" }
 
 // stoneIf gives a stone when a condition holds.
 func stoneIf(condition string) string {
-	return `{pools:[{rolls:1,entries:[{type:"item",name:"stone"}],conditions:[` + condition + `]}]}`
+	return `{pools:[{rolls:1,entries:[{type:"item",name:"stone"}],condition:` + condition + `}]}`
 }
 
 // looted is a game with Alice, Bob, a cow, a block of dirt and a chest, where dirt and cows leave 5 stone and 3 dirt.
@@ -175,13 +175,13 @@ func TestLootFailures(t *testing.T) {
 // What a table may ask about whoever runs the command, and where.
 func TestLootOccasion(t *testing.T) {
 	entity := func(who, kind string) string {
-		return `{condition:"entity_properties",entity:"` + who + `",predicate:{type:"` + kind + `"}}`
+		return `{condition:"entity_properties",type:"entity_properties",entity:"` + who + `",predicate:{type:"` + kind + `"}}`
 	}
 	const (
-		sword  = `{condition:"match_tool",predicate:{items:"diamond_sword"}}`
-		inDirt = `{condition:"location_check",predicate:{block:{blocks:"dirt"}}}`
+		sword  = `{condition:"match_tool",type:"match_tool",predicate:{items:"diamond_sword"}}`
+		inDirt = `{condition:"location_check",type:"location_check",predicate:{block:{blocks:"dirt"}}}`
 	)
-	not := func(condition string) string { return `{condition:"inverted",term:` + condition + `}` }
+	not := func(condition string) string { return `{condition:"inverted",type:"inverted",term:` + condition + `}` }
 	g, c := looted()
 	alice := g.online[0].(*player)
 	alice.bag.Set(0, item.Stack{Item: 4, Count: 1})

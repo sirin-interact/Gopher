@@ -283,10 +283,11 @@ type Plugins interface {
 // values to -1. The held slot alone is -1 until the inventory arrives.
 // Receivers must not call back into the service.
 type PlayerReports struct {
-	Latency   func(id, millis int32)
-	World     func(id, level int32)
-	Inventory func(id, revision int32)
-	Input     func(id, keys, held int32)
+	Latency    func(id, millis int32)
+	World      func(id, level int32)
+	Inventory  func(id, revision int32)
+	Attributes func(id, revision int32)
+	Input      func(id, keys, held int32)
 }
 
 type Boot struct {

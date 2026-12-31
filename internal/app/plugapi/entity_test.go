@@ -33,6 +33,41 @@ func (r *rig) spawnCow(at Loc) int32 {
 	return id
 }
 
+func TestExperienceOrbNumbers(t *testing.T) {
+	r := newRig(t)
+	r.do(func() {
+		core := r.api.Core()
+		id, err := core.WorldSpawn(r.here(3, 1, 3), r.typeOf("experience_orb"), nil, "CUSTOM")
+		if err != nil || id == nobody {
+			t.Fatal("no orb", err)
+		}
+		e, err := r.api.entity(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		orb := e.Logic.(*entities.Orb)
+		for _, n := range []int32{70000, 0, -1, math.MaxInt32, math.MinInt32, 4} {
+			if err := core.EntitySetMeta(id, "DATA_VALUE", n); err != nil {
+				t.Errorf("value %d: %v", n, err)
+			}
+			if err := core.EntitySetMeta(id, "Count", n); err != nil {
+				t.Fatal(err)
+			}
+			for _, key := range []string{"DATA_VALUE", "Count"} {
+				if v, err := core.EntityMeta(id, key); err != nil || v != n {
+					t.Errorf("%s: got %v, %v, want %d", key, v, err, n)
+				}
+			}
+			if v, err := core.EntityGetNumber(id, uint16(NumExperience)); err != nil || v != float64(n) {
+				t.Errorf("points %v, %v, want %d", v, err, n)
+			}
+			if e.Logic != orb || orb.Count != n || orb.Value != n {
+				t.Errorf("the live orb changed: count %d, value %d, want %d", orb.Count, orb.Value, n)
+			}
+		}
+	})
+}
+
 func TestEntityFacts(t *testing.T) {
 	r := newRig(t)
 	c := r.join("Steve")
@@ -136,6 +171,8 @@ func TestEntityNumbersCanBeSet(t *testing.T) {
 			{c.id, NumJumping, 1, nil}, {c.id, NumJumping, 2, ErrArgument}, {cow, NumJumping, 1, nil}, {cow, NumJumping, 0, nil}, {drop, NumJumping, 1, ErrUnsupported},
 			{c.id, NumFlightFall, 2, nil}, {c.id, NumFlightFall, 3, ErrArgument}, {cow, NumFlightFall, 1, ErrUnsupported},
 			{c.id, NumPing, 3, ErrUnsupported}, {c.id, NumPortalCooldown, 9, nil}, {c.id, NumArrows, 2, nil}, {c.id, NumStingers, 1, nil},
+			{c.id, NumArrowCooldown, 4, nil}, {c.id, NumStingerCooldown, 6, nil}, {cow, NumArrowCooldown, math.MaxInt32, nil}, {cow, NumStingerCooldown, 0, nil},
+			{cow, NumArrowCooldown, -1, ErrArgument}, {c.id, NumStingerCooldown, 0.5, ErrArgument}, {drop, NumArrowCooldown, 0, ErrUnsupported},
 			{drop, NumPickupDelay, 40, nil}, {drop, NumAge, 100, nil}, {drop, NumFire, 5, nil}, {drop, NumFallen, 1, nil}, {drop, NumHealth, 2, nil},
 			{cow, NumBreedingAge, -24000, nil}, {cow, NumInLove, 600, nil}, {cow, NumFood, 1, ErrUnsupported},
 		} {

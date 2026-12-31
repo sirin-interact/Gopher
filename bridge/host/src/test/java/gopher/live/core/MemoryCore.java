@@ -291,6 +291,11 @@ public final class MemoryCore implements Link {
         return moment;
     }
 
+    @Override
+    public long lastMoment() {
+        return moment;
+    }
+
     /** Whether the host has asked for an event. */
     public boolean wants(int number) {
         return TestRegion.wanted(region).get(number);
@@ -1372,6 +1377,7 @@ public final class MemoryCore implements Link {
 
     private boolean spawn(CoreEntity entity, String reason) {
         entities.put(entity.id, entity);
+        entity.fields.put("Paper.SpawnReason", reason);
         return admitted(entity, fire(Events.CreatureSpawn.NUMBER, out -> {
             writeEntity(out, entity.info());
             out.str(reason);

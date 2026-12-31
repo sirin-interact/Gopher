@@ -19,7 +19,7 @@ type Raider struct {
 	Goal           *geom.BlockPos // where it is sent; replaced, never changed
 	Dull           int32          // looks at its raid in a row that found it far from everything
 
-	held       bool      // it has been in a raid since it was loaded
+	held       bool      // it has fought in a raid to the end since it was loaded, or is in one
 	told, bold entity.ID // whom it has told its patrol about, and whom it attacks also from afar
 }
 
@@ -49,6 +49,13 @@ func (s *Entities) Enlist(e *entity.Entity, raid, wave int32) bool {
 		x.Wave = wave
 	}
 	return true
+}
+
+// Unlist lets a being leave a raid that goes on. Unlike those whose raid is over it may vanish before it is loaded again.
+func (s *Entities) Unlist(e *entity.Entity) {
+	if s.Enlist(e, 0, 0) {
+		RaiderOf(e).held = false
+	}
 }
 
 // InRaid is why the raiders of a wave appear.
@@ -83,25 +90,18 @@ func (s *Entities) Recruit(l *tick.Level, kind registry.ID, at geom.Vec3, r Recr
 	return e
 }
 
-// raided reports whether a being takes part in a raid, or did since it was loaded. Its time without players counts in every
-// version, or one that gives up would join again at once.
-func raided(e *entity.Entity) bool {
-	x := RaiderOf(e)
-	return x != nil && x.held
-}
-
-// Alone returns for how many ticks no player has been close to a raider. With PersistenceRequired nobody counts them.
+// Alone returns for how many ticks no player has been close to a raider. Up to 26.2 nobody counts them for one that never vanishes.
 func Alone(e *entity.Entity) int32 {
-	if m, ok := e.Logic.(*Mob); ok && !m.Stays {
-		return m.mind.idle / hastyFor
+	if m, ok := e.Logic.(*Mob); ok {
+		return (m.mind.idle + hastyFor - 1) / hastyFor
 	}
 	return 0
 }
 
-// Cheer shows whether the raid of a being has won.
+// Cheer shows whether the raid of a being has won. Without a will of its own it does not mind.
 func (s *Entities) Cheer(e *entity.Entity, on bool) {
 	if x := RaiderOf(e); x != nil {
-		x.Cheers = on
+		x.Cheers = on && !e.Logic.(*Mob).Still
 		x.show(s, e)
 	}
 }
@@ -137,10 +137,7 @@ func (x *Raider) save(_ *Entities, c *nbt.Compound) {
 	if x.Raid != 0 {
 		c.Put("RaidId", x.Raid)
 	}
-	note(c, "Wave", x.Wave, x.Wave == 0)
-	note(c, "CanJoinRaid", switched(x.Joins), !x.Joins)
-	note(c, "PatrolLeader", switched(x.Leads), !x.Leads)
-	note(c, "Patrolling", switched(x.Patrols), !x.Patrols)
+	c.Put("Wave", x.Wave).PutBool("CanJoinRaid", x.Joins).PutBool("PatrolLeader", x.Leads).PutBool("Patrolling", x.Patrols)
 	if x.Patrols && x.Goal != nil {
 		c.Put("patrol_target", []int32{x.Goal.X, x.Goal.Y, x.Goal.Z})
 	} else {
@@ -148,4 +145,6 @@ func (x *Raider) save(_ *Entities, c *nbt.Compound) {
 	}
 }
 
-func (x *Raider) show(s *Entities, e *entity.Entity) { s.mark(e, "Raider", "IS_CELEBRATING", x.Cheers) }
+func (x *Raider) show(s *Entities, e *entity.Entity) {
+	e.Switch(s.Types.Of(e.Type, "Raider", "IS_CELEBRATING"), x.Cheers)
+}

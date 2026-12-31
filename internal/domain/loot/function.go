@@ -20,21 +20,34 @@ type modifier func(*Context, item.Stack) item.Stack
 func unchanged(_ *Context, s item.Stack) item.Stack { return s }
 
 // modifiers reads one function, the name of a file with functions, or a list of them. It returns nil for none.
-func (p *parser) modifiers(n datafile.Node) modifier {
+func (p *parser) modifiers(n datafile.Node) modifier { return p.nest(n, false) }
+
+// changes reads the functions of a table or a part of it, which up to 26.2 may be lists in lists.
+func (p *parser) changes(n datafile.Node) modifier {
+	return p.nest(p.oldList(p.field(n, "modifier", "functions")), p.form == oldForm)
+}
+
+func (p *parser) nest(n datafile.Node, nested bool) modifier {
 	if !n.Present() {
 		return nil
 	}
-	if n.IsText() {
+	if n.IsText() && !isTag(n) {
+		if p.form == oldForm {
+			n.Failf("want an object")
+		}
 		return p.modifierFile(n)
 	}
-	if !n.IsList() {
+	if n.IsObject() {
 		return p.modifier(n)
 	}
 	var list []modifier
-	for _, f := range n.List() {
-		if f.IsText() {
+	for _, f := range p.several(n, "item_modifier") {
+		switch {
+		case f.IsText():
 			list = append(list, p.modifierFile(f))
-		} else {
+		case f.IsList() && (nested || p.form == anyForm):
+			list = append(list, p.nest(f, nested))
+		default:
 			list = append(list, p.modifier(f))
 		}
 	}
@@ -48,7 +61,7 @@ func (p *parser) modifiers(n datafile.Node) modifier {
 
 func (p *parser) modifier(n datafile.Node) modifier {
 	var apply modifier
-	only := n.Field("condition", "conditions")
+	only := p.only(n)
 	p.under(only, func() { apply = p.function(n) })
 	when := p.condition(only)
 	return func(x *Context, s item.Stack) item.Stack {
@@ -61,13 +74,17 @@ func (p *parser) modifier(n datafile.Node) modifier {
 
 func (p *parser) function(n datafile.Node) modifier {
 	c := p.items
-	switch kind := n.Field("function", "type").Name(); kind {
+	switch kind := p.kind(n, "function"); kind {
 	case "minecraft:sequence":
-		if f := p.modifiers(n.Field("functions", "modifiers")); f != nil {
+		if f := p.modifiers(p.oldList(n.Field("functions"))); f != nil {
 			return f
 		}
+		n.Failf("want functions")
 		return unchanged
 	case "minecraft:reference":
+		if p.form == newForm {
+			p.unknown(n, "function", kind)
+		}
 		return p.modifierFile(n.Field("name"))
 	case "minecraft:discard":
 		return func(*Context, item.Stack) item.Stack { return item.Stack{} }
@@ -237,7 +254,11 @@ func (p *parser) setComponent(n datafile.Node, t registry.ID, data any) modifier
 
 func (p *parser) filtered(n datafile.Node) modifier {
 	test := p.itemTest(n.Field("item_filter"))
-	pass, fail := p.modifiers(n.Field("on_pass", "modifier")), p.modifiers(n.Field("on_fail"))
+	passed := n.Field("on_pass")
+	if p.form == anyForm {
+		passed = n.Field("on_pass", "modifier")
+	}
+	pass, fail := p.modifiers(passed), p.modifiers(n.Field("on_fail"))
 	return func(x *Context, s item.Stack) item.Stack {
 		f := fail
 		if test(s) {

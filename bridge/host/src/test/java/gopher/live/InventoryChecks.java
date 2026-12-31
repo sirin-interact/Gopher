@@ -21,6 +21,10 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
@@ -71,7 +75,35 @@ final class InventoryChecks {
         chest.clear();
         holds(chest.isEmpty(), "empty");
         fails(IllegalArgumentException.class, () -> Bukkit.createInventory(null, 10));
-        fails(IndexOutOfBoundsException.class, () -> chest.getItem(9));
+        for (int slot : new int[] {-1, 9, Integer.MAX_VALUE}) {
+            fails(ArrayIndexOutOfBoundsException.class, () -> chest.getItem(slot));
+            fails(ArrayIndexOutOfBoundsException.class, () -> chest.setItem(slot, stones(1)));
+        }
+        holds(chest.isEmpty(), "the invalid writes left no items");
+    }
+
+    public static void oneInventoryForConcurrentReaders() throws Exception {
+        try (var threads = Executors.newFixedThreadPool(4)) {
+            for (int i = 0; i < 12; i++) {
+                int id = core.join("FirstAccess");
+                try {
+                    Player owner = player("FirstAccess");
+                    var ready = new CyclicBarrier(4);
+                    Callable<PlayerInventory> read = () -> {
+                        ready.await(10, TimeUnit.SECONDS);
+                        PlayerInventory inventory = owner.getInventory();
+                        holds(inventory.getHolder() == owner, "owner visible to the reader");
+                        return inventory;
+                    };
+                    for (var answer : threads.invokeAll(List.of(read, read, read, read))) {
+                        PlayerInventory inventory = answer.get();
+                        holds(inventory == owner.getInventory(), "one inventory per player");
+                    }
+                } finally {
+                    core.quit(id);
+                }
+            }
+        }
     }
 
     public static void theEndOfAPlayerInventory() {
@@ -370,6 +402,37 @@ final class InventoryChecks {
         same(new ItemStack(Material.DIAMOND), item.getItemStack());
     }
 
+    public static void stopAtTheRequestedNumberOfStacks() {
+        Inventory chest = Bukkit.createInventory(null, 9);
+        chest.setItem(0, stones(1));
+        chest.setItem(1, stones(3));
+        chest.setItem(3, stones(3));
+        chest.setItem(8, stones(3));
+        class Pattern extends ItemStack {
+            int reads;
+
+            Pattern() {
+                super(Material.STONE, 3);
+            }
+
+            @Override
+            public int getAmount() {
+                reads++;
+                return super.getAmount();
+            }
+        }
+        Pattern pattern = new Pattern();
+        pattern.reads = 0;
+        same(true, chest.contains(pattern, 2));
+        same(3, pattern.reads);
+        same(true, chest.contains(stones(3), 3));
+        same(false, chest.contains(stones(3), 4));
+        same(true, chest.containsAtLeast(stones(3), 10));
+        same(false, chest.contains((ItemStack) null, 0));
+        same(true, chest.contains(stones(64), 0));
+        same(3, chest.all(stones(3)).size());
+    }
+
     public static void storageSearchesLeaveEquipmentAlone() {
         PlayerInventory inventory = player("Alice").getInventory();
         inventory.clear();
@@ -398,6 +461,29 @@ final class InventoryChecks {
         } finally {
             inventory.clear();
         }
+    }
+
+    public static void emptySlotsAreNotSearchResults() {
+        Inventory chest = Bukkit.createInventory(null, 9);
+        chest.setItem(3, stones(3));
+        same(0, chest.firstEmpty());
+        same(-1, chest.first(Material.AIR));
+        same(3, chest.first(Material.STONE));
+        ItemStack gone = stones(1);
+        gone.setAmount(0);
+        for (ItemStack empty : List.of(new ItemStack(Material.AIR), gone)) {
+            same(-1, chest.first(empty));
+            same(false, chest.contains(empty));
+            same(true, chest.contains(empty, 0));
+            same(false, chest.contains(empty, 1));
+            same(Map.of(), chest.all(empty));
+        }
+        same(false, chest.contains((ItemStack) null, 0));
+        same(true, chest.contains(Material.AIR, 0));
+        fails(IllegalArgumentException.class, () -> chest.contains((Material) null, 0));
+        chest.clear();
+        same(-1, chest.first(Material.AIR));
+        same(0, chest.firstEmpty());
     }
 
     public static void playersWearAndHold() {
@@ -442,6 +528,9 @@ final class InventoryChecks {
         same(9, alice.getItemOnCursor().getAmount());
         alice.closeInventory();
         same(InventoryType.CRAFTING, alice.getOpenInventory().getType());
+        same(null, alice.getOpenInventory().getMenuType());
+        same(alice.getLocation(), alice.getOpenInventory().getTopInventory().getLocation());
+        same(null, Bukkit.createInventory(alice, InventoryType.CHEST).getLocation());
         same(0, owner.getInventory().getViewers().size());
         alice.setItemOnCursor(null);
     }
@@ -451,6 +540,7 @@ final class InventoryChecks {
         same(null, alice.openWorkbench(null, false));
         InventoryView bench = alice.openWorkbench(null, true);
         same(InventoryType.WORKBENCH, bench.getType());
+        same(InventoryType.WORKBENCH.getMenuType(), bench.getMenuType());
         same(10, bench.getTopInventory().getSize());
         world().getBlockAt(0, 90, 0).setType(Material.ANVIL);
         same(InventoryType.ANVIL, alice.openAnvil(world().getBlockAt(0, 90, 0).getLocation(), false).getType());

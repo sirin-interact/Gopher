@@ -47,6 +47,7 @@ type Mob struct {
 	hopped   bool           // from the ground, and nobody has been asked yet
 	went     float64        // steps since the last one that was heard
 	clings   bool           // to a wall
+	seated   int32          // age until which it stays down because somebody wants that
 	deeds    []deed
 	work     func(*tick.Tick) // carries out the deeds
 }
@@ -545,8 +546,10 @@ func (t *thought) vanishes() bool {
 		return false
 	}
 	switch {
-	case t.w.s.data.Version.Data < staysRest && m.remains(t.e) && !raided(t.e):
+	case t.w.s.data.Version.Data < staysRest && m.remains(t.e):
 		m.mind.idle = 0
+	case m.Still && t.w.s.herds[t.e.Type] == Raiders:
+		m.mind.idle += (hastyFor - 1) * watchEvery
 	case t.hasty(info):
 		m.mind.idle += hastyFor * watchEvery
 	default:

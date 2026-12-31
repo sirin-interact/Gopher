@@ -12,6 +12,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/entity/entitytest"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
 func distance(a, b geom.Vec3) float64 {
@@ -90,6 +91,10 @@ func TestNothingGetsIntoBlocks(t *testing.T) {
 		b.Put(r.Int32N(40)-20, 61+r.Int32N(10), r.Int32N(40)-20, names[r.IntN(len(names))])
 	}
 	space := entity.NewShapes(d).Space(b)
+	space.Beings = entity.NewIndex("a")
+	space.Beings.Firm = entity.KindsOf([]registry.ID{1})
+	space.Beings.Stops = func(_, o *entity.Entity) (geom.AABB, bool) { return o.Body.Box(), true }
+	space.Beings.Add(&entity.Entity{ID: 1, Type: 1, Body: entity.Body{Pos: geom.Vec3{X: 0.5, Y: 64, Z: 2.5}, Size: entity.Size{Width: 1.375, Height: 0.5625}}})
 	traits := entity.Traits{Gravity: 0.08, Drag: 0.98, Step: 0.6}
 	started := 0
 	for range 400 {
@@ -212,6 +217,102 @@ func TestStance(t *testing.T) {
 	}
 }
 
+// TestBeingsAreInTheWay puts a boat of type 1 on the ground, and another thing of type 0 beside it.
+func TestBeingsAreInTheWay(t *testing.T) {
+	d := entitytest.New()
+	b := entitytest.NewBlocks(d, 1)
+	b.Fill(-8, 63, -8, 8, 63, 8, "stone")
+	space := entity.NewShapes(d).Space(b)
+	x := entity.NewIndex("a")
+	x.Firm, x.Blunt = entity.KindsOf([]registry.ID{1}), entity.KindsOf([]registry.ID{1})
+	x.Stops = func(by, o *entity.Entity) (geom.AABB, bool) { return o.Body.Box(), o != by }
+	space.Beings = x
+	boat, cow := &entity.Entity{ID: 1, Type: 1}, &entity.Entity{ID: 2}
+	boat.Body = entity.Body{Pos: geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, Size: entity.Size{Width: 1.375, Height: 0.5625}}
+	cow.Body = entity.Body{Pos: geom.Vec3{X: 3, Y: 64, Z: 0.5}, Size: entity.Size{Width: 0.9, Height: 1.4}}
+	x.Add(boat)
+	x.Add(cow)
+	move := func(e *entity.Entity, from, by geom.Vec3, step float32) geom.Vec3 {
+		body := e.Body
+		body.Pos, body.OnGround = from, true
+		if _, ok := space.MoveBy(&body, by, &entity.Traits{Stance: entity.Stance{By: e}, Step: step}); !ok {
+			t.Fatal("no chunk")
+		}
+		return body.Pos
+	}
+	third := &entity.Entity{ID: 3, Body: cow.Body}
+	for _, c := range []struct {
+		name     string
+		who      *entity.Entity
+		from, by geom.Vec3
+		step     float32
+		want     geom.Vec3
+	}{
+		{"falls onto the boat", third, geom.Vec3{X: 0.5, Y: 66, Z: 0.5}, geom.Vec3{Y: -3}, 0, geom.Vec3{X: 0.5, Y: 64.5625, Z: 0.5}},
+		{"falls onto the cow", third, geom.Vec3{X: 3, Y: 66, Z: 0.5}, geom.Vec3{Y: -3}, 0, geom.Vec3{X: 3, Y: 64, Z: 0.5}},
+		{"walks into the boat", third, geom.Vec3{X: -2, Y: 64, Z: 0.5}, geom.Vec3{X: 2}, 0, geom.Vec3{X: 0.5 - 0.6875 - 0.45, Y: 64, Z: 0.5}},
+		{"steps onto the boat", third, geom.Vec3{X: -1, Y: 64, Z: 0.5}, geom.Vec3{X: 0.5}, 0.6, geom.Vec3{X: -0.5, Y: 64.5625, Z: 0.5}},
+		{"is inside of the boat already", third, geom.Vec3{X: 0.5, Y: 64.2, Z: 0.5}, geom.Vec3{X: 1, Y: -0.1}, 0, geom.Vec3{X: 1.5, Y: 64.1, Z: 0.5}},
+		{"stands on a boat that rocks", third, geom.Vec3{X: 0.5, Y: 64.56249, Z: 0.5}, geom.Vec3{Y: -1}, 0, geom.Vec3{X: 0.5, Y: 64.56249, Z: 0.5}},
+		{"the boat moves through itself", boat, boat.Body.Pos, geom.Vec3{X: -2}, 0, geom.Vec3{X: -1.5, Y: 64, Z: 0.5}},
+		{"the boat meets the cow", boat, boat.Body.Pos, geom.Vec3{X: 2}, 0, geom.Vec3{X: 3 - 0.45 - 0.6875, Y: 64, Z: 0.5}},
+		{"the boat falls onto the cow", boat, geom.Vec3{X: 3, Y: 66, Z: 0.5}, geom.Vec3{Y: -3}, 0, geom.Vec3{X: 3, Y: 65.4, Z: 0.5}},
+	} {
+		if got := move(c.who, c.from, c.by, c.step); distance(got, c.want) > 1e-6 {
+			t.Errorf("%s: gets to %v, want %v", c.name, got, c.want)
+		}
+	}
+	size := entity.Size{Width: 0.25, Height: 0.25}
+	for at, want := range map[float64]bool{0.5: true, 3: false, 6: false} {
+		if got := space.Caught(size.At(geom.Vec3{X: at, Y: 64.1, Z: 0.5}), third); got != want {
+			t.Errorf("something small at %g is caught: %v, want %v", at, got, want)
+		}
+	}
+}
+
+// TestWhatStopsAMove tells beings from blocks. A boat of type 1 moves from the middle, and a wall is at 3.
+func TestWhatStopsAMove(t *testing.T) {
+	d := entitytest.New()
+	b := entitytest.NewBlocks(d, 1)
+	b.Fill(-8, 63, -8, 8, 63, 8, "stone")
+	b.Fill(3, 64, -8, 3, 66, 8, "stone")
+	space := entity.NewShapes(d).Space(b)
+	boat, cow := &entity.Entity{ID: 1, Type: 1}, &entity.Entity{ID: 2}
+	size := entity.Size{Width: 1, Height: 1}
+	for _, c := range []struct {
+		name   string
+		cow    geom.Vec3
+		by     geom.Vec3
+		x, z   bool
+		beings bool
+	}{
+		{"a wall", geom.Vec3{X: -5}, geom.Vec3{X: 4}, true, false, false},
+		{"a cow", geom.Vec3{X: 2}, geom.Vec3{X: 4}, true, false, true},
+		{"a cow in the way of the other axis", geom.Vec3{Z: -2}, geom.Vec3{X: 1, Z: -4}, false, true, true},
+		{"a wall with a cow behind", geom.Vec3{X: -1}, geom.Vec3{X: 4}, true, false, false},
+		{"a wall with a cow at the side", geom.Vec3{X: 2, Z: 1}, geom.Vec3{X: 4}, true, false, false},
+		{"a cow behind the wall", geom.Vec3{X: 4.5}, geom.Vec3{X: 4}, true, false, false},
+		{"a cow below", geom.Vec3{Y: -1}, geom.Vec3{X: 1, Y: -1}, false, false, false},
+	} {
+		x := entity.NewIndex("a")
+		x.Blunt = entity.KindsOf([]registry.ID{1})
+		x.Stops = func(by, o *entity.Entity) (geom.AABB, bool) { return o.Body.Box(), o != by }
+		space.Beings = x
+		boat.Body = entity.Body{Pos: geom.Vec3{X: 0, Y: 66}, Size: size}
+		if c.by.Y == 0 {
+			boat.Body.Pos.Y = 64
+		}
+		cow.Body = entity.Body{Pos: geom.Vec3{X: c.cow.X, Y: boat.Body.Pos.Y + c.cow.Y, Z: c.cow.Z}, Size: size}
+		x.Add(boat)
+		x.Add(cow)
+		body := boat.Body
+		got, ok := space.MoveBy(&body, c.by, &entity.Traits{Stance: entity.Stance{By: boat}})
+		if !ok || got.X != c.x || got.Z != c.z || got.Being != c.beings {
+			t.Errorf("%s: %+v, %v, want %v %v %v", c.name, got, ok, c.x, c.z, c.beings)
+		}
+	}
+}
+
 func TestSupportPicksTheClosestBlock(t *testing.T) {
 	d := entitytest.New()
 	b := entitytest.NewBlocks(d, 1)
@@ -321,6 +422,10 @@ func TestMotionDoesNotAllocate(t *testing.T) {
 	b.Fill(2, 64, -2, 3, 64, 2, "oak_stairs[facing=east]")
 	b.Fill(-4, 64, -4, -2, 64, 4, "water")
 	space := entity.NewShapes(d).Space(b)
+	space.Beings = entity.NewIndex("a")
+	space.Beings.Firm = entity.KindsOf([]registry.ID{1})
+	space.Beings.Stops = func(_, o *entity.Entity) (geom.AABB, bool) { return o.Body.Box(), true }
+	space.Beings.Add(&entity.Entity{ID: 1, Type: 1, Body: entity.Body{Pos: geom.Vec3{X: 0.5, Y: 64, Z: 2.5}, Size: entity.Size{Width: 1.375, Height: 0.5625}}})
 	traits := entity.Traits{Gravity: 0.08, Drag: 0.98, Step: 0.6}
 	start := entity.Body{Pos: geom.Vec3{X: 0.5, Y: 64.5, Z: 0.5}, Size: entity.Size{Width: 0.6, Height: 1.8}}
 	run := func() {

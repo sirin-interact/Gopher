@@ -96,13 +96,6 @@ public abstract class HostPlayerInventory extends SlotInventory implements Playe
     }
 
     @Override
-    void checkSlot(int slot) {
-        if (slot < 0 || slot >= SIZE) {
-            throw new ArrayIndexOutOfBoundsException(slot);
-        }
-    }
-
-    @Override
     public ItemStack getItem(int slot) {
         // Only a read past the end yields an empty slot. Negative indices still fail.
         return slot >= SIZE ? null : super.getItem(slot);

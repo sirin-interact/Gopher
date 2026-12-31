@@ -47,7 +47,6 @@ const (
 	upwards     = 0.75        // share of the speed upwards that is left on water
 	buoyant     = 0.04 / 0.65 // speed for a boat that is completely under the surface
 	splashDepth = 0.101
-	boatPush    = 0.05
 	rowedFor    = 20 // ticks without word from the client until the boat moves by itself
 	heldFor     = 60 // ticks for which it keeps its riders under water
 	surfaceGap  = 0.001
@@ -90,7 +89,7 @@ func (x *Boat) seat(e *entity.Entity, place int, _ bool) geom.Vec3 {
 
 func (x *Boat) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent {
 	b := &e.Next
-	e.Next, x.was = e.Body, e.Body
+	e.Next, x.was, x.stood, x.acted = e.Body, e.Body, e.Body, w.s.clock+1
 	x.calm()
 	dst = append(dst, moved(e))
 	if w.room.void(b.Pos.Y) {
@@ -102,28 +101,32 @@ func (x *Boat) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent
 	im := w.space.Immerse(b, w.s.Types.Info(e.Type).Eye)
 	dst = w.smoulder(e, &x.drift, &im, dst)
 	x.alight, x.noticed = x.fire > 0, false
+	if e.Vehicle != 0 { // a minecart carries it
+		b.Vel, x.meets = geom.Vec3{}, false
+		return x.arrive(w, e, e.Body.Pos, e.Body.Pos, dst)
+	}
 	if x.rowed(w, e) {
-		b.Vel, x.taking = geom.Vec3{}, 0
+		b.Vel = geom.Vec3{}
+		x.meet(w, e, b, false)
 		x.place, _, _ = w.shipAt(b)
 		dst = x.arrive(w, e, x.cameFrom(e), b.Pos, dst)
 		b.Vel = geom.Vec3{}
 		return dst
 	}
 	im.Push(&b.Vel, w.room.fastLava, false)
-	x.meet(w, e, b, boatPush, len(e.Riders) < x.seats() && !im.EyesWet)
 	x.float(w, b, w.weightless(e))
 	speed := b.Vel
-	hit, ok := w.travel(b, &x.drift, &entity.Traits{Gravity: boatWeight, Drag: 1})
+	hit, ok := w.travel(b, &x.drift, &entity.Traits{Stance: entity.Stance{By: e}, Gravity: boatWeight, Drag: 1})
 	if !ok {
 		e.Next = e.Body
 		return dst
 	}
-	x.hits(w, b, speed, hit.X, hit.Z)
+	x.hits(w, b, speed, &hit)
 	x.fell(e)
 	if im.Lava > 0 {
 		x.fallen *= lavaCushion
 	}
-	b.Vel = plus(b.Vel, x.pushed)
+	x.meet(w, e, b, !im.EyesWet && !x.steered(w, e))
 	return x.arrive(w, e, e.Body.Pos, e.Body.Pos, dst)
 }
 
@@ -138,7 +141,7 @@ func (x *Boat) arrive(w *worker, e *entity.Entity, from, again geom.Vec3, dst []
 		s := w.s
 		dst = append(dst, tick.Intent{Kind: tick.Custom, Do: func(*tick.Tick) { s.expel(e) }})
 	}
-	if x.taking != 0 || x.noticed {
+	if x.meets || x.noticed {
 		dst = append(dst, tick.Intent{Kind: tick.Custom, Do: x.work})
 	}
 	return dst
@@ -220,11 +223,12 @@ func (s *Entities) toss(e *entity.Entity, down bool) {
 
 // rowed reports whether the client of a player moves the boat.
 func (x *Boat) rowed(w *worker, e *entity.Entity) bool {
-	if len(e.Riders) == 0 || e.Age-x.driven > rowedFor {
-		return false
-	}
-	o := w.room.ents.ByID(e.Riders[0])
-	return o != nil && isPlayer(o)
+	return e.Age-x.driven <= rowedFor && x.steered(w, e)
+}
+
+// steered reports whether a player sits in front.
+func (x *Boat) steered(w *worker, e *entity.Entity) bool {
+	return len(e.Riders) > 0 && isPlayerEntity(w.room.ents.ByID(e.Riders[0]))
 }
 
 // float works out the speed of a boat from the place it is in.

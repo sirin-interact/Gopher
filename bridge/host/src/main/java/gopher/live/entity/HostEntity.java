@@ -978,13 +978,15 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
 
     @Override
     public SpawnReason getEntitySpawnReason() {
-        return field("Paper.SpawnReason") instanceof String reason
-                ? Enums.named(SpawnReason.class, reason, SpawnReason.DEFAULT) : SpawnReason.DEFAULT;
+        if (field("Paper.SpawnReason") instanceof String reason) {
+            return Enums.named(SpawnReason.class, reason, SpawnReason.DEFAULT);
+        }
+        return outside ? null : SpawnReason.DEFAULT;
     }
 
     @Override
     public boolean fromMobSpawner() {
-        return getEntitySpawnReason() == SpawnReason.SPAWNER;
+        return BeingTraits.flag(this, "Paper.FromMobSpawner", false);
     }
 
     @Override
