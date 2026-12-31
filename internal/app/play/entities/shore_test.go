@@ -1613,6 +1613,8 @@ func TestTurtleSpawnsOnBeaches(t *testing.T) {
 		w.enter(b.Entities, b.rooms[0])
 		f := b.kinds[b.Types.ID("minecraft:turtle")].spawns
 		equal(t, "on sand", f(w, 1, geom.BlockPos{X: 1, Y: 64, Z: 1}), true)
+		b.rooms[0].darkness = night
+		equal(t, "on sand at midnight", f(w, 1, geom.BlockPos{X: 1, Y: 64, Z: 1}), true)
 		equal(t, "on grass", f(w, 1, geom.BlockPos{X: 2, Y: 64, Z: 1}), false)
 		equal(t, "higher", f(w, 1, geom.BlockPos{X: 1, Y: 67, Z: 3}), false)
 		c := b.blocks.Column(geom.ChunkPos{})

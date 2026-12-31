@@ -352,14 +352,16 @@ func TestEndermitesFollowPearls(t *testing.T) {
 		if want := endermiteOdds * throws; math.Abs(float64(came)-want) > 5*math.Sqrt(want) {
 			t.Errorf("%d endermites after %d pearls, want about %v", came, throws, want)
 		}
-		b.rules.off["minecraft:spawn_monsters"] = true
-		for range 200 {
-			if throw() > 0 {
-				t.Fatal("an endermite in a world without monsters")
+		for _, rule := range []key.Key{"minecraft:spawn_monsters", "minecraft:spawn_mobs"} {
+			b.rules.off[rule] = true
+			for range 200 {
+				if throw() > 0 {
+					t.Fatalf("an endermite in a world without %s", rule)
+				}
 			}
+			b.rules.off[rule] = false
 		}
 
-		b.rules.off["minecraft:spawn_monsters"] = false
 		b.env.Listener = &pestMeddler{does: func(*entity.Entity) bool { return false }}
 		for range 200 {
 			boat := b.Launch(b.level, b.Types.ID("minecraft:oak_boat"), geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, 0)
