@@ -16,31 +16,31 @@ There is no stable release yet. All of survival is there, from villages and raid
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/assets/paper-dark.svg">
-  <img src=".github/assets/paper-light.svg" alt="Median tick time. 100 players: Gopher 0.9 ms, Paper 6.5 ms. 300 players: Gopher 1.8 ms, Paper 27.7 ms. 500 players: Gopher 2.9 ms, Paper 79.9 ms. A tick must stay below 50 ms.">
+  <img src=".github/assets/paper-light.svg" alt="Median tick time. 100 players: Gopher 0.7 ms, Paper 6.2 ms. 300 players: Gopher 1.5 ms, Paper 44.9 ms. 500 players: Gopher 2.3 ms, Paper 75.2 ms. A tick must stay below 50 ms.">
 </picture>
 
 | Players | Server | Median tick | 99th percentile | Slowest | Ticks per second | CPU cores in use |
 |---:|---|---:|---:|---:|---:|---:|
-| 100 | Gopher | 0.9 ms | 1.5 ms | 1.7 ms | 20.0 | 0.6 |
-| | Paper | 6.5 ms | 9.4 ms | 11.2 ms | 20.0 | 0.5 |
-| 300 | Gopher | 1.8 ms | 2.4 ms | 3.4 ms | 20.0 | 0.8 |
-| | Paper | 27.7 ms | 73.9 ms | 106.0 ms | 19.8 | 3.0 |
-| 500 | Gopher | 2.9 ms | 3.7 ms | 4.5 ms | 20.0 | 0.9 |
-| | Paper | 79.9 ms | 119.1 ms | 128.8 ms | 12.5 | 3.4 |
+| 100 | Gopher | 0.7 ms | 1.2 ms | 1.5 ms | 20.0 | 0.2 |
+| | Paper | 6.2 ms | 9.2 ms | 10.7 ms | 20.0 | 0.7 |
+| 300 | Gopher | 1.5 ms | 1.9 ms | 2.0 ms | 20.0 | 0.4 |
+| | Paper | 44.9 ms | 129.7 ms | 171.3 ms | 19.2 | 4.6 |
+| 500 | Gopher | 2.3 ms | 3.0 ms | 3.9 ms | 20.0 | 0.6 |
+| | Paper | 75.2 ms | 984.3 ms | 2,667.5 ms | 4.1 | 5.4 |
+| 1,000 | Gopher | 4.3 ms | 5.2 ms | 6.3 ms | 20.0 | 1.0 |
 
-Median and 99th percentile of other runs:
+Median and 99th percentile of other runs with 100 players:
 
 | | Gopher | Paper |
 |---|---:|---:|
-| 100 players with 12 plugins, among them LuckPerms, EssentialsX, HuskHomes and Plan | 0.9 / 2.4 ms | 6.6 / 8.9 ms |
-| 100 players spread over generated terrain | 1.2 / 2.0 ms | 9.9 / 13.4 ms |
-| 1,000 players, bots on the server itself | 6.3 / 7.7 ms | not run |
+| 12 plugins, among them LuckPerms, EssentialsX, HuskHomes and Plan | 0.9 / 2.4 ms | 7.2 / 10.4 ms |
+| Spread over generated terrain | 1.2 / 2.1 ms | 10.2 / 14.5 ms |
 
-On the flat world Gopher took 256 MB of memory with 100 players, 533 MB with 500 and 905 MB with 1,000. With the 12 plugins it was 1.0 GB together with their JVM, on generated terrain 1.3 GB together with the terrain JVM.
+On the flat world Gopher took 258 MB of memory with 100 players, 536 MB with 500 and 979 MB with 1,000. With the 12 plugins it was 892 MB together with their JVM, on generated terrain 1.3 GB together with the terrain JVM.
 
-**How it was measured.** Minecraft 26.3, Paper build 278 with a heap of 10 GB and Aikar's flags. The servers ran one after the other on a Ryzen 9 9950X with Debian 13 and could use all 16 cores. The players are bots on another machine that walk, dig, build, chat and fight within 48 blocks of spawn, on a flat world with view distance 10. Each number comes from one run: 45 seconds to warm up after the last login, then 60 seconds measured.
+**How it was measured.** Minecraft 26.3, Paper build 278 with a heap of 10 GB and Aikar's flags. The servers ran one after the other on a Ryzen 9 9950X with Debian 13 and could use all 16 cores. The players are bots on the same machine that walk, dig, build, chat and fight within 48 blocks of spawn, on a flat world with view distance 10. Each number comes from one run: 45 seconds to warm up after the last login, then 40 seconds measured. We did not run Paper with 1,000 players.
 
-Paper sends about three times as much, which filled the line between the two machines at 300 and 500 players, and 29 of the 500 bots dropped out. We repeated these runs with the bots on the server itself: Paper had a median of 33.5 ms with 300 players and fell to 3.5 ticks per second with 500, Gopher took 3.4 ms with 500 and kept 20. The numbers are from a time when mobs on Gopher did less than on Paper. The AI of the remaining mobs, raids and boss fights came later and are not in them.
+On the flat world with 100 and 300 players Paper sends each of them three to five times as much data. Some mobs still do less on Gopher than on Paper, so the work of the two is close, but not the same.
 
 To try it on your hardware, set `online-mode=false`, `white-list=false` and `max-players=500`, and run the bots from this repository:
 
