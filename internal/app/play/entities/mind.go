@@ -378,6 +378,9 @@ func (t *thought) lookAtEntity(o *entity.Entity, turn float32) {
 
 func (t *thought) turnHead() {
 	b, m := t.b, t.m
+	if t.walking() { // the body follows only when it gets on
+		m.mind.posture.yaw = b.Rot.Yaw
+	}
 	ahead := m.mind.posture.ahead(b, m.mind.went)
 	if m.mind.went = 0; m.mind.looking > 0 {
 		m.mind.looking--
@@ -395,6 +398,9 @@ func (t *thought) turnHead() {
 		} else {
 			b.Rot.Pitch = 0
 		}
+	}
+	if ahead != b.Rot.Yaw && m.kind.neck == 0 {
+		return
 	}
 	if t.walking() {
 		most := cmp.Or(m.kind.neck, mostHeadTurn)
