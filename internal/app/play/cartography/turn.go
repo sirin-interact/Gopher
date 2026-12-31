@@ -134,10 +134,18 @@ func turnOf(side geom.Face) int32 {
 
 const mostNotes = 16
 
-// note remembers the marks that an item brings along.
+// note remembers the marks that an item brings along. The first one with a name stays.
 func (s *sheet) note(marks *nbt.Compound) {
 	if marks.Len() > 0 && len(s.extra) < mostNotes && !slices.ContainsFunc(s.extra, func(o *nbt.Compound) bool { return o == marks || nbt.Equal(o, marks) }) {
 		s.extra = append(s.extra, marks)
+		if s.brought == nil {
+			s.brought = nbt.NewCompound()
+		}
+		for name, v := range marks.All() {
+			if !s.brought.Has(name) {
+				s.brought.Put(name, v)
+			}
+		}
 		s.stale = true
 	}
 }
@@ -353,10 +361,8 @@ func (a *Atlas) marksOf(s *sheet) (marks []chart.Mark, owners []entity.UUID) {
 	}
 	if s.cover == nil || s.cover.land {
 		marks = s.Fixed(a.signs, marks)
-		for _, more := range s.extra {
-			for _, v := range more.All() {
-				marks = a.placed(s, marks, v)
-			}
+		for _, v := range s.brought.All() {
+			marks = a.placed(s, marks, v)
 		}
 	}
 	owners = make([]entity.UUID, len(marks), len(marks)+len(s.order))

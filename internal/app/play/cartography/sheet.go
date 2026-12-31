@@ -30,6 +30,7 @@ type sheet struct {
 	order      []*seat
 	waiting    int             // seats that lack the picture
 	extra      []*nbt.Compound // marks of items that show it
+	brought    *nbt.Compound   // all of these by their names
 	cover      *cover          // what plugins draw
 
 	stale   bool // the marks have to be found again
