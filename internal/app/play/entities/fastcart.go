@@ -601,13 +601,13 @@ func (s *Entities) nudgeOthers(l *tick.Level, e *entity.Entity, x *Cart) {
 // nudges lets somebody feel that a cart has run into it.
 func (x *Cart) nudges(e, o *entity.Entity) {
 	push, keeps := evenly(o.Body.Pos, e.Body.Pos), 1.0
-	switch o := o.Logic.(type) {
+	switch l := o.Logic.(type) {
 	case *Cart:
-		if keeps = nudgeKeeps; o.burner && !x.burner {
+		if keeps = nudgeKeeps; l.burner && !x.burner {
 			return
 		}
 	case *Mob:
-		if o.Still {
+		if l.Still || rooted(l) {
 			return
 		}
 	default:

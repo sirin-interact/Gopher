@@ -84,7 +84,7 @@ func hits(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	if !s.Hurt(o, src, s.sharpened(weapon, o, src, s.hitsFor(e, m, o))) {
 		return
 	}
-	if alive(o) {
+	if alive(o) && (m.kind == nil || !m.kind.flings) {
 		s.shove(o, e, s.punch(weapon, o, src, float32(m.Value(s.known.attackPush))))
 	}
 	s.aftermath(o, src, weapon)
@@ -265,7 +265,6 @@ func (s *Entities) Strike(p *Player, e *entity.Entity) bool {
 	}
 	if !hurt {
 		s.play(p.Entity, "minecraft:entity.player.attack.nodamage", 1, 1, true)
-		s.creakingYields(e, p.Entity, x.push)
 		return true
 	}
 	if victim != nil {

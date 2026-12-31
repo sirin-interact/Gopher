@@ -236,9 +236,9 @@ func TestFetchProfileOfMannequins(t *testing.T) {
 			}
 		}
 		want := []string{
-			`{action:"copy_to_clipboard",value:"{name:\"Alex\"}"}`,
-			`{action:"run_command",command:"give @s minecraft:player_head[minecraft:profile={name:\"Alex\"}]"}`,
-			`{action:"run_command",command:"summon minecraft:mannequin ~ ~ ~ {profile:{name:\"Alex\"}}"}`,
+			`{action:"copy_to_clipboard",value:'{name:"Alex"}'}`,
+			`{action:"run_command",command:'give @s minecraft:player_head[minecraft:profile={name:"Alex"}]'}`,
+			`{action:"run_command",command:'summon minecraft:mannequin ~ ~ ~ {profile:{name:"Alex"}}'}`,
 		}
 		if !slices.Equal(does, want) {
 			t.Errorf("the links do %q", does)

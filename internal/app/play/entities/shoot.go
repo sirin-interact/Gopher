@@ -153,18 +153,18 @@ func (s *Entities) Shoot(l *tick.Level, x Shot) *entity.Entity {
 	if x.By != nil {
 		s.follow(e, x.By, p)
 	}
-	s.tellShot(e, p, x.By)
 	return e
 }
 
 const savedShot = "HasBeenShot"
 
-// tellShot lets sculk hear that something was shot. A plugin or a command that takes this back makes it hear so again.
+// tellShot lets sculk hear that something was shot, where it is after its first tick. A plugin or a command that takes this back makes it hear so
+// again.
 func (s *Entities) tellShot(e *entity.Entity, x *Projectile, by *entity.Entity) {
 	if x.told = true; by == nil || !s.in(s.roomOf(e), by) {
 		by = e
 	}
-	s.noise(by, noise.Shoot)
+	s.noiseAt(by, noise.Shoot, e.Body.Pos)
 }
 
 // wrap shows what a thrown item or a dipped arrow looks like.

@@ -274,7 +274,7 @@ func (s *Entities) jostle(r *room, e *entity.Entity, h *Hull) {
 
 // yields adds a push by o to the speed of something that can be pushed. Early says that it is still to move in this tick.
 func (s *Entities) yields(e, o *entity.Entity, push geom.Vec3, early bool) {
-	if m, ok := e.Logic.(*Mob); ok && (m.Still || m.apart()) || isPlayer(e) || len(e.Riders) > 0 || e.Vehicle != 0 {
+	if m, ok := e.Logic.(*Mob); ok && (m.Still || m.apart() || s.Rooted(e)) || isPlayer(e) || len(e.Riders) > 0 || e.Vehicle != 0 {
 		return
 	}
 	s.quicken(e, o, push, early)

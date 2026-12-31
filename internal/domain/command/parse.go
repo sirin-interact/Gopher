@@ -182,15 +182,18 @@ func (c *Context) Stages() []Context {
 	return append(list, rest)
 }
 
-// Unknown is the failure of a line whose last argument is a command that nobody knows.
-func (c *Context) Unknown() error {
-	return (&Reader{line: c.Line, pos: c.path[len(c.path)-1].start}).fail("command.unknown.command")
+// Leads reports whether the line ends with a node.
+func (c *Context) Leads(to *Node) bool { return to != nil && c.last() == to }
+
+// Blame is a failure that points at the last word or argument.
+func (c *Context) Blame(key string) error {
+	return (&Reader{line: c.Line, pos: c.path[len(c.path)-1].start}).fail(key)
 }
 
 // Step runs the step the part of a line ends with.
 func (c *Context) Step(next func(Source)) error { return c.last().Step(c, next) }
 
-// Bare reports whether a trace shows no result of the command.
+// Bare reports whether the step or the command is a free one, whose result no trace shows.
 func (c *Context) Bare() bool { return c.last().Bare }
 
 // Execute runs the command the line stands for.

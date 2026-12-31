@@ -2,6 +2,7 @@ package command
 
 import (
 	"errors"
+	"fmt"
 	"math"
 	"math/rand/v2"
 	"strconv"
@@ -30,7 +31,9 @@ func TestPath(t *testing.T) {
 		found, changed    int
 		after, removed    string
 	}{
-		{`{}`, `a.b[0]`, `1`, 0, 0, `{}`, `{}`},
+		{`{}`, `a.b[0]`, `1`, 0, 0, `{a:{b:[]}}`, `{a:{b:[]}}`},
+		{`{c:1}`, `a[{x:1}].y[0].z`, `1`, 0, 0, `{c:1,a:[{x:1,y:[]}]}`, `{c:1,a:[{x:1,y:[]}]}`},
+		{`{c:1}`, `c.b[0]`, `1`, 0, 0, `{c:1}`, `{c:1}`},
 		{`{}`, `a.b[]`, `1`, 0, 1, `{a:{b:[1]}}`, `{a:{b:[]}}`},
 		{`{}`, `a[{x:1}].y`, `2`, 0, 1, `{a:[{x:1,y:2}]}`, `{a:[{x:1}]}`},
 		{`{a:[{x:1},{x:2}]}`, `a[{x:1}].y`, `2`, 0, 1, `{a:[{x:1,y:2},{x:2}]}`, `{a:[{x:1},{x:2}]}`},
@@ -51,15 +54,15 @@ func TestPath(t *testing.T) {
 		{`{a:[B;1b,2b]}`, `a[0]`, `3b`, 1, 1, `{a:[B;3b,2b]}`, `{a:[B;2b]}`},
 		{`{a:[L;1L]}`, `a[0]`, `2L`, 1, 1, `{a:[L;2L]}`, `{a:[L;]}`},
 		{`{a:5}`, `a`, `5`, 1, 0, `{a:5}`, `{}`},
-		{`{a:[I;1,2]}`, `a[1]`, `2b`, 1, 0, `{a:[I;1,2]}`, `{a:[I;1]}`},
-		{`{a:[B;1b,2b]}`, `a[]`, `257`, 2, 1, `{a:[B;1b,1b]}`, `{a:[B;]}`},
+		{`{a:[I;1,2]}`, `a[1]`, `2b`, 1, 1, `{a:[I;1,2]}`, `{a:[I;1]}`},
+		{`{a:[B;1b,2b]}`, `a[]`, `257`, 2, 2, `{a:[B;1b,1b]}`, `{a:[B;]}`},
 		{`{a:[L;1L,2L]}`, `a[0]`, `-1.5f`, 1, 1, `{a:[L;-2L,2L]}`, `{a:[L;2L]}`},
 		{`{a:[L;]}`, `a[]`, `3s`, 0, 1, `{a:[L;3L]}`, `{a:[L;]}`},
 	} {
 		d, p := tag(t, x.data).(*nbt.Compound), path(t, x.path)
 		equal(t, x.data+" finds "+x.path, len(p.Find(d)), x.found)
 		n, _, err := p.Change(d, free, func(any) (any, error) { return tag(t, x.value), nil })
-		if err != nil {
+		if err != nil && x.changed > 0 {
 			t.Error(err)
 		}
 		equal(t, x.data+" changes "+x.path, n, x.changed)
@@ -101,17 +104,52 @@ func randomPath(r *rand.Rand) string {
 	return b.String()
 }
 
-// changeAndRemove checks that a change that fails, at the call stop, leaves no trace, and that a path removes what it finds.
+// grown reports whether now is what was there, and what a path makes on its way.
+func grown(was, now any) bool {
+	was, now = bare(was), bare(now)
+	switch now := now.(type) {
+	case *nbt.Compound:
+		before, _ := was.(*nbt.Compound)
+		if was == nil {
+			before = nbt.NewCompound()
+		}
+		for name, v := range now.All() {
+			if old, _ := before.Get(name); !grown(old, v) {
+				return false
+			}
+		}
+		return before != nil
+	case *nbt.List:
+		before, _ := was.(*nbt.List)
+		if was == nil {
+			before = &nbt.List{}
+		}
+		for i, v := range now.Items {
+			var old any
+			if i < len(before.Items) {
+				old = before.Items[i]
+			}
+			if !grown(old, v) {
+				return false
+			}
+		}
+		return true
+	}
+	return nbt.Equal(was, now) || was == nil && nbt.Equal(now, int32(1)) // of a condition that is asked for
+}
+
+// changeAndRemove checks that a change that fails, at the call stop, leaves no trace, and that a path removes what it finds. A change
+// that finds no place for its value only leaves its way.
 func changeAndRemove(t *testing.T, d *nbt.Compound, p *Path, room func(int) error, stop int, value func() any) (n int, err error) {
 	t.Helper()
-	was, calls := nbt.Format(d), 0
+	was, before, calls := nbt.Format(d), d.Clone(), 0
 	n, _, err = p.Change(d, room, func(any) (any, error) {
 		if calls++; calls == stop {
 			return nil, errors.New("no")
 		}
 		return value(), nil
 	})
-	if (err != nil || n == 0) && nbt.Format(d) != was {
+	if (err != nil || n == 0) && nbt.Format(d) != was && (room == nil || calls > 0 && calls == stop || !grown(before, d)) {
 		t.Fatalf("%s %s: %d %v changed to %s", was, p, n, err, nbt.Format(d))
 	}
 	if found := len(p.Find(d)); !p.Root() {
@@ -328,5 +366,29 @@ func TestAskedTypes(t *testing.T) {
 		{ScoreHolder(d), true}, {ScoreHolders(d), true}, {Objective(nil), false}, {Int(), false}, {Paths(), false}, {Entities(d), false},
 	} {
 		equal(t, string(x.kind.Spec().Type), Arg("x", x.kind).Hinted(), x.asks)
+	}
+}
+
+// What only its last part cannot find changes nothing. Before that it is a failure, too.
+func TestMissingParents(t *testing.T) {
+	data := tag(t, `{a:{b:[{c:1}],d:5,l:[1]}}`).(*nbt.Compound)
+	for full, want := range map[string]string{
+		`a.d.e`: "", `a.l[5]`: "", `a.d{x:5}`: "", `{q:1}`: "", `a.d.e.f`: `a.d.e`, `a.b[4].c`: `a.b[4]`, `a.d[].c`: `a.d[]`, `a{q:1}.b`: `a{q:1}`, `{q:1}.a.b`: `{q:1}`,
+	} {
+		_, _, err := path(t, full).Change(data, free, func(any) (any, error) { return int32(7), nil })
+		if err == nil && want != "" || err != nil && fmt.Sprint(err.(*Error).Args...) != want {
+			t.Errorf("%s: got %v, want %q", full, err, want)
+		}
+	}
+}
+
+// A failure names the path only up to what is missing.
+func TestUntil(t *testing.T) {
+	data := tag(t, `{a:{b:[{c:1},{x:{}}],d:5},"y z":{}}`).(*nbt.Compound)
+	for full, want := range map[string]string{
+		`a.b.c.d`: `a.b.c`, `a.x.y`: `a.x`, `a.b[0].c.e.f`: `a.b[0].c.e`, `a.b[3].c`: `a.b[3]`, `a.b[].x.y`: `a.b[].x.y`, `a.b[{c:2}].c`: `a.b[{c:2}]`, `a{d:4}.b`: `a{d:4}`,
+		`"y z".q.r`: `"y z".q`, `{n:1}.a`: `{n:1}`, `a.none`: `a.none`,
+	} {
+		equal(t, full, path(t, full).Until(data), want)
 	}
 }

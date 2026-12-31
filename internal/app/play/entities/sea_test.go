@@ -90,32 +90,38 @@ func TestSchoolSizes(t *testing.T) {
 // around at once, and they get a new way every 10 ticks, so that they swim close together.
 func TestSchoolGathers(t *testing.T) {
 	for _, kind := range []string{"cod", "salmon", "tropical_fish"} {
-		b, _ := seaLab(t, "26.4.1")
-		for i := range 12 {
-			b.put(kind, float64(5*(i%4))-7, 54+float64(3*(i%2)), float64(6*(i/4))-6)
-		}
-		alone := func() (n int) {
-			for _, e := range b.of(kind) {
-				if x := schoolIn(e.Logic.(*Mob)); x.Leader == 0 && x.Mates == 0 {
-					n++
-				}
-			}
-			return n
-		}
-		b.pass(schoolLooks - 1)
-		equal(t, kind+": alone before the first look", alone(), 12)
-		b.pass(schoolLater + 3)
-		if n := alone(); n > 3 {
-			t.Errorf("%s: %d of 12 are still alone after the first looks", kind, n)
-		}
-		b.pass(200)
 		moves, n := 0.0, 0.0
-		for range 800 {
-			b.pass(1)
-			for _, e := range b.of(kind) {
-				if schoolIn(e.Logic.(*Mob)).Leader != 0 {
-					if n++; math.Sqrt(between(e.Body.Vel, geom.Vec3{})) > 0.01 {
-						moves++
+		for round := range 4 {
+			b, _ := seaLab(t, "26.4.1")
+			for range round { // every round has other numbers
+				e, _ := b.put(kind, 0, 54, 0)
+				b.exit(e, entity.Discarded)
+			}
+			for i := range 12 {
+				b.put(kind, float64(5*(i%4))-7, 54+float64(3*(i%2)), float64(6*(i/4))-6)
+			}
+			alone := func() (n int) {
+				for _, e := range b.of(kind) {
+					if x := schoolIn(e.Logic.(*Mob)); x.Leader == 0 && x.Mates == 0 {
+						n++
+					}
+				}
+				return n
+			}
+			b.pass(schoolLooks - 1)
+			equal(t, kind+": alone before the first look", alone(), 12)
+			b.pass(schoolLater + 3)
+			if n := alone(); round == 0 && n > 3 {
+				t.Errorf("%s: %d of 12 are still alone after the first looks", kind, n)
+			}
+			b.pass(200)
+			for range 800 {
+				b.pass(1)
+				for _, e := range b.of(kind) {
+					if schoolIn(e.Logic.(*Mob)).Leader != 0 {
+						if n++; math.Sqrt(between(e.Body.Vel, geom.Vec3{})) > 0.01 {
+							moves++
+						}
 					}
 				}
 			}

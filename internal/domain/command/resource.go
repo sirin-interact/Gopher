@@ -65,15 +65,24 @@ func tagNames(d *registry.Data, name key.Key) []key.Key {
 	return names
 }
 
-type identifier struct{}
+type identifier struct {
+	registry key.Key
+	has      func(key.Key) bool // nil when everything is accepted
+}
 
 // Key accepts a namespaced key without checking what it stands for.
 func Key() Type { return identifier{} }
 
+// Known accepts the key of something that is there, as in a registry of the server that clients do not know.
+func Known(registry key.Key, has func(key.Key) bool) Type { return identifier{registry, has} }
+
 func (identifier) Spec() Spec { return Spec{Type: "minecraft:resource_location"} }
 
-func (identifier) parse(r *Reader, _ Source) (any, *Error) {
+func (t identifier) parse(r *Reader, _ Source) (any, *Error) {
 	k, failure := readKey(r)
+	if failure == nil && t.has != nil && !t.has(k) {
+		failure = r.fail("argument.resource.not_found", k, t.registry)
+	}
 	return k, failure
 }
 

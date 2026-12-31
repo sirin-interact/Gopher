@@ -2,6 +2,7 @@ package cmds
 
 import (
 	"errors"
+	"strconv"
 
 	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/key"
@@ -30,6 +31,7 @@ const tooLarge = "This is more data than can be stored"
 // budget is what the line that somebody typed may still do, with everything it leads to.
 type budget struct {
 	running     bool
+	length      int // commands that it began with
 	left, forks int
 	depth       int // functions inside each other
 	waiting     int // sources of all lines that are not done yet
@@ -53,7 +55,7 @@ func (c *Commands) begin(src *Source) (end func()) {
 // unused is a budget that nothing has been taken from.
 func (c *Commands) unused(src *Source) budget {
 	left := max(c.limit(src, sequenceRule), 1)
-	return budget{running: true, left: left, forks: c.limit(src, forkRule), effort: max(usualEffort, usualEffort/usualLimit*left)}
+	return budget{running: true, length: left, left: left, forks: c.limit(src, forkRule), effort: max(usualEffort, usualEffort/usualLimit*left)}
 }
 
 func (c *Commands) limit(src *Source, name key.Key) int {
@@ -63,19 +65,29 @@ func (c *Commands) limit(src *Source, name key.Key) int {
 	return int(c.env.Rules.Rule(src.Level, name))
 }
 
-// spend takes one step from the budget. What comes after its end is dropped, which the log hears once.
+// spend takes one command from the budget. What comes after its end is dropped, which the log hears once.
 func (c *Commands) spend() bool {
 	c.left--
 	if c.left == -1 {
-		why := " was stopped because it led to too much, see the game rules " + short(sequenceRule) + " and " + short(forkRule)
-		if c.blames != nil {
-			c.blame(c.blames, "Function "+string(c.blames.name)+why)
-		} else {
-			c.env.Print("A command" + why)
-		}
+		c.tellEnd("Command execution stopped due to limit (executed " + strconv.Itoa(c.length) + " commands)")
 	}
 	return c.left >= 0
 }
+
+// afford is spend for a step or a command, some of which are free as long as anything is left.
+func (c *Commands) afford(stage *command.Context) bool {
+	return stage.Bare() && c.left > 0 || c.spend()
+}
+
+func (c *Commands) tellEnd(line string) {
+	if c.blames != nil {
+		c.blame(c.blames, "Function "+string(c.blames.name)+cutShort)
+	} else {
+		c.env.Print(line)
+	}
+}
+
+const cutShort = " was stopped because it led to too much, see the game rules max_command_sequence_length and max_command_forks"
 
 // work takes effort from the budget. Without any left everything that comes later is dropped, too.
 func (c *Commands) work(n int) bool {
@@ -86,10 +98,12 @@ func (c *Commands) work(n int) bool {
 	return false
 }
 
-// stop ends the budget.
+// stop ends the budget for a reason of our own.
 func (c *Commands) stop() {
-	c.left = min(c.left, 0)
-	c.spend()
+	if c.left >= 0 {
+		c.left = -1
+		c.tellEnd("A command" + cutShort)
+	}
 }
 
 // keep returns a copy of data that is about to be stored inside of a number of compounds and lists.
@@ -136,14 +150,25 @@ var (
 	errFailed = errors.New("failed on purpose")
 	// errLater means that the rest of a command is in body.
 	errLater = errors.New("there is more to do")
+	// errLeap means that the rest is the function in leap.
+	errLeap = errors.New("a function goes on in another one")
 )
 
 // body is the part of a command that waits until the command has begun for all sources of the line.
 type body func() (int, error)
 
+// leap is a function that takes the place of the one that calls it, so that those which call themselves at their end are never too deep.
+type leap struct {
+	f       *function
+	lines   []funcLine
+	src     *Source
+	in      *frame
+	returns bool // what the function returns, its caller returns
+}
+
 // put is the end of a command that has a body.
 func (c *Commands) put(b body) (int, error) {
-	c.body = b
+	c.body, c.leap = b, leap{}
 	return 0, errLater
 }
 
@@ -152,13 +177,23 @@ type told struct{ error }
 
 func (t told) Unwrap() error { return t.error }
 
-// perform runs every step of a line for all sources before the next one, then the command for each of them.
-func (c *Commands) perform(stages []command.Context, src *Source) (total int, err error) {
+// seat is where a line stands.
+type seat uint8
+
+const (
+	alone seat = iota // in no function
+	among             // in a function, before other lines
+	final             // at the end of a function
+)
+
+// perform runs every step of a line for all sources before the next one, then the command for each of them. A function that nothing of
+// the one around it comes after is left to whoever gets errLeap.
+func (c *Commands) perform(stages []command.Context, src *Source, at seat) (total int, err error) {
 	sources, waiting := []*Source{src}, c.waiting
 	defer func() { c.waiting = waiting }()
 	last := len(stages) - 1
 	for _, stage := range stages[:last] {
-		if !c.spend() {
+		if !c.afford(&stage) {
 			return 0, errVoid
 		}
 		var next []*Source
@@ -207,6 +242,9 @@ func (c *Commands) perform(stages []command.Context, src *Source) (total int, er
 		case isFailure(err):
 			s.tell(false, 0)
 		}
+		if c.tripped {
+			c.tripped, err = false, misread{command.Fail("command.failed")}
+		}
 		c.traceEnd(s, &stage, result, err)
 		if s.forked && isFailure(err) {
 			return nil
@@ -219,7 +257,7 @@ func (c *Commands) perform(stages []command.Context, src *Source) (total int, er
 	}
 	var bodies []begun
 	for _, s := range sources {
-		if !c.spend() {
+		if !c.afford(&stage) {
 			break
 		}
 		stage.Source = s.now()
@@ -229,12 +267,16 @@ func (c *Commands) perform(stages []command.Context, src *Source) (total int, er
 				bodies = append(bodies, begun{s, c.body})
 				continue
 			}
+			if c.leap.f != nil && c.trace == nil && (at == final && len(s.wants) == 0 || at != alone && s.gives && len(s.wants) == 1) {
+				c.leap.returns = s.gives
+				return 0, errLeap
+			}
 			result, err = c.body()
 		}
 		if err := settle(s, result, err); err != nil {
 			return 0, err
 		}
-		if s.frame.ended {
+		if s.gives { // return run takes the first answer, other words return for each source
 			break
 		}
 	}
@@ -243,7 +285,7 @@ func (c *Commands) perform(stages []command.Context, src *Source) (total int, er
 		if err := settle(b.by, result, err); err != nil {
 			return 0, err
 		}
-		if b.by.frame.ended {
+		if b.by.gives {
 			break
 		}
 	}
@@ -268,13 +310,13 @@ func isFailure(err error) bool {
 // outside hands what follows execute or return to the plugins.
 func (c *Commands) outside(src *Source, line *command.Context) (int, error) {
 	if src.Outside == nil {
-		return 0, misread{line.Unknown()}
+		return 0, misread{line.Blame("command.unknown.command")}
 	}
 	switch known, err := src.Outside(command.Value[string](line, "command")); {
 	case err != nil:
 		return 0, err
 	case !known:
-		return 0, misread{line.Unknown()}
+		return 0, misread{line.Blame("command.unknown.command")}
 	}
 	return 1, nil
 }

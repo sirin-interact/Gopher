@@ -322,6 +322,9 @@ func TestConditionsOfDatapacks(t *testing.T) {
 			who(`"type_specific/player":{"gamemode":["survival"]}`):                                                                  false,
 			who(`"type_specific/player":{"food":{"level":{"min":10}},"stats":[{"type":"custom","stat":"jump","value":{"max":12}}]}`): true,
 		} {
+			if d.Version.Protocol >= wholeNumbers && strings.Contains(doc, `"scale"`) {
+				continue // only sums and products are left for that
+			}
 			p, n := l.parser, parse(t, strings.ReplaceAll(doc, `"condition":`, `"type":`))
 			if d.Version.Protocol < 776 {
 				n = parse(t, doc)

@@ -416,6 +416,13 @@ func TestItems(t *testing.T) {
 	g.says(t, c, "clear Alice dirt", "clear.failed.single(Alice)")
 	g.says(t, c, "clear @a *[custom_name=Sting]", "commands.clear.success.single(1, Alice)")
 	g.says(t, c, "clear", "permissions.requires.player")
+	g.join("Bob", 0, 0, 0, 4)
+	c.Run(c.ConsoleSource(false), "clear Alice")
+	for protocol, want := range map[int32]string{namesCleared - 1: "commands.clear.success.multiple(2, 2)", namesCleared: "commands.clear.success.single(2, Alice)"} {
+		g.data.Version.Protocol = protocol
+		alice.bag.Set(0, item.Stack{Item: 1, Count: 2})
+		g.says(t, c, "clear @a", want)
+	}
 
 	g.says(t, c, "enchant Alice sharpness", "commands.enchant.failed.itemless(Alice)")
 	alice.bag.Set(0, item.Stack{Item: 1, Count: 1})

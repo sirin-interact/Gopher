@@ -8,7 +8,7 @@ import (
 )
 
 const (
-	cutReward  = "Function test:loop was stopped because it led to too much, see the game rules max_command_sequence_length and max_command_forks"
+	cutReward  = "Function test:loop" + cutShort
 	lateReward = "Some functions of advancements have to wait because others did too much in one tick, see the game rule max_command_sequence_length"
 )
 
@@ -28,7 +28,7 @@ func TestRewards(t *testing.T) {
 		echoes           int
 	}{
 		{1, "one", true, true, false, 1},
-		{1, "loop", true, true, true, 33},
+		{1, "loop", true, true, true, 50},
 		{1, "one", false, true, true, 0}, // too late for what it belongs to
 		{1, "one", true, false, false, 0},
 		{2, "one", true, true, false, 1},
@@ -38,7 +38,7 @@ func TestRewards(t *testing.T) {
 		{2, "one", true, false, false, 0},
 		{3, "most", true, true, false, 0},
 		{3, "ten", false, true, true, 8},
-		{4, "loop", true, true, true, 33},
+		{4, "loop", true, true, true, 50},
 		{4, "one", true, false, false, 0},
 		{5, "roll", true, true, true, 0}, // few commands may be much work
 		{5, "one", true, false, false, 0},
@@ -63,7 +63,7 @@ func TestRewards(t *testing.T) {
 	ran, over = reward(5, "loop", true)
 	equal(t, "the last one", ran && over, true)
 	end()
-	equal(t, "echoes", len(*said), 10+30)
+	equal(t, "echoes", len(*said), 10+44)
 	ran, _ = reward(5, "one", true)
 	equal(t, "still no room", ran, false)
 }

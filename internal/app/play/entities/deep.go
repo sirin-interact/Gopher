@@ -34,6 +34,7 @@ const (
 
 	warden   key.Key = "minecraft:warden"
 	darkness key.Key = "minecraft:darkness"
+	agitated key.Key = "minecraft:entity.warden.agitated"
 
 	ByWarden Dose = "WARDEN"
 )
@@ -124,12 +125,16 @@ func (s *Entities) raiseWarden(l *tick.Level, near geom.BlockPos) bool {
 		for y := near.Y + wardenUp; y >= near.Y-wardenUp; y-- {
 			spot := middle(geom.BlockPos{X: x, Y: y, Z: z})
 			below, ok := r.Blocks.Get(geom.BlockPos{X: x, Y: y - 1, Z: z})
-			if !ok || s.data.States[below].Sturdy>>(3*uint(geom.Up))&1 == 0 || s.wetAt(r.Blocks, spot) || !r.space.Free(size.At(spot), entity.Stance{}) {
+			if !ok || s.data.States[below].Sturdy>>(3*uint(geom.Up))&1 == 0 || !r.space.Free(size.At(spot), entity.Stance{}) {
 				continue
+			}
+			if s.wetAt(r.Blocks, spot) { // it calls from there, but does not come
+				s.sound(l, spot, agitated, sourceHostile, 5, 1)
+				break
 			}
 			e := s.Spawn(l, kind, spot, Naturally)
 			if e != nil {
-				s.play(e, "minecraft:entity.warden.agitated", 5, 1, true)
+				s.play(e, agitated, 5, 1, true)
 			}
 			return e != nil
 		}

@@ -14,7 +14,7 @@ type Keen interface {
 	Hear(e *entity.Entity, what registry.ID, at geom.Vec3, by *entity.Entity)
 }
 
-const keenReach = 15 // blocks
+const keenReach = 16 // blocks between that of a noise and that of the eyes
 
 // overhear lets the beings near hear a noise.
 func (l *level) overhear(what registry.ID, radius int32, at geom.Vec3, by being, on state) {
@@ -22,13 +22,15 @@ func (l *level) overhear(what registry.ID, radius int32, at geom.Vec3, by being,
 	if radius <= 0 || !b.alarming[what] || b.table.In(on, b.tags.Muffles) {
 		return
 	}
-	reach := float64(min(radius, keenReach))
+	reach, from := float64(min(radius, keenReach)), block.At(at)
 	for _, e := range b.env.Beings.Keen(l.Level) {
-		ears := e.Body.Pos
-		if e == by || squared(ears.X-at.X, ears.Y-at.Y, ears.Z-at.Z) > reach*reach || by != nil && b.quiet(by, what) {
+		// How high its eyes are takes longer to find out than how far to the side it is.
+		eyes := e.Body.Pos
+		if beside := block.At(geom.Vec3{X: eyes.X, Y: at.Y, Z: eyes.Z}); e == by || gap(beside, from) > reach*reach {
 			continue
 		}
-		if ears.Y += float64(b.env.Beings.Describe(e).Eyes); !l.muffled(at, block.At(ears)) {
+		eyes.Y += float64(b.env.Beings.Describe(e).Eyes)
+		if ears := block.At(eyes); gap(ears, from) <= reach*reach && (by == nil || !b.quiet(by, what)) && !l.muffled(at, ears) {
 			b.env.Beings.Hear(e, what, at, by)
 		}
 	}

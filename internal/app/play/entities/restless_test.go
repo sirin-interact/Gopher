@@ -40,9 +40,6 @@ func TestEveryKindRests(t *testing.T) {
 				m := e.Logic.(*Mob)
 				m.Stays = true
 				b.SetGrowth(e, 0)
-				if x, ok := m.Nature.(*Warden); ok {
-					x.calm = 0
-				}
 				b.pass(3 * perSecond)
 				equal(t, z.name(kind)+" rests", alive(e) && b.rests(m), true)
 				b.Move(p.Entity, Place{Level: b.level, Pos: geom.Vec3{X: 20.5, Y: 64, Z: 0.5}})

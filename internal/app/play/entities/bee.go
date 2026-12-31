@@ -18,37 +18,47 @@ const (
 	beeStuck               = "DATA_STINGER_COUNT_ID"
 	beePlants      key.Key = "minecraft:bee_growables"
 	beeLoud                = 0.4
-	beeAngry               = 20 // seconds, at least
-	beeAngrier             = 20 // more at most
-	beeHelpUp              = 10 // blocks up and down in which others hear of a hit
-	beeVenom               = 10 // seconds of poison
-	beeVenomTop            = 18 // the same in hard worlds
+	beeAngry               = 400 // ticks, at least
+	beeAngrier             = 380 // more at most
+	beeHelpSide            = 16  // blocks to the side in which others hear of a hit
+	beeHelpUp              = 10  // the same up and down
+	beeVenom               = 10  // seconds of poison
+	beeVenomTop            = 18  // the same in hard worlds
 	beeNectar              = 400
-	beeFertile             = 10 // plants that one load of nectar is enough for
-	beeFeeds               = 20 // one of so many ticks it feeds a plant
-	beeWet                 = 20 // ticks in water that do not hurt
-	beeSoaks               = 10 // ticks between two hits of the water
+	beeFertile             = 10   // plants that one load of nectar is enough for
+	beeFeeds               = 6    // of 100 looks at the plant below it feeds it
+	beeSings               = 20   // one of so many ticks it is heard at a flower
+	beeWet                 = 20   // ticks in water that do not hurt
+	beeSoaks               = 10   // ticks between two hits of the water
+	beePaddle              = 0.01 // speed upwards that it gains in water
 	beeWiltRose            = 40
 	beeWiltBlossom         = 25
 
-	beeCruise  = 0.8
+	beeMusters = 20   // ticks between two looks whether it can attack
 	beeRolls   = 2.0  // blocks to its victim
 	beeLives   = 1200 // ticks after it has stung
 	beeFierce  = 4671 // the last version of data in which it stays angry for as long as it sees its victim
 	beeWeakens = 5    // ticks between two chances to die of it
 	beeFlowers = 5    // blocks
-	beeLooks   = 10   // one of so many times it looks for a flower
+	beeLooks   = 10   // one of so many times it sets out for a flower that it knows
+	beeWaits   = 20   // ticks between two looks for a flower, at least
+	beeWaitsOn = 40   // more at most
+	beeNods    = 20   // degrees per tick
 	beeHover   = 0.6  // blocks above the ground of a flower
 	beeSways   = 0.66
-	beeSway    = 25 // ticks
+	beeSway    = 25   // one of so many ticks it moves while it hovers
+	beeSlow    = 0.35 // pace at a flower
+	beeThere   = 0.1  // blocks
 	beeGivesUp = 600
 	beePause   = 200 // ticks until it tries another flower
 	beeHums    = 60  // ticks between two sounds
 	beeChecks  = 20
+	beeNears   = 2  // blocks to its hive at which its first way ends
 	beeStrolls = 10 // one of so many times it goes elsewhere
 	beeSide    = 8
-	beeUp      = 4
-	beeLow     = 3 // blocks above the ground
+	beeUp      = 7
+	beeLow     = 3  // blocks above the ground
+	beeLands   = 30 // of 100 flights end on the ground
 	beeAnger   = 8.0
 	beeAngerUp = 6.0
 	beeRolling = 2 // first bit of its flags
@@ -70,13 +80,18 @@ type Bee struct {
 	gathers bool
 	tries   int32 // ticks at a flower
 	busy    int32 // those of them close to it
-	pause   int32
+	pause   int32 // ticks until it cares about flowers again
+	seeks   int32 // ticks until it looks around for a flower
+	woke    bool
 	hums    int32
 	sway    geom.Vec3
 	soaked  int32
 	stung   int32 // ticks since then
 	search  int32 // ticks until it looks for a hive
 	travels int32 // ticks on its way home
+	near    bool  // its way began in front of the hive
+	recalls bool  // it was angry when it was saved, and hunts at once
+	musters int32 // its age when it looks again whether it can attack
 	shuns   []geom.BlockPos
 }
 
@@ -105,21 +120,22 @@ func beeKind(lore *beeLore) *species {
 	k := &species{
 		hunts: []goal{beeStrikesBack(1), beeRages(2)},
 		goals: []goal{
-			beeStings(0, 1.4), beeEnters(1, lore), breeds(2, 1), tempted(3, 1.25), beePollinates(4, 1, lore), followsParent(5, 1.25),
-			beeSettles(5, lore), beeReturns(5, 1, lore), beeVisits(6, 1, lore), beeWanders(8, 1), staysAfloat(9),
+			beeStings(0, 1.4), beeEnters(1, lore), breeds(2, 1), tempted(3, 1.25), beePollinates(4, lore), followsParent(5, 1.25),
+			beeSettles(5, lore), beeReturns(5, 1, lore), beeVisits(6, 1, lore), beeWanders(8, 1), beeFloats(9),
 		},
 		costs: path.Airy, voice: "bee", loud: beeLoud, worth: 1, breeds: true, diet: "minecraft:bee_food",
 		nature: func() nature { return &Bee{Fury: Fury{Until: calm}} },
 		act:    beeActs(lore),
 	}
 	k.costs[path.Fire], k.costs[path.NearWater] = -1, 16
-	k.roams, k.cruise = flies, beeCruise
-	k.uses, k.wards, k.wounded = beeUses, beeWards, beeHurt
+	k.roams, k.wings = flies, &wings{push: airPace, feet: true}
+	k.uses, k.wards, k.wounded, k.slips, k.nods = beeUses, beeWards, beeHurt, true, beeNods
 	return k
 }
 
 func (x *Bee) load(s *Entities, _ *entity.Entity, c *nbt.Compound) {
 	x.Fury.load(s, c)
+	x.recalls = x.Until != calm
 	x.Nectar, _ = c.Bool("HasNectar")
 	x.Stung, _ = c.Bool("HasStung")
 	x.Fed, x.Barred = number(c, "TicksSincePollination", 0), number(c, "CannotEnterHiveTicks", 0)
@@ -139,6 +155,14 @@ func (x *Bee) save(_ *Entities, c *nbt.Compound) {
 	skyNote(c, "hive_pos", x.Hive, x.Lives)
 }
 
+func (x *Bee) usual(put func(string, any)) {
+	put("HasNectar", int8(0))
+	put("HasStung", int8(0))
+	put("TicksSincePollination", int32(0))
+	put("CannotEnterHiveTicks", int32(0))
+	put("CropsGrownSincePollination", int32(0))
+}
+
 func (x *Bee) show(s *Entities, e *entity.Entity) {
 	bits := int8(0)
 	for i, on := range [...]bool{x.rolls, x.Stung, x.Nectar} {
@@ -146,8 +170,8 @@ func (x *Bee) show(s *Entities, e *entity.Entity) {
 			bits |= beeRolling << i
 		}
 	}
-	s.mark(e, "Bee", "DATA_FLAGS_ID", bits)
-	s.mark(e, "Bee", "DATA_ANGER_END_TIME", x.Until)
+	s.hint(e, "Bee", "DATA_FLAGS_ID", bits, int8(0))
+	s.hint(e, "Bee", "DATA_ANGER_END_TIME", x.Until, calm)
 }
 
 func beeUses(s *Entities, c *click) (done, swings bool) {
@@ -176,8 +200,7 @@ func beeWards(s *Entities, _ *entity.Entity, _ *Mob, h *Hit) bool {
 func beeHurt(s *Entities, e *entity.Entity, m *Mob, h *Hit) {
 	m.Nature.(*Bee).pause = beePause
 	if by := h.By; !m.Dead() && by != nil && by != e && LivingOf(by) != nil && s.angers(e, h.Type) {
-		reach := m.Value(s.known.followRange)
-		for _, o := range s.beesIn(s.roomOf(e), e.Body.Pos, reach, beeHelpUp) {
+		for _, o := range s.beesIn(s.roomOf(e), e.Body.Pos, beeHelpSide, beeHelpUp) {
 			s.beeProvoked(o, by)
 		}
 	}
@@ -208,7 +231,7 @@ func (s *Entities) beeProvoked(e, by *entity.Entity) {
 	if p, ok := s.playerOf(by); x.Stung || ok && p.Abilities.Invulnerable {
 		return
 	}
-	x.rages(s.now(l, e), (beeAngry+s.rand.Int32N(beeAngrier))*perSecond, by)
+	x.rages(s.now(l, e), beeAngry+s.rand.Int32N(beeAngrier+1), by)
 	x.foe, x.any = by.ID, s.rule(l, "minecraft:universal_anger")
 	x.show(s, e)
 }
@@ -244,9 +267,10 @@ func beeStrikesBack(rank int8) goal {
 func beeRages(rank int8) goal {
 	return goal{name: "bee_become_angry", rank: rank, uses: aims, begin: func(t *thought) bool {
 		x := t.m.Nature.(*Bee)
-		if x.Stung || !x.raging(t.w.s.now(t.w.room.Level, t.e)) || t.m.mind.dice.below(huntOdds) != 0 {
+		if x.Stung || !x.raging(t.w.s.now(t.w.room.Level, t.e)) || !x.recalls && t.m.mind.dice.below(huntOdds) != 0 {
 			return false
 		}
+		x.recalls = false
 		reach := t.sight()
 		best := t.fair(t.w.room.owner(&x.foe, x.At))
 		if best != nil && (between(best.Body.Pos, t.b.Pos) > reach*reach || !t.sees(best)) {
@@ -270,7 +294,17 @@ func beeRages(rank int8) goal {
 
 func beeStings(rank int8, pace float64) goal {
 	wants := func(t *thought) bool { return t.prey() != nil && !t.m.Nature.(*Bee).Stung }
-	return goal{name: "bee_attack", rank: rank, uses: walks | looks, each: true, begin: wants, stay: wants, run: func(t *thought) {
+	return goal{name: "bee_attack", rank: rank, uses: walks | looks, each: true, begin: func(t *thought) bool {
+		x := t.m.Nature.(*Bee)
+		if left := x.musters - t.e.Age; left > 0 && left <= beeMusters { // plugins can make it younger
+			return false
+		}
+		if x.musters = t.e.Age + beeMusters; !wants(t) {
+			return false
+		}
+		t.plan(deed{do: threatens, n: 1})
+		return true
+	}, stay: wants, run: func(t *thought) {
 		x, m, o := t.m.Nature.(*Bee), &t.m.mind, t.prey()
 		if m.rest > 0 {
 			m.rest--
@@ -288,7 +322,7 @@ func beeStings(rank int8, pace float64) goal {
 			t.plan(deed{do: beeStrikes, other: o.ID})
 		}
 	}, end: func(t *thought) {
-		t.halt()
+		standsDown(t)
 		if t.m.Nature.(*Bee).rolls {
 			t.plan(deed{do: beeTurns})
 		}
@@ -305,7 +339,11 @@ func beeTurns(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 func beeStrikes(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	r, x := s.roomOf(e), m.Nature.(*Bee)
 	o := r.ents.ByID(d.other)
-	if !alive(o) || x.Stung || !s.Hurt(o, Source{Type: s.Damage(beeSting).Type, By: e}, s.hitsFor(e, m, o)) {
+	if !alive(o) || x.Stung {
+		return
+	}
+	s.swing(e, m)
+	if !s.Hurt(o, Source{Type: s.Damage(beeSting).Type, By: e}, s.hitsFor(e, m, o)) {
 		return
 	}
 	x.Stung, x.rolls, x.stung, m.mind.target = true, false, 0, 0
@@ -356,13 +394,16 @@ func beeHeals(p *Player, slot entity.Slot) {
 func beeActs(lore *beeLore) func(*thought) {
 	return func(t *thought) {
 		x, d := t.m.Nature.(*Bee), &t.m.mind.dice
-		x.Barred, x.pause, x.search = max(x.Barred-1, 0), max(x.pause-1, 0), max(x.search-1, 0)
+		if !x.woke {
+			x.woke, x.seeks = true, beeWaits+d.below(beeWaitsOn+1)
+		}
+		x.Barred, x.pause, x.seeks, x.search = max(x.Barred-1, 0), max(x.pause-1, 0), max(x.seeks-1, 0), max(x.search-1, 0)
 		if !x.Nectar && x.Fed < math.MaxInt32 {
 			x.Fed++
 		}
 		if x.soaked++; t.m.fluids.Water <= 0 {
 			x.soaked = 0
-		} else if x.soaked > beeWet && x.soaked%beeSoaks == 0 {
+		} else if x.soaked > beeWet && (x.soaked-beeWet)%beeSoaks == 1 {
 			t.hurt(drowning, 1)
 		}
 		if x.Stung {
@@ -379,7 +420,7 @@ func beeActs(lore *beeLore) func(*thought) {
 				t.plan(deed{do: beeCalms})
 			}
 		}
-		if x.Nectar && x.Lives && x.Grown < beeFertile && d.below(beeFeeds) == 0 {
+		if x.Nectar && x.Grown < beeFertile && !t.odd() && d.below(100) < beeFeeds {
 			t.beeFeeds()
 		}
 		if (t.e.Age+int32(t.e.ID))%beeChecks == 0 {
@@ -466,23 +507,24 @@ func (s *Entities) beeGrown(state registry.State) (registry.State, bool) {
 // beeRests reports whether bees stay at home now.
 func (t *thought) beeRests() bool { return t.w.room.grants(t.w.s.says.hives, blockAt(t.b.Pos)) }
 
-func beePollinates(rank int8, pace float64, lore *beeLore) goal {
+func beePollinates(rank int8, lore *beeLore) goal {
 	wants := func(t *thought, x *Bee) bool {
-		return !x.Nectar && !x.Stung && x.pause == 0 && t.m.mind.target == 0 && !t.beeRests()
+		return !x.Nectar && !x.Stung && x.woke && x.pause == 0 && t.m.mind.target == 0 && !t.beeRests()
 	}
 	return goal{name: "bee_pollinate", rank: rank, uses: walks | looks, each: true, begin: func(t *thought) bool {
 		x := t.m.Nature.(*Bee)
-		if !wants(t, x) || t.m.mind.dice.below(beeLooks) != 0 {
+		if x.seeks > 0 || !wants(t, x) {
 			return false
 		}
 		if !x.Likes || between(middle(x.Flower), t.b.Pos) > beeFlowers*beeFlowers {
 			at, ok := t.seek(beeFlowers, beeFlowers, lore.flowers)
 			if !ok {
+				x.seeks = beeWaits + t.m.mind.dice.below(beeWaitsOn+1)
 				return false
 			}
 			x.Flower, x.Likes = at, true
 		}
-		x.gathers, x.tries, x.busy, x.hums, t.m.mind.retry = true, 0, 0, 0, 0
+		x.gathers, x.tries, x.busy, x.hums, x.sway, x.Fed = true, 0, 0, 0, geom.Vec3{}, 0
 		return true
 	}, stay: func(t *thought) bool {
 		x := t.m.Nature.(*Bee)
@@ -496,19 +538,18 @@ func beePollinates(rank int8, pace float64, lore *beeLore) goal {
 			x.Likes, x.pause = false, beePause
 			return
 		}
-		if between(to, t.b.Pos) > 1 {
-			if t.m.mind.retry--; !t.walking() && t.m.mind.retry <= 0 && t.mayLook() {
-				t.m.mind.retry = beeChecks
-				t.walk(to, pace, 1)
-			}
+		if x.busy > 0 {
+			to = plus(to, x.sway)
+		} else if between(to, t.b.Pos) > beeThere*beeThere {
+			t.m.mind.want = steering{to: to, pace: beeSlow, on: true}
 			return
 		}
-		t.halt()
-		if x.busy%beeSway == 0 {
+		if between(to, t.b.Pos) > beeThere*beeThere {
+			t.m.mind.want = steering{to: to, pace: beeSlow, on: true}
+		} else if d.below(beeSway) == 0 {
 			x.sway = geom.Vec3{X: (d.share() - 0.5) * beeSways, Z: (d.share() - 0.5) * beeSways}
 		}
-		t.skyHeads(plus(to, x.sway), 0.1, 0.2)
-		if x.hums++; x.hums > beeHums && d.below(beeFeeds) == 0 {
+		if x.hums++; x.hums > beeHums && d.below(beeSings) == 0 {
 			x.hums = 0
 			t.plan(deed{do: beeHumming})
 		}
@@ -549,18 +590,29 @@ func beeVisits(rank int8, pace float64, lore *beeLore) goal {
 	}, stay: walking, end: halts}
 }
 
+// beeFloats is staysAfloat for bees, which are bad at it.
+func beeFloats(rank int8) goal {
+	g := staysAfloat(rank)
+	g.run = func(t *thought) {
+		if t.m.mind.dice.share() < 0.8 {
+			t.b.Vel.Y += beePaddle
+		}
+	}
+	return g
+}
+
 // beeWanders takes a bee somewhere not far above the ground and not far from its home.
 func beeWanders(rank int8, pace float64) goal {
 	return goal{name: "bee_wander", rank: rank, uses: walks, begin: func(t *thought) bool {
-		x, d := t.m.Nature.(*Bee), &t.m.mind.dice
-		if d.below(beeStrolls) != 0 || !t.mayLook() {
+		x := t.m.Nature.(*Bee)
+		if t.m.mind.dice.below(beeStrolls) != 0 || !t.mayLook() {
 			return false
 		}
-		var from *geom.Vec3
+		yaw := t.b.Rot.Yaw
 		if home := middle(x.Hive); x.Lives && between(home, t.b.Pos) > beeRange*beeRange {
-			from = &geom.Vec3{X: 2*t.b.Pos.X - home.X, Y: t.b.Pos.Y, Z: 2*t.b.Pos.Z - home.Z}
+			yaw = yawTo(geom.Vec3{X: home.X - t.b.Pos.X, Z: home.Z - t.b.Pos.Z})
 		}
-		to, ok := t.place(beeSide, beeUp, from)
-		return ok && t.leave(t.skyLow(to, beeLow), pace)
+		to, ok := t.roost(beeSide, beeUp, float64(yaw), wingWide, func(p geom.BlockPos) geom.BlockPos { return t.perch(p, 2*deepest, beeLands, beeLow) })
+		return ok && t.leave(to, pace)
 	}, stay: walking, end: halts}
 }

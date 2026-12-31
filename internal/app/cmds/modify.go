@@ -49,27 +49,35 @@ func (c *Commands) setValue(_ *Source, line *command.Context, data *nbt.Compound
 	if path.Root() {
 		return 0, nil
 	}
-	return c.changePath(path, data, c.room, func(any) (any, error) { return c.keep(values[len(values)-1], path.Len()) })
+	changed, moved, err := path.Set(data, c.room, func() (any, error) { return c.keep(values[len(values)-1], path.Len()) })
+	c.work(moved / movedPerWork)
+	return changed, err
 }
 
 func (c *Commands) mergeValues(src *Source, line *command.Context, data *nbt.Compound, values []any) (int, error) {
 	path := targetPath(line)
+	for _, v := range values {
+		if _, ok := v.(*nbt.Compound); !ok {
+			return 0, command.Fail("commands.data.modify.expected_object", excerpt(src, v))
+		}
+	}
+	var failed error
 	return c.changePath(path, data, c.room, func(old any) (any, error) {
 		if old == nil {
 			old = nbt.NewCompound()
 		}
 		into, ok := old.(*nbt.Compound)
-		if !ok {
-			return nil, command.Fail("commands.data.modify.expected_object", excerpt(src, old))
+		if !ok && failed == nil {
+			failed = command.Fail("commands.data.modify.expected_object", excerpt(src, old))
+		}
+		if failed != nil {
+			return old, failed
 		}
 		if !c.work(command.Size(into) / copiedPerWork) {
 			return nil, errVoid
 		}
 		into = into.Clone()
 		for _, v := range values {
-			if _, ok := v.(*nbt.Compound); !ok {
-				return nil, command.Fail("commands.data.modify.expected_object", excerpt(src, v))
-			}
 			with, err := c.keep(v, path.Len())
 			if err != nil {
 				return nil, err
@@ -88,17 +96,18 @@ func (c *Commands) insertValues(src *Source, line *command.Context, data *nbt.Co
 	} else if line.Has("append") {
 		index = -1
 	}
-	path, room, inside := targetPath(line), c.room, false
-	if index != 0 && index != -1 {
-		room = nil // no list is made that has no such place
-	}
-	changed, err := c.changePath(path, data, room, func(old any) (any, error) {
+	path := targetPath(line)
+	var failed error
+	return c.changePath(path, data, c.room, func(old any) (any, error) {
 		if old == nil {
 			old = &nbt.List{}
 		}
 		n, ok := listLen(old)
-		if !ok {
-			return nil, command.Fail("commands.data.modify.expected_list", excerpt(src, old))
+		if !ok && failed == nil {
+			failed = command.Fail("commands.data.modify.expected_list", excerpt(src, old))
+		}
+		if failed != nil {
+			return old, failed
 		}
 		at := index
 		if at < 0 {
@@ -108,9 +117,11 @@ func (c *Commands) insertValues(src *Source, line *command.Context, data *nbt.Co
 			return nil, errVoid
 		}
 		if at < 0 || at > n {
-			return old, nil
+			if slices.ContainsFunc(values, func(v any) bool { _, ok := command.Held(old, v); return ok }) {
+				failed = command.Fail("commands.data.modify.invalid_index", at)
+			}
+			return old, failed
 		}
-		inside = true
 		added := make([]any, len(values))
 		for i, v := range values {
 			var err error
@@ -124,10 +135,6 @@ func (c *Commands) insertValues(src *Source, line *command.Context, data *nbt.Co
 		}
 		return now, err
 	})
-	if err == nil && !inside && room == nil {
-		err = command.Fail("commands.data.modify.invalid_index", index)
-	}
-	return changed, err
 }
 
 func listLen(v any) (n int, ok bool) {

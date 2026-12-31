@@ -44,7 +44,6 @@ func TestModify(t *testing.T) {
 		{`{}`, `a.b merge from storage s:s m[]`, 1, `{a:{b:{a:1,b:2}}}`},
 		{`{}`, `a merge value {}`, 1, `{a:{}}`},
 		{`{a:[{},{x:1}]}`, `a[] merge value {x:1}`, 1, `{a:[{x:1},{x:1}]}`},
-		{`{a:[{},[1]]}`, `a[] merge value {x:1}`, 0, `commands.data.modify.expected_object([1])`},
 		{`{a:{}}`, `a merge from storage s:s l[]`, 0, `commands.data.modify.expected_object(1)`},
 
 		{`{}`, `a append value 1`, 1, `{a:[1]}`},
@@ -58,16 +57,12 @@ func TestModify(t *testing.T) {
 		{`{a:[3,4]}`, `a insert -1 value 5`, 1, `{a:[3,4,5]}`},
 		{`{a:[3,4]}`, `a insert -2 value 5`, 1, `{a:[3,5,4]}`},
 		{`{a:[3,4]}`, `a insert -3 value 5`, 1, `{a:[5,3,4]}`},
-		{`{a:[3,4]}`, `a insert -4 value 5`, 0, `commands.data.modify.invalid_index(-4)`},
+		{`{a:[3,4]}`, `a insert -4 value 5`, 0, `commands.data.modify.invalid_index(-1)`},
 		{`{a:[3,4]}`, `a insert 3 value 5`, 0, `commands.data.modify.invalid_index(3)`},
-		{`{}`, `a insert 1 value 5`, 0, `commands.data.modify.invalid_index(1)`},
 		{`{a:[[1]]}`, `a[5] append value 1`, 0, missing},
 		{`{a:[[I;1,2],[I;]]}`, `a[] insert 1 value "b"`, 0, missing},
 		{`{}`, `a insert -1 value 5`, 1, `{a:[5]}`},
-		{`{a:[[1,2],[3],[4,5]]}`, `a[] insert 2 value 0`, 2, `{a:[[1,2,0],[3],[4,5,0]]}`},
-		{`{a:[{l:[1,2]},{}]}`, `a[].l insert 2 value 0`, 1, `{a:[{l:[1,2,0]},{}]}`},
 		{`{a:[{l:[1,2]},{}]}`, `a[].l append value 0`, 2, `{a:[{l:[1,2,0]},{l:[0]}]}`},
-		{`{a:[[1],2]}`, `a[] append value 0`, 0, `commands.data.modify.expected_list(2)`},
 		{`{a:{}}`, `a append value 0`, 0, `commands.data.modify.expected_list({})`},
 		{`{a:1}`, `{} append value 0`, 0, `commands.data.modify.expected_list({a:1})`},
 		{`{a:[I;1]}`, `a append value 2`, 1, `{a:[I;1,2]}`},
@@ -75,8 +70,18 @@ func TestModify(t *testing.T) {
 		{`{a:[I;1]}`, `a append value "2"`, 0, missing},
 		{`{a:[B;1b]}`, `a append value -1.5`, 1, `{a:[B;1b,-2b]}`},
 		{`{a:[L;1L,2L]}`, `a[0] set value 9`, 1, `{a:[L;9L,2L]}`},
-		{`{a:[L;1L,2L]}`, `a[] set value 1`, 1, `{a:[L;1L,1L]}`},
-		{`{a:[B;1b,2b]}`, `a[1] set value 2`, 0, missing},
+		{`{a:[L;1L,2L]}`, `a[] set value 1`, 2, `{a:[L;1L,1L]}`},
+		{`{a:[B;1b,2b]}`, `a[1] set value 2`, 1, `{a:[B;1b,2b]}`},
+		{`{a:[I;1,2,3]}`, `a[] set value 2.7d`, 3, `{a:[I;2,2,2]}`},
+		{`{a:[{x:1}]}`, `a[{x:5}] set value 7`, 0, missing},
+		{`{a:[{x:1}]}`, `a[{x:5}] merge value {y:7}`, 1, `{a:[{x:1},{x:5,y:7}]}`},
+		{`{a:[{x:1}]}`, `a[{x:5}].y set value 7`, 1, `{a:[{x:1},{x:5,y:7}]}`},
+		{`{a:[]}`, `a[{x:5}] set value 7`, 1, `{a:[7]}`},
+		{`{}`, `a[{x:5}] set value 7`, 1, `{a:[7]}`},
+		{`{}`, `a[{x:5}] set value {x:5}`, 1, `{a:[{x:5}]}`},
+		{`{a:[{x:1}]}`, `a[{x:5}].x set value 5`, 1, `{a:[{x:1},{x:5}]}`},
+		{`{}`, `a{x:5} set value 7`, 0, missing},
+		{`{}`, `a{x:5} merge value {y:7}`, 1, `{a:{x:5,y:7}}`},
 		{`{a:[B;1b,2b]}`, `a insert 1 value -3b`, 1, `{a:[B;1b,-3b,2b]}`},
 		{`{a:[L;1L]}`, `a prepend from storage t:t v[]`, 1, `{a:[L;7L,1L,2L,1L]}`},
 
@@ -118,6 +123,42 @@ func TestModify(t *testing.T) {
 			x.want = x.data
 		}
 		equal(t, x.data+" "+line, stored(t, c, "a:b"), nbt.Format(compound(x.want)))
+	}
+}
+
+// What a line has done before it fails stays in a storage, and so does the way that it has made. Nothing else keeps it.
+func TestModifyStopsHalfway(t *testing.T) {
+	const missing = "commands.data.merge.failed"
+	g := newGame()
+	c := New(g.env())
+	for _, x := range [][4]string{ // the data, the line, the message and what is left
+		{`{a:[[1],5,[2]]}`, `a[] append value 3`, `commands.data.modify.expected_list(5)`, `{a:[[1,3],5,[2]]}`},
+		{`{a:[[1,2],[3],[4,5]]}`, `a[] insert 2 value 0`, `commands.data.modify.invalid_index(2)`, `{a:[[1,2,0],[3],[4,5]]}`},
+		{`{a:[{l:[1,2]},{},{}]}`, `a[].l insert 2 value 0`, `commands.data.modify.invalid_index(2)`, `{a:[{l:[1,2,0]},{l:[]},{l:[]}]}`},
+		{`{a:[{l:[1]},{},{l:5},{}]}`, `a[].l append value 3`, `commands.data.modify.expected_list(5)`, `{a:[{l:[1,3]},{l:[3]},{l:5},{l:[]}]}`},
+		{`{a:[{a:1},5,{b:1}]}`, `a[] merge value {x:1}`, `commands.data.modify.expected_object(5)`, `{a:[{a:1,x:1},5,{b:1}]}`},
+		{`{a:[[I;1,2],[I;]]}`, `a[] insert 1 value "b"`, missing, `{a:[[I;1,2],[I;]]}`},
+		{`{a:[[I;1,2],[I;]]}`, `a[] insert 1 value 3`, `commands.data.modify.invalid_index(1)`, `{a:[[I;1,3,2],[I;]]}`},
+		{`{b:1}`, `a insert 1 value 5`, `commands.data.modify.invalid_index(1)`, `{b:1,a:[]}`},
+		{`{b:1}`, `a.b insert -3 value 1`, `commands.data.modify.invalid_index(-2)`, `{b:1,a:{b:[]}}`},
+		{`{b:1}`, `a[0] set value 1`, missing, `{b:1,a:[]}`},
+		{`{b:1}`, `a[0].x set value 1`, `arguments.nbtpath.nothing_found(a[0])`, `{b:1,a:[]}`},
+		{`{b:1}`, `a.b[0] append value 1`, missing, `{b:1,a:{b:[]}}`},
+		{`{b:1}`, `a.b[0].c merge value {x:1}`, `arguments.nbtpath.nothing_found(a.b[0])`, `{b:1,a:{b:[]}}`},
+		{`{b:1}`, `a merge value 5`, `commands.data.modify.expected_object(5)`, `{b:1}`},
+		{`{b:1}`, `b.c set value 1`, missing, `{b:1}`},
+		{`{a:[{x:1}]}`, `a[{x:9}] insert 0 value 1`, `commands.data.modify.expected_list({x:9})`, `{a:[{x:1},{x:9}]}`},
+		{`{b:1}`, `a{x:9} append value 1`, `commands.data.modify.expected_list({x:9})`, `{b:1,a:{x:9}}`},
+		{`{}`, `a insert 1 value 5`, `commands.data.modify.invalid_index(1)`, `{}`},
+	} {
+		delete(c.storages, "a")
+		if x[0] != "{}" {
+			c.Run(c.ConsoleSource(true), "data merge storage a:b "+x[0])
+		}
+		line := "data modify storage a:b " + x[1]
+		equal(t, x[0]+" result of "+line, g.result(c, line), 0)
+		same(t, x[0]+" "+line, g.console, x[2])
+		equal(t, x[0]+" "+line, stored(t, c, "a:b"), nbt.Format(compound(x[3])))
 	}
 }
 
@@ -194,7 +235,7 @@ func TestDataAfterRestart(t *testing.T) {
 		return g.console
 	}
 	before := read()
-	same(t, "before", before, `commands.data.storage.query(a:b, {l: [1, "two", {x: 3}, [4], 2b], i: [I; 1, 2], "a key": 1.5f})`, "commands.data.storage.query(a:c/d, 2b)")
+	same(t, "before", before, `commands.data.storage.query(a:b, {"a key": 1.5f, i: [I; 1, 2], l: [1, "two", {x: 3}, [4], 2b]})`, "commands.data.storage.query(a:c/d, 2b)")
 	c = g.restart(t, c)
 	same(t, "after", read(), before...)
 }
@@ -280,7 +321,7 @@ func TestWorkOfData(t *testing.T) {
 				t.Fatal(failure)
 			}
 			for ; n < 1000 && err != errVoid; n++ {
-				_, err = c.perform(parsed.Stages(), src)
+				_, err = c.perform(parsed.Stages(), src, alone)
 			}
 		}()
 		if err != errVoid {

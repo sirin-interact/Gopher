@@ -54,6 +54,7 @@ type Source struct {
 	eye    float64          // height of the eyes, only right with eyes
 	mute   bool             // nobody is told anything
 	forked bool             // one of any number that run the line, so that failures are not told
+	gives  bool             // the function returns what the line comes to
 	wants  []func(ok bool, result int)
 	frame  *frame // the function the line is in
 	trace  *trace // gets the answers, nil for the sender

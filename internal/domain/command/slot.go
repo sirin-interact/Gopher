@@ -35,6 +35,7 @@ type Slots struct {
 type slotNames struct {
 	names []string // in the order they are suggested
 	lists map[string][]int
+	late  bool // failures point behind the name
 }
 
 func (n *slotNames) add(name string, list ...int) {
@@ -54,8 +55,10 @@ func (n *slotNames) group(name string, first, count int) {
 // movedVillagers is the first protocol where the slots of villagers have the name of all mobs with an inventory.
 const movedVillagers = 775
 
+const documentedSlots = 777 // the first protocol where a document can say which slots
+
 func slotsOf(d *registry.Data) *slotNames {
-	n := &slotNames{lists: map[string][]int{}}
+	n := &slotNames{lists: map[string][]int{}, late: d.Version.Protocol < documentedSlots}
 	villager := "mob.inventory"
 	if d.Version.Protocol < movedVillagers {
 		villager = "villager"
@@ -115,6 +118,9 @@ func (n *slotNames) typed(name key.Key, many bool) Type {
 		start := r.pos
 		name := r.while(notSpace)
 		list, ok := n.lists[name]
+		if n.late {
+			start = r.pos
+		}
 		switch {
 		case !ok:
 			return nil, r.failAt(start, "slot.unknown", name)
