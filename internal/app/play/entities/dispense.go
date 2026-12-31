@@ -141,8 +141,7 @@ func (s *Entities) dispenseBoat(d Dispenser, front geom.BlockPos) bool {
 	}
 	wet := func(p geom.BlockPos) bool {
 		state, _ := d.Level.Blocks.Get(p)
-		f := &s.data.Fluids[s.data.States[state].Fluid]
-		return f.Amount > 0 && s.data.Tagged("minecraft:fluid", "minecraft:water", f.Fluid)
+		return s.shapes.Water(state)
 	}
 	at := ahead(d, vesselGap+float64(s.Types.Info(kind).Width)/2)
 	switch {

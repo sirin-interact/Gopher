@@ -183,9 +183,7 @@ func between(a, b geom.Vec3) float64 {
 
 func (w *worker) inLava(p geom.Vec3) bool {
 	state, _ := w.room.Blocks.Get(blockAt(p))
-	d := w.s.data
-	f := d.Fluids[d.States[state].Fluid]
-	return f.Amount > 0 && d.Tagged("minecraft:fluid", "minecraft:lava", f.Fluid)
+	return w.s.shapes.Lava(state)
 }
 
 // follow pulls an orb to the player it flies to, or to the nearest one.

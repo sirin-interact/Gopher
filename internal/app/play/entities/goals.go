@@ -145,14 +145,12 @@ func panics(rank int8, pace float64) goal {
 // water finds the closest water around a being on its own level.
 func (t *thought) water(reach int32) (at geom.Vec3, found bool) {
 	here, best := blockAt(t.b.Pos), int32(math.MaxInt32)
-	d := t.w.s.data
 	for dx := -reach; dx <= reach; dx++ {
 		for dz := -reach; dz <= reach; dz++ {
 			for dy := int32(-1); dy <= 1; dy++ {
 				p := geom.BlockPos{X: here.X + dx, Y: here.Y + dy, Z: here.Z + dz}
 				state, _ := t.w.room.Blocks.Get(p)
-				f := d.Fluids[d.States[state].Fluid]
-				if far := dx*dx + dy*dy + dz*dz; far < best && f.Amount > 0 && d.Tagged("minecraft:fluid", "minecraft:water", f.Fluid) {
+				if far := dx*dx + dy*dy + dz*dz; far < best && t.w.s.shapes.Water(state) {
 					best, at, found = far, middle(p), true
 				}
 			}

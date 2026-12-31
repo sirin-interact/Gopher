@@ -47,6 +47,7 @@ const (
 
 type liquid struct {
 	kind   fluid
+	lava   bool    // even if it counts as water
 	height float32 // when there is something else above
 }
 
@@ -63,12 +64,12 @@ func NewShapes(d *registry.Data) *Shapes {
 	const fluids, blocks = "minecraft:fluid", "minecraft:block"
 	for i, f := range d.Fluids {
 		l := &s.fluids[i]
-		l.height = f.Height
+		l.height, l.lava = f.Height, f.Amount > 0 && d.Tagged(fluids, "minecraft:lava", f.Fluid)
 		switch {
 		case f.Amount == 0:
 		case d.Tagged(fluids, "minecraft:water", f.Fluid):
 			l.kind = water
-		case d.Tagged(fluids, "minecraft:lava", f.Fluid):
+		case l.lava:
 			l.kind = lava
 		}
 	}
@@ -124,6 +125,14 @@ func NewShapes(d *registry.Data) *Shapes {
 
 // Renew follows the tags as they are now. Nobody else may look at the shapes meanwhile.
 func (s *Shapes) Renew() { *s = *NewShapes(s.data) }
+
+// Water reports whether there is water in a state.
+func (s *Shapes) Water(state registry.State) bool {
+	return s.fluids[s.data.States[state].Fluid].kind == water
+}
+
+// Lava reports whether there is lava in a state.
+func (s *Shapes) Lava(state registry.State) bool { return s.fluids[s.data.States[state].Fluid].lava }
 
 const (
 	margin = 1e-7

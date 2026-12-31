@@ -30,8 +30,7 @@ func (w *worker) stands(at geom.BlockPos, tag key.Key) bool {
 
 func (w *worker) wet(at geom.BlockPos) bool {
 	state, _ := w.room.Blocks.Get(at)
-	f := &w.s.data.Fluids[w.s.data.States[state].Fluid]
-	return f.Amount > 0 && w.s.data.Tagged("minecraft:fluid", "minecraft:water", f.Fluid)
+	return w.s.shapes.Water(state)
 }
 
 // lamps returns the light of blocks at a place.
@@ -55,18 +54,17 @@ func (w *worker) lonely(at geom.BlockPos, reach float64) bool {
 
 // floats reports whether the blocks at a place let a type float there that lives in a fluid.
 func (s *Entities) floats(r *room, kind registry.ID, at geom.BlockPos) bool {
-	want := key.Key("minecraft:water")
+	fits := s.shapes.Water
 	switch s.data.Entities[kind].Placement {
 	case "in_water":
 	case "in_lava":
-		want = "minecraft:lava"
+		fits = s.shapes.Lava
 	default:
 		return false
 	}
 	state, _ := r.Blocks.Get(at)
 	above, _ := r.Blocks.Get(geom.BlockPos{X: at.X, Y: at.Y + 1, Z: at.Z})
-	f := &s.data.Fluids[s.data.States[state].Fluid]
-	return f.Amount > 0 && s.data.Tagged("minecraft:fluid", want, f.Fluid) && s.data.States[above].Flags&registry.FullCollision == 0
+	return fits(state) && s.data.States[above].Flags&registry.FullCollision == 0
 }
 
 // strewn is a place next to a being for others that come with it.
