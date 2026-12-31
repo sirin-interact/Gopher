@@ -360,6 +360,7 @@ const strikePause = 20 // ticks
 
 func standsDown(t *thought) {
 	t.halt()
+	t.m.mind.pursuit.climbs = false
 	t.plan(deed{do: threatens})
 }
 
