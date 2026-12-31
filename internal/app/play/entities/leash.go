@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"math"
 	"slices"
+	"strings"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/noise"
@@ -368,7 +369,7 @@ func (t *thought) heels() {
 // bolts reports whether a being runs away because something hurts it.
 func (t *thought) bolts() bool {
 	for i := range t.m.kind.goals {
-		if t.m.mind.goals>>i&1 != 0 && t.m.kind.goals[i].name == "panic" {
+		if t.m.mind.goals>>i&1 != 0 && strings.HasSuffix(t.m.kind.goals[i].name, "panic") {
 			return true
 		}
 	}
