@@ -112,7 +112,7 @@ func (x *Goat) show(_ *Entities, e *entity.Entity) { x.screams, _ = e.Extra.Bool
 func (x *Goat) rests(d dice) { x.leaps, x.rams = goatPause+d.below(goatPause), x.goatRest(&d) }
 
 func goatBorn(s *Entities, e *entity.Entity, m *Mob, b *birth) {
-	s.farmGroup(e, b, farmBabies)
+	s.farmGroup(e, b, 1, farmBabies)
 	m.Nature.(*Goat).rests(dice(s.rand.Uint64()))
 	horns := !m.Baby() || s.goatKidsHorned()
 	e.Extra.PutBool(goatLeft, horns).PutBool(goatRight, horns)

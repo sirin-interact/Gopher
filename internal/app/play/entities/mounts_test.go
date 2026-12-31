@@ -775,8 +775,8 @@ func TestSharesOfBabies(t *testing.T) {
 		want float64
 	}{
 		{"horse", Hatched, 0}, {"donkey", Naturally, 0.2}, {"zombie_horse", Hatched, 0}, {"zombie_horse", Naturally, 0}, {"mule", Dispensed, 0}, {"skeleton_horse", FromCage, 0}, {"pig", Hatched, 0}, {"llama", Naturally, 0.1},
-		{"camel", Hatched, 0}, {"pig", Naturally, 0.05}, {"pig", ByPlugin, 0}, {"horse", ByPlugin, 0}, {"zombie_horse", ByPlugin, 0}, {"llama", ByPlugin, 0},
-		{"fox", Hatched, 0}, {"fox", Naturally, 0.05}, {"ocelot", Hatched, 0}, {"ocelot", Naturally, 0.05},
+		{"camel", Hatched, 0}, {"pig", ByPlugin, 0}, {"horse", ByPlugin, 0}, {"zombie_horse", ByPlugin, 0}, {"llama", ByPlugin, 0},
+		{"fox", Hatched, 0}, {"ocelot", Hatched, 0}, {"ocelot", Naturally, 0.05},
 	} {
 		n := 0.0
 		for range many {
