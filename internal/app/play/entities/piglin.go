@@ -16,12 +16,15 @@ const (
 	piglinBabySpeed = 0.2
 	piglinWorth     = 5 // whatever it wears
 
-	piglinHungry  = 200 // ticks from one porkchop to the next
-	piglinGoldFor = 200 // ticks that it goes after gold, and that it ignores it when it does not get there
-	piglinShoots  = 8.0
-	piglinBlind   = 10 // ticks without seeing its target until it stops to load
-	piglinTooNear = 5.0
-	piglinBacks   = 0.75
+	piglinHungry   = 200 // ticks from one porkchop to the next
+	piglinLinger   = 3   // ticks until it notices that it does not get there
+	piglinGoldFor  = 200 // ticks that it goes after gold, and that it ignores it when it does not get there
+	piglinShoots   = 8.0
+	piglinBlind    = 10 // ticks without seeing its target until it stops to load
+	piglinTooNear  = 5.0
+	piglinBacks    = 0.75
+	piglinBackPace = 0.25
+	piglinSteps    = 5 // ticks that it walks on once it is near enough to shoot
 
 	piglinIngot  key.Key = "minecraft:gold_ingot"
 	piglinNugget key.Key = "minecraft:gold_nugget"
@@ -31,42 +34,49 @@ const (
 // Piglin is what only piglins have. All that is not saved starts again when it is loaded.
 type Piglin struct {
 	netherExile
+	netherBrain
 	piglinGrudge
 	netherFlight
 	lance
 	CannotHunt bool
 	view       piglinView
-	admires    int32 // ticks that it still looks at what it holds
-	refuses    int32 // ticks without a barter
-	weary      int32 // ticks until it may hunt again
-	sated      int32 // ticks until it eats again
-	ignores    int32 // ticks in which it goes after no gold
-	feasts     int32 // ticks that it still celebrates
-	dances     bool  // while it does
+	gold       entity.ID // the closest that it saw in its last look, 0 for none
+	admires    int32     // ticks that it still looks at what it holds, or cares for nothing but the gold that it sees
+	paid       bool      // in this tick
+	leaves     int32     // ticks until it walks away after that, or after a fright
+	refuses    int32     // ticks without a barter
+	again      int32     // ticks in which it takes one more ingot all the same
+	weary      int32     // ticks until it may hunt again
+	sated      int32     // ticks until it eats again
+	ignores    int32     // ticks in which it goes after no gold
+	feasts     int32     // ticks that it still celebrates
+	arrives    bool      // at the place of the feast
+	dances     bool      // while it does
 	party      geom.Vec3
 	quarry     entity.ID // whom it hunted in the last tick
+	bare       entity.ID // the player without gold whom it saw in its last look, 0 for none
 	strives    int32     // ticks that it has gone after some gold
 	rides      int32     // ticks that it stays on a young hoglin
 	rests      int32     // ticks until it rides again
-	lingers    bool      // it has put off its first hunt, as groups did before 26.1
+	steps      int32     // ticks that it still walks on towards whom it shoots at
 }
 
 func piglins(lore *netherLore) *species {
-	k := monster("piglin", []goal{
-		netherHolds(1), piglinHates(2, piglinTempted), huntsAny(3, 2*huntOdds, &lore.withers, nil), piglinHuntsPlayers(4, piglinSpurns, piglinTempted), piglinHuntsHoglin(5),
-	}, []goal{
-		opensDoors(0), piglinAdmires(1), netherFlees(2, 1), piglinFires(4), piglinFights(4), charges(4, false),
-		piglinWantsGold(5), netherShuns(6, 1, 8, 4, &lore.piglinDreads, nil), piglinFeasts(8), piglinRides(9), netherRoams(10, 0.6),
+	k := monster("piglin", netherTold(), []goal{
+		opensDoors(0), piglinAdmires(0), netherFlees(piglinFlight, 1), piglinFires(2), closesIn(2, piglinPause, func(t *thought) bool {
+			return !t.holds(crossbow) && !t.hasLance()
+		}), charges(2, false), piglinWantsGold(3), netherShuns(4, func(t *thought) (geom.BlockPos, bool) {
+			v := &t.m.Nature.(*Piglin).view
+			return v.dread, v.dreads && !t.walking()
+		}), piglinFeasts(5), piglinRides(6), netherRoams(piglinStrolls, 0.6), netherWatches(8, true),
 	})
 	k.costs[path.WoodenDoor] = 0
 	k.nature = func() nature { return &Piglin{} }
 	k.act = func(t *thought) { livesAsPiglin(t, lore) }
 	k.hooks = hooks{
 		spawns: netherGround(netherLamps), born: piglinBorn, hurry: piglinBabySpeed, wilful: true, uses: piglinUses, wounded: piglinWounded,
-		spares: func(t *thought, _ *entity.Entity) bool {
-			x := t.m.Nature.(*Piglin)
-			return t.m.Baby() || x.runs > 0 || x.admires > 0
-		},
+		spares: func(t *thought, _ *entity.Entity) bool { return t.m.Baby() || t.m.Nature.(*Piglin).runs > 0 },
+		picks:  func(t *thought) { piglinPicks(t, lore) },
 		pays:   func(*Entities, *Mob) int32 { return piglinWorth },
 		sound:  netherVoice("piglin", piglinMood, "ambient", "angry", "retreat", "hurt", "death", "celebrate", "jealous", "admiring_item", "converted_to_zombified"),
 		fooled: piglinHead,
@@ -74,21 +84,11 @@ func piglins(lore *netherLore) *species {
 	return k
 }
 
-// piglinFights is fights for one with neither a crossbow nor a spear. It stands still as soon as it reaches its target.
-func piglinFights(rank int8) goal {
-	g := fights(rank, 1, func(t *thought) bool { return !t.holds(crossbow) && !t.hasLance() })
-	run := g.run
-	g.run = func(t *thought) {
-		if run(t); t.prey() != nil && t.reaches(t.prey()) {
-			t.halt()
-		}
-	}
-	return g
-}
-
-func (x *Piglin) load(_ *Entities, _ *entity.Entity, c *nbt.Compound) {
+func (x *Piglin) load(_ *Entities, e *entity.Entity, c *nbt.Compound) {
 	x.netherExile.load(c)
 	x.CannotHunt, _ = c.Bool("CannotHunt")
+	x.piglinGrudge.load(c)
+	piglinTakes(e)
 	for name, ticks := range x.memories() {
 		*ticks = number(farmMemory(c, name), "ttl", 0)
 	}
@@ -103,6 +103,7 @@ func (x *Piglin) memories() iter.Seq2[string, *int32] {
 
 func (x *Piglin) save(_ *Entities, c *nbt.Compound) {
 	x.netherExile.save(c)
+	x.piglinGrudge.save(c)
 	for name, ticks := range x.memories() {
 		var memory *nbt.Compound
 		if *ticks > 0 {
@@ -115,29 +116,46 @@ func (x *Piglin) save(_ *Entities, c *nbt.Compound) {
 
 func (x *Piglin) show(s *Entities, e *entity.Entity) {
 	x.showOf(s, e, "AbstractPiglin")
-	s.mark(e, "Piglin", "DATA_IS_DANCING", x.dances && x.feasts > 0)
+	e.Switch(s.Types.Of(e.Type, "Piglin", "DATA_IS_DANCING"), x.dances && x.feasts > 0)
 }
 
 func piglinBorn(s *Entities, e *entity.Entity, m *Mob, b *birth) {
-	e.Extra.PutBool("CanPickUpLoot", true)
-	m.Nature.(*Piglin).rests = s.rand.Int32N(piglinRidesRest)
+	piglinTakes(e)
 	if s.isItem(m.Gear[MainHand], "minecraft:golden_sword") && s.rand.Float64() < piglinSpears {
 		m.Gear[MainHand] = s.one("minecraft:golden_spear")
 	}
 	s.charms(m, b.hard)
 }
 
+// piglinTakes lets a piglin or brute pick things up of which nobody has said that it may not.
+func piglinTakes(e *entity.Entity) {
+	if _, said := e.Extra.Get(mayGather); !said {
+		e.Extra.PutBool(mayGather, true)
+	}
+}
+
+func (x *Piglin) does(m *Mob) key.Key {
+	switch {
+	case x.admires > 0:
+		return busyAdmiring
+	case m.mind.target != 0:
+		return busyFighting
+	case x.runs > 0:
+		return busyFleeing
+	case x.feasts > 0:
+		return busyFeasting
+	}
+	return ""
+}
+
+// piglinMood is what a piglin calls now and then. One that is busy keeps quiet.
 func piglinMood(m *Mob) string {
 	x := m.Nature.(*Piglin)
 	switch {
-	case x.runs > 0 || x.away > 0:
+	case x.does(m) != "":
+		return ""
+	case x.away > 0 || x.view.dreads:
 		return "retreat"
-	case m.mind.target != 0:
-		return "angry"
-	case x.admires > 0:
-		return "admiring_item"
-	case x.feasts > 0:
-		return "celebrate"
 	case x.view.envies:
 		return "jealous"
 	}
@@ -147,44 +165,97 @@ func piglinMood(m *Mob) string {
 func livesAsPiglin(t *thought, lore *netherLore) {
 	x := t.m.Nature.(*Piglin)
 	x.strays(t, "minecraft:zombified_piglin")
-	for _, ticks := range [...]*int32{&x.runs, &x.refuses, &x.weary, &x.sated, &x.ignores, &x.feasts, &x.rests, &x.piglinGrudge.ticks} {
+	for _, ticks := range [...]*int32{&x.runs, &x.refuses, &x.again, &x.weary, &x.sated, &x.ignores, &x.feasts, &x.rests, &x.piglinGrudge.ticks} {
 		*ticks = max(*ticks-1, 0)
 	}
-	if (t.e.Age+int32(t.e.ID))%piglinLooks == 0 {
-		x.looksAround(t)
-	}
 	x.finishes(t)
-	x.admires = max(x.admires-1, 0)
-	if x.admires == 0 && t.w.s.piglinKeepsNot(t.m.Gear[OffHand]) {
+	x.admires, x.paid = max(x.admires-1, 0), false
+	if !t.w.s.piglinKeepsNot(t.m.Gear[OffHand]) {
+		x.heedsGold(t)
+	} else if x.admires == 0 {
+		x.paid = true
 		t.plan(deed{do: piglinPutsAway, other: t.netherWitness(netherSight)})
+		if who := t.netherWitness(netherGazeReach); who != 0 {
+			x.gaze, x.gazes = who, netherGazes+t.m.mind.dice.below(netherGazesMore)
+		}
 	}
+	x.takesFright(t)
+	x.setsOut(t)
 	t.opened()
+	x.stepsBack(t)
+	x.staysOn(t)
+	t.netherChanges()
 	t.netherGathers(piglinPicksUp, func(t *thought, st item.Stack) bool {
 		return t.m.Nature.(*Piglin).picks(t.w.s, t.e, t.m, st, t.w.room.difficulty)
 	})
-	x.stepsBack(t)
-	x.staysOn(t)
 }
 
-// piglinFires is firesCrossbow for those that soon stop to load without seeing their target.
+// heedsGold makes a piglin with empty hands care for nothing but the gold that it sees, unless somebody has hurt it. When it does not get
+// there it ignores all gold for a while. It cannot make up its mind about gold that is too far away.
+func (x *Piglin) heedsGold(t *thought) {
+	o, near := x.sees(t)
+	if o == nil || x.ignores > 0 || !near && (x.admires > 0 || t.m.mind.target != 0) {
+		x.admires, x.strives = 0, 0
+		return
+	}
+	if x.admires == 0 && x.own() && t.m.mind.target != 0 {
+		return
+	}
+	if x.admires == 0 {
+		x.admires = barterLooks
+	}
+	if x.strives++; x.strives > piglinGoldFor+piglinLinger {
+		x.admires, x.strives, x.ignores = 0, 0, piglinGoldFor+1
+	}
+}
+
+// sees returns the gold on the ground that a piglin saw in its last look, and whether it is near enough to go there.
+func (x *Piglin) sees(t *thought) (gold *entity.Entity, near bool) {
+	o := t.w.room.ents.ByID(x.gold)
+	if _, ok := entityLogic[*Item](o); !ok {
+		return nil, false
+	}
+	return o, between(o.Body.Pos, t.b.Pos) < piglinGold*piglinGold
+}
+
+// holds reports whether a piglin looks at something in its hand.
+func (x *Piglin) holds(s *Entities, m *Mob) bool {
+	return x.admires > 0 && s.piglinKeepsNot(m.Gear[OffHand])
+}
+
+// piglinFires is firesCrossbow for those that soon stop to load without seeing their target, and that walk on a bit when they begin to.
 func piglinFires(rank int8) goal {
 	g := firesCrossbow(rank, 1, piglinShoots, 1, false)
 	armed := g.stay
 	g.stay = func(t *thought) bool {
 		return armed(t) && (t.m.mind.strafe != loading || t.m.mind.sighted <= piglinBlind)
 	}
+	run := g.run
+	g.run = func(t *thought) {
+		x, m := t.m.Nature.(*Piglin), &t.m.mind
+		way, at, walked := m.way, m.at, t.walking()
+		switch run(t); {
+		case t.walking():
+			x.steps = piglinSteps
+		case walked && x.steps > 0:
+			x.steps--
+			m.way, m.at = way, at
+		}
+	}
 	return g
 }
 
-// stepsBack keeps one with a crossbow away from its target, but never down a drop.
+// stepsBack keeps one with a crossbow away from its target. In front of a drop, or of a place beside something that burns, it takes a step
+// forward.
 func (x *Piglin) stepsBack(t *thought) {
 	o := t.prey()
 	if o == nil || !t.holds(crossbow) || between(o.Body.Pos, t.b.Pos) >= piglinTooNear*piglinTooNear || !t.sees(o) {
 		return
 	}
-	back := gait{ahead: -piglinBacks * t.m.power(&t.w.s.known).speed}
-	if t.safe(&back) {
-		t.m.mind.want = steering{sideways: true, pace: piglinBacks, ahead: -1}
+	speed := piglinBackPace * t.m.power(&t.w.s.known).speed
+	t.m.mind.want, t.gait = steering{}, gait{ahead: 1, pace: float32(speed)}
+	if t.w.paths.Kind(t.ahead(&gait{ahead: -piglinBacks * speed})) == path.Walkable {
+		t.gait.ahead = -piglinBacks
 	}
 }
 
@@ -203,13 +274,13 @@ func (t *thought) netherWitness(reach float64) (id entity.ID) {
 
 // picks reports whether a piglin picks something up now. It only reads.
 func (x *Piglin) picks(s *Entities, e *entity.Entity, m *Mob, st item.Stack, difficulty uint8) bool {
-	busy := !m.Baby() && (m.mind.target != 0 || x.runs > 0)
+	busy := !m.Baby() && (m.mind.target != 0 && !s.isItem(st, piglinIngot) || x.does(m) == busyFleeing && !x.paid)
 	return (!busy || s.piglinEats(st)) && x.takes(s, e, m, st, difficulty)
 }
 
 // takes reports whether a piglin wants something, whatever else it is up to.
 func (x *Piglin) takes(s *Entities, e *entity.Entity, m *Mob, st item.Stack, difficulty uint8) bool {
-	if may, _ := e.Extra.Bool("CanPickUpLoot"); !may || x.admires > 0 {
+	if may, _ := e.Extra.Bool(mayGather); !may || x.holds(s, m) {
 		return false
 	}
 	switch {
@@ -218,7 +289,7 @@ func (x *Piglin) takes(s *Entities, e *entity.Entity, m *Mob, st item.Stack, dif
 	case m.Baby() && s.data.Tagged(itemTypes, "minecraft:ignored_by_piglin_babies", st.Item):
 		return false
 	case !m.Baby() && s.isItem(st, piglinIngot):
-		return x.barters(m, difficulty)
+		return x.barters(s, m, difficulty)
 	case s.piglinLoves(st):
 		return x.refuses == 0 && m.room(s, st) > 0
 	case s.isItem(st, piglinNugget):
@@ -243,25 +314,28 @@ func piglinPicksUp(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 		x.ignores = piglinGoldFor // what it may not have does not tempt it
 		return
 	}
-	m.Stays = true
 	switch {
 	case s.piglinEats(got):
 		x.sated = piglinHungry
 	case loved:
+		if !x.paid && x.leaves == 0 { // or it walks away with it
+			m.mind.way, m.mind.at, m.mind.since, m.mind.heels = m.mind.way[:0], 0, s.clock, false
+		}
 		piglinAdmiring(s, e, m, x, got)
 	default:
+		m.Stays = true
 		x.stows(s, e, m, got)
 	}
 }
 
 // stows puts something on when it is better than what a piglin has, and otherwise into its bag. Babies hold whatever they
-// love and put away what they held before. What finds no room falls down.
-func (x *Piglin) stows(s *Entities, e *entity.Entity, m *Mob, st item.Stack) {
+// love and put away what they held before. What finds no room falls down. It reports whether it has put something away.
+func (x *Piglin) stows(s *Entities, e *entity.Entity, m *Mob, st item.Stack) (away bool) {
 	if s.still(s.roomOf(e), e, m) {
 		slot, _ := s.netherGearPlace(st)
 		if s.netherOutdoes(m, st, piglinTasteOf(m)) {
 			s.equip(e, m, slot, st)
-			return
+			return false
 		}
 		if m.Baby() && slot == MainHand && s.piglinLoves(st) {
 			was := m.Gear[MainHand]
@@ -269,11 +343,13 @@ func (x *Piglin) stows(s *Entities, e *entity.Entity, m *Mob, st item.Stack) {
 			s.equip(e, m, MainHand, st)
 			st = was
 		}
+		away = st.Count > 0
 		st = stowed(s.Bag(e), st)
 	}
 	if st.Count > 0 {
 		s.shedAfter(e, s.Level(e), s.mouth(e), s.scattered(), st, throwDelay)
 	}
+	return away
 }
 
 // stowed puts something into a bag, first to more of its kind, and returns what finds no room.
@@ -381,25 +457,17 @@ func (s *Entities) piglinKeepsNot(st item.Stack) bool {
 func piglinWantsGold(rank int8) goal {
 	wants := func(t *thought) *entity.Entity {
 		x := t.m.Nature.(*Piglin)
-		o := t.w.room.ents.ByID(x.view.gold)
-		if o == nil || x.ignores > 0 || x.admires > 0 || t.prey() != nil || between(o.Body.Pos, t.b.Pos) > piglinGold*piglinGold {
-			return nil
+		if o, near := x.sees(t); near && x.ignores == 0 && x.leaves < netherLag && !x.holds(t.w.s, t.m) && t.prey() == nil {
+			return o
 		}
-		return o
+		return nil
 	}
 	return goal{rank: rank, uses: walks | looks, begin: func(t *thought) bool {
-		t.m.Nature.(*Piglin).strives = 0
 		return wants(t) != nil
 	}, stay: func(t *thought) bool { return wants(t) != nil }, run: func(t *thought) {
-		x, o := t.m.Nature.(*Piglin), wants(t)
-		if o == nil {
-			return
+		if o := wants(t); o != nil {
+			t.lookAtEntity(o, headTurn)
+			t.chase(o, 1, 0)
 		}
-		if x.strives += 2; x.strives >= piglinGoldFor {
-			x.ignores = piglinGoldFor
-			return
-		}
-		t.lookAtEntity(o, headTurn)
-		t.chase(o, 1, 0)
 	}, end: halts}
 }
