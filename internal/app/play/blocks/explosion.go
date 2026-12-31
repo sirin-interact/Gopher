@@ -237,8 +237,11 @@ func (l *level) hurtNear(x *explosion) map[entity.ID]geom.Vec3 {
 	})
 	pushed := map[entity.ID]geom.Vec3{}
 	for _, e := range near {
+		if !l.has(e) { // the one before was not the only one that a listener has taken away
+			continue
+		}
 		who := l.b.env.Beings.Describe(e)
-		if e.Removed != entity.Alive || who.BlastOff {
+		if who.BlastOff {
 			continue
 		}
 		if m, ok := e.Logic.(limbed); ok && m.Limbs() != nil {
@@ -262,7 +265,7 @@ func (l *level) hurtNear(x *explosion) map[entity.ID]geom.Vec3 {
 		}
 		force := (1 - share) * l.exposure(x.at, e.Body.Box())
 		if x.gust == 0 || x.harm != "" {
-			if !l.blow(x, e, force) || e.Removed != entity.Alive {
+			if !l.blow(x, e, force) || !l.has(e) {
 				continue
 			}
 		}
@@ -458,8 +461,7 @@ func (l *level) breakBlown(x *explosion) {
 			l.bereave(&broken)
 			l.answer(p, s, broken.Entity)
 		}
-		l.set(p, block.Air, notify)
-		if k.blown != nil {
+		if l.swap(p, s, block.Air, notify) && k.blown != nil {
 			k.blown(l, p, s, &broken)
 		}
 	}

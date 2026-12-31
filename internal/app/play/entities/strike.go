@@ -245,7 +245,10 @@ func (s *Entities) Strike(p *Player, e *entity.Entity) bool {
 	case *Projectile:
 		return s.deflect(p, e, x) || s.hitBack(e, x, Source{Type: s.Damage(playerAttack).Type, By: p.Entity})
 	}
-	x := s.blowOf(p, e)
+	r, x := s.roomOf(p.Entity), s.blowOf(p, e)
+	if !s.in(r, p.Entity) || !s.in(r, e) || p.Dead() {
+		return false
+	}
 	s.striking = true
 	defer s.struckAll()
 	if x.damage <= 0 {
@@ -260,7 +263,7 @@ func (s *Entities) Strike(p *Player, e *entity.Entity) bool {
 		before = victim.Health
 	}
 	hurt := s.Hurt(e, x.src, x.damage)
-	if s.exhaust(p, e, x.force); !alive(p.Entity) {
+	if s.exhaust(p, e, x.force); !s.in(r, p.Entity) {
 		return hurt
 	}
 	if !hurt {

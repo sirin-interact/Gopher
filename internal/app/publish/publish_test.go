@@ -586,6 +586,27 @@ func TestSpectatorsSeeEachOtherOnly(t *testing.T) {
 	sees(true, true)
 }
 
+// TestChangedBeforeItEnters: plugins may change a player whose body is in a level already, but whose client is not.
+func TestChangedBeforeItEnters(t *testing.T) {
+	r := newRig(t, 1, nil)
+	l := r.addLevel(1)
+	r.loadAround(l, 4)
+	b := r.join(l, 2, 2, 3)
+	r.settled()
+	e := r.spawn(l, playerType, 1, 1)
+	v := r.Publisher.Add(&fake.Link{Num: uint32(e.ID)}, e, 3)
+	r.Entity(e, &out.EntityStatus{ID: int32(e.ID)}, true)
+	v.SetSpectator(true)
+	v.Enter(l)
+	if r.step(); b.Sees(e) {
+		t.Error("b sees a spectator")
+	}
+	v.SetSpectator(false)
+	if r.step(); !b.Sees(e) || v.own == nil {
+		t.Error("b does not see the player, or it does not know itself")
+	}
+}
+
 func TestEventsReachThoseConcerned(t *testing.T) {
 	r := newRig(t, 2, nil)
 	l := r.addLevel(1)

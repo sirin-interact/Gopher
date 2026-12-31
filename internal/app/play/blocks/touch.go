@@ -12,15 +12,16 @@ import (
 
 // Inside tells the blocks an entity is in about it. The entity package calls it after a move.
 func (b *Blocks) Inside(l *tick.Level, e *entity.Entity) {
-	lvl := b.of(l)
+	lvl, at := b.of(l), e.Body.Pos
+	there := func() bool { return lvl.has(e) && e.Body.Pos == at }
 	from, to := reached(e.Body.Box())
 	for y := from.Y; y <= to.Y; y++ {
 		for z := from.Z; z <= to.Z; z++ {
 			for x := from.X; x <= to.X; x++ {
 				p := pos{X: x, Y: y, Z: z}
 				s := lvl.get(p)
-				if k := lvl.kind(s); k.inside != nil && e.Removed == entity.Alive {
-					if b.hot&Insides != 0 && (!b.env.Listener.Crossing(e, lvl.place(p, s)) || e.Removed != entity.Alive || lvl.get(p) != s) {
+				if k := lvl.kind(s); k.inside != nil && there() {
+					if b.hot&Insides != 0 && (!b.env.Listener.Crossing(e, lvl.place(p, s)) || !there() || lvl.get(p) != s) {
 						continue
 					}
 					was := b.deed
@@ -72,7 +73,7 @@ var (
 // feel lets the blocks around a falling block or lit TNT do to it what they do. It returns what holds it.
 func (l *level) feel(e being) (grip geom.Vec3) {
 	const skin = 1e-5
-	box, gated := e.Body.Box(), false
+	at, box, gated := e.Body.Pos, e.Body.Box(), false
 	from, to := block.At(box.Min), block.At(geom.Vec3{X: box.Max.X - skin, Y: box.Max.Y - skin, Z: box.Max.Z - skin})
 	for y := from.Y; y <= to.Y; y++ {
 		for z := from.Z; z <= to.Z; z++ {
@@ -95,7 +96,7 @@ func (l *level) feel(e being) (grip geom.Vec3) {
 				case k.inside != nil:
 					k.inside(l, p, s, e)
 				}
-				if e.Removed != entity.Alive {
+				if e.Removed != entity.Alive || e.Body.Pos != at {
 					return grip
 				}
 			}
@@ -217,7 +218,7 @@ func (l *level) loadOn(p pos, s state, everything bool) int {
 		return true
 	})
 	for _, e := range asked {
-		if l.b.env.Listener.Triggering(e, l.place(p, s)) {
+		if l.has(e) && l.b.env.Listener.Triggering(e, l.place(p, s)) && l.has(e) {
 			n++
 		}
 	}

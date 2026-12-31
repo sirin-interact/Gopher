@@ -220,12 +220,11 @@ func useCake(l *level, p pos, s state, c *Click) result {
 		return passed
 	}
 	l.b.env.Count.Once(c.By.Body(), eatsCake)
-	t := l.b.table
+	t, next := l.b.table, l.remains(s)
 	if n := t.Get(s, block.Bites); n < 6 {
-		l.set(p, t.With(s, block.Bites, n+1), notify)
-	} else {
-		l.remove(p, notify)
+		next = t.With(s, block.Bites, n+1)
 	}
+	l.swap(p, s, next, notify)
 	return done
 }
 
@@ -253,8 +252,10 @@ func useCandleCake(l *level, p pos, s state, c *Click) result {
 		return passed
 	}
 	l.b.env.Count.Once(c.By.Body(), eatsCake)
-	l.spoil(&Broken{Pos: p, State: s, By: c.By.Body()})
-	l.set(p, l.b.table.With(cake, block.Bites, 1), notify)
+	if l.get(p) == s {
+		l.spoil(&Broken{Pos: p, State: s, By: c.By.Body()})
+		l.swap(p, s, l.b.table.With(cake, block.Bites, 1), notify)
+	}
 	return done
 }
 
@@ -601,7 +602,9 @@ func useHiveWith(l *level, p pos, s state, c *Click) result {
 	default:
 		return passed
 	}
-	l.set(p, l.b.table.With(s, block.Honey, 0), notify)
+	if !l.swap(p, s, l.b.table.With(s, block.Honey, 0), notify) {
+		return done
+	}
 	if e := l.entity(p); len(beesIn(e)) > 0 && !l.smoky(p) {
 		l.emptyHive(p, s, e, c.By.Body())
 		l.b.env.Beings.AngerBees(l.Level, p)

@@ -238,9 +238,13 @@ func (g *Game) dig(p *person, m in.Dig) {
 	case in.CancelUse:
 		g.entities.StopUsing(p.body)
 	case in.StartDig:
+		l := p.session.Level()
 		if p.busy = g.thisTick(); g.api != nil && g.blocks.Reaches(p.hand, m.Pos) && !g.api.Striking(p.body, m.Pos, m.Face) {
 			g.blocks.StopDigging(p.hand)
 			g.showBlock(p, m.Pos)
+			return
+		}
+		if !p.alive() || p.session.Level() != l { // the client means a block of the world where it was
 			return
 		}
 		if g.pokes(p, false, m.Pos, false) {

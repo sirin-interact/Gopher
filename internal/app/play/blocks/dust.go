@@ -139,7 +139,7 @@ func (l *level) uncover(p pos, s state, d *dusty, about map[string]any) {
 	if !ok {
 		plain = block.Air
 	}
-	l.set(p, plain, notify)
+	l.swap(p, s, plain, notify)
 }
 
 func (l *level) happenBrush(p pos, s state, about map[string]any, by being) {

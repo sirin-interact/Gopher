@@ -850,6 +850,65 @@ func TestAWorldStaysWhileSomebodyComes(t *testing.T) {
 	})
 }
 
+// TestWorldsThatAThreadClosesMeanwhile: whoever opens or closes a world waits for the disk, and the threads of plugins go on until then.
+func TestWorldsThatAThreadClosesMeanwhile(t *testing.T) {
+	d := newDisk(testData())
+	worlds := &slowAtlas{atlas: &atlas{Levels: &d.levels, d: d, worlds: map[key.Key]*port.StoredWorld{}, open: map[key.Key]bool{}}}
+	h := &host{own: "greet"}
+	r := startWithHost(t, d, h, func(o *Options) { o.Levels = worlds })
+	find := func() *land {
+		for l := range r.all() {
+			if l.name == "Arena" && l.level != nil {
+				return l
+			}
+		}
+		return nil
+	}
+	count := func(what string) (n int) {
+		for _, line := range worlds.begin(0) {
+			if line == what {
+				n++
+			}
+		}
+		return n
+	}
+	r.do(func() {
+		if _, err := h.core.WorldCreate(arena(stoneFloor)); err != nil {
+			t.Fatal(err)
+		}
+	})
+	r.until("its files", func() bool { return count("finish arena") > 0 })
+	r.do(func() {
+		w := int32(find().level.Index)
+		r.server.Engine().Reenter(func() { _, _ = h.core.WorldUnload(w, true) })
+		if _, err := h.core.WorldUnload(w, true); err != nil || find() != nil {
+			t.Errorf("the world stays: %v", err)
+		}
+	})
+	r.do(func() {
+		if n := count("drop arena"); n != 1 {
+			t.Errorf("its files were given free %d times", n)
+		}
+		closes := false
+		var thread func()
+		thread = func() {
+			if l := find(); l != nil {
+				closes, _ = h.core.WorldUnload(int32(l.level.Index), true)
+			} else {
+				r.server.Engine().Reenter(thread)
+			}
+		}
+		r.server.Engine().Reenter(thread)
+		if info, err := h.core.WorldCreate(arena(stoneFloor)); !closes || err == nil || find() != nil {
+			t.Errorf("closed %v, but the plugin gets %+v, %v", closes, info, err)
+		}
+	})
+	r.stop(server.ExitOK)
+	if n := count("finish arena"); n != 0 {
+		t.Error("the files of a world are finished that is gone")
+	}
+}
+
 // TestNobodyIsHeldByWhatIsFarAway has a plugin that lets a player ride and sends it elsewhere when the player is just about to go.
 func TestNobodyIsHeldByWhatIsFarAway(t *testing.T) {
 	d := newDisk(testData())

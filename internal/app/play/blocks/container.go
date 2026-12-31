@@ -295,7 +295,9 @@ func (l *level) storageFor(p pos, by *entity.Entity) *Storage {
 	}
 	d.refill = d.refill.Filled(&l.settings.Refills, table, seed, who, now, l.b.rand)
 	s := l.get(p)
-	l.b.env.Goods.Fill(l.place(p, s), table, seed, by, d.Inventory)
+	if l.b.env.Goods.Fill(l.place(p, s), table, seed, by, d.Inventory); l.peek(p) != d { // a plugin has taken it away
+		return l.peek(p)
+	}
 	l.feat(p, s, LootFound, table, 0, nil)
 	return d
 }
@@ -305,8 +307,9 @@ func spill(l *level, p pos, _ state) { l.clear(p, func(s item.Stack) { l.shed(p,
 
 // clear takes everything out of a container that is broken.
 func (l *level) clear(p pos, drop func(item.Stack)) {
+	was := l.peek(p)
 	d := l.storageAt(p)
-	if d == nil {
+	if d == nil || d != was { // who heard of the loot has put something else here
 		return
 	}
 	content := d.retire()
@@ -482,7 +485,7 @@ func (l *level) moveLid(p pos, s state, d *Storage, by int, loud bool) {
 			l.sound(p, sound, 0.5, l.b.rand.Float32()*0.1+0.9, 0)
 		}
 		if l.b.table.Has(s, block.Open) {
-			l.set(p, l.b.table.Put(s, block.Open, d.viewers > 0), notify)
+			l.swap(p, s, l.b.table.Put(s, block.Open, d.viewers > 0), notify)
 		}
 	}
 	if !l.b.table.Has(s, block.Open) {
