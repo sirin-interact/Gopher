@@ -90,6 +90,52 @@ final class StackChecks {
     }
 
     /** Plugins change what an inventory gives them and expect the slot to follow. */
+    public static void compareLinkedStacksOnce() {
+        class Link implements HostStack.Twin {
+            int reads;
+
+            @Override
+            public void pull(HostStack stack) {
+                reads++;
+            }
+
+            @Override
+            public void push(HostStack stack) {
+            }
+        }
+        HostStack left = Stacks.of(Material.STONE, 2);
+        HostStack right = left.clone();
+        Link a = new Link();
+        Link b = new Link();
+        left.twin(a);
+        right.twin(b);
+        same(true, left.view().equals(right));
+        same(1, a.reads);
+        same(1, b.reads);
+        same(true, left.isSimilar(left.view()));
+        same(2, a.reads);
+        right.setAmount(1);
+        same(true, left.isSimilar(right));
+        same(false, left.equals(right));
+        left.setAmount(0);
+        right.setAmount(-1);
+        same(0, right.getAmount());
+        same(true, left.equals(right));
+        same(left.hashCode(), right.hashCode());
+
+        ItemStack plugin = new ItemStack(Material.STONE, 2) {
+            @Override
+            public int getAmount() {
+                return 3;
+            }
+        };
+        left.setAmount(2);
+        same(true, left.isSimilar(plugin));
+        same(false, left.equals(plugin));
+        left.setAmount(3);
+        same(true, left.equals(plugin));
+    }
+
     public static void mirrorsReportEveryChange() {
         List<Item> written = new ArrayList<>();
         Item sword = Stacks.toWire(new ItemStack(Material.DIAMOND_SWORD));
