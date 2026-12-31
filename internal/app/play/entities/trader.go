@@ -2,6 +2,7 @@ package entities
 
 import (
 	"math"
+	"slices"
 
 	"github.com/sirin-interact/gopher/internal/app/play/container"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
@@ -21,7 +22,7 @@ const (
 	traderBeside    = 8  // blocks to the side of a home that is out of its reach above or below the ground
 	traderWaits     = 5  // looks for a way that gets it nearer in every so many turns, one is two ticks
 	traderDrinksFor = 32 // ticks
-	traderQuiet     = 7  // of them before the first gulp
+	traderQuiet     = 9  // of them before the first gulp
 	traderGulps     = 4  // ticks between two gulps
 
 	traderPotion key.Key = "minecraft:invisibility"
@@ -37,6 +38,7 @@ type Trader struct {
 
 	reach int32 // blocks from there, less than 0 for any
 	sips  int32 // ticks that it still drinks
+	again bool  // it drinks the same once more after that
 }
 
 func wanderingTrader(enemies *[]registry.ID) *species {
@@ -44,7 +46,7 @@ func wanderingTrader(enemies *[]registry.ID) *species {
 		goals: []goal{
 			staysAfloat(0), traderDrinks(0), trades(1), traderShuns(1, enemies), panics(1, traderFlees), traderGoes(2), traderReturns(3), stroll(8, traderPace), watches(9, 3), traderWatches(10, 8),
 		},
-		costs: path.Plain, voice: "wandering_trader", loud: 1, calls: 80, act: traderActs,
+		costs: path.Plain, voice: "wandering_trader", loud: 1, calls: 80, grown: true, act: traderActs,
 		nature: func() nature { return &Trader{Villager: Villager{Trader: container.Trader{Level: 1}}, reach: -1} },
 		hooks: hooks{
 			keeps: func(m *Mob, at geom.Vec3) bool { return m.Nature.(*Trader).homely(at) },
@@ -92,7 +94,7 @@ func (x *Trader) save(s *Entities, c *nbt.Compound) {
 func (x *Trader) renewed(_ *Entities, was nature) nature {
 	if old, ok := was.(*Trader); ok {
 		x.goesOn(&old.Villager)
-		x.sips = old.sips
+		x.sips, x.again = old.sips, old.again
 		*old = *x
 		return old
 	}
@@ -134,25 +136,40 @@ func traderThirst(t *thought) (potion, milk bool) {
 	return dark && !hidden, !dark && hidden
 }
 
+// traderCups are what the hand of a trader may hold when it wants to drink.
+var traderCups = [...]key.Key{traderMilk, "minecraft:potion", "minecraft:bucket", "minecraft:glass_bottle"}
+
+// traderDrinks lets a trader drink. It does so twice in a row, since it is still seen, or unseen, in the moment in which its cup is empty.
 func traderDrinks(rank int8) goal {
+	free := func(t *thought) bool {
+		have := t.m.Gear[MainHand]
+		return have.Count <= 0 || slices.ContainsFunc(traderCups[:], func(name key.Key) bool { return t.w.s.isItem(have, name) })
+	}
 	return goal{name: "use_item", rank: rank, each: true, begin: func(t *thought) bool {
 		potion, milk := traderThirst(t)
-		if have := t.m.Gear[MainHand]; !potion && !milk || have.Count > 0 && !t.w.s.isItem(have, traderMilk) && !t.w.s.isItem(have, "minecraft:potion") {
+		if !potion && !milk || !free(t) {
 			return false
 		}
-		t.m.Nature.(*Trader).sips = traderDrinksFor
+		x := t.m.Nature.(*Trader)
+		x.sips, x.again = traderDrinksFor+1, true
 		starts := deed{do: traderRaises}
 		if milk {
 			starts.name = traderMilk
 		}
 		t.plan(starts)
 		return true
-	}, stay: func(t *thought) bool { return t.m.Nature.(*Trader).sips > 0 }, run: func(t *thought) {
+	}, stay: func(t *thought) bool { return t.m.Nature.(*Trader).sips >= 0 }, run: func(t *thought) {
 		x := t.m.Nature.(*Trader)
 		switch x.sips--; {
+		case x.sips == -1:
+			t.plan(deed{do: traderLowers})
 		case x.sips == 0:
-			t.plan(deed{do: traderSwallows})
-		case x.sips > 0 && traderDrinksFor-x.sips >= traderQuiet && x.sips%traderGulps == 0:
+			last := deed{do: traderSwallows}
+			if x.again {
+				last.n, x.sips, x.again = 1, traderDrinksFor, false
+			}
+			t.plan(last)
+		case x.sips > 0 && traderDrinksFor-x.sips >= traderQuiet && (traderDrinksFor-x.sips-traderQuiet)%traderGulps == 0:
 			t.plan(deed{do: traderSips})
 		}
 	}}
@@ -169,31 +186,50 @@ func traderRaises(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 }
 
 func traderSips(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
-	name, volume := key.Key("drink_potion"), float32(0.35)
+	name := key.Key("drink_potion")
 	if s.isItem(m.Gear[MainHand], traderMilk) {
-		name, volume = "drink_milk", 0.5
+		name = "drink_milk"
 	}
-	s.play(e, "minecraft:entity.wandering_trader."+name, volume, s.rand.Float32()*0.1+0.9, true)
+	s.play(e, "minecraft:entity.wandering_trader."+name, 0.5, s.rand.Float32()*0.1+0.9, true)
 }
 
+// traderSwallows ends a drink. With n it raises another one.
 func traderSwallows(s *Entities, e *entity.Entity, m *Mob, d *deed) {
-	draws(s, e, m, d)
 	st := m.Gear[MainHand]
 	milk := s.isItem(st, traderMilk)
 	if !milk && !s.isItem(st, "minecraft:potion") {
+		draws(s, e, m, &deed{})
 		return
 	}
-	s.rearm(e, m, MainHand, item.Stack{})
-	name := key.Key("disappeared")
+	traderSips(s, e, m, d)
+	draws(s, e, m, &deed{})
+	name, cup := key.Key("disappeared"), s.one("minecraft:glass_bottle")
 	if milk {
-		name = "reappeared"
+		name, cup = "reappeared", s.one("minecraft:bucket")
+	}
+	s.rearm(e, m, MainHand, cup)
+	if milk {
 		s.ClearEffects(e, ByMilk)
 	} else {
 		list, _ := s.potionIn(st, 1)
 		s.drink(e, list, ByDrink)
 	}
 	if alive(e) {
-		s.play(e, "minecraft:entity.wandering_trader."+name, 0.8, s.rand.Float32()*0.2+0.9, true)
+		s.play(e, "minecraft:entity.wandering_trader."+name, 1, s.rand.Float32()*0.2+0.9, true)
+		if d.n > 0 && m.Gear[MainHand] == cup {
+			raises := deed{}
+			if milk {
+				raises.name = traderMilk
+			}
+			traderRaises(s, e, m, &raises)
+		}
+	}
+}
+
+// traderLowers takes the empty cup out of the hand of a trader.
+func traderLowers(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
+	if have := m.Gear[MainHand]; s.isItem(have, "minecraft:glass_bottle") || s.isItem(have, "minecraft:bucket") {
+		s.rearm(e, m, MainHand, item.Stack{})
 	}
 }
 

@@ -17,12 +17,14 @@ type gait struct {
 }
 
 var (
-	airDrag   = float64(float32(0.98))
-	legDrag   = float32(0.91)
-	pushOff   = float32(0.21600002) // of a block with the usual friction
-	airPace   = float64(float32(0.02))
-	swimPace  = float64(float32(0.02))
-	swimDrag  = float64(float32(0.8))
+	airDrag  = float64(float32(0.98))
+	legDrag  = float32(0.91)
+	pushOff  = float32(0.21600002) // of a block with the usual friction
+	airPace  = float64(float32(0.02))
+	swimPace = float64(float32(0.02))
+	swimDrag = float64(float32(0.8))
+
+	sleekDrag = float64(float32(0.96))
 	paddle    = float64(float32(0.04)) // speed upwards of a jump in a fluid
 	hopOut    = float64(float32(0.3))  // speed upwards at a shore
 	climbRate = float64(float32(0.15))
@@ -90,8 +92,15 @@ func (t *thought) stride(g gait, d *drift) bool {
 		if g.push(b, swimPace); !t.step(d, &traits, false) {
 			return false
 		}
-		b.Vel = overlay(b.Vel, swimDrag, swimDrag, swimDrag)
+		side := swimDrag
+		if m.kind != nil && m.kind.sleek {
+			side = sleekDrag
+		}
+		b.Vel = overlay(b.Vel, side, swimDrag, side)
 		b.Vel.Y = sinking(b.Vel.Y, gravity, falling)
+		if len(t.e.Riders) > 0 && im.Water > wadeDepth && t.w.s.data.Tagged(entityTypes, "minecraft:can_float_while_ridden", t.e.Type) {
+			b.Vel.Y += paddle // under any rider, besides what the mount does itself
+		}
 		t.hopOut(height, g.jump)
 	case im.Lava > 0:
 		falling := b.Vel.Y <= 0

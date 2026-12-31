@@ -39,7 +39,8 @@ func (s *Entities) footfall(e *entity.Entity, m *Mob) footfall {
 
 // tramps lets a being that walks be heard.
 func (t *thought) tramps() {
-	m, b, was, wet := t.m, t.b, t.e.Body.Pos, t.m.fluids.Water > 0
+	m, b, was := t.m, t.b, t.e.Body.Pos
+	wet := m.fluids.Water > 0 && !(m.kind.sleek && b.OnGround)
 	if x, ok := m.Nature.(*SulfurCube); m.Dead() || wet && m.kind.strokes == nil && t.strokes() || ok && x.trait != nil {
 		return
 	}
@@ -62,13 +63,42 @@ func (t *thought) tramps() {
 	}
 	if wet && t.heard(1) {
 		v := geom.Vec3{X: b.Pos.X - was.X, Y: b.Pos.Y - was.Y, Z: b.Pos.Z - was.Z}
-		t.plan(deed{do: paddles, name: ".swim", n: splashOf(v) * swimLoud})
+		if loud := t.stirs(splashOf(v)*swimLoud, swimLed); m.kind.sleek {
+			t.plan(deed{do: seaStirs, name: key.MC("entity." + m.kind.voice + ".swim"), n: min(loud*sleekLoud, sleekMost)})
+		} else {
+			t.plan(deed{do: paddles, name: ".swim", n: loud})
+		}
 	} else if !wet && t.heard(loud) {
 		t.plan(deed{do: isHeard})
 	}
 }
 
-const swimLoud = 1.75 // times as loud as a splash at the same speed
+const (
+	swimLoud  = 1.75 // times as loud as a splash at the same speed
+	swimLed   = 2.0
+	splashLed = 4.5
+	sleekLoud = 25
+	sleekMost = 0.1
+
+	riderFalls = 0.0784 // blocks per tick that pull at somebody who sits on a mount
+	riderSinks = 0.005  // the same in water
+)
+
+// stirs is how loud a being moves in the water that would be own alone. One that is steered is as loud as whoever steers it would be.
+func (t *thought) stirs(own, led float32) float32 {
+	if len(t.e.Riders) == 0 {
+		return own
+	}
+	o := t.w.room.ents.ByID(t.e.Riders[0])
+	if o == nil || !t.led() && !t.w.s.obeysMob(t.m, o) {
+		return own
+	}
+	pull := riderFalls
+	if t.w.space.Immerse(&o.Body, 0).Water > 0 {
+		pull = riderSinks
+	}
+	return splashOf(geom.Vec3{Y: pull}) * led
+}
 
 // strokes reports whether a being is heard in the water in a way of its own.
 func (t *thought) strokes() bool {
@@ -90,7 +120,7 @@ func (t *thought) splashes() {
 		if t.w.s.data.Version.Data > version263 {
 			loud = splashOf(t.e.Body.Vel)
 		}
-		t.plan(deed{do: paddles, name: ".splash", n: loud})
+		t.plan(deed{do: paddles, name: ".splash", n: t.stirs(loud, splashLed)})
 	}
 	m.dry = !wet
 }

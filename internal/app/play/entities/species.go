@@ -19,6 +19,7 @@ type species struct {
 	costs        path.Costs
 	treks        float64                                                            // blocks that its ways may be long even if it sees less far
 	act          func(*thought)                                                     // in every tick, after the goals; may be nil
+	ever         func(*thought)                                                     // in every tick, also of those without a will of their own; may be nil
 	hit          func(s *Entities, e *entity.Entity, m *Mob, victim *entity.Entity) // after each blow; may be nil
 	nature       func() nature                                                      // nil when there is nothing special about it
 	voice        string                                                             // its sounds are called entity.<voice>.hurt and so on, "" for silence
@@ -33,6 +34,7 @@ type species struct {
 
 	grazes   bool // likes grass
 	prowls   bool // likes the dark
+	grown    bool // whatever its age is
 	unmoved  bool // by light or dark when it looks for a place to go
 	gills    bool // never drowns
 	burns    bool // in the sun
@@ -91,7 +93,7 @@ func newKinds() map[string]*species {
 	creeper.nature = func() nature { return &Creeper{Fuse: creeperFuse, Radius: creeperRadius} }
 
 	spider := monster("spider", []goal{strikesBack(1, false), huntsPlayers(2, dim)}, []goal{
-		staysAfloat(1), shuns(2, "Armadillo", 6, 1, 1.2), leapsAt(3, 0.4), fights(4, 1, stubborn), stroll(5, 0.8),
+		staysAfloat(1), shuns(2, "Armadillo", 6, 1, 1.2), leapsAt(3, 0.4), fightsOn(4, 1, stubborn), stroll(5, 0.8),
 	})
 	spider.act = clings
 

@@ -86,6 +86,7 @@ type hooks struct {
 	reload [2]int32  // ticks between two shots with a bow, and in hard worlds
 	light  bool      // walks on powder snow
 	skims  bool      // walks on lava
+	sleek  bool      // water hardly slows it down
 	shade  uint8     // slot of the gear that keeps the sun off, 0 for the head
 	flock  int32     // most of them that appear at once, 0 for the usual
 	gentle bool      // appears in peaceful worlds, too
