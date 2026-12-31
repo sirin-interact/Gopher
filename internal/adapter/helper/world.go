@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"maps"
 	"net"
 	"os"
 	"path/filepath"
@@ -285,7 +284,7 @@ func relative(root, dir string) string {
 
 // begunChunks returns the folder for chunks that are only begun.
 func begunChunks(root, world string, settings *nbt.Compound) string {
-	sum := sha256.Sum256(nbt.Encode([]byte(relative(root, world)), "", sorted(settings).(*nbt.Compound)))
+	sum := sha256.Sum256(nbt.Encode([]byte(relative(root, world)), "", nbt.InOrder(settings).(*nbt.Compound)))
 	return filepath.Join(root, fmt.Sprintf("terrain-%x", sum[:6]))
 }
 
@@ -304,25 +303,6 @@ func (h *Helper) dropOthers(root, folder string) error {
 		}
 	}
 	return nil
-}
-
-// sorted returns a copy with all keys in order, because every server saves them in another one.
-func sorted(v any) any {
-	switch v := v.(type) {
-	case *nbt.Compound:
-		c, values := nbt.NewCompound(), maps.Collect(v.All())
-		for _, name := range slices.Sorted(maps.Keys(values)) {
-			c.Put(name, sorted(values[name]))
-		}
-		return c
-	case *nbt.List:
-		l := nbt.NewList(v.Kind)
-		for _, item := range v.Items {
-			l.Items = append(l.Items, sorted(item))
-		}
-		return l
-	}
-	return v
 }
 
 func appendText(b []byte, text string) []byte {

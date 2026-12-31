@@ -408,25 +408,10 @@ func (o ops) EntityShooter(id int32) (int32, error) {
 		return idOf(o.api.byUUID(x.Owner)), nil
 	}
 	owner, _ := saved(e).Get("Owner")
-	if ints, ok := owner.([]int32); ok && len(ints) == 4 {
-		return idOf(o.api.byUUID(uuidOf([4]int32(ints)))), nil
+	if id, ok := entity.ReadUUID(owner); ok {
+		return idOf(o.api.byUUID(id)), nil
 	}
 	return nobody, nil
-}
-
-func uuidOf(ints [4]int32) (id entity.UUID) {
-	for i, v := range ints {
-		binary.BigEndian.PutUint32(id[4*i:], uint32(v))
-	}
-	return id
-}
-
-func uuidInts(id entity.UUID) []int32 {
-	ints := make([]int32, 4)
-	for i := range ints {
-		ints[i] = int32(binary.BigEndian.Uint32(id[4*i:]))
-	}
-	return ints
 }
 
 func (a *API) byUUID(id entity.UUID) *entity.Entity {

@@ -58,7 +58,7 @@ func (l *Level) put(path, old string, content []byte) error {
 }
 
 func (l *Level) putNBT(path, old string, root *nbt.Compound) error {
-	content, err := packNBT(root)
+	content, err := PackNBT(root)
 	if err != nil {
 		return err
 	}

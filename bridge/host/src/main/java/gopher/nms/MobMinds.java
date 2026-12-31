@@ -342,9 +342,20 @@ public final class MobMinds {
         return goal.getClass().getName().startsWith(OFFICIAL);
     }
 
-    /** The name in the plugin API follows from that of the class. */
+    private static final ClassValue<String> NAMES = new ClassValue<>() {
+        @Override
+        protected String computeValue(Class<?> type) {
+            return nameOf(type);
+        }
+    };
+
     static String nameOf(Object goal) {
-        Class<?> named = goal.getClass();
+        return NAMES.get(goal.getClass());
+    }
+
+    /** The name in the plugin API follows from that of the class. */
+    private static String nameOf(Class<?> type) {
+        Class<?> named = type;
         while (named.isAnonymousClass()) {
             named = named.getSuperclass();
         }

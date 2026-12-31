@@ -223,13 +223,7 @@ func (t *thought) heads(x *Villager, c claim, pace float64) bool {
 	at := x.spot(c).Pos
 	way, found := t.wayTo(nil, at, claimNear[c])
 	x.search.astray[c] = !found && between(middle(at), t.b.Pos) <= claimStray*claimStray
-	return len(way) > 0 && t.gets(middle(way[len(way)-1]), pace)
-}
-
-// gets lets a being walk to exactly this place.
-func (t *thought) gets(to geom.Vec3, pace float64) bool {
-	t.walk(to, pace, 0)
-	return t.looked && t.walking()
+	return len(way) > 0 && t.strolls(middle(way[len(way)-1]), pace)
 }
 
 // claimsAgain takes the ticket for a place that a villager remembers, but nobody has: it was put back, or somebody else who had it gave it up.

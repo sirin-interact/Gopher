@@ -6,6 +6,7 @@ import com.google.gson.JsonParseException;
 import com.google.gson.TypeAdapter;
 import com.google.gson.stream.JsonReader;
 import com.google.gson.stream.JsonToken;
+import gopher.boot.pack.Pack;
 import gopher.value.Values;
 import gopher.value.component.ComponentShapes;
 import gopher.value.component.Shape;
@@ -173,8 +174,7 @@ public final class OldComponents {
         Compound.Builder result = Compound.builder();
         components.forEach((name, value) -> {
             String prefix = name.startsWith(ComponentShapes.REMOVED) ? ComponentShapes.REMOVED : "";
-            String key = name.substring(prefix.length());
-            result.put(prefix + (key.indexOf(':') < 0 ? "minecraft:" + key : key), value);
+            result.put(prefix + Pack.qualified(name.substring(prefix.length())), value);
         });
         return result.build();
     }

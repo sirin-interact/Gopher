@@ -181,7 +181,7 @@ func happyActs(t *thought) {
 			pause = happyFast
 		}
 		if (t.e.Age+1)%pause == 0 {
-			t.plan(deed{do: happyHeals})
+			t.plan(deed{do: mends})
 		}
 	}
 }
@@ -203,8 +203,6 @@ func (r *room) findStill() {
 		return !x.firm
 	})
 }
-
-func happyHeals(s *Entities, e *entity.Entity, _ *Mob, _ *deed) { s.Heal(e, 1, Peaceful) }
 
 func happyGoggles(s *Entities, e *entity.Entity, _ *Mob, d *deed) {
 	sound := key.Key("minecraft:entity.happy_ghast.harness_goggles_up")
@@ -239,8 +237,9 @@ func (t *thought) happyCarries() bool {
 		return false
 	}
 	box := t.b.Box()
-	for _, p := range t.w.room.players {
-		if p.Vehicle != 0 || p.Dead() || p.Mode == Spectator {
+	for _, g := range t.w.humans(nearSight) {
+		p := t.w.room.players[g.who]
+		if p.Vehicle != 0 {
 			continue
 		}
 		up, side := p.Body.Pos.Y-box.Max.Y, float64(p.Body.Size.Width)/2

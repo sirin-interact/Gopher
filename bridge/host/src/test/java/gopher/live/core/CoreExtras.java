@@ -32,11 +32,19 @@ public final class CoreExtras {
     /** The number of a command block that runs its command. */
     public static final int COMMAND_BLOCK = -9;
 
+    /** The only map that there is. */
+    public static final int MAP = 7;
+
+    /** An area of a map that somebody has painted. */
+    public record Stroke(int x, int y, int width, int height, byte[] pixels, boolean marked) {}
+
     private final MemoryCore core;
     private final Map<Integer, Compound> offers = new HashMap<>();
     private final Map<Integer, int[]> trades = new HashMap<>();
     private final Set<Pos> lids = new HashSet<>();
     private final Map<String, byte[]> structures = new HashMap<>();
+    /** Each change of a map since somebody asked last. */
+    public final List<Stroke> strokes = new java.util.ArrayList<>();
     private float rate = 20;
     private boolean frozen;
     private int power;
@@ -123,6 +131,11 @@ public final class CoreExtras {
                     o.i32(trade[1]);
                 });
             }
+            case 584 -> {
+                int merchant = in.i32();
+                out.ints(java.util.Arrays.stream(core.players()).filter(id -> trades.containsKey(id) && trades.get(id)[0] == merchant
+                        && core.inventory(core.entity(id).top).info.kind().equals("MERCHANT")).toArray());
+            }
             case 577 -> out.bool(!in.str().contains("nothing"));
             case 578 -> {
                 String table = in.str();
@@ -175,6 +188,30 @@ public final class CoreExtras {
                     o.i32(block.z());
                     o.i32(block.s());
                 });
+            }
+            case 601 -> {
+                int id = in.i32();
+                out.opt(id == MAP ? id : null, (o, map) -> {
+                    o.i32(map);
+                    o.i32(0);
+                    o.i32(0);
+                    o.i32(0);
+                    o.u8(0);
+                    o.bool(false);
+                    o.bool(false);
+                    o.bool(false);
+                });
+            }
+            case 604 -> {
+                in.i32();
+                in.u8();
+                in.bool();
+            }
+            case 605 -> {
+                in.i32();
+                in.i32();
+                strokes.add(new Stroke(in.u8(), in.u8(), in.u8(), in.u8(), in.bytes(), in.bool()));
+                in.list(mark -> List.of(mark.i32(), mark.i8(), mark.i8(), mark.u8(), mark.opt(In::bytes) == null));
             }
             case 610 -> {
                 out.opt(in.i32() == COMMAND_BLOCK ? new Pos(3, 70, 5) : null, (o, at) -> {

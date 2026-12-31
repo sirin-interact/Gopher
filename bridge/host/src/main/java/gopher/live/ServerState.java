@@ -1,29 +1,27 @@
 package gopher.live;
 
 import gopher.gen.OpException;
-import gopher.value.nbt.Compound;
 import gopher.value.nbt.NbtReader;
 import gopher.value.nbt.NbtWriter;
 
-/** Settings and counters of the core, as they are at this moment. */
+/** Settings and counters of the core, as they are when somebody asks. */
 final class ServerState {
     private ServerState() {}
 
-    private static Compound now() {
-        return (Compound) NbtReader.network(Live.core().serverState());
+    private static Object now(String name) {
+        return NbtReader.network(Live.core().serverGet(name));
     }
 
     static boolean flag(String name) {
-        return now().flag(name, false);
+        return number(name) != 0;
     }
 
     static int number(String name) {
-        return now().integer(name, 0);
+        return now(name) instanceof Number number ? number.intValue() : 0;
     }
 
     static String text(String name) {
-        String text = now().string(name);
-        return text == null ? "" : text;
+        return now(name) instanceof String text ? text : "";
     }
 
     static void set(String name, Object value) {
@@ -36,6 +34,6 @@ final class ServerState {
 
     /** How long the last ticks took, in nanoseconds. */
     static long[] tickTimes() {
-        return now().get("tickTimes") instanceof long[] times ? times : new long[0];
+        return now("tickTimes") instanceof long[] times ? times : new long[0];
     }
 }

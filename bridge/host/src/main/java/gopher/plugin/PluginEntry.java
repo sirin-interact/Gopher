@@ -36,8 +36,4 @@ final class PluginEntry {
     PaperPluginMeta paper() {
         return meta instanceof PaperPluginMeta paper ? paper : null;
     }
-
-    boolean answersTo(String name) {
-        return meta.getName().equals(name) || meta.getProvidedPlugins().contains(name);
-    }
 }

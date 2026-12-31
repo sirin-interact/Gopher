@@ -246,7 +246,7 @@ func (a *API) plain(kind string, v any) (x any, ok bool) {
 		if v == nil {
 			return nbt.NewCompound(), true
 		}
-		return uuidInts(*v), true
+		return (*v).Ints(), true
 	case item.Stack:
 		if v.Empty() {
 			return nbt.NewCompound(), true
@@ -384,7 +384,7 @@ func (a *API) setSaved(e *entity.Entity, name string, v any, clear bool) error {
 	case name == "" && whole != nil:
 		id, _ := c.String("id")
 		pos, _ := c.List("Pos")
-		c = whole.Clone().Put("id", id).Put("Pos", pos).Put("UUID", uuidInts(e.UUID))
+		c = whole.Clone().Put("id", id).Put("Pos", pos).Put("UUID", e.UUID.Ints())
 	case name == "":
 		return fmt.Errorf("%w: an entity is a compound, not a %T", ErrArgument, v)
 	case clear:
@@ -477,10 +477,10 @@ func (a *API) syncedValue(kind string, v any) (x any, ok bool) {
 		}
 		return &p, true
 	case "optional_living_entity_reference":
-		if len(ints) != 4 {
+		id, ok := entity.ReadUUID(ints)
+		if !ok {
 			return nil, false
 		}
-		id := uuidOf([4]int32(ints))
 		return &id, true
 	case "particle":
 		c, _ := v.(*nbt.Compound)

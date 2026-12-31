@@ -35,6 +35,8 @@ public final class LegacyText {
     private static final Map<Character, TextDecoration> FORMATS = Map.of(
             'l', TextDecoration.BOLD, 'o', TextDecoration.ITALIC, 'n', TextDecoration.UNDERLINED,
             'm', TextDecoration.STRIKETHROUGH, 'k', TextDecoration.OBFUSCATED);
+    /** The same formats without their codes. */
+    private static final TextDecoration[] DECORATIONS = FORMATS.values().toArray(TextDecoration[]::new);
     /** The order in which the codes are written. */
     private static final String FORMAT_CODES = "lonmk";
     private static final Style RESET = Style.style().decorations(
@@ -203,7 +205,7 @@ public final class LegacyText {
             Style style = component.style().merge(inherited, Style.Merge.Strategy.IF_ABSENT_ON_TARGET);
             boolean coloured = component.style().color() != null;
             if (component instanceof TextComponent text && text.content().isEmpty()) {
-                if (coloured || FORMATS.values().stream().anyMatch(component::hasDecoration)) {
+                if (coloured || isFormatted(component)) {
                     printCodes(style, coloured);
                     current = style;
                 }
@@ -256,7 +258,7 @@ public final class LegacyText {
         /** When a part has a colour of its own and yet looks like the one before, somebody wrote the same colour twice. */
         private void printCodes(Style style, boolean coloured) {
             boolean same = !(coloured && looksAlike(style, current)) && Objects.equals(style.color(), current.color());
-            for (TextDecoration format : FORMATS.values()) {
+            for (TextDecoration format : DECORATIONS) {
                 same &= style.hasDecoration(format) || !current.hasDecoration(format);
             }
             boolean restarts = !same || isReset(style) && !isReset(current) && style.color() == null;
@@ -273,13 +275,30 @@ public final class LegacyText {
 
         /** A link begins a new part without a colour of its own. */
         private static boolean looksAlike(Style one, Style other) {
-            return Objects.equals(one.color(), other.color()) && Objects.equals(one.clickEvent(), other.clickEvent())
-                    && FORMATS.values().stream().allMatch(format -> one.hasDecoration(format) == other.hasDecoration(format));
+            for (TextDecoration format : DECORATIONS) {
+                if (one.hasDecoration(format) != other.hasDecoration(format)) {
+                    return false;
+                }
+            }
+            return Objects.equals(one.color(), other.color()) && Objects.equals(one.clickEvent(), other.clickEvent());
+        }
+
+        private static boolean isFormatted(Component component) {
+            for (TextDecoration format : DECORATIONS) {
+                if (component.hasDecoration(format)) {
+                    return true;
+                }
+            }
+            return false;
         }
 
         private static boolean isReset(Style style) {
-            return FORMATS.values().stream().noneMatch(format ->
-                    style.decoration(format) == TextDecoration.State.NOT_SET);
+            for (TextDecoration format : DECORATIONS) {
+                if (style.decoration(format) == TextDecoration.State.NOT_SET) {
+                    return false;
+                }
+            }
+            return true;
         }
 
         private void printColor(TextColor color) {
@@ -289,7 +308,10 @@ public final class LegacyText {
                 out.append(SECTION).append(COLOR_CODES.charAt(COLORS.indexOf(named)));
             } else {
                 out.append(SECTION).append(HEX);
-                hex(color).chars().forEach(digit -> out.append(SECTION).append((char) digit));
+                String digits = hex(color);
+                for (int i = 0; i < digits.length(); i++) {
+                    out.append(SECTION).append(digits.charAt(i));
+                }
             }
         }
     }

@@ -8,6 +8,7 @@ import gopher.live.boss.WorldFights;
 import gopher.synth.ClassSpec;
 import gopher.synth.Synthesizer;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -19,6 +20,8 @@ public final class Worlds {
     static final String CLASS = "org.bukkit.craftbukkit.CraftWorld";
 
     private final List<HostWorld> loaded = new CopyOnWriteArrayList<>();
+    /** By their numbers, which the core never gives out twice. */
+    private volatile HostWorld[] numbered = {};
 
     public static void install(Synthesizer synthesizer) {
         synthesizer.register(ClassSpec.named(CLASS).extending(HostWorld.class.getName())
@@ -33,6 +36,9 @@ public final class Worlds {
     public HostWorld add(WorldInfo info) {
         HostWorld world = HostContext.current().synthesizer().create(CLASS);
         world.describe(info);
+        HostWorld[] all = Arrays.copyOf(numbered, Math.max(numbered.length, info.w() + 1));
+        all[info.w()] = world;
+        numbered = all;
         loaded.add(world);
         return world;
     }
@@ -40,6 +46,9 @@ public final class Worlds {
     public void remove(int id) {
         HostWorld world = byId(id);
         if (loaded.remove(world)) {
+            HostWorld[] others = numbered.clone();
+            others[id] = null;
+            numbered = others;
             HostRaid.forget(world);
             HostDragonBattle.forget(world);
         }
@@ -51,12 +60,8 @@ public final class Worlds {
 
     /** The world with this number of the core, or null. */
     public HostWorld byId(int id) {
-        for (HostWorld world : loaded) {
-            if (world.id() == id) {
-                return world;
-            }
-        }
-        return null;
+        HostWorld[] all = numbered;
+        return id >= 0 && id < all.length ? all[id] : null;
     }
 
     public World byName(String name) {

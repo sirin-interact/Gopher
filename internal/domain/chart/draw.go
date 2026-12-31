@@ -25,7 +25,7 @@ const (
 type Painter struct {
 	colors             []uint8 // by state
 	wet                []uint8 // by state: the colour of its fluid where that is what one sees from above, or notWet
-	water, nothing     uint8
+	water              uint8
 	stone, dirt, abyss uint8
 }
 

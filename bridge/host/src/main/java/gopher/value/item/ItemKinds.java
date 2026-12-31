@@ -12,6 +12,7 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReferenceArray;
 import org.bukkit.Material;
 import org.bukkit.inventory.meta.ItemMeta;
@@ -39,6 +40,7 @@ public final class ItemKinds {
     private final Map<Integer, Integer> burnTimes = new HashMap<>();
     private final Map<Integer, Float> compostChances = new HashMap<>();
     private volatile Map<String, String> metaTypes;
+    private final Map<String, ItemKind> byMeta = new ConcurrentHashMap<>();
 
     public ItemKinds(Pack pack, ComponentShapes shapes, ApiLoader loader) {
         this.shapes = shapes;
@@ -116,6 +118,10 @@ public final class ItemKinds {
 
     /** The first item whose meta has this simple class name, or extends a kind with this name. */
     public ItemKind withMeta(String metaType) {
+        return byMeta.computeIfAbsent(metaType, this::searchMeta);
+    }
+
+    private ItemKind searchMeta(String metaType) {
         ItemKind extended = null;
         for (ItemKind kind : byId) {
             Class<?> type = kind.isAir() ? Object.class : kind.metaType();

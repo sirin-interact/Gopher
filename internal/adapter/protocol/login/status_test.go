@@ -9,9 +9,11 @@ import (
 	"net/netip"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
+	"unicode/utf16"
 
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/wire"
 	"github.com/sirin-interact/gopher/internal/app/port"
@@ -106,6 +108,29 @@ func TestStatusIcon(t *testing.T) {
 		if err != nil || strings.Contains(string(b), "favicon") {
 			t.Errorf("%d bytes, %v", len(b), err)
 		}
+	}
+}
+
+// TestStatusOfOneServerAfterAnother asks one server, which may remember something, and a new one for each answer.
+func TestStatusOfOneServerAfterAnother(t *testing.T) {
+	s := newServer(t, options(latest))
+	icons := [][]byte{nil, []byte("png"), []byte("other"), make([]byte, 23000), make([]byte, 24300), make([]byte, 24600), make([]byte, 30000)}
+	words := []string{"", "Hello", strings.Repeat("\U0001F600", 7000), strings.Repeat("\u00e9", 6000), strings.Repeat("\u6f22", 12000)}
+	for i := range 200 {
+		icon := bytes.Clone(icons[i*i%11%len(icons)])
+		reply := port.StatusReply{Icon: icon, MOTD: text.Plain(words[i%len(words)]), Online: i, Sample: []port.Profile{{Name: "Alice"}}}
+		got, err := s.statusResponse(reply)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want, err := (&Server{Options: s.Options, icon: new(atomic.Pointer[favicon])}).statusResponse(reply)
+		if err != nil || !bytes.Equal(got, want) {
+			t.Fatalf("answer %d has %d bytes, that of a new server %d, %v", i, len(got), len(want), err)
+		}
+		if units := len(utf16.Encode([]rune(string(got)))); tooLong(got) != (units > wire.MaxString) {
+			t.Errorf("answer %d has %d units, too long: %v", i, units, tooLong(got))
+		}
+		clear(icon) // a plugin may use its memory again
 	}
 }
 

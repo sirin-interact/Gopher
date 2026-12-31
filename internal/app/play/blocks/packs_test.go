@@ -218,7 +218,7 @@ func TestStatesAreSavedWhole(t *testing.T) {
 	eachVersion(t, func(t *testing.T, d *registry.Data) {
 		b := sceneOf(t, d, "minecraft:overworld").b
 		for s := range registry.State(len(d.States)) {
-			c := nbt.NewCompound().Put("state", stateName(b.table, s))
+			c := nbt.NewCompound().Put("state", b.table.Data.SaveState(s))
 			if back := b.readState(c, "state"); back != s {
 				t.Fatalf("%s comes back as %s", d.AppendState(nil, s), d.AppendState(nil, back))
 			}

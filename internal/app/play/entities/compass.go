@@ -89,7 +89,7 @@ func (s *Entities) Recipes(book item.Stack) (names []key.Key) {
 	list, _ := s.part(book, recipesPart).(*nbt.List)
 	for i := range list.Len() {
 		if name, ok := list.Items[i].(string); ok {
-			names = append(names, canonical(name))
+			names = append(names, key.Full(name))
 		}
 	}
 	return names

@@ -130,7 +130,7 @@ func (s *Entities) savedModifiers(data any) []modifier {
 	for c := range compounds(l) {
 		o, ok := readModifier(c)
 		name, _ := c.String("type")
-		id := s.data.ID(attributes, canonical(name))
+		id := s.data.ID(attributes, key.Full(name))
 		group, given := c.String("slot")
 		if !given {
 			group = slotGroups[0].name
@@ -146,7 +146,10 @@ func (s *Entities) savedModifiers(data any) []modifier {
 
 // component returns the changed data of a component. plain is true when the item has it as it was made.
 func (s *Entities) component(st item.Stack, name key.Key) (data any, plain bool) {
-	t := s.data.ID(components, name)
+	return changed(st, s.data.ID(components, name))
+}
+
+func changed(st item.Stack, t registry.ID) (data any, plain bool) {
 	if t == registry.None {
 		return nil, false
 	}
@@ -168,11 +171,11 @@ func (s *Entities) carries(st item.Stack, name key.Key) bool {
 	if st.Count <= 0 || st.Item < 0 || int(st.Item) >= len(s.data.Items) {
 		return false
 	}
-	data, plain := s.component(st, name)
+	t := s.data.ID(components, name)
+	data, plain := changed(st, t)
 	if !plain {
 		return data != nil
 	}
-	t := s.data.ID(components, name)
 	return slices.ContainsFunc(s.data.Items[st.Item].Components, func(c registry.Component) bool { return c.Type == t })
 }
 
@@ -192,13 +195,13 @@ func (s *Entities) resists(st item.Stack, damage registry.ID) bool {
 	if st.Count <= 0 || st.Item < 0 || int(st.Item) >= len(s.data.Items) {
 		return false
 	}
-	data, plain := s.component(st, resistantComponent)
+	t := s.data.ID(components, resistantComponent)
+	data, plain := changed(st, t)
 	if !plain {
 		c, _ := data.(*nbt.Compound)
 		name, _ := c.String("types")
 		return s.oneOf(name, damage)
 	}
-	t := s.data.ID(components, resistantComponent)
 	for _, c := range s.data.Items[st.Item].Components {
 		if c.Type == t {
 			return s.wireSetHas(c.Wire, damage)
@@ -209,9 +212,9 @@ func (s *Entities) resists(st item.Stack, damage registry.ID) bool {
 
 func (s *Entities) oneOf(name string, damage registry.ID) bool {
 	if tag, ok := strings.CutPrefix(name, "#"); ok {
-		return s.data.Tagged(damageTypes, canonical(tag), damage)
+		return s.data.Tagged(damageTypes, key.Full(tag), damage)
 	}
-	return name != "" && s.data.ID(damageTypes, canonical(name)) == damage
+	return name != "" && s.data.ID(damageTypes, key.Full(name)) == damage
 }
 
 // wireSetHas reads a set of damage types: a tag, which some versions mark with a zero, or a list of ids.
@@ -319,13 +322,6 @@ func (s *Entities) rustle(e *entity.Entity, slot uint8, st item.Stack) {
 	}
 	name, volume, pitch := s.saddles(e, slot, name)
 	s.play(e, name, volume, pitch, true)
-}
-
-func canonical(name string) key.Key {
-	if name == "" || strings.Contains(name, ":") {
-		return key.Key(name)
-	}
-	return key.MC(name)
 }
 
 func compounds(l *nbt.List) iter.Seq[*nbt.Compound] {

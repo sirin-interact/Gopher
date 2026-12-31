@@ -6,6 +6,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/platform/filesys"
 )
 
 // NewWorld describes a world that does not exist yet.
@@ -23,8 +24,8 @@ type NewWorld struct {
 	Features   []key.Key // that are on, none for the usual
 }
 
-// levelFormat is the version of level.dat itself, unchanged since 2012.
-const levelFormat = 19133
+// LevelFormat is the version of level.dat itself, unchanged since 2012.
+const LevelFormat = 19133
 
 // versionHistory is the data version from which on level.dat lists the versions that saved it.
 const versionHistory = 5006
@@ -70,7 +71,7 @@ func (l *Level) create() error {
 	for _, name := range w.DataPacks {
 		packs.Append(name)
 	}
-	data := nbt.NewCompound().Put("version", int32(levelFormat)).Put("LevelName", filepath.Base(l.o.Dir))
+	data := nbt.NewCompound().Put("version", int32(LevelFormat)).Put("LevelName", filepath.Base(l.o.Dir))
 	data.Put("GameType", w.GameType).PutBool("allowCommands", false).PutBool("initialized", false)
 	sign(data)
 	data.Put("DataPacks", nbt.NewCompound().Put("Enabled", packs).Put("Disabled", namesOf(w.Disabled)))
@@ -95,7 +96,7 @@ func (l *Level) create() error {
 			if err := l.putSaved(key.Key(name), genSettings, settings); err != nil {
 				return err
 			}
-			if !exists(l.layout.own(key.Key(name), overrides)) {
+			if !filesys.Exists(l.layout.own(key.Key(name), overrides)) {
 				if err := l.saveOverrides(key.Key(name), info); err != nil {
 					return err
 				}

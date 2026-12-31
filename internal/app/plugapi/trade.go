@@ -120,6 +120,19 @@ func (o ops) TradeSeen(id int32) (*Trading, error) {
 	return &Trading{ID: t.ID, Chosen: int32(chosen)}, nil
 }
 
+// TradeCustomers finds everybody who has the window of a merchant open.
+func (o ops) TradeCustomers(id int32) (list []int32, err error) {
+	for _, s := range o.api.game.Sessions.Players() {
+		p := bodyOf(s)
+		if screen := o.api.game.Screen(p); screen != nil {
+			if t, _ := screen.Trading(); t != nil && t.ID == id {
+				list = append(list, idOf(p.Entity))
+			}
+		}
+	}
+	return list, nil
+}
+
 // TradeFree forgets a merchant of a plugin. A window that shows it goes on.
 func (v voice) TradeFree(id int32) error {
 	free := func() { delete(v.api.merchants, id) }

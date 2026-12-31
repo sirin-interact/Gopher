@@ -3,12 +3,12 @@ package container
 import (
 	"math"
 	"strings"
-	"unicode/utf16"
 
 	"github.com/sirin-interact/gopher/internal/domain/inventory"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/item/enchant"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
 const (
@@ -82,7 +82,7 @@ func (a *anvil) rename(name string) {
 		}
 		return r
 	}, name)
-	if len(utf16.Encode([]rune(name))) <= maxItemName && name != a.name {
+	if text.Units(name) <= maxItemName && name != a.name {
 		a.name, a.ready = name, false
 	}
 }

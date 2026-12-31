@@ -93,7 +93,7 @@ func (g *snowGolemLand) read(s *Entities) {
 
 func snowGolemActs(t *thought) {
 	g, at := t.m.Nature.(*SnowGolem).land, blockAt(t.b.Pos)
-	if t.w.room.grants(t.w.s.says.melts, at) {
+	if t.grants(t.w.s.says.melts) {
 		t.hurt(onFire, snowGolemHeat)
 	}
 	if t.m.fluids.Water > 0 || t.w.s.rained(t.w.room, at) {
@@ -105,7 +105,7 @@ func snowGolemActs(t *thought) {
 	from, to := blockAt(plus(t.b.Pos, geom.Vec3{X: -snowGolemFeet, Z: -snowGolemFeet})), blockAt(plus(t.b.Pos, geom.Vec3{X: snowGolemFeet, Z: snowGolemFeet}))
 	for x := from.X; x <= to.X; x++ {
 		for z := from.Z; z <= to.Z; z++ {
-			if p := (geom.BlockPos{X: x, Y: at.Y, Z: z}); g.lies(t.w.s, t.w.room, p) && t.w.s.rule(t.w.room.Level, "minecraft:mob_griefing") {
+			if p := (geom.BlockPos{X: x, Y: at.Y, Z: z}); t.w.room.griefs && g.lies(t.w.s, t.w.room, p) {
 				t.plan(deed{do: snowGolemSnows, at: middle(p)})
 			}
 		}

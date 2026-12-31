@@ -50,11 +50,6 @@ var defaultDecoders = map[key.Key]wireDecoder{
 	"minecraft:attribute_modifiers":      modifiers,
 }
 
-var (
-	operations = [...]string{"add_value", "add_multiplied_base", "add_multiplied_total"}
-	slotGroups = [...]string{"any", "mainhand", "offhand", "hand", "feet", "legs", "chest", "head", "armor", "body", "saddle"}
-)
-
 func (c *Catalog) readDefaults() {
 	names := c.Data.Reg[componentRegistry].Keys
 	type blob struct {
@@ -227,7 +222,7 @@ func (c *Catalog) holderSet(reg key.Key, wire []byte) (any, bool) {
 	if len(names) == 1 {
 		return names[0], len(rest) == 0
 	}
-	return pack(names), len(rest) == 0
+	return Pack(names), len(rest) == 0
 }
 
 func repairable(c *Catalog, wire []byte) (any, bool) {
@@ -281,12 +276,12 @@ func modifiers(c *Catalog, wire []byte) (any, bool) {
 		name, amount := string(rest[:long]), math.Float64frombits(binary.BigEndian.Uint64(rest[long:]))
 		rest = rest[long+8:]
 		operation, slot, display := next(), next(), next()
-		if !good || int(operation) >= len(operations) || int(slot) >= len(slotGroups) || operation < 0 || slot < 0 || display < 0 || display > 1 {
+		if !good || int(operation) >= len(registry.Operations) || int(slot) >= len(registry.SlotGroups) || operation < 0 || slot < 0 || display < 0 || display > 1 {
 			return nil, false
 		}
-		m := nbt.NewCompound().Put("type", string(of)).Put("id", Canonical(name)).Put("amount", amount).Put("operation", operations[operation])
+		m := nbt.NewCompound().Put("type", string(of)).Put("id", Canonical(name)).Put("amount", amount).Put("operation", registry.Operations[operation])
 		if slot > 0 {
-			m.Put("slot", slotGroups[slot])
+			m.Put("slot", registry.SlotGroups[slot])
 		}
 		if display == 1 {
 			m.Put("display", nbt.NewCompound().Put("type", "hidden"))

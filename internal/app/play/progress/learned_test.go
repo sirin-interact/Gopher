@@ -351,7 +351,6 @@ func savedRecipes(s *scene, p *person) *nbt.Compound {
 }
 
 func TestSavedRecipes(t *testing.T) {
-	const kept = `"minecraft:gone","minecraft:stick","minecraft:torch","my:gone"`
 	saved := nbt.NewCompound().Put("recipeBook", nbt.NewCompound().
 		Put("recipes", recipeNames("torch", "my:gone", "minecraft:stick", "minecraft:gone", "torch", "")).
 		Put("toBeDisplayed", recipeNames("minecraft:stick", "my:gone", "minecraft:coal")).

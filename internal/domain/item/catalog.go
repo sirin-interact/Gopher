@@ -117,14 +117,14 @@ func (c *Catalog) Set(reg key.Key, v any) ([]registry.ID, error) {
 		}
 		return ids, nil
 	}
-	n := length(v)
+	n := Length(v)
 	if n < 0 {
 		return nil, fmt.Errorf("want names from %s", reg)
 	}
 	var all []registry.ID
 	seen := map[string]bool{} // a long tag may be there again and again
 	for i := range n {
-		name, _ := element(v, i).(string)
+		name, _ := Element(v, i).(string)
 		if seen[name] {
 			continue
 		}
@@ -241,11 +241,16 @@ func (c *Catalog) With(s Stack, t registry.ID, data any) Stack {
 	if s.Empty() || t == registry.None {
 		return s
 	}
-	if v, ok := c.Default(s.Item, t); ok && equalData(v, data) && !KeepsChoice(c.Data, t) {
-		data = nil
-	}
-	s.Patch = s.Patch.with(t, data, false)
+	s.Patch = s.Patch.with(t, c.unlessDefault(s.Item, t, data), false)
 	return s
+}
+
+// unlessDefault returns data, or nil when the item has it anyway.
+func (c *Catalog) unlessDefault(id, t registry.ID, data any) any {
+	if v, ok := c.Default(id, t); ok && equalData(v, data) && !KeepsChoice(c.Data, t) {
+		return nil
+	}
+	return data
 }
 
 // Without returns s without a component, even when the item has it by default.
@@ -260,30 +265,23 @@ func (c *Catalog) Without(s Stack, t registry.ID) Stack {
 
 // Transmute returns a stack of another item that keeps the changed components of s.
 func (c *Catalog) Transmute(s Stack, id registry.ID, count int32) Stack {
-	out := Stack{Item: id, Count: count}
-	if s.Patch == nil {
-		return out
-	}
-	for _, v := range s.Patch.Set {
-		out = c.With(out, v.Type, v.Data)
-	}
-	for _, t := range s.Patch.Removed {
-		out = c.Without(out, t)
-	}
-	return out
+	return c.Overlay(Stack{Item: id, Count: count}, s.Patch)
 }
 
 // Overlay applies the patch of over on top of s.
 func (c *Catalog) Overlay(s Stack, over *Patch) Stack {
-	if over == nil {
+	if over.empty() || s.Empty() {
 		return s
 	}
+	p := s.Patch.copied(len(over.Set))
 	for _, v := range over.Set {
-		s = c.With(s, v.Type, v.Data)
+		p.change(v.Type, c.unlessDefault(s.Item, v.Type, v.Data), false)
 	}
 	for _, t := range over.Removed {
-		s = c.Without(s, t)
+		_, byDefault := c.Default(s.Item, t)
+		p.change(t, nil, byDefault)
 	}
+	s.Patch = p.settled()
 	return s
 }
 

@@ -820,7 +820,7 @@ func TestBrokenWithAToolOnce(t *testing.T) {
 			s.bus.On(event.KindBlockDestroyed, func(e event.Event) { act(e.(*event.BlockDestroyed)) })
 			s.put(at, "shulker_box")
 			s.fill(at, 0, "emerald", 3)
-			s.blocks.BreakWith(s.level, at, item.Stack{})
+			s.blocks.BreakWith(s.level, at, item.Stack{}, true)
 			_, n := s.about("emerald", at)
 			_, boxes := s.about("shulker_box")
 			if n != 3 || boxes != 1 {
@@ -840,6 +840,61 @@ func TestRefusedVaultsTakeNoKey(t *testing.T) {
 		s.ticks(200)
 		if _, n := s.about("trial_key"); n != 1 && len(s.lying()) == 0 {
 			t.Error("the key is gone and nothing has come for it")
+		}
+	})
+}
+
+// TestPluginsHearOfTheContent: whoever refuses what falls out of a chest, or hands it out, has all of it in the list.
+func TestPluginsHearOfTheContent(t *testing.T) {
+	var lets bool
+	var listed map[string]int32
+	eachShop(t, func(t *testing.T, s *shop) {
+		s.bus.On(event.KindBlockDrops, func(event.Event) {})
+		s.tick()
+		for _, lets = range []bool{true, false} {
+			s.clean()
+			s.put(at, "chest")
+			s.fill(at, 0, "emerald", 40)
+			listed = map[string]int32{}
+			s.blocks.Mine(s.me, at)
+			want := map[string]int32{"chest": 1, "emerald": 40}
+			if !maps.Equal(listed, want) {
+				t.Errorf("a plugin hears of %v", listed)
+			}
+			if !lets {
+				want = map[string]int32{}
+			}
+			if got := s.lying(); !maps.Equal(got, want) {
+				t.Errorf("let: %v, %v lies there", lets, got)
+			}
+		}
+	}, func(e *blocks.Env) {
+		x := e.Listener.(Events)
+		beings := e.Beings.(*Beings)
+		x.Yields = func(_ *entity.Entity, _ blocks.Place, items []*entity.Entity) []*entity.Entity {
+			for _, e := range items {
+				x := beings.Stack(e)
+				listed[strings.TrimPrefix(string(beings.data.Items[x.Item].Key), "minecraft:")] += x.Count
+			}
+			if !lets {
+				return nil
+			}
+			return items
+		}
+		e.Listener = x
+	})
+}
+
+// TestBrokenWithoutATool: a plugin that names no tool gets what the right one leaves, and one that names nothing in the hand does not.
+func TestBrokenWithoutATool(t *testing.T) {
+	eachShop(t, func(t *testing.T, s *shop) {
+		for _, suits := range []bool{true, false} {
+			s.clean()
+			s.put(at, "stone")
+			left := s.blocks.BreakWith(s.level, at, item.Stack{}, suits)
+			if got := s.lying()["cobblestone"]; left != suits || (got == 1) != suits || s.name(at) != "minecraft:air" {
+				t.Errorf("suits: %v, answer %v, %d cobblestone, %s is there", suits, left, got, s.name(at))
+			}
 		}
 	})
 }

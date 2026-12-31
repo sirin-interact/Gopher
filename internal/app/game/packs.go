@@ -278,6 +278,7 @@ func (p *packs) apply(d *readData) {
 	began := time.Now()
 	p.data.Renew(d.fresh)
 	p.ambience = nil
+	p.seas.forget()
 	for _, take := range d.take {
 		take()
 	}

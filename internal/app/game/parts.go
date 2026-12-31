@@ -1,7 +1,6 @@
 package game
 
 import (
-	"encoding/binary"
 	"strings"
 
 	"github.com/sirin-interact/gopher/internal/app/cmds"
@@ -132,11 +131,7 @@ var tamed = map[key.Key]bool{
 // noted returns the UUID that saved data has under a name, or none.
 func noted(data *nbt.Compound, name string) (id entity.UUID) {
 	v, _ := data.Get(name)
-	if ints, _ := v.([]int32); len(ints) == 4 {
-		for i, n := range ints {
-			binary.BigEndian.PutUint32(id[4*i:], uint32(n))
-		}
-	}
+	id, _ = entity.ReadUUID(v)
 	return id
 }
 

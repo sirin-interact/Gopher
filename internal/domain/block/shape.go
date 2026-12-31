@@ -11,11 +11,6 @@ func floor(v float64) int { return int(math.Floor(v)) }
 
 func abs(v float64) float64 { return math.Abs(v) }
 
-func lookAt(r geom.Rot) geom.Vec3 {
-	yaw, pitch := float64(r.Yaw)*math.Pi/180, float64(r.Pitch)*math.Pi/180
-	return geom.Vec3{X: -math.Sin(yaw) * math.Cos(pitch), Y: -math.Sin(pitch), Z: math.Cos(yaw) * math.Cos(pitch)}
-}
-
 // At returns the block a point is in.
 func At(v geom.Vec3) geom.BlockPos {
 	return geom.BlockPos{X: int32(floor(v.X)), Y: int32(floor(v.Y)), Z: int32(floor(v.Z))}
@@ -27,6 +22,11 @@ func (t *Table) Offset(s registry.State, p geom.BlockPos) geom.Vec3 {
 	if b.Offset == 0 {
 		return geom.Vec3{}
 	}
+	return OffsetAt(b, p)
+}
+
+// OffsetAt is Offset for a block that is known to have one.
+func OffsetAt(b *registry.Block, p geom.BlockPos) geom.Vec3 {
 	seed := int64(p.X*3129871) ^ int64(p.Z)*116129781
 	seed = (seed*seed*42317861 + seed*11) >> 16
 	side := func(bits int64) float64 {
@@ -45,6 +45,7 @@ const offsetXYZ = 2 // value of registry.Block.Offset
 // Walls returns the boxes that stop entities, relative to the block.
 func (t *Table) Walls(s registry.State) []geom.AABB { return t.Data.Shapes[t.Data.States[s].Collision] }
 
+// Shift moves a box.
 func Shift(b geom.AABB, x, y, z float64) geom.AABB {
 	b.Min.X, b.Max.X = b.Min.X+x, b.Max.X+x
 	b.Min.Y, b.Max.Y = b.Min.Y+y, b.Max.Y+y
@@ -105,7 +106,7 @@ func (t *Table) Outline(s registry.State, p geom.BlockPos) []geom.AABB {
 }
 
 // Gazing returns the unit vector of the way somebody looks.
-func Gazing(r geom.Rot) geom.Vec3 { return lookAt(r) }
+func Gazing(r geom.Rot) geom.Vec3 { return r.Direction() }
 
 // Walk visits the blocks a line passes until visit returns false.
 func Walk(from, to geom.Vec3, visit func(geom.BlockPos) bool) {

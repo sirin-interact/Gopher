@@ -2,6 +2,7 @@ package loot
 
 import (
 	"math/rand/v2"
+	"slices"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -9,6 +10,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/item/enchant"
 	"github.com/sirin-interact/gopher/internal/domain/item/itemtest"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
@@ -144,4 +146,85 @@ func TestPackSpells(t *testing.T) {
 			t.Errorf("%v allocations for an item without enchantments", n)
 		}
 	})
+}
+
+// TestEnchantmentsComeInOrder compares the enchantments that a slot has to do with, and the order in which they work.
+func TestEnchantmentsComeInOrder(t *testing.T) {
+	type call struct {
+		id    int
+		level int32
+	}
+	itemtest.EachPack(t, loadPack, func(t *testing.T, d *registry.Data) {
+		s, err := tables(t, d).Spells()
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := rand.New(rand.NewPCG(7, 8))
+		for id := range d.Items {
+			for range 5 {
+				var levels []enchant.Level
+				for range r.IntN(12) {
+					levels = enchant.Raise(levels, enchant.Level{ID: registry.ID(r.IntN(len(s.list))), Level: int32(1 + r.IntN(5))})
+				}
+				st := s.enchantments.With(item.Stack{Item: registry.ID(id), Count: 1}, levels)
+				for _, slot := range []string{"", "mainhand", "offhand", "feet", "chest", "body"} {
+					var want, got []call
+					if st.Patch != nil && !st.Empty() {
+						for _, l := range s.enchantments.Attached(st) {
+							if slot == "" || s.list[l.ID].worksIn(slot) {
+								want = append(want, call{int(l.ID), l.Level})
+							}
+						}
+					}
+					s.numbered(slot, st, func(id int, m *spell, level int32) {
+						if m != &s.list[id] {
+							t.Fatal("another enchantment")
+						}
+						got = append(got, call{id, level})
+					})
+					if !slices.Equal(got, want) {
+						t.Fatalf("%v in %q are %v, want %v", levels, slot, got, want)
+					}
+				}
+			}
+		}
+	})
+}
+
+// enchantedSword has three enchantments that are gone through for each hit.
+func enchantedSword(t testing.TB) (*Spells, item.Stack) {
+	d := itemtest.Data(itemtest.Spec{Name: "sword", Durability: 100})
+	files, names := map[string]string{}, []string{"sharpness", "mending", "looting"}
+	entry := nbt.NewCompound().Put("max_level", int32(5)).Put("supported_items", "sword")
+	itemtest.Registry(d, "enchantment", names, entry, entry, entry)
+	for _, name := range names {
+		files["data/minecraft/enchantment/"+name+".json"] = `{"slots":["mainhand"],"effects":{"minecraft:damage":[{"effect":{"type":"add","value":{"type":"linear","base":1,"per_level_above_first":0.5}}}]}}`
+	}
+	itemtest.Files(d, files)
+	l := tables(t, d)
+	s, err := l.Spells()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s, l.enchantments.With(item.Stack{Item: 1, Count: 1}, []enchant.Level{{ID: 2, Level: 3}, {ID: 0, Level: 5}, {ID: 1, Level: 1}})
+}
+
+func TestHitsWithEnchantmentsDoNotAllocate(t *testing.T) {
+	s, sword := enchantedSword(t)
+	var x Context
+	if got := s.Change(DamageDealt, "mainhand", sword, 6, &x); got != 12 {
+		t.Fatalf("the sword deals %v", got)
+	}
+	if n := testing.AllocsPerRun(100, func() { s.Change(DamageDealt, "mainhand", sword, 6, &x) }); n > 0 {
+		t.Errorf("%v allocations", n)
+	}
+}
+
+func BenchmarkSpells(b *testing.B) {
+	s, sword := enchantedSword(b)
+	var x Context
+	b.ReportAllocs()
+	for b.Loop() {
+		s.Change(DamageDealt, "mainhand", sword, 6, &x)
+	}
 }

@@ -3,7 +3,6 @@ package anvil
 import (
 	"bytes"
 	"context"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -237,25 +236,4 @@ func compareTrees(t *testing.T, at any, want, got any) {
 			t.Errorf("%v is\n%.300v, want\n%.300v", path, show(got), show(want))
 		}
 	})
-}
-
-func copyTree(tb testing.TB, from, to string) {
-	tb.Helper()
-	must(tb, filepath.WalkDir(from, func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		rel, err := filepath.Rel(from, p)
-		if err != nil {
-			return err
-		}
-		if d.IsDir() {
-			return os.MkdirAll(filepath.Join(to, rel), 0o755)
-		}
-		b, err := os.ReadFile(p)
-		if err != nil {
-			return err
-		}
-		return os.WriteFile(filepath.Join(to, rel), b, 0o644)
-	}))
 }

@@ -23,6 +23,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 	"github.com/sirin-interact/gopher/internal/platform/buf"
+	"github.com/sirin-interact/gopher/internal/platform/work"
 )
 
 // Place is where an entity goes, always in absolute numbers. Relative says which of them were given as offsets, so that the
@@ -402,7 +403,7 @@ func (s *Service) Keep(id [16]byte, data *nbt.Compound) bool {
 func (s *Service) Save(done func(error)) {
 	var errs []error
 	for _, p := range s.players {
-		err := protected(func() error { s.saves.put(p.profile.ID, s.opt.Game.Save(p.body)); return nil })
+		err := work.Protected(func() error { s.saves.put(p.profile.ID, s.opt.Game.Save(p.body)); return nil })
 		if err != nil {
 			err = saveError(p.profile.ID, err)
 			s.log.Errorf("Cannot %v", err)

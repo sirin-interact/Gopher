@@ -19,6 +19,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/play/encounters"
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/server"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 	"github.com/sirin-interact/gopher/internal/domain/world"
@@ -168,7 +169,7 @@ func TestAccounts(t *testing.T) {
 	a := &accounts{names: names, online: true}
 	steve := port.Profile{ID: [16]byte{1, 2, 3}, Name: "Steve"}
 	a.joined(steve)
-	for _, name := range []string{"steve", store.FormatUUID(steve.ID)} {
+	for _, name := range []string{"steve", entity.UUID(steve.ID).String()} {
 		if p, ok := a.known(name); !ok || p.ID != steve.ID || p.Name != "Steve" {
 			t.Errorf("%s: got %+v, %v", name, p, ok)
 		}
@@ -180,7 +181,7 @@ func TestAccounts(t *testing.T) {
 	if p, ok := a.known("Alex"); !ok || p.Name != "Alex" || p.ID[6]>>4 != 3 {
 		t.Errorf("offline mode knows %+v", p)
 	}
-	if _, ok := a.known(store.FormatUUID([16]byte{9})); ok {
+	if _, ok := a.known(entity.UUID([16]byte{9}).String()); ok {
 		t.Error("an unknown id has a player")
 	}
 }

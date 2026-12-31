@@ -2,6 +2,7 @@ package plugapi
 
 import (
 	"fmt"
+	"math/rand/v2"
 	"slices"
 	"strings"
 	"testing"
@@ -272,4 +273,33 @@ func TestManyCommandTrees(t *testing.T) {
 			t.Errorf("%d trees for %d players", sum, len(all))
 		}
 	})
+}
+
+// Those whose commands have to wait come in the same order as if each of them had asked again.
+func TestPostponed(t *testing.T) {
+	random := rand.New(rand.NewPCG(3, 4))
+	for range 2000 {
+		one, all := &peers{list: map[int32]*peer{}}, &peers{list: map[int32]*peer{}}
+		for id := range int32(20) {
+			if random.IntN(5) > 0 {
+				one.list[id], all.list[id] = &peer{}, &peer{}
+			}
+		}
+		for range random.IntN(5) { // who has asked meanwhile
+			id := random.Int32N(20)
+			one.outdate(id)
+			all.outdate(id)
+		}
+		var waiting []int32
+		for _, id := range random.Perm(20)[:random.IntN(20)] {
+			waiting = append(waiting, int32(id))
+		}
+		for _, id := range waiting {
+			one.outdate(id)
+		}
+		all.postpone(waiting)
+		if !slices.Equal(one.stale, all.stale) {
+			t.Fatalf("%v are next, want %v", all.stale, one.stale)
+		}
+	}
 }

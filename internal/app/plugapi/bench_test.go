@@ -7,6 +7,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/session"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/inventory"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
@@ -30,8 +31,12 @@ func BenchmarkOps(b *testing.B) {
 		stone = r.state("minecraft:stone")
 		turn  int
 	)
+	chest := geom.BlockPos{X: 4, Y: 1, Z: 4}
+	r.blocks.chests[chest] = []*inventory.Inventory{inventory.New(r.items, 27), inventory.New(r.items, 27)}
 	for name, op := range map[string]func(){
-		"block.get": func() { _, _ = core.BlockGet(0, geom.BlockPos{Y: -1}) },
+		"block.inventory": func() { _, _ = core.BlockInventory(0, chest, true) },
+		"world.rule":      func() { _, _ = core.WorldRule(0, "minecraft:respawn_radius") },
+		"block.get":       func() { _, _ = core.BlockGet(0, geom.BlockPos{Y: -1}) },
 		"block.set": func() {
 			turn++
 			_, _ = core.BlockSet(0, geom.BlockPos{Y: 3}, stone*registry.State(turn&1), false)

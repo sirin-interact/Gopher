@@ -31,7 +31,7 @@ func (c *Commands) addSwing() {
 		case 0:
 			return 0, command.Fail("commands.swing.failed.notliving")
 		case 1:
-			c.report(src, swung+"single", c.nameOf(arms[0]))
+			c.report(src, swung+"single", c.nameFor(src, arms[0]))
 		default:
 			c.report(src, swung+"multiple", len(arms))
 		}

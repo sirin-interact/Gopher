@@ -63,12 +63,8 @@ public abstract class HostBanList<T> implements BanList<T> {
     }
 
     private Entry find(String target) {
-        for (ListEntry entry : Live.core().serverList(name)) {
-            if (entry.target().equalsIgnoreCase(target) || entry.id().toString().equals(target)) {
-                return new Entry(entry);
-            }
-        }
-        return null;
+        ListEntry entry = target == null ? null : Live.core().serverListed(name, target);
+        return entry == null ? null : new Entry(entry);
     }
 
     private Entry add(String target, String reason, Date until, String source) {

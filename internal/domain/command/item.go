@@ -1,7 +1,6 @@
 package command
 
 import (
-	"math"
 	"slices"
 
 	"github.com/sirin-interact/gopher/internal/domain/item"
@@ -64,7 +63,7 @@ func (p *stackReader) read() *Error {
 	if failure != nil {
 		return failure
 	}
-	id := lookup(p.data, itemRegistry, name)
+	id := p.data.ID(itemRegistry, name)
 	if id == registry.None {
 		return p.failAt(start, "argument.item.id.invalid", name)
 	}
@@ -145,7 +144,7 @@ func (p *stackReader) readComponent(patch *item.Patch) *Error {
 	if failure != nil {
 		return failure
 	}
-	id := lookup(p.data, componentRegistry, name)
+	id := p.data.ID(componentRegistry, name)
 	switch {
 	case id == registry.None:
 		return p.failAt(start, "arguments.item.component.unknown", name)
@@ -297,7 +296,7 @@ func (p *testReader) readItems() *Error {
 		p.out.items = append([]registry.ID{}, ids...)
 		return nil
 	}
-	id := lookup(p.data, itemRegistry, name)
+	id := p.data.ID(itemRegistry, name)
 	if id == registry.None {
 		return p.fail("argument.item.id.invalid", name)
 	}
@@ -350,7 +349,7 @@ func (p *testReader) readProperty() (func(item.Stack) bool, *Error) {
 		return nil, failure
 	}
 	end := p.pos
-	id := lookup(p.data, componentRegistry, name)
+	id := p.data.ID(componentRegistry, name)
 	if id == registry.None && name != countName {
 		return nil, p.fail("arguments.item.component.unknown", name)
 	}
@@ -438,11 +437,4 @@ func amounts(v any) (b Bounds[int32], ok bool) {
 	return b, ok && (b.Min == nil || b.Max == nil || *b.Min <= *b.Max)
 }
 
-func amount(v any) (int32, bool) {
-	switch v.(type) {
-	case float32, float64:
-		f, _ := nbt.AsFloat64(v)
-		v = math.Trunc(f)
-	}
-	return nbt.AsInt32(v)
-}
+func amount(v any) (int32, bool) { return nbt.AsInt32(nbt.Cut(v)) }

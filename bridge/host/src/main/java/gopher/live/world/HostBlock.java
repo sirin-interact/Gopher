@@ -333,17 +333,17 @@ public abstract class HostBlock implements Block {
 
     @Override
     public boolean breakNaturally() {
-        return breakNaturally(ItemStack.empty());
+        return breakNaturally(null);
     }
 
     @Override
     public boolean breakNaturally(ItemStack tool) {
-        return Live.core().blockBreakNaturally(world.id(), x, y, z, Stacks.toWire(tool));
+        return Live.core().blockBreakNaturally(world.id(), x, y, z, Stacks.toWire(tool), tool == null);
     }
 
     @Override
     public boolean breakNaturally(boolean effect, boolean experience) {
-        return breakNaturally(ItemStack.empty(), effect, experience);
+        return breakNaturally(null, effect, experience);
     }
 
     @Override
@@ -354,7 +354,7 @@ public abstract class HostBlock implements Block {
     @Override
     public boolean breakNaturally(ItemStack tool, boolean effect, boolean experience, boolean forceEffect) {
         int state = state();
-        boolean broken = experience ? Live.core().blockBreakWhole(world.id(), x, y, z, Stacks.toWire(tool)) : breakNaturally(tool);
+        boolean broken = experience ? Live.core().blockBreakWhole(world.id(), x, y, z, Stacks.toWire(tool), tool == null) : breakNaturally(tool);
         if (broken && effect || forceEffect) {
             Live.core().worldEffect(world.id(), x, y, z, BREAKS, state, new int[0]);
         }
@@ -422,7 +422,7 @@ public abstract class HostBlock implements Block {
 
     @Override
     public Collection<ItemStack> getDrops() {
-        return getDrops(ItemStack.empty());
+        return getDrops(null);
     }
 
     @Override
@@ -432,7 +432,7 @@ public abstract class HostBlock implements Block {
 
     @Override
     public Collection<ItemStack> getDrops(ItemStack tool, Entity entity) {
-        return Live.core().blockDrops(world.id(), x, y, z, Stacks.toWire(tool), Entities.idOf(entity)).stream()
+        return Live.core().blockDrops(world.id(), x, y, z, Stacks.toWire(tool), tool == null, Entities.idOf(entity)).stream()
                 .map(Stacks::fromWire).collect(Collectors.toList());
     }
 

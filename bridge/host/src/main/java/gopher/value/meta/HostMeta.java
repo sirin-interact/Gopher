@@ -1,7 +1,6 @@
 package gopher.value.meta;
 
 import com.destroystokyo.paper.Namespaced;
-import com.google.common.collect.LinkedHashMultimap;
 import com.google.common.collect.Multimap;
 import gopher.value.Values;
 import gopher.value.block.BlockForms;
@@ -717,13 +716,7 @@ public abstract class HostMeta implements ItemMeta, Damageable, Repairable, Bloc
 
     @Override
     public Multimap<Attribute, AttributeModifier> getAttributeModifiers(EquipmentSlot slot) {
-        Multimap<Attribute, AttributeModifier> result = LinkedHashMultimap.create();
-        Modifiers.toJava(modifiers()).forEach((attribute, modifier) -> {
-            if (modifier.getSlotGroup().test(slot)) {
-                result.put(attribute, modifier);
-            }
-        });
-        return result;
+        return Modifiers.in(slot, Modifiers.toJava(modifiers()));
     }
 
     @Override

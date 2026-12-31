@@ -106,7 +106,7 @@ func (w *worker) locate(v *Viewer) {
 			continue
 		}
 		next := waypoint{round: w.p.now, color: b.Color, style: b.Style}
-		block := geom.BlockPos{X: int32(math.Floor(b.pos.X)), Y: int32(math.Floor(b.pos.Y)), Z: int32(math.Floor(b.pos.Z))}
+		block := b.pos.Block()
 		switch chunk := block.Chunk(); {
 		case away >= roughFrom*roughFrom:
 			next.kind, next.angle = waypointAngle, float32(math.Atan2(0-dx, dz))

@@ -4,18 +4,16 @@ import com.google.gson.JsonObject;
 import gopher.boot.HostContext;
 import gopher.boot.registry.Element;
 import gopher.boot.registry.ElementTraits;
+import gopher.boot.registry.RegistryTypes;
 import gopher.synth.HostObject;
 import gopher.value.nbt.Compound;
 import gopher.value.nbt.NbtException;
 import gopher.value.nbt.NbtJson;
 import io.papermc.paper.registry.RegistryAccess;
 import io.papermc.paper.registry.RegistryKey;
-import java.lang.reflect.Field;
 import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.Type;
 import java.lang.reflect.WildcardType;
-import java.util.HashMap;
-import java.util.Map;
 import net.kyori.adventure.key.Key;
 import org.bukkit.Keyed;
 import org.bukkit.NamespacedKey;
@@ -23,22 +21,6 @@ import org.bukkit.NamespacedKey;
 /** Entries of registries by name, and values that take the place of an entry without having a name. */
 public final class Elements {
     private Elements() {}
-
-    private static final class Keys {
-        private static final Map<Class<?>, RegistryKey<?>> BY_TYPE = new HashMap<>();
-
-        static {
-            for (Field field : RegistryKey.class.getFields()) {
-                if (field.getGenericType() instanceof ParameterizedType generic) {
-                    try {
-                        BY_TYPE.put(rawType(generic.getActualTypeArguments()[0]), (RegistryKey<?>) field.get(null));
-                    } catch (IllegalAccessException e) {
-                        throw new IllegalStateException(e);
-                    }
-                }
-            }
-        }
-    }
 
     static Class<?> rawType(Type type) {
         return switch (type) {
@@ -52,16 +34,15 @@ public final class Elements {
     /** The registry whose entries have this type, or null. */
     @SuppressWarnings("unchecked")
     static <T extends Keyed> RegistryKey<T> registryOf(Class<?> type) {
-        return (RegistryKey<T>) Keys.BY_TYPE.get(type);
+        return (RegistryKey<T>) RegistryTypes.keyOf(type);
     }
 
     static Class<?> typeOf(RegistryKey<?> registry) {
-        for (Map.Entry<Class<?>, RegistryKey<?>> entry : Keys.BY_TYPE.entrySet()) {
-            if (entry.getValue().equals(registry)) {
-                return entry.getKey();
-            }
+        Class<?> type = RegistryTypes.typeOf(registry);
+        if (type == null) {
+            throw new IllegalArgumentException("no registry " + registry.key());
         }
-        throw new IllegalArgumentException("no registry " + registry.key());
+        return type;
     }
 
     /** The entry with this name, or null. */
@@ -81,7 +62,13 @@ public final class Elements {
     /** The name of an entry, or the definition of a value without one. */
     static Object stored(Keyed element) {
         return element instanceof HostObject object && object.gopher$state() instanceof Inline inline
-                ? inline.definition : element.getKey().toString();
+                ? inline.definition : nameOf(element);
+    }
+
+    /** The key of an entry as text. Those of plugins have it only as an object. */
+    public static String nameOf(Keyed element) {
+        return element instanceof HostObject object && object.gopher$state() instanceof Element entry
+                ? entry.name() : element.getKey().toString();
     }
 
     /** A value with this definition that takes the place of an entry. */

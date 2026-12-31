@@ -35,7 +35,7 @@ func (e *Encoder) Item(s item.Stack) {
 		return
 	}
 	e.VarInt(s.Count)
-	e.ID(items, s.Item)
+	e.entry(e.codec.items, items, s.Item)
 	e.patch(s.Patch)
 }
 
@@ -60,16 +60,16 @@ func (e *Encoder) Shown(s item.Stack) {
 
 // Template writes the form without an empty state that is used inside other values.
 func (e *Encoder) Template(s item.Stack) {
-	e.ID(items, s.Item)
+	e.entry(e.codec.items, items, s.Item)
 	if e.err == nil {
-		e.stack(e.codec.data.Reg[items].Keys[s.Item], s.Count)
+		e.stack(e.codec.items.Keys[s.Item], s.Count)
 		e.patch(s.Patch)
 	}
 }
 
 // CountedTemplate is the form of Template before 26.1, with the count in front.
 func (e *Encoder) CountedTemplate(s item.Stack) {
-	if e.Item(s); s.Count < 1 || e.err == nil && e.codec.data.Reg[items].Keys[s.Item] == air {
+	if e.Item(s); s.Count < 1 || e.err == nil && e.codec.items.Keys[s.Item] == air {
 		e.Fail(errEmpty)
 	}
 }
@@ -105,7 +105,7 @@ func (e *Encoder) patch(p *item.Patch) {
 		e.B, e.err = e.B[:start], nil
 	}
 	for _, id := range p.Removed {
-		e.ID(componentTypes, id)
+		e.entry(e.codec.types, componentTypes, id)
 	}
 	if written != len(p.Set) {
 		rest := append([]byte(nil), e.B[body:]...)
@@ -117,7 +117,7 @@ func (e *Encoder) patch(p *item.Patch) {
 }
 
 func (e *Encoder) component(v *item.Value) {
-	e.ID(componentTypes, v.Type)
+	e.entry(e.codec.types, componentTypes, v.Type)
 	if e.err != nil {
 		return
 	}
@@ -126,7 +126,7 @@ func (e *Encoder) component(v *item.Value) {
 		return
 	}
 	if e.value(v.Type, v.Data); e.err != nil {
-		e.err = fmt.Errorf("component %s: %w", e.codec.data.Reg[componentTypes].Keys[v.Type], e.err)
+		e.err = fmt.Errorf("component %s: %w", e.codec.types.Keys[v.Type], e.err)
 	}
 }
 
@@ -253,11 +253,11 @@ func writeTemplate(e *Encoder, v any, counted bool) {
 		count = 1
 	}
 	if counted {
-		e.stack(key.Key(canonical(name)), count)
+		e.stack(key.Named(name), count)
 		e.Named(items, name)
 	} else {
 		e.Named(items, name)
-		e.stack(key.Key(canonical(name)), count)
+		e.stack(key.Named(name), count)
 	}
 	components, _ := c.Compound("components")
 	e.persistentPatch(components)

@@ -24,6 +24,11 @@ func (c *Column) Get(x, y, z int32) registry.State {
 	return registry.State(c.Sec[i].get(&c.Dim.mem, cell(x, rel, z)))
 }
 
+// Spot returns the place of a cell of a section, as StateAt and Unpack count them.
+func (c *Column) Spot(section, i int) geom.BlockPos {
+	return geom.BlockPos{X: c.Pos.X<<4 | int32(i&15), Y: c.Dim.MinY + int32(section-1)<<4 + int32(i>>8), Z: c.Pos.Z<<4 | int32(i>>4&15)}
+}
+
 // StateAt returns the state of cell i of a section, including the two that carry only light.
 func (c *Column) StateAt(section, i int) registry.State {
 	return registry.State(c.Sec[section].get(&c.Dim.mem, i&(Volume-1)))

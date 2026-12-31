@@ -4,7 +4,6 @@ import com.destroystokyo.paper.utils.PaperPluginLogger;
 import gopher.relink.Relinker;
 import io.papermc.paper.plugin.configuration.PluginMeta;
 import io.papermc.paper.plugin.entrypoint.classloader.PaperPluginClassLoader;
-import io.papermc.paper.plugin.provider.classloader.ConfiguredPluginClassLoader;
 import io.papermc.paper.plugin.provider.classloader.PaperClassLoaderStorage;
 import io.papermc.paper.plugin.provider.classloader.PluginClassLoaderGroup;
 import java.io.File;
@@ -60,7 +59,7 @@ public final class PaperPluginLoader extends PaperPluginClassLoader {
         PaperClassLoaderStorage storage = PaperClassLoaderStorage.instance();
         group = meta.hasOpenClassLoader()
                 ? storage.registerOpenGroup(this)
-                : storage.registerAccessBackedGroup(this, this::mayUse);
+                : storage.registerAccessBackedGroup(this, new ClassLoaders.Named(usedBy(meta)));
     }
 
     private static URL[] urls(List<Path> files) throws MalformedURLException {
@@ -76,11 +75,9 @@ public final class PaperPluginLoader extends PaperPluginClassLoader {
         return libraryLoader.getURLs().length > 0;
     }
 
-    /** Those that this plugin wants to use, and what they depend on, because their methods take and return classes of it. */
-    private boolean mayUse(ConfiguredPluginClassLoader other) {
-        List<String> used = meta.serverDependencies().stream().filter(PaperPluginMeta.Dependency::joinsClasspath)
+    private static List<String> usedBy(PaperPluginMeta meta) {
+        return meta.serverDependencies().stream().filter(PaperPluginMeta.Dependency::joinsClasspath)
                 .map(PaperPluginMeta.Dependency::name).toList();
-        return PluginHost.current().leadsTo(used, other.getConfiguration());
     }
 
     @Override

@@ -101,8 +101,8 @@ func (x *Piglin) looksAround(t *thought, lore *netherLore) {
 		}
 		return true
 	})
-	for _, p := range t.w.room.players {
-		if p.Mode != Spectator && !p.Dead() && between(p.Body.Pos, t.b.Pos) <= netherSight*netherSight && (s.piglinLoves(p.Gear[MainHand]) || s.piglinLoves(p.Gear[OffHand])) {
+	for _, g := range t.w.humans(netherSight) {
+		if p := t.w.room.players[g.who]; between(g.at, t.b.Pos) <= netherSight*netherSight && (s.piglinLoves(p.Gear[MainHand]) || s.piglinLoves(p.Gear[OffHand])) {
 			v.envies = true
 		}
 	}
@@ -188,7 +188,7 @@ const piglinHates = "minecraft:angry_at"
 func (x *piglinGrudge) load(c *nbt.Compound) {
 	memory := farmMemory(c, piglinHates)
 	v, _ := memory.Get("value")
-	if who, ok := uuidOf(v); ok {
+	if who, ok := entity.ReadUUID(v); ok {
 		x.at, x.who, x.why, x.ticks = 0, who, ForOthers, number(memory, "ttl", 0)
 	}
 }

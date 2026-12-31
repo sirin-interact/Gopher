@@ -159,11 +159,11 @@ public final class Constants {
                 (boolean) call(effect, "isAmbient"), (boolean) call(effect, "isVisible"), (boolean) call(effect, "showIcon"));
     }
 
-    private static Object builtIn(String registry, Keyed constant) {
+    static Object builtIn(String registry, Keyed constant) {
         return call(constant(type("core.registries.BuiltInRegistries"), registry), "getValue", Bridges.toOfficial(constant.key()));
     }
 
-    private static NamespacedKey keyIn(String registry, Object value) {
+    static NamespacedKey keyIn(String registry, Object value) {
         return Bridges.fromOfficialNamespacedKey(call(constant(type("core.registries.BuiltInRegistries"), registry), "getKey", value));
     }
 
@@ -198,8 +198,7 @@ public final class Constants {
     }
 
     public static Particle ofParticle(Object kind) {
-        Object key = call(constant(type("core.registries.BuiltInRegistries"), "PARTICLE_TYPE"), "getKey", kind);
-        return Registry.PARTICLE_TYPE.get(Bridges.fromOfficialNamespacedKey(key));
+        return Registry.PARTICLE_TYPE.get(keyIn("PARTICLE_TYPE", kind));
     }
 
     public static Object holderOf(EntityType kind) {

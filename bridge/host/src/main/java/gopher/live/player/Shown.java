@@ -1,9 +1,9 @@
 package gopher.live.player;
 
 import gopher.gen.Item;
-import gopher.live.Live;
 import gopher.live.Registries;
 import gopher.live.entity.Entities;
+import gopher.live.entity.HostLiving;
 import gopher.live.world.state.BlockStates;
 import gopher.live.world.state.HostBlockState;
 import gopher.value.item.Stacks;
@@ -235,7 +235,7 @@ public final class Shown {
     }
 
     public static void sendPotionEffectChange(HostPlayer self, LivingEntity on, PotionEffect effect) {
-        int flags = (effect.isAmbient() ? 1 : 0) | (effect.hasParticles() ? 2 : 0) | (effect.hasIcon() ? 4 : 0);
+        int flags = HostLiving.flagsOf(effect);
         self.change(core -> core.playerFakeEffect(self.getEntityId(), Entities.idOf(on), Registries.EFFECTS.of(effect.getType()),
                 effect.getDuration(), effect.getAmplifier(), flags));
     }

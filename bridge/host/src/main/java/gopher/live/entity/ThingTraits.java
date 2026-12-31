@@ -106,7 +106,7 @@ public final class ThingTraits {
 
         /** One that does not grow older stays for ever. */
         public static boolean willAge(HostEntity self) {
-            return !(self.field(AGE) instanceof Number age) || age.intValue() != AGELESS;
+            return self.integer(AGE, 0) != AGELESS;
         }
 
         public static void setWillAge(HostEntity self, boolean ages) {
@@ -130,7 +130,7 @@ public final class ThingTraits {
         }
 
         public static boolean canMobPickup(HostEntity self) {
-            return !(self.field(FOR_MOBS) instanceof Number may) || may.intValue() != 0;
+            return self.flag(FOR_MOBS, true);
         }
 
         public static void setCanMobPickup(HostEntity self, boolean may) {
@@ -289,7 +289,7 @@ public final class ThingTraits {
         private static final int EVERY_WAY = 0x10101;
 
         private static int locks(HostEntity self) {
-            return self.field(LOCKS) instanceof Number bits ? bits.intValue() : 0;
+            return self.integer(LOCKS, 0);
         }
 
         private static int bits(EquipmentSlot... slots) {
@@ -302,7 +302,12 @@ public final class ThingTraits {
 
         public static Set<EquipmentSlot> getDisabledSlots(HostEntity self) {
             Set<EquipmentSlot> locked = EnumSet.noneOf(EquipmentSlot.class);
-            LOCKED.keySet().stream().filter(slot -> isSlotDisabled(self, slot)).forEach(locked::add);
+            int locks = locks(self);
+            LOCKED.forEach((slot, bit) -> {
+                if ((locks & bit) != 0) {
+                    locked.add(slot);
+                }
+            });
             return locked;
         }
 
@@ -342,7 +347,7 @@ public final class ThingTraits {
         private static final String TICKS = "Paper.CanTickOverride";
 
         private static boolean may(HostEntity self, String what) {
-            return !(self.field(what) instanceof Number may) || may.intValue() != 0;
+            return self.flag(what, true);
         }
 
         public static boolean canMove(HostEntity self) {
@@ -524,13 +529,11 @@ public final class ThingTraits {
         private OfCrystal() {}
 
         public static Location getBeamTarget(HostEntity self) {
-            var at = Nbt.elements(self.field(BEAM));
-            return at == null || at.size() < 3 ? null : new Location(self.getWorld(),
-                    ((Number) at.get(0)).intValue(), ((Number) at.get(1)).intValue(), ((Number) at.get(2)).intValue());
+            return Locations.in(self.getWorld(), self.field(BEAM));
         }
 
         public static void setBeamTarget(HostEntity self, Location at) {
-            self.field(BEAM, at == null ? Compound.EMPTY : Locations.stored(at).get("pos"));
+            self.field(BEAM, Locations.position(at));
         }
     }
 

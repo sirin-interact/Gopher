@@ -24,8 +24,8 @@ func (c *Commands) sameBlocks(src *Source, line *command.Context) (compared int,
 		}
 	}
 	l, a, b, to := src.Level, corners[0], corners[1], corners[2]
-	from := geom.BlockPos{X: min(a.X, b.X), Y: min(a.Y, b.Y), Z: min(a.Z, b.Z)}
-	far := geom.BlockPos{X: max(a.X, b.X) - from.X, Y: max(a.Y, b.Y) - from.Y, Z: max(a.Z, b.Z) - from.Z}
+	from, far := boxOf(a, b)
+	far = geom.BlockPos{X: far.X - from.X, Y: far.Y - from.Y, Z: far.Z - from.Z}
 	size := int64(far.X+1) * int64(far.Y+1) * int64(far.Z+1)
 	switch {
 	case size > mostCompared:

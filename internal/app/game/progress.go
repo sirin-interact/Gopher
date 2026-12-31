@@ -1,8 +1,6 @@
 package game
 
 import (
-	"slices"
-
 	"github.com/sirin-interact/gopher/internal/app/cmds"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/play/feat"
@@ -55,11 +53,10 @@ func (g *Game) newProgress() *progress.Service {
 		Weather:  func(l *tick.Level) (rain, thunder bool) { h := heavens{g}; return h.Raining(l), h.Thundering(l) },
 		Ailing:   func(p *entities.Player) bool { return p.Ailing() },
 		Effect: func(p *entities.Player, id registry.ID) (progress.Effect, bool) {
-			if p.Effect(id) == 0 {
+			x, ok := p.Affected(id)
+			if !ok {
 				return progress.Effect{}, false
 			}
-			list := p.Effects()
-			x := list[slices.IndexFunc(list, func(x entities.Effect) bool { return x.ID == id })]
 			return progress.Effect{Amplifier: x.Level, Ticks: x.Ticks, Ambient: x.Flags&entities.Ambient != 0, Visible: x.Flags&entities.Visible != 0}, true
 		},
 	})

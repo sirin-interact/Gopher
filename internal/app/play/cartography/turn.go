@@ -387,7 +387,7 @@ func (a *Atlas) placed(s *sheet, marks []chart.Mark, v any) []chart.Mark {
 	x, _ := c.Float64("x")
 	z, _ := c.Float64("z")
 	turn, _ := c.Float64("rotation")
-	if m, ok := s.Place(a.signs.ID(key.Key(canonical(name))), x, z, turn, nil); ok {
+	if m, ok := s.Place(a.signs.ID(key.Key(string(key.Named(name)))), x, z, turn, nil); ok {
 		marks = append(marks, m)
 	}
 	return marks

@@ -103,11 +103,11 @@ enum Cauldron : u8 { bucketFill, bucketEmpty, bottleFill, bottleEmpty, bannerWas
 // gateways, or nothing where there is no such fight. It takes one of before, stage, call (crystals, none for those around the podium), podium (whether it is
 // open), dim and gateway (a place, or nothing for the next one). fightBar:raid:ID, fightBar:wither:ENTITY and fightBar:dragon have title, value, color, style,
 // flags, hidden and players (numbers), and also take show and hide with a player.
-// Fields of server.state: onlineMode, proxyOnlineMode, velocity, bungee (which proxy players come through), hardcore, whitelist, enforceWhitelist, allowFlight, allowNether, allowEnd, paused (0 or 1), pauseWhenEmpty (seconds),
+// Fields of server.get: onlineMode, proxyOnlineMode, velocity, bungee (which proxy players come through), hardcore, whitelist, enforceWhitelist, allowFlight, allowNether, allowEnd, secureChat, paused (0 or 1), pauseWhenEmpty (seconds),
 // maxPlayers, port, viewDistance, simulationDistance, spawnProtection, idleTimeout, gameMode, tickTimes (nanoseconds, a long array), ip, motd, level (strings).
 // server.set takes whitelist, enforceWhitelist and idleTimeout, which server.properties keeps, and maxPlayers, gameMode, motd, pauseWhenEmpty and awake
 // (1 keeps the server from pausing), until the server stops.
-// world.get also has generated:x,z (1 for a chunk that is loaded or on the disk), world.set also has refresh (a chunk to send again, as above).
+// world.get also has generated:x,z (1 for a chunk that is loaded or on the disk), both have forced:x,z (0 or 1), world.set also has refresh (a chunk to send again, as above).
 // tickTimes begin with the newest tick.
 // Windows: 0 is the one a player always has, with menu -1, no title and the crafting grid with its result on top. view.open gives -1 when
 // another plugin refused. InvInfo.kind is the name of the type of inventory in the API, menu is -1 for one without a window of its own.
@@ -139,7 +139,7 @@ struct BlockView { s state; biome i32; light u8; data opt<nbt>; }
 struct NewWorld { key str; name str; env u8; seed i64; gen str; structures bool; }
 struct Objective { name str; criterion str; title text; hearts bool; updates bool; format opt<nbt>; }
 struct Score { owner str; objective str; value i32; open bool; shown opt<text>; format opt<nbt>; }
-struct Team { name str; title text; prefix text; suffix text; color i8; options u8; tags u8; deaths u8; collision u8; members list<str>; }
+struct Team { name str; title text; prefix text; suffix text; color i8; options u8; tags u8; deaths u8; collision u8; }
 // A passing modifier is not saved.
 struct AttrMod { key str; amount f64; op u8; passing bool; }
 struct CoreCommand { name str; about str; permission str; }
@@ -186,7 +186,7 @@ op 101 server.offline(id uuid) -> opt<nbt> sync T0;
 op 102 server.offlineByName(name str) -> opt<Profile> sync T0;
 op 103 server.dispatch(sender entity, line str) -> bool main T0;
 op 104 server.worlds() -> list<WorldInfo> sync pure T0;
-op 105 server.state() -> nbt sync pure T0;
+op 105 server.get(field str) -> nbt sync pure T0;
 op 106 server.commands() -> list<CoreCommand> sync pure T0;
 op 107 server.set(field str, v nbt) main T2;
 op 110 block.get(w world, p pos) -> state sync loads T0;
@@ -225,12 +225,15 @@ struct InvInfo { kind str; size i32; menu i32; title opt<text>; at opt<Loc>; hol
 op 200 block.set(w world, p pos, s state, physics bool) -> u32 main loads T1;
 op 201 block.setMany(w world, list list<BlockSet>, physics bool) -> i32 main loads T1;
 op 202 block.setEntity(w world, p pos, data nbt) main loads T1;
-op 203 block.breakNaturally(w world, p pos, tool item) -> bool main loads T1;
+// suits: the tool counts as one that fits, as when a plugin names none. The answer is false when the block leaves nothing for want of a tool.
+op 203 block.breakNaturally(w world, p pos, tool item, suits bool) -> bool main loads T1;
 op 210 world.chunk(w world, x i32, z i32, load bool) -> bool main loads T1;
 op 211 world.chunkAsync(w world, x i32, z i32, gen bool, token i64) sync oneway T1;
 op 212 world.loaded(w world, x i32, z i32) -> bool sync pure T1;
 op 213 world.players(w world) -> list<player> sync pure T1;
 op 214 world.entities(w world, box opt<Box>) -> Crowd sync pure T1;
+// Those whose place is in a chunk, wherever else their boxes reach.
+op 228 world.chunkEntities(w world, x i32, z i32) -> Crowd sync pure T1;
 op 215 world.spawn(at Loc, type i32, data nbt, reason str) -> entity main T1;
 op 216 world.dropItem(at Loc, it item, natural bool) -> entity main T1;
 op 217 world.sound(at Loc, id str, src u8, vol f32, pitch f32, seed i64, to list<player>) free oneway T1;
@@ -292,7 +295,7 @@ op 273 inv.setAll(i inv, items list<item>) sync T1;
 op 274 inv.viewers(i inv) -> list<player> sync pure T1;
 op 275 view.open(p player, i inv, title text) -> i32 main T1;
 op 276 view.close(p player, reason str) main T1;
-op 277 view.cursor(p player) -> item sync T1;
+op 277 view.cursor(p player) -> item sync pure T1;
 op 278 view.setCursor(p player, it item) main T1;
 op 279 view.info(p player) -> ViewInfo sync T1;
 struct ViewInfo { view i32; top inv; menu i32; title text; }
@@ -304,7 +307,6 @@ op 283 bar.free(id uuid) free oneway T1;
 // ---- T2: 4 to 9 plugins; the same shapes, more fields --------------------------------------------------------------
 op 300 world.setTime(w world, clock i32, ticks i64) main T2;
 op 301 world.time(w world) -> i64 sync pure T2;
-op 302 world.weather(w world, rain i32, thunder i32) main T2;
 op 303 world.rule(w world, rule str) -> str sync pure T2;
 op 304 world.setRule(w world, rule str, v str) -> bool main T2;
 op 305 world.explode(at Loc, power f32, fire bool, breaks bool, source entity) -> bool main T2;
@@ -318,7 +320,7 @@ op 310 world.unload(w world, save bool) -> bool main T2;
 op 311 world.setBorder(w world, b Border) main T2;
 op 312 world.tickets(w world, x i32, z i32, plugin str, add bool) -> bool main T2;
 op 313 block.setBiome(w world, p pos, biome i32) main loads T2;
-op 314 block.drops(w world, p pos, tool item, by entity) -> list<item> main T2;
+op 314 block.drops(w world, p pos, tool item, suits bool, by entity) -> list<item> main T2;
 op 315 world.effect(w world, p pos, id i32, data i32, to list<player>) free oneway T2;
 op 316 world.chunkData(w world, x i32, z i32) -> nbt sync loads T2;
 op 317 world.setChunkData(w world, x i32, z i32, data nbt) main loads T2;
@@ -348,6 +350,8 @@ op 340 server.pardon(list str, target str) main T2;
 op 341 server.op(id uuid, on bool) main T2;
 op 342 server.stop() free oneway T2;
 op 343 server.list(name str) -> list<ListEntry> sync pure T2;
+// The first entry for a name or an address in any case, or for an id.
+op 350 server.listed(name str, target str) -> opt<ListEntry> sync pure T2;
 struct ListEntry { id uuid; target str; why str; since i64; until i64; source str; }
 op 344 player.respawn(p player) main T2;
 // Opens what a click on a workbench, an anvil or a similar block at this place opens, whether or not there is one. Answers the window or -1.
@@ -367,24 +371,27 @@ op 348 player.setStat(p player, kind str, key str, v i32) sync T2;
 op 400 board.create() -> i32 sync T3;
 // Players who see the board keep it.
 op 401 board.free(b i32) sync oneway T3;
-op 402 board.objectives(b i32) -> list<Objective> sync T3;
-op 403 board.objective(b i32, name str) -> opt<Objective> sync T3;
+op 402 board.objectives(b i32) -> list<Objective> sync pure T3;
+op 403 board.objective(b i32, name str) -> opt<Objective> sync pure T3;
 // Answers false when there is one of this name.
 op 404 board.addObjective(b i32, o Objective) -> bool sync T3;
 op 405 board.setObjective(b i32, o Objective, what u8) sync T3;
 op 406 board.removeObjective(b i32, name str) sync T3;
 op 407 board.display(b i32, slot u8, name str) sync T3;
 // The objective in each slot, with an empty name for none.
-op 408 board.displayed(b i32) -> list<str> sync T3;
-op 409 board.owners(b i32) -> list<str> sync T3;
-op 410 board.scores(b i32, owner str) -> list<Score> sync T3;
-op 411 board.score(b i32, objective str, owner str) -> opt<Score> sync T3;
+op 408 board.displayed(b i32) -> list<str> sync pure T3;
+op 409 board.owners(b i32) -> list<str> sync pure T3;
+op 411 board.score(b i32, objective str, owner str) -> opt<Score> sync pure T3;
 op 412 board.setScore(b i32, s Score, what u8) sync T3;
 // Without an objective all scores of the owner go.
 op 413 board.resetScore(b i32, objective str, owner str) sync T3;
-op 414 board.teams(b i32) -> list<Team> sync T3;
-op 415 board.team(b i32, name str) -> opt<Team> sync T3;
-op 416 board.teamOf(b i32, owner str) -> opt<Team> sync T3;
+// The names of all teams.
+op 414 board.teams(b i32) -> list<str> sync pure T3;
+op 415 board.team(b i32, name str) -> opt<Team> sync pure T3;
+// The name of the team that somebody is in.
+op 416 board.teamOf(b i32, owner str) -> opt<str> sync pure T3;
+// Nobody when there is no such team.
+op 422 board.entries(b i32, team str) -> list<str> sync pure T3;
 op 417 board.addTeam(b i32, name str) -> bool sync T3;
 op 418 board.setTeam(b i32, t Team, what u8) sync T3;
 op 419 board.removeTeam(b i32, name str) sync T3;
@@ -440,6 +447,8 @@ op 575 trade.free(id i32) free oneway T3;
 // The merchant whose window a player has open, with the number of the offer that is chosen there.
 struct Trading { id i32; chosen i32; }
 op 576 trade.seen(p player) -> opt<Trading> sync T3;
+// Everybody whose window shows a merchant.
+op 584 trade.customers(id i32) -> list<player> sync pure T3;
 op 577 loot.known(table str) -> bool sync T3;
 // What a table gives at a place. A seed of 0 is a random one.
 op 578 loot.roll(table str, at Loc, seed i64, looted entity, killer entity, luck f32) -> list<item> main T3;
@@ -651,7 +660,7 @@ op 837 entity.heal(id entity, amount f64, reason str) main T3;
 // Like entity.damage, but with everybody who had a part in it, and with a place when it comes from one.
 op 838 entity.hurt(id entity, amount f64, type i32, by entity, direct entity, at opt<Loc>) main T3;
 // Like block.breakNaturally, and also gives the experience.
-op 839 block.breakWhole(w world, p pos, tool item) -> bool main loads T3;
+op 839 block.breakWhole(w world, p pos, tool item, suits bool) -> bool main loads T3;
 
 // ---- what the server costs -------------------------------------------------------------------------------------------
 // What all of it but the plugin host has used so far: nanoseconds of processor time, bytes of memory, and how many of them it may take.

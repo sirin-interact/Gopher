@@ -8,7 +8,9 @@ import (
 	"io/fs"
 	"math"
 
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/platform/filesys"
 )
 
 // savedStats is the key under which the statistics of a player travel with the rest of the data. They have a file of their own.
@@ -29,9 +31,9 @@ type statsUpgrader interface {
 
 // readStats returns nil when there are none.
 func (p *Players) readStats(id [16]byte) []byte {
-	content, err := readFile(p.statsFile(id))
+	content, err := filesys.Read(p.statsFile(id))
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		p.log.Warnf("The statistics of player %s start again: %v", FormatUUID(id), err)
+		p.log.Warnf("The statistics of player %s start again: %v", entity.UUID(id).String(), err)
 	}
 	return content
 }
@@ -56,7 +58,7 @@ func (p *Players) parseStats(ctx context.Context, id [16]byte, content []byte) (
 		if err := keepCorrupted(p.statsFile(id), content); err != nil {
 			return nil, err
 		}
-		p.log.Warnf("Some statistics of player %s start again, a copy of them is next to their file: %v", FormatUUID(id), err)
+		p.log.Warnf("Some statistics of player %s start again, a copy of them is next to their file: %v", entity.UUID(id).String(), err)
 	}
 	if f.Stats == nil {
 		return nil, nil
@@ -98,7 +100,7 @@ func (p *Players) writeStats(id [16]byte, stats *nbt.Compound) error {
 		err = replaceFile(p.statsFile(id), "", content)
 	}
 	if err != nil {
-		return fmt.Errorf("save the statistics of player %s: %w", FormatUUID(id), err)
+		return fmt.Errorf("save the statistics of player %s: %w", entity.UUID(id).String(), err)
 	}
 	return nil
 }

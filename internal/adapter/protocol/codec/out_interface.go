@@ -2,6 +2,7 @@ package codec
 
 import (
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/signed"
@@ -298,7 +299,7 @@ func (e *Encoder) numberFormat(c *nbt.Compound) {
 	}
 	kind, _ := c.String("type")
 	e.Named("minecraft:number_format_type", kind)
-	switch canonical(kind) {
+	switch string(key.Named(kind)) {
 	case "minecraft:styled":
 		e.U8(uint8(nbt.CompoundKind))
 		for name, v := range c.All() {

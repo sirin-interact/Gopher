@@ -350,21 +350,16 @@ func (b *Blocks) PortalAt(l *tick.Level, at geom.BlockPos) (corner geom.BlockPos
 	return at, alongX, width, true
 }
 
-// mayHold looks into the palette of a section, which is much shorter than the section.
 func (l *level) mayHold(c *world.Column, section int, of state) bool {
 	id := l.b.table.Block(of)
-	packed := c.Blocks(section)
-	if packed.Bits == 0 {
-		return l.b.table.Block(state(packed.Single)) == id
-	}
-	return packed.Palette == nil || slices.ContainsFunc(packed.Palette, func(s uint16) bool { return l.b.table.Block(state(s)) == id })
+	return c.Blocks(section).May(func(s uint16) bool { return l.b.table.Block(state(s)) == id })
 }
 
 func (l *level) eachIn(c *world.Column, section int, of state, f func(pos)) {
 	id := l.b.table.Block(of)
 	for cell := range world.Volume {
 		if l.b.table.Block(c.StateAt(section, cell)) == id {
-			f(pos{X: c.Pos.X<<4 | int32(cell&15), Y: l.Dim.MinY + int32(section-1)<<4 + int32(cell>>8), Z: c.Pos.Z<<4 | int32(cell>>4&15)})
+			f(c.Spot(section, cell))
 		}
 	}
 }

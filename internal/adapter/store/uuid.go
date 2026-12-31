@@ -7,34 +7,6 @@ import (
 
 // Ids have their bytes in the order in which they are written as text.
 
-func uuidOf(words []int32) (id [16]byte) {
-	for i, w := range words {
-		binary.BigEndian.PutUint32(id[4*i:], uint32(w))
-	}
-	return id
-}
-
-func wordsOf(id [16]byte) []int32 {
-	words := make([]int32, 4)
-	for i := range words {
-		words[i] = int32(binary.BigEndian.Uint32(id[4*i:]))
-	}
-	return words
-}
-
-// FormatUUID writes an id in the form with dashes.
-func FormatUUID(id [16]byte) string {
-	b := make([]byte, 0, 36)
-	for i, end := range [...]int{4, 6, 8, 10, 16} {
-		start := [...]int{0, 4, 6, 8, 10}[i]
-		if i > 0 {
-			b = append(b, '-')
-		}
-		b = hex.AppendEncode(b, id[start:end])
-	}
-	return string(b)
-}
-
 // ParseUUID reads the form with dashes.
 func ParseUUID(s string) (id [16]byte, ok bool) {
 	if len(s) != 36 || s[8] != '-' || s[13] != '-' || s[18] != '-' || s[23] != '-' {

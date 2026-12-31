@@ -3,6 +3,7 @@ package entity
 import (
 	"math"
 
+	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
@@ -52,8 +53,8 @@ func (s *Space) MoveBy(b *Body, d geom.Vec3, t *Traits) (Contact, bool) {
 	if !ok {
 		return c, false
 	}
-	if n := squared(got); n > margin || squared(d)-n < margin {
-		b.Pos = add(b.Pos, got)
+	if n := got.Squared(); n > margin || d.Squared()-n < margin {
+		b.Pos = b.Pos.Plus(got)
 	}
 	c.X, c.Y, c.Z = math.Abs(got.X-d.X) >= noticeable, d.Y != got.Y, math.Abs(got.Z-d.Z) >= noticeable
 	c.Being = s.firm > 0 && (c.X || c.Z) && s.heldUp(from, d, got, c.X, c.Z)
@@ -74,7 +75,7 @@ func (s *Space) MoveBy(b *Body, d geom.Vec3, t *Traits) (Contact, bool) {
 func (s *Space) carrier(b *Body, d geom.Vec3, st Stance) (geom.BlockPos, bool) {
 	p, ok := s.Support(b.Box(), b.Pos, st)
 	if !ok && (d.X != 0 || d.Z != 0) {
-		p, ok = s.Support(shift(b.Box(), geom.Vec3{X: -d.X, Z: -d.Z}), b.Pos, st)
+		p, ok = s.Support(block.Shift(b.Box(), -d.X, 0, -d.Z), b.Pos, st)
 	}
 	return p, ok
 }
@@ -133,7 +134,7 @@ func (s *Space) rebound(b *Body, c *Contact, got geom.Vec3, t *Traits) {
 // below returns the block that the body stands on, seen at a depth below its feet.
 func (s *Space) below(b *Body, c *Contact, depth float64) geom.BlockPos {
 	if !c.Supported {
-		return blockAt(geom.Vec3{X: b.Pos.X, Y: b.Pos.Y - depth, Z: b.Pos.Z})
+		return geom.Vec3{X: b.Pos.X, Y: b.Pos.Y - depth, Z: b.Pos.Z}.Block()
 	}
 	if g := s.groundAt(c.Support); g.wall || g.fence && depth <= 0.5 {
 		return c.Support
@@ -148,7 +149,7 @@ func (s *Space) groundAt(p geom.BlockPos) *ground {
 }
 
 func (s *Space) slowdown(b *Body, c *Contact, living bool) float32 {
-	if inside := s.groundAt(blockAt(b.Pos)); inside.speed != 1 || inside.water {
+	if inside := s.groundAt(b.Pos.Block()); inside.speed != 1 || inside.water {
 		return inside.speed
 	}
 	depth := slipDepth
@@ -204,7 +205,7 @@ func (s *Space) Slip(b *Body, c *Contact) float32 {
 
 // Spring returns the share of the usual force that a being jumps with.
 func (s *Space) Spring(b *Body, c *Contact) float32 {
-	if inside := s.groundAt(blockAt(b.Pos)); inside.jump != 1 {
+	if inside := s.groundAt(b.Pos.Block()); inside.jump != 1 {
 		return inside.jump
 	}
 	return s.groundAt(s.below(b, c, dragDepth)).jump

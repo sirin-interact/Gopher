@@ -128,7 +128,7 @@ func TestDataLimits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for name, h := range map[string]*holder{"block 1 2 3": block, "entity @n[type=cow]": c.entityHolder(cow)} {
+	for name, h := range map[string]*holder{"block 1 2 3": block, "entity @n[type=cow]": c.entityHolder(c.ConsoleSource(false), cow)} {
 		data, err := h.read()
 		if err != nil {
 			t.Fatal(err)

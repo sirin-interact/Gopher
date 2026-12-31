@@ -3,7 +3,6 @@ package publishtest
 
 import (
 	"encoding/binary"
-	"math"
 	"reflect"
 	"slices"
 	"sync"
@@ -182,14 +181,14 @@ func (s *Store) Remove(id entity.ID, why entity.Removal) {
 }
 
 func (s *Store) Moved(e *entity.Entity) {
-	if s.at[e.ID] != chunkOf(e.Body.Pos) {
+	if s.at[e.ID] != e.Body.Pos.Chunk() {
 		s.take(e)
 		s.put(e)
 	}
 }
 
 func (s *Store) put(e *entity.Entity) {
-	p := chunkOf(e.Body.Pos)
+	p := e.Body.Pos.Chunk()
 	s.at[e.ID] = p
 	s.chunks[p] = append(s.chunks[p], e)
 }
@@ -200,8 +199,4 @@ func (s *Store) take(e *entity.Entity) {
 	if s.chunks[p] = list; len(list) == 0 {
 		delete(s.chunks, p)
 	}
-}
-
-func chunkOf(p geom.Vec3) geom.ChunkPos {
-	return geom.ChunkPos{X: int32(math.Floor(p.X / 16)), Z: int32(math.Floor(p.Z / 16))}
 }

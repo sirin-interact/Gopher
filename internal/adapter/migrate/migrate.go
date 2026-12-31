@@ -19,6 +19,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/adapter/store"
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/platform/filesys"
 	"github.com/sirin-interact/gopher/internal/platform/log"
 )
 
@@ -79,7 +80,7 @@ func Run(ctx context.Context, o Options) error {
 }
 
 func (t *takeover) run(ctx context.Context) error {
-	if exists(t.Dir) {
+	if filesys.Exists(t.Dir) {
 		if err := t.lock([]string{""}); err != nil {
 			return err
 		}
@@ -102,7 +103,7 @@ func (t *takeover) run(ctx context.Context) error {
 			return errors.Join(ignoreMissing(err), t.remember(record{To: t.Version.Name, Version: t.Version.Data}))
 		}
 		for _, s := range []side{nether, theEnd} {
-			if t.world == nil && exists(t.Dir+s.suffix) {
+			if t.world == nil && filesys.Exists(t.Dir+s.suffix) {
 				w.sides = append(w.sides, s) // for the backup
 			}
 		}
@@ -220,7 +221,9 @@ func (t *takeover) takeOver(ctx context.Context, w origin, convert, isKnown bool
 }
 
 // merges reports whether the dimensions of a world move into the folder of the level.
-func (t *takeover) merges(w origin) bool { return t.Version.Data >= newFolders && len(w.sides) > 0 }
+func (t *takeover) merges(w origin) bool {
+	return t.Version.Data >= store.NewFolders && len(w.sides) > 0
+}
 
 func (t *takeover) lock(suffixes []string) error {
 	for _, suffix := range suffixes {
@@ -267,7 +270,7 @@ func (t *takeover) resume(ctx context.Context) error {
 	if err := j.check(t.Dir); err != nil {
 		return err
 	}
-	if err := t.lock(slices.DeleteFunc(slices.Concat(j.Roots, j.Gone), func(suffix string) bool { return !exists(t.Dir + suffix) })); err != nil {
+	if err := t.lock(slices.DeleteFunc(slices.Concat(j.Roots, j.Gone), func(suffix string) bool { return !filesys.Exists(t.Dir + suffix) })); err != nil {
 		return err
 	}
 	t.Log.Infof("Finishing the conversion of the world %q to Minecraft %s, which was interrupted", filepath.Base(t.Dir), j.To)
@@ -282,10 +285,10 @@ func (t *takeover) dropUnfinished() error {
 	}
 	for _, suffix := range suffixes {
 		work := filepath.Join(t.Dir+suffix, workDir)
-		if !exists(work) {
+		if !filesys.Exists(work) {
 			continue
 		}
-		if moved := filepath.Join(work, former); exists(moved) {
+		if moved := filepath.Join(work, former); filesys.Exists(moved) {
 			return fmt.Errorf("%s has files of the world, but %s is missing, which tells what to do with them. Put them back into %s and delete %s",
 				moved, journalFile(t.Dir), t.Dir+suffix, work)
 		}
@@ -349,7 +352,7 @@ func removeMerged(dir string) error {
 	if err != nil {
 		return err
 	}
-	if !exists(filepath.Join(dir, workDir)) {
+	if !filesys.Exists(filepath.Join(dir, workDir)) {
 		return errors.New("somebody put it there after the conversion")
 	}
 	var errs []error
@@ -423,7 +426,7 @@ func (t *takeover) backwards(j *journal) error {
 		return err
 	}
 	// Without the journal nobody goes on with what is deleted next.
-	if err := errors.Join(os.Remove(journalFile(t.Dir)), store.SyncDir(filepath.Join(t.Dir, workDir))); err != nil {
+	if err := errors.Join(os.Remove(journalFile(t.Dir)), filesys.SyncDir(filepath.Join(t.Dir, workDir))); err != nil {
 		return err
 	}
 	if err := t.discard(slices.Concat(j.Roots, j.Gone)); err != nil {
@@ -464,13 +467,13 @@ func (t *takeover) moveAll(from, to string) error {
 		if err := t.stopped(stageMove); err != nil {
 			return err
 		}
-		if target := filepath.Join(to, e.Name()); exists(target) {
+		if target := filepath.Join(to, e.Name()); filesys.Exists(target) {
 			return fmt.Errorf("%s exists already, so %w", target, errUsed)
-		} else if err := store.Rename(filepath.Join(from, e.Name()), target); err != nil {
+		} else if err := filesys.Rename(filepath.Join(from, e.Name()), target); err != nil {
 			return err
 		}
 	}
-	return errors.Join(store.SyncDir(from), store.SyncDir(to))
+	return errors.Join(filesys.SyncDir(from), filesys.SyncDir(to))
 }
 
 // conclude reports first, so that the report comes again when the record is missing.

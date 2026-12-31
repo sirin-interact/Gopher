@@ -13,9 +13,11 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
-// Display shows something to one player only.
+// Display shows something to some players only.
 type Display interface {
 	Show(p Player, m out.Message)
+	// ShowAll shows the same to several.
+	ShowAll(to []Player, m out.Message)
 }
 
 const soundEvents = "minecraft:sound_event"
@@ -112,7 +114,7 @@ func (c *Commands) titles(answer string, message func(*command.Context) out.Mess
 			}
 			c.env.Display.Show(p, m)
 		}
-		key, who := c.about("commands.title."+answer, bodies(targets))
+		key, who := c.about(src, "commands.title."+answer, bodies(targets))
 		c.report(src, key, who)
 		return len(targets), nil
 	})
@@ -156,7 +158,7 @@ func (c *Commands) playSound(src *Source, line *command.Context) (int, error) {
 	if len(heard) == 0 {
 		return 0, command.Fail("commands.playsound.failed")
 	}
-	key, who := c.about("commands.playsound.success", bodies(heard))
+	key, who := c.about(src, "commands.playsound.success", bodies(heard))
 	c.report(src, key, name, who)
 	return len(heard), nil
 }
@@ -221,7 +223,8 @@ func (c *Commands) particle(src *Source, line *command.Context) (int, error) {
 			return 0, err
 		}
 	}
-	reach, shown := float64(particleReach), 0
+	reach := float64(particleReach)
+	var near []Player
 	if m.Force {
 		reach = forcedReach
 	}
@@ -229,13 +232,13 @@ func (c *Commands) particle(src *Source, line *command.Context) (int, error) {
 		at := p.Body().Body.Pos
 		dx, dy, dz := m.At.X-at.X, m.At.Y-at.Y, m.At.Z-at.Z
 		if src.Level != nil && p.Body().Dim == src.Level.Dim.Key && dx*dx+dy*dy+dz*dz < reach*reach {
-			c.env.Display.Show(p, m)
-			shown++
+			near = append(near, p)
 		}
 	}
-	if shown == 0 {
+	if len(near) == 0 {
 		return 0, command.Fail("commands.particle.failed")
 	}
+	c.env.Display.ShowAll(near, m)
 	c.report(src, "commands.particle.success", c.env.Data.Reg["minecraft:particle_type"].Key(registry.ID(kind.ID)))
-	return shown, nil
+	return len(near), nil
 }

@@ -92,7 +92,7 @@ func (c *Commands) tagged(src *Source, line *command.Context, key string, change
 	if len(changed) == 0 {
 		return 0, command.Fail(key + ".failed")
 	}
-	key, who := c.about(key+".success", c.concerned(targets, changed))
+	key, who := c.about(src, key+".success", c.concerned(targets, changed))
 	c.report(src, key, tag, who)
 	return len(changed), nil
 }
@@ -137,9 +137,9 @@ func (c *Commands) listTags(src *Source, line *command.Context) (int, error) {
 	}
 	switch {
 	case len(targets) == 1 && len(tags) == 0:
-		c.answer(src, "commands.tag.list.single.empty", c.nameOf(targets[0]))
+		c.answer(src, "commands.tag.list.single.empty", c.nameFor(src, targets[0]))
 	case len(targets) == 1:
-		c.answer(src, "commands.tag.list.single.success", c.nameOf(targets[0]), len(tags), joined(shown))
+		c.answer(src, "commands.tag.list.single.success", c.nameFor(src, targets[0]), len(tags), joined(shown))
 	case len(tags) == 0:
 		c.answer(src, "commands.tag.list.multiple.empty", len(targets))
 	default:
@@ -158,10 +158,8 @@ func (c *Commands) rotate(src *Source, line *command.Context) (int, error) {
 		return 0, err
 	}
 	to := Place{Level: src.Level, Pos: e.Body.Pos, Relative: allMoves}
-	for _, l := range c.env.Levels() {
-		if l.Dim.Key == e.Dim {
-			to.Level = l
-		}
+	if l := c.levelOf(e); l != nil {
+		to.Level = l
 	}
 	if turn, ok := command.Optional[command.Rotation](line, "rotation"); ok {
 		to.Rot = turn.Resolve(e.Body.Rot)
@@ -171,7 +169,7 @@ func (c *Commands) rotate(src *Source, line *command.Context) (int, error) {
 	if e = c.env.Mover.Teleport(e, to); e == nil {
 		return 0, command.Fail("command.failed")
 	}
-	c.report(src, "commands.rotate.success", c.nameOf(e))
+	c.report(src, "commands.rotate.success", c.nameFor(src, e))
 	return 1, nil
 }
 
@@ -206,20 +204,18 @@ func (c *Commands) damage(src *Source, line *command.Context) (int, error) {
 	if !c.env.Beings.Hurt(e, kind, amount, at, direct, by) {
 		return 0, command.Fail("commands.damage.invulnerable")
 	}
-	c.report(src, "commands.damage.success", amount, c.nameOf(e))
+	c.report(src, "commands.damage.success", amount, c.nameFor(src, e))
 	return 1, nil
 }
 
-func (c *Commands) vehicleOf(e *entity.Entity) (vehicle *entity.Entity) {
+func (c *Commands) vehicleOf(e *entity.Entity) *entity.Entity {
 	if e.Vehicle == 0 {
 		return nil
 	}
-	for _, l := range c.env.Levels() {
-		if l.Dim.Key == e.Dim {
-			vehicle = l.Ents.ByID(e.Vehicle)
-		}
+	if l := c.levelOf(e); l != nil {
+		return l.Ents.ByID(e.Vehicle)
 	}
-	return vehicle
+	return nil
 }
 
 func (c *Commands) dismount(src *Source, line *command.Context) (int, error) {
@@ -229,9 +225,9 @@ func (c *Commands) dismount(src *Source, line *command.Context) (int, error) {
 	}
 	v := c.vehicleOf(e)
 	if v == nil || !c.env.Beings.Dismount(e) {
-		return 0, command.Fail("commands.ride.not_riding", c.nameOf(e))
+		return 0, command.Fail("commands.ride.not_riding", c.nameFor(src, e))
 	}
-	c.report(src, "commands.ride.dismount.success", c.nameOf(e), c.nameOf(v))
+	c.report(src, "commands.ride.dismount.success", c.nameFor(src, e), c.nameFor(src, v))
 	return 1, nil
 }
 
@@ -245,7 +241,7 @@ func (c *Commands) mount(src *Source, line *command.Context) (int, error) {
 		return 0, err
 	}
 	if old := c.vehicleOf(e); old != nil {
-		return 0, command.Fail("commands.ride.already_riding", c.nameOf(e), c.nameOf(old))
+		return 0, command.Fail("commands.ride.already_riding", c.nameFor(src, e), c.nameFor(src, old))
 	}
 	_, player := c.env.Players.Of(v)
 	switch {
@@ -256,9 +252,9 @@ func (c *Commands) mount(src *Source, line *command.Context) (int, error) {
 	case v.Dim != e.Dim:
 		return 0, command.Fail("commands.ride.mount.failure.wrong_dimension")
 	case !c.env.Beings.Ride(e, v):
-		return 0, command.Fail("commands.ride.mount.failure.generic", c.nameOf(e), c.nameOf(v))
+		return 0, command.Fail("commands.ride.mount.failure.generic", c.nameFor(src, e), c.nameFor(src, v))
 	}
-	c.report(src, "commands.ride.mount.success", c.nameOf(e), c.nameOf(v))
+	c.report(src, "commands.ride.mount.success", c.nameFor(src, e), c.nameFor(src, v))
 	return 1, nil
 }
 
@@ -273,7 +269,7 @@ func (c *Commands) addAttributes(target func() *command.Node) {
 	id := func() *command.Node { return command.Arg("id", command.Key()) }
 	held := func() *command.Node { return id().Hint(c.suggestModifiers) }
 	amount := command.Arg("value", command.Double())
-	for i, name := range modifierKinds {
+	for i, name := range registry.Operations {
 		amount.Then(command.Word(name).Do(about(name, func(o *attributeOrder) (int, error) { return o.add(uint8(i)) })))
 	}
 	c.add(builtin("attribute", command.Gamemaster).Then(target().Then(command.Arg("attribute", command.Entry(d, attributes)).Then(
@@ -308,8 +304,6 @@ func (c *Commands) suggestModifiers(q *command.Completion) {
 	q.Keys(keys)
 }
 
-var modifierKinds = [...]string{"add_value", "add_multiplied_base", "add_multiplied_total"}
-
 // attributeOrder is one line about one attribute of one being.
 type attributeOrder struct {
 	Attributes
@@ -327,7 +321,7 @@ func (c *Commands) attribute(run func(*attributeOrder) (int, error)) command.Run
 		if err != nil {
 			return 0, err
 		}
-		o := &attributeOrder{c: c, src: src, line: line, e: e, id: command.Value[registry.ID](line, "attribute"), who: c.nameOf(e)}
+		o := &attributeOrder{c: c, src: src, line: line, e: e, id: command.Value[registry.ID](line, "attribute"), who: c.nameFor(src, e)}
 		if o.Attributes = c.env.Beings.Attributes(e); o.Attributes == nil {
 			return 0, command.Fail("commands.attribute.failed.entity", o.who)
 		}

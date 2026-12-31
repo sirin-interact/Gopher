@@ -105,10 +105,8 @@ func (c *Commands) waits(src *Source, _ *command.Context) (int, error) {
 	}
 	src.Send(styled(text.Plain("The server stood still until a chunk was there, longest first:"), "gold", false))
 	name := func(world key.Key) string {
-		for _, l := range c.env.Levels() {
-			if l.Dim.Key == world {
-				return c.worldName(l)
-			}
+		if l := c.levelNamed(world); l != nil {
+			return c.worldName(l)
 		}
 		return string(world)
 	}

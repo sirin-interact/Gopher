@@ -68,7 +68,7 @@ func (g *Game) addCommands() {
 }
 
 func (g *Game) openLevels() []*tick.Level {
-	var list []*tick.Level
+	list := make([]*tick.Level, 0, len(g.lands)) // commands ask for it again and again
 	for l := range g.all() {
 		if l.level != nil {
 			list = append(list, l.level)

@@ -48,7 +48,7 @@ func (s *Entities) tickShoulders(*tick.Tick) {
 				}
 			}
 			look := int32(-1)
-			if name, _ := c.String("id"); canonical(name) == "minecraft:parrot" {
+			if name, _ := c.String("id"); key.Full(name) == "minecraft:parrot" {
 				look = number(c, parrotLook, 0)
 			}
 			if p.SetInt(slots[i], look); look >= 0 && s.rand.Int32N(shoulderCalls) == 0 {

@@ -10,6 +10,7 @@ import org.bukkit.entity.Player;
 /** A bar in the core. It exists there from the first viewer to the last. */
 final class WireBar {
     private static final int[] NOBODY = {};
+    private static final byte[] UNCHANGED = Texts.toBytes(Component.empty());
 
     /** What a bar looks like. The numbers are those of the bridge. */
     record Look(Component title, float progress, int color, int style, int flags) {}
@@ -26,7 +27,8 @@ final class WireBar {
     }
 
     void update(Look look, int parts) {
-        Live.core().barUpdate(id, parts, Texts.toBytes(look.title), look.progress, look.color, look.style, look.flags);
+        byte[] title = (parts & bit(BarPart.TITLE)) == 0 ? UNCHANGED : Texts.toBytes(look.title);
+        Live.core().barUpdate(id, parts, title, look.progress, look.color, look.style, look.flags);
     }
 
     void add(Player player) {

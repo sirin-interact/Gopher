@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math/rand/v2"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -335,6 +336,91 @@ func TestSamePlacesAreWrittenOnce(t *testing.T) {
 			t.Errorf("%d writes before and %d after the first save of %s", before, n, records)
 		}
 		f.checkTaken(t, "saved again", taken(t, true, records))
+	}
+}
+
+// saveInterestBefore is how records were saved when each was compressed before anybody looked whether the file has the same.
+func (s *Store) saveInterestBefore(tb testing.TB, k regionKey, images []*world.Image) {
+	tb.Helper()
+	b := new(buffers)
+	r, done, err := s.files.use(k, true)
+	must(tb, err)
+	defer done()
+	var records []record
+	for _, im := range images {
+		c, i := s.pack(im, b), indexOf(im.Pos)
+		var interest []byte
+		if c.places != nil {
+			interest = s.record(c.places, b)
+		}
+		if interest == nil && !r.has(i) {
+			continue
+		}
+		raw, err := s.read(k, im.Pos, b)
+		must(tb, err)
+		if c.known {
+			if c.places == nil || !bytes.Equal(raw, c.places) {
+				records = append(records, record{index: i, kind: byte(s.compress), data: interest})
+			}
+			continue
+		}
+		if _, poi, err := nbt.Decode(raw); err == nil && distrust(poi) {
+			records = append(records, record{index: i, kind: byte(s.compress), data: s.record(nbt.Encode(nil, "", poi), b)})
+		}
+	}
+	must(tb, r.put(records))
+}
+
+// TestPlacesOnDiskAreTheSameAsBefore saves chunks of a region with places that come, stay, change and go.
+func TestPlacesOnDiskAreTheSameAsBefore(t *testing.T) {
+	for _, how := range []Compression{Deflate, LZ4, None} {
+		now := newFixture(t, 5141, func(o *Options) { o.Compression = how })
+		before := newFixture(t, 5141, func(o *Options) { o.Compression = how })
+		rng := rand.New(rand.NewPCG(uint64(how), 1))
+		var columns []*world.Column
+		for x := range int32(12) {
+			c := now.dim.NewColumn(geom.ChunkPos{X: x, Z: x * 5 % 7})
+			c.Extra = nbt.NewCompound()
+			columns = append(columns, c)
+		}
+		written := 0
+		for round := range 400 {
+			var images, same []*world.Image
+			for _, i := range rng.Perm(len(columns))[:1+rng.IntN(4)] {
+				c := columns[i]
+				switch n := rng.IntN(8); {
+				case n == 0:
+					c.Extra.Delete(world.InterestKey)
+				case n == 1:
+					c.Extra.Put(world.InterestKey, taken(t, true, ""))
+				case n < 5:
+					var list []string
+					for range 1 + rng.IntN(40) {
+						list = append(list, fmt.Sprintf(`{pos:[I;%d,%d,%d],type:"minecraft:home",free_tickets:%d}`,
+							c.Pos.X<<4+rng.Int32N(16), rng.Int32N(200)-60, c.Pos.Z<<4+rng.Int32N(16), rng.IntN(2)))
+					}
+					c.Extra.Put(world.InterestKey, taken(t, rng.IntN(2) == 0, strings.Join(list, ",")))
+				}
+				images, same = append(images, now.Freeze(c, nil)), append(same, before.Freeze(c, nil))
+			}
+			must(t, now.saveRegion(now.region(now.dim.Key, regionDir, images[0].Pos), images))
+			k := before.region(before.dim.Key, poiDir, images[0].Pos)
+			before.saveInterestBefore(t, k, same)
+			name := (&region{dir: k.dir, x: k.x, z: k.z}).name()
+			got, want := bytes.Clone(now.disk.files[name]), bytes.Clone(before.disk.files[name])
+			if written += len(want); len(want) > 0 {
+				clear(want[sector : tables*sector]) // when each chunk was saved
+			}
+			if len(got) > 0 {
+				clear(got[sector : tables*sector])
+			}
+			if !bytes.Equal(got, want) {
+				t.Fatalf("compression %d, round %d: the file has %d bytes, before it had %d, or others", how, round, len(got), len(want))
+			}
+		}
+		if written == 0 {
+			t.Error("nothing was written")
+		}
 	}
 }
 

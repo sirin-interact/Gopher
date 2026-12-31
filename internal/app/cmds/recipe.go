@@ -80,7 +80,7 @@ func (c *Commands) recipe(src *Source, line *command.Context) (int, error) {
 	if c.env.Data.Version.Protocol >= changedRecipes {
 		targets, told = changed, total
 	}
-	key, who := c.about(answer+".success", bodies(targets))
+	key, who := c.about(src, answer+".success", bodies(targets))
 	c.report(src, key, told, who)
 	return total, nil
 }

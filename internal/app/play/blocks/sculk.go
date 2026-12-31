@@ -197,7 +197,8 @@ func (l *level) listen(e *ear, what registry.ID, frequency uint8, at geom.Vec3, 
 	if b.hot&Hearings != 0 && !b.env.Listener.Hearing(l.place(e.at, s), what, by) {
 		return
 	}
-	d.heard = &v
+	heard := v // most vibrations end before, and cost no memory
+	d.heard = &heard
 	if !e.listed {
 		e.listed = true
 		l.stirred = append(l.stirred, e)

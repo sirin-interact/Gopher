@@ -405,7 +405,7 @@ func (c *client) set(p geom.BlockPos, s registry.State) {
 // check compares the client with the server.
 func (c *client) check() {
 	c.Helper()
-	center := chunkOf(c.body.Body.Pos)
+	center := c.body.Body.Pos.Chunk()
 	if c.center == nil || *c.center != center {
 		c.Fatalf("client %d is centered on %v, not %v", c.link.Num, c.center, center)
 	}
@@ -417,7 +417,7 @@ func (c *client) check() {
 	}
 	want := map[int32]bool{}
 	for _, e := range c.level.Ents.(*publishtest.Store).Entities {
-		p := chunkOf(e.Body.Pos)
+		p := e.Body.Pos.Chunk()
 		if e == c.body || e.Type == markerType || c.chunks[p] == nil || distance(p, center) > testData().Entities[e.Type].TrackRange || c.Hides(e.UUID) || c.isHiddenSpectator(e) || c.isTooHigh(e) {
 			continue
 		}

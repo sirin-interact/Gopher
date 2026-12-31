@@ -55,7 +55,7 @@ func (c *Commands) addList() {
 		})).
 		Then(command.Word("uuids").Do(c.do(func(src *Source, _ *command.Context) (int, error) {
 			return c.list(src, func(p Player) text.Text {
-				return command.Translate("commands.list.nameAndId", p.Login(), formatUUID(p.Body().UUID))
+				return command.Translate("commands.list.nameAndId", p.Login(), p.Body().UUID.String())
 			})
 		}))))
 }

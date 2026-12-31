@@ -264,28 +264,37 @@ func (o ops) BlockSetMany(w int32, list []BlockSet, physics bool) (int32, error)
 	return int32(a.game.Blocks.SetAll(l, kept, physics)), nil
 }
 
-// spread turns the wire form of some blocks of a section into the cells and their states.
-func (e *Cells) spread(cells *world.Cells, states *[world.Volume]uint16) error {
-	n := world.Volume
+// chosen reads the mask of the wire form of some blocks of a section. It fails when the states are not one for each of them or
+// the same one for all.
+func (e *Cells) chosen(cells *world.Cells) (n int, err error) {
 	switch len(e.Mask) {
 	case 0:
+		n = world.Volume
 		for i := range cells {
 			cells[i] = math.MaxUint64
 		}
 	case len(cells) * 8:
-		n = 0
 		for i := range cells {
 			cells[i] = binary.LittleEndian.Uint64(e.Mask[8*i:])
 			n += bits.OnesCount64(cells[i])
 		}
 	default:
-		return fmt.Errorf("%w: a mask of %d bytes", ErrArgument, len(e.Mask))
+		return 0, fmt.Errorf("%w: a mask of %d bytes", ErrArgument, len(e.Mask))
+	}
+	if len(e.States) != stateBytes && len(e.States) != n*stateBytes {
+		return 0, fmt.Errorf("%w: %d bytes of states for %d blocks", ErrArgument, len(e.States), n)
+	}
+	return n, nil
+}
+
+// spread turns the wire form into the cells and their states.
+func (e *Cells) spread(cells *world.Cells, states *[world.Volume]uint16) error {
+	if _, err := e.chosen(cells); err != nil {
+		return err
 	}
 	step := stateBytes
 	if len(e.States) == stateBytes {
 		step = 0
-	} else if len(e.States) != n*stateBytes {
-		return fmt.Errorf("%w: %d bytes of states for %d blocks", ErrArgument, len(e.States), n)
 	}
 	at := 0
 	cells.Each(func(i int) {
@@ -302,13 +311,14 @@ func (o ops) BlockEdit(w int32, list []Cells) ([]int32, error) {
 	}
 	var mask world.Cells
 	for i := range list {
-		if err := list[i].spread(&mask, &a.wanted); err != nil {
-			return nil, err
-		}
-		var err error
-		mask.Each(func(i int) { err = cmp.Or(err, a.checkState(registry.State(a.wanted[i]))) })
+		n, err := list[i].chosen(&mask)
 		if err != nil {
 			return nil, err
+		}
+		for at := 0; n > 0 && at < len(list[i].States); at += stateBytes { // which has one state when it is the same for all
+			if err := a.checkState(registry.State(binary.LittleEndian.Uint16(list[i].States[at:]))); err != nil {
+				return nil, err
+			}
 		}
 		if _, c, err := a.chunk(w, geom.ChunkPos{X: list[i].X, Z: list[i].Z}); err != nil {
 			return nil, err
@@ -456,12 +466,12 @@ func (o ops) BlockSetBiomes(w, x, y, z int32, biomes []byte) error {
 	return nil
 }
 
-func (o ops) BlockBreakNaturally(w int32, p geom.BlockPos, tool item.Stack) (bool, error) {
+func (o ops) BlockBreakNaturally(w int32, p geom.BlockPos, tool item.Stack, suits bool) (bool, error) {
 	l, ok, err := o.api.changing(w, p)
-	return ok && err == nil && o.api.game.Blocks.Break(l, p, tool), err
+	return ok && err == nil && o.api.game.Blocks.Break(l, p, tool, suits), err
 }
 
-func (o ops) BlockDrops(w int32, p geom.BlockPos, tool item.Stack, by int32) ([]item.Stack, error) {
+func (o ops) BlockDrops(w int32, p geom.BlockPos, tool item.Stack, suits bool, by int32) ([]item.Stack, error) {
 	e, err := o.api.optional(by)
 	if err != nil {
 		return nil, err
@@ -470,5 +480,5 @@ func (o ops) BlockDrops(w int32, p geom.BlockPos, tool item.Stack, by int32) ([]
 	if err != nil || !ok {
 		return nil, err
 	}
-	return o.api.game.Blocks.Drops(l, p, tool, e), nil
+	return o.api.game.Blocks.Drops(l, p, tool, suits, e), nil
 }

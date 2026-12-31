@@ -125,17 +125,17 @@ func (c *Commands) dimensions() []key.Key {
 
 // enter goes to the place in another dimension that a portal would lead to.
 func (c *Commands) enter(s *Source, line *command.Context) error {
-	name, levels := command.Value[key.Key](line, "dimension"), c.env.Levels()
-	i := slices.IndexFunc(levels, func(l *tick.Level) bool { return l.Dim.Key == name })
-	if i < 0 {
+	name := command.Value[key.Key](line, "dimension")
+	l := c.levelNamed(name)
+	if l == nil {
 		return command.Fail("argument.dimension.invalid", name)
 	}
 	if s.Level != nil {
-		scale := coordinateScale(s.Level) / coordinateScale(levels[i])
+		scale := coordinateScale(s.Level) / coordinateScale(l)
 		s.Pos.X *= scale
 		s.Pos.Z *= scale
 	}
-	s.Level = levels[i]
+	s.Level = l
 	return nil
 }
 

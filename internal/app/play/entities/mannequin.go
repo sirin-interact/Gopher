@@ -7,6 +7,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/entity/path"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
@@ -166,8 +167,8 @@ func profiled(_ *Entities, v any) any {
 		return nbt.NewCompound()
 	}
 	for _, name := range [...]string{"texture", "cape", "elytra"} {
-		if at, ok := saved.String(name); ok && string(canonical(at)) != at {
-			saved = saved.Clone().Put(name, string(canonical(at)))
+		if at, ok := saved.String(name); ok && string(key.Full(at)) != at {
+			saved = saved.Clone().Put(name, string(key.Full(at)))
 		}
 	}
 	return saved

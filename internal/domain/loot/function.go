@@ -562,7 +562,7 @@ func (p *parser) copyState(n datafile.Node) modifier {
 			}
 		}
 		for _, name := range names {
-			if v, ok := property(c.Data, *x.State, name); ok {
+			if v, ok := c.Data.BlockOf(*x.State).Value(*x.State, name); ok {
 				state.Put(name, v)
 			}
 		}

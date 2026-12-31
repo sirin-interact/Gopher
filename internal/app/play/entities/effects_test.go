@@ -115,6 +115,15 @@ func TestStrongerEffectsCoverWeakerOnes(t *testing.T) {
 	if !b.afflict(p.Entity, "speed", 0, Endless) || b.afflict(p.Entity, "speed", 0, 1000) {
 		t.Error("nothing lasts longer than an effect without an end")
 	}
+	b.afflict(p.Entity, "haste", 1, 40)
+	for _, x := range p.Effects() {
+		if got, ok := p.Affected(x.ID); !ok || got != x {
+			t.Errorf("%+v is told as %+v", x, got)
+		}
+	}
+	if x, ok := p.Affected(b.effect("poison")); ok {
+		t.Errorf("poison is told as %+v", x)
+	}
 }
 
 func TestEffectsAreSaved(t *testing.T) {
