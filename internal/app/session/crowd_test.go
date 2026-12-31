@@ -94,13 +94,7 @@ func realCodec(tb testing.TB) (*codec.Codec, *registry.Data) {
 	reg("minecraft:entity_type", []string{"player", "cow"})
 	reg("minecraft:dimension_type", []string{"overworld"})
 	reg("minecraft:chat_type", []string{"chat"})
-	cells := func(p world.Packed) codec.Cells { return codec.Cells(p) }
-	c, err := codec.New(codec.Config{Table: codec.NewTable(), Data: d, Packets: names, Views: codec.Views{
-		Blocks: func(c *world.Column, i int) codec.Cells { return cells(c.Blocks(i)) },
-		Biomes: func(c *world.Column, i int) codec.Cells { return cells(c.Biomes(i)) },
-		Sky:    func(c *world.Column, i int) *[2048]byte { return (*[2048]byte)(c.Levels(world.Sky, i)) },
-		Glow:   func(c *world.Column, i int) *[2048]byte { return (*[2048]byte)(c.Levels(world.Glow, i)) },
-	}})
+	c, err := codec.New(codec.Config{Table: codec.NewTable(), Data: d, Packets: names})
 	if err != nil {
 		tb.Fatal(err)
 	}
