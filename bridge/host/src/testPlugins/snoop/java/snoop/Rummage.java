@@ -798,7 +798,7 @@ final class Rummage {
         invoke(invoke(handle, "getItemBySlot", helmet), "setDamageValue", 7);
         expect("The damage of the helmet", 7, ((Damageable) mine.getHelmet().getItemMeta()).getDamage());
         invoke(invoke(inventory, "getItem", 39), "shrink", 1);
-        expect("That the helmet is gone", true, mine.getHelmet() == null);
+        expect("That the helmet is gone", true, mine.getHelmet().isEmpty());
 
         mine.setItem(22, new ItemStack(Material.CARROT, 10));
         mine.setItem(23, new ItemStack(Material.POTATO, 10));
