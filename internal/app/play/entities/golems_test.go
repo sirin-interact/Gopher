@@ -1230,6 +1230,8 @@ func TestCopperGolemBecomesAStatue(t *testing.T) {
 			e.Set(b.known.customName, &rusty)
 			g := m.Nature.(*CopperGolem)
 			g.Weather, m.Gear[MainHand], m.Gear[Saddle], m.Gear[Head] = copperGolemOxidized, b.stack("cobblestone", 7), b.stack("poppy", 1), b.stack("iron_helmet", 1)
+			SetDropChance(e, MainHand, alwaysDropped)
+			SetDropChance(e, Saddle, 1)
 			if x.waxed {
 				g.Older = copperGolemWaxed
 			}
@@ -1247,7 +1249,7 @@ func TestCopperGolemBecomesAStatue(t *testing.T) {
 			equal(t, "name", nbt.Equal(name, rusty.Value), true)
 			equal(t, "sound", b.heard("minecraft:entity.copper_golem_become_statue"), 1)
 			left := b.dropped()
-			equal(t, "drops", [3]int32{left["minecraft:cobblestone"], left["minecraft:poppy"], left["minecraft:iron_helmet"]}, [3]int32{7, 1, 1})
+			equal(t, "drops", [3]int32{left["minecraft:cobblestone"], left["minecraft:poppy"], left["minecraft:iron_helmet"]}, [3]int32{7, 0, 0})
 		}
 		b := newPackLab(t, v, &testSky{})
 		e, m := b.put("copper_golem", 0.5, 64, 0.5)
@@ -1286,6 +1288,7 @@ func TestCopperGolemGoneBeforeItIsAStatue(t *testing.T) {
 	b := newPackLab(t, "26.4.1", &testSky{})
 	e, m := b.put("copper_golem", 0.5, 64, 0.5)
 	m.Nature.(*CopperGolem).Weather, m.Gear[MainHand] = copperGolemOxidized, b.stack("cobblestone", 7)
+	SetDropChance(e, MainHand, alwaysDropped)
 	b.env.Ground = golemGround{removes: func() { b.exit(e, entity.Discarded) }}
 	copperGolemSets(b.Entities, e, m, nil)
 	equal(t, "drops", len(b.dropped()), 0)
