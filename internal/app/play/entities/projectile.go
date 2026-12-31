@@ -64,6 +64,7 @@ type Projectile struct {
 	dice      dice
 	work      func(*tick.Tick)
 	landing   Impact           // what it has hit last
+	flew      geom.Vec3        // its speed while it hurts somebody by hitting him, for the push
 	passes    func(*tick.Tick) // lets the portal it is in work
 }
 
@@ -554,7 +555,10 @@ func (s *Entities) strikesAt(e *entity.Entity, x *Projectile, d impact) {
 	if !s.env.Listener.Striking(e, &h) || !s.in(r, e) || h.Entity != nil && (!s.in(r, h.Entity) || s.dodges(h.Entity, e, x)) {
 		return
 	}
-	x.landing = h
+	if x.landing = h; !x.flight.breaks {
+		x.flew = d.speed
+		defer func() { x.flew = geom.Vec3{} }()
+	}
 	if !x.flight.arrow {
 		if h.Entity != nil && x.flight.harm == "" && !x.flight.breaks {
 			points := float32(0)
