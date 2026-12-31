@@ -238,6 +238,9 @@ func (c *Commands) giveLoot(src *Source, line *command.Context, stacks []item.St
 	}
 	for p := range playing(players) {
 		for _, s := range stacks {
+			if gone(p) {
+				break
+			}
 			n := c.carried(p, s)
 			if n > 0 {
 				c.env.Inventories.Give(p, s.WithCount(n))
