@@ -1387,7 +1387,7 @@ type Core interface {
 	BlockSet(w int32, p geom.BlockPos, s registry.State, physics bool) (uint32, error)                                           // op 200, main, loads
 	BlockSetMany(w int32, list []BlockSet, physics bool) (int32, error)                                                          // op 201, main, loads
 	BlockSetEntity(w int32, p geom.BlockPos, data any) error                                                                     // op 202, main, loads
-	BlockBreakNaturally(w int32, p geom.BlockPos, tool item.Stack) (bool, error)                                                 // op 203, main, loads
+	BlockBreakNaturally(w int32, p geom.BlockPos, tool item.Stack, suits bool) (bool, error)                                     // op 203, main, loads
 	WorldChunk(w int32, x int32, z int32, load bool) (bool, error)                                                               // op 210, main, loads
 	WorldChunkAsync(w int32, x int32, z int32, gen bool, token int64) error                                                      // op 211, sync, oneway
 	WorldLoaded(w int32, x int32, z int32) (bool, error)                                                                         // op 212, sync, pure
@@ -1469,7 +1469,7 @@ type Core interface {
 	WorldSetBorder(w int32, b Border) error                                                                                      // op 311, main
 	WorldTickets(w int32, x int32, z int32, plugin string, add bool) (bool, error)                                               // op 312, main
 	BlockSetBiome(w int32, p geom.BlockPos, biome int32) error                                                                   // op 313, main, loads
-	BlockDrops(w int32, p geom.BlockPos, tool item.Stack, by int32) ([]item.Stack, error)                                        // op 314, main
+	BlockDrops(w int32, p geom.BlockPos, tool item.Stack, suits bool, by int32) ([]item.Stack, error)                            // op 314, main
 	WorldEffect(w int32, p geom.BlockPos, id int32, data int32, to []int32) error                                                // op 315, free, oneway
 	WorldChunkData(w int32, x int32, z int32) (any, error)                                                                       // op 316, sync, loads
 	WorldSetChunkData(w int32, x int32, z int32, data any) error                                                                 // op 317, main, loads
@@ -1639,7 +1639,7 @@ type Core interface {
 	PlayerHit(p int32, id int32) error                                                                                           // op 836, main
 	EntityHeal(id int32, amount float64, reason string) error                                                                    // op 837, main
 	EntityHurt(id int32, amount float64, type_ int32, by int32, direct int32, at *Loc) error                                     // op 838, main
-	BlockBreakWhole(w int32, p geom.BlockPos, tool item.Stack) (bool, error)                                                     // op 839, main, loads
+	BlockBreakWhole(w int32, p geom.BlockPos, tool item.Stack, suits bool) (bool, error)                                         // op 839, main, loads
 	ServerUsage() (Usage, error)                                                                                                 // op 900, free
 	ServerRuleDefault(name string) (string, error)                                                                               // op 901, sync
 	ServerWords() ([]string, error)                                                                                              // op 910, free
@@ -1739,7 +1739,7 @@ func (Unsupported) BlockSetMany(int32, []BlockSet, bool) (ret int32, err error) 
 	return ret, ErrUnsupported
 }
 func (Unsupported) BlockSetEntity(int32, geom.BlockPos, any) error { return ErrUnsupported }
-func (Unsupported) BlockBreakNaturally(int32, geom.BlockPos, item.Stack) (ret bool, err error) {
+func (Unsupported) BlockBreakNaturally(int32, geom.BlockPos, item.Stack, bool) (ret bool, err error) {
 	return ret, ErrUnsupported
 }
 func (Unsupported) WorldChunk(int32, int32, int32, bool) (ret bool, err error) {
@@ -1865,7 +1865,7 @@ func (Unsupported) WorldTickets(int32, int32, int32, string, bool) (ret bool, er
 	return ret, ErrUnsupported
 }
 func (Unsupported) BlockSetBiome(int32, geom.BlockPos, int32) error { return ErrUnsupported }
-func (Unsupported) BlockDrops(int32, geom.BlockPos, item.Stack, int32) (ret []item.Stack, err error) {
+func (Unsupported) BlockDrops(int32, geom.BlockPos, item.Stack, bool, int32) (ret []item.Stack, err error) {
 	return ret, ErrUnsupported
 }
 func (Unsupported) WorldEffect(int32, geom.BlockPos, int32, int32, []int32) error {
@@ -2115,7 +2115,7 @@ func (Unsupported) PlayerMine(int32, geom.BlockPos) (ret bool, err error)      {
 func (Unsupported) PlayerHit(int32, int32) error                               { return ErrUnsupported }
 func (Unsupported) EntityHeal(int32, float64, string) error                    { return ErrUnsupported }
 func (Unsupported) EntityHurt(int32, float64, int32, int32, int32, *Loc) error { return ErrUnsupported }
-func (Unsupported) BlockBreakWhole(int32, geom.BlockPos, item.Stack) (ret bool, err error) {
+func (Unsupported) BlockBreakWhole(int32, geom.BlockPos, item.Stack, bool) (ret bool, err error) {
 	return ret, ErrUnsupported
 }
 func (Unsupported) ServerUsage() (ret Usage, err error)              { return ret, ErrUnsupported }

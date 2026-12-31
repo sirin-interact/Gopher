@@ -466,12 +466,12 @@ func (o ops) BlockSetBiomes(w, x, y, z int32, biomes []byte) error {
 	return nil
 }
 
-func (o ops) BlockBreakNaturally(w int32, p geom.BlockPos, tool item.Stack) (bool, error) {
+func (o ops) BlockBreakNaturally(w int32, p geom.BlockPos, tool item.Stack, suits bool) (bool, error) {
 	l, ok, err := o.api.changing(w, p)
-	return ok && err == nil && o.api.game.Blocks.Break(l, p, tool), err
+	return ok && err == nil && o.api.game.Blocks.Break(l, p, tool, suits), err
 }
 
-func (o ops) BlockDrops(w int32, p geom.BlockPos, tool item.Stack, by int32) ([]item.Stack, error) {
+func (o ops) BlockDrops(w int32, p geom.BlockPos, tool item.Stack, suits bool, by int32) ([]item.Stack, error) {
 	e, err := o.api.optional(by)
 	if err != nil {
 		return nil, err
@@ -480,5 +480,5 @@ func (o ops) BlockDrops(w int32, p geom.BlockPos, tool item.Stack, by int32) ([]
 	if err != nil || !ok {
 		return nil, err
 	}
-	return o.api.game.Blocks.Drops(l, p, tool, e), nil
+	return o.api.game.Blocks.Drops(l, p, tool, suits, e), nil
 }

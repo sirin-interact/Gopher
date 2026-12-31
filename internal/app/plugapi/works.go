@@ -38,7 +38,7 @@ type Works interface {
 	// Mine lets a player break a block with what it holds, however far it is.
 	Mine(p *entities.Player, at geom.BlockPos) bool
 	// BreakWhole destroys a block with the drops and the experience that a tool gets from it.
-	BreakWhole(l *tick.Level, at geom.BlockPos, tool item.Stack) bool
+	BreakWhole(l *tick.Level, at geom.BlockPos, tool item.Stack, suits bool) bool
 	// Lectern returns the one at a place, or nil.
 	Lectern(l *tick.Level, at geom.BlockPos) *container.Lectern
 

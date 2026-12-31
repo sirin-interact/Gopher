@@ -166,7 +166,7 @@ func (b *Beings) Wearer(at blocks.Place, way geom.Face, s item.Stack) *entity.En
 const throwPause = 10 // ticks until a thrown item can be picked up
 
 func (b *Beings) Throw(l *tick.Level, at, speed geom.Vec3, s item.Stack) {
-	b.Ents.DropItem(l, at, speed, s, throwPause)
+	b.Ents.Spill(l, at, speed, s, throwPause)
 }
 
 func (b *Beings) Award(l *tick.Level, at geom.Vec3, points int32) { b.Ents.Award(l, at, points) }

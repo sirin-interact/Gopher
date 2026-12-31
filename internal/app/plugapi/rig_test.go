@@ -330,11 +330,11 @@ func (m *masonry) SetSaved(_ *tick.Level, at geom.BlockPos, data *nbt.Compound) 
 	return true
 }
 
-func (m *masonry) Break(l *tick.Level, at geom.BlockPos, _ item.Stack) bool {
+func (m *masonry) Break(l *tick.Level, at geom.BlockPos, _ item.Stack, _ bool) bool {
 	return m.Set(l, at, 0, true)
 }
 
-func (m *masonry) Drops(l *tick.Level, at geom.BlockPos, _ item.Stack, _ *entity.Entity) []item.Stack {
+func (m *masonry) Drops(l *tick.Level, at geom.BlockPos, _ item.Stack, _ bool, _ *entity.Entity) []item.Stack {
 	if s, _ := l.Blocks.Get(at); s == 0 {
 		return nil
 	}

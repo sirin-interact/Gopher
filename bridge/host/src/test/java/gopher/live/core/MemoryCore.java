@@ -1251,6 +1251,7 @@ public final class MemoryCore implements Link {
                 CoreWorld world = world(in.i32());
                 Pos at = in.pos();
                 in.item();
+                in.bool();
                 boolean solid = world.get(at.x(), at.y(), at.z()) != world.air();
                 set(world, at.x(), at.y(), at.z(), world.air());
                 out.bool(solid);
@@ -1805,6 +1806,7 @@ public final class MemoryCore implements Link {
                 CoreWorld world = world(in.i32());
                 Pos at = in.pos();
                 in.item();
+                in.bool();
                 in.i32();
                 Material block = Values.current().blocks().ofState(world.get(at.x(), at.y(), at.z())).material();
                 out.list(block.isAir() || !block.isItem() ? List.of() : List.of(new Item(item(block), 1, new byte[0])),

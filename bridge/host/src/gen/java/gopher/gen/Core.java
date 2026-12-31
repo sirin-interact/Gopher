@@ -363,7 +363,7 @@ public final class Core {
     }
 
     /** Op 203, main, loads. */
-    public boolean blockBreakNaturally(int w, int pX, int pY, int pZ, Item tool) {
+    public boolean blockBreakNaturally(int w, int pX, int pY, int pZ, Item tool, boolean suits) {
         Stack.check(203);
         Port port = link.port(Link.MAIN);
         Out req = port.out;
@@ -372,6 +372,7 @@ public final class Core {
         req.i32(pY);
         req.i32(pZ);
         req.item(tool);
+        req.bool(suits);
         In ans = port.call(203);
         return ans.bool();
     }
@@ -1289,7 +1290,7 @@ public final class Core {
     }
 
     /** Op 314, main. */
-    public List<Item> blockDrops(int w, int pX, int pY, int pZ, Item tool, int by) {
+    public List<Item> blockDrops(int w, int pX, int pY, int pZ, Item tool, boolean suits, int by) {
         Stack.check(314);
         Port port = link.port(Link.MAIN);
         Out req = port.out;
@@ -1298,6 +1299,7 @@ public final class Core {
         req.i32(pY);
         req.i32(pZ);
         req.item(tool);
+        req.bool(suits);
         req.i32(by);
         In ans = port.call(314);
         return ans.list(In::item);
@@ -3185,7 +3187,7 @@ public final class Core {
     }
 
     /** Op 839, main, loads. */
-    public boolean blockBreakWhole(int w, int pX, int pY, int pZ, Item tool) {
+    public boolean blockBreakWhole(int w, int pX, int pY, int pZ, Item tool, boolean suits) {
         Stack.check(839);
         Port port = link.port(Link.MAIN);
         Out req = port.out;
@@ -3194,6 +3196,7 @@ public final class Core {
         req.i32(pY);
         req.i32(pZ);
         req.item(tool);
+        req.bool(suits);
         In ans = port.call(839);
         return ans.bool();
     }
