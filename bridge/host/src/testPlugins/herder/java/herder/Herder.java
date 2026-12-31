@@ -423,9 +423,16 @@ public final class Herder extends JavaPlugin {
         Reputation good = new Reputation(java.util.Map.of(ReputationType.MAJOR_POSITIVE, 20));
         villager.setReputation(alice.getUniqueId(), good);
         same(20, villager.getReputation(alice.getUniqueId()).getReputation(ReputationType.MAJOR_POSITIVE), "what it thinks of Alice");
-        check(villager.sleep(villager.getLocation()) && villager.isSleeping(), "the villager does not sleep");
+        check(!villager.sleep(villager.getLocation()) && !villager.isSleeping(), "the villager sleeps without a bed");
+        org.bukkit.block.Block head = villager.getLocation().getBlock().getRelative(2, 0, 0);
+        org.bukkit.block.Block foot = head.getRelative(0, 0, 1);
+        head.setBlockData(getServer().createBlockData("minecraft:red_bed[part=head,facing=north]"), false);
+        foot.setBlockData(getServer().createBlockData("minecraft:red_bed[part=foot,facing=north]"), false);
+        check(villager.sleep(head.getLocation()) && villager.isSleeping(), "the villager does not sleep");
         villager.wakeup();
         check(!villager.isSleeping(), "the villager does not wake up");
+        head.setType(Material.AIR, false);
+        foot.setType(Material.AIR, false);
         villager.setProfession(Villager.Profession.LIBRARIAN);
         int offers = villager.getRecipeCount();
         check(offers > 0 && villager.addTrades(1) && villager.getRecipeCount() == offers + 1, "a librarian has " + offers + " offers");
