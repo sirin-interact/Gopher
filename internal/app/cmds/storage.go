@@ -69,20 +69,19 @@ func (c *Commands) storageHolder(name key.Key) *holder {
 		if err != nil {
 			return err
 		}
-		data := s.data[path]
+		data, existed := s.data[path]
 		switch {
-		case data == nil:
+		case !existed:
 			data = nbt.NewCompound()
 		case s.lent[path]:
 			data = data.Clone()
 			s.data[path] = data
 			delete(s.lent, path)
 		}
-		if err := change(data); err != nil {
-			return err
+		if err = change(data); err == nil || existed { // what a change did before it failed stays
+			s.data[path], s.changed = data, true
 		}
-		s.data[path], s.changed = data, true
-		return nil
+		return err
 	}
 	return h
 }
@@ -96,7 +95,9 @@ func (c *Commands) Storages() map[key.Key]*nbt.Compound {
 		}
 		contents := nbt.NewCompound()
 		for _, path := range slices.Sorted(maps.Keys(s.data)) {
-			contents.Put(path, s.data[path])
+			if s.data[path].Len() > 0 {
+				contents.Put(path, s.data[path])
+			}
 			s.lent[path] = true
 		}
 		files[key.Key(space+storageFile)] = nbt.NewCompound().Put("contents", contents)

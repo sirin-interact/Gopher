@@ -1,6 +1,9 @@
 package cmds
 
 import (
+	"cmp"
+	"slices"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -24,18 +27,21 @@ const (
 )
 
 // show prints data in the colours of the game.
-func show(v any) text.Text { return printData(v, " ") }
+func show(v any) text.Text { return (&dataPrinter{gap: " "}).print(v) }
 
 // excerpt is the data in the message of a failure, without colours. It is empty when nobody will read it.
 func excerpt(src *Source, v any) string {
 	if src.mute || src.forked {
 		return ""
 	}
-	return new(command.Lang).Plain(printData(v, ""))
+	s := nbt.Sorted(withoutWrappers(v))
+	if len(s) > shownBytes {
+		s = strings.ToValidUTF8(s[:shownBytes], "") + "..."
+	}
+	return s
 }
 
-func printData(v any, gap string) text.Text {
-	p := dataPrinter{gap: gap}
+func (p *dataPrinter) print(v any) text.Text {
 	p.value(v, 1)
 	p.flush()
 	return text.Text{Value: nbt.NewCompound().Put("text", "").Put("extra", nbt.NewList(nbt.CompoundKind, p.parts...))}
@@ -44,6 +50,7 @@ func printData(v any, gap string) text.Text {
 // dataPrinter collects one part for each piece of text in the same colour.
 type dataPrinter struct {
 	gap   string // behind commas and colons
+	loud  bool   // bytes in arrays have a capital letter
 	parts []any
 	piece strings.Builder
 	color string
@@ -91,7 +98,15 @@ func (p *dataPrinter) value(v any, depth int) {
 	case *nbt.List:
 		p.list("", len(v.Items), depth, func(i int) any { return nbt.Unwrap(v.Items[i]) })
 	case []byte:
-		p.list("B", len(v), depth, func(i int) any { return int8(v[i]) })
+		p.list("B", len(v), depth, func(i int) any {
+			if p.loud {
+				return loudByte(v[i])
+			}
+			return int8(v[i])
+		})
+	case loudByte:
+		p.write(numberColor, strconv.Itoa(int(v)))
+		p.write(suffixColor, "B")
 	case []int32:
 		p.list("I", len(v), depth, func(i int) any { return v[i] })
 	case []int64:
@@ -105,6 +120,8 @@ func (p *dataPrinter) value(v any, depth int) {
 	}
 }
 
+type loudByte int8
+
 func (p *dataPrinter) quoted(color, s string) {
 	s = nbt.Format(s)
 	p.write("", s[:1])
@@ -114,15 +131,18 @@ func (p *dataPrinter) quoted(color, s string) {
 
 func (p *dataPrinter) compound(c *nbt.Compound, depth int) {
 	if depth > shownDepth {
-		p.write("", "{...}")
+		p.write("", "{<...>}")
 		return
 	}
 	p.write("", "{")
-	for i := 0; i < c.Len() && !p.full; i++ {
+	for i, at := range hashed(c) {
+		if p.full {
+			break
+		}
 		if i > 0 {
 			p.write("", ","+p.gap)
 		}
-		k, v := c.At(i)
+		k, v := c.At(at)
 		if bareKey(k) {
 			p.write(keyColor, k)
 		} else {
@@ -134,16 +154,30 @@ func (p *dataPrinter) compound(c *nbt.Compound, depth int) {
 	p.write("", "}")
 }
 
+// hashed returns the places of the entries of c in the order of a hash map of Java, in which the game shows them.
+func hashed(c *nbt.Compound) []int {
+	places, at := make([]int, c.Len()), make([]uint32, c.Len())
+	for i := range places {
+		k, _ := c.At(i)
+		places[i], at[i] = i, bucket(k, c.Len())
+	}
+	slices.SortStableFunc(places, func(x, y int) int { return cmp.Compare(at[x], at[y]) })
+	return places
+}
+
 // list prints a list, or an array when its kind has a letter.
 func (p *dataPrinter) list(letter string, n, depth int, at func(int) any) {
 	if depth > shownDepth {
-		p.write("", "[...]")
+		p.write("", "[<...>]")
 		return
 	}
 	p.write("", "[")
 	if letter != "" {
 		p.write(suffixColor, letter)
-		p.write("", ";"+p.gap)
+		p.write("", ";")
+		if n > 0 {
+			p.write("", p.gap)
+		}
 	}
 	for i := 0; i < n && !p.full; i++ {
 		if i > 0 {

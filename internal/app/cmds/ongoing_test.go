@@ -127,6 +127,19 @@ func TestSchedule(t *testing.T) {
 	s.c.env.Saved = func(key.Key) (*nbt.Compound, error) { return file, nil }
 	s.passed = 300
 	pass(1, "a", "b")
+
+	for protocol, want := range map[int32][3]string{
+		protocol26_4 - 1: {"commands.schedule.created.tag(minecraft:tick, 2147483647, 2147488948)", "commands.schedule.created.tag(test:no, 1, 5302)", "commands.function.scheduled.no_functions(test:no)"},
+		protocol26_4:     {"argument.time.tick_count_too_high", "arguments.function.tag.unknown(test:no)", "arguments.function.tag.unknown(test:no)"},
+	} {
+		s.data.Version.Protocol = protocol
+		c := New(s.env())
+		for i, line := range []string{"schedule function #tick 200000d", "schedule function #test:no 1t", "function #test:no"} {
+			s.console = nil
+			c.Run(c.ConsoleSource(true), line)
+			equal(t, line, s.console[0], want[i])
+		}
+	}
 }
 
 // Functions of every tick see the time before it goes on, and what they schedule for the next one runs behind them.

@@ -302,6 +302,14 @@ func TestEggsWithoutFiles(t *testing.T) {
 	}
 }
 
+func TestSwitch(t *testing.T) {
+	for name, want := range map[key.Key]bool{"gameplay/water_evaporates": true, "minecraft:audio/firefly_bush_sounds": true, "minecraft:gameplay/sky_light_level": false, "minecraft:gameplay/bed_rule": false, "test:nobody_knows": false} {
+		if got := ambience.Switch(779, name); got != want {
+			t.Errorf("%s: %v", name, got)
+		}
+	}
+}
+
 func BenchmarkNew(b *testing.B) {
 	dir := os.Getenv("GOPHER_PACK_DIR")
 	if dir == "" {

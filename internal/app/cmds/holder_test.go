@@ -75,7 +75,7 @@ func TestEntityData(t *testing.T) {
 	equal(t, "place", cow.Body.Pos, geom.Vec3{X: 4, Y: 5.5, Z: 6})
 	equal(t, "rotation", cow.Body.Rot, geom.Rot{Yaw: 90, Pitch: 10})
 	g.did(t, "teleport 1 relative 0")
-	for _, change := range []func(*nbt.Compound) error{without("Pos"), without("id"), merge(`{Pos:[1d]}`), merge(`{Pos:"home"}`), merge(`{Pos:[1e9d,0d,0d]}`), merge(`{Motion:["up",1,2]}`)} {
+	for _, change := range []func(*nbt.Compound) error{without("id"), merge(`{Pos:[1e9d,0d,0d]}`), merge(`{Motion:["up",1,2]}`)} {
 		if err := h.edit(change); err != nil {
 			t.Error(err)
 		}
@@ -83,6 +83,32 @@ func TestEntityData(t *testing.T) {
 		has(t, h, `{Pos:[4d,5.5d,6d],Fire:2}`)
 	}
 	g.did(t)
+
+	for _, x := range []struct {
+		change func(*nbt.Compound) error
+		pos    geom.Vec3
+		rot    geom.Rot
+	}{
+		{merge(`{Rotation:[72f]}`), geom.Vec3{X: 4, Y: 5.5, Z: 6}, geom.Rot{}},
+		{merge(`{Pos:[1d]}`), geom.Vec3{}, geom.Rot{}},
+		{merge(`{Pos:[1d,4e7d,2d]}`), geom.Vec3{X: 1, Y: 2e7, Z: 2}, geom.Rot{}},
+		{without("Pos"), geom.Vec3{}, geom.Rot{}},
+	} {
+		if err := h.edit(x.change); err != nil {
+			t.Error(err)
+		}
+		equal(t, "place", cow.Body.Pos, x.pos)
+		equal(t, "rotation", cow.Body.Rot, x.rot)
+	}
+	cow.Body.Vel = geom.Vec3{X: 1, Y: 2, Z: 3}
+	if err := h.edit(merge(`{Motion:[1d,2d]}`)); err != nil {
+		t.Error(err)
+	}
+	equal(t, "speed of two numbers", cow.Body.Vel, geom.Vec3{})
+	g.did(t, "teleport 1 relative 0", "teleport 1 relative 0", "teleport 1 relative 0", "teleport 1 relative 0")
+
+	cow.Tags = []string{"cow", "zeta", "alpha", "m1"}
+	has(t, h, `{Tags:["zeta","m1","alpha","cow"]}`)
 
 	before := nbt.Format(g.Save(cow))
 	fails(t, "too large", h.edit(put("x", make([]int64, nbt.MaxSize/8))), tooLarge)
@@ -95,7 +121,9 @@ func TestEntityData(t *testing.T) {
 	fails(t, "a dying cow", h.edit(without("Dead")), "commands.data.entity.invalid")
 	cow.Extra.Delete("Dead")
 	g.Kill(cow)
-	fails(t, "a dead cow", h.edit(put("a", int8(1))), "commands.data.entity.invalid")
+	if err := h.edit(put("a", int8(1))); err != nil || !cow.Extra.Has("a") { // a line goes on with who is gone, as in the game
+		t.Error("a cow that is gone:", err)
+	}
 
 	alice := g.join("Alice", 0, 0, 0, 4)
 	fails(t, "a player", c.entityHolder(alice.body).edit(put("a", int8(1))), "commands.data.entity.invalid")
@@ -114,7 +142,7 @@ func TestSelectedItem(t *testing.T) {
 		id, count, _ := strings.Cut(want, " ")
 		s.run("function test:held with entity Alice SelectedItem")
 		same(t, "a macro says", *said, want)
-		s.says(t, s.c, "data get entity Alice SelectedItem", `commands.data.entity.query(Alice, {id: "`+id+`", count: `+count+`})`)
+		s.says(t, s.c, "data get entity Alice SelectedItem", `commands.data.entity.query(Alice, {count: `+count+`, id: "`+id+`"})`)
 		s.says(t, s.c, `execute if entity @a[nbt={SelectedItem:{id:"`+id+`"}}]`, "commands.execute.conditional.pass_count(1)")
 		s.says(t, s.c, "execute unless data entity Alice SelectedItem.Slot", "commands.execute.conditional.pass")
 		s.says(t, s.c, "execute if entity @a[nbt={Inventory:[{Slot:"+strconv.Itoa(held)+"b}]}]", "commands.execute.conditional.pass_count(1)")
@@ -227,7 +255,7 @@ func TestHolders(t *testing.T) {
 	c, _ := look(g.env(), true)
 	c.Run(c.ConsoleSource(true), "setblock 1 2 3 chest")
 	for line, want := range map[string]string{
-		"x block 1 2 3": "commands.data.block.query(1, 2, 3, 5)", "x block 1 2 4": "commands.data.block.invalid", "x block 100 2 3": "argument.pos.unloaded",
+		"x block 1 2 3": "commands.data.block.query(1, 2, 3, 6)", "x block 1 2 4": "commands.data.block.invalid", "x block 100 2 3": "argument.pos.unloaded",
 		"x block 1 -1 3": "argument.pos.outofworld", "x block 1 256 3": "argument.pos.outofworld", "x storage a:b": "commands.data.storage.query(a:b, 1)", "x storage a:c": "commands.data.storage.query(a:c, 0)",
 		"x entity @n[type=cow]": "commands.data.entity.query(Bessie, 6)", "x entity @n[type=pig]": "argument.entity.notfound.entity",
 	} {

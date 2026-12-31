@@ -1,6 +1,7 @@
 package entities
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
@@ -125,4 +126,36 @@ func TestDescribe(t *testing.T) {
 	if b.Save(cow).Has("InLove") {
 		t.Error("the file has more than it needs")
 	}
+}
+
+// What a file or a command says wrongly about a being, as the official server reads it.
+func TestOddData(t *testing.T) {
+	b := newLab(t, nil)
+	e := b.cow(1.5, 90, 1.5)
+	c := b.Save(e).Put("Air", int32(70000)).Put("Fire", int64(1<<32+100)).Put("CustomName", nbt.NewCompound().Put("color", "red")).Put("Tags", nbt.NewList(nbt.String, "cow", "more", "more"))
+	if err := b.Rewrite(e, c); err != nil {
+		t.Fatal(err)
+	}
+	saved := b.Save(e)
+	air, _ := saved.Int32("Air")
+	fire, _ := saved.Int32("Fire")
+	equal(t, "air", air, 4464)
+	equal(t, "fire", fire, 100)
+	equal(t, "tags", strings.Join(e.Tags, " "), "cow more")
+	equal(t, "a name that is no text", saved.Has("CustomName"), false)
+	for name, want := range map[string]string{`{text:"Bob"}`: `"Bob"`, `{text:"Bob",color:"red"}`: `{text:"Bob",color:"red"}`, `{selector:"@s"}`: `{selector:"@s"}`} {
+		v, _ := nbt.Parse(name)
+		if err := b.Rewrite(e, b.Save(e).Put("CustomName", v).PutBool("Silent", false)); err != nil {
+			t.Fatal(err)
+		}
+		saved = b.Save(e)
+		got, _ := saved.Get("CustomName")
+		equal(t, name, nbt.Format(got), want)
+		equal(t, "a switch that is off", saved.Has("Silent"), false)
+	}
+	if err := b.Rewrite(e, b.Save(e).Put("TicksFrozen", int32(0)).PutBool("HasVisualFire", false)); err != nil {
+		t.Fatal(err)
+	}
+	saved = b.Save(e)
+	equal(t, "neither cold nor on fire", saved.Has("TicksFrozen") || saved.Has("HasVisualFire"), false)
 }

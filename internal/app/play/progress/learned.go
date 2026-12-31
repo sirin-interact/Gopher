@@ -144,16 +144,20 @@ func (s *Service) greetRecipes(st *state) {
 	m := &out.RecipeBook{Reset: true}
 	for _, e := range b.all {
 		if _, known := l.known[e.view.Name]; known && e.shown {
-			m.Added = append(m.Added, l.tell(e))
+			m.Added = l.tell(m.Added, e)
 		}
 	}
 	st.p.Client.Send(&out.RecipeSettings{Books: l.books})
 	st.p.Client.Send(m)
 }
 
-func (l *learned) tell(e *entry) out.BookRecipe {
+func (l *learned) tell(to []out.BookRecipe, e *entry) []out.BookRecipe {
 	name := e.view.Name
-	return out.BookRecipe{ID: e.id, Group: e.group, Recipe: e.view, Toast: l.fresh[name], New: l.known[name]}
+	to = append(to, out.BookRecipe{ID: e.id, Group: e.group, Recipe: e.view, Toast: l.fresh[name], New: l.known[name]})
+	for _, m := range e.more {
+		to = l.tell(to, m)
+	}
+	return to
 }
 
 // showRecipes runs once per tick. It teaches what the player has used and tells the client what is different.
@@ -202,7 +206,7 @@ func (s *Service) sendChanges(st *state) {
 	m := &out.RecipeBook{}
 	for _, name := range slices.Sorted(maps.Keys(l.fresh)) {
 		if e := b.byName[name]; e != nil && e.shown {
-			m.Added = append(m.Added, l.tell(e))
+			m.Added = l.tell(m.Added, e)
 		}
 	}
 	if clear(l.fresh); len(m.Added) > 0 {
@@ -218,7 +222,7 @@ func (s *Service) learnable(st *state, name key.Key) *entry {
 	return s.current().byName[name]
 }
 
-// learn returns how many of the recipes are new to the player.
+// learn returns how many entries of the recipes are new to the player.
 func (s *Service) learn(st *state, names []key.Key) (n int) {
 	l := &st.learned
 	for _, name := range names {
@@ -236,7 +240,7 @@ func (s *Service) learn(st *state, names []key.Key) (n int) {
 		if allowed && s.learnable(st, name) != nil {
 			l.known[name], l.fresh[name] = true, toast
 			l.touch(name)
-			n++
+			n += 1 + len(e.more)
 			s.Happened(st.p, "minecraft:recipe_unlocked", Happening{Name: name})
 		}
 	}
@@ -256,7 +260,7 @@ func (st *state) made(recipes []key.Key) {
 	}
 }
 
-// Learn and Forget return how many recipes of a player changed.
+// Learn and Forget return how many entries in the book of a player changed. One recipe may have several.
 func (s *Service) Learn(e *entity.Entity, recipes []key.Key) int {
 	st := s.of(e)
 	if st == nil {
@@ -281,12 +285,12 @@ func (s *Service) Forget(e *entity.Entity, recipes []key.Key) (n int) {
 		}
 		r := s.recipes.byName[name]
 		if _, unsent := l.fresh[name]; !unsent && r.shown {
-			l.lost = append(l.lost, r.id)
+			l.lost = append(l.lost, r.all()...)
 		}
 		delete(l.known, name)
 		delete(l.fresh, name)
 		l.touch(name)
-		n++
+		n += 1 + len(r.more)
 	}
 	if n > 0 && st.screen != nil {
 		st.screen.Relearn()
@@ -358,8 +362,10 @@ func (s *Service) place(st *state, m in.Recipe) {
 	if !s.env.Listener.Choosing(st.p, &name, &all) || !s.here(st) {
 		return
 	}
-	if e = s.current().byName[name]; e == nil {
-		return
+	if name != e.view.Name {
+		if e = s.current().byName[name]; e == nil {
+			return
+		}
 	}
 	if st.screen.Fill(m.Container, e.view, all) == container.Lacking && e.shown {
 		l.ghost = &out.GhostRecipe{Container: m.Container, Recipe: e.view}

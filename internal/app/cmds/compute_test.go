@@ -66,3 +66,27 @@ func TestComputeIsQuiet(t *testing.T) {
 	same(t, "another operator", bob.said())
 	same(t, "the log", g.console)
 }
+
+// Whole numbers and others do not have the same kinds, and a command refuses what the version does not know.
+func TestKindsOfNumbers(t *testing.T) {
+	g, c := computing(t, "commands")
+	kind := reg("context_int_provider_type", "constant", "floor_div")
+	g.data.Reg[kind.Name] = kind
+	for line, want := range map[string]string{
+		`integer {type:"floor_div",left:5,right:2}`: "", `integer {type:"floor",input:2.5}`: "argument.resource_or_id.failed_to_parse", `float {type:"floor",input:2.5}`: "",
+	} {
+		g.console = nil
+		c.Run(c.ConsoleSource(false), "compute default "+line)
+		refused := strings.HasPrefix(g.console[0], "argument.")
+		equal(t, line+" is refused", refused, want != "")
+	}
+}
+
+func TestSwitchesAreNoNumbers(t *testing.T) {
+	g, c := computing(t, "commands")
+	for name, refused := range map[string]bool{"water_evaporates": true, "sky_light_level": false} {
+		g.console = nil
+		c.Run(c.ConsoleSource(false), `compute default float {type:"environment_attribute",attribute:"gameplay/`+name+`"}`)
+		equal(t, name+" is refused", strings.HasPrefix(g.console[0], "argument."), refused)
+	}
+}

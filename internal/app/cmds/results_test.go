@@ -9,6 +9,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
@@ -277,6 +278,32 @@ func TestResultsOfClones(t *testing.T) {
 			{line: "clone 4 0 3 4 2 3 7 " + top + " 3 filtered stone move", says: none, fails: true}, is("4 1 3", "air"), is("4 2 3", "air"),
 		})
 	})
+}
+
+type places struct {
+	editor
+	list *[]registry.State
+}
+
+func (p places) Place(l *tick.Level, at geom.BlockPos, b command.Block, strict bool) bool {
+	*p.list = append(*p.list, b.State)
+	return p.editor.Place(l, at, b, strict)
+}
+
+// The copy of a block entity takes the place of the same block, it does not only change what that knows.
+func TestClonesAreNew(t *testing.T) {
+	g := newGame()
+	env, list := g.env(), []registry.State(nil)
+	env.Blocks = places{editor{g}, &list}
+	c := New(env)
+	for _, line := range []string{"setblock 1 1 1 chest", "setblock 2 1 1 stone"} {
+		c.Run(c.ConsoleSource(true), line)
+	}
+	chest, stone := list[0], list[1]
+	list = nil
+	if c.Run(c.ConsoleSource(true), "clone 1 1 1 2 1 1 1 5 1"); !slices.Equal(list, []registry.State{c.air(), chest, stone}) {
+		t.Errorf("clone places %v, not air, %v and %v", list, chest, stone)
+	}
 }
 
 func TestClonesOverMissingLand(t *testing.T) {

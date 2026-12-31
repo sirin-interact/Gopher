@@ -99,6 +99,9 @@ func (s *Entities) AttackerOf(e *entity.Entity) *entity.Entity {
 			continue
 		}
 		if by := r.ents.ByUUID(l.hurtBy); alive(by) {
+			if b := LivingOf(by); b != nil && b.DeadFor > 0 {
+				return nil
+			}
 			return by
 		}
 	}
@@ -137,6 +140,9 @@ func (s *Entities) Rewrite(e *entity.Entity, c *nbt.Compound) error {
 	}
 	if fresh.Type != e.Type {
 		return fmt.Errorf("%s cannot turn into %s", s.Types.Info(e.Type).Key, s.Types.Info(fresh.Type).Key)
+	}
+	if it, ok := fresh.Logic.(*Item); ok && it.Stack.Count <= 0 && alive(e) {
+		return errNoItem
 	}
 	var claims [claimKinds]Spot
 	if x := villagerOf(e); x != nil {
