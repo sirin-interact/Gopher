@@ -148,7 +148,7 @@ public abstract class SlotInventory implements Inventory {
             if (items[i].isEmpty()) {
                 continue;
             }
-            int amount = add(slots, items[i], add(slots, items[i], items[i].getAmount(), false), true);
+            int amount = add(slots, items[i]);
             if (amount > 0) {
                 left.put(i, items[i]);
             }
@@ -157,10 +157,22 @@ public abstract class SlotInventory implements Inventory {
     }
 
     /** Answers how many are left over. */
-    private int add(List<HostStack> slots, ItemStack item, int amount, boolean intoEmpty) {
+    private int add(List<HostStack> slots, ItemStack item) {
+        int left = item.getAmount();
         int most = Math.min(getMaxStackSize(), item.getMaxStackSize());
-        int left = amount;
-        for (int slot = 0; slot < storageSize() && left > 0; slot++) {
+        int size = storageSize();
+        int next = 0;
+        boolean intoEmpty = false;
+        while (left > 0) {
+            if (next == size) {
+                if (intoEmpty) {
+                    break;
+                }
+                intoEmpty = true;
+                next = 0;
+                continue;
+            }
+            int slot = next++;
             HostStack stack = slots.get(slot);
             int room = most - (intoEmpty ? 0 : stack.getAmount());
             if (room <= 0 || (intoEmpty ? !stack.isEmpty() : !stack.isSimilar(item))) {
@@ -174,6 +186,11 @@ public abstract class SlotInventory implements Inventory {
             write(slot, filled);
             if (left > 0) {
                 item.setAmount(left);
+                // Reducing a live input can open up room even in a slot we already passed.
+                if (left < most && item instanceof HostStack input && input.isMirror()) {
+                    intoEmpty = false;
+                    next = 0;
+                }
             }
         }
         return left;
