@@ -955,3 +955,28 @@ func TestListenersHearOfBeacons(t *testing.T) {
 		t.Errorf("a beacon shines %v", x.on)
 	}
 }
+
+// Which side a player looks at most follows from the yaw of the last tick and the pitch of now. What only turns takes both from now.
+func TestBlocksFaceTheLookOfTheLastTick(t *testing.T) {
+	const west, north, down = 90, 180, 60
+	for _, c := range []struct {
+		item            string
+		was, yaw, pitch float32
+		want            string
+	}{
+		{"observer", west, north, 0, "observer[facing=west]"},
+		{"observer", north, north, 0, "observer[facing=north]"},
+		{"observer", west, north, down, "observer[facing=down]"},
+		{"observer", north, west, 0, "observer[facing=north]"},
+		{"chest", west, north, 0, "chest[facing=south]"},
+		{"chest", west, north, down, "chest[facing=south]"},
+	} {
+		s := newScene(t).floor()
+		p := s.player()
+		p.stand(4.5, 1, 4.5, c.yaw, c.pitch)
+		p.faced = c.was
+		p.hold(c.item, 5)
+		p.click(p3(3, 0, 3), geom.Up)
+		s.expect(p3(3, 1, 3), c.want)
+	}
+}
