@@ -715,7 +715,11 @@ func (w *worker) gloomy(d *dice, at geom.BlockPos) bool {
 	if int32(sky) > d.below(caveSky) || c.LightAt(world.Glow, at.X, at.Y, at.Z) > g.blocks {
 		return false
 	}
-	return int32(w.room.brightness(at)) <= g.least+d.below(g.most-g.least+1)
+	darkness := w.room.darkness
+	if w.room.storms {
+		darkness = stormDark
+	}
+	return int32(w.room.litBy(at, darkness)) <= g.least+d.below(g.most-g.least+1)
 }
 
 // slimes reports whether a slime may appear: in swamps, and deep below some chunks.

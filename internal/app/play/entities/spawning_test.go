@@ -523,6 +523,38 @@ func TestFarPlayersDoNotMatter(t *testing.T) {
 }
 
 // TestAnimalsAtMidnight: on grass and mycelium the open sky is enough for them, or a lamp, and elsewhere it has to be light right now.
+func TestMonstersComeInThunderstorms(t *testing.T) {
+	const tries = 8000
+	for _, v := range versions {
+		sky := &testSky{}
+		b := newPackLab(t, v, sky)
+		b.blocks.Column(geom.ChunkPos{}).LightValid = true
+		w, d := &b.workers[0], dice(1)
+		for _, c := range []struct {
+			name string
+			sky  testSky
+			want float64 // of 8 kinds of light that monsters may want, how many are bright enough
+		}{
+			{"noon", testSky{day: 6000}, 0}, {"rain at noon", testSky{day: 6000, darkness: 3, raining: true}, 0}, {"thunder without rain", testSky{day: 6000, thunder: true}, 0},
+			{"a thunderstorm at noon", testSky{day: 6000, darkness: 5, raining: true, thunder: true}, 3}, {"midnight", testSky{day: 18000, darkness: night}, 4},
+			{"a thunderstorm at midnight", testSky{day: 18000, darkness: night, raining: true, thunder: true}, 3},
+		} {
+			*sky = c.sky
+			b.look(b.rooms[0])
+			w.enter(b.Entities, b.rooms[0])
+			came := 0
+			for range tries {
+				if w.gloomy(&d, geom.BlockPos{X: 4, Y: 64, Z: 4}) {
+					came++
+				}
+			}
+			if want := tries * c.want / 8 * 17 / 32; math.Abs(float64(came)-want) > 5*math.Sqrt(want) { // the open sky alone lets 17 of 32 through
+				t.Errorf("%s, %s: %d good tries of %d, want about %.0f", v, c.name, came, tries, want)
+			}
+		}
+	}
+}
+
 func TestAnimalsAtMidnight(t *testing.T) {
 	b := newPackLab(t, versions[len(versions)-1], &testSky{darkness: night})
 	b.join("Anna", 60.5, 64, 0.5)
