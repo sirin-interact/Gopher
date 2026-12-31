@@ -343,7 +343,12 @@ func (m mover) Teleport(e *entity.Entity, to cmds.Place) *entity.Entity {
 	if m.open(to.Level, to.Pos) != nil {
 		return nil
 	}
-	return m.entities.Teleport(e, entities.Place{Level: to.Level, Pos: to.Pos, Rot: to.Rot}, byCommand)
+	came := m.entities.Teleport(e, entities.Place{Level: to.Level, Pos: to.Pos, Rot: to.Rot}, byCommand)
+	if came != nil { // this is up to the command, because plugins may name the same cause
+		v := came.Body.Vel
+		m.entities.SetVelocity(came, geom.Vec3{X: v.X, Z: v.Z})
+	}
+	return came
 }
 
 type pockets struct{ *Game }
