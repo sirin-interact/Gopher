@@ -1388,7 +1388,6 @@ func TestGoatRamsStands(t *testing.T) {
 
 // TestFarmFightsGoOn has pandas fight somebody whom no way leads to, and somebody who has gone far away.
 func TestFarmFightsGoOn(t *testing.T) {
-	t.Skip("the new pursuits are on their way")
 	farmLab(t, func(t *testing.T, b *lab) {
 		b.place(8, 64, 0, 8, 65, 0, "stone")
 		p, _ := b.join("Anna", 8.5, 66, 0.5)
@@ -2551,6 +2550,38 @@ func TestBearFights(t *testing.T) {
 	})
 }
 
+// TestBearHitsAtOnce: one that begins beside its prey hits in the same tick, one that has to get there 20 ticks after it is close.
+func TestBearHitsAtOnce(t *testing.T) {
+	farmLab(t, func(t *testing.T, b *lab) {
+		b.pass(1)
+		for _, far := range []float64{1.8, 9} {
+			p, _ := b.join("Anna", 0.5+far, 64, 0.5)
+			e, _ := b.put("polar_bear", 0.5, 64, 0.5)
+			b.SetTarget(e, p.Entity, AtPlayer)
+			begins, close, hits := 0, 0, 0
+			for n := 1; hits == 0 && n < 200; n++ {
+				b.pass(1)
+				if begins == 0 && e.Flag(b.known.mobFlags, mobAngry) {
+					begins = n
+				}
+				if front := bearFront + float64(p.Body.Size.Width); close == 0 && between(p.Body.Pos, e.Body.Pos) <= front*front {
+					close = n
+				}
+				if p.Health < 20 {
+					hits = n
+				}
+			}
+			if far < bearFront {
+				equal(t, "it hits as it begins", hits, begins)
+			} else if n := hits - close; n < 19 || n > 21 {
+				t.Errorf("it hits %d ticks after it is close", n)
+			}
+			b.exit(e, entity.Discarded)
+			b.Leave(p)
+		}
+	})
+}
+
 // TestBearGetsReady keeps a bear at a distance from its prey: only from close by it rises.
 func TestBearGetsReady(t *testing.T) {
 	farmLab(t, func(t *testing.T, b *lab) {
@@ -2775,15 +2806,15 @@ func TestPandaStrikesBack(t *testing.T) {
 	})
 }
 
-// TestWorriedPandaStrikesBack hits worried pandas from far enough away that they set out to flee at first.
+// TestWorriedPandaStrikesBack hits worried pandas that flee at first, because they only look every 20 ticks whether they can fight.
 func TestWorriedPandaStrikesBack(t *testing.T) {
 	farmLab(t, func(t *testing.T, b *lab) {
 		for i := range 6 {
 			p, _ := b.join("Anna", 6.5, 64, 0.5)
 			e, _, _ := b.farmPanda(pandaWorried, pandaWorried, 0.5, 64, 0.5)
-			b.audience.near = nil
+			b.pass(4)
 			b.farmHit(p, e, 1)
-			if n := b.until("it bites", 300, func() bool { return p.Health < 20 }); n > 150 {
+			if n := b.until("it bites", 300, func() bool { return p.Health < 20 }); n < 75 || n > 130 {
 				t.Errorf("panda %d bit after %d ticks", i, n)
 			}
 			b.exit(e, entity.Discarded)

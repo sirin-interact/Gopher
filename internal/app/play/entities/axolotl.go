@@ -61,7 +61,7 @@ type Axolotl struct {
 func newAxolotl(x *shoreline) *species {
 	k := animal("axolotl", 1, 1, 1, "minecraft:axolotl_food")
 	k.goals = []goal{
-		axolotlLies(0), breeds(1, axolotlPace), fightsWith(2, axolotlEager, nil, fighting{pause: axolotlRests, hit: strikes}), tempted(3, axolotlPace), axolotlSeeksWater(4), followsParent(4, axolotlPace),
+		axolotlLies(0), breeds(1, axolotlPace), fightsWith(2, axolotlEager, nil, fighting{pause: axolotlRests, hit: strikes, ready: true}), tempted(3, axolotlPace), axolotlSeeksWater(4), followsParent(4, axolotlPace),
 		shoreRoams(5, axolotlRoams), watches(6, 6),
 	}
 	k.hunts = []goal{shoreNotices(1, func(m *Mob) *shoreEyes { return &m.Nature.(*Axolotl).shoreEyes }, x.axolotlFinds, keeps)}
