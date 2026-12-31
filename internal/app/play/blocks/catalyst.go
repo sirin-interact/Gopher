@@ -148,24 +148,33 @@ func (l *level) runCatalysts() {
 
 func (l *level) wander(d *catalyst) {
 	left := d.charges[:0]
-	places := map[pos]int{}
 	for _, c := range d.charges {
 		l.moveCharge(d, &c)
 		if c.points <= 0 {
 			l.happen(c.at, "PARTICLES_SCULK_CHARGE", 0, 0)
 			continue
 		}
-		if i, ok := places[c.at]; ok && left[i].points+c.points <= mostCharge {
-			left[i].points += c.points
-			continue
-		}
-		places[c.at] = len(left)
-		left = append(left, c)
+		left = gather(left, c)
 	}
 	d.charges = left
 	if c := l.world.Column(d.at.Chunk()); c != nil {
 		c.Dirty = true
 	}
+}
+
+// gather adds a charge to the last one at the same place, or behind all others when there is none or both are too much for one.
+func gather(left []charge, c charge) []charge {
+	for i := len(left) - 1; i >= 0; i-- {
+		if left[i].at != c.at {
+			continue
+		}
+		if left[i].points+c.points > mostCharge {
+			break
+		}
+		left[i].points += c.points
+		return left
+	}
+	return append(left, c)
 }
 
 func (l *level) isSculk(s state) bool { return l.b.data.BlockOf(s).Class == "SculkBlock" }
@@ -236,7 +245,8 @@ func (l *level) sinkIn(p pos, s state, c *charge) bool {
 	if !ok {
 		return false
 	}
-	for _, i := range l.b.rand.Perm(6) {
+	var sides [6]int
+	for _, i := range shuffled(l.b.rand, sides[:]) {
 		side := geom.Face(i)
 		ground := block.Next(p, side)
 		if was := l.get(ground); t.Is(s, block.SideProperty(side)) && t.In(was, l.b.tags.FeedsSculk) && l.turn(ground, was, sculk, Spreads, p) {
@@ -326,7 +336,8 @@ func (l *level) veins(p pos) (any bool) {
 
 // nextSculk finds a place beside a charge that has sculk, preferably one with something left to change.
 func (l *level) nextSculk(p pos) (best pos, found bool) {
-	for _, i := range l.b.rand.Perm(27) {
+	var around [27]int
+	for _, i := range shuffled(l.b.rand, around[:]) {
 		x, y, z := int32(i%3-1), int32(i/9-1), int32(i/3%3-1)
 		if i == 13 || x != 0 && y != 0 && z != 0 {
 			continue

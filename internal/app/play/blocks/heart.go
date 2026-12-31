@@ -262,9 +262,10 @@ func (l *level) resin(from pos) {
 		far int
 	}
 	left, logs, seen := 2+l.b.rand.IntN(2), []log{{at: from}}, map[pos]bool{from: true}
+	var sides [6]int
 	for i := 0; i < len(logs); i++ {
 		x := logs[i]
-		for _, side := range l.b.rand.Perm(len(block.Sides) + 2) {
+		for _, side := range shuffled(l.b.rand, sides[:]) {
 			at := block.Next(x.at, face(side))
 			if x.far > 0 && l.clump(at, block.Opposite(face(side))) {
 				if left--; left == 0 {

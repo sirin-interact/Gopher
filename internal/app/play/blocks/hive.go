@@ -162,12 +162,15 @@ func runHive(l *level, p pos, s state, e *world.BlockEntity) {
 	if l.oneIn(hiveHums) {
 		l.sound(p, l.b.sounds.HiveHums, 1, 1, 0)
 	}
-	flies := l.beesFly(p)
+	flies, asked := false, false
 	for _, x := range bees {
 		inside := x.(*nbt.Compound)
 		since, _ := inside.Int32("ticks_in_hive")
 		stays, _ := inside.Int32("min_ticks_in_hive")
 		inside.Put("ticks_in_hive", since+1)
+		if since > stays && !asked {
+			flies, asked = l.beesFly(p), true
+		}
 		if since <= stays || !flies || l.settings.PatientBees && (since-stays)%hiveAgain != 1 {
 			continue
 		}
