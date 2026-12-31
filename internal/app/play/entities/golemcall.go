@@ -130,10 +130,5 @@ func (s *Entities) roomForGolem(r *room, p geom.BlockPos, below registry.State, 
 			return false
 		}
 	}
-	free := true
-	r.ents.InBox(s.sizeOf(kind).At(middle(p)), func(o *entity.Entity) bool {
-		free = !hittable(o)
-		return free
-	})
-	return free
+	return r.vacant(s.sizeOf(kind).At(middle(p)))
 }

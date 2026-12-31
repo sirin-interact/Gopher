@@ -140,7 +140,7 @@ func TestTakenAwayBeforeTheyFly(t *testing.T) {
 			villagerFires(b.Entities, e, m, nil)
 		}},
 		{"what comes out of a spawner", "releasing", "minecart", "stone", func(b *lab, _ *Player) {
-			b.Uncage(b.level, geom.BlockPos{Y: 64}, &Caged{Being: nbt.NewCompound().Put("id", "minecraft:minecart"), Reach: 1, Crowd: 9, Why: FromCage})
+			b.Uncage(b.level, geom.BlockPos{Y: 64}, &Caged{Being: nbt.NewCompound().Put("id", "minecraft:minecart").Put("Pos", doubles(geom.Vec3{X: 3.5, Y: 64, Z: 0.5})), Reach: 4, Crowd: 9, Why: FromCage})
 		}},
 		{"a knot", "placing", "leash_knot", "lead", func(b *lab, p *Player) {
 			b.place(fence.X, fence.Y, fence.Z, fence.X, fence.Y, fence.Z, "oak_fence")

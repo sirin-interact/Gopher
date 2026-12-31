@@ -351,6 +351,22 @@ func TestSpawnersOfBlazes(t *testing.T) {
 				equal(t, fmt.Sprintf("%s in light %d", kind, light), b.uncages(kind), light <= 11)
 			}
 		}
+		b.gunnerLamps(0)
+		b.pass(1)
+		// Nobody comes out where somebody stands.
+		being := nbt.NewCompound().Put("id", "minecraft:blaze").Put("Pos", nbt.NewList(nbt.Double, 0.5, 70.0, 2.5))
+		for _, stands := range []bool{false, true} {
+			if stands {
+				_, m := b.put("zombie", 0.9, 70, 2.5)
+				m.Still = true
+			}
+			e, _ := b.Uncage(b.level, geom.BlockPos{Y: 70}, &Caged{Being: being, Reach: 4, Crowd: 1000, Why: FromCage})
+			equal(t, fmt.Sprint("one comes out where a zombie stands: ", stands), e != nil, !stands)
+			if e != nil {
+				b.exit(e, entity.Discarded)
+			}
+		}
+		b.gunnerLamps(15)
 		// Above blocks that they can enter silverfish do not mind the light.
 		b.blocks.Fill(-4, 63, -4, 4, 79, 4, "stone")
 		for y := int32(64); y < 80; y += 2 {
