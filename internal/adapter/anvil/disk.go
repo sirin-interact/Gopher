@@ -56,7 +56,7 @@ func (osDisk) read(name string) ([]byte, error) { return filesys.Read(name) }
 
 func (osDisk) replace(name string, data []byte, durable bool) error {
 	temp := name + ".tmp"
-	if err := writeFile(temp, data, durable); err != nil {
+	if err := filesys.Write(temp, data, durable); err != nil {
 		_ = os.Remove(temp)
 		return err
 	}
@@ -76,23 +76,4 @@ func (osDisk) remove(name string) error {
 		return nil
 	}
 	return err
-}
-
-func writeFile(name string, data []byte, durable bool) (err error) {
-	f, err := os.Create(name)
-	if err != nil {
-		return err
-	}
-	defer func() {
-		if closeErr := f.Close(); err == nil {
-			err = closeErr
-		}
-	}()
-	if _, err := f.Write(data); err != nil {
-		return err
-	}
-	if durable {
-		return f.Sync()
-	}
-	return nil
 }

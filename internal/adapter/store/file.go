@@ -37,7 +37,7 @@ func replaceFile(name, old string, content []byte) error {
 		return err
 	}
 	temp := name + ".tmp"
-	if err := writeFile(temp, content); err != nil {
+	if err := filesys.Write(temp, content, true); err != nil {
 		_ = os.Remove(temp)
 		if old == "" && (errors.Is(err, fs.ErrPermission) || errors.Is(err, syscall.EROFS)) {
 			return overwrite(name, content, err)
@@ -87,22 +87,6 @@ func dropUnfinished(folders ...string) {
 			}
 		}
 	}
-}
-
-func writeFile(name string, content []byte) (err error) {
-	f, err := os.Create(name)
-	if err != nil {
-		return err
-	}
-	defer func() {
-		if closeErr := f.Close(); err == nil {
-			err = closeErr
-		}
-	}()
-	if _, err := f.Write(content); err != nil {
-		return err
-	}
-	return f.Sync()
 }
 
 // keepAs gives a file a second name. File systems without links lose the first one until the new content is in place.

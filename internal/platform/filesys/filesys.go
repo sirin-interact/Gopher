@@ -35,6 +35,26 @@ func Read(name string) (content []byte, err error) {
 	return content, err
 }
 
+// Write replaces the content of a file in place. With durable it returns when that is on the device.
+func Write(name string, content []byte, durable bool) (err error) {
+	f, err := os.Create(name)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if closeErr := f.Close(); err == nil {
+			err = closeErr
+		}
+	}()
+	if _, err := f.Write(content); err != nil {
+		return err
+	}
+	if durable {
+		return f.Sync()
+	}
+	return nil
+}
+
 // SyncDir makes new and renamed files of a folder survive a power loss. Windows does that by itself.
 func SyncDir(name string) error {
 	if runtime.GOOS == "windows" {
