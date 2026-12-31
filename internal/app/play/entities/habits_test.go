@@ -276,11 +276,11 @@ func TestOthersDecideAboutTraps(t *testing.T) {
 		p, _ := b.join("Anna", 5.5, 64, 0.5)
 		p.Mode = Creative
 		r.refuse = true
-		if b.pass(3 * trapEvery); len(b.byClass("Skeleton")) != 0 || len(r.asked) < 2 || r.asked[0] != "spring1" {
+		if b.pass(6); len(b.byClass("Skeleton")) != 0 || len(r.asked) < 2 || r.asked[0] != "spring1" {
 			t.Errorf("a trap that must not spring: asked %v", r.asked)
 		}
 		r.refuse = false
-		if b.pass(2 * trapEvery); len(b.byClass("Skeleton")) != 1+trapOthers {
+		if b.pass(2); len(b.byClass("Skeleton")) != 1+trapOthers {
 			t.Errorf("%d skeletons", len(b.byClass("Skeleton")))
 		}
 	})

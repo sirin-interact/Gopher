@@ -13,7 +13,7 @@ func (b *lab) springs() (first *entity.Entity, others, riders []*entity.Entity) 
 	b.SetFeeling(&struckGround{})
 	b.join("Anna", 8.5, 64, 0.5)
 	first, _ = b.loadIllager("skeleton_horse", geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, savedTrap, int8(1))
-	b.until("the trap springs", 2*trapEvery, func() bool { return len(b.of("skeleton")) > 0 })
+	b.until("the trap springs", 2, func() bool { return len(b.of("skeleton")) > 0 })
 	for _, e := range b.of("skeleton_horse") {
 		if e != first {
 			others = append(others, e)
@@ -47,6 +47,7 @@ func TestTrapsAreSpared(t *testing.T) {
 		loses := func(e *entity.Entity) bool {
 			m := e.Logic.(*Mob)
 			health := m.Health
+			m.pause = 0 // of another hit
 			b.Hurt(e, b.Damage("minecraft:generic"), 1)
 			return m.Health < health
 		}
@@ -60,7 +61,7 @@ func TestTrapsAreSpared(t *testing.T) {
 			left, saved := b.again(e).Get(savedImmune)
 			equal(t, "its time is saved", saved, newer)
 			if saved {
-				equal(t, "ticks", left.(int32) > trapSpared-2*trapEvery && left.(int32) <= trapSpared, true)
+				equal(t, "ticks", left.(int32) > trapSpared-2 && left.(int32) <= trapSpared, true)
 			}
 		}
 		if newer {
@@ -78,10 +79,24 @@ func TestTrapsThatStay(t *testing.T) {
 		at := geom.Vec3{X: 0.5, Y: 64, Z: 0.5}
 		b.loadIllager("skeleton_horse", at, savedTrap, int8(1), savedTrapTime, int32(trapWaits-3))
 		e, _ := b.loadIllager("skeleton_horse", at, savedTrap, int8(1), savedTrapTime, int32(trapWaits-3), "PersistenceRequired", int8(1))
-		b.pass(4 * trapEvery)
+		b.pass(8)
 		left := b.of("skeleton_horse")
 		if equal(t, "traps whose time is over", len(left), int(switched(b.modernMounts(e)))); len(left) > 0 {
 			equal(t, "the time of one that stays", number(b.Save(left[0]), savedTrapTime, 0), trapWaits-3)
 		}
+	})
+}
+
+// TestTrapsCountTheirOwnTicks has worlds that stand still for a while, in which only the clock of the server goes on.
+func TestTrapsCountTheirOwnTicks(t *testing.T) {
+	everyVersion(t, func(t *testing.T, b *lab) {
+		e, _ := b.loadIllager("skeleton_horse", geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, savedTrap, int8(1), savedTrapTime, int32(trapWaits-10))
+		b.pass(5)
+		b.clock += trapWaits
+		b.pass(5)
+		equal(t, "it still waits", alive(e), true)
+		equal(t, "its time", number(b.Save(e), savedTrapTime, 0), trapWaits)
+		b.pass(1)
+		equal(t, "it waits forever", alive(e), false)
 	})
 }
