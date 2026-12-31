@@ -8,99 +8,111 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 )
 
-// dragonGait is how a dragon moves in a phase.
-type dragonGait struct {
-	speed float64 // blocks per tick
-	turn  float32 // most degrees per tick
-	steep bool    // it gets down fast in every version
-}
+const (
+	dragonPower  = 0.06  // blocks per tick that it gains in each tick of flight
+	dragonGlides = 0.95  // of its speed over ground that it keeps while it flies to where it looks
+	dragonSkids  = 0.075 // less of that when it flies across
+	dragonSinks  = 0.91  // of its speed up or down that it keeps
+	dragonHeld   = 0.8   // of its way that is left between blocks that it cannot break
 
-var dragonGaits = [dragonHovers + 1]dragonGait{
-	dragonCircles:    {speed: 0.6, turn: 4},
-	dragonStrafes:    {speed: 0.6, turn: 4},
-	dragonApproaches: {speed: 0.6, turn: 6, steep: true},
-	dragonLands:      {speed: 0.6, turn: 8, steep: true},
-	dragonTakesOff:   {speed: 0.6, turn: 4, steep: true},
-	dragonLooks:      {turn: 3},
-	dragonCharges:    {speed: 1.5, turn: 8},
-	dragonDying:      {speed: 1, turn: 8, steep: true},
-}
+	dragonSwings = 0.8 // of its last turn that it goes on with
+	dragonTurns  = 3.5 // most degrees that it adds to that in a tick while it stands in the air
+	dragonBanks  = 5   // the same while it lands, at any speed
+	dragonWide   = 50  // degrees to its goal from which on it turns as fast as it can
+)
 
 const (
 	dragonRange  = 64 // blocks to its target from which on it shoots
 	dragonAims   = 5  // ticks
 	dragonNarrow = 10 // degrees
-	dragonMisses = 45 // degrees from which on it slows down while it charges
 )
-
-// dragonSteer is whatever a dragon remembers from earlier ticks.
-type dragonSteer struct {
-	flies bool      // it has flown in the last tick
-	from  geom.Vec3 // where that began
-	left  geom.Vec3 // the velocity that it had then
-	shove geom.Vec3 // what is left of the hits that have changed it since
-	speed float64   // sideways, blocks per tick
-	rise  float64
-}
 
 // dragonHunt is whatever a dragon remembers from earlier ticks of a hunt. It is empty when one begins.
 type dragonHunt struct {
 	aimed int32 // ticks it has faced its target
 }
 
-// steerDragon returns a dragon after a tick of flight: where it is, its velocity and where it looks. stuck says whether blocks that it
-// cannot break were around its head, neck or body at the end of the last tick.
-func (s *Service) steerDragon(b entity.Body, goal geom.Vec3, phase int32, stuck bool, m *dragonSteer) entity.Body {
-	gait, way := dragonGaits[phase], minus(goal, b.Pos)
-	flat := math.Hypot(way.X, way.Z)
-	if gait.turn > 0 && flat > 0 {
-		b.Rot.Yaw = turned(b.Rot.Yaw, dragonYaw(way), gait.turn)
+// dragonSteep returns how many blocks up or down for each one over ground a dragon heeds at the most.
+func dragonSteep(phase int32) float64 {
+	switch phase {
+	case dragonLands:
+		return 1.5
+	case dragonCharges, dragonDying:
+		return 3
 	}
-	if !m.flies || b.Pos == m.from && b.Vel == (geom.Vec3{}) { // nothing ran where it flew to
-		m.left = b.Vel
-	}
-	if gait.speed > 0 || phase == dragonHovers && s.known.drifts {
-		m.shove = times(plus(m.shove, minus(b.Vel, m.left)), 0.9)
-	} else {
-		m.shove = geom.Vec3{}
-	}
-	if gait.speed == 0 {
-		m.speed, m.rise = 0, 0
-	} else {
-		lift := 0.01
-		if gait.steep || s.known.dives {
+	return 0.6
+}
+
+// steerDragon returns a dragon after a tick of flight: where it is, its velocity and where it looks.
+func (s *Service) steerDragon(b entity.Body, goal geom.Vec3, phase int32, m *dragonMind) entity.Body {
+	way, v := minus(goal, b.Pos), b.Vel
+	flat, far := math.Hypot(way.X, way.Z), length(way)
+	x, z := dragonAhead(b.Rot.Yaw)
+	m.bent *= dragonSwings
+	if flat > 0 {
+		lift, most := 0.01, float64(dragonBanks)
+		if s.known.dives {
 			lift = 0.1
 		}
-		fast := gait.speed
-		switch { // or it would circle around a place that is too close to turn to
-		case phase == dragonLands:
-			fast = min(fast, max(flat*0.05, 0.1))
-		case phase == dragonCharges && dragonAside(b, goal) > dragonMisses:
-			fast = min(fast, flat*0.1)
+		if phase != dragonLands {
+			fast := 1 + math.Hypot(v.X, v.Z)
+			most = dragonTurns / (fast * fast)
 		}
-		m.speed += (fast - m.speed) * 0.1
-		m.rise = (m.rise + min(max(way.Y/max(flat, 1), -gait.speed), gait.speed)*lift) * 0.91
+		steep := dragonSteep(phase)
+		v.Y += lift * min(max(way.Y/flat, -steep), steep)
+		m.bent += float32(most * min(max(yawFrom(b.Rot.Yaw, way)/dragonWide, -1), 1))
 	}
-	x, z := dragonAhead(b.Rot.Yaw)
-	b.Vel = plus(geom.Vec3{X: x * m.speed, Y: m.rise, Z: z * m.speed}, m.shove)
-	m.flies, m.from, m.left = true, b.Pos, b.Vel
-	b.Pos = plus(b.Pos, b.Vel)
+	look := geom.Vec3{X: x, Y: v.Y, Z: z}
+	look = times(look, 1/length(look))
+	b.Rot.Yaw = turned(b.Rot.Yaw, b.Rot.Yaw+m.bent, 180)
+
+	power, facing := dragonPower, 0.0
+	if far > 0 {
+		facing = dot(look, way) / far
+	}
+	power *= 1 - 2/(far*far+1)*min((1-facing)/1.5, 1) // less close to a goal that it does not face
+	x, z = dragonAhead(b.Rot.Yaw)
+	v.X, v.Z = v.X+x*power, v.Z+z*power
+	went := v
+	if m.stuck {
+		went = times(v, dragonHeld)
+	}
+	b.Pos = plus(b.Pos, went)
+	kept := dragonGlides
+	if fast := length(v); fast > 0 {
+		kept -= dragonSkids * (1 - dot(look, v)/fast)
+	}
+	b.Vel = geom.Vec3{X: v.X * kept, Y: v.Y * dragonSinks, Z: v.Z * kept}
 	return b
+}
+
+func dot(a, b geom.Vec3) float64 { return a.X*b.X + a.Y*b.Y + a.Z*b.Z }
+
+// yawFrom returns how many degrees a dragon with this yaw has to turn until it looks along a way. To look right behind it turns left.
+func yawFrom(yaw float32, way geom.Vec3) float64 {
+	by := math.Remainder(float64(dragonYaw(way)-yaw), 360)
+	if by == 180 {
+		return -180
+	}
+	return by
 }
 
 // dragonAside returns how many degrees a dragon looks past a place.
 func dragonAside(b entity.Body, at geom.Vec3) float64 {
-	return math.Abs(math.Remainder(float64(dragonYaw(minus(at, b.Pos))-b.Rot.Yaw), 360))
+	return math.Abs(yawFrom(b.Rot.Yaw, minus(at, b.Pos)))
 }
+
+const dragonPeers = 3 // most degrees that a dragon turns in a tick on its perch
 
 // perchedYaw returns where a dragon on its perch looks after a tick in which it wants to look at a place. That is its own when there
 // is nobody to look at.
-func (s *Service) perchedYaw(b entity.Body, at geom.Vec3, m *dragonSteer) float32 {
-	*m = dragonSteer{}
+func (s *Service) perchedYaw(b entity.Body, at geom.Vec3, m *dragonMind) float32 {
+	yaw := b.Rot.Yaw
 	if way := minus(at, b.Pos); math.Hypot(way.X, way.Z) > 0 {
-		return turned(b.Rot.Yaw, dragonYaw(way), dragonGaits[dragonLooks].turn)
+		yaw = turned(yaw, dragonYaw(way), dragonPeers)
 	}
-	return b.Rot.Yaw
+	m.bent = turned(0, yaw-b.Rot.Yaw, 180)
+	return yaw
 }
 
 // dragonClosesIn returns where a dragon flies to when nothing but its prey is left of its way.
