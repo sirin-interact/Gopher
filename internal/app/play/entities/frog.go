@@ -1,6 +1,7 @@
 package entities
 
 import (
+	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/entity/path"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -15,17 +16,19 @@ const (
 	frogSoftLands = 5    // damage that a fall does less
 	frogCarries   = "minecraft:is_pregnant"
 
-	frogCruise    = 0.2
-	frogCrawl     = 0.2  // most of its pace on land
-	frogEager     = 1.25 // pace towards what it eats
+	frogCruise    = 0.02
+	frogCrawl     = 0.1  // share of its speed that it has on land
+	frogDawdles   = 0.75 // pace in the water
+	frogLeaves    = 1.5  // pace towards land
+	frogEager     = 2    // pace towards what it eats
 	frogTongue    = 1.75 // blocks
-	frogSwallows  = 6    // ticks from the first look of the tongue
-	frogMouthful  = 10   // ticks until the tongue is back
+	frogSwallows  = 7    // ticks from the first look of the tongue
+	frogMouthful  = 8    // ticks until the tongue is back
 	frogPatience  = 200  // ticks on the way to one victim
 	frogTries     = 4    // ways in a row that do not get there
-	frogLeaves    = 600  // ticks in which it does not try the same one again
+	frogForgives  = 600  // ticks in which it does not try the same one again
 	frogCroakLong = 60   // ticks
-	frogCroakOdds = 300
+	frogWalks     = 4    // one of so many times it goes somewhere on land instead of croaking
 	frogLayOdds   = 20
 	frogFinds     = 8 // blocks to each side in which it looks for land or for water
 )
@@ -40,20 +43,23 @@ type Frog struct {
 	missed entity.ID // whom it could not get
 	leaves int32     // ticks in which it leaves that one alone
 	croaks int32     // ticks
+	walks  bool      // on land it goes somewhere next
 	frogLeap
+	shoreEyes
 	shoreStroke
 }
 
 func newFrog(x *shoreline) *species {
 	k := animal("frog", 2, 1.25, 1, "minecraft:frog_food")
 	k.goals = []goal{
-		staysAfloat(0), panics(1, 2), breeds(2, 1), frogLays(2), tempted(3, 1.25), frogEats(3, x), frogLeaps(4, x), frogSeeksLand(4), frogCroaks(5), stroll(5, 1),
-		watches(6, 6), glances(7),
+		staysAfloat(0), panics(1, 2), breeds(2, 1), frogLays(2), tempted(3, 1.25), frogEats(3), frogLeaps(4, x), frogCroaks(5), shoreRoams(6, frogRoams),
+		watches(7, 6),
 	}
+	k.hunts = []goal{shoreNotices(1, func(m *Mob) *shoreEyes { return &m.Nature.(*Frog).shoreEyes }, x.frogFinds, frogWants)}
 	k.costs[path.Water], k.costs[path.NearWater], k.costs[path.Trapdoor] = frogWater, 0, -1
 	k.gills, k.act, k.nature = true, frogLives, func() nature { return &Frog{frogLeap: frogLeap{rests: frogFirst}} }
 	k.hooks = hooks{
-		roams: wades, cruise: frogCruise, spawns: onBlocks("minecraft:frogs_spawnable_on"), sound: frogSound, even: true,
+		roams: wades, cruise: frogCruise, strict: true, nudges: true, turns: shoreTurn, legs: shoreLegs(frogCrawl), moves: frogMoves, spawns: onBlocks("minecraft:frogs_spawnable_on"), sound: frogSound, even: true,
 		either: true, lays: frogConceives, bears: frogBears, soft: frogSoftLands,
 	}
 	return k
@@ -105,12 +111,26 @@ func frogLives(t *thought) {
 	}
 	x.flies(t)
 	x.goes(t)
-	shoreCrawls(t, frogCrawl)
 }
 
-// frogMakes lets something be heard that a frog does. The game asks no frog whether it is silent.
+// frogMoves lets it swim. Unlike those that always look where they swim it turns its nose from where it looks.
+func frogMoves(t *thought, g gait) bool {
+	if !t.free() {
+		return t.stride(g, &t.drift)
+	}
+	looks := t.b.Rot.Pitch
+	g.pace *= min(g.pace, 1)
+	ok := t.shoreSwims(g, shoreLift)
+	t.b.Rot.Pitch = looks
+	return ok
+}
+
+// frogMakes lets something be heard that a frog does, from wherever it is then. The game asks no frog whether it is silent.
 func (s *Entities) frogMakes(e *entity.Entity, sound string, source uint8, volume float32) {
-	s.sound(s.Level(e), e.Body.Pos, key.Key("minecraft:entity.frog."+sound), source, volume, 1)
+	name := key.Key("minecraft:entity.frog." + sound)
+	s.env.Audience.Near(s.Level(e), e.Body.Pos, soundReach*float64(max(volume, 1)), nil, &out.Sound{
+		ID: s.data.ID(sounds, name), Name: name, Range: -1, Source: source, At: e.Body.Pos, Entity: int32(e.ID), Volume: volume, Pitch: 1, Seed: s.rand.Int64(),
+	})
 }
 
 func frogStands(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
@@ -125,25 +145,37 @@ func (s *Entities) frogFits(o *entity.Entity) bool {
 	return !known || size == smallSlime
 }
 
-func frogEats(rank int8, about *shoreline) goal {
+// frogFinds returns the closest one that a frog sees and can eat.
+func (about *shoreline) frogFinds(t *thought) *entity.Entity {
+	x := t.m.Nature.(*Frog)
+	return t.closestOf(about.snacks, frogSight, frogSight, func(o *entity.Entity, _ *Mob) bool {
+		return (x.leaves <= 0 || o.ID != x.missed) && t.w.s.frogFits(o) && between(o.Body.Pos, t.b.Pos) <= frogSight*frogSight && t.fair(o) != nil && t.sees(o)
+	})
+}
+
+func frogWants(t *thought) bool {
+	x := t.m.Nature.(*Frog)
+	return keeps(t) && (x.leaves <= 0 || t.m.mind.target != x.missed)
+}
+
+// frogEats lets a frog go to its prey when it has finished its croak, and swallow it. It does not stop for that.
+func frogEats(rank int8) goal {
 	return goal{rank: rank, uses: walks | looks, each: true, begin: func(t *thought) bool {
 		x := t.m.Nature.(*Frog)
-		if t.m.mind.dice.below(10) != 0 || !t.w.room.has(about.snacks) {
-			return false
-		}
-		o := t.closestOf(about.snacks, frogSight, frogSight, func(o *entity.Entity, _ *Mob) bool {
-			return (x.leaves <= 0 || o.ID != x.missed) && t.w.s.frogFits(o) && between(o.Body.Pos, t.b.Pos) <= frogSight*frogSight &&
-				t.fair(o) != nil && t.sees(o)
-		})
-		if o == nil {
+		o, _ := t.mob(t.m.mind.target) // plugins may set others
+		if t.fair(o) == nil || x.croaks > 0 {
 			return false
 		}
 		x.snack, x.tongue, x.hunted = o.ID, 0, 0
+		t.plan(deed{do: frogSpies, other: o.ID})
 		return true
 	}, stay: func(t *thought) bool {
 		x := t.m.Nature.(*Frog)
+		if t.m.mind.target != x.snack { // somebody objects, or has taken it away
+			return false
+		}
 		if x.tongue > 0 {
-			return x.tongue < frogMouthful
+			return x.tongue <= frogMouthful
 		}
 		if o, _ := t.mob(x.snack); o == nil || t.fair(o) == nil {
 			return false
@@ -151,37 +183,45 @@ func frogEats(rank int8, about *shoreline) goal {
 		if x.hunted < frogPatience && t.m.mind.failed < frogTries {
 			return true
 		}
-		x.missed, x.leaves, t.m.mind.failed = x.snack, frogLeaves, 0
+		x.missed, x.leaves, t.m.mind.failed = x.snack, frogForgives, 0
 		return false
 	}, run: func(t *thought) {
 		x := t.m.Nature.(*Frog)
 		o, _ := t.mob(x.snack)
-		if o != nil {
-			t.lookAtEntity(o, 30)
-		}
-		switch x.hunted++; {
-		case x.tongue > 0:
-			t.halt()
-			if x.tongue++; x.tongue == frogSwallows {
+		if x.hunted++; x.tongue > 0 {
+			switch x.tongue++; x.tongue {
+			case frogSwallows + 1:
 				t.plan(deed{do: frogBites, other: x.snack})
+			case frogMouthful + 1:
+				t.plan(deed{do: frogCloses})
 			}
-		case o == nil:
-		case between(o.Body.Pos, t.b.Pos) <= frogTongue*frogTongue && t.sees(o):
-			t.halt()
+		}
+		if o == nil {
+			return
+		}
+		t.lookAtEntity(o, 30)
+		if x.tongue == 0 && between(o.Body.Pos, t.b.Pos) <= frogTongue*frogTongue && t.sees(o) {
 			x.tongue = 1
 			t.plan(deed{do: frogAims, other: o.ID})
-		default:
-			t.chase(o, frogEager, 0)
 		}
+		t.chase(o, frogEager, 0)
 	}, end: func(t *thought) {
-		t.m.Nature.(*Frog).tongue = 0
-		t.halt()
-		t.plan(deed{do: frogCloses})
+		x := t.m.Nature.(*Frog)
+		if x.tongue <= frogMouthful {
+			t.plan(deed{do: frogCloses})
+		}
+		if t.m.mind.target != x.snack {
+			t.halt()
+		}
 	}}
 }
 
-func frogAims(s *Entities, e *entity.Entity, m *Mob, d *deed) {
+// frogSpies shows on whom a frog has its eye.
+func frogSpies(s *Entities, e *entity.Entity, _ *Mob, d *deed) {
 	s.mark(e, "Frog", "DATA_TONGUE_TARGET_ID", int32(d.other))
+}
+
+func frogAims(s *Entities, e *entity.Entity, _ *Mob, _ *deed) {
 	s.poses(e, e.Logic.(*Mob), s.Types.Pose("using_tongue"))
 	s.frogMakes(e, "tongue", s.sourceOf(e), frogLoud)
 }
@@ -202,7 +242,7 @@ func frogBites(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	src := Source{Type: s.Damage(mobAttack).Type, By: e}
 	if !s.Hurt(o, src, s.hitsFor(e, m, o)) {
 		x := m.Nature.(*Frog)
-		x.missed, x.leaves = o.ID, frogLeaves
+		x.missed, x.leaves = o.ID, frogForgives
 	}
 	if l := LivingOf(o); l != nil && l.Dead() && s.in(r, o) {
 		s.exit(o, entity.Killed)
@@ -279,31 +319,53 @@ func frogSpawns(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 
 // --- in and out of the water --------------------------------------------------------------------------------------------
 
-func frogSeeksLand(rank int8) goal {
-	return goal{rank: rank, uses: walks, begin: func(t *thought) bool {
-		if t.m.fluids.Water <= 0 || t.m.Nature.(*Frog).Pregnant || t.m.mind.dice.below(shorePatience) != 0 || !t.mayLook() {
-			return false
+// frogRoams picks what a frog does next: in the water it swims around, to a player or towards land, and on land it walks somewhere.
+func frogRoams(t *thought) bool {
+	if x := t.m.Nature.(*Frog); t.m.fluids.Water <= 0 {
+		goes := x.walks
+		x.walks = false
+		return goes && t.shoreGoes(1, shoreSide, shoreUp)
+	}
+	switch t.m.mind.dice.below(6) {
+	case 0, 1:
+		if t.m.Nature.(*Frog).Pregnant {
+			break
 		}
-		at, ok := shoreFind(t, frogFinds, -1, 3, shoreDry)
-		return ok && t.leave(middle(at), 1)
-	}, stay: walking, end: halts}
+		if at, ok := shoreFind(t, frogFinds, -frogFinds, frogFinds, shoreDry); ok && t.walk(middle(at), frogLeaves, 1) {
+			return true
+		}
+	case 2:
+		if t.shoreMeets(1) {
+			return true
+		}
+	}
+	return t.shoreGoes(frogDawdles, shoreSide, shoreUp)
 }
 
 func frogCroaks(rank int8) goal {
-	return goal{rank: rank, uses: walks | looks, begin: func(t *thought) bool {
-		if t.m.mind.dice.below(frogCroakOdds) != 0 || t.m.fluids.Water > 0 || !t.b.OnGround {
+	return goal{rank: rank, uses: walks, begin: func(t *thought) bool {
+		x := t.m.Nature.(*Frog)
+		if x.croaks < 0 { // others see that one croak has ended before the next one begins
+			x.croaks = 0
 			return false
 		}
-		t.m.Nature.(*Frog).croaks = frogCroakLong
-		t.halt()
+		if t.m.fluids.Water > 0 || !t.b.OnGround || t.walking() {
+			return false
+		}
+		if x.walks = t.m.mind.dice.below(frogWalks) == 0; x.walks {
+			return false
+		}
+		x.croaks = frogCroakLong
 		t.plan(deed{do: frogSings})
 		return true
 	}, stay: func(t *thought) bool { return t.m.Nature.(*Frog).croaks > 0 }, run: func(t *thought) {
 		t.m.Nature.(*Frog).croaks -= 2
-	}, end: func(t *thought) { t.plan(deed{do: frogStands}) }}
+	}, end: func(t *thought) {
+		t.m.Nature.(*Frog).croaks = -1
+		t.plan(deed{do: frogStands})
+	}}
 }
 
 func frogSings(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	s.poses(e, e.Logic.(*Mob), s.Types.Pose("croaking"))
-	s.call(e, "ambient")
 }

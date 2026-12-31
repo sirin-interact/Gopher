@@ -34,6 +34,7 @@ const (
 	llamaGains     = 0.03 // share of children that are stronger
 	spitEvery      = 40   // ticks, also before the first
 	spitReach      = 20.0
+	llamaUp        = 4     // blocks up and down that it looks for wolves
 	traderLlamaFor = 47999 // ticks that one stays
 	asksTrader     = 20    // ticks between two looks at how long its trader stays
 
@@ -60,7 +61,7 @@ func llamaKind(flees float64, wolves *[]registry.ID) *species {
 		staysAfloat(0), steedBucks(1, steedHurry), mountPanics(1, flees), llamaFollows(2), llamaSpits(3, 1.25), breeds(4, 1), tempted(5, 1.25), followsParent(6, 1), stroll(7, 0.7),
 		watches(8, 6), glances(9),
 	}
-	k.hunts = []goal{llamaStrikesBack(1), huntsAny(2, huntOdds, wolves, llamaScares)}
+	k.hunts = []goal{llamaStrikesBack(1), huntsUp(2, huntOdds, llamaUp, wolves, llamaScares)}
 	k.nature, k.act = func() nature { return &Llama{} }, llamaLives
 	k.born, k.begets, k.bears, k.pairs = llamaBorn, llamaBegets, llamaBears, llamaPairs
 	k.uses = steedUses(steedWays{meals: llamaMeals[:], wild: true, stays: llamaStays})
@@ -70,7 +71,7 @@ func llamaKind(flees float64, wolves *[]registry.ID) *species {
 
 func traderLlamaKind(wolves, foes *[]registry.ID) *species {
 	k := llamaKind(2, wolves)
-	k.hunts = []goal{llamaStrikesBack(1), llamaGuards(1), huntsAny(2, huntOdds, wolves, llamaScares), huntsAny(2, huntOdds, foes, nil)}
+	k.hunts = []goal{llamaStrikesBack(1), llamaGuards(1), huntsUp(2, huntOdds, llamaUp, wolves, llamaScares), huntsUp(2, huntOdds, llamaUp, foes, nil)}
 	k.nature, k.act, k.spawns, k.dreads = func() nature { return &TraderLlama{Leaves: traderLlamaFor} }, traderLlamaLives, nil, usualDread
 	return k
 }

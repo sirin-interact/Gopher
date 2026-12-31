@@ -1,6 +1,7 @@
 package entities
 
 import (
+	"math"
 	"math/rand/v2"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
@@ -20,19 +21,21 @@ const (
 	axolotlSated     = 2400 // ticks in which it leaves fish alone after a kill
 	axolotlPlays     = 200  // ticks that it plays dead
 	axolotlPlayOdds  = 3
+	axolotlRests     = 21   // ticks between two bites
 	axolotlLosesFoes = 16.0 // blocks
 	axolotlHelp      = 100  // ticks of Regeneration for one kill
 	axolotlMostHelp  = 2400
 	axolotlBlue      = 4
 	axolotlBlueOdds  = 1200
-	axolotlCommon    = 4 // colors that appear by themselves
-	axolotlStrays    = 8 // blocks from the water
-	axolotlFinds     = 16
-	axolotlLookOdds  = 50 // of so many tries to look for water, because it looks at many blocks
+	axolotlCommon    = 4  // colors that appear by themselves
+	axolotlFinds     = 5  // blocks from which it finds back to the water
+	axolotlLookOdds  = 10 // of so many tries to look for water, because it looks at many blocks
 
-	axolotlCruise = 0.15
-	axolotlCrawl  = 0.15 // most of its pace on land
-	axolotlHomely = 10   // one of so many times that it finds water it goes back, however close it is
+	axolotlCruise = 0.1
+	axolotlCrawl  = 0.15 // share of its speed that it has on land
+	axolotlPace   = 0.5
+	axolotlEager  = 0.6  // pace towards what it hunts
+	axolotlFar    = 10.0 // blocks that it swims in one go
 	axolotlFamily = 16.0 // blocks around one of a group that has just appeared
 
 	axolotlHunted = "minecraft:has_hunting_cooldown" // a memory
@@ -51,25 +54,27 @@ type Axolotl struct {
 	playing int32     // ticks that it still plays dead
 	weak    bool      // it was before the last hit
 	foe     entity.ID // whom it hunted in its last tick
+	shoreEyes
 	shoreStroke
 }
 
 func newAxolotl(x *shoreline) *species {
 	k := animal("axolotl", 1, 1, 1, "minecraft:axolotl_food")
 	k.goals = []goal{
-		axolotlLies(0), breeds(1, 1), fights(2, 1, nil), tempted(3, 1), axolotlSeeksWater(4), followsParent(4, 1), stroll(5, 1), watches(6, 6), glances(7),
+		axolotlLies(0), breeds(1, axolotlPace), fightsWith(2, axolotlEager, nil, fighting{pause: axolotlRests, hit: strikes}), tempted(3, axolotlPace), axolotlSeeksWater(4), followsParent(4, axolotlPace),
+		shoreRoams(5, axolotlRoams), watches(6, 6),
 	}
-	k.hunts = []goal{huntsUp(1, 5, axolotlSight, &x.hostile, axolotlSees), huntsUp(2, 10, axolotlSight, &x.prey, axolotlHungers)}
+	k.hunts = []goal{shoreNotices(1, func(m *Mob) *shoreEyes { return &m.Nature.(*Axolotl).shoreEyes }, x.axolotlFinds, keeps)}
 	k.costs[path.Water], k.costs[path.NearWater] = 0, 0
-	k.grazes, k.act, k.nature = false, axolotlLives, func() nature { return &Axolotl{} }
+	k.grazes, k.heels, k.act, k.nature = false, axolotlPace, axolotlLives, func() nature { return &Axolotl{} }
 	k.hit = func(s *Entities, e *entity.Entity, m *Mob, victim *entity.Entity) {
-		s.play(e, "minecraft:entity.axolotl.attack", 0.5, 1, true)
+		s.play(e, "minecraft:entity.axolotl.attack", 1, 1, true)
 		if l := LivingOf(victim); l != nil && l.Dead() && contains(x.prey, victim.Type) {
 			m.Nature.(*Axolotl).Sated = axolotlSated
 		}
 	}
 	k.hooks = hooks{
-		roams: wades, cruise: axolotlCruise, nods: headLift, airs: axolotlBreathes, sound: axolotlSound,
+		roams: wades, cruise: axolotlCruise, strict: true, nudges: true, halts: true, turns: shoreTurn, legs: shoreLegs(axolotlCrawl), moves: axolotlMoves, nods: headLift, airs: axolotlBreathes, sound: axolotlSound,
 		spawns: func(w *worker, _ dice, at geom.BlockPos) bool {
 			return w.wet(at) && w.stands(at, "minecraft:axolotls_spawnable_on")
 		},
@@ -84,6 +89,22 @@ func newAxolotl(x *shoreline) *species {
 		},
 	}
 	return k
+}
+
+// axolotlRoams swims ten blocks towards one of the blocks around its feet, or up to what is in the way, and stays off the ground.
+func axolotlRoams(t *thought) bool {
+	if !t.free() {
+		return t.shoreGoes(axolotlPace, shoreSide, shoreUp)
+	}
+	d, at := &t.m.mind.dice, t.b.Pos
+	p := blockAt(at)
+	way := geom.Vec3{X: float64(p.X+d.spread(1)) + 0.5 - at.X, Y: float64(p.Y+d.spread(1)) - at.Y, Z: float64(p.Z+d.spread(1)) + 0.5 - at.Z}
+	n := math.Sqrt(way.X*way.X + way.Y*way.Y + way.Z*way.Z)
+	if n < boxMargin {
+		return false
+	}
+	goal := blockAt(t.shoreCuts(geom.Vec3{X: at.X + way.X/n*axolotlFar, Y: at.Y + way.Y/n*axolotlFar, Z: at.Z + way.Z/n*axolotlFar}))
+	return t.leave(middle(t.shoreLifts(goal)), axolotlPace)
 }
 
 func (x *Axolotl) load(_ *Entities, e *entity.Entity, c *nbt.Compound) {
@@ -103,8 +124,10 @@ func (x *Axolotl) save(_ *Entities, c *nbt.Compound) {
 }
 
 func (x *Axolotl) show(s *Entities, e *entity.Entity) {
-	s.mark(e, "Axolotl", "DATA_VARIANT", x.color())
-	s.mark(e, "Axolotl", "DATA_PLAYING_DEAD", x.playing > 0)
+	if at := s.Types.Of(e.Type, "Axolotl", "DATA_VARIANT"); x.color() != 0 || int(at) < len(e.Meta) && e.Meta[at] != nil {
+		e.Set(at, x.color())
+	}
+	e.Switch(s.Types.Of(e.Type, "Axolotl", "DATA_PLAYING_DEAD"), x.playing > 0)
 }
 
 func (x *Axolotl) color() int32 {
@@ -130,6 +153,18 @@ func axolotlSees(t *thought, o *entity.Entity, _ *Mob) bool {
 	return t.m.Nature.(*Axolotl).playing <= 0 && between(o.Body.Pos, t.b.Pos) <= axolotlSight*axolotlSight
 }
 
+// axolotlFinds returns the closest one that an axolotl sees and hunts.
+func (x *shoreline) axolotlFinds(t *thought) *entity.Entity {
+	near := func(kinds []registry.ID, fits func(*thought, *entity.Entity, *Mob) bool) *entity.Entity {
+		return t.closestOf(kinds, axolotlSight, axolotlSight, func(o *entity.Entity, m *Mob) bool { return fits(t, o, m) && t.fair(o) != nil && t.sees(o) })
+	}
+	foe, fish := near(x.hostile, axolotlSees), near(x.prey, axolotlHungers)
+	if foe == nil || fish != nil && between(fish.Body.Pos, t.b.Pos) < between(foe.Body.Pos, t.b.Pos) {
+		return fish
+	}
+	return foe
+}
+
 func axolotlHungers(t *thought, o *entity.Entity, m *Mob) bool {
 	return t.m.Nature.(*Axolotl).Sated <= 0 && axolotlSees(t, o, m)
 }
@@ -152,7 +187,14 @@ func axolotlLives(t *thought) {
 		x.foe = foe.ID
 	}
 	x.goes(t)
-	shoreCrawls(t, axolotlCrawl)
+}
+
+func axolotlMoves(t *thought, g gait) bool {
+	if !t.free() {
+		return t.stride(g, &t.drift)
+	}
+	g.pace *= min(g.pace, 1)
+	return t.shoreSwims(g, 0)
 }
 
 // --- air ----------------------------------------------------------------------------------------------------------------
@@ -235,10 +277,7 @@ func axolotlSeeksWater(rank int8) goal {
 			return false
 		}
 		at, ok := shoreFind(t, axolotlFinds, -4, 2, shoreDeep)
-		if !ok || between(middle(at), t.b.Pos) <= axolotlStrays*axolotlStrays && m.dice.below(axolotlHomely) != 0 {
-			return false
-		}
-		return t.leave(middle(at), 1)
+		return ok && t.leave(middle(at), axolotlPace)
 	}, stay: walking, end: halts}
 }
 
@@ -251,7 +290,7 @@ func axolotlFaints(lot, force int32, damage float32, weak bool) bool {
 
 func axolotlWounded(s *Entities, e *entity.Entity, m *Mob, h *Hit) {
 	x := m.Nature.(*Axolotl)
-	if m.Dead() || m.Still || x.playing > 0 || m.fluids.Water <= 0 || !axolotlFaints(s.rand.Int32N(axolotlPlayOdds), s.rand.Int32N(3), h.Amount, x.weak) {
+	if m.Dead() || m.Still || h.By == nil || x.playing > 0 || m.fluids.Water <= 0 || !axolotlFaints(s.rand.Int32N(axolotlPlayOdds), s.rand.Int32N(3), h.Amount, x.weak) {
 		return
 	}
 	x.playing = axolotlPlays
@@ -355,17 +394,17 @@ func axolotlUses(s *Entities, c *click) (done, swings bool) {
 	return true, true
 }
 
-const axolotlRests = "HuntingCooldown" // name in buckets
+const axolotlSatedKey = "HuntingCooldown" // name in buckets
 
 // axolotlKeeps puts into a bucket for how long the axolotl in it does not hunt, axolotlRecalls takes that out again.
 func axolotlKeeps(kept, saved *nbt.Compound) {
 	if left := number(farmMemory(saved, axolotlHunted), "ttl", 0); left > 0 {
-		kept.Put(axolotlRests, left)
+		kept.Put(axolotlSatedKey, left)
 	}
 }
 
 func axolotlRecalls(saved, kept *nbt.Compound) {
-	if left := number(kept, axolotlRests, 0); left > 0 {
+	if left := number(kept, axolotlSatedKey, 0); left > 0 {
 		farmRemembers(saved, axolotlHunted, nbt.NewCompound().PutBool("value", true).Put("ttl", int64(left)))
 	}
 }

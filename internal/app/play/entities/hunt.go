@@ -325,7 +325,7 @@ func hunts(rank int8, class string, when func(*thought) bool) goal {
 			return false
 		}
 		sight := t.sight()
-		o := t.closestOf(kinds, sight, 4, func(o *entity.Entity, m *Mob) bool {
+		o := t.closestOf(kinds, sight, sight, func(o *entity.Entity, m *Mob) bool {
 			reach := max(sight*t.shows(o, &m.Living), min(sight, leastSight))
 			return between(o.Body.Pos, t.b.Pos) <= reach*reach && t.fair(o) != nil && t.sees(o)
 		})

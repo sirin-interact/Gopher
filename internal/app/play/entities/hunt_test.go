@@ -578,3 +578,17 @@ func TestHuntersSeeTheirVictims(t *testing.T) {
 		}
 	})
 }
+
+// Hunters look as far up and down as to the sides.
+func TestHuntersLookUp(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{})
+	b.join("Anna", 40.5, 64, 0.5)
+	for hunter, victim := range map[string]string{"zombie": "villager", "husk": "villager", "drowned": "villager", "iron_golem": "zombie", "wolf": "sheep"} {
+		e, m := b.put(hunter, 0.5, 64, 0.5)
+		o, x := b.put(victim, 2.5, 78, 0.5)
+		x.Still, o.Body.Pos.Y = true, 78
+		b.until(hunter+" sees "+victim, 600, func() bool { return m.mind.target == o.ID })
+		b.exit(e, entity.Discarded)
+		b.exit(o, entity.Discarded)
+	}
+}
