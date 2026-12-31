@@ -1,6 +1,7 @@
 package login
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -106,7 +107,7 @@ func (s *Server) statusResponse(reply port.StatusReply) ([]byte, error) {
 		v.Description = appendJSON(nil, reply.MOTD.Value)
 	}
 	if len(reply.Icon) > 0 {
-		v.Favicon = "data:image/png;base64," + base64.StdEncoding.EncodeToString(reply.Icon)
+		v.Favicon = s.favicon(reply.Icon)
 	}
 	b, err := json.Marshal(v)
 	if err == nil && v.Favicon != "" && tooLong(b) {
@@ -116,8 +117,26 @@ func (s *Server) statusResponse(reply port.StatusReply) ([]byte, error) {
 	return b, err
 }
 
-// tooLong counts UTF-16 units, as the client does.
+// favicon is an icon as text, which stays the same for nearly everybody who asks.
+type favicon struct {
+	icon []byte
+	text string
+}
+
+func (s *Server) favicon(icon []byte) string {
+	last := s.icon.Load()
+	if last == nil || !bytes.Equal(last.icon, icon) {
+		last = &favicon{bytes.Clone(icon), "data:image/png;base64," + base64.StdEncoding.EncodeToString(icon)}
+		s.icon.Store(last)
+	}
+	return last.text
+}
+
+// tooLong counts UTF-16 units, as the client does. There are never more of them than bytes.
 func tooLong(b []byte) bool {
+	if len(b) <= wire.MaxString {
+		return false
+	}
 	n := 0
 	for _, r := range string(b) {
 		n += utf16.RuneLen(r)
