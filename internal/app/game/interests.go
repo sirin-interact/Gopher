@@ -43,7 +43,7 @@ func (o *lookout) look(c *world.Column) {
 	for i := 1; i <= int(c.Dim.Sections); i++ {
 		b := c.Blocks(i)
 		wanted := func(s uint16) bool { _, ok := o.kinds[registry.State(s)]; return ok }
-		if b.Bits == 0 && !wanted(b.Single) || b.Palette != nil && !slices.ContainsFunc(b.Palette, wanted) {
+		if !b.May(wanted) {
 			continue
 		}
 		b.Unpack(o.buffer[:])
@@ -51,7 +51,7 @@ func (o *lookout) look(c *world.Column) {
 			if !wanted(s) {
 				continue
 			}
-			at := geom.BlockPos{X: c.Pos.X<<4 + int32(n&15), Y: c.Dim.MinY + int32(i-1)<<4 + int32(n>>8), Z: c.Pos.Z<<4 + int32(n>>4&15)}
+			at := c.Spot(i, n)
 			if d := apart(at, o.from); d < o.best {
 				o.best, o.at, o.kind = d, at, o.kinds[registry.State(s)]
 			}

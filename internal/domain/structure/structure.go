@@ -198,26 +198,6 @@ func readState(d *registry.Data, v any) (s registry.State, known, old bool) {
 	return s, true, old
 }
 
-func writeState(d *registry.Data, s registry.State) any {
-	b := d.BlockOf(s)
-	id, properties := "Name", "Properties"
-	if d.Version.Data >= shortStates {
-		if s == b.Default {
-			return string(b.Key)
-		}
-		id, properties = "id", "properties"
-	}
-	c := nbt.NewCompound().Put(id, string(b.Key))
-	if len(b.Props) > 0 {
-		props := nbt.NewCompound()
-		for i := range b.Props {
-			props.Put(b.Props[i].Name, b.Props[i].Values[b.Index(s, i)])
-		}
-		c.Put(properties, props)
-	}
-	return c
-}
-
 // listOf makes a list of names and compounds, in which names have to be compounds as well when there are both.
 func listOf(states []any) *nbt.List {
 	mixed := slices.ContainsFunc(states, func(v any) bool { _, ok := v.(*nbt.Compound); return ok })
@@ -245,7 +225,7 @@ func Write(d *registry.Data, s *Structure, author string) *nbt.Compound {
 	for i, p := range s.Palettes {
 		states := make([]any, len(p))
 		for i, state := range p {
-			states[i] = writeState(d, state)
+			states[i] = d.SaveState(state)
 		}
 		palettes[i] = listOf(states)
 	}

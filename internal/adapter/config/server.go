@@ -16,6 +16,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
@@ -167,7 +168,7 @@ func (s *settings) server(version string) Properties {
 		EnforceWhitelist:     s.flag("enforce-whitelist", false),
 		EntityRange:          s.number("entity-broadcast-range-percentage", 100, 10, 1000),
 		ForceGamemode:        s.flag("force-gamemode", false),
-		Gamemode:             uint8(s.choice("gamemode", 0, "survival", "creative", "adventure", "spectator")),
+		Gamemode:             uint8(s.choice("gamemode", 0, registry.GameModes[:]...)),
 		Hardcore:             s.flag("hardcore", false),
 		HideOnlinePlayers:    s.flag("hide-online-players", false),
 		LevelName:            s.text("level-name", "world"),

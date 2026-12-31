@@ -117,14 +117,14 @@ func (c *Catalog) Set(reg key.Key, v any) ([]registry.ID, error) {
 		}
 		return ids, nil
 	}
-	n := length(v)
+	n := Length(v)
 	if n < 0 {
 		return nil, fmt.Errorf("want names from %s", reg)
 	}
 	var all []registry.ID
 	seen := map[string]bool{} // a long tag may be there again and again
 	for i := range n {
-		name, _ := element(v, i).(string)
+		name, _ := Element(v, i).(string)
 		if seen[name] {
 			continue
 		}

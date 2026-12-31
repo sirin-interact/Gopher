@@ -317,7 +317,7 @@ func (g *game) SetSlot(e *entity.Entity, n int, s item.Stack) bool {
 // remains is the loot table with the name of the entity, when there is one.
 func (g *game) remains(e *entity.Entity) (key.Key, bool) {
 	name := key.MC("entities/" + strings.TrimPrefix(string(g.data.Entities[e.Type].Key), vanillaSpace))
-	_, ok := g.data.Files(filePath(name, "loot_table", ".json"))
+	_, ok := g.data.Files(registry.PathOf("loot_table", name, ".json"))
 	return name, ok
 }
 

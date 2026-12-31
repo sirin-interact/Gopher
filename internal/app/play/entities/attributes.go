@@ -17,8 +17,6 @@ const (
 	addTotal
 )
 
-var operations = [...]string{"add_value", "add_multiplied_base", "add_multiplied_total"}
-
 // Attributes holds what differs from the values every entity of a type has.
 type Attributes struct {
 	data    *registry.Data
@@ -299,7 +297,7 @@ func (a *Attributes) save() *nbt.List {
 		mods := nbt.NewList(nbt.CompoundKind)
 		for _, m := range x.mods {
 			if !m.passes && m.worn == 0 {
-				mods.Append(nbt.NewCompound().Put("id", string(m.Key)).Put("amount", m.Amount).Put("operation", operations[m.Op]))
+				mods.Append(nbt.NewCompound().Put("id", string(m.Key)).Put("amount", m.Amount).Put("operation", registry.Operations[m.Op]))
 			}
 		}
 		if mods.Len() > 0 {
@@ -339,6 +337,6 @@ func readModifier(c *nbt.Compound) (m out.Modifier, ok bool) {
 	name, _ := c.String("id")
 	amount, _ := c.Float64("amount")
 	operation, _ := c.String("operation")
-	op := slices.Index(operations[:], operation)
+	op := slices.Index(registry.Operations[:], operation)
 	return out.Modifier{Key: key.Full(name), Amount: amount, Op: uint8(op)}, name != "" && op >= 0 && drawable(amount)
 }

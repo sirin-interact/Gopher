@@ -43,7 +43,7 @@ func (c *Catalog) EncodePatch(p *Patch) *nbt.Compound {
 		return out
 	}
 	for _, v := range p.Set {
-		data := plain(v.Data)
+		data := Plain(v.Data)
 		if _, ok := nbt.KindOf(data); ok {
 			out.Put(string(c.Name(componentRegistry, v.Type)), data)
 		}

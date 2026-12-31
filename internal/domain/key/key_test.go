@@ -12,3 +12,15 @@ func TestNames(t *testing.T) {
 		t.Errorf("no name gives %q and %q", Full(""), Named(""))
 	}
 }
+
+func TestLookupsDoNotAllocate(t *testing.T) {
+	ids, found := map[Key]int{"minecraft:stone": 1}, 0
+	names := []string{"stone", "minecraft:stone"}
+	if n := testing.AllocsPerRun(100, func() {
+		for _, name := range names {
+			found += ids[Named(name)]
+		}
+	}); n != 0 || found == 0 {
+		t.Errorf("%v allocations, found %d", n, found)
+	}
+}

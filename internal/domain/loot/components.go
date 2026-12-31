@@ -405,8 +405,8 @@ func (p *parser) modifierTest(n datafile.Node) valueTest {
 	wantObject(n)
 	attribute, amounts := p.among(n.Field("attribute"), "minecraft:attribute"), readReals(n.Field("amount"))
 	texts := map[string]string{
-		"operation": oneOf(n.Field("operation"), "add_value", "add_multiplied_base", "add_multiplied_total"),
-		"slot":      oneOf(n.Field("slot"), "any", "mainhand", "offhand", "hand", "feet", "legs", "chest", "head", "armor", "body", "saddle"),
+		"operation": oneOf(n.Field("operation"), registry.Operations[:]...),
+		"slot":      oneOf(n.Field("slot"), registry.SlotGroups[:]...),
 	}
 	if id := n.Field("id"); id.Present() {
 		name, ok := command.ParseKey(id.Text())
@@ -588,8 +588,6 @@ func (p *parser) tagTests(n datafile.Node) func(Entity) bool {
 	})
 }
 
-var modes = [...]string{"survival", "creative", "adventure", "spectator"}
-
 func (p *parser) playerTests(n datafile.Node) (tests []func(Entity) bool) {
 	detail := func(name string, test func(any) bool) {
 		tests = append(tests, func(e Entity) bool { v := e.Detail("player", name); return v != nil && test(v) })
@@ -609,7 +607,7 @@ func (p *parser) playerTests(n datafile.Node) (tests []func(Entity) bool) {
 			var wanted []string
 			for _, mode := range v.List() {
 				wanted = append(wanted, mode.Text())
-				if !slices.Contains(modes[:], mode.Text()) {
+				if !slices.Contains(registry.GameModes[:], mode.Text()) {
 					mode.Failf("unknown game mode")
 				}
 			}

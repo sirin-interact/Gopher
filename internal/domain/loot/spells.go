@@ -336,10 +336,8 @@ func readChange(n datafile.Node) func(float32, *Context) float32 {
 	}
 }
 
-var modifierOps = []string{"add_value", "add_multiplied_base", "add_multiplied_total"}
-
 func (p *parser) boost(n datafile.Node) boost {
-	op := slices.Index(modifierOps, n.Field("operation").Text())
+	op := slices.Index(registry.Operations[:], n.Field("operation").Text())
 	b := boost{Boost{Attribute: p.items.ID("minecraft:attribute", n.Field("attribute").Key()), Key: n.Field("id").Key(), Op: uint8(max(op, 0))}, readLevelValue(n.Field("amount"))}
 	if op < 0 || b.Attribute == registry.None {
 		n.Failf("unknown attribute or operation")

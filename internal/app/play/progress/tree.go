@@ -98,7 +98,7 @@ type reader struct {
 func (r *reader) tree(disabled []string) (*tree, error) {
 	t, problems := &tree{byName: map[key.Key]*advancement{}, triggers: map[key.Key]*trigger{}}, []error(nil)
 	for _, path := range r.items.Data.List("data/") {
-		name, ok := nameOf(path)
+		name, ok := registry.NameOf(path, "advancement", ".json")
 		if !ok || isDisabled(disabled, name) {
 			continue
 		}
@@ -125,13 +125,6 @@ func (r *reader) tree(disabled []string) (*tree, error) {
 		}
 	}
 	return t, errors.Join(problems...)
-}
-
-func nameOf(path string) (key.Key, bool) {
-	namespace, rest, _ := strings.Cut(strings.TrimPrefix(path, "data/"), "/")
-	name, ok := strings.CutPrefix(rest, "advancement/")
-	name, isJSON := strings.CutSuffix(name, ".json")
-	return key.Key(namespace + ":" + name), ok && isJSON
 }
 
 const longestName = math.MaxInt16

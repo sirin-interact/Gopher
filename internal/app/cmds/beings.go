@@ -273,7 +273,7 @@ func (c *Commands) addAttributes(target func() *command.Node) {
 	id := func() *command.Node { return command.Arg("id", command.Key()) }
 	held := func() *command.Node { return id().Hint(c.suggestModifiers) }
 	amount := command.Arg("value", command.Double())
-	for i, name := range modifierKinds {
+	for i, name := range registry.Operations {
 		amount.Then(command.Word(name).Do(about(name, func(o *attributeOrder) (int, error) { return o.add(uint8(i)) })))
 	}
 	c.add(builtin("attribute", command.Gamemaster).Then(target().Then(command.Arg("attribute", command.Entry(d, attributes)).Then(
@@ -307,8 +307,6 @@ func (c *Commands) suggestModifiers(q *command.Completion) {
 	}
 	q.Keys(keys)
 }
-
-var modifierKinds = [...]string{"add_value", "add_multiplied_base", "add_multiplied_total"}
 
 // attributeOrder is one line about one attribute of one being.
 type attributeOrder struct {

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
 
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
@@ -90,8 +89,7 @@ func (s *Entities) readHabitats() error {
 	}
 	s.habitats = make([]habitat, len(r.Keys))
 	for i, name := range r.Keys {
-		space, path, _ := strings.Cut(string(name), ":")
-		file := "data/" + space + "/worldgen/biome/" + path + ".json"
+		file := registry.PathOf("worldgen/biome", name, ".json")
 		b, ok := s.data.File(file)
 		if !ok {
 			continue

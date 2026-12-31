@@ -2,7 +2,6 @@ package game
 
 import (
 	"encoding/json"
-	"strings"
 
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/play/sites"
@@ -187,7 +186,7 @@ func (f facts) surroundings(folder string, name key.Key) map[string]any {
 	var file struct {
 		Attributes map[string]any `json:"attributes"`
 	}
-	if doc, ok := f.data.File(nameOfFile(folder, name)); ok {
+	if doc, ok := f.data.File(registry.PathOf(folder, name, ".json")); ok {
 		_ = json.Unmarshal(doc, &file)
 	}
 	if f.ambience == nil {
@@ -195,11 +194,6 @@ func (f facts) surroundings(folder string, name key.Key) map[string]any {
 	}
 	f.ambience[path] = file.Attributes
 	return file.Attributes
-}
-
-func nameOfFile(folder string, name key.Key) string {
-	space, path, _ := strings.Cut(string(name), ":")
-	return "data/" + space + "/" + folder + "/" + path + ".json"
 }
 
 // altered applies what a biome says about a value to the one below.

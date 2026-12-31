@@ -77,13 +77,7 @@ func (t *thought) around(here geom.BlockPos, side, up, most int32, wants []regis
 
 // mayHold reports whether a section may contain one of the given states.
 func mayHold(p world.Packed, wants []registry.State) bool {
-	switch {
-	case p.Bits == 0:
-		return isOne(wants, registry.State(p.Single))
-	case p.Palette == nil:
-		return true
-	}
-	return slices.ContainsFunc(p.Palette, func(v uint16) bool { return isOne(wants, registry.State(v)) })
+	return p.May(func(v uint16) bool { return isOne(wants, registry.State(v)) })
 }
 
 func isOne(sorted []registry.State, s registry.State) bool {

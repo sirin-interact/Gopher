@@ -54,7 +54,7 @@ type Label struct {
 func Labels(d *registry.Data) map[key.Key]Label {
 	list := map[key.Key]Label{}
 	for _, path := range d.List("data/") {
-		name, ok := recipeName(path)
+		name, ok := registry.NameOf(path, "recipe", ".json")
 		if !ok {
 			continue
 		}

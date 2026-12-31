@@ -83,11 +83,6 @@ func (c *chunk) find(at geom.BlockPos) (int, bool) {
 	return slices.BinarySearchFunc(c.places, at, func(p Place, at geom.BlockPos) int { return inOrder(p.At, at) })
 }
 
-// spot returns the position of cell n in section i.
-func spot(c *world.Column, i, n int) geom.BlockPos {
-	return geom.BlockPos{X: c.Pos.X<<4 + int32(n&15), Y: c.Dim.MinY + int32(i-1)<<4 + int32(n>>8), Z: c.Pos.Z<<4 + int32(n>>4&15)}
-}
-
 // Arrive finds the places of a chunk and reads the tickets out of Extra.
 func (m *Map) Arrive(c *world.Column) {
 	m.Leave(c.Pos)
@@ -100,7 +95,7 @@ func (m *Map) Arrive(c *world.Column) {
 		b.Unpack(m.cells[:])
 		for n, s := range m.cells {
 			if kind := m.book.Kind(registry.State(s)); kind != registry.None {
-				h.places = append(h.places, Place{At: spot(c, i, n), Kind: kind})
+				h.places = append(h.places, Place{At: c.Spot(i, n), Kind: kind})
 			}
 		}
 	}
@@ -171,8 +166,8 @@ func (m *Map) recount() {
 
 // follow looks at the changed blocks of a section. Those of the same kind as before keep their tickets.
 func (m *Map) follow(c *world.Column, h *chunk, i int) {
-	low, _ := h.find(spot(c, i, 0))
-	high, last := h.find(spot(c, i, world.Volume-1))
+	low, _ := h.find(c.Spot(i, 0))
+	high, last := h.find(c.Spot(i, world.Volume-1))
 	if last {
 		high++
 	}
@@ -181,7 +176,7 @@ func (m *Map) follow(c *world.Column, h *chunk, i int) {
 	}
 	before, now := h.places[low:high], m.fresh[:0]
 	c.ChangedCells(i).Each(func(n int) {
-		at := spot(c, i, n)
+		at := c.Spot(i, n)
 		for len(before) > 0 && inOrder(before[0].At, at) < 0 {
 			now, before = append(now, before[0]), before[1:]
 		}

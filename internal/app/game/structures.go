@@ -5,7 +5,6 @@ import (
 	"errors"
 	"maps"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
@@ -16,6 +15,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/structure"
 )
 
@@ -91,19 +91,15 @@ func (t *templates) keep(name key.Key, s *structure.Structure, unsaved bool) {
 
 // structureFile is the place of a structure in the datapacks.
 func structureFile(name key.Key) string {
-	space, path, _ := strings.Cut(string(name), ":")
-	return "data/" + space + "/structure/" + path + ".nbt"
+	return registry.PathOf("structure", name, ".nbt")
 }
 
 func (t *templates) Names() []key.Key {
 	list := slices.Collect(maps.Keys(t.known))
 	list = slices.AppendSeq(list, maps.Keys(t.saved))
 	for _, path := range t.data.List("data/") {
-		space, rest, _ := strings.Cut(strings.TrimPrefix(path, "data/"), "/")
-		if name, ok := strings.CutPrefix(rest, "structure/"); ok {
-			if name, ok = strings.CutSuffix(name, ".nbt"); ok {
-				list = append(list, key.Key(space+":"+name))
-			}
+		if name, ok := registry.NameOf(path, "structure", ".nbt"); ok {
+			list = append(list, name)
 		}
 	}
 	slices.Sort(list)

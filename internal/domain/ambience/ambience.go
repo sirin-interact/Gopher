@@ -104,8 +104,7 @@ func grown[T any](list []T, count int) []T {
 }
 
 func (r *Reader) read(folder string, name key.Key) (x surroundings) {
-	space, path, _ := strings.Cut(string(name), ":")
-	b, _ := r.data.File("data/" + space + "/" + folder + "/" + path + ".json")
+	b, _ := r.data.File(registry.PathOf(folder, name, ".json"))
 	_ = json.Unmarshal(b, &x)
 	return x
 }

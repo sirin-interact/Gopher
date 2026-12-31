@@ -14,6 +14,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
@@ -76,7 +77,7 @@ func (c *Commands) openFunction(name key.Key) (f *function, err error) {
 			err = fmt.Errorf("reading it has failed: %v", r)
 		}
 	}()
-	doc, _ := c.env.Data.File(filePath(name, "function", ".mcfunction"))
+	doc, _ := c.env.Data.File(registry.PathOf("function", name, ".mcfunction"))
 	return c.readFunction(name, string(doc))
 }
 
@@ -224,7 +225,7 @@ func (c *Commands) readTags() {
 		var file struct {
 			Values []tagEntry `json:"values"`
 		}
-		doc, _ := c.env.Data.File(filePath(name, "tags/function", ".json"))
+		doc, _ := c.env.Data.File(registry.PathOf("tags/function", name, ".json"))
 		if err := json.Unmarshal(doc, &file); err != nil {
 			leaveOut(name, err.Error())
 			continue

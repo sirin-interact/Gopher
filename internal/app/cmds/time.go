@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"maps"
 	"slices"
-	"strings"
 
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/command"
@@ -93,8 +92,7 @@ func (c *Commands) addTime() {
 }
 
 func (t clockwork) read(name key.Key) (line timeline, err error) {
-	space, path, _ := strings.Cut(string(name), ":")
-	doc, ok := t.env.Data.File("data/" + space + "/timeline/" + path + ".json")
+	doc, ok := t.env.Data.File(registry.PathOf("timeline", name, ".json"))
 	if !ok {
 		return line, nil
 	}

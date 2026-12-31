@@ -15,6 +15,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
@@ -557,7 +558,7 @@ func (r Rule) parse(v any) (int32, bool) {
 
 var (
 	difficulties = []string{"peaceful", "easy", "normal", "hard"}
-	modes        = []string{"survival", "creative", "adventure", "spectator"}
+	modes        = registry.GameModes[:]
 )
 
 // setting adds the two methods for a setting. shown and written are the names of the value in both directions.

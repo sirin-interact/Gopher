@@ -65,6 +65,7 @@ func (l *level) standsOut(top pos) pos {
 // nearestRod finds the lightning rod closest to a place that has nothing above it.
 func (l *level) nearestRod(near pos) (best pos, found bool) {
 	rods := l.b.tags.Rods
+	isRod := func(s uint16) bool { return l.b.table.In(state(s), rods) }
 	first, last := pos{X: near.X - rodReach, Z: near.Z - rodReach}.Chunk(), pos{X: near.X + rodReach, Z: near.Z + rodReach}.Chunk()
 	least := math.Inf(1)
 	for z := first.Z; z <= last.Z; z++ {
@@ -74,14 +75,14 @@ func (l *level) nearestRod(near pos) (best pos, found bool) {
 				continue
 			}
 			for i := 1; i <= int(l.Dim.Sections); i++ {
-				if !l.mayHoldAny(c, i, rods) {
+				if !c.Blocks(i).May(isRod) {
 					continue
 				}
 				for cell := range world.Volume {
 					if !l.b.table.In(c.StateAt(i, cell), rods) {
 						continue
 					}
-					p := pos{X: x<<4 | int32(cell&15), Y: l.Dim.MinY + int32(i-1)<<4 + int32(cell>>8), Z: z<<4 | int32(cell>>4&15)}
+					p := c.Spot(i, cell)
 					if far := gap(p, near); far < least && far <= rodReach*rodReach && c.Height(world.WorldSurface, p.X, p.Z) == p.Y+1 {
 						best, least, found = p, far, true
 					}
@@ -95,20 +96,6 @@ func (l *level) nearestRod(near pos) (best pos, found bool) {
 func gap(a, b pos) float64 {
 	x, y, z := float64(a.X-b.X), float64(a.Y-b.Y), float64(a.Z-b.Z)
 	return x*x + y*y + z*z
-}
-
-// mayHoldAny looks into the palette of a section, which is much shorter than the section.
-func (l *level) mayHoldAny(c *world.Column, section int, of block.Set) bool {
-	packed := c.Blocks(section)
-	if packed.Bits == 0 {
-		return l.b.table.In(state(packed.Single), of)
-	}
-	for _, s := range packed.Palette {
-		if l.b.table.In(state(s), of) {
-			return true
-		}
-	}
-	return packed.Palette == nil
 }
 
 // Scorch lights the fires of lightning, at a place and as many more around it.

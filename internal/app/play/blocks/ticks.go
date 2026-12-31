@@ -129,7 +129,7 @@ func (r randomTicks) Compute(t *tick.Tick, w int, key tick.RegionKey, chunks []g
 				if flags&(registry.TicksRandomly|registry.FluidTicksRandomly) == 0 {
 					continue
 				}
-				p := pos{X: at.X<<4 | int32(cell&15), Y: l.Dim.MinY + (i-1)<<4 + int32(cell>>8), Z: at.Z<<4 | int32(cell>>4&15)}
+				p := c.Spot(int(i), cell)
 				if flags&registry.TicksRandomly != 0 {
 					if k := &b.kinds[b.table.Block(s)]; k.random != nil && (k.idle == nil || !k.idle(l, p, s)) {
 						picks = append(picks, pick{pickBlock, p, s})

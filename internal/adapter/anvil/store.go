@@ -346,7 +346,7 @@ func (s *Store) thaw(im *world.Image, d *world.Dimension) (*world.Column, []*nbt
 			c.Release()
 			return nil, nil, err
 		}
-		entities = compounds(list)
+		entities = nbt.Compounds(list)
 	}
 	taken, known, err := thawInterest(im)
 	if err != nil {

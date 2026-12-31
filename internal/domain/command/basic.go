@@ -216,7 +216,7 @@ func SwingAnimations() Type {
 	return choice{name: "minecraft:swing_animation", values: []string{"none", "whack", "stab"}, key: "argument.swing_animation.invalid"}
 }
 
-var gameModes = []string{"survival", "creative", "adventure", "spectator"}
+var gameModes = registry.GameModes[:]
 
 // GameModeName is the name of a game mode in commands and translation keys.
 func GameModeName(mode uint8) string {

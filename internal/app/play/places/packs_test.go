@@ -34,7 +34,7 @@ func TestPackKinds(t *testing.T) {
 			c := l.world.Column(p)
 			equal(t, "places", len(l.chunks[p].places), all)
 			for s, want := range kinds {
-				if got, _ := l.At(spot(c, 1+s/world.Volume, s%world.Volume)); got.Kind != want {
+				if got, _ := l.At(c.Spot(1+s/world.Volume, s%world.Volume)); got.Kind != want {
 					t.Errorf("%s is %d, want %d", d.AppendState(nil, registry.State(s)), got.Kind, want)
 				}
 			}
@@ -55,7 +55,7 @@ func TestPackKinds(t *testing.T) {
 		check(full.Pos)
 		empty := l.come(l.world.Dim.NewColumn(geom.ChunkPos{X: 2}))
 		for s := range kinds {
-			l.world.Set(spot(empty, 1+s/world.Volume, s%world.Volume), registry.State(s))
+			l.world.Set(empty.Spot(1+s/world.Volume, s%world.Volume), registry.State(s))
 		}
 		l.Follow()
 		check(empty.Pos)

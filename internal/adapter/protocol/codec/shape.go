@@ -201,7 +201,7 @@ func readAssetPath(d *Decoder) any {
 }
 
 func writePosition(e *Encoder, v any) {
-	x, n := elements(v)
+	n := item.Length(v)
 	if n != 3 {
 		e.want("a block position", v)
 		return
@@ -209,8 +209,8 @@ func writePosition(e *Encoder, v any) {
 	var p [3]int64
 	for i := range p {
 		var ok bool
-		if p[i], ok = number(x(i)); !ok {
-			e.want("a coordinate", x(i))
+		if p[i], ok = number(item.Element(v, i)); !ok {
+			e.want("a coordinate", item.Element(v, i))
 		}
 	}
 	e.BlockPos(int32(p[0]), int32(p[1]), int32(p[2]))
@@ -222,15 +222,15 @@ func readPosition(d *Decoder) any {
 }
 
 func writeUUID(e *Encoder, v any) {
-	x, n := elements(v)
+	n := item.Length(v)
 	if n != 4 {
 		e.want("a uuid", v)
 		return
 	}
 	for i := range 4 {
-		part, ok := number(x(i))
+		part, ok := number(item.Element(v, i))
 		if !ok {
-			e.want("a part of a uuid", x(i))
+			e.want("a part of a uuid", item.Element(v, i))
 		}
 		e.I32(int32(part))
 	}
@@ -328,14 +328,14 @@ func Codes(fallback string, codes map[string]int32) Shape {
 func List(elem Shape, limit int) Shape {
 	return Shape{
 		func(e *Encoder, v any) {
-			at, n := elements(v)
+			n := item.Length(v)
 			if n < 0 || limit > 0 && n > limit {
 				e.want("a list", v)
 				return
 			}
 			e.VarInt(int32(n))
 			for i := 0; i < n && e.err == nil; i++ {
-				elem.Write(e, at(i))
+				elem.Write(e, item.Element(v, i))
 			}
 		},
 		func(d *Decoder) any {
@@ -348,7 +348,7 @@ func List(elem Shape, limit int) Shape {
 			if d.Err() != nil {
 				return nil
 			}
-			return pack(items)
+			return item.Pack(items)
 		},
 	}
 }
@@ -357,13 +357,13 @@ func List(elem Shape, limit int) Shape {
 func Fixed(elem Shape, n int) Shape {
 	return Shape{
 		func(e *Encoder, v any) {
-			at, have := elements(v)
+			have := item.Length(v)
 			if have != n {
 				e.want(fmt.Sprintf("a list of %d", n), v)
 				return
 			}
 			for i := range n {
-				elem.Write(e, at(i))
+				elem.Write(e, item.Element(v, i))
 			}
 		},
 		func(d *Decoder) any {
@@ -374,7 +374,7 @@ func Fixed(elem Shape, n int) Shape {
 			if d.Err() != nil {
 				return nil
 			}
-			return pack(items)
+			return item.Pack(items)
 		},
 	}
 }
@@ -384,15 +384,15 @@ func Compact(elem Shape) Shape {
 	list := List(elem, 0)
 	return Shape{
 		func(e *Encoder, v any) {
-			if _, n := elements(v); n < 0 {
+			if n := item.Length(v); n < 0 {
 				v = nbt.NewList(nbt.End, v)
 			}
 			list.Write(e, v)
 		},
 		func(d *Decoder) any {
 			v := list.Read(d)
-			if at, n := elements(v); n == 1 {
-				return at(0)
+			if n := item.Length(v); n == 1 {
+				return item.Element(v, 0)
 			}
 			return v
 		},
@@ -501,7 +501,7 @@ func (f *Field) read(d *Decoder, c *nbt.Compound) {
 	if f.optional && !d.Bool() || d.Err() != nil {
 		return
 	}
-	v := plain(f.shape.Read(d))
+	v := item.Plain(f.shape.Read(d))
 	if f.fallback != nil && !f.always && same(v, f.fallback) {
 		return
 	}
@@ -510,7 +510,7 @@ func (f *Field) read(d *Decoder, c *nbt.Compound) {
 
 func same(v, fallback any) bool {
 	if fallback == any(empty) {
-		_, n := elements(v)
+		n := item.Length(v)
 		return n == 0
 	}
 	return nbt.Equal(v, fallback)
@@ -518,57 +518,8 @@ func same(v, fallback any) bool {
 
 // put stores v in the form NBT has for it. Nothing is stored after a read error.
 func put(c *nbt.Compound, name string, v any) {
-	v = plain(v)
+	v = item.Plain(v)
 	if _, ok := nbt.KindOf(v); ok {
 		c.Put(name, v)
 	}
-}
-
-func plain(v any) any {
-	switch v := v.(type) {
-	case bool:
-		return flag(v)
-	case item.Unit:
-		return nbt.NewCompound()
-	}
-	return v
-}
-
-// pack builds the list the game would write: elements are wrapped when kinds differ.
-func pack(items []any) any {
-	if len(items) == 0 {
-		return &nbt.List{}
-	}
-	var kind nbt.Kind
-	mixed := false
-	for i := range items {
-		items[i] = plain(items[i])
-		k, _ := nbt.KindOf(items[i])
-		mixed = mixed || i > 0 && k != kind
-		kind = k
-	}
-	if mixed {
-		for i, v := range items {
-			if _, ok := v.(*nbt.Compound); !ok {
-				items[i] = nbt.NewCompound().Put("", v)
-			}
-		}
-		return &nbt.List{Kind: nbt.CompoundKind, Items: items}
-	}
-	return &nbt.List{Kind: kind, Items: items}
-}
-
-// elements gives access to anything the game reads as a list. The count is negative for other values.
-func elements(v any) (at func(int) any, n int) {
-	switch v := v.(type) {
-	case *nbt.List:
-		return func(i int) any { return nbt.Unwrap(v.Items[i]) }, v.Len()
-	case []int32:
-		return func(i int) any { return v[i] }, len(v)
-	case []byte:
-		return func(i int) any { return int8(v[i]) }, len(v)
-	case []int64:
-		return func(i int) any { return v[i] }, len(v)
-	}
-	return nil, -1
 }

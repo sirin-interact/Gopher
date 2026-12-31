@@ -121,7 +121,7 @@ func (b *Blocks) stateOr(saved *nbt.Compound, name string, usual key.Key) state 
 
 // Save writes the logic of a falling block into the saved form of its entity.
 func (f *Falling) Save(into *nbt.Compound) {
-	into.Put("BlockState", stateName(f.table, f.State)).Put("Time", f.Ticks).PutBool("DropItem", !f.NoItem).PutBool("HurtEntities", f.Hurts > 0).
+	into.Put("BlockState", f.table.Data.SaveState(f.State)).Put("Time", f.Ticks).PutBool("DropItem", !f.NoItem).PutBool("HurtEntities", f.Hurts > 0).
 		PutBool("CancelDrop", f.Never).Put("FallHurtAmount", f.Hurts).Put("FallHurtMax", f.Most).Put("fall_distance", f.fallen)
 	if f.Data != nil {
 		into.Put("TileEntityData", f.Data)
@@ -129,7 +129,7 @@ func (f *Falling) Save(into *nbt.Compound) {
 }
 
 func (p *Primed) Save(into *nbt.Compound) {
-	into.Put("fuse", int16(min(max(p.Fuse, 0), math.MaxInt16))).Put("explosion_power", p.Power).Put("block_state", stateName(p.table, p.State))
+	into.Put("fuse", int16(min(max(p.Fuse, 0), math.MaxInt16))).Put("explosion_power", p.Power).Put("block_state", p.table.Data.SaveState(p.State))
 	into.Delete("yield") // of a plugin, it would win over a power that is written later
 	if p.By != (entity.UUID{}) {
 		into.Put("owner", p.By.Ints())

@@ -5,7 +5,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"unicode/utf16"
 
 	"github.com/sirin-interact/gopher/internal/app/cmds"
 	"github.com/sirin-interact/gopher/internal/app/event"
@@ -223,7 +222,7 @@ func (c crossing) Suggest(p *session.Player, line string) (start int, list []out
 	if word == "" && len(bare) < len(line) {
 		word = "/"
 	}
-	return len(utf16.Encode([]rune(word))), list
+	return text.Units(word), list
 }
 
 // ConsoleRun runs a line that was typed into the console.

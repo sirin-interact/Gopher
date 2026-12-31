@@ -306,33 +306,19 @@ func (p *parser) separator(end byte) error {
 
 func (p *parser) list(depth int) (any, error) {
 	p.i++
-	l := &List{}
-	mixed := false
+	var items []any
 	for p.peek() != ']' {
 		v, err := p.value(depth + 1)
 		if err != nil {
 			return nil, err
 		}
-		k, _ := KindOf(v)
-		if len(l.Items) == 0 {
-			l.Kind = k
-		}
-		mixed = mixed || k != l.Kind
-		l.Items = append(l.Items, v)
+		items = append(items, v)
 		if err := p.separator(']'); err != nil {
 			return nil, err
 		}
 	}
 	p.i++
-	if mixed {
-		for i, v := range l.Items {
-			if _, ok := v.(*Compound); !ok {
-				l.Items[i] = NewCompound().Put("", v)
-			}
-		}
-		l.Kind = CompoundKind
-	}
-	return l, nil
+	return Pack(items), nil
 }
 
 func (p *parser) array() (any, error) {

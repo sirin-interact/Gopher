@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
@@ -70,14 +71,14 @@ func Set(reg key.Key) Shape {
 				e.Named(reg, name)
 				return
 			}
-			at, n := elements(v)
+			n := item.Length(v)
 			if n < 0 {
 				e.want("a tag or names from "+string(reg), v)
 				return
 			}
 			e.VarInt(int32(n) + 1)
 			for i := 0; i < n && e.err == nil; i++ {
-				name, _ := at(i).(string)
+				name, _ := item.Element(v, i).(string)
 				e.Named(reg, name)
 			}
 		},
@@ -105,7 +106,7 @@ func Set(reg key.Key) Shape {
 			if len(names) == 1 {
 				return names[0]
 			}
-			return pack(names)
+			return item.Pack(names)
 		},
 	}
 }

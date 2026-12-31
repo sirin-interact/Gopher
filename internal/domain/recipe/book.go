@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
 
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/item/enchant"
@@ -121,7 +120,7 @@ func Load(c *item.Catalog, enchantments *enchant.Table) (*Book, error) {
 	}
 	var problems []error
 	for _, path := range c.Data.List("data/") {
-		name, ok := recipeName(path)
+		name, ok := registry.NameOf(path, "recipe", ".json")
 		if !ok {
 			continue
 		}
@@ -133,15 +132,6 @@ func Load(c *item.Catalog, enchantments *enchant.Table) (*Book, error) {
 	b.index()
 	b.addBrewing()
 	return b, errors.Join(problems...)
-}
-
-// recipeName turns data/minecraft/recipe/brewing/x.json into minecraft:brewing/x.
-func recipeName(path string) (key.Key, bool) {
-	rest, ok := strings.CutPrefix(path, "data/")
-	namespace, rest, found := strings.Cut(rest, "/")
-	name, isRecipe := strings.CutPrefix(rest, "recipe/")
-	name, isJSON := strings.CutSuffix(name, ".json")
-	return key.Key(namespace + ":" + name), ok && found && isRecipe && isJSON
 }
 
 func (b *Book) index() {

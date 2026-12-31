@@ -66,8 +66,7 @@ func (s *Entities) readBreeds() error {
 }
 
 func (s *Entities) readVariant(species string, name key.Key) ([]variant, error) {
-	space, path, _ := strings.Cut(string(name), ":")
-	file := "data/" + space + "/" + species + "_variant/" + path + ".json"
+	file := registry.PathOf(species+"_variant", name, ".json")
 	b, ok := s.data.File(file)
 	if !ok {
 		return nil, nil

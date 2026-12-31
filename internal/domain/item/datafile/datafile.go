@@ -319,20 +319,10 @@ func (n Node) convert(v any, depth int) any {
 		return c
 	case []any:
 		items := make([]any, 0, len(v))
-		mixed := false
 		for _, x := range v {
-			x = n.convert(x, depth+1)
-			items = append(items, x)
-			mixed = mixed || kind(x) != kind(items[0])
+			items = append(items, n.convert(x, depth+1))
 		}
-		l := &nbt.List{}
-		for _, x := range items {
-			if _, ok := x.(*nbt.Compound); mixed && !ok {
-				x = nbt.NewCompound().Put("", x)
-			}
-			l.Append(x)
-		}
-		return l
+		return nbt.Pack(items)
 	}
 	if v != nil {
 		return nbt.Clone(v)

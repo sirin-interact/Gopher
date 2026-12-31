@@ -294,8 +294,8 @@ func (x subject) player(p *Player, name string) any {
 	case "level":
 		return p.XP.Level
 	case "gamemode":
-		if modes := [...]string{"survival", "creative", "adventure", "spectator"}; int(p.Mode) < len(modes) {
-			return modes[p.Mode]
+		if int(p.Mode) < len(registry.GameModes) {
+			return registry.GameModes[p.Mode]
 		}
 	case "food_level":
 		return p.Food.Level

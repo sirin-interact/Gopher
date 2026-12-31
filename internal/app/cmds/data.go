@@ -5,6 +5,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
 func (c *Commands) addData() {
@@ -115,7 +116,7 @@ func (c *Commands) showData(src *Source, h *holder, v any) error {
 func (c *Commands) measure(v any) int {
 	switch v := v.(type) {
 	case string:
-		return units(v)
+		return text.Units(v)
 	case *nbt.Compound:
 		return v.Len()
 	}

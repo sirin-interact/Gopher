@@ -187,12 +187,12 @@ func (a *API) eachBlock(l *tick.Level, at geom.BlockPos, reach int32, wanted fun
 			}
 			for i := 1; i <= int(c.Dim.Sections); i++ {
 				bottom, b := c.Dim.MinY+int32(i-1)<<4, c.Blocks(i)
-				if bottom > at.Y+reach || bottom+15 < at.Y-reach || b.Bits == 0 && !is(b.Single) || b.Palette != nil && !slices.ContainsFunc(b.Palette, is) {
+				if bottom > at.Y+reach || bottom+15 < at.Y-reach || !b.May(is) {
 					continue
 				}
 				b.Unpack(cells[:])
 				for n, s := range cells {
-					if is(s) && !f(geom.BlockPos{X: x<<4 + int32(n&15), Y: bottom + int32(n>>8), Z: z<<4 + int32(n>>4&15)}, registry.State(s)) {
+					if is(s) && !f(c.Spot(i, n), registry.State(s)) {
 						return
 					}
 				}

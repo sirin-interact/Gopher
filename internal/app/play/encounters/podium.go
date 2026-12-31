@@ -128,12 +128,12 @@ func (s *Service) findPortals(l *land, c *world.Column, list []geom.BlockPos) []
 	portal := s.known.endPortal
 	for i := 1; i <= int(l.Dim.Sections); i++ {
 		packed := c.Blocks(i)
-		if packed.Bits == 0 && packed.Single != uint16(portal) || packed.Palette != nil && !slices.Contains(packed.Palette, uint16(portal)) {
+		if !packed.May(func(s uint16) bool { return s == uint16(portal) }) {
 			continue
 		}
 		for cell := range world.Volume {
 			if c.StateAt(i, cell) == portal {
-				list = append(list, geom.BlockPos{X: c.Pos.X<<4 | int32(cell&15), Y: l.Dim.MinY + int32(i-1)<<4 + int32(cell>>8), Z: c.Pos.Z<<4 | int32(cell>>4&15)})
+				list = append(list, c.Spot(i, cell))
 			}
 		}
 	}

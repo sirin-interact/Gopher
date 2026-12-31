@@ -7,7 +7,9 @@ import (
 	"strings"
 
 	"github.com/sirin-interact/gopher/internal/domain/command"
+	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/scoreboard"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
@@ -144,23 +146,23 @@ func checkForm(e *Encoder, c *nbt.Compound) {
 }
 
 func checkTexts(e *Encoder, v any) {
-	at, n := elements(v)
+	n := item.Length(v)
 	if n < 1 {
 		e.want("a list of texts", v)
 	}
 	for i := 0; i < n && e.err == nil; i++ {
-		checkText(e, at(i))
+		checkText(e, item.Element(v, i))
 	}
 }
 
 func checkArguments(e *Encoder, v any) {
-	at, n := elements(v)
+	n := item.Length(v)
 	if n < 0 {
 		e.want("a list of arguments", v)
 	}
 	for i := 0; i < n && e.err == nil; i++ {
-		if _, ok := nbt.AsFloat64(at(i)); !ok {
-			checkText(e, at(i))
+		if _, ok := nbt.AsFloat64(item.Element(v, i)); !ok {
+			checkText(e, item.Element(v, i))
 		}
 	}
 }
@@ -228,11 +230,6 @@ func checkShadow(e *Encoder, v any) {
 	Color.Write(e, v)
 }
 
-var namedColors = map[string]bool{
-	"black": true, "dark_blue": true, "dark_green": true, "dark_aqua": true, "dark_red": true, "dark_purple": true, "gold": true, "gray": true,
-	"dark_gray": true, "blue": true, "green": true, "aqua": true, "red": true, "light_purple": true, "yellow": true, "white": true,
-}
-
 func checkColor(e *Encoder, v any) {
 	s, _ := v.(string)
 	if hex, ok := strings.CutPrefix(s, "#"); ok {
@@ -240,7 +237,7 @@ func checkColor(e *Encoder, v any) {
 			return
 		}
 	}
-	if !namedColors[s] {
+	if !slices.Contains(scoreboard.Colors[:], s) {
 		e.want("a colour", v)
 	}
 }

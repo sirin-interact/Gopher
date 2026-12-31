@@ -528,22 +528,7 @@ func WithElements(v any, items []any) (now any, ok bool) {
 	case []int64:
 		return unboxed[int64](items)
 	}
-	l := &nbt.List{Items: items}
-	mixed := false
-	for _, x := range items {
-		k, _ := nbt.KindOf(x)
-		mixed = mixed || l.Kind != 0 && l.Kind != k
-		l.Kind = k
-	}
-	if mixed {
-		l.Kind = nbt.CompoundKind
-		for i, x := range items {
-			if _, ok := x.(*nbt.Compound); !ok {
-				items[i] = nbt.NewCompound().Put("", x)
-			}
-		}
-	}
-	return l, true
+	return nbt.Pack(items), true
 }
 
 func unboxed[T any](items []any) (any, bool) {

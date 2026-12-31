@@ -129,7 +129,7 @@ func newSulfurTrait(d *registry.Data, f *sulfurFile) (*sulfurTrait, error) {
 		harm: d.ID(damageTypes, f.Contact.Type), points: f.Contact.Amount,
 	}
 	for _, m := range f.Modifiers {
-		id, op := d.ID(attributes, m.Attribute), slices.Index(operations[:], m.Operation)
+		id, op := d.ID(attributes, m.Attribute), slices.Index(registry.Operations[:], m.Operation)
 		if id == registry.None || op < 0 {
 			return nil, fmt.Errorf("no modifier %s of %s", m.Operation, m.Attribute)
 		}
