@@ -68,7 +68,7 @@ type Furnace struct {
 }
 
 func NewFurnace(b *recipe.Book, at recipe.Station) *Furnace {
-	f := &Furnace{Slots: inventory.New(b.Items, furnaceSlots), book: b, at: at, speed: 1, boost: 1, needed: usualCookTicks, owed: map[key.Key]int32{}}
+	f := &Furnace{Slots: inventory.New(b.Items, furnaceSlots), book: b, at: at, speed: 1, boost: 1, owed: map[key.Key]int32{}}
 	all := f.slots()
 	below := []inventory.Slot{all[furnaceResult], all[furnaceFuel]}
 	below[1].Locked = func() bool { return !f.fallsOut(f.Slots.Get(furnaceFuel)) }
@@ -95,6 +95,8 @@ func (f *Furnace) Tick() bool {
 	r := f.book.Cook(f.at, in)
 	if !item.Same(in, f.input) {
 		f.input, f.done, f.needed = in, 0, f.ticks(r)
+	} else if f.needed == 0 && r != nil { // saved without it
+		f.needed = f.ticks(r)
 	}
 	fits := r != nil && f.fits(r.Result)
 	if fits && f.lit == 0 {
@@ -277,7 +279,7 @@ func (f *Furnace) Read(c *nbt.Compound) {
 	f.Slots.Read(items)
 	f.input = f.Slots.Get(furnaceInput)
 	f.lit, f.burn = counter(c, "lit_time_remaining", 0), counter(c, "lit_total_time", 0)
-	f.done, f.needed = counter(c, "cooking_time_spent", 0), counter(c, "cooking_total_time", usualCookTicks)
+	f.done, f.needed = counter(c, "cooking_time_spent", 0), counter(c, "cooking_total_time", 0)
 	f.speed, f.boost = savedSpeed(c), 1
 	if boost, ok := c.Float64(savedBoost); ok && boost >= 0 {
 		f.boost = boost

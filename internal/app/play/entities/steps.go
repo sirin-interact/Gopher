@@ -23,6 +23,7 @@ var footfalls = map[string]footfall{
 	"ZombifiedPiglin": {"zombie", softly}, "CaveSpider": {"spider", softly}, "MushroomCow": {"cow", softly}, "TraderLlama": {"llama", softly},
 	"Donkey": {"horse", softly}, "Mule": {"horse", softly}, "ZombieHorse": {"horse", softly}, "SkeletonHorse": {"horse", softly},
 	"IronGolem": {"iron_golem", 1}, "CopperGolem": {"copper_golem", 1}, "Strider": {"strider", 1}, "Camel": {"camel", 1}, "CamelHusk": {"camel_husk", 0.4}, "Warden": {"warden", 10},
+	"Allay": {}, "Bat": {}, "Bee": {}, "HappyGhast": {},
 	"Silverfish": {}, "Endermite": {}, "Breeze": {}, "Cod": {}, "Salmon": {}, "TropicalFish": {}, "Pufferfish": {}, "Guardian": {}, "ElderGuardian": {},
 }
 

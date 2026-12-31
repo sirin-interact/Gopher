@@ -23,22 +23,28 @@ func (t *thought) fair(o *entity.Entity) *entity.Entity {
 	if o == nil || o == t.e || t.spares(o) {
 		return nil
 	}
-	switch l := o.Logic.(type) {
-	case *Player:
-		if l.Dead() || l.Abilities.Invulnerable || l.Mode == Spectator || t.w.room.difficulty == peaceful {
-			return nil
+	if stand, ok := o.Logic.(*Stand); ok {
+		if _, hates := t.m.Nature.(*Zoglin); hates && !stand.Dead() && !stand.Invulnerable && !t.w.s.like(o, standMarker) {
+			return o
 		}
+	} else if t.w.room.mayBeHunted(o) {
 		return o
-	case *Mob:
-		if _, ghast := l.Nature.(*Ghast); !ghast && !l.Dead() && !l.Invulnerable { // nobody hunts ghasts
-			return o
-		}
-	case *Mannequin:
-		if !l.Dead() && !l.Invulnerable {
-			return o
-		}
 	}
 	return nil
+}
+
+// mayBeHunted reports whether anybody may attack somebody.
+func (r *room) mayBeHunted(o *entity.Entity) bool {
+	switch l := o.Logic.(type) {
+	case *Player:
+		return !l.Dead() && !l.Abilities.Invulnerable && l.Mode != Spectator && r.difficulty != peaceful
+	case *Mob:
+		_, ghast := l.Nature.(*Ghast) // nobody hunts them
+		return !ghast && !l.Dead() && !l.Invulnerable
+	case *Mannequin:
+		return !l.Dead() && !l.Invulnerable
+	}
+	return false
 }
 
 const (
@@ -208,8 +214,10 @@ func strikesBack(rank int8, calls bool) goal {
 }
 
 // mayAnswer reports whether a being strikes back at somebody. On a lead it does so only close to who holds it.
-func (t *thought) mayAnswer(o *entity.Entity) bool {
-	l := t.w.room.leadOf(t.e)
+func (t *thought) mayAnswer(o *entity.Entity) bool { return t.w.room.mayAnswer(t.e, o) }
+
+func (r *room) mayAnswer(e, o *entity.Entity) bool {
+	l := r.leadOf(e)
 	if l == nil || l.holder == nil {
 		return true
 	}

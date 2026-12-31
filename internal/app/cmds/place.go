@@ -106,7 +106,7 @@ func (c *Commands) writtenFeatures() command.Type {
 			}
 			return nil, errors.New("only the names of features can be used here")
 		}
-		return nil, errors.New("Not a map: " + nbt.Format(v))
+		return nil, errors.New("Not a map: " + nbt.Sorted(v))
 	})
 	doc.Context = ""
 	return command.Documents(doc)

@@ -14,22 +14,23 @@ const (
 	phantomMost  = 64
 	phantomGrows = 0.2 // of the smallest for each point of its size
 
-	phantomSight  = 64.0
-	phantomCats   = 16.0 // blocks that it keeps away from them
-	phantomPause  = 160  // ticks between two attacks, at least
-	phantomPauses = 80   // more of them at most
-	phantomLoud   = 10
-	phantomLow    = 24 // blocks above its prey
-	phantomHigh   = 35
-	phantomNear   = 15.0 // blocks from the middle of its circle
-	phantomFar    = 25.0
+	phantomSight = 64.0
+	phantomCats  = 16.0 // blocks that it keeps away from them
+	phantomFirst = 19   // ticks until it looks for prey
+	phantomWaits = 10   // ticks until it swoops at prey that it has found
+	phantomPause = 72   // ticks from a bite to the next swoop
+	phantomLoud  = 10
+	phantomLow   = 24 // blocks above its prey
+	phantomHigh  = 35
+	phantomNear  = 5.0 // blocks from the middle of its circle
+	phantomFar   = 15.0
 
 	phantomLooks  = 60   // ticks between two looks for prey
 	phantomShies  = 20   // ticks between two looks for cats
 	phantomSway   = 4    // blocks up and down
 	phantomVaries = 250  // one of so many ticks it circles in another way
 	phantomAhead  = 0.4  // radians of its circle that it looks ahead
-	phantomGlides = 0.5  // blocks per tick
+	phantomGlides = 0.28 // blocks per tick
 	phantomSwoops = 0.9  // blocks per tick
 	phantomEager  = 0.15 // share of the way to its new speed in a tick
 	phantomTouch  = 0.2
@@ -71,7 +72,7 @@ func (x *Phantom) save(_ *Entities, c *nbt.Compound) {
 }
 
 func (x *Phantom) show(s *Entities, e *entity.Entity) {
-	e.SetInt(s.Types.Of(e.Type, "Phantom", "ID_SIZE"), x.Size)
+	s.hint(e, "Phantom", "ID_SIZE", x.Size, int32(0))
 }
 
 // phantomBlow goes by the size but for the smallest, unless a file or somebody else says how strong it is.
@@ -94,7 +95,8 @@ func phantomBorn(_ *Entities, e *entity.Entity, m *Mob, _ *birth) {
 func phantomHunts(rank int8) goal {
 	return goal{name: "phantom_attack_player", rank: rank, uses: aims, begin: func(t *thought) bool {
 		x := t.m.Nature.(*Phantom)
-		if x.looks -= 2; x.looks > 0 {
+		if x.looks > 0 || t.e.Age < phantomFirst {
+			x.looks = max(x.looks-2, 0)
 			return false
 		}
 		x.looks = phantomLooks
@@ -112,8 +114,8 @@ func phantomHunts(rank int8) goal {
 			return false
 		}
 		t.aim(best, AtPlayer)
-		x.rest = t.phantomRests()
 		t.phantomRises(best)
+		x.rest = phantomWaits
 		return true
 	}, stay: func(t *thought) bool {
 		o := t.prey()
@@ -121,14 +123,10 @@ func phantomHunts(rank int8) goal {
 	}, end: gives}
 }
 
-func (t *thought) phantomRests() int32 {
-	return phantomPause + t.m.mind.dice.below(phantomPauses+1)
-}
-
 // phantomRises circles above somebody.
 func (t *thought) phantomRises(o *entity.Entity) {
 	x := t.m.Nature.(*Phantom)
-	x.swoops, x.anchored, x.Anchor = false, true, blockAt(o.Body.Pos)
+	x.swoops, x.rest, x.anchored, x.Anchor = false, phantomPause, true, blockAt(o.Body.Pos)
 	x.Anchor.Y += phantomLow + phantomSway + t.m.mind.dice.below(phantomHigh-phantomLow-2*phantomSway+1)
 }
 
@@ -140,7 +138,7 @@ func phantomActs(t *thought) {
 	if o == nil {
 		x.swoops = false
 	} else if x.rest--; x.rest <= 0 && !x.swoops {
-		x.rest = t.phantomRests()
+		x.rest = phantomPause
 		if x.swoops = !t.phantomShuns(); x.swoops {
 			t.plan(deed{do: phantomCries})
 		}
@@ -216,9 +214,13 @@ func phantomCries(s *Entities, e *entity.Entity, _ *Mob, _ *deed) {
 
 func phantomBites(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	l, at := s.Level(e), blockAt(e.Body.Pos)
-	strikes(s, e, m, d)
+	hits(s, e, m, d) // without moving an arm
 	s.happen(l, at, "SOUND_PHANTOM_BITE", 0)
 }
 
 // phantomFlees sends one that is hurt back up.
-func phantomFlees(_ *Entities, _ *entity.Entity, m *Mob, _ *Hit) { m.Nature.(*Phantom).swoops = false }
+func phantomFlees(_ *Entities, _ *entity.Entity, m *Mob, _ *Hit) {
+	if x := m.Nature.(*Phantom); x.swoops {
+		x.swoops, x.rest = false, phantomPause
+	}
+}

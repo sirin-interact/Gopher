@@ -2,9 +2,7 @@ package command
 
 import (
 	"errors"
-	"regexp"
 	"slices"
-	"strings"
 
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
@@ -16,51 +14,21 @@ func readTag(r *Reader) (any, *Error) {
 		r.pos += n
 		return v, nil
 	}
-	at := r.pos
-	var syntax *nbt.SyntaxError
-	if errors.As(err, &syntax) {
-		at += syntax.Pos
+	var wrong *nbt.SyntaxError
+	if errors.As(err, &wrong) && wrong.Key != "" {
+		return nil, r.failAt(r.pos+wrong.Pos, wrong.Key, wrong.Args...)
 	}
-	switch c := r.line[at:]; {
-	case syntax != nil && syntax.Msg == nbt.EmptyKey:
-		return nil, unnamed(r, at)
-	case c == "":
-		return nil, r.failAt(at, "snbt.parser.expected_unquoted_string")
-	case strings.ContainsAny(c[:1], `"'`):
-		return nil, r.failAt(at, "snbt.parser.invalid_string_contents")
-	}
-	return nil, r.failAt(at, "argument.nbt.expected.value")
-}
-
-// unfinished are values that could go on, and what the game waits for behind them.
-var unfinished = []struct {
-	value *regexp.Regexp
-	next  string
-}{
-	{regexp.MustCompile(`^[+-]?\d+$`), "."}, {regexp.MustCompile(`^[+-]?\d+\.\d+$`), "e|E"}, {regexp.MustCompile(`^0x[\da-fA-F]+$`), "u|U"}, {regexp.MustCompile(`^[a-zA-Z_]\w*$`), "("},
-}
-
-// unnamed is the failure for a key without a name, whose value ends at a place. The game only says so when the value cannot go on.
-func unnamed(r *Reader, at int) *Error {
-	last := r.line[strings.LastIndexAny(r.line[:at], "\"'{}[]():;, ")+1 : at]
-	for _, x := range unfinished {
-		if x.value.MatchString(last) {
-			at += len(r.line[at:]) - len(strings.TrimLeft(r.line[at:], " "))
-			return r.failAt(at, "argument.literal.incorrect", x.next)
-		}
-	}
-	return r.failAt(at, "snbt.parser.empty_key")
+	return nil, r.failAt(r.pos, "argument.nbt.expected.value")
 }
 
 func readCompound(r *Reader) (*nbt.Compound, *Error) {
-	start := r.pos
 	v, failure := readTag(r)
 	if failure != nil {
 		return nil, failure
 	}
 	c, ok := v.(*nbt.Compound)
 	if !ok {
-		return nil, r.failAt(start, "argument.nbt.expected.compound")
+		return nil, r.fail("argument.nbt.expected.compound")
 	}
 	return c, nil
 }

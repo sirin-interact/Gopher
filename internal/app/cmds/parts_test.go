@@ -155,7 +155,7 @@ func (g *game) restart(t testing.TB, c *Commands) *Commands {
 
 const chestSize = 27
 
-// renew takes the data away that belonged to the old block at a place. A chest gets slots, others with data an empty compound.
+// renew takes the data away that belonged to the old block at a place. Some get slots, others with data an empty compound.
 func (g editor) renew(l *tick.Level, at geom.BlockPos) {
 	column := l.Blocks.Column(at.Chunk())
 	column.RemoveEntity(at)
@@ -164,8 +164,8 @@ func (g editor) renew(l *tick.Level, at geom.BlockPos) {
 		return
 	}
 	e := &world.BlockEntity{Type: block.Entity, Pos: at, Extra: nbt.NewCompound()}
-	if block.Key == "minecraft:chest" {
-		e.Data = inventory.New(g.catalog(), chestSize)
+	if n := map[key.Key]int{"minecraft:chest": chestSize, "minecraft:chiseled_bookshelf": 6, "minecraft:lectern": 1}[block.Key]; n > 0 {
+		e.Data = inventory.New(g.catalog(), n)
 	}
 	column.PutEntity(e)
 }

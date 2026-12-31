@@ -124,8 +124,10 @@ func (b beings) Transforming(e *entity.Entity, into []*entity.Entity, why string
 		for _, o := range into {
 			b.abort(o)
 		}
+		return false
 	}
-	return !x.Cancelled
+	b.awaited = append(b.awaited, into...)
+	return true
 }
 
 func (b beings) Wrecking(e, by *entity.Entity) bool {

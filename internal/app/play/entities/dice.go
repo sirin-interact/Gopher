@@ -19,3 +19,6 @@ func (d *dice) share() float64 { return float64(d.next()>>11) / (1 << 53) }
 
 // spread returns a number from -most to most.
 func (d *dice) spread(most int32) int32 { return d.below(2*most+1) - most }
+
+// nearby is like spread, but rather close to 0.
+func (d *dice) nearby(most int32) int32 { return d.below(most+1) - d.below(most+1) }

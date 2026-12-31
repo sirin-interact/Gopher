@@ -22,7 +22,7 @@ func TestMessages(t *testing.T) {
 		{miniMessage, "<#FF8000>x<reset>y<br>z", `{text:"",extra:[{text:"x",color:"#ff8000"},{text:"y\nz"}]}`, ""},
 		{miniMessage, "<color:grey><!italic>x", `{text:"x",color:"gray",italic:0b}`, ""},
 		{miniMessage, "<red>a<bold>b</red>c", `{text:"",extra:[{text:"a",color:"red"},{text:"b",color:"red",bold:1b},{text:"c"}]}`, ""},
-		{miniMessage, `<lang:k:'<red>a:b':"it\"s">`, `{translate:"k",with:[{text:"a:b",color:"red"},{text:"it\"s"}]}`, ""},
+		{miniMessage, `<lang:k:'<red>a:b':"it\"s">`, `{translate:"k",with:[{text:"a:b",color:"red"},{text:'it"s'}]}`, ""},
 		{miniMessage, "<lang_or:k:none>", `{translate:"k",fallback:"none"}`, ""},
 		{miniMessage, "<key:key.jump>", `{keybind:"key.jump"}`, ""},
 		{miniMessage, `\<red> 1 < 2 \\ <admin> <`, `"<red> 1 < 2 \\ <admin> <"`, ""},

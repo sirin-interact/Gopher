@@ -15,7 +15,10 @@ import (
 
 // Every limit holds for real commands, exactly at its border, and the next line runs as if nothing had happened.
 func TestLimits(t *testing.T) {
-	const cut = "A command was stopped because it led to too much, see the game rules max_command_sequence_length and max_command_forks"
+	const cut = "A command" + cutShort
+	over := func(n int) string {
+		return fmt.Sprintf("Command execution stopped due to limit (executed %d commands)", n)
+	}
 	double := func(times int) string { return "execute " + strings.Repeat("as @a ", times) + "run count" }
 	rolls := usualEffort / (rollEffort + 1) // each with the work of one function
 	for _, x := range []struct {
@@ -26,13 +29,14 @@ func TestLimits(t *testing.T) {
 		says         string // the first message
 	}{
 		{"commands", 3, usualLimit, "execute as @a run count", 2, ""},
-		{"one command too many", 2, usualLimit, "execute as @a run count", 1, cut},
+		{"one command too many", 2, usualLimit, "execute as @a run count", 1, over(2)},
 		{"commands of a function", 5, usualLimit, "function test:three", 3, "commands.function.scheduled.single(test:three)"},
 		{"commands of a condition", 5, usualLimit, "execute if function test:three run count", 3, ""},
-		{"one too many for a condition", 3, usualLimit, "execute if function test:three run count", 1, cut},
+		{"one too many for a condition", 3, usualLimit, "execute if function test:three run count", 2, over(3)},
 		{"commands behind a condition", 6, usualLimit, "execute unless function test:three run count", 4, ""},
 		{"one function too deep", 1 << 30, usualLimit, "function test:endless", deepest, "commands.function.scheduled.single(test:endless)"},
-		{"commands of aliases", 5, usualLimit, "again", 2, cut},
+		{"functions that go on in themselves", 1_000_000, usualLimit, "function test:goes", 500_000, "commands.function.scheduled.single(test:goes)"},
+		{"commands of aliases", 5, usualLimit, "again", 2, over(5)},
 		{"aliases", usualLimit, usualLimit, "again", mostAliasRuns, "Command /again failed: alias again runs too many other aliases"},
 		{"sources", usualLimit, 5, double(2), 4, ""},
 		{"one source too many", usualLimit, 4, double(2), 0, ""},
@@ -45,7 +49,7 @@ func TestLimits(t *testing.T) {
 		{"blocks", usualLimit, usualLimit, "execute if blocks 0 0 0 31 31 31 0 0 0 all run count", 1, ""},
 		{"too many blocks", usualLimit, usualLimit, "execute if blocks 0 0 0 31 32 31 0 0 0 all", 0, "commands.execute.blocks.toobig(32768, 33792)"},
 	} {
-		s, _ := withFunctions(map[string]string{"three": "count\ncount\ncount", "roll": "loot spawn ~ ~ ~ loot {}\ncount\nfunction test:roll", "far": "summon pig 1000 0 0\ncount\nfunction test:far", "endless": "count\nfunction test:endless"})
+		s, _ := withFunctions(map[string]string{"three": "count\ncount\ncount", "roll": "loot spawn ~ ~ ~ loot {}\ncount\nfunction test:roll", "far": "summon pig 1000 0 0\ncount\nfunction test:far", "endless": "count\nfunction test:endless\nspy 1", "goes": "count\nfunction test:goes"})
 		counted := 0
 		s.c.add(builtin("count", command.Gamemaster).Do(s.c.do(func(*Source, *command.Context) (int, error) { counted++; return 1, nil })))
 		s.c.readFunctions()

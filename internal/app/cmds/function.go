@@ -93,7 +93,7 @@ func (c *Commands) lookup(name command.FunctionName) ([]*function, error) {
 	}
 	list, ok := c.library.tags[name.Key]
 	switch {
-	case !ok:
+	case !ok && c.env.Data.Version.Protocol >= protocol26_4:
 		return nil, command.Fail("arguments.function.tag.unknown", name.Key)
 	case len(list) == 0:
 		return nil, command.Fail("commands.function.scheduled.no_functions", name.Key)
@@ -110,7 +110,7 @@ func (c *Commands) runFunctions(src *Source, line *command.Context, args *nbt.Co
 	if !c.work(len(list)) {
 		return 0, errVoid
 	}
-	one := len(list) == 1 || src.frame.ended // return run takes the first answer
+	one := len(list) == 1 || src.gives // return run takes the first answer
 	// Macros get args as they are now. The first one that cannot use them is the end of the list.
 	var macros [][]funcLine
 	var refused error
@@ -138,7 +138,7 @@ func (c *Commands) runFunctions(src *Source, line *command.Context, args *nbt.Co
 		}
 		refused = told{refused}
 	}
-	return c.put(func() (int, error) {
+	_, err = c.put(func() (int, error) {
 		total, void := 0, true
 		for _, f := range list {
 			lines := f.lines
@@ -153,10 +153,10 @@ func (c *Commands) runFunctions(src *Source, line *command.Context, args *nbt.Co
 			if errors.Is(err, errVoid) {
 				continue
 			}
-			total, void = total+n, false
 			if one {
 				return n, err
 			}
+			total, void = total+n*max(in.times, 1), false
 		}
 		switch {
 		case c.left < 0: // what is cut has no result
@@ -168,6 +168,13 @@ func (c *Commands) runFunctions(src *Source, line *command.Context, args *nbt.Co
 		}
 		return total, nil
 	})
+	if len(list) == 1 && refused == nil {
+		c.leap = leap{f: list[0], lines: list[0].lines, src: src, in: &frame{}}
+		if len(macros) > 0 {
+			c.leap.lines = macros[0]
+		}
+	}
+	return 0, err
 }
 
 func (c *Commands) announce(src *Source, list []*function) {
@@ -184,11 +191,12 @@ func (c *Commands) announce(src *Source, list []*function) {
 	}
 }
 
-// ask runs functions until one of them returns something or fails, and reports whether that is anything but a failure or 0.
-func (c *Commands) ask(src *Source, line *command.Context) (bool, error) {
+// ask runs functions until one of them returns something or fails, and reports how often it did so, and whether that is anything but a
+// failure or 0.
+func (c *Commands) ask(src *Source, line *command.Context) (times int, holds bool, err error) {
 	list, err := c.lookup(command.Value[command.FunctionName](line, "name"))
 	if err != nil {
-		return false, err
+		return 0, false, err
 	}
 	if i := slices.IndexFunc(list, func(f *function) bool { return len(f.names) > 0 }); i >= 0 {
 		if c.trace != nil {
@@ -198,12 +206,23 @@ func (c *Commands) ask(src *Source, line *command.Context) (bool, error) {
 		list = list[:i]
 	}
 	for _, f := range list {
-		if n, err := c.call(f, f.lines, src, &frame{level: src.frame.inside() + 1}); !errors.Is(err, errVoid) {
-			return n != 0, nil // 0 for a failure
+		in := &frame{level: src.frame.inside() + 1}
+		if n, err := c.call(f, f.lines, src, in); !errors.Is(err, errVoid) {
+			return max(in.times, 1), n != 0, nil // 0 for a failure
 		}
 	}
-	return false, nil
+	return 1, false, nil
 }
+
+// answer is what a function returns that ends with the call of another one.
+type answer uint8
+
+const (
+	itsOwn  answer = iota
+	theirs         // what the other one returns, or nothing for a failure
+	nothing        // whatever the other one returns
+	failure
+)
 
 // call runs lines, which prepare made from f, until one of them returns.
 func (c *Commands) call(f *function, lines []funcLine, src *Source, in *frame) (int, error) {
@@ -215,22 +234,54 @@ func (c *Commands) call(f *function, lines []funcLine, src *Source, in *frame) (
 	}
 	c.depth++
 	defer func() { c.depth-- }()
-	s := *src
-	s.mute, s.Quiet, s.frame, s.wants, s.forked = src.trace == nil || src.mute, true, in, in.wants, false
+	s, now, gives := *src, in, itsOwn // now belongs to the function that took the place of f
+	s.mute, s.Quiet, s.frame, s.wants, s.forked, s.gives = src.trace == nil || src.mute, true, in, in.wants, false, false
 	c.trace.call(in.level, f, len(lines))
-	for i := range lines {
+	for i := 0; i < len(lines); i++ {
 		c.trace.command(in.level+1, lines[i].stages[0].Line)
-		if _, err := c.perform(lines[i].stages, &s); err != nil && !errors.Is(err, errVoid) && !isFailure(err) {
+		at := among
+		if i == len(lines)-1 {
+			at = final
+		}
+		_, err := c.perform(lines[i].stages, &s, at)
+		if err == errLeap {
+			if !c.spend() {
+				break
+			}
+			to := c.leap
+			switch {
+			case gives <= theirs && to.returns:
+				gives = theirs
+			case gives == itsOwn:
+				gives = nothing
+			case gives == theirs:
+				gives = failure
+			}
+			f, lines, s, now, i = to.f, to.lines, *to.src, to.in, -1
+			s.mute, s.Quiet, s.frame, s.wants, s.forked, s.gives = true, true, now, nil, false, false
+			continue
+		}
+		if err != nil && !errors.Is(err, errVoid) && !isFailure(err) {
 			c.blame(f, fmt.Sprintf("Line %d of function %s failed: %v", lines[i].number, f.name, err))
 		}
 		if s.frame.ended || c.left < 0 {
 			break
 		}
 	}
+	switch gives {
+	case nothing:
+		in.ended = false
+	case theirs:
+		in.end(now.ok, now.result) // which is a failure when it did not return
+	case failure:
+		in.end(false, 0)
+	}
 	if !in.ended || c.left < 0 { // or the command behind return was cut
 		return 0, errVoid
 	}
-	c.tellReturn(in)
+	if !in.told {
+		c.tellReturn(in)
+	}
 	if !in.ok {
 		return 0, errFailed
 	}

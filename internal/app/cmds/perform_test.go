@@ -50,6 +50,7 @@ func newStepped() *stepped {
 		}),
 		"return": c.turn(func(src *Source, _ *command.Context) error {
 			src.frame.end(false, 0)
+			src.gives = true
 			src.want(src.frame.end)
 			return nil
 		}),
@@ -127,7 +128,7 @@ func TestFrame(t *testing.T) {
 			t.Fatal(err)
 		}
 		end := s.c.begin(src)
-		_, _ = s.c.perform(parsed.Stages(), src)
+		_, _ = s.c.perform(parsed.Stages(), src, alone)
 		end()
 		equal(t, line, fmt.Sprint(src.frame.ended, src.frame.ok, src.frame.result), want)
 	}
@@ -180,7 +181,7 @@ func TestForkLimit(t *testing.T) {
 }
 
 func TestSequenceLimit(t *testing.T) {
-	const cut = "A command was stopped because it led to too much, see the game rules max_command_sequence_length and max_command_forks"
+	const cut = "Command execution stopped due to limit (executed %d commands)"
 	for _, x := range []struct {
 		rule int32
 		line string
@@ -196,7 +197,7 @@ func TestSequenceLimit(t *testing.T) {
 			t.Errorf("%s fails with %d commands", x.line, x.rule)
 		}
 		equal(t, fmt.Sprintf("%s with %d commands", x.line, x.rule), len(s.ran), x.ran)
-		equal(t, "cut", slices.Equal(s.console, []string{cut}), x.cut)
+		equal(t, "cut", slices.Equal(s.console, []string{fmt.Sprintf(cut, x.rule)}), x.cut)
 		s.rules[sequenceRule] = 1
 		if n, ok := s.run("spy 7"); n != 7 || !ok {
 			t.Error("the next line does not run")
@@ -288,5 +289,31 @@ func TestEffort(t *testing.T) {
 	equal(t, "messages", len(g.console), 1)
 	if _, ok := c.Run(c.ConsoleSource(false), "seed"); !ok || len(g.console) != 2 {
 		t.Error("the next line does not run", g.console)
+	}
+}
+
+// Behind words that exist a command that nobody knows is a wrong argument, and nothing of the line runs.
+func TestUnknownBehindOthers(t *testing.T) {
+	s := newStepped()
+	for line, shown := range map[string]string{
+		"execute run nonsense":                  "...ecute run nonsense",
+		"execute run nonsense 1 2":              "...ecute run nonsense 1 2",
+		"execute run execute run test:nonsense": "...ecute run test:nonsense",
+		"execute as @e[tag=none] run nonsense":  "...none] run nonsense",
+		"return run nonsense 1":                 "...eturn run nonsense 1",
+	} {
+		if _, ok := s.run(line); ok {
+			t.Errorf("%s works", line)
+		}
+		same(t, line, s.console, "command.unknown.argument", shown+"command.context.here")
+	}
+	s.run("nonsense 1")
+	same(t, "nothing in front of it", s.console, "command.unknown.command", "nonsense 1command.context.here")
+	s.run("x log run nonsense")
+	same(t, "steps that ran", s.log)
+	src, asked := s.c.ConsoleSource(false), 0
+	src.Outside = func(line string) (bool, error) { asked++; return line == "greet you", nil }
+	if _, ok := s.c.Run(src, "execute run greet you"); !ok || asked != 1 {
+		t.Errorf("a command of a plugin was asked for %d times: %v", asked, ok)
 	}
 }

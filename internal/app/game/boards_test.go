@@ -95,14 +95,20 @@ func TestTeamsOfPlayersOnly(t *testing.T) {
 func TestObjectivesCount(t *testing.T) {
 	d := newDisk(testData())
 	r := start(t, d, nil)
-	a, b := r.join("Alice"), r.join("Bob")
+	a := r.join("Alice")
 	for name, criterion := range map[string]string{
 		"hp": "health", "food": "food", "level": "level", "deaths": "deathCount", "all": "totalKillCount", "players": "playerKillCount",
 		"red": "teamkill.red", "by": "killedByTeam.blue",
 	} {
 		r.run("scoreboard objectives add " + name + " " + criterion)
 	}
-	r.until("the health", func() bool { return r.score("hp", "Alice") == 20 && r.score("food", "Bob") == 20 })
+	b := r.join("Bob") // Alice has no score until something changes
+	r.until("the health", func() bool { return r.score("hp", "Bob") == 20 && r.score("food", "Bob") == 20 })
+	r.do(func() {
+		if owners := r.boards.Main().Objective("hp").Owners(); !slices.Equal(owners, []string{"Bob"}) {
+			t.Errorf("%v have a score at once", owners)
+		}
+	})
 	alice, bob := a.person(), b.person()
 	r.do(func() {
 		alice.body.XP.Level = 4

@@ -3,7 +3,6 @@ package recipe
 import (
 	"errors"
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -114,14 +113,15 @@ func viewData(protocol int32) *registry.Data {
 
 func TestViews(t *testing.T) {
 	want := map[key.Key]string{
-		"my:torch":     `crafting_misc "" shaped 1x2: coal|charcoal wood -> 4 stone`,
-		"my:ring":      `crafting_equipment "rings" shaped 3x2: - iron - iron - iron -> 1 iron, quiet`,
-		"my:house":     `crafting_building_blocks "" shapeless: wood coal|charcoal -> 1 stone`,
-		"my:wire":      `crafting_redstone "" shapeless: iron -> 1 stone`,
-		"my:odd":       `crafting_misc "" shapeless: iron -> 1 coal`,
-		"my:blue_box":  `crafting_misc "boxes" shapeless: red_box stone -> 1 blue_box`,
-		"my:shine":     `crafting_misc "" shapeless: red_box|blue_box stone -> 1 red_box+`,
-		"my:copy":      `crafting_misc "" shapeless: map stone stone -> 3 map`,
+		"my:torch":    `crafting_misc "" shaped 1x2: coal|charcoal wood -> 4 stone`,
+		"my:ring":     `crafting_equipment "rings" shaped 3x2: - iron - iron - iron -> 1 iron, quiet`,
+		"my:house":    `crafting_building_blocks "" shapeless: wood coal|charcoal -> 1 stone`,
+		"my:wire":     `crafting_redstone "" shapeless: iron -> 1 stone`,
+		"my:odd":      `crafting_misc "" shapeless: iron -> 1 coal`,
+		"my:blue_box": `crafting_misc "boxes" shapeless: red_box stone -> 1 blue_box`,
+		"my:shine":    `crafting_misc "" shapeless: red_box|blue_box stone -> 1 red_box+`,
+		"my:copy": `crafting_misc "" shapeless: map stone stone -> 3 map, crafting_misc "" shapeless: map stone stone stone -> 4 map, ` +
+			`crafting_misc "" shapeless: map stone stone stone stone -> 5 map, crafting_misc "" shapeless: map stone stone stone stone stone -> 6 map`,
 		"my:dyed":      `crafting_equipment "" shapeless: helmet red_dye -> 1 helmet`,
 		"my:tipped":    `crafting_misc "" shaped 3x3: arrow arrow arrow arrow potion arrow arrow arrow arrow -> 8 arrow`,
 		"my:burn":      `furnace_blocks "" cooked in furnace for 200 ticks and 0.5 points: wood -> 1 coal`,
@@ -135,22 +135,21 @@ func TestViews(t *testing.T) {
 		"my:better":    `smithing "" forged: - iron stone -> 1 helmet`,
 		"my:pretty":    `smithing "" forged: trim iron|helmet stone -> 1 iron`,
 	}
-	specials := map[key.Key]string{"my:repair": ` "" shapeless: `, "my:map_copy": ` "" shapeless: , quiet`, "my:pot": ` "" shapeless: `}
 	for _, protocol := range []int32{774, 775, 776, 777, 779} {
 		d := viewData(protocol)
 		b, err := load(t, d)
 		if err == nil || strings.Count(err.Error(), "\n") != 0 {
 			t.Fatalf("%d: want only the broken file, got %v", protocol, err)
 		}
-		want := maps.Clone(want)
-		if protocol >= 777 {
-			maps.Copy(want, specials)
-		}
 		check := func(when string, views []View) {
 			t.Helper()
 			got := map[key.Key]string{}
 			for i := range views {
-				got[views[i].Name] = b.told(&views[i])
+				told := b.told(&views[i])
+				for k := range views[i].More {
+					told += ", " + b.told(&views[i].More[k])
+				}
+				got[views[i].Name] = told
 			}
 			for name := range want {
 				if got[name] != want[name] {
