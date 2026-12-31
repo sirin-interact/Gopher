@@ -509,21 +509,21 @@ func TestTrappedChest(t *testing.T) {
 	}
 }
 
-// Plugins and commands replace what a block entity knows while others still work with it.
-func TestReplacedContentIsWatchedAndTheOldOneIsGone(t *testing.T) {
+// Plugins and commands write what a container has while others hold it. They go on with the same one.
+func TestWrittenContentIsWatched(t *testing.T) {
 	s := newScene(t).floor()
 	at := p3(0, 1, 0)
 	s.put(at, "chest")
 	s.put(p3(1, 1, 0), "comparator[facing=west]")
 	s.stock(at, 0, "stone", 64)
-	old := s.l.storageAt(at)
+	held := s.l.storageAt(at)
 	s.b.SetEntityData(s.l.Level, at, s.b.Saved(s.l.Level, at))
-	if n := old.Inventory.Get(0).Count; n != 0 || s.count(at) != 64 {
-		t.Errorf("%d items in the old chest, %d in the new one", n, s.count(at))
+	if n := held.Inventory.Get(0).Count; n != 64 || s.count(at) != 64 {
+		t.Errorf("%d items for who holds the chest, %d in the world", n, s.count(at))
 	}
-	old.Inventory.Set(1, s.item("stone", 1))
-	if s.count(at)+old.Inventory.Get(1).Count != 64 {
-		t.Error("the old chest still takes items")
+	held.Inventory.Set(1, s.item("stone", 1))
+	if n := s.count(at); n != 65 {
+		t.Errorf("%d items in the chest after one more came", n)
 	}
 	c := s.l.world.Column(at.Chunk())
 	c.Dirty = false

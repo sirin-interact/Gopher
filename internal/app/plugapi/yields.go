@@ -12,6 +12,12 @@ import (
 // Yielding shows plugins the items that somebody has got out of a block. They are in no level yet, and plugins may add ones that they
 // have made themselves. It returns what is to drop.
 func (a *API) Yielding(by *entity.Entity, was blocks.Place, items []*entity.Entity) []*entity.Entity {
+	if !a.open(was.Level) { // another plugin has closed it since the block broke
+		for _, e := range items {
+			a.abort(e)
+		}
+		return nil
+	}
 	x := event.BlockDrops{P: idOf(by), W: int32(was.Level.Index), Block: was.Pos, S: was.State, Items: make([]int32, len(items))}
 	for i, e := range items {
 		x.Items[i] = idOf(e)

@@ -21,6 +21,7 @@ type placing struct {
 	stack     item.Stack
 	replacing bool // the clicked block itself gives way
 	sneaking  bool
+	inside    blockEntity // of the new block with what its item brings, or nil
 }
 
 // nearest returns the direction the player looks at most.

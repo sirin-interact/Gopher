@@ -93,6 +93,11 @@ final class EntityAccess {
         }
     }
 
+    /** The entity gets another official object. */
+    static void forget(HostEntity host) {
+        LOANS.remove(host);
+    }
+
     /** Changes that plugins have made to official objects reach the core at the end of the tick. */
     static void settle() {
         List<Loan> all = List.copyOf(LOANS.values());

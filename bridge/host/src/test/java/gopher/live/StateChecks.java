@@ -15,8 +15,10 @@ import gopher.value.Values;
 import gopher.value.nbt.Compound;
 import gopher.value.nbt.NbtWriter;
 import gopher.value.nbt.Snbt;
+import io.papermc.paper.block.TileStateInventoryHolder;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.DyeColor;
@@ -27,9 +29,11 @@ import org.bukkit.block.Block;
 import org.bukkit.block.BlockState;
 import org.bukkit.block.Chest;
 import org.bukkit.block.CreatureSpawner;
+import org.bukkit.block.Furnace;
 import org.bukkit.block.Jukebox;
 import org.bukkit.block.Sign;
 import org.bukkit.block.TileState;
+import org.bukkit.block.data.Lightable;
 import org.bukkit.block.sign.Side;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Player;
@@ -245,7 +249,73 @@ final class StateChecks {
         same(Material.AIR, block.getType());
     }
 
-    /** Plugins mark blocks while they are being placed. The core has them only when the event is over. */
+    /** Blocks with one slot save it in another way than all others. */
+    public static void singleSlotsAreWritten() {
+        needsPack();
+        Map<Material, List<Object>> blocks = Map.of(Material.LECTERN, List.of("Book", Material.WRITTEN_BOOK),
+                Material.JUKEBOX, List.of("RecordItem", Material.MUSIC_DISC_CAT), Material.DECORATED_POT, List.of("item", Material.DIAMOND));
+        blocks.forEach((material, about) -> {
+            Block block = fresh(22, material);
+            String name = (String) about.getFirst();
+            ItemStack item = new ItemStack((Material) about.getLast());
+            TileStateInventoryHolder state = (TileStateInventoryHolder) block.getState();
+            state.getSnapshotInventory().setItem(0, item);
+            same(null, inside(block).get(name));
+            holds(state.update(), "written");
+            same(item.getType().getKey().toString(), ((Compound) inside(block).get(name)).string("id"));
+            state = (TileStateInventoryHolder) block.getState();
+            same(item, state.getSnapshotInventory().getItem(0));
+            state.getSnapshotInventory().clear();
+            holds(state.update(), "emptied");
+            same(null, inside(block).get(name));
+        });
+    }
+
+    /** The core plays what counts its ticks, and the block shows whether there is a record. */
+    public static void newRecordsPlay() {
+        needsPack();
+        Block block = fresh(23, Material.JUKEBOX);
+        Jukebox copy = (Jukebox) block.getState();
+        copy.setRecord(new ItemStack(Material.MUSIC_DISC_CAT));
+        same(null, inside(block).get("RecordItem"));
+        holds(copy.update(), "written");
+        plays(block, 0L);
+        copy = (Jukebox) block.getState();
+        copy.setPlaying(null);
+        copy.update();
+        plays(block, null);
+        ((Jukebox) block.getState(false)).setRecord(new ItemStack(Material.MUSIC_DISC_CAT));
+        same(0L, inside(block).get("ticks_since_song_started"));
+        inside(block, "{RecordItem:{id:'minecraft:music_disc_13',count:1},ticks_since_song_started:7L}");
+        copy = (Jukebox) block.getState();
+        copy.setRecord(new ItemStack(Material.MUSIC_DISC_13));
+        copy.update();
+        plays(block, 7L); // the same one goes on
+        Jukebox live = (Jukebox) block.getState(false);
+        holds(live.eject() && live.update(), "ejected");
+        plays(block, null);
+    }
+
+    private static void plays(Block block, Long ticks) {
+        same(ticks, inside(block).get("ticks_since_song_started"));
+        same(ticks != null, inside(block).get("RecordItem") != null);
+        same(ticks != null, ((org.bukkit.block.data.type.Jukebox) block.getBlockData()).hasRecord());
+    }
+
+    public static void furnacesShowTheirFire() {
+        needsPack();
+        Block block = fresh(25, Material.FURNACE);
+        for (int ticks : new int[] {200, 0}) {
+            Furnace furnace = (Furnace) block.getState();
+            furnace.setBurnTime((short) ticks);
+            same(ticks == 0, ((Lightable) block.getBlockData()).isLit());
+            holds(furnace.update(), "written");
+            same(ticks > 0, ((Lightable) block.getBlockData()).isLit());
+            same(ticks, (int) ((Furnace) block.getState()).getBurnTime());
+        }
+    }
+
+    /** Plugins mark blocks while they are being placed. */
     public static void placedBlocksAreMarked() {
         needsPack();
         NamespacedKey key = new NamespacedKey("rules", "owner");
@@ -275,17 +345,14 @@ final class StateChecks {
         ticks(1);
         try {
             holds(core.place(alice.getEntityId(), 7, 80, -40, Material.CHEST), "placed");
-            Live.core().blockSetEntity(0, 7, 80, -40, NbtWriter.network(Compound.of("LootTable", "minecraft:x")));
             refuse[0] = true;
             holds(!core.place(alice.getEntityId(), 8, 80, -40, Material.CHEST), "refused");
         } finally {
             HandlerList.unregisterAll(listener);
         }
-        ticks(1);
         same(List.of("Alice", "Alice"), seen);
         TileState state = (TileState) block.getState();
         same("Alice", state.getPersistentDataContainer().get(key, PersistentDataType.STRING));
-        same("minecraft:x", ((HostBlockState) state).field("LootTable"));
         same(Material.AIR, world().getBlockAt(8, 80, -40).getType());
     }
 

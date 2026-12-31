@@ -24,7 +24,9 @@ public final class PlayerAccess {
     /** Plugins read much of it out of fields, so these follow the core once per tick while somebody asks. */
     static void refresh(Object official, HostPlayer player) {
         Location at = player.getLocation();
-        set(official, "level", Internals.hollow().levels().of(player.getWorld())); // the former one may be closed
+        Object level = Internals.hollow().levels().of(player.getWorld()); // the former one may be closed
+        set(official, "level", level);
+        set(get(official, "gameMode"), "level", level);
         call(official, "absSnapTo", at.getX(), at.getY(), at.getZ(), at.getYaw(), at.getPitch());
         call(official, "setShiftKeyDown", player.isSneaking());
         call(official, "setSprinting", player.isSprinting());

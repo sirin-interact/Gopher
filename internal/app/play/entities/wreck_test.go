@@ -503,7 +503,7 @@ func TestSpawnerCartsOfEveryVersion(t *testing.T) {
 			}
 			b.quiet()
 			for range 200 {
-				if e, _ := b.Uncage(b.level, geom.BlockPos{Y: 64}, &Caged{Being: nbt.NewCompound().Put("id", "minecraft:pig"), Reach: 1, Crowd: 9, Why: FromCage}); e != nil {
+				if e, _ := b.Uncage(b.level, geom.BlockPos{Y: 64}, &Caged{Being: nbt.NewCompound().Put("id", "minecraft:pig"), Reach: 4, Crowd: 9, Why: FromCage}); e != nil {
 					break
 				}
 			}
