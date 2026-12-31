@@ -41,6 +41,7 @@ const (
 	dragonPatient   = 0.25 // of its health that it loses before it leaves its perch
 	dragonOnFire    = 20   // ticks that something burns which bounces off
 	dragonTooMuch   = 3.4e38
+	dragonCalls     = 80 // ticks that it is quiet at least
 )
 
 // dragonMind is what a dragon knows until the server stops.
@@ -48,16 +49,18 @@ type dragonMind struct {
 	known   bool
 	phase   int32 // that the ticks belong to
 	goal    geom.Vec3
-	left    geom.Vec3 // the velocity that it had after its last move
-	shove   geom.Vec3 // what is left of the hits that have changed it since
-	speed   float64   // sideways, blocks per tick
-	rise    float64
-	turns   float32 // degrees in its last tick
-	node    int32   // of its ring
-	nodes   int32   // that it has reached
-	back    bool    // it flies the other way round
-	timer   int32   // ticks in this phase
-	aimed   int32   // ticks it has faced its target
+	way     []geom.Vec3 // where it flies to after that
+	places  int32       // that it has set out for
+	steer   dragonSteer
+	hunt    dragonHunt
+	bent    float32     // degrees that its body has just turned, which bends its neck
+	heights [11]float64 // where it was before the last ticks, the latest one first
+	left    float64     // where its last tick left it
+	back    bool        // it flies the other way round
+	stuck   bool        // something holds it up that it cannot break
+	quiet   int32       // ticks since its last call, from below 0 on
+	timer   int32       // ticks in this phase
+	passed  int32       // grows since it has been where it charges
 	breaths int32
 	heals   *entity.Entity // the crystal that heals it
 	target  entity.ID
@@ -120,7 +123,7 @@ func (s *Service) runDragons(l *land) {
 func (s *Service) leadDragon(l *land, e *entity.Entity, m *dragonMind) {
 	mob, phase := e.Logic.(*entities.Mob), dragonPhase(e)
 	mob.Aloof = true
-	s.shapeDragon(l, e)
+	front := s.dragonFront(l, e)
 	// Plugins change only what clients see. A phase that has just changed by itself or by a command counts more.
 	fresh := m.known && phase == m.phase || !m.known && !e.Extra.Has(dragonPhaseKey)
 	if shown, ok := e.Meta[s.known.phase].(int32); ok && fresh && shown != phase && shown >= 0 && shown <= dragonHovers {
@@ -129,7 +132,8 @@ func (s *Service) leadDragon(l *land, e *entity.Entity, m *dragonMind) {
 	}
 	e.SetInt(s.known.phase, phase)
 	if !m.known {
-		m.known, m.left, m.phase = true, e.Body.Vel, phase
+		m.known, m.phase = true, phase
+		m.level(e.Body.Pos.Y)
 	}
 	if !s.active(l, e.Body.Pos) {
 		return
@@ -147,17 +151,22 @@ func (s *Service) leadDragon(l *land, e *entity.Entity, m *dragonMind) {
 		}
 	}
 	if phase != m.phase {
-		if m.phase == dragonBreathes {
-			s.endBreath(l, m)
-		}
-		m.phase, m.timer, m.aimed = phase, 0, 0
+		s.beginDragon(l, m, phase)
 	}
 	if mob.Still {
-		e.Body.Vel, e.Next.Vel, m.left, m.turns = geom.Vec3{}, geom.Vec3{}, geom.Vec3{}, 0
+		e.Body.Vel, e.Next.Vel, m.steer, m.bent = geom.Vec3{}, geom.Vec3{}, dragonSteer{}, 0
+		m.level(e.Body.Pos.Y)
 		if phase == dragonDying { // it cannot fly home
 			s.finishDragon(l, e)
 		}
 		return
+	}
+	if !s.known.dives { // clients hear of the head as it was before the body turned
+		e.Body.HeadYaw = turned(e.Body.Rot.Yaw, e.Body.HeadYaw, dragonHeadTurn)
+	}
+	if m.quiet++; s.rand.Int32N(1000) < m.quiet {
+		m.quiet = -dragonCalls
+		s.dragonSays(l, e, "minecraft:entity.ender_dragon.ambient", 5, s.voice())
 	}
 	m.timer++
 	if s.healDragon(l, e, m, phase); !s.lives(l, e) || dragonPhase(e) != phase {
@@ -166,9 +175,8 @@ func (s *Service) leadDragon(l *land, e *entity.Entity, m *dragonMind) {
 	if s.thinkDragon(l, e, m, phase); !s.here(l, e) {
 		return
 	}
-	m.left = e.Body.Vel
-	if s.touchDragon(l, e, dragonPhase(e)); s.lives(l, e) {
-		s.crashDragon(l, e)
+	if s.touchDragon(l, e, dragonPhase(e), front); s.lives(l, e) {
+		s.crashDragon(l, e, m)
 	}
 }
 
@@ -190,7 +198,8 @@ func (s *Service) hitsDragon(l *land, e *entity.Entity, h *entities.Hit) bool {
 	if a.dragon != e.ID {
 		a = aim{part: -1}
 	}
-	if a.ends || k.unstoppable.has(h.Type) {
+	if a.ends || h.Type == k.killed && h.Amount >= dragonTooMuch {
+		h.Unseen = true
 		return true
 	}
 	p := dragonPlayer(h.By)
@@ -249,14 +258,18 @@ func dragonPlayer(e *entity.Entity) *entities.Player {
 
 // dragonHit is called when nobody objected to a hit.
 func (s *Service) dragonHit(l *land, e *entity.Entity, h *entities.Hit) {
-	if s.aim.ends || !s.lives(l, e) {
+	if h.Unseen || !s.lives(l, e) {
 		return
 	}
 	mob := e.Logic.(*entities.Mob)
+	if h.Amount >= mob.Health { // it cries when it dies
+		return
+	}
+	l.dragons.mind(e).quiet = -dragonCalls
 	if mob.Pause() <= mob.MostPause()/2 {
 		s.dragonSays(l, e, "minecraft:entity.ender_dragon.hurt", 5, s.voice())
 	}
-	if dragonRests(dragonPhase(e)) && h.Amount < mob.Health {
+	if dragonRests(dragonPhase(e)) {
 		had, _ := e.Extra.Float64(dragonPatience)
 		if had += float64(h.Amount); !(had <= dragonPatient*float64(s.mostHealth(e))) {
 			had = 0
@@ -270,11 +283,18 @@ func (s *Service) dragonHit(l *land, e *entity.Entity, h *entities.Hit) {
 
 // dragonDies is the whole answer to whether a dragon dies. next asks everybody else.
 func (s *Service) dragonDies(l *land, e *entity.Entity, d *entities.Death, next func() bool) bool {
-	phase, killed := dragonPhase(e), s.known.unstoppable.has(d.Source.Type)
-	ends := s.aim.ends && s.aim.dragon == e.ID || !killed && dragonRests(phase)
+	phase, killed := dragonPhase(e), d.Source.Type == s.known.killed
+	fell := s.aim.ends && s.aim.dragon == e.ID
+	ends := fell || !killed && dragonRests(phase)
+	if fell || killed {
+		d.Unseen, d.Cry.Plays = true, false // everybody hears it
+	} else {
+		d.Cry.Name, d.Cry.Source, d.Cry.Volume, d.Cry.Pitch = "minecraft:entity.generic.death", hostile, 5, s.voice()
+	}
 	if !ends && !killed { // it first flies home
 		s.env.Entities().SetHealth(e, 1)
 		s.setDragonPhase(e, dragonDying)
+		s.env.Entities().Fall(e, d.Cry)
 		extra(e).Delete(dragonHunterKey)
 		life := entities.LivingOf(e)
 		if p := dragonPlayer(l.ents.ByID(life.Attacker())); p != nil && life.ByPlayer(e) {
@@ -283,7 +303,6 @@ func (s *Service) dragonDies(l *land, e *entity.Entity, d *entities.Death, next 
 		}
 		return false
 	}
-	d.Cry.Plays = false // everybody hears it
 	if d.Experience = 0; ends && s.rule(l, "minecraft:mob_drops") {
 		d.Experience = s.worth(l, e)
 	}

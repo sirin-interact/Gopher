@@ -36,8 +36,9 @@ func undead() batch {
 			for _, name := range [...]string{"Zombie", "Husk", "Frostbite", "ZombieVillager"} {
 				breaksThrough(kinds[name])
 			}
-			// Those that are like them are not fooled.
+			// Those that are like them are not fooled, and only their own kind helps them.
 			zombie.fooled, skeleton.fooled, kinds["Creeper"].fooled = "minecraft:zombie_head", "minecraft:skeleton_skull", "minecraft:creeper_head"
+			zombie.helped = []key.Key{"minecraft:husk", "minecraft:zombie_villager", "minecraft:drowned"}
 		},
 	}
 }

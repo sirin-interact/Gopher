@@ -97,7 +97,7 @@ func guardianLike(voice string, charge, starts int32, magic float32, prey *[]reg
 		goals: []goal{guardianBeams(4, charge, magic), guardianRoams(7, starts), watches(8, 8), glances(9)},
 		costs: path.Wet, voice: voice, loud: 1, calls: 160, worth: guardianWorth, prowls: true, gills: true, nature: func() nature { return &Guardian{} },
 		hooks: hooks{
-			roams: swims, cruise: guardianCruise, strict: true, prompt: true, moves: guardianMoves, wounded: guardianStings, spares: guardianSpares,
+			roams: swims, cruise: guardianCruise, strict: true, moves: guardianMoves, wounded: guardianStings, spares: guardianSpares,
 			sound: func(m *Mob, sound string) (key.Key, float32, float32) {
 				if m.fluids.Water <= 0 {
 					sound += "_land"

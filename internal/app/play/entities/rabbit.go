@@ -65,7 +65,7 @@ func rabbitKind(f *farmFinds) *species {
 	k := animal("rabbit", rabbitFlees, 1, 1, "minecraft:rabbit_food")
 	k.nature = func() nature { return &Rabbit{} }
 	k.goals = []goal{
-		staysAfloat(0), panics(1, rabbitFlees), breeds(2, 0.8), tempted(3, 1), heels(4, 1),
+		staysAfloat(0), panics(1, rabbitFlees), breeds(2, 0.8), tempted(3, 1),
 		shunsPlayers(4, 8, rabbitFlees, rabbitFlees, func(t *thought, _ *Player) bool { return rabbitShy(t) }),
 		farmRarely(10, onlyWhen(rabbitShy, shuns(4, "Wolf", 10, rabbitFlees, rabbitFlees))),
 		farmRarely(10, onlyWhen(rabbitShy, shuns(4, "Monster", 4, rabbitFlees, rabbitFlees))),

@@ -32,7 +32,7 @@ func TestEating(t *testing.T) {
 	b.pass(1)
 	equal(t, "food", p.Food, Food{Level: 15, Saturation: 6})
 	equal(t, "bread", p.Inventory.Get(p.Held).Count, 1)
-	equal(t, "still eats", p.Flag(b.known.living, usesItem), false)
+	equal(t, "bits of its hands afterwards", p.Meta[b.known.living], any(int8(0)))
 	if m, _ := last[*out.EntityStatus](c.got); m.Code.Number != 9 {
 		t.Errorf("the client hears of %+v", m)
 	}
@@ -146,9 +146,14 @@ func TestShields(t *testing.T) {
 	b.used()
 	equal(t, "damage from the front", hit(front), 0)
 	equal(t, "wear", b.used(), 5)
-	if front.Body.Vel.Z <= 0 {
-		t.Errorf("who hits a shield is pushed with %v", front.Body.Vel)
+	equal(t, "speed of who hits a shield", [2]float64{front.Body.Vel.X, front.Body.Vel.Z}, [2]float64{})
+	b.quiet()
+	hit(front)
+	for range 3 {
+		b.Hurt(p.Entity, Source{Type: b.Damage(mobAttack).Type, By: front}, 4)
 	}
+	equal(t, "wear of four hits in a tick", b.used(), 20)
+	equal(t, "sounds of four hits in a tick", count[*out.Sound](b.audience.near), 1)
 	equal(t, "damage from behind", hit(behind) > 0, true)
 	p.pause = 0
 	equal(t, "damage without a place", b.Hurt(p.Entity, b.Damage("minecraft:magic"), 1), true)
@@ -161,6 +166,8 @@ func TestShields(t *testing.T) {
 	}
 	b.pass(101)
 	equal(t, "shield after a while", b.UseItem(p, true), true)
+	b.StopUsing(p)
+	equal(t, "bits of its hands afterwards", p.Meta[b.known.living], any(int8(0)))
 }
 
 // Plugins and commands let swords block as they did long ago.
@@ -403,4 +410,66 @@ func TestUsingDoesNotAllocate(t *testing.T) {
 	if n := testing.AllocsPerRun(100, func() { b.tickUsing(p) }); n != 0 {
 		t.Errorf("%v allocations", n)
 	}
+}
+
+// The ticks were counted on the official server: a cloud counts the one in which it appears.
+func TestCloudsCountTheirTicks(t *testing.T) {
+	b := newMeadow(t, nil)
+	anna, _ := b.join("Anna", 0.5, 64, 0.5)
+	e, err := b.Load(nbt.NewCompound().Put("id", "minecraft:area_effect_cloud").Put("Pos", nbt.NewList(nbt.Double, 0.5, 64.0, 0.5)).
+		Put("potion_contents", nbt.NewCompound().Put("custom_effects", nbt.NewList(nbt.CompoundKind, nbt.NewCompound().Put("id", "minecraft:speed").Put("duration", int32(100))))).
+		Put("Radius", float32(3)).Put("RadiusPerTick", float32(0.01)).Put("WaitTime", int32(20)).Put("Duration", int32(200)).Put("ReapplicationDelay", int32(1000)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	waits, wide := b.Types.Of(e.Type, "AreaEffectCloud", "DATA_WAITING"), b.Types.Of(e.Type, "AreaEffectCloud", "DATA_RADIUS")
+	b.Enter(e, b.level)
+	equal(t, "told at first of the wait", e.Meta[waits], nil)
+	equal(t, "told at first of the usual radius", e.Meta[wide], nil)
+	first, gone := 0, 0
+	for tick := 1; tick < 260 && gone == 0; tick++ {
+		b.pass(1)
+		if tick == 2 {
+			equal(t, "told of the wait", e.Meta[waits], any(true))
+		}
+		if first == 0 && len(anna.Effects()) > 0 {
+			first = tick
+		}
+		if !alive(e) {
+			gone = tick
+		}
+	}
+	equal(t, "first effect", first, 20)
+	equal(t, "its end", gone, 220)
+}
+
+func TestTheBreathIsHeard(t *testing.T) {
+	everyVersion(t, func(t *testing.T, b *lab) {
+		p, _ := b.join("Anna", 0.5, 64, 0.5)
+		dragon := b.Spawn(b.level, b.Types.ID("minecraft:ender_dragon"), geom.Vec3{Y: 90}, Summoned)
+		cloud, err := b.Load(nbt.NewCompound().Put("id", "minecraft:area_effect_cloud").Put("Pos", nbt.NewList(nbt.Double, 0.5, 64.0, 0.5)).Put("Owner", uuidInts(dragon.UUID)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		b.Enter(cloud, b.level)
+		b.hold(p, "glass_bottle", 1)
+		b.audience.near = nil
+		equal(t, "fills", b.UseItem(p, false), true)
+		m, ok := last[*out.Sound](b.audience.near)
+		if !ok || m.Name != "minecraft:item.bottle.fill_dragonbreath" || m.Source != sourceNeutral {
+			t.Errorf("heard %+v", m)
+		}
+	})
+}
+
+// Who has no will of its own keeps the speed that others gave it.
+func TestSpeedWithoutAWill(t *testing.T) {
+	b := newMeadow(t, nil)
+	cow, _ := b.put("cow", 0.5, 70, 0.5)
+	b.LivingStill(cow)
+	v, start := geom.Vec3{X: 1, Y: 0.5}, cow.Body.Pos
+	cow.Body.Vel, cow.Next.Vel = v, v
+	b.pass(10)
+	equal(t, "speed", cow.Body.Vel, v)
+	equal(t, "place", cow.Body.Pos, start)
 }

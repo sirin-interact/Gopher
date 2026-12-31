@@ -82,8 +82,8 @@ func (t *Terrain) Finder(b world.Blocks, lowest int32) *Finder {
 }
 
 // Find appends the way from one block to within reach blocks of another one, without its start. When there is none, the way
-// leads as close to the goal as it gets, and Find returns false. It looks at no more than visits places and goes no
-// farther than limit blocks.
+// leads as close to the goal as it gets, and Find returns false. It looks at no more than visits places, and the way is
+// shorter than limit blocks.
 func (f *Finder) Find(dst []geom.BlockPos, who *Walker, from, to geom.BlockPos, reach int32, limit float32, visits int) ([]geom.BlockPos, bool) {
 	f.who, f.origin, f.goal, f.reach, f.limit = who, from, to, reach, min(limit, farthest)
 	f.nodes, f.heap = f.nodes[:0], f.heap[:0]
@@ -107,19 +107,17 @@ func (f *Finder) Find(dst []geom.BlockPos, who *Walker, from, to geom.BlockPos, 
 		if closer(n, &f.nodes[best]) {
 			best = i
 		}
-		if apart(n.at, to) <= reach {
+		if Apart(n.at, to) <= reach {
 			best = i
 			break
 		}
-		switch {
-		case n.walked >= f.limit:
-		case who.Free:
+		if who.Free {
 			f.drift(i)
-		default:
+		} else {
 			f.spread(i)
 		}
 	}
-	found := apart(f.nodes[best].at, to) <= reach
+	found := Apart(f.nodes[best].at, to) <= reach
 	first := len(dst)
 	for i := best; i != start; i = f.nodes[i].from {
 		dst = append(dst, f.nodes[i].at)
@@ -136,7 +134,8 @@ func distance(a, b geom.BlockPos) float32 {
 	return float32(math.Sqrt(x*x + y*y + z*z))
 }
 
-func apart(a, b geom.BlockPos) int32 { return abs(a.X-b.X) + abs(a.Y-b.Y) + abs(a.Z-b.Z) }
+// Apart returns how many steps along the axes are between two blocks.
+func Apart(a, b geom.BlockPos) int32 { return abs(a.X-b.X) + abs(a.Y-b.Y) + abs(a.Z-b.Z) }
 
 func abs(v int32) int32 { return max(v, -v) }
 
@@ -357,6 +356,9 @@ func (f *Finder) reached(from, to int32, length float32) {
 	}
 	if a.at.Y != b.at.Y {
 		length = distance(a.at, b.at)
+	}
+	if a.walked+length >= f.limit {
+		return
 	}
 	toll := a.toll + length + b.cost
 	if b.heaped != noNode && toll >= b.toll {

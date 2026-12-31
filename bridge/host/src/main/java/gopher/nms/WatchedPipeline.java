@@ -57,7 +57,18 @@ final class WatchedPipeline implements InvocationHandler {
         try {
             result = method.invoke(pipeline, arguments);
         } catch (InvocationTargetException e) {
-            throw e.getCause();
+            Throwable cause = e.getCause();
+            // A bulk add may have installed some handlers before Netty rejected the next one.
+            if (method.isVarArgs() && method.getName().startsWith("add")) {
+                try {
+                    changed.run();
+                } catch (Throwable failure) {
+                    if (failure != cause) {
+                        cause.addSuppressed(failure);
+                    }
+                }
+            }
+            throw cause;
         }
         String name = method.getName();
         if (name.startsWith("add") || name.startsWith("remove") || name.startsWith("replace")) {

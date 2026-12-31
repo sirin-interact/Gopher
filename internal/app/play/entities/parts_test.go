@@ -5,6 +5,7 @@ import (
 	"math/rand/v2"
 	"testing"
 
+	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/entity/entitytest"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -46,6 +47,24 @@ func crosses(boxes []geom.AABB, margin float64, from, way geom.Vec3, long float6
 		}
 	}
 	return false
+}
+
+// The head of a dragon that has just ended to dive hangs below its feet.
+func TestArrowsHitPartsBelow(t *testing.T) {
+	b := newLab(t, nil)
+	e, m := b.giant(geom.Vec3{X: 0.5, Y: 90, Z: 0.5})
+	m.Parts[0].Min.Y, m.Parts[0].Max.Y = m.Parts[0].Min.Y-3.6, m.Parts[0].Max.Y-3.6
+	p, _ := b.join("Anna", 60.5, 80, 0.5)
+	w := &b.workers[0]
+	w.enter(b.Entities, b.roomOf(e))
+	from, way := plus(e.Body.Pos, geom.Vec3{X: -8, Y: -2.1, Z: 6.5}), geom.Vec3{X: 1}
+	arrow := b.Shoot(b.level, Shot{Kind: b.known.arrow, At: from, Way: way, Force: 2, Damage: 1})
+	arrow.Set(b.known.noGravity, true)
+	hook, health := &Bobber{owner: p.ID}, m.Health
+	hook.hits(w, arrow, geom.Vec3{X: 16})
+	equal(t, "a hook meets it", hook.meets, true)
+	b.pass(8)
+	equal(t, "an arrow hurts it", m.Health < health, true)
 }
 
 func TestArrowsHitPartsOnly(t *testing.T) {
@@ -138,4 +157,81 @@ func TestDragonsHaveNineIDs(t *testing.T) {
 	equal(t, "the next id after a move into another level", b.NewID(), there.ID+9)
 	pig := b.Spawn(b.level, b.Types.ID(key.MC("pig")), geom.Vec3{Y: 80}, Summoned)
 	equal(t, "the next id after a pig", b.NewID(), pig.ID+1)
+	if err := b.Rewrite(pig, b.Save(pig)); err != nil {
+		t.Fatal(err)
+	}
+	equal(t, "the next id after new data for the pig", b.NewID(), pig.ID+2)
+}
+
+// A player sees hearts when it hits a big being itself, but not for its parts.
+func TestHitsOnPartsShowNoHearts(t *testing.T) {
+	everyVersion(t, func(t *testing.T, b *lab) {
+		hearts := b.data.ID(particleTypes, "minecraft:damage_indicator")
+		e, m := b.giant(geom.Vec3{X: 0.5, Y: 64, Z: 0.5})
+		p, _ := b.join("Anna", 0.5, 64, 4.5)
+		b.wield(p, b.stack("diamond_sword", 1))
+		hit := func() (n int) {
+			m.Health, m.pause, p.swung, b.audience.near = 10, 0, 100, nil
+			if b.Attack(p, e); m.Health >= 8 {
+				t.Fatalf("a sword leaves %v health", m.Health)
+			}
+			for _, x := range b.audience.near {
+				if x, ok := x.(*out.Particles); ok && x.Type == hearts {
+					n++
+				}
+			}
+			return n
+		}
+		equal(t, "hearts of the being", hit(), 1)
+		m.HurtLimb(1, func() { equal(t, "hearts of a part", hit(), 0) })
+	})
+}
+
+type blindfold struct {
+	Quiet
+	hides bool
+}
+
+func (x *blindfold) Hurting(_ *entity.Entity, h *Hit) bool { h.Unseen = x.hides; return true }
+func (x *blindfold) Dying(_ *entity.Entity, d *Death) bool { d.Unseen = x.hides; return true }
+
+// A listener may keep a hit and a death from the clients, or show a fall before the death.
+func TestHitsAndDeathsThatNobodySees(t *testing.T) {
+	x := &blindfold{}
+	b := newLab(t, func(e *Env) { e.Listener = x })
+	seen := func() (hits, falls int) {
+		for _, m := range b.audience.watchers {
+			switch m := m.(type) {
+			case *out.Hurt:
+				hits++
+			case *out.EntityStatus:
+				if m.Code == b.known.death {
+					falls++
+				}
+			}
+		}
+		return hits, falls
+	}
+	for _, hides := range []bool{false, true} {
+		x.hides = hides
+		want := 1
+		if hides {
+			want = 0
+		}
+		e, m := b.put("cow", 0.5, 64, 0.5)
+		b.audience.watchers = nil
+		b.Hurt(e, b.Damage("minecraft:generic"), 1)
+		hits, _ := seen()
+		equal(t, "hits", hits, want)
+		m.pause, b.audience.watchers = 0, nil
+		b.Hurt(e, b.Damage("minecraft:generic"), 100)
+		hits, falls := seen()
+		equal(t, "dead", m.Dead(), true)
+		equal(t, "deadly hits", hits, want)
+		equal(t, "falls", falls, want)
+		b.audience.watchers = nil
+		b.Fall(e, Cry{})
+		_, falls = seen()
+		equal(t, "falls that somebody wants", falls, 1)
+	}
 }

@@ -73,6 +73,9 @@ func (b beings) Hurting(e *entity.Entity, h *entities.Hit) bool {
 			return false
 		}
 		m.struck, m.by = true, h.By
+		if !k.holdsOn && k.blasts.has(h.Type) && l.fight != nil && slices.Contains(l.fight.crystals, e.UUID) {
+			s.stopRespawn(l) // at once, so the explosion spares what falls off the podium
+		}
 		return true
 	}
 	if !next.Hurting(e, h) {
@@ -82,6 +85,14 @@ func (b beings) Hurting(e *entity.Entity, h *entities.Hit) bool {
 		s.raiderHurt(l, e)
 	}
 	return true
+}
+
+// Shoving leaves a dragon alone that does not fly around.
+func (b beings) Shoving(e, by *entity.Entity, why entities.Shove, strength float64, push geom.Vec3) (geom.Vec3, bool) {
+	if e.Type == b.s.known.dragon && !b.s.known.drifts && dragonRests(dragonPhase(e)) {
+		return push, false
+	}
+	return b.Listener.Shoving(e, by, why, strength, push)
 }
 
 func (b beings) Dying(e *entity.Entity, d *entities.Death) bool {

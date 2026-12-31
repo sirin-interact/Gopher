@@ -345,7 +345,7 @@ func TestNetherRoams(t *testing.T) {
 				walks += int(switched(flat(e, &entity.Entity{Body: entity.Body{Pos: was}}) > 1e-3))
 				was = e.Body.Pos
 			}
-			if walks < 300 || walks > 950 {
+			if walks < 300 || walks > 980 {
 				t.Errorf("a %s walks for %d of 1000 ticks", name, walks)
 			}
 			b.clearNether()

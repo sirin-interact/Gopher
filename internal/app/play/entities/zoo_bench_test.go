@@ -398,6 +398,7 @@ func BenchmarkKinds(b *testing.B) {
 // compute runs one tick on one worker and returns how long the parallel part of it took.
 func (z *zooPark) compute() (took time.Duration) {
 	m, tk := motion{z.Entities}, &tick.Tick{Levels: []*tick.Level{z.level}}
+	z.tickLeads(tk)
 	regions := m.Regions(tk, nil)
 	slices.SortFunc(regions, func(a, b tick.RegionKey) int { return cmp.Or(cmp.Compare(a.Z, b.Z), cmp.Compare(a.X, b.X)) })
 	var intents []tick.Intent
@@ -412,7 +413,6 @@ func (z *zooPark) compute() (took time.Duration) {
 	}
 	z.tickPlayers(tk)
 	z.tickRiders(tk)
-	z.tickLeads(tk)
 	z.tickEffects(tk)
 	z.sweep(tk)
 	return took

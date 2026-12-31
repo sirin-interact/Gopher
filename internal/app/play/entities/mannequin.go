@@ -201,12 +201,10 @@ func (s *Entities) showMannequin(e *entity.Entity, x *Mannequin, slot entity.Slo
 
 // stands is what remains of a move for a mannequin that nothing moves. The speed that others give it stays as it is.
 func (t *thought) stands() {
-	speed := t.b.Vel
 	f := t.w.feel(t.e, &drift{}, geom.Vec3{})
 	if t.m.grip = f.grip; f.noticed {
 		t.plan(deed{do: feelsBlocks})
 	}
 	t.bear(&f)
 	t.crowd()
-	t.b.Vel = speed // or the shoves of a crowd would add up until it may move again
 }

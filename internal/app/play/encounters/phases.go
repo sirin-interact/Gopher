@@ -2,6 +2,7 @@ package encounters
 
 import (
 	"math"
+	"slices"
 
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
@@ -9,195 +10,194 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
-// dragonGait is how a dragon moves in a phase.
-type dragonGait struct {
-	speed float64 // blocks per tick
-	turn  float32 // most degrees per tick
-	steep bool    // it gets down fast in every version
-}
-
-var dragonGaits = [dragonHovers + 1]dragonGait{
-	dragonCircles:    {speed: 0.6, turn: 4},
-	dragonStrafes:    {speed: 0.6, turn: 4},
-	dragonApproaches: {speed: 0.6, turn: 6, steep: true},
-	dragonLands:      {speed: 0.6, turn: 8, steep: true},
-	dragonTakesOff:   {speed: 0.6, turn: 4, steep: true},
-	dragonLooks:      {turn: 3},
-	dragonCharges:    {speed: 1.5, turn: 8},
-	dragonDying:      {speed: 1, turn: 8, steep: true},
-}
-
 const (
-	dragonNodes      = 12 // of its ring
-	dragonRing       = 60 // blocks from the middle of the ring, as long as there are crystals
-	dragonNarrowRing = 30
-	dragonLowest     = 73 // y of the ring
-	dragonOver       = 10 // blocks that the ring is above its perch, and that its height varies
-	dragonThinks     = 4  // nodes between two decisions
-	dragonAt         = 10 // blocks to a node that count as reached
-	dragonSees       = 150
-	dragonRange      = 110 // blocks that it never leaves, inside of the arena
-
-	dragonBehind   = 20 // blocks from its perch where it starts to land
-	dragonAbove    = 15
-	dragonTouches  = 1.5 // blocks to its perch
-	dragonShoots   = 64
-	dragonAims     = 5  // ticks
-	dragonNarrow   = 10 // degrees
-	dragonHeadTurn = 75 // most degrees between its head and its body
-	dragonNotices  = 20 // blocks around its perch
-	dragonListens  = 25 // ticks on its perch before it roars
-	dragonWaits    = 100
+	dragonFlips    = 8   // one of so many times it turns round
+	dragonTouches  = 1   // blocks to its perch
+	dragonHeadTurn = 75  // most degrees between its head and its body
+	dragonNotices  = 20  // blocks around its perch
+	dragonWatches  = 128 // blocks that it sees from there
+	dragonListens  = 25  // ticks on its perch before it roars
+	dragonWaits    = 99
 	dragonRoarsFor = 40
 	dragonExhales  = 10 // ticks until its breath is there
 	dragonBreath   = 200
 	dragonBreaths  = 4
-	dragonReached  = 5 // blocks to where it charges
+	dragonPassed   = 10
+	dragonLooksTo  = 46  // blocks in front of its head where it takes off to
+	dragonLooksUp  = 114 // y of that place
 
-	dragonGivesUp    = 600 // ticks to land or take off
-	dragonLosesPrey  = 400
-	dragonChargesFor = 200
-	dragonDiesAfter  = 400
+	dragonGivesUp   = 2400 // ticks to land, to take off or to hunt somebody
+	dragonDiesAfter = 400
 )
 
-// thinkDragon is one tick of a dragon that has a will. What it does next begins in the next tick.
+// thinkDragon is one tick of a dragon that has a will. What it does next begins at once.
 func (s *Service) thinkDragon(l *land, e *entity.Entity, m *dragonMind, phase int32) {
-	at, perch, calm := e.Body.Pos, s.dragonLanding(l), s.difficulty(l) == peaceful
-	next := phase
-	switch phase {
-	case dragonCircles:
-		next = s.circleDragon(l, e, m, perch, calm)
-	case dragonStrafes:
-		next = s.strafeDragon(l, e, m, calm)
-	case dragonApproaches:
-		if m.timer == 1 {
-			m.goal = s.dragonApproach(l, at, perch)
-		}
-		if apart(at, m.goal) < dragonAt || m.timer >= dragonGivesUp {
-			next = dragonLands
-		}
-	case dragonLands:
-		if m.goal = perch; apart(at, perch) < dragonTouches {
-			b := e.Body
-			b.Pos, b.Vel = perch, geom.Vec3{}
-			s.move(l, e, b)
-			m.breaths = 0
-			s.setDragonPhase(e, dragonLooks)
+	for range dragonHovers { // it cannot want more than that in a tick
+		next := s.wantsDragon(l, e, m, phase)
+		if !s.lives(l, e) || dragonPhase(e) != phase {
 			return
 		}
+		if next == phase {
+			break
+		}
+		if s.setDragonPhase(e, next); !s.lives(l, e) || dragonPhase(e) == phase {
+			break
+		}
+		phase = dragonPhase(e)
+		s.beginDragon(l, m, phase)
+		m.timer++
+	}
+	if s.lives(l, e) {
+		m.climb(e.Body.Pos.Y)
+		s.flyDragon(l, e, m, phase)
+		m.left = e.Body.Pos.Y
+	}
+}
+
+// beginDragon is called when a dragon does something else than in the last tick.
+func (s *Service) beginDragon(l *land, m *dragonMind, phase int32) {
+	if m.phase == dragonBreathes {
+		s.endBreath(l, m)
+	}
+	m.phase, m.timer, m.hunt = phase, 0, dragonHunt{}
+}
+
+// wantsDragon returns the phase that a dragon is in from now on, and chooses where it flies to.
+func (s *Service) wantsDragon(l *land, e *entity.Entity, m *dragonMind, phase int32) int32 {
+	at := e.Body.Pos
+	switch phase {
+	case dragonCircles:
+		return s.circleDragon(l, e, m)
+	case dragonStrafes:
+		return s.strafeDragon(l, e, m)
+	case dragonApproaches:
+		if m.timer == 1 {
+			s.dragonApproach(l, e, m)
+		} else if dragonArrives(e, m) && !s.nextDragonPlace(m) || m.timer >= dragonGivesUp {
+			return dragonLands
+		}
+	case dragonLands:
+		if m.goal = s.dragonLanding(l); apart(at, m.goal) < dragonTouches {
+			m.breaths = 0
+			return dragonLooks
+		}
 		if m.timer >= dragonGivesUp {
-			next = dragonTakesOff
+			return dragonTakesOff
 		}
 	case dragonTakesOff:
 		if m.timer == 1 {
-			s.nextDragonNode(l, m, perch)
-		}
-		if apart(at, perch) > dragonAt || m.timer >= dragonGivesUp {
-			next = dragonCircles
+			s.dragonLeaves(l, e, m)
+		} else if apart(at, s.dragonLanding(l)) > dragonAt || m.timer >= dragonGivesUp {
+			return dragonCircles
 		}
 	case dragonCharges:
 		if m.timer == 1 {
-			prey := s.people(l, at, dragonSees)
+			prey := s.dragonFood(l, at, dragonSees)
 			if len(prey) == 0 {
-				next = dragonCircles
-				break
+				return dragonCircles
 			}
-			m.goal = prey[0].Body.Pos
+			m.goal, m.passed = prey[0].Body.Pos, 0
 		}
-		if calm || apart(at, m.goal) < dragonReached || m.timer >= dragonChargesFor {
-			next = dragonCircles
+		if m.passed >= dragonPassed {
+			return dragonCircles
+		}
+		if m.passed > 0 {
+			m.passed++
+		}
+		if dragonArrives(e, m) { // it goes on for a while, but less the longer it stays there
+			m.passed++
 		}
 	case dragonDying:
-		m.goal = perch
-		if far := apart(at, perch); far < dragonAt || far > dragonSees || m.timer >= dragonDiesAfter {
+		m.goal = s.dragonLanding(l)
+		if far := apart(at, m.goal); far < dragonAt || far > dragonSees || m.timer >= dragonDiesAfter {
 			s.finishDragon(l, e)
 		}
-	case dragonBreathes, dragonLooks, dragonRoars:
-		next = s.sitDragon(l, e, m, phase, calm)
-	}
-	if !s.here(l, e) {
-		return
-	}
-	if next != phase && dragonPhase(e) == phase {
-		if s.setDragonPhase(e, next); !s.lives(l, e) {
-			return
+	case dragonHovers:
+		if m.timer == 1 {
+			m.goal = at
 		}
+	case dragonBreathes, dragonLooks, dragonRoars:
+		return s.sitDragon(l, e, m, phase)
 	}
-	s.flyDragon(l, e, m, phase, perch)
+	return phase
 }
 
 // dragonLanding returns where a dragon comes down, outside of the End in the middle of the world.
 func (s *Service) dragonLanding(l *land) geom.Vec3 {
-	if l.end {
-		return s.perch(l)
-	}
 	var at geom.BlockPos
+	if f := l.fight; f != nil && f.portal != nil {
+		at = *f.portal
+	}
 	if c := l.Blocks.Column(at.Chunk()); c != nil {
 		at.Y = c.Height(world.MotionBlocking, at.X, at.Z)
 	}
 	return podiumFoot(at)
 }
 
-func (s *Service) dragonCrystals(l *land) int {
-	if l.end {
-		return len(l.crystals.list)
+// dragonCrystals counts the crystals on the spikes. After the fight they do not matter.
+func (s *Service) dragonCrystals(l *land) (n int) {
+	if l.fight == nil || l.fight.killed {
+		return 0
 	}
-	return 0
+	for _, e := range l.crystals.list {
+		if s.here(l, e) && spikeUnder(under(e)) {
+			n++
+		}
+	}
+	return n
 }
 
-// nextDragonNode sends a dragon to the next place on its ring.
-func (s *Service) nextDragonNode(l *land, m *dragonMind, perch geom.Vec3) {
-	step := int32(1)
-	if m.back {
-		step = dragonNodes - 1
-	}
-	m.node = (m.node + step) % dragonNodes
-	ring := float64(dragonNarrowRing)
-	if s.dragonCrystals(l) > 0 {
-		ring = dragonRing
-	}
-	sin, cos := math.Sincos(float64(m.node) * 2 * math.Pi / dragonNodes)
-	m.goal = geom.Vec3{X: perch.X + ring*cos, Y: max(dragonLowest, perch.Y+dragonOver) + s.rand.Float64()*dragonOver, Z: perch.Z + ring*sin}
+// dragonFood returns those whom a dragon can hunt, the closest first.
+func (s *Service) dragonFood(l *land, at geom.Vec3, reach float64) []*entities.Player {
+	return slices.DeleteFunc(s.people(l, at, reach), func(p *entities.Player) bool { return p.Mode == entities.Creative })
 }
 
-func (s *Service) circleDragon(l *land, e *entity.Entity, m *dragonMind, perch geom.Vec3, calm bool) int32 {
-	at := e.Body.Pos
-	if m.timer == 1 { // from the closest node on
-		m.node = (int32(math.Round(math.Atan2(at.Z-perch.Z, at.X-perch.X)/(2*math.Pi/dragonNodes))) + dragonNodes) % dragonNodes
-		s.nextDragonNode(l, m, perch)
+func (s *Service) circleDragon(l *land, e *entity.Entity, m *dragonMind) int32 {
+	if m.timer > 1 && !dragonArrives(e, m) {
 		return dragonCircles
 	}
-	if far := math.Hypot(m.goal.X-at.X, m.goal.Z-at.Z); far >= dragonAt && far <= dragonSees {
+	if m.timer > 1 && s.nextDragonPlace(m) {
 		return dragonCircles
 	}
-	if m.nodes++; m.nodes%dragonThinks == 0 {
+	if m.timer > 1 {
 		crystals := s.dragonCrystals(l)
 		if s.rand.IntN(3+crystals) == 0 {
 			return dragonApproaches
 		}
-		if prey := s.people(l, at, dragonSees); !calm && len(prey) > 0 && s.rand.IntN(2+crystals) == 0 {
+		if prey := s.dragonFood(l, s.dragonLanding(l), dragonSees); len(prey) > 0 && s.wantsPrey(l, prey[0], crystals) {
 			m.target = prey[0].ID
 			return dragonStrafes
 		}
-		if s.rand.IntN(8) == 0 {
-			m.back = !m.back
-		}
 	}
-	s.nextDragonNode(l, m, perch)
+	s.roundDragon(l, e, m)
 	return dragonCircles
 }
 
-func (s *Service) strafeDragon(l *land, e *entity.Entity, m *dragonMind, calm bool) int32 {
-	p := dragonPlayer(l.ents.ByID(m.target))
-	if calm || m.timer >= dragonLosesPrey || !s.dragonPrey(l, p) {
+// wantsPrey reports whether a dragon hunts somebody. The closer they are to where it lands the more often it does.
+func (s *Service) wantsPrey(l *land, p *entities.Player, crystals int) bool {
+	return s.rand.IntN(2+crystals) == 0 || apart(p.Body.Pos, s.dragonLanding(l)) < dragonNotices && s.rand.IntN(2) == 0
+}
+
+func (s *Service) strafeDragon(l *land, e *entity.Entity, m *dragonMind) int32 {
+	p, at := dragonPlayer(l.ents.ByID(m.target)), e.Body.Pos
+	if m.timer >= dragonGivesUp || !s.dragonPrey(l, p) {
 		return dragonCircles
 	}
-	m.goal = p.Body.Pos
-	head := s.shapeDragon(l, e)[dragonHead]
-	if m.aimed++; apart(e.Body.Pos, p.Body.Pos) > dragonShoots || !dragonFaces(e, p.Body.Pos) || !l.space.Clear(times(plus(head.Min, head.Max), 0.5), s.eyes(p.Entity)) {
-		m.aimed = 0
+	to := p.Body.Pos
+	if m.timer <= 1 {
+		ring := s.dragonRing(l)
+		last := geom.Vec3{X: math.Floor(to.X), Y: math.Floor(to.Y), Z: math.Floor(to.Z)}
+		m.way = append(ring.way(ring.closest(at), ring.closest(to)), last)
+		s.nextDragonPlace(m)
+	} else {
+		if len(m.way) == 0 {
+			m.goal = dragonClosesIn(e.Body, p.Body)
+		}
+		if dragonArrives(e, m) && !s.nextDragonPlace(m) {
+			s.roundDragon(l, e, m)
+		}
 	}
-	if m.aimed < dragonAims {
+	if !s.dragonShoots(l, e, p, &m.hunt) {
 		return dragonStrafes
 	}
 	s.spitDragon(l, e, p)
@@ -206,31 +206,37 @@ func (s *Service) strafeDragon(l *land, e *entity.Entity, m *dragonMind, calm bo
 
 // dragonPrey reports whether a dragon can hunt a player.
 func (s *Service) dragonPrey(l *land, p *entities.Player) bool {
-	return p != nil && s.here(l, p.Entity) && !p.Dead() && p.Mode != entities.Spectator
+	return p != nil && s.here(l, p.Entity) && !p.Dead() && p.Mode != entities.Spectator && p.Mode != entities.Creative
 }
 
-func dragonFaces(e *entity.Entity, at geom.Vec3) bool {
-	by := math.Remainder(float64(dragonYaw(minus(at, e.Body.Pos))-e.Body.Rot.Yaw), 360)
-	return math.Abs(by) <= dragonNarrow
+// dragonApproach leads a dragon to where its landing starts, on the side that is away from the closest player.
+func (s *Service) dragonApproach(l *land, e *entity.Entity, m *dragonMind) {
+	ring, perch := s.dragonRing(l), s.dragonLanding(l)
+	to := 0
+	if ring.first > 0 {
+		to = dragonOuter + dragonInner
+	}
+	if prey := s.dragonFood(l, perch, dragonSees); len(prey) > 0 {
+		way := minus(perch, prey[0].Body.Pos)
+		if far := math.Hypot(way.X, way.Z); far > 0 {
+			to = ring.closest(geom.Vec3{X: perch.X + way.X/far*dragonLooksTo, Y: dragonLooksUp, Z: perch.Z + way.Z/far*dragonLooksTo})
+		}
+	}
+	m.way = ring.way(ring.closest(e.Body.Pos), to)
+	s.nextDragonPlace(m)
 }
 
-// dragonApproach returns where a landing starts, on the side that is away from the closest player.
-func (s *Service) dragonApproach(l *land, at, perch geom.Vec3) geom.Vec3 {
-	way := minus(at, perch)
-	if prey := s.people(l, perch, dragonSees); len(prey) > 0 {
-		way = minus(perch, prey[0].Body.Pos)
-	}
-	if far := math.Hypot(way.X, way.Z); far > 0 {
-		way = times(way, dragonBehind/far)
-	}
-	return geom.Vec3{X: perch.X + way.X, Y: perch.Y + dragonAbove, Z: perch.Z + way.Z}
+// dragonLeaves lets a dragon take off to where its head looks.
+func (s *Service) dragonLeaves(l *land, e *entity.Entity, m *dragonMind) {
+	ring, perch := s.dragonRing(l), s.dragonLanding(l)
+	x, z := dragonAhead(e.Body.HeadYaw)
+	to := ring.closest(geom.Vec3{X: perch.X + x*dragonLooksTo, Y: dragonLooksUp, Z: perch.Z + z*dragonLooksTo})
+	m.way = ring.way(ring.closest(e.Body.Pos), to)
+	s.nextDragonPlace(m)
 }
 
 // sitDragon is what a dragon does on its perch.
-func (s *Service) sitDragon(l *land, e *entity.Entity, m *dragonMind, phase int32, calm bool) int32 {
-	if calm {
-		return dragonTakesOff
-	}
+func (s *Service) sitDragon(l *land, e *entity.Entity, m *dragonMind, phase int32) int32 {
 	switch phase {
 	case dragonBreathes:
 		if m.timer == 1 || m.timer == dragonExhales {
@@ -244,70 +250,23 @@ func (s *Service) sitDragon(l *land, e *entity.Entity, m *dragonMind, phase int3
 		}
 		return dragonLooks
 	case dragonRoars:
-		if m.timer == 1 {
-			s.dragonSays(l, e, "minecraft:entity.ender_dragon.growl", 2.5, 0.8+s.rand.Float32()*0.3)
-		}
-		if m.timer >= dragonRoarsFor {
+		if m.timer > dragonRoarsFor {
 			return dragonBreathes
 		}
 		return phase
 	}
-	prey := s.people(l, e.Body.Pos, dragonSees)
-	if m.goal = e.Body.Pos; len(prey) > 0 {
+	prey := s.dragonFood(l, e.Body.Pos, dragonSees)
+	near := len(prey) > 0 && apart(prey[0].Body.Pos, e.Body.Pos) <= dragonNotices
+	if m.goal = e.Body.Pos; near {
 		m.goal = prey[0].Body.Pos
 	}
 	switch {
-	case m.timer >= dragonListens && len(prey) > 0 && apart(prey[0].Body.Pos, e.Body.Pos) <= dragonNotices:
+	case near && m.timer > dragonListens:
 		return dragonRoars
-	case m.timer < dragonWaits:
+	case m.timer <= dragonWaits:
 		return phase
-	case len(prey) > 0:
+	case len(prey) > 0 && apart(s.eyes(e), s.eyes(prey[0].Entity)) <= dragonWatches && l.space.Clear(s.eyes(e), s.eyes(prey[0].Entity)):
 		return dragonCharges
 	}
 	return dragonTakesOff
-}
-
-// flyDragon moves a dragon towards its goal, as fast and as nimble as its phase lets it be.
-func (s *Service) flyDragon(l *land, e *entity.Entity, m *dragonMind, phase int32, perch geom.Vec3) {
-	gait, b := dragonGaits[phase], e.Body
-	way := minus(m.goal, b.Pos)
-	flat := math.Hypot(way.X, way.Z)
-	if gait.turn > 0 && flat > 0 {
-		b.Rot.Yaw = turned(b.Rot.Yaw, dragonYaw(way), gait.turn)
-	}
-	m.turns = float32(math.Remainder(float64(b.Rot.Yaw-e.Body.Rot.Yaw), 360))
-	b.HeadYaw = turned(b.Rot.Yaw, b.HeadYaw, dragonHeadTurn)
-	if gait.speed > 0 || phase == dragonHovers && s.known.drifts {
-		m.shove = times(plus(m.shove, minus(b.Vel, m.left)), 0.9)
-	} else {
-		m.shove = geom.Vec3{}
-	}
-	if gait.speed == 0 {
-		m.speed, m.rise = 0, 0
-	} else {
-		lift := 0.01
-		if gait.steep || s.known.dives {
-			lift = 0.1
-		}
-		fast := gait.speed
-		if phase == dragonLands { // or it would circle around a perch that is too close to turn to
-			fast = min(fast, max(flat*0.05, 0.1))
-		}
-		m.speed += (fast - m.speed) * 0.1
-		m.rise = (m.rise + min(max(way.Y/max(flat, 1), -gait.speed), gait.speed)*lift) * 0.91
-	}
-	x, z := dragonAhead(b.Rot.Yaw)
-	b.Vel = plus(geom.Vec3{X: x * m.speed, Y: m.rise, Z: z * m.speed}, m.shove)
-	to := plus(b.Pos, b.Vel)
-	if far := math.Hypot(to.X-perch.X, to.Z-perch.Z); far > dragonRange && far > math.Hypot(b.Pos.X-perch.X, b.Pos.Z-perch.Z) {
-		to.X, to.Z, b.Vel.X, b.Vel.Z = b.Pos.X, b.Pos.Z, 0, 0
-	}
-	from := b.Pos
-	if b.Pos = to; !s.move(l, e, b) { // nothing runs there, so it turns around
-		b.Pos, b.Vel = from, geom.Vec3{}
-		s.move(l, e, b)
-		if phase == dragonCircles {
-			m.goal = geom.Vec3{X: perch.X, Y: m.goal.Y, Z: perch.Z}
-		}
-	}
 }

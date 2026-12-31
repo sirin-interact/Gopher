@@ -14,7 +14,8 @@ import (
 
 // These methods must be reported, even if a class gets renamed or filtered.
 var requiredJVM = map[string][]string{
-	"gopher.nms.WatchedPipelineTest": {"selectsObjectDecodingOnlyForObserversOnTheObjectSide", "contextChangesReachThePlayerWatcher"},
+	"gopher.nms.WatchedPipelineTest": {"selectsObjectDecodingOnlyForObserversOnTheObjectSide", "contextChangesReachThePlayerWatcher",
+		"failedBulkChangeStillReportsInstalledHandlers", "aFailedRefreshKeepsTheOriginalPipelineError"},
 	"gopher.nms.PacketCrewTest":      {"aSlowPlayerDoesNotHoldUpTheOthers", "aBarrierCanSplitOneHandOver", "nothingGetsLostOrChangesPlacesInACrowd"},
 	"gopher.nms.PacketLoopTest":      {"tasksMakeProgressDuringContinuousOutput", "runsDelayedTasksWhenTheyAreDue"},
 	"gopher.nms.ChunkDictionaryTest": {"retainedOutputsAreIndependentOfTheSlotAndOtherPlayers", "rejectsUnknownOrIncompleteDefinitions"},

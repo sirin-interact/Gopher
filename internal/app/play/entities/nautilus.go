@@ -102,14 +102,15 @@ func nautilusLike(voice string, charge float64) *species {
 	}
 	return &species{
 		hunts: []goal{strikesBack(1, false)},
-		goals: []goal{nautilusFights(2, charge), heels(4, nautilusLazy), tempted(5, nautilusLazy), nautilusGoesHome(7), strolls(8, nautilusLazy, 1), watches(9, 6)},
+		heels: nautilusLazy,
+		goals: []goal{nautilusFights(2, charge), tempted(5, nautilusLazy), nautilusGoesHome(7), strolls(8, nautilusLazy, 1), watches(9, 6)},
 		costs: path.Wet, voice: voice, loud: 1, calls: nautilusCalls, worth: 1, diet: "minecraft:nautilus_food", nature: func() nature { return &Nautilus{} },
 		act: func(t *thought) {
 			t.m.Nature.(*Nautilus).dips(t, seaSplash)
 			nautilusActs(t)
 		},
 		hooks: hooks{
-			roams: swims, cruise: nautilusCruise, strict: true, prompt: true, slack: true, moves: nautilusMoves, uses: nautilusUses, sound: nautilusSound(voice), shrill: voice == "nautilus", clings: true,
+			roams: swims, cruise: nautilusCruise, strict: true, slack: true, moves: nautilusMoves, uses: nautilusUses, sound: nautilusSound(voice), shrill: voice == "nautilus", clings: true,
 			strokes: func(m *Mob) key.Key {
 				if m.Baby() {
 					return small
@@ -297,9 +298,7 @@ func nautilusFights(rank int8, charge float64) goal {
 		}
 		t.lookAtEntity(o, headTurn)
 		if t.e.Age < x.rested || far > nautilusAims || far < boxMargin || !t.sees(o) {
-			if !t.odd() {
-				t.chase(o, 1, 1)
-			}
+			t.chase(o, 1, 1)
 			return
 		}
 		t.halt()

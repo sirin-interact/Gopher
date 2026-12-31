@@ -22,6 +22,7 @@ const (
 	frogSwallows  = 6    // ticks from the first look of the tongue
 	frogMouthful  = 10   // ticks until the tongue is back
 	frogPatience  = 200  // ticks on the way to one victim
+	frogTries     = 4    // ways in a row that do not get there
 	frogLeaves    = 600  // ticks in which it does not try the same one again
 	frogCroakLong = 60   // ticks
 	frogCroakOdds = 300
@@ -46,7 +47,7 @@ type Frog struct {
 func newFrog(x *shoreline) *species {
 	k := animal("frog", 2, 1.25, 1, "minecraft:frog_food")
 	k.goals = []goal{
-		staysAfloat(0), panics(1, 2), breeds(2, 1), frogLays(2), tempted(3, 1.25), frogEats(3, x), heels(4, 1), frogLeaps(4, x), frogSeeksLand(4), frogCroaks(5), stroll(5, 1),
+		staysAfloat(0), panics(1, 2), breeds(2, 1), frogLays(2), tempted(3, 1.25), frogEats(3, x), frogLeaps(4, x), frogSeeksLand(4), frogCroaks(5), stroll(5, 1),
 		watches(6, 6), glances(7),
 	}
 	k.costs[path.Water], k.costs[path.NearWater], k.costs[path.Trapdoor] = frogWater, 0, -1
@@ -137,7 +138,7 @@ func frogEats(rank int8, about *shoreline) goal {
 		if o == nil {
 			return false
 		}
-		x.snack, x.tongue, x.hunted, t.m.mind.retry = o.ID, 0, 0, 0
+		x.snack, x.tongue, x.hunted = o.ID, 0, 0
 		return true
 	}, stay: func(t *thought) bool {
 		x := t.m.Nature.(*Frog)
@@ -147,7 +148,7 @@ func frogEats(rank int8, about *shoreline) goal {
 		if o, _ := t.mob(x.snack); o == nil || t.fair(o) == nil {
 			return false
 		}
-		if x.hunted < frogPatience && t.m.mind.failed < mostFailed {
+		if x.hunted < frogPatience && t.m.mind.failed < frogTries {
 			return true
 		}
 		x.missed, x.leaves, t.m.mind.failed = x.snack, frogLeaves, 0

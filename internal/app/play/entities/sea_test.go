@@ -57,22 +57,24 @@ func TestSchoolSizes(t *testing.T) {
 	for _, v := range versions {
 		b, _ := seaLab(t, v)
 		for name, most := range map[string]int32{"cod": codSchool, "salmon": salmonSchool, "tropical_fish": tropicalSchool} {
-			for i := range 20 {
-				b.put(name, float64(i%5)*3-6, 56+float64(i/5), 0.5)
-			}
-			schools := map[entity.ID]int32{}
-			b.pass(5 * schoolLooks)
-			for _, e := range b.of(name) {
-				if x := schoolIn(e.Logic.(*Mob)); x.Leader != 0 {
-					schools[x.Leader]++
-					if schoolIn(b.level.Ents.ByID(x.Leader).Logic.(*Mob)).Leader != 0 {
-						t.Errorf("%s: a leader of %s follows another one", v, name)
-					}
-				}
+			for i := range 30 {
+				b.put(name, float64(i%5)*2-4, 56+float64(i/5), 0.5)
 			}
 			largest := int32(0)
-			for _, n := range schools {
-				largest = max(largest, n+1)
+			for range 5 * schoolLooks / 20 { // they swim apart again
+				schools := map[entity.ID]int32{}
+				b.pass(20)
+				for _, e := range b.of(name) {
+					if x := schoolIn(e.Logic.(*Mob)); x.Leader != 0 {
+						schools[x.Leader]++
+						if schoolIn(b.level.Ents.ByID(x.Leader).Logic.(*Mob)).Leader != 0 {
+							t.Errorf("%s: a leader of %s follows another one", v, name)
+						}
+					}
+				}
+				for _, n := range schools {
+					largest = max(largest, n+1)
+				}
 			}
 			if largest > most || largest < 3 {
 				t.Errorf("%s: %d %s in a school of at most %d", v, largest, name, most)

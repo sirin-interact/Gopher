@@ -40,7 +40,7 @@ func bearKind(f *farmFinds) *species {
 	k.nature = func() nature { return &PolarBear{Fury: Fury{Until: calm}} }
 	k.goals = []goal{
 		staysAfloat(0), bearFights(1), panics(1, 2),
-		heels(4, 1), followsParent(4, 1.25), stroll(5, 1), watches(6, 6), glances(7),
+		followsParent(4, 1.25), stroll(5, 1), watches(6, 6), glances(7),
 	}
 	k.hunts = []goal{
 		onlyWhen(farmGrown, strikesBack(1, false)), onlyWhen(farmGrown, bearGuardsCub(2)), onlyWhen(farmGrown, bearRemembers(3)),
@@ -114,7 +114,7 @@ func bearRemembers(rank int8) goal {
 // bearFights is fights for those that rear before they hit.
 func bearFights(rank int8) goal {
 	return goal{name: "polar_bear_melee_attack", rank: rank, uses: walks | looks, each: true, begin: func(t *thought) bool {
-		t.m.mind.retry, t.m.mind.rest = 0, bearStrikes
+		t.m.mind.rest = bearStrikes
 		return t.prey() != nil
 	}, stay: func(t *thought) bool { return t.prey() != nil }, run: func(t *thought) {
 		m, o, x := &t.m.mind, t.prey(), t.m.Nature.(*PolarBear)
@@ -122,9 +122,7 @@ func bearFights(rank int8) goal {
 			return
 		}
 		t.lookAtEntity(o, 30)
-		if !t.odd() {
-			t.chase(o, bearRuns, 0)
-		}
+		t.chase(o, bearRuns, 0)
 		if between(o.Body.Pos, t.b.Pos) > bearFront*bearFront {
 			m.rest = min(m.rest+1, bearStrikes)
 			t.bearRears(x, false)

@@ -15,7 +15,7 @@ type dragonMist struct {
 }
 
 var (
-	dragonSpat     = dragonMist{power: 1, radius: 3, grows: 2.0 / 600, lasts: 600}
+	dragonSpat     = dragonMist{power: 1, radius: 3, grows: 4.0 / 600, lasts: 600}
 	dragonBreathed = dragonMist{radius: 5, lasts: dragonBreath}
 )
 
@@ -113,12 +113,16 @@ func (s *Service) runBall(l *land, e *entity.Entity, f *flight) {
 	if len(near) > 0 {
 		at = near[0].Body.Pos
 	}
+	var heard int32
+	if !s.silent(e) {
+		heard = 1
+	}
 	c := s.leaveMist(l, at, owner, dragonSpat, func(c *entity.Entity) bool { return s.ears.Splitting(e, c, near) })
 	if s.here(l, e) {
 		s.env.Entities().Erase(e, entities.HitTarget)
 	}
 	if c != nil {
-		s.happen(l, at, s.known.fireballSplashes, 0)
+		s.happen(l, at, s.known.fireballSplashes, heard)
 	}
 }
 
@@ -188,7 +192,7 @@ func (s *Service) endBreath(l *land, m *dragonMind) {
 
 // --- crystals -----------------------------------------------------------------------------------------------------------
 
-// healDragon lets the closest crystal heal a dragon, and hurts it when that one is gone.
+// healDragon lets the closest crystal heal a dragon.
 func (s *Service) healDragon(l *land, e *entity.Entity, m *dragonMind, phase int32) {
 	if phase == dragonDying {
 		m.heals = nil
@@ -217,14 +221,16 @@ func (s *Service) shockDragon(e, by *entity.Entity) {
 	s.blowOnDragon(e, src, dragonShock, aim{whole: true})
 }
 
-// crystalLost hurts the dragon that a crystal healed. One that broke by a hit makes all dragons of the End angry, too.
+// crystalLost hurts the dragon of the fight when a crystal healed it. One that broke by a hit makes all dragons of the End angry, too.
 func (s *Service) crystalLost(l *land, crystal *entity.Entity, c crystalMind) {
 	for _, e := range l.dragons.list {
 		m := l.dragons.mind(e)
 		lost := m.heals == crystal
 		if lost {
 			m.heals = nil
-			s.shockDragon(e, c.by)
+			if l.fight != nil && l.fight.dragon == e.UUID {
+				s.shockDragon(e, c.by)
+			}
 		}
 		if c.struck && (lost || l.end) && s.lives(l, e) {
 			s.angerDragon(l, e, m, crystal.Body.Pos, c.by)
@@ -239,12 +245,12 @@ func (s *Service) angerDragon(l *land, e *entity.Entity, m *dragonMind, at geom.
 		return
 	}
 	if !s.dragonPrey(l, p) {
-		prey := s.people(l, at, dragonCares)
+		prey := s.dragonFood(l, at, dragonCares)
 		if len(prey) == 0 {
 			return
 		}
 		p = prey[0]
 	}
-	m.target, m.timer, m.aimed = p.ID, 0, 0
+	m.target, m.timer, m.hunt = p.ID, 0, dragonHunt{}
 	s.setDragonPhase(e, dragonStrafes)
 }

@@ -2,6 +2,8 @@ package gopher.nms;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import gopher.relink.Relinker;
 import gopher.synth.ClassIndex;
@@ -11,6 +13,7 @@ import io.netty.channel.ChannelInboundHandler;
 import io.netty.channel.ChannelOutboundHandler;
 import io.netty.channel.ChannelOutboundHandlerAdapter;
 import io.netty.channel.ChannelPipeline;
+import io.netty.channel.ChannelPipelineException;
 import io.netty.channel.embedded.EmbeddedChannel;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -101,6 +104,41 @@ class WatchedPipelineTest {
             assertSame(other.pipeline(), get.invoke(null, other.pipeline().firstContext()));
         } finally {
             other.finishAndReleaseAll();
+        }
+    }
+
+    @Test
+    void failedBulkChangeStillReportsInstalledHandlers() {
+        EmbeddedChannel channel = new EmbeddedChannel();
+        try {
+            ChannelPipeline direct = channel.pipeline();
+            direct.addLast("encoder", new ChannelOutboundHandlerAdapter());
+            var once = new ChannelOutboundHandlerAdapter();
+            direct.addLast("once", once);
+            List<Boolean> states = new ArrayList<>();
+            ChannelPipeline watched = WatchedPipeline.of(direct, () -> states.add(WatchedPipeline.inspect(direct).objects()));
+
+            // Netty keeps the first handler when the second cannot be shared.
+            assertThrows(ChannelPipelineException.class, () -> watched.addLast(plugin(ChannelOutboundHandler.class), once));
+            assertTrue(WatchedPipeline.inspect(direct).objects());
+            assertEquals(List.of(true), states);
+        } finally {
+            channel.finishAndReleaseAll();
+        }
+    }
+
+    @Test
+    void aFailedRefreshKeepsTheOriginalPipelineError() {
+        EmbeddedChannel channel = new EmbeddedChannel();
+        try {
+            var once = new ChannelOutboundHandlerAdapter();
+            channel.pipeline().addLast(once);
+            var failure = new IllegalStateException("refresh failed");
+            ChannelPipeline watched = WatchedPipeline.of(channel.pipeline(), () -> { throw failure; });
+            var error = assertThrows(ChannelPipelineException.class, () -> watched.addLast(new ChannelOutboundHandlerAdapter(), once));
+            assertEquals(List.of(failure), List.of(error.getSuppressed()));
+        } finally {
+            channel.finishAndReleaseAll();
         }
     }
 

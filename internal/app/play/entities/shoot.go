@@ -172,7 +172,7 @@ func (s *Entities) wrap(e *entity.Entity, x *Projectile) {
 	if slot := s.Types.Of(e.Type, "Arrow", "ID_EFFECT_COLOR"); slot != entity.NoSlot {
 		color := int32(-1)
 		if effects, tint := s.potionIn(x.Item, 1); len(effects) > 0 {
-			color = tint
+			color = int32(uint32(tint) | arrowTint)
 		}
 		e.SetInt(slot, color)
 	}
@@ -272,9 +272,6 @@ func shootsArrow(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	shot := Shot{
 		Kind: s.known.arrow, By: e, Weapon: m.Gear[MainHand], At: at, Way: way, Force: 1.6, Spread: float32(14 - 4*level),
 		Damage: float64(d.n)*2 + level*0.11 + (s.rand.Float64()-s.rand.Float64())*0.57425,
-	}
-	if m.Fire > 0 {
-		shot.Fire = fireOnHit
 	}
 	arrow := s.one("minecraft:arrow")
 	if off := m.Gear[OffHand]; off.Count > 0 && s.data.Tagged(itemTypes, "minecraft:arrows", off.Item) {
@@ -618,6 +615,9 @@ func (s *Entities) loadProjectile(e *entity.Entity, c *nbt.Compound) {
 	if x.flight.arrow {
 		name = "item"
 		x.Damage, x.Pickup, x.life = decimal(c, "damage", arrowDamage), Pickup(min(max(number(c, "pickup", 0), 0), int32(CreativeOnly))), number(c, "life", 0)
+		if x.flight.kept {
+			x.Damage = tridentDamage // whatever is noted
+		}
 		x.stuck, _ = c.Bool("inGround")
 		x.dealt, _ = c.Bool("DealtDamage")
 		x.Crit, _ = c.Bool("crit")

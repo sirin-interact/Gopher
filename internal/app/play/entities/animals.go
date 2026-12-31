@@ -108,6 +108,7 @@ func (s *Entities) court(e *entity.Entity, costs *price) bool {
 	m.Love, m.fed, m.meal = ticks, 0, item.Stack{}
 	if costs != nil {
 		m.fed, m.meal = p.ID, costs.item
+		s.waves(p, costs.slot)
 	}
 	s.show(e, &out.EntityStatus{ID: int32(e.ID), Code: s.known.hearts})
 	return true
@@ -158,7 +159,7 @@ func givesBirth(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	}
 	s.show(e, &out.EntityStatus{ID: int32(e.ID), Code: s.known.hearts})
 	if level := s.Level(e); level != nil && s.rule(level, "minecraft:mob_drops") {
-		s.Award(level, e.Body.Pos, max(points, 0))
+		s.awardWhole(level, e.Body.Pos, points)
 	}
 }
 
@@ -303,13 +304,20 @@ func (s *Entities) Shear(e *entity.Entity, by *Shears) bool {
 	return true
 }
 
-// clipped is the sound of shears. That of a dispenser belongs to the blocks, and is heard for silent mobs, too.
+// clipped is the sound of shears. That of a player follows the being, and that of a dispenser belongs to the blocks, and is heard
+// for silent mobs, too.
 func (s *Entities) clipped(e *entity.Entity, by *Shears, name key.Key) {
-	if by.By == nil && by.Tool.Count > 0 {
+	quiet, _ := e.Meta[s.known.silent].(bool)
+	switch {
+	case by.By == nil && by.Tool.Count > 0:
 		s.sound(s.Level(e), e.Body.Pos, name, sourceBlocks, 1, 1)
-		return
+	case by.By == nil:
+		s.play(e, name, 1, 1, true)
+	case !quiet:
+		s.env.Audience.Near(s.Level(e), e.Body.Pos, soundReach, nil, &out.Sound{
+			ID: s.data.ID(sounds, name), Name: name, Range: -1, Source: sourcePlayers, Entity: int32(e.ID), Volume: 1, Pitch: 1, Seed: s.rand.Int64(),
+		})
 	}
-	s.play(e, name, 1, 1, true)
 }
 
 // Dye gives a sheep another color.
@@ -447,6 +455,7 @@ func (s *Entities) interact(p *Player, e *entity.Entity, t Touch) bool {
 	case s.isItem(st, "minecraft:shears") && !t.Sneaks && s.unharness(p, e, m, slot, st):
 		return true
 	case s.isItem(st, "minecraft:shears") && s.Shear(e, &Shears{By: p, Off: t.Off, Tool: st}):
+		s.waves(p, slot)
 		s.blunt(p, slot, st, 1)
 		return true
 	case s.data.Items[st.Item].Dye != registry.None:
