@@ -127,10 +127,15 @@ func (s *Entities) bring(costs *price, e *entity.Entity, l *tick.Level, why Reas
 	}
 	s.moveIn(e)
 	s.enter(e, l)
+	s.landed(e)
+	return alive(e)
+}
+
+// landed does what has to wait until a new being is in a level.
+func (s *Entities) landed(e *entity.Entity) {
 	if m, ok := e.Logic.(*Mob); ok && m.kind != nil && m.kind.lands != nil {
 		m.kind.lands(s, e, m)
 	}
-	return alive(e)
 }
 
 // price is the item that a player uses up for something. Nil is free.
@@ -165,7 +170,11 @@ func (s *Entities) Introduce(e *entity.Entity, l *tick.Level, why Reason) (bool,
 		return false, nil
 	}
 	s.moveIn(e)
-	return true, s.Enter(e, l)
+	if err := s.Enter(e, l); err != nil {
+		return true, err
+	}
+	s.landed(e)
+	return true, nil
 }
 
 // Spawn makes a new being of a type the way it would appear by itself. It returns nil when the type is none, or somebody objects.
