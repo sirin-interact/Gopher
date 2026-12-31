@@ -236,13 +236,27 @@ public final class ScepticPlugin extends JavaPlugin implements Listener {
         BEINGS.forEach(kind -> all.add(former.spawnEntity(there, kind)));
         all.forEach(entity -> expect("The former world", Insides.level(entity), former));
         Entity made = former.createEntity(there, Cow.class);
+        Cow busy = former.spawn(there, Cow.class);
+        all.add(busy);
+        int goals = Bukkit.getMobGoals().getAllGoals(busy).size();
+        Insides.occupy(busy);
+        Object kept = Insides.handle(player);
+        expect("Where the player works", Insides.workplace(kept), former);
         Bukkit.getScheduler().runTaskLater(this, () -> {
+            expect("The goals before", Bukkit.getMobGoals().getAllGoals(busy).size(), goals + 1);
+            Object old = Insides.handle(busy);
             all.forEach(entity -> entity.teleport(home));
+            Insides.invoke(old, "setSilent", true); // nobody is behind that one any more
+            expect("Why the former one has gone", String.valueOf(Insides.invoke(old, "getRemovalReason")), "CHANGED_DIMENSION");
+            expect("The goals in another world", Bukkit.getMobGoals().getAllGoals(busy).size(), goals);
+            Bukkit.getScheduler().runTaskLater(this, () -> expect("What was done to the former one", busy.isSilent(), false), 2);
             expect("Whether the former world is closed", Bukkit.unloadWorld(former, false), true);
             expect("Whether it is closed once more", Bukkit.unloadWorld(former, false), false);
             expect("The world of a cow that never came into it", made.getWorld(), former);
+            expect("Where a player works whom nobody has asked for since", Insides.workplace(kept), home.getWorld());
+            expect("The world of that one", Insides.world(kept), home.getWorld());
             getLogger().info("Everybody has emigrated");
-        }, 2);
+        }, 10); // when the player's client has the commands again, for which the official object is asked
     }
 
     /** Somebody who leaves with a window open that has been looked at officially must not stay in memory. */

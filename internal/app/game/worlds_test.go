@@ -699,7 +699,12 @@ func TestWorldsThatCloseOnTheWay(t *testing.T) {
 	who := a.person()
 	cow := r.put("minecraft:cow", geom.Vec3{X: 8, Y: 4, Z: 8})
 	var there *tick.Level
-	heard := 0
+	heard, back := 0, 0
+	h.On(event.KindEntityEnters, func(e event.Event) {
+		if x := e.(*event.EntityEnters); x.Info.ID == int32(cow.ID) && x.W == int32(r.main().level.Index) {
+			back++
+		}
+	})
 	h.On(event.KindEntityLeaves, func(e event.Event) {
 		if heard++; heard > 1 {
 			return // the plugin sends Alice elsewhere itself
@@ -722,7 +727,10 @@ func TestWorldsThatCloseOnTheWay(t *testing.T) {
 		l := r.create(arena(stoneFloor))
 		r.do(func() {
 			there, heard = l, 0
-			_, err := h.core.EntityTeleport(int32(e.ID), plugapi.Loc{W: int32(l.Index), Y: 11}, "PLUGIN", 0)
+			ok, err := h.core.EntityTeleport(int32(e.ID), plugapi.Loc{W: int32(l.Index), Y: 11}, "PLUGIN", 0)
+			if e == cow && (ok || back != 1) {
+				t.Errorf("the cow goes: %v, and plugins hear %d times that it is back", ok, back)
+			}
 			if err != nil || heard == 0 || e.Removed != entity.Alive || r.entities.Level(e) != r.main().level || r.main().level.Ents.ByID(e.ID) != e {
 				t.Errorf("entity %d is in %s after %d events: %v", e.ID, e.Dim, heard, err)
 			}
