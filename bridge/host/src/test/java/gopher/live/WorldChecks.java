@@ -99,6 +99,30 @@ final class WorldChecks {
         same(List.of(227, 227), calls);
     }
 
+    public static void worldCountsFollowTheCurrentRow() throws Exception {
+        HostWorld home = (HostWorld) world();
+        int entities = home.getEntities().size();
+        try {
+            TestRegion.worldCounts(Live.region(), home.id(), 0, 0);
+            List<Integer> calls = core.record();
+            same(0, home.getEntityCount());
+            same(0, home.getChunkCount());
+            TestRegion.worldCounts(Live.region(), home.id(), 9, 27);
+            same(27, home.getChunkCount());
+            same(9, home.getEntityCount());
+            TestRegion.worldCounts(Live.region(), home.id(), 11, 12);
+            same(11, home.getEntityCount());
+            same(12, home.getChunkCount());
+            same(List.of(), calls);
+            elsewhere(() -> same(entities, home.getEntityCount()));
+            same(List.of(227), calls);
+        } finally {
+            TestRegion.worldCounts(Live.region(), home.id(), -1, -1);
+        }
+        same(entities, home.getEntityCount());
+        same(home.getLoadedChunks().length, home.getChunkCount());
+    }
+
     public static void playerListsFollowWorldTransfers() {
         HostWorld home = (HostWorld) world();
         Player alice = LiveChecks.player("Alice");

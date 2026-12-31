@@ -534,6 +534,79 @@ func TestWorldFields(t *testing.T) {
 	})
 }
 
+func TestCountReports(t *testing.T) {
+	r := newRig(t)
+	r.join("Alex")
+	r.do(func() {
+		core := r.api.Core()
+		src, ok := core.(interface {
+			ReportWorldCounts(func(int32, int32, int32))
+		})
+		if !ok {
+			t.Fatal("the tick thread cannot report world counts")
+		}
+		got := make(map[int32]WorldCounts)
+		send := func(w, entities, chunks int32) { got[w] = WorldCounts{Entities: entities, Chunks: chunks} }
+		check := func(w int32) {
+			t.Helper()
+			want, err := core.WorldCounts(w)
+			if v, sent := got[w]; err != nil || !sent || v != want {
+				t.Fatalf("world %d reported %+v, want %+v (%v)", w, v, want, err)
+			}
+		}
+		src.ReportWorldCounts(send)
+		defer src.ReportWorldCounts(nil)
+		check(0)
+		check(1)
+		cow := r.spawnCow(r.here(4, 1, 4))
+		check(0)
+		if err := core.EntityRemove(cow); err != nil {
+			t.Fatal(err)
+		}
+		check(0)
+		if ok, err := core.WorldChunk(0, 31, 2, true); !ok || err != nil {
+			t.Fatal("no new chunk", err)
+		}
+		check(0)
+		src.ReportWorldCounts(nil)
+		clear(got)
+		r.spawnCow(r.here(3, 1, 3))
+		if len(got) != 0 {
+			t.Fatal("a stopped host received a report")
+		}
+		src.ReportWorldCounts(send)
+		check(0)
+		check(1)
+
+		created, err := core.WorldCreate(NewWorld{Key: "test:counts", Name: "counts"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		check(created.W)
+		old, err := r.api.level(created.W)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if removed, err := core.WorldUnload(created.W, false); err != nil || !removed {
+			t.Fatal("cannot remove the temporary world", err)
+		}
+		if got[created.W] != (WorldCounts{Entities: -1, Chunks: -1}) {
+			t.Fatal("the closed world is still reported")
+		}
+		reopened, err := core.WorldCreate(NewWorld{Key: "test:counts", Name: "counts"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		clear(got)
+		r.api.reportCounts(old)
+		if len(got) > 0 {
+			t.Fatal("a late notification changed a closed world")
+		}
+		src.ReportWorldCounts(send)
+		check(reopened.W)
+	})
+}
+
 func TestWorldCounts(t *testing.T) {
 	r := newRig(t)
 	r.join("Steve")

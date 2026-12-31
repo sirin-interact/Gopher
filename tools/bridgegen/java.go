@@ -208,6 +208,7 @@ func (s *schema) javaLayout() []byte {
 		{"THREAD_GIVEN", ring.ThreadGiven}, {"THREAD_DONE", ring.ThreadDone}, {"OFF_WANTED", ring.OffWanted}, {"CONTROL_STRIDE", ring.ControlStride}, {"CTL_TAIL", ring.CtlTail},
 		{"CTL_HEAD", ring.CtlHead}, {"CTL_CONSUMER", ring.CtlConsumer}, {"CTL_PRODUCER", ring.CtlProducer}, {"OFF_SECTIONS", ring.OffSections},
 		{"SECTIONS", ring.Sections}, {"OFF_LATENCIES", ring.OffLatencies},
+		{"OFF_WORLD_COUNTS", ring.OffWorldCounts}, {"WORLD_SLOTS", ring.WorldSlots},
 		{"OFF_PLAYER_WORLDS", ring.OffPlayerWorlds}, {"OFF_INVENTORIES", ring.OffInventories},
 		{"OFF_INPUTS", ring.OffInputs}, {"PLAYER_SLOTS", ring.PlayerSlots},
 		{"OFF_DATA", ring.OffData}, {"CALL_FLAG", ring.CallFlag}, {"MAIN_CHANNEL", ring.MainChannel}, {"ASYNC_CHANNEL", ring.AsyncChannel},

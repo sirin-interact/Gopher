@@ -386,6 +386,10 @@ public abstract class HostWorld implements World {
         return Arrays.stream(packed("loadedChunks")).mapToObj(this::chunk).toArray(Chunk[]::new);
     }
 
+    private long reportedCounts() {
+        return Live.onServerThread() && isOpen() ? Live.region().worldCounts(id()) : -1;
+    }
+
     private WorldCounts counts() {
         boolean local = Live.onServerThread();
         long now = local ? Live.core().moment() : 0;
@@ -402,7 +406,8 @@ public abstract class HostWorld implements World {
 
     @Override
     public int getChunkCount() {
-        return counts().chunks();
+        long pair = reportedCounts();
+        return pair < 0 ? counts().chunks() : (int) pair;
     }
 
     @Override
@@ -576,7 +581,8 @@ public abstract class HostWorld implements World {
 
     @Override
     public int getEntityCount() {
-        return counts().entities();
+        long pair = reportedCounts();
+        return pair < 0 ? counts().entities() : (int) (pair >>> 32);
     }
 
     @Override

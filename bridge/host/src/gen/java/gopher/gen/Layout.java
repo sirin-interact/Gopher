@@ -42,6 +42,8 @@ public final class Layout {
     public static final int OFF_SECTIONS = 0x2000;
     public static final int SECTIONS = 0x1000;
     public static final int OFF_LATENCIES = 0x6000;
+    public static final int OFF_WORLD_COUNTS = 0x800;
+    public static final int WORLD_SLOTS = 0x100;
     public static final int OFF_PLAYER_WORLDS = 0xe000;
     public static final int OFF_INVENTORIES = 0x16000;
     public static final int OFF_INPUTS = 0x1e000;

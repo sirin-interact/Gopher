@@ -17,16 +17,17 @@ type Index struct {
 	Common registry.ID
 	Solid  []geom.AABB // beings that nothing gets through
 
-	dim   key.Key
-	ids   map[ID]place
-	uuids map[UUID]*Entity
-	cells map[geom.ChunkPos]*cell
-	list  []*cell
-	spare []*cell
-	gone  []*Entity
-	kinds []int   // entities by type
-	reach float64 // half the width of the widest entity, or of one that was here not long ago
-	order uint64  // number of the last call of Arrange
+	dim     key.Key
+	ids     map[ID]place
+	uuids   map[UUID]*Entity
+	cells   map[geom.ChunkPos]*cell
+	list    []*cell
+	spare   []*cell
+	gone    []*Entity
+	kinds   []int   // entities by type
+	reach   float64 // half the width of the widest entity, or of one that was here not long ago
+	order   uint64  // number of the last call of Arrange
+	resized func()
 }
 
 // Kinds is a set of entity types.
@@ -95,6 +96,9 @@ func NewIndex(dim key.Key) *Index {
 }
 
 func (x *Index) Len() int { return len(x.ids) }
+
+// WatchSize reports additions and removals after the index is up to date.
+func (x *Index) WatchSize(resized func()) { x.resized = resized }
 
 // Count returns how many entities of a type there are.
 func (x *Index) Count(kind registry.ID) int {
@@ -310,6 +314,9 @@ func (x *Index) Add(e *Entity) {
 	}
 	x.count(e, 1)
 	x.put(e)
+	if x.resized != nil {
+		x.resized()
+	}
 }
 
 // Remove takes the entity out at once. Gone lists it until Sweep.
@@ -326,6 +333,9 @@ func (x *Index) Remove(id ID, why Removal) {
 	}
 	p.ent.Removed = why
 	x.gone = append(x.gone, p.ent)
+	if x.resized != nil {
+		x.resized()
+	}
 }
 
 func (x *Index) Moved(e *Entity) {

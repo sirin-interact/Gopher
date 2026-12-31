@@ -48,6 +48,9 @@ const (
 	OffWanted  = 0x400
 	WantedBits = 2048
 
+	OffWorldCounts = 0x800 // one pair of 32-bit counts for each small world id
+	WorldSlots     = 256
+
 	OffControls   = 0x1000
 	ControlStride = 0x200
 	CtlTail       = 0x000
@@ -193,6 +196,20 @@ func (r *Region) SetWanted(kind uint16, on bool) {
 // Touch counts a change of a section and returns the new value of its counter.
 func (r *Region) Touch(slot uint32) uint32 {
 	return at[atomic.Uint32](r, OffSections+uintptr(slot%Sections)*4).Add(1)
+}
+
+// PublishWorldCounts writes both sizes in a single word. Add one to
+// distinguish an empty world from a world that has not reported yet.
+// Large world ids use the ordinary call instead of sharing a row.
+func (r *Region) PublishWorldCounts(world, entities, chunks int32) {
+	if uint32(world) >= WorldSlots {
+		return
+	}
+	var value uint64
+	if entities >= 0 && chunks >= 0 {
+		value = (uint64(entities)<<32 | uint64(chunks)) + 1
+	}
+	at[atomic.Uint64](r, OffWorldCounts+uintptr(world)*8).Store(value)
 }
 
 // PublishLatency reports a keep-alive measurement from the connection.

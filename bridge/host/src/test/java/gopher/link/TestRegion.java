@@ -24,6 +24,12 @@ public final class TestRegion {
         Region.LONGS.setVolatile(region.memory, (long) Layout.OFF_ROSTER, revision);
     }
 
+    public static void worldCounts(Region region, int world, int entities, int chunks) {
+        long offset = Layout.OFF_WORLD_COUNTS + (long) world * Long.BYTES;
+        long sizes = entities < 0 ? 0 : ((long) entities << 32 | chunks) + 1;
+        Region.LONGS.setVolatile(region.memory, offset, sizes);
+    }
+
     public static void playerWorld(Region region, int id, int world) {
         playerValue(region, Layout.OFF_PLAYER_WORLDS, id, world);
     }
