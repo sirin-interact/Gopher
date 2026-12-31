@@ -330,6 +330,8 @@ public final class ScepticPlugin extends JavaPlugin implements Listener {
     private void weigh() {
         known.clear();
         lately.clear();
+        // What has hurt the living last names whoever did it.
+        Bukkit.getWorlds().forEach(world -> world.getEntities().forEach(entity -> entity.setLastDamageCause(null)));
         int[] tries = {20};
         Bukkit.getScheduler().runTaskTimer(this, task -> {
             System.gc();
