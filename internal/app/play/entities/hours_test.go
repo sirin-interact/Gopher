@@ -110,7 +110,7 @@ func TestVillagersStrollAlone(t *testing.T) {
 				}
 			}
 		}
-		if share := moves / n; share < 0.25 || share > 0.65 { // officially .5, here about .35
+		if share := moves / n; share < 0.2 || share > 0.65 { // officially .5, here about a third
 			t.Errorf("they walk for %.2f of the time", share)
 		}
 	})

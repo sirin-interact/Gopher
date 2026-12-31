@@ -908,9 +908,6 @@ func TestBeingsMakeUpTheirMindsAtOnce(t *testing.T) {
 				}
 			}
 			want := [][]int32{{0, 2, 4}, {0, 1, 3, 5}}[e.ID&1]
-			if kind == "bee" && e.ID&1 != 0 {
-				want = want[1:]
-			}
 			if !slices.Equal(thinks, want) {
 				t.Errorf("%s with the number %d thinks in ticks %v, want %v", kind, e.ID, thinks, want)
 			}
@@ -1383,9 +1380,10 @@ func TestSulfurCubeFollows(t *testing.T) {
 			{"slime ball for a large one", "slime_ball", "", false, false, "", Survival}, {"block for a small one", "dirt", "dirt", true, false, "", Survival},
 			{"block of a spectator", "dirt", "", false, false, "", Spectator}, {"block on the ground that it may not take", "", "dirt", false, false, "minecraft:mob_griefing", Spectator},
 		} {
+			const tries = 8 // some come by chance
 			comes := 0
 			b.rules.off[c.off] = true
-			for range 4 {
+			for range tries {
 				e, m, _ := b.sulfur("", 0.5, 64, 0.5)
 				if c.small {
 					b.SetGrowth(e, -childhood)
@@ -1413,8 +1411,8 @@ func TestSulfurCubeFollows(t *testing.T) {
 				b.Vanish(e)
 			}
 			b.rules.off[c.off] = false
-			if c.comes && comes < 4 || !c.comes && comes == 4 {
-				t.Errorf("%s: %d of 4 came", c.name, comes)
+			if c.comes && comes < tries || !c.comes && comes == tries {
+				t.Errorf("%s: %d of %d came", c.name, comes, tries)
 			}
 		}
 

@@ -43,6 +43,7 @@ type hooks struct {
 	recoils func(s *Entities, e *entity.Entity, m *Mob, h *Hit)                                  // when a hit is over, also one that comes too soon after another to hurt
 	dodges  func(s *Entities, e *entity.Entity, m *Mob, shot *entity.Entity, x *Projectile) bool // true: it is not hit, and the shot flies on
 	blow    func(s *Entities, e *entity.Entity, m *Mob, victim *entity.Entity) float32           // damage of a hit
+	aids    func(s *Entities, e, o, by *entity.Entity) bool                                      // whether o comes when e calls for help against by
 
 	darts func(s *Entities, m *Mob, arrow item.Stack) (item.Stack, int32) // what it makes of an arrow for its bow, and how long that burns
 	pays  func(s *Entities, m *Mob) int32                                 // experience, also of babies; nil or usually: as others of its age

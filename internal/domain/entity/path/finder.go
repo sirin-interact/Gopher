@@ -107,7 +107,7 @@ func (f *Finder) Find(dst []geom.BlockPos, who *Walker, from, to geom.BlockPos, 
 		if closer(n, &f.nodes[best]) {
 			best = i
 		}
-		if apart(n.at, to) <= reach {
+		if Apart(n.at, to) <= reach {
 			best = i
 			break
 		}
@@ -117,7 +117,7 @@ func (f *Finder) Find(dst []geom.BlockPos, who *Walker, from, to geom.BlockPos, 
 			f.spread(i)
 		}
 	}
-	found := apart(f.nodes[best].at, to) <= reach
+	found := Apart(f.nodes[best].at, to) <= reach
 	first := len(dst)
 	for i := best; i != start; i = f.nodes[i].from {
 		dst = append(dst, f.nodes[i].at)
@@ -134,7 +134,8 @@ func distance(a, b geom.BlockPos) float32 {
 	return float32(math.Sqrt(x*x + y*y + z*z))
 }
 
-func apart(a, b geom.BlockPos) int32 { return abs(a.X-b.X) + abs(a.Y-b.Y) + abs(a.Z-b.Z) }
+// Apart returns how many steps along the axes are between two blocks.
+func Apart(a, b geom.BlockPos) int32 { return abs(a.X-b.X) + abs(a.Y-b.Y) + abs(a.Z-b.Z) }
 
 func abs(v int32) int32 { return max(v, -v) }
 

@@ -66,6 +66,14 @@ func (s *Entities) setPlace(e *entity.Entity, p geom.Vec3, r geom.Rot) {
 		return
 	}
 	edit(e, func(b *entity.Body) { b.Pos, b.Rot, b.HeadYaw = p, r, r.Yaw })
+	faces(e)
+}
+
+// faces makes a being forget how it stood before somebody else put or turned it.
+func faces(e *entity.Entity) {
+	if m, ok := e.Logic.(*Mob); ok {
+		m.mind.posture = posture{}
+	}
 }
 
 // bound is logic that keeps a reference to its entity and level.
@@ -392,6 +400,7 @@ func (s *Entities) setVelocity(e *entity.Entity, v, told geom.Vec3) {
 func (s *Entities) Look(e *entity.Entity, r geom.Rot) {
 	r = turned(r)
 	edit(e, func(b *entity.Body) { b.Rot, b.HeadYaw = r, r.Yaw })
+	faces(e)
 }
 
 // Walk takes over where a client says its player is now. The caller has checked that it may be there. It returns false

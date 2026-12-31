@@ -78,7 +78,7 @@ func TestRaidersDoNotDoze(t *testing.T) {
 
 func TestDozersFeelWhatHappens(t *testing.T) {
 	b := newMeadow(t, drowsy(func(set *Settings) { set.Dozes[Animals].Beyond = 16 }))
-	b.join("Anna", 0.5, 64, 0.5)
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
 	cow, m := b.put("cow", 40.5, 64, 40.5)
 	m.Stays = true
 	b.pass(60)
@@ -91,7 +91,7 @@ func TestDozersFeelWhatHappens(t *testing.T) {
 	pig, m := b.put("pig", -40.5, 64, 40.5)
 	m.Stays = true
 	b.pass(60)
-	b.Hurt(pig, b.Damage("minecraft:cactus"), 1)
+	b.Hurt(pig, Source{Type: b.Damage("minecraft:mob_attack").Type, By: p.Entity}, 1)
 	if !b.strolls(pig, 60) {
 		t.Error("a pig that was hurt does not run away")
 	}
@@ -167,13 +167,13 @@ func TestSpectatorsLetSleep(t *testing.T) {
 		b := newMeadow(t, drowsy(func(set *Settings) { set.Unseen = unseen }))
 		p, _ := b.join("Anna", 0.5, 64, 0.5)
 		b.SetMode(p, Spectator)
+		cow, m := b.put("cow", 10.5, 64, 0.5)
+		m.Stays = true
+		b.pass(20)
 		walks := false
-		for range 20 { // each one gives up soon
-			cow, m := b.put("cow", 10.5, 64, 0.5)
-			m.Stays = true
-			b.pass(20)
-			walks = walks || b.strolls(cow, 200)
-			b.exit(cow, entity.Discarded)
+		for range 20 {
+			m.mind.idle = 0 // or it stays where it is after a while
+			walks = walks || b.strolls(cow, 100)
 		}
 		equal(t, "the cow walks", walks, !unseen)
 	}

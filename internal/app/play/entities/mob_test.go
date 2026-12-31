@@ -182,8 +182,9 @@ func TestBreeding(t *testing.T) {
 	equal(t, "feeds it twice", b.Interact(p, a, Touch{}), false)
 	equal(t, "feeds the other", b.Interact(p, c, Touch{}), true)
 	equal(t, "wheat that is left", p.Inventory.Get(0).Count, 1)
-	b.hold(p, "stone", 1)
+	b.Move(p.Entity, Place{Level: b.level, Pos: geom.Vec3{X: 0.5, Y: 64, Z: 15.5}})
 	b.until("a calf", 300, func() bool { return len(b.of("cow")) == 3 })
+	equal(t, "orbs", len(b.of("experience_orb")), 1)
 	calf := b.of("cow")[2]
 	m := calf.Logic.(*Mob)
 	if !m.Baby() || am.Growth <= 0 || cm.Growth <= 0 || am.Love+cm.Love != 0 {

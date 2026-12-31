@@ -1349,6 +1349,7 @@ func TestWitchesAndRefusals(t *testing.T) {
 		b.env.Listener = &raidPicky{refuse: true}
 		e, m := b.put("witch", 0.5, 64, 0.5)
 		x, bottles, since := m.Nature.(*Witch), 0, 0
+		m.Stays = true
 		for range 3000 {
 			b.SetHealth(e, 15)
 			b.pass(1)
@@ -1646,6 +1647,7 @@ func TestWitchOfAPatrol(t *testing.T) {
 		b.patrols(mate, false, nil)
 		b.pass(100)
 		equal(t, "a witch hunts a golem by itself", m.mind.target, entity.ID(0))
+		b.setPlace(e, geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, geom.Rot{})
 		n.Still = false
 		b.until("it hunts the golem of a pillager", 100, func() bool { return m.mind.target == golem.ID })
 	})
@@ -2503,7 +2505,7 @@ func TestVexesPassEverything(t *testing.T) {
 			t.Errorf("it was between %v and %v around its home", low, high)
 		}
 		b.blocks.Fill(8, 60, 8, 33, 90, 33, "stone")
-		b.pass(300) // until it has come to rest
+		b.pass(400) // until it is where it wanted to be
 		at := e.Body.Pos
 		b.pass(200)
 		near(t, "way where there is no air", flat(e, &entity.Entity{Body: entity.Body{Pos: at}}), 0)

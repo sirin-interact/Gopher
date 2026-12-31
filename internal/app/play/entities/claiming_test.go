@@ -135,6 +135,7 @@ func TestChildrenClaimNoBell(t *testing.T) {
 		b.pass(1000)
 		equal(t, "a child rings", len(bell.at), 0)
 		x.Mind.Bell, m.Growth = Spot{}, 0
+		b.Move(e, Place{Level: b.level, Pos: geom.Vec3{X: 2.5, Y: 64, Z: 2.5}}) // it may have strolled out of reach
 		b.until("a bell", 1000, func() bool { return x.Mind.Bell.Dim != "" })
 	})
 }

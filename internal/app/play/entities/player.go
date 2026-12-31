@@ -85,6 +85,7 @@ type Player struct {
 	cushion     *cushion         // after a push by a wind charge, or a hit with a mace
 	Blown       *Blown           // the last explosion that a fall can follow
 	swung       int32            // ticks since its last hit
+	waving      uint64           // clock from which on its arm shows again
 	wants       uint8            // what its client wants a vehicle to do
 	put         bool             // moved by the server without a teleport
 	mounted     bool             // its file has the vehicle that it left the game with

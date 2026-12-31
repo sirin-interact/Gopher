@@ -79,7 +79,7 @@ func swipes(rank int8, when func(*thought) bool, pause int32) goal {
 }
 
 func fightsWith(rank int8, pace float64, when func(*thought) bool, f fighting) goal {
-	f.pace = pace
+	f.pace, when = pace, nearHolder(when)
 	whom := func(t *thought) *entity.Entity {
 		if o := t.prey(); o != nil && (when == nil || when(t)) {
 			return o

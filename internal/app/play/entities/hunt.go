@@ -81,6 +81,12 @@ func remembers(g goal) goal {
 	return g
 }
 
+// whileSeen makes a being give up at once when somebody is out of its sight.
+func whileSeen(g goal) goal {
+	g.stay = func(t *thought) bool { return persists(t) && t.sees(t.prey()) }
+	return g
+}
+
 // keepsLong is keeps for those that do not forget a target soon. One that others have called looks for it until it has seen it.
 func keepsLong(t *thought) bool {
 	m, o, most := &t.m.mind, t.prey(), int32(longMemory)
@@ -216,16 +222,20 @@ func (t *thought) mayAnswer(o *entity.Entity) bool {
 func callsForHelp(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	reach := m.Value(s.known.followRange)
 	r := s.roomOf(e)
+	victim := r.ents.ByID(d.other)
+	if victim == nil {
+		return
+	}
 	var others []*entity.Entity
 	block := geom.AABB{Min: d.at, Max: plus(d.at, geom.Vec3{X: 1, Y: 1, Z: 1})}
 	r.ents.InBox(entity.Grow(block, reach, 10, reach), func(o *entity.Entity) bool {
-		if x, ok := o.Logic.(*Mob); ok && o != e && (o.Type == e.Type || slices.Contains(m.kind.helped, s.Types.Info(o.Type).Key)) && x.mind.target == 0 && !x.Dead() {
+		if x, ok := o.Logic.(*Mob); ok && o != e && (o.Type == e.Type || slices.Contains(m.kind.helped, s.Types.Info(o.Type).Key)) && x.mind.target == 0 && !x.Dead() && (m.kind.aids == nil || m.kind.aids(s, e, o, victim)) {
 			others = append(others, o)
 		}
 		return true
 	})
 	for _, o := range others {
-		if victim := r.ents.ByID(d.other); victim != nil && s.in(r, o) && s.SetTarget(o, victim, ForOthers) {
+		if s.in(r, victim) && s.in(r, o) && s.SetTarget(o, victim, ForOthers) {
 			x := &o.Logic.(*Mob).mind
 			x.called, x.lost = true, -1
 		}

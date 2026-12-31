@@ -108,6 +108,7 @@ func (s *Entities) court(e *entity.Entity, costs *price) bool {
 	m.Love, m.fed, m.meal = ticks, 0, item.Stack{}
 	if costs != nil {
 		m.fed, m.meal = p.ID, costs.item
+		s.waves(p, costs.slot)
 	}
 	s.show(e, &out.EntityStatus{ID: int32(e.ID), Code: s.known.hearts})
 	return true
@@ -158,7 +159,7 @@ func givesBirth(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	}
 	s.show(e, &out.EntityStatus{ID: int32(e.ID), Code: s.known.hearts})
 	if level := s.Level(e); level != nil && s.rule(level, "minecraft:mob_drops") {
-		s.Award(level, e.Body.Pos, max(points, 0))
+		s.awardWhole(level, e.Body.Pos, points)
 	}
 }
 
@@ -454,6 +455,7 @@ func (s *Entities) interact(p *Player, e *entity.Entity, t Touch) bool {
 	case s.isItem(st, "minecraft:shears") && !t.Sneaks && s.unharness(p, e, m, slot, st):
 		return true
 	case s.isItem(st, "minecraft:shears") && s.Shear(e, &Shears{By: p, Off: t.Off, Tool: st}):
+		s.waves(p, slot)
 		s.blunt(p, slot, st, 1)
 		return true
 	case s.data.Items[st.Item].Dye != registry.None:

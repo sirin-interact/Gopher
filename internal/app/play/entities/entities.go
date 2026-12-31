@@ -251,7 +251,8 @@ type room struct {
 	ends     entity.Border
 	players  []*Player
 	beacons  beacons
-	humans   []human // those of them whom beings notice, in this tick
+	humans   []human     // those of them whom beings notice, in this tick
+	unseen   []geom.Vec3 // where the others are
 	set      Settings
 	seed     int64                 // of the terrain
 	doze     float64               // blocks from a player to where everything dozes, 0 when nothing does
@@ -460,12 +461,12 @@ func (s *Entities) Install(e *tick.Engine, workers int) {
 	e.AddSerial(system{"hearers", func(*tick.Tick) { s.hears = s.env.Listener.Wants() }})
 	e.AddSerial(system{"borders", s.findEnds})
 	e.AddSerial(tick.Resting(system{"lures", s.askLures}))
+	e.AddSerial(tick.Resting(system{"leads", s.tickLeads}))
 	e.AddParallel(tick.RandomTicks, tick.RestingWorkers(spawning{s}))
 	e.AddParallel(tick.Entities, tick.RestingWorkers(motion{s}))
 	e.AddCommit(tick.Entities, turns{s})
 	e.AddCommit(tick.Entities, system{"riders", s.tickRiders})
 	e.AddCommit(tick.Entities, tick.Resting(system{"vehicles", s.tickVehicles}))
-	e.AddCommit(tick.Entities, tick.Resting(system{"leads", s.tickLeads}))
 	e.AddCommit(tick.Entities, system{"status effects", s.tickEffects})
 	e.AddCommit(tick.Entities, tick.Resting(system{"noises", s.tickNoises}))
 	e.AddCommit(tick.Entities, tick.Resting(system{"traps", s.tickTraps}))

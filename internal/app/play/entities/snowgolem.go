@@ -46,7 +46,7 @@ type snowGolemLand struct {
 
 func snowGolem(prey *[]registry.ID, land *snowGolemLand) *species {
 	return &species{
-		goals: []goal{snowGolemThrows(1), heels(4, 1), stroll(5, 1), watches(6, 6), glances(7)},
+		goals: []goal{snowGolemThrows(1), stroll(5, 1), watches(6, 6), glances(7)},
 		hunts: []goal{huntsAny(1, snowGolemOdds, prey, nil)},
 		costs: path.Plain, voice: "snow_golem", loud: 1, calls: 120, act: snowGolemActs,
 		nature: func() nature { return &SnowGolem{Pumpkin: true, land: land} },

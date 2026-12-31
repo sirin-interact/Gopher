@@ -147,7 +147,7 @@ func TestPiglinBarter(t *testing.T) {
 		e.Body.Pos = plus(p.Body.Pos, geom.Vec3{X: 2}) // it may have walked away
 		equal(t, "refuses", b.Interact(p, e, Touch{}), false)
 		x.refuses, x.ticks = 0, 0
-		b.setPlace(e, geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, geom.Rot{})
+		b.setPlace(e, geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, geom.Rot{}) // it may have walked off
 		equal(t, "takes them again", b.Interact(p, e, Touch{}), true)
 		b.netherHits(p.Entity, e, 1000)
 		b.pass(1)

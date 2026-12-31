@@ -68,7 +68,7 @@ func (x *Squid) show(s *Entities, e *entity.Entity) {
 
 func squid(voice string) *species {
 	return &species{
-		voice: voice, loud: squidLoud, calls: 120, worth: 1, nature: func() nature { return &Squid{} }, act: squidActs,
+		voice: voice, loud: squidLoud, calls: 120, worth: 1, heels: -1, nature: func() nature { return &Squid{} }, act: squidActs,
 		hooks: hooks{
 			roams: swims, airs: dries, moves: squidMoves, spawns: seaUsual,
 			born:    func(s *Entities, e *entity.Entity, _ *Mob, b *birth) { s.farmLitter(e, b) },

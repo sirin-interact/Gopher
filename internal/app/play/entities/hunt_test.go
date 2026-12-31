@@ -22,8 +22,11 @@ func TestZombiesHunt(t *testing.T) {
 	z, m := b.put("zombie", 14.5, 64, 0.5)
 	b.until("it hunts", 100, func() bool { return m.mind.target == p.ID })
 	b.blocks.Fill(7, 64, -5, 7, 66, 5, "stone")
-	b.until("the zombie hits", 600, func() bool {
-		b.aimAt(m, p.Entity) // whom it does not see for a while
+	b.until("the zombie hits", 20000, func() bool {
+		if flat(z, p.Entity) > 24 { // it has not seen her and strolls away
+			b.setPlace(z, geom.Vec3{X: 14.5, Y: 64, Z: 0.5}, geom.Rot{})
+			b.Stay(z)
+		}
 		return p.Health < 20
 	})
 	near(t, "damage", float64(20-p.Health), 3)
@@ -264,14 +267,15 @@ func TestEndermen(t *testing.T) {
 	for i := range int32(24) {
 		b.blocks.Fill(4*i-48, 64, -48, 4*i-48, 64, 48, "dirt")
 	}
-	awake := func() {
-		if flat(e, p.Entity) > 30 {
-			b.setPlace(e, from, geom.Rot{})
+	back := func() {
+		if between(e.Body.Pos, geom.Vec3{Y: 64}) > 20*20 { // farther away from her it soon stands still
+			b.setPlace(e, geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, geom.Rot{})
+			b.Stay(e)
 		}
 	}
-	b.until("it takes a block", 60000, func() bool { awake(); return x.Carries != 0 })
+	b.until("it takes a block", 60000, func() bool { back(); return x.Carries != 0 })
 	equal(t, "shown", e.Meta[b.known.carried], any(x.Carries))
-	b.until("it puts the block down", 120000, func() bool { awake(); return x.Carries == 0 })
+	b.until("it puts the block down", 120000, func() bool { back(); return x.Carries == 0 })
 	b.blocks.Fill(-48, 64, -48, 48, 64, 48, "water")
 	health = m.Health
 	b.pass(60)

@@ -189,6 +189,7 @@ func (b *lab) passTogether(n, workers int) {
 	b.workers = make([]worker, workers)
 	tk := &tick.Tick{}
 	for range n {
+		b.tickLeads(tk)
 		m := motion{b.Entities}
 		regions := m.Regions(tk, nil)
 		slices.SortFunc(regions, func(a, b tick.RegionKey) int { return cmp.Or(cmp.Compare(a.Z, b.Z), cmp.Compare(a.X, b.X)) })
@@ -218,7 +219,6 @@ func (b *lab) passTogether(n, workers int) {
 		}
 		b.tickPlayers(tk)
 		b.tickRiders(tk)
-		b.tickLeads(tk)
 		b.tickEffects(tk)
 		b.sweep(tk)
 	}

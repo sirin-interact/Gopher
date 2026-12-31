@@ -40,7 +40,7 @@ func bearKind(f *farmFinds) *species {
 	k.nature = func() nature { return &PolarBear{Fury: Fury{Until: calm}} }
 	k.goals = []goal{
 		staysAfloat(0), bearFights(1), panics(1, 2),
-		heels(4, 1), followsParent(4, 1.25), stroll(5, 1), watches(6, 6), glances(7),
+		followsParent(4, 1.25), stroll(5, 1), watches(6, 6), glances(7),
 	}
 	k.hunts = []goal{
 		onlyWhen(farmGrown, strikesBack(1, false)), onlyWhen(farmGrown, bearGuardsCub(2)), onlyWhen(farmGrown, bearRemembers(3)),

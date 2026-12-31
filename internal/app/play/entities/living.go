@@ -596,5 +596,8 @@ func (s *Entities) voiceOf(e *entity.Entity, sound string) (name key.Key, volume
 			name = own
 		}
 	}
+	if own := key.Key("minecraft:entity.baby_" + m.kind.voice + "." + sound); m.Baby() && s.data.ID(sounds, own) != registry.None {
+		name = own
+	}
 	return name, m.kind.loud, pitch
 }

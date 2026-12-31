@@ -129,7 +129,9 @@ type busy interface {
 
 // Rewrite gives an entity the state that c describes. Its identity, its place and its riders stay.
 func (s *Entities) Rewrite(e *entity.Entity, c *nbt.Compound) error {
-	fresh, err := s.Load(c)
+	last := s.last
+	fresh, err := s.revive(c)
+	s.last = last // it never comes into the world: the next being gets its number
 	if err != nil {
 		return err
 	}

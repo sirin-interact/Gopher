@@ -138,4 +138,8 @@ func TestDragonsHaveNineIDs(t *testing.T) {
 	equal(t, "the next id after a move into another level", b.NewID(), there.ID+9)
 	pig := b.Spawn(b.level, b.Types.ID(key.MC("pig")), geom.Vec3{Y: 80}, Summoned)
 	equal(t, "the next id after a pig", b.NewID(), pig.ID+1)
+	if err := b.Rewrite(pig, b.Save(pig)); err != nil {
+		t.Fatal(err)
+	}
+	equal(t, "the next id after new data for the pig", b.NewID(), pig.ID+2)
 }

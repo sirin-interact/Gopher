@@ -274,35 +274,35 @@ func TestVillagersStayWhereOtherBedsAreFar(t *testing.T) {
 func TestVillagersDanceAfterAVictory(t *testing.T) {
 	inVillages(t, func(t *testing.T, b *lab, _ *testSky, _ *bobberFeels) {
 		b.env.Listener = &villageRockets{}
-		var all []*entity.Entity
-		for i := range 8 {
-			e, _, _ := b.villager(float64(i%4)*12-18.5, float64(i/4)*12+3.5)
-			all = append(all, e)
+		var folk []*entity.Entity
+		for i := range 12 {
+			e, _, _ := b.villager(float64(i%4*20)-30.5, float64(i/4*20)-20.5)
+			folk = append(folk, e)
 		}
 		moved := func(ticks int) (n int) { // on average
 			for range ticks {
 				b.pass(1)
-				for _, e := range all {
+				for _, e := range folk {
 					if moves(e) {
 						n++
 					}
 				}
 			}
-			return n / len(all)
+			return n / len(folk)
 		}
 		// With a daily schedule even idle villagers stroll for about half the time.
 		if n := moved(300); n > 165 {
-			t.Errorf("it moves for %d of 300 ticks without a victory", n)
+			t.Errorf("they move for %d of 300 ticks without a victory", n)
 		}
-		for _, e := range all {
+		for _, e := range folk {
 			b.Alarm(e, RaidWon, 600)
 		}
 		if n := moved(600); n < 480 {
-			t.Errorf("it moves for %d of 600 ticks after a victory", n)
+			t.Errorf("they move for %d of 600 ticks after a victory", n)
 		}
 		moved(100)
 		if n := moved(300); n > 165 {
-			t.Errorf("it moves for %d of 300 ticks when all is over", n)
+			t.Errorf("they move for %d of 300 ticks when all is over", n)
 		}
 	})
 }

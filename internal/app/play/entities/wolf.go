@@ -26,16 +26,13 @@ type Wolf struct {
 
 const (
 	wolfHealth     = 40 // of tame ones
+	wildWolfHealth = 8
 	wolfWhines     = 20 // health below which tame ones whine
 	wolfOdds       = 3  // one of so many bones tames
 	wolfMeal       = 2  // health for each point of nutrition
 	wolfCalmest    = 400
 	wolfMadder     = 401 // ticks more, at random
-	wolfLetsGo     = 16  // blocks to its owner at which it stops hunting
 	wolfFearsLlama = 24
-	wolfPackSide   = 16 // blocks from the wolf that calls
-	wolfPackUp     = 10
-	wolfPack       = 16 // most that come
 	wolfGrudgeSide = 32 // blocks within which a dead player is forgiven
 	wolfGrudgeUp   = 10
 	wolfBegReach   = 8
@@ -44,6 +41,7 @@ const (
 	wolfDries      = 40
 	wolfVolume     = 0.4
 	wolfPants      = 3 // one of so many calls
+	llamaStrongest = 5
 
 	wolfDyes key.Key = "minecraft:wolf_collar_dyes"
 )
@@ -52,13 +50,12 @@ func newWolf(f *petFinds) *species {
 	return &species{
 		goals: []goal{
 			staysAfloat(0), petStaysDown(), petPanics(1, 1.5), petSits(2),
-			onlyWhen(petStray, petShuns(3, wolfFearsLlama, 1.5, 1.5, &f.llamas, f.wolfFears)), heels(4, 1),
+			onlyWhen(petStray, petShuns(3, wolfFearsLlama, 1.5, 1.5, &f.llamas, f.wolfFears)),
 			leapsAt(4, 0.4), fights(5, 1, nil), petFollows(6, 1, 2, 10), breeds(7, 1), stroll(8, 1), wolfBegs(9), watches(10, 8), glances(10),
 		},
 		hunts: []goal{
-			wolfGuards(1), petWhen(onlyWhen(wolfStrikes, strikesBack(2, false)), wolfFree), petWhen(wolfRages(3), wolfFree),
-			petWhen(huntsPlayers(3, wolfHatesAll), wolfFree),
-			onlyWhen(petStray, huntsAny(5, 10, &f.wolfPrey, f.petBabies)), petWhen(huntsAny(6, 5, &f.bones, nil), wolfFree),
+			wolfGuards(1), onlyWhen(wolfStrikes, strikesBack(2, true)), wolfRages(3), huntsPlayers(3, wolfHatesAll),
+			onlyWhen(petStray, whileSeen(huntsAny(5, huntOdds, &f.wolfPrey, f.petBabies))), remembers(huntsAny(6, huntOdds, &f.bones, nil)),
 		},
 		costs: path.Plain, act: wolfLives, voice: "wolf", loud: wolfVolume, calls: 120, worth: 1, diet: "minecraft:wolf_food", grazes: true, breeds: true,
 		nature: func() nature {
@@ -69,7 +66,7 @@ func newWolf(f *petFinds) *species {
 				return m.Nature.(*Wolf).raging(s.now(s.Level(e), e))
 			},
 			spawns: onBlocks("minecraft:wolves_spawnable_on"), spares: wolfSpares, uses: wolfUses, bears: wolfBears,
-			wards: wolfWards, armors: wolfArmors, wounded: wolfWounded, wears: wolfWears, pairs: wolfPairs, sound: wolfSound, dreads: "minecraft:panic_environmental_causes", flock: 8,
+			aids: wolfAids, wards: wolfWards, armors: wolfArmors, wounded: wolfWounded, wears: wolfWears, pairs: wolfPairs, sound: wolfSound, dreads: "minecraft:panic_environmental_causes", flock: 8,
 		},
 	}
 }
@@ -81,14 +78,20 @@ func (x *Wolf) load(s *Entities, _ *entity.Entity, c *nbt.Compound) {
 
 func (x *Wolf) save(_ *Entities, c *nbt.Compound) {
 	x.Pet.save(c)
-	x.Fury.save(c)
+	if x.Fury.save(c); !c.Has("anger_end_time") {
+		c.Put("anger_end_time", x.Until)
+	}
 }
 
 func (x *Wolf) show(s *Entities, e *entity.Entity) {
 	x.voice = petVoiceOf(e, x.finds.wolfVoices)
 	x.Pet.show(s, e, false)
 	s.mark(e, "Wolf", "DATA_COLLAR_COLOR", int32(x.Collar))
-	s.mark(e, "Wolf", "DATA_INTERESTED_ID", x.begs)
+	if slot := s.Types.Of(e.Type, "Wolf", "DATA_INTERESTED_ID"); x.begs && !x.begged {
+		e.Replace(slot, true)
+	} else {
+		e.Set(slot, x.begs)
+	}
 	x.begged = x.begs
 	s.mark(e, "Wolf", "DATA_ANGER_END_TIME", x.Until)
 }
@@ -108,18 +111,7 @@ func wolfSound(m *Mob, sound string) (key.Key, float32, float32) {
 	default:
 		sound = "pant"
 	}
-	name, lilt := x.voice.of(m, sound)
-	return name, wolfVolume, lilt
-}
-
-// wolfFree reports whether a wolf may hunt: a tame one neither sits nor leaves its owner far behind.
-func wolfFree(t *thought) bool {
-	x := petOf(t.m)
-	if !x.owned() {
-		return true
-	}
-	o := t.master()
-	return !x.Sits && o != nil && between(o.Body.Pos, t.b.Pos) < wolfLetsGo*wolfLetsGo
+	return x.voice.of(m, sound), wolfVolume, 1
 }
 
 // wolfSpares also keeps a tame wolf from hunting what explodes or flies, the horses of others, and players who may not be hurt.
@@ -147,12 +139,12 @@ func (f *petFinds) wolfFears(t *thought, o *entity.Entity) bool {
 	if int(f.strength) < len(o.Meta) {
 		strength, _ = o.Meta[f.strength].(int32)
 	}
-	return o.ID != t.m.mind.target && strength >= int32(roll(t.e, uint64(o.ID))*5)
+	return o.ID != t.m.mind.target && strength > t.m.mind.dice.below(llamaStrongest)
 }
 
 // wolfGuards is guards, but where the game says so wolves do not mind that a hot cube has burned their owner.
 func wolfGuards(rank int8) goal {
-	g := petWhen(guards(rank), wolfFree)
+	g := guards(rank)
 	begin := g.begin
 	g.begin = func(t *thought) bool {
 		o := t.master()
@@ -162,6 +154,12 @@ func wolfGuards(rank int8) goal {
 		l := LivingOf(o)
 		by := t.w.room.ents.ByID(l.attacker)
 		return (by == nil || l.blamedAt < l.struckAt || !contains(petOf(t.m).finds.cubes, by.Type)) && begin(t)
+	}
+	g.stay = func(t *thought) bool {
+		if t.m.mind.called {
+			return keepsLong(t)
+		}
+		return keeps(t)
 	}
 	return g
 }
@@ -173,9 +171,9 @@ func wolfPairs(a, b *entity.Entity) bool {
 			return false
 		}
 		x, ok := m.Nature.(*Wolf)
-		return ok && x.owned() && !x.Sits && m.Health >= float32(m.Value(x.finds.maxHealth))
+		return ok && x.owned() && !x.Sits
 	}
-	return fit(a) && fit(b)
+	return fit(a) && fit(b) && !petOf(b.Logic.(*Mob)).down // it may also sit because its owner is away
 }
 
 func wolfBears(s *Entities, child, a, b *entity.Entity) {
@@ -199,9 +197,6 @@ func (s *Entities) wolfThrives(e *entity.Entity, m *Mob) {
 func wolfLives(t *thought) {
 	x := t.m.Nature.(*Wolf)
 	petHeeds(t)
-	if x.Sits && t.m.fluids.Water > 0 && t.e.Age >= t.m.seated {
-		t.plan(deed{do: petRises})
-	}
 	if x.begs != x.begged {
 		t.plan(deed{do: showsItself})
 	}
@@ -235,20 +230,17 @@ func wolfShakes(s *Entities, e *entity.Entity, _ *Mob, d *deed) {
 	s.noise(e, noise.Action)
 }
 
-// seethes makes a wolf angry at whom it hunts, and calms it down.
+// seethes makes a wolf angry at whom it hunts, for another while in every tick, and calms it down.
 func (x *Wolf) seethes(t *thought) {
 	target := t.m.mind.target
 	if target == 0 && x.Until == calm {
 		return
 	}
-	raging := x.raging(t.w.s.now(t.w.room.Level, t.e))
 	if target != 0 {
-		if target != x.enemy || !raging {
-			t.plan(deed{do: wolfBristles, other: target})
-		}
+		t.plan(deed{do: wolfBristles, other: target})
 		return
 	}
-	if !raging || !x.grudge {
+	if !x.grudge || !x.raging(t.w.s.now(t.w.room.Level, t.e)) {
 		t.plan(deed{do: wolfCalms})
 		return
 	}
@@ -321,22 +313,20 @@ func wolfBegs(rank int8) goal {
 			return false
 		}
 		for _, st := range [...]uint8{MainHand, OffHand} {
-			if held := p.Gear[st]; t.m.kind.eats(held) || !petStray(t) && t.w.s.isItem(held, "minecraft:bone") {
+			if held := p.Gear[st]; t.m.kind.eats(held) || t.w.s.isItem(held, "minecraft:bone") {
 				return true
 			}
 		}
 		return false
 	}
 	return goal{name: "wolf_beg", rank: rank, uses: looks, begin: func(t *thought) bool {
-		if (t.e.Age+int32(t.e.ID))%petLooks != 0 {
-			return false
-		}
 		p, _ := t.nearest()
 		if !offers(t, p) {
 			return false
 		}
 		t.m.mind.watch, t.m.mind.watching = p.ID, (wolfBegLeast+t.m.mind.dice.below(wolfBegMore))/2
-		t.m.Nature.(*Wolf).begs = true
+		x := t.m.Nature.(*Wolf)
+		x.begs, x.begged = true, false // others hear of every time, also when it has just begged
 		return true
 	}, stay: func(t *thought) bool {
 		return t.m.mind.watching > 0 && offers(t, t.player(t.m.mind.watch))
@@ -355,35 +345,18 @@ func wolfWounded(s *Entities, e *entity.Entity, m *Mob, h *Hit) {
 		return
 	}
 	getsUp(s, e, m, h)
-	if s.angers(e, h.Type) {
-		s.wolfAlarms(e, m, h.By)
-	}
 }
 
-// wolfAlarms sets the pack around on whoever has hurt one of it.
-func (s *Entities) wolfAlarms(e *entity.Entity, m *Mob, by *entity.Entity) {
-	if LivingOf(by) == nil || by == e || sparesOwn(&thought{m: m}, by) {
-		return
-	}
-	if p, ok := by.Logic.(*Player); ok && p.Abilities.Invulnerable {
-		return
-	}
+// wolfAids reports whether a wolf helps another one: they have the same owner, where those who are not in the level count as nobody.
+func wolfAids(s *Entities, e, o, by *entity.Entity) bool {
 	r := s.roomOf(e)
-	if s.sided(r, e, m, by) {
-		return
-	}
-	var pack []*entity.Entity
-	r.ents.InBox(entity.Grow(entity.Size{Width: 1, Height: 1}.At(e.Body.Pos), wolfPackSide, wolfPackUp, wolfPackSide), func(o *entity.Entity) bool {
-		if x, ok := o.Logic.(*Mob); ok && o != e && o != by && o.Type == e.Type && x.mind.target == 0 && !x.Dead() && !petOf(x).Sits && !sparesOwn(&thought{m: x}, by) && !s.sided(r, o, x, by) {
-			pack = append(pack, o)
+	leader := func(e *entity.Entity) *entity.Entity {
+		if x := petOf(e.Logic.(*Mob)); x.owned() {
+			return r.owner(&x.owner, x.Owner)
 		}
-		return len(pack) < wolfPack
-	})
-	for _, o := range pack {
-		if s.in(r, o) && s.in(r, by) {
-			s.SetTarget(o, by, ForOthers)
-		}
+		return nil
 	}
+	return leader(e) == leader(o) && !s.sided(r, o, o.Logic.(*Mob), by)
 }
 
 // --- what players do with it --------------------------------------------------------------------------------------------
@@ -396,6 +369,7 @@ func wolfUses(s *Entities, c *click) (done, swings bool) {
 		return false, false
 	case !x.owned():
 		if s.isItem(c.st, "minecraft:bone") && x.Until == calm {
+			s.waves(c.p, c.slot)
 			s.wolfTamed(c, x)
 			return true, true
 		}
@@ -417,7 +391,7 @@ func (s *Entities) wolfTamed(c *click, x *Wolf) {
 		return
 	}
 	x = c.m.Nature.(*Wolf)
-	x.Sits = c.m.fluids.Water <= 0
+	x.Sits = true
 	s.wolfThrives(c.e, c.m)
 	x.show(s, c.e)
 }
