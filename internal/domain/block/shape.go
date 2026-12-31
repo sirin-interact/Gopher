@@ -140,6 +140,23 @@ func Walk(from, to geom.Vec3, visit func(geom.BlockPos) bool) {
 	}
 }
 
+// Sees reports whether nothing that one cannot look through lies between the middle of a block and a point. The block itself hides nothing.
+func Sees(d *registry.Data, get func(geom.BlockPos) registry.State, from geom.BlockPos, to geom.Vec3) bool {
+	free, eye := true, Middle(from)
+	Walk(eye, to, func(p geom.BlockPos) bool {
+		if p == from {
+			return true
+		}
+		for _, b := range d.Shapes[d.States[get(p)].View] {
+			if _, _, hit := Clip(Placed(b, p), eye, to); hit {
+				free = false
+			}
+		}
+		return free
+	})
+	return free
+}
+
 // Rect is a part of a face. A runs along x, on the faces to the west and east along z. B runs along y, on floor and
 // ceiling along z.
 type Rect struct{ A0, B0, A1, B1 float64 }

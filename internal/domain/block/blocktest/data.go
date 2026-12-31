@@ -548,6 +548,9 @@ func addBlocks(d *registry.Data) {
 			info.Flags |= flags
 			info.Collision = uint16(len(d.Shapes))
 			info.Outline = info.Collision
+			if flags&registry.SolidRender != 0 {
+				info.View = info.Collision
+			}
 			info.Sturdy = sturdy(shape)
 			if s.firm {
 				info.Sturdy = 1<<18 - 1
