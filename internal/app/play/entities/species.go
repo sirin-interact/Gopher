@@ -25,6 +25,8 @@ type species struct {
 	calls        int32   // ticks between two calls, at least
 	heels        float64 // pace on a lead, 0 for 1, below that it goes its own ways until the lead pulls
 	worth        int32   // experience for whoever kills it
+	neck         float32 // degrees that its head may be away from its body on the move, 0 for the usual
+	recalls      int32   // half ticks that it hunts whom it does not see, 0 for the usual
 	food         []registry.ID
 	diet         key.Key // tag of food
 
@@ -61,7 +63,7 @@ func monster(voice string, hunts, goals []goal) *species {
 func newKinds() map[string]*species {
 	sheep := animal("sheep", 1.25, 1.1, 1.1, "minecraft:sheep_food")
 	sheep.loud = 1
-	sheep.goals = slices.Insert(sheep.goals, 5, grazesOn(5))
+	sheep.goals = append(sheep.goals[:5], grazesOn(5), stroll(6, 1), watches(7, 6), glances(8)) // it stops on its way to eat
 	sheep.nature = func() nature { return &Sheep{} }
 
 	chicken := animal("chicken", 1.4, 1, 1.1, "minecraft:chicken_food")
@@ -132,10 +134,11 @@ func (s *Entities) readKinds() {
 	}
 	s.known.vessels = entity.KindsOf(s.classes["VehicleEntity"])
 	s.known.firm = entity.KindsOf(slices.Concat(s.classes["AbstractBoat"], s.classes["Shulker"]))
-	s.lawn, s.fodder = make([]bool, len(s.data.Blocks)), make([]bool, len(s.data.Blocks))
+	s.lawn, s.pasture, s.fodder = make([]bool, len(s.data.Blocks)), make([]bool, len(s.data.Blocks)), make([]bool, len(s.data.Blocks))
 	for i := range s.data.Blocks {
 		b := &s.data.Blocks[i]
 		s.lawn[i] = b.Class == "GrassBlock"
+		s.pasture[i] = s.lawn[i] || b.Key == "minecraft:mycelium"
 		s.fodder[i] = b.Key == "minecraft:short_grass" || s.data.Tagged(blocks, "minecraft:edible_for_sheep", registry.ID(i))
 	}
 }
@@ -174,11 +177,16 @@ func sunburn(light uint8) float64 {
 }
 
 // brightness returns the light at a place, 0 to 15. Where it is not known yet it counts as bright.
-func (r *room) brightness(p geom.BlockPos) uint8 {
+func (r *room) brightness(p geom.BlockPos) uint8 { return r.litBy(p, r.darkness) }
+
+// shine is brightness as it is by day.
+func (r *room) shine(p geom.BlockPos) uint8 { return r.litBy(p, 0) }
+
+func (r *room) litBy(p geom.BlockPos, darkness uint8) uint8 {
 	c := r.Blocks.Column(p.Chunk())
 	if c == nil || !c.LightValid {
 		return 15
 	}
 	sky := c.LightAt(world.Sky, p.X, p.Y, p.Z)
-	return max(sky-min(sky, r.darkness), c.LightAt(world.Glow, p.X, p.Y, p.Z))
+	return max(sky-min(sky, darkness), c.LightAt(world.Glow, p.X, p.Y, p.Z))
 }

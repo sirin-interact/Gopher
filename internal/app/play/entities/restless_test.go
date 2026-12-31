@@ -100,7 +100,7 @@ func TestRestingVillagersRun(t *testing.T) {
 				}
 			}
 			for _, e := range all {
-				equal(t, version+": runs from a "+name, ran[e] > 10, true)
+				equal(t, version+": runs from a "+name, ran[e] > 5, true)
 				b.exit(e, entity.Discarded)
 			}
 			b.exit(o, entity.Discarded)

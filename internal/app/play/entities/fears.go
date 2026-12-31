@@ -12,7 +12,7 @@ const (
 	dreadPace   = 0.75
 	dreadHop    = 2  // blocks to each side of most ways, which lead anywhere
 	dreadFar    = 14 // one of so many ways leads far away from the monster
-	dreadWater  = 5  // blocks to water for one that burns
+	dreadRest   = 3  // ticks between two ways
 )
 
 type scare struct {
@@ -26,6 +26,8 @@ var villagerScares = [...]scare{{"Pillager", 15}, {"Evoker", 12}, {"Illusioner",
 // fears is what a villager runs from.
 type fears struct {
 	of   entity.ID // the closest monster of its last look, 0 for none
+	hurt bool      // something had hurt it not long before that
+	rest int32     // ticks since its last way
 	hit  int32     // Mob.scared of its last hit
 	ways int32     // since then
 }
@@ -44,7 +46,7 @@ func fearing() villagerPart {
 		goals: []goal{
 			villagerFlees(1, "avoid_entity", func(t *thought) bool { return t.villager().fears.of != 0 }),
 			villagerFlees(1, "panic", func(t *thought) bool {
-				return t.m.Fire > 0 || t.e.Age < t.m.scared && t.villager().mood(t.e) != BellRung
+				return t.villager().fears.hurt && t.villager().mood(t.e) != BellRung
 			}),
 		},
 		learn: d.learn, act: d.looks, renews: func(x, was *Villager) { x.fears = was.fears },
@@ -63,11 +65,12 @@ func (d *menaces) learn(s *Entities) {
 	})
 }
 
-// looks finds the closest monster that a villager sees and is afraid of.
+// looks lets a villager notice that something has hurt it, and the closest monster that it sees and is afraid of.
 func (d *menaces) looks(t *thought, x *Villager) {
 	if (t.e.Age+int32(t.e.ID))%dreadLooks != dreadLooks/2 { // one that dozes is woken up for the ticks after 0
 		return
 	}
+	x.fears.hurt = t.e.Age < t.m.scared
 	if x.fears.of = 0; x.mood(t.e) == BellRung { // which counts for more
 		return
 	}
@@ -79,14 +82,17 @@ func (d *menaces) looks(t *thought, x *Villager) {
 	}
 }
 
-// panicking reports whether a villager has just been hurt or is afraid of a monster.
-func (t *thought) panicking() bool { return t.e.Age < t.m.scared || t.villager().fears.of != 0 }
+// panicking reports whether a villager has noticed that it was hurt or is afraid of a monster.
+func (t *thought) panicking() bool { f := &t.villager().fears; return f.hurt || f.of != 0 }
 
 // villagerFlees lets a villager run around while it is afraid, and once far away from whoever has hurt it. One with a customer stops after a way.
 func villagerFlees(rank int8, name string, afraid func(*thought) bool) goal {
-	return goal{name: name, rank: rank, uses: walks, begin: func(t *thought) bool { return afraid(t) && t.mayLook() && t.flees() },
+	return goal{name: name, rank: rank, uses: walks, each: true, begin: func(t *thought) bool { return afraid(t) && t.mayLook() && t.flees() },
 		stay: func(t *thought) bool { return t.walking() || t.villager().customer == 0 && afraid(t) }, run: func(t *thought) {
-			if !t.walking() && t.mayLook() {
+			x := &t.villager().fears
+			if t.walking() {
+				x.rest = 0
+			} else if x.rest++; x.rest >= dreadRest && t.mayLook() {
 				t.flees()
 			}
 		}, end: halts}
@@ -95,15 +101,10 @@ func villagerFlees(rank int8, name string, afraid func(*thought) bool) goal {
 // flees sends a villager that is afraid on its next way. Whoever calls it has asked mayLook.
 func (t *thought) flees() bool {
 	x := &t.villager().fears
-	if t.m.Fire > 0 {
-		if at, ok := t.water(dreadWater); ok {
-			return t.dashes(at)
-		}
-	}
 	if x.hit != t.m.scared {
 		x.hit, x.ways = t.m.scared, 0
 	}
-	if x.ways == 1 && t.e.Age < x.hit && t.m.hurtAt+fright == x.hit { // the first way after a hit leads anywhere
+	if x.ways == 1 && x.hurt && t.m.hurtAt+fright == x.hit { // the first way after a hit leads anywhere
 		if by := t.w.room.ents.ByUUID(t.m.hurtBy); by != nil && t.fleesFar(by.Body.Pos) {
 			return true
 		}

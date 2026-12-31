@@ -124,7 +124,7 @@ public final class Newcomers {
         HostEntity host = prepare(official);
         EntityAccess.describe(official, host);
         host.setPersistent((boolean) get(official, "persist"));
-        boolean own = !official.getClass().getName().startsWith("net.minecraft.");
+        boolean own = isOwn(official);
         boolean ticks = own && declaresTick(official.getClass());
         if (ticks) {
             host.field("still", (byte) 1);
@@ -155,6 +155,11 @@ public final class Newcomers {
         boolean added = add(level, official, reason);
         riders.stream().filter(rider -> !isInGame(rider)).forEach(rider -> addAll(level, rider, reason));
         return added;
+    }
+
+    /** Whether its class belongs to a plugin. */
+    static boolean isOwn(Object official) {
+        return !official.getClass().getName().startsWith("net.minecraft.");
     }
 
     private static boolean declaresTick(Class<?> type) {
@@ -189,7 +194,7 @@ public final class Newcomers {
         OWN.removeIf(own -> {
             boolean gone = own.host.isGone();
             if (gone) {
-                farewell(own.official);
+                farewell(own.official, "DISCARDED");
             }
             return gone;
         });
@@ -207,10 +212,10 @@ public final class Newcomers {
     }
 
     /** The core has no such entity any more. */
-    static void farewell(Object official) {
+    static void farewell(Object official, String why) {
         set(official, "valid", false);
         if (get(official, "removalReason") == null) {
-            set(official, "removalReason", constant(type("world.entity.Entity$RemovalReason"), "DISCARDED"));
+            set(official, "removalReason", constant(type("world.entity.Entity$RemovalReason"), why));
         }
     }
 

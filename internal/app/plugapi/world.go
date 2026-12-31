@@ -104,6 +104,7 @@ func (o ops) WorldUnload(w int32, save bool) (bool, error) {
 		return false, nil
 	}
 	a.sayGoodbye()
+	a.turnBack(l)
 	a.forgetWorld(w)
 	return true, nil
 }

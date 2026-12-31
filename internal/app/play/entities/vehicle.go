@@ -64,6 +64,7 @@ const (
 	leanShare    = 0.25  // of the push of a cart that goes to the being
 	furnaceKeeps = 0.95
 	exitUp       = 1
+	afootFor     = 59 // ticks after getting off in which no vessel takes somebody along
 	pickUpSpeed  = 0.01
 	mostShoving  = 24 // others that push a vessel in a tick, or crowds of them cost more than a tick has
 )
@@ -115,6 +116,7 @@ const (
 	shoves             // it away, and itself from it
 	shares             // its speed with another minecart
 	leans              // on a minecart, which gives way
+	pushed             // by somebody who has just got off, and does not push back
 	boards             // it takes it along
 )
 
@@ -132,7 +134,15 @@ func (s *Entities) dealOf(r *room, e *entity.Entity, b *entity.Body, o *entity.E
 	_, stands := o.Logic.(*Stand)
 	x, rolls := e.Logic.(*Cart)
 	if !stands && s.boards(e, o) && (!rolls || flatSquare(b.Vel) > pickUpSpeed) {
-		return boards
+		switch l := LivingOf(o); {
+		case l == nil || s.clock >= l.afoot:
+			return boards
+		case !entity.Overlap(b.Box(), at.Box()):
+			return leaves
+		case rolls:
+			return leans
+		}
+		return pushed
 	}
 	if r.set.FreeVessels && r.set.OnlyPlayersPush && !isPlayer(o) {
 		return leaves
@@ -253,9 +263,9 @@ func (s *Entities) jostle(r *room, e *entity.Entity, h *Hull) {
 		switch does {
 		case boards:
 			s.Mount(o, e)
-		case shoves:
+		case shoves, pushed:
 			push := apart(mine.Pos, at.Pos, vesselPush)
-			if !isVessel(o) && entity.Overlap(mine.Box(), at.Box()) {
+			if does == shoves && !isVessel(o) && entity.Overlap(mine.Box(), at.Box()) {
 				push = overlay(push, 2, 0, 2) // the other one pushes, too
 			}
 			s.yields(e, o, push, false)
@@ -652,6 +662,9 @@ func (s *Entities) mayLeave(rider, vehicle *entity.Entity) bool {
 func (s *Entities) unseat(r *room, rider *entity.Entity) {
 	if vehicle := r.ents.ByID(rider.Vehicle); vehicle != nil {
 		vehicle.Riders = slices.DeleteFunc(slices.Clone(vehicle.Riders), func(id entity.ID) bool { return id == rider.ID })
+		if l := LivingOf(rider); l != nil {
+			l.afoot = s.clock + afootFor
+		}
 	}
 	rider.Vehicle = 0
 }
@@ -708,15 +721,17 @@ func (s *Entities) exitOf(r *room, rider, vehicle *entity.Entity) geom.Vec3 {
 		}
 		return top
 	}
-	x, _ := vehicle.Logic.(*Cart)
+	if x, ok := vehicle.Logic.(*Cart); ok {
+		if at, ok := s.beside(r, size, v, x.glide != nil); ok {
+			return at
+		}
+		return top
+	}
 	gap := float64(v.Size.Width+size.Width)/2 + 0.1
 	for _, turn := range [...]float64{90, -90, 180, 0, 135, -135, 45, -45} {
 		sin, cos := math.Sincos((float64(v.Rot.Yaw) + turn) * math.Pi / 180)
 		for _, up := range [...]float64{0, exitUp, -exitUp} {
 			at := geom.Vec3{X: v.Pos.X - sin*gap, Y: math.Floor(v.Pos.Y+0.5) + up, Z: v.Pos.Z + cos*gap}
-			if x != nil && x.glide != nil {
-				at.X, at.Z = math.Floor(v.Pos.X)+0.5-math.Round(sin), math.Floor(v.Pos.Z)+0.5+math.Round(cos)
-			}
 			at.Y = r.floorBelow(s, at)
 			box := size.At(at)
 			if math.Abs(at.Y-v.Pos.Y) <= exitUp+0.6 && r.space.Free(box, entity.Stance{}) && !s.flooded(r.space, box) {
@@ -725,6 +740,27 @@ func (s *Entities) exitOf(r *room, rider, vehicle *entity.Entity) geom.Vec3 {
 		}
 	}
 	return top
+}
+
+// beside finds the block next to a minecart into which somebody gets off: first to the left and to the right of the track, then at the
+// corners, and at last behind it and in front of it. A step up or down is only for when no block is level with it.
+func (s *Entities) beside(r *room, size entity.Size, cart *entity.Body, glides bool) (geom.Vec3, bool) {
+	yaw := math.Ceil(float64(cart.Rot.Yaw)/90-0.5) * 90
+	if !glides { // those of the experiment look along the track
+		yaw += 90
+	}
+	for _, up := range [...]float64{0, exitUp, -exitUp} {
+		floor := math.Floor(cart.Pos.Y+0.5) + up
+		for _, turn := range [...]float64{90, -90, 135, -135, 45, -45, 180, 0} {
+			sin, cos := math.Sincos((yaw + turn) * math.Pi / 180)
+			at := geom.Vec3{X: math.Floor(cart.Pos.X) + 0.5 - math.Round(sin), Y: floor, Z: math.Floor(cart.Pos.Z) + 0.5 + math.Round(cos)}
+			at.Y = r.floorBelow(s, at)
+			if box := size.At(at); at.Y >= floor && at.Y < floor+1 && r.space.Free(box, entity.Stance{}) && !s.flooded(r.space, box) {
+				return at, true
+			}
+		}
+	}
+	return geom.Vec3{}, false
 }
 
 // ashore finds the place in front of who gets off a boat. It may be under water, but nobody jumps down into some.

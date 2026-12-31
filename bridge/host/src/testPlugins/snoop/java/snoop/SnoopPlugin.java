@@ -394,6 +394,7 @@ public final class SnoopPlugin extends JavaPlugin implements Listener {
             seen++;
         }
         statue(world);
+        idol(world);
         getLogger().info("Looked behind " + (seen > 100 ? "all" : seen) + " beasts");
     }
 
@@ -410,6 +411,27 @@ public final class SnoopPlugin extends JavaPlugin implements Listener {
             getLogger().info("The statue " + (fell && statue.ticks > 10 ? "has come down" : "floats after " + statue.ticks + " ticks"));
             seen.remove();
         }, 40);
+    }
+
+    /** A being of a class of the plugin stays the same one in another world, and must not keep the former one in memory. */
+    private void idol(World world) throws ReflectiveOperationException {
+        Location place = world.getSpawnLocation();
+        Object level = call(world, "getHandle");
+        Object idol = Idol.class.getConstructors()[0].newInstance(level, place.getX(), place.getY(), place.getZ());
+        Rummage.invoke(level, "addFreshEntity", idol, CreatureSpawnEvent.SpawnReason.CUSTOM);
+        Entity seen = (Entity) call(idol, "getBukkitEntity");
+        World other = Bukkit.getWorlds().get(1);
+        Bukkit.getScheduler().runTaskLater(this, () -> {
+            seen.teleport(other.getSpawnLocation());
+            try {
+                if (call(call(idol, "level"), "getWorld") != other || call(seen, "getHandle") != idol) {
+                    getLogger().warning("The idol is in " + call(call(idol, "level"), "getWorld") + ", and there is " + call(seen, "getHandle"));
+                }
+            } catch (ReflectiveOperationException e) {
+                throw new IllegalStateException(e);
+            }
+            seen.remove();
+        }, 2);
     }
 
     /** A being behind the class of a plugin, which only adds to the one of the server, and one that is in no world yet. */

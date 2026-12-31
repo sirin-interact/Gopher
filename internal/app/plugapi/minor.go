@@ -57,7 +57,7 @@ func (b beings) Wants() (f entities.Frequent) {
 
 // Entered leaves out players who join, because plugins do not know them yet. Joined tells of them.
 func (b beings) Entered(e *entity.Entity, l *tick.Level) {
-	if !b.bus.Wants(event.KindEntityEnters) {
+	if !b.bus.Wants(event.KindEntityEnters) || !b.open(l) {
 		return
 	}
 	if _, ok := e.Logic.(*entities.Player); ok && b.peers.find(int32(e.ID)) == nil {

@@ -140,7 +140,7 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
         glance = null;
         look = null;
         if (official != null) {
-            Handles.outdated(this);
+            Handles.moved(this);
         }
     }
 

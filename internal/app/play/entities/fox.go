@@ -52,6 +52,7 @@ const (
 )
 
 const (
+	foxPair        = 2  // of those who appear together are grown up, the others are kits
 	foxShy         = 16 // blocks to players
 	foxShyKin      = 8  // to wolves and polar bears
 	foxWatch       = 24
@@ -224,7 +225,7 @@ func foxLook(snow bool) string {
 }
 
 func foxBorn(s *Entities, e *entity.Entity, m *Mob, b *birth) {
-	s.farmLitter(e, b)
+	s.farmGroup(e, b, foxPair, 1)
 	if m.Gear[MainHand].Count > 0 {
 		SetDropChance(e, MainHand, alwaysDropped)
 	}

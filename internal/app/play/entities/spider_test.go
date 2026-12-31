@@ -40,6 +40,30 @@ func TestSpidersBringSkeletons(t *testing.T) {
 	})
 }
 
+// TestSummonedSpiders bring the same along as those that appear by themselves.
+func TestSummonedSpiders(t *testing.T) {
+	inEveryPack(t, testSky{day: 24000 * 8 * 100, darkness: night}, func(t *testing.T, b *lab) {
+		b.rules.difficulty = hard
+		const births = 4000
+		ridden, charmed := 0, 0
+		for range births {
+			e := b.newMob(b.Types.ID("minecraft:spider"), geom.Vec3{X: 0.5, Y: 64, Z: 0.5})
+			b.Vary(e, b.level, Summoned)
+			if ok, err := b.Introduce(e, b.level, Summoned); !ok || err != nil {
+				t.Fatal(ok, err)
+			}
+			if len(e.Riders) > 0 {
+				ridden++
+				b.exit(b.level.Ents.ByID(e.Riders[0]), entity.Discarded)
+			}
+			charmed += len(e.Logic.(*Mob).Effects())
+			b.exit(e, entity.Discarded)
+		}
+		farmShare(t, "summoned spiders with a rider", ridden, births, spiderRiders)
+		farmShare(t, "summoned spiders with an effect", charmed, births, spiderCharms*float64(b.harshness(b.level, geom.BlockPos{Y: 64})))
+	})
+}
+
 func TestSpidersOfHardWorlds(t *testing.T) {
 	inEveryPack(t, testSky{day: 24000 * 8 * 100, darkness: night}, func(t *testing.T, b *lab) {
 		b.join("Anna", 0.5, 64, 20.5)

@@ -56,7 +56,7 @@ func camelKind() *species {
 	}
 	k.uses = steedUses(steedWays{meals: camelMeals[:], wild: true})
 	k.sound = mountSound("camel", "", horseLoud)
-	k.spawns = func(w *worker, _ dice, at geom.BlockPos) bool { return w.stands(at, "minecraft:camels_spawnable_on") }
+	k.spawns = onBlocks("minecraft:camels_spawnable_on")
 	return k
 }
 

@@ -592,6 +592,9 @@ func (x *Projectile) save(s *Entities, e *entity.Entity, c *nbt.Compound) {
 		if x.flight.push != 0 || x.flight.gusts {
 			c.Put("acceleration_power", x.Push)
 		}
+		if x.flight.steers != nil {
+			x.saveWay(c)
+		}
 		if x.flight.burns {
 			note(c, "ExplosionPower", int8(x.Power), s.Types.Info(e.Type).Class != "LargeFireball")
 			note(c, "yield", x.Power, true)
@@ -636,6 +639,9 @@ func (s *Entities) loadProjectile(e *entity.Entity, c *nbt.Compound) {
 		push = ballPush
 	}
 	x.Push = decimal(c, "acceleration_power", push)
+	if x.flight.steers != nil {
+		x.loadWay(c)
+	}
 	if blue, _ := c.Bool("dangerous"); blue {
 		x.Drag = BlueDrag
 	}

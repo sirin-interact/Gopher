@@ -244,6 +244,18 @@ public final class MobMinds {
         mind.settle();
     }
 
+    /** Server thread only. The mob gets another official object, and the goals that plugins have given to this one end with it. */
+    static void leave(Object official) {
+        if (!MOB.isInstance(official) || !(get(official, MIND) instanceof Mind mind)) {
+            return;
+        }
+        set(official, MIND, null);
+        for (Wishes each : List.of(mind.goals, mind.hunts)) {
+            set(each.selector, MIND, null);
+            each.given.values().forEach(goal -> goals().removeGoal(mind.mob, goal));
+        }
+    }
+
     private static List<Set<String>> usual(Object official) {
         Object kind = call(official, "getType");
         return USUAL.computeIfAbsent(kind, ignored -> {

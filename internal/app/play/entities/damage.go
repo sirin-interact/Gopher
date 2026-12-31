@@ -427,7 +427,7 @@ func (s *Entities) hurtLiving(e *entity.Entity, l *Living, src Source, amount fl
 	if LivingOf(src.By) != nil && !s.data.Tagged(damageTypes, "minecraft:no_anger", src.Type) {
 		l.hurtBy, l.hurtAt = src.By.UUID, e.Age
 	}
-	if s.data.Tagged(damageTypes, dreaded(e), src.Type) {
+	if s.dreaded(e, src.Type) {
 		l.scared = e.Age + fright
 	}
 	if mob {
@@ -559,6 +559,11 @@ func (s *Entities) showHit(e *entity.Entity, l *Living, src *Source, h *hurt) {
 			why = ShovedByHit
 		}
 		x, z := at.X-e.Body.Pos.X, at.Z-e.Body.Pos.Z
+		if src.Direct != nil {
+			if shot, ok := src.Direct.Logic.(*Projectile); ok && shot.flew != (geom.Vec3{}) {
+				x, z = -shot.flew.X, -shot.flew.Z // wherever it hits
+			}
+		}
 		if p, ok := e.Logic.(*Player); ok {
 			p.send(&out.HurtTilt{ID: int32(e.ID), Yaw: float32(math.Atan2(z, x)*180/math.Pi) - e.Body.Rot.Yaw})
 		}

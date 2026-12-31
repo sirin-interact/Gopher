@@ -1,6 +1,8 @@
 package entities
 
 import (
+	"math"
+
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 )
@@ -28,12 +30,34 @@ func gunnerFlight(class string, lands func(*Entities, *entity.Entity, *Projectil
 // gunnerReturns sends a fireball or a wind charge that a shot has hit the way the shooter looks. It is a struck hook.
 func gunnerReturns(s *Entities, e *entity.Entity, x *Projectile, src Source) bool {
 	by := src.By
+	if s.hurtOf(src.Type).blast {
+		x.Push = ballPush
+	}
+	if src.Direct != nil && s.data.Version.Data >= version263 {
+		if shot, ok := src.Direct.Logic.(*Projectile); ok && shot.flight.steers != nil {
+			return s.Types.Info(e.Type).Class != "WindCharge" && s.gunnerGoesAlong(e, x, shot, by)
+		}
+	}
 	if by == nil || src.Direct == nil || src.Direct == by || s.hurtOf(src.Type).blast || !s.gunnerStruck(e, src) || !alive(by) {
 		return false
 	}
 	s.SetShooter(e, by)
-	x.Push = x.flight.push
+	x.Push = ballPush
 	s.SetVelocity(e, by.Body.Rot.Direction())
+	return true
+}
+
+// gunnerGoesAlong sends a fireball or a wind charge the way of a bullet that has hit it.
+func (s *Entities) gunnerGoesAlong(e *entity.Entity, x, bullet *Projectile, by *entity.Entity) bool {
+	n := math.Sqrt(bullet.was.Squared())
+	if n < tiny || !s.gunnerStruck(e, Source{Type: s.Damage(bullet.flight.harm).Type, By: by}) {
+		return false
+	}
+	if alive(by) {
+		s.SetShooter(e, by)
+	}
+	x.Push = ballPush
+	s.SetVelocity(e, overlay(bullet.was, 1/n, 1/n, 1/n))
 	return true
 }
 

@@ -19,7 +19,7 @@ const (
 	shulkerPeek     = 30 // percent that it opens to look around
 	shulkerOpen     = 100
 	shulkerArmor    = 20            // points of a closed one
-	shulkerOdds     = 40            // one of so many times that it thinks about it, it opens
+	shulkerOdds     = 20            // one of so many times that it thinks about it, it opens
 	shulkerLooks    = 3             // most seconds that it looks around
 	shulkerPace     = float32(0.05) // share of its way that the lid gets on in a tick
 	shulkerFirst    = 20            // ticks until its first shot
@@ -31,6 +31,7 @@ const (
 	shulkerFlees    = 4 // one of so many hits below half of its health makes it leave
 	shulkerNear     = 8 // blocks in which others keep it from doubling
 	shulkerCrowd    = 0.2
+	shulkerSees     = 8  // blocks to a player that it only looks at now and then
 	shulkerPatience = 20 // ticks until it tries again after somebody did not let it go
 
 	shulkerCover key.Key = "minecraft:covered"
@@ -39,9 +40,10 @@ const (
 
 func shulkerKind() *species {
 	return &species{
-		hunts: []goal{strikesBack(1, true), huntsPlayers(2, nil)}, goals: []goal{shulkerShoots(4), shulkerPeeks(7)}, act: shulkerHolds,
-		voice: "shulker", loud: 1, calls: 80, worth: 5, prowls: true, nature: func() nature { return &Shulker{Color: shulkerPlain} },
-		hooks: hooks{moves: shulkerSits, stays: func(*Mob) bool { return true }, wards: shulkerWards, wounded: shulkerWounded, sound: shulkerVoice, eludes: true},
+		hunts: []goal{strikesBack(1, true), huntsPlayers(2, nil)}, act: shulkerHolds,
+		goals: []goal{watches(1, shulkerSees), shulkerShoots(4), shulkerPeeks(7), glances(8)},
+		voice: "shulker", loud: 1, calls: 120, worth: 5, prowls: true, nature: func() nature { return &Shulker{Color: shulkerPlain} },
+		hooks: hooks{moves: shulkerSits, stays: func(*Mob) bool { return true }, wards: shulkerWards, recoils: shulkerWounded, sound: shulkerVoice, eludes: true},
 	}
 }
 
@@ -54,8 +56,6 @@ type Shulker struct {
 	opened float32 // share that the lid is open, which follows Peek
 	ticks  int32   // until it closes, or shoots
 	wait   int32   // until it may try to teleport again
-	flees  bool
-	splits bool // and leaves another one behind
 }
 
 func (x *Shulker) load(_ *Entities, _ *entity.Entity, c *nbt.Compound) {
@@ -65,21 +65,24 @@ func (x *Shulker) load(_ *Entities, _ *entity.Entity, c *nbt.Compound) {
 }
 
 func (x *Shulker) save(_ *Entities, c *nbt.Compound) {
-	note(c, "AttachFace", int8(x.Face), x.Face == geom.Down)
-	note(c, "Peek", x.Peek, x.Peek == 0)
+	c.Put("AttachFace", int8(x.Face)).Put("Peek", x.Peek)
 	note(c, "Color", x.Color, x.Color == shulkerPlain)
 }
 
+// takesOver keeps what no file has while plugins and commands change its data.
+func (x *Shulker) takesOver(_ *Entities, was nature) {
+	if o, ok := was.(*Shulker); ok {
+		x.opened, x.ticks, x.wait = o.opened, o.ticks, o.wait
+	}
+}
+
 func (x *Shulker) show(s *Entities, e *entity.Entity) {
+	if s.roomOf(e) == nil && e.Vehicle == 0 { // it comes in the middle of a block
+		edit(e, func(b *entity.Body) { b.Pos = middle(blockAt(b.Pos)) })
+	}
 	s.mark(e, "Shulker", "DATA_ATTACH_FACE_ID", x.Face)
 	s.mark(e, "Shulker", "DATA_PEEK_ID", x.Peek)
 	s.mark(e, "Shulker", "DATA_COLOR_ID", x.Color)
-	m := e.Logic.(*Mob)
-	if x.Peek == 0 {
-		m.Modify(s.known.armor, out.Modifier{Key: shulkerCover, Amount: shulkerArmor, Op: addValue}, true)
-	} else {
-		m.Unmodify(s.known.armor, shulkerCover)
-	}
 	x.resize(s, e)
 }
 
@@ -128,6 +131,9 @@ func isShulker(e *entity.Entity) bool {
 	return ok
 }
 
+// livesInShell reports whether something is a shulker that is not dying.
+func livesInShell(e *entity.Entity) bool { return isShulker(e) && !LivingOf(e).Dead() }
+
 // shulkerFits reports whether a shulker can hold on to a side of a place and open there.
 func (s *Entities) shulkerFits(r *room, sp *entity.Space, e *entity.Entity, p geom.BlockPos, side geom.Face) bool {
 	own, here := r.Blocks.Get(p)
@@ -142,7 +148,7 @@ func (s *Entities) shulkerFits(r *room, sp *entity.Space, e *entity.Entity, p ge
 	free := true
 	r.ents.Around(box, func(o *entity.Entity) bool {
 		_, boat := o.Logic.(*Boat)
-		free = o == e || !boat && !isShulker(o)
+		free = o == e || !boat && !livesInShell(o)
 		return free
 	})
 	return free
@@ -173,10 +179,6 @@ func shulkerHolds(t *thought) {
 		x.wait--
 		return
 	}
-	if x.flees {
-		t.shulkerLeaves(x)
-		return
-	}
 	at := blockAt(t.b.Pos)
 	if t.e.Vehicle != 0 || s.shulkerFits(t.w.room, t.w.space, t.e, at, x.Face) || !t.shulkerKnows(at) {
 		return
@@ -186,7 +188,9 @@ func shulkerHolds(t *thought) {
 		t.plan(deed{do: showsItself})
 		return
 	}
-	t.shulkerLeaves(x)
+	if p, side, ok := s.shulkerSeeks(t.w.room, t.w.space, t.e, at, t.m.mind.dice.spread); ok {
+		t.plan(deed{do: shulkerJumps, at: middle(p), n: float32(side)})
+	}
 }
 
 // shulkerKnows reports whether all blocks next to a place are loaded.
@@ -199,51 +203,55 @@ func (t *thought) shulkerKnows(p geom.BlockPos) bool {
 	return true
 }
 
-// shulkerLeaves looks for another place close by, where a shulker can teleport to.
-func (t *thought) shulkerLeaves(x *Shulker) {
-	m, s, r, here := &t.m.mind, t.w.s, t.w.room, blockAt(t.b.Pos)
-	jump := deed{do: shulkerJumps}
-	if x.splits {
-		jump.n = 1
-	}
-	x.flees, x.splits = false, false
+// shulkerSeeks looks for another place close by, where a shulker can teleport to. spread returns a number from -n to n.
+func (s *Entities) shulkerSeeks(r *room, sp *entity.Space, e *entity.Entity, here geom.BlockPos, spread func(n int32) int32) (geom.BlockPos, geom.Face, bool) {
 	for range shulkerTries {
-		p := geom.BlockPos{X: here.X + m.dice.spread(shulkerSide), Y: here.Y + m.dice.spread(shulkerSide), Z: here.Z + m.dice.spread(shulkerSide)}
-		if _, ok := s.shulkerGrip(r, t.w.space, t.e, p, true); ok && p.Y > r.Dim.MinY {
-			jump.at = middle(p)
-			t.plan(jump)
-			return
+		p := geom.BlockPos{X: here.X + spread(shulkerSide), Y: here.Y + spread(shulkerSide), Z: here.Z + spread(shulkerSide)}
+		if side, ok := s.shulkerGrip(r, sp, e, p, true); ok && p.Y > r.Dim.MinY {
+			return p, side, true
 		}
 	}
+	return geom.BlockPos{}, geom.Down, false
 }
 
 func shulkerJumps(s *Entities, e *entity.Entity, m *Mob, d *deed) {
-	x, r, from := m.Nature.(*Shulker), s.roomOf(e), e.Body.Pos
-	side, ok := s.shulkerGrip(r, r.space, e, blockAt(d.at), true)
-	if !ok {
-		return
+	if r, p, side := s.roomOf(e), blockAt(d.at), geom.Face(d.n); s.shulkerFits(r, r.space, e, p, side) {
+		s.shulkerLeaves(e, m, p, side)
 	}
-	there := s.Teleport(e, Place{Level: r.Level, Pos: d.at, Rot: e.Body.Rot}, byItself)
+}
+
+// shulkerLeaves teleports a shulker, which shuts its lid without a sound and forgets whom it hunts. It returns what stands there then, nil
+// when somebody objects.
+func (s *Entities) shulkerLeaves(e *entity.Entity, m *Mob, p geom.BlockPos, side geom.Face) *entity.Entity {
+	x, r, from := m.Nature.(*Shulker), s.roomOf(e), e.Body.Pos
+	there := s.Teleport(e, Place{Level: r.Level, Pos: middle(p), Rot: e.Body.Rot}, byItself)
 	if there == nil {
 		x.wait = shulkerPatience
-		return
+		return nil
 	}
-	was := x.Face
-	x.Face = side
+	if x.Face, x.Peek = side, 0; there.Meta[s.known.silent] != true {
+		s.sound(r.Level, from, "minecraft:entity.shulker.teleport", s.sourceOf(there), 1, 1)
+	}
 	x.show(s, there)
-	s.play(there, "minecraft:entity.shulker.teleport", 1, 1, true)
-	s.noise(there, noise.Teleport)
-	s.happen(r.Level, blockAt(from), "PARTICLES_SHULKER_TELEPORT", 0)
-	if d.n > 0 {
-		s.shulkerDoubles(r.Level, there, x.Color, from, was)
+	if m.mind.target != 0 {
+		m.mind.target = 0
+		forgetsTarget(s, there, m, nil)
 	}
+	s.noise(there, noise.Teleport)
+	s.happen(r.Level, blockAt(from), "PARTICLES_SHULKER_TELEPORT", shulkerTrail(blockAt(from), p))
+	return there
+}
+
+// shulkerTrail tells clients where to draw the particles between two places.
+func shulkerTrail(from, to geom.BlockPos) int32 {
+	return (to.X-from.X+shulkerSide)<<16 | (to.Y-from.Y+shulkerSide)<<8 | (to.Z - from.Z + shulkerSide)
 }
 
 // shulkerDoubles lets another shulker appear where one was, unless there are many around.
 func (s *Entities) shulkerDoubles(l *tick.Level, e *entity.Entity, color int8, at geom.Vec3, side geom.Face) {
 	others := 0.0
 	l.Ents.InBox(entity.Grow(entity.Size{Width: 1, Height: 1}.At(at), shulkerNear, shulkerNear, shulkerNear), func(o *entity.Entity) bool {
-		if o != e && isShulker(o) {
+		if o != e && livesInShell(o) {
 			others++
 		}
 		return true
@@ -272,11 +280,11 @@ func shulkerSits(t *thought, _ gait) bool {
 
 func shulkerOpens(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	x, to, sound := m.Nature.(*Shulker), int8(d.n), key.Key("minecraft:entity.shulker.open")
-	if x.Peek == to {
-		return
-	}
 	if x.Peek = to; to == 0 {
 		sound = "minecraft:entity.shulker.close"
+		m.Modify(s.known.armor, out.Modifier{Key: shulkerCover, Amount: shulkerArmor, Op: addValue}, false)
+	} else {
+		m.Unmodify(s.known.armor, shulkerCover)
 	}
 	x.show(s, e)
 	s.play(e, sound, 1, 1, true)
@@ -357,19 +365,35 @@ func shulkerWards(s *Entities, _ *entity.Entity, m *Mob, h *Hit) bool {
 	return m.Nature.(*Shulker).Peek == 0 && h.Direct != nil && s.Types.Info(h.Direct.Type).Is("AbstractArrow")
 }
 
-func shulkerWounded(s *Entities, _ *entity.Entity, m *Mob, h *Hit) {
-	x := m.Nature.(*Shulker)
+func shulkerWounded(s *Entities, e *entity.Entity, m *Mob, h *Hit) {
+	x, splits := m.Nature.(*Shulker), false
 	switch {
+	case m.Still || h.vain:
+		return
 	case float64(m.Health) < m.Value(s.known.maxHealth)/2 && s.rand.IntN(shulkerFlees) == 0:
-		x.flees = true
 	case x.Peek > 0 && h.Direct != nil && s.Types.Info(h.Direct.Type).Class == "ShulkerBullet":
-		x.flees, x.splits = true, true
+		splits = true
+	default:
+		return
+	}
+	r, from, face := s.roomOf(e), e.Body.Pos, x.Face
+	spread := func(n int32) int32 { return s.rand.Int32N(2*n+1) - n }
+	if p, side, ok := s.shulkerSeeks(r, r.space, e, blockAt(from), spread); ok {
+		if there := s.shulkerLeaves(e, m, p, side); there != nil && splits {
+			s.shulkerDoubles(r.Level, there, x.Color, from, face)
+		}
 	}
 }
 
+// shulkerVoice lets a closed shulker sound different when it is hurt. It never calls.
 func shulkerVoice(m *Mob, sound string) (name key.Key, volume, pitch float32) {
-	if sound == "hurt" && m.Nature.(*Shulker).Peek == 0 {
-		sound = "hurt_closed"
+	if m.Nature.(*Shulker).Peek == 0 {
+		switch sound {
+		case "ambient":
+			return "", 0, 0
+		case "hurt":
+			sound = "hurt_closed"
+		}
 	}
 	return key.Key("minecraft:entity.shulker." + sound), 1, 1
 }

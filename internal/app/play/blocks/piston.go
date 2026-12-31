@@ -292,6 +292,7 @@ func (l *level) stroke(p pos, s state, facing face, extend bool) bool {
 	}
 	now := l.get(p)
 	if !l.b.env.Listener.Moving(l.place(p, s), facing, extend, slices.Concat(push, breaks)) || l.get(p) != now {
+		l.balked = append(l.balked, p)
 		return false
 	}
 	// The listener may have changed the blocks.
@@ -327,6 +328,7 @@ func (l *level) stroke(p pos, s state, facing face, extend bool) bool {
 		open = open && l.get(at) == states[i]
 	}
 	if !open {
+		l.balked = append(l.balked, p)
 		missed()
 		return false
 	}

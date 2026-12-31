@@ -114,7 +114,7 @@ func ghastFlies(t *thought) {
 			t.plan(deed{do: ghastWarns})
 		case ghastShot:
 			x.charge = -ghastRest
-			t.plan(deed{do: ghastShoots, other: o.ID})
+			t.plan(deed{do: ghastShoots, other: o.ID, at: t.b.Pos})
 		}
 	case x.charge > 0:
 		x.charge--
@@ -188,12 +188,13 @@ func ghastOpens(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	s.mark(e, "Ghast", "DATA_IS_CHARGING", m.Nature.(*Ghast).open)
 }
 
+// ghastShoots lets a fireball begin in front of where the ghast was before it moved in this tick.
 func ghastShoots(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	o := s.roomOf(e).ents.ByID(d.other)
 	if !alive(o) {
 		return
 	}
-	at := plus(e.Body.Pos, overlay(geom.Rot{Yaw: e.Body.Rot.Yaw}.Direction(), ghastAhead, 0, ghastAhead))
+	at := plus(d.at, overlay(geom.Rot{Yaw: e.Body.Rot.Yaw}.Direction(), ghastAhead, 0, ghastAhead))
 	at.Y += float64(e.Body.Size.Height)/2 + ghastAbove
 	shot := s.Shoot(s.Level(e), Shot{Kind: s.Types.ID("minecraft:fireball"), By: e, At: at, Way: gunnerWay(at, o), Force: ghastForce})
 	if shot == nil {

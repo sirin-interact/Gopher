@@ -8,6 +8,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/app/event"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
+	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
@@ -231,12 +232,16 @@ func (a *API) appearing(e *entity.Entity, st item.Stack) bool {
 }
 
 // introducing makes an entity known that is about to appear, so that the handlers of an event can look at it. ask tells
-// whether they accept it. Nobody appears in a world that one of them closes meanwhile.
+// whether they accept it. Nobody appears in a world that one of them closes meanwhile, and they do not even hear of what
+// comes after that, like the rest of the things in a broken chest.
 func (a *API) introducing(e *entity.Entity, ask func() bool) bool {
 	l := a.game.Entities.Level(e)
-	open := a.open(l)
+	if l != nil && !a.open(l) {
+		a.abort(e)
+		return false
+	}
 	a.arriving = append(a.arriving, e)
-	ok := ask() && (!open || a.open(l))
+	ok := ask() && (l == nil || a.open(l))
 	a.arriving = remove(a.arriving, e)
 	if !ok {
 		a.abort(e)
@@ -262,6 +267,15 @@ func (a *API) abort(e *entity.Entity) {
 	a.unborn, a.arriving = remove(a.unborn, e), remove(a.arriving, e)
 	e.Removed = entity.Discarded
 	a.goodbye(e)
+}
+
+// turnBack gives up whoever was on the way into a level that is closed now. Plugins still get to know in which world that was.
+func (a *API) turnBack(l *tick.Level) {
+	for _, e := range slices.Concat(a.unborn, a.arriving) {
+		if a.game.Entities.Level(e) == l {
+			a.abort(e)
+		}
+	}
 }
 
 // relocate moves an entity that is in no level yet. One that is about to appear stays in the level that expects it.

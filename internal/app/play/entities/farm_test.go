@@ -312,12 +312,12 @@ func (b *lab) farmPack(name string, why Reason, lot float64, size int) []*entity
 func TestFarmBabies(t *testing.T) {
 	farmLab(t, func(t *testing.T, b *lab) {
 		const births = 5000
-		for name, grownFirst := range map[string]bool{"goat": true, "armadillo": true, "mooshroom": true, "panda": true, "cow": false, "sheep": false, "chicken": false, "wolf": false} {
+		for _, name := range []string{"goat", "armadillo", "mooshroom", "panda", "cow", "sheep", "chicken", "pig"} {
 			for why, share := range map[Reason]float64{Naturally: 0.05, Summoned: 0} {
 				babies := 0
 				for i := range births {
 					for n, e := range b.farmPack(name, why, float64(i)/births, 2) {
-						if !e.Logic.(*Mob).Baby() || n == 0 && !grownFirst {
+						if !e.Logic.(*Mob).Baby() {
 							continue
 						}
 						if babies++; n == 0 {
@@ -328,10 +328,10 @@ func TestFarmBabies(t *testing.T) {
 				farmShare(t, fmt.Sprint("babies of ", name, " ", why), babies, births, share)
 			}
 		}
-		for _, name := range []string{"rabbit", "polar_bear"} {
+		for name, grown := range map[string]int{"rabbit": 1, "polar_bear": 1, "fox": 2, "wolf": 8} {
 			for _, why := range []Reason{Naturally, Summoned, Naturally} {
-				for n, e := range b.farmPack(name, why, 0.5, 4) {
-					equal(t, fmt.Sprintf("number %d of a group of %s is a baby", n, name), e.Logic.(*Mob).Baby(), n > 0 && why == Naturally)
+				for n, e := range b.farmPack(name, why, 0.5, 8) {
+					equal(t, fmt.Sprintf("number %d of a group of %s is a baby", n, name), e.Logic.(*Mob).Baby(), n >= grown && why == Naturally)
 				}
 				b.farmPack(name, Naturally, 0.7, 1)
 			}

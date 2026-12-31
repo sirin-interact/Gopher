@@ -188,7 +188,7 @@ func (s *Entities) pandaGeneOf(e *entity.Entity) string {
 }
 
 func pandaBorn(s *Entities, e *entity.Entity, m *Mob, b *birth) {
-	s.farmGroup(e, b, farmBabies)
+	s.farmGroup(e, b, 1, farmBabies)
 	s.pandaGrows(e, m)
 	m.Nature.show(s, e)
 }

@@ -16,11 +16,21 @@ func underTheSky(w *worker, d dice, at geom.BlockPos) bool {
 	return w.room.Open(at) && w.gloomy(&d, at)
 }
 
-// onBlocks lets beings appear on the blocks of a tag, where it is brighter than for monsters.
+// onBlocks lets animals appear on the blocks of a tag.
 func onBlocks(tag key.Key) func(*worker, dice, geom.BlockPos) bool {
-	return func(w *worker, _ dice, at geom.BlockPos) bool {
-		return w.stands(at, tag) && w.room.brightness(at) > animalLight
+	return func(w *worker, _ dice, at geom.BlockPos) bool { return w.greets(at, tag) }
+}
+
+const pleasant = 12 // the light from which on animals appear away from grass and mycelium
+
+// greets reports whether an animal may appear on the blocks of a tag. On grass and mycelium it needs a place that the sky or a lamp reaches,
+// whatever the time is, and elsewhere light enough right now.
+func (w *worker) greets(at geom.BlockPos, tag key.Key) bool {
+	if !w.stands(at, tag) || w.room.shine(at) <= animalLight {
+		return false
 	}
+	below, _ := w.room.Blocks.Get(geom.BlockPos{X: at.X, Y: at.Y - 1, Z: at.Z})
+	return w.s.pasture[w.s.data.States[below].Block] || w.room.brightness(at) >= pleasant
 }
 
 func (w *worker) stands(at geom.BlockPos, tag key.Key) bool {

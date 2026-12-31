@@ -252,7 +252,7 @@ func (s *Entities) wounded(e *entity.Entity, h *Hit) {
 
 // shrugs is called for a hit that comes too soon after another one to hurt.
 func (s *Entities) shrugs(e *entity.Entity, l *Living, h *Hit) {
-	if l.Shrugs != nil {
+	if h.vain = true; l.Shrugs != nil {
 		l.Shrugs(h)
 	}
 	s.recoils(e, h)
@@ -274,14 +274,18 @@ func (s *Entities) hitsFor(e *entity.Entity, m *Mob, victim *entity.Entity) floa
 
 const usually = -1 // what pays returns to leave it to its kind
 
-const usualDread key.Key = "minecraft:panic_causes"
+const (
+	usualDread key.Key = "minecraft:panic_causes"
+	everyDread key.Key = "*" // no tag: any damage
+)
 
-// dreaded returns the tag of the damage that makes a being run.
-func dreaded(e *entity.Entity) key.Key {
+// dreaded reports whether a type of damage makes a being run.
+func (s *Entities) dreaded(e *entity.Entity, harm registry.ID) bool {
+	tag := usualDread
 	if m, ok := e.Logic.(*Mob); ok && m.kind != nil && m.kind.dreads != "" {
-		return m.kind.dreads
+		tag = m.kind.dreads
 	}
-	return usualDread
+	return tag == everyDread || s.data.Tagged(damageTypes, tag, harm)
 }
 
 // voiced makes a sound that only a species has. It returns false when there is none.

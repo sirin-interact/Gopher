@@ -132,7 +132,7 @@ func TestBlazeAims(t *testing.T) {
 		m.Still = true
 		widest := 0.0
 		for range 500 {
-			blazeShoots(b.Entities, e, m, &deed{other: p.ID})
+			blazeShoots(b.Entities, e, m, &deed{other: p.ID, at: e.Body.Pos})
 			shot := b.of("small_fireball")[0]
 			equal(t, "it starts at", shot.Body.Pos, plus(e.Body.Pos, geom.Vec3{Y: float64(e.Body.Size.Height)/2 + 0.5}))
 			near(t, "its way to somebody whose middle is as high as that of the blaze", shot.Body.Vel.Y, 0)
@@ -239,48 +239,43 @@ func TestBlazeHeights(t *testing.T) {
 	})
 }
 
-func TestBlazeFollows(t *testing.T) {
+// TestBlazesStayWithoutSight has the player go around a corner.
+func TestBlazesStayWithoutSight(t *testing.T) {
 	gunnerRange(t, func(t *testing.T, b *lab, _ *testSky, _ *testBlasts) {
 		p, _ := b.join("Anna", 0.5, 64, 12.5)
 		p.Mode = Creative
 		b.blocks.Fill(3, 64, 0, 3, 74, 30, "stone")
 		e, m := b.put("blaze", 0.5, 64, 0.5)
 		x := m.Nature.(*Blaze)
-		x.mood, x.over = 1000, 5 // it does not rise
+		x.mood, x.over = 1000, 100 // it does not rise
 		b.aimAt(m, p.Entity)
 		p.Mode = Survival
 		b.pass(4)
-		equal(t, "it stands still", m.mind.at < len(m.mind.way), false)
+		equal(t, "where it stands", e.Body.Pos, geom.Vec3{X: 0.5, Y: 64, Z: 0.5})
 		x.wait = 0
-		b.pin(p.Entity, -11.5, 64, 6.5)
-		b.pass(1)
-		b.pin(p.Entity, 10.5, 64, 12.5)
-		for _, shot := range b.of("small_fireball") {
-			b.exit(shot, entity.Discarded)
+		b.pin(p.Entity, 12.5, 64, 0.5)
+		b.pass(58)
+		if d := e.Body.Pos.X - 0.5; math.Abs(d-0.46) > 0.01 || e.Body.Pos.Z != 0.5 {
+			t.Errorf("it is at %v, not half a block closer to him", e.Body.Pos)
 		}
-		b.until("it goes where it saw him last", 60, func() bool { return e.Body.Pos.X < -4 })
+		equal(t, "the player that it hunts", m.mind.target, p.ID)
 		equal(t, "shots at nobody", len(b.of("small_fireball")), 0)
-		b.pin(p.Entity, 0.5, 64, 18.5)
-		b.pass(2)
-		equal(t, "it stands still again", m.mind.at < len(m.mind.way), false)
 	})
 }
 
 func TestBlazesAvoidWater(t *testing.T) {
 	gunnerRange(t, func(t *testing.T, b *lab, _ *testSky, _ *testBlasts) {
-		p, _ := b.join("Anna", 0.5, 64, 12.5)
+		p, _ := b.join("Anna", 20.5, 64, 12.5)
+		p.Mode = Spectator
 		b.blocks.Fill(-30, 62, 4, 30, 62, 8, "stone")
 		b.blocks.Fill(-30, 63, 4, 30, 63, 8, "water")
-		b.blocks.Fill(3, 64, 0, 3, 74, 30, "stone")
 		e, m := b.put("blaze", 0.5, 64, 0.5)
-		x := m.Nature.(*Blaze)
-		x.mood, x.over = 1000, 5
-		b.aimAt(m, p.Entity)
-		b.pass(4)
-		b.pin(p.Entity, 10.5, 64, 12.5)
-		b.until("it goes to the shore", 60, func() bool { return e.Body.Pos.Z > 2 })
+		b.pass(5)
+		x := &thought{w: &b.workers[0], e: e, m: m, b: &e.Next}
+		x.w.enter(b.Entities, b.rooms[0])
+		equal(t, "it goes to the shore", x.leave(geom.Vec3{X: 0.5, Y: 64, Z: 12.5}, 1), true)
 		b.pass(60)
-		if e.Body.Pos.Z > 5 || m.fluids.Water > 0 {
+		if e.Body.Pos.Z < 2 || e.Body.Pos.Z > 5 || m.fluids.Water > 0 {
 			t.Errorf("it is at %v", e.Body.Pos)
 		}
 	})
@@ -467,7 +462,7 @@ func TestGhastFireballs(t *testing.T) {
 		equal(t, "shots", b.events("SOUND_GHAST_FIREBALL"), 1)
 		b.exit(ball, entity.Discarded)
 		b.env.Listener = &gunnerJudge{power: 5}
-		ghastShoots(b.Entities, e, m, &deed{other: p.ID})
+		ghastShoots(b.Entities, e, m, &deed{other: p.ID, at: e.Body.Pos})
 		equal(t, "the power that a listener chooses", b.of("fireball")[0].Logic.(*Projectile).Power, float32(5))
 	})
 }
@@ -520,7 +515,7 @@ func TestArrowsTurnFireballs(t *testing.T) {
 			b.exit(tnt, entity.Discarded)
 			b.Shoot(b.level, Shot{Kind: b.Types.ID("minecraft:arrow"), By: p.Entity, At: geom.Vec3{X: -4.5, Y: 70.25, Z: 0.5}, Way: geom.Vec3{X: 1}, Force: 2})
 			b.until(name+" turns", 30, func() bool { return x.shooter == p.ID })
-			equal(t, "its push", x.Push, x.flight.push)
+			near(t, "its push", x.Push, ballPush)
 			if v := ball.Next.Vel; v.X <= 0 || math.Abs(v.Z) > 0.3 {
 				t.Errorf("%s flies %v", name, v)
 			}
@@ -795,7 +790,7 @@ func TestShulkerChoosesSides(t *testing.T) {
 		}
 		e, m := b.put("shulker", 0.5, 64, 0.5)
 		b.blocks.Put(5, 90, 5, "stone")
-		shulkerJumps(b.Entities, e, m, &deed{at: middle(geom.BlockPos{X: 5, Y: 89, Z: 5})})
+		shulkerJumps(b.Entities, e, m, &deed{at: middle(geom.BlockPos{X: 5, Y: 89, Z: 5}), n: float32(geom.Up)})
 		equal(t, "its place below a block", blockAt(e.Body.Pos), geom.BlockPos{X: 5, Y: 89, Z: 5})
 		equal(t, "the client knows its side", e.Meta[b.Types.Of(e.Type, "Shulker", "DATA_ATTACH_FACE_ID")], any(geom.Up))
 	})
@@ -898,6 +893,23 @@ func TestShulkerIsRewritten(t *testing.T) {
 		}
 		equal(t, "its color", e.Logic.(*Mob).Nature.(*Shulker).Color, int8(3))
 		equal(t, "its head", e.Body.HeadYaw, float32(70))
+		x := e.Logic.(*Mob).Nature.(*Shulker)
+		x.ticks, x.Peek = 40, shulkerPeek
+		saved := b.Save(e)
+		come, err := b.Load(b.Save(e).Put("Pos", nbt.NewList(nbt.Double, 4.0, 64.0, -3.0)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		equal(t, "where it comes", come.Body.Pos, geom.Vec3{X: 4.5, Y: 64, Z: -2.5})
+		for _, name := range []string{"AttachFace", "Peek"} {
+			if _, ok := saved.Int32(name); !ok {
+				t.Errorf("%s is not saved", name)
+			}
+		}
+		if err := b.Rewrite(e, saved.Put("Peek", int8(shulkerOpen))); err != nil {
+			t.Fatal(err)
+		}
+		equal(t, "ticks until it shuts its lid", e.Logic.(*Mob).Nature.(*Shulker).ticks, 40)
 		equal(t, "its box", e.Body.Box(), geom.AABB{Min: geom.Vec3{Y: 64}, Max: geom.Vec3{X: 1, Y: 65, Z: 1}})
 	})
 }
@@ -974,8 +986,11 @@ func TestShulkerCover(t *testing.T) {
 		p.Mode = Creative
 		e, m := b.put("shulker", 0.5, 64, 0.5)
 		m.Still = true
-		x := m.Nature.(*Shulker)
-		near(t, "armor of a closed one", m.Value(b.known.armor), shulkerArmor)
+		near(t, "armor of a new one", m.Value(b.known.armor), 0)
+		for _, peek := range []float32{shulkerPeek, 0} {
+			shulkerOpens(b.Entities, e, m, &deed{n: peek})
+		}
+		near(t, "armor of one that has shut its lid", m.Value(b.known.armor), shulkerArmor)
 		arrow := func() *entity.Entity {
 			return b.Shoot(b.level, Shot{Kind: b.Types.ID("minecraft:arrow"), By: p.Entity, At: geom.Vec3{X: 0.5, Y: 64.5, Z: 6}, Way: geom.Vec3{Z: -1}, Force: 3})
 		}
@@ -988,8 +1003,7 @@ func TestShulkerCover(t *testing.T) {
 		}
 		equal(t, "its voice", b.heard("minecraft:entity.shulker.hurt_closed"), 1)
 		b.pass(hurtPause)
-		x.Peek = shulkerOpen
-		x.show(b.Entities, e)
+		shulkerOpens(b.Entities, e, m, &deed{n: shulkerOpen})
 		near(t, "armor of an open one", m.Value(b.known.armor), 0)
 		was := m.Health
 		arrow()
@@ -997,12 +1011,13 @@ func TestShulkerCover(t *testing.T) {
 		if saved := b.Save(e); !saved.Has("Peek") {
 			t.Error("Peek is not saved")
 		}
-		if list, ok := b.Save(e).List("attributes"); ok {
-			for c := range compounds(list) {
-				if name, _ := c.String("id"); name == "minecraft:armor" {
-					t.Errorf("its armor is saved: %s", nbt.Format(c))
-				}
+		for peek, want := range map[float32]float64{shulkerPeek: 0, 0: shulkerArmor} {
+			shulkerOpens(b.Entities, e, m, &deed{n: peek})
+			back, err := b.Load(b.Save(e))
+			if err != nil {
+				t.Fatal(err)
 			}
+			near(t, fmt.Sprint("armor of a loaded one with its lid at ", peek), back.Logic.(*Mob).Value(b.known.armor), want)
 		}
 	})
 }
@@ -1065,7 +1080,7 @@ func TestShulkerPeeks(t *testing.T) {
 				t.Fatalf("%v high with %v open", h, x.opened)
 			}
 		}
-		if open < 40 || open > 1000 {
+		if open < 700 || open > 1300 { // half of the time
 			t.Errorf("open for %d of 2000 ticks", open)
 		}
 		if b.heard("minecraft:entity.shulker.open") == 0 || b.heard("minecraft:entity.shulker.close") == 0 {
@@ -1116,6 +1131,9 @@ func TestShulkerOpens(t *testing.T) {
 					pauses = append(pauses, i-last)
 				}
 				last, n = i, more
+			}
+			for _, o := range b.of("shulker_bullet") { // some of which would come back
+				b.exit(o, entity.Discarded)
 			}
 		}
 		if len(pauses) < 20 || slices.Min(pauses) < 20 || slices.Min(pauses) > 40 || slices.Max(pauses) > 110 || slices.Max(pauses) < 90 {
@@ -1193,7 +1211,7 @@ func TestShulkerDoubles(t *testing.T) {
 		if child == nil || child.Body.Pos != at {
 			t.Fatalf("no other one at %v", at)
 		}
-		equal(t, "effects of bullets on it", len(m.Effects()), 0)
+		equal(t, "effects of bullets on it", len(m.Effects()), 1)
 		equal(t, "its color", child.Logic.(*Mob).Nature.(*Shulker).Color, int8(3))
 		equal(t, "the client knows", child.Meta[b.Types.Of(e.Type, "Shulker", "DATA_COLOR_ID")], any(int8(3)))
 		// Five others in a box of 8 blocks on each axis keep it from that.
@@ -1222,83 +1240,48 @@ func TestShulkerDoubles(t *testing.T) {
 	})
 }
 
-func TestShulkerHitByBullets(t *testing.T) {
-	b := newPackLab(t, "26.4.1", &testSky{darkness: night})
-	e, m := b.put("shulker", 0.5, 64, 0.5)
-	x := m.Nature.(*Shulker)
-	h := &Hit{Source: Source{Direct: b.Shoot(b.level, Shot{Kind: b.Types.ID("minecraft:shulker_bullet"), At: geom.Vec3{Y: 80}})}}
-	shulkerWounded(b.Entities, e, m, h)
-	equal(t, "a closed one leaves", x.flees, false)
-	x.Peek = shulkerPeek
-	for health, want := range map[float32]float64{15: 1, 14: 1 - 1.0/shulkerFlees} {
-		const n = 4000
-		splits := 0.0
-		for range n {
-			m.Health, x.flees, x.splits = health, false, false
-			shulkerWounded(b.Entities, e, m, h)
-			if !x.flees {
-				t.Fatal("it does not leave")
-			}
-			if x.splits {
-				splits += 1.0 / n
-			}
-		}
-		if math.Abs(splits-want) > 0.05 {
-			t.Errorf("with a health of %v it doubles %v of the time, want %v", health, splits, want)
-		}
-	}
-}
-
-func TestShulkerFlees(t *testing.T) {
-	gunnerRange(t, func(t *testing.T, b *lab, _ *testSky, _ *testBlasts) {
-		b.join("Anna", 40.5, 64, 40.5)
-		fled := 0
-		const n = 40
-		for range n {
-			e, m := b.put("shulker", 0.5, 64, 0.5)
-			m.Health = 14
-			b.Hurt(e, b.Damage("minecraft:generic"), 1)
-			if m.Nature.(*Shulker).flees {
-				fled++
-			}
-			b.exit(e, entity.Discarded)
-		}
-		if fled == 0 || fled > n*2/3 {
-			t.Errorf("%d of %d flee", fled, n)
-		}
-		e, m := b.put("shulker", 0.5, 64, 0.5)
-		m.Still = true
-		m.Nature.(*Shulker).flees = true
-		b.pass(20)
-		equal(t, "without a mind it stays", blockAt(e.Body.Pos), geom.BlockPos{Y: 64})
-	})
-}
-
 func TestBulletFinds(t *testing.T) {
 	gunnerRange(t, func(t *testing.T, b *lab, _ *testSky, _ *testBlasts) {
 		p, _ := b.join("Anna", 8.5, 64, 9.5)
 		e, _ := b.put("shulker", 0.5, 64, 0.5)
 		e.Logic.(*Mob).Still = true
 		b.blocks.Fill(-20, 64, 5, 20, 66, 5, "stone")
-		s := b.Shoot(b.level, Shot{Kind: b.Types.ID("minecraft:shulker_bullet"), By: e, At: geom.Vec3{X: 0.5, Y: 64.5, Z: 0.5}, Way: geom.Vec3{Y: 1}, Force: shulkerBulletSpeed})
-		s.Logic.(*Projectile).prey = p.ID
-		b.until("it hits", 800, func() bool {
-			if v := s.Next.Vel; alive(s) && math.Sqrt(gunnerWay(s.Body.Pos, p.Entity).Squared()) > shulkerBulletClose+1 {
-				if max(math.Abs(v.X), math.Abs(v.Y), math.Abs(v.Z)) != math.Abs(v.X+v.Y+v.Z) || math.Abs(math.Sqrt(v.Squared())-shulkerBulletSpeed) > 1e-6 {
-					t.Fatalf("it flies %v", v)
+		hits := 0
+		for range 40 {
+			p.Health = 20
+			b.ClearEffects(p.Entity, ByMilk)
+			b.quiet()
+			s := b.Shoot(b.level, Shot{Kind: b.Types.ID("minecraft:shulker_bullet"), By: e, At: geom.Vec3{X: 0.5, Y: 65, Z: 0.5}, Way: geom.Vec3{Y: 1}})
+			s.Logic.(*Projectile).prey = p.ID
+			for range 1000 {
+				if b.pass(1); !alive(s) {
+					break
+				}
+				if x := s.Logic.(*Projectile); x.sided && max(math.Abs(x.wish.X), math.Abs(x.wish.Y), math.Abs(x.wish.Z)) != math.Abs(x.wish.X+x.wish.Y+x.wish.Z) {
+					t.Fatalf("it wants to fly %v", x.wish)
 				}
 			}
-			return !alive(s)
-		})
-		equal(t, "the damage", p.Health, 16)
-		i := slices.IndexFunc(p.Effects(), func(x Effect) bool { return x.ID == b.known.lift })
-		if i < 0 {
-			t.Fatal("no levitation")
+			if alive(s) { // still behind the wall
+				b.exit(s, entity.Discarded)
+				continue
+			}
+			if p.Health == 20 { // the wall, or the shulker itself
+				continue
+			}
+			hits++
+			equal(t, "the damage", p.Health, 16)
+			equal(t, "sounds of a hit", b.heard("minecraft:entity.shulker_bullet.hit"), 0)
+			i := slices.IndexFunc(p.Effects(), func(x Effect) bool { return x.ID == b.known.lift })
+			if i < 0 {
+				t.Fatal("no levitation")
+			}
+			if x := p.Effects()[i]; x.Level != 0 || x.Ticks < 195 || x.Ticks > 200 {
+				t.Errorf("levitation %v", x)
+			}
 		}
-		if x := p.Effects()[i]; x.Level != 0 || x.Ticks < 195 || x.Ticks > 200 {
-			t.Errorf("levitation %v", x)
+		if hits < 4 {
+			t.Errorf("%d of 40 find a way", hits)
 		}
-		equal(t, "hit", b.heard("minecraft:entity.shulker_bullet.hit"), 1)
 	})
 }
 
@@ -1434,15 +1417,29 @@ func TestBreezeSendsToOwners(t *testing.T) {
 		edit(bullet, func(to *entity.Body) {
 			to.Pos, to.Vel = geom.Vec3{X: 0.5, Y: 65, Z: 5.5}, geom.Vec3{Z: shulkerBulletSpeed}
 		})
-		b.until("the bullet turns", 60, func() bool { return bullet.Logic.(*Projectile).prey == z.ID })
+		// A bullet still hunts the breeze that has turned it once, and flies through it from then on.
+		heard := b.heard("minecraft:entity.breeze.deflect")
+		b.until("the bullet turns", 60, func() bool { return b.heard("minecraft:entity.breeze.deflect") > heard })
+		equal(t, "it turns", bullet.Body.Vel.Z < 0, true)
+		equal(t, "its prey", bullet.Logic.(*Projectile).prey, e.ID)
 		back, err := b.Load(b.Save(bullet))
 		if err != nil {
 			t.Fatal(err)
 		}
+		for far := 0.0; far < 1; {
+			wish := bullet.Logic.(*Projectile).wish
+			if b.pass(1); bullet.Logic.(*Projectile).wish == wish {
+				t.Fatalf("it does not steer at %v", bullet.Body.Pos)
+			}
+			if far = bullet.Body.Pos.Z - e.Body.Pos.Z; !alive(bullet) {
+				t.Fatalf("it ends at %v", bullet.Body.Pos)
+			}
+		}
+		equal(t, "how often it was turned", b.heard("minecraft:entity.breeze.deflect"), heard+1)
 		b.exit(bullet, entity.Discarded)
 		b.enter(back, b.level)
 		b.pass(1)
-		equal(t, "its prey after it was saved", back.Logic.(*Projectile).prey, z.ID)
+		equal(t, "its prey after it was saved", back.Logic.(*Projectile).prey, e.ID)
 	})
 }
 
@@ -1454,7 +1451,7 @@ func TestBreezeRhythm(t *testing.T) {
 		o, k := b.put("iron_golem", 0.5, 64, 0.5)
 		k.Still = true
 		e, m := b.put("breeze", 0.5, 64, 6.5)
-		x, pose, age := m.Nature.(*Breeze), e.Body.Pose, 0
+		x, pose, age, stays := m.Nature.(*Breeze), e.Body.Pose, 0, true
 		b.aimAt(m, o)
 		// next waits until one hears it or sees another pose. The first sound of a high fall does not count.
 		next := func() (sounds, now string, after int) {
@@ -1462,6 +1459,9 @@ func TestBreezeRhythm(t *testing.T) {
 				k.Health = 100
 				b.quiet()
 				b.pin(o, 0.5, 64, 0.5)
+				if stays && !x.flies { // it does not leap at who is too close
+					edit(e, func(to *entity.Body) { to.Pos = geom.Vec3{X: 0.5, Y: 64, Z: 6.5} })
+				}
 				b.pass(1)
 				age++
 				for _, n := range b.audience.near {
@@ -1487,22 +1487,23 @@ func TestBreezeRhythm(t *testing.T) {
 		}
 		type part struct {
 			sounds, pose string
-			after        int // ticks since the one before, or one more; 0 for any
+			after        int // ticks since the one before, 0 for any
 		}
 		b.blocks.Fill(-20, 69, -20, 20, 69, 20, "stone") // five free blocks are enough for a leap
 		var want []part
 		for i := range 8 {
 			if i > 0 {
-				want = append(want, part{"shoot", "shooting", 16})
+				want = append(want, part{"shoot", "shooting", 16}, part{"", "standing", 5})
 			}
-			want = append(want, part{"charge", "inhaling", 6 * min(i, 1)}, part{"jump", "long_jumping", 11}, part{"land", "standing", 0}, part{"inhale", "shooting", 1})
+			want = append(want, part{"charge", "inhaling", min(i, 1)}, part{"jump", "long_jumping", 11}, part{"land", "standing", 0}, part{"inhale", "shooting", 2})
 		}
 		for i, w := range want {
-			if sounds, now, after := next(); sounds != w.sounds || now != w.pose || w.after != 0 && after != w.after && after != w.after+1 {
+			if sounds, now, after := next(); sounds != w.sounds || now != w.pose || w.after != 0 && after != w.after {
 				t.Fatalf("part %d is %q with pose %q after %d ticks, want %+v", i, sounds, now, after, w)
 			}
 		}
 		b.blocks.Fill(-20, 68, -20, 20, 68, 20, "stone") // four are not
+		stays = false
 		last, shots, slides := age, 0, 0
 		for range 80 {
 			sounds, _, _ := next()

@@ -118,7 +118,7 @@ func (x *Rabbit) show(s *Entities, e *entity.Entity) {
 
 // --- coats --------------------------------------------------------------------------------------------------------------
 
-func rabbitBorn(s *Entities, e *entity.Entity, _ *Mob, b *birth) { s.farmGroup(e, b, 1) }
+func rabbitBorn(s *Entities, e *entity.Entity, _ *Mob, b *birth) { s.farmGroup(e, b, 1, 1) }
 
 func rabbitBears(s *Entities, child, a, b *entity.Entity) {
 	from := a
