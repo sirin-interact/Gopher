@@ -144,7 +144,7 @@ func eventName(k event.Kind) string {
 	return fmt.Sprint(uint16(k))
 }
 
-func (h *Host) reportPlayers(r *ring.Region) {
+func (h *Host) reportChanges(r *ring.Region) {
 	if src, ok := h.game.Core.(interface{ ReportPlayers(port.PlayerReports) }); ok {
 		var reports port.PlayerReports
 		if r != nil {
@@ -154,6 +154,15 @@ func (h *Host) reportPlayers(r *ring.Region) {
 			reports.Input = r.PublishInput
 		}
 		src.ReportPlayers(reports)
+	}
+	if src, ok := h.game.Core.(interface {
+		ReportWorldCounts(func(int32, int32, int32))
+	}); ok {
+		var report func(int32, int32, int32)
+		if r != nil {
+			report = r.PublishWorldCounts
+		}
+		src.ReportWorldCounts(report)
 	}
 }
 
@@ -321,14 +330,14 @@ func (h *Host) Load(ctx context.Context, b port.Boot) error {
 			return err
 		}
 	}
-	h.reportPlayers(s.region)
+	h.reportChanges(s.region)
 	err := s.within(ctx, func() error {
 		plugins, err := gen.Client{T: s.main}.Load()
 		s.plugins.Store(&plugins)
 		return err
 	})
 	if err != nil {
-		h.reportPlayers(nil)
+		h.reportChanges(nil)
 		s.close()
 		return fmt.Errorf("load plugins: %w", err)
 	}
@@ -432,7 +441,7 @@ func (s *session) exit(ctx context.Context) error {
 
 // shelve keeps the memory of an ended session mapped until the next one ends, because somebody may still be about to read it.
 func (h *Host) shelve(s *session) error {
-	h.reportPlayers(nil)
+	h.reportChanges(nil)
 	old := h.shelved
 	h.shelved = s.mem
 	if old == nil || old == s.mem {

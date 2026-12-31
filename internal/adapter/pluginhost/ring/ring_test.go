@@ -305,6 +305,33 @@ func TestRegion(t *testing.T) {
 	}
 }
 
+func TestWorldCountRows(t *testing.T) {
+	r := region(t)
+	if OffWorldCounts%8 != 0 || OffWorldCounts < OffWanted+WantedBits/8 || OffWorldCounts+WorldSlots*8 > OffControls {
+		t.Fatal("invalid world count positions")
+	}
+	first := at[atomic.Uint64](r, OffWorldCounts)
+	last := at[atomic.Uint64](r, OffWorldCounts+(WorldSlots-1)*8)
+	if first.Load() != 0 || last.Load() != 0 {
+		t.Fatal("reported a world before it opened")
+	}
+	r.PublishWorldCounts(0, 0, 0)
+	r.PublishWorldCounts(WorldSlots-1, 2, 3)
+	r.PublishWorldCounts(WorldSlots, 8, 9)
+	r.PublishWorldCounts(-1, 8, 9)
+	if first.Load() != 1 || last.Load() != 2<<32+4 {
+		t.Fatal("the rows overlap")
+	}
+	r.PublishWorldCounts(0, 3, 1<<31-1)
+	if first.Load() != 3<<32+1<<31 {
+		t.Fatal("chunk count overflow")
+	}
+	r.PublishWorldCounts(0, -1, -1)
+	if first.Load() != 0 {
+		t.Fatal("the row survived its world")
+	}
+}
+
 func TestWorldListsFollowEvenCollidingPlayers(t *testing.T) {
 	r := region(t)
 	if OffRoster%8 != 0 || OffRoster < OffHeartbeat+8 || OffRoster+8 > OffThreads {
