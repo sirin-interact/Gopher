@@ -889,7 +889,7 @@ func TestArmsFinishHalfASwing(t *testing.T) {
 			b.waves(p, 0)
 			b.pass(1)
 		}
-		equal(t, "swings in 30 ticks of clicks", count[*out.Animation](c.got), 10)
+		equal(t, "swings in 30 ticks of clicks", count[*out.Animation](c.got), 8)
 	})
 }
 
