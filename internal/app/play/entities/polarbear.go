@@ -105,32 +105,30 @@ func bearRemembers(rank int8) goal {
 
 // bearFights is fights for those that rear before they hit.
 func bearFights(rank int8) goal {
+	f := fighting{pace: bearRuns, stays: true}
 	return goal{name: "polar_bear_melee_attack", rank: rank, uses: walks | looks, each: true, begin: func(t *thought) bool {
-		if t.prey() == nil {
+		if !f.begins(t, (*thought).prey) {
 			return false
 		}
-		t.m.mind.rest = bearStrikes
 		t.plan(deed{do: threatens, n: 1})
 		return true
-	}, stay: func(t *thought) bool { return t.prey() != nil }, run: func(t *thought) {
+	}, stay: func(t *thought) bool { return f.goesOn(t, t.prey()) }, run: func(t *thought) {
 		m, o, x := &t.m.mind, t.prey(), t.m.Nature.(*PolarBear)
 		if o == nil {
 			return
 		}
 		t.lookAtEntity(o, 30)
-		t.chase(o, bearRuns, 0)
+		t.closesIn(o, bearRuns)
 		if front := bearFront + float64(o.Body.Size.Width); between(o.Body.Pos, t.b.Pos) > front*front {
-			m.rest = min(m.rest+1, bearStrikes)
+			m.rest = bearStrikes
 			t.bearRears(x, false)
 			return
 		}
-		m.rest = max(m.rest-1, 0)
-		t.bearRears(x, m.rest <= bearRises)
-		if m.rest == 0 && t.reaches(o) && t.sees(o) {
+		if m.rest = max(m.rest-1, 0); f.strikes(t, o) {
 			m.rest = bearStrikes
-			t.bearRears(x, false)
 			t.plan(deed{do: hits, other: o.ID})
 		}
+		t.bearRears(x, m.rest <= bearRises)
 	}, end: func(t *thought) {
 		standsDown(t)
 		t.bearRears(t.m.Nature.(*PolarBear), false)

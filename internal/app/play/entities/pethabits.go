@@ -1,6 +1,8 @@
 package entities
 
 import (
+	"math"
+
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 )
@@ -196,11 +198,33 @@ func foxPounces(rank int8) goal {
 // --- everybody ----------------------------------------------------------------------------------------------------------
 
 // posture is what a being remembers from tick to tick about how it stands. It is empty again when somebody else puts it somewhere or turns it.
-type posture struct{}
+type posture struct {
+	stands     bool
+	yaw        float32 // when it last went or turned
+	body, head float32 // yaw of the body, which nobody is told, and of the head when it last turned
+	still      int32   // ticks since then
+}
+
+const (
+	bodyMinds = 15 // degrees that the head may turn and still counts as still
+	bodyWaits = 10 // ticks for which the head has to be still until the body turns after it
+	bodyTurns = 10 // ticks that it takes then, at most
+)
 
 // ahead returns the yaw to which the head of a being turns when there is nothing to look at. went is how many blocks the being has got on over the
-// ground since it was asked last.
-func (x *posture) ahead(b *entity.Body, went float64) float32 { return b.Rot.Yaw }
+// ground since it was asked last. The body of somebody who stands follows the head and stays there.
+func (x *posture) ahead(b *entity.Body, went float64) float32 {
+	if !x.stands || went > 0 || b.Rot.Yaw != x.yaw {
+		*x = posture{stands: true, yaw: b.Rot.Yaw, body: b.Rot.Yaw, head: b.HeadYaw}
+		return x.body
+	}
+	if x.still++; math.Abs(float64(between180(b.HeadYaw-x.head))) > bodyMinds {
+		x.head, x.still = b.HeadYaw, 0
+	}
+	most := float32(mostHeadTurn * min(max(bodyWaits+bodyTurns-x.still, 0), bodyTurns) / bodyTurns)
+	x.body = b.HeadYaw - min(max(between180(b.HeadYaw-x.body), -most), most)
+	return x.body
+}
 
 // mostFall returns how many blocks a being jumps down on its way, at most.
 func (t *thought) mostFall() int32 { return mostDrop }

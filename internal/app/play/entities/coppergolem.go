@@ -46,11 +46,15 @@ type CopperGolem struct {
 	wait    int32           // ticks until it looks for a chest again
 	state   uint8           // what it is seen doing
 	boxes   *copperGolemBoxes
+
+	next  geom.BlockPos   // on its way when it last looked for a door
+	watch int32           // ticks until it does so again, below 0 while next stays the same
+	doors []geom.BlockPos // that it opened and has not shut yet
 }
 
 func copperGolem(boxes *copperGolemBoxes) *species {
 	k := &species{
-		goals: []goal{panics(1, 1.5), opensDoors(2), copperGolemCarries(3), stroll(5, 1), watches(6, 6), glances(7)},
+		goals: []goal{panics(1, 1.5), copperGolemCarries(3), stroll(5, 1), watches(6, 6), glances(7)},
 		costs: path.Plain, voice: "copper_golem", loud: 1, gills: true, act: copperGolemActs, ever: copperGolemAges,
 		nature: func() nature { return &CopperGolem{Older: copperGolemUnset, boxes: boxes} },
 		hooks:  hooks{uses: copperGolemTouched, shears: copperGolemShorn, sound: copperGolemVoice},
@@ -93,8 +97,48 @@ func copperGolemVoice(m *Mob, sound string) (name key.Key, volume, pitch float32
 	return key.Key("minecraft:entity." + kind + "." + sound), 1, 1
 }
 
+const (
+	copperGolemWatch = 19 // ticks until it opens a door that it comes to
+	copperGolemPast  = 3  // blocks from a door, squared, from which it shuts it
+)
+
+// copperGolemDoors opens the door that a copper golem is in or comes to and shuts all that it opened when it is past them.
+func (t *thought) copperGolemDoors(x *CopperGolem) {
+	x.doors = slices.DeleteFunc(x.doors, func(p geom.BlockPos) bool {
+		if between(geom.Vec3{X: float64(p.X), Y: float64(p.Y), Z: float64(p.Z)}, t.b.Pos) <= copperGolemPast || t.inTheWay(p) {
+			return false
+		}
+		t.plan(deed{do: swingsDoor, at: middle(p)})
+		return true
+	})
+	if !t.walking() {
+		x.next, x.watch = geom.BlockPos{Y: math.MinInt32}, 0
+		return
+	}
+	next := t.m.mind.way[t.m.mind.at]
+	if x.watch <= 0 && next != x.next {
+		x.next, x.watch = next, copperGolemWatch
+		return
+	}
+	if x.watch--; x.watch > 0 || x.watch%copperGolemWatch != 0 {
+		return
+	}
+	x.next = next
+	for _, p := range [...]geom.BlockPos{blockAt(t.b.Pos), next} {
+		if t.w.paths.Kind(p) == path.WoodenDoor {
+			if !slices.Contains(x.doors, p) {
+				x.doors = append(x.doors, p)
+			}
+			t.plan(deed{do: swingsDoor, at: middle(p), n: 1})
+			return
+		}
+	}
+}
+
 func copperGolemActs(t *thought) {
-	if x := t.m.Nature.(*CopperGolem); x.wait > 0 {
+	x := t.m.Nature.(*CopperGolem)
+	t.copperGolemDoors(x)
+	if x.wait > 0 {
 		x.wait--
 	}
 }

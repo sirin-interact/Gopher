@@ -136,7 +136,7 @@ func (s *sender) add(l *link, f *buf.Frame) {
 // Give each link one send. A link that accumulated another tick stays
 // claimed, but rejoins the tail with its peers for another batch.
 func (s *sender) write() {
-	s.batch.Encrypt(s.streams, s.plain)
+	s.batch.Encrypt(s.streams, s.plain, s.plain)
 	clear(s.streams)
 	clear(s.plain)
 	s.streams, s.plain = s.streams[:0], s.plain[:0]

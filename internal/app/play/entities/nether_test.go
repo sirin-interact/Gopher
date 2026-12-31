@@ -917,7 +917,8 @@ func TestNetherWithRiders(t *testing.T) {
 	})
 }
 
-// TestNetherLooksAtOthers puts somebody beside those of the Nether, who then look at them half of the time and more, or farther away.
+// TestNetherLooksAtOthers puts somebody beside those of the Nether, or farther away. After the first look the body has followed, and the
+// head stays where it is.
 func TestNetherLooksAtOthers(t *testing.T) {
 	inTheNether(t, func(t *testing.T, b *lab) {
 		for _, name := range []string{"piglin", "piglin_brute", "hoglin", "zoglin"} {
@@ -938,7 +939,7 @@ func TestNetherLooksAtOthers(t *testing.T) {
 						looks++
 					}
 				}
-				if near && (looks < 1200 || looks > 3400) || !near && (looks > 0 || e.Body.HeadYaw != 0) {
+				if near && looks < 3800 || !near && (looks > 0 || e.Body.HeadYaw != 0) {
 					t.Errorf("a %s looks at a %s for %d of 4000 ticks, near: %v", name, mate, looks, near)
 				}
 				b.clearNether()

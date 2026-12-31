@@ -97,7 +97,7 @@ Each connection has one goroutine that reads, decrypts, checks the packet rate a
 
 On the way out, the changes of a chunk in a tick are encoded once into one buffer: changed blocks, then its entities, those visible from farthest away first. A player who is farther off gets a shorter piece of the same bytes. Compressed chunks are cached and shared by all players until they change.
 
-With `online-mode=true` every player's bytes are then encrypted. Minecraft uses AES in CFB8 mode, which needs a whole AES operation for every single byte, each depending on the one before, so a connection cannot be split up. Gopher interleaves eight connections instead, in hand-written AVX assembly on amd64, and keeps the AES unit busy that way.
+With `online-mode=true` every player's bytes are then encrypted. Minecraft uses AES in CFB8 mode, which needs a whole AES operation for every single byte, each depending on the one before, so a connection cannot be split up. Gopher interleaves eight connections instead, in hand-written AVX assembly on amd64, and keeps the AES unit busy that way. A CPU with VAES takes sixteen, two in each instruction. Decryption has no such chain: a byte needs only the cipher text before it, so what a client sends is decrypted eight or sixteen bytes at a time.
 
 A connection normally gets one write per tick. The tick does not wait for it: a few goroutines, shared by all connections, send as soon as publishing is done. A client that does not keep up gets no new chunks above 256 KiB of backlog and is disconnected at 2 MiB. Keep-alives are independent of the tick, so a slow tick costs nobody the connection.
 
