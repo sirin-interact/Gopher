@@ -10,59 +10,83 @@ import (
 // --- cats on blocks -----------------------------------------------------------------------------------------------------
 
 const (
-	catSeek      = 4 // blocks to what it sits on
-	catSeekPause = 40
-	catSeekPace  = 1
-	catArrives   = 0.6 // blocks to the middle of its seat
-	catTires     = 200 // ticks to get there
-	catSitsLeast = 600 // ticks
-	catSitsMore  = 1200
+	catSeek     = 7 // blocks to each side
+	catSeekPace = stalkUsual
+	catArrives  = 1.0  // blocks to the middle of the block above its seat
+	catAnew     = 40   // ticks between two looks for the way there
+	catTires    = 1200 // ticks that it tries to get there
+	catRests    = 1200 // ticks that it sits, at least
+	catWaits    = 100  // half ticks between two looks for a seat, at least
 )
 
 // perching is what a cat remembers from tick to tick about the blocks that it sits on.
 type perching struct {
-	spot geom.BlockPos // the block it wants to sit on
-	left int32         // half ticks until it gives up, or gets up
-	on   bool
+	spot  geom.BlockPos // the block it wants to sit on
+	pause int32         // half ticks until it looks for another one
+	away  int32         // ticks that it was not there, less those that it was
+	rests int32         // how far below zero that gets before it gets up
+	on    bool
 }
 
 // begins reports whether a cat wants a seat now.
 func (x *perching) begins(t *thought) bool {
-	if (t.e.Age+int32(t.e.ID))%catSeekPause != 0 {
+	if x.pause--; x.pause > 0 || !t.mayLook() {
 		return false
 	}
-	at, ok := t.seek(catSeek, 0, t.m.Nature.(*Cat).finds.perches)
-	if !ok || !catSeat(t, at) || !t.mayLook() {
+	d := &t.m.mind.dice
+	at, ok := catFinds(t)
+	if *x = (perching{spot: at, pause: catWaits + d.below(catWaits), rests: catRests + d.below(catRests+d.below(catRests))}); !ok {
 		return false
 	}
-	*x = perching{spot: at, left: catTires / 2}
-	return x.climbs(t)
+	x.climbs(t)
+	return true
 }
 
-func (x *perching) climbs(t *thought) bool {
-	t.walk(middle(geom.BlockPos{X: x.spot.X, Y: x.spot.Y + 1, Z: x.spot.Z}), catSeekPace, 0)
-	return t.looked && t.walking()
+func (x *perching) climbs(t *thought) {
+	if c := t.m.Nature.(*Cat); c.beds {
+		c.comes = 0 // the way to its owner goes on at once
+		return
+	}
+	t.walk(middle(beside(x.spot, geom.Up)), catSeekPace, 0)
 }
 
 // goesOn reports whether a cat that wanted a seat still does.
-func (x *perching) goesOn(t *thought) bool { return x.left > 0 && catSeat(t, x.spot) }
+func (x *perching) goesOn(t *thought) bool {
+	return x.away >= -x.rests && x.away <= catTires && catSeat(t, x.spot)
+}
 
 // sits takes a cat to its seat, and reports whether it sits there now.
 func (x *perching) sits(t *thought) bool {
-	if t.odd() {
-		return x.on
+	over := middle(x.spot)
+	over.Y += 1.5
+	if x.on = between(t.b.Pos, over) < catArrives*catArrives; x.on {
+		x.away--
+		t.halt()
+	} else if x.away++; x.away%catAnew == 0 && t.mayLook() {
+		x.climbs(t)
 	}
-	x.left--
-	if p := middle(x.spot); !t.b.OnGround || t.b.Pos.Y <= p.Y || !petNear(geom.Vec3{X: t.b.Pos.X, Y: p.Y, Z: t.b.Pos.Z}, p, catArrives) {
-		if x.on = false; !t.walking() && t.mayLook() {
-			x.climbs(t)
+	return x.on
+}
+
+// catFinds returns where a cat likes to sit best: on the smallest square around it, and there close to its own column and row.
+func catFinds(t *thought) (seat geom.BlockPos, found bool) {
+	here, least := blockAt(t.b.Pos), int32(0)
+	t.around(here, catSeek, 0, math.MaxInt32, t.m.Nature.(*Cat).finds.perches, func(p geom.BlockPos, _ int32) int32 {
+		dx, dz := outwards(p.X-here.X), outwards(p.Z-here.Z)
+		if far := (max(dx, dz)+1)/2<<16 | dx<<8 | dz; (!found || far < least) && catSeat(t, p) {
+			seat, least, found = p, far, true
 		}
-		return false
+		return math.MaxInt32
+	})
+	return seat, found
+}
+
+// outwards numbers the steps to both sides of a place: 0, 1, -1, 2, -2 and so on.
+func outwards(d int32) int32 {
+	if d > 0 {
+		return 2*d - 1
 	}
-	if t.halt(); !x.on {
-		x.on, x.left = true, (catSitsLeast+t.m.mind.dice.below(catSitsMore))/2
-	}
-	return true
+	return -2 * d
 }
 
 // --- foxes by day -------------------------------------------------------------------------------------------------------
@@ -226,5 +250,20 @@ func (x *posture) ahead(b *entity.Body, went float64) float32 {
 	return x.body
 }
 
-// mostFall returns how many blocks a being jumps down on its way, at most.
-func (t *thought) mostFall() int32 { return mostDrop }
+const fallKeeps = 0.33 // of its full health, which a being that hunts does not risk when it jumps down
+
+// fallSpares are the points of health that it does not risk either, by difficulty.
+var fallSpares = [...]float32{peaceful: 12, easy: 8, normal: 4, hard: 0}
+
+// mostFall returns how many blocks a being jumps down on its way, at most. One that hunts puts up with some harm.
+func (t *thought) mostFall() int32 {
+	m := t.m
+	if m.mind.target == 0 {
+		return mostDrop
+	}
+	if _, creeper := m.Nature.(*Creeper); creeper {
+		return mostDrop + max(int32(m.Health-1), 0)
+	}
+	keeps := float32(float32(m.Value(t.w.s.known.maxHealth)) * fallKeeps) // rounded by itself, or 50 of 100 lose a block on some processors
+	return mostDrop + max(int32(m.Health-keeps-fallSpares[min(t.w.room.difficulty, hard)]), 0)
+}

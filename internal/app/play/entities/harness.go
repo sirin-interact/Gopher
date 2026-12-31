@@ -47,15 +47,15 @@ func (m *Mob) ridden(w *worker, e *entity.Entity) bool {
 // harness puts a saddle or another piece of gear on an animal that takes it.
 func (s *Entities) harness(p *Player, e *entity.Entity, m *Mob, slot int, st item.Stack) bool {
 	about := s.compoundPart(st, wornPart)
-	if can, _ := about.Bool("equip_on_interact"); !can || !s.fitsOn(about, e) || m.Baby() || !alive(e) {
+	if can, _ := about.Bool("equip_on_interact"); !can || !s.fitsOn(about, e) || !alive(e) {
 		return false
 	}
 	place, _ := about.String("slot")
 	gear := slices.Index(gearNames[:], place)
-	if gear < 0 || m.Gear[gear].Count > 0 || !m.wears(uint8(gear)) {
+	if gear < 0 || m.Gear[gear].Count > 0 || !m.puts(uint8(gear)) {
 		return false
 	}
-	if uint8(gear) == BodyArmor || uint8(gear) == Saddle {
+	if uint8(gear) == BodyArmor {
 		m.Stays = true
 	}
 	p.use(slot, st) // before plugins hear of it, who may take it out of the hand

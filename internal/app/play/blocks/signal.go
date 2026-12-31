@@ -8,28 +8,6 @@ import (
 
 const fullPower = 15
 
-// weak returns the power the block at p gives to its neighbour at a side, passing on what a solid block receives.
-func (l *level) weak(p pos, side face) int {
-	s := l.get(p)
-	n := 0
-	if k := l.kind(s); k.power != nil {
-		n = k.power(l, p, s, side)
-	}
-	if n < fullPower && l.b.table.Any(s, registry.Conducts) {
-		n = max(n, l.charge(p))
-	}
-	return n
-}
-
-// strong returns the power that also gets through a solid block at the side.
-func (l *level) strong(p pos, side face) int {
-	s := l.get(p)
-	if k := l.kind(s); k.strong != nil {
-		return k.strong(l, p, s, side)
-	}
-	return 0
-}
-
 // charge returns the strongest power put into a solid block.
 func (l *level) charge(p pos) int {
 	n := 0
@@ -40,13 +18,7 @@ func (l *level) charge(p pos) int {
 }
 
 // supply returns the strongest power that arrives at p.
-func (l *level) supply(p pos) int {
-	n := 0
-	for side := geom.Down; side <= geom.East && n < fullPower; side++ {
-		n = max(n, l.weak(block.Next(p, side), block.Opposite(side)))
-	}
-	return n
-}
+func (l *level) supply(p pos) int { return l.arrives(p, 0) }
 
 func (l *level) powered(p pos) bool { return l.supply(p) > 0 }
 
@@ -263,8 +235,7 @@ func torchStrong(l *level, p pos, s state, side face) int {
 
 // torchFed reports whether the block a torch is fixed at has power.
 func (l *level) torchFed(p pos, s state) bool {
-	side := l.foothold(s)
-	return l.weak(block.Next(p, side), block.Opposite(side)) > 0
+	return l.arrives(p, 1<<l.foothold(s)) > 0
 }
 
 func (l *level) aroundAll(p pos, s state) {
@@ -462,7 +433,7 @@ func removedObserver(l *level, p pos, s state, _ bool) {
 func (l *level) inputOf(p pos, s state) int {
 	side := l.b.table.Facing(s)
 	behind := block.Next(p, side)
-	n := l.weak(behind, block.Opposite(side))
+	n := l.arrives(p, 1<<side)
 	if there := l.get(behind); n < fullPower && l.kind(there).is(wire) {
 		n = max(n, l.b.table.Get(there, block.Power))
 	}
@@ -518,11 +489,10 @@ func shapeRepeater(l *level, p pos, s state, side face, _ state) state {
 
 func updateDiode(l *level, p pos, s state, _ registry.ID, _ bool) {
 	switch {
-	case !onRigid(l, p, s):
-	case l.kind(s).is(comparator):
-		l.checkComparator(p, s)
-	default:
+	case !l.kind(s).is(comparator):
 		l.checkRepeater(p, s)
+	case onRigid(l, p, s):
+		l.checkComparator(p, s)
 	}
 }
 
@@ -530,7 +500,7 @@ func repeaterDelay(l *level, s state) int32 { return int32(2 * l.b.table.Get(s, 
 
 func (l *level) checkRepeater(p pos, s state) {
 	on := l.b.table.Is(s, block.Powered)
-	if l.locked(p, s) || on == (l.inputOf(p, s) > 0) || l.world.BlockTicks.Running(p, l.b.table.Block(s)) {
+	if on == (l.inputOf(p, s) > 0) || l.locked(p, s) || !onRigid(l, p, s) || l.world.BlockTicks.Running(p, l.b.table.Block(s)) {
 		return
 	}
 	priority := int8(-1)
@@ -701,7 +671,10 @@ func tickComparator(l *level, p pos, s state) {
 	if l.get(p) != s {
 		return
 	}
-	d.power = int32(now)
+	if d.power = int32(now); old != now {
+		x := &l.b.signals[s]
+		l.recharge(p, x.weak, x.strong)
+	}
 	l.world.Column(p.Chunk()).Dirty = true
 	if old == now && l.b.table.Get(s, block.Mode) != block.Compare {
 		return

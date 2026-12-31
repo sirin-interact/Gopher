@@ -2,6 +2,7 @@ package entities
 
 import (
 	"math"
+	"slices"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
@@ -12,18 +13,22 @@ import (
 // Mobs with a spear hold it out while they run at somebody, and walk away again for the next run.
 
 const (
-	lanceFrom  = 10.0 // blocks to the target at which they hold it out
-	lanceTurns = 1.5  // blocks at which they walk away
-	lanceSide  = 7    // blocks that they do, about
-	lanceAway  = 7.0  // least blocks from the target to where they want to be then. They stop one before that
-	lanceEase  = 0.2  // of the speed that players need
+	lanceFrom   = 10.0  // blocks to the target at which they hold it out
+	lanceTurns  = 1.75  // blocks at which they may walk away
+	lanceGlides = 0.546 // share of its pace that a mount keeps in the first tick without an order
+	lanceNear   = 6.0   // least blocks from the target that they walk then, and at most one more. Those to each side count, so they walk to a corner
+	lanceFar    = 9.0   // the same when the spear has been held out for too long, and at most two more
+	lanceRides  = 2.0   // blocks more for those who ride
+	lanceTries  = 3     // places that they think of in a turn
+	lanceRests  = 100   // ticks that a spear stays down then, at most
+	lanceEase   = 0.2   // of the speed that players need
 )
 
 // lance is what those know who may charge with a spear. Natures embed it.
 type lance struct {
 	held    int32 // ticks that the spear is held out, 0 for not at all
 	leaves  bool  // to begin another run
-	spent   bool  // it stays down until then
+	rests   int32 // ticks that it stays down, or until then
 	was     geom.Vec3
 	pace    geom.Vec3 // blocks in the last tick
 	touched touched
@@ -36,6 +41,18 @@ func (x *lance) spares(id entity.ID) bool { return x.touched[id] > x.held }
 
 func (t *thought) hasLance() bool {
 	return t.w.s.compoundPart(t.m.Gear[MainHand], kineticPart) != nil
+}
+
+func lanceless(t *thought) bool { return !t.hasLance() }
+
+// rushes returns the pace of a run with a spear. What somebody rides on may be faster then.
+func (t *thought) rushes() float64 {
+	if t.mount != nil {
+		if _, x := t.mob(t.e.Vehicle); x != nil && x.kind.rush > 0 {
+			return x.kind.rush
+		}
+	}
+	return 1
 }
 
 // lanceTimes returns the ticks until a spear can hurt, and until it no longer does.
@@ -54,7 +71,7 @@ func charges(rank int8, tires bool) goal {
 			return false
 		}
 		x := of(t)
-		x.held, x.leaves, x.spent, x.was = 0, false, false, t.b.Pos
+		x.held, x.leaves, x.rests, x.was = 0, false, 0, t.b.Pos
 		clear(x.touched)
 		t.plan(deed{do: threatens, n: 1})
 		return true
@@ -65,23 +82,29 @@ func charges(rank int8, tires bool) goal {
 		}
 		x.pace, x.was = geom.Vec3{X: t.b.Pos.X - x.was.X, Y: t.b.Pos.Y - x.was.Y, Z: t.b.Pos.Z - x.was.Z}, t.b.Pos
 		far := math.Hypot(o.Body.Pos.X-t.b.Pos.X, o.Body.Pos.Z-t.b.Pos.Z)
-		if x.leaves && !t.walking() { // however far it got
-			x.leaves, x.spent = false, false
+		back := x.leaves && !t.walking() // however far it got
+		if back {
+			x.leaves, x.rests = false, 0
 		}
 		if x.held > 0 {
 			from, to := lanceTimes(t.w.s.compoundPart(t.m.Gear[MainHand], kineticPart))
 			if x.held++; x.held > to {
-				x.held, x.spent = 0, tires
+				x.held = 0
 				clear(x.touched)
 				t.plan(deed{do: draws})
-				if x.leaves {
-					x.leaves = false
+				left := x.leaves
+				if x.leaves = false; tires {
+					x.rests, x.leaves = lanceRests, t.lanceLeaves(o, far, lanceFar, 2)
+				}
+				if left && !x.leaves {
 					t.halt()
 				}
 			} else if x.held > from {
 				t.plan(deed{do: lanceHits, n: float32(x.held)})
 			}
-		} else if !x.leaves && !x.spent && far <= lanceFrom && t.sees(o) {
+		} else if x.rests > 0 {
+			x.rests--
+		} else if (back || far <= lanceFrom) && t.sees(o) {
 			x.held = 1
 			t.plan(deed{do: draws, n: 1})
 		}
@@ -89,8 +112,25 @@ func charges(rank int8, tires bool) goal {
 			return
 		}
 		t.lookAtEntity(o, 30)
-		if x.leaves = !t.odd() && far < lanceTurns && t.lanceLeaves(o); !x.leaves {
-			t.chase(o, 1, 0)
+		if x.leaves = far < lanceTurns && !t.odd() && t.lanceLeaves(o, far, lanceNear, 1); x.leaves {
+			return
+		}
+		stood, m, here := !t.walking(), &t.m.mind, t.legs().Pos
+		there := t.lanceArrives(o, here)
+		if t.mount != nil { // it moves on once more before it hears of this
+			if there = t.lanceArrives(o, plus(here, x.pace)); there {
+				t.halt()
+			}
+			here = plus(here, overlay(x.pace, lanceGlides, 0, lanceGlides))
+		}
+		if !there || t.walking() {
+			if t.legs().OnGround || t.m.fluids.Water > 0 || t.m.fluids.Lava > 0 { // one that has just appeared would wait after its first try
+				t.chase(o, t.rushes(), 1)
+				t.centers()
+			}
+		} else if stood && m.from != blockAt(here) && t.mayLook() { // the way from here is another one
+			t.walk(o.Body.Pos, t.rushes(), 1)
+			m.way = slices.Insert(m.way, 0, m.from)
 		}
 	}, end: func(t *thought) {
 		of(t).held = 0
@@ -99,19 +139,29 @@ func charges(rank int8, tires bool) goal {
 	}}
 }
 
-// lanceLeaves starts to walk away from somebody, as far as there is a way. Where it wants to be may lie behind a wall.
-func (t *thought) lanceLeaves(o *entity.Entity) bool {
+// lanceArrives reports whether a being at some place has come to the end of its way to somebody, in the block next to that one.
+func (t *thought) lanceArrives(o *entity.Entity, at geom.Vec3) bool {
+	mid, half := middle(blockAt(o.Body.Pos)), t.leeway()
+	x, z := math.Abs(at.X-mid.X), math.Abs(at.Z-mid.Z)
+	return t.m.mind.at >= len(t.m.mind.way)-1 && min(x, z) < half && max(x, z) < 1+half
+}
+
+// lanceLeaves starts to walk away from somebody who is some blocks away, as far as there is a way. Where it wants to be may lie behind a wall.
+func (t *thought) lanceLeaves(o *entity.Entity, far, least, more float64) bool {
 	if !t.mayLook() {
 		return false
 	}
-	here := blockAt(t.b.Pos)
-	for range placeTries {
-		x, z := t.m.mind.dice.spread(lanceSide), t.m.mind.dice.spread(lanceSide)
-		if float64(x)*(t.b.Pos.X-o.Body.Pos.X)+float64(z)*(t.b.Pos.Z-o.Body.Pos.Z) < 0 {
-			x, z = -x, -z
-		}
-		if to := middle(geom.BlockPos{X: here.X + x, Y: here.Y, Z: here.Z + z}); between(to, o.Body.Pos) >= lanceAway*lanceAway {
-			return t.leave(to, 1)
+	if least -= far; t.mount != nil {
+		least += lanceRides
+	}
+	here, most, dice := blockAt(t.b.Pos), least+more, &t.m.mind.dice
+	least = max(least, 0)
+	away := math.Atan2(t.b.Pos.Z-o.Body.Pos.Z, t.b.Pos.X-o.Body.Pos.X)
+	for range lanceTries {
+		sin, cos := math.Sincos(away + (dice.share()-0.5)*math.Pi)
+		long := (least + math.Sqrt(dice.share())*(most-least)) * math.Sqrt2
+		if x, z := long*cos, long*sin; max(math.Abs(x), math.Abs(z)) <= most {
+			return t.leave(middle(geom.BlockPos{X: here.X + int32(math.Floor(x)), Y: here.Y, Z: here.Z + int32(math.Floor(z))}), t.rushes())
 		}
 	}
 	return false
@@ -137,10 +187,8 @@ func lanceHits(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	}
 	var victims []*entity.Entity
 	r.ents.InBox(entity.Grow(geom.AABB{Min: eyes, Max: eyes}, most+margin, most+margin, most+margin), func(o *entity.Entity) bool {
-		if o != e && hittable(o) && o.ID != e.Vehicle && o.Vehicle != e.ID && (o.Vehicle == 0 || o.Vehicle != e.Vehicle) && !x.spares(o.ID) {
-			if _, _, ok := entity.Clip(entity.Grow(o.Body.Box(), margin, margin, margin), from, to); ok {
-				victims = append(victims, o)
-			}
+		if o != e && hittable(o) && o.ID != e.Vehicle && o.Vehicle != e.ID && (o.Vehicle == 0 || o.Vehicle != e.Vehicle) && !x.spares(o.ID) && pierces(o.Body.Box(), margin, from, to) {
+			victims = append(victims, o)
 		}
 		return true
 	})
@@ -150,11 +198,7 @@ func lanceHits(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 		if !s.still(r, e, m) || !s.in(r, o) {
 			continue
 		}
-		pace := o.Body.Vel
-		if p, ok := o.Logic.(*Player); ok {
-			pace = p.pace
-		}
-		gap := max(own-along(pace), 0)
+		gap := max(own-along(paceOf(o)), 0)
 		meets := func(name string) bool {
 			c, ok := about.Compound(name)
 			return ok && held <= number(c, longestKey, math.MaxInt32) && own >= lanceEase*decimal(c, leastSpeedKey, 0) && gap >= lanceEase*decimal(c, leastGapKey, 0)

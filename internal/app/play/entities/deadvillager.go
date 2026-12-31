@@ -35,6 +35,7 @@ type deadVillager struct {
 
 	loose   bool // nobody has told its job, so clients do not hear of the one that it drew
 	settled bool // its job is final, which newer clients want to know
+	lance
 }
 
 func zombieVillager(zombie *species, remedies *[]registry.State) *species {

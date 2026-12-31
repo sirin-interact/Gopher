@@ -68,14 +68,9 @@ func camelKind() *species {
 func camelHuskKind() *species {
 	k := camelKind()
 	k.voice, k.diet, k.breeds, k.gills, k.spawns = "camel_husk", "minecraft:camel_husk_food", false, true, nil // husks bring it
+	k.rush = 4
 	k.clings = true
-	uses := steedUses(steedWays{meals: camelHuskMeals[:], wild: true})
-	k.uses = func(s *Entities, c *click) (done, swings bool) {
-		if s.ownEgg(c) && s.modernMounts(c.e) {
-			return true, false
-		}
-		return uses(s, c)
-	}
+	k.uses = steedUses(steedWays{meals: camelHuskMeals[:], wild: true, bars: func(*Entities, *entity.Entity) bool { return true }})
 	k.sound, k.balks = mountSound("camel_husk", "", horseLoud), monsterRides
 	k.pairs = func(_, _ *entity.Entity) bool { return false } // not even when its data say that it is in love
 	return k
@@ -91,7 +86,7 @@ func (x *Camel) load(s *Entities, e *entity.Entity, c *nbt.Compound) {
 
 func (x *Camel) save(s *Entities, c *nbt.Compound) {
 	x.Steed.save(s, c)
-	note(c, "LastPoseTick", x.Since, x.Since == 0)
+	c.Put("LastPoseTick", x.Since)
 }
 
 func (x *Camel) show(s *Entities, e *entity.Entity) {

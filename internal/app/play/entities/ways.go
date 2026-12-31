@@ -91,6 +91,7 @@ func (s *Entities) Follow(e *entity.Entity, way Way, to geom.Vec3, pace float64)
 		return false
 	}
 	m := &t.m.mind
+	t.setsOut()
 	m.way, m.at, m.pace = append(m.way[:0], way.Places...), way.Next, pace
 	m.origin, m.slow, m.goal = t.b.Pos, 0, to
 	m.rule.straightens()

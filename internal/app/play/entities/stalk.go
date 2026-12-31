@@ -131,6 +131,7 @@ func (t *thought) stalksUpTo(o *entity.Entity, pace float64, near bool) {
 			t.halt()
 		}
 	case here == there:
+		t.setsOut()
 		m.way, m.at, m.goal, m.from, m.origin, m.slow = append(m.way[:0], here), 0, o.Body.Pos, here, t.b.Pos, 0
 	case !t.odd() && (!near || !t.sees(o)):
 		t.chase(o, pace, 1)

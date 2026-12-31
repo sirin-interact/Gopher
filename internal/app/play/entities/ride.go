@@ -16,6 +16,7 @@ type riding struct {
 	pace  func(s *Entities, e *entity.Entity, m *Mob) float64                   // most blocks per tick
 	leaps func(s *Entities, e *entity.Entity, m *Mob, x *ridden, share float64) // nil: it cannot jump
 	flies bool
+	early bool // its foals wear saddles
 }
 
 // ridden is what a mount knows of the way its client takes. Natures of mounts embed it.

@@ -5,6 +5,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
@@ -19,6 +20,12 @@ type ZombieHorse struct {
 
 const undeadPanic = 2 // place of the goal among those of undead horses
 
+func (x *SkeletonHorse) save(s *Entities, c *nbt.Compound) {
+	x.Steed.save(s, c)
+	on, _ := c.Bool(savedTrap)
+	c.PutBool(savedTrap, on).Put(savedTrapTime, number(c, savedTrapTime, 0))
+}
+
 // show also tames those that a trap has brought, which only say so in what is saved of them.
 func (x *SkeletonHorse) show(s *Entities, e *entity.Entity) {
 	if tame, _ := e.Extra.Bool("Tame"); tame {
@@ -27,23 +34,20 @@ func (x *SkeletonHorse) show(s *Entities, e *entity.Entity) {
 	x.Steed.show(s, e)
 }
 
-func undeadHorseKind(voice string, meals []steedMeal, diet key.Key, wild bool) *species {
+func undeadHorseKind(voice string, diet key.Key, ways steedWays) *species {
 	k := mountable(animal(voice, 1.2, 1.25, 1, diet), &riding{holds: steedHolds, pace: horsePace, leaps: horseLeaps})
 	k.goals = []goal{
 		staysAfloat(0), steedBucks(1, steedHurry), mountPanics(1, steedHurry), tempted(3, 1.25), followsParent(4, 1), stroll(5, horseStrolls), watches(6, 6), glances(7), horseStirs(6),
 	}
 	k.nature = func() nature { return &Steed{} }
+	k.rides.early = true
 	k.born, k.breeds, k.gills = undeadHorseBorn, false, true
-	k.act = func(t *thought) {
-		horseLives(t)
-		t.staysFoal()
-	}
-	k.uses = steedUses(steedWays{meals: meals, wild: wild})
+	k.act, k.uses = horseLives, steedUses(ways)
 	return k
 }
 
 func skeletonHorseKind() *species {
-	k := undeadHorseKind("skeleton_horse", nil, "", false)
+	k := undeadHorseKind("skeleton_horse", "", steedWays{nurses: "minecraft:horse_food"})
 	k.goals[0].begin = func(*thought) bool { return false } // it sinks
 	k.nature = func() nature { return &SkeletonHorse{} }
 	k.sleek = true
@@ -58,10 +62,11 @@ func skeletonHorseKind() *species {
 }
 
 func zombieHorseKind() *species {
-	k := undeadHorseKind("zombie_horse", zombieHorseMeals[:], "minecraft:zombie_horse_food", true)
+	k := undeadHorseKind("zombie_horse", "minecraft:zombie_horse_food", steedWays{meals: zombieHorseMeals[:], wild: true, bars: func(s *Entities, e *entity.Entity) bool { return !s.modernMounts(e) }})
 	k.burns, k.shade, k.balks = true, BodyArmor, monsterRides
 	k.sound = mountSound("zombie_horse", "", horseLoud)
 	k.nature = func() nature { return &ZombieHorse{} }
+	k.rush = 1.4
 	lives := k.act
 	k.act = func(t *thought) {
 		if x := t.m.Nature.(*ZombieHorse); x.brings {
@@ -87,20 +92,12 @@ func undeadHorsesAlter(s *Entities, kinds map[string]*species) {
 	for _, class := range [...]string{"SkeletonHorse", "ZombieHorse"} {
 		goals := kinds[class].goals
 		kinds[class].goals = append(goals[:undeadPanic:undeadPanic], goals[undeadPanic+1:]...)
+		kinds[class].stunts = true
 	}
 }
 
 // modernMounts reports whether a mount follows the rules of 26.1 and later.
 func (s *Entities) modernMounts(e *entity.Entity) bool { return s.locks[e.Type] != entity.NoSlot }
-
-// staysFoal keeps the foals of undead horses from growing up in newer versions.
-func (t *thought) staysFoal() {
-	if t.m.Baby() && t.m.Growth > forever/2 && t.w.s.modernMounts(t.e) {
-		t.plan(deed{do: steedStaysFoal})
-	}
-}
-
-func steedStaysFoal(s *Entities, e *entity.Entity, _ *Mob, _ *deed) { s.SetGrowth(e, forever) }
 
 func undeadHorseBorn(s *Entities, _ *entity.Entity, m *Mob, b *birth) {
 	if x, ok := m.Nature.(*ZombieHorse); ok {
