@@ -83,12 +83,7 @@ func (x *Steed) save(s *Entities, c *nbt.Compound) {
 	if x.owned() {
 		c.Put("Owner", uuidInts(x.Owner))
 	}
-	grazes := x.poses&steedGrazes != 0
-	tame := x.tame()
-	note(c, "Tame", switched(tame), !tame)
-	note(c, "Bred", switched(x.Bred), !x.Bred)
-	note(c, "Temper", x.Temper, x.Temper == 0)
-	note(c, "EatingHaystack", switched(grazes), !grazes)
+	c.PutBool("Tame", x.tame()).PutBool("Bred", x.Bred).Put("Temper", x.Temper).PutBool("EatingHaystack", x.poses&steedGrazes != 0)
 }
 
 func (x *Steed) show(s *Entities, e *entity.Entity) {

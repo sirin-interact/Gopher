@@ -5,6 +5,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
@@ -18,6 +19,12 @@ type ZombieHorse struct {
 }
 
 const undeadPanic = 2 // place of the goal among those of undead horses
+
+func (x *SkeletonHorse) save(s *Entities, c *nbt.Compound) {
+	x.Steed.save(s, c)
+	on, _ := c.Bool(savedTrap)
+	c.PutBool(savedTrap, on).Put(savedTrapTime, number(c, savedTrapTime, 0))
+}
 
 // show also tames those that a trap has brought, which only say so in what is saved of them.
 func (x *SkeletonHorse) show(s *Entities, e *entity.Entity) {
