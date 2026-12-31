@@ -62,13 +62,13 @@ type intClamped struct {
 func (v intClamped) draw(r random.Source) int32 { return min(max(v.source.draw(r), v.min), v.max) }
 
 type intNormal struct {
-	mean, deviation float64
+	mean, deviation float32
 	min, max        int32
 }
 
 func (v intNormal) draw(r random.Source) int32 {
-	mean := float32(v.mean) + float32(r.Gaussian())*float32(v.deviation)
-	return int32(clamp32(mean, float32(v.min), float32(v.max)))
+	drawn := v.mean + float32(float32(r.Gaussian())*v.deviation)
+	return int32(clamp32(drawn, float32(v.min), float32(v.max)))
 }
 
 // intTrapezoid draws flat over the plateau and rises to either side of it.
@@ -105,7 +105,7 @@ type floatNormal struct {
 }
 
 func (v floatNormal) draw(r random.Source) float32 {
-	return clamp32(v.mean+float32(r.Gaussian())*v.deviation, v.min, v.max)
+	return clamp32(v.mean+float32(float32(r.Gaussian())*v.deviation), v.min, v.max)
 }
 
 // entry is one line of a weighted list.
@@ -138,23 +138,12 @@ func (w weighted[T]) pick(r random.Source) int {
 	return len(w.entries) - 1
 }
 
-// anchor is a height named against the world rather than against a place of its own.
-type anchor struct {
-	kind  string // absolute, above_bottom, below_top or relative_to_sea_level
-	value int32
-}
+// anchor is a height that counts from the bottom, the top or the sea of a world, or from zero.
+type anchor struct{ value, bottom, top, sea int32 }
 
 // in turns the anchor into a height of an area.
 func (a anchor) in(area *Area) int32 {
-	switch a.kind {
-	case "above_bottom":
-		return area.Bottom + a.value
-	case "below_top":
-		return area.Top - 1 - a.value
-	case "relative_to_sea_level":
-		return area.SeaLevel + a.value
-	}
-	return a.value
+	return a.value + a.bottom*area.Bottom + a.top*area.Top + a.sea*area.SeaLevel
 }
 
 // anchorKinds are the four forms of an anchor.
@@ -166,7 +155,7 @@ func readAnchor(raw json.RawMessage) (anchor, error) {
 	if err := json.Unmarshal(raw, &fields); err != nil || fields == nil {
 		return anchor{}, fmt.Errorf("%.60s is no anchor", raw)
 	}
-	for _, kind := range anchorKinds {
+	for i, kind := range anchorKinds {
 		v, ok := fields[kind]
 		if !ok {
 			continue
@@ -178,7 +167,7 @@ func readAnchor(raw json.RawMessage) (anchor, error) {
 		if len(fields) > 1 {
 			return anchor{}, fmt.Errorf("the anchor %s with more", kind)
 		}
-		return anchor{kind: kind, value: n}, nil
+		return [...]anchor{{value: n}, {value: n, bottom: 1}, {value: -1 - n, top: 1}, {value: n, sea: 1}}[i], nil
 	}
 	return anchor{}, fmt.Errorf("%w: an anchor", ErrUnsupported)
 }
@@ -307,7 +296,7 @@ func readInts(raw json.RawMessage) (ints, error) {
 		sum, entries := distribution(o, readInts)
 		v = intList{weighted[ints]{entries: entries, sum: sum}}
 	case "clamped_normal":
-		v = intNormal{mean: o.number("mean"), deviation: o.number("deviation"), min: o.integer("min_inclusive"), max: o.integer("max_inclusive")}
+		v = intNormal{mean: float32(o.number("mean")), deviation: float32(o.number("deviation")), min: o.integer("min_inclusive"), max: o.integer("max_inclusive")}
 	case "trapezoid":
 		v = intTrapezoid{min: o.integer("min"), max: o.integer("max"), plateau: o.integer("plateau", 0)}
 	default:
