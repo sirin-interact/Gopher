@@ -59,7 +59,7 @@ func TestPiglinMemories(t *testing.T) {
 	inTheNether(t, func(t *testing.T, b *lab) {
 		e, _, x := b.netherPiglin(0.5, 0.5)
 		if _, has := b.Save(e).Get("Brain"); has {
-			t.Error("one that remembers nothing saves a brain")
+			t.Error("one that remembers nothing saves a Brain")
 		}
 		x.admires, x.refuses, x.weary = 30, 40, 50
 		again := b.again(e)
@@ -455,6 +455,7 @@ func TestPiglinBabiesLeaveGrownHoglins(t *testing.T) {
 		colt, h := b.netherBaby("hoglin", 1.5, 0.5)
 		h.Still = true
 		e, m := b.netherBaby("piglin", 0.5, 0.5)
+		b.pass(1)
 		m.Nature.(*Piglin).rests = 0
 		b.until("it rides", 100, func() bool { return e.Vehicle == colt.ID })
 		x := m.Nature.(*Piglin)

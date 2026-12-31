@@ -22,6 +22,7 @@ type hooks struct {
 	falls  func(t *thought)                               // after a fall
 	moved  func(t *thought)                               // after each move, also of a dead body
 	spares func(t *thought, o *entity.Entity) bool        // whom it never hunts
+	picks  func(t *thought)                               // whom it hunts, in every tick before its goals
 	stays  func(m *Mob) bool
 	keeps  func(m *Mob, at geom.Vec3) bool // whether it is at home at a place, it goes nowhere else by itself
 	tolls  func(m *Mob) *path.Costs        // in place of costs, for those that take other ways at times
@@ -66,6 +67,7 @@ type hooks struct {
 	slack  bool      // it gets to these places also from a little farther away, and goes up or down before it goes to a side
 	airy   bool      // its ways in the water may end right above it
 	tires  bool      // before 26.4 it gives a way up after a while
+	flings bool      // its hit throws others in a way of its own
 	hurry  float64   // how much faster its babies are, as a share
 	soft   float32   // damage of a fall that it does not feel
 	rides  *riding   // nil: nobody rides it by hand
@@ -78,7 +80,7 @@ type hooks struct {
 	flock  int32     // most of them that appear at once, 0 for the usual
 	gentle bool      // appears in peaceful worlds, too
 	roves  bool      // strolls however far away all players are
-	wilful bool      // goes its own way, too, while a mob steers it
+	wilful bool      // goes its own way under mobs
 	lurks  bool      // never appears by itself
 	loner  bool      // takes no seat in boats and carts
 	shuns  bool      // takes no seat in carts
