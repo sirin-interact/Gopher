@@ -70,6 +70,14 @@ final class StackChecks {
         holds(!empty.equals(new ItemStack(Material.STONE)), "nothing equals stone");
     }
 
+    public static void airFollowsTheLoadedRegistry() {
+        var air = Stacks.of(Material.AIR, 4);
+        holds(air.isEmpty(), "air with a positive count");
+        same(Stacks.empty().kind(), air.kind());
+        same(Material.AIR, air.kind().material());
+        same(0, air.getAmount());
+    }
+
     public static void settingAirDetachesOnlyThatView() {
         HostStack original = Stacks.of(Material.STONE, 4);
         original.addUnsafeEnchantment(Enchantment.SHARPNESS, 1);
