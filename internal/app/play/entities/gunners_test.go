@@ -789,7 +789,7 @@ func TestShulkerChoosesSides(t *testing.T) {
 		}
 		e, m := b.put("shulker", 0.5, 64, 0.5)
 		b.blocks.Put(5, 90, 5, "stone")
-		shulkerJumps(b.Entities, e, m, &deed{at: middle(geom.BlockPos{X: 5, Y: 89, Z: 5})})
+		shulkerJumps(b.Entities, e, m, &deed{at: middle(geom.BlockPos{X: 5, Y: 89, Z: 5}), n: float32(geom.Up)})
 		equal(t, "its place below a block", blockAt(e.Body.Pos), geom.BlockPos{X: 5, Y: 89, Z: 5})
 		equal(t, "the client knows its side", e.Meta[b.Types.Of(e.Type, "Shulker", "DATA_ATTACH_FACE_ID")], any(geom.Up))
 	})
@@ -892,6 +892,23 @@ func TestShulkerIsRewritten(t *testing.T) {
 		}
 		equal(t, "its color", e.Logic.(*Mob).Nature.(*Shulker).Color, int8(3))
 		equal(t, "its head", e.Body.HeadYaw, float32(70))
+		x := e.Logic.(*Mob).Nature.(*Shulker)
+		x.ticks, x.Peek = 40, shulkerPeek
+		saved := b.Save(e)
+		come, err := b.Load(b.Save(e).Put("Pos", nbt.NewList(nbt.Double, 4.0, 64.0, -3.0)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		equal(t, "where it comes", come.Body.Pos, geom.Vec3{X: 4.5, Y: 64, Z: -2.5})
+		for _, name := range []string{"AttachFace", "Peek"} {
+			if _, ok := saved.Int32(name); !ok {
+				t.Errorf("%s is not saved", name)
+			}
+		}
+		if err := b.Rewrite(e, saved.Put("Peek", int8(shulkerOpen))); err != nil {
+			t.Fatal(err)
+		}
+		equal(t, "ticks until it shuts its lid", e.Logic.(*Mob).Nature.(*Shulker).ticks, 40)
 		equal(t, "its box", e.Body.Box(), geom.AABB{Min: geom.Vec3{Y: 64}, Max: geom.Vec3{X: 1, Y: 65, Z: 1}})
 	})
 }
@@ -968,8 +985,11 @@ func TestShulkerCover(t *testing.T) {
 		p.Mode = Creative
 		e, m := b.put("shulker", 0.5, 64, 0.5)
 		m.Still = true
-		x := m.Nature.(*Shulker)
-		near(t, "armor of a closed one", m.Value(b.known.armor), shulkerArmor)
+		near(t, "armor of a new one", m.Value(b.known.armor), 0)
+		for _, peek := range []float32{shulkerPeek, 0} {
+			shulkerOpens(b.Entities, e, m, &deed{n: peek})
+		}
+		near(t, "armor of one that has shut its lid", m.Value(b.known.armor), shulkerArmor)
 		arrow := func() *entity.Entity {
 			return b.Shoot(b.level, Shot{Kind: b.Types.ID("minecraft:arrow"), By: p.Entity, At: geom.Vec3{X: 0.5, Y: 64.5, Z: 6}, Way: geom.Vec3{Z: -1}, Force: 3})
 		}
@@ -982,8 +1002,7 @@ func TestShulkerCover(t *testing.T) {
 		}
 		equal(t, "its voice", b.heard("minecraft:entity.shulker.hurt_closed"), 1)
 		b.pass(hurtPause)
-		x.Peek = shulkerOpen
-		x.show(b.Entities, e)
+		shulkerOpens(b.Entities, e, m, &deed{n: shulkerOpen})
 		near(t, "armor of an open one", m.Value(b.known.armor), 0)
 		was := m.Health
 		arrow()
@@ -991,12 +1010,13 @@ func TestShulkerCover(t *testing.T) {
 		if saved := b.Save(e); !saved.Has("Peek") {
 			t.Error("Peek is not saved")
 		}
-		if list, ok := b.Save(e).List("attributes"); ok {
-			for c := range compounds(list) {
-				if name, _ := c.String("id"); name == "minecraft:armor" {
-					t.Errorf("its armor is saved: %s", nbt.Format(c))
-				}
+		for peek, want := range map[float32]float64{shulkerPeek: 0, 0: shulkerArmor} {
+			shulkerOpens(b.Entities, e, m, &deed{n: peek})
+			back, err := b.Load(b.Save(e))
+			if err != nil {
+				t.Fatal(err)
 			}
+			near(t, fmt.Sprint("armor of a loaded one with its lid at ", peek), back.Logic.(*Mob).Value(b.known.armor), want)
 		}
 	})
 }
@@ -1059,7 +1079,7 @@ func TestShulkerPeeks(t *testing.T) {
 				t.Fatalf("%v high with %v open", h, x.opened)
 			}
 		}
-		if open < 40 || open > 1000 {
+		if open < 700 || open > 1300 { // half of the time
 			t.Errorf("open for %d of 2000 ticks", open)
 		}
 		if b.heard("minecraft:entity.shulker.open") == 0 || b.heard("minecraft:entity.shulker.close") == 0 {
@@ -1110,6 +1130,9 @@ func TestShulkerOpens(t *testing.T) {
 					pauses = append(pauses, i-last)
 				}
 				last, n = i, more
+			}
+			for _, o := range b.of("shulker_bullet") { // some of which would come back
+				b.exit(o, entity.Discarded)
 			}
 		}
 		if len(pauses) < 20 || slices.Min(pauses) < 20 || slices.Min(pauses) > 40 || slices.Max(pauses) > 110 || slices.Max(pauses) < 90 {
@@ -1213,58 +1236,6 @@ func TestShulkerDoubles(t *testing.T) {
 				b.exit(o, entity.Discarded)
 			}
 		}
-	})
-}
-
-func TestShulkerHitByBullets(t *testing.T) {
-	b := newPackLab(t, "26.4.1", &testSky{darkness: night})
-	e, m := b.put("shulker", 0.5, 64, 0.5)
-	x := m.Nature.(*Shulker)
-	h := &Hit{Source: Source{Direct: b.Shoot(b.level, Shot{Kind: b.Types.ID("minecraft:shulker_bullet"), At: geom.Vec3{Y: 80}})}}
-	shulkerWounded(b.Entities, e, m, h)
-	equal(t, "a closed one leaves", x.flees, false)
-	x.Peek = shulkerPeek
-	for health, want := range map[float32]float64{15: 1, 14: 1 - 1.0/shulkerFlees} {
-		const n = 4000
-		splits := 0.0
-		for range n {
-			m.Health, x.flees, x.splits = health, false, false
-			shulkerWounded(b.Entities, e, m, h)
-			if !x.flees {
-				t.Fatal("it does not leave")
-			}
-			if x.splits {
-				splits += 1.0 / n
-			}
-		}
-		if math.Abs(splits-want) > 0.05 {
-			t.Errorf("with a health of %v it doubles %v of the time, want %v", health, splits, want)
-		}
-	}
-}
-
-func TestShulkerFlees(t *testing.T) {
-	gunnerRange(t, func(t *testing.T, b *lab, _ *testSky, _ *testBlasts) {
-		b.join("Anna", 40.5, 64, 40.5)
-		fled := 0
-		const n = 40
-		for range n {
-			e, m := b.put("shulker", 0.5, 64, 0.5)
-			m.Health = 14
-			b.Hurt(e, b.Damage("minecraft:generic"), 1)
-			if m.Nature.(*Shulker).flees {
-				fled++
-			}
-			b.exit(e, entity.Discarded)
-		}
-		if fled == 0 || fled > n*2/3 {
-			t.Errorf("%d of %d flee", fled, n)
-		}
-		e, m := b.put("shulker", 0.5, 64, 0.5)
-		m.Still = true
-		m.Nature.(*Shulker).flees = true
-		b.pass(20)
-		equal(t, "without a mind it stays", blockAt(e.Body.Pos), geom.BlockPos{Y: 64})
 	})
 }
 

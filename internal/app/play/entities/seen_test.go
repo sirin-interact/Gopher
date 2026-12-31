@@ -111,6 +111,11 @@ func TestClientsSeeShulkers(t *testing.T) {
 			}
 			e, m := b.put("shulker", 0.5, 70, 0.5)
 			w.pass(8)
+			for still, was := 0, e.Body.HeadYaw; still < 4; still, was = still+1, e.Body.HeadYaw { // it may look around
+				if w.pass(1); e.Body.HeadYaw != was {
+					still = 0
+				}
+			}
 			equal(t, "side", m.Nature.(*Shulker).Face, side)
 			w.check(fmt.Sprint("new at side ", side), e, middle(from))
 			b.aimAt(m, p.Entity)
