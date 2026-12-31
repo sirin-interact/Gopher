@@ -21,6 +21,12 @@ import (
 // screen notes what players are shown.
 type screen struct{ *game }
 
+func (s screen) ShowAll(to []Player, m out.Message) {
+	for _, p := range to {
+		s.Show(p, m)
+	}
+}
+
 func (s screen) Show(p Player, m out.Message) {
 	said := ""
 	switch m := m.(type) {

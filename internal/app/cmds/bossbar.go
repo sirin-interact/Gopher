@@ -22,9 +22,23 @@ type bossBar struct {
 	value, max int32
 	progress   *float32 // of a plugin, which knows no numbers
 	hidden     bool
-	viewers    []entity.UUID
+	viewers    audience
 	flags      uint8
 	rest       *nbt.Compound // as it was saved
+}
+
+// audience is who sees a bar. There may be thousands, and plugins let them come one by one.
+type audience struct {
+	list []entity.UUID // in the order in which it is saved
+	has  map[entity.UUID]bool
+}
+
+func audienceOf(ids []entity.UUID) audience {
+	a := audience{ids, make(map[entity.UUID]bool, len(ids))}
+	for _, id := range ids {
+		a.has[id] = true
+	}
+	return a
 }
 
 var (
@@ -73,7 +87,7 @@ func (c *Commands) bossBars() *barShelf {
 		b := newBossBar(key.Key(name))
 		b.rest = saved
 		b.read(saved)
-		b.viewers = uuidsIn(saved, "Players")
+		b.viewers = audienceOf(uuidsIn(saved, "Players"))
 		d.list = append(d.list, b)
 	}
 	return d
@@ -146,7 +160,7 @@ func (b *bossBar) save() *nbt.Compound {
 		saved = b.rest.Clone()
 	}
 	players := nbt.NewList(nbt.IntArray)
-	for _, id := range b.viewers {
+	for _, id := range b.viewers.list {
 		players.Append(entity.UUID(id).Ints())
 	}
 	saved.Put("Name", b.title.Value).PutBool("Visible", !b.hidden).Put("Value", b.value).Put("Max", b.max).
@@ -221,40 +235,52 @@ func (c *Commands) ChangeBar(name key.Key, change *nbt.Compound) bool {
 			}
 		}
 	}
-	next := b.viewers
-	if change.Has("Players") {
-		next = uuidsIn(change, "Players")
+	if slices.ContainsFunc([]string{"Players", barCome, barGo}, change.Has) {
+		c.setViewers(b, b.viewers.after(change))
 	}
-	left := uuidsIn(change, barGo)
-	next = slices.DeleteFunc(slices.Clone(next), func(id entity.UUID) bool { return slices.Contains(left, id) })
-	for _, id := range uuidsIn(change, barCome) {
-		if !slices.Contains(next, id) {
-			next = append(next, id)
-		}
-	}
-	c.setViewers(b, next)
 	return true
 }
 
+// after is who sees a bar once a plugin has changed that.
+func (a audience) after(change *nbt.Compound) audience {
+	ids := a.list
+	if change.Has("Players") {
+		ids = uuidsIn(change, "Players")
+	}
+	left := audienceOf(uuidsIn(change, barGo))
+	next := audienceOf(slices.DeleteFunc(slices.Clone(ids), func(id entity.UUID) bool { return left.has[id] }))
+	for _, id := range uuidsIn(change, barCome) {
+		if !next.has[id] {
+			next.list, next.has[id] = append(next.list, id), true
+		}
+	}
+	return next
+}
+
 // setViewers changes who sees a bar and tells them. It reports whether anybody comes or goes who is online.
-func (c *Commands) setViewers(b *bossBar, next []entity.UUID) (changed bool) {
+func (c *Commands) setViewers(b *bossBar, next audience) (changed bool) {
+	var come, gone []Player
 	for _, p := range c.env.Players.Online() {
 		id := p.Body().UUID
-		was, is := slices.Contains(b.viewers, id), slices.Contains(next, id)
-		if was == is {
-			continue
+		switch was, is := b.viewers.has[id], next.has[id]; {
+		case is && !was:
+			come = append(come, p)
+		case was && !is:
+			gone = append(gone, p)
 		}
-		if changed = true; b.hidden {
-			continue
-		}
-		op := uint8(barRemove)
-		if is {
-			op = barAdd
-		}
-		c.env.Display.Show(p, b.message(op))
 	}
 	b.viewers = next
-	return changed
+	if !b.hidden {
+		c.tellBar(come, b, barAdd)
+		c.tellBar(gone, b, barRemove)
+	}
+	return len(come)+len(gone) > 0
+}
+
+func (c *Commands) tellBar(to []Player, b *bossBar, op uint8) {
+	if len(to) > 0 {
+		c.env.Display.ShowAll(to, b.message(op))
+	}
 }
 
 // RemoveBar takes a bar away from everybody. It is false when there is none.
@@ -282,11 +308,10 @@ func (c barsOf) Names() []key.Key {
 }
 
 func (c barsOf) SetBar(name key.Key, most bool, value int32) bool {
-	i := slices.IndexFunc(c.bossBars().list, func(b *bossBar) bool { return b.name == name })
-	if i < 0 {
+	b := c.barNamed(name)
+	if b == nil {
 		return false
 	}
-	b := c.bossBars().list[i]
 	if most {
 		c.fillBar(b, &b.max, value)
 	} else {
@@ -423,7 +448,7 @@ func (c *Commands) barOf(line *command.Context) (*bossBar, error) {
 
 func (c *Commands) viewersOf(b *bossBar) (seen []Player) {
 	for _, p := range c.env.Players.Online() {
-		if slices.Contains(b.viewers, p.Body().UUID) {
+		if b.viewers.has[p.Body().UUID] {
 			seen = append(seen, p)
 		}
 	}
@@ -442,15 +467,13 @@ func (c *Commands) tellViewers(b *bossBar, op uint8) {
 	if b.hidden && op != barRemove {
 		return
 	}
-	for _, p := range c.viewersOf(b) {
-		c.env.Display.Show(p, b.message(op))
-	}
+	c.tellBar(c.viewersOf(b), b, op)
 }
 
 // Welcome shows a player who comes back the boss bars that it saw.
 func (c *Commands) Welcome(p Player) {
 	for _, b := range c.bossBars().list {
-		if !b.hidden && slices.Contains(b.viewers, p.Body().UUID) {
+		if !b.hidden && b.viewers.has[p.Body().UUID] {
 			c.env.Display.Show(p, b.message(barAdd))
 		}
 	}
@@ -545,7 +568,7 @@ func (c *Commands) showBar(src *Source, line *command.Context) (int, error) {
 	for _, p := range targets {
 		next = append(next, p.Body().UUID)
 	}
-	if !c.setViewers(b, next) {
+	if !c.setViewers(b, audienceOf(next)) {
 		return 0, command.Fail("commands.bossbar.set.players.unchanged")
 	}
 	if c.bossBars().changed = true; len(targets) == 0 {
