@@ -14,10 +14,9 @@ import (
 )
 
 const (
-	snowGolemOdds   = 5 // one of so many looks for a monster, two ticks apart
+	snowGolemOdds   = 10 // one of so many tries to find a monster
 	snowGolemPace   = 1.25
 	snowGolemReach  = 10 // blocks up to which it comes close
-	snowGolemSight  = 5  // ticks for which it has to see somebody before it stops
 	snowGolemPause  = 20 // ticks between two snowballs
 	snowGolemForce  = 1.6
 	snowGolemSpread = 12
@@ -35,7 +34,6 @@ const (
 type SnowGolem struct {
 	Pumpkin bool
 
-	saw  int32 // ticks for which it has seen its target
 	land *snowGolemLand
 }
 
@@ -126,34 +124,28 @@ func snowGolemSnows(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	}
 }
 
-// snowGolemThrows makes a snow golem throw snowballs at its target as soon as it sees it, also on its way there.
+// snowGolemThrows makes a snow golem throw snowballs at its target, from farther away when it cannot get closer.
 func snowGolemThrows(rank int8) goal {
 	hunting := func(t *thought) bool { return t.prey() != nil }
 	return goal{name: "ranged_attack", rank: rank, uses: walks | looks, each: true, begin: func(t *thought) bool {
-		if !hunting(t) {
-			return false
-		}
-		t.m.mind.failed, t.m.mind.rest, t.m.Nature.(*SnowGolem).saw = 0, snowGolemPause+1, 0
-		return true
+		t.m.mind.failed = 0
+		return hunting(t)
 	}, stay: hunting, run: func(t *thought) {
-		m, x, o := &t.m.mind, t.m.Nature.(*SnowGolem), t.prey()
+		m, o := &t.m.mind, t.prey()
 		if m.rest > 0 {
 			m.rest--
 		}
 		if o == nil {
 			return
 		}
-		seen := t.sees(o)
-		if x.saw++; !seen {
-			x.saw = 0
-		}
-		if x.saw >= snowGolemSight && between(o.Body.Pos, t.b.Pos) <= snowGolemReach*snowGolemReach {
+		seen, near := t.sees(o), between(o.Body.Pos, t.b.Pos) <= snowGolemReach*snowGolemReach
+		if seen && near {
 			t.halt()
-		} else if t.b.OnGround || t.m.fluids.Water > 0 {
+		} else {
 			t.chase(o, snowGolemPace, 0)
 		}
 		t.lookAtEntity(o, 30)
-		if m.rest == 0 && seen {
+		if stuck := m.failed > 0 && !t.walking(); m.rest == 0 && seen && (near || stuck) {
 			m.rest = snowGolemPause
 			t.plan(deed{do: snowGolemShoots, other: o.ID})
 		}

@@ -21,6 +21,7 @@ const (
 	ironGolemSulks     = 4671 // the last version of data in which it stays angry at a player who turns creative
 	ironGolemRage      = 400  // ticks, at least
 	ironGolemRageMore  = 380
+	ironGolemOdds      = 3    // one of so many looks for a monster, two ticks apart
 	ironGolemBuilt     = 1    // bit of its flags
 	ironGolemSide      = 10.0 // blocks in which it looks after villagers and hunts their enemies
 	ironGolemUp        = 8.0
@@ -43,8 +44,8 @@ type IronGolem struct {
 
 func ironGolem(prey *[]registry.ID) *species {
 	return &species{
-		goals: []goal{fightsOn(1, 1, nil), ironGolemReturns(4, 0.6), ironGolemPatrols(5, 0.6), ironGolemGives(5), watches(7, 6), glances(8)},
-		hunts: []goal{ironGolemAvenges(1), strikesBack(2, false), ironGolemRages(3), remembers(huntsAny(3, huntOdds, prey, nil))},
+		goals: []goal{fightsOn(1, 1, nil), ironGolemNears(2, 0.9), ironGolemReturns(4, 0.6), ironGolemPatrols(4, 0.6), ironGolemGives(5), watches(7, 6), glances(8)},
+		hunts: []goal{ironGolemAvenges(1), strikesBack(2, false), ironGolemRages(3), remembers(huntsAny(3, ironGolemOdds, prey, nil))},
 		costs: path.Plain, voice: "iron_golem", loud: 1, gills: true,
 		nature: func() nature { return &IronGolem{Fury: Fury{Until: calm}} },
 		act:    ironGolemActs(prey), hit: ironGolemLifts,
@@ -173,6 +174,18 @@ func ironGolemAvenges(rank int8) goal {
 	}, stay: func(t *thought) bool { return t.prey() != nil }, end: gives}
 }
 
+// ironGolemNears takes an iron golem somewhere in the direction of its target, until it runs at it.
+func ironGolemNears(rank int8, pace float64) goal {
+	return goal{name: "move_towards_target", rank: rank, uses: walks, begin: func(t *thought) bool {
+		o := t.prey()
+		if o == nil || !t.mayLook() {
+			return false
+		}
+		to, ok := t.spot(16, 7, &geom.Vec3{X: 2*t.b.Pos.X - o.Body.Pos.X, Z: 2*t.b.Pos.Z - o.Body.Pos.Z}, true)
+		return ok && t.leave(to, pace)
+	}, stay: walking, end: halts}
+}
+
 // ironGolemRages makes an iron golem hunt again whom it is still angry at.
 func ironGolemRages(rank int8) goal {
 	return goal{name: "iron_golem_defend_village", rank: rank, uses: aims, begin: func(t *thought) bool {
@@ -217,8 +230,8 @@ func ironGolemGives(rank int8) goal {
 		if t.m.mind.dice.below(ironGolemGiftOdds) != 0 || !t.w.room.sunny || !peaceful(t) {
 			return false
 		}
-		o := t.closest(ironGolemGiftSide, ironGolemGiftUp, func(o *entity.Entity, m *Mob) bool {
-			return !m.Baby() && t.w.s.data.Tagged(entityTypes, "minecraft:candidate_for_iron_golem_gift", o.Type)
+		o := t.closest(ironGolemGiftSide, ironGolemGiftUp, func(o *entity.Entity, _ *Mob) bool {
+			return between(o.Body.Pos, t.b.Pos) <= ironGolemGiftSide*ironGolemGiftSide && t.w.s.data.Tagged(entityTypes, "minecraft:candidate_for_iron_golem_gift", o.Type)
 		})
 		if o == nil {
 			return false

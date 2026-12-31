@@ -15,6 +15,8 @@ type Llama struct {
 	ahead, behind entity.ID // in a caravan
 	spits         int32     // age from which on it can spit again
 	wronged       entity.ID // who has hurt it or its trader, until it spits
+	hated         entity.ID // whom it spits at or walks to
+	saw           int32     // ticks for which it has seen that one
 	noticed       int32     // age of its trader then
 }
 
@@ -33,9 +35,11 @@ const (
 	llamaGains     = 0.03 // share of children that are stronger
 	spitEvery      = 40   // ticks, also before the first
 	spitReach      = 20.0
-	llamaUp        = 4     // blocks up and down that it looks for wolves
+	llamaUp        = 4     // blocks up and down that it looks for foes of its trader
+	spitWolves     = 4.0   // blocks in which it looks for wolves
+	spitSight      = 5     // ticks for which it has to see somebody before it stops to spit
 	traderLlamaFor = 47999 // ticks that one stays
-	asksTrader     = 20    // ticks between two looks at how long its trader stays
+	llamaHeels     = 2     // pace at which it follows its lead
 
 	caravanMost  = 10
 	caravanSide  = 9.0 // blocks in which a llama looks for one to follow
@@ -44,6 +48,7 @@ const (
 
 	// Start values.
 	spitSpeed    = 1.5
+	spitAhead    = 0.5 // blocks before the body where it starts
 	spitSpread   = 10
 	caravanPace  = 2.1
 	caravanNear  = 2.0 // blocks
@@ -52,7 +57,7 @@ const (
 )
 
 // llamaFoes are the classes besides illagers that the llamas of a trader spit at.
-var llamaFoes = [...]string{"Zombie", "Husk", "Drowned", "ZombieVillager"}
+var llamaFoes = [...]string{"Zombie", "Husk", "Drowned", "ZombieVillager", "Frostbite"}
 
 func llamaKind(flees float64, wolves *[]registry.ID) *species {
 	k := mountable(animal("llama", 2, 1.25, 1, "minecraft:llama_tempt_items"), &riding{holds: func(*Entities, *Player, *entity.Entity, *Mob) bool { return false }})
@@ -60,7 +65,7 @@ func llamaKind(flees float64, wolves *[]registry.ID) *species {
 		staysAfloat(0), steedBucks(1, steedHurry), mountPanics(1, flees), llamaFollows(2), llamaSpits(3, 1.25), breeds(4, 1), tempted(5, 1.25), followsParent(6, 1), stroll(7, 0.7),
 		watches(8, 6), glances(9),
 	}
-	k.hunts = []goal{llamaStrikesBack(1), huntsUp(2, huntOdds, llamaUp, wolves, llamaScares)}
+	k.hunts, k.heels = []goal{llamaStrikesBack(1), llamaHuntsWolves(2, wolves)}, llamaHeels
 	k.nature, k.act = func() nature { return &Llama{} }, llamaLives
 	k.born, k.begets, k.bears, k.pairs = llamaBorn, llamaBegets, llamaBears, llamaPairs
 	k.uses = steedUses(steedWays{meals: llamaMeals[:], wild: true, stays: llamaStays})
@@ -71,7 +76,7 @@ func llamaKind(flees float64, wolves *[]registry.ID) *species {
 
 func traderLlamaKind(wolves, foes *[]registry.ID) *species {
 	k := llamaKind(2, wolves)
-	k.hunts = []goal{llamaStrikesBack(1), llamaGuards(1), huntsUp(2, huntOdds, llamaUp, wolves, llamaScares), huntsUp(2, huntOdds, llamaUp, foes, nil)}
+	k.hunts = []goal{llamaStrikesBack(1), llamaGuards(1), llamaHuntsWolves(2, wolves), huntsUp(2, huntOdds, llamaUp, foes, nil)}
 	k.nature, k.act, k.spawns, k.dreads = func() nature { return &TraderLlama{Leaves: traderLlamaFor} }, traderLlamaLives, nil, usualDread
 	return k
 }
@@ -132,7 +137,7 @@ func llamaBears(s *Entities, child, a, b *entity.Entity) {
 // --- spit ---------------------------------------------------------------------------------------------------------------
 
 func llamaSpit() *flight {
-	return &flight{gravity: 0.06, drag: float64(float32(0.99)), wetDrag: float64(float32(0.99)), harm: "minecraft:spit", lands: llamaHits, aloof: true, course: course{dries: llamaSpitDries}}
+	return &flight{gravity: 0.06, drag: float64(float32(0.99)), wetDrag: float64(float32(0.99)), harm: "minecraft:spit", lands: llamaHits, aloof: true, piercing: true, late: true, course: course{dries: llamaSpitDries}}
 }
 
 func llamaHits(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entity) {
@@ -141,13 +146,13 @@ func llamaHits(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Enti
 	}
 }
 
-// llamaSpitDries ends spit in water, and where it touches nothing but blocks. That may be a sign or a flower, too.
+// llamaSpitDries ends spit in fluids. It flies on through whatever else holds nobody up.
 func llamaSpitDries(w *worker, e *entity.Entity, x *Projectile) bool {
 	if x.wet {
 		return true
 	}
 	for p := range cellsIn(e.Body.Box()).all() {
-		if state, _ := w.room.Blocks.Get(p); w.s.data.States[state].Flags&registry.Air != 0 {
+		if state, _ := w.room.Blocks.Get(p); w.s.data.Fluids[w.s.data.States[state].Fluid].Amount == 0 {
 			return false
 		}
 	}
@@ -170,26 +175,39 @@ func llamaStrikesBack(rank int8) goal {
 
 // llamaSpits keeps a llama in the reach of its target and spits. Who has hurt it gets off with one, unless it is on a lead.
 func llamaSpits(rank int8, pace float64) goal {
-	hates := func(t *thought) bool { return t.prey() != nil && len(t.e.Riders) == 0 }
+	hates := func(t *thought) *entity.Entity {
+		x, o := t.m.Nature.(caravaner).llama(), t.prey()
+		if o != nil {
+			x.hated = o.ID
+		} else if t.walking() {
+			o = t.fair(t.w.room.ents.ByID(x.hated)) // it goes to the end of its way to somebody whom it has forgotten
+		}
+		return o
+	}
 	return goal{name: "ranged_attack", rank: rank, uses: walks | looks, each: true, begin: func(t *thought) bool {
-		if !hates(t) {
+		if t.prey() == nil || len(t.e.Riders) > 0 {
 			return false
 		}
 		x := t.m.Nature.(caravaner).llama()
-		x.spits = max(x.spits, t.e.Age+spitEvery)
+		x.spits, x.saw = max(x.spits, t.e.Age+spitEvery), 0
 		return true
-	}, stay: hates, run: func(t *thought) {
-		o, x := t.prey(), t.m.Nature.(caravaner).llama()
+	}, stay: func(t *thought) bool { return hates(t) != nil && len(t.e.Riders) == 0 }, run: func(t *thought) {
+		o, x := hates(t), t.m.Nature.(caravaner).llama()
 		if o == nil {
 			return
 		}
 		t.lookAtEntity(o, 30)
-		if between(o.Body.Pos, t.b.Pos) > spitReach*spitReach || !t.sees(o) {
-			t.chase(o, pace, 0)
-			return
+		if x.saw++; !t.sees(o) {
+			x.saw = 0
 		}
-		t.halt()
-		if t.e.Age < x.spits {
+		if between(o.Body.Pos, t.b.Pos) > spitReach*spitReach || x.saw < spitSight {
+			if t.b.OnGround || t.m.fluids.Water > 0 || t.m.fluids.Lava > 0 { // one that has just appeared would wait after its first try
+				t.chase(o, pace, 0) // and spits on its way
+			}
+		} else {
+			t.halt()
+		}
+		if x.saw == 0 || t.e.Age < x.spits {
 			return
 		}
 		x.spits = t.e.Age + spitEvery
@@ -211,16 +229,29 @@ func llamaShoots(s *Entities, e *entity.Entity, _ *Mob, d *deed) {
 	at := e.Body.Pos
 	at.Y += float64(s.eye(e)) - mouthGap
 	way := geom.Vec3{X: o.Body.Pos.X - at.X, Y: o.Body.Pos.Y + float64(o.Body.Size.Height)/3 - at.Y, Z: o.Body.Pos.Z - at.Z}
-	way.Y += math.Hypot(way.X, way.Z) * 0.2
+	if far := math.Hypot(way.X, way.Z); far > 0 {
+		way.Y += far * 0.2
+		ahead := (spitAhead + float64(e.Body.Size.Width)/2) / far
+		at.X, at.Z = at.X+way.X*ahead, at.Z+way.Z*ahead
+	}
 	if s.Shoot(s.Level(e), Shot{Kind: s.Types.ID("minecraft:llama_spit"), By: e, At: at, Way: way, Force: spitSpeed, Spread: spitSpread}) != nil {
 		s.play(e, "minecraft:entity.llama.spit", 1, s.voice(), true)
 	}
 }
 
-// llamaScares lets llamas hunt wolves that belong to nobody.
-func llamaScares(_ *thought, _ *entity.Entity, m *Mob) bool {
-	x, ok := m.Nature.(pet)
-	return !ok || !x.pet().owned()
+// llamaHuntsWolves lets llamas hunt wolves that belong to nobody, as long as they are close.
+func llamaHuntsWolves(rank int8, wolves *[]registry.ID) goal {
+	near := func(t *thought, o *entity.Entity) bool { return between(o.Body.Pos, t.b.Pos) <= spitWolves*spitWolves }
+	g := huntsAny(rank, huntOdds, wolves, func(t *thought, o *entity.Entity, m *Mob) bool {
+		x, ok := m.Nature.(pet)
+		return near(t, o) && (!ok || !x.pet().owned())
+	})
+	stay := g.stay
+	g.stay = func(t *thought) bool {
+		o := t.prey()
+		return o != nil && near(t, o) && stay(t)
+	}
+	return g
 }
 
 // llamaGuards makes a llama hunt whoever hurts the trader that leads it.
@@ -278,11 +309,10 @@ func traderLlamaLives(t *thought) {
 	if trader == nil && t.w.room.leadOf(t.e) != nil {
 		return
 	}
-	if trader != nil && t.e.Age%asksTrader == 0 {
+	if x.Leaves--; trader != nil {
 		t.plan(deed{do: llamaAsksTrader, other: trader.ID})
-	}
-	if x.Leaves--; x.Leaves <= 0 {
-		t.plan(deed{do: goesAway})
+	} else if x.Leaves <= 0 {
+		t.plan(deed{do: traderLlamaGoes})
 	}
 }
 
@@ -292,9 +322,18 @@ type parting interface{ leavesIn() int32 }
 func llamaAsksTrader(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	if o, ok := entityLogic[*Mob](s.roomOf(e).ents.ByID(d.other)); ok {
 		if trader, ok := o.Nature.(parting); ok && trader.leavesIn() > 0 {
-			m.Nature.(*TraderLlama).Leaves = max(trader.leavesIn()-1, 1)
+			m.Nature.(*TraderLlama).Leaves = trader.leavesIn() - 1
 		}
 	}
+	if m.Nature.(*TraderLlama).Leaves <= 0 {
+		traderLlamaGoes(s, e, m, d)
+	}
+}
+
+// traderLlamaGoes takes a llama away, and its lead with it.
+func traderLlamaGoes(s *Entities, e *entity.Entity, _ *Mob, _ *deed) {
+	s.Lead(e, nil)
+	s.exitAs(e, entity.Discarded, Despawned)
 }
 
 // --- caravans -----------------------------------------------------------------------------------------------------------

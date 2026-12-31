@@ -227,7 +227,7 @@ func (t *thought) live() {
 	if m.charms.due(b.Pos) && !m.Dead() {
 		t.plan(deed{do: enchants})
 	}
-	if m.Growth == -1 && !w.s.locked(e) {
+	if m.Growth == -1 && !w.s.locked(e) && !m.stunted() {
 		t.plan(deed{do: growsUp})
 	}
 	t.thrives()
@@ -825,9 +825,9 @@ func apart(a, b geom.Vec3, strength float64) geom.Vec3 {
 	return geom.Vec3{X: x * f, Z: z * f}
 }
 
-// pushOf returns how strongly a being pushes others. A player pushes half as much, and gets the other half itself.
+// pushOf returns how strongly a being pushes others. A player pushes half as much, and gets the other half itself. So does one with a rider.
 func pushOf(by *entity.Entity) float64 {
-	if isPlayer(by) {
+	if isPlayer(by) || len(by.Riders) > 0 {
 		return shove
 	}
 	return 2 * shove
@@ -854,6 +854,8 @@ func pushes(e *entity.Entity) bool {
 	return false
 }
 
+func (m *Mob) stunted() bool { return m.kind != nil && m.kind.stunts }
+
 func (m *Mob) settle(s *Entities, e *entity.Entity) {
 	if !m.Dead() {
 		s.flame(e, m.Fire > 0)
@@ -864,7 +866,7 @@ func (m *Mob) settle(s *Entities, e *entity.Entity) {
 	}
 	if m.Growth > 0 {
 		m.Growth--
-	} else if m.Growth < -1 && !s.locked(e) {
+	} else if m.Growth < -1 && !s.locked(e) && !m.stunted() {
 		m.Growth++
 	}
 }

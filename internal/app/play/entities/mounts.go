@@ -4,6 +4,7 @@ import (
 	"slices"
 
 	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
@@ -41,14 +42,21 @@ func mountable(k *species, r *riding) *species {
 	if k.rides, k.wards, k.wounded = r, mountSpared, mountWounded; r != nil {
 		k.calls, k.cries = mountCalls, steedFrets
 	}
-	k.wears = func(m *Mob, _ uint8) bool { return !m.Baby() && mountTame(m) }
+	k.wears = func(m *Mob, slot uint8) bool {
+		return mountTame(m) && (!m.Baby() || slot == BodyArmor || r != nil && r.early)
+	}
 	return k
 }
 
 // mountPanics is panics for what no mob rides, because that would steer it.
 func mountPanics(rank int8, pace float64) goal {
-	g := panics(rank, pace)
+	g := mountFears(panics(rank, pace))
 	g.name = "horse_mount_panic"
+	return g
+}
+
+// mountFears keeps a mount from panicking under a mob.
+func mountFears(g goal) goal {
 	runs := g.begin
 	g.begin = func(t *thought) bool {
 		return (len(t.e.Riders) == 0 || t.player(t.e.Riders[0]) != nil) && runs(t)
@@ -61,18 +69,22 @@ func mountSpared(_ *Entities, e *entity.Entity, _ *Mob, h *Hit) bool {
 	return h.By != nil && h.By.Vehicle == e.ID && (h.Direct == nil || h.Direct == h.By)
 }
 
-// mountWounded lets the riders feel a fall as well.
+// mountWounded lets the riders feel a fall as well, each as if it had fallen itself.
 func mountWounded(s *Entities, e *entity.Entity, m *Mob, h *Hit) {
-	if m.Dead() {
-		mountDropsGear(e, m)
-	}
 	fall := s.Damage(Fall)
 	if h.Type != fall.Type {
 		return
 	}
+	deep := m.Fallen
 	for _, id := range slices.Clone(e.Riders) {
-		if o := s.roomOf(e).ents.ByID(id); alive(o) && LivingOf(o) != nil {
-			s.Hurt(o, fall, h.Amount)
+		r := s.roomOf(e)
+		if o := r.ents.ByID(id); alive(o) && LivingOf(o) != nil {
+			l := LivingOf(o)
+			l.Fallen = deep
+			damage, points := s.impact(r.space, o, &e.Body, l, geom.Vec3{Y: -deep})
+			if l.Fallen = 0; points > 0 {
+				s.Hurt(o, s.Damage(damage), points)
+			}
 		}
 	}
 }

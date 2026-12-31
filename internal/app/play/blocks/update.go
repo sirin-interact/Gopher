@@ -20,21 +20,24 @@ const (
 	updateOne updateKind = iota
 	updateAround
 	updateShape
+	updateShapes  // of all six neighbours
+	updateHearers // of a wire that has a knot
 )
 
 // update is a piece of work that a change left for the neighbours.
 type update struct {
 	kind   updateKind
 	side   face  // around: left out. shape: where the change is, seen from at
-	next   uint8 // around: place in updateOrder
+	next   uint8 // around: place in updateOrder. shapes: in shapeOrder. hearers: in the calls of the knot
 	lean   face  // for wires above and below, see wayTo
 	how    change
 	depth  int16
 	barren bool // see Blocks
 	at     pos
 	from   pos
-	beside state       // shape: the changed block
+	beside state       // shape, shapes: the changed block. hearers: the wire
 	block  registry.ID // the block that caused it
+	knot   int32
 }
 
 // updates works off chains of updates, the latest cause first. A chain never recurses, however long it is.
@@ -66,6 +69,9 @@ func (l *level) enqueue(u update) {
 		q.fresh = append(q.fresh, u)
 		return
 	}
+	if len(l.knots.list) > mostKnots {
+		l.knots.clear()
+	}
 	q.stack = append(q.stack, u)
 	for len(q.stack) > 0 || len(q.fresh) > 0 {
 		for i := len(q.fresh) - 1; i >= 0; i-- {
@@ -80,24 +86,44 @@ func (l *level) enqueue(u update) {
 	l.b.barren = u.barren
 }
 
-// advance does the next step of the update at place i, the last one of the stack.
+// advance goes on with the update at place i, the last one of the stack, until it is done or has caused others that come first.
 func (l *level) advance(i int) {
 	q := &l.updates
-	u := q.stack[i]
-	if q.stack[i].next++; u.kind != updateAround || int(q.stack[i].next) == len(updateOrder) {
-		q.stack = q.stack[:i]
+	if q.stack[i].kind == updateHearers {
+		l.rumour(i)
+		return
 	}
+	u := q.stack[i]
 	l.b.barren = u.barren
 	switch u.kind {
 	case updateAround:
-		if side := updateOrder[u.next]; side != u.side {
-			l.react(block.Next(u.at, side), &u, u.at)
+		for n := int(u.next); n < len(updateOrder) && len(q.fresh) == 0; n++ {
+			q.stack[i].next = uint8(n + 1)
+			if side := updateOrder[n]; side != u.side {
+				l.b.barren = u.barren
+				l.react(block.Next(u.at, side), &u, u.at)
+			}
+		}
+		if int(q.stack[i].next) < len(updateOrder) {
+			return
+		}
+	case updateShapes:
+		one := u
+		for n := int(u.next); n < len(shapeOrder) && len(q.fresh) == 0; n++ {
+			q.stack[i].next = uint8(n + 1)
+			one.at, one.side = block.Next(u.at, shapeOrder[n]), block.Opposite(shapeOrder[n])
+			l.b.barren = u.barren
+			l.reshape(&one)
+		}
+		if int(q.stack[i].next) < len(shapeOrder) {
+			return
 		}
 	case updateShape:
 		l.reshape(&u)
 	default:
 		l.react(u.at, &u, u.from)
 	}
+	q.stack = q.stack[:i]
 }
 
 // react lets the block at p answer to a change of a neighbour.
@@ -120,6 +146,9 @@ func (l *level) react(p pos, u *update, from pos) {
 			return
 		}
 		l.way = l.wayTo(p, from, u.lean)
+	}
+	if k.is(wire) && k.update != nil && l.knotted() && l.adjust(l.tie(p, s)) {
+		return
 	}
 	if k.update != nil {
 		k.update(l, p, s, u.block, u.how&moved != 0)
@@ -192,6 +221,12 @@ func (l *level) tell(p pos, source registry.ID, from pos) {
 }
 
 func (l *level) reshapeAround(p pos, s state, how change, depth int) {
+	q := &l.updates
+	if limit := l.b.env.Chained; q.count > 0 && (limit < 0 || q.count+len(shapeOrder) <= limit) {
+		q.count += len(shapeOrder)
+		q.fresh = append(q.fresh, update{kind: updateShapes, barren: l.b.barren, at: p, beside: s, how: how, depth: int16(depth)})
+		return
+	}
 	for _, side := range shapeOrder {
 		l.reshapeOne(block.Next(p, side), block.Opposite(side), s, how, depth)
 	}

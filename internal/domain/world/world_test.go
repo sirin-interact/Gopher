@@ -371,6 +371,67 @@ func TestWatchChunks(t *testing.T) {
 	}
 }
 
+func TestMind(t *testing.T) {
+	w, _ := testWorld(t, 24)
+	addColumn(t, w, 0, 0)
+	type change struct {
+		p             geom.BlockPos
+		before, after registry.State
+	}
+	var seen []change
+	lost := 0
+	w.Heed(Mindful{
+		Changed: func(p geom.BlockPos, before, after registry.State) {
+			if now, _ := w.Get(p); now != after {
+				t.Error("called before the write")
+			}
+			seen = append(seen, change{p, before, after})
+		},
+		Lost: func(geom.ChunkPos) { lost++ },
+	})
+	near, far, edge := geom.BlockPos{X: 5, Y: 14, Z: 5}, geom.BlockPos{X: 5, Y: 40, Z: 5}, geom.BlockPos{X: 1, Y: 14, Z: 5}
+	w.Set(near, water)
+	w.Set(near, air)
+	if w.Mind(edge, 2) || !w.Mind(near, 2) {
+		t.Fatal("places that are not loaded cannot be minded, all others can")
+	}
+	w.Set(near, stone)
+	w.Set(near, stone)
+	w.Set(geom.BlockPos{X: 5, Y: 16, Z: 5}, stone) // in the next section
+	w.Set(far, stone)
+	if want := []change{{near, air, stone}, {geom.BlockPos{X: 5, Y: 16, Z: 5}, air, stone}}; !slices.Equal(seen, want) {
+		t.Fatalf("called with %v, want %v", seen, want)
+	}
+	c, cells := w.Column(geom.ChunkPos{}), new([Volume]uint16)
+	section := int(near.Y-c.Dim.MinY)>>4 + 1
+	c.Blocks(section).Unpack(cells[:])
+	seen = nil
+	cells[cell(1, 3, 2)] = uint16(stone)
+	c.Replace(section, cells)
+	if y := c.Dim.MinY + int32(section-1)<<4 + 3; len(seen) != 1 || seen[0] != (change{geom.BlockPos{X: 1, Y: y, Z: 2}, air, stone}) || lost != 0 {
+		t.Fatalf("called with %v after a small change of a section", seen)
+	}
+	for i := range cells {
+		cells[i] = uint16(water)
+	}
+	c.Replace(section, cells)
+	c.Replace(1, cells)
+	if len(seen) != 1 || lost != 1 {
+		t.Fatalf("called %d times, lost %d", len(seen), lost)
+	}
+	w.Mind(geom.BlockPos{X: 8, Y: c.Dim.MinY, Z: 8}, 2) // at the bottom of the world
+	w.Mind(geom.BlockPos{X: 8, Y: c.Dim.MinY + c.Dim.Height(), Z: 8}, 2)
+	w.Remove(geom.ChunkPos{})
+	if lost != 2 {
+		t.Fatal("nobody hears that the chunk has gone")
+	}
+	addColumn(t, w, 0, 0)
+	w.Set(near, stone)
+	if len(seen) != 1 {
+		t.Fatal("a new chunk is minded")
+	}
+}
+
 func TestBlockEntities(t *testing.T) {
 	w, _ := testWorld(t, 24)
 	c := addColumn(t, w, -1, 0)

@@ -29,9 +29,9 @@ type net struct {
 	nodes  []node
 	losses []int
 	gains  []int
-	places map[pos]int
+	places register // of the nodes
 	levels [fullPower + 1][]int
-	told   map[pos]struct{}
+	told   register
 }
 
 func (l *level) takeNet() *net {
@@ -40,7 +40,7 @@ func (l *level) takeNet() *net {
 		l.nets = l.nets[:n-1]
 		return x
 	}
-	return &net{places: map[pos]int{}, told: map[pos]struct{}{}}
+	return &net{}
 }
 
 const largestNet = 4096 // wires of one that is kept for the next change
@@ -49,15 +49,15 @@ func (l *level) returnNet(x *net) {
 	if len(x.nodes) > largestNet {
 		return
 	}
-	clear(x.places)
-	clear(x.told)
+	x.places.clear()
+	x.told.clear()
 	x.nodes = x.nodes[:0]
 	l.nets = append(l.nets, x)
 }
 
 func (x *net) add(at pos, s state, power int, way face) int {
 	i := len(x.nodes)
-	x.places[at] = i
+	x.places.add(at, int32(i))
 	x.nodes = append(x.nodes, node{at: at, state: s, old: int8(power), way: way})
 	return i
 }
@@ -122,6 +122,17 @@ func (l *level) fed(p pos, dst []link) []link {
 
 // outerPower returns the power that a wire gets from everything outside a net.
 func (l *level) outerPower(x *net, p pos) int {
+	if i := l.knotAt(p); l.knots.list[i].knows&feeders != 0 || l.greet(i) {
+		k := &l.knots.list[i]
+		l.lookOutside(k)
+		n := k.most
+		for _, j := range k.from[:k.links] {
+			if wire := &l.knots.list[j]; wire.power > n && x.places.find(wire.at) < 0 {
+				n = wire.power - 1
+			}
+		}
+		return int(n)
+	}
 	l.mute = true
 	n := l.supply(p)
 	l.mute = false
@@ -130,7 +141,7 @@ func (l *level) outerPower(x *net, p pos) int {
 	}
 	var room [12]link
 	for _, from := range l.fedFrom(p, room[:0]) {
-		if _, known := x.places[from.at]; !known {
+		if x.places.find(from.at) < 0 {
 			n = max(n, l.b.table.Get(from.state, block.Power)-1)
 		}
 	}
@@ -153,7 +164,7 @@ func (l *level) flowsFrom(p pos) face {
 func (l *level) updateNet(p pos, s state) {
 	t := l.b.table
 	old := t.Get(s, block.Power)
-	if l.wireStrength(p) == old {
+	if l.strengthOf(p) == old {
 		return
 	}
 	x := l.takeNet()
@@ -165,7 +176,7 @@ func (l *level) updateNet(p pos, s state) {
 	for i := 0; i < len(x.nodes); i++ {
 		n := x.nodes[i]
 		for _, to := range l.fed(n.at, room[:0]) {
-			if _, known := x.places[to.at]; known {
+			if x.places.find(to.at) >= 0 {
 				continue
 			}
 			if power := t.Get(to.state, block.Power); power > 0 && power < int(n.old) {
@@ -191,8 +202,7 @@ func (l *level) updateNet(p pos, s state) {
 		}
 		gets := power - 1
 		for _, to := range l.fed(x.nodes[i].at, room[:0]) {
-			j, known := x.places[to.at]
-			if known {
+			if j := int(x.places.find(to.at)); j >= 0 {
 				if int(x.nodes[j].now) < gets {
 					x.nodes[j].way = to.way
 					x.raise(j, gets)
@@ -227,11 +237,7 @@ func (l *level) electrify(x *net, source registry.ID) {
 		l.reshapeOthers(&n)
 		around := l.hearers(n, wires.Vertical)
 		for _, at := range around {
-			if _, told := x.told[at]; told {
-				continue
-			}
-			x.told[at] = struct{}{}
-			if _, member := x.places[at]; member && !bent {
+			if !x.told.add(at, 0) || x.places.find(at) >= 0 && !bent {
 				continue
 			}
 			if l.kind(l.get(at)).update != nil || l.b.hot&Updates != 0 {

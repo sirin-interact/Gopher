@@ -37,6 +37,7 @@ type mind struct {
 	slow    int32     // ticks since then
 	heels   bool      // whether its way leads to whoever holds its lead
 	gave    bool      // up its way
+	step    toil
 
 	// Where it looks.
 	look    geom.Vec3
@@ -81,6 +82,13 @@ type mind struct {
 
 	quiet int32 // ticks since its last call, from below 0 on
 	pout  int32 // ticks that it still shakes its head
+}
+
+// toil is the next block of a way, and for how long a being has been on its way.
+type toil struct {
+	to      geom.BlockPos
+	known   bool
+	is, may float64 // ticks on its legs since it set out, and after how many it gives up
 }
 
 // steering is where the legs carry a being right now.
@@ -247,6 +255,7 @@ func (t *thought) think() {
 const (
 	leastWay     = 2.5000003e-7 // squared
 	sharpestTurn = 90
+	stepTries    = 60  // ticks for each block of a way at a speed of 1
 	restCheck    = 100 // ticks between two looks whether a being gets on
 )
 
@@ -267,7 +276,7 @@ func (t *thought) steer() {
 		m.mind.slides = gait{side: t.gait.side, pace: speed}
 	case w.hopping:
 		t.gait.ahead, t.gait.pace = float64(speed), speed
-		w.hopping = !t.legs().OnGround && (m.fluids.Water <= 0 || m.fluids.EyesWet)
+		w.hopping, w.on = !t.legs().OnGround && (m.fluids.Water <= 0 || m.fluids.EyesWet), false
 	case w.on:
 		w.on = false
 		at := t.legs().Pos
@@ -486,10 +495,20 @@ func (t *thought) walker() *path.Walker {
 // inset is how far the middle of a being is from the corner of the blocks it takes up.
 func (t *thought) inset() float64 { return float64(int32(t.legs().Size.Width+1)) / 2 }
 
+// leeway is how close to the middle of a block a being has to come before it goes on to the next one.
+func (t *thought) leeway() float64 {
+	half := float64(t.legs().Size.Width) / 2
+	if half > 0.375 {
+		return half
+	}
+	return 0.75 - half
+}
+
 // walk looks for a way to a place and starts to follow it. It returns whether the way gets there. Whoever calls it has asked mayLook.
 func (t *thought) walk(to geom.Vec3, pace float64, reach int32) bool {
 	looked := t.looked
 	t.looked = false
+	t.setsOut()
 	found := t.finds(to, pace, reach)
 	if t.looked && t.walking() && !t.quiet && t.w.s.hears&Ways != 0 {
 		d := deed{do: asksForWay, at: to, other: t.after}
@@ -560,8 +579,11 @@ func (t *thought) finds(to geom.Vec3, pace float64, reach int32) bool {
 		return false // striders on the back of others only know their way on land
 	}
 	who, corner := t.walker(), geom.Vec3{X: t.inset() - 0.5, Z: t.inset() - 0.5}
+	if t.mount != nil {
+		corner = geom.Vec3{} // who rides goes to the very block, however wide the mount is
+	}
 	from := f.Surface(t.foothold(who))
-	limit := t.sight()
+	limit := max(t.sight(), t.m.kind.treks)
 	m.way, m.at, m.pace, m.heels = m.way[:0], 0, pace, false
 	var found bool
 	goal := f.Ground(blockAt(geom.Vec3{X: to.X - corner.X, Y: to.Y, Z: to.Z - corner.Z}), deepest)
@@ -577,8 +599,10 @@ func (t *thought) finds(to geom.Vec3, pace float64, reach int32) bool {
 			}
 		}
 	}
-	m.origin, m.from, m.slow, m.goal, m.since, t.looked = b.Pos, blockAt(b.Pos), 0, to, t.w.s.clock, true
-	t.stepsOn()
+	m.from, m.goal, m.since, t.looked = blockAt(b.Pos), to, t.w.s.clock, true
+	if t.w.s.data.Version.Data <= version263 || t.free() {
+		m.origin, m.slow = b.Pos, 0
+	}
 	return found
 }
 
@@ -592,10 +616,10 @@ func (t *thought) leave(to geom.Vec3, pace float64) bool {
 	return t.looked && t.walking()
 }
 
-// stepsOn begins the time in which a being has to get on again, which each step of the way has for itself after 26.3.
-func (t *thought) stepsOn() {
-	if t.w.s.data.Version.Data > version263 {
-		t.m.mind.origin, t.m.mind.slow = t.legs().Pos, -1
+// setsOut begins the time that a being spends on its way, unless it is on one already. Whoever gives it a way calls it first.
+func (t *thought) setsOut() {
+	if !t.walking() {
+		t.m.mind.step = toil{}
 	}
 }
 
@@ -604,6 +628,39 @@ func (t *thought) centers() {
 	if m := &t.m.mind; t.looked && !t.walking() {
 		m.way = append(m.way, m.from)
 	}
+}
+
+// stepsAnew reports whether the next block of a way is another one than before. After 26.3 each has 100 ticks for itself, on legs also when the
+// way is found again. Before, each way that is found has.
+func (t *thought) stepsAnew() bool {
+	m, b := &t.m.mind, t.legs()
+	x, next := &m.step, m.way[m.at]
+	if x.known && x.to == next {
+		return false
+	}
+	mid := middle(next)
+	x.to, x.known = next, true
+	x.may = stepTries * math.Hypot(mid.X-b.Pos.X, mid.Z-b.Pos.Z) / t.hurries(m.pace*t.m.power(&t.w.s.known).speed)
+	if t.w.s.data.Version.Data > version263 {
+		m.origin, m.slow = b.Pos, -1
+	}
+	return true
+}
+
+// strands reports whether a being gives up its way, because it does not get on, or has been on its way for too long.
+func (t *thought) strands() bool {
+	m, b := &t.m.mind, t.legs()
+	if !t.stepsAnew() && !t.free() {
+		m.step.is++
+	}
+	if m.slow++; m.slow > restCheck {
+		pace := t.headway()
+		if between(b.Pos, m.origin) < pace*pace*restCheck*restCheck/16 {
+			return true
+		}
+		m.origin, m.slow = b.Pos, 0
+	}
+	return !t.free() && m.step.is > m.step.may
 }
 
 // follow goes on with the way of a being.
@@ -617,10 +674,7 @@ func (t *thought) follow() {
 		return
 	}
 	next, inset := m.way[m.at], t.inset()
-	near := 0.75 - float64(b.Size.Width)/2
-	if b.Size.Width > 0.75 {
-		near = float64(b.Size.Width) / 2
-	}
+	near := t.leeway()
 	center := func(p geom.BlockPos) geom.Vec3 {
 		return geom.Vec3{X: float64(p.X) + inset, Y: float64(p.Y), Z: float64(p.Z) + inset}
 	}
@@ -633,16 +687,11 @@ func (t *thought) follow() {
 			return
 		}
 		at = center(m.way[m.at])
-		t.stepsOn()
 	}
-	if m.slow++; m.slow > restCheck {
-		pace := t.headway()
-		if between(b.Pos, m.origin) < pace*pace*restCheck*restCheck/16 {
-			m.gave = true
-			t.halt()
-			return
-		}
-		m.origin, m.slow = b.Pos, 0
+	if t.strands() {
+		m.gave = true
+		t.halt()
+		return
 	}
 	at.Y = t.w.paths.Floor(m.way[m.at])
 	m.want = steering{to: at, pace: m.pace, on: true, hopping: m.want.hopping}

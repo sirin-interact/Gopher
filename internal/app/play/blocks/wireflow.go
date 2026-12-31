@@ -37,7 +37,7 @@ func (l *level) wayTo(p, from pos, lean face) face {
 
 // flowOn gives the wire at p its power, and all wires that depend on it.
 func (l *level) flowOn(p pos, s state) {
-	if old := l.b.table.Get(s, block.Power); l.wireStrength(p) != old {
+	if old := l.b.table.Get(s, block.Power); l.strengthOf(p) != old {
 		l.course(p, s, old, l.way, false)
 	}
 }
@@ -170,8 +170,8 @@ func (l *level) pass(x *net, i int, visit func(j int)) {
 			if !l.kind(s).is(wire) {
 				continue
 			}
-			j, known := x.places[at]
-			if !known {
+			j := int(x.places.find(at))
+			if j < 0 {
 				power := l.b.table.Get(s, block.Power)
 				j = x.add(at, s, power, side)
 				x.nodes[j].now = int8(power)
@@ -194,7 +194,7 @@ func (l *level) powerNow(x *net, i int) int8 {
 	power := int(n.outer)
 	var room [12]link
 	for _, from := range l.fedFrom(n.at, room[:0]) {
-		if j, known := x.places[from.at]; known {
+		if j := x.places.find(from.at); j >= 0 {
 			power = max(power, int(x.nodes[j].now)-1)
 		} else {
 			power = max(power, l.b.table.Get(from.state, block.Power)-1)

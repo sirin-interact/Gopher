@@ -8,6 +8,7 @@ import (
 	"unsafe"
 
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
 // Cells is a set of cells of one section.
@@ -76,6 +77,7 @@ type changes struct {
 	relight Sections
 	light   [2]Sections
 	editing [2]Sections
+	minded  Sections // where somebody minds every single block, see Mind
 	joined  bool
 	listed  bool
 }
@@ -293,3 +295,43 @@ func (w *World) Watch(f func(x, y, z int32)) { w.watch = f }
 
 // WatchChunks calls f with the position of a chunk after it has come into the world or has left it. Nil turns it off.
 func (w *World) WatchChunks(f func(geom.ChunkPos)) { w.coming = f }
+
+// Mindful is told about blocks that somebody has asked for with Mind.
+type Mindful struct {
+	// Changed is called after a block has changed, before Set returns.
+	Changed func(p geom.BlockPos, before, after registry.State)
+	// Lost is called when so many of a chunk have changed that nobody counts them, or when a chunk with such blocks goes away. Mind has to be called
+	// again for all places there.
+	Lost func(geom.ChunkPos)
+}
+
+// Heed sets who hears of the blocks that are asked for with Mind.
+func (w *World) Heed(m Mindful) { w.mindful = m }
+
+// Mind asks for all changes of blocks up to reach away from p, and a little farther. It is false when nobody
+// would be told, also because some of these places are not loaded.
+func (w *World) Mind(p geom.BlockPos, reach int32) bool {
+	if w.mindful.Changed == nil {
+		return false
+	}
+	low, high := geom.BlockPos{X: p.X - reach, Y: p.Y - reach, Z: p.Z - reach}.Chunk(), geom.BlockPos{X: p.X + reach, Y: p.Y + reach, Z: p.Z + reach}.Chunk()
+	from, to := max(int((p.Y-reach-w.minY)>>4), 0)+1, min(int((p.Y+reach-w.minY)>>4), int(w.Dim.Sections)-1)+1
+	for x := low.X; x <= high.X; x++ {
+		for z := low.Z; z <= high.Z; z++ {
+			c := w.Column(geom.ChunkPos{X: x, Z: z})
+			if c == nil {
+				return false
+			}
+			for i := from; i <= to; i++ {
+				c.changes.minded.Add(i)
+			}
+		}
+	}
+	return true
+}
+
+// noted tells who minds a cell that it has changed.
+func (c *Column) noted(section, i int, before, after uint16) {
+	p := geom.BlockPos{X: c.Pos.X<<4 | int32(i&15), Y: c.Dim.MinY + int32(section-1)<<4 + int32(i>>8), Z: c.Pos.Z<<4 | int32(i>>4&15)}
+	c.changes.world.mindful.Changed(p, registry.State(before), registry.State(after))
+}

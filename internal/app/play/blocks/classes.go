@@ -313,7 +313,7 @@ var classes = map[string]behavior{
 	"ChestBlock":                 storing("ChestBlock", chestLike),
 	"CopperChestBlock":           storing("CopperChestBlock", at(chestLike, copperChest|keepsEntity)),
 	"WeatheringCopperChestBlock": storing("WeatheringCopperChestBlock", at(aging(chestLike), copperChest|keepsEntity)),
-	"TrappedChestBlock":          storing("TrappedChestBlock", with(chestLike, func(b *behavior) { b.power, b.strong = trappedPower, trappedStrong })),
+	"TrappedChestBlock":          storing("TrappedChestBlock", with(chestLike, func(b *behavior) { b.power, b.strong, b.stores = trappedPower, trappedStrong, true })),
 	"EnderChestBlock":            {place: placeToward, use: useEnderChest, event: silentEvent},
 	"BarrelBlock":                storing("BarrelBlock", facing(placeTowardAny)),
 	"ShulkerBoxBlock":            storing("ShulkerBoxBlock", behavior{place: placeOut, use: openShulker, views: true, emptied: keepContent, event: silentEvent, traits: shulkerBox}),
@@ -334,7 +334,7 @@ var classes = map[string]behavior{
 		place: placeCrafter, followed: followCrafter, update: updateCrafter, tick: tickCrafter, run: runCrafter, measure: gauge,
 	}),
 	"JukeboxBlock": storing("JukeboxBlock", behavior{
-		place: placeJukebox, shape: shapeJukebox, update: updateJukebox, use: useJukebox, useWith: useJukeboxWith, run: runJukebox, power: jukeboxPower, measure: gauge, emptied: spillJukebox, stored: storedRecord,
+		place: placeJukebox, shape: shapeJukebox, update: updateJukebox, use: useJukebox, useWith: useJukeboxWith, run: runJukebox, power: jukeboxPower, stores: true, measure: gauge, emptied: spillJukebox, stored: storedRecord,
 	}),
 	"LecternBlock": storing("LecternBlock", behavior{
 		place: placeToward, use: useLectern, views: true, useWith: useLecternWith, stored: storedPage, run: runLectern, tick: tickLectern, removed: removedPlate, emptied: spillLectern,

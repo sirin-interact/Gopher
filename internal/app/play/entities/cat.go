@@ -21,6 +21,8 @@ type Cat struct {
 	posed catPose // that others see
 	seat          // on a block, as others see it
 	abed  int32   // ticks that it has been with its sleeping owner
+	comes int32   // half ticks until it looks for the way to its owner's bed again
+	beds  bool    // it goes to its sleeping owner, or is there
 	slept bool    // its owner beside it
 }
 
@@ -46,11 +48,12 @@ const (
 )
 
 func newCat(f *petFinds) *species {
+	up := func(t *thought) bool { return !t.m.Nature.(*Cat).beds } // no hit and no whim keeps a cat from its bed
 	return &species{
 		goals: []goal{
-			staysAfloat(0), petStaysDown(), petPanics(1, 1.5), petSits(2), catGoesToBed(2), petWhen(stalkLured(3, petStray), petStray),
+			staysAfloat(0), petStaysDown(), onlyWhen(up, petPanics(1, 1.5)), petSits(2), catGoesToBed(2), petWhen(stalkLured(3, petStray), petStray),
 			shunsPlayers(4, stalkAwe, stalkUsual, stalkFast, func(t *thought, _ *Player) bool { return petStray(t) }),
-			petFollows(5, 1, 5, 10), catSitsOnBlocks(6), leapsAt(7, stalkHop), stalkPrey(8), breeds(9, stalkUsual), stroll(10, stalkUsual), watches(11, 10),
+			petFollows(5, 1, 5, 10), catSitsOnBlocks(6), leapsAt(7, stalkHop), stalkPrey(8), breeds(9, stalkUsual), onlyWhen(up, stroll(10, stalkUsual)), watches(11, 10),
 		},
 		hunts: []goal{onlyWhen(petStray, huntsAny(2, huntOdds, &f.catPrey, f.stalkNear))},
 		costs: path.Plain, act: catLives, voice: "cat", loud: 1, calls: 120, worth: 1, diet: "minecraft:cat_food", grazes: true, breeds: true,
@@ -63,7 +66,7 @@ func (x *Cat) takesOver(s *Entities, was nature) {
 	x.Pet.takesOver(s, was)
 	x.stalker.takesOver(s, was)
 	if old, ok := was.(*Cat); ok {
-		x.perch, x.there = old.perch, old.there
+		x.perch, x.there, x.beds, x.comes = old.perch, old.there, old.beds, old.comes
 		x.pose, x.seat, x.abed, x.slept = old.pose, old.seat, old.abed, old.slept
 	}
 }

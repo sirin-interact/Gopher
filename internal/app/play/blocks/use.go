@@ -565,6 +565,7 @@ func (l *level) moveIn(w *placing, used item.Stack) {
 		return
 	}
 	c.PutEntity(w.inside)
+	l.b.kept++
 }
 
 // attack lets a block react to a player who starts to dig it.

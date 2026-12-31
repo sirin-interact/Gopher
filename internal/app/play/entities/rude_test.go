@@ -440,7 +440,7 @@ func TestTakenBeforeItWearsOff(t *testing.T) {
 	equal(t, "one without a helmet puts it on", told, false)
 }
 
-// TestGolemsThatAreRobbedAtAChest has a plugin that takes away what a golem holds as soon as the first part of it is in a chest.
+// TestGolemsThatAreRobbedAtAChest has a plugin that takes away what a golem still holds when a chest has no room for the rest.
 func TestGolemsThatAreRobbedAtAChest(t *testing.T) {
 	b, x := newRude(t)
 	c := b.testChests()
@@ -448,7 +448,7 @@ func TestGolemsThatAreRobbedAtAChest(t *testing.T) {
 	e, m := b.put("copper_golem", 0.5, 64, 0.5)
 	m.Gear[MainHand] = b.stack("cobblestone", 16)
 	x.at, x.does = "dressed", b.strips(MainHand)
-	b.copperGolemFills(b.rooms[0], e, m, c, at, 27, true)
+	b.copperGolemFills(b.rooms[0], e, m, c, at, 1, true)
 	equal(t, "in the chest, in the hand, on the ground", [3]int32{c.count(at), m.Gear[MainHand].Count, b.dropped()["minecraft:cobblestone"]}, [3]int32{64, 0, 12})
 }
 
