@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
@@ -14,11 +15,13 @@ const blocks key.Key = "minecraft:block"
 // Facts is what features have to know about blocks. It does not change once it is made.
 type Facts struct {
 	Data    *registry.Data
+	Table   *block.Table
 	Nothing State  // void_air, which is where no block can be
 	Air     State  // the usual air
 	Tall    []bool // by state, that the block may hold something
 
-	tags map[key.Key]*Set
+	tags  map[key.Key]*Set
+	needs []need // by block, or nil for one that stands everywhere
 }
 
 // Set is a set of states.
@@ -37,8 +40,14 @@ func NewFacts(d *registry.Data) (*Facts, error) {
 	if f.Air, err = f.Parse("minecraft:air"); err != nil {
 		return nil, err
 	}
-	f.Nothing, err = f.Parse("minecraft:void_air")
-	return f, err
+	if f.Nothing, err = f.Parse("minecraft:void_air"); err != nil {
+		return nil, err
+	}
+	if f.Table, err = block.New(d); err != nil {
+		return nil, err
+	}
+	f.learnNeeds()
+	return f, nil
 }
 
 // Parse returns the state with a name such as minecraft:oak_log[axis=y]. Properties that are left out have their usual value.
