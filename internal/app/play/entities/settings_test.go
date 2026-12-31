@@ -225,14 +225,13 @@ func TestReasonsAreSaved(t *testing.T) {
 	equal(t, "origin", origin, geom.Vec3{X: 0.5, Y: 64, Z: 0.5})
 }
 
-func TestLimitsDoNotCountSpawners(t *testing.T) {
-	for all, want := range map[bool]int32{false: 3, true: 4} {
+func TestLimitsCountWhatAppearedByItself(t *testing.T) {
+	for all, want := range map[bool]int32{false: 2, true: 3} {
 		b := newMeadow(t, decided(func(set *Settings) { set.CountAll = all }))
 		b.join("Anna", 0.5, 64, 0.5)
 		kind := b.Types.ID("minecraft:zombie")
 		b.Spawn(b.level, kind, geom.Vec3{X: 5.5, Y: 64, Z: 0.5}, Naturally)
 		b.Spawn(b.level, kind, geom.Vec3{X: 7.5, Y: 64, Z: 0.5}, FromCage)
-		b.Spawn(b.level, kind, geom.Vec3{X: 3.5, Y: 64, Z: 0.5}, Summoned)
 		old, err := b.Load(nbt.NewCompound().Put("id", "minecraft:zombie").Put("Pos", doubles(geom.Vec3{X: 9.5, Y: 64, Z: 0.5})))
 		if err != nil || b.Enter(old, b.level) != nil {
 			t.Fatal(err)
@@ -249,7 +248,7 @@ func TestWithersFillTheLimits(t *testing.T) {
 	for _, version := range versions {
 		b := newPackLab(t, version, &testSky{})
 		b.join("Anna", 0.5, 64, 0.5)
-		for i, c := range []*nbt.Compound{nbt.NewCompound(), nbt.NewCompound().PutBool("PersistenceRequired", true), nbt.NewCompound().Put("Paper.SpawnReason", string(FromCage))} {
+		for i, c := range []*nbt.Compound{nbt.NewCompound(), nbt.NewCompound().PutBool("PersistenceRequired", true), nbt.NewCompound().Put("Paper.SpawnReason", "BUILD_WITHER")} {
 			e, err := b.Load(c.Put("id", "minecraft:wither").Put("Pos", doubles(geom.Vec3{X: 5.5 + float64(i)*2, Y: 64, Z: 0.5})))
 			if err != nil || b.Enter(e, b.level) != nil {
 				t.Fatal(err)

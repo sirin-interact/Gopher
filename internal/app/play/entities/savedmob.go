@@ -31,7 +31,7 @@ func (s *Entities) loadMob(e *entity.Entity, c *nbt.Compound) {
 		m.shaded = !burns
 	}
 	if why, said := c.String(savedReason); said {
-		m.wild = takesRoom(Reason(why))
+		m.wild = appears(Reason(why))
 	}
 	m.Invulnerable, _ = c.Bool("Invulnerable")
 	if s.data.Version.Data >= immuneSince {

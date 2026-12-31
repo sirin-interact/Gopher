@@ -28,7 +28,7 @@ type Mob struct {
 	Stays    bool       // never vanishes by itself
 	Still    bool       // has no will of its own
 	Dull     bool       // does nothing by itself, but moves when something else moves it
-	wild     bool       // it came from no spawner and from no plugin
+	wild     bool       // it appeared by itself
 	shaded   bool       // the sun does it no harm
 	Nature   nature     // what only its species has, such as *Sheep, or nil
 
