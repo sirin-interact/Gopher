@@ -244,12 +244,16 @@ func (w *worker) travel(b *entity.Body, d *drift, t *entity.Traits) (entity.Cont
 
 // travelBy is travel for a way that differs from the speed.
 func (w *worker) travelBy(b *entity.Body, way geom.Vec3, d *drift, t *entity.Traits) (entity.Contact, bool) {
+	return d.travel(w.space, b, way, t)
+}
+
+func (d *drift) travel(sp *entity.Space, b *entity.Body, way geom.Vec3, t *entity.Traits) (entity.Contact, bool) {
 	if d.grip.X*d.grip.X+d.grip.Y*d.grip.Y+d.grip.Z*d.grip.Z > 1e-7 {
 		way = geom.Vec3{X: way.X * d.grip.X, Y: way.Y * d.grip.Y, Z: way.Z * d.grip.Z}
 		b.Vel, d.grip = geom.Vec3{}, geom.Vec3{}
 	}
 	t.Fallen = d.fallen
-	return w.space.MoveBy(b, way, t)
+	return sp.MoveBy(b, way, t)
 }
 
 // feel is Entities.feel for a thing that wanted to move with a speed and did.
