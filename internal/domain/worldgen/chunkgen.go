@@ -14,6 +14,21 @@
 //     calls per chunk) and resampled with true 3D trilinear interpolation.
 //   - Biomes are evaluated on a 4x4 grid once per chunk (16 R-Tree searches),
 //     not 24 times per section.
+//   - Section fill uses three uniform fast paths (pure air, pure water, deep
+//     solid) that skip trilinear interpolation entirely, plus a whole-section
+//     pure-air skip that avoids touching the 4096-entry block buffer at all.
+//     Every fast path is provably bit-identical to the generic path:
+//       * all 8 corners <= 0  => every trilinear sample is <= 0 (convex
+//         combination of non-positive values), so the generic path takes the
+//         d <= 0 branch for all 128 blocks;
+//       * all 8 corners > 0   => every trilinear sample is > 0, and with all
+//         16 columns already stoneDepth >= 4 every block lands on sd >= 5, so
+//         the generic path resolves to Deepslate (y < 0) or Stone (y >= 8)
+//         with no surface/subsurface/hash branches;
+//       * a whole section with all 75 touching lattice corners <= 0 above sea
+//         level and above the bedrock transition takes the air fast path in
+//         every 4x8x4 sub-cell, which writes Air and zeroes both depth maps —
+//         exactly what clear() reproduces.
 package worldgen
 
 import (
@@ -79,6 +94,9 @@ type GeneratorConfig struct {
 // chunkScratch holds every mutable buffer needed for one chunk generation.
 // The DensityScratch is embedded directly (no wrapper struct) so the pool
 // stores *chunkScratch and GenerateIntoBuffers stays allocation free.
+//
+// minY / sea mirror the generator config so the free function
+// isPureAirSection can make its decision from the scratch alone.
 type chunkScratch struct {
 	dens *DensityScratch
 
@@ -92,6 +110,9 @@ type chunkScratch struct {
 	// index = (cz*5+cx)*stride + cy, stride = H/8+1.
 	grid []float64
 	ys   []float64
+
+	minY int32
+	sea  int32
 
 	biomeGrid [16]uint16
 }
@@ -231,6 +252,8 @@ func NewOverworldGenerator(cfg GeneratorConfig) (*ChunkGenerator, error) {
 			dens:  NewDensityScratch(prog, stride),
 			grid:  make([]float64, 25*stride),
 			ys:    make([]float64, stride),
+			minY:  cfg.MinY,
+			sea:   cfg.SeaLevel,
 		}
 	}}
 
@@ -371,6 +394,10 @@ func (g *ChunkGenerator) computeGrid(p geom.ChunkPos, sc *chunkScratch) {
 
 // computeBiomes evaluates the 4x4 quart biome grid once per chunk using the
 // 2D climate noises and the R-Tree with spatial hint reuse.
+//
+// Every Sample call is a single-point (y = 0 for the climate fields, y = 64
+// for the surface field) evaluation: no column buffers, no closures, no
+// interface dispatch, so the whole stage is allocation free and deterministic.
 func (g *ChunkGenerator) computeBiomes(p geom.ChunkPos, sc *chunkScratch) {
 	baseX := float64(p.X) * 16.0
 	baseZ := float64(p.Z) * 16.0
@@ -416,6 +443,44 @@ func (g *ChunkGenerator) computeBiomes(p geom.ChunkPos, sc *chunkScratch) {
 }
 
 // ---------------------------------------------------------------------------
+// Whole-section pure-air test
+// ---------------------------------------------------------------------------
+
+// isPureAirSection reports whether every 4x8x4 sub-cell of the section is
+// guaranteed to take the pure-air fast path in fillSection.
+//
+// It is true exactly when the section sits entirely above sea level and above
+// the bedrock transition rows (yBase > sea && yBase > minY+4, which also
+// covers the upper 8-block sub-cell) and all 75 lattice corners touching the
+// section — the 5x5 column lattice across the three Y layers
+// cy = baseCell..baseCell+2 — are <= 0. Since every trilinear sample inside
+// the section is then a convex combination of non-positive corners, the
+// generic path would resolve d <= 0 for all 4096 blocks and write Air while
+// zeroing both depth maps, which is exactly what the caller reproduces with
+// clear() on the depth arrays.
+func isPureAirSection(sc *chunkScratch, secIdx int32) bool {
+	stride := len(sc.grid) / 25
+	yBase := sc.minY + (secIdx-1)*16
+	if yBase <= sc.sea || yBase <= sc.minY+4 {
+		return false
+	}
+
+	grid := sc.grid
+	baseCell := int(secIdx-1) * 2
+
+	for lz := 0; lz < 5; lz++ {
+		rowBase := lz * 5 * stride
+		for lx := 0; lx < 5; lx++ {
+			base := rowBase + lx*stride + baseCell
+			if grid[base] > 0 || grid[base+1] > 0 || grid[base+2] > 0 {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// ---------------------------------------------------------------------------
 // Section fill (true 3D trilinear resampling + surface pipeline)
 // ---------------------------------------------------------------------------
 
@@ -432,6 +497,7 @@ func (g *ChunkGenerator) fillSection(p geom.ChunkPos, sc *chunkScratch, secIdx i
 	stride := g.stride
 	baseCell := int(secIdx-1) * 2
 	yBase := minY + (secIdx-1)*16
+	bedrockLimit := minY + 4
 
 	grid := sc.grid
 	stoneDepth := sc.stoneDepth[:]
@@ -467,9 +533,11 @@ func (g *ChunkGenerator) fillSection(p geom.ChunkPos, sc *chunkScratch, secIdx i
 
 				lxBase := cx << 2
 				bio := biomeGrid[cz*4+cx]
+				ySub := yBase + int32(subYBase)
 
-				// Fast path: all 8 corners <= 0 and entire cell is above sea level & bedrock -> pure air!
-				if yBase+int32(subYBase) > sea && yBase+int32(subYBase) > minY+4 &&
+				// Fast path A: all 8 corners <= 0 and the whole sub-cell is above
+				// sea level & the bedrock rows -> pure air, no interpolation.
+				if ySub > sea && ySub > bedrockLimit &&
 					c000 <= 0 && c100 <= 0 && c010 <= 0 && c110 <= 0 &&
 					c001 <= 0 && c101 <= 0 && c011 <= 0 && c111 <= 0 {
 					for dy := 7; dy >= 0; dy-- {
@@ -488,6 +556,78 @@ func (g *ChunkGenerator) fillSection(p geom.ChunkPos, sc *chunkScratch, secIdx i
 						waterDepth[cOff], waterDepth[cOff+1], waterDepth[cOff+2], waterDepth[cOff+3] = 0, 0, 0, 0
 					}
 					continue
+				}
+
+				// Fast path B: all 8 corners <= 0 and the whole sub-cell is at or
+				// below sea level (and above the bedrock rows) -> pure water.
+				if ySub+7 <= sea && ySub > bedrockLimit &&
+					c000 <= 0 && c100 <= 0 && c010 <= 0 && c110 <= 0 &&
+					c001 <= 0 && c101 <= 0 && c011 <= 0 && c111 <= 0 {
+					w := blocks.Water
+					for dy := 0; dy < 8; dy++ {
+						rowOff := (subYBase + dy) << 8
+						for oz := 0; oz < 4; oz++ {
+							zOff := rowOff | ((lzBase + oz) << 4) | lxBase
+							dst[zOff] = w
+							dst[zOff+1] = w
+							dst[zOff+2] = w
+							dst[zOff+3] = w
+						}
+					}
+					for oz := 0; oz < 4; oz++ {
+						cOff := ((lzBase + oz) << 4) | lxBase
+						stoneDepth[cOff], stoneDepth[cOff+1], stoneDepth[cOff+2], stoneDepth[cOff+3] = 0, 0, 0, 0
+						waterDepth[cOff] += 8
+						waterDepth[cOff+1] += 8
+						waterDepth[cOff+2] += 8
+						waterDepth[cOff+3] += 8
+					}
+					continue
+				}
+
+				// Fast path C: all 8 corners > 0 (every interpolated sample is
+				// therefore > 0), the sub-cell lies wholly inside one uniform
+				// lithology band (y < 0 deepslate / y >= 8 stone, never touching
+				// the bedrock rows or the y in [0,8) transition), and all 16
+				// columns are already >= 4 blocks below the surface so every
+				// block resolves to sd >= 5 -> no surface pipeline, no hashing.
+				if ySub > bedrockLimit &&
+					c000 > 0 && c100 > 0 && c010 > 0 && c110 > 0 &&
+					c001 > 0 && c101 > 0 && c011 > 0 && c111 > 0 &&
+					(ySub+7 < 0 || ySub >= 8) {
+					deep := true
+					for oz := 0; oz < 4; oz++ {
+						cOff := ((lzBase + oz) << 4) | lxBase
+						if stoneDepth[cOff] < 4 || stoneDepth[cOff+1] < 4 ||
+							stoneDepth[cOff+2] < 4 || stoneDepth[cOff+3] < 4 {
+							deep = false
+							break
+						}
+					}
+					if deep {
+						fill := blocks.Deepslate
+						if ySub >= 8 {
+							fill = blocks.Stone
+						}
+						for dy := 0; dy < 8; dy++ {
+							rowOff := (subYBase + dy) << 8
+							for oz := 0; oz < 4; oz++ {
+								zOff := rowOff | ((lzBase + oz) << 4) | lxBase
+								dst[zOff] = fill
+								dst[zOff+1] = fill
+								dst[zOff+2] = fill
+								dst[zOff+3] = fill
+							}
+						}
+						for oz := 0; oz < 4; oz++ {
+							cOff := ((lzBase + oz) << 4) | lxBase
+							stoneDepth[cOff] += 8
+							stoneDepth[cOff+1] += 8
+							stoneDepth[cOff+2] += 8
+							stoneDepth[cOff+3] += 8
+						}
+						continue
+					}
 				}
 
 				for dy := 7; dy >= 0; dy-- {
@@ -637,15 +777,27 @@ func (g *ChunkGenerator) Generate(ctx context.Context, d *world.Dimension, p geo
 	g.computeGrid(p, sc)
 	g.computeBiomes(p, sc)
 
+	// world.Dimension.NewColumn pre-initialises every section to the uniform
+	// state 0, so when Air == 0 a provably pure-air section needs neither the
+	// 4096-entry fill nor the palette-scanning col.Fill: only the depth maps
+	// have to be reset (which the per-sub-cell air fast path would do anyway).
+	airIsZero := g.cfg.Blocks.Air == 0
+
 	sections := d.Sections
 	for secIdx := sections; secIdx >= 1; secIdx-- {
-		g.fillSection(p, sc, secIdx, sc.cells[:])
+		if airIsZero && isPureAirSection(sc, secIdx) {
+			clear(sc.stoneDepth[:])
+			clear(sc.waterDepth[:])
+		} else {
+			g.fillSection(p, sc, secIdx, sc.cells[:])
 
-		if err := col.Fill(int(secIdx), &sc.cells); err != nil {
-			col.Release()
-			g.pool.Put(sc)
-			return nil, nil, err
+			if err := col.Fill(int(secIdx), &sc.cells); err != nil {
+				col.Release()
+				g.pool.Put(sc)
+				return nil, nil, err
+			}
 		}
+
 		if err := col.FillBiomes(int(secIdx), sc.secBiomes[:64]); err != nil {
 			col.Release()
 			g.pool.Put(sc)
@@ -677,9 +829,25 @@ func (g *ChunkGenerator) GenerateIntoBuffers(p geom.ChunkPos, blocks []uint16, b
 	g.computeGrid(p, sc)
 	g.computeBiomes(p, sc)
 
+	airID := g.cfg.Blocks.Air
+
 	for secIdx := int32(sections); secIdx >= 1; secIdx-- {
 		off := int(secIdx-1) * world.Volume
-		g.fillSection(p, sc, secIdx, blocks[off:off+world.Volume])
+		dst := blocks[off : off+world.Volume]
+
+		if isPureAirSection(sc, secIdx) {
+			if airID == 0 {
+				clear(dst) // SIMD memclr
+			} else {
+				for i := range dst {
+					dst[i] = airID
+				}
+			}
+			clear(sc.stoneDepth[:])
+			clear(sc.waterDepth[:])
+		} else {
+			g.fillSection(p, sc, secIdx, dst)
+		}
 
 		boff := int(secIdx-1) * 64
 		copy(biomes[boff:boff+64], sc.secBiomes[:64])
