@@ -17,6 +17,15 @@ public final class Columns {
         }
     }
 
+    /** The table has as many rows as the pack says. */
+    public Columns(PackTables.Table table) {
+        this(table, table.rows());
+    }
+
+    public int rows() {
+        return rows;
+    }
+
     public int[] ints(String column) {
         return table.rows() == 0 ? new int[rows] : table.ints(column);
     }
