@@ -184,8 +184,10 @@ const temptedNear = 2.5 // blocks from the food at which most beings stop
 // tempts is tempted for a being that stops at some distance.
 func tempts(rank int8, pace, near float64) goal {
 	const calm = 50
-	holds := func(t *thought, p *Player) bool {
-		return t.m.kind.eats(p.Gear[MainHand]) || t.m.kind.eats(p.Gear[OffHand])
+	// lures reports whether a player who is some blocks away, squared, tempts a being that notices others from up to reach blocks away.
+	lures := func(t *thought, p *Player, far, reach float64) bool {
+		noticed := max(reach*t.visible(p), min(reach, leastSight))
+		return (t.m.kind.eats(p.Gear[MainHand]) || t.m.kind.eats(p.Gear[OffHand])) && far < noticed*noticed
 	}
 	return goal{name: "tempt", rank: rank, uses: walks | looks, begin: func(t *thought) bool {
 		m := &t.m.mind
@@ -202,7 +204,7 @@ func tempts(rank int8, pace, near float64) goal {
 		best, found := reach*reach, false
 		for _, g := range t.w.humans(reach) {
 			if d := between(g.at, t.b.Pos); d < best {
-				if p := t.w.room.players[g.who]; holds(t, p) {
+				if p := t.w.room.players[g.who]; lures(t, p, d, reach) {
 					m.feeder, best, found = p.ID, d, true
 				}
 			}
@@ -210,7 +212,7 @@ func tempts(rank int8, pace, near float64) goal {
 		return found
 	}, stay: func(t *thought) bool {
 		p, reach := t.player(t.m.mind.feeder), t.m.Value(t.w.s.known.temptRange)
-		return p != nil && between(p.Body.Pos, t.b.Pos) < reach*reach && holds(t, p)
+		return p != nil && lures(t, p, between(p.Body.Pos, t.b.Pos), reach)
 	}, run: func(t *thought) {
 		p := t.player(t.m.mind.feeder)
 		t.lookAtEntity(p.Entity, mostHeadTurn+20)
@@ -218,7 +220,7 @@ func tempts(rank int8, pace, near float64) goal {
 			t.chase(p.Entity, pace, 0)
 		} else if between(p.Body.Pos, t.b.Pos) < near*near {
 			t.halt()
-		} else {
+		} else if t.legs().OnGround || t.m.fluids.Water > 0 || t.m.fluids.Lava > 0 || t.glides(p.Body.Pos) { // no way is found in the air
 			t.chase(p.Entity, pace, 1)
 		}
 	}, end: func(t *thought) {
@@ -304,7 +306,7 @@ func (t *thought) errs(rank int8) bool {
 func followsParent(rank int8, pace float64) goal {
 	const side, up, near, far = 8, 4, 9, 256
 	return goal{name: "follow_parent", rank: rank, begin: func(t *thought) bool {
-		if !t.m.Baby() || t.m.mind.dice.below(4) != 0 {
+		if !t.m.Baby() {
 			return false
 		}
 		o := t.closest(side, up, func(o *entity.Entity, m *Mob) bool { return o.Type == t.e.Type && !m.Baby() })
