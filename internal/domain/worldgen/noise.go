@@ -15,6 +15,25 @@
 // X/Z dependent computation out of the Y loop and write straight into a
 // caller supplied output slice: 0 allocs/op, no scratch buffers, no
 // interface dispatch.
+//
+// Y-slab collapse
+//
+// Every 3D Perlin gradient dot product is affine in its Y argument:
+//
+//	gradDot(h, x, y, z) = gradX(h)*x + gradZ(h)*z + gradY(h)*y
+//
+// Since fx, fx1, fz, fz1, u = fade(fx) and w = fade(fz) are constant for a
+// whole column, each of the eight corner values is affine in fy, and so is
+// every X interpolation of them. Expanding the final Y/Z interpolation gives
+//
+//	value(fy) = P(fy) + fade(fy) * Q(fy)
+//
+//	P(fy) = xMin + w*(xMax - xMin)          = A0 + B0*fy
+//	Q(fy) = (xMid - xMin) + w*((xMid2 - xMax) - (xMid - xMin)) = DA + DB*fy
+//
+// so a maximal run of ys sharing the same integer lattice cell iy costs only
+// one fade() and four multiply-adds: no permutation lookups, no gradient
+// dispatch, no X/Z interpolation.
 package worldgen
 
 import (
@@ -43,15 +62,36 @@ type ImprovedNoise struct {
 	Xo, Yo, Zo float64
 }
 
-// perlinGradients documents the canonical 16 gradient vectors used by
-// gradDot (Ken Perlin, 2002):
+// Canonical Perlin gradient components, indexed by hash&15:
 //
 //	{1,1,0}, {-1,1,0}, {1,-1,0}, {-1,-1,0},
 //	{1,0,1}, {-1,0,1}, {1,0,-1}, {-1,0,-1},
 //	{0,1,1}, {0,-1,1}, {0,1,-1}, {0,-1,-1},
 //	{1,1,0}, {0,-1,1}, {-1,1,0}, {0,-1,-1}
 //
-// The switch below is the branchless-friendly expansion of that table.
+// Splitting the gradient into its X/Z part and its Y part is what makes the
+// Y-slab collapse in sampleColumnAdd possible.
+var (
+	gradXTable = [16]float64{1, -1, 1, -1, 1, -1, 1, -1, 0, 0, 0, 0, 1, 0, -1, 0}
+	gradYTable = [16]float64{1, 1, -1, -1, 0, 0, 0, 0, 1, -1, 1, -1, 1, -1, 1, -1}
+	gradZTable = [16]float64{0, 0, 0, 0, 1, 1, -1, -1, 1, 1, -1, -1, 0, 1, 0, -1}
+)
+
+// gradXZ evaluates the X/Z component of the gradient selected by hash at the
+// offset (x, z). It is exactly the sum of the two non-zero gradient terms.
+func gradXZ(h uint8, x, z float64) float64 {
+	i := h & 15
+	return gradXTable[i]*x + gradZTable[i]*z
+}
+
+// gradY evaluates the Y component of the gradient selected by hash. It is the
+// slope of the corner value with respect to the Y coordinate.
+func gradY(h uint8) float64 {
+	return gradYTable[h&15]
+}
+
+// initPermutation builds the shuffled 256 entry permutation table and
+// duplicates it, together with the three domain offsets.
 func initPermutation(r interface {
 	NextFloat64() float64
 	NextIntN(bound int32) int32
@@ -267,7 +307,9 @@ func (n *ImprovedNoise) SampleWithYScale(x, y, z, yScale, yMax float64) float64 
 
 // SampleColumnAdd accumulates the noise over a vertical column of Y
 // coordinates into out (out[i] += value). All X/Z work is hoisted out of the
-// loop; the routine performs no heap allocation.
+// loop and every lattice cell shared by consecutive samples is evaluated with
+// the four cached slab coefficients only. The routine performs no heap
+// allocation.
 func (n *ImprovedNoise) SampleColumnAdd(x, z float64, ys []float64, yFreq, amp float64, out []float64) {
 	n.sampleColumnAdd(x, z, ys, 1.0, yFreq, amp, out)
 }
@@ -275,6 +317,15 @@ func (n *ImprovedNoise) SampleColumnAdd(x, z float64, ys []float64, yFreq, amp f
 // sampleColumnAdd is the batch core. y = ys[i]*yMult*yFreq, which for
 // yMult == 1 is bit-identical to ys[i]*yFreq.
 func (n *ImprovedNoise) sampleColumnAdd(x, z float64, ys []float64, yMult, yFreq, amp float64, out []float64) {
+	if len(ys) == 0 {
+		return
+	}
+	// Bounds-check elimination hint for the hot store below.
+	_ = out[len(ys)-1]
+
+	// Hoisted: dy = ys[i]*yMult*yFreq + Yo for every sample.
+	scale := yMult * yFreq
+
 	dx := x + n.Xo
 	dz := z + n.Zo
 
@@ -298,39 +349,79 @@ func (n *ImprovedNoise) sampleColumnAdd(x, z float64, ys []float64, yMult, yFreq
 	px0 := int(n.p[x0])
 	px1 := int(n.p[x1])
 
+	// Cached Y-slab coefficients: value(fy) = (cA0 + cB0*fy) + fade(fy)*(cDA + cDB*fy).
+	prevIY := math.MinInt
+	cA0, cB0, cDA, cDB := 0.0, 0.0, 0.0, 0.0
+
 	for i := range ys {
-		dy := ys[i]*yMult*yFreq + n.Yo
+		dy := ys[i]*scale + n.Yo
 
 		iy := floorInt(dy)
 		fy := dy - float64(iy)
+
+		if iy != prevIY {
+			prevIY = iy
+
+			y0 := iy & 255
+			y1 := (iy + 1) & 255
+
+			aa := int(n.p[px0+y0])
+			ab := int(n.p[px0+y1])
+			ba := int(n.p[px1+y0])
+			bb := int(n.p[px1+y1])
+
+			// Corner values split into their constant part (fy == 0) and
+			// their slope in fy.
+			h := n.p[aa+z0]
+			c000 := gradXZ(h, fx, fz)
+			d000 := gradY(h)
+			h = n.p[ba+z0]
+			c100 := gradXZ(h, fx1, fz)
+			d100 := gradY(h)
+			h = n.p[ab+z0]
+			d010 := gradY(h)
+			c010 := gradXZ(h, fx, fz) - d010
+			h = n.p[bb+z0]
+			d110 := gradY(h)
+			c110 := gradXZ(h, fx1, fz) - d110
+			h = n.p[aa+z1]
+			c001 := gradXZ(h, fx, fz1)
+			d001 := gradY(h)
+			h = n.p[ba+z1]
+			c101 := gradXZ(h, fx1, fz1)
+			d101 := gradY(h)
+			h = n.p[ab+z1]
+			d011 := gradY(h)
+			c011 := gradXZ(h, fx, fz1) - d011
+			h = n.p[bb+z1]
+			d111 := gradY(h)
+			c111 := gradXZ(h, fx1, fz1) - d111
+
+			// X interpolations, carried as (constant, slope) pairs.
+			xMinC := c000 + u*(c100-c000)
+			xMinD := d000 + u*(d100-d000)
+			xMidC := c010 + u*(c110-c010)
+			xMidD := d010 + u*(d110-d010)
+			xMaxC := c001 + u*(c101-c001)
+			xMaxD := d001 + u*(d101-d001)
+			xMid2C := c011 + u*(c111-c011)
+			xMid2D := d011 + u*(d111-d011)
+
+			// P = xMin + w*(xMax - xMin)
+			cA0 = (xMinC + w*(xMaxC-xMinC)) * amp
+			cB0 = (xMinD + w*(xMaxD-xMinD)) * amp
+
+			// Q = (xMid - xMin) + w*((xMid2 - xMax) - (xMid - xMin))
+			mC := xMidC - xMinC
+			mD := xMidD - xMinD
+			nC := xMid2C - xMaxC
+			nD := xMid2D - xMaxD
+			cDA = (mC + w*(nC-mC)) * amp
+			cDB = (mD + w*(nD-mD)) * amp
+		}
+
 		v := fade(fy)
-
-		y0 := iy & 255
-		y1 := (iy + 1) & 255
-		fy1 := fy - 1
-
-		aa := int(n.p[px0+y0])
-		ab := int(n.p[px0+y1])
-		ba := int(n.p[px1+y0])
-		bb := int(n.p[px1+y1])
-
-		n000 := gradDot(n.p[aa+z0], fx, fy, fz)
-		n100 := gradDot(n.p[ba+z0], fx1, fy, fz)
-		n010 := gradDot(n.p[ab+z0], fx, fy1, fz)
-		n110 := gradDot(n.p[bb+z0], fx1, fy1, fz)
-		n001 := gradDot(n.p[aa+z1], fx, fy, fz1)
-		n101 := gradDot(n.p[ba+z1], fx1, fy, fz1)
-		n011 := gradDot(n.p[ab+z1], fx, fy1, fz1)
-		n111 := gradDot(n.p[bb+z1], fx1, fy1, fz1)
-
-		xMin := lerp(u, n000, n100)
-		xMid := lerp(u, n010, n110)
-		yMin := lerp(v, xMin, xMid)
-		xMax := lerp(u, n001, n101)
-		xMid2 := lerp(u, n011, n111)
-		yMaxV := lerp(v, xMax, xMid2)
-
-		out[i] += lerp(w, yMin, yMaxV) * amp
+		out[i] += (cA0 + cB0*fy) + v*(cDA + cDB*fy)
 	}
 }
 
@@ -417,7 +508,7 @@ func (p *PerlinNoise) SampleColumnAdd(x, z float64, ys []float64, scale float64,
 // before the per-octave frequency is applied (used by NormalNoise's second
 // field) with zero temporary allocation.
 func (p *PerlinNoise) sampleColumnAdd(x, z float64, ys []float64, yMult, scale float64, out []float64) {
-	if p == nil {
+	if p == nil || len(ys) == 0 {
 		return
 	}
 	for i := range p.active {
@@ -482,6 +573,9 @@ func (n *NormalNoise) Sample(x, y, z float64) float64 {
 // SampleColumn evaluates the normalised noise over a vertical column, writing
 // out[:len(ys)] (zeroed first, then accumulated). Zero allocations.
 func (n *NormalNoise) SampleColumn(x, z float64, ys []float64, out []float64) {
+	if len(ys) == 0 {
+		return
+	}
 	if n == nil || n.valueFactor == 0 {
 		clear(out[:len(ys)])
 		return
