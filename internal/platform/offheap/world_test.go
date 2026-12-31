@@ -2,6 +2,7 @@ package offheap_test
 
 import (
 	"math/rand/v2"
+	"runtime"
 	"slices"
 	"sync"
 	"testing"
@@ -156,6 +157,37 @@ func restored(t *testing.T, d *world.Dimension, im *world.Image) *world.Column {
 	c.BuildHeights()
 	c.LightValid = im.LightValid
 	return c
+}
+
+// TestMemoryOfAChunk keeps the memory of a land as in the game as small as it is, outside and inside of the heap.
+func TestMemoryOfAChunk(t *testing.T) {
+	const chunks = 100
+	r := newRealm(t, 64<<20)
+	w := r.world(t)
+	dice := rand.New(rand.NewPCG(1, 2))
+	runtime.GC()
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	for x := range int32(chunks) {
+		c := w.Dim.NewColumn(geom.ChunkPos{X: x})
+		for i := 1; i <= sections; i++ {
+			var cells [world.Volume]uint16
+			if i <= sections/2 { // four ores in stone
+				for n := range cells {
+					if cells[n] = 1; dice.IntN(50) == 0 {
+						cells[n] = uint16(2 + dice.IntN(4))
+					}
+				}
+			}
+			must(t, c.Fill(i, &cells))
+		}
+		c.BuildHeights()
+		must(t, w.Add(c))
+	}
+	runtime.GC()
+	runtime.ReadMemStats(&after)
+	t.Errorf("%d bytes outside of the heap, %d inside", r.arena.Stats().Used/chunks, int64(after.HeapAlloc-before.HeapAlloc)/chunks)
+	runtime.KeepAlive(w)
 }
 
 // TestWorldInArena runs ticks of parallel edits, light, unloading and loading, and compares the world with a model after each.

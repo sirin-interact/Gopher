@@ -9,14 +9,53 @@ import (
 
 // Machines that players build, each a few ticks of work. Run them with -covermode=count to see how much is done, whatever else the computer does.
 
-// toggled puts power at a place and takes it away again.
+// machines build something on the floor and return where the power goes.
+var machines = map[string]struct {
+	build func(s *scene) pos
+	chain int // neighbour updates that one change may cause
+}{
+	"wire line":      {wireLine, 1},
+	"wire carpet":    {wireCarpet, 1},
+	"lamp wall":      {lampWall, 1},
+	"piston row":     {pistonRow, 1},
+	"computer":       {computer, 1},
+	"observer chain": {observerChain, 1},
+}
+
+// toggle puts power at a place and takes it away again.
+func (s *scene) toggle(tk *tick.Tick, at pos) {
+	s.l.set(at, s.state("redstone_block"), notify)
+	s.pulse(tk, 6)
+	s.l.set(at, block.Air, notify)
+	s.pulse(tk, 6)
+}
+
 func toggled(b *testing.B, s *scene, at pos) {
-	on, tk := s.state("redstone_block"), &tick.Tick{}
+	tk := &tick.Tick{}
 	for b.Loop() {
-		s.l.set(at, on, notify)
-		s.pulse(tk, 6)
-		s.l.set(at, block.Air, notify)
-		s.pulse(tk, 6)
+		s.toggle(tk, at)
+	}
+}
+
+// TestMachinesTellNoMoreThanTheyDo counts the updates of neighbours. More of them than now would make redstone slower for everybody.
+func TestMachinesTellNoMoreThanTheyDo(t *testing.T) {
+	for name, m := range machines {
+		longest := func(limit int) bool {
+			s := newScene(t).floor()
+			at := m.build(s)
+			s.b.env.Chained = limit
+			s.toggle(&tick.Tick{}, at)
+			return s.l.updates.silent != 0
+		}
+		low, high := 0, 1<<20
+		for low < high {
+			if middle := (low + high) / 2; longest(middle) {
+				low = middle + 1
+			} else {
+				high = middle
+			}
+		}
+		t.Errorf("%s: %d", name, low)
 	}
 }
 
@@ -32,12 +71,16 @@ func (s *scene) pulse(tk *tick.Tick, ticks int) {
 	}
 }
 
-func BenchmarkWireLine(b *testing.B) {
-	s := newScene(b).floor()
+func wireLine(s *scene) pos {
 	for x := int32(1); x <= 15; x++ {
 		s.put(p3(x, 1, 0), "redstone_wire")
 	}
-	toggled(b, s, p3(0, 1, 0))
+	return p3(0, 1, 0)
+}
+
+func BenchmarkWireLine(b *testing.B) {
+	s := newScene(b).floor()
+	toggled(b, s, wireLine(s))
 }
 
 func BenchmarkWireCarpet(b *testing.B) { carpet(b, Wires{}) }
@@ -46,34 +89,46 @@ func BenchmarkQuickCarpet(b *testing.B) { carpet(b, Wires{Quick: true}) }
 
 func carpet(b *testing.B, w Wires) {
 	s := newScene(b, func(e *Env) { e.Settings = decided(func(set *Settings) { set.Wires = w }) }).floor()
+	toggled(b, s, wireCarpet(s))
+}
+
+func wireCarpet(s *scene) pos {
 	for x := int32(1); x <= 9; x++ {
 		for z := int32(-4); z <= 4; z++ {
 			s.put(p3(x, 1, z), "redstone_wire")
 		}
 	}
-	toggled(b, s, p3(0, 1, 0))
+	return p3(0, 1, 0)
 }
 
-func BenchmarkLampWall(b *testing.B) {
-	s := newScene(b).floor()
+func lampWall(s *scene) pos {
 	for x := int32(1); x <= 12; x++ {
 		s.put(p3(x, 1, 0), "redstone_lamp")
 		s.put(p3(x, 1, 1), "redstone_lamp")
 		s.put(p3(x, 1, -1), "redstone_lamp")
 		s.put(p3(x, 2, 0), "redstone_wire")
 	}
-	toggled(b, s, p3(0, 2, 0))
+	return p3(0, 2, 0)
 }
 
-func BenchmarkPistonRow(b *testing.B) {
+func BenchmarkLampWall(b *testing.B) {
 	s := newScene(b).floor()
+	toggled(b, s, lampWall(s))
+}
+
+func pistonRow(s *scene) pos {
 	for x := int32(1); x <= 12; x++ {
 		s.put(p3(x, 1, 0), "stone")
 		s.put(p3(x, 1, 1), "sticky_piston[facing=south]")
 		s.put(p3(x, 1, 2), "stone")
 		s.put(p3(x, 2, 0), "redstone_wire")
 	}
-	toggled(b, s, p3(0, 2, 0))
+	return p3(0, 2, 0)
+}
+
+func BenchmarkPistonRow(b *testing.B) {
+	s := newScene(b).floor()
+	toggled(b, s, pistonRow(s))
 	s.run(4)
 	s.expect(p3(5, 1, 2), "stone")
 }
@@ -138,9 +193,8 @@ func BenchmarkSorter(b *testing.B) {
 	}
 }
 
-// BenchmarkComputer is an adder with torches, repeaters and comparators in layers, like calculators are built.
-func BenchmarkComputer(b *testing.B) {
-	s := newScene(b).floor()
+// computer is an adder with torches, repeaters and comparators in layers, like calculators are built.
+func computer(s *scene) pos {
 	for z := int32(-20); z < 20; z += 4 {
 		for x := int32(1); x < 30; x += 6 {
 			s.put(p3(x, 1, z), "redstone_wire")
@@ -158,13 +212,22 @@ func BenchmarkComputer(b *testing.B) {
 	for z := int32(-20); z < 20; z++ {
 		s.put(p3(0, 1, z), "redstone_wire")
 	}
-	toggled(b, s, p3(0, 1, -21))
+	return p3(0, 1, -21)
+}
+
+func BenchmarkComputer(b *testing.B) {
+	s := newScene(b).floor()
+	toggled(b, s, computer(s))
+}
+
+func observerChain(s *scene) pos {
+	for x := int32(1); x <= 30; x++ {
+		s.put(p3(x, 1, 0), "observer[facing=west]")
+	}
+	return p3(0, 1, 0)
 }
 
 func BenchmarkObserverChain(b *testing.B) {
 	s := newScene(b).floor()
-	for x := int32(1); x <= 30; x++ {
-		s.put(p3(x, 1, 0), "observer[facing=west]")
-	}
-	toggled(b, s, p3(0, 1, 0))
+	toggled(b, s, observerChain(s))
 }
