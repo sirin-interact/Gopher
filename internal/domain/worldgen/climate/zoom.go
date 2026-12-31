@@ -37,7 +37,7 @@ func Zoom(scrambled int64, x, y, z int32) (cx, cy, cz int32) {
 		m = next(m, scrambled)
 		ez := fiddle(m)
 
-		d := (dz+ez)*(dz+ez) + (dy+ey)*(dy+ey) + (dx+ex)*(dx+ex)
+		d := float64((dz+ez)*(dz+ez)) + float64((dy+ey)*(dy+ey)) + float64((dx+ex)*(dx+ex))
 		if at < 0 || best > d {
 			best, at = d, i
 		}
