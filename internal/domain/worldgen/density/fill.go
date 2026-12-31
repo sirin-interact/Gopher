@@ -46,6 +46,17 @@ func (f *Function) Fill(c *Context, v noise.Volume, out []float32) {
 	c.fill(f.node, &v, out[:v.Len()])
 }
 
+// Take lends memory for so many values, whose content is unknown. Give returns it.
+func (c *Context) Take(size int) []float32 {
+	if c.free == nil {
+		c.free, c.known = map[int][][]float32{}, map[place][]float32{}
+	}
+	return c.take(size)
+}
+
+// Give returns what Take has lent.
+func (c *Context) Give(b []float32) { c.give(b) }
+
 func (c *Context) take(size int) []float32 {
 	l := c.free[size]
 	if len(l) == 0 {
