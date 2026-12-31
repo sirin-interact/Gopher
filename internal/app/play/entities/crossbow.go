@@ -210,12 +210,7 @@ func shootsBolt(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 
 // rearm changes one piece of what a being holds or wears.
 func (s *Entities) rearm(e *entity.Entity, m *Mob, gear uint8, st item.Stack) {
-	s.dress(e, &m.Living, func(slot uint8) item.Stack {
-		if slot == gear {
-			return st
-		}
-		return m.Gear[slot]
-	})
+	s.wear(e, &m.Living, gear, st)
 }
 
 // sights returns from where and in which direction a being shoots at another one, so that an arrow gets there.

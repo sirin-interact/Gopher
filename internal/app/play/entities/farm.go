@@ -135,10 +135,15 @@ func (t *thought) farmStandsOn() touchKind {
 
 // farmMemory reads something that a being remembers, or nil.
 func farmMemory(c *nbt.Compound, name string) *nbt.Compound {
+	v, _ := memories(c).Compound(name)
+	return v
+}
+
+// memories returns everything that a being remembers, or nil.
+func memories(c *nbt.Compound) *nbt.Compound {
 	brain, _ := c.Compound("Brain")
 	all, _ := brain.Compound("memories")
-	v, _ := all.Compound(name)
-	return v
+	return all
 }
 
 // farmRemembers writes something that a being remembers, or takes it away when v is nil.

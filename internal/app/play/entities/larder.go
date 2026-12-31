@@ -86,7 +86,7 @@ func (s *Entities) farmerWants(st item.Stack) bool {
 	return false
 }
 
-// gleans reports whether a villager picks things up. Those of older worlds do not know it.
+// gleans reports whether a being picks things up. Those of older worlds do not know it.
 func gleans(e *entity.Entity) bool {
 	may, said := e.Extra.Bool(mayGather)
 	if !said {

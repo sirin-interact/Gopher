@@ -353,8 +353,6 @@ func sulfurKeeps(share float32, factor float64) float64 {
 	return min(max(1-(1-float64(share))*factor, 0), 1)
 }
 
-func sulfurSounds(s *Entities, e *entity.Entity, _ *Mob, d *deed) { s.play(e, d.name, 1, 1, true) }
-
 // sulfurActs is what a cube does with its block in each tick.
 func (t *thought) sulfurActs(x *SulfurCube) {
 	trait, b := x.trait, t.b
@@ -372,7 +370,7 @@ func (t *thought) sulfurActs(x *SulfurCube) {
 		for _, p := range t.w.room.players {
 			if p.Mode != Spectator && entity.Overlap(p.Body.Box(), b.Box()) {
 				x.quiet = trait.pause
-				t.plan(deed{do: sulfurSounds, name: trait.push})
+				t.plan(deed{do: makesSound, name: trait.push})
 				break
 			}
 		}

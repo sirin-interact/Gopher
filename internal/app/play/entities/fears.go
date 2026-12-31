@@ -118,8 +118,8 @@ func (t *thought) flees() bool {
 }
 
 func (t *thought) fleesFar(from geom.Vec3) bool {
-	to, ok := t.place(16, 7, &from)
-	return ok && between(to, from) >= between(t.b.Pos, from) && t.dashes(to)
+	to, ok := t.farther(from)
+	return ok && t.dashes(to)
 }
 
 func (t *thought) dashes(to geom.Vec3) bool {

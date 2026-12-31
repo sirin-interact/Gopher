@@ -107,12 +107,7 @@ func (s *Entities) equip(e *entity.Entity, m *Mob, slot uint8, st item.Stack) {
 	falls := s.rand.Float32() < DropChance(e, slot)
 	SetDropChance(e, slot, alwaysDropped) // before dress, which may be the end of it
 	m.Stays = true
-	s.dress(e, &m.Living, func(i uint8) item.Stack {
-		if i == slot {
-			return st
-		}
-		return m.Gear[i]
-	})
+	s.rearm(e, m, slot, st)
 	if was.Count > 0 && falls {
 		s.shed(e, l, s.mouth(e), s.scattered(), was)
 	}

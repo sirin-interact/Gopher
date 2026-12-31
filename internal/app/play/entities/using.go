@@ -340,12 +340,7 @@ func (s *Entities) finishMeal(p *Player) {
 	if st = p.Inventory.Get(slot); p.gone() || st.Count <= 0 || st.Item != u.st.Item { // plugins hear of the statistics
 		return
 	}
-	left := item.Stack{}
-	if c := s.compoundPart(st, remainderPart); c != nil {
-		if made, err := s.env.Items.Decode(c); err == nil {
-			left = made
-		}
-	}
+	left := s.petScraps(st)
 	if instead != nil {
 		left = *instead
 	}
@@ -836,12 +831,7 @@ func (s *Entities) savedByTotem(e *entity.Entity, l *Living, h *hurt) bool {
 		s.tally(p, st)
 		p.wear(s)
 	} else {
-		s.dress(e, l, func(slot uint8) item.Stack {
-			if slot == hand {
-				return shrunk(st)
-			}
-			return l.Gear[slot]
-		})
+		s.wear(e, l, hand, shrunk(st))
 	}
 	s.SetHealth(e, 1)
 	s.workOf(e, first(s.compoundPart(st, totemPart).List("death_effects")), ByTotem)

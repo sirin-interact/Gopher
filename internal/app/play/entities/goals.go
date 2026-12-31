@@ -364,14 +364,18 @@ func chews(s *Entities, e *entity.Entity, _ *Mob, _ *deed) {
 
 // shuns keeps a being away from others it is afraid of.
 func shuns(rank int8, class string, reach, slow, fast float64) goal {
+	return avoids(rank, slow, fast, func(t *thought) *entity.Entity { return t.menaced(class, reach) })
+}
+
+// avoids keeps a being away from the one that find returns, or nil for nobody. It hurries while that one is close.
+func avoids(rank int8, slow, fast float64, find func(t *thought) *entity.Entity) goal {
 	return goal{name: "avoid_entity", rank: rank, uses: walks, begin: func(t *thought) bool {
-		o := t.menaced(class, reach)
+		o := find(t)
 		if o == nil || !t.mayLook() {
 			return false
 		}
-		from := o.Body.Pos
-		to, ok := t.place(16, 7, &from)
-		if !ok || between(to, from) < between(t.b.Pos, from) {
+		to, ok := t.farther(o.Body.Pos)
+		if !ok {
 			return false
 		}
 		t.m.mind.feared = o.ID
@@ -382,6 +386,12 @@ func shuns(rank int8, class string, reach, slow, fast float64) goal {
 			t.m.mind.pace = fast
 		}
 	}, end: halts}
+}
+
+// farther finds a place to walk to that is not closer to another one than the being is now.
+func (t *thought) farther(from geom.Vec3) (geom.Vec3, bool) {
+	to, ok := t.place(16, 7, &from)
+	return to, ok && between(to, from) >= between(t.b.Pos, from)
 }
 
 // has reports whether one of the given types is in the level.

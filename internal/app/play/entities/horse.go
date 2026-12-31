@@ -98,8 +98,6 @@ func (x *Steed) show(s *Entities, e *entity.Entity) {
 	s.mark(e, "AbstractChestedHorse", "DATA_ID_CHEST", s.chested(e))
 }
 
-func steedShows(s *Entities, e *entity.Entity, m *Mob, _ *deed) { m.Nature.show(s, e) }
-
 // --- species ------------------------------------------------------------------------------------------------------------
 
 func horseKind(voice string) *species {
@@ -149,7 +147,7 @@ func horseLeaps(s *Entities, e *entity.Entity, m *Mob, x *ridden, share float64)
 func steedLives(t *thought) {
 	x, m, now := steedOf(t.m), t.m, t.e.Age
 	if m.mind.dice.below(steedMends) == 0 && m.Health < float32(m.Value(t.w.s.known.maxHealth)) {
-		t.plan(deed{do: steedHeals})
+		t.plan(deed{do: mends})
 	}
 	poses := int8(0)
 	if now < x.grazes && len(t.e.Riders) == 0 {
@@ -163,7 +161,7 @@ func steedLives(t *thought) {
 	}
 	if poses != x.poses {
 		x.poses = poses
-		t.plan(deed{do: steedShows})
+		t.plan(deed{do: showsItself})
 	}
 }
 
@@ -192,8 +190,6 @@ func steedThumps(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	}
 	s.play(e, name, 0.4, 1, true)
 }
-
-func steedHeals(s *Entities, e *entity.Entity, _ *Mob, _ *deed) { s.Heal(e, 1, Peaceful) }
 
 // horseIdles makes horses eat grass, of which they leave everything, and rear for no reason.
 func horseIdles(rank int8) goal {

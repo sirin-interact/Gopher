@@ -111,7 +111,7 @@ func fuses(t *thought) {
 		}
 	case x.Swell > 0:
 		if x.Swell--; x.Swell == 0 {
-			t.plan(deed{do: calmsDown})
+			t.plan(deed{do: showsItself})
 		}
 	}
 	if t.odd() && x.Swell > 0 {
@@ -125,9 +125,22 @@ func hisses(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	s.noise(e, noise.PrimeFuse)
 }
 
-func calmsDown(s *Entities, e *entity.Entity, m *Mob, _ *deed) { m.Nature.show(s, e) }
+// Deeds that many beings have in common.
 
 func showsItself(s *Entities, e *entity.Entity, m *Mob, _ *deed) { m.Nature.show(s, e) }
+
+// mends gives back half a heart.
+func mends(s *Entities, e *entity.Entity, _ *Mob, _ *deed) { s.Heal(e, 1, Peaceful) }
+
+// callsOut makes one of the sounds of a being, which differ with its type and age.
+func callsOut(s *Entities, e *entity.Entity, _ *Mob, d *deed) { s.call(e, string(d.name)) }
+
+// makesSound makes a sound that is always the same.
+func makesSound(s *Entities, e *entity.Entity, _ *Mob, d *deed) { s.play(e, d.name, 1, 1, true) }
+
+func goesAway(s *Entities, e *entity.Entity, _ *Mob, _ *deed) {
+	s.exitAs(e, entity.Discarded, Despawned)
+}
 
 func explodes(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	x, l := m.Nature.(*Creeper), s.Level(e)

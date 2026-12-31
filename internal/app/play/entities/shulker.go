@@ -183,7 +183,7 @@ func shulkerHolds(t *thought) {
 	}
 	if side, ok := s.shulkerGrip(t.w.room, t.w.space, t.e, at, false); ok {
 		x.Face = side
-		t.plan(deed{do: shulkerShows})
+		t.plan(deed{do: showsItself})
 		return
 	}
 	t.shulkerLeaves(x)
@@ -269,8 +269,6 @@ func shulkerSits(t *thought, _ gait) bool {
 	}
 	return true
 }
-
-func shulkerShows(s *Entities, e *entity.Entity, m *Mob, _ *deed) { m.Nature.show(s, e) }
 
 func shulkerOpens(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	x, to, sound := m.Nature.(*Shulker), int8(d.n), key.Key("minecraft:entity.shulker.open")

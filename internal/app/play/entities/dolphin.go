@@ -401,7 +401,7 @@ func dolphinLeaps(rank int8) goal {
 		}
 		t.m.Nature.(*Dolphin).jumping = true
 		b.Vel = plus(b.Vel, geom.Vec3{X: -sin * dolphinOver, Y: dolphinUp, Z: cos * dolphinOver})
-		t.plan(deed{do: seaPlays, name: "minecraft:entity.dolphin.jump"})
+		t.plan(deed{do: makesSound, name: "minecraft:entity.dolphin.jump"})
 		return true
 	}, stay: func(t *thought) bool {
 		dived := t.m.fluids.Water > 0 && math.Abs(t.b.Vel.Y) < dolphinLevel && math.Abs(float64(t.b.Rot.Pitch)) < dolphinCalm
@@ -442,12 +442,7 @@ func (t *thought) dolphinMay() bool {
 	if t.w.room.ents.Count(t.w.s.known.item) == 0 || t.m.Gear[MainHand].Count > 0 || t.m.Nature.(*Dolphin).wary > 0 {
 		return false
 	}
-	may, said := t.e.Extra.Bool(mayGather)
-	if !said {
-		why, _ := t.e.Extra.String(savedReason)
-		return why != string(Summoned)
-	}
-	return may
+	return gleans(t.e)
 }
 
 // dolphinPlays lets a dolphin chase items in the water.
@@ -480,7 +475,7 @@ func dolphinPlays(rank int8) goal {
 			return false
 		}
 		t.m.mind.retry = 0
-		t.plan(deed{do: seaPlays, name: "minecraft:entity.dolphin.play"})
+		t.plan(deed{do: makesSound, name: "minecraft:entity.dolphin.play"})
 		return true
 	}, stay: func(t *thought) bool {
 		return t.m.Nature.(*Dolphin).bored <= 0 && t.m.Gear[MainHand].Count <= 0 && toy(t) != nil

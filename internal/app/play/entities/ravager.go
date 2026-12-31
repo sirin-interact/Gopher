@@ -110,7 +110,7 @@ func ravagerActs(t *thought, breaks func(*Entities, *entity.Entity, *Mob, *deed)
 	case x.Stun > 0:
 		if x.Stun--; x.Stun == 0 {
 			x.Roar = ravagerRoars
-			t.plan(deed{do: ravagerCries, name: "minecraft:entity.ravager.roar"})
+			t.plan(deed{do: makesSound, name: "minecraft:entity.ravager.roar"})
 		}
 	case x.Roar > 0:
 		if x.Roar--; x.Roar == ravagerRoars/2 {
@@ -165,8 +165,6 @@ func (t *thought) ravagerTired(x *Ravager) bool {
 func ravagerGets(s *Entities, _ *entity.Entity, m *Mob, d *deed) {
 	m.SetBase(s.known.speed, d.at.X)
 }
-
-func ravagerCries(s *Entities, e *entity.Entity, _ *Mob, d *deed) { s.play(e, d.name, 1, 1, true) }
 
 // --- biting -------------------------------------------------------------------------------------------------------------
 

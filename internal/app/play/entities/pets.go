@@ -273,27 +273,12 @@ func petPanics(rank int8, pace float64) goal {
 
 // petShuns is shuns for some types and only those of them that it fears.
 func petShuns(rank int8, reach, slow, fast float64, kinds *[]registry.ID, fears func(t *thought, o *entity.Entity) bool) goal {
-	return goal{name: "avoid_entity", rank: rank, uses: walks, begin: func(t *thought) bool {
+	return avoids(rank, slow, fast, func(t *thought) *entity.Entity {
 		if (t.e.Age+int32(t.e.ID))%petLooks != 0 || !t.w.room.has(*kinds) {
-			return false
+			return nil
 		}
-		o := t.closestOf(*kinds, reach, 4, func(o *entity.Entity, _ *Mob) bool { return fears(t, o) })
-		if o == nil || !t.mayLook() {
-			return false
-		}
-		from := o.Body.Pos
-		to, ok := t.place(16, 7, &from)
-		if !ok || between(to, from) < between(t.b.Pos, from) {
-			return false
-		}
-		t.m.mind.feared = o.ID
-		return t.leave(to, slow)
-	}, stay: walking, run: func(t *thought) {
-		t.m.mind.pace = slow
-		if o := t.w.room.ents.ByID(t.m.mind.feared); o != nil && between(o.Body.Pos, t.b.Pos) < 49 {
-			t.m.mind.pace = fast
-		}
-	}, end: halts}
+		return t.closestOf(*kinds, reach, 4, func(o *entity.Entity, _ *Mob) bool { return fears(t, o) })
+	})
 }
 
 // petHeeds takes over what somebody else has set in the flags of a pet since they were shown, and notices when its owner is gone.
@@ -426,13 +411,8 @@ func (s *Entities) petBears(child *entity.Entity, heir, a, b *Pet) {
 
 // petBlends mixes two colors as a dye would, or takes one of them.
 func (s *Entities) petBlends(a, b uint8) uint8 {
-	names := s.data.Enums["DyeColor"]
-	if max(int(a), int(b)) < len(names) {
-		for _, m := range mixes {
-			if m[0] == names[a] && m[1] == names[b] || m[0] == names[b] && m[1] == names[a] {
-				return uint8(max(slices.Index(names, m[2]), 0))
-			}
-		}
+	if color, ok := s.mixedDye(a, b); ok {
+		return color
 	}
 	if s.rand.IntN(2) == 0 {
 		return b

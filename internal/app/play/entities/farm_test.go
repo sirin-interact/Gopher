@@ -2343,3 +2343,64 @@ func TestChickensOfJockeys(t *testing.T) {
 		}
 	})
 }
+
+// TestMemoriesAreWrittenAsBefore compares the bytes of what allays and frogs remember with those that they wrote by themselves.
+func TestMemoriesAreWrittenAsBefore(t *testing.T) {
+	const name = frogCarries
+	writes := func(c *nbt.Compound, v any) {
+		brain, _ := c.Compound("Brain")
+		all, _ := brain.Compound("memories")
+		if v == nil {
+			if all.Has(name) {
+				all.Delete(name)
+			}
+			return
+		}
+		if brain == nil {
+			brain = nbt.NewCompound()
+			c.Put("Brain", brain)
+		}
+		if all == nil {
+			all = nbt.NewCompound()
+			brain.Put("memories", all)
+		}
+		all.Put(name, nbt.NewCompound().Put("value", v))
+	}
+	with := func(memories any) *nbt.Compound {
+		return nbt.NewCompound().Put("Age", int32(1)).Put("Brain", nbt.NewCompound().Put("other", int8(1)).Put("memories", memories)).Put("Health", float32(3))
+	}
+	for what, saved := range map[string]*nbt.Compound{
+		"nothing": nbt.NewCompound(), "no brain": nbt.NewCompound().Put("Age", int32(1)), "a broken brain": nbt.NewCompound().Put("Brain", int8(1)).Put("Age", int32(1)),
+		"an empty brain": nbt.NewCompound().Put("Brain", nbt.NewCompound()).Put("Age", int32(1)), "broken memories": with(int8(1)), "no memories": with(nbt.NewCompound()),
+		"another": with(nbt.NewCompound().Put("else", int8(1))), "it and another": with(nbt.NewCompound().Put(name, nbt.NewCompound().Put("value", int8(2)).Put("ttl", int64(3))).Put("else", int8(1))),
+		"something broken": with(nbt.NewCompound().Put(name, int8(1)).Put("else", int8(1))),
+	} {
+		is := func(who string, got, want *nbt.Compound) {
+			t.Helper()
+			equal(t, who+" with "+what, string(nbt.EncodeNetwork(nil, got)), string(nbt.EncodeNetwork(nil, want)))
+		}
+		for _, v := range []any{nil, int32(5), nbt.NewCompound()} {
+			got, want := nbt.Clone(saved).(*nbt.Compound), nbt.Clone(saved).(*nbt.Compound)
+			allayRecalls(got, name, v)
+			writes(want, v)
+			is(fmt.Sprint("an allay that writes ", v), got, want)
+		}
+		brain, _ := saved.Compound("Brain")
+		all, _ := brain.Compound("memories")
+		x := Frog{}
+		x.load(nil, nil, saved)
+		equal(t, "a frog reads "+what, x.Pregnant, all.Has(name))
+		for _, carries := range []bool{false, true} {
+			got, want := nbt.Clone(saved).(*nbt.Compound), nbt.Clone(saved).(*nbt.Compound)
+			if x.Pregnant = carries; carries != all.Has(name) {
+				var v any
+				if carries {
+					v = nbt.NewCompound()
+				}
+				writes(want, v)
+			}
+			x.save(nil, got)
+			is(fmt.Sprint("a frog, pregnant: ", carries, ","), got, want)
+		}
+	}
+}

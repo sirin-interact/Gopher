@@ -114,7 +114,7 @@ func newWarden() *species {
 		goals: []goal{
 			staysAfloat(0),
 			wardenBusy{what: wardenEmerges, lasts: wardenEmerging, sound: "emerge", loud: wardenEmergeLoud, when: rises}.goal(0),
-			wardenBusy{what: wardenDigs, lasts: wardenDigging, sound: "dig", loud: wardenDigLoud, when: wardenRetires, done: wardenLeaves}.goal(0),
+			wardenBusy{what: wardenDigs, lasts: wardenDigging, sound: "dig", loud: wardenDigLoud, when: wardenRetires, done: goesAway}.goal(0),
 			wardenBusy{what: wardenRoars, lasts: wardenRoaring, sound: "roar", loud: wardenRoarLoud, late: wardenRoarsLate, when: wardenWarns, done: wardenRaves}.goal(1),
 			wardenBooms(2),
 			fightsWith(3, 1.2, nil, wardenPause, wardenStrikes),
@@ -232,14 +232,10 @@ func wardenRetires(t *thought, x *Warden) bool {
 		return false
 	}
 	if swimming(t) {
-		t.plan(deed{do: wardenLeaves})
+		t.plan(deed{do: goesAway})
 		return false
 	}
 	return t.b.OnGround
-}
-
-func wardenLeaves(s *Entities, e *entity.Entity, _ *Mob, _ *deed) {
-	s.exitAs(e, entity.Discarded, Despawned)
 }
 
 // wardenWarns reports whether a warden roars at a new target. It has no time for that when somebody attacks it from close by.

@@ -118,7 +118,7 @@ func villagerStrolls(rank int8) goal {
 				return false
 			}
 		}
-		if !t.gets(to, workPace) {
+		if !t.strolls(to, workPace) {
 			return false
 		}
 		x.stock.strolls, x.stock.strolled = t.e.Age+strollEvery, true

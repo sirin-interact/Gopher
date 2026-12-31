@@ -211,9 +211,8 @@ func traderShuns(rank int8, enemies *[]registry.ID) goal {
 		if o == nil || !t.mayLook() {
 			return false
 		}
-		from := o.Body.Pos
-		to, ok := t.place(16, 7, &from)
-		return ok && between(to, from) >= between(t.b.Pos, from) && t.leave(to, traderFlees)
+		to, ok := t.farther(o.Body.Pos)
+		return ok && t.leave(to, traderFlees)
 	}, stay: walking, end: halts}
 }
 

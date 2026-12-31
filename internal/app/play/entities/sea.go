@@ -198,12 +198,7 @@ func (t *thought) seaFlops(side, up float64) bool {
 	return true
 }
 
-func seaCalls(s *Entities, e *entity.Entity, _ *Mob, d *deed) { s.call(e, string(d.name)) }
-
 const seaSplash key.Key = "minecraft:entity.generic.splash"
-
-// seaPlays makes a sound that is always the same.
-func seaPlays(s *Entities, e *entity.Entity, _ *Mob, d *deed) { s.play(e, d.name, 1, 1, true) }
 
 // seaDips makes the sound of those that fall into the water. Natures embed it.
 type seaDips struct {

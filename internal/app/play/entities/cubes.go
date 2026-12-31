@@ -369,12 +369,7 @@ func sulfurTop(e *entity.Entity) geom.Vec3 {
 // sulfurSpits takes the block out of a cube.
 func (s *Entities) sulfurSpits(e *entity.Entity, m *Mob) item.Stack {
 	was := m.Gear[BodyArmor]
-	s.dress(e, &m.Living, func(slot uint8) item.Stack {
-		if slot == BodyArmor {
-			return item.Stack{}
-		}
-		return m.Gear[slot]
-	})
+	s.rearm(e, m, BodyArmor, item.Stack{})
 	return was
 }
 

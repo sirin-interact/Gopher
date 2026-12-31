@@ -114,7 +114,7 @@ func (x *Piglin) takesFright(t *thought) {
 	}
 	if target != nil && t.w.s.data.Entities[target.Type].Class == "Hoglin" && x.view.hoglins > x.view.piglins {
 		x.runsFrom(target, netherLeastRun+t.m.mind.dice.below(netherRunMore))
-		t.plan(deed{do: netherCalls, name: "retreat"})
+		t.plan(deed{do: callsOut, name: "retreat"})
 	}
 }
 
@@ -314,7 +314,7 @@ func (x *Piglin) finishes(t *thought) {
 	}
 	x.feasts, x.party = piglinFeastFor, o.Body.Pos
 	x.dances = t.w.s.data.Entities[o.Type].Class == "Hoglin" && t.m.mind.dice.share() < piglinDances
-	t.plan(deed{do: netherCalls, name: "celebrate"})
+	t.plan(deed{do: callsOut, name: "celebrate"})
 }
 
 // piglinFeasts makes piglins gather where they have killed somebody, and some of them dance there.

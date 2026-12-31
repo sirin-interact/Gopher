@@ -131,7 +131,7 @@ func livesAsDeadPiglin(t *thought) {
 	}
 	if x.growls > 0 {
 		if x.growls--; x.growls == 0 {
-			t.plan(deed{do: netherCalls, name: "angry"})
+			t.plan(deed{do: callsOut, name: "angry"})
 		}
 	}
 	if x.Until != calm && !raging {

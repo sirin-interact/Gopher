@@ -111,8 +111,8 @@ func (t *thought) netherLeaves(from geom.Vec3, pace float64) bool {
 	if !t.mayLook() {
 		return false
 	}
-	to, ok := t.place(16, 7, &from)
-	return ok && between(to, from) >= between(t.b.Pos, from) && t.leave(to, pace)
+	to, ok := t.farther(from)
+	return ok && t.leave(to, pace)
 }
 
 const repelledEvery = 40 // ticks between two looks for repellents
@@ -161,6 +161,3 @@ func (s *Entities) netherGrown(e *entity.Entity, fits func(o *entity.Entity, m *
 	})
 	return list
 }
-
-// netherCalls makes one of the sounds of a being.
-func netherCalls(s *Entities, e *entity.Entity, _ *Mob, d *deed) { s.call(e, string(d.name)) }

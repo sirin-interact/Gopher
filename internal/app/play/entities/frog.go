@@ -59,30 +59,17 @@ func newFrog(x *shoreline) *species {
 }
 
 func (x *Frog) load(_ *Entities, _ *entity.Entity, c *nbt.Compound) {
-	brain, _ := c.Compound("Brain")
-	memories, _ := brain.Compound("memories")
-	_, x.Pregnant = memories.Get(frogCarries)
+	x.Pregnant = memories(c).Has(frogCarries)
 }
 
 func (x *Frog) save(_ *Entities, c *nbt.Compound) {
-	brain, _ := c.Compound("Brain")
-	memories, _ := brain.Compound("memories")
-	if _, known := memories.Get(frogCarries); known == x.Pregnant {
-		return
+	switch known := memories(c).Has(frogCarries); {
+	case known == x.Pregnant:
+	case known:
+		memories(c).Delete(frogCarries)
+	default:
+		farmRemembers(c, frogCarries, nbt.NewCompound().Put("value", nbt.NewCompound()))
 	}
-	if !x.Pregnant {
-		memories.Delete(frogCarries)
-		return
-	}
-	if brain == nil {
-		brain = nbt.NewCompound()
-		c.Put("Brain", brain)
-	}
-	if memories == nil {
-		memories = nbt.NewCompound()
-		brain.Put("memories", memories)
-	}
-	memories.Put(frogCarries, nbt.NewCompound().Put("value", nbt.NewCompound()))
 }
 
 func (*Frog) show(*Entities, *entity.Entity) {}

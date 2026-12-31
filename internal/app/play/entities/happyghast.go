@@ -174,7 +174,7 @@ func happyActs(t *thought) {
 			pause = happyFast
 		}
 		if t.e.Age%pause == 0 {
-			t.plan(deed{do: happyHeals})
+			t.plan(deed{do: mends})
 		}
 	}
 }
@@ -196,8 +196,6 @@ func (r *room) findStill() {
 		return !x.firm
 	})
 }
-
-func happyHeals(s *Entities, e *entity.Entity, _ *Mob, _ *deed) { s.Heal(e, 1, Peaceful) }
 
 func happyGoggles(s *Entities, e *entity.Entity, _ *Mob, d *deed) {
 	sound := key.Key("minecraft:entity.happy_ghast.harness_goggles_up")

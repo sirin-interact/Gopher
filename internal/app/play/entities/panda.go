@@ -451,12 +451,7 @@ func pandaSwallows(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	}
 	left = shrunk(left)
 	s.noise(e, noise.Eat)
-	s.dress(e, &m.Living, func(slot uint8) item.Stack {
-		if slot == MainHand {
-			return left
-		}
-		return m.Gear[slot]
-	})
+	s.rearm(e, m, MainHand, left)
 }
 
 // --- fights -------------------------------------------------------------------------------------------------------------

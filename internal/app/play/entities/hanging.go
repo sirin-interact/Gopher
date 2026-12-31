@@ -485,7 +485,7 @@ func (s *Entities) leaveBefore(l *tick.Level, e *entity.Entity, h *Hanging, st i
 	}
 	out := facing(h.Side)
 	at := plus(e.Body.Pos, geom.Vec3{X: out.X * leavesAt, Z: out.Z * leavesAt})
-	s.shed(e, l, at, geom.Vec3{X: s.rand.Float64()*0.2 - 0.1, Y: 0.2, Z: s.rand.Float64()*0.2 - 0.1}, st)
+	s.shed(e, l, at, s.hopping(), st)
 }
 
 // --- what players and others do with them -------------------------------------------------------------------------------

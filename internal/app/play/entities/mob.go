@@ -493,12 +493,7 @@ func feelsTheSun(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	if left == helmet {
 		return
 	}
-	s.dress(e, &m.Living, func(slot uint8) item.Stack {
-		if slot == place {
-			return left
-		}
-		return m.Gear[slot]
-	})
+	s.rearm(e, m, place, left)
 	if broke {
 		s.shatter(e, place)
 	}

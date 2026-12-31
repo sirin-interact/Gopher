@@ -491,10 +491,8 @@ func (x *Cart) halt() {
 func (x *Cart) scout(w *worker, e *entity.Entity, b *entity.Body, d geom.Vec3) {
 	x.near, x.boxes = x.near[:0], x.boxes[:0]
 	box := b.Box()
-	way, deep, inside := box, entity.Grow(box, -touches, -touches, -touches), 0
-	way.Min = geom.Vec3{X: way.Min.X + min(d.X, 0), Y: way.Min.Y + min(d.Y, 0), Z: way.Min.Z + min(d.Z, 0)}
-	way.Max = geom.Vec3{X: way.Max.X + max(d.X, 0), Y: way.Max.Y + max(d.Y, 0), Z: way.Max.Z + max(d.Z, 0)}
-	way = entity.Grow(way, pressed, pressed, pressed)
+	deep, inside := entity.Grow(box, -touches, -touches, -touches), 0
+	way := entity.Grow(sweptBox(box, d), pressed, pressed, pressed)
 	around := way
 	if flatSquare(d) >= tiny*tiny {
 		around = entity.Grow(way, comesNear, comesNear, comesNear)
