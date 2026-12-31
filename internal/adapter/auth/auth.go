@@ -3,14 +3,12 @@ package auth
 
 import (
 	"context"
-	"crypto/md5"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/netip"
-	"strings"
 
 	"github.com/sirin-interact/gopher/internal/app/port"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
@@ -39,18 +37,15 @@ type Offline struct{}
 var _ port.Auth = Offline{}
 
 func (Offline) Verify(_ context.Context, name, _ string, _ netip.Addr) (port.Profile, error) {
-	id := md5.Sum([]byte("OfflinePlayer:" + name))
-	id[6] = id[6]&0x0F | 0x30
-	id[8] = id[8]&0x3F | 0x80
-	return port.Profile{ID: id, Name: name}, nil
+	return port.Profile{ID: entity.NameUUID("OfflinePlayer:" + name), Name: name}, nil
 }
 
 var errID = errors.New("malformed player id")
 
-func parseID(s string) (id [16]byte, err error) {
-	b, err := hex.DecodeString(strings.ReplaceAll(s, "-", ""))
-	if err != nil || len(b) != len(id) {
+func parseID(s string) ([16]byte, error) {
+	id, ok := entity.ParseUUID(s)
+	if !ok {
 		return id, errID
 	}
-	return [16]byte(b), nil
+	return id, nil
 }

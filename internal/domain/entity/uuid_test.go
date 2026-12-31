@@ -16,6 +16,18 @@ func TestUUID(t *testing.T) {
 	if got, ok := ReadUUID(u.Ints()); !ok || got != u {
 		t.Errorf("ReadUUID(Ints()) = %v, %v", got, ok)
 	}
+	for s, want := range map[string]bool{
+		u.String(): true, "123456789ABCDEF0fffffffe00000001": true, "1-23456789abcdef0fffffffe0000000-1": true,
+		"": false, "12345678-9abc-def0-ffff-fffe0000000": false, "12345678-9abc-def0-ffff-fffe0000000100": false, "12345678-9abc-def0-ffff-fffe0000000g": false,
+	} {
+		if got, ok := ParseUUID(s); ok != want || ok && got != u || !ok && got != (UUID{}) {
+			t.Errorf("ParseUUID(%q) = %v, %v", s, got, ok)
+		}
+	}
+	// What UUID.nameUUIDFromBytes returns.
+	if got, want := NameUUID("OfflinePlayer:Notch").String(), "b50ad385-829d-3141-a216-7e7d7539ba7f"; got != want {
+		t.Errorf("NameUUID() = %q, want %q", got, want)
+	}
 	for _, v := range []any{nil, "12345678-9abc-def0-ffff-fffe00000001", []int32{}, []int32{1, 2, 3}, []int32{1, 2, 3, 4, 5}, []int64{1, 2, 3, 4}} {
 		if got, ok := ReadUUID(v); ok || got != (UUID{}) {
 			t.Errorf("ReadUUID(%v) = %v, %v", v, got, ok)

@@ -3,7 +3,6 @@ package manage
 import (
 	"cmp"
 	"context"
-	"encoding/hex"
 	"encoding/json"
 	"math"
 	"net/netip"
@@ -281,14 +280,9 @@ func (s *Server) entry(ctx context.Context, p player) ([]port.Access, error) {
 	return []port.Access{{ID: id, Name: name}}, nil
 }
 
-func parseID(s string) (id [16]byte, ok bool) {
-	b, err := hex.DecodeString(strings.ReplaceAll(s, "-", ""))
-	return [16]byte(append(b, make([]byte, 16)...)[:16]), err == nil && len(b) == 16
-}
-
 func canonicalID(s string) string {
-	if id, ok := parseID(s); ok {
-		return entity.UUID(id).String()
+	if id, ok := entity.ParseUUID(s); ok {
+		return id.String()
 	}
 	return ""
 }
@@ -369,7 +363,7 @@ var operators = list[operator]{
 }
 
 func promoted(b Backend, id string) {
-	if id, ok := parseID(id); ok {
+	if id, ok := entity.ParseUUID(id); ok {
 		b.Promoted(id)
 	}
 }
@@ -389,7 +383,7 @@ var bans = list[ban]{
 		return list, err
 	},
 	put: func(b Backend, a port.Access) {
-		if id, ok := parseID(a.ID); ok {
+		if id, ok := entity.ParseUUID(a.ID); ok {
 			b.Kick(id, translated("multiplayer.disconnect.banned"))
 		}
 	},

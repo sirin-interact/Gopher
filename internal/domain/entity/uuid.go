@@ -1,9 +1,27 @@
 package entity
 
 import (
+	"crypto/md5"
 	"encoding/binary"
 	"encoding/hex"
+	"strings"
 )
+
+// ParseUUID reads an id with or without dashes.
+func ParseUUID(s string) (u UUID, ok bool) {
+	b, err := hex.DecodeString(strings.ReplaceAll(s, "-", ""))
+	if err != nil || len(b) != len(u) {
+		return u, false
+	}
+	return UUID(b), true
+}
+
+// NameUUID is the version 3 UUID that Java derives from a name without a namespace.
+func NameUUID(name string) UUID {
+	u := UUID(md5.Sum([]byte(name)))
+	u[6], u[8] = u[6]&0x0F|0x30, u[8]&0x3F|0x80
+	return u
+}
 
 // String returns the usual form with dashes.
 func (u UUID) String() string {

@@ -1,7 +1,6 @@
 package config
 
 import (
-	"crypto/md5"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -14,6 +13,7 @@ import (
 	"unicode/utf16"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
@@ -264,28 +264,19 @@ func (s *settings) resourcePack() *out.Pack {
 	if url == "" {
 		return nil
 	}
-	pack := &out.Pack{ID: nameUUID(url), URL: url, SHA1: strings.ToLower(sha1), Required: required, Prompt: prompt}
+	pack := &out.Pack{ID: entity.NameUUID(url), URL: url, SHA1: strings.ToLower(sha1), Required: required, Prompt: prompt}
 	if sum, err := hex.DecodeString(sha1); err != nil || len(sum) != 20 && sha1 != "" {
 		s.warnf("resource-pack-sha1 is not a SHA-1 sum and is not sent, so players download the resource pack more often")
 		pack.SHA1 = ""
 	}
 	if id != "" {
-		raw, err := hex.DecodeString(strings.ReplaceAll(id, "-", ""))
-		if err != nil || len(raw) != len(pack.ID) {
-			s.warnf("resource-pack-id is not a UUID, so one is derived from the address")
+		if id, ok := entity.ParseUUID(id); ok {
+			pack.ID = id
 		} else {
-			pack.ID = [16]byte(raw)
+			s.warnf("resource-pack-id is not a UUID, so one is derived from the address")
 		}
 	}
 	return pack
-}
-
-// nameUUID is the version 3 UUID that Java derives from a name without a namespace.
-func nameUUID(name string) [16]byte {
-	id := md5.Sum([]byte(name))
-	id[6] = id[6]&0x0f | 0x30
-	id[8] = id[8]&0x3f | 0x80
-	return id
 }
 
 // component reads a message that server.properties writes as JSON.
