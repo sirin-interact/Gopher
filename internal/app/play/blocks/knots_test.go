@@ -93,101 +93,103 @@ func TestKnotsChangeNothing(t *testing.T) {
 	}
 	eachVersion(t, func(t *testing.T, d *registry.Data) {
 		for seed := range seeds {
-			set, limit := Usual(), 100000
-			set.Wires.Quick = seed%4 == 2
-			if seed%5 == 0 {
-				limit = 150
-			}
-			build := func(listener Listener) *scene {
-				if seed%4 == 3 {
-					defer func(was []key.Key) { d.Features = was }(d.Features)
-					d.Features = append(slices.Clip(d.Features), flowFeature)
+			t.Run(fmt.Sprint(seed), func(t *testing.T) { // which gives the memory of the worlds back
+				set, limit := Usual(), 100000
+				set.Wires.Quick = seed%4 == 2
+				if seed%5 == 0 {
+					limit = 150
 				}
-				s := sceneOf(t, d, "minecraft:overworld", func(e *Env) {
-					e.Chained, e.Listener, e.Settings = limit, listener, func(*tick.Level) Settings { return set }
-				}).floor()
-				s.b.hot = listener.Wants()
-				s.meddle(seed)
-				return s
-			}
-			usual, knotted, heard := build(Quiet{}), build(Quiet{}), build(curious{})
-			usual.l.world.Heed(world.Mindful{}) // so that nobody can remember anything
-			scenes := [...]*scene{usual, knotted, heard}
-			diaries := [...]*diary{usual.keepDiary(), knotted.keepDiary(), heard.keepDiary()}
-			r := rand.New(rand.NewPCG(seed, 3))
-			// At the corner of chunks and sections, and at the edge of what is loaded.
-			low := []pos{p3(-3, 1, -3), p3(12, 14, 5), p3(size*16-6, 1, 0)}[seed%3]
-			wide := pos{X: 6, Y: 3, Z: 6}
-			for _, s := range scenes {
-				if low.Y > 1 {
-					s.fill(p3(low.X-2, low.Y-1, low.Z-2), p3(low.X+8, low.Y-1, low.Z+8), "stone")
-				}
-			}
-			check := func(i int, step string) {
-				t.Helper()
-				other := scenes[i]
-				if a, b := *diaries[0], *diaries[i]; !slices.Equal(a, b) {
-					n := 0
-					for n < min(len(a), len(b)) && a[n] == b[n] {
-						n++
+				build := func(listener Listener) *scene {
+					if seed%4 == 3 {
+						defer func(was []key.Key) { d.Features = was }(d.Features)
+						d.Features = append(slices.Clip(d.Features), flowFeature)
 					}
-					t.Fatalf("seed %d, %s: news %d differ:\n%v\nwant\n%v", seed, step, n, b[n:min(n+3, len(b))], a[n:min(n+3, len(a))])
+					s := sceneOf(t, d, "minecraft:overworld", func(e *Env) {
+						e.Chained, e.Listener, e.Settings = limit, listener, func(*tick.Level) Settings { return set }
+					}).floor()
+					s.b.hot = listener.Wants()
+					s.meddle(seed)
+					return s
 				}
-				if a, b := usual.waiting(), other.waiting(); !slices.Equal(a, b) {
-					t.Fatalf("seed %d, %s: other ticks wait:\n%v\nwant\n%v", seed, step, b, a)
+				usual, knotted, heard := build(Quiet{}), build(Quiet{}), build(curious{})
+				usual.l.world.Heed(world.Mindful{}) // so that nobody can remember anything
+				scenes := [...]*scene{usual, knotted, heard}
+				diaries := [...]*diary{usual.keepDiary(), knotted.keepDiary(), heard.keepDiary()}
+				r := rand.New(rand.NewPCG(seed, 3))
+				// At the corner of chunks and sections, and at the edge of what is loaded.
+				low := []pos{p3(-3, 1, -3), p3(12, 14, 5), p3(size*16-6, 1, 0)}[seed%3]
+				wide := pos{X: 6, Y: 3, Z: 6}
+				for _, s := range scenes {
+					if low.Y > 1 {
+						s.fill(p3(low.X-2, low.Y-1, low.Z-2), p3(low.X+8, low.Y-1, low.Z+8), "stone")
+					}
 				}
-				for x := low.X - 4; x < low.X+wide.X+4; x++ {
-					for y := low.Y - 1; y < low.Y+wide.Y+3; y++ {
-						for z := low.Z - 4; z < low.Z+wide.Z+4; z++ {
-							if at := p3(x, y, z); usual.l.get(at) != other.l.get(at) {
-								t.Fatalf("seed %d, %s: %v is %s, want %s", seed, step, at, other.text(at), usual.text(at))
+				check := func(i int, step string) {
+					t.Helper()
+					other := scenes[i]
+					if a, b := *diaries[0], *diaries[i]; !slices.Equal(a, b) {
+						n := 0
+						for n < min(len(a), len(b)) && a[n] == b[n] {
+							n++
+						}
+						t.Fatalf("seed %d, %s: news %d differ:\n%v\nwant\n%v", seed, step, n, b[n:min(n+3, len(b))], a[n:min(n+3, len(a))])
+					}
+					if a, b := usual.waiting(), other.waiting(); !slices.Equal(a, b) {
+						t.Fatalf("seed %d, %s: other ticks wait:\n%v\nwant\n%v", seed, step, b, a)
+					}
+					for x := low.X - 4; x < low.X+wide.X+4; x++ {
+						for y := low.Y - 1; y < low.Y+wide.Y+3; y++ {
+							for z := low.Z - 4; z < low.Z+wide.Z+4; z++ {
+								if at := p3(x, y, z); usual.l.get(at) != other.l.get(at) {
+									t.Fatalf("seed %d, %s: %v is %s, want %s", seed, step, at, other.text(at), usual.text(at))
+								}
 							}
 						}
 					}
 				}
-			}
-			for i := range 160 {
-				at := block.Add(low, r.Int32N(wide.X), r.Int32N(wide.Y), r.Int32N(wide.Z))
-				part, way, how, ticks, another := circuitry[r.IntN(len(circuitry))], block.Sides[r.IntN(4)], r.IntN(18), r.IntN(4), r.Uint32()
-				part = strings.ReplaceAll(part, "%f", [...]string{geom.North: "north", geom.South: "south", geom.West: "west", geom.East: "east"}[way])
-				if _, err := d.ParseState(part); err != nil {
-					part = "stone" // the version has no such block
-				}
-				for _, s := range scenes {
-					switch {
-					case how == 0:
-						s.raw(at, part) // as a structure or a plugin does, so that some things float and some wires go nowhere
-					case how < 6: // the same block in another state, also one that it does not come to by itself
-						was := s.l.get(at)
-						b := s.data.BlockOf(was)
-						s.l.set(at, b.First+state(another)%b.Count(), [...]change{0, notify, notify, rigid, notify | rigid}[how-1])
-					case how == 6:
-						s.b.Reconfigure()
-						s.l.set(at, s.state(part), rigid)
-					default:
-						s.put(at, part)
+				for i := range 160 {
+					at := block.Add(low, r.Int32N(wide.X), r.Int32N(wide.Y), r.Int32N(wide.Z))
+					part, way, how, ticks, another := circuitry[r.IntN(len(circuitry))], block.Sides[r.IntN(4)], r.IntN(18), r.IntN(4), r.Uint32()
+					part = strings.ReplaceAll(part, "%f", [...]string{geom.North: "north", geom.South: "south", geom.West: "west", geom.East: "east"}[way])
+					if _, err := d.ParseState(part); err != nil {
+						part = "stone" // the version has no such block
 					}
-					s.run(ticks)
-				}
-				for n, who := range []string{1: "alone", 2: "with a listener"} {
-					if n > 0 {
-						check(n, fmt.Sprintf("%s, %d: %s at %v", who, i, part, at))
+					for _, s := range scenes {
+						switch {
+						case how == 0:
+							s.raw(at, part) // as a structure or a plugin does, so that some things float and some wires go nowhere
+						case how < 6: // the same block in another state, also one that it does not come to by itself
+							was := s.l.get(at)
+							b := s.data.BlockOf(was)
+							s.l.set(at, b.First+state(another)%b.Count(), [...]change{0, notify, notify, rigid, notify | rigid}[how-1])
+						case how == 6:
+							s.b.Reconfigure()
+							s.l.set(at, s.state(part), rigid)
+						default:
+							s.put(at, part)
+						}
+						s.run(ticks)
+					}
+					for n, who := range []string{1: "alone", 2: "with a listener"} {
+						if n > 0 {
+							check(n, fmt.Sprintf("%s, %d: %s at %v", who, i, part, at))
+						}
+					}
+					for _, d := range diaries {
+						*d = (*d)[:0]
 					}
 				}
-				for _, d := range diaries {
-					*d = (*d)[:0]
+				for i, s := range scenes {
+					if slices.ContainsFunc(s.l.knots.list, func(k knot) bool { return k.knows != 0 }) != (i > 0) {
+						t.Fatalf("seed %d: scene %d is the wrong one to remember something", seed, i)
+					}
 				}
-			}
-			for i, s := range scenes {
-				if slices.ContainsFunc(s.l.knots.list, func(k knot) bool { return k.knows != 0 }) != (i > 0) {
-					t.Fatalf("seed %d: scene %d is the wrong one to remember something", seed, i)
+				for i, k := range knotted.l.knots.list {
+					if k.busy != 0 {
+						t.Fatalf("seed %d: knot %d stays busy", seed, i)
+					}
 				}
-			}
-			for i, k := range knotted.l.knots.list {
-				if k.busy != 0 {
-					t.Fatalf("seed %d: knot %d stays busy", seed, i)
-				}
-			}
+			})
 		}
 	})
 }
