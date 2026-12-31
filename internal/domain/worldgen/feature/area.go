@@ -84,6 +84,7 @@ type Area struct {
 	Warm        func(biome uint16, x, y, z int32) float32 // how warm a place of a biome is
 
 	visits []*visit // that nobody uses now
+	blob   blob
 
 	Lists       func(biome uint16, p *Placed) bool // whether a biome lists a feature, nil for any
 	layerPlaces [][3]int32                         // of count_on_every_layer, used again
