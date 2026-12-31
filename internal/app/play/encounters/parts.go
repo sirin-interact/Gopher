@@ -43,8 +43,8 @@ func dragonAhead(yaw float32) (x, z float64) {
 
 func dragonYaw(way geom.Vec3) float32 { return yawOf(times(way, -1)) }
 
-// dragonBends is how far the head and the neck of a dragon stay behind for each degree that it turns in a tick, and dragonTilts
-// how many degrees they point up for each block that it has climbed from 11 to 6 ticks ago.
+// dragonBends is how far the head and the neck of a dragon stay behind for each degree that it turns in a tick of flight, and
+// dragonTilts how many degrees they point up for each block that it has climbed from 11 to 6 ticks ago.
 const (
 	dragonBends = 0.1 * 180 / math.Pi
 	dragonTilts = 10
