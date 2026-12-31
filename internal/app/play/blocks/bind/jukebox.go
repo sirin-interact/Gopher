@@ -54,6 +54,16 @@ func (j *jukebox) Next(list blocks.Inventory) int {
 func (j *jukebox) Tick() blocks.Work {
 	was := j.Playing()
 	begins, ends := j.Jukebox.Tick()
+	return j.work(was, begins, ends)
+}
+
+func (j *jukebox) Changed() (w blocks.Work, ok bool) {
+	was := j.Playing()
+	begins, ends, ok := j.Jukebox.Changed()
+	return j.work(was, begins, ends), ok
+}
+
+func (j *jukebox) work(was bool, begins registry.ID, ends bool) blocks.Work {
 	w := blocks.Work{Changed: was || j.Playing(), Power: was != j.Playing()}
 	switch {
 	case begins != registry.None:

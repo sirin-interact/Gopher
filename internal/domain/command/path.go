@@ -460,6 +460,9 @@ func setNumber[T any](v []T, i int, now any) bool {
 func Elements(v any) ([]any, bool) {
 	switch v := v.(type) {
 	case *nbt.List:
+		if v == nil { // what a compound without such a list returns
+			return nil, false
+		}
 		items := slices.Clone(v.Items)
 		for i, x := range items {
 			items[i] = nbt.Unwrap(x)

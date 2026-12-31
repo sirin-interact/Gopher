@@ -305,7 +305,10 @@ func (l *level) storageFor(p pos, by *entity.Entity) *Storage {
 }
 
 // spill drops everything a broken container holds.
-func spill(l *level, p pos, _ state) {
+func spill(l *level, p pos, _ state) { l.clear(p, func(s item.Stack) { l.shed(p, s) }) }
+
+// clear takes everything out of a container that is broken.
+func (l *level) clear(p pos, drop func(item.Stack)) {
 	d := l.storageAt(p)
 	if d == nil {
 		return
@@ -313,7 +316,7 @@ func spill(l *level, p pos, _ state) {
 	content := d.retire()
 	l.dropEntity(p) // before others hear of this, because they may put another container here
 	for _, s := range content {
-		l.toss(p, s)
+		drop(s)
 	}
 	if d.Machine != nil {
 		if points := d.Machine.Experience(); points > 0 {
@@ -581,6 +584,12 @@ func (l *level) work(p pos, s state, e blockEntity) (work Work) {
 		m.Settle(l.place(p, s), l.b.env.Sky)
 	}
 	work = d.Machine.Tick()
+	l.showWork(p, s, d, work)
+	return work
+}
+
+// showWork lets others know what a machine did.
+func (l *level) showWork(p pos, s state, d *Storage, work Work) {
 	if c := l.world.Column(p.Chunk()); work.Changed && c != nil {
 		c.Dirty = true
 	}
@@ -594,9 +603,9 @@ func (l *level) work(p pos, s state, e blockEntity) (work Work) {
 	}
 	t, now := l.b.table, d.Machine.Working()
 	next := s
-	for _, shows := range [...]block.Property{block.Lit, block.Crafting, block.HasRecord, block.HasBook} {
+	for _, shows := range [...]block.Property{block.Lit, block.HasRecord, block.HasBook} {
 		if t.Has(s, shows) {
-			if on := now&1 != 0; on || d.fired || shows != block.Lit { // builders light furnaces that never burn
+			if on := now&1 != 0; on || d.fired { // builders light furnaces that never burn, and show books that are not there
 				next, d.fired = t.Put(s, shows, on), on
 			}
 			break
@@ -610,7 +619,6 @@ func (l *level) work(p pos, s state, e blockEntity) (work Work) {
 	if next != s && l.get(p) == s { // a listener may have broken the block
 		l.set(p, next, notify)
 	}
-	return work
 }
 
 // ports adds the slots that a container offers at a side to list.
