@@ -26,6 +26,7 @@ type Lectern struct {
 	rev         uint64     // of the slots when that was found out
 	page, pages int32      // the page counts from 0
 	turned      bool       // since the last tick
+	paged       bool       // since Paged was asked
 }
 
 func NewLectern(c *item.Catalog) *Lectern {
@@ -87,8 +88,14 @@ func (l *Lectern) Turn(to int32) {
 	if to = l.nearest(to); to == l.page {
 		return
 	}
-	l.page, l.turned = to, true
+	l.page, l.turned, l.paged = to, true, true
 	l.Slots.Set(0, l.book) // so that whoever watches the slots hears of the page
+}
+
+// Paged reports whether a page was turned since it was asked last, which whoever watches the slots may do for each one.
+func (l *Lectern) Paged() (paged bool) {
+	paged, l.paged = l.paged, false
+	return paged
 }
 
 // Tick reports whether a page was turned since the last one.
@@ -104,7 +111,9 @@ func (l *Lectern) Signal() int {
 	switch {
 	case !l.HasBook():
 		return 0
-	case l.pages <= 1:
+	case l.pages == 0: // what is no book
+		return fullSignal - 1
+	case l.pages == 1:
 		return fullSignal
 	}
 	return int(1 + (fullSignal-1)*l.page/(l.pages-1))

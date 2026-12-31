@@ -108,7 +108,8 @@ func (c *Commands) blockHolder(src *Source, at geom.BlockPos) (*holder, error) {
 		for _, k := range blockKeys {
 			data.Delete(k)
 		}
-		if !c.env.BlockData.SetSaved(l, at, data) {
+		state, _ := l.Blocks.Get(at)
+		if !c.env.Blocks.Place(l, at, command.Block{State: state, Data: data}, true) {
 			return command.Fail("commands.data.block.invalid")
 		}
 		return nil

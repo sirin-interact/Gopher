@@ -177,7 +177,7 @@ func (l *level) put(p pos, s state, how change, depth int) bool {
 		l.ensureEntity(p, s)
 	}
 	if l.get(p) != s {
-		if how&notify != 0 && t.Any(old, registry.AnalogOutput) {
+		if how&notify != 0 && (t.Any(old, registry.AnalogOutput) || t.Any(s, registry.AnalogOutput)) {
 			l.measured(p, after.id) // who changed the block again knows nothing of the old one
 		}
 		return true
@@ -311,6 +311,41 @@ func (l *level) toss(p pos, s item.Stack) {
 	at := block.Middle(p)
 	at.X, at.Y, at.Z = at.X+r.Float64()*0.5-0.25, at.Y+r.Float64()*0.5-0.375, at.Z+r.Float64()*0.5-0.25
 	l.b.env.Beings.Throw(l.Level, at, geom.Vec3{X: r.Float64()*0.1 - 0.05, Y: 0.2, Z: r.Float64()*0.1 - 0.05}, s)
+}
+
+const (
+	shedSpread       = 0.1149 // most speed that chance adds to a piece
+	shedLeast        = 10     // items of a piece
+	shedMost         = 30
+	throwAside       = 0.1 // most speed to a side
+	throwUp          = 0.2
+	shedWide, shedUp = 0.75, 0.75 // of a block, where pieces begin
+)
+
+// shed drops a stack that a container held: from one place, in pieces that fly apart.
+func (l *level) shed(p pos, s item.Stack) {
+	if l.b.barren {
+		return
+	}
+	r := l.b.rand
+	at := block.Middle(p)
+	at.X, at.Y, at.Z = at.X+(r.Float64()-0.5)*shedWide, float64(p.Y)+r.Float64()*shedUp, at.Z+(r.Float64()-0.5)*shedWide
+	off := func() float64 { return (r.Float64() - r.Float64()) * shedSpread }
+	for left := s.Count; left > 0; {
+		n := min(left, shedLeast+r.Int32N(shedMost-shedLeast+1))
+		l.b.env.Beings.Throw(l.Level, at, geom.Vec3{X: off(), Y: throwUp + off(), Z: off()}, s.WithCount(n))
+		left -= n
+	}
+}
+
+// throw drops a stack from a place in one piece.
+func (l *level) throw(at geom.Vec3, s item.Stack) {
+	if l.b.barren {
+		return
+	}
+	r := l.b.rand
+	aside := func() float64 { return (2*r.Float64() - 1) * throwAside }
+	l.b.env.Beings.Throw(l.Level, at, geom.Vec3{X: aside(), Y: throwUp, Z: aside()}, s)
 }
 
 // remove takes a block away without a trace of it, except for a fluid inside.

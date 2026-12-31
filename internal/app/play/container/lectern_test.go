@@ -80,7 +80,7 @@ func TestLecternOpensEveryBook(t *testing.T) {
 		"one page":         {p.with(p.of("written_book", 1), written, pages(1)), true, 15},
 		"no pages":         {p.with(p.of("written_book", 1), written, compound()), true, 15},
 		"a book and quill": {p.with(p.of("book", 1), writable, pages(2)), true, 1},
-		"no book":          {p.of("stone", 1), false, 15},
+		"no book":          {p.of("stone", 1), false, 14},
 	} {
 		l.Slots.Set(0, p.book3())
 		l.Turn(2)
@@ -108,8 +108,8 @@ func TestLecternOpensBareBooks(t *testing.T) {
 	itemtest.Tag(d, "item", "lectern_books", "written_book")
 	p := newTester(t, newBook(t, d), nil)
 	l := NewLectern(p.c)
-	for name, want := range map[string]bool{"written_book": true, "stone": false} {
-		if l.Slots.Set(0, p.of(name, 1)); l.Readable() != want || l.Signal() != 15 {
+	for name, signal := range map[string]int{"written_book": 15, "stone": 14} {
+		if l.Slots.Set(0, p.of(name, 1)); l.Readable() != (signal == 15) || l.Signal() != signal {
 			t.Errorf("%s: readable %t, signal %d", name, l.Readable(), l.Signal())
 		}
 	}

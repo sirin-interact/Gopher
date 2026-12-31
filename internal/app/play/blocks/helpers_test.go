@@ -760,6 +760,7 @@ func (tools) Washed(s item.Stack) (item.Stack, bool) { return s, false }
 
 // builder is a player who stands where the test puts it.
 type builder struct {
+	faced     float32
 	level     *tick.Level
 	scene     *scene
 	body      *entity.Entity
@@ -789,6 +790,7 @@ func (b *builder) Body() *entity.Entity     { return b.body }
 func (b *builder) Eyes() geom.Vec3          { p := b.body.Body.Pos; p.Y += 1.62; return p }
 func (b *builder) Sneaking() bool           { return b.sneaking }
 func (*builder) Reach() float64             { return 4.5 }
+func (b *builder) Faced() float32           { return b.faced }
 func (b *builder) Builds(pos, state) bool   { return b.fits == nil }
 func (*builder) Allowed(pos, state) bool    { return true }
 func (b *builder) Fits(_ bool, p pos) bool  { return b.fits == nil || b.fits(p) }
@@ -868,6 +870,7 @@ func (b *builder) holds() string {
 func (b *builder) stand(x, y, z float64, yaw, pitch float32) {
 	b.body.Body.Pos = geom.Vec3{X: x, Y: y, Z: z}
 	b.body.Body.Rot = geom.Rot{Yaw: yaw, Pitch: pitch}
+	b.faced = yaw
 }
 
 // click uses the item in the main hand on the middle of a face.

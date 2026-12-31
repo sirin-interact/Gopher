@@ -8,8 +8,8 @@ import (
 )
 
 var (
-	_ blocks.Machine = (*lectern)(nil)
-	_ blocks.Gauge   = (*lectern)(nil)
+	_ blocks.Reader = (*lectern)(nil)
+	_ blocks.Gauge  = (*lectern)(nil)
 )
 
 // lectern is out of reach for hoppers.
@@ -29,12 +29,7 @@ func (l *lectern) Inventory() blocks.Inventory { return l.Slots }
 func (*lectern) Reach(geom.Face) []blocks.Port { return nil }
 func (*lectern) Experience() int32             { return 0 }
 
-func (l *lectern) Tick() (w blocks.Work) {
-	if l.Lectern.Tick() {
-		w.Event, w.Power = "SOUND_PAGE_TURN", true
-	}
-	return w
-}
+func (l *lectern) Tick() blocks.Work { return blocks.Work{Power: l.Lectern.Tick()} }
 
 func (l *lectern) Working() int {
 	if l.HasBook() {

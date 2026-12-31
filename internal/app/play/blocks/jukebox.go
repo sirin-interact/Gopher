@@ -23,6 +23,8 @@ type Jukebox interface {
 	Queue(Inventory)
 	// Next returns the slot of a playlist that has the next record, or -1.
 	Next(Inventory) int
+	// Changed starts or ends the song when there is another record or none any more. ok is false when there is not.
+	Changed() (work Work, ok bool)
 }
 
 // jukebox returns the machine of a jukebox, or nil.
@@ -60,17 +62,23 @@ func useJukebox(l *level, p pos, s state, c *Click) result {
 	if d == nil || isEmpty(d.Inventory) || c.By.Spectator() {
 		return passed
 	}
-	r, at := l.b.rand, l.aboveJukebox(p, s)
-	if !l.b.table.Is(s, block.PlaylistMode) {
+	l.throwRecord(p, s, d.Inventory.Take(0, d.Inventory.Get(0).Count))
+	return done
+}
+
+func spillJukebox(l *level, p pos, s state) {
+	if l.peek(p).song() != registry.None {
+		l.happen(p, "SOUND_STOP_JUKEBOX_SONG", 0, 0) // as when somebody takes the record. Another one follows for the block
+	}
+	l.clear(p, func(record item.Stack) { l.throwRecord(p, s, record) })
+}
+
+func (l *level) throwRecord(p pos, s state, record item.Stack) {
+	at := l.aboveJukebox(p, s)
+	if r := l.b.rand; !l.b.table.Is(s, block.PlaylistMode) {
 		at.X, at.Y, at.Z = at.X+r.Float64()*0.7-0.35, at.Y-0.19, at.Z+r.Float64()*0.7-0.35
 	}
-	speed := geom.Vec3{X: r.Float64()*0.2 - 0.1, Y: 0.2, Z: r.Float64()*0.2 - 0.1}
-	l.b.env.Beings.Throw(l.Level, at, speed, d.Inventory.Take(0, d.Inventory.Get(0).Count))
-	if e, m := l.entity(p), d.jukebox(); e != nil && e.Data == d && m != nil {
-		defer l.b.acting(nil, p)() // sculk does not feel who it was
-		l.play(p, s, e, m)         // song and signal stop before the next record of a playlist comes
-	}
-	return done
+	l.throw(at, record)
 }
 
 // aboveJukebox is where notes and records come out, above the chest with the playlist.
@@ -96,12 +104,32 @@ func runJukebox(l *level, p pos, s state, e blockEntity) {
 			m.Queue(above.Inventory)
 		}
 	}
-	l.play(p, s, e, m)
+	l.play(p, s, d, m.Tick())
 	if m.Queue(nil); m.Beat() {
 		color := float32(l.b.rand.IntN(noteColors)) / 24
 		l.particles(l.aboveJukebox(p, s), "note", 0, [3]float32{color}, 1) // with a count of 0 the first spread is the color
 		l.b.env.Beings.HearMusic(l.Level, p)
 	}
+}
+
+// storedRecord lets a song begin or end as soon as somebody puts a record in or takes it out.
+// The next one of a playlist comes with the tick, because whoever took this one may still be at work.
+func storedRecord(l *level, p pos, s state, _ int) {
+	d := l.peek(p)
+	m := d.jukebox()
+	if m == nil {
+		return
+	}
+	work, ok := m.Changed()
+	if !ok {
+		return
+	}
+	defer l.b.acting(nil, p)() // sculk does not feel who it was
+	d.fired = true
+	if l.b.table.Is(s, block.HasRecord) != (m.Working() != 0) {
+		l.noiseAt(noise.BlockChange, p, nil, s)
+	}
+	l.play(p, s, d, work)
 }
 
 // advances asks the listener whether a jukebox may trade its record for the one in a slot of the container above.
@@ -114,12 +142,9 @@ func (l *level) advances(p pos, s state, d, above *Storage, slot int) bool {
 		l.get(p) == s && l.peek(p) == d && l.peek(up) == above && item.Equal(above.Inventory.Get(slot), next) && item.Equal(d.Inventory.Get(0), now)
 }
 
-// play lets a jukebox work for one tick.
-func (l *level) play(p pos, s state, e blockEntity, m Jukebox) {
-	if l.b.table.Is(s, block.HasRecord) != (m.Working() != 0) { // somebody put a record in or took it out
-		l.noiseAt(noise.BlockChange, p, nil, s)
-	}
-	if l.work(p, s, e).Power {
+// play lets others hear and see what a jukebox did.
+func (l *level) play(p pos, s state, d *Storage, work Work) {
+	if l.showWork(p, s, d, work); work.Power {
 		l.around(p, l.b.table.Block(s), noFace)
 	}
 }
@@ -144,7 +169,7 @@ func (l *level) songChanged(p pos, before registry.ID) {
 	if now == registry.None || before == registry.None {
 		l.around(p, l.b.table.Block(l.get(p)), noFace)
 	} else {
-		d.Inventory.Set(0, d.Inventory.Get(0)) // the next tick begins the song from the start
+		d.Inventory.Set(0, d.Inventory.Get(0)) // which begins the song from the start
 	}
 }
 
