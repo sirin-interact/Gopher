@@ -1,6 +1,7 @@
 package cmds
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -8,14 +9,13 @@ import (
 	"runtime"
 	"slices"
 	"strings"
-	"sync"
-	"sync/atomic"
 
 	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
+	"github.com/sirin-interact/gopher/internal/platform/work"
 )
 
 // library is every function and tag of the datapacks.
@@ -46,16 +46,11 @@ func (c *Commands) readFunctions() {
 	names := c.fileNames("function", ".mcfunction")
 	read, errs := make([]*function, len(names)), make([]error, len(names))
 	c.asFunctions(func() {
-		var next atomic.Int32
-		var readers sync.WaitGroup
-		for range min(runtime.GOMAXPROCS(0), mostReaders, len(names)) { // everybody waits for them, and datapacks may have thousands
-			readers.Go(func() {
-				for i := next.Add(1) - 1; int(i) < len(names); i = next.Add(1) - 1 {
-					read[i], errs[i] = c.openFunction(names[i])
-				}
-			})
-		}
-		readers.Wait()
+		// Everybody waits for them, and datapacks may have thousands.
+		_ = work.Each(context.Background(), min(runtime.GOMAXPROCS(0), mostReaders), len(names), func(i int) error {
+			read[i], errs[i] = c.openFunction(names[i])
+			return nil
+		})
 	})
 	for i, name := range names {
 		if errs[i] != nil {

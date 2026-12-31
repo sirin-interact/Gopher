@@ -10,9 +10,9 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
-	"sync/atomic"
 	"time"
+
+	"github.com/sirin-interact/gopher/internal/platform/work"
 )
 
 const (
@@ -139,21 +139,7 @@ func (t tree) copyTo(ctx context.Context, dir string, link func(name string) boo
 
 // each stops at the first error.
 func (t tree) each(ctx context.Context, workers int, do func(file) error) error {
-	ctx, cancel := context.WithCancelCause(ctx)
-	defer cancel(nil)
-	var next atomic.Int64
-	var all sync.WaitGroup
-	for range min(workers, len(t)) {
-		all.Go(func() {
-			for i := next.Add(1) - 1; i < int64(len(t)) && ctx.Err() == nil; i = next.Add(1) - 1 {
-				if err := do(t[i]); err != nil {
-					cancel(err)
-				}
-			}
-		})
-	}
-	all.Wait()
-	return context.Cause(ctx)
+	return work.Each(ctx, workers, len(t), func(i int) error { return do(t[i]) })
 }
 
 func (f file) copy(to string) (err error) {
