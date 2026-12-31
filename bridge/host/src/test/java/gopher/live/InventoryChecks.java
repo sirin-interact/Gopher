@@ -400,6 +400,29 @@ final class InventoryChecks {
         }
     }
 
+    public static void emptySlotsAreNotSearchResults() {
+        Inventory chest = Bukkit.createInventory(null, 9);
+        chest.setItem(3, stones(3));
+        same(0, chest.firstEmpty());
+        same(-1, chest.first(Material.AIR));
+        same(3, chest.first(Material.STONE));
+        ItemStack gone = stones(1);
+        gone.setAmount(0);
+        for (ItemStack empty : List.of(new ItemStack(Material.AIR), gone)) {
+            same(-1, chest.first(empty));
+            same(false, chest.contains(empty));
+            same(true, chest.contains(empty, 0));
+            same(false, chest.contains(empty, 1));
+            same(Map.of(), chest.all(empty));
+        }
+        same(false, chest.contains((ItemStack) null, 0));
+        same(true, chest.contains(Material.AIR, 0));
+        fails(IllegalArgumentException.class, () -> chest.contains((Material) null, 0));
+        chest.clear();
+        same(-1, chest.first(Material.AIR));
+        same(0, chest.firstEmpty());
+    }
+
     public static void playersWearAndHold() {
         PlayerInventory inventory = player("Alice").getInventory();
         inventory.setHelmet(new ItemStack(Material.IRON_HELMET));

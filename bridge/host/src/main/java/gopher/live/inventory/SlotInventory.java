@@ -261,12 +261,13 @@ public abstract class SlotInventory implements Inventory {
 
     @Override
     public boolean contains(Material type, int amount) {
-        return amount <= 0 || has(of(type), amount);
+        Predicate<HostStack> wanted = of(type);
+        return amount <= 0 || has(wanted, amount);
     }
 
     @Override
     public boolean contains(ItemStack item) {
-        return item != null && find(stack -> stack.equals(item), storageSize()) != NOTHING;
+        return first(item) != NOTHING;
     }
 
     /** Counts whole stacks, not items. */
@@ -292,12 +293,12 @@ public abstract class SlotInventory implements Inventory {
 
     @Override
     public int first(Material type) {
-        return find(of(type), storageSize());
+        return type == Material.AIR ? NOTHING : find(of(type), storageSize());
     }
 
     @Override
     public int first(ItemStack item) {
-        return item == null ? NOTHING : find(stack -> stack.equals(item), storageSize());
+        return item == null ? NOTHING : find(stack -> !stack.isEmpty() && stack.equals(item), storageSize());
     }
 
     @Override
