@@ -128,35 +128,36 @@ func (p blacken) process(j *job, _ geom.BlockPos, b *tileBlock) bool {
 	return true
 }
 
-// rackOrMagma reports whether there was something that it could take the place of. It draws in any case.
-func (j *job) rackOrMagma(x, y, z int32, cold, nether bool) bool {
+// rackOrMagma draws only where it can take the place of something.
+func (j *job) rackOrMagma(x, y, z int32, cold, nether bool) {
+	if !j.yields(j.a.Get(x, y, z), nether) {
+		return
+	}
 	s := "netherrack"
 	if !cold && j.r.Float() < 0.07 {
 		s = "magma_block"
 	}
-	a := j.a
-	k := a.Get(x, y, z)
-	if a.IsAir(k) || a.Block(k) == a.Block(j.state("obsidian")) || a.Tag("minecraft:features_cannot_replace").Has(k) || !nether && a.Block(k) == a.Block(j.state("lava")) {
-		return false
-	}
-	return a.Set(x, y, z, j.state(s))
+	j.a.Set(x, y, z, j.state(s))
 }
 
-// drip lets a column of netherrack hang down, as far as there is ground.
+// yields reports whether a block gives way to the ground of a portal.
+func (j *job) yields(s uint16, nether bool) bool {
+	a, b := j.a, j.a.Block(s)
+	return s != a.Air && b != a.Block(j.state("obsidian")) && !a.Tag("minecraft:features_cannot_replace").Has(s) && (nether || b != a.Block(j.state("lava")))
+}
+
+// drip lets a column of netherrack hang down.
 func (j *job) drip(x, y, z int32, cold, nether bool) {
-	if !j.rackOrMagma(x, y, z, cold, nether) {
-		return
-	}
+	j.rackOrMagma(x, y, z, cold, nether)
 	for n := 8; n > 0 && j.r.Float() < 0.5; n-- {
-		if y--; !j.rackOrMagma(x, y, z, cold, nether) {
-			return
-		}
+		y--
+		j.rackOrMagma(x, y, z, cold, nether)
 	}
 }
 
 func (j *job) spreadNetherrack(b Box, where string, cold, overgrown bool) {
 	a, r := j.a, j.r
-	never, obsidian := a.Tag("minecraft:features_cannot_replace"), a.Block(j.state("obsidian"))
+	nether := where == "in_nether"
 	chances := [...]float32{1, 1, 1, 1, 1, 1, 1, 0.9, 0.9, 0.8, 0.7, 0.6, 0.4, 0.2}
 	const reach = int32(len(chances))
 	kind := feature.SurfaceOfGround
@@ -178,16 +179,14 @@ func (j *job) spreadNetherrack(b Box, where string, cold, overgrown bool) {
 			if max(y-b.Y0, b.Y0-y) > 3 {
 				continue
 			}
-			s := a.Get(x, y, z)
-			f := a.Fluid(s)
-			if s == a.Air || a.Block(s) == obsidian || never.Has(s) || where != "in_nether" && a.Table.Liquid(f.Block) == block.Lava && a.Is(s, registry.Liquid) {
+			if !j.yields(a.Get(x, y, z), nether) {
 				continue
 			}
-			j.rackOrMagma(x, y, z, cold, where == "in_nether")
+			j.rackOrMagma(x, y, z, cold, nether)
 			if overgrown {
 				j.leaves(x, y, z)
 			}
-			j.drip(x, y-1, z, cold, where == "in_nether")
+			j.drip(x, y-1, z, cold, nether)
 		}
 	}
 }
