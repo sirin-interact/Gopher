@@ -39,6 +39,8 @@ public abstract class HostView implements InventoryView {
     private static final int OWN_ARMOR = 5;
     private static final int OWN_HOTBAR = 36;
     private static final int OWN_OFF_HAND = 45;
+    /** In a regular view the quickbar is counted back from countSlots(), independently of convertSlot(). */
+    private static final int QUICKBAR_TAIL = 14;
     private static final Map<String, Class<?>> CLASSES = new ConcurrentHashMap<>();
 
     private HumanEntity player;
@@ -297,12 +299,14 @@ public abstract class HostView implements InventoryView {
         if (raw < 0) {
             return SlotType.OUTSIDE;
         }
+        InventoryType type = getType();
         if (raw >= getTopInventory().getSize()) {
-            int slot = convertSlot(raw);
-            return slot < HOTBAR || slot >= HostPlayerInventory.OFF_HAND ? SlotType.QUICKBAR
-                    : slot >= HostPlayerInventory.STORAGE ? SlotType.ARMOR : SlotType.CONTAINER;
+            if (type == InventoryType.CRAFTING) {
+                return raw < HOTBAR ? SlotType.ARMOR : raw < OWN_HOTBAR ? SlotType.CONTAINER : SlotType.QUICKBAR;
+            }
+            return raw >= countSlots() - QUICKBAR_TAIL ? SlotType.QUICKBAR : SlotType.CONTAINER;
         }
-        return switch (getTopInventory().getType()) {
+        return switch (type) {
             case FURNACE, BLAST_FURNACE, SMOKER ->
                     raw == 2 ? SlotType.RESULT : raw == 1 ? SlotType.FUEL : SlotType.CRAFTING;
             case BREWING -> raw == 3 ? SlotType.FUEL : SlotType.CRAFTING;

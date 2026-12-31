@@ -22,6 +22,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import org.bukkit.Bukkit;
+import org.bukkit.GameMode;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.block.Block;
@@ -33,6 +34,7 @@ import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryType;
+import org.bukkit.event.inventory.InventoryType.SlotType;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryHolder;
@@ -51,6 +53,43 @@ final class InventoryChecks {
 
     private static ItemStack stones(int amount) {
         return new ItemStack(Material.STONE, amount);
+    }
+
+    public static void typesOfPlayerSlots() {
+        Player alice = player("Alice");
+        alice.closeInventory();
+        var mode = alice.getGameMode();
+        try {
+            alice.setGameMode(GameMode.SURVIVAL);
+            InventoryView own = alice.getOpenInventory();
+            same(SlotType.RESULT, own.getSlotType(0));
+            same(SlotType.ARMOR, own.getSlotType(5));
+            same(SlotType.ARMOR, own.getSlotType(8));
+            same(SlotType.CONTAINER, own.getSlotType(9));
+            same(SlotType.CONTAINER, own.getSlotType(35));
+            same(SlotType.QUICKBAR, own.getSlotType(36));
+            same(SlotType.QUICKBAR, own.getSlotType(45));
+            same(SlotType.QUICKBAR, own.getSlotType(47));
+            alice.setGameMode(GameMode.CREATIVE);
+            InventoryView creative = alice.getOpenInventory();
+            same(SlotType.CONTAINER, creative.getSlotType(0));
+            same(SlotType.CONTAINER, creative.getSlotType(5));
+            same(SlotType.CONTAINER, creative.getSlotType(33));
+            same(SlotType.QUICKBAR, creative.getSlotType(34));
+            for (int size : new int[] {9, 27, 54}) {
+                InventoryView chest = alice.openInventory(Bukkit.createInventory(null, size));
+                int first = size + 29;
+                same(0, chest.convertSlot(size + 27));
+                same(SlotType.CONTAINER, chest.getSlotType(first - 1));
+                same(SlotType.QUICKBAR, chest.getSlotType(first));
+                same(SlotType.QUICKBAR, chest.getSlotType(chest.countSlots()));
+                same(SlotType.OUTSIDE, chest.getSlotType(InventoryView.OUTSIDE));
+                alice.closeInventory();
+            }
+        } finally {
+            alice.closeInventory();
+            alice.setGameMode(mode);
+        }
     }
 
     public static void itemsAreAddedAndTaken() {
