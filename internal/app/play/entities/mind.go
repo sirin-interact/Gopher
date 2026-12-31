@@ -559,6 +559,9 @@ func (t *thought) finds(to geom.Vec3, pace float64, reach int32) bool {
 		return false // striders on the back of others only know their way on land
 	}
 	who, corner := t.walker(), geom.Vec3{X: t.inset() - 0.5, Z: t.inset() - 0.5}
+	if t.mount != nil {
+		corner = geom.Vec3{} // who rides goes to the very block, however wide the mount is
+	}
 	from := f.Surface(t.foothold(who))
 	limit := t.sight()
 	m.way, m.at, m.pace, m.heels = m.way[:0], 0, pace, false
