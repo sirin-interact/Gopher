@@ -70,20 +70,18 @@ func (g *Game) pokes(p *person, off bool, at geom.BlockPos, changes bool) bool {
 	return true
 }
 
-// studies lets a player learn the recipes of a knowledge book, which it uses up.
+// studies lets a player learn the recipes of a knowledge book, which it uses up. One with a recipe that does not exist teaches nothing.
 func (g *Game) studies(p *person, off bool) bool {
 	if !g.holds(p, off, knowledgeBook) || p.Spectator() {
 		return false
 	}
-	recipes := g.entities.Recipes(p.hand.Held(off))
-	known := g.progress.Recipes()
-	if len(recipes) == 0 || slices.ContainsFunc(recipes, func(name key.Key) bool { return !slices.Contains(known, name) }) {
-		return false
-	}
+	st := p.hand.Held(off)
+	recipes, known := g.entities.Recipes(st), g.progress.Recipes()
 	if !p.Creative() {
-		st := p.hand.Held(off)
 		p.hand.SetHeld(off, st.WithCount(st.Count-1))
 	}
-	g.progress.Learn(p.body.Entity, recipes)
+	if !slices.ContainsFunc(recipes, func(name key.Key) bool { return !slices.Contains(known, name) }) {
+		g.progress.Learn(p.body.Entity, recipes)
+	}
 	return true
 }
