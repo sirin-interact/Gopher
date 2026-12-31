@@ -33,7 +33,20 @@ type Land interface {
 	Biome(x, y, z int32) uint16
 	// Free returns the first height above the ground of a column. With floor water counts as nothing.
 	Free(x, z int32, floor bool) int32
+	// At returns what will be at a place before the surface and the caves are made.
+	At(x, y, z int32) Matter
+	// Cold reports whether it snows at a place.
+	Cold(x, y, z int32) bool
 }
+
+// Matter is what the land has at a place.
+type Matter uint8
+
+const (
+	Air Matter = iota
+	Fluid
+	Ground
+)
 
 // Piece is a part of a structure.
 type Piece interface {
@@ -55,6 +68,7 @@ type Options struct {
 	Data           *registry.Data
 	Files          Files
 	Bottom, Height int32
+	Deep           int32 // how high the ground can be at most, from the bottom
 	SeaLevel       int32
 	Biomes         func(uint16) bool // whether the dimension has a biome
 }

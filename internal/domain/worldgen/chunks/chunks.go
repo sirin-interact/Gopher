@@ -161,7 +161,7 @@ func New(o Options) (*Generator, error) {
 			has[id] = true
 		}
 		g.planner, err = building.NewPlanner(building.Options{
-			Seed: o.Seed, Data: o.Data, Files: o.Files, Bottom: o.Bottom, Height: o.Height, SeaLevel: w.SeaLevel, Biomes: func(b uint16) bool { return has[b] },
+			Seed: o.Seed, Data: o.Data, Files: o.Files, Bottom: o.Bottom, Height: o.Height, Deep: min(o.Height, w.Top-w.Bottom), SeaLevel: w.SeaLevel, Biomes: func(b uint16) bool { return has[b] },
 		}, o.Structures)
 		if err != nil {
 			return nil, err
@@ -170,7 +170,7 @@ func New(o Options) (*Generator, error) {
 		if err != nil {
 			return nil, err
 		}
-		g.planner.Prepare(land{h, source})
+		g.planner.Prepare(land{h, g})
 	}
 	return g, nil
 }
@@ -178,10 +178,29 @@ func New(o Options) (*Generator, error) {
 // land answers what structures ask.
 type land struct {
 	*terrain.Heights
-	source climate.Source
+	g *Generator
 }
 
-func (l land) Biome(x, y, z int32) uint16 { return l.source.At(x, y, z) }
+func (l land) Biome(x, y, z int32) uint16 { return l.g.ground.Source.At(x, y, z) }
+
+func (l land) At(x, y, z int32) building.Matter {
+	switch l.State(x, y, z) {
+	case l.g.ground.Air:
+		return building.Air
+	case terrain.Solid:
+		return building.Ground
+	}
+	return building.Fluid
+}
+
+func (l land) Cold(x, y, z int32) bool {
+	return climate.Snows(l.g.warmth(l.Biome(x>>2, y>>2, z>>2), x, y, z))
+}
+
+// warmth returns how warm a place of a biome is.
+func (g *Generator) warmth(b uint16, x, y, z int32) float32 {
+	return climate.Warmth(g.biomes[b].warmth, g.biomes[b].freezes, x, y, z, g.ground.SeaLevel)
+}
 
 // source returns where biomes are and which there are, in the order of the game.
 func (o *Options) source(w *terrain.World) (climate.Source, []uint16, error) {
@@ -236,7 +255,7 @@ func (g *Generator) NewMaker() (*Maker, error) {
 		return nil, err
 	}
 	h, err := g.ground.NewHeights()
-	return &Maker{g: g, ground: m, land: land{h, g.ground.Source}}, err
+	return &Maker{g: g, ground: m, land: land{h, g}}, err
 }
 
 // Starts returns the structures that begin in a chunk.
@@ -259,8 +278,6 @@ func (m *Maker) Ground(x, z int32) *feature.Chunk {
 func (m *Maker) Decorate(chunks [9]*feature.Chunk) {
 	g := m.g
 	a := feature.NewArea(g.facts, g.o.Seed, g.o.Bottom, g.o.Bottom+g.o.Height, g.ground.SeaLevel, chunks)
-	a.Warm = func(b uint16, x, y, z int32) float32 {
-		return climate.Warmth(g.biomes[b].warmth, g.biomes[b].freezes, x, y, z, g.ground.SeaLevel)
-	}
+	a.Warm = g.warmth
 	g.plan.Decorate(a, nil)
 }

@@ -217,7 +217,7 @@ func (r *room) fits(b Box) bool {
 
 func (j *jigsaw) find(s *site) (geom.BlockPos, func() []Piece, bool) {
 	r := s.r
-	at := geom.BlockPos{X: s.x << 4, Y: j.height.draw(r, s.Bottom, s.Bottom+s.Height), Z: s.z << 4}
+	at := geom.BlockPos{X: s.x << 4, Y: j.height.draw(r, s.Bottom, s.Bottom+s.Deep), Z: s.z << 4}
 	names := map[string]string{}
 	if len(j.aliases) > 0 {
 		d := random.NewLegacy(s.seed).ForkPositional().At(at.X, at.Y, at.Z)

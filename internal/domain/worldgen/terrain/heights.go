@@ -5,21 +5,27 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/noise"
 )
 
-// Heights tells how high the ground of single columns will be, long before there is a chunk. It belongs to one goroutine at a time.
+// Heights tells how the ground of single columns will be, long before there is a chunk. It belongs to one goroutine at a time.
 type Heights struct {
 	d       *Dimension
 	context density.Context
 	ground  *density.Blocks
 	fluids  *fluids
-	known   map[[2]int32]heights
+	known   map[[2]int32]*column
 }
 
-// heights are the first free places above everything and above the ground alone.
-type heights struct{ all, floor int32 }
+// column is the land at a place before its surface and the caves are made.
+type column struct {
+	all, floor int32    // the first free places above everything and above the ground alone
+	states     []uint16 // from the lowest block to the highest that is not air
+}
+
+// Solid stands for the ground in what Heights.State returns.
+const Solid = 0xFFFF
 
 // NewHeights returns one with memory of its own.
 func (d *Dimension) NewHeights() (*Heights, error) {
-	h := &Heights{d: d, ground: d.Ground.Blocks(), known: map[[2]int32]heights{}}
+	h := &Heights{d: d, ground: d.Ground.Blocks(), known: map[[2]int32]*column{}}
 	var err error
 	h.fluids, err = d.newFluids(&h.context)
 	return h, err
@@ -28,58 +34,74 @@ func (d *Dimension) NewHeights() (*Heights, error) {
 // Free returns the first height above everything in a column, or with floor above everything but water and lava. Neither the surface
 // nor caves count, as they come later.
 func (h *Heights) Free(x, z int32, floor bool) int32 {
-	k, ok := h.known[[2]int32{x, z}]
-	if !ok {
-		if len(h.known) > 1<<12 {
-			clear(h.known)
-		}
-		k = h.measure(x, z)
-		h.known[[2]int32{x, z}] = k
+	if c := h.column(x, z); floor {
+		return c.floor
+	} else {
+		return c.all
 	}
-	if floor {
-		return k.floor
-	}
-	return k.all
 }
 
-func (h *Heights) measure(x, z int32) heights {
+// State returns what will be at a place: Solid, a fluid or air.
+func (h *Heights) State(x, y, z int32) uint16 {
+	c := h.column(x, z)
+	if y -= h.d.Bottom; y < 0 || int(y) >= len(c.states) {
+		return h.d.Air
+	}
+	return c.states[y]
+}
+
+func (h *Heights) column(x, z int32) *column {
+	c := h.known[[2]int32{x, z}]
+	if c == nil {
+		if len(h.known) >= 1<<10 {
+			clear(h.known)
+		}
+		c = h.measure(x, z)
+		h.known[[2]int32{x, z}] = c
+	}
+	return c
+}
+
+func (h *Heights) measure(x, z int32) *column {
 	d, g := h.d, h.ground
 	h.context.Reset()
 	g.Begin(&h.context, noise.Volume{X: x - mod(x, g.X), Y: d.Bottom, Z: z - mod(z, g.Z), SX: g.X, SY: d.Top - d.Bottom, SZ: g.Z, DX: 1, DY: 1, DZ: 1})
 	h.fluids.begin(x>>4, z>>4)
-	column := (mod(x, g.X)*g.Z + mod(z, g.Z)) * g.Y
-	found := heights{d.Bottom, d.Bottom}
+	inside := (mod(x, g.X)*g.Z + mod(z, g.Z)) * g.Y
+	c := &column{all: d.Bottom, floor: d.Bottom}
 	for y := g.SY - 1; y >= 0; y-- {
 		g.Go(0, y, 0)
 		low, _ := g.Bounds()
 		var values []float32
 		if low <= 0 {
-			values = g.Values()[column:]
+			values = g.Values()[inside:]
 		}
 		for j := g.Y - 1; j >= 0; j-- {
-			at := d.Bottom + y*g.Y + j
+			at, s := d.Bottom+y*g.Y+j, uint16(Solid)
 			if low <= 0 {
-				if s, ground := h.fluids.at(x, at, z, values[j]); !ground {
-					if s != d.Air && found.all == d.Bottom {
-						found.all = at + 1
-					}
-					continue
+				if state, ground := h.fluids.at(x, at, z, values[j]); !ground {
+					s = state
 				}
 			}
-			if found.all == d.Bottom {
-				found.all = at + 1
+			if s != d.Air && c.all == d.Bottom {
+				c.all = at + 1
+				c.states = make([]uint16, at+1-d.Bottom)
 			}
-			found.floor = at + 1
-			return found
+			if s == Solid && c.floor == d.Bottom {
+				c.floor = at + 1
+			}
+			if c.states != nil {
+				c.states[at-d.Bottom] = s
+			}
 		}
 	}
-	return found
+	return c
 }
 
 func mod(a, b int32) int32 {
-	if m := a % b; m < 0 {
-		return m + b
-	} else {
-		return m
+	m := a % b
+	if m < 0 {
+		m += b
 	}
+	return m
 }
