@@ -48,7 +48,7 @@ func (x troubleMaker) Striking(e *entity.Entity, h *Impact) bool {
 func troubleAt(b *lab, p *Player, state FishState) {
 	switch state {
 	case CaughtEntity, troubleMeets:
-		b.put("cow", 0.5, 64, 3.5)
+		b.put("cow", 0.5, 64, 5.5)
 		fallthrough
 	case InGround, troubleLands:
 		b.blocks.Fill(-20, 60, 2, 20, 63, 40, "stone")

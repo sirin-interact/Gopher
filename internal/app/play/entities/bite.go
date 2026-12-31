@@ -17,7 +17,6 @@ type nibble struct {
 	left  int32   // ticks of the phase, 0 while waiting for a new time
 	angle float64 // from where the fish comes
 	open  bool    // treasure may bite
-	pull  float64 // most speed that it gives the bobber in a tick
 }
 
 type phase uint8
@@ -29,11 +28,10 @@ const (
 )
 
 const (
-	fishSight  = 32  // blocks from which one sees the water move
-	fishPace   = 0.1 // blocks per tick
-	fishTurn   = 0.2 // most radians per tick
-	rippleOdds = 7
-	bubbleOdds = 7
+	fishSight  = 32     // blocks from which one sees the water move
+	fishPace   = 0.1    // blocks per tick
+	fishTurn   = 0.1604 // most radians per tick
+	bubbleOdds = 0.15   // share of the ticks
 
 	// As in package blocks.
 	leastWarmth = 0.15 // below it snows
@@ -58,9 +56,9 @@ func (s *Entities) wait(r *room, p *Player, e *entity.Entity, h *Bobber) {
 	h.left -= s.pace(r, e, h.phase, &how)
 	switch {
 	case h.phase == coming:
-		h.angle += (s.rand.Float64()*2 - 1) * fishTurn
+		h.angle += (s.rand.Float64() - s.rand.Float64()) * fishTurn
 		s.trail(r, e, h.angle, float64(h.left)*fishPace)
-	case h.phase == waiting && s.rand.IntN(rippleOdds) == 0:
+	case h.phase == waiting && s.rand.Float64() < stirs(h.left):
 		if at, ok := s.ripples(r, e, s.rand.Float64()*2*math.Pi, 2.5+s.rand.Float64()*3.5); ok {
 			s.sprinkle(r, "minecraft:splash", at, [3]float32{0.1, 0, 0.1}, 0, 2+s.rand.Int32N(2))
 		}
@@ -75,14 +73,29 @@ func (s *Entities) wait(r *room, p *Player, e *entity.Entity, h *Bobber) {
 		h.phase, h.left, h.angle = coming, some(how.LureLeast, how.LureMost), s.comes(&how)
 	case was == coming && agrees(Bite):
 		h.phase, h.left = biting, some(20, 40)
-		h.jerk, h.pull = fishJerk*(0.6+0.4*s.rand.Float64()), fishPull*s.rand.Float64()
-		s.sound(r.Level, e.Body.Pos, "minecraft:entity.fishing_bobber.splash", sourceNeutral, 0.25, 0.6+s.rand.Float32()*0.8)
+		at := e.Body.Pos
+		s.dips(r, e, h)
+		s.sound(r.Level, at, "minecraft:entity.fishing_bobber.splash", sourceNeutral, 0.25, 1+(s.rand.Float32()-s.rand.Float32())*0.4)
 		for _, particle := range [...]key.Key{"minecraft:bubble", "minecraft:fishing"} {
-			s.sprinkle(r, particle, plus(e.Body.Pos, geom.Vec3{Y: 0.5}), [3]float32{0.25, 0, 0.25}, 0.2, 6)
+			s.sprinkle(r, particle, plus(at, geom.Vec3{Y: 0.5}), [3]float32{0.25, 0, 0.25}, 0.2, 6)
 		}
 	case was == biting && !agrees(FailedAttempt) && s.in(r, e):
 		h.phase, h.left = biting, some(20, 40)
 	}
+}
+
+// stirs is the share of the ticks in which the water moves somewhere. It grows as the fish gets near, in three steps.
+func stirs(left int32) float64 {
+	const usual = 0.15
+	switch near := float64(left); {
+	case left < 20:
+		return usual + (20-near)*0.05
+	case left < 40:
+		return usual + (40-near)*0.02
+	case left < 60:
+		return usual + (60-near)*0.01
+	}
+	return usual
 }
 
 // pace is how much of the time goes by in one tick: more in the rain, less without the sky.
@@ -158,7 +171,7 @@ func (s *Entities) trail(r *room, e *entity.Entity, angle, far float64) {
 		return
 	}
 	x, z := float32(math.Sin(angle)), float32(math.Cos(angle))
-	if s.rand.IntN(bubbleOdds) == 0 {
+	if s.rand.Float64() < bubbleOdds {
 		s.sprinkle(r, "minecraft:bubble", plus(at, geom.Vec3{Y: -0.1}), [3]float32{x, 0.1, z}, 0, 1)
 	}
 	for _, side := range [...]float32{0.04, -0.04} {

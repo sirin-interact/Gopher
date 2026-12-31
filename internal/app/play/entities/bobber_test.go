@@ -1,6 +1,7 @@
 package entities
 
 import (
+	"encoding/binary"
 	"fmt"
 	"math"
 	"slices"
@@ -79,11 +80,11 @@ func bobberAt(b *lab, p *Player, from geom.Vec3) (*entity.Entity, *Bobber) {
 	return e, h
 }
 
-// bobberTo lets a bobber fly at something from one block in front of it.
+// bobberTo lets a bobber fly at something from one and a half blocks in front of it.
 func bobberTo(b *lab, p *Player, o *entity.Entity) (*entity.Entity, *Bobber) {
 	b.t.Helper()
 	box := o.Body.Box()
-	e, h := bobberAt(b, p, geom.Vec3{X: (box.Min.X + box.Max.X) / 2, Y: (box.Min.Y + box.Max.Y) / 2, Z: box.Min.Z - 1})
+	e, h := bobberAt(b, p, geom.Vec3{X: (box.Min.X + box.Max.X) / 2, Y: (box.Min.Y + box.Max.Y) / 2, Z: box.Min.Z - 1.5})
 	b.pass(2)
 	return e, h
 }
@@ -140,13 +141,17 @@ func TestBobbersFloat(t *testing.T) {
 						t.Fatalf("it floats %v below the surface", d)
 					}
 				}
-				equal(t, "bites", e.Meta[slot], any(false))
+				equal(t, "bites", e.Meta[slot] == any(true), false)
 				h.phase, h.left = coming, 1
-				b.until("a bite", 20, func() bool { return h.phase == biting })
-				from := e.Body.Pos.Y
-				b.pass(1)
+				from := 0.0
+				b.until("a bite", 20, func() bool {
+					if h.phase != biting {
+						from = e.Body.Pos.Y
+					}
+					return h.phase == biting
+				})
 				if d := from - e.Body.Pos.Y; d < 0.24-1e-9 || d > 0.4+1e-9 {
-					t.Fatalf("a fish pulls it down by %v at first", d)
+					t.Fatalf("a fish pulls it down by %v in the tick of its bite", d)
 				}
 				equal(t, "bites with a fish", e.Meta[slot], any(true))
 				b.until("the fish is gone", 200, func() bool {
@@ -215,34 +220,74 @@ func TestSplashesAsMeasured(t *testing.T) {
 	}
 }
 
-// TestFishPullSteadily: every fish has a strength of its own, and gives the bobber some share of it in every tick.
-func TestFishPullSteadily(t *testing.T) {
-	const ticks = 1000
+// TestJerksAsMeasured: bites of the official server up to 26.3, by the second half of the UUID of the bobber and the age of the world. In
+// 26.4.1 they have dice of their own.
+func TestJerksAsMeasured(t *testing.T) {
+	for _, version := range ponds {
+		t.Run(version, func(t *testing.T) {
+			b, _, _, e, _ := biteFloats(t, version)
+			const times = 50
+			fits, all := 0, 0
+			for _, c := range []struct {
+				half uint64
+				age  int64
+				jerk float64
+			}{
+				{0x966b07a5784836a4, 905, 0.2828205}, {0xbb704bf5965e9868, 3314, 0.2760314}, {0xbc90f59f15035ca5, 5921, 0.3834071},
+				{0x8a6780e8b2eeea7d, 7593, 0.3862613}, {0x87cd996dea83a386, 12553, 0.2743755}, // in 1.21.11
+				{0x9e27e330a87db9cb, 1397, 0.3844819}, {0xa041865b4047ba09, 6015, 0.3208816}, // in 26.3
+			} {
+				binary.BigEndian.PutUint64(e.UUID[8:], c.half)
+				b.env.Clock = func(*tick.Level) int64 { return c.age }
+				for range times {
+					jerk := b.jerk(b.level, e)
+					if jerk < 0.24 || jerk > 0.4 {
+						t.Errorf("jerks with %v", jerk)
+					}
+					if all++; math.Abs(jerk-c.jerk) < 1e-6 {
+						fits++
+					}
+				}
+			}
+			if own := b.Entities.data.Version.Data > version263; !own && fits != all || own && fits > all/10 {
+				t.Errorf("%d of %d jerks are as measured", fits, all)
+			}
+		})
+	}
+}
+
+// TestFishPullAnewInEachTick: a fish has no strength of its own. In each tick of its bite it pulls with 0.1 of the product of both dice, on
+// top of what the water does.
+func TestFishPullAnewInEachTick(t *testing.T) {
+	const ticks = 4000
 	b, _, _, e, h := biteFloats(t, "")
-	b.pass(60)
-	seen := map[float64]bool{}
-	for range 20 {
-		h.phase, h.left = coming, 1
-		b.until("a bite", 20, func() bool { return h.phase == biting })
-		pull := h.pull
-		if pull < 0 || pull > 0.1 || seen[pull] {
-			t.Errorf("a fish as strong as %v", pull)
-		}
-		seen[pull], h.jerk = true, 0
-		speed := func(now phase) float64 {
-			h.phase, e.Next.Vel = now, geom.Vec3{}
-			h.float(e, 64)
-			return e.Next.Vel.Y
-		}
-		sum, most := 0.0, 0.0
-		for e.Age = range int32(ticks) {
-			d := speed(waiting) - speed(biting)
-			sum, most = sum+d, max(most, d)
-		}
-		if math.Abs(sum/ticks-pull/2) > pull/20 || most > pull || most < pull*0.98 {
-			t.Errorf("a fish as strong as %v pulls with %v, and at most with %v", pull, sum/ticks, most)
-		}
-		h.phase, h.left = waiting, 1000
+	w := &b.workers[0]
+	w.enter(b.Entities, b.rooms[0])
+	speed := func(now phase) float64 {
+		h.phase, e.Body.Pos.Y, e.Body.Vel = now, 63, geom.Vec3{}
+		h.act(w, e, nil)
+		return e.Next.Vel.Y / bobberDrag
+	}
+	sum, most := 0.0, 0.0
+	for age := range int64(ticks) {
+		b.env.Clock = func(*tick.Level) int64 { return age * 7919 }
+		e.Age = int32(age)
+		first, second := b.tugs(b.level, e)
+		pull := speed(waiting) - speed(biting)
+		near(t, "pull", pull, 0.1*first*second)
+		sum, most = sum+pull, max(most, pull)
+	}
+	if mean := sum / ticks; math.Abs(mean-0.025) > 0.002 || most > 0.1 || most < 0.09 {
+		t.Errorf("fish pull with %v on average, and at most with %v", mean, most)
+	}
+}
+
+// TestJavaDice are the first numbers of java.util.Random.
+func TestJavaDice(t *testing.T) {
+	for seed, want := range map[int64][2]float64{0: {0.73096776, 0.831441}, 1: {0.7308782, 0.100473166}, -5: {0.26930094, 0.36343312}, -7050416893500474145: {0.9000556, 0.30601585}} {
+		r := newJavaRandom(seed)
+		near(t, "first", math.Round(r.share()*1e6), math.Round(want[0]*1e6))
+		near(t, "second", math.Round(r.share()*1e6), math.Round(want[1]*1e6))
 	}
 }
 
@@ -371,7 +416,7 @@ func TestBobbersSplashOnce(t *testing.T) {
 	feels := &bobberFeels{asks: registry.None}
 	b.SetFeeling(feels)
 	b.blocks.Fill(1, 64, 5, 1, 70, 12, "water")
-	cow := b.cow(0.4, 64, 6.4)
+	cow := b.cow(0.5, 64, 6.4)
 	e, h := bobberAt(b, p, geom.Vec3{X: 0.9, Y: 65, Z: 4.4})
 	feels.noises = nil
 	b.until("it hangs on the cow", 5, func() bool { return h.on == cow.ID })
@@ -497,6 +542,72 @@ func TestBobbersDrift(t *testing.T) {
 	}
 }
 
+// TestBobbersTurnAsMeasured: speeds and turns of bobbers of the official server in one tick, and in the next.
+func TestBobbersTurnAsMeasured(t *testing.T) {
+	b, _, p := bobberShore(t, "")
+	for _, c := range []struct {
+		speed     geom.Vec3
+		yaw       float64
+		pitch, to float64
+	}{
+		{geom.Vec3{X: 0.6256, Y: -0.9261, Z: -0.6792}, 137.35, -45.08, -45.27},
+		{geom.Vec3{X: -0.7646, Y: -0.2886, Z: 0.7629}, -45.06, -14.96, -15.25},
+		{geom.Vec3{X: -0.7034, Y: -0.2931, Z: 0.7019}, -45.06, -15.25, -15.81},
+		{geom.Vec3{X: 1.0857, Y: -0.2710}, 90, -14.02, -14.31},
+		{geom.Vec3{Y: 3.0476, Z: 0.6188}, 0, 78.52, 78.50},
+	} {
+		b.UseItem(p, false)
+		e, _ := b.bobber(p)
+		b.Move(e, Place{Level: b.level, Pos: geom.Vec3{X: 0.5, Y: 70, Z: 6.5}, Rot: geom.Rot{Yaw: float32(c.yaw), Pitch: float32(c.pitch)}})
+		b.SetVelocity(e, c.speed)
+		b.pass(1)
+		if yaw, pitch := float64(e.Body.Rot.Yaw), float64(e.Body.Rot.Pitch); math.Abs(yaw-c.yaw) > 0.02 || math.Abs(pitch-c.to) > 0.02 {
+			t.Errorf("with %v it turns from %v %v to %v %v, want pitch %v", c.speed, c.yaw, c.pitch, yaw, pitch, c.to)
+		}
+		equal(t, "head for the clients", e.Body.HeadYaw, 0)
+		b.exit(e, entity.Discarded)
+	}
+}
+
+// TestBobbersHookAsMeasured: how a bobber of the official server came to its seat on a cow. In the tick of the hit it weighs nothing.
+func TestBobbersHookAsMeasured(t *testing.T) {
+	b, _, p := bobberShore(t, "")
+	cow := b.cow(0.5, 64, 6.5)
+	b.UseItem(p, false)
+	e, h := b.bobber(p)
+	b.Move(e, Place{Level: b.level, Pos: geom.Vec3{X: 0.5 - 1.1143, Y: 65.3190, Z: 6.5}})
+	b.SetVelocity(e, geom.Vec3{X: 0.9988, Y: -0.2769})
+	e.Age = 1
+	for i, want := range []struct{ at, speed geom.Vec3 }{
+		{geom.Vec3{X: 0.5 - 0.1155, Y: 65.0421, Z: 6.5}, geom.Vec3{X: 0.9189, Y: -0.2548}},
+		{geom.Vec3{X: 0.5 - 0.1155, Y: 65.0421, Z: 6.5}, geom.Vec3{}},
+		{geom.Vec3{X: 0.5, Y: 65.12, Z: 6.5}, geom.Vec3{}},
+	} {
+		b.pass(1)
+		equal(t, "hangs on", h.on, cow.ID)
+		if between(e.Body.Pos, want.at) > 1e-7 || between(e.Body.Vel, want.speed) > 1e-7 {
+			t.Errorf("tick %d: it is at %v with %v, want %v with %v", i, e.Body.Pos, e.Body.Vel, want.at, want.speed)
+		}
+	}
+}
+
+// TestBobbersReachFartherWithTime: a young bobber has to touch a being, and one that has flown for a while passes by it at up to 0.3 blocks.
+func TestBobbersReachFartherWithTime(t *testing.T) {
+	for _, c := range []struct {
+		age   int32
+		off   float64
+		hooks bool
+	}{{0, 0.05, false}, {0, -0.05, true}, {3, 0.2, false}, {5, 0.25, false}, {5, 0.15, true}, {30, 0.25, true}, {30, 0.35, false}} {
+		b, _, p := bobberShore(t, "")
+		cow := b.cow(0.5, 64, 6.5)
+		box := cow.Body.Box()
+		e, h := bobberAt(b, p, geom.Vec3{X: box.Max.X + c.off, Y: 65, Z: box.Min.Z - 0.5})
+		e.Age = c.age
+		b.pass(1)
+		equal(t, fmt.Sprintf("hooks at the age of %d from %v beside it", c.age, c.off), h.on == cow.ID, c.hooks)
+	}
+}
+
 func TestBobbersStopAtWalls(t *testing.T) {
 	const wall = 9
 	b, x, p := bobberShore(t, "")
@@ -520,7 +631,8 @@ func TestBobbersStopAtWalls(t *testing.T) {
 				t.Fatalf("cast %d, %v from the wall, at %v: %d strikes, want %d", i, wall-z, e.Body.Pos, len(x.met), want)
 			}
 		}
-		if e.Body.Pos.Z > wall || !bobberLies(e) || h.on != 0 {
+		// One that begins inside of the face of the wall may stay on a block of it.
+		if hangs := i < 10 && e.Body.Pos.Y == 65 && e.Body.Vel == (geom.Vec3{}); e.Body.Pos.Z > wall || !bobberLies(e) && !hangs || h.on != 0 {
 			t.Fatalf("cast %d, %v from the wall, strikes %+v: %+v", i, wall-z, x.met, e.Body)
 		}
 		b.UseItem(p, false)
@@ -678,13 +790,14 @@ func TestBobbersSpareTheirOwner(t *testing.T) {
 }
 
 func TestRefusedBobbersFlyOn(t *testing.T) {
+	frames, cows := 0, 0 // one that begins a tick inside of the margin of something does not meet it
 	for i := range 40 {
 		b, x, p := bobberShore(t, "")
 		x.do = func(h *Impact) bool { return h.Entity == nil }
 		b.blocks.Fill(-3, 64, 9, 3, 70, 9, "stone")
 		first, second := b.frame(t, "item_frame", geom.BlockPos{Y: 66, Z: 8}, geom.North), b.cow(0.5, 65.5, 7.5)
 		second.Set(b.known.noGravity, true)
-		e, h := bobberAt(b, p, geom.Vec3{X: 0.5, Y: 66.6, Z: 4.5 + float64(i)/40})
+		e, h := bobberAt(b, p, geom.Vec3{X: 0.5, Y: 66.75, Z: 4.5 + float64(i)/40})
 		b.pass(60)
 		asked := map[*entity.Entity]int{}
 		for _, m := range x.met {
@@ -692,12 +805,16 @@ func TestRefusedBobbersFlyOn(t *testing.T) {
 				asked[m.Entity]++
 			}
 		}
-		if len(asked) != 2 || asked[first] != 1 || asked[second] != 1 || e.Body.Pos.Z < 8.5 {
+		frames, cows = frames+asked[first], cows+asked[second]
+		if asked[first] > 1 || asked[second] > 1 || e.Body.Pos.Z < 8.5 {
 			t.Errorf("throw %d: asked for %v, it gets to %v", i, asked, e.Body.Pos)
 		}
 		equal(t, "hangs on", h.on, 0)
 		equal(t, "for the clients", b.bobberHooks(e), 0)
 		equal(t, "lies", bobberLies(e), true)
+	}
+	if frames < 30 || cows < 36 {
+		t.Errorf("%d of 40 met the cow, and %d the frame behind it", cows, frames)
 	}
 }
 
@@ -714,6 +831,7 @@ func TestBobbersFollowAndFall(t *testing.T) {
 		q, _ := b.join("Bela", 0.5, 64, 6.5)
 		e, h := bobberTo(b, p, q.Entity)
 		equal(t, name+": hangs on", h.on, q.ID)
+		b.pass(1)
 		for range 10 {
 			b.Walk(q, plus(q.Body.Pos, geom.Vec3{X: 0.2}), true)
 			b.pass(1)
@@ -734,7 +852,10 @@ func TestBobbersFollowBeings(t *testing.T) {
 	b, _, p := bobberShore(t, "")
 	cow := b.cow(0.5, 64, 6.5)
 	e, h := bobberTo(b, p, cow)
-	from := cow.Body.Pos
+	from, hit := cow.Body.Pos, e.Body.Pos
+	b.pass(1)
+	equal(t, "place in the next tick", e.Body.Pos, hit)
+	equal(t, "speed in the next tick", e.Body.Vel, geom.Vec3{})
 	for range 20 {
 		b.SetVelocity(cow, geom.Vec3{X: 0.2})
 		was := cow.Body.Pos
@@ -749,6 +870,26 @@ func TestBobbersFollowBeings(t *testing.T) {
 	b.pass(20)
 	equal(t, "hangs on a dead cow", h.on, 0)
 	equal(t, "lies", bobberLies(e), true)
+}
+
+// TestHangingAgain: a plugin may say in every tick what hangs on a bobber.
+func TestHangingAgain(t *testing.T) {
+	b, _, p := bobberShore(t, "")
+	cow := b.cow(0.5, 64, 6.5)
+	b.UseItem(p, false)
+	e, _ := b.bobber(p)
+	for range 10 {
+		Hang(e, cow)
+		b.pass(1)
+	}
+	was := cow.Body.Pos
+	Hang(e, cow)
+	b.pass(1)
+	equal(t, "place", e.Body.Pos, plus(was, geom.Vec3{Y: float64(cow.Body.Size.Height) * bobberSeat}))
+	pig, from := b.cow(3.5, 64, 6.5), e.Body.Pos
+	Hang(e, pig)
+	b.pass(1)
+	equal(t, "place in the first tick on another one", e.Body.Pos, from)
 }
 
 // TestBobbersMissWhatIsGone lets a listener take away what a bobber has just met.
