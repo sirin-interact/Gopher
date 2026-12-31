@@ -84,6 +84,26 @@ func TestWays(t *testing.T) {
 	}
 }
 
+// TestPowderSnow: most walk onto powder snow as onto any ground, but nobody climbs it, and some stay away.
+func TestPowderSnow(t *testing.T) {
+	who := path.Walks(0.6, 1.95)
+	wary, costs := who, path.Plain
+	costs[path.OnSnow] = -1
+	wary.Costs = &costs
+	for _, c := range []struct {
+		name  string
+		y     int32
+		who   path.Walker
+		found bool
+	}{{"onto it", 63, who, true}, {"up onto it", 64, who, false}, {"with the fear of a goat", 63, wary, false}} {
+		s := newScene()
+		s.Fill(2, c.y, -20, 3, c.y, 20, "powder_snow")
+		if way, found := s.finder.Find(nil, &c.who, at(0, 64, 0), at(5, 64, 0), 0, 60, 4000); found != c.found || found && len(way) != 5 {
+			t.Errorf("%s: found %v in the steps %v, want %v", c.name, found, way, c.found)
+		}
+	}
+}
+
 // check looks whether a way has no step that somebody cannot take.
 func (s scene) check(t *testing.T, who *path.Walker, from geom.BlockPos, way []geom.BlockPos) {
 	t.Helper()

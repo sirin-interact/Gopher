@@ -223,8 +223,10 @@ func (f *Finder) stand(p geom.BlockPos, feet bool) Kind {
 	switch below := f.kindAt(up(p, -1)); below {
 	case Open, Water, Lava:
 		return Open
-	case Fire, Thorns, Sticky, Snow:
+	case Fire, Thorns, Sticky:
 		return below
+	case Snow:
+		return OnSnow
 	}
 	if f.calm(p) {
 		return Walkable
