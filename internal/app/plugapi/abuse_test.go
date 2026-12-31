@@ -204,7 +204,7 @@ func TestWindowOverSomebodyWhoLeaves(t *testing.T) {
 		if r.screen(a).Window() == w {
 			t.Error("the window is still open")
 		}
-		if len(r.api.shelves.byID) != 0 || len(r.api.shelves.byContent) != 0 {
+		if len(r.api.shelves.byID) != 0 || len(r.api.shelves.byContent) != 0 || len(r.api.shelves.byHolder) != 0 {
 			t.Errorf("inventories %+v, %+v are left", r.api.shelves.byID, r.api.shelves.byContent)
 		}
 	})

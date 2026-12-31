@@ -217,15 +217,15 @@ public abstract class HostScoreboard implements Scoreboard {
 
     @Override
     public Set<Team> getTeams() {
-        List<gopher.gen.Team> teams = Live.core().boardTeams(id);
-        return teams.isEmpty() ? Collections.emptySet() : teams.stream().map(team -> HostTeam.of(this, team.name()))
+        List<String> teams = Live.core().boardTeams(id);
+        return teams.isEmpty() ? Collections.emptySet() : teams.stream().map(team -> HostTeam.of(this, team))
                 .collect(Collectors.toCollection(LinkedHashSet::new));
     }
 
     @Override
     public Team getEntryTeam(String entry) {
-        gopher.gen.Team team = Live.core().boardTeamOf(id, checked(entry, "An entry"));
-        return team == null ? null : HostTeam.of(this, team.name());
+        String team = Live.core().boardTeamOf(id, checked(entry, "An entry"));
+        return team == null ? null : HostTeam.of(this, team);
     }
 
     @Override

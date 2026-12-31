@@ -210,7 +210,7 @@ func (s *Entities) foxBerries() []registry.State {
 func foxForages(rank int8) goal {
 	return goal{name: "fox_eat_berries", rank: rank, uses: walks | looks, begin: func(t *thought) bool {
 		x := foxOf(t.m)
-		if (t.e.Age+int32(t.e.ID))%foxBerryWait != 0 || !foxIdles(t) || !t.w.s.rule(t.w.room.Level, "minecraft:mob_griefing") {
+		if (t.e.Age+int32(t.e.ID))%foxBerryWait != 0 || !foxIdles(t) || !t.w.room.griefs {
 			return false
 		}
 		at, ok := t.seek(foxBerrySide, foxBerryUp, x.finds.berries)
@@ -307,13 +307,13 @@ func foxFetches(rank int8) goal {
 		}
 		var best *entity.Entity
 		most := math.Inf(1)
-		t.w.room.ents.Around(entity.Grow(t.b.Box(), foxFetchSide, foxFetchSide/2, foxFetchSide), func(o *entity.Entity) bool {
+		t.w.room.ents.AroundOf(&t.w.s.known.things, entity.Grow(t.b.Box(), foxFetchSide, foxFetchSide/2, foxFetchSide), func(o *entity.Entity) bool {
 			if d := between(o.Body.Pos, t.b.Pos); d < most && fits(t, o) {
 				best, most = o, d
 			}
 			return true
 		})
-		if best == nil || !t.w.s.rule(t.w.room.Level, "minecraft:mob_griefing") || !t.mayLook() {
+		if best == nil || !t.w.room.griefs || !t.mayLook() {
 			return false
 		}
 		foxOf(t.m).prize = best.ID
@@ -328,14 +328,7 @@ func (t *thought) foxGathers() {
 	if (t.e.Age+int32(t.e.ID))%lookForItems != 0 || t.m.Dead() {
 		return
 	}
-	t.w.room.ents.Around(entity.Grow(t.b.Box(), itemReach, 0, itemReach), func(o *entity.Entity) bool {
-		it, ok := o.Logic.(*Item)
-		if !ok || !it.forMobs(o) || !t.w.s.foxWants(t.m, it.Stack) {
-			return true
-		}
-		t.plan(deed{do: foxTakes, other: o.ID})
-		return false
-	})
+	t.takesUp(foxTakes, func(t *thought, st item.Stack) bool { return t.w.s.foxWants(t.m, st) })
 }
 
 // foxTakes picks up one thing. A fox spits out what it had in its mouth.
@@ -408,13 +401,13 @@ func foxEats(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	s.foxHolds(e, m, left)
 	stew, _ := s.part(st, stewPart).(*nbt.List)
 	for c := range compounds(stew) {
-		s.AddEffect(e, Effect{ID: s.data.ID(effectTypes, canonical(first(c.String("id")))), Ticks: number(c, "duration", 160), Flags: Visible | Icon}, ByFood, nil)
+		s.AddEffect(e, Effect{ID: s.data.ID(effectTypes, key.Full(first(c.String("id")))), Ticks: number(c, "duration", 160), Flags: Visible | Icon}, ByFood, nil)
 	}
 	for c := range compounds(first(s.compoundPart(st, consumablePart).List("on_consume_effects"))) {
 		if !alive(e) || m.Dead() {
 			return
 		}
-		if kind, _ := c.String("type"); canonical(kind) == "minecraft:teleport_randomly" {
+		if kind, _ := c.String("type"); key.Full(kind) == "minecraft:teleport_randomly" {
 			s.foxVanishes(e, decimal(c, "diameter", 16))
 			continue
 		}

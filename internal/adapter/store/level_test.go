@@ -13,11 +13,13 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/adapter/versionpack"
 	"github.com/sirin-interact/gopher/internal/app/port"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
+	"github.com/sirin-interact/gopher/internal/platform/filesys"
 	"github.com/sirin-interact/gopher/internal/platform/log"
 )
 
@@ -138,7 +140,7 @@ func TestLevelKeepsChanges(t *testing.T) {
 		l, info := openLevel(t, o)
 		end := info.Dimensions[2]
 		for name, text := range saved {
-			if got, err := l.Saved(end, name); err != nil || got != nil && !(version < newFolders && name == clocks) {
+			if got, err := l.Saved(end, name); err != nil || got != nil && !(version < NewFolders && name == clocks) {
 				t.Errorf("version %d: %s is %v, %v before the first save", version, name, got, err)
 			}
 			must(t, l.PutSaved(end, name, snbt(t, text)))
@@ -171,11 +173,11 @@ func TestLevelKeepsChanges(t *testing.T) {
 				t.Errorf("version %d: %s is %s, %v", version, name, nbt.Format(got), err)
 			}
 			other, err := l.Saved(nil, name)
-			if err != nil || (other != nil) != shared(name) && !(version < newFolders && name == clocks) {
+			if err != nil || (other != nil) != shared(name) && !(version < NewFolders && name == clocks) {
 				t.Errorf("version %d: the overworld has %s for %s, %v", version, nbt.Format(other), name, err)
 			}
 		}
-		if version >= newFolders {
+		if version >= NewFolders {
 			own, err := l.Saved(end, overrides)
 			if time, _ := own.Int64("game_time"); err != nil || time != 1234 {
 				t.Errorf("version %d: game time of the end is %d, %v", version, time, err)
@@ -190,7 +192,7 @@ func TestVanillaLayoutIsKept(t *testing.T) {
 		settings := nbt.NewCompound().Put("seed", int64(3)).Put("dimensions", normalTerrain())
 		data := nbt.NewCompound().Put("DataVersion", version).Put("Time", int64(8))
 		data.Put("difficulty_settings", snbt(t, `{difficulty:"hard",hardcore:0b,locked:1b}`)).Put("Difficulty", int8(3)).PutBool("DifficultyLocked", true)
-		if version < newFolders {
+		if version < NewFolders {
 			intoLevel(data, genSettings, settings)
 			must(t, os.MkdirAll(filepath.Join(dir, "DIM-1"), 0o755))
 		} else {
@@ -309,7 +311,7 @@ func TestIDOfAnUpgradedWorld(t *testing.T) {
 		if info.WorldIDs[overworld] != id {
 			t.Errorf("id is %x", info.WorldIDs[overworld])
 		}
-		if data, _ := l.Saved(nil, metadata); !nbt.Equal(data, nbt.NewCompound().Put("uuid", wordsOf(id))) {
+		if data, _ := l.Saved(nil, metadata); !nbt.Equal(data, nbt.NewCompound().Put("uuid", entity.UUID(id).Ints())) {
 			t.Errorf("metadata is %s", nbt.Format(data))
 		}
 		must(t, l.Close())
@@ -320,7 +322,7 @@ func TestIDOfAnUpgradedWorld(t *testing.T) {
 func TestWorldsThatCannotBeOpened(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "world")
 	o := Options{Dir: dir, Data: testData(t, 5141)}
-	if _, err := NewLevel(o).Open(background); !errors.Is(err, fs.ErrNotExist) || exists(dir) {
+	if _, err := NewLevel(o).Open(background); !errors.Is(err, fs.ErrNotExist) || filesys.Exists(dir) {
 		t.Errorf("a missing world: %v", err)
 	}
 	o.New = &NewWorld{}

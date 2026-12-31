@@ -108,14 +108,16 @@ func (g *Game) reachHome(p *entities.Player, done func(error)) {
 
 // comfort tells those who wait for land that it is on its way.
 func (g *Game) comfort() {
-	word := translated("multiplayer.downloadingTerrain")
+	if len(g.returning) == 0 && len(g.portals.by) == 0 {
+		return // as in most ticks
+	}
 	for _, p := range g.people {
 		since, waits := g.returning[p.body.ID]
 		if x := g.portals.by[p.body.ID]; !waits && x != nil && x.away && (p.session.Held() || x.last+leftPortal >= g.thisTick()) {
 			since, waits = x.since, true
 		}
 		if passed := g.thisTick() - since; waits && passed >= firstWord && (passed-firstWord)%nextWord == 0 {
-			p.body.Tell(word, true)
+			p.body.Tell(translated("multiplayer.downloadingTerrain"), true)
 		}
 	}
 }
@@ -139,7 +141,7 @@ func (g *Game) putBack(p *person, portal geom.BlockPos) {
 		for _, way := range [...]geom.BlockPos{{X: far}, {X: -far}, {Z: far}, {Z: -far}} {
 			from := geom.BlockPos{X: portal.X + way.X, Y: portal.Y, Z: portal.Z + way.Z}
 			at := g.entities.BesideBed(l.Index, entities.Bed{Head: from, Foot: from})
-			if spot := middleOf(from); at.X != spot.X || at.Z != spot.Z { // else there is nothing beside it
+			if spot := from.Foot(); at.X != spot.X || at.Z != spot.Z { // else there is nothing beside it
 				p.session.Teleport(session.Place{Level: l, Pos: at, Rot: p.body.Body.Rot}, entities.ThroughEnd)
 				return
 			}

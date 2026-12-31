@@ -123,7 +123,7 @@ func amongPlaces(names ...string) form {
 func entry(name key.Key) form {
 	return form{func(s *Entities, v any) any {
 		text, _ := v.(string)
-		if id := s.data.ID(name, canonical(text)); id != registry.None {
+		if id := s.data.ID(name, key.Full(text)); id != registry.None {
 			return id
 		}
 		return nil
@@ -192,15 +192,8 @@ var owned = form{owner, func(_ *Entities, v any) any {
 	return nil
 }}
 
-func place(_ *Entities, v any) any {
-	if at, ok := v.([]int32); ok && len(at) == 3 {
-		return &geom.BlockPos{X: at[0], Y: at[1], Z: at[2]}
-	}
-	return nil
-}
-
 func owner(_ *Entities, v any) any {
-	if id, ok := uuidOf(v); ok {
+	if id, ok := entity.ReadUUID(v); ok {
 		return &id
 	}
 	return nil
@@ -247,8 +240,8 @@ var job = form{func(s *Entities, v any) any {
 	c, _ := v.(*nbt.Compound)
 	kind, _ := c.String("type")
 	work, _ := c.String("profession")
-	a := s.data.ID(villagerTypes, canonical(kind))
-	b := s.data.ID(professions, canonical(work))
+	a := s.data.ID(villagerTypes, key.Full(kind))
+	b := s.data.ID(professions, key.Full(work))
 	if a == registry.None || b == registry.None {
 		return nil
 	}
@@ -445,6 +438,7 @@ type seen struct {
 func (s *Entities) readLooks() {
 	s.looks, s.unsaid = make([][]seen, len(s.data.Entities)), make([][]bool, len(s.data.Entities))
 	s.babies, s.locks = make([]entity.Slot, len(s.data.Entities)), make([]entity.Slot, len(s.data.Entities))
+	s.tames, s.dances, s.feigns = s.slotsOf("TamableAnimal", "DATA_FLAGS_ID"), s.slotsOf("Allay", "DATA_DANCING"), s.slotsOf("Axolotl", "DATA_PLAYING_DEAD")
 	for i := range s.data.Entities {
 		info, kind := &s.data.Entities[i], registry.ID(i)
 		for _, l := range allLooks {
@@ -474,6 +468,15 @@ func (s *Entities) readLooks() {
 			}
 		}
 	}
+}
+
+// slotsOf returns where each type keeps a field of a class.
+func (s *Entities) slotsOf(class, field string) []entity.Slot {
+	list := make([]entity.Slot, len(s.data.Entities))
+	for i := range list {
+		list[i] = s.Types.Of(registry.ID(i), class, field)
+	}
+	return list
 }
 
 // dressUp gives an entity the look that its saved form describes.
@@ -535,7 +538,7 @@ func (s *Entities) Paint(e *entity.Entity, slot entity.Slot, x any) {
 		x, trades := m.Nature.(*Villager)
 		if trades {
 			about, _ := c.Compound("VillagerData")
-			if work, _ := about.String("profession"); canonical(work) != s.data.Reg[professions].Key(x.Job) {
+			if work, _ := about.String("profession"); key.Full(work) != s.data.Reg[professions].Key(x.Job) {
 				c.Delete("Offers")
 				x.Trader.Offers, x.unread = nil, nil
 			}

@@ -657,7 +657,7 @@ func (l *level) releaseSilverfish(p pos, broken *Broken) {
 	if l.b.gentle(broken.Tool, "minecraft:prevents_infested_spawns") {
 		return
 	}
-	l.b.env.Beings.Hatch(l.Level, "minecraft:silverfish", geom.Vec3{X: float64(p.X) + 0.5, Y: float64(p.Y), Z: float64(p.Z) + 0.5}, "SILVERFISH_BLOCK")
+	l.b.env.Beings.Hatch(l.Level, "minecraft:silverfish", p.Foot(), "SILVERFISH_BLOCK")
 }
 
 func blownInfested(l *level, p pos, _ state, broken *Broken) { l.releaseSilverfish(p, broken) }

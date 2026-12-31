@@ -195,7 +195,7 @@ func (o ops) LootRoll(table string, where Loc, seed int64, looted, killer int32,
 	if a.game.Works == nil {
 		return nil, ErrUnsupported
 	}
-	if math.IsNaN(float64(luck)) || math.IsInf(float64(luck), 0) {
+	if !finite(float64(luck)) {
 		return nil, fmt.Errorf("%w: a luck of %v", ErrArgument, luck)
 	}
 	l, p, _, err := a.place(where)
@@ -226,7 +226,7 @@ func (o ops) ServerSetStat(id [16]byte, kind, name string, value int32) error {
 	}
 	c, err := aside(a, "the data of a player who is away", func(ctx context.Context) (*nbt.Compound, error) { return a.game.Sessions.Saved(ctx, id) })
 	if err != nil {
-		return fmt.Errorf("read the data of player %s: %w", dashed(id), err)
+		return fmt.Errorf("read the data of player %s: %w", entity.UUID(id).String(), err)
 	}
 	if s := a.game.Sessions.ByID(id); s != nil { // has come meanwhile
 		return o.PlayerSetStat(int32(s.Body().ID), kind, name, value)
@@ -235,7 +235,7 @@ func (o ops) ServerSetStat(id [16]byte, kind, name string, value int32) error {
 		return fmt.Errorf("%w: %d for the statistic %s %s", ErrArgument, value, kind, name)
 	}
 	if !port.HasPlayed(c) {
-		return fmt.Errorf("%w: nobody with the id %s has been here", ErrState, dashed(id))
+		return fmt.Errorf("%w: nobody with the id %s has been here", ErrState, entity.UUID(id).String())
 	}
 	c = c.Clone()
 	all, _ := c.Compound(savedStatistics)

@@ -254,7 +254,7 @@ func (g *game) Save(e *entity.Entity) *nbt.Compound {
 		c.Put("id", string(g.data.Entities[e.Type].Key))
 	}
 	c.Put("Pos", nbt.NewList(nbt.Double, b.Pos.X, b.Pos.Y, b.Pos.Z)).Put("Motion", nbt.NewList(nbt.Double, b.Vel.X, b.Vel.Y, b.Vel.Z))
-	c.Put("Rotation", nbt.NewList(nbt.Float, b.Rot.Yaw, b.Rot.Pitch)).Put("UUID", uuidTag(e.UUID)).PutBool("OnGround", b.OnGround).Delete("Tags")
+	c.Put("Rotation", nbt.NewList(nbt.Float, b.Rot.Yaw, b.Rot.Pitch)).Put("UUID", entity.UUID(e.UUID).Ints()).PutBool("OnGround", b.OnGround).Delete("Tags")
 	if len(e.Tags) > 0 {
 		tags := nbt.NewList(nbt.String)
 		for _, t := range e.Tags {

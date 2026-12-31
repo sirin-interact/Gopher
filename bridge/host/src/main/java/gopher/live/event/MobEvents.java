@@ -14,6 +14,7 @@ import com.destroystokyo.paper.event.entity.SlimeWanderEvent;
 import gopher.gen.Events;
 import io.papermc.paper.event.entity.ItemTransportingEntityValidateTargetEvent;
 import io.papermc.paper.event.entity.WardenAngerChangeEvent;
+import java.lang.reflect.Constructor;
 import java.util.ArrayList;
 import java.util.List;
 import org.bukkit.entity.AbstractHorse;
@@ -51,6 +52,10 @@ final class MobEvents {
     private static final byte HOPS = 0;
     private static final byte HUNTS = 1;
     private static final byte SWIMS = 2;
+    private static final Constructor<?> WANDERS = SlimeWanderEvent.class.getConstructors()[0];
+    private static final Constructor<?> TARGETS = SlimeTargetLivingEntityEvent.class.getConstructors()[0];
+    private static final Constructor<?> SWIM = SlimeSwimEvent.class.getConstructors()[0];
+    private static final Constructor<?> TURNS = SlimeChangeDirectionEvent.class.getConstructors()[0];
 
     private MobEvents() {}
 
@@ -83,9 +88,9 @@ final class MobEvents {
     }
 
     /** Slimes and the event about them have another type in newer versions. */
-    private static SlimePathfindEvent about(Class<? extends SlimePathfindEvent> type, Object... parts) {
+    private static SlimePathfindEvent about(Constructor<?> type, Object... parts) {
         try {
-            return (SlimePathfindEvent) type.getConstructors()[0].newInstance(parts);
+            return (SlimePathfindEvent) type.newInstance(parts);
         } catch (ReflectiveOperationException e) {
             throw new IllegalStateException(e);
         }
@@ -94,10 +99,10 @@ final class MobEvents {
     private static void bounced(Events.SlimeHops e) {
         Entity slime = Wire.entity(e.id(), Entity.class);
         SlimePathfindEvent event = switch (e.what()) {
-            case HOPS -> about(SlimeWanderEvent.class, slime);
-            case HUNTS -> about(SlimeTargetLivingEntityEvent.class, slime, Wire.entity(e.target(), LivingEntity.class));
-            case SWIMS -> about(SlimeSwimEvent.class, slime);
-            default -> about(SlimeChangeDirectionEvent.class, slime, e.yaw());
+            case HOPS -> about(WANDERS, slime);
+            case HUNTS -> about(TARGETS, slime, Wire.entity(e.target(), LivingEntity.class));
+            case SWIMS -> about(SWIM, slime);
+            default -> about(TURNS, slime, e.yaw());
         };
         if (EventBridge.call(e, event) && event instanceof SlimeChangeDirectionEvent turn && turn.getNewYaw() != e.yaw()) {
             e.yaw(turn.getNewYaw());

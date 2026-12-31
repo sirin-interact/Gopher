@@ -14,12 +14,7 @@ public final class Whitelist {
     private Whitelist() {}
 
     static boolean contains(UUID player) {
-        for (ListEntry entry : Live.core().serverList(LIST)) {
-            if (entry.id().equals(player)) {
-                return true;
-            }
-        }
-        return false;
+        return Live.core().serverListed(LIST, player.toString()) != null;
     }
 
     static void set(OfflinePlayer player, boolean allowed) {

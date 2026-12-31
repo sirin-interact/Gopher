@@ -9,10 +9,10 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 /** Reads the line based tables next to the relinker. */
-final class Tables {
+public final class Tables {
     private Tables() {}
 
-    static List<String[]> read(String name) {
+    public static List<String[]> read(String name) {
         try (InputStream in = Tables.class.getResourceAsStream(name)) {
             if (in == null) {
                 throw new IllegalStateException("table " + name + " is missing");

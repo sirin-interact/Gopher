@@ -133,7 +133,7 @@ func blockState(data *registry.Data, v any) (registry.State, bool) {
 	if r == nil {
 		return 0, false
 	}
-	id, ok := r.ByKey[key.Key(canonical(name))]
+	id, ok := r.ByKey[key.Named(name)]
 	if !ok {
 		return 0, false
 	}

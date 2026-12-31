@@ -48,7 +48,7 @@ func respawnCall(b *lab, sides ...geom.Face) {
 	}
 	for _, side := range sides {
 		on := block.Far(*b.land.fight.portal, side, 3)
-		b.carry(anna, b.land, podiumFoot(block.Far(block.Next(on, geom.Up), side, 2)))
+		b.carry(anna, b.land, block.Far(block.Next(on, geom.Up), side, 2).Foot())
 		before := len(b.all("end_crystal"))
 		if b.use(anna, on, geom.Up); len(b.all("end_crystal")) != before+1 {
 			b.t.Fatalf("no crystal on the side %v at %v", side, on)
@@ -136,7 +136,7 @@ func TestRespawn(t *testing.T) {
 			b.t.Errorf("beams to %v, explosions at %v", beam, blasts)
 		}
 		for i, spike := range endSpikes { // also where the bedrock was gone
-			if y := int32(76 + 3*i); b.name(spike.X, y, spike.Z) != "bedrock" || !beam[pos(spike.X, y+1, spike.Z)] || !blasts[podiumFoot(pos(spike.X, y, spike.Z))] {
+			if y := int32(76 + 3*i); b.name(spike.X, y, spike.Z) != "bedrock" || !beam[pos(spike.X, y+1, spike.Z)] || !blasts[pos(spike.X, y, spike.Z).Foot()] {
 				b.t.Errorf("spike %d does not come back with its top at %d", i, y)
 			}
 		}
@@ -568,7 +568,7 @@ func TestRespawnNeedsItsCrystals(t *testing.T) {
 			stop()
 			b.until("the fight", 60, func() bool { return f.settled })
 			for _, side := range respawnSides {
-				b.summon("end_crystal", podiumFoot(block.Far(block.Next(portal, geom.Up), side, 3)), "")
+				b.summon("end_crystal", block.Far(block.Next(portal, geom.Up), side, 3).Foot(), "")
 			}
 			b.pass(1)
 			change()

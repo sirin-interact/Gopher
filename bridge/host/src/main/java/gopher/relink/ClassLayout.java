@@ -11,7 +11,6 @@ final class ClassLayout {
     static final int FIELD = 9;
     static final int METHOD = 10;
     static final int INTERFACE_METHOD = 11;
-    static final int METHOD_TYPE = 16;
     static final int CALL_SITE = 18;
     /** Behind the start of a field or a method. */
     static final int NAME = 2;

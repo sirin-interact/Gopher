@@ -12,6 +12,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
 // Order says which entities a limited selector keeps.
@@ -249,7 +250,7 @@ func (p *selectorReader) readName(start int) *Error {
 		p.out.UUID = &id
 		return nil
 	}
-	if name == "" || utf16Len(name) > maxPlayerName {
+	if name == "" || text.Units(name) > maxPlayerName {
 		return p.failAt(start, "argument.entity.invalid")
 	}
 	p.out.Name, p.out.Players = name, true
@@ -477,7 +478,7 @@ func (p *selectorReader) readTypes(not bool, start int) (bool, *Error) {
 	if failure != nil {
 		return false, failure
 	}
-	id := lookup(p.data, entityRegistry, name)
+	id := p.data.ID(entityRegistry, name)
 	if id == registry.None {
 		return false, p.failAt(start, "argument.entity.options.type.invalid", name)
 	}

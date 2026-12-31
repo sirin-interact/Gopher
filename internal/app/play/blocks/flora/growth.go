@@ -322,8 +322,8 @@ func (g *growth) hangVines(share float64) {
 	if !ok {
 		return
 	}
-	for _, c := range append([]blocks.Change(nil), g.changes...) {
-		if !g.isLeaf(g.table.Block(c.State)) || !g.chance(share) {
+	for _, c := range g.crownOf() {
+		if !g.chance(share) {
 			continue
 		}
 		side := block.Sides[g.rand.IntN(4)]

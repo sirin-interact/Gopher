@@ -18,7 +18,7 @@ type accounts struct {
 // known finds players by name or id. In offline mode everybody exists, because the id follows from the name.
 func (a *accounts) known(nameOrID string) (port.Profile, bool) {
 	if id, ok := store.ParseUUID(nameOrID); ok {
-		name, ok := a.names.All()[id]
+		name, ok := a.names.Name(id)
 		return port.Profile{ID: id, Name: name}, ok
 	}
 	if id, name, ok := a.names.Find(nameOrID); ok {

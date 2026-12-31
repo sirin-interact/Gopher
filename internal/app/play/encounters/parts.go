@@ -41,7 +41,7 @@ func dragonAhead(yaw float32) (x, z float64) {
 	return sin, -cos
 }
 
-func dragonYaw(way geom.Vec3) float32 { return yawOf(times(way, -1)) }
+func dragonYaw(way geom.Vec3) float32 { return yawOf(way.Times(-1)) }
 
 // dragonBends is how far the head and the neck of a dragon stay behind for each degree that it turns in a tick of flight, and
 // dragonTilts how many degrees they point up for each block that it has climbed from 11 to 6 ticks ago.
@@ -82,7 +82,7 @@ func dragonParts(b *entity.Body, m *dragonMind, to []geom.AABB) []geom.AABB {
 			x, z = dragonAhead(b.Rot.Yaw)
 			up, behind = 0, 0
 		}
-		to[i] = p.size.At(plus(b.Pos, geom.Vec3{X: x*p.ahead - z*p.side, Y: p.up + up*p.ahead - behind, Z: z*p.ahead + x*p.side}))
+		to[i] = p.size.At(b.Pos.Plus(geom.Vec3{X: x*p.ahead - z*p.side, Y: p.up + up*p.ahead - behind, Z: z*p.ahead + x*p.side}))
 	}
 	return to
 }
@@ -173,7 +173,7 @@ func (s *Service) touchDragon(l *land, e *entity.Entity, phase int32, front [2]g
 		wings[i], front[i] = entity.Grow(parts[dragonWing+i], 4, 2, 4), entity.Grow(front[i], 1, 1, 1)
 		wings[i].Min.Y, wings[i].Max.Y = wings[i].Min.Y-2, wings[i].Max.Y-2
 	}
-	middle := times(plus(parts[dragonBody].Min, parts[dragonBody].Max), 0.5)
+	middle := parts[dragonBody].Min.Plus(parts[dragonBody].Max).Times(0.5)
 	for _, o := range s.dragonVictims(l, wings) {
 		if !s.lives(l, e) {
 			return
@@ -181,10 +181,10 @@ func (s *Service) touchDragon(l *land, e *entity.Entity, phase int32, front [2]g
 		if !s.here(l, o) {
 			continue
 		}
-		way := minus(o.Body.Pos, middle)
+		way := o.Body.Pos.Minus(middle)
 		way.Y = 0
 		if far := length(way); far > 0 {
-			way = times(way, dragonGust/(far*far))
+			way = way.Times(dragonGust / (far * far))
 		}
 		force := length(way)
 		way.Y = dragonLifts

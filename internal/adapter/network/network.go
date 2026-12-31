@@ -20,7 +20,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/login"
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/port"
-	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 	"github.com/sirin-interact/gopher/internal/platform/clock"
 	"github.com/sirin-interact/gopher/internal/platform/log"
@@ -138,7 +138,7 @@ func New(o Options) (*Network, error) {
 		o.Throttled = text.Plain("Connection throttled! Please wait before reconnecting.")
 	}
 	if o.TooManyPackets.Value == nil {
-		o.TooManyPackets = translate("disconnect.exceeded_packet_rate")
+		o.TooManyPackets = command.Translate("disconnect.exceeded_packet_rate")
 	}
 	if o.LoginsPerAddr == 0 {
 		o.LoginsPerAddr = loginsPerAddr
@@ -357,7 +357,7 @@ func (n *Network) protected(f func() error) (err error) {
 	defer func() {
 		if v := recover(); v != nil {
 			n.Log.Errorf("A connection failed: %v\n%s", v, debug.Stack())
-			err = &ending{translate("multiplayer.disconnect.generic"), fmt.Errorf("panic: %v", v)}
+			err = &ending{command.Translate("multiplayer.disconnect.generic"), fmt.Errorf("panic: %v", v)}
 		}
 	}()
 	return f()
@@ -407,9 +407,5 @@ func because(key string, err error) error {
 	if known := reasoned(nil); errors.As(err, &known) {
 		return err
 	}
-	return &ending{translate(key), err}
-}
-
-func translate(key string) text.Text {
-	return text.Text{Value: nbt.NewCompound().Put("translate", key)}
+	return &ending{command.Translate(key), err}
 }

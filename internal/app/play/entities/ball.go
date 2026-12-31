@@ -170,7 +170,7 @@ func (s *Entities) deflect(p *Player, e *entity.Entity, x *Projectile) bool {
 		return false
 	}
 	x.shooter, x.Owner, x.away, x.Push = p.ID, p.UUID, false, ballPush
-	s.SetVelocity(e, direction(p.Body.Rot))
+	s.SetVelocity(e, p.Body.Rot.Direction())
 	s.play(p.Entity, "minecraft:entity.player.attack.nodamage", 1, 1, true)
 	return true
 }

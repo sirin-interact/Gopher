@@ -1,9 +1,6 @@
 package blocks
 
 import (
-	"encoding/json"
-	"strings"
-
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -65,13 +62,8 @@ func (b *Blocks) Order(l *tick.Level, at geom.BlockPos, what string, v *nbt.Comp
 	case "contest":
 		// The rules of a trial spawner, written out where the block only knows their name.
 		name, _ := v.String("name")
-		space, path, _ := strings.Cut(name, ":")
-		doc, _ := b.data.File("data/" + space + "/trial_spawner/" + path + ".json")
-		var tree map[string]any
-		if json.Unmarshal(doc, &tree) != nil {
-			return nil, false
-		}
-		return treeOf(tree), true
+		rules := b.trialRules(name)
+		return rules, rules != nil
 	default:
 		return nil, false
 	}

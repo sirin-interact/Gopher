@@ -15,6 +15,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/sirin-interact/gopher/internal/platform/proc"
 )
 
 const (
@@ -140,7 +142,7 @@ func probeJava(ctx context.Context, path string) (Java, error) {
 	ctx, cancel := context.WithTimeout(ctx, javaProbeTimeout)
 	defer cancel()
 	command := exec.CommandContext(ctx, resolved, "-Dstdout.encoding=UTF-8", "-Dstderr.encoding=UTF-8", "-XshowSettings:properties", "-version")
-	command.Env = javaEnvironment(os.Environ())
+	command.Env = proc.JavaEnvironment(os.Environ())
 	command.WaitDelay = time.Second
 	hideWindow(command)
 	output, err := command.CombinedOutput()
@@ -210,16 +212,6 @@ func javaVersionNumbers(version string) []int {
 
 func compareJavaVersions(a, b string) int {
 	return slices.Compare(javaVersionNumbers(a), javaVersionNumbers(b))
-}
-
-// javaEnvironment drops variables that change the options of every JVM on the machine.
-// Without a UTF-8 locale, which services and containers often lack, Java on Linux finds no file below a folder like "größe".
-func javaEnvironment(environment []string) []string {
-	kept := slices.DeleteFunc(slices.Clone(environment), func(entry string) bool {
-		name, _, _ := strings.Cut(entry, "=")
-		return slices.Contains([]string{"JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS", "_JAVA_OPTIONS", "CLASSPATH", "LC_ALL"}, strings.ToUpper(name))
-	})
-	return append(kept, "LC_ALL=C.UTF-8")
 }
 
 // javasOnPath lists all of them, because an old Java often hides a newer one.

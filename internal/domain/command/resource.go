@@ -41,15 +41,6 @@ func completeKey(s string) (key.Key, bool) {
 	return key.Key(s), true
 }
 
-func lookup(d *registry.Data, name, entry key.Key) registry.ID {
-	if r := d.Reg[name]; r != nil {
-		if id, ok := r.ByKey[entry]; ok {
-			return id
-		}
-	}
-	return registry.None
-}
-
 func entries(d *registry.Data, name key.Key) []key.Key {
 	if r := d.Reg[name]; r != nil {
 		return r.Keys
@@ -123,7 +114,7 @@ func (e entry) parse(r *Reader, _ Source) (any, *Error) {
 	if failure != nil {
 		return nil, failure
 	}
-	id := lookup(e.data, e.registry, k)
+	id := e.data.ID(e.registry, k)
 	switch {
 	case id == registry.None:
 		return nil, r.fail("argument.resource.not_found", k, e.registry)

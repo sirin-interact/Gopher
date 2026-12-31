@@ -3,7 +3,6 @@ package cmds
 import (
 	"errors"
 	"math/rand/v2"
-	"strings"
 
 	"github.com/sirin-interact/gopher/internal/app/play/sites"
 	"github.com/sirin-interact/gopher/internal/domain/command"
@@ -22,20 +21,12 @@ func (c *Commands) fileNames(folder, ending string) []key.Key {
 	}
 	names := []key.Key{}
 	for _, path := range c.env.Data.List("data/") {
-		space, rest, _ := strings.Cut(strings.TrimPrefix(path, "data/"), "/")
-		if name, ok := strings.CutPrefix(rest, folder+"/"); ok {
-			if name, ok = strings.CutSuffix(name, ending); ok {
-				names = append(names, key.Key(space+":"+name))
-			}
+		if name, ok := registry.NameOf(path, folder, ending); ok {
+			names = append(names, name)
 		}
 	}
 	c.files[folder] = names
 	return names
-}
-
-func filePath(name key.Key, folder, ending string) string {
-	space, path, _ := strings.Cut(string(name), ":")
-	return "data/" + space + "/" + folder + "/" + path + ending
 }
 
 const protocol26_4 = 779
@@ -72,7 +63,7 @@ func (c *Commands) written(kind, context, folder string, read reader) command.Do
 		Names: func() []key.Key { return c.fileNames(folder, ".json") },
 		Read: func(v any) (value any, known bool, err error) {
 			if name, ok := v.(key.Key); ok {
-				if _, ok := c.env.Data.File(filePath(name, folder, ".json")); !ok {
+				if _, ok := c.env.Data.File(registry.PathOf(folder, name, ".json")); !ok {
 					return nil, false, nil
 				}
 			}

@@ -570,12 +570,7 @@ func pandaSwallows(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 }
 
 func (s *Entities) pandaEmpties(e *entity.Entity, m *Mob) {
-	s.dress(e, &m.Living, func(slot uint8) item.Stack {
-		if slot == MainHand {
-			return item.Stack{}
-		}
-		return m.Gear[slot]
-	})
+	s.rearm(e, m, MainHand, item.Stack{})
 }
 
 // pandaDrops makes a panda that gets up let go of its food.

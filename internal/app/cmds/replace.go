@@ -201,7 +201,7 @@ func (h itemArgs) fill(c *Commands, how filling) func(*Source, *command.Context)
 		}
 		what := itemNews{verb: "replace"}
 		if len(stacks) > 0 {
-			what.label = c.itemLabel(stacks[0])
+			what.label = labelFor(c, src, c.itemLabel, stacks[0])
 		}
 		if known {
 			what.known = fmt.Sprint(stacks[0].Count, " ", c.env.Data.Items[stacks[0].Item].Key)
@@ -227,7 +227,7 @@ func (h itemArgs) modify(c *Commands) func(*Source, *command.Context) (int, erro
 			}
 			s, err := c.changed(x, s, change)
 			if err == nil && o.put(slot, s) {
-				what.label = c.itemLabel(s)
+				what.label = labelFor(c, src, c.itemLabel, s)
 			}
 			return err == nil, err
 		})
@@ -321,11 +321,11 @@ func (h itemArgs) change(c *Commands, src *Source, line *command.Context, what *
 	case len(changed) == 0:
 		return 0, command.Fail("commands.item.target.no_changed.known_item", what.label, name)
 	case counts && len(changed) == 1:
-		report("commands.item.entity."+what.verb+".success.single", all.changed, c.nameOf(changed[0]))
+		report("commands.item.entity."+what.verb+".success.single", all.changed, c.nameFor(src, changed[0]))
 	case counts:
 		report("commands.item.entity."+what.verb+".success.multiple", len(changed))
 	default:
-		key, who := c.about("commands.item.entity.set.success", changed)
+		key, who := c.about(src, "commands.item.entity.set.success", changed)
 		c.report(src, key, who, what.label)
 	}
 	return all.changed, nil

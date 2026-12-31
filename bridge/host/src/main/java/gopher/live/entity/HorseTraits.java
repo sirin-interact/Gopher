@@ -33,7 +33,7 @@ public final class HorseTraits {
     }
 
     public static int getMaxDomestication(HostEntity self) {
-        return self.field("Bukkit.MaxDomestication") instanceof Number most ? most.intValue() : USUAL_TEMPER;
+        return self.integer("Bukkit.MaxDomestication", USUAL_TEMPER);
     }
 
     public static void setMaxDomestication(HostEntity self, int most) {
@@ -48,7 +48,7 @@ public final class HorseTraits {
         private OfHorse() {}
 
         private static int variant(HostEntity self) {
-            return self.field(VARIANT) instanceof Number number ? number.intValue() : 0;
+            return self.integer(VARIANT, 0);
         }
 
         public static Horse.Color getColor(HostEntity self) {

@@ -155,7 +155,8 @@ public abstract class HostOfflinePlayer implements OfflinePlayer {
 
     @Override
     public long getLastSeen() {
-        return section(saved(), "Paper").longInteger("LastSeen", getLastPlayed());
+        Compound saved = saved();
+        return section(saved, "Paper").longInteger("LastSeen", section(saved, "bukkit").longInteger("lastPlayed", 0));
     }
 
     @Override

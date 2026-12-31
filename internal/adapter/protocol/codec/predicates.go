@@ -1,8 +1,6 @@
 package codec
 
 import (
-	"slices"
-
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
 
@@ -71,7 +69,7 @@ func readBlockPredicate(d *Decoder) any {
 		before := d.memory
 		data := readCompound(d)
 		if d.spend(textMemory * (d.memory - before)); d.Err() == nil {
-			c.Put("nbt", nbt.Format(sorted(data)))
+			c.Put("nbt", nbt.Sorted(data))
 		}
 	}
 	readMatchers(d, c)
@@ -142,29 +140,4 @@ func writeItemPredicate(e *Encoder, v any) {
 	if e.strict && (c.Has("count") || c.Has("components") || c.Has("predicates")) {
 		e.Fail(errUnchecked)
 	}
-}
-
-// sorted orders the keys of compounds the way the game prints them.
-func sorted(v any) any {
-	switch v := v.(type) {
-	case *nbt.List:
-		l := &nbt.List{Kind: v.Kind}
-		for _, x := range v.Items {
-			l.Items = append(l.Items, sorted(x))
-		}
-		return l
-	case *nbt.Compound:
-		names := make([]string, 0, v.Len())
-		for name := range v.All() {
-			names = append(names, name)
-		}
-		slices.Sort(names)
-		c := nbt.NewCompound()
-		for _, name := range names {
-			x, _ := v.Get(name)
-			c.Put(name, sorted(x))
-		}
-		return c
-	}
-	return v
 }

@@ -10,7 +10,7 @@ public final class SpawnerCart {
     private SpawnerCart() {}
 
     private static int number(HostEntity self, String name) {
-        return self.field(name) instanceof Number number ? number.intValue() : USUAL.get(name);
+        return self.integer(name, USUAL.get(name));
     }
 
     private static void number(HostEntity self, String name, int value) {

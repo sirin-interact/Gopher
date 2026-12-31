@@ -35,13 +35,6 @@ func (p *parser) cuts(folder string) bool {
 	return folder == intFolder && p.items.Data.Version.Protocol >= wholeNumbers
 }
 
-func (p *parser) numberOr(n datafile.Node, fallback float64) number {
-	if !n.Present() {
-		return constant(fallback)
-	}
-	return p.number(n)
-}
-
 func (p *parser) provider(n datafile.Node, folder, other string) number {
 	if n.IsNumber() {
 		return p.literal(n, folder)
@@ -244,14 +237,8 @@ func (n literal) whole(*Context) int32 { return n.cut }
 
 // cut makes a whole number of one in NBT data, the way Java does. It drops what is behind the point.
 func cut(v any) int32 {
-	switch v := v.(type) {
-	case float32:
-		return clampInt(math.Trunc(float64(v)))
-	case float64:
-		return clampInt(math.Trunc(v))
-	}
-	n, _ := nbt.AsInt64(v)
-	return int32(n)
+	n, _ := nbt.AsInt32(nbt.Cut(v))
+	return n
 }
 
 // path reads the way to values in NBT data, or returns nil.

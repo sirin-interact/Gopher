@@ -45,10 +45,10 @@ func (x *Villager) loadTrade(s *Entities, c *nbt.Compound) {
 	about, _ := c.Compound("VillagerData")
 	kind, _ := about.String("type")
 	work, _ := about.String("profession")
-	if x.Type = s.data.ID(villagerTypes, canonical(kind)); x.Type == registry.None {
+	if x.Type = s.data.ID(villagerTypes, key.Full(kind)); x.Type == registry.None {
 		x.Type = max(s.data.ID(villagerTypes, "minecraft:plains"), 0)
 	}
-	if x.Job = s.data.ID(professions, canonical(work)); x.Job == registry.None {
+	if x.Job = s.data.ID(professions, key.Full(work)); x.Job == registry.None {
 		x.Job = max(s.data.ID(professions, "minecraft:none"), 0)
 	}
 	x.Trader.Level, x.Trader.XP = min(max(number(about, "level", 1), 1), mostLevels), number(c, "Xp", 0)

@@ -237,7 +237,7 @@ public final class SnbtParser {
         if (first >= 'a' && first <= 'z' || first == '_') {
             return word;
         }
-        boolean hex = lower.matches("[+-]?0x.+");
+        boolean hex = radix(lower) == 16;
         char last = lower.charAt(lower.length() - 1);
         char suffix = !hex && lower.length() > 1 && "bslfd".indexOf(last) >= 0 ? last : NOTHING;
         String digits = (suffix == NOTHING ? lower : lower.substring(0, lower.length() - 1)).replace("_", "");
@@ -249,12 +249,31 @@ public final class SnbtParser {
         }
     }
 
+    private static boolean isSigned(String number) {
+        return number.charAt(0) == '+' || number.charAt(0) == '-';
+    }
+
+    /** The base that a prefix such as 0x stands for. */
+    private static int radix(String number) {
+        int prefix = isSigned(number) ? 1 : 0;
+        if (number.length() < prefix + 3 || number.charAt(prefix) != '0') {
+            return 10;
+        }
+        return switch (number.charAt(prefix + 1)) {
+            case 'x' -> 16;
+            case 'b' -> 2;
+            default -> 10;
+        };
+    }
+
     private static Object whole(String digits, char suffix) {
-        int radix = digits.matches("[+-]?0x.+") ? 16 : digits.matches("[+-]?0b.+") ? 2 : 10;
+        int radix = radix(digits);
         if (radix == 10 && (digits.indexOf('.') >= 0 || digits.indexOf('e') >= 0)) {
             return null;
         }
-        BigInteger number = new BigInteger(radix == 10 ? digits : digits.replaceFirst("0[xb]", ""), radix);
+        int prefix = isSigned(digits) ? 1 : 0;
+        BigInteger number = new BigInteger(
+                radix == 10 ? digits : digits.substring(0, prefix) + digits.substring(prefix + 2), radix);
         return switch (suffix) {
             case 'b' -> number.byteValueExact();
             case 's' -> number.shortValueExact();

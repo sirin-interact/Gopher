@@ -21,6 +21,7 @@ public final class Values {
     private final HostContext host;
     private final int protocol;
     private final int dataVersion;
+    private final Map<String, List<String>> enums;
     private final ComponentShapes shapes;
     private final ItemKinds items;
     private final BlockKinds blocks;
@@ -31,6 +32,7 @@ public final class Values {
         Map<String, String> meta = meta(pack);
         protocol = number(meta, "protocol", NEWEST_PROTOCOL);
         dataVersion = number(meta, "data_version", NEWEST_DATA_VERSION);
+        enums = enums(pack);
         Vocabulary vocabulary = new Vocabulary(pack);
         shapes = new ComponentShapes(vocabulary, protocol);
         items = new ItemKinds(pack, shapes, host.loader());
@@ -60,9 +62,18 @@ public final class Values {
 
     /** The names of an enum of the game in the order of their numbers, which differ between versions. */
     public List<String> constants(String enumName) {
-        PackTables.Table enums = host.pack().tables().table("enum");
-        int row = enums.rows() == 0 ? -1 : List.of(enums.strings("name")).indexOf(enumName);
-        return row < 0 ? List.of() : List.of(enums.stringLists("values")[row]);
+        return enums.getOrDefault(enumName, List.of());
+    }
+
+    private static Map<String, List<String>> enums(Pack pack) {
+        Columns table = new Columns(pack.tables().table("enum"));
+        String[] names = table.strings("name", null);
+        String[][] constants = table.stringLists("values");
+        Map<String, List<String>> enums = new HashMap<>();
+        for (int i = 0; i < names.length; i++) {
+            enums.putIfAbsent(names[i], List.of(constants[i]));
+        }
+        return enums;
     }
 
     private static int number(Map<String, String> meta, String key, int absent) {

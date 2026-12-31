@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/scoreboard"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
@@ -97,10 +98,14 @@ type lookOf struct {
 
 var marks = [...]struct{ name, code string }{{"obfuscated", "§k"}, {"bold", "§l"}, {"strikethrough", "§m"}, {"underlined", "§n"}, {"italic", "§o"}}
 
-var colours = map[string]string{
-	"black": "§0", "dark_blue": "§1", "dark_green": "§2", "dark_aqua": "§3", "dark_red": "§4", "dark_purple": "§5", "gold": "§6", "gray": "§7",
-	"dark_gray": "§8", "blue": "§9", "green": "§a", "aqua": "§b", "red": "§c", "light_purple": "§d", "yellow": "§e", "white": "§f",
-}
+// colours leads from the names to the codes.
+var colours = func() map[string]string {
+	codes := map[string]string{}
+	for i, name := range scoreboard.Colors {
+		codes[name] = "§" + strconv.FormatInt(int64(i), 16)
+	}
+	return codes
+}()
 
 func (s lookOf) with(c *nbt.Compound) lookOf {
 	if name, ok := c.String("color"); ok {

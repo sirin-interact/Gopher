@@ -1,6 +1,9 @@
 package blocks
 
-import "math"
+import (
+	"math"
+	"math/rand/v2"
+)
 
 const halfTurn = math.Pi
 
@@ -17,3 +20,12 @@ func sunAngle(dayTime int64) float64 {
 }
 
 func sin(v float64) float64 { return math.Sin(v) }
+
+// shuffled fills a list with the numbers from 0 on in the order that r.Perm would give them, but in memory of the caller.
+func shuffled(r *rand.Rand, list []int) []int {
+	for i := range list {
+		list[i] = i
+	}
+	r.Shuffle(len(list), func(i, j int) { list[i], list[j] = list[j], list[i] })
+	return list
+}

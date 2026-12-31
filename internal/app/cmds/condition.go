@@ -179,7 +179,7 @@ func (c *Commands) isLoaded(src *Source, line *command.Context) (bool, error) {
 
 func (c *Commands) inDimension(src *Source, line *command.Context) (bool, error) {
 	name := command.Value[key.Key](line, "dimension")
-	if !slices.Contains(c.dimensions(), name) {
+	if c.levelNamed(name) == nil {
 		return false, command.Fail("argument.dimension.invalid", name)
 	}
 	return src.Level.Dim.Key == name, nil

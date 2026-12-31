@@ -2,10 +2,7 @@ package gopher.live.event;
 
 import com.destroystokyo.paper.event.block.AnvilDamagedEvent;
 import com.destroystokyo.paper.event.block.AnvilDamagedEvent.DamageState;
-import gopher.gen.Click;
 import gopher.gen.Events;
-import gopher.gen.SlotAction;
-import gopher.live.Enums;
 import gopher.live.Registries;
 import gopher.live.inventory.HostView;
 import gopher.live.player.HostPlayer;
@@ -45,9 +42,6 @@ import org.bukkit.potion.PotionEffectType;
 
 /** What players choose, pay for and take in windows, and what changes in what they carry. */
 final class WindowEvents {
-    private static final ClickType[] CLICKS = Enums.table(ClickType.class, Click.values(), ClickType.UNKNOWN);
-    private static final InventoryAction[] ACTIONS =
-            Enums.table(InventoryAction.class, SlotAction.values(), InventoryAction.UNKNOWN);
     private static final int AIR = 0;
 
     private WindowEvents() {}
@@ -111,8 +105,8 @@ final class WindowEvents {
     private static void taken(Events.TakeMade e) {
         HostView view = Wire.player(e.p()).view(e.view());
         InventoryType.SlotType slot = view.getSlotType(e.raw());
-        ClickType click = CLICKS[e.click()];
-        InventoryAction action = ACTIONS[e.action()];
+        ClickType click = InventoryEvents.CLICKS[e.click()];
+        InventoryAction action = InventoryEvents.ACTIONS[e.action()];
         InventoryClickEvent event = view.getTopInventory().getType() == InventoryType.CARTOGRAPHY
                 ? new CartographyItemEvent(view, slot, e.raw(), click, action, e.hotbar())
                 : new SmithItemEvent(view, slot, e.raw(), click, action, e.hotbar());

@@ -47,7 +47,7 @@ func dragonSteep(phase int32) float64 {
 
 // steerDragon returns a dragon after a tick of flight: where it is, its velocity and where it looks.
 func (s *Service) steerDragon(b entity.Body, goal geom.Vec3, phase int32, m *dragonMind) entity.Body {
-	way, v := minus(goal, b.Pos), b.Vel
+	way, v := goal.Minus(b.Pos), b.Vel
 	flat, far := math.Hypot(way.X, way.Z), length(way)
 	x, z := dragonAhead(b.Rot.Yaw)
 	m.bent *= dragonSwings
@@ -65,7 +65,7 @@ func (s *Service) steerDragon(b entity.Body, goal geom.Vec3, phase int32, m *dra
 		m.bent += float32(most * min(max(yawFrom(b.Rot.Yaw, way)/dragonWide, -1), 1))
 	}
 	look := geom.Vec3{X: x, Y: v.Y, Z: z}
-	look = times(look, 1/length(look))
+	look = look.Times(1 / length(look))
 	b.Rot.Yaw = turned(b.Rot.Yaw, b.Rot.Yaw+m.bent, 180)
 
 	power, facing := dragonPower, 0.0
@@ -77,9 +77,9 @@ func (s *Service) steerDragon(b entity.Body, goal geom.Vec3, phase int32, m *dra
 	v.X, v.Z = v.X+x*power, v.Z+z*power
 	went := v
 	if m.stuck {
-		went = times(v, dragonHeld)
+		went = v.Times(dragonHeld)
 	}
-	b.Pos = plus(b.Pos, went)
+	b.Pos = b.Pos.Plus(went)
 	kept := dragonGlides
 	if fast := length(v); fast > 0 {
 		kept -= dragonSkids * (1 - dot(look, v)/fast)
@@ -101,7 +101,7 @@ func yawFrom(yaw float32, way geom.Vec3) float64 {
 
 // dragonAside returns how many degrees a dragon looks past a place.
 func dragonAside(b entity.Body, at geom.Vec3) float64 {
-	return math.Abs(yawFrom(b.Rot.Yaw, minus(at, b.Pos)))
+	return math.Abs(yawFrom(b.Rot.Yaw, at.Minus(b.Pos)))
 }
 
 const (
@@ -117,7 +117,7 @@ func (s *Service) perchedYaw(b entity.Body, at geom.Vec3, head geom.AABB, m *dra
 	if at == b.Pos || dragonAside(b, at) <= dragonFaces {
 		return b.Rot.Yaw
 	}
-	way := minus(at, times(plus(head.Min, head.Max), 0.5))
+	way := at.Minus(head.Min.Plus(head.Max).Times(0.5))
 	far := math.Hypot(way.X, way.Z) + 1
 	aside := min(max(yawFrom(b.Rot.Yaw, way), -dragonPeersFor), dragonPeersFor)
 	m.bent = m.bent*dragonSwings + float32(dragonPeers*aside/(far*far))

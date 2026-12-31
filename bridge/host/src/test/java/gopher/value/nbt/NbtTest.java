@@ -6,11 +6,15 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.google.gson.JsonParser;
+import java.math.BigInteger;
 import java.util.AbstractList;
 import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Random;
+import java.util.TreeMap;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -176,5 +180,72 @@ class NbtTest {
                 NbtJson.fromJson(JsonParser.parseString(json)));
         assertEquals(JsonParser.parseString("{\"a\":[1,2],\"b\":1}"),
                 NbtJson.toJson(Snbt.parse("{a:[I;1,2],b:1b}")));
+    }
+
+    /** How a word was read when its parts were still told apart by patterns. */
+    private static Object scalar(String word) {
+        String lower = word.toLowerCase(Locale.ROOT);
+        if (lower.equals("true") || lower.equals("false")) {
+            return Nbt.flag(lower.equals("true"));
+        }
+        char first = lower.charAt(0);
+        if (first >= 'a' && first <= 'z' || first == '_') {
+            return word;
+        }
+        boolean hex = lower.matches("[+-]?0x.+");
+        char last = lower.charAt(lower.length() - 1);
+        char suffix = !hex && lower.length() > 1 && "bslfd".indexOf(last) >= 0 ? last : 0;
+        String digits = (suffix == 0 ? lower : lower.substring(0, lower.length() - 1)).replace("_", "");
+        try {
+            Object number = suffix == 'f' || suffix == 'd' ? null : whole(digits, suffix);
+            return number == null ? fraction(digits, suffix, word) : number;
+        } catch (NumberFormatException | ArithmeticException e) {
+            return word;
+        }
+    }
+
+    private static Object whole(String digits, char suffix) {
+        int radix = digits.matches("[+-]?0x.+") ? 16 : digits.matches("[+-]?0b.+") ? 2 : 10;
+        if (radix == 10 && (digits.indexOf('.') >= 0 || digits.indexOf('e') >= 0)) {
+            return null;
+        }
+        BigInteger number = new BigInteger(radix == 10 ? digits : digits.replaceFirst("0[xb]", ""), radix);
+        return switch (suffix) {
+            case 'b' -> number.byteValueExact();
+            case 's' -> number.shortValueExact();
+            case 'l' -> number.longValueExact();
+            default -> number.intValueExact();
+        };
+    }
+
+    private static Object fraction(String digits, char suffix, String word) {
+        if (suffix != 0 && suffix != 'f' && suffix != 'd' || digits.chars().anyMatch(c -> "xnip".indexOf(c) >= 0)) {
+            return word;
+        }
+        if (suffix == 'f') {
+            float number = Float.parseFloat(digits);
+            return Float.isInfinite(number) ? word : number;
+        }
+        double number = Double.parseDouble(digits);
+        return Double.isInfinite(number) ? word : number;
+    }
+
+    @Test
+    void wordsAreReadLikeWithPatterns() {
+        Random random = new Random(1);
+        String often = "0123456789+-xb_";
+        String all = often + "XBslfdeESLFDnia.";
+        Map<String, Integer> kinds = new TreeMap<>();
+        for (int i = 0; i < 500_000; i++) {
+            StringBuilder word = new StringBuilder(random.nextInt(3) == 0 ? "0x" : random.nextInt(3) == 0 ? "-0b" : "");
+            for (int left = 1 + random.nextInt(6); left > 0; left--) {
+                String letters = random.nextInt(4) == 0 ? all : often;
+                word.append(letters.charAt(random.nextInt(letters.length())));
+            }
+            Object read = Snbt.parse(word.toString());
+            assertEquals(scalar(word.toString()), read, word.toString());
+            kinds.merge(read.getClass().getSimpleName(), 1, Integer::sum);
+        }
+        assertEquals(List.of("Byte", "Double", "Float", "Integer", "Long", "Short", "String"), List.copyOf(kinds.keySet()));
     }
 }

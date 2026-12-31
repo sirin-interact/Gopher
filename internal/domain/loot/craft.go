@@ -276,7 +276,7 @@ func (p *parser) setAttributes(n datafile.Node) modifier {
 			one.Failf("unknown attribute")
 		}
 		op := one.Field("operation").Text()
-		if e.fixed.Put("operation", op); !slices.Contains(modifierOps, op) {
+		if e.fixed.Put("operation", op); !slices.Contains(registry.Operations[:], op) {
 			one.Failf("unknown operation")
 		}
 		for _, slot := range one.Field("slot").List() {

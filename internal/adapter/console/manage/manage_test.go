@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/sirin-interact/gopher/internal/app/port"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
@@ -99,7 +100,7 @@ func (b *town) AddrOf(id [16]byte) netip.Addr {
 
 func (b *town) Find(who string, done func(port.Profile, bool)) {
 	for _, p := range []port.Profile{alice, bob} {
-		if strings.EqualFold(p.Name, who) || dashed(p.ID) == who {
+		if strings.EqualFold(p.Name, who) || entity.UUID(p.ID).String() == who {
 			go done(p, true)
 			return
 		}
@@ -447,8 +448,8 @@ func TestNotifications(t *testing.T) {
 	}
 	_ = r.town.Do(context.Background(), func() {
 		r.town.online = []port.Profile{bob}
-		r.town.addrs, r.town.bans = entries{{ID: "10.0.0.1"}}, entries{{ID: dashed(alice.ID), Name: "Alice"}}
-		r.town.allowed = entries{{ID: dashed(bob.ID), Name: "Bob"}}
+		r.town.addrs, r.town.bans = entries{{ID: "10.0.0.1"}}, entries{{ID: entity.UUID(alice.ID).String(), Name: "Alice"}}
+		r.town.allowed = entries{{ID: entity.UUID(bob.ID).String(), Name: "Bob"}}
 		r.town.rules[1].Value = 9
 		r.town.saves++
 	})

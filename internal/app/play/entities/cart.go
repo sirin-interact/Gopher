@@ -113,7 +113,7 @@ const (
 
 // readTracks finds the rails among the blocks.
 func (s *Entities) readTracks() {
-	s.tracks = map[registry.State]*track{}
+	s.tracks = make([]*track, len(s.data.States))
 	for i := range s.data.Blocks {
 		b := &s.data.Blocks[i]
 		kind := plainTrack

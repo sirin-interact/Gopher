@@ -183,7 +183,7 @@ func hashNBT(v any, depth int) (uint32, bool) {
 	case *nbt.List:
 		n := startNode(tagList)
 		for i := range v.Len() {
-			h, ok := hashNBT(unwrap(v.Items[i]), depth+1)
+			h, ok := hashNBT(nbt.Unwrap(v.Items[i]), depth+1)
 			if !ok {
 				return 0, false
 			}

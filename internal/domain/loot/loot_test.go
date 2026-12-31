@@ -266,7 +266,7 @@ func TestPackDrops(t *testing.T) {
 			for s := b.First; ; s++ {
 				ok := true
 				for i := 0; i < len(properties); i += 2 {
-					v, _ := property(d, s, properties[i])
+					v, _ := b.Value(s, properties[i])
 					ok = ok && v == properties[i+1]
 				}
 				if ok {

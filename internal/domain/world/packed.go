@@ -1,6 +1,9 @@
 package world
 
-import "unsafe"
+import (
+	"slices"
+	"unsafe"
+)
 
 // Packed is a read-only view of the blocks or biomes of a section. Cells are ordered y, z, x, the first one in the lowest bits.
 type Packed struct {
@@ -59,6 +62,15 @@ func (p Packed) Cells() int {
 		return 0
 	}
 	return len(p.Words) * 64 / int(p.Bits)
+}
+
+// May reports whether a cell can have a value that is wanted. It looks into the palette, which is much shorter than the section
+// and may still have values that no cell has any more.
+func (p Packed) May(wanted func(uint16) bool) bool {
+	if p.Bits == 0 {
+		return wanted(p.Single)
+	}
+	return p.Palette == nil || slices.ContainsFunc(p.Palette, wanted)
 }
 
 // Unpack writes the value of every cell to dst, which must have one entry per cell.

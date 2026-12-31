@@ -1,5 +1,8 @@
 package gopher.nms;
 
+import static gopher.nms.LevelAccess.x;
+import static gopher.nms.LevelAccess.y;
+import static gopher.nms.LevelAccess.z;
 import static gopher.nms.Official.call;
 import static gopher.nms.Official.create;
 import static gopher.nms.Official.set;
@@ -69,12 +72,12 @@ public final class LandAccess {
             }
             case "setBlock" -> {
                 if (!abroad) {
-                    return put(given[0], given[1]);
+                    return put(x(given[0]), y(given[0]), z(given[0]), given[1]);
                 }
             }
             case "removeBlock", "destroyBlock" -> {
                 if (!abroad) {
-                    return clear(given[0]);
+                    return clear(x(given[0]), y(given[0]), z(given[0]));
                 }
             }
             case "getChunk" -> {
@@ -111,34 +114,22 @@ public final class LandAccess {
         }
     }
 
-    private static int x(Object position) {
-        return (int) call(position, "getX");
-    }
-
-    private static int y(Object position) {
-        return (int) call(position, "getY");
-    }
-
-    private static int z(Object position) {
-        return (int) call(position, "getZ");
-    }
-
     private Object blockState(int x, int y, int z) {
         return region.isInRegion(x, y, z) ? Bridges.toOfficial(region.getBlockData(x, y, z))
                 : Bridges.toOfficial(Material.AIR.createBlockData());
     }
 
-    private boolean put(Object position, Object state) {
-        boolean inside = region.isInRegion(x(position), y(position), z(position));
+    private boolean put(int x, int y, int z, Object state) {
+        boolean inside = region.isInRegion(x, y, z);
         if (inside) {
-            region.setBlockData(x(position), y(position), z(position), Bridges.fromOfficialState(state));
+            region.setBlockData(x, y, z, Bridges.fromOfficialState(state));
         }
         return inside;
     }
 
-    private boolean clear(Object position) {
-        return !(boolean) call(blockState(x(position), y(position), z(position)), "isAir")
-                && put(position, Bridges.toOfficial(Material.AIR.createBlockData()));
+    private boolean clear(int x, int y, int z) {
+        return !(boolean) call(blockState(x, y, z), "isAir")
+                && put(x, y, z, Bridges.toOfficial(Material.AIR.createBlockData()));
     }
 
     /** Heights of the official server are those of the first free block. */
@@ -196,28 +187,32 @@ public final class LandAccess {
     }
 
     /** Chunks only look at the part of a position that is inside of them. */
-    private static Object within(Object chunk, Object position) {
-        return create(type("core.BlockPos"), ((int) Official.get(chunk, "locX") << 4) + (x(position) & 15), y(position),
-                ((int) Official.get(chunk, "locZ") << 4) + (z(position) & 15));
+    private static int withinX(Object chunk, int x) {
+        return ((int) Official.get(chunk, "locX") << 4) + (x & 15);
+    }
+
+    private static int withinZ(Object chunk, int z) {
+        return ((int) Official.get(chunk, "locZ") << 4) + (z & 15);
     }
 
     Object blockState(Object chunk, Object position) {
-        Object at = within(chunk, position);
-        return blockState(x(at), y(at), z(at));
+        return blockState(withinX(chunk, x(position)), y(position), withinZ(chunk, z(position)));
     }
 
     Object setBlockState(Object chunk, Object position, Object state) {
-        Object at = within(chunk, position);
-        Object old = blockState(x(at), y(at), z(at));
-        return old == state || !put(at, state) ? null : old;
+        int x = withinX(chunk, x(position));
+        int y = y(position);
+        int z = withinZ(chunk, z(position));
+        Object old = blockState(x, y, z);
+        return old == state || !put(x, y, z, state) ? null : old;
     }
 
     Object blockEntity(Object chunk, Object position) {
-        return tile(within(chunk, position));
+        return tile(create(type("core.BlockPos"), withinX(chunk, x(position)), y(position), withinZ(chunk, z(position))));
     }
 
     int height(Object chunk, Object kind, int x, int z) {
-        return height(kind, ((int) Official.get(chunk, "locX") << 4) + (x & 15), ((int) Official.get(chunk, "locZ") << 4) + (z & 15)) - 1;
+        return height(kind, withinX(chunk, x), withinZ(chunk, z)) - 1;
     }
 
     /** The numbers count blocks of four by four by four. */

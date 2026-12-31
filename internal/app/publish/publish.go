@@ -432,7 +432,7 @@ func (p *Publisher) Watchers(e *entity.Entity, f func(entity.ID)) {
 func (p *Publisher) Entity(e *entity.Entity, m out.Message, self bool) {
 	var t *tracked
 	if l := p.byDim[e.Dim]; l != nil {
-		if t = l.entities[e.ID]; t == nil && l.cells[chunkOf(e.Body.Pos)] != nil && l.Ents.ByID(e.ID) == e {
+		if t = l.entities[e.ID]; t == nil && l.cells[e.Body.Pos.Chunk()] != nil && l.Ents.ByID(e.ID) == e {
 			if t = l.track(p, e); t != nil {
 				l.early = append(l.early, t)
 			}

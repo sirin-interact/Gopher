@@ -3,6 +3,7 @@ package gopher.boot.registry;
 import com.google.gson.JsonObject;
 import gopher.boot.HostContext;
 import gopher.synth.HostObject;
+import java.util.Locale;
 import org.bukkit.NamespacedKey;
 
 /** State behind every registry-backed API constant. */
@@ -11,6 +12,8 @@ public final class Element {
     private final NamespacedKey key;
     private int id;
     private JsonObject definition;
+    private String name;
+    private String constantName;
 
     Element(HostRegistry<?> registry, NamespacedKey key, int id) {
         this.registry = registry;
@@ -24,6 +27,24 @@ public final class Element {
 
     public NamespacedKey key() {
         return key;
+    }
+
+    /** The key as text, which takes a while to put together. */
+    public String name() {
+        String known = name;
+        if (known == null) {
+            name = known = key.toString();
+        }
+        return known;
+    }
+
+    /** How a constant of an enum with this key would be called. */
+    String constantName() {
+        String known = constantName;
+        if (known == null) {
+            constantName = known = key.getKey().toUpperCase(Locale.ROOT).replace('.', '_').replace('/', '_');
+        }
+        return known;
     }
 
     /** Registry path without namespace, such as worldgen/biome. */
@@ -45,7 +66,7 @@ public final class Element {
     /** The datapack definition, empty for built-in registries. */
     public synchronized JsonObject definition() {
         if (definition == null) {
-            definition = HostContext.current().pack().element(registry(), key.toString());
+            definition = HostContext.current().pack().element(registry(), name());
         }
         return definition;
     }

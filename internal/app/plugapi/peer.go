@@ -92,6 +92,18 @@ func (p *peers) outdated() []int32 {
 	return list
 }
 
+// postpone puts back what outdated has returned, behind those who have come since then.
+func (p *peers) postpone(ids []int32) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	fresh := p.stale
+	for _, id := range ids {
+		if p.list[id] != nil && !slices.Contains(fresh, id) {
+			p.stale = append(p.stale, id)
+		}
+	}
+}
+
 // meet tells the plugins about a player the first time.
 func (a *API) meet(s *session.Player) *peer {
 	id := int32(s.Body().ID)

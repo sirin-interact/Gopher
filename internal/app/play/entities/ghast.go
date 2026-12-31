@@ -143,7 +143,7 @@ func (t *thought) ghastRoams(x *drifter, next func() geom.Vec3) {
 		x.to, sees = next(), math.Inf(1)
 	}
 	d := geom.Vec3{X: x.to.X - b.Pos.X, Y: x.to.Y - b.Pos.Y, Z: x.to.Z - b.Pos.Z}
-	n := math.Sqrt(squared(d))
+	n := math.Sqrt(d.Squared())
 	if x.roams = n > tiny && t.ghastMay(d, n, sees); x.roams {
 		push := ghastPush * t.m.power(&t.w.s.known).airspeed / n
 		b.Vel = plus(b.Vel, overlay(d, push, push, push))
@@ -194,7 +194,7 @@ func ghastShoots(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	if !alive(o) {
 		return
 	}
-	at := plus(d.at, overlay(direction(geom.Rot{Yaw: e.Body.Rot.Yaw}), ghastAhead, 0, ghastAhead))
+	at := plus(d.at, overlay(geom.Rot{Yaw: e.Body.Rot.Yaw}.Direction(), ghastAhead, 0, ghastAhead))
 	at.Y += float64(e.Body.Size.Height)/2 + ghastAbove
 	shot := s.Shoot(s.Level(e), Shot{Kind: s.Types.ID("minecraft:fireball"), By: e, At: at, Way: gunnerWay(at, o), Force: ghastForce})
 	if shot == nil {

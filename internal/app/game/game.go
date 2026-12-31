@@ -246,6 +246,7 @@ type Game struct {
 	templates *templates
 	packs     *packs           // nil when nobody keeps the datapacks
 	ambience  *ambience.Reader // nil until a datapack asks
+	seas      seas
 	beings    *bind.Beings
 	sessions  *session.Service
 	commands  *cmds.Commands
@@ -267,6 +268,7 @@ type Game struct {
 	online    []cmds.Player // the same people for commands
 
 	armor        registry.ID // the attribute
+	hears, sends registry.ID // the attributes that say how far locator bars reach
 	softBoots    registry.ID // of leather, which carry over powder snow
 	crouching    uint8       // the pose
 	sharedFlags  entity.Slot
@@ -414,6 +416,7 @@ func (g *Game) readData() (table *block.Table, err error) {
 	}
 	g.goods.Loot.Server, g.goods.Loot.Warn = facts{g}, func(err error) { g.log.Warnf("%v", err) }
 	g.items, g.book, g.armor = g.goods.Items, g.goods.Book, g.data.ID("minecraft:attribute", "minecraft:armor")
+	g.hears, g.sends = g.data.ID("minecraft:attribute", "minecraft:waypoint_receive_range"), g.data.ID("minecraft:attribute", "minecraft:waypoint_transmit_range")
 	g.softBoots, g.crouching = g.items.Item("minecraft:leather_boots"), types.Pose("crouching")
 	return table, nil
 }

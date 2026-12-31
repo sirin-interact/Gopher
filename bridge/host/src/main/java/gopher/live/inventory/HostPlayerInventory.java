@@ -49,6 +49,10 @@ public abstract class HostPlayerInventory extends SlotInventory implements Playe
         final HostStack[] slots = new HostStack[SIZE];
         int remaining = MAX_PATCH_BYTES;
         List<HostStack> all;
+        /** How many slots plugins have asked for one by one, and the last of them. */
+        int singles;
+        int latest = -1;
+        boolean isLarge;
 
         Reading(int player, int revision) {
             this.player = player;
@@ -119,6 +123,12 @@ public abstract class HostPlayerInventory extends SlotInventory implements Playe
         if (active != null && active.slots[slot] != null) {
             return active.slots[slot];
         }
+        if (active != null && active.latest != slot) {
+            active.latest = slot;
+            if (++active.singles > SlotReads.SINGLY && !active.isLarge) {
+                return load(active).get(slot);
+            }
+        }
         Item item = entity.ask(id -> Live.core().playerInvItem(id, (short) slot));
         if (item == null) {
             return atTheEnd().get(slot);
@@ -153,9 +163,12 @@ public abstract class HostPlayerInventory extends SlotInventory implements Playe
             bytes += item.patch().length;
             all.add(Stacks.fromWire(item));
         }
-        if (active != null && bytes <= MAX_PATCH_BYTES && all.size() == SIZE && active == current()) {
-            all.toArray(active.slots);
-            active.all = all;
+        if (active != null && active == current()) {
+            active.isLarge = bytes > MAX_PATCH_BYTES;
+            if (!active.isLarge && all.size() == SIZE) {
+                all.toArray(active.slots);
+                active.all = all;
+            }
         }
         return all;
     }

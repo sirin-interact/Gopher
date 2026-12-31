@@ -31,7 +31,7 @@ public final class MonsterTraits {
         }
 
         public static boolean isConverting(HostEntity self) {
-            return self.field("DATA_DROWNED_CONVERSION_ID") instanceof Number on && on.intValue() != 0;
+            return self.flag("DATA_DROWNED_CONVERSION_ID", false);
         }
 
         public static boolean isDrowning(HostEntity self) {

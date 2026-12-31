@@ -176,7 +176,7 @@ func axolotlLives(t *thought) {
 		t.halt()
 		t.m.mind.want.on = false
 		if x.playing--; x.playing == 0 {
-			t.plan(deed{do: axolotlWakes})
+			t.plan(deed{do: showsItself})
 		}
 	}
 	foe, _ := t.mob(t.m.mind.target)
@@ -245,7 +245,7 @@ func (s *Entities) axolotlPotion(st item.Stack) registry.ID {
 	if c, ok := saved.(*nbt.Compound); ok {
 		name, _ = c.String("potion")
 	}
-	return s.data.ID(potions, canonical(name))
+	return s.data.ID(potions, key.Full(name))
 }
 
 func (s *Entities) axolotlsNear(bottle *entity.Entity) (list []*entity.Entity) {
@@ -315,8 +315,6 @@ func axolotlLies(rank int8) goal {
 	lies := func(t *thought) bool { return t.m.Nature.(*Axolotl).playing > 0 }
 	return goal{rank: rank, uses: walks | looks | jumps, begin: lies, stay: lies}
 }
-
-func axolotlWakes(s *Entities, e *entity.Entity, m *Mob, _ *deed) { m.Nature.show(s, e) }
 
 // axolotlHelps thanks the player who has killed what an axolotl fought.
 func axolotlHelps(s *Entities, e *entity.Entity, _ *Mob, d *deed) {

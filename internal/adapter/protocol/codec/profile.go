@@ -3,6 +3,7 @@ package codec
 import (
 	"strings"
 
+	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
 
@@ -71,12 +72,12 @@ func propertyList(v any) any {
 	}
 	out := &nbt.List{Kind: nbt.CompoundKind}
 	for name, values := range c.All() {
-		at, n := elements(values)
+		n := item.Length(values)
 		for i := range n {
 			if len(out.Items) > maxProperties {
 				return out
 			}
-			value, _ := at(i).(string)
+			value, _ := item.Element(values, i).(string)
 			out.Items = append(out.Items, nbt.NewCompound().Put("name", name).Put("value", value))
 		}
 	}

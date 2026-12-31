@@ -138,10 +138,6 @@ public final class HostProcess implements Calls {
         throw new IllegalStateException("no module of this plugin host supplies worlds and players");
     }
 
-    MainPort mainPort() {
-        return main;
-    }
-
     private Link link() {
         return new Link() {
             @Override

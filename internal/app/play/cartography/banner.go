@@ -9,13 +9,6 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/item"
 )
 
-func canonical(name string) string {
-	if strings.IndexByte(name, ':') < 0 {
-		return "minecraft:" + name
-	}
-	return name
-}
-
 // Banner returns the mark of the banner at a place.
 func (a *Atlas) Banner(l *tick.Level, at geom.BlockPos) (chart.Banner, bool) {
 	c := l.Blocks.Column(at.Chunk())

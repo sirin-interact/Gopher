@@ -83,7 +83,7 @@ func (x *gossip) load(c *nbt.Compound) {
 		name, _ := o.String("Type")
 		kind := slices.IndexFunc(rumors[:], func(k rumorType) bool { return k.name == name })
 		id, _ := o.Get("Target")
-		if about, ok := uuidOf(id); ok && kind >= 0 {
+		if about, ok := entity.ReadUUID(id); ok && kind >= 0 {
 			x.rumors = append(x.rumors, rumor{about, rumorKind(kind), number(o, "Value", 0)})
 		}
 	}

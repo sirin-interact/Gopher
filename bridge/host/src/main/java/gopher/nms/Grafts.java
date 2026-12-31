@@ -29,6 +29,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -66,7 +67,11 @@ final class Grafts {
      */
     private record Owner(String name, Kind kind, List<String> others, List<Member> members, Map<Integer, Integer> numbers) {}
 
+    /** A method of this package that does the work of a member. */
+    private record Helper(String name, MethodTypeDesc type) {}
+
     private final Map<String, Owner> owners = new LinkedHashMap<>();
+    private final Map<ClassDesc, List<Helper>> helpers = new ConcurrentHashMap<>();
     private final Map<String, String> imports = new HashMap<>();
     /** Classes that get another superclass, which extends the present one. */
     private final Map<String, String> parents = new HashMap<>();
@@ -263,7 +268,7 @@ final class Grafts {
         return files.transformClass(model, constructors.andThen(ClassTransform.endHandler(type -> type.withSuperclass(parent))));
     }
 
-    private static byte[] graft(String className, Owner owner, byte[] classFile) {
+    private byte[] graft(String className, Owner owner, byte[] classFile) {
         ClassDesc self = ClassDesc.of(className);
         ClassTransform replace = (type, element) -> {
             List<Member> replacing = owner.members.stream()
@@ -337,7 +342,7 @@ final class Grafts {
                 copy -> method.forEach(copy));
     }
 
-    private static void add(ClassBuilder type, ClassDesc self, ClassDesc parent, Member member) {
+    private void add(ClassBuilder type, ClassDesc self, ClassDesc parent, Member member) {
         int flags = ClassFile.ACC_PUBLIC | (member.isStatic ? ClassFile.ACC_STATIC : 0);
         if (member.method == null) {
             type.withField(member.name, member.type, flags);
@@ -361,35 +366,35 @@ final class Grafts {
     }
 
     /** The superclass has a constructor without arguments. The helper fills in the fields. */
-    private static void construct(CodeBuilder code, ClassDesc parent, Member member) {
+    private void construct(CodeBuilder code, ClassDesc parent, Member member) {
         code.aload(0).invokespecial(parent, ConstantDescs.INIT_NAME, ConstantDescs.MTD_void).aload(0);
         load(code, member.method, 1);
         code.invokestatic(member.helper, member.target, helperType(member)).return_();
     }
 
     /** The class file is read, because loading the class could need the one that is being changed. */
-    private static List<MethodModel> publicMethods(ClassDesc helper) {
+    private static List<Helper> publicMethods(ClassDesc helper) {
         String file = helper.displayName() + ".class";
         try (InputStream in = Grafts.class.getResourceAsStream(file)) {
             if (in == null) {
                 throw new IllegalStateException(TABLE + " names the missing class " + helper.displayName());
             }
             return ClassFile.of().parse(in.readAllBytes()).methods().stream()
-                    .filter(method -> method.flags().has(AccessFlag.PUBLIC) && method.flags().has(AccessFlag.STATIC)).toList();
+                    .filter(method -> method.flags().has(AccessFlag.PUBLIC) && method.flags().has(AccessFlag.STATIC))
+                    .map(method -> new Helper(method.methodName().stringValue(), method.methodTypeSymbol())).toList();
         } catch (IOException e) {
             throw new UncheckedIOException("reading " + file, e);
         }
     }
 
     /** The helper takes the object first, unless the member is static, and may return a more precise type. */
-    private static MethodTypeDesc helperType(Member member) {
+    private MethodTypeDesc helperType(Member member) {
         MethodTypeDesc wanted = erased(member.method);
         List<ClassDesc> parameters = member.isStatic
                 ? wanted.parameterList() : wanted.insertParameterTypes(0, ConstantDescs.CD_Object).parameterList();
-        for (MethodModel method : publicMethods(member.helper)) {
-            MethodTypeDesc type = method.methodTypeSymbol();
-            if (method.methodName().equalsString(member.target) && type.parameterList().equals(parameters)) {
-                return type;
+        for (Helper helper : helpers.computeIfAbsent(member.helper, Grafts::publicMethods)) {
+            if (helper.name.equals(member.target) && helper.type.parameterList().equals(parameters)) {
+                return helper.type;
             }
         }
         throw new IllegalStateException("no public method " + member.helper.displayName() + '.' + member.target
@@ -399,7 +404,7 @@ final class Grafts {
     /** Fails when a line names a method that does not exist here. */
     void check() {
         owners.values().stream().flatMap(owner -> owner.members.stream())
-                .filter(member -> member.helper != null).forEach(Grafts::helperType);
+                .filter(member -> member.helper != null).forEach(this::helperType);
     }
 
     /** Calls the constructor that takes only some of the arguments. */

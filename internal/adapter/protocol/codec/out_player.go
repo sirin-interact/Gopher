@@ -1,13 +1,9 @@
 package codec
 
 import (
-	"maps"
-	"slices"
-
 	"errors"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
-	"github.com/sirin-interact/gopher/internal/domain/key"
 )
 
 const dimensionTypes = "minecraft:dimension_type"
@@ -281,25 +277,4 @@ func bundle(e *Encoder, m *out.Bundle) {
 	}
 }
 
-// tags leaves out registries that stay on the server. A client refuses tags of a registry that it does not know.
-func tags(e *Encoder, m *out.Tags) {
-	var names []key.Key
-	for _, name := range slices.Sorted(maps.Keys(m.Tags)) {
-		if r := e.codec.data.Reg[name]; r != nil && (r.Synced || r.Values == nil) && len(m.Tags[name]) > 0 {
-			names = append(names, name)
-		}
-	}
-	e.VarInt(int32(len(names)))
-	for _, name := range names {
-		e.Key(name)
-		e.VarInt(int32(len(m.Tags[name])))
-		for _, tag := range slices.Sorted(maps.Keys(m.Tags[name])) {
-			e.Key(tag)
-			ids := m.Tags[name][tag]
-			e.VarInt(int32(len(ids)))
-			for _, id := range ids {
-				e.VarInt(int32(id))
-			}
-		}
-	}
-}
+func tags(e *Encoder, m *out.Tags) { e.Tags(e.codec.data, m.Tags, e.Key) }

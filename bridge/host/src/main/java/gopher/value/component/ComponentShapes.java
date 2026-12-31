@@ -51,7 +51,6 @@ public final class ComponentShapes {
     public static final String REMOVED = "!";
 
     static final int V1_21_11 = 774;
-    private static final int V26_2 = 776;
     private static final int V26_3 = 777;
     private static final int V26_4 = 779;
     private static final int MAX_LORE = 256;

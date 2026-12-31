@@ -68,7 +68,6 @@ type Villager struct {
 	court   romance
 	games   games
 	gossip
-	calls  calls
 	thanks thanks
 }
 
@@ -187,7 +186,7 @@ const tossSpeed = 0.3 // blocks per tick
 // tosses lets a villager throw something to somebody.
 func (s *Entities) tosses(e, to *entity.Entity, st item.Stack) *entity.Entity {
 	way := geom.Vec3{X: to.Body.Pos.X - e.Body.Pos.X, Y: to.Body.Pos.Y - e.Body.Pos.Y, Z: to.Body.Pos.Z - e.Body.Pos.Z}
-	if far := math.Sqrt(squared(way)); far > 0 {
+	if far := math.Sqrt(way.Squared()); far > 0 {
 		way = overlay(way, tossSpeed/far, tossSpeed/far, tossSpeed/far)
 	}
 	o := s.DropItem(s.Level(e), s.mouth(e), way, st, pickedAfter)

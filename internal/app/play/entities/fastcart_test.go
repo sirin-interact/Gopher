@@ -194,14 +194,14 @@ func TestCartsTellTheirPath(t *testing.T) {
 	}
 	from, long := geom.Vec3{X: 0.5, Y: 64.1, Z: 0.5}, 0.0
 	for i, s := range path {
-		way := math.Sqrt(squared(minus(s.Pos, from)))
+		way := math.Sqrt(minus(s.Pos, from).Squared())
 		near(t, "weight", float64(s.Weight), way)
 		if yaw := between180(s.Rot.Yaw); i > 2 && i < len(path)-1 && math.Abs(math.Abs(float64(yaw))-45) > 1 {
 			t.Errorf("piece %d turns to %v", i, yaw)
 		}
 		from, long = s.Pos, long+way
 	}
-	near(t, "end", squared(minus(from, cart.Body.Pos)), 0)
+	near(t, "end", minus(from, cart.Body.Pos).Squared(), 0)
 	near(t, "length", long, 2.925)
 	if again, _ := cart.Logic.(*Cart).TakePath(); len(again) > 0 {
 		t.Error("the same path comes twice")
@@ -340,7 +340,7 @@ func TestCartsArePlacedOnTheRail(t *testing.T) {
 			t.Fatalf("no cart on %s", c.rail)
 		}
 		c.at.X += x
-		if off := squared(minus(cart.Body.Pos, c.at)); off > 1e-9 || math.Mod(math.Abs(float64(between180(cart.Body.Rot.Yaw-c.yaw))), 180) > 0.1 {
+		if off := minus(cart.Body.Pos, c.at).Squared(); off > 1e-9 || math.Mod(math.Abs(float64(between180(cart.Body.Rot.Yaw-c.yaw))), 180) > 0.1 {
 			t.Errorf("on %s the cart is at %v with yaw %v, not at %v with %v", c.rail, cart.Body.Pos, cart.Body.Rot.Yaw, c.at, c.yaw)
 		}
 		if place(pays(), x+0.5, 64.0625, 0.5) != nil {
@@ -360,7 +360,7 @@ func TestRidersGetOffIntoTheNextBlock(t *testing.T) {
 		b.Interact(p, cart, Touch{})
 		b.Look(cart, geom.Rot{Yaw: yaw})
 		b.Dismount(p.Entity)
-		if off := squared(minus(p.Body.Pos, want)); off > 1e-9 {
+		if off := minus(p.Body.Pos, want).Squared(); off > 1e-9 {
 			t.Errorf("with yaw %v the rider stands at %v, not at %v", yaw, p.Body.Pos, want)
 		}
 	}

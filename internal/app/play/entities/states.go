@@ -12,7 +12,7 @@ const shortStates = 5006
 // readState reads a block state in any spelling. What it does not know is air.
 func (s *Entities) readState(v any) registry.State {
 	if name, ok := v.(string); ok {
-		return s.plainState(canonical(name))
+		return s.plainState(key.Full(name))
 	}
 	c, ok := v.(*nbt.Compound)
 	if !ok {
@@ -24,7 +24,7 @@ func (s *Entities) readState(v any) registry.State {
 		name, _ = c.String("Name")
 		props, _ = c.Compound("Properties")
 	}
-	state := s.plainState(canonical(name))
+	state := s.plainState(key.Full(name))
 	b := s.data.BlockOf(state)
 	for _, p := range b.Props {
 		if value, ok := props.String(p.Name); ok {

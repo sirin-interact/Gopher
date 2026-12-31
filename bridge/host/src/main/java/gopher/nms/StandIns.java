@@ -87,15 +87,8 @@ public final class StandIns {
                 Internals.hollow().data().access, Bridges.toTag(data.without(RECIPES))); // the hollow server knows no recipes
         call(host.official(), "load", input);
         synchronized (LOADED) {
-            LOADED.put(host.official(), saved(host.official()));
+            LOADED.put(host.official(), Newcomers.saved(host.official()));
         }
-    }
-
-    private static Compound saved(Object official) {
-        Object output = callStatic(type("world.level.storage.TagValueOutput"), "createWithContext",
-                constant(type("util.ProblemReporter"), "DISCARDING"), Internals.hollow().data().access);
-        call(official, "saveWithoutId", output);
-        return Bridges.fromTag(call(output, "buildResult"));
     }
 
     /** Only what has changed goes into the file. An official player does not know everything that is there. */
@@ -109,7 +102,7 @@ public final class StandIns {
         if (data == null) {
             return;
         }
-        Compound now = saved(host.official());
+        Compound now = Newcomers.saved(host.official());
         Compound result = data;
         for (String key : now.entries().keySet()) {
             if (!now.get(key).equals(before.get(key))) {

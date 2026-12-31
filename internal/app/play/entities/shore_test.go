@@ -1819,7 +1819,7 @@ func TestFrogLooks(t *testing.T) {
 			}
 			look, _ = grown[0].Extra.String("variant")
 			equal(t, "one that was a tadpole", look, "minecraft:"+want)
-			id := b.data.ID("minecraft:frog_variant", canonical(look))
+			id := b.data.ID("minecraft:frog_variant", key.Full(look))
 			equal(t, "others see it", grown[0].Meta[b.Types.Slot("Frog", "DATA_VARIANT_ID")], any(id))
 			equal(t, "it stays", grown[0].Logic.(*Mob).Stays, true)
 			equal(t, "young", grown[0].Logic.(*Mob).Baby(), false)
@@ -2626,12 +2626,12 @@ func TestDrownedSpares(t *testing.T) {
 	eachShore(t, shoreSky{}, func(t *testing.T, b *lab) {
 		o, m := b.put("axolotl", 0.5, 64, 0.5)
 		other, _ := b.put("drowned", 0.5, 64, 0.5)
-		spares := b.kinds[other.Type].spares
-		equal(t, "one of its kind", spares(nil, other), true)
-		equal(t, "an axolotl", spares(nil, o), false)
+		spares, x := b.kinds[other.Type].spares, b.shoreThought(other)
+		equal(t, "one of its kind", spares(x, other), true)
+		equal(t, "an axolotl", spares(x, o), false)
 		m.Nature.(*Axolotl).playing = 5
 		m.Nature.show(b.Entities, o)
-		equal(t, "one that plays dead", spares(nil, o), true)
+		equal(t, "one that plays dead", spares(x, o), true)
 	})
 }
 

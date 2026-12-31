@@ -1,7 +1,5 @@
 package gopher.live.world;
 
-import gopher.gen.Box;
-import gopher.gen.Vec;
 import gopher.live.Live;
 import gopher.live.world.state.BlockStates;
 import java.util.ArrayList;
@@ -78,15 +76,7 @@ public abstract class HostChunk implements Chunk {
         if (Live.onServerThread() && !isLoaded()) {
             load();
         }
-        Box box = new Box(new Vec(x << 4, -HostWorld.FAR, z << 4), new Vec((x << 4) + WIDTH, HostWorld.FAR, (z << 4) + WIDTH));
-        List<Entity> inside = new ArrayList<>();
-        for (Entity entity : world.entitiesIn(box)) {
-            var at = entity.getLocation();
-            if (at.getBlockX() >> 4 == x && at.getBlockZ() >> 4 == z) {
-                inside.add(entity);
-            }
-        }
-        return inside.toArray(Entity[]::new);
+        return world.entitiesIn(x, z).toArray(Entity[]::new);
     }
 
     @Override

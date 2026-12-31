@@ -18,6 +18,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/platform/filesys"
 )
 
 var (
@@ -198,12 +199,12 @@ func (f fakeUpgrader) Folder(ctx context.Context, dir string) error {
 	}
 	level, _ := root.Compound("Data")
 	from, _ := level.Int32("DataVersion")
-	if from < newFolders && f.version.Data >= newFolders {
+	if from < store.NewFolders && f.version.Data >= store.NewFolders {
 		for old, now := range map[string]string{
 			"region": overworld + "/region", "entities": overworld + "/entities", "DIM-1": nether.folder, "DIM1": theEnd.folder,
 			"playerdata": "players/data", "data": "data/minecraft",
 		} {
-			if exists(filepath.Join(dir, old)) {
+			if filesys.Exists(filepath.Join(dir, old)) {
 				if err := errors.Join(os.Rename(filepath.Join(dir, old), filepath.Join(dir, "moving")), os.MkdirAll(filepath.Dir(filepath.Join(dir, now)), 0o755),
 					os.Rename(filepath.Join(dir, "moving"), filepath.Join(dir, now))); err != nil {
 					return err

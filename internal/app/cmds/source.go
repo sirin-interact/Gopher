@@ -88,7 +88,10 @@ func (s *Source) now() *Source {
 
 // become makes e run the rest of the line. Its rights and answers stay with who typed it.
 func (c *Commands) become(s *Source, e *entity.Entity) {
-	s.Body, s.Player, s.name, s.eye = e, nil, func() text.Text { return c.nameOf(e) }, c.eye(e)
+	s.Body, s.Player, s.name = e, nil, func() text.Text { return c.nameOf(e) }
+	if s.eyes {
+		s.eye = c.eye(e)
+	}
 	if p, ok := c.env.Players.Of(e); ok {
 		s.Player = p
 	}
@@ -107,7 +110,7 @@ func (c *Commands) ConsoleSource(quiet bool) *Source {
 		s.Level = levels[0]
 		if c.env.Spawns != nil {
 			at := c.env.Spawns.WorldSpawn(s.Level)
-			s.Pos = geom.Vec3{X: float64(at.X), Y: float64(at.Y), Z: float64(at.Z)}
+			s.Pos = at.Corner()
 		}
 	}
 	return s

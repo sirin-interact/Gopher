@@ -39,7 +39,7 @@ func (l *level) hangOmen(p pos, s state, d *trial, c *contest) {
 	stacks := l.rollAt(p, s, c.omens)
 	var near []being
 	for _, id := range slices.Concat(d.guests, d.mobs) {
-		if e := l.Ents.ByUUID(id); e != nil && e.Removed == entity.Alive && apart(e.Body.Pos, block.Middle(p)) <= float64(d.reach*d.reach) {
+		if e := l.Ents.ByUUID(id); e != nil && e.Removed == entity.Alive && e.Body.Pos.Minus(block.Middle(p)).Squared() <= float64(d.reach*d.reach) {
 			near = append(near, e)
 		}
 	}

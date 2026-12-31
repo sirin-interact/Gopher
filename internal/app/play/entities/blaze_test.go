@@ -28,7 +28,7 @@ func TestFireballsBeginBeforeTheMove(t *testing.T) {
 				return false
 			})
 			moved = e.Body.Pos != was.Pos
-			way := direction(geom.Rot{Yaw: yawTo(gunnerWay(was.Pos, p.Entity))})
+			way := geom.Rot{Yaw: yawTo(gunnerWay(was.Pos, p.Entity))}.Direction()
 			at, want := b.of(c.shot)[0].Body.Pos, plus(was.Pos, geom.Vec3{X: way.X * c.ahead, Y: c.up, Z: way.Z * c.ahead})
 			if !moved || math.Sqrt(between(at, want)) > 0.01 {
 				t.Errorf("%s at %v (moved: %v) shoots from %v, want %v", c.name, was.Pos, moved, at, want)

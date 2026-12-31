@@ -232,7 +232,7 @@ func (g *game) Rewrite(e *entity.Entity, data *nbt.Compound) error {
 		return g.failure
 	case key.Key(item.Canonical(id)) != g.data.Entities[e.Type].Key:
 		return fmt.Errorf("%s cannot turn into %q", g.data.Entities[e.Type].Key, id)
-	case !nbt.Equal(uuid, uuidTag(e.UUID)):
+	case !nbt.Equal(uuid, entity.UUID(e.UUID).Ints()):
 		return errors.New("another UUID")
 	case pos.Len() != 3 || pos.Kind != nbt.Double:
 		return errors.New("no valid position")
@@ -317,7 +317,7 @@ func (g *game) SetSlot(e *entity.Entity, n int, s item.Stack) bool {
 // remains is the loot table with the name of the entity, when there is one.
 func (g *game) remains(e *entity.Entity) (key.Key, bool) {
 	name := key.MC("entities/" + strings.TrimPrefix(string(g.data.Entities[e.Type].Key), vanillaSpace))
-	_, ok := g.data.Files(filePath(name, "loot_table", ".json"))
+	_, ok := g.data.Files(registry.PathOf("loot_table", name, ".json"))
 	return name, ok
 }
 

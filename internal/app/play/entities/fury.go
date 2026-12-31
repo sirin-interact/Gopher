@@ -52,7 +52,7 @@ func (x *Fury) load(s *Entities, c *nbt.Compound) {
 		x.Until = v
 	}
 	v, _ := c.Get("angry_at")
-	x.At, _ = uuidOf(v)
+	x.At, _ = entity.ReadUUID(v)
 }
 
 func (x *Fury) save(c *nbt.Compound) {

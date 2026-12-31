@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/adapter/versionpack"
+	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
 
@@ -69,7 +70,7 @@ func checkDefaults(t *testing.T, c *Codec) {
 				continue
 			}
 			b, err := encoded(c, func(e *Encoder) { s.Write(e, value) })
-			if again := s.Read(decoder(c, b)); err != nil || !nbt.Equal(plain(again), plain(value)) {
+			if again := s.Read(decoder(c, b)); err != nil || !nbt.Equal(item.Plain(again), item.Plain(value)) {
 				t.Errorf("%s came back as %x, %v", name, b, err)
 			}
 		}

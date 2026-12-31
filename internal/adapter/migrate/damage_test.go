@@ -15,6 +15,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/adapter/store"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/platform/filesys"
 )
 
 // linkFolder makes a link, on Windows a junction because everybody may do that.
@@ -52,7 +53,7 @@ func TestLinksThatLeadNowhereStopTheTakeover(t *testing.T) {
 	must(t, Run(t.Context(), o))
 	checkResult(t, o, "paper")
 	checkBackup(t, o, before, 1)
-	if !exists(filepath.Join(disk, "r.0.0.mca")) {
+	if !filesys.Exists(filepath.Join(disk, "r.0.0.mca")) {
 		t.Error("the files behind the link are gone")
 	}
 }

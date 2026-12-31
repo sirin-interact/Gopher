@@ -62,6 +62,66 @@ func stockedWith(t *testing.T, d *registry.Data) *Goods {
 	return g
 }
 
+// Whatever else is on an item, it digs as the component says that counts for it, however often somebody asks.
+func TestToolsWithOtherComponents(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		g := stocked(t)
+		if d.Version.Name != "test" {
+			g = openShop(t, d).goods
+		}
+		read := func(s item.Stack) blocks.Tool {
+			if v, ok := g.Items.Get(s, g.tool); ok {
+				t, _ := g.readTool(v)
+				return t
+			}
+			return blocks.Tool{Speed: 1}
+		}
+		types := &g.Items.Types
+		own := nbt.NewCompound().Put("default_mining_speed", float32(3)).Put("rules", nbt.NewList(nbt.CompoundKind, nbt.NewCompound().Put("blocks", "minecraft:stone").Put("speed", float32(7))))
+		seen := 0
+		for id := range registry.ID(len(g.Items.Data.Items)) {
+			plain := item.Stack{Item: id, Count: 1}
+			if plain.Item == g.Items.Item("minecraft:air") {
+				continue
+			}
+			all := []item.Stack{
+				g.Items.With(plain, types.Damage, int32(3)), g.Items.With(plain, types.CustomName, "Pick"), g.Items.With(plain, g.tool, own), g.Items.Without(plain, g.tool), plain,
+				g.Items.With(g.Items.Without(plain, g.tool), types.Damage, int32(3)), g.Items.With(g.Items.With(plain, g.tool, own), types.Damage, int32(3)),
+			}
+			for range 2 {
+				for i, s := range all {
+					if got, want := g.Tool(s), read(s); !reflect.DeepEqual(got, want) {
+						t.Fatalf("%s %d digs like %+v, want %+v", g.Items.Name("minecraft:item", id), i, got, want)
+					}
+				}
+			}
+			if len(read(plain).Rules) > 0 {
+				seen++
+			}
+		}
+		if d.Version.Name != "test" && seen < 20 {
+			t.Errorf("only %d items are tools", seen)
+		}
+		worn := g.Items.With(item.Stack{Item: g.Items.Item("minecraft:diamond_pickaxe"), Count: 1}, types.Damage, int32(3))
+		if n := testing.AllocsPerRun(100, func() { g.Tool(worn) }); n > 0 {
+			t.Errorf("a used pickaxe is read %v times for each look", n)
+		}
+	})
+}
+
+// Nearly every block that breaks is one of these.
+func TestBlocksWithoutDataTellLootNothing(t *testing.T) {
+	g := stocked(t)
+	var x loot.Context
+	if n := testing.AllocsPerRun(100, func() { g.about(&x, nil) }); n > 0 {
+		t.Errorf("%v allocations", n)
+	}
+	v, ok := x.BlockEntity(g.Items.Types.CustomName)
+	if x.BlockData() != nil || v != nil || ok || x.Dynamic("minecraft:sherds") != nil {
+		t.Error("there is something about a block without data")
+	}
+}
+
 func TestToolsAreReadInBothForms(t *testing.T) {
 	g := stocked(t)
 	d := g.table.Data

@@ -253,3 +253,14 @@ func BenchmarkFill(b *testing.B) {
 		slots.Reclaim()
 	}
 }
+
+// BenchmarkSetBiome gives the cells of a column one of two biomes after the other, as plugins do that paint land.
+func BenchmarkSetBiome(b *testing.B) {
+	w, _ := testWorld(b, 24)
+	c := addColumn(b, w, 0, 0)
+	y0, i := c.Dim.MinY, int32(0)
+	for b.Loop() {
+		c.SetBiome(i<<2&15, y0+i>>4%96<<2, i>>2<<2&15, registry.ID(1+i/1536&1))
+		i++
+	}
+}

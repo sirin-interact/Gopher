@@ -10,7 +10,9 @@ import (
 	"time"
 
 	"github.com/sirin-interact/gopher/internal/app/port"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/platform/filesys"
 )
 
 // savedAdvancements is the key under which the advancements of a player travel with the rest of the data.
@@ -30,7 +32,7 @@ func (p *Players) WithAdvancements(write bool) *Advancements {
 }
 
 func (a *Advancements) advancementsFile(id [16]byte) string {
-	return filepath.Join(filepath.Dir(a.dir), "advancements", FormatUUID(id)+".json")
+	return filepath.Join(filepath.Dir(a.dir), "advancements", entity.UUID(id).String()+".json")
 }
 
 // Load works like that of Players. A damaged file does not keep the player out, one that the system cannot read does.
@@ -41,7 +43,7 @@ func (a *Advancements) Load(ctx context.Context, id [16]byte) (*nbt.Compound, er
 	}
 	earned, err := a.readAdvancements(id)
 	if err != nil {
-		return nil, fmt.Errorf("advancements of player %s: %w", FormatUUID(id), err)
+		return nil, fmt.Errorf("advancements of player %s: %w", entity.UUID(id).String(), err)
 	}
 	if earned != nil {
 		if data == nil {
@@ -60,7 +62,7 @@ func (a *Advancements) readAdvancements(id [16]byte) (*nbt.Compound, error) {
 	}
 	defer unlock()
 	name := a.advancementsFile(id)
-	content, err := readFile(name)
+	content, err := filesys.Read(name)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
@@ -74,7 +76,7 @@ func (a *Advancements) readAdvancements(id [16]byte) (*nbt.Compound, error) {
 	if copyErr := keepCorrupted(name, content); copyErr != nil {
 		return nil, fmt.Errorf("%w, and copying %s failed: %w", err, name, copyErr)
 	}
-	a.log.Warnf("The advancements of player %s start again, and a copy of the old ones was kept: %v", FormatUUID(id), err)
+	a.log.Warnf("The advancements of player %s start again, and a copy of the old ones was kept: %v", entity.UUID(id).String(), err)
 	return nil, nil
 }
 
@@ -117,12 +119,8 @@ func (a *Advancements) Save(ctx context.Context, id [16]byte, data *nbt.Compound
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	rest := nbt.NewCompound()
-	for name, v := range data.All() {
-		if name != savedAdvancements {
-			rest.Put(name, v)
-		}
-	}
+	rest := data.Copy()
+	rest.Delete(savedAdvancements)
 	var err error
 	if earned, ok := data.Compound(savedAdvancements); ok && a.write {
 		err = a.writeAdvancements(id, earned)
@@ -159,7 +157,7 @@ func (a *Advancements) writeAdvancements(id [16]byte, earned *nbt.Compound) erro
 		err = replaceFile(a.advancementsFile(id), "", content)
 	}
 	if err != nil {
-		return fmt.Errorf("save the advancements of player %s: %w", FormatUUID(id), err)
+		return fmt.Errorf("save the advancements of player %s: %w", entity.UUID(id).String(), err)
 	}
 	return nil
 }

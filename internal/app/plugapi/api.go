@@ -111,7 +111,7 @@ type Game struct {
 
 	Commands   *cmds.Commands
 	Crowd      cmds.Players
-	Rules      cmds.Rules
+	Rules      Rules
 	Difficulty cmds.Difficulty
 	Clocks     cmds.Clocks
 	Sky        Sky
@@ -182,6 +182,7 @@ type Chunks interface {
 	Hold(l *tick.Level, p geom.ChunkPos) (release func())
 	// Force keeps a chunk loaded like the command of the game, also after a restart. It reports false when that was so already.
 	Force(l *tick.Level, p geom.ChunkPos, on bool) bool
+	IsForced(l *tick.Level, p geom.ChunkPos) bool
 	Forced(l *tick.Level) []geom.ChunkPos
 	// WriteLevel waits until the files have every change of a level. SaveAll does so for all of them and calls done later.
 	WriteLevel(ctx context.Context, l *tick.Level) error
@@ -233,6 +234,13 @@ type Effects interface {
 type Weather struct {
 	Raining, Thundering           bool
 	RainFor, ThunderFor, ClearFor int32
+}
+
+// Rules are the game rules. Plugins ask for one after the other by its name.
+type Rules interface {
+	cmds.Rules
+	// Find is false for a rule that is hidden, too.
+	Find(name key.Key) (cmds.Rule, bool)
 }
 
 type Sky interface {
@@ -345,7 +353,7 @@ func (a *API) forget() {
 	a.merchants = map[int32]*container.Trader{}
 	a.readings = map[int64]rereading{}
 	a.era++
-	a.shelves = shelves{byID: map[int32]*shelf{}, byContent: map[content]*shelf{}, last: a.shelves.last}
+	a.shelves = shelves{byID: map[int32]*shelf{}, byContent: map[content]*shelf{}, byHolder: map[int32][]*shelf{}, last: a.shelves.last}
 	a.panels = panels{byID: map[int32]*boards.Board{}, last: a.panels.last}
 	a.peers.clear()
 	a.bars.clear()

@@ -149,7 +149,7 @@ func villagerFarms(rank int8) goal {
 	return goal{rank: rank, uses: walks | looks, each: true, begin: func(t *thought) bool {
 		x, s := t.villager(), t.w.s
 		f := &x.field
-		if (t.e.Age+int32(t.e.ID))%fieldLooks != 0 || !s.farms(x) || x.customer != 0 || t.panicking() || x.mood(t.e) != NoAlarm || f.rest > 0 && f.starve > 0 || t.m.Baby() || t.opened() == nil || !s.rule(t.w.room.Level, "minecraft:mob_griefing") {
+		if (t.e.Age+int32(t.e.ID))%fieldLooks != 0 || !s.farms(x) || x.customer != 0 || t.panicking() || x.mood(t.e) != NoAlarm || f.rest > 0 && f.starve > 0 || t.m.Baby() || t.opened() == nil || !t.w.room.griefs {
 			return false
 		}
 		f.feeds = f.starve <= 0 && s.slotOf(t.m.bag, "minecraft:bone_meal") >= 0
@@ -267,7 +267,7 @@ func farmerPlants(s *Entities, e *entity.Entity, _ *Mob, d *deed) {
 		return
 	}
 	bag.Take(slot, 1)
-	s.sound(r.Level, geom.Vec3{X: float64(at.X), Y: float64(at.Y), Z: float64(at.Z)}, plantBy, sourceBlocks, 1, 1)
+	s.sound(r.Level, at.Corner(), plantBy, sourceBlocks, 1, 1)
 }
 
 func farmerFeeds(s *Entities, e *entity.Entity, _ *Mob, d *deed) {
