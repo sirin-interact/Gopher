@@ -16,7 +16,7 @@ import (
 )
 
 const (
-	placeEvery = 20   // ticks between looks at where a player is
+	placeEvery = 20   // ticks between looks at where a player is, counted from when it came
 	rounding   = 1e-6 // of the steps of a player
 
 	effectTypes    = "minecraft:mob_effect"
@@ -41,9 +41,11 @@ type watch struct {
 
 	rev     uint64 // of the inventory
 	carried [inventory.PlayerSize]item.Stack
+	opened  bool             // a window, since the last look: all that the player carries counts as new in it
 	effects []effect         // by id
 	ailed   bool             // there was one
-	givers  []*entity.Entity // of new effects since the last look
+	givers  []*entity.Entity // one for each change of an effect since the last look, nil for nobody
+	cleared bool             // all effects at once, since the last look
 }
 
 // way is something that goes on for a while, and where it began.
@@ -77,7 +79,7 @@ func (s *Service) look(st *state, now uint64) {
 	l := s.env.Entities().Level(p.Entity)
 	if l == nil || p.Dead() || p.Removed != entity.Alive {
 		w.forget()
-		w.givers = nil
+		w.givers, w.cleared = nil, false
 		return
 	}
 	if w.level != l {
@@ -86,7 +88,7 @@ func (s *Service) look(st *state, now uint64) {
 	if st.awaits(s.tree.steady.tick) {
 		s.happened(st, tickTrigger, Happening{})
 	}
-	if (now+uint64(p.ID))%placeEvery == 0 {
+	if p.Age%placeEvery == 0 {
 		s.happened(st, placeTrigger, Happening{})
 	}
 	s.lookInside(st)
@@ -107,7 +109,7 @@ func (s *Service) look(st *state, now uint64) {
 			p.Blown = nil // that fall is over
 		}
 	}
-	w.fall.follow(p.Fallen > 0, w.at, now) // it was still standing there a tick ago
+	w.fall.follow(p.Fallen > 0, p.Body.Pos, now) // the first tick of a fall does not count
 	s.lookBelow(st, l, now)
 	s.lookForEffects(st, now)
 	w.at = p.Body.Pos
@@ -125,11 +127,11 @@ func (s *Service) Idles(p *entities.Player, now uint64) bool {
 	case l == nil || w.level != l || w.vehicle != 0 || w.rev != st.screen.Inv.Rev() || w.fall.goes && p.Fallen <= 0 || p.Blown != nil && (p.Fallen > 0 || p.Blown.Amid):
 	case len(st.pending)+len(g.unpaid)+len(g.asked)+len(r.used)+len(r.asking)+len(r.lost)+len(r.fresh) > 0 || r.again != nil || r.ghost != nil:
 	case st.view.shown == nil || len(st.view.changes)+len(st.view.moved) > 0 || s.recipes.stale:
-	case st.awaits(s.tree.steady.tick) || (now+uint64(p.ID))%placeEvery == 0 && st.awaits(s.tree.steady.place):
+	case st.awaits(s.tree.steady.tick) || p.Age%placeEvery == 0 && st.awaits(s.tree.steady.place):
 	case s.env.Effect != nil && (w.ailed || len(w.givers) > 0 || s.env.Ailing == nil || s.env.Ailing(p)) || s.entersAny(st, l):
 	default:
-		g.led, r.clicked, w.lava, w.lift.goes = false, false, way{}, false
-		w.fall.follow(p.Fallen > 0, w.at, now)
+		g.led, r.clicks, w.lava, w.lift.goes = false, 0, way{}, false
+		w.fall.follow(p.Fallen > 0, p.Body.Pos, now)
 		w.at = p.Body.Pos
 		return true
 	}
@@ -180,6 +182,8 @@ func (s *Service) lookInside(st *state) {
 		return
 	}
 	w.rev = inv.Rev()
+	opened := w.opened
+	w.opened = false
 	var changed [inventory.PlayerSize]bool
 	before := w.carried
 	for i, was := range before {
@@ -193,9 +197,16 @@ func (s *Service) lookInside(st *state) {
 			}
 		}
 	}
+	cleared := false // slots that become empty together, such as by a command, are one change
 	for i, x := range w.carried {
-		if changed[i] && s.carries(st, i, before[i], x) {
+		_, shown := st.screen.SlotOf(i)
+		found := opened && shown && !x.Empty()
+		if changed[i] && !s.carries(st, i, before[i], x) {
+			continue // a plugin does not want it to count
+		}
+		if found || changed[i] && (!x.Empty() || !cleared) {
 			s.happened(st, "minecraft:inventory_changed", Happening{Item: x, Items: w.carried[:]})
+			cleared = cleared || x.Empty()
 		}
 	}
 }
@@ -271,8 +282,8 @@ func (s *Service) lookBelow(st *state, l *tick.Level, now uint64) {
 		s.happened(st, "minecraft:started_riding", Happening{Entity: v})
 	}
 	body := entities.LivingOf(v)
-	w.lava.follow(body != nil && body.Fluids().Lava > 0, p.Body.Pos, now)
-	if w.lava.goes {
+	before := w.lava.goes
+	if w.lava.follow(body != nil && body.Fluids().Lava > 0, p.Body.Pos, now); before && w.lava.goes {
 		s.happened(st, "minecraft:ride_entity_in_lava", Happening{Entity: v, Start: &w.lava.from})
 	}
 }
@@ -280,10 +291,10 @@ func (s *Service) lookBelow(st *state, l *tick.Level, now uint64) {
 func (s *Service) lookForEffects(st *state, now uint64) {
 	p, w, kinds := st.p, &st.watch, s.env.Items.Data.Reg[effectTypes]
 	givers := w.givers
-	if w.givers = nil; s.env.Effect == nil || kinds == nil {
+	if w.givers, w.cleared = nil, false; s.env.Effect == nil || kinds == nil {
 		return
 	}
-	if !w.ailed && s.env.Ailing != nil && !s.env.Ailing(p) {
+	if !w.ailed && len(givers) == 0 && s.env.Ailing != nil && !s.env.Ailing(p) {
 		w.lift.goes = false
 		return
 	}
@@ -297,7 +308,9 @@ func (s *Service) lookForEffects(st *state, now uint64) {
 			is, w.ailed = effect{e, true}, true
 			floats = floats || kinds.Keys[i] == levitationName
 		}
-		w.effects[i] = is
+		if w.effects[i] = is; is.Ticks > 0 && is.Ticks < was.Ticks && is.Ticks%entities.RemindsEvery == 0 {
+			givers = append(givers, nil) // clients hear of it again, and that counts
+		}
 		longer := uint32(is.Ticks) > uint32(was.Ticks) // one that never ends is longer than any other
 		is.Ticks = was.Ticks
 		changed = changed || longer || is != was
@@ -306,9 +319,7 @@ func (s *Service) lookForEffects(st *state, now uint64) {
 		givers = append(givers, nil)
 	}
 	for _, by := range givers {
-		if changed {
-			s.happened(st, "minecraft:effects_changed", Happening{Entity: by})
-		}
+		s.happened(st, "minecraft:effects_changed", Happening{Entity: by})
 	}
 	if w.lift.follow(floats, p.Body.Pos, now); floats && st.awaits(s.tree.steady.lift) {
 		n := float64(now - w.lift.since)

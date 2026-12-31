@@ -33,7 +33,7 @@ func (s *Service) renew(now *tree, labels map[key.Key]recipe.Label) {
 	for _, st := range players {
 		saved[st] = nbt.NewCompound().Put(savedAdvancements, s.progressOf(st))
 		for _, at := range st.pending {
-			if st.queued[at] {
+			if st.drop(at) {
 				c := was.criteria[at]
 				waiting[st] = append(waiting[st], goal{c.of.Name, c.name})
 			}
@@ -50,7 +50,8 @@ func (s *Service) renew(now *tree, labels map[key.Key]recipe.Label) {
 	for id, old := range players {
 		st := s.stateOf(old.p, now)
 		s.players[id] = st
-		st.screen, st.joined, st.watch, st.learned, st.view.tab = old.screen, old.joined, old.watch, old.learned, old.view.tab
+		st.screen, st.joined, st.watch, st.learned = old.screen, old.joined, old.watch, old.learned
+		st.learned.anew = st.joined
 		s.loadAdvancements(st, saved[old])
 		for _, g := range waiting[old] {
 			if a := now.byName[g.advancement]; a != nil {

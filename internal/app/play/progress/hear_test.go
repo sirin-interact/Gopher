@@ -485,6 +485,22 @@ func TestFishingAndTotems(t *testing.T) {
 	}
 }
 
+// The official server counts it as doing something with a minecart to get into it, since 26.3.
+func TestGettingIntoMinecarts(t *testing.T) {
+	for _, protocol := range []int32{cartsCount - 1, cartsCount} {
+		s := noticing(t, map[string][2]string{"touched": {"player_interacted_with_entity", ""}}, func(e *Env) { e.Items.Data.Version.Protocol = protocol })
+		p := s.enter("Alice")
+		s.noticed(p)
+		s.Touched(p.Player, s.spawn("cow", 1, 64, 1), item.Stack{})
+		s.expect(p, "a cow", "touched")
+		if s.Touched(p.Player, s.spawn("minecart", 1, 64, 1), item.Stack{}); protocol < cartsCount {
+			s.expect(p, "a minecart")
+		} else {
+			s.expect(p, "a minecart", "touched")
+		}
+	}
+}
+
 func TestFeats(t *testing.T) {
 	s := noticing(t, map[string][2]string{
 		"golem": {"summoned_entity", `{"entity":{"type":"minecraft:entity_properties","entity":"this","predicate":{"type":"cow"}}}`},
@@ -501,6 +517,12 @@ func TestFeats(t *testing.T) {
 	arrow := s.spawn("cow", 1, 64, 1)
 	arrow.Logic = &entities.Projectile{Owner: far.UUID}
 	cow := s.spawn("cow", 1, 64, 1)
+	beaconFrom := func(x, y, z float64) func() {
+		return func() {
+			s.move(a, s.level, x, y, z)
+			s.Feat(at, blocks.BeaconLit, nil, "", 1, nil)
+		}
+	}
 	for _, x := range []struct {
 		about  string
 		do     func()
@@ -514,7 +536,13 @@ func TestFeats(t *testing.T) {
 		{"a target hit by nobody", func() { s.Feat(at, blocks.TargetHit, cow, "", 15, nil) }, nil, nil},
 		{"a small beacon", func() { s.Feat(at, blocks.BeaconLit, nil, "", 1, nil) }, []string{"beacon"}, nil},
 		{"a big beacon", func() { s.Feat(at, blocks.BeaconLit, nil, "", 4, nil) }, []string{"beacon", "full"}, nil},
-		{"a craft", func() { s.Feat(at, blocks.CrafterThrew, nil, "a:glass", 0, nil) }, []string{"glass"}, nil},
+		{"a beacon as far away as possible", beaconFrom(-9.2, 68.9, 11.2), []string{"beacon"}, nil},
+		{"a beacon as far above as possible", beaconFrom(1, 53.3, 1), []string{"beacon"}, nil},
+		{"a beacon too far to one side", beaconFrom(-9.4, 64, 1), nil, nil},
+		{"a beacon too far to the other", beaconFrom(1, 64, 11.4), nil, nil},
+		{"a beacon too far below", beaconFrom(1, 69.1, 1), nil, nil},
+		{"a beacon too far above", beaconFrom(1, 53.1, 1), nil, nil},
+		{"a craft", func() { s.move(a, s.level, 1, 64, 1); s.Feat(at, blocks.CrafterThrew, nil, "a:glass", 0, nil) }, []string{"glass"}, nil},
 		{"a craft of one egg", func() { s.Feat(at, blocks.CrafterThrew, nil, "a:glass", 0, []item.Stack{s.stack("egg", 1)}) }, []string{"glass"}, nil},
 		{"a craft of an egg out of two", func() { s.Feat(at, blocks.CrafterThrew, nil, "a:glass", 0, []item.Stack{{}, s.stack("egg", 2)}) }, []string{"eggs", "glass"}, nil},
 		{"another craft", func() { s.Feat(at, blocks.CrafterThrew, nil, "a:stone", 0, nil) }, nil, nil},

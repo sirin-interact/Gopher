@@ -13,6 +13,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/port"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
@@ -379,6 +380,53 @@ func TestLeavingAtAnyPointLeavesNothing(t *testing.T) {
 	r.steps(2)
 	r.checkEmpty()
 	waitFor(t, "the goroutines", func() bool { return runtime.NumGoroutine() <= before })
+}
+
+// TestSentAwayWhileEntering: plugins hear of players who are not completely in the world yet, and may not want them.
+func TestSentAwayWhileEntering(t *testing.T) {
+	r := newRig(t, nil)
+	var now func(*Player)
+	places := map[string]func(){
+		"when the mode is forced":    func() { r.game.force = func(p *Player) int8 { now(p); return 0 } },
+		"when the place is settled":  func() { r.plugin.settling = func(p *Player, _ *Place) { now(p) } },
+		"when it comes to the level": func() { r.game.enters = func(e *entity.Entity) { now(r.Of(e.ID)) } },
+	}
+	for name, hear := range places {
+		for _, again := range []bool{false, true} {
+			hear()
+			left, asked := 0, 0
+			r.plugin.left = func(p *Player, _ *text.Text) {
+				if left++; p.Gone() || r.ByName("a") != p || r.game.level.Ents.ByID(p.Body().ID) == nil {
+					t.Errorf("%s: it is not in the world when others hear that it leaves", name)
+				}
+			}
+			r.plugin.kicking = func(*Player, *text.Text) bool { asked++; return true }
+			r.plugin.joined = func(*Player, *text.Text) { t.Errorf("%s: it joins although it has gone", name) }
+			now = func(p *Player) {
+				if again {
+					p.Reconfigure()
+				}
+				p.Kick(text.Plain("not today"))
+				p.Kick(text.Plain("nor tomorrow"))
+				p.Reconfigure()
+			}
+			a := r.attempt("A")
+			r.admit(a)
+			c, err := r.connect(context.Background(), a, in.Settings{})
+			if again && (err != nil || c.ended() != "" || asked != 0) || !again && (!errors.Is(err, errGone) || c.ended() != "not today" || asked != 1) {
+				t.Errorf("%s, to come again %v: %v, %q, asked %d times", name, again, err, c.ended(), asked)
+			}
+			if left != 1 {
+				t.Errorf("%s, to come again %v: left %d times", name, again, left)
+			}
+			r.steps(3)
+			r.game.force, r.game.enters, r.plugin.settling, r.plugin.joined, r.plugin.left, r.plugin.kicking = nil, nil, nil, nil, nil, nil
+			r.passes.mu.Lock()
+			clear(r.passes.list)
+			r.passes.mu.Unlock()
+			r.checkEmpty()
+		}
+	}
 }
 
 func TestLeaveFiresWhileThePlayerIsThere(t *testing.T) {

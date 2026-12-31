@@ -4,6 +4,7 @@ import (
 	"math"
 	"time"
 
+	"github.com/sirin-interact/gopher/internal/app/play/feat"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -183,6 +184,7 @@ func (s *Entities) cargoFor(e *entity.Entity, by *Player) Hold {
 	}
 	x.table, x.refill = "", x.refill.Filled(&r.set.Refills, table, seed, who, now, s.rand)
 	s.env.Stores.Fill(r.Level, e, table, seed, opener, x.hold)
+	s.env.Feats.Tell(opener, feat.Feat{Kind: "minecraft:player_generates_container_loot", Name: table})
 	return x.hold
 }
 

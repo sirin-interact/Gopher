@@ -19,6 +19,7 @@ import (
 const (
 	creditLasts = 100 // ticks after a hit in which a death is still the doing of the player
 	sweepEvery  = 200
+	cartsCount  = 777 // first protocol in which who gets into a minecart has done something with it
 )
 
 // heard is who was hurt by a player lately.
@@ -267,11 +268,13 @@ func (b beings) Reviving(e *entity.Entity, hand uint8) bool {
 	return true
 }
 
-// Afflicting keeps who has given somebody an effect until the next look at it.
+// Afflicting keeps every change of an effect until the next look, with who has given it. All that end together are one change.
 func (b beings) Afflicting(e *entity.Entity, was, now entities.Effect, x entities.Affliction, replace bool) (replaces, ok bool) {
 	replaces, ok = b.Listener.Afflicting(e, was, now, x, replace)
-	if st := b.s.of(e); st != nil && ok && x.By != nil && (was.Ticks == 0 || replaces) {
-		st.watch.givers = append(st.watch.givers, x.By)
+	if st := b.s.of(e); st != nil && ok && (was.Ticks == 0 || now.Ticks == 0 || replaces) {
+		if w := &st.watch; !x.Clear || !w.cleared {
+			w.givers, w.cleared = append(w.givers, x.By), w.cleared || x.Clear
+		}
 	}
 	return replaces, ok
 }
@@ -306,6 +309,9 @@ func (s *Service) Touched(p *entities.Player, e *entity.Entity, with item.Stack)
 		with = item.Stack{}
 	}
 	s.heard.freed = 0
+	if d := s.env.Items.Data; d.Entities[e.Type].Key == "minecraft:minecart" && d.Version.Protocol < cartsCount {
+		return
+	}
 	s.Happened(p, "minecraft:player_interacted_with_entity", Happening{Item: with, Entity: e})
 }
 
@@ -326,7 +332,8 @@ func (s *Service) Feat(at blocks.Place, what blocks.Feat, by *entity.Entity, nam
 	case blocks.CrafterThrew:
 		s.near(at.Level, entity.Grow(around, crafterView, crafterView, crafterView), "minecraft:crafter_recipe_crafted", Happening{Name: name, Items: of})
 	case blocks.BeaconLit:
-		around.Min.Y -= 4 // the pyramid
+		around.Max = around.Min // from its lower corner, and the pyramid
+		around.Min.Y -= 4
 		s.near(at.Level, entity.Grow(around, 10, 5, 10), "minecraft:construct_beacon", Happening{Number: &number})
 	}
 }

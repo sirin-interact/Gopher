@@ -350,6 +350,63 @@ func TestSaveAllWaitsForAttempts(t *testing.T) {
 	f.until("an answer", func() bool { return finished })
 }
 
+// TestSaveAllTriesFilesThatHaveFailed: whoever has made room on the disk does not want to wait for the next attempt.
+func TestSaveAllTriesFilesThatHaveFailed(t *testing.T) {
+	f := open(t)
+	l := f.level(0)
+	f.Ticket(l, at(0, 0), 1, 0)
+	f.until("loaded", func() bool { return f.allIn(at(0, 0), 1) })
+	must(t, f.save())
+	f.tick()
+	f.disk.set(func() { f.disk.fail = errors.New("disk full") })
+	f.put(geom.BlockPos{X: 1, Y: 1, Z: 1}, stone)
+	f.Service.save(f.levels[0], f.levels[0].chunks[at(0, 0)])
+	f.until("the failure", func() bool { return len(f.failing) > 0 && f.writes.bytes.Load() == 0 })
+	ask := func() (said error) {
+		f.probeAt = f.now + 100*retryAfter
+		said = errors.New("no answer")
+		finished := false
+		f.SaveAll(false, func(err error) { said, finished = err, true })
+		f.until("an answer", func() bool { return finished })
+		return said
+	}
+	if err := ask(); err == nil {
+		t.Error("a full disk takes everything")
+	}
+	f.disk.set(func() { f.disk.fail = nil })
+	if err := ask(); err != nil || stateIn(f.disk.image(l.Dim.Key, at(0, 0)), 1, 1, 1) != stone {
+		t.Errorf("not saved although there is room: %v", err)
+	}
+}
+
+// TestOneSuccessIsNoCure: on a full disk some writes still find room inside of their file.
+func TestOneSuccessIsNoCure(t *testing.T) {
+	f := open(t)
+	l := f.level(0)
+	f.Ticket(l, at(0, 0), 1, 0)
+	f.until("loaded", func() bool { return f.allIn(at(0, 0), 1) })
+	must(t, f.save())
+	f.tick()
+	write := func(fails error, i int) {
+		f.disk.set(func() { f.disk.fail = fails })
+		f.put(geom.BlockPos{X: 1, Y: 1, Z: 1}, []registry.State{stone, dirt}[i&1])
+		f.Service.save(f.levels[0], f.levels[0].chunks[at(0, 0)])
+		f.until("the write", func() bool { return f.writes.bytes.Load() == 0 && len(f.failing) > 0 == (fails != nil) })
+	}
+	for i := range 5 {
+		write(errors.New("disk full"), 2*i)
+		write(nil, 2*i+1)
+		f.ticks(retryAfter / 2)
+	}
+	if bad, good := f.log.count("cannot be saved"), f.log.count("can be saved again"); bad != 1 || good != 0 {
+		t.Errorf("%d warnings and %d all-clears: %v", bad, good, f.log.lines)
+	}
+	f.ticks(retryAfter)
+	if n := f.log.count("can be saved again"); n != 1 {
+		t.Errorf("%d all-clears after the end: %v", n, f.log.lines)
+	}
+}
+
 func TestOneBadFileDoesNotStopSaving(t *testing.T) {
 	f := open(t, func(f *fixture) { f.interval = 20 })
 	l := f.level(0)

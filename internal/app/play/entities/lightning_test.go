@@ -4,6 +4,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/sirin-interact/gopher/internal/app/play/feat"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -107,6 +108,33 @@ func TestLightningChangesBeings(t *testing.T) {
 				t.Errorf("it hits %v and lights %v fires", ground.hit, ground.fires)
 			}
 		})
+	}
+}
+
+// Whoever sees a bolt hears of it once, with everybody alive who stood by.
+func TestBoltIsToldOnce(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{})
+	p, _ := b.join("Anna", 0.5, 64, 25.5)
+	near, m := b.put("cow", 6.5, 64, 0.5)
+	pig, n := b.put("pig", 8.5, 64, 0.5)
+	dead, o := b.put("cow", 7.5, 64, 0.5)
+	b.put("cow", 0.5, 64, 24.5) // too far away
+	m.Still, n.Still, o.Still = true, true, true
+	b.Kill(dead)
+	var told []feat.Feat
+	b.env.Feats = func(by *entity.Entity, f feat.Feat) {
+		if by == p.Entity && f.Kind == "minecraft:lightning_strike" {
+			told = append(told, f)
+			if o.Health > 0 || !alive(dead) {
+				t.Error("the dead cow is not there any more")
+			}
+		}
+	}
+	b.Flash(b.level, geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, ByWeather, false, nil)
+	b.until("it is told", 40, func() bool { return len(told) > 0 })
+	b.pass(20)
+	if len(told) != 1 || slices.Contains(told[0].Victims, dead) || !slices.Contains(told[0].Victims, near) || !slices.Contains(told[0].Victims, pig) {
+		t.Errorf("told %+v", told)
 	}
 }
 

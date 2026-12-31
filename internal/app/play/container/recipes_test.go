@@ -272,6 +272,7 @@ func TestFill(t *testing.T) {
 		{"all of what does not stack", own, "minecraft:cake", true, row(of("milk_bucket", 1), of("milk_bucket", 1), of("oak_planks", 9)), nil, Placed, row(none, of("milk_bucket", 1), of("oak_planks", 8)), row(of("milk_bucket", 1), of("oak_planks", 1))},
 		{"all with some in the grid", own, "minecraft:stick", true, row(of("oak_planks", 4)), row(of("oak_planks", 3), none, of("oak_planks", 1)), Placed, row(none), row(of("oak_planks", 4), none, of("oak_planks", 4))},
 		{"the only stone goes where nothing else fits", table, "test:choice", false, row(of("stone", 1), of("oak_planks", 2)), nil, Placed, row(none), row(of("oak_planks", 1), of("stone", 1), of("oak_planks", 1))},
+		{"the first kind fills the last inputs", table, "test:choice", false, row(of("stone", 2), of("oak_planks", 1)), nil, Placed, row(none), row(of("oak_planks", 1), of("stone", 1), of("stone", 1))},
 		{"one kind for each input", table, "test:choice", true, row(of("stone", 5), of("oak_planks", 7)), nil, Placed, row(of("stone", 2), of("oak_planks", 1)), row(of("oak_planks", 3), of("stone", 3), of("oak_planks", 3))},
 
 		{"damaged", own, "test:sword", false, row(c.WithDamage(of("iron_sword", 1), 1), of("coal", 1)), nil, Lacking, nil, nil},

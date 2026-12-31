@@ -688,7 +688,7 @@ func TestPlaceUnlearned(t *testing.T) {
 	}
 }
 
-// The first click of a tick is answered at once and the last one at its end, and never more than one per tick for long.
+// Every click is answered at once, up to a limit in each tick. Of those above it the last one is answered at its end.
 func TestManyClicks(t *testing.T) {
 	s, p, l := reading(t)
 	s.Learn(p.Entity, []key.Key{stick, torch, plank})
@@ -709,20 +709,26 @@ func TestManyClicks(t *testing.T) {
 	}
 	click("torch")
 	expect("one click", torch)
-	click("plank", "stick", "plank", "torch", "stick")
-	expect("others in the same tick")
+	click("plank", "stick")
+	expect("others in the same tick", plank, stick)
 	p.got = nil
 	s.turns(1, p)
-	expect("the end of the tick", stick)
+	expect("the end of the tick")
 	if got := taken[*out.GhostRecipe](p); len(got) != 1 || got[0].Recipe.Name != stick {
 		t.Errorf("ghosts %+v", got)
 	}
+	click(slices.Repeat([]string{"plank"}, mostClicks)...)
+	expect("as many as possible", slices.Repeat([]key.Key{plank}, mostClicks)...)
 	for range 3 {
-		click("torch", "stick", "plank")
-		expect("more clicks in the next tick")
+		click("torch", "stick")
+		expect("and more")
 		s.turns(1, p)
-		expect("its end", plank)
+		expect("the end of that tick", stick)
+		click(slices.Repeat([]string{"plank"}, mostClicks-1)...)
+		expect("the last one counts for the next tick", slices.Repeat([]key.Key{plank}, mostClicks-1)...)
 	}
+	s.turns(1, p)
+	asked = nil
 	s.turns(1, p)
 	expect("a tick without a click")
 	click("stick")
@@ -730,14 +736,14 @@ func TestManyClicks(t *testing.T) {
 	s.turns(1, p)
 	expect("a tick without a second click")
 
-	click("stick", "torch")
-	p.Health = 0
+	click(slices.Repeat([]string{"stick"}, mostClicks+1)...)
+	p.Health, asked = 0, nil
 	s.turns(1, p)
-	expect("somebody who died meanwhile", stick)
+	expect("somebody who died meanwhile")
 
 	p.Health = 20
 	s.turns(1, p)
-	click("stick", "torch")
+	click(slices.Repeat([]string{"stick"}, mostClicks+1)...)
 	l.choosing = func(p *entities.Player, _ *key.Key, _ *bool) bool { s.Service.Leave(p); return true }
 	l.discovering = func(*entities.Player, key.Key, *bool) bool { t.Error("asked about somebody who left"); return true }
 	s.players[p.ID].made([]key.Key{coal})
@@ -884,6 +890,32 @@ func TestSettingsAndSeen(t *testing.T) {
 	}
 	if m := p.got[1].(*out.RecipeBook); !slices.Equal(pages(m), []string{"minecraft:stick", "minecraft:torch n"}) {
 		t.Errorf("%v", pages(m))
+	}
+}
+
+// After a reload clients get the whole book again, in the tick after it and without anything popping up.
+func TestBookAfterNewData(t *testing.T) {
+	s := newScene(t, bookFiles, nil)
+	p := s.join("Alice", nil)
+	s.Learn(p.Entity, []key.Key{stick, torch})
+	s.Settings(p.Player, in.RecipeBook{Open: true})
+	s.turns(1, p)
+	take := s.Prepare(s.env.Items, s.env.Loot)
+	p.got = nil
+	take()
+	s.turns(1, p)
+	if len(p.got) != 3 { // the advancements come last
+		t.Fatalf("told %+v", p.got)
+	}
+	if m, ok := p.got[0].(*out.RecipeSettings); !ok || !m.Books[0].Open {
+		t.Errorf("the state of the books: %+v", p.got[0])
+	}
+	if m, ok := p.got[1].(*out.RecipeBook); !ok || !m.Reset || len(m.Added) != 2 || m.Added[0].Toast {
+		t.Errorf("the book: %+v", p.got[1])
+	}
+	p.got = nil
+	if s.turns(2, p); len(p.got) != 0 {
+		t.Errorf("told again: %+v", p.got)
 	}
 }
 

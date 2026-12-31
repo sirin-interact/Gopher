@@ -69,9 +69,11 @@ func (s *Service) Used(p *entities.Player, at geom.BlockPos, before registry.Sta
 		here := s.site(l)
 		here.at, here.was = at, &before
 		x.World = here
-		s.try(st, trigger, x)
 		if now, ok := l.Blocks.Get(at); ok {
-			x.what.State, x.State, x.World = &now, &now, s.site(l)
+			after, what := *x, *x.what
+			what.State, after.what, after.State, after.World = &now, &what, &now, s.site(l)
+			s.try(st, trigger, x, &after)
+		} else {
 			s.try(st, trigger, x)
 		}
 	}
@@ -103,16 +105,16 @@ func (s *Service) occasion(st *state, h *Happening) *occasion {
 	return x
 }
 
-// try meets the criteria of a trigger that fit an occasion.
-func (s *Service) try(st *state, trigger key.Key, x *occasion) {
-	t := s.tree.triggers[trigger]
+// try meets the criteria of a trigger that fit an occasion, or one of several views of it.
+func (s *Service) try(st *state, trigger key.Key, views ...*occasion) {
+	t, x := s.tree.triggers[trigger], views[0]
 	lists := [...][]int32{t.any, t.byName[x.what.Name], nil}
 	if !x.Tool.Empty() {
 		lists[2] = t.byItem[x.Tool.Item]
 	}
 	for _, list := range lists {
 		for _, at := range list {
-			if c := s.tree.criteria[at]; st.wants(c, at) && c.test.meets(x) {
+			if c := s.tree.criteria[at]; st.wants(c, at) && slices.ContainsFunc(views, c.test.meets) {
 				st.meet(at)
 			}
 		}
@@ -138,5 +140,6 @@ func (s *Service) hooks(st *state) container.Hooks {
 			s.Happened(st.p, "minecraft:enchanted_item", Happening{Item: made, Number: &n})
 		},
 		Brewed: func(bottle item.Stack) { s.Happened(st.p, "minecraft:brewed_potion", Happening{Item: bottle}) },
+		Opened: func() { st.watch.opened, st.watch.rev = true, 0 },
 	}
 }

@@ -3022,18 +3022,28 @@ func TestSulfurCubesExplodeLikeTNT(t *testing.T) {
 func TestLavaHisses(t *testing.T) {
 	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
 		p, _ := b.join("Anna", 0.5, 64, 0.5)
-		cow, _ := b.put("cow", 2.5, 64, 0.5)
-		cube, _ := b.put("magma_cube", 4.5, 64, 0.5)
-		for name, c := range map[string]struct {
-			e      *entity.Entity
-			source key.Key
-			want   int
-		}{"player": {p.Entity, inLava, 1}, "cow": {cow, inLava, 1}, "cow in fire": {cow, inFire, 0}, "magma cube": {cube, inLava, 0}} {
-			LivingOf(c.e).pause = 0
+		for i, c := range []struct {
+			name, block string
+			health      float32
+			want        int
+		}{{"player", "lava", 20, 1}, {"cow", "lava", 10, 1}, {"cow", "fire", 10, 0}, {"magma_cube", "lava", 10, 0}} {
+			x := int32(4 * i)
+			b.blocks.Put(x, 64, 0, c.block)
+			e := p.Entity
+			if i > 0 {
+				e, _ = b.put(c.name, float64(x)+0.5, 64, 0.5)
+			}
+			l := LivingOf(e)
+			l.Health, l.pause = c.health, 0
 			b.audience.near = nil
-			b.Hurt(c.e, b.Damage(c.source), 1)
-			equal(t, name, len(b.soundsOf("entity.generic.burn")), c.want)
+			b.pass(2)
+			equal(t, fmt.Sprint(c), len(b.soundsOf("entity.generic.burn")), c.want)
+			b.blocks.Put(x, 64, 0, "air")
 		}
+		cow, _ := b.put("cow", 5.5, 64, 8.5)
+		LivingOf(cow).pause, b.audience.near = 0, nil
+		equal(t, "hurt from afar", b.Hurt(cow, b.Damage(inLava), 1), true)
+		equal(t, "sounds from afar", len(b.soundsOf("entity.generic.burn")), 0)
 	}, "enderman")
 }
 

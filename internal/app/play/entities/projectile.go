@@ -604,9 +604,9 @@ func (s *Entities) grounded(r *room, e *entity.Entity, x *Projectile, h *Impact)
 	}
 }
 
-// tellKill is for the advancements about crossbows, which count the beings of one arrow.
+// tellKill is for the advancements that count the beings of one arrow, whatever it was shot with.
 func (s *Entities) tellKill(x *Projectile, o, by *entity.Entity) {
-	if by == nil || x.Weapon.Count <= 0 || s.data.Items[x.Weapon.Item].Key != "minecraft:crossbow" {
+	if by == nil {
 		return
 	}
 	if l := LivingOf(o); l != nil && l.Dead() {

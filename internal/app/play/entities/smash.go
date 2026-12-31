@@ -41,8 +41,8 @@ func (s *Entities) smashes(p *Player, e *entity.Entity) {
 	r, deep := s.roomOf(p.Entity), p.Fallen > deepSmash
 	v := s.flow(p.Entity)
 	s.SetVelocity(p.Entity, geom.Vec3{X: v.X, Y: smashStops, Z: v.Z})
-	if height := p.Body.Pos.Y; p.cushion == nil || *p.cushion > height {
-		p.cushion = &height
+	if height := p.Body.Pos.Y; p.cushion == nil || p.cushion.height > height {
+		p.cushion = &cushion{height: height}
 	}
 	sound := key.Key("minecraft:item.mace.smash_air")
 	if e.Body.OnGround {
