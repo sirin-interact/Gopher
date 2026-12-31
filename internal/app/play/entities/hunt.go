@@ -1,6 +1,7 @@
 package entities
 
 import (
+	"cmp"
 	"math"
 	"slices"
 
@@ -69,7 +70,7 @@ func keeps(t *thought) bool {
 	}
 	if t.sees(o) {
 		m.lost = 0
-	} else if m.lost++; m.lost > forgets*t.reviews() {
+	} else if m.lost++; m.lost > t.recalls() {
 		return false
 	}
 	return true
@@ -82,6 +83,9 @@ func (t *thought) reviews() int32 {
 	}
 	return 1
 }
+
+// recalls returns how many looks a being hunts somebody whom it does not see.
+func (t *thought) recalls() int32 { return cmp.Or(t.m.kind.recalls, forgets) * t.reviews() }
 
 // persists is keeps for those that never forget somebody behind a wall.
 func persists(t *thought) bool {
@@ -103,9 +107,9 @@ func whileSeen(g goal) goal {
 
 // keepsLong is keeps for those that do not forget a target soon. One that others have called looks for it until it has seen it.
 func keepsLong(t *thought) bool {
-	m, o, most := &t.m.mind, t.prey(), int32(longMemory)
+	m, o, most := &t.m.mind, t.prey(), longMemory*t.reviews()
 	if m.called {
-		if most = forgets; o != nil && m.lost < 0 && !t.sees(o) {
+		if most = t.recalls(); o != nil && m.lost < 0 && !t.sees(o) {
 			return true
 		}
 	}

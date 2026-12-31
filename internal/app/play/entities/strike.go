@@ -243,7 +243,18 @@ func (s *Entities) Strike(p *Player, e *entity.Entity) bool {
 	case *Hanging, *Knot, *Cushion:
 		return s.Hurt(e, Source{Type: s.Damage(playerAttack).Type, By: p.Entity}, 0)
 	case *Projectile:
-		return s.deflect(p, e, x) || s.hitBack(e, x, Source{Type: s.Damage(playerAttack).Type, By: p.Entity})
+		if s.deflect(p, e, x) {
+			return true
+		}
+		sound, hit := key.Key("minecraft:entity.player.attack.nodamage"), s.hitBack(e, x, Source{Type: s.Damage(playerAttack).Type, By: p.Entity})
+		if hit {
+			sound = "minecraft:entity.player.attack.weak"
+			if s.Force(p) > fullForce {
+				sound = "minecraft:entity.player.attack.strong"
+			}
+		}
+		s.play(p.Entity, sound, 1, 1, true)
+		return hit
 	}
 	r, x := s.roomOf(p.Entity), s.blowOf(p, e)
 	if !s.in(r, p.Entity) || !s.in(r, e) || p.Dead() {

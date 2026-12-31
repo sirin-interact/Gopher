@@ -65,7 +65,7 @@ func armadilloKind(f *farmFinds) *species {
 }
 
 func armadilloBorn(s *Entities, e *entity.Entity, m *Mob, b *birth) {
-	s.farmGroup(e, b, farmBabies)
+	s.farmGroup(e, b, 1, farmBabies)
 	m.Nature.(*Armadillo).Scute = armadilloSheds + s.rand.Int32N(armadilloSheds)
 }
 

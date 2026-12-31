@@ -514,7 +514,7 @@ func TestArrowsTurnFireballs(t *testing.T) {
 			b.exit(tnt, entity.Discarded)
 			b.Shoot(b.level, Shot{Kind: b.Types.ID("minecraft:arrow"), By: p.Entity, At: geom.Vec3{X: -4.5, Y: 70.25, Z: 0.5}, Way: geom.Vec3{X: 1}, Force: 2})
 			b.until(name+" turns", 30, func() bool { return x.shooter == p.ID })
-			equal(t, "its push", x.Push, x.flight.push)
+			near(t, "its push", x.Push, ballPush)
 			if v := ball.Next.Vel; v.X <= 0 || math.Abs(v.Z) > 0.3 {
 				t.Errorf("%s flies %v", name, v)
 			}
@@ -1210,7 +1210,7 @@ func TestShulkerDoubles(t *testing.T) {
 		if child == nil || child.Body.Pos != at {
 			t.Fatalf("no other one at %v", at)
 		}
-		equal(t, "effects of bullets on it", len(m.Effects()), 0)
+		equal(t, "effects of bullets on it", len(m.Effects()), 1)
 		equal(t, "its color", child.Logic.(*Mob).Nature.(*Shulker).Color, int8(3))
 		equal(t, "the client knows", child.Meta[b.Types.Of(e.Type, "Shulker", "DATA_COLOR_ID")], any(int8(3)))
 		// Five others in a box of 8 blocks on each axis keep it from that.
@@ -1245,25 +1245,42 @@ func TestBulletFinds(t *testing.T) {
 		e, _ := b.put("shulker", 0.5, 64, 0.5)
 		e.Logic.(*Mob).Still = true
 		b.blocks.Fill(-20, 64, 5, 20, 66, 5, "stone")
-		s := b.Shoot(b.level, Shot{Kind: b.Types.ID("minecraft:shulker_bullet"), By: e, At: geom.Vec3{X: 0.5, Y: 64.5, Z: 0.5}, Way: geom.Vec3{Y: 1}, Force: shulkerBulletSpeed})
-		s.Logic.(*Projectile).prey = p.ID
-		b.until("it hits", 800, func() bool {
-			if v := s.Next.Vel; alive(s) && math.Sqrt(squared(gunnerWay(s.Body.Pos, p.Entity))) > shulkerBulletClose+1 {
-				if max(math.Abs(v.X), math.Abs(v.Y), math.Abs(v.Z)) != math.Abs(v.X+v.Y+v.Z) || math.Abs(math.Sqrt(squared(v))-shulkerBulletSpeed) > 1e-6 {
-					t.Fatalf("it flies %v", v)
+		hits := 0
+		for range 40 {
+			p.Health = 20
+			b.ClearEffects(p.Entity, ByMilk)
+			b.quiet()
+			s := b.Shoot(b.level, Shot{Kind: b.Types.ID("minecraft:shulker_bullet"), By: e, At: geom.Vec3{X: 0.5, Y: 65, Z: 0.5}, Way: geom.Vec3{Y: 1}})
+			s.Logic.(*Projectile).prey = p.ID
+			for range 1000 {
+				if b.pass(1); !alive(s) {
+					break
+				}
+				if x := s.Logic.(*Projectile); x.sided && max(math.Abs(x.wish.X), math.Abs(x.wish.Y), math.Abs(x.wish.Z)) != math.Abs(x.wish.X+x.wish.Y+x.wish.Z) {
+					t.Fatalf("it wants to fly %v", x.wish)
 				}
 			}
-			return !alive(s)
-		})
-		equal(t, "the damage", p.Health, 16)
-		i := slices.IndexFunc(p.Effects(), func(x Effect) bool { return x.ID == b.known.lift })
-		if i < 0 {
-			t.Fatal("no levitation")
+			if alive(s) { // still behind the wall
+				b.exit(s, entity.Discarded)
+				continue
+			}
+			if p.Health == 20 { // the wall, or the shulker itself
+				continue
+			}
+			hits++
+			equal(t, "the damage", p.Health, 16)
+			equal(t, "sounds of a hit", b.heard("minecraft:entity.shulker_bullet.hit"), 0)
+			i := slices.IndexFunc(p.Effects(), func(x Effect) bool { return x.ID == b.known.lift })
+			if i < 0 {
+				t.Fatal("no levitation")
+			}
+			if x := p.Effects()[i]; x.Level != 0 || x.Ticks < 195 || x.Ticks > 200 {
+				t.Errorf("levitation %v", x)
+			}
 		}
-		if x := p.Effects()[i]; x.Level != 0 || x.Ticks < 195 || x.Ticks > 200 {
-			t.Errorf("levitation %v", x)
+		if hits < 4 {
+			t.Errorf("%d of 40 find a way", hits)
 		}
-		equal(t, "hit", b.heard("minecraft:entity.shulker_bullet.hit"), 1)
 	})
 }
 
@@ -1399,15 +1416,29 @@ func TestBreezeSendsToOwners(t *testing.T) {
 		edit(bullet, func(to *entity.Body) {
 			to.Pos, to.Vel = geom.Vec3{X: 0.5, Y: 65, Z: 5.5}, geom.Vec3{Z: shulkerBulletSpeed}
 		})
-		b.until("the bullet turns", 60, func() bool { return bullet.Logic.(*Projectile).prey == z.ID })
+		// A bullet still hunts the breeze that has turned it once, and flies through it from then on.
+		heard := b.heard("minecraft:entity.breeze.deflect")
+		b.until("the bullet turns", 60, func() bool { return b.heard("minecraft:entity.breeze.deflect") > heard })
+		equal(t, "it turns", bullet.Body.Vel.Z < 0, true)
+		equal(t, "its prey", bullet.Logic.(*Projectile).prey, e.ID)
 		back, err := b.Load(b.Save(bullet))
 		if err != nil {
 			t.Fatal(err)
 		}
+		for far := 0.0; far < 1; {
+			wish := bullet.Logic.(*Projectile).wish
+			if b.pass(1); bullet.Logic.(*Projectile).wish == wish {
+				t.Fatalf("it does not steer at %v", bullet.Body.Pos)
+			}
+			if far = bullet.Body.Pos.Z - e.Body.Pos.Z; !alive(bullet) {
+				t.Fatalf("it ends at %v", bullet.Body.Pos)
+			}
+		}
+		equal(t, "how often it was turned", b.heard("minecraft:entity.breeze.deflect"), heard+1)
 		b.exit(bullet, entity.Discarded)
 		b.enter(back, b.level)
 		b.pass(1)
-		equal(t, "its prey after it was saved", back.Logic.(*Projectile).prey, z.ID)
+		equal(t, "its prey after it was saved", back.Logic.(*Projectile).prey, e.ID)
 	})
 }
 
@@ -1419,7 +1450,7 @@ func TestBreezeRhythm(t *testing.T) {
 		o, k := b.put("iron_golem", 0.5, 64, 0.5)
 		k.Still = true
 		e, m := b.put("breeze", 0.5, 64, 6.5)
-		x, pose, age := m.Nature.(*Breeze), e.Body.Pose, 0
+		x, pose, age, stays := m.Nature.(*Breeze), e.Body.Pose, 0, true
 		b.aimAt(m, o)
 		// next waits until one hears it or sees another pose. The first sound of a high fall does not count.
 		next := func() (sounds, now string, after int) {
@@ -1427,6 +1458,9 @@ func TestBreezeRhythm(t *testing.T) {
 				k.Health = 100
 				b.quiet()
 				b.pin(o, 0.5, 64, 0.5)
+				if stays && !x.flies { // it does not leap at who is too close
+					edit(e, func(to *entity.Body) { to.Pos = geom.Vec3{X: 0.5, Y: 64, Z: 6.5} })
+				}
 				b.pass(1)
 				age++
 				for _, n := range b.audience.near {
@@ -1452,22 +1486,23 @@ func TestBreezeRhythm(t *testing.T) {
 		}
 		type part struct {
 			sounds, pose string
-			after        int // ticks since the one before, or one more; 0 for any
+			after        int // ticks since the one before, 0 for any
 		}
 		b.blocks.Fill(-20, 69, -20, 20, 69, 20, "stone") // five free blocks are enough for a leap
 		var want []part
 		for i := range 8 {
 			if i > 0 {
-				want = append(want, part{"shoot", "shooting", 16})
+				want = append(want, part{"shoot", "shooting", 16}, part{"", "standing", 5})
 			}
-			want = append(want, part{"charge", "inhaling", 6 * min(i, 1)}, part{"jump", "long_jumping", 11}, part{"land", "standing", 0}, part{"inhale", "shooting", 1})
+			want = append(want, part{"charge", "inhaling", min(i, 1)}, part{"jump", "long_jumping", 11}, part{"land", "standing", 0}, part{"inhale", "shooting", 2})
 		}
 		for i, w := range want {
-			if sounds, now, after := next(); sounds != w.sounds || now != w.pose || w.after != 0 && after != w.after && after != w.after+1 {
+			if sounds, now, after := next(); sounds != w.sounds || now != w.pose || w.after != 0 && after != w.after {
 				t.Fatalf("part %d is %q with pose %q after %d ticks, want %+v", i, sounds, now, after, w)
 			}
 		}
 		b.blocks.Fill(-20, 68, -20, 20, 68, 20, "stone") // four are not
+		stays = false
 		last, shots, slides := age, 0, 0
 		for range 80 {
 			sounds, _, _ := next()

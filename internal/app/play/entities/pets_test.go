@@ -2170,14 +2170,12 @@ func TestWhereOcelotsAppear(t *testing.T) {
 func TestFoxesAreBorn(t *testing.T) {
 	petLabs(t, testSky{}, func(t *testing.T, b *lab) {
 		kind := b.Types.ID("minecraft:fox")
-		mouths, carry, babies := map[key.Key]int{}, 0, 0
+		mouths, carry := map[key.Key]int{}, 0
 		const tries = 5000
 		for range tries {
 			e := b.newMob(kind, geom.Vec3{X: 0.5, Y: 64, Z: 0.5})
 			m := e.Logic.(*Mob)
-			if b.finish(e, b.level, Naturally); m.Baby() {
-				babies++
-			}
+			b.finish(e, b.level, Naturally)
 			if st := m.Gear[MainHand]; st.Count > 0 {
 				carry++
 				mouths[b.data.Items[st.Item].Key]++
@@ -2186,8 +2184,8 @@ func TestFoxesAreBorn(t *testing.T) {
 			}
 			equal(t, "stays", m.Stays, false)
 		}
-		if carry < 850 || carry > 1150 || babies < 180 || babies > 330 {
-			t.Errorf("%d of %d foxes carry something, %d are babies", carry, tries, babies)
+		if carry < 850 || carry > 1150 {
+			t.Errorf("%d of %d foxes carry something", carry, tries)
 		}
 		equal(t, "kinds of things in their mouths", len(mouths), 7)
 

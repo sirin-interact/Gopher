@@ -4,6 +4,7 @@ import (
 	"maps"
 
 	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
@@ -72,14 +73,18 @@ type course struct {
 	dries   func(w *worker, e *entity.Entity, x *Projectile) bool               // whether it ends where it is
 	struck  func(s *Entities, e *entity.Entity, x *Projectile, src Source) bool // nil: others fly through it
 	warlike bool                                                                // vanishes in peaceful worlds
-	melts   bool                                                                // vanishes in lava
+	melts   func(s *Entities, e *entity.Entity, x *Projectile)                  // ends in lava
 	gusts   bool                                                                // is a wind charge
 }
 
 // guided is what a projectile that steers itself knows.
 type guided struct {
 	prey  entity.ID
-	turns int32
+	turns int32     // ticks until it chooses another way
+	wish  geom.Vec3 // speed that it would like to have
+	was   geom.Vec3 // its speed before it steered in this tick
+	side  geom.Face // along which it flies, if sided
+	sided bool
 }
 
 // hitBack lets somebody hit a projectile. It returns false when that is not possible.
