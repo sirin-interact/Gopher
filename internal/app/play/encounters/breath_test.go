@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -26,7 +27,7 @@ func dragonFeast(b *lab) (e *entity.Entity, p *entities.Player) {
 // onlyDragonBall waits for the fireball of a dragon.
 func onlyDragonBall(b *lab) *entity.Entity {
 	b.t.Helper()
-	b.until("a fireball", dragonLosesPrey, func() bool { return len(b.all("dragon_fireball")) > 0 })
+	b.until("a fireball", dragonGivesUp, func() bool { return len(b.all("dragon_fireball")) > 0 })
 	return b.all("dragon_fireball")[0]
 }
 
@@ -66,13 +67,14 @@ func TestDragonsSpit(t *testing.T) {
 			func() { b.pass(1); b.s.setDragonPhase(e, dragonStrafes) },
 		} {
 			again()
-			if ticks := b.until("one more", dragonLosesPrey, func() bool { return b.ears.count("Launching") > i+1 }); ticks < dragonAims {
+			if ticks := b.until("one more", dragonGivesUp, func() bool { return b.ears.count("Launching") > i+1 }); ticks < 5 {
 				b.t.Errorf("it spits again after %d ticks", ticks)
 			}
 		}
-		for _, x := range append(b.all("dragon_fireball"), e) {
+		for _, x := range append(append(b.all("dragon_fireball"), b.all("area_effect_cloud")...), e) {
 			b.ents.Erase(x, entities.Erased)
 		}
+		p.Health = 20
 		e = dragonIn(b, dragonHovers, at(0.5, 80, 0.5), "")
 		b.s.spitDragon(b.land, e, p)
 		b.pass(5)
@@ -84,6 +86,9 @@ func TestDragonsSpit(t *testing.T) {
 		if len(list) != 1 || b.ears.count("Striking dragon_fireball") != 1 || len(b.events(b.s.known.fireballSplashes)) != 1 {
 			b.t.Fatalf("%d clouds, asked %v", len(list), b.ears.calls)
 		}
+		if m := b.events(b.s.known.fireballSplashes)[0].message.(*out.WorldEvent); m.Data != 1 {
+			b.t.Error("a fireball bursts without a sound")
+		}
 		c := list[0].Logic.(*entities.Cloud)
 		if c.Owner != e.UUID || c.Radius < 3 || c.Lasts != 600 || list[0].Body.Pos != p.Body.Pos {
 			b.t.Errorf("a cloud at %v: %+v", list[0].Body.Pos, c)
@@ -92,7 +97,7 @@ func TestDragonsSpit(t *testing.T) {
 		if b.pass(dragonMistWaits + 10); health-p.Health != 6 {
 			b.t.Errorf("the cloud takes %v", health-p.Health)
 		}
-		if b.pass(560); c.Radius < 4.7 || c.Radius > 5 {
+		if b.pass(560); c.Radius < 6.7 || c.Radius > 7 {
 			b.t.Errorf("in the end its radius is %v", c.Radius)
 		}
 		if b.pass(60); len(b.all("area_effect_cloud")) != 0 {
@@ -108,7 +113,7 @@ func TestFireballsThatSomebodyRefuses(t *testing.T) {
 	eachDragonLand(t, func(b *lab) {
 		e, p := dragonFeast(b)
 		b.ears.refuse = only("Launching")
-		b.until("it is asked", dragonLosesPrey, func() bool { return b.ears.count("Launching") > 0 })
+		b.until("it is asked", dragonGivesUp, func() bool { return b.ears.count("Launching") > 0 })
 		if b.pass(1); len(b.all("dragon_fireball")) != 0 || dragonPhase(e) != dragonCircles {
 			b.t.Errorf("a refused fireball flies, phase %d", dragonPhase(e))
 		}
@@ -202,7 +207,7 @@ func TestHowFireballsFly(t *testing.T) {
 		p := b.join("Anna", at(0.5, 64, -90.5))
 		e := dragonIn(b, dragonHovers, at(0.5, 80, 0.5), "")
 		m := b.land.dragons.mind(e)
-		m.turns, e.Body.HeadYaw = 3, -30
+		m.bent, e.Body.HeadYaw = 3, -30
 		x, z := dragonAhead(-3 * 18 / math.Pi)
 		head := plus(e.Body.Pos, at(6.5*x, 1, 6.5*z))
 		x, z = dragonAhead(-30)
@@ -317,7 +322,7 @@ func TestWhatFireballsMeet(t *testing.T) {
 func TestTheBreathOfDragons(t *testing.T) {
 	eachDragonLand(t, func(b *lab) {
 		b.rules["minecraft:natural_health_regeneration"] = 0
-		perch := b.s.perch(b.land)
+		perch := b.s.dragonLanding(b.land)
 		x, z := dragonAhead(0)
 		p := b.join("Anna", plus(perch, at(11*x, 0, 11*z)))
 		e := dragonIn(b, dragonBreathes, perch, "")
@@ -429,7 +434,7 @@ func TestCrystalsHealDragons(t *testing.T) {
 	})
 }
 
-// Whoever takes away the crystal that heals a dragon hurts it, however that happens, but only once.
+// Whoever takes away the crystal that heals the dragon of the fight hurts it, however that happens, but only once. Others do not mind.
 func TestLostCrystalsHurtDragons(t *testing.T) {
 	eachDragonLand(t, func(b *lab) {
 		p := b.join("Anna", at(0.5, 64, 40.5))
@@ -445,12 +450,17 @@ func TestLostCrystalsHurtDragons(t *testing.T) {
 				b.ents.Erase(x, entities.Erased)
 				b.s.crystalLost(l, x, crystalMind{struck: true})
 			}, 10, dragonStrafes, p},
+			{"the dragon was summoned", func(l *land, x *entity.Entity) {
+				l.fight = nil
+				b.hit(far, x, 1)
+				b.s.loseCrystals(l)
+			}, 0, dragonStrafes, far},
 			{"a player has broken it", func(l *land, x *entity.Entity) { b.hit(far, x, 1); b.s.loseCrystals(l) }, 10, dragonStrafes, far},
 			{"a cow has broken it", func(l *land, x *entity.Entity) {
 				b.s.crystalLost(l, x, crystalMind{struck: true, by: b.summon("cow", at(50, 64, 50), "{NoAI:1b}")})
 				b.ents.Erase(x, entities.Erased)
 			}, 10, dragonStrafes, p},
-			{"the command", func(_ *land, x *entity.Entity) { b.ents.Kill(x) }, 10, dragonCircles, nil},
+			{"the command", func(l *land, x *entity.Entity) { b.ents.Kill(x); b.s.loseCrystals(l) }, 10, dragonCircles, nil},
 			{"its chunk is not there any more", func(l *land, x *entity.Entity) { b.unload(x) }, 0, dragonCircles, nil},
 		} {
 			crystal := b.summon("end_crystal", at(0.5, 64, 20.5), "")
@@ -461,7 +471,7 @@ func TestLostCrystalsHurtDragons(t *testing.T) {
 			b.ents.SetHealth(e, 150)
 			entities.LivingOf(e).SetPause(20) // a hard hit just before
 			entities.LivingOf(e).SetLastHurt(100)
-			c.act(b.land, crystal)
+			dragonOfFight(b, e, func() { c.act(b.land, crystal) })
 			if c.target != nil && b.land.dragons.mind(e).target != c.target.ID {
 				b.t.Errorf("%s: it hunts %d", c.what, b.land.dragons.mind(e).target)
 			}
@@ -483,7 +493,7 @@ func TestLostCrystalsAngerDragons(t *testing.T) {
 		for phase := range dragonHovers + 1 {
 			start := at(0.5, 90, 0.5)
 			if dragonSits(phase) {
-				start = b.s.perch(b.land)
+				start = b.s.dragonLanding(b.land)
 			}
 			crystal := b.summon("end_crystal", at(0.5, 64, 70.5), "")
 			e := dragonIn(b, phase, start, ",Health:150f")
@@ -513,7 +523,7 @@ func TestLostCrystalsAngerDragons(t *testing.T) {
 		m.target = p.ID
 		b.s.setDragonPhase(e, dragonStrafes)
 		b.pass(1)
-		m.timer = dragonLosesPrey - 1
+		m.timer = dragonGivesUp - 1
 		b.s.crystalLost(b.land, crystal, crystalMind{struck: true, by: p.Entity})
 		if b.pass(3); dragonPhase(e) != dragonStrafes {
 			b.t.Errorf("it gives up at once, phase %d", dragonPhase(e))

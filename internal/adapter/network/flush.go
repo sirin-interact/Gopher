@@ -35,7 +35,9 @@ func (n *Network) Flush(worker int, links []port.Link) {
 		if n.Writers == 0 {
 			s := &n.senders[worker]
 			s.collect(group)
-			s.write()
+			for len(s.links) != 0 {
+				s.write()
+			}
 			continue
 		}
 		s := n.mail.spare()
@@ -47,7 +49,7 @@ func (n *Network) Flush(worker int, links []port.Link) {
 // Dispatch starts sending what Flush has collected.
 func (n *Network) Dispatch() { n.mail.dispatch(n.Writers) }
 
-// mail holds frames that are claimed but not sent yet. As the links are busy meanwhile, their order does not matter.
+// mail holds groups of claimed frames. Each group gets one turn before it rejoins the tail.
 type mail struct {
 	mu          sync.Mutex
 	first, last *sender
@@ -71,6 +73,11 @@ func (m *mail) spare() *sender {
 func (m *mail) post(s *sender) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.enqueue(s)
+}
+
+// enqueue takes a group for its next round or recycles it. The caller holds mu.
+func (m *mail) enqueue(s *sender) {
 	if len(s.links) == 0 {
 		s.next, m.empty = m.empty, s
 		return
@@ -105,7 +112,7 @@ func (m *mail) work() {
 		m.mu.Unlock()
 		s.write()
 		m.mu.Lock()
-		s.next, m.empty = m.empty, s
+		m.enqueue(s)
 	}
 	m.writers--
 }
@@ -113,27 +120,36 @@ func (m *mail) work() {
 func (s *sender) collect(links []port.Link) {
 	for _, p := range links {
 		l := p.(*link)
-		f := l.collect()
-		if f == nil {
-			continue
-		}
-		s.links, s.frames = append(s.links, l), append(s.frames, f)
-		if l.encrypt != nil {
-			s.streams, s.plain = append(s.streams, l.encrypt), append(s.plain, f.B)
+		if f := l.collect(); f != nil {
+			s.add(l, f)
 		}
 	}
 }
 
+func (s *sender) add(l *link, f *buf.Frame) {
+	s.links, s.frames = append(s.links, l), append(s.frames, f)
+	if l.encrypt != nil {
+		s.streams, s.plain = append(s.streams, l.encrypt), append(s.plain, f.B)
+	}
+}
+
+// Give each link one send. A link that accumulated another tick stays
+// claimed, but rejoins the tail with its peers for another batch.
 func (s *sender) write() {
 	s.batch.Encrypt(s.streams, s.plain)
-	for i, l := range s.links {
-		l.write(l.send(s.frames[i]))
-	}
-	clear(s.links)
-	clear(s.frames)
 	clear(s.streams)
 	clear(s.plain)
-	s.links, s.frames, s.streams, s.plain = s.links[:0], s.frames[:0], s.streams[:0], s.plain[:0]
+	s.streams, s.plain = s.streams[:0], s.plain[:0]
+	links, frames := s.links, s.frames
+	s.links, s.frames = links[:0], frames[:0]
+	for i, l := range links {
+		// At most one successor per send, so the unread suffix is safe.
+		if next := l.send(frames[i]); next != nil {
+			s.add(l, next)
+		}
+	}
+	clear(links[len(s.links):])
+	clear(frames[len(s.frames):])
 }
 
 // collect ends the tick and returns what the caller has to encrypt and send, if anything.
@@ -200,11 +216,16 @@ func (l *link) finishWriting() {
 	}
 }
 
-// settle ends a write and claims what became ready meanwhile.
-func (l *link) settle() *buf.Frame {
+// settle releases the claim even if another goroutine already closed the link.
+// After a successful write it claims what became ready meanwhile.
+func (l *link) settle(err error) *buf.Frame {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.busy, l.unsent = false, 0
+	if err != nil {
+		l.drop(fmt.Errorf("network: %w", err))
+		return nil
+	}
 	if f := l.claim(); f != nil {
 		return f
 	}
@@ -232,17 +253,12 @@ func (l *link) send(f *buf.Frame) *buf.Frame {
 		err = l.fault
 	}
 	l.output = nil
-	if err != nil {
-		f.Release()
-		l.fail(fmt.Errorf("network: %w", err))
-		return nil
-	}
-	if l.sent < len(f.B) {
+	if err == nil && l.sent < len(f.B) {
 		go l.catchUp(f, l.sent)
 		return nil
 	}
 	f.Release()
-	return l.settle()
+	return l.settle(err)
 }
 
 // catchUp waits for a slow client until nothing is ready any more.
@@ -254,7 +270,7 @@ func (l *link) catchUp(f *buf.Frame, sent int) {
 			// after a timeout nobody knows how much was sent, so there is no second try
 			if _, err := l.conn.Write(piece); err != nil {
 				f.Release()
-				l.fail(fmt.Errorf("network: %w", err))
+				l.settle(err)
 				return
 			}
 			sent += len(piece)
@@ -262,7 +278,7 @@ func (l *link) catchUp(f *buf.Frame, sent int) {
 		}
 		f.Release()
 		l.conn.SetWriteDeadline(time.Time{})
-		if f = l.settle(); f != nil && l.encrypt != nil {
+		if f = l.settle(nil); f != nil && l.encrypt != nil {
 			l.encrypt.XORKeyStream(f.B, f.B)
 		}
 		sent = 0

@@ -167,21 +167,25 @@ func (x *Projectile) bind(s *Entities, l *tick.Level, id entity.ID) {
 const flightStep = 0.4 // blocks between two looks for a portal
 
 // gateAhead returns the place where a projectile gets into a portal in this tick.
-func (w *worker) gateAhead(from, speed geom.Vec3) (at geom.Vec3, ok bool) {
+func (w *worker) gateAhead(from, speed geom.Vec3, height float64) (at geom.Vec3, ok bool) {
 	steps := math.Ceil(math.Sqrt(squared(speed)) / flightStep)
 	last := blockAt(from)
+	state, _ := w.room.Blocks.Get(last)
+	flat := w.s.touches[w.s.data.States[state].Block].flat
 	for i := 1.0; i <= steps; i++ {
 		at = plus(from, overlay(speed, i/steps, i/steps, i/steps))
-		p := blockAt(at)
-		if p == last {
-			continue
+		if p := blockAt(at); p != last {
+			last = p
+			state, _ := w.room.Blocks.Get(p)
+			t := &w.s.touches[w.s.data.States[state].Block]
+			if flat = t.flat; t.gate && !flat {
+				return at, true
+			} else if w.s.data.States[state].Collision != 0 {
+				return at, false
+			}
 		}
-		last = p
-		state, _ := w.room.Blocks.Get(p)
-		if t := &w.s.touches[w.s.data.States[state].Block]; t.gate {
+		if flat && inEndPortal(last, at.Y, at.Y+height) {
 			return at, true
-		} else if w.s.data.States[state].Collision != 0 {
-			return at, false
 		}
 	}
 	return at, false
@@ -269,7 +273,7 @@ func (x *Projectile) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.
 		return dst // it waits for the chunk
 	}
 	x.turn(b, speed)
-	if gate, ok := w.gateAhead(b.Pos, speed); ok {
+	if gate, ok := w.gateAhead(b.Pos, speed, float64(b.Size.Height)); ok {
 		b.Pos = gate
 		return append(dst, tick.Intent{Kind: tick.Custom, Do: x.passes})
 	}
@@ -464,7 +468,7 @@ func (x *Projectile) first(w *worker, e *entity.Entity, from, to geom.Vec3, shoo
 	if x.dealt {
 		return nil, 0
 	}
-	area := entity.Grow(sweptBox(e.Body.Box(), geom.Vec3{X: to.X - from.X, Y: to.Y - from.Y, Z: to.Z - from.Z}), 1, 1, 1)
+	area := reachable(e.Body.Box(), geom.Vec3{X: to.X - from.X, Y: to.Y - from.Y, Z: to.Z - from.Z})
 	share = math.Inf(1)
 	w.room.ents.Around(area, func(o *entity.Entity) bool {
 		if o == e || !x.away && shooter != nil && (o == shooter || o.Vehicle != 0 && o.Vehicle == shooter.Vehicle || o.Vehicle == shooter.ID) || !hittable(o) && !slices.ContainsFunc(obstacles, w.s.Types.Info(o.Type).Is) || x.flight.clears(o) || slices.Contains(x.struck, o.ID) {

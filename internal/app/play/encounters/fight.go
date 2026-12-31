@@ -6,7 +6,6 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
-	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
 // fight is the one against the dragon that guards a land.
@@ -140,7 +139,7 @@ func (s *Service) settleFight(l *land) {
 		s.raisePodium(l, over)
 	}
 	if f.stage == "" {
-		s.dimCrystals(l)
+		s.dimCrystals(l, nil)
 	}
 }
 
@@ -222,23 +221,4 @@ func (s *Service) payFight(l *land) {
 	if egg || opens {
 		s.layEgg(l, egg)
 	}
-}
-
-// perch returns where the dragon of a land with a fight comes down: on the highest block of the podium that it cannot break.
-func (s *Service) perch(l *land) geom.Vec3 {
-	var at geom.BlockPos
-	f := l.fight
-	if f != nil && f.portal != nil {
-		at = *f.portal
-	}
-	if c := l.Blocks.Column(at.Chunk()); c != nil {
-		at.Y = c.Height(world.MotionBlocking, at.X, at.Z)
-		for y := at.Y; y > l.Dim.MinY; y-- {
-			if s.known.dragonProof.has(s.data.States[c.Get(at.X, y-1, at.Z)].Block) {
-				at.Y = y
-				break
-			}
-		}
-	}
-	return podiumFoot(at)
 }
