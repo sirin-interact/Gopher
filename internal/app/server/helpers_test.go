@@ -303,6 +303,7 @@ func newRig(t testing.TB, change func(*Options)) *rig {
 				Levels:  r.levels,
 				Worlds:  r.worlds,
 				Players: r.players,
+				Lost:    func() { j.add("plugins lost") },
 				Listen: func(context.Context) error {
 					j.add("listen")
 					if r.onListen != nil {
