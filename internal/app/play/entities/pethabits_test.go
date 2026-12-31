@@ -772,7 +772,6 @@ func TestOtherCatsLeaveTheBedAlone(t *testing.T) {
 }
 
 func TestBodiesFollowHeads(t *testing.T) {
-	t.Skip("the new habits of pets are on their way")
 	petLabs(t, testSky{}, func(t *testing.T, b *lab) {
 		for _, x := range []struct {
 			yaw   float64 // that it looks to
