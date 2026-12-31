@@ -113,10 +113,8 @@ func (a *API) ruins(l *tick.Level, at geom.BlockPos, v *nbt.Compound) (any, erro
 			if err != nil {
 				continue // it was cut out of the world
 			}
-			for _, r := range from.Ruins() {
-				if r.Name == x.name {
-					list = append(list, r)
-				}
+			if r, ok := from.Ruin(x.name); ok {
+				list = append(list, r)
 			}
 		}
 	}
