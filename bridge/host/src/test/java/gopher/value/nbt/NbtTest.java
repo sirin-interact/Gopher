@@ -84,6 +84,24 @@ class NbtTest {
     }
 
     @Test
+    void byteAndLongArraysMatchByValueEvenInNestedLists() {
+        byte[] bytes = {Byte.MIN_VALUE, 0, Byte.MAX_VALUE};
+        long[] longs = {Long.MIN_VALUE, 1, Long.MAX_VALUE};
+        Compound arrays = Compound.of("x", List.of(bytes, longs));
+        Compound lists = Compound.of("x", List.of(
+                List.of(Byte.MIN_VALUE, (byte) 0, Byte.MAX_VALUE),
+                List.of(Long.MIN_VALUE, 1L, Long.MAX_VALUE)));
+        assertEquals(arrays, Compound.of("x", List.of(bytes.clone(), longs.clone())));
+        assertEquals(lists, arrays);
+        assertEquals(arrays, lists);
+        assertEquals(lists.hashCode(), arrays.hashCode());
+
+        // These unequal pairs have the same hash.
+        assertNotEquals(Compound.of("x", new byte[] {0, 31}), Compound.of("x", new byte[] {1, 0}));
+        assertNotEquals(Compound.of("x", new long[] {0, 31}), Compound.of("x", new long[] {1, 0}));
+    }
+
+    @Test
     void damagedDataIsRefusedWithoutExhaustingMemory() {
         byte[] whole = NbtWriter.file(EVERYTHING);
         for (int length = 0; length < whole.length; length++) {
