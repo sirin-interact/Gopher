@@ -16,10 +16,12 @@ const (
 	evokerScope   = 16.0
 	evokerVexes   = 3
 	evokerCrowd   = 8 // vexes around that are enough
-	evokerFlock   = 4 // blocks above and below in which it finds sheep
+	evokerShuns   = 8 // blocks to a player from which on it runs away
+	evokerFlock   = 4 // blocks above its head and below in which it finds sheep
 	evokerRow     = 16
 	evokerRowStep = 1.25
-	evokerRing    = 3.0 // blocks to a target from which on the fangs come in a row
+	evokerRing    = 3.0             // blocks to a target from which on the fangs come in a row
+	evokerTwist   = 2 * math.Pi / 5 // of the wide ring against the narrow one
 )
 
 // evokerSpell is one kind of magic of evokers and illusioners. The times are in ticks, the pause counts from the start.
@@ -58,7 +60,7 @@ func (x *Caster) load(s *Entities, e *entity.Entity, c *nbt.Compound) {
 
 func (x *Caster) save(s *Entities, c *nbt.Compound) {
 	x.Raider.save(s, c)
-	note(c, "SpellTicks", x.Ticks, x.Ticks == 0)
+	c.Put("SpellTicks", x.Ticks)
 }
 
 func (x *Caster) show(s *Entities, e *entity.Entity) {
@@ -71,16 +73,16 @@ func (x *Caster) show(s *Entities, e *entity.Entity) {
 }
 
 var (
-	evokerSummons = evokerSpell{code: 1, warms: 20, lasts: 100, rest: 340, sound: "minecraft:entity.evoker.prepare_summon", seeks: evokerWantsVexes, works: evokerCallsVexes}
-	evokerFangs   = evokerSpell{code: 2, warms: 20, lasts: 40, rest: 100, sound: "minecraft:entity.evoker.prepare_attack", seeks: evokerPrey, works: evokerPlantsFangs}
-	evokerDyes    = evokerSpell{code: 3, warms: 40, lasts: 60, rest: 140, calm: true, sound: "minecraft:entity.evoker.prepare_wololo", seeks: evokerSheep, allows: evokerMayDye, works: evokerDyesRed}
+	evokerSummons = evokerSpell{code: 1, warms: 18, lasts: 100, rest: 340, sound: "minecraft:entity.evoker.prepare_summon", seeks: evokerWantsVexes, works: evokerCallsVexes}
+	evokerFangs   = evokerSpell{code: 2, warms: 18, lasts: 40, rest: 100, sound: "minecraft:entity.evoker.prepare_attack", seeks: evokerPrey, works: evokerPlantsFangs}
+	evokerDyes    = evokerSpell{code: 3, warms: 38, lasts: 60, rest: 140, calm: true, sound: "minecraft:entity.evoker.prepare_wololo", seeks: evokerSheep, allows: evokerMayDye, works: evokerDyesRed}
 
 	evokerSpells = [evokerCodes]*evokerSpell{1: &evokerSummons, 2: &evokerFangs, 3: &evokerDyes, 4: &illusionerMirrors, 5: &illusionerBlinds}
 )
 
 func evokerSpecies(x *illagerKit) *species {
 	k := illagerSpecies("evoker", 3, evokerHunts(), []goal{
-		staysAfloat(0), evokerCasts(1), x.fetchesBanner(1, bannerWalk), shuns(2, "Creaking", 8, 1, 1.2), shunsPlayers(2, 10, 0.6, 1, nil), evokerBegins(4, &evokerSummons), evokerBegins(5, &evokerFangs), evokerBegins(6, &evokerDyes),
+		staysAfloat(0), evokerCasts(1), x.fetchesBanner(1, bannerWalk), shuns(2, "Creaking", 8, 0.6, 1), shunsPlayers(2, evokerShuns, 0.6, 1, nil), evokerBegins(4, &evokerSummons), evokerBegins(5, &evokerFangs), evokerBegins(6, &evokerDyes),
 	})
 	k.act, k.worth = x.takesBanners(evokerActs), 10
 	k.nature = func() nature { return &Caster{} }
@@ -131,38 +133,40 @@ func evokerCasts(rank int8) goal {
 func evokerActs(t *thought) {
 	raiderActs(t)
 	x := t.caster()
-	if x.Ticks > 0 {
-		x.Ticks--
-		if x.warm--; x.warm == 0 {
-			t.plan(deed{do: evokerWorks})
+	if x.Ticks <= 0 {
+		if x.spell != nil {
+			t.plan(deed{do: evokerRests})
 		}
+		return
 	}
-	if x.Ticks <= 0 && x.spell != nil {
-		t.plan(deed{do: evokerRests})
+	x.Ticks--
+	if x.warm--; x.warm == 0 {
+		t.plan(deed{do: evokerWorks})
 	}
 }
 
 // evokerRaisesArms begins the spell with the code n, unless another one goes on.
 func evokerRaisesArms(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	x, p := m.Nature.(*Caster), evokerSpells[int(d.n)]
-	if x.spell != nil {
+	if x.Ticks > 0 {
 		return
 	}
-	if x.from[p.code] = e.Age + p.rest; p.allows != nil && !p.allows(s, e) {
+	if x.from[p.code] = e.Age - 1 + p.rest; p.allows != nil && !p.allows(s, e) {
 		return
 	}
 	if r := s.roomOf(e); !s.env.Listener.Casting(e, uint8(p.code)) || !s.still(r, e, m) {
 		return
 	}
-	x.spell, x.about, x.warm, x.Ticks = p, d.other, p.warms, p.lasts
+	x.spell, x.about, x.warm, x.Ticks = p, d.other, p.warms, p.lasts-1 // this tick is one of them
 	x.show(s, e)
 	s.play(e, p.sound, 1, 1, true)
 }
 
 func evokerRests(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
-	x := m.Nature.(*Caster)
-	x.spell = nil
-	x.show(s, e)
+	if x := m.Nature.(*Caster); x.Ticks <= 0 { // or the next spell has begun
+		x.spell = nil
+		x.show(s, e)
+	}
 }
 
 func evokerWorks(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
@@ -215,10 +219,6 @@ func evokerCallsVexes(s *Entities, e *entity.Entity, _ *Caster, _ *entity.Entity
 			return
 		}
 		at := middle(geom.BlockPos{X: here.X + s.rand.Int32N(5) - 2, Y: here.Y + 1, Z: here.Z + s.rand.Int32N(5) - 2})
-		size, _ := s.Types.Size(kind, s.known.standing, false)
-		if !r.space.Free(size.At(at), entity.Stance{}) {
-			continue
-		}
 		vex := s.newMob(kind, at)
 		if x, ok := vex.Logic.(*Mob).Nature.(*Vex); ok {
 			x.Owner, x.Home, x.Life = e.UUID, &here, vexLives+s.rand.Int32N(vexLivesMore)
@@ -228,6 +228,9 @@ func evokerCallsVexes(s *Entities, e *entity.Entity, _ *Caster, _ *entity.Entity
 			if s.env.Join != nil {
 				s.env.Join(vex, e)
 			}
+			if m, ok := vex.Logic.(*Mob); ok && s.in(r, vex) {
+				vexAsksOwner(s, vex, m, &deed{other: e.ID})
+			}
 			s.noise(vex, noise.Place)
 		}
 	}
@@ -236,7 +239,7 @@ func evokerCallsVexes(s *Entities, e *entity.Entity, _ *Caster, _ *entity.Entity
 // evokerPlantsFangs lets fangs come in a row towards somebody, or in rings around the evoker when that one is close.
 func evokerPlantsFangs(s *Entities, e *entity.Entity, _ *Caster, o *entity.Entity) {
 	from, to := e.Body.Pos, o.Body.Pos
-	low, high := min(from.Y, to.Y), max(from.Y, to.Y)+1
+	low, high := min(from.Y, to.Y)-1, max(from.Y, to.Y)+1
 	angle := math.Atan2(to.Z-from.Z, to.X-from.X)
 	plant := func(angle, far float64, waits int32) {
 		sin, cos := math.Sincos(angle)
@@ -250,22 +253,22 @@ func evokerPlantsFangs(s *Entities, e *entity.Entity, _ *Caster, o *entity.Entit
 	}
 	for _, ring := range [...]struct {
 		count, waits int32
-		far          float64
-	}{{5, 0, 1.5}, {8, 3, 2.5}} {
+		far, twist   float64
+	}{{5, 0, 1.5, 0}, {8, 3, 2.5, evokerTwist}} {
 		for i := range ring.count {
-			plant(angle+2*math.Pi*float64(i)/float64(ring.count), ring.far, ring.waits)
+			plant(angle+ring.twist+2*math.Pi*float64(i)/float64(ring.count), ring.far, ring.waits)
 		}
 	}
 }
 
 func evokerSheep(t *thought, _ *Caster) entity.ID {
-	if t.prey() != nil || t.m.mind.dice.below(huntOdds) != 0 || !t.w.room.has(t.w.s.classes["Sheep"]) {
+	if t.prey() != nil || !t.w.room.has(t.w.s.classes["Sheep"]) {
 		return 0
 	}
 	blue := uint8(slices.Index(t.w.s.data.Enums["DyeColor"], "BLUE"))
-	o := t.closest(evokerScope, evokerFlock, func(_ *entity.Entity, m *Mob) bool {
+	o := t.closest(evokerScope, evokerFlock, func(o *entity.Entity, m *Mob) bool {
 		x, ok := m.Nature.(*Sheep)
-		return ok && x.Color == blue && !x.Sheared
+		return ok && x.Color == blue && between(o.Body.Pos, t.b.Pos) < evokerScope*evokerScope
 	})
 	if o == nil {
 		return 0

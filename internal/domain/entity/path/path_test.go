@@ -96,6 +96,30 @@ func (s scene) check(t *testing.T, who *path.Walker, from geom.BlockPos, way []g
 	}
 }
 
+// TestSlants compares fliers that go up and to a side at once with those that cannot.
+func TestSlants(t *testing.T) {
+	for _, slants := range []bool{false, true} {
+		s, who := newScene(), path.Walks(0.9, 3.5)
+		who.Free, who.Slants, who.Costs = true, slants, &path.Airy
+		way, found := s.finder.Find(nil, &who, at(0, 70, 0), at(6, 76, 6), 0, 60, 4000)
+		want := 12
+		if slants {
+			want = 6
+		}
+		if !found || len(way) != want {
+			t.Errorf("slants %t: found %t in %d steps %v, want %d", slants, found, len(way), way, want)
+		}
+	}
+	s, who := newScene(), path.Walks(0.9, 0.9)
+	who.Free, who.Slants, who.Costs = true, true, &path.Airy
+	s.Fill(1, 64, 0, 1, 64, 0, "stone")
+	s.Fill(0, 65, 1, 0, 65, 1, "stone")
+	way, _ := s.finder.Find(nil, &who, at(0, 64, 0), at(1, 65, 1), 0, 60, 4000)
+	if len(way) < 2 {
+		t.Errorf("%v goes through a corner", way)
+	}
+}
+
 func TestDetours(t *testing.T) {
 	s := newScene()
 	s.Fill(2, 63, -3, 2, 63, 20, "water")

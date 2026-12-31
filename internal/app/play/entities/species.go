@@ -1,6 +1,7 @@
 package entities
 
 import (
+	"cmp"
 	"math"
 	"slices"
 
@@ -135,6 +136,8 @@ func (s *Entities) readKinds() {
 			s.classes[class] = append(s.classes[class], registry.ID(i))
 		}
 	}
+	s.known.vessels = entity.KindsOf(s.classes["VehicleEntity"])
+	s.known.firm = entity.KindsOf(slices.Concat(s.classes["AbstractBoat"], s.classes["Shulker"]))
 	s.lawn, s.fodder = make([]bool, len(s.data.Blocks)), make([]bool, len(s.data.Blocks))
 	for i := range s.data.Blocks {
 		b := &s.data.Blocks[i]
@@ -147,6 +150,7 @@ func (s *Entities) readKinds() {
 func (s *Entities) look(r *room) {
 	r.findStill()
 	r.difficulty, r.cramming = s.env.Rules.Difficulty(r.Level), s.env.Rules.Rule(r.Level, "minecraft:max_entity_cramming")
+	r.cartPace = float64(cmp.Or(s.env.Rules.Rule(r.Level, paceOfTheGame), usualPace)) / ticksPerSecond
 	r.darkness, r.raining, r.moon = 0, false, 1
 	if s.env.Sky != nil {
 		r.darkness, r.raining, r.moon = s.env.Sky.Darkness(r.Level), s.env.Sky.Raining(r.Level), moon(s.env.Sky.DayTime(r.Level))

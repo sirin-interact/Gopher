@@ -355,6 +355,7 @@ func TestOpsAllocateOnlyTheirAnswer(t *testing.T) {
 			"inv.set":                 {0, func() { _ = core.InvSet(shop, 0, item.Stack{}) }},
 			"inv.all":                 {1, func() { _, _ = core.InvAll(shop) }},
 			"world.players":           {1, func() { _, _ = core.WorldPlayers(0) }},
+			"world.counts":            {0, func() { _, _ = core.WorldCounts(0) }},
 			"gone":                    {0, func() { _, _ = core.EntityLoc(4711) }},
 			"a move":                  {0, func() { crowd.Moving(s, &place) }},
 			"a hit":                   {0, func() { beings.Hurting(s.Body(), &hit) }},

@@ -23,7 +23,7 @@ func TestTimeWithoutPlayers(t *testing.T) {
 			}
 			for name, want := range map[string]int32{
 				"husk": monster, "creeper": monster, "piglin": monster, "silverfish": monster, "slime": 100, "hoglin": 100, "cow": 100,
-				"pillager": 300, "vindicator": 300, "ravager": 300, "witch": 300, "vex": 300,
+				"pillager": 200, "vindicator": 200, "ravager": 200, "witch": 200, "vex": 300, // raiders with a will have 300
 			} {
 				e, m := b.put(name, 47.5, 64, 0.5)
 				m.Still = true

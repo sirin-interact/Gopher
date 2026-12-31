@@ -46,12 +46,12 @@ func (s *Entities) swing(e *entity.Entity) {
 func strikes(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	if alive(s.roomOf(e).ents.ByID(d.other)) {
 		s.swing(e)
-		pokes(s, e, m, d)
+		hits(s, e, m, d)
 	}
 }
 
-// pokes is strikes without an arm that anybody sees.
-func pokes(s *Entities, e *entity.Entity, m *Mob, d *deed) {
+// hits is strikes of somebody whose arm nobody sees moving.
+func hits(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	o := s.roomOf(e).ents.ByID(d.other)
 	if !alive(o) {
 		return

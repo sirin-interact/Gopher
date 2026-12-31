@@ -52,6 +52,11 @@ public final class HostStack extends CraftItemStack {
 
         /** Brings changes from here to the other form. */
         void push(HostStack stack);
+
+        /** The type and components are unchanged and both amounts are positive. */
+        default void pushCount(HostStack stack, int count) {
+            push(stack);
+        }
     }
 
     HostStack(ItemKind kind, int count, Compound patch) {
@@ -129,7 +134,7 @@ public final class HostStack extends CraftItemStack {
     /** The same without components that are never saved. */
     public Compound storedPatch() {
         Compound stored = patch();
-        for (String name : patch().entries().keySet()) {
+        for (String name : stored.entries().keySet()) {
             if (ComponentShapes.isTransient(name)) {
                 stored = stored.without(name);
             }
@@ -145,12 +150,13 @@ public final class HostStack extends CraftItemStack {
 
     /** The disk form of a component, or null. */
     public Object component(String name) {
-        Object own = patch().get(name);
+        Compound patch = patch();
+        Object own = patch.get(name);
         if (own != null) {
             return own;
         }
-        boolean removed = !patch().isEmpty() && patch().has(ComponentShapes.REMOVED + name);
-        return removed ? null : kind().defaults().get(name);
+        boolean removed = !patch.isEmpty() && patch.has(ComponentShapes.REMOVED + name);
+        return removed ? null : data.kind.defaults().get(name);
     }
 
     /** Sets the normalised value of a component. */
@@ -169,12 +175,16 @@ public final class HostStack extends CraftItemStack {
     @Override
     public boolean isEmpty() {
         pull();
-        return data.count <= 0 || data.kind.isAir();
+        return amount() == 0;
+    }
+
+    private int amount() {
+        return data.count <= 0 || data.kind.isAir() ? 0 : data.count;
     }
 
     @Override
     public Material getType() {
-        return isEmpty() ? Material.AIR : kind().material();
+        return isEmpty() ? Material.AIR : data.kind.material();
     }
 
     @Override
@@ -200,14 +210,21 @@ public final class HostStack extends CraftItemStack {
 
     @Override
     public int getAmount() {
-        return isEmpty() ? 0 : data.count;
+        pull();
+        return amount();
     }
 
     @Override
     public void setAmount(int amount) {
         pull();
+        int before = data.count;
         data.count = amount;
-        changed();
+        if (data.twin != null && before > 0 && amount > 0 && !data.kind.isAir()) {
+            data.twin.pushCount(data, amount);
+            report();
+        } else {
+            changed();
+        }
     }
 
     @Override
@@ -233,35 +250,44 @@ public final class HostStack extends CraftItemStack {
             return false;
         }
         HostStack other = Stacks.unwrap(stack);
-        if (isEmpty() || other.isEmpty()) {
-            return isEmpty() && other.isEmpty();
+        boolean empty = isEmpty();
+        if (data == other.data) {
+            return true;
         }
-        return kind() == other.kind() && patch().equals(other.patch());
+        if (other.isEmpty()) {
+            return empty;
+        }
+        return !empty && data.kind == other.data.kind && data.patch.equals(other.data.patch);
     }
 
     @Override
     public boolean equals(Object other) {
-        return other instanceof ItemStack stack && isSimilar(stack) && getAmount() == stack.getAmount();
+        if (!(other instanceof ItemStack stack) || !isSimilar(stack)) {
+            return false;
+        }
+        // The comparison has pulled both stacks. Keep a plugin's own amount getter.
+        return amount() == (stack instanceof HostStack host ? host.amount() : stack.getAmount());
     }
 
     @Override
     public int hashCode() {
-        return isEmpty() ? 0 : 31 * (31 * kind().id() + data.count) + patch().hashCode();
+        return isEmpty() ? 0 : 31 * (31 * data.kind.id() + data.count) + data.patch.hashCode();
     }
 
     @Override
     public HostStack clone() {
-        return new HostStack(kind(), data.count, patch());
+        pull();
+        return new HostStack(data.kind, data.count, data.patch);
     }
 
     @Override
     public boolean hasItemMeta() {
-        return !isEmpty() && !patch().isEmpty();
+        return !isEmpty() && !data.patch.isEmpty();
     }
 
     @Override
     public ItemMeta getItemMeta() {
-        return isEmpty() ? null : Metas.of(kind(), patch());
+        return isEmpty() ? null : Metas.of(data.kind, data.patch);
     }
 
     @Override

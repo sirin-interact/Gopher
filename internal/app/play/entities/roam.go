@@ -136,7 +136,7 @@ func (t *thought) float(g gait) bool {
 	m, b, k := t.m, t.b, t.m.kind
 	m.Fallen, m.mind.want.hopping = 0, false
 	b.Vel = overlay(b.Vel, glideKeeps, glideKeeps, glideKeeps)
-	if k.drifts || k.roams == flies {
+	if k.drifts && k.moves == nil || k.roams == flies { // live has pushed the others
 		m.fluids.Push(&b.Vel, t.w.room.fastLava, false)
 	}
 	to := m.mind.want.to

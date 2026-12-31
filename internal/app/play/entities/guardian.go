@@ -260,7 +260,7 @@ func guardianHurts(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	}
 	s.Hurt(o, Source{Type: s.Damage(indirectMagic).Type, By: e}, harm)
 	if s.still(r, e, m) {
-		pokes(s, e, m, d)
+		hits(s, e, m, d)
 	}
 }
 

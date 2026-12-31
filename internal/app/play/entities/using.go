@@ -544,18 +544,20 @@ func (s *Entities) putOn(p *Player, slot int, st item.Stack) bool {
 	if to == slot || item.Same(was, st) || s.env.Spells.Binds(was) && !p.Abilities.Instabuild {
 		return false
 	}
-	if st.Count > 1 && was.Count > 0 {
-		return false
-	}
 	if !s.env.Listener.Exchanging(p, st, uint8(gear), was) || p.Inventory.Get(slot) != st || p.Inventory.Get(to) != was {
 		return false
 	}
-	if st.Count > 1 {
-		p.Inventory.Set(slot, st.WithCount(st.Count-1))
-	} else {
-		p.Inventory.Set(slot, was)
-	}
 	p.Inventory.Set(to, st.WithCount(1))
+	switch {
+	case st.Count == 1 && was.Count > 0:
+		p.Inventory.Set(slot, was)
+		return true
+	case !p.Abilities.Instabuild:
+		p.Inventory.Set(slot, shrunk(st))
+	}
+	if left := p.Inventory.Give(was, p.Held); left.Count > 0 {
+		s.release(s.throwItem(p.Entity, left), s.Level(p.Entity), left)
+	}
 	return true
 }
 

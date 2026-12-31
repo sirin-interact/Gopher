@@ -39,9 +39,28 @@ func (f *Finder) drift(i int32) {
 		w := ways[4+k]
 		f.enter(i, geom.BlockPos{X: at.X + w[0], Y: at.Y, Z: at.Z + w[1]}, diagonal)
 	}
-	if !f.who.Dives {
-		f.enter(i, up(at, 1), straightOn)
-		f.enter(i, up(at, -1), straightOn)
+	if f.who.Dives {
+		return
+	}
+	for _, dy := range [...]int32{1, -1} {
+		if f.enter(i, up(at, dy), straightOn) != noNode && f.who.Slants {
+			f.slant(i, dy, next)
+		}
+	}
+}
+
+// slant enters the places above or below those beside a node, where next has the straight ones.
+func (f *Finder) slant(i, dy int32, next [4]int32) {
+	at := f.nodes[i].at
+	for k, w := range ways[:4] {
+		if next[k] != noNode {
+			next[k] = f.enter(i, geom.BlockPos{X: at.X + w[0], Y: at.Y + dy, Z: at.Z + w[1]}, diagonal)
+		}
+	}
+	for k, c := range corners {
+		if w := ways[4+k]; next[c[0]] != noNode && next[c[1]] != noNode {
+			f.enter(i, geom.BlockPos{X: at.X + w[0], Y: at.Y + dy, Z: at.Z + w[1]}, diagonal)
+		}
 	}
 }
 

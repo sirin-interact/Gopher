@@ -15,6 +15,7 @@ type Walker struct {
 	Climb         float64
 	Swims         bool // stays at the surface of water
 	Free          bool // needs no ground
+	Slants        bool // goes up and down while it goes to a side, when it is free
 	Dives         bool // rather goes up or down than to a side when both are as good, only with Free
 	Surfaces      bool // also gets into the air right above water
 	Costs         *Costs
@@ -425,6 +426,13 @@ func (f *Finder) Stands(p geom.BlockPos) bool {
 		return false
 	}
 	return true
+}
+
+// Fits reports whether somebody may be at a place with its whole body.
+func (f *Finder) Fits(who *Walker, p geom.BlockPos) bool {
+	f.who = who
+	_, cost := f.judge(p)
+	return cost >= 0
 }
 
 // Floor returns the height at which feet stand at a place.

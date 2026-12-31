@@ -64,7 +64,7 @@ func schoolIn(m *Mob) *School {
 // schoolFish is a fish of any kind. Those that swim together get a goal more.
 func schoolFish(voice string, nature func() nature) *species {
 	return &species{
-		goals: []goal{panics(0, 1.25), shunsPlayers(2, schoolFear, 1.6, 1.4, nil), strolls(4, schoolStrolls, 1)}, costs: path.Wet, voice: voice, loud: 1, calls: 120, worth: 1,
+		goals: []goal{panics(0, 1.25), shunsPlayers(2, schoolFear, 1.6, 1.4, nil), strolls(4, 1, schoolStrolls)}, costs: path.Wet, voice: voice, loud: 1, calls: 120, worth: 1,
 		act: schoolActs, nature: nature,
 		hooks: hooks{
 			roams: swims, cruise: schoolCruise, strict: true, prompt: true, tires: true, airs: dries, moves: schoolMoves, spawns: schoolAppears(false),

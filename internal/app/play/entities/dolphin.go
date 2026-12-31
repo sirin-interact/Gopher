@@ -98,7 +98,7 @@ func dolphin() *species {
 		hunts: []goal{strikesBack(1, true)},
 		goals: []goal{
 			dolphinBreathes(0), dolphinLeads(1), dolphinSwimsWith(2), dolphinLeaps(3), fights(4, 1.2, nil), heels(4, 1),
-			dolphinFollowsBoats(6), shuns(7, "Guardian", dolphinShuns, 1, 1), strolls(8, dolphinStrolls, 1), watches(10, 6),
+			dolphinFollowsBoats(6), shuns(7, "Guardian", dolphinShuns, 1, 1), strolls(8, 1, dolphinStrolls), watches(10, 6),
 		},
 		costs: path.Wet, voice: "dolphin", loud: 1, calls: 120, worth: 1, act: dolphinActs, nature: func() nature { return &Dolphin{Moistness: dolphinMoist} },
 		hit: func(s *Entities, e *entity.Entity, _ *Mob, _ *entity.Entity) {

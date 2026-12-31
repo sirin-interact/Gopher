@@ -64,6 +64,65 @@ final class WorldChecks {
         same(first, Bukkit.getWorld(first.getUID()));
     }
 
+    public static void worldCountsFollowChangesWithoutListingEverything() throws Exception {
+        World world = world();
+        int chunks = world.getLoadedChunks().length;
+        int entities = world.getEntities().size();
+        ticks(1);
+        List<Integer> calls = core.record();
+        for (int i = 0; i < 50; i++) {
+            same(entities, world.getEntityCount());
+            same(chunks, world.getChunkCount());
+        }
+        same(List.of(227), calls);
+
+        holds(world.loadChunk(85, 86, true), "chunk has arrived");
+        same(chunks + 1, world.getChunkCount());
+        Cow cow = world.spawn(new Location(world, 1, GROUND + 1, 1), Cow.class);
+        same(entities + 1, world.getEntityCount());
+        cow.remove();
+        same(entities, world.getEntityCount());
+        same(world.getLoadedChunks().length, world.getChunkCount());
+
+        World nether = Bukkit.getWorld("world_nether");
+        same(nether.getEntities().size(), nether.getEntityCount());
+        holds(world.unloadChunk(85, 86), "chunk will leave");
+        ticks(1);
+        same(world.getLoadedChunks().length, world.getChunkCount());
+        same(entities, world.getEntityCount());
+
+        calls = core.record();
+        elsewhere(() -> {
+            same(entities, world.getEntityCount());
+            same(entities, world.getEntityCount());
+        });
+        same(List.of(227, 227), calls);
+    }
+
+    public static void worldCountsFollowTheCurrentRow() throws Exception {
+        HostWorld home = (HostWorld) world();
+        int entities = home.getEntities().size();
+        try {
+            TestRegion.worldCounts(Live.region(), home.id(), 0, 0);
+            List<Integer> calls = core.record();
+            same(0, home.getEntityCount());
+            same(0, home.getChunkCount());
+            TestRegion.worldCounts(Live.region(), home.id(), 9, 27);
+            same(27, home.getChunkCount());
+            same(9, home.getEntityCount());
+            TestRegion.worldCounts(Live.region(), home.id(), 11, 12);
+            same(11, home.getEntityCount());
+            same(12, home.getChunkCount());
+            same(List.of(), calls);
+            elsewhere(() -> same(entities, home.getEntityCount()));
+            same(List.of(227), calls);
+        } finally {
+            TestRegion.worldCounts(Live.region(), home.id(), -1, -1);
+        }
+        same(entities, home.getEntityCount());
+        same(home.getLoadedChunks().length, home.getChunkCount());
+    }
+
     public static void playerListsFollowWorldTransfers() {
         HostWorld home = (HostWorld) world();
         Player alice = LiveChecks.player("Alice");

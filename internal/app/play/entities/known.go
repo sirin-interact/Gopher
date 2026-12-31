@@ -13,6 +13,8 @@ import (
 type known struct {
 	player, item, orb, arrow registry.ID
 
+	firm, vessels entity.Kinds // those that stop everybody, and those that everybody stops
+
 	flags, air, pose                  entity.Slot
 	customName, nameShown             entity.Slot
 	silent, noGravity                 entity.Slot
@@ -25,7 +27,8 @@ type known struct {
 	climbing                          entity.Slot
 	carried, creepy, staredAt         entity.Slot
 	villager, unhappy                 entity.Slot
-	arrowFlags, inGround, arrows      entity.Slot
+	arrowFlags, inGround              entity.Slot
+	arrows, stingers                  entity.Slot
 	bubbles, ambience, sleepsAt       entity.Slot
 	rocking, leaning, cracks, storm   entity.Slot
 	paddleLeft, paddleRight           entity.Slot
@@ -110,6 +113,7 @@ func (s *Entities) findKnown() (known, error) {
 		{&k.arrowFlags, "AbstractArrow", "ID_FLAGS"},
 		{&k.inGround, "AbstractArrow", "IN_GROUND"},
 		{&k.arrows, "LivingEntity", "DATA_ARROW_COUNT_ID"},
+		{&k.stingers, "LivingEntity", beeStuck},
 		{&k.bubbles, "LivingEntity", "DATA_EFFECT_PARTICLES"},
 		{&k.ambience, "LivingEntity", "DATA_EFFECT_AMBIENCE_ID"},
 		{&k.sleepsAt, "LivingEntity", "SLEEPING_POS_ID"},

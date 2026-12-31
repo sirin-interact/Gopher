@@ -34,8 +34,8 @@ const (
 	vanilla     = "minecraft:vanilla"
 )
 
-// carriedOut are the features that need nothing but files. For the others, the server would have to work in another way.
-var carriedOut = []key.Key{"minecraft:trade_rebalance"}
+// carriedOut are the features that the server has.
+var carriedOut = []key.Key{"minecraft:trade_rebalance", "minecraft:minecart_improvements", "minecraft:redstone_experiments"}
 
 // Experiment is a datapack that comes with the game but is off as long as nobody asks for it.
 func Experiment(name string) Datapack { return Datapack{Name: name, experiment: true} }

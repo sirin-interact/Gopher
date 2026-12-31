@@ -23,7 +23,7 @@ import java.util.UUID;
 
 /** An entity or a player in the memory of the fake core. */
 final class CoreEntity {
-    static final int CARRIED = 41;
+    static final int CARRIED = 43;
     private static final int GEAR = 8;
 
     int id;

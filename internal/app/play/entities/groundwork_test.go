@@ -590,7 +590,7 @@ func TestGroundworkDoesNotAllocate(t *testing.T) {
 func TestMobsLoadCrossbows(t *testing.T) {
 	for _, v := range versions {
 		b := newPackLab(t, v, &testSky{})
-		b.teach("pillager", monster("pillager", []goal{strikesBack(1, false)}, []goal{firesCrossbow(3, 1, 8), stroll(8, 0.6)}))
+		b.teach("pillager", monster("pillager", []goal{strikesBack(1, false)}, []goal{firesCrossbow(3, 1, 8, 1, false), stroll(8, 0.6)}))
 		p, _ := b.join("Anna", 0.5, 64, 0.5)
 		e, m := b.put("pillager", 12.5, 64, 0.5)
 		b.rearm(e, m, MainHand, b.stack("crossbow", 1))
@@ -608,7 +608,7 @@ func TestMobsLoadCrossbows(t *testing.T) {
 
 func TestBoltsAreNotLost(t *testing.T) {
 	b := newPackLab(t, "26.4.1", &testSky{})
-	b.teach("pillager", monster("pillager", []goal{strikesBack(1, false)}, []goal{firesCrossbow(3, 1, 8)}))
+	b.teach("pillager", monster("pillager", []goal{strikesBack(1, false)}, []goal{firesCrossbow(3, 1, 8, 1, false)}))
 	p, _ := b.join("Anna", 0.5, 64, 0.5)
 	e, m := b.put("pillager", 5.5, 64, 0.5)
 	b.rearm(e, m, MainHand, b.stack("crossbow", 1))
