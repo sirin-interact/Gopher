@@ -11,6 +11,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
@@ -274,4 +275,31 @@ type watcher struct {
 func (w watcher) Each(l *tick.Level, visit func(*entity.Entity) bool) {
 	w.visit(l)
 	w.game.Each(l, visit)
+}
+
+// quitter is a game that somebody leaves as soon as it gets the first thing.
+type quitter struct {
+	*game
+	who  *player
+	late int // things that it got after that
+}
+
+func (q *quitter) Give(p Player, s item.Stack) {
+	if p.Body().Removed == entity.Quit {
+		q.late++
+	}
+	q.game.Give(p, s)
+	q.who.body.Removed = entity.Quit
+}
+
+// TestNobodyGetsTheRestAfterLeaving has plugins that throw a player out while a line is about it.
+func TestNobodyGetsTheRestAfterLeaving(t *testing.T) {
+	for _, line := range []string{"give Alice stone 640", "give @a stone 640", "loot give Alice loot test:pair"} {
+		g, _ := looted()
+		q, env := &quitter{game: g, who: g.online[0].(*player)}, g.env()
+		env.Inventories = q
+		if New(env).Run(New(env).ConsoleSource(true), line); q.late != 0 || q.who.body.Removed != entity.Quit {
+			t.Errorf("%s: it gets %d stacks after it has left", line, q.late)
+		}
+	}
 }

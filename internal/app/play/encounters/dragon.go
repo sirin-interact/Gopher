@@ -94,8 +94,12 @@ func dragonUUID(e *entity.Entity, name string) entity.UUID {
 
 // setDragonPhase lets a dragon do something else unless somebody objects, who may also choose what it does.
 func (s *Service) setDragonPhase(e *entity.Entity, phase int32) {
+	l := s.landWith(e)
+	if l != nil && !s.here(l, e) {
+		return
+	}
 	if was := dragonPhase(e); was != phase {
-		l, now := s.landWith(e), uint8(phase)
+		now := uint8(phase)
 		if !s.ears.Phasing(e, uint8(was), &now) || l != nil && !s.here(l, e) || dragonPhase(e) != was || int32(now) > dragonHovers {
 			return
 		}
@@ -151,7 +155,9 @@ func (s *Service) leadDragon(l *land, e *entity.Entity, m *dragonMind) {
 		}
 	}
 	if phase != m.phase {
-		s.beginDragon(l, m, phase)
+		if s.beginDragon(l, m, phase); !s.lives(l, e) {
+			return
+		}
 	}
 	if mob.Still {
 		e.Body.Vel, e.Next.Vel, m.steer, m.bent = geom.Vec3{}, geom.Vec3{}, dragonSteer{}, 0
@@ -352,14 +358,16 @@ func (s *Service) fadeDragon(l *land, e *entity.Entity, mob *entities.Mob) {
 		age = min(age, dragonFalls-1)
 	}
 	age++
-	x.Put(dragonDeathKey, age)
-	if age == 1 && !s.silent(e) {
-		s.everywhere(l, e.Body.Pos, s.known.dragonDies)
-	}
-	b := e.Body
+	b, at := e.Body, e.Body.Pos
 	b.Vel = geom.Vec3{Y: dragonAscends}
 	b.Pos.Y += dragonAscends
-	s.move(l, e, b)
+	if s.move(l, e, b); !s.here(l, e) { // in another land its death goes on with the same tick
+		return
+	}
+	x.Put(dragonDeathKey, age)
+	if age == 1 && !s.silent(e) {
+		s.everywhere(l, at, s.known.dragonDies)
+	}
 	reward, _ := x.Int32(dragonRewardKey)
 	share := reward / 25 * 2 // 8 of 100, ten times
 	if age >= dragonPays && age%dragonPaysEvery == 0 {
