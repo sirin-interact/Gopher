@@ -253,10 +253,10 @@ public final class ScepticPlugin extends JavaPlugin implements Listener {
             expect("Whether the former world is closed", Bukkit.unloadWorld(former, false), true);
             expect("Whether it is closed once more", Bukkit.unloadWorld(former, false), false);
             expect("The world of a cow that never came into it", made.getWorld(), former);
-            expect("Where a player works whom nobody has asked for since", Insides.workplace(kept), home.getWorld());
-            expect("The world of that one", Insides.world(kept), home.getWorld());
+            expect("The world of a player whom a plugin has kept", Insides.world(kept), home.getWorld());
+            expect("Where that one works", Insides.workplace(kept), home.getWorld());
             getLogger().info("Everybody has emigrated");
-        }, 10); // when the player's client has the commands again, for which the official object is asked
+        }, 2);
     }
 
     /** Somebody who leaves with a window open that has been looked at officially must not stay in memory. */

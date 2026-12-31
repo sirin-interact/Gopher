@@ -10,7 +10,6 @@ import gopher.gen.ViewInfo;
 import gopher.live.Live;
 import gopher.live.player.HostPlayer;
 import org.bukkit.Location;
-import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.inventory.ItemStack;
 
@@ -22,17 +21,12 @@ public final class PlayerAccess {
         return EntityAccess.get(official, "bukkitEntity") instanceof HostPlayer player && !player.isStandIn() ? player : null;
     }
 
-    /** The world that somebody has left may be closed. */
-    static void enter(Object official, World world) {
-        Object level = Internals.hollow().levels().of(world);
-        set(official, "level", level);
-        set(get(official, "gameMode"), "level", level);
-    }
-
     /** Plugins read much of it out of fields, so these follow the core once per tick while somebody asks. */
     static void refresh(Object official, HostPlayer player) {
         Location at = player.getLocation();
-        enter(official, player.getWorld());
+        Object level = Internals.hollow().levels().of(player.getWorld()); // the former one may be closed
+        set(official, "level", level);
+        set(get(official, "gameMode"), "level", level);
         call(official, "absSnapTo", at.getX(), at.getY(), at.getZ(), at.getYaw(), at.getPitch());
         call(official, "setShiftKeyDown", player.isSneaking());
         call(official, "setSprinting", player.isSprinting());
