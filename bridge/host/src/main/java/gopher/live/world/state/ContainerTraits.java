@@ -9,6 +9,7 @@ import gopher.value.nbt.Compound;
 import gopher.value.nbt.Nbt;
 import gopher.value.text.Texts;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
@@ -25,6 +26,10 @@ import org.bukkit.util.Vector;
 /** Blocks with items in them. In the world plugins see the real content, elsewhere what the copy has saved. */
 public final class ContainerTraits {
     private static final String ITEMS = "Items";
+    private static final String SLOT = "Slot";
+    /** Blocks with a single slot save what is in it under a name of its own. */
+    private static final Map<InventoryType, String> SINGLE = Map.of(InventoryType.JUKEBOX, OfJukebox.RECORD,
+            InventoryType.LECTERN, "Book", InventoryType.DECORATED_POT, "item");
 
     private ContainerTraits() {}
 
@@ -42,20 +47,39 @@ public final class ContainerTraits {
             return self.shown();
         }
         InventoryType type = typeOf(self.getType());
-        List<Object> saved = Nbt.elements(self.field(ITEMS));
         LocalInventory inventory = LocalInventory.of(type, type.getDefaultSize(),
-                self instanceof InventoryHolder holder ? holder : null, saved == null ? List.of() : saved,
-                items -> self.field(ITEMS, items.isEmpty() ? Compound.EMPTY : items));
+                self instanceof InventoryHolder holder ? holder : null, itemsIn(self, type), items -> {
+                    self.change(inside -> withItems(inside, type, items));
+                    if (type == InventoryType.JUKEBOX) {
+                        OfJukebox.show(self);
+                    }
+                });
         // From then on players change what is in it, and whoever asks the state has to get that.
         inventory.whenShown(() -> {
             self.shown(inventory);
-            self.twin(inside -> {
-                List<Object> items = inventory.saved();
-                Compound all = inside == null ? Compound.EMPTY : inside;
-                return items.isEmpty() ? all.without(ITEMS) : all.with(ITEMS, items);
-            });
+            self.twin(inside -> withItems(inside == null ? Compound.EMPTY : inside, type, inventory.saved()));
         });
         return inventory;
+    }
+
+    private static List<Object> itemsIn(HostBlockState self, InventoryType type) {
+        String single = SINGLE.get(type);
+        if (single == null) {
+            List<Object> saved = Nbt.elements(self.field(ITEMS));
+            return saved == null ? List.of() : saved;
+        }
+        return self.field(single) instanceof Compound item && !item.isEmpty() ? List.of(item.with(SLOT, (byte) 0)) : List.of();
+    }
+
+    private static Compound withItems(Compound inside, InventoryType type, List<Object> items) {
+        String single = SINGLE.get(type);
+        if (type == InventoryType.JUKEBOX) {
+            return OfJukebox.with(inside, items.isEmpty() ? Compound.EMPTY : ((Compound) items.getFirst()).without(SLOT));
+        }
+        if (items.isEmpty()) {
+            return inside.without(single == null ? ITEMS : single);
+        }
+        return single == null ? inside.with(ITEMS, items) : inside.with(single, ((Compound) items.getFirst()).without(SLOT));
     }
 
     private static InventoryType typeOf(Material material) {
@@ -90,15 +114,34 @@ public final class ContainerTraits {
 
     public static final class OfJukebox {
         private static final String RECORD = "RecordItem";
+        private static final String TICKS = "ticks_since_song_started";
 
         private OfJukebox() {}
+
+        /** A new record begins to play as soon as the world has it. */
+        static Compound with(Compound inside, Compound record) {
+            return record.isEmpty() ? inside.without(RECORD).without(TICKS)
+                    : record.equals(inside.get(RECORD)) ? inside : inside.with(RECORD, record).with(TICKS, 0L);
+        }
+
+        /** The block shows whether there is a record. */
+        static void show(HostBlockState self) {
+            if (self.getBlockData() instanceof org.bukkit.block.data.type.Jukebox box && box.hasRecord() != hasRecord(self)) {
+                self.setBlockData(box.merge(self.getType().createBlockData("[has_record=" + hasRecord(self) + "]")));
+            }
+        }
+
+        public static void setRecord(HostBlockState self, ItemStack record) {
+            self.change(inside -> with(inside, (Compound) FieldTable.stored(record)));
+            show(self);
+        }
 
         public static boolean hasRecord(HostBlockState self) {
             return !((Compound) self.field(RECORD)).isEmpty();
         }
 
         public static boolean isPlaying(HostBlockState self) {
-            return hasRecord(self) && self.field("ticks_since_song_started") instanceof Number;
+            return hasRecord(self) && self.field(TICKS) instanceof Number;
         }
 
         public static Material getPlaying(HostBlockState self) {
@@ -107,8 +150,7 @@ public final class ContainerTraits {
         }
 
         public static void setPlaying(HostBlockState self, Material record) {
-            self.field(RECORD, FieldTable.stored(
-                    record == null || record.isAir() ? Stacks.empty() : Stacks.of(record, 1)));
+            setRecord(self, record == null || record.isAir() ? null : new ItemStack(record));
         }
     }
 

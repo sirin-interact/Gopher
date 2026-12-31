@@ -32,6 +32,8 @@ import org.bukkit.GameMode;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.block.Block;
+import org.bukkit.block.Chest;
+import org.bukkit.block.DoubleChest;
 import org.bukkit.block.ShulkerBox;
 import org.bukkit.entity.Item;
 import org.bukkit.entity.Player;
@@ -981,6 +983,20 @@ final class InventoryChecks {
         world().getBlockAt(0, 90, 0).setType(Material.ANVIL);
         same(InventoryType.ANVIL, alice.openAnvil(world().getBlockAt(0, 90, 0).getLocation(), false).getType());
         alice.closeInventory();
+    }
+
+    /** Plugins ask any inventory for its holder to find out whether it is a double chest. */
+    public static void doubleChestsHoldBothHalves() {
+        needsPack();
+        Block block = world().getBlockAt(13, 80, -40);
+        block.setBlockData(Material.CHEST.createBlockData("[type=right]"), false);
+        Inventory both = ((Chest) block.getState()).getInventory();
+        same(54, both.getSize());
+        holds(both.getHolder() instanceof DoubleChest whole && whole.getInventory() == both, "a double chest");
+        holds(both.getHolder(false) instanceof DoubleChest, "a double chest without a copy");
+        Block beside = world().getBlockAt(14, 80, -40);
+        beside.setType(Material.CHEST);
+        holds(((Chest) beside.getState()).getInventory().getHolder() instanceof Chest, "a single one");
     }
 
     /** The core forgets the number of an inventory that nobody has used for a while, but not what is in it. */

@@ -56,7 +56,7 @@ func kindOfBlock(block key.Key) string {
 		return kindShulker
 	case strings.HasSuffix(name, "chest") && name != "ender_chest":
 		return kindChest
-	case strings.HasSuffix(name, "shelf"):
+	case strings.HasSuffix(name, "_shelf"):
 		return "SHELF"
 	}
 	return strings.ToUpper(name)

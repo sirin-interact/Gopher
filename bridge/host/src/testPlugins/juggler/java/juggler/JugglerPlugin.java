@@ -9,7 +9,9 @@ import java.util.List;
 import java.util.Set;
 import org.bukkit.Location;
 import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
 import org.bukkit.block.Block;
+import org.bukkit.block.Container;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.EnderCrystal;
@@ -20,6 +22,7 @@ import org.bukkit.event.Cancellable;
 import org.bukkit.event.Event;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.block.EntityBlockFormEvent;
 import org.bukkit.event.entity.CreatureSpawnEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
@@ -29,6 +32,8 @@ import org.bukkit.event.entity.ExplosionPrimeEvent;
 import org.bukkit.event.player.PlayerBucketEmptyEvent;
 import org.bukkit.event.player.PlayerBucketEntityEvent;
 import org.bukkit.event.player.PlayerRiptideEvent;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
 
 /** Says what it hears of the things that items in a hand do, and refuses some on demand. */
@@ -37,7 +42,7 @@ public final class JugglerPlugin extends JavaPlugin implements Listener {
             CreatureSpawnEvent.class, EntityAttemptSmashAttackEvent.class, EntityAttemptSpinAttackEvent.class,
             PlayerRiptideEvent.class, EntityPlaceEvent.class, ExplosionPrimeEvent.class, EntityExplodeEvent.class,
             EntityBlockFormEvent.class, EntityDamageEvent.class, PlayerTeleportEndGatewayEvent.class,
-            EntityTeleportEndGatewayEvent.class);
+            EntityTeleportEndGatewayEvent.class, BlockPlaceEvent.class);
 
     private final Set<String> said = new HashSet<>();
     private final Set<String> refused = new HashSet<>();
@@ -84,8 +89,17 @@ public final class JugglerPlugin extends JavaPlugin implements Listener {
             case EntityDamageEvent e -> name(e.getEntity()) + " by " + e.getCause();
             case EntityTeleportEndGatewayEvent e -> name(e.getEntity()) + ' ' + e.getGateway().getType() + ' ' + e.getTo().getBlockZ();
             case PlayerTeleportEndGatewayEvent e -> name(e.getPlayer()) + ' ' + e.getCause() + ' ' + e.getGateway().getType();
+            case BlockPlaceEvent e -> e.getBlock().getState(false) instanceof Container box ? "with " + fill(box) : e.getBlock().getType().name();
             default -> "";
         };
+    }
+
+    /** Puts something more into a box that is just being placed, and answers what was in it. */
+    private static String fill(Container box) {
+        String found = String.valueOf(box.getInventory().getItem(0));
+        box.getInventory().addItem(new ItemStack(Material.EMERALD, 2));
+        box.getPersistentDataContainer().set(new NamespacedKey("juggler", "mark"), PersistentDataType.INTEGER, 1);
+        return found;
     }
 
     @Override

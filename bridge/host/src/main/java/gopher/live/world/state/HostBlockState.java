@@ -5,7 +5,6 @@ import gopher.live.Live;
 import gopher.live.inventory.LocalInventory;
 import gopher.live.world.HostWorld;
 import gopher.live.world.OldData;
-import gopher.live.world.PlannedBlock;
 import gopher.value.block.BlockNumbers;
 import gopher.value.nbt.Compound;
 import gopher.value.nbt.NbtWriter;
@@ -108,15 +107,19 @@ public abstract class HostBlockState implements BlockState, Fields {
 
     @Override
     public final void field(String name, Object value) {
+        change(before -> value instanceof Compound nothing && nothing.isEmpty() ? before.without(name) : before.with(name, value));
+    }
+
+    /** Changes what is inside, at once in the world when this is no copy. */
+    final void change(UnaryOperator<Compound> change) {
         boolean live = !snapshot && hasPlace() && kind != null;
         // What this copy has seen can be old. Writing all of it would bring back items that somebody has taken out.
         Compound now = live ? BlockStates.insideOf(block, kind) : null;
         if (now != null) {
             tile = now;
         }
-        Compound before = tile() == null ? Compound.EMPTY : tile;
-        tile = value instanceof Compound nothing && nothing.isEmpty() ? before.without(name) : before.with(name, value);
-        if (now != null) {
+        tile = change.apply(tile() == null ? Compound.EMPTY : tile);
+        if (now != null && !tile.equals(now)) {
             saveTile();
         }
     }
@@ -126,9 +129,7 @@ public abstract class HostBlockState implements BlockState, Fields {
         if (tile() == null || kind == null || !kind.equals(BlockStates.entityOf(data))) {
             return;
         }
-        if (!PlannedBlock.keep(getWorld(), block.getX(), block.getY(), block.getZ(), tile)) {
-            Live.core().blockSetEntity(getWorld().id(), block.getX(), block.getY(), block.getZ(), NbtWriter.network(tile));
-        }
+        Live.core().blockSetEntity(getWorld().id(), block.getX(), block.getY(), block.getZ(), NbtWriter.network(tile));
     }
 
     public boolean isSnapshot() {
