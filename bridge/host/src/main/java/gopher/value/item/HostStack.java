@@ -38,7 +38,7 @@ public final class HostStack extends CraftItemStack {
     private static final String DAMAGE = "minecraft:damage";
 
     // Views of a slot share its content and official handle. A clone owns its data.
-    private final HostStack data;
+    private HostStack data;
     private ItemKind kind;
     private int count;
     private Compound patch;
@@ -193,8 +193,20 @@ public final class HostStack extends CraftItemStack {
         if (wanted == null) {
             throw new IllegalArgumentException(type + " is not an item");
         }
-        if (isEmpty() && !wanted.isAir()) {
-            data.count = Math.max(data.count, 1);
+        if (wanted.isAir()) {
+            if (!isEmpty()) {
+                // Drop this wrapper's handle. The slot and other wrappers keep theirs.
+                data = this;
+                kind = wanted;
+                count = 0;
+                patch = Compound.EMPTY;
+                onChange = null;
+                twin = null;
+            }
+            return;
+        }
+        if (isEmpty()) {
+            data.count = 1;
         }
         data.kind = wanted;
         data.patch = wanted.withoutDefaults(data.patch);

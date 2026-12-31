@@ -370,6 +370,21 @@ final class InventoryChecks {
         }
     }
 
+    public static void settingAirLeavesTheBackingMirrorAttached() {
+        var slot = new ArrayList<>(List.of(Stacks.unwrap(stones(4))));
+        var plugin = Mirrors.of(slot.getFirst(), slot::getFirst, item -> slot.set(0, Stacks.unwrap(item).clone()));
+        var retained = plugin.view();
+        plugin.setType(Material.AIR);
+        same(ItemStack.empty(), plugin);
+        same(stones(4), retained);
+        same(stones(4), slot.getFirst());
+        retained.setAmount(2);
+        same(stones(2), slot.getFirst());
+        plugin.setType(Material.APPLE);
+        plugin.setAmount(9);
+        same(stones(2), slot.getFirst());
+    }
+
     public static void mirrorsShareComponentsButNotChanges() {
         var original = Stacks.unwrap(new ItemStack(Material.DIAMOND_SWORD));
         original.editMeta(meta -> meta.setUnbreakable(true));

@@ -70,6 +70,54 @@ final class StackChecks {
         holds(!empty.equals(new ItemStack(Material.STONE)), "nothing equals stone");
     }
 
+    public static void settingAirDetachesOnlyThatView() {
+        HostStack original = Stacks.of(Material.STONE, 4);
+        original.addUnsafeEnchantment(Enchantment.SHARPNESS, 1);
+        List<Item> written = new ArrayList<>();
+        HostStack slot = Stacks.mirror(Stacks.toWire(original), changed -> written.add(Stacks.toWire(changed)));
+        HostStack.Twin link = new HostStack.Twin() {
+            @Override
+            public void pull(HostStack stack) {}
+
+            @Override
+            public void push(HostStack stack) {
+                holds(!stack.isEmpty(), "the handle was cleared");
+            }
+        };
+        slot.twin(link);
+        HostStack first = slot.view();
+        HostStack other = slot.view();
+        first.setType(Material.AIR);
+        same(ItemStack.empty(), first);
+        same(original, other);
+        same(original, slot);
+        same(null, first.twin());
+        same(link, other.twin());
+        first.setType(Material.APPLE);
+        same(new ItemStack(Material.APPLE), first);
+        first.setAmount(6);
+        same(original, other);
+        same(List.of(), written);
+        other.setAmount(2);
+        same(2, slot.getAmount());
+        same(1, written.size());
+
+        HostStack copy = original.clone();
+        copy.setType(Material.AIR);
+        copy.setAmount(7);
+        copy.setType(Material.DIRT);
+        same(new ItemStack(Material.DIRT), copy);
+        ItemStack empty = ItemStack.empty();
+        empty.setAmount(7);
+        empty.setType(Material.DIRT);
+        same(new ItemStack(Material.DIRT), empty);
+        copy = original.clone();
+        copy.setAmount(0);
+        copy.setType(Material.AIR);
+        copy.setAmount(4);
+        same(original, copy);
+    }
+
     public static void stackThatWasUsedUpCanBeRefilled() {
         ItemStack stack = new ItemStack(Material.STONE);
         stack.setAmount(0);

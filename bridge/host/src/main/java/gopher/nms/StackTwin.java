@@ -30,7 +30,8 @@ final class StackTwin implements HostStack.Twin {
         StackTwin twin = new StackTwin(official);
         stack.twin(twin);
         if (stack.isMirror()) {
-            FRESH.add(stack);
+            // The plugin can detach its wrapper before we settle the original handle.
+            FRESH.add(stack.view());
         }
         return twin;
     }
