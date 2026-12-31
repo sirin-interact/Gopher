@@ -220,7 +220,7 @@ func catSitsOnBlocks(rank int8) goal {
 		if !x.owned() || x.Sits {
 			return false
 		}
-		if x.seeks--; x.seeks > 0 {
+		if x.seeks--; x.seeks > 0 || !t.mayLook() {
 			return false
 		}
 		x.seeks = catSeekLeast + dice.below(catSeekMore)

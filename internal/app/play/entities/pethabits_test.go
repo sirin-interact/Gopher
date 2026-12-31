@@ -631,6 +631,15 @@ func TestStrayWolvesAreLoadedWeak(t *testing.T) {
 			}
 			equal(t, "most health", again.Logic.(*Mob).maxed(b), x.want)
 		}
+
+		strong := wild.Logic.(*Mob)
+		strong.Register(b.known.maxHealth)
+		strong.SetBase(b.known.maxHealth, 40)
+		b.SetHealth(wild, 40)
+		if err := b.Rewrite(wild, b.Save(wild).PutBool("PersistenceRequired", true)); err != nil {
+			t.Fatal(err)
+		}
+		equal(t, "most health of one that a plugin writes to", wild.Logic.(*Mob).maxed(b), 40)
 	})
 }
 
@@ -987,6 +996,45 @@ func TestWhomWolvesForget(t *testing.T) {
 			}
 			b.exit(e, entity.Discarded)
 			b.exit(o, entity.Discarded)
+		}
+	})
+}
+
+// TestOthersHearWhomBeingsGoTo has a wolf and a fox that run at their prey, and two cows in love. All of them only go to somebody.
+func TestOthersHearWhomBeingsGoTo(t *testing.T) {
+	petLabs(t, testSky{darkness: night}, func(t *testing.T, b *lab) {
+		r := &ranger{wants: Ways}
+		b.env.Listener, b.Entities.hears = r, Ways
+		b.join("Anna", 0.5, 64, 40)
+		b.mindless("sheep")
+		b.mindless("turtle")
+		only := func(m *Mob, name string) {
+			k := *m.kind
+			k.goals = slices.DeleteFunc(slices.Clone(k.goals), func(g goal) bool { return g.name != name })
+			m.kind = &k
+		}
+		for hunter, prey := range map[string]string{"wolf": "sheep", "fox": "turtle"} {
+			o, _ := b.put(prey, 12.5, 64, 0.5)
+			e, m := b.put(hunter, 0.5, 64, 0.5)
+			only(m, "melee_attack")
+			b.aimAt(m, o)
+			r.asked = nil
+			b.pass(40)
+			if len(r.asked) == 0 || slices.Contains(r.asked, "routefalse") {
+				t.Errorf("a %s after a %s: %q", hunter, prey, r.asked)
+			}
+			b.exit(e, entity.Discarded)
+			b.exit(o, entity.Discarded)
+		}
+		for i := range 2 {
+			_, m := b.put("cow", 0.5+6*float64(i), 64, 0.5)
+			only(m, "breed")
+			m.Love = 600
+		}
+		r.asked = nil
+		b.pass(40)
+		if n := len(r.asked); n == 0 || n > 30 || slices.Contains(r.asked, "routefalse") {
+			t.Errorf("two cows in love look %d times: %q", n, r.asked)
 		}
 	})
 }

@@ -403,9 +403,11 @@ func (t *thought) comes(o *entity.Entity, pace float64) bool {
 		m.pace, m.since, t.looked = pace, t.w.s.clock, true
 		return true
 	}
+	t.after = o.ID
 	if t.walk(o.Body.Pos, pace, 0) && !t.walking() {
 		m.way = append(m.way, blockAt(o.Body.Pos)) // to the middle of its own block
 	}
+	t.after = 0
 	return t.looked && t.walking()
 }
 
