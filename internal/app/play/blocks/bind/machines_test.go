@@ -221,7 +221,7 @@ func TestPlacedBlocksGetTheirDataOnASignal(t *testing.T) {
 }
 
 // eachWorkshop also runs on data made by hand, for machines without version packs.
-func eachWorkshop(t *testing.T, f func(*testing.T, *shop)) {
+func eachWorkshop(t *testing.T, f func(*testing.T, *shop), change ...func(*blocks.Env)) {
 	t.Run("test", func(t *testing.T) {
 		d := version()
 		itemtest.Registry(d, "menu", []string{"crafter_3x3", "lectern", "cartography_table", "jukebox"})
@@ -257,9 +257,9 @@ func eachWorkshop(t *testing.T, f func(*testing.T, *shop)) {
 			}
 			return files(path)
 		}
-		f(t, newShop(t, stockedWith(t, d)))
+		f(t, newShop(t, stockedWith(t, d), change...))
 	})
-	eachShop(t, f)
+	eachShop(t, f, change...)
 }
 
 // A wrong name of an effect would only be silent.

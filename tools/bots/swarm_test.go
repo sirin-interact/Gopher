@@ -138,6 +138,9 @@ func TestSwarmNoticesFaults(t *testing.T) {
 		{"batch without end", "attempts to settle failed", action{"walk", walk}, drop(&out.BatchEnd{})},
 		{"no inventory", "attempts to settle failed", action{"walk", walk}, drop(&out.Contents{})},
 		{"missing chunk", "attempts to settle failed", action{"walk", walk}, mini.Options{Lose: func(at geom.ChunkPos) bool { return at == geom.ChunkPos{X: 2, Z: -2} }}},
+		{"missing outer chunks", "attempts to settle failed", action{"walk", walk}, mini.Options{Lose: func(at geom.ChunkPos) bool {
+			return at.X == mini.View && (at.Z == -2 || at.Z == -1 || at.Z == 1 || at.Z == 2)
+		}}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()

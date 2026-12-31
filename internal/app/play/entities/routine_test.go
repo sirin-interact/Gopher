@@ -30,10 +30,11 @@ func TestVillagersLiveByTheOverworld(t *testing.T) {
 				b := newPackLab(t, v, sky)
 				b.env.Sky = villageSky{sky}
 				b.landOf(dimension, int16(i+1), 2)
-				b.place(7, 64, 5, 7, 64, 5, "composter")
 				e, m, x := b.villager(5.75, 5.5)
 				b.env.Clock = func(*tick.Level) int64 { return sky.day }
 				m.Modify(b.known.speed, out.Modifier{Key: "test:slow", Amount: -1, Op: 1}, false)
+				b.pass(dutyEvery) // until it knows that it is night
+				b.place(7, 64, 5, 7, 64, 5, "composter")
 				none := x.Job
 				b.pass(3 * jobEvery)
 				equal(t, "a job at night", x.Job, none)
