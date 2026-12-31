@@ -11,7 +11,7 @@ import (
 
 const (
 	Magic   = 0x3142524548504f47 // "GOPHERB1"
-	Version = 7
+	Version = 8
 
 	OffMagic    = 0x00
 	OffVersion  = 0x08
@@ -48,6 +48,9 @@ const (
 	OffWanted  = 0x400
 	WantedBits = 2048
 
+	OffWorldCounts = 0x800 // one pair of 32-bit counts for each small world id
+	WorldSlots     = 256
+
 	OffControls   = 0x1000
 	ControlStride = 0x200
 	CtlTail       = 0x000
@@ -66,8 +69,9 @@ const (
 
 	OffInventories = OffPlayerWorlds + PlayerSlots*8
 
-	OffInputs = OffInventories + PlayerSlots*8
-	OffData   = OffInputs + PlayerSlots*8
+	OffInputs     = OffInventories + PlayerSlots*8
+	OffAttributes = OffInputs + PlayerSlots*8
+	OffData       = OffAttributes + PlayerSlots*8
 
 	// CallFlag marks a call instead of an event in the status block.
 	CallFlag = 1 << 16
@@ -195,6 +199,20 @@ func (r *Region) Touch(slot uint32) uint32 {
 	return at[atomic.Uint32](r, OffSections+uintptr(slot%Sections)*4).Add(1)
 }
 
+// PublishWorldCounts writes both sizes in a single word. Add one to
+// distinguish an empty world from a world that has not reported yet.
+// Large world ids use the ordinary call instead of sharing a row.
+func (r *Region) PublishWorldCounts(world, entities, chunks int32) {
+	if uint32(world) >= WorldSlots {
+		return
+	}
+	var value uint64
+	if entities >= 0 && chunks >= 0 {
+		value = (uint64(entities)<<32 | uint64(chunks)) + 1
+	}
+	at[atomic.Uint64](r, OffWorldCounts+uintptr(world)*8).Store(value)
+}
+
 // PublishLatency reports a keep-alive measurement from the connection.
 func (r *Region) PublishLatency(id, millis int32) {
 	r.publishPlayer(OffLatencies, id, millis)
@@ -210,6 +228,11 @@ func (r *Region) PublishPlayerWorld(id, world int32) {
 // PublishInventory identifies the content of the slots held by this player.
 func (r *Region) PublishInventory(id, revision int32) {
 	r.publishPlayer(OffInventories, id, revision)
+}
+
+// PublishAttributes identifies the player's base values and modifiers.
+func (r *Region) PublishAttributes(id, revision int32) {
+	r.publishPlayer(OffAttributes, id, revision)
 }
 
 // PublishInput keeps the keys in the low byte and slot + 1 in the

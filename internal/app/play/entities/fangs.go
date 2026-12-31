@@ -50,17 +50,14 @@ func (s *Entities) growFangs(by *entity.Entity, at geom.Vec3, low, high, angle f
 		}
 	}
 	at.Y = float64(p.Y)
-	if here, _ := r.Blocks.Get(p); s.terrain.Top(here) > 0 {
-		if at.Y += float64(s.terrain.Top(here)); s.terrain.Top(here) >= 1 {
-			return
-		}
+	if here, _ := r.Blocks.Get(p); s.terrain.Top(here) > 0 { // also inside of a wall
+		at.Y += float64(s.terrain.Top(here))
 	}
 	e := s.Types.New(s.NewID(), s.newUUID(), kind)
 	e.Extra = nbt.NewCompound()
 	SetFleeting(e, true)
 	e.Body.Pos = at
-	e.Body.Rot = turned(geom.Rot{Yaw: float32(angle*180/math.Pi) - 90})
-	e.Body.HeadYaw = e.Body.Rot.Yaw
+	e.Body.Rot = turned(geom.Rot{Yaw: float32(angle * 180 / math.Pi)})
 	e.Next, e.Dim = e.Body, r.Level.Dim.Key
 	e.Logic = &Fangs{Owner: by.UUID, Warmup: waits, owner: by.ID}
 	s.enter(e, r.Level)

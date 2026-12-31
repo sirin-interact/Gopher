@@ -10,8 +10,8 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
-// customs are the attributes of the surroundings that beings ask for.
-type customs struct {
+// environmentRules are the attributes of the surroundings that beings ask for.
+type environmentRules struct {
 	fastLava, burns, hives, zombify, melts, patrols, slimes, gifts, villagers, children *ambience.Attribute
 
 	still []bool // by dimension type, where it is never day nor night
@@ -77,5 +77,5 @@ func (s *Entities) busy(r *room, e *entity.Entity) string {
 	return strings.TrimPrefix(what, "minecraft:")
 }
 
-// resting reports whether it is the time of the day in which a villager does nothing.
-func (s *Entities) resting(r *room, e *entity.Entity) bool { return s.busy(r, e) == "rest" }
+// restingAt reports whether it is the time of the day in which a villager does nothing.
+func (s *Entities) restingAt(r *room, e *entity.Entity) bool { return s.busy(r, e) == "rest" }

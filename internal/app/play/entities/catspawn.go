@@ -35,21 +35,14 @@ func (s *Entities) catsCome(r *room) {
 	}
 	low := geom.Vec3{X: float64(at.X), Y: float64(at.Y), Z: float64(at.Z)}
 	here := geom.AABB{Min: low, Max: plus(low, geom.Vec3{X: 1, Y: 1, Z: 1})}
-	others, beds := 0, 0
+	others := 0
 	r.ents.InBox(entity.Grow(here, catsSide, catsUp, catsSide), func(e *entity.Entity) bool {
 		if e.Type == kind {
 			others++
 		}
 		return true
 	})
-	const around = catsSide + claimReach
-	r.ents.InBox(entity.Grow(here, around, around, around), func(e *entity.Entity) bool {
-		if bed := ClaimsOf(e)[claimHome]; bed.Dim == r.Dim.Key && between(middle(bed.Pos), spot) <= catsSide*catsSide {
-			beds++
-		}
-		return true
-	})
-	village := beds >= catsBeds && s.env.Village != nil && s.env.Village(r.Level, at, catsReach)
+	village := r.places.Village(at, catsReach) && r.places.Count(at, catsSide, s.claimed[homeClaim], true) >= catsBeds
 	if village && others < catsAtMost || others == 0 && s.within(r.Level, at, s.data.TagsOf(structures)[catsHuts]) {
 		s.Spawn(r.Level, kind, spot, Naturally)
 	}

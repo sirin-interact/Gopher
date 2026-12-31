@@ -79,8 +79,11 @@ public final class Spawner {
         return entity;
     }
 
-    /** An item needs something to be. Plugins that spawn one without that give it a stack afterwards. */
+    /** Make defaults visible to the consumer before the entity is added to the world. */
     private static Compound whole(EntityType type, Compound data) {
+        if (type == EntityType.EXPERIENCE_ORB && !data.has("Paper.ExpData")) {
+            return data.with("Paper.ExpData", Compound.of("reason", "CUSTOM"));
+        }
         return type == EntityType.ITEM && data.get("Item") == null ? NAMELESS_ITEM : data;
     }
 

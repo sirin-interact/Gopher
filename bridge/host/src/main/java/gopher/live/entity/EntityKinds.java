@@ -92,6 +92,7 @@ public final class EntityKinds {
         TRAITS.put("Animals", AnimalTraits.Love.class);
         TRAITS.put("Ageable", AnimalTraits.Aging.class);
         TRAITS.put("Item", ThingTraits.OfItem.class);
+        TRAITS.put("ExperienceOrb", ThingTraits.OfExperienceOrb.class);
         TRAITS.put("ItemFrame", ThingTraits.OfItemFrame.class);
         TRAITS.put("Painting", ThingTraits.OfPainting.class);
         TRAITS.put("Hanging", ThingTraits.Hanging.class);

@@ -146,7 +146,7 @@ func (t *thought) dozes() bool {
 	if set.Beyond <= 0 {
 		return false
 	}
-	if w.guarded(&t.e.Body, set.Beyond) || t.busy() {
+	if w.guarded(&t.e.Body, set.Beyond) || t.busy() || t.arriving() {
 		m.awake = now + 1
 		return false
 	}
@@ -181,7 +181,7 @@ func (t *thought) busy() bool {
 	case *Sheep:
 		return x.Sheared
 	case *Villager:
-		return x.customer != 0
+		return x.customer != 0 || t.e.Age < x.alarm.until
 	}
 	return t.restless()
 }
@@ -212,7 +212,7 @@ func (t *thought) nap() bool {
 
 // labors is what villagers go on with while they doze.
 func (t *thought) labors() {
-	if set := &t.w.room.set; set.Tireless && t.m.kind.act != nil && t.w.s.herds[t.e.Type] == Villagers {
+	if set := &t.w.room.set; set.Tireless && !t.m.Still && t.m.kind.act != nil && t.w.s.herds[t.e.Type] == Villagers {
 		t.m.kind.act(t)
 	}
 }

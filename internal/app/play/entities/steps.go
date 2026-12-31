@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
@@ -22,7 +23,7 @@ var footfalls = map[string]footfall{
 	"ZombifiedPiglin": {"zombie", softly}, "CaveSpider": {"spider", softly}, "MushroomCow": {"cow", softly}, "TraderLlama": {"llama", softly},
 	"Donkey": {"horse", softly}, "Mule": {"horse", softly}, "ZombieHorse": {"horse", softly}, "SkeletonHorse": {"horse", softly},
 	"IronGolem": {"iron_golem", 1}, "CopperGolem": {"copper_golem", 1}, "Strider": {"strider", 1}, "Camel": {"camel", 1}, "CamelHusk": {"camel_husk", 0.4}, "Warden": {"warden", 10},
-	"Silverfish": {}, "Endermite": {}, "Breeze": {},
+	"Silverfish": {}, "Endermite": {}, "Breeze": {}, "Cod": {}, "Salmon": {}, "TropicalFish": {}, "Pufferfish": {}, "Guardian": {}, "ElderGuardian": {},
 }
 
 // strides are the ways from one step to the next of beings that take shorter ones. The usual one is 1.
@@ -38,10 +39,16 @@ func (s *Entities) footfall(e *entity.Entity, m *Mob) footfall {
 // tramps lets a being that walks be heard.
 func (t *thought) tramps() {
 	m, b, was := t.m, t.b, t.e.Body.Pos
-	if m.Dead() || m.fluids.Water > 0 {
+	wet := m.fluids.Water > 0
+	if m.Dead() || wet && m.kind.strokes == nil {
 		return
 	}
-	if m.went += math.Hypot(b.Pos.X-was.X, b.Pos.Z-was.Z) * stepLength; m.went <= 1 || !b.OnGround {
+	if m.went += math.Hypot(b.Pos.X-was.X, b.Pos.Z-was.Z) * stepLength; m.went <= 1 || !b.OnGround && !wet {
+		return
+	}
+	if wet {
+		m.went -= math.Floor(m.went)
+		t.seaStrokes(geom.Vec3{X: b.Pos.X - was.X, Y: b.Pos.Y - was.Y, Z: b.Pos.Z - was.Z})
 		return
 	}
 	if stride, short := strides[t.w.s.Types.Info(t.e.Type).Class]; short {

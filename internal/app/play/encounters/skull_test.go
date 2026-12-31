@@ -120,6 +120,36 @@ func TestFirstShotOfTheMiddleHead(t *testing.T) {
 	})
 }
 
+// TestMiddleHeadLooksAgain hides the target of a wither now and then: the middle head shoots 40 ticks after a shot, and looks again 41
+// ticks after it has seen nobody.
+func TestMiddleHeadLooksAgain(t *testing.T) {
+	eachVersion(t, func(b *lab) {
+		e, tick := b.summon("wither", at(0.5, 70, 0.5), "{}"), 0
+		shots := b.skullShots(e, &tick)
+		m := b.land.withers.mind(e)
+		cow := b.witherLure(at(4.5, 64, 0.5))
+		b.until("it finds the cow", 3, func() bool { return m.heads[0].target == cow.ID })
+		for tick = 1; tick <= 250; tick++ {
+			switch tick {
+			case 60, 190:
+				b.fill(3, 64, -1, 5, 67, 1, "bedrock")
+			case 130, 210:
+				b.fill(3, 64, -1, 5, 67, 1, "air")
+			}
+			b.pass(1)
+		}
+		var middle []int
+		for _, x := range *shots {
+			if x.head == 0 {
+				middle = append(middle, x.tick)
+			}
+		}
+		if !slices.Equal(middle, []int{40, 162, 243}) { // it looks in vain at 80, 121 and 202
+			b.t.Errorf("it shoots at %v", middle)
+		}
+	})
+}
+
 // TestTurnsOfASideHead asks one head again and again, so that only its turns count.
 func TestTurnsOfASideHead(t *testing.T) {
 	eachVersion(t, func(b *lab) {
@@ -468,26 +498,27 @@ func TestSkullsOfNobody(t *testing.T) {
 
 func TestSkullsEnd(t *testing.T) {
 	eachVersion(t, func(b *lab) {
-		b.summon("wither_skull", at(0.5, 90, 0.5), "{acceleration_power:0d}")
-		if b.pass(skullLasts); len(b.all("wither_skull")) != 1 {
-			b.t.Error("a skull vanishes too early")
+		skull := b.summon("wither_skull", at(0.5, 90, 0.5), "{acceleration_power:0d}")
+		if b.pass(1500); !b.s.here(b.land, skull) {
+			b.t.Error("a skull that hits nothing vanishes")
 		}
-		if b.pass(1); len(b.all("wither_skull")) != 0 {
-			b.t.Error("a skull flies for ever")
-		}
+		b.ents.Erase(skull, entities.Erased)
 		e := b.summon("wither", at(0.5, 300, 0.5), "{NoAI:1b}")
 		b.s.shootSkull(b.land, e, 0, at(0.5, 400, 0.5), false)
 		b.s.shootSkull(b.land, e, 0, at(0.5, 400, 0.5), true)
 		if len(b.events(b.s.known.witherShoots)) != 2 {
 			b.t.Error("nobody hears them")
 		}
-		b.until("both are above the world", 1000, func() bool { return len(b.all("wither_skull")) == 0 })
-		burst := 0
+		b.pass(1000)
+		left, burst := 2, 0 // up to 26.3 they rise for ever
 		if b.s.data.Version.Data > version263 {
-			burst = 2
+			left, burst = 0, 2
 		}
-		if n := b.ears.count("Exploding"); n != burst {
-			b.t.Errorf("%d of them explode there, want %d", n, burst)
+		if n, m := len(b.all("wither_skull")), b.ears.count("Exploding"); n != left || m != burst {
+			b.t.Errorf("above the world %d are left and %d explode, want %d and %d", n, m, left, burst)
+		}
+		for _, skull := range b.all("wither_skull") {
+			b.ents.Erase(skull, entities.Erased)
 		}
 
 		quiet := b.summon("wither", at(0.5, 90, 0.5), "{NoAI:1b,Silent:1b}")

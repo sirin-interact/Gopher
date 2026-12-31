@@ -188,6 +188,10 @@ func (l *level) updateWire(p pos, s state) {
 		l.updateNet(p, s)
 		return
 	}
+	if l.b.directed {
+		l.flowOn(p, s)
+		return
+	}
 	t := l.b.table
 	old := t.Get(s, block.Power)
 	now := l.wireStrength(p)
@@ -233,7 +237,14 @@ func placedWire(l *level, p pos, s, old state, _ bool) {
 	if l.kind(old) == l.kind(s) {
 		return
 	}
+	if l.b.directed {
+		l.way = l.anyWay(p)
+	}
 	l.updateWire(p, s)
+	if now := l.get(p); now != s && (l.b.directed || l.settings.Wires.Quick) && l.kind(now).is(wire) {
+		l.reshapeAround(p, now, 0, deepest-1) // the power alone changes no wires around it
+		shapeWireDiagonals(l, p, now, 0, deepest-1)
+	}
 	l.around(block.Next(p, geom.Up), l.b.table.Block(s), noFace)
 	l.around(block.Next(p, geom.Down), l.b.table.Block(s), noFace)
 	l.aroundNextWires(p)
@@ -244,7 +255,9 @@ func removedWire(l *level, p pos, s state, moved bool) {
 		return
 	}
 	l.aroundAll(p, s)
-	if l.wireStrength(p) != l.b.table.Get(s, block.Power) {
+	if l.b.directed && !l.settings.Wires.Quick {
+		l.flowOff(p, s)
+	} else if l.wireStrength(p) != l.b.table.Get(s, block.Power) {
 		for _, at := range scattered(p) {
 			l.around(at, l.b.table.Block(s), noFace)
 		}

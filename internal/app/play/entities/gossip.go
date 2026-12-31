@@ -5,21 +5,23 @@ import (
 	"math/rand/v2"
 	"slices"
 
+	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
 
 const (
-	FixedPrice = "Paper.IgnoreDiscounts" // in an offer, by plugins
-	HeroNote   = "Gopher.Hero"           // in an offer: how much cheaper it is for a hero of the village
-
-	pricesStay = 777 // protocol from which on special prices are made anew after each trade and are kept
-
 	leastRumor  = 2
 	rumorsAtOne = 10   // that a villager is told in a talk, some of them more than once
-	talkPause   = 1200 // ticks
-	talkEvery   = 40   // ticks between two looks for somebody to talk to
-	talkReach   = 4.0
+	talkPause   = 1200 // ticks after a talk in which neither of the two tells or hears anything
+	talkOdds    = 30   // one of so many looks for somebody to meet
+	talkReach   = 8.0  // blocks along each axis
+	talkNear    = 5.0  // square of the blocks between two that tell something
+	talkStands  = 9.0  // and between two that stand together
+	talkPace    = 0.5
+	talkLeast   = 40 // ticks that two spend together
+	talkMore    = 110
+	talkEvery   = 40   // ticks between two looks of one that has no company
 	killSeen    = 16.0 // blocks from which others see that a villager is killed
 )
 
@@ -58,12 +60,20 @@ func (r *rumor) counts() int32 { return r.value * rumors[r.kind].worth }
 
 func (r *rumor) weight() int32 { return max(r.counts(), -r.counts()) }
 
-// gossip is all that a villager knows about players.
+// gossip is all that a villager knows about players and whoever else has hurt one of them.
 type gossip struct {
 	rumors []rumor
 	faded  int64 // game time at which it last forgot some of it
 	talked int64
 	buyer  entity.UUID // who has bought something in this tick
+	talk   talk
+}
+
+// talk is with whom a villager spends its time. Only deeds change it.
+type talk struct {
+	with  entity.ID
+	until int32   // age
+	apart float64 // square of the blocks at which it stops
 }
 
 func (x *gossip) load(c *nbt.Compound) {
@@ -144,8 +154,102 @@ func (x *gossip) hears(from *gossip, r *rand.Rand) {
 	}
 }
 
+// gossiping lets villagers meet and tell each other about players.
+func gossiping() villagerPart {
+	return villagerPart{
+		goals: []goal{villagerTalks(5)}, act: gossips, wounded: remembersBlow,
+		load:   func(_ *Entities, x *Villager, c *nbt.Compound) { x.gossip.load(c) },
+		save:   func(_ *Entities, x *Villager, c *nbt.Compound) { x.gossip.save(c) },
+		renews: func(x, was *Villager) { x.talked, x.buyer, x.talk = was.talked, was.buyer, was.talk },
+	}
+}
+
+// Reputation returns what a villager thinks of somebody, 0 for all that are no villagers.
+func (s *Entities) Reputation(e *entity.Entity, about entity.UUID) int32 {
+	if x := villagerOf(e); x != nil {
+		return x.reputation(about)
+	}
+	return 0
+}
+
+// sociable reports whether a villager has the time to talk.
+func (x *Villager) sociable(e *entity.Entity) bool {
+	return (x.day.now == Idle || x.day.now == Meet) && x.customer == 0 && !x.slumber.asleep && x.mood(e) == NoAlarm
+}
+
+// talker returns whom a villager spends its time with, or nil.
+func (t *thought) talker() *entity.Entity {
+	x := t.villager()
+	if x.talk.with == 0 || t.e.Age >= x.talk.until || !x.sociable(t.e) {
+		return nil
+	}
+	o, _ := t.mob(x.talk.with)
+	return o
+}
+
+// villagerTalks lets two villagers walk to each other and stand together for a while, whether they have something to tell or not.
+func villagerTalks(rank int8) goal {
+	near := func(t *thought, o *entity.Entity, most float64) bool { return between(o.Body.Pos, t.b.Pos) <= most }
+	return goal{rank: rank, uses: walks | looks, begin: func(t *thought) bool {
+		if o := t.talker(); o != nil {
+			if near(t, o, talkStands) {
+				return true
+			}
+			if !t.mayLook() {
+				return false
+			}
+			if !t.leave(o.Body.Pos, talkPace) {
+				t.plan(deed{do: givesUpTalk})
+				return false
+			}
+			return true
+		}
+		if x := t.villager(); x.sociable(t.e) && roll(t.e, 5)*talkOdds < 1 {
+			if o := t.gossiper(talkReach); o != nil && !near(t, o, talkNear) && t.sees(o) {
+				t.plan(deed{do: meetsUp, other: o.ID})
+			}
+		}
+		return false
+	}, stay: func(t *thought) bool {
+		o := t.talker()
+		return o != nil && (t.walking() || near(t, o, talkStands))
+	}, run: func(t *thought) {
+		if o := t.talker(); o != nil && t.walking() {
+			t.lookAtEntity(o, headTurn)
+			if near(t, o, t.villager().talk.apart) {
+				t.halt()
+			}
+		}
+	}, end: halts}
+}
+
+// gossiper returns the closest other villager.
+func (t *thought) gossiper(reach float64) *entity.Entity {
+	return t.closestOf(t.w.s.classes["Villager"], reach, reach, func(o *entity.Entity, _ *Mob) bool { return villagerOf(o) != nil })
+}
+
+func givesUpTalk(_ *Entities, _ *entity.Entity, m *Mob, _ *deed) { m.Nature.(*Villager).talk = talk{} }
+
+// meetsUp brings two villagers together that both have the time.
+func meetsUp(s *Entities, e *entity.Entity, _ *Mob, d *deed) {
+	o := s.roomOf(e).ents.ByID(d.other)
+	if !alive(o) {
+		return
+	}
+	ticks, apart := talkLeast+s.rand.Int32N(talkMore+1), 1.7+1.3*s.rand.Float64()
+	pair := [...]*entity.Entity{e, o}
+	for _, a := range pair {
+		if x := villagerOf(a); x == nil || LivingOf(a).Dead() || !x.sociable(a) || x.talk.with != 0 && a.Age < x.talk.until {
+			return
+		}
+	}
+	for i, a := range pair {
+		villagerOf(a).talk = talk{with: pair[1-i].ID, until: a.Age + ticks, apart: apart * apart}
+	}
+}
+
 // gossips is what a villager does with what it knows.
-func (x *Villager) gossips(t *thought) {
+func gossips(t *thought, x *Villager) {
 	now := t.w.s.now(t.w.room.Level, t.e)
 	if x.buyer != (entity.UUID{}) {
 		t.plan(deed{do: remembersTrade})
@@ -153,25 +257,24 @@ func (x *Villager) gossips(t *thought) {
 	if x.faded == 0 || now >= x.faded+dayLength {
 		t.plan(deed{do: gossipFades})
 	}
-	if (t.e.Age+int32(t.e.ID))%talkEvery != 0 || x.customer != 0 || now < x.talked+talkPause || t.w.s.env.Sky == nil {
+	if now < x.talked+talkPause || !x.sociable(t.e) || t.w.s.env.Sky == nil {
 		return
 	}
-	if what := t.w.s.busy(t.w.room, t.e); what == "rest" || what == "work" && x.claims[claimWork].Dim != "" {
-		return
+	o := t.talker()
+	if o == nil && (t.e.Age+int32(t.e.ID))%talkEvery == 0 {
+		o = t.gossiper(math.Sqrt(talkNear))
 	}
-	if o := t.closest(talkReach, talkReach, func(_ *entity.Entity, m *Mob) bool { _, ok := m.Nature.(*Villager); return ok }); o != nil && t.sees(o) {
-		t.plan(deed{do: talksTo, other: o.ID})
+	if o != nil && between(o.Body.Pos, t.b.Pos) <= talkNear && t.sees(o) {
+		t.plan(deed{do: tells, other: o.ID})
 	}
 }
 
-func remembersTrade(s *Entities, _ *entity.Entity, m *Mob, _ *deed) {
+func remembersTrade(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	x := m.Nature.(*Villager)
 	x.notes(x.buyer, hasTraded, 2)
-	if s.data.Version.Protocol >= pricesStay && x.customer != 0 && x.Trader.Changed != nil {
-		s.haggle(x, x.buyer)
-		x.Trader.Changed()
-	}
 	x.buyer = entity.UUID{}
+	s.show(e, &out.EntityStatus{ID: int32(e.ID), Code: s.known.happy})
+	s.reprices(x)
 }
 
 func gossipFades(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
@@ -185,69 +288,43 @@ func gossipFades(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	x.faded = s.now(s.Level(e), e)
 }
 
-func talksTo(s *Entities, e *entity.Entity, m *Mob, d *deed) {
+// tells lets one of two villagers hear something from the other one.
+func tells(s *Entities, e *entity.Entity, _ *Mob, d *deed) {
 	o := s.roomOf(e).ents.ByID(d.other)
-	if !alive(o) {
-		return
-	}
-	if n, ok := o.Logic.(*Mob); ok {
-		if from, ok := n.Nature.(*Villager); ok {
-			x := &m.Nature.(*Villager).gossip
-			x.hears(&from.gossip, s.rand)
-			x.talked = s.now(s.Level(e), e)
-			s.callGolem(e, golemGossip)
+	now := s.now(s.Level(e), e)
+	pair := [...]*entity.Entity{e, o}
+	for _, a := range pair {
+		if !alive(a) || villagerOf(a) == nil || LivingOf(a).Dead() || !villagerOf(a).sociable(a) || now < villagerOf(a).talked+talkPause {
+			return
 		}
 	}
+	if s.rand.IntN(2) == 0 {
+		e, o = o, e
+	}
+	x, from := &villagerOf(e).gossip, &villagerOf(o).gossip
+	x.hears(from, s.rand)
+	x.talked, from.talked = now, now
+	s.folkTalks(e, o)
 }
 
-// remembersBlow lets villagers take notice of a player who hurts or kills one of them. It is a wounded hook.
+// remembersBlow lets villagers take notice of who hurts or kills one of them. It is a wounded hook.
 func remembersBlow(s *Entities, e *entity.Entity, m *Mob, h *Hit) {
-	p, ok := s.playerOf(h.By)
-	if !ok {
+	if h.By == nil || LivingOf(h.By) == nil {
 		return
 	}
 	if hand, _ := s.totemOf(e, &m.Living); !m.Dead() || hand != NoTotem {
-		m.Nature.(*Villager).notes(p.UUID, hasHurt, 25)
+		x := m.Nature.(*Villager)
+		if x.notes(h.By.UUID, hasHurt, 25); isPlayer(h.By) {
+			s.show(e, &out.EntityStatus{ID: int32(e.ID), Code: s.known.angry})
+		}
+		s.reprices(x)
 		return
 	}
 	r := s.roomOf(e)
 	r.ents.InBox(entity.Grow(e.Body.Box(), killSeen, killSeen, killSeen), func(o *entity.Entity) bool {
-		if n, ok := o.Logic.(*Mob); ok && o != e && between(o.Body.Pos, e.Body.Pos) <= killSeen*killSeen && s.netherSees(r, o, e) {
-			if x, ok := n.Nature.(*Villager); ok {
-				x.notes(p.UUID, hasKilled, 25)
-			}
+		if x := villagerOf(o); x != nil && o != e && !LivingOf(o).Dead() && between(o.Body.Pos, e.Body.Pos) <= killSeen*killSeen && s.netherSees(r, o, e) {
+			x.notes(h.By.UUID, hasKilled, 25)
 		}
 		return true
 	})
-}
-
-// haggle makes prices for somebody out of what is known about them.
-func (s *Entities) haggle(x *Villager, by entity.UUID) {
-	if !x.Trader.Villager {
-		return
-	}
-	known := float32(x.reputation(by))
-	for i := range x.Trader.Offers {
-		o := &x.Trader.Offers[i]
-		if fixed, _ := o.Extra.Bool(FixedPrice); fixed {
-			continue
-		}
-		if s.data.Version.Protocol >= pricesStay {
-			less, _ := o.Extra.Int32(HeroNote)
-			o.Discount = -less
-		}
-		o.Discount -= int32(math.Floor(float64(o.PriceFactor * known)))
-	}
-}
-
-// haggled ends the special prices of a customer.
-func (s *Entities) haggled(x *Villager) {
-	if !x.Trader.Villager || s.data.Version.Protocol >= pricesStay {
-		return
-	}
-	for i := range x.Trader.Offers {
-		if fixed, _ := x.Trader.Offers[i].Extra.Bool(FixedPrice); !fixed {
-			x.Trader.Offers[i].Discount = 0
-		}
-	}
 }

@@ -29,6 +29,8 @@ type Mob struct {
 	shaded  bool       // the sun does it no harm
 	Nature  nature     // what only its species has, such as *Sheep, or nil
 
+	Calm geom.Vec3 // its speed before the entities of this tick did anything, noted for those that somebody else moves
+
 	Parts []geom.AABB // can be hit instead of its whole body, nil for the usual
 	limb  int         // one more than the part that is hurt right now, 0 for none
 
@@ -47,6 +49,7 @@ type Mob struct {
 	hopped   bool           // from the ground, and nobody has been asked yet
 	went     float64        // steps since the last one that was heard
 	clings   bool           // to a wall
+	seated   int32          // age until which it stays down because somebody wants that
 	deeds    []deed
 	work     func(*tick.Tick) // carries out the deeds
 }
@@ -70,6 +73,7 @@ type rest struct {
 	now        bool
 	speed      geom.Vec3
 	base, here registry.State // of the blocks that carry it and that its feet are in
+	hurts      bool           // where it stands, which is no rest
 }
 
 // rests reports whether nothing has changed for a being that stood still.
@@ -87,7 +91,7 @@ func (t *thought) rests() bool {
 func (t *thought) settleDown() {
 	m, b := t.m, t.b
 	stands := b.OnGround && m.ground.Supported && m.fluids.Water <= 0 || t.sleeps && (t.atHome() || m.kind.roams >= flies) && b.Vel.Y == 0
-	m.rest.now = stands && b.Pos == t.e.Body.Pos && b.Vel.X == 0 && b.Vel.Z == 0 && m.fluids.Lava <= 0 && !m.clings && m.grip == (geom.Vec3{})
+	m.rest.now = stands && !m.rest.hurts && b.Pos == t.e.Body.Pos && b.Vel.X == 0 && b.Vel.Z == 0 && m.fluids.Lava <= 0 && !m.clings && m.grip == (geom.Vec3{})
 	if m.rest.now {
 		m.rest.speed = b.Vel
 		m.rest.base, _ = t.w.room.Blocks.Get(m.ground.Support)
@@ -142,6 +146,7 @@ type thought struct {
 func (t *thought) plan(d deed) { t.m.deeds = append(t.m.deeds, d) }
 
 func (t *thought) hurt(name key.Key, amount float32) {
+	t.m.rest.hurts = true
 	t.dst = append(t.dst, hurtLater(t.e.ID, t.w.s.Damage(name).Type, amount))
 }
 
@@ -171,6 +176,9 @@ func (s *Entities) carryOut(l *tick.Level, id entity.ID) {
 func (m *Mob) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent {
 	if w.room.difficulty == peaceful && !w.s.Types.Info(e.Type).Peaceful {
 		return append(dst, removeLater(e.ID, Despawned)) // whatever its state is
+	}
+	if m.kind == nil {
+		m.Calm = e.Body.Vel
 	}
 	if m.kind == nil && m.pause == 0 && !m.Dead() && len(e.Riders) == 0 && m.attacker == 0 { // or the blame would never end
 		return dst
@@ -227,6 +235,7 @@ func (t *thought) live() {
 	if m.fluids.Water > 0 {
 		m.Fallen = 0
 	}
+	m.rest.hurts = false
 	if !m.Dead() {
 		t.suffer(rests)
 		t.sheds()
@@ -288,6 +297,9 @@ func (t *thought) live() {
 	if f.noticed {
 		t.plan(deed{do: feelsBlocks})
 	}
+	if f.up.top > 0 {
+		t.foams(&f.up)
+	}
 	if m.kind.flutters && !b.OnGround && b.Vel.Y < 0 {
 		b.Vel.Y *= flutter
 	}
@@ -298,16 +310,17 @@ func (t *thought) live() {
 	t.crowd()
 }
 
-// hold is what remains of a tick for a being without a will of its own: nothing moves it, and it does not even fall.
+// hold is what remains of a tick for a being without a will of its own: nothing moves it, it does not even fall, and it keeps
+// its speed, to which only those that push it add.
 func (t *thought) hold() {
-	speed := overlay(t.b.Vel, airDrag, airDrag, airDrag)
+	speed := t.b.Vel
 	f := t.w.feel(t.e, &drift{}, geom.Vec3{})
 	if t.m.grip = f.grip; f.noticed {
 		t.plan(deed{do: feelsBlocks})
 	}
 	t.bear(&f)
-	t.crowd()
 	t.b.Vel = speed
+	t.crowd()
 }
 
 // land follows a fall and hurts the being when it ends.
@@ -545,8 +558,10 @@ func (t *thought) vanishes() bool {
 		return false
 	}
 	switch {
-	case t.w.s.data.Version.Data < staysRest && m.remains(t.e) && !raided(t.e):
+	case t.w.s.data.Version.Data < staysRest && m.remains(t.e):
 		m.mind.idle = 0
+	case m.Still && t.w.s.herds[t.e.Type] == Raiders:
+		m.mind.idle += (hastyFor - 1) * watchEvery
 	case t.hasty(info):
 		m.mind.idle += hastyFor * watchEvery
 	default:
@@ -659,15 +674,27 @@ func (t *thought) crowd() {
 		return
 	}
 	others, most, pushed := int32(0), t.w.room.cramming, t.w.room.set.Pushes
+	ghost := t.m.kind.ghosts
+	if ghost {
+		most = 0
+	}
 	t.w.room.ents.Around(t.b.Box(), func(o *entity.Entity) bool {
 		if o == t.e || !pushes(o) || o.Vehicle == t.e.ID || t.e.Vehicle != 0 && o.Vehicle == t.e.Vehicle {
 			return true
 		}
+		m, _ := o.Logic.(*Mob)
+		if ghost && (m == nil || m.kind == nil || m.kind.ghosts) {
+			return true
+		}
 		if others++; others <= pushed && !climbs && len(t.e.Riders) == 0 && (isPlayer(o) || !t.w.room.set.OnlyPlayersPush) {
+			strength := shove
+			if ghost || m != nil && m.kind != nil && m.kind.ghosts {
+				strength /= 2 // only one of them pushes
+			}
 			if t.w.s.hears&Clashes != 0 {
-				t.plan(deed{do: clashes, other: o.ID})
+				t.plan(deed{do: clashes, other: o.ID, n: float32(strength)})
 			} else {
-				t.b.Vel = plus(t.b.Vel, apart(t.b.Pos, o.Body.Pos, shove))
+				t.b.Vel = plus(t.b.Vel, apart(t.b.Pos, o.Body.Pos, strength))
 			}
 		}
 		return others < max(most, pushed)
@@ -675,6 +702,27 @@ func (t *thought) crowd() {
 	if most > 0 && others >= most && t.m.mind.dice.below(4) == 0 {
 		t.hurt(cramming, crampedHit)
 	}
+}
+
+// Jostle returns the push that a being gets from those that it touches at b, for one that is moved from elsewhere.
+func (s *Entities) Jostle(e *entity.Entity, b *entity.Body) (push geom.Vec3) {
+	r := s.roomOf(e)
+	if r == nil || e.Vehicle != 0 || len(e.Riders) > 0 || r.set.Pushes <= 0 {
+		return push
+	}
+	var touched []*entity.Entity
+	r.ents.Around(b.Box(), func(o *entity.Entity) bool {
+		if o != e && pushes(o) && (isPlayer(o) || !r.set.OnlyPlayersPush) {
+			touched = append(touched, o)
+		}
+		return int32(len(touched)) < r.set.Pushes
+	})
+	for _, o := range touched {
+		if alive(o) && s.clash(e, o) {
+			push = plus(push, apart(b.Pos, o.Body.Pos, shove))
+		}
+	}
+	return push
 }
 
 // cramp hurts a player where too many beings are in one place. Its client moves it out of their way.

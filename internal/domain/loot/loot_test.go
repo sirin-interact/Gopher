@@ -35,7 +35,9 @@ func tables(t testing.TB, d *registry.Data) *Tables {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return New(b)
+	l := New(b)
+	l.lines = anyForm // the data for tests is of no version
+	return l
 }
 
 func newRand() *rand.Rand { return rand.New(rand.NewPCG(7, 11)) }

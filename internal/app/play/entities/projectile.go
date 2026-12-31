@@ -117,7 +117,8 @@ const (
 	fireOnHit    = 100
 	shotSpread   = 0.0172275
 	leastSpeed   = 1e-7
-	bounceShare  = 0.2
+	bounceShare  = 0.1  // of its speed that an arrow keeps on its way back
+	tridentShare = 0.01 // the same of a trident to the side
 	arrowDamage  = 2.0
 
 	BlueDrag = 0.73 // of a blue skull, as a Drag
@@ -238,16 +239,8 @@ func (x *Projectile) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.
 			return dst
 		}
 	}
-	weight := x.flight.gravity
-	if weightless, _ := e.Meta[w.s.known.noGravity].(bool); weightless {
-		weight = 0
-	}
-	drag := x.flight.drag
-	if x.Drag > 0 {
-		drag = x.Drag
-	}
+	drag, weight := x.slows(w.s, e)
 	if x.wet {
-		drag = x.flight.wetDrag
 		x.Fire = 0
 	}
 	if x.Fire > 0 {
@@ -309,6 +302,32 @@ func (x *Projectile) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.
 	return dst
 }
 
+// slows returns the share of its speed that a projectile keeps in a tick, and how much faster it falls after that.
+func (x *Projectile) slows(s *Entities, e *entity.Entity) (drag, weight float64) {
+	drag, weight = x.flight.drag, x.flight.gravity
+	if weightless, _ := e.Meta[s.known.noGravity].(bool); weightless {
+		weight = 0
+	}
+	if x.Drag > 0 {
+		drag = x.Drag
+	}
+	if x.wet {
+		drag = x.flight.wetDrag
+	}
+	return drag, weight
+}
+
+// recoils sends an arrow back from somebody in the middle of its tick.
+func (x *Projectile) recoils(s *Entities, e *entity.Entity, speed geom.Vec3, side, up float64) {
+	drag, weight := x.slows(s, e)
+	edit(e, func(b *entity.Body) {
+		b.Vel = overlay(speed, -side*drag, -up*drag, -side*drag)
+		b.Vel.Y -= weight
+		b.Rot.Yaw = between180(b.Rot.Yaw + 170 + 20*s.rand.Float32())
+	})
+	x.struck = x.struck[:0]
+}
+
 // loose reports whether an arrow falls out of its block, because that has changed and nothing else holds it.
 func (x *Projectile) loose(w *worker, b *entity.Body) bool {
 	if state, _ := w.room.Blocks.Get(x.in); state == x.held {
@@ -329,12 +348,15 @@ func (x *Projectile) buried(w *worker, p geom.Vec3) bool {
 	return ok && hit.Block == blockAt(p)
 }
 
+// turn lets a projectile look a little more to where it flies. Fireballs, skulls and wind charges look the other way round.
 func (x *Projectile) turn(b *entity.Body, speed geom.Vec3) {
 	yaw := float32(math.Atan2(speed.X, speed.Z) * 180 / math.Pi)
 	pitch := float32(math.Atan2(speed.Y, math.Hypot(speed.X, speed.Z)) * 180 / math.Pi)
+	if x.flight.push > 0 || x.flight.gusts {
+		yaw, pitch = 180-yaw, -pitch
+	}
 	b.Rot.Yaw = lerpAngle(b.Rot.Yaw, yaw)
 	b.Rot.Pitch = lerpAngle(b.Rot.Pitch, pitch)
-	b.HeadYaw = b.Rot.Yaw
 }
 
 func lerpAngle(from, to float32) float32 { return between180(to - turnRest*between180(to-from)) }
@@ -414,9 +436,12 @@ func (x *Projectile) shooterIn(r *room) *entity.Entity {
 	return r.ents.ByID(x.shooter)
 }
 
+// hitMargin is how much farther than its box a projectile reaches, which grows with its age.
+func hitMargin(age int32) float64 { return min(max(float64(age-1)/20, 0), widestHit) }
+
 // first finds the being that a projectile meets first on its way.
 func (x *Projectile) first(w *worker, e *entity.Entity, from, to geom.Vec3, shooter *entity.Entity) (victim *entity.Entity, share float64) {
-	margin := min(max(float64(e.Age-1)/20, 0), widestHit)
+	margin := hitMargin(e.Age)
 	if x.dealt {
 		return nil, 0
 	}
@@ -620,10 +645,11 @@ func (s *Entities) pierce(r *room, e *entity.Entity, x *Projectile, o *entity.En
 	if !hit {
 		if s.in(r, e) {
 			// It falls to the ground.
-			edit(e, func(b *entity.Body) {
-				b.Vel, b.Rot.Yaw = overlay(speed, -bounceShare, -bounceShare, -bounceShare), between180(b.Rot.Yaw+180)
-			})
-			if x.struck = x.struck[:0]; pace*bounceShare*pace*bounceShare < leastSpeed {
+			side := bounceShare
+			if x.flight.kept {
+				side = tridentShare
+			}
+			if x.recoils(s, e, speed, side, bounceShare); pace*bounceShare*pace*bounceShare < leastSpeed {
 				s.exit(e, entity.Discarded)
 			}
 		}
@@ -652,8 +678,7 @@ func (s *Entities) pierce(r *room, e *entity.Entity, x *Projectile, o *entity.En
 	if x.flight.kept {
 		s.play(e, "minecraft:item.trident.hit", 1, 1, true)
 		x.dealt = true
-		edit(e, func(b *entity.Body) { b.Vel = geom.Vec3{X: speed.X * -0.01, Y: speed.Y * -0.1, Z: speed.Z * -0.01} })
-		x.struck = x.struck[:0]
+		x.recoils(s, e, speed, tridentShare, bounceShare)
 		return
 	}
 	s.thud(r, e, x, false)

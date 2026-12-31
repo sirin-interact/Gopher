@@ -179,8 +179,9 @@ func (l *level) shove(e being, way geom.Vec3) {
 	if e.Body.Size == (entity.Size{}) || e.Body.Hold != nil && l.b.env.Beings.Dislodge(e) {
 		return
 	}
-	was := e.Body
-	if _, ok := l.space.MoveBy(&e.Body, way, &stiff); !ok {
+	was, traits := e.Body, stiff
+	traits.By = e
+	if _, ok := l.space.MoveBy(&e.Body, way, &traits); !ok {
 		return
 	}
 	e.Body.Vel, e.Body.OnGround = was.Vel, was.OnGround

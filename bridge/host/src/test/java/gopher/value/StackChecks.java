@@ -78,6 +78,49 @@ final class StackChecks {
         same(new ItemStack(Material.STONE, 3), stack);
     }
 
+    public static void readTheOfficialStackOnceForEachAnswer() {
+        HostStack root = Stacks.of(Material.STONE, 1);
+        HostStack view = root.view();
+        class Official implements HostStack.Twin {
+            HostStack value = Stacks.of(Material.DIRT, 3);
+            int reads;
+
+            @Override
+            public void pull(HostStack stack) {
+                holds(stack == root, "the original stack");
+                reads++;
+                stack.replace(value.kind(), value.getAmount(), value.patch());
+            }
+
+            @Override
+            public void push(HostStack stack) {
+                throw new AssertionError("reading changed the other stack");
+            }
+        }
+        Official other = new Official();
+        root.twin(other);
+        same(Material.DIRT, view.getType());
+        same(1, other.reads);
+        HostStack copy = view.clone();
+        same(other.value, copy);
+        same(2, other.reads);
+
+        other.value = Stacks.of(Material.DIAMOND_SWORD, 1);
+        other.value.editMeta(meta -> meta.setUnbreakable(true));
+        holds(root.hasItemMeta(), "stale meta");
+        holds(view.getItemMeta().isUnbreakable(), "unbreakable");
+        same(other.value.hashCode(), view.hashCode());
+        same(other.value.storedPatch(), view.storedPatch());
+        same(other.value.component("minecraft:damage"), view.component("minecraft:damage"));
+        same(7, other.reads);
+        other.value = Stacks.empty();
+        same(Material.AIR, view.getType());
+        same(null, root.getItemMeta());
+        same(9, other.reads);
+        same(Material.DIRT, copy.getType());
+        same(3, copy.getAmount());
+    }
+
     public static void copiesAreIndependent() {
         ItemStack stack = new ItemStack(Material.DIAMOND_SWORD);
         ItemStack copy = stack.clone();
@@ -90,6 +133,52 @@ final class StackChecks {
     }
 
     /** Plugins change what an inventory gives them and expect the slot to follow. */
+    public static void compareLinkedStacksOnce() {
+        class Link implements HostStack.Twin {
+            int reads;
+
+            @Override
+            public void pull(HostStack stack) {
+                reads++;
+            }
+
+            @Override
+            public void push(HostStack stack) {
+            }
+        }
+        HostStack left = Stacks.of(Material.STONE, 2);
+        HostStack right = left.clone();
+        Link a = new Link();
+        Link b = new Link();
+        left.twin(a);
+        right.twin(b);
+        same(true, left.view().equals(right));
+        same(1, a.reads);
+        same(1, b.reads);
+        same(true, left.isSimilar(left.view()));
+        same(2, a.reads);
+        right.setAmount(1);
+        same(true, left.isSimilar(right));
+        same(false, left.equals(right));
+        left.setAmount(0);
+        right.setAmount(-1);
+        same(0, right.getAmount());
+        same(true, left.equals(right));
+        same(left.hashCode(), right.hashCode());
+
+        ItemStack plugin = new ItemStack(Material.STONE, 2) {
+            @Override
+            public int getAmount() {
+                return 3;
+            }
+        };
+        left.setAmount(2);
+        same(true, left.isSimilar(plugin));
+        same(false, left.equals(plugin));
+        left.setAmount(3);
+        same(true, left.equals(plugin));
+    }
+
     public static void mirrorsReportEveryChange() {
         List<Item> written = new ArrayList<>();
         Item sword = Stacks.toWire(new ItemStack(Material.DIAMOND_SWORD));
@@ -103,6 +192,44 @@ final class StackChecks {
         same(stack, Stacks.fromWire(written.getLast()));
         stack.clone().setAmount(1);
         same(5, written.size());
+    }
+
+    public static void countWritesKeepTheLinkedComponents() {
+        List<Item> written = new ArrayList<>();
+        List<Integer> counts = new ArrayList<>();
+        HostStack stack = Stacks.mirror(Stacks.toWire(new ItemStack(Material.STONE, 2)),
+                changed -> written.add(Stacks.toWire(changed)));
+        stack.twin(new HostStack.Twin() {
+            @Override
+            public void pull(HostStack stack) {}
+
+            @Override
+            public void push(HostStack stack) {
+                counts.add(null);
+            }
+
+            @Override
+            public void pushCount(HostStack stack, int count) {
+                same(stack.getAmount(), count);
+                counts.add(count);
+            }
+        });
+        stack.view().setAmount(4);
+        stack.setAmount(4);
+        same(List.of(4, 4), counts);
+        same(2, written.size());
+        same(stack, Stacks.fromWire(written.getLast()));
+
+        counts.clear();
+        stack.setAmount(0);
+        stack.setAmount(3);
+        stack.setAmount(-1);
+        stack.setAmount(2);
+        stack.setType(Material.DIRT);
+        same(5, counts.size());
+        holds(counts.stream().allMatch(n -> n == null), "the whole stack must be written");
+        same(7, written.size());
+        same(stack, Stacks.fromWire(written.getLast()));
     }
 
     public static void bridgeCarriesOnlyDifferences() {

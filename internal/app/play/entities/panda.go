@@ -23,7 +23,7 @@ type Panda struct {
 	sulks  int32 // ticks until it shakes its head again
 	shakes int32 // ticks in which it shakes its head
 	food   entity.ID
-	seat   seat
+	seat
 }
 
 // pandaDeed is what a panda does with its whole body. Its values are bits that clients know.
@@ -86,7 +86,7 @@ func pandaKind(f *farmFinds) *species {
 	k.nature = func() nature { return &Panda{gene: pandaNormal} }
 	worried := func(t *thought) bool { return pandaIs(t, pandaWorried) }
 	k.goals = []goal{
-		staysAfloat(0), pandaCowers(1), panics(1, 2), pandaBreeds(2, f), fights(3, 1.2, nil),
+		staysAfloat(0), keepsSeat(neverCalm), pandaCowers(1), panics(1, 2), pandaBreeds(2, f), fights(3, 1.2, nil),
 		onlyWhen(worried, shunsPlayers(3, 8, 2, 2, nil)), farmRarely(10, onlyWhen(worried, shuns(3, "Monster", 4, 2, 2))),
 		pandaDines(3), pandaNap(3), tempted(3, 1), pandaTumble(4), followsParent(4, 1.25), pandaSeeksFood(4), stroll(5, 1), watches(6, 6), glances(7),
 	}
@@ -107,6 +107,16 @@ func (x *Panda) load(_ *Entities, _ *entity.Entity, c *nbt.Compound) {
 }
 
 func (*Panda) save(*Entities, *nbt.Compound) {}
+
+func (x *Panda) takesOver(_ *Entities, was nature) {
+	if old, ok := was.(*Panda); ok {
+		x.does, x.left, x.seat = old.does, old.left, old.seat
+	}
+}
+
+func (x *Panda) barred(t *thought) bool { return x.refused() && !t.w.s.pandaLikes(t.m.Gear[MainHand]) }
+func (x *Panda) rises()                 { x.sits = false }
+func (x *Panda) stays()                 {}
 
 func (x *Panda) show(s *Entities, e *entity.Entity) {
 	if gene := pandaShown(e.Extra); gene != x.gene {
@@ -201,10 +211,7 @@ func (x *Panda) begins(t *thought, what pandaDeed, ticks int32) {
 }
 
 func pandaShows(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
-	x := m.Nature.(*Panda)
-	if x.seat.settles(s, e, x.does == pandaEats); alive(e) {
-		x.show(s, e)
-	}
+	s.settles(e, m, m.Nature.(*Panda).does == pandaEats)
 }
 
 // pandaMinds lets babies sneeze, adults pick up food, and counts.

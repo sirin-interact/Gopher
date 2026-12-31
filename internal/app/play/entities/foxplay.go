@@ -89,10 +89,7 @@ func foxAdopts(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 }
 
 func foxShows(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
-	x := foxOf(m)
-	if x.seat.settles(s, e, x.bits&foxSits != 0); alive(e) {
-		x.show(s, e)
-	}
+	s.settles(e, m, foxOf(m).bits&foxSits != 0)
 }
 
 func foxScreeches(s *Entities, e *entity.Entity, _ *Mob, _ *deed) {

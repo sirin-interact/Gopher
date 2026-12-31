@@ -2,11 +2,63 @@ package plugapi
 
 import (
 	"slices"
+	"sync"
 
 	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 )
+
+// The host can be replaced while a level stays open. Wait for any
+// in-flight write before releasing the old memory mapping.
+type countReports struct {
+	mu   sync.Mutex
+	send func(world, entities, chunks int32)
+}
+
+// ReportWorldCounts connects the current host to changes in the two indexes.
+func (s serverThread) ReportWorldCounts(send func(world, entities, chunks int32)) {
+	a := s.ops.api
+	r := &a.counts
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.send = send
+	if send != nil {
+		for _, l := range *a.levels.Load() {
+			if l != nil {
+				r.publish(l)
+			}
+		}
+	}
+}
+
+// publish runs with mu held. Other stores continue to answer ordinary reads.
+func (r *countReports) publish(l *tick.Level) {
+	blocks, ok := l.Blocks.(*world.World)
+	ents, indexed := l.Ents.(*entity.Index)
+	if ok && indexed {
+		r.send(int32(l.Index), int32(ents.Len()), int32(blocks.Len()))
+	}
+}
+
+func (a *API) reportCounts(l *tick.Level) {
+	r := &a.counts
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.send != nil && (*a.levels.Load())[l.Index] == l {
+		r.publish(l)
+	}
+}
+
+func (a *API) clearCounts(w int32) {
+	r := &a.counts
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.send != nil {
+		r.send(w, -1, -1)
+	}
+}
 
 type sectionKey struct{ w, x, y, z int32 }
 
@@ -31,7 +83,11 @@ func (a *API) countWrites(l *tick.Level) {
 		return
 	}
 	index := int32(l.Index)
+	if entities, ok := l.Ents.(*entity.Index); ok {
+		entities.WatchSize(func() { a.reportCounts(l) })
+	}
 	w.WatchChunks(func(p geom.ChunkPos) {
+		a.reportCounts(l)
 		a.opt.Touch(index, p.X, presenceSection, p.Z)
 		if i := slices.Index(a.discarded, sectionKey{index, p.X, 0, p.Z}); i >= 0 {
 			a.discarded = slices.Delete(a.discarded, i, i+1)

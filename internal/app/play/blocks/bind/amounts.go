@@ -1,6 +1,7 @@
 package bind
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/sirin-interact/gopher/internal/app/play/blocks"
@@ -159,6 +160,9 @@ func (g *Goods) number(f numberFile) number {
 
 const mostBehaviours = 256 // that items have written out and that are kept
 
+// putsOn is what dispensers do up to 26.3 with everything that can be worn and has no use of its own there.
+var putsOn = registry.Dispense{Kinds: []string{"equip", "drop_item"}}
+
 func (g *Goods) Dispense(s item.Stack) *registry.Dispense {
 	t, data := g.Items.Types.DispenseBehavior, g.Items.Data
 	v, _ := g.Items.Get(s, t)
@@ -183,13 +187,18 @@ func (g *Goods) Dispense(s item.Stack) *registry.Dispense {
 			return how
 		}
 	}
-	switch like := g.Items.Like(s, t); {
-	case like == registry.None && t != registry.None:
+	like := g.Items.Like(s, t)
+	if like == registry.None && t != registry.None {
 		return &registry.Dispense{Sound: registry.None} // without the component nothing happens
-	case like != registry.None && int(like) < len(data.Dispense):
-		return &data.Dispense[like]
 	}
-	return nil
+	var how *registry.Dispense
+	if like != registry.None && int(like) < len(data.Dispense) {
+		how = &data.Dispense[like]
+	}
+	if t == registry.None && (how == nil || slices.Equal(how.Kinds, putsOn.Kinds[1:])) && g.Items.EquipmentSlot(s) != "" {
+		return &putsOn
+	}
+	return how
 }
 
 func (g *Goods) Behaviour(name key.Key) *registry.Dispense {

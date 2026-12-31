@@ -22,10 +22,9 @@ public final class PackAccess {
     private static final int CHEST = 27;
     private static final int GRID = 4;
     private static final int FEET = 36;
-    private static final int WORN = 5;
     /** The slots behind the storage have the same order on both sides. */
     private static final List<EquipmentSlot> SLOTS = List.of(EquipmentSlot.FEET, EquipmentSlot.LEGS, EquipmentSlot.CHEST,
-            EquipmentSlot.HEAD, EquipmentSlot.OFF_HAND);
+            EquipmentSlot.HEAD, EquipmentSlot.OFF_HAND, EquipmentSlot.BODY, EquipmentSlot.SADDLE);
     private static final List<String> ARMOR = List.of("FEET", "LEGS", "CHEST", "HEAD");
 
     private PackAccess() {}
@@ -33,7 +32,8 @@ public final class PackAccess {
     static void connect(Object official, HostPlayer player) {
         Object pack = get(official, "inventory");
         set(pack, "items", LiveItems.of(() -> player.isGone() ? null : player.getInventory(), STORAGE));
-        set(get(pack, "equipment"), "lentWorn", LiveItems.of(() -> player.isGone() ? null : player.getInventory(), FEET, WORN));
+        set(get(pack, "equipment"), "lentWorn",
+                LiveItems.of(() -> player.isGone() ? null : player.getInventory(), FEET, SLOTS.size()));
         set(get(official, "enderChestInventory"), "items", LiveItems.of(() -> player.isGone() ? null : player.getEnderChest(), CHEST));
         set(call(get(official, "inventoryMenu"), "getCraftSlots"), "items", LiveItems.of(() -> grid(player), 1, GRID));
     }
@@ -52,10 +52,7 @@ public final class PackAccess {
 
     /** Whether the slot is one that players have on the side of the API. */
     static boolean isWorn(EquipmentSlot slot) {
-        return switch (slot) {
-            case HAND, OFF_HAND, FEET, LEGS, CHEST, HEAD -> true;
-            default -> false;
-        };
+        return slot == EquipmentSlot.HAND || SLOTS.contains(slot);
     }
 
     public static Object worn(Object equipment, Object slot) {

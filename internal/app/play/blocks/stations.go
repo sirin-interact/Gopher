@@ -282,24 +282,37 @@ func useComposterWith(l *level, p pos, s state, c *Click) result {
 	return done
 }
 
-// compost puts one item into a composter. The first layer always succeeds.
+// compost puts one item into a composter.
 func (l *level) compost(p pos, s state, waste item.Stack, by being, costs price) bool {
+	layers, ok := l.rots(p, s, waste, by)
+	if !ok || l.get(p) != s || !costs.paid() {
+		return false
+	}
+	l.heap(p, s, layers)
+	return true
+}
+
+// rots returns by how many layers an item raises a composter. The first layer always succeeds. ok is false when the item does not go in.
+func (l *level) rots(p pos, s state, waste item.Stack, by being) (layers int32, ok bool) {
 	compost, ok := l.b.env.Items.Compost(waste)
 	n := l.b.table.Get(s, block.Level)
 	if !ok || n >= compostFull {
-		return false
+		return 0, false
 	}
 	layers, exact := l.b.env.Items.Layers(l.place(p, s), l.b.env.Sky, by, waste)
-	up := int32(0)
 	if !exact && (n == 0 && compost.Chance > 0 || l.b.rand.Float64() < float64(compost.Chance)) {
 		layers = max(int32(compost.Layers), 1)
 	}
-	if !l.b.env.Listener.Composting(l.place(p, s), waste, by, &layers) || l.get(p) != s || !costs.paid() {
-		return false
-	}
+	ok = l.b.env.Listener.Composting(l.place(p, s), waste, by, &layers)
+	return max(layers, 0), ok
+}
+
+// heap raises a composter and shows it, also when nothing has become of what went in.
+func (l *level) heap(p pos, s state, layers int32) {
+	up := int32(0)
 	if layers > 0 {
 		up = 1
-		n = min(n+int(layers), compostFull)
+		n := min(l.b.table.Get(s, block.Level)+int(layers), compostFull)
 		s = l.b.table.With(s, block.Level, n)
 		l.set(p, s, notify)
 		if n == compostFull {
@@ -307,7 +320,6 @@ func (l *level) compost(p pos, s state, waste item.Stack, by being, costs price)
 		}
 	}
 	l.happen(p, "COMPOSTER_FILL", up, 0)
-	return true
 }
 
 func tickComposter(l *level, p pos, s state) {

@@ -53,15 +53,30 @@ func TestChargeOfAWither(t *testing.T) {
 		p := b.join("Anna", at(3.5, 64, 0.5))
 		p.Mode = entities.Creative
 		e := b.summon("wither", at(0.5, 70, 0.5), newWither)
-		health := float32(100)
+		health, y := float32(100), 70.0
 		for left := witherCharge - 1; left >= 0; left-- {
-			if b.pass(1); left == 100 {
+			b.pass(1)
+			switch left {
+			case witherCharge - 1:
+				y = 70
+			case witherCharge - 2:
+				y = 69.95296
+			case witherCharge - 3:
+				y = 69.87826
+			}
+			if left == 100 {
 				b.restart()
 				p, e = b.people["Anna"], b.theWither()
 				continue // the bar comes with the next tick
 			}
 			x := entities.LivingOf(e)
-			if x.Health < health || e.Body.Pos != at(0.5, 70, 0.5) || witherChargeLeft(e) != left {
+			if left < witherCharge-3 {
+				y = min(y, max(64, e.Body.Pos.Y)) // it falls on
+			}
+			if left == 0 {
+				y = 64 - 0.04704 // its explosion has just taken the ground from below it
+			}
+			if x.Health < health || math.Abs(e.Body.Pos.Y-y) > 1e-5 || left < 150 && left > 0 && y != 64 || witherChargeLeft(e) != left {
 				b.t.Fatalf("with %d ticks left it has %v health, is at %v and says %d", left, x.Health, e.Body.Pos, witherChargeLeft(e))
 			}
 			if health = x.Health; left > 0 && (b.hit(p, e, 50) || b.hit(nil, e, 50) || x.Health != health) {
@@ -604,66 +619,193 @@ func TestStrollsOfWithers(t *testing.T) {
 		b.fill(-40, 63, -40, 40, 63, 40, "stone")
 		e := b.summon("wither", at(0.5, 64, 0.5), "{}")
 		m, ticks := b.land.withers.mind(e), 20000
-		strolls, flown, longest, highest, fastest := 0, 0, 0, 0.0, 0.0
+		strolls, nodded, high := 0, 0, [witherLow + 1]int{}
 		for range ticks {
-			was, busy := e.Body, m.until != 0
+			was, busy := e.Body, len(m.way.places) > 0
 			if b.pass(1); max(math.Abs(e.Body.Pos.X), math.Abs(e.Body.Pos.Z)) > 30 {
 				b.ents.Move(e, entities.Place{Level: b.land.Level, Pos: at(0.5, 64, 0.5)})
-				m.until, e.Body.Vel = 0, geom.Vec3{}
+				m.way.stop()
+				e.Body.Vel = geom.Vec3{}
 				continue
 			}
-			if m.until == 0 {
-				flown = 0
-				if y := e.Body.Pos.Y; y > 64 && was.Pos.Y-y <= 0 && !busy {
-					b.t.Fatalf("it stays at %v without a goal", y)
-				}
+			goes := len(m.way.places) > 0
+			if nods := math.Abs(math.Remainder(float64(e.Body.HeadYaw-was.HeadYaw), 360)); !goes && !busy && nods > witherGlances+0.01 {
+				b.t.Fatalf("its head turns by %.1f degrees in a tick", nods)
+			} else if nods > 0 {
+				nodded++
+			}
+			if floats, _ := e.Meta[b.s.known.weightless].(bool); floats != goes {
+				b.t.Fatalf("on a way: %t, without weight: %t", goes, floats)
+			}
+			if !goes || busy {
 				continue
 			}
-			if flown++; flown == 1 {
-				strolls++
-				if far := math.Hypot(m.goal.X-was.Pos.X, m.goal.Z-was.Pos.Z); far < 1 || far > 10 || e.Body.Rot.Yaw != yawOf(minus(m.goal, was.Pos)) {
-					b.t.Fatalf("it goes %.1f blocks and looks to %v at once", far, e.Body.Rot.Yaw)
-				}
-				if up := e.Body.Pos.Y - was.Pos.Y; was.OnGround && m.goal.Y > was.Pos.Y && up < 0.3 {
-					b.t.Fatalf("it leaves the ground with %.2f blocks per tick", up)
-				}
+			strolls++
+			end := m.way.end
+			if far := max(math.Abs(float64(end.X)+0.5-was.Pos.X), math.Abs(float64(end.Z)+0.5-was.Pos.Z)); far > witherWide+1 {
+				b.t.Fatalf("it goes %.1f blocks to a side", far)
 			}
-			if flown > 50 {
-				fastest = max(fastest, math.Hypot(e.Body.Pos.X-was.Pos.X, e.Body.Pos.Z-was.Pos.Z))
+			if up := e.Body.Pos.Y - was.Pos.Y; was.OnGround && math.Abs(up-0.31296) > 1e-5 && end.Y > 64 { // 0.36 - 0.6*0.0784
+				b.t.Fatalf("it leaves the ground with %.2f blocks per tick", up)
 			}
-			highest, longest = max(highest, e.Body.Pos.Y), max(longest, flown)
+			if was.OnGround {
+				high[end.Y-64]++
+			}
 		}
-		if strolls < ticks/300 || strolls > ticks/100 || highest < 65.5 || highest > 69 || longest > witherWanders+1 || math.Abs(fastest-0.133) > 0.004 {
-			b.t.Errorf("%d strolls of up to %d ticks in %d ticks, at most at %.1f and %.3f fast", strolls, longest, ticks, highest, fastest)
+		if strolls < ticks/300 || strolls > ticks/100 || high[0] > strolls/3 || min(high[1], high[2], high[3]) < strolls/10 {
+			b.t.Errorf("%d strolls in %d ticks, %v of them so many blocks above the ground", strolls, ticks, high)
 		}
-		if n := len(b.sounds("block.stone.step")); n < ticks/400 || n > ticks/150 {
-			b.t.Errorf("%d steps are heard in %d ticks", n, ticks)
-		}
-
-		m.goal, m.until = at(200.5, 70, 0.5), m.age+30
-		b.pass(29)
-		if goal := m.goal; m.until == 0 || goal.X != 200.5 {
-			b.t.Error("it gives up its goal too soon")
-		}
-		if b.pass(1); m.until != 0 && m.goal.X == 200.5 {
-			b.t.Error("it does not give up a goal that is too far away")
-		}
-		m.goal, m.until = at(200.5, 70, 0.5), m.age+30
-		b.witherLure(plus(e.Body.Pos, geom.Vec3{X: 5}))
-		if b.pass(3); m.heads[0].target == 0 || m.until != 0 {
-			b.t.Error("it goes on with its stroll when it has a target")
+		if len(b.sounds("block.stone.step")) == 0 || nodded < ticks/100 {
+			b.t.Errorf("no steps are heard, or it looks around too seldom: in %d ticks", nodded)
 		}
 	})
 }
 
-// TestTurnsOfWithers shows that the body looks at once where it flies.
+// TestTurnsOfWithers shows that the body looks at once where it flies, and that the head follows a target.
 func TestTurnsOfWithers(t *testing.T) {
 	eachVersion(t, func(b *lab) {
 		b.ears.refuse = only("Launching", "Hurting cow")
 		b.witherLure(at(20.5, 64, 0.5))
 		e := b.summon("wither", at(0.5, 64, 0.5), "{}")
-		if b.pass(2); e.Body.Rot.Yaw != 270 && e.Body.Rot.Yaw != -90 {
-			b.t.Errorf("it looks to %v after a quarter turn", e.Body.Rot.Yaw)
+		b.pass(1)
+		for i := 1; i <= 4; i++ {
+			if want := float32(max(-90, -30*i)); e.Body.HeadYaw != want && e.Body.HeadYaw != want+360 {
+				b.t.Errorf("after %d ticks its head looks to %v instead of %v", i, e.Body.HeadYaw, want)
+			}
+			if b.pass(1); e.Body.Rot.Yaw != 270 && e.Body.Rot.Yaw != -90 {
+				b.t.Errorf("it looks to %v after a quarter turn", e.Body.Rot.Yaw)
+			}
+		}
+	})
+}
+
+// TestWaysOfWithers puts a roof above a target: a wither lands on it and stays above the target.
+func TestWaysOfWithers(t *testing.T) {
+	eachVersion(t, func(b *lab) {
+		b.ears.refuse = only("Launching", "Hurting cow")
+		b.fill(12, 68, -8, 28, 68, 8, "obsidian")
+		b.witherLure(at(20.5, 64, 0.5))
+		e := b.summon("wither", at(0.5, 64, 0.5), "{}")
+		m, hunts := b.land.withers.mind(e), 0
+		for range 600 {
+			if b.pass(1); m.way.hunts {
+				hunts++
+			}
+		}
+		if e.Body.Pos.Y != 69 || math.Hypot(e.Body.Pos.X-20.5, e.Body.Pos.Z-0.5) > 4 || hunts == 0 {
+			b.t.Errorf("it is at %v after %d ticks on a way", e.Body.Pos, hunts)
+		}
+		if entities.TargetOf(e) != b.all("cow")[0].ID {
+			b.t.Error("nobody else knows its target")
+		}
+		b.ents.Erase(b.all("cow")[0], entities.Erased)
+		if b.pass(2); m.way.hunts {
+			b.t.Error("it still follows somebody who is gone")
+		}
+	})
+}
+
+// TestWhereWaysBegin puts withers in the upper and in the lower half of a block, whose way to a target begins in different blocks.
+func TestWhereWaysBegin(t *testing.T) {
+	eachVersion(t, func(b *lab) {
+		b.witherLure(at(25.5, 64, 0.5))
+		for y, want := range map[float64]int32{66.4: 66, 66.6: 67} {
+			e := b.summon("wither", at(0.5, y, 0.5), "{}")
+			if b.pass(1); b.land.withers.mind(e).way.whole[0].Y != want {
+				b.t.Errorf("from %v it goes to %v", y, b.land.withers.mind(e).way.whole)
+			}
+			b.ents.Erase(e, entities.Erased)
+		}
+	})
+}
+
+// TestNoWayTwice lets a wither look again for a way that it has just gone, which it takes only when it has given it up.
+func TestNoWayTwice(t *testing.T) {
+	eachVersion(t, func(b *lab) {
+		e, m := b.summon("wither", at(0.5, 70, 0.5), "{}"), &witherMind{}
+		finds := func() int {
+			b.s.witherFinds(b.land, e, m, geom.BlockPos{X: 6, Y: 72}, 0, 40)
+			return len(m.way.places)
+		}
+		if n := finds(); n == 0 {
+			b.t.Fatal("there is no way")
+		}
+		m.way.places = nil // it has come to the end
+		if n := finds(); n != 0 {
+			b.t.Errorf("it goes the same %d steps again", n)
+		}
+		if m.way.stop(); finds() == 0 {
+			b.t.Error("it does not try again after it has given up")
+		}
+	})
+}
+
+// speeds counts how often clients have heard of the speed of somebody.
+func (b *lab) speeds(e *entity.Entity) (n int) {
+	for _, x := range b.news {
+		if m, ok := x.message.(*out.EntityVelocity); ok && m.ID == int32(e.ID) {
+			n++
+		}
+	}
+	return n
+}
+
+// TestWithersStartLow lets one go to a target beside it: it stays on the ground until it has seen that for some ticks, and shoots
+// later still.
+func TestWithersStartLow(t *testing.T) {
+	eachVersion(t, func(b *lab) {
+		b.rules["minecraft:mob_griefing"] = 0
+		b.ears.refuse = only("Launching", "Hurting cow")
+		b.witherLure(at(0.5, 64, 2))
+		waits := map[int]bool{}
+		for i := 0; i < 30 && len(waits) < 2; i++ { // one of two begins a tick later
+			e, n := b.summon("wither", at(0.5, 64, 0.5), "{Invul:5}"), 0
+			for b.pass(5); e.Body.Pos.Z == 0.5 && n < 9; n++ {
+				if b.pass(1); e.Body.Pos.Z == 0.5 && e.Body.Rot.Pitch != 0 {
+					b.t.Error("it looks at a target too early")
+				}
+			}
+			if e.Body.Pos.Y != 64 || math.Abs(e.Body.Pos.Z-0.86) > 1e-5 {
+				b.t.Fatalf("it starts to %v after %d ticks", e.Body.Pos, n)
+			}
+			if b.pass(1); e.Body.Pos.Y != 64 || math.Abs(e.Body.Pos.Z-1.41656) > 1e-5 {
+				b.t.Fatalf("it goes on to %v", e.Body.Pos)
+			}
+			if b.pass(1); math.Abs(e.Body.Pos.Y-64.3) > 1e-5 {
+				b.t.Errorf("it does not rise: %v", e.Body.Pos)
+			}
+			b.land.withers.mind(e).heads[1].next, b.land.withers.mind(e).heads[2].next = 1<<40, 1<<40
+			b.pass(37)
+			was := b.ears.count("Launching wither_skull")
+			if b.pass(1); b.ears.count("Launching wither_skull") != was+1 {
+				b.t.Errorf("the middle head does not shoot 40 ticks after it has begun")
+			}
+			waits[n] = true
+			b.ents.Erase(e, entities.Erased)
+		}
+		if !waits[1] || !waits[2] {
+			b.t.Errorf("they begin after %v ticks", waits)
+		}
+	})
+}
+
+// TestWithersArePushed puts a cow into a wither, which moves away from it.
+func TestWithersArePushed(t *testing.T) {
+	eachVersion(t, func(b *lab) {
+		for _, alone := range []bool{true, false} {
+			e := b.summon("wither", at(0.5, 64, 0.5), "{Invul:100}")
+			e.Body.Vel.X = 0.0029 // slower than 0.003 is no speed at all
+			if !alone {
+				b.summon("cow", at(0.5, 64, 1), "{NoAI:1b}")
+			}
+			b.pass(1)
+			if e.Body.Vel.X != 0 {
+				b.t.Errorf("it slides with %v", e.Body.Vel.X)
+			}
+			if v, want := e.Body.Vel.Z, -0.0707107; alone && v != 0 || !alone && math.Abs(v-want) > 1e-6 {
+				b.t.Errorf("alone %t: it is as fast as %v", alone, e.Body.Vel)
+			}
+			b.ents.Erase(e, entities.Erased)
 		}
 	})
 }
@@ -677,10 +819,10 @@ func TestStepsOfWithers(t *testing.T) {
 		}{{"low", ",Health:100f", true}, {"high", "", false}, {"low and silent", ",Health:100f,Silent:1b", false}} {
 			b.ears.refuse, b.news = only("Launching", "Hurting cow"), nil
 			b.fill(-1, 63, -1, 40, 63, 1, "stone")
-			e, cow := b.summon("wither", at(0.5, 64, 0.5), "{NoGravity:1b"+c.more+"}"), b.witherLure(at(30.5, 64, 0.5))
+			e, cow := b.summon("wither", at(0.5, 64, 0.5), "{NoGravity:1b"+c.more+"}"), b.witherLure(at(20.4, 64, 0.5))
 			b.pass(60)
 			went, steps := e.Body.Pos.X-0.5, len(b.sounds("block.stone.step"))
-			if want := int(went * 0.6); went < 15 || (steps > 0) != c.heard || c.heard && (steps < want-1 || steps > want+1) {
+			if want := int(went * 0.6); went < 12 || (steps > 0) != c.heard || c.heard && (steps < want-1 || steps > want+1) {
 				b.t.Errorf("%s: %d steps for %.1f blocks", c.name, steps, went)
 			}
 			for _, x := range b.sounds("block.stone.step") {
@@ -754,12 +896,20 @@ func TestHitsMakeWithersAngry(t *testing.T) {
 		b.pass(1)
 		m := b.land.withers.mind(e)
 		b.hit(p, e, 5)
-		if m.heads[0].idle != 0 || m.heads[1].idle != 3 || m.heads[2].idle != 3 || m.foe != p.ID || m.breaks != 20 || len(b.sounds("entity.wither.hurt")) != 1 {
+		if m.heads[0].idle != 0 || m.heads[1].idle != 3 || m.heads[2].idle != 3 || m.foe != p.ID || m.breaks != 20 {
 			b.t.Errorf("after a hit it knows %+v", m)
+		}
+		if b.pass(1); len(b.sounds("entity.wither.hurt")) != 1 {
+			b.t.Error("nobody hears that it is hurt")
+		}
+		if n := b.speeds(e); n != 1 {
+			b.t.Errorf("clients hear %d times how fast it is", n)
 		}
 		b.ears.refuse = only("Hurting")
 		entities.LivingOf(e).SetPause(0)
-		if b.hit(p, e, 5); m.heads[1].idle != 3 || len(b.sounds("entity.wither.hurt")) != 1 {
+		idle := m.heads[1].idle
+		b.hit(p, e, 5)
+		if b.pass(1); m.heads[1].idle > idle || len(b.sounds("entity.wither.hurt")) != 1 {
 			b.t.Errorf("after a refused hit it knows %+v", m)
 		}
 		b.ears.refuse, b.ears.calls = nil, nil
@@ -772,8 +922,17 @@ func TestHitsMakeWithersAngry(t *testing.T) {
 				b.t.Errorf("after hit %d in the pause of another one it knows %+v", i, m)
 			}
 		}
-		if b.ears.count("Hurting wither") != 1 || len(b.sounds("entity.wither.hurt")) != 2 {
+		if b.ears.count("Hurting wither") != 1 {
 			b.t.Errorf("others hear of hits that hurt nobody: %v", b.ears.calls)
+		}
+		if b.pass(1); len(b.sounds("entity.wither.hurt")) != 2 {
+			b.t.Error("nobody hears the second hit")
+		}
+		if b.hit(p, e, 9); b.ears.count("Hurting wither") != 2 {
+			b.t.Error("a harder hit in the pause of another one does not hurt")
+		}
+		if b.pass(1); len(b.sounds("entity.wither.hurt")) != 2 {
+			b.t.Error("a harder hit in the pause of another one is heard")
 		}
 	})
 }
@@ -923,6 +1082,7 @@ func TestWithersBreakBlocks(t *testing.T) {
 
 func TestWithersBreakOut(t *testing.T) {
 	eachVersion(t, func(b *lab) {
+		b.ears.refuse = only("Launching")
 		b.fill(-2, 64, -2, 2, 70, 2, "stone")
 		e := b.summon("wither", at(0.5, 64, 0.5), "{}")
 		b.pass(25)
@@ -1271,6 +1431,176 @@ func TestBarsOfACrowdDoNotAllocate(t *testing.T) {
 		}
 		if many := testing.AllocsPerRun(20, func() { b.s.showWithers(b.land) }); many > few {
 			b.t.Errorf("the bar takes %v allocations for one player and %v for 201", few, many)
+		}
+	})
+}
+
+// TestWithersGiveUp puts a wall with a window between a wither and its target. It gives up a place that it has not come to in
+// 101 ticks, unless it has flown 9 blocks in that time. Up to 26.3 it has 100 ticks for each block to that place.
+// swift is the data of a wither with these speeds in the air and on the ground.
+func swift(flies, walks string) string {
+	return `{attributes:[{id:"minecraft:flying_speed",base:` + flies + `d},{id:"minecraft:movement_speed",base:` + walks + `d}]}`
+}
+
+// TestWithersGiveUp lets withers fly at walls with a window, behind which their target is so many blocks away. The ticks are those of
+// official ones.
+func TestWithersGiveUp(t *testing.T) {
+	eachVersion(t, func(b *lab) {
+		b.rules["minecraft:mob_griefing"] = 0
+		b.ears.refuse = only("Launching")
+		for _, c := range []struct {
+			speed            string
+			wall, behind     int32
+			patient, watches int // up to 26.3 and after that, 0 for not at all
+		}{{"0.6", 12, 13, 269, 109}, {"0.6", 13, 13, 269, 210}, {"0.3", 6, 5, 0, 211}, {"0.9", 14, 5, 165, 114}, {"0.9", 24, 5, 201, 201}, {"1.2", 12, 5, 126, 114}, {"1.2", 22, 5, 152, 108}} {
+			want := c.watches
+			if b.s.data.Version.Data <= version263 {
+				want = c.patient
+			}
+			b.fill(c.wall, 64, -10, c.wall, 73, 10, "stone")
+			b.fill(c.wall, 65, 0, c.wall, 66, 0, "air")
+			pig := b.summon("pig", at(float64(c.wall+c.behind)+0.5, 64, 0.5), "{NoAI:1b,PersistenceRequired:1b}")
+			e := b.summon("wither", at(0.5, 64, 0.5), swift(c.speed, "0.6"))
+			n, weightless := 30, func() bool { is, _ := e.Meta[b.s.known.weightless].(bool); return is }
+			for b.pass(n); weightless() && n < 300; n++ { // before that it needs no way while it sees the target
+				b.pass(1)
+			}
+			if n != want && (want != 0 || n < 300) {
+				b.t.Errorf("behind the wall at %d with speed %s it gives up after %d ticks, want %d", c.wall, c.speed, n, want)
+			}
+			if b.pass(1); !weightless() {
+				b.t.Error("it does not try again at once")
+			}
+			b.ents.Erase(pig, entities.Erased)
+			b.ents.Erase(e, entities.Erased)
+			b.fill(c.wall, 64, -10, c.wall, 73, 10, "air")
+		}
+	})
+}
+
+// TestForceOfWithers compares the force of withers on a way, which their attributes decide.
+func TestForceOfWithers(t *testing.T) {
+	eachVersion(t, func(b *lab) {
+		for _, c := range []struct {
+			flies, walks string
+			air, ground  float64
+		}{{"0.6", "0.6", 0.012, 0.36}, {"0.3", "0.6", 0.006, 0.36}, {"1.2", "0.6", 0.01414, 0.36}, {"0.6", "0.3", 0.012, 0.09}, {"0.6", "1.2", 0.012, 0.84853}} {
+			e := b.summon("wither", at(0.5, 70, 0.5), swift(c.flies, c.walks))
+			if air, ground := b.s.witherDrives(e, false), b.s.witherDrives(e, true); math.Abs(air-c.air) > 1e-5 || math.Abs(ground-c.ground) > 1e-5 {
+				b.t.Errorf("speeds %s and %s give %v in the air and %v from the ground", c.flies, c.walks, air, ground)
+			}
+			b.ents.Erase(e, entities.Erased)
+		}
+	})
+}
+
+// TestWithersStayAtWalls puts a target close behind a high wall: official withers never get over it.
+func TestWithersStayAtWalls(t *testing.T) {
+	eachVersion(t, func(b *lab) {
+		b.rules["minecraft:mob_griefing"] = 0
+		b.ears.refuse = only("Launching")
+		b.fill(12, 64, -10, 12, 73, 10, "stone")
+		b.fill(12, 65, 0, 12, 66, 0, "air")
+		b.witherLure(at(17.5, 64, 0.5))
+		e := b.summon("wither", at(0.5, 64, 0.5), "{}")
+		for n := range 600 {
+			if b.pass(1); e.Body.Pos.Y > 70 || e.Body.Pos.X > 12 {
+				b.t.Fatalf("after %d ticks it is at %v", n+1, e.Body.Pos)
+			}
+		}
+	})
+}
+
+// TestWithersRest counts the places at which a wither looks that has come to the end of its way: none until something changes.
+func TestWithersRest(t *testing.T) {
+	eachVersion(t, func(b *lab) {
+		b.rules["minecraft:mob_griefing"] = 0
+		b.ears.refuse = only("Launching")
+		b.fill(8, 68, -6, 36, 68, 6, "stone")
+		b.witherLure(at(30.5, 64, 0.5))
+		b.summon("wither", at(0.5, 64, 0.5), "{}")
+		looked := func(ticks int) int {
+			b.land.paths.Looked = 0
+			b.pass(ticks)
+			return b.land.paths.Looked
+		}
+		b.pass(600)
+		if n := looked(100); n != 0 {
+			b.t.Errorf("it looks at %d places while it rests", n)
+		}
+		b.fill(20, 80, 0, 20, 80, 0, "stone")
+		if n := looked(1); n == 0 {
+			b.t.Error("it does not look again when a block has changed")
+		}
+	})
+}
+
+// TestWithersShootFromWhereTheyWere looks at the skulls of one that flies past: they leave its head before it moves, and look
+// where it has looked.
+func TestWithersShootFromWhereTheyWere(t *testing.T) {
+	eachVersion(t, func(b *lab) {
+		b.rules["minecraft:mob_griefing"] = 0
+		b.fill(-1, 63, -1, 25, 63, 1, "stone")
+		b.witherLure(at(20.5, 64, 0.5))
+		e, shots := b.summon("wither", at(0.5, 64, 0.5), "{Health:100f}"), 0
+		for range 45 {
+			was, seen := e.Body, len(b.all("wither_skull"))
+			b.pass(1)
+			list := b.all("wither_skull")
+			if len(list) <= seen {
+				continue
+			}
+			skull := list[len(list)-1]
+			for _, o := range list {
+				if o.Age < skull.Age {
+					skull = o
+				}
+			}
+			head, near := skull.Body.Pos, false
+			for i := range 3 {
+				near = near || length(minus(head, skullStart(&entity.Entity{Body: was}, i))) < 1e-6
+			}
+			if shots++; !near || skull.Body.Rot != was.Rot {
+				b.t.Fatalf("a skull starts at %v and looks to %v, the wither was at %v and looked to %v", head, skull.Body.Rot, was.Pos, was.Rot)
+			}
+		}
+		if shots == 0 {
+			b.t.Error("it does not shoot")
+		}
+	})
+}
+
+// TestBlastsReachWithersLate lets a skull explode beside a wither: that moves it only in the next tick.
+func TestBlastsReachWithersLate(t *testing.T) {
+	eachVersion(t, func(b *lab) {
+		b.rules["minecraft:mob_griefing"] = 0
+		b.ears.refuse = only("Launching")
+		b.fill(2, 121, 0, 2, 122, 0, "obsidian")
+		e, other := b.summon("wither", at(0.5, 122, 0.5), "{}"), b.summon("wither", at(-60.5, 122, 0.5), "{}")
+		b.land.withers.mind(e).starts, b.land.withers.mind(other).starts = 1<<40, 1<<40 // they only fall
+		b.summon("wither_skull", at(1.5, 121.8, 0.5), "{Motion:[0.3d,0d,0d],acceleration_power:0d}")
+		b.until("the skull explodes", 20, func() bool { return b.ears.count("Exploding wither_skull") > 0 })
+		off := geom.Vec3{X: 61}
+		if d := minus(minus(e.Body.Pos, other.Body.Pos), off); length(d) > 1e-9 || length(minus(e.Body.Vel, other.Body.Vel)) < 0.01 {
+			b.t.Errorf("in the same tick it has moved by %v and is as fast as %v, another one %v", d, e.Body.Vel, other.Body.Vel)
+		}
+		if b.pass(1); length(minus(minus(e.Body.Pos, other.Body.Pos), off)) < 0.005 {
+			b.t.Error("it has not moved after the next one")
+		}
+	})
+}
+
+// TestWithersSaveTheirCharge looks at one that never had any, and lowers its greatest health.
+func TestWithersSaveTheirCharge(t *testing.T) {
+	eachVersion(t, func(b *lab) {
+		e := b.summon("wither", at(0.5, 64, 0.5), "{NoAI:1b}")
+		b.pass(1)
+		if left, ok := b.ents.Save(e).Int32(witherChargeKey); left != 0 || !ok {
+			b.t.Error("it does not save how long it charges")
+		}
+		entities.LivingOf(e).SetBase(b.s.known.maxHealth, 100)
+		if b.pass(1); entities.LivingOf(e).Health != 100 {
+			b.t.Errorf("it has %v of 100 health", entities.LivingOf(e).Health)
 		}
 	})
 }

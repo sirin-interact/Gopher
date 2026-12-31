@@ -63,6 +63,11 @@ func TestEntityData(t *testing.T) {
 		}
 		equal(t, "speed of "+motion, cow.Body.Vel, want)
 	}
+	cow.Body.Vel = geom.Vec3{X: -10.5, Y: 2, Z: 10} // pushes can make somebody without a will of its own so fast
+	if err := h.edit(merge(`{NoAI:0b}`)); err != nil {
+		t.Error(err)
+	}
+	equal(t, "speed after other changes", cow.Body.Vel, geom.Vec3{Y: 2, Z: 10})
 
 	if err := h.edit(merge(`{Pos:[4,5.5f,6d],Rotation:[90f,10f]}`)); err != nil {
 		t.Fatal(err)

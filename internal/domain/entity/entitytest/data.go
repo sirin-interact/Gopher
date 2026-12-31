@@ -224,6 +224,19 @@ func New() *registry.Data {
 	tag(d, "painting_variant", "placeable", "alban", "pool", "match", "pointer")
 	register(d, "villager_type", "desert", "plains")
 	register(d, "villager_profession", "farmer", "nitwit", "none")
+	register(d, "point_of_interest_type", "farmer", "home", "meeting")
+	tag(d, "point_of_interest_type", "acquirable_job_site", "farmer")
+	tag(d, "point_of_interest_type", "village", "farmer", "home", "meeting")
+	d.Interests = make([][]registry.State, 3)
+	for s := range d.States {
+		b := d.BlockOf(registry.State(s))
+		part, _ := b.Value(registry.State(s), "part")
+		if b.Key == "minecraft:composter" {
+			d.Interests[0] = append(d.Interests[0], registry.State(s))
+		} else if b.Class == "BedBlock" && part == "head" {
+			d.Interests[1] = append(d.Interests[1], registry.State(s))
+		}
+	}
 	register(d, "dimension_type", "overworld", "the_nether")
 	d.Reg["minecraft:dimension_type"].Values = []*nbt.Compound{
 		nbt.NewCompound(), nbt.NewCompound().PutBool("has_fixed_time", true),
