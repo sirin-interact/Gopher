@@ -486,7 +486,9 @@ func (h *hoard) act() {
 		h.items[0].n, h.depth = h.items[0].n+h.leads()-was, depth
 	case n < 41 && h.depth == 0 && len(h.players) > 1:
 		h.did("%s leaves", p.Name)
+		h.depth = deepestDeed // what it throws after it was saved would be there twice
 		h.away = append(h.away, h.leaves(p))
+		h.depth = 0
 	case n < 43 && !LivingOf(e).Dead():
 		h.dispense(e)
 	case up:

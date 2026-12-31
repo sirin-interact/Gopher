@@ -24,6 +24,10 @@ func only(kinds ...Kind) (c Costs) {
 // drift is spread for those that need no ground.
 func (f *Finder) drift(i int32) {
 	at := f.nodes[i].at
+	if f.who.Dives {
+		f.enter(i, up(at, 1), straightOn)
+		f.enter(i, up(at, -1), straightOn)
+	}
 	var next [4]int32
 	for k, w := range ways[:4] {
 		next[k] = f.enter(i, geom.BlockPos{X: at.X + w[0], Y: at.Y, Z: at.Z + w[1]}, straightOn)
@@ -35,8 +39,10 @@ func (f *Finder) drift(i int32) {
 		w := ways[4+k]
 		f.enter(i, geom.BlockPos{X: at.X + w[0], Y: at.Y, Z: at.Z + w[1]}, diagonal)
 	}
-	f.enter(i, up(at, 1), straightOn)
-	f.enter(i, up(at, -1), straightOn)
+	if !f.who.Dives {
+		f.enter(i, up(at, 1), straightOn)
+		f.enter(i, up(at, -1), straightOn)
+	}
 }
 
 // enter goes from a node to a place next to it. It returns noNode when nobody can be there.

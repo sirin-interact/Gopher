@@ -36,15 +36,18 @@ func staysAfloat(rank int8) goal {
 }
 
 // stroll takes a being somewhere now and then, while a player is not too far away.
-func stroll(rank int8, pace float64) goal {
-	const every, patience = 60, 100
+func stroll(rank int8, pace float64) goal { return strolls(rank, 60, pace) }
+
+// strolls is stroll for those that do it at one of so many checks.
+func strolls(rank int8, every int32, pace float64) goal {
+	const patience = 100
 	return goal{name: "water_avoiding_random_stroll", rank: rank, uses: walks, begin: func(t *thought) bool {
 		m := &t.m.mind
 		if m.idle >= patience && !t.m.kind.roves || len(t.e.Riders) > 0 || m.dice.below(every) != 0 || !t.mayLook() {
 			return false
 		}
 		side := int32(10)
-		if t.m.fluids.Water > 0 {
+		if t.m.fluids.Water > 0 && !t.m.kind.strict {
 			side = 15
 		}
 		to, ok := t.place(side, 7, nil)

@@ -44,7 +44,7 @@ func (s *Entities) newLogic(e *entity.Entity) *Mob {
 	e.Logic = m
 	_, m.eyes = s.Types.Size(e.Type, e.Body.Pose, false)
 	if m.kind != nil {
-		if m.kind.calls > 0 {
+		if m.kind.calls > 0 && !m.kind.prompt {
 			m.mind.quiet = -m.mind.dice.below(m.kind.calls)
 		}
 		if m.kind.nature != nil {

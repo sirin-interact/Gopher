@@ -243,7 +243,7 @@ func (t *thought) steer() {
 		}
 		b.Rot.Yaw = turned(geom.Rot{Yaw: towards(b.Rot.Yaw, yawTo(d), sharpestTurn)}).Yaw
 		t.gait.ahead, t.gait.pace = float64(speed), speed
-		if t.blocked(d) {
+		if !(m.kind.strict && t.free()) && t.blocked(d) {
 			t.gait.jump, w.hopping = true, true
 		}
 	}
@@ -450,7 +450,11 @@ func (t *thought) finds(to geom.Vec3, pace float64, reach int32) bool {
 
 // leave is walk for a goal that begins with it. It returns whether there is a way at least part of the distance.
 func (t *thought) leave(to geom.Vec3, pace float64) bool {
-	t.walk(to, pace, 1)
+	reach := int32(1)
+	if t.m.kind.strict && t.free() {
+		reach = 0
+	}
+	t.walk(to, pace, reach)
 	return t.looked && t.walking()
 }
 
@@ -458,6 +462,10 @@ func (t *thought) leave(to geom.Vec3, pace float64) bool {
 func (t *thought) follow() {
 	m, b := &t.m.mind, t.legs()
 	if !t.walking() || m.unsure {
+		return
+	}
+	if t.m.kind.strict && t.free() {
+		t.seaFollows()
 		return
 	}
 	next, inset := m.way[m.at], t.inset()

@@ -15,6 +15,8 @@ type Walker struct {
 	Climb         float64
 	Swims         bool // stays at the surface of water
 	Free          bool // needs no ground
+	Dives         bool // rather goes up or down than to a side when both are as good, only with Free
+	Surfaces      bool // also gets into the air right above water
 	Costs         *Costs
 }
 
@@ -30,6 +32,7 @@ const (
 	mostCells  = tableSize / 2
 	farthest   = 120 // blocks from the start, to fit into a key
 	openBelow  = 0.5
+	surfacing  = 1.0 // what it costs to leave the water
 	noNode     = -1
 	straightOn = 1.0
 	diagonal   = math.Sqrt2
@@ -177,6 +180,9 @@ func (f *Finder) judge(p geom.BlockPos) (Kind, float32) {
 			for dy := range f.who.Height {
 				k := f.stand(geom.BlockPos{X: p.X + dx, Y: p.Y + dy, Z: p.Z + dz}, dy == 0)
 				c := costs[k]
+				if k == Open && c < 0 && f.who.Surfaces && f.kindAt(up(p, -1)) == Water {
+					c = surfacing
+				}
 				if k == Fence || c < 0 {
 					return k, -1
 				}

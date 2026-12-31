@@ -44,11 +44,18 @@ func (s *Entities) swing(e *entity.Entity) {
 
 // strikes is a hit with a mob's own hands, or with what it holds.
 func strikes(s *Entities, e *entity.Entity, m *Mob, d *deed) {
+	if alive(s.roomOf(e).ents.ByID(d.other)) {
+		s.swing(e)
+		pokes(s, e, m, d)
+	}
+}
+
+// pokes is strikes without an arm that anybody sees.
+func pokes(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	o := s.roomOf(e).ents.ByID(d.other)
 	if !alive(o) {
 		return
 	}
-	s.swing(e)
 	weapon := m.Gear[MainHand]
 	src := Source{Type: s.damageOf(weapon, mobAttack), By: e}
 	if !s.Hurt(o, src, s.sharpened(weapon, o, src, s.hitsFor(e, m, o))) {

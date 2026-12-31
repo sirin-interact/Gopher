@@ -24,8 +24,8 @@ func batches() []batch {
 
 // rovers are the classes of those that stroll however far away all players are.
 var rovers = [...]string{
-	"Armadillo", "Axolotl", "Breeze", "Camel", "CamelHusk", "CopperGolem", "Creaking", "Frog", "Goat", "Hoglin", "IronGolem", "Piglin", "PiglinBrute", "Sniffer",
-	"Villager", "Warden", "Zoglin",
+	"Armadillo", "Axolotl", "Breeze", "Camel", "CamelHusk", "CopperGolem", "Creaking", "Frog", "Goat", "Hoglin", "IronGolem", "Nautilus", "Piglin", "PiglinBrute", "Sniffer",
+	"Villager", "Warden", "ZombieNautilus", "Zoglin",
 }
 
 // allKinds returns every species and projectile by class.

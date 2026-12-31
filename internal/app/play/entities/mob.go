@@ -288,6 +288,9 @@ func (t *thought) live() {
 	if f.noticed {
 		t.plan(deed{do: feelsBlocks})
 	}
+	if f.up.top > 0 {
+		t.foams(&f.up)
+	}
 	if m.kind.flutters && !b.OnGround && b.Vel.Y < 0 {
 		b.Vel.Y *= flutter
 	}

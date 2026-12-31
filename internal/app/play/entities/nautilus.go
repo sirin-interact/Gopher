@@ -17,10 +17,11 @@ const (
 	nautilusBottom = 38
 	nautilusTop    = 58
 	nautilusCruise = 0.325 // blocks per tick, for each point of its speed
-	nautilusLazy   = 0.3   // pace without a rider
+	nautilusLazy   = 0.34  // pace without a rider
 	nautilusCalls  = 120
-	nautilusTames  = 3   // one of so many
-	nautilusHunts  = 100 // one of so many checks finds prey
+	nautilusTames  = 3    // one of so many
+	nautilusPeace  = 2400 // least ticks between two hunts for a pufferfish, and at most half of that more
+	nautilusScents = 10.0 // blocks to a pufferfish that it hunts then
 	nautilusFree   = 32.0
 	nautilusBound  = 16.0 // blocks from home with a saddle
 	nautilusSlack  = 1.25 // how much faster than allowed the client of a rider may go
@@ -39,7 +40,7 @@ const (
 	nautilusHits   = 0.3  // blocks around its box
 
 	nautilusBreath = 40 // ticks
-	nautilusRenews = 20
+	nautilusRenews = 40
 	nautilusAsks   = 20 // ticks between two looks at whom its rider hunts
 )
 
@@ -50,14 +51,14 @@ const nautilusGives Dose = "NAUTILUS"
 type Nautilus struct {
 	Tame
 	ridden
-	seaStrokes
+	seaDips
 	Dashing bool
 
-	dash   int32 // ticks that its own dash still takes
-	drifts bool  // swims backwards
-	homed  bool
-	home   geom.Vec3
-	rider  entity.ID // whose breath it holds
+	dash  int32 // ticks that its own dash still takes
+	hunts int32 // age at which it looks for a pufferfish, 0 for not yet known
+	homed bool
+	home  geom.Vec3
+	rider entity.ID // whose breath it holds
 }
 
 func (x *Nautilus) shares() bool { return true }
@@ -71,7 +72,8 @@ func (x *Nautilus) show(s *Entities, e *entity.Entity) {
 }
 
 func nautilus(prey *[]registry.ID) *species {
-	k := nautilusLike("nautilus", nautilusCharge, prey)
+	k := nautilusLike("nautilus", nautilusCharge)
+	k.hunts = append(k.hunts, nautilusHunts(2, prey))
 	k.goals = append(k.goals, breeds(3, nautilusLazy), followsParent(6, nautilusLazy))
 	k.breeds = true
 	k.airs = func(t *thought) bool { return t.gaspsAshore(driedOut) }
@@ -82,33 +84,35 @@ func nautilus(prey *[]registry.ID) *species {
 	return k
 }
 
-func zombieNautilus(prey *[]registry.ID) *species {
-	k := nautilusLike("zombie_nautilus", zombieCharge, prey)
+func zombieNautilus() *species {
+	k := nautilusLike("zombie_nautilus", zombieCharge)
 	k.gills, k.burns, k.shade, k.lurks = true, true, BodyArmor, true
 	k.balks = func(s *Entities, e *entity.Entity, m *Mob) bool { return m.mind.target != 0 || monsterRides(s, e, m) }
 	return k
 }
 
-func nautilusLike(voice string, charge float64, prey *[]registry.ID) *species {
+func nautilusLike(voice string, charge float64) *species {
 	swim := key.Key("minecraft:entity." + voice + ".swim")
 	small := swim
 	if voice == "nautilus" {
 		small = "minecraft:entity.baby_nautilus.swim"
 	}
 	return &species{
-		hunts: []goal{strikesBack(1, false), huntsAny(2, nautilusHunts, prey, nil)},
-		goals: []goal{nautilusFights(2, charge), heels(4, nautilusLazy), tempted(5, nautilusLazy), nautilusGoesHome(7), nautilusDrifts(8), watches(9, 6)},
+		hunts: []goal{strikesBack(1, false)},
+		goals: []goal{nautilusFights(2, charge), heels(4, nautilusLazy), tempted(5, nautilusLazy), nautilusGoesHome(7), strolls(8, 1, nautilusLazy), watches(9, 6)},
 		costs: path.Wet, voice: voice, loud: 1, calls: nautilusCalls, worth: 1, diet: "minecraft:nautilus_food", nature: func() nature { return &Nautilus{} },
 		act: func(t *thought) {
-			name := swim
-			if t.m.Baby() {
-				name = small
-			}
-			t.m.Nature.(*Nautilus).swims(t, name, seaSplash)
+			t.m.Nature.(*Nautilus).dips(t, seaSplash)
 			nautilusActs(t)
 		},
 		hooks: hooks{
-			roams: swims, cruise: nautilusCruise, moves: nautilusMoves, uses: nautilusUses, sound: nautilusSound(voice), shrill: voice == "nautilus", clings: true,
+			roams: swims, cruise: nautilusCruise, strict: true, prompt: true, slack: true, moves: nautilusMoves, uses: nautilusUses, sound: nautilusSound(voice), shrill: voice == "nautilus", clings: true,
+			strokes: func(m *Mob) key.Key {
+				if m.Baby() {
+					return small
+				}
+				return swim
+			},
 			balks:  func(_ *Entities, _ *entity.Entity, m *Mob) bool { return m.mind.target != 0 },
 			spares: func(t *thought, _ *entity.Entity) bool { return t.m.Baby() || t.m.Nature.(*Nautilus).owned() },
 			wears:  func(m *Mob, slot uint8) bool { return nautilusGears(m) && (slot == Saddle || slot == BodyArmor) },
@@ -214,8 +218,6 @@ func nautilusHeeds(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 
 // --- how it swims -------------------------------------------------------------------------------------------------------
 
-var nautilusSwims = seaMoves(seaTurn)
-
 func nautilusMoves(t *thought, g gait) bool {
 	x, b := t.m.Nature.(*Nautilus), t.b
 	if x.dash > 0 && t.free() && !t.m.Dead() {
@@ -228,30 +230,14 @@ func nautilusMoves(t *thought, g gait) bool {
 		t.seaTurns(b.Vel, sharpestTurn)
 		return true
 	}
-	if !nautilusSwims(t, g) {
-		return false
+	if !t.free() {
+		return t.stride(gait{}, &t.drift)
 	}
-	if x.drifts && g.pace > 0 && t.free() {
-		t.seaTurns(geom.Vec3{X: -b.Vel.X, Y: -b.Vel.Y, Z: -b.Vel.Z}, seaTurn)
+	if !t.led() {
+		b.Vel.Y += t.buoyed()
 	}
-	return true
-}
-
-// nautilusDrifts is stroll backwards.
-func nautilusDrifts(rank int8) goal {
-	g := stroll(rank, nautilusLazy)
-	begin, end := g.begin, g.end
-	g.begin = func(t *thought) bool {
-		x := t.m.Nature.(*Nautilus)
-		x.drifts = begin(t)
-		return x.drifts
-	}
-	g.end = func(t *thought) {
-		if t.m.Nature.(*Nautilus).drifts = false; end != nil {
-			end(t)
-		}
-	}
-	return g
+	t.seaNoses(g, nautilusCruise*(1-seaKeeps))
+	return t.seaGlides(0)
 }
 
 func nautilusGoesHome(rank int8) goal {
@@ -262,6 +248,31 @@ func nautilusGoesHome(rank int8) goal {
 		}
 		return x.owned() && x.homed && between(x.home, t.b.Pos) > reach*reach && t.mayLook() && t.leave(x.home, nautilusLazy)
 	}, stay: walking, end: halts}
+}
+
+// nautilusHunts lets a wild one dash once at a pufferfish that is near when some minutes are over. Then it waits as long again.
+func nautilusHunts(rank int8, prey *[]registry.ID) goal {
+	return goal{rank: rank, uses: aims, begin: func(t *thought) bool {
+		x := t.m.Nature.(*Nautilus)
+		if x.hunts != 0 && t.e.Age < x.hunts {
+			return false
+		}
+		due := x.hunts != 0
+		if x.hunts = t.e.Age + nautilusPeace + t.m.mind.dice.below(nautilusPeace/2+1); !due || t.e.Age < x.rested {
+			return false
+		}
+		o := t.closestOf(*prey, nautilusScents, nautilusScents, func(o *entity.Entity, _ *Mob) bool {
+			return between(o.Body.Pos, t.b.Pos) < nautilusScents*nautilusScents && t.fair(o) != nil && t.sees(o)
+		})
+		if o == nil {
+			return false
+		}
+		t.aim(o, AtPrey)
+		return true
+	}, stay: func(t *thought) bool {
+		x := t.m.Nature.(*Nautilus)
+		return keeps(t) && (x.dash > 0 || t.e.Age >= x.rested)
+	}, end: gives}
 }
 
 // nautilusFights lets it dash at its prey, again and again.

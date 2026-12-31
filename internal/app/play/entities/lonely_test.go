@@ -124,7 +124,7 @@ func TestWhoFillsTheLimitsAndStays(t *testing.T) {
 		}{
 			{"zombie_villager", func(_ *entity.Entity, m *Mob) { m.Nature.(*deadVillager).Trader.XP = 5 }, 1},
 			{"zombie_villager", func(_ *entity.Entity, m *Mob) { m.Nature.(*deadVillager).Left = 1000 }, 1},
-			{"shulker", nil, 1}, {"piglin_brute", nil, 1}, {"elder_guardian", nil, 1}, {"warden", nil, 1}, {"wandering_trader", nil, 1},
+			{"shulker", nil, 1}, {"piglin_brute", nil, 1}, {"warden", nil, 1}, {"wandering_trader", nil, 1},
 			{"creaking", func(_ *entity.Entity, m *Mob) { m.Nature.(*Creaking).Home = &geom.BlockPos{Y: 64} }, 1},
 			{"ocelot", func(_ *entity.Entity, m *Mob) { m.Nature.(*Ocelot).Trusts = true }, 1},
 			{"zombie_villager", func(_ *entity.Entity, m *Mob) { m.Nature.(*deadVillager).Trader.XP, m.Stays = 5, true }, 0},

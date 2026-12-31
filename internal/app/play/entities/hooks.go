@@ -51,10 +51,17 @@ type hooks struct {
 	sound func(m *Mob, sound string) (name key.Key, volume, pitch float32) // "" is silence
 	balks func(s *Entities, e *entity.Entity, m *Mob) bool                 // takes no lead now
 
+	strokes func(m *Mob) key.Key // its sound while it swims, nil for none
+
 	roams  medium
 	cruise float64   // blocks per tick at a pace of 1, for each point of its speed, of those that roam freely
 	cube   *cube     // nil for all but cubes that are no slimes
 	drifts bool      // currents carry it although it roams freely
+	strict bool      // in the water it keeps to the places of its way, and swims in its moves hook
+	slack  bool      // it gets to these places also from a little farther away, and goes up or down before it goes to a side
+	airy   bool      // its ways in the water may end right above it
+	tires  bool      // before 26.4 it gives a way up after a while
+	prompt bool      // calls for the first time soon after its birth
 	hurry  float64   // how much faster its babies are, as a share
 	rides  *riding   // nil: nobody rides it by hand
 	dreads key.Key   // tag of the damage it runs from, "" for the usual one
