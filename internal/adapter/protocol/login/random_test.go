@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"math/rand/v2"
 	"net"
 	"sync"
@@ -25,14 +24,16 @@ type cable struct {
 	net.Conn
 	out   chan []byte
 	delay func() time.Duration
+	over  chan struct{} // closed when everything is delivered
 
 	mu     sync.Mutex
 	closed bool
 }
 
 func newCable(c net.Conn, delay func() time.Duration) *cable {
-	x := &cable{Conn: c, out: make(chan []byte, 4096), delay: delay}
+	x := &cable{Conn: c, out: make(chan []byte, 4096), delay: delay, over: make(chan struct{})}
 	go func() {
+		defer close(x.over)
 		for b := range x.out {
 			time.Sleep(x.delay())
 			if _, err := c.Write(b); err != nil {
@@ -247,9 +248,13 @@ func TestLoginsAtRandom(t *testing.T) {
 			if o.session != nil {
 				joined++
 			}
-			mine.Close()
-			others.Close()
-			io.Copy(io.Discard, b)
+			cancel()
+			for _, x := range []*cable{mine, others} {
+				x.Close()
+				x.Conn.Close() // nobody reads any more
+				<-x.over
+			}
+			time.Sleep(time.Minute) // for the plugin that is late
 		})
 		if t.Failed() {
 			t.FailNow()
