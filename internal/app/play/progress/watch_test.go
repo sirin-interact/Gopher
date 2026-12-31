@@ -5,6 +5,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/sirin-interact/gopher/internal/app/play/container"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/port/fake"
 	"github.com/sirin-interact/gopher/internal/app/tick"
@@ -14,6 +15,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/text"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 	"github.com/sirin-interact/gopher/internal/platform/clock"
 	"github.com/sirin-interact/gopher/internal/platform/spin"
@@ -22,20 +24,24 @@ import (
 
 func TestTickAndLocation(t *testing.T) {
 	s := noticing(t, map[string][2]string{"tick": {"tick", ""}, "location": {"location", ""}}, nil)
-	list := []*person{s.enter("Alice"), s.enter("Bob")}
-	counts, last := map[string]int{}, [2]uint64{}
-	for range 40 {
+	list, ticks, places := []*person{s.enter("Alice")}, 0, [2][]int{}
+	for n := range 60 {
+		if n == 7 {
+			list = append(list, s.enter("Bob"))
+		}
 		s.turns(1, list...)
 		for i, p := range list {
 			for _, name := range s.noticed(p) {
-				if counts[name]++; name == "a:location" {
-					last[i] = s.now
+				if name == "a:tick" {
+					ticks++
+				} else {
+					places[i] = append(places[i], n+1)
 				}
 			}
 		}
 	}
-	if counts["a:tick"] != 80 || counts["a:location"] != 4 || last[0] == last[1] {
-		t.Errorf("two players had %v in 40 ticks, the last places in ticks %v", counts, last)
+	if ticks != 60+53 || !slices.Equal(places[0], []int{20, 40, 60}) || !slices.Equal(places[1], []int{27, 47}) { // from when they came
+		t.Errorf("%d ticks, and places in %v", ticks, places)
 	}
 }
 
@@ -62,6 +68,65 @@ func TestInventoryChangedBesideTheWindow(t *testing.T) {
 		p.inv.Set(x.slot, x.to)
 		s.turns(2, p)
 		s.expect(p, x.about, x.want...)
+	}
+}
+
+// A window that opens shows what the player carries, and all of it counts as if it had just come.
+func TestOpenedWindowsShowWhatIsCarried(t *testing.T) {
+	s := noticing(t, map[string][2]string{"any": {"inventory_changed", ""}, "stone": {"inventory_changed", `{"items":[{"items":"stone"}]}`}}, nil)
+	p := s.enter("Alice")
+	p.inv.Set(0, s.stack("stone", 1))
+	p.inv.Set(20, s.stack("stick", 1))
+	look := func(about string, want int) {
+		t.Helper()
+		if want > 0 && s.Idles(p.Player, s.now) {
+			t.Errorf("%s: nobody looks", about)
+		}
+		s.look(s.players[p.ID], s.now)
+		if got := len(s.players[p.ID].pending); got != want {
+			t.Errorf("%s: %d are met, want %d", about, got, want)
+		}
+		s.noticed(p)
+	}
+	look("two stacks", 3)
+	look("nothing", 0)
+	open := func(w *container.Window) { p.screen.Open(w, text.Text{}) }
+	open(p.screen.CraftingTable(container.Station{}))
+	look("a crafting table", 3)
+	look("the same", 0)
+	open(p.screen.CraftingTable(container.Station{}))
+	p.inv.Set(1, s.stack("stick", 1))
+	p.inv.Set(20, item.Stack{})
+	look("another one, with a stack that moved", 4)
+	p.screen.Close(container.ByPlugin)
+	look("closed", 0)
+	open(p.screen.Lectern(container.Station{}, container.NewLectern(s.env.Items), nil))
+	look("a lectern, which shows nothing of it", 0)
+}
+
+// Every slot that changes counts, but what is taken out of several slots at once is one change.
+func TestSlotsThatChangeTogether(t *testing.T) {
+	s := noticing(t, map[string][2]string{"any": {"inventory_changed", ""}}, nil)
+	p := s.enter("Alice")
+	for _, x := range []struct {
+		about  string
+		stones [4]int32
+		want   int
+	}{
+		{"three stacks", [4]int32{1, 2, 3}, 3}, {"two of them moved", [4]int32{2, 1, 3}, 2}, {"one gone and one new", [4]int32{0, 1, 3, 1}, 2}, {"all gone", [4]int32{}, 1}, {"nothing", [4]int32{}, 0},
+	} {
+		for i, n := range x.stones {
+			st := item.Stack{}
+			if n > 0 {
+				st = s.stack("stone", n)
+			}
+			p.inv.Set(i, st)
+		}
+		s.look(s.players[p.ID], s.now)
+		if got := len(s.players[p.ID].pending); got != x.want {
+			t.Errorf("%s: %d changes, want %d", x.about, got, x.want)
+		}
+		s.noticed(p)
 	}
 }
 
@@ -325,7 +390,7 @@ func TestEnterBlockOnTheWay(t *testing.T) {
 
 func TestFall(t *testing.T) {
 	s := noticing(t, map[string][2]string{
-		"fell": {"fall_from_height", ""}, "deep": {"fall_from_height", `{"distance":{"y":{"min":15}}}`}, "high": {"fall_from_height", `{"start_position":{"position":{"y":{"min":80}}}}`},
+		"fell": {"fall_from_height", ""}, "deep": {"fall_from_height", `{"distance":{"y":{"min":15}}}`}, "high": {"fall_from_height", `{"start_position":{"position":{"y":{"min":79.9}}}}`},
 	}, nil)
 	below := s.addLevel(1, nether, 1)
 	s.rules["minecraft:fall_damage"] = 0
@@ -347,6 +412,8 @@ func TestFall(t *testing.T) {
 	s.expect(p, "in the air")
 	way(step{64, true})
 	s.expect(p, "from the tower", "deep", "fell", "high")
+	way(step{80, true}, step{79.8, false}, step{64, true})
+	s.expect(p, "it begins after the first tick", "deep", "fell")
 	way(step{64, true}, step{65.2, false}, step{65, false}, step{64, true})
 	s.expect(p, "a jump", "fell")
 	way(step{80, true}, step{79, false})
@@ -355,7 +422,7 @@ func TestFall(t *testing.T) {
 	s.expect(p, "what began in another level", "fell")
 	s.move(p, s.level, 0.5, 80, 0.5)
 	s.blocks.Put(0, 64, 0, "water")
-	way(step{80, true}, step{75, false}, step{64.5, false})
+	way(step{80, true}, step{79.95, false}, step{64.5, false})
 	s.expect(p, "into the water", "deep", "fell", "high")
 	s.blocks.Put(0, 64, 0, "air")
 	s.rules["minecraft:fall_damage"] = 1
@@ -453,7 +520,7 @@ func TestRidingThroughLava(t *testing.T) {
 	s.blocks.Put(0, 64, 0, "lava")
 	s.simulate()
 	s.turns(1, p)
-	s.expect(p, "in lava", "lava")
+	s.expect(p, "the first tick in lava")
 	p.Body.Pos.X = 6.5
 	s.turns(1, p)
 	s.expect(p, "through lava", "far", "lava")
@@ -464,6 +531,8 @@ func TestRidingThroughLava(t *testing.T) {
 	s.blocks.Put(0, 64, 0, "lava")
 	s.simulate()
 	s.turns(1, p)
+	s.expect(p, "the first tick again")
+	s.turns(1, p)
 	s.expect(p, "in lava again", "lava")
 	p.Vehicle, horse.Riders = 0, nil
 	s.turns(1, p)
@@ -471,7 +540,9 @@ func TestRidingThroughLava(t *testing.T) {
 	s.move(p, s.level, 0.5, 66, 0.5)
 	s.mount(p.Entity, horse.Entity)
 	s.turns(1, p)
-	s.expect(p, "on it again", "lava")
+	s.expect(p, "on it again")
+	s.turns(1, p)
+	s.expect(p, "on it for a while", "lava")
 }
 
 func TestEffects(t *testing.T) {
@@ -495,7 +566,8 @@ func TestEffects(t *testing.T) {
 	}{
 		{"speed", speed, potion(0, 100), []string{"changed", "speed"}}, {"a tick less", speed, potion(0, 99), nil},
 		{"drunk again", speed, potion(0, 200), []string{"changed", "speed"}}, {"a stronger one", speed, potion(1, 50), []string{"changed", "fast", "speed"}},
-		{"for ever", speed, potion(1, -1), []string{"changed", "fast", "speed"}}, {"still for ever", speed, potion(1, -1), nil},
+		{"with 1200 ticks left", speed, potion(1, 1201), []string{"changed", "fast", "speed"}}, {"which clients hear of", speed, potion(1, 1200), []string{"changed", "fast", "speed"}},
+		{"a tick later", speed, potion(1, 1199), nil}, {"for ever", speed, potion(1, -1), []string{"changed", "fast", "speed"}}, {"still for ever", speed, potion(1, -1), nil},
 		{"the same from a beacon", speed, Effect{Amplifier: 1, Ticks: -1, Ambient: true}, []string{"beacon", "changed", "fast", "speed"}},
 		{"back again", speed, potion(1, -1), []string{"changed", "fast", "speed"}},
 		{"levitation", lift, potion(0, 9), []string{"changed", "fast", "speed"}},
@@ -549,7 +621,7 @@ func TestGiversOfEffects(t *testing.T) {
 		{"a shorter one", func() { gives(cow, 100, 50, &plugin{}) }, nil}, {"its own", func() { gives(p.Entity, 100, 200, &plugin{}) }, []string{"changed", "self"}},
 		{"of nobody", func() { gives(nil, 200, 300, &plugin{}) }, []string{"changed"}}, {"a forbidden one", func() { gives(cow, 300, 400, &plugin{refuses: true}) }, nil},
 		{"the end", func() { delete(works, speed) }, []string{"changed"}},
-		{"of a cow, and gone at once", func() { gives(cow, 0, 100, &plugin{}); delete(works, speed) }, nil},
+		{"of a cow, and gone at once", func() { gives(cow, 0, 100, &plugin{}); delete(works, speed) }, []string{"changed", "cow"}},
 		{"of nobody after that", func() { gives(nil, 0, 100, &plugin{}) }, []string{"changed"}}, {"the end of that", func() { delete(works, speed) }, []string{"changed"}},
 		{"of a cow in another level", func() {
 			gives(cow, 0, 100, &plugin{})
@@ -559,6 +631,39 @@ func TestGiversOfEffects(t *testing.T) {
 		x.do()
 		s.turns(1, p)
 		s.expect(p, x.about, x.want...)
+	}
+}
+
+// Every change within a tick counts, but the end of all effects at once is one change.
+func TestEveryChangeOfEffects(t *testing.T) {
+	works := map[registry.ID]Effect{}
+	s := noticing(t, map[string][2]string{"changed": {"effects_changed", ""}}, func(e *Env) {
+		e.Effect = func(_ *entities.Player, id registry.ID) (Effect, bool) { x, ok := works[id]; return x, ok }
+	})
+	p, hears := s.enter("Alice"), s.Beings(nil)
+	speed, haste := s.data.ID("minecraft:mob_effect", "minecraft:speed"), s.data.ID("minecraft:mob_effect", "minecraft:haste")
+	gives := func(id registry.ID) {
+		hears.Afflicting(p.Entity, entities.Effect{ID: id}, entities.Effect{ID: id, Ticks: 100}, entities.Affliction{}, false)
+		works[id] = Effect{Ticks: 100}
+	}
+	ends := func(id registry.ID, all bool) {
+		hears.Afflicting(p.Entity, entities.Effect{ID: id, Ticks: 100}, entities.Effect{ID: id}, entities.Affliction{Clear: all}, true)
+		delete(works, id)
+	}
+	for _, x := range []struct {
+		about string
+		do    func()
+		want  int
+	}{
+		{"two at once", func() { gives(speed); gives(haste) }, 2}, {"both taken away", func() { ends(speed, true); ends(haste, true) }, 1},
+		{"given and gone", func() { gives(speed); ends(speed, false) }, 2}, {"nothing", func() {}, 0},
+	} {
+		x.do()
+		s.look(s.players[p.ID], s.now)
+		if got := len(s.players[p.ID].pending); got != x.want {
+			t.Errorf("%s: %d changes, want %d", x.about, got, x.want)
+		}
+		s.noticed(p)
 	}
 }
 
@@ -668,6 +773,7 @@ func TestLookIsCheap(t *testing.T) {
 	tick := func() {
 		for range placeEvery {
 			s.now++
+			p.Age++
 			if s.Begin(s.now); !s.Idles(p.Player, s.now) {
 				s.Turn(p.Player, s.now)
 			}

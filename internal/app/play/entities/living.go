@@ -531,6 +531,11 @@ func (s *Entities) play(e *entity.Entity, name key.Key, volume, pitch float32, a
 	s.soundExcept(s.Level(e), e.Body.Pos, name, source, volume, pitch, except)
 }
 
+// Pocket lets everybody around hear that somebody was given an item without picking it up.
+func (s *Entities) Pocket(e *entity.Entity) {
+	s.play(e, "minecraft:entity.item.pickup", 0.2, (s.rand.Float32()-s.rand.Float32())*1.4+2, true)
+}
+
 func (s *Entities) sourceOf(e *entity.Entity) uint8 {
 	switch l := e.Logic.(type) {
 	case *Player:

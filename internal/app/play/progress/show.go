@@ -14,17 +14,24 @@ import (
 // view is what the client of a player knows.
 type view struct {
 	shown   []bool                // by advancement, nil before the first message
-	changes map[*advancement]bool // since the last message, true for those that may pop up
+	changes map[*advancement]int  // since the last message, by when each may pop up, 0 for never
+	count   int                   // of all changes since then
+	quiet   int                   // the last one that must not pop up, and neither must those before it
 	moved   map[*advancement]bool // roots of tabs whose advancements have other places than the client knows
 	tab     key.Key               // that the player opened last
 }
 
 // changed is told when a criterion of an advancement was met or taken back. quiet ones do not pop up.
 func (st *state) changed(a *advancement, quiet bool) {
-	if st.view.changes == nil {
-		st.view.changes = map[*advancement]bool{}
+	v := &st.view
+	if v.changes == nil {
+		v.changes = map[*advancement]int{}
 	}
-	st.view.changes[a] = st.view.changes[a] || !quiet
+	if v.count++; quiet {
+		v.quiet, v.changes[a] = v.count, max(v.changes[a], 0)
+	} else {
+		v.changes[a] = v.count
+	}
 }
 
 // redraw is told when something new in a tab has moved the rest.
@@ -55,7 +62,12 @@ func (s *Service) showAdvancements(st *state) {
 			tabs = append(tabs, root)
 		}
 	}
-	calm, loud := &out.Advancements{Reset: first}, &out.Advancements{Toasts: true}
+	// All goes out in one message. What must not pop up needs one of its own before it, which then also brings and removes.
+	loud := &out.Advancements{Reset: first, Toasts: true}
+	calm := loud
+	if !first && len(v.moved)+v.quiet > 0 {
+		calm = &out.Advancements{}
+	}
 	if first {
 		v.shown = make([]bool, s.tree.slots)
 		clear(v.changes)
@@ -74,21 +86,22 @@ func (s *Service) showAdvancements(st *state) {
 	}
 	clear(v.changes)
 	clear(v.moved)
-	if first || len(calm.Added)+len(calm.Removed)+len(calm.Progress) > 0 {
+	v.count, v.quiet = 0, 0
+	if calm != loud && len(calm.Added)+len(calm.Removed)+len(calm.Progress) > 0 {
 		st.p.Client.Send(calm)
 	}
-	if len(loud.Progress) > 0 {
+	if first || len(loud.Added)+len(loud.Removed)+len(loud.Progress) > 0 {
 		st.p.Client.Send(loud)
 	}
 }
 
-// tell adds the changes of a tab to the messages. Only what may pop up is in loud.
+// tell adds the changes of a tab to the messages. Whatever is in loud may pop up.
 func (st *state) tell(tab []*advancement, calm, loud *out.Advancements) {
 	seen := st.visible(tab)
 	for i, a := range tab {
 		was := st.view.shown[a.slot]
 		st.view.shown[a.slot] = seen[i]
-		pops, changed := st.view.changes[a]
+		when, changed := st.view.changes[a]
 		switch {
 		case was && !seen[i]:
 			calm.Removed = append(calm.Removed, a.Name)
@@ -99,7 +112,7 @@ func (st *state) tell(tab []*advancement, calm, loud *out.Advancements) {
 			calm.Added = append(calm.Added, &a.Advancement)
 		}
 		m := calm
-		if pops {
+		if when > st.view.quiet {
 			m = loud
 		}
 		p := out.AdvancementProgress{Name: a.Name, Criteria: make([]out.Criterion, len(a.criteria))}
@@ -110,12 +123,13 @@ func (st *state) tell(tab []*advancement, calm, loud *out.Advancements) {
 	}
 }
 
-// visible tells which advancements of a tab the player may see: finished ones, all above them and what is close below.
+// visible tells which advancements of a tab the client gets: finished ones, all above them and what is close below. Clients also
+// hear of finished ones that are not drawn, such as those that teach recipes.
 func (st *state) visible(tab []*advancement) []bool {
 	done, seen := make([]bool, len(tab)), make([]bool, len(tab)) // done counts what is below, too
 	for i, a := range slices.Backward(tab) {
 		done[i] = done[i] || st.done[a.slot]
-		seen[i] = seen[i] || a.Display != nil && (done[i] || st.near(a))
+		seen[i] = seen[i] || done[i] || a.Display != nil && st.near(a)
 		if a.parent != nil { // the client needs it for what is below, even when it is not drawn
 			up := a.parent.index - tab[0].index
 			done[up], seen[up] = done[up] || done[i], seen[up] || seen[i]

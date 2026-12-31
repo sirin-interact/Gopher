@@ -97,6 +97,9 @@ func (s *Screen) Open(w *Window, title text.Text) bool {
 	w.id, s.open = s.lastID, w
 	w.learn(s.own)
 	s.show(w, title)
+	if s.hooks.Opened != nil {
+		s.hooks.Opened()
+	}
 	return true
 }
 

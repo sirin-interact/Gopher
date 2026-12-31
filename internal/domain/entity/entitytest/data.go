@@ -198,7 +198,7 @@ func New() *registry.Data {
 		StateBits: 15, BiomeSize: 4096, BiomeBits: 1,
 		EntityEvents: map[string]registry.EntityEvent{
 			"DEATH": {Number: 3}, "POOF": {Number: 60}, "DROWN_PARTICLES": {Number: 67}, "IN_LOVE_HEARTS": {Number: 18}, "VILLAGER_HAPPY": {Number: 14},
-			"VILLAGER_ANGRY": {Number: 13}, "EAT_GRASS": {Number: 10}, "TELEPORT": {Number: 46}, "USE_ITEM_COMPLETE": {Number: 9}, "PROTECTED_FROM_DEATH": {Number: 35}, "ARMORSTAND_WOBBLE": {Number: 32}, "FIREWORKS_EXPLODE": {Number: 17}, "MAINHAND_BREAK": {Number: 47}, "FISHING_ROD_REEL_IN": {Number: 31},
+			"VILLAGER_ANGRY": {Number: 13}, "EAT_GRASS": {Number: 10}, "TELEPORT": {Number: 46}, "USE_ITEM_COMPLETE": {Number: 9}, "KINETIC_HIT": {Number: 2}, "PROTECTED_FROM_DEATH": {Number: 35}, "ARMORSTAND_WOBBLE": {Number: 32}, "FIREWORKS_EXPLODE": {Number: 17}, "MAINHAND_BREAK": {Number: 47}, "FISHING_ROD_REEL_IN": {Number: 31},
 		},
 	}
 	register(d, "fluid", "empty", "water", "lava")

@@ -14,9 +14,9 @@ type Feat struct {
 	Kind       key.Key // the trigger
 	Item       item.Stack
 	Items      []item.Stack
-	Entity     *entity.Entity // the other one
-	Partner    *entity.Entity // who stood by
-	Victims    []*entity.Entity
+	Entity     *entity.Entity   // the other one
+	Partner    *entity.Entity   // the other parent, or the zombie that somebody was
+	Victims    []*entity.Entity // or those who stood by
 	At         *geom.BlockPos
 	State      *registry.State
 	Name       key.Key // recipe or loot table

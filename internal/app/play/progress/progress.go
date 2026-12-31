@@ -80,8 +80,9 @@ type state struct {
 	done    []bool                         // by advancement
 	lacks   []int                          // by advancement, the group that was the last one found without a met criterion
 	open    []int                          // by trigger, the number of criteria that can still be met
-	pending []int32                        // criteria that something has met, in order and once each
-	queued  map[int32]bool                 // those in pending
+	pending []int32                        // criteria that something has met, in order, each as often as that
+	queued  map[int32]int                  // how many of those in pending still count
+	settles bool                           // they are granted now, so whatever is left of them came after what is revoked meanwhile
 	unknown map[*advancement]*nbt.Compound // criteria of the save that the data does not have
 
 	gains   gains
@@ -118,7 +119,7 @@ func (s *Service) Load(p *entities.Player, saved *nbt.Compound) {
 }
 
 func (*Service) stateOf(p *entities.Player, t *tree) *state {
-	return &state{p: p, met: make([]int64, len(t.criteria)), queued: map[int32]bool{}, done: make([]bool, t.slots), lacks: make([]int, t.slots), open: slices.Clone(t.open)}
+	return &state{p: p, met: make([]int64, len(t.criteria)), queued: map[int32]int{}, done: make([]bool, t.slots), lacks: make([]int, t.slots), open: slices.Clone(t.open)}
 }
 
 // Join tells the client everything. The player is in the world, and screen is its own for as long as it plays.
@@ -154,6 +155,10 @@ func (s *Service) Turn(p *entities.Player, now uint64) {
 	if s.here(st) {
 		s.showAdvancements(st)
 	}
+	if st.gains.richer && s.here(st) {
+		st.gains.richer = false
+		s.env.Entities().Inform(st.p)
+	}
 }
 
 // Write adds the progress of a player to what is saved.
@@ -168,11 +173,25 @@ func (s *Service) Write(p *entities.Player, c *nbt.Compound) {
 // Leave forgets a player, also one who never joined.
 func (s *Service) Leave(p *entities.Player) { delete(s.players, p.ID) }
 
-// meet remembers a criterion for settle.
+const mostMet = 100 // times in a tick, for one criterion
+
+// meet remembers a criterion for settle. One that its reward takes back is granted again for every time.
 func (st *state) meet(at int32) {
-	if !st.queued[at] {
-		st.queued[at], st.pending = true, append(st.pending, at)
+	if st.queued[at] < mostMet {
+		st.queued[at]++
+		st.pending = append(st.pending, at)
 	}
+}
+
+// drop takes one time out of the queue and reports whether it still counted.
+func (st *state) drop(at int32) bool {
+	n := st.queued[at]
+	if n > 1 {
+		st.queued[at] = n - 1
+	} else {
+		delete(st.queued, at)
+	}
+	return n > 0
 }
 
 func (s *Service) of(e *entity.Entity) *state {
