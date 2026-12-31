@@ -73,23 +73,23 @@ type SplineNode struct {
 
 // DensityNode is one node of a density function DAG.
 type DensityNode struct {
-	Op        DensityOp
-	ConstVal  float64
-	Arg1      *DensityNode
-	Arg2      *DensityNode
-	Arg3      *DensityNode
-	Arg4      *DensityNode
-	Arg5      *DensityNode
-	NoiseName string
-	XZScale   float64
-	YScale    float64
-	MinVal    float64
-	MaxVal    float64
-	FromVal   float64
-	ToVal     float64
+	Op         DensityOp
+	ConstVal   float64
+	Arg1       *DensityNode
+	Arg2       *DensityNode
+	Arg3       *DensityNode
+	Arg4       *DensityNode
+	Arg5       *DensityNode
+	NoiseName  string
+	XZScale    float64
+	YScale     float64
+	MinVal     float64
+	MaxVal     float64
+	FromVal    float64
+	ToVal      float64
 	RarityType uint8
-	Spline    *SplineNode
-	Force2D   bool
+	Spline     *SplineNode
+	Force2D    bool
 }
 
 // DConst builds a constant leaf.
@@ -216,15 +216,15 @@ type compiledSplinePoint struct {
 
 // DensityProgram is a compiled, flat density function.
 type DensityProgram struct {
-	ops2D    []densityInst
-	ops3D    []densityInst
-	splines  []compiledSpline
-	spts     []compiledSplinePoint
-	reg2D    []bool
-	numRegs  int
-	outReg   int
-	outIs2D  bool
-	noises   []*NormalNoise
+	ops2D   []densityInst
+	ops3D   []densityInst
+	splines []compiledSpline
+	spts    []compiledSplinePoint
+	reg2D   []bool
+	numRegs int
+	outReg  int
+	outIs2D bool
+	noises  []*NormalNoise
 }
 
 // NumOps2D reports the number of Y independent instructions.
@@ -380,19 +380,19 @@ func (c *densityCompiler) compile(n *DensityNode, two bool) int32 {
 
 func (c *densityCompiler) build(n *DensityNode, two bool, dst int32) {
 	in := densityInst{
-		op:       n.Op,
-		dst:      dst,
-		a:        -1,
-		b:        -1,
-		c:        -1,
-		xzScale:  n.XZScale,
-		yScale:   n.YScale,
-		minVal:   n.MinVal,
-		maxVal:   n.MaxVal,
-		fromVal:  n.FromVal,
-		toVal:    n.ToVal,
-		rarity:   n.RarityType,
-		spl:      -1,
+		op:      n.Op,
+		dst:     dst,
+		a:       -1,
+		b:       -1,
+		c:       -1,
+		xzScale: n.XZScale,
+		yScale:  n.YScale,
+		minVal:  n.MinVal,
+		maxVal:  n.MaxVal,
+		fromVal: n.FromVal,
+		toVal:   n.ToVal,
+		rarity:  n.RarityType,
+		spl:     -1,
 	}
 
 	sub := func(child *DensityNode) int32 {
@@ -651,7 +651,7 @@ func (s *DensityScratch) splineRange(p *DensityProgram, start, end int32, c floa
 	dv := v1 - v0
 	lerp := v0 + t*dv
 	om := 1 - t
-	return lerp + t*om*((p0.deriv*d-dv)*om + (-p1.deriv*d+dv)*t)
+	return lerp + t*om*((p0.deriv*d-dv)*om+(-p1.deriv*d+dv)*t)
 }
 
 func (s *DensityScratch) regValCol(p *DensityProgram, reg int32, j int) float64 {
@@ -710,7 +710,7 @@ func (s *DensityScratch) splineRangeCol(p *DensityProgram, start, end int32, c f
 	dv := v1 - v0
 	lerp := v0 + t*dv
 	om := 1 - t
-	return lerp + t*om*((p0.deriv*d-dv)*om + (-p1.deriv*d+dv)*t)
+	return lerp + t*om*((p0.deriv*d-dv)*om+(-p1.deriv*d+dv)*t)
 }
 
 func (s *DensityScratch) evalSpline(p *DensityProgram, idx int32) float64 {

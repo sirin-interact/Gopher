@@ -16,7 +16,7 @@
 // caller supplied output slice: 0 allocs/op, no scratch buffers, no
 // interface dispatch.
 //
-// Y-slab collapse
+// # Y-slab collapse
 //
 // Every 3D Perlin gradient dot product is affine in its Y argument:
 //
@@ -58,7 +58,7 @@ func WrapCoord(v float64) float64 {
 // table is stored twice (512 entries) so that the nested lookups
 // p[p[p[i]+j]+k] never need a second mask and never risk a bounds check.
 type ImprovedNoise struct {
-	p  [512]uint8
+	p          [512]uint8
 	Xo, Yo, Zo float64
 }
 
@@ -260,7 +260,7 @@ func (n *ImprovedNoise) SampleWithYScale(x, y, z, yScale, yMax float64) float64 
 		if yMax >= 0 && yMax < fyOrig {
 			smear = yMax
 		}
-		fy -= math.Floor(smear/yScale + 1e-7) * yScale
+		fy -= math.Floor(smear/yScale+1e-7) * yScale
 	}
 
 	x0 := ix & 255
@@ -425,7 +425,7 @@ func (n *ImprovedNoise) sampleColumnAdd(x, z float64, ys []float64, yMult, yFreq
 		}
 
 		v := fade(fy)
-		out[i] += (cA0 + cB0*fy) + v*(cDA + cDB*fy)
+		out[i] += (cA0 + cB0*fy) + v*(cDA+cDB*fy)
 	}
 }
 

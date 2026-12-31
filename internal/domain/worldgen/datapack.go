@@ -63,9 +63,9 @@ func (m MapFiles) File(path string) ([]byte, bool) {
 const (
 	defaultNamespace = "minecraft"
 
-	kindNoise          = "noise"
-	kindDensity        = "density_function"
-	kindNoiseSettings  = "noise_settings"
+	kindNoise         = "noise"
+	kindDensity       = "density_function"
+	kindNoiseSettings = "noise_settings"
 )
 
 // syntheticOldBlendedNoise is the noise definition registered for the legacy
@@ -335,10 +335,10 @@ func (l *DatapackLoader) loadNoiseParamsLocked(id string) (NoiseParams, error) {
 type densityJSON struct {
 	Type string `json:"type"`
 
-	Argument   json.RawMessage `json:"argument"`
-	Argument1  json.RawMessage `json:"argument1"`
-	Argument2  json.RawMessage `json:"argument2"`
-	Input      json.RawMessage `json:"input"`
+	Argument  json.RawMessage `json:"argument"`
+	Argument1 json.RawMessage `json:"argument1"`
+	Argument2 json.RawMessage `json:"argument2"`
+	Input     json.RawMessage `json:"input"`
 
 	Min            json.RawMessage `json:"min"`
 	Max            json.RawMessage `json:"max"`
@@ -356,9 +356,9 @@ type densityJSON struct {
 	XZScale json.RawMessage `json:"xz_scale"`
 	YScale  json.RawMessage `json:"y_scale"`
 
-	XZFactor              json.RawMessage `json:"xz_factor"`
-	YFactor               json.RawMessage `json:"y_factor"`
-	SmearScaleMultiplier  json.RawMessage `json:"smear_scale_multiplier"`
+	XZFactor             json.RawMessage `json:"xz_factor"`
+	YFactor              json.RawMessage `json:"y_factor"`
+	SmearScaleMultiplier json.RawMessage `json:"smear_scale_multiplier"`
 
 	ShiftX json.RawMessage `json:"shift_x"`
 	ShiftY json.RawMessage `json:"shift_y"`

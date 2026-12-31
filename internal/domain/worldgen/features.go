@@ -15,39 +15,39 @@ import (
 // FeatureBlocks is the flat block palette the feature placer writes into.
 // A zero id means "unknown / not placeable" and is skipped everywhere.
 type FeatureBlocks struct {
-	Air          uint16
-	Stone        uint16
-	Deepslate    uint16
-	GrassBlock   uint16
-	Dirt         uint16
-	Sand         uint16
-	SnowBlock    uint16
-	Water        uint16
-	CoalOre      uint16
-	DeepslateCoal uint16
-	IronOre      uint16
-	DeepslateIron uint16
-	CopperOre    uint16
-	DeepslateCopper uint16
-	GoldOre      uint16
-	DeepslateGold uint16
-	RedstoneOre  uint16
+	Air               uint16
+	Stone             uint16
+	Deepslate         uint16
+	GrassBlock        uint16
+	Dirt              uint16
+	Sand              uint16
+	SnowBlock         uint16
+	Water             uint16
+	CoalOre           uint16
+	DeepslateCoal     uint16
+	IronOre           uint16
+	DeepslateIron     uint16
+	CopperOre         uint16
+	DeepslateCopper   uint16
+	GoldOre           uint16
+	DeepslateGold     uint16
+	RedstoneOre       uint16
 	DeepslateRedstone uint16
-	DiamondOre   uint16
-	DeepslateDiamond uint16
-	LapisOre     uint16
-	DeepslateLapis uint16
-	OakLog       uint16
-	OakLeaves    uint16
-	BirchLog     uint16
-	BirchLeaves  uint16
-	SpruceLog    uint16
-	SpruceLeaves uint16
-	Cactus       uint16
-	ShortGrass   uint16
-	Poppy        uint16
-	Dandelion    uint16
-	DeadBush     uint16
+	DiamondOre        uint16
+	DeepslateDiamond  uint16
+	LapisOre          uint16
+	DeepslateLapis    uint16
+	OakLog            uint16
+	OakLeaves         uint16
+	BirchLog          uint16
+	BirchLeaves       uint16
+	SpruceLog         uint16
+	SpruceLeaves      uint16
+	Cactus            uint16
+	ShortGrass        uint16
+	Poppy             uint16
+	Dandelion         uint16
+	DeadBush          uint16
 }
 
 // ---------------------------------------------------------------------------
@@ -56,13 +56,13 @@ type FeatureBlocks struct {
 
 // OreRule describes one underground vein generator.
 type OreRule struct {
-	Ore          uint16
-	DeepslateOre uint16
-	VeinSize     int32 // e.g. 9 for iron, 8 for diamond, 17 for coal
+	Ore           uint16
+	DeepslateOre  uint16
+	VeinSize      int32 // e.g. 9 for iron, 8 for diamond, 17 for coal
 	VeinsPerChunk int32
-	MinY         int32
-	MaxY         int32
-	Triangular   bool // if true, triangular distribution peaking at midpoint (MinY+MaxY)/2
+	MinY          int32
+	MaxY          int32
+	Triangular    bool // if true, triangular distribution peaking at midpoint (MinY+MaxY)/2
 }
 
 // DefaultOverworldOreRules returns the Minecraft 1.18+ overworld ore
@@ -135,7 +135,7 @@ func featAbs(v int) int {
 }
 
 // featIdx is the section-major cell index: (ly<<8)|(lz<<4)|lx.
-func featIdx(lx, ly, lz int) int { return (ly<<8) | (lz<<4) | lx }
+func featIdx(lx, ly, lz int) int { return (ly << 8) | (lz << 4) | lx }
 
 // ---------------------------------------------------------------------------
 // FeaturePlacer
@@ -356,7 +356,7 @@ func (s *featScratch) placeOres(f *FeaturePlacer, r *Xoroshiro) int {
 		rad := float64(size) / 10.0
 		for v := int32(0); v < rule.VeinsPerChunk; v++ {
 			cx := int(rngU64(r) & 15)
-			cz := int((rngU64(r)>>8) & 15)
+			cz := int((rngU64(r) >> 8) & 15)
 			cy := int(featPickY(r, rule.MinY, rule.MaxY, rule.Triangular) - s.baseY)
 			if cy < 0 || cy >= h {
 				continue
@@ -369,7 +369,7 @@ func (s *featScratch) placeOres(f *FeaturePlacer, r *Xoroshiro) int {
 			py := float64(cy) + 0.5
 			inv := math.Pi / float64(size)
 			for i := 0; i < int(size); i++ {
-				rr := (math.Sin(float64(i)*inv) + 1.0) * rad * 0.5 + 0.5
+				rr := (math.Sin(float64(i)*inv)+1.0)*rad*0.5 + 0.5
 				placed += s.carveSphere(px, py, pz, rr, rule.Ore, rule.DeepslateOre)
 				px += ca
 				pz += sa
@@ -633,7 +633,7 @@ func (s *featScratch) placeFlora(f *FeaturePlacer, r *Xoroshiro, biomes []uint16
 	placed := 0
 	for i := 0; i < n; i++ {
 		lx := int(rngU64(r) & 15)
-		lz := int((rngU64(r)>>8) & 15)
+		lz := int((rngU64(r) >> 8) & 15)
 		k := lz*16 + lx
 		if !s.surfOK[k] {
 			continue

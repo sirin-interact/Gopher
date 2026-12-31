@@ -283,9 +283,9 @@ func (s *SeedShield) ChunkRNG(domain SeedDomain, chunkX, chunkZ int32) Xoroshiro
 	cx := uint64(uint32(chunkX))
 	cz := uint64(uint32(chunkZ))
 
-	h := MixStafford13(k.lo^(cx*0x9E3779B97F4A7C15)^(cz*0xBF58476D1CE4E5B9))
-	lo := MixStafford13(h ^ k.hi ^ (cx<<32))
-	hi := MixStafford13(h ^ k.key ^ (cz<<32))
+	h := MixStafford13(k.lo ^ (cx * 0x9E3779B97F4A7C15) ^ (cz * 0xBF58476D1CE4E5B9))
+	lo := MixStafford13(h ^ k.hi ^ (cx << 32))
+	hi := MixStafford13(h ^ k.key ^ (cz << 32))
 
 	return NewXoroshiro128(lo, hi)
 }

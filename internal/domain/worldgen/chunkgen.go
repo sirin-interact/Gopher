@@ -18,17 +18,17 @@
 //     solid) that skip trilinear interpolation entirely, plus a whole-section
 //     pure-air skip that avoids touching the 4096-entry block buffer at all.
 //     Every fast path is provably bit-identical to the generic path:
-//       * all 8 corners <= 0  => every trilinear sample is <= 0 (convex
-//         combination of non-positive values), so the generic path takes the
-//         d <= 0 branch for all 128 blocks;
-//       * all 8 corners > 0   => every trilinear sample is > 0, and with all
-//         16 columns already stoneDepth >= 4 every block lands on sd >= 5, so
-//         the generic path resolves to Deepslate (y < 0) or Stone (y >= 8)
-//         with no surface/subsurface/hash branches;
-//       * a whole section with all 75 touching lattice corners <= 0 above sea
-//         level and above the bedrock transition takes the air fast path in
-//         every 4x8x4 sub-cell, which writes Air and zeroes both depth maps —
-//         exactly what clear() reproduces.
+//   - all 8 corners <= 0  => every trilinear sample is <= 0 (convex
+//     combination of non-positive values), so the generic path takes the
+//     d <= 0 branch for all 128 blocks;
+//   - all 8 corners > 0   => every trilinear sample is > 0, and with all
+//     16 columns already stoneDepth >= 4 every block lands on sd >= 5, so
+//     the generic path resolves to Deepslate (y < 0) or Stone (y >= 8)
+//     with no surface/subsurface/hash branches;
+//   - a whole section with all 75 touching lattice corners <= 0 above sea
+//     level and above the bedrock transition takes the air fast path in
+//     every 4x8x4 sub-cell, which writes Air and zeroes both depth maps —
+//     exactly what clear() reproduces.
 package worldgen
 
 import (
@@ -202,14 +202,14 @@ func NewOverworldGenerator(cfg GeneratorConfig) (*ChunkGenerator, error) {
 	surface := mkTerrainNoise("surface", -6, []float64{1, 1, 1})
 
 	noises := map[string]*NormalNoise{
-		"temperature":      temp,
-		"humidity":         hum,
-		"continentalness":  cont,
-		"erosion":          ero,
-		"weirdness":        wei,
-		"base3d":           base3d,
-		"cave":             cave,
-		"surface":          surface,
+		"temperature":     temp,
+		"humidity":        hum,
+		"continentalness": cont,
+		"erosion":         ero,
+		"weirdness":       wei,
+		"base3d":          base3d,
+		"cave":            cave,
+		"surface":         surface,
 	}
 
 	// --- 2D cached climate fields (hoisted into Ops2D: 25 evals per chunk) ---
@@ -277,11 +277,11 @@ func NewOverworldGenerator(cfg GeneratorConfig) (*ChunkGenerator, error) {
 
 	g.pool = &sync.Pool{New: func() any {
 		return &chunkScratch{
-			dens:  NewDensityScratch(prog, stride),
-			grid:  make([]float64, 25*stride),
-			ys:    make([]float64, stride),
-			minY:  cfg.MinY,
-			sea:   cfg.SeaLevel,
+			dens: NewDensityScratch(prog, stride),
+			grid: make([]float64, 25*stride),
+			ys:   make([]float64, stride),
+			minY: cfg.MinY,
+			sea:  cfg.SeaLevel,
 		}
 	}}
 
