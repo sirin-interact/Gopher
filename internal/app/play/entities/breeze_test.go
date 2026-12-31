@@ -1,6 +1,7 @@
 package entities
 
 import (
+	"fmt"
 	"math"
 	"slices"
 	"strings"
@@ -36,7 +37,11 @@ func TestBreezesLeapInAnArc(t *testing.T) {
 			x.cool, x.leaps = 1000, true
 			from := e.Body.Pos
 			b.until("it leaps", 40, func() bool { return x.flies || e.Body.Pos != from })
-			v := x.speed
+			v := plus(e.Body.Pos, overlay(from, -1, -1, -1))
+			equal(t, "it looks there", e.Body.Rot, turned(geom.Rot{Yaw: yawTo(v)}))
+			equal(t, "with its head", e.Body.HeadYaw, e.Body.Rot.Yaw)
+			way := math.Hypot(x.spot.X-from.X, x.spot.Z-from.Z)
+			near(t, "its length", 2*math.Hypot(v.X, v.Z)*v.Y/0.08/0.95/0.95+0.5, way)
 			slope := math.Atan2(v.Y, math.Hypot(v.X, v.Z)) * 180 / math.Pi
 			if !slices.ContainsFunc(breezeAngles[:], func(a float64) bool { return math.Abs(a-slope) < 1e-6 }) {
 				t.Errorf("it leaps at %v degrees", slope)
@@ -58,6 +63,102 @@ func TestBreezesLeapInAnArc(t *testing.T) {
 	})
 }
 
+// TestBreezesGoBehindTheirTarget has them choose places, most of them no more than 45 degrees from straight behind it.
+func TestBreezesGoBehindTheirTarget(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{darkness: night})
+	b.join("Anna", 40.5, 64, 40.5)
+	o, k := b.put("iron_golem", 0.5, 64, 0.5)
+	k.Still = true
+	e, m := b.put("breeze", 0.5, 64, 12.5)
+	b.pass(1)
+	for _, yaw := range []float32{0, 90, 200} {
+		edit(o, func(to *entity.Body) { to.Rot.Yaw = yaw })
+		x := &thought{w: &b.workers[0], e: e, m: m, b: &e.Next}
+		x.w.enter(b.Entities, b.rooms[0])
+		const n = 2000
+		mean, square, close := 0.0, 0.0, 0
+		for range n {
+			at, ok := x.breezePlace(o, breezeDeep)
+			if !ok {
+				t.Fatalf("it cannot stand at %v", at)
+			}
+			d := geom.Vec3{X: at.X - o.Body.Pos.X, Z: at.Z - o.Body.Pos.Z}
+			if far := math.Hypot(d.X, d.Z); far < breezeLeast-0.8 || far > breezeMost+0.8 {
+				t.Fatalf("a place %v blocks away", far)
+			} else if far < (breezeLeast+breezeMost)/2 {
+				close++
+			}
+			off := float64(between180(yawTo(d) - yaw - 180))
+			mean, square = mean+off/n, square+off*off/n
+		}
+		if spread := math.Sqrt(square); math.Abs(mean) > 5 || spread < 40 || spread > 48 {
+			t.Errorf("with a yaw of %v: %v degrees from behind it, %v on average", yaw, spread, mean)
+		}
+		if close < n*4/10 || close > n*6/10 {
+			t.Errorf("%d of %d places are in the inner half", close, n)
+		}
+	}
+}
+
+// TestBreezesLeapFromWhere has targets that are too close, too far away or too high for a leap.
+func TestBreezesLeapFromWhere(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		far, up float64
+		leaps   bool
+	}{{"close", 3.9, 0, false}, {"far enough", 4.1, 0, true}, {"close but higher", 1.5, 4, true}, {"nearly too far", 23.5, 0, true}, {"too far", 24.1, 0, false}, {"high", 8, 9, true}, {"too high", 8, 11, false}} {
+		t.Run(c.name, func(t *testing.T) {
+			b := newPackLab(t, "26.4.1", &testSky{darkness: night})
+			b.join("Anna", 40.5, 64, 40.5)
+			if c.up > 0 {
+				b.blocks.Put(0, int32(63+c.up), 0, "stone")
+			}
+			o, k := b.put("iron_golem", 0.5, 64+c.up, 0.5)
+			k.Still = true
+			edit(o, func(to *entity.Body) { to.Rot.Yaw = 180 })
+			e, m := b.put("breeze", 0.5, 64, 0.5+c.far)
+			b.aimAt(m, o)
+			x := m.Nature.(*Breeze)
+			b.pass(3)
+			equal(t, "it gets ready to leap", e.Body.Pose == b.Types.Pose("inhaling"), c.leaps)
+			if ground := 64.0; c.leaps {
+				if c.up > 0 {
+					ground++ // as if the ground was a block higher below a target that stands higher
+				}
+				equal(t, "the height that it aims at", x.spot.Y, ground)
+			}
+			if !c.leaps && c.far < breezeReach {
+				b.until("it slides instead", 5, func() bool { return x.tires > 0 })
+			}
+		})
+	}
+}
+
+// TestBreezesSlideAtOnce has most of the new ones do so, and none of them look around.
+func TestBreezesSlideAtOnce(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{darkness: night})
+	b.join("Anna", 40.5, 64, 40.5)
+	n := 0
+	for range 300 {
+		e, m := b.put("breeze", 0.5, 64, 0.5)
+		b.pass(3)
+		if m.Nature.(*Breeze).tires > 0 {
+			n++
+		}
+		b.exit(e, entity.Discarded)
+	}
+	if n < 160 || n > 240 {
+		t.Errorf("%d of 300 slide at once, want about 200", n)
+	}
+	e, _ := b.put("breeze", 0.5, 64, 0.5)
+	for range 600 {
+		b.pass(1)
+		if off := math.Abs(float64(between180(e.Body.HeadYaw - e.Body.Rot.Yaw))); e.Body.Rot.Pitch != 0 || off > breezeNeck+0.01 {
+			t.Fatalf("its head is %v degrees aside, its pitch %v", off, e.Body.Rot.Pitch)
+		}
+	}
+}
+
 // TestBreezesHuntWhereTheyCannotSlide has new breezes that know nothing but whom they hunt.
 func TestBreezesHuntWhereTheyCannotSlide(t *testing.T) {
 	const ticks = 600
@@ -70,7 +171,7 @@ func TestBreezesHuntWhereTheyCannotSlide(t *testing.T) {
 	}{
 		{name: "in a boat", ride: "oak_boat", shots: true},
 		{name: "in a cart", ride: "minecart", shots: true},
-		{name: "in water", build: func(b *lab) { b.blocks.Fill(-3, 60, -3, 3, 63, 3, "water") }, shots: true, leaps: true, leaves: true},
+		{name: "in water", build: func(b *lab) { b.blocks.Fill(-3, 60, -3, 3, 63, 3, "water") }, shots: true, slides: true, leaps: true, leaves: true},
 		{name: "in water below a roof", build: func(b *lab) {
 			b.blocks.Fill(-3, 60, -3, 3, 63, 3, "water")
 			b.blocks.Fill(-3, 65, -3, 3, 65, 3, "glass")
@@ -95,7 +196,7 @@ func TestBreezesHuntWhereTheyCannotSlide(t *testing.T) {
 				x := m.Nature.(*Breeze)
 				b.aimAt(m, o)
 				heard, left := map[string]int{}, false
-				for i := 0; i < ticks || c.leaves && i < 20*ticks && (!left || heard["jump"] == 0); i++ {
+				for i := 0; i < ticks || c.leaves && i < 20*ticks && (!left || heard["jump"] == 0 || heard["slide"] == 0); i++ {
 					k.Health, m.Health = 100, 30
 					b.pin(o, 0.5, 64, 10.5)
 					was, fluid := x.flies, m.fluids.Lava > 0
@@ -250,7 +351,8 @@ func TestBreezesAreHeardWhenTheyLand(t *testing.T) {
 			high float64
 			want []string
 		}{{2.9, nil}, {3.1, []string{"land"}}, {10, []string{"land"}}} {
-			e, _ := b.put("breeze", 0.5, 64+c.high, 0.5)
+			e, m := b.put("breeze", 0.5, 64+c.high, 0.5)
+			m.Nature.(*Breeze).fresh = false // so that it does not slide at once
 			b.quiet()
 			b.until("it lands", 60, func() bool { return e.Body.OnGround })
 			b.pass(1)
@@ -276,7 +378,7 @@ func TestBreezesSlideAround(t *testing.T) {
 			b.pass(1)
 			p.Body.Pos = plus(e.Body.Pos, geom.Vec3{X: 10})
 			for _, name := range b.breezeCalls() {
-				if slides++; name != "slide" {
+				if slides, long = slides+1, 0; name != "slide" {
 					t.Fatalf("one hears %s", name)
 				}
 				equal(t, "its pose", e.Body.Pose, sliding)
@@ -332,5 +434,230 @@ func TestVoiceOfBreezes(t *testing.T) {
 		if len(pitches) != 5 {
 			t.Errorf("the pitches of five that die: %v", pitches)
 		}
+	})
+}
+
+// TestBreezesSlideBetweenShots has one below a roof, where it cannot leap. Half of the slides only take it closer or farther away.
+func TestBreezesSlideBetweenShots(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{darkness: night})
+	b.blocks.Fill(-30, 67, -30, 30, 67, 30, "stone")
+	o, k := b.put("iron_golem", 0.5, 64, 0.5)
+	k.Still = true
+	b.join("Anna", 40.5, 64, 40.5)
+	e, m := b.put("breeze", 0.5, 64, 10.5)
+	m.Stays = true
+	b.breezeCalls()
+	var from geom.Vec3
+	shots, along, aside, slid := 0, 0, 0, true
+	for range 12000 {
+		b.pass(1)
+		o.Logic.(*Mob).Health = 100
+		for _, call := range b.breezeCalls() {
+			switch at := minus(e.Body.Pos, o.Body.Pos); call {
+			case "slide":
+				from, slid = at, true
+			case "inhale":
+				if !slid {
+					t.Fatal("it breathes before it has slid")
+				}
+				if math.Hypot(at.X-from.X, at.Z-from.Z) < 1.5 {
+					continue // too short to tell where it wanted to go
+				}
+				if math.Abs(float64(between180(yawTo(from)-yawTo(at)))) < 8 {
+					along++
+				} else {
+					aside++
+				}
+			case "shoot":
+				shots++
+				slid = false
+			}
+		}
+	}
+	if shots < 200 || along*6 < aside || along > aside*2 {
+		t.Errorf("%d shots, %d slides along the line to its target and %d to its back", shots, along, aside)
+	}
+}
+
+// TestBreezesSlideOnTime follows the speed of slides from tick to tick.
+func TestBreezesSlideOnTime(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{darkness: night})
+	b.join("Anna", 40.5, 64, 40.5)
+	e, m := b.put("breeze", 0.5, 64, 0.5)
+	m.Stays = true
+	sliding, n, was := b.Types.Pose("sliding"), 0, 0.0
+	for pose := e.Body.Pose; n < 20; pose = e.Body.Pose {
+		from := e.Body.Pos
+		b.pass(1)
+		step := math.Hypot(e.Body.Pos.X-from.X, e.Body.Pos.Z-from.Z)
+		pushed := step > was*0.6+0.03
+		switch slides := e.Body.Pose == sliding; {
+		case slides && pose != sliding:
+			equal(t, "the tick in which one hears it pushes it", pushed, false)
+		case !slides && pose == sliding:
+			equal(t, "the tick in which it ends pushes it", pushed, true)
+			n++
+		case !slides:
+			equal(t, "it is pushed while it stands", pushed, false)
+		}
+		if was = step; e.Age > 20000 {
+			t.Fatalf("only %d slides", n)
+		}
+	}
+}
+
+// TestBreezesSlideToTowers has a breeze below a target on a high pillar.
+func TestBreezesSlideToTowers(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{darkness: night})
+	b.blocks.Fill(0, 64, 0, 0, 77, 0, "stone")
+	b.join("Anna", 40.5, 64, 40.5)
+	o, k := b.put("iron_golem", 0.5, 78, 0.5)
+	k.Still = true
+	e, m := b.put("breeze", 0.5, 64, 6.5)
+	m.Stays = true
+	x := &thought{w: &b.workers[0], e: e, m: m, b: &e.Next}
+	b.pass(3)
+	x.w.enter(b.Entities, b.rooms[0])
+	b.aimAt(m, o)
+	slides, close, wide := breezeSlides(2), 0, 0
+	for range 400 {
+		*m.Nature.(*Breeze) = Breeze{}
+		x.halt()
+		x.looked, x.w.looked = false, x.w.paths.Looked
+		if !slides.begin(x) {
+			continue
+		}
+		end := m.mind.way[len(m.mind.way)-1]
+		if end.X == 0 && end.Z > 0 && end.Z <= 4 {
+			close++
+		} else {
+			wide++
+		}
+	}
+	if close < 150 || wide < 150 {
+		t.Errorf("%d slides end at the foot of the pillar and %d farther away", close, wide)
+	}
+}
+
+// TestBreezesSlideNowhere has a breeze at the foot of a pillar, whose top it cannot get to.
+func TestBreezesSlideNowhere(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{darkness: night})
+	b.blocks.Fill(0, 64, 0, 0, 77, 0, "stone")
+	b.join("Anna", 40.5, 64, 40.5)
+	o, k := b.put("iron_golem", 0.5, 78, 0.5)
+	k.Still = true
+	sliding, n := b.Types.Pose("sliding"), 0
+	for range 100 {
+		e, m := b.put("breeze", 0.5, 64, 1.5)
+		b.pass(1)
+		*m.Nature.(*Breeze) = Breeze{}
+		b.aimAt(m, o)
+		b.until("it slides", 60, func() bool { return e.Body.Pose == sliding })
+		from, ticks := e.Body.Pos, 0
+		for ; e.Body.Pose == sliding; ticks++ {
+			b.pass(1)
+		}
+		if e.Body.Pos == from {
+			equal(t, "ticks of a slide to nowhere", ticks, 2)
+			n++
+		}
+		b.exit(e, entity.Discarded)
+	}
+	if n < 20 || n > 60 {
+		t.Errorf("%d of 100 slide nowhere", n)
+	}
+}
+
+// TestBreezesThatAreMovedInACharge has something take a breeze away while it gets ready to leap.
+func TestBreezesThatAreMovedInACharge(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{darkness: night})
+	b.blocks.Fill(-60, 63, -10, 10, 63, 10, "stone")
+	b.join("Anna", 40.5, 64, 40.5)
+	o, k := b.put("iron_golem", 0.5, 64, 0.5)
+	k.Still = true
+	for i := range 60 {
+		far := 8.0
+		if i%2 > 0 {
+			far = 40
+		}
+		e, m := b.put("breeze", 0.5, 64, 6.5)
+		b.aimAt(m, o)
+		x := m.Nature.(*Breeze)
+		x.cool, x.leaps, k.Health = 1000, true, 100
+		b.until("it gets ready", 20, func() bool { return x.busy })
+		b.pass(3)
+		b.Move(e, Place{Level: b.level, Pos: geom.Vec3{X: 0.5 - far, Y: 64, Z: 6.5}})
+		b.until("its charge is over", 20, func() bool { return x.flies || !x.busy })
+		equal(t, fmt.Sprint("it leaps when it was moved by ", far), x.flies, far < 9)
+		if v := math.Sqrt(squared(e.Body.Vel)); v > breezeFast {
+			t.Errorf("moved by %v it leaps with %v blocks per tick", far, v)
+		}
+		b.exit(e, entity.Discarded)
+	}
+}
+
+// TestBreezesTryAgainToSlide has a target in the middle of a lake, so that a breeze finds no place.
+func TestBreezesTryAgainToSlide(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{darkness: night})
+	b.join("Anna", 40.5, 64, 40.5)
+	b.blocks.Fill(-10, 63, -10, 10, 63, 10, "water")
+	o, k := b.put("iron_golem", 0.5, 64, 0.5)
+	k.Still = true
+	e, m := b.put("breeze", 0.5, 64, 12.5)
+	b.pass(1)
+	b.aimAt(m, o)
+	m.Nature.(*Breeze).leaps = false
+	b.pass(1)
+	var tries []int32
+	for range 40 {
+		was := m.mind.dice
+		if b.pass(1); m.mind.dice != was {
+			tries = append(tries, e.Age)
+		}
+	}
+	if len(tries) != 20 {
+		t.Fatalf("it looks for a place at %v", tries)
+	}
+	for i := 1; i < len(tries); i++ {
+		equal(t, "ticks from one try to the next", tries[i]-tries[i-1], 2)
+	}
+}
+
+// TestBreezesShootWithoutSight puts a breeze below the edge of the block that its target stands on.
+func TestBreezesShootWithoutSight(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{darkness: night})
+	b.blocks.Fill(-3, 70, -3, 3, 70, 3, "stone")
+	p, _ := b.join("Anna", 0.5, 71, 0.5)
+	e, m := b.put("breeze", 0.5, 64, 2.5)
+	p.Mode = Creative
+	b.aimAt(m, p.Entity)
+	m.mind.hunts = 1 << 1 // as if it had found the player by itself
+	p.Mode = Survival
+	x := m.Nature.(*Breeze)
+	x.leaps, x.slid = false, true
+	b.pass(1)
+	equal(t, "it breathes", e.Body.Pose, b.Types.Pose("shooting"))
+	b.blocks.Fill(-20, 67, -20, 20, 67, 20, "stone")
+	m.mind.lost = 0
+	n := 0
+	for ; m.mind.target != 0 && n < 400; n++ {
+		b.pass(1)
+	}
+	if n < 118 || n > 122 {
+		t.Errorf("it hunts whom it does not see for %d ticks, want 120", n)
+	}
+}
+
+func TestBreezeSendsRocketsBack(t *testing.T) {
+	gunnerRange(t, func(t *testing.T, b *lab, _ *testSky, _ *testBlasts) {
+		p, _ := b.join("Anna", 0.5, 64, -0.5)
+		_, m := b.put("breeze", 0.5, 64, 8.5)
+		m.Still = true
+		e := b.Shoot(b.level, Shot{Kind: b.Types.ID("minecraft:firework_rocket"), By: p.Entity, Item: b.stack("firework_rocket", 1), At: geom.Vec3{X: 0.5, Y: 65, Z: 5.5}, Way: geom.Vec3{Z: 1}, Force: 1})
+		x := e.Logic.(*Projectile)
+		x.rocket.aimed, x.rocket.lasts = true, 60
+		b.until("it meets the breeze", 20, func() bool { return !alive(e) || e.Body.Vel.Z < 0 })
+		equal(t, "it is there", alive(e), true)
+		near(t, "its speed", e.Body.Vel.Z, -0.5)
 	})
 }

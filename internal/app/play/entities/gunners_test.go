@@ -1419,7 +1419,7 @@ func TestBreezeRhythm(t *testing.T) {
 		o, k := b.put("iron_golem", 0.5, 64, 0.5)
 		k.Still = true
 		e, m := b.put("breeze", 0.5, 64, 6.5)
-		x, pose, age := m.Nature.(*Breeze), e.Body.Pose, 0
+		x, pose, age, stays := m.Nature.(*Breeze), e.Body.Pose, 0, true
 		b.aimAt(m, o)
 		// next waits until one hears it or sees another pose. The first sound of a high fall does not count.
 		next := func() (sounds, now string, after int) {
@@ -1427,6 +1427,9 @@ func TestBreezeRhythm(t *testing.T) {
 				k.Health = 100
 				b.quiet()
 				b.pin(o, 0.5, 64, 0.5)
+				if stays && !x.flies { // it does not leap at who is too close
+					edit(e, func(to *entity.Body) { to.Pos = geom.Vec3{X: 0.5, Y: 64, Z: 6.5} })
+				}
 				b.pass(1)
 				age++
 				for _, n := range b.audience.near {
@@ -1452,22 +1455,23 @@ func TestBreezeRhythm(t *testing.T) {
 		}
 		type part struct {
 			sounds, pose string
-			after        int // ticks since the one before, or one more; 0 for any
+			after        int // ticks since the one before, 0 for any
 		}
 		b.blocks.Fill(-20, 69, -20, 20, 69, 20, "stone") // five free blocks are enough for a leap
 		var want []part
 		for i := range 8 {
 			if i > 0 {
-				want = append(want, part{"shoot", "shooting", 16})
+				want = append(want, part{"shoot", "shooting", 16}, part{"", "standing", 5})
 			}
-			want = append(want, part{"charge", "inhaling", 6 * min(i, 1)}, part{"jump", "long_jumping", 11}, part{"land", "standing", 0}, part{"inhale", "shooting", 1})
+			want = append(want, part{"charge", "inhaling", min(i, 1)}, part{"jump", "long_jumping", 11}, part{"land", "standing", 0}, part{"inhale", "shooting", 2})
 		}
 		for i, w := range want {
-			if sounds, now, after := next(); sounds != w.sounds || now != w.pose || w.after != 0 && after != w.after && after != w.after+1 {
+			if sounds, now, after := next(); sounds != w.sounds || now != w.pose || w.after != 0 && after != w.after {
 				t.Fatalf("part %d is %q with pose %q after %d ticks, want %+v", i, sounds, now, after, w)
 			}
 		}
 		b.blocks.Fill(-20, 68, -20, 20, 68, 20, "stone") // four are not
+		stays = false
 		last, shots, slides := age, 0, 0
 		for range 80 {
 			sounds, _, _ := next()
