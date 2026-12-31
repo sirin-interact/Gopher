@@ -132,7 +132,7 @@ cells:
 		}
 		if j.a.Fluid(uint16(s)).Source {
 			wet = append(wet, b.at)
-		} else if tab.Has(s, block.Waterlogged) {
+		} else if tab.Has(s, block.Waterlogged) && !(tab.Has(s, block.Type) && tab.Get(s, block.Type) == block.SlabDouble) {
 			if before.Source && j.isWater(before) {
 				j.a.Set(b.at.X, b.at.Y, b.at.Z, uint16(tab.Put(s, block.Waterlogged, true)))
 			} else if !before.Source {
@@ -221,7 +221,11 @@ func (j *job) fit(l []tileBlock) {
 			if in[n] {
 				continue
 			}
-			s := j.a.Get(n.X, n.Y, n.Z)
+			s := j.a.Get(at.X, at.Y, at.Z)
+			if k := j.a.FitSide(s, at.X, at.Y, at.Z, side); k != s {
+				j.a.Set(at.X, at.Y, at.Z, k)
+			}
+			s = j.a.Get(n.X, n.Y, n.Z)
 			if k := j.a.FitSide(s, n.X, n.Y, n.Z, block.Opposite(side)); k != s {
 				j.a.Set(n.X, n.Y, n.Z, k)
 			}

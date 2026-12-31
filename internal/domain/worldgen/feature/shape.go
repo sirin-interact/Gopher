@@ -8,10 +8,10 @@ import (
 
 // forms are the blocks that change with their neighbours.
 type forms struct {
-	fences, wooden, gates, walls, panes, stairs, snowy, snow *Set
-	aloof                                                    *Set // what fences and the like never reach out to
-	post                                                     *Set // what a wall has a post below
-	some                                                     *Set // all blocks that have a form
+	fences, wooden, gates, walls, panes, stairs, snowy, snow, doors *Set
+	aloof                                                           *Set // what fences and the like never reach out to
+	post                                                            *Set // what a wall has a post below
+	some                                                            *Set // all blocks that have a form
 }
 
 func (f *Facts) learnForms() {
@@ -20,6 +20,7 @@ func (f *Facts) learnForms() {
 	k.panes = f.Classes("IronBarsBlock", "StainedGlassPaneBlock", "WeatheringCopperBarsBlock")
 	k.stairs = f.Classes("StairBlock", "WeatheringCopperStairBlock")
 	k.snowy = f.Classes("GrassBlock", "MyceliumBlock", "SnowyBlock", "SnowyDirtBlock")
+	k.doors = f.Classes("DoorBlock", "WeatheringCopperDoorBlock")
 	k.wooden, k.snow, k.post = f.Tag("minecraft:wooden_fences"), f.Tag("minecraft:snow"), f.Tag("minecraft:wall_post_override")
 	or := func(a, b uint64) uint64 { return a | b }
 	k.aloof = f.merge(f.Tag("minecraft:leaves"), f.Classes("ShulkerBoxBlock", "CarvedPumpkinBlock", "EquipableCarvedPumpkinBlock", "PumpkinBlock", "BarrierBlock"), or)
@@ -30,7 +31,7 @@ func (f *Facts) learnForms() {
 		k.aloof = f.merge(k.aloof, f.Blocks([]registry.ID{lantern}), or)
 	}
 	k.some = f.Blocks(nil)
-	for _, s := range []*Set{k.fences, k.walls, k.panes, k.stairs, k.snowy} {
+	for _, s := range []*Set{k.fences, k.walls, k.panes, k.stairs, k.snowy, k.doors} {
 		k.some = f.merge(k.some, s, or)
 	}
 }
@@ -69,6 +70,18 @@ func (a *Area) FitSide(s State, x, y, z int32, side geom.Face) State {
 	case k.snowy.Has(s):
 		if side == geom.Up {
 			r = t.Put(r, block.Snowy, k.snow.Has(a.Get(x, y+1, z)))
+		}
+	case k.doors.Has(s):
+		half, other := t.Get(r, block.Half), geom.Up
+		if half == block.Upper {
+			other = geom.Down
+		}
+		if side == other {
+			o := a.near(x, y, z, side)
+			if !k.doors.Has(o) || a.get(o, block.Half) == half {
+				return a.Air
+			}
+			r = t.With(registry.State(o), block.Half, half)
 		}
 	case k.stairs.Has(s):
 		if block.Horizontal(side) {
