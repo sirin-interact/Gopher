@@ -124,13 +124,12 @@ func (s *Entities) Thunder(l *tick.Level, at geom.BlockPos, rod bool) {
 type trap struct {
 	level *tick.Level
 	horse entity.ID
-	ends  uint64 // the tick in which it gives up
+	seen  int32 // its age when it looked last
 }
 
 const (
 	trapClass  = "SkeletonHorse"
 	trapWaits  = 18000 // ticks
-	trapEvery  = 5     // ticks between two looks
 	trapReach  = 10.0
 	trapOthers = 3 // riders besides the first
 )
@@ -138,14 +137,13 @@ const (
 // setTrap remembers a horse that just came into a level.
 func (s *Entities) setTrap(e *entity.Entity, l *tick.Level) {
 	if on, _ := e.Extra.Bool(savedTrap); on && s.Types.Info(e.Type).Class == trapClass {
-		waited := uint64(max(number(e.Extra, savedTrapTime, 0), 0))
-		s.traps = append(s.traps, trap{l, e.ID, s.clock + trapWaits - min(waited, trapWaits)})
+		s.traps = append(s.traps, trap{l, e.ID, e.Age})
 	}
 }
 
 // tickTraps lets the horses spring their traps that somebody comes close to.
 func (s *Entities) tickTraps(*tick.Tick) {
-	if len(s.traps) == 0 || s.clock%trapEvery != 0 {
+	if len(s.traps) == 0 {
 		return
 	}
 	list := s.traps
@@ -159,11 +157,17 @@ func (s *Entities) tickTraps(*tick.Tick) {
 		if on, _ := entityOf(e).Extra.Bool(savedTrap); !alive(e) || !on {
 			continue
 		}
-		if e.Logic.(*Mob).Stays && s.modernMounts(e) {
-			t.ends = s.clock + trapWaits - uint64(number(e.Extra, savedTrapTime, 0)) // its time stands still
-		} else if s.clock >= t.ends {
-			s.exit(e, entity.Discarded)
+		if t.seen == e.Age { // the world stands still
+			s.traps = append(s.traps, t)
 			continue
+		}
+		waited := number(e.Extra, savedTrapTime, 0)
+		if t.seen = e.Age; !e.Logic.(*Mob).Stays || !s.modernMounts(e) {
+			if waited >= trapWaits {
+				s.exit(e, entity.Discarded)
+				continue
+			}
+			waited++
 		}
 		var near []*Player
 		for _, p := range r.players {
@@ -172,7 +176,7 @@ func (s *Entities) tickTraps(*tick.Tick) {
 			}
 		}
 		if len(near) == 0 || !s.env.Listener.Springing(e, near) {
-			e.Extra.Put(savedTrapTime, int32(trapWaits-(t.ends-s.clock)))
+			e.Extra.Put(savedTrapTime, waited)
 			s.traps = append(s.traps, t)
 			continue
 		}
@@ -193,8 +197,7 @@ func (s *Entities) spring(r *room, e *entity.Entity) {
 	}
 	s.saddleUp(r, e)
 	for range trapOthers {
-		at := plus(e.Body.Pos, geom.Vec3{X: s.rand.Float64()*2 - 1, Z: s.rand.Float64()*2 - 1})
-		horse := s.newMob(e.Type, at)
+		horse := s.newMob(e.Type, e.Body.Pos)
 		horse.Extra.PutBool("Tame", true)
 		m := horse.Logic.(*Mob)
 		m.Stays = true
@@ -202,11 +205,16 @@ func (s *Entities) spring(r *room, e *entity.Entity) {
 		s.finish(horse, r.Level, "TRAP")
 		if s.appear(horse, r.Level, "TRAP") {
 			s.saddleUp(r, horse)
+			push := func() float64 { return (s.rand.Float64() - s.rand.Float64()) * trapPush }
+			s.SetVelocity(horse, plus(horse.Body.Vel, geom.Vec3{X: push(), Z: push()}))
 		}
 	}
 }
 
-const trapSpared = 60 // ticks in which nobody hurts what comes out of a trap
+const (
+	trapSpared = 60  // ticks in which nobody hurts what comes out of a trap since 26.3
+	trapPush   = 1.1 // blocks per tick to each side that part its horses, at most
+)
 
 // saddleUp puts a skeleton with a bow and a helmet on a horse.
 func (s *Entities) saddleUp(r *room, horse *entity.Entity) {

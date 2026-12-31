@@ -2292,7 +2292,7 @@ func TestTrapsHaveTameHorses(t *testing.T) {
 			bring()
 			first := b.of("skeleton_horse")[0]
 			b.goes(p, 8.5, 64, 0.5)
-			b.pass(2 * trapEvery)
+			b.pass(2)
 			horses, leaps := b.of("skeleton_horse"), map[float64]bool{}
 			equal(t, name+": horses", len(horses), 1+trapOthers)
 			for _, e := range horses {

@@ -7,14 +7,11 @@ const (
 	savedImmune = "invulnerable_time"
 )
 
-// spare keeps a being from harm for some ticks after it has appeared. In older versions hits count as if another one had just come
-// before them, which did nothing.
+// spare keeps a being from harm for some ticks after it has appeared. Older versions do not know that.
 func (s *Entities) spare(m *Mob, ticks int32) {
-	if s.data.Version.Data < immuneSince {
-		m.pause = ticks
-		return
+	if s.data.Version.Data >= immuneSince {
+		m.immune = ticks
 	}
-	m.immune = ticks
 }
 
 func (m *Mob) saveImmune(c *nbt.Compound, age int32) {
