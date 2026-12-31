@@ -2,12 +2,11 @@ package game
 
 import (
 	"encoding/binary"
-	"encoding/json"
-	"strings"
 
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/play/sites"
 	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/ambience"
 	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -168,76 +167,24 @@ func (f facts) Resolve(text any, as *entity.Entity) any {
 	return f.commands.Resolve(text, as, l)
 }
 
-// Attribute knows what dimensions and biomes say, but not what timelines and weather make of it.
+// Attribute returns what the surroundings of a place say at this time and in this weather.
 func (f facts) Attribute(w loot.World, at geom.Vec3, name key.Key) any {
 	l := levelOf(w)
 	if l == nil {
 		return nil
 	}
-	var v any
-	if types := f.data.Reg["minecraft:dimension_type"]; l.Dim.Type >= 0 && int(l.Dim.Type) < len(types.Keys) {
-		v = altered(v, f.surroundings("dimension_type", types.Keys[l.Dim.Type])[string(name)])
-	}
-	if biome := (sites.Site{Level: l, Data: f.data}).Biome(command.BlockAt(at)); biome >= 0 {
-		v = altered(v, f.surroundings("worldgen/biome", f.data.Reg["minecraft:worldgen/biome"].Key(biome))[string(name)])
-	}
-	return v
-}
-
-func (f facts) surroundings(folder string, name key.Key) map[string]any {
-	path := folder + "/" + string(name)
-	if known, ok := f.ambience[path]; ok {
-		return known
-	}
-	var file struct {
-		Attributes map[string]any `json:"attributes"`
-	}
-	if doc, ok := f.data.File(nameOfFile(folder, name)); ok {
-		_ = json.Unmarshal(doc, &file)
-	}
 	if f.ambience == nil {
-		f.ambience = map[string]map[string]any{}
+		f.ambience = ambience.New(f.data)
 	}
-	f.ambience[path] = file.Attributes
-	return file.Attributes
-}
-
-func nameOfFile(folder string, name key.Key) string {
-	space, path, _ := strings.Cut(string(name), ":")
-	return "data/" + space + "/" + folder + "/" + path + ".json"
-}
-
-// altered applies what a biome says about a value to the one below.
-func altered(below, over any) any {
-	m, ok := over.(map[string]any)
-	if !ok {
-		if over == nil {
-			return below
-		}
-		return over
+	sky, now := heavens{f.Game}, ambience.Scene{
+		Dimension: l.Dim.Type, Biome: (sites.Site{Level: l, Data: f.data}).Biome(command.BlockAt(at)),
+		Clock: func(clock key.Key) int64 { return f.entities.DayTime(l, clock) },
 	}
-	argument, how := m["argument"], m["modifier"]
-	a, isNumber := below.(float64)
-	b, both := argument.(float64)
-	yes, _ := below.(bool)
-	also, _ := argument.(bool)
-	switch {
-	case how == "or":
-		return yes || also
-	case how == "and":
-		return yes && also
-	case !isNumber || !both:
-		return argument
-	case how == "add":
-		return a + b
-	case how == "subtract":
-		return a - b
-	case how == "multiply":
-		return a * b
-	case how == "minimum":
-		return min(a, b)
-	case how == "maximum":
-		return max(a, b)
+	if sky.Raining(l) {
+		now.Rain = 1
 	}
-	return argument
+	if sky.Thundering(l) {
+		now.Thunder = 1
+	}
+	return f.ambience.Attribute(name).Value(&now)
 }

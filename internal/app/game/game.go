@@ -27,6 +27,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/server"
 	"github.com/sirin-interact/gopher/internal/app/session"
 	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/ambience"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
@@ -243,8 +244,8 @@ type Game struct {
 	atlas     *cartography.Atlas
 	sought    sought
 	templates *templates
-	packs     *packs                    // nil when nobody keeps the datapacks
-	ambience  map[string]map[string]any // attributes of dimensions and biomes, by folder and name
+	packs     *packs           // nil when nobody keeps the datapacks
+	ambience  *ambience.Reader // nil until a datapack asks
 	beings    *bind.Beings
 	sessions  *session.Service
 	commands  *cmds.Commands
