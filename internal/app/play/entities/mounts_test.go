@@ -1011,7 +1011,7 @@ func TestHorsesIdle(t *testing.T) {
 				}
 				return seen&steedGrazes != 0 && seen&steedRears != 0
 			}
-			b.until(name+" grazes and rears", 6000, look)
+			b.until(name+" grazes and rears", 24000, look) // one of them rears about every 800 ticks
 			b.blocks.Fill(-12, 63, -12, 12, 63, 12, "stone")
 			for _, e := range all {
 				b.SetGrowth(e, -childhood)
