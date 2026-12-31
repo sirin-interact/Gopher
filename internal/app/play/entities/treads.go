@@ -6,7 +6,6 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
-	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
 // goes remembers where somebody is by now, and returns where it was and how far it went, or false when that is unknown.
@@ -18,17 +17,26 @@ func (t *tread) goes(to geom.Vec3, now uint64) (was geom.Vec3, flat float64, kno
 
 // stepped adds to the way and reports whether that makes another step.
 func (t *tread) stepped(flat float64) bool {
-	if t.steps += flat * stepLength; t.steps <= t.next {
+	if t.steps += flat * stepLength; t.steps <= t.next+1 {
 		return false
 	}
-	t.next = math.Floor(t.steps) + 1
+	t.next = math.Floor(t.steps)
 	return true
 }
 
-// rolls tells of a minecart that is on its way, and of a boat that swims.
+// rolls tells of a minecart that is on its way, and of a boat that swims or falls into the water.
 func (s *Entities) rolls(r *room, e *entity.Entity, t *tread) {
-	_, flat, known := t.goes(e.Body.Pos, s.clock)
-	if !known || flat > leapLength || !t.stepped(flat) {
+	_, flat, known := t.goes(e.Body.Pos, s.listened)
+	x, boat := e.Logic.(*Boat)
+	was := t.wet
+	t.wet = boat && (x.place == onWater || x.place == underWater)
+	if !known || flat > leapLength {
+		return
+	}
+	if t.wet && !was {
+		s.treads(r, e, noise.Splash)
+	}
+	if !t.stepped(flat) || !s.in(r, e) {
 		return
 	}
 	switch x := e.Logic.(type) {
@@ -53,12 +61,21 @@ func (s *Entities) treads(r *room, e *entity.Entity, what noise.Event) {
 	s.feeling.Noise(r.Level, what, at, e, on)
 }
 
-// comesDown is the noise of a landing: since 26.2 one bounces on slime and beds, unless one sneaks.
+// drops reports whether an item or an orb comes down.
+func drops(e *entity.Entity) bool {
+	switch e.Logic.(type) {
+	case *Item, *Orb:
+		return !e.Body.OnGround && e.Next.OnGround && e.Next.Pos.Y < e.Body.Pos.Y
+	}
+	return false
+}
+
+// comesDown is the noise of a landing: since 26.4 one bounces on slime and beds, unless one sneaks.
 func (s *Entities) comesDown(r *room, e *entity.Entity) noise.Event {
 	on, _ := r.Blocks.Get(trodden(e.Body.Pos))
 	switch s.data.BlockOf(on).Class {
 	case "SlimeBlock", "BedBlock":
-		if !e.Flag(s.known.flags, flagSneaking) && s.data.ID(gameEvents, "minecraft:bounce") != registry.None {
+		if !e.Flag(s.known.flags, flagSneaking) && s.data.Version.Data > version263 {
 			return noise.Bounce
 		}
 	}

@@ -69,8 +69,11 @@ type hooks struct {
 	airy   bool      // its ways in the water may end right above it
 	tires  bool      // before 26.4 it gives a way up after a while
 	flings bool      // its hit throws others in a way of its own
+	alert  bool      // reconsiders its goals in every tick
+	ghasts bool      // hunts ghasts, too
 	hurry  float64   // how much faster its babies are, as a share
 	soft   float32   // damage of a fall that it does not feel
+	nods   float32   // degrees per tick by which its head gets level again, of those that look straight up and down
 	rides  *riding   // nil: nobody rides it by hand
 	dreads key.Key   // tag of the damage it runs from, "" for the usual one
 	wares  []key.Key // sets of offers of one that trades without a job

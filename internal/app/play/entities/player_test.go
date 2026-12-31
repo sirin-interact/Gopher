@@ -1448,3 +1448,99 @@ func TestFacedIsTheYawOfTheLastTick(t *testing.T) {
 	b.pass(1)
 	equal(t, "yaw after the tick", p.Faced(), 180)
 }
+
+// pressedGround counts the steps on its blocks.
+type pressedGround struct {
+	struckGround
+	steps []geom.BlockPos
+}
+
+func (*pressedGround) Reacts(registry.ID) (inside, under, hit bool) { return false, true, false }
+func (g *pressedGround) Step(_ *tick.Level, at geom.BlockPos, _ *entity.Entity) {
+	g.steps = append(g.steps, at)
+}
+
+// TestStandingPlayersPressBlocks in every tick: magma goes on burning them, and a shrieker calls again.
+func TestStandingPlayersPressBlocks(t *testing.T) {
+	everyVersion(t, func(t *testing.T, b *lab) {
+		ground := &pressedGround{}
+		b.SetFeeling(ground)
+		p, _ := b.join("Anna", 0.5, 64, 0.5)
+		b.pass(2)
+		for _, c := range []struct {
+			what string
+			does func()
+			want int
+		}{
+			{"stands", func() {}, 5},
+			{"is in the air", func() { edit(p.Entity, func(b *entity.Body) { b.OnGround = false }) }, 0},
+			{"is a spectator", func() { edit(p.Entity, func(b *entity.Body) { b.OnGround = true }); b.SetMode(p, Spectator) }, 0},
+		} {
+			c.does()
+			ground.steps = nil
+			b.pass(5)
+			equal(t, "steps of one that "+c.what, len(ground.steps), c.want)
+			if c.want > 0 {
+				equal(t, "block", ground.steps[0], geom.BlockPos{Y: 63})
+			}
+		}
+	})
+}
+
+// TestStandingBeingsStayInBlocks that do something in every tick, such as wither roses, also while they rest.
+func TestStandingBeingsStayInBlocks(t *testing.T) {
+	everyVersion(t, func(t *testing.T, b *lab) {
+		ground := &pressing{}
+		b.SetFeeling(ground)
+		b.place(0, 64, 0, 0, 64, 0, "wither_rose")
+		_, m := b.put("cow", 0.5, 64, 0.5)
+		m.SetBase(b.known.speed, 0)
+		b.pass(2)
+		ground.at = nil
+		b.pass(200)
+		equal(t, "ticks in the rose", len(ground.at), 200)
+	})
+}
+
+// TestFullAirIsNotTold: clients begin with as much.
+func TestFullAirIsNotTold(t *testing.T) {
+	everyVersion(t, func(t *testing.T, b *lab) {
+		p, _ := b.join("Anna", 0.5, 64, 0.5)
+		cow, m := b.put("cow", 4.5, 64, 0.5)
+		b.pass(3)
+		for what, e := range map[string]*entity.Entity{"a player": p.Entity, "a cow": cow} {
+			equal(t, what+" with full air", told(e, b.known.air), false)
+		}
+		p.Air, m.Air = 100, 100
+		b.pass(1)
+		for what, e := range map[string]*entity.Entity{"a player": p.Entity, "a cow": cow} {
+			equal(t, what+" that breathes in", told(e, b.known.air), true)
+		}
+		p.Air, m.Air = fullAir, fullAir
+		b.pass(1)
+		equal(t, "a cow with full air again", cow.Meta[b.known.air], any(int32(fullAir)))
+	})
+}
+
+// TestCommandsStopAFall but no other way of getting somewhere does.
+func TestCommandsStopAFall(t *testing.T) {
+	everyVersion(t, func(t *testing.T, b *lab) {
+		for cause, want := range map[string]float64{byCommand: 0, "PLUGIN": -1} {
+			e, _ := b.put("cow", 0.5, 80, 0.5)
+			b.SetVelocity(e, geom.Vec3{X: 0.2, Y: -1})
+			b.Teleport(e, Place{Level: b.level, Pos: geom.Vec3{X: 4.5, Y: 90, Z: 0.5}}, cause)
+			equal(t, "speed after "+cause, e.Body.Vel, geom.Vec3{X: 0.2, Y: want})
+			b.exit(e, entity.Discarded)
+		}
+	})
+}
+
+// TestWarningsAreAlwaysSaved, also of somebody whom no shrieker has warned.
+func TestWarningsAreAlwaysSaved(t *testing.T) {
+	everyVersion(t, func(t *testing.T, b *lab) {
+		p, _ := b.join("Anna", 0.5, 64, 0.5)
+		c, ok := b.SavePlayer(p).Compound(savedDread)
+		equal(t, "is there", ok, true)
+		equal(t, "warnings", number(c, "warning_level", -1), 0)
+	})
+}
