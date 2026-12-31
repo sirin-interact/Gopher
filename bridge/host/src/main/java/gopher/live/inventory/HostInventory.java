@@ -38,6 +38,7 @@ public abstract class HostInventory extends SlotInventory {
     private NamedContainer container;
     private HostInventory original;
     private Location openedAt;
+    private HostStack result;
     /** Where the items are when the core does not have them, or null. */
     private SlotSource source;
 
@@ -144,9 +145,58 @@ public abstract class HostInventory extends SlotInventory {
                 : type.defaultTitle(), player);
     }
 
+    /** The result belongs to the open menu. The underlying crafter still has nine inputs. */
+    final boolean hasCrafterResult() {
+        return original != null && type == InventoryType.CRAFTER;
+    }
+
     @Override
     public int getSize() {
+        return info.size() + (hasCrafterResult() ? 1 : 0);
+    }
+
+    @Override
+    protected int storageSize() {
         return info.size();
+    }
+
+    @Override
+    void checkSlot(int slot) {
+        if (type == InventoryType.CRAFTER && (slot < 0 || slot >= getSize())) {
+            throw new ArrayIndexOutOfBoundsException(slot);
+        }
+        super.checkSlot(slot);
+    }
+
+    @Override
+    public ItemStack getItem(int slot) {
+        if (hasCrafterResult() && slot >= storageSize()) {
+            return result == null || result.isEmpty() ? null : result.view();
+        }
+        return super.getItem(slot);
+    }
+
+    @Override
+    public void setItem(int slot, ItemStack item) {
+        if (hasCrafterResult() && slot >= storageSize()) {
+            result = present(item) == null ? null : Stacks.unwrap(item).clone();
+        } else {
+            super.setItem(slot, item);
+        }
+    }
+
+    @Override
+    public boolean isEmpty() {
+        return hasCrafterResult() ? original.isEmpty() : super.isEmpty();
+    }
+
+    @Override
+    public void setStorageContents(ItemStack[] items) {
+        if (hasCrafterResult()) {
+            setContents(items);
+        } else {
+            super.setStorageContents(items);
+        }
     }
 
     @Override
@@ -215,6 +265,11 @@ public abstract class HostInventory extends SlotInventory {
 
     @Override
     protected void writeAll(List<ItemStack> items) {
+        if (hasCrafterResult() && items.size() > storageSize()) {
+            original.writeAll(items.subList(0, storageSize()));
+            setItem(storageSize(), items.get(storageSize()));
+            return;
+        }
         if (source != null) {
             for (int i = 0; i < items.size(); i++) {
                 source.write(i, items.get(i));
