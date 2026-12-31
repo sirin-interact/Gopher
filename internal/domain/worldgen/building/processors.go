@@ -26,7 +26,7 @@ type processor interface {
 
 // finisher is a processor that wants to see all blocks at the end.
 type finisher interface {
-	finish(j *job, from []geom.BlockPos, l []tileBlock)
+	finish(j *job, from []geom.BlockPos, l []placed)
 }
 
 type (
@@ -90,13 +90,21 @@ func (p replaceJigsaws) process(j *job, _ geom.BlockPos, b *tileBlock) bool {
 	return s != j.p.void
 }
 
-// seeded returns the random numbers of a place.
-func seeded(at geom.BlockPos) *random.Legacy {
-	return random.NewLegacy(random.BlockSeed(at.X, at.Y, at.Z))
+// seeded returns the random numbers of a place. The generator is kept in the scratch of the job and seeded again for each place, so that no
+// place makes one.
+func (j *job) seeded(at geom.BlockPos) *random.Legacy {
+	j.scratch.rng.SetSeed(random.BlockSeed(at.X, at.Y, at.Z))
+	return &j.scratch.rng
+}
+
+// seededWith returns the random numbers of a seed.
+func (j *job) seededWith(seed int64) *random.Legacy {
+	j.scratch.rng.SetSeed(seed)
+	return &j.scratch.rng
 }
 
 func (p *rot) process(j *job, _ geom.BlockPos, b *tileBlock) bool {
-	return p.of != nil && !p.of.Has(b.state) || seeded(b.at).Float() <= p.integrity
+	return p.of != nil && !p.of.Has(b.state) || j.seeded(b.at).Float() <= p.integrity
 }
 
 func (p protect) process(j *job, _ geom.BlockPos, b *tileBlock) bool {
@@ -109,7 +117,7 @@ func (p gravity) process(j *job, from geom.BlockPos, b *tileBlock) bool {
 }
 
 func (p rules) process(j *job, from geom.BlockPos, b *tileBlock) bool {
-	r := seeded(b.at)
+	r := j.seeded(b.at)
 	there := j.a.Get(b.at.X, b.at.Y, b.at.Z)
 	for i := range p {
 		k := &p[i]
@@ -142,11 +150,12 @@ func (c *distanceChance) holds(at, middle geom.BlockPos, r random.Source) bool {
 
 func (p *capped) process(*job, geom.BlockPos, *tileBlock) bool { return true }
 
-func (p *capped) finish(j *job, from []geom.BlockPos, l []tileBlock) {
+func (p *capped) finish(j *job, from []geom.BlockPos, l []placed) {
 	if len(l) == 0 || p.most == 0 {
 		return
 	}
-	r := random.NewLegacy(j.a.Seed).ForkPositional().At(j.at.X, j.at.Y, j.at.Z)
+	base := random.NewLegacy(j.a.Seed)
+	r := j.seededWith(random.BlockSeed(j.at.X, j.at.Y, j.at.Z) ^ base.Long())
 	n := p.least
 	if p.most > p.least {
 		n = random.Between(r, p.least, p.most)
@@ -154,15 +163,17 @@ func (p *capped) finish(j *job, from []geom.BlockPos, l []tileBlock) {
 	if n = min(n, int32(len(l))); n < 1 {
 		return
 	}
-	order := make([]int, len(l))
-	for i := range order {
-		order[i] = i
+	order := j.scratch.order[:0]
+	for i := range l {
+		order = append(order, i)
 	}
+	j.scratch.order = order
 	random.Shuffle(r, order)
 	for _, i := range order {
-		b := l[i]
-		if p.of.process(j, from[i], &b) && b != l[i] {
-			l[i] = b
+		was := l[i]
+		b := tileBlock{was.at, was.state, was.data}
+		if p.of.process(j, from[i], &b) && (b.state != was.state || b.data != was.data) {
+			l[i].state, l[i].data = b.state, b.data
 			if n--; n == 0 {
 				return
 			}

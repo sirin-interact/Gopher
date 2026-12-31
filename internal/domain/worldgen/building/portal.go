@@ -72,7 +72,7 @@ func newAging(j *job, moss float32) *aging {
 }
 
 func (p *aging) process(j *job, _ geom.BlockPos, b *tileBlock) bool {
-	r, t := seeded(b.at), j.a.Table
+	r, t := j.seeded(b.at), j.a.Table
 	switch s := b.state; {
 	case p.full.Has(s):
 		if r.Float() < 0.5 {

@@ -31,52 +31,82 @@ func (s *settled) at(find func() int32) int32 {
 }
 
 func (p *filePiece) place(j *job) {
-	o := &order{at: p.at, how: p.posture, loose: true}
 	switch p.kind {
 	case "minecraft:iglu":
-		p.placeIgloo(j, o)
+		p.placeIgloo(j)
 	case "minecraft:shipwreck":
-		o.procs = []processor{j.p.noAir}
-		o.at.Y = p.settled.at(func() int32 { return p.wreckHeight(j) })
-		j.lay(p.t, o)
-		j.markers(p.t, o, func(name string, at geom.BlockPos) {
-			if of, ok := strings.CutSuffix(name, "_chest"); ok {
-				at.Y--
-				j.loot(at, "minecraft:chests/shipwreck_"+of)
-			}
-		})
+		p.placeWreck(j)
 	case "minecraft:nefos":
-		o.procs = []processor{j.p.noAir}
-		k := *j
-		k.box = k.box.with(p.Box())
-		k.lay(p.t, o)
-		p.driedGhast(j)
+		p.placeFossil(j)
 	case "minecraft:orp":
-		p.placeRuin(j, o)
+		p.placeRuin(j)
 	case "minecraft:rupo":
-		p.placePortal(j, o)
+		p.placePortal(j)
 	case "minecraft:ecp":
-		p.placeCity(j, o)
+		p.placeCity(j)
 	case "minecraft:wmp":
-		p.placeMansion(j, o)
+		p.placeMansion(j)
 	}
 }
 
-// markers goes through the structure blocks of a template that stand for something else.
-func (j *job) markers(t *template, o *order, do func(name string, at geom.BlockPos)) {
-	for i := range t.Cells {
-		c := &t.Cells[i]
-		if c.Data == nil {
-			continue
+func (p *filePiece) placeIgloo(j *job) {
+	offset := offsetOf(p.name)
+	door := p.block(geom.BlockPos{X: 3 - offset.X, Z: -offset.Z})
+	at := geom.BlockPos{X: p.at.X, Y: p.at.Y + j.a.Height(feature.SurfaceOfGround, p.at.X+door.X, p.at.Z+door.Z) - 90 - 1, Z: p.at.Z}
+	j.lay(p.t, p.posture, at, j.p.marked, true, true)
+	j.markers(p.t, p.posture, at, func(name string, at geom.BlockPos) {
+		if name == "chest" {
+			j.a.Set(at.X, at.Y, at.Z, j.a.Air)
+			at.Y--
+			j.loot(at, "minecraft:chests/igloo_chest")
 		}
-		name, ok := c.Data.String("metadata")
-		if !ok {
-			continue
+	})
+	if p.name == "minecraft:igloo/top" {
+		above := p.block(geom.BlockPos{X: 3, Z: 5})
+		above.X, above.Y, above.Z = above.X+at.X, above.Y+at.Y, above.Z+at.Z
+		if below := j.a.Get(above.X, above.Y-1, above.Z); !j.a.IsAir(below) && j.a.Block(below) != j.a.Block(j.p.known.ladder) {
+			j.a.Set(above.X, above.Y, above.Z, j.p.known.snowBlock)
 		}
-		at := o.how.block(c.At)
-		at.X, at.Y, at.Z = at.X+o.at.X, at.Y+o.at.Y, at.Z+o.at.Z
-		if j.box.has(at.X, at.Y, at.Z) {
-			do(name, at)
+	}
+}
+
+// offsetOf is where the parts of an igloo come together.
+func offsetOf(name string) geom.BlockPos {
+	switch name {
+	case "minecraft:igloo/middle":
+		return geom.BlockPos{X: 2, Z: 4}
+	case "minecraft:igloo/bottom":
+		return geom.BlockPos{Z: -2}
+	}
+	return geom.BlockPos{}
+}
+
+func (p *filePiece) placeWreck(j *job) {
+	at := geom.BlockPos{X: p.at.X, Y: p.settled.at(func() int32 { return p.wreckHeight(j) }), Z: p.at.Z}
+	j.lay(p.t, p.posture, at, j.p.airOnly, false, true)
+	j.markers(p.t, p.posture, at, func(name string, at geom.BlockPos) {
+		if of, ok := strings.CutSuffix(name, "_chest"); ok {
+			at.Y--
+			j.loot(at, "minecraft:chests/shipwreck_"+of)
+		}
+	})
+}
+
+func (p *filePiece) placeFossil(j *job) {
+	k := *j
+	k.box = k.box.with(p.Box())
+	k.lay(p.t, p.posture, p.at, j.p.airOnly, false, true)
+	p.driedGhast(j)
+}
+
+// markers goes through the cells of a template that stand for something else.
+func (j *job) markers(t *template, how posture, at geom.BlockPos, do func(name string, at geom.BlockPos)) {
+	for i := range t.marks {
+		m := &t.marks[i]
+		place := how.block(t.Cells[m.cell].At)
+		place.X, place.Y, place.Z = place.X+at.X, place.Y+at.Y, place.Z+at.Z
+		if j.box.has(place.X, place.Y, place.Z) {
+			do(m.name, place)
 		}
 	}
 }
@@ -111,34 +141,6 @@ func (j *job) being(name string, at geom.BlockPos, stays bool) *nbt.Compound {
 	}
 	j.a.PutBody(x, z, c)
 	return c
-}
-
-func (p *filePiece) placeIgloo(j *job, o *order) {
-	o.procs, o.dry = []processor{j.p.noMarkers}, true
-	offset := geom.BlockPos{}
-	switch p.name {
-	case "minecraft:igloo/middle":
-		offset = geom.BlockPos{X: 2, Z: 4}
-	case "minecraft:igloo/bottom":
-		offset = geom.BlockPos{Z: -2}
-	}
-	door := p.block(geom.BlockPos{X: 3 - offset.X, Z: -offset.Z})
-	o.at.Y += j.a.Height(feature.SurfaceOfGround, p.at.X+door.X, p.at.Z+door.Z) - 90 - 1
-	j.lay(p.t, o)
-	j.markers(p.t, o, func(name string, at geom.BlockPos) {
-		if name == "chest" {
-			j.a.Set(at.X, at.Y, at.Z, j.a.Air)
-			at.Y--
-			j.loot(at, "minecraft:chests/igloo_chest")
-		}
-	})
-	if p.name == "minecraft:igloo/top" {
-		at := p.block(geom.BlockPos{X: 3, Z: 5})
-		at.X, at.Y, at.Z = at.X+o.at.X, at.Y+o.at.Y, at.Z+o.at.Z
-		if below := j.a.Get(at.X, at.Y-1, at.Z); !j.a.IsAir(below) && j.a.Block(below) != j.a.Block(j.p.known.ladder) {
-			j.a.Set(at.X, at.Y, at.Z, j.p.known.snowBlock)
-		}
-	}
 }
 
 func (p *filePiece) wreckHeight(j *job) int32 {
@@ -186,19 +188,13 @@ func (p *filePiece) driedGhast(j *job) {
 	}
 }
 
-func (p *filePiece) placeRuin(j *job, o *order) {
+func (p *filePiece) placeRuin(j *job) {
 	a := j.a
-	o.at.Y = a.Height(feature.FloorOfGround, p.at.X, p.at.Z)
 	far := p.block(geom.BlockPos{X: p.t.Size.X - 1, Z: p.t.Size.Z - 1})
-	o.at.Y = ruinHeight(j, o.at, geom.BlockPos{X: p.at.X + far.X, Z: p.at.Z + far.Z})
-	from, to, table := "gravel", "suspicious_gravel", "minecraft:archaeology/ocean_ruin_cold"
-	if p.saved("BiomeType") == "WARM" {
-		from, to, table = "sand", "suspicious_sand", "minecraft:archaeology/ocean_ruin_warm"
-	}
-	whole, _ := p.saved("Integrity").(float32)
-	o.procs = []processor{&rot{integrity: whole}, j.p.noAir, &capped{most: 5, least: 5, of: j.p.swap(from, 1, to, table)}}
-	j.lay(p.t, o)
-	j.markers(p.t, o, func(name string, at geom.BlockPos) {
+	at := geom.BlockPos{X: p.at.X, Y: a.Height(feature.FloorOfGround, p.at.X, p.at.Z), Z: p.at.Z}
+	at.Y = ruinHeight(j, at, geom.BlockPos{X: p.at.X + far.X, Z: p.at.Z + far.Z})
+	j.lay(p.t, p.posture, at, p.ruins(j), false, true)
+	j.markers(p.t, p.posture, at, func(name string, at geom.BlockPos) {
 		wet := j.isWater(a.Fluid(a.Get(at.X, at.Y, at.Z))) && a.Fluid(a.Get(at.X, at.Y, at.Z)).Amount > 0
 		switch name {
 		case "chest":
@@ -217,6 +213,19 @@ func (p *filePiece) placeRuin(j *job, o *order) {
 			}
 		}
 	})
+}
+
+// ruins are what the blocks of a ruin go through. They are made once for a piece, which is the same in each chunk.
+func (p *filePiece) ruins(j *job) []processor {
+	p.once.Do(func() {
+		from, to, table := "gravel", "suspicious_gravel", "minecraft:archaeology/ocean_ruin_cold"
+		if p.saved("BiomeType") == "WARM" {
+			from, to, table = "sand", "suspicious_sand", "minecraft:archaeology/ocean_ruin_warm"
+		}
+		whole, _ := p.saved("Integrity").(float32)
+		p.ruin = []processor{&rot{integrity: whole}, j.p.noAir, &capped{most: 5, least: 5, of: j.p.swap(from, 1, to, table)}}
+	})
+	return p.ruin
 }
 
 // ruinHeight lets a ruin sink when much of it would float.
@@ -242,13 +251,13 @@ func ruinHeight(j *job, at, far geom.BlockPos) int32 {
 	return at.Y
 }
 
-func (p *filePiece) placeCity(j *job, o *order) {
-	o.procs = []processor{j.p.noAir}
+func (p *filePiece) placeCity(j *job) {
+	procs := j.p.airOnly
 	if p.saved("OW") == int8(1) {
-		o.procs = []processor{j.p.noMarkers}
+		procs = j.p.marked
 	}
-	j.lay(p.t, o)
-	j.markers(p.t, o, func(name string, at geom.BlockPos) {
+	j.lay(p.t, p.posture, p.at, procs, false, true)
+	j.markers(p.t, p.posture, p.at, func(name string, at geom.BlockPos) {
 		switch {
 		case strings.HasPrefix(name, "Chest"):
 			at.Y--
@@ -269,10 +278,9 @@ func (p *filePiece) placeCity(j *job, o *order) {
 	})
 }
 
-func (p *filePiece) placeMansion(j *job, o *order) {
-	o.procs = []processor{j.p.noMarkers}
-	j.lay(p.t, o)
-	j.markers(p.t, o, func(name string, at geom.BlockPos) {
+func (p *filePiece) placeMansion(j *job) {
+	j.lay(p.t, p.posture, p.at, j.p.marked, false, true)
+	j.markers(p.t, p.posture, p.at, func(name string, at geom.BlockPos) {
 		if side, ok := strings.CutPrefix(name, "Chest"); ok {
 			way := turned(p.Turn).Face(faces[strings.ToLower(side)])
 			if j.p.chests.Has(j.a.Get(at.X, at.Y, at.Z)) {
@@ -300,7 +308,7 @@ func (p *filePiece) placeMansion(j *job, o *order) {
 	})
 }
 
-func (p *filePiece) placePortal(j *job, o *order) {
+func (p *filePiece) placePortal(j *job) {
 	b := p.Box()
 	if !j.box.has(b.X0+(b.X1-b.X0+1)/2, max(b.Y0+(b.Y1-b.Y0+1)/2, j.box.Y0), b.Z0+(b.Z1-b.Z0+1)/2) {
 		return
@@ -311,9 +319,9 @@ func (p *filePiece) placePortal(j *job, o *order) {
 	is := func(name string) bool { v, _ := how.Bool(name); return v }
 	moss, _ := how.Float64("mossiness")
 	cold, floor := is("cold"), p.saved("VerticalPlacement") == "on_ocean_floor"
-	o.procs = []processor{j.p.noAir}
+	procs := j.p.airOnly
 	if is("air_pocket") {
-		o.procs[0] = j.p.noMarkers
+		procs = j.p.marked
 	}
 	swaps := j.p.swap("gold_block", 0.3, "air", "")
 	switch {
@@ -327,11 +335,11 @@ func (p *filePiece) placePortal(j *job, o *order) {
 	if !cold {
 		swaps = append(swaps, j.p.swap("netherrack", 0.07, "magma_block", "")...)
 	}
-	o.procs = append(o.procs, swaps, newAging(j, float32(moss)), protect{j.a.Tag("minecraft:features_cannot_replace")}, sunken{j})
+	procs = append(procs, swaps, newAging(j, float32(moss)), protect{j.a.Tag("minecraft:features_cannot_replace")}, sunken{j})
 	if is("replace_with_blackstone") {
-		o.procs = append(o.procs, blacken{to: j.p.blackOf})
+		procs = append(procs, blacken{to: j.p.blackOf})
 	}
-	k.lay(p.t, o)
+	k.lay(p.t, p.posture, p.at, procs, false, true)
 	k.spreadNetherrack(b, p.saved("VerticalPlacement").(string), cold, is("overgrown"))
 	k.dripNetherrack(b, cold, p.saved("VerticalPlacement") == "in_nether")
 	if vines, leaves := is("vines"), is("overgrown"); vines || leaves {

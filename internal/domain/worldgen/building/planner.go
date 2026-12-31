@@ -99,6 +99,8 @@ type Planner struct {
 	known                       palette      // the blocks that the structures place by name
 	blackOf                     []int32      // by block: the black block of a portal, or -1
 	jigsaws, containers, chests *feature.Set
+	mayWet                      []bool       // by state: the block may hold water
+	wettable                    []uint16     // by state: what it becomes when water is put on it
 	soft                        *feature.Set // what structures may replace on their way down
 	falls                       *feature.Set
 	rocks                       *feature.Set // where a buried chest comes to rest
@@ -107,6 +109,7 @@ type Planner struct {
 	void                        uint16
 	looking                     [6]uint16 // chests, by the side to which they look
 	noMarkers, noAir            processor
+	marked, airOnly             []processor // the two above, each as a list of its own
 }
 
 // set is a group of structures of which one comes at each place.
@@ -352,11 +355,19 @@ func (p *Planner) try(k *kind, land Land, x, z int32) *Start {
 	return made
 }
 
-// template is a file with blocks, which many pieces share.
+// template is a file with blocks, which many pieces share. It does not change once it is read.
 type template struct {
 	*structure.Structure
-	id     string
-	joints [4][]joint // by turn, as the game goes through them
+	id      string
+	joints  [4][]joint   // by turn, as the game goes through them
+	jigsaws []jigsawCell // the jigsaw blocks with the states that they put in their place
+	marks   []marked     // the cells that stand for something else, with what they are called
+}
+
+// marked is a block of a template that stands for something else when it is put down, with the name of it.
+type marked struct {
+	cell int32  // in the cells of the template
+	name string // of what it stands for
 }
 
 // template reads a file once.
@@ -388,6 +399,8 @@ func (p *Planner) template(id string) (*template, error) {
 	if err := t.findJoints(p.Data); err != nil {
 		return nil, fmt.Errorf("%s: %w", id, err)
 	}
+	t.jigsaws = p.jigsawsOf(s)
+	t.marks = marksOf(s)
 	p.templates[id] = t
 	return t, nil
 }
@@ -396,6 +409,39 @@ func (p *Planner) template(id string) (*template, error) {
 func (t *template) box(turn structure.Turn, at geom.BlockPos) Box {
 	low, high := structure.Pose{Turn: turn}.Box(t.Size)
 	return Box{at.X + low.X, at.Y + low.Y, at.Z + low.Z, at.X + high.X, at.Y + high.Y, at.Z + high.Z}
+}
+
+// jigsawsOf finds the jigsaw blocks of a template, with the state that each one puts in its place, which is read here and not while the
+// blocks are put down.
+func (p *Planner) jigsawsOf(s *structure.Structure) []jigsawCell {
+	var l []jigsawCell
+	for i := range s.Cells {
+		c := &s.Cells[i]
+		if c.Data == nil || !p.jigsaws.Has(uint16(s.Palettes[0][c.Kind])) {
+			continue
+		}
+		one := jigsawCell{cell: int32(i), state: p.book.Facts.Air}
+		if name, ok := c.Data.String("final_state"); ok {
+			if k, err := p.book.Parse(name); err == nil {
+				one.state = k
+			}
+		}
+		l = append(l, one)
+	}
+	return l
+}
+
+// marksOf finds the cells of a template that hold a name of something else, such as a chest or a mob.
+func marksOf(s *structure.Structure) []marked {
+	var l []marked
+	for i := range s.Cells {
+		if c := &s.Cells[i]; c.Data != nil {
+			if name, ok := c.Data.String("metadata"); ok {
+				l = append(l, marked{int32(i), name})
+			}
+		}
+	}
+	return l
 }
 
 func turned(t structure.Turn) structure.Pose { return structure.Pose{Turn: t} }

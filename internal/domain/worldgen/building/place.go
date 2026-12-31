@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/feature"
@@ -36,6 +37,7 @@ func (p *Planner) Place(a *feature.Area, starts []*Start, step int, w *random.Wo
 
 func (p *Planner) put(a *feature.Area, s *Start, r random.Source) {
 	first := s.Pieces[0].Box()
+	// The scratch of the pieces is in the job, so that a chunk of it has one and each of its pieces uses it again.
 	j := &job{
 		p: p, a: a, r: r, box: Box{a.X << 4, a.Bottom + 1, a.Z << 4, a.X<<4 + 15, a.Top - 1, a.Z<<4 + 15},
 		middle: geom.BlockPos{X: first.X0 + (first.X1-first.X0+1)/2, Y: first.Y0, Z: first.Z0 + (first.Z1-first.Z0+1)/2},
@@ -90,6 +92,8 @@ func (p *Planner) learn() error {
 		return err
 	}
 	p.noMarkers, p.noAir = ignore{markers}, ignore{air}
+	// The pieces that use one processor alone take the list from here, so that no place makes one.
+	p.marked, p.airOnly = []processor{p.noMarkers}, []processor{p.noAir}
 	p.containers = b.Classes("ChestBlock", "TrappedChestBlock", "CopperChestBlock", "WeatheringCopperChestBlock", "BarrelBlock", "DispenserBlock", "DropperBlock",
 		"HopperBlock", "ShulkerBoxBlock", "CrafterBlock", "DecoratedPotBlock")
 	p.falls = b.Classes("SandBlock", "ColoredFallingBlock", "ConcretePowderBlock", "GravelBlock", "FallingBlock", "AnvilBlock", "DragonEggBlock", "BrushableBlock")
@@ -103,6 +107,7 @@ func (p *Planner) learn() error {
 		}
 		return false
 	})
+	p.wettable, p.mayWet = waterStates(b.Facts)
 	// the only blocks on which the game was seen to leave a buried chest, of 22 that were tried as the whole ground
 	if p.rocks, err = b.Named("stone", "sandstone", "granite", "diorite", "andesite"); err != nil {
 		return err
@@ -135,6 +140,21 @@ func (p *Planner) learn() error {
 	return nil
 }
 
+// waterStates returns, by state, the state that a block takes when water is put on it, and whether it takes water at all: a block that may
+// hold water is one that has the property and is not a double slab. Both are read here, once, so that nothing is looked up while blocks are
+// put down.
+func waterStates(f *feature.Facts) (wettable []uint16, mayWet []bool) {
+	t, n := f.Table, len(f.Data.States)
+	wettable, mayWet = make([]uint16, n), make([]bool, n)
+	for s := range n {
+		st := registry.State(s)
+		if t.Has(st, block.Waterlogged) && !(t.Has(st, block.Type) && t.Get(st, block.Type) == block.SlabDouble) {
+			mayWet[s], wettable[s] = true, uint16(t.Put(st, block.Waterlogged, true))
+		}
+	}
+	return wettable, mayWet
+}
+
 // stepNames are the steps of the decoration of a chunk.
 var stepNames = map[string]int{
 	"raw_generation": 0, "lakes": 1, "local_modifications": 2, "underground_structures": 3, "surface_structures": 4, "strongholds": 5, "underground_ores": 6,
@@ -156,7 +176,7 @@ func (e *element) place(j *job, p *jigsawPiece) {
 		if e.raw.Liquids != "" {
 			liquids = e.raw.Liquids
 		}
-		j.lay(e.template, &order{at: p.at, how: posture{Pose: turned(p.turn)}, procs: e.procs, dry: liquids == "ignore_waterlogging"})
+		j.lay(e.template, posture{Pose: turned(p.turn)}, p.at, e.procs, liquids == "ignore_waterlogging", false)
 	}
 }
 

@@ -13,7 +13,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/random"
 )
 
-// job is a structure that is put into a chunk.
+// job is a structure that is put into a chunk. It is made once per chunk, and the scratch of a piece stays in it for all its pieces.
 type job struct {
 	p      *Planner
 	a      *feature.Area
@@ -21,21 +21,68 @@ type job struct {
 	box    Box           // of the chunk
 	middle geom.BlockPos // of the structure, at its lowest block
 	at     geom.BlockPos // of the template that is laid
+	scratch
+}
+
+// scratch is what laying a template needs and uses again, so that nothing is made for each piece. A scratch belongs to one chunk: two
+// goroutines that make chunks never share one.
+type scratch struct {
+	rng      random.Legacy    // of the numbers of a place, seeded again for each of them
+	block    tileBlock        // of the block that the processors see now, filled again for each of them
+	laid     Box              // of the template that is laid, seen from where it begins
+	bits     []uint64         // one bit per place of it, for those that came and are in the chunk
+	pieces   []placed         // of the blocks that came, in the order of the cells of the template
+	from     []geom.BlockPos  // of the cells of those, for the finishers
+	thirst   []geom.BlockPos  // of the blocks that may take water
+	wet      []geom.BlockPos  // of the sources of the template
+	order    []int            // to choose places by chance
+	how      posture          // of the template that is laid
+	palette  []registry.State // of it
+	procs    []processor      // of it
+	finished []finisher       // of it, taken out
+	whole    bool             // whether one of them looks at everything
+	dry      bool             // what holds water stays dry
+	loose    bool             // blocks fit themselves to their neighbours afterwards
+}
+
+// reset prepares the scratch for a template: the bits hold one bit for each place of it, in the order in which the places of the template
+// lie, and are left clear. They are made once per template, and the other slices are cut to nothing and used again.
+func (s *scratch) reset(t *template, how posture, at geom.BlockPos) {
+	s.laid = how.box(t.Size, at)
+	if n := (s.laid.size() + 63) / 64; len(s.bits) < n {
+		s.bits = make([]uint64, n)
+	} else {
+		s.bits = s.bits[:n]
+		clear(s.bits)
+	}
+	s.thirst, s.wet, s.order, s.pieces, s.from = s.thirst[:0], s.wet[:0], s.order[:0], s.pieces[:0], s.from[:0]
+	s.block = tileBlock{}
+}
+
+// begin says how the template that comes now is laid and what its blocks go through. The finishers are taken out of the processors once,
+// here, so that no place has to ask.
+func (s *scratch) begin(how posture, palette []registry.State, procs []processor, dry, loose bool) {
+	s.how, s.palette, s.procs, s.dry, s.loose = how, palette, procs, dry, loose
+	s.whole, s.finished = false, s.finished[:0]
+	for _, p := range procs {
+		if f, ok := p.(finisher); ok {
+			s.whole = true
+			s.finished = append(s.finished, f)
+		}
+	}
+}
+
+// placed is a block that came, with the place it takes, the state it takes and what it holds.
+type placed struct {
+	at    geom.BlockPos
+	state uint16
+	data  *nbt.Compound
 }
 
 func (j *job) set(x, y, z int32, s uint16) {
 	if j.box.has(x, y, z) {
 		j.a.Set(x, y, z, s)
 	}
-}
-
-// order says how a template is laid.
-type order struct {
-	at    geom.BlockPos
-	how   posture
-	procs []processor
-	dry   bool // what holds water stays dry
-	loose bool // blocks fit themselves to their neighbours afterwards
 }
 
 // kinds of blocks of a template, in the order in which they come.
@@ -70,192 +117,226 @@ func (t *template) arrange(d *registry.Data) {
 	})
 }
 
-// lay puts a template down as far as it is in the chunk.
-func (j *job) lay(t *template, o *order) {
+// lay puts a template down as far as it is in the chunk. how says how the template is put: which way it is turned and where it begins.
+func (j *job) lay(t *template, how posture, at geom.BlockPos, procs []processor, dry, loose bool) {
 	if len(t.Cells) == 0 {
 		return
 	}
-	d := j.p.Data
-	j.at = o.at
+	j.at = at
+	j.scratch.reset(t, how, at)
 	palette := t.Palettes[0]
 	if n := len(t.Palettes); n > 1 {
-		palette = t.Palettes[seeded(o.at).IntN(int32(n))]
+		palette = t.Palettes[j.seeded(at).IntN(int32(n))]
 	}
-	whole := false // whether a processor has to see also what is not in the chunk
-	for _, p := range o.procs {
-		_, last := p.(finisher)
-		whole = whole || last
+	j.scratch.begin(how, palette, procs, dry, loose)
+	j.take(t)
+	for _, f := range j.scratch.finished {
+		f.finish(j, j.scratch.from, j.scratch.pieces)
 	}
-	var from []geom.BlockPos
-	var l []tileBlock
-cells:
-	for i := range t.Cells {
-		c := &t.Cells[i]
-		at := o.how.block(c.At)
-		b := tileBlock{geom.BlockPos{X: at.X + o.at.X, Y: at.Y + o.at.Y, Z: at.Z + o.at.Z}, uint16(palette[c.Kind]), c.Data}
-		if !whole && (b.at.X < j.box.X0 || b.at.X > j.box.X1 || b.at.Z < j.box.Z0 || b.at.Z > j.box.Z1) {
-			continue
-		}
-		for _, p := range o.procs {
-			if !p.process(j, c.At, &b) {
-				continue cells
-			}
-		}
-		from, l = append(from, c.At), append(l, b)
-	}
-	for _, p := range o.procs {
-		if f, ok := p.(finisher); ok {
-			f.finish(j, from, l)
-		}
-	}
-	var thirsty, wet []geom.BlockPos // what stood in running water, and the sources of the template
-	tab := j.a.Table
-	for i := range l {
-		b := &l[i]
-		if !j.box.has(b.at.X, b.at.Y, b.at.Z) {
-			continue
-		}
-		before := j.a.Fluid(j.a.Get(b.at.X, b.at.Y, b.at.Z))
-		s := o.how.State(&d.Turns, registry.State(b.state))
-		if !j.a.Set(b.at.X, b.at.Y, b.at.Z, uint16(s)) {
-			continue
-		}
-		if b.data != nil && j.a.Tall[s] {
-			data := b.data.Copy()
-			if j.p.containers.Has(uint16(s)) {
-				data.Put("LootTableSeed", j.r.Long())
-			}
-			j.a.PutTile(b.at.X, b.at.Y, b.at.Z, data)
-		}
-		if o.dry {
-			continue
-		}
-		if j.a.Fluid(uint16(s)).Source {
-			wet = append(wet, b.at)
-		} else if tab.Has(s, block.Waterlogged) && !(tab.Has(s, block.Type) && tab.Get(s, block.Type) == block.SlabDouble) {
-			if before.Source && j.isWater(before) {
-				j.a.Set(b.at.X, b.at.Y, b.at.Z, uint16(tab.Put(s, block.Waterlogged, true)))
-			} else if !before.Source {
-				thirsty = append(thirsty, b.at)
-			}
-		}
-	}
-	j.soak(thirsty, wet)
-	if o.loose {
-		j.fit(l)
-		j.settleJigsaws(t, o)
+	j.putDown(t)
+	if j.scratch.loose {
+		j.fit()
+		j.settleJigsaws(t, how, at)
 	}
 	for i := range t.Bodies {
-		j.body(&t.Bodies[i], o)
+		j.body(&t.Bodies[i], how, at)
 	}
+}
+
+// take asks the processors about each block of the template and keeps those that come, in the order of the cells.
+func (j *job) take(t *template) {
+	s, at := &j.scratch, j.at
+	palette := s.palette
+	for i := range t.Cells {
+		c := &t.Cells[i]
+		// The block that the processors see is in the scratch and filled again for each cell, since a processor may keep it.
+		from := s.how.block(c.At)
+		b := &s.block
+		b.at = geom.BlockPos{X: from.X + at.X, Y: from.Y + at.Y, Z: from.Z + at.Z}
+		b.state, b.data = uint16(palette[c.Kind]), c.Data
+		// Blocks outside of the chunk go away at once where no processor looks at them.
+		if !s.whole && !j.box.side(b.at.X, b.at.Z) {
+			continue
+		}
+		came := true
+		for _, p := range s.procs {
+			if !p.process(j, c.At, b) {
+				came = false
+				break
+			}
+		}
+		if !came {
+			continue
+		}
+		if at := s.laid.index(b.at.X, b.at.Y, b.at.Z); at >= 0 && j.box.has(b.at.X, b.at.Y, b.at.Z) {
+			s.bits[at>>6] |= 1 << uint(at&63)
+		}
+		s.pieces = append(s.pieces, placed{b.at, b.state, b.data})
+		if s.whole {
+			s.from = append(s.from, c.At)
+		}
+	}
+}
+
+// putDown puts the blocks that came and lets the water run from them.
+func (j *job) putDown(t *template) {
+	s, a, box, p := &j.scratch, j.a, j.box, j.p
+	for i := range s.pieces {
+		b := &s.pieces[i]
+		at := b.at
+		if !box.has(at.X, at.Y, at.Z) {
+			continue
+		}
+		state := p.turned(b.state, s.how)
+		before := a.Fluid(a.Get(at.X, at.Y, at.Z))
+		if !a.Set(at.X, at.Y, at.Z, state) {
+			continue
+		}
+		if b.data != nil && a.Tall[state] {
+			data := b.data.Copy()
+			if p.containers.Has(state) {
+				data.Put("LootTableSeed", j.r.Long())
+			}
+			a.PutTile(at.X, at.Y, at.Z, data)
+		}
+		if s.dry {
+			continue
+		}
+		if a.Fluid(state).Source {
+			s.wet = append(s.wet, at)
+		} else if p.mayWet[state] {
+			if before.Source && j.isWater(before) {
+				a.Set(at.X, at.Y, at.Z, p.wettable[state])
+			} else if !before.Source {
+				s.thirst = append(s.thirst, at)
+			}
+		}
+	}
+	j.soak()
+}
+
+// turned returns what a state becomes when the structure is put the way a posture says: mirrored, then turned.
+func (p *Planner) turned(s uint16, how posture) uint16 {
+	t := &p.Data.Turns
+	switch how.Mirror {
+	case structure.LeftRight:
+		s = uint16(t.MirrorZ(registry.State(s)))
+	case structure.FrontBack:
+		s = uint16(t.MirrorX(registry.State(s)))
+	}
+	for range how.Turn {
+		s = uint16(t.Turn(registry.State(s)))
+	}
+	return s
 }
 
 func (j *job) isWater(f *registry.FluidState) bool {
 	return j.a.Table.Liquid(f.Block) == block.Water
 }
 
-// soak lets water run from its sources into blocks of the template beside them.
-func (j *job) soak(thirsty, wet []geom.BlockPos) {
-	for again := true; again && len(thirsty) > 0; {
+// soak lets water run from its sources into blocks of the template beside them. The blocks that are still thirsty stay in the scratch and
+// are looked at again, so that nothing is made for each of them.
+func (j *job) soak() {
+	s := &j.scratch
+	for again := true; again && len(s.thirst) > 0; {
 		again = false
-		left := thirsty[:0]
-		for _, at := range thirsty {
+		left := s.thirst[:0]
+		for _, at := range s.thirst {
 			f := j.a.Fluid(j.a.Get(at.X, at.Y, at.Z))
 			for _, side := range [5]geom.Face{geom.Up, geom.North, geom.East, geom.South, geom.West} {
 				if f.Source {
 					break
 				}
 				n := block.Next(at, side)
-				if g := j.a.Fluid(j.a.Get(n.X, n.Y, n.Z)); g.Source && !slices.Contains(wet, n) {
+				if g := j.a.Fluid(j.a.Get(n.X, n.Y, n.Z)); g.Source && !slices.Contains(s.wet, n) {
 					f = g
 				}
 			}
 			if f.Source && j.isWater(f) {
-				s := registry.State(j.a.Get(at.X, at.Y, at.Z))
-				j.a.Set(at.X, at.Y, at.Z, uint16(j.a.Table.Put(s, block.Waterlogged, true)))
+				st := registry.State(j.a.Get(at.X, at.Y, at.Z))
+				j.a.Set(at.X, at.Y, at.Z, uint16(j.a.Table.Put(st, block.Waterlogged, true)))
 				again = true
 			} else {
 				left = append(left, at)
 			}
 		}
-		thirsty = left
+		s.thirst = left
 	}
 }
 
 // body puts an entity of a template into the chunk.
-func (j *job) body(b *structure.Body, o *order) {
+func (j *job) body(b *structure.Body, how posture, at geom.BlockPos) {
 	cell := geom.BlockPos{X: int32(math.Floor(b.At.X)), Y: int32(math.Floor(b.At.Y)), Z: int32(math.Floor(b.At.Z))}
-	at := o.how.block(cell)
-	if !j.box.has(at.X+o.at.X, at.Y+o.at.Y, at.Z+o.at.Z) {
+	place := how.block(cell)
+	if !j.box.has(place.X+at.X, place.Y+at.Y, place.Z+at.Z) {
 		return
 	}
-	in := o.how.Point(geom.Vec3{X: b.At.X - float64(o.how.pivot.X), Y: b.At.Y, Z: b.At.Z - float64(o.how.pivot.Z)})
-	x, y, z := in.X+float64(o.how.pivot.X+o.at.X), in.Y+float64(o.at.Y), in.Z+float64(o.how.pivot.Z+o.at.Z)
+	in := how.Point(geom.Vec3{X: b.At.X - float64(how.pivot.X), Y: b.At.Y, Z: b.At.Z - float64(how.pivot.Z)})
+	x, y, z := in.X+float64(how.pivot.X+at.X), in.Y+float64(at.Y), in.Z+float64(how.pivot.Z+at.Z)
 	data := b.Data.Copy()
 	data.Delete("UUID")
 	data.Put("Pos", nbt.NewList(nbt.Double, x, y, z))
 	if l, ok := data.List("Rotation"); ok && l.Len() == 2 {
 		yaw, _ := nbt.AsFloat64(l.Items[0])
 		pitch, _ := nbt.AsFloat64(l.Items[1])
-		look := o.how.Look(geom.Rot{Yaw: float32(yaw), Pitch: float32(pitch)})
+		look := how.Look(geom.Rot{Yaw: float32(yaw), Pitch: float32(pitch)})
 		data.Put("Rotation", nbt.NewList(nbt.Float, look.Yaw, look.Pitch))
 	}
 	j.a.PutBody(x, z, data)
 }
 
-// fit lets blocks look at their neighbours, such as fences and stairs at the edge of a template, and those around the template at it.
-func (j *job) fit(l []tileBlock) {
-	in := map[geom.BlockPos]bool{}
-	for i := range l {
-		if at := l[i].at; j.box.has(at.X, at.Y, at.Z) {
-			in[at] = true
-		}
-	}
-	for i := range l {
-		at := l[i].at
-		if !in[at] {
+// fit lets blocks look at their neighbours, such as fences and stairs at the edge of a template, and those around the template at it. The
+// bits say where a block of the template came and is in the chunk, so the neighbours of those are the only ones that see an edge.
+func (j *job) fit() {
+	s := &j.scratch
+	for i := range s.pieces {
+		at := s.pieces[i].at
+		if !s.in(at) {
 			continue
 		}
 		for side := geom.Down; side <= geom.East; side++ {
 			n := block.Next(at, side)
-			if in[n] {
+			if s.in(n) {
 				continue
 			}
-			s := j.a.Get(at.X, at.Y, at.Z)
-			if k := j.a.FitSide(s, at.X, at.Y, at.Z, side); k != s {
-				j.a.Set(at.X, at.Y, at.Z, k)
+			k := j.a.Get(at.X, at.Y, at.Z)
+			if f := j.a.FitSide(k, at.X, at.Y, at.Z, side); f != k {
+				j.a.Set(at.X, at.Y, at.Z, f)
 			}
-			s = j.a.Get(n.X, n.Y, n.Z)
-			if k := j.a.FitSide(s, n.X, n.Y, n.Z, block.Opposite(side)); k != s {
-				j.a.Set(n.X, n.Y, n.Z, k)
+			k = j.a.Get(n.X, n.Y, n.Z)
+			if f := j.a.FitSide(k, n.X, n.Y, n.Z, block.Opposite(side)); f != k {
+				j.a.Set(n.X, n.Y, n.Z, f)
 			}
 		}
 	}
-	for i := range l {
-		if at := l[i].at; in[at] {
+	for i := range s.pieces {
+		if at := s.pieces[i].at; s.in(at) {
 			j.a.Fit(at.X, at.Y, at.Z)
 		}
 	}
 }
 
+// in reports whether a block of the template came there and is in the chunk.
+func (s *scratch) in(at geom.BlockPos) bool {
+	bit := s.laid.index(at.X, at.Y, at.Z)
+	return bit >= 0 && s.bits[bit>>6]>>(bit&63)&1 != 0
+}
+
+// jigsawCell is a jigsaw block of a template with the state that it puts in its own place.
+type jigsawCell struct {
+	cell  int32  // in the cells of the template
+	state uint16 // that it says in its place, or air
+}
+
 // settleJigsaws puts what jigsaw blocks say in the place of those that are left.
-func (j *job) settleJigsaws(t *template, o *order) {
-	for i := range t.Cells {
-		c := &t.Cells[i]
-		if c.Data == nil || !j.p.jigsaws.Has(uint16(t.Palettes[0][c.Kind])) {
+func (j *job) settleJigsaws(t *template, how posture, at geom.BlockPos) {
+	for i := range t.jigsaws {
+		k := &t.jigsaws[i]
+		place := how.block(t.Cells[k.cell].At)
+		place.X, place.Y, place.Z = place.X+at.X, place.Y+at.Y, place.Z+at.Z
+		if !j.box.has(place.X, place.Y, place.Z) {
 			continue
 		}
-		at := o.how.block(c.At)
-		at.X, at.Y, at.Z = at.X+o.at.X, at.Y+o.at.Y, at.Z+o.at.Z
-		if !j.box.has(at.X, at.Y, at.Z) {
-			continue
-		}
-		s := j.a.Air
-		if name, ok := c.Data.String("final_state"); ok {
-			if k, err := j.p.book.Parse(name); err == nil {
-				s = k
-			}
-		}
-		j.a.Set(at.X, at.Y, at.Z, s)
+		j.a.Set(place.X, place.Y, place.Z, k.state)
 	}
 }

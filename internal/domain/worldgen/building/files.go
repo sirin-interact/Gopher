@@ -1,6 +1,8 @@
 package building
 
 import (
+	"sync"
+
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/structure"
@@ -36,6 +38,9 @@ type filePiece struct {
 	depth int32
 	more  []field
 	settled
+
+	once sync.Once   // for the processors of the piece, which are the same in each chunk
+	ruin []processor // of a ruin
 }
 
 // field is something else that is saved with a piece.
