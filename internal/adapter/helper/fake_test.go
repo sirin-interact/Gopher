@@ -77,6 +77,7 @@ func pretend(port string) error {
 	}
 	worlds := map[string]bool{}
 	var heavy atomic.Int32
+	overwhelmed := false
 	for {
 		var size [4]byte
 		if _, err := io.ReadFull(c, size[:]); errors.Is(err, io.EOF) {
@@ -121,6 +122,15 @@ func pretend(port string) error {
 			answer(id, answered, "at last")
 		case "heavy":
 			n := heavy.Add(1)
+			if n == 1 && !overwhelmed { // the first process takes on all of them, however late some of them come
+				f, err := os.OpenFile("overwhelmed", os.O_CREATE|os.O_EXCL, 0o600)
+				if overwhelmed = err == nil; overwhelmed {
+					_ = f.Close()
+				}
+			}
+			if overwhelmed && n < crowd {
+				continue
+			}
 			if n > 6 {
 				fmt.Println("Terminating due to java.lang.OutOfMemoryError: Java heap space")
 				os.Exit(3)
@@ -246,6 +256,8 @@ func TestCrashIsTriedAgainOnce(t *testing.T) {
 	}
 }
 
+const crowd = 24
+
 // TestLackOfMemoryHoldsUpNobodyForLong lets a crowd go on together after the JVM could not cope with all of it.
 func TestLackOfMemoryHoldsUpNobodyForLong(t *testing.T) {
 	h, starts := pretended(t, nil)
@@ -254,7 +266,7 @@ func TestLackOfMemoryHoldsUpNobodyForLong(t *testing.T) {
 	}
 	var most atomic.Int32
 	var group sync.WaitGroup
-	for i := range 24 {
+	for i := range crowd {
 		group.Go(func() {
 			answer, err := order(t, h, fmt.Sprintf("heavy %d", i))
 			n, _ := strconv.Atoi(answer)
