@@ -2080,14 +2080,15 @@ func TestDeepDoesNotAllocate(t *testing.T) {
 	})
 }
 
-// TestWhoGetsOnTooSlowly has cows in webs, where they get on just as fast as they must, and on ice, where they do not.
+// TestWhoGetsOnTooSlowly has cows in webs, where they get on just as fast as they must until they have been on their way for too long, and on
+// ice, where they do not.
 func TestWhoGetsOnTooSlowly(t *testing.T) {
 	inTheDeep(t, func(t *testing.T, b *lab, _ *testSky) {
 		for _, c := range []struct {
 			name, floor string
 			speed, from float64
-			old, now    int // ticks that it walks, 0 for the whole way
-		}{{"in webs", "grass_block", 0.2, 0.5, 100, 0}, {"slowly in webs", "grass_block", 0.16, 0.5, 100, 0}, {"on ice", "packed_ice", 0.3, 0.5, 100, 101}, {"on ice near the next block", "packed_ice", 0.3, 0.9, 100, 131}} {
+			old, now    int // ticks that it walks
+		}{{"in webs", "grass_block", 0.16, 0.5, 100, 546}, {"slowly in webs", "grass_block", 0.13, 0.5, 100, 671}, {"slower in webs", "grass_block", 0.1, 0.5, 100, 871}, {"on ice", "packed_ice", 0.3, 0.5, 100, 101}, {"on ice near the next block", "packed_ice", 0.3, 0.9, 100, 131}} {
 			b.blocks.Fill(-1, 63, -1, 8, 63, 1, c.floor)
 			b.blocks.Fill(-1, 64, -1, 8, 65, 1, "cobweb")
 			k := animal("cow", 1, 1, 1, "")
@@ -2113,7 +2114,7 @@ func TestWhoGetsOnTooSlowly(t *testing.T) {
 			if b.data.Version.Data <= version263 {
 				want = c.old
 			}
-			if ticks--; want == 0 && e.Body.Pos.X < 5 || want != 0 && ticks != want {
+			if ticks--; ticks < want-1 || ticks > want+1 {
 				t.Errorf("%s: it walks for %d ticks to %v, want %d", c.name, ticks, e.Body.Pos, want)
 			}
 			b.exit(e, entity.Discarded)
