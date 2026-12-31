@@ -487,12 +487,17 @@ func (b *lab) unload(e *entity.Entity) {
 	b.land.ents.Remove(e.ID, entity.Unloaded)
 }
 
-// villager puts one who stays where it is and has claimed up to three places.
+// villager puts one who stays where it is and has claimed a bed, a bell and a place to work, or some of them, which have to be there already.
 func (b *lab) villager(at geom.Vec3, claims ...geom.BlockPos) *entity.Entity {
 	b.t.Helper()
 	memories := ""
-	for i, p := range claims {
-		name := [...]string{"home", "meeting_point", "job_site"}[i]
+	for _, p := range claims {
+		name := "job_site"
+		if block := b.name(p.X, p.Y, p.Z); strings.HasSuffix(block, "_bed") {
+			name = "home"
+		} else if strings.HasSuffix(block, "bell") {
+			name = "meeting_point"
+		}
 		memories += fmt.Sprintf(`"minecraft:%s":{value:{dimension:"%s",pos:[I;%d,%d,%d]}},`, name, b.land.Dim.Key, p.X, p.Y, p.Z)
 	}
 	return b.summon("villager", at, "{NoAI:1b,NoGravity:1b,PersistenceRequired:1b,Brain:{memories:{"+strings.TrimSuffix(memories, ",")+"}}}")

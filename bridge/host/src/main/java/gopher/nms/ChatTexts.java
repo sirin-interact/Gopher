@@ -5,6 +5,7 @@ import java.lang.reflect.Array;
 import java.util.List;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer;
+import org.bukkit.ChatColor;
 
 /** Behind CraftChatMessage, which turns old formatted text and JSON into the texts of the game. */
 public final class ChatTexts {
@@ -53,6 +54,27 @@ public final class ChatTexts {
         } catch (RuntimeException notJson) {
             return null;
         }
+    }
+
+    public static Object fromJsonOrText(String text) {
+        return fromJsonOrText(text, false);
+    }
+
+    public static Object fromJsonOrText(String text, boolean together) {
+        Object json = fromJsonOrNull(text);
+        return json == null ? orNull(text, together) : json;
+    }
+
+    public static String toJsonOrNull(Object text) {
+        return text == null ? null : toJson(text);
+    }
+
+    public static Object color(ChatColor color) {
+        return Official.callStatic(Official.type("ChatFormatting"), "getByCode", color.getChar());
+    }
+
+    public static ChatColor color(Object format) {
+        return ChatColor.getByChar(String.valueOf(format).charAt(1));
     }
 
     public static String toJson(Object text) {

@@ -22,6 +22,7 @@ const (
 	frozenSections = "sections" // unknown keys by section
 	frozenHeights  = "heights"  // unknown height maps
 	frozenEntities = "entities" // raw NBT
+	frozenInterest = "interest" // raw NBT of what is under world.InterestKey
 )
 
 // Keys of a chunk that this package handles itself. Column.Extra holds under the same names what it could not make use of.
@@ -41,7 +42,8 @@ const (
 	keyPaperLight    = "starlight.light_version"
 	keyBlocks        = "block_states" // of a section
 	keyBiomes        = "biomes"
-	keyLegacy        = "entities" // of chunks, before they had files of their own
+	keyLegacy        = "entities"       // of chunks, before they had files of their own
+	keyCounted       = "Gopher.Counted" // LastUpdate of the save that has also written who has which place
 )
 
 var heightNames = map[uint8]string{
@@ -68,11 +70,21 @@ func (c *dialect) freeze(col *world.Column, entities []*nbt.Compound, order int6
 	data := nbt.NewCompound().Put(frozenOrder, order)
 	for k, v := range col.Extra.All() {
 		switch k {
-		case keyUpdate, keyBlockEntities, keyBlockTicks, keyFluidTicks:
+		case keyCounted, keyUpdate, keyBlockEntities, keyBlockTicks, keyFluidTicks:
 		case keySections:
 			data.Put(frozenSections, nbt.Clone(v))
 		case keyHeights:
 			data.Put(frozenHeights, nbt.Clone(v))
+		case world.InterestKey:
+			taken, ok := v.(*nbt.Compound)
+			if !ok {
+				continue
+			}
+			data.Put(frozenInterest, nbt.Raw{Kind: nbt.CompoundKind, Data: nbt.AppendValue(nil, taken)})
+			exact, _ := taken.Bool("Exact")
+			if list, _ := taken.List("Records"); exact && list.Len() > 0 {
+				rest = nbt.AppendLong(nbt.AppendHeader(rest, nbt.Long, keyCounted), updated)
+			}
 		default:
 			rest = appendEntry(rest, k, v)
 		}

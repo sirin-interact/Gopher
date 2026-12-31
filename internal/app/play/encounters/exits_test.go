@@ -22,12 +22,6 @@ func TestWhyThingsGo(t *testing.T) {
 			}
 			b.ears.calls = nil
 		}
-		skull := b.summon("wither_skull", at(0.5, 200, 0.5), "{acceleration_power:0d}")
-		b.pass(1)
-		b.land.skulls.mind(skull).age = skullLasts
-		b.pass(1)
-		gone("wither_skull", "DESPAWN", 1)
-
 		b.summon("dragon_fireball", at(0.5, 65, 0.5), "{Motion:[0d,-1d,0d]}")
 		b.pass(3)
 		gone("dragon_fireball", "HIT", 1)

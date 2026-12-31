@@ -14,13 +14,28 @@ import java.util.function.Function;
 /** The phases of a connection and how the official code reads and writes their packets. */
 final class Protocols {
     /** What packets of one phase look like. The listener is never asked to handle one. */
-    record Phase(String name, Object serverbound, Object clientbound, Class<?> listener) {
+    record Phase(String name, Object serverbound, Object clientbound, Class<?> listener,
+            Object serverboundCodec, Object clientboundCodec) {
+        // Bound ProtocolInfo instances are stable for this registry. Packet objects
+        // and buffers, on the other hand, belong to a single trip through plugins.
+        Phase(String name, Object serverbound, Object clientbound, Class<?> listener) {
+            this(name, serverbound, clientbound, listener, codec(serverbound), codec(clientbound));
+        }
+
+        private static Object codec(Object info) {
+            try {
+                return info == null ? null : CODEC.invokeExact(info);
+            } catch (Throwable e) {
+                throw Official.rethrow(e);
+            }
+        }
+
         Object decode(ByteBuf packet) throws Throwable {
-            return DECODE.invokeExact(CODEC.invoke(clientbound), (Object) packet);
+            return DECODE.invokeExact(clientboundCodec, (Object) packet);
         }
 
         void encode(ByteBuf to, Object packet) throws Throwable {
-            ENCODE.invokeExact(CODEC.invoke(serverbound), (Object) to, packet);
+            ENCODE.invokeExact(serverboundCodec, (Object) to, packet);
         }
 
         Object newListener() {

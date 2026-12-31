@@ -8,7 +8,6 @@ import com.google.common.collect.ImmutableMultimap;
 import gopher.gen.Layout;
 import gopher.live.Live;
 import io.netty.buffer.ByteBuf;
-import io.netty.buffer.ByteBufUtil;
 import io.netty.channel.ChannelHandler;
 import io.netty.channel.ChannelInboundHandlerAdapter;
 import io.netty.channel.ChannelOutboundHandlerAdapter;
@@ -37,7 +36,6 @@ final class PlayerConnection implements PlayerChannel.Wire {
     private static final Class<?> INTENTION = type("network.protocol.handshake.ClientIntentionPacket");
     private static final Class<?> HELLO = type("network.protocol.login.ServerboundHelloPacket");
     private static final Object PROFILE = constant(type("network.codec.ByteBufCodecs"), "GAME_PROFILE");
-    private static final List<String> ENCODERS = List.of("encoder", "outbound_config");
     /** What a plugin has sent this long ago has arrived. */
     private static final long TRIP = 50_000_000L;
 
@@ -96,7 +94,7 @@ final class PlayerConnection implements PlayerChannel.Wire {
     /** Plugins may see the connection from its first packet, or join in later. */
     void answer(boolean everybody) {
         answered = true;
-        diverted = everybody || isTouched();
+        diverted = refreshInterest() || everybody;
         passing = diverted;
         int flags = Layout.ANSWER_CHUNKS | (diverted ? Layout.ANSWER_DIVERT : 0);
         connections.send(Layout.PACKET_ANSWER, id, new byte[] {(byte) flags});
@@ -117,26 +115,15 @@ final class PlayerConnection implements PlayerChannel.Wire {
             channel.eventLoop().execute(this::pipelineChanged);
             return;
         }
-        boolean afterEncoder = false;
-        wantsObjects = false;
-        for (String name : channel.direct().names()) {
-            ChannelHandler handler = channel.direct().get(name);
-            wantsObjects |= afterEncoder && handler != null && WatchedPipeline.isForeign(handler);
-            afterEncoder |= ENCODERS.contains(name);
-        }
-        if (answered && !diverted && isTouched()) {
-            diverted = true;
-            connections.send(Layout.PACKET_DIVERT, id, new byte[0]);
+        if (refreshInterest() && answered && !diverted) {
+            watch();
         }
     }
 
-    private boolean isTouched() {
-        for (var handler : channel.direct()) {
-            if (WatchedPipeline.isForeign(handler.getValue())) {
-                return true;
-            }
-        }
-        return isProxied();
+    private boolean refreshInterest() {
+        WatchedPipeline.Interest interest = WatchedPipeline.inspect(channel.direct());
+        wantsObjects = interest.objects();
+        return interest.touched() || isProxied();
     }
 
     /** Some plugins put a channel of their own into the Connection to see what it sends. */
@@ -168,11 +155,11 @@ final class PlayerConnection implements PlayerChannel.Wire {
         if (!inBundle) {
             asObjects = wantsObjects || isProxied();
         }
-        inBundle ^= connections.isDelimiter(outbound, packet);
+        Connections.Boundary boundary = connections.boundary(outbound, packet);
+        inBundle ^= boundary == Connections.Boundary.DELIMITER;
         if (!asObjects) {
-            boolean leaves = connections.leavesPlay(outbound, packet);
             channel.write(packet, channel.voidPromise());
-            if (leaves) {
+            if (boundary == Connections.Boundary.LEAVE_PLAY) {
                 outbound(connections.protocols().configuration);
             }
             return;
@@ -272,7 +259,7 @@ final class PlayerConnection implements PlayerChannel.Wire {
             admit(profile);
             return;
         }
-        ByteBuf bytes = channel.alloc().buffer();
+        ByteBuf bytes = channel.alloc().heapBuffer();
         try {
             phase.encode(bytes, packet);
             connections.send(Layout.PACKET_IN, id, bytes);
@@ -367,7 +354,7 @@ final class PlayerConnection implements PlayerChannel.Wire {
     }
 
     /** Tells the core that everything before it has passed. */
-    void mark(ByteBuf body) {
+    void mark(byte[] mark) {
         try {
             channel.flush();
         } finally {
@@ -375,7 +362,6 @@ final class PlayerConnection implements PlayerChannel.Wire {
             // takes the ordinary path, even if the definition still exists.
             offered = null;
         }
-        byte[] mark = ByteBufUtil.getBytes(body);
         line.add(() -> connections.send(Layout.PACKET_MARK, id, mark));
     }
 

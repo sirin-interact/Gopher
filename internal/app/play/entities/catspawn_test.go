@@ -3,7 +3,6 @@ package entities
 import (
 	"testing"
 
-	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
@@ -15,6 +14,7 @@ const catBlack key.Key = "minecraft:all_black"
 func (b *lab) catsAppear(tries int) (all []*entity.Entity) {
 	r := b.rooms[b.level.Index]
 	b.look(r)
+	b.followPlaces()
 	for range tries {
 		g := b.visitorsAsk(nil)
 		b.catsCome(r)
@@ -29,10 +29,23 @@ func (b *lab) catsAppear(tries int) (all []*entity.Entity) {
 
 // catsVillage puts villagers with beds of their own to the west of the player.
 func (b *lab) catsVillage(beds int32) {
-	b.env.Village = func(_ *tick.Level, _ geom.BlockPos, reach int32) bool { return reach == 2 }
+	b.catsBeds(beds, 64, true)
 	for i := range beds {
-		_, m := b.put("villager", -2.5, 64, float64(i)+0.5)
-		m.Nature.(*Villager).claims[claimHome] = Spot{Dim: b.level.Dim.Key, Pos: geom.BlockPos{X: -4, Y: 64, Z: i}}
+		_, _, x := b.villager(-2.5, float64(i)+0.5)
+		x.Mind.Home = b.here(-4-i, 64, 0)
+	}
+}
+
+func (b *lab) catsBeds(beds, y int32, taken bool) {
+	b.t.Helper()
+	for i := range beds {
+		b.villageBed(-4-i, y, 0)
+	}
+	b.landArrives()
+	for i := range beds {
+		if at := (geom.BlockPos{X: -4 - i, Y: y}); taken && !b.Places(b.level).Take(at, b.claimed[homeClaim]) {
+			b.t.Fatalf("no bed at %v", at)
+		}
 	}
 }
 
@@ -49,13 +62,13 @@ func TestCatsComeToVillages(t *testing.T) {
 			"where others are high up": func(b *lab, _ *Player) { b.catsVillage(5); b.strays(5, 74) },
 			"where five cats are":      func(b *lab, _ *Player) { b.catsVillage(5); b.strays(5, 64) },
 			"to four beds":             func(b *lab, _ *Player) { b.catsVillage(4) },
-			"to beds without a village": func(b *lab, _ *Player) {
-				b.catsVillage(5)
-				b.env.Village = func(*tick.Level, geom.BlockPos, int32) bool { return false }
-			},
-			"where nothing may": func(b *lab, _ *Player) { b.catsVillage(5); b.rules.off["minecraft:spawn_mobs"] = true },
-			"without a mind":    func(b *lab, _ *Player) { b.catsVillage(5); b.mindless("cat") },
-			"to the dead":       func(b *lab, p *Player) { b.catsVillage(5); p.Health = 0 },
+			"to beds that nobody has":  func(b *lab, _ *Player) { b.catsBeds(5, 64, false) },
+			"to those who lost theirs": func(b *lab, _ *Player) { b.catsVillage(5); b.place(-4, 64, -1, -4, 64, 0, "air") },
+			"above a village":          func(b *lab, _ *Player) { b.catsBeds(5, 32, true) },
+			"far above a village":      func(b *lab, _ *Player) { b.catsBeds(5, 31, true) }, // three sections
+			"where nothing may":        func(b *lab, _ *Player) { b.catsVillage(5); b.rules.off["minecraft:spawn_mobs"] = true },
+			"without a mind":           func(b *lab, _ *Player) { b.catsVillage(5); b.mindless("cat") },
+			"to the dead":              func(b *lab, p *Player) { b.catsVillage(5); p.Health = 0 },
 			"up in the air": func(b *lab, p *Player) {
 				b.catsVillage(5)
 				b.setPlace(p.Entity, geom.Vec3{X: 0.5, Y: 65, Z: 0.5}, geom.Rot{})
@@ -70,7 +83,7 @@ func TestCatsComeToVillages(t *testing.T) {
 				equal(t, "stays for good", e.Logic.(*Mob).Stays, false)
 			}
 			return len(all) > tries/2
-		}, "", "by night", "in a peaceful world", "near spectators", "where four cats are", "where others are high up")
+		}, "", "by night", "in a peaceful world", "near spectators", "where four cats are", "where others are high up", "above a village")
 	}
 }
 

@@ -11,7 +11,8 @@ enum Flag : u8 { burning, sneaking, sprinting, swimming, invisible, glowing, gli
 enum Num : u8 { flags, health, maxHealth, absorption, air, maxAir, fire, frozen, fallen, age, immuneFor, maxImmuneFor, lastDamage, portalCooldown,
 	width, height, eyeHeight, headYaw, bodyYaw, pose, vehicle, killer, target, leashHolder, arrows, stingers, hurtFor, usedFor, useLeft,
 	breedingAge, inLove, pickupDelay, experience, fuse, yield, food, saturation, exhaustion, mode, previousMode, level, levelBar, totalExperience,
-	heldSlot, sleptFor, attackCooldown, flySpeed, walkSpeed, ping, viewDistance, simulationDistance, spectated, deathAge, flightFall, inputKeys, jumping }
+	heldSlot, sleptFor, attackCooldown, flySpeed, walkSpeed, ping, viewDistance, simulationDistance, spectated, deathAge, flightFall, inputKeys, jumping,
+	arrowCooldown, stingerCooldown }
 // Bits of the flags of teleports: these stay as they are, or are relative to what they were.
 enum Keep : u8 { x, y, z, yaw, pitch, velocityX, velocityY, velocityZ, turnVelocity, passengers, vehicle, view }
 // Bits of the flags of effects.
@@ -240,6 +241,8 @@ op 223 world.get(w world, field str) -> nbt sync pure T1;
 op 224 world.set(w world, field str, v nbt) main T1;
 op 225 server.known() -> list<Profile> sync pure T1;
 op 226 block.inventory(w world, p pos, whole bool) -> inv sync loads T1;
+struct WorldCounts { entities i32; chunks i32; }
+op 227 world.counts(w world) -> WorldCounts sync pure T1;
 op 230 entity.remove(id entity) main T1;
 op 231 entity.teleport(id entity, to Loc, cause str, flags u32) -> bool main loads T1;
 op 232 entity.teleportAsync(id entity, to Loc, cause str, flags u32, token i64) sync oneway T1;

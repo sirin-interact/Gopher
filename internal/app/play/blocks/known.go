@@ -41,10 +41,9 @@ type known struct {
 // tame are the classes that count as monsters where they appear, but do no harm.
 var tame = []string{"CamelHusk", "ZombieHorse", "ZombieNautilus", "SulfurCube"}
 
-// settings are parts of the file of a dimension type or biome. The registries hold only what clients know of them.
+// settings are parts of the file of a dimension type. The registries hold only what clients know of them.
 type settings struct {
-	Infiniburn string         `json:"infiniburn"`
-	Attributes map[string]any `json:"attributes"`
+	Infiniburn string `json:"infiniburn"`
 }
 
 func (b *Blocks) settings(folder string, name key.Key) (s settings, err error) {
@@ -60,18 +59,8 @@ func (b *Blocks) settings(folder string, name key.Key) (s settings, err error) {
 	return s, err
 }
 
-// is tells whether an attribute is set, alone or by a modifier.
-func (s *settings) is(name string) bool {
-	v := s.Attributes["minecraft:gameplay/"+name]
-	if change, ok := v.(map[string]any); ok {
-		v = change["argument"]
-	}
-	return v == true
-}
-
 type climate struct {
 	rain   bool
-	humid  bool // fire has a hard time
 	warmth float32
 }
 
@@ -80,10 +69,6 @@ func (k *known) climate(biome registry.ID) (rain bool, warmth float32) {
 		return false, 1
 	}
 	return k.biomes[biome].rain, k.biomes[biome].warmth
-}
-
-func (k *known) wet(biome registry.ID) bool {
-	return biome >= 0 && int(biome) < len(k.biomes) && k.biomes[biome].humid
 }
 
 func (b *Blocks) findKnown() error {
@@ -148,9 +133,6 @@ func (b *Blocks) findKnown() error {
 			k.biomes[i].rain, _ = values.Bool("has_precipitation")
 			warmth, _ := values.Float64("temperature")
 			k.biomes[i].warmth = float32(warmth)
-			if doc, err := b.settings("worldgen/biome", biomes.Keys[i]); err == nil {
-				k.biomes[i].humid = doc.is("increased_fire_burnout")
-			}
 		}
 	}
 	return nil

@@ -18,14 +18,14 @@ type batch struct {
 
 func batches() []batch {
 	return []batch{
-		undead(), pests(), pets(), farm(), golems(), mounts(), sea(), shore(), skies(), nether(), gunners(), illagers(), deep(), villages(),
+		undead(), pests(), pets(), farm(), golems(), mounts(), sea(), shore(), skies(), nether(), gunners(), illagers(), deep(), villagers(),
 	}
 }
 
 // rovers are the classes of those that stroll however far away all players are.
 var rovers = [...]string{
-	"Armadillo", "Axolotl", "Breeze", "Camel", "CamelHusk", "CopperGolem", "Creaking", "Frog", "Goat", "Hoglin", "IronGolem", "Piglin", "PiglinBrute", "Sniffer",
-	"Villager", "Warden", "Zoglin",
+	"Armadillo", "Axolotl", "Breeze", "Camel", "CamelHusk", "CopperGolem", "Creaking", "Frog", "Goat", "Hoglin", "IronGolem", "Nautilus", "Piglin", "PiglinBrute", "Sniffer",
+	"Villager", "Warden", "ZombieNautilus", "Zoglin",
 }
 
 // allKinds returns every species and projectile by class.
@@ -99,5 +99,6 @@ func (k *species) like(voice string) *species {
 type cube struct {
 	pause  int32                                 // times that of slimes between two jumps, 0 for one
 	stings bool                                  // small ones hurt, too
+	higher float32                               // that much more force its jumps have for each point of its size
 	grows  func(s *Entities, m *Mob, size int32) // sets what depends on the size; may be nil
 }

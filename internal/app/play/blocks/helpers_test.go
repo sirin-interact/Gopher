@@ -302,6 +302,7 @@ func (*news) Chunk(*tick.Level, geom.ChunkPos, out.Message) {}
 
 // crowd holds the entities.
 type crowd struct {
+	arrived  int // chunks
 	creaks   creaks
 	omen     bool
 	frames   map[pos]int                  // that look east
@@ -318,6 +319,7 @@ type crowd struct {
 	burning  bool
 	hurt     map[key.Key]float32
 	points   int32
+	blast    out.Explosion
 	blasts   int
 	hatched  []key.Key
 	built    []geom.BlockPos // what the last one is made of
@@ -359,6 +361,7 @@ func (c *crowd) Dismiss(e *entity.Entity) { c.Remove(nil, e) }
 func (c *crowd) Catch(*entity.Entity)     {}
 func (c *crowd) Skid(e *entity.Entity)    { c.skids = append(c.skids, e) }
 
+func (c *crowd) LandArrives(*tick.Level, *world.Column)     { c.arrived++ }
 func (c *crowd) HearNote(*tick.Level, geom.BlockPos)        { c.notes++ }
 func (c *crowd) AngerBees(*tick.Level, geom.BlockPos)       { c.angered++ }
 func (c *crowd) CatOn(_ *tick.Level, at geom.BlockPos) bool { return c.cats[at] }
@@ -516,8 +519,9 @@ func (c *crowd) Hear(e *entity.Entity, what registry.ID, _ geom.Vec3, _ *entity.
 	c.heard = append(c.heard, what)
 }
 func (c *crowd) PlayerNear(*tick.Level, geom.Vec3, float64) bool { return !c.creaks.alone }
-func (c *crowd) Blasted(*tick.Level, *out.Explosion, *entity.Entity, map[entity.ID]geom.Vec3) {
+func (c *crowd) Blasted(_ *tick.Level, m *out.Explosion, _ *entity.Entity, _ map[entity.ID]geom.Vec3) {
 	c.blasts++
+	c.blast = *m
 }
 
 // lying is a dropped item.

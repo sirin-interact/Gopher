@@ -71,6 +71,10 @@ public final class Constants {
         return Optional.of(call(Internals.hollow().data().access, "lookupOrThrow", key));
     }
 
+    public static Object registryOf(Object key) {
+        return call(Internals.hollow().data().access, "lookupOrThrow", key);
+    }
+
     /** The key of an entry that somebody holds by reference. */
     private static NamespacedKey keyOf(Object holder) {
         Object key = ((Optional<?>) call(holder, "unwrapKey")).orElseThrow();

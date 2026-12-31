@@ -89,7 +89,7 @@ func (x *Trader) save(s *Entities, c *nbt.Compound) {
 	}
 }
 
-func (x *Trader) renewed(was nature) nature {
+func (x *Trader) renewed(_ *Entities, was nature) nature {
 	if old, ok := was.(*Trader); ok {
 		x.goesOn(&old.Villager)
 		x.sips = old.sips

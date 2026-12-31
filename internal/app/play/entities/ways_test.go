@@ -48,6 +48,7 @@ func TestOthersSendRiders(t *testing.T) {
 	b.pass(2)
 	b.Mute(e, 0, true)
 	b.Mute(v, 0, true)
+	b.pass(2) // until what they do has ended
 	to := geom.Vec3{X: 9.5, Y: 64, Z: 0.5}
 	equal(t, "goes", b.Send(e, to, 1, 0), true)
 	b.until("they are there", 200, func() bool { return math.Hypot(v.Body.Pos.X-to.X, v.Body.Pos.Z-to.Z) < 2 })
@@ -78,6 +79,14 @@ func TestRulesOfPluginsHoldBackGoals(t *testing.T) {
 	b.Rule(e, [parts]int8{Unruled, Unruled, Unruled, Unruled})
 	b.Mute(e, Walks, false)
 	flees(false, "without goals for its legs")
+}
+
+func TestOthersKnowTheGoalsOfIronGolems(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{})
+	e, _ := b.put("iron_golem", 0.5, 64, 0.5)
+	if !slices.ContainsFunc(b.Wishes(e), func(w Wish) bool { return w.Name == "golem_random_stroll_in_village" }) {
+		t.Errorf("an iron golem has the goals %v", b.Wishes(e))
+	}
 }
 
 func TestOthersTakeSingleGoals(t *testing.T) {

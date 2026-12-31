@@ -60,6 +60,7 @@ type explosion struct {
 	particles  [2]registry.ID
 	sound      registry.ID
 	broken     []pos
+	reached    int32    // places that the rays get to, with those in the air
 	seen       []uint64 // places the rays reached, one bit each
 	corner     pos
 	side       int32 // of the cube of places in seen
@@ -90,8 +91,8 @@ func (l *level) explode(x *explosion) bool {
 	if x.works && x.walls == nil {
 		x.walls = l.b.data.TagsOf("minecraft:block")["minecraft:blocks_wind_charge_explosions"]
 	}
-	if !x.spares || x.works {
-		l.findBroken(x)
+	if l.findBroken(x); x.spares && !x.works {
+		x.broken = nil
 	}
 	// A listener protects blocks, not beings. Those are hurt before it is asked.
 	pushed := l.hurtNear(x)
@@ -163,9 +164,11 @@ func (l *level) findBroken(x *explosion) {
 						}
 						force -= (firm + 0.3) * 0.3
 					}
-					if force > 0 && !l.b.table.Any(s, registry.Air) && x.reach(p) {
-						x.broken = append(x.broken, p)
-						l.behead(x, p)
+					if force > 0 && x.reach(p) {
+						if x.reached++; !l.b.table.Any(s, registry.Air) {
+							x.broken = append(x.broken, p)
+							l.behead(x, p)
+						}
 					}
 					at = geom.Vec3{X: at.X + step.X, Y: at.Y + step.Y, Z: at.Z + step.Z}
 				}
@@ -468,7 +471,7 @@ func (l *level) breakBlown(x *explosion) {
 func (l *level) showBlast(x *explosion, pushed map[entity.ID]geom.Vec3) {
 	l.noise(noise.Explode, x.at, x.source, 0)
 	m := &l.b.messages.blast
-	m.At, m.Radius, m.Blocks = x.at, x.power, int32(len(x.broken))
+	m.At, m.Radius, m.Blocks = x.at, x.power, x.reached
 	name := l.b.small
 	if x.power >= 2 && !x.spares {
 		name = l.b.large

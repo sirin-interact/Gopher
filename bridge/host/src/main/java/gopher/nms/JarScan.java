@@ -1,5 +1,6 @@
 package gopher.nms;
 
+import gopher.relink.Relinker;
 import gopher.relink.SpigotNames;
 import gopher.relink.Translation;
 import gopher.synth.ClassIndex;
@@ -199,7 +200,7 @@ final class JarScan {
                         if (text(in, offsets, type + 1).equals(Grafts.GET_HANDLE) && descriptor.startsWith("()L" + INTERNALS)) {
                             handles.computeIfAbsent(name.replace('/', '.'), ignored -> new HashSet<>()).add(descriptor);
                         } else if (descriptor.startsWith(VIEW) && text(in, offsets, type + 1).equals(ConstantDescs.INIT_NAME)) {
-                            views.computeIfAbsent(name.replace('/', '.'), ignored -> new HashSet<>()).add(descriptor);
+                            views.computeIfAbsent((Relinker.isView(name) ? Relinker.wholeView(name) : name).replace('/', '.'), ignored -> new HashSet<>()).add(descriptor);
                         }
                     }
                 }
@@ -215,6 +216,7 @@ final class JarScan {
     private static boolean isNamed(String text) {
         String plain = text.replace("{}", ".");
         return text.equals(NAMED) || text.startsWith(NAMED + '.')
+                || plain.equals("org.bukkit.craftbukkit.inventory.CraftItemStack")
                 || CURIOUS_LIBRARIES.stream().anyMatch(group -> plain.equals(group) || plain.contains(group + ':'));
     }
 

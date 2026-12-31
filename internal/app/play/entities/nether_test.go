@@ -144,6 +144,7 @@ func TestPiglinBarter(t *testing.T) {
 		b.pass(barterLooks)
 		equal(t, "rolls after a hit", rolls[barterTable], 1)
 		b.SetTarget(e, nil, Forgotten)
+		e.Body.Pos = plus(p.Body.Pos, geom.Vec3{X: 2}) // it may have walked away
 		equal(t, "refuses", b.Interact(p, e, Touch{}), false)
 		x.refuses, x.ticks = 0, 0
 		equal(t, "takes them again", b.Interact(p, e, Touch{}), true)
@@ -1949,13 +1950,9 @@ func TestZoglinFrightensVillagers(t *testing.T) {
 		foe, z := b.put("zoglin", 0.5, 64, 0.5)
 		z.Still = true
 		for i := range 8 {
-			b.put("villager", 0.5+4*math.Cos(float64(i)), 64, 0.5+4*math.Sin(float64(i)))
-		}
-		b.pass(60)
-		for _, e := range b.of("villager") {
-			if flat(e, foe) < 7 {
-				t.Errorf("one is still %v blocks away", flat(e, foe))
-			}
+			e, _ := b.put("villager", 0.5+4*math.Cos(float64(i)), 64, 0.5+4*math.Sin(float64(i)))
+			b.until(fmt.Sprintf("villager %d has run away", i), 1200, func() bool { return flat(e, foe) > 10 })
+			b.exit(e, entity.Discarded)
 		}
 	})
 }

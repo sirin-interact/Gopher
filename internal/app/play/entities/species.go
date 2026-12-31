@@ -1,10 +1,10 @@
 package entities
 
 import (
+	"cmp"
 	"math"
 	"slices"
 
-	"github.com/sirin-interact/gopher/internal/app/play/container"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/entity/path"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -29,6 +29,7 @@ type species struct {
 
 	grazes   bool // likes grass
 	prowls   bool // likes the dark
+	unmoved  bool // by light or dark when it looks for a place to go
 	gills    bool // never drowns
 	burns    bool // in the sun
 	breeds   bool
@@ -101,17 +102,9 @@ func newKinds() map[string]*species {
 	enderman.costs[path.Water] = -1
 	enderman.nature = func() nature { return &Enderman{Fury: Fury{Until: calm}} }
 
-	villager := &species{
-		goals: []goal{staysAfloat(0), trades(1), shuns(1, "Zombie", 8, 0.5, 0.6), panics(1, 0.75), stroll(5, 0.5), watches(6, 8), glances(7)},
-		costs: path.Plain, voice: "villager", loud: 1, calls: 80, act: works, nature: func() nature {
-			return &Villager{restock: -restockPause, Trader: container.Trader{Level: 1, Villager: true}}
-		},
-	}
-	villager.costs[path.WoodenDoor] = 0
-
 	return map[string]*species{
 		"Cow": animal("cow", 2, 1.25, 1.25, "minecraft:cow_food"), "Pig": pig, "Sheep": sheep, "Chicken": chicken, "Zombie": zombie, "Skeleton": skeleton,
-		"Creeper": creeper, "Spider": spider, "Slime": slime, "Enderman": enderman, "Villager": villager,
+		"Creeper": creeper, "Spider": spider, "Slime": slime, "Enderman": enderman, "Villager": villagerKind(),
 	}
 }
 
@@ -135,6 +128,8 @@ func (s *Entities) readKinds() {
 			s.classes[class] = append(s.classes[class], registry.ID(i))
 		}
 	}
+	s.known.vessels = entity.KindsOf(s.classes["VehicleEntity"])
+	s.known.firm = entity.KindsOf(slices.Concat(s.classes["AbstractBoat"], s.classes["Shulker"]))
 	s.lawn, s.fodder = make([]bool, len(s.data.Blocks)), make([]bool, len(s.data.Blocks))
 	for i := range s.data.Blocks {
 		b := &s.data.Blocks[i]
@@ -147,11 +142,12 @@ func (s *Entities) readKinds() {
 func (s *Entities) look(r *room) {
 	r.findStill()
 	r.difficulty, r.cramming = s.env.Rules.Difficulty(r.Level), s.env.Rules.Rule(r.Level, "minecraft:max_entity_cramming")
+	r.cartPace = float64(cmp.Or(s.env.Rules.Rule(r.Level, paceOfTheGame), usualPace)) / ticksPerSecond
 	r.darkness, r.raining, r.moon = 0, false, 1
 	if s.env.Sky != nil {
 		r.darkness, r.raining, r.moon = s.env.Sky.Darkness(r.Level), s.env.Sky.Raining(r.Level), moon(s.env.Sky.DayTime(r.Level))
 	}
-	r.sunny = r.Dim.SkyLight && r.darkness < sunset && !r.raining
+	r.learnNow(s)
 	r.humans = r.humans[:0]
 	for i, p := range r.players {
 		if p.Mode != Spectator && !p.Dead() {

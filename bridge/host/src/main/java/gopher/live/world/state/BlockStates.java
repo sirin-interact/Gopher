@@ -11,6 +11,7 @@ import gopher.synth.ClassSpec;
 import gopher.synth.Synthesizer;
 import gopher.value.Values;
 import gopher.value.block.BlockForms;
+import gopher.value.meta.Metas;
 import gopher.value.nbt.Compound;
 import gopher.value.nbt.NbtReader;
 import java.util.ArrayList;
@@ -99,6 +100,10 @@ public final class BlockStates {
         }
     }
 
+    /** Builders of heads look for the class and its field by their names on a real server. */
+    private static final String HEAD = "Skull";
+    private static final String OFFICIAL_HEAD = "org.bukkit.craftbukkit.block.CraftSkull";
+
     private BlockStates() {}
 
     /** The interface of the API for a type of block entity. */
@@ -118,6 +123,9 @@ public final class BlockStates {
     }
 
     public static void prepare() {
+        if (Metas.hasInternals()) {
+            register(HostContext.current().synthesizer(), HEAD);
+        }
         FACTORIES.computeIfAbsent("", BlockStates::factory);
     }
 
@@ -162,6 +170,9 @@ public final class BlockStates {
         String entity = Entities.BY_BLOCK.get(Values.current().blocks().ofState(BlockForms.stateOf(data)).name());
         HostBlockState state = FACTORIES.computeIfAbsent(entity == null ? "" : entity, BlockStates::factory).get();
         state.fill(block, data, tile == null && entity != null ? Compound.EMPTY : tile, snapshot);
+        if (state.getClass().getName().equals(OFFICIAL_HEAD)) {
+            state.twin(inside -> TileTraits.OfSkull.withField(state, inside));
+        }
         return state;
     }
 
@@ -173,7 +184,8 @@ public final class BlockStates {
 
     static String register(Synthesizer synthesizer, String kind) {
         // Plugins know CraftBlockState as the parent of all others.
-        String className = PREFIX + (kind.equals(PLAIN) ? "PlainState" : kind);
+        boolean isOfficial = kind.equals(HEAD) && Metas.hasInternals();
+        String className = isOfficial ? OFFICIAL_HEAD : PREFIX + (kind.equals(PLAIN) ? "PlainState" : kind);
         ClassSpec spec = ClassSpec.named(className)
                 .extending((kind.equals(PLAIN) ? HostBlockState.class : HostTileState.class).getName());
         if (!kind.equals(PLAIN)) {
@@ -189,7 +201,7 @@ public final class BlockStates {
             spec.implementing(API + kind).traits(traits.toArray(String[]::new))
                     .genericBody(TileProperties.class.getName());
         }
-        return synthesizer.register(spec);
+        return synthesizer.register(isOfficial ? spec.field(TileTraits.OfSkull.FIELD, Metas.PROFILE) : spec);
     }
 
     /** The registered classes for every kind of block entity, for a look at what they miss. */

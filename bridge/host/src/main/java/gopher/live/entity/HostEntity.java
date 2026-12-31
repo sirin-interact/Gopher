@@ -94,6 +94,8 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
     /** What the server thread has read since anything can have changed. No other thread uses it. */
     private Glance look;
 
+    private Supplier<EntityInfo> sketch;
+
     protected final void describe(EntityInfo info, EntityType type) {
         id = info.id();
         uuid = info.uuid();
@@ -101,6 +103,14 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
         first = info;
         last = null;
         glance = null;
+    }
+
+    /** The entity only exists in a class of a plugin, which has to be asked until the core knows it. */
+    public final void sketch(int id, UUID uuid, EntityType type, Supplier<EntityInfo> now) {
+        this.id = id;
+        this.uuid = uuid;
+        this.type = type;
+        sketch = now;
     }
 
     /** From now on this is the object of an entity that had another one so far. */
@@ -251,6 +261,9 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
             return known;
         }
         EntityInfo then = first;
+        if (then == null && sketch != null) {
+            return sketch.get();
+        }
         known = new EntityInfo(then.id(), uuid, then.type(), then.at(), then.vel(),
                 then.flags() | 1 << Flag.DEAD.ordinal(), then.name());
         if (Live.onServerThread()) {
@@ -965,13 +978,15 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
 
     @Override
     public SpawnReason getEntitySpawnReason() {
-        return field("Paper.SpawnReason") instanceof String reason
-                ? Enums.named(SpawnReason.class, reason, SpawnReason.DEFAULT) : SpawnReason.DEFAULT;
+        if (field("Paper.SpawnReason") instanceof String reason) {
+            return Enums.named(SpawnReason.class, reason, SpawnReason.DEFAULT);
+        }
+        return outside ? null : SpawnReason.DEFAULT;
     }
 
     @Override
     public boolean fromMobSpawner() {
-        return getEntitySpawnReason() == SpawnReason.SPAWNER;
+        return BeingTraits.flag(this, "Paper.FromMobSpawner", false);
     }
 
     @Override

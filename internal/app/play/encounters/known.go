@@ -35,10 +35,11 @@ type known struct {
 	roseItem                registry.ID
 	quickCharge, sharpness  registry.ID // enchantments
 	followRange, maxHealth  registry.ID // attributes
+	flyingSpeed, walkSpeed  registry.ID
 
 	followed                 [3]entity.Slot // by the heads of a wither
 	charge, dangerous, phase entity.Slot
-	beam, silent             entity.Slot
+	beam, silent, weightless entity.Slot
 
 	// Blocks.
 	skullBlock, wallSkull, scaffolding    registry.ID
@@ -48,7 +49,6 @@ type known struct {
 	torches                               [6]registry.State // on a wall, by the way they face
 	witherBase, witherProof               set
 	dragonProof, dragonPasses             set
-	homes                                 set // can be claimed by villagers
 
 	// Damage types.
 	hurtsDragon, sparesWither, unstoppable, blasts set
@@ -61,6 +61,7 @@ type known struct {
 	drifts    bool // hits push a dragon that hovers, too
 	holdsOn   bool // the respawn goes on until the last of the crystals is gone
 	loud      bool // a silent wither is heard when it breaks blocks
+	measures  bool // withers give up a way, too, when they do not come far
 
 	witherBreaks, witherSpawns, witherShoots registry.LevelEvent
 	dragonShoots, dragonDies, dragonBreaks   registry.LevelEvent
@@ -72,13 +73,6 @@ type known struct {
 type set []bool
 
 func (x set) has(id registry.ID) bool { return id >= 0 && int(id) < len(x) && x[id] }
-
-// jobBlocks are the places where villagers work.
-var jobBlocks = [...]key.Key{
-	"minecraft:barrel", "minecraft:blast_furnace", "minecraft:brewing_stand", "minecraft:cartography_table", "minecraft:cauldron", "minecraft:water_cauldron",
-	"minecraft:lava_cauldron", "minecraft:powder_snow_cauldron", "minecraft:composter", "minecraft:fletching_table", "minecraft:grindstone", "minecraft:lectern",
-	"minecraft:loom", "minecraft:smithing_table", "minecraft:smoker", "minecraft:stonecutter",
-}
 
 // findKnown fails when the version lacks something. A tag that a datapack took away is only missing, and nothing has it then.
 func findKnown(d *registry.Data) (k known, missing []string, err error) {
@@ -104,10 +98,12 @@ func findKnown(d *registry.Data) (k known, missing []string, err error) {
 		crossbow: d.ID(itemTypes, "minecraft:crossbow"), ironAxe: d.ID(itemTypes, "minecraft:iron_axe"),
 		quickCharge: d.ID(enchant.Registry, "minecraft:quick_charge"), sharpness: d.ID(enchant.Registry, "minecraft:sharpness"),
 		followRange: f.id("minecraft:attribute", "follow_range"), maxHealth: f.id("minecraft:attribute", "max_health"),
+		// Without these withers do not get on.
+		flyingSpeed: d.ID("minecraft:attribute", "minecraft:flying_speed"), walkSpeed: d.ID("minecraft:attribute", "minecraft:movement_speed"),
 
 		followed: [3]entity.Slot{f.slot("WitherBoss", "DATA_TARGET_A"), f.slot("WitherBoss", "DATA_TARGET_B"), f.slot("WitherBoss", "DATA_TARGET_C")},
 		charge:   f.slot("WitherBoss", "DATA_ID_INV"), dangerous: f.slot("WitherSkull", "DATA_DANGEROUS"), phase: f.slot("EnderDragon", "DATA_PHASE"),
-		beam: f.slot("EndCrystal", "DATA_BEAM_TARGET"), silent: f.slot("Entity", "DATA_SILENT"),
+		beam: f.slot("EndCrystal", "DATA_BEAM_TARGET"), silent: f.slot("Entity", "DATA_SILENT"), weightless: f.slot("Entity", "DATA_NO_GRAVITY"),
 
 		skullBlock: f.id(blockTypes, "wither_skeleton_skull"), wallSkull: f.id(blockTypes, "wither_skeleton_wall_skull"), scaffolding: f.id(blockTypes, "scaffolding"),
 		bell:    f.id(blockTypes, "bell"),
@@ -119,7 +115,6 @@ func findKnown(d *registry.Data) (k known, missing []string, err error) {
 		},
 		witherBase: f.tag(blockTypes, "wither_summon_base_blocks"), witherProof: f.tag(blockTypes, "wither_immune"),
 		dragonProof: f.tag(blockTypes, "dragon_immune"), dragonPasses: f.tag(blockTypes, "dragon_transparent"),
-		homes: f.set(blockTypes, append(jobBlocks[:], "minecraft:bell")...),
 
 		hurtsDragon: f.tag(damageTypes, "always_hurts_ender_dragons"), sparesWither: f.tag(damageTypes, "wither_immune_to"),
 		unstoppable: f.tag(damageTypes, "bypasses_invulnerability"), blasts: f.tag(damageTypes, "is_explosion"),
@@ -129,9 +124,6 @@ func findKnown(d *registry.Data) (k known, missing []string, err error) {
 		dragonAppears: f.event("ANIMATION_DRAGON_SUMMON_ROAR"), fireballSplashes: f.event("PARTICLES_DRAGON_FIREBALL_SPLASH"),
 		gatewayAppears: f.event("ANIMATION_END_GATEWAY_SPAWN"), blockBreaks: f.event("PARTICLES_AND_SOUND_DESTROY_BLOCK"),
 	}
-	for id, bed := range f.tag(blockTypes, "beds") {
-		k.homes[id] = k.homes[id] || bed
-	}
 	// Neither has a name of its own, but each came together with one.
 	_, k.wholeNeck = d.LevelEvents["PARTICLES_DRAGON_EGG_TELEPORT"]
 	old := types.Slot("AgeableMob", "AGE_LOCKED") == entity.NoSlot
@@ -140,6 +132,7 @@ func findKnown(d *registry.Data) (k known, missing []string, err error) {
 		k.sparesPerched = f.tag(damageTypes, "cannot_hurt_perching_ender_dragon")
 	}
 	k.loud = d.Version.Data <= version263
+	k.measures = !k.loud
 	return k, f.missing, errors.Join(f.problems...)
 }
 

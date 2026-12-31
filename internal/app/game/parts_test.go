@@ -246,6 +246,8 @@ func TestSlotsOfEntities(t *testing.T) {
 			want       bool
 		}{
 			{"armor.chest", "stone", false}, {"armor.chest", "elytra", true}, {"armor.chest", "air", true}, {"armor.head", "stone", true}, {"player.crafting.3", "stone", true}, {"horse.4", "stone", false}, {"player.cursor", "stone", true},
+			{"armor.body", "stone", false}, {"armor.body", "iron_horse_armor", true}, {"saddle", "stone", false}, {"saddle", "saddle", true},
+			{"container.41", "stone", false}, {"container.42", "stone", false},
 			{"container.35", "stone", true}, {"container.36", "stone", false}, {"enderchest.26", "stone", true},
 		} {
 			if got := run("item replace entity Alice " + x.slot + " with " + x.with); got != x.want {
@@ -254,6 +256,11 @@ func TestSlotsOfEntities(t *testing.T) {
 			if got := run("execute if items entity Alice " + x.slot + " " + x.with); x.want && x.with != "air" && !got {
 				t.Errorf("Alice does not have %s at %s", x.with, x.slot)
 			}
+		}
+
+		if !run("loot replace entity Alice armor.feet 8 loot {}") ||
+			run("execute if items entity Alice armor.body *") || run("execute if items entity Alice saddle *") {
+			t.Error("replacing equipment with empty loot left items in the extra slots")
 		}
 
 		// A chest goes with all that is in it, and a flying thing without an item looks as usual.

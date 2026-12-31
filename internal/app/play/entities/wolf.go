@@ -51,7 +51,7 @@ const (
 func newWolf(f *petFinds) *species {
 	return &species{
 		goals: []goal{
-			staysAfloat(0), petPanics(1, 1.5), petSits(2),
+			staysAfloat(0), petStaysDown(), petPanics(1, 1.5), petSits(2),
 			onlyWhen(petStray, petShuns(3, wolfFearsLlama, 1.5, 1.5, &f.llamas, f.wolfFears)), heels(4, 1),
 			leapsAt(4, 0.4), fights(5, 1, nil), petFollows(6, 1, 2, 10), breeds(7, 1), stroll(8, 1), wolfBegs(9), watches(10, 8), glances(10),
 		},
@@ -199,7 +199,7 @@ func (s *Entities) wolfThrives(e *entity.Entity, m *Mob) {
 func wolfLives(t *thought) {
 	x := t.m.Nature.(*Wolf)
 	petHeeds(t)
-	if x.Sits && t.m.fluids.Water > 0 {
+	if x.Sits && t.m.fluids.Water > 0 && t.e.Age >= t.m.seated {
 		t.plan(deed{do: petRises})
 	}
 	if x.begs != x.begged {
@@ -416,6 +416,7 @@ func (s *Entities) wolfTamed(c *click, x *Wolf) {
 	if !s.tame(c, wolfOdds) {
 		return
 	}
+	x = c.m.Nature.(*Wolf)
 	x.Sits = c.m.fluids.Water <= 0
 	s.wolfThrives(c.e, c.m)
 	x.show(s, c.e)

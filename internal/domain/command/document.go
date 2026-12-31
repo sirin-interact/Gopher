@@ -49,7 +49,7 @@ type Document struct {
 
 // Documents accepts a document by name or written out as NBT.
 func Documents(d Document) Type {
-	return asking{simple{Spec{Type: key.MC(d.Type), Registry: d.Context}, func(r *Reader) (any, *Error) {
+	argument := simple{Spec{Type: key.MC(d.Type), Registry: d.Context}, func(r *Reader) (any, *Error) {
 		var (
 			from    any
 			failure *Error
@@ -76,5 +76,9 @@ func Documents(d Document) Type {
 		if d.Names != nil {
 			c.Keys(d.Names())
 		}
-	}}}
+	}}
+	if d.Type == "feature" { // The client supplies its own suggestions for /place feature.
+		return argument
+	}
+	return asking{argument}
 }

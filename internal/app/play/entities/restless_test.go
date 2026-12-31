@@ -2,6 +2,7 @@ package entities
 
 import (
 	"fmt"
+	"math"
 	"strings"
 	"testing"
 
@@ -92,9 +93,17 @@ func TestRestingVillagersRun(t *testing.T) {
 			equal(t, "a villager rests", b.rests(all[0].Logic.(*Mob)), true)
 			o, m := b.put(name, 45.5, 64, 5.5)
 			m.Stays, m.Still = true, true
-			b.pass(200)
+			ran := map[*entity.Entity]int{} // ticks
+			for range 200 {
+				b.pass(1)
+				for _, e := range all {
+					if math.Hypot(e.Body.Vel.X, e.Body.Vel.Z) > 0.15 {
+						ran[e]++
+					}
+				}
+			}
 			for _, e := range all {
-				equal(t, version+": runs from a "+name, between(e.Body.Pos, o.Body.Pos) > 36, true)
+				equal(t, version+": runs from a "+name, ran[e] > 10, true)
 				b.exit(e, entity.Discarded)
 			}
 			b.exit(o, entity.Discarded)

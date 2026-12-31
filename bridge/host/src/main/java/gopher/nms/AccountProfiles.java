@@ -1,11 +1,13 @@
 package gopher.nms;
 
 import static gopher.nms.Official.call;
+import static gopher.nms.Official.callStatic;
 
 import com.destroystokyo.paper.profile.PlayerProfile;
 import com.destroystokyo.paper.profile.ProfileProperty;
 import gopher.value.profile.HostProfile;
 import gopher.value.profile.Profiles;
+import java.net.Proxy;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -13,8 +15,19 @@ import java.util.UUID;
 /** Profiles of the API and those of the library for accounts. */
 public final class AccountProfiles {
     private static final UUID NOBODY = new UUID(0, 0);
+    private static final String SERVICES = "com.mojang.authlib.services.MinecraftServicesDiscoveryService";
+    /** The same before 26.3. */
+    private static final String OLD_SERVICES = "com.mojang.authlib.yggdrasil.YggdrasilAuthenticationService";
 
     private AccountProfiles() {}
+
+    /** Where the services of Mojang come from. It fetches nothing until somebody asks one of them for something. */
+    static Object services() {
+        boolean isOld = AccountProfiles.class.getClassLoader().getResource(OLD_SERVICES.replace('.', '/') + ".class") != null;
+        Class<?> services = Official.named(isOld ? OLD_SERVICES : SERVICES);
+        return isOld || Official.hasMethod(services, "createOffline", 1) ? callStatic(services, "createOffline", Proxy.NO_PROXY)
+                : callStatic(services, "createOffline", Proxy.NO_PROXY, System.getProperty("gopher.version"));
+    }
 
     /** Fills a new profile of the API. */
     public static void fill(Object profile, Object account) {

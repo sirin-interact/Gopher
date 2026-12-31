@@ -58,6 +58,9 @@ type motion struct {
 	living      bool // clients hear of its own place, also when it holds on to a block
 	urgent      bool
 	riders      []int32
+	way         []out.CartStep // of a minecart in its experiment, not told yet
+	last        out.CartStep   // where that ends
+	quiet       int            // ticks since it was told something
 }
 
 func (m *motion) pose(b *entity.Body) pose {
@@ -69,7 +72,7 @@ func (m *motion) pose(b *entity.Body) pose {
 
 func (m *motion) start(b *entity.Body) {
 	m.now = m.pose(b)
-	m.before, m.velocity = m.now, b.Vel
+	m.before, m.velocity, m.last = m.now, b.Vel, stepTo(b)
 }
 
 func fits(d int64) bool { return d == int64(int16(d)) }
@@ -78,6 +81,12 @@ func fits(d int64) bool { return d == int64(int16(d)) }
 func (w *worker) move(dst []byte, t *tracked) []byte {
 	m, e := &t.motion, t.entity
 	m.before = m.now
+	if g, ok := e.Logic.(glider); ok && w.p.glides {
+		if way, ok := g.TakePath(); ok && e.Vehicle == 0 {
+			return w.glide(dst, t, way)
+		}
+		m.way = m.way[:0]
+	}
 	if !m.urgent && e.MetaDirt == 0 && (w.p.now+uint64(t.id))%t.interval != 0 {
 		return dst
 	}
@@ -119,10 +128,10 @@ func (w *worker) move(dst []byte, t *tracked) []byte {
 	return w.speed(dst, t)
 }
 
-// speed appends the velocity when it changed. Players tell theirs themselves.
+// speed appends the velocity when it changed. Players tell theirs themselves, and withers steer by themselves.
 func (w *worker) speed(dst []byte, t *tracked) []byte {
 	m, v := &t.motion, t.entity.Body.Vel
-	if t.owner == nil || m.urgent {
+	if t.owner == nil && !t.steers || m.urgent {
 		dx, dy, dz := v.X-m.velocity.X, v.Y-m.velocity.Y, v.Z-m.velocity.Z
 		change := dx*dx + dy*dy + dz*dz
 		if m.urgent || change > leastSpeed || change > 0 && v == (geom.Vec3{}) {

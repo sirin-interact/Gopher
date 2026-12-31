@@ -99,7 +99,7 @@ var hints = []hint{
 		}
 		return kind
 	}},
-	{"minecraft:sulfur_cube_content", "equipment", func(_ *Entities, v, was any) any {
+	{cubeContent, "equipment", func(_ *Entities, v, was any) any {
 		c, _ := was.(*nbt.Compound)
 		if c == nil {
 			c = nbt.NewCompound()

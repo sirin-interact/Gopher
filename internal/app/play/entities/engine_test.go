@@ -54,7 +54,15 @@ func newRealLab(t testing.TB, radius int32) (*lab, world.Slots) {
 	}
 	b.level = &tick.Level{Dim: dim, Blocks: w}
 	b.AddLevel(b.level)
+	b.landArrives()
 	return b, arena
+}
+
+// landArrives finds the places in all chunks of the level.
+func (b *lab) landArrives() {
+	for c := range b.level.Blocks.(*world.World).All() {
+		b.LandArrives(b.level, c)
+	}
 }
 
 func (b *lab) place(x0, y0, z0, x1, y1, z1 int32, name string) {
@@ -161,6 +169,9 @@ func (b *lab) hash() string {
 			fmt.Fprint(h, l.XP, l.Food, l.Health, l.Inventory.Get(0), l.Inventory.Get(1))
 		case *Mob:
 			fmt.Fprint(h, l.Health, l.Growth, l.Love, l.Fire, l.Fallen, l.Air, l.mind, e.Vehicle, e.Riders)
+			if x, ok := l.Nature.(*Villager); ok {
+				fmt.Fprint(h, x.Job, x.Mind, x.day, x.search)
+			}
 			for _, st := range l.Gear {
 				if st.Count > 0 {
 					fmt.Fprint(h, nbt.Format(b.env.Items.Encode(st)))
@@ -229,8 +240,12 @@ func runScene(t *testing.T, workers, ticks int, doze Doze) (hash string) {
 		b.SetMode(p, Survival)
 	}
 	b.scatterThings(400, 200, 24)
+	for i := range int32(24) { // for the villagers, too few for all of them
+		b.place(5*(i%6)-14, 63, 7*(i/6)-12, 5*(i%6)-14, 63, 7*(i/6)-12, []string{"white_bed[part=head]", "composter"}[i%2])
+	}
 	b.scatterBeings(300)
 	b.horde(200, geom.Vec3{X: -6, Y: 64, Z: 4})
+	b.env.Sky.(*testSky).day = 2500 // when villagers look for work
 	done := 0
 	e.AddEnd(system{"count", func(*tick.Tick) {
 		if done++; done == ticks {
@@ -240,6 +255,9 @@ func runScene(t *testing.T, workers, ticks int, doze Doze) (hash string) {
 	}})
 	if err := e.Run(context.Background()); err != nil {
 		t.Fatal(err)
+	}
+	if beds, blocks := b.Places(b.level).Count(geom.BlockPos{Y: 63}, 64, b.claimed[homeClaim], true), b.Places(b.level).Count(geom.BlockPos{Y: 63}, 64, b.claimed[siteClaim], true); beds == 0 || blocks == 0 {
+		t.Errorf("%d beds and %d blocks to work at are taken", beds, blocks)
 	}
 	if n := b.level.Ents.(*entity.Index).Len(); n < 300 || n >= 1300 {
 		t.Errorf("%d entities are left, that is no good scene", n)

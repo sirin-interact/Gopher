@@ -23,7 +23,7 @@ final class PacketLoop extends SingleThreadEventLoop {
         boolean settle();
     }
 
-    private static final int RECORDS_AT_ONCE = 256;
+    static final int RECORDS_AT_ONCE = 256;
     private static final int TASKS_AT_ONCE = 256;
     private static final int SPINS = 1_000;
     private static final long PATIENT_AFTER = 2_000_000L;
@@ -62,8 +62,13 @@ final class PacketLoop extends SingleThreadEventLoop {
     }
 
     private Runnable inOrder(Runnable task) {
-        return inEventLoop() ? task : () -> {
-            while (read()) {
+        if (inEventLoop()) {
+            return task;
+        }
+        // New traffic must not move the finish line of a waiting plugin task.
+        long through = sent();
+        return () -> {
+            while (handed - through < 0 && read()) {
                 continue;
             }
             task.run();
@@ -75,12 +80,14 @@ final class PacketLoop extends SingleThreadEventLoop {
             return false;
         }
         try {
-            int count = port.receive(sorter, RECORDS_AT_ONCE);
-            sorter.handOver();
-            handed = port.received();
-            return count > 0;
+            return port.receive(sorter, RECORDS_AT_ONCE) > 0;
         } catch (IOException e) {
             throw new IllegalStateException("the core does not answer any more", e);
+        } finally {
+            // A failed record must not leave a partially filled worker batch
+            // to be overrun on the next turn.
+            sorter.handOver();
+            handed = port.received();
         }
     }
 
@@ -147,7 +154,8 @@ final class PacketLoop extends SingleThreadEventLoop {
 
     private boolean runTasks() {
         long now = getCurrentTimeNanos();
-        for (Runnable due = pollScheduledTask(now); due != null; due = pollScheduledTask(now)) {
+        int timers = 0;
+        for (Runnable due; timers < TASKS_AT_ONCE && (due = pollScheduledTask(now)) != null; timers++) {
             safeExecute(due);
         }
         int count = 0;
@@ -156,7 +164,7 @@ final class PacketLoop extends SingleThreadEventLoop {
         }
         afterRunningAllTasks();
         updateLastExecutionTime();
-        return count > 0;
+        return count > 0 || timers > 0;
     }
 
     @Override

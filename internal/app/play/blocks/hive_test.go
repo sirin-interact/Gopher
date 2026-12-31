@@ -37,9 +37,9 @@ func TestBeesMakeHoney(t *testing.T) {
 		if len(s.crowd.flown) != 0 {
 			t.Fatal("a bee left too early")
 		}
-		s.sky.dark = 11
+		s.sky.time = 18000
 		s.run(5)
-		s.sky.dark, s.sky.rain = 0, true
+		s.sky.time, s.sky.rain = 6000, true
 		s.run(5)
 		s.sky.rain, s.crowd.walled = false, true
 		s.run(5)
@@ -144,20 +144,20 @@ func TestHivesAreKept(t *testing.T) {
 		from := block.Next(at, geom.Down)
 		s.put(from, "dispenser[facing=up]")
 		for _, tool := range []string{"shears", "glass_bottle"} {
-			for _, dark := range []uint8{0, 11} {
+			for _, time := range []int64{6000, 18000} {
 				fresh("beehive[facing=north,honey_level=5]")
-				s.sky.dark = dark
+				s.sky.time = time
 				s.stock(from, 0, tool, 1)
 				s.put(block.Next(from, geom.Down), "redstone_block")
 				s.run(6)
 				s.put(block.Next(from, geom.Down), "stone")
 				s.run(6)
 				inside := 0
-				if dark > 0 {
+				if time == 18000 {
 					inside = 2
 				}
 				if left := len(beesIn(s.l.entity(at))); left != inside || len(s.crowd.flown) != 2-inside || s.b.table.Get(s.l.get(at), block.Honey) != 0 {
-					t.Errorf("%s in darkness %d: %d bees flew out, %d are inside", tool, dark, len(s.crowd.flown), left)
+					t.Errorf("%s at %d: %d bees flew out, %d are inside", tool, time, len(s.crowd.flown), left)
 				}
 			}
 		}
@@ -217,14 +217,14 @@ func TestDispensersRobHives(t *testing.T) {
 		by := block.Next(at, geom.Up)
 		for _, c := range []struct {
 			what   string
-			dark   uint8
+			time   int64
 			rain   bool
 			walled bool
 			below  string
 			flown  int
 		}{
-			{"by day", 0, false, false, "stone", 2}, {"in smoke", 0, false, false, "campfire", 2}, {"at night", 11, false, false, "stone", 0},
-			{"in rain", 0, true, false, "stone", 0}, {"without a way out", 0, false, true, "stone", 0},
+			{"by day", 6000, false, false, "stone", 2}, {"in smoke", 6000, false, false, "campfire", 2}, {"at night", 18000, false, false, "stone", 0},
+			{"in rain", 6000, true, false, "stone", 0}, {"without a way out", 6000, false, true, "stone", 0},
 		} {
 			for _, tool := range []string{"shears", "glass_bottle"} {
 				s.put(at, "air")
@@ -235,7 +235,7 @@ func TestDispensersRobHives(t *testing.T) {
 				*s.crowd = crowd{scene: s, store: s.crowd.store, types: s.crowd.types, last: s.crowd.last, dropped: map[string]int32{}, walled: c.walled}
 				s.enter(at, true, 600)
 				s.enter(at, true, 600)
-				s.sky.dark, s.sky.rain = c.dark, c.rain
+				s.sky.time, s.sky.rain = c.time, c.rain
 				tickDispenser(s.l, by, s.l.get(by))
 				if left := len(beesIn(s.l.entity(at))); len(s.crowd.flown) != c.flown || left != 2-c.flown || s.crowd.angered != 0 || s.b.table.Get(s.l.get(at), block.Honey) != 0 {
 					t.Errorf("%s %s: %d bees flew out, %d stay, %d times others got angry", tool, c.what, len(s.crowd.flown), left, s.crowd.angered)

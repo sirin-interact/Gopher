@@ -103,6 +103,9 @@ func (o ops) EntityMeta(id int32, name string) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	if orb, ok := e.Logic.(*entities.Orb); ok && name == "Count" {
+		return orb.Count, nil
+	}
 	if o.api.burnsDown(e, name) {
 		name = savedFuse
 	}
@@ -265,6 +268,13 @@ func (o ops) EntitySetMeta(id int32, name string, v any) error {
 	e, err := o.api.entity(id)
 	if err != nil {
 		return err
+	}
+	// Rebuilding an orb from its saved form loses its current target and motion.
+	if orb, ok := e.Logic.(*entities.Orb); ok && name == "Count" {
+		if n, ok := v.(int32); ok {
+			orb.Count = n
+			return nil
+		}
 	}
 	do := orders[name]
 	if group, ok := strings.CutPrefix(name, cooldownField); ok {

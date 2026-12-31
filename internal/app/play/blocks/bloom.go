@@ -10,16 +10,14 @@ import (
 // --- flowers that do something --------------------------------------------------------------------------------------
 
 const (
-	dayLength   = 24000
-	blooms      = 12600 // time of the day
-	withers     = 23401
 	bloomSpread = 3 // blocks
 )
 
-// flowering tells whether eyeblossoms are open now. In dimensions without a sky they stay as they are.
-func (l *level) flowering() (open, known bool) {
-	time := l.b.env.Sky.DayTime(l.Level) % dayLength
-	return time >= blooms && time < withers, l.Dim.SkyLight
+// flowering tells whether eyeblossoms are open now at a place. Where nothing is said about it they stay as they are.
+func (l *level) flowering(p pos) (open, known bool) {
+	x := l.scene(p)
+	open, known = l.b.says.blossoms.Value(&x).(bool)
+	return open, known
 }
 
 func idleBlossom(l *level, _ pos, s state) bool { return l.kind(s).bloom == noBloom }
@@ -36,7 +34,7 @@ const (
 // changeBlossom opens or closes a flower, and those around follow.
 func (l *level) changeBlossom(p pos, s state) bool {
 	k := l.kind(s)
-	open, known := l.flowering()
+	open, known := l.flowering(p)
 	if !known || k.bloom == noBloom || k.second == block.Air || open == (k.bloom == openBloom) || !l.turn(p, s, k.second, Forms, p) {
 		return false
 	}

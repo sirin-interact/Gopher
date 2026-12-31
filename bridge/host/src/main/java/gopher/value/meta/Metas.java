@@ -11,10 +11,14 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.inventory.meta.SkullMeta;
 
 /** Makes the right kind of meta for an item. */
 public final class Metas {
     private static final String CUSTOM_DATA = "minecraft:custom_data";
+    /** Builders of heads look for the class and its field by their names on a real server. */
+    private static final String OFFICIAL_SKULL = "org.bukkit.craftbukkit.inventory.CraftMetaSkull";
+    public static final String PROFILE = "net.minecraft.world.item.component.ResolvableProfile";
     private static final Map<Class<?>, Supplier<Object>> FACTORIES = new ConcurrentHashMap<>();
 
     private static volatile UnaryOperator<Object> profiles;
@@ -23,6 +27,14 @@ public final class Metas {
 
     public static void registerSerialization() {
         MetaStorage.registerSerialization();
+        if (hasInternals()) {
+            implementation(SkullMeta.class);
+        }
+    }
+
+    /** Whether there are the classes of the official server, which some plugins look into. */
+    public static boolean hasInternals() {
+        return HostContext.current().synthesizer().exists(PROFILE);
     }
 
     public static HostMeta of(ItemKind kind, Compound patch) {
@@ -39,13 +51,14 @@ public final class Metas {
 
     private static Class<?> implementation(Class<? extends ItemMeta> type) {
         HostContext context = HostContext.current();
-        String leaf = "gopher.impl.meta." + type.getSimpleName();
+        boolean isOfficial = type == SkullMeta.class && hasInternals();
+        String leaf = isOfficial ? OFFICIAL_SKULL : "gopher.impl.meta." + type.getSimpleName();
         if (!context.loader().generates(leaf)) {
             ClassSpec spec = ClassSpec.named(leaf + "Base").extending(HostMeta.class.getName())
                     .traits(MetaKinds.traitsOf(type));
             AliasedClasses.delegate(context, type == ItemMeta.class ? spec : spec.implementing(
                     MetaKinds.interfacesOf(type).stream().map(Class::getName).toArray(String[]::new)),
-                    leaf, MetaStorage.Stored.class, MetaKinds.fieldsOf(type));
+                    leaf, MetaStorage.Stored.class, isOfficial ? PROFILE : Object.class.getName(), MetaKinds.fieldsOf(type));
         }
         return context.synthesizer().load(leaf);
     }
@@ -55,7 +68,8 @@ public final class Metas {
         profiles = reader;
     }
 
-    static Object profile(Object official) {
+    /** How a profile of the official server is stored. */
+    public static Object profile(Object official) {
         return profiles == null ? null : profiles.apply(official);
     }
 
