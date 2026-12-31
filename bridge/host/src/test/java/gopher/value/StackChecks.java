@@ -305,6 +305,43 @@ final class StackChecks {
                 stack.getItemMeta().getAsComponentString()));
     }
 
+    public static void emptyLinksRevealTheirComponentsWhenRefilled() {
+        HostStack empty = Stacks.empty();
+        HostStack original = Stacks.of(Material.STONE, 3);
+        original.addUnsafeEnchantment(Enchantment.SHARPNESS, 1);
+        List<Item> written = new ArrayList<>();
+        HostStack slot = Stacks.mirror(Stacks.toWire(original), changed -> written.add(Stacks.toWire(changed)));
+        slot.twin(new HostStack.Twin() {
+            private boolean hidden = true;
+
+            @Override
+            public void pull(HostStack stack) {
+                if (hidden) {
+                    hidden = false;
+                    stack.replace(empty.kind(), 0, empty.patch());
+                }
+            }
+
+            @Override
+            public boolean refill(HostStack stack, int count) {
+                stack.replace(original.kind(), count, original.patch());
+                return true;
+            }
+
+            @Override
+            public void push(HostStack stack) {}
+        });
+        ItemStack view = slot.view();
+        same(Material.AIR, view.getType());
+        same(0, view.getAmount());
+        same(false, view.hasItemMeta());
+        view.setAmount(6);
+        same(6, slot.getAmount());
+        holds(original.isSimilar(slot), "the link lost the original item");
+        same(2, written.size());
+        same(slot, Stacks.fromWire(written.getLast()));
+    }
+
     public static void translationKeysAreAnsweredInBothForms() {
         ItemStack stack = new ItemStack(Material.STONE);
         same(stack.translationKey(), stack.getTranslationKey());

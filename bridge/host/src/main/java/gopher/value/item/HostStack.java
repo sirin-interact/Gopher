@@ -47,6 +47,11 @@ public final class HostStack extends CraftItemStack {
 
     /** Holds the same stack in another form. Whoever has that form may change it at any time. */
     public interface Twin {
+        /** May restore a stack whose type and components were hidden while it was empty. */
+        default boolean refill(HostStack stack, int count) {
+            return false;
+        }
+
         /** Brings changes of the other form here. */
         void pull(HostStack stack);
 
@@ -218,6 +223,9 @@ public final class HostStack extends CraftItemStack {
     public void setAmount(int amount) {
         pull();
         int before = data.count;
+        if (before <= 0 && amount > 0 && data.twin != null && data.twin.refill(data, amount)) {
+            return;
+        }
         data.count = amount;
         if (data.twin != null && before > 0 && amount > 0 && !data.kind.isAir()) {
             data.twin.pushCount(data, amount);
