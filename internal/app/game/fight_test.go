@@ -954,9 +954,9 @@ func TestSpectatorsClickPortals(t *testing.T) {
 		click := func(x, y, z int32) {
 			a.push(in.UseOn{Pos: geom.BlockPos{X: x, Y: y, Z: z}, Face: geom.South, Cursor: [3]float32{0.5, 0.5, 1}})
 		}
+		r.must("gamemode spectator Alice") // or a portal takes her along where she stands
 		r.gate(4, 5, 4)
 		r.must("setblock 9 5 4 minecraft:end_portal")
-		r.must("gamemode spectator Alice")
 		r.must("tp Alice 5 5 4.5")
 		a.confirm()
 		a.wait(20)

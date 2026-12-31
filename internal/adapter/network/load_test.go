@@ -42,9 +42,11 @@ type crowd struct {
 }
 
 type report struct {
-	Errors   []string
-	P50, P99 float64 // milliseconds from the start of the tick to its last byte
-	CPU      float64 // milliseconds per tick
+	Errors     []string
+	P50, P99   float64 // milliseconds from the start of the tick to its last byte
+	PlannedP99 float64 // includes the time lost when the sender falls behind
+	Completed  int
+	CPU        float64 // milliseconds per tick
 }
 
 func TestMain(m *testing.M) {
@@ -64,7 +66,7 @@ func (c crowd) run() report {
 	var wg sync.WaitGroup
 	var r report
 	var mu sync.Mutex
-	var all []float64
+	var all, planned []float64
 	dialing := make(chan struct{}, 32)
 	for number := range c.Clients {
 		wg.Go(func() {
@@ -74,11 +76,17 @@ func (c crowd) run() report {
 			if err != nil && len(r.Errors) < 5 {
 				r.Errors = append(r.Errors, fmt.Sprintf("client %d: %v", number, err))
 			}
-			all = append(all, delays...)
+			for _, d := range delays {
+				all = append(all, d.actual)
+				if c.Sampled {
+					planned = append(planned, d.planned)
+				}
+			}
 		})
 	}
 	wg.Wait()
 	r.P50, r.P99 = percentile(all, 50), percentile(all, 99)
+	r.PlannedP99, r.Completed = percentile(planned, 99), len(all)
 	r.CPU = milliseconds(cpuTime()) / float64(c.Ticks)
 	return r
 }
@@ -93,8 +101,12 @@ func percentile(v []float64, p int) float64 {
 	return v[min(len(v)-1, len(v)*p/100)]
 }
 
+const loadPeriod = 50 * time.Millisecond
+
+type tickDelay struct{ actual, planned float64 }
+
 // follow joins, checks what arrives and returns the delay of every tick.
-func (c crowd) follow(number int, dialing chan struct{}) ([]float64, error) {
+func (c crowd) follow(number int, dialing chan struct{}) ([]tickDelay, error) {
 	dialing <- struct{}{}
 	p, err := dial(c.Addr)
 	if err == nil {
@@ -109,13 +121,21 @@ func (c crowd) follow(number int, dialing chan struct{}) ([]float64, error) {
 	if c.Sampled {
 		next = c.sampler(p, number)
 	}
-	delays := make([]float64, c.Ticks)
+	delays := make([]tickDelay, c.Ticks)
+	var first int64
 	for tick := range delays {
 		begin, err := next(tick)
 		if err != nil {
 			return nil, fmt.Errorf("tick %d: %w", tick, err)
 		}
-		delays[tick] = float64(time.Now().UnixNano()-begin) / 1e6
+		if tick == 0 {
+			first = begin
+		}
+		end := time.Now().UnixNano()
+		delays[tick].actual = float64(end-begin) / 1e6
+		if c.Sampled {
+			delays[tick].planned = float64(end-first-int64(tick)*int64(loadPeriod)) / 1e6
+		}
 	}
 	if c.Sampled {
 		_, err = io.Copy(io.Discard, p.conn)
@@ -231,7 +251,14 @@ func testCrowd(t *testing.T, c crowd) {
 	if err := clients.Start(); err != nil {
 		t.Fatal(err)
 	}
-	defer clients.Process.Kill()
+	// A timeout can return before the normal Wait. Reap the client process
+	// and its output goroutine before the next case starts.
+	defer func() {
+		if clients.ProcessState == nil {
+			_ = clients.Process.Kill()
+			_ = clients.Wait()
+		}
+	}()
 	links := make([]port.Link, c.Clients)
 	for i := range links {
 		links[i] = receive(t, d.joined, "player").link
@@ -275,7 +302,7 @@ func testCrowd(t *testing.T, c crowd) {
 		}
 		phases = append(phases, milliseconds(clock.Now()-begin))
 		if perf {
-			next = next.Add(50 * time.Millisecond)
+			next = next.Add(loadPeriod)
 			time.Sleep(time.Until(next))
 		}
 	}
@@ -302,6 +329,10 @@ func testCrowd(t *testing.T, c crowd) {
 		return
 	}
 	phase := percentile(phases, 99)
+	t.Logf("packetcheck p50ms=%.3f p99ms=%.3f plannedP99ms=%.3f phaseP99ms=%.3f late=%d completed=%d", r.P50, r.P99, r.PlannedP99, phase, late, r.Completed)
+	if r.Completed != c.Clients*c.Ticks {
+		t.Errorf("received %d of %d player ticks", r.Completed, c.Clients*c.Ticks)
+	}
 	t.Logf("%d workers: phase p50 %.1f p99 %.1f ms, delay p50 %.1f p99 %.1f ms, CPU per tick %.1f ms and %.1f ms for the clients, %d of %d sends had to wait",
 		workers, percentile(phases, 50), phase, r.P50, r.P99, milliseconds(cpu)/float64(c.Ticks), r.CPU, late, c.Clients*c.Ticks)
 	if phase > 40 || r.P99 > 100 {

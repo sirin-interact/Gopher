@@ -17,4 +17,7 @@ packaging/build.sh dev
 
 After a change of `bridge.idl`, `bridge/helper` or `bridge/extractor` run `go generate ./...` and commit the result.
 
+For changes to packets or the plugin pipeline, [packetcheck](tools/packetcheck/README.md) checks which scenarios actually ran
+and compares the observations of two builds. The public checks run without game files.
+
 Tests that need files of Minecraft are skipped unless `GOPHER_MOJANG` names a folder with `<version>/server.jar` from Mojang. For 1.21.11 it also needs `server_mappings.txt`. CI does not have them, so run `go test ./cmd/gopher` with them when you change how the server behaves.

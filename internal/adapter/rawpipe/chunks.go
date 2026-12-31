@@ -86,6 +86,7 @@ func (d *chunkCache) offer(c *Conn, f *buf.Frame, raw []byte) (pending mark, nee
 	// c.mu excludes an echo or a mark until its reference is installed.
 	f.Retain(1)
 	d.pinned.Add(charge)
+	countGrant()
 	return mark{kind: bytesPassed, value: int32(n), ticket: d.ticket, chunk: f}, false
 }
 
@@ -152,5 +153,6 @@ func (c *Conn) echo(body []byte) error {
 	}
 	// add copies before releasing the lock. Only the writer encrypts its copy.
 	c.out.add(wholeFrames, c.marks[0].chunk.B)
+	countEcho(len(body))
 	return nil
 }

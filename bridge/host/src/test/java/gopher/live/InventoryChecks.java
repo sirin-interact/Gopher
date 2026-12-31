@@ -533,6 +533,31 @@ final class InventoryChecks {
         inventory.clear();
     }
 
+    public static void transfersAdjustTheOldStackBeforeReplacingIt() {
+        Inventory chest = Bukkit.createInventory(null, 9);
+        chest.setItem(0, stones(4));
+        ItemStack first = chest.getItem(0);
+        ItemStack second = chest.getStorageContents()[0];
+        chest.addItem(stones(2));
+        same(6, first.getAmount());
+        same(6, second.getAmount());
+        first.setAmount(11);
+        same(11, second.getAmount());
+        same(6, chest.getItem(0).getAmount());
+
+        ItemStack before = chest.getItem(0);
+        chest.removeItem(stones(2));
+        same(4, before.getAmount());
+        before.setAmount(7);
+        same(4, chest.getItem(0).getAmount());
+
+        ItemStack removed = chest.getItem(0);
+        chest.removeItem(stones(4));
+        same(4, removed.getAmount());
+        removed.setAmount(3);
+        same(null, chest.getItem(0));
+    }
+
     public static void repeatedReadsOfACustomSlotShareItsItem() {
         Inventory inventory = Bukkit.createInventory(null, 9);
         ItemStack source = stones(4);

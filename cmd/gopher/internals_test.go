@@ -227,6 +227,9 @@ func TestInsidersAlone(t *testing.T) {
 					e.begin()
 					p.try(e)
 					e.end()
+					if p.name == "ProtocolLib" {
+						e.checkChunkReuse()
+					}
 				})
 			}
 		})
@@ -549,19 +552,11 @@ func tryPacketListener(e *insider) {
 	}
 	for name, client := range map[string]*trace{"Alice": e.toAlice, "Bob": e.toBob} {
 		e.gets(client, "system_chat", text+"Z")
-		var got []byte
-		client.mu.Lock()
-		for _, p := range client.packets {
-			if p.name == "system_chat" {
-				if _, tail, ok := bytes.Cut(p.body, []byte(text)); ok && len(tail) > 0 {
-					got = append(got, tail[0])
-				}
-			}
-		}
-		client.mu.Unlock()
-		if string(got) != sequence {
+		got, digest := e.markers(client, text)
+		if got != sequence {
 			e.Errorf("%s received %q, want %q", name, got, sequence)
 		}
+		e.Logf("packetcheck %s=%s", name, digest)
 	}
 
 	e.command("packet add PLAY server MAP_CHUNK") // on the server thread, from where they must not come too late
