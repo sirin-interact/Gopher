@@ -294,6 +294,7 @@ type room struct {
 	gloom  gloom
 	zone   zone
 	census census
+	comers []tick.Intent // who wants to appear in this tick
 	keen   keen
 
 	places *places.Map
@@ -465,12 +466,13 @@ func (s *Entities) Install(e *tick.Engine, workers int) {
 	e.SetRule(tick.MoveEntity, tick.Rule{Apply: s.applyMove, Commit: s.commitMove})
 	e.SetRule(tick.Damage, tick.Rule{Commit: s.commitDamage})
 	e.SetRule(tick.RemoveEntity, tick.Rule{Commit: s.commitRemoval})
-	e.SetRule(tick.SpawnEntity, tick.Rule{Commit: s.commitSpawn})
+	e.SetRule(tick.SpawnEntity, tick.Rule{Commit: s.noteSpawn})
 	e.AddSerial(system{"hearers", func(*tick.Tick) { s.hears = s.env.Listener.Wants() }})
 	e.AddSerial(system{"borders", s.findEnds})
 	e.AddSerial(tick.Resting(system{"lures", s.askLures}))
 	e.AddSerial(tick.Resting(system{"leads", s.tickLeads}))
 	e.AddParallel(tick.RandomTicks, tick.RestingWorkers(spawning{s}))
+	e.AddCommit(tick.RandomTicks, tick.Resting(system{"newcomers", s.settleSpawns}))
 	e.AddParallel(tick.Entities, tick.RestingWorkers(motion{s}))
 	e.AddCommit(tick.Entities, turns{s})
 	e.AddCommit(tick.Entities, system{"riders", s.tickRiders})
