@@ -575,7 +575,7 @@ func (g *Game) throughEnd(e *entity.Entity, to *land, stay func()) {
 			if g.data.Version.Protocol < protocol26_4 || !clicksPortals(e) {
 				middle = g.blocks.EndPlatform(to.level)
 			}
-			return entities.Place{Level: to.level, Pos: middleOf(middle), Rot: geom.Rot{Yaw: arrivalYaw}}
+			return entities.Place{Level: to.level, Pos: middle.Foot(), Rot: geom.Rot{Yaw: arrivalYaw}}
 		}
 		if p, ok := e.Logic.(*entities.Player); ok {
 			if home, ok := g.home(p); ok {
@@ -634,12 +634,8 @@ func (g *Game) throughGateway(e *entity.Entity, at blocks.Place, stay func()) {
 		if g.entities.Carried(e) {
 			g.entities.SetVelocity(e, geom.Vec3{Y: -1})
 		}
-		return entities.Place{Level: at.Level, Pos: middleOf(middle), Rot: e.Body.Rot}
+		return entities.Place{Level: at.Level, Pos: middle.Foot(), Rot: e.Body.Rot}
 	})
-}
-
-func middleOf(at geom.BlockPos) geom.Vec3 {
-	return geom.Vec3{X: float64(at.X) + 0.5, Y: float64(at.Y), Z: float64(at.Z) + 0.5}
 }
 
 // follow sends an entity on when the chunks on the other side are there. A player waits for them inside of the portal.

@@ -3,6 +3,7 @@ package entities
 import (
 	"math"
 
+	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
@@ -29,7 +30,7 @@ func shulkerFires(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 		return
 	}
 	at := plus(e.Body.Pos, geom.Vec3{Y: 0.5})
-	way := facing(opposite(m.Nature.(*Shulker).Face))
+	way := facing(block.Opposite(m.Nature.(*Shulker).Face))
 	shot := s.Shoot(s.Level(e), Shot{Kind: s.Types.ID("minecraft:shulker_bullet"), By: e, At: at, Way: way, Force: shulkerBulletSpeed})
 	if shot == nil {
 		return
@@ -54,7 +55,7 @@ func (w *worker) shulkerBulletPrey(e *entity.Entity, x *Projectile) *entity.Enti
 	var id entity.UUID
 	if w.room.ents.ByID(x.prey) == nil {
 		saved, _ := e.Extra.Get("Target")
-		id, _ = uuidOf(saved)
+		id, _ = entity.ReadUUID(saved)
 	}
 	o := w.room.owner(&x.prey, id)
 	if o == nil {
@@ -81,7 +82,7 @@ func shulkerBulletSteers(w *worker, e *entity.Entity, x *Projectile) {
 		return
 	}
 	way := gunnerWay(b.Pos, o)
-	if n := math.Sqrt(squared(way)); n < shulkerBulletClose {
+	if n := math.Sqrt(way.Squared()); n < shulkerBulletClose {
 		f := shulkerBulletSpeed / max(n, tiny)
 		b.Vel = overlay(way, f, f, f)
 		return

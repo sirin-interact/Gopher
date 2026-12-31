@@ -576,7 +576,7 @@ func (s *Entities) voiceOf(e *entity.Entity, sound string) (name key.Key, volume
 	}
 	name = key.Key("minecraft:entity." + m.kind.voice + "." + sound)
 	if kind, ok := e.Extra.String("sound_variant"); ok {
-		_, kind, _ = strings.Cut(string(canonical(kind)), ":")
+		_, kind, _ = strings.Cut(string(key.Full(kind)), ":")
 		if own := key.Key("minecraft:entity." + m.kind.voice + "_" + kind + "." + sound); s.data.ID(sounds, own) != registry.None {
 			name = own
 		}

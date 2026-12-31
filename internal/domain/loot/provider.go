@@ -32,13 +32,6 @@ func (p *parser) cuts(folder string) bool {
 	return folder == intFolder && p.items.Data.Version.Protocol >= wholeNumbers
 }
 
-func (p *parser) numberOr(n datafile.Node, fallback float64) number {
-	if !n.Present() {
-		return constant(fallback)
-	}
-	return p.number(n)
-}
-
 func (p *parser) provider(n datafile.Node, folder, other string) number {
 	if n.IsNumber() {
 		return p.literal(n, folder)

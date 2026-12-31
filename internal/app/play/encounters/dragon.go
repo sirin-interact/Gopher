@@ -85,7 +85,7 @@ func dragonPhase(e *entity.Entity) int32 {
 // dragonUUID returns who is saved under a key.
 func dragonUUID(e *entity.Entity, name string) entity.UUID {
 	v, _ := e.Extra.Get(name)
-	id, _ := uuidOf(v)
+	id, _ := entity.ReadUUID(v)
 	return id
 }
 
@@ -278,7 +278,7 @@ func (s *Service) dragonDies(l *land, e *entity.Entity, d *entities.Death, next 
 		extra(e).Delete(dragonHunterKey)
 		life := entities.LivingOf(e)
 		if p := dragonPlayer(l.ents.ByID(life.Attacker())); p != nil && life.ByPlayer(e) {
-			extra(e).Put(dragonHunterKey, uuidInts(p.UUID))
+			extra(e).Put(dragonHunterKey, p.UUID.Ints())
 			s.env.Feats.Tell(p.Entity, feat.Feat{Kind: "minecraft:player_killed_entity", Entity: e})
 		}
 		return false

@@ -164,7 +164,7 @@ func (h *Bobber) hits(w *worker, e *entity.Entity, way geom.Vec3) (hangs bool) {
 		}
 	case blocked && way != geom.Vec3{}:
 		h.met.other, h.met.hit, h.meets = 0, block, true
-		near := between(from, to) / math.Sqrt(squared(way)) // its speed becomes the square of the distance
+		near := between(from, to) / math.Sqrt(way.Squared()) // its speed becomes the square of the distance
 		e.Next.Vel = overlay(way, near, near, near)
 	}
 	return hangs

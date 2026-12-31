@@ -89,7 +89,7 @@ func (s *Entities) readVariant(species string, name key.Key) ([]variant, error) 
 	var list []variant
 	for _, c := range about.Conditions {
 		v := variant{name: name, priority: c.Priority}
-		switch canonical(c.Condition.Type) {
+		switch key.Full(c.Condition.Type) {
 		case "":
 		case "minecraft:biome":
 			v.biomes = s.namedIn(biomes, c.Condition.Biomes)
@@ -130,8 +130,8 @@ func (s *Entities) namedIn(reg key.Key, raw json.RawMessage) []registry.ID {
 	list := []registry.ID{}
 	for _, n := range names {
 		if tag, ok := strings.CutPrefix(n, "#"); ok {
-			list = append(list, s.data.TagsOf(reg)[canonical(tag)]...)
-		} else if id := s.data.ID(reg, canonical(n)); id != registry.None {
+			list = append(list, s.data.TagsOf(reg)[key.Full(tag)]...)
+		} else if id := s.data.ID(reg, key.Full(n)); id != registry.None {
 			list = append(list, id)
 		}
 	}

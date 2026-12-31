@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"math"
 	"reflect"
-	"strings"
 
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/wire"
 	"github.com/sirin-interact/gopher/internal/app/out"
@@ -184,11 +183,4 @@ func (e *Encoder) Ordinal(name string, neutral uint8) uint8 {
 		return 0
 	}
 	return uint8(m[neutral])
-}
-
-func canonical(name string) string {
-	if strings.IndexByte(name, ':') < 0 {
-		return "minecraft:" + name
-	}
-	return name
 }

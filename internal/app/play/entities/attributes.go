@@ -318,7 +318,7 @@ func (a *Attributes) save() *nbt.List {
 func (a *Attributes) load(l *nbt.List) {
 	for c := range compounds(l) {
 		name, _ := c.String("id")
-		id := a.data.ID(attributes, canonical(name))
+		id := a.data.ID(attributes, key.Full(name))
 		if id == registry.None {
 			a.unread = append(a.unread, c)
 			continue
@@ -340,5 +340,5 @@ func readModifier(c *nbt.Compound) (m out.Modifier, ok bool) {
 	amount, _ := c.Float64("amount")
 	operation, _ := c.String("operation")
 	op := slices.Index(operations[:], operation)
-	return out.Modifier{Key: canonical(name), Amount: amount, Op: uint8(op)}, name != "" && op >= 0 && drawable(amount)
+	return out.Modifier{Key: key.Full(name), Amount: amount, Op: uint8(op)}, name != "" && op >= 0 && drawable(amount)
 }

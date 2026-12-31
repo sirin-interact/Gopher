@@ -160,7 +160,7 @@ func tickGhast(l *level, p pos, s state) {
 	switch wet := t.Is(s, block.Waterlogged); {
 	case wet && n == ghastWet:
 		l.remove(p, notify)
-		if l.b.env.Beings.Hatch(l.Level, "minecraft:happy_ghast", geom.Vec3{X: float64(p.X) + 0.5, Y: float64(p.Y), Z: float64(p.Z) + 0.5}, "REHYDRATION") {
+		if l.b.env.Beings.Hatch(l.Level, "minecraft:happy_ghast", p.Foot(), "REHYDRATION") {
 			l.sound(p, l.b.sounds.GhastRises, 1, 1, 0)
 		}
 		return
@@ -207,7 +207,7 @@ func (l *level) reviveStatue(p pos, c *Click) result {
 			name, _ = parts.Get("minecraft:custom_name")
 		}
 	}
-	at := geom.Vec3{X: float64(p.X) + 0.5, Y: float64(p.Y), Z: float64(p.Z) + 0.5}
+	at := p.Foot()
 	if !l.b.env.Listener.Touching(c.By.Body(), l.place(p, s), block.Air) || l.get(p) != s || !l.b.env.Beings.Revive(l.Level, at, yawOf(l.b.table.Facing(s)), name) {
 		return refused
 	}

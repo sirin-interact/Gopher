@@ -10,6 +10,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/domain/command"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
@@ -270,7 +271,7 @@ func TestAccess(t *testing.T) {
 	eve := g.join("Eve", 0, 0, 0, 0)
 	g.says(t, c, "op Eve", "commands.op.success(Eve)")
 	g.did(t, "new level for Eve")
-	id := formatUUID(eve.body.UUID)
+	id := entity.UUID(eve.body.UUID).String()
 	entry, _ := env.Access.Ops.Get(id)
 	equal(t, "level", entry, port.Access{ID: id, Name: "Eve", Level: 4})
 	g.says(t, c, "op Eve", "commands.op.failed")
@@ -283,7 +284,7 @@ func TestExpiredBans(t *testing.T) {
 	env := g.env()
 	c := New(env)
 	g.known["Carl"] = [16]byte{15: 9}
-	id, past := formatUUID(g.known["Carl"]), time.Now().Add(-time.Hour)
+	id, past := entity.UUID(g.known["Carl"]).String(), time.Now().Add(-time.Hour)
 	for _, a := range []port.Access{{ID: id, Name: "Carl", Expires: past}, {ID: "10.0.0.9", Expires: past}} {
 		list := env.Access.Bans
 		if a.Name == "" {

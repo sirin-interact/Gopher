@@ -134,7 +134,7 @@ func TestArrowsHitPartsOfDragons(t *testing.T) {
 		for i, part := range e.Logic.(*entities.Mob).Parts {
 			b.ents.SetHealth(e, 200)
 			e.Logic.(*entities.Mob).SetPause(0)
-			middle := times(plus(part.Min, part.Max), 0.5)
+			middle := part.Min.Plus(part.Max).Times(0.5)
 			var hit aim
 			b.ears.meddle = func(call string, _ *entity.Entity, _ any) {
 				if call == "Hurting ender_dragon" {
@@ -164,9 +164,9 @@ func TestDragonsHurtWhatTheyTouch(t *testing.T) {
 		}{
 			{"its head", dragonHovers, head, entities.Survival, 10, false},
 			{"a wing", dragonCircles, wing, entities.Survival, 5, true},
-			{"a wing from below", dragonCharges, plus(wing, at(0, -3.5, 0)), entities.Survival, 5, true},
+			{"a wing from below", dragonCharges, wing.Plus(at(0, -3.5, 0)), entities.Survival, 5, true},
 			{"a wing at rest", dragonLooks, wing, entities.Survival, 0, true},
-			{"a wing at rest from below", dragonLooks, plus(wing, at(0, -3.5, 0)), entities.Survival, 0, true},
+			{"a wing at rest from below", dragonLooks, wing.Plus(at(0, -3.5, 0)), entities.Survival, 0, true},
 			{"a wing while it hovers", dragonHovers, wing, entities.Survival, 0, true},
 			{"both wings at rest", dragonLooks, middle, entities.Survival, 0, true},
 			{"its head at rest", dragonLooks, head, entities.Survival, 10, false},
@@ -174,8 +174,8 @@ func TestDragonsHurtWhatTheyTouch(t *testing.T) {
 			{"its head and a spectator", dragonHovers, head, entities.Spectator, 0, false},
 			{"nothing", dragonHovers, at(14, 64, 14), entities.Survival, 0, false},
 		} {
-			perch := plus(b.s.perch(b.land), at(0, 10, 0))
-			p := b.join("Anna", plus(minus(c.where, at(0, 64, 0)), perch))
+			perch := b.s.perch(b.land).Plus(at(0, 10, 0))
+			p := b.join("Anna", c.where.Minus(at(0, 64, 0)).Plus(perch))
 			p.Mode = c.mode
 			other := b.summon("ender_dragon", at(-2, 64, 2), "{NoAI:1b}")
 			e := b.summon("ender_dragon", perch, "{NoAI:1b}")
@@ -188,7 +188,7 @@ func TestDragonsHurtWhatTheyTouch(t *testing.T) {
 			if away := (p.Body.Pos.X-perch.X)*p.Body.Vel.X + (p.Body.Pos.Z-perch.Z)*p.Body.Vel.Z; c.flies && (away <= 0 || math.Hypot(p.Body.Vel.X, p.Body.Vel.Z) > dragonHurls+0.5) {
 				b.t.Errorf("%s: thrown with %v from %v", c.what, p.Body.Vel, p.Body.Pos)
 			}
-			if thrown := minus(p.Body.Vel, v); c.flies && c.hit == 0 && math.Abs(math.Hypot(thrown.X, thrown.Z)-min(4/dragonFar(p.Body.Pos, perch), dragonHurls)) > 1e-6 {
+			if thrown := p.Body.Vel.Minus(v); c.flies && c.hit == 0 && math.Abs(math.Hypot(thrown.X, thrown.Z)-min(4/dragonFar(p.Body.Pos, perch), dragonHurls)) > 1e-6 {
 				b.t.Errorf("%s: thrown with %v", c.what, thrown)
 			}
 			e.Logic.(*entities.Mob).SetPause(e.Logic.(*entities.Mob).MostPause())

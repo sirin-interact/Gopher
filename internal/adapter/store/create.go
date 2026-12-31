@@ -6,6 +6,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/platform/filesys"
 )
 
 // NewWorld describes a world that does not exist yet.
@@ -95,7 +96,7 @@ func (l *Level) create() error {
 			if err := l.putSaved(key.Key(name), genSettings, settings); err != nil {
 				return err
 			}
-			if !exists(l.layout.own(key.Key(name), overrides)) {
+			if !filesys.Exists(l.layout.own(key.Key(name), overrides)) {
 				if err := l.saveOverrides(key.Key(name), info); err != nil {
 					return err
 				}

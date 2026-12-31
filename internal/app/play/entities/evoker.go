@@ -49,8 +49,6 @@ type Caster struct {
 	blinded entity.ID // whom an illusioner has blinded last
 }
 
-func (x *Caster) caster() *Caster { return x }
-
 func (t *thought) caster() *Caster { return t.m.Nature.(*Caster) }
 
 func (x *Caster) load(s *Entities, e *entity.Entity, c *nbt.Compound) {

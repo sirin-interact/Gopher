@@ -558,7 +558,7 @@ func (s *Entities) saveEffect(x *ailment) *nbt.Compound {
 // ReadEffect reads an effect in the form that items and entities are saved with. ok is false for one that this version does not have.
 func (s *Entities) ReadEffect(c *nbt.Compound) (x Effect, ok bool) {
 	name, _ := c.String("id")
-	x.ID = s.data.ID(effectTypes, canonical(name))
+	x.ID = s.data.ID(effectTypes, key.Full(name))
 	s.readEffectState(c, &x)
 	return x, s.isEffect(x.ID)
 }

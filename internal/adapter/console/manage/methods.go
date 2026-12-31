@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/sirin-interact/gopher/internal/app/port"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
@@ -262,7 +263,7 @@ func (s *Server) find(ctx context.Context, p player) (id, name string, err error
 	select {
 	case x := <-found:
 		if x.ok {
-			return dashed(x.profile.ID), x.profile.Name, nil
+			return entity.UUID(x.profile.ID).String(), x.profile.Name, nil
 		}
 		return id, p.Name, nil
 	case <-ctx.Done():
@@ -279,11 +280,6 @@ func (s *Server) entry(ctx context.Context, p player) ([]port.Access, error) {
 	return []port.Access{{ID: id, Name: name}}, nil
 }
 
-func dashed(id [16]byte) string {
-	h := hex.EncodeToString(id[:])
-	return h[:8] + "-" + h[8:12] + "-" + h[12:16] + "-" + h[16:20] + "-" + h[20:]
-}
-
 func parseID(s string) (id [16]byte, ok bool) {
 	b, err := hex.DecodeString(strings.ReplaceAll(s, "-", ""))
 	return [16]byte(append(b, make([]byte, 16)...)[:16]), err == nil && len(b) == 16
@@ -291,12 +287,12 @@ func parseID(s string) (id [16]byte, ok bool) {
 
 func canonicalID(s string) string {
 	if id, ok := parseID(s); ok {
-		return dashed(id)
+		return entity.UUID(id).String()
 	}
 	return ""
 }
 
-func profile(p port.Profile) player { return player{dashed(p.ID), p.Name} }
+func profile(p port.Profile) player { return player{entity.UUID(p.ID).String(), p.Name} }
 
 func expiry(s string) (time.Time, error) {
 	if s == "" {
@@ -413,7 +409,7 @@ var addressBans = list[addressBan]{
 		if err != nil && x.Player != nil {
 			err = s.do(ctx, func(b Backend) error {
 				for _, p := range b.Online() {
-					if dashed(p.ID) == canonicalID(x.Player.ID) || x.Player.ID == "" && strings.EqualFold(p.Name, x.Player.Name) {
+					if entity.UUID(p.ID).String() == canonicalID(x.Player.ID) || x.Player.ID == "" && strings.EqualFold(p.Name, x.Player.Name) {
 						addr = b.AddrOf(p.ID)
 					}
 				}
@@ -460,7 +456,7 @@ func among(b Backend, wanted []player) (list []port.Profile) {
 	for _, p := range b.Online() {
 		if slices.ContainsFunc(wanted, func(w player) bool {
 			if id := canonicalID(w.ID); id != "" {
-				return id == dashed(p.ID)
+				return id == entity.UUID(p.ID).String()
 			}
 			return w.Name != "" && strings.EqualFold(w.Name, p.Name)
 		}) {

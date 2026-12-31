@@ -135,7 +135,7 @@ func (s *Service) dragonLanding(l *land) geom.Vec3 {
 	if c := l.Blocks.Column(at.Chunk()); c != nil {
 		at.Y = c.Height(world.MotionBlocking, at.X, at.Z)
 	}
-	return podiumFoot(at)
+	return at.Foot()
 }
 
 func (s *Service) dragonCrystals(l *land) int {
@@ -194,7 +194,7 @@ func (s *Service) strafeDragon(l *land, e *entity.Entity, m *dragonMind, calm bo
 	}
 	m.goal = p.Body.Pos
 	head := s.shapeDragon(l, e)[dragonHead]
-	if m.aimed++; apart(e.Body.Pos, p.Body.Pos) > dragonShoots || !dragonFaces(e, p.Body.Pos) || !l.space.Clear(times(plus(head.Min, head.Max), 0.5), s.eyes(p.Entity)) {
+	if m.aimed++; apart(e.Body.Pos, p.Body.Pos) > dragonShoots || !dragonFaces(e, p.Body.Pos) || !l.space.Clear(head.Min.Plus(head.Max).Times(0.5), s.eyes(p.Entity)) {
 		m.aimed = 0
 	}
 	if m.aimed < dragonAims {
@@ -210,18 +210,18 @@ func (s *Service) dragonPrey(l *land, p *entities.Player) bool {
 }
 
 func dragonFaces(e *entity.Entity, at geom.Vec3) bool {
-	by := math.Remainder(float64(dragonYaw(minus(at, e.Body.Pos))-e.Body.Rot.Yaw), 360)
+	by := math.Remainder(float64(dragonYaw(at.Minus(e.Body.Pos))-e.Body.Rot.Yaw), 360)
 	return math.Abs(by) <= dragonNarrow
 }
 
 // dragonApproach returns where a landing starts, on the side that is away from the closest player.
 func (s *Service) dragonApproach(l *land, at, perch geom.Vec3) geom.Vec3 {
-	way := minus(at, perch)
+	way := at.Minus(perch)
 	if prey := s.people(l, perch, dragonSees); len(prey) > 0 {
-		way = minus(perch, prey[0].Body.Pos)
+		way = perch.Minus(prey[0].Body.Pos)
 	}
 	if far := math.Hypot(way.X, way.Z); far > 0 {
-		way = times(way, dragonBehind/far)
+		way = way.Times(dragonBehind / far)
 	}
 	return geom.Vec3{X: perch.X + way.X, Y: perch.Y + dragonAbove, Z: perch.Z + way.Z}
 }
@@ -270,7 +270,7 @@ func (s *Service) sitDragon(l *land, e *entity.Entity, m *dragonMind, phase int3
 // flyDragon moves a dragon towards its goal, as fast and as nimble as its phase lets it be.
 func (s *Service) flyDragon(l *land, e *entity.Entity, m *dragonMind, phase int32, perch geom.Vec3) {
 	gait, b := dragonGaits[phase], e.Body
-	way := minus(m.goal, b.Pos)
+	way := m.goal.Minus(b.Pos)
 	flat := math.Hypot(way.X, way.Z)
 	if gait.turn > 0 && flat > 0 {
 		b.Rot.Yaw = turned(b.Rot.Yaw, dragonYaw(way), gait.turn)
@@ -278,7 +278,7 @@ func (s *Service) flyDragon(l *land, e *entity.Entity, m *dragonMind, phase int3
 	m.turns = float32(math.Remainder(float64(b.Rot.Yaw-e.Body.Rot.Yaw), 360))
 	b.HeadYaw = turned(b.Rot.Yaw, b.HeadYaw, dragonHeadTurn)
 	if gait.speed > 0 || phase == dragonHovers && s.known.drifts {
-		m.shove = times(plus(m.shove, minus(b.Vel, m.left)), 0.9)
+		m.shove = m.shove.Plus(b.Vel.Minus(m.left)).Times(0.9)
 	} else {
 		m.shove = geom.Vec3{}
 	}
@@ -297,8 +297,8 @@ func (s *Service) flyDragon(l *land, e *entity.Entity, m *dragonMind, phase int3
 		m.rise = (m.rise + min(max(way.Y/max(flat, 1), -gait.speed), gait.speed)*lift) * 0.91
 	}
 	x, z := dragonAhead(b.Rot.Yaw)
-	b.Vel = plus(geom.Vec3{X: x * m.speed, Y: m.rise, Z: z * m.speed}, m.shove)
-	to := plus(b.Pos, b.Vel)
+	b.Vel = geom.Vec3{X: x * m.speed, Y: m.rise, Z: z * m.speed}.Plus(m.shove)
+	to := b.Pos.Plus(b.Vel)
 	if far := math.Hypot(to.X-perch.X, to.Z-perch.Z); far > dragonRange && far > math.Hypot(b.Pos.X-perch.X, b.Pos.Z-perch.Z) {
 		to.X, to.Z, b.Vel.X, b.Vel.Z = b.Pos.X, b.Pos.Z, 0, 0
 	}

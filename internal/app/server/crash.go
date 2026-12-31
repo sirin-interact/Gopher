@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/sirin-interact/gopher/internal/domain/text"
+	"github.com/sirin-interact/gopher/internal/platform/work"
 )
 
 const maxDump = 64 << 20
@@ -60,7 +61,7 @@ func (s *Server) attempt(what string, f func()) {
 }
 
 func (s *Server) attemptErr(what string, f func() error) {
-	if err := safely(f); err != nil {
+	if err := work.Protected(f); err != nil {
 		s.log.Errorf("Failed to %s: %v", what, err)
 	}
 }

@@ -273,7 +273,7 @@ func (l *level) hurtNear(x *explosion) map[entity.ID]geom.Vec3 {
 			continue
 		}
 		push := geom.Vec3{X: dx / n * force, Y: dy / n * force, Z: dz / n * force}
-		push = scale(push, 1-who.Firm)
+		push = push.Times(1 - who.Firm)
 		l.setSpeed(e, geom.Vec3{X: e.Body.Vel.X + push.X, Y: e.Body.Vel.Y + push.Y, Z: e.Body.Vel.Z + push.Z})
 		pushed[e.ID] = push
 	}

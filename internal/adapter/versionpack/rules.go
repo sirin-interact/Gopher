@@ -56,7 +56,7 @@ func (s *static) readEffects(sounds int) {
 	}
 	for i, id := range id {
 		x := &s.data.Effects[effect[i]]
-		x.Boosts = append(x.Boosts, registry.EffectBoost{Attribute: attribute[i], Key: toKey(id), Amount: amount[i], Op: op[i]})
+		x.Boosts = append(x.Boosts, registry.EffectBoost{Attribute: attribute[i], Key: key.Full(id), Amount: amount[i], Op: op[i]})
 	}
 	s.data.Potions = make([][]registry.PotionEffect, p.rows)
 	for i, to := range potion {
@@ -80,7 +80,7 @@ func (s *static) readGameRules() {
 		}
 		s.data.GameRules[i] = registry.GameRule{Switch: kind == "boolean", Hidden: len(features.at(i)) > 0, Default: usual[i], Min: low[i], Max: high[i]}
 		for _, name := range features.at(i) {
-			s.ruled[i] = append(s.ruled[i], toKey(name))
+			s.ruled[i] = append(s.ruled[i], key.Full(name))
 		}
 	}
 }
@@ -207,7 +207,7 @@ func (s *static) readTransforms(sounds int) {
 		rows[entry{tool, entries[i]}] = i
 		s.data.Transforms[i] = registry.Transform{
 			Tool: tool, BothHalves: kinds[i] == "copper_chest", UpdateNeighbors: neighbors[i], ForbiddenFaces: faces[i],
-			Sound: sound[i], LevelEvent: registry.LevelEvent{Number: event[i]}, Loot: toKey(loot[i]), Drop: drop[i], ConsumesItem: consume[i], Damage: damage[i],
+			Sound: sound[i], LevelEvent: registry.LevelEvent{Number: event[i]}, Loot: key.Full(loot[i]), Drop: drop[i], ConsumesItem: consume[i], Damage: damage[i],
 		}
 		switch kinds[i] {
 		case "default", "single_block", "copper_chest":

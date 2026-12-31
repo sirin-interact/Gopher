@@ -1,7 +1,6 @@
 package game
 
 import (
-	"encoding/binary"
 	"encoding/json"
 	"strings"
 
@@ -56,11 +55,7 @@ func (f facts) Profile(e *entity.Entity) *nbt.Compound {
 		return nil
 	}
 	who := p.session.Profile()
-	id := make([]int32, 4)
-	for i := range id {
-		id[i] = int32(binary.BigEndian.Uint32(who.ID[4*i:]))
-	}
-	c := nbt.NewCompound().Put("id", id).Put("name", who.Name)
+	c := nbt.NewCompound().Put("id", entity.UUID(who.ID).Ints()).Put("name", who.Name)
 	if len(who.Properties) > 0 {
 		list := nbt.NewList(nbt.CompoundKind)
 		for _, q := range who.Properties {

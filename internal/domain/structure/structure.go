@@ -267,7 +267,7 @@ func Write(d *registry.Data, s *Structure, author string) *nbt.Compound {
 	}
 	bodies := make([]any, len(s.Bodies))
 	for i, x := range s.Bodies {
-		in := geom.BlockPos{X: int32(math.Floor(x.At.X)), Y: int32(math.Floor(x.At.Y)), Z: int32(math.Floor(x.At.Z))}
+		in := x.At.Block()
 		bodies[i] = nbt.NewCompound().Put("pos", nbt.NewList(nbt.Double, x.At.X, x.At.Y, x.At.Z)).Put("blockPos", whole(in)).Put("nbt", x.Data)
 	}
 	return c.Put("blocks", nbt.NewList(nbt.CompoundKind, cells...)).Put("entities", nbt.NewList(nbt.CompoundKind, bodies...))

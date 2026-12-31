@@ -727,7 +727,7 @@ func newRig(t testing.TB) *rig {
 				return port.Profile{ID: idFor(who), Name: who}, true
 			}
 			known := port.Profile{ID: idFor("Alex"), Name: "Alex"}
-			return known, strings.EqualFold(who, known.Name) || who == dashed(known.ID)
+			return known, strings.EqualFold(who, known.Name) || who == entity.UUID(known.ID).String()
 		},
 		Properties: func() Properties { return r.properties },
 		Enforce:    func(on bool) { r.properties.EnforceWhitelist = on },

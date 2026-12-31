@@ -76,7 +76,7 @@ func beeGoesIn(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 		x.shun()
 		return
 	}
-	s.sound(l, geom.Vec3{X: float64(x.Hive.X), Y: float64(x.Hive.Y), Z: float64(x.Hive.Z)}, "minecraft:block.beehive.enter", sourceBlocks, 1, 1)
+	s.sound(l, x.Hive.Corner(), "minecraft:block.beehive.enter", sourceBlocks, 1, 1)
 	if alive(e) {
 		s.exitAs(e, entity.Discarded, GoneInside)
 	}

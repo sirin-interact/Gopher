@@ -39,7 +39,7 @@ func TestCrystalsElsewhere(t *testing.T) {
 	eachVersionIn(t, theEnd, func(b *lab) {
 		anna := respawnReady(b)
 		for _, side := range respawnSides {
-			b.summon("end_crystal", podiumFoot(block.Next(block.Far(*b.land.fight.portal, side, 3), geom.Up)), "{ShowBottom:0b}")
+			b.summon("end_crystal", block.Next(block.Far(*b.land.fight.portal, side, 3), geom.Up).Foot(), "{ShowBottom:0b}")
 		}
 		for i, c := range []struct {
 			podiumOnly, calls bool

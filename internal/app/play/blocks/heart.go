@@ -62,16 +62,14 @@ func newHeart(*level, pos, state) entityData { return &heart{wait: 1} }
 func readHeart(_ *Blocks, c *nbt.Compound) entityData {
 	d := &heart{wait: 1}
 	v, _ := c.Get("creaking")
-	if ids := readIDs(&nbt.List{Items: []any{v}}); len(ids) > 0 {
-		d.creaking = ids[0]
-	}
+	d.creaking, _ = entity.ReadUUID(v)
 	return d
 }
 
 func (d *heart) Save(into *nbt.Compound) {
 	into.Delete("creaking")
 	if d.creaking != (entity.UUID{}) {
-		into.Put("creaking", savedID(d.creaking))
+		into.Put("creaking", d.creaking.Ints())
 	}
 }
 
@@ -225,7 +223,7 @@ func (l *level) weep(p pos, being *entity.Entity, n int, color int32) {
 		r := l.b.rand
 		return geom.Vec3{X: b.Min.X + r.Float64()*(b.Max.X-b.Min.X), Y: b.Min.Y + r.Float64()*(b.Max.Y-b.Min.Y), Z: b.Min.Z + r.Float64()*(b.Max.Z-b.Min.Z)}
 	}
-	low := geom.Vec3{X: float64(p.X), Y: float64(p.Y), Z: float64(p.Z)}
+	low := p.Corner()
 	from, to := being.Body.Box(), geom.AABB{Min: low, Max: geom.Vec3{X: low.X + 1, Y: low.Y + 1, Z: low.Z + 1}}
 	if color == sapOfHeart {
 		from, to = to, from

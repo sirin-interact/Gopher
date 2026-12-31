@@ -7,6 +7,7 @@ import (
 	"io/fs"
 
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/platform/filesys"
 )
 
 // Lock keeps other servers out of the world in dir until it is closed. It fails when the world has links that are not allowed.
@@ -44,7 +45,7 @@ func ReadLevel(dir string) (*nbt.Compound, error) {
 
 // ReadNBT reads a compressed file and leaves a damaged one alone.
 func ReadNBT(name string) (*nbt.Compound, error) {
-	content, err := readFile(name)
+	content, err := filesys.Read(name)
 	if err != nil {
 		return nil, err
 	}
@@ -52,7 +53,7 @@ func ReadNBT(name string) (*nbt.Compound, error) {
 }
 
 // Rename also works on Windows while somebody looks into the file for a moment.
-func Rename(from, to string) error { return rename(from, to) }
+func Rename(from, to string) error { return filesys.Rename(from, to) }
 
 // SyncDir makes renamed files in a folder survive a power loss.
-func SyncDir(name string) error { return syncDir(name) }
+func SyncDir(name string) error { return filesys.SyncDir(name) }

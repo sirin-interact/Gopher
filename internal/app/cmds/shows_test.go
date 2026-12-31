@@ -284,7 +284,7 @@ func TestBossBars(t *testing.T) {
 		}
 		g.did(t, want...)
 	}
-	me := nbt.Format(uuidTag(alice.body.UUID))
+	me := nbt.Format(entity.UUID(alice.body.UUID).Ints())
 	if c.ChangeBar("x:p", compound(`{Name:"none"}`)) || c.Bar("x:p") != nil || c.RemoveBar("x:p") {
 		t.Error("there is a bar that nobody has made")
 	}

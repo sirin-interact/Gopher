@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
-	"encoding/binary"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -20,7 +19,9 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/adapter/anvil"
 	"github.com/sirin-interact/gopher/internal/adapter/store"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/platform/filesys"
 )
 
 const (
@@ -380,7 +381,7 @@ func (p paperWorld) gather(from, folder string, places []place, all bool) error 
 			}
 			placed[f.name] = true
 			to := p.path(path.Join(folder, place.to, rest))
-			if exists(to) {
+			if filesys.Exists(to) {
 				continue
 			}
 			if err := os.MkdirAll(filepath.Dir(to), 0o755); err != nil {
@@ -407,7 +408,7 @@ func belongsToServer(name string) bool {
 func (p paperWorld) describe(folder, from, ids string) error {
 	for _, name := range perDimension {
 		to := p.path(folder + "/" + savedFile(name))
-		if exists(to) {
+		if filesys.Exists(to) {
 			continue
 		}
 		content, err := os.ReadFile(p.path(savedFile(name)))
@@ -434,7 +435,7 @@ func (p paperWorld) describe(folder, from, ids string) error {
 	}
 	save := func(name string, data *nbt.Compound) error {
 		to := p.path(folder + "/data/paper/" + name + ".dat")
-		if exists(to) {
+		if filesys.Exists(to) {
 			return nil
 		}
 		return writeNBT(to, nbt.NewCompound().Put("DataVersion", p.version).Put("data", data))
@@ -478,11 +479,7 @@ func worldID(dir string) ([]int32, error) {
 		_, _ = rand.Read(id) // never fails
 		id[6], id[8] = id[6]&0x0F|0x40, id[8]&0x3F|0x80
 	}
-	words := make([]int32, 4)
-	for i := range words {
-		words[i] = int32(binary.BigEndian.Uint32(id[4*i:]))
-	}
-	return words, nil
+	return entity.UUID(id).Ints(), nil
 }
 
 // tidy removes what every dimension has now from where vanilla keeps it.
@@ -496,7 +493,7 @@ func (p paperWorld) tidy() error {
 		return err
 	}
 	const config = "paper-world.yml"
-	if to := p.path(overworld + "/" + config); exists(p.path(config)) && !exists(to) {
+	if to := p.path(overworld + "/" + config); filesys.Exists(p.path(config)) && !filesys.Exists(to) {
 		return store.Rename(p.path(config), to)
 	}
 	return nil

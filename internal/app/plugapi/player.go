@@ -8,7 +8,6 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
-	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/inventory"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
@@ -276,7 +275,7 @@ func (o ops) PlayerRespawnAt(id int32) (*Loc, error) {
 	for _, l := range *o.api.levels.Load() {
 		if l != nil && l.Dim.Key == p.Home.Dim {
 			b := p.Home.Pos
-			home := at(int32(l.Index), geom.Vec3{X: float64(b.X), Y: float64(b.Y), Z: float64(b.Z)}, p.Home.Rot)
+			home := at(int32(l.Index), b.Corner(), p.Home.Rot)
 			return &home, nil
 		}
 	}

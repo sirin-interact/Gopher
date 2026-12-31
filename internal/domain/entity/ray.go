@@ -21,8 +21,8 @@ const longest = 1 << 10
 func (s *Space) Trace(from, to geom.Vec3) (Strike, bool) {
 	// A little beyond both ends, so that a way that ends at a side counts the block behind it.
 	d := geom.Vec3{X: to.X - from.X, Y: to.Y - from.Y, Z: to.Z - from.Z}
-	start, end := add(from, scale(d, -margin)), add(to, scale(d, margin))
-	p := blockAt(start)
+	start, end := from.Plus(d.Times(-margin)), to.Plus(d.Times(margin))
+	p := start.Block()
 	x, y, z := newWalk(start.X, end.X), newWalk(start.Y, end.Y), newWalk(start.Z, end.Z)
 	for range longest {
 		if hit, ok := s.strike(from, to, d, p); ok {
@@ -68,7 +68,7 @@ func (s *Space) strike(from, to, d geom.Vec3, p geom.BlockPos) (Strike, bool) {
 		return Strike{}, false
 	}
 	boxes := s.solids(state, p)
-	inside := add(from, scale(d, 0.001))
+	inside := from.Plus(d.Times(0.001))
 	for _, b := range boxes {
 		if holds(b, inside) {
 			return Strike{inside, p, towards(d) ^ 1}, true
@@ -80,15 +80,15 @@ func (s *Space) strike(from, to, d geom.Vec3, p geom.BlockPos) (Strike, bool) {
 			share, face, found = t, f, true
 		}
 	}
-	return Strike{add(from, scale(d, share)), p, face}, found
+	return Strike{from.Plus(d.Times(share)), p, face}, found
 }
 
 // solids returns the boxes of a state for somebody who is no entity that a block could treat in a special way.
 func (s *Space) solids(state registry.State, p geom.BlockPos) []geom.AABB {
 	o := &s.shapes.states[state]
-	at := geom.Vec3{X: float64(p.X), Y: float64(p.Y), Z: float64(p.Z)}
+	at := p.Corner()
 	if o.kind == shifted {
-		at = add(at, s.shapes.offset(s.shapes.data.BlockOf(state), p))
+		at = at.Plus(s.shapes.offset(s.shapes.data.BlockOf(state), p))
 	}
 	s.spare = s.spare[:0]
 	for _, b := range s.shapes.data.Shapes[o.shape] {

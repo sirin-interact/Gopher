@@ -6,6 +6,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
@@ -131,7 +132,7 @@ func isShulker(e *entity.Entity) bool {
 func (s *Entities) shulkerFits(r *room, sp *entity.Space, e *entity.Entity, p geom.BlockPos, side geom.Face) bool {
 	own, here := r.Blocks.Get(p)
 	wall, there := r.Blocks.Get(beside(p, side))
-	if !here || !there || s.data.States[own].Flags&registry.Air == 0 || s.data.States[wall].Sturdy>>(3*uint(opposite(side)))&1 == 0 {
+	if !here || !there || s.data.States[own].Flags&registry.Air == 0 || s.data.States[wall].Sturdy>>(3*uint(block.Opposite(side)))&1 == 0 {
 		return false
 	}
 	box := entity.Grow(shulkerSpace(middle(p), side, 0, shulkerLength(1)), -boxMargin, -boxMargin, -boxMargin)
@@ -299,7 +300,7 @@ func shulkerStretches(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 		}
 		return true
 	})
-	way := overlay(facing(opposite(x.Face)), now-was, now-was, now-was)
+	way := overlay(facing(block.Opposite(x.Face)), now-was, now-was, now-was)
 	for _, o := range pushed {
 		b := o.Body
 		if _, ok := r.space.MoveBy(&b, way, &entity.Traits{}); ok {

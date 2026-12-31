@@ -358,13 +358,13 @@ func newConduit(*level, pos, state) entityData { return &conduit{} }
 func readConduit(_ *Blocks, saved *nbt.Compound) entityData {
 	d := &conduit{loaded: true}
 	prey, _ := saved.Get("Target")
-	d.prey, _ = readID(prey)
+	d.prey, _ = entity.ReadUUID(prey)
 	return d
 }
 
 func (d *conduit) Save(into *nbt.Compound) {
 	if into.Delete("Target"); d.prey != (entity.UUID{}) {
-		into.Put("Target", savedID(d.prey))
+		into.Put("Target", d.prey.Ints())
 	}
 }
 
@@ -413,15 +413,10 @@ func runConduit(l *level, p pos, _ state, e *world.BlockEntity) {
 	for _, e := range l.playersIn(geom.AABB{
 		Min: geom.Vec3{X: middle.X - r, Y: middle.Y - r, Z: middle.Z - r}, Max: geom.Vec3{X: middle.X + r, Y: middle.Y + r, Z: middle.Z + r},
 	}) {
-		if apart(e.Body.Pos, middle) < r*r && l.wet(e) {
+		if e.Body.Pos.Minus(middle).Squared() < r*r && l.wet(e) {
 			l.b.env.Beings.Afflict(e, "minecraft:conduit_power", 0, conduitLasts, true, "CONDUIT")
 		}
 	}
-}
-
-func apart(a, b geom.Vec3) float64 {
-	x, y, z := a.X-b.X, a.Y-b.Y, a.Z-b.Z
-	return x*x + y*y + z*z
 }
 
 // conduitFrame counts the blocks of the frame of a conduit that is in water on all sides.

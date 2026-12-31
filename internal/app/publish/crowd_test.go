@@ -128,7 +128,7 @@ func TestPublishDoesNotAllocate(t *testing.T) {
 		n := float64(c.tick.Number)
 		for i, e := range c.bodies {
 			// everybody runs around the middle of a chunk
-			at := chunkOf(e.Body.Pos)
+			at := e.Body.Pos.Chunk()
 			e.Body.Pos.X, e.Body.Pos.Z = float64(at.X)*16+8+5*math.Sin(n/7+float64(i)), float64(at.Z)*16+8+5*math.Cos(n/7+float64(i))
 			e.Body.Rot.Yaw, e.Body.HeadYaw = float32(n*5), float32(n*-5)
 		}

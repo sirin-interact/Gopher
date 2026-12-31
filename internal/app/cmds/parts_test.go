@@ -232,7 +232,7 @@ func (g *game) Rewrite(e *entity.Entity, data *nbt.Compound) error {
 		return g.failure
 	case key.Key(item.Canonical(id)) != g.data.Entities[e.Type].Key:
 		return fmt.Errorf("%s cannot turn into %q", g.data.Entities[e.Type].Key, id)
-	case !nbt.Equal(uuid, uuidTag(e.UUID)):
+	case !nbt.Equal(uuid, entity.UUID(e.UUID).Ints()):
 		return errors.New("another UUID")
 	case pos.Len() != 3 || pos.Kind != nbt.Double:
 		return errors.New("no valid position")

@@ -77,7 +77,7 @@ func (s *Entities) Flits(e, to *entity.Entity) bool {
 	at := plus(e.Body.Pos, geom.Vec3{X: (s.rand.Float64() - 0.5) * 2 * jumpSide, Y: float64(s.rand.Int32N(jumpUp) - jumpUp/2), Z: (s.rand.Float64() - 0.5) * 2 * jumpSide})
 	if to != nil {
 		way := geom.Vec3{X: to.Body.Pos.X - e.Body.Pos.X, Y: to.Body.Pos.Y - e.Body.Pos.Y, Z: to.Body.Pos.Z - e.Body.Pos.Z}
-		if far := math.Sqrt(squared(way)); far > 0 {
+		if far := math.Sqrt(way.Squared()); far > 0 {
 			at = plus(e.Body.Pos, overlay(way, jumpAhead/far, jumpAhead/far, jumpAhead/far))
 		}
 	}

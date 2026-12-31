@@ -518,7 +518,7 @@ func (s *Service) joinRaid(e *entity.Entity, r *raid) {
 // sendOn lets a raider that has come to its goal and sees nobody look for one of the villagers that are left.
 func (s *Service) sendOn(l *land, e *entity.Entity, r *raid) {
 	x := entities.RaiderOf(e)
-	way := minus(block.Middle(*x.Goal), e.Body.Pos)
+	way := block.Middle(*x.Goal).Minus(e.Body.Pos)
 	if r.status != ongoing || entities.TargetOf(e) != 0 || math.Hypot(way.X, way.Z) > raidThere {
 		return
 	}

@@ -373,7 +373,7 @@ func elementAt(v any, index int) (x any, i int, ok bool) {
 	}
 	switch v := v.(type) {
 	case *nbt.List:
-		x = bare(v.Items[i])
+		x = nbt.Unwrap(v.Items[i])
 	case []byte:
 		x = int8(v[i])
 	case []int32:
@@ -388,7 +388,7 @@ func elementAt(v any, index int) (x any, i int, ok bool) {
 func setElement(v any, i int, now any) bool {
 	switch v := v.(type) {
 	case *nbt.List:
-		if k, _ := nbt.KindOf(now); k != v.Kind || k == nbt.CompoundKind && bare(v.Items[i]) != v.Items[i] {
+		if k, _ := nbt.KindOf(now); k != v.Kind || k == nbt.CompoundKind && nbt.Unwrap(v.Items[i]) != v.Items[i] {
 			return false
 		}
 		v.Items[i] = now
@@ -444,7 +444,7 @@ func (e *editor) staysMixed(items []any, gone nbt.Kind) bool {
 }
 
 func bareKind(v any) nbt.Kind {
-	k, _ := nbt.KindOf(bare(v))
+	k, _ := nbt.KindOf(nbt.Unwrap(v))
 	return k
 }
 
@@ -456,23 +456,13 @@ func setNumber[T any](v []T, i int, now any) bool {
 	return ok
 }
 
-// bare returns the value in one of the wrappers that lists with several kinds of values have.
-func bare(v any) any {
-	if c, ok := v.(*nbt.Compound); ok && c.Len() == 1 {
-		if inner, ok := c.Get(""); ok {
-			return inner
-		}
-	}
-	return v
-}
-
 // Elements returns the elements of a list or an array.
 func Elements(v any) ([]any, bool) {
 	switch v := v.(type) {
 	case *nbt.List:
 		items := slices.Clone(v.Items)
 		for i, x := range items {
-			items[i] = bare(x)
+			items[i] = nbt.Unwrap(x)
 		}
 		return items, true
 	case []byte:
@@ -594,7 +584,7 @@ func Depth(v any) int {
 		}
 	case *nbt.List:
 		for _, x := range v.Items {
-			most = max(most, Depth(bare(x)))
+			most = max(most, Depth(nbt.Unwrap(x)))
 		}
 	default:
 		return 0

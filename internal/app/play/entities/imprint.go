@@ -244,7 +244,7 @@ func merged(old, now any) any {
 func (s *Entities) inside(st item.Stack) registry.ID {
 	if data, ok := s.own(st, "minecraft:entity_data").(*nbt.Compound); ok {
 		name, _ := data.String("id")
-		if other := s.Types.ID(canonical(name)); other != registry.None {
+		if other := s.Types.ID(key.Full(name)); other != registry.None {
 			return other
 		}
 	}

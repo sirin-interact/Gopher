@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
@@ -48,7 +49,7 @@ func (s *static) soundsOf(doc []byte) (registry.BlockSound, error) {
 		if name == "" {
 			return registry.None
 		}
-		n := sounds.ID(toKey(string(name)))
+		n := sounds.ID(key.Full(string(name)))
 		if n == registry.None {
 			unknown = append(unknown, string(name))
 		}

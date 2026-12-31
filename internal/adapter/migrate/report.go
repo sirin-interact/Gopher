@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/sirin-interact/gopher/internal/adapter/store"
+	"github.com/sirin-interact/gopher/internal/platform/filesys"
 )
 
 const reportFile = "report.txt"
@@ -65,7 +66,7 @@ func (t *takeover) report(ctx context.Context, r record) error {
 // spigotNames finds the server jar that Paper made. Up to Minecraft 1.21.11 it says what Spigot calls the inside of the server.
 func (t *takeover) spigotNames() string {
 	name := filepath.Join(filepath.Dir(t.Own), "versions", t.Version.Name, "paper-"+t.Version.Name+".jar")
-	if !strings.HasPrefix(t.Version.Name, "1.") || !exists(name) {
+	if !strings.HasPrefix(t.Version.Name, "1.") || !filesys.Exists(name) {
 		return ""
 	}
 	return name
@@ -119,7 +120,7 @@ func (p *page) backup(t *takeover, r record, plugins bool) {
 	} else {
 		fmt.Fprintf(p, "  %s has the world as it was. Delete it when you do not want to go back.\n", r.Backup)
 	}
-	if kept := filepath.Join(t.Own, backups, settings); exists(kept) {
+	if kept := filepath.Join(t.Own, backups, settings); filesys.Exists(kept) {
 		fmt.Fprintf(p, "  %s has the settings and the lists of players as they were.\n", kept)
 	}
 	if plugins {
@@ -210,7 +211,7 @@ func (t *takeover) others() (beside, inside []string, err error) {
 	for _, e := range entries {
 		dir := filepath.Join(parent, e.Name())
 		suffix, related := strings.CutPrefix(dir, level)
-		if !(related && slices.Contains(own, suffix)) && exists(filepath.Join(dir, "level.dat")) {
+		if !(related && slices.Contains(own, suffix)) && filesys.Exists(filepath.Join(dir, "level.dat")) {
 			beside = append(beside, dir)
 		}
 	}

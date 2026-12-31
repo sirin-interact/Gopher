@@ -135,7 +135,7 @@ func TestPortalsAreFoundAndBuilt(t *testing.T) {
 	// It stays whole when a neighbour changes, and entities notice it.
 	s.put(p3(first.X, first.Y, first.Z+1), "stone")
 	s.expect(first, "nether_portal")
-	s.b.Inside(s.l.Level, s.crowd.add("cow", geom.Vec3{X: float64(first.X) + 0.5, Y: float64(first.Y), Z: float64(first.Z) + 0.5}))
+	s.b.Inside(s.l.Level, s.crowd.add("cow", first.Foot()))
 	if s.crowd.portals == 0 {
 		t.Error("nobody noticed the portal")
 	}

@@ -4,6 +4,7 @@ import (
 	"math"
 
 	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
@@ -182,8 +183,6 @@ func counterClockwise(side geom.Face) geom.Face {
 	return [...]geom.Face{geom.Down: geom.Down, geom.Up: geom.Up, geom.North: geom.West, geom.West: geom.South, geom.South: geom.East, geom.East: geom.North}[side]
 }
 
-func opposite(side geom.Face) geom.Face { return side ^ 1 }
-
 // hang brings the body of something in line with where it hangs.
 func (s *Entities) hang(e *entity.Entity, h *Hanging) {
 	at, space := s.spaceOf(e, h, h.Side, false)
@@ -216,7 +215,7 @@ func (s *Entities) holds(r *room, space *entity.Space, e *entity.Entity, h *Hang
 	}
 	wall := box
 	if h.frame {
-		p := beside(h.At, opposite(h.Side))
+		p := beside(h.At, block.Opposite(h.Side))
 		wall.Min = middle(p)
 		wall.Min.Y += 0.5
 		wall.Max = wall.Min
@@ -642,7 +641,7 @@ func (s *Entities) unpack(r *room, kind registry.ID, st item.Stack, at geom.Vec3
 	name := s.Types.Info(kind).Key
 	own, _ := s.component(st, "minecraft:entity_data")
 	if data, ok := own.(*nbt.Compound); ok {
-		if id, _ := data.String("id"); canonical(id) == name {
+		if id, _ := data.String("id"); key.Full(id) == name {
 			for part, v := range r.harmless(data).All() {
 				if _, taken := c.Get(part); !taken && part != "UUID" && part != passengers {
 					c.Put(part, v)

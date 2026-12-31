@@ -273,11 +273,3 @@ func (s *static) checkFiles(files *fileSet) error {
 
 // indexBits returns how many bits an index below n needs.
 func indexBits(n int) uint8 { return uint8(bits.Len(uint(max(n, 1) - 1))) }
-
-// toKey adds the default namespace that the pack and data files leave out.
-func toKey(name string) key.Key {
-	if name == "" || strings.Contains(name, ":") {
-		return key.Key(name)
-	}
-	return key.MC(name)
-}

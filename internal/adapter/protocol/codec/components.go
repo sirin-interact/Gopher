@@ -458,7 +458,7 @@ func resolvable(constant Shape) Shape {
 		func(e *Encoder, v any) {
 			name, ok := v.(string)
 			if e.Bool(!ok); ok {
-				e.Key(key.Key(canonical(name)))
+				e.Key(key.Key(string(key.Named(name))))
 				return
 			}
 			constant.Write(e, v)

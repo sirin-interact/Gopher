@@ -434,12 +434,12 @@ func TestBottleExperience(t *testing.T) {
 						reason, _ := data.String("reason")
 						equal(t, "reason", reason, "EXP_BOTTLE")
 						id, _ := data.Get("source")
-						source, _ := uuidOf(id)
+						source, _ := entity.ReadUUID(id)
 						equal(t, "bottle", source, bottle.UUID)
 						id, ok = data.Get("trigger")
 						equal(t, "has thrower", ok, thrown)
 						if thrown {
-							trigger, _ := uuidOf(id)
+							trigger, _ := entity.ReadUUID(id)
 							equal(t, "thrower", trigger, x.By.UUID)
 						}
 					}

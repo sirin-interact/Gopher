@@ -6,6 +6,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/domain/command"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 )
 
 // Names of the lists that decide who may join and command.
@@ -71,7 +72,7 @@ func (o ops) ServerBan(name, target, why string, until int64, source string) err
 		if name == listOps {
 			return o.ServerOp(p.ID, true)
 		}
-		x.ID, x.Name = dashed(p.ID), p.Name
+		x.ID, x.Name = entity.UUID(p.ID).String(), p.Name
 	}
 	return l.Put(x)
 }
@@ -89,7 +90,7 @@ func (o ops) ServerPardon(name, target string) error {
 		if name == listOps {
 			return o.ServerOp(p.ID, false)
 		}
-		target = dashed(p.ID)
+		target = entity.UUID(p.ID).String()
 	}
 	return l.Remove(target)
 }
@@ -109,7 +110,7 @@ func (a *API) findProfile(nameOrID string) (port.Profile, bool) {
 }
 
 func (o ops) ServerOp(id [16]byte, on bool) error {
-	who, list := dashed(id), o.api.game.Access.Ops
+	who, list := entity.UUID(id).String(), o.api.game.Access.Ops
 	var err error
 	if !on {
 		err = list.Remove(who)

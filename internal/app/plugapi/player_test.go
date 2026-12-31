@@ -462,7 +462,7 @@ func TestServer(t *testing.T) {
 		}
 
 		until := time.UnixMilli(time.Now().Add(time.Hour).UnixMilli())
-		for _, x := range []struct{ list, target string }{{"players", "Alex"}, {"addresses", "192.0.2.9"}, {"whitelist", dashed(idFor("Steve"))}, {"ops", "Alex"}} {
+		for _, x := range []struct{ list, target string }{{"players", "Alex"}, {"addresses", "192.0.2.9"}, {"whitelist", entity.UUID(idFor("Steve")).String()}, {"ops", "Alex"}} {
 			if err := core.ServerBan(x.list, x.target, "why", until.UnixMilli(), "me"); err != nil {
 				t.Errorf("%s: %v", x.list, err)
 			}
@@ -564,7 +564,7 @@ func TestLogin(t *testing.T) {
 		t.Errorf("Mallory: %+v", a)
 	}
 	for _, name := range []string{"Oscar", "Trent"} {
-		if err := r.lists.Bans.Put(port.Access{ID: dashed(idFor(name)), Name: name, Reason: "cheating"}); err != nil {
+		if err := r.lists.Bans.Put(port.Access{ID: entity.UUID(idFor(name)).String(), Name: name, Reason: "cheating"}); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -12,7 +12,6 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"time"
 )
 
@@ -183,10 +182,4 @@ func (f file) copy(to string) (err error) {
 // isRegion reports whether a file holds chunks. No conversion of folders changes these, and nearly all of a world is in them.
 func isRegion(name string) bool {
 	return strings.HasSuffix(name, ".mca") || strings.HasSuffix(name, ".mcc")
-}
-
-// exists is also true for what the system does not show. Linux has an error of its own for what would be below a file.
-func exists(name string) bool {
-	_, err := os.Stat(name)
-	return !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, syscall.ENOTDIR)
 }

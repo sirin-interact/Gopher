@@ -32,11 +32,6 @@ type lookout struct {
 	buffer [world.Volume]uint16
 }
 
-func squareOf(a, b geom.BlockPos) int64 {
-	x, y, z := int64(a.X-b.X), int64(a.Y-b.Y), int64(a.Z-b.Z)
-	return x*x + y*y + z*z
-}
-
 // nearer reports whether a chunk can have something better.
 func (o *lookout) nearer(p geom.ChunkPos) bool {
 	gap := func(v, low int32) int64 { return int64(max(low-v, v-low-15, 0)) }
@@ -57,7 +52,7 @@ func (o *lookout) look(c *world.Column) {
 				continue
 			}
 			at := geom.BlockPos{X: c.Pos.X<<4 + int32(n&15), Y: c.Dim.MinY + int32(i-1)<<4 + int32(n>>8), Z: c.Pos.Z<<4 + int32(n>>4&15)}
-			if d := squareOf(at, o.from); d < o.best {
+			if d := apart(at, o.from); d < o.best {
 				o.best, o.at, o.kind = d, at, o.kinds[registry.State(s)]
 			}
 		}

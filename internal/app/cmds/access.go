@@ -9,6 +9,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/domain/command"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
@@ -130,7 +131,7 @@ func (c *Commands) others(list port.AccessList) func(*command.Completion) {
 			return
 		}
 		for _, p := range c.visible(src) {
-			if _, ok := list.Get(formatUUID(p.Body().UUID)); !ok {
+			if _, ok := list.Get(entity.UUID(p.Body().UUID).String()); !ok {
 				q.Words(p.Login())
 			}
 		}
@@ -226,7 +227,7 @@ func (c *Commands) changeLater(src *Source, line *command.Context, name, nothing
 func (c *Commands) ban(src *Source, line *command.Context) (int, error) {
 	list := c.env.Access.Bans
 	return c.change(src, line, "commands.ban.failed", func(p port.Profile) (bool, error) {
-		id := formatUUID(p.ID)
+		id := entity.UUID(p.ID).String()
 		if banned(list, id) {
 			return false, nil
 		}
@@ -321,7 +322,7 @@ func (c *Commands) pardon(src *Source, line *command.Context) (int, error) {
 
 // removeFrom takes p off a list and reports it. It returns false when p was not on it.
 func (c *Commands) removeFrom(src *Source, list port.AccessList, p port.Profile, done string) (bool, error) {
-	id := formatUUID(p.ID)
+	id := entity.UUID(p.ID).String()
 	if _, ok := list.Get(id); !ok {
 		return false, nil
 	}
@@ -351,7 +352,7 @@ func (c *Commands) pardonIP(src *Source, line *command.Context) (int, error) {
 func (c *Commands) op(src *Source, line *command.Context) (int, error) {
 	list := c.env.Access.Ops
 	return c.change(src, line, "commands.op.failed", func(p port.Profile) (bool, error) {
-		id := formatUUID(p.ID)
+		id := entity.UUID(p.ID).String()
 		if _, ok := list.Get(id); ok {
 			return false, nil
 		}
@@ -421,7 +422,7 @@ func (c *Commands) listWhitelist(src *Source, _ *command.Context) (int, error) {
 func (c *Commands) whitelistAdd(src *Source, line *command.Context) (int, error) {
 	list := c.env.Access.Whitelist
 	return c.change(src, line, "commands.whitelist.add.failed", func(p port.Profile) (bool, error) {
-		id := formatUUID(p.ID)
+		id := entity.UUID(p.ID).String()
 		if _, ok := list.Get(id); ok {
 			return false, nil
 		}
@@ -463,7 +464,7 @@ func (c *Commands) KickUnlisted() {
 		return
 	}
 	for _, p := range slices.Clone(c.env.Players.Online()) {
-		id := formatUUID(p.Body().UUID)
+		id := entity.UUID(p.Body().UUID).String()
 		_, listed := a.Whitelist.Get(id)
 		if _, op := a.Ops.Get(id); !op && !listed {
 			a.Door.Kick(p, command.Translate("multiplayer.disconnect.not_whitelisted"))

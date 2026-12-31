@@ -139,7 +139,7 @@ func (g *Game) putBack(p *person, portal geom.BlockPos) {
 		for _, way := range [...]geom.BlockPos{{X: far}, {X: -far}, {Z: far}, {Z: -far}} {
 			from := geom.BlockPos{X: portal.X + way.X, Y: portal.Y, Z: portal.Z + way.Z}
 			at := g.entities.BesideBed(l.Index, entities.Bed{Head: from, Foot: from})
-			if spot := middleOf(from); at.X != spot.X || at.Z != spot.Z { // else there is nothing beside it
+			if spot := from.Foot(); at.X != spot.X || at.Z != spot.Z { // else there is nothing beside it
 				p.session.Teleport(session.Place{Level: l, Pos: at, Rot: p.body.Body.Rot}, entities.ThroughEnd)
 				return
 			}

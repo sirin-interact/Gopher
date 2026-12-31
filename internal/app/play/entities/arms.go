@@ -185,7 +185,7 @@ func (s *Entities) compoundPart(st item.Stack, p part) *nbt.Compound {
 // damageOf returns the kind of damage that a hit with a weapon does, which is the usual one unless the weapon has its own.
 func (s *Entities) damageOf(weapon item.Stack, usual key.Key) registry.ID {
 	if name, ok := s.part(weapon, damagePart).(string); ok {
-		if own := s.Damage(canonical(name)).Type; own != registry.None {
+		if own := s.Damage(key.Full(name)).Type; own != registry.None {
 			return own
 		}
 	}

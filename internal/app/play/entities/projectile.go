@@ -168,7 +168,7 @@ const flightStep = 0.4 // blocks between two looks for a portal
 
 // gateAhead returns the place where a projectile gets into a portal in this tick.
 func (w *worker) gateAhead(from, speed geom.Vec3) (at geom.Vec3, ok bool) {
-	steps := math.Ceil(math.Sqrt(squared(speed)) / flightStep)
+	steps := math.Ceil(math.Sqrt(speed.Squared()) / flightStep)
 	last := blockAt(from)
 	for i := 1.0; i <= steps; i++ {
 		at = plus(from, overlay(speed, i/steps, i/steps, i/steps))
@@ -257,7 +257,7 @@ func (x *Projectile) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.
 	}
 	speed := b.Vel
 	if !x.flight.arrow {
-		if n := math.Sqrt(squared(b.Vel)); x.Push != 0 && n > tiny {
+		if n := math.Sqrt(b.Vel.Squared()); x.Push != 0 && n > tiny {
 			b.Vel = overlay(b.Vel, 1+x.Push/n, 1+x.Push/n, 1+x.Push/n)
 		}
 		b.Vel.Y -= weight
@@ -278,7 +278,7 @@ func (x *Projectile) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.
 	f := w.s.feel(w.space, newWay(b.Size, e.Body.Pos, b.Pos, speed), 0)
 	if x.flight.arrow {
 		if stops {
-			speed, b.Vel = b.Vel, geom.Vec3{}
+			b.Vel = geom.Vec3{}
 		} else {
 			f.brake(b)
 			b.Vel = overlay(b.Vel, drag, drag, drag)
@@ -552,7 +552,7 @@ func (s *Entities) strikesAt(e *entity.Entity, x *Projectile, d impact) {
 			if s.Types.Info(e.Type).Class == "Snowball" && s.Types.Info(h.Entity.Type).Class == "Blaze" {
 				points = snowOnBlaze
 			} else if s.Types.Info(e.Type).Class == "IceBall" {
-				points = float32(math.Ceil(math.Sqrt(squared(d.speed)) * iceHurts))
+				points = float32(math.Ceil(math.Sqrt(d.speed.Squared()) * iceHurts))
 			}
 			s.Hurt(h.Entity, Source{Type: s.Damage(thrown).Type, By: s.shooterOf(e, x), Direct: e}, points)
 		}

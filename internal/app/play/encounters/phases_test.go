@@ -40,7 +40,7 @@ func TestDragonsFlyOn(t *testing.T) {
 				if far := dragonFar(e.Body.Pos, at(0, 0, 0)); !(far <= dragonRange+1) || !(e.Body.Pos.Y > 0 && e.Body.Pos.Y < 200) || math.Abs(math.Remainder(float64(e.Body.HeadYaw-e.Body.Rot.Yaw), 360)) > 75.01 {
 					b.t.Fatalf("seed %d: in phase %d it is %+v", seed, was, e.Body)
 				}
-				now, m, want := dragonPhase(e), b.land.dragons.mind(e), minus(e.Body.Pos, from)
+				now, m, want := dragonPhase(e), b.land.dragons.mind(e), e.Body.Pos.Minus(from)
 				if was == dragonLands && now == dragonLooks {
 					want = geom.Vec3{}
 				}
@@ -378,11 +378,11 @@ func TestTheRingOfDragons(t *testing.T) {
 					m.back = i >= 20
 					was := m.goal
 					b.s.nextDragonNode(b.land, m, perch)
-					way, lowest := minus(m.goal, perch), max(perch.Y+dragonOver, dragonLowest)
+					way, lowest := m.goal.Minus(perch), max(perch.Y+dragonOver, dragonLowest)
 					if math.Abs(math.Hypot(way.X, way.Z)-ring) > 1e-6 || m.goal.Y < lowest || m.goal.Y > lowest+dragonOver {
 						b.t.Fatalf("above %v it flies to %v", perch, m.goal)
 					}
-					by := math.Remainder(dragonAngle(way)-dragonAngle(minus(was, perch)), 360)
+					by := math.Remainder(dragonAngle(way)-dragonAngle(was.Minus(perch)), 360)
 					if i > 0 && (math.Abs(math.Abs(by)-30) > 1e-6 || by < 0 != m.back) {
 						b.t.Fatalf("it turns by %v degrees, back: %t", by, m.back)
 					}
@@ -396,14 +396,14 @@ func TestTheRingOfDragons(t *testing.T) {
 		perch := b.s.perch(b.land)
 		for yaw := range 36 {
 			x, z := dragonAhead(float32(yaw)*10 + 1)
-			e := dragonIn(b, dragonCircles, plus(perch, at(50*x, 20, 50*z)), "")
+			e := dragonIn(b, dragonCircles, perch.Plus(at(50*x, 20, 50*z)), "")
 			m := b.land.dragons.mind(e)
-			by := math.Remainder(dragonAngle(minus(m.goal, perch))-dragonAngle(at(x, 0, z)), 360)
+			by := math.Remainder(dragonAngle(m.goal.Minus(perch))-dragonAngle(at(x, 0, z)), 360)
 			if by < 14 || by > 46 {
 				b.t.Errorf("from %v it flies to %v", e.Body.Pos, m.goal)
 			}
 			for _, far := range []float64{dragonSees - 10, dragonSees + 10} {
-				goal := plus(e.Body.Pos, at(far, 0, 0))
+				goal := e.Body.Pos.Plus(at(far, 0, 0))
 				m.timer, m.goal = 2, goal
 				if b.s.circleDragon(b.land, e, m, perch, true); (m.goal != goal) != (far > dragonSees) {
 					b.t.Errorf("%v blocks away: it flies to %v", far, m.goal)
@@ -423,16 +423,16 @@ func TestHitsPushDragons(t *testing.T) {
 			b.pass(5)
 			m := b.land.dragons.mind(e)
 			node, back, goal, v, start := m.node, m.back, m.goal, e.Body.Vel, e.Body.Pos
-			away := minus(start, p.Body.Pos)
+			away := start.Minus(p.Body.Pos)
 			away.Y = 0
-			away = times(away, 0.4/length(away))
+			away = away.Times(0.4 / length(away))
 			b.hit(p, e, 8)
 			if m.node != node || m.back != back || m.goal != goal {
 				b.t.Errorf("phase %d: from node %d and %v it flies to %d and %v", phase, node, goal, m.node, m.goal)
 			}
 			b.pass(1)
-			went := minus(minus(e.Body.Pos, start), v)
-			if want := minus(away, times(at(v.X, 0, v.Z), 0.5)); flies && apart(went, want) > 0.1 || !flies && e.Body.Pos != start {
+			went := e.Body.Pos.Minus(start).Minus(v)
+			if want := away.Minus(at(v.X, 0, v.Z).Times(0.5)); flies && apart(went, want) > 0.1 || !flies && e.Body.Pos != start {
 				b.t.Errorf("phase %d: it is pushed by %v instead of %v", phase, went, want)
 			}
 			if b.pass(4); flies && phase == dragonHovers && math.Abs(dragonFar(e.Body.Pos, start)-1.45) > 0.03 { // measured

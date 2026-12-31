@@ -3,7 +3,6 @@ package login
 import (
 	"context"
 	"encoding/base64"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,6 +12,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/wire"
 	"github.com/sirin-interact/gopher/internal/app/port"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 )
 
 type statusJSON struct {
@@ -93,7 +93,7 @@ func (s *Server) statusResponse(reply port.StatusReply) ([]byte, error) {
 	if reply.Online >= 0 {
 		v.Players = &statusPlayers{Max: reply.Max, Online: reply.Online}
 		for _, p := range reply.Sample {
-			v.Players.Sample = append(v.Players.Sample, statusPlayer{dashed(p.ID), p.Name})
+			v.Players.Sample = append(v.Players.Sample, statusPlayer{entity.UUID(p.ID).String(), p.Name})
 		}
 	}
 	if reply.Protocol != 0 {
@@ -123,9 +123,4 @@ func tooLong(b []byte) bool {
 		n += utf16.RuneLen(r)
 	}
 	return n > wire.MaxString
-}
-
-func dashed(id [16]byte) string {
-	s := hex.EncodeToString(id[:])
-	return s[:8] + "-" + s[8:12] + "-" + s[12:16] + "-" + s[16:20] + "-" + s[20:]
 }

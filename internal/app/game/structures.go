@@ -323,7 +323,7 @@ func (g *Game) capture(l *tick.Level, low, size geom.BlockPos, bodies bool) *str
 	if !bodies {
 		return s
 	}
-	from := geom.Vec3{X: float64(low.X), Y: float64(low.Y), Z: float64(low.Z)}
+	from := low.Corner()
 	box := geom.AABB{Min: from, Max: geom.Vec3{X: from.X + float64(size.X), Y: from.Y + float64(size.Y), Z: from.Z + float64(size.Z)}}
 	var inside []*entity.Entity
 	l.Ents.InBox(box, func(e *entity.Entity) bool {

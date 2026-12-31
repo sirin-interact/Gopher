@@ -501,7 +501,7 @@ func (p *parser) fluidTest(n datafile.Node) placeTest {
 	}
 	level, falling := n.Field("state").Field("level"), n.Field("state").Field("falling")
 	return func(w World, at geom.Vec3) bool {
-		s, ok := w.Block(blockAt(at))
+		s, ok := w.Block(at.Block())
 		if !ok || int(s) >= len(d.States) {
 			return false
 		}

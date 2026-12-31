@@ -100,8 +100,8 @@ func Covers(v, pattern any) bool {
 			return ok && l.Len() == 0
 		}
 		for _, want := range p.Items {
-			want = bare(want)
-			if !slices.ContainsFunc(l.Items, func(got any) bool { return Covers(bare(got), want) }) {
+			want = nbt.Unwrap(want)
+			if !slices.ContainsFunc(l.Items, func(got any) bool { return Covers(nbt.Unwrap(got), want) }) {
 				return false
 			}
 		}

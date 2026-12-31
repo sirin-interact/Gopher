@@ -45,7 +45,7 @@ func Grow(b geom.AABB, x, y, z float64) geom.AABB {
 }
 
 func shift(b geom.AABB, d geom.Vec3) geom.AABB {
-	b.Min, b.Max = add(b.Min, d), add(b.Max, d)
+	b.Min, b.Max = b.Min.Plus(d), b.Max.Plus(d)
 	return b
 }
 
@@ -57,17 +57,11 @@ func sweep(b geom.AABB, d geom.Vec3) geom.AABB {
 	return b
 }
 
-func add(a, b geom.Vec3) geom.Vec3 { return geom.Vec3{X: a.X + b.X, Y: a.Y + b.Y, Z: a.Z + b.Z} }
-
-func scale(v geom.Vec3, f float64) geom.Vec3 { return geom.Vec3{X: v.X * f, Y: v.Y * f, Z: v.Z * f} }
-
-func squared(v geom.Vec3) float64 { return v.X*v.X + v.Y*v.Y + v.Z*v.Z }
-
 // shortest is the length below which a vector has no direction.
 const shortest = float64(float32(1e-5))
 
 func normalize(v geom.Vec3) geom.Vec3 {
-	n := math.Sqrt(squared(v))
+	n := math.Sqrt(v.Squared())
 	if n < shortest {
 		return geom.Vec3{}
 	}
@@ -75,10 +69,6 @@ func normalize(v geom.Vec3) geom.Vec3 {
 }
 
 func floor(v float64) int32 { return int32(math.Floor(v)) }
-
-func blockAt(p geom.Vec3) geom.BlockPos {
-	return geom.BlockPos{X: floor(p.X), Y: floor(p.Y), Z: floor(p.Z)}
-}
 
 // ChunkAt returns the chunk that p lies in, or the outermost one in that direction.
 func ChunkAt(p geom.Vec3) geom.ChunkPos {

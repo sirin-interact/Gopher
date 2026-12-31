@@ -250,7 +250,7 @@ func (g *Game) home(p *entities.Player) (to entities.Place, ok bool) {
 			return entities.Place{Level: l.level, Pos: g.entities.BesideBed(l.level.Index, entities.Bed{Head: home.Pos, Foot: home.Pos}), Rot: home.Rot}, true
 		}
 		if home.Forced {
-			at := geom.Vec3{X: float64(home.Pos.X) + 0.5, Y: float64(home.Pos.Y), Z: float64(home.Pos.Z) + 0.5}
+			at := home.Pos.Foot()
 			return entities.Place{Level: l.level, Pos: at, Rot: home.Rot}, true
 		}
 		g.entities.SetHome(p, nil, entities.HomeIsGone)

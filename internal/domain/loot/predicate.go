@@ -392,18 +392,18 @@ func (p *parser) placeTest(n datafile.Node) placeTest {
 		switch name {
 		case "biomes":
 			ids := v.Set(p.items, "minecraft:worldgen/biome")
-			tests = append(tests, func(w World, at geom.Vec3) bool { return has(ids, w.Biome(blockAt(at))) })
+			tests = append(tests, func(w World, at geom.Vec3) bool { return has(ids, w.Biome(at.Block())) })
 		case "block":
 			test := p.blockTest(v)
-			tests = append(tests, func(w World, at geom.Vec3) bool { return test(w, blockAt(at)) })
+			tests = append(tests, func(w World, at geom.Vec3) bool { return test(w, at.Block()) })
 		case "light":
 			test := readBounds(v.Field("light"))
-			tests = append(tests, func(w World, at geom.Vec3) bool { return test.has(float64(p.server().Light(w, blockAt(at)))) })
+			tests = append(tests, func(w World, at geom.Vec3) bool { return test.has(float64(p.server().Light(w, at.Block()))) })
 		case "fluid":
 			tests = append(tests, p.fluidTest(v))
 		case "can_see_sky":
 			want := v.BoolOr(true)
-			tests = append(tests, func(w World, at geom.Vec3) bool { return w.Open(blockAt(at)) == want })
+			tests = append(tests, func(w World, at geom.Vec3) bool { return w.Open(at.Block()) == want })
 		case "position":
 			r := Ranges(v, "x", "y", "z")
 			tests = append(tests, func(_ World, at geom.Vec3) bool { return r[0](at.X) && r[1](at.Y) && r[2](at.Z) })
@@ -412,10 +412,10 @@ func (p *parser) placeTest(n datafile.Node) placeTest {
 			tests = append(tests, func(w World, _ geom.Vec3) bool { s, ok := w.(Site); return ok && s.Dimension() == want })
 		case "smokey":
 			want := v.BoolOr(true)
-			tests = append(tests, func(w World, at geom.Vec3) bool { s, ok := w.(Site); return ok && s.Smokey(blockAt(at)) == want })
+			tests = append(tests, func(w World, at geom.Vec3) bool { s, ok := w.(Site); return ok && s.Smokey(at.Block()) == want })
 		case "structures":
 			ids := v.Set(p.items, "minecraft:worldgen/structure")
-			tests = append(tests, func(w World, at geom.Vec3) bool { s, ok := w.(Site); return ok && s.Within(blockAt(at), ids) })
+			tests = append(tests, func(w World, at geom.Vec3) bool { s, ok := w.(Site); return ok && s.Within(at.Block(), ids) })
 		default:
 			v.Ignore()
 		}

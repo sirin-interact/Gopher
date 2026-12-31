@@ -11,6 +11,7 @@ import (
 	"sync"
 
 	"github.com/sirin-interact/gopher/internal/app/port"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/platform/log"
@@ -38,10 +39,12 @@ func (l *Level) Players(names *NameCache) *Players {
 	return &Players{level: l, dir: l.layout.players("data"), stats: l.layout.players("stats"), version: l.version, worlds: &l.ids, names: names, upgrader: l.o.Upgrader, log: l.o.Log}
 }
 
-func (p *Players) file(id [16]byte) string { return filepath.Join(p.dir, FormatUUID(id)+".dat") }
+func (p *Players) file(id [16]byte) string {
+	return filepath.Join(p.dir, entity.UUID(id).String()+".dat")
+}
 
 func (p *Players) statsFile(id [16]byte) string {
-	return filepath.Join(p.stats, FormatUUID(id)+".json")
+	return filepath.Join(p.stats, entity.UUID(id).String()+".json")
 }
 
 // lock returns a function to call when the file of the player is no longer in use.
@@ -72,7 +75,7 @@ func (p *Players) Load(ctx context.Context, id [16]byte) (*nbt.Compound, error) 
 	if data == nil {
 		stats, err := p.parseStats(ctx, id, saved)
 		if err != nil {
-			return nil, fmt.Errorf("statistics of player %s: %w", FormatUUID(id), err)
+			return nil, fmt.Errorf("statistics of player %s: %w", entity.UUID(id).String(), err)
 		}
 		if stats == nil {
 			return nil, nil
@@ -80,10 +83,10 @@ func (p *Players) Load(ctx context.Context, id [16]byte) (*nbt.Compound, error) 
 		return nbt.NewCompound().Put(savedStats, stats), nil
 	}
 	if data, err = UpgradePlayer(ctx, p.upgrader, data, p.version); err != nil {
-		return nil, fmt.Errorf("player %s: %w", FormatUUID(id), err)
+		return nil, fmt.Errorf("player %s: %w", entity.UUID(id).String(), err)
 	}
 	if stats, err := p.parseStats(ctx, id, saved); err != nil {
-		return nil, fmt.Errorf("statistics of player %s: %w", FormatUUID(id), err)
+		return nil, fmt.Errorf("statistics of player %s: %w", entity.UUID(id).String(), err)
 	} else if stats != nil {
 		data.Put(savedStats, stats)
 	}
@@ -111,7 +114,7 @@ func (p *Players) read(id [16]byte) (data *nbt.Compound, stats []byte, err error
 		return nil, p.readStats(id), nil
 	}
 	if err != nil {
-		return nil, nil, fmt.Errorf("player %s: %w", FormatUUID(id), err)
+		return nil, nil, fmt.Errorf("player %s: %w", entity.UUID(id).String(), err)
 	}
 	return data, p.readStats(id), nil
 }
@@ -184,7 +187,7 @@ func (p *Players) Save(ctx context.Context, id [16]byte, data *nbt.Compound) err
 	}
 	defer unlock()
 	if err := writeNBT(p.file(id), p.file(id)+"_old", out); err != nil {
-		return fmt.Errorf("save player %s: %w", FormatUUID(id), err)
+		return fmt.Errorf("save player %s: %w", entity.UUID(id).String(), err)
 	}
 	if counted {
 		return p.writeStats(id, stats)

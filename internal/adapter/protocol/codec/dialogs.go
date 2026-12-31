@@ -79,7 +79,7 @@ func kindOf(kinds *map[string]Shape) Shape {
 	return Shape{Write: func(e *Encoder, v any) {
 		c, _ := v.(*nbt.Compound)
 		name, _ := c.String("type")
-		s, ok := (*kinds)[canonical(name)]
+		s, ok := (*kinds)[string(key.Named(name))]
 		if !ok {
 			e.want("a known type", name)
 			return
@@ -122,7 +122,7 @@ var dialogItem = Shape{Write: func(e *Encoder, v any) {
 	} else if itemID.Write(e, v); e.codec.data.Version.Protocol < itemsByName {
 		e.want("a stack", v)
 	}
-	if name, _ := id.(string); canonical(name) == air {
+	if name, _ := id.(string); string(key.Named(name)) == air {
 		e.want("an item", id)
 	}
 }}
@@ -130,7 +130,7 @@ var dialogItem = Shape{Write: func(e *Encoder, v any) {
 // checkDialogs takes a tag, a name, a dialog, or a list of the latter two.
 func checkDialogs(e *Encoder, v any) {
 	if s, ok := v.(string); ok && strings.HasPrefix(s, "#") {
-		e.Tag("minecraft:dialog", key.Key(canonical(s[1:])))
+		e.Tag("minecraft:dialog", key.Key(string(key.Named(s[1:]))))
 		return
 	}
 	if at, n := elements(v); n > 1 && e.codec.data.Version.Protocol < mixedLists {

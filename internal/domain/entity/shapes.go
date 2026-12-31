@@ -166,13 +166,13 @@ type Stance struct {
 // appendBoxes adds what a state puts in the way of an entity whose feet are at the given height.
 func (s *Shapes) appendBoxes(dst []geom.AABB, state registry.State, p geom.BlockPos, feet float64, st Stance) []geom.AABB {
 	o := s.states[state]
-	at := geom.Vec3{X: float64(p.X), Y: float64(p.Y), Z: float64(p.Z)}
+	at := p.Corner()
 	list := s.data.Shapes[o.shape]
 	switch o.kind {
 	case passable:
 		return dst
 	case shifted:
-		at = add(at, s.offset(s.data.BlockOf(state), p))
+		at = at.Plus(s.offset(s.data.BlockOf(state), p))
 	case scaffold:
 		if feet <= at.Y+1-above || st.Sinks {
 			b := s.data.BlockOf(state)
@@ -215,6 +215,6 @@ func collide(area, b geom.AABB) bool {
 }
 
 func cubeAt(p geom.BlockPos) geom.AABB {
-	at := geom.Vec3{X: float64(p.X), Y: float64(p.Y), Z: float64(p.Z)}
+	at := p.Corner()
 	return geom.AABB{Min: at, Max: geom.Vec3{X: at.X + 1, Y: at.Y + 1, Z: at.Z + 1}}
 }

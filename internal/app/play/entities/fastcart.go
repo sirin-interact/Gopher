@@ -66,7 +66,7 @@ func (x *Cart) step(b *entity.Body, from geom.Vec3) {
 		return
 	}
 	d := minus(b.Pos, from)
-	x.path = append(x.path, out.CartStep{Pos: b.Pos, Vel: b.Vel, Rot: b.Rot, Weight: float32(min(math.Sqrt(squared(d)), x.pace))})
+	x.path = append(x.path, out.CartStep{Pos: b.Pos, Vel: b.Vel, Rot: b.Rot, Weight: float32(min(math.Sqrt(d.Squared()), x.pace))})
 }
 
 // ends returns the direction in which a cart leaves a rail when it moves with a speed, and how much higher that end is.
@@ -161,10 +161,10 @@ func (s *Entities) cartsIn(r *room, e *entity.Entity) (found bool) {
 }
 
 func whole(p geom.BlockPos) geom.Vec3 {
-	return geom.Vec3{X: float64(p.X), Y: float64(p.Y), Z: float64(p.Z)}
+	return p.Corner()
 }
 
-func times(v geom.Vec3, f float64) geom.Vec3 { return geom.Vec3{X: v.X * f, Y: v.Y * f, Z: v.Z * f} }
+func times(v geom.Vec3, f float64) geom.Vec3 { return v.Times(f) }
 
 // follow moves a cart along the rails for a tick.
 func (x *Cart) follow(w *worker, e *entity.Entity, b *entity.Body, at geom.BlockPos, rail *track, wet, landed bool, dst *[]tick.Intent) bool {
@@ -221,13 +221,13 @@ func (x *Cart) follow(w *worker, e *entity.Entity, b *entity.Body, at geom.Block
 		if rail.rise != 0 {
 			reach *= math.Sqrt2
 		}
-		flat, length := math.Hypot(d.X, d.Z), math.Sqrt(squared(d))
+		flat, length := math.Hypot(d.X, d.Z), math.Sqrt(d.Squared())
 		if flat == 0 {
 			break
 		}
 		way := times(d, min(reach/length, 1))
 		b.Vel = times(d, speed/flat)
-		left = max(reach-length, 0) * speed / math.Sqrt(squared(b.Vel))
+		left = max(reach-length, 0) * speed / math.Sqrt(b.Vel.Squared())
 		from := b.Pos
 		if !x.roam(w, e, b, way, at, rail) {
 			return false
@@ -236,7 +236,7 @@ func (x *Cart) follow(w *worker, e *entity.Entity, b *entity.Body, at geom.Block
 			b.Pos.Y = max(b.Pos.Y, goal.Y-float64(rise)*math.Hypot(goal.X-b.Pos.X, goal.Z-b.Pos.Z))
 		}
 		went := minus(b.Pos, from)
-		if squared(went) < tiny*tiny {
+		if went.Squared() < tiny*tiny {
 			b.Pos, b.Vel, x.bumped = from, geom.Vec3{}, 0
 			break
 		}
@@ -644,4 +644,4 @@ func (x *Cart) fly(b *entity.Body, from geom.Vec3) {
 	x.step(b, from)
 }
 
-func minus(a, b geom.Vec3) geom.Vec3 { return geom.Vec3{X: a.X - b.X, Y: a.Y - b.Y, Z: a.Z - b.Z} }
+func minus(a, b geom.Vec3) geom.Vec3 { return a.Minus(b) }

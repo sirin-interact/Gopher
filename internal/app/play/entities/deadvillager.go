@@ -63,7 +63,7 @@ func (x *deadVillager) load(s *Entities, _ *entity.Entity, c *nbt.Compound) {
 	x.gossip.load(c)
 	x.Left = number(c, "ConversionTime", -1)
 	id, _ := c.Get("ConversionPlayer")
-	x.By, _ = uuidOf(id)
+	x.By, _ = entity.ReadUUID(id)
 }
 
 func (x *deadVillager) save(s *Entities, c *nbt.Compound) {

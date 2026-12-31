@@ -43,7 +43,7 @@ func (x *Tame) owned() bool { return x.Owner != entity.UUID{} }
 
 func (x *Tame) load(c *nbt.Compound) {
 	v, _ := c.Get("Owner")
-	x.Owner, _ = uuidOf(v)
+	x.Owner, _ = entity.ReadUUID(v)
 	x.Sits, _ = c.Bool("Sitting")
 	x.tamed, _ = c.Bool(savedTamed)
 }

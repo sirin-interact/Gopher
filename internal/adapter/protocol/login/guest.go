@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
-	"runtime/debug"
 	"sync"
 	"time"
 
@@ -16,6 +15,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
+	"github.com/sirin-interact/gopher/internal/platform/work"
 )
 
 const maxQueued = 8 << 20 // for a client that does not read
@@ -225,22 +225,13 @@ func (v *visit) begin(ctx context.Context, g *guest, who port.Player) {
 	v.done = make(chan struct{})
 	go func() {
 		defer close(v.done)
-		err := protected(func() error { return v.Prepare(ctx, who) })
+		err := work.Protected(func() error { return v.Prepare(ctx, who) })
 		if err != nil {
 			g.end(because("configuration", err, "multiplayer.disconnect.generic"))
 			return
 		}
 		g.release()
 	}()
-}
-
-func protected(f func() error) (err error) {
-	defer func() {
-		if v := recover(); v != nil {
-			err = fmt.Errorf("panic: %v\n%s", v, debug.Stack())
-		}
-	}()
-	return f()
 }
 
 func (v *visit) end(err error) {

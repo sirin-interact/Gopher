@@ -312,7 +312,7 @@ func TestWhomWithersNotice(t *testing.T) {
 			}
 			for i, reach := range []float64{c.middle, c.side} {
 				for _, off := range []float64{-0.05, 0.05} {
-					b.carry(p, b.land, plus(e.Body.Pos, geom.Vec3{X: reach + off}))
+					b.carry(p, b.land, e.Body.Pos.Plus(geom.Vec3{X: reach + off}))
 					if got := looks()[i]; got != (off < 0) {
 						b.t.Errorf("%s: head %d notices a player %.2f away: %t", c.name, i, reach+off, got)
 					}
@@ -465,7 +465,7 @@ func TestFlightOfWithers(t *testing.T) {
 						b.t.Fatalf("from %v, armored: %t: it is %.2f above and %.2f to the side", from, armored, up, side)
 					}
 					farthest = max(farthest, side)
-					if ahead := yawOf(minus(cow.Body.Pos, e.Body.Pos)); e.Body.HeadYaw != ahead || !armored && e.Body.Rot.Pitch != 30 {
+					if ahead := yawOf(cow.Body.Pos.Minus(e.Body.Pos)); e.Body.HeadYaw != ahead || !armored && e.Body.Rot.Pitch != 30 {
 						b.t.Fatalf("it looks to %v and %v down, its target is at %v", e.Body.HeadYaw, e.Body.Rot.Pitch, ahead)
 					}
 				}
@@ -1182,7 +1182,7 @@ func TestWhatWithersLeave(t *testing.T) {
 		p := b.join("Anna", at(0.5, 64, 60.5))
 		cow := b.witherLure(at(60.5, 64, 0.5))
 		wolf := b.summon("wolf", at(60.5, 64, 9.5), "{NoAI:1b,Invulnerable:1b}")
-		if err := b.ents.Rewrite(wolf, b.ents.Save(wolf).Put("Owner", uuidInts(p.UUID))); err != nil {
+		if err := b.ents.Rewrite(wolf, b.ents.Save(wolf).Put("Owner", p.UUID.Ints())); err != nil {
 			b.t.Fatal(err)
 		}
 		by := func(o *entity.Entity) entities.Source {
@@ -1558,7 +1558,7 @@ func TestWithersShootFromWhereTheyWere(t *testing.T) {
 			}
 			head, near := skull.Body.Pos, false
 			for i := range 3 {
-				near = near || length(minus(head, skullStart(&entity.Entity{Body: was}, i))) < 1e-6
+				near = near || length(head.Minus(skullStart(&entity.Entity{Body: was}, i))) < 1e-6
 			}
 			if shots++; !near || skull.Body.Rot != was.Rot {
 				b.t.Fatalf("a skull starts at %v and looks to %v, the wither was at %v and looked to %v", head, skull.Body.Rot, was.Pos, was.Rot)
@@ -1581,10 +1581,10 @@ func TestBlastsReachWithersLate(t *testing.T) {
 		b.summon("wither_skull", at(1.5, 121.8, 0.5), "{Motion:[0.3d,0d,0d],acceleration_power:0d}")
 		b.until("the skull explodes", 20, func() bool { return b.ears.count("Exploding wither_skull") > 0 })
 		off := geom.Vec3{X: 61}
-		if d := minus(minus(e.Body.Pos, other.Body.Pos), off); length(d) > 1e-9 || length(minus(e.Body.Vel, other.Body.Vel)) < 0.01 {
+		if d := e.Body.Pos.Minus(other.Body.Pos).Minus(off); length(d) > 1e-9 || length(e.Body.Vel.Minus(other.Body.Vel)) < 0.01 {
 			b.t.Errorf("in the same tick it has moved by %v and is as fast as %v, another one %v", d, e.Body.Vel, other.Body.Vel)
 		}
-		if b.pass(1); length(minus(minus(e.Body.Pos, other.Body.Pos), off)) < 0.005 {
+		if b.pass(1); length(e.Body.Pos.Minus(other.Body.Pos).Minus(off)) < 0.005 {
 			b.t.Error("it has not moved after the next one")
 		}
 	})

@@ -92,7 +92,7 @@ func (x *Allay) load(s *Entities, _ *entity.Entity, c *nbt.Compound) {
 	x.Wait = max(first(c.Int64("DuplicationCooldown")), 0)
 	memories := first(first(c.Compound("Brain")).Compound("memories"))
 	liked, _ := first(memories.Compound(allayLiked)).Get("value")
-	x.Player, _ = uuidOf(liked)
+	x.Player, _ = entity.ReadUUID(liked)
 	if at, ok := readSpot(first(first(memories.Compound(allayNoted)).Compound("value"))); ok {
 		x.Block, x.Heeds = at, number(first(memories.Compound(allayCounts)), "value", 0)
 	}

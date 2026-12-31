@@ -210,7 +210,7 @@ func (x *Warden) loadAnger(c *nbt.Compound) {
 	x.Grudges, x.unread = nil, nil
 	for one := range compounds(first(saved.List("suspects"))) {
 		v, _ := one.Get("uuid")
-		who, ok := uuidOf(v)
+		who, ok := entity.ReadUUID(v)
 		points := number(one, "anger", 0)
 		if !ok || points <= 0 || len(x.Grudges) >= wardenRemembers {
 			x.unread = append(x.unread, one)

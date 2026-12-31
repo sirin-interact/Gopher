@@ -15,10 +15,12 @@ import (
 	"time"
 
 	"github.com/sirin-interact/gopher/internal/app/port"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
+	"github.com/sirin-interact/gopher/internal/platform/filesys"
 	"github.com/sirin-interact/gopher/internal/platform/log"
 )
 
@@ -125,7 +127,9 @@ func (l *Level) Folder(dim key.Key) string { return l.layout.folder(dim) }
 
 func levelFile(dir string) string { return filepath.Join(dir, "level.dat") }
 
-func hasLevel(dir string) bool { return exists(levelFile(dir)) || exists(levelFile(dir)+"_old") }
+func hasLevel(dir string) bool {
+	return filesys.Exists(levelFile(dir)) || filesys.Exists(levelFile(dir)+"_old")
+}
 
 func (l *Level) setOpen(open bool) {
 	l.inUse.Lock()
@@ -649,7 +653,7 @@ func (l *Level) worldID(dim key.Key) ([16]byte, error) {
 	case l.layout.old:
 		err = l.put(l.layout.uid(dim), "", id[:])
 	default:
-		err = l.putSaved(dim, metadata, nbt.NewCompound().Put("uuid", wordsOf(id)))
+		err = l.putSaved(dim, metadata, nbt.NewCompound().Put("uuid", entity.UUID(id).Ints()))
 	}
 	if err != nil {
 		return id, fmt.Errorf("id of %s: %w", dim, err)
@@ -666,10 +670,11 @@ func (l *Level) findID(dim key.Key) (id [16]byte, stored bool, err error) {
 		}
 		v, _ := data.Get("uuid")
 		if words, _ := v.([]int32); len(words) == 4 {
-			return uuidOf(words), true, nil
+			id, _ := entity.ReadUUID(words)
+			return id, true, nil
 		}
 	}
-	b, err := readFile(l.layout.uid(dim))
+	b, err := filesys.Read(l.layout.uid(dim))
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return id, false, err
 	}

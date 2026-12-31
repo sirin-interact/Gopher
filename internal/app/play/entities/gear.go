@@ -130,7 +130,7 @@ func (s *Entities) savedModifiers(data any) []modifier {
 	for c := range compounds(l) {
 		o, ok := readModifier(c)
 		name, _ := c.String("type")
-		id := s.data.ID(attributes, canonical(name))
+		id := s.data.ID(attributes, key.Full(name))
 		group, given := c.String("slot")
 		if !given {
 			group = slotGroups[0].name
@@ -209,9 +209,9 @@ func (s *Entities) resists(st item.Stack, damage registry.ID) bool {
 
 func (s *Entities) oneOf(name string, damage registry.ID) bool {
 	if tag, ok := strings.CutPrefix(name, "#"); ok {
-		return s.data.Tagged(damageTypes, canonical(tag), damage)
+		return s.data.Tagged(damageTypes, key.Full(tag), damage)
 	}
-	return name != "" && s.data.ID(damageTypes, canonical(name)) == damage
+	return name != "" && s.data.ID(damageTypes, key.Full(name)) == damage
 }
 
 // wireSetHas reads a set of damage types: a tag, which some versions mark with a zero, or a list of ids.
@@ -319,13 +319,6 @@ func (s *Entities) rustle(e *entity.Entity, slot uint8, st item.Stack) {
 	}
 	name, volume, pitch := s.saddles(e, slot, name)
 	s.play(e, name, volume, pitch, true)
-}
-
-func canonical(name string) key.Key {
-	if name == "" || strings.Contains(name, ":") {
-		return key.Key(name)
-	}
-	return key.MC(name)
 }
 
 func compounds(l *nbt.List) iter.Seq[*nbt.Compound] {

@@ -517,7 +517,7 @@ func (b bot) walk(x, z float64) {
 
 func (b bot) feet() geom.BlockPos {
 	p := b.Position()
-	return geom.BlockPos{X: int32(math.Floor(p.X)), Y: int32(math.Floor(p.Y)), Z: int32(math.Floor(p.Z))}
+	return p.Block()
 }
 
 func (b bot) block(p geom.BlockPos) key.Key {

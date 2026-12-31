@@ -9,6 +9,9 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/platform/filesys"
 )
 
 const nameLifetime = 30 * 24 * time.Hour
@@ -33,7 +36,7 @@ type cachedName struct {
 // OpenNames reads the cache. One that cannot be read is replaced by the next Add, and the error says why.
 func OpenNames(name string, limit int) (*NameCache, error) {
 	c := &NameCache{name: name, limit: limit, now: time.Now}
-	content, err := readFile(name)
+	content, err := filesys.Read(name)
 	if errors.Is(err, fs.ErrNotExist) {
 		return c, nil
 	}
@@ -90,7 +93,7 @@ func (c *NameCache) write() error {
 	c.mu.RUnlock()
 	rows := make([]object, len(entries))
 	for i, e := range entries {
-		rows[i] = object{{"name", e.name}, {"uuid", FormatUUID(e.id)}, {"expiresOn", e.expires.Format(dateFormat)}}
+		rows[i] = object{{"name", e.name}, {"uuid", entity.UUID(e.id).String()}, {"expiresOn", e.expires.Format(dateFormat)}}
 	}
 	content, err := json.Marshal(rows)
 	if err == nil {

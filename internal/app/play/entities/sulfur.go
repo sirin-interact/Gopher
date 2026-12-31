@@ -123,7 +123,7 @@ func (s *Entities) readSulfurTraits() (*sulfurTraits, error) {
 
 func newSulfurTrait(d *registry.Data, f *sulfurFile) (*sulfurTrait, error) {
 	x := &sulfurTrait{
-		tag: canonical(strings.TrimPrefix(f.Items, "#")), floats: f.Buoyant, ahead: f.Knockback.Ahead, up: f.Knockback.Up,
+		tag: key.Full(strings.TrimPrefix(f.Items, "#")), floats: f.Buoyant, ahead: f.Knockback.Ahead, up: f.Knockback.Up,
 		hit: f.Sounds.Hit, push: f.Sounds.Push, pause: int32(math.Round(f.Sounds.Pause * perSecond)), loud: f.Sounds.Loud,
 		fuse: f.Explosion.Fuse, power: f.Explosion.Power, fire: f.Explosion.Fire,
 		harm: d.ID(damageTypes, f.Contact.Type), points: f.Contact.Amount,
@@ -254,7 +254,7 @@ func (x *sulfurTrait) launch(b, by *entity.Body, eye float64) (ahead, up float64
 	far, height := math.Hypot(b.Pos.X-by.Pos.X, b.Pos.Z-by.Pos.Z), b.Pos.Y-by.Pos.Y
 	low, high, share := math.Atan2(height-eye, far), math.Atan2(height-eye+float64(b.Size.Height), far), 0.0
 	if low, high = math.Sin(low), math.Sin(high); high > low {
-		share = min(max((direction(by.Rot).Y-low)/(high-low), 0), 1)
+		share = min(max((by.Rot.Direction().Y-low)/(high-low), 0), 1)
 	}
 	ahead, up = x.ahead*(1+2*share), x.up*(3-2*share)
 	sin, cos := math.Sincos(sulfurTilts * math.Atan2(height, far))
@@ -419,7 +419,7 @@ func (s *Entities) sulfurWater(r *room, p geom.BlockPos) bool {
 		return false
 	}
 	free := true
-	in := geom.Vec3{X: float64(p.X), Y: float64(p.Y), Z: float64(p.Z)}
+	in := p.Corner()
 	r.ents.InBox(geom.AABB{Min: in, Max: plus(in, geom.Vec3{X: 1, Y: 1, Z: 1})}, func(o *entity.Entity) bool {
 		free = LivingOf(o) == nil
 		return free

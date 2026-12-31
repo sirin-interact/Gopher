@@ -24,9 +24,6 @@ const (
 	Guarding Reason = "VILLAGE_DEFENSE"
 )
 
-// calls is when a villager calls for a golem.
-type calls struct{}
-
 // calling lets villagers call for an iron golem.
 func calling() villagerPart {
 	return villagerPart{goals: []goal{villagerReturns(6)}, act: looksOut, talks: func(s *Entities, e, _ *entity.Entity) { s.callGolem(e, golemGossip) }}

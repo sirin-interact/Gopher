@@ -229,7 +229,7 @@ func (o ops) WorldSpawnPoint(w int32) (Loc, error) {
 		return Loc{}, err
 	}
 	pos, look := o.api.spawnOf(l)
-	return at(w, geom.Vec3{X: float64(pos.X), Y: float64(pos.Y), Z: float64(pos.Z)}, look), nil
+	return at(w, pos.Corner(), look), nil
 }
 
 const tickMillis = 50

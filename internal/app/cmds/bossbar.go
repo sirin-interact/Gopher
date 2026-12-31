@@ -2,7 +2,6 @@ package cmds
 
 import (
 	"crypto/rand"
-	"encoding/binary"
 	"slices"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
@@ -120,7 +119,7 @@ func (b *bossBar) read(saved *nbt.Compound) {
 func uuidsIn(saved *nbt.Compound, name string) (ids []entity.UUID) {
 	list, _ := saved.List(name)
 	for i := range list.Len() {
-		if id, ok := uuidOf(nbt.Unwrap(list.Items[i])); ok {
+		if id, ok := entity.ReadUUID(nbt.Unwrap(list.Items[i])); ok {
 			ids = append(ids, id)
 		}
 	}
@@ -148,7 +147,7 @@ func (b *bossBar) save() *nbt.Compound {
 	}
 	players := nbt.NewList(nbt.IntArray)
 	for _, id := range b.viewers {
-		players.Append(uuidTag(id))
+		players.Append(entity.UUID(id).Ints())
 	}
 	saved.Put("Name", b.title.Value).PutBool("Visible", !b.hidden).Put("Value", b.value).Put("Max", b.max).
 		Put("Color", barColors[b.color]).Put("Overlay", barStyles[b.style]).Put("Players", players)
@@ -269,17 +268,6 @@ func (c *Commands) RemoveBar(name key.Key) bool {
 	}
 	c.bars.list, c.bars.changed = slices.DeleteFunc(c.bars.list, func(o *bossBar) bool { return o == b }), true
 	return true
-}
-
-func uuidOf(v any) (id entity.UUID, ok bool) {
-	ints, ok := v.([]int32)
-	if !ok || len(ints) != 4 {
-		return id, false
-	}
-	for i, n := range ints {
-		binary.BigEndian.PutUint32(id[4*i:], uint32(n))
-	}
-	return id, true
 }
 
 // barsOf lets execute store numbers in the bars.

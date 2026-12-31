@@ -208,8 +208,3 @@ func (s *Service) layEgg(l *land, leaves bool) {
 	s.env.Blocks().BreakAt(l.Level, at, true, nil)
 	s.env.Blocks().Set(l.Level, at, egg, true)
 }
-
-// podiumFoot returns the middle of the lower side of a block.
-func podiumFoot(at geom.BlockPos) geom.Vec3 {
-	return geom.Vec3{X: float64(at.X) + 0.5, Y: float64(at.Y), Z: float64(at.Z) + 0.5}
-}

@@ -33,7 +33,7 @@ func gunnerReturns(s *Entities, e *entity.Entity, x *Projectile, src Source) boo
 	}
 	s.SetShooter(e, by)
 	x.Push = x.flight.push
-	s.SetVelocity(e, direction(by.Body.Rot))
+	s.SetVelocity(e, by.Body.Rot.Direction())
 	return true
 }
 

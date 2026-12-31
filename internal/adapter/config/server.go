@@ -231,9 +231,7 @@ func (s *settings) levelType() key.Key {
 	case "largebiomes":
 		name = "large_biomes"
 	}
-	if !strings.Contains(name, ":") {
-		name = "minecraft:" + name
-	}
+	name = string(key.Named(name))
 	if !identifier.MatchString(name) {
 		s.warnf("level-type %q is not the name of a world type, so %s is used", name, usual)
 		name = usual

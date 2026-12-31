@@ -165,7 +165,7 @@ func (s *Entities) stepOf(e *entity.Entity, m *Mob, voice string, floor registry
 		young = "baby_" + voice + ".step"
 	}
 	kind, _ := e.Extra.String("sound_variant")
-	_, kind, _ = strings.Cut(string(canonical(kind)), ":")
+	_, kind, _ = strings.Cut(string(key.Full(kind)), ":")
 	for _, name := range [...]string{voice + ".step_" + s.footing(floor), young, voice + "_" + kind + ".step", voice + ".step"} {
 		if own := key.Key("minecraft:entity." + name); s.data.ID(sounds, own) != registry.None {
 			return own

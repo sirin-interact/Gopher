@@ -174,7 +174,7 @@ func (o *Orb) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent 
 	return n.grow(e, w.harm(e, &n.drift, &im, &f, dst))
 }
 
-func plus(a, b geom.Vec3) geom.Vec3 { return geom.Vec3{X: a.X + b.X, Y: a.Y + b.Y, Z: a.Z + b.Z} }
+func plus(a, b geom.Vec3) geom.Vec3 { return a.Plus(b) }
 
 func between(a, b geom.Vec3) float64 {
 	x, y, z := a.X-b.X, a.Y-b.Y, a.Z-b.Z

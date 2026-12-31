@@ -129,16 +129,16 @@ func (x *Warden) loadVibration(s *Entities, c *nbt.Compound) {
 	one, _ := listener.Compound("event")
 	at, ok := vector(one, "pos")
 	name, _ := one.String("game_event")
-	what := s.data.ID(gameEvents, canonical(name))
+	what := s.data.ID(gameEvents, key.Full(name))
 	if !ok || what == registry.None {
 		return
 	}
 	far := decimal(one, "distance", 0)
 	x.coming = vibration{on: true, ticks: number(listener, "event_delay", 0), far: far * far, at: at, what: what}
 	source, _ := one.Get("source")
-	x.coming.by, _ = uuidOf(source)
+	x.coming.by, _ = entity.ReadUUID(source)
 	owner, _ := one.Get("projectile_owner")
-	x.coming.owner, _ = uuidOf(owner)
+	x.coming.owner, _ = entity.ReadUUID(owner)
 }
 
 // saveVibration writes what a warden is about to feel. What it has just heard is on its way, too.

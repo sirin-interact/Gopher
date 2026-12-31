@@ -65,10 +65,7 @@ func readString(v any) (string, bool) {
 
 // Canonical adds the namespace that names may leave out.
 func Canonical(name string) string {
-	if strings.Contains(name, ":") || name == "" {
-		return name
-	}
-	return "minecraft:" + name
+	return string(key.Full(name))
 }
 
 func readName(v any) (string, bool) {
@@ -181,7 +178,7 @@ func length(v any) int {
 func element(v any, i int) any {
 	switch v := v.(type) {
 	case *nbt.List:
-		return unwrap(v.Items[i])
+		return nbt.Unwrap(v.Items[i])
 	case []int32:
 		return v[i]
 	case []byte:
@@ -190,16 +187,6 @@ func element(v any, i int) any {
 		return v[i]
 	}
 	return nil
-}
-
-// unwrap undoes how lists with mixed kinds are saved.
-func unwrap(v any) any {
-	if c, ok := v.(*nbt.Compound); ok && c.Len() == 1 {
-		if x, ok := c.Get(""); ok {
-			return x
-		}
-	}
-	return v
 }
 
 // plain is the NBT form of a value inside a compound or list.

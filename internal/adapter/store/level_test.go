@@ -13,11 +13,13 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/adapter/versionpack"
 	"github.com/sirin-interact/gopher/internal/app/port"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
+	"github.com/sirin-interact/gopher/internal/platform/filesys"
 	"github.com/sirin-interact/gopher/internal/platform/log"
 )
 
@@ -309,7 +311,7 @@ func TestIDOfAnUpgradedWorld(t *testing.T) {
 		if info.WorldIDs[overworld] != id {
 			t.Errorf("id is %x", info.WorldIDs[overworld])
 		}
-		if data, _ := l.Saved(nil, metadata); !nbt.Equal(data, nbt.NewCompound().Put("uuid", wordsOf(id))) {
+		if data, _ := l.Saved(nil, metadata); !nbt.Equal(data, nbt.NewCompound().Put("uuid", entity.UUID(id).Ints())) {
 			t.Errorf("metadata is %s", nbt.Format(data))
 		}
 		must(t, l.Close())
@@ -320,7 +322,7 @@ func TestIDOfAnUpgradedWorld(t *testing.T) {
 func TestWorldsThatCannotBeOpened(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "world")
 	o := Options{Dir: dir, Data: testData(t, 5141)}
-	if _, err := NewLevel(o).Open(background); !errors.Is(err, fs.ErrNotExist) || exists(dir) {
+	if _, err := NewLevel(o).Open(background); !errors.Is(err, fs.ErrNotExist) || filesys.Exists(dir) {
 		t.Errorf("a missing world: %v", err)
 	}
 	o.New = &NewWorld{}

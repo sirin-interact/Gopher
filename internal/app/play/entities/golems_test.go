@@ -241,7 +241,7 @@ func TestIronGolemAnger(t *testing.T) {
 			}
 			saved := b.again(e)
 			at, _ := saved.Get("angry_at")
-			who, _ := uuidOf(at)
+			who, _ := entity.ReadUUID(at)
 			until, _ := saved.Int64("anger_end_time")
 			equal(t, "saved anger", who, p.UUID)
 			equal(t, "saved end", until, x.Until)

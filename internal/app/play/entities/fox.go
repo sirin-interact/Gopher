@@ -153,9 +153,9 @@ func (x *Fox) reads(c *nbt.Compound) {
 	x.Trusted = [2]entity.UUID{}
 	list, _ := c.List("Trusted")
 	if n := list.Len(); n > 0 {
-		x.Trusted[0], _ = uuidOf(list.Items[0])
+		x.Trusted[0], _ = entity.ReadUUID(list.Items[0])
 		if n > 1 {
-			x.Trusted[1], _ = uuidOf(list.Items[n-1])
+			x.Trusted[1], _ = entity.ReadUUID(list.Items[n-1])
 		}
 	}
 }

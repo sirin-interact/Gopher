@@ -62,7 +62,7 @@ func (p Position) local(o Origin) geom.Vec3 {
 func (p Position) Block(o Origin) geom.BlockPos { return BlockAt(p.Resolve(o)) }
 
 func BlockAt(v geom.Vec3) geom.BlockPos {
-	return geom.BlockPos{X: int32(math.Floor(v.X)), Y: int32(math.Floor(v.Y)), Z: int32(math.Floor(v.Z))}
+	return v.Block()
 }
 
 // Rotation is a direction that may be relative to the direction of the source.

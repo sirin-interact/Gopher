@@ -40,7 +40,7 @@ func appendJSON(b []byte, v any) []byte {
 	case []int64:
 		return appendArray(b, len(v), func(b []byte, i int) []byte { return strconv.AppendInt(b, v[i], 10) })
 	case *nbt.List:
-		return appendArray(b, v.Len(), func(b []byte, i int) []byte { return appendJSON(b, unwrap(v.Items[i])) })
+		return appendArray(b, v.Len(), func(b []byte, i int) []byte { return appendJSON(b, nbt.Unwrap(v.Items[i])) })
 	case *nbt.Compound:
 		b = append(b, '{')
 		for i := range v.Len() {
@@ -81,19 +81,9 @@ func appendFloat(b []byte, v float64, bits int) []byte {
 	return strconv.AppendFloat(b, v, 'g', -1, bits)
 }
 
-// unwrap undoes {"": value}, the form of list elements when a list mixes types.
-func unwrap(v any) any {
-	if c, ok := v.(*nbt.Compound); ok && c.Len() == 1 {
-		if inner, ok := c.Get(""); ok {
-			return inner
-		}
-	}
-	return v
-}
-
 // plain is the text without styles, for logs and for clients that know no components.
 func plain(v any) string {
-	switch v := unwrap(v).(type) {
+	switch v := nbt.Unwrap(v).(type) {
 	case string:
 		return v
 	case *nbt.List:

@@ -123,7 +123,7 @@ func amongPlaces(names ...string) form {
 func entry(name key.Key) form {
 	return form{func(s *Entities, v any) any {
 		text, _ := v.(string)
-		if id := s.data.ID(name, canonical(text)); id != registry.None {
+		if id := s.data.ID(name, key.Full(text)); id != registry.None {
 			return id
 		}
 		return nil
@@ -192,15 +192,8 @@ var owned = form{owner, func(_ *Entities, v any) any {
 	return nil
 }}
 
-func place(_ *Entities, v any) any {
-	if at, ok := v.([]int32); ok && len(at) == 3 {
-		return &geom.BlockPos{X: at[0], Y: at[1], Z: at[2]}
-	}
-	return nil
-}
-
 func owner(_ *Entities, v any) any {
-	if id, ok := uuidOf(v); ok {
+	if id, ok := entity.ReadUUID(v); ok {
 		return &id
 	}
 	return nil
@@ -247,8 +240,8 @@ var job = form{func(s *Entities, v any) any {
 	c, _ := v.(*nbt.Compound)
 	kind, _ := c.String("type")
 	work, _ := c.String("profession")
-	a := s.data.ID(villagerTypes, canonical(kind))
-	b := s.data.ID(professions, canonical(work))
+	a := s.data.ID(villagerTypes, key.Full(kind))
+	b := s.data.ID(professions, key.Full(work))
 	if a == registry.None || b == registry.None {
 		return nil
 	}
@@ -531,7 +524,7 @@ func (s *Entities) Paint(e *entity.Entity, slot entity.Slot, x any) {
 		x, trades := m.Nature.(*Villager)
 		if trades {
 			about, _ := c.Compound("VillagerData")
-			if work, _ := about.String("profession"); canonical(work) != s.data.Reg[professions].Key(x.Job) {
+			if work, _ := about.String("profession"); key.Full(work) != s.data.Reg[professions].Key(x.Job) {
 				c.Delete("Offers")
 				x.Trader.Offers, x.unread = nil, nil
 			}

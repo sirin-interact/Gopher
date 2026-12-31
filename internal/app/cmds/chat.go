@@ -2,6 +2,7 @@ package cmds
 
 import (
 	"github.com/sirin-interact/gopher/internal/domain/command"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/text"
@@ -55,7 +56,7 @@ func (c *Commands) addList() {
 		})).
 		Then(command.Word("uuids").Do(c.do(func(src *Source, _ *command.Context) (int, error) {
 			return c.list(src, func(p Player) text.Text {
-				return command.Translate("commands.list.nameAndId", p.Name(), formatUUID(p.Body().UUID))
+				return command.Translate("commands.list.nameAndId", p.Name(), entity.UUID(p.Body().UUID).String())
 			})
 		}))))
 }

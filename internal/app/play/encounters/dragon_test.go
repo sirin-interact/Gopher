@@ -199,7 +199,7 @@ func TestExplosionsHitPartsOfDragons(t *testing.T) {
 			if !c.whole {
 				want = dragonCut(want)
 			}
-			b.blocks.Explode(b.land.Level, blocks.Explosion{At: plus(e.Body.Pos, at(c.ahead*x, c.up, c.ahead*z)), Power: 5, Spares: true, Block: b.state("red_bed")})
+			b.blocks.Explode(b.land.Level, blocks.Explosion{At: e.Body.Pos.Plus(at(c.ahead*x, c.up, c.ahead*z)), Power: 5, Spares: true, Block: b.state("red_bed")})
 			if lost := 200 - dragonHealth(e); !dragonNear(lost, want) {
 				b.t.Errorf("an explosion %s takes %v instead of %v", c.what, lost, want)
 			}
@@ -208,14 +208,14 @@ func TestExplosionsHitPartsOfDragons(t *testing.T) {
 		for _, c := range []blocks.Explosion{{At: at(8*x, 1.5, 8*z), Power: 5, Gust: 1}, {At: at(10*x, 1.5, 10*z), Power: 1, Spares: true}} {
 			entities.LivingOf(e).SetPause(0)
 			b.ents.SetHealth(e, 200)
-			c.At = plus(e.Body.Pos, c.At)
+			c.At = e.Body.Pos.Plus(c.At)
 			if b.blocks.Explode(b.land.Level, c); dragonHealth(e) != 200 {
 				b.t.Errorf("%+v leaves %v", c, dragonHealth(e))
 			}
 		}
 
 		// The next damage has nothing to do with the part that a small one has hit.
-		b.blocks.Explode(b.land.Level, blocks.Explosion{At: plus(e.Body.Pos, at(8*x, 1.5, 8*z)), Power: 1, Spares: true})
+		b.blocks.Explode(b.land.Level, blocks.Explosion{At: e.Body.Pos.Plus(at(8*x, 1.5, 8*z)), Power: 1, Spares: true})
 		entities.LivingOf(e).SetPause(0)
 		b.ents.SetHealth(e, 200)
 		if b.ents.Hurt(e, b.ents.Damage("minecraft:explosion"), 8); !dragonNear(dragonHealth(e), 197) {
@@ -380,7 +380,7 @@ func TestDragonsGiveNothingWithoutTheRule(t *testing.T) {
 		e := dragonIn(b, dragonHovers, at(20, 80, 0.5), "")
 		slayDragon(b, b.join("Anna", at(0.5, 64, 90.5)), e)
 		start := e.Body.Pos
-		if b.pass(50); apart(e.Body.Pos, plus(start, at(0, 5, 0))) > 0.01 || e.Body.Vel != at(0, dragonAscends, 0) {
+		if b.pass(50); apart(e.Body.Pos, start.Plus(at(0, 5, 0))) > 0.01 || e.Body.Vel != at(0, dragonAscends, 0) {
 			b.t.Errorf("in 50 ticks it rises from %v to %v with %v", start, e.Body.Pos, e.Body.Vel)
 		}
 		b.until("it is gone", dragonFalls+1, func() bool { return !b.s.here(b.land, e) })
@@ -628,7 +628,7 @@ func TestDragonsThatDieAtOnce(t *testing.T) {
 	eachDragonLand(t, func(b *lab) {
 		p := b.join("Anna", at(0.5, 64, 90.5))
 		for _, phase := range []int32{dragonBreathes, dragonLooks, dragonRoars, dragonHovers} {
-			start := plus(b.s.perch(b.land), at(0, 10, 0))
+			start := b.s.perch(b.land).Plus(at(0, 10, 0))
 			e := dragonIn(b, phase, start, "")
 			b.ears.calls = nil
 			if b.hit(p, e, 5000); !entities.LivingOf(e).Dead() || dragonPhase(e) != phase || e.Body.Pos != start || b.ears.count("Dying ender_dragon") != 1 {

@@ -355,9 +355,5 @@ func apartFrom(a, b geom.BlockPos) float64 {
 
 // tagged returns the name of a tag as commands have it.
 func tagged(name string) string {
-	name = strings.TrimPrefix(name, "#")
-	if !strings.Contains(name, ":") {
-		name = "minecraft:" + name
-	}
-	return "#" + name
+	return "#" + string(key.Named(strings.TrimPrefix(name, "#")))
 }

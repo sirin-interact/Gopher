@@ -3,7 +3,6 @@ package plugapi
 import (
 	"bytes"
 	"context"
-	"encoding/hex"
 	"fmt"
 	"runtime/debug"
 	"slices"
@@ -11,6 +10,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
@@ -145,7 +145,7 @@ func (a *API) savedPlayer(id [16]byte) (*nbt.Compound, bool) {
 func (a *API) offline(ctx context.Context, id [16]byte) (any, error) {
 	c, err := a.game.Sessions.Saved(ctx, id)
 	if err != nil {
-		return nil, fmt.Errorf("read the data of player %s: %w", dashed(id), err)
+		return nil, fmt.Errorf("read the data of player %s: %w", entity.UUID(id).String(), err)
 	}
 	if !port.HasPlayed(c) {
 		return nil, nil
@@ -179,7 +179,7 @@ func (o ops) ServerOfflineByName(name string) (*Profile, error) {
 		return nil, nil
 	}
 	// In offline mode every name has an id, but only those of players who were here lead back to a name.
-	if _, ok := o.api.game.Known(dashed(p.ID)); !ok {
+	if _, ok := o.api.game.Known(entity.UUID(p.ID).String()); !ok {
 		return nil, nil
 	}
 	profile := profileOf(p)
@@ -202,11 +202,6 @@ func (a *API) everybody(ctx context.Context) ([]Profile, error) {
 	}
 	slices.SortFunc(list, func(a, b Profile) int { return bytes.Compare(a.ID[:], b.ID[:]) })
 	return list, nil
-}
-
-func dashed(id [16]byte) string {
-	b := hex.EncodeToString(id[:])
-	return b[:8] + "-" + b[8:12] + "-" + b[12:16] + "-" + b[16:20] + "-" + b[20:]
 }
 
 func (o ops) ServerWorlds() ([]WorldInfo, error) {

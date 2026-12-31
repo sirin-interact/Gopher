@@ -240,5 +240,5 @@ func (s *Service) perch(l *land) geom.Vec3 {
 			}
 		}
 	}
-	return podiumFoot(at)
+	return at.Foot()
 }

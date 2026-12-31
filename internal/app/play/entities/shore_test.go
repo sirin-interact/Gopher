@@ -1458,7 +1458,7 @@ func TestFrogLooks(t *testing.T) {
 			}
 			look, _ = grown[0].Extra.String("variant")
 			equal(t, "one that was a tadpole", look, "minecraft:"+want)
-			id := b.data.ID("minecraft:frog_variant", canonical(look))
+			id := b.data.ID("minecraft:frog_variant", key.Full(look))
 			equal(t, "others see it", grown[0].Meta[b.Types.Slot("Frog", "DATA_VARIANT_ID")], any(id))
 			equal(t, "it stays", grown[0].Logic.(*Mob).Stays, true)
 			equal(t, "young", grown[0].Logic.(*Mob).Baby(), false)

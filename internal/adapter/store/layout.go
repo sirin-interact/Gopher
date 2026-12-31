@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/platform/filesys"
 )
 
 const (
@@ -30,12 +31,12 @@ func findLayout(dir string, version int32) layout {
 	switch {
 	case l.old:
 		// Paper gives each dimension a world folder of its own, next to that of the overworld.
-		if !exists(dir+"_nether") && !exists(dir+"_the_end") {
-			l.paper = !exists(filepath.Join(dir, "DIM-1")) && !exists(filepath.Join(dir, "DIM1"))
+		if !filesys.Exists(dir+"_nether") && !filesys.Exists(dir+"_the_end") {
+			l.paper = !filesys.Exists(filepath.Join(dir, "DIM-1")) && !filesys.Exists(filepath.Join(dir, "DIM1"))
 		}
 	case hasLevel(dir):
 		for _, name := range []key.Key{metadata, overrides, genSettings} {
-			l.paper = l.paper && exists(l.own(overworld, name))
+			l.paper = l.paper && filesys.Exists(l.own(overworld, name))
 		}
 	}
 	return l

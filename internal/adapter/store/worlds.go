@@ -14,6 +14,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/world"
+	"github.com/sirin-interact/gopher/internal/platform/filesys"
 )
 
 var _ port.WorldStore = (*Level)(nil)
@@ -142,7 +143,7 @@ func (l *Level) AddWorld(w port.NewWorld) (*port.StoredWorld, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !l.layout.old && !exists(at.folder) {
+	if !l.layout.old && !filesys.Exists(at.folder) {
 		if former := l.layout.former(w.Name); former != "" && hasLevel(former) {
 			return nil, fmt.Errorf("the world in %s has to be taken over first", former)
 		}
@@ -252,7 +253,7 @@ func (l *Level) stateOf(w *port.NewWorld, at place) (s port.WorldState, err erro
 		return s, err
 	}
 	begun, known := data.Bool("initialized")
-	s.Begun = begun || !known && exists(filepath.Join(at.folder, "region"))
+	s.Begun = begun || !known && filesys.Exists(filepath.Join(at.folder, "region"))
 	s.Spawn, s.SpawnRot = spawnIn(data)
 	s.Difficulty = w.Difficulty
 	if !known {

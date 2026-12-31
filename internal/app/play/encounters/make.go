@@ -149,25 +149,6 @@ func (s *Service) newUUID() (id entity.UUID) {
 	return id
 }
 
-func uuidInts(id entity.UUID) []int32 {
-	list := make([]int32, 4)
-	for i, b := range id {
-		list[i/4] = list[i/4]<<8 | int32(b)
-	}
-	return list
-}
-
-func uuidOf(v any) (id entity.UUID, ok bool) {
-	list, _ := v.([]int32)
-	if len(list) != 4 {
-		return id, false
-	}
-	for i := range id {
-		id[i] = byte(list[i/4] >> (24 - 8*(i%4)))
-	}
-	return id, true
-}
-
 // --- things that fly ----------------------------------------------------------------------------------------------------
 
 // flight is what is known of a thing that flies.
@@ -193,13 +174,13 @@ func around(b *entity.Body, way geom.Vec3) geom.AABB {
 // stops what is inside of him already.
 func (s *Service) fly(l *land, e *entity.Entity, f *flight, owner *entity.Entity, hits func(*entity.Entity) bool) (h entities.Impact, met bool) {
 	from := e.Body.Pos
-	to := plus(from, e.Body.Vel)
+	to := from.Plus(e.Body.Vel)
 	wall, met := l.space.Trace(from, to)
 	if met {
 		to = wall.At
 		h = entities.Impact{Block: wall.Block, Face: wall.Face, At: wall.At}
 	}
-	way, margin, closest := minus(to, from), f.margin(), math.Inf(1)
+	way, margin, closest := to.Minus(from), f.margin(), math.Inf(1)
 	l.ents.InBox(around(&e.Body, way), func(o *entity.Entity) bool {
 		if o == e || o == owner && !f.away || slices.Contains(f.struck, o.ID) || !hits(o) {
 			return true
@@ -211,7 +192,7 @@ func (s *Service) fly(l *land, e *entity.Entity, f *flight, owner *entity.Entity
 		for _, x := range parts {
 			if share, _, ok := entity.Clip(entity.Grow(x, margin, margin, margin), from, to); ok && share < closest {
 				closest, met = share, true
-				h = entities.Impact{Entity: o, At: plus(from, times(way, share))}
+				h = entities.Impact{Entity: o, At: from.Plus(way.Times(share))}
 			}
 		}
 		return true
@@ -282,17 +263,9 @@ const (
 
 // --- places -------------------------------------------------------------------------------------------------------------
 
-func plus(a, b geom.Vec3) geom.Vec3 { return geom.Vec3{X: a.X + b.X, Y: a.Y + b.Y, Z: a.Z + b.Z} }
-
-func minus(a, b geom.Vec3) geom.Vec3 { return geom.Vec3{X: a.X - b.X, Y: a.Y - b.Y, Z: a.Z - b.Z} }
-
-func times(a geom.Vec3, by float64) geom.Vec3 {
-	return geom.Vec3{X: a.X * by, Y: a.Y * by, Z: a.Z * by}
-}
-
 func length(a geom.Vec3) float64 { return math.Sqrt(a.X*a.X + a.Y*a.Y + a.Z*a.Z) }
 
-func apart(a, b geom.Vec3) float64 { return length(minus(a, b)) }
+func apart(a, b geom.Vec3) float64 { return length(a.Minus(b)) }
 
 // yawOf returns the way that something looks which moves along v.
 func yawOf(v geom.Vec3) float32 { return float32(math.Atan2(-v.X, v.Z) * 180 / math.Pi) }

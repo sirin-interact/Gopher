@@ -1,10 +1,7 @@
 package tick
 
 import (
-	"math"
-
 	"github.com/sirin-interact/gopher/internal/domain/entity"
-	"github.com/sirin-interact/gopher/internal/domain/geom"
 )
 
 const kinds = int(Custom) + 1
@@ -52,7 +49,7 @@ func applyCustom(t *Tick, _ *Level, in *Intent) bool {
 // Whoever changes Body after the compute phase has to change Next as well, or the move undoes it.
 func applyMove(_ *Tick, l *Level, in *Intent) bool {
 	ent := l.Ents.ByID(in.Entity)
-	if chunkOf(ent.Body.Pos) != chunkOf(ent.Next.Pos) {
+	if ent.Body.Pos.Chunk() != ent.Next.Pos.Chunk() {
 		return false
 	}
 	ent.Body = ent.Next
@@ -63,8 +60,4 @@ func commitMove(_ *Tick, l *Level, in *Intent) {
 	ent := l.Ents.ByID(in.Entity)
 	ent.Body = ent.Next
 	l.Ents.Moved(ent)
-}
-
-func chunkOf(p geom.Vec3) geom.ChunkPos {
-	return geom.ChunkPos{X: int32(math.Floor(p.X / 16)), Z: int32(math.Floor(p.Z / 16))}
 }

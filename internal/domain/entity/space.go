@@ -325,7 +325,7 @@ func (s *Space) Support(box geom.AABB, feet geom.Vec3, st Stance) (geom.BlockPos
 	const depth = 1e-6
 	box.Min.Y, box.Max.Y = box.Min.Y-depth, box.Min.Y
 	// Nothing is closer than the block right below the middle.
-	if p := blockAt(geom.Vec3{X: feet.X, Y: box.Min.Y, Z: feet.Z}); s.carries(box, p, feet.Y, st) {
+	if p := (geom.Vec3{X: feet.X, Y: box.Min.Y, Z: feet.Z}).Block(); s.carries(box, p, feet.Y, st) {
 		return p, true
 	}
 	var best geom.BlockPos
@@ -336,7 +336,7 @@ func (s *Space) Support(box geom.AABB, feet geom.Vec3, st Stance) (geom.BlockPos
 		if len(s.found) == 0 {
 			return true
 		}
-		d := squared(geom.Vec3{X: float64(p.X) + 0.5 - feet.X, Y: float64(p.Y) + 0.5 - feet.Y, Z: float64(p.Z) + 0.5 - feet.Z})
+		d := geom.Vec3{X: float64(p.X) + 0.5 - feet.X, Y: float64(p.Y) + 0.5 - feet.Y, Z: float64(p.Z) + 0.5 - feet.Z}.Squared()
 		if d < distance || d == distance && before(best, p) {
 			best, distance, found = p, d, true
 		}

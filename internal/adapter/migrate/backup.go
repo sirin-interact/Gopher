@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/sirin-interact/gopher/internal/adapter/store"
+	"github.com/sirin-interact/gopher/internal/platform/filesys"
 )
 
 const (
@@ -33,9 +34,9 @@ var settingFiles = []string{
 func KeepSettings(server, own string, more ...string) error {
 	folder := filepath.Join(own, backups)
 	to := filepath.Join(folder, settings)
-	if !exists(to) {
+	if !filesys.Exists(to) {
 		// Another start may do the same at the same time. Neither writes to a file before one of them is done.
-		if err := keepSettings(server, to, append(more, settingFiles...)); err != nil && !exists(to) {
+		if err := keepSettings(server, to, append(more, settingFiles...)); err != nil && !filesys.Exists(to) {
 			return fmt.Errorf("keep a copy of the settings: %w", err)
 		}
 	}
@@ -69,7 +70,7 @@ func keepSettings(server, to string, names []string) error {
 	}
 	for _, name := range slices.Sorted(maps.Keys(places)) { // folders come before what is in them
 		target := filepath.Join(unfinished, name)
-		if exists(target) {
+		if filesys.Exists(target) {
 			continue
 		}
 		if err := copyAny(places[name], target); err != nil && !errors.Is(err, fs.ErrNotExist) {

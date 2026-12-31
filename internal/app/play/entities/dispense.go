@@ -88,7 +88,7 @@ func (s *Entities) nestIn(l *tick.Level, p geom.BlockPos, kind registry.ID) geom
 // facing returns the direction of a side of a block.
 func facing(side geom.Face) geom.Vec3 {
 	p := beside(geom.BlockPos{}, side)
-	return geom.Vec3{X: float64(p.X), Y: float64(p.Y), Z: float64(p.Z)}
+	return p.Corner()
 }
 
 // dispensed are the items that fly out of a dispenser although nobody can throw them.
@@ -177,7 +177,7 @@ func (s *Entities) beingsIn(l *tick.Level, p geom.BlockPos) []*entity.Entity {
 
 // clippedIn returns the beings in a block, and the boats and knots, which may have leads.
 func (s *Entities) clippedIn(l *tick.Level, p geom.BlockPos) (list []*entity.Entity) {
-	low := geom.Vec3{X: float64(p.X), Y: float64(p.Y), Z: float64(p.Z)}
+	low := p.Corner()
 	l.Ents.InBox(geom.AABB{Min: low, Max: plus(low, geom.Vec3{X: 1, Y: 1, Z: 1})}, func(e *entity.Entity) bool {
 		if hittable(e) {
 			list = append(list, e)

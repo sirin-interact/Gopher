@@ -11,11 +11,6 @@ func floor(v float64) int { return int(math.Floor(v)) }
 
 func abs(v float64) float64 { return math.Abs(v) }
 
-func lookAt(r geom.Rot) geom.Vec3 {
-	yaw, pitch := float64(r.Yaw)*math.Pi/180, float64(r.Pitch)*math.Pi/180
-	return geom.Vec3{X: -math.Sin(yaw) * math.Cos(pitch), Y: -math.Sin(pitch), Z: math.Cos(yaw) * math.Cos(pitch)}
-}
-
 // At returns the block a point is in.
 func At(v geom.Vec3) geom.BlockPos {
 	return geom.BlockPos{X: int32(floor(v.X)), Y: int32(floor(v.Y)), Z: int32(floor(v.Z))}
@@ -105,7 +100,7 @@ func (t *Table) Outline(s registry.State, p geom.BlockPos) []geom.AABB {
 }
 
 // Gazing returns the unit vector of the way somebody looks.
-func Gazing(r geom.Rot) geom.Vec3 { return lookAt(r) }
+func Gazing(r geom.Rot) geom.Vec3 { return r.Direction() }
 
 // Walk visits the blocks a line passes until visit returns false.
 func Walk(from, to geom.Vec3, visit func(geom.BlockPos) bool) {

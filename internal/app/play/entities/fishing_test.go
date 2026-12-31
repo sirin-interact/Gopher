@@ -103,9 +103,9 @@ func TestCasting(t *testing.T) {
 				equal(t, "bobbers", len(b.of("fishing_bobber")), 1)
 				equal(t, "the bobber", b.of("fishing_bobber")[0], e)
 				equal(t, "owner for the clients", b.Data(e), int32(p.ID))
-				owner, _ := uuidOf(first(e.Extra.Get("Owner")))
+				owner, _ := entity.ReadUUID(first(e.Extra.Get("Owner")))
 				equal(t, "owner for plugins", owner, p.UUID)
-				if speed := math.Sqrt(squared(e.Body.Vel)); math.Abs(speed-castForce-castBoost) > 0.05 || e.Body.Vel.Z < 1 {
+				if speed := math.Sqrt(e.Body.Vel.Squared()); math.Abs(speed-castForce-castBoost) > 0.05 || e.Body.Vel.Z < 1 {
 					t.Errorf("flies with %v", e.Body.Vel)
 				}
 				if m, _ := last[*out.Sound](b.audience.near); m == nil || m.Name != "minecraft:entity.fishing_bobber.throw" || m.ID == registry.None && version != "" {
@@ -125,7 +125,7 @@ func TestSteepCasts(t *testing.T) {
 		p.Body.Rot = geom.Rot{Yaw: 30, Pitch: pitch}
 		b.UseItem(p, false)
 		e, _ := b.bobber(p)
-		if v := e.Body.Vel; math.Abs(v.Y-c.up) > 0.06 || math.Abs(math.Sqrt(squared(v))-c.speed) > 0.06 {
+		if v := e.Body.Vel; math.Abs(v.Y-c.up) > 0.06 || math.Abs(math.Sqrt(v.Squared())-c.speed) > 0.06 {
 			t.Errorf("a pitch of %v gives %v, want %v up and a speed of %v", pitch, v, c.up, c.speed)
 		}
 	}

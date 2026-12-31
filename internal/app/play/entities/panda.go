@@ -257,7 +257,7 @@ func pandaBlasts(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	m.Nature.show(s, e)
 	s.play(e, "minecraft:entity.panda.sneeze", 1, 1, true)
 	r, at := s.roomOf(e), e.Body.Pos
-	look := direction(geom.Rot{Yaw: e.Body.Rot.Yaw})
+	look := geom.Rot{Yaw: e.Body.Rot.Yaw}.Direction()
 	half := float64(e.Body.Size.Width) / 2
 	nose := geom.Vec3{X: at.X + look.X*half, Y: at.Y + float64(m.eyes), Z: at.Z + look.Z*half}
 	s.env.Audience.Watchers(e, &out.Particles{Type: s.data.ID("minecraft:particle_type", "minecraft:sneeze"), At: nose, Count: 1})
@@ -437,7 +437,7 @@ func pandaChewing(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	}
 	s.call(e, "eat")
 	at := s.mouth(e)
-	look := direction(geom.Rot{Yaw: e.Body.Rot.Yaw})
+	look := geom.Rot{Yaw: e.Body.Rot.Yaw}.Direction()
 	at.X, at.Z = at.X+look.X*float64(e.Body.Size.Width)/2, at.Z+look.Z*float64(e.Body.Size.Width)/2
 	s.env.Audience.Watchers(e, &out.Particles{
 		Type: s.data.ID("minecraft:particle_type", "minecraft:item"), Options: st, At: at, Spread: [3]float32{0.1, 0.1, 0.1}, Speed: 0.05, Count: 4,

@@ -203,7 +203,7 @@ func (s *Entities) axolotlPotion(st item.Stack) registry.ID {
 	if c, ok := saved.(*nbt.Compound); ok {
 		name, _ = c.String("potion")
 	}
-	return s.data.ID(potions, canonical(name))
+	return s.data.ID(potions, key.Full(name))
 }
 
 func (s *Entities) axolotlsNear(bottle *entity.Entity) (list []*entity.Entity) {

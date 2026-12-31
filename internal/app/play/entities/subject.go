@@ -323,7 +323,7 @@ func (s *Entities) lookedAt(p *Player) (seen *entity.Entity) {
 	if r == nil {
 		return nil
 	}
-	from, way := p.Body.Pos, direction(p.Body.Rot)
+	from, way := p.Body.Pos, p.Body.Rot.Direction()
 	from.Y += float64(s.eye(p.Entity))
 	to := geom.Vec3{X: from.X + way.X*far, Y: from.Y + way.Y*far, Z: from.Z + way.Z*far}
 	nearest := 1.0

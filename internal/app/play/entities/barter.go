@@ -70,7 +70,7 @@ func piglinPutsAway(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 		way = geom.Vec3{X: o.Body.Pos.X - e.Body.Pos.X, Y: o.Body.Pos.Y - e.Body.Pos.Y, Z: o.Body.Pos.Z - e.Body.Pos.Z}
 	}
 	way.Y++
-	n := barterThrows / max(math.Sqrt(squared(way)), boxMargin)
+	n := barterThrows / max(math.Sqrt(way.Squared()), boxMargin)
 	speed := overlay(way, n, n, n)
 	list := s.roll(e, barterTable, Occasion{})
 	if !s.env.Listener.Bartering(e, st, &list) || !s.still(r, e, m) {

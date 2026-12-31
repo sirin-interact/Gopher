@@ -4,7 +4,6 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/entity/path"
-	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
@@ -164,7 +163,7 @@ func zombieCallsAnother(s *Entities, e *entity.Entity, m *Mob, h *Hit) {
 		if !w.lonely(at, callNear) || !w.suits(&m.mind.dice, e.Type, at, 0) {
 			continue
 		}
-		spot := geom.Vec3{X: float64(at.X), Y: float64(at.Y), Z: float64(at.Z)} // the corner of a block, like in the game
+		spot := at.Corner() // the corner of a block, like in the game
 		box, crowded := s.sizeOf(e.Type).At(spot), false
 		r.ents.InBox(box, func(o *entity.Entity) bool {
 			crowded = pushes(o)

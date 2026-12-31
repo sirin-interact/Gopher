@@ -1,7 +1,6 @@
 package blocks
 
 import (
-	"encoding/binary"
 	"encoding/json"
 	"slices"
 	"strings"
@@ -18,18 +17,10 @@ import (
 
 // --- what both blocks of trial chambers need ------------------------------------------------------------------------
 
-func savedID(id entity.UUID) []int32 {
-	n := make([]int32, 4)
-	for i := range n {
-		n[i] = int32(binary.BigEndian.Uint32(id[4*i:]))
-	}
-	return n
-}
-
 func savedIDs(ids []entity.UUID) *nbt.List {
 	list := &nbt.List{}
 	for _, id := range ids {
-		list.Append(savedID(id))
+		list.Append(id.Ints())
 	}
 	return list
 }
@@ -39,22 +30,11 @@ func readIDs(list *nbt.List) (ids []entity.UUID) {
 		return nil
 	}
 	for _, x := range list.Items {
-		if id, ok := readID(x); ok {
+		if id, ok := entity.ReadUUID(x); ok {
 			ids = append(ids, id)
 		}
 	}
 	return ids
-}
-
-func readID(saved any) (id entity.UUID, ok bool) {
-	n, _ := saved.([]int32)
-	if len(n) != 4 {
-		return id, false
-	}
-	for i := range n {
-		binary.BigEndian.PutUint32(id[4*i:], uint32(n[i]))
-	}
-	return id, true
 }
 
 // treeOf turns a JSON document into saved data.
@@ -213,7 +193,7 @@ func (l *level) newGuest(p pos, v *vault, reach float64) bool {
 	middle := block.Middle(p)
 	v.watched = v.watched[:0]
 	for _, e := range l.playersIn(box(p, reach)) {
-		if apart(e.Body.Pos, middle) <= reach*reach && !slices.Contains(v.served, e.UUID) {
+		if e.Body.Pos.Minus(middle).Squared() <= reach*reach && !slices.Contains(v.served, e.UUID) {
 			v.watched = append(v.watched, e.UUID)
 		}
 	}
@@ -521,7 +501,7 @@ func (d *trial) forget() {
 func (l *level) darken(p pos, s state, d *trial) bool {
 	reach, middle := float64(d.reach), block.Middle(p)
 	if len(d.ominous.mobs) == 0 || !slices.ContainsFunc(slices.Clone(l.playersIn(box(p, reach))), func(e being) bool {
-		return apart(e.Body.Pos, middle) <= reach*reach && !l.b.env.Beings.Describe(e).Creative && l.b.env.Beings.Omen(e)
+		return e.Body.Pos.Minus(middle).Squared() <= reach*reach && !l.b.env.Beings.Describe(e).Creative && l.b.env.Beings.Omen(e)
 	}) || l.get(p) != s {
 		return false
 	}
@@ -545,7 +525,7 @@ func (l *level) darken(p pos, s state, d *trial) bool {
 func (d *trial) meet(l *level, p pos) (more bool) {
 	reach, middle := float64(d.reach), block.Middle(p)
 	for _, e := range l.playersIn(box(p, reach)) {
-		if len(d.guests) < mostTrialGuest && apart(e.Body.Pos, middle) <= reach*reach && !l.b.env.Beings.Describe(e).Creative && !slices.Contains(d.guests, e.UUID) {
+		if len(d.guests) < mostTrialGuest && e.Body.Pos.Minus(middle).Squared() <= reach*reach && !l.b.env.Beings.Describe(e).Creative && !slices.Contains(d.guests, e.UUID) {
 			d.guests, more = append(d.guests, e.UUID), true
 		}
 	}
@@ -662,7 +642,7 @@ func (l *level) fightTrial(p pos, s state, e *world.BlockEntity, d *trial, c *co
 		middle := block.Middle(p)
 		d.mobs = slices.DeleteFunc(d.mobs, func(id entity.UUID) bool {
 			o := l.Ents.ByUUID(id)
-			return o == nil || o.Removed != entity.Alive || !l.b.env.Beings.Describe(o).Living || apart(o.Body.Pos, middle) > trialFar*trialFar
+			return o == nil || o.Removed != entity.Alive || !l.b.env.Beings.Describe(o).Living || o.Body.Pos.Minus(middle).Squared() > trialFar*trialFar
 		})
 	}
 	if ominous != 0 && now >= d.nextOmen {

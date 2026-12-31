@@ -6,6 +6,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
@@ -157,7 +158,7 @@ func (s *Entities) copperGolemMisses(r *room, x *CopperGolem, at geom.BlockPos) 
 		side := counterClockwise(geom.Face(front))
 		switch half, _ := b.Value(state, "type"); half {
 		case "left":
-			x.visited = append(x.visited, beside(at, opposite(side)))
+			x.visited = append(x.visited, beside(at, block.Opposite(side)))
 		case "right":
 			x.visited = append(x.visited, beside(at, side))
 		}

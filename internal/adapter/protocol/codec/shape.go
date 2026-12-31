@@ -126,7 +126,7 @@ func writeColor(e *Encoder, v any) {
 	}
 	argb := uint32(0xFF)
 	for i := range l.Items {
-		f, ok := nbt.AsFloat64(unwrap(l.Items[i]))
+		f, ok := nbt.AsFloat64(nbt.Unwrap(l.Items[i]))
 		if !ok || len(l.Items) < 3 || len(l.Items) > 4 {
 			e.want("a colour", v)
 			return
@@ -180,7 +180,7 @@ func writeIdentifier(e *Encoder, v any) {
 		e.want("an identifier", v)
 		return
 	}
-	e.Key(key.Key(canonical(s)))
+	e.Key(key.Key(string(key.Named(s))))
 }
 
 func writeAssetPath(e *Encoder, v any) {
@@ -562,7 +562,7 @@ func pack(items []any) any {
 func elements(v any) (at func(int) any, n int) {
 	switch v := v.(type) {
 	case *nbt.List:
-		return func(i int) any { return unwrap(v.Items[i]) }, v.Len()
+		return func(i int) any { return nbt.Unwrap(v.Items[i]) }, v.Len()
 	case []int32:
 		return func(i int) any { return v[i] }, len(v)
 	case []byte:
@@ -571,13 +571,4 @@ func elements(v any) (at func(int) any, n int) {
 		return func(i int) any { return v[i] }, len(v)
 	}
 	return nil, -1
-}
-
-func unwrap(v any) any {
-	if c, ok := v.(*nbt.Compound); ok && c.Len() == 1 {
-		if x, ok := c.Get(""); ok {
-			return x
-		}
-	}
-	return v
 }

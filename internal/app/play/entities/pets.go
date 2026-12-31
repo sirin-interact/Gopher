@@ -107,7 +107,7 @@ func (s *Entities) petVoices(species string) map[key.Key]petVoice {
 
 func petVoiceOf(e *entity.Entity, all map[key.Key]petVoice) petVoice {
 	name, _ := e.Extra.String("sound_variant")
-	if v, ok := all[canonical(name)]; ok {
+	if v, ok := all[key.Full(name)]; ok {
 		return v
 	}
 	return all[""]

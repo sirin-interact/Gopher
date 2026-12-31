@@ -41,7 +41,7 @@ func dragonAhead(yaw float32) (x, z float64) {
 	return sin, -cos
 }
 
-func dragonYaw(way geom.Vec3) float32 { return yawOf(times(way, -1)) }
+func dragonYaw(way geom.Vec3) float32 { return yawOf(way.Times(-1)) }
 
 // dragonBends is how far the head and the neck of a dragon stay behind for each degree that it turns in a tick.
 const dragonBends = 0.1 * 180 / math.Pi
@@ -57,7 +57,7 @@ func dragonParts(b *entity.Body, turns float32, to []geom.AABB) []geom.AABB {
 		if i == dragonBody {
 			x, z = dragonAhead(b.Rot.Yaw)
 		}
-		to[i] = p.size.At(plus(b.Pos, geom.Vec3{X: x*p.ahead - z*p.side, Y: p.up, Z: z*p.ahead + x*p.side}))
+		to[i] = p.size.At(b.Pos.Plus(geom.Vec3{X: x*p.ahead - z*p.side, Y: p.up, Z: z*p.ahead + x*p.side}))
 	}
 	return to
 }
@@ -153,10 +153,10 @@ func (s *Service) touchDragon(l *land, e *entity.Entity, phase int32) {
 		if !s.here(l, o) {
 			continue
 		}
-		way := minus(o.Body.Pos, middle)
+		way := o.Body.Pos.Minus(middle)
 		way.Y = 0
 		if far := length(way); far > 0 {
-			way = times(way, min(dragonGust/far, dragonHurls)/far)
+			way = way.Times(min(dragonGust/far, dragonHurls) / far)
 		}
 		force := length(way)
 		way.Y = dragonLifts

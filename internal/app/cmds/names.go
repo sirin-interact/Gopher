@@ -2,8 +2,6 @@ package cmds
 
 import (
 	"cmp"
-	"encoding/binary"
-	"encoding/hex"
 	"strings"
 
 	"github.com/sirin-interact/gopher/internal/domain/command"
@@ -32,29 +30,16 @@ func styled(t text.Text, color string, italic bool) text.Text {
 	return text.Text{Value: c}
 }
 
-func formatUUID(id [16]byte) string {
-	h := hex.EncodeToString(id[:])
-	return h[:8] + "-" + h[8:12] + "-" + h[12:16] + "-" + h[16:20] + "-" + h[20:]
-}
-
-func uuidTag(id [16]byte) []int32 {
-	v := make([]int32, 4)
-	for i := range v {
-		v[i] = int32(binary.BigEndian.Uint32(id[4*i:]))
-	}
-	return v
-}
-
 // nameOf is the name of an entity with what the client shows when the mouse is over it.
 func (c *Commands) nameOf(e *entity.Entity) text.Text {
 	kind := c.env.Data.Entities[e.Type].Key
 	name := wrap(c.decorated(e))
-	insertion := formatUUID(e.UUID)
+	insertion := entity.UUID(e.UUID).String()
 	if p, ok := c.env.Players.Of(e); ok {
 		insertion = p.Login()
 		name.Put("click_event", nbt.NewCompound().Put("action", "suggest_command").Put("command", "/tell "+insertion+" "))
 	}
-	hover := nbt.NewCompound().Put("action", "show_entity").Put("id", string(kind)).Put("uuid", uuidTag(e.UUID)).Put("name", c.plainName(e).Value)
+	hover := nbt.NewCompound().Put("action", "show_entity").Put("id", string(kind)).Put("uuid", entity.UUID(e.UUID).Ints()).Put("name", c.plainName(e).Value)
 	return text.Text{Value: name.Put("insertion", insertion).Put("hover_event", hover)}
 }
 

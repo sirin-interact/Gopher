@@ -29,7 +29,7 @@ func (a *API) Skipping(l *tick.Level, clock key.Key, own bool, why Skip, ticks *
 // SpawnMoved tells where the spawn of a world was.
 func (a *API) SpawnMoved(l *tick.Level, was geom.BlockPos, look geom.Rot) {
 	if a.bus.Wants(event.KindSpawnMoved) {
-		a.bus.Fire(&event.SpawnMoved{W: int32(l.Index), Was: at(int32(l.Index), geom.Vec3{X: float64(was.X), Y: float64(was.Y), Z: float64(was.Z)}, look)})
+		a.bus.Fire(&event.SpawnMoved{W: int32(l.Index), Was: at(int32(l.Index), was.Corner(), look)})
 	}
 }
 

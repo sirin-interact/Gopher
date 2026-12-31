@@ -440,9 +440,7 @@ func (c cells) all() iter.Seq[geom.BlockPos] {
 	}
 }
 
-func blockAt(p geom.Vec3) geom.BlockPos {
-	return geom.BlockPos{X: int32(math.Floor(p.X)), Y: int32(math.Floor(p.Y)), Z: int32(math.Floor(p.Z))}
-}
+func blockAt(p geom.Vec3) geom.BlockPos { return p.Block() }
 
 // isInside tells the blocks around an entity that it is there.
 func (s *Entities) isInside(l *tick.Level, id entity.ID) {

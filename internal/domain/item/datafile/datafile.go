@@ -64,10 +64,7 @@ func opened(v any) any {
 	case *nbt.List:
 		l := make([]any, v.Len())
 		for i, x := range v.Items {
-			if c, ok := x.(*nbt.Compound); ok && c.Len() == 1 && c.Has("") {
-				_, x = c.At(0)
-			}
-			l[i] = opened(x)
+			l[i] = opened(nbt.Unwrap(x))
 		}
 		return l
 	}

@@ -67,7 +67,7 @@ func (s *Entities) loadBolt(e *entity.Entity, c *nbt.Compound) {
 	x := &Bolt{Life: number(c, "life", boltLife), Flashes: min(number(c, "flashes", 1+s.rand.Int32N(mostFlashes)), 1<<10)}
 	x.Effect, _ = c.Bool("visualOnly")
 	by, _ := c.Get("cause")
-	x.By, _ = uuidOf(by)
+	x.By, _ = entity.ReadUUID(by)
 	e.Logic = x
 }
 

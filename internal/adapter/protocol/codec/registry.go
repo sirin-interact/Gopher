@@ -63,7 +63,7 @@ func Set(reg key.Key) Shape {
 			if name, ok := v.(string); ok {
 				if tag, ok := strings.CutPrefix(name, "#"); ok {
 					e.VarInt(0)
-					e.Tag(reg, key.Key(canonical(tag)))
+					e.Tag(reg, key.Key(string(key.Named(tag))))
 					return
 				}
 				e.VarInt(2)
@@ -140,7 +140,7 @@ var TagName = Shape{
 			e.want("a tag", v)
 			return
 		}
-		e.Key(key.Key(canonical(tag)))
+		e.Key(key.Key(string(key.Named(tag))))
 	},
 	func(d *Decoder) any { return "#" + d.Identifier() },
 }
@@ -155,7 +155,7 @@ func Tagged(reg key.Key, layouts map[string]Shape) Shape {
 				return
 			}
 			name, _ := c.String("type")
-			s, ok := layouts[canonical(name)]
+			s, ok := layouts[string(key.Named(name))]
 			if !ok {
 				e.want("a type from "+string(reg), name)
 				return

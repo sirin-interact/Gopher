@@ -106,7 +106,7 @@ func (c *Commands) ConsoleSource(quiet bool) *Source {
 		s.Level = levels[0]
 		if c.env.Spawns != nil {
 			at := c.env.Spawns.WorldSpawn(s.Level)
-			s.Pos = geom.Vec3{X: float64(at.X), Y: float64(at.Y), Z: float64(at.Z)}
+			s.Pos = at.Corner()
 		}
 	}
 	return s

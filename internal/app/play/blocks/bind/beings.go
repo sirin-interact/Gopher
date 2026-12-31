@@ -150,7 +150,7 @@ func (b *Beings) LetGo(e *entity.Entity, how func(item.Stack) *registry.Dispense
 }
 
 func (b *Beings) Pour(l *tick.Level, at geom.BlockPos, bucket item.Stack) {
-	b.Ents.Hatch(l, nil, bucket, geom.Vec3{X: float64(at.X) + 0.5, Y: float64(at.Y), Z: float64(at.Z) + 0.5}, entities.FromBucket)
+	b.Ents.Hatch(l, nil, bucket, at.Foot(), entities.FromBucket)
 }
 
 func (b *Beings) Pop(l *tick.Level, p geom.BlockPos, s item.Stack) { b.Ents.Pop(l, p, s) }

@@ -435,13 +435,13 @@ func foxEats(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	s.foxHolds(e, m, left)
 	stew, _ := s.part(st, stewPart).(*nbt.List)
 	for c := range compounds(stew) {
-		s.AddEffect(e, Effect{ID: s.data.ID(effectTypes, canonical(first(c.String("id")))), Ticks: number(c, "duration", 160), Flags: Visible | Icon}, ByFood, nil)
+		s.AddEffect(e, Effect{ID: s.data.ID(effectTypes, key.Full(first(c.String("id")))), Ticks: number(c, "duration", 160), Flags: Visible | Icon}, ByFood, nil)
 	}
 	for c := range compounds(first(s.compoundPart(st, consumablePart).List("on_consume_effects"))) {
 		if !alive(e) || m.Dead() {
 			return
 		}
-		if kind, _ := c.String("type"); canonical(kind) == "minecraft:teleport_randomly" {
+		if kind, _ := c.String("type"); key.Full(kind) == "minecraft:teleport_randomly" {
 			s.foxVanishes(e, decimal(c, "diameter", 16))
 			continue
 		}

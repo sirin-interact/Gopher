@@ -267,7 +267,7 @@ func farmerPlants(s *Entities, e *entity.Entity, _ *Mob, d *deed) {
 		return
 	}
 	bag.Take(slot, 1)
-	s.sound(r.Level, geom.Vec3{X: float64(at.X), Y: float64(at.Y), Z: float64(at.Z)}, plantBy, sourceBlocks, 1, 1)
+	s.sound(r.Level, at.Corner(), plantBy, sourceBlocks, 1, 1)
 }
 
 func farmerFeeds(s *Entities, e *entity.Entity, _ *Mob, d *deed) {

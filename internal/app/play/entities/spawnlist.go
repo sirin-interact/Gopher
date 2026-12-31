@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
@@ -125,7 +126,7 @@ func (s *Entities) readHabitat(b []byte) (h habitat, err error) {
 	h = s.habitatOf(groups)
 	h.costs = map[registry.ID]spawnCost{}
 	for name, c := range costs {
-		if kind := s.Types.ID(canonical(name)); kind != registry.None {
+		if kind := s.Types.ID(key.Full(name)); kind != registry.None {
 			h.costs[kind] = spawnCost{c.Charge, c.Budget}
 		}
 	}
@@ -140,7 +141,7 @@ func (s *Entities) habitatOf(groups map[string][]spawnEntry) (h habitat) {
 			continue
 		}
 		for _, x := range list {
-			kind := s.Types.ID(canonical(x.Type))
+			kind := s.Types.ID(key.Full(x.Type))
 			if kind == registry.None || x.Weight <= 0 {
 				continue
 			}

@@ -154,7 +154,7 @@ func (b beings) Homing(p *entities.Player, h *entities.Homing) bool {
 func (a *API) homeAt(h *entities.Home) *Loc {
 	for _, l := range *a.levels.Load() {
 		if l != nil && l.Dim.Key == h.Dim {
-			place := at(int32(l.Index), geom.Vec3{X: float64(h.Pos.X), Y: float64(h.Pos.Y), Z: float64(h.Pos.Z)}, h.Rot)
+			place := at(int32(l.Index), h.Pos.Corner(), h.Rot)
 			return &place
 		}
 	}

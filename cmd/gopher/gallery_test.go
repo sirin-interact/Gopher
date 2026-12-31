@@ -76,7 +76,7 @@ func testGallery(t *testing.T, k *kit) {
 	alice.must("hang up a frame", alice.Press(soon(t), at(0, 1, -1), geom.South))
 	frame := alice.sees("minecraft:item_frame")
 	bob.sees("minecraft:item_frame")
-	if want := at(0, 1, 0); frame.Pos != (geom.Vec3{X: float64(want.X), Y: float64(want.Y), Z: float64(want.Z)}) {
+	if want := at(0, 1, 0); frame.Pos != (want.Corner()) {
 		t.Errorf("clients see the frame at %v, want %v", frame.Pos, want)
 	}
 	// A comparator behind the wall counts the turns.

@@ -209,7 +209,7 @@ const (
 func (s *Service) blowRaidHorn(l *land, r *raid, from geom.Vec3) {
 	horn := s.sound(from, "minecraft:event.raid.horn", raidHornSource, raidHornVolume, 1)
 	for _, p := range l.players {
-		way := minus(from, p.Body.Pos)
+		way := from.Minus(p.Body.Pos)
 		way.Y = 0
 		far := length(way)
 		if p.Client == nil || !s.here(l, p.Entity) || !r.bar.viewers[p.ID] && far > raidHornReach {
@@ -217,7 +217,7 @@ func (s *Service) blowRaidHorn(l *land, r *raid, from geom.Vec3) {
 		}
 		heard := *horn
 		if heard.At = p.Body.Pos; far > 0 {
-			heard.At = plus(p.Body.Pos, times(way, raidHornAway/far))
+			heard.At = p.Body.Pos.Plus(way.Times(raidHornAway / far))
 		}
 		p.Client.Send(&heard)
 	}

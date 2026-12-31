@@ -530,14 +530,8 @@ func (t *thought) staredAt(p *Player) bool {
 	if n < tiny {
 		return false
 	}
-	look := direction(geom.Rot{Yaw: p.facing, Pitch: p.Body.Rot.Pitch})
+	look := geom.Rot{Yaw: p.facing, Pitch: p.Body.Rot.Pitch}.Direction()
 	return (look.X*d.X+look.Y*d.Y+look.Z*d.Z)/n > 1-gazeWidth/n && t.sees(p.Entity)
-}
-
-// direction returns where somebody looks.
-func direction(r geom.Rot) geom.Vec3 {
-	yaw, pitch := float64(r.Yaw)*math.Pi/180, float64(r.Pitch)*math.Pi/180
-	return geom.Vec3{X: -math.Sin(yaw) * math.Cos(pitch), Y: -math.Sin(pitch), Z: math.Cos(yaw) * math.Cos(pitch)}
 }
 
 // notices makes an enderman attack players who go on looking into its eyes, and whom it sees while it is angry at them.
@@ -803,7 +797,7 @@ func putsBlock(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	if s.feeling != nil {
 		state, stays = s.feeling.Settles(r.Level, p, state)
 	}
-	box := geom.AABB{Min: geom.Vec3{X: float64(p.X), Y: float64(p.Y), Z: float64(p.Z)}, Max: geom.Vec3{X: float64(p.X) + 1, Y: float64(p.Y) + 1, Z: float64(p.Z) + 1}}
+	box := geom.AABB{Min: p.Corner(), Max: geom.Vec3{X: float64(p.X) + 1, Y: float64(p.Y) + 1, Z: float64(p.Z) + 1}}
 	free := true
 	r.ents.InBox(box, func(*entity.Entity) bool { free = false; return false })
 	if free && stays && (state == 0 || s.change(e, p, state)) { // a flower on stone is lost

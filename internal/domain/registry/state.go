@@ -114,11 +114,7 @@ func (d *Data) AppendState(dst []byte, s State) []byte {
 // ParseState reads the form AppendState writes. Properties that are left out keep their default.
 func (d *Data) ParseState(text string) (State, error) {
 	name, props, bracket := strings.Cut(text, "[")
-	k := key.Key(name)
-	if !strings.Contains(name, ":") {
-		k = key.MC(name)
-	}
-	id := d.ID("minecraft:block", k)
+	id := d.ID("minecraft:block", key.Named(name))
 	if id == None {
 		return 0, fmt.Errorf("unknown block %q", name)
 	}

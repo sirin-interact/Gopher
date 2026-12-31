@@ -70,7 +70,7 @@ func (x *DeadPiglin) load(s *Entities, _ *entity.Entity, c *nbt.Compound) {
 	if _, known := c.Get("anger_end_time"); !known {
 		x.older = number(c, "AngerTime", 0)
 		if v, ok := c.Get("AngryAt"); ok && x.older > 0 {
-			x.At, _ = uuidOf(v)
+			x.At, _ = entity.ReadUUID(v)
 		}
 	}
 }

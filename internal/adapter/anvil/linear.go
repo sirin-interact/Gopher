@@ -16,6 +16,8 @@ import (
 	"sync/atomic"
 
 	"github.com/klauspost/compress/zstd"
+
+	"github.com/sirin-interact/gopher/internal/platform/filesys"
 )
 
 // The Linear format keeps many chunks of a region in one stream. Its numbers are big endian.
@@ -227,7 +229,7 @@ func cut(b []byte, n int) []byte {
 // FromLinear makes a region file in the folder to of one in the Linear format. A server that has changed its format has both kinds next to each
 // other, so the newer one of two chunks counts.
 func FromLinear(name, to string) (err error) {
-	content, err := readFile(name)
+	content, err := filesys.Read(name)
 	if err != nil {
 		return err
 	}

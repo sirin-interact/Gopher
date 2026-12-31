@@ -13,6 +13,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/port"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
@@ -111,7 +112,7 @@ func TestModesThatAreForced(t *testing.T) {
 func TestAdmission(t *testing.T) {
 	r := newRig(t, func(o *Options) { o.Settings.Max = 2 })
 	bans, addresses := r.access.Bans, r.access.AddressBans
-	id := func(name string) string { return dashed(profile(name).ID) }
+	id := func(name string) string { return entity.UUID(profile(name).ID).String() }
 	expect := func(name, reason string) {
 		t.Helper()
 		v := r.admit(r.attempt(name))
@@ -622,7 +623,7 @@ func TestTheListsAreAskedAgainWhenAPlayerEnters(t *testing.T) {
 		}
 	}
 	a, b, c, banned := admitted("A"), admitted("B"), admitted("C"), admitted("Banned")
-	r.access.Bans.Put(port.Access{ID: dashed(banned.Profile.ID), Reason: "late"})
+	r.access.Bans.Put(port.Access{ID: entity.UUID(banned.Profile.ID).String(), Reason: "late"})
 	enter(banned, "multiplayer.disconnect.banned.reason late")
 	enter(a, "")
 	enter(b, "")

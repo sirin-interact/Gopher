@@ -115,7 +115,7 @@ func (r *Reader) tracks(line key.Key) map[key.Key]track {
 	for name, said := range x.Tracks {
 		if t, ok := r.attribute(name).readTrack(said); ok {
 			t.clock, t.period = cmp.Or(x.Clock, Days), x.Period
-			all[full(name)] = t
+			all[key.Named(string(name))] = t
 		}
 	}
 	return all
@@ -125,29 +125,22 @@ func (r *Reader) timelines(said json.RawMessage) (list []key.Key) {
 	var one string
 	if json.Unmarshal(said, &list) == nil || json.Unmarshal(said, &one) != nil {
 		for i, name := range list {
-			list[i] = full(name)
+			list[i] = key.Named(string(name))
 		}
 		return list
 	}
 	tag, isTag := strings.CutPrefix(one, "#")
 	if !isTag {
-		return []key.Key{full(key.Key(one))}
+		return []key.Key{key.Named(string(key.Key(one)))}
 	}
-	for _, id := range r.data.TagsOf(timelines)[full(key.Key(tag))] {
+	for _, id := range r.data.TagsOf(timelines)[key.Named(string(key.Key(tag)))] {
 		list = append(list, r.data.Reg[timelines].Key(id))
 	}
 	return list
 }
 
-func full(name key.Key) key.Key {
-	if !strings.Contains(string(name), ":") {
-		return key.MC(string(name))
-	}
-	return name
-}
-
 func (r *Reader) attribute(name key.Key) *Attribute {
-	name = full(name)
+	name = key.Named(string(name))
 	a := r.known[name]
 	if a == nil {
 		a = &Attribute{}
@@ -158,7 +151,7 @@ func (r *Reader) attribute(name key.Key) *Attribute {
 
 // Attribute returns the attribute of a name. One that the version does not know has no value anywhere.
 func (r *Reader) Attribute(name key.Key) *Attribute {
-	if a := r.known[full(name)]; a != nil {
+	if a := r.known[key.Named(string(name))]; a != nil {
 		return a
 	}
 	return &Attribute{}
