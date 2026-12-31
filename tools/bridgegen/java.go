@@ -209,7 +209,7 @@ func (s *schema) javaLayout() []byte {
 		{"CTL_HEAD", ring.CtlHead}, {"CTL_CONSUMER", ring.CtlConsumer}, {"CTL_PRODUCER", ring.CtlProducer}, {"OFF_SECTIONS", ring.OffSections},
 		{"SECTIONS", ring.Sections}, {"OFF_LATENCIES", ring.OffLatencies},
 		{"OFF_PLAYER_WORLDS", ring.OffPlayerWorlds}, {"OFF_INVENTORIES", ring.OffInventories},
-		{"OFF_INPUTS", ring.OffInputs}, {"PLAYER_SLOTS", ring.PlayerSlots},
+		{"OFF_INPUTS", ring.OffInputs}, {"OFF_ATTRIBUTES", ring.OffAttributes}, {"PLAYER_SLOTS", ring.PlayerSlots},
 		{"OFF_DATA", ring.OffData}, {"CALL_FLAG", ring.CallFlag}, {"MAIN_CHANNEL", ring.MainChannel}, {"ASYNC_CHANNEL", ring.AsyncChannel},
 		{"PACKET_CHANNEL", ring.PacketChannel}, {"PACKET_OPEN", ring.PacketOpen}, {"PACKET_ANSWER", ring.PacketAnswer}, {"PACKET_IN", ring.PacketIn},
 		{"PACKET_OUT", ring.PacketOut}, {"PACKET_INJECT", ring.PacketInject}, {"PACKET_MARK", ring.PacketMark}, {"PACKET_DIVERT", ring.PacketDivert},

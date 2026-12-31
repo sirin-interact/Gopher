@@ -119,10 +119,10 @@ func (w *worker) move(dst []byte, t *tracked) []byte {
 	return w.speed(dst, t)
 }
 
-// speed appends the velocity when it changed. Players tell theirs themselves.
+// speed appends the velocity when it changed. Players tell theirs themselves, and withers steer by themselves.
 func (w *worker) speed(dst []byte, t *tracked) []byte {
 	m, v := &t.motion, t.entity.Body.Vel
-	if t.owner == nil || m.urgent {
+	if t.owner == nil && !t.steers || m.urgent {
 		dx, dy, dz := v.X-m.velocity.X, v.Y-m.velocity.Y, v.Z-m.velocity.Z
 		change := dx*dx + dy*dy + dz*dz
 		if m.urgent || change > leastSpeed || change > 0 && v == (geom.Vec3{}) {

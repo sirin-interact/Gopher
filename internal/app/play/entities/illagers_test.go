@@ -180,8 +180,10 @@ func TestCaptains(t *testing.T) {
 		for _, w := range []struct {
 			name   string
 			raid   int32
+			near   bool // to any raid, which counts instead of its own
 			bottle int32
-		}{{"pillager", 0, 1}, {"pillager", 3, 0}, {"vindicator", 0, 0}} {
+		}{{"pillager", 0, false, 1}, {"pillager", 3, false, 1}, {"pillager", 0, true, 0}, {"pillager", 3, true, 0}, {"vindicator", 0, false, 0}} {
+			b.WatchRaids(func(o *entity.Entity) bool { return w.near })
 			e, _ := b.put(w.name, 1.5, 64, 1.5)
 			b.patrols(e, true, nil)
 			b.Enlist(e, w.raid, 1)
@@ -678,10 +680,13 @@ func TestRaidersCheer(t *testing.T) {
 		for _, name := range raiderNames {
 			e, _ := b.put(name, 0.5, 64, 0.5)
 			b.Enlist(e, 1, 1)
-			cries, hops := 0, 0
+			cries, hops, at := 0, 0, geom.Vec3{}
 			for i := range 2000 {
-				if i == 1000 {
+				switch i {
+				case 1000:
 					b.Cheer(e, true)
+				case 1200: // it has come to the end of its way
+					RaiderOf(e).Goal, at = &geom.BlockPos{X: 60, Y: 64}, e.Body.Pos
 				}
 				ground := e.Body.OnGround
 				b.audience.near = nil
@@ -697,6 +702,9 @@ func TestRaidersCheer(t *testing.T) {
 				if i == 999 && (cries > 0 || hops > 0) {
 					t.Errorf("%s cheers without a reason", name)
 				}
+			}
+			if way := math.Hypot(e.Body.Pos.X-at.X, e.Body.Pos.Z-at.Z); way > 0.01 {
+				t.Errorf("%s walks %v blocks while it cheers", name, way)
 			}
 			equal(t, name+" cries out", cries > 0, name != "illusioner")
 			equal(t, name+" jumps", hops > 0, name == "witch" || name == "pillager" || name == "ravager")
@@ -729,6 +737,12 @@ func TestRaidersStayForTheirRaid(t *testing.T) {
 		}
 		b.pass(20)
 		equal(t, "is there after its raid when its land is loaded again", alive(e), false)
+
+		e, _ = b.put("vindicator", far.X, far.Y, far.Z)
+		b.Enlist(e, 1, 1)
+		b.Unlist(e)
+		b.pass(20)
+		equal(t, "is there after it has left its raid", alive(e), false)
 
 		for _, beyond := range []int32{0, 32} {
 			set := b.rooms[0].set
@@ -826,11 +840,38 @@ func TestAloneRaiders(t *testing.T) {
 	inIllagerLabs(t, func(t *testing.T, b *lab) {
 		e, m := b.put("pillager", 40.5, 64, 0.5)
 		b.join("Anna", 0.5, 64, 0.5)
-		m.Still = true
+		m.Still = true // it counts two ticks for three of those with a will
 		b.pass(900)
-		equal(t, "ticks alone", Alone(e), 900)
-		m.Stays = true
-		equal(t, "ticks alone of one that never vanishes", Alone(e), 0)
+		equal(t, "ticks alone", Alone(e), 600)
+		b.pass(watchEvery)
+		equal(t, "ticks alone, with the one that is not over", Alone(e), 603)
+		m.Stays, m.mind.idle = true, 0
+		b.pass(60)
+		equal(t, "ticks alone of one that never vanishes", Alone(e), map[bool]int32{true: 40}[b.data.Version.Data >= staysRest])
+		m.Still = false
+		m.SetBase(b.known.speed, 0)
+		b.pass(60)
+		equal(t, "ticks alone with a will", Alone(e), map[bool]int32{true: 100}[b.data.Version.Data >= staysRest])
+	})
+}
+
+func TestRaidersTellTheirState(t *testing.T) {
+	inIllagerLabs(t, func(t *testing.T, b *lab) {
+		for _, name := range raiderNames {
+			e, m := b.put(name, 0.5, 64, 0.5)
+			for _, field := range []string{"Wave", "CanJoinRaid", "PatrolLeader", "Patrolling"} {
+				equal(t, name+" saves "+field, b.Save(e).Has(field), true)
+			}
+			slot := b.Types.Of(e.Type, "Raider", "IS_CELEBRATING")
+			b.Cheer(e, false)
+			equal(t, name+" tells that it does not cheer", e.Meta[slot], any(nil))
+			b.Cheer(e, true)
+			equal(t, name+" cheers", e.Meta[slot], any(true))
+			m.Still = true
+			b.Cheer(e, true)
+			equal(t, name+" cheers without a will", e.Meta[slot], any(false))
+			b.exit(e, entity.Discarded)
+		}
 	})
 }
 

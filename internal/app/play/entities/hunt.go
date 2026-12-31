@@ -169,6 +169,13 @@ func TargetOf(e *entity.Entity) entity.ID {
 	return 0
 }
 
+// Hunts notes whom a being hunts that somebody else moves, 0 for nobody.
+func Hunts(e *entity.Entity, whom entity.ID) {
+	if m, ok := e.Logic.(*Mob); ok {
+		m.mind.target = whom
+	}
+}
+
 // strikesBack makes a being hunt whoever hurt it, for a long time also without seeing them. With calls it asks its own kind for help.
 func strikesBack(rank int8, calls bool) goal {
 	return goal{name: "hurt_by", rank: rank, uses: aims, begin: func(t *thought) bool {

@@ -2,6 +2,7 @@ package gopher.live.entity;
 
 import gopher.gen.Item;
 import gopher.gen.Num;
+import gopher.live.Enums;
 import gopher.live.FieldTable;
 import gopher.live.Live;
 import gopher.live.inventory.Mirrors;
@@ -27,6 +28,7 @@ import org.bukkit.block.BlockFace;
 import org.bukkit.block.data.BlockData;
 import org.bukkit.entity.ArmorStand;
 import org.bukkit.entity.Entity;
+import org.bukkit.entity.ExperienceOrb.SpawnReason;
 import org.bukkit.entity.FallingBlock;
 import org.bukkit.entity.LightningStrike;
 import org.bukkit.entity.Player;
@@ -44,6 +46,31 @@ public final class ThingTraits {
 
         public static Inventory getInventory(HostEntity self) {
             return Live.inventories().of(self, 0);
+        }
+    }
+
+    public static final class OfExperienceOrb {
+        private OfExperienceOrb() {}
+
+        private static Compound origin(HostEntity self) {
+            return self.field("Paper.ExpData") instanceof Compound data ? data : Compound.EMPTY;
+        }
+
+        public static SpawnReason getSpawnReason(HostEntity self) {
+            return origin(self).get("reason") instanceof String name
+                    ? Enums.named(SpawnReason.class, name, SpawnReason.UNKNOWN) : SpawnReason.UNKNOWN;
+        }
+
+        public static boolean isFromBottle(HostEntity self) {
+            return getSpawnReason(self) == SpawnReason.EXP_BOTTLE;
+        }
+
+        public static UUID getSourceEntityId(HostEntity self) {
+            return FieldTable.uuid(origin(self).get("source"));
+        }
+
+        public static UUID getTriggerEntityId(HostEntity self) {
+            return FieldTable.uuid(origin(self).get("trigger"));
         }
     }
 

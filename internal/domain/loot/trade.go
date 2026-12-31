@@ -64,7 +64,7 @@ func (p *parser) tradeSet(n datafile.Node) tradeSet {
 	for _, v := range n.Field("trades").List() {
 		names := []string{v.Name()}
 		if tag, ok := strings.CutPrefix(names[0], "#"); ok {
-			names = p.tagged(v, "villager_trade", key.Key(tag), nil, 0)
+			names = p.tagged(v, "villager_trade", key.Key(tag))
 		}
 		for _, name := range names {
 			doc, err := p.file("villager_trade", key.Key(name))
@@ -80,27 +80,49 @@ func (p *parser) tradeSet(n datafile.Node) tradeSet {
 	return s
 }
 
-// tagged reads the names in a tag file. Trades and loot tables are no registries, so their tags are not in the version data.
-func (p *parser) tagged(at datafile.Node, kind string, name key.Key, dst []string, depth int) []string {
-	doc, err := p.file("tags/"+kind, name)
-	if err != nil || depth > maxDepth {
-		at.Failf("%s tag %s cannot be read", kind, name)
-		return dst
-	}
-	for _, v := range doc.Field("values").List() {
-		if v.IsObject() {
-			v = v.Field("id")
+// tagged reads the names in a tag file, each once. Trades and loot tables are no registries, so their tags are not in the version data.
+func (p *parser) tagged(at datafile.Node, kind string, tag key.Key) (names []string) {
+	open := map[string]bool{} // what was seen, and whether it is a tag that is still being read
+	var read func(key.Key)
+	read = func(tag key.Key) {
+		doc, err := p.file("tags/"+kind, tag)
+		if err != nil {
+			at.Failf("%s tag %s cannot be read", kind, tag)
+			return
 		}
-		if tag, ok := strings.CutPrefix(v.Name(), "#"); ok {
-			dst = p.tagged(at, kind, key.Key(tag), dst, depth+1)
-		} else {
-			dst = append(dst, v.Name())
+		open["#"+string(tag)] = true
+		for _, v := range doc.Field("values").List() {
+			needed := true
+			if v.IsObject() {
+				needed, v = v.Field("required").BoolOr(true), v.Field("id")
+			}
+			name, folder := v.Name(), kind
+			inner, nested := strings.CutPrefix(name, "#")
+			if nested {
+				folder = "tags/" + kind
+			}
+			if loop, seen := open[name]; seen {
+				if loop && needed {
+					at.Failf("%s tag %s leads back to itself", kind, inner)
+				}
+				continue
+			}
+			if _, there := p.document(folder, key.Key(inner)); !needed && !there {
+				continue
+			}
+			if nested {
+				read(key.Key(inner))
+			} else {
+				names = append(names, name)
+			}
+			open[name] = false
+		}
+		if doc.Err() != nil {
+			at.Failf("%s tag %s: %v", kind, tag, doc.Err())
 		}
 	}
-	if doc.Err() != nil {
-		at.Failf("%s tag %s: %v", kind, name, doc.Err())
-	}
-	return dst
+	read(tag)
+	return names
 }
 
 func (p *parser) trade(n datafile.Node) trade {

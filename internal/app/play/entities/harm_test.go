@@ -109,7 +109,7 @@ func TestGiversOfEffects(t *testing.T) {
 		{"a cloud of a zombie", "lingering_potion", zombie, "area_effect_cloud"}, {"a cloud of nobody", "lingering_potion", nil, "area_effect_cloud"},
 		{"an arrow of a zombie", "arrow", zombie, "zombie"}, {"an arrow of nobody", "arrow", nil, "arrow"},
 	} {
-		h.givers = nil
+		p.pause, h.givers = 0, nil // or the second arrow falls through it
 		shot := Shot{Kind: b.Types.ID(key.MC(c.kind)), Item: b.potion("tipped_arrow", "swiftness"), By: c.by, At: geom.Vec3{X: 0.5, Y: 67, Z: 0.5}, Way: geom.Vec3{Y: -1}, Force: 1}
 		if strings.HasSuffix(c.kind, "potion") {
 			shot.Item, shot.At.X = b.potion(c.kind, "swiftness"), 1.5 // beside it

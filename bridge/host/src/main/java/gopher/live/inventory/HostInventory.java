@@ -204,6 +204,9 @@ public abstract class HostInventory extends SlotInventory {
         if (info.at() != null) {
             return Places.toJava(info.at());
         }
+        if (type == InventoryType.CRAFTING && holder instanceof HumanEntity player) {
+            return player.getLocation();
+        }
         return holder == null && getHolder() instanceof Entity entity ? entity.getLocation() : null;
     }
 
