@@ -71,9 +71,7 @@ public final class Newcomers {
     }
 
     private static EntityType typeOf(Object official) {
-        Object key = call(constant(type("core.registries.BuiltInRegistries"), "ENTITY_TYPE"), "getKey",
-                call(official, "getType"));
-        return Registry.ENTITY_TYPE.get(Bridges.fromOfficialNamespacedKey(key));
+        return Constants.ofEntityType(call(official, "getType"));
     }
 
     private static Location placeOf(Object official) {
@@ -103,9 +101,9 @@ public final class Newcomers {
         }
     }
 
-    private static Compound saved(Object official) {
-        Object output = Official.callStatic(type("world.level.storage.TagValueOutput"), "createWithContext",
-                constant(type("util.ProblemReporter"), "DISCARDING"), Internals.hollow().data().access);
+    /** What the game would write into the file of the world. */
+    static Compound saved(Object official) {
+        Object output = TileAccess.output(Internals.hollow().data().access);
         call(official, "saveWithoutId", output);
         return Bridges.fromTag(call(output, "buildResult"));
     }

@@ -43,13 +43,22 @@ final class Official {
     private static final class Members {
         final Map<String, List<Candidate<Method>>> methods = new ConcurrentHashMap<>();
         final Map<String, Field> fields = new ConcurrentHashMap<>();
+        final Map<String, Boolean> known = new ConcurrentHashMap<>();
     }
+
+    /** By the short names. They all come from the loader of this class and stay as long as it does. */
+    private static final Map<String, Class<?>> TYPES = new ConcurrentHashMap<>();
 
     private Official() {}
 
     /** A class of the game, without the common start of its name. */
     static Class<?> type(String name) {
-        return named(Differences.here().type(ROOT + name));
+        Class<?> known = TYPES.get(name);
+        if (known == null) {
+            known = named(Differences.here().type(ROOT + name));
+            TYPES.put(name, known);
+        }
+        return known;
     }
 
     static Class<?> named(String name) {
@@ -203,6 +212,10 @@ final class Official {
     }
 
     static boolean hasField(Class<?> type, String name) {
+        return MEMBERS.get(type).known.computeIfAbsent(name, ignored -> declares(type, name));
+    }
+
+    private static boolean declares(Class<?> type, String name) {
         for (Class<?> current = type; current != null; current = current.getSuperclass()) {
             for (Field field : current.getDeclaredFields()) {
                 if (field.getName().equals(name)) {

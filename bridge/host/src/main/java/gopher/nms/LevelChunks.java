@@ -58,9 +58,6 @@ public final class LevelChunks {
             .asType(MethodType.methodType(Object[].class, Object.class));
     private static final MethodHandle HOME = Official.getter(type("world.level.chunk.ChunkAccess"), "lentWorld");
     private static final MethodHandle PLACE = Official.getter(SECTION, "lentPlace");
-    /** The official states by their numbers, which are the same as ours. */
-    private static final Object[] KNOWN = new Object[Values.current().blocks().states().count()];
-
     private static final Map<Object, BitSet> SOLID = new ConcurrentHashMap<>();
 
     private static final Cache<Spot, Object> CHUNKS =
@@ -166,7 +163,7 @@ public final class LevelChunks {
             return fluidState(chunk, create(type("core.BlockPos"), x, y, z));
         }
         return home(chunk) == null ? call(chunk, Grafts.REPLACED + "getFluidState", x, y, z)
-                : call(official(home(chunk).stateAt(baseX(chunk) + (x & 15), y, baseZ(chunk) + (z & 15))), "getFluidState");
+                : call(Bridges.toOfficialState(home(chunk).stateAt(baseX(chunk) + (x & 15), y, baseZ(chunk) + (z & 15))), "getFluidState");
     }
 
     /** Answers what was there, or null when nothing has changed. Neighbours hear nothing of it. */
@@ -294,9 +291,10 @@ public final class LevelChunks {
     @SuppressWarnings("unchecked")
     private static BitSet solid(Object kind) {
         Predicate<Object> counts = (Predicate<Object>) call(kind, "isOpaque");
-        BitSet solid = new BitSet(KNOWN.length);
-        for (int i = 0; i < KNOWN.length; i++) {
-            solid.set(i, counts.test(official(i)));
+        int states = Values.current().blocks().states().count();
+        BitSet solid = new BitSet(states);
+        for (int i = 0; i < states; i++) {
+            solid.set(i, counts.test(Bridges.toOfficialState(i)));
         }
         return solid;
     }
@@ -319,14 +317,6 @@ public final class LevelChunks {
     }
 
     // ---- sections ----
-
-    private static Object official(int state) {
-        Object known = KNOWN[state];
-        if (known == null) {
-            known = KNOWN[state] = call(constant(type("world.level.block.Block"), "BLOCK_STATE_REGISTRY"), "byId", state);
-        }
-        return known;
-    }
 
     public static Object sections(Object chunk) {
         Object[] sections = stored(chunk);
@@ -381,7 +371,7 @@ public final class LevelChunks {
         for (int i = 0; i < Sections.VOLUME; i++) {
             char state = states[states.length == 1 ? 0 : i];
             if (state != 0) { // which is air, like everything in a new section
-                Object old = (Object) PUT.invokeExact(section, i & 15, i >> 8, i >> 4 & 15, official(state), false);
+                Object old = (Object) PUT.invokeExact(section, i & 15, i >> 8, i >> 4 & 15, Bridges.toOfficialState(state), false);
             }
         }
         char[] biomes = Sections.chars(Live.core().blockBiomes(place.world.id(), place.x, place.y, place.z));

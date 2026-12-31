@@ -11,6 +11,7 @@ import com.google.gson.JsonObject;
 import gopher.boot.HostContext;
 import gopher.boot.pack.Pack;
 import gopher.boot.registry.Element;
+import gopher.live.world.HostWorld;
 import java.lang.invoke.MethodHandle;
 import java.util.HashMap;
 import java.util.List;
@@ -50,13 +51,32 @@ public final class LevelAccess {
         return Bukkit.getWorlds().getFirst().getFullTime();
     }
 
-    static Block block(Object level, Object position) {
+    static int x(Object position) {
         try {
-            return world(level).getBlockAt((int) X.invokeExact(position), (int) Y.invokeExact(position),
-                    (int) Z.invokeExact(position));
+            return (int) X.invokeExact(position);
         } catch (Throwable e) {
             throw Official.rethrow(e);
         }
+    }
+
+    static int y(Object position) {
+        try {
+            return (int) Y.invokeExact(position);
+        } catch (Throwable e) {
+            throw Official.rethrow(e);
+        }
+    }
+
+    static int z(Object position) {
+        try {
+            return (int) Z.invokeExact(position);
+        } catch (Throwable e) {
+            throw Official.rethrow(e);
+        }
+    }
+
+    static Block block(Object level, Object position) {
+        return world(level).getBlockAt(x(position), y(position), z(position));
     }
 
     public static void save(Object level, Object progress, boolean flush, boolean unlessSwitchedOff) {
@@ -64,7 +84,7 @@ public final class LevelAccess {
     }
 
     public static Object blockState(Object level, Object position) {
-        return Bridges.toOfficial(block(level, position).getBlockData());
+        return Bridges.toOfficialState(((HostWorld) world(level)).stateAt(x(position), y(position), z(position)));
     }
 
     public static Object fluidState(Object level, Object position) {

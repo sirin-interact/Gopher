@@ -9,6 +9,7 @@ import static gopher.nms.Official.type;
 import com.google.gson.JsonElement;
 import gopher.gen.Item;
 import gopher.live.world.state.BlockStates;
+import gopher.value.Values;
 import gopher.value.block.BlockForms;
 import gopher.value.block.HostBlockData;
 import gopher.value.item.HostStack;
@@ -250,7 +251,20 @@ public final class Bridges {
     }
 
     static Object toOfficial(BlockData data) {
-        return call(constant(type("world.level.block.Block"), "BLOCK_STATE_REGISTRY"), "byId", ((HostBlockData) data).state());
+        return toOfficialState(((HostBlockData) data).state());
+    }
+
+    static Object toOfficialState(int state) {
+        Object known = States.KNOWN[state];
+        if (known == null) {
+            known = States.KNOWN[state] = call(constant(type("world.level.block.Block"), "BLOCK_STATE_REGISTRY"), "byId", state);
+        }
+        return known;
+    }
+
+    /** The official states by their numbers, which are the same as ours. */
+    private static final class States {
+        private static final Object[] KNOWN = new Object[Values.current().blocks().states().count()];
     }
 
     /** The colour of a team, which must not have others than these. */
