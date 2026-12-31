@@ -582,3 +582,35 @@ func TestLootedBoxesStayLooted(t *testing.T) {
 		}
 	})
 }
+
+// swindler is a plugin that exchanges what is in the hand while it is placed.
+type swindler struct {
+	blocks.Listener
+	swap func()
+}
+
+func (x swindler) Placing(p blocks.Player, at blocks.Place, old registry.State, more []blocks.Change, against geom.BlockPos, off bool) bool {
+	x.swap()
+	return x.Listener.Placing(p, at, old, more, against, off)
+}
+
+// TestTheBoxThatIsTakenIsPlaced: the full box is in another slot by then, and must not be on the ground as well.
+func TestTheBoxThatIsTakenIsPlaced(t *testing.T) {
+	var swap func()
+	eachShop(t, func(t *testing.T, s *shop) {
+		full := s.made("red_shulker_box", `"minecraft:container":[{slot:0,item:{id:"minecraft:book",count:1}}]`, 1)
+		s.put(at, "air")
+		s.me.SetHeld(false, full)
+		swap = func() {
+			s.own.Set(20, full)
+			s.me.SetHeld(false, s.made("red_shulker_box", "", 1))
+		}
+		s.click(block.Next(at, geom.Down))
+		if !s.me.Held(false).Empty() || s.entity(at) == nil {
+			t.Fatalf("the hand has %+v", s.me.Held(false))
+		}
+		if got := s.stored(at); len(got) != 0 {
+			t.Errorf("the box in the world has %v, and that in the inventory as well", got)
+		}
+	}, func(e *blocks.Env) { e.Listener = swindler{e.Listener, func() { swap() }} })
+}
