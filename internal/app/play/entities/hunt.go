@@ -63,10 +63,18 @@ func keeps(t *thought) bool {
 	}
 	if t.sees(o) {
 		m.lost = 0
-	} else if m.lost++; m.lost > forgets {
+	} else if m.lost++; m.lost > forgets*t.reviews() {
 		return false
 	}
 	return true
+}
+
+// reviews is how often a being reconsiders its goals in two ticks.
+func (t *thought) reviews() int32 {
+	if t.m.kind.alert {
+		return 2
+	}
+	return 1
 }
 
 // persists is keeps for those that never forget somebody behind a wall.
@@ -272,7 +280,7 @@ func (s *Entities) Shows(e *entity.Entity, keen bool) float64 {
 
 // picksPlayer makes a being now and then hunt the closest player that it notices and that fits. when may be nil.
 func (t *thought) picksPlayer(sight float64, when func(*thought) bool, fits func(*thought, *Player) bool) bool {
-	if t.m.mind.dice.below(huntOdds) != 0 || when != nil && !when(t) {
+	if t.m.mind.dice.below(huntOdds*t.reviews()) != 0 || when != nil && !when(t) {
 		return false
 	}
 	var best *entity.Entity
@@ -305,7 +313,7 @@ func huntsPlayers(rank int8, when func(*thought) bool) goal {
 func hunts(rank int8, class string, when func(*thought) bool) goal {
 	return goal{name: "nearest_attackable", rank: rank, uses: aims, begin: func(t *thought) bool {
 		kinds := t.w.s.classes[class]
-		if t.m.mind.dice.below(huntOdds) != 0 || when != nil && !when(t) || !t.w.room.has(kinds) {
+		if t.m.mind.dice.below(huntOdds*t.reviews()) != 0 || when != nil && !when(t) || !t.w.room.has(kinds) {
 			return false
 		}
 		sight := t.sight()

@@ -112,7 +112,7 @@ func (x *Creaking) show(s *Entities, e *entity.Entity) {
 func creaking() *species {
 	k := &species{
 		hunts: []goal{creakingHunts(1)},
-		goals: []goal{creakingFreezes(0), staysAfloat(1), creakingReturns(1), creakingFights(2), stroll(5, 0.3)},
+		goals: []goal{creakingFreezes(0), staysAfloat(1), creakingReturns(1), creakingFights(2), strolls(5, 0.3, 2*strollOdds)},
 		costs: path.Plain, act: creakingLives, voice: "creaking", calls: 80, prowls: true,
 		nature: func() nature { return &Creaking{} }, hooks: hooks{keen: true, alert: true},
 	}

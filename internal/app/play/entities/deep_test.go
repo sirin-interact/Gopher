@@ -1774,6 +1774,42 @@ func TestCreakingIsNotPushed(t *testing.T) {
 	})
 }
 
+// What a hit does besides its damage does not move a creaking either that somebody looks at.
+func TestWatchedCreakingsAreNotThrown(t *testing.T) {
+	inTheDeep(t, func(t *testing.T, b *lab, _ *testSky) {
+		p, _ := b.join("Anna", 0.5, 64, 6.5)
+		for yaw, moves := range map[float32]bool{180: false, 0: true} {
+			b.Look(p.Entity, geom.Rot{Yaw: yaw})
+			e, m, _ := b.creaking(0.5, 0.5, nil)
+			m.mind.want = steering{}
+			b.pass(3)
+			b.Fling(e, p.Entity, ShovedByHit, 1, geom.Vec3{X: 1, Y: 1})
+			equal(t, "is thrown", e.Body.Vel.Y > 0.5, moves)
+			b.exit(e, entity.Discarded)
+		}
+	})
+}
+
+// A creaking makes up its mind in every tick, but forgets nobody sooner than others do.
+func TestCreakingsRememberAsLongAsOthers(t *testing.T) {
+	inTheDeep(t, func(t *testing.T, b *lab, _ *testSky) {
+		p, _ := b.join("Anna", 0.5, 64, 8.5)
+		b.Look(p.Entity, geom.Rot{Yaw: 0})
+		e, m, x := b.creaking(0.5, 0.5, nil)
+		x.awake = true
+		b.SetTarget(e, p.Entity, AimByPlugin)
+		b.pass(2)
+		m.SetBase(b.known.speed, 0)
+		b.blocks.Fill(-3, 64, 3, 3, 70, 3, "stone")
+		b.blocks.Fill(-3, 64, -3, 3, 70, -3, "stone")
+		b.blocks.Fill(-3, 64, -3, -3, 70, 3, "stone")
+		b.blocks.Fill(3, 64, -3, 3, 70, 3, "stone")
+		if n := b.until("it gives up", 100, func() bool { return m.mind.target == 0 }); n < 2*forgets-2 || n > 2*forgets+4 {
+			t.Errorf("it gives up after %d ticks", n)
+		}
+	})
+}
+
 func TestCreakingStaysAtHome(t *testing.T) {
 	inTheDeep(t, func(t *testing.T, b *lab, _ *testSky) {
 		heart := &geom.BlockPos{X: 0, Y: 64, Z: 0}
