@@ -76,6 +76,3 @@ func (s *Entities) busy(r *room, e *entity.Entity) string {
 	what, _ := a.Value(&x).(string)
 	return strings.TrimPrefix(what, "minecraft:")
 }
-
-// restingAt reports whether it is the time of the day in which a villager does nothing.
-func (s *Entities) restingAt(r *room, e *entity.Entity) bool { return s.busy(r, e) == "rest" }

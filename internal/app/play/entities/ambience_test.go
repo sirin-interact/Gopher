@@ -97,7 +97,6 @@ func TestTimelinesDecideAboutBeings(t *testing.T) {
 		}{{0, "rest", true}, {11999, "rest", false}, {12000, "work", true}, {23999, "work", false}, {24500, "rest", true}} {
 			sky.day = c.day
 			equal(t, "what villagers do", b.busy(r, e), c.what)
-			equal(t, "rests", b.restingAt(r, e), c.what == "rest")
 			equal(t, "patrols come", b.patrolsMay(r, p, geom.BlockPos{Y: 64}), c.patrols)
 		}
 		b.SetGrowth(e, forever)

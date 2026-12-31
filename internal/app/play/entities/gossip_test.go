@@ -201,6 +201,8 @@ func TestTenDrawsInATalk(t *testing.T) {
 func TestVillagersMeet(t *testing.T) {
 	inGossipLabs(t, func(t *testing.T, b *lab, now *int64) {
 		b.env.Clock = func(*tick.Level) int64 { return 5000 + int64(b.clock) }
+		b.place(-5, 64, -8, 11, 65, 8, "stone") // or they stroll away from each other
+		b.place(-4, 64, -7, 10, 65, 7, "air")
 		e, x := b.gossiper(0.5, 0.5)
 		o, y := b.gossiper(6.5, 0.5)
 		one, two := entity.UUID{1}, entity.UUID{2}
