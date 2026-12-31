@@ -112,3 +112,28 @@ func place(v Volume, i int) (x, y, z int32) {
 	x = int32(i / int(v.SZ))
 	return v.X + x*v.DX, v.Y + y*v.DY, v.Z + z*v.DZ
 }
+
+// TestFillOverwrites also looks far away, where the order of the products shows in the last bit.
+func TestFillOverwrites(t *testing.T) {
+	n := NewNormal(random.NewXoroshiro(5), Params{BaseAmplitude: 1, BaseOctave: -3, Modifiers: []float64{1, 1, 1, 1}})
+	for _, at := range []int32{0, 29_999_000, -29_999_000} {
+		for _, scale := range []float64{1, 0.7142857142857143, 1500, 3.3} {
+			v := Volume{X: at, Y: -64, Z: -at, SX: 9, SY: 60, SZ: 9, DX: 3, DY: 7, DZ: 5}
+			out := make([]float32, v.Len())
+			for i := range out {
+				out[i] = 7
+			}
+			n.Fill(out, &v, scale, scale)
+			for x := range v.SX {
+				for z := range v.SZ {
+					for y := range v.SY {
+						want := n.Get(float64(v.X+x*v.DX)*scale, float64(v.Y+y*v.DY)*scale, float64(v.Z+z*v.DZ)*scale)
+						if got := out[v.Index(x, y, z)]; math.Float32bits(got) != math.Float32bits(want) {
+							t.Fatalf("at %d scale %v, place %d %d %d: got %v, want %v", at, scale, x, y, z, got, want)
+						}
+					}
+				}
+			}
+		}
+	}
+}

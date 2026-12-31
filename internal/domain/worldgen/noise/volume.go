@@ -18,26 +18,24 @@ func (v *Volume) Index(x, y, z int32) int { return (int(x)*int(v.SZ)+int(z))*int
 // Fill writes every place of a volume into out, which holds v.Len() values and is overwritten.
 // The value of a place is n.Get(float64(blockX)*xz, float64(blockY)*y, float64(blockZ)*xz), bit for bit.
 func (n *Normal) Fill(out []float32, v *Volume, xz, y float64) {
+	clear(out[:v.Len()])
 	for l := range n.layers {
-		li := &n.layers[l]
-		f := li.frequency
-		switch {
-		case y == 0:
-			n.fillFlat(out, v, li, xz*f, y*f)
-		default:
-			n.fillColumns(out, v, li, xz*f, y*f)
+		if y == 0 {
+			fillFlat(out, v, &n.layers[l], xz)
+		} else {
+			fillColumns(out, v, &n.layers[l], xz, y)
 		}
 	}
 }
 
 // fillFlat adds an octave whose y does not change, one value per column, spread over the whole column.
-func (n *Normal) fillFlat(out []float32, v *Volume, li *layer, xz, y float64) {
+func fillFlat(out []float32, v *Volume, li *layer, xz float64) {
 	sz, sy := int(v.SZ), int(v.SY)
 	for k := range sz {
-		z := float64(v.Z+int32(k)*v.DZ) * xz
+		z := float64(v.Z+int32(k)*v.DZ) * xz * li.frequency
 		for i := range int(v.SX) {
-			x := float64(v.X+int32(i)*v.DX) * xz
-			val := float32(li.amplitude * li.noise.Get(x, y, z))
+			x := float64(v.X+int32(i)*v.DX) * xz * li.frequency
+			val := float32(li.amplitude * li.noise.Get(x, 0, z))
 			off := (i*sz + k) * sy
 			for j := range sy {
 				out[off+j] += val
@@ -46,13 +44,13 @@ func (n *Normal) fillFlat(out []float32, v *Volume, li *layer, xz, y float64) {
 	}
 }
 
-// fillColumns adds an octave to every place of a volume. The xz and the y are what one block of this octave is worth.
-func (n *Normal) fillColumns(out []float32, v *Volume, li *layer, xz, y float64) {
+// fillColumns adds an octave to every place of a volume. The scales are multiplied one after the other, as in Get: together they would round differently.
+func fillColumns(out []float32, v *Volume, li *layer, xz, y float64) {
 	sz, sy := int(v.SZ), int(v.SY)
 	for k := range sz {
-		z := float64(v.Z+int32(k)*v.DZ) * xz
+		z := float64(v.Z+int32(k)*v.DZ) * xz * li.frequency
 		for i := range int(v.SX) {
-			x := float64(v.X+int32(i)*v.DX) * xz
+			x := float64(v.X+int32(i)*v.DX) * xz * li.frequency
 			c := column{}
 			c.xz(li.noise, x, z)
 			c.add(out, li, v, (i*sz+k)*sy, y)
@@ -84,7 +82,7 @@ func (c *column) add(out []float32, li *layer, v *Volume, start int, y float64) 
 	n := li.noise
 	p := &n.p
 	for j := range int(v.SY) {
-		at := wrap(float64(v.Y+int32(j)*v.DY)*y + n.yo)
+		at := wrap(float64(v.Y+int32(j)*v.DY)*y*li.frequency) + n.yo
 		floor := math.Floor(at)
 		fy := float32(at - floor)
 		cell := int(floor) & 255
