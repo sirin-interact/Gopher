@@ -52,15 +52,14 @@ type Maker struct {
 
 // NewMaker returns a maker with memory of its own.
 func (d *Dimension) NewMaker() (*Maker, error) {
-	f, err := d.newFluids()
-	if err != nil {
-		return nil, err
-	}
 	size := int(d.Top-d.Bottom) << 8
-	return &Maker{
+	m := &Maker{
 		d: d, ground: d.Ground.Blocks(), calm: make([]uint8, d.Top-d.Bottom), open: make([]uint16, d.Top-d.Bottom), cells: make([]uint16, climate.Size(d.Height)), before: make([]uint16, size),
-		zoomer: climate.NewZoomer(d.Seed), fluids: f, painter: d.rules.newPainter(), digger: d.newDigger(),
-	}, nil
+		zoomer: climate.NewZoomer(d.Seed), painter: d.rules.newPainter(), digger: d.newDigger(),
+	}
+	var err error
+	m.fluids, err = d.newFluids(&m.context)
+	return m, err
 }
 
 // Make returns the ground of a chunk.
@@ -82,9 +81,13 @@ func (m *Maker) Make(cx, cz int32) *Ground {
 	m.levels(cx, cz)
 	var height [256]int32
 	d.measure(blocks, &height)
-	biome := func(x, y, z int32) uint16 {
-		y = min(max(y, d.Bottom), d.Bottom+d.Height-1)
-		return g.Biomes[(y-d.Bottom)<<8|z&15<<4|x&15]
+	biome := func(x, y, z int32) (uint16, int32) {
+		i := (min(max(y, d.Bottom), d.Bottom+d.Height-1)-d.Bottom)<<8 | z&15<<4 | x&15
+		b := g.Biomes[i]
+		for i -= 256; i >= 0 && g.Biomes[i] == b; i -= 256 {
+			y--
+		}
+		return b, y
 	}
 	m.painter.prepare(&m.context, cx, cz)
 	m.painter.paint(cx, cz, blocks, &height, &m.level, biome)
@@ -215,7 +218,7 @@ func (m *Maker) carvers(x, z int32) []*Carver {
 const lavaRises = 8
 
 // dig takes the caves out. Where one opens the ground, the dirt that is on top now becomes the surface.
-func (m *Maker) dig(cx, cz int32, blocks []uint16, height *[256]int32, biome func(x, y, z int32) uint16) {
+func (m *Maker) dig(cx, cz int32, blocks []uint16, height *[256]int32, biome func(x, y, z int32) (uint16, int32)) {
 	d := m.d
 	caves := m.digger.dig(cx, cz, m.carvers)
 	copy(m.before, blocks)
@@ -237,7 +240,7 @@ func (m *Maker) dig(cx, cz int32, blocks []uint16, height *[256]int32, biome fun
 
 // cover looks at one column from above for dirt below a floor that a cave has taken away. Water counts as it stood before, unless the cave
 // begins in the air above it.
-func (m *Maker) cover(cx, cz int32, column int, blocks []uint16, height *[256]int32, caves *mask, biome func(x, y, z int32) uint16) {
+func (m *Maker) cover(cx, cz int32, column int, blocks []uint16, height *[256]int32, caves *mask, biome func(x, y, z int32) (uint16, int32)) {
 	d := m.d
 	above, water, fresh, dry := 0, int32(none), false, false
 	for i := len(blocks) - 256 + column; i >= 0; i -= 256 {

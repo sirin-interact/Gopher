@@ -15,7 +15,8 @@ import (
 // none is the height of water where there is none.
 const none = math.MinInt32
 
-// rule turns ground into another block, or leaves it to the next rule.
+// rule turns ground into another block, or leaves it to the next rule. Like a condition it calls p.only when its answer is another one
+// further below in the same ground.
 type rule interface {
 	at(p *painter) (uint16, bool)
 }
@@ -228,7 +229,8 @@ func (r *reader) vein(raw json.RawMessage) (rule, error) {
 }
 
 func (v *vein) at(p *painter) (uint16, bool) {
-	d := p.veins[v.number][((p.x&15)<<4|p.z&15)*(p.w.Top-p.w.Bottom)+p.y-p.w.Bottom]
+	d, low := p.veins[v.number].at(p)
+	p.only(low)
 	if d <= 0 {
 		return 0, false
 	}
@@ -342,7 +344,7 @@ type (
 
 func (bare) holds(p *painter) bool         { return p.depth <= 0 }
 func (steep) holds(p *painter) bool        { return p.steep }
-func (aboveSurface) holds(p *painter) bool { return p.y >= p.level }
+func (aboveSurface) holds(p *painter) bool { return p.over(p.y, p.level) }
 
 // stoneDepth holds near the floor or the ceiling.
 type stoneDepth struct {
@@ -352,17 +354,23 @@ type stoneDepth struct {
 }
 
 func (c *stoneDepth) holds(p *painter) bool {
-	d, most := p.above, c.most
-	if c.ceiling {
-		d = p.below
-	}
+	most := c.most
 	if c.addDepth {
 		most += p.depth
 	}
 	if c.secondary != 0 {
 		most += int32((float64(p.secondary) + 1) / 2 * c.secondary)
 	}
-	return d <= most
+	if c.ceiling {
+		if p.below > most {
+			p.only(p.y - p.below + most + 1)
+		}
+		return p.below <= most
+	}
+	if p.above <= most {
+		p.only(p.y - most + p.above)
+	}
+	return p.above <= most
 }
 
 // water holds where there is none or it is not deep.
@@ -375,11 +383,11 @@ func (c *water) holds(p *painter) bool {
 	if p.water == none {
 		return true
 	}
-	y := p.y
-	if c.addStone {
-		y += p.above
+	least := p.water + c.offset + p.depth*c.multiplier
+	if c.addStone { // which is the same for the whole ground
+		return p.y+p.above >= least
 	}
-	return y >= p.water+c.offset+p.depth*c.multiplier
+	return p.over(p.y, least)
 }
 
 type above struct {
@@ -388,11 +396,11 @@ type above struct {
 }
 
 func (c *above) holds(p *painter) bool {
-	y := p.y
+	least := c.at + p.depth*c.multiplier
 	if c.addStone {
-		y += p.above
+		return p.y+p.above >= least
 	}
-	return y >= c.at+p.depth*c.multiplier
+	return p.over(p.y, least)
 }
 
 type threshold struct {
@@ -401,6 +409,7 @@ type threshold struct {
 }
 
 func (c *threshold) holds(p *painter) bool {
+	p.only(p.y)
 	return c.has(c.n.Get(float64(p.x), float64(p.y), float64(p.z)))
 }
 
@@ -434,7 +443,9 @@ func (c *fading) holds(p *painter) bool {
 	case p.y <= c.yes:
 		return true
 	case p.y >= c.no:
+		p.only(c.no)
 		return false
 	}
+	p.only(p.y)
 	return float64(c.dice.At(p.x, p.y, p.z).Float()) < 1-float64(p.y-c.yes)/float64(c.no-c.yes)
 }

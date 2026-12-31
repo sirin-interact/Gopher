@@ -31,8 +31,8 @@ func dimension(tb testing.TB, name string) (*Dimension, *oracle.Palette) {
 			Small: ids["minecraft:small_end_islands"], Barrens: ids["minecraft:end_barrens"],
 		}
 	} else {
-		p := &climate.Points{Functions: w.Climate}
 		var points []climate.Point
+		var of []uint16
 		for _, l := range oracle.Lines(tb, "out/"+version+"/parameters-"+name+".txt") {
 			f := strings.Fields(l)
 			n := func(i int) int64 { v, _ := strconv.ParseInt(f[i], 10, 64); return v }
@@ -42,10 +42,9 @@ func dimension(tb testing.TB, name string) (*Dimension, *oracle.Palette) {
 			}
 			c.Min[6], c.Max[6] = n(12), n(12)
 			points = append(points, c)
-			p.Biomes = append(p.Biomes, ids[f[13]])
+			of = append(of, ids[f[13]])
 		}
-		p.Tree = climate.NewTree(points)
-		source = p
+		source = climate.NewPoints(w.Climate, points, of)
 	}
 	if name == "overworld" {
 		height = 384

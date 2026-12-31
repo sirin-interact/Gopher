@@ -18,6 +18,7 @@ type Context struct {
 	free   map[int][][]float32
 	curves [][]curve
 	room   noise.Room
+	grids  map[node]*grid
 }
 
 // place is a node in a volume, whose values are kept because somebody will ask for them again.
@@ -27,7 +28,11 @@ type place struct {
 }
 
 // trait says on what the values of a node depend and whether it is used more than once.
-type trait struct{ flat, tall, shared bool }
+type trait struct {
+	flat, tall, shared bool
+	mixed              bool // there is an upscale below, whose values may depend on the volume
+	grid               bool // the values are kept in a grid
+}
 
 // Reset forgets the values and keeps the memory.
 func (c *Context) Reset() {
@@ -46,7 +51,7 @@ func (f *Function) Fill(c *Context, v noise.Volume, out []float32) {
 
 func (c *Context) begin(f *Function) {
 	if c.free == nil {
-		c.free, c.known = map[int][][]float32{}, map[place][]float32{}
+		c.free, c.known, c.grids = map[int][][]float32{}, map[place][]float32{}, map[node]*grid{}
 	}
 	c.traits = f.traits
 }
@@ -54,7 +59,7 @@ func (c *Context) begin(f *Function) {
 // Take lends memory for so many values, whose content is unknown. Give returns it.
 func (c *Context) Take(size int) []float32 {
 	if c.free == nil {
-		c.free, c.known = map[int][][]float32{}, map[place][]float32{}
+		c.free, c.known, c.grids = map[int][][]float32{}, map[place][]float32{}, map[node]*grid{}
 	}
 	return c.take(size)
 }
@@ -75,7 +80,7 @@ func (c *Context) give(b []float32) { c.free[len(b)] = append(c.free[len(b)], b)
 
 // values returns the values of a node, not to be changed, and whether they have to be given back.
 func (c *Context) values(n node, v *noise.Volume) (b []float32, lent bool) {
-	if c.traits[n].shared {
+	if t := c.traits[n]; t.shared && !(t.grid && onGrid(v)) {
 		k := place{n, *v}
 		b, ok := c.known[k]
 		if !ok {
@@ -126,6 +131,10 @@ func (c *Context) fill(n node, v *noise.Volume, out []float32) {
 			copy(out[i:], b)
 		}
 		c.done(b, lent)
+		return
+	}
+	if t.grid && onGrid(v) {
+		c.gather(n, v, out)
 		return
 	}
 	if t.shared {
@@ -302,7 +311,13 @@ func (c *Context) compute(n node, v *noise.Volume, out []float32) {
 		c.upscale(n, v, out)
 	case *spline:
 		c.spline(n, v, out)
-	case *shift, *gradient, *distanceToPoint, *findTopSurface, *islands:
+	case *findTopSurface:
+		if v.SY == 1 {
+			c.top(n, v, out)
+			return
+		}
+		each(v, func(i int, x, y, z int32) { out[i] = n.at(x, y, z) })
+	case *shift, *gradient, *distanceToPoint, *islands:
 		each(v, func(i int, x, y, z int32) { out[i] = n.at(x, y, z) })
 	default:
 		panic(fmt.Sprintf("density: %T cannot fill a volume", n))
@@ -594,7 +609,7 @@ func inspect(n node, seen map[node]trait) trait {
 	of := func(l ...node) {
 		for _, k := range l {
 			i := inspect(k, seen)
-			t.flat, t.tall = t.flat || i.flat, t.tall || i.tall
+			t.flat, t.tall, t.mixed = t.flat || i.flat, t.tall || i.tall, t.mixed || i.mixed
 		}
 	}
 	switch n := n.(type) {
@@ -661,6 +676,7 @@ func inspect(n node, seen map[node]trait) trait {
 		t.tall = inspect(n.upper, seen).tall || inspect(n.lower, seen).tall
 	case *upscale:
 		of(n.input)
+		t.mixed = true
 	case *spline:
 		var walk func(s *spline)
 		walk = func(s *spline) {

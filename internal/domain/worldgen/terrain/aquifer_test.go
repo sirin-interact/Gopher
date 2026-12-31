@@ -37,7 +37,7 @@ func TestFluidsLikeTheGame(t *testing.T) {
 		for _, c := range oracle.Chunks(t, "out/"+version+"/t/t1-"+area+".bin") {
 			t.Run("", func(t *testing.T) {
 				t.Parallel()
-				f, err := w.newFluids()
+				f, err := w.newFluids(&density.Context{})
 				if err != nil {
 					t.Fatal(err)
 				}

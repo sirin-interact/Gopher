@@ -63,12 +63,13 @@ func (f fluid) at(y int32, air uint16) uint16 {
 // spot is the place of a cell that decides about its surroundings.
 type spot struct {
 	x, y, z      int32
+	gx, gz       int32 // of the cell
 	fluid        fluid
 	known, asked bool // the place, and the fluid
 }
 
-// Cells that a chunk asks for: a block looks at the cells from (x-5)/16 to the one after it, so two in each direction.
-const spotsWide = 3
+// Neighbours ask for the same spots, so a fluids keeps them from one chunk to the next: of so many cells in each direction.
+const spotsWide = 16
 
 // The surface is asked for up to three cells around a spot, which is less than a cell away from its corner.
 const (
@@ -80,6 +81,7 @@ const (
 type fluids struct {
 	w          *World
 	r          *aquiferRules
+	context    *density.Context
 	cx, cz     int32
 	low, tall  int32 // cells in height
 	spots      []spot
@@ -88,20 +90,19 @@ type fluids struct {
 	hasSurface [surfaceWide * surfaceWide]bool
 }
 
-func (w *World) newFluids() (*fluids, error) {
+func (w *World) newFluids(c *density.Context) (*fluids, error) {
 	r, err := w.aquiferRules()
 	if err != nil {
 		return nil, err
 	}
 	low := floorDiv(w.Bottom+1, cellY) - 1
 	tall := floorDiv(w.Top, cellY) + 1 - low + 1
-	return &fluids{w: w, r: r, low: low, tall: tall, spots: make([]spot, spotsWide*spotsWide*tall), calm: make([]uint8, tall)}, nil
+	return &fluids{w: w, r: r, context: c, low: low, tall: tall, spots: make([]spot, spotsWide*spotsWide*tall), calm: make([]uint8, tall)}, nil
 }
 
 // begin forgets the chunk before.
 func (f *fluids) begin(cx, cz int32) {
 	f.cx, f.cz = cx, cz
-	clear(f.spots)
 	clear(f.calm)
 	clear(f.hasSurface[:])
 }
@@ -203,9 +204,9 @@ func (f *fluids) isCalm(gy int32) bool {
 func alike(near, far int32) float64 { return 1 - float64(far-near)/similar }
 
 func (f *fluids) spot(gx, gy, gz int32) *spot {
-	s := &f.spots[((gx-f.cx+1)*spotsWide+gz-f.cz+1)*f.tall+gy-f.low]
-	if !s.known {
-		s.known = true
+	s := &f.spots[((gx&(spotsWide-1))*spotsWide+gz&(spotsWide-1))*f.tall+gy-f.low]
+	if !s.known || s.gx != gx || s.gz != gz {
+		*s = spot{gx: gx, gz: gz, known: true}
 		r := f.r.spots.At(gx, gy, gz)
 		s.x = gx*cellXZ + r.IntN(10)
 		s.y = gy*cellY + r.IntN(9)
@@ -227,7 +228,7 @@ func (f *fluids) ground(x, z int32) int32 {
 	i := (x>>2-(f.cx<<4-surfaceReach)>>2)*surfaceWide + z>>2 - (f.cz<<4-surfaceReach)>>2
 	if !f.hasSurface[i] {
 		f.hasSurface[i] = true
-		f.surface[i] = int32(math.Floor(float64(f.r.surface.At(x&^3, 0, z&^3))))
+		f.surface[i] = int32(math.Floor(float64(f.r.surface.Flat(f.context, x&^3, z&^3))))
 	}
 	return f.surface[i]
 }

@@ -116,6 +116,10 @@ func (b *Builder) Function(json []byte) (*Function, error) {
 	}
 	f := &Function{node: n, traits: map[node]trait{}}
 	inspect(n, f.traits)
+	for k, t := range f.traits {
+		t.grid = keeps(k, t, k == n)
+		f.traits[k] = t
+	}
 	return f, nil
 }
 

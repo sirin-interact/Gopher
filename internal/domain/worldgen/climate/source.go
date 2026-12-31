@@ -1,6 +1,8 @@
 package climate
 
 import (
+	"sync"
+
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/density"
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/noise"
 )
@@ -29,6 +31,17 @@ type Points struct {
 	Functions [6]*density.Function // temperature, vegetation, continents, erosion, depth, ridges
 	Tree      *Tree
 	Biomes    []uint16 // of the points of the tree
+
+	searches sync.Pool
+}
+
+// NewPoints prepares the search.
+func NewPoints(functions [6]*density.Function, points []Point, biomes []uint16) *Points {
+	p := &Points{Functions: functions, Tree: NewTree(points), Biomes: biomes}
+	p.searches.New = func() any {
+		return &search{part: make([]int64, len(p.Tree.nodes)), column: make([]uint32, len(p.Tree.nodes))}
+	}
+	return p
 }
 
 // At finds a cell on its own. Between equally near biomes this may decide otherwise than a whole chunk does.
@@ -40,29 +53,49 @@ func (p *Points) At(x, y, z int32) uint16 {
 	return p.Biomes[p.Tree.Find(&t, -1)]
 }
 
-// Cells looks up one cell after the other. A search begins with the find of the one before, which decides between equally near biomes, so
-// the order counts: x, then y, then z.
+// Cells looks up one cell after the other. A search of the game begins with the find of the one before, which decides between equally
+// near biomes, so the order counts: x, then y, then z.
 func (p *Points) Cells(c *density.Context, cx, cz, bottom, height int32, out []uint16) {
 	v := noise.Volume{X: (cx*4 - Around) << 2, Y: bottom, Z: (cz*4 - Around) << 2, SX: wide, SY: height >> 2, SZ: wide, DX: 4, DY: 4, DZ: 4}
+	flat := v
+	flat.SY = 1
+	columns := true // only the depth depends on the height
 	var values [6][]float32
 	for i, f := range p.Functions {
-		values[i] = c.Take(v.Len())
-		f.Fill(c, v, values[i])
+		w := &v
+		if i != depth {
+			w = &flat
+			columns = columns && f.IsFlat()
+		}
+		values[i] = c.Take(w.Len())
+		f.Fill(c, *w, values[i])
 	}
-	last := -1
+	s := p.searches.Get().(*search)
+	if columns {
+		s.columns(p.Tree, &values, &v)
+	} else {
+		for i, f := range p.Functions {
+			if i != depth {
+				c.Give(values[i])
+				values[i] = c.Take(v.Len())
+				f.Fill(c, v, values[i])
+			}
+		}
+		s.cells(p.Tree, &values, &v)
+	}
+	last := int32(-1)
 	for x := range v.SX {
 		for y := range v.SY {
 			for z := range v.SZ {
 				at := v.Index(x, y, z)
-				var t [6]int64
-				for i := range t {
-					t[i] = int64(values[i][at] * 10000)
+				if f := &s.found[at]; f.point != last && (last < 0 || s.far(p.Tree, &values, at, int(last)) != f.far) {
+					last = f.point
 				}
-				last = p.Tree.Find(&t, last)
 				out[at] = p.Biomes[last]
 			}
 		}
 	}
+	p.searches.Put(s)
 	for _, b := range values {
 		c.Give(b)
 	}

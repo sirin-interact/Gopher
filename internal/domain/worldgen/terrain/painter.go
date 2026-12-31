@@ -20,37 +20,98 @@ type painter struct {
 	depth        int32 // of the surface here
 	secondary    float32
 	level        int32 // the preliminary surface
+	until        int32 // the lowest block of the same ground for which the rules say the same
 	steep        bool
 	slots        []uint8
-	veins        [][]float32 // the density of each vein in the chunk, by x, z and y
+	veins        []veinMap
 	band         int32
 	hasBand      bool
-	ask          func(x, y, z int32) uint16
-	here         uint16 // the biome
-	knows        bool
+	ask          func(x, y, z int32) (biome uint16, until int32)
+	here         uint16 // the biome from known to knownTo
+	known        int32
+	knownTo      int32
 }
 
 func (r *Rules) newPainter() *painter {
 	p := &painter{Rules: r, slots: make([]uint8, r.slots)}
-	for range r.veins {
-		p.veins = append(p.veins, make([]float32, (r.w.Top-r.w.Bottom)<<8))
+	for _, v := range r.veins {
+		p.veins = append(p.veins, veinMap{blocks: v.density.Blocks()})
 	}
 	return p
 }
 
-// prepare computes what the rules ask for in every block of a chunk.
+// only says that an answer holds down to a height, but maybe not below.
+func (p *painter) only(y int32) { p.until = max(p.until, y) }
+
+// over reports whether a height is not below another, which ends further below.
+func (p *painter) over(y, least int32) bool {
+	if y < least {
+		return false
+	}
+	p.only(least)
+	return true
+}
+
+// prepare computes what the rules ask for in many blocks of a chunk.
 func (p *painter) prepare(c *density.Context, cx, cz int32) {
 	v := noise.Volume{X: cx << 4, Y: p.w.Bottom, Z: cz << 4, SX: 16, SY: p.w.Top - p.w.Bottom, SZ: 16, DX: 1, DY: 1, DZ: 1}
-	for i, o := range p.Rules.veins {
-		o.density.Fill(c, v, p.veins[i])
+	for i := range p.veins {
+		p.veins[i].fill(c, v)
 	}
 }
 
-func (p *painter) biome() uint16 {
-	if !p.knows {
-		p.knows = true
-		p.here = p.ask(p.x, p.y, p.z)
+// veinMap knows how dense a vein is in the cells of a chunk that have some of it.
+type veinMap struct {
+	blocks *density.Blocks
+	where  []int32 // of each cell, the place of its values, or -1
+	values []float32
+	column int32 // the first cell of the current column
+	inside int32 // the column in its cell
+}
+
+func (m *veinMap) fill(c *density.Context, v noise.Volume) {
+	b := m.blocks
+	b.Begin(c, v)
+	m.where, m.values = m.where[:0], m.values[:0]
+	for x := range b.SX {
+		for z := range b.SZ {
+			for y := range b.SY {
+				b.Go(x, y, z)
+				if _, high := b.Bounds(); high <= 0 {
+					m.where = append(m.where, -1)
+					continue
+				}
+				m.where = append(m.where, int32(len(m.values)))
+				m.values = append(m.values, b.Values()...)
+			}
+		}
 	}
+}
+
+// move goes to a column of the chunk.
+func (m *veinMap) move(x, z int32) {
+	b := m.blocks
+	m.column = (x/b.X*b.SZ + z/b.Z) * b.SY
+	m.inside = (x%b.X*b.Z + z%b.Z) * b.Y
+}
+
+// at returns the density at a block, or 0 for less, and down to where that holds.
+func (m *veinMap) at(p *painter) (d float32, low int32) {
+	y := p.y - p.w.Bottom
+	cell := y / m.blocks.Y
+	at := m.where[m.column+cell]
+	if at < 0 {
+		return 0, p.w.Bottom + cell*m.blocks.Y
+	}
+	return m.values[at+m.inside+y-cell*m.blocks.Y], p.y
+}
+
+func (p *painter) biome() uint16 {
+	if p.y < p.known || p.y > p.knownTo {
+		p.here, p.known = p.ask(p.x, p.y, p.z)
+		p.knownTo = p.y
+	}
+	p.only(p.known)
 	return p.here
 }
 
@@ -64,25 +125,29 @@ func (p *painter) column(cx, cz, x, z int32, height *[256]int32) {
 	p.secondary = p.Rules.secondary.Get(float64(p.x), 0, float64(p.z))
 	clear(p.slots)
 	p.hasBand = false
+	p.known, p.knownTo = math.MaxInt32, math.MinInt32
+	for i := range p.veins {
+		p.veins[i].move(x, z)
+	}
 }
 
-// paint lays the surface of a chunk. blocks holds stone, fluids and air by y, z and x. height grows where pillars do.
-func (p *painter) paint(cx, cz int32, blocks []uint16, height *[256]int32, level *[256]int32, biome func(x, y, z int32) uint16) {
+// paint lays the surface of a chunk. blocks holds stone, fluids and air by y, z and x. height grows where pillars do. biome returns the biome
+// of a block and down to where it is the same.
+func (p *painter) paint(cx, cz int32, blocks []uint16, height *[256]int32, level *[256]int32, biome func(x, y, z int32) (uint16, int32)) {
 	w := p.w
 	p.ask = biome
 	for x := range int32(16) {
 		for z := range int32(16) {
 			i := z<<4 | x
-			top := biome(cx<<4+x, height[i], cz<<4+z)
+			top, _ := biome(cx<<4+x, height[i], cz<<4+z)
 			if top == p.badlands.biome {
 				p.badlands.raise(p, cx<<4+x, cz<<4+z, i, blocks, height)
 			}
 			p.column(cx, cz, x, z, height)
 			p.level = level[i] + p.depth - 8
-			above, water, ceiling := int32(0), int32(none), int32(math.MaxInt32)
+			above, water := int32(0), int32(none) // ground counts on through fluids, but not through air
 			for y := height[i] - 1; y >= w.Bottom; y-- {
-				at := (y-w.Bottom)<<8 | i
-				switch b := blocks[at]; {
+				switch b := blocks[(y-w.Bottom)<<8|i]; {
 				case b == w.Air:
 					above, water = 0, none
 					continue
@@ -92,20 +157,26 @@ func (p *painter) paint(cx, cz int32, blocks []uint16, height *[256]int32, level
 					}
 					continue
 				}
-				if ceiling >= y {
-					ceiling = math.MinInt32 / 2
-					for v := y - 1; v >= w.Bottom; v-- {
-						if !w.solid(blocks[(v-w.Bottom)<<8|i]) {
-							ceiling = v + 1
-							break
-						}
+				first, last := y+above, y // of the ground
+				for last > w.Bottom && w.solid(blocks[(last-1-w.Bottom)<<8|i]) {
+					last--
+				}
+				end := last
+				if last == w.Bottom { // what is below the world counts as ground without an end
+					end = math.MinInt32 / 2
+				}
+				for y >= last {
+					p.y, p.above, p.below, p.water, p.until = y, first-y+1, y-end+1, water, last
+					s, ok := p.first.at(p)
+					if !ok {
+						y = p.until - 1
+						continue
+					}
+					for ; y >= p.until; y-- {
+						blocks[(y-w.Bottom)<<8|i] = s
 					}
 				}
-				above++
-				p.y, p.above, p.below, p.water, p.knows = y, above, y-ceiling+1, water, false
-				if s, ok := p.first.at(p); ok {
-					blocks[at] = s
-				}
+				y, above = last, first-last+1
 			}
 			if warmth, ok := p.icebergs.warmth[top]; ok {
 				p.icebergs.put(p, i, warmth, blocks, height[i])
@@ -115,11 +186,11 @@ func (p *painter) paint(cx, cz int32, blocks []uint16, height *[256]int32, level
 }
 
 // top returns what the rules make of a block that has nothing on it but water.
-func (p *painter) top(cx, cz, x, y, z, below, water int32, height *[256]int32, level *[256]int32, biome func(x, y, z int32) uint16) (uint16, bool) {
+func (p *painter) top(cx, cz, x, y, z, below, water int32, height *[256]int32, level *[256]int32, biome func(x, y, z int32) (uint16, int32)) (uint16, bool) {
 	p.ask = biome
 	p.column(cx, cz, x, z, height)
 	p.level = level[z<<4|x] + p.depth - 8
-	p.y, p.above, p.below, p.water, p.knows = y, 1, below, water, false
+	p.y, p.above, p.below, p.water, p.until = y, 1, below, water, y
 	return p.first.at(p)
 }
 
@@ -176,6 +247,7 @@ func (r *reader) newBands() (*bands, error) {
 }
 
 func (b *bands) at(p *painter) (uint16, bool) {
+	p.only(p.y)
 	if !p.hasBand {
 		p.hasBand = true
 		p.band = int32(math.Floor(float64(float64(b.offset.Get(float64(p.x), 0, float64(p.z)))*4) + 0.5))
