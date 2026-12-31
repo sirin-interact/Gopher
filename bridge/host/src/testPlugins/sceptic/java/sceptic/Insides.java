@@ -1,6 +1,7 @@
 package sceptic;
 
 import java.lang.invoke.MethodType;
+import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
@@ -9,6 +10,7 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import org.bukkit.block.Block;
 import org.bukkit.entity.Entity;
+import org.bukkit.entity.Mob;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 
@@ -113,6 +115,17 @@ final class Insides {
         invoke(handle(entity), "setPos", x, y, z);
     }
 
+    /** Gives a mob something to do that the core knows nothing of. */
+    static void occupy(Mob mob) {
+        Object handle = handle(mob);
+        try {
+            Object goal = Class.forName("net.minecraft.world.entity.ai.goal.RestrictSunGoal").getConstructors()[0].newInstance(handle);
+            invoke(handle.getClass().getField("goalSelector").get(handle), "addGoal", 1, goal);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
     static List<Object> place(Entity entity) {
         Object handle = handle(entity);
         return List.of(x(handle), invoke(handle, "getY"), invoke(handle, "getZ"));
@@ -132,6 +145,22 @@ final class Insides {
     }
 
     static Object level(Entity entity) {
-        return invoke(invoke(handle(entity), "level"), "getWorld");
+        return world(handle(entity));
+    }
+
+    static Object world(Object handle) {
+        return invoke(invoke(handle, "level"), "getWorld");
+    }
+
+    /** The world in which a player may break blocks. */
+    static Object workplace(Object handle) {
+        try {
+            Object mode = handle.getClass().getField("gameMode").get(handle);
+            Field level = mode.getClass().getDeclaredField("level");
+            level.setAccessible(true);
+            return invoke(level.get(mode), "getWorld");
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
     }
 }

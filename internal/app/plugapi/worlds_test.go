@@ -10,8 +10,10 @@ import (
 	"time"
 
 	"github.com/sirin-interact/gopher/internal/app/event"
+	"github.com/sirin-interact/gopher/internal/app/play/blocks"
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/port/fake"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
@@ -77,6 +79,54 @@ func TestWorldsOfPlugins(t *testing.T) {
 		r.wantErr("a world that is gone", err, ErrGone)
 		if list, _ := core.ServerWorlds(); len(list) != 2 {
 			t.Errorf("worlds are %+v", list)
+		}
+	})
+}
+
+// TestNobodyArrivesInAClosedWorld has a plugin that closes a world when it hears that something appears there.
+func TestNobodyArrivesInAClosedWorld(t *testing.T) {
+	r := newRig(t)
+	var w int32
+	var heard []string
+	r.host.On(event.KindItemSpawn, func(event.Event) {
+		if heard = append(heard, "appears"); len(heard) == 1 {
+			if ok, err := r.api.Core().WorldUnload(w, false); !ok || err != nil {
+				t.Errorf("unload: %v, %v", ok, err)
+			}
+		}
+	})
+	r.host.On(event.KindEntityEnters, func(event.Event) { heard = append(heard, "enters") })
+	r.host.On(event.KindBlockDrops, func(event.Event) { heard = append(heard, "drops") })
+	r.do(func() {
+		info, err := r.api.Core().WorldCreate(NewWorld{Key: "minecraft:arena", Name: "Arena"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		w = info.W
+		if _, err := r.api.Core().WorldMake(Loc{W: w, X: 8, Y: 5, Z: 8}, r.typeOf("cow"), nil); err != nil {
+			t.Fatal(err)
+		}
+		l, err := r.api.level(w)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for range 3 {
+			r.entities.DropItem(l, geom.Vec3{X: 8, Y: 5, Z: 8}, geom.Vec3{}, r.stones(1), 0)
+		}
+		r.entities.Award(l, geom.Vec3{X: 8, Y: 5, Z: 8}, 3)
+		if left := r.api.Yielding(nil, blocks.Place{Level: l}, []*entity.Entity{r.entities.Loose(l, geom.Vec3{X: 8, Y: 5, Z: 8}, r.stones(1))}); len(left) != 0 {
+			t.Errorf("a block of the closed world drops %d items", len(left))
+		}
+		if !slices.Equal(heard, []string{"appears"}) {
+			t.Errorf("the plugins heard %q", heard)
+		}
+		if len(r.host.gone) != 2 || r.host.log[len(r.host.log)-1] != "no world 2" {
+			t.Errorf("a cow that was made and an item go before their world: %+v, %q", r.host.gone, r.host.log)
+		}
+		for _, one := range r.host.gone {
+			if one.last.At.W != w {
+				t.Errorf("one was in the world %d in the end", one.last.At.W)
+			}
 		}
 	})
 }

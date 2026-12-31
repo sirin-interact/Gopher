@@ -37,6 +37,7 @@ import org.bukkit.command.CommandSender;
 import org.bukkit.damage.DamageSource;
 import org.bukkit.damage.DamageType;
 import org.bukkit.enchantments.Enchantment;
+import org.bukkit.entity.Cow;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.LivingEntity;
@@ -146,6 +147,7 @@ public final class ScepticPlugin extends JavaPlugin implements Listener {
             case "arena" -> arena(player);
             case "command" -> byCommand(player);
             case "follow" -> follow(player);
+            case "emigrate" -> emigrate(player);
             case "window" -> window(player);
             case "beside" -> beside(Integer.parseInt(arguments[1]));
             case "herd" -> herd(Integer.parseInt(arguments[1]));
@@ -224,6 +226,39 @@ public final class ScepticPlugin extends JavaPlugin implements Listener {
         }, 2);
     }
 
+    /** Everybody leaves a world, which is then closed. Their official objects were made there and must not keep it in memory. */
+    private void emigrate(Player player) {
+        World former = new WorldCreator("former").type(WorldType.FLAT).generateStructures(false).createWorld();
+        Location home = player.getLocation();
+        Location there = former.getSpawnLocation();
+        player.teleport(there);
+        List<Entity> all = new ArrayList<>(List.of(player, former.dropItem(there, new ItemStack(Material.STONE))));
+        BEINGS.forEach(kind -> all.add(former.spawnEntity(there, kind)));
+        all.forEach(entity -> expect("The former world", Insides.level(entity), former));
+        Entity made = former.createEntity(there, Cow.class);
+        Cow busy = former.spawn(there, Cow.class);
+        all.add(busy);
+        int goals = Bukkit.getMobGoals().getAllGoals(busy).size();
+        Insides.occupy(busy);
+        Object kept = Insides.handle(player);
+        expect("Where the player works", Insides.workplace(kept), former);
+        Bukkit.getScheduler().runTaskLater(this, () -> {
+            expect("The goals before", Bukkit.getMobGoals().getAllGoals(busy).size(), goals + 1);
+            Object old = Insides.handle(busy);
+            all.forEach(entity -> entity.teleport(home));
+            Insides.invoke(old, "setSilent", true); // nobody is behind that one any more
+            expect("Why the former one has gone", String.valueOf(Insides.invoke(old, "getRemovalReason")), "CHANGED_DIMENSION");
+            expect("The goals in another world", Bukkit.getMobGoals().getAllGoals(busy).size(), goals);
+            Bukkit.getScheduler().runTaskLater(this, () -> expect("What was done to the former one", busy.isSilent(), false), 2);
+            expect("Whether the former world is closed", Bukkit.unloadWorld(former, false), true);
+            expect("Whether it is closed once more", Bukkit.unloadWorld(former, false), false);
+            expect("The world of a cow that never came into it", made.getWorld(), former);
+            expect("The world of a player whom a plugin has kept", Insides.world(kept), home.getWorld());
+            expect("Where that one works", Insides.workplace(kept), home.getWorld());
+            getLogger().info("Everybody has emigrated");
+        }, 2);
+    }
+
     /** Somebody who leaves with a window open that has been looked at officially must not stay in memory. */
     private void window(Player player) {
         player.openInventory(Bukkit.createInventory(null, 27));
@@ -295,6 +330,8 @@ public final class ScepticPlugin extends JavaPlugin implements Listener {
     private void weigh() {
         known.clear();
         lately.clear();
+        // What has hurt the living last names whoever did it.
+        Bukkit.getWorlds().forEach(world -> world.getEntities().forEach(entity -> entity.setLastDamageCause(null)));
         int[] tries = {20};
         Bukkit.getScheduler().runTaskTimer(this, task -> {
             System.gc();
@@ -730,8 +767,11 @@ public final class ScepticPlugin extends JavaPlugin implements Listener {
             if (random.nextInt(10) == 0) {
                 passing.getPlayers().forEach(player -> player.teleport(Bukkit.getWorlds().getFirst().getSpawnLocation()));
                 closing = passing;
-                Bukkit.unloadWorld(passing, random.nextBoolean());
-                closing = null;
+                try {
+                    Bukkit.unloadWorld(passing, random.nextBoolean());
+                } finally {
+                    closing = null;
+                }
             }
         });
     }
