@@ -202,7 +202,8 @@ func TestDragonsThatWereCarriedAway(t *testing.T) {
 	})
 }
 
-// A dragon that charges gets there from wherever it flies and however fast, also to somebody far above or below it.
+// A dragon that charges gets there from wherever it flies and however fast, also to somebody far above or below it. It does not wait
+// for land that does not run.
 func TestDragonsChargeFromEverywhere(t *testing.T) {
 	eachDragonLand(t, func(b *lab) {
 		r := rand.New(rand.NewPCG(6, 6))

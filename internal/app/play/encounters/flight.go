@@ -172,8 +172,11 @@ func (s *Service) flyDragon(l *land, e *entity.Entity, m *dragonMind, phase int3
 	if !s.move(l, e, b) { // nothing runs there, so it turns around
 		b.Pos, b.Vel = from.Pos, geom.Vec3{}
 		s.move(l, e, b)
-		if phase == dragonCircles {
+		switch phase {
+		case dragonCircles:
 			m.goal = geom.Vec3{X: 0.5, Y: m.goal.Y, Z: 0.5}
+		case dragonCharges: // it gets no closer
+			m.passed = max(m.passed, 1)
 		}
 	}
 }
