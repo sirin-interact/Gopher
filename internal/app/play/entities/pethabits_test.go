@@ -311,14 +311,13 @@ func TestCatsPurrInBed(t *testing.T) {
 }
 
 func TestHowLongCatsRest(t *testing.T) {
-	t.Skip("the new habits of pets are on their way")
 	petHomes(t, testSky{}, func(t *testing.T, b *lab) {
 		p, _ := b.join("Anna", 0.5, 64, 20)
 		for _, x := range []struct {
 			at    geom.BlockPos
 			walls bool
 			sits  bool
-		}{{geom.BlockPos{X: 3, Y: 64}, false, true}, {geom.BlockPos{X: 7, Y: 64}, false, true}, {geom.BlockPos{X: 8, Y: 64}, false, false}, {geom.BlockPos{X: 6, Y: 64, Z: 6}, false, false}, {geom.BlockPos{X: 4, Y: 64}, true, false}} {
+		}{{geom.BlockPos{X: 3, Y: 64}, false, true}, {geom.BlockPos{X: 7, Y: 64}, false, true}, {geom.BlockPos{X: 8, Y: 64}, false, false}, {geom.BlockPos{X: 7, Y: 64, Z: 7}, false, true}, {geom.BlockPos{X: 4, Y: 64}, true, false}} {
 			if x.walls {
 				b.place(x.at.X-1, 64, x.at.Z-1, x.at.X+1, 66, x.at.Z+1, "glass")
 				b.place(x.at.X, 65, x.at.Z, x.at.X, 65, x.at.Z, "air")
@@ -727,7 +726,6 @@ func TestBeingsWantSomethingInTheirFirstTick(t *testing.T) {
 }
 
 func TestCatsLookForASeatAtOnce(t *testing.T) {
-	t.Skip("the new habits of pets are on their way")
 	petHomes(t, testSky{}, func(t *testing.T, b *lab) {
 		p, _ := b.join("Anna", -2.5, 64, 0.5)
 		b.place(3, 64, 0, 3, 64, 0, "chest")
@@ -891,7 +889,6 @@ func TestArmsFinishHalfASwing(t *testing.T) {
 }
 
 func TestCatsLieOnTheirSeats(t *testing.T) {
-	t.Skip("the new habits of pets are on their way")
 	petHomes(t, testSky{darkness: night}, func(t *testing.T, b *lab) {
 		p, _ := b.join("Anna", 0.5, 64, 2.5)
 		b.place(0, 64, 0, 0, 64, 0, "red_bed[part=foot,facing=east]")
@@ -904,10 +901,10 @@ func TestCatsLieOnTheirSeats(t *testing.T) {
 		b.pass(60)
 		equal(t, "it lies", b.metaOf(e, "Cat", "IS_LYING"), any(true))
 		equal(t, "it sits, too", b.sits(e), true)
-		head := e.Body.HeadYaw
+		at := e.Body.Pos
 		for range 231 {
-			if b.pass(1); e.Body.HeadYaw != head {
-				t.Fatal("it turns its head in its sleep")
+			if b.pass(1); e.Body.Pos != at {
+				t.Fatal("it gets up")
 			}
 		}
 		b.WakeUp(p)
@@ -918,6 +915,44 @@ func TestCatsLieOnTheirSeats(t *testing.T) {
 		n := b.until("it goes back to its seat", 60, func() bool { return e.Body.Pos.X > -3.49 })
 		if n < 18 || n > 20 {
 			t.Errorf("it goes back after %d ticks", n)
+		}
+	})
+}
+
+// Cats that already walk turn to the bed, too, and no stroll, seat or hit makes them slower.
+func TestCatsHurryToBed(t *testing.T) {
+	petHomes(t, testSky{darkness: night}, func(t *testing.T, b *lab) {
+		b.place(0, 64, 0, 0, 64, 0, "red_bed[part=foot,facing=east]")
+		b.place(1, 64, 0, 1, 64, 0, "red_bed[part=head,facing=east]")
+		bed := Bed{Head: geom.BlockPos{X: 1, Y: 64, Z: 0}, Foot: geom.BlockPos{X: 0, Y: 64, Z: 0}, Way: geom.East}
+		for _, x := range []struct {
+			from        float64
+			cats        int
+			hit         int // after so many ticks
+			least, most int // ticks until the last push
+		}{{-2.5, 5, 40, 14, 14}, {-7.5, 40, 0, 33, 37}, {-7.5, 5, 14, 33, 37}, {-10, 10, 0, 42, 48}} {
+			for range x.cats {
+				p, _ := b.join("Anna", 0.5, 64, 2.5)
+				e, _, _ := b.own(p, "cat", x.from, 0.5)
+				if b.pass(5); b.GoToBed(p, bed, Sleeps) != Sleeps {
+					t.Fatal("she cannot sleep")
+				}
+				last := 0
+				for n := range 60 {
+					if n > 0 && n == x.hit {
+						b.Hurt(e, b.Damage("minecraft:hot_floor"), 1)
+					}
+					at := e.Body.Pos
+					if b.pass(1); math.Hypot(e.Body.Pos.X-at.X, e.Body.Pos.Z-at.Z) > .08 {
+						last = n + 1
+					}
+				}
+				if last < x.least || last > x.most {
+					t.Errorf("from %v, hit after %d ticks, it walks for %d ticks, want %d to %d", x.from, x.hit, last, x.least, x.most)
+				}
+				b.exit(e, entity.Discarded)
+				b.Leave(p)
+			}
 		}
 	})
 }
@@ -1049,6 +1084,58 @@ func TestOthersHearWhomBeingsGoTo(t *testing.T) {
 		b.pass(40)
 		if n := len(r.asked); n == 0 || n > 30 || slices.Contains(r.asked, "routefalse") {
 			t.Errorf("two cows in love look %d times: %q", n, r.asked)
+		}
+	})
+}
+
+func TestCatsGoBackToTheirSeats(t *testing.T) {
+	petHomes(t, testSky{}, func(t *testing.T, b *lab) {
+		p, _ := b.join("Anna", 0.5, 64, 20)
+		b.place(3, 64, 0, 3, 64, 0, "chest")
+		// It looks for the way once in 40 ticks, of which those on its seat count backwards. After 60 ticks that is in the air, where it cannot.
+		for sat, want := range map[int]int{39: 21, 46: 28, 52: 34, 60: 42, 69: 11, 78: 20} {
+			e, m, _ := b.own(p, "cat", 0.5, 0.5)
+			k := *m.kind
+			k.goals = []goal{catSitsOnBlocks(6)}
+			m.kind = &k
+			b.until("it goes", 60, func() bool { return e.Body.Pos.X > 0.5 })
+			equal(t, "it sits after", b.until("it sits", 60, func() bool { return b.sits(e) }), 20)
+			b.pass(15)
+			if x := e.Body.Pos.X; math.Abs(x-3.431) > 0.001 { // it does not run on when it lands
+				t.Errorf("it sits at %v", x)
+			}
+			b.pass(sat - 15)
+			b.setPlace(e, geom.Vec3{X: 0.5, Y: 64.5, Z: 0.5}, geom.Rot{})
+			edit(e, func(b *entity.Body) { b.OnGround = false })
+			equal(t, fmt.Sprintf("pushed off after %d ticks it goes back after", sat), b.until("it goes back", 90, func() bool { return e.Body.Pos.X > 0.5 }), want)
+			b.exit(e, entity.Discarded)
+		}
+	})
+}
+
+func TestWhichSeatCatsLikeBest(t *testing.T) {
+	petHomes(t, testSky{}, func(t *testing.T, b *lab) {
+		p, _ := b.join("Anna", -1.5, 64, 2.5)
+		for _, x := range []struct {
+			best, other geom.BlockPos
+			on          string // the best one
+		}{
+			{geom.BlockPos{X: 3, Z: 3}, geom.BlockPos{X: 4}, ""}, {geom.BlockPos{X: -4, Z: 4}, geom.BlockPos{X: 5}, ""}, {geom.BlockPos{Z: 4}, geom.BlockPos{X: 4}, ""}, {geom.BlockPos{X: 4}, geom.BlockPos{X: -4}, ""},
+			{geom.BlockPos{Z: 4}, geom.BlockPos{Z: -4}, ""}, {geom.BlockPos{X: 5}, geom.BlockPos{X: 2}, "stone"}, {geom.BlockPos{X: 5}, geom.BlockPos{X: 2}, "torch"},
+		} {
+			x.best.Y, x.other.Y = 64, 64
+			for _, at := range []geom.BlockPos{x.best, x.other} {
+				b.place(at.X, 64, at.Z, at.X, 64, at.Z, "chest")
+			}
+			if x.on != "" {
+				b.place(x.other.X, 65, x.other.Z, x.other.X, 65, x.other.Z, x.on)
+			}
+			e, m, _ := b.own(p, "cat", 0.5, 0.5)
+			at := &m.Nature.(*Cat).perch.spot
+			b.until("it finds a seat", 10, func() bool { return *at != geom.BlockPos{} })
+			equal(t, fmt.Sprintf("of %v and %v below %q it finds", x.best, x.other, x.on), *at, x.best)
+			b.exit(e, entity.Discarded)
+			b.place(-6, 64, -6, 6, 65, 6, "air")
 		}
 	})
 }

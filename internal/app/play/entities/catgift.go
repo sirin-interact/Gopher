@@ -9,6 +9,7 @@ import (
 const (
 	catBedReach  = 10 // blocks to an owner who sleeps
 	catBedPace   = 1.1
+	catComes     = 5   // half ticks between two looks for the way there
 	catBedside   = 2.5 // squared distance at which it lies down
 	catBeside    = 2   // blocks around the owner in which others lie
 	catSettles   = 16  // ticks until it lies
@@ -52,20 +53,18 @@ func catCrowded(t *thought, p *Player) (yes bool) {
 	return yes
 }
 
-// catGoesToBed takes a cat to its sleeping owner until another one has lain down there.
+// catGoesToBed takes a cat to its sleeping owner until another one has lain down there. Meanwhile it may look around, and sit on the bed.
 func catGoesToBed(rank int8) goal {
 	with := func(t *thought) bool {
 		p, _ := catSleeper(t)
 		return p != nil && t.e.Vehicle == 0 && !catCrowded(t, p)
 	}
-	return goal{name: "cat_relax_on_owner", rank: rank, uses: walks | looks | jumps, begin: func(t *thought) bool {
-		if !with(t) {
-			return false
-		}
-		t.m.mind.retry = 0
-		return true
+	return goal{name: "cat_relax_on_owner", rank: rank, begin: func(t *thought) bool {
+		x := t.m.Nature.(*Cat)
+		x.beds, x.comes = with(t), 0
+		return x.beds
 	}, stay: with, run: func(t *thought) {
-		x, m := t.m.Nature.(*Cat), &t.m.mind
+		x := t.m.Nature.(*Cat)
 		p, bed := catSleeper(t)
 		if between(p.Body.Pos, t.b.Pos) < catBedside {
 			t.halt()
@@ -75,13 +74,13 @@ func catGoesToBed(rank int8) goal {
 			return
 		}
 		x.pose, x.abed = catStands, 0
-		if m.retry--; m.retry <= 0 && !t.walking() && t.mayLook() {
-			m.retry = 5
+		if x.comes--; x.comes <= 0 && t.mayLook() {
+			x.comes = catComes
 			t.climbsOnto(bed.Foot, catBedPace)
 		}
 	}, end: func(t *thought) {
 		x := t.m.Nature.(*Cat)
-		x.pose, x.abed = catStands, 0
+		x.pose, x.abed, x.beds = catStands, 0, false
 		t.halt()
 	}}
 }
