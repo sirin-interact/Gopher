@@ -18,6 +18,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/entity/path"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/item/enchant"
@@ -51,20 +52,21 @@ type Env struct {
 
 // Service runs all raids, withers and dragons. Only Read may be called from any goroutine.
 type Service struct {
-	env    Env
-	data   *registry.Data
-	known  known
-	spells *enchant.Table
-	table  *block.Table // nil before the first level
-	shapes *entity.Shapes
-	rand   *rand.Rand
-	ears   entities.Listener // who else hears of beings, asked about our own acts
-	floor  blocks.Listener   // the same for blocks
-	herald Herald
-	lands  []*land // by level index
-	now    uint64  // number of the tick
-	aim    aim
-	seen   map[entity.ID]bool // who sees the wither whose bar is shown right now
+	env     Env
+	data    *registry.Data
+	known   known
+	spells  *enchant.Table
+	table   *block.Table // nil before the first level
+	shapes  *entity.Shapes
+	terrain *path.Terrain
+	rand    *rand.Rand
+	ears    entities.Listener // who else hears of beings, asked about our own acts
+	floor   blocks.Listener   // the same for blocks
+	herald  Herald
+	lands   []*land // by level index
+	now     uint64  // number of the tick
+	aim     aim
+	seen    map[entity.ID]bool // who sees the wither whose bar is shown right now
 }
 
 // land is a level with everything that goes on in it.
@@ -78,7 +80,7 @@ type land struct {
 	withers  flock[witherMind]
 	dragons  flock[dragonMind]
 	crystals flock[crystalMind]
-	skulls   flock[flight]
+	skulls   flock[struct{}]
 	balls    flock[flight]
 
 	villagers flock[struct{}]
@@ -88,6 +90,7 @@ type land struct {
 	raids      raids
 	noRaids    bool               // their file is broken and stays as it is
 	fight      *fight             // nil outside of the End, and when its file is broken
+	paths      *path.Finder       // of those who fly, once one has looked for a way
 	placed     []geom.BlockPos    // skulls that were put down since the last run
 	raised     []*entity.Entity   // crystals that players were about to put up since then
 	starDue    bool               // a wither has died since the last run
@@ -111,7 +114,7 @@ func New(env Env) (*Service, error) {
 		env.Raids = silent{}
 	}
 	s := &Service{
-		env: env, herald: env.Raids, data: env.Data, known: k, spells: spells, shapes: entity.NewShapes(env.Data), rand: rand.New(rand.NewPCG(env.Seed, 3)),
+		env: env, herald: env.Raids, data: env.Data, known: k, spells: spells, shapes: entity.NewShapes(env.Data), terrain: path.NewTerrain(env.Data), rand: rand.New(rand.NewPCG(env.Seed, 3)),
 		ears: entities.Quiet{}, floor: blocks.Quiet{}, seen: map[entity.ID]bool{},
 	}
 	if env.Watchers == nil {
@@ -130,6 +133,7 @@ func (s *Service) miss(tags []string) {
 // Renew follows the tags as they are now. No worker may be at work.
 func (s *Service) Renew() {
 	s.shapes.Renew()
+	s.terrain.Renew()
 	k, missing, err := findKnown(s.data)
 	if err != nil {
 		s.env.Warn("Raids and bosses keep the old tags: %v", err)
@@ -260,7 +264,7 @@ func (s *Service) AddLevel(l *tick.Level, f Files) {
 		Level: l, ents: l.Ents.(*entity.Index), space: s.shapes.Space(l.Blocks), end: s.guarded(l.Dim.Type), noRaids: f.noRaids,
 		witherBars: map[entity.ID]*bar{},
 		withers:    flock[witherMind]{kind: k.wither}, dragons: flock[dragonMind]{kind: k.dragon}, crystals: flock[crystalMind]{kind: k.crystal},
-		skulls: flock[flight]{kind: k.skull}, balls: flock[flight]{kind: k.fireball}, villagers: flock[struct{}]{kind: k.villager},
+		skulls: flock[struct{}]{kind: k.skull}, balls: flock[flight]{kind: k.fireball}, villagers: flock[struct{}]{kind: k.villager},
 	}
 	x.space.Beings = x.ents
 	x.space.Border = s.env.Entities().Border(l)

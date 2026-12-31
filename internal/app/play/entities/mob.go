@@ -29,6 +29,8 @@ type Mob struct {
 	shaded  bool       // the sun does it no harm
 	Nature  nature     // what only its species has, such as *Sheep, or nil
 
+	Calm geom.Vec3 // its speed before the entities of this tick did anything, noted for those that somebody else moves
+
 	Parts []geom.AABB // can be hit instead of its whole body, nil for the usual
 	limb  int         // one more than the part that is hurt right now, 0 for none
 
@@ -172,6 +174,9 @@ func (m *Mob) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent 
 	if w.room.difficulty == peaceful && !w.s.Types.Info(e.Type).Peaceful {
 		return append(dst, removeLater(e.ID, Despawned)) // whatever its state is
 	}
+	if m.kind == nil {
+		m.Calm = e.Body.Vel
+	}
 	if m.kind == nil && m.pause == 0 && !m.Dead() && len(e.Riders) == 0 && m.attacker == 0 { // or the blame would never end
 		return dst
 	}
@@ -298,16 +303,17 @@ func (t *thought) live() {
 	t.crowd()
 }
 
-// hold is what remains of a tick for a being without a will of its own: nothing moves it, and it does not even fall.
+// hold is what remains of a tick for a being without a will of its own: nothing moves it, it does not even fall, and it keeps
+// its speed, to which only those that push it add.
 func (t *thought) hold() {
-	speed := overlay(t.b.Vel, airDrag, airDrag, airDrag)
+	speed := t.b.Vel
 	f := t.w.feel(t.e, &drift{}, geom.Vec3{})
 	if t.m.grip = f.grip; f.noticed {
 		t.plan(deed{do: feelsBlocks})
 	}
 	t.bear(&f)
-	t.crowd()
 	t.b.Vel = speed
+	t.crowd()
 }
 
 // land follows a fall and hurts the being when it ends.
@@ -675,6 +681,27 @@ func (t *thought) crowd() {
 	if most > 0 && others >= most && t.m.mind.dice.below(4) == 0 {
 		t.hurt(cramming, crampedHit)
 	}
+}
+
+// Jostle returns the push that a being gets from those that it touches at b, for one that is moved from elsewhere.
+func (s *Entities) Jostle(e *entity.Entity, b *entity.Body) (push geom.Vec3) {
+	r := s.roomOf(e)
+	if r == nil || e.Vehicle != 0 || len(e.Riders) > 0 || r.set.Pushes <= 0 {
+		return push
+	}
+	var touched []*entity.Entity
+	r.ents.Around(b.Box(), func(o *entity.Entity) bool {
+		if o != e && pushes(o) && (isPlayer(o) || !r.set.OnlyPlayersPush) {
+			touched = append(touched, o)
+		}
+		return int32(len(touched)) < r.set.Pushes
+	})
+	for _, o := range touched {
+		if alive(o) && s.clash(e, o) {
+			push = plus(push, apart(b.Pos, o.Body.Pos, shove))
+		}
+	}
+	return push
 }
 
 // cramp hurts a player where too many beings are in one place. Its client moves it out of their way.

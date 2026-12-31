@@ -15,6 +15,7 @@ type Walker struct {
 	Climb         float64
 	Swims         bool // stays at the surface of water
 	Free          bool // needs no ground
+	Slants        bool // goes up and down while it goes to a side, when it is free
 	Costs         *Costs
 }
 

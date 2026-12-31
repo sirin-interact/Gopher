@@ -114,7 +114,6 @@ func (s *Entities) Shoot(l *tick.Level, x Shot) *entity.Entity {
 	b := &e.Body
 	b.Pos, b.Vel = bounded(x.At), speed
 	b.Rot = geom.Rot{Yaw: float32(math.Atan2(speed.X, speed.Z) * 180 / math.Pi), Pitch: float32(math.Atan2(speed.Y, math.Hypot(speed.X, speed.Z)) * 180 / math.Pi)}
-	b.HeadYaw = b.Rot.Yaw
 	e.Next, e.Dim = *b, l.Dim.Key
 	s.wrap(e, p)
 	if p.flight.kept {

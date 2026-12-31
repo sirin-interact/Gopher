@@ -265,6 +265,11 @@ func (s *Entities) stifled(sp *entity.Space, b *entity.Body, eye float32) bool {
 	return false
 }
 
+// Stifled reports whether the eyes of a being are inside of a block that takes its breath away.
+func (s *Entities) Stifled(sp *entity.Space, e *entity.Entity) bool {
+	return s.stifled(sp, &e.Body, s.eye(e))
+}
+
 func (s *Entities) breathe(r *room, e *entity.Entity, l *Living, eye float32) {
 	p, isPlayer := e.Logic.(*Player)
 	bubbles := func() bool {
