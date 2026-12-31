@@ -495,6 +495,35 @@ func TestOrbsFlyToPlayers(t *testing.T) {
 	equal(t, "points of a spectator", p.XP.Total, 6)
 }
 
+// Among many players, of whom most are far away, an orb flies to the nearest one that is close enough and takes points.
+func TestOrbsFlyToTheNearestOfMany(t *testing.T) {
+	b := newLab(t, nil)
+	floor(b)
+	far, _ := b.join("Anna", 100.5, 64, 0.5)
+	watcher, _ := b.join("Berta", 4.5, 64, 0.5)
+	b.SetMode(watcher, Spectator)
+	near, _ := b.join("Clara", 0.5, 64, 6.5)
+	nearer, _ := b.join("Dora", 0.5, 64, -4.5)
+	for i := range 20 {
+		b.join(fmt.Sprint("Guest", i), 90.5+float64(i), 64, 80.5)
+	}
+	b.Award(b.level, geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, 3)
+	b.pass(1)
+	equal(t, "orbs", len(b.of("experience_orb")), 1)
+	for _, e := range b.of("experience_orb") {
+		equal(t, "the player an orb flies to", e.Logic.(*Orb).target, nearer.ID)
+	}
+	b.pass(100)
+	equal(t, "points", [4]int32{far.XP.Total, watcher.XP.Total, near.XP.Total, nearer.XP.Total}, [4]int32{0, 0, 0, 3})
+	// Far from everybody it flies to nobody.
+	b.Award(b.level, geom.Vec3{X: 50.5, Y: 64, Z: 40.5}, 3)
+	b.pass(20)
+	equal(t, "orbs far away", len(b.of("experience_orb")), 1)
+	for _, e := range b.of("experience_orb") {
+		equal(t, "the player an orb far away flies to", e.Logic.(*Orb).target, entity.ID(0))
+	}
+}
+
 func TestSavedThings(t *testing.T) {
 	b := newLab(t, nil)
 	dropped := b.drop("stone", 5, 5, 64, 5)

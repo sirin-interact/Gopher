@@ -205,7 +205,8 @@ func (w *worker) follow(e *entity.Entity, b *entity.Body, n *orbMotion) {
 	if !w.attracts(to) || between(to.Body.Pos, b.Pos) > orbReach*orbReach {
 		to, n.target = nil, 0
 		nearest := orbReach * orbReach
-		for _, p := range w.room.players {
+		for _, g := range w.humans(orbReach) { // only those around, of the many that a level may have
+			p := w.room.players[g.who]
 			if d := between(p.Body.Pos, b.Pos); d < nearest && w.attracts(p.Entity) && !p.Dead() {
 				to, n.target, nearest = p.Entity, p.ID, d
 			}
