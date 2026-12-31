@@ -135,6 +135,16 @@ func (l *level) findEnds() {
 	}
 }
 
+// within visits the beings in a box like InBox of the store. Where there is a crowd, as on the hoppers of a farm, it does not
+// look at all of it. It is only for what the tick goroutine does while no worker reads the store.
+func (l *level) within(box geom.AABB, visit func(being) bool) {
+	if x := l.space.Beings; x != nil {
+		x.Within(box, visit)
+		return
+	}
+	l.Ents.InBox(box, visit)
+}
+
 func (l *level) place(p pos, s state) Place { return Place{Level: l.Level, Pos: p, State: s} }
 
 func (l *level) rule(name key.Key) int32 { return l.b.env.Rules.Rule(l.Level, name) }

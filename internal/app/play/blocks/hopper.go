@@ -198,7 +198,7 @@ func (l *level) pull(up pos, area geom.AABB, own []Port, me Place) bool {
 // gather takes one of the items that lie in an area.
 func (l *level) gather(area geom.AABB, own []Port, me Place) bool {
 	l.lying = l.lying[:0]
-	l.Ents.InBox(area, l.findLying)
+	l.within(area, l.findLying)
 	for _, e := range l.lying {
 		if l.collect(me, own, e) {
 			return true

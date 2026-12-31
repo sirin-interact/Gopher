@@ -196,6 +196,7 @@ func (s *Entities) applyMove(_ *tick.Tick, l *tick.Level, in *tick.Intent) bool 
 		return false
 	}
 	s.settle(e)
+	s.rooms[l.Index].ents.Stir() // it has moved, and nobody has told the store where to
 	return true
 }
 
