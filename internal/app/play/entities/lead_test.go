@@ -131,6 +131,60 @@ func TestTiedFliersFlyAbout(t *testing.T) {
 	})
 }
 
+// TestFearIsStrongerThanLeads has kinds whose fear has a name of its own in the plugin API.
+func TestFearIsStrongerThanLeads(t *testing.T) {
+	petHomes(t, testSky{}, func(t *testing.T, b *lab) {
+		p, _ := b.join("Anna", 0.5, 64, 9.5)
+		for _, name := range []string{"cow", "horse", "llama", "parrot"} {
+			e, m := b.tiedTo(name, 1, 0)
+			b.pass(20)
+			b.hurts(e, p.Entity, 1)
+			far := 0.0
+			for range 60 {
+				b.pass(1)
+				far = max(far, t2far(e))
+			}
+			if far < 1.5 || m.Dead() {
+				t.Errorf("a %s that has been hurt gets %.2f blocks away", name, far)
+			}
+			b.exit(e, entity.Discarded)
+		}
+	})
+}
+
+// TestLeadsLeadThroughWater ties those that swim to a knot 6 blocks away, once with glass in between.
+func TestLeadsLeadThroughWater(t *testing.T) {
+	for _, name := range []string{"dolphin", "nautilus", "axolotl"} {
+		for _, wall := range []string{"water", "glass"} {
+			b := newPackLab(t, "26.4.1", &testSky{})
+			b.blocks.Fill(-12, 58, -12, 12, 63, 12, "water")
+			b.join("Anna", 0.5, 66, 9.5)
+			b.place(3, 58, -12, 3, 63, 12, wall)
+			e, m := b.put(name, 0.5, 60, 0.5)
+			quiet := *m.kind
+			quiet.goals, quiet.hunts = nil, nil
+			m.kind = &quiet
+			b.place(6, 60, 0, 6, 60, 0, "oak_fence")
+			b.Lead(e, b.knotAt(b.rooms[0], geom.BlockPos{X: 6, Y: 60}))
+			b.pass(100)
+			asks := 0
+			for range 100 {
+				was := m.mind.toll
+				m.mind.toll = -1
+				if b.pass(1); m.mind.toll != -1 {
+					asks++
+				} else {
+					m.mind.toll = was
+				}
+			}
+			far := math.Sqrt(between(e.Body.Pos, geom.Vec3{X: 6.5, Y: 60.5, Z: 0.5}))
+			if wall == "water" && far > 3.5 || asks > 25 {
+				t.Errorf("a %s behind %s stays %.2f blocks away, and looks for a way in %d of 100 ticks", name, wall, far, asks)
+			}
+		}
+	}
+}
+
 func t2far(e *entity.Entity) float64 { return math.Hypot(e.Body.Pos.X-0.5, e.Body.Pos.Z-0.5) }
 
 // TestHowFarTiedWolvesFight lets a wolf hunt a sheep that is more or less than 5 blocks away from the knot.

@@ -54,7 +54,7 @@ func (t *thought) glide(to geom.Vec3, pace float64, reach int32) bool {
 	inset := t.inset() - 0.5
 	goal := blockAt(geom.Vec3{X: to.X - inset, Y: to.Y, Z: to.Z - inset})
 	m.way, m.at, m.pace, m.heels = m.way[:0], 0, pace, false
-	m.origin, m.slow, m.goal, m.toll, t.looked = b.Pos, 0, to, 0, true
+	m.origin, m.from, m.slow, m.goal, m.toll, t.looked = b.Pos, blockAt(b.Pos), 0, to, 0, true
 	if !k.strict && (b.Size.Width > bulky || k.roams == passes || t.straight(to)) {
 		m.way = append(m.way, goal)
 		return true
