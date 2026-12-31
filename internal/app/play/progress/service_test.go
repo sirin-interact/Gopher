@@ -138,7 +138,8 @@ func TestStory(t *testing.T) {
 	}
 	check("joining", 0, nil, "settings", "knows ")
 	s.turns(1, p)
-	check("the first tick", 5, reads("task"), "learns stick t n, torch t n", "reset +root +hunt +wood +carve root(x) hunt(x?) wood(x?) carve(x?)")
+	check("the first tick", 5, reads("task"), "learns stick t n", "learns torch t n",
+		"reset toasts +light +root +hunt +wood +carve light(x) root(x) hunt(x?) wood(x?) carve(x?)")
 
 	p.inv.Set(3, s.stack("oak_planks", 5))
 	s.turns(1, p)
@@ -171,7 +172,7 @@ func TestStory(t *testing.T) {
 	p = s.join("Alice", saved)
 	check("back again", 55, nil, "settings", "knows stick, torch n")
 	s.turns(2, p)
-	check("nothing twice", 55, nil, "reset +root +hunt +wood +carve root(x) hunt(x) wood(x) carve(x)")
+	check("nothing twice", 55, nil, "reset toasts +light +root +hunt +wood +carve light(x) root(x) hunt(x) wood(x) carve(x)")
 	if len(s.given) != 1 || len(s.warned) != 0 {
 		t.Error(s.given, s.warned)
 	}
@@ -295,7 +296,7 @@ func TestPackStory(t *testing.T) {
 			}
 		}
 
-		if hears(turn(), "; settings; knows ;", "crafting_table n", "; reset;"); !s.Knows(p.Entity, table) {
+		if hears(turn(), "; settings; knows ;", "crafting_table n", "; reset toasts +minecraft:recipes/root "); !s.Knows(p.Entity, table) {
 			t.Error("nobody knows how to make a crafting table")
 		}
 		p.inv.Set(0, s.stack("oak_planks", 5))
@@ -307,7 +308,7 @@ func TestPackStory(t *testing.T) {
 			t.Error("everybody reads of the root")
 		}
 		p.inv.Set(1, s.stack("cobblestone", 1))
-		hears(turn(), "+minecraft:story/smelt_iron ", "toasts minecraft:story/mine_stone(get_stone)")
+		hears(turn(), "; toasts +", " +minecraft:story/smelt_iron ", " minecraft:story/mine_stone(get_stone)")
 		reads("Alice has made the advancement [Stone Age]")
 		s.Place(p.Player, in.Recipe{Display: s.entry("crafting_table").id})
 		s.Tab(p.Player, in.AdvancementTab{Tab: root})
@@ -315,7 +316,7 @@ func TestPackStory(t *testing.T) {
 
 		for _, x := range []struct{ line, answer, heard string }{
 			{"advancement revoke Alice from story/mine_stone", "1 Revoked", "-minecraft:story/smelt_iron "},
-			{"advancement grant Alice until story/mine_stone", "1 Granted", "toasts minecraft:story/mine_stone(get_stone)"},
+			{"advancement grant Alice until story/mine_stone", "1 Granted", " minecraft:story/mine_stone(get_stone)"},
 			{"advancement grant Alice only story/mine_stone get_stone", "0 ", "; ;"},
 			{"advancement grant Alice only story/mine_diamond", "1 Granted", "+minecraft:story/mine_diamond "},
 			{"advancement revoke Alice only story/mine_diamond diamond", "1 Revoked", "-minecraft:story/mine_diamond "},

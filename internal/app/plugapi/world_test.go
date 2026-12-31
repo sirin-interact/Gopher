@@ -690,6 +690,30 @@ func TestWorldPlayersInArrivalOrder(t *testing.T) {
 	})
 }
 
+// TestWorldPlayersWhoLeave: as on Paper, whoever quits is still online when it leaves its world, but not in the world any more.
+func TestWorldPlayersWhoLeave(t *testing.T) {
+	r := newRig(t)
+	a, b := r.join("Steve"), r.join("Alex")
+	in := func() []int32 { list, _ := r.api.Core().WorldPlayers(0); return list }
+	var quits, leaves, gone []int32
+	online := 0
+	r.host.On(event.KindPlayerQuit, func(event.Event) { quits = in() })
+	r.host.On(event.KindEntityLeaves, func(e event.Event) {
+		if e.(*event.EntityLeaves).ID != a.id {
+			return
+		}
+		leaves = in()
+		list, _ := r.api.Core().ServerOnline()
+		online = len(list)
+	})
+	a.inbox.Closed(nil)
+	r.heard("the end", func() bool { return len(r.host.gone) == 1 })
+	r.do(func() { gone = in() })
+	if both, one := []int32{a.id, b.id}, []int32{b.id}; !slices.Equal(quits, both) || !slices.Equal(leaves, one) || !slices.Equal(gone, one) || online != 2 {
+		t.Errorf("in the world when it quits %v, when it leaves %v, afterwards %v, and %d online", quits, leaves, gone, online)
+	}
+}
+
 func TestWorldRest(t *testing.T) {
 	r := newRig(t)
 	c := r.join("Steve")

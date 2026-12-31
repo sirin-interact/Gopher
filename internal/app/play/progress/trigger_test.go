@@ -337,9 +337,7 @@ func TestConditions(t *testing.T) {
 		for _, name := range []string{"entity", "source", "cause", "projectile", "lightning", "villager"} {
 			rows = append(rows, row{`{"` + name + `":` + cow + `}`, seen(Happening{}, me, moo), seen(Happening{}, moo, me, moo, moo)})
 		}
-		for _, name := range []string{"zombie", "bystander"} {
-			rows = append(rows, row{`{"` + name + `":` + cow + `}`, seen(Happening{}, me, me, moo), seen(Happening{}, moo, moo, me, moo)})
-		}
+		rows = append(rows, row{`{"zombie":` + cow + `}`, seen(Happening{}, me, me, moo), seen(Happening{}, moo, moo, me, moo)})
 		for _, name := range []string{"level", "levels", "signal_strength", "num_bees_inside", "unique_entity_types", "duration"} {
 			rows = append(rows, row{`{"` + name + `":5}`, seen(Happening{Number: number(5)}), seen(Happening{Number: number(4)})},
 				row{`{"` + name + `":{"min":3,"max":4}}`, seen(Happening{Number: number(3)}), seen(Happening{Number: number(5)})})
@@ -382,6 +380,7 @@ func TestConditionsOfOneTrigger(t *testing.T) {
 		{"minecraft:channeled_lightning", `{"victims":[` + moo + `,` + moo + `]}`, struck(ball, cow), struck(ball, ball)},
 		{"minecraft:channeled_lightning", `{"victims":[` + moo + `,{"entity_type":"experience_orb"}]}`, struck(ball, cow), struck(cow, cow)},
 		{"minecraft:killed_by_arrow", `{"victims":[` + moo + `,` + moo + `]}`, struck(cow, cow), struck(ball, cow)},
+		{"minecraft:lightning_strike", `{"bystander":` + moo + `}`, struck(ball, cow), struck(ball, ball)}, {"minecraft:lightning_strike", `{"bystander":` + moo + `}`, struck(cow), struck()},
 		{"minecraft:used_ender_eye", `{"distance":{"min":5}}`, seen(Happening{Number: number(5)}, me), seen(Happening{Number: number(4)}, me)},
 		{"minecraft:used_ender_eye", `{"distance":5}`, seen(Happening{Number: number(5)}, me), seen(Happening{Start: &geom.Vec3{X: 5}}, me)},
 	} {

@@ -3,6 +3,7 @@ package entities
 import (
 	"math"
 
+	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
@@ -148,7 +149,7 @@ func lanceHits(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 		return true
 	})
 	along := func(v geom.Vec3) float64 { return (v.X*way.X + v.Y*way.Y + v.Z*way.Z) * perSecond }
-	held, own := int32(d.n)-number(about, "delay_ticks", 0), along(x.pace)
+	held, own, hit := int32(d.n)-number(about, "delay_ticks", 0), along(x.pace), false
 	for _, o := range victims {
 		if !s.still(r, e, m) || !s.in(r, o) {
 			continue
@@ -174,19 +175,22 @@ func lanceHits(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 		if hurts { // what the spear adds to a thrust does not count
 			damage = float32(m.Value(s.known.attackDamage) - s.netherGearWorth(st, MainHand) + math.Floor(gap*decimal(about, "damage_multiplier", 1)))
 		}
-		s.lances(e, m, o, damage, pushes, unseats)
+		hit = s.lances(e, m, o, damage, pushes, unseats) || hit
+	}
+	if hit && s.in(r, e) {
+		s.show(e, &out.EntityStatus{ID: int32(e.ID), Code: s.known.speared}) // clients play the sound
 	}
 }
 
-// lances is one victim of the spear of a mob. The game plays no sound for it.
-func (s *Entities) lances(e *entity.Entity, m *Mob, o *entity.Entity, damage float32, pushes, unseats bool) {
+// lances is one victim of the spear of a mob.
+func (s *Entities) lances(e *entity.Entity, m *Mob, o *entity.Entity, damage float32, pushes, unseats bool) bool {
 	r, st := s.roomOf(e), m.Gear[MainHand]
 	src := Source{Type: s.Damage("minecraft:spear").Type, By: e, Direct: e}
 	if src.Type < 0 {
 		src.Type = s.Damage("minecraft:mob_attack").Type
 	}
 	if damage = s.sharpened(st, o, src, damage); !(damage > 0) || !s.Hurt(o, src, damage) {
-		return
+		return false
 	}
 	if s.in(r, o) && s.in(r, e) && pushes { // the harm of spears itself pushes nobody
 		s.shove(o, e, float32(hitPush/pushShare)+s.punch(st, o, src, float32(m.Value(s.known.attackPush))))
@@ -197,4 +201,5 @@ func (s *Entities) lances(e *entity.Entity, m *Mob, o *entity.Entity, damage flo
 	if s.in(r, o) {
 		s.aftermath(o, src, st)
 	}
+	return true
 }

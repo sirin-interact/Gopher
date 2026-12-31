@@ -185,8 +185,8 @@ func (x *diligent) byItself() {
 	x.goes(x.level, 0.5, 114, 0.5)
 	x.works = false
 	x.blocks.Put(0, -61, 0, "bedrock")
-	for _, y := range []float64{319, 200, 0, -60} {
-		x.beings.Walk(p.Player, geom.Vec3{X: 0.5, Y: y, Z: 0.5}, y == 319 || y == -60)
+	for _, y := range []float64{320, 319.9, 0, -60} {
+		x.beings.Walk(p.Player, geom.Vec3{X: 0.5, Y: y, Z: 0.5}, y == 320 || y == -60)
 		x.turn()
 	}
 	x.goes(x.level, 0.5, 64, 0.5)
@@ -321,7 +321,7 @@ func (x *diligent) byHearsay() {
 	x.happens("effects_changed", Happening{Entity: x.spawn("axolotl", 0, 64, 0)})
 	x.happens("spear_mobs", Happening{Number: number(5)})
 	x.happens("channeled_lightning", Happening{Victims: []*entity.Entity{villager}})
-	x.happens("lightning_strike", Happening{Entity: x.spawn("lightning_bolt", 1, 64, 0), Partner: villager})
+	x.happens("lightning_strike", Happening{Entity: x.spawn("lightning_bolt", 1, 64, 0), Victims: []*entity.Entity{villager}})
 	for _, trigger := range []string{"avoid_vibration", "hero_of_the_village", "kill_mob_near_sculk_catalyst", "cured_zombie_villager"} {
 		x.happens(trigger, Happening{})
 	}

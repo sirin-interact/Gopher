@@ -262,6 +262,7 @@ func (x *owl) deaths() {
 	})
 	x.order("data get entity @e[type=cow,limit=1] Health")
 	x.says("4.0f")
+	time.Sleep(time.Second) // as above
 	x.order("summon minecraft:arrow %.1f %.1f %.1f {Motion:[0.0d,-2.0d,0.0d],damage:9.0d,crit:1b,Owner:%s}", cow.Pos.X, cow.Pos.Y+4, cow.Pos.Z, x.uuidOf("Alice"))
 	x.hears("Heard EntityDamageByEntityEvent COW by ARROW critical", "Heard EntityDeathEvent COW by Alice with ARROW entity.cow.death")
 }

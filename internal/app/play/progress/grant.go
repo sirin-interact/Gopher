@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	mostGrants = 200    // of what was met, for one player in one tick
+	mostGrants = 2000   // of what was met, for one player in one tick
 	mostPaid   = 10_000 // at once, because a listener may grant without end
 )
 
@@ -24,6 +24,7 @@ type gains struct {
 	unpaid []int32 // criteria that finished an advancement, until its rewards are paid
 	paying bool
 	led    bool // a function ran since paying began, so the next one belongs to it
+	richer bool // by experience that the client does not know of
 	cut    int  // of the first in unpaid, whose functions are dropped with the one that led to them
 
 	saved *nbt.Compound             // as it was loaded or written last, and never changed itself because others read it
@@ -97,17 +98,14 @@ func (st *state) set(a *advancement, when int64, criteria ...int32) {
 func (s *Service) settle(st *state) {
 	s.pay(st)
 	next := 0
+	st.settles = true
 	for granted := 0; next < len(st.pending) && granted < mostGrants && s.here(st); next++ {
-		at := st.pending[next]
-		if !st.queued[at] {
-			continue // revoked since
-		}
-		delete(st.queued, at)
-		if st.wants(s.tree.criteria[at], at) {
+		if at := st.pending[next]; st.drop(at) && st.wants(s.tree.criteria[at], at) {
 			s.award(st, at, false)
 			granted++
 		}
 	}
+	st.settles = false
 	st.pending = slices.Delete(st.pending, 0, next)
 }
 
@@ -135,7 +133,7 @@ func (s *Service) award(st *state, at int32, quiet bool) bool {
 		return false
 	}
 	done := st.done[a.slot]
-	st.changed(a, quiet || done)
+	st.changed(a, quiet)
 	if st.set(a, st.met[at], at); st.done[a.slot] && !done { // it counts now that nobody is asked any more
 		g.unpaid = append(g.unpaid, at)
 		outer := g.paying
@@ -168,6 +166,9 @@ func (s *Service) pay(st *state) {
 			g.unpaid = g.unpaid[1:]
 			s.reward(st, a)
 		}
+		if len(a.reward.recipes) > 0 && s.here(st) {
+			s.sendChanges(st)
+		}
 		s.follow(st, a)
 		if message != nil {
 			s.env.Say(*message)
@@ -184,10 +185,15 @@ func (s *Service) reward(st *state, a *advancement) {
 	r := &a.reward
 	if r.experience != 0 {
 		s.env.Entities().AddExperience(st.p, r.experience)
+		st.gains.richer = true
 	}
 	for _, x := range s.goods(st, a) {
 		if s.here(st) {
-			s.env.Give(st.p, x)
+			inv := st.screen.Inv
+			rev := inv.Rev()
+			if s.env.Give(st.p, x); inv.Rev() != rev { // or it fell to the ground
+				s.env.Entities().Pocket(st.p.Entity)
+			}
 		}
 	}
 }
@@ -265,11 +271,48 @@ func (s *Service) Title(advancement key.Key) (title text.Text, ok bool) {
 	if a.Display.Frame == challenge {
 		color = "dark_purple"
 	}
-	styled := func(t text.Text) *nbt.Compound { return t.Value.(*nbt.Compound).Put("color", color) }
-	name := text.Text{Value: styled(command.Join(a.Display.Title))}
-	about := command.Join(name, text.Plain("\n"), a.Display.Description)
-	return text.Text{Value: styled(command.Translate("chat.square_brackets", a.Display.Title)).
-		Put("hover_event", nbt.NewCompound().Put("action", "show_text").Put("value", about.Value))}, true
+	about := followed(a.Display.Description)
+	if _, own := about.Get("color"); !own {
+		about.Put("color", color)
+	}
+	hint := followed(a.Display.Title, "\n", about)
+	name := followed(a.Display.Title).Put("hover_event", nbt.NewCompound().Put("action", "show_text").Put("value", hint))
+	title = command.Translate("chat.square_brackets", text.Text{Value: name})
+	title.Value.(*nbt.Compound).Put("color", color)
+	return title, true
+}
+
+// followed returns a copy of a text with others behind it that take over its style. The first one of a list is what the others follow.
+func followed(t text.Text, more ...any) *nbt.Compound {
+	var c *nbt.Compound
+	switch v := t.Value.(type) {
+	case *nbt.Compound:
+		if inner, ok := v.Get(""); ok && v.Len() == 1 { // how lists of several kinds hold strings and lists
+			return followed(text.Text{Value: inner}, more...)
+		}
+		c = v.Copy()
+	case *nbt.List:
+		if v.Len() == 0 {
+			return nbt.NewCompound().Put("text", "")
+		}
+		return followed(text.Text{Value: v.Items[0]}, slices.Concat(v.Items[1:], more)...)
+	default:
+		c = nbt.NewCompound().Put("text", v)
+	}
+	if len(more) == 0 {
+		return c
+	}
+	parts := make([]text.Text, 0, len(more)+1)
+	if old, ok := c.List("extra"); ok {
+		for _, x := range old.Items {
+			parts = append(parts, text.Text{Value: x})
+		}
+	}
+	for _, x := range more {
+		parts = append(parts, text.Text{Value: x})
+	}
+	all, _ := command.Join(parts...).Value.(*nbt.Compound).Get("extra")
+	return c.Put("extra", all)
 }
 
 // Grant and Revoke change one criterion, or the whole advancement for "". They report whether that did anything.
@@ -293,8 +336,10 @@ func (s *Service) Revoke(e *entity.Entity, advancement key.Key, criterion string
 		return false
 	}
 	list := a.named(criterion)
-	for _, at := range list {
-		delete(st.queued, at) // it was met before this
+	if !st.settles {
+		for _, at := range list {
+			delete(st.queued, at) // it was met before this
+		}
 	}
 	list = slices.DeleteFunc(list, func(at int32) bool {
 		return st.met[at] == 0 || !s.env.Listener.Revoking(st.p, a.Name, a.criteria[int(at)-a.first].name)
@@ -304,7 +349,7 @@ func (s *Service) Revoke(e *entity.Entity, advancement key.Key, criterion string
 	}
 	was := st.done[a.slot]
 	st.set(a, 0, list...)
-	st.changed(a, true)
+	st.changed(a, false)
 	if was && !st.done[a.slot] {
 		s.env.Listener.Undone(st.p, a.Name)
 	}

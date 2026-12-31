@@ -421,7 +421,6 @@ func (s *Entities) hurtLiving(e *entity.Entity, l *Living, src Source, amount fl
 	hit.over(harm)
 	s.smarts(e, l)
 	s.noise(e, noise.Hurt)
-	s.hiss(e, src.Type)
 	ends := l.Dead()
 	if s.wounded(e, &hit); fresh && alive(e) {
 		s.showHit(e, l, &src, h)
@@ -612,7 +611,9 @@ func (s *Entities) commitDamage(_ *tick.Tick, l *tick.Level, in *tick.Intent) {
 	e := l.Ents.ByID(in.Entity)
 	x := LivingOf(e)
 	if x == nil || x.dropped == (drop{}) || !s.hurtOf(src.Type).fall {
-		s.Hurt(e, src, float32(in.Amount))
+		if s.Hurt(e, src, float32(in.Amount)) && x != nil && alive(e) { // things see to that themselves
+			s.hiss(e, src.Type)
+		}
 		return
 	}
 	s.thuds(e, x.dropped.dust, float32(in.Amount))

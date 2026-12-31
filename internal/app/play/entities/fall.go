@@ -31,16 +31,32 @@ const (
 	glideDrop  = 0.5 // blocks per tick, a flight that sinks more slowly is no fall
 	glideCount = 1   // blocks that it counts all the same
 
-	EveryBlast = 776 // first protocol in which any explosion counts until the next fall is over, and not only a wind charge for a while
-	blastLasts = 40  // ticks after which a player on the ground forgets it before that
+	EveryBlast = 776 // first protocol in which any explosion counts, and until the next fall is over instead of for a while
+	windOnly   = 775 // the protocol in which only a wind charge counts
+	blastLasts = 40  // ticks after which a player on the ground forgets it before that, and that the wind breaks no fall any more
 )
 
 // BlownBy remembers an explosion that has reached a player.
 func (s *Entities) BlownBy(p *Player, by *entity.Entity) {
 	p.Blown = nil
-	if s.data.Version.Protocol >= EveryBlast || by != nil && s.Types.Info(by.Type).Key == "minecraft:wind_charge" {
+	now := s.data.Version.Protocol
+	if now >= EveryBlast || by != nil && (now != windOnly || s.Types.Info(by.Type).Key == "minecraft:wind_charge") {
 		p.Blown = &Blown{At: p.Body.Pos, By: by, Amid: p.Fallen > 0, age: p.Age}
 	}
+	if by != nil && s.Types.Info(by.Type).Key == "minecraft:wind_charge" {
+		p.cushion = &cushion{height: p.Body.Pos.Y, until: p.Age + blastLasts}
+	}
+}
+
+// cushion is what breaks a fall: only what is below height counts.
+type cushion struct {
+	height float64
+	until  int32 // age of the player from which on it goes with the next touch of the ground
+}
+
+// spent reports whether something that broke a fall down to depth blocks below it does so no more.
+func (s *Entities) spent(p *Player, depth float64) bool {
+	return p.Fallen > 0 && (depth <= 0 || depth >= p.Value(s.known.safeFall)+1)
 }
 
 // fades reports whether a player forgets an explosion while it is on the ground.
@@ -80,14 +96,16 @@ func (s *Entities) fall(r *room, e *entity.Entity, l *Living, d geom.Vec3) {
 	}
 	if p, ok := e.Logic.(*Player); ok && e.Body.OnGround {
 		if b := p.Blown; s.fades(p) {
-			depth := b.At.Y - e.Body.Pos.Y
-			if p.Age-b.age >= blastLasts || l.Fallen > 0 && (depth <= 0 || depth >= l.Value(s.known.safeFall)+1) {
+			if p.Age-b.age >= blastLasts || s.spent(p, b.At.Y-e.Body.Pos.Y) {
 				p.Blown = nil
 			}
 		}
-		if p.cushion != nil {
-			l.Fallen = min(l.Fallen, max(*p.cushion-e.Body.Pos.Y, 0))
-			p.cushion = nil
+		if c := p.cushion; c != nil {
+			depth := c.height - e.Body.Pos.Y
+			if p.Age >= c.until || s.spent(p, depth) {
+				p.cushion = nil
+			}
+			l.Fallen = min(l.Fallen, max(depth, 0))
 		}
 	}
 	if e.Body.OnGround && l.Fallen > 0 && s.feelsFall(e, l) {

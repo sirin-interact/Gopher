@@ -93,11 +93,12 @@ func TestVisible(t *testing.T) {
 		{"r?! a<r", "r a"},
 		{"r? a!<r b<r", "r a"},
 		{"r! a-<r b<a", "r"},
+		{"r a-!<r", "r a"}, // clients also hear of finished ones that they do not draw
 		{"r! a-!<r b<a c<b", "r a b c"},
 		{"r a-<r b-<a c!<b", "r a b c"},
-		{"r! a-<r b-!<a", "r"},
-		{"r a<r b-!<a c<r", "r a"},
-		{"r-! a-!<r", ""},
+		{"r! a-<r b-!<a", "r a b"},
+		{"r a<r b-!<a c<r", "r a b"},
+		{"r-! a-!<r", "r a"},
 		{"r- a<r b!<a", "r a b"}, // no tab, but it pops up
 	} {
 		files, finished := drawing(c.tree)
@@ -133,20 +134,21 @@ func TestMessages(t *testing.T) {
 		changes []change
 		want    string
 	}{
-		{[]change{{"r", "x", false}}, "reset +r +a +b r(x) a(x? y?) b(x?)"},
+		{[]change{{"r", "x", false}}, "reset toasts +r +a +b r(x) a(x? y?) b(x?)"},
 		{nil, ""},
 		{[]change{{"a", "x", false}}, "toasts a(x y?)"},
-		{[]change{{"a", "xy", false}, {"b", "x", true}}, "+c +d b(x) c(x?) d(x?), toasts a(x y)"},
-		{[]change{{"c", "x", true}, {"c", "", false}, {"c", "x", true}}, "toasts c(x)"}, // loud wins
+		{[]change{{"a", "xy", false}, {"b", "x", true}}, "+c +d a(x y) b(x) c(x?) d(x?)"}, // a quiet one also silences those before it
+		{[]change{{"a", "xy", true}, {"b", "x", false}}, "a(x y), toasts b(x)"},
+		{[]change{{"c", "x", true}, {"c", "", true}, {"c", "x", false}}, "toasts c(x)"}, // the last one counts
 		{[]change{{"c", "", true}}, "c(x?)"},
 		{[]change{{"b", "", true}}, "-d b(x?)"}, // c is two below a
 		{[]change{{"a", "x", true}}, "-c a(x y?)"},
-		{[]change{{"d", "x", false}}, "+c +d c(x?), toasts d(x)"},
-		{[]change{{"d", "", true}, {"z", "x", false}}, "-c -d"},
+		{[]change{{"d", "x", false}}, "toasts +c +d c(x?) d(x)"},
+		{[]change{{"d", "", true}, {"z", "x", false}}, "+z -c -d, toasts z(x)"},
 		{[]change{{"d", "x", false}, {"d", "", true}}, ""}, // both within a tick, and never seen
 		{[]change{{"other", "x", true}, {"r", "", true}}, "+other -r -a -b other(x)"},
 		{[]change{{"a", "", true}}, ""},
-		{[]change{{"r", "x", false}}, "+r +a +b a(x? y?) b(x?), toasts r(x)"},
+		{[]change{{"r", "x", false}}, "toasts +r +a +b r(x) a(x? y?) b(x?)"},
 	} {
 		for _, x := range c.changes {
 			a := s.tree.byName[key.Key("a:"+x.name)]
@@ -178,7 +180,7 @@ func TestNothingDone(t *testing.T) {
 		s := newScene(t, files, func(e *Env) { e.Disabled = disabled })
 		p := s.join("Alice", nil)
 		s.turns(2, p)
-		if got := taken[*out.Advancements](p); len(got) != 1 || short(got[0]) != "reset" {
+		if got := taken[*out.Advancements](p); len(got) != 1 || short(got[0]) != "reset toasts" {
 			t.Errorf("without %v: %v", disabled, got)
 		}
 		if n := len(s.Advancements()); (n == 0) != (disabled != nil) {
@@ -201,8 +203,25 @@ func TestOrderOfTabs(t *testing.T) {
 	st.put(of["a:d"], 0, 5, true)
 	st.view.changes = nil // as if all of it was saved before
 	s.turns(1, p)
-	if got, want := short(taken[*out.Advancements](p)[0]), "reset +c +d +b +a c(x) d(x) b(x) a(x y)"; got != want {
+	if got, want := short(taken[*out.Advancements](p)[0]), "reset toasts +c +d +b +e +a c(x) d(x) b(x) e(x) a(x y)"; got != want {
 		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+func TestTabWithNewData(t *testing.T) {
+	files, _ := drawing("r")
+	s := newScene(t, files, nil)
+	p := s.join("Alice", nil)
+	s.Grant(p.Entity, "a:r", "", false)
+	for i := range 2 { // new data make the client forget which one is open
+		s.turns(1, p)
+		for click, want := range []int{1, 0} {
+			s.Tab(p.Player, in.AdvancementTab{Tab: "a:r"})
+			if got := taken[*out.AdvancementTab](p); len(got) != want {
+				t.Errorf("round %d, click %d: %d answers, want %d", i, click, len(got), want)
+			}
+		}
+		s.Prepare(s.env.Items, s.env.Loot)()
 	}
 }
 
@@ -283,7 +302,7 @@ func (v *viewer) Send(message out.Message) {
 		done := !slices.ContainsFunc(a.Requirements, func(group []string) bool {
 			return !slices.ContainsFunc(p.Criteria, func(c out.Criterion) bool { return c.At != 0 && slices.Contains(group, c.Name) })
 		})
-		if m.Toasts && done && a.Display != nil && a.Display.Toast {
+		if m.Toasts && !m.Reset && done && a.Display != nil && a.Display.Toast {
 			v.popped = append(v.popped, p.Name)
 		}
 	}
@@ -307,8 +326,8 @@ func follow(t testing.TB, tr *tree, rnd *rand.Rand, ticks int, heard func(out.Me
 				}
 			}
 		}
-		for a, loud := range st.view.changes {
-			if loud && tick > 0 && st.done[a.slot] && a.Display != nil && a.Display.Toast {
+		for a, when := range st.view.changes {
+			if when > st.view.quiet && tick > 0 && st.done[a.slot] && a.Display != nil && a.Display.Toast {
 				want = append(want, a.Name)
 			}
 		}
@@ -324,7 +343,7 @@ func follow(t testing.TB, tr *tree, rnd *rand.Rand, ticks int, heard func(out.Me
 		}
 		seen = func(a *advancement) bool {
 			if a.Display == nil {
-				return slices.ContainsFunc(a.children, seen)
+				return st.done[a.slot] || slices.ContainsFunc(a.children, seen)
 			}
 			p := a.parent
 			return below(a) || !a.Display.Hidden && p != nil && (st.done[p.slot] ||
@@ -388,17 +407,13 @@ func TestPackClient(t *testing.T) {
 
 		all := &viewer{t: t, heard: check}
 		s, st := &Service{tree: tr}, &state{p: &entities.Player{Client: all}, met: make([]int64, len(tr.criteria)), done: make([]bool, tr.slots)}
-		drawn := 0
 		for _, a := range tr.all {
-			if a.Display != nil {
-				drawn++
-			}
 			for i := range a.criteria {
 				st.put(a, i, int64(a.index+1), true)
 			}
 		}
-		if s.showAdvancements(st); len(all.known) != drawn || len(all.progress) != drawn {
-			t.Errorf("%d advancements and %d with progress, want %d", len(all.known), len(all.progress), drawn)
+		if s.showAdvancements(st); len(all.known) != len(tr.all) || len(all.progress) != len(tr.all) {
+			t.Errorf("%d advancements and %d with progress, want %d", len(all.known), len(all.progress), len(tr.all))
 		}
 	})
 }

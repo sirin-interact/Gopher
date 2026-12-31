@@ -59,6 +59,7 @@ type scene struct {
 	idle   int // turns in which nothing happened
 
 	said   []text.Text
+	sounds []key.Key
 	given  []item.Stack
 	warned []error
 }
@@ -76,6 +77,18 @@ type nobody struct{}
 func (nobody) Watchers(*entity.Entity, out.Message)                              {}
 func (nobody) Near(*tick.Level, geom.Vec3, float64, *entity.Entity, out.Message) {}
 func (nobody) Everyone(out.Message)                                              {}
+
+// listener takes down what can be heard.
+type listener struct {
+	nobody
+	s *scene
+}
+
+func (l listener) Near(_ *tick.Level, _ geom.Vec3, _ float64, _ *entity.Entity, m out.Message) {
+	if m, ok := m.(*out.Sound); ok {
+		l.s.sounds = append(l.s.sounds, m.Name)
+	}
+}
 
 // newScene reads files, by path. change may be nil.
 func newScene(t testing.TB, files map[string]string, change func(*Env)) *scene {
@@ -99,7 +112,7 @@ func sceneOf(t testing.TB, d *registry.Data, change func(*Env)) *scene {
 		t.Fatal(err)
 	}
 	s := &scene{t: t, data: d, blocks: entitytest.NewBlocks(d, 8), rules: map[key.Key]int32{"minecraft:limited_crafting": 0, "minecraft:spawn_mobs": 0}, clock: time.UnixMilli(1_700_000_000_000)}
-	if s.beings, err = entities.New(entities.Env{Data: d, Items: items, Rules: s, Audience: nobody{}, Seed: 1}); err != nil {
+	if s.beings, err = entities.New(entities.Env{Data: d, Items: items, Rules: s, Audience: listener{s: s}, Seed: 1}); err != nil {
 		t.Fatal(err)
 	}
 	s.level = &tick.Level{Dim: &world.Dimension{Key: "minecraft:overworld", MinY: -64, Sections: 24}, Blocks: s.blocks}
@@ -159,6 +172,7 @@ func (s *scene) turns(n int, list ...*person) {
 		s.now++
 		s.Begin(s.now)
 		for _, p := range list {
+			p.Age++
 			s.turn(p)
 		}
 	}

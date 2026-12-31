@@ -81,7 +81,7 @@ type Player struct {
 	velocityDue bool             // the client has not been told yet
 	restY       float64          // downward speed between turns on the ground
 	touched     touched          // by its spear
-	cushion     *float64         // height from which on a fall counts, after a push by its own wind charge
+	cushion     *cushion         // after a push by a wind charge, or a hit with a mace
 	Blown       *Blown           // the last explosion that a fall can follow
 	swung       int32            // ticks since its last hit
 	waving      uint64           // clock from which on its arm shows again
@@ -498,16 +498,16 @@ func (s *Entities) tickPlayer(r *room, p *Player) {
 		p.levelTold.level = p.XP.Level
 		s.env.Listener.Levelled(p, was)
 	}
-	s.inform(p)
+	s.Inform(p)
 }
 
-// informed reports whether the own client knows everything that inform tells about.
+// informed reports whether the own client knows everything that Inform tells about.
 func (p *Player) informed() bool {
 	return p.shown == status{health: p.Health, scale: p.HealthScale, food: p.Food.Level, hungry: p.Food.Saturation == 0, xp: p.XP, known: true, xpKnown: true}
 }
 
-// inform tells clients what changed about a player.
-func (s *Entities) inform(p *Player) {
+// Inform tells clients what changed about a player.
+func (s *Entities) Inform(p *Player) {
 	if p.stale() {
 		if p.Health > float32(p.Value(s.known.maxHealth)) {
 			s.SetHealth(p.Entity, p.Health)

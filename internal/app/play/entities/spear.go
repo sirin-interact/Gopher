@@ -3,6 +3,7 @@ package entities
 import (
 	"math"
 
+	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/feat"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -21,9 +22,10 @@ const (
 // touched are the victims of a spear since it was raised, with the tick of its use until which it leaves them in peace.
 type touched map[entity.ID]int32
 
-// alongSpear returns everybody whom a weapon reaches in the direction in which its player looks.
-func (s *Entities) alongSpear(p *Player, st item.Stack) (list []*entity.Entity) {
+// alongSpear returns everybody whom a weapon reaches in the direction in which its player looks, and more blocks beyond.
+func (s *Entities) alongSpear(p *Player, st item.Stack, more float64) (list []*entity.Entity) {
 	least, most, margin := rangeOf(p, s.compoundPart(st, rangePart))
+	most += more
 	r, eyes, way := s.roomOf(p.Entity), p.Body.Pos, direction(p.Body.Rot)
 	eyes.Y += float64(s.eye(p.Entity))
 	at := func(far float64) geom.Vec3 { return plus(eyes, overlay(way, far, far, far)) }
@@ -38,7 +40,12 @@ func (s *Entities) alongSpear(p *Player, st item.Stack) (list []*entity.Entity) 
 		if o == p.Entity || !hittable(o) || o.ID == p.Vehicle || o.Vehicle != 0 && o.Vehicle == p.Vehicle {
 			return true
 		}
-		if _, _, ok := entity.Clip(entity.Grow(o.Body.Box(), margin, margin, margin), from, to); ok {
+		body := o.Body.Box()
+		_, _, ok := entity.Clip(entity.Grow(body, margin, margin, margin), from, to)
+		if !ok { // closer by than the margin, the body itself has to be in the way
+			_, _, ok = entity.Clip(body, from, to)
+		}
+		if ok || entity.Overlap(body, geom.AABB{Min: from, Max: from}) {
 			list = append(list, o)
 		}
 		return true
@@ -58,7 +65,7 @@ func (s *Entities) Stab(p *Player) bool {
 	unseats, _ := about.Bool("dismounts")
 	base := float32(p.Value(s.known.attackDamage)) * (weakShare + force*force*(1-weakShare))
 	hit := false
-	for _, o := range s.alongSpear(p, st) {
+	for _, o := range s.alongSpear(p, st, 0) {
 		hit = s.spears(p, o, st, base, force, pushes || !known, unseats) || hit
 	}
 	if !alive(p.Entity) {
@@ -126,7 +133,7 @@ func (s *Entities) charge(p *Player, st item.Stack, ticks int32) {
 		return (v.X*way.X + v.Y*way.Y + v.Z*way.Z) * perSecond
 	}
 	own, hit := pace(p.Entity), false
-	for _, o := range s.alongSpear(p, st) {
+	for _, o := range s.alongSpear(p, st, max(own, 0)/perSecond) { // as far as it will be in a tick
 		if !s.in(r, p.Entity) || !s.in(r, o) || p.touched[o.ID] > ticks { // it was hit a moment ago
 			continue
 		}
@@ -141,16 +148,16 @@ func (s *Entities) charge(p *Player, st item.Stack, ticks int32) {
 		}
 		p.touched[o.ID] = ticks + number(about, "contact_cooldown_ticks", 10)
 		damage := float32(0)
-		if hurts {
-			damage = float32(p.Value(s.known.attackDamage)) + float32(math.Floor(gap*decimal(about, "damage_multiplier", 1)))
+		if hurts { // effects and what the spear adds to a thrust do not count
+			damage = float32(p.Base(s.known.attackDamage)) + float32(math.Floor(gap*decimal(about, "damage_multiplier", 1)))
 		}
 		hit = s.spears(p, o, st, damage, 1, pushes, unseats) || hit
 	}
 	if hit {
+		s.show(p.Entity, &out.EntityStatus{ID: int32(p.ID), Code: s.known.speared}) // clients play the sound
 		s.env.Feats.Tell(p.Entity, feat.Feat{Kind: "minecraft:spear_mobs", Number: feat.Num(float64(len(p.touched)))})
 	}
 	if hit && alive(p.Entity) {
-		s.spearSounds(p, about, true)
 		if points := s.attackWear(st); points > 0 {
 			s.blunt(p, p.slot(p.using.off), st, points)
 		}

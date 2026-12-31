@@ -7,8 +7,10 @@ import (
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
 func files(pairs ...string) map[key.Key][]byte {
@@ -36,7 +38,7 @@ func TestAddedForAMessage(t *testing.T) {
 			t.Error("not removed")
 		}
 		s.turns(1, p)
-		if got := taken[*out.Advancements](p); len(got) != 2 || len(got[0].Added) != 1 || !got[1].Toasts || got[1].Progress[0].Name != "p:toast" {
+		if got := taken[*out.Advancements](p); len(got) != 1 || len(got[0].Added) != 1 || !got[0].Toasts || got[0].Progress[0].Name != "p:toast" {
 			t.Errorf("the client got %+v", got)
 		}
 		if saved := s.progress(p); saved.Has("p:toast") == removes {
@@ -83,7 +85,7 @@ func TestAddedOutliveNewData(t *testing.T) {
 	if _, done, _ := s.Met(p.Entity, "p:late"); !done {
 		t.Error("the last one is forgotten")
 	}
-	if got := taken[*out.Advancements](p); len(got) != 1 || !got[0].Reset || len(got[0].Added) != 3 {
+	if got := taken[*out.Advancements](p); len(got) != 1 || !got[0].Reset || len(got[0].Added) != 4 {
 		t.Errorf("the client got %d, first %+v", len(got), got[0])
 	}
 	s.Grant(p.Entity, "p:a", "x", true)
@@ -92,6 +94,23 @@ func TestAddedOutliveNewData(t *testing.T) {
 		t.Error("cannot be finished")
 	}
 	s.sound(p)
+}
+
+// What was met and taken back before a reload does not count after it, and what was met since counts as often as before.
+func TestReloadKeepsWhatIsStillMet(t *testing.T) {
+	var s *scene
+	u := &umpire{done: func(p *entities.Player, name key.Key, _ **text.Text) { s.Revoke(p.Entity, name, "") }}
+	s = newScene(t, map[string]string{"data/a/advancement/a.json": goal(`,"rewards":{"experience":1}`, "x")}, u.sits)
+	p := s.join("Alice", nil)
+	st := s.players[p.ID]
+	st.meet(0)
+	st.meet(0)
+	s.Revoke(p.Entity, "a:a", "")
+	st.meet(0)
+	s.Prepare(s.env.Items, s.env.Loot)()
+	if s.turns(1, p); p.XP.Total != 1 {
+		t.Errorf("paid %d times", p.XP.Total)
+	}
 }
 
 func TestAddAndRemove(t *testing.T) {

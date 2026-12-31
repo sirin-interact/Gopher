@@ -159,7 +159,7 @@ func (p *plan) fits(n int32) bool {
 	for i := range p.chosen {
 		p.chosen[i] = -1
 	}
-	for i := range p.chosen {
+	for i := range slices.Backward(p.chosen) { // each kind fills as many as it can, the first one the last places
 		clear(p.seen)
 		if !p.assign(i, n) {
 			return false
@@ -169,16 +169,19 @@ func (p *plan) fits(n int32) bool {
 }
 
 func (p *plan) assign(part int, n int32) bool {
+	usable := func(k int) bool { return !p.seen[k] && p.sizes[k] >= n && p.kinds[k].Count >= n }
 	for _, k := range p.suits[part] {
-		if p.seen[k] || p.sizes[k] < n || p.kinds[k].Count < n {
-			continue
-		}
-		p.seen[k] = true
-		if (p.used[k]+1)*n <= p.kinds[k].Count {
+		if usable(k) && (p.used[k]+1)*n <= p.kinds[k].Count {
 			p.used[k]++
 			p.chosen[part] = k
 			return true
 		}
+	}
+	for _, k := range p.suits[part] {
+		if !usable(k) {
+			continue
+		}
+		p.seen[k] = true
 		for other, has := range p.chosen {
 			if has == k && other != part && p.assign(other, n) {
 				p.chosen[part] = k
