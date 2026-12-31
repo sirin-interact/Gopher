@@ -8,6 +8,8 @@ import static gopher.live.LiveChecks.world;
 import static gopher.value.Check.fails;
 import static gopher.value.Check.holds;
 import static gopher.value.Check.same;
+import static org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason.NATURAL;
+import static org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason.SPAWNER;
 
 import gopher.boot.HostContext;
 import gopher.gen.Loc;
@@ -57,7 +59,6 @@ import org.bukkit.entity.Zombie;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
-import org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason;
 import org.bukkit.event.entity.EntitySpawnEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.EquipmentSlotGroup;
@@ -209,9 +210,9 @@ final class EntityChecks {
         Cow cow = world().spawn(place(), Cow.class, fresh -> {
             same(null, fresh.getEntitySpawnReason());
             same(false, fresh.fromMobSpawner());
-        }, SpawnReason.SPAWNER);
+        }, SPAWNER);
         try {
-            same(SpawnReason.SPAWNER, cow.getEntitySpawnReason());
+            same(SPAWNER, cow.getEntitySpawnReason());
             same(false, cow.fromMobSpawner());
             ((gopher.live.entity.HostEntity) cow).field("Paper.FromMobSpawner", (byte) 1);
             same(true, cow.fromMobSpawner());
@@ -221,8 +222,8 @@ final class EntityChecks {
         Sheep sheep = world().createEntity(place(), Sheep.class);
         try {
             same(null, sheep.getEntitySpawnReason());
-            holds(sheep.spawnAt(place(), SpawnReason.NATURAL), "added to the world");
-            same(SpawnReason.NATURAL, sheep.getEntitySpawnReason());
+            holds(sheep.spawnAt(place(), NATURAL), "added to the world");
+            same(NATURAL, sheep.getEntitySpawnReason());
             same(false, sheep.fromMobSpawner());
         } finally {
             sheep.remove();
