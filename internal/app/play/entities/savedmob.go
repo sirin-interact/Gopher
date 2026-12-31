@@ -49,10 +49,6 @@ func (s *Entities) loadMob(e *entity.Entity, c *nbt.Compound) {
 	}
 	s.SetHealth(e, float32(decimal(c, "Health", m.Value(s.known.maxHealth))))
 	s.SetAbsorption(e, float32(decimal(c, "AbsorptionAmount", 0)))
-	if x, ok := m.Nature.(*Wolf); ok && !x.owned() { // it keeps its health until it is hurt or loaded again
-		m.Register(s.known.maxHealth)
-		m.SetBase(s.known.maxHealth, wildWolfHealth)
-	}
 	s.present(e, m)
 	e.Next = e.Body
 }
