@@ -4,6 +4,7 @@ import static gopher.nms.Official.call;
 import static gopher.nms.Official.type;
 
 import gopher.value.item.HostStack;
+import gopher.value.item.Stacks;
 import java.lang.reflect.Field;
 import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedQueue;
@@ -62,6 +63,14 @@ final class StackTwin implements HostStack.Twin {
     @Override
     public void pushCount(HostStack stack, int count) {
         Official.write(COUNT, official, count);
+        print.follow(official);
+    }
+
+    @Override
+    public void pushEmptyType(HostStack stack) {
+        Object fresh = Bridges.toOfficial(Stacks.of(stack.kind(), 1));
+        Official.write(ITEM, official, Official.read(ITEM, fresh));
+        Official.write(COMPONENTS, official, Official.read(COMPONENTS, fresh));
         print.follow(official);
     }
 

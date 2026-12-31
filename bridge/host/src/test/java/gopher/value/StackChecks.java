@@ -360,6 +360,32 @@ final class StackChecks {
         same(72000, new ItemStack(Material.BOW).getMaxItemUseDuration(null));
     }
 
+    public static void changingADepletedItemDoesNotRefillIt() {
+        for (int amount : new int[] {0, -1}) {
+            for (Material type : List.of(Material.DIRT, Material.STONE)) {
+                ItemStack used = new ItemStack(Material.STONE, 4);
+                used.addUnsafeEnchantment(Enchantment.SHARPNESS, 1);
+                used.setAmount(amount);
+                used.setType(type);
+                same(ItemStack.empty(), used);
+                used.setAmount(3);
+                same(new ItemStack(type, 3), used);
+            }
+        }
+
+        List<Item> writes = new ArrayList<>();
+        HostStack slot = Stacks.mirror(Stacks.toWire(new ItemStack(Material.STONE, 3)),
+                changed -> writes.add(Stacks.toWire(changed)));
+        ItemStack held = slot.view();
+        held.setAmount(0);
+        held.setType(Material.APPLE);
+        same(ItemStack.empty(), slot);
+        same(Item.EMPTY, writes.getLast());
+        held.setAmount(6);
+        same(new ItemStack(Material.APPLE, 6), slot);
+        same(slot, Stacks.fromWire(writes.getLast()));
+    }
+
     public static void namesFollowTheGame() {
         needsPack();
         ItemStack stack = new ItemStack(Material.DIAMOND_SWORD);

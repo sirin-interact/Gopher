@@ -55,6 +55,11 @@ public final class HostStack extends CraftItemStack {
         /** Brings changes from here to the other form. */
         void push(HostStack stack);
 
+        /** The new type will be visible when the stack gets a positive count. */
+        default void pushEmptyType(HostStack stack) {
+            push(stack);
+        }
+
         /** The type and components are unchanged and both amounts are positive. */
         default void pushCount(HostStack stack, int count) {
             push(stack);
@@ -211,6 +216,16 @@ public final class HostStack extends CraftItemStack {
             return;
         }
         if (isEmpty()) {
+            if (data.twin != null || !data.kind.isAir()) {
+                // An exhausted item still has a handle. Changing its type resets the components.
+                data.kind = wanted;
+                data.patch = Compound.EMPTY;
+                if (data.twin != null) {
+                    data.twin.pushEmptyType(data);
+                }
+                report();
+                return;
+            }
             data.count = 1;
         }
         data.kind = wanted;
