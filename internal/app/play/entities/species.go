@@ -63,7 +63,7 @@ func monster(voice string, hunts, goals []goal) *species {
 func newKinds() map[string]*species {
 	sheep := animal("sheep", 1.25, 1.1, 1.1, "minecraft:sheep_food")
 	sheep.loud = 1
-	sheep.goals = slices.Insert(sheep.goals, 5, grazesOn(5))
+	sheep.goals = append(sheep.goals[:5], grazesOn(5), stroll(6, 1), watches(7, 6), glances(8)) // it stops on its way to eat
 	sheep.nature = func() nature { return &Sheep{} }
 
 	chicken := animal("chicken", 1.4, 1, 1.1, "minecraft:chicken_food")
