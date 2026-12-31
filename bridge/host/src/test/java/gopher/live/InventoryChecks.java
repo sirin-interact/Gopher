@@ -370,6 +370,37 @@ final class InventoryChecks {
         same(new ItemStack(Material.DIAMOND), item.getItemStack());
     }
 
+    public static void stopAtTheRequestedNumberOfStacks() {
+        Inventory chest = Bukkit.createInventory(null, 9);
+        chest.setItem(0, stones(1));
+        chest.setItem(1, stones(3));
+        chest.setItem(3, stones(3));
+        chest.setItem(8, stones(3));
+        class Pattern extends ItemStack {
+            int reads;
+
+            Pattern() {
+                super(Material.STONE, 3);
+            }
+
+            @Override
+            public int getAmount() {
+                reads++;
+                return super.getAmount();
+            }
+        }
+        Pattern pattern = new Pattern();
+        pattern.reads = 0;
+        same(true, chest.contains(pattern, 2));
+        same(3, pattern.reads);
+        same(true, chest.contains(stones(3), 3));
+        same(false, chest.contains(stones(3), 4));
+        same(true, chest.containsAtLeast(stones(3), 10));
+        same(false, chest.contains((ItemStack) null, 0));
+        same(true, chest.contains(stones(64), 0));
+        same(3, chest.all(stones(3)).size());
+    }
+
     public static void storageSearchesLeaveEquipmentAlone() {
         PlayerInventory inventory = player("Alice").getInventory();
         inventory.clear();

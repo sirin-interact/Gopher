@@ -272,7 +272,20 @@ public abstract class SlotInventory implements Inventory {
     /** Counts whole stacks, not items. */
     @Override
     public boolean contains(ItemStack item, int amount) {
-        return item != null && (amount <= 0 || all(stack -> stack.equals(item)).size() >= amount);
+        if (item == null) {
+            return false;
+        }
+        if (amount <= 0) {
+            return true;
+        }
+        List<HostStack> slots = inspect();
+        for (int i = 0, end = Math.min(storageSize(), slots.size()); i < end; i++) {
+            HostStack stack = slots.get(i);
+            if (!stack.isEmpty() && stack.equals(item) && --amount == 0) {
+                return true;
+            }
+        }
+        return false;
     }
 
     @Override
