@@ -153,7 +153,7 @@ func sinking(speed, gravity float64, falling bool) float64 {
 // hopOut lifts a being out of a fluid when it touches the shore. height is where it was before.
 func (t *thought) hopOut(height float64) {
 	b := t.b
-	if !t.m.ground.X && !t.m.ground.Z {
+	if !t.m.ground.X && !t.m.ground.Z || t.m.kind.tamely && t.w.s.data.Version.Protocol >= protocol26_4 { // these hop by themselves there
 		return
 	}
 	box := b.Box()
