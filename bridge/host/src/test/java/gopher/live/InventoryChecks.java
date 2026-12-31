@@ -486,6 +486,45 @@ final class InventoryChecks {
         inventory.clear();
     }
 
+    public static void repeatedReadsOfACustomSlotShareItsItem() {
+        Inventory inventory = Bukkit.createInventory(null, 9);
+        ItemStack source = stones(4);
+        inventory.setItem(4, source);
+        inventory.setItem(5, source);
+        ItemStack a = inventory.getItem(4);
+        ItemStack b = inventory.getStorageContents()[4];
+        ItemStack c = inventory.getContents()[4];
+        holds(a != b && a != c && b != c, "each read needs a wrapper");
+        a.setAmount(3);
+        same(3, b.getAmount());
+        inventory.setItem(2, new ItemStack(Material.APPLE));
+        b.setAmount(5);
+        same(5, a.getAmount());
+        same(5, c.getAmount());
+        same(5, inventory.getItem(4).getAmount());
+        same(4, inventory.getItem(5).getAmount());
+        same(4, source.getAmount());
+
+        c.setAmount(0);
+        same(null, inventory.getItem(4));
+        a.setAmount(6);
+        same(6, inventory.getItem(4).getAmount());
+        inventory.setItem(4, b);
+        c.setAmount(8);
+        same(8, a.getAmount());
+        same(6, inventory.getItem(4).getAmount());
+        ItemStack next = inventory.getItem(4);
+        inventory.setContents(inventory.getContents());
+        next.setAmount(9);
+        same(6, inventory.getItem(4).getAmount());
+
+        ItemStack last = inventory.getItem(4);
+        int id = ((HostInventory) inventory).id();
+        Live.core().invSet(id, 4, Stacks.toWire(stones(6)));
+        last.setAmount(11);
+        same(6, inventory.getItem(4).getAmount());
+    }
+
     /** A stack from a slot changes the slot, but only while the slot still holds it. */
     public static void stacksWriteIntoTheirSlot() {
         PlayerInventory inventory = player("Alice").getInventory();

@@ -5,6 +5,7 @@ import gopher.gen.InvInfo;
 import gopher.gen.Item;
 import gopher.gen.Loc;
 import gopher.gen.OpException;
+import gopher.gen.SlotContent;
 import gopher.live.Lent;
 import gopher.live.Live;
 import gopher.live.world.Places;
@@ -65,7 +66,7 @@ public abstract class HostInventory extends SlotInventory {
         this.holder = holder;
         this.title = title;
         if (title != null) {
-            container = NamedContainer.of(title);
+            container = NamedContainer.of(title, info.size());
             field$inventory(container);
         }
     }
@@ -230,8 +231,37 @@ public abstract class HostInventory extends SlotInventory {
         }, null);
     }
 
+    final long writeBack(int slot, long revision, HostStack changed) {
+        Item item = Stacks.toWire(changed);
+        long next = ask(number -> Live.core().invWriteBack(number, slot, revision, item), 0L);
+        if (next > 0) {
+            Lent.changed();
+        }
+        return next;
+    }
+
+    @Override
+    protected List<HostStack> inspect() {
+        if (container == null || !Live.onServerThread()) {
+            return readAll();
+        }
+        List<SlotContent> rows = ask(Live.core()::invSlots, null);
+        if (rows == null) {
+            return Collections.nCopies(getSize(), Stacks.empty());
+        }
+        List<HostStack> all = new ArrayList<>(rows.size());
+        for (int i = 0; i < rows.size(); i++) {
+            all.add(container.observed(this, i, rows.get(i)));
+        }
+        return all;
+    }
+
     @Override
     protected HostStack read(int slot) {
+        if (container != null && Live.onServerThread()) {
+            SlotContent row = ask(number -> Live.core().invSlot(number, slot), null);
+            return row == null ? Stacks.empty() : container.observed(this, slot, row);
+        }
         if (source != null) {
             return source.read(slot);
         }
@@ -259,6 +289,9 @@ public abstract class HostInventory extends SlotInventory {
             source.write(slot, item);
         } else {
             tell(number -> Live.core().invSet(number, slot, Stacks.toWire(item)));
+            if (container != null && Live.onServerThread()) {
+                container.replaced(slot);
+            }
             Lent.changed();
         }
     }
@@ -277,11 +310,17 @@ public abstract class HostInventory extends SlotInventory {
             return;
         }
         tell(number -> Live.core().invSetAll(number, items.stream().map(Stacks::toWire).toList()));
+        if (container != null && Live.onServerThread()) {
+            container.replacedAll();
+        }
         Lent.changed();
     }
 
     @Override
     protected ItemStack live(int slot, HostStack content) {
+        if (container != null && content.isMirror()) {
+            return content.isEmpty() ? null : content.view();
+        }
         return Mirrors.of(this, slot, content);
     }
 

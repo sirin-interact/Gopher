@@ -205,6 +205,12 @@ op 349 player.invChanges(p player, since i64) -> InventoryChanges sync pure T0;
 op 125 inv.get(i inv, slot i32) -> item sync pure T0;
 op 126 inv.all(i inv) -> list<item> sync pure T0;
 op 127 inv.info(i inv) -> InvInfo sync pure T0;
+// A plugin inventory keeps each slot's revision even when the replacement has equal contents.
+struct SlotContent { revision i64; stack item; }
+op 132 inv.slot(i inv, slot i32) -> SlotContent sync pure T0;
+op 133 inv.slots(i inv) -> list<SlotContent> sync pure T0;
+// Edit the observed slot only if it still holds that item. Zero detaches the old views.
+op 134 inv.writeBack(i inv, slot i32, revision i64, it item) -> i64 sync T1;
 // In request order. A player who has left is represented by id -1.
 struct PlayerNumbers { id player; flags u32; health f32; food i32; mode u8; held u8; keys u8; cooldown f32; }
 op 128 server.playerNumbers(ids list<player>) -> list<PlayerNumbers> sync pure T0;

@@ -11,7 +11,7 @@ import (
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0xf02b3c5e3ecd92ec
+const Schema uint64 = 0x40bf1a9fe574bb66
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -469,6 +469,17 @@ func writeInventoryChanges(res *msg.Writer, v plugapi.InventoryChanges) {
 func readInventoryChanges(args *msg.Reader) (v plugapi.InventoryChanges) {
 	v.Revision = args.I64()
 	v.Slots = args.I64()
+	return v
+}
+
+func writeSlotContent(res *msg.Writer, v plugapi.SlotContent) {
+	res.I64(v.Revision)
+	res.Item(v.Stack)
+}
+
+func readSlotContent(args *msg.Reader) (v plugapi.SlotContent) {
+	v.Revision = args.I64()
+	v.Stack = args.Item()
 	return v
 }
 
@@ -1147,6 +1158,9 @@ var ops = [962]Op{
 	125: {Name: "inv.get", Thread: Sync, Oneway: false, run: opInvGet},
 	126: {Name: "inv.all", Thread: Sync, Oneway: false, run: opInvAll},
 	127: {Name: "inv.info", Thread: Sync, Oneway: false, run: opInvInfo},
+	132: {Name: "inv.slot", Thread: Sync, Oneway: false, run: opInvSlot},
+	133: {Name: "inv.slots", Thread: Sync, Oneway: false, run: opInvSlots},
+	134: {Name: "inv.writeBack", Thread: Sync, Oneway: false, run: opInvWriteBack},
 	128: {Name: "server.playerNumbers", Thread: Sync, Oneway: false, run: opServerPlayerNumbers},
 	129: {Name: "server.playerPlaces", Thread: Sync, Oneway: false, run: opServerPlayerPlaces},
 	130: {Name: "server.playerAttributes", Thread: Sync, Oneway: false, run: opServerPlayerAttributes},
@@ -1705,6 +1719,48 @@ func opInvInfo(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
 		return err
 	}
 	writeInvInfo(res, ret)
+	return nil
+}
+
+func opInvSlot(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	i, slot := args.I32(), args.I32()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.InvSlot(i, slot)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	writeSlotContent(res, ret)
+	return nil
+}
+
+func opInvSlots(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	i := args.I32()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.InvSlots(i)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	writeList(res, ret, writeSlotContent)
+	return nil
+}
+
+func opInvWriteBack(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	i, slot, revision, it := args.I32(), args.I32(), args.I64(), args.Item()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.InvWriteBack(i, slot, revision, it)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	res.I64(ret)
 	return nil
 }
 

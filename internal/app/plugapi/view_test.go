@@ -20,6 +20,57 @@ func (r *rig) stones(n int32) item.Stack {
 	return item.Stack{Item: r.item("minecraft:stone"), Count: n}
 }
 
+func TestPluginInventoryViews(t *testing.T) {
+	r := newRig(t)
+	r.do(func() {
+		core := r.api.Core()
+		id, err := core.InvCreate(9, noMenu, text.Plain("Shop"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = core.InvSet(id, 4, r.stones(3)); err != nil {
+			t.Fatal(err)
+		}
+		first, err := core.InvSlot(id, 4)
+		if err != nil || first.Revision <= 0 || first.Stack.Count != 3 {
+			t.Fatalf("first read %+v, %v", first, err)
+		}
+		v := r.api.Contents(id)[0]
+		v.Set(0, r.stones(1))
+		next, err := core.InvWriteBack(id, 4, first.Revision, r.stones(6))
+		if err != nil || next <= first.Revision || v.Get(4).Count != 6 {
+			t.Fatalf("write after a change in another slot, revision %d, %v", next, err)
+		}
+		slots, err := core.InvSlots(id)
+		if err != nil || len(slots) != 9 || slots[4].Revision != next || slots[4].Stack.Count != 6 {
+			t.Fatalf("all slots %+v, %v", slots, err)
+		}
+
+		// The core can also replace an item without going through the plugin API.
+		v.Set(4, r.stones(6))
+		if rev, err := core.InvWriteBack(id, 4, next, r.stones(8)); err != nil || rev != 0 || v.Get(4).Count != 6 {
+			t.Errorf("an old view wrote over an equal replacement, revision %d, %v", rev, err)
+		}
+		if rev, err := core.InvWriteBack(id, 3, 0, r.stones(2)); err != nil || rev != 0 || !v.Get(3).Empty() {
+			t.Errorf("an unobserved slot accepted a change, revision %d, %v", rev, err)
+		}
+		if _, err := core.InvSlot(id, -1); err == nil {
+			t.Error("a read accepted a negative slot")
+		}
+		if _, err := core.InvWriteBack(id, 9, next, r.stones(1)); err == nil {
+			t.Error("a write accepted a slot past the end")
+		}
+		last, err := core.InvSlot(id, 4)
+		if err != nil {
+			t.Fatal(err)
+		}
+		v.Retire()
+		if rev, err := core.InvWriteBack(id, 4, last.Revision, r.stones(3)); err != nil || rev != 0 {
+			t.Errorf("a retired inventory accepted a change, revision %d, %v", rev, err)
+		}
+	})
+}
+
 func TestInventories(t *testing.T) {
 	r := newRig(t)
 	c := r.join("Steve")

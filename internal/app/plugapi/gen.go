@@ -132,6 +132,11 @@ type InventoryChanges struct {
 	Slots    int64
 }
 
+type SlotContent struct {
+	Revision int64
+	Stack    item.Stack
+}
+
 type PlayerNumbers struct {
 	ID       int32
 	Flags    uint32
@@ -1374,6 +1379,9 @@ type Core interface {
 	InvGet(i int32, slot int32) (item.Stack, error)                                                                              // op 125, sync, pure
 	InvAll(i int32) ([]item.Stack, error)                                                                                        // op 126, sync, pure
 	InvInfo(i int32) (InvInfo, error)                                                                                            // op 127, sync, pure
+	InvSlot(i int32, slot int32) (SlotContent, error)                                                                            // op 132, sync, pure
+	InvSlots(i int32) ([]SlotContent, error)                                                                                     // op 133, sync, pure
+	InvWriteBack(i int32, slot int32, revision int64, it item.Stack) (int64, error)                                              // op 134, sync
 	ServerPlayerNumbers(ids []int32) ([]PlayerNumbers, error)                                                                    // op 128, sync, pure
 	ServerPlayerPlaces(ids []int32) ([]Loc, error)                                                                               // op 129, sync, pure
 	ServerPlayerAttributes(ids []int32, attr int32) ([]PlayerAttribute, error)                                                   // op 130, sync, pure
@@ -1708,9 +1716,14 @@ func (Unsupported) PlayerInvAll(int32) (ret []item.Stack, err error) { return re
 func (Unsupported) PlayerInvChanges(int32, int64) (ret InventoryChanges, err error) {
 	return ret, ErrUnsupported
 }
-func (Unsupported) InvGet(int32, int32) (ret item.Stack, err error) { return ret, ErrUnsupported }
-func (Unsupported) InvAll(int32) (ret []item.Stack, err error)      { return ret, ErrUnsupported }
-func (Unsupported) InvInfo(int32) (ret InvInfo, err error)          { return ret, ErrUnsupported }
+func (Unsupported) InvGet(int32, int32) (ret item.Stack, err error)   { return ret, ErrUnsupported }
+func (Unsupported) InvAll(int32) (ret []item.Stack, err error)        { return ret, ErrUnsupported }
+func (Unsupported) InvInfo(int32) (ret InvInfo, err error)            { return ret, ErrUnsupported }
+func (Unsupported) InvSlot(int32, int32) (ret SlotContent, err error) { return ret, ErrUnsupported }
+func (Unsupported) InvSlots(int32) (ret []SlotContent, err error)     { return ret, ErrUnsupported }
+func (Unsupported) InvWriteBack(int32, int32, int64, item.Stack) (ret int64, err error) {
+	return ret, ErrUnsupported
+}
 func (Unsupported) ServerPlayerNumbers([]int32) (ret []PlayerNumbers, err error) {
 	return ret, ErrUnsupported
 }
