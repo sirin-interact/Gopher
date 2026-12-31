@@ -357,23 +357,13 @@ func (p *parser) stateTest(blocks, state datafile.Node) stateTest {
 			return false
 		}
 		for _, w := range properties {
-			value, ok := property(d, s, w.name)
+			value, ok := d.BlockOf(s).Value(s, w.name)
 			if !ok || !w.ranged && value != w.value || w.ranged && !w.levels.has(textNumber(value)) {
 				return false
 			}
 		}
 		return true
 	}
-}
-
-func property(d *registry.Data, s registry.State, name string) (string, bool) {
-	b := &d.Blocks[d.States[s].Block]
-	for i := range b.Props {
-		if p := &b.Props[i]; p.Name == name {
-			return p.Values[int32(s-b.First)/p.Stride%int32(len(p.Values))], true
-		}
-	}
-	return "", false
 }
 
 func (p *parser) blockTest(n datafile.Node) BlockTest {

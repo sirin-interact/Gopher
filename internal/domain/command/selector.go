@@ -477,7 +477,7 @@ func (p *selectorReader) readTypes(not bool, start int) (bool, *Error) {
 	if failure != nil {
 		return false, failure
 	}
-	id := lookup(p.data, entityRegistry, name)
+	id := p.data.ID(entityRegistry, name)
 	if id == registry.None {
 		return false, p.failAt(start, "argument.entity.options.type.invalid", name)
 	}

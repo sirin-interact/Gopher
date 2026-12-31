@@ -64,7 +64,7 @@ func (p *stackReader) read() *Error {
 	if failure != nil {
 		return failure
 	}
-	id := lookup(p.data, itemRegistry, name)
+	id := p.data.ID(itemRegistry, name)
 	if id == registry.None {
 		return p.failAt(start, "argument.item.id.invalid", name)
 	}
@@ -145,7 +145,7 @@ func (p *stackReader) readComponent(patch *item.Patch) *Error {
 	if failure != nil {
 		return failure
 	}
-	id := lookup(p.data, componentRegistry, name)
+	id := p.data.ID(componentRegistry, name)
 	switch {
 	case id == registry.None:
 		return p.failAt(start, "arguments.item.component.unknown", name)
@@ -297,7 +297,7 @@ func (p *testReader) readItems() *Error {
 		p.out.items = append([]registry.ID{}, ids...)
 		return nil
 	}
-	id := lookup(p.data, itemRegistry, name)
+	id := p.data.ID(itemRegistry, name)
 	if id == registry.None {
 		return p.fail("argument.item.id.invalid", name)
 	}
@@ -350,7 +350,7 @@ func (p *testReader) readProperty() (func(item.Stack) bool, *Error) {
 		return nil, failure
 	}
 	end := p.pos
-	id := lookup(p.data, componentRegistry, name)
+	id := p.data.ID(componentRegistry, name)
 	if id == registry.None && name != countName {
 		return nil, p.fail("arguments.item.component.unknown", name)
 	}
