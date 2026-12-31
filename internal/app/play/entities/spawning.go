@@ -584,8 +584,7 @@ func (w *worker) suits(d *dice, kind registry.ID, at geom.BlockPos, far float64)
 			return false
 		}
 	case info.Is("Animal"):
-		below, _ := r.Blocks.Get(geom.BlockPos{X: at.X, Y: at.Y - 1, Z: at.Z})
-		if !s.data.Tagged(blocks, "minecraft:animals_spawnable_on", s.data.States[below].Block) || r.brightness(at) <= animalLight {
+		if !w.greets(at, "minecraft:animals_spawnable_on") {
 			return false
 		}
 	}

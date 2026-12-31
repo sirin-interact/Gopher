@@ -125,8 +125,8 @@ func (s *Entities) welcomes(r *room, kind registry.ID, at geom.BlockPos, rules *
 		d := dice(s.rand.Uint64())
 		return w.gloomy(&d, at)
 	case info.Is("Animal"):
-		below, _ := r.Blocks.Get(geom.BlockPos{X: at.X, Y: at.Y - 1, Z: at.Z})
-		return s.data.Tagged(blocks, "minecraft:animals_spawnable_on", s.data.States[below].Block) && r.brightness(at) > animalLight
+		w := worker{s: s, room: r}
+		return w.greets(at, "minecraft:animals_spawnable_on")
 	}
 	return true
 }

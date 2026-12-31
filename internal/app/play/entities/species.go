@@ -132,10 +132,11 @@ func (s *Entities) readKinds() {
 	}
 	s.known.vessels = entity.KindsOf(s.classes["VehicleEntity"])
 	s.known.firm = entity.KindsOf(slices.Concat(s.classes["AbstractBoat"], s.classes["Shulker"]))
-	s.lawn, s.fodder = make([]bool, len(s.data.Blocks)), make([]bool, len(s.data.Blocks))
+	s.lawn, s.pasture, s.fodder = make([]bool, len(s.data.Blocks)), make([]bool, len(s.data.Blocks)), make([]bool, len(s.data.Blocks))
 	for i := range s.data.Blocks {
 		b := &s.data.Blocks[i]
 		s.lawn[i] = b.Class == "GrassBlock"
+		s.pasture[i] = s.lawn[i] || b.Key == "minecraft:mycelium"
 		s.fodder[i] = b.Key == "minecraft:short_grass" || s.data.Tagged(blocks, "minecraft:edible_for_sheep", registry.ID(i))
 	}
 }
@@ -173,11 +174,16 @@ func sunburn(light uint8) float64 {
 }
 
 // brightness returns the light at a place, 0 to 15. Where it is not known yet it counts as bright.
-func (r *room) brightness(p geom.BlockPos) uint8 {
+func (r *room) brightness(p geom.BlockPos) uint8 { return r.litBy(p, r.darkness) }
+
+// shine is brightness as it is by day.
+func (r *room) shine(p geom.BlockPos) uint8 { return r.litBy(p, 0) }
+
+func (r *room) litBy(p geom.BlockPos, darkness uint8) uint8 {
 	c := r.Blocks.Column(p.Chunk())
 	if c == nil || !c.LightValid {
 		return 15
 	}
 	sky := c.LightAt(world.Sky, p.X, p.Y, p.Z)
-	return max(sky-min(sky, r.darkness), c.LightAt(world.Glow, p.X, p.Y, p.Z))
+	return max(sky-min(sky, darkness), c.LightAt(world.Glow, p.X, p.Y, p.Z))
 }

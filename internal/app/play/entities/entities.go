@@ -186,6 +186,7 @@ type Entities struct {
 	classes   map[string][]registry.ID // entity types that extend a class
 	warmed    []bool                   // never freeze, by entity type
 	lawn      []bool                   // grass, by block
+	pasture   []bool                   // and mycelium
 	fodder    []bool                   // what sheep eat, by block
 	tracks    map[registry.State]*track
 	glides    bool                        // the experiment for minecarts is on
