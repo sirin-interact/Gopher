@@ -11,6 +11,7 @@ import (
 // Path leads to values inside of NBT data, such as Items[{Slot:0b}].count.
 type Path struct {
 	text  string
+	ends  []int // of the parts, in the text
 	parts []part
 	deep  int // levels that Change makes on the way, at most
 }
@@ -58,23 +59,35 @@ func ParsePath(text string) (*Path, error) {
 func inPathKey(c byte) bool { return !blank(c) && !strings.ContainsRune(`"'[]{}.`, rune(c)) }
 
 func readPath(r *Reader) (any, *Error) {
-	start := r.pos
+	start, end := r.pos, -1
 	p := &Path{}
 	for r.more() && r.peek() != ' ' {
 		at := r.pos
-		if len(p.parts) > 0 && !r.next('.') && r.peek() != '[' || len(p.parts) == Deepest {
+		if len(p.parts) == Deepest {
 			return nil, r.failAt(at, "arguments.nbtpath.node.invalid")
+		}
+		if len(p.parts) > 0 && r.peek() != '[' {
+			if failure := r.expect('.'); failure != nil {
+				return nil, failure
+			}
+			if !r.more() || r.peek() == ' ' { // a point at the end means nothing
+				end = at
+				break
+			}
 		}
 		q, failure := readPart(r, len(p.parts) == 0)
 		if failure != nil {
 			return nil, failure
 		}
-		p.parts = append(p.parts, q)
+		p.parts, p.ends = append(p.parts, q), append(p.ends, r.pos-start)
 		if q.match != nil {
 			p.deep = max(p.deep, len(p.parts)+Depth(q.match))
 		}
 	}
-	p.text, p.deep = r.line[start:r.pos], max(p.deep, len(p.parts))
+	if end < 0 {
+		end = r.pos
+	}
+	p.text, p.deep = r.line[start:end], max(p.deep, len(p.parts))
 	if p.text == "" {
 		return nil, r.fail("arguments.nbtpath.node.invalid")
 	}
@@ -82,7 +95,7 @@ func readPath(r *Reader) (any, *Error) {
 }
 
 func readPart(r *Reader, first bool) (q part, failure *Error) {
-	at := r.pos
+	at, wrong := r.pos, r.pos
 	switch c := r.peek(); {
 	case c == '[':
 		r.pos++
@@ -105,6 +118,7 @@ func readPart(r *Reader, first bool) (q part, failure *Error) {
 		if q.key, failure = r.text(); failure != nil {
 			return q, failure
 		}
+		wrong = r.pos
 	case c != '{' || !first:
 		q.key = r.while(inPathKey)
 	}
@@ -112,7 +126,7 @@ func readPart(r *Reader, first bool) (q part, failure *Error) {
 		q.match, failure = readCompound(r)
 	}
 	if failure == nil && (q.key == "" && !(first && q.match != nil && r.line[at] == '{') || !storable(q.key)) {
-		failure = r.failAt(at, "arguments.nbtpath.node.invalid")
+		failure = r.failAt(wrong, "arguments.nbtpath.node.invalid")
 	}
 	return q, failure
 }
@@ -127,6 +141,16 @@ func (p *Path) Find(root *nbt.Compound) (found []any) {
 	return found
 }
 
+// Until returns the path up to the first part that finds nothing.
+func (p *Path) Until(root *nbt.Compound) string {
+	e := editor{leaf: func(v any) (any, bool) { return v, true }, left: len(p.parts)}
+	e.edit(root, p.parts)
+	if e.left == 0 {
+		return p.text
+	}
+	return p.text[:p.ends[len(p.parts)-e.left]]
+}
+
 // Reach returns how many values the path has to look at. Long keys count as more. It stops soon after there are more than most.
 func (p *Path) Reach(root *nbt.Compound, most int) int {
 	e := editor{leaf: func(v any) (any, bool) { return v, true }, counts: true, most: most}
@@ -134,48 +158,68 @@ func (p *Path) Reach(root *nbt.Compound, most int) int {
 	return e.looked
 }
 
-// Change replaces what the path leads to, or nothing after an error. With room it makes the missing way, whose size room hears.
+// Change replaces what the path leads to, or nothing after an error. An error that comes with a value stops halfway: what was changed
+// before stays, and change gives the first value of all others that are missing. With room it makes the missing way, whose size room
+// hears, and that way stays when nothing can be put at its end.
 func (p *Path) Change(root *nbt.Compound, room func(size int) error, change func(old any) (any, error)) (changed, moved int, err error) {
+	return p.change(root, false, room, change)
+}
+
+// Set is Change for a value that does not depend on the old one. A condition at the end of the path then only finds what is there, but
+// a list without elements takes the value.
+func (p *Path) Set(root *nbt.Compound, room func(size int) error, value func() (any, error)) (changed, moved int, err error) {
+	return p.change(root, true, room, func(any) (any, error) { return value() })
+}
+
+func (p *Path) change(root *nbt.Compound, sets bool, room func(size int) error, change func(old any) (any, error)) (changed, moved int, err error) {
 	create := room != nil
 	if create && p.deep > Deepest {
 		return 0, 0, Fail("arguments.nbtpath.too_deep")
 	}
 	var answers []any
-	ask := editor{create: create}
+	halfway := false
+	ask := editor{create: create, sets: sets, left: len(p.parts)}
 	ask.room = func(q *part) bool {
-		if err == nil {
+		if err == nil || halfway {
 			size := perValue
 			if q.match != nil {
 				size = Size(q.match)
 			}
-			err = room(len(q.key) + size)
+			if full := room(len(q.key) + size); full != nil {
+				err, halfway = full, false
+			}
 		}
-		return err == nil
+		return err == nil || halfway
 	}
 	ask.leaf = func(old any) (any, bool) {
-		if err == nil {
-			var now any
-			now, err = change(old)
-			if _, whole := now.(*nbt.Compound); err == nil && p.Root() && !whole {
-				err = Fail("commands.data.modify.expected_object", nbt.Format(now))
+		if err == nil || halfway {
+			now, failed := change(old)
+			if _, whole := now.(*nbt.Compound); failed == nil && p.Root() && !whole {
+				failed, now = Fail("commands.data.modify.expected_object", nbt.Sorted(now)), nil
+			}
+			if err == nil {
+				err, halfway = failed, failed != nil && now != nil
 			}
 			answers = append(answers, now)
 		}
 		return old, true
 	}
-	if ask.edit(root, p.parts); err != nil {
+	if ask.edit(root, p.parts); err != nil && !halfway {
 		return 0, 0, err
 	}
-	put := editor{create: create}
+	if len(answers) == 0 && ask.left > 1 { // there is nothing that could hold what the path ends with
+		err = Fail("arguments.nbtpath.nothing_found", p.text[:p.ends[len(p.parts)-ask.left]])
+	}
+	put := editor{create: create, sets: sets, builds: create}
 	put.leaf = func(old any) (any, bool) {
 		now := answers[0]
-		if answers = answers[1:]; old == nil || !nbt.Equal(old, now) {
+		if answers = answers[1:]; old == nil || put.made && sets || !nbt.Equal(old, now) {
 			put.changed++
 		}
 		return now, true
 	}
 	put.edit(root, p.parts)
-	return put.changed, put.moved, nil
+	return put.changed, put.moved, err
 }
 
 // Remove takes the values the path leads to out of root. moved is about how many values were copied to close the gaps.
@@ -195,6 +239,7 @@ func (p *Path) Remove(root *nbt.Compound) (removed, moved int) {
 // editor walks along a path. leaf returns what a value becomes, or false when it goes.
 type editor struct {
 	create  bool
+	sets    bool             // see Path.Set
 	room    func(*part) bool // reports whether what a part begins with may be made, nil when it was asked before
 	leaf    func(old any) (any, bool)
 	changed int
@@ -202,6 +247,10 @@ type editor struct {
 	most    int
 	looked  int
 	moved   int
+	left    int  // the fewest parts that were still to go
+	made    bool // an element that was not there
+	builds  bool // what is made on the way stays, also with nothing at its end
+	built   int
 }
 
 const (
@@ -217,6 +266,7 @@ func (e *editor) covers(v any, q *part) bool {
 }
 
 func (e *editor) edit(v any, parts []part) (any, bool) {
+	e.left = min(e.left, len(parts))
 	if len(parts) == 0 {
 		return e.leaf(v)
 	}
@@ -242,17 +292,20 @@ func (e *editor) edit(v any, parts []part) (any, bool) {
 	}
 	old, has := c.Get(q.key)
 	switch {
-	case has && q.match != nil && !e.covers(old, q), !has && !e.may(q):
+	case has && q.match != nil && !e.covers(old, q), !has && (e.sets && q.match != nil && len(parts) == 1 || !e.may(q)):
 		return v, true
 	case !has:
 		old = q.begin(parts[1:])
 	}
-	before := e.changed
+	before := e.changed + e.built
+	if e.builds && !has && (len(parts) > 1 || q.match != nil) {
+		e.built++
+	}
 	now, keep := e.edit(old, parts[1:])
 	if !keep {
 		e.moved += c.Len() - c.Index(q.key)
 		c.Delete(q.key)
-	} else if e.changed > before {
+	} else if e.changed+e.built > before {
 		c.Put(q.key, now)
 	}
 	return v, true
@@ -284,7 +337,7 @@ func (e *editor) elements(v any, parts []part) any {
 	}
 	e.looked += len(old)
 	var items []any
-	met, before := false, e.changed
+	met, changed, built := false, e.changed, e.built
 	for _, x := range old {
 		keep := true
 		if q.match == nil || e.covers(x, q) {
@@ -295,17 +348,22 @@ func (e *editor) elements(v any, parts []part) any {
 			items = append(items, x)
 		}
 	}
-	if !met && e.may(q) {
+	if !met && !(e.sets && q.match != nil && len(parts) == 1 && len(old) > 0) && e.may(q) {
+		e.made = true
+		if e.builds && (len(parts) > 1 || q.match != nil) {
+			e.built++
+		}
 		if x, keep := e.inside(v, q.begin(parts[1:]), parts[1:]); keep && x != nil {
 			items = append(items, x)
 		}
+		e.made = false
 	}
-	if e.changed == before {
+	if e.changed == changed && e.built == built {
 		return v
 	}
 	now, ok := WithElements(v, items)
 	if !ok {
-		e.changed = before
+		e.changed, e.built = changed, built
 		return v
 	}
 	return now
@@ -322,9 +380,6 @@ func (e *editor) inside(list, old any, rest []part) (any, bool) {
 	if !ok {
 		return now, true
 	}
-	if old != nil && nbt.Equal(old, held) {
-		e.changed = before
-	}
 	return held, true
 }
 
@@ -334,10 +389,10 @@ func (e *editor) element(v any, index int, rest []part) any {
 	if !ok {
 		return v
 	}
-	before := e.changed
+	changed, built := e.changed, e.built
 	now, keep := e.inside(v, old, rest)
 	switch {
-	case e.changed == before || keep && setElement(v, i, now):
+	case e.changed == changed && e.built == built || keep && setElement(v, i, now):
 		return v
 	case !keep:
 		return e.without(v, i)
@@ -348,7 +403,7 @@ func (e *editor) element(v any, index int, rest []part) any {
 	if list, ok := WithElements(v, items); ok {
 		return list
 	}
-	e.changed = before
+	e.changed, e.built = changed, built
 	return v
 }
 

@@ -44,7 +44,7 @@ func (c *Commands) addSchedule() {
 		return c.do(func(src *Source, line *command.Context) (int, error) { return c.schedule(src, line, again) })
 	}
 	c.add(builtin("schedule", command.Gamemaster).Then(
-		command.Word("function").Then(command.Arg("function", c.functionNames()).Then(command.Arg("time", command.Time(0)).Do(put(false)).Then(
+		command.Word("function").Then(command.Arg("function", c.functionNames()).Then(command.Arg("time", c.time(0)).Do(put(false)).Then(
 			command.Word("append").Do(put(true)), command.Word("replace").Do(put(false))))),
 		command.Word("clear").Then(command.Arg("function", id).Hint(func(q *command.Completion) {
 			for _, a := range c.appointments().list {
@@ -117,7 +117,7 @@ func (c *Commands) schedule(src *Source, line *command.Context, again bool) (int
 		return 0, command.Fail("commands.schedule.same_tick")
 	}
 	list, err := c.lookup(name)
-	if err != nil {
+	if err != nil && !(name.Tag && c.env.Data.Version.Protocol < protocol26_4) { // which takes a tag that is not there
 		return 0, err
 	}
 	if !name.Tag && len(list[0].names) > 0 && c.env.Lang.Has("commands.schedule.macro") {

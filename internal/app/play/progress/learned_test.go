@@ -88,13 +88,13 @@ func TestLearn(t *testing.T) {
 		}
 		return recipe != torch
 	}
-	if n := s.Learn(p.Entity, []key.Key{stick, "my:unknown", torch, stick, coal, plank, fix}); n != 4 {
+	if n := s.Learn(p.Entity, []key.Key{stick, "my:unknown", torch, stick, coal, plank, fix}); n != 3 {
 		t.Errorf("learned %d", n)
 	}
-	if want := []key.Key{stick, torch, coal, plank, fix}; !slices.Equal(asked, want) {
+	if want := []key.Key{stick, torch, coal, plank}; !slices.Equal(asked, want) {
 		t.Errorf("asked about %v", asked)
 	}
-	for name, want := range map[key.Key]bool{stick: true, torch: false, coal: true, fix: true, "my:unknown": false} {
+	for name, want := range map[key.Key]bool{stick: true, torch: false, coal: true, fix: false, "my:unknown": false} {
 		if s.Knows(p.Entity, name) != want {
 			t.Errorf("%s: want %v", name, want)
 		}
@@ -140,7 +140,7 @@ func TestDiscoveringListener(t *testing.T) {
 		{"teaches all", func(s *scene, p *entities.Player, recipe key.Key) bool {
 			s.Learn(p.Entity, s.Recipes())
 			return recipe != coal
-		}, 1, []key.Key{fix, plank, stick, torch}},
+		}, 1, []key.Key{plank, stick, torch}},
 		{"takes the last one away", func(s *scene, p *entities.Player, recipe key.Key) bool {
 			s.Forget(p.Entity, []key.Key{stick})
 			return true
@@ -186,7 +186,7 @@ func TestForget(t *testing.T) {
 		{nil, "+-+", false, true},
 	} {
 		s, p, _ := reading(t)
-		s.Learn(p.Entity, append(c.known, fix))
+		s.Learn(p.Entity, c.known)
 		s.turns(1, p)
 		p.got = nil
 		for _, step := range c.steps {
@@ -199,9 +199,6 @@ func TestForget(t *testing.T) {
 			if n != 1 {
 				t.Errorf("%s: %d changed", c.steps, n)
 			}
-		}
-		if s.Forget(p.Entity, []key.Key{fix}) != 1 { // the client never heard of it
-			t.Error("the special recipe stays")
 		}
 		s.turns(1, p)
 		var lost, added bool
@@ -539,7 +536,7 @@ func belongings(p *person) map[registry.ID]int32 {
 
 func TestPlace(t *testing.T) {
 	type clicks []in.Recipe
-	ids := map[key.Key]int32{coal: 0, fix: 1, plank: 2, stick: 3, torch: 4} // by name, from 0
+	ids := map[key.Key]int32{coal: 0, plank: 1, stick: 2, torch: 3} // by name, from 0
 	for _, c := range []struct {
 		name     string
 		clicks   clicks
@@ -555,7 +552,6 @@ func TestPlace(t *testing.T) {
 		{name: "a ghost that is gone", clicks: clicks{{Display: ids[torch]}, {Display: ids[stick]}}, grid: [4]int32{1, 0, 1}},
 		{name: "a ghost in place of items", clicks: clicks{{Display: ids[stick]}, {Display: ids[torch]}}, ghost: torch},
 		{name: "furnace", clicks: clicks{{Display: ids[coal]}}},
-		{name: "special", clicks: clicks{{Display: ids[fix]}}},
 		{name: "no such recipe", clicks: clicks{{Display: 99}, {Display: -1}}},
 		{name: "another window", clicks: clicks{{Container: 3, Display: ids[stick]}}},
 		{name: "refused", clicks: clicks{{Display: ids[stick]}},
@@ -950,7 +946,7 @@ func TestShowRecipesWithoutChanges(t *testing.T) {
 
 // Somebody learns every recipe of a version, and then crafts with a click in the book what only a player who knows it may craft.
 func TestPackRecipeBook(t *testing.T) {
-	counts := map[string]int{"1.21.11": 1458, "26.1.2": 1491, "26.2": 1561, "26.3": 1739, "26.4.1": 1791}
+	counts := map[string]int{"1.21.11": 1458, "26.1.2": 1498, "26.2": 1568, "26.3": 1746, "26.4.1": 1798} // as "recipe give" answers on the official servers
 	itemtest.EachPack(t, loadPack, func(t *testing.T, d *registry.Data) {
 		inspect := inspector(t, d)
 		s := sceneOf(t, d, nil)
@@ -963,10 +959,9 @@ func TestPackRecipeBook(t *testing.T) {
 		if x := open.Slots[0].Get(); !x.Empty() {
 			t.Errorf("made %v without knowing how", x)
 		}
-		all := s.Recipes()
-		known := s.Learn(p.Entity, all)
-		if (known == len(all)) != (d.Version.Protocol >= 777) || len(s.warned) != 0 {
-			t.Errorf("learned %d of %d, warned %v", known, len(all), s.warned)
+		known := s.Learn(p.Entity, s.Recipes())
+		if len(s.warned) != 0 {
+			t.Errorf("warned %v", s.warned)
 		}
 		s.turns(1, p)
 		var book []out.BookRecipe
@@ -976,7 +971,7 @@ func TestPackRecipeBook(t *testing.T) {
 				book = append(book, m.Added...)
 			}
 		}
-		if want := counts[d.Version.Name]; len(book) != want || want == known != (d.Version.Protocol < 777) {
+		if want := counts[d.Version.Name]; len(book) != want || known != want {
 			t.Errorf("%d recipes in the book, %d learned, want %d", len(book), known, want)
 		}
 		p.got = nil
@@ -997,7 +992,7 @@ func TestPackRecipeBook(t *testing.T) {
 			t.Fatalf("%d ghosts", len(ghosts))
 		}
 		inspect(ghosts[0])
-		if s.Forget(p.Entity, all) != known {
+		if s.Forget(p.Entity, s.Recipes()) != known {
 			t.Error("cannot forget everything")
 		}
 		s.turns(1, p)

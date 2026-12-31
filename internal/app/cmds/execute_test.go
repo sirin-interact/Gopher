@@ -187,7 +187,6 @@ func TestExecuteFails(t *testing.T) {
 		"store result entity Bob a int 1 run spy 1":                    "argument.entity.notfound.player",
 		"store result bossbar test:none max run spy 1":                 "commands.bossbar.unknown(test:none)",
 		"store result score Alice none run spy 1":                      "arguments.objective.notFound(none)",
-		"store result score Alice health run spy 1":                    "arguments.objective.readonly(health)",
 		"store result score * kills run spy 1":                         "argument.scoreHolder.empty",
 		"store result score @e[type=cow] kills run spy 1":              "argument.entity.notfound.entity",
 	} {
@@ -196,6 +195,12 @@ func TestExecuteFails(t *testing.T) {
 		g.says(t, c, "execute as @a "+line)
 	}
 	equal(t, "commands that ran", len(seen.ran), 0)
+	// The game finds out about a score of its own only after the command, which ends the line.
+	g.join("Bob", 1, 2, 3, 4)
+	g.says(t, c, "execute as @a store result score @s health run spy 1", "command.failed")
+	g.says(t, c, "execute store result storage a:b v int 1 store result score Alice health run spy 7", "command.failed")
+	equal(t, "commands that ran", len(seen.ran), 2)
+	equal(t, "what an earlier store has", stored(t, c, "a:b"), "{v:7}")
 }
 
 // Whoever runs a line, what it may do and who hears about it depend on who typed it.
@@ -291,7 +296,7 @@ func TestExecuteSummon(t *testing.T) {
 	c := New(g.env())
 	g.join("Alice", 0, 0, 0, 0)
 	g.join("Bob", 0, 0, 0, 0)
-	for _, x := range []struct{ rule, pigs int }{{8, 2}, {4, 2}, {3, 1}, {2, 0}} {
+	for _, x := range []struct{ rule, pigs int }{{8, 2}, {4, 2}, {2, 2}, {1, 0}} {
 		g.rules[sequenceRule] = int32(x.rule)
 		before := len(g.levels[0].Ents.(*store).all)
 		c.Run(c.ConsoleSource(true), "execute as @a summon pig run seed")

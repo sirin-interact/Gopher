@@ -249,9 +249,13 @@ func (b *Board) Reset(o *Objective, owner string) {
 	if o != nil {
 		if _, ok := o.scores[owner]; ok {
 			delete(o.scores, owner)
-			if o.Shown() {
-				b.watcher.ScoreRemoved(o, owner)
+			if !o.Shown() {
+				return
 			}
+			if !slices.ContainsFunc(b.objectives, func(x *Objective) bool { return x.scores[owner] != nil }) {
+				o = nil
+			}
+			b.watcher.ScoreRemoved(o, owner)
 		}
 		return
 	}

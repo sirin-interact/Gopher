@@ -50,8 +50,8 @@ func (c *Commands) addShows() {
 		fixed("clear", "cleared", out.Title{Clear: true}), fixed("reset", "reset", out.Title{Clear: true, Reset: true}),
 		line("title", func(m *out.Title, t text.Text) { m.Title = &t }), line("subtitle", func(m *out.Title, t text.Text) { m.Subtitle = &t }),
 		line("actionbar", nil),
-		command.Word("times").Then(command.Arg("fadeIn", command.Time(0)).Then(command.Arg("stay", command.Time(0)).Then(
-			command.Arg("fadeOut", command.Time(0)).Do(c.titles("times", func(l *command.Context) out.Message {
+		command.Word("times").Then(command.Arg("fadeIn", c.time(0)).Then(command.Arg("stay", c.time(0)).Then(
+			command.Arg("fadeOut", c.time(0)).Do(c.titles("times", func(l *command.Context) out.Message {
 				return &out.Title{Times: true, In: command.Value[int32](l, "fadeIn"), Stay: command.Value[int32](l, "stay"), Out: command.Value[int32](l, "fadeOut")}
 			}))))))))
 

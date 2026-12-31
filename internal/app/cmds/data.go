@@ -72,7 +72,7 @@ func (c *Commands) findData(data *nbt.Compound, path *command.Path) ([]any, erro
 	}
 	found := path.Find(data)
 	if len(found) == 0 {
-		return nil, command.Fail("arguments.nbtpath.nothing_found", path)
+		return nil, command.Fail("arguments.nbtpath.nothing_found", path.Until(data))
 	}
 	return found, nil
 }
@@ -103,7 +103,7 @@ func (c *Commands) showData(src *Source, h *holder, v any) error {
 	if src.mute {
 		return nil
 	}
-	shown := show(v)
+	shown := (&dataPrinter{gap: " ", loud: c.env.Data.Version.Protocol < protocol26_1}).print(v)
 	if !c.work(command.Size(shown.Value) / askedPerWork) {
 		return errVoid
 	}
@@ -180,6 +180,6 @@ func (c *Commands) removeData(_ *Source, line *command.Context) (dataChange, err
 		}
 		removed, moved := path.Remove(data)
 		c.work(moved / movedPerWork)
-		return min(removed, 1), nil
+		return removed, nil
 	}, nil
 }

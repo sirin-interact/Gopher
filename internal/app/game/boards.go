@@ -2,6 +2,7 @@ package game
 
 import (
 	"math"
+	"slices"
 	"strings"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
@@ -178,12 +179,17 @@ func (g *Game) strike() {
 // turnBoards brings the scores up to date that change by themselves.
 func (g *Game) turnBoards(*tick.Tick) {
 	g.strike()
-	fresh := g.boardEdition != g.boards.Edition()
-	if fresh {
-		g.boardEdition, g.followed, g.timed = g.boards.Edition(), g.followed[:0], g.timed[:0]
+	if g.boardEdition != g.boards.Edition() {
+		before := g.followed
+		g.boardEdition, g.followed, g.timed = g.boards.Edition(), nil, g.timed[:0]
 		for i, c := range gaugeCriteria {
-			if g.boards.Counts(c) {
-				g.followed = append(g.followed, i)
+			if !g.boards.Counts(c) {
+				continue
+			}
+			if g.followed = append(g.followed, i); !slices.Contains(before, i) {
+				for _, p := range g.people { // those who are there have no score until something changes
+					p.gauges[i] = p.read()[i]
+				}
 			}
 		}
 		for _, name := range durations {
@@ -193,12 +199,15 @@ func (g *Game) turnBoards(*tick.Tick) {
 		}
 	}
 	if len(g.followed)+len(g.timed) == 0 {
+		for _, p := range g.people {
+			p.measured = true
+		}
 		return
 	}
 	for _, p := range g.people {
 		now := p.read()
 		for _, i := range g.followed {
-			if fresh || p.gauges[i] != now[i] || !p.measured {
+			if p.gauges[i] != now[i] || !p.measured {
 				g.boards.Set(gaugeCriteria[i], p.body.Name, now[i])
 			}
 		}

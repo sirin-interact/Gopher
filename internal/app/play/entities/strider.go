@@ -1,6 +1,8 @@
 package entities
 
 import (
+	"math"
+
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/entity/path"
@@ -26,9 +28,12 @@ const (
 
 	// Start values.
 	striderShivers = -0.34 // of its speed
-	striderFloats  = 0.1   // blocks per tick up in lava
-	striderSeeks   = 8     // blocks
-	striderLooks   = 20    // one of so many looks for lava
+	striderFloats  = 0.05  // more speed upward in each tick in lava, which also halves its speed
+	striderStands  = 0.5   // blocks above the bottom of the lava block that carries it
+	striderSeeks   = 7     // blocks
+	striderLooks   = 20    // ticks between two looks for lava
+	striderHums    = 140   // ticks from one happy call to the next, on average
+	striderCries   = 60    // the same for frightened ones
 
 	striderPanics  = 0 // places of goals in its list
 	striderTempted = 2
@@ -40,13 +45,18 @@ func striderKind(warm *[]registry.State) *species {
 	k.goals = append(k.goals[1:5:5], append([]goal{striderSeeksLava(4, warm)}, k.goals[5:]...)...)
 	k.skims, k.costs[path.Lava], k.costs[path.Water], k.costs[path.Fire], k.costs[path.NearFire] = true, 0, -1, 0, 0
 	k.nature, k.uses, k.sound = func() nature { return &Strider{} }, striderUses, striderSound
-	k.act = func(t *thought) { striderLives(t, *warm) }
+	k.act, k.moves = func(t *thought) { striderLives(t, *warm) }, striderMoves
 	k.born = striderBorn
 	k.spawns = func(w *worker, _ dice, at geom.BlockPos) bool {
-		above, _ := w.room.Blocks.Get(geom.BlockPos{X: at.X, Y: at.Y + 1, Z: at.Z})
-		return w.s.data.States[above].Flags&registry.Air != 0
+		return w.striderOpen(at)
 	}
 	return k
+}
+
+// striderOpen reports whether a strider could stand on what is at a place.
+func (w *worker) striderOpen(at geom.BlockPos) bool {
+	above, _ := w.room.Blocks.Get(geom.BlockPos{X: at.X, Y: at.Y + 1, Z: at.Z})
+	return w.s.data.States[above].Flags&registry.Air != 0
 }
 
 func (*Strider) load(*Entities, *entity.Entity, *nbt.Compound) {}
@@ -57,14 +67,22 @@ func (x *Strider) show(s *Entities, e *entity.Entity) {
 }
 
 func striderSound(m *Mob, sound string) (name key.Key, volume, pitch float32) {
-	switch {
-	case sound != "ambient":
-	case m.mind.goals>>striderPanics&1 != 0:
-		return "minecraft:entity.strider.retreat", horseLoud, 1
-	case m.mind.goals>>striderTempted&1 != 0:
-		sound = "happy"
+	if call, _ := striderMood(m); sound == "ambient" && call != "" {
+		return "", 0, 0
 	}
 	return key.Key("minecraft:entity.strider." + sound), 1, 1
+}
+
+// striderMood returns what a strider calls at random while it runs away or follows food, instead of its usual calls, and in how many ticks
+// it does so once.
+func striderMood(m *Mob) (call string, every int32) {
+	switch {
+	case m.mind.goals>>striderPanics&1 != 0:
+		return "retreat", striderCries
+	case m.mind.goals>>striderTempted&1 != 0:
+		return "happy", striderHums
+	}
+	return "", 0
 }
 
 func striderLives(t *thought, warm []registry.State) {
@@ -76,12 +94,30 @@ func striderLives(t *thought, warm []registry.State) {
 	if t.striderFreezes(warm) != x.cold {
 		t.plan(deed{do: striderFeels})
 	}
-	if t.m.fluids.Water > 0 || t.w.s.rained(t.w.room, blockAt(t.b.Pos)) {
+	if call, every := striderMood(t.m); call != "" && t.m.mind.dice.below(every) == 0 {
+		t.plan(deed{do: callsOut, name: key.Key(call)})
+	}
+	if t.m.fluids.Water > 0 || t.w.s.soaked(t.w.room, t.b) {
 		t.hurt(drowning, waterDamage)
 	}
-	if t.m.fluids.Lava > 0 {
-		t.b.Vel.Y = max(t.b.Vel.Y, striderFloats)
+}
+
+// striderDips reports whether the feet of a strider are below the height at which lava carries it. depth is that of its last step.
+func (t *thought) striderDips(depth float64) bool {
+	in := t.b.Pos.Y - math.Floor(t.b.Pos.Y)
+	return depth > 0 && (in < striderStands-1e-5 || in+depth > 1)
+}
+
+// striderMoves lets a strider walk in lava like on land.
+func striderMoves(t *thought, g gait) bool {
+	lava := t.m.fluids.Lava
+	t.m.fluids.Lava = 0
+	ok := t.stride(g, &t.drift)
+	if t.m.fluids.Lava = lava; t.striderDips(lava) {
+		t.b.Vel = overlay(t.b.Vel, 0.5, 0.5, 0.5)
+		t.b.Vel.Y += striderFloats
 	}
+	return ok
 }
 
 // striderUses keeps the stick that steers a strider from being its meal.
@@ -162,10 +198,10 @@ func striderBringsBaby(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 // striderSeeksLava takes a strider on land to lava nearby.
 func striderSeeksLava(rank int8, warm *[]registry.State) goal {
 	return goal{name: "strider_go_to_lava", rank: rank, uses: walks, begin: func(t *thought) bool {
-		if !t.m.Nature.(*Strider).cold || t.m.mind.dice.below(striderLooks) != 0 || !t.mayLook() {
+		if !t.m.Nature.(*Strider).cold || t.e.Age/2%(striderLooks/2) != 0 || !t.mayLook() {
 			return false
 		}
-		at, ok := t.seek(striderSeeks, 2, *warm)
-		return ok && t.leave(middle(t.w.paths.Surface(at)), 1)
+		at, ok := t.seekFrom(blockAt(t.b.Pos), striderSeeks, 2, *warm, t.w.striderOpen)
+		return ok && t.leave(middle(at), 1)
 	}, stay: walking, end: halts}
 }

@@ -175,7 +175,7 @@ func TestClientsKnowOnlyWhatIsShown(t *testing.T) {
 	c.told("score deaths Alex 1")
 	b.Reset(deaths, "Alex")
 	b.Remove(deaths)
-	c.told("reset deaths Alex", "objective deaths 1")
+	c.told("reset Alex", "objective deaths 1")
 	if b.In(Sidebar) != nil || b.Objective("deaths") != nil || b.Add(Objective{Name: "kills"}) != nil {
 		t.Error("the objectives are wrong")
 	}

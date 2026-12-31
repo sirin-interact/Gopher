@@ -89,7 +89,18 @@ func (c *Commands) conditions(name string, x *command.Node, unless bool) *comman
 		command.Word("entity").Then(count(command.Arg("entities", command.Entities(d)), func(src *Source, line *command.Context) (int, error) {
 			return len(c.search(src, command.Value[*command.Selector](line, "entities")).run(src)), nil
 		})),
-		command.Word("function").Then(is(c.functionArg(), c.ask).Do(nil)), // never the end of a line
+		command.Word("function").Then(c.functionArg().Free().Via(x, c.fork(func(src *Source, line *command.Context, next func(Source)) error {
+			times, holds, err := c.ask(src, line)
+			if err == nil && c.effort < 0 {
+				err = errVoid
+			}
+			if err == nil && holds != unless {
+				for range times {
+					next(*src)
+				}
+			}
+			return err
+		}))),
 		command.Word("loaded").Then(is(command.Arg("pos", command.BlockPos()), c.isLoaded)))
 	if env.Blocks != nil {
 		word.Then(
@@ -159,8 +170,8 @@ func (c *Commands) isBlock(src *Source, line *command.Context) (bool, error) {
 }
 
 func (c *Commands) isLoaded(src *Source, line *command.Context) (bool, error) {
-	at, l := command.Value[command.Position](line, "pos").Block(src.origin()), src.Level
-	if l == nil || !inWorld(l, at) || l.Blocks.Column(at.Chunk()) == nil {
+	at, l := command.Value[command.Position](line, "pos").Block(src.origin()), src.Level // the height does not matter
+	if l == nil || l.Blocks.Column(at.Chunk()) == nil {
 		return false, nil
 	}
 	return c.env.Active == nil || c.env.Active(l, at.Chunk()), nil

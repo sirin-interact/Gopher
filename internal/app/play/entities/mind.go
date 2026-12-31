@@ -216,6 +216,9 @@ func (t *thought) think() {
 	}
 	t.reins()
 	t.heels()
+	if m.kind.picks != nil {
+		m.kind.picks(t)
+	}
 	t.choose(m.kind.hunts, &m.mind.hunts, x.hunts)
 	t.choose(m.kind.goals, &m.mind.goals, x.goals)
 	t.follow()
@@ -305,11 +308,13 @@ func (t *thought) blocked(d geom.Vec3) bool {
 }
 
 // safe reports whether there is ground where a being goes without looking.
-func (t *thought) safe(g *gait) bool {
+func (t *thought) safe(g *gait) bool { return t.w.paths.Stands(t.ahead(g)) }
+
+// ahead returns the block into which a step would lead a being.
+func (t *thought) ahead(g *gait) geom.BlockPos {
 	b := t.legs()
 	sin, cos := math.Sincos(float64(t.b.Rot.Yaw) * math.Pi / 180)
-	at := geom.Vec3{X: b.Pos.X + g.side*cos - g.ahead*sin, Y: b.Pos.Y + 0.5, Z: b.Pos.Z + g.ahead*cos + g.side*sin}
-	return t.w.paths.Stands(blockAt(at))
+	return blockAt(geom.Vec3{X: b.Pos.X + g.side*cos - g.ahead*sin, Y: b.Pos.Y + 0.5, Z: b.Pos.Z + g.ahead*cos + g.side*sin})
 }
 
 func yawTo(d geom.Vec3) float32 { return float32(math.Atan2(d.Z, d.X)*180/math.Pi) - 90 }
@@ -439,9 +444,9 @@ func (t *thought) sight() float64 { return t.m.power(&t.w.s.known).sight }
 func (t *thought) walker() *path.Walker {
 	w := &t.w.who
 	*w = path.Walks(t.legs().Size.Width, t.legs().Size.Height)
-	w.Costs, w.Climb = &t.m.kind.costs, max(w.Climb, t.m.power(&t.w.s.known).step)
+	w.Costs, w.Climb = &t.treads().costs, max(w.Climb, t.m.power(&t.w.s.known).step)
 	w.Drop = t.mostFall()
-	if f := t.m.kind.tolls; f != nil {
+	if f := t.treads().tolls; f != nil {
 		w.Costs = f(t.m)
 	}
 	return w
@@ -487,6 +492,9 @@ func (t *thought) foothold(who *path.Walker) geom.BlockPos {
 	b, f := t.legs(), t.w.paths
 	at := geom.Vec3{X: b.Pos.X, Y: b.Pos.Y + 0.5, Z: b.Pos.Z}
 	from, half := blockAt(at), float64(b.Size.Width)/2
+	if in := blockAt(b.Pos); t.treads().skims && f.Kind(in) == path.Lava {
+		from = in
+	}
 	if half <= 0.5 {
 		return from
 	}
@@ -515,6 +523,9 @@ func (t *thought) finds(to geom.Vec3, pace float64, reach int32) bool {
 	m, b, f := &t.m.mind, t.legs(), t.w.paths
 	if !b.OnGround && t.m.fluids.Water <= 0 && t.m.fluids.Lava <= 0 {
 		return false // nobody turns around in the air
+	}
+	if t.mount != nil && t.m.kind.skims && t.under.skims && f.Kind(blockAt(b.Pos)) == path.Lava {
+		return false // striders on the back of others only know their way on land
 	}
 	who, corner := t.walker(), geom.Vec3{X: t.inset() - 0.5, Z: t.inset() - 0.5}
 	from := f.Surface(t.foothold(who))
@@ -608,9 +619,9 @@ func (t *thought) spot(side, up int32, away *geom.Vec3, grounded bool) (best geo
 		if p = f.Ground(p, 2*up); grounded && p.Y < here.Y+d.Y {
 			continue
 		}
-		if t.m.kind.skims && f.Kind(p) == path.Lava {
+		if k := t.treads(); k.skims && f.Kind(p) == path.Lava {
 			p = f.Surface(p)
-		} else if !f.Stands(p) || t.m.kind.costs[f.Kind(p)] != 0 {
+		} else if !f.Stands(p) || k.costs[f.Kind(p)] != 0 {
 			continue
 		}
 		if k := t.m.kind; k.keeps != nil && !k.keeps(t.m, middle(p)) {
@@ -626,6 +637,13 @@ func (t *thought) spot(side, up int32, away *geom.Vec3, grounded bool) (best geo
 // likes returns how much a being wants to be at a place.
 func (t *thought) likes(p geom.BlockPos) float64 {
 	k := t.m.kind
+	if k.skims {
+		if t.w.paths.Kind(p) == path.Lava {
+			return 10
+		} else if t.m.fluids.Lava > 0 {
+			return math.Inf(-1)
+		}
+	}
 	if k.grazes {
 		if below, _ := t.w.room.Blocks.Get(geom.BlockPos{X: p.X, Y: p.Y - 1, Z: p.Z}); t.w.s.lawn[t.w.s.data.States[below].Block] {
 			return 10

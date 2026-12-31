@@ -287,6 +287,7 @@ type masonry struct {
 	saved  map[geom.BlockPos]*nbt.Compound
 	chests map[geom.BlockPos][]*inventory.Inventory
 	blasts int
+	blown  func() // hears of explosions
 
 	reactions []registry.State
 }
@@ -341,7 +342,9 @@ func (m *masonry) Drops(l *tick.Level, at geom.BlockPos, _ item.Stack, _ *entity
 }
 
 func (m *masonry) Explode(_ *tick.Level, _ geom.Vec3, power float32, _, _ bool, _ *entity.Entity, _ bool) bool {
-	m.blasts++
+	if m.blasts++; m.blown != nil {
+		m.blown()
+	}
 	return power > 0
 }
 
@@ -652,7 +655,11 @@ func (x *atlas) Unload(l *tick.Level, save bool) error {
 	if x.fail != nil {
 		return x.fail
 	}
-	return x.chunks.CloseLevel(context.Background(), l, save)
+	err := x.chunks.CloseLevel(context.Background(), l, save)
+	if err == nil {
+		x.entities.Empty(l)
+	}
+	return err
 }
 
 func (x *atlas) Save(*tick.Level, bool) error {

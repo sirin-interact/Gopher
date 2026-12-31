@@ -26,8 +26,12 @@ type Advancements interface {
 
 const changeEffort = 4 // for an advancement or a recipe of a player, little enough that hundreds of players can get all of them
 
-// changedAdvancements is the protocol since when the answers count what has changed instead of what was selected.
-const changedAdvancements = 776
+// Before changedAdvancements the answers count what was selected, and since namedAdvancements they tell a single one that has changed by
+// its name, but revoke counts the selected ones again.
+const (
+	changedAdvancements = 776
+	namedAdvancements   = 777
+)
 
 func (c *Commands) addAdvancements() {
 	if c.env.Advancements == nil {
@@ -36,7 +40,7 @@ func (c *Commands) addAdvancements() {
 	c.env.Advancements.Through(c.reward)
 	run := c.do(c.advance)
 	name := func() *command.Node {
-		return command.Arg("advancement", command.Key()).Hint(func(s *command.Completion) { s.Keys(c.env.Advancements.Advancements()) }).Do(run)
+		return command.Arg("advancement", c.keyOf("advancement", func(name key.Key) bool { _, ok := c.env.Advancements.Title(name); return ok })).Hint(func(s *command.Completion) { s.Keys(c.env.Advancements.Advancements()) }).Do(run)
 	}
 	root := builtin("advancement", command.Gamemaster)
 	for _, action := range [...]string{"grant", "revoke"} {
@@ -49,6 +53,14 @@ func (c *Commands) addAdvancements() {
 			command.Word("until").Then(name()))))
 	}
 	c.add(root)
+}
+
+// keyOf is an argument for the name of something. Since 26.4 a line about what does not exist cannot be read.
+func (c *Commands) keyOf(kind string, has func(key.Key) bool) command.Type {
+	if c.env.Data.Version.Protocol < protocol26_4 {
+		return command.Key()
+	}
+	return command.Known(key.MC(kind), has)
 }
 
 // unknown is the failure for a name that does not exist. Since 26.4 all kinds of things share one message.
@@ -98,7 +110,7 @@ func (c *Commands) advance(src *Source, line *command.Context) (int, error) {
 			return c.env.Advancements.Grant(e, advancement, criterion, toast)
 		}
 	}
-	total, moved := 0, map[key.Key]bool{}
+	total, moved, selected, protocol := 0, map[key.Key]bool{}, len(targets), c.env.Data.Version.Protocol
 	var changed []Player
 	for p := range playing(targets) {
 		before := total
@@ -113,11 +125,21 @@ func (c *Commands) advance(src *Source, line *command.Context) (int, error) {
 		}
 	}
 	c.work(changeEffort * len(list) * len(targets)) // which ends the line after this command when it was too much
-	if total > 0 && c.env.Data.Version.Protocol >= changedAdvancements {
-		targets = changed
-		list = slices.DeleteFunc(slices.Clone(list), func(a key.Key) bool { return !moved[a] })
+	if total > 0 && protocol >= namedAdvancements {
+		targets, selected = changed, len(changed)
+		if action == "grant" {
+			list = slices.DeleteFunc(slices.Clone(list), func(a key.Key) bool { return !moved[a] })
+		}
 	}
 	answer, args := c.aboutAdvancements(src, "commands.advancement."+action, list, criterion, targets)
+	if total > 0 && protocol == changedAdvancements {
+		if len(list) > 1 {
+			args[0] = total
+		}
+		if selected > 1 {
+			args[len(args)-1] = len(changed)
+		}
+	}
 	if total == 0 {
 		return 0, command.Fail(answer+".failure", args...)
 	}

@@ -234,7 +234,7 @@ func (style) parse(r *Reader, _ Source) (any, *Error) {
 	}
 	c, ok := v.(*nbt.Compound)
 	if !ok {
-		return nil, r.failAt(start, "argument.style.invalid", "Not a map: "+nbt.Format(v))
+		return nil, r.failAt(start, "argument.style.invalid", "Not a map: "+nbt.Sorted(v))
 	}
 	if reason := badStyle(c); reason != "" {
 		return nil, r.failAt(start, "argument.style.invalid", reason)

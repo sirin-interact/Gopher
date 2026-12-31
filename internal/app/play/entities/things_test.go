@@ -7,12 +7,15 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/sirin-interact/gopher/internal/app/cmds"
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
@@ -163,6 +166,27 @@ func TestItemsFlowTogether(t *testing.T) {
 	}
 	items, _ := b.things()
 	equal(t, "stones", items["minecraft:stone"], 95)
+}
+
+// Each item looks for others in every 40th tick of its own life, and in every second one when it comes into another block then.
+func TestWhenItemsFlowTogether(t *testing.T) {
+	b := newLab(t, nil)
+	floor(b)
+	for _, later := range []int{0, 7, 10, 33} {
+		one := b.drop("stone", 1, 5, 64, 5)
+		b.pass(later)
+		two := b.drop("stone", 1, 5, 64, 5)
+		n := later + b.until("they flow together", 2*mergeResting, func() bool { return alive(one) != alive(two) })
+		equal(t, fmt.Sprintf("age of the first, %d ticks older", later), n, mergeResting)
+		b.Vanish(one)
+		b.Vanish(two)
+	}
+	for y, want := range map[float64]int{76: 10, 76.1: 2, 76.3: 4, 76.45: 14, 76.6: 6, 76.95: 10} {
+		one, two := b.drop("stone", 1, 5, y, 5), b.drop("stone", 1, 5, y, 5)
+		equal(t, fmt.Sprintf("ticks of the fall from %v", y), b.until("they flow together", 2*mergeResting, func() bool { return alive(one) != alive(two) }), want)
+		b.Vanish(one)
+		b.Vanish(two)
+	}
 }
 
 func TestDifferentItemsStayApart(t *testing.T) {
@@ -562,12 +586,99 @@ func TestLoadRefusesNonsense(t *testing.T) {
 		"no position":    nbt.NewCompound().Put("id", "minecraft:cow"),
 		"NaN":            nbt.NewCompound().Put("id", "minecraft:cow").Put("Pos", nbt.NewList(nbt.Double, math.NaN(), 1.0, 1.0)),
 		"short position": nbt.NewCompound().Put("id", "minecraft:cow").Put("Pos", nbt.NewList(nbt.Double, 1.0)),
-		"item without":   nbt.NewCompound().Put("id", "minecraft:item").Put("Pos", pos),
 		"unknown item":   nbt.NewCompound().Put("id", "minecraft:item").Put("Pos", pos).Put("Item", nbt.NewCompound().Put("id", "test:x").Put("count", int32(1))),
 	} {
 		if e, err := b.Load(c); err == nil {
 			t.Errorf("%s: loaded %+v", name, e)
 		}
+	}
+}
+
+// An item without anything in it can be summoned, but is never there, as on the official server.
+func TestItemOfNothing(t *testing.T) {
+	b := newLab(t, nil)
+	floor(b)
+	at := geom.Vec3{X: 5, Y: 64, Z: 5}
+	pig := func() *nbt.List {
+		return nbt.NewList(nbt.CompoundKind, nbt.NewCompound().Put("id", "minecraft:pig"))
+	}
+	e := b.load(t, "item", at, passengers, pig())
+	equal(t, "count", e.Logic.(*Item).Stack.Count, 0)
+	equal(t, "it is there", alive(e), false)
+	things := func() (names []string) {
+		for e := range b.rooms[0].ents.All() {
+			names = append(names, string(b.data.Entities[e.Type].Key))
+			equal(t, "vehicle", e.Vehicle, 0)
+		}
+		return names
+	}
+	equal(t, "who was on it", fmt.Sprint(things()), "[minecraft:pig]")
+	ridden := b.load(t, "cow", at, passengers, nbt.NewList(nbt.CompoundKind, nbt.NewCompound().Put("id", "minecraft:item").Put(passengers, pig())))
+	equal(t, "on the cow", len(ridden.Riders), 0)
+	equal(t, "all", len(things()), 3)
+	b.pass(1)
+	full := b.drop("stone", 1, 5, 64, 5)
+	saved := b.Save(full)
+	saved.Delete("Item")
+	if b.Rewrite(full, saved) == nil || full.Logic.(*Item).Stack != b.stack("stone", 1) {
+		t.Error("an item that is there loses its stack")
+	}
+}
+
+// orders lets commands work on what is in a lab. What they do not need is missing.
+type orders struct {
+	cmds.Players
+	cmds.Entities
+	cmds.Vitals
+	b *lab
+}
+
+func (orders) Of(*entity.Entity) (p cmds.Player, ok bool)          { return p, false }
+func (orders) Alive(e *entity.Entity) bool                         { return LivingOf(e) == nil }
+func (orders) CustomName(*entity.Entity) (name text.Text, ok bool) { return name, false }
+func (o orders) TypeName(e *entity.Entity) text.Text               { return o.b.TypeName(e) }
+func (o orders) Save(e *entity.Entity) *nbt.Compound               { return o.b.Save(e) }
+func (o orders) Kill(e *entity.Entity)                             { o.b.Entities.Kill(e) }
+
+func (o orders) Summon(l *tick.Level, kind registry.ID, at geom.Vec3, _ geom.Rot, _ *nbt.Compound) (*entity.Entity, error) {
+	e, err := o.b.Load(nbt.NewCompound().Put("id", string(o.b.data.Entities[kind].Key)).Put("Pos", doubles(at)))
+	if err == nil {
+		_, err = o.b.Introduce(e, l, Summoned)
+	}
+	return e, err
+}
+
+func (o orders) Teleport(e *entity.Entity, to cmds.Place) *entity.Entity {
+	return o.b.Teleport(e, Place{Level: to.Level, Pos: to.Pos, Rot: to.Rot}, "COMMAND")
+}
+
+// A line that has summoned an item without anything in it goes on with it, as on the official server, but nothing brings it into the world.
+func TestOrdersForNothing(t *testing.T) {
+	b := newLab(t, nil)
+	floor(b)
+	nether := b.addLevel("minecraft:the_nether", 1)
+	b.data.Entities[b.known.item].Summon = true
+	o := orders{b: b}
+	var said []string
+	c := cmds.New(cmds.Env{
+		Data: b.data, Lang: new(command.Lang), Print: func(line string) { said = append(said, line) }, Players: o, Entities: o, Vitals: o, Spawner: o, Mover: o, Parts: cmds.Parts{Rewriter: b.Entities},
+		Levels: func() []*tick.Level { return []*tick.Level{b.level, nether} },
+	})
+	for _, line := range []string{
+		"tp @s 8 65 8", "tp @s @s", "execute in the_nether run tp @s 8 65 8", "kill @s", "tag @s add a", "execute if entity @s", "data get entity @s Pos", "data merge entity @s {Age:5s}",
+		`data modify entity @s Item set value {id:"minecraft:stone",count:3}`, "execute store result entity @s Age short 1 run tag @s add a",
+	} {
+		said = nil
+		if n, ok := c.Run(c.ConsoleSource(true), "execute positioned 5 64 5 summon item run "+line); !ok || n != 1 && line != "data get entity @s Pos" {
+			t.Errorf("%s: %d %q", line, n, said)
+		}
+	}
+	if _, ok := c.Run(c.ConsoleSource(true), "summon item 5 64 5 {Tags:[a]}"); !ok {
+		t.Error("not summoned")
+	}
+	b.pass(1)
+	if n := b.rooms[0].ents.Len() + b.rooms[1].ents.Len(); n != 0 {
+		t.Errorf("%d things are there", n)
 	}
 }
 

@@ -92,6 +92,11 @@ func usual(protocol int32) map[key.Key]trait {
 	return all
 }
 
+// Switch reports whether an attribute is only on or off.
+func Switch(protocol int32, name key.Key) bool {
+	return usual(protocol)[key.Named(string(name))].value.kind == logical
+}
+
 const (
 	dimmest     = 4.0 // light of the sky at night and in the worst weather
 	rainDims    = 0.3125

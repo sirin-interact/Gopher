@@ -42,10 +42,10 @@ func TestCompounds(t *testing.T) {
 	}
 }
 
-func TestSorted(t *testing.T) {
+func TestInOrder(t *testing.T) {
 	inner := NewCompound().Put("y", int32(1)).Put("x", "2")
 	c := NewCompound().Put("c", NewList(CompoundKind, inner)).Put("a", inner).Put("b", int8(1))
-	if got, want := Format(Sorted(c)), Format(NewCompound().Put("a", NewCompound().Put("x", "2").Put("y", int32(1))).Put("b", int8(1)).
+	if got, want := Format(InOrder(c)), Format(NewCompound().Put("a", NewCompound().Put("x", "2").Put("y", int32(1))).Put("b", int8(1)).
 		Put("c", NewList(CompoundKind, NewCompound().Put("x", "2").Put("y", int32(1))))); got != want {
 		t.Errorf("got %s, want %s", got, want)
 	}

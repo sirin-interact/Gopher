@@ -69,7 +69,7 @@ func readBlockPredicate(d *Decoder) any {
 		before := d.memory
 		data := readCompound(d)
 		if d.spend(textMemory * (d.memory - before)); d.Err() == nil {
-			c.Put("nbt", nbt.Format(nbt.Sorted(data)))
+			c.Put("nbt", nbt.Sorted(data))
 		}
 	}
 	readMatchers(d, c)

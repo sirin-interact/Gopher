@@ -330,7 +330,7 @@ func TestSNBT(t *testing.T) {
 	for in, want := range map[string]string{
 		`{a:1b,b:'x\'y',c:[1,2,],"d e":-3.5}`: `{a:1b,b:"x'y",c:[1,2],"d e":-3.5d}`,
 		`[I;1,2,]`:                            `[I;1,2]`,
-		`[B;true,-1b]`:                        `[B;1B,-1B]`,
+		`[B;1,-1b]`:                           `[B;1B,-1B]`,
 		`{x:true,y:minecraft.a}`:              `{x:1b,y:"minecraft.a"}`,
 		`0x1F`:                                `31`,
 		`1_000L`:                              `1000L`,

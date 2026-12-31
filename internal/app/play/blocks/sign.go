@@ -47,6 +47,9 @@ func readSign(b *Blocks, saved *nbt.Compound) entityData {
 		if !ok {
 			side = blank
 		}
+		if lines, _ := side.List("messages"); lines.Len() != 4 {
+			side.Delete("messages")
+		}
 		for field, v := range blank.All() {
 			if !side.Has(field) {
 				side.Put(field, v)

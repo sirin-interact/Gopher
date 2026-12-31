@@ -65,10 +65,10 @@ func (c *Catalog) Decode(v *nbt.Compound) (Stack, error) {
 		return Stack{}, fmt.Errorf("unknown item %q", name)
 	}
 	count, ok := v.Int32("count")
-	if !ok {
+	if !ok || count < 1 || count > mostInStack {
 		count = 1
 	}
-	if count <= 0 || id == c.air {
+	if id == c.air {
 		return Stack{}, nil
 	}
 	s := Stack{Item: id, Count: count}

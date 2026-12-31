@@ -19,6 +19,9 @@ type netherExile struct {
 	away   int32 // ticks
 }
 
+// turning reports whether it is about to become another being.
+func (x *netherExile) turning() bool { return x.away > 0 }
+
 func (x *netherExile) load(c *nbt.Compound) {
 	x.away = number(c, "TimeInOverworld", 0)
 	x.Immune, _ = c.Bool("IsImmuneToZombification")
@@ -30,7 +33,7 @@ func (x *netherExile) save(c *nbt.Compound) {
 }
 
 func (x *netherExile) showOf(s *Entities, e *entity.Entity, class string) {
-	s.mark(e, class, "DATA_IMMUNE_TO_ZOMBIFICATION", x.Immune)
+	e.Switch(s.Types.Of(e.Type, class, "DATA_IMMUNE_TO_ZOMBIFICATION"), x.Immune)
 }
 
 // strays counts the ticks that a being is away from home, until it becomes one of another type.
@@ -63,7 +66,7 @@ func zombifies(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	}
 	if st := now.Gear[OffHand]; admired && st.Count > 0 {
 		s.rearm(to, now, OffHand, item.Stack{})
-		s.shedAfter(to, s.Level(to), s.mouth(to), s.scattered(), st, throwDelay)
+		s.shedAfter(to, s.Level(to), to.Body.Pos, s.hopping(), st, throwDelay)
 	}
 	s.call(e, "converted_to_zombified")
 	s.AddEffect(to, Effect{ID: s.data.ID(effectTypes, "minecraft:nausea"), Ticks: zombifiedSick, Flags: Visible | Icon}, ByUnknown, nil)

@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf16"
@@ -12,9 +13,12 @@ import (
 )
 
 // Format renders v as stringified NBT.
-func Format(v any) string { return string(appendSNBT(nil, v)) }
+func Format(v any) string { return string(appendSNBT(nil, v, false)) }
 
-func appendSNBT(b []byte, v any) []byte {
+// Sorted is Format with the keys in their order, as the game puts data into texts.
+func Sorted(v any) string { return string(appendSNBT(nil, v, true)) }
+
+func appendSNBT(b []byte, v any, sorted bool) []byte {
 	switch v := v.(type) {
 	case int8:
 		return append(strconv.AppendInt(b, int64(v), 10), 'b')
@@ -51,25 +55,35 @@ func appendSNBT(b []byte, v any) []byte {
 	case *List:
 		b = append(b, '[')
 		for i, x := range v.Items {
-			b = appendSNBT(comma(b, i), x)
+			b = appendSNBT(comma(b, i), x, sorted)
 		}
 		return append(b, ']')
 	case *Compound:
 		b = append(b, '{')
-		i := 0
-		for k, x := range v.All() {
+		order := make([]int, v.Len())
+		for i := range order {
+			order[i] = i
+		}
+		if sorted {
+			slices.SortFunc(order, func(x, y int) int {
+				a, _ := v.At(x)
+				b, _ := v.At(y)
+				return strings.Compare(a, b)
+			})
+		}
+		for i, at := range order {
+			k, x := v.At(at)
 			b = comma(b, i)
 			if isBareKey(k) {
 				b = append(b, k...)
 			} else {
 				b = appendQuoted(b, k)
 			}
-			b = appendSNBT(append(b, ':'), x)
-			i++
+			b = appendSNBT(append(b, ':'), x, sorted)
 		}
 		return append(b, '}')
 	case Raw:
-		return appendSNBT(b, NewReader(v.Data).Value(v.Kind))
+		return appendSNBT(b, NewReader(v.Data).Value(v.Kind), sorted)
 	}
 	panic("nbt: unsupported value type")
 }
@@ -97,11 +111,16 @@ func isWord(c byte) bool {
 	return c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c == '_' || c == '-' || c == '.' || c == '+'
 }
 
+// appendQuoted uses the kind of quotation mark that is not the first one in the text.
 func appendQuoted(b []byte, s string) []byte {
-	b = append(b, '"')
+	quote := byte('"')
+	if i := strings.IndexAny(s, `"'`); i >= 0 && s[i] == '"' {
+		quote = '\''
+	}
+	b = append(b, quote)
 	for i := 0; i < len(s); i++ {
 		switch c := s[i]; c {
-		case '"', '\\':
+		case quote, '\\':
 			b = append(b, '\\', c)
 		case '\n':
 			b = append(b, `\n`...)
@@ -117,18 +136,39 @@ func appendQuoted(b []byte, s string) []byte {
 			}
 		}
 	}
-	return append(b, '"')
+	return append(b, quote)
 }
 
+// SyntaxError is the first thing that was missing at the furthest place that could be read.
 type SyntaxError struct {
-	Pos int
-	Msg string
+	Pos  int
+	Key  string // of the message that clients show, with Args. "" when they have none
+	Args []any
 }
 
-// EmptyKey is the message for a key without a name. Its place is the end of the value.
-const EmptyKey = "empty key"
+func (e *SyntaxError) Error() string {
+	what := strings.ReplaceAll(strings.TrimPrefix(e.Key, "snbt.parser."), "_", " ")
+	switch e.Key {
+	case "":
+		what = "nesting too deep"
+	case trailing:
+		what = "trailing data"
+	case literal:
+		what = "expected"
+	}
+	for _, a := range e.Args {
+		what += fmt.Sprintf(" %v", a)
+	}
+	return fmt.Sprintf("snbt: %s at %d", what, e.Pos)
+}
 
-func (e *SyntaxError) Error() string { return fmt.Sprintf("snbt: %s at %d", e.Msg, e.Pos) }
+const (
+	literal  = "argument.literal.incorrect"
+	trailing = "command.expected.separator"
+	noWord   = "snbt.parser.expected_unquoted_string"
+	noText   = "snbt.parser.invalid_string_contents"
+	noNumber = "snbt.parser.number_parse_failure"
+)
 
 // Parse reads one stringified NBT value that spans the whole input.
 func Parse(s string) (any, error) {
@@ -138,7 +178,7 @@ func Parse(s string) (any, error) {
 		return nil, err
 	}
 	if p.space(); p.i != len(s) {
-		return nil, p.errorf("trailing data")
+		return nil, p.fail(trailing)
 	}
 	return v, nil
 }
@@ -153,11 +193,25 @@ func ParsePrefix(s string) (any, int, error) {
 type parser struct {
 	s       string
 	i       int
-	unnamed bool // keys may be empty, as they are around the elements of mixed lists
+	unnamed bool   // keys may be empty, as they are around the elements of mixed lists
+	open    string // what could go on behind the value that was read last
 }
 
-func (p *parser) errorf(format string, args ...any) error {
-	return &SyntaxError{p.i, fmt.Sprintf(format, args...)}
+func (p *parser) fail(key string, args ...any) error { return &SyntaxError{p.i, key, args} }
+
+// expect skips a byte. Without it, the last value could have gone on, too, which is told first.
+func (p *parser) expect(c byte) error {
+	if p.peek() == c {
+		p.i++
+		return nil
+	}
+	if p.open == "." && p.i > 0 && strings.IndexByte("bBsSlLfFdD", p.peek()) >= 0 && p.i+1 < len(p.s) {
+		p.i++ // blanks may be in front of the letter of a number
+	} else if p.open != "" {
+		return p.fail(literal, p.open)
+	}
+	p.space()
+	return p.fail(literal, string(c))
 }
 
 func (p *parser) space() {
@@ -174,62 +228,76 @@ func (p *parser) peek() byte {
 	return 0
 }
 
-func (p *parser) value(depth int) (any, error) {
+func (p *parser) value(depth int) (v any, err error) {
 	if depth > MaxDepth {
-		return nil, p.errorf("nesting too deep")
+		return nil, p.fail("")
 	}
+	p.open = ""
 	switch c := p.peek(); {
 	case c == '{':
-		return p.compound(depth)
+		v, err = p.compound(depth)
+		p.open = ""
+		return v, err
 	case c == '[':
 		if p.i+2 < len(p.s) && p.s[p.i+2] == ';' && strings.IndexByte("BIL", p.s[p.i+1]) >= 0 {
-			return p.array()
+			v, err = p.array()
+		} else {
+			v, err = p.list(depth)
 		}
-		return p.list(depth)
+		p.open = ""
+		return v, err
 	case c == '"' || c == '\'':
 		return p.quoted()
+	case startsNumber(c):
+		return p.number()
 	case isWord(c):
-		start := p.i
 		w := p.word()
 		if p.i < len(p.s) && p.s[p.i] == '(' {
-			return p.operation(w, depth)
+			v, err = p.operation(w, depth)
+			p.open = ""
+			return v, err
 		}
-		v, ok := scalar(w)
-		if !ok {
-			p.i = start
-			return nil, p.errorf("invalid number")
-		}
-		return v, nil
+		p.open = "("
+		return plain(w), nil
 	}
-	return nil, p.errorf("expected a value")
+	return nil, p.fail(noWord)
 }
+
+func startsNumber(c byte) bool { return c == '-' || c == '+' || c == '.' || isDigit(c) }
 
 // operation reads what is in the brackets behind a name and turns it into another value.
 func (p *parser) operation(name string, depth int) (any, error) {
 	p.i++
-	arg, err := p.value(depth + 1)
-	if err != nil {
-		return nil, err
-	}
-	if p.peek() != ')' {
-		return nil, p.errorf("expected ')'")
-	}
-	switch name {
-	case "bool":
-		if n, ok := AsFloat64(arg); ok {
-			p.i++
-			if n == 0 {
-				return int8(0), nil
-			}
-			return int8(1), nil
+	var args []any
+	for p.peek() != ')' {
+		arg, err := p.value(depth + 1)
+		if err != nil {
+			return nil, err
 		}
-	case "uuid":
-		if id, ok := readUUID(arg); ok {
-			p.i++
-			return id, nil
+		args = append(args, arg)
+		if err := p.separator(')'); err != nil {
+			return nil, err
 		}
 	}
-	return nil, p.errorf("invalid operation")
+	p.i++
+	switch {
+	case name == "bool" && len(args) == 1:
+		n, ok := AsFloat64(args[0])
+		if !ok {
+			return nil, p.fail("snbt.parser.expected_number_or_boolean")
+		}
+		if n == 0 {
+			return int8(0), nil
+		}
+		return int8(1), nil
+	case name == "uuid" && len(args) == 1:
+		id, ok := readUUID(args[0])
+		if !ok {
+			return nil, p.fail("snbt.parser.expected_string_uuid")
+		}
+		return id, nil
+	}
+	return nil, p.fail("snbt.parser.no_such_operation", fmt.Sprintf("%s/%d", name, len(args)))
 }
 
 func readUUID(v any) ([]int32, bool) {
@@ -273,18 +341,22 @@ func (p *parser) compound(depth int) (any, error) {
 		case isWord(ch):
 			key = p.word()
 		default:
-			return nil, p.errorf("expected a key")
+			return nil, p.fail(literal, `"`)
 		}
-		if p.peek() != ':' {
-			return nil, p.errorf("expected ':'")
+		p.open = ""
+		if err := p.expect(':'); err != nil {
+			return nil, err
 		}
-		p.i++
 		v, err := p.value(depth + 1)
 		if err != nil {
 			return nil, err
 		}
 		if key == "" && !p.unnamed {
-			return nil, p.errorf(EmptyKey)
+			if p.open != "" {
+				p.space()
+				return nil, p.fail(literal, p.open)
+			}
+			return nil, p.fail("snbt.parser.empty_key")
 		}
 		c.Put(key, v)
 		if err := p.separator('}'); err != nil {
@@ -293,21 +365,21 @@ func (p *parser) compound(depth int) (any, error) {
 	}
 }
 
+// separator skips a comma unless it is the end.
 func (p *parser) separator(end byte) error {
-	switch p.peek() {
-	case ',':
-		p.i++
-	case end:
-	default:
-		return p.errorf("expected ',' or '%c'", end)
+	if p.peek() == end {
+		return nil
 	}
-	return nil
+	return p.expect(',')
 }
 
 func (p *parser) list(depth int) (any, error) {
 	p.i++
 	var items []any
 	for p.peek() != ']' {
+		if at := p.i; len(items) == 0 && (at == len(p.s) || strings.IndexByte(",:;(){}", p.s[at]) >= 0 && p.s[at] != '{') {
+			return nil, p.fail(literal, "B")
+		}
 		v, err := p.value(depth + 1)
 		if err != nil {
 			return nil, err
@@ -321,28 +393,54 @@ func (p *parser) list(depth int) (any, error) {
 	return Pack(items), nil
 }
 
+// array reads whole numbers of one kind. What they are worth is only looked at behind all of them.
 func (p *parser) array() (any, error) {
 	kind := p.s[p.i+1]
 	p.i += 3
 	bits := map[byte]int{'B': 8, 'I': 32, 'L': 64}[kind]
 	vals := []int64{}
+	var wrong *SyntaxError
+	refuse := func(key string, args ...any) {
+		if wrong == nil {
+			wrong = &SyntaxError{Key: key, Args: args}
+		}
+	}
 	for p.peek() != ']' {
-		if !isWord(p.peek()) {
-			return nil, p.errorf("expected a number")
+		if c := p.peek(); !isDigit(c) && c != '-' && c != '+' {
+			return nil, p.fail(literal, "+")
 		}
-		at := p.i
-		v, _ := scalar(p.word())
-		n, ok := AsInt64(v)
-		if !ok || bits < 64 && (n < -1<<(bits-1) || n >= 1<<bits) {
-			p.i = at
-			return nil, p.errorf("invalid array element")
+		n := digits(p.s[p.i:])
+		if n.end == 0 {
+			if _, err := p.number(); err != nil {
+				return nil, err
+			}
+			return nil, p.fail(literal, "u|U")
 		}
-		vals = append(vals, n)
+		p.i += n.end
+		size := n.bits()
+		if size == 0 {
+			size = bits
+		}
+		if size > bits {
+			refuse("snbt.parser.invalid_array_element_type")
+		}
+		v, ok := n.value(size)
+		if !ok {
+			refuse(noNumber, n.complaint(size))
+		}
+		vals = append(vals, v)
+		if p.open = "u|U"; n.kind != 0 {
+			p.open = ""
+		}
 		if err := p.separator(']'); err != nil {
 			return nil, err
 		}
 	}
 	p.i++
+	if wrong != nil {
+		wrong.Pos = p.i
+		return nil, wrong
+	}
 	switch kind {
 	case 'B':
 		out := make([]byte, len(vals))
@@ -379,12 +477,12 @@ func (p *parser) quoted() (string, error) {
 			b = append(b, c)
 		}
 	}
-	return "", p.errorf("unterminated string")
+	return "", p.fail(noText)
 }
 
 func (p *parser) escape(b []byte) ([]byte, error) {
 	if p.i >= len(p.s) {
-		return nil, p.errorf("unterminated string")
+		return nil, p.fail(literal, "b")
 	}
 	c := p.s[p.i]
 	p.i++
@@ -410,17 +508,28 @@ func (p *parser) escape(b []byte) ([]byte, error) {
 		digits = 4
 	case 'U':
 		digits = 8
+	case 'N': // nobody here knows the names of characters
+		if end := strings.IndexByte(p.s[p.i:], '}'); end > 0 && p.s[p.i] == '{' {
+			p.i += end + 1
+			return nil, p.fail("snbt.parser.invalid_character_name")
+		}
+		return nil, p.fail(literal, "{")
 	default:
-		return nil, p.errorf("unknown escape")
+		p.i--
+		return nil, p.fail(literal, "b")
 	}
 	if p.i+digits > len(p.s) {
-		return nil, p.errorf("incomplete escape")
+		return nil, p.fail("snbt.parser.expected_hex_escape", digits)
 	}
-	r, err := strconv.ParseUint(p.s[p.i:p.i+digits], 16, 32)
-	if err != nil || r > utf8.MaxRune {
-		return nil, p.errorf("invalid escape")
+	word := p.s[p.i : p.i+digits]
+	r, err := strconv.ParseUint(word, 16, 32)
+	if err != nil {
+		return nil, p.fail("snbt.parser.expected_hex_escape", digits)
 	}
 	p.i += digits
+	if r > utf8.MaxRune {
+		return nil, p.fail("snbt.parser.invalid_codepoint", fmt.Sprintf("U+%08X", r))
+	}
 	if r >= 0xD800 && r < 0xE000 {
 		if high, ok := unit3(b[max(len(b)-3, 0):]); ok { // two halves are one character, as they are in a file
 			if whole := utf16.DecodeRune(high, rune(r)); whole != utf8.RuneError {
@@ -432,78 +541,211 @@ func (p *parser) escape(b []byte) ([]byte, error) {
 	return utf8.AppendRune(b, rune(r)), nil
 }
 
-// scalar interprets an unquoted word. ok is false when it starts like a number and is none.
-func scalar(w string) (v any, ok bool) {
+func plain(w string) any {
 	switch strings.ToLower(w) {
 	case "true":
-		return int8(1), true
+		return int8(1)
 	case "false":
-		return int8(0), true
+		return int8(0)
 	}
-	if c := w[0]; c != '-' && c != '+' && c != '.' && !isDigit(c) {
-		return w, true
+	return w
+}
+
+// run is how many digits s begins with. A _ may stand between two of them.
+func run(s string) (n int) {
+	for i := 0; i < len(s) && (isDigit(s[i]) || s[i] == '_' && i > 0); i++ {
+		if s[i] != '_' {
+			n = i + 1
+		}
 	}
-	if v, ok = integer(w); !ok {
-		v, ok = fraction(w)
+	return n
+}
+
+// decimal is how long the number with a point, an exponent or one of the letters f and d is that s begins with, or 0.
+func decimal(s string) int {
+	at := 0
+	if s[0] == '-' || s[0] == '+' {
+		at = 1
 	}
-	return v, ok
+	whole := run(s[at:])
+	at += whole
+	found := at < len(s) && s[at] == '.'
+	if found {
+		part := run(s[at+1:])
+		at += 1 + part
+		whole += part
+	}
+	if whole == 0 {
+		return 0
+	}
+	if at < len(s) && s[at]|0x20 == 'e' {
+		from := at + 1
+		if from < len(s) && (s[from] == '-' || s[from] == '+') {
+			from++
+		}
+		if n := run(s[from:]); n > 0 {
+			at, found = from+n, true
+		}
+	}
+	if at < len(s) && (s[at]|0x20 == 'f' || s[at]|0x20 == 'd') {
+		return at + 1
+	}
+	if !found {
+		return 0
+	}
+	return at
+}
+
+// kindOf is how many letters for the kind of a whole number s begins with.
+func kindOf(s string) int {
+	kind := func(i int) bool { return i < len(s) && strings.IndexByte("bBsSiIlL", s[i]) >= 0 }
+	switch {
+	case kind(1) && strings.IndexByte("uUsS", s[0]) >= 0:
+		return 2
+	case kind(0):
+		return 1
+	}
+	return 0
+}
+
+// number reads as much of a word as is one.
+func (p *parser) number() (any, error) {
+	rest := p.s[p.i:]
+	if w := rest[:decimal(rest)]; w != "" {
+		if v, ok := fraction(w); ok {
+			p.i += len(w)
+			if p.open = ""; isDigit(w[len(w)-1]) && !strings.ContainsAny(w, "eE") {
+				p.open = "e|E"
+			}
+			return v, nil
+		}
+	}
+	n := digits(rest)
+	switch size := n.bits(); {
+	case n.end == 0 && len(n.prefix) > 1: // 0x and nothing
+		p.i += len(n.prefix)
+		return nil, p.fail("snbt.parser.expected_hex_numeral")
+	case n.end == 0:
+		p.i += len(n.prefix)
+		return nil, p.fail("snbt.parser.expected_decimal_numeral")
+	case n.odd:
+		p.word()
+		return nil, p.fail(literal, "(")
+	case n.kind == 0:
+		v, ok := n.value(32)
+		p.i += n.end
+		if p.open = "."; n.base != 10 {
+			p.open = "u|U"
+		}
+		if !ok || n.zero {
+			return nil, p.fail(literal, p.open)
+		}
+		return int32(v), nil
+	default:
+		v, ok := n.value(size)
+		p.i += n.end
+		if p.open = ""; !ok || n.zero {
+			return nil, p.fail(noNumber, n.complaint(size))
+		}
+		switch size {
+		case 8:
+			return int8(v), nil
+		case 16:
+			return int16(v), nil
+		case 32:
+			return int32(v), nil
+		}
+		return v, nil
+	}
+}
+
+// whole is a whole number. The letter of its kind may have a u or an s in front, for the range it has to be in.
+type whole struct {
+	prefix    string // sign and base
+	digits    string // without _
+	base, end int
+	kind      byte // b, s, i, l, or 0
+	negative  bool
+	unsigned  bool
+	odd       bool // a _ at the end
+	zero      bool // in front of other digits
+}
+
+func digits(s string) whole {
+	n, at := whole{base: 10}, 0
+	if s[0] == '-' || s[0] == '+' {
+		n.negative, at = s[0] == '-', 1
+	}
+	from, fits := at, isDigit
+	if len(s) > at+1 && s[at] == '0' {
+		switch s[at+1] | 0x20 {
+		case 'x':
+			n.base, from, fits = 16, at+2, func(c byte) bool { return isDigit(c) || c|0x20 >= 'a' && c|0x20 <= 'f' }
+		case 'b':
+			if len(s) > at+2 && (s[at+2] == '0' || s[at+2] == '1') {
+				n.base, from, fits = 2, at+2, func(c byte) bool { return c == '0' || c == '1' }
+			}
+		}
+	}
+	n.prefix = s[:from]
+	end := from
+	for end < len(s) && (fits(s[end]) || s[end] == '_' && end > from) {
+		end++
+	}
+	if end == from {
+		return n
+	}
+	n.digits, n.odd = strings.ReplaceAll(s[from:end], "_", ""), s[end-1] == '_'
+	n.zero, n.unsigned = n.base == 10 && len(n.digits) > 1 && n.digits[0] == '0', n.base != 10
+	if letters := strings.ToLower(s[end : end+kindOf(s[end:])]); letters != "" {
+		if n.kind = letters[len(letters)-1]; len(letters) == 2 {
+			n.unsigned = letters[0] == 'u'
+		}
+		end += len(letters)
+	}
+	n.end = end
+	return n
+}
+
+// bits is how long the kind of the number is, or 0 when it does not say.
+func (n *whole) bits() int { return map[byte]int{'b': 8, 's': 16, 'i': 32, 'l': 64}[n.kind] }
+
+func (n *whole) value(bits int) (v int64, ok bool) {
+	size, err := strconv.ParseUint(n.digits, n.base, 64)
+	if v = int64(size); n.negative {
+		v = -v
+	}
+	switch {
+	case err != nil || n.unsigned && n.negative:
+		return v, false
+	case n.unsigned:
+		return v, size <= math.MaxUint64>>(64-bits)
+	case n.negative:
+		return v, size <= 1<<(bits-1)
+	}
+	return v, size < 1<<(bits-1)
+}
+
+// complaint is what Java says about a number that is too large.
+func (n *whole) complaint(bits int) string {
+	written := n.digits
+	if n.negative {
+		written = "-" + written
+	}
+	switch {
+	case n.unsigned && n.negative:
+		return written
+	case n.unsigned:
+		return "out of range: " + written
+	case bits < 32:
+		return fmt.Sprintf(`Value out of range. Value:"%s" Radix:%d`, written, n.base)
+	case n.base != 10:
+		return fmt.Sprintf(`For input string: "%s" under radix %d`, written, n.base)
+	}
+	return fmt.Sprintf(`For input string: "%s"`, written)
 }
 
 func isDigit(c byte) bool { return c >= '0' && c <= '9' }
-
-// integer reads a whole number. The letter of its type may have a u or an s in front, for the range it has to be in.
-func integer(w string) (any, bool) {
-	digits, base, kind := w, 10, byte('i')
-	negative := w[0] == '-'
-	if negative || w[0] == '+' {
-		digits = w[1:]
-	}
-	if len(digits) > 2 && digits[0] == '0' {
-		switch digits[1] | 0x20 {
-		case 'x':
-			base, digits = 16, digits[2:]
-		case 'b':
-			base, digits = 2, digits[2:]
-		}
-	}
-	unsigned := base != 10
-	if n := len(digits) - 1; n > 0 && strings.IndexByte("bsil", digits[n]|0x20) >= 0 {
-		if sign := digits[n-1] | 0x20; sign == 'u' || sign == 's' {
-			kind, unsigned, digits = digits[n]|0x20, sign == 'u', digits[:n-1]
-		} else if base != 16 || digits[n]|0x20 != 'b' { // which is a digit there
-			kind, digits = digits[n]|0x20, digits[:n]
-		}
-	}
-	if len(digits) == 0 || digits[0] == '_' || digits[len(digits)-1] == '_' || base == 10 && len(digits) > 1 && digits[0] == '0' {
-		return nil, false
-	}
-	size, err := strconv.ParseUint(strings.ReplaceAll(digits, "_", ""), base, 64)
-	if err != nil || unsigned && negative {
-		return nil, false
-	}
-	fits := func(bits int) bool {
-		switch {
-		case unsigned:
-			return size <= math.MaxUint64>>(64-bits)
-		case negative:
-			return size <= 1<<(bits-1)
-		}
-		return size < 1<<(bits-1)
-	}
-	n := int64(size)
-	if negative {
-		n = -n
-	}
-	switch kind {
-	case 'b':
-		return int8(n), fits(8)
-	case 's':
-		return int16(n), fits(16)
-	case 'l':
-		return n, fits(64)
-	}
-	return int32(n), fits(32)
-}
 
 func fraction(w string) (any, bool) {
 	digits, suffix := w, w[len(w)-1]|0x20

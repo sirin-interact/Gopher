@@ -37,20 +37,20 @@ func Compounds(v any) (all []*Compound) {
 	return all
 }
 
-// Sorted returns a copy with the keys of all compounds in order.
-func Sorted(v any) any {
+// InOrder returns a copy with the keys of all compounds in order.
+func InOrder(v any) any {
 	switch v := v.(type) {
 	case *Compound:
 		c := NewCompound()
 		for _, name := range slices.Sorted(maps.Keys(maps.Collect(v.All()))) {
 			value, _ := v.Get(name)
-			c.Put(name, Sorted(value))
+			c.Put(name, InOrder(value))
 		}
 		return c
 	case *List:
 		l := NewList(v.Kind)
 		for _, item := range v.Items {
-			l.Items = append(l.Items, Sorted(item))
+			l.Items = append(l.Items, InOrder(item))
 		}
 		return l
 	}

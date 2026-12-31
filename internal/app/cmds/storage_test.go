@@ -60,6 +60,23 @@ func TestStorage(t *testing.T) {
 	equal(t, "the storage goes on", stored(t, c, "old:x"), `{a:1,n:2}`)
 }
 
+// What a line did to a storage before it failed is saved like everything else. A storage that did not exist is not made by it.
+func TestHalfAChangeIsSaved(t *testing.T) {
+	g := newGame()
+	g.disk = map[key.Key]any{"a:command_storage": compound(`{contents:{b:{m:[[1,2],[3],[4,5]]}}}`)}
+	c := New(g.env())
+	for _, line := range []string{"data get storage a:b x", "data modify storage a:b x set from storage a:b y", "data modify storage c:d {} append value 0"} {
+		if _, ok := c.Run(c.ConsoleSource(true), line); ok || len(c.Storages()) > 0 {
+			t.Errorf("%s: %v, %d files to save", line, ok, len(c.Storages()))
+		}
+	}
+	if _, ok := c.Run(c.ConsoleSource(true), "data modify storage a:b m[] insert 2 value 0"); ok {
+		t.Error("it did not fail")
+	}
+	c = g.restart(t, c)
+	equal(t, "after a restart", stored(t, c, "a:b"), `{m:[[1,2,0],[3],[4,5]]}`)
+}
+
 func TestBrokenStorageIsReadOnce(t *testing.T) {
 	g, reads := newGame(), 0
 	env := g.env()

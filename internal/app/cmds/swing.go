@@ -40,7 +40,7 @@ func (c *Commands) addSwing() {
 	hands := words(run, "mainhand", "offhand")
 	if c.env.SwingAs != nil && command.HasType(c.env.Data, "swing_animation") {
 		for _, hand := range hands {
-			hand.Then(command.Arg("animation", command.SwingAnimations()).Do(run).Then(command.Arg("duration", command.Time(1)).Do(run)))
+			hand.Then(command.Arg("animation", command.SwingAnimations()).Do(run).Then(command.Arg("duration", c.time(1)).Do(run)))
 		}
 	}
 	c.add(builtin("swing", command.Gamemaster).Do(run).Then(command.Arg("targets", command.Entities(c.env.Data)).Do(run).Then(hands...)))

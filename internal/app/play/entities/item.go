@@ -221,7 +221,7 @@ func (it *Item) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Inten
 	if blockAt(b.Pos) != blockAt(e.Body.Pos) {
 		every = mergeMoving
 	}
-	if (now+int32(e.ID))%every == 0 && it.mergeable(s) && w.partner(e, it) {
+	if now%every == 0 && it.mergeable(s) && w.partner(e, it) {
 		dst = append(dst, tick.Intent{Kind: tick.Custom, Do: it.merge})
 	}
 	if moves {

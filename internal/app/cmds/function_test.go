@@ -174,14 +174,14 @@ func TestAsk(t *testing.T) {
 	} {
 		src := s.c.ConsoleSource(false)
 		end := s.c.begin(src)
-		got, err := s.c.ask(src, line(name))
+		_, got, err := s.c.ask(src, line(name))
 		end()
 		if got != want || err != nil {
 			t.Errorf("%s: %v %v", name, got, err)
 		}
 	}
 	for _, name := range []string{"test:no", "#test:no", "#test:empty"} {
-		if _, err := s.c.ask(s.c.ConsoleSource(false), line(name)); !isFailure(err) {
+		if _, _, err := s.c.ask(s.c.ConsoleSource(false), line(name)); !isFailure(err) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
@@ -189,7 +189,7 @@ func TestAsk(t *testing.T) {
 
 func TestReturn(t *testing.T) {
 	s, _ := withFunctions(nil)
-	for line, want := range map[string]int{"return 5": 5, "return -2147483648": -1 << 31, "return fail": 0, "return run spy 3": 3, "return run minecraft:return run return 4": 4, "return run spy void": 0, "x all run return 2": 2} {
+	for line, want := range map[string]int{"return 5": 5, "return -2147483648": -1 << 31, "return fail": 0, "return run spy 3": 3, "return run minecraft:return run return 4": 4, "return run spy void": 0, "x all run return 2": 4} {
 		if n, ok := s.run(line); n != want || !ok || len(s.console) > 0 {
 			t.Errorf("%s: %d %v %q", line, n, ok, s.console)
 		}
@@ -222,7 +222,7 @@ func TestEndlessFunctions(t *testing.T) {
 		{"twice in a tag", map[string]string{"loop": "function #test:two", "void": "", "#two": "loop void"}, "function #test:two"},
 		{"long tag", many, "function #test:many"},
 	} {
-		for _, rule := range []int32{-1, 1, 2, usualLimit, 1 << 30} {
+		for _, rule := range []int32{-1, 1, 2, usualLimit, 1 << 20} {
 			s, _ := withFunctions(x.files)
 			s.rules[sequenceRule] = rule
 			if _, ok := s.run("x ask run " + x.line); !ok || len(s.told) > 0 {
@@ -262,8 +262,60 @@ func TestEndlessForks(t *testing.T) {
 	}
 }
 
+// How often a line adds before 1000 commands have run, as measured on the official server with a function of 1000 such lines.
+func TestPrices(t *testing.T) {
+	const add, two, three = "count", "function test:add", "execute as @e[type=cow] "
+	for line, want := range map[string]int{
+		add: 997, "execute run " + add: 997, "execute if entity @e[type=cow] run " + add: 498, "execute positioned ~ ~ ~ if entity @e[type=cow] run " + add: 332,
+		three + "run " + add: 747, three + "at @s run " + add: 597, three + "at @s if entity @s run " + add: 498, three + three[len("execute "):] + "run " + add: 815,
+		"execute as @e[type=pig] run seed\n" + add: 498, "spy fail\n" + add: 498, two: 498, "function test:empty\n" + add: 498, "function test:return": 498, "function test:run": 498,
+		"function test:inner": 332, "function #test:adds": 598, "function test:macro {k:count}": 498, three + "run " + two: 427, "execute if function test:return run spy fail": 332,
+		three + "if function test:return run spy fail": 300, "execute summon pig run " + add: 498, "function test:nowhere\n" + add: 997, "function test:fail\n" + add: 498, "function test:macro\n" + add: 997,
+	} {
+		s, _ := withFunctions(map[string]string{
+			"cost": strings.Repeat(line+"\n", 1000), "add": add, "add2": add + "\n" + add, "empty": "", "return": add + "\nreturn 1", "run": "return run " + add, "fail": "return fail",
+			"inner": "execute if entity @e[type=cow] run " + add, "macro": "$$(k)", "#adds": "add add2",
+		})
+		for range 3 {
+			s.spawn(0, 0, 9, 9, 9)
+		}
+		counted := 0
+		s.c.add(builtin("count", command.Gamemaster).Do(s.c.do(func(*Source, *command.Context) (int, error) { counted++; return 1, nil })))
+		s.c.readFunctions()
+		s.rules[sequenceRule] = 1000
+		s.run("execute in overworld positioned 0 0 0 run function test:cost")
+		line, _, _ = strings.Cut(line, "\n")
+		equal(t, line, counted, want)
+	}
+}
+
+// A function answers for each of the sources that return in one of its lines, as on the official server.
+func TestReturnsOfManySources(t *testing.T) {
+	s, _ := withFunctions(map[string]string{
+		"four": "x all run return 4\nspy 9", "fail": "x all run return fail", "first": "x all run return run spy 3", "five": "return 5", "#both": "four five", "last": "seed\nfunction test:four", "back": "return run function test:four", "nested": "x all run return run return run return 3",
+	})
+	s.join("Carol", 9, 0, 0, 0)
+	one := "commands.function.result(test:four, 4)"
+	s.says(t, s.c, "function test:four", "commands.function.scheduled.single(test:four)", one, one, one)
+	s.says(t, s.c, "function test:nested", "commands.function.scheduled.single(test:nested)", "commands.function.result(test:nested, 3)")
+	s.says(t, s.c, "function test:first", "commands.function.scheduled.single(test:first)", "commands.function.result(test:first, 3)")
+	for line, want := range map[string]struct {
+		told string
+		ran  int
+	}{
+		"x ask run function test:four": {"Server true 4", 0}, "x ask run function #test:both": {"Server true 17", 0}, "x ask run function test:last": {"", 0}, "x ask run function test:back": {"Server true 4", 0},
+		"execute if function test:four run spy 1": {"", 3}, "execute if function test:fail run spy 1": {"", 0}, "execute unless function test:fail run spy 1": {"", 3},
+		"execute if function test:first run spy 1": {"", 2}, "execute unless function test:last run spy 1": {"", 1}, "execute if function test:back run spy 1": {"", 1},
+	} {
+		s.names()
+		if _, ok := s.run(line); !ok || strings.Join(s.told, ", ") != want.told || len(s.ran) != want.ran {
+			t.Errorf("%s: %v, told %q, ran %d, want %+v", line, ok, s.told, len(s.ran), want)
+		}
+	}
+}
+
 func TestDeepestFunction(t *testing.T) {
-	s, _ := withFunctions(map[string]string{"loop": "spy 1\nfunction test:loop"})
+	s, _ := withFunctions(map[string]string{"loop": "spy 1\nfunction test:loop\nseed"})
 	s.rules[sequenceRule] = 1 << 30
 	s.run("function test:loop")
 	equal(t, "functions inside each other", len(s.ran), deepest)
@@ -321,7 +373,7 @@ func TestFunctionWith(t *testing.T) {
 	}
 	for line, want := range map[string]string{ // the first ones say before that the function runs
 		"function test:echo": failed + "missing_arguments(test:echo))", "function test:echo {m:1}": failed + "missing_argument(test:echo, n))", call + "storage test:none": failed + "missing_argument(test:echo, n))",
-		call + who + " x.y": "arguments.nbtpath.nothing_found(x.y)", call + who + " l[]": "commands.data.get.multiple",
+		call + who + " x.y": "arguments.nbtpath.nothing_found(x)", call + who + " l[]": "commands.data.get.multiple",
 		call + who + " l": "commands.function.error.argument_not_compound(LIST)", call + who + " t": "commands.function.error.argument_not_compound(STRING)", call + who + " b": "commands.function.error.argument_not_compound(BYTE[])",
 		call + "block 1 2 4": "commands.data.block.invalid", call + "block 99 2 4": "argument.pos.unloaded",
 	} {
@@ -380,11 +432,10 @@ func TestTick(t *testing.T) {
 	same(t, "said", *said, "tick", "tick", "tick") // the loop in front of load takes all of its commands
 	equal(t, "times spied", len(s.ran), 3)
 	equal(t, "place", s.ran[0].Pos, geom.Vec3{X: 8, Y: 64, Z: 8})
-	const cut = " was stopped because it led to too much, see the game rules max_command_sequence_length and max_command_forks"
-	same(t, "console", s.console, "Function test:loop"+cut, "commands.function.instantiationFailure(test:macro, commands.function.error.missing_arguments(test:macro))")
+	same(t, "console", s.console, "Function test:loop"+cutShort, "commands.function.instantiationFailure(test:macro, commands.function.error.missing_arguments(test:macro))")
 	s.c.add(builtin("reward", command.Gamemaster).Do(s.c.do(func(src *Source, _ *command.Context) (int, error) { s.c.RunFunction(src, "test:loop"); return 1, nil })))
 	for range 2 {
-		s.says(t, s.c, "reward", "A command"+cut) // whoever types something hears it each time
+		s.says(t, s.c, "reward", "Command execution stopped due to limit (executed 10 commands)") // whoever types something hears it each time
 	}
 
 	s, said = withFunctions(map[string]string{"load": "echo load", "tick": "echo tick"})

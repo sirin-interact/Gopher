@@ -60,7 +60,7 @@ func (c *Commands) addWorld() {
 		weather := builtin("weather", command.Gamemaster)
 		for sky, name := range skies {
 			run := c.inLevel(func(src *Source, line *command.Context) (int, error) { return c.weather(src, line, Sky(sky)) })
-			weather.Then(command.Word(name).Do(run).Then(command.Arg("duration", command.Time(1)).Do(run)))
+			weather.Then(command.Word(name).Do(run).Then(command.Arg("duration", c.time(1)).Do(run)))
 		}
 		c.add(weather)
 	}

@@ -171,7 +171,8 @@ func (c *Commands) colorTeam(src *Source, line *command.Context, t *scoreboard.T
 }
 
 func (c *Commands) listTeams(src *Source, _ *command.Context) (int, error) {
-	list := c.board().Teams()
+	list := scattered(c.board().Teams(), func(t *scoreboard.Team) string { return t.Name })
+	slices.Reverse(list)
 	if len(list) == 0 {
 		c.answer(src, "commands.team.list.teams.empty")
 		return 0, nil
@@ -190,7 +191,7 @@ func (c *Commands) listMembers(src *Source, line *command.Context) (int, error) 
 		c.answer(src, "commands.team.list.members.empty", teamLabel(t))
 		return 0, nil
 	}
-	c.answer(src, "commands.team.list.members.success", teamLabel(t), len(names), listed(c, names, text.Plain))
+	c.answer(src, "commands.team.list.members.success", teamLabel(t), len(names), listed(c, names, func(name string) text.Text { return styled(text.Plain(name), "green", false) }))
 	return len(names), nil
 }
 

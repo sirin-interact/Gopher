@@ -1,6 +1,7 @@
 package cmds
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/sirin-interact/gopher/internal/app/play/boards"
@@ -32,7 +33,12 @@ func (c *Commands) shown(src *Source, who owner) text.Text {
 	if who.body == nil {
 		return text.Plain(who.name)
 	}
-	return c.nameFor(src, who.body)
+	return labelFor(c, src, c.ownerShown, who.body)
+}
+
+// ownerShown is the name of an entity that shows under the mouse how boards call it.
+func (c *Commands) ownerShown(e *entity.Entity) text.Text {
+	return text.Text{Value: wrap(c.nameOf(e)).Put("hover_event", nbt.NewCompound().Put("action", "show_text").Put("value", c.ownerName(e)))}
 }
 
 // whom resolves the argument name to entities, or to the names of those who are not in the game. everybody is what a star stands for.
@@ -238,7 +244,8 @@ func (c *Commands) addScoreboard() {
 }
 
 func (c *Commands) listObjectives(src *Source, _ *command.Context) (int, error) {
-	list := c.board().Objectives()
+	list := scattered(c.board().Objectives(), func(o *scoreboard.Objective) string { return o.Name })
+	slices.Reverse(list)
 	if len(list) == 0 {
 		c.answer(src, "commands.scoreboard.objectives.list.empty")
 		return 0, nil
@@ -331,6 +338,7 @@ func (c *Commands) setUpdates(src *Source, line *command.Context) (int, error) {
 	if o.Updates = on; on {
 		key = "commands.scoreboard.objectives.modify.displayAutoUpdate.enable"
 	}
+	c.board().Changed(o)
 	c.report(src, key, o.Name, objectiveLabel(o))
 	return 0, nil
 }
@@ -369,7 +377,7 @@ func (c *Commands) listOwners(src *Source, _ *command.Context) (int, error) {
 		c.answer(src, "commands.scoreboard.players.list.empty")
 		return 0, nil
 	}
-	c.answer(src, "commands.scoreboard.players.list.success", len(names), listed(c, names, text.Plain))
+	c.answer(src, "commands.scoreboard.players.list.success", len(names), listed(c, scattered(names, func(name string) string { return name }), text.Plain))
 	return len(names), nil
 }
 
@@ -597,7 +605,7 @@ func (c *Commands) calculate(src *Source, line *command.Context) (int, error) {
 			a, b := valueOf(o, who.name), valueOf(from, other.name)
 			if sign == "><" {
 				if from.Criterion.Fixed() {
-					return 0, command.Fail("arguments.objective.readonly", from.Name)
+					return 0, misread{command.Fail("command.failed")}
 				}
 				c.board().Put(from, other.name, a)
 				c.board().Put(o, who.name, b)

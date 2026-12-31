@@ -42,7 +42,7 @@ const (
 	shifted // boxes with the random offset of the block
 	scaffold
 	powder
-	molten // lava, which carries some
+	molten // lava that does not flow, which carries some
 )
 
 type liquid struct {
@@ -100,7 +100,7 @@ func NewShapes(d *registry.Data) *Shapes {
 			o.kind = scaffold
 		case class == "PowderSnowBlock":
 			o.kind = powder
-		case len(shape) == 0 && s.fluids[info.Fluid].kind == lava:
+		case len(shape) == 0 && s.fluids[info.Fluid].kind == lava && registry.State(i) == d.Blocks[info.Block].Default:
 			o.kind = molten
 		case len(shape) == 0:
 		case info.Flags&registry.CollisionOffset != 0:
@@ -142,6 +142,7 @@ const (
 	plankHeight     = 2.0 / 16
 	snowHeight      = float64(float32(0.9))
 	snowCatchesFrom = 2.5
+	crustHeight     = 0.5
 )
 
 // Stance is what makes some blocks and beings solid for one entity and not for another.
@@ -185,7 +186,7 @@ func (s *Shapes) appendBoxes(dst []geom.AABB, state registry.State, p geom.Block
 		return append(dst, block.Shift(snow, at.X, at.Y, at.Z))
 	case molten:
 		crust := block.Cube
-		crust.Max.Y = float64(s.fluids[s.data.States[state].Fluid].height)
+		crust.Max.Y = crustHeight
 		if !st.Lava || feet <= at.Y+crust.Max.Y-above {
 			return dst
 		}

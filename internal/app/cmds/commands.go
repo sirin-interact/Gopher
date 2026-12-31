@@ -14,6 +14,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item/enchant"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
@@ -118,6 +119,8 @@ type Commands struct {
 	budget
 	trace    *trace // of the line that runs, nil for nearly all
 	body     body   // of the command that has just begun
+	leap     leap   // instead of body, when that only calls one function
+	tripped  bool   // a result could not be written, which ends the line
 	rewards  rewards
 	storages storages
 	diary    diary
@@ -269,7 +272,7 @@ func (c *Commands) Run(src *Source, line string) (result int, ok bool) {
 	line = strings.TrimPrefix(line, "/")
 	defer c.begin(src)()
 	own := *src
-	own.frame, own.wants, own.forked = &frame{}, nil, false
+	own.frame, own.wants, own.forked, own.gives = &frame{}, nil, false, false
 	if n := src.Tally; n != nil {
 		own.want(func(ok bool, _ int) {
 			if ok {
@@ -278,6 +281,9 @@ func (c *Commands) Run(src *Source, line string) (result int, ok bool) {
 		})
 	}
 	parsed, err := command.Parse(c.root, line, &own)
+	if err == nil && src.Outside == nil && parsed.Leads(c.root.Foreign) { // a command of plugins, and there are none
+		err = parsed.Blame("command.unknown.argument")
+	}
 	if err != nil && c.env.QuietErrors && src.Player != nil {
 		var failure *command.Error
 		if errors.As(err, &failure) && failure.Key != "command.unknown.command" {
@@ -285,7 +291,7 @@ func (c *Commands) Run(src *Source, line string) (result int, ok bool) {
 		}
 	}
 	if err == nil {
-		result, err = c.perform(parsed.Stages(), &own)
+		result, err = c.perform(parsed.Stages(), &own, alone)
 	}
 	if err == nil || errors.Is(err, errVoid) || errors.Is(err, errFailed) {
 		return result, true
@@ -315,7 +321,7 @@ func (c *Commands) fail(src *Source, line string, err error) {
 	}
 	src.Send(styled(failure.Text(), "red", false))
 	if where, ok := failure.Context(); ok {
-		src.Send(styled(where, "red", false))
+		src.Send(text.Text{Value: nbt.NewCompound().Put("text", "").Put("extra", nbt.NewList(nbt.CompoundKind, where.Value)).Put("color", "red")})
 	}
 }
 
@@ -366,4 +372,12 @@ func (c *Commands) logins(src *Source) []string {
 // Reconfigure changes who reads what the console does, and the answer to a command that nobody knows.
 func (c *Commands) Reconfigure(discreet bool, unknown *text.Text, ways Ways) {
 	c.env.Discreet, c.env.Unknown, c.env.Ways, c.whole = discreet, unknown, ways, nil
+}
+
+// time is a number of ticks. Before 26.4 a time that is too long becomes the longest one.
+func (c *Commands) time(least int32) command.Type {
+	if c.env.Data.Version.Protocol < protocol26_4 {
+		return command.CutTime(least)
+	}
+	return command.Time(least)
 }

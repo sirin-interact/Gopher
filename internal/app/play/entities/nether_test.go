@@ -134,7 +134,7 @@ func TestPiglinBarter(t *testing.T) {
 		if len(items) != 1 || items["minecraft:gold_ingot"] != 0 {
 			t.Errorf("it gave %v", items)
 		}
-		equal(t, "stays", m.Stays, true)
+		equal(t, "stays for ever", m.Stays, false)
 
 		equal(t, "takes another one", b.Interact(p, e, Touch{}), true)
 		b.pass(20)
@@ -160,6 +160,7 @@ func TestPiglinBarterFromTheGround(t *testing.T) {
 	inTheNether(t, func(t *testing.T, b *lab) {
 		rolls := b.netherRolls()
 		_, m, _ := b.netherPiglin(0.5, 0.5)
+		m.SetBase(b.known.speed, 0)
 		b.rules.off["minecraft:mob_griefing"] = true
 		b.drop("gold_ingot", 3, 0.5, 64, 0.5)
 		b.pass(3 * lookForItems)
@@ -272,9 +273,8 @@ func TestPiglinRefusesIngots(t *testing.T) {
 		}{
 			{"a baby", func(e *entity.Entity, _ *Mob, _ *Piglin) { b.SetGrowth(e, forever) }},
 			{"without a will", func(_ *entity.Entity, m *Mob, _ *Piglin) { m.Still = true }},
-			{"on the run", func(_ *entity.Entity, _ *Mob, x *Piglin) { x.runsFrom(p.Entity, 9) }},
-			{"angry for its own wounds", func(_ *entity.Entity, _ *Mob, x *Piglin) { x.bears(p.Entity, true) }},
-			{"admiring something", func(_ *entity.Entity, _ *Mob, x *Piglin) { x.admires = 9 }},
+			{"on the run", func(_ *entity.Entity, _ *Mob, x *Piglin) { x.runsFrom(p.Entity, 9, 12) }},
+			{"admiring something", func(_ *entity.Entity, m *Mob, x *Piglin) { m.Gear[OffHand], x.admires = b.stack("gold_ingot", 1), 9 }},
 			{"hit a while ago", func(_ *entity.Entity, _ *Mob, x *Piglin) { x.refuses = 9 }},
 		} {
 			e, m, x := b.netherPiglin(0.5, 0.5)
@@ -428,7 +428,7 @@ func TestPiglinPicksUp(t *testing.T) {
 					}
 				}
 			}
-			if got != c.slot || m.Stays != (c.slot != 253) {
+			if got != c.slot || m.Stays != (c.slot != 253 && c.slot != 254) {
 				t.Errorf("%+v: it ends in %d, stays %v", c, got, m.Stays)
 			}
 			bag := b.bagged(e)
@@ -469,15 +469,44 @@ func TestPiglinIsSated(t *testing.T) {
 	})
 }
 
+func TestPiglinSeesGold(t *testing.T) {
+	inTheNether(t, func(t *testing.T, b *lab) {
+		for _, c := range []struct {
+			name  string
+			at    float64
+			wall  string
+			calls int // in 30 ticks
+		}{{"near", 8.9, "air", 0}, {"far", 9.4, "air", 15}, {"behind glass", 5.5, "glass", 0}} {
+			b.clearNether()
+			b.blocks.Fill(3, 64, -3, 3, 66, 3, "air")
+			b.blocks.Fill(3, 64, -3, 3, 66, 3, c.wall)
+			_, m, x := b.netherPiglin(0.5, 0.5)
+			m.kind.goals = nil
+			b.drop("gold_ingot", 1, 0.5+c.at, 64, 0.5)
+			b.pass(brainLooks)
+			b.audience.near = nil
+			moody := 0
+			for range 30 {
+				if b.pass(1); x.admires > 0 {
+					moody++
+				}
+			}
+			equal(t, "calls for gold that is "+c.name, b.netherHeard("entity.piglin.admiring_item"), c.calls)
+			equal(t, "in the mood for gold that is "+c.name, moody, map[string]int{"near": 30, "far": 15}[c.name])
+		}
+	})
+}
+
 func TestPiglinGivesUpOnGold(t *testing.T) {
 	inTheNether(t, func(t *testing.T, b *lab) {
-		b.blocks.Fill(3, 58, -48, 7, 63, 48, "air")
+		b.blocks.Fill(3, 58, -48, 6, 63, 48, "air")
 		e, m, x := b.netherPiglin(0.5, 0.5)
-		b.drop("gold_block", 1, 8.5, 64, 0.5)
-		b.until("it goes there", 100, func() bool { return x.strives > 0 })
-		b.until("it gives up", piglinGoldFor+20, func() bool { return x.ignores > 0 })
+		b.drop("gold_block", 1, 7.4, 64, 0.5)
+		b.until("it goes there", 100, func() bool { return x.admires > 0 })
+		equal(t, "ticks until it gives up", b.until("it gives up", 400, func() bool { return x.admires == 0 }), 203)
 		b.pass(4)
 		equal(t, "still goes", m.mind.goals&(1<<6), 0)
+		equal(t, "ticks until it tries again", 4+b.until("it tries again", 400, func() bool { return x.admires > 0 }), 201)
 		equal(t, "gold that it has", len(b.bagged(e)), 0)
 	})
 }
@@ -653,7 +682,7 @@ func TestPiglinTempers(t *testing.T) {
 		}{
 			{what: "nothing", open: true},
 			{what: "wears gold", gilded: true},
-			{what: "opens a chest", gilded: true, does: func(p *Player, _ *entity.Entity) { b.AngerPiglins(p, geom.BlockPos{}, true) }, open: true},
+			{what: "opens a chest", gilded: true, does: func(p *Player, _ *entity.Entity) { b.AngerPiglins(p, geom.BlockPos{}, true) }, open: true, hidden: true},
 			{what: "breaks gold", gilded: true, does: func(p *Player, _ *entity.Entity) { b.AngerPiglins(p, geom.BlockPos{}, false) }, open: true, hidden: true},
 			{what: "breaks gold unseen", gilded: true, invisible: true, does: func(p *Player, _ *entity.Entity) { b.AngerPiglins(p, geom.BlockPos{}, false) }},
 			{what: "destroys a minecart with a chest", gilded: true, does: func(p *Player, _ *entity.Entity) { b.netherWrecks(p, "chest_minecart") }, open: true, hidden: true},
@@ -670,6 +699,7 @@ func TestPiglinTempers(t *testing.T) {
 			}, open: true, hidden: true},
 			{what: "kills one", gilded: true, does: func(p *Player, _ *entity.Entity) {
 				victim, _, _ := b.netherPiglin(3.5, 2.5)
+				b.pass(2 * brainLooks)
 				b.netherHits(p.Entity, victim, 1000)
 			}, open: true, hidden: true},
 		} {
@@ -680,18 +710,19 @@ func TestPiglinTempers(t *testing.T) {
 			p.SetFlag(b.known.flags, flagInvisible, c.invisible)
 			open, om, _ := b.netherPiglin(0.5, -4.5)
 			hidden, hm, _ := b.netherPiglin(0.5, 9.5)
-			_, ym := b.netherBaby("piglin", 6.5, -4.5)
-			if c.does != nil {
-				c.does(p, open)
-			}
+			young, ym := b.netherBaby("piglin", 6.5, -4.5)
 			seen := map[*Mob]bool{}
-			for range 60 {
+			for i := range 100 {
+				if i == 2*brainLooks && c.does != nil { // before their first look they call nobody
+					c.does(p, open)
+				}
 				b.pass(1)
 				for _, m := range []*Mob{om, hm, ym} {
 					seen[m] = seen[m] || m.mind.target == p.ID
 				}
 				b.netherMoves(hidden, geom.Vec3{X: 0.5, Y: 64, Z: 9.5})
 				b.netherMoves(open, geom.Vec3{X: 0.5, Y: 64, Z: -4.5})
+				b.netherMoves(young, geom.Vec3{X: 6.5, Y: 64, Z: -4.5})
 				p.Health = 20
 			}
 			if seen[om] != c.open || seen[hm] != c.hidden || seen[ym] != c.young {
@@ -761,15 +792,15 @@ func TestPiglinAngerEnds(t *testing.T) {
 		b.netherGild(p, "")
 		b.until("it hates those without gold", 200, func() bool { return m.mind.target == p.ID })
 		b.netherGild(p, "golden_helmet")
-		b.pass(3)
+		b.pass(brainLooks)
 		equal(t, "it lets go of one that puts gold on", m.mind.target, entity.ID(0))
 
 		b.netherGild(p, "")
 		b.until("it hates those without gold again", 200, func() bool { return m.mind.target == p.ID })
 		b.AngerPiglins(p, geom.BlockPos{}, false)
 		b.netherGild(p, "golden_helmet")
-		b.pass(4)
-		equal(t, "it does not mind more than the gold", m.mind.target, entity.ID(0))
+		b.pass(2 * brainLooks)
+		equal(t, "it minds more than the gold", m.mind.target, p.ID)
 	})
 }
 
@@ -777,27 +808,27 @@ func TestPiglinGrudges(t *testing.T) {
 	a, b := &entity.Entity{ID: 1}, &entity.Entity{ID: 2}
 	type hit struct {
 		by  *entity.Entity
-		own bool
+		why Aim
 	}
 	for _, c := range []struct {
 		hits []hit
 		want piglinGrudge
 	}{
-		{[]hit{{a, false}}, piglinGrudge{at: 1}},
-		{[]hit{{a, false}, {b, false}}, piglinGrudge{at: 2}},
-		{[]hit{{a, false}, {b, true}}, piglinGrudge{at: 2, own: true}},
-		{[]hit{{a, true}, {b, false}}, piglinGrudge{at: 1, own: true}},
-		{[]hit{{a, true}, {b, true}}, piglinGrudge{at: 2, own: true}},
+		{[]hit{{a, ForOthers}}, piglinGrudge{at: 1, why: ForOthers}},
+		{[]hit{{a, ForOthers}, {b, AtPrey}}, piglinGrudge{at: 2, why: AtPrey}},
+		{[]hit{{a, ForOthers}, {b, AtAttacker}}, piglinGrudge{at: 2, why: AtAttacker}},
+		{[]hit{{a, AtAttacker}, {b, ForOthers}}, piglinGrudge{at: 1, why: AtAttacker}},
+		{[]hit{{a, AtAttacker}, {b, AtAttacker}}, piglinGrudge{at: 2, why: AtAttacker}},
 	} {
 		var x piglinGrudge
 		for _, h := range c.hits {
-			x.bears(h.by, h.own)
+			x.bears(h.by, h.why)
 		}
 		c.want.ticks = piglinAngry
 		equal(t, fmt.Sprint("grudge after ", c.hits), x, c.want)
 		x.ticks = 0
-		x.bears(b, false)
-		equal(t, "grudge after an old one", x, piglinGrudge{at: 2, ticks: piglinAngry})
+		x.bears(b, ForOthers)
+		equal(t, "grudge after an old one", x, piglinGrudge{at: 2, why: ForOthers, ticks: piglinAngry})
 	}
 }
 
@@ -842,6 +873,251 @@ func TestPiglinAttacksWithers(t *testing.T) {
 	})
 }
 
+func TestBruteSeesWithersApart(t *testing.T) {
+	inTheNether(t, func(t *testing.T, b *lab) {
+		foe, f := b.put("wither_skeleton", 6.5, 64, 0.5)
+		f.Still = true
+		_, m := b.put("piglin_brute", 0.5, 64, 0.5)
+		x := m.Nature.(*Brute)
+		x.awake, x.looks = true, [2]int32{1, 10}
+		b.pass(9)
+		equal(t, "target after its first look", m.mind.target, entity.ID(0))
+		b.pass(1)
+		equal(t, "target after its second look", m.mind.target, foe.ID)
+	})
+}
+
+func TestNetherWithRiders(t *testing.T) {
+	inTheNether(t, func(t *testing.T, b *lab) {
+		cow, c := b.put("cow", 4.5, 64, 0.5)
+		c.Still = true
+		e, m := b.put("zoglin", 0.5, 64, 0.5)
+		o, r := b.put("chicken", 0.5, 66, 0.5)
+		r.Invulnerable = true
+		equal(t, "the chicken rides", b.Seat(o, e), true)
+		for range 60 {
+			b.pass(1)
+			equal(t, "target of a zoglin that carries a chicken", m.mind.target, entity.ID(0))
+		}
+		b.exit(o, entity.Discarded)
+		b.until("it hunts without the chicken", 60, func() bool { return m.mind.target == cow.ID })
+		b.clearNether()
+
+		calf, _ := b.netherBaby("hoglin", 0.5, 0.5)
+		e, m = b.netherBaby("piglin", 0.5, 0.5)
+		equal(t, "the piglin rides", b.Seat(e, calf), true)
+		m.Nature.(*Piglin).rides = 1000
+		walks := false
+		for range 400 {
+			b.pass(1)
+			walks = walks || math.Hypot(calf.Body.Pos.X-0.5, calf.Body.Pos.Z-0.5) > 0.5
+			equal(t, "ways that a small piglin chooses on a calf", len(m.mind.way), 0)
+		}
+		equal(t, "the calf walks", walks, true)
+	})
+}
+
+// TestNetherLooksAtOthers puts somebody beside those of the Nether, who then look at them half of the time and more, or farther away.
+func TestNetherLooksAtOthers(t *testing.T) {
+	inTheNether(t, func(t *testing.T, b *lab) {
+		for _, name := range []string{"piglin", "piglin_brute", "hoglin", "zoglin"} {
+			for _, near := range []bool{true, false} {
+				mate := "cow"
+				if name == "zoglin" {
+					mate = "zoglin"
+				}
+				o, x := b.put(mate, 5.5, 64, 0.5)
+				if x.Still = true; !near {
+					b.netherMoves(o, geom.Vec3{X: 9.5, Y: 64, Z: 0.5})
+				}
+				e, m := b.put(name, 0.5, 64, 0.5)
+				m.SetBase(b.known.speed, 0)
+				looks := 0
+				for range 4000 {
+					if b.pass(1); math.Abs(float64(between180(e.Body.HeadYaw+90))) < 5 {
+						looks++
+					}
+				}
+				if near && (looks < 1200 || looks > 3400) || !near && (looks > 0 || e.Body.HeadYaw != 0) {
+					t.Errorf("a %s looks at a %s for %d of 4000 ticks, near: %v", name, mate, looks, near)
+				}
+				b.clearNether()
+			}
+		}
+	})
+}
+
+// TestNetherVisitsOthers counts how often the first walk leads to somebody who stands around.
+func TestNetherVisitsOthers(t *testing.T) {
+	inTheNether(t, func(t *testing.T, b *lab) {
+		for _, c := range []struct {
+			name, mate  string
+			reach       int32
+			least, most int
+		}{{"piglin", "piglin", netherJoins, 6, 40}, {"piglin_brute", "piglin_brute", netherJoins, 6, 40}, {"hoglin", "cow", netherVisits, 6, 40}, {"piglin", "cow", netherVisits, 6, 40}, {"piglin_brute", "cow", netherVisits, 0, 3}} {
+			visits := 0
+			for range 60 {
+				o, x := b.put(c.mate, 6.5, 64, 0.5)
+				x.Still = true
+				_, m := b.put(c.name, 0.5, 64, 0.5)
+				mind := m.Nature.(netherMinded).mind()
+				b.pass(1)
+				mind.pauses, mind.blinks = netherPauses, 1
+				b.until("it walks", 400, func() bool { return m.mind.at < len(m.mind.way) })
+				if to := m.mind.goal; to == o.Body.Pos {
+					visits++
+				}
+				b.clearNether()
+			}
+			if visits < c.least || visits > c.most {
+				t.Errorf("a %s goes to a %s in %d of 60 walks", c.name, c.mate, visits)
+			}
+		}
+	})
+}
+
+// TestNetherStrollsToTheEnd checks that a stroll leads to the block that it is for, and not to the one before.
+func TestNetherStrollsToTheEnd(t *testing.T) {
+	inTheNether(t, func(t *testing.T, b *lab) {
+		for _, name := range []string{"piglin", "piglin_brute", "hoglin", "zoglin"} {
+			for range 10 {
+				_, m := b.put(name, 0.5, 64, 0.5)
+				b.until("it strolls", 400, func() bool { return m.mind.at < len(m.mind.way) })
+				if end := m.mind.way[len(m.mind.way)-1]; end != blockAt(m.mind.goal) {
+					t.Errorf("the stroll of a %s to %v ends at %v", name, m.mind.goal, end)
+				}
+				b.clearNether()
+			}
+		}
+	})
+}
+
+// TestHoglinKeepsAwayFromPiglins lets hoglins stroll beside somebody who does not move. A grown one that stands close to a grown piglin
+// leaves at once, and never comes closer.
+func TestHoglinKeepsAwayFromPiglins(t *testing.T) {
+	inTheNether(t, func(t *testing.T, b *lab) {
+		for _, c := range []struct {
+			mate               string
+			calf, young, shies bool
+		}{{mate: "piglin", shies: true}, {mate: "piglin", calf: true}, {mate: "piglin", young: true}, {mate: "piglin_brute"}} {
+			rests, closer := 0, 0
+			for range 12 {
+				o, x := b.put(c.mate, 5.5, 64, 0.5)
+				if x.Still = true; c.young {
+					b.SetGrowth(o, forever)
+				}
+				e, m := b.put("hoglin", 0.5, 64, 0.5)
+				if c.calf {
+					b.SetGrowth(e, forever)
+				}
+				b.pass(brainLooks + 2)
+				rest := 0
+				for range 600 {
+					near, stood := between(o.Body.Pos, e.Body.Pos), m.mind.at >= len(m.mind.way)
+					b.pass(1)
+					if near >= 7.5*7.5 || !stood {
+						rest = 0
+						continue
+					}
+					if rest++; rest == 9 {
+						rests++
+					}
+					if m.mind.at < len(m.mind.way) && between(m.mind.goal, o.Body.Pos) < near {
+						closer++
+					}
+				}
+				b.clearNether()
+			}
+			if c.shies != (rests+closer == 0) {
+				t.Errorf("a hoglin beside a %s, calf: %v, young: %v: %d rests, %d walks towards it", c.mate, c.calf, c.young, rests, closer)
+			}
+		}
+	})
+}
+
+// TestNetherYoung lets two in love come together, and counts the ticks until their young is born.
+func TestNetherYoung(t *testing.T) {
+	inTheNether(t, func(t *testing.T, b *lab) {
+		born := func(name string, apart float64) (after int, near float64) {
+			defer b.clearNether()
+			e, m := b.put(name, 0.5, 64, 0.5)
+			o, x := b.put(name, 0.5+apart, 64, 0.5)
+			m.Love, x.Love = inLove, inLove
+			for after < 400 && len(b.of(name)) == 2 {
+				near = math.Sqrt(between(e.Body.Pos, o.Body.Pos))
+				b.pass(1)
+				after++
+			}
+			return after, near
+		}
+		if after, _ := born("strider", 2); after < 58 || after > 64 {
+			t.Errorf("striders side by side have a young after %d ticks", after)
+		}
+		if after, near := born("strider", 7.5); after < 80 || after > 105 || near < 2.9 {
+			t.Errorf("striders who have to walk have a young after %d ticks, %v blocks from each other", after, near)
+		}
+		least, most := 400, 0
+		for range 24 {
+			after, near := born("hoglin", 5)
+			if least, most = min(least, after), max(most, after); near < 1.9 || near > 3 {
+				t.Errorf("the hoglins are %v blocks from each other", near)
+			}
+		}
+		if least < hoglinCourting-2 || least > hoglinCourting+25 || most < hoglinCourting+30 || most > hoglinCourting+hoglinCourtingMore+30 {
+			t.Errorf("hoglins have a young after %d to %d ticks", least, most)
+		}
+	})
+}
+
+// TestPiglinFearLasts lets a piglin that has fled stop once it is 12 blocks away, and not before. It sets out four ticks after it has taken
+// fright.
+func TestPiglinFearLasts(t *testing.T) {
+	inTheNether(t, func(t *testing.T, b *lab) {
+		for range 12 {
+			foe, f := b.put("zombified_piglin", 3.5, 64, 0.5)
+			f.Still = true
+			e, _, x := b.netherPiglin(0.5, 0.5)
+			b.until("it takes fright", 2*brainLooks, func() bool { return x.runs > 0 })
+			if x.runs < piglinShyFor || x.runs >= piglinShyFor+piglinShyMore {
+				t.Errorf("it is afraid for %d ticks", x.runs)
+			}
+			from := e.Body.Pos
+			if b.pass(2); math.Hypot(e.Body.Pos.X-from.X, e.Body.Pos.Z-from.Z) > 2*0.11 {
+				t.Errorf("it runs at once, from %v to %v", from, e.Body.Pos)
+			}
+			b.pass(2)
+			if math.Hypot(e.Body.Vel.X, e.Body.Vel.Z) < 0.01 {
+				t.Error("it stands")
+			}
+			b.until("it has got away", int(x.runs), func() bool { return flat(e, foe) >= piglinFears-0.5 })
+			b.clearNether()
+		}
+	})
+}
+
+// TestFrightenedPiglinWantsGold lets a piglin turn back to gold that it sees while it runs.
+func TestFrightenedPiglinWantsGold(t *testing.T) {
+	inTheNether(t, func(t *testing.T, b *lab) {
+		foe, f := b.put("zombified_piglin", 3.5, 64, 0.5)
+		f.Still = true
+		_, m, x := b.netherPiglin(0.5, 0.5)
+		b.until("it takes fright", 2*brainLooks, func() bool { return x.runs > 0 })
+		x.runs = 400
+		b.pass(10)
+		b.drop("gold_ingot", 1, 0.5, 64, 0.5)
+		b.until("it takes the gold", 200, func() bool { return m.Gear[OffHand].Count > 0 })
+		b.netherMoves(foe, geom.Vec3{X: 24.5, Y: 64, Z: 0.5})
+		for i := 0; i < 2*barterLooks && m.Gear[OffHand].Count > 0; i++ {
+			b.audience.near = nil
+			b.pass(1)
+		}
+		equal(t, "has paid", m.Gear[OffHand].Count, 0)
+		b.pass(1)
+		equal(t, "calls when whom it fears is far away", b.netherHeard("entity.piglin.ambient"), 1)
+		equal(t, "calls of fear", b.netherHeard("entity.piglin.retreat"), 0)
+	})
+}
+
 func TestPiglinFlees(t *testing.T) {
 	inTheNether(t, func(t *testing.T, b *lab) {
 		for _, name := range []string{"zombified_piglin", "zoglin"} {
@@ -857,8 +1133,8 @@ func TestPiglinFlees(t *testing.T) {
 					b.pass(1)
 					ran = ran || x.runs > 0
 				}
-				if ran == young {
-					t.Errorf("runs from a %s, young %v: %v", name, young, ran)
+				if !ran {
+					t.Errorf("does not run from a %s, young %v", name, young)
 				}
 				b.clearNether()
 			}
@@ -986,9 +1262,16 @@ func TestPiglinHunts(t *testing.T) {
 		b.pass(200)
 		equal(t, "hunters of one that may not be hunted", hunting(), 0)
 		h.Nature.(*Hoglin).CannotBeHunted = false
-		began := b.until("a hunt begins", piglinLingers+piglinLingersMore+30, func() bool { return hunting() > 0 })
-		if late := began > 30; late == b.netherModern() {
-			t.Errorf("a group begins its first hunt after %d ticks", began)
+		if b.netherModern() {
+			b.until("a hunt begins", 2*brainLooks, func() bool { return hunting() > 0 })
+		} else {
+			b.pass(200)
+			equal(t, "hunters in a group", hunting(), 0)
+			e := b.of("piglin")[0]
+			x := e.Logic.(*Mob).Nature.(*Piglin)
+			x.bears(prey, AtPrey)
+			x.weary = piglinLeastRest
+			piglinsJoin(b.Entities, e, e.Logic.(*Mob), &deed{other: prey.ID})
 		}
 		b.pass(2)
 		equal(t, "hunters", hunting(), 4)
@@ -1015,6 +1298,20 @@ func TestPiglinHunts(t *testing.T) {
 			}
 			return n == len(pack)
 		})
+		walks, guest := 0, b.of("piglin")[0]
+		pack[0].Nature.(*Piglin).feasts = 160
+		for range 150 {
+			at := guest.Body.Pos
+			if b.pass(1); guest.Body.Pos != at {
+				walks++
+			}
+			if far := between(guest.Body.Pos, pack[0].Nature.(*Piglin).party); far > 3*3 {
+				t.Errorf("it walks %v blocks away from the feast", math.Sqrt(far))
+			}
+		}
+		if walks < 20 {
+			t.Errorf("walks about for %d of 150 ticks", walks)
+		}
 		b.pass(piglinFeastFor)
 		equal(t, "feasts for ever", pack[0].Nature.(*Piglin).feasts, 0)
 
@@ -1034,7 +1331,7 @@ func TestPiglinHunts(t *testing.T) {
 		equal(t, "one that cannot hunt begins", hunts(), false)
 		x.CannotHunt = false
 		x.weary = 0
-		b.until("one alone begins", 30, func() bool { return one.mind.target != 0 })
+		b.until("one alone begins", 2*brainLooks, func() bool { return one.mind.target != 0 })
 		if x.weary < piglinLeastRest-30 || x.weary > piglinLeastRest+piglinRestMore {
 			t.Errorf("it rests for %d ticks", x.weary)
 		}
@@ -1044,16 +1341,20 @@ func TestPiglinHunts(t *testing.T) {
 			_, h = b.put("hoglin", float64(i)*4+0.5, 64, 6.5)
 			h.Still = true
 		}
-		equal(t, "one begins against two", hunts(), false)
+		equal(t, "one begins against two", hunts(), true)
 	})
 }
 
 func TestPiglinDances(t *testing.T) {
 	inTheNether(t, func(t *testing.T, b *lab) {
-		danced := map[string]int{}
-		slot := b.Types.Of(b.Types.ID("minecraft:piglin"), "Piglin", "DATA_IS_DANCING")
+		slot, now := b.Types.Of(b.Types.ID("minecraft:piglin"), "Piglin", "DATA_IS_DANCING"), int64(0)
+		b.env.Clock = func(*tick.Level) int64 { return now }
+		danced, nights := map[string]int{}, 0
 		for i := range 400 {
 			name := []string{"hoglin", "cow"}[i%2]
+			if now = int64(i/2) * 24000 * 1000; name == "hoglin" && festive(now) {
+				nights++
+			}
 			e, m, x := b.netherPiglin(0.5, 0.5)
 			o, l := b.put(name, 3.5, 64, 0.5)
 			b.SetTarget(e, o, AimByPlugin)
@@ -1075,8 +1376,45 @@ func TestPiglinDances(t *testing.T) {
 			}
 			b.clearNether()
 		}
-		if danced["cow"] != 0 || danced["hoglin"] < 5 || danced["hoglin"] > 45 {
-			t.Errorf("of 200 each %v dance", danced)
+		if danced["cow"] != 0 || danced["hoglin"] != nights || nights < 5 || nights > 45 {
+			t.Errorf("of 200 each %v dance, want %d", danced, nights)
+		}
+	})
+}
+
+func TestNetherTurnsToOthers(t *testing.T) {
+	inTheNether(t, func(t *testing.T, b *lab) {
+		for _, name := range []string{"hoglin", "zoglin", "piglin", "piglin_brute"} {
+			for _, c := range []struct {
+				near, far, mate float64
+				turns, joins    bool
+			}{{2.6, 4.6, 0.2, true, false}, {2.6, 4.9, 0.2, false, false}, {6, 7.1, -0.7, true, true}, {6, 7.4, -0.7, false, false}} {
+				at := func(name string, x, z float64) (*entity.Entity, *Mob) {
+					e, m := b.put(name, x, 64, z)
+					m.Still = true
+					m.SetBase(b.known.speed, 0)
+					m.SetBase(b.known.steadiness, 1)
+					return e, m
+				}
+				near, _ := at("cow", c.near, 0)
+				far, _ := at("cow", -c.far, 0)
+				e, m := at(name, 0, 0)
+				o, om := at(name, c.mate, 1.6)
+				m.Still, om.Still = false, false
+				b.pass(2*brainLooks + 2)
+				b.netherHits(near, e, 1)
+				b.pass(25)
+				equal(t, name+" strikes back", m.mind.target, near.ID)
+				b.netherHits(far, e, 1)
+				b.pass(3)
+				want := map[bool]entity.ID{true: far.ID, false: near.ID}
+				equal(t, fmt.Sprintf("target of a %s between %v and %v", name, c.near, c.far), m.mind.target, want[c.turns])
+				if name != "zoglin" {
+					equal(t, fmt.Sprintf("target of another %s between %v and %v", name, c.near, c.far), om.mind.target, want[c.joins])
+				}
+				b.exit(o, entity.Discarded)
+				b.clearNether()
+			}
 		}
 	})
 }
@@ -1087,13 +1425,171 @@ func TestPiglinRetreats(t *testing.T) {
 			_, h := b.put("hoglin", float64(i)*2-1.5, 64, 6.5)
 			h.Still = true
 		}
+		prey := b.of("hoglin")[0]
 		e, m, x := b.netherPiglin(0.5, 0.5)
-		b.SetTarget(e, b.of("hoglin")[0], AimByPlugin)
-		b.until("it runs", 40, func() bool { return x.runs > 0 })
+		other, om, ox := b.netherPiglin(3.5, 0.5)
+		b.pass(brainLooks)
+		b.SetTarget(e, prey, AimByPlugin)
+		b.SetTarget(other, prey, AimByPlugin)
+		b.pass(brainLooks)
+		equal(t, "runs before it is hurt", x.runs, 0)
+		x.bears(prey, AtPrey)
+		ox.bears(prey, ForOthers)
+		b.netherHits(prey, e, 1)
 		b.pass(4)
 		equal(t, "target", m.mind.target, entity.ID(0))
-		if x.runs < netherLeastRun-10 || b.netherHeard("entity.piglin.retreat") == 0 {
-			t.Errorf("it runs for %d ticks", x.runs)
+		equal(t, "target of the other", om.mind.target, entity.ID(0))
+		if x.runs < netherLeastRun-10 || ox.runs < netherLeastRun-10 || b.netherHeard("entity.piglin.retreat") == 0 {
+			t.Errorf("they run for %d and %d ticks", x.runs, ox.runs)
+		}
+		if x.ticks != 0 || ox.ticks != 0 {
+			t.Errorf("they come back to it within %d and %d ticks", x.ticks, ox.ticks)
+		}
+	})
+}
+
+func TestPiglinRunsAwayAfterThrow(t *testing.T) {
+	inTheNether(t, func(t *testing.T, b *lab) {
+		for range 10 {
+			foe, f := b.put("hoglin", 0.5, 64, 2.5)
+			_, o := b.put("hoglin", 3.5, 64, 3.5)
+			f.Still, o.Still = true, true
+			e, _, x := b.netherPiglin(0.5, 0.5)
+			b.pass(2 * brainLooks)
+			b.netherHits(foe, e, 1)
+			equal(t, "outnumbered", x.runs > 0, true)
+			b.SetVelocity(e, geom.Vec3{Y: 0.5, Z: 0.9}) // over the hoglin
+			b.until("it is in the air", 5, func() bool { return !e.Body.OnGround })
+			b.until("it lands", 60, func() bool { return e.Body.OnGround })
+			if e.Body.Pos.Z < 4 {
+				t.Fatalf("it lands at %v", e.Body.Pos)
+			}
+			from := between(e.Body.Pos, foe.Body.Pos)
+			b.pass(3)
+			if to := e.Logic.(*Mob).mind.goal; between(to, foe.Body.Pos) < from {
+				t.Errorf("it lands %v blocks from the hoglin and runs to a place %v blocks from it", math.Sqrt(from), math.Sqrt(between(to, foe.Body.Pos)))
+			}
+			b.clearNether()
+		}
+	})
+}
+
+func TestOutnumberedPiglinsLeaveADeadOne(t *testing.T) {
+	inTheNether(t, func(t *testing.T, b *lab) {
+		for _, c := range []struct{ hoglins int }{{1}, {3}} {
+			var foe *entity.Entity
+			for i := range c.hoglins {
+				h, m := b.put("hoglin", float64(i)*3, 64, 6.5)
+				m.Still = true
+				foe = h
+			}
+			e, _, _ := b.netherPiglin(0.5, 0.5)
+			_, om, ox := b.netherPiglin(3.5, 0.5)
+			om.Still = false
+			b.pass(2 * brainLooks)
+			ox.ticks = 0
+			b.netherHits(foe, e, 100)
+			b.pass(3)
+			equal(t, fmt.Sprintf("angry at the murderer beside %d hoglins", c.hoglins), ox.ticks > 0, c.hoglins == 1)
+			b.clearNether()
+		}
+	})
+}
+
+func TestBabyPiglinRunsToCalves(t *testing.T) {
+	inTheNether(t, func(t *testing.T, b *lab) {
+		calf, c := b.netherBaby("hoglin", 0.5, 14.5)
+		c.Still = true
+		e, m := b.netherBaby("piglin", 0.5, 0.5)
+		x := m.Nature.(*Piglin)
+		b.pass(1)
+		x.rests = 200
+		for range 199 {
+			if b.pass(1); math.Hypot(e.Body.Vel.X, e.Body.Vel.Z) > 0.18 {
+				t.Fatal("it runs after a calf that it does not want to ride")
+			}
+		}
+		b.Move(e, Place{Level: b.level, Pos: geom.Vec3{X: 0.5, Y: 64, Z: 0.5}})
+		b.until("it rides the calf", 200, func() bool { return e.Vehicle == calf.ID })
+	})
+}
+
+func TestPiglinRemembersWhoStruckIt(t *testing.T) {
+	inTheNether(t, func(t *testing.T, b *lab) {
+		for _, looks := range []bool{false, true} { // at gold when it is struck
+			b.audience.near = nil
+			p, _ := b.join("Anna", 0.5, 64, 6.5)
+			p.Invulnerable = true
+			e, m, x := b.netherPiglin(0.5, 0.5)
+			e.Extra.PutBool(mayGather, true)
+			m.SetBase(b.known.speed, 0)
+			angry := func(when string, sounds int, target entity.ID) {
+				t.Helper()
+				equal(t, when+", angry sounds", b.netherHeard("entity.piglin.angry"), sounds)
+				equal(t, when+", target", m.mind.target, target)
+			}
+			if looks {
+				b.drop("gold_ingot", 8, 0.5, 64, 0.5)
+				b.until("it looks at gold", 60, func() bool { return x.admires > 0 && x.holds(b.Entities, m) })
+			}
+			b.netherHits(p.Entity, e, 1)
+			b.pass(1)
+			if looks {
+				angry("struck", 0, 0)
+				b.pass(1)
+				angry("one tick later", 0, p.ID)
+				x.refuses = 0
+			} else {
+				angry("struck", 1, p.ID)
+				b.pass(20) // the blow has thrown it back
+				b.drop("gold_ingot", 8, e.Body.Pos.X, 64, e.Body.Pos.Z)
+				x.refuses = 0
+				b.until("it takes gold", 60, func() bool { return x.holds(b.Entities, m) })
+				angry("it takes gold", 1, 0)
+				b.until("it pays", 130, func() bool { return x.paid })
+				b.pass(1)
+				angry("it has paid", 1, p.ID)
+			}
+			equal(t, "holds the next ingot", x.holds(b.Entities, m), true)
+			was := b.netherHeard("entity.piglin.angry")
+			b.pass(1)
+			b.until("it pays again", 130, func() bool { return x.paid })
+			equal(t, "angry sounds when it pays", b.netherHeard("entity.piglin.angry")-was, 1)
+			equal(t, "target when it takes one more", m.mind.target, 0)
+			b.clearNether()
+			b.exit(p.Entity, entity.Unloaded)
+		}
+	})
+}
+
+func TestPiglinStepsBackFromEdges(t *testing.T) {
+	inTheNether(t, func(t *testing.T, b *lab) {
+		for _, c := range []struct {
+			block       string
+			speed, edge float64
+		}{{"stone", 0.35, 0}, {"stone", 0.1, 0}, {"air", 0.35, 41}, {"lava", 0.35, 40}} { // blocks from here on are gone
+			b.blocks.Fill(-5, 62, 41, 5, 63, 47, c.block)
+			foe, f := b.put("hoglin", 0.5, 64, 36.5)
+			f.Still = true
+			e, m, _ := b.netherPiglin(0.5, 38.5)
+			m.SetBase(b.known.speed, c.speed)
+			b.rearm(e, m, MainHand, b.stack("crossbow", 1))
+			b.SetTarget(e, foe, AimByPlugin)
+			fastest, last := 0.0, e.Body.Pos
+			for range 60 {
+				b.SetTarget(e, foe, AimByPlugin)
+				b.pass(1)
+				fastest, last = max(fastest, math.Hypot(e.Body.Pos.X-last.X, e.Body.Pos.Z-last.Z)), e.Body.Pos
+				if c.edge != 0 && (last.Z > c.edge+0.2 || e.Body.Pos.Y < 64) {
+					t.Fatalf("it steps to %v beside %s", e.Body.Pos, c.block)
+				}
+			}
+			near(t, "blocks per tick backwards at a speed of "+fmt.Sprint(c.speed), fastest, c.speed*0.413)
+			if c.edge != 0 && last.Z < c.edge-0.4 {
+				t.Errorf("it stops at %v beside %s", e.Body.Pos, c.block)
+			}
+			b.blocks.Fill(-5, 62, 41, 5, 63, 47, "stone")
+			b.clearNether()
 		}
 	})
 }
@@ -1149,12 +1645,10 @@ func TestPiglinCrossbow(t *testing.T) {
 		e, m, _ = b.netherPiglin(0.5, 0.5)
 		b.rearm(e, m, MainHand, b.stack("crossbow", 1))
 		b.SetTarget(e, foe, AimByPlugin)
-		back := e.Body.Pos.Z
 		for range 60 {
-			if b.pass(1); e.Body.Pos.Y < 63.9 || e.Body.Pos.Z > back+0.01 {
+			if b.pass(1); e.Body.Pos.Y < 63.9 {
 				t.Fatalf("it does not stop at the edge, but goes to %v", e.Body.Pos)
 			}
-			back = min(back, e.Body.Pos.Z)
 		}
 	})
 }
@@ -1224,6 +1718,36 @@ func TestZombifies(t *testing.T) {
 				b.pass(zombifiesAfter + 5)
 				equal(t, c.name+" turns at home", len(b.of(c.to)), 0)
 			}
+		})
+	}
+}
+
+func TestZombifiedDropsAtItsFeet(t *testing.T) {
+	for _, version := range versions {
+		t.Run(version, func(t *testing.T) {
+			b := newPackLab(t, version, &testSky{darkness: night})
+			for i := range 8 {
+				e, m := b.put("piglin", float64(6*i)+0.5, 64, 0.5)
+				x := m.Nature.(*Piglin)
+				x.away = zombifiesAfter
+				b.Bag(e).Set(0, b.stack("clock", 1))
+				m.Gear[OffHand], x.admires = b.stack("gold_ingot", 1), 100
+				e.Body.OnGround = true
+			}
+			b.pass(1)
+			seen := map[string]int{}
+			for e := range b.rooms[0].ents.All() {
+				it, ok := e.Logic.(*Item)
+				if !ok {
+					continue
+				}
+				seen[string(b.data.Items[it.Stack.Item].Key)]++
+				if v := e.Body.Vel; e.Body.Pos.Y > 64.25 || math.Abs(v.X) > 0.1 || math.Abs(v.Z) > 0.1 {
+					t.Errorf("%s flies from %v with %v", b.data.Items[it.Stack.Item].Key, e.Body.Pos, v)
+				}
+			}
+			equal(t, "clocks", seen["minecraft:clock"], 8)
+			equal(t, "ingots", seen["minecraft:gold_ingot"], 8)
 		})
 	}
 }
@@ -1343,13 +1867,16 @@ func TestBruteGoesHome(t *testing.T) {
 	inTheNether(t, func(t *testing.T, b *lab) {
 		p, _ := b.join("Anna", 0.5, 74, 0.5)
 		p.Abilities.Invulnerable = true
-		e, m := b.put("piglin_brute", 0.5, 64, 0.5)
+		_, m := b.put("piglin_brute", 0.5, 64, 0.5)
 		b.pass(2)
+		equal(t, "home of one with data", m.Nature.(*Brute).Home, Spot{})
+		e := b.Spawn(b.level, b.Types.ID("minecraft:piglin_brute"), geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, Summoned)
+		m = e.Logic.(*Mob)
 		equal(t, "home", m.Nature.(*Brute).Home, Spot{"minecraft:the_nether", geom.BlockPos{Y: 64}})
 		b.netherMoves(e, geom.Vec3{X: 25.5, Y: 64, Z: 0.5})
 		b.until("it comes home", 3000, func() bool {
 			p.Body.Pos = geom.Vec3{X: 12, Y: 74, Z: 0.5}
-			return math.Hypot(e.Body.Pos.X, e.Body.Pos.Z) < bruteNear
+			return math.Hypot(e.Body.Pos.X, e.Body.Pos.Z) < 3
 		})
 		saved := b.again(e)
 		again, err := b.Load(saved)
@@ -1367,6 +1894,7 @@ func TestBruteCallsOthers(t *testing.T) {
 		e, m := b.put("piglin_brute", 0.5, 64, 0.5)
 		_, other := b.put("piglin_brute", 4.5, 64, 0.5)
 		_, kin, _ := b.netherPiglin(-4.5, 0.5)
+		b.pass(brainLooks)
 		b.netherHits(foe, e, 1)
 		b.pass(4)
 		for _, x := range []*Mob{m, other, kin} {
@@ -1515,6 +2043,49 @@ func TestDeadPiglinOfOlderFiles(t *testing.T) {
 	})
 }
 
+func TestDeadPiglinRagesBehindWalls(t *testing.T) {
+	inTheNether(t, func(t *testing.T, b *lab) {
+		p, _ := b.join("Anna", 8.5, 64, 0.5)
+		p.Invulnerable = true
+		e, m := b.put("zombified_piglin", 0.5, 64, 0.5)
+		m.SetBase(b.known.speed, 0)
+		b.netherHits(p.Entity, e, 1)
+		b.pass(4)
+		b.blocks.Fill(4, 64, -9, 4, 70, 9, "stone")
+		b.pass(200)
+		equal(t, "target behind a wall", m.mind.target, p.ID)
+		if left := m.Nature.(*DeadPiglin).Until - b.now(b.level, e); left < deadPiglinRage-1 {
+			t.Errorf("it is angry for %d ticks more, want at least %d", left, deadPiglinRage-1)
+		}
+		again, until := 0, int64(0)
+		for range 40 {
+			b.pass(1)
+			if x := m.Nature.(*DeadPiglin); x.Until != until {
+				again, until = again+1, x.Until
+			}
+		}
+		if again < 30 {
+			t.Errorf("its anger begins anew in %d of 40 ticks", again)
+		}
+	})
+}
+
+func TestDeadPiglinAndCreativePlayers(t *testing.T) {
+	inTheNether(t, func(t *testing.T, b *lab) {
+		p, _ := b.join("Anna", 0.5, 64, 8.5)
+		e, m := b.put("zombified_piglin", 0.5, 64, 0.5)
+		m.SetBase(b.known.speed, 0)
+		b.netherHits(p.Entity, e, 1)
+		b.pass(4)
+		x := m.Nature.(*DeadPiglin)
+		equal(t, "rages", x.raging(b.now(b.level, e)), true)
+		p.Mode, p.Abilities.Invulnerable = Creative, true
+		b.pass(40)
+		equal(t, "hunts a creative player", m.mind.target, 0)
+		equal(t, "rages at a creative player", x.raging(b.now(b.level, e)), b.data.Version.Data <= deadPiglinSulks)
+	})
+}
+
 func TestDeadPiglinHatesEverybody(t *testing.T) {
 	inTheNether(t, func(t *testing.T, b *lab) {
 		for _, all := range []bool{false, true} {
@@ -1621,9 +2192,6 @@ func TestHoglinBlow(t *testing.T) {
 					b.SetGrowth(e, -childhood)
 				}
 				pause := map[bool]int32{false: hoglinPause, true: hoglinBabyPause}[young]
-				if young && name == "zoglin" {
-					pause = zoglinBabyPause
-				}
 				b.SetTarget(e, p.Entity, AimByPlugin)
 				var struck []int
 				highest := 0.0
@@ -1727,21 +2295,36 @@ func TestHoglinHerd(t *testing.T) {
 		for i := range 3 {
 			b.netherPiglin(float64(i)*3-2.5, 5.5)
 		}
+		h := m.Nature.(*Hoglin)
+		_, other = b.put("hoglin", -3.5, 64, -1.5)
+		dull, will := b.put("hoglin", -3.5, 64, -4.5)
+		will.Dull = true
+		b.audience.near = nil
 		b.netherHits(b.of("piglin")[0], e, 1)
-		b.pass(4)
-		equal(t, "one against many runs", m.Nature.(*Hoglin).runs > 0 && m.mind.target == 0, true)
+		equal(t, "hoglins that call at once", b.netherHeard("entity.hoglin.angry"), 2)
+		will.mind.target = b.of("piglin")[0].ID
+		call, _, _ := will.kind.sound(will, "ambient")
+		equal(t, "what one without a will calls now and then", call, key.MC("entity.hoglin.ambient"))
+		b.exit(dull, entity.Discarded)
+		equal(t, "one against many strikes back first", h.runs == 0 && m.mind.target == b.of("piglin")[0].ID, true)
+		b.until("it has struck", 100, func() bool { return b.netherHeard("entity.hoglin.attack") > 0 })
+		b.pass(2)
+		equal(t, "then it runs", h.runs > 0 && m.mind.target == 0, true)
+		equal(t, "and the other one", other.Nature.(*Hoglin).runs > 0 && other.mind.target == 0, true)
+		b.netherHits(b.of("piglin")[0], e, 1)
+		equal(t, "strikes back while it runs", m.mind.target, entity.ID(0))
 		if b.netherHeard("entity.hoglin.retreat") == 0 {
 			t.Error("nobody hears it")
 		}
-		m.Nature.(*Hoglin).runs = 2
+		h.runs = 2
 		b.pass(4)
-		equal(t, "runs for ever", m.Nature.(*Hoglin).runs, 0)
+		equal(t, "runs for ever", h.runs, 0)
 		for i := range 3 {
 			b.put("hoglin", float64(i)*3-2.5, 64, -5.5)
 		}
 		b.netherHits(b.of("piglin")[0], e, 1)
 		b.pass(4)
-		equal(t, "one of many strikes back", m.mind.target, b.of("piglin")[0].ID)
+		equal(t, "one of many strikes back", m.mind.target != 0 && h.runs == 0, true)
 	})
 }
 
@@ -1792,13 +2375,135 @@ func TestHoglinBirth(t *testing.T) {
 	})
 }
 
+func TestHoglinThrowsAsFar(t *testing.T) {
+	inTheNether(t, func(t *testing.T, b *lab) {
+		for _, name := range []string{"hoglin", "zoglin"} {
+			e, m := b.put(name, 0.5, 64, 0.5)
+			most := 0.0
+			for range 200 {
+				o, _ := b.put("pig", 0.5, 64, 2.5)
+				strikes(b.Entities, e, m, &deed{other: o.ID})
+				most = max(most, math.Hypot(o.Body.Vel.X, o.Body.Vel.Z))
+				b.exit(o, entity.Discarded)
+			}
+			if most < 1 || most > 1.1 {
+				t.Errorf("a %s throws pigs with up to %v blocks per tick, want 1.1", name, most)
+			}
+		}
+	})
+}
+
+func TestPiglinComesBackAtOnce(t *testing.T) {
+	inTheNether(t, func(t *testing.T, b *lab) {
+		foe, f := b.put("cow", 0.5, 64, 12.5)
+		f.Still = true
+		e, _, x := b.netherPiglin(0.5, 0.5)
+		b.pass(2 * brainLooks)
+		b.SetTarget(e, foe, AimByPlugin)
+		b.pass(20)
+		b.Move(e, Place{Level: b.level, Pos: geom.Vec3{X: 0.5, Y: 70, Z: 0.5}})
+		b.SetVelocity(e, geom.Vec3{})
+		b.until("it lands", 60, func() bool { return e.Body.OnGround && e.Body.Pos.Y < 65 })
+		if n := b.until("it runs again", 40, func() bool { return e.Body.Vel.Z > 0.05 }); n > 5 {
+			t.Errorf("it stands for %d ticks after a fall", n)
+		}
+		equal(t, "gives up in the air", x.stuck, int32(0))
+	})
+}
+
+func TestNetherRestsOrStrolls(t *testing.T) {
+	inTheNether(t, func(t *testing.T, b *lab) {
+		for _, name := range []string{"piglin", "hoglin", "zoglin"} {
+			atOnce := 0
+			for range 10 {
+				var list []*entity.Entity
+				for i := range 9 {
+					e, _ := b.put(name, float64(i%3)*20-20.5, 64, float64(i/3)*20-20.5)
+					list = append(list, e)
+				}
+				b.pass(10)
+				walking := func(e *entity.Entity) bool {
+					return e.Logic.(*Mob).mind.pace > 0 && math.Hypot(e.Body.Vel.X, e.Body.Vel.Z) > 0.001
+				}
+				early := map[entity.ID]bool{}
+				for _, e := range list {
+					if early[e.ID] = walking(e); early[e.ID] {
+						atOnce++
+					}
+				}
+				for range netherPauses - 10 {
+					b.pass(1)
+					for _, e := range list {
+						if !early[e.ID] && walking(e) {
+							t.Fatalf("a %s sets out %d ticks after its birth", name, e.Age)
+						}
+					}
+				}
+				b.clearNether()
+			}
+			if atOnce < 20 || atOnce > 60 {
+				t.Errorf("%d of 90 %ss set out at once", atOnce, name)
+			}
+		}
+	})
+}
+
+func TestPiglinStrollsAfterPaying(t *testing.T) {
+	inTheNether(t, func(t *testing.T, b *lab) {
+		const all = 60
+		strolls := 0
+		for range all {
+			e, m, x := b.netherPiglin(0.5, 0.5)
+			m.Gear[OffHand], x.admires = b.stack("gold_ingot", 1), 2*brainLooks
+			b.drop("gold_ingot", 9, 0.5, 64, 0.5)
+			b.pass(2*brainLooks - 2)
+			equal(t, "stands with its first ingot", e.Body.Pos, geom.Vec3{X: 0.5, Y: 64, Z: 0.5})
+			b.pass(8)
+			equal(t, "looks at the next one", x.admires > 0, true)
+			if math.Hypot(e.Body.Vel.X, e.Body.Vel.Z) > 0.01 {
+				strolls++
+			}
+			b.clearNether()
+		}
+		if strolls < all/2 || strolls > all-6 {
+			t.Errorf("%d of %d stroll with the next ingot in their hand, want two of three", strolls, all)
+		}
+	})
+}
+
+// TestPiglinGoesToWhomItPaid counts how often a piglin walks up to the player to whom it has just thrown its goods.
+func TestPiglinGoesToWhomItPaid(t *testing.T) {
+	inTheNether(t, func(t *testing.T, b *lab) {
+		p, _ := b.join("Anna", 6.5, 64, 0.5)
+		b.netherGild(p, "golden_helmet")
+		for _, far := range []bool{false, true} {
+			if far {
+				p.Body.Pos.X = 10.5
+			}
+			visits := 0
+			for range 60 {
+				_, m, x := b.netherPiglin(0.5, 0.5)
+				m.Gear[OffHand], x.admires = b.stack("gold_ingot", 1), 10
+				b.pass(16)
+				if m.mind.at < len(m.mind.way) && m.mind.goal == p.Body.Pos {
+					visits++
+				}
+				b.clearNether()
+			}
+			if !far && (visits < 12 || visits > 40) || far && visits > 0 {
+				t.Errorf("%d of 60 go to the player, far away: %v", visits, far)
+			}
+		}
+	})
+}
+
 func TestHoglinFlingsNoRocks(t *testing.T) {
 	inTheNether(t, func(t *testing.T, b *lab) {
 		e, m := b.put("hoglin", 0.5, 64, 0.5)
 		for name, want := range map[string]bool{"cow": true, "iron_golem": false} {
 			o, _ := b.put(name, 2.5, 64, 0.5)
 			hoglinFlings(b.Entities, e, m, o)
-			equal(t, name+" flies", o.Body.Vel.X > 0, want)
+			equal(t, name+" flies", o.Body.Vel != geom.Vec3{}, want)
 		}
 	})
 }
@@ -1868,42 +2573,30 @@ func TestZoglinTargets(t *testing.T) {
 	})
 }
 
+// TestZoglinGivesUp has somebody on the other side of a trench.
 func TestZoglinGivesUp(t *testing.T) {
 	inTheNether(t, func(t *testing.T, b *lab) {
-		b.blocks.Fill(3, 63, -48, 7, 63, 48, "air")
-		o, x := b.put("cow", 9.5, 64, 0.5)
-		x.Still = true
-		e, m := b.put("zoglin", 0.5, 64, 0.5)
-		b.SetTarget(e, o, AimByPlugin)
-		n := b.until("it gives up", 2*zoglinPatience, func() bool { return m.Nature.(*Zoglin).spurned > 0 })
-		b.pass(4)
-		equal(t, "target", m.mind.target, entity.ID(0))
-		if n < zoglinPatience-5 {
-			t.Errorf("it gives up after %d ticks", n)
-		}
-		b.until("it tries again", 2*zoglinPatience, func() bool { return m.mind.target == o.ID })
-
-		b.clearNether()
-		far, _ := b.stand(t, geom.Vec3{X: 9.5, Y: 64, Z: 0.5})
-		e, m = b.put("zoglin", 0.5, 64, 0.5)
-		x2 := m.Nature.(*Zoglin)
-		b.until("it gives up on an armor stand", 2*zoglinPatience, func() bool { return x2.spurned > 0 })
-		equal(t, "the stand", x2.spurns, far.ID)
-		b.pass(4)
-		for range zoglinPatience - 10 {
-			b.pass(1)
-			if x2.stand != 0 || x2.stuck != 0 {
-				t.Fatal("it still thinks of the stand")
+		b.blocks.Fill(3, 58, -48, 7, 63, 48, "air")
+		for _, name := range []string{"cow", "armor_stand"} {
+			o, _ := b.stand(t, geom.Vec3{X: 9.5, Y: 64, Z: 0.5})
+			if name == "cow" {
+				b.exit(o, entity.Discarded)
+				var x *Mob
+				o, x = b.put(name, 9.5, 64, 0.5)
+				x.Still = true
 			}
+			_, m := b.put("zoglin", 0.5, 64, 0.5)
+			b.until("it goes after a "+name, brainLooks+1, func() bool { return m.mind.target == o.ID })
+			n := b.until("it gives up on a "+name, netherPatience+20, func() bool { return m.mind.target == 0 })
+			if n < netherPatience {
+				t.Errorf("it gives up on a %s after %d ticks", name, n)
+			}
+			b.until("it tries again", brainLooks+1, func() bool { return m.mind.target == o.ID })
+			b.exit(o, entity.Discarded)
+			b.pass(2)
+			equal(t, "target after it is gone", m.mind.target, entity.ID(0))
+			b.clearNether()
 		}
-		b.stand(t, geom.Vec3{X: -12.5, Y: 64, Z: 0.5})
-		x2.spurns, x2.spurned = far.ID, 3*zoglinPatience
-		b.until("it takes another one", 2*zoglinPatience, func() bool { return b.netherHeard("entity.zoglin.attack") > 0 })
-		for _, e := range b.of("armor_stand") {
-			b.exit(e, entity.Discarded)
-		}
-		b.pass(2)
-		equal(t, "stand after all are gone", x2.stand, entity.ID(0))
 	})
 }
 
@@ -1915,11 +2608,11 @@ func TestZoglinHitsWithoutAWay(t *testing.T) {
 		x.Still = true
 		e, m := b.put("zoglin", 2.6, 64, 0.5)
 		b.SetTarget(e, o, AimByPlugin)
-		for range 3 * zoglinPatience {
+		for range 3 * netherPatience {
 			x.Health = 10
 			b.netherMoves(o, geom.Vec3{X: 4.5, Y: 64, Z: 0.5})
 			b.netherMoves(e, geom.Vec3{X: 2.6, Y: 64, Z: 0.5})
-			if b.pass(1); m.Nature.(*Zoglin).spurned > 0 {
+			if b.pass(1); m.mind.target != o.ID {
 				t.Fatal("it gives up on somebody whom it hits")
 			}
 		}
@@ -1981,18 +2674,23 @@ func TestNetherVoices(t *testing.T) {
 		b.netherGild(p, "golden_helmet")
 		b.hold(p, "gold_ingot", 1)
 		e, m, x := b.netherPiglin(0.5, 0.5)
-		b.pass(piglinLooks)
+		b.pass(2 * brainLooks)
 		for _, c := range []struct {
 			is   func()
-			want string
+			want key.Key
 		}{
-			{func() {}, "jealous"}, {func() { x.feasts = 9 }, "celebrate"}, {func() { x.admires = 9 }, "admiring_item"},
-			{func() { m.mind.target = p.ID }, "angry"}, {func() { x.runs = 9 }, "retreat"},
+			{func() { x.feasts = 9 }, "celebrate"}, {func() { x.runs = 9 }, "retreat"}, {func() { m.mind.target = p.ID }, "angry"}, {func() { x.admires = 9 }, "admiring_item"},
 		} {
-			c.is()
 			name, _, _ := m.kind.sound(m, "ambient")
-			equal(t, "mood", name, key.MC("entity.piglin."+c.want))
+			equal(t, "mood of one that is idle", x.does(m) != "" || name == key.MC("entity.piglin.jealous"), true)
+			c.is()
+			name, _, _ = m.kind.sound(m, "ambient")
+			equal(t, "calls while it is busy", name, "")
+			equal(t, "is busy with", x.does(m), c.want)
 		}
+		x.feasts, x.runs, x.admires, m.mind.target, x.view.dreads = 0, 0, 0, 0, true
+		name, _, _ := m.kind.sound(m, "ambient")
+		equal(t, "mood near soul fire", name, key.MC("entity.piglin.retreat"))
 		b.exit(e, entity.Discarded)
 
 		_, m = b.put("zombified_piglin", 0.5, 64, 0.5)
@@ -2085,7 +2783,7 @@ func TestNetherShuns(t *testing.T) {
 					for i := range 8 {
 						b.put(c.name, 0.5+3*math.Cos(float64(i)), 64, 0.5+3*math.Sin(float64(i)))
 					}
-					b.pass(2 * repelledEvery)
+					b.pass(4 * brainLooks)
 					for _, e := range b.of(c.name) {
 						if math.Hypot(e.Body.Pos.X-0.5, e.Body.Pos.Z-0.5) > 5 {
 							gone++
@@ -2114,7 +2812,7 @@ func TestNetherShuns(t *testing.T) {
 			b.clearNether()
 
 			e, m := b.put("hoglin", 2.5, 64, 0.5)
-			b.pass(repelledEvery + 2)
+			b.pass(brainLooks + 2)
 			p, _ := b.join("Anna", 0.5, 64, 4.5)
 			for range 100 {
 				b.netherMoves(e, geom.Vec3{X: 2.5, Y: 64, Z: 0.5})
@@ -2123,7 +2821,11 @@ func TestNetherShuns(t *testing.T) {
 				}
 			}
 			b.place(0, 64, 0, 0, 64, 0, "air")
-			b.until("it hunts", 300, func() bool { return m.mind.target == p.ID })
+			rest := m.Nature.(*Hoglin).calm
+			equal(t, "ticks until it hunts", b.until("it hunts", 300, func() bool {
+				b.netherMoves(e, geom.Vec3{X: 2.5, Y: 64, Z: 0.5})
+				return m.mind.target == p.ID
+			}), int(rest))
 		})
 	}
 }

@@ -288,6 +288,8 @@ func (s *Service) endRespawn(l *land, four []*entity.Entity) {
 	f.dragon = dragon.UUID
 	s.angerDragon(l, dragon, l.dragons.mind(dragon), s.dragonLanding(l), nil)
 	for _, p := range s.people(l, fightMiddle, fightReach) {
-		s.env.Feats.Tell(p.Entity, feat.Feat{Kind: "minecraft:summoned_entity", Entity: dragon})
+		if s.here(l, p.Entity) && s.here(l, dragon) {
+			s.env.Feats.Tell(p.Entity, feat.Feat{Kind: "minecraft:summoned_entity", Entity: dragon})
+		}
 	}
 }

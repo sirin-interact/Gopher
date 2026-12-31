@@ -181,7 +181,8 @@ func (r *reading) part(v any) any {
 	return v
 }
 
-// separated puts texts in the place of a part, with the separator of the part or a grey comma between them.
+// separated puts texts in the place of a part, with the separator of the part or a grey comma between them. A single text gets the
+// style of the part.
 func (r *reading) separated(n *nbt.Compound, parts []any, field string) {
 	n.Delete(field)
 	between, own := n.Get("separator")
@@ -196,6 +197,25 @@ func (r *reading) separated(n *nbt.Compound, parts []any, field string) {
 		}
 		list.Append(v)
 	}
+	if len(parts) == 1 {
+		only, ok := parts[0].(*nbt.Compound)
+		if !ok {
+			only = wrap(text.Text{Value: parts[0]})
+		}
+		if more, ok := only.List("extra"); ok {
+			for _, v := range more.Items {
+				list.Append(v)
+			}
+		}
+		for k, v := range only.All() {
+			if k != "extra" && !n.Has(k) {
+				n.Put(k, v)
+			}
+		}
+		parts = nil
+	} else {
+		n.Put("text", "")
+	}
 	for i, part := range parts {
 		if i > 0 {
 			add(between)
@@ -209,7 +229,7 @@ func (r *reading) separated(n *nbt.Compound, parts []any, field string) {
 		}
 		n.Delete("extra")
 	}
-	if n.Put("text", ""); list.Len() > 0 {
+	if list.Len() > 0 {
 		n.Put("extra", list)
 	}
 }

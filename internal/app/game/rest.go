@@ -71,8 +71,7 @@ func (g *Game) mourn(e *entity.Entity, named bool, why func() text.Text) {
 		place = g.land(l).name
 	}
 	at := e.Body.Pos
-	who := fmt.Sprintf("%s['%s'/%d, uuid='%s', l='ServerLevel[%s]', x=%.2f, y=%.2f, z=%.2f]",
-		about.Class, g.lang.Plain(g.entities.NameOf(e)), e.ID, e.UUID.String(), place, at.X, at.Y, at.Z)
+	who := fmt.Sprintf("%s['%s'/%d, l='ServerLevel[%s]', x=%.2f, y=%.2f, z=%.2f]", about.Class, g.lang.Plain(g.entities.NameOf(e)), e.ID, place, at.X, at.Y, at.Z)
 	if villager && g.opt.Obituaries.Villagers {
 		g.log.Infof("Villager %s died, message: '%s'", who, g.lang.Plain(why()))
 	} else {

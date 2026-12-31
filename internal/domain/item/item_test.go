@@ -129,10 +129,10 @@ func TestSavedForm(t *testing.T) {
 			t.Errorf("%s was accepted", bad)
 		}
 	}
-	for _, empty := range []string{`{id:air}`, `{id:stone,count:0}`} {
-		v, _ := nbt.Parse(empty)
-		if s, err := c.Decode(v.(*nbt.Compound)); err != nil || s != (item.Stack{}) {
-			t.Errorf("%s is %v (%v)", empty, s, err)
+	for data, want := range map[string]item.Stack{`{id:air}`: {}, `{id:stone,count:99}`: stack(c, "stone", 99), `{id:stone,count:0}`: stack(c, "stone", 1), `{id:stone,count:100}`: stack(c, "stone", 1)} {
+		v, _ := nbt.Parse(data)
+		if s, err := c.Decode(v.(*nbt.Compound)); err != nil || s != want {
+			t.Errorf("%s is %v (%v)", data, s, err)
 		}
 	}
 	if c.EncodeNested(stack(c, "stone", 1)).Has("count") || !c.EncodeNested(stack(c, "stone", 2)).Has("count") {

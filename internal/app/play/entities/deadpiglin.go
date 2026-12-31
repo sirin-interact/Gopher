@@ -14,7 +14,7 @@ const (
 
 	deadPiglinRage      = 20 * perSecond
 	deadPiglinRageMore  = 19*perSecond + 1 // at random
-	deadPiglinRenews    = 20               // ticks between two looks whether it goes on
+	deadPiglinSulks     = 4671             // the last version of data in which it stays angry at one who turns creative
 	deadPiglinCalls     = 80               // ticks from one call for help to the next
 	deadPiglinCallsMore = 41
 	deadPiglinGrowls    = 20 // most ticks until one hears that it is angry
@@ -113,7 +113,7 @@ func livesAsDeadPiglin(t *thought) {
 	o := t.prey()
 	if o != nil && (!x.raging(now) || x.At != o.UUID) {
 		t.plan(deed{do: deadPiglinRagesAt, other: o.ID})
-	} else if o != nil && t.found == 0 && (t.e.Age+int32(t.e.ID))%deadPiglinRenews == 0 {
+	} else if o != nil && t.found == 0 {
 		x.rages(now, deadPiglinRage+m.dice.below(deadPiglinRageMore), o)
 	}
 	raging := x.raging(now)
@@ -139,9 +139,13 @@ func livesAsDeadPiglin(t *thought) {
 	}
 }
 
-// forgets ends the anger at somebody who is dead. For players that depends on a rule.
+// forgets ends the anger at somebody who is dead, or out of reach for good. For dead players that depends on a rule.
 func (x *DeadPiglin) forgets(t *thought) {
 	o := t.w.room.ents.ByUUID(x.At)
+	if p, ok := entityLogic[*Player](o); ok && !p.Dead() && p.Abilities.Invulnerable && t.w.s.data.Version.Data > deadPiglinSulks {
+		x.calmsDown()
+		return
+	}
 	if l := LivingOf(o); l == nil || !l.Dead() {
 		return
 	}

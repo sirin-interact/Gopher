@@ -267,7 +267,7 @@ func breeds(rank int8, pace float64) goal {
 		return true
 	}, stay: func(t *thought) bool {
 		_, m := t.mob(t.m.mind.mate)
-		return m != nil && m.ready() && t.m.ready() && t.m.mind.courting < needed
+		return m != nil && m.ready() && t.m.ready() // after that time it only has to come close
 	}, run: func(t *thought) {
 		o, _ := t.mob(t.m.mind.mate)
 		t.lookAtEntity(o, headTurn)

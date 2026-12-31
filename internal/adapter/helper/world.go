@@ -284,7 +284,7 @@ func relative(root, dir string) string {
 
 // begunChunks returns the folder for chunks that are only begun.
 func begunChunks(root, world string, settings *nbt.Compound) string {
-	sum := sha256.Sum256(nbt.Encode([]byte(relative(root, world)), "", nbt.Sorted(settings).(*nbt.Compound)))
+	sum := sha256.Sum256(nbt.Encode([]byte(relative(root, world)), "", nbt.InOrder(settings).(*nbt.Compound)))
 	return filepath.Join(root, fmt.Sprintf("terrain-%x", sum[:6]))
 }
 

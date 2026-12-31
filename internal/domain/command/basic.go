@@ -130,10 +130,16 @@ func (boolean) suggest(c *Completion) { c.Words("true", "false") }
 // AnyTime is the bound of Time that allows negative times.
 const AnyTime = math.MinInt32
 
-type ticks struct{ min int32 }
+type ticks struct {
+	min  int32
+	cuts bool
+}
 
 // Time accepts a number of ticks with an optional unit: d, s or t.
-func Time(min int32) Type { return ticks{min} }
+func Time(min int32) Type { return ticks{min: min} }
+
+// CutTime is Time that makes the longest time of one that is longer.
+func CutTime(min int32) Type { return ticks{min: min, cuts: true} }
 
 func (t ticks) Spec() Spec {
 	if t.min == AnyTime {
@@ -157,6 +163,8 @@ func (t ticks) parse(r *Reader, _ Source) (any, *Error) {
 	switch {
 	case total < int64(t.min):
 		return nil, r.fail("argument.time.tick_count_too_low", t.min, total)
+	case total > math.MaxInt32 && t.cuts:
+		return int32(math.MaxInt32), nil
 	case total > math.MaxInt32:
 		return nil, r.fail("argument.time.tick_count_too_high", int32(math.MaxInt32), total)
 	}
