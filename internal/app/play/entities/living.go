@@ -62,6 +62,7 @@ type Living struct {
 	life     int32  // grows whenever a player comes back to life
 	hisses   uint64 // tick from which on flames on it are heard again when they go out
 	scared   int32  // age until which it runs from what hurt it
+	afoot    uint64 // tick from which on vessels take it along again after it has got off one
 }
 
 type being interface{ living() *Living }
