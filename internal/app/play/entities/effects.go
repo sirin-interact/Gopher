@@ -196,6 +196,9 @@ func (l *Living) Effect(id registry.ID) int32 {
 	return 0
 }
 
+// Affected returns the effect of a kind that works on a being.
+func (l *Living) Affected(id registry.ID) (Effect, bool) { return l.effect(id) }
+
 // Ailing reports whether anything works on a being.
 func (l *Living) Ailing() bool { return len(l.ailments) > 0 }
 

@@ -141,7 +141,7 @@ func (s *Service) leadDragon(l *land, e *entity.Entity, m *dragonMind) {
 	if e.Extra.Has(dragonRewardKey) { // somebody has kept it alive
 		e.Extra.Delete(dragonRewardKey)
 	}
-	if mob.Effects() != nil {
+	if mob.Ailing() {
 		if s.env.Entities().ClearEffects(e, entities.ByUnknown); !s.lives(l, e) {
 			return
 		}
