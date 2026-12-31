@@ -69,7 +69,12 @@ func (n *Smeared) height(y float64) (cell int, fy, low float32) {
 }
 
 // wrap keeps far coordinates small enough to have a fraction.
-func wrap(v float64) float64 { return v - float64(math.Floor(v/(1<<25)+0.5)*(1<<25)) }
+func wrap(v float64) float64 {
+	if v > -(1<<24) && v < 1<<24 {
+		return v
+	}
+	return v - float64(math.Floor(v/(1<<25)+0.5)*(1<<25))
+}
 
 // split returns the cell of a coordinate and the place in it.
 func split(v float64) (cell int, in float32) {
@@ -83,47 +88,33 @@ func fade(t float32) float32 {
 
 func lerp(t, a, b float32) float32 { return a + float32(t*(b-a)) }
 
+// gradients are the directions that a hash stands for. Two parts of each are not zero, so their sum is rounded once wherever the zero is.
+// Only the sign of a zero depends on it, which nobody sees after the sum of the octaves.
+var gradients = [16][4]float32{
+	{1, 1, 0}, {-1, 1, 0}, {1, -1, 0}, {-1, -1, 0},
+	{1, 0, 1}, {-1, 0, 1}, {1, 0, -1}, {-1, 0, -1},
+	{0, 1, 1}, {0, -1, 1}, {0, 1, -1}, {0, -1, -1},
+	{1, 1, 0}, {0, -1, 1}, {-1, 1, 0}, {0, -1, -1},
+}
+
 // dot multiplies the gradient that a hash stands for with a distance.
 func dot(hash uint8, x, y, z float32) float32 {
-	switch hash & 15 {
-	case 0, 12:
-		return x + y
-	case 1, 14:
-		return -x + y
-	case 2:
-		return x - y
-	case 3:
-		return -x - y
-	case 4:
-		return x + z
-	case 5:
-		return -x + z
-	case 6:
-		return x - z
-	case 7:
-		return -x - z
-	case 8:
-		return y + z
-	case 9, 13:
-		return -y + z
-	case 10:
-		return y - z
-	default:
-		return -y - z
-	}
+	g := &gradients[hash&15]
+	return float32(g[0]*x) + float32(g[1]*y) + float32(g[2]*z)
 }
 
 // sample mixes the gradients at the corners of a cell. The height counts twice: y for the gradients and v, already faded, for the mix.
 func (n *Perlin) sample(ix, iy, iz int, x, y, z, v float32) float32 {
 	p := &n.p
-	a, b := int(p[ix])+iy, int(p[ix+1])+iy
-	aa, ab, ba, bb := int(p[a])+iz, int(p[a+1])+iz, int(p[b])+iz, int(p[b+1])+iz
+	a, b := int(p[ix&511])+iy, int(p[(ix+1)&511])+iy
+	aa, ab, ba, bb := int(p[a&511])+iz, int(p[(a+1)&511])+iz, int(p[b&511])+iz, int(p[(b+1)&511])+iz
 	u, w := fade(x), fade(z)
+	x1, y1, z1 := x-1, y-1, z-1
 	return lerp(w,
 		lerp(v,
-			lerp(u, dot(p[aa], x, y, z), dot(p[ba], x-1, y, z)),
-			lerp(u, dot(p[ab], x, y-1, z), dot(p[bb], x-1, y-1, z))),
+			lerp(u, dot(p[aa&511], x, y, z), dot(p[ba&511], x1, y, z)),
+			lerp(u, dot(p[ab&511], x, y1, z), dot(p[bb&511], x1, y1, z))),
 		lerp(v,
-			lerp(u, dot(p[aa+1], x, y, z-1), dot(p[ba+1], x-1, y, z-1)),
-			lerp(u, dot(p[ab+1], x, y-1, z-1), dot(p[bb+1], x-1, y-1, z-1))))
+			lerp(u, dot(p[(aa+1)&511], x, y, z1), dot(p[(ba+1)&511], x1, y, z1)),
+			lerp(u, dot(p[(ab+1)&511], x, y1, z1), dot(p[(bb+1)&511], x1, y1, z1))))
 }

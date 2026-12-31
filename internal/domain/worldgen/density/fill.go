@@ -17,6 +17,7 @@ type Context struct {
 	known  map[place][]float32
 	free   map[int][][]float32
 	curves [][]curve
+	room   noise.Room
 }
 
 // place is a node in a volume, whose values are kept because somebody will ask for them again.
@@ -281,7 +282,7 @@ func (c *Context) compute(n node, v *noise.Volume, out []float32) {
 	case *noiseVal:
 		c.noise(n, v, out)
 	case *blendedVal:
-		n.n.Fill(out, v)
+		n.n.Fill(&c.room, out, v)
 	case *sliceOf:
 		at := *v
 		switch n.axis {
@@ -413,7 +414,7 @@ func (c *Context) fillRuns(input node, of []node, v *noise.Volume, out []float32
 
 func (c *Context) noise(n *noiseVal, v *noise.Volume, out []float32) {
 	if n.shiftX == nil && n.shiftY == nil && n.shiftZ == nil {
-		n.n.Fill(out, v, n.xz, n.y)
+		n.n.Fill(&c.room, out, v, n.xz, n.y)
 		return
 	}
 	var moved [3][]float32

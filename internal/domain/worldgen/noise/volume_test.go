@@ -35,14 +35,14 @@ func TestFillLikeGet(t *testing.T) {
 		v := v
 		t.Run(fmt.Sprintf("%dx%dx%d by %d,%d,%d", v.SX, v.SY, v.SZ, v.DX, v.DY, v.DZ), func(t *testing.T) {
 			out := make([]float32, v.Len())
-			n.Fill(out, &v, 0.25, 0.125)
+			n.Fill(&Room{}, out, &v, 0.25, 0.125)
 			for i := range out {
 				x, y, z := place(v, i)
 				if want := n.Get(float64(x)*0.25, float64(y)*0.125, float64(z)*0.25); math.Float32bits(want) != math.Float32bits(out[i]) {
 					t.Fatalf("at %d, %d, %d: a Normal fills with %d, Get returns %d", x, y, z, math.Float32bits(out[i]), math.Float32bits(want))
 				}
 			}
-			bl.Fill(out, &v)
+			bl.Fill(&Room{}, out, &v)
 			for i := range out {
 				x, y, z := place(v, i)
 				if want := bl.Get(float64(x), float64(y), float64(z)); math.Float32bits(want) != math.Float32bits(out[i]) {
@@ -60,7 +60,7 @@ func TestFillFlatLikeGet(t *testing.T) {
 		v := v
 		t.Run(fmt.Sprintf("%dx%dx%d by %d,%d,%d", v.SX, v.SY, v.SZ, v.DX, v.DY, v.DZ), func(t *testing.T) {
 			out := make([]float32, v.Len())
-			n.Fill(out, &v, 0.25, 0)
+			n.Fill(&Room{}, out, &v, 0.25, 0)
 			for i := range out {
 				x, y, z := place(v, i)
 				if want := n.Get(float64(x)*0.25, 0, float64(z)*0.25); math.Float32bits(want) != math.Float32bits(out[i]) {
@@ -75,11 +75,11 @@ func TestFillFlatLikeGet(t *testing.T) {
 func TestFillAllocatesNothing(t *testing.T) {
 	n, bl := testNormal(), testBlended()
 	v := Volume{X: -30, Y: -200, Z: -7, SX: 17, SY: 17, SZ: 17, DX: 4, DY: 8, DZ: 4}
-	out := make([]float32, v.Len())
-	if a := testing.AllocsPerRun(5, func() { n.Fill(out, &v, 0.25, 0.125) }); a != 0 {
+	out, room := make([]float32, v.Len()), &Room{}
+	if a := testing.AllocsPerRun(5, func() { n.Fill(room, out, &v, 0.25, 0.125) }); a != 0 {
 		t.Errorf("a Normal fills with %f allocations per run", a)
 	}
-	if a := testing.AllocsPerRun(5, func() { bl.Fill(out, &v) }); a != 0 {
+	if a := testing.AllocsPerRun(5, func() { bl.Fill(room, out, &v) }); a != 0 {
 		t.Errorf("a Blended fills with %f allocations per run", a)
 	}
 }
@@ -87,20 +87,20 @@ func TestFillAllocatesNothing(t *testing.T) {
 func BenchmarkFillNormal(b *testing.B) {
 	n := testNormal()
 	v := Volume{X: -20, Y: -64, Z: -20, SX: 5, SY: 49, SZ: 5, DX: 4, DY: 8, DZ: 4}
-	out := make([]float32, v.Len())
+	out, room := make([]float32, v.Len()), &Room{}
 	b.ReportAllocs()
 	for b.Loop() {
-		n.Fill(out, &v, 0.25, 0.125)
+		n.Fill(room, out, &v, 0.25, 0.125)
 	}
 }
 
 func BenchmarkFillBlended(b *testing.B) {
 	n := testBlended()
 	v := Volume{X: -20, Y: -64, Z: -20, SX: 5, SY: 49, SZ: 5, DX: 4, DY: 8, DZ: 4}
-	out := make([]float32, v.Len())
+	out, room := make([]float32, v.Len()), &Room{}
 	b.ReportAllocs()
 	for b.Loop() {
-		n.Fill(out, &v)
+		n.Fill(room, out, &v)
 	}
 }
 
@@ -123,7 +123,7 @@ func TestFillOverwrites(t *testing.T) {
 			for i := range out {
 				out[i] = 7
 			}
-			n.Fill(out, &v, scale, scale)
+			n.Fill(&Room{}, out, &v, scale, scale)
 			for x := range v.SX {
 				for z := range v.SZ {
 					for y := range v.SY {
