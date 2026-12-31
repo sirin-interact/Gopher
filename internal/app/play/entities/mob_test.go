@@ -285,6 +285,28 @@ func TestSheep(t *testing.T) {
 	}
 }
 
+// TestSheepStopToEat: they do so on their way, and others see how the grass breaks.
+func TestSheepStopToEat(t *testing.T) {
+	b := newPackLab(t, versions[len(versions)-1], &testSky{})
+	b.blocks.Fill(-8, 63, -8, 8, 63, 8, "grass_block")
+	b.blocks.Fill(-9, 64, -9, 9, 65, 9, "stone")
+	b.blocks.Fill(-8, 64, -8, 8, 65, 8, "air")
+	b.join("Anna", 4.5, 64, 0.5) // near nobody it would soon stand still for good
+	e, m := b.put("sheep", 0.5, 64, 0.5)
+	m.Growth = -200000
+	walked, stops, n := false, 0, 0
+	b.until("a lamb stops to eat", 40000, func() bool {
+		if m.mind.chew > 0 && walked {
+			stops++
+		}
+		walked = m.mind.chew <= 0 && len(m.mind.way) > 0 && flatSquare(e.Body.Vel) > 0.001
+		return stops > 0
+	})
+	b.audience.near = nil
+	b.until("it bites", 60, func() bool { n = b.undeadHeard("PARTICLES_AND_SOUND_DESTROY_BLOCK"); return n > 0 })
+	equal(t, "blocks that break", n, 1)
+}
+
 func TestChickens(t *testing.T) {
 	tables := &testLoot{}
 	b := newMeadow(t, func(e *Env) { e.Loot = tables })

@@ -270,7 +270,7 @@ func TestWhoVanishesFromALead(t *testing.T) {
 		b.join("Anna", 0.5, 264, 0.5)
 		post, m := b.put("cow", 0.5, 64, 0.5)
 		m.Still, m.Stays = true, true
-		for _, name := range []string{"hoglin", "zoglin", "dolphin", "squid", "glow_squid", "nautilus", "zombie_nautilus", "cat"} {
+		for _, name := range []string{"hoglin", "zoglin", "dolphin", "squid", "glow_squid", "nautilus", "zombie_nautilus", "cat", "ocelot"} {
 			loose, _ := b.put(name, 2.5, 64, 0.5)
 			tied, _ := b.put(name, 0.5, 64, 2.5)
 			equal(t, "ties a "+name, b.Lead(tied, post), true)

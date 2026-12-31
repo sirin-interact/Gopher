@@ -580,7 +580,7 @@ const (
 	boredAfter = 600 // ticks without a player close by
 	vanishOdds = 800 / watchEvery
 	hastyFor   = 3  // ticks of others that one counts for those that vanish sooner
-	hastyLight = 12 // in more than that monsters do
+	hastyLight = 12 // from that on monsters do
 
 	staysRest = 5023 // the version of data since which those that never vanish rest without players, too
 )
@@ -638,7 +638,7 @@ func (m *Mob) tamed() bool {
 
 // hasty reports whether time without players counts more for a being: for raiders and vexes always, for other monsters in the light.
 func (t *thought) hasty(info *registry.EntityType) bool {
-	return t.w.s.herds[t.e.Type] == Raiders || info.Class == "Vex" || info.Is("Monster") && t.w.room.brightness(blockAt(t.e.Body.Pos)) > hastyLight
+	return t.w.s.herds[t.e.Type] == Raiders || info.Class == "Vex" || info.Is("Monster") && t.w.room.brightness(blockAt(t.e.Body.Pos)) >= hastyLight
 }
 
 // jockeyed reports whether a being is a chicken that came with a rider, so that it vanishes like a monster.
