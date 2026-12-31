@@ -23,10 +23,8 @@ const (
 	ironGolemBuilt     = 1    // bit of its flags
 	ironGolemSide      = 10.0 // blocks in which it looks after villagers and hunts their enemies
 	ironGolemUp        = 8.0
-	ironGolemNotices   = 64.0  // blocks from which it would notice their enemies, who are never that far away
-	ironGolemEnemy     = -100  // reputation
-	ironGolemRests     = 60    // one of so many looks makes it walk
-	ironGolemSenses    = 128.0 // blocks to a village to which it goes
+	ironGolemNotices   = 64.0 // blocks from which it would notice their enemies, who are never that far away
+	ironGolemEnemy     = -100 // reputation
 
 	ironGolemBumped  Aim = "COLLISION"
 	ironGolemDefends Aim = "DEFEND_VILLAGE"
@@ -44,7 +42,7 @@ type IronGolem struct {
 
 func ironGolem(prey *[]registry.ID) *species {
 	return &species{
-		goals: []goal{fights(1, 1, nil), heels(4, 1), ironGolemPatrols(5, 0.6), ironGolemGives(5), watches(7, 6), glances(8)},
+		goals: []goal{fights(1, 1, nil), heels(4, 1), ironGolemReturns(4, 0.6), ironGolemPatrols(5, 0.6), ironGolemGives(5), watches(7, 6), glances(8)},
 		hunts: []goal{ironGolemAvenges(1), strikesBack(2, false), ironGolemRages(3), remembers(huntsAny(3, huntOdds, prey, nil))},
 		costs: path.Plain, voice: "iron_golem", loud: 1, gills: true,
 		nature: func() nature { return &IronGolem{Fury: Fury{Until: calm}} },

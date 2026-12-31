@@ -80,6 +80,12 @@ func TestWhoCallsNoGolem(t *testing.T) {
 		set   func(b *lab)
 	}{
 		{"three", true, nil},
+		{"four", true, func(b *lab) { b.guarded(3.5, 0.5, 100) }},
+		{"one", false, func(b *lab) {
+			for _, e := range b.of("villager")[:2] {
+				b.exit(e, entity.Discarded)
+			}
+		}},
 		{"two", false, func(b *lab) { b.exit(b.of("villager")[0], entity.Discarded) }},
 		{"one is too far away", false, func(b *lab) { b.exit(b.of("villager")[0], entity.Discarded); b.guarded(18.5, 0.5, 100) }},
 		{"one has not slept for a day", false, func(b *lab) { b.exit(b.of("villager")[0], entity.Discarded); b.guarded(0.5, 0.5, golemRested) }},
@@ -90,6 +96,7 @@ func TestWhoCallsNoGolem(t *testing.T) {
 			b.pass(int(golemAsks - (50_000+int64(b.clock))%golemAsks - 10))
 			b.Hurt(b.of("villager")[0], b.Damage("minecraft:cactus"), 1)
 		}},
+		{"no room", false, func(b *lab) { b.place(-10, 66, -10, 12, 66, 12, "glass") }},
 		{"a wall in between", false, func(b *lab) { b.place(-10, 64, 3, 10, 66, 3, "glass") }},
 		{"too far away to be afraid", false, func(b *lab) { b.exit(b.of("husk")[0], entity.Discarded); b.threat("husk", 1.5, 8.7) }},
 		{"a pillager further away", true, func(b *lab) { b.exit(b.of("husk")[0], entity.Discarded); b.threat("pillager", 1.5, 14.5) }},
@@ -112,6 +119,67 @@ func TestWhoCallsNoGolem(t *testing.T) {
 				b.pass(golemAsks)
 				equal(t, "a golem comes", len(b.of("iron_golem")) > before, c.comes)
 			})
+		})
+	}
+}
+
+// TestLongestDayOfAGolem has three villagers in panic at the last tick in which they want a golem, and one tick later.
+func TestLongestDayOfAGolem(t *testing.T) {
+	for _, ago := range []int64{golemRested - 1, golemRested} {
+		inHamlets(t, func(t *testing.T, b *lab, _ func() int64) {
+			for i := range 3 {
+				b.guarded(float64(i)+0.5, 0.5, 100)
+			}
+			b.pass(golemAsks / 2)
+			call := (b.now(b.level, b.of("villager")[0])/golemAsks + 1) * golemAsks
+			for _, e := range b.of("villager") {
+				villagerOf(e).Mind.Slept = call - ago
+			}
+			b.threat("husk", 1.5, 6.5)
+			b.pass(3 * golemAsks / 2)
+			equal(t, "a golem comes", len(b.of("iron_golem")) > 0, ago < golemRested)
+		})
+	}
+}
+
+// TestIronFarm has three villagers with beds in a room of glass, who see a zombie most of the time. Golems come from the first night on.
+func TestIronFarm(t *testing.T) {
+	for _, v := range versions {
+		t.Run(v, func(t *testing.T) {
+			sky := &testSky{day: 1000}
+			b := newPackLab(t, v, sky)
+			b.farmLand(3)
+			b.env.Clock = func(*tick.Level) int64 { return 50_000 + int64(b.clock) }
+			b.place(-2, 64, -3, 4, 66, 4, "glass")
+			b.place(-1, 64, -2, 3, 65, 3, "air")
+			for i := range int32(3) {
+				b.villageBed(i*2-1, 64, 3)
+				b.villager(float64(i)*2-0.5, 0.5)
+			}
+			b.place(0, 64, -6, 2, 66, -4, "glass")
+			b.place(1, 64, -5, 1, 65, -5, "air")
+			b.place(1, 65, -4, 1, 65, -3, "air") // they look out here
+			zombie, m := b.put("husk", 1.5, 64, -4.5)
+			m.Still = true
+			var came [3]int
+			last := 0
+			for tick := range 3 * 24000 {
+				if n := tick % 600; n == 0 || n == 400 {
+					b.Move(zombie, Place{Level: b.level, Pos: geom.Vec3{X: 1.5, Y: map[int]float64{0: 64, 400: 90}[n], Z: -4.5}})
+				}
+				sky.day++
+				b.pass(1)
+				for _, e := range b.of("iron_golem") {
+					if came[tick/24000]++; sky.day < restFrom || tick < last+golemKnown {
+						t.Errorf("a golem comes at %d, the last one came at %d", tick, last)
+					}
+					last = tick
+					b.exit(e, entity.Discarded)
+				}
+			}
+			if came[0] == 0 || min(came[1], came[2]) < 5 {
+				t.Errorf("so many golems come each day: %v", came)
+			}
 		})
 	}
 }
