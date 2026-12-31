@@ -21,12 +21,16 @@ var drawings embed.FS
 // into a chunk in each of the four directions.
 type shape struct {
 	wide, tall, deep int32
+	from             int32   // how far above the bottom of the box the drawing begins, below 0 for one that goes further down
+	settle           settle  // how the height of a building is found that comes to the ground
+	guests           []guest // mobs that wait in it
 	views            [4]view // by quarter
 	passes           []pass  // what random numbers of the chunk decide, in the order in which they are drawn
 	whens            []when  // what comes over it when a field of the piece says so
 	rows             []shapeRow
 	row              uint16 // what the rows are made of
 	chests           []shapeChest
+	painted          bool // some of its blocks are not always the same
 }
 
 type view struct {
@@ -46,12 +50,25 @@ type pass struct {
 	limit  float32      // the state of the place comes for numbers below it
 	above  bool         // or for those above it
 	solid  bool         // places without a block, or outside of the chunk, draw nothing
+	skip   int32        // so many numbers decide nothing that can be seen
+	loot   *shapeChest  // or the numbers fill this one
+}
+
+// settle finds the height of a building from the ground below its box.
+type settle struct {
+	mean   bool  // the middle of all heights, or else the lowest one
+	deeper int32 // and as many blocks less as a number below this says
+}
+
+type guest struct {
+	name    string
+	x, y, z int32
 }
 
 // bricks are blocks of which a number between 0 and 1 chooses one: the first with a limit above it.
 type bricks struct {
-	limits [4]float32
-	states [4]uint16
+	limits []float32
+	states []uint16
 }
 
 // spotted is a place of a drawing, turned, with a block.
@@ -74,6 +91,8 @@ type shapeChest struct {
 	at           [3]int32
 	field, value string // the piece has it when its field is so, or always without a field
 	table        string
+	turns        bool // it is put here, and not by the drawing
+	number       int  // among those that are filled between other numbers
 }
 
 // spot returns where a place of a drawing is in the box of a piece that looks into another direction.
@@ -121,6 +140,7 @@ type drawing struct {
 	column uint16
 	below  []string
 	brick  *bricks
+	row    bool // the line before was a brick
 	when   *when
 }
 
@@ -139,12 +159,20 @@ func (r *drawing) read() error {
 		if err := r.line(word, rest); err != nil {
 			return err
 		}
+		r.row = word == "brick"
 	}
 	if len(r.cells) != int(s.wide*s.tall*s.deep) {
 		return fmt.Errorf("%d places instead of %d", len(r.cells), s.wide*s.tall*s.deep)
 	}
 	for way := range s.views {
 		s.views[way] = r.view(way)
+	}
+	s.painted = len(s.whens)+len(s.rows) > 0
+	for i := range s.passes {
+		s.painted = s.painted || s.passes[i].places[0] != nil
+	}
+	if s.painted && len(r.cells) > most {
+		return fmt.Errorf("the piece is too large for its numbers")
 	}
 	return nil
 }
@@ -204,11 +232,11 @@ func (r *drawing) line(word, rest string) (err error) {
 		}
 		s.chests = append(s.chests, c)
 	case "bricks":
-		b := &bricks{}
 		f := strings.Fields(rest)
-		if len(f) != 2*len(b.limits) {
+		if len(f) == 0 || len(f)&1 != 0 {
 			return fmt.Errorf("%d words for bricks", len(f))
 		}
+		b := &bricks{make([]float32, len(f)/2), make([]uint16, len(f)/2)}
 		for i := range b.limits {
 			v, err := strconv.ParseFloat(f[2*i], 32)
 			if err != nil {
@@ -232,20 +260,55 @@ func (r *drawing) line(word, rest string) (err error) {
 			}
 		}
 		s.passes = append(s.passes, k)
-	case "brick": // one place after the other, all in one pass
-		if _, err = fmt.Sscan(rest, &x, &y, &z); err != nil {
+	case "brick": // a row of places from north to south; those that follow each other are one pass
+		n := int32(1)
+		if len(strings.Fields(rest)) > 3 {
+			_, err = fmt.Sscan(rest, &x, &y, &z, &n)
+		} else {
+			_, err = fmt.Sscan(rest, &x, &y, &z)
+		}
+		if err != nil {
 			return err
 		}
-		if n := len(s.passes); n == 0 || s.passes[n-1].bricks == nil || s.passes[n-1].solid || n == 1 {
+		if !r.row {
 			s.passes = append(s.passes, pass{bricks: r.brick})
 		}
-		r.spot(&s.passes[len(s.passes)-1].places, x, y, z, 0)
+		for ; n > 0; n-- {
+			r.spot(&s.passes[len(s.passes)-1].places, x, y, z, 0)
+			z++
+		}
 	case "skip":
-		k := pass{bricks: r.brick}
-		for way := range k.places {
-			k.places[way] = []spotted{{cell: -1, y: -1 << 20}}
+		k := pass{skip: 1}
+		if rest != "" {
+			_, err = fmt.Sscan(rest, &k.skip)
 		}
 		s.passes = append(s.passes, k)
+	case "loot": // a holder that is there already, or a chest, which looks to where there is room
+		c := &shapeChest{}
+		if _, err = fmt.Sscan(rest, &c.at[0], &c.at[1], &c.at[2], &name, &c.table); err != nil {
+			return err
+		}
+		for _, q := range s.passes {
+			if q.loot != nil {
+				c.number++
+			}
+		}
+		if c.number > 7 {
+			return fmt.Errorf("too much loot")
+		}
+		c.turns = name == "minecraft:chest"
+		s.passes = append(s.passes, pass{loot: c})
+	case "from":
+		_, err = fmt.Sscan(rest, &s.from)
+	case "height":
+		s.settle.mean = rest == "mean"
+		if !s.settle.mean {
+			_, err = fmt.Sscan(rest, &name, &s.settle.deeper)
+		}
+	case "guest":
+		var g guest
+		_, err = fmt.Sscan(rest, &g.name, &g.x, &g.y, &g.z)
+		s.guests = append(s.guests, g)
 	case "under", "over":
 		k := pass{above: word == "over"}
 		if _, err = fmt.Sscan(rest, &k.limit, &x, &y, &z, &name); err != nil {
@@ -409,19 +472,28 @@ func dress(shapes map[string][]*shape, l []*hall, mob string) []Piece {
 	return all
 }
 
-// most is how many places the largest piece has.
+// most is how many places the largest piece with numbers has.
 const most = 3700
 
 func (d *drawn) place(j *job) {
 	a, b, v := j.a, &d.box, &d.shape.views[d.way]
 	cells := v.cells
-	if len(d.shape.passes)+len(d.over)+len(d.shape.rows) > 0 {
+	low := b.Y0 + d.shape.from
+	for _, c := range v.below {
+		a.Pillar(b.X0+c[0], b.Y0-1, b.Z0+c[1], v.column, j.p.soft)
+	}
+	var seeds [8]int64 // of what holds loot, in the order of the passes
+	if !d.shape.painted {
+		for i := range d.shape.passes {
+			d.draw(j, &d.shape.passes[i], v, nil, &seeds)
+		}
+	} else {
 		var room [most]uint16
 		cells = room[:len(v.cells)]
 		copy(cells, v.cells)
 		first := 0
 		if l := d.shape.passes; len(l) > 0 && l[0].bricks != nil { // the walls, then the doors, then what stands in the room
-			d.draw(j, &l[0], v, cells)
+			d.draw(j, &l[0], v, cells, &seeds)
 			first = 1
 		}
 		for _, w := range d.over {
@@ -432,26 +504,36 @@ func (d *drawn) place(j *job) {
 			}
 		}
 		for i := range d.shape.passes[first:] {
-			d.draw(j, &d.shape.passes[first+i], v, cells)
+			d.draw(j, &d.shape.passes[first+i], v, cells, &seeds)
 		}
 		d.broken(v, cells)
 	}
-	a.Lay(b.X0, b.Y0, b.Z0, v.wide, d.shape.tall, v.deep, cells)
-	for _, c := range v.below {
-		a.Pillar(b.X0+c[0], b.Y0-1, b.Z0+c[1], v.column, j.p.soft)
-	}
-	d.finish(j, v)
+	a.Lay(b.X0, low, b.Z0, v.wide, d.shape.tall, v.deep, cells)
+	d.finish(j, v, low, &seeds)
 }
 
 // draw makes the numbers of a pass. What the drawing says for a place anyway stays.
-func (d *drawn) draw(j *job, s *pass, v *view, cells []uint16) {
+func (d *drawn) draw(j *job, s *pass, v *view, cells []uint16, seeds *[8]int64) {
 	a, b := j.a, &d.box
+	low := b.Y0 + d.shape.from
+	if s.skip > 0 {
+		for range s.skip {
+			j.r.Int()
+		}
+		return
+	}
+	if c := s.loot; c != nil {
+		if x, y, z := d.at(c); j.box.has(x, y, z) {
+			seeds[c.number&7] = j.r.Long()
+		}
+		return
+	}
 	c := a.Chunks[4]
 	x0, z0 := b.X0-c.X<<4, b.Z0-c.Z<<4
 	for i := range s.places[d.way] {
 		q := &s.places[d.way][i]
 		if s.solid {
-			x, y, z := uint32(x0+q.x), b.Y0+q.y, uint32(z0+q.z)
+			x, y, z := uint32(x0+q.x), low+q.y, uint32(z0+q.z)
 			if x > 15 || z > 15 || y <= a.Bottom || y >= a.Top || a.IsAir(c.States[(y-a.Bottom)<<8|int32(z<<4|x)]) {
 				continue
 			}
@@ -459,7 +541,7 @@ func (d *drawn) draw(j *job, s *pass, v *view, cells []uint16) {
 		f, state := j.r.Float(), q.state
 		if s.bricks != nil {
 			k := 0
-			for k < 3 && f >= s.bricks.limits[k] {
+			for k < len(s.bricks.limits)-1 && f >= s.bricks.limits[k] {
 				k++
 			}
 			state = s.bricks.states[k]
@@ -480,7 +562,7 @@ func (d *drawn) draw(j *job, s *pass, v *view, cells []uint16) {
 }
 
 func (d *drawn) fit(j *job, q *spotted) {
-	if x, y, z := d.box.X0+q.x, d.box.Y0+q.y, d.box.Z0+q.z; j.box.has(x, y, z) {
+	if x, y, z := d.box.X0+q.x, d.box.Y0+d.shape.from+q.y, d.box.Z0+q.z; j.box.has(x, y, z) {
 		j.a.FitLater(x, y, z)
 	}
 }
@@ -501,28 +583,34 @@ func (d *drawn) broken(v *view, cells []uint16) {
 }
 
 // finish does what blocks need besides being there.
-func (d *drawn) finish(j *job, v *view) {
+// at returns where a chest of the drawing is in the world.
+func (d *drawn) at(c *shapeChest) (x, y, z int32) {
+	x, z = spot(int(d.way), d.shape.wide, d.shape.deep, c.at[0], c.at[2])
+	return d.box.X0 + x, d.box.Y0 + d.shape.from + c.at[1], d.box.Z0 + z
+}
+
+func (d *drawn) finish(j *job, v *view, low int32, seeds *[8]int64) {
 	a, b := j.a, &d.box
 	flow := func(x, y, z int32) { a.Later(x, y, z, true, a.Fluid(a.Get(x, y, z)).Fluid, 0) }
 	for _, c := range v.fits {
-		if x, y, z := b.X0+c[0], b.Y0+c[1], b.Z0+c[2]; j.box.has(x, y, z) {
+		if x, y, z := b.X0+c[0], low+c[1], b.Z0+c[2]; j.box.has(x, y, z) {
 			a.FitLater(x, y, z)
 		}
 	}
 	for _, c := range v.wet {
-		if x, y, z := b.X0+c[0], b.Y0+c[1], b.Z0+c[2]; j.box.has(x, y, z) {
+		if x, y, z := b.X0+c[0], low+c[1], b.Z0+c[2]; j.box.has(x, y, z) {
 			flow(x, y, z)
 		}
 	}
 	for _, c := range v.cages {
-		if x, y, z := b.X0+c[0], b.Y0+c[1], b.Z0+c[2]; j.box.has(x, y, z) {
+		if x, y, z := b.X0+c[0], low+c[1], b.Z0+c[2]; j.box.has(x, y, z) {
 			a.PutTile(x, y, z, cage(d.mob))
 		}
 	}
 	for _, w := range d.over {
 		for i := range w.places[d.way] {
 			q := &w.places[d.way][i]
-			if x, y, z := b.X0+q.x, b.Y0+q.y, b.Z0+q.z; (q.cell < 0 || q.fit || q.wet) && j.box.has(x, y, z) {
+			if x, y, z := b.X0+q.x, low+q.y, b.Z0+q.z; (q.cell < 0 || q.fit || q.wet) && j.box.has(x, y, z) {
 				if q.cell < 0 {
 					a.Set(x, y, z, q.state)
 				}
@@ -536,10 +624,27 @@ func (d *drawn) finish(j *job, v *view) {
 		}
 	}
 	for _, c := range d.loot {
-		x, z := spot(int(d.way), d.shape.wide, d.shape.deep, c.at[0], c.at[2])
-		if x, y, z := b.X0+x, b.Y0+c.at[1], b.Z0+z; j.box.has(x, y, z) {
+		if x, y, z := d.at(c); j.box.has(x, y, z) {
 			a.Set(x, y, z, j.chestFor(x, y, z))
 			j.loot(geom.BlockPos{X: x, Y: y, Z: z}, c.table)
+		}
+	}
+	for i := range d.shape.passes {
+		c := d.shape.passes[i].loot
+		if c == nil {
+			continue
+		}
+		if x, y, z := d.at(c); j.box.has(x, y, z) {
+			if c.turns {
+				a.Set(x, y, z, j.chestFor(x, y, z))
+			}
+			j.fill(geom.BlockPos{X: x, Y: y, Z: z}, c.table, seeds[c.number&7])
+		}
+	}
+	for _, g := range d.shape.guests {
+		x, z := spot(int(d.way), d.shape.wide, d.shape.deep, g.x, g.z)
+		if x, y, z := b.X0+x, low+g.y, b.Z0+z; j.box.has(x, y, z) {
+			j.being(g.name, geom.BlockPos{X: x, Y: y, Z: z}, true)
 		}
 	}
 }

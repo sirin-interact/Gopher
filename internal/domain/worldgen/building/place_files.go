@@ -83,18 +83,23 @@ func (j *job) markers(t *template, o *order, do func(name string, at geom.BlockP
 
 // loot fills a chest that is there already.
 func (j *job) loot(at geom.BlockPos, table string) bool {
-	s := j.a.Get(at.X, at.Y, at.Z)
-	if !j.p.containers.Has(s) {
+	if !j.p.containers.Has(j.a.Get(at.X, at.Y, at.Z)) {
 		return false
 	}
+	j.fill(at, table, j.r.Long())
+	return true
+}
+
+// fill gives a block that can hold something its table and the seed for it.
+func (j *job) fill(at geom.BlockPos, table string, seed int64) {
+	s := j.a.Get(at.X, at.Y, at.Z)
 	c := j.a.Tile(at.X, at.Y, at.Z)
 	if c == nil {
 		c = nbt.NewCompound().Put("id", string(j.p.Data.Reg["minecraft:block_entity_type"].Key(j.p.Data.Blocks[j.a.Block(s)].Entity)))
 	} else {
 		c = c.Copy()
 	}
-	j.a.PutTile(at.X, at.Y, at.Z, c.Put("LootTable", table).Put("LootTableSeed", j.r.Long()))
-	return true
+	j.a.PutTile(at.X, at.Y, at.Z, c.Put("LootTable", table).Put("LootTableSeed", seed))
 }
 
 func (j *job) state(name string) uint16 {

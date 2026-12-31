@@ -1,0 +1,835 @@
+# Buildings of one piece as the game 26.4.1 makes them, measured from its output by the lab (measure/one.py). Do not edit by hand.
+# All of them are drawn as they look to the south: rows go from north to south, each from west to east. A dot is a place that stays as it is.
+
+piece tesh 7 7 9
+height mean
+guest witch 2 2 5
+guest cat 2 2 5
+# spruce_planks
+a oak_log[axis=y]
+b spruce_stairs[facing=east,half=bottom,shape=straight,waterlogged=false]
+c spruce_stairs[facing=west,half=bottom,shape=straight,waterlogged=false]
+d spruce_stairs[facing=south,half=bottom,shape=straight,waterlogged=false]
+e spruce_stairs[facing=north,half=bottom,shape=straight,waterlogged=false]
+f oak_fence[east=false,north=false,south=false,waterlogged=false,west=false]
+g crafting_table
+h cauldron
+i potted_red_mushroom
+j spruce_stairs[facing=south,half=bottom,shape=outer_left,waterlogged=false]
+k spruce_stairs[facing=south,half=bottom,shape=outer_right,waterlogged=false]
+l spruce_stairs[facing=north,half=bottom,shape=outer_right,waterlogged=false]
+m spruce_stairs[facing=north,half=bottom,shape=outer_left,waterlogged=false]
+below oak_log[axis=y]
+.......
+.......
+.#...#.
+.......
+.......
+.......
+.......
+.#...#.
+.......
+layer 0
+.......
+.......
+.a...a.
+.......
+.......
+.......
+.......
+.a...a.
+.......
+layer 1
+..###..
+.#####.
+.a###a.
+.#####.
+.#####.
+.#####.
+.#####.
+.a###a.
+.......
+layer 2
+.......
+.f...f.
+.a##.a.
+.#...#.
+.#...#.
+.#...#.
+.#.gh#.
+.a###a.
+.......
+layer 3
+.......
+.......
+.af#.a.
+.#...#.
+....._.
+.i..._.
+.#...#.
+.a#f#a.
+.......
+layer 4
+.......
+jdddddk
+b#####c
+b#####c
+b#####c
+b#####c
+b#####c
+b#####c
+leeeeem
+layer 5
+.......
+.......
+.......
+.......
+.......
+.......
+.......
+.......
+.......
+layer 6
+.......
+.......
+.......
+.......
+.......
+.......
+.......
+.......
+.......
+
+piece tejp 12 14 15
+height mean
+from -4
+# mossy_cobblestone
+a cobblestone_stairs[facing=south,half=bottom,shape=straight,waterlogged=false]
+b cobblestone_stairs[facing=north,half=bottom,shape=straight,waterlogged=false]
+c redstone_wire[east=none,north=side,power=0,south=side,west=none]
+d tripwire[attached=true,disarmed=false,east=false,north=true,powered=false,south=true,west=false]
+e chiseled_stone_bricks
+f lever[face=wall,facing=south,powered=false]
+g redstone_wire[east=side,north=none,power=0,south=none,west=side]
+h tripwire[attached=true,disarmed=false,east=true,north=false,powered=false,south=false,west=true]
+i vine[east=true,north=false,south=false,up=false,west=false]
+j sticky_piston[extended=false,facing=west]
+k redstone_wire[east=none,north=none,power=0,south=side,west=side]
+l tripwire_hook[attached=true,facing=south,powered=false]
+m tripwire_hook[attached=true,facing=north,powered=false]
+n redstone_wire[east=none,north=up,power=0,south=side,west=none]
+o redstone_wire[east=none,north=side,power=0,south=none,west=side]
+p tripwire_hook[attached=true,facing=east,powered=false]
+q tripwire_hook[attached=true,facing=west,powered=false]
+r dispenser[facing=south,triggered=false]
+s vine[east=false,north=true,south=false,up=false,west=false]
+t dispenser[facing=west,triggered=false]
+u sticky_piston[extended=false,facing=up]
+v repeater[delay=1,facing=south,locked=false,powered=false]
+w redstone_wire[east=side,north=side,power=0,south=side,west=side]
+x cobblestone_stairs[facing=east,half=bottom,shape=straight,waterlogged=false]
+y cobblestone_stairs[facing=west,half=bottom,shape=straight,waterlogged=false]
+bricks 0.4 cobblestone 1 mossy_cobblestone
+brick 0 0 0 15
+brick 1 0 0 15
+brick 2 0 0 15
+brick 3 0 0 15
+brick 4 0 0 15
+brick 5 0 0 15
+brick 6 0 0 15
+brick 7 0 0 15
+brick 8 0 0 15
+brick 9 0 0 15
+brick 10 0 0 15
+brick 11 0 0 15
+brick 0 1 0 15
+brick 1 1 0
+skip 13
+brick 1 1 14
+brick 2 1 0
+skip 13
+brick 2 1 14
+brick 3 1 0
+skip 13
+brick 3 1 14
+brick 4 1 0
+skip 5
+brick 4 1 6 2
+skip 1
+brick 4 1 9 3
+skip 2
+brick 4 1 14
+brick 5 1 0
+skip 7
+brick 5 1 8
+skip 5
+brick 5 1 14
+brick 6 1 0
+skip 5
+brick 6 1 6 3
+skip 5
+brick 6 1 14
+brick 7 1 0
+skip 5
+brick 7 1 6 6
+skip 2
+brick 7 1 14
+brick 8 1 0
+skip 6
+brick 8 1 7
+skip 3
+brick 8 1 11
+skip 2
+brick 8 1 14
+brick 9 1 0
+skip 6
+brick 9 1 7
+skip 3
+brick 9 1 11
+skip 2
+brick 9 1 14
+brick 10 1 0 8
+skip 3
+brick 10 1 11
+skip 2
+brick 10 1 14
+brick 11 1 0 15
+brick 0 2 0 15
+brick 1 2 0
+skip 13
+brick 1 2 14
+brick 2 2 0
+skip 13
+brick 2 2 14
+brick 3 2 0
+skip 13
+brick 3 2 14
+brick 4 2 0
+skip 5
+brick 4 2 6 6
+skip 2
+brick 4 2 14
+brick 5 2 0
+skip 5
+brick 5 2 6 2
+skip 6
+brick 5 2 14
+brick 6 2 0
+skip 5
+brick 6 2 6 2
+skip 6
+brick 6 2 14
+brick 7 2 0
+skip 5
+brick 7 2 6 6
+skip 2
+brick 7 2 14
+brick 8 2 0
+skip 5
+brick 8 2 6 2
+skip 6
+brick 8 2 14
+brick 9 2 0
+skip 5
+brick 9 2 6 2
+skip 6
+brick 9 2 14
+brick 10 2 0 8
+skip 6
+brick 10 2 14
+brick 11 2 0 15
+brick 0 3 0 15
+brick 1 3 0
+skip 13
+brick 1 3 14
+brick 2 3 0
+skip 13
+brick 2 3 14
+brick 3 3 0
+skip 13
+brick 3 3 14
+brick 4 3 0
+skip 5
+brick 4 3 6 6
+skip 2
+brick 4 3 14
+brick 5 3 0
+skip 5
+brick 5 3 6
+skip 4
+brick 5 3 11
+skip 2
+brick 5 3 14
+brick 6 3 0
+skip 5
+brick 6 3 6
+skip 4
+brick 6 3 11
+skip 2
+brick 6 3 14
+brick 7 3 0
+skip 5
+brick 7 3 6 6
+skip 2
+brick 7 3 14
+brick 8 3 0
+skip 5
+brick 8 3 6 2
+skip 3
+brick 8 3 11
+skip 2
+brick 8 3 14
+brick 9 3 0
+skip 5
+brick 9 3 6 2
+skip 3
+brick 9 3 11
+skip 2
+brick 9 3 14
+brick 10 3 0 8
+skip 3
+brick 10 3 11
+skip 2
+brick 10 3 14
+brick 11 3 0 15
+brick 0 4 0 15
+brick 1 4 0 15
+brick 2 4 0 15
+brick 3 4 0 15
+skip 1
+brick 4 4 1 14
+skip 1
+brick 5 4 1 5
+skip 4
+brick 5 4 10 5
+skip 1
+brick 6 4 1 5
+skip 4
+brick 6 4 10 5
+skip 1
+brick 7 4 1 14
+brick 8 4 0 15
+brick 9 4 0 15
+brick 10 4 0 15
+brick 11 4 0 15
+brick 2 5 2
+brick 3 5 2
+brick 4 5 2
+skip 2
+brick 7 5 2
+brick 8 5 2
+brick 9 5 2
+brick 2 6 2
+brick 3 6 2
+brick 4 6 2
+skip 2
+brick 7 6 2
+brick 8 6 2
+brick 9 6 2
+brick 2 5 12
+brick 3 5 12
+brick 4 5 12
+brick 5 5 12
+brick 6 5 12
+brick 7 5 12
+brick 8 5 12
+brick 9 5 12
+brick 2 6 12
+brick 3 6 12
+brick 4 6 12
+skip 2
+brick 7 6 12
+brick 8 6 12
+brick 9 6 12
+brick 2 5 3 9
+brick 2 6 3 9
+brick 9 5 3 9
+brick 9 6 3 9
+brick 1 7 1
+brick 2 7 1
+brick 3 7 1
+brick 4 7 1
+brick 5 7 1
+brick 6 7 1
+brick 7 7 1
+brick 8 7 1
+brick 9 7 1
+brick 10 7 1
+brick 1 8 1
+brick 2 8 1
+brick 3 8 1
+brick 4 8 1
+brick 5 8 1
+brick 6 8 1
+brick 7 8 1
+brick 8 8 1
+brick 9 8 1
+brick 10 8 1
+brick 1 9 1
+brick 2 9 1
+brick 3 9 1
+brick 4 9 1
+skip 2
+brick 7 9 1
+brick 8 9 1
+brick 9 9 1
+brick 10 9 1
+brick 1 10 1
+brick 2 10 1
+brick 3 10 1
+brick 4 10 1
+brick 5 10 1
+brick 6 10 1
+brick 7 10 1
+brick 8 10 1
+brick 9 10 1
+brick 10 10 1
+brick 1 7 13
+brick 2 7 13
+brick 3 7 13
+brick 4 7 13
+brick 5 7 13
+brick 6 7 13
+brick 7 7 13
+brick 8 7 13
+brick 9 7 13
+brick 10 7 13
+brick 1 8 13
+brick 2 8 13
+brick 3 8 13
+brick 4 8 13
+brick 5 8 13
+brick 6 8 13
+brick 7 8 13
+brick 8 8 13
+brick 9 8 13
+brick 10 8 13
+brick 1 9 13
+brick 2 9 13
+brick 3 9 13
+brick 4 9 13
+skip 2
+brick 7 9 13
+brick 8 9 13
+brick 9 9 13
+brick 10 9 13
+brick 1 10 13
+brick 2 10 13
+brick 3 10 13
+brick 4 10 13
+brick 5 10 13
+brick 6 10 13
+brick 7 10 13
+brick 8 10 13
+brick 9 10 13
+brick 10 10 13
+brick 1 7 2 11
+brick 1 8 2 11
+brick 1 9 2 3
+skip 1
+brick 1 9 6 3
+skip 1
+brick 1 9 10 3
+brick 1 10 2 11
+brick 10 7 2 11
+brick 10 8 2 11
+brick 10 9 2 3
+skip 1
+brick 10 9 6 3
+skip 1
+brick 10 9 10 3
+brick 10 10 2 11
+brick 2 7 2 11
+brick 3 7 2 11
+brick 4 7 2 4
+skip 5
+brick 4 7 11 2
+brick 5 7 2 4
+skip 4
+brick 5 7 10 3
+brick 6 7 2 4
+skip 4
+brick 6 7 10 3
+brick 7 7 2 4
+skip 5
+brick 7 7 11 2
+brick 8 7 2 11
+brick 9 7 2 11
+brick 2 10 2 11
+brick 3 10 2 11
+brick 4 10 2 3
+skip 5
+brick 4 10 10 3
+brick 5 10 2 3
+skip 5
+brick 5 10 10 3
+brick 6 10 2 3
+skip 5
+brick 6 10 10 3
+brick 7 10 2 3
+skip 5
+brick 7 10 10 3
+brick 8 10 2 11
+brick 9 10 2 11
+brick 3 11 3 9
+brick 4 11 3 9
+brick 5 11 3 3
+skip 3
+brick 5 11 9 3
+brick 6 11 3 3
+skip 3
+brick 6 11 9 3
+brick 7 11 3 9
+brick 8 11 3 9
+brick 4 12 4 7
+brick 5 12 4 7
+brick 6 12 4 7
+brick 7 12 4 7
+brick 2 8 0
+brick 2 9 0
+brick 4 8 0
+brick 4 9 0
+brick 7 8 0
+brick 7 9 0
+brick 9 8 0
+brick 9 9 0
+brick 2 8 14
+brick 2 9 14
+brick 4 8 14
+brick 4 9 14
+brick 7 8 14
+brick 7 9 14
+brick 9 8 14
+brick 9 9 14
+brick 5 10 0
+brick 6 10 0
+brick 0 8 2
+brick 0 9 2
+brick 0 8 4
+brick 0 9 4
+brick 0 8 6
+brick 0 9 6
+brick 0 8 8
+brick 0 9 8
+brick 0 8 10
+brick 0 9 10
+brick 0 8 12
+brick 0 9 12
+brick 0 10 5
+brick 0 10 9
+brick 11 8 2
+brick 11 9 2
+brick 11 8 4
+brick 11 9 4
+brick 11 8 6
+brick 11 9 6
+brick 11 8 8
+brick 11 9 8
+brick 11 8 10
+brick 11 9 10
+brick 11 8 12
+brick 11 9 12
+brick 11 10 5
+brick 11 10 9
+brick 2 11 2
+brick 2 12 2
+brick 2 13 2
+brick 9 11 2
+brick 9 12 2
+brick 9 13 2
+brick 2 11 12
+brick 2 12 12
+brick 2 13 12
+brick 9 11 12
+brick 9 12 12
+brick 9 13 12
+brick 4 13 4
+brick 7 13 4
+brick 4 13 10
+brick 7 13 10
+brick 5 13 7
+brick 6 13 7
+brick 4 5 9
+brick 7 5 9
+brick 4 5 10
+brick 5 5 10
+brick 6 5 10
+brick 7 5 10
+brick 4 6 10
+brick 5 6 10
+brick 6 6 10
+brick 7 6 10
+brick 5 8 5
+brick 6 8 5
+brick 1 1 1
+brick 1 2 1
+brick 1 1 3
+brick 1 2 3
+brick 1 1 5
+brick 1 2 5
+brick 1 1 7
+brick 1 2 7
+brick 1 1 9
+brick 1 2 9
+brick 1 1 11
+brick 1 2 11
+brick 1 1 13
+brick 1 2 13
+brick 1 3 2
+brick 2 3 2
+brick 3 3 2
+brick 1 3 4
+brick 2 3 4
+brick 3 3 4
+brick 1 3 6
+brick 2 3 6
+brick 3 3 6
+brick 1 3 8
+brick 2 3 8
+brick 3 3 8
+brick 1 3 10
+brick 2 3 10
+brick 3 3 10
+brick 1 3 12
+brick 2 3 12
+brick 3 3 12
+brick 2 2 1
+skip 1
+brick 4 2 1
+brick 5 2 1
+brick 7 2 1
+brick 8 2 1
+brick 9 2 1
+brick 6 1 1
+brick 6 3 1
+loot 3 2 1 minecraft:dispenser minecraft:chests/jungle_temple_dispenser
+loot 9 2 3 minecraft:dispenser minecraft:chests/jungle_temple_dispenser
+loot 8 1 3 minecraft:chest minecraft:chests/jungle_temple
+brick 9 3 1 5
+brick 8 1 8 3
+brick 10 1 8 3
+loot 9 1 10 minecraft:chest minecraft:chests/jungle_temple
+layer 0
+............
+............
+............
+............
+............
+............
+............
+............
+............
+............
+............
+............
+............
+............
+............
+layer 1
+............
+.._#gk.l#_..
+.____c_d_#..
+..___c_d__..
+.____c_d_#..
+..__#c#m#n..
+.___.c..go..
+..__.c......
+.phhq...._..
+..__.bb.._..
+.___.__.._..
+..__.__.....
+.__________.
+.._________.
+............
+layer 2
+............
+...r.._.....
+.__s______..
+..______it..
+.________c..
+..___#_#__..
+.___........
+..__........
+.___.bb._uj.
+..__.__.c_#.
+.___.__.c_v.
+..__.__.eee.
+._______fff.
+.._________.
+............
+layer 3
+............
+._____.__...
+...._____...
+._______i...
+...._____...
+.____#_#_...
+............
+.___.bb.....
+.....__.__j.
+.___.__.__w.
+.....__.___.
+.___........
+...._______.
+.__________.
+............
+layer 4
+....aaaa....
+............
+............
+............
+............
+............
+.....bb.....
+.....__.....
+.....__.....
+.....__.....
+............
+............
+............
+............
+............
+layer 5
+............
+............
+.....__.....
+...______...
+...______...
+...______...
+...______...
+...______...
+..._a__a_...
+..._.__._...
+..._...._...
+...______...
+............
+............
+............
+layer 6
+............
+............
+.....__.....
+...______...
+...______...
+...______...
+...______...
+...______...
+...______...
+..._a__a_...
+..._...._...
+...______...
+.....__.....
+............
+............
+layer 7
+............
+............
+............
+............
+............
+............
+....____....
+....____....
+....____....
+....____....
+....a..a....
+............
+............
+............
+............
+layer 8
+............
+............
+..________..
+..________..
+..________..
+..__x..y__..
+..________..
+..________..
+..________..
+..________..
+..________..
+..________..
+..________..
+............
+............
+layer 9
+............
+.....__.....
+..________..
+..________..
+..________..
+.__________.
+..________..
+..________..
+..________..
+.__________.
+..________..
+..________..
+..________..
+.....__.....
+............
+layer 10
+............
+............
+............
+............
+............
+....____....
+....____....
+....____....
+....____....
+....____....
+............
+............
+............
+............
+............
+layer 11
+............
+............
+............
+............
+............
+............
+.....__.....
+.....__.....
+.....__.....
+............
+............
+............
+............
+............
+............
+layer 12
+............
+............
+............
+............
+............
+............
+............
+............
+............
+............
+............
+............
+............
+............
+............
+layer 13
+............
+............
+............
+............
+............
+............
+.....aa.....
+............
+.....bb.....
+............
+............
+............
+............
+............
+............

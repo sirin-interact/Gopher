@@ -3,11 +3,13 @@ package building
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"strconv"
 
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/structure"
+	"github.com/sirin-interact/gopher/internal/domain/worldgen/feature"
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/random"
 )
 
@@ -15,10 +17,19 @@ func init() {
 	fixed := func(l layout) func(*Planner, json.RawMessage) (layout, error) {
 		return func(*Planner, json.RawMessage) (layout, error) { return l, nil }
 	}
+	drawn := func(t temple) func(*Planner, json.RawMessage) (layout, error) {
+		return func(p *Planner, _ json.RawMessage) (layout, error) {
+			shapes, err := p.draw("temples")
+			if l := shapes[t.id]; len(l) > 0 {
+				t.shape = l[0]
+			}
+			return t, err
+		}
+	}
 	layouts["buried_treasure"] = fixed(treasure{})
-	layouts["swamp_hut"] = fixed(temple{id: "minecraft:tesh", wide: 7, tall: 7, deep: 9, saves: []string{"Witch", "Cat"}})
-	layouts["desert_pyramid"] = fixed(temple{id: "minecraft:tedp", wide: 21, tall: 15, deep: 21, dry: true, saves: []string{"hasPlacedChest0", "hasPlacedChest1", "hasPlacedChest2", "hasPlacedChest3"}})
-	layouts["jungle_temple"] = fixed(temple{id: "minecraft:tejp", wide: 12, tall: 10, deep: 15, dry: true, saves: []string{"placedMainChest", "placedHiddenChest", "placedTrap1", "placedTrap2"}})
+	layouts["swamp_hut"] = drawn(temple{id: "minecraft:tesh", wide: 7, tall: 7, deep: 9, saves: []string{"Witch", "Cat"}})
+	layouts["desert_pyramid"] = drawn(temple{id: "minecraft:tedp", wide: 21, tall: 15, deep: 21, dry: true, saves: []string{"hasPlacedChest0", "hasPlacedChest1", "hasPlacedChest2", "hasPlacedChest3"}})
+	layouts["jungle_temple"] = drawn(temple{id: "minecraft:tejp", wide: 12, tall: 10, deep: 15, dry: true, saves: []string{"placedMainChest", "placedHiddenChest", "placedTrap1", "placedTrap2"}})
 	layouts["igloo"] = readIgloo
 	layouts["shipwreck"] = readShipwreck
 	layouts["nether_fossil"] = readFossil
@@ -90,15 +101,44 @@ type temple struct {
 	wide, tall, deep int32
 	dry              bool // not where a corner would be under water
 	saves            []string
+	shape            *shape // or nil when its blocks are not known
 }
 
 type templePiece struct {
 	of     *temple
 	box    Box
 	facing geom.Face
+	settled
 }
 
 func (p *templePiece) Box() Box { return p.box }
+
+// place finds the height once, from the ground where the building is met first.
+func (p *templePiece) place(j *job) {
+	s := p.of.shape
+	if s == nil {
+		return
+	}
+	b := p.box
+	y := p.settled.at(func() int32 {
+		sum, n, lowest := int32(0), int32(0), j.a.Top
+		for z := b.Z0; z <= b.Z1; z++ {
+			for x := b.X0; x <= b.X1; x++ {
+				h := j.a.Height(feature.Blocking, x, z)
+				sum, n, lowest = sum+h, n+1, min(lowest, h)
+			}
+		}
+		if s.settle.mean {
+			return int32(math.Floor(float64(sum) / float64(n)))
+		}
+		if s.settle.deeper > 1 {
+			lowest -= j.r.IntN(s.settle.deeper)
+		}
+		return lowest
+	})
+	d := drawn{hall: &hall{id: p.of.id, box: b.move(0, y-b.Y0, 0), facing: p.facing}, shape: s, way: quarter(p.facing)}
+	d.place(j)
+}
 
 func (p *templePiece) Save() *nbt.Compound {
 	c := nbt.NewCompound().Put("id", p.of.id).Put("BB", p.box.save()).Put("O", quarter(p.facing)).Put("GD", int32(0)).
