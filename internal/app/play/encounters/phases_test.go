@@ -554,7 +554,6 @@ func TestHitsPushDragons(t *testing.T) {
 
 // A dragon that hovers flies in small rounds about the place where it began. The numbers are from the official server.
 func TestDragonsHover(t *testing.T) {
-	t.Skip("the new steering is on its way")
 	eachDragonLand(t, func(b *lab) {
 		b.fill(-12, 63, -12, 28, 63, 28, "end_stone")
 		start := at(8.5, 64, 8.5)
@@ -571,6 +570,13 @@ func TestDragonsHover(t *testing.T) {
 			if dragonFar(e.Body.Pos, start) > 0.5 || e.Body.Pos.Y != 64 {
 				b.t.Fatalf("it flies away to %v", e.Body.Pos)
 			}
+		}
+		b.ents.Erase(e, entities.Erased)
+
+		start = at(8.5, 80, 8.5) // in the air, and with its goal right behind it
+		e = b.summon("ender_dragon", start, "{DragonPhase:10,Rotation:[0f,0f]}")
+		if b.pass(4); dragonFar(e.Body.Pos, plus(start, at(0.015665, 0, 0.067709))) > 1e-4 || math.Abs(float64(e.Body.Rot.Yaw)+9.2039) > 0.01 {
+			b.t.Errorf("after 4 ticks it is at %v and looks to %v", e.Body.Pos, e.Body.Rot.Yaw)
 		}
 	})
 }
@@ -679,7 +685,6 @@ func TestWhereDragonsApproach(t *testing.T) {
 
 // The numbers are from the official server.
 func TestHowDragonsMove(t *testing.T) {
-	t.Skip("the new steering is on its way")
 	eachDragonLand(t, func(b *lab) {
 		start := at(-20.5, 90, 0.5)
 		p := dragonGuest(b, at(0.5, 64, 0.5))
@@ -720,9 +725,24 @@ func TestHowDragonsMove(t *testing.T) {
 	})
 }
 
+// A dragon that charges flies down to somebody as steeply as on its last flight. The numbers are from the official server.
+func TestDragonsDiveAtPlayers(t *testing.T) {
+	eachDragonLand(t, func(b *lab) {
+		start, went, yaw := at(-20.5, 120, 0.5), at(12.6522, -3.8112, 11.4239), 140.356
+		if b.s.known.dives {
+			went, yaw = at(12.2707, -29.084, 11.3082), 139.671
+		}
+		p := dragonGuest(b, plus(start, at(20, -40, 20)))
+		p.Abilities.Flying = true
+		e := b.summon("ender_dragon", start, "{DragonPhase:8,Rotation:[90f,0f]}")
+		if b.pass(30); apart(minus(e.Body.Pos, start), went) > 0.01 || math.Abs(float64(e.Body.Rot.Yaw)-yaw) > 0.02 {
+			b.t.Errorf("after 30 ticks it is at %v and looks to %v", minus(e.Body.Pos, start), e.Body.Rot.Yaw)
+		}
+	})
+}
+
 // Walls that it cannot break hold a dragon up.
 func TestWallsSlowDragons(t *testing.T) {
-	t.Skip("the new steering is on its way")
 	eachDragonLand(t, func(b *lab) {
 		flies := func(what string, breaks int32) float64 {
 			b.rules["minecraft:mob_griefing"] = breaks
@@ -751,7 +771,6 @@ func TestWallsSlowDragons(t *testing.T) {
 // The speed over ground and the way up and down of a dragon that circles, and the ticks of a landing, as measured on the official
 // servers. The land is flat here, so they are only about the same.
 func TestHowFastDragonsFly(t *testing.T) {
-	t.Skip("the new steering is on its way")
 	eachDragonLand(t, func(b *lab) {
 		fast, lands := 0.73, 160.0
 		if b.s.known.dives {
