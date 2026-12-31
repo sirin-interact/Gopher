@@ -253,8 +253,11 @@ func TestGroundOfGolems(t *testing.T) {
 		}
 		for _, name := range []string{
 			"smooth_stone_slab", "glass", "tinted_glass", "white_stained_glass_pane", "oak_leaves", "ice", "soul_sand", "dirt_path", "farmland", "mud", "tnt", "glowstone", "beacon", "conduit", "hopper", "composter",
-			"cauldron", "chest", "enchanting_table", "sea_lantern", "powder_snow", "honey_block", "cobblestone_wall", "scaffolding", "lectern",
+			"cauldron", "chest", "enchanting_table", "sea_lantern", "powder_snow", "honey_block", "cobblestone_wall", "scaffolding", "lectern", "frosted_ice", "brittle_ice",
 		} {
+			if _, err := b.data.ParseState(name); err != nil && name == "brittle_ice" {
+				continue // not in this version
+			}
 			fill(63, 63, name)
 			if at, ok := place(64); ok {
 				t.Errorf("something appears on %s at %v", name, at)
