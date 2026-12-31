@@ -118,7 +118,7 @@ func (x *deadVillager) show(s *Entities, e *entity.Entity) {
 		e.Set(slot, [3]int32{int32(x.Type), int32(x.Job), x.Trader.Level})
 	}
 	s.mark(e, "ZombieVillager", "DATA_VILLAGER_DATA_FINALIZED", x.settled)
-	admit(e, s.Types.Slot("ZombieVillager", "DATA_CONVERTING_ID"), x.Left >= 0)
+	e.Switch(s.Types.Slot("ZombieVillager", "DATA_CONVERTING_ID"), x.Left >= 0)
 }
 
 // inherits lets a cured villager go on with its job.

@@ -443,7 +443,7 @@ func (s *Entities) showEffects(e *entity.Entity, l *Living) {
 	}) {
 		e.Replace(s.known.bubbles, bubbles)
 	}
-	admit(e, s.known.ambience, ambient)
+	e.Switch(s.known.ambience, ambient)
 }
 
 // listAiling makes the ticks of the effects of a being count.

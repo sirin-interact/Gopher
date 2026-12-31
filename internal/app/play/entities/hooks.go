@@ -296,13 +296,6 @@ func (s *Entities) mark(e *entity.Entity, class, field string, v any) {
 	e.Set(s.Types.Of(e.Type, class, field), v)
 }
 
-// admit sets a field that is false at first, which clients know.
-func admit(e *entity.Entity, slot entity.Slot, on bool) {
-	if on || int(slot) < len(e.Meta) && e.Meta[slot] != nil {
-		e.Set(slot, on)
-	}
-}
-
 // emit shows an event of the game that not every version has.
 func (s *Entities) emit(e *entity.Entity, name string) {
 	if code, ok := s.data.EntityEvents[name]; ok {
