@@ -334,12 +334,18 @@ func (t *thought) netherBeing(kinds *[]registry.ID, reach float64) (best *entity
 	}
 	set, most := entity.KindsOf(*kinds), reach*reach
 	t.w.room.ents.AroundOf(&set, entity.Grow(t.b.Box(), reach, reach, reach), func(o *entity.Entity) bool {
-		if d := between(o.Body.Pos, t.b.Pos); d < most && t.fair(o) != nil && t.sees(o) {
+		if d := between(o.Body.Pos, t.b.Pos); d < most && t.fair(o) != nil && d < t.netherShown(o, reach) && t.sees(o) {
 			best, most = o, d
 		}
 		return true
 	})
 	return best
+}
+
+// netherShown is the squared distance from which a being notices somebody, who may be hard to see.
+func (t *thought) netherShown(o *entity.Entity, reach float64) float64 {
+	reach = max(reach*t.shows(o, LivingOf(o)), min(reach, leastSight))
+	return reach * reach
 }
 
 // known returns somebody whom a being has seen, as long as it may attack them.
@@ -362,7 +368,7 @@ func idOf(e *entity.Entity) entity.ID {
 func (s *Entities) calledUpon(e, by *entity.Entity, why Aim) {
 	m := e.Logic.(*Mob)
 	x := m.Nature.(*Hoglin)
-	if x.calm > 0 || !m.netherMay(netherAnswering) {
+	if x.calm > 0 || !m.netherMay(netherAnswering) || !s.roomOf(e).mayAnswer(e, by) {
 		return
 	}
 	if m.mind.target != by.ID && (!s.SetTarget(e, by, why) || m.mind.target != by.ID) {

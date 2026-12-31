@@ -25,7 +25,6 @@ const (
 
 	hoglinPushLeast, hoglinPushMore = 0.2, 0.5 // blocks per tick for each point of attack knockback
 	hoglinLift                      = 0.5
-	hoglinTurns                     = 10 // it throws them to a side that is turned by up to so many whole radians
 )
 
 // Hoglin is what only hoglins have.
@@ -246,7 +245,7 @@ func hoglinFlings(s *Entities, e *entity.Entity, m *Mob, victim *entity.Entity) 
 		return
 	}
 	side := force * (hoglinPushLeast + s.rand.Float64()*hoglinPushMore) / n
-	sin, cos := math.Sincos(float64(s.rand.IntN(2*hoglinTurns+1) - hoglinTurns))
+	sin, cos := math.Sincos(s.rand.Float64() * 2 * math.Pi) // to any side
 	push := geom.Vec3{X: (x*cos - z*sin) * side, Y: force * s.rand.Float64() * hoglinLift, Z: (x*sin + z*cos) * side}
 	s.Fling(victim, e, ShovedByHit, force, push)
 }
@@ -267,7 +266,7 @@ func hoglinWounded(s *Entities, e *entity.Entity, m *Mob, h *Hit) {
 	}
 	if r := s.roomOf(e); m.Baby() {
 		x.scatters(s, by)
-	} else if x.runs == 0 && !r.netherClings(e, m, by) && s.netherNotices(e, m, by) && s.netherSees(r, e, by) {
+	} else if x.runs == 0 && r.mayBeHunted(by) && !r.netherClings(e, m, by) && s.netherNotices(e, m, by) && s.netherSees(r, e, by) {
 		s.calledUpon(e, by, AtAttacker)
 		s.hoglinsJoin(r, e, by)
 	}
@@ -302,7 +301,10 @@ func (s *Entities) hoglinHerd(r *room, e *entity.Entity) []*entity.Entity {
 
 // hoglinsJoin calls all others that a hoglin sees. Those that are after the same one already go on for longer.
 func (s *Entities) hoglinsJoin(r *room, e, foe *entity.Entity) {
-	for _, o := range s.hoglinHerd(r, e) {
+	herd := s.netherGrown(e, func(o *entity.Entity, m *Mob, _ string) bool {
+		return o.Type == e.Type && (m.mind.target == foe.ID || s.netherSees(r, e, o))
+	})
+	for _, o := range herd {
 		if now := o.Logic.(*Mob).mind.target; s.in(r, o) && (now == foe.ID || !r.netherPrefers(o, foe, now)) {
 			s.calledUpon(o, foe, ForOthers)
 		}

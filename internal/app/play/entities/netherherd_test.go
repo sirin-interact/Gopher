@@ -288,3 +288,101 @@ func TestNetherWithoutGoals(t *testing.T) {
 		}
 	})
 }
+
+// netherEar is a plugin that hears of every target, and may do something then.
+type netherEar struct {
+	Quiet
+	heard int
+	does  func(e *entity.Entity, why Aim)
+}
+
+func (x *netherEar) Targeting(e *entity.Entity, _ **entity.Entity, why Aim) bool {
+	if x.heard++; x.does != nil {
+		x.does(e, why)
+	}
+	return true
+}
+
+// Whom nobody may attack does not stir up a herd.
+func TestHoglinsIgnoreWhomTheyMayNotAttack(t *testing.T) {
+	inTheNether(t, func(t *testing.T, b *lab) {
+		ear := &netherEar{}
+		b.env.Listener = ear
+		for i := range 3 {
+			b.put("hoglin", 0.5+float64(i)*2, 64, 0.5)
+		}
+		b.pass(30)
+		p, _ := b.join("Anna", 0.5, 64, 4.5)
+		b.SetMode(p, Creative)
+		cow, m := b.put("cow", 4.5, 64, 4.5)
+		m.Still, m.Invulnerable = true, true
+		ear.heard = 0
+		for _, by := range []*entity.Entity{p.Entity, cow} {
+			b.Hurt(b.of("hoglin")[0], Source{Type: b.Damage(mobAttack).Type, By: by, Direct: by}, 1)
+			b.pass(12)
+		}
+		equal(t, "targets that plugins hear of", ear.heard, 0)
+	})
+}
+
+// A hoglin on a lead does not strike back at somebody who is far from the holder.
+func TestStruckHoglinOnALead(t *testing.T) {
+	inTheNether(t, func(t *testing.T, b *lab) {
+		for _, name := range []string{"hoglin", "zoglin"} {
+			p, _ := b.join("Anna", 0.5, 64, 4.5)
+			b.SetMode(p, Creative)
+			e, m := b.put(name, 0.5, 64, 0.5)
+			b.Lead(e, p.Entity)
+			foe, l := b.put("creeper", 0.5, 64, -5.5)
+			l.Still = true
+			b.pass(2)
+			b.Hurt(e, Source{Type: b.Damage(mobAttack).Type, By: foe, Direct: foe}, 1)
+			after := 0
+			for range 100 {
+				if b.pass(1); m.mind.target == foe.ID {
+					after++
+				}
+			}
+			equal(t, name+" is after somebody far from its holder", after, 0)
+			b.clearNether()
+			b.exit(p.Entity, entity.Unloaded)
+		}
+	})
+}
+
+// Zoglins care for no stand that is a marker, invisible or cannot be hurt, and find the player behind it.
+func TestZoglinsPassDecorations(t *testing.T) {
+	inTheNether(t, func(t *testing.T, b *lab) {
+		for _, tags := range [][]any{{"Invulnerable", int8(1)}, {"Marker", int8(1)}, {"Invisible", int8(1)}} {
+			stand, _ := b.stand(t, geom.Vec3{X: 5.5, Y: 64, Z: 0.5}, tags...)
+			e, m := b.put("zoglin", 0.5, 64, 0.5)
+			p, _ := b.join("Anna", 0.5, 64, 9.5)
+			b.until("it is after the player", 60, func() bool { return m.mind.target == p.ID })
+			equal(t, "is after the stand", m.mind.target == stand.ID, false)
+			b.exit(e, entity.Discarded)
+			b.clearNether()
+			b.exit(p.Entity, entity.Unloaded)
+		}
+	})
+}
+
+// A plugin kills a piglin that forgets its target over an ingot. The ingot falls down with all that it had.
+func TestIngotsOfKilledPiglinsStay(t *testing.T) {
+	inTheNether(t, func(t *testing.T, b *lab) {
+		ear := &netherEar{}
+		ear.does = func(e *entity.Entity, why Aim) {
+			if why == Forgotten {
+				b.Hurt(e, b.Damage("minecraft:generic"), 1000)
+			}
+		}
+		b.env.Listener = ear
+		p, _ := b.join("Anna", 0.5, 64, 2.5)
+		e, _, _ := b.netherPiglin(0.5, 0.5)
+		b.SetTarget(e, p.Entity, AimByPlugin)
+		b.pass(2)
+		b.hold(p, "gold_ingot", 3)
+		b.Interact(p, e, Touch{})
+		b.pass(3)
+		equal(t, "ingots", p.Inventory.Get(p.Held).Count+b.dropped()["minecraft:gold_ingot"], int32(3))
+	})
+}

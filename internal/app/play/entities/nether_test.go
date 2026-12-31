@@ -1352,7 +1352,7 @@ func TestPiglinDances(t *testing.T) {
 		danced, nights := map[string]int{}, 0
 		for i := range 400 {
 			name := []string{"hoglin", "cow"}[i%2]
-			if now = int64(i/2) * 24000 * 1000; name == "hoglin" && firstShare(now) < piglinDances {
+			if now = int64(i/2) * 24000 * 1000; name == "hoglin" && festive(now) {
 				nights++
 			}
 			e, m, x := b.netherPiglin(0.5, 0.5)

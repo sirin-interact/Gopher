@@ -37,15 +37,15 @@ func piglinUses(s *Entities, c *click) (done, swings bool) {
 // piglinAdmiring lets a piglin look at one thing that it has just got. It forgets whom it was after.
 func piglinAdmiring(s *Entities, e *entity.Entity, m *Mob, x *Piglin, st item.Stack) {
 	x.admires = barterLooks
-	if m.mind.target != 0 && !x.fresh {
+	stays := m.Stays
+	s.equip(e, m, OffHand, st)                    // before anybody hears of anything, who may kill it
+	m.Stays = stays || !s.isItem(st, piglinIngot) // or all who barter would stay for ever
+	if m.mind.target != 0 && !x.fresh && alive(e) && !m.Dead() {
 		x.chosen, m.mind.target = 0, 0
 		e.SetFlag(s.known.mobFlags, mobAngry, false)
 		forgetsTarget(s, e, m, nil)
 	}
-	stays := m.Stays
-	s.equip(e, m, OffHand, st)
-	m.Stays = stays || !s.isItem(st, piglinIngot) // or all who barter would stay for ever
-	if x.busy != busyAdmiring {
+	if x.busy != busyAdmiring && alive(e) && !m.Dead() {
 		x.busy = busyAdmiring
 		s.call(e, string(busyAdmiring))
 	}

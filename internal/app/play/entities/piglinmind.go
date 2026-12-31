@@ -25,7 +25,8 @@ const (
 	piglinLeastRest = 30 * perSecond
 	piglinRestMore  = 90 * perSecond // at random
 	piglinFeastFor  = 300            // ticks
-	piglinDances    = 0.1
+	piglinDances    = 0.1            // share of the times in which they do
+	piglinSpell     = 4 * 60 * perSecond
 	piglinGathering = 2.0 // blocks to the place of a feast
 	piglinAmbles    = 8   // one of so many times it takes some steps there
 
@@ -407,15 +408,13 @@ func (x *Piglin) finishes(t *thought) {
 		return
 	}
 	x.feasts, x.party = piglinFeastFor, o.Body.Pos
-	x.dances = t.w.s.data.Entities[o.Type].Class == "Hoglin" && firstShare(t.w.s.now(t.w.room.Level, t.e)) < piglinDances
+	x.dances = t.w.s.data.Entities[o.Type].Class == "Hoglin" && festive(t.w.s.now(t.w.room.Level, t.e))
 }
 
-// firstShare is the first float that a java.util.Random gives after a seed, from 0 to 1. Seeds that are close to each other give nearly the
-// same, so all that kill a hoglin within a few minutes dance, or nobody does.
-func firstShare(seed int64) float64 {
-	const factor, bits = 0x5DEECE66D, 48
-	x := ((seed^factor)*factor + 0xB) & (1<<bits - 1)
-	return float64(x>>(bits-24)) / (1 << 24)
+// festive reports whether those dance that kill a hoglin about now. For some minutes all of them do, or nobody does.
+func festive(now int64) bool {
+	d := dice(now / piglinSpell)
+	return d.share() < piglinDances
 }
 
 // piglinFeasts makes piglins gather where they have killed somebody. They walk about there, and some of them dance.
