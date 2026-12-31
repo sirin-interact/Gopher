@@ -194,3 +194,45 @@ func BenchmarkTicks(b *testing.B) {
 		}
 	}
 }
+
+// TestRunning compares many ticks at once with a plain search.
+func TestRunning(t *testing.T) {
+	w, _ := testWorld(t, 24)
+	for x := range int32(3) {
+		addColumn(t, w, x, 0)
+	}
+	q := &w.BlockTicks
+	place := func(i int) (geom.BlockPos, registry.ID) {
+		return geom.BlockPos{X: int32(i % 48), Y: int32(i / 48 % 7), Z: int32(i / 336)}, registry.ID(i % 3)
+	}
+	for round := range 40 {
+		all := 1 + round*37%900
+		for i := range all {
+			p, id := place(i * 7 % 2000)
+			q.Schedule(p, id, 1, int8(i%3))
+		}
+		w.Time++
+		left := map[tickKey]bool{}
+		for c := range w.All() {
+			for _, s := range c.BlockTicks {
+				left[tickKey{s.Pos, s.Target}] = true
+			}
+		}
+		n := 0
+		q.Run(1<<20, always, func(s ScheduledTick) {
+			delete(left, tickKey{s.Pos, s.Target})
+			if n++; n < round%5*20 { // nobody asks before
+				return
+			}
+			for i := n; i < n+5; i++ {
+				p, id := place(i * 7 % 2000)
+				if got := q.Running(p, id); got != left[tickKey{p, id}] {
+					t.Fatalf("round %d, tick %d: %v is running: %v", round, n, p, got)
+				}
+			}
+		})
+		if p, id := place(0); q.Running(p, id) {
+			t.Fatal("something runs after the end")
+		}
+	}
+}

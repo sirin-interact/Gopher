@@ -92,6 +92,7 @@ func (l *level) takeEntity(p pos) blockEntity {
 	delete(l.lids, p)
 	e := c.RemoveEntity(p)
 	if e != nil {
+		l.b.kept++
 		l.wakeAt(p)
 	}
 	return e
@@ -216,11 +217,15 @@ func visible(saved *nbt.Compound) *nbt.Compound {
 // signalData is the output of a comparator.
 type signalData struct{ power int32 }
 
-func newSignal(*level, pos, state) entityData { return &signalData{} }
+func newSignal(l *level, _ pos, _ state) entityData {
+	l.b.kept++
+	return &signalData{}
+}
 
 func (d *signalData) Save(into *nbt.Compound) { into.Put("OutputSignal", d.power) }
 
-func readSignal(_ *Blocks, c *nbt.Compound) entityData {
+func readSignal(b *Blocks, c *nbt.Compound) entityData {
+	b.kept++
 	n, _ := c.Int32("OutputSignal")
 	return &signalData{min(max(n, 0), fullPower)}
 }

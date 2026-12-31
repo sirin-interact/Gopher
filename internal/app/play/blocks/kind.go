@@ -45,6 +45,7 @@ type behavior struct {
 
 	power   func(l *level, p pos, s state, side face) int // toward the block on the other side
 	strong  func(l *level, p pos, s state, side face) int
+	stores  bool // power and strong look into its block entity
 	measure func(l *level, p pos, s state) int
 	event   func(l *level, p pos, s state, a, b uint8) bool
 
@@ -144,6 +145,8 @@ func (b *behavior) is(t traits) bool { return b.traits&t != 0 }
 type sides uint8
 
 func (s sides) has(f face) bool { return s == 0 || s>>f&1 != 0 }
+
+const everyDoor = sides(1<<(geom.East+1) - 1)
 
 const (
 	below = sides(1 << geom.Down)

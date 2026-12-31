@@ -21,7 +21,7 @@ const (
 )
 
 func updateDispenser(l *level, p pos, s state, _ registry.ID, _ bool) {
-	l.trigger(p, s, l.powered(p) || l.powered(block.Next(p, geom.Up)), 0)
+	l.trigger(p, s, l.powered(p) || l.powered(l.atop(p)), 0)
 }
 
 // trigger lets a block work once for every new signal.
