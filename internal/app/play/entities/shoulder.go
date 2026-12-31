@@ -6,7 +6,6 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/key"
-	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
 
 // FromShoulder is the reason of a parrot that leaves a shoulder.
@@ -42,8 +41,7 @@ func (s *Entities) tickShoulders(*tick.Tick) {
 		for i, x := range shoulders {
 			c, _ := p.data.Compound(x.saved)
 			if c.Len() > 0 && (p.Dead() || p.Cooldown(shoulderPause) == 0) && s.shoulderShakes(s.roomOf(p.Entity), p) {
-				if s.shoulderFrees(p, c) {
-					p.data.Delete(x.saved)
+				if s.shoulderFrees(p, x.saved) {
 					c = nil
 				} else {
 					p.shoulderWaits()
@@ -123,13 +121,15 @@ func (p *Player) shoulderWaits() {
 }
 
 // shoulderFrees lets what sits on a shoulder into the world. It is false when somebody objects, or sends the player away.
-func (s *Entities) shoulderFrees(p *Player, c *nbt.Compound) bool {
+func (s *Entities) shoulderFrees(p *Player, shoulder string) bool {
+	c, _ := p.data.Compound(shoulder)
 	r, at := s.roomOf(p.Entity), p.Body.Pos
 	at.Y += shoulderHeight
 	e := s.skyReturns(r.Level, at, c)
 	if e == nil || !s.welcome(e, r.Level, FromShoulder) || !s.in(r, p.Entity) {
 		return false
 	}
+	p.data.Delete(shoulder) // before anybody hears of it, who may send the player away
 	s.enter(e, r.Level)
 	return true
 }

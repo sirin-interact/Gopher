@@ -122,7 +122,7 @@ func (j *laying) put(l *level, c *structure.Cell) {
 		s = t.Put(s, block.Waterlogged, true)
 	}
 	if old != s {
-		l.dropEntity(at)
+		l.vacate(at, s)
 		l.set(at, s, rigid|unplaced|sealed)
 	}
 	if now := l.get(at); c.Data != nil && l.kind(now) == l.kind(s) {

@@ -13,6 +13,7 @@ import gopher.gen.Why;
 import gopher.live.Enums;
 import gopher.live.Fields;
 import gopher.live.Live;
+import gopher.live.inventory.Mirrors;
 import gopher.live.schedule.EntityTasks;
 import gopher.live.world.Places;
 import gopher.nms.Handles;
@@ -74,6 +75,9 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
     private static final int TICKS_TO_FREEZE = 140;
     private static final double TINY = 1e-7;
 
+    /** Of the cursor of a player and of an item on the ground, next to the places of the equipment. */
+    public static final int OWN_STACK = -1;
+
     private volatile int id;
     /** What getHandle returns. Only plugins that use server internals set it. */
     private volatile Object official;
@@ -95,6 +99,15 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
     private Glance look;
 
     private Supplier<EntityInfo> sketch;
+    private Mirrors.Handles handles;
+
+    /** The stacks of this entity that plugins hold. */
+    public final Mirrors.Handles handles() {
+        if (handles == null) {
+            handles = new Mirrors.Handles();
+        }
+        return handles;
+    }
 
     protected final void describe(EntityInfo info, EntityType type) {
         id = info.id();

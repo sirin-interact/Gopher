@@ -115,7 +115,9 @@ func (c *Commands) blockHolder(src *Source, at geom.BlockPos) (*holder, error) {
 		if parts, _ := data.Compound("components"); parts.Len() == 0 {
 			data.Delete("components")
 		}
-		if !c.env.BlockData.SetSaved(l, at, data) {
+		state, _ := l.Blocks.Get(at)
+		c.env.Blocks.Place(l, at, command.Block{State: state, Data: data}, true)
+		if c.env.Blocks.Saved(l, at) == nil {
 			return command.Fail("commands.data.block.invalid")
 		}
 		return nil

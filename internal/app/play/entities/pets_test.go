@@ -3016,10 +3016,13 @@ func TestPetsDoNotAllocate(t *testing.T) {
 				}
 			}
 		}
+		slept := false
 		for range 600 {
 			round()
+			for _, e := range b.of("fox") {
+				slept = slept || e.Logic.(*Mob).Nature.(*Fox).bits == foxSleeps
+			}
 		}
-		slept := false
 		for _, e := range b.all() {
 			if m, ok := e.Logic.(*Mob); ok {
 				if wolf, ok := m.Nature.(*Wolf); ok && wolf.Until != calm {
@@ -3027,8 +3030,7 @@ func TestPetsDoNotAllocate(t *testing.T) {
 					continue
 				}
 				cat, _ := m.Nature.(*Cat)
-				fox, _ := m.Nature.(*Fox)
-				slept = slept || cat != nil && cat.pose == catLies || fox != nil && fox.bits == foxSleeps
+				slept = slept || cat != nil && cat.pose == catLies
 			}
 		}
 		if x.dark != 0 || len(names) == 1 { // cats and ocelots do not sleep by day

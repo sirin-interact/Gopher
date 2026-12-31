@@ -114,6 +114,9 @@ func (s *Entities) Describe(e *entity.Entity) *nbt.Compound {
 	if s.Types.Info(e.Type).Is("AgeableMob") {
 		usual("Age", int32(0))
 		usual("InLove", int32(0))
+		if s.locks[e.Type] != entity.NoSlot {
+			usual(dandelionLock, int8(0))
+		}
 	} else if s.babies[e.Type] != entity.NoSlot {
 		usual("IsBaby", int8(0))
 	}

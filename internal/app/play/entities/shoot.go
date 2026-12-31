@@ -334,11 +334,17 @@ func (s *Entities) ThrowItem(p *Player, off bool) bool {
 	return true
 }
 
-// use takes one item out of a slot, unless a listener has put something else there.
-func (p *Player) use(slot int, was item.Stack) {
-	if st := p.Inventory.Get(slot); !p.Abilities.Instabuild && st.Count > 0 && st.Item == was.Item {
-		p.Inventory.Set(slot, shrunk(st))
+// use takes one item out of a slot. It is false when a listener has put something else there, or nothing.
+func (p *Player) use(slot int, was item.Stack) bool {
+	if p.Abilities.Instabuild {
+		return true
 	}
+	st := p.Inventory.Get(slot)
+	if st.Count <= 0 || st.Item != was.Item {
+		return false
+	}
+	p.Inventory.Set(slot, shrunk(st))
+	return true
 }
 
 func (p *Player) slot(off bool) int {
@@ -436,7 +442,7 @@ func (s *Entities) collect(p *Player, e *entity.Entity, x *Projectile) {
 			return
 		}
 		st, ok := s.env.Listener.Taking(p, e, x.Item, max(x.Item.Count-p.room(s, x.Item), 0))
-		if !ok || !alive(e) || !alive(p.Entity) || p.Dead() || p.Inventory.Give(st, p.Held).Count > 0 {
+		if !ok || !alive(e) || p.gone() || p.room(s, st) < st.Count || p.Inventory.Give(st, p.Held).Count > 0 {
 			return
 		}
 	}

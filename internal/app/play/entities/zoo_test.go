@@ -346,7 +346,15 @@ var zooLasting = regexp.MustCompile(`VARIANT|TYPE|COLOR|WOOL|SIZE|HORN|SCREAMING
 func (z *zoo) looks(e *entity.Entity) string {
 	seen := map[string]any{}
 	for _, f := range z.data.Entities[e.Type].Fields {
-		if v := e.Meta[f.Index]; v != nil && !reflect.ValueOf(v).IsZero() && zooLasting.MatchString(f.Name) {
+		v := e.Meta[f.Index]
+		if v == nil || !zooLasting.MatchString(f.Name) {
+			continue
+		}
+		usual := reflect.ValueOf(v).IsZero()
+		if strings.HasSuffix(f.Name, "_HORN") { // goats have both unless something else is said
+			usual = v == true
+		}
+		if !usual {
 			seen[f.Name] = v
 		}
 	}

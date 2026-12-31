@@ -139,7 +139,7 @@ func loadsBolt(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	count := int(min(max(s.env.Spells.Change(loot.ProjectileCount, "", st, 1, &loot.Context{Rand: s.rand, Tool: st}), 1), mostLoaded))
 	list := nbt.NewList(nbt.CompoundKind, s.env.Items.Encode(arrow))
 	for range count - 1 {
-		list.Append(s.env.Items.Encode(s.with(arrow, "minecraft:intangible_projectile", nbt.NewCompound())))
+		list.Append(s.env.Items.Encode(s.with(arrow, freeArrow, nbt.NewCompound())))
 	}
 	full := s.withPart(st, loadedPart, list)
 	s.dress(e, &m.Living, func(slot uint8) item.Stack {

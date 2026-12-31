@@ -8,6 +8,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
 func TestRewrite(t *testing.T) {
@@ -81,6 +82,17 @@ func TestModifiersCanBeRead(t *testing.T) {
 	if v, _ := b.SavePlayer(p).Int32("mod:key"); v != 1 {
 		t.Error("a key of somebody else is not saved")
 	}
+}
+
+// TestDescribeLockedAges asks a grown cow whether its age stands still, which it can in the versions with golden dandelions.
+func TestDescribeLockedAges(t *testing.T) {
+	farmLab(t, func(t *testing.T, b *lab) {
+		e, _ := b.put("cow", 0.5, 64, 0.5)
+		v, told := b.Describe(e).Get("AgeLocked")
+		if want := b.data.ID(itemTypes, "minecraft:golden_dandelion") != registry.None; told != want || want && !nbt.Equal(v, int8(0)) {
+			t.Errorf("AgeLocked is %v", v)
+		}
+	})
 }
 
 // TestDescribe asks for what datapacks ask for, although no file needs it.

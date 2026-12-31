@@ -3,21 +3,31 @@ package blocks
 import (
 	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/domain/block"
+	"github.com/sirin-interact/gopher/internal/domain/item"
 )
 
-const pagePulse = 2 // ticks
+const (
+	pagePulse = 2 // ticks
+	// Where the book falls out, from the middle of the block.
+	bookFront = 0.25
+	bookUp    = 0.5
+)
 
 func useLecternWith(l *level, p pos, s state, c *Click) result {
 	d := l.peek(p)
 	if d == nil || d.Machine == nil || d.Machine.Working() != 0 {
 		return passed
 	}
-	slot, book := []Port{{Inventory: d.Inventory}}, c.Stack.WithCount(1)
+	slot, used := []Port{{Inventory: d.Inventory}}, c.Stack.WithCount(1)
+	book := used
 	if empty(book) || !l.b.data.Tagged("minecraft:item", "minecraft:lectern_books", book.Item) || !l.roomFor(slot, book) {
 		return passed
 	}
 	if !l.b.env.Listener.Storing(c.By, l.place(p, s), &book) || empty(book) || l.peek(p) != d || !l.roomFor(slot, book) || !l.spend(c) {
 		return refused
+	}
+	if item.Equal(book, used) { // the listener may have put another one into the hand
+		book = c.Stack.WithCount(1)
 	}
 	if l.b.env.Books != nil {
 		book = l.b.env.Books(l.place(p, s), book)
@@ -38,9 +48,40 @@ func useLectern(l *level, p pos, s state, c *Click) result {
 	return openStorage(l, p, s, c)
 }
 
+// spillLectern drops the book in front of the lectern.
+func spillLectern(l *level, p pos, s state) {
+	at, front := block.Middle(p), block.Toward(l.b.table.Facing(s))
+	at.X, at.Y, at.Z = at.X+front.X*bookFront, at.Y+bookUp, at.Z+front.Z*bookFront
+	l.clear(p, func(book item.Stack) { l.throw(at, book) })
+}
+
+// Reader is the machine of a lectern.
+type Reader interface {
+	Machine
+	// Paged reports whether a page was turned since it was asked last.
+	Paged() bool
+}
+
+// lecternMeasure also measures a book that only the block shows.
+func lecternMeasure(l *level, p pos, s state) int {
+	if d := l.peek(p); d != nil && d.Machine != nil && d.Machine.Working() == 0 && l.b.table.Is(s, block.HasBook) {
+		return fullPower - 1
+	}
+	return gauge(l, p, s)
+}
+
+func storedPage(l *level, p pos, _ state, _ int) {
+	if d := l.peek(p); d != nil {
+		if m, ok := d.Machine.(Reader); ok && m.Paged() {
+			l.happen(p, "SOUND_PAGE_TURN", 0, 0)
+		}
+		d.fired = true
+	}
+}
+
 // runLectern gives a short signal after a page was turned. Pages turned while it lasts give no other one.
 func runLectern(l *level, p pos, s state, e blockEntity) {
-	if d := l.peek(p); d != nil && l.b.table.Is(s, block.HasBook) && d.Machine.Working() == 0 { // somebody took the book
+	if d := l.peek(p); d != nil && d.fired && l.b.table.Is(s, block.HasBook) && d.Machine.Working() == 0 { // somebody took the book
 		l.noiseAt(noise.BlockChange, p, nil, s)
 	}
 	if !l.work(p, s, e).Power {

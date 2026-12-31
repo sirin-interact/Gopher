@@ -866,3 +866,39 @@ func TestPackStations(t *testing.T) {
 		}
 	})
 }
+
+// TestAnvilsUseUpWhatPluginsCombine: the game knows nothing to make of the two items, but a plugin does, and does not say what that takes.
+func TestAnvilsUseUpWhatPluginsCombine(t *testing.T) {
+	p, j := newJudged(t)
+	p.levels = 30
+	for _, c := range []struct {
+		materials, left int32
+	}{{0, 0}, {2, 3}} {
+		j.prepare = func(_ *Window, result *item.Stack, cost *int32) {
+			if p.at(1) != (item.Stack{}) {
+				*result, *cost = p.of("netherite_sword", 1), 5
+			}
+		}
+		j.limits = func(r *Repair) { r.Materials = c.materials }
+		p.open(p.Anvil(Station{}))
+		p.put(0, p.of("iron_sword", 1))
+		p.put(1, p.of("emerald", 5))
+		p.Sync()
+		p.click(2, 0, in.Pickup)
+		if p.Window().Carried != p.of("netherite_sword", 1) || !p.at(0).Empty() || p.at(1).Count != c.left {
+			t.Errorf("with %d materials the anvil gives %+v and keeps %+v and %+v", c.materials, p.Window().Carried, p.at(0), p.at(1))
+		}
+		p.SetCursor(item.Stack{})
+		p.leave()
+	}
+	j.prepare, j.limits = nil, nil
+	p.open(p.Anvil(Station{}))
+	p.put(0, p.of("iron_sword", 1))
+	p.put(1, p.of("iron_sword", 1))
+	p.Rename(in.Rename{Name: "x"})
+	p.Sync()
+	p.click(2, 0, in.Pickup)
+	if p.Window().Carried.Empty() || p.at(1).Count != 1 {
+		t.Errorf("a new name takes the second item: carrying %+v, left %+v", p.Window().Carried, p.at(1))
+	}
+}

@@ -344,7 +344,7 @@ func (m *Menu) dragged(c Click) {
 	step, kind := c.Button&3, c.Button>>2&3
 	d := &m.drag
 	switch {
-	case m.Carried.Empty():
+	case m.Carried.Empty(), d.phase == dragging && d.kind == dragClone && !c.Creative: // the mode can change while somebody drags
 		d.reset()
 	case step == dragStart && d.phase == dragIdle && (kind == dragSplit || kind == dragOneEach || kind == dragClone && c.Creative):
 		d.phase, d.kind = dragging, kind

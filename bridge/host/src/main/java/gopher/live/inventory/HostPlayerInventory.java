@@ -203,9 +203,14 @@ public abstract class HostPlayerInventory extends SlotInventory implements Playe
         @Override
         public void accept(HostStack changed) {
             if (!Live.onServerThread()) {
-                item.clear();
+                // The slot gets it as soon as the server has time, unless something else is there by then.
+                Live.nextTick(() -> write(changed));
                 return;
             }
+            write(changed);
+        }
+
+        private void write(HostStack changed) {
             HostPlayerInventory inventory = get();
             if (inventory != null && item.get() == changed) {
                 inventory.writeBack(slot, this, changed);
@@ -298,7 +303,11 @@ public abstract class HostPlayerInventory extends SlotInventory implements Playe
         if (item.id() < 0) {
             return null;
         }
-        return Mirrors.of(this, hand == 0 ? getHeldItemSlot() : OFF_HAND, Stacks.fromWire(item));
+        int slot = hand == 0 ? getHeldItemSlot() : OFF_HAND;
+        HostStack used = Stacks.fromWire(item);
+        ItemStack there = getItem(slot);
+        // Handlers of one event see what the others have taken, also those who ask for the hand instead.
+        return used.equals(there) ? there : Mirrors.of(used, () -> read(slot), changed -> write(slot, changed));
     }
 
     @Override

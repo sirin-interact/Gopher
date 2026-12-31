@@ -69,7 +69,12 @@ func (l *level) watch(e blockEntity) {
 	}
 }
 
-func (l *level) dropEntity(p pos) {
+func (l *level) dropEntity(p pos) { l.takeEntity(p, true) }
+
+// vacate is dropEntity for a block that is about to get another state, which may be one of the same block.
+func (l *level) vacate(p pos, next state) { l.takeEntity(p, loses(l.kind(l.get(p)), l.kind(next))) }
+
+func (l *level) takeEntity(p pos, goes bool) {
 	c := l.world.Column(p.Chunk())
 	if c == nil {
 		return
@@ -78,7 +83,7 @@ func (l *level) dropEntity(p pos) {
 	if e := c.RemoveEntity(p); e != nil {
 		l.wakeAt(p)
 		if d, ok := e.Data.(*Storage); ok {
-			if d.song() != registry.None {
+			if d.song() != registry.None || goes && d.jukebox() != nil {
 				l.happen(p, "SOUND_STOP_JUKEBOX_SONG", 0, 0)
 			}
 			d.retire()
@@ -311,10 +316,23 @@ func SavedEntity(e *world.BlockEntity) *nbt.Compound {
 	return c
 }
 
-// SetEntityData replaces what the block entity at a place knows.
+// SetEntityData replaces what the block entity at a place knows. A book or record that is gone from it goes from the block, too.
 func (b *Blocks) SetEntityData(l *tick.Level, at geom.BlockPos, data *nbt.Compound) bool {
 	lvl := b.of(l)
-	e := lvl.entity(at)
+	was := lvl.peek(at)
+	held := was != nil && !b.table.Has(lvl.get(at), block.Lit) && (was.fired || was.Machine != nil && was.Machine.Working() != 0)
+	if !lvl.describe(at, data) {
+		return false
+	}
+	if now := lvl.peek(at); now != nil && now != was {
+		now.fired = now.fired || held
+	}
+	return true
+}
+
+// describe replaces the data as commands do, after which a block goes on showing the book or record it had.
+func (l *level) describe(at pos, data *nbt.Compound) bool {
+	e := l.entity(at)
 	if e == nil {
 		return false
 	}
@@ -323,13 +341,13 @@ func (b *Blocks) SetEntityData(l *tick.Level, at geom.BlockPos, data *nbt.Compou
 	ran, _ := e.Data.(*commandData)
 	song := was.song()
 	e.Extra = data.Clone()
-	k := lvl.kind(lvl.get(at))
+	k := l.kind(l.get(at))
 	if k.read != nil {
-		e.Data = k.read(b, e.Extra)
+		e.Data = k.read(l.b, e.Extra)
 	} else {
 		e.Data = &plainData{of: e, shown: k.shown}
 	}
-	lvl.fillIn(at, e)
+	l.fillIn(at, e)
 	if was != nil {
 		was.retire()
 		if now, ok := e.Data.(*Storage); ok {
@@ -340,11 +358,11 @@ func (b *Blocks) SetEntityData(l *tick.Level, at geom.BlockPos, data *nbt.Compou
 		now.awake, now.loaded, now.murmurs = woken.awake, woken.loaded, woken.murmurs
 	}
 	if d, ok := e.Data.(*commandData); ok && d.always && !d.powered && !(ran != nil && ran.always) {
-		lvl.startCommand(at, lvl.get(at), d)
+		l.startCommand(at, l.get(at), d)
 	}
-	lvl.watch(e)
-	lvl.refresh(at)
-	lvl.touched(at)
-	lvl.songChanged(at, song)
+	l.watch(e)
+	l.refresh(at)
+	l.touched(at)
+	l.songChanged(at, song)
 	return true
 }

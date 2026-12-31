@@ -561,3 +561,81 @@ func (s *shop) refuses() bool {
 		return ok && chat.ActionBar && strings.Contains(nbt.Format(chat.Text.Value), "sign.click_actions_disabled")
 	})
 }
+
+// TestLootedBoxesStayLooted: where containers get new loot, the item of one that was looted must not be full again wherever it is put down.
+func TestLootedBoxesStayLooted(t *testing.T) {
+	eachShop(t, func(t *testing.T, s *shop) {
+		const loot = `"minecraft:container_loot":{loot_table:"minecraft:chests/igloo_chest",seed:5L}`
+		s.lay(s.made("red_shulker_box", loot, 1))
+		table := s.goods.Items.ID(componentTypes, "minecraft:container_loot")
+		if got := s.goods.Pick(s.blocks, s.level, at, true); !s.goods.Items.Has(got, table) {
+			t.Error("a box that nobody has opened loses its loot")
+		}
+		saved := s.blocks.EntityData(s.level, at)
+		saved.Put("Items", nbt.NewList(nbt.CompoundKind)).Put("Paper.LootableData", nbt.NewCompound().Put("lastFill", int64(1)).Put("nextRefill", int64(1<<60)).Put("numRefills", int32(1)))
+		s.blocks.SetEntityData(s.level, at, saved)
+		if d := s.entity(at).Data.(*blocks.Storage); d.Unrolled() {
+			t.Fatal("the box waits for its first look")
+		}
+		if got := s.goods.Pick(s.blocks, s.level, at, true); s.goods.Items.Has(got, table) {
+			t.Errorf("a looted box is %s", s.text(got))
+		}
+	})
+}
+
+// swindler is a plugin that exchanges what is in the hand while it is placed.
+type swindler struct {
+	blocks.Listener
+	swap func()
+}
+
+func (x swindler) Placing(p blocks.Player, at blocks.Place, old registry.State, more []blocks.Change, against geom.BlockPos, off bool) bool {
+	x.swap()
+	return x.Listener.Placing(p, at, old, more, against, off)
+}
+
+// TestTheBoxThatIsTakenIsPlaced: the full box is in another slot by then, and must not be on the ground as well.
+func TestTheBoxThatIsTakenIsPlaced(t *testing.T) {
+	var swap func()
+	eachShop(t, func(t *testing.T, s *shop) {
+		full := s.made("red_shulker_box", `"minecraft:container":[{slot:0,item:{id:"minecraft:book",count:1}}]`, 1)
+		s.put(at, "air")
+		s.me.SetHeld(false, full)
+		swap = func() {
+			s.own.Set(20, full)
+			s.me.SetHeld(false, s.made("red_shulker_box", "", 1))
+		}
+		s.click(block.Next(at, geom.Down))
+		if !s.me.Held(false).Empty() || s.entity(at) == nil {
+			t.Fatalf("the hand has %+v", s.me.Held(false))
+		}
+		if got := s.stored(at); len(got) != 0 {
+			t.Errorf("the box in the world has %v, and that in the inventory as well", got)
+		}
+	}, func(e *blocks.Env) { e.Listener = swindler{e.Listener, func() { swap() }} })
+}
+
+// miser is a plugin that lets nothing fall out of what breaks.
+type miser struct{ blocks.Listener }
+
+func (x miser) Breaking(p blocks.Player, b *blocks.Break) bool {
+	b.Drops = false
+	return x.Listener.Breaking(p, b)
+}
+
+func TestNothingFallsOutOfAnyContainer(t *testing.T) {
+	eachShop(t, func(t *testing.T, s *shop) {
+		for name, content := range map[string]string{"chest": "diamond", "jukebox": "music_disc_13", "lectern": "written_book", "barrel": "diamond"} {
+			s.put(at, name)
+			s.fill(at, 0, content, 1)
+			s.ticks(2)
+			s.dig(at)
+			if now, _ := s.world.Get(at); now != block.Air {
+				t.Fatalf("the %s is still there", name)
+			}
+			if got := s.lying(); len(got) != 0 {
+				t.Errorf("out of a %s come %v", name, got)
+			}
+		}
+	}, func(e *blocks.Env) { e.Listener = miser{e.Listener} })
+}

@@ -361,7 +361,7 @@ func (d *dispensing) emptyBucket() bool {
 		}
 		fluid = k.water
 	}
-	if fluid != block.Air && (!d.l.inside(d.front()) || !d.l.empty(d.front(), fluid, d.stack, nil)) {
+	if fluid != block.Air && (!d.l.inside(d.front()) || !d.l.empty(d.front(), fluid, &d.stack, nil)) {
 		return false
 	}
 	d.spend(one(k.bucket))
@@ -505,6 +505,7 @@ func (d *dispensing) placing(at pos) *placing {
 	} else if id := d.l.b.blockOf(d.stack); d.l.b.table.Has(d.l.b.table.Default(id), block.Rotation) {
 		c.look.Yaw = -90
 	}
+	c.faced = c.look.Yaw
 	return c
 }
 

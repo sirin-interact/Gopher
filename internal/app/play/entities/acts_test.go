@@ -392,7 +392,7 @@ func TestBeingsAskBeforeTheySit(t *testing.T) {
 			}},
 			{"panda", func(_ *entity.Entity, m *Mob, sits bool) {
 				if item := b.stack("bamboo", 64); sits {
-					m.Gear[MainHand] = item
+					m.Gear[MainHand], m.Nature.(*Panda).rests = item, 0
 				} else {
 					m.Gear[MainHand].Count = 0
 				}

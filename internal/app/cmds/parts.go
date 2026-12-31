@@ -46,8 +46,6 @@ type Parts struct {
 
 // BlockData changes what blocks know.
 type BlockData interface {
-	// SetSaved replaces the data of a block entity. It reports false when there is none.
-	SetSaved(l *tick.Level, at geom.BlockPos, data *nbt.Compound) bool
 	// Inventory returns the parts of a container, both halves of a double chest when whole, or nothing.
 	Inventory(l *tick.Level, at geom.BlockPos, whole bool) []*inventory.Inventory
 	// Stow puts a stack into the slots of a container that take it, and returns the rest.

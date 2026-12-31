@@ -27,6 +27,7 @@ import org.bukkit.block.Block;
 import org.bukkit.block.BlockState;
 import org.bukkit.block.Chest;
 import org.bukkit.block.CreatureSpawner;
+import org.bukkit.block.Jukebox;
 import org.bukkit.block.Sign;
 import org.bukkit.block.TileState;
 import org.bukkit.block.sign.Side;
@@ -190,6 +191,58 @@ final class StateChecks {
         holds(!((TileState) block.getState()).getPersistentDataContainer().has(key), "not before the update");
         state.update();
         same("Alice", ((TileState) block.getState()).getPersistentDataContainer().get(key, PersistentDataType.STRING));
+    }
+
+    private static void inside(Block block, String content) {
+        Live.core().blockSetEntity(0, block.getX(), block.getY(), block.getZ(),
+                NbtWriter.network((Compound) Snbt.parse(content)));
+    }
+
+    private static Compound inside(Block block) {
+        return ((HostBlockState) block.getState()).tile();
+    }
+
+    /** A chest shop sells what is in the chest and counts that in the state it began with. The items must not come back. */
+    public static void liveStatesBringNothingBack() {
+        needsPack();
+        Block block = fresh(20, Material.BARREL);
+        inside(block, "{Items:[{Slot:0b,id:'minecraft:diamond',count:5}],Lock:'x'}");
+        NamespacedKey key = new NamespacedKey("rules", "sold");
+        TileState shop = (TileState) block.getState(false);
+        inside(block, "{Items:[],Lock:'x'}");
+        shop.getPersistentDataContainer().set(key, PersistentDataType.INTEGER, 5);
+        same(List.of(), inside(block).get("Items"));
+        holds(shop.update(), "still a barrel");
+        same(List.of(), inside(block).get("Items"));
+        same("x", inside(block).get("Lock"));
+        same(5, ((TileState) block.getState()).getPersistentDataContainer().get(key, PersistentDataType.INTEGER));
+        block.setType(Material.STONE);
+        shop.getPersistentDataContainer().set(key, PersistentDataType.INTEGER, 6);
+        same(Material.STONE, block.getType());
+    }
+
+    /** Plugins stop the music some time after they have looked at the jukebox. By then somebody has the disc. */
+    public static void jukeboxesDoNotRememberDiscs() {
+        needsPack();
+        Block block = fresh(21, Material.JUKEBOX);
+        String disc = "{RecordItem:{id:'minecraft:music_disc_13',count:1},ticks_since_song_started:7L}";
+        inside(block, disc);
+        Jukebox seen = (Jukebox) block.getState();
+        inside(block, "{}");
+        seen.stopPlaying();
+        same(null, inside(block).get("RecordItem"));
+        holds(!seen.startPlaying(), "nothing to play");
+        same(null, inside(block).get("RecordItem"));
+        inside(block, disc);
+        seen.stopPlaying();
+        holds(inside(block).get("RecordItem") != null && inside(block).get("ticks_since_song_started") == null, "silent");
+        holds(seen.startPlaying(), "plays again");
+        same(0L, inside(block).get("ticks_since_song_started"));
+        inside(block, disc);
+        Jukebox broken = (Jukebox) block.getState();
+        block.setType(Material.AIR);
+        broken.stopPlaying();
+        same(Material.AIR, block.getType());
     }
 
     /** Plugins mark blocks while they are being placed. The core has them only when the event is over. */

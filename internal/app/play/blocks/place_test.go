@@ -334,6 +334,8 @@ type refusing struct {
 	breaking, placing, using bool
 	asked                    int
 	change                   func(Place)
+	placed                   func(Place) // changes what is being placed
+	drops                    *bool       // of what is broken, nil for the usual
 }
 
 func (r *refusing) Breaking(_ Player, b *Break) bool {
@@ -341,9 +343,15 @@ func (r *refusing) Breaking(_ Player, b *Break) bool {
 	if r.change != nil {
 		r.change(b.Place)
 	}
+	if r.drops != nil {
+		b.Drops = *r.drops
+	}
 	return !r.breaking
 }
-func (r *refusing) Placing(Player, Place, registry.State, []Change, geom.BlockPos, bool) bool {
+func (r *refusing) Placing(_ Player, at Place, _ registry.State, _ []Change, _ geom.BlockPos, _ bool) bool {
+	if r.placed != nil {
+		r.placed(at)
+	}
 	return !r.placing
 }
 func (r *refusing) Using(Player, Place, *Click) (bool, bool) { return !r.using, true }
@@ -370,6 +378,73 @@ func TestListenerForbids(t *testing.T) {
 	r.change = func(b Place) { s.l.set(b.Pos, s.state("obsidian"), notify) }
 	s.b.breakBy(p, at)
 	s.expect(at, "obsidian")
+}
+
+// TestChangedPlacingsCost: plugins make burning TNT out of a block that is placed, or turn it. The item is used up all the same.
+func TestChangedPlacingsCost(t *testing.T) {
+	r := &refusing{}
+	s := newScene(t, func(e *Env) { e.Listener = r }).floor()
+	p := s.player()
+	for i, now := range []string{"air", "oak_planks", "stone"} {
+		r.placed = func(at Place) { s.l.set(at.Pos, s.state(now), notify) }
+		p.hold("stone", 3)
+		p.click(p3(int32(i), 0, 2), geom.Up)
+		s.expect(p3(int32(i), 1, 2), now)
+		if p.holds() != "2 stone" {
+			t.Errorf("after a change to %s the hand holds %q", now, p.holds())
+		}
+	}
+	r.placing = true
+	p.hold("stone", 3)
+	p.click(p3(4, 0, 2), geom.Up)
+	if p.holds() != "3 stone" {
+		t.Errorf("a refused block costs something: %q", p.holds())
+	}
+}
+
+// TestPlacedIsWhatWasPaid: a plugin exchanges the box in the hand for an empty one. The full one must not be there twice.
+func TestPlacedIsWhatWasPaid(t *testing.T) {
+	r := &refusing{}
+	s := newScene(t, func(e *Env) { e.Listener = r }).floor()
+	p := s.player()
+	p.hold("stone", 1)
+	r.placed = func(Place) { p.hands[0] = item.Stack{} }
+	p.click(p3(0, 0, 2), geom.Up)
+	s.expect(p3(0, 1, 2), "air")
+	r.placed = func(Place) { p.hold("oak_planks", 5) }
+	p.hold("stone", 1)
+	p.click(p3(1, 0, 2), geom.Up)
+	s.expect(p3(1, 1, 2), "air")
+	if p.holds() != "5 oak_planks" {
+		t.Errorf("the hand holds %q", p.holds())
+	}
+}
+
+// TestNothingFallsOutWhenAPluginSaysSo: it has put what was in the chest into the inventory of the player.
+func TestNothingFallsOutWhenAPluginSaysSo(t *testing.T) {
+	r := &refusing{}
+	s := newScene(t, func(e *Env) { e.Listener = r }).floor()
+	p := s.player()
+	at := p3(0, 1, 2)
+	for _, drops := range []bool{true, false} {
+		r.drops = &drops
+		s.put(at, "chest")
+		s.l.peek(at).Inventory.Set(3, item.Stack{Item: s.data.ID("minecraft:item", "minecraft:stone"), Count: 7})
+		before := s.crowd.dropped["stone"]
+		if !s.b.breakBy(p, at) {
+			t.Fatal("the chest stays")
+		}
+		if n := s.crowd.dropped["stone"] - before; (n > 0) != drops {
+			t.Errorf("drops %t: %d stones fall out", drops, n)
+		}
+	}
+	p.creative, r.drops = true, nil
+	s.put(at, "chest")
+	s.l.peek(at).Inventory.Set(3, item.Stack{Item: s.data.ID("minecraft:item", "minecraft:stone"), Count: 7})
+	before := s.crowd.dropped["stone"]
+	if s.b.breakBy(p, at); s.crowd.dropped["stone"] == before {
+		t.Error("in creative mode nothing falls out of a chest")
+	}
 }
 
 // Only what the item in the hand did counts as its use.
@@ -878,5 +953,30 @@ func TestListenersHearOfBeacons(t *testing.T) {
 	s.b.Set(s.l.Level, p3(3, 2, 3), block.Air, true)
 	if !slices.Equal(x.on, []bool{true, false}) {
 		t.Errorf("a beacon shines %v", x.on)
+	}
+}
+
+// Which side a player looks at most follows from the yaw of the last tick and the pitch of now. What only turns takes both from now.
+func TestBlocksFaceTheLookOfTheLastTick(t *testing.T) {
+	const west, north, down = 90, 180, 60
+	for _, c := range []struct {
+		item            string
+		was, yaw, pitch float32
+		want            string
+	}{
+		{"observer", west, north, 0, "observer[facing=west]"},
+		{"observer", north, north, 0, "observer[facing=north]"},
+		{"observer", west, north, down, "observer[facing=down]"},
+		{"observer", north, west, 0, "observer[facing=north]"},
+		{"chest", west, north, 0, "chest[facing=south]"},
+		{"chest", west, north, down, "chest[facing=south]"},
+	} {
+		s := newScene(t).floor()
+		p := s.player()
+		p.stand(4.5, 1, 4.5, c.yaw, c.pitch)
+		p.faced = c.was
+		p.hold(c.item, 5)
+		p.click(p3(3, 0, 3), geom.Up)
+		s.expect(p3(3, 1, 3), c.want)
 	}
 }
