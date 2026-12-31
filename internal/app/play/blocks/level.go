@@ -32,6 +32,7 @@ type level struct {
 	way       face         // in which the power flows that the wire at work gets
 	events    []blockEvent // waiting for the block event stage
 	announced map[blockEvent]struct{}
+	balked    []pos // pistons that a listener has stopped in this tick
 	bodies    []*entity.Entity
 	tickers   []*ticker
 	sleepers  sleepers

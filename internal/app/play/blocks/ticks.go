@@ -257,7 +257,8 @@ func (b *Blocks) runBlockEvents(*tick.Tick) {
 		for i := 0; i < len(l.events); i++ {
 			e := l.events[i]
 			s, ok := l.world.Get(e.at)
-			if ok && !b.active(l.Level, e.at.Chunk()) {
+			// Who is told of a piston may give it reason to try again as often as it does.
+			if ok && (!b.active(l.Level, e.at.Chunk()) || slices.Contains(l.balked, e.at)) {
 				l.events[later] = e
 				later++
 				continue
@@ -271,7 +272,7 @@ func (b *Blocks) runBlockEvents(*tick.Tick) {
 				l.show(e, s, unseen)
 			}
 		}
-		l.events = l.events[:later]
+		l.events, l.balked = l.events[:later], l.balked[:0]
 	})
 }
 
