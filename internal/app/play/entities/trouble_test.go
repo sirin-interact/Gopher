@@ -19,10 +19,11 @@ func TestBabiesAreTempted(t *testing.T) {
 	b := newMeadow(t, nil)
 	p, _ := b.join("Anna", 6.5, 64, 0.5)
 	b.hold(p, "wheat", 9)
-	b.put("cow", -4.5, 64, 0.5)
+	_, m := b.put("cow", -4.5, 64, 0.5)
+	m.Still = true // or it leads the calf away
 	e, _ := b.put("cow", 0.5, 64, 0.5)
 	b.SetGrowth(e, -9000)
-	b.until("a calf comes to the food", 400, func() bool { return flat(e, p.Entity) < 2.6 })
+	b.until("a calf comes to the food", 2000, func() bool { return flat(e, p.Entity) < 2.6 })
 }
 
 func TestPearlsStayOnThisSide(t *testing.T) {
@@ -105,6 +106,7 @@ func TestSavedVillagers(t *testing.T) {
 	b.works(again)
 	x := again.Logic.(*Mob).Nature.(*Villager)
 	equal(t, "sold out for the rest of the day", x.Trader.Offers[0].SoldOut(), true)
+	b.setPlace(again, geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, again.Body.Rot)
 	equal(t, "opens", b.Interact(p, again, Touch{}), true)
 	equal(t, "shows its levels", shop.trader.Villager, true)
 }

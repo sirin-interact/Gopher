@@ -134,6 +134,7 @@ type Hit struct {
 	Amount  float32
 	Refused bool // it does nothing unless a listener takes this back
 	Warded  bool // it does nothing by the rules of the game, so an explosion still pushes who is hit
+	Unseen  bool // clients hear nothing of it
 
 	// Done is told when a hit on a living being is over, also when a shield held off all of it. It hears nothing of hits that
 	// somebody refused, or of those on stands and things. Nil when nobody asks.
@@ -163,6 +164,7 @@ type Death struct {
 	Next       Legacy
 	Health     float64 // of who lives on after all
 	Cry        Cry
+	Unseen     bool // clients do not see it fall
 
 	shed  [gearSlots]bool // pieces of equipment that are among the drops
 	worth int32           // what a catalyst gets out of it, also when no player had a part in it

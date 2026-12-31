@@ -129,7 +129,9 @@ type busy interface {
 
 // Rewrite gives an entity the state that c describes. Its identity, its place and its riders stay.
 func (s *Entities) Rewrite(e *entity.Entity, c *nbt.Compound) error {
-	fresh, err := s.Load(c)
+	last := s.last
+	fresh, err := s.revive(c)
+	s.last = last // it never comes into the world: the next being gets its number
 	if err != nil {
 		return err
 	}
@@ -140,7 +142,11 @@ func (s *Entities) Rewrite(e *entity.Entity, c *nbt.Compound) error {
 	if x := villagerOf(e); x != nil {
 		claims = x.Mind.spots()
 	}
-	mob := bodyOf(fresh) != nil
+	now := bodyOf(fresh)
+	mob := now != nil
+	if was := bodyOf(e); mob && was != nil {
+		settlesJob(s, fresh, was.Nature, now.Nature)
+	}
 	for i, v := range fresh.Meta {
 		if v == nil && (e.Meta[i] == nil || mob && s.unsaid[e.Type][i]) {
 			continue

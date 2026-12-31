@@ -128,7 +128,6 @@ type Shove string
 const (
 	ShovedByHit    Shove = "ENTITY_ATTACK"
 	ShovedByDamage Shove = "DAMAGE"
-	ShovedByShield Shove = "SHIELD_BLOCK"
 )
 
 func (Quiet) Taking(_ *Player, _ *entity.Entity, st item.Stack, _ int32) (item.Stack, bool) {

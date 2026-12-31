@@ -90,6 +90,15 @@ func (s *Entities) award(l *tick.Level, at geom.Vec3, points int32, from orbOrig
 	}
 }
 
+// awardWhole drops experience points as one orb, however many they are.
+func (s *Entities) awardWhole(l *tick.Level, at geom.Vec3, points int32) {
+	if s.rooms[l.Index].set.MergeOrbs > 0 {
+		s.Award(l, at, points)
+	} else if points > 0 {
+		s.enter(s.newOrb(at, points), l)
+	}
+}
+
 func orbSize(points int32) int32 {
 	for _, size := range orbSizes {
 		if points >= size {

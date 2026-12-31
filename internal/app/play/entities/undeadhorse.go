@@ -30,7 +30,7 @@ func (x *SkeletonHorse) show(s *Entities, e *entity.Entity) {
 func undeadHorseKind(voice string, meals []steedMeal, diet key.Key, wild bool) *species {
 	k := mountable(animal(voice, 1.2, 1.25, 1, diet), &riding{holds: steedHolds, pace: horsePace, leaps: horseLeaps})
 	k.goals = []goal{
-		staysAfloat(0), steedBucks(1, steedHurry), mountPanics(1, steedHurry), tempted(3, 1.25), heels(4, 1), followsParent(4, 1), stroll(5, 1), watches(6, 6), glances(7), horseIdles(6),
+		staysAfloat(0), steedBucks(1, steedHurry), mountPanics(1, steedHurry), tempted(3, 1.25), followsParent(4, 1), stroll(5, 1), watches(6, 6), glances(7), horseIdles(6),
 	}
 	k.nature = func() nature { return &Steed{} }
 	k.born, k.breeds, k.gills = undeadHorseBorn, false, true

@@ -193,7 +193,8 @@ func (s *Entities) StopUsing(p *Player) {
 	if p.using.what != idle {
 		st := p.using.st
 		p.using = using{}
-		p.SetFlag(s.known.living, usesItem|otherHand, false)
+		p.SetFlag(s.known.living, usesItem, false)
+		p.SetFlag(s.known.living, otherHand, false)
 		if s.audible(st) {
 			s.noise(p.Entity, noise.UseFinish)
 		}
@@ -753,8 +754,9 @@ func (s *Entities) guards(e *entity.Entity, src *Source, h *hurt, amount float32
 	return min(blocked, amount), blocked > 0
 }
 
-// blocks wears off a shield that has stopped a hit, and throws those back who hit with their hands.
-func (s *Entities) blocks(p *Player, src *Source, amount, blocked float32) {
+// blocks wears off a shield that has stopped a hit. Those who hit with their hands are not pushed, but an axe disables the shield.
+// Hits shortly after another one wear it off, too, but without the sound.
+func (s *Entities) blocks(p *Player, src *Source, amount, blocked float32, heard bool) {
 	e, st, slot := p.Entity, p.using.st, p.slot(p.using.off)
 	about := s.compoundPart(st, shieldPart)
 	if amount > 0 {
@@ -766,21 +768,18 @@ func (s *Entities) blocks(p *Player, src *Source, amount, blocked float32) {
 		points := math.Floor(decimal(wear, "base", 0) + decimal(wear, "factor", 1)*float64(amount))
 		s.blunt(p, slot, st, int32(min(max(points, 0), math.MaxInt32/2)))
 	}
-	if name, ok := soundOf(first(about.Get("block_sound"))); ok {
+	if name, ok := soundOf(first(about.Get("block_sound"))); ok && heard {
 		s.play(e, name, 1, 0.8+s.rand.Float32()*0.4, true)
 	}
 	by := src.By
-	if missile, _ := entityLogic[*Projectile](src.Direct); by != nil && missile == nil && alive(by) && (src.Direct == nil || src.Direct == by) {
-		if l := LivingOf(by); l != nil {
-			s.Knock(by, l, e, ShovedByShield, 0.5, e.Body.Pos.X-by.Body.Pos.X, e.Body.Pos.Z-by.Body.Pos.Z)
-			seconds := decimal(s.compoundPart(held(by), weaponPart), "disable_blocking_for_seconds", 0) * decimal(about, "disable_cooldown_scale", 1)
-			ticks := int32(min(seconds*perSecond, math.MaxInt32))
-			if ticks > 0 && s.env.Listener.Disabling(p, by, &ticks) {
-				s.rest(p, st, s.groupOf(st), ticks)
-				s.StopUsing(p)
-				if name, ok := soundOf(first(about.Get("disabled_sound"))); ok {
-					s.play(e, name, 0.8, 0.8+s.rand.Float32()*0.4, true)
-				}
+	if missile, _ := entityLogic[*Projectile](src.Direct); by != nil && missile == nil && LivingOf(by) != nil && alive(by) && (src.Direct == nil || src.Direct == by) {
+		seconds := decimal(s.compoundPart(held(by), weaponPart), "disable_blocking_for_seconds", 0) * decimal(about, "disable_cooldown_scale", 1)
+		ticks := int32(min(seconds*perSecond, math.MaxInt32))
+		if ticks > 0 && s.env.Listener.Disabling(p, by, &ticks) {
+			s.rest(p, st, s.groupOf(st), ticks)
+			s.StopUsing(p)
+			if name, ok := soundOf(first(about.Get("disabled_sound"))); ok {
+				s.play(e, name, 0.8, 0.8+s.rand.Float32()*0.4, true)
 			}
 		}
 	}

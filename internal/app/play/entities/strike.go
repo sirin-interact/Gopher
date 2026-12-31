@@ -2,6 +2,7 @@ package entities
 
 import (
 	"math"
+	"slices"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/feat"
@@ -34,23 +35,45 @@ const (
 	early       = 5 // ticks that a hit may come before a weapon is ready for it
 	lagReach    = 3 // blocks that a client may be ahead
 	halfSwing   = 0.5
+	swingAgain  = 4  // ticks after which others see the next swing of a mob
 	mostAttacks = 20 // ticks per second
 )
 
-// swing shows others how a being moves its main hand.
-func (s *Entities) swing(e *entity.Entity) {
+// swing shows others how a mob moves its main hand, unless the hand has only begun to move.
+func (s *Entities) swing(e *entity.Entity, m *Mob) {
+	if s.clock < m.swung {
+		return
+	}
+	m.swung = s.clock + swingAgain
 	s.env.Audience.Watchers(e, &out.Animation{ID: int32(e.ID), Code: out.SwingMain})
+}
+
+const wavesFor = 3 // ticks of a swing, during which the next one does not show
+
+// waves shows the arm of a player who does something that clients do not foresee. They tell no swing of their own then.
+func (s *Entities) waves(p *Player, slot int) {
+	if s.clock < p.waving {
+		return
+	}
+	p.waving = s.clock + wavesFor
+	m := &out.Animation{ID: int32(p.ID), Code: out.SwingMain}
+	if slot == p.slot(true) {
+		m.Code = out.SwingOff
+	}
+	if p.send(m); slices.Contains(s.data.Packets["play.serverbound"], "swing") {
+		s.env.Audience.Watchers(p.Entity, m)
+	}
 }
 
 // strikes is a hit with a mob's own hands, or with what it holds.
 func strikes(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	if alive(s.roomOf(e).ents.ByID(d.other)) {
-		s.swing(e)
+		s.swing(e, m)
 		hits(s, e, m, d)
 	}
 }
 
-// hits is strikes of somebody whose arm nobody sees moving.
+// hits is strikes of somebody whose arm nobody sees moving, such as those that bite.
 func hits(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	o := s.roomOf(e).ents.ByID(d.other)
 	if !alive(o) {

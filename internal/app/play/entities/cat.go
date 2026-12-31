@@ -15,36 +15,32 @@ type Cat struct {
 	Pet
 	stalker
 
-	spot  geom.BlockPos // the block it wants to sit on
+	perch perching
+	there bool // on a block that it has chosen
 	pose  catPose
 	posed catPose // that others see
-	seat          // on a block
+	seat          // on a block, as others see it
 	abed  int32   // ticks that it has been with its sleeping owner
-	slept int32   // ticks that its owner has slept, as far as it knows
+	slept bool    // its owner beside it
 }
 
-// catPose is how a cat rests that nobody has told to.
+// catPose is how a cat rests beside its owner.
 type catPose uint8
 
 const (
-	catStands catPose = iota
-	catPerches
-	catNestles // before it lies down beside its owner
+	catStands  catPose = iota
+	catNestles         // before it lies down beside its owner
 	catLies
 )
 
 const (
-	catOdds      = 3 // one of so many fish tames
-	catMeal      = 1 // health for each point of nutrition
-	catSeek      = 4 // blocks to what it sits on
-	catSeekPause = 40
-	catTires     = 200 // ticks to get there
-	catSitsLeast = 600 // ticks
-	catSitsMore  = 1200
-	catBegPause  = 100
-	catPurrPause = 40
-	catPurreows  = 4   // one of so many calls
-	catPurrSoft  = 0.2 // least volume beside its owner
+	catOdds       = 3 // one of so many fish tames
+	catMeal       = 1 // health for each point of nutrition
+	catBegPause   = 100
+	catPurrPause  = 5
+	catPurreows   = 4   // one of so many calls
+	catPurrLoud   = 0.6 // volume beside its owner
+	catPurrVaries = 0.4
 
 	catDyes key.Key = "minecraft:cat_collar_dyes"
 )
@@ -53,10 +49,10 @@ func newCat(f *petFinds) *species {
 	return &species{
 		goals: []goal{
 			staysAfloat(0), petStaysDown(), petPanics(1, 1.5), petSits(2), catGoesToBed(2), petWhen(stalkLured(3, petStray), petStray),
-			shunsPlayers(4, stalkAwe, stalkUsual, stalkFast, func(t *thought, _ *Player) bool { return petStray(t) }), heels(4, 1),
-			petFollows(5, 1, 5, 10), catSitsOnBlocks(6), stalkPrey(7), breeds(8, stalkUsual), stroll(9, stalkUsual), watches(10, 10),
+			shunsPlayers(4, stalkAwe, stalkUsual, stalkFast, func(t *thought, _ *Player) bool { return petStray(t) }),
+			petFollows(5, 1, 5, 10), catSitsOnBlocks(6), leapsAt(7, stalkHop), stalkPrey(8), breeds(9, stalkUsual), stroll(10, stalkUsual), watches(11, 10),
 		},
-		hunts: []goal{onlyWhen(petStray, huntsAny(2, 10, &f.catPrey, f.stalkNear))},
+		hunts: []goal{onlyWhen(petStray, huntsAny(2, huntOdds, &f.catPrey, f.stalkNear))},
 		costs: path.Plain, act: catLives, voice: "cat", loud: 1, calls: 120, worth: 1, diet: "minecraft:cat_food", grazes: true, breeds: true,
 		nature: func() nature { return &Cat{Pet: Pet{Collar: petRed, finds: f}} },
 		hooks:  hooks{spares: sparesOwn, uses: catUses, bears: catBears, wounded: catWounded, pairs: catPairs, sound: catSound, even: true},
@@ -67,7 +63,8 @@ func (x *Cat) takesOver(s *Entities, was nature) {
 	x.Pet.takesOver(s, was)
 	x.stalker.takesOver(s, was)
 	if old, ok := was.(*Cat); ok {
-		x.spot, x.pose, x.seat = old.spot, old.pose, old.seat
+		x.perch, x.there = old.perch, old.there
+		x.pose, x.seat, x.abed, x.slept = old.pose, old.seat, old.abed, old.slept
 	}
 }
 
@@ -95,8 +92,7 @@ func catSound(m *Mob, sound string) (key.Key, float32, float32) {
 	case m.mind.dice.below(catPurreows) == 0:
 		sound = "purreow"
 	}
-	name, lilt := x.voice.of(m, sound)
-	return name, 1, lilt
+	return x.voice.of(m, sound), 1, 1
 }
 
 // catPairs reports whether two cats can have kittens: one of them at least has to stand.
@@ -143,15 +139,15 @@ func catLives(t *thought) {
 	petHeeds(t)
 	stalkMoves(t)
 	x.waits(t)
-	if x.pose != x.posed {
+	if x.pose != x.posed || x.there != x.seat.wants {
 		t.plan(deed{do: catShows})
 	}
 	beat := t.e.Age + int32(t.e.ID)
 	if x.lured && beat%catBegPause == 0 {
 		t.plan(deed{do: catSays, name: "beg_for_food", n: 1})
 	}
-	if x.abed > 0 && beat%catPurrPause == 0 {
-		t.plan(deed{do: catSays, name: "purr", n: float32(catPurrSoft + t.m.mind.dice.share()*(1-catPurrSoft))})
+	if x.abed > 0 && t.e.Age%catPurrPause == 0 {
+		t.plan(deed{do: catSays, name: "purr", n: float32(catPurrLoud + catPurrVaries*(t.m.mind.dice.share()-t.m.mind.dice.share()))})
 	}
 	if !x.owned() {
 		petStrays(t)
@@ -164,7 +160,7 @@ func catShows(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	if x.sits && (x.Sits || x.alone) {
 		x.down, x.seat = true, seat{}
 	}
-	s.settles(e, m, x.pose == catPerches)
+	s.settles(e, m, x.there)
 	if x = e.Logic.(*Mob).Nature.(*Cat); x.refused() {
 		x.stays()
 		x.seat = seat{}
@@ -173,7 +169,7 @@ func catShows(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 
 // catSays makes a sound at its own pitch.
 func catSays(s *Entities, e *entity.Entity, m *Mob, d *deed) {
-	if name, _ := petOf(m).voice.of(m, string(d.name)); name != "" {
+	if name := petOf(m).voice.of(m, string(d.name)); name != "" {
 		s.play(e, name, d.n, 1, true)
 	}
 }
@@ -201,59 +197,29 @@ func (s *Entities) catSeats() []registry.State {
 	return fit
 }
 
-// catSitsOnBlocks takes a tame cat to a block that it likes, where it stays for a while.
-func catSitsOnBlocks(rank int8) goal {
-	fits := func(t *thought, at geom.BlockPos) bool {
-		state, _ := t.w.room.Blocks.Get(at)
-		above, _ := t.w.room.Blocks.Get(geom.BlockPos{X: at.X, Y: at.Y + 1, Z: at.Z})
-		return isOne(t.m.Nature.(*Cat).finds.perches, state) && t.w.s.data.States[above].Flags&registry.Air != 0
-	}
-	arrived := func(t *thought, at geom.BlockPos) bool {
-		p := middle(at)
-		return t.b.OnGround && t.b.Pos.Y > p.Y && petNear(geom.Vec3{X: t.b.Pos.X, Y: p.Y, Z: t.b.Pos.Z}, p, 0.6)
-	}
-	return goal{name: "cat_sit_on_block", rank: rank, uses: walks | looks | jumps, begin: func(t *thought) bool {
-		x := t.m.Nature.(*Cat)
-		if (t.e.Age+int32(t.e.ID))%catSeekPause != 0 || !x.owned() || x.Sits {
-			return false
-		}
-		at, ok := t.seek(catSeek, 0, x.finds.perches)
-		if !ok || !fits(t, at) || !t.mayLook() {
-			return false
-		}
-		x.spot = at
-		t.m.mind.watching, t.m.mind.rest = catTires/2, 0
-		return t.climbsOnto(at)
-	}, stay: func(t *thought) bool {
-		x := t.m.Nature.(*Cat)
-		return x.owned() && !x.Sits && t.m.mind.watching > 0 && fits(t, x.spot)
-	}, run: func(t *thought) {
-		x, m := t.m.Nature.(*Cat), &t.m.mind
-		m.watching--
-		if !arrived(t, x.spot) {
-			if x.pose = catStands; !t.walking() && t.mayLook() {
-				t.climbsOnto(x.spot)
-			}
-			return
-		}
-		if t.halt(); x.pose == catStands {
-			m.watching = (catSitsLeast + m.dice.below(catSitsMore)) / 2
-			state, _ := t.w.room.Blocks.Get(x.spot)
-			if x.pose = catPerches; t.w.s.data.BlockOf(state).Property("part") >= 0 {
-				x.pose = catLies
-			}
-		}
-	}, end: func(t *thought) {
-		t.m.Nature.(*Cat).pose = catStands
-		t.halt()
-	}}
+// catSeat reports whether a cat can sit on a block: one that it likes, with nothing on top.
+func catSeat(t *thought, at geom.BlockPos) bool {
+	state, _ := t.w.room.Blocks.Get(at)
+	above, _ := t.w.room.Blocks.Get(geom.BlockPos{X: at.X, Y: at.Y + 1, Z: at.Z})
+	return isOne(t.m.Nature.(*Cat).finds.perches, state) && t.w.s.data.States[above].Flags&registry.Air != 0
 }
 
-// climbsOnto looks for a way to the top of a block.
-func (t *thought) climbsOnto(at geom.BlockPos) bool {
-	at.Y++
-	t.walk(middle(at), 1, 0)
-	return t.looked && t.walking()
+// catSitsOnBlocks lets a tame cat sit on a block that it likes.
+func catSitsOnBlocks(rank int8) goal {
+	may := func(x *Cat) bool { return x.owned() && !x.Sits }
+	return goal{name: "cat_sit_on_block", rank: rank, uses: walks | jumps, each: true, begin: func(t *thought) bool {
+		x := t.m.Nature.(*Cat)
+		return may(x) && x.perch.begins(t)
+	}, stay: func(t *thought) bool {
+		x := t.m.Nature.(*Cat)
+		return may(x) && x.perch.goesOn(t)
+	}, run: func(t *thought) {
+		x := t.m.Nature.(*Cat)
+		x.there = x.perch.sits(t)
+	}, end: func(t *thought) {
+		t.m.Nature.(*Cat).there = false
+		t.halt()
+	}}
 }
 
 // --- what players do with it --------------------------------------------------------------------------------------------
@@ -275,7 +241,7 @@ func catUses(s *Entities, c *click) (done, swings bool) {
 		}
 		return true, true
 	case x.Owner != c.p.UUID:
-		return eats, false
+		return eats, s.petFeeds(c)
 	case s.petDyes(c, catDyes), s.petHeals(c, catMeal), s.petFeeds(c):
 		return true, true
 	}

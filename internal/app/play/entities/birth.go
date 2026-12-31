@@ -42,11 +42,9 @@ func (s *Entities) newLogic(e *entity.Entity) *Mob {
 	m := &Mob{Living: newLiving(s.data, e.Type), kind: s.kinds[e.Type], reins: reins{driven: neverDriven}}
 	m.mind.dice, m.mind.noted, m.awake, m.wild = dice(s.rand.Uint64()), -1, s.clock, true
 	e.Logic = m
+	e.SetInt(s.known.air, m.Air)
 	_, m.eyes = s.Types.Size(e.Type, e.Body.Pose, false)
 	if m.kind != nil {
-		if m.kind.calls > 0 && !m.kind.prompt {
-			m.mind.quiet = -m.mind.dice.below(m.kind.calls)
-		}
 		if m.kind.nature != nil {
 			m.Nature = m.kind.nature()
 		}
@@ -211,9 +209,11 @@ func (s *Entities) finish(e *entity.Entity, l *tick.Level, why Reason) {
 
 func (s *Entities) finishOneOf(e *entity.Entity, l *tick.Level, why Reason, lot float64) {
 	m := e.Logic.(*Mob)
-	m.Modify(s.known.followRange, out.Modifier{Key: bonusKey, Amount: (s.rand.Float64() - s.rand.Float64()) * sightBonus, Op: addBase}, false)
-	if s.rand.Float64() < leftHanded {
-		e.Extra.PutBool("LeftHanded", true)
+	if m.kind == nil || !m.kind.alike {
+		m.Modify(s.known.followRange, out.Modifier{Key: bonusKey, Amount: (s.rand.Float64() - s.rand.Float64()) * sightBonus, Op: addBase}, false)
+		if s.rand.Float64() < leftHanded {
+			e.Extra.PutBool("LeftHanded", true)
+		}
 	}
 	at := blockAt(e.Body.Pos)
 	biome := registry.None

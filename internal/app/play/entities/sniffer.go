@@ -69,7 +69,7 @@ func snifferKind() *species {
 	k := animal("sniffer", 2, 1.25, 1.25, "minecraft:sniffer_food")
 	k.nature = func() nature { return &Sniffer{} }
 	k.goals = []goal{
-		staysAfloat(0), panics(1, 2), breeds(2, 1), tempted(3, 1.25), heels(4, 1), snifferSearches(4), stroll(5, 1), watches(6, 6), glances(7),
+		staysAfloat(0), panics(1, 2), breeds(2, 1), tempted(3, 1.25), snifferSearches(4), stroll(5, 1), watches(6, 6), glances(7),
 	}
 	k.costs[path.Water] = -1
 	k.act, k.lays, k.bears, k.sound = snifferWaits, snifferLays, snifferBears, snifferSound

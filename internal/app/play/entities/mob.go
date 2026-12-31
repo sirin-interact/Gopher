@@ -2,6 +2,7 @@ package entities
 
 import (
 	"math"
+	"slices"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/tick"
@@ -40,6 +41,7 @@ type Mob struct {
 	reins    reins
 	dash     dash
 	awake    uint64 // tick until which it does not doze
+	swung    uint64 // tick from which on others see it swing again
 	mind     mind
 	eyes     float32 // height above its feet
 	powers   powers
@@ -92,6 +94,8 @@ func (t *thought) rests() bool {
 // settleDown remembers how a being stands when it does not move.
 func (t *thought) settleDown() {
 	m, b := t.m, t.b
+	dx, dz := b.Pos.X-t.e.Body.Pos.X, b.Pos.Z-t.e.Body.Pos.Z
+	m.mind.went += math.Sqrt(dx*dx + dz*dz)
 	stands := b.OnGround && m.ground.Supported && m.fluids.Water <= 0 || t.sleeps && (t.atHome() || m.kind.roams >= flies) && b.Vel.Y == 0
 	m.rest.now = stands && !m.rest.hurts && b.Pos == t.e.Body.Pos && b.Vel.X == 0 && b.Vel.Z == 0 && m.fluids.Lava <= 0 && !m.clings && m.grip == (geom.Vec3{})
 	if m.rest.now {
@@ -254,7 +258,9 @@ func (t *thought) live() {
 	case t.sleeps:
 		t.labors()
 		t.startles()
-	case m.Dead(), m.Still && !led, m.kind.lifeless:
+	case m.Dead(), m.kind.lifeless:
+	case m.Still && !led:
+		t.speak()
 	case led:
 		t.obeys()
 	case m.Dull:
@@ -264,6 +270,7 @@ func (t *thought) live() {
 	}
 	if e.Vehicle != 0 {
 		t.bids()
+		t.douses(m.fluids.Water > 0)
 		return // it goes where its vehicle goes
 	}
 	if fixed {
@@ -411,13 +418,13 @@ func (t *thought) suffer(rests bool) {
 			t.hurt(drowning, drownDamage)
 		}
 	}
-	if m.kind.burns && !m.shaded && m.fluids.Water <= 0 && w.room.grants(w.s.says.burns, blockAt(b.Pos)) && m.mind.dice.below(sunOdds) == 0 {
-		if at := blockAt(geom.Vec3{X: b.Pos.X, Y: b.Pos.Y + float64(m.eyes), Z: b.Pos.Z}); w.room.Open(at) && !w.s.rained(w.room, at) {
+	if m.kind.burns && !m.shaded && m.fluids.Water <= 0 && m.grip != snowGrip && m.grip != webGrip && w.room.scorch > 0 && m.mind.dice.share() < w.room.scorch && w.room.grants(w.s.says.burns, blockAt(b.Pos)) {
+		if at := b.Pos; w.room.Open(blockAt(geom.Vec3{X: at.X, Y: at.Y + float64(m.eyes), Z: at.Z})) && !w.s.soaked(w.room, b) {
 			t.plan(deed{do: feelsTheSun})
 		}
 	}
 	if m.Fire > 0 {
-		if w.s.Types.Info(t.e.Type).FireImmune || m.fluids.Water > 0 {
+		if w.s.Types.Info(t.e.Type).FireImmune {
 			m.Fire = 0
 		} else {
 			if m.Fire%burnEvery == 0 && m.fluids.Lava <= 0 {
@@ -460,21 +467,24 @@ func (t *thought) bear(f *felt) {
 	if f.thorns > 0 && max(math.Abs(b.Pos.X-t.e.Body.Pos.X), math.Abs(b.Pos.Z-t.e.Body.Pos.Z)) >= scratches {
 		t.hurt(berryBush, f.thorns)
 	}
-	if f.wet {
-		m.Fire = 0
-	} else if m.Fire > 0 && (f.snowed || w.s.soaked(w.room, b)) {
-		if m.Fire = 0; f.snowed {
-			t.plan(deed{do: meltsSnow, at: middle(f.snow)})
-		}
+	if t.douses(f.wet || f.snowed) && f.snowed {
+		t.plan(deed{do: meltsSnow, at: middle(f.snow)})
 	}
+}
+
+// douses puts out the flames on a being that is wet, or that rain falls on. It reports whether there were any.
+func (t *thought) douses(wet bool) bool {
+	if t.m.Fire <= 0 || t.m.Dead() || !wet && !t.w.s.soaked(t.w.room, t.b) {
+		return false
+	}
+	t.m.Fire = 0
+	t.plan(deed{do: fizzles})
+	return true
 }
 
 const sole = 0.2 // how far below the feet the block is that carries somebody
 
-const (
-	sunOdds = 25 // one of so many ticks in the sun sets on fire
-	sunFire = 8 * 20
-)
+const sunFire = 8 * 20
 
 // feelsTheSun burns those who cannot stand it. A helmet protects them until it breaks.
 func feelsTheSun(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
@@ -516,7 +526,7 @@ func (t *thought) speak() {
 	}
 	if m.quiet++; m.quiet > 0 && m.dice.below(1000) < m.quiet {
 		m.quiet = -t.m.kind.calls
-		if _, far := t.nearest(); far < sq(int32(soundReach*max(t.m.kind.loud, 1))) {
+		if t.heard(t.m.kind.loud) {
 			t.plan(deed{do: speaks})
 		}
 	}
@@ -665,6 +675,13 @@ func (t *thought) nearest() (*Player, float64) {
 	return t.near, t.far
 }
 
+// heard reports whether anybody hears a sound of a being. Those whom beings do not notice hear them, too.
+func (t *thought) heard(loud float32) bool {
+	reach := sq(int32(soundReach * max(loud, 1)))
+	_, far := t.nearest()
+	return far < reach || slices.ContainsFunc(t.w.room.unseen, func(at geom.Vec3) bool { return between(at, t.e.Body.Pos) < reach })
+}
+
 // meets finds out whether one of some players is closer than all before.
 func (t *thought) meets(list []human) {
 	best := -1
@@ -680,8 +697,8 @@ func (t *thought) meets(list []human) {
 
 const (
 	leastApart = 0.01
-	shove      = float64(float32(0.05)) * 2 // both of a pair push each other
-	mostPushes = 8                          // beings that push one in a tick
+	shove      = float64(float32(0.05)) // of each of a pair to both, but a player only gives way
+	mostPushes = 8                      // beings that push one in a tick
 	crampedHit = 6
 )
 
@@ -690,11 +707,8 @@ func (t *thought) crowd() {
 	if t.sleeps || t.m.Dead() || t.m.apart() {
 		return
 	}
-	climbs := t.climbs(t.b)
-	if climbs && !t.w.room.set.CrampedClimbers {
-		return
-	}
-	if x, ok := t.m.Nature.(*Creaking); ok && x.held { // by a look
+	budges := t.w.s.budges(t.w.room, t.e, t.m, t.b)
+	if !budges && (t.m.transfixed() || !t.w.room.set.CrampedClimbers && t.climbs(t.b)) {
 		return
 	}
 	others, most, pushed := int32(0), t.w.room.cramming, t.w.room.set.Pushes
@@ -710,10 +724,10 @@ func (t *thought) crowd() {
 		if ghost && (m == nil || m.kind == nil || m.kind.ghosts) {
 			return true
 		}
-		if others++; others <= pushed && !climbs && len(t.e.Riders) == 0 && (isPlayer(o) || !t.w.room.set.OnlyPlayersPush) {
-			strength := shove
+		if others++; others <= pushed && budges && (isPlayer(o) || !t.w.room.set.OnlyPlayersPush) {
+			strength := pushOf(o)
 			if ghost || m != nil && m.kind != nil && m.kind.ghosts {
-				strength /= 2 // only one of them pushes
+				strength = shove // only one of them pushes
 			}
 			if t.w.s.hears&Clashes != 0 {
 				t.plan(deed{do: clashes, other: o.ID, n: float32(strength)})
@@ -743,7 +757,7 @@ func (s *Entities) Jostle(e *entity.Entity, b *entity.Body) (push geom.Vec3) {
 	})
 	for _, o := range touched {
 		if alive(o) && s.clash(e, o) {
-			push = plus(push, apart(b.Pos, o.Body.Pos, shove))
+			push = plus(push, apart(b.Pos, o.Body.Pos, 2*shove)) // a player does not lean into those that are moved from elsewhere
 		}
 	}
 	return push
@@ -790,6 +804,22 @@ func apart(a, b geom.Vec3, strength float64) geom.Vec3 {
 	return geom.Vec3{X: x * f, Z: z * f}
 }
 
+// pushOf returns how strongly a being pushes others. A player pushes half as much, and gets the other half itself.
+func pushOf(by *entity.Entity) float64 {
+	if isPlayer(by) {
+		return shove
+	}
+	return 2 * shove
+}
+
+// budges reports whether others can push a being, whose body is b in this tick.
+func (s *Entities) budges(r *room, e *entity.Entity, m *Mob, b *entity.Body) bool {
+	return len(e.Riders) == 0 && !m.transfixed() && !(m.kind.lifeless && s.immovable(e)) && !s.holdsOn(r, m, b)
+}
+
+// transfixed reports whether the look of somebody keeps a being in its place.
+func (m *Mob) transfixed() bool { x, ok := m.Nature.(*Creaking); return ok && x.held }
+
 // pushes reports whether an entity stands in the way of beings.
 func pushes(e *entity.Entity) bool {
 	switch l := e.Logic.(type) {
@@ -804,7 +834,9 @@ func pushes(e *entity.Entity) bool {
 }
 
 func (m *Mob) settle(s *Entities, e *entity.Entity) {
-	s.flame(e, m.Fire > 0)
+	if !m.Dead() {
+		s.flame(e, m.Fire > 0)
+	}
 	e.SetInt(s.known.air, m.Air)
 	if m.Love > 0 {
 		m.Love--

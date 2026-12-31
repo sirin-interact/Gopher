@@ -22,8 +22,9 @@ type species struct {
 	nature       func() nature                                                      // nil when there is nothing special about it
 	voice        string                                                             // its sounds are called entity.<voice>.hurt and so on, "" for silence
 	loud         float32
-	calls        int32 // ticks between two calls, at least
-	worth        int32 // experience for whoever kills it
+	calls        int32   // ticks between two calls, at least
+	heels        float64 // pace on a lead, 0 for 1, below that it goes its own ways until the lead pulls
+	worth        int32   // experience for whoever kills it
 	food         []registry.ID
 	diet         key.Key // tag of food
 
@@ -42,7 +43,7 @@ type species struct {
 func animal(voice string, fear, hunger, family float64, diet key.Key) *species {
 	return &species{
 		goals: []goal{
-			staysAfloat(0), panics(1, fear), breeds(2, 1), tempted(3, hunger), heels(4, 1), followsParent(4, family), stroll(5, 1), watches(6, 6), glances(7),
+			staysAfloat(0), panics(1, fear), breeds(2, 1), tempted(3, hunger), followsParent(4, family), stroll(5, 1), watches(6, 6), glances(7),
 		},
 		costs: path.Plain, voice: voice, loud: 0.4, calls: 120, worth: 1, diet: diet, grazes: true, breeds: true,
 	}
@@ -71,7 +72,7 @@ func newKinds() map[string]*species {
 	pig := animal("pig", 1.25, 1.2, 1.1, "minecraft:pig_food")
 	pig.loud = 1
 
-	zombie := monster("zombie", []goal{strikesBack(1, true), huntsPlayers(2, nil), remembers(hunts(3, "AbstractVillager", fierce))}, []goal{fights(3, 1, nil), stroll(7, 1)})
+	zombie := monster("zombie", []goal{strikesBack(1, true), huntsPlayers(2, nil), remembers(hunts(3, "AbstractVillager", fierce))}, []goal{swipes(3, nil, strikePause), stroll(7, 1)})
 	zombie.gills, zombie.burns, zombie.hit, zombie.hurry = true, true, kindles, babySpeed
 
 	skeleton := monster("skeleton", []goal{strikesBack(1, false), huntsPlayers(2, nil)}, []goal{
@@ -148,10 +149,12 @@ func (s *Entities) look(r *room) {
 		r.darkness, r.raining, r.moon = s.env.Sky.Darkness(r.Level), s.env.Sky.Raining(r.Level), moon(s.env.Sky.DayTime(r.Level))
 	}
 	r.learnNow(s)
-	r.humans = r.humans[:0]
+	r.humans, r.unseen = r.humans[:0], r.unseen[:0]
 	for i, p := range r.players {
 		if p.Mode != Spectator && !p.Dead() {
 			r.humans = append(r.humans, human{p.Body.Pos, i})
+		} else {
+			r.unseen = append(r.unseen, p.Body.Pos)
 		}
 	}
 	r.border = border{math.Inf(-1), math.Inf(-1), math.Inf(1), math.Inf(1)}
@@ -161,6 +164,12 @@ func (s *Entities) look(r *room) {
 }
 
 const sunset = 4 // darkness from which on it is no longer day
+
+// sunburn returns how likely the sun sets on fire in a tick, by its light. Rain only makes it darker.
+func sunburn(light uint8) float64 {
+	share := float64(light) / 15
+	return max(share/(4-3*share)-0.4, 0) / 15
+}
 
 // brightness returns the light at a place, 0 to 15. Where it is not known yet it counts as bright.
 func (r *room) brightness(p geom.BlockPos) uint8 {

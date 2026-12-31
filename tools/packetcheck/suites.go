@@ -42,7 +42,7 @@ func suites() map[string]suite {
 			"internal/adapter/pluginhost/ring": {"TestNoBellIsLost", "TestRecordsArriveInOrder"},
 			"internal/adapter/protocol/frame":  {"TestAdmissionAndCollision", "TestReuseAgainstDeflater", "TestConcurrentReuse"},
 			"internal/adapter/protocol/login":  {"TestFormatSwitchInsideOneRead"},
-			network:                            {"TestChunkTunnel", "TestDetour", "TestPluginsPause"},
+			network:                            {"TestChunkTunnel", "TestDetour", "TestPluginsPause", "TestBacklogTakesTurns", "TestFailedSendReleasesClaim"},
 			"tools/bots/capture":               {"TestRoundTrip"},
 		}},
 		"plugins": {map[string][]string{plugins: checks}},
