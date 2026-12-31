@@ -193,7 +193,7 @@ func (s *Entities) pull(p *Player, off bool, st item.Stack) bool {
 	x, uses, slot := e.Logic.(*Projectile), true, p.slot(off)
 	x.shooter, x.Owner, x.rocket.pulls, e.Dim = p.ID, p.UUID, p.ID, p.Dim
 	e.SetInt(s.Types.Slot(rocketClass, "DATA_ATTACHED_TO_TARGET"), int32(p.ID))
-	if !s.env.Listener.Boosting(p, e, st, off, &uses) || !alive(p.Entity) || !s.env.Listener.Launching(e, p.Entity) || p.gone() {
+	if !s.env.Listener.Boosting(p, e, st, off, &uses) || !alive(p.Entity) || !s.env.Listener.Launching(e, p.Entity) || !alive(e) || p.gone() {
 		return false
 	}
 	r := s.roomOf(p.Entity)
@@ -255,7 +255,7 @@ func (s *Entities) setOff(p *Player, slot int, st item.Stack, at geom.Vec3, side
 	}
 	x, thrown := e.Logic.(*Projectile), Throw{Item: st, Uses: true}
 	x.shooter, x.Owner, e.Dim = p.ID, p.UUID, p.Dim
-	if !s.env.Listener.Throwing(p, e, &thrown) || !s.env.Listener.Launching(e, p.Entity) || p.gone() || thrown.Uses && !p.use(slot, st) {
+	if !s.env.Listener.Throwing(p, e, &thrown) || !s.env.Listener.Launching(e, p.Entity) || !alive(e) || p.gone() || thrown.Uses && !p.use(slot, st) {
 		return false
 	}
 	s.enter(e, s.Level(p.Entity))

@@ -285,7 +285,7 @@ func (s *Entities) copperGolemFills(r *room, e *entity.Entity, m *Mob, c chests,
 	if !belongs || !s.still(r, e, m) || m.Gear[MainHand] != st {
 		return false
 	}
-	for slot := 0; slot < slots && st.Count > 0; slot++ {
+	for slot := 0; slot < slots && st.Count > 0 && m.Gear[MainHand] == st; slot++ {
 		there, room := c.ChestSlot(r.Level, at, slot), s.env.Items.StackSize(st)
 		if there.Count > 0 {
 			if !item.Same(there, st) {
