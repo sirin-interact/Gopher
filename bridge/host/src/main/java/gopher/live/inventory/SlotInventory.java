@@ -140,9 +140,7 @@ public abstract class SlotInventory implements Inventory {
             }
             int amount = add(slots, items[i], add(slots, items[i], items[i].getAmount(), false), true);
             if (amount > 0) {
-                ItemStack rest = items[i].clone();
-                rest.setAmount(amount);
-                left.put(i, rest);
+                left.put(i, items[i]);
             }
         }
         return left;
@@ -164,6 +162,9 @@ public abstract class SlotInventory implements Inventory {
             filled.setAmount(most - room + moved);
             slots.set(slot, filled);
             write(slot, filled);
+            if (left > 0) {
+                item.setAmount(left);
+            }
         }
         return left;
     }
@@ -194,9 +195,8 @@ public abstract class SlotInventory implements Inventory {
                 }
             }
             if (wanted > 0) {
-                ItemStack rest = items[i].clone();
-                rest.setAmount(wanted);
-                missing.put(i, rest);
+                items[i].setAmount(wanted);
+                missing.put(i, items[i]);
             }
         }
         return missing;

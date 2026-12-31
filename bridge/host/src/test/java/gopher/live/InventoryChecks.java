@@ -300,6 +300,38 @@ final class InventoryChecks {
         }
     }
 
+    public static void transfersReturnTheRemainingInput() {
+        Inventory chest = Bukkit.createInventory(null, 9);
+        ItemStack[] items = new ItemStack[9];
+        Arrays.fill(items, stones(64));
+        items[0] = stones(60);
+        items[1] = stones(60);
+        chest.setContents(items);
+        ItemStack offer = stones(12);
+        var left = chest.addItem(offer);
+        holds(left.get(0) == offer, "the leftover must be the original stack");
+        same(4, offer.getAmount());
+        same(64, chest.getItem(0).getAmount());
+        same(64, chest.getItem(1).getAmount());
+        ItemStack full = stones(9);
+        holds(chest.addItem(full).get(0) == full, "a full inventory returned a copy");
+
+        chest.clear();
+        ItemStack large = stones(130);
+        holds(chest.addItem(large).isEmpty(), "room for all three stacks");
+        same(2, large.getAmount());
+        same(2, chest.getItem(2).getAmount());
+
+        ItemStack exact = stones(128);
+        holds(chest.removeItem(exact).isEmpty(), "two full stacks present");
+        same(128, exact.getAmount());
+        ItemStack wanted = stones(5);
+        var missing = chest.removeItem(wanted);
+        holds(missing.get(0) == wanted, "the missing amount must be on the request");
+        same(3, wanted.getAmount());
+        holds(chest.isEmpty(), "the final two items were taken");
+    }
+
     public static void equalReplacementsDetachExistingViews() {
         Player alice = player("Alice");
         PlayerInventory inventory = alice.getInventory();
