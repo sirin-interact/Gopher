@@ -11,15 +11,14 @@ import (
 )
 
 func skies() batch {
-	lore, boxes := &beeLore{}, new([]registry.State)
+	lore := &beeLore{}
 	return batch{
 		kinds: map[string]*species{
-			"Allay": allayKind(boxes), "Bat": batKind(), "Bee": beeKind(lore), "HappyGhast": happyKind(),
+			"Allay": allayKind(), "Bat": batKind(), "Bee": beeKind(lore), "HappyGhast": happyKind(),
 			"Parrot": parrotKind(), "Phantom": phantomKind(),
 		},
 		learns: func(s *Entities) {
 			lore.learn(s)
-			*boxes = allayBoxes(s)
 			s.mimics.learn(s)
 		},
 	}
@@ -61,16 +60,6 @@ func skyNote(c *nbt.Compound, name string, at geom.BlockPos, known bool) {
 	} else if _, was := skySpot(c, name); was {
 		c.Delete(name)
 	}
-}
-
-// skyLow brings a place in the air down to at most so many blocks above what is below it.
-func (t *thought) skyLow(to geom.Vec3, most int32) geom.Vec3 {
-	at := blockAt(to)
-	if low := t.w.paths.Ground(at, 2*deepest); at.Y-low.Y > most {
-		at.Y = low.Y + 1 + t.m.mind.dice.below(most)
-		return middle(at)
-	}
-	return to
 }
 
 // skyReturns loads a being that was out of the world for a while. It gets another id when its own one is taken.

@@ -10,6 +10,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/inventory"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
@@ -21,10 +22,22 @@ func (g *Game) parts() cmds.Parts {
 	sky := heavens{g}
 	return cmds.Parts{
 		Saved:     func(name key.Key) (*nbt.Compound, error) { return g.levels.Saved(g.main().dim, name) },
-		BlockData: yard{g}, Rewriter: g.entities, Drops: g.entities, Slots: gear{g}, Loot: g.goods.Loot, Subject: g.entities.About, Remains: g.remains,
+		BlockData: yard{g}, Rewriter: rewriter{g}, Drops: g.entities, Slots: gear{g}, Loot: g.goods.Loot, Subject: g.entities.About, Remains: g.remains,
 		Related: g.related, Active: g.chunks.Active, Raining: sky.Raining, Thundering: sky.Thundering, FunctionLevel: g.opt.FunctionLevel,
 		Repaint: g.publisher.Refresh, Swing: g.showSwing, SwingAs: g.showArm, PaintsWritten: true,
 	}
+}
+
+type rewriter struct{ *Game }
+
+func (r rewriter) SetVelocity(e *entity.Entity, v geom.Vec3) { r.entities.SetVelocity(e, v) }
+
+func (r rewriter) Rewrite(e *entity.Entity, data *nbt.Compound) error {
+	err := r.entities.Rewrite(e, data)
+	if l := r.entities.Level(e); err == nil && l != nil {
+		r.blocks.Track(l, e) // lit TNT and falling blocks belong to the blocks
+	}
+	return err
 }
 
 // remains names the loot table of an entity.
@@ -102,6 +115,7 @@ func (g *Game) related(e *entity.Entity, relation string) []*entity.Entity {
 const (
 	protocol26_1 = 775
 	protocol26_2 = 776
+	protocol26_3 = 777
 	protocol26_4 = 779 // of 26.4.1
 
 	interaction key.Key = "minecraft:interaction"
@@ -171,14 +185,14 @@ func (g *Game) driver(l *tick.Level, e *entity.Entity) *entity.Entity {
 	}
 	m, ok := e.Logic.(*entities.Mob)
 	if !ok {
-		if _, boat := e.Logic.(*entities.Boat); boat {
+		if _, boat := e.Logic.(*entities.Boat); boat && (g.data.Version.Protocol < protocol26_3 || g.personOf(first) != nil) {
 			return first
 		}
 		return nil
 	}
 	p := g.personOf(first)
 	if p == nil {
-		if _, mob := first.Logic.(*entities.Mob); mob && !m.Still {
+		if _, mob := first.Logic.(*entities.Mob); mob && !m.Still && !g.data.Tagged("minecraft:entity_type", "minecraft:non_controlling_rider", first.Type) {
 			return first
 		}
 		return nil

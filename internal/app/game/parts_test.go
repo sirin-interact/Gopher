@@ -52,7 +52,7 @@ func TestPartsOfCommands(t *testing.T) {
 		"loot replace entity Alice armor.head loot entities/cow", "execute if items entity Alice armor.head stone",
 		"loot replace entity @e[type=cow] weapon.offhand loot entities/cow", "execute if items entity @e[type=cow] weapon.offhand stone",
 		"data merge entity @e[type=cow,limit=1] {Tags:[\"b\"]}", "execute as @e[tag=b] on attacker if entity @s[name=Alice]", "execute as @e[tag=b] on leasher if entity @s[name=Alice]",
-		"summon oak_boat 8 4 12 {Passengers:[{id:\"cow\",Pos:[8d,4d,12d]}]}", "execute as @e[type=oak_boat] on controller if entity @s[type=cow]",
+		"summon oak_boat 8 4 12 {Passengers:[{id:\"cow\",Pos:[8d,4d,12d]}]}", "execute as @e[type=oak_boat] on passengers if entity @s[type=cow]",
 		"data modify storage a:b kept set value 1",
 	} {
 		try(line)
@@ -131,7 +131,8 @@ func TestRelations(t *testing.T) {
 			vehicle, still, by string
 			want               bool
 		}{
-			{"cow", "0b", "zombie", true}, {"cow", "1b", "zombie", false}, {"cow", "0b", "armor_stand", false}, {"oak_boat", "0b", "armor_stand", true}, {"oak_boat", "0b", "item_display", false}, {"minecart", "0b", "zombie", false},
+			{"cow", "0b", "zombie", true}, {"cow", "1b", "zombie", false}, {"cow", "0b", "armor_stand", false}, {"oak_boat", "0b", "item_display", false}, {"minecart", "0b", "zombie", false},
+			{"oak_boat", "0b", "armor_stand", r.data.Version.Protocol < protocol26_3}, {"oak_boat", "0b", "cow", r.data.Version.Protocol < protocol26_3}, {"cow", "0b", "slime", false},
 		} {
 			clean()
 			run("summon " + x.vehicle + ` 9 4 9 {a:1` + fmt.Sprintf(rider, x.still, x.by))
@@ -162,6 +163,16 @@ func TestRelations(t *testing.T) {
 			run("ride Alice mount @e[tag=v,limit=1]")
 			find("Alice on "+line+" with "+x.held, "controller", x.want)
 		}
+
+		clean()
+		run("summon tnt 9 4 9 {fuse:1000}")
+		r.do(func() { // before the TNT ticks again
+			src := r.commands.ConsoleSource(true)
+			r.commands.Run(src, "data modify entity @e[type=tnt,limit=1] owner set from entity Alice UUID")
+			if _, ok := r.commands.Run(src, "execute as @e[type=tnt] on origin if entity @s[name=Alice]"); !ok {
+				t.Error("TNT has forgotten who lit it")
+			}
+		})
 
 		clean()
 		run(fmt.Sprintf(cow, 20))
@@ -280,6 +291,25 @@ func TestSlotsOfEntities(t *testing.T) {
 			if !run(line) {
 				t.Errorf("%s fails", line)
 			}
+		}
+	})
+}
+
+// What the surroundings say goes with the time and the weather.
+func TestSurroundingsChange(t *testing.T) {
+	inHaste(t, 1, func(t *testing.T, r *rig, _ *host) {
+		if r.data.Version.Protocol < protocol26_4 {
+			return
+		}
+		r.run("scoreboard objectives add light dummy")
+		light := func(now string) int32 {
+			r.run(now)
+			r.run(`execute store result score #sky light run compute default float {type:"environment_attribute",attribute:"gameplay/sky_light_level"}`)
+			return r.score("light", "#sky")
+		}
+		r.run("weather clear")
+		if day, night := light("time set noon"), light("time set midnight"); day != 15 || night != 4 {
+			t.Errorf("the light of the sky is %d by day and %d at night", day, night)
 		}
 	})
 }

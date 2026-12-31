@@ -2,6 +2,7 @@ package entities
 
 import (
 	"math"
+	"slices"
 
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/entity/path"
@@ -21,7 +22,8 @@ const (
 	batTurns    = 200 // one of so many ticks it turns its head while it hangs
 	batRoosts   = 100 // one of so many ticks it hangs up below a block
 	batWanders  = 30  // one of so many ticks it flies elsewhere
-	batNear     = 2.0 // blocks
+	batNear     = 2.0 // blocks to the middle of the block that it flies to
+	batAims     = 0.1 // blocks above the bottom of that block
 	batSide     = 6
 	batDown     = 2
 	batUp       = 3
@@ -68,6 +70,8 @@ func (x *Bat) save(_ *Entities, c *nbt.Compound) {
 	note(c, batSaved, int8(number(c, batSaved, 0)&^batFlag)|switched(x.Hangs), !x.Hangs)
 }
 
+func (x *Bat) usual(put func(string, any)) { put(batSaved, int8(0)) }
+
 func (x *Bat) show(s *Entities, e *entity.Entity) {
 	e.SetFlag(s.Types.Of(e.Type, "Bat", "DATA_ID_FLAGS"), batFlag, x.Hangs)
 }
@@ -89,7 +93,7 @@ func batActs(t *thought) {
 	above, _ := t.w.room.Blocks.Get(geom.BlockPos{X: here.X, Y: here.Y + 1, Z: here.Z})
 	roof := t.w.s.data.States[above].Flags&registry.Conducts != 0
 	if x.Hangs {
-		if _, far := t.nearest(); !roof || far < batShy*batShy {
+		if !roof || t.batShies() {
 			x.Hangs = false
 			t.plan(deed{do: batLeaves})
 			return
@@ -108,17 +112,22 @@ func batActs(t *thought) {
 		t.plan(deed{do: batSettles})
 		return
 	}
-	if x.flies = x.flies && t.skyOpen(x.to); !x.flies || d.below(batWanders) == 0 || between(middle(x.to), t.b.Pos) < batNear*batNear {
-		x.flies, x.to = true, geom.BlockPos{X: here.X + d.spread(batSide), Y: here.Y - batDown + d.below(batDown+batUp+1), Z: here.Z + d.spread(batSide)}
+	if x.flies = x.flies && t.skyOpen(x.to); !x.flies || d.below(batWanders) == 0 || between(plus(middle(x.to), geom.Vec3{Y: 0.5}), t.b.Pos) < batNear*batNear {
+		x.flies, x.to = true, geom.BlockPos{X: here.X + d.nearby(batSide), Y: here.Y - batDown + d.below(batDown+batUp+1), Z: here.Z + d.nearby(batSide)}
 	}
-	to, v := middle(x.to), &t.b.Vel
+	to, v := plus(middle(x.to), geom.Vec3{Y: batAims}), &t.b.Vel
 	way := geom.Vec3{X: to.X - t.b.Pos.X, Y: to.Y - t.b.Pos.Y, Z: to.Z - t.b.Pos.Z}
-	if far := math.Hypot(way.X, way.Z); far > boxMargin {
-		v.X += (way.X/far*batSpeed - v.X) * batEager
-		v.Z += (way.Z/far*batSpeed - v.Z) * batEager
-	}
+	v.X += (math.Copysign(batSpeed, way.X) - v.X) * batEager
+	v.Z += (math.Copysign(batSpeed, way.Z) - v.Z) * batEager
 	v.Y += (math.Copysign(batLift, way.Y) - v.Y) * batEager
 	t.b.Rot.Yaw = turned(geom.Rot{Yaw: yawTo(*v)}).Yaw
+}
+
+// batShies reports whether somebody whom a bat sees is so close that it does not hang any longer.
+func (t *thought) batShies() bool {
+	return slices.ContainsFunc(t.w.humans(batShy), func(g human) bool {
+		return between(g.at, t.b.Pos) < batShy*batShy && !t.w.room.players[g.who].Flag(t.w.s.known.flags, flagInvisible)
+	})
 }
 
 // batMoves keeps the head of one that hangs at the block above.
@@ -129,13 +138,21 @@ func batMoves(t *thought, _ gait) bool {
 		b.Pos.Y = math.Floor(b.Pos.Y) + 1 - float64(b.Size.Height)
 		return true
 	}
-	b.Vel.Y *= batHover
+	b.HeadYaw = b.Rot.Yaw + min(max(between180(b.HeadYaw-b.Rot.Yaw), -mostHeadTurn), mostHeadTurn)
+	keeps := float64(legDrag)
+	if b.OnGround {
+		keeps = float64(t.w.space.Slip(b, &t.m.ground) * legDrag)
+	}
 	traits := entity.Traits{Stance: t.w.s.feet(t.e, &t.m.Living), Drag: float32(airDrag), Living: true}
 	if !t.step(&t.drift, &traits, false) {
 		return false
 	}
 	if t.m.fluids.Water > 0 {
-		b.Vel.X, b.Vel.Z = b.Vel.X*swimDrag, b.Vel.Z*swimDrag
+		keeps = swimDrag
+	}
+	b.Vel = overlay(b.Vel, keeps, airDrag*batHover, keeps)
+	if !t.sleeps { // one that rests flaps no wings, and hangs in the air
+		b.Vel.Y -= t.m.power(&t.w.s.known).gravity * airDrag * batHover
 	}
 	return true
 }

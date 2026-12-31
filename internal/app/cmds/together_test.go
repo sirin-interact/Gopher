@@ -138,7 +138,7 @@ func TestWorkTogether(t *testing.T) {
 
 // A line that is cut while it compares does not claim to know what is there.
 func TestCutLines(t *testing.T) {
-	const cut = "A command was stopped because it led to too much, see the game rules max_command_sequence_length and max_command_forks"
+	const cut = "A command" + cutShort
 	numbers := func(n string) string { return "{b:[" + strings.Repeat(n+",", 100) + "]}" }
 	was, asked := numbers("0"), numbers("1")
 	for _, line := range []string{

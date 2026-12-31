@@ -32,9 +32,10 @@ type ledger struct {
 	g       *game
 	has     map[string]bool
 	changed func() // runs after every change
+	hides   bool   // the cake
 }
 
-func newLedger(g *game) *ledger { return &ledger{g, map[string]bool{}, func() {}} }
+func newLedger(g *game) *ledger { return &ledger{g: g, has: map[string]bool{}, changed: func() {}} }
 
 func (g *game) withLedger() Env {
 	env := g.env()
@@ -120,15 +121,17 @@ func (l *ledger) Revoke(e *entity.Entity, advancement key.Key, criterion string)
 func (*ledger) Through(func(tick uint64, function key.Key, first bool, run func()) (ran, over bool)) {
 }
 
-// step is one line, its result and what it says after commands., in old versions and in new ones when that differs.
+// step is one line, its result and what it says after commands., before 26.2, and in 26.2 and in newer versions when that differs.
 type step struct {
-	line     string
-	result   int
-	old, new string
+	line      string
+	result    int
+	old       string
+	c26_2     string
+	since26_3 string
 }
 
-// steps runs lines one after the other for players 1 Alice and 2 Bob, once per protocol. Those from since on are new.
-func steps(t *testing.T, since int32, list []step) {
+// steps runs lines one after the other for players 1 Alice and 2 Bob, once per protocol.
+func steps(t *testing.T, list []step) {
 	t.Helper()
 	for _, protocol := range []int32{774, 775, 776, 777, 779} {
 		g := newGame()
@@ -140,8 +143,11 @@ func steps(t *testing.T, since int32, list []step) {
 			g.console = nil
 			result, ok := c.Run(c.ConsoleSource(false), s.line)
 			want := s.old
-			if protocol >= since && s.new != "" {
-				want = s.new
+			if protocol == 776 && s.c26_2 != "" {
+				want = s.c26_2
+			}
+			if protocol >= 777 && s.since26_3 != "" {
+				want = s.since26_3
 			}
 			if got := strings.TrimPrefix(strings.Join(g.console, "\n"), "commands."); got != want || result != s.result || ok != (result > 0) {
 				t.Errorf("%d: %s: %d %v %q, want %d %q", protocol, s.line, result, ok, got, s.result, want)
@@ -151,38 +157,36 @@ func steps(t *testing.T, since int32, list []step) {
 }
 
 func TestAdvancementAnswers(t *testing.T) {
-	steps(t, 776, []step{
-		{"advancement grant Alice only story/root", 1, "advancement.grant.one.to.one.success([story/root], Alice)", ""},
-		{"advancement grant Alice only minecraft:story/root", 0, "advancement.grant.one.to.one.failure([story/root], Alice)", ""},
-		{"advancement grant @a only story/root", 1, "advancement.grant.one.to.many.success([story/root], 2)", "advancement.grant.one.to.one.success([story/root], Bob)"},
-		{"advancement grant @a only story/root", 0, "advancement.grant.one.to.many.failure([story/root], 2)", ""},
-		{"advancement grant @a only story/iron", 2, "advancement.grant.one.to.many.success([story/iron], 2)", ""},
-		{"advancement grant Alice from story/stone", 2, "advancement.grant.many.to.one.success(3, Alice)", "advancement.grant.many.to.one.success(2, Alice)"},
-		{"advancement grant Alice through story/stone", 0, "advancement.grant.many.to.one.failure(4, Alice)", ""},
-		{"advancement revoke Alice until story/stone", 2, "advancement.revoke.many.to.one.success(2, Alice)", ""},
-		{"advancement revoke @a until story/stone", 1, "advancement.revoke.many.to.many.success(2, 2)", "advancement.revoke.one.to.one.success([story/root], Bob)"},
-		{"advancement grant @a everything", 7, "advancement.grant.many.to.many.success(5, 2)", "advancement.grant.many.to.many.success(4, 2)"},
-		{"advancement grant @a everything", 0, "advancement.grant.many.to.many.failure(5, 2)", ""},
-		{"advancement revoke Alice from test:end", 1, "advancement.revoke.one.to.one.success([test:end], Alice)", ""},
-		{"advancement revoke @a everything", 9, "advancement.revoke.many.to.many.success(5, 2)", ""},
-		{"advancement revoke @a only test:end", 0, "advancement.revoke.one.to.many.failure([test:end], 2)", ""},
+	steps(t, []step{
+		{"advancement grant Alice only story/root", 1, "advancement.grant.one.to.one.success([story/root], Alice)", "", ""},
+		{"advancement grant Alice only minecraft:story/root", 0, "advancement.grant.one.to.one.failure([story/root], Alice)", "", ""},
+		{"advancement grant @a only story/root", 1, "advancement.grant.one.to.many.success([story/root], 2)", "advancement.grant.one.to.many.success([story/root], 1)", "advancement.grant.one.to.one.success([story/root], Bob)"},
+		{"advancement grant @a only story/root", 0, "advancement.grant.one.to.many.failure([story/root], 2)", "", ""},
+		{"advancement grant @a only story/iron", 2, "advancement.grant.one.to.many.success([story/iron], 2)", "", ""},
+		{"advancement grant Alice from story/stone", 2, "advancement.grant.many.to.one.success(3, Alice)", "advancement.grant.many.to.one.success(2, Alice)", "advancement.grant.many.to.one.success(2, Alice)"},
+		{"advancement grant Alice through story/stone", 0, "advancement.grant.many.to.one.failure(4, Alice)", "", ""},
+		{"advancement revoke Alice until story/stone", 2, "advancement.revoke.many.to.one.success(2, Alice)", "", ""},
+		{"advancement revoke @a until story/stone", 1, "advancement.revoke.many.to.many.success(2, 2)", "advancement.revoke.many.to.many.success(1, 1)", "advancement.revoke.many.to.one.success(2, Bob)"},
+		{"advancement grant @a everything", 7, "advancement.grant.many.to.many.success(5, 2)", "advancement.grant.many.to.many.success(7, 2)", "advancement.grant.many.to.many.success(4, 2)"},
+		{"advancement grant @a everything", 0, "advancement.grant.many.to.many.failure(5, 2)", "", ""},
+		{"advancement revoke Alice from test:end", 1, "advancement.revoke.one.to.one.success([test:end], Alice)", "", ""},
+		{"advancement revoke @a everything", 9, "advancement.revoke.many.to.many.success(5, 2)", "advancement.revoke.many.to.many.success(9, 2)", ""},
+		{"advancement revoke @a only test:end", 0, "advancement.revoke.one.to.many.failure([test:end], 2)", "", ""},
 
-		{"advancement grant Alice only story/stone get stone", 1, "advancement.grant.criterion.to.one.success(get stone, [story/stone], Alice)", ""},
-		{"advancement grant Alice only story/stone get stone", 0, "advancement.grant.criterion.to.one.failure(get stone, [story/stone], Alice)", ""},
+		{"advancement grant Alice only story/stone get stone", 1, "advancement.grant.criterion.to.one.success(get stone, [story/stone], Alice)", "", ""},
+		{"advancement grant Alice only story/stone get stone", 0, "advancement.grant.criterion.to.one.failure(get stone, [story/stone], Alice)", "", ""},
 		{"advancement grant @a only story/stone get stone", 1, "advancement.grant.criterion.to.many.success(get stone, [story/stone], 2)",
-			"advancement.grant.criterion.to.one.success(get stone, [story/stone], Bob)"},
-		{"advancement grant @a only story/stone get stone", 0, "advancement.grant.criterion.to.many.failure(get stone, [story/stone], 2)", ""},
-		{"advancement grant Bob only story/stone", 1, "advancement.grant.one.to.one.success([story/stone], Bob)", ""},
-		{"advancement revoke @a only story/stone get stone", 2, "advancement.revoke.criterion.to.many.success(get stone, [story/stone], 2)", ""},
-		{"advancement revoke Bob only story/stone get stone", 0, "advancement.revoke.criterion.to.one.failure(get stone, [story/stone], Bob)", ""},
-		{"advancement revoke Bob only story/stone dig", 1, "advancement.revoke.criterion.to.one.success(dig, [story/stone], Bob)", ""},
+			"advancement.grant.criterion.to.many.success(get stone, [story/stone], 1)", "advancement.grant.criterion.to.one.success(get stone, [story/stone], Bob)"},
+		{"advancement grant @a only story/stone get stone", 0, "advancement.grant.criterion.to.many.failure(get stone, [story/stone], 2)", "", ""},
+		{"advancement grant Bob only story/stone", 1, "advancement.grant.one.to.one.success([story/stone], Bob)", "", ""},
+		{"advancement revoke @a only story/stone get stone", 2, "advancement.revoke.criterion.to.many.success(get stone, [story/stone], 2)", "", ""},
+		{"advancement revoke Bob only story/stone get stone", 0, "advancement.revoke.criterion.to.one.failure(get stone, [story/stone], Bob)", "", ""},
+		{"advancement revoke Bob only story/stone dig", 1, "advancement.revoke.criterion.to.one.success(dig, [story/stone], Bob)", "", ""},
 
-		{"advancement grant Alice only nonsense", 0, "argument.resource.not_found(minecraft:nonsense, minecraft:advancement)", ""},
-		{"advancement grant Alice until test:nonsense", 0, "argument.resource.not_found(test:nonsense, minecraft:advancement)", ""},
-		{"advancement revoke Alice only story/stone get", 0, "advancement.criterionNotFound([story/stone], get)", ""},
-		{"advancement grant Alice from story/stone dig", 0, "command.unknown.argument\n...ory/stone digcommand.context.here", ""},
-		{"advancement grant Nobody only nonsense", 0, "argument.entity.notfound.player", ""},
-		{"advancement grant Alice only", 0, "command.unknown.command\n...Alice onlycommand.context.here", ""},
+		{"advancement revoke Alice only story/stone get", 0, "advancement.criterionNotFound([story/stone], get)", "", ""},
+		{"advancement grant Alice from story/stone dig", 0, "command.unknown.argument\n...ory/stone digcommand.context.here", "", ""},
+		{"advancement grant Nobody only story/root", 0, "argument.entity.notfound.player", "", ""},
+		{"advancement grant Alice only", 0, "command.unknown.command\n...Alice onlycommand.context.here", "", ""},
 	})
 }
 
@@ -256,35 +260,51 @@ func TestUnknownNames(t *testing.T) {
 	if env.Lang, err = command.ParseLang([]byte(`{"advancement.advancementNotFound":"no advancement %s","recipe.notFound":"no recipe %s"}`), nil); err != nil {
 		t.Fatal(err)
 	}
-	c := New(env)
 	g.join("Alice", 0, 0, 0, 0)
+	g.data.Version.Protocol = protocol26_4 - 1
+	env.Recipes.(*ledger).hides = true
+	c := New(env)
 	g.says(t, c, "advancement grant Alice only x", "no advancement minecraft:x")
 	g.says(t, c, "recipe give Alice x", "no recipe minecraft:x")
+	g.says(t, c, "recipe give Alice test:cake", "no recipe test:cake") // clients know nothing about it
+
+	g.data.Version.Protocol = protocol26_4
+	env = g.withLedger()
+	env.Recipes.(*ledger).hides = true
+	c = New(env)
+	g.says(t, c, "advancement grant Nobody until test:x", "argument.resource.not_found(test:x, minecraft:advancement)", "...til test:xcommand.context.here")
+	g.says(t, c, "recipe give Alice x", "argument.resource.not_found(minecraft:x, minecraft:recipe)", "...ve Alice xcommand.context.here")
+	g.says(t, c, "recipe give Alice test:cake", "argument.resource.not_found(test:cake, minecraft:recipe)")
+	g.says(t, c, "recipe give Alice *", "commands.recipe.give.success.single(2, Alice)")
 }
 
 func TestProgressMessagesOfEveryVersion(t *testing.T) {
 	eachVersion(t, func(t *testing.T, g *game, c *Commands) {
 		g.join("Alice", 0, 0, 0, 0)
 		g.join("Bob", 0, 0, 0, 0)
-		advancements, recipes, players := "Unknown advancement: minecraft:x", "Unknown recipe: minecraft:x", "2 players"
+		advancements, recipes, players, changed := []string{"Unknown advancement: minecraft:x"}, []string{"Unknown recipe: minecraft:x"}, "2 players", "4"
+		if g.data.Version.Protocol == changedAdvancements {
+			changed = "7" // Alice has one of them already
+		}
 		if g.data.Version.Protocol >= 777 {
 			players = "Bob"
 		}
 		if g.data.Version.Protocol >= 779 {
-			advancements, recipes = "Can't find element 'minecraft:x' of type 'minecraft:advancement'", "Can't find element 'minecraft:x' of type 'minecraft:recipe'"
+			advancements = []string{"Can't find element 'minecraft:x' of type 'minecraft:advancement'", "... @a only x<--[HERE]"}
+			recipes = []string{"Can't find element 'minecraft:x' of type 'minecraft:recipe'", "... give @a x<--[HERE]"}
 		}
 		for _, l := range [][2]string{
 			{"advancement grant Alice only story/root", "Granted the advancement [story/root] to Alice"},
-			{"advancement grant @a from story/root", "Granted 4 advancements to 2 players"},
+			{"advancement grant @a from story/root", "Granted " + changed + " advancements to 2 players"},
 			{"advancement revoke @a only story/stone get stone", "Revoked criterion 'get stone' of advancement [story/stone] from 2 players"},
 			{"advancement grant @a only story/root x", "The advancement [story/root] does not contain the criterion 'x'"},
-			{"advancement grant @a only x", advancements},
 			{"recipe give Alice stick", "Unlocked 1 recipe(s) for Alice"},
 			{"recipe give @a stick", "Unlocked 1 recipe(s) for " + players},
 			{"recipe give @a stick", "No new recipes were learned"},
-			{"recipe give @a x", recipes},
 		} {
 			g.says(t, c, l[0], l[1])
 		}
+		g.says(t, c, "advancement grant @a only x", advancements...)
+		g.says(t, c, "recipe give @a x", recipes...)
 	})
 }

@@ -37,7 +37,7 @@ func (c *Commands) addBorder() {
 	size := func() *command.Node {
 		run := c.onBorder(c.resize)
 		return command.Arg("distance", command.Double(-largestBorder, largestBorder)).Do(run).Then(
-			command.Arg("time", command.Time(0)).Do(run))
+			command.Arg("time", c.time(0)).Do(run))
 	}
 	c.add(builtin("worldborder", command.Gamemaster).Then(
 		command.Word("add").Then(size()),
@@ -52,7 +52,7 @@ func (c *Commands) addBorder() {
 		})),
 		command.Word("warning").Then(
 			command.Word("distance").Then(command.Arg("distance", command.Int(0)).Do(c.onBorder(c.borderWarning))),
-			command.Word("time").Then(command.Arg("time", command.Time(0)).Do(c.onBorder(c.borderWarningTime))))))
+			command.Word("time").Then(command.Arg("time", c.time(0)).Do(c.onBorder(c.borderWarningTime))))))
 }
 
 // onBorder runs a command on the border of the level. A changed border is stored before the source reads about it.

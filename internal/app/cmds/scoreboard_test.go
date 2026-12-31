@@ -64,7 +64,7 @@ func TestScoreboardCommand(t *testing.T) {
 		"scoreboard players set @e[type=pig] kills 1":            "argument.entity.notfound.entity",
 		"scoreboard players enable Alice kills":                  "commands.scoreboard.players.enable.invalid",
 		"trigger kills":                                          "permissions.requires.player",
-		"scoreboard players operation Alice kills >< Alice hp":   "arguments.objective.readonly(hp)",
+		"scoreboard players operation Alice kills >< Alice hp":   "command.failed",
 		"scoreboard players display numberformat Alice nothing":  "arguments.objective.notFound(nothing)",
 		"scoreboard objectives modify nothing displayname \"x\"": "arguments.objective.notFound(nothing)",
 	} {

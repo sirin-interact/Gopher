@@ -1,6 +1,7 @@
 package cmds
 
 import (
+	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -11,12 +12,17 @@ import (
 )
 
 // boxPocket has the slots of a container.
-type boxPocket struct{ v *inventory.Inventory }
+type boxPocket struct {
+	v     *inventory.Inventory
+	takes func(item.Stack) bool // nil for everything. The rest is lost without a word
+}
 
 func (p boxPocket) Get(n int) (item.Stack, bool) { return p.v.Get(n), n >= 0 && n < p.v.Len() }
 
 func (p boxPocket) Set(n int, s item.Stack) bool {
-	p.v.Set(n, s)
+	if p.takes == nil || s.Empty() || p.takes(s) {
+		p.v.Set(n, s)
+	}
 	return n >= 0 && n < p.v.Len()
 }
 
@@ -31,11 +37,30 @@ func (p bodyPocket) Set(n int, s item.Stack) bool { return p.SetSlot(p.e, n, s) 
 
 // blockPocket returns the slots of the container at a place. role is target or source, for the message when it is none.
 func (c *Commands) blockPocket(src *Source, at geom.BlockPos, role string) (loot.Pocket, error) {
-	parts := c.env.BlockData.Inventory(src.Level, at, false)
+	parts := c.boxes(src.Level, at)
 	if len(parts) == 0 {
 		return nil, command.Fail("commands.item."+role+".not_a_container", at.X, at.Y, at.Z)
 	}
-	return boxPocket{parts[0]}, nil
+	p := boxPocket{v: parts[0]}
+	if c.blockAt(src.Level, at) == "minecraft:chiseled_bookshelf" {
+		p.takes = func(s item.Stack) bool {
+			return c.env.Data.Tagged("minecraft:item", "minecraft:bookshelf_books", s.Item)
+		}
+	}
+	return p, nil
+}
+
+func (c *Commands) blockAt(l *tick.Level, at geom.BlockPos) key.Key {
+	state, _ := l.Blocks.Get(at)
+	return c.env.Data.BlockOf(state).Key
+}
+
+// boxes returns what is in the slots of a block. The book of a lectern is in none.
+func (c *Commands) boxes(l *tick.Level, at geom.BlockPos) []*inventory.Inventory {
+	if c.blockAt(l, at) == "minecraft:lectern" {
+		return nil
+	}
+	return c.env.BlockData.Inventory(l, at, false)
 }
 
 func (c *Commands) entityPocket(e *entity.Entity) loot.Pocket { return bodyPocket{c.env.Slots, e} }

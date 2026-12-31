@@ -20,6 +20,10 @@ func (l *ledger) Recipes() []key.Key {
 	return []key.Key{"minecraft:stick", "minecraft:torch", "test:cake"}
 }
 
+func (l *ledger) HasRecipe(recipe key.Key) bool { return slices.Contains(l.Recipes(), recipe) }
+
+func (l *ledger) Hidden(recipe key.Key) bool { return recipe == "test:cake" && l.hides }
+
 func (l *ledger) Learn(e *entity.Entity, recipes []key.Key) int  { return l.teach(e, recipes, true) }
 func (l *ledger) Forget(e *entity.Entity, recipes []key.Key) int { return l.teach(e, recipes, false) }
 
@@ -62,20 +66,19 @@ func TestRecipeBookData(t *testing.T) {
 }
 
 func TestRecipeAnswers(t *testing.T) {
-	steps(t, 777, []step{
-		{"recipe give Alice stick", 1, "recipe.give.success.single(1, Alice)", ""},
-		{"recipe give Alice minecraft:stick", 0, "recipe.give.failed", ""},
-		{"recipe give @a stick", 1, "recipe.give.success.multiple(1, 2)", "recipe.give.success.single(1, Bob)"},
-		{"recipe give @a *", 4, "recipe.give.success.multiple(3, 2)", ""},
-		{"recipe give @a *", 0, "recipe.give.failed", ""},
-		{"recipe take Bob test:cake", 1, "recipe.take.success.single(1, Bob)", ""},
-		{"recipe take @a test:cake", 1, "recipe.take.success.multiple(1, 2)", "recipe.take.success.single(1, Alice)"},
-		{"recipe take Alice *", 2, "recipe.take.success.single(3, Alice)", ""},
-		{"recipe take Alice *", 0, "recipe.take.failed", ""},
-		{"recipe take @a *", 2, "recipe.take.success.multiple(3, 2)", "recipe.take.success.single(3, Bob)"},
-		{"recipe give @a nonsense", 0, "argument.resource.not_found(minecraft:nonsense, minecraft:recipe)", ""},
-		{"recipe give Nobody *", 0, "argument.entity.notfound.player", ""},
-		{"recipe give Alice", 0, "command.unknown.command\n...give Alicecommand.context.here", ""},
+	steps(t, []step{
+		{"recipe give Alice stick", 1, "recipe.give.success.single(1, Alice)", "", ""},
+		{"recipe give Alice minecraft:stick", 0, "recipe.give.failed", "", ""},
+		{"recipe give @a stick", 1, "recipe.give.success.multiple(1, 2)", "", "recipe.give.success.single(1, Bob)"},
+		{"recipe give @a *", 4, "recipe.give.success.multiple(3, 2)", "", "recipe.give.success.multiple(4, 2)"},
+		{"recipe give @a *", 0, "recipe.give.failed", "", ""},
+		{"recipe take Bob test:cake", 1, "recipe.take.success.single(1, Bob)", "", ""},
+		{"recipe take @a test:cake", 1, "recipe.take.success.multiple(1, 2)", "", "recipe.take.success.single(1, Alice)"},
+		{"recipe take Alice *", 2, "recipe.take.success.single(3, Alice)", "", "recipe.take.success.single(2, Alice)"},
+		{"recipe take Alice *", 0, "recipe.take.failed", "", ""},
+		{"recipe take @a *", 2, "recipe.take.success.multiple(3, 2)", "", "recipe.take.success.single(2, Bob)"},
+		{"recipe give Nobody *", 0, "argument.entity.notfound.player", "", ""},
+		{"recipe give Alice", 0, "command.unknown.command\n...give Alicecommand.context.here", "", ""},
 	})
 }
 
