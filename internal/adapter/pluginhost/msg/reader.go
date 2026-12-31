@@ -23,7 +23,7 @@ var (
 )
 
 // Reader decodes the payload of one message. The first error sticks and later reads return zero values.
-// Everything it returns is a copy.
+// Returned values do not borrow the message bytes.
 type Reader struct {
 	Table *Table
 
@@ -31,7 +31,13 @@ type Reader struct {
 	at      int
 	err     error
 	release func()
+	texts   map[string]text.Text
 }
+
+const maxTexts = 32
+
+// ReuseText lets the reader share small, immutable chat components across calls.
+func (r *Reader) ReuseText() { r.texts = make(map[string]text.Text) }
 
 // Reset starts a new message. release runs once, when End is called.
 func (r *Reader) Reset(b []byte, release func()) {
@@ -182,8 +188,9 @@ func (r *Reader) Vec() geom.Vec3 {
 	return geom.Vec3{X: r.F64(), Y: r.F64(), Z: r.F64()}
 }
 
-func (r *Reader) NBT() any {
-	b := r.view()
+func (r *Reader) NBT() any { return r.readNBT(r.view()) }
+
+func (r *Reader) readNBT(b []byte) any {
 	if len(b) == 0 {
 		return nil
 	}
@@ -196,7 +203,27 @@ func (r *Reader) NBT() any {
 }
 
 func (r *Reader) Text() text.Text {
-	switch v := r.NBT().(type) {
+	b := r.view()
+	if r.texts == nil || r.err != nil || len(b) == 0 || len(b) > 256 {
+		return r.component(b)
+	}
+	if cached, ok := r.texts[string(b)]; ok {
+		return cached
+	}
+	// Validate our copy. End returns the original bytes to the ring.
+	key := string(b)
+	v := r.component([]byte(key))
+	if r.err == nil {
+		if len(r.texts) >= maxTexts {
+			clear(r.texts)
+		}
+		r.texts[key] = v
+	}
+	return v
+}
+
+func (r *Reader) component(b []byte) text.Text {
+	switch v := r.readNBT(b).(type) {
 	case nil, string, *nbt.Compound:
 		return text.Text{Value: v}
 	}
