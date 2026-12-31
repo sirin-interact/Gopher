@@ -49,10 +49,10 @@ func useLectern(l *level, p pos, s state, c *Click) result {
 }
 
 // spillLectern drops the book in front of the lectern.
-func spillLectern(l *level, p pos, s state) {
+func spillLectern(l *level, p pos, s state, e blockEntity) {
 	at, front := block.Middle(p), block.Toward(l.b.table.Facing(s))
 	at.X, at.Y, at.Z = at.X+front.X*bookFront, at.Y+bookUp, at.Z+front.Z*bookFront
-	l.clear(p, func(book item.Stack) { l.throw(at, book) })
+	l.clear(p, e, func(book item.Stack) { l.throw(at, book) })
 }
 
 // Reader is the machine of a lectern.

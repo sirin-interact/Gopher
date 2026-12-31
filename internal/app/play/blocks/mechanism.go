@@ -326,8 +326,7 @@ func (l *level) railHeld(p pos, s state) bool {
 
 func updateRail(l *level, p pos, s state, source registry.ID, _ bool) {
 	if !l.railHeld(p, s) {
-		l.spoil(&Broken{Pos: p, State: s})
-		l.remove(p, notify)
+		l.spoil(&Broken{Pos: p, State: s}, l.remains(s), notify)
 		return
 	}
 	switch k := l.kind(s); {

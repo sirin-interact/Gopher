@@ -195,6 +195,21 @@ type game struct {
 	bus     *fake.Plugins
 	hall    *hall
 	windows *windows
+	born    func(item.Stack) // hears of every item that is about to lie in the world, nil for nobody
+	raise   func(name key.Key, index int16) (*tick.Level, *world.World)
+}
+
+// births tells of new items.
+type births struct {
+	entities.Quiet
+	g *game
+}
+
+func (x births) Appearing(_ *entity.Entity, s item.Stack) bool {
+	if x.g.born != nil {
+		x.g.born(s)
+	}
+	return true
 }
 
 func newGame(t *testing.T, d *registry.Data, change ...func(*blocks.Env)) *game {
@@ -203,7 +218,7 @@ func newGame(t *testing.T, d *registry.Data, change ...func(*blocks.Env)) *game 
 	g.rules = r
 	var err error
 	cargo := &trunks{}
-	if g.ents, err = entities.New(entities.Env{Data: d, Items: stacks{}, Rules: r, Audience: g.hall, Stores: cargo}); err != nil {
+	if g.ents, err = entities.New(entities.Env{Data: d, Items: stacks{}, Rules: r, Audience: g.hall, Stores: cargo, Listener: births{g: g}}); err != nil {
 		t.Fatal(err)
 	}
 	beings := NewBeings(d, g.ents, &nothing{}, 1)
@@ -214,7 +229,7 @@ func newGame(t *testing.T, d *registry.Data, change ...func(*blocks.Env)) *game 
 	g.hands = NewHands(table, beings, g.windows)
 	env := blocks.Env{
 		Data: d, Items: stacks{}, Rules: r, Sky: sky{}, Audience: g.hall, Beings: beings, Log: quietLog{t}, Chained: 10000,
-		Listener: Events{Bus: g.bus, Holder: holder},
+		Listener: Events{Bus: Aside{g.bus, func() *blocks.Blocks { return g.blocks }}, Holder: holder},
 	}
 	for _, f := range change {
 		f(&env)
@@ -232,27 +247,31 @@ func newGame(t *testing.T, d *registry.Data, change ...func(*blocks.Env)) *game 
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { arena.Close() })
-	dim := &world.Dimension{Key: "minecraft:overworld", MinY: 0, Sections: 4, SkyLight: true}
-	if err := dim.Bind(arena, states); err != nil {
-		t.Fatal(err)
-	}
-	g.world = world.New(dim)
 	stone, _ := d.ParseState("stone")
-	for x := int32(-2); x < 2; x++ {
-		for z := int32(-2); z < 2; z++ {
-			c := dim.NewColumn(geom.ChunkPos{X: x, Z: z})
-			c.Status = world.Full
-			for i := range int32(256) {
-				c.Set(i&15, 0, i>>4, stone)
-			}
-			if err := g.world.Add(c); err != nil {
-				t.Fatal(err)
+	g.raise = func(name key.Key, index int16) (*tick.Level, *world.World) {
+		dim := &world.Dimension{Key: name, MinY: 0, Sections: 4, SkyLight: true}
+		if err := dim.Bind(arena, states); err != nil {
+			t.Fatal(err)
+		}
+		w := world.New(dim)
+		for x := int32(-2); x < 2; x++ {
+			for z := int32(-2); z < 2; z++ {
+				c := dim.NewColumn(geom.ChunkPos{X: x, Z: z})
+				c.Status = world.Full
+				for i := range int32(256) {
+					c.Set(i&15, 0, i>>4, stone)
+				}
+				if err := w.Add(c); err != nil {
+					t.Fatal(err)
+				}
 			}
 		}
+		l := &tick.Level{Index: index, Dim: dim, Blocks: w}
+		g.ents.AddLevel(l)
+		g.blocks.AddLevel(l, w)
+		return l, w
 	}
-	g.level = &tick.Level{Dim: dim, Blocks: g.world}
-	g.ents.AddLevel(g.level)
-	g.blocks.AddLevel(g.level, g.world)
+	g.level, g.world = g.raise("minecraft:overworld", 0)
 	g.blocks.Install(&g.systems, 1)
 	return g
 }

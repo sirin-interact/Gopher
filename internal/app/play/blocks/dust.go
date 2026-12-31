@@ -130,16 +130,17 @@ func (b *Blocks) Brush(w *tick.Level, p geom.BlockPos, side geom.Face, by *entit
 func (l *level) uncover(p pos, s state, d *dusty, about map[string]any) {
 	at := block.Middle(block.Next(p, d.from))
 	at.Y -= 0.125
-	for _, x := range d.content.Retire() {
-		l.b.env.Beings.Throw(l.Level, at, geom.Vec3{}, x)
-	}
 	l.happen(p, "PARTICLES_AND_SOUND_BRUSH_BLOCK_COMPLETE", int32(s), 0)
 	name, _ := about["turnsInto"].(string)
 	plain, ok := l.b.table.Find(key.Key(name))
 	if !ok {
 		plain = block.Air
 	}
+	inside := d.content.Retire()
 	l.set(p, plain, notify)
+	for _, x := range inside {
+		l.b.env.Beings.Throw(l.Level, at, geom.Vec3{}, x)
+	}
 }
 
 func (l *level) happenBrush(p pos, s state, about map[string]any, by being) {

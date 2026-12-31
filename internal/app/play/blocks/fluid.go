@@ -336,7 +336,8 @@ func (l *level) flowTo(from pos, s state, to pos, there state, side face, next s
 		if n.liquid == block.Lava {
 			l.fizz(to)
 		} else {
-			l.oust(&Broken{Pos: to, State: there, Entity: l.entity(to)}, from)
+			l.oust(&Broken{Pos: to, State: there, Entity: l.entity(to)}, from, next, notify)
+			return
 		}
 	}
 	l.set(to, next, notify)
@@ -554,7 +555,8 @@ func (l *level) absorb(p pos) {
 	l.set(p, l.b.known.wetSponge, 0)
 	for _, c := range changes {
 		if s := l.get(c.Pos); c.State == block.Air && l.kind(s).is(waterPlant) {
-			l.spoil(&Broken{Pos: c.Pos, State: s})
+			l.spoil(&Broken{Pos: c.Pos, State: s}, c.State, notify)
+			continue
 		}
 		l.set(c.Pos, c.State, notify)
 	}

@@ -85,6 +85,17 @@ func (v *Inventory) Set(i int, s item.Stack) {
 	}
 }
 
+// Replace sets the first slots, all of them before anybody hears of the first change.
+func (v *Inventory) Replace(list ...item.Stack) {
+	if v.retired {
+		return
+	}
+	n := copy(v.slots, list)
+	for i := range n {
+		v.Set(i, v.slots[i])
+	}
+}
+
 // Take removes up to n items from a slot and returns them.
 func (v *Inventory) Take(i int, n int32) item.Stack {
 	s := v.Get(i)

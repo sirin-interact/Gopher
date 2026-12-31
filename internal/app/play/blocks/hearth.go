@@ -85,7 +85,8 @@ func useCampfireWith(l *level, p pos, _ state, c *Click) result {
 	for i := range grillSlots {
 		if empty(g.food.Get(i)) {
 			ticks = l.b.env.Listener.Grilling(l.place(p, l.get(p)), c.Stack.WithCount(1), recipe, ticks)
-			if c.Stack = c.By.Held(c.Off); l.entity(p) != e || empty(c.Stack) || !empty(g.food.Get(i)) || !l.spend(c) {
+			g, ok = e.Data.(*grill) // a listener may have written it anew
+			if c.Stack = c.By.Held(c.Off); !ok || l.entity(p) != e || empty(c.Stack) || !empty(g.food.Get(i)) || !l.spend(c) {
 				return refused
 			}
 			g.food.Set(i, c.Stack.WithCount(1))
@@ -138,12 +139,10 @@ func runCampfire(l *level, p pos, s state, e *world.BlockEntity) {
 	}
 }
 
-func spillGrill(l *level, p pos, _ state) {
-	if e := l.entity(p); e != nil {
-		if g, ok := e.Data.(*grill); ok {
-			for _, s := range g.food.Retire() {
-				l.shed(p, s)
-			}
+func spillGrill(l *level, p pos, _ state, e blockEntity) {
+	if g, ok := e.Data.(*grill); ok {
+		for _, s := range g.food.Retire() {
+			l.shed(p, s)
 		}
 	}
 }

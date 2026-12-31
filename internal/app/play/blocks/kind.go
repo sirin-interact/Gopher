@@ -56,8 +56,8 @@ type behavior struct {
 	gusted func(l *level, p pos, s state)                 // by one that only works blocks
 
 	entity  func(l *level, p pos, s state) entityData
-	emptied func(l *level, p pos, s state)           // before the block entity goes
-	stored  func(l *level, p pos, s state, slot int) // after a change of its inventory
+	emptied func(l *level, p pos, s state, e *world.BlockEntity) // when the block and its entity e are gone
+	stored  func(l *level, p pos, s state, slot int)             // after a change of its inventory
 	read    func(b *Blocks, saved *nbt.Compound) entityData
 	run     func(l *level, p pos, s state, e *world.BlockEntity)
 	runs    func(l *level, p pos, s state) // power of a rail

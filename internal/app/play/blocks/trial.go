@@ -247,12 +247,20 @@ func (l *level) present(p pos, s state, v *vault) {
 }
 
 func (l *level) setVault(p pos, s state, to int, sound registry.ID, by Player) bool {
-	if !l.b.env.Listener.Turning(l.place(p, s), by, to) || l.get(p) != s {
+	if !l.mayTurn(p, s, to, by) {
 		return false
 	}
+	l.turnVault(p, s, to, sound)
+	return true
+}
+
+func (l *level) mayTurn(p pos, s state, to int, by Player) bool {
+	return l.b.env.Listener.Turning(l.place(p, s), by, to) && l.get(p) == s
+}
+
+func (l *level) turnVault(p pos, s state, to int, sound registry.ID) {
 	l.set(p, l.b.table.With(s, block.VaultState, to), notify)
 	l.sound(p, sound, 1, 0.8+l.b.rand.Float32()*0.4, 0)
-	return true
 }
 
 func runVault(l *level, p pos, s state, e *world.BlockEntity) {
@@ -326,7 +334,7 @@ func useVaultWith(l *level, p pos, s state, c *Click) result {
 	if len(spoils) == 0 || l.b.env.Goods == nil {
 		return passed
 	}
-	if !l.b.env.Listener.Ejecting(l.place(p, s), c.By, v.table, &spoils) || l.get(p) != s || l.vaultAt(p) != v || !l.spend(c) {
+	if !l.b.env.Listener.Ejecting(l.place(p, s), c.By, v.table, &spoils) || l.get(p) != s || !l.mayTurn(p, s, block.VaultUnlocking, c.By) || l.vaultAt(p) != v || !l.spend(c) {
 		return refused
 	}
 	spoils = spoils[:min(len(spoils), mostSpoils)]
@@ -338,13 +346,13 @@ func useVaultWith(l *level, p pos, s state, c *Click) result {
 		v.served = slices.Delete(v.served, 0, len(v.served)-vaultRemember)
 	}
 	v.resume = l.world.Time + vaultUnlocks
-	l.setVault(p, s, block.VaultUnlocking, l.b.sounds.VaultTakesKey, c.By)
+	l.turnVault(p, s, block.VaultUnlocking, l.b.sounds.VaultTakesKey)
 	return done
 }
 
 // spillVault keeps what a broken vault had not given out yet.
-func spillVault(l *level, p pos, _ state) {
-	if v := l.vaultAt(p); v != nil && v.spoils != nil {
+func spillVault(l *level, p pos, _ state, e blockEntity) {
+	if v, ok := e.Data.(*vault); ok && v.spoils != nil {
 		for _, s := range v.spoils.Retire() {
 			l.shed(p, s)
 		}

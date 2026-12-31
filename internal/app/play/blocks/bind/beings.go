@@ -155,7 +155,7 @@ func (b *Beings) Pour(l *tick.Level, at geom.BlockPos, bucket item.Stack) {
 
 func (b *Beings) Pop(l *tick.Level, p geom.BlockPos, s item.Stack) { b.Ents.Pop(l, p, s) }
 
-func (b *Beings) Withhold(do func()) []*entity.Entity { return b.Ents.Withhold(do) }
+func (b *Beings) Withhold(l *tick.Level, do func()) []*entity.Entity { return b.Ents.Withhold(l, do) }
 
 func (b *Beings) Let(l *tick.Level, items []*entity.Entity) { b.Ents.Let(l, items) }
 

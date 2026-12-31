@@ -360,14 +360,15 @@ func (l *level) land(e being, f *Falling, p pos, here state) {
 		l.b.env.Beings.Erase(e, "DESPAWN")
 		return
 	}
-	if !l.set(p, s, notify) {
+	if !l.setWith(p, s, notify, func() {
+		if f.Data != nil {
+			b.SetEntityData(l.Level, p, f.Data)
+		}
+	}) {
 		l.loseBody(e, f)
 		return
 	}
 	l.b.env.Beings.Erase(e, "DESPAWN")
-	if f.Data != nil {
-		b.SetEntityData(l.Level, p, f.Data)
-	}
 	if k.is(anvil) {
 		l.happen(p, "SOUND_ANVIL_LAND", 0, 0)
 	}

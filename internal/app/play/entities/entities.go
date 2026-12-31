@@ -235,12 +235,12 @@ type Entities struct {
 	striking bool             // a player hits somebody right now
 	struck   []*entity.Entity // players who were pushed by it and hear of it at the end
 	last     entity.ID
-	frame    []geom.BlockPos   // of what is about to appear
-	withheld *[]*entity.Entity // where Pop puts items while somebody collects them
-	turn     []*Player         // buffer
-	quiet    []bool            // by turn, the players that a worker has dealt with
-	near     []*entity.Entity  // buffer
-	asked    []*Player         // buffer
+	frame    []geom.BlockPos // of what is about to appear
+	withheld withheld
+	turn     []*Player        // buffer
+	quiet    []bool           // by turn, the players that a worker has dealt with
+	near     []*entity.Entity // buffer
+	asked    []*Player        // buffer
 }
 
 // room is one level with what it takes to move things in it.

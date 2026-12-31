@@ -69,25 +69,37 @@ func (l *level) watch(e blockEntity) {
 	}
 }
 
-func (l *level) dropEntity(p pos) { l.takeEntity(p, true) }
+func (l *level) dropEntity(p pos) { l.discard(l.takeEntity(p), true) }
 
 // vacate is dropEntity for a block that is about to get another state, which may be one of the same block.
-func (l *level) vacate(p pos, next state) { l.takeEntity(p, loses(l.kind(l.get(p)), l.kind(next))) }
+func (l *level) vacate(p pos, next state) {
+	l.discard(l.takeEntity(p), loses(l.kind(l.get(p)), l.kind(next)))
+}
 
-func (l *level) takeEntity(p pos, goes bool) {
+// takeEntity takes a block entity out of the world with all that it holds. It returns nil without one.
+func (l *level) takeEntity(p pos) blockEntity {
 	c := l.world.Column(p.Chunk())
 	if c == nil {
-		return
+		return nil
 	}
 	delete(l.lids, p)
-	if e := c.RemoveEntity(p); e != nil {
+	e := c.RemoveEntity(p)
+	if e != nil {
 		l.wakeAt(p)
-		if d, ok := e.Data.(*Storage); ok {
-			if d.song() != registry.None || goes && d.jukebox() != nil {
-				l.happen(p, "SOUND_STOP_JUKEBOX_SONG", 0, 0)
-			}
-			d.retire()
+	}
+	return e
+}
+
+// discard lets nobody use a block entity any more that was taken out of the world. goes tells that its block goes as well.
+func (l *level) discard(e blockEntity, goes bool) {
+	if e == nil {
+		return
+	}
+	if d, ok := e.Data.(*Storage); ok {
+		if d.song() != registry.None || goes && d.jukebox() != nil {
+			l.happen(e.Pos, "SOUND_STOP_JUKEBOX_SONG", 0, 0)
 		}
+		d.retire()
 	}
 }
 

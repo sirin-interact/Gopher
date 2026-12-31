@@ -130,8 +130,8 @@ type Beings interface {
 	LetGo(e *entity.Entity, how func(item.Stack) *registry.Dispense) bool
 	// Pop drops an item somewhere inside of a block.
 	Pop(l *tick.Level, p geom.BlockPos, s item.Stack)
-	// Withhold collects what Pop makes during a call instead of dropping it. Let drops such items.
-	Withhold(do func()) []*entity.Entity
+	// Withhold collects what Pop makes in a level during a call instead of dropping it. Let drops such items.
+	Withhold(l *tick.Level, do func()) []*entity.Entity
 	Let(l *tick.Level, items []*entity.Entity)
 	// Throw makes an item that flies.
 	Throw(l *tick.Level, at, speed geom.Vec3, s item.Stack)
@@ -329,7 +329,7 @@ type Blocks struct {
 	gone              *level   // stands in for those that were removed
 	rand              *rand.Rand
 	shapes            *entity.Shapes
-	barren            bool // nothing falls out of what breaks just now
+	barren            bool // nothing falls out of what breaks just now, nor out of what that breaks
 
 	fitsInBox            func(item.Stack) bool
 	transforms           map[string][]Transform // of the tables, by tool
@@ -400,6 +400,13 @@ func New(env Env) (*Blocks, error) {
 	b.learnTransforms()
 	b.learnReactions()
 	return b, nil
+}
+
+// Barren says whether something falls out of what breaks from now on, and returns what was said before. Whoever acts for himself in the middle of
+// a break, such as a listener, says that it does.
+func (b *Blocks) Barren(now bool) (before bool) {
+	before, b.barren = b.barren, now
+	return before
 }
 
 // Renew follows the tags as they are now. No worker may be at work.

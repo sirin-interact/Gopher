@@ -463,8 +463,8 @@ func (c *crowd) Pop(_ *tick.Level, _ geom.BlockPos, s item.Stack) {
 	}
 }
 
-func (c *crowd) Withhold(do func()) []*entity.Entity { do(); return nil }
-func (c *crowd) Let(*tick.Level, []*entity.Entity)   {}
+func (c *crowd) Withhold(_ *tick.Level, do func()) []*entity.Entity { do(); return nil }
+func (c *crowd) Let(*tick.Level, []*entity.Entity)                  {}
 
 func (c *crowd) Erase(e *entity.Entity, _ string) { c.store.Remove(e.ID, entity.Discarded) }
 
