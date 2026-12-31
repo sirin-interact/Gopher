@@ -427,7 +427,7 @@ func (s *Entities) hurtLiving(e *entity.Entity, l *Living, src Source, amount fl
 	if LivingOf(src.By) != nil && !s.data.Tagged(damageTypes, "minecraft:no_anger", src.Type) {
 		l.hurtBy, l.hurtAt = src.By.UUID, e.Age
 	}
-	if s.data.Tagged(damageTypes, dreaded(e), src.Type) {
+	if s.dreaded(e, src.Type) {
 		l.scared = e.Age + fright
 	}
 	if mob {
