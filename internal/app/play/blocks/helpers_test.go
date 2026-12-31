@@ -614,6 +614,7 @@ func (s *shelf) Set(i int, st item.Stack) {
 }
 
 func (s *shelf) Read(l *nbt.List) {
+	clear(s.slots)
 	if l == nil {
 		return
 	}
