@@ -99,7 +99,7 @@ public final class ProjectileTraits {
         private OfFireball() {}
 
         private static double gain(HostEntity self) {
-            return self.field(GAIN) instanceof Number gain ? gain.doubleValue() : 0;
+            return self.decimal(GAIN, 0);
         }
 
         public static Vector getAcceleration(HostEntity self) {

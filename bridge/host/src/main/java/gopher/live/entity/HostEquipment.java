@@ -162,7 +162,7 @@ public abstract class HostEquipment implements EquipmentSlots {
 
     @Override
     public float getDropChance(EquipmentSlot slot) {
-        return holder.field("drop_chances:" + slot.ordinal()) instanceof Number chance ? chance.floatValue() : 0;
+        return (float) holder.decimal("drop_chances:" + slot.ordinal(), 0);
     }
 
     @Override

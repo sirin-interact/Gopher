@@ -72,6 +72,15 @@ public final class TileTraits {
         rename(self, named(color.name() + "_" + (now == null ? name : name.substring(now.name().length() + 1))));
     }
 
+    static Component textOf(HostBlockState self, String field, Component absent) {
+        Object text = self.field(field);
+        return text instanceof Compound none && none.isEmpty() ? absent : Texts.fromNbt(text);
+    }
+
+    static void text(HostBlockState self, String field, Component text) {
+        self.field(field, text == null ? Compound.EMPTY : Texts.toNbt(text));
+    }
+
     public static final class Colored {
         private Colored() {}
 
@@ -90,12 +99,11 @@ public final class TileTraits {
         private Named() {}
 
         public static Component customName(HostBlockState self) {
-            Object name = self.field(NAME);
-            return name instanceof Compound none && none.isEmpty() ? null : Texts.fromNbt(name);
+            return textOf(self, NAME, null);
         }
 
         public static void customName(HostBlockState self, Component name) {
-            self.field(NAME, name == null ? Compound.EMPTY : Texts.toNbt(name));
+            text(self, NAME, name);
         }
 
         public static String getCustomName(HostBlockState self) {
@@ -334,12 +342,11 @@ public final class TileTraits {
         }
 
         public static Component customName(HostBlockState self) {
-            Object name = self.field(NAME);
-            return name instanceof Compound none && none.isEmpty() ? null : Texts.fromNbt(name);
+            return textOf(self, NAME, null);
         }
 
         public static void customName(HostBlockState self, Component name) {
-            self.field(NAME, name == null ? Compound.EMPTY : Texts.toNbt(name));
+            text(self, NAME, name);
         }
 
         public static boolean hasOwner(HostBlockState self) {
@@ -484,13 +491,11 @@ public final class TileTraits {
         private OfGateway() {}
 
         public static Location getExitLocation(HostBlockState self) {
-            List<Object> at = Nbt.elements(self.field(EXIT));
-            return at == null || at.size() < 3 ? null : new Location(self.hasPlace() ? self.getWorld() : null,
-                    ((Number) at.get(0)).intValue(), ((Number) at.get(1)).intValue(), ((Number) at.get(2)).intValue());
+            return Locations.in(self.hasPlace() ? self.getWorld() : null, self.field(EXIT));
         }
 
         public static void setExitLocation(HostBlockState self, Location exit) {
-            self.field(EXIT, exit == null ? Compound.EMPTY : Locations.stored(exit).get("pos"));
+            self.field(EXIT, Locations.position(exit));
         }
     }
 }

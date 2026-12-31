@@ -65,11 +65,6 @@ public final class RareStates {
         return order(self, what, value) instanceof Number done && done.intValue() != 0;
     }
 
-    private static List<Object> list(Object stored) {
-        List<Object> all = Nbt.elements(stored);
-        return all == null ? List.of() : all;
-    }
-
     public static final class OfBell {
         private OfBell() {}
 
@@ -142,7 +137,7 @@ public final class RareStates {
         private OfFurnace() {}
 
         public static double getCookSpeedMultiplier(HostBlockState self) {
-            return self.field(FACTOR) instanceof Number factor ? factor.doubleValue() : 1;
+            return self.decimal(FACTOR, 1);
         }
 
         public static void setCookSpeedMultiplier(HostBlockState self, double factor) {
@@ -218,7 +213,7 @@ public final class RareStates {
 
         private static int[] stopped(HostBlockState self) {
             int[] spots = new int[SPOTS];
-            List<Object> stored = list(self.field(STOPPED));
+            List<Object> stored = Nbt.list(self.field(STOPPED));
             for (int i = 0; i < Math.min(SPOTS, stored.size()); i++) {
                 spots[i] = ((Number) stored.get(i)).intValue();
             }
@@ -303,7 +298,7 @@ public final class RareStates {
         private OfHive() {}
 
         public static int getMaxEntities(HostBlockState self) {
-            return self.field(ROOM) instanceof Number room ? room.intValue() : USUAL_ROOM;
+            return self.integer(ROOM, USUAL_ROOM);
         }
 
         public static void setMaxEntities(HostBlockState self, int room) {
@@ -314,7 +309,7 @@ public final class RareStates {
         }
 
         public static boolean isFull(HostBlockState self) {
-            return list(self.field(BEES)).size() >= getMaxEntities(self);
+            return Nbt.list(self.field(BEES)).size() >= getMaxEntities(self);
         }
 
         public static void addEntity(HostBlockState self, Entity bee) {
@@ -323,7 +318,7 @@ public final class RareStates {
             }
             Compound saved = ((Compound) ((Fields) bee).field("")).without("UUID").without("Pos").without("Motion")
                     .without("Rotation").without("Passengers").with("id", EntityType.BEE.getKey().toString());
-            List<Object> bees = new ArrayList<>(list(self.field(BEES)));
+            List<Object> bees = new ArrayList<>(Nbt.list(self.field(BEES)));
             bees.add(Compound.builder().put("entity_data", saved).put("ticks_in_hive", 0).put("min_ticks_in_hive", SOON).build());
             self.field(BEES, bees);
             bee.remove();
@@ -335,7 +330,7 @@ public final class RareStates {
             Location out = block.getRelative(data instanceof Directional hive ? hive.getFacing() : BlockFace.UP)
                     .getLocation().add(0.5, 0.25, 0.5);
             List<Bee> released = new ArrayList<>();
-            for (Object each : list(self.field(BEES))) {
+            for (Object each : Nbt.list(self.field(BEES))) {
                 Compound saved = ((Compound) each).compound("entity_data");
                 if (saved != null) {
                     released.add((Bee) Spawner.spawn(out, EntityType.BEE, saved.without("id"), null, SpawnReason.BEEHIVE));
@@ -393,7 +388,7 @@ public final class RareStates {
         }
 
         public static int getRequiredPlayerRange(HostBlockState self) {
-            return self.field("required_player_range") instanceof Number range ? range.intValue() : USUAL_RANGE;
+            return self.integer("required_player_range", USUAL_RANGE);
         }
 
         public static void setRequiredPlayerRange(HostBlockState self, int range) {
@@ -401,7 +396,7 @@ public final class RareStates {
         }
 
         public static int getCooldownLength(HostBlockState self) {
-            return self.field("target_cooldown_length") instanceof Number ticks ? ticks.intValue() : USUAL_COOLDOWN;
+            return self.integer("target_cooldown_length", USUAL_COOLDOWN);
         }
 
         public static void setCooldownLength(HostBlockState self, int ticks) {
@@ -409,7 +404,7 @@ public final class RareStates {
         }
 
         private static long time(HostBlockState self, String key) {
-            return self.field(key) instanceof Number time ? time.longValue() : 0;
+            return self.longInteger(key, 0);
         }
 
         public static long getCooldownEnd(HostBlockState self) {
@@ -482,7 +477,7 @@ public final class RareStates {
 
     private static Set<UUID> ids(Object stored) {
         Set<UUID> ids = new HashSet<>();
-        for (Object each : list(stored)) {
+        for (Object each : Nbt.list(stored)) {
             UUID id = FieldTable.uuid(each);
             if (id != null) {
                 ids.add(id);
@@ -506,7 +501,7 @@ public final class RareStates {
         }
 
         private static float number(Object self, String key, float usual) {
-            return of(self).field(key) instanceof Number number ? number.floatValue() : usual;
+            return (float) of(self).decimal(key, usual);
         }
 
         public static float getBaseSpawnsBeforeCooldown(Object self) {
@@ -570,7 +565,7 @@ public final class RareStates {
 
         public static Map<LootTable, Integer> getPossibleRewards(Object self) {
             Map<LootTable, Integer> rewards = new HashMap<>();
-            for (Object each : list(of(self).field(REWARDS))) {
+            for (Object each : Nbt.list(of(self).field(REWARDS))) {
                 Compound weighted = (Compound) each;
                 if (weighted.get("data") instanceof String name) {
                     rewards.put(LootTraits.named(NamespacedKey.fromString(name)), weighted.integer("weight", 1));

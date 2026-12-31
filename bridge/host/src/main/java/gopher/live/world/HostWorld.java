@@ -376,7 +376,7 @@ public abstract class HostWorld implements World {
 
     @Override
     public boolean isChunkGenerated(int x, int z) {
-        return isChunkLoaded(x, z) || field("generated:" + x + ',' + z) instanceof Number found && found.intValue() != 0;
+        return isChunkLoaded(x, z) || number("generated:" + x + ',' + z) != 0;
     }
 
     @Override

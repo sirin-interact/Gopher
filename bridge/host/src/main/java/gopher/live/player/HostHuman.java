@@ -413,7 +413,7 @@ public abstract class HostHuman extends HostLiving implements HumanEntity {
 
     @Override
     public int getCooldown(Key group) {
-        return field("cooldown:" + group.asString()) instanceof Number ticks ? ticks.intValue() : 0;
+        return integer("cooldown:" + group.asString(), 0);
     }
 
     @Override

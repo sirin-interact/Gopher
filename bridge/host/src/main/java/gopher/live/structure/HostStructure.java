@@ -7,7 +7,6 @@ import gopher.live.world.state.BlockStates;
 import gopher.live.world.state.HostBlockState;
 import gopher.value.block.BlockForms;
 import gopher.value.nbt.Compound;
-import gopher.value.nbt.Nbt;
 import gopher.value.nbt.NbtWriter;
 import gopher.value.persistent.DataContainer;
 import java.util.ArrayList;
@@ -306,10 +305,5 @@ public final class HostStructure implements Structure {
         Map<BlockData, Integer> numbers = new LinkedHashMap<>();
         cells.forEach(cell -> numbers.putIfAbsent(cell.block, numbers.size()));
         return numbers;
-    }
-
-    static List<Object> list(Compound form, String name) {
-        List<Object> list = Nbt.elements(form.get(name));
-        return list == null ? List.of() : list;
     }
 }

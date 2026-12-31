@@ -137,8 +137,7 @@ public final class SpawnerTraits {
 
     static List<SpawnerEntry> readAll(Object choice) {
         List<SpawnerEntry> entries = new ArrayList<>();
-        List<Object> saved = Nbt.elements(choice);
-        for (Object each : saved == null ? List.of() : saved) {
+        for (Object each : Nbt.list(choice)) {
             Compound weighted = (Compound) each;
             entries.add(entry(weighted.compound("data"), weighted.integer("weight", 1)));
         }

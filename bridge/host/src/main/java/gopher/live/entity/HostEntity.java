@@ -784,7 +784,7 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
 
     @Override
     public boolean isVisualFire() {
-        return BeingTraits.flag(this, "alight", false);
+        return flag("alight", false);
     }
 
     @Override
@@ -989,7 +989,7 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
 
     @Override
     public boolean fromMobSpawner() {
-        return BeingTraits.flag(this, "Paper.FromMobSpawner", false);
+        return flag("Paper.FromMobSpawner", false);
     }
 
     @Override

@@ -37,10 +37,6 @@ public final class RarePlayer {
 
     private RarePlayer() {}
 
-    private static int number(HostEntity self, String field) {
-        return self.field(field) instanceof Number number ? number.intValue() : 0;
-    }
-
     private static int number(HostEntity self, String field, String name) {
         return self.field(field) instanceof Compound all ? all.integer(name, 0) : 0;
     }
@@ -61,7 +57,7 @@ public final class RarePlayer {
     }
 
     public static FishHook getFishHook(HostEntity self) {
-        return Live.entities().byId(number(self, "cast")) instanceof FishHook hook ? hook : null;
+        return Live.entities().byId(self.integer("cast", 0)) instanceof FishHook hook ? hook : null;
     }
 
     public static Collection<EnderPearl> getEnderPearls(HostEntity self) {
@@ -119,7 +115,7 @@ public final class RarePlayer {
     }
 
     public static boolean getAffectsSpawning(HostEntity self) {
-        return number(self, "ignored") == 0;
+        return self.integer("ignored", 0) == 0;
     }
 
     public static void setAffectsSpawning(HostEntity self, boolean affects) {
@@ -132,7 +128,7 @@ public final class RarePlayer {
     }
 
     public static int getEnchantmentSeed(HostEntity self) {
-        return number(self, "luck");
+        return self.integer("luck", 0);
     }
 
     public static void setEnchantmentSeed(HostEntity self, int seed) {
@@ -197,7 +193,7 @@ public final class RarePlayer {
     }
 
     public static int getExpCooldown(HostEntity self) {
-        return number(self, "orbPause");
+        return self.integer("orbPause", 0);
     }
 
     public static void setExpCooldown(HostEntity self, int ticks) {
@@ -205,7 +201,7 @@ public final class RarePlayer {
     }
 
     public static int getDeathScreenScore(HostEntity self) {
-        return number(self, "score");
+        return self.integer("score", 0);
     }
 
     public static void setDeathScreenScore(HostEntity self, int score) {

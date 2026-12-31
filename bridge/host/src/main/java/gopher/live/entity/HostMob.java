@@ -49,7 +49,7 @@ public abstract class HostMob extends HostLiving implements Mob {
 
     @Override
     public boolean isAware() {
-        return !(field("Bukkit.Aware") instanceof Number aware) || aware.intValue() != 0;
+        return flag("Bukkit.Aware", true);
     }
 
     @Override

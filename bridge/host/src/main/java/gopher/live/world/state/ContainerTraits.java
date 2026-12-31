@@ -39,9 +39,8 @@ public final class ContainerTraits {
 
     public static Inventory getSnapshotInventory(HostBlockState self) {
         InventoryType type = typeOf(self.getType());
-        List<Object> saved = Nbt.elements(self.field(ITEMS));
         return LocalInventory.of(type, type.getDefaultSize(), self instanceof InventoryHolder holder ? holder : null,
-                saved == null ? List.of() : saved,
+                Nbt.list(self.field(ITEMS)),
                 items -> self.field(ITEMS, items.isEmpty() ? Compound.EMPTY : items));
     }
 
@@ -109,8 +108,7 @@ public final class ContainerTraits {
         }
 
         private static Inventory spots(HostBlockState self) {
-            List<Object> saved = Nbt.elements(self.field(ITEMS));
-            return LocalInventory.of(InventoryType.HOPPER, SPOTS, null, saved == null ? List.of() : saved,
+            return LocalInventory.of(InventoryType.HOPPER, SPOTS, null, Nbt.list(self.field(ITEMS)),
                     items -> self.field(ITEMS, items));
         }
 
@@ -123,8 +121,8 @@ public final class ContainerTraits {
         }
 
         private static int time(HostBlockState self, String field, int spot) {
-            List<Object> times = Nbt.elements(self.field(field));
-            return times == null || spot >= times.size() ? 0 : ((Number) times.get(spot)).intValue();
+            List<Object> times = Nbt.list(self.field(field));
+            return spot >= times.size() ? 0 : ((Number) times.get(spot)).intValue();
         }
 
         private static void time(HostBlockState self, String field, int spot, int ticks) {
