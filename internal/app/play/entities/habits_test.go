@@ -412,7 +412,7 @@ func TestVillagersLoseTheirWork(t *testing.T) {
 	inVillages(t, func(t *testing.T, b *lab, _ *testSky, _ *bobberFeels) {
 		r, at := &ranger{}, geom.BlockPos{X: 4, Y: 64, Z: 2}
 		b.env.Listener = r
-		e, m, x := b.villager(2.5, 2.5)
+		e, m, x := b.villager(2.75, 2.5)
 		m.Modify(b.known.speed, out.Modifier{Key: "test:slow", Amount: -1, Op: 1}, false)
 		none, farmer := x.Job, b.data.ID(professions, "minecraft:farmer")
 		b.place(at.X, at.Y, at.Z, at.X, at.Y, at.Z, "composter")
