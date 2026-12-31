@@ -62,18 +62,25 @@ func (s *Entities) sways(r *room, p *Player) {
 	}
 	leans := *b
 	leans.Pos = plus(b.Pos, way)
+	x.vel = next
 	var met []*entity.Entity
 	s.jostlers(r, &leans, func(o *entity.Entity) { met = append(met, o) })
 	for _, o := range met {
-		if !alive(o) || !s.clash(p.Entity, o) || !alive(o) {
+		if !s.in(r, o) {
+			continue
+		}
+		moves := s.clash(p.Entity, o)
+		if !s.in(r, p.Entity) || p.Dead() || plus(b.Pos, way) != leans.Pos {
+			return // whoever was asked has sent it away
+		}
+		if !moves || !s.in(r, o) {
 			continue
 		}
 		push := apart(leans.Pos, o.Body.Pos, shove)
-		if next = plus(next, push); s.budges(r, o, bodyOf(o), &o.Body) {
+		if x.vel = plus(x.vel, push); s.budges(r, o, bodyOf(o), &o.Body) {
 			edit(o, func(b *entity.Body) { b.Vel = geom.Vec3{X: b.Vel.X - push.X, Y: b.Vel.Y, Z: b.Vel.Z - push.Z} })
 		}
 	}
-	x.vel = next
 }
 
 // jostled reports whether a player touches somebody, or has not come to rest since.
@@ -92,7 +99,7 @@ func (s *Entities) jostlers(r *room, b *entity.Body, each func(*entity.Entity)) 
 		return
 	}
 	r.ents.InBox(b.Box(), func(o *entity.Entity) bool {
-		if m := bodyOf(o); m != nil && m.kind != nil && pushes(o) && o.Vehicle == 0 {
+		if m := bodyOf(o); m != nil && m.kind != nil && !m.kind.ghosts && pushes(o) && o.Vehicle == 0 {
 			each(o)
 			left--
 		}

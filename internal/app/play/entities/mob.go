@@ -416,7 +416,7 @@ func (t *thought) suffer(rests bool) {
 			t.hurt(drowning, drownDamage)
 		}
 	}
-	if m.kind.burns && !m.shaded && m.fluids.Water <= 0 && m.grip != snowGrip && m.grip != webGrip && w.room.scorch > 0 && w.room.grants(w.s.says.burns, blockAt(b.Pos)) && m.mind.dice.share() < w.room.scorch {
+	if m.kind.burns && !m.shaded && m.fluids.Water <= 0 && m.grip != snowGrip && m.grip != webGrip && w.room.scorch > 0 && m.mind.dice.share() < w.room.scorch && w.room.grants(w.s.says.burns, blockAt(b.Pos)) {
 		if at := b.Pos; w.room.Open(blockAt(geom.Vec3{X: at.X, Y: at.Y + float64(m.eyes), Z: at.Z})) && !w.s.soaked(w.room, b) {
 			t.plan(deed{do: feelsTheSun})
 		}
@@ -748,7 +748,7 @@ func (s *Entities) Jostle(e *entity.Entity, b *entity.Body) (push geom.Vec3) {
 	})
 	for _, o := range touched {
 		if alive(o) && s.clash(e, o) {
-			push = plus(push, apart(b.Pos, o.Body.Pos, pushOf(o)))
+			push = plus(push, apart(b.Pos, o.Body.Pos, 2*shove)) // a player does not lean into those that are moved from elsewhere
 		}
 	}
 	return push

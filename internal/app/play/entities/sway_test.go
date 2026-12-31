@@ -147,3 +147,62 @@ func TestCrowdsPushPlayersLittle(t *testing.T) {
 	}
 	equal(t, "speed in a big crowd", speed(60), most)
 }
+
+// bouncer does something whenever it is asked about a push.
+type bouncer struct {
+	Quiet
+	asked func(e, o *entity.Entity) bool
+}
+
+func (x *bouncer) Clashing(e, o *entity.Entity) bool { return x.asked(e, o) }
+
+// TestPlayersSentAwayWhileTheyLean has a plugin that does something to a player, or to who is pushed, when the player leans into it.
+func TestPlayersSentAwayWhileTheyLean(t *testing.T) {
+	away := Place{Pos: geom.Vec3{X: 60.5, Y: 64, Z: 0.5}}
+	for name, does := range map[string]func(b *lab, p *Player, cow *entity.Entity){
+		"is sent away":           func(b *lab, p *Player, _ *entity.Entity) { b.Move(p.Entity, away) },
+		"leaves":                 func(b *lab, p *Player, _ *entity.Entity) { b.Leave(p) },
+		"dies":                   func(b *lab, p *Player, _ *entity.Entity) { b.Kill(p.Entity) },
+		"somebody is taken away": func(b *lab, _ *Player, cow *entity.Entity) { b.exit(cow, entity.Discarded) },
+		"somebody is sent away":  func(b *lab, _ *Player, cow *entity.Entity) { b.Move(cow, away) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			x, asked := &bouncer{}, 0
+			b := newMeadow(t, func(e *Env) { e.Listener = x })
+			away.Level, b.Entities.hears = b.level, Clashes
+			p, _ := b.join("Anna", 0.5, 64, 0.5)
+			for _, z := range []float64{0.4, 0.6} {
+				_, m := b.put("cow", 0.9, 64, z)
+				m.Still = true
+			}
+			x.asked = func(e, o *entity.Entity) bool {
+				if e != p.Entity {
+					return true
+				}
+				if asked++; asked == 1 {
+					does(b, p, o)
+				}
+				return true
+			}
+			b.pass(3)
+			equal(t, "asked", asked > 0, true)
+			if name == "is sent away" {
+				equal(t, "place and speed", [2]any{p.Body.Pos, p.sway}, [2]any{away.Pos, sway{}})
+			}
+			if name == "leaves" || name == "dies" {
+				equal(t, "asked about others afterwards", asked, 1)
+			}
+		})
+	}
+}
+
+// TestNobodyLeansIntoVexes, which push nobody either.
+func TestNobodyLeansIntoVexes(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{})
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	b.SetMode(p, Creative)
+	e, m := b.put("vex", 0.8, 64, 0.5)
+	m.Still = true
+	b.pass(5)
+	equal(t, "speed", [2]geom.Vec3{p.sway.vel, e.Body.Vel}, [2]geom.Vec3{})
+}
