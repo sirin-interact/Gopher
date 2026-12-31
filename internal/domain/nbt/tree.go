@@ -264,9 +264,9 @@ func (c *Compound) Clone() *Compound {
 	if c == nil {
 		return nil
 	}
-	out := &Compound{}
-	for i, k := range c.keys {
-		out.Put(k, Clone(c.vals[i]))
+	out := c.Copy()
+	for i, v := range out.vals {
+		out.vals[i] = Clone(v)
 	}
 	return out
 }

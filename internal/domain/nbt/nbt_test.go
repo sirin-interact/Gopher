@@ -6,10 +6,14 @@ import (
 	"errors"
 	"io"
 	"math"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
+	"unicode/utf16"
+	"unicode/utf8"
 )
 
 func sample() *Compound {
@@ -155,6 +159,109 @@ func TestModifiedUTF8(t *testing.T) {
 	long := AppendString(nil, strings.Repeat("한", 30000))
 	if n := len(long) - 2; n > 65535 || n%3 != 0 {
 		t.Errorf("cut inside a character: %d", n)
+	}
+}
+
+// letterwise is a writer of modified UTF-8 that takes one character after the other.
+func letterwise(b []byte, s string, limit int) []byte {
+	start := len(b)
+	for i := 0; i < len(s); {
+		before, size := len(b), 1
+		r, n := utf8.DecodeRuneInString(s[i:])
+		switch c := s[i]; {
+		case c == 0:
+			b = append(b, 0xC0, 0x80)
+		case c < 0x80:
+			b = append(b, c)
+		case r == utf8.RuneError && n == 1:
+			if i+3 <= len(s) && s[i] == 0xED && s[i+1] >= 0xA0 && s[i+1] < 0xC0 && s[i+2] >= 0x80 && s[i+2] < 0xC0 {
+				b, size = append(b, s[i:i+3]...), 3
+			} else {
+				b = append(b, "\uFFFD"...)
+			}
+		case r >= 0x10000:
+			size = n
+			for _, half := range utf16.Encode([]rune{r}) {
+				b = append(b, 0xE0|byte(half>>12), 0x80|byte(half>>6)&0x3F, 0x80|byte(half)&0x3F)
+			}
+		default:
+			b, size = append(b, s[i:i+n]...), n
+		}
+		if len(b)-start > limit {
+			return b[:before]
+		}
+		i += size
+	}
+	return b
+}
+
+func TestTextsAreWrittenAsLetterByLetter(t *testing.T) {
+	check := func(s string, limit int) {
+		t.Helper()
+		if got, want := appendMUTF8([]byte("x"), s, limit), letterwise([]byte("x"), s, limit); !bytes.Equal(got, want) {
+			t.Fatalf("%.80q with room for %d gives %d bytes, want %d", s, limit, len(got), len(want))
+		}
+	}
+	parts := []string{"a", "plain text", "\x7f", "\x00", "\x00\x00", "é", "한", "\U0001F600", "\xED\xA0\xBD", "\xED\xB8\x80", "\xED\xA0", "\xED", "\xFF", "\x80", "\uFFFD", "\u0800", "\u07FF", "\n"}
+	r := rand.New(rand.NewPCG(9, 10))
+	for range 50000 {
+		var s strings.Builder
+		for range r.IntN(12) {
+			s.WriteString(parts[r.IntN(len(parts))])
+		}
+		check(s.String(), r.IntN(s.Len()*2+2))
+		check(s.String(), math.MaxUint16)
+	}
+	for n := math.MaxUint16 - 4; n <= math.MaxUint16+4; n++ {
+		for _, end := range append(parts, "") {
+			s := strings.Repeat("a", n) + end
+			check(s, math.MaxUint16)
+			check(strings.Repeat("한", n/3)+strings.Repeat("a", n%3)+end, math.MaxUint16)
+			if b := AppendString(nil, s); !bytes.Equal(b[2:], letterwise(nil, s, math.MaxUint16)) || int(b[0])<<8|int(b[1]) != len(b)-2 {
+				t.Fatalf("a text of %d and %q is written wrong", n, end)
+			}
+		}
+	}
+}
+
+func TestCloneIsApart(t *testing.T) {
+	r := rand.New(rand.NewPCG(11, 12))
+	for range 500 {
+		c := NewCompound()
+		for range r.IntN(40) {
+			k := "k" + strconv.Itoa(r.IntN(30))
+			switch r.IntN(4) {
+			case 0:
+				c.Delete(k)
+			case 1:
+				c.Put(k, NewCompound().Put("x", []int32{1, 2}))
+			default:
+				c.Put(k, int32(r.IntN(100)))
+			}
+		}
+		n, before := c.Clone(), Format(c)
+		if got := Format(n); got != before {
+			t.Fatalf("%s became %s", before, got)
+		}
+		for k, v := range n.All() {
+			if m, ok := v.(*Compound); ok {
+				inner, _ := m.Get("x")
+				inner.([]int32)[0]++
+			}
+			if i := n.Index(k); i != c.Index(k) {
+				t.Fatalf("%s is in place %d", k, i)
+			}
+		}
+		for i := range 30 {
+			n.Put("k"+strconv.Itoa(i), "new")
+			n.Delete("k" + strconv.Itoa((i*7)%30))
+		}
+		if got := Format(c); got != before {
+			t.Fatalf("%s became %s", before, got)
+		}
+	}
+	if (*Compound)(nil).Clone() != nil {
+		t.Error("nothing has a clone")
 	}
 }
 
@@ -412,6 +519,30 @@ func BenchmarkEncode(b *testing.B) {
 	b.ReportAllocs()
 	for b.Loop() {
 		buf = Encode(buf[:0], "root", c)
+	}
+}
+
+func BenchmarkAppendString(b *testing.B) {
+	for name, s := range map[string]string{"short": "id", "name": "minecraft:custom_name", "korean": "서버에 온 것을 환영합니다", "mixed": "Willkommen auf dem Server, größer als je zuvor", "long": strings.Repeat("a page of a book ", 60)} {
+		b.Run(name, func(b *testing.B) {
+			buf := make([]byte, 0, 4096)
+			b.SetBytes(int64(len(s)))
+			for b.Loop() {
+				buf = AppendString(buf[:0], s)
+			}
+		})
+	}
+}
+
+func BenchmarkClone(b *testing.B) {
+	c := NewCompound()
+	for i := range 30 {
+		c.Put(strings.Repeat("k", 5+i%4)+strconv.Itoa(i), int32(i))
+	}
+	c.Put("nested", sample())
+	b.ReportAllocs()
+	for b.Loop() {
+		c.Clone()
 	}
 }
 
