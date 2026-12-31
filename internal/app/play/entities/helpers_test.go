@@ -157,6 +157,16 @@ func (a *testAudience) hits(e *entity.Entity) (list []*out.Hurt) {
 	}
 	return list
 }
+
+// hits returns the hits on somebody that others have seen.
+func (a *testAudience) hits(e *entity.Entity) (list []*out.Hurt) {
+	for _, m := range a.watchers {
+		if x, ok := m.(*out.Hurt); ok && x.ID == int32(e.ID) {
+			list = append(list, x)
+		}
+	}
+	return list
+}
 func (a *testAudience) Everyone(m out.Message) { a.everyone = append(a.everyone, m) }
 
 type testClient struct{ got []out.Message }
