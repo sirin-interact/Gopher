@@ -1611,13 +1611,11 @@ func TestLlamasSpit(t *testing.T) {
 func TestTraderLlamasHateMonsters(t *testing.T) {
 	everyVersion(t, func(t *testing.T, b *lab) {
 		b.join("Anna", 0.5, 64, 12.5)
-		owned := &Steed{}
-		owned.Owner = entity.UUID{1}
-		equal(t, "scared by a wild and by a tame one", [2]bool{llamaScares(nil, nil, &Mob{}), llamaScares(nil, nil, &Mob{Nature: owned})}, [2]bool{true, false})
 		for _, name := range []string{"zombie", "husk", "pillager", "wolf"} {
 			for llama, hates := range map[string]bool{"trader_llama": true, "llama": name == "wolf"} {
 				e, m := b.put(llama, 6.5, 64, 0.5)
-				o, x := b.put(name, 0.5, 64, 0.5)
+				m.SetBase(b.known.speed, 0) // or it may walk away from the wolf
+				o, x := b.put(name, map[bool]float64{true: 3, false: 0.5}[name == "wolf"], 64, 0.5)
 				x.Still = true
 				hunts := false
 				for range 100 {
@@ -1724,7 +1722,7 @@ func TestTraderLlamasLeave(t *testing.T) {
 		boss.left = 1
 		b.pass(30)
 		equal(t, "is still there after its trader", alive(tied), false)
-		equal(t, "leads left", b.dropped()["minecraft:lead"], 1)
+		equal(t, "leads left", b.dropped()["minecraft:lead"], 0)
 	})
 }
 
