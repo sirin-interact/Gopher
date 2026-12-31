@@ -21,6 +21,10 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
@@ -72,6 +76,30 @@ final class InventoryChecks {
         holds(chest.isEmpty(), "empty");
         fails(IllegalArgumentException.class, () -> Bukkit.createInventory(null, 10));
         fails(IndexOutOfBoundsException.class, () -> chest.getItem(9));
+    }
+
+    public static void oneInventoryForConcurrentReaders() throws Exception {
+        try (var threads = Executors.newFixedThreadPool(4)) {
+            for (int i = 0; i < 12; i++) {
+                int id = core.join("FirstAccess");
+                try {
+                    Player owner = player("FirstAccess");
+                    var ready = new CyclicBarrier(4);
+                    Callable<PlayerInventory> read = () -> {
+                        ready.await(10, TimeUnit.SECONDS);
+                        PlayerInventory inventory = owner.getInventory();
+                        holds(inventory.getHolder() == owner, "owner visible to the reader");
+                        return inventory;
+                    };
+                    for (var answer : threads.invokeAll(List.of(read, read, read, read))) {
+                        PlayerInventory inventory = answer.get();
+                        holds(inventory == owner.getInventory(), "one inventory per player");
+                    }
+                } finally {
+                    core.quit(id);
+                }
+            }
+        }
     }
 
     public static void theEndOfAPlayerInventory() {
