@@ -6,9 +6,12 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/sirin-interact/gopher/internal/domain/ambience"
 	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/item/datafile"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
 // Folders of numbers that others may name, since 26.3.
@@ -79,6 +82,10 @@ func (p *parser) provider(n datafile.Node, folder, other string) number {
 	kind := "minecraft:uniform" // of an object that says no type, as many datapacks have it
 	if t := n.Field("type"); t.Present() || !n.Field("min").Present() || !n.Field("max").Present() {
 		kind = t.Name()
+	}
+	if p.within == "" && p.missing(folder, kind) {
+		p.unknown(n, "number", kind)
+		return constant(0)
 	}
 	switch kind {
 	case "minecraft:constant":
@@ -198,6 +205,9 @@ func (p *parser) provider(n datafile.Node, folder, other string) number {
 		}}
 	case "minecraft:environment_attribute":
 		name := n.Field("attribute").Key()
+		if ambience.Switch(p.items.Data.Version.Protocol, name) {
+			n.Failf("%s cannot be converted to a float", name)
+		}
 		return asked{constant(0), 1, false, func(x *Context) (float64, bool) {
 			if x.World == nil {
 				return 0, false
@@ -208,6 +218,12 @@ func (p *parser) provider(n datafile.Node, folder, other string) number {
 		p.unknown(n, "number", kind)
 		return constant(0)
 	}
+}
+
+// missing reports whether the game has no such kind among its whole numbers, or among the others.
+func (p *parser) missing(folder, kind string) bool {
+	kinds := p.items.Data.Reg[key.MC(folder+"_type")]
+	return kinds != nil && kinds.ID(key.Key(kind)) == registry.None
 }
 
 // literal is a number as the file has it.

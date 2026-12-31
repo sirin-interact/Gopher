@@ -2,6 +2,7 @@ package progress
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -223,6 +224,36 @@ func (x *court) stopsLoops() {
 	}
 }
 
+// Functions are read on many goroutines, and all that name recipes ask the same book, which a reload makes anew.
+func TestFunctionsWithRecipes(t *testing.T) {
+	files := maps.Clone(bookFiles)
+	for i := range 200 {
+		files[fmt.Sprintf("data/a/function/f%d.mcfunction", i)] = strings.Repeat("recipe give @s stick\nrecipe take @s fix\n", 3)
+	}
+	d := testData(files)
+	d.Version.Protocol = 779
+	x := newCourt(t, d)
+	alice := x.join("Alice", nil)
+	x.Learn(alice.Entity, []key.Key{"minecraft:stick", "minecraft:torch"})
+	for i := range 5 {
+		x.env.Recipes.Remove("minecraft:stick")
+		x.addRecipe("minecraft:stick", []key.Key{"coal", "stick"}[i%2], "stick")
+		if x.c.Renew(); len(x.o.lines) > 0 {
+			t.Fatalf("the console reads %d lines, the first is %q", len(x.o.lines), x.o.lines[0])
+		}
+	}
+	x.Forget(alice.Entity, []key.Key{"minecraft:stick"})
+	if x.o.run(x.c, "execute as @a run function a:f199"); !x.Knows(alice.Entity, "minecraft:stick") {
+		t.Errorf("the function did nothing: %q", x.o.lines)
+	}
+	x.env.Recipes.Remove("minecraft:fix")
+	x.RecipesChanged()
+	x.o.lines = nil
+	if x.c.Renew(); len(x.o.lines) != 200 {
+		t.Errorf("%d functions are left out", len(x.o.lines))
+	}
+}
+
 func TestLoops(t *testing.T) { newCourt(t, testData(loopFiles())).stopsLoops() }
 
 func TestPackLoops(t *testing.T) {
@@ -338,9 +369,11 @@ func TestLoopOfMany(t *testing.T) {
 	}
 }
 
+const stopped = " was stopped because it led to too much, see the game rules max_command_sequence_length and max_command_forks"
+
 // What a typed line leads to is dropped with the end of the line, and takes nothing from others.
 func TestTypedLoop(t *testing.T) {
-	for name, says := range map[string]string{"front": "A command was stopped", "short": "Function a:short was stopped"} {
+	for name, says := range map[string]string{"front": "Command execution stopped due to limit (executed 65536 commands)", "short": "Function a:short" + stopped} {
 		s := newCourt(t, testData(loopFiles()))
 		p := s.join("Alice", nil)
 		s.turns(1, p)
@@ -351,7 +384,7 @@ func TestTypedLoop(t *testing.T) {
 		if s.turns(3, p); s.ran["Alice a:"+name] != runs || s.ran["Alice a:each"] != 5 || s.seeds > 2*2*usual {
 			t.Errorf("%s ran %d times, then %v with %d seeds", name, runs, s.ran, s.seeds/2)
 		}
-		if got := strings.Join(s.o.lines, "\n"); strings.Count(got, says) != 1 || strings.Count(got, " was stopped") != 1 {
+		if got := strings.Join(s.o.lines, "\n"); strings.Count(got, says) != 1 || strings.Count(got, " stopped ") != 1 {
 			t.Errorf("%s: the console reads %q", name, got)
 		}
 	}

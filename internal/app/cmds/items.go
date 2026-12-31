@@ -109,6 +109,9 @@ func (c *Commands) give(src *Source, line *command.Context) (int, error) {
 	return len(targets), nil
 }
 
+// namesCleared is the first protocol in which clear tells about those who had something, and not about everybody it was for.
+const namesCleared = 777
+
 func (c *Commands) clear(src *Source, line *command.Context) (int, error) {
 	targets, err := c.playersOrSelf(src, line, "targets")
 	if err != nil {
@@ -135,14 +138,21 @@ func (c *Commands) clear(src *Source, line *command.Context) (int, error) {
 		return 0, errVoid // the number would be too low
 	}
 	if total == 0 {
-		if len(targets) == 1 {
+		switch {
+		case len(targets) > 1:
+		case c.env.Data.Version.Protocol < namesCleared:
+			return 0, command.Fail("clear.failed.single", targets[0].Login())
+		default:
 			return 0, command.Fail("clear.failed.single", targets[0].Name())
 		}
 		return 0, command.Fail("clear.failed.multiple", len(targets))
 	}
+	if c.env.Data.Version.Protocol < namesCleared {
+		cleared = bodies(targets)
+	}
 	if most == 0 {
 		key, who := c.about("commands.clear.test", cleared)
-		c.answer(src, key, total, who)
+		c.report(src, key, total, who)
 	} else {
 		key, who := c.about("commands.clear.success", cleared)
 		c.report(src, key, total, who)

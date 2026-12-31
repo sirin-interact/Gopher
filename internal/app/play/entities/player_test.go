@@ -653,6 +653,12 @@ func TestDeathMessages(t *testing.T) {
 	if with, _ := c.List("with"); !strings.Contains(nbt.Format(with), "[Red]") {
 		t.Errorf("the message leaves the team out: %s", nbt.Format(c))
 	}
+	b.env.Title = func(_ *entity.Entity, name text.Text) text.Text {
+		return text.Text{Value: nbt.NewCompound().Put("text", "[Red] ").Put("extra", nbt.NewList(nbt.CompoundKind, nbt.NewCompound().Put("text", name.Value)))}
+	}
+	if shown := nbt.Format(b.Titled(p.Entity).Value); strings.Count(shown, "click_event") != 1 || strings.Count(shown, "insertion") != 1 {
+		t.Errorf("a name with a team says again inside what it does: %s", shown)
+	}
 }
 
 func TestModes(t *testing.T) {

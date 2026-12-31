@@ -37,7 +37,7 @@ func (s *Entities) loadMob(e *entity.Entity, c *nbt.Compound) {
 	if s.data.Version.Data >= immuneSince {
 		m.immune = e.Age + number(c, savedImmune, 0)
 	}
-	m.Air, m.Fire, m.DeadFor = number(c, "Air", fullAir), number(c, "Fire", 0), number(c, "DeathTime", 0)
+	m.Air, m.Fire, m.DeadFor = brief(c, "Air", fullAir), brief(c, "Fire", 0), brief(c, "DeathTime", 0)
 	m.Fallen = decimal(c, "fall_distance", 0)
 	if m.Nature != nil {
 		m.Nature.load(s, e, c)
@@ -133,7 +133,7 @@ func (s *Entities) restore(e *entity.Entity, l *Living, c *nbt.Compound) {
 	l.Attributes.load(first(c.List("attributes")))
 	s.loadEffects(e, l, c)
 	l.Invulnerable, _ = c.Bool("Invulnerable")
-	l.Air, l.Fire = number(c, "Air", fullAir), number(c, "Fire", 0)
+	l.Air, l.Fire = brief(c, "Air", fullAir), brief(c, "Fire", 0)
 	l.Fallen = decimal(c, "fall_distance", 0)
 	s.SetHealth(e, float32(decimal(c, "Health", l.Value(s.known.maxHealth))))
 	s.SetAbsorption(e, float32(decimal(c, "AbsorptionAmount", 0)))
@@ -251,7 +251,7 @@ func (s *Entities) seat(e *entity.Entity, depth int) {
 			}
 			continue
 		}
-		s.enter(rider, s.Level(e))
+		s.admit(rider, s.Level(e))
 		s.seat(rider, depth+1)
 		// Otherwise the rider stays where it is, so that no animal of a world is lost. Whoever has heard of it may have moved it or the vehicle.
 		if rider.Vehicle == 0 && s.rideable(rider, e) {

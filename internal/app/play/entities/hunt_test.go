@@ -479,6 +479,11 @@ func TestAttackers(t *testing.T) {
 	equal(t, "somebody in another dimension", b.AttackerOf(z), pig)
 	z = b.Move(z, away)
 	equal(t, "in another dimension itself", b.AttackerOf(z), pig)
+	bodyOf(pig).DeadFor = 1
+	if b.AttackerOf(z) != nil {
+		t.Error("it knows somebody who is falling over")
+	}
+	bodyOf(pig).DeadFor = 0
 	if b.exit(pig, entity.Killed); b.AttackerOf(z) != nil {
 		t.Error("it knows somebody who is gone")
 	}

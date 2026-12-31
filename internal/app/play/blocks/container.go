@@ -109,6 +109,7 @@ type Storage struct {
 	ticked   int64
 	last     int32 // slot of a bookshelf that somebody used last, counted from 1
 	single   bool  // saved as one item
+	quiet    bool  // says nothing of its items while it is empty
 	of       blockEntity
 	shown    bool
 	fired    bool // the machine has lit its block itself
@@ -125,7 +126,7 @@ func (b *Blocks) newStorage(class string) *Storage {
 		return nil
 	}
 	if n := slotsOf[class]; n > 0 {
-		return &Storage{Inventory: b.env.Goods.Inventory(n), single: n == 1}
+		return &Storage{Inventory: b.env.Goods.Inventory(n), single: n == 1, quiet: class == "ShulkerBoxBlock"}
 	}
 	m := b.env.Goods.Machine(class)
 	if m == nil {
@@ -192,7 +193,11 @@ func (d *Storage) Save(into *nbt.Compound) {
 		}
 		return
 	}
-	into.Put("Items", d.Inventory.Write())
+	if list := d.Inventory.Write(); list.Len() > 0 || !d.quiet {
+		into.Put("Items", list)
+	} else {
+		into.Delete("Items")
+	}
 	if d.refill != nil {
 		d.refill.Save(into)
 	}

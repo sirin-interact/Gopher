@@ -20,7 +20,7 @@ type Parts struct {
 	Slots     Slots
 	Loot      *loot.Tables
 	Subject   func(*entity.Entity) loot.Entity
-	Remains   func(*entity.Entity) (table key.Key, ok bool) // what an entity leaves when it dies
+	Remains   func(*entity.Entity) (table key.Key, ok bool) // what an entity leaves when it dies, not ok when that is not there
 	// Related returns who has a relation to e, such as its owner or target. Those that ride are known without it.
 	Related func(e *entity.Entity, relation string) []*entity.Entity
 	// Active reports whether everything in a chunk moves. Without it a loaded chunk is enough.

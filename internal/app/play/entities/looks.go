@@ -40,7 +40,7 @@ var (
 	integer = form{asInt, same}
 	octet   = form{asByte, same}
 	moment  = form{func(_ *Entities, v any) any { n, _ := nbt.AsInt64(v); return n }, same}
-	words   = form{func(_ *Entities, v any) any { return text.Text{Value: v} }, func(_ *Entities, v any) any { t, _ := v.(text.Text); return t.Value }}
+	words   = form{readWords, func(_ *Entities, v any) any { t, _ := v.(text.Text); return t.Value }}
 )
 
 func asFlag(_ *Entities, v any) any {

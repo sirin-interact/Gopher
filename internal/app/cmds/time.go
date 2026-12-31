@@ -108,9 +108,9 @@ func (t clockwork) nodes(query *command.Node) []*command.Node {
 	repetitions := t.onClock(t.queryTimeline)
 	return []*command.Node{
 		command.Word("set").Then(
-			command.Arg("time", command.Time(0)).Do(set),
+			command.Arg("time", t.time(0)).Do(set),
 			command.Arg("timemarker", command.Key()).Hint(t.suggestMarkers).Do(set)),
-		command.Word("add").Then(command.Arg("time", command.Time(command.AnyTime)).Do(t.onClock(t.add))),
+		command.Word("add").Then(command.Arg("time", t.time(command.AnyTime)).Do(t.onClock(t.add))),
 		command.Word("pause").Do(t.onClock(t.pause)),
 		command.Word("resume").Do(t.onClock(t.pause)),
 		command.Word("rate").Then(command.Arg("rate", command.Float(1e-5, 1000)).Do(t.onClock(t.rate))),

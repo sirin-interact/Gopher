@@ -1,6 +1,9 @@
 package cmds
 
 import (
+	"math/rand/v2"
+	"slices"
+
 	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -119,7 +122,7 @@ func (c *Commands) tellLoot(src *Source, table key.Key, t tally) {
 	if table != "" {
 		key, args = key+"_with_table", append(args, table)
 	}
-	c.report(src, key, args...)
+	c.answer(src, key, args...)
 }
 
 func (c *Commands) roll(table *loot.Table, x *loot.Context) (h haul, err error) {
@@ -176,8 +179,11 @@ func (c *Commands) killed(src *Source, line *command.Context) (haul, error) {
 		return haul{}, err
 	}
 	table, ok := c.env.Remains(e)
-	if !ok {
+	switch {
+	case table == "":
 		return haul{}, command.Fail("commands.drop.no_loot_table.entity", c.nameOf(e))
+	case !ok:
+		return haul{table: table}, nil
 	}
 	x := c.occasion(src, src.Pos)
 	x.Attacker, x.Direct, x.ByPlayer = x.This, x.This, src.Player != nil
@@ -268,18 +274,31 @@ func (c *Commands) insertLoot(src *Source, line *command.Context, stacks []item.
 	if err != nil {
 		return t, err
 	}
-	if len(c.env.BlockData.Inventory(src.Level, at, false)) == 0 {
+	boxes := c.boxes(src.Level, at)
+	if len(boxes) == 0 {
 		return t, command.Fail("commands.item.target.not_a_container", at.X, at.Y, at.Z)
 	}
+	mixes := c.blockAt(src.Level, at) != "minecraft:crafter"
 	if !c.work(effortOf(stacks, 1)) {
 		return t, errVoid
 	}
 	for _, s := range stacks {
 		if rest := c.env.BlockData.Stow(src.Level, at, s); rest.Count < s.Count {
 			t.add(s.WithCount(s.Count - rest.Count))
+		} else if mixes && !s.Empty() && slices.ContainsFunc(boxes, func(v *inventory.Inventory) bool { return contains(v, s) }) {
+			t.add(s) // it counts although nothing of it fits
 		}
 	}
 	return t, nil
+}
+
+func contains(v *inventory.Inventory, s item.Stack) bool {
+	for i := range v.Len() {
+		if item.Same(v.Get(i), s) {
+			return true
+		}
+	}
+	return false
 }
 
 func (c *Commands) dropLoot(src *Source, line *command.Context, stacks []item.Stack) (t tally, err error) {
@@ -291,7 +310,8 @@ func (c *Commands) dropLoot(src *Source, line *command.Context, stacks []item.St
 		return t, errVoid
 	}
 	for _, s := range stacks {
-		if s.Empty() || c.env.Drops.DropItem(src.Level, at, geom.Vec3{}, s, pickupDelay) != nil {
+		hop := geom.Vec3{X: rand.Float64()*0.2 - 0.1, Y: 0.2, Z: rand.Float64()*0.2 - 0.1}
+		if s.Empty() || c.env.Drops.DropItem(src.Level, at, hop, s, pickupDelay) != nil {
 			t.add(s)
 		}
 	}

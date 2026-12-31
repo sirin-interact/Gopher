@@ -319,7 +319,7 @@ func TestTraceEnds(t *testing.T) {
 	equal(t, "files", a.files, 1)
 
 	s.rules[sequenceRule] = 5
-	s.says(t, s.c, "debug function test:loop", "A command was stopped because it led to too much, see the game rules max_command_sequence_length and max_command_forks")
+	s.says(t, s.c, "debug function test:loop", "Command execution stopped due to limit (executed 5 commands)")
 	if !strings.HasPrefix(a.content, "test:loop\n    [F] test:loop size=2\n        [C] spy 1 -> 1\n        [C] function test:loop\n") || a.files != 2 {
 		t.Errorf("%d files, the last one %q", a.files, a.content)
 	}

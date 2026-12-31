@@ -91,7 +91,6 @@ func TestSongsEndWithTheirJukebox(t *testing.T) {
 			"set with others without physics": func() { s.blocks.SetAll(s.level, air, false) },
 			"replaced by air":                 place("air", false),
 			"replaced by stone":               place("stone", false),
-			"replaced by a jukebox":           place("jukebox", false),
 			"replaced by strict air":          place("air", true),
 		} {
 			s.put(at, "jukebox")
@@ -105,6 +104,18 @@ func TestSongsEndWithTheirJukebox(t *testing.T) {
 			}
 			s.put(at, "air")
 		}
+		s.put(at, "jukebox")
+		s.hold("music_disc_13")
+		s.click(at)
+		s.ticks(3)
+		place("jukebox", false)() // the same block keeps its record, and the song goes on
+		s.ticks(3)
+		s.hears(s.startOf13())
+		if d, _ := s.blocks.EntityData(s.level, at).Compound("RecordItem"); d == nil {
+			t.Error("the record is gone")
+		}
+		s.blocks.Set(s.level, at, block.Air, true)
+		s.hears("SOUND_STOP_JUKEBOX_SONG 0")
 	})
 }
 
