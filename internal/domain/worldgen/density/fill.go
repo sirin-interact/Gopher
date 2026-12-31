@@ -326,7 +326,9 @@ func (c *Context) compute(n node, v *noise.Volume, out []float32) {
 			return
 		}
 		each(v, func(i int, x, y, z int32) { out[i] = n.at(x, y, z) })
-	case *shift, *gradient, *distanceToPoint, *islands:
+	case *islands:
+		c.fillIslands(n, v, out)
+	case *shift, *gradient, *distanceToPoint:
 		each(v, func(i int, x, y, z int32) { out[i] = n.at(x, y, z) })
 	default:
 		panic(fmt.Sprintf("density: %T cannot fill a volume", n))
