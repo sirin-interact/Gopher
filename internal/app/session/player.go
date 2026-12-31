@@ -57,9 +57,11 @@ type Player struct {
 	bring    func(*Place) // moves the place where the player begins, or nil
 	gone     bool
 	leaving  bool
-	lost     bool // the connection, so that the player will leave soon
-	kept     bool // the connection, while plugins hear that the player leaves
-	returns  bool // when its client has been configured again
+	lost     bool   // the connection, so that the player will leave soon
+	kept     bool   // the connection, while plugins hear that the player leaves
+	returns  bool   // when its client has been configured again
+	entering bool   // not all of it is in the world yet
+	parting  func() // how it leaves as soon as that is over, or nil
 
 	tab  tab
 	walk walk
@@ -129,7 +131,7 @@ func (p *Player) Send(t text.Text) {
 
 // Kick ends the session unless a plugin objects.
 func (p *Player) Kick(reason text.Text) {
-	if p.gone || p.leaving {
+	if p.gone || p.leaving || p.parting != nil {
 		return
 	}
 	defer p.keep()()
@@ -162,6 +164,9 @@ func (p *Player) keep() (release func()) {
 
 // end closes the connection with a message.
 func (p *Player) end(reason text.Text) {
+	if p.waits(func() { p.end(reason) }) {
+		return
+	}
 	p.s.leave(p, p.s.opt.Plain(reason), func() {
 		if p.viewer != nil {
 			p.viewer.CatchUp()
@@ -171,6 +176,14 @@ func (p *Player) end(reason text.Text) {
 }
 
 func (p *Player) fault(key string) { p.end(translate(key)) }
+
+// waits puts off the end of somebody whom a plugin sends away while they enter the world. Only the first end counts.
+func (p *Player) waits(end func()) bool {
+	if p.entering && p.parting == nil {
+		p.parting = end
+	}
+	return p.entering
+}
 
 // SetMode tells everybody about a new game mode. The entity has to change before.
 func (p *Player) SetMode(mode uint8) {

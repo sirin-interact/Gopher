@@ -90,6 +90,7 @@ func (s *Service) enter(p *Player, saved *nbt.Compound, opening uint64) error {
 		return refusal("the player data cannot be used", "multiplayer.disconnect.invalid_player_data")
 	}
 	set := s.Settings()
+	p.entering = true
 	p.body, p.level, p.mode, p.previous = a.Body, a.At.Level, a.Mode, a.Previous
 	if p.bring != nil {
 		p.bring(&a.At)
@@ -132,6 +133,12 @@ func (s *Service) enter(p *Player, saved *nbt.Compound, opening uint64) error {
 	former := s.lastName(p)
 	s.opt.Game.Join(p.body, a.At)
 	p.arrive()
+	p.entering = false
+	if part := p.parting; part != nil {
+		p.parting = nil
+		part()
+		return p.verdict()
+	}
 
 	at := p.body.Body.Pos
 	s.log.Infof("%s logged in with entity id %d at ([%s]%v, %v, %v)", s.nameFor(p.profile.Name, p.link.Remote()), p.body.ID, s.opt.WorldName(p.level), at.X, at.Y, at.Z)
@@ -141,10 +148,7 @@ func (s *Service) enter(p *Player, saved *nbt.Compound, opening uint64) error {
 	}
 	s.events.Joined(p, &message)
 	if p.gone {
-		if p.returns {
-			return nil
-		}
-		return errGone
+		return p.verdict()
 	}
 	p.tab.ready, p.tab.hat = true, p.hat()
 	p.viewer.SetListed()
@@ -161,6 +165,14 @@ func (s *Service) enter(p *Player, saved *nbt.Compound, opening uint64) error {
 		s.Broadcast(message)
 	}
 	return nil
+}
+
+// verdict is what the connection hears about somebody who has left before the end of its login.
+func (p *Player) verdict() error {
+	if p.returns {
+		return nil
+	}
+	return errGone
 }
 
 // lastName asks the store, if it knows, under which name somebody was here the last time.
@@ -279,7 +291,7 @@ func (p *Player) spawn(keep uint8) {
 // Reconfigure sends the client back to the configuration state. The session ends, and the player joins again when the client is done.
 func (p *Player) Reconfigure() {
 	opening, open := p.s.gate.opening()
-	if p.gone || p.leaving || !open {
+	if p.gone || p.leaving || p.parting != nil || !open || p.waits(p.Reconfigure) {
 		return
 	}
 	p.inbox.pause()

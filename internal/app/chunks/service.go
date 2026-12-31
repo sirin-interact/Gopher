@@ -120,8 +120,9 @@ type Service struct {
 	stuck     []*write         // images of unloaded chunks that could not be written
 	failing   map[fileKey]bool // region files whose last write failed
 	probeAt   uint64
-	reported  uint64
-	manual    bool // automatic saving is off
+	reported  uint64 // tick of the last warning, 0 after it is over
+	healed    uint64 // tick in which the last file could be written again
+	manual    bool   // automatic saving is off
 	flushes   []*flush
 	waits     []Wait
 	cancelAll context.CancelFunc
