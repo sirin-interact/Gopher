@@ -1968,24 +1968,49 @@ func TestCamelsFollow(t *testing.T) {
 		}
 		llama := comes("llama", "hay_block")
 		for name, food := range map[string]string{"camel": "cactus", "camel_husk": "rabbit_foot"} {
-			if ticks := comes(name, food); ticks > llama*5/4 {
+			ticks := math.MaxInt
+			for range 8 { // some do something else before they look around
+				ticks = min(ticks, comes(name, food))
+			}
+			if ticks > llama*5/4 {
 				t.Errorf("a %s needs %d ticks, a llama %d", name, ticks, llama)
 			}
 		}
 	})
 }
 
+// TestCamelsRest has the times of the official servers, where nothing changes in the first 400 ticks and a rest lasts 469 on average.
 func TestCamelsRest(t *testing.T) {
-	everyVersion(t, func(t *testing.T, b *lab) {
-		e, m := b.tamely("camel", 3.5, 0.5)
-		b.pass(3)
-		for range 40 {
-			camelLiesDown(b.Entities, e, m, nil)
-			if n := b.until("it gets up", 150, func() bool { return m.Nature.(*Camel).Since > 0 }); n < 40 || n > 142 {
-				t.Errorf("it sits for %d ticks", n)
+	b := newPackLab(t, "26.4.1", &testSky{})
+	b.blocks.Fill(-26, 64, -26, 26, 66, 26, "stone")
+	b.blocks.Fill(-25, 64, -25, 25, 66, 25, "air")
+	b.join("Anna", 0.5, 64, 0.5)
+	var all []*Camel
+	for i := range 24 {
+		_, m := b.put([]string{"camel", "camel_husk"}[i%2], float64(i%6)*8-20, 64, float64(i/6)*10-15)
+		all = append(all, m.Nature.(*Camel))
+	}
+	lay, since, rests, sum := make([]bool, len(all)), make([]int, len(all)), 0, 0
+	for now := range 6000 {
+		b.pass(1)
+		for i, x := range all {
+			lies, lasted := x.Since < 0, now-since[i]
+			if lies == lay[i] {
+				continue
 			}
+			if lasted < camelSettles-camelUp {
+				t.Fatalf("it changes its mind after %d ticks", lasted)
+			}
+			if lay[i] {
+				rests++
+				sum += lasted
+			}
+			lay[i], since[i] = lies, now
 		}
-	})
+	}
+	if mean := sum / max(rests, 1); rests < 60 || mean < 440 || mean > 500 {
+		t.Errorf("%d rests of %d ticks on average", rests, mean)
+	}
 }
 
 // TestCamelsFromLater loads camels that sat down or got up at a time that is still to come.

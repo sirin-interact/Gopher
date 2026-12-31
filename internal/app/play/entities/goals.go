@@ -58,7 +58,7 @@ func strolls(rank int8, pace float64, every int32) goal {
 
 // saunters sets out to some place around.
 func (t *thought) saunters(pace float64) bool {
-	if len(t.e.Riders) > 0 || !t.mayLook() {
+	if len(t.e.Riders) > 0 && t.player(t.e.Riders[0]) == nil && !t.m.kind.wilful || !t.mayLook() {
 		return false
 	}
 	side := int32(10)
