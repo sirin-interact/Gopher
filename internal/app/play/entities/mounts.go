@@ -4,7 +4,6 @@ import (
 	"slices"
 
 	"github.com/sirin-interact/gopher/internal/domain/entity"
-	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
@@ -67,7 +66,7 @@ func mountSpared(_ *Entities, e *entity.Entity, _ *Mob, h *Hit) bool {
 	return h.By != nil && h.By.Vehicle == e.ID && (h.Direct == nil || h.Direct == h.By)
 }
 
-// mountWounded lets the riders feel a fall as well, each as if it had fallen itself.
+// mountWounded lets the riders feel a fall as well.
 func mountWounded(s *Entities, e *entity.Entity, m *Mob, h *Hit) {
 	if m.Dead() {
 		mountDropsGear(e, m)
@@ -76,16 +75,9 @@ func mountWounded(s *Entities, e *entity.Entity, m *Mob, h *Hit) {
 	if h.Type != fall.Type {
 		return
 	}
-	deep := m.Fallen
 	for _, id := range slices.Clone(e.Riders) {
-		r := s.roomOf(e)
-		if o := r.ents.ByID(id); alive(o) && LivingOf(o) != nil {
-			l := LivingOf(o)
-			l.Fallen = deep
-			damage, points := s.impact(r.space, o, &e.Body, l, geom.Vec3{Y: -deep})
-			if l.Fallen = 0; points > 0 {
-				s.Hurt(o, s.Damage(damage), points)
-			}
+		if o := s.roomOf(e).ents.ByID(id); alive(o) && LivingOf(o) != nil {
+			s.Hurt(o, fall, h.Amount)
 		}
 	}
 }

@@ -1504,7 +1504,7 @@ func TestRidersFeelTheFall(t *testing.T) {
 			}
 			b.until("it is down", 200, func() bool { return e.Body.Pos.Y == 64 && e.Body.OnGround })
 			b.pass(2)
-			equal(t, "points that the horse and its rider lose", [2]float32{most - m.Health, 20 - p.Health}, [2]float32{2, 7})
+			equal(t, "points that the horse and its rider lose", [2]float32{most - m.Health, 20 - p.Health}, [2]float32{2, 2})
 			b.exit(e, entity.Discarded)
 			b.exit(p.Entity, entity.Discarded)
 		}
@@ -1534,7 +1534,6 @@ func TestCamelLeavesInItsFall(t *testing.T) {
 	camelLiesDown(b.Entities, e, m, nil)
 	x := &carrier{b: b, e: e}
 	b.env.Listener = x
-	m.Fallen = 12
 	b.Hurt(e, b.Damage(Fall), 5)
 	equal(t, "looks as if it sat, and sits", [2]bool{x.to.Body.Pose == b.Types.Pose("sitting"), m.Nature.(*Camel).Since < 0}, [2]bool{true, true})
 }
