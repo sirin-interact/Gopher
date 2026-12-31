@@ -17,8 +17,13 @@ type sway struct {
 const staggersUntil = 4903 // version of the data of 26.2, the last one with it
 
 // staggers throws a player back whose shield has stopped a hit from a place. Its client never hears of it, so it only leans away for
-// a moment, and who has hit it gets closer.
-func (s *Entities) staggers(e *entity.Entity, from geom.Vec3) {
+// a moment, and who has hit it gets closer. The bite of a ravager throws it by itself.
+func (s *Entities) staggers(e, by *entity.Entity, from geom.Vec3) {
+	if m, ok := entityLogic[*Mob](by); ok {
+		if x, ok := m.Nature.(*Ravager); ok && x.Bite > 0 {
+			return
+		}
+	}
 	p, ok := e.Logic.(*Player)
 	x, z := from.X-e.Body.Pos.X, from.Z-e.Body.Pos.Z
 	n := math.Hypot(x, z)

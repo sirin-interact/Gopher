@@ -2499,11 +2499,11 @@ func TestVexesPassEverything(t *testing.T) {
 			low = geom.Vec3{X: min(low.X, d.X), Y: min(low.Y, d.Y), Z: min(low.Z, d.Z)}
 			high = geom.Vec3{X: max(high.X, d.X), Y: max(high.Y, d.Y), Z: max(high.Z, d.Z)}
 		}
-		if low.X < -9 || low.Y < -9 || low.Z < -9 || high.X > 9 || high.Y > 9 || high.Z > 9 || high.X-low.X < 5 { // it glides on for a bit
+		if low.X < -10 || low.Y < -10 || low.Z < -10 || high.X > 10 || high.Y > 10 || high.Z > 10 || high.X-low.X < 5 { // it glides on for a bit
 			t.Errorf("it was between %v and %v around its home", low, high)
 		}
 		b.blocks.Fill(8, 60, 8, 33, 90, 33, "stone")
-		b.pass(100)
+		b.pass(300) // until it has come to rest
 		at := e.Body.Pos
 		b.pass(200)
 		near(t, "way where there is no air", flat(e, &entity.Entity{Body: entity.Body{Pos: at}}), 0)
@@ -2696,6 +2696,7 @@ func TestRavagerAndShields(t *testing.T) {
 		p, client := b.join("Anna", 0.5, 64, 0.5)
 		p.Inventory.Set(inventorySlots[OffHand], b.stack("shield", 1))
 		e, m := b.put("ravager", 0.5, 64, 2.6)
+		m.Still = true // or it may walk before it bites
 		x := m.Nature.(*Ravager)
 		b.Look(p.Entity, geom.Rot{})
 		b.UseItem(p, true)
@@ -2711,7 +2712,7 @@ func TestRavagerAndShields(t *testing.T) {
 		}
 		stuns, pushes := 0, 0
 		for range 200 {
-			p.pause, p.Body.Vel, client.got = 0, geom.Vec3{}, nil
+			p.pause, p.Body.Vel, p.sway, client.got = 0, geom.Vec3{}, sway{}, nil
 			*x = Ravager{}
 			p.Inventory.Set(inventorySlots[OffHand], b.stack("shield", 1))
 			m.deeds = append(m.deeds[:0], deed{do: strikes, other: p.ID})

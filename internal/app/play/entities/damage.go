@@ -384,7 +384,7 @@ func (s *Entities) hurtLiving(e *entity.Entity, l *Living, src Source, amount fl
 		}
 		if blocked >= hit.Amount {
 			if at, ok := src.position(); ok && fresh && !h.noKnockback {
-				s.staggers(e, at)
+				s.staggers(e, src.By, at)
 			}
 			if l.lastHurt = 0; alive(e) && s.roomOf(e).set.QuickShields {
 				l.pause = before
