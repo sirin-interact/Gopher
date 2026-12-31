@@ -319,7 +319,7 @@ func (s *Entities) Dye(e *entity.Entity, p *Player, color uint8) bool {
 		return false
 	}
 	x, ok := m.Nature.(*Sheep)
-	if !ok || x.Sheared || x.Color == color&woolBits || !s.env.Listener.Dyeing(e, p, &color) || !alive(e) || p != nil && p.gone() {
+	if !ok || p != nil && x.Sheared || x.Color == color&woolBits || !s.env.Listener.Dyeing(e, p, &color) || !alive(e) || p != nil && p.gone() {
 		return false
 	}
 	x.Color = color & woolBits
@@ -383,7 +383,7 @@ type Touch struct {
 // Interact lets a player use what it holds on an entity. It returns whether the hand moves.
 func (s *Entities) Interact(p *Player, e *entity.Entity, t Touch) bool {
 	r := s.roomOf(p.Entity)
-	if !alive(p.Entity) || !alive(e) || e == p.Entity || p.Dead() || s.roomOf(e) != r || !s.Reaches(p, e) {
+	if !alive(p.Entity) || !alive(e) || e == p.Entity || p.Dead() || s.quits(p) || s.roomOf(e) != r || !s.Reaches(p, e) {
 		return false
 	}
 	if p.Mode == Spectator {
@@ -563,7 +563,7 @@ func (s *Entities) swap(p *Player, slot int, made item.Stack) bool {
 // interactWith is what a click on a being does when the item in the hand does nothing.
 func (s *Entities) interactWith(p *Player, e *entity.Entity, m *Mob, t Touch) bool {
 	if x := shopOf(m); x != nil && !t.Off {
-		if x.asleep {
+		if x.slumber.asleep {
 			leavesBed(s, e, m, nil)
 			return true
 		}

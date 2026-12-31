@@ -81,6 +81,14 @@ func TestRulesOfPluginsHoldBackGoals(t *testing.T) {
 	flees(false, "without goals for its legs")
 }
 
+func TestOthersKnowTheGoalsOfIronGolems(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{})
+	e, _ := b.put("iron_golem", 0.5, 64, 0.5)
+	if !slices.ContainsFunc(b.Wishes(e), func(w Wish) bool { return w.Name == "golem_random_stroll_in_village" }) {
+		t.Errorf("an iron golem has the goals %v", b.Wishes(e))
+	}
+}
+
 func TestOthersTakeSingleGoals(t *testing.T) {
 	b := newMeadow(t, nil)
 	b.join("Anna", 0.5, 64, 8.5)

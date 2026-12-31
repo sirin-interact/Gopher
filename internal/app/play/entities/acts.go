@@ -123,10 +123,10 @@ func (s *Entities) clash(e, o *entity.Entity) bool {
 	return s.hears&Clashes == 0 || s.env.Listener.Clashing(e, o) && alive(e)
 }
 
-// clashes is what crowd does when somebody has a say in it.
+// clashes is what crowd does when somebody has a say in it. n is the strength of the push.
 func clashes(s *Entities, e *entity.Entity, _ *Mob, d *deed) {
 	if o := s.roomOf(e).ents.ByID(d.other); alive(o) && s.clash(e, o) {
-		push := apart(e.Body.Pos, o.Body.Pos, shove)
+		push := apart(e.Body.Pos, o.Body.Pos, float64(d.n))
 		edit(e, func(b *entity.Body) { b.Vel = plus(b.Vel, push) })
 	}
 }

@@ -256,6 +256,10 @@ func (x subject) Detail(kind, name string) any {
 		if name == "size" {
 			return n.Size
 		}
+	case interface{ raider() *Raider }:
+		if kind == "raider" && name == "is_captain" {
+			return x.s.captain(x.e, n.raider())
+		}
 	case interface{ detail(kind, name string) any }:
 		return n.detail(kind, name)
 	}

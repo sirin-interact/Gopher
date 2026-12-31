@@ -16,7 +16,7 @@ func pillagerSpecies(x *illagerKit) *species {
 	hunts := raiderHunts(2)
 	hunts[2] = remembers(hunts[2]) // villagers; vindicators and ravagers forget them
 	k := illagerSpecies("pillager", 15, hunts, []goal{
-		staysAfloat(0), shuns(1, "Creaking", 8, 1, 1.2), x.fetchesBanner(1, bannerRun), raiderHoldsGround(2), firesCrossbow(3, 1, pillagerLoads),
+		staysAfloat(0), shuns(1, "Creaking", 8, 1, 1.2), x.fetchesBanner(1, bannerRun), raiderHoldsGround(2), firesCrossbow(3, 1, pillagerLoads, crossbowSure, true),
 	})
 	k.act = x.takesBanners(raiderHops)
 	k.spawns = func(w *worker, _ dice, at geom.BlockPos) bool { return w.lamps(at) <= pillagerLight }

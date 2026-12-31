@@ -39,7 +39,7 @@ type hooks struct {
 	wards   func(s *Entities, e *entity.Entity, m *Mob, h *Hit) bool      // true: the hit does nothing
 	armors  func(m *Mob, h *Hit)                                          // takes a share of what listeners have left
 	wounded func(s *Entities, e *entity.Entity, m *Mob, h *Hit)
-	resists func(s *Entities, src *Source) float32                                               // the share of a hit that it lets through
+	resists func(s *Entities, e *entity.Entity, src *Source) float32                             // the share of a hit that it lets through
 	recoils func(s *Entities, e *entity.Entity, m *Mob, h *Hit)                                  // when a hit is over, also one that comes too soon after another to hurt
 	dodges  func(s *Entities, e *entity.Entity, m *Mob, shot *entity.Entity, x *Projectile) bool // true: it is not hit, and the shot flies on
 	blow    func(s *Entities, e *entity.Entity, m *Mob, victim *entity.Entity) float32           // damage of a hit
@@ -54,10 +54,17 @@ type hooks struct {
 	sound func(m *Mob, sound string) (name key.Key, volume, pitch float32) // "" is silence
 	balks func(s *Entities, e *entity.Entity, m *Mob) bool                 // takes no lead now
 
+	strokes func(m *Mob) key.Key // its sound while it swims, nil for none
+
 	roams  medium
 	cruise float64   // blocks per tick at a pace of 1, for each point of its speed, of those that roam freely
 	cube   *cube     // nil for all but cubes that are no slimes
 	drifts bool      // currents carry it although it roams freely
+	strict bool      // in the water it keeps to the places of its way, and swims in its moves hook
+	slack  bool      // it gets to these places also from a little farther away, and goes up or down before it goes to a side
+	airy   bool      // its ways in the water may end right above it
+	tires  bool      // before 26.4 it gives a way up after a while
+	prompt bool      // calls for the first time soon after its birth
 	hurry  float64   // how much faster its babies are, as a share
 	soft   float32   // damage of a fall that it does not feel
 	rides  *riding   // nil: nobody rides it by hand
@@ -75,6 +82,7 @@ type hooks struct {
 	loner  bool      // takes no seat in boats and carts
 	shuns  bool      // takes no seat in carts
 	eludes bool      // nobody pushes it, and it pushes nobody
+	ghosts bool      // pushes nobody, but other mobs push it and themselves apart
 	keen   bool      // sees invisible players like others
 	clings bool      // never vanishes once a player has touched it
 	exempt bool      // fills no limit while stays holds, unlike most

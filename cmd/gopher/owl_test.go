@@ -351,7 +351,7 @@ func (x *owl) beings() {
 // villagers: a plugin that listens to trades has the last word about them.
 func (x *owl) villagers() {
 	x.Helper()
-	v := x.summons("villager", 2, "{VillagerData:{type:\"minecraft:plains\",profession:\"minecraft:farmer\",level:1}}")
+	v := x.summons("villager", 2, "{NoAI:1b,VillagerData:{type:\"minecraft:plains\",profession:\"minecraft:farmer\",level:1}}")
 	x.alice.must("trade", x.alice.Meet(v.ID))
 	x.says("Heard VillagerAcquireTradeEvent VILLAGER")
 	x.command("data get entity @e[type=villager,limit=1] Offers.Recipes[0].maxUses")

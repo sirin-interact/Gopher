@@ -209,6 +209,8 @@ type Wildlife interface {
 	// AngerBees turns the bees around a hive against the players near it.
 	AngerBees(l *tick.Level, at geom.BlockPos)
 	HearNote(l *tick.Level, at geom.BlockPos)
+	// LandArrives finds the beds, bells and other places in a chunk that villagers claim.
+	LandArrives(l *tick.Level, c *world.Column)
 }
 
 // Being is what blocks have to know about an entity besides its body.
@@ -351,6 +353,7 @@ type Blocks struct {
 	small, large         registry.ID // particles of explosions
 	breath, storm        registry.ID // and of gusts
 	arrows, carts, boats []bool      // by entity type
+	directed             bool        // power flows through wires the way of the redstone experiment
 	brushFailed          bool        // a dispenser has tried in vain to brush since the start
 
 	diggers  map[entity.ID]*digger
@@ -380,6 +383,7 @@ func New(env Env) (*Blocks, error) {
 		env: env, data: env.Data, table: table, diggers: map[entity.ID]*digger{},
 		rand: rand.New(rand.NewPCG(env.Seed, 0)), shapes: entity.NewShapes(env.Data), fitsInBox: env.Items.FitsInBox,
 	}
+	b.directed = slices.Contains(env.Data.Features, flowFeature)
 	if env.Listener == nil {
 		b.env.Listener = Quiet{}
 	}
@@ -484,8 +488,9 @@ func (b *Blocks) each(f func(*level)) {
 	}
 }
 
-// Attach reads the block entities of a chunk that was just loaded.
+// Attach reads the block entities of a chunk that was just loaded. It has to be called before the entities of the chunk enter.
 func (b *Blocks) Attach(l *tick.Level, c *world.Column) {
+	b.env.Beings.LandArrives(l, c)
 	lvl := b.of(l)
 	maps.DeleteFunc(lvl.lids, func(p pos, _ enderLid) bool { return p.Chunk() == c.Pos || !lvl.loaded(p) })
 	places := make([]uint32, 0, len(c.Entities))

@@ -7,7 +7,7 @@ import (
 	"sync"
 )
 
-const mostOpen = 256
+const mostOpen = 384 // three for each region with players
 
 var ErrClosed = errors.New("the chunk store is closed")
 

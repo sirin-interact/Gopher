@@ -106,7 +106,10 @@ type felt struct {
 }
 
 // lift counts the blocks of a bubble column that a thing is in.
-type lift struct{ inside, top int }
+type lift struct {
+	inside, top int
+	surface     cells // around those at the top
+}
 
 // carry changes how fast something goes up or down in bubble columns.
 func (f *felt) carry(speed float64) float64 {
@@ -123,6 +126,24 @@ func (f *felt) carry(speed float64) float64 {
 		speed = max(-0.3, speed-0.03)
 	}
 	return speed
+}
+
+// foams shows the splashes at the top of a bubble column that carries a being up.
+func (t *thought) foams(up *lift) {
+	for p := range up.surface.all() {
+		state, _ := t.w.space.Blocks.Get(p)
+		if above, _ := t.w.space.Blocks.Get(geom.BlockPos{X: p.X, Y: p.Y + 1, Z: p.Z}); t.w.s.touches[t.w.s.data.States[state].Block].kind == bubbles && t.w.s.open(above) {
+			t.plan(deed{do: foam, at: geom.Vec3{X: float64(p.X), Y: float64(p.Y) + 1, Z: float64(p.Z)}})
+		}
+	}
+}
+
+func foam(s *Entities, e *entity.Entity, _ *Mob, d *deed) {
+	r := s.roomOf(e)
+	for range 2 {
+		s.sprinkle(r, "minecraft:splash", plus(d.at, geom.Vec3{X: s.rand.Float64(), Z: s.rand.Float64()}), [3]float32{}, 1, 1)
+		s.sprinkle(r, "minecraft:bubble", plus(d.at, geom.Vec3{X: s.rand.Float64(), Z: s.rand.Float64()}), [3]float32{0, 0.01, 0}, 0.2, 1)
+	}
 }
 
 const (
@@ -257,7 +278,10 @@ func (s *Entities) meet(sp *entity.Space, w *way, l *leg, p geom.BlockPos, falle
 			column = &f.down
 		}
 		if above, _ := sp.Blocks.Get(geom.BlockPos{X: p.X, Y: p.Y + 1, Z: p.Z}); s.open(above) {
-			column.top++
+			if column.top++; column.top == 1 {
+				column.surface = cells{p, p}
+			}
+			column.surface = column.surface.and(cells{p, p})
 			f.foam = p
 		} else {
 			column.inside++

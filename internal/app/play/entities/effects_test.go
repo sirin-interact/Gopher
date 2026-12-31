@@ -2,6 +2,7 @@ package entities
 
 import (
 	"math"
+	"slices"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
@@ -47,6 +48,26 @@ func TestEffectsChangeAttributes(t *testing.T) {
 		if len(b.ailing) != 0 {
 			t.Error("the healthy are still looked after")
 		}
+	}
+}
+
+func TestEffectsAreToldAgain(t *testing.T) {
+	b := newMeadow(t, nil)
+	p, c := b.join("Alice", 0, 64, 0)
+	b.afflict(p.Entity, "speed", 0, 2*remindsEvery+20)
+	b.afflict(p.Entity, "haste", 0, Endless)
+	var got []int32
+	for range 2*remindsEvery + 10 {
+		c.got = nil
+		b.pass(1)
+		if m, ok := last[*out.Effect](c.got); ok {
+			if got = append(got, m.Duration); m.Flags != Visible|Icon {
+				t.Errorf("told again with flags %d", m.Flags)
+			}
+		}
+	}
+	if want := []int32{2 * remindsEvery, remindsEvery}; !slices.Equal(got, want) {
+		t.Errorf("told again with %v ticks left instead of %v", got, want)
 	}
 }
 

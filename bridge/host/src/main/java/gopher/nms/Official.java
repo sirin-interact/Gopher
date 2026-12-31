@@ -21,9 +21,19 @@ import sun.reflect.ReflectionFactory;
  */
 final class Official {
     private static final String ROOT = "net.minecraft.";
-    private static final Map<String, List<Method>> METHODS = new ConcurrentHashMap<>();
-    private static final Map<String, Field> FIELDS = new ConcurrentHashMap<>();
+    // A class name may recur in another loader. Keep the lookups with the class itself.
+    private static final ClassValue<Members> MEMBERS = new ClassValue<>() {
+        @Override
+        protected Members computeValue(Class<?> type) {
+            return new Members();
+        }
+    };
     private static final MethodHandles.Lookup LOOKUP = MethodHandles.lookup();
+
+    private static final class Members {
+        final Map<String, List<Method>> methods = new ConcurrentHashMap<>();
+        final Map<String, Field> fields = new ConcurrentHashMap<>();
+    }
 
     private Official() {}
 
@@ -74,7 +84,12 @@ final class Official {
 
     /** Overriding methods come first. */
     private static List<Method> methods(Class<?> type, String name) {
-        return METHODS.computeIfAbsent(type.getName() + '#' + name, ignored -> {
+        Map<String, List<Method>> methods = MEMBERS.get(type).methods;
+        List<Method> known = methods.get(name);
+        if (known != null) {
+            return known;
+        }
+        return methods.computeIfAbsent(name, ignored -> {
             List<Method> found = new ArrayList<>();
             for (Class<?> current = type; current != null; current = current.getSuperclass()) {
                 addMethods(found, current, name);
@@ -143,7 +158,12 @@ final class Official {
     }
 
     static Field field(Class<?> type, String name) {
-        return FIELDS.computeIfAbsent(type.getName() + '#' + name, ignored -> {
+        Map<String, Field> fields = MEMBERS.get(type).fields;
+        Field known = fields.get(name);
+        if (known != null) {
+            return known;
+        }
+        return fields.computeIfAbsent(name, ignored -> {
             for (Class<?> current = type; current != null; current = current.getSuperclass()) {
                 try {
                     Field field = current.getDeclaredField(name);

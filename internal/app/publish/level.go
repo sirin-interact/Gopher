@@ -116,6 +116,7 @@ type tracked struct {
 	height   float64 // blocks upwards and downwards, 0 for any
 	interval uint64
 	owner    *Viewer // the player whose body it is
+	steers   bool    // tells its speed only when something pushes it
 	motion   motion
 
 	others []byte // events since the last publish that its own player does not get
@@ -175,8 +176,12 @@ func (l *level) track(p *Publisher, e *entity.Entity) *tracked {
 		t.slot = uint32(len(l.bySlot))
 		l.bySlot = append(l.bySlot, t)
 	}
-	t.motion.living = p.data.Entities[e.Type].Is("LivingEntity")
+	kind := &p.data.Entities[e.Type]
+	t.motion.living, t.steers = kind.Is("LivingEntity"), kind.Key == "minecraft:wither"
 	t.motion.start(&e.Body)
+	if g, ok := e.Logic.(glider); ok {
+		g.TakePath() // clients begin at the end of it
+	}
 	if t.owner == nil {
 		e.MetaDirt = 0 // its first viewers get everything
 	}

@@ -23,6 +23,7 @@ import java.util.function.Consumer;
 /** The channel shared by every thread but the server thread. Async events of the core arrive here too. */
 final class AsyncPort {
     private static final long RETRY_NANOS = 20_000;
+    private static final int PLAYER_MESSAGE = 122;
 
     private final Region region;
     private final Ring down;
@@ -98,7 +99,11 @@ final class AsyncPort {
 
             @Override
             public void send(int op) {
-                changes.incrementAndGet();
+                // Chat sent from here goes to the connection. Delivery to a command
+                // block waits for the next tick, which already starts a new moment.
+                if (op != PLAYER_MESSAGE) {
+                    changes.incrementAndGet();
+                }
                 write(Layout.ONEWAY, op, 0, out);
             }
         };

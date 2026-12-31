@@ -23,7 +23,7 @@ var footfalls = map[string]footfall{
 	"ZombifiedPiglin": {"zombie", softly}, "CaveSpider": {"spider", softly}, "MushroomCow": {"cow", softly}, "TraderLlama": {"llama", softly},
 	"Donkey": {"horse", softly}, "Mule": {"horse", softly}, "ZombieHorse": {"horse", softly}, "SkeletonHorse": {"horse", softly},
 	"IronGolem": {"iron_golem", 1}, "CopperGolem": {"copper_golem", 1}, "Strider": {"strider", 1}, "Camel": {"camel", 1}, "CamelHusk": {"camel_husk", 0.4}, "Warden": {"warden", 10},
-	"Silverfish": {}, "Endermite": {}, "Breeze": {},
+	"Silverfish": {}, "Endermite": {}, "Breeze": {}, "Cod": {}, "Salmon": {}, "TropicalFish": {}, "Pufferfish": {}, "Guardian": {}, "ElderGuardian": {},
 }
 
 // strides are the ways from one step to the next of beings that take shorter ones. The usual one is 1.
@@ -39,10 +39,15 @@ func (s *Entities) footfall(e *entity.Entity, m *Mob) footfall {
 // tramps lets a being that walks be heard.
 func (t *thought) tramps() {
 	m, b, was, wet := t.m, t.b, t.e.Body.Pos, t.m.fluids.Water > 0
-	if x, ok := m.Nature.(*SulfurCube); m.Dead() || wet && t.strokes() || ok && x.trait != nil {
+	if x, ok := m.Nature.(*SulfurCube); m.Dead() || wet && m.kind.strokes == nil && t.strokes() || ok && x.trait != nil {
 		return
 	}
 	if m.went += math.Hypot(b.Pos.X-was.X, b.Pos.Z-was.Z) * stepLength; m.went <= 1 || !b.OnGround && !wet {
+		return
+	}
+	if wet && m.kind.strokes != nil {
+		m.went -= math.Floor(m.went)
+		t.seaStrokes(geom.Vec3{X: b.Pos.X - was.X, Y: b.Pos.Y - was.Y, Z: b.Pos.Z - was.Z})
 		return
 	}
 	if stride, short := strides[t.w.s.Types.Info(t.e.Type).Class]; short {
@@ -68,7 +73,7 @@ const swimLoud = 1.75 // times as loud as a splash at the same speed
 func (t *thought) strokes() bool {
 	switch t.m.Nature.(type) {
 	case interface {
-		swims(*thought, key.Key, key.Key)
+		dips(*thought, key.Key)
 	}, interface{ goes(*thought) }:
 		return true
 	}
@@ -79,7 +84,7 @@ func (t *thought) strokes() bool {
 func (t *thought) splashes() {
 	m := t.m
 	wet := m.fluids.Water > 0
-	if wet && m.dry && !m.Dead() && !t.strokes() {
+	if wet && m.dry && !m.Dead() && m.kind.strokes == nil && !t.strokes() {
 		t.plan(deed{do: paddles, name: ".splash", n: splashOf(t.e.Body.Vel)})
 	}
 	m.dry = !wet

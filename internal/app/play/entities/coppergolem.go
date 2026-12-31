@@ -72,7 +72,7 @@ func (x *CopperGolem) save(_ *Entities, c *nbt.Compound) {
 }
 
 // renewed lets it finish what it does at a chest, which nobody else would shut.
-func (x *CopperGolem) renewed(was nature) nature {
+func (x *CopperGolem) renewed(_ *Entities, was nature) nature {
 	if old, ok := was.(*CopperGolem); ok {
 		old.Weather, old.Older = x.Weather, x.Older
 		return old

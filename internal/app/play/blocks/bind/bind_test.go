@@ -21,6 +21,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/entity/entitytest"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/inventory"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
@@ -120,7 +121,7 @@ func (h *hall) Chunk(*tick.Level, geom.ChunkPos, out.Message) {}
 func (h *hall) Send(m out.Message)                            { h.heard = append(h.heard, m) }
 
 type pockets struct {
-	slots [41]item.Stack
+	slots [inventory.PlayerSize]item.Stack
 	rev   uint64
 }
 

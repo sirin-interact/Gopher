@@ -157,7 +157,7 @@ func (s *Entities) glide(p *Player) {
 	if p.glided++; p.glided%perSecond == 0 {
 		var worn [gearSlots]uint8
 		n := 0
-		for gear := Feet; gear <= Head; gear++ {
+		for gear := Feet; gear < gearSlots; gear++ {
 			if s.wings(p.equipment(gear)) {
 				worn[n] = gear
 				n++
@@ -180,7 +180,7 @@ func (s *Entities) canGlide(p *Player) bool {
 	if p.Body.OnGround || p.Vehicle != 0 || p.Abilities.Flying {
 		return false
 	}
-	return slices.ContainsFunc(p.Gear[Feet:Head+1], s.wings)
+	return slices.ContainsFunc(p.Gear[Feet:], s.wings)
 }
 
 // wings reports whether an item carries somebody who wears it. The last use of one is not for flying.

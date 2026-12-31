@@ -390,6 +390,10 @@ func (a *API) livingNumber(e *entity.Entity, n Num) (float64, bool) {
 		return a.savedHealth(e, n)
 	}
 	switch n {
+	case NumArrowCooldown:
+		return float64(l.ArrowCooldown), true
+	case NumStingerCooldown:
+		return float64(l.StingerCooldown), true
 	case NumJumping:
 		if l.Jumping {
 			return 1, true
@@ -587,7 +591,7 @@ func (a *API) setThing(e *entity.Entity, n Num, v float64) (bool, error) {
 		}
 	case *entities.Orb:
 		if n == NumExperience {
-			points, err := whole(v, 0, math.MaxInt16)
+			points, err := whole(v, math.MinInt32, math.MaxInt32)
 			if err == nil {
 				x.Value = points
 				e.SetInt(a.known.orb, points)
@@ -632,6 +636,19 @@ func (a *API) setLiving(e *entity.Entity, n Num, v float64) (bool, error) {
 		return false, nil
 	}
 	switch n {
+	case NumArrowCooldown, NumStingerCooldown:
+		if v != math.Trunc(v) {
+			return true, ErrArgument
+		}
+		ticks, err := whole(v, 0, math.MaxInt32)
+		if err == nil {
+			if n == NumArrowCooldown {
+				l.ArrowCooldown = ticks
+			} else {
+				l.StingerCooldown = ticks
+			}
+		}
+		return true, err
 	case NumJumping:
 		if v != 0 && v != 1 {
 			return true, ErrArgument

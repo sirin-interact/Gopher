@@ -254,6 +254,54 @@ func TestPluginsDoNotHearOfFarBlocks(t *testing.T) {
 	}
 }
 
+func TestPluginsSeeAttributeChanges(t *testing.T) {
+	eachRealVersion(t, func(t *testing.T, r *rig, h *host) {
+		current := map[int32]int32{}
+		reports := port.PlayerReports{Attributes: func(id, revision int32) { current[id] = revision }}
+		r.do(func() { r.sessions.ReportPlayers(reports) })
+		a := r.join("Alice")
+		who := a.person()
+		id := int32(who.body.ID)
+		damage := r.disk.data.ID("minecraft:attribute", "minecraft:attack_damage")
+		var last int32
+		advanced := func(what string) {
+			t.Helper()
+			if current[id] <= last {
+				t.Errorf("%s: revision %d after %d", what, current[id], last)
+			}
+			last = current[id]
+		}
+		r.do(func() {
+			advanced("join")
+			if err := h.core.EntitySetAttribute(id, int32(damage), 2); err != nil {
+				t.Error(err)
+			}
+			advanced("base")
+		})
+		r.hold(who, 0, "minecraft:diamond_sword", 1)
+		a.settle()
+		r.do(func() {
+			advanced("equip")
+			if who.body.Value(damage) <= 2 {
+				t.Error("the sword did not increase attack damage")
+			}
+			r.entities.Select(who.body, 1)
+		})
+		a.settle()
+		r.do(func() {
+			defer r.sessions.ReportPlayers(port.PlayerReports{})
+			advanced("switch slots")
+			if who.body.Value(damage) != 2 {
+				t.Error("attack damage survived the sword")
+			}
+			who.session.Kick(text.Plain("away"))
+			if current[id] != -1 {
+				t.Error("attributes survived the player")
+			}
+		})
+	})
+}
+
 func TestPluginsSeeInventoryChanges(t *testing.T) {
 	d := newDisk(testData())
 	r, _ := startWithPlugins(t, d)

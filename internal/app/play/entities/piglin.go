@@ -168,7 +168,7 @@ func livesAsPiglin(t *thought, lore *netherLore) {
 
 // piglinFires is firesCrossbow for those that soon stop to load without seeing their target.
 func piglinFires(rank int8) goal {
-	g := firesCrossbow(rank, 1, piglinShoots)
+	g := firesCrossbow(rank, 1, piglinShoots, 1, false)
 	armed := g.stay
 	g.stay = func(t *thought) bool {
 		return armed(t) && (t.m.mind.strafe != loading || t.m.mind.sighted <= piglinBlind)

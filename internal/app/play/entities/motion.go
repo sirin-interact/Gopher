@@ -3,6 +3,7 @@ package entities
 import (
 	"math"
 
+	"github.com/sirin-interact/gopher/internal/app/play/places"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/entity/path"
@@ -33,6 +34,8 @@ type worker struct {
 	every  bool           // near is not known
 	tired  [][Herds]int32 // that wanted to wake up in this tick, by level index
 
+	places []places.Place // that somebody looks at
+
 	around, close []flock // players near the region and the chunk where beings appear
 
 	turns  int32    // of the beings of the chunk at hand that look for a way
@@ -48,6 +51,7 @@ func (motion) Name() string { return "entities" }
 func (m motion) Regions(_ *tick.Tick, dst []tick.RegionKey) []tick.RegionKey {
 	m.s.shareOut()
 	m.s.drowse()
+	m.s.followPlaces()
 	for _, r := range m.s.rooms {
 		if r == nil {
 			continue
@@ -82,6 +86,14 @@ func (m motion) Compute(_ *tick.Tick, n int, k tick.RegionKey, chunks []geom.Chu
 			before := len(dst)
 			if a, ok := e.Logic.(actor); ok && !e.Still {
 				dst = a.act(w, e, dst)
+				// Neither metadata field is set on most living beings.
+				fields := &m.s.known
+				if int(fields.arrows) < len(e.Meta) && e.Meta[fields.arrows] != nil ||
+					int(fields.stingers) < len(e.Meta) && e.Meta[fields.stingers] != nil {
+					if l := LivingOf(e); l != nil && !l.Dead() {
+						dst = m.s.pluckLater(r, e, l, dst)
+					}
+				}
 			}
 			// Those that move get older with it, and players in their own turn.
 			if (before == len(dst) || dst[before].Kind != tick.MoveEntity) && !isPlayer(e) {
@@ -90,6 +102,28 @@ func (m motion) Compute(_ *tick.Tick, n int, k tick.RegionKey, chunks []geom.Chu
 		}
 	}
 	return dst
+}
+
+// A worker may run the two clocks on its own living being. Only the tick
+// goroutine may change the counts or let a listener prevent an arrow falling.
+func (s *Entities) pluckLater(r *room, e *entity.Entity, l *Living, dst []tick.Intent) []tick.Intent {
+	arrows := falling(e, s.known.arrows, &l.ArrowCooldown)
+	stingers := falling(e, s.known.stingers, &l.StingerCooldown)
+	if arrows == 0 && stingers == 0 {
+		return dst
+	}
+	return append(dst, tick.Intent{Kind: tick.Custom, Do: func(*tick.Tick) {
+		if !s.in(r, e) || LivingOf(e) != l || l.Dead() {
+			return
+		}
+		// A previous listener may have replaced either count or restarted its clock.
+		if stingers > 0 && l.StingerCooldown <= 0 && e.Meta[s.known.stingers] == stingers {
+			e.SetInt(s.known.stingers, stingers-1)
+		}
+		if arrows > 0 && l.ArrowCooldown <= 0 && e.Meta[s.known.arrows] == arrows {
+			s.lodge(e, arrows-1, false)
+		}
+	}})
 }
 
 // enter makes a worker ready for a level.

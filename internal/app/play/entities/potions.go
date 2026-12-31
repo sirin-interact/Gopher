@@ -154,14 +154,22 @@ func feelsPotions(e *entity.Entity) bool {
 	return !wood
 }
 
-// splashes breaks a thrown potion over everybody around.
+// gapBetween returns the squared distance between two boxes.
+func gapBetween(a, b geom.AABB) float64 {
+	d := geom.Vec3{X: max(a.Min.X-b.Max.X, b.Min.X-a.Max.X, 0), Y: max(a.Min.Y-b.Max.Y, b.Min.Y-a.Max.Y, 0), Z: max(a.Min.Z-b.Max.Z, b.Min.Z-a.Max.Z, 0)}
+	return squared(d)
+}
+
+// splashes breaks a thrown potion over everybody around. How much of it reaches somebody depends on how far the two boxes are apart.
 func splashes(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entity) {
 	r, by := s.roomOf(e), s.shooterOf(e, x)
 	list, tint := s.potionIn(x.Item, 1)
 	src := Source{Type: s.Damage(indirectMagic).Type, By: by, Direct: e}
 	var wet []Splash
+	margin := hitMargin(e.Age - 1) // it is a tick older than when it hit
+	reach := entity.Grow(e.Body.Box(), margin, margin, margin)
 	r.ents.InBox(entity.Grow(e.Body.Box(), splashSide, splashUp, splashSide), func(o *entity.Entity) bool {
-		far := between(o.Body.Pos, e.Body.Pos)
+		far := gapBetween(reach, o.Body.Box())
 		if l := LivingOf(o); l == nil || l.Dead() || far >= splashReach || !hittable(o) || !feelsPotions(o) {
 			return true
 		}

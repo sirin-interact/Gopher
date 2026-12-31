@@ -29,6 +29,8 @@ type Living struct {
 	Fallen             float64 // distance since it last stood
 	felt               float64 // what somebody has made of the fall that has just ended, below 0 for nothing
 	DeadFor            int32
+	ArrowCooldown      int32                 // ticks until an arrow falls off while one is stuck
+	StingerCooldown    int32                 // likewise for a bee stinger
 	Gear               [gearSlots]item.Stack // as others see it
 	Lungs              int32                 // the most air it has, 0 for the usual
 	Shock              int32                 // ticks after a hit in which others count less, 0 for the usual, -1 for none
@@ -196,7 +198,7 @@ func (s *Entities) culprit(e *entity.Entity, l *Living) *entity.Entity {
 
 func (s *Entities) feet(e *entity.Entity, l *Living) entity.Stance {
 	snow, lava := walksOn(e)
-	return entity.Stance{Fallen: l.Fallen, Sinks: e.Flag(s.known.flags, flagSneaking), Snow: snow || s.lightFooted(l.Gear[Feet]), Lava: lava}
+	return entity.Stance{By: e, Fallen: l.Fallen, Sinks: e.Flag(s.known.flags, flagSneaking), Snow: snow || s.lightFooted(l.Gear[Feet]), Lava: lava}
 }
 
 // lightFooted reports whether boots carry over powder snow.
@@ -266,6 +268,11 @@ func (s *Entities) stifled(sp *entity.Space, b *entity.Body, eye float32) bool {
 		}
 	}
 	return false
+}
+
+// Stifled reports whether the eyes of a being are inside of a block that takes its breath away.
+func (s *Entities) Stifled(sp *entity.Space, e *entity.Entity) bool {
+	return s.stifled(sp, &e.Body, s.eye(e))
 }
 
 func (s *Entities) breathe(r *room, e *entity.Entity, l *Living, eye float32) {
@@ -388,6 +395,7 @@ func (s *Entities) perish(e *entity.Entity, l *Living, p *Player, src Source) {
 	}
 	// The listener may have brought it back to life, but what it leaves behind it has lost.
 	if l.Dead() {
+		s.folkParts(e, true)
 		s.cryOut(e, d.Cry)
 		l.Fire = min(l.Fire, 0)
 		s.flame(e, false)
@@ -453,6 +461,9 @@ func (s *Entities) voice() float32 { return (s.rand.Float32()-s.rand.Float32())*
 
 func (s *Entities) cry(e *entity.Entity, damage registry.ID) {
 	s.call(e, "hurt")
+	if m, ok := e.Logic.(*Mob); ok && m.kind != nil {
+		m.mind.quiet = -m.kind.calls
+	}
 	if _, ok := e.Logic.(*Player); ok {
 		name := key.Key("minecraft:entity.player.hurt")
 		if more := s.hurtOf(damage).sound; more != "" {

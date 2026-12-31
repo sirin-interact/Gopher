@@ -254,12 +254,12 @@ func level(t *thought) bool {
 }
 
 const (
-	hopRest      = 10 // looks that a cube stays on the ground at least
-	hopRestMore  = 20 // at random
-	hopStraight  = 40 // ticks for which it keeps its direction at least
-	hopsStraight = 60 // at random
-	hopHaste     = 3  // so many times less it rests on its way to somebody
-	hopSwims     = 1.2
+	slimeHopRest     = 10 // looks that a cube stays on the ground at least
+	slimeHopRestMore = 20 // at random
+	hopStraight      = 40 // ticks for which it keeps its direction at least
+	hopsStraight     = 60 // at random
+	hopHaste         = 3  // so many times less it rests on its way to somebody
+	hopSwims         = 1.2
 )
 
 // looks reports whether a cube makes up its mind in this tick.
@@ -323,7 +323,7 @@ func (x *hopper) hops(t *thought, somewhere, eager bool, pause int32) bool {
 		t.plan(what)
 	} else if x.resting < 0 {
 		x.free = false
-		if x.resting = (hopRest + m.dice.below(hopRestMore)) * pause; somewhere && eager {
+		if x.resting = (slimeHopRest + m.dice.below(slimeHopRestMore)) * pause; somewhere && eager {
 			x.resting /= hopHaste
 		}
 		t.gait.ahead, t.gait.jump = speed, true
@@ -389,7 +389,7 @@ func slimeWants(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 func (t *thought) squash() {
 	for _, g := range t.w.humans(nearSight) {
 		if p := t.w.room.players[g.who]; t.reaches(p.Entity) && t.fair(p.Entity) != nil && t.sees(p.Entity) {
-			t.plan(deed{do: mauls, other: p.ID})
+			t.plan(deed{do: hits, other: p.ID})
 		}
 	}
 }
@@ -401,7 +401,7 @@ func (t *thought) rams() {
 		return
 	}
 	if entity.Overlap(t.b.Box(), o.Body.Box()) {
-		t.plan(deed{do: mauls, other: o.ID})
+		t.plan(deed{do: hits, other: o.ID})
 	}
 }
 
