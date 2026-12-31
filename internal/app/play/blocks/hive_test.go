@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/domain/block"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
@@ -341,14 +342,21 @@ func TestCopperGolemsUseChests(t *testing.T) {
 	if !s.b.OpenChest(l, at, by, true) || s.b.OpenChest(l, p3(2, 1, 3), other, true) {
 		t.Error("two use a chest")
 	}
+	taken := func(at pos, by *entity.Entity) bool { return s.b.ChestTaken(l, at, by) }
+	if !taken(at, other) || !taken(p3(2, 1, 3), other) || taken(at, by) || taken(p3(5, 1, 5), other) {
+		t.Error("it is not known who uses the chest")
+	}
 	open := func() bool { return s.l.peek(at).viewers > 0 }
 	if s.run(20); !open() {
 		t.Error("the chest did not stay open")
 	}
-	if s.b.OpenChest(l, at, by, false); open() || !s.b.OpenChest(l, at, other, true) {
+	if s.b.OpenChest(l, at, by, false); open() || taken(at, other) || !s.b.OpenChest(l, at, other, true) {
 		t.Error("the chest was not left")
 	}
 	s.crowd.Remove(l, other)
+	if taken(at, by) {
+		t.Error("a dead one uses the chest")
+	}
 	if s.run(6); open() {
 		t.Error("the chest of a dead one stays open")
 	}

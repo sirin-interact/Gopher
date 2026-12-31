@@ -40,19 +40,23 @@ func ironGolemReturns(rank int8, pace float64) goal {
 
 // ironGolemPatrols takes an iron golem through its village, mostly from one bed, bell or job block to another.
 func ironGolemPatrols(rank int8, pace float64) goal {
+	goes := func(t *thought, to geom.Vec3) bool { // it stops everything else, even if it gets nowhere
+		t.leave(to, pace)
+		return t.looked
+	}
 	return goal{name: "golem_random_stroll_in_village", rank: rank, uses: walks, begin: func(t *thought) bool {
 		dice := &t.m.mind.dice
-		if len(t.e.Riders) > 0 || dice.below(patrolRests) != 0 || !t.mayLook() {
+		if len(t.e.Riders) > 0 || t.m.fluids.Water > 0 || dice.below(patrolRests) != 0 || !t.mayLook() {
 			return false
 		}
 		if dice.share() < patrolHomes {
 			if at, ok := t.w.room.places.Home(blockAt(t.b.Pos), patrolReach, dice.below); ok {
 				to, ok := t.towards(at, golemHoming.side)
-				return ok && t.leave(to, pace)
+				return ok && goes(t, to)
 			}
 		}
 		to, ok := t.place(golemHoming.side, homeRise, nil)
-		return ok && t.leave(to, pace)
+		return ok && goes(t, to)
 	}, stay: walking, end: halts}
 }
 

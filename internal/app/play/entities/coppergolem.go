@@ -39,7 +39,8 @@ type CopperGolem struct {
 	Older   int64 // age of the world at which it gets older, or one of the two above
 
 	chest   geom.BlockPos   // where it goes, or is
-	busy    int32           // ticks that it has been there, 0 on its way
+	queues  bool            // another one uses the chest
+	busy    int32           // ticks that it has been there, 0 on its way, below 0 until it sets out
 	ways    int             // that it took to get there
 	calm    int32           // ticks that it still stands around
 	opened  entity.ID       // its number when it opened the chest, which is another one in every level
@@ -48,14 +49,20 @@ type CopperGolem struct {
 	wait    int32           // ticks until it looks for a chest again
 	state   uint8           // what it is seen doing
 	boxes   *copperGolemBoxes
+
+	next  geom.BlockPos   // on its way when it last looked for a door
+	watch int32           // ticks until it does so again, below 0 while next stays the same
+	doors []geom.BlockPos // that it opened and has not shut yet
 }
 
 func copperGolem(boxes *copperGolemBoxes) *species {
 	k := &species{
-		goals: []goal{panics(1, 1.5), opensDoors(2), copperGolemCarries(3), copperGolemWanders(5), watches(6, 6), glances(7)},
-		costs: path.Plain, voice: "copper_golem", loud: 1, gills: true, least: copperGolemLeast, act: copperGolemActs,
-		nature: func() nature { return &CopperGolem{Older: copperGolemUnset, boxes: boxes} },
-		hooks:  hooks{uses: copperGolemTouched, shears: copperGolemShorn, sound: copperGolemVoice},
+		goals: []goal{panics(1, 1.5), copperGolemCarries(3), copperGolemWanders(5), watches(6, 6), glances(7)},
+		costs: path.Plain, voice: "copper_golem", loud: 1, gills: true, treks: copperGolemSide, least: copperGolemLeast, act: copperGolemActs, ever: copperGolemAges,
+		nature: func() nature {
+			return &CopperGolem{Older: copperGolemUnset, wait: copperGolemUndrawn, boxes: boxes}
+		},
+		hooks: hooks{uses: copperGolemTouched, shears: copperGolemShorn, sound: copperGolemVoice},
 	}
 	k.costs[path.WoodenDoor] = 0
 	return k
@@ -121,11 +128,57 @@ func copperGolemVoice(m *Mob, sound string) (name key.Key, volume, pitch float32
 	return key.Key("minecraft:entity." + kind + "." + sound), 1, 1
 }
 
-func copperGolemActs(t *thought) {
-	x, clock := t.m.Nature.(*CopperGolem), t.w.s.env.Clock
-	if x.wait > 0 {
-		x.wait--
+const (
+	copperGolemWatch = 19 // ticks until it opens a door that it comes to
+	copperGolemPast  = 3  // blocks from a door, squared, from which it shuts it
+)
+
+// copperGolemDoors opens the door that a copper golem is in or comes to and shuts all that it opened when it is past them.
+func (t *thought) copperGolemDoors(x *CopperGolem) {
+	x.doors = slices.DeleteFunc(x.doors, func(p geom.BlockPos) bool {
+		if between(geom.Vec3{X: float64(p.X), Y: float64(p.Y), Z: float64(p.Z)}, t.b.Pos) <= copperGolemPast || t.inTheWay(p) {
+			return false
+		}
+		t.plan(deed{do: swingsDoor, at: middle(p)})
+		return true
+	})
+	if !t.walking() {
+		x.next, x.watch = geom.BlockPos{Y: math.MinInt32}, 0
+		return
 	}
+	next := t.m.mind.way[t.m.mind.at]
+	if x.watch <= 0 && next != x.next {
+		x.next, x.watch = next, copperGolemWatch
+		return
+	}
+	if x.watch--; x.watch > 0 || x.watch%copperGolemWatch != 0 {
+		return
+	}
+	x.next = next
+	for _, p := range [...]geom.BlockPos{blockAt(t.b.Pos), next} {
+		if t.w.paths.Kind(p) == path.WoodenDoor {
+			if !slices.Contains(x.doors, p) {
+				x.doors = append(x.doors, p)
+			}
+			t.plan(deed{do: swingsDoor, at: middle(p), n: 1})
+			return
+		}
+	}
+}
+
+func copperGolemActs(t *thought) {
+	x := t.m.Nature.(*CopperGolem)
+	t.copperGolemDoors(x)
+	switch {
+	case x.wait > 0:
+		x.wait--
+	case x.wait == copperGolemUndrawn:
+		x.wait = copperGolemNew + t.m.mind.dice.below(copperGolemNewMore+1)
+	}
+}
+
+func copperGolemAges(t *thought) {
+	x, clock := t.m.Nature.(*CopperGolem), t.w.s.env.Clock
 	switch {
 	case x.Older == copperGolemWaxed:
 	case x.Weather == copperGolemOxidized:
@@ -201,7 +254,11 @@ func copperGolemSets(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	}
 	s.sound(r.Level, middle(at), "minecraft:entity.copper_golem_become_statue", sourceNeutral, 1, 1)
 	s.exit(e, entity.Discarded)
-	s.golemDrops(r.Level, e, m.Gear[:]...)
+	for slot, st := range m.Gear {
+		if DropChance(e, uint8(slot)) > 1 { // what it has taken or was given, but not what it came with
+			s.golemDrops(r.Level, e, st)
+		}
+	}
 }
 
 func copperGolemTouched(s *Entities, c *click) (done, swings bool) {

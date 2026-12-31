@@ -356,6 +356,11 @@ func (t *thought) reaches(o *entity.Entity) bool {
 		least, most = decimal(about, "min_reach", 0)*share, decimal(about, "max_reach", 3)*share
 	}
 	own, other := t.b.Box(), o.Body.Box()
+	if t.mount != nil { // from the side of what it rides
+		legs := t.legs().Box()
+		own.Min.X, own.Min.Z = min(own.Min.X, legs.Min.X), min(own.Min.Z, legs.Min.Z)
+		own.Max.X, own.Max.Z = max(own.Max.X, legs.Max.X), max(own.Max.Z, legs.Max.Z)
+	}
 	return entity.Overlap(entity.Grow(own, most, 0, most), other) && (least <= 0 || !entity.Overlap(entity.Grow(own, least, 0, least), other))
 }
 
@@ -363,6 +368,7 @@ const strikePause = 20 // ticks
 
 func standsDown(t *thought) {
 	t.halt()
+	t.m.mind.pursuit.climbs = false
 	t.plan(deed{do: threatens})
 }
 

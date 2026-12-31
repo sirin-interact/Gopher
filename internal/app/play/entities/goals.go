@@ -58,7 +58,7 @@ func strolls(rank int8, pace float64, every int32) goal {
 
 // saunters sets out to some place around.
 func (t *thought) saunters(pace float64) bool {
-	if len(t.e.Riders) > 0 || !t.mayLook() {
+	if len(t.e.Riders) > 0 && t.player(t.e.Riders[0]) == nil && !t.m.kind.wilful || !t.mayLook() {
 		return false
 	}
 	side := int32(10)
@@ -279,9 +279,12 @@ func breeds(rank int8, pace float64) goal {
 		if o.ID < t.e.ID {
 			to = plus(to, o.Body.Vel) // it goes first, or both would change places again and again
 		}
-		if (t.b.OnGround || t.m.fluids.Water > 0) && !(t.walking() && blockAt(t.m.mind.goal) == blockAt(to)) && t.mayLook() {
+		// Those who have met stand still, also when they have pushed each other a bit apart.
+		same := blockAt(t.m.mind.goal) == blockAt(to) && (t.walking() || t.m.mind.from == blockAt(t.b.Pos) && between(o.Body.Pos, t.b.Pos) < near)
+		if (t.b.OnGround || t.m.fluids.Water > 0) && !same && t.mayLook() {
 			t.after = o.ID
 			t.walk(to, pace, 1)
+			t.centers()
 			t.after = 0
 		}
 		if t.m.mind.courting++; t.m.mind.courting >= needed && between(o.Body.Pos, t.b.Pos) < near {

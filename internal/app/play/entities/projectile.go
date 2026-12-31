@@ -99,6 +99,8 @@ type flight struct {
 	kept                   bool                                                        // only who threw it can take it back
 	burns, large           bool                                                        // is a fireball, and one that others can hit
 	aloof                  bool                                                        // honey does not slow it down
+	piercing               bool                                                        // flies on through everybody it hits
+	late                   bool                                                        // slows down and falls after it moved
 	push                   float64                                                     // blocks per tick that it gains in every tick
 	harm                   key.Key                                                     // damage type when that is not the one of thrown things
 	fallback               key.Key                                                     // item when the saved form names none
@@ -262,7 +264,7 @@ func (x *Projectile) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.
 		x.flight.steers(w, e, x)
 	}
 	speed := b.Vel
-	if !x.flight.arrow {
+	if !x.flight.arrow && !x.flight.late {
 		if n := math.Sqrt(b.Vel.Squared()); x.Push != 0 && n > tiny {
 			b.Vel = overlay(b.Vel, 1+x.Push/n, 1+x.Push/n, 1+x.Push/n)
 		}
@@ -290,6 +292,10 @@ func (x *Projectile) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.
 			b.Vel = overlay(b.Vel, drag, drag, drag)
 			b.Vel.Y -= weight
 		}
+	}
+	if x.flight.late {
+		b.Vel = overlay(b.Vel, drag, drag, drag)
+		b.Vel.Y -= weight
 	}
 	im, dry := w.space.Immerse(b, 0), !x.wet
 	im.Push(&b.Vel, r.fastLava, false)
@@ -446,7 +452,7 @@ func (x *Projectile) fly(w *worker, e *entity.Entity, b *entity.Body, speed geom
 }
 
 // spent reports whether a projectile has hit as many beings as it goes through, and one more.
-func (x *Projectile) spent() bool { return len(x.struck) > int(max(x.Pierce, 0)) }
+func (x *Projectile) spent() bool { return len(x.struck) > int(max(x.Pierce, 0)) && !x.flight.piercing }
 
 func sign(v float64) float64 {
 	switch {
@@ -589,7 +595,7 @@ func (s *Entities) strikesAt(e *entity.Entity, x *Projectile, d impact) {
 		if h.Entity == nil && s.in(r, e) && s.feeling != nil {
 			s.feeling.Strike(r.Level, h.Block, h.Face, h.At, e)
 		}
-		if s.in(r, e) {
+		if s.in(r, e) && (h.Entity == nil || !x.flight.piercing) {
 			if x.flight.harm == "" && !x.flight.breaks && !x.flight.whole {
 				s.show(e, &out.EntityStatus{ID: int32(e.ID), Code: s.known.death})
 			}
