@@ -9,13 +9,33 @@ import (
 
 // flow holds what fluids need while they look for their way.
 type flow struct {
-	open   [searchSize * searchSize]uint8 // what is known of the places around, by dx and dz
+	spots  [searchSize * searchSize]spot // what is known of the places around, by dx and dz
 	marked []int16
+	queue  [searchSize * searchSize]wave
+}
+
+// spot is what one search for holes has found out about a place.
+type spot struct {
+	state  state
+	read   bool // state and loaded are known
+	loaded bool
+	hole   uint8 // unseen, seenHole or seenFloor
+	asked  bool  // room is known
+	room   bool  // the fluid runs into what is here, wherever it comes from
+	side   uint8 // the last side of the fluid from which a way led here, counted from 1
+}
+
+// wave is a place that a fluid gets to on its way to a hole.
+type wave struct {
+	at    pos
+	spot  int16
+	steps int8
 }
 
 const (
 	farthestHole = 4
 	searchSize   = 2*farthestHole + 3 // one more than the search on each side
+	noHole       = 1000
 )
 
 // nature is how a fluid moves in one level.
@@ -233,16 +253,17 @@ func (l *level) flowSideways(p pos, s state, n *nature) {
 // ways returns the sides to which a fluid flows, one bit for each entry of block.Sides: those with the shortest way to
 // a hole, or all of them.
 func (l *level) ways(p pos, s state, n *nature) (ways uint8) {
-	best := 1000
+	best := noHole
 	for i, side := range block.Sides {
 		at := block.Next(p, side)
-		beside := l.get(at)
-		if !l.loaded(at) || !l.runs(s, beside, side, n.liquid) && !l.soaks(s, at, beside, side, n) {
+		here := &l.flow.spots[l.spot(p, at)]
+		beside := here.state
+		if !here.loaded || !l.runs(s, beside, side, n.liquid) && !l.soaks(s, at, beside, side, n) {
 			continue
 		}
 		distance := 0
 		if !l.holeAt(p, at, beside, n.liquid) {
-			distance = l.slope(p, at, beside, 1, block.Opposite(side), n)
+			distance = l.slope(p, at, uint8(i+1), block.Opposite(side), n)
 		}
 		if distance < best {
 			best, ways = distance, 0
@@ -252,7 +273,7 @@ func (l *level) ways(p pos, s state, n *nature) (ways uint8) {
 		}
 	}
 	for _, i := range l.flow.marked {
-		l.flow.open[i] = 0
+		l.flow.spots[i] = spot{}
 	}
 	l.flow.marked = l.flow.marked[:0]
 	return ways
@@ -279,39 +300,70 @@ const (
 	seenFloor
 )
 
-// holeAt remembers for one search which places have a hole below.
-func (l *level) holeAt(from, at pos, s state, kind block.Liquid) bool {
-	i := (at.X-from.X+farthestHole+1)*searchSize + at.Z - from.Z + farthestHole + 1
-	if l.flow.open[i] == unseen {
-		l.flow.open[i] = seenFloor
-		if l.isHole(s, l.get(block.Next(at, geom.Down)), kind) {
-			l.flow.open[i] = seenHole
-		}
-		l.flow.marked = append(l.flow.marked, int16(i))
+// spot returns where the search of the fluid at from keeps what it knows about a place, which it reads from the world
+// only once.
+func (l *level) spot(from, at pos) int16 {
+	i := int16((at.X-from.X+farthestHole+1)*searchSize + at.Z - from.Z + farthestHole + 1)
+	if v := &l.flow.spots[i]; !v.read {
+		v.state, v.loaded, v.read = l.get(at), l.loaded(at), true
+		l.flow.marked = append(l.flow.marked, i)
 	}
-	return l.flow.open[i] == seenHole
+	return i
 }
 
-// slope returns how many steps it is from at to the next hole, without going back.
-func (l *level) slope(from, at pos, s state, steps int, back face, n *nature) int {
-	best := 1000
-	for _, side := range block.Sides {
-		if side == back {
-			continue
-		}
-		next := block.Next(at, side)
-		beside := l.get(next)
-		if !l.loaded(next) || !l.runs(s, beside, side, n.liquid) {
-			continue
-		}
-		if l.holeAt(from, next, beside, n.liquid) {
-			return steps
-		}
-		if steps < n.search {
-			best = min(best, l.slope(from, next, beside, steps+1, block.Opposite(side), n))
+// holeAt remembers for one search which places have a hole below.
+func (l *level) holeAt(from, at pos, s state, kind block.Liquid) bool {
+	v := &l.flow.spots[l.spot(from, at)]
+	if v.hole == unseen {
+		v.hole = seenFloor
+		if l.isHole(s, l.get(block.Next(at, geom.Down)), kind) {
+			v.hole = seenHole
 		}
 	}
-	return best
+	return v.hole == seenHole
+}
+
+// roomAt is the part of runs that does not depend on where the fluid comes from, remembered for one search.
+func (l *level) roomAt(v *spot, kind block.Liquid) bool {
+	if !v.asked {
+		t := l.b.table
+		v.asked, v.room = true, !(t.Liquid(v.state) == kind && t.Fluid(v.state).Source) && l.admitsRunning(v.state, kind)
+	}
+	return v.room
+}
+
+// slope returns how many steps it is from at, which is beside from, to the next hole, without a first step back. It
+// goes through the places around in rings, so that each of them is looked at once however many ways lead there. A way
+// that turns back is never the shortest one, which is why this finds what trying every way would.
+func (l *level) slope(from, at pos, mark uint8, back face, n *nature) int {
+	f := &l.flow
+	first := l.spot(from, at)
+	f.spots[first].side = mark
+	f.queue[0] = wave{at: at, spot: first}
+	for head, tail := 0, 1; head < tail; head++ {
+		w := f.queue[head]
+		here := f.spots[w.spot].state
+		for _, side := range block.Sides {
+			if w.steps == 0 && side == back {
+				continue
+			}
+			next := block.Next(w.at, side)
+			i := l.spot(from, next)
+			v := &f.spots[i]
+			if !v.loaded || !l.roomAt(v, n.liquid) || !l.passes(here, v.state, side) {
+				continue
+			}
+			if l.holeAt(from, next, v.state, n.liquid) {
+				return int(w.steps) + 1
+			}
+			if int(w.steps)+1 < n.search && v.side != mark {
+				v.side = mark
+				f.queue[tail] = wave{at: next, spot: i, steps: w.steps + 1}
+				tail++
+			}
+		}
+	}
+	return noHole
 }
 
 // flowTo moves a fluid into the next place.
