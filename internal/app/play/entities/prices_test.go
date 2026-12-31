@@ -1,6 +1,7 @@
 package entities
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/domain/entity"
@@ -105,5 +106,81 @@ func TestDiscountsDoNotGrow(t *testing.T) {
 		b.pass(2)
 		b.Interact(q, e, Touch{})
 		equal(t, "price for somebody else", x.Trader.Offers[0].Discount, int32(0))
+	})
+}
+
+// TestPricesOfAReputation has one customer after another, and a hero of the village.
+func TestPricesOfAReputation(t *testing.T) {
+	inGossipLabs(t, func(t *testing.T, b *lab, _ *int64) {
+		b.env.Shops = &testShop{}
+		p, _ := b.join("Anna", 0.5, 64, 2.5)
+		e, x := b.gossiper(0.5, 0.5)
+		x.Trader.Offers = append(x.Trader.Offers, item.Offer{First: b.stack("emerald", 40), Result: b.stack("bread", 1), MaxUses: 99, PriceFactor: 0.05})
+		b.pass(1)
+		for _, c := range []struct {
+			knows []rumor
+			known int32
+			costs [2]int32
+			hero  int32
+		}{
+			{[]rumor{{kind: hasHurt, value: 100}}, -100, [2]int32{30, 45}, 0},
+			{[]rumor{{kind: hasKilled, value: 20}}, -100, [2]int32{30, 45}, 0},
+			{nil, 0, [2]int32{10, 40}, 0},
+			{[]rumor{{kind: hasHelped, value: 25}}, 25, [2]int32{5, 39}, 0},
+			{[]rumor{{kind: hasHelped, value: 25}, {kind: hasCured, value: 20}}, 125, [2]int32{1, 34}, 0},
+			{[]rumor{{kind: hasHelped, value: 25}}, 25, [2]int32{2, 36}, 3},
+			{[]rumor{{kind: hasHurt, value: 25}}, -25, [2]int32{12, 39}, 3},
+		} {
+			x.rumors = nil
+			for _, r := range c.knows {
+				x.notes(p.UUID, r.kind, r.value)
+			}
+			equal(t, "reputation", b.Reputation(e, p.UUID), c.known)
+			for i := range x.Trader.Offers {
+				o := &x.Trader.Offers[i]
+				if o.Discount, o.Extra = -c.hero, nil; c.hero > 0 {
+					o.Extra = nbt.NewCompound().Put(HeroNote, c.hero)
+				}
+			}
+			b.Interact(p, e, Touch{})
+			equal(t, fmt.Sprintf("costs of %d with %d less for a hero", c.known, c.hero), [2]int32{x.Trader.Offers[0].Price(b.env.Items.(*item.Catalog)).Count, x.Trader.Offers[1].Price(b.env.Items.(*item.Catalog)).Count}, c.costs)
+			b.EndTrade(p, e)
+		}
+	})
+}
+
+// TestBlowsDuringATrade has the numbers of the official server, on which the window shows the new price at once from 26.3 on.
+func TestBlowsDuringATrade(t *testing.T) {
+	inGossipLabs(t, func(t *testing.T, b *lab, _ *int64) {
+		shop, told := &testShop{}, 0
+		b.env.Shops = shop
+		p, _ := b.join("Anna", 0.5, 64, 2.5)
+		q, _ := b.join("Bela", 1.5, 64, 2.5)
+		e, x := b.gossiper(0.5, 0.5)
+		b.pass(1)
+		b.Interact(p, e, Touch{})
+		x.Trader.Changed = func() { told++ }
+		o, stays := &x.Trader.Offers[0], b.data.Version.Protocol >= pricesStay
+		later := func(now, before int32) int32 {
+			if stays {
+				return now
+			}
+			return before
+		}
+		b.beats(e, p.Entity, 1)
+		equal(t, "after a blow of the customer", [2]int32{o.Discount, int32(told)}, [2]int32{later(5, 0), later(1, 0)})
+		b.beats(e, q.Entity, 1)
+		equal(t, "after a blow of somebody else", o.Discount, later(5, 0))
+		equal(t, "still trades", b.Serves(p, e), true)
+		shop.trader.Traded(o, true)
+		b.pass(1)
+		equal(t, "after a trade", [2]int32{o.Discount, b.Reputation(e, p.UUID)}, [2]int32{later(5, 0), -23})
+		b.EndTrade(p, e)
+		equal(t, "after the window is closed", o.Discount, later(5, 0))
+		b.Interact(p, e, Touch{})
+		equal(t, "in the next window", o.Discount, int32(5))
+		b.EndTrade(p, e)
+		b.Interact(q, e, Touch{})
+		equal(t, "for the other one", o.Discount, int32(5))
 	})
 }

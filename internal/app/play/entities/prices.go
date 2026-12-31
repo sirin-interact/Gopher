@@ -34,6 +34,14 @@ func (s *Entities) haggle(x *Villager, by entity.UUID) {
 	}
 }
 
+// reprices makes the prices anew after the opinion of a villager about its customer has changed.
+func (s *Entities) reprices(x *Villager) {
+	if p := s.byBody[x.customer]; p != nil && s.data.Version.Protocol >= pricesStay && x.Trader.Changed != nil {
+		s.haggle(x, p.UUID)
+		x.Trader.Changed()
+	}
+}
+
 // haggled ends the special prices of a customer.
 func (s *Entities) haggled(x *Villager) {
 	if !x.Trader.Villager || s.data.Version.Protocol >= pricesStay {
