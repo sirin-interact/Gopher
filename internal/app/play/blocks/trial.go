@@ -3,7 +3,6 @@ package blocks
 import (
 	"encoding/json"
 	"slices"
-	"strings"
 
 	"github.com/sirin-interact/gopher/internal/app/play/cage"
 	"github.com/sirin-interact/gopher/internal/domain/block"
@@ -366,8 +365,7 @@ type trial struct {
 
 // trialRules returns the rules of trial spawners with a name, written out, or nil without such a file.
 func (b *Blocks) trialRules(name string) any {
-	space, path, _ := strings.Cut(name, ":")
-	doc, _ := b.data.File("data/" + space + "/trial_spawner/" + path + ".json")
+	doc, _ := b.data.File(registry.PathOf("trial_spawner", key.Key(name), ".json"))
 	var tree map[string]any
 	if json.Unmarshal(doc, &tree) != nil {
 		return nil
