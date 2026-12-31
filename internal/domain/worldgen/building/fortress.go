@@ -7,11 +7,14 @@ import (
 )
 
 func init() {
-	layouts["fortress"] = func(*Planner, json.RawMessage) (layout, error) { return fortress{}, nil }
+	layouts["fortress"] = func(p *Planner, _ json.RawMessage) (layout, error) {
+		shapes, err := p.draw("fortress")
+		return fortress{shapes}, err
+	}
 }
 
 // fortress is a net of bridges in the nether, with a castle that has corridors of its own.
-type fortress struct{}
+type fortress struct{ shapes map[string]*shape }
 
 // Kinds of pieces of a fortress: first those of the bridges and then those of the castle, each in the order in which they are chosen.
 const (
@@ -55,7 +58,7 @@ type fort struct {
 	wait            []*hall
 }
 
-func (fortress) find(s *site) (geom.BlockPos, func() []Piece, bool) {
+func (d fortress) find(s *site) (geom.BlockPos, func() []Piece, bool) {
 	return s.corner(64), func() []Piece {
 		r := s.r
 		f := &fort{maze: maze{r: r}, bridges: newQuotas(fortPlans[:fortCorridor], 0), castle: newQuotas(fortPlans[fortCorridor:fortEnd], fortCorridor)}
@@ -74,7 +77,11 @@ func (fortress) find(s *site) (geom.BlockPos, func() []Piece, bool) {
 		if room := high - low + 1 - b.tall(); room > 1 {
 			y += r.IntN(room)
 		}
-		return f.pieces(y - b.Y0)
+		l := f.pieces(y - b.Y0)
+		for i, h := range f.made {
+			l[i] = drawn{h, d.shapes[h.id], "blaze"}
+		}
+		return l
 	}, true
 }
 

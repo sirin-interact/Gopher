@@ -68,6 +68,13 @@ func (p *Planner) learn() error {
 	if p.chests, err = b.Named("chest"); err != nil {
 		return err
 	}
+	for f, name := range [6]string{geom.North: "north", geom.South: "south", geom.West: "west", geom.East: "east"} {
+		if name != "" {
+			if p.looking[f], err = b.Parse("minecraft:chest[facing=" + name + ",type=single,waterlogged=false]"); err != nil {
+				return err
+			}
+		}
+	}
 	markers, err := b.Named("structure_block")
 	if err != nil {
 		return err

@@ -3,7 +3,6 @@ package building
 import (
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
-	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/structure"
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/feature"
@@ -136,53 +135,16 @@ func (j *job) chestAt(x, y, z int32, table string, s uint16) bool {
 		return false
 	}
 	if s == 0 {
-		s = j.orient(x, y, z, j.state("chest"))
+		s = j.chestFor(x, y, z)
 	}
 	j.a.Set(x, y, z, s)
 	return j.loot(geom.BlockPos{X: x, Y: y, Z: z}, table)
 }
 
-// orient turns a chest away from the only wall beside it, or to where there is none.
-func (j *job) orient(x, y, z int32, s uint16) uint16 {
-	t, at := j.a.Table, geom.BlockPos{X: x, Y: y, Z: z}
-	solid := func(f geom.Face) bool {
-		n := block.Next(at, f)
-		return j.a.Is(j.a.Get(n.X, n.Y, n.Z), registry.SolidRender)
-	}
-	wall, walls := geom.Down, 0
-	for _, f := range block.Sides {
-		n := block.Next(at, f)
-		if j.p.chests.Has(j.a.Get(n.X, n.Y, n.Z)) {
-			return s
-		}
-		if solid(f) {
-			walls++
-			wall = f
-		}
-	}
-	if walls == 1 {
-		return uint16(t.Turn(registry.State(s), block.Opposite(wall)))
-	}
-	f := t.Facing(registry.State(s))
-	if solid(f) {
-		f = block.Opposite(f)
-	}
-	if solid(f) {
-		f = block.Right(f)
-	}
-	if solid(f) {
-		f = block.Opposite(f)
-	}
-	return uint16(t.Turn(registry.State(s), f))
-}
-
 // spawner puts one for a kind of mob.
 func (j *job) spawner(x, y, z int32, mob string) {
 	j.a.Set(x, y, z, j.state("spawner"))
-	j.a.PutTile(x, y, z, nbt.NewCompound().Put("id", "minecraft:mob_spawner").
-		Put("SpawnData", nbt.NewCompound().Put("entity", nbt.NewCompound().Put("id", "minecraft:"+mob))).
-		Put("Delay", int16(20)).Put("MinSpawnDelay", int16(200)).Put("MaxSpawnDelay", int16(800)).Put("SpawnCount", int16(4)).Put("MaxNearbyEntities", int16(6)).
-		Put("RequiredPlayerRange", int16(16)).Put("SpawnRange", int16(4)))
+	j.a.PutTile(x, y, z, cage(mob))
 }
 
 // covered reports whether the place above is below the surface that the land had at first.

@@ -102,6 +102,7 @@ type Planner struct {
 	unsure                      *feature.Set // blocks that fit themselves to their neighbours when the chunk is done
 	noMines                     []bool       // biomes
 	void                        uint16
+	looking                     [6]uint16 // chests, by the side to which they look
 	noMarkers, noAir            processor
 }
 
