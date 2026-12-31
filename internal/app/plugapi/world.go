@@ -183,14 +183,34 @@ func (o ops) WorldEntities(w int32, box *Box) (Crowd, error) {
 			found.All = make([]int32, 0, all.Len())
 		}
 	}
-	l.Ents.InBox(geom.AABB{Min: box.Min, Max: box.Max}, func(e *entity.Entity) bool {
-		if !e.Seen {
-			found.Fresh = append(found.Fresh, o.api.infoOf(e))
+	o.api.gather(l, geom.AABB{Min: box.Min, Max: box.Max}, &found, func(*entity.Entity) bool { return true })
+	return found, nil
+}
+
+// WorldChunkEntities finds what has its place in a chunk. The index goes by boxes, which reach into other chunks.
+func (o ops) WorldChunkEntities(w, x, z int32) (Crowd, error) {
+	l, err := o.api.level(w)
+	if err != nil {
+		return Crowd{}, err
+	}
+	const width = 16
+	low := geom.Vec3{X: float64(x) * width, Y: everywhere.Min.Y, Z: float64(z) * width}
+	var found Crowd
+	o.api.gather(l, geom.AABB{Min: low, Max: geom.Vec3{X: low.X + width, Y: everywhere.Max.Y, Z: low.Z + width}}, &found,
+		func(e *entity.Entity) bool { return e.Body.Pos.Block().Chunk() == geom.ChunkPos{X: x, Z: z} })
+	return found, nil
+}
+
+func (a *API) gather(l *tick.Level, box geom.AABB, found *Crowd, wanted func(*entity.Entity) bool) {
+	l.Ents.InBox(box, func(e *entity.Entity) bool {
+		if wanted(e) {
+			if !e.Seen {
+				found.Fresh = append(found.Fresh, a.infoOf(e))
+			}
+			found.All = append(found.All, idOf(e))
 		}
-		found.All = append(found.All, idOf(e))
 		return true
 	})
-	return found, nil
 }
 
 const (
@@ -306,27 +326,6 @@ func (o ops) WorldSetTime(w, clock int32, ticks int64) error {
 	c := o.api.game.Clocks.Clock(l, id)
 	c.Ticks = ticks
 	o.api.game.Clocks.SetClock(l, id, c)
-	return nil
-}
-
-// WorldWeather lets it rain and thunder for some ticks, or stay dry when a number is below 0. 0 changes nothing.
-func (o ops) WorldWeather(w, rain, thunder int32) error {
-	l, err := o.api.level(w)
-	if err != nil {
-		return err
-	}
-	now := o.api.game.Sky.Weather(l)
-	for _, part := range [...]struct {
-		ticks int32
-		on    *bool
-		left  *int32
-	}{{rain, &now.Raining, &now.RainFor}, {thunder, &now.Thundering, &now.ThunderFor}} {
-		if part.ticks != 0 {
-			*part.on, *part.left = part.ticks > 0, max(part.ticks, -max(part.ticks, -math.MaxInt32))
-		}
-	}
-	now.ClearFor = 0
-	o.api.game.Sky.SetWeather(l, now)
 	return nil
 }
 

@@ -11,7 +11,7 @@ import (
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0x40bf1a9fe574bb66
+const Schema uint64 = 0xe343b2b31e052348
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -357,7 +357,6 @@ func writeTeam(res *msg.Writer, v plugapi.Team) {
 	res.U8(v.Tags)
 	res.U8(v.Deaths)
 	res.U8(v.Collision)
-	writeList(res, v.Members, (*msg.Writer).Str)
 }
 
 func readTeam(args *msg.Reader) (v plugapi.Team) {
@@ -370,7 +369,6 @@ func readTeam(args *msg.Reader) (v plugapi.Team) {
 	v.Tags = args.U8()
 	v.Deaths = args.U8()
 	v.Collision = args.U8()
-	v.Members = readList(args, 4, (*msg.Reader).Str)
 	return v
 }
 
@@ -1141,7 +1139,7 @@ var ops = [962]Op{
 	102: {Name: "server.offlineByName", Thread: Sync, Oneway: false, run: opServerOfflineByName},
 	103: {Name: "server.dispatch", Thread: Main, Oneway: false, run: opServerDispatch},
 	104: {Name: "server.worlds", Thread: Sync, Oneway: false, run: opServerWorlds},
-	105: {Name: "server.state", Thread: Sync, Oneway: false, run: opServerState},
+	105: {Name: "server.get", Thread: Sync, Oneway: false, run: opServerGet},
 	106: {Name: "server.commands", Thread: Sync, Oneway: false, run: opServerCommands},
 	107: {Name: "server.set", Thread: Main, Oneway: false, run: opServerSet},
 	110: {Name: "block.get", Thread: Sync, Oneway: false, run: opBlockGet},
@@ -1173,6 +1171,7 @@ var ops = [962]Op{
 	212: {Name: "world.loaded", Thread: Sync, Oneway: false, run: opWorldLoaded},
 	213: {Name: "world.players", Thread: Sync, Oneway: false, run: opWorldPlayers},
 	214: {Name: "world.entities", Thread: Sync, Oneway: false, run: opWorldEntities},
+	228: {Name: "world.chunkEntities", Thread: Sync, Oneway: false, run: opWorldChunkEntities},
 	215: {Name: "world.spawn", Thread: Main, Oneway: false, run: opWorldSpawn},
 	216: {Name: "world.dropItem", Thread: Main, Oneway: false, run: opWorldDropItem},
 	217: {Name: "world.sound", Thread: Free, Oneway: true, run: opWorldSound},
@@ -1237,7 +1236,6 @@ var ops = [962]Op{
 	283: {Name: "bar.free", Thread: Free, Oneway: true, run: opBarFree},
 	300: {Name: "world.setTime", Thread: Main, Oneway: false, run: opWorldSetTime},
 	301: {Name: "world.time", Thread: Sync, Oneway: false, run: opWorldTime},
-	302: {Name: "world.weather", Thread: Main, Oneway: false, run: opWorldWeather},
 	303: {Name: "world.rule", Thread: Sync, Oneway: false, run: opWorldRule},
 	304: {Name: "world.setRule", Thread: Main, Oneway: false, run: opWorldSetRule},
 	305: {Name: "world.explode", Thread: Main, Oneway: false, run: opWorldExplode},
@@ -1279,6 +1277,7 @@ var ops = [962]Op{
 	341: {Name: "server.op", Thread: Main, Oneway: false, run: opServerOp},
 	342: {Name: "server.stop", Thread: Free, Oneway: true, run: opServerStop},
 	343: {Name: "server.list", Thread: Sync, Oneway: false, run: opServerList},
+	350: {Name: "server.listed", Thread: Sync, Oneway: false, run: opServerListed},
 	344: {Name: "player.respawn", Thread: Main, Oneway: false, run: opPlayerRespawn},
 	345: {Name: "view.openBlock", Thread: Main, Oneway: false, run: opViewOpenBlock},
 	346: {Name: "recipe.add", Thread: Main, Oneway: false, run: opRecipeAdd},
@@ -1296,13 +1295,13 @@ var ops = [962]Op{
 	407: {Name: "board.display", Thread: Sync, Oneway: false, run: opBoardDisplay},
 	408: {Name: "board.displayed", Thread: Sync, Oneway: false, run: opBoardDisplayed},
 	409: {Name: "board.owners", Thread: Sync, Oneway: false, run: opBoardOwners},
-	410: {Name: "board.scores", Thread: Sync, Oneway: false, run: opBoardScores},
 	411: {Name: "board.score", Thread: Sync, Oneway: false, run: opBoardScore},
 	412: {Name: "board.setScore", Thread: Sync, Oneway: false, run: opBoardSetScore},
 	413: {Name: "board.resetScore", Thread: Sync, Oneway: false, run: opBoardResetScore},
 	414: {Name: "board.teams", Thread: Sync, Oneway: false, run: opBoardTeams},
 	415: {Name: "board.team", Thread: Sync, Oneway: false, run: opBoardTeam},
 	416: {Name: "board.teamOf", Thread: Sync, Oneway: false, run: opBoardTeamOf},
+	422: {Name: "board.entries", Thread: Sync, Oneway: false, run: opBoardEntries},
 	417: {Name: "board.addTeam", Thread: Sync, Oneway: false, run: opBoardAddTeam},
 	418: {Name: "board.setTeam", Thread: Sync, Oneway: false, run: opBoardSetTeam},
 	419: {Name: "board.removeTeam", Thread: Sync, Oneway: false, run: opBoardRemoveTeam},
@@ -1331,6 +1330,7 @@ var ops = [962]Op{
 	574: {Name: "trade.open", Thread: Main, Oneway: false, run: opTradeOpen},
 	575: {Name: "trade.free", Thread: Free, Oneway: true, run: opTradeFree},
 	576: {Name: "trade.seen", Thread: Sync, Oneway: false, run: opTradeSeen},
+	584: {Name: "trade.customers", Thread: Sync, Oneway: false, run: opTradeCustomers},
 	577: {Name: "loot.known", Thread: Sync, Oneway: false, run: opLootKnown},
 	578: {Name: "loot.roll", Thread: Main, Oneway: false, run: opLootRoll},
 	579: {Name: "server.setStat", Thread: Main, Oneway: false, run: opServerSetStat},
@@ -1494,11 +1494,12 @@ func opServerWorlds(core plugapi.Core, args *msg.Reader, res *msg.Writer) error 
 	return nil
 }
 
-func opServerState(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+func opServerGet(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	field := args.Str()
 	if err := args.End(); err != nil {
 		return err
 	}
-	ret, err := core.ServerState()
+	ret, err := core.ServerGet(field)
 	res.Reset()
 	if err != nil {
 		return err
@@ -1916,6 +1917,20 @@ func opWorldEntities(core plugapi.Core, args *msg.Reader, res *msg.Writer) error
 		return err
 	}
 	ret, err := core.WorldEntities(w, box)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	writeCrowd(res, ret)
+	return nil
+}
+
+func opWorldChunkEntities(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	w, x, z := args.I32(), args.I32(), args.I32()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.WorldChunkEntities(w, x, z)
 	res.Reset()
 	if err != nil {
 		return err
@@ -2675,16 +2690,6 @@ func opWorldTime(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
 	return nil
 }
 
-func opWorldWeather(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
-	w, rain, thunder := args.I32(), args.I32(), args.I32()
-	if err := args.End(); err != nil {
-		return err
-	}
-	err := core.WorldWeather(w, rain, thunder)
-	res.Reset()
-	return err
-}
-
 func opWorldRule(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
 	w, rule := args.I32(), args.Str()
 	if err := args.End(); err != nil {
@@ -3170,6 +3175,20 @@ func opServerList(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
 	return nil
 }
 
+func opServerListed(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	name, target := args.Str(), args.Str()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.ServerListed(name, target)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	writeOpt(res, ret, writeListEntry)
+	return nil
+}
+
 func opPlayerRespawn(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
 	p := args.I32()
 	if err := args.End(); err != nil {
@@ -3371,20 +3390,6 @@ func opBoardOwners(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
 	return nil
 }
 
-func opBoardScores(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
-	b, owner := args.I32(), args.Str()
-	if err := args.End(); err != nil {
-		return err
-	}
-	ret, err := core.BoardScores(b, owner)
-	res.Reset()
-	if err != nil {
-		return err
-	}
-	writeList(res, ret, writeScore)
-	return nil
-}
-
 func opBoardScore(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
 	b, objective, owner := args.I32(), args.Str(), args.Str()
 	if err := args.End(); err != nil {
@@ -3429,7 +3434,7 @@ func opBoardTeams(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
 	if err != nil {
 		return err
 	}
-	writeList(res, ret, writeTeam)
+	writeList(res, ret, (*msg.Writer).Str)
 	return nil
 }
 
@@ -3457,7 +3462,21 @@ func opBoardTeamOf(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
 	if err != nil {
 		return err
 	}
-	writeOpt(res, ret, writeTeam)
+	writeOpt(res, ret, (*msg.Writer).Str)
+	return nil
+}
+
+func opBoardEntries(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	b, team := args.I32(), args.Str()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.BoardEntries(b, team)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	writeList(res, ret, (*msg.Writer).Str)
 	return nil
 }
 
@@ -3778,6 +3797,20 @@ func opTradeSeen(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
 		return err
 	}
 	writeOpt(res, ret, writeTrading)
+	return nil
+}
+
+func opTradeCustomers(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	id := args.I32()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.TradeCustomers(id)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	writeList(res, ret, (*msg.Writer).I32)
 	return nil
 }
 

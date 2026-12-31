@@ -3,6 +3,7 @@ package plugapi
 import (
 	"encoding/binary"
 	"math"
+	"math/rand/v2"
 	"slices"
 	"strings"
 	"testing"
@@ -10,6 +11,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/event"
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
@@ -782,6 +784,48 @@ func TestSpawning(t *testing.T) {
 		r.wantErr("an unknown type", err, ErrArgument)
 		_, err = core.WorldSpawn(r.here(3, 1, 3), int32(r.data.ID("minecraft:entity_type", "minecraft:player")), nil, "CUSTOM")
 		r.wantErr("a player", err, ErrArgument)
+	})
+}
+
+// TestEntitiesOfAChunk compares with a look into the box of the chunk that leaves out what stands beside it, in the same order.
+func TestEntitiesOfAChunk(t *testing.T) {
+	r := newRig(t)
+	random := rand.New(rand.NewPCG(1, 2))
+	near := func() float64 {
+		edge := float64(random.IntN(4)-1) * 16
+		return [...]float64{edge, math.Nextafter(edge, -100), edge - 0.1, edge + 0.1, edge + random.Float64()*16}[random.IntN(5)]
+	}
+	r.do(func() {
+		core := r.api.Core()
+		for range 300 {
+			e := r.entities.Spawn(r.levels[0], registry.ID(r.typeOf([]string{"cow", "pig"}[random.IntN(2)])), geom.Vec3{X: near(), Y: 1, Z: near()}, entities.Naturally)
+			e.Seen = random.IntN(2) == 0
+		}
+		for x := int32(-3); x < 4; x++ {
+			for z := int32(-3); z < 4; z++ {
+				low := geom.Vec3{X: float64(x) * 16, Y: -1e8, Z: float64(z) * 16}
+				var want []int32
+				fresh := 0
+				r.levels[0].Ents.InBox(geom.AABB{Min: low, Max: geom.Vec3{X: low.X + 16, Y: 1e8, Z: low.Z + 16}}, func(e *entity.Entity) bool {
+					if p := e.Body.Pos; int32(math.Floor(p.X))>>4 == x && int32(math.Floor(p.Z))>>4 == z {
+						want = append(want, int32(e.ID))
+						if !e.Seen {
+							fresh++
+						}
+					}
+					return true
+				})
+				got, err := core.WorldChunkEntities(0, x, z)
+				if err != nil || !slices.Equal(got.All, want) || len(got.Fresh) != fresh {
+					t.Errorf("chunk %d %d has %v and %d new ones, want %v and %d: %v", x, z, got.All, len(got.Fresh), want, fresh, err)
+				}
+				if again, _ := core.WorldChunkEntities(0, x, z); !slices.Equal(again.All, want) || len(again.Fresh) != 0 {
+					t.Errorf("chunk %d %d: a second look finds %+v", x, z, again)
+				}
+			}
+		}
+		_, err := core.WorldChunkEntities(707, 0, 0)
+		r.wantErr("an unknown world", err, ErrGone)
 	})
 }
 

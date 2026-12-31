@@ -97,8 +97,6 @@ import org.bukkit.util.Vector;
 
 /** A loaded world. Only what never changes is kept here. */
 public abstract class HostWorld implements World {
-    /** Further away than any place in a world. */
-    static final double FAR = 1e8;
     private static final int DAY = 24000;
     private static final double SCATTER = 0.0075;
     private static final int ON_SERVER_CLOCK = -1;
@@ -472,19 +470,16 @@ public abstract class HostWorld implements World {
 
     @Override
     public boolean isChunkForceLoaded(int x, int z) {
-        long wanted = pack(x, z);
-        return Arrays.stream(packed("forcedChunks")).anyMatch(chunk -> chunk == wanted);
+        return number(forced(x, z)) != 0;
     }
 
     @Override
     public void setChunkForceLoaded(int x, int z, boolean forced) {
-        long changed = pack(x, z);
-        long[] others = Arrays.stream(packed("forcedChunks")).filter(chunk -> chunk != changed).toArray();
-        if (forced) {
-            others = Arrays.copyOf(others, others.length + 1);
-            others[others.length - 1] = changed;
-        }
-        field("forcedChunks", others);
+        field(forced(x, z), (byte) (forced ? 1 : 0));
+    }
+
+    private static String forced(int x, int z) {
+        return "forced:" + x + ',' + z;
     }
 
     @Override
@@ -560,12 +555,17 @@ public abstract class HostWorld implements World {
 
     // ---- entities ----
 
-    private Crowd crowd(Box box) {
-        return ask(() -> Live.core().worldEntities(id(), box), new Crowd(new int[0], List.of()));
+    List<Entity> entitiesIn(Box box) {
+        return entities(() -> Live.core().worldEntities(id(), box));
     }
 
-    List<Entity> entitiesIn(Box box) {
-        Crowd found = crowd(box);
+    /** What stands in a chunk, wherever else it reaches. */
+    List<Entity> entitiesIn(int x, int z) {
+        return entities(() -> Live.core().worldChunkEntities(id(), x, z));
+    }
+
+    private List<Entity> entities(Supplier<Crowd> question) {
+        Crowd found = ask(question, new Crowd(new int[0], List.of()));
         found.fresh().forEach(Live.entities()::of);
         return Live.entities().all(found.all());
     }

@@ -182,6 +182,7 @@ type Chunks interface {
 	Hold(l *tick.Level, p geom.ChunkPos) (release func())
 	// Force keeps a chunk loaded like the command of the game, also after a restart. It reports false when that was so already.
 	Force(l *tick.Level, p geom.ChunkPos, on bool) bool
+	IsForced(l *tick.Level, p geom.ChunkPos) bool
 	Forced(l *tick.Level) []geom.ChunkPos
 	// WriteLevel waits until the files have every change of a level. SaveAll does so for all of them and calls done later.
 	WriteLevel(ctx context.Context, l *tick.Level) error

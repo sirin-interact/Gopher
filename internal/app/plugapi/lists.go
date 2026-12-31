@@ -3,6 +3,8 @@ package plugapi
 import (
 	"fmt"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/domain/command"
@@ -46,12 +48,48 @@ func (o ops) ServerList(name string) ([]ListEntry, error) {
 	all := l.All()
 	list := make([]ListEntry, len(all))
 	for i, x := range all {
-		list[i] = ListEntry{Target: x.ID, Why: x.Reason, Since: millis(x.Created), Until: millis(x.Expires), Source: x.Source}
-		if id, ok := command.ParseUUID(x.ID); ok {
-			list[i].ID, list[i].Target = id, x.Name
-		}
+		list[i] = entryOf(x)
 	}
 	return list, nil
+}
+
+func entryOf(x port.Access) ListEntry {
+	e := ListEntry{Target: x.ID, Why: x.Reason, Since: millis(x.Created), Until: millis(x.Expires), Source: x.Source}
+	if id, ok := command.ParseUUID(x.ID); ok {
+		e.ID, e.Target = id, x.Name
+	}
+	return e
+}
+
+func (o ops) ServerListed(name, target string) (*ListEntry, error) {
+	l, err := o.api.list(name)
+	if err != nil {
+		return nil, err
+	}
+	id, byID := command.ParseUUID(target)
+	byID = byID && entity.UUID(id).String() == target // ids are written in one way only
+	for _, x := range l.All() {
+		if e := entryOf(x); sameLetters(e.Target, target) || byID && e.ID == id {
+			return &e, nil
+		}
+	}
+	return nil, nil
+}
+
+// sameLetters compares names as Java does it, for which some letters are alike that are not for strings.EqualFold, such as i and ı.
+func sameLetters(a, b string) bool {
+	for a != "" && b != "" {
+		x, n := utf8.DecodeRuneInString(a)
+		y, m := utf8.DecodeRuneInString(b)
+		a, b = a[n:], b[m:]
+		if x != y {
+			x, y = unicode.ToUpper(x), unicode.ToUpper(y)
+			if x != y && unicode.ToLower(x) != unicode.ToLower(y) {
+				return false
+			}
+		}
+	}
+	return a == b
 }
 
 // ServerBan enters a player, by name or id, or an address into a list. Nobody is put out.

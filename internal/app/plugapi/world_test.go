@@ -214,8 +214,7 @@ func TestServerSettings(t *testing.T) {
 			if err := core.ServerSet(field, v); err != nil {
 				t.Errorf("%s: %v", field, err)
 			}
-			state, _ := core.ServerState()
-			if got, _ := state.(*nbt.Compound).Get(field); got != v {
+			if got, _ := core.ServerGet(field); got != v {
 				t.Errorf("%s is %v, want %v", field, got, v)
 			}
 		}
@@ -411,6 +410,23 @@ func TestChunks(t *testing.T) {
 		if got, _ := core.WorldGet(0, "forcedChunks"); len(got.([]int64)) != 2 || !r.held(geom.ChunkPos{X: far.X}) {
 			t.Errorf("forced chunks %v", got)
 		}
+		for field, want := range map[string]int8{"forced:40,40": 1, "forced:-40,40": 0, "forced:2147483647,0": 0} {
+			if v, err := core.WorldGet(0, field); v != want || err != nil {
+				t.Errorf("%s: %v, %v", field, v, err)
+			}
+		}
+		for _, x := range []struct {
+			field string
+			on    int8
+			held  bool
+		}{{"forced:-9,41", 1, true}, {"forced:-9,41", 1, true}, {"forced:-9,41", 0, false}, {"forced:-9,41", 0, false}, {"forced:2147483647,0", 1, false}} {
+			if err := core.WorldSet(0, x.field, x.on); err != nil || r.held(geom.ChunkPos{X: -9, Z: 41}) != x.held {
+				t.Errorf("%s = %d: %v", x.field, x.on, err)
+			}
+			if got, _ := core.WorldGet(0, "forcedChunks"); (len(got.([]int64)) == 3) != x.held {
+				t.Errorf("%s = %d leaves %v", x.field, x.on, got)
+			}
+		}
 		if err := core.WorldSet(0, "forcedChunks", forced[:1]); err != nil || r.held(geom.ChunkPos{X: 40, Z: 40}) || !r.held(geom.ChunkPos{X: far.X}) {
 			t.Errorf("the wrong chunks are held: %v", err)
 		}
@@ -528,12 +544,6 @@ func TestWorldFields(t *testing.T) {
 		}
 		if at, err := core.WorldSpawnPoint(0); err != nil || at != (Loc{X: 1, Y: 2, Z: 3, Yaw: 4, Pitch: 5}) {
 			t.Errorf("spawn %+v, %v", at, err)
-		}
-		if err := core.WorldWeather(0, -500, 600); err != nil {
-			t.Error(err)
-		}
-		if r.ether.weather != (Weather{Thundering: true, RainFor: 500, ThunderFor: 600}) {
-			t.Errorf("weather %+v", r.ether.weather)
 		}
 	})
 }

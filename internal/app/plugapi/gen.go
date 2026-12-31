@@ -83,7 +83,6 @@ type Team struct {
 	Tags      uint8
 	Deaths    uint8
 	Collision uint8
-	Members   []string
 }
 
 type AttrMod struct {
@@ -1362,7 +1361,7 @@ type Core interface {
 	ServerOfflineByName(name string) (*Profile, error)                                                                           // op 102, sync
 	ServerDispatch(sender int32, line string) (bool, error)                                                                      // op 103, main
 	ServerWorlds() ([]WorldInfo, error)                                                                                          // op 104, sync, pure
-	ServerState() (any, error)                                                                                                   // op 105, sync, pure
+	ServerGet(field string) (any, error)                                                                                         // op 105, sync, pure
 	ServerCommands() ([]CoreCommand, error)                                                                                      // op 106, sync, pure
 	ServerSet(field string, v any) error                                                                                         // op 107, main
 	BlockGet(w int32, p geom.BlockPos) (registry.State, error)                                                                   // op 110, sync, loads
@@ -1394,6 +1393,7 @@ type Core interface {
 	WorldLoaded(w int32, x int32, z int32) (bool, error)                                                                         // op 212, sync, pure
 	WorldPlayers(w int32) ([]int32, error)                                                                                       // op 213, sync, pure
 	WorldEntities(w int32, box *Box) (Crowd, error)                                                                              // op 214, sync, pure
+	WorldChunkEntities(w int32, x int32, z int32) (Crowd, error)                                                                 // op 228, sync, pure
 	WorldSpawn(at Loc, type_ int32, data any, reason string) (int32, error)                                                      // op 215, main
 	WorldDropItem(at Loc, it item.Stack, natural bool) (int32, error)                                                            // op 216, main
 	WorldSound(at Loc, id string, src uint8, vol float32, pitch float32, seed int64, to []int32) error                           // op 217, free, oneway
@@ -1449,7 +1449,7 @@ type Core interface {
 	InvViewers(i int32) ([]int32, error)                                                                                         // op 274, sync, pure
 	ViewOpen(p int32, i int32, title text.Text) (int32, error)                                                                   // op 275, main
 	ViewClose(p int32, reason string) error                                                                                      // op 276, main
-	ViewCursor(p int32) (item.Stack, error)                                                                                      // op 277, sync
+	ViewCursor(p int32) (item.Stack, error)                                                                                      // op 277, sync, pure
 	ViewSetCursor(p int32, it item.Stack) error                                                                                  // op 278, main
 	ViewInfo(p int32) (ViewInfo, error)                                                                                          // op 279, sync
 	BarCreate(id [16]byte, title text.Text, color uint8, style uint8, flags uint8) error                                         // op 280, free, oneway
@@ -1458,7 +1458,6 @@ type Core interface {
 	BarFree(id [16]byte) error                                                                                                   // op 283, free, oneway
 	WorldSetTime(w int32, clock int32, ticks int64) error                                                                        // op 300, main
 	WorldTime(w int32) (int64, error)                                                                                            // op 301, sync, pure
-	WorldWeather(w int32, rain int32, thunder int32) error                                                                       // op 302, main
 	WorldRule(w int32, rule string) (string, error)                                                                              // op 303, sync, pure
 	WorldSetRule(w int32, rule string, v string) (bool, error)                                                                   // op 304, main
 	WorldExplode(at Loc, power float32, fire bool, breaks bool, source int32) (bool, error)                                      // op 305, main
@@ -1500,6 +1499,7 @@ type Core interface {
 	ServerOp(id [16]byte, on bool) error                                                                                         // op 341, main
 	ServerStop() error                                                                                                           // op 342, free, oneway
 	ServerList(name string) ([]ListEntry, error)                                                                                 // op 343, sync, pure
+	ServerListed(name string, target string) (*ListEntry, error)                                                                 // op 350, sync, pure
 	PlayerRespawn(p int32) error                                                                                                 // op 344, main
 	ViewOpenBlock(p int32, menu int32, at Loc) (int32, error)                                                                    // op 345, main
 	RecipeAdd(key string, recipe any) error                                                                                      // op 346, main
@@ -1509,21 +1509,21 @@ type Core interface {
 	PlayerSetStat(p int32, kind string, key string, v int32) error                                                               // op 348, sync
 	BoardCreate() (int32, error)                                                                                                 // op 400, sync
 	BoardFree(b int32) error                                                                                                     // op 401, sync, oneway
-	BoardObjectives(b int32) ([]Objective, error)                                                                                // op 402, sync
-	BoardObjective(b int32, name string) (*Objective, error)                                                                     // op 403, sync
+	BoardObjectives(b int32) ([]Objective, error)                                                                                // op 402, sync, pure
+	BoardObjective(b int32, name string) (*Objective, error)                                                                     // op 403, sync, pure
 	BoardAddObjective(b int32, o Objective) (bool, error)                                                                        // op 404, sync
 	BoardSetObjective(b int32, o Objective, what uint8) error                                                                    // op 405, sync
 	BoardRemoveObjective(b int32, name string) error                                                                             // op 406, sync
 	BoardDisplay(b int32, slot uint8, name string) error                                                                         // op 407, sync
-	BoardDisplayed(b int32) ([]string, error)                                                                                    // op 408, sync
-	BoardOwners(b int32) ([]string, error)                                                                                       // op 409, sync
-	BoardScores(b int32, owner string) ([]Score, error)                                                                          // op 410, sync
-	BoardScore(b int32, objective string, owner string) (*Score, error)                                                          // op 411, sync
+	BoardDisplayed(b int32) ([]string, error)                                                                                    // op 408, sync, pure
+	BoardOwners(b int32) ([]string, error)                                                                                       // op 409, sync, pure
+	BoardScore(b int32, objective string, owner string) (*Score, error)                                                          // op 411, sync, pure
 	BoardSetScore(b int32, s Score, what uint8) error                                                                            // op 412, sync
 	BoardResetScore(b int32, objective string, owner string) error                                                               // op 413, sync
-	BoardTeams(b int32) ([]Team, error)                                                                                          // op 414, sync
-	BoardTeam(b int32, name string) (*Team, error)                                                                               // op 415, sync
-	BoardTeamOf(b int32, owner string) (*Team, error)                                                                            // op 416, sync
+	BoardTeams(b int32) ([]string, error)                                                                                        // op 414, sync, pure
+	BoardTeam(b int32, name string) (*Team, error)                                                                               // op 415, sync, pure
+	BoardTeamOf(b int32, owner string) (*string, error)                                                                          // op 416, sync, pure
+	BoardEntries(b int32, team string) ([]string, error)                                                                         // op 422, sync, pure
 	BoardAddTeam(b int32, name string) (bool, error)                                                                             // op 417, sync
 	BoardSetTeam(b int32, t Team, what uint8) error                                                                              // op 418, sync
 	BoardRemoveTeam(b int32, name string) error                                                                                  // op 419, sync
@@ -1552,6 +1552,7 @@ type Core interface {
 	TradeOpen(p int32, id int32, title text.Text) (int32, error)                                                                 // op 574, main
 	TradeFree(id int32) error                                                                                                    // op 575, free, oneway
 	TradeSeen(p int32) (*Trading, error)                                                                                         // op 576, sync
+	TradeCustomers(id int32) ([]int32, error)                                                                                    // op 584, sync, pure
 	LootKnown(table string) (bool, error)                                                                                        // op 577, sync
 	LootRoll(table string, at Loc, seed int64, looted int32, killer int32, luck float32) ([]item.Stack, error)                   // op 578, main
 	ServerSetStat(id [16]byte, kind string, key string, v int32) error                                                           // op 579, main
@@ -1688,7 +1689,7 @@ func (Unsupported) ServerOffline([16]byte) (ret any, err error)          { retur
 func (Unsupported) ServerOfflineByName(string) (ret *Profile, err error) { return ret, ErrUnsupported }
 func (Unsupported) ServerDispatch(int32, string) (ret bool, err error)   { return ret, ErrUnsupported }
 func (Unsupported) ServerWorlds() (ret []WorldInfo, err error)           { return ret, ErrUnsupported }
-func (Unsupported) ServerState() (ret any, err error)                    { return ret, ErrUnsupported }
+func (Unsupported) ServerGet(string) (ret any, err error)                { return ret, ErrUnsupported }
 func (Unsupported) ServerCommands() (ret []CoreCommand, err error)       { return ret, ErrUnsupported }
 func (Unsupported) ServerSet(string, any) error                          { return ErrUnsupported }
 func (Unsupported) BlockGet(int32, geom.BlockPos) (ret registry.State, err error) {
@@ -1748,6 +1749,9 @@ func (Unsupported) WorldChunkAsync(int32, int32, int32, bool, int64) error { ret
 func (Unsupported) WorldLoaded(int32, int32, int32) (ret bool, err error)  { return ret, ErrUnsupported }
 func (Unsupported) WorldPlayers(int32) (ret []int32, err error)            { return ret, ErrUnsupported }
 func (Unsupported) WorldEntities(int32, *Box) (ret Crowd, err error)       { return ret, ErrUnsupported }
+func (Unsupported) WorldChunkEntities(int32, int32, int32) (ret Crowd, err error) {
+	return ret, ErrUnsupported
+}
 func (Unsupported) WorldSpawn(Loc, int32, any, string) (ret int32, err error) {
 	return ret, ErrUnsupported
 }
@@ -1840,7 +1844,6 @@ func (Unsupported) BarViewers([16]byte, []int32, []int32) error     { return Err
 func (Unsupported) BarFree([16]byte) error                          { return ErrUnsupported }
 func (Unsupported) WorldSetTime(int32, int32, int64) error          { return ErrUnsupported }
 func (Unsupported) WorldTime(int32) (ret int64, err error)          { return ret, ErrUnsupported }
-func (Unsupported) WorldWeather(int32, int32, int32) error          { return ErrUnsupported }
 func (Unsupported) WorldRule(int32, string) (ret string, err error) { return ret, ErrUnsupported }
 func (Unsupported) WorldSetRule(int32, string, string) (ret bool, err error) {
 	return ret, ErrUnsupported
@@ -1906,7 +1909,10 @@ func (Unsupported) ServerPardon(string, string) error                     { retu
 func (Unsupported) ServerOp([16]byte, bool) error                         { return ErrUnsupported }
 func (Unsupported) ServerStop() error                                     { return ErrUnsupported }
 func (Unsupported) ServerList(string) (ret []ListEntry, err error)        { return ret, ErrUnsupported }
-func (Unsupported) PlayerRespawn(int32) error                             { return ErrUnsupported }
+func (Unsupported) ServerListed(string, string) (ret *ListEntry, err error) {
+	return ret, ErrUnsupported
+}
+func (Unsupported) PlayerRespawn(int32) error { return ErrUnsupported }
 func (Unsupported) ViewOpenBlock(int32, int32, Loc) (ret int32, err error) {
 	return ret, ErrUnsupported
 }
@@ -1924,23 +1930,23 @@ func (Unsupported) BoardObjective(int32, string) (ret *Objective, err error) {
 func (Unsupported) BoardAddObjective(int32, Objective) (ret bool, err error) {
 	return ret, ErrUnsupported
 }
-func (Unsupported) BoardSetObjective(int32, Objective, uint8) error    { return ErrUnsupported }
-func (Unsupported) BoardRemoveObjective(int32, string) error           { return ErrUnsupported }
-func (Unsupported) BoardDisplay(int32, uint8, string) error            { return ErrUnsupported }
-func (Unsupported) BoardDisplayed(int32) (ret []string, err error)     { return ret, ErrUnsupported }
-func (Unsupported) BoardOwners(int32) (ret []string, err error)        { return ret, ErrUnsupported }
-func (Unsupported) BoardScores(int32, string) (ret []Score, err error) { return ret, ErrUnsupported }
+func (Unsupported) BoardSetObjective(int32, Objective, uint8) error { return ErrUnsupported }
+func (Unsupported) BoardRemoveObjective(int32, string) error        { return ErrUnsupported }
+func (Unsupported) BoardDisplay(int32, uint8, string) error         { return ErrUnsupported }
+func (Unsupported) BoardDisplayed(int32) (ret []string, err error)  { return ret, ErrUnsupported }
+func (Unsupported) BoardOwners(int32) (ret []string, err error)     { return ret, ErrUnsupported }
 func (Unsupported) BoardScore(int32, string, string) (ret *Score, err error) {
 	return ret, ErrUnsupported
 }
-func (Unsupported) BoardSetScore(int32, Score, uint8) error          { return ErrUnsupported }
-func (Unsupported) BoardResetScore(int32, string, string) error      { return ErrUnsupported }
-func (Unsupported) BoardTeams(int32) (ret []Team, err error)         { return ret, ErrUnsupported }
-func (Unsupported) BoardTeam(int32, string) (ret *Team, err error)   { return ret, ErrUnsupported }
-func (Unsupported) BoardTeamOf(int32, string) (ret *Team, err error) { return ret, ErrUnsupported }
-func (Unsupported) BoardAddTeam(int32, string) (ret bool, err error) { return ret, ErrUnsupported }
-func (Unsupported) BoardSetTeam(int32, Team, uint8) error            { return ErrUnsupported }
-func (Unsupported) BoardRemoveTeam(int32, string) error              { return ErrUnsupported }
+func (Unsupported) BoardSetScore(int32, Score, uint8) error              { return ErrUnsupported }
+func (Unsupported) BoardResetScore(int32, string, string) error          { return ErrUnsupported }
+func (Unsupported) BoardTeams(int32) (ret []string, err error)           { return ret, ErrUnsupported }
+func (Unsupported) BoardTeam(int32, string) (ret *Team, err error)       { return ret, ErrUnsupported }
+func (Unsupported) BoardTeamOf(int32, string) (ret *string, err error)   { return ret, ErrUnsupported }
+func (Unsupported) BoardEntries(int32, string) (ret []string, err error) { return ret, ErrUnsupported }
+func (Unsupported) BoardAddTeam(int32, string) (ret bool, err error)     { return ret, ErrUnsupported }
+func (Unsupported) BoardSetTeam(int32, Team, uint8) error                { return ErrUnsupported }
+func (Unsupported) BoardRemoveTeam(int32, string) error                  { return ErrUnsupported }
 func (Unsupported) BoardMembers(int32, string, []string, []string) (ret int32, err error) {
 	return ret, ErrUnsupported
 }
@@ -1978,9 +1984,10 @@ func (Unsupported) TradeSetOffers(int32, any) error         { return ErrUnsuppor
 func (Unsupported) TradeOpen(int32, int32, text.Text) (ret int32, err error) {
 	return ret, ErrUnsupported
 }
-func (Unsupported) TradeFree(int32) error                     { return ErrUnsupported }
-func (Unsupported) TradeSeen(int32) (ret *Trading, err error) { return ret, ErrUnsupported }
-func (Unsupported) LootKnown(string) (ret bool, err error)    { return ret, ErrUnsupported }
+func (Unsupported) TradeFree(int32) error                         { return ErrUnsupported }
+func (Unsupported) TradeSeen(int32) (ret *Trading, err error)     { return ret, ErrUnsupported }
+func (Unsupported) TradeCustomers(int32) (ret []int32, err error) { return ret, ErrUnsupported }
+func (Unsupported) LootKnown(string) (ret bool, err error)        { return ret, ErrUnsupported }
 func (Unsupported) LootRoll(string, Loc, int64, int32, int32, float32) (ret []item.Stack, err error) {
 	return ret, ErrUnsupported
 }
