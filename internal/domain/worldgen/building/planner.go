@@ -96,6 +96,8 @@ type Planner struct {
 	lists     map[string][]processor
 
 	steps                       []([]string) // the names of the structures of each step of the decoration, by their numbers
+	known                       palette      // the blocks that the structures place by name
+	blackOf                     []int32      // by block: the black block of a portal, or -1
 	jigsaws, containers, chests *feature.Set
 	soft                        *feature.Set // what structures may replace on their way down
 	falls                       *feature.Set

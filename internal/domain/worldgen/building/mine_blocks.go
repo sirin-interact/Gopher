@@ -9,10 +9,14 @@ import (
 
 const mineLoot = "minecraft:chests/abandoned_mineshaft"
 
-// miner builds the pieces of a mineshaft. It leaves the wood of others as it is.
+// miner builds the pieces of a mineshaft. It leaves the wood of others as it is. Its states are read when the piece begins.
 type miner struct {
 	*pen
-	air, planks, log, fence, chain, web, rail, torch uint16
+	air, planks, log, fence uint16
+	fenceWest, fenceEast    uint16 // the fence of a support, turned to its side
+	torchSouth, torchNorth  uint16 // a torch that looks away from the support
+	rail, railEastWest      uint16
+	chain, web              uint16
 }
 
 // minePiece is a hall of a mineshaft.
@@ -22,20 +26,21 @@ type minePiece struct {
 }
 
 func (h *minePiece) place(j *job) {
-	wood := "oak"
-	if h.value("MST") == int32(1) {
-		wood = "dark_oak"
-	}
-	p := j.pen(h.hall)
+	k, p := &j.p.known, j.pen(h.hall)
 	m := &miner{
-		pen: p, air: j.state("cave_air"), planks: j.state(wood + "_planks"), log: j.state(wood + "_log"), fence: j.state(wood + "_fence"), chain: j.state("iron_chain"),
-		web: j.state("cobweb"), rail: j.state("rail"), torch: j.state("wall_torch"),
+		pen: p, air: k.caveAir, chain: k.ironChain, web: k.cobweb, rail: k.rail,
+		railEastWest: p.with(k.rail, block.Shape, block.RailEastWest),
+		torchSouth:   p.toward(k.wallTorch, geom.South), torchNorth: p.toward(k.wallTorch, geom.North),
+	}
+	if h.value("MST") == int32(1) {
+		m.planks, m.log, m.fence = k.darkOakPlanks, k.darkOakLog, k.darkOakFence
+		m.fenceWest, m.fenceEast = p.with(k.darkOakFence, block.West, 1), p.with(k.darkOakFence, block.East, 1)
+	} else {
+		m.planks, m.log, m.fence = k.oakPlanks, k.oakLog, k.oakFence
+		m.fenceWest, m.fenceEast = p.with(k.oakFence, block.West, 1), p.with(k.oakFence, block.East, 1)
 	}
 	a := j.a
-	p.keep = func(s uint16) bool {
-		b := a.Block(s)
-		return b == a.Block(m.planks) || b == a.Block(m.log) || b == a.Block(m.fence) || b == a.Block(m.chain)
-	}
+	p.wood = [4]registry.ID{a.Block(m.planks), a.Block(m.log), a.Block(m.fence), a.Block(m.chain)}
 	if m.flooded(h.box) {
 		return
 	}
@@ -238,16 +243,16 @@ func (m *miner) support(z int32) {
 			return
 		}
 	}
-	m.fill(0, 0, z, 0, 1, z, m.with(m.fence, block.West, 1))
-	m.fill(2, 0, z, 2, 1, z, m.with(m.fence, block.East, 1))
+	m.fill(0, 0, z, 0, 1, z, m.fenceWest)
+	m.fill(2, 0, z, 2, 1, z, m.fenceEast)
 	if m.r.IntN(4) == 0 {
 		m.put(m.planks, 0, 2, z)
 		m.put(m.planks, 2, 2, z)
 		return
 	}
 	m.fill(0, 2, z, 2, 2, z, m.planks)
-	m.maybe(0.05, 1, 2, z-1, m.toward(m.torch, geom.South))
-	m.maybe(0.05, 1, 2, z+1, m.toward(m.torch, geom.North))
+	m.maybe(0.05, 1, 2, z-1, m.torchSouth)
+	m.maybe(0.05, 1, 2, z+1, m.torchNorth)
 }
 
 func (m *miner) cobweb(chance float32, x, y, z int32) {
@@ -274,7 +279,7 @@ func (m *miner) cart(x, y, z int32) {
 	}
 	s := m.rail
 	if !m.r.Bool() {
-		s = m.with(s, block.Shape, block.RailEastWest)
+		s = m.railEastWest
 	}
 	m.put(s, x, y, z)
 	fx, fz := float64(wx)+0.5, float64(wz)+0.5
@@ -302,7 +307,7 @@ func (m *miner) pillar(x, y, z int32) {
 			a.Set(x, from, z, s)
 		}
 	}
-	lava := a.Block(m.state("lava"))
+	lava := a.Block(m.p.known.lava)
 	for i, down, up := int32(1), true, true; down || up; i++ {
 		if down {
 			s := a.Get(x, y-i, z)

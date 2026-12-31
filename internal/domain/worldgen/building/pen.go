@@ -15,11 +15,11 @@ type pen struct {
 	in     Box
 	facing geom.Face // or Down for a piece without a direction
 	pose   structure.Pose
-	keep   func(s uint16) bool // what is never replaced, or nil
+	wood   [4]registry.ID // of blocks that are never replaced, as the wood of a mineshaft
 }
 
 func (j *job) pen(h *hall) *pen {
-	p := &pen{job: j, in: h.box, facing: h.facing}
+	p := &pen{job: j, in: h.box, facing: h.facing, wood: [4]registry.ID{registry.None, registry.None, registry.None, registry.None}}
 	if h.still {
 		p.facing = geom.Down
 	}
@@ -64,9 +64,20 @@ func (p *pen) turned(s uint16) uint16 {
 
 func (p *pen) put(s uint16, x, y, z int32) {
 	x, y, z = p.where(x, y, z)
-	if p.box.has(x, y, z) && (p.keep == nil || !p.keep(p.a.Get(x, y, z))) {
+	if p.box.has(x, y, z) && !p.kept(p.a.Get(x, y, z)) {
 		p.write(p.turned(s), x, y, z)
 	}
+}
+
+// kept reports whether a block is one of the blocks that a piece never replaces.
+func (p *pen) kept(s uint16) bool {
+	b := p.a.Block(s)
+	for _, w := range p.wood {
+		if w != registry.None && w == b {
+			return true
+		}
+	}
+	return false
 }
 
 // write changes a block. Some of them have to look at their neighbours when the chunk is done.
@@ -143,7 +154,7 @@ func (j *job) chestAt(x, y, z int32, table string, s uint16) bool {
 
 // spawner puts one for a kind of mob.
 func (j *job) spawner(x, y, z int32, mob string) {
-	j.a.Set(x, y, z, j.state("spawner"))
+	j.a.Set(x, y, z, j.p.known.spawner)
 	j.a.PutTile(x, y, z, cage(mob))
 }
 

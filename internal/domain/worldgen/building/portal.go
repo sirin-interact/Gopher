@@ -1,12 +1,14 @@
 package building
 
 import (
-	"strings"
+	"fmt"
 
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/feature"
+	"github.com/sirin-interact/gopher/internal/domain/worldgen/random"
 )
 
 // swap replaces a block by another, always or by chance, and may hide something in it.
@@ -33,43 +35,53 @@ type (
 	}
 	// sunken leaves lava where a block would not fill its place.
 	sunken struct{ j *job }
-	// blacken makes blackstone of stone.
-	blacken struct{ p *Planner }
+	// blacken makes blackstone of stone. to holds the black block of each block, by its number.
+	blacken struct{ to []int32 }
 )
 
+// blacken reads the names of black: one state for each block that a portal may turn black.
+func (p *Planner) blacken() ([]int32, error) {
+	to := make([]int32, len(p.Data.Blocks))
+	for i := range to {
+		to[i] = -1
+	}
+	for name, target := range black {
+		s, err := p.book.Parse("minecraft:" + target)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", target, err)
+		}
+		id := p.Data.ID("minecraft:block", key.MC(name))
+		if id == registry.None {
+			return nil, fmt.Errorf("the version has no block %s", name)
+		}
+		to[id] = int32(uint16(s))
+	}
+	return to, nil
+}
+
 func newAging(j *job, moss float32) *aging {
-	b := j.p.book
+	b, k := j.p.book, j.p.known
 	full, _ := b.Named("stone_bricks", "stone", "chiseled_stone_bricks")
 	obsidian, _ := b.Named("obsidian")
 	return &aging{
 		moss: moss, full: full, obsidian: obsidian, stairs: b.Tag("minecraft:stairs"), slabs: b.Tag("minecraft:slabs"), walls: b.Tag("minecraft:walls"),
-		cracked: j.state("cracked_stone_bricks"), mossy: j.state("mossy_stone_bricks"), crying: j.state("crying_obsidian"), mossySlab: j.state("mossy_stone_brick_slab"),
-		mossyWall: j.state("mossy_stone_brick_wall"), brickStairs: j.state("stone_brick_stairs"), mossyStairs: j.state("mossy_stone_brick_stairs"),
-		slab: j.state("stone_slab"), brickSlab: j.state("stone_brick_slab"),
+		cracked: k.crackedStoneBricks, mossy: k.mossyStoneBricks, crying: k.cryingObsidian, mossySlab: k.mossyStoneBrickSlab,
+		mossyWall: k.mossyStoneBrickWall, brickStairs: k.stoneBrickStairs, mossyStairs: k.mossyStoneBrickStairs,
+		slab: k.stoneSlab, brickSlab: k.stoneBrickSlab,
 	}
 }
 
 func (p *aging) process(j *job, _ geom.BlockPos, b *tileBlock) bool {
 	r, t := seeded(b.at), j.a.Table
-	anyStairs := func(s uint16) uint16 {
-		n := t.Turn(registry.State(s), side(r))
-		return uint16(t.With(n, block.Half, [2]int{block.Upper, block.Lower}[r.IntN(2)]))
-	}
-	choose := func(plain, mossy [2]uint16) uint16 {
-		if r.Float() < p.moss {
-			return mossy[r.IntN(2)]
-		}
-		return plain[r.IntN(2)]
-	}
 	switch s := b.state; {
 	case p.full.Has(s):
 		if r.Float() < 0.5 {
-			plain := [2]uint16{p.cracked, anyStairs(p.brickStairs)}
-			b.state = choose(plain, [2]uint16{p.mossy, anyStairs(p.mossyStairs)})
+			plain := [2]uint16{p.cracked, stairs(t, r, p.brickStairs)}
+			b.state = aged(r, p.moss, plain, [2]uint16{p.mossy, stairs(t, r, p.mossyStairs)})
 		}
 	case p.stairs.Has(s):
 		if r.Float() < 0.5 {
-			b.state = choose([2]uint16{p.slab, p.brickSlab}, [2]uint16{uint16(t.Copy(registry.State(s), registry.State(p.mossyStairs))), p.mossySlab})
+			b.state = aged(r, p.moss, [2]uint16{p.slab, p.brickSlab}, [2]uint16{uint16(t.Copy(registry.State(s), registry.State(p.mossyStairs))), p.mossySlab})
 		}
 	case p.slabs.Has(s):
 		if r.Float() < p.moss {
@@ -87,10 +99,24 @@ func (p *aging) process(j *job, _ geom.BlockPos, b *tileBlock) bool {
 	return true
 }
 
+// stairs turns a stair to a side of the place and gives it a half, both by the numbers of r.
+func stairs(t *block.Table, r *random.Legacy, s uint16) uint16 {
+	n := t.Turn(registry.State(s), side(r))
+	return uint16(t.With(n, block.Half, [2]int{block.Upper, block.Lower}[r.IntN(2)]))
+}
+
+// aged takes a block that may have become mossy, by the numbers of r and how mossy a portal is.
+func aged(r *random.Legacy, moss float32, plain, mossy [2]uint16) uint16 {
+	if r.Float() < moss {
+		return mossy[r.IntN(2)]
+	}
+	return plain[r.IntN(2)]
+}
+
 func (p sunken) process(j *job, _ geom.BlockPos, b *tileBlock) bool {
 	f := j.a.Fluid(j.a.Get(b.at.X, b.at.Y, b.at.Z))
 	if f.Amount > 0 && j.a.Table.Liquid(f.Block) == block.Lava && !fills(j.a.Facts, b.state) {
-		b.state, b.data = j.state("lava"), nil
+		b.state, b.data = j.p.known.lava, nil
 	}
 	return true
 }
@@ -112,13 +138,12 @@ var black = map[string]string{
 }
 
 func (p blacken) process(j *job, _ geom.BlockPos, b *tileBlock) bool {
-	name := strings.TrimPrefix(string(p.p.Data.Blocks[j.a.Block(b.state)].Key), "minecraft:")
-	to, ok := black[name]
-	if !ok {
+	to := p.to[j.a.Block(b.state)]
+	if to < 0 {
 		return true
 	}
 	t, from := j.a.Table, registry.State(b.state)
-	s := registry.State(j.state(to))
+	s := registry.State(uint16(to))
 	for _, k := range [...]block.Property{block.Facing, block.Half, block.Type} {
 		if t.Has(from, k) && t.Has(s, k) {
 			s = t.With(s, k, t.Get(from, k))
@@ -133,17 +158,17 @@ func (j *job) rackOrMagma(x, y, z int32, cold, nether bool) {
 	if !j.yields(j.a.Get(x, y, z), nether) {
 		return
 	}
-	s := "netherrack"
+	s := j.p.known.netherrack
 	if !cold && j.r.Float() < 0.07 {
-		s = "magma_block"
+		s = j.p.known.magmaBlock
 	}
-	j.a.Set(x, y, z, j.state(s))
+	j.a.Set(x, y, z, s)
 }
 
 // yields reports whether a block gives way to the ground of a portal.
 func (j *job) yields(s uint16, nether bool) bool {
-	a, b := j.a, j.a.Block(s)
-	return s != a.Air && b != a.Block(j.state("obsidian")) && !a.Tag("minecraft:features_cannot_replace").Has(s) && (nether || b != a.Block(j.state("lava")))
+	a, b, k := j.a, j.a.Block(s), j.p.known
+	return s != a.Air && b != a.Block(k.obsidian) && !a.Tag("minecraft:features_cannot_replace").Has(s) && (nether || b != a.Block(k.lava))
 }
 
 // drip lets a column of netherrack hang down.
@@ -192,7 +217,7 @@ func (j *job) spreadNetherrack(b Box, where string, cold, overgrown bool) {
 }
 
 func (j *job) dripNetherrack(b Box, cold, nether bool) {
-	rack := j.a.Block(j.state("netherrack"))
+	rack := j.a.Block(j.p.known.netherrack)
 	for x := b.X0 + 1; x < b.X1; x++ {
 		for z := b.Z0 + 1; z < b.Z1; z++ {
 			if j.a.Block(j.a.Get(x, b.Y0, z)) == rack {
@@ -204,7 +229,7 @@ func (j *job) dripNetherrack(b Box, cold, nether bool) {
 
 func (j *job) vine(x, y, z int32) {
 	a := j.a
-	s, vine := a.Get(x, y, z), registry.State(j.state("vine"))
+	s, vine := a.Get(x, y, z), registry.State(j.p.known.vine)
 	if a.IsAir(s) || a.Block(s) == a.Block(uint16(vine)) {
 		return
 	}
@@ -217,7 +242,8 @@ func (j *job) vine(x, y, z int32) {
 
 func (j *job) leaves(x, y, z int32) {
 	a := j.a
-	if j.r.Float() < 0.5 && a.Block(a.Get(x, y, z)) == a.Block(j.state("netherrack")) && a.IsAir(a.Get(x, y+1, z)) {
-		a.Set(x, y+1, z, uint16(a.Table.Put(registry.State(j.state("jungle_leaves")), block.Persistent, true)))
+	k := j.p.known
+	if j.r.Float() < 0.5 && a.Block(a.Get(x, y, z)) == a.Block(k.netherrack) && a.IsAir(a.Get(x, y+1, z)) {
+		a.Set(x, y+1, z, uint16(a.Table.Put(registry.State(k.jungleLeaves), block.Persistent, true)))
 	}
 }

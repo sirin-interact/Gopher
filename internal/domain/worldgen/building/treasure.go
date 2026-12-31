@@ -24,7 +24,7 @@ func (p treasurePiece) place(j *job) {
 	}
 	rock, cover := a.Get(x, y-1, z), a.Get(x, y, z)
 	if open(cover) {
-		cover = j.state("sand")
+		cover = j.p.known.sand
 	}
 	for f := geom.Up; f <= geom.East; f++ {
 		n := block.Next(geom.BlockPos{X: x, Y: y, Z: z}, f)

@@ -102,14 +102,6 @@ func (j *job) fill(at geom.BlockPos, table string, seed int64) {
 	j.a.PutTile(at.X, at.Y, at.Z, c.Put("LootTable", table).Put("LootTableSeed", seed))
 }
 
-func (j *job) state(name string) uint16 {
-	s, err := j.p.book.Parse("minecraft:" + name)
-	if err != nil {
-		return j.a.Air
-	}
-	return s
-}
-
 // being puts a mob into the middle of a block. The game gives it the rest when it comes into the world.
 func (j *job) being(name string, at geom.BlockPos, stays bool) *nbt.Compound {
 	x, z := float64(at.X)+0.5, float64(at.Z)+0.5
@@ -143,8 +135,8 @@ func (p *filePiece) placeIgloo(j *job, o *order) {
 	if p.name == "minecraft:igloo/top" {
 		at := p.block(geom.BlockPos{X: 3, Z: 5})
 		at.X, at.Y, at.Z = at.X+o.at.X, at.Y+o.at.Y, at.Z+o.at.Z
-		if below := j.a.Get(at.X, at.Y-1, at.Z); !j.a.IsAir(below) && j.a.Block(below) != j.a.Block(j.state("ladder")) {
-			j.a.Set(at.X, at.Y, at.Z, j.state("snow_block"))
+		if below := j.a.Get(at.X, at.Y-1, at.Z); !j.a.IsAir(below) && j.a.Block(below) != j.a.Block(j.p.known.ladder) {
+			j.a.Set(at.X, at.Y, at.Z, j.p.known.snowBlock)
 		}
 	}
 }
@@ -178,7 +170,7 @@ func (p *filePiece) saved(name string) any {
 
 // driedGhast lies beside every other fossil.
 func (p *filePiece) driedGhast(j *job) {
-	ghast := j.state("dried_ghast")
+	ghast := j.p.known.driedGhast
 	if ghast == j.a.Air {
 		return
 	}
@@ -210,7 +202,7 @@ func (p *filePiece) placeRuin(j *job, o *order) {
 		wet := j.isWater(a.Fluid(a.Get(at.X, at.Y, at.Z))) && a.Fluid(a.Get(at.X, at.Y, at.Z)).Amount > 0
 		switch name {
 		case "chest":
-			a.Set(at.X, at.Y, at.Z, uint16(a.Table.Put(registry.State(j.state("chest")), block.Waterlogged, wet)))
+			a.Set(at.X, at.Y, at.Z, uint16(a.Table.Put(registry.State(j.p.known.chest), block.Waterlogged, wet)))
 			size := "small"
 			if p.saved("IsLarge") == int8(1) {
 				size = "big"
@@ -221,7 +213,7 @@ func (p *filePiece) placeRuin(j *job, o *order) {
 			if at.Y > j.p.SeaLevel {
 				a.Set(at.X, at.Y, at.Z, a.Air)
 			} else {
-				a.Set(at.X, at.Y, at.Z, j.state("water"))
+				a.Set(at.X, at.Y, at.Z, j.p.known.water)
 			}
 		}
 	})
@@ -286,7 +278,7 @@ func (p *filePiece) placeMansion(j *job, o *order) {
 			if j.p.chests.Has(j.a.Get(at.X, at.Y, at.Z)) {
 				return
 			}
-			j.a.Set(at.X, at.Y, at.Z, uint16(j.a.Table.Turn(registry.State(j.state("chest")), way)))
+			j.a.Set(at.X, at.Y, at.Z, uint16(j.a.Table.Turn(registry.State(j.p.known.chest), way)))
 			j.loot(at, "minecraft:chests/woodland_mansion")
 			return
 		}
@@ -337,7 +329,7 @@ func (p *filePiece) placePortal(j *job, o *order) {
 	}
 	o.procs = append(o.procs, swaps, newAging(j, float32(moss)), protect{j.a.Tag("minecraft:features_cannot_replace")}, sunken{j})
 	if is("replace_with_blackstone") {
-		o.procs = append(o.procs, blacken{j.p})
+		o.procs = append(o.procs, blacken{to: j.p.blackOf})
 	}
 	k.lay(p.t, o)
 	k.spreadNetherrack(b, p.saved("VerticalPlacement").(string), cold, is("overgrown"))

@@ -738,7 +738,7 @@ func (b *builder) large(c cursor, side, door geom.Face, files *[7]roomFiles) {
 // finish lets the mansion stand on cobblestone down to the ground.
 func (m *mansion) finish(j *job, s *Start) {
 	a, all := j.a, encase(s.Pieces)
-	stone, y := j.state("cobblestone"), all.Y0
+	stone, y := j.p.known.cobblestone, all.Y0
 	for x := max(j.box.X0, all.X0); x <= min(j.box.X1, all.X1); x++ {
 	column:
 		for z := max(j.box.Z0, all.Z0); z <= min(j.box.Z1, all.Z1); z++ {
