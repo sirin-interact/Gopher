@@ -354,6 +354,9 @@ func (z *zoo) looks(e *entity.Entity) string {
 		if strings.HasSuffix(f.Name, "_HORN") { // goats have both unless something else is said
 			usual = v == true
 		}
+		if f.Name == "DATA_HEALTH_ID" { // clients begin with 1
+			usual = v == float32(1)
+		}
 		if !usual {
 			seen[f.Name] = v
 		}

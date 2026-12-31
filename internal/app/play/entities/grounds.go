@@ -33,6 +33,12 @@ func (w *worker) wet(at geom.BlockPos) bool {
 	return w.s.shapes.Water(state)
 }
 
+// soaked reports whether the feet of somebody are in water. In a boat they stay dry.
+func (w *worker) soaked(o *entity.Entity) bool {
+	_, rows := entityLogic[*Boat](w.room.ents.ByID(o.Vehicle))
+	return !rows && w.wet(blockAt(o.Body.Pos))
+}
+
 // lamps returns the light of blocks at a place.
 func (w *worker) lamps(at geom.BlockPos) uint8 {
 	c := w.room.Blocks.Column(at.Chunk())

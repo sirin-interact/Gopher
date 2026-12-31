@@ -90,8 +90,12 @@ func (x *Sniffer) load(_ *Entities, _ *entity.Entity, c *nbt.Compound) {
 }
 
 func (x *Sniffer) save(_ *Entities, c *nbt.Compound) {
-	if x.wait > 0 {
-		farmRemembers(c, snifferCooldown, nbt.NewCompound().Put("value", nbt.NewCompound()).Put("ttl", int64(x.wait)))
+	wait := x.wait
+	if x.found { // or it would dig again at once when it comes back
+		wait = snifferPause
+	}
+	if wait > 0 {
+		farmRemembers(c, snifferCooldown, nbt.NewCompound().Put("value", nbt.NewCompound()).Put("ttl", int64(wait)))
 	} else {
 		farmRemembers(c, snifferCooldown, nil)
 	}
@@ -109,6 +113,15 @@ func (x *Sniffer) save(_ *Entities, c *nbt.Compound) {
 		list.Append(at.save())
 	}
 	farmRemembers(c, snifferExplored, nbt.NewCompound().Put("value", list))
+}
+
+// renewed lets it go on with its search, of which no file knows.
+func (x *Sniffer) renewed(_ *Entities, was nature) nature {
+	if old, ok := was.(*Sniffer); ok {
+		old.wait, old.dug = x.wait, x.dug
+		return old
+	}
+	return x
 }
 
 func (x *Sniffer) show(s *Entities, e *entity.Entity) {

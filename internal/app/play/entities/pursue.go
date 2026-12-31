@@ -46,7 +46,7 @@ func (t *thought) looksAnew(o *entity.Entity) bool {
 	if x.seen = t.w.s.clock; x.tried {
 		x.tried, x.wait = false, x.wait+7*min(m.failed, mostFailed)
 	}
-	if x.wait--; x.wait > 0 || t.walking() && between(o.Body.Pos, m.goal) < 1 && m.dice.below(10) != 0 || !t.mayLook() {
+	if x.wait--; x.wait > 0 || t.walking() && between(o.Body.Pos, m.goal) < 1 && (m.low || m.dice.below(10) != 0) || !t.mayLook() {
 		return false
 	}
 	x.tried, x.wait = true, 2+m.dice.below(4)
@@ -98,7 +98,11 @@ func fightsWith(rank int8, pace float64, when func(*thought) bool, f fighting) g
 			return
 		}
 		t.lookAtEntity(o, 30)
-		t.chase(o, pace, 0)
+		if t.m.kind.halts && t.reaches(o) {
+			t.halt()
+		} else {
+			t.chase(o, pace, 0)
+		}
 		if f.strikes(t, o) {
 			m.rest = f.pause
 			t.plan(deed{do: f.hit, other: o.ID})

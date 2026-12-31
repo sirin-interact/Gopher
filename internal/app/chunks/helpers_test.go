@@ -572,9 +572,13 @@ func (f *fixture) delivered() int {
 
 // oneByOne lets the loader have only one job.
 func (f *fixture) oneByOne() {
-	f.loads.mu.Lock()
-	defer f.loads.mu.Unlock()
-	f.loads.limit = 1
+	for idle := false; !idle; time.Sleep(50 * time.Microsecond) {
+		f.loads.mu.Lock()
+		if idle = f.loads.running == 0; idle { // or a job of the start is a second one
+			f.loads.limit = 1
+		}
+		f.loads.mu.Unlock()
+	}
 }
 
 func (f *fixture) put(p geom.BlockPos, v registry.State) {

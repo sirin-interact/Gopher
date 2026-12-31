@@ -3,6 +3,7 @@ package entities
 import (
 	"math"
 
+	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/app/play/places"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
@@ -155,7 +156,7 @@ func (s *Entities) applyMove(_ *tick.Tick, l *tick.Level, in *tick.Intent) bool 
 	if x := missileOf(e); x != nil && !x.told { // whoever hears it is not for workers
 		return false
 	}
-	if s.hears&(Moves|Breaths|Hops) != 0 || entity.ChunkAt(e.Body.Pos) != entity.ChunkAt(e.Next.Pos) {
+	if s.hears&(Moves|Breaths|Hops) != 0 || s.feeling != nil && drops(e) || entity.ChunkAt(e.Body.Pos) != entity.ChunkAt(e.Next.Pos) {
 		return false
 	}
 	s.settle(e)
@@ -164,11 +165,6 @@ func (s *Entities) applyMove(_ *tick.Tick, l *tick.Level, in *tick.Intent) bool 
 
 func (s *Entities) commitMove(_ *tick.Tick, l *tick.Level, in *tick.Intent) {
 	e := l.Ents.ByID(in.Entity)
-	if x := missileOf(e); x != nil && !x.told {
-		if s.tellShot(e, x, s.shooterOf(e, x)); !alive(e) || s.Level(e) != l {
-			return
-		}
-	}
 	if s.hears&Breaths != 0 {
 		if m := bodyOf(e); m != nil && m.Air != m.inhaled {
 			air := m.Air
@@ -188,8 +184,14 @@ func (s *Entities) commitMove(_ *tick.Tick, l *tick.Level, in *tick.Intent) {
 			return
 		}
 	}
+	lands := drops(e)
 	s.settle(e)
-	l.Ents.Moved(e)
+	if l.Ents.Moved(e); lands && s.feeling != nil && s.feeling.Listens(l) {
+		s.treads(s.rooms[l.Index], e, noise.HitGround)
+	}
+	if x := missileOf(e); x != nil && !x.told {
+		s.tellShot(e, x, s.shooterOf(e, x))
+	}
 }
 
 func (s *Entities) settle(e *entity.Entity) {

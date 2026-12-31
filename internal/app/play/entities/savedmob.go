@@ -120,6 +120,9 @@ func (s *Entities) Describe(e *entity.Entity) *nbt.Compound {
 	} else if s.babies[e.Type] != entity.NoSlot {
 		usual("IsBaby", int8(0))
 	}
+	if x, ok := e.Logic.(*Mob).Nature.(interface{ usual(func(string, any)) }); ok {
+		x.usual(usual)
+	}
 	for _, name := range s.turnTimes(e) {
 		usual(name, int32(-1))
 	}

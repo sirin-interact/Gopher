@@ -23,7 +23,6 @@ const (
 	beeSleeps  = 600  // ticks in a hive without nectar
 	beeTired   = 3600 // ticks without nectar after which it goes home
 	beeDoor    = 2.0  // blocks from which it gets into a hive
-	beeLands   = 2    // ticks that a new one flies at least, for here it is faster at once
 	beeResting = 200  // ticks between two searches for a hive
 	beeLost    = 2400 // ticks on its way home before it looks for another one
 	beeRefused = 400  // ticks until it tries again when somebody did not want it to go in
@@ -48,10 +47,15 @@ func (x *Bee) shun() {
 	x.shuns, x.Lives = append(x.shuns, x.Hive), false
 }
 
+// arrived reports whether a place is close enough to the center of its hive.
+func (x *Bee) arrived(at geom.Vec3) bool {
+	return between(plus(middle(x.Hive), geom.Vec3{Y: 0.5}), at) < beeDoor*beeDoor
+}
+
 func beeEnters(rank int8, lore *beeLore) goal {
 	return goal{name: "bee_enter_hive", rank: rank, begin: func(t *thought) bool {
 		x := t.m.Nature.(*Bee)
-		if x.Lives && t.e.Age >= beeLands && between(middle(x.Hive), t.b.Pos) < beeDoor*beeDoor && t.beeHomesick(x, lore) {
+		if x.Lives && x.arrived(t.b.Pos) && t.beeHomesick(x, lore) {
 			t.plan(deed{do: beeGoesIn})
 		}
 		return false
@@ -100,10 +104,11 @@ func beeSettles(rank int8, lore *beeLore) goal {
 func beeReturns(rank int8, pace float64, lore *beeLore) goal {
 	wants := func(t *thought) bool {
 		x := t.m.Nature.(*Bee)
-		return x.Lives && between(middle(x.Hive), t.b.Pos) >= beeDoor*beeDoor && t.beeHomesick(x, lore)
+		return x.Lives && !x.arrived(t.b.Pos) && t.beeHomesick(x, lore)
 	}
 	return goal{name: "bee_go_to_hive", rank: rank, uses: walks, begin: func(t *thought) bool {
-		t.m.Nature.(*Bee).travels, t.m.mind.retry = 0, 0
+		x := t.m.Nature.(*Bee)
+		x.travels, x.near, t.m.mind.retry = 0, false, 0
 		return wants(t)
 	}, stay: wants, run: func(t *thought) {
 		x := t.m.Nature.(*Bee)
@@ -111,9 +116,15 @@ func beeReturns(rank int8, pace float64, lore *beeLore) goal {
 			x.shun()
 			return
 		}
-		if t.m.mind.retry--; !t.walking() && t.m.mind.retry <= 0 && t.mayLook() {
+		// It looks for a way again when it is in front of the hive.
+		near := steps(blockAt(plus(t.b.Pos, geom.Vec3{Y: 0.5})), x.Hive) <= beeNears
+		if t.m.mind.retry--; !t.walking() && (t.m.mind.retry <= 0 || near && !x.near) && t.mayLook() {
+			reach := int32(1)
+			if x.near = near; !near {
+				reach = beeNears
+			}
 			t.m.mind.retry = beeChecks / 2
-			t.walk(middle(x.Hive), pace, 1)
+			t.walk(middle(x.Hive), pace, reach)
 		}
 	}, end: halts}
 }
@@ -137,6 +148,7 @@ func (s *Entities) LeaveHive(l *tick.Level, front geom.BlockPos, bee *nbt.Compou
 		e.Body.Pos = plus(door, geom.Vec3{X: float64(front.X-x.Hive.X) * far, Y: -float64(e.Body.Size.Height) / 2, Z: float64(front.Z-x.Hive.Z) * far})
 	}
 	if x != nil {
+		e.Switch(s.known.noGravity, true)
 		x.show(s, e)
 	}
 	if !s.appear(e, l, FromHive) {

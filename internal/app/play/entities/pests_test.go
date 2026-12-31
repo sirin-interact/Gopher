@@ -897,8 +897,8 @@ func TestStrollsGoWhereTheGroundIs(t *testing.T) {
 
 func TestBeingsMakeUpTheirMindsAtOnce(t *testing.T) {
 	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
-		for i := range 4 { // of each kind one with an odd number, one with an even number
-			kind := [...]string{"silverfish", "bee"}[i/2]
+		for i := range 6 { // of each kind one with an odd number, one with an even number
+			kind := [...]string{"silverfish", "bee", "bat"}[i/2]
 			e, m := b.put(kind, 0.5, 64, 0.5)
 			x := &thought{e: e, m: m}
 			var thinks []int32
@@ -2853,14 +2853,17 @@ func TestMobsAreHeardInWater(t *testing.T) {
 		for kind, kin := range map[string]string{"silverfish": "hostile", "slime": "generic", "cow": "generic"} {
 			e, _ := b.put(kind, 0.5, 66, 0.5)
 			b.audience.near = nil
-			var speed geom.Vec3
+			var speed, last geom.Vec3
 			b.until("it falls into the water", 40, func() bool {
 				if len(b.soundsOf("entity."+kin+".splash")) > 0 {
 					return true
 				}
-				speed = e.Body.Vel
+				last, speed = speed, e.Body.Vel
 				return false
 			})
+			if b.data.Version.Data <= version263 { // the speed of the move itself, not what is left of it
+				speed = last
+			}
 			splash := b.soundsOf("entity." + kin + ".splash")
 			equal(t, kind+": splashes", len(splash), 1)
 			near(t, kind+": volume", float64(splash[0].Volume), 0.2*math.Sqrt(0.2*speed.X*speed.X+speed.Y*speed.Y+0.2*speed.Z*speed.Z))

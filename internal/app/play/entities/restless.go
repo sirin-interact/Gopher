@@ -77,7 +77,7 @@ func (t *thought) restless() bool {
 	case *Vex:
 		return x.Life != Endless
 	case *Warden:
-		return x.calm > -perSecond || x.heard.on || x.coming.on || len(x.Grudges) > 0 || slices.Max(x.busy[:]) > 0
+		return !m.Stays || x.heard.on || x.coming.on || len(x.Grudges) > 0 || slices.Max(x.busy[:]) > 0
 	case *Witch:
 		return x.drinks > 0
 	case *Wolf:

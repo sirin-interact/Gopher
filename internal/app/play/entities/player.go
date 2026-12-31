@@ -450,6 +450,11 @@ func (s *Entities) tickPlayer(r *room, p *Player) {
 	if p.combat.ends(e.Age) {
 		p.endCombat()
 	}
+	if below, ok := s.presses(r, p); ok {
+		if s.feeling.Step(r.Level, below, e); !s.in(r, e) {
+			return
+		}
+	}
 	p.pace, p.went, p.facing = p.went, geom.Vec3{}, e.Body.Rot.Yaw
 	p.rests()
 	p.swung++
@@ -507,6 +512,17 @@ func (s *Entities) tickPlayer(r *room, p *Player) {
 		s.env.Listener.Levelled(p, was)
 	}
 	s.Inform(p)
+}
+
+// presses returns the block that has to know in every tick that a player stands on it. One that walks tells it with every step.
+func (s *Entities) presses(r *room, p *Player) (below geom.BlockPos, ok bool) {
+	b := &p.Body
+	if !b.OnGround || p.went != (geom.Vec3{}) || p.Vehicle != 0 || p.Dead() || p.Mode == Spectator || s.feeling == nil {
+		return below, false
+	}
+	below = blockAt(geom.Vec3{X: b.Pos.X, Y: b.Pos.Y - sole, Z: b.Pos.Z})
+	state, _ := r.Blocks.Get(below)
+	return below, s.touches[s.data.States[state].Block].under
 }
 
 // informed reports whether the own client knows everything that Inform tells about.

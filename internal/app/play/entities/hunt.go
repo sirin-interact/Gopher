@@ -27,20 +27,20 @@ func (t *thought) fair(o *entity.Entity) *entity.Entity {
 		if _, hates := t.m.Nature.(*Zoglin); hates && !stand.Dead() && !stand.Invulnerable && !t.w.s.like(o, standMarker) {
 			return o
 		}
-	} else if t.w.room.mayBeHunted(o) {
+	} else if t.w.room.mayBeHunted(o, t.m.kind.ghasts) {
 		return o
 	}
 	return nil
 }
 
-// mayBeHunted reports whether anybody may attack somebody.
-func (r *room) mayBeHunted(o *entity.Entity) bool {
+// mayBeHunted reports whether anybody may attack somebody. Hardly anybody hunts ghasts.
+func (r *room) mayBeHunted(o *entity.Entity, ghasts bool) bool {
 	switch l := o.Logic.(type) {
 	case *Player:
 		return !l.Dead() && !l.Abilities.Invulnerable && l.Mode != Spectator && r.difficulty != peaceful
 	case *Mob:
-		_, ghast := l.Nature.(*Ghast) // nobody hunts them
-		return !ghast && !l.Dead() && !l.Invulnerable
+		_, ghast := l.Nature.(*Ghast)
+		return (!ghast || ghasts) && !l.Dead() && !l.Invulnerable
 	case *Mannequin:
 		return !l.Dead() && !l.Invulnerable
 	}
@@ -69,10 +69,18 @@ func keeps(t *thought) bool {
 	}
 	if t.sees(o) {
 		m.lost = 0
-	} else if m.lost++; m.lost > forgets {
+	} else if m.lost++; m.lost > forgets*t.reviews() {
 		return false
 	}
 	return true
+}
+
+// reviews is how often a being reconsiders its goals in two ticks.
+func (t *thought) reviews() int32 {
+	if t.m.kind.alert {
+		return 2
+	}
+	return 1
 }
 
 // persists is keeps for those that never forget somebody behind a wall.
@@ -280,7 +288,7 @@ func (s *Entities) Shows(e *entity.Entity, keen bool) float64 {
 
 // picksPlayer makes a being now and then hunt the closest player that it notices and that fits. when may be nil.
 func (t *thought) picksPlayer(sight float64, when func(*thought) bool, fits func(*thought, *Player) bool) bool {
-	if t.m.mind.dice.below(huntOdds) != 0 || when != nil && !when(t) {
+	if t.m.mind.dice.below(huntOdds*t.reviews()) != 0 || when != nil && !when(t) {
 		return false
 	}
 	var best *entity.Entity
@@ -312,7 +320,7 @@ func huntsPlayers(rank int8, when func(*thought) bool) goal {
 // hunts makes a being hunt the closest one of a class that it sees. On the official servers not even zombies find villagers through walls.
 func hunts(rank int8, class string, when func(*thought) bool) goal {
 	return goal{name: "nearest_attackable", rank: rank, uses: aims, begin: func(t *thought) bool {
-		if t.m.mind.dice.below(huntOdds) != 0 || when != nil && !when(t) {
+		if t.m.mind.dice.below(huntOdds*t.reviews()) != 0 || when != nil && !when(t) {
 			return false
 		}
 		kinds := t.w.s.classes[class]
@@ -320,7 +328,7 @@ func hunts(rank int8, class string, when func(*thought) bool) goal {
 			return false
 		}
 		sight := t.sight()
-		o := t.closestOf(kinds, sight, 4, func(o *entity.Entity, m *Mob) bool {
+		o := t.closestOf(kinds, sight, sight, func(o *entity.Entity, m *Mob) bool {
 			reach := max(sight*t.shows(o, &m.Living), min(sight, leastSight))
 			return between(o.Body.Pos, t.b.Pos) <= reach*reach && t.fair(o) != nil && t.sees(o)
 		})

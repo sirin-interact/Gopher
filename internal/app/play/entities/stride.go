@@ -10,8 +10,10 @@ import (
 // gait is how a being wants to move in one tick, seen from the direction it faces.
 type gait struct {
 	ahead, side float64
+	rise        float64 // of those that fly like birds
 	pace        float32
 	jump        bool
+	heads       bool // for a place, even if it is too weak to get on
 }
 
 var (
@@ -36,7 +38,7 @@ const (
 )
 
 func (g *gait) push(b *entity.Body, strength float64) {
-	n := g.side*g.side + g.ahead*g.ahead
+	n := g.side*g.side + g.ahead*g.ahead + g.rise*g.rise
 	if n < leastInput {
 		return
 	}
@@ -46,6 +48,7 @@ func (g *gait) push(b *entity.Body, strength float64) {
 	sin, cos := math.Sincos(float64(b.Rot.Yaw) * math.Pi / 180)
 	b.Vel.X += (g.side*cos - g.ahead*sin) * strength
 	b.Vel.Z += (g.ahead*cos + g.side*sin) * strength
+	b.Vel.Y += g.rise * strength
 }
 
 // halted returns v without the parts that are too small to count.
@@ -89,7 +92,7 @@ func (t *thought) stride(g gait, d *drift) bool {
 		}
 		b.Vel = overlay(b.Vel, swimDrag, swimDrag, swimDrag)
 		b.Vel.Y = sinking(b.Vel.Y, gravity, falling)
-		t.hopOut(height)
+		t.hopOut(height, g.jump)
 	case im.Lava > 0:
 		falling := b.Vel.Y <= 0
 		if g.push(b, swimPace); !t.step(d, &traits, false) {
@@ -102,7 +105,7 @@ func (t *thought) stride(g gait, d *drift) bool {
 			b.Vel = overlay(b.Vel, 0.5, 0.5, 0.5)
 		}
 		b.Vel.Y -= gravity / 4
-		t.hopOut(height)
+		t.hopOut(height, g.jump)
 	default:
 		slip, strength := float32(1), airPace
 		if b.OnGround {
@@ -150,10 +153,11 @@ func sinking(speed, gravity float64, falling bool) float64 {
 	return speed - gravity/share
 }
 
-// hopOut lifts a being out of a fluid when it touches the shore. height is where it was before.
-func (t *thought) hopOut(height float64) {
+// hopOut lifts a being out of a fluid when it touches the shore, after 26.3 only while it jumps. height is where it was before.
+func (t *thought) hopOut(height float64, jumps bool) {
 	b := t.b
-	if !t.m.ground.X && !t.m.ground.Z {
+	if !t.m.ground.X && !t.m.ground.Z || !jumps && t.w.s.data.Version.Data > version263 ||
+		t.m.kind.tamely && t.w.s.data.Version.Protocol >= protocol26_4 { // these hop by themselves there
 		return
 	}
 	box := b.Box()

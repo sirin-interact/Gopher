@@ -28,6 +28,7 @@ type vibration struct {
 	far   float64 // squared
 	at    geom.Vec3
 	what  registry.ID
+	when  int64       // age of the world
 	by    entity.UUID // who or what has made it, none for nobody
 	owner entity.UUID // of the projectile that did
 }
@@ -63,11 +64,16 @@ func (s *Entities) Hear(e *entity.Entity, what registry.ID, at geom.Vec3, by *en
 		return
 	}
 	x, ok := m.Nature.(*Warden)
-	far := between(at, e.Body.Pos)
-	if !ok || x.numb() || x.heard.on && x.heard.far <= far {
+	ears := e.Body.Pos
+	ears.Y += float64(m.eyes)
+	far := between(at, ears)
+	if !ok || x.numb(e) || x.heard.on && x.heard.far <= far {
 		return
 	}
 	v := vibration{on: true, far: far, at: at, what: what}
+	if s.env.Clock != nil {
+		v.when = s.env.Clock(s.Level(e))
+	}
 	if by != nil {
 		v.by = by.UUID
 	}
@@ -81,84 +87,100 @@ func (s *Entities) Hear(e *entity.Entity, what registry.ID, at geom.Vec3, by *en
 	}
 }
 
-// numb reports whether a warden feels nothing at the moment.
-func (x *Warden) numb() bool { return x.coming.on || x.dulled > 0 || x.buried() }
+// numb reports whether a warden feels nothing at the moment. One that emerges still does in its first tick.
+func (x *Warden) numb(e *entity.Entity) bool {
+	return x.coming.on || x.dulled > 0 || x.buried() && e.Age > 1
+}
 
 // vibrates sends what a warden has heard on its way.
 func vibrates(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	x := m.Nature.(*Warden)
-	if x.numb() {
+	if x.numb(e) {
 		return
 	}
 	x.coming, x.heard = x.heard, vibration{}
 	x.coming.ticks = int32(math.Sqrt(x.coming.far) / vibrationSpeed)
 	to := nbt.NewCompound().Put("type", "minecraft:entity").Put("source_entity", int32(e.ID)).Put("y_offset", m.eyes)
-	s.env.Audience.Near(s.Level(e), x.coming.at, vibrationSight, nil, &out.Particles{
+	shows := out.Particles{
 		Type: s.data.ID(particleTypes, "minecraft:vibration"), Options: nbt.NewCompound().Put("destination", to).Put("arrival_in_ticks", x.coming.ticks),
 		At: x.coming.at, Count: 1,
-	})
+	}
+	s.env.Audience.Near(s.Level(e), x.coming.at, vibrationSight, nil, &shows)
+	if x.fresh {
+		x.fresh = false
+		s.env.Audience.Near(s.Level(e), x.coming.at, vibrationSight, nil, &shows)
+	}
+	x.coming.ticks-- // it has been on its way since the last tick
 }
 
 // vibrated is what happens when a vibration arrives.
 func vibrated(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	x := m.Nature.(*Warden)
 	v := x.coming
-	x.coming, x.dulled, x.calm = vibration{}, vibrationPause, wardenCalm
-	x.place, x.curious = v.at, true
+	x.coming, x.dulled = vibration{}, vibrationPause
 	s.emit(e, "TENDRILS_SHIVER")
 	s.play(e, "minecraft:entity.warden.tendril_clicks", vibrationClick, s.voice(), true)
-	shot := v.owner != entity.UUID{} || v.what == s.data.ID(gameEvents, "minecraft:projectile_shoot")
-	if v.owner != (entity.UUID{}) {
+	shot := v.owner != entity.UUID{}
+	if shot {
 		v.by = v.owner
 	}
-	if by := s.roomOf(e).ents.ByUUID(v.by); alive(by) {
-		points := int32(wardenNoticed)
-		if shot {
-			if points = x.shots(by.ID); between(by.Body.Pos, e.Body.Pos) > wardenShotReach*wardenShotReach {
-				points = 0
-			}
-		}
-		if points > 0 {
-			s.wardenAngers(e, m, by, points)
+	by, points := s.roomOf(e).ents.ByUUID(v.by), int32(wardenNoticed)
+	if !alive(by) || LivingOf(by) == nil { // it listens to things, but says nothing about them
+		by = nil
+	} else if shot {
+		if points = x.shots(by.ID); between(by.Body.Pos, e.Body.Pos) > wardenShotReach*wardenShotReach {
+			points = 0
 		}
 	}
-	s.wardenHeeds(e, x)
+	s.wardenNotices(e, m, by, points, &v.at)
 }
 
 func (x *Warden) loadVibration(s *Entities, c *nbt.Compound) {
-	listener, _ := c.Compound("listener")
-	one, _ := listener.Compound("event")
+	listener, saved := c.Compound("listener")
+	selector, _ := listener.Compound("selector")
+	x.coming, x.heard = s.loadNoise(listener), s.loadNoise(selector)
+	x.coming.ticks = number(listener, "event_delay", 0)
+	x.heard.when, _ = selector.Int64("tick")
+	x.fresh = saved && !x.coming.on
+}
+
+func (s *Entities) loadNoise(from *nbt.Compound) vibration {
+	one, _ := from.Compound("event")
 	at, ok := vector(one, "pos")
 	name, _ := one.String("game_event")
 	what := s.data.ID(gameEvents, key.Full(name))
 	if !ok || what == registry.None {
-		return
+		return vibration{}
 	}
 	far := decimal(one, "distance", 0)
-	x.coming = vibration{on: true, ticks: number(listener, "event_delay", 0), far: far * far, at: at, what: what}
+	v := vibration{on: true, far: far * far, at: at, what: what}
 	source, _ := one.Get("source")
-	x.coming.by, _ = entity.ReadUUID(source)
+	v.by, _ = entity.ReadUUID(source)
 	owner, _ := one.Get("projectile_owner")
-	x.coming.owner, _ = entity.ReadUUID(owner)
+	v.owner, _ = entity.ReadUUID(owner)
+	return v
 }
 
-// saveVibration writes what a warden is about to feel. What it has just heard is on its way, too.
+// saveVibration writes what a warden is about to feel, and in the selector what it has heard since its last tick.
 func (x *Warden) saveVibration(s *Entities, c *nbt.Compound) {
-	v := x.coming
-	if !v.on {
-		v = x.heard
-		v.ticks = int32(math.Sqrt(v.far) / vibrationSpeed)
+	selector := nbt.NewCompound().Put("tick", int64(-1))
+	if x.heard.on {
+		s.saveNoise(selector.Put("tick", x.heard.when), x.heard)
 	}
-	listener := nbt.NewCompound().Put("selector", nbt.NewCompound().Put("tick", int64(-1))).Put("event_delay", v.ticks)
-	if v.on {
-		one := nbt.NewCompound().Put("distance", float32(math.Sqrt(v.far))).Put("game_event", string(s.data.Reg[gameEvents].Key(v.what))).Put("pos", doubles(v.at))
-		if v.by != (entity.UUID{}) {
-			one.Put("source", uuidInts(v.by))
-		}
-		if v.owner != (entity.UUID{}) {
-			one.Put("projectile_owner", uuidInts(v.owner))
-		}
-		listener.Put("event", one)
+	listener := nbt.NewCompound().Put("selector", selector).Put("event_delay", max(x.coming.ticks, 0))
+	if x.coming.on {
+		s.saveNoise(listener, x.coming)
 	}
 	c.Put("listener", listener)
+}
+
+func (s *Entities) saveNoise(into *nbt.Compound, v vibration) {
+	one := nbt.NewCompound().Put("distance", float32(math.Sqrt(v.far))).Put("game_event", string(s.data.Reg[gameEvents].Key(v.what))).Put("pos", doubles(v.at))
+	if v.by != (entity.UUID{}) {
+		one.Put("source", uuidInts(v.by))
+	}
+	if v.owner != (entity.UUID{}) {
+		one.Put("projectile_owner", uuidInts(v.owner))
+	}
+	into.Put("event", one)
 }

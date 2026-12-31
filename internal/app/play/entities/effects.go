@@ -427,9 +427,10 @@ func (s *Entities) showEffects(e *entity.Entity, l *Living) {
 	ambient := len(l.ailments) > 0
 	for i := range l.ailments {
 		x := &l.ailments[i]
-		if ambient = ambient && x.Flags&Ambient != 0; x.Flags&Visible == 0 {
+		if x.Flags&Visible == 0 {
 			continue
 		}
+		ambient = ambient && x.Flags&Ambient != 0
 		if own := swirls[s.data.Reg[effectTypes].Keys[x.ID]]; own != "" {
 			bubbles = append(bubbles, nbt.NewCompound().Put("type", own))
 			continue

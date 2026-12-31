@@ -1,6 +1,8 @@
 package entities
 
 import (
+	"math"
+
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/entity/path"
@@ -18,10 +20,15 @@ const (
 	turtleGrown    = "minecraft:gameplay/turtle_grow"
 	turtleCalls    = 200
 
-	turtleCruise = 0.6
-	turtleCrawl  = 0.5 // most of its pace on land
-	turtleFlees  = 7   // blocks to water that it flees to
-	turtleOdds   = 40  // of so many tries to look for water
+	turtleCruise = 0.1
+	turtleSwims  = 0.08 // the speed that it slows down to in each tick in the water, and small ones
+	turtleLittle = 0.06
+	turtleCrawls = 0.06  // the same on land
+	turtleHaste  = 0.125 // share of what is missing to its pace that it gets faster by from there
+	turtleFlees  = 7     // blocks to water that it flees to
+	turtleOdds   = 40    // of so many tries to look for water
+	turtleSide   = 15    // blocks to each side that it swims at a time
+	turtleUp     = 3
 )
 
 // Turtle is what only turtles have.
@@ -31,6 +38,7 @@ type Turtle struct {
 
 	homed bool // Home is known
 	young bool // it was a baby in its last tick
+	pace  float64
 	turtleNest
 	shoreStroke
 }
@@ -38,12 +46,12 @@ type Turtle struct {
 func newTurtle() *species {
 	k := animal("turtle", 1.2, 1.1, 1.1, "minecraft:turtle_food")
 	k.goals = []goal{
-		turtlePanics(0, 1.2), turtleLays(1), turtleGoesHome(1), breeds(2, 1), tempted(3, 1.1), turtleSeeksWater(4), stroll(6, 1), watches(7, 6), glances(8),
+		turtlePanics(0, 1.2), turtleLays(1), turtleGoesHome(1), breeds(2, 1), tempted(3, 1.1), turtleSeeksWater(4), turtleRoams(6), watches(7, 6), glances(8),
 	}
 	k.costs[path.Water], k.costs[path.NearWater], k.costs[path.OpenDoor] = 0, 0, -1
 	k.gills, k.grazes, k.calls, k.act, k.nature = true, false, turtleCalls, turtleLives, func() nature { return &Turtle{} }
 	k.hooks = hooks{
-		roams: wades, cruise: turtleCruise, sound: turtleSound,
+		roams: wades, cruise: turtleCruise, nudges: true, lifts: true, legs: func(_ *thought, speed float64) float64 { return turtleEases(turtleCrawls, speed) }, moves: turtleMoves, sound: turtleSound,
 		spawns: func(w *worker, _ dice, at geom.BlockPos) bool {
 			return at.Y <= turtleHighest && w.stands(at, "minecraft:sand") && w.room.brightness(at) > animalLight
 		},
@@ -78,8 +86,8 @@ func (x *Turtle) save(_ *Entities, c *nbt.Compound) {
 }
 
 func (x *Turtle) show(s *Entities, e *entity.Entity) {
-	s.mark(e, "Turtle", "HAS_EGG", x.Eggs)
-	s.mark(e, "Turtle", "LAYING_EGG", x.digs > 0)
+	e.Switch(s.Types.Of(e.Type, "Turtle", "HAS_EGG"), x.Eggs)
+	e.Switch(s.Types.Of(e.Type, "Turtle", "LAYING_EGG"), x.digs > 0)
 }
 
 func (x *Turtle) settles(at geom.BlockPos) { x.Home, x.homed = at, true }
@@ -115,7 +123,48 @@ func turtleLives(t *thought) {
 		}
 	}
 	x.goes(t)
-	shoreCrawls(t, turtleCrawl)
+}
+
+func turtleEases(from, speed float64) float64 { return from + (speed-from)*turtleHaste }
+
+// turtleMoves lets it swim. It turns at once and swims as fast up as along, and with eggs it gets faster and faster.
+func turtleMoves(t *thought, g gait) bool {
+	if !t.free() {
+		return t.stride(g, &t.drift)
+	}
+	x, to := t.m.Nature.(*Turtle), t.m.mind.want.to
+	d := geom.Vec3{X: to.X - t.b.Pos.X, Y: to.Y - t.b.Pos.Y, Z: to.Z - t.b.Pos.Z}
+	if n := math.Sqrt(d.X*d.X + d.Y*d.Y + d.Z*d.Z); g.pace > 0 && n > boxMargin {
+		from := turtleSwims
+		if t.m.Baby() {
+			from = turtleLittle
+		} else if x.Eggs {
+			from = x.pace
+		}
+		x.pace = turtleEases(from, float64(g.pace))
+		push := x.pace * turtleCruise
+		sin, cos := math.Sincos(float64(t.b.Rot.Yaw) * math.Pi / 180)
+		t.b.Vel = plus(t.b.Vel, geom.Vec3{X: -sin * push, Y: d.Y / n * push, Z: cos * push})
+	} else {
+		x.pace = 0
+	}
+	return t.seaGlides(0)
+}
+
+// turtleRoams takes it from one place to the next in the water, and somewhere now and then on land.
+func turtleRoams(rank int8) goal {
+	g := stroll(rank, 1)
+	usual := g.begin
+	g.begin = func(t *thought) bool {
+		if t.m.fluids.Water <= 0 {
+			return usual(t)
+		}
+		if len(t.e.Riders) > 0 || !t.mayLook() {
+			return false
+		}
+		return t.shoreGoes(1, turtleSide, turtleUp)
+	}
+	return g
 }
 
 // turtleSheds leaves a scute when a turtle has grown up.

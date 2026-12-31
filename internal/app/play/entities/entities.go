@@ -234,6 +234,7 @@ type Entities struct {
 	scout    worker // of the tick goroutine
 	turns    int32  // of the beings that look for a way
 	clock    uint64 // ticks since the start
+	listened uint64 // the same without those in which time stood still
 	rand     *rand.Rand
 	striking bool             // a player hits somebody right now
 	struck   []*entity.Entity // players who were pushed by it and hear of it at the end

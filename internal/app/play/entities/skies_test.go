@@ -134,6 +134,9 @@ func TestBats(t *testing.T) {
 		b.audience.near = nil
 		b.setPlace(p.Entity, geom.Vec3{X: 3.5, Y: 68, Z: 0.5}, geom.Rot{})
 		p.SetFlag(b.known.flags, flagInvisible, true)
+		b.pass(5)
+		equal(t, "hangs next to somebody invisible", x.Hangs, true)
+		p.SetFlag(b.known.flags, flagInvisible, false)
 		b.pass(1)
 		equal(t, "hangs next to a player", [2]bool{x.Hangs, e.Flag(slot, 1)}, [2]bool{false, false})
 		equal(t, "takes off", b.skyEvent("SOUND_BAT_LIFTOFF"), true)
@@ -160,6 +163,85 @@ func TestBats(t *testing.T) {
 		b.Hurt(e, b.Damage(anything), 1)
 		equal(t, "hangs after a hit", x.Hangs, false)
 	})
+}
+
+// A bat flies to a place that is rather close, until it is 2 blocks from the middle of that block.
+// Bats that nobody is near rest, and hang in the air meanwhile.
+func TestRestingBatsStayUp(t *testing.T) {
+	b := drowsyLab(t, "26.4.1")
+	b.join("Anna", 91, 64, 0.5)
+	e, m := b.put("bat", 0.5, 74, 0.5)
+	b.pass(200)
+	equal(t, "rests", b.rests(m), true)
+	at := e.Body.Pos.Y
+	b.pass(400)
+	equal(t, "height", e.Body.Pos.Y, at)
+}
+
+func TestWhereBatsFly(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{})
+	b.join("Anna", 0.5, 64, 0.5)
+	e, m := b.put("bat", 0.5, 80, 0.5)
+	x := m.Nature.(*Bat)
+	flies := func(y float64, to int32) (stays, rises bool) {
+		b.setPlace(e, geom.Vec3{X: 0.5, Y: y, Z: 0.5}, geom.Rot{})
+		b.SetVelocity(e, geom.Vec3{})
+		aim := geom.BlockPos{Y: to}
+		x.flies, x.to = true, aim
+		b.pass(1)
+		return x.to == aim, e.Body.Vel.Y > -0.06
+	}
+	close, picked := 0, 0
+	for range 2000 {
+		flies(80, 80)
+		if picked++; x.to.X >= -1 && x.to.X <= 1 {
+			close++
+		}
+	}
+	if share := float64(close) / float64(picked); math.Abs(share-19.0/49) > 0.05 {
+		t.Errorf("%.2f of them close by", share)
+	}
+	for y, want := range map[float64][2]float64{78.4: {1, 1}, 78.6: {0, 0.5}, 82.4: {0, 0.5}, 82.6: {1, 0}} {
+		kept, up := 0.0, 0.0
+		for range 600 {
+			stays, rises := flies(y, 80)
+			if stays {
+				kept++
+				if rises {
+					up++
+				}
+			}
+		}
+		if math.Abs(kept/600-want[0]) > 0.08 || want[0] == 1 && math.Abs(up/kept-want[1]) > 0.01 {
+			t.Errorf("at %v: keeps its place in %.2f, rises in %.2f of them", y, kept/600, up/kept)
+		}
+	}
+	for y, want := range map[float64]bool{80.05: true, 80.15: false} {
+		b.setPlace(e, geom.Vec3{X: 0.5, Y: y, Z: 0.5}, geom.Rot{})
+		for stays := false; !stays; {
+			b.setPlace(e, geom.Vec3{X: 0.5, Y: y, Z: 0.5}, geom.Rot{})
+			b.SetVelocity(e, geom.Vec3{})
+			x.flies, x.to = true, geom.BlockPos{X: 4, Y: 80}
+			b.pass(1)
+			stays = x.to == geom.BlockPos{X: 4, Y: 80}
+		}
+		equal(t, "rises", e.Body.Pos.Y > y, want)
+	}
+}
+
+// The head of a bat follows its body slowly, but never stays behind by more than others turn it.
+func TestBatsTurnTheirHeads(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{})
+	b.join("Anna", 0.5, 64, 0.5)
+	e, _ := b.put("bat", 0.5, 80, 0.5)
+	most := float32(0)
+	for range 2000 {
+		b.pass(1)
+		most = max(most, between180(e.Body.HeadYaw-e.Body.Rot.Yaw))
+	}
+	if most < 60 || most > mostHeadTurn+0.01 {
+		t.Errorf("its head is up to %v degrees aside", most)
+	}
 }
 
 func TestBatsKeepToThemselves(t *testing.T) {
@@ -319,7 +401,8 @@ func TestPhantomSizes(t *testing.T) {
 					damage = 2
 				}
 				equal(t, "damage", b.hitsFor(e, m, p.Entity), damage)
-				equal(t, "shown size", e.Meta[b.Types.Of(e.Type, "Phantom", "ID_SIZE")].(int32), size)
+				shown, _ := e.Meta[b.Types.Of(e.Type, "Phantom", "ID_SIZE")].(int32)
+				equal(t, "shown size", shown, size)
 				equal(t, "anchor", m.Nature.(*Phantom).Anchor, geom.BlockPos{X: 3, Y: 90, Z: -4})
 				b.skyTwice(e)
 			}
@@ -344,21 +427,21 @@ func TestPhantomsSwoop(t *testing.T) {
 		b.setPlace(p.Entity, geom.Vec3{X: 0.5, Y: 67, Z: 0.5}, geom.Rot{})
 		e, m := b.put("phantom", 0.5, 95, 0.5)
 		x := m.Nature.(*Phantom)
-		b.until("it has a target", phantomLooks+2, func() bool { return m.mind.target != 0 })
+		b.pass(phantomFirst - 2)
+		equal(t, "its target right after its birth", m.mind.target, 0)
+		b.until("it has a target", 6, func() bool { return m.mind.target != 0 })
 		equal(t, "its target is the highest", m.mind.target, p.ID)
-		began := e.Age
-		b.until("it swoops", phantomPause+phantomPauses+2, func() bool { return x.swoops })
-		if waited := e.Age - began; waited < phantomPause-1 {
-			t.Errorf("it waited for only %d ticks", waited)
-		}
+		b.until("it swoops", phantomWaits+2, func() bool { return x.swoops })
 		if s := b.skySound("entity.phantom.swoop"); s == nil || s.Volume != phantomLoud || s.ID == registry.None {
 			t.Errorf("sound %v", s)
 		}
 		b.until("it bites", 200, func() bool { return p.Health < 20 })
+		bitten := e.Age
 		equal(t, "health", p.Health, float32(18))
 		equal(t, "bite", b.skyEvent("SOUND_PHANTOM_BITE"), true)
 		equal(t, "swoops on", x.swoops, false)
-		b.until("it is above again", 200, func() bool { return e.Body.Pos.Y > p.Body.Pos.Y+phantomLow-phantomSway })
+		b.until("it swoops again", 100, func() bool { return x.swoops })
+		equal(t, "ticks until it swoops again", e.Age-bitten, 72)
 		equal(t, "health of the other", b.players[1].Health, float32(20))
 	})
 }
@@ -414,7 +497,10 @@ func TestPhantomsCircle(t *testing.T) {
 	e, m := b.put("phantom", 0.5, 90, 0.5)
 	b.until("it has a target", phantomLooks+2, func() bool { return m.mind.target != 0 })
 	x := m.Nature.(*Phantom)
-	b.pass(100)
+	for range 200 {
+		x.rest = 1000
+		b.pass(1)
+	}
 	around := map[int]bool{}
 	for range 400 {
 		x.rest = 1000
@@ -955,22 +1041,45 @@ func TestParrotsLikeTrees(t *testing.T) {
 	b := newPackLab(t, "26.4.1", &testSky{})
 	b.join("Anna", 0.5, 64, 0.5)
 	b.blocks.Fill(-30, 66, -30, 30, 66, 30, "oak_leaves")
-	e, m := b.put("parrot", 0.5, 67, 0.5)
-	m.kind = &species{goals: []goal{parrotStroll(4, 1)}, costs: path.Airy, hooks: hooks{roams: flies, cruise: parrotCruise}}
-	ways, trees, was := 0, 0, geom.Vec3{}
-	for range 6000 {
-		b.pass(1)
-		if m.mind.goal == was {
-			continue
+	ways, trees := 0, 0
+	for range 4 { // one alone would get too far away from Anna
+		e, m := b.put("parrot", 0.5, 67, 0.5)
+		m.kind = &species{goals: []goal{parrotStroll(4, 1)}, costs: path.Airy, hooks: hooks{roams: flies, wings: parrotKind().wings}}
+		was := geom.Vec3{}
+		for range 1500 {
+			b.pass(1)
+			if m.mind.goal == was {
+				continue
+			}
+			was = m.mind.goal
+			if ways++; was.Y == 67 {
+				trees++
+			}
+			b.setPlace(e, geom.Vec3{X: 0.5, Y: 68, Z: 0.5}, geom.Rot{})
 		}
-		was = m.mind.goal
-		if ways++; was.Y == 67 {
-			trees++
-		}
-		b.setPlace(e, geom.Vec3{X: 0.5, Y: 68, Z: 0.5}, geom.Rot{})
+		b.exit(e, entity.Discarded)
 	}
-	if ways < 20 || trees*2 < ways {
+	if ways < 10 || trees*2 < ways {
 		t.Errorf("%d of %d ways to a branch", trees, ways)
+	}
+}
+
+// They fly to the first branch around them, stop a block before it, and come down again when nothing is below them there.
+func TestWhichBranchParrotsTake(t *testing.T) {
+	for at, want := range map[geom.BlockPos]geom.BlockPos{
+		{X: 1, Y: 67}:        {Y: 69}, // beside them, so they go up the edge
+		{X: 1, Y: 64, Z: -5}: {X: 1, Y: 66, Z: -3},
+	} {
+		b := newPackLab(t, "26.4.1", &testSky{})
+		b.join("Anna", 0.5, 64, 10.5)
+		b.blocks.Fill(at.X, at.Y, at.Z, at.X+4, at.Y+1, at.Z+4, "oak_leaves")
+		e, m := b.put("parrot", 0.5, 64, 0.5)
+		m.kind = &species{goals: []goal{parrotStroll(4, 1)}, costs: path.Airy, hooks: hooks{roams: flies, wings: parrotKind().wings}}
+		b.until("it flies off", 2000, func() bool { return len(m.mind.way) > 0 })
+		if end := m.mind.way[len(m.mind.way)-1]; end != want {
+			t.Errorf("to %v, want %v", end, want)
+		}
+		b.exit(e, entity.Discarded)
 	}
 }
 
@@ -979,7 +1088,7 @@ func TestParrotsJoinOthers(t *testing.T) {
 		b := newPackLab(t, "26.4.1", &testSky{})
 		b.join("Anna", 0.5, 64, 20.5)
 		e, m := b.put("parrot", 0.5, 66, 0.5)
-		m.kind = &species{goals: []goal{parrotJoins(5, 1)}, costs: path.Airy, hooks: hooks{roams: flies, cruise: parrotCruise}}
+		m.kind = &species{goals: []goal{parrotJoins(5, 1)}, costs: path.Airy, hooks: hooks{roams: flies, wings: parrotKind().wings}}
 		o, k := b.put(name, 6.5, 65, 0.5)
 		k.Still = true
 		b.pass(300)
@@ -1000,29 +1109,32 @@ func TestShouldersCostNothing(t *testing.T) {
 
 func TestParrotsFlap(t *testing.T) {
 	for name, x := range map[string]struct {
+		pace   float64
 		change func(b *lab, e *entity.Entity)
-		want   bool
+		want   int
 	}{
-		"in the air": {func(*lab, *entity.Entity) {}, true},
-		"far from everybody": {func(b *lab, _ *entity.Entity) {
+		"flying":   {0.1, func(*lab, *entity.Entity) {}, 2},
+		"slowly":   {0.02, func(*lab, *entity.Entity) {}, 0},
+		"hovering": {0, func(*lab, *entity.Entity) {}, 0},
+		"far from everybody": {0.1, func(b *lab, _ *entity.Entity) {
 			b.setPlace(b.players[0].Entity, geom.Vec3{X: 25.5, Y: 64, Z: 0.5}, geom.Rot{})
-		}, false},
-		"in water": {func(b *lab, _ *entity.Entity) { b.blocks.Fill(-2, 64, -2, 2, 72, 2, "water") }, false},
-		"in a boat": {func(b *lab, e *entity.Entity) {
+		}, 0},
+		"in water": {0.1, func(b *lab, _ *entity.Entity) { b.blocks.Fill(-2, 64, -2, 2, 72, 2, "water") }, 0},
+		"in a boat": {0.1, func(b *lab, e *entity.Entity) {
 			b.Mount(e, b.Launch(b.level, b.Types.ID("minecraft:oak_boat"), geom.Vec3{X: 0.5, Y: 66, Z: 0.5}, 0))
-		}, false},
+		}, 0},
 	} {
 		t.Run(name, func(t *testing.T) {
 			b := newPackLab(t, "26.4.1", &testSky{})
 			b.join("Anna", 5.5, 64, 0.5)
 			e, m := b.put("parrot", 0.5, 66, 0.5)
 			x.change(b, e)
-			m.kind = &species{act: m.kind.act, voice: "parrot", hooks: hooks{roams: flies}}
-			for range 2 * parrotFlaps {
-				e.Body.OnGround = false
+			m.kind = &species{voice: "parrot", hooks: hooks{roams: flies, wings: &wings{light: true}, moved: parrotFlown}}
+			for range 20 { // 2 blocks at most
+				e.Body.Vel = geom.Vec3{X: x.pace}
 				b.pass(1)
 			}
-			equal(t, "flaps", b.skySound("entity.parrot.fly") != nil, x.want)
+			equal(t, "flaps", b.heard("minecraft:entity.parrot.fly"), x.want)
 		})
 	}
 }
@@ -1301,6 +1413,8 @@ func TestBeesMakeHoney(t *testing.T) {
 			equal(t, "shows no nectar", b.of("bee")[0].Flag(b.Types.Of(e.Type, "Bee", "DATA_FLAGS_ID"), 8), false)
 			equal(t, "after its work", [3]any{again.Nectar, again.Lives, again.Hive}, [3]any{false, true, hive})
 			equal(t, "sound", b.skySound("block.beehive.exit") != nil, true)
+			again.woke, again.seeks = true, 0
+			b.setPlace(b.of("bee")[0], geom.Vec3{X: 2.5, Y: 65, Z: 0.5}, geom.Rot{})
 			b.until("it goes on", 3*beeNectar, func() bool { return again.Nectar })
 		})
 	}
@@ -1361,6 +1475,169 @@ func TestBeesGoHome(t *testing.T) {
 	}
 }
 
+// They never fly level, and look for a way again two blocks before their hive.
+func TestHowBeesFlyHome(t *testing.T) {
+	flies := func(others int) (*lab, *entity.Entity) {
+		b := newSkies(t, "26.4.1", &testSky{darkness: night})
+		b.hives()
+		b.place(5, 65, 0, 5, 65, 0, "beehive")
+		for range others {
+			b.put("cow", 20.5, 64, 0.5)
+		}
+		e, _ := b.put("bee", 0.5, 65, 0.5)
+		return b, e
+	}
+	for n, at := range map[int][2]float64{1: {0.512, -0.012}, 4: {0.6097, 0}, 29: {3.1063, -0.012}, 30: {3.2194, -0.0229}} {
+		b, e := flies(0)
+		b.pass(n)
+		if x := e.Body.Pos; math.Abs(x.X-at[0]) > 1e-3 || math.Abs(x.Y-65-at[1]) > 1e-3 {
+			t.Errorf("after %d ticks at %v", n, x)
+		}
+	}
+	for others := range 2 { // it thinks in even or in odd ticks
+		b, e := flies(others)
+		if n := b.until("it is at home", 60, func() bool { return !alive(e) }); n < 35 || n > 36 {
+			t.Errorf("at home after %d ticks", n)
+		}
+	}
+}
+
+func TestAngryBeesHuntOnceTheyAreLoaded(t *testing.T) {
+	for range 5 {
+		b := newSkies(t, "26.4.1", &testSky{})
+		p, _ := b.join("Anna", 0.5, 64, 0.5)
+		b.env.Clock = func(*tick.Level) int64 { return 1000 }
+		e, _ := b.put("bee", 6.5, 65, 0.5)
+		b.beeProvoked(e, p.Entity)
+		_, again := b.skyTwice(e)
+		b.exit(e, entity.Discarded)
+		if err := b.Enter(again, b.level); err != nil {
+			t.Fatal(err)
+		}
+		b.pass(2)
+		equal(t, "its victim", TargetOf(again), p.ID)
+	}
+}
+
+// The way to somebody close by leads along the ground, and a longer one a block above it.
+func TestHowBeesComeToSting(t *testing.T) {
+	for off, want := range map[geom.Vec3]int{{X: 2.175, Y: 0.25}: 9, {X: 1, Y: 3}: 17} {
+		b := newSkies(t, "26.4.1", &testSky{})
+		p, _ := b.join("Anna", 0.5, 64, 0.5)
+		e, m := b.put("bee", 0.5+off.X, 64+off.Y, 0.5)
+		b.beeProvoked(e, p.Entity)
+		m.Nature.(*Bee).recalls = true
+		if n := b.until("it stings", 60, func() bool { return m.Nature.(*Bee).Stung }); n < want-1 || n > want+1 {
+			t.Errorf("from %v it stings after %d ticks, want %d", off, n, want)
+		}
+	}
+}
+
+// A bee looks every 20 ticks from its first one on whether it can attack.
+func TestWhenBeesSetOut(t *testing.T) {
+	for _, hit := range []int{5, 12, 30} {
+		b := newSkies(t, "26.4.1", &testSky{})
+		p, _ := b.join("Anna", 0.5, 64, 0.5)
+		e, _ := b.put("bee", 4.5, 64, 0.5)
+		b.pass(hit)
+		b.Hurt(e, b.skyBy(p), 1)
+		want := 21
+		if hit > 21 {
+			want = 41
+		}
+		if n := hit + b.until("it threatens", 60, func() bool { return e.Flag(b.known.mobFlags, mobAngry) }); n < want || n > want+1 {
+			t.Errorf("hit after %d ticks it sets out after %d", hit, n)
+		}
+	}
+}
+
+// The first of three at one place is pushed on, and the last one back.
+func TestBeesAtOnePlacePart(t *testing.T) {
+	b := newSkies(t, "26.4.1", &testSky{})
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	var all []*Bee
+	for range 3 {
+		e, m := b.put("bee", 5, 65.25, 0.5)
+		b.beeProvoked(e, p.Entity)
+		x := m.Nature.(*Bee)
+		x.recalls = true
+		all = append(all, x)
+	}
+	stung := func() (n int) {
+		for _, x := range all {
+			n += int(switched(x.Stung))
+		}
+		return n
+	}
+	first := b.until("the first one stings", 30, func() bool { return stung() > 0 })
+	if second := first + b.until("the second one stings", 30, func() bool { return stung() > 1 }); first < 13 || first > 23 || second < 27 || second > 36 {
+		t.Errorf("they sting after %d and %d ticks", first, second)
+	}
+}
+
+func TestBeingsWithWingsKeepOffTheGround(t *testing.T) {
+	for _, kind := range []string{"bee", "allay", "parrot"} {
+		for far, want := range map[float64][2]float64{2: {0, 0.1}, 3: {0.1, 0.6}, 4: {1.1, 1.4}, 8: {1.1, 1.4}} {
+			b := newPackLab(t, "26.4.1", &testSky{})
+			b.join("Anna", 0.5, 64, 10.5)
+			e, m := b.put(kind, 0.5, 64, 0.5)
+			to := geom.Vec3{X: 0.5 + far, Y: 64, Z: 0.5}
+			walks := goal{rank: 1, uses: walks, begin: func(t *thought) bool { return t.walk(to, 1, 0) }, stay: (*thought).walking}
+			m.kind = &species{goals: []goal{walks}, costs: path.Airy, hooks: hooks{roams: flies, wings: m.kind.wings}}
+			top, lands := 0.0, 0.0
+			for range 120 {
+				b.pass(1)
+				if top = max(top, e.Body.Pos.Y-64); lands == 0 && e.Body.OnGround && e.Body.Pos.X > 1.5 {
+					lands = to.X - e.Body.Pos.X
+				}
+			}
+			if top < want[0] || top > want[1] || far == 8 && (lands <= 0 || lands > 2) {
+				t.Errorf("%s flies %v blocks up to %.2f above the ground, and lands %.2f before its end", kind, far, top, lands)
+			}
+		}
+	}
+}
+
+func TestFarWaysOfWingsAreShort(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{darkness: night})
+	b.join("Anna", 0.5, 80, 10.5)
+	b.hives()
+	for far, most := range map[int32]int{20: 21, 1000: 1, 100_000: 1, 29_999_000: 1, math.MaxInt32: 1, math.MinInt32: 1} {
+		e, m := b.put("bee", 0.5, 80, 0.5)
+		x := m.Nature.(*Bee)
+		x.Hive, x.Lives = geom.BlockPos{X: far, Y: 80}, true
+		b.until("it is on its way", 20, func() bool { return len(m.mind.way) > 0 })
+		if way := m.mind.way; len(way) > most || way[len(way)-1] != x.Hive {
+			t.Errorf("a hive at %d: %d places, the last one at %v", far, len(way), way[len(way)-1])
+		}
+		b.pass(20)
+		if (e.Body.Pos.X > 0.5) != (far > 0) {
+			t.Errorf("a hive at %d: it flies to %v", far, e.Body.Pos)
+		}
+		b.exit(e, entity.Discarded)
+	}
+}
+
+// Those that come out together push each other apart, but not all of them on.
+func TestBeesComeOutTogether(t *testing.T) {
+	b := newSkies(t, "26.4.1", &testSky{})
+	b.place(2, 67, 0, 2, 67, 0, "bee_nest")
+	p, _ := b.join("Anna", -0.5, 67, 0.5)
+	b.hives()
+	for range 3 {
+		equal(t, "leaves", b.LeaveHive(b.level, geom.BlockPos{X: 1, Y: 67}, nbt.NewCompound().Put("id", "minecraft:bee").Put("hive_pos", []int32{2, 67, 0}), p.Entity), true)
+	}
+	b.pass(5)
+	sum, least, most := 0.0, 1.0, -1.0
+	for _, e := range b.of("bee") {
+		v := e.Body.Vel.X
+		sum, least, most = sum+v/3, min(least, v), max(most, v)
+	}
+	if sum > -0.05 || sum < -0.06 || most-least < 0.2 {
+		t.Errorf("they fly by %v on average, from %v to %v", sum, least, most)
+	}
+}
+
 func TestBeesTakeTheirTimeAgain(t *testing.T) {
 	b := newSkies(t, "26.4.1", &testSky{darkness: night})
 	h := b.hives()
@@ -1410,9 +1687,11 @@ func TestTiredBeesFinishTheirWork(t *testing.T) {
 	b.place(1, 65, 0, 1, 65, 0, "beehive")
 	_, m := b.put("bee", 0.5, 65, 1.5)
 	x := m.Nature.(*Bee)
-	b.until("it gathers", 200, func() bool { return x.gathers })
-	x.Hive, x.Lives, x.Fed = geom.BlockPos{X: 1, Y: 65}, true, beeTired
-	b.until("it is at home", 900, func() bool { return h.inside() == 1 })
+	x.Fed, x.woke = beeTired-100, true
+	b.until("it gathers", 5, func() bool { return x.gathers })
+	equal(t, "ticks since its last nectar", x.Fed < 5, true)
+	x.Hive, x.Lives = geom.BlockPos{X: 1, Y: 65}, true
+	b.until("it is at home", 1500, func() bool { return h.inside() == 1 })
 	nectar, _ := h.guests[x.Hive][0].bee.Bool("HasNectar")
 	equal(t, "brings nectar", nectar, true)
 }
@@ -1497,11 +1776,38 @@ func TestBeesGiveUpFlowers(t *testing.T) {
 	equal(t, "tries at once again", x.pause > beePause-5, true)
 }
 
+func TestBeesFlyToFlowersTheyKnow(t *testing.T) {
+	b := newSkies(t, "26.4.1", &testSky{})
+	b.join("Anna", 20.5, 64, 0.5)
+	b.place(14, 64, 0, 14, 64, 0, "dandelion")
+	flies, there := map[entity.ID]bool{}, map[entity.ID]bool{}
+	var bees []*entity.Entity
+	for i := range 12 {
+		e, m := b.put("bee", 0.5, 65, float64(i-6)+0.5)
+		x := m.Nature.(*Bee)
+		x.Flower, x.Likes = geom.BlockPos{X: 14, Y: 64}, true
+		bees = append(bees, e)
+	}
+	for range 1200 {
+		b.pass(1)
+		for _, e := range bees {
+			if slices.ContainsFunc(b.Wishes(e), func(w Wish) bool { return w.Name == "bee_go_to_known_flower" && w.Running }) {
+				flies[e.ID] = true
+			}
+			if flies[e.ID] && between(e.Body.Pos, geom.Vec3{X: 14.5, Y: 64, Z: 0.5}) < beeFlowers*beeFlowers {
+				there[e.ID] = true
+			}
+		}
+	}
+	equal(t, "set out and get there", [2]int{len(flies), len(there)}, [2]int{12, 12})
+}
+
 func TestBittersweetBees(t *testing.T) {
 	b := newSkies(t, "26.4.1", &testSky{})
 	b.join("Anna", 20.5, 64, 0.5)
 	b.place(0, 64, 0, 0, 64, 0, "open_eyeblossom")
 	_, m := b.put("bee", 0.5, 65, 1.5)
+	m.Nature.(*Bee).woke = true
 	b.until("it is poisoned", 300, func() bool { return m.Effect(b.known.poison) > 0 })
 }
 
@@ -1693,7 +1999,7 @@ func TestBeesSting(t *testing.T) {
 			other, o := b.put("bee", 5.5, 65, 0.5)
 			x, y := m.Nature.(*Bee), o.Nature.(*Bee)
 			anger := func(e *entity.Entity) any { return e.Meta[b.Types.Of(e.Type, "Bee", "DATA_ANGER_END_TIME")] }
-			equal(t, "calm", anger(e), any(int64(-1)))
+			equal(t, "calm", anger(e), nil)
 			b.Hurt(e, b.skyBy(p), 1)
 			for _, n := range []*Bee{x, y} {
 				if n.At != p.UUID || n.Until < 1000+20*perSecond || n.Until > 1000+39*perSecond {
@@ -1704,18 +2010,22 @@ func TestBeesSting(t *testing.T) {
 			b.skyTwice(e)
 			o.Still = true
 			b.setPlace(other, geom.Vec3{X: 30.5, Y: 65, Z: 0.5}, geom.Rot{})
-			flags, rolled := b.Types.Of(e.Type, "Bee", "DATA_FLAGS_ID"), false
+			flags, rolled, threatened := b.Types.Of(e.Type, "Bee", "DATA_FLAGS_ID"), false, false
 			b.until("it stings", 200, func() bool {
-				rolled = rolled || e.Flag(flags, 2)
+				rolled, threatened = rolled || e.Flag(flags, 2), threatened || e.Flag(b.known.mobFlags, mobAngry)
 				return x.Stung
 			})
-			equal(t, "rolls before", rolled, true)
+			equal(t, "rolls and threatens before", [2]bool{rolled, threatened}, [2]bool{true, true})
+			swung, _ := last[*out.Animation](b.audience.watchers)
+			equal(t, "shows its hit", swung != nil && swung.ID == int32(e.ID) && swung.Code == out.SwingMain, true)
 			equal(t, "damage", 20-p.Health, c.damage)
 			if got := skyLeft(&p.Living, b.known.poison); got != c.poison*perSecond && got != c.poison*perSecond-1 {
 				t.Errorf("poison for %d ticks", got)
 			}
 			equal(t, "flags", e.Meta[flags], any(int8(4)))
 			equal(t, "calm again", anger(e), any(int64(-1)))
+			b.pass(3)
+			equal(t, "threatens no longer", e.Flag(b.known.mobFlags, mobAngry), false)
 			equal(t, "stingers", p.Meta[b.Types.Of(p.Type, "LivingEntity", "DATA_STINGER_COUNT_ID")], any(int32(1)))
 			equal(t, "sound", b.skySound("entity.bee.sting") != nil, true)
 			b.ClearEffects(p.Entity, ByOrder)
@@ -2003,10 +2313,6 @@ func TestBeesFeedPlants(t *testing.T) {
 		m.kind = &species{act: m.kind.act, hooks: hooks{roams: flies}}
 		x := m.Nature.(*Bee)
 		x.Nectar = true
-		b.pass(300)
-		equal(t, "plants without a home", x.Grown, int32(0))
-		b.blocks.Put(0, 80, 0, "beehive")
-		x.Hive, x.Lives = geom.BlockPos{Y: 80}, true
 		b.until("ten plants", 100*beeFeeds, func() bool {
 			b.setPlace(e, geom.Vec3{X: float64(x.Grown%3) + 0.5, Y: 65, Z: 0.5}, geom.Rot{})
 			return x.Grown == beeFertile
@@ -2119,7 +2425,7 @@ func TestAllaysHelp(t *testing.T) {
 		drop := func(id string, n int32, x float64) *entity.Entity {
 			return b.DropItem(b.level, geom.Vec3{X: x, Y: 64, Z: 0.5}, geom.Vec3{}, b.stack(id, n), 0)
 		}
-		dirt, far := drop("dirt", 1, 12.5), drop("cobblestone", 1, 0.5+allaySeeks+4)
+		dirt, far := drop("dirt", 1, 12.5), drop("cobblestone", 1, 0.5+allaySeeks+14)
 		first, second := drop("cobblestone", 40, 10.5), drop("cobblestone", 40, -10.5)
 		b.until("it has found one", 600, func() bool { return b.Bag(e).Get(0).Count > 0 })
 		equal(t, "bag", b.Bag(e).Get(0), b.stack("cobblestone", 40))
@@ -2130,17 +2436,22 @@ func TestAllaysHelp(t *testing.T) {
 		}
 		b.setPlace(left, geom.Vec3{X: 0.5, Y: 64, Z: 0.5 + 3*allaySeeks}, geom.Rot{}) // or it takes that along
 		b.skyTwice(e)
-		b.until("it brings it", 600, func() bool { return b.Bag(e).Get(0).Count == 0 })
+		b.until("it begins to throw", 600, func() bool { return b.Bag(e).Get(0).Count < 40 })
+		had := b.Bag(e).Get(0).Count
+		b.pass(5)
+		equal(t, "bag after a throw in every tick", b.Bag(e).Get(0).Count, had-5)
+		b.until("it has thrown all", 600, func() bool { return b.Bag(e).Get(0).Count == 0 })
 		thrown := b.skyLoose()[len(b.skyLoose())-1]
 		it := thrown.Logic.(*Item)
-		equal(t, "thrown", [2]any{it.Stack, it.Thrower}, [2]any{b.stack("cobblestone", 40), e.UUID})
+		equal(t, "thrown", [2]any{it.Stack.Item, it.Thrower}, [2]any{b.stack("cobblestone", 1).Item, e.UUID})
 		if far := math.Sqrt(between(thrown.Body.Pos, p.Body.Pos)); far > allayThrows+1 {
 			t.Errorf("thrown %v blocks away", far)
 		}
-		if a := b.skySound("entity.allay.item_thrown"); a == nil || !slices.Contains(allayTunes[:], a.Pitch) {
-			t.Errorf("sound %+v", a)
+		for _, o := range b.skyLoose() {
+			if o.Logic.(*Item).Thrower == e.UUID {
+				b.exit(o, entity.Discarded)
+			}
 		}
-		it.Delay = NeverPicked
 		b.pass(allayRests - 4)
 		equal(t, "rests", b.Bag(e).Get(0).Count, int32(0))
 		equal(t, "others", alive(dirt) && alive(far), true)
@@ -2149,6 +2460,7 @@ func TestAllaysHelp(t *testing.T) {
 
 		b.Bag(e).Set(0, b.stack("cobblestone", 40))
 		b.setPlace(e, geom.Vec3{X: 1.5, Y: 64, Z: 0.5}, geom.Rot{})
+		b.hold(p, "dirt", 0)
 		equal(t, "takes it back", b.Interact(p, e, Touch{}), true)
 		equal(t, "hand of the player", p.Inventory.Get(p.Held), b.stack("cobblestone", 1))
 		equal(t, "hand", m.Gear[MainHand], item.Stack{})
@@ -2226,7 +2538,7 @@ func TestAllaysThrowOnce(t *testing.T) {
 	asked := 0
 	b.env.Listener = skyEmpty{b.env.Listener, &asked}
 	b.pass(200)
-	equal(t, "asked, and items left", [2]int{asked, int(b.Bag(e).Get(0).Count)}, [2]int{1, 0})
+	equal(t, "asked, and items left", [2]int{asked, int(b.Bag(e).Get(0).Count)}, [2]int{5, 0})
 }
 
 func TestAllaysHelpTheLastOne(t *testing.T) {
@@ -2241,21 +2553,132 @@ func TestAllaysHelpTheLastOne(t *testing.T) {
 			b.pass(2)
 			if st.Count > 0 {
 				at, _, _ := b.skyThought(e).allayHome(m.Nature.(*Allay))
-				equal(t, "brings items to "+name, at, p.Body.Pos)
+				equal(t, "brings items to "+name, at, plus(p.Body.Pos, geom.Vec3{Y: float64(b.eye(p.Entity))}))
 			}
 		}
+	}
+}
+
+// Allays and ghastlings hang in the air from their first tick on, bees and parrots only once they have flown.
+func TestWhoFallsAtFirst(t *testing.T) {
+	for name, falls := range map[string]bool{"allay": false, "happy_ghast": false, "bee": true, "parrot": true} {
+		b := newPackLab(t, "26.4.1", &testSky{})
+		b.join("Anna", 0.5, 64, 0.5)
+		e, m := b.put(name, 5.5, 70, 0.5)
+		b.SetGrowth(e, -childhood)
+		m.kind = &species{costs: m.kind.costs, hooks: hooks{roams: flies, wings: m.kind.wings, moves: m.kind.moves}}
+		b.pass(5)
+		equal(t, name+" falls", e.Body.Pos.Y < 70, falls)
+	}
+}
+
+// An allay looks for items every 20 ticks, and knows them while it rests.
+func TestWhenAllaysLookForItems(t *testing.T) {
+	kind := func() *species {
+		return &species{goals: []goal{allayFetches(0, 1)}, act: allayActs, costs: path.Airy, hooks: hooks{roams: flies, wings: &wings{}}}
+	}
+	for off, want := range map[float64]bool{5: true, 31: true, 34: false} {
+		b := newPackLab(t, "26.4.1", &testSky{})
+		p, _ := b.join("Anna", 0.5, 64, 0.5)
+		b.DropItem(b.level, geom.Vec3{X: 1.5 + off, Y: 64, Z: 0.5}, geom.Vec3{}, b.stack("cobblestone", 3), 0)
+		first := map[int]bool{}
+		for range 30 {
+			e, m, x := b.skyHelper(p, "cobblestone")
+			m.kind = kind()
+			n := 0
+			for ; n < 25 && x.wants == 0; n++ {
+				b.pass(1)
+			}
+			if first[n] = true; (n < 25) != want {
+				t.Errorf("%v blocks away: known after %d ticks", off, n)
+			}
+			b.exit(e, entity.Discarded)
+		}
+		if want && len(first) < 6 {
+			t.Errorf("it always looks at the same time: %v", first)
+		}
+	}
+
+	b := newPackLab(t, "26.4.1", &testSky{})
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	e, m, x := b.skyHelper(p, "cobblestone")
+	m.kind, x.rests = kind(), allayRests
+	b.setPlace(p.Entity, geom.Vec3{X: 10.5, Y: 64, Z: 0.5}, geom.Rot{})
+	b.DropItem(b.level, plus(e.Body.Pos, geom.Vec3{X: 1}), geom.Vec3{}, b.stack("cobblestone", 3), 0)
+	if n := b.until("it has it", 100, func() bool { return b.Bag(e).Get(0).Count > 0 }); n < allayRests-2 || n > allayRests+3 {
+		t.Errorf("it takes it after %d ticks", n)
+	}
+}
+
+// An allay glides on without a push once it throws, and what it throws can be taken after 10 ticks.
+// An allay whose player has gone does not set out for the middle of the world.
+func TestAllaysWithoutTheirPlayer(t *testing.T) {
+	for wait := range 6 {
+		b := newPackLab(t, "26.4.1", &testSky{})
+		p, _ := b.join("Anna", 80.5, 64, 80.5)
+		e, m := b.put("allay", 62.5, 64, 62.5)
+		b.hold(p, "stone", 1)
+		b.Interact(p, e, Touch{})
+		b.Bag(e).Set(0, b.stack("stone", 20))
+		b.pass(8 + wait)
+		b.setPlace(p.Entity, geom.Vec3{X: 200.5, Y: 64, Z: 80.5}, geom.Rot{})
+		b.pass(1)
+		equal(t, "looks at the middle of the world", m.mind.look, geom.Vec3{})
+		equal(t, "goes there", m.mind.goal == geom.Vec3{}, false)
+	}
+}
+
+// Plugins can make a being younger. It must not wait until it is as old again.
+func TestYoungerFliersDoNotWait(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{})
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	bee, m := b.put("bee", 5.5, 64, 0.5)
+	allay, _, helper := b.skyHelper(p, "stone")
+	b.pass(300)
+	b.setPlace(allay, geom.Vec3{X: 2.5, Y: 65, Z: 0.5}, geom.Rot{})
+	allay.Age = 1
+	b.DropItem(b.level, geom.Vec3{X: 6.5, Y: 64, Z: 0.5}, geom.Vec3{}, b.stack("stone", 3), 0)
+	b.until("the allay sees the stones", 60, func() bool { return helper.wants != 0 })
+	b.setPlace(bee, geom.Vec3{X: 5.5, Y: 65, Z: 0.5}, geom.Rot{})
+	bee.Age = 1
+	b.Hurt(bee, b.skyBy(p), 1)
+	b.until("the bee stings", 200, func() bool { return m.Nature.(*Bee).Stung })
+}
+
+func TestAllaysStopToThrow(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{})
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	e, _, _ := b.skyHelper(p, "cobblestone")
+	b.setPlace(e, geom.Vec3{X: 12.5, Y: 65, Z: 0.5}, geom.Rot{})
+	b.Bag(e).Put(0, b.stack("cobblestone", 20))
+	has := func() (n int32) {
+		for i := range mainSlots {
+			if st := p.Inventory.Get(i); st.Item == b.stack("cobblestone", 1).Item {
+				n += st.Count
+			}
+		}
+		return n
+	}
+	b.until("it throws", 200, func() bool { return b.Bag(e).Get(0).Count < 20 })
+	was := e.Body.Vel.X
+	b.pass(3)
+	if now := e.Body.Vel.X; was > -0.3 || now < was*0.76 || now > was*0.74 {
+		t.Errorf("speed %v, 3 ticks later %v", was, now)
+	}
+	if n := 3 + b.until("the first one is taken", 60, func() bool { return has() > 0 }); n < 9 || n > 14 {
+		t.Errorf("the first one is taken after %d ticks", n)
 	}
 }
 
 func TestWhatAllaysFetch(t *testing.T) {
 	asked, most := 0, 600/allayRests+1
 	for name, x := range map[string]struct {
-		at, z  float64
+		at     float64
 		delay  int32
 		change func(b *lab)
 		want   bool
 	}{
-		"close": {at: 24.5, want: true}, "far from its player": {at: 38.5}, "in the corner": {at: 24.5, z: 24}, "not to be taken": {at: 24.5, delay: NeverPicked},
+		"close": {at: 24.5, want: true}, "far from its player": {at: 38.5, want: true}, "not to be taken": {at: 24.5, delay: NeverPicked},
 		"behind glass": {at: 24.5, change: func(b *lab) { b.blocks.Fill(23, 63, -1, 25, 66, 1, "glass"); b.blocks.Put(24, 64, 0, "air") }},
 		"refused":      {at: 24.5, change: func(b *lab) { b.env.Listener = skyGreedless{b.env.Listener, &asked} }},
 	} {
@@ -2264,7 +2687,7 @@ func TestWhatAllaysFetch(t *testing.T) {
 			p, _ := b.join("Anna", 0.5, 64, 0.5)
 			e, _, y := b.skyHelper(p, "cobblestone")
 			b.setPlace(e, geom.Vec3{X: 22.5, Y: 65, Z: 3.5}, geom.Rot{})
-			o := b.DropItem(b.level, geom.Vec3{X: x.at, Y: 64, Z: 0.5 + x.z}, geom.Vec3{}, b.stack("cobblestone", 3), x.delay)
+			o := b.DropItem(b.level, geom.Vec3{X: x.at, Y: 64, Z: 0.5}, geom.Vec3{}, b.stack("cobblestone", 3), x.delay)
 			if x.change != nil {
 				x.change(b)
 			}
@@ -2299,7 +2722,7 @@ func TestAllaysFillTheirBag(t *testing.T) {
 	b := newPackLab(t, "26.4.1", &testSky{})
 	p, _ := b.join("Anna", 0.5, 64, 0.5)
 	e, m, _ := b.skyHelper(p, "cobblestone")
-	m.kind = &species{goals: []goal{allayFetches(0, 1)}, costs: path.Airy, hooks: hooks{roams: flies, cruise: allayCruise}}
+	m.kind = &species{goals: []goal{allayFetches(0, 1)}, costs: path.Airy, hooks: hooks{roams: flies, wings: &wings{}}}
 	b.setPlace(e, geom.Vec3{X: 20.5, Y: 65, Z: 0.5}, geom.Rot{})
 	b.Bag(e).Set(0, b.stack("cobblestone", 50))
 	o := b.DropItem(b.level, geom.Vec3{X: 21.5, Y: 64, Z: 0.5}, geom.Vec3{}, b.stack("cobblestone", 30), 0)
@@ -2327,6 +2750,7 @@ func TestWhereAllaysBringItems(t *testing.T) {
 	e, m, x := b.skyHelper(p, "cobblestone")
 	note := geom.BlockPos{X: 9, Y: 64, Z: 9}
 	b.blocks.Put(note.X, note.Y, note.Z, "note_block")
+	eyes := plus(p.Body.Pos, geom.Vec3{Y: float64(b.eye(p.Entity))})
 	for name, c := range map[string]struct {
 		dim       key.Key
 		heeds     int32
@@ -2341,14 +2765,14 @@ func TestWhereAllaysBringItems(t *testing.T) {
 		b.setPlace(e, geom.Vec3{X: 0.5 + c.far, Y: 64, Z: 0.5}, geom.Rot{})
 		at, noted, ok := b.skyThought(e).allayHome(x)
 		equal(t, name, [2]bool{noted, ok}, [2]bool{c.noted, c.ok})
-		if want := map[bool]geom.Vec3{true: middle(note), false: p.Body.Pos}[noted]; ok && at != want {
+		if want := map[bool]geom.Vec3{true: middle(geom.BlockPos{X: note.X, Y: note.Y + 1, Z: note.Z}), false: eyes}[noted]; ok && at != want {
 			t.Errorf("%s: %v, want %v", name, at, want)
 		}
 	}
 	b.blocks.Put(note.X, note.Y, note.Z, "air")
 	b.setPlace(e, geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, geom.Rot{})
 	x.Block, x.Heeds = Spot{b.level.Dim.Key, note}, 5
-	if at, noted, ok := b.skyThought(e).allayHome(x); at != p.Body.Pos || noted || !ok || x.Heeds != 0 {
+	if at, noted, ok := b.skyThought(e).allayHome(x); at != eyes || noted || !ok || x.Heeds != 0 {
 		t.Errorf("it goes on to %v, where a note block was", at)
 	}
 	x.Heeds, m.Gear[MainHand] = 0, item.Stack{}
@@ -2454,7 +2878,7 @@ func TestAllaysHearNotes(t *testing.T) {
 				told++
 				equal(t, "who and where", [2]any{by, *h.At}, [2]any{p.Entity, block})
 				equal(t, "block", b.data.BlockOf(*h.State).Key, key.Key("minecraft:note_block"))
-				equal(t, "item", h.Item, b.stack("cobblestone", 5))
+				equal(t, "item", h.Item, b.stack("cobblestone", 1))
 			}
 		}
 		e, m, x := b.skyHelper(p, "cobblestone")
@@ -2469,22 +2893,27 @@ func TestAllaysHearNotes(t *testing.T) {
 		equal(t, "too far", x.Heeds, int32(0))
 		b.audience.near = nil
 		b.HearNote(b.level, block)
-		equal(t, "heeds", [2]any{x.Heeds, x.Block.Pos}, [2]any{int32(allayHeeds), block})
+		equal(t, "heeds before the sound arrives", x.Heeds, int32(0))
 		shown := false
 		for _, a := range b.audience.near {
 			a, ok := a.(*out.Particles)
 			shown = shown || ok && a.Type == b.data.ID("minecraft:particle_type", "minecraft:vibration")
 		}
 		equal(t, "shows it", shown, true)
-		b.pass(10)
+		equal(t, "ticks until it arrives", b.until("it arrives", 20, func() bool { return x.Heeds > 0 }), 13)
+		equal(t, "heeds", [2]any{x.Heeds, x.Block.Pos}, [2]any{int32(allayHeeds), block})
+		b.setPlace(e, geom.Vec3{X: 0.5, Y: 65, Z: 0.5}, geom.Rot{})
 		b.HearNote(b.level, other)
+		b.pass(10)
 		equal(t, "ignores others", [2]any{x.Heeds, x.Block.Pos}, [2]any{int32(allayHeeds - 10), block})
 		b.skyTwice(e)
+		b.setPlace(e, geom.Vec3{X: 11.5, Y: 65, Z: 0.5}, geom.Rot{})
 		b.HearNote(b.level, block)
-		equal(t, "starts again", x.Heeds, int32(allayHeeds))
+		b.pass(3)
+		equal(t, "starts again", x.Heeds > allayHeeds-3, true)
 		b.Bag(e).Set(0, b.stack("cobblestone", 5))
 		b.until("it throws", 300, func() bool { return b.Bag(e).Get(0).Count == 0 })
-		equal(t, "told", told, 1)
+		equal(t, "told", told, 5)
 		if far := math.Sqrt(between(e.Body.Pos, middle(block))); far > allayThrows+0.5 {
 			t.Errorf("%v blocks from the note block", far)
 		}
@@ -2493,8 +2922,42 @@ func TestAllaysHearNotes(t *testing.T) {
 		m.Still = false
 		b.pass(2)
 		b.HearNote(b.level, other)
+		b.pass(5)
 		equal(t, "another one later", x.Block.Pos, other)
 	})
+}
+
+func TestAllaysHearFastNotes(t *testing.T) {
+	for _, every := range []int{1, 4, 8, 20} {
+		b := newPackLab(t, "26.4.1", &testSky{})
+		p, _ := b.join("Anna", 0.5, 64, 0.5)
+		e, m, x := b.skyHelper(p, "cobblestone")
+		block, shown := geom.BlockPos{X: 11, Y: 64}, 0
+		b.blocks.Put(block.X, block.Y, block.Z, "note_block")
+		for i := range 700 {
+			if i < 12 {
+				b.setPlace(e, geom.Vec3{X: 0.5, Y: 65, Z: 0.5}, geom.Rot{})
+			}
+			if i == 12 {
+				equal(t, fmt.Sprintf("heeds a note every %d ticks", every), x.Heeds > 0, true)
+			}
+			if i%every == 0 {
+				b.audience.near = nil
+				late := x.due > 0
+				b.HearNote(b.level, block)
+				for _, a := range b.audience.near {
+					if a, ok := a.(*out.Particles); ok && a.Type == b.data.ID("minecraft:particle_type", "minecraft:vibration") {
+						shown++
+						equal(t, "shows a note that it does not hear", late, false)
+					}
+				}
+			}
+			b.pass(1)
+		}
+		if shown == 0 || x.Heeds < allayHeeds-50 || m.Dead() {
+			t.Errorf("a note every %d ticks: %d shown, and it stays for %d more ticks", every, shown, x.Heeds)
+		}
+	}
 }
 
 func TestAllaysDance(t *testing.T) {
@@ -2512,17 +2975,15 @@ func TestAllaysDance(t *testing.T) {
 			e, m := b.put("allay", 0.5, 65, 2.5)
 			x := m.Nature.(*Allay)
 			dances, can := b.Types.Of(e.Type, "Allay", "DATA_DANCING"), b.Types.Of(e.Type, "Allay", "DATA_CAN_DUPLICATE")
+			box := geom.BlockPos{X: 4, Y: 64}
 			h.music = true
-			b.pass(2 * allayListens)
-			equal(t, "dances at an empty one", b.allayDances(e), false)
-			b.level.Blocks.Set(geom.BlockPos{X: 4, Y: 64}, full)
-			for range 3 * allayListens {
-				b.setPlace(e, geom.Vec3{X: 12.5, Y: 70, Z: 6.5}, geom.Rot{})
-				b.pass(1)
-			}
+			b.level.Blocks.Set(box, full)
+			b.setPlace(e, geom.Vec3{X: 12.5, Y: 70, Z: 6.5}, geom.Rot{})
+			b.HearMusic(b.level, box)
 			equal(t, "hears it too far away", b.allayDances(e), false)
 			b.setPlace(e, geom.Vec3{X: 0.5, Y: 65, Z: 2.5}, geom.Rot{})
-			b.until("it dances", 2*allayListens, func() bool { return b.allayDances(e) })
+			b.HearMusic(b.level, box)
+			equal(t, "dances", b.allayDances(e), true)
 			equal(t, "shows it", e.Meta[dances], any(true))
 			b.pass(10 * allayStrolls)
 			if far := between(e.Body.Pos, geom.Vec3{X: 4.5, Y: 64, Z: 0.5}); far > allayMusic*allayMusic {
@@ -2557,8 +3018,16 @@ func TestAllaysDance(t *testing.T) {
 			b.pass(2)
 			equal(t, "can again", [2]any{x.Wait, e.Meta[can]}, [2]any{int64(0), any(true)})
 			h.music = false
-			b.until("it stops", 2*allayListens, func() bool { return !b.allayDances(e) })
-			equal(t, "shows it", e.Meta[dances], any(false))
+			b.pass(1)
+			equal(t, "dances after the end", [2]any{b.allayDances(e), e.Meta[dances]}, [2]any{false, any(false)})
+			h.music = true
+			b.HearMusic(b.level, box)
+			b.setPlace(e, geom.Vec3{X: 15.5, Y: 65, Z: 0.5}, geom.Rot{})
+			b.pass(allayChecks)
+			equal(t, "dances far away", b.allayDances(e), false)
+			b.allayDance(e, true)
+			b.pass(100)
+			equal(t, "dances for a plugin", b.allayDances(e), true)
 		})
 	}
 }
@@ -2651,22 +3120,23 @@ func TestHappyGhastsReturn(t *testing.T) {
 	x := m.Nature.(*HappyGhast)
 	x.Home, x.Lives = geom.BlockPos{Y: 66}, true
 	b.setPlace(e, geom.Vec3{X: happyRoam + 6, Y: 66, Z: 0.5}, geom.Rot{})
-	b.until("it flies", 2000, func() bool { return m.mind.goals&(1<<3) != 0 })
-	equal(t, "back home", m.mind.goal, middle(x.Home))
+	b.until("it flies", 2000, func() bool { return x.roams })
+	equal(t, "back home", between(x.to, middle(x.Home)) <= happyRoam*happyRoam, true)
 	equal(t, "home", x.Home, geom.BlockPos{Y: 66})
 }
 
 func TestHappyGhastsStayOutOfWalls(t *testing.T) {
 	b := newPackLab(t, "26.4.1", &testSky{})
-	b.join("Anna", 0.5, 66, 0.5)
+	b.join("Anna", 0.5, 91, 0.5)
 	b.blocks.Fill(-20, 55, -20, 20, 90, 20, "stone")
 	b.blocks.Fill(-7, 64, -7, 7, 72, 7, "air")
 	e, m := b.put("happy_ghast", 0.5, 66, 0.5)
-	was, ways := m.mind.goal, 0
+	x := m.Nature.(*HappyGhast)
+	was, ways := x.to, 0
 	for range 4000 {
 		b.pass(1)
-		if m.mind.goal != was {
-			was = m.mind.goal
+		if x.roams && x.to != was {
+			was = x.to
 			ways++
 			equal(t, "free", b.rooms[0].space.Free(e.Body.Size.At(was), entity.Stance{}), true)
 		}
@@ -2676,24 +3146,35 @@ func TestHappyGhastsStayOutOfWalls(t *testing.T) {
 	}
 }
 
-func TestSkiesStayLow(t *testing.T) {
-	for name, most := range map[string]float64{"allay": allayHigh, "bee": beeLow, "happy_ghast": happyHigh} {
-		b := newPackLab(t, "26.4.1", &testSky{})
-		b.join("Anna", 0.5, 64, 0.5)
-		b.blocks.Fill(-90, 62, -90, 90, 63, 90, "stone")
-		top := 0.0
-		for i := range 8 {
-			b.put(name, float64(i*6-24), 65, 10.5)
-		}
-		for range 1500 {
-			b.pass(1)
-			for _, e := range b.of(name) {
-				top = max(top, e.Logic.(*Mob).mind.goal.Y-64)
+// A happy ghast goes to places that have a block within 15 straight above, below or beside them, and sinks where nothing is near.
+func TestWhereHappyGhastsGo(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{})
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	e, _, x := b.skyGhast(p, 0.5, 72, 0.5)
+	spots := func(y float64) (least, most float64) {
+		b.setPlace(e, geom.Vec3{X: 0.5, Y: y, Z: 0.5}, geom.Rot{})
+		x.Home, x.Lives = blockAt(e.Body.Pos), true
+		o := b.skyThought(e)
+		o.w.space = b.rooms[0].space
+		least, most = math.Inf(1), math.Inf(-1)
+		for range 2000 {
+			to := o.happySpot()
+			if y < 100 || to.Y < 79 {
+				least = min(least, to.Y)
 			}
+			most = max(most, to.Y)
 		}
-		if top < most-1 || top > most {
-			t.Errorf("a %s wants to be %.1f blocks above the ground", name, top)
-		}
+		return least, most
+	}
+	if least, most := spots(74); least < 58 || least > 65.2 || most < 78.5 || most >= 79 {
+		t.Errorf("on flat land from %.2f to %.2f", least, most)
+	}
+	if _, most := spots(108); most > 108 {
+		t.Errorf("high up it goes up to %.2f", most)
+	}
+	b.place(5, 64, 0, 8, 140, 3, "stone")
+	if _, most := spots(108); most < 120 {
+		t.Errorf("beside a tower it goes up to %.2f only", most)
 	}
 }
 
@@ -2726,24 +3207,23 @@ func TestFliersGetStraightDown(t *testing.T) {
 func TestSpeedOfHappyGhasts(t *testing.T) {
 	b := newPackLab(t, "26.4.1", &testSky{})
 	p, _ := b.join("Anna", 0.5, 64, 0.5)
-	_, m, _ := b.skyGhast(p, 0.5, 80, 0.5)
+	e, m, x := b.skyGhast(p, 0.5, 80, 0.5)
 	flying := b.data.ID("minecraft:attribute", "minecraft:flying_speed")
 	pace := func() float64 { return m.kind.rides.pace(b.Entities, nil, m) }
-	flown := func() float64 {
-		e, o, _ := b.skyGhast(nil, 0.5, 90, 0.5)
-		ahead := goal{uses: walks, begin: func(t *thought) bool { return t.walk(geom.Vec3{X: 20.5, Y: 90, Z: 0.5}, 1, 1) }, stay: walking, end: halts}
-		o.kind = &species{goals: []goal{ahead}, costs: path.Airy, hooks: hooks{roams: flies, cruise: happyCruise, moves: happyMoves}}
-		o.SetBase(flying, m.Base(flying))
-		b.pass(30)
-		defer b.exit(e, entity.Discarded)
-		return e.Body.Pos.X - 0.5
+	pushed := func() float64 {
+		e.Body.Vel, x.push = geom.Vec3{}, 0
+		b.setPlace(e, geom.Vec3{X: 0.5, Y: 80, Z: 0.5}, geom.Rot{})
+		o := b.skyThought(e)
+		o.w.space = b.rooms[0].space
+		x.to, x.roams = geom.Vec3{X: 20.5, Y: 80, Z: 0.5}, true
+		o.ghastRoams(&x.drifter, nil)
+		return e.Body.Vel.X
 	}
-	rides, flies := pace(), flown()
+	rides, flies := pace(), pushed()
+	near(t, "push", flies, ghastPush*m.Base(flying))
 	m.SetBase(flying, 2*m.Base(flying))
 	equal(t, "ridden", pace(), 2*rides)
-	if f := flown(); flies < 0.5 || math.Abs(f/flies-2) > 0.2 {
-		t.Errorf("flies %.2f blocks, and %.2f with twice the speed", flies, f)
-	}
+	near(t, "push with twice the speed", pushed(), 2*flies)
 }
 
 func TestHarnesses(t *testing.T) {
@@ -3031,11 +3511,11 @@ func TestHappyGhastsHeal(t *testing.T) {
 		want  float32 // after 30 seconds, 19 is all there is
 	}{
 		{name: "usual", y: 70, want: 1}, {name: "rain", rain: true, y: 70, want: 19},
-		{name: "snow", rain: true, y: 70, biome: "minecraft:snowy_plains", want: 19}, {name: "desert", rain: true, y: 70, biome: "minecraft:desert", want: 1},
+		{name: "snow", rain: true, y: 70, biome: "minecraft:snowy_plains", want: 19}, {name: "desert", rain: true, y: 70, biome: "minecraft:desert", want: 19},
 		{name: "rain below a roof", rain: true, y: 70, roof: "stone", want: 1},
 		{name: "rain below iron bars", rain: true, y: 70, roof: "iron_bars", want: 1}, {name: "rain and water", rain: true, y: 70, water: 17, want: 1},
 		{name: "rain and water at one side", rain: true, y: 70, water: 8, want: 19},
-		{name: "clouds", y: 187, want: 19}, {name: "clouds", y: 196, want: 19}, {name: "below the clouds", y: 186, want: 1}, {name: "above the clouds", y: 197, want: 1},
+		{name: "clouds", y: 188.5, want: 19}, {name: "clouds", y: 196, want: 19}, {name: "below the clouds", y: 187.5, want: 1}, {name: "above the clouds", y: 197, want: 1},
 		{name: "same height in the End", y: 190, dim: "minecraft:the_end", want: 1},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -3078,9 +3558,16 @@ func TestGhastlings(t *testing.T) {
 		b.hold(p, "dirt", 0)
 
 		b.setPlace(e, geom.Vec3{X: 14.5, Y: 66, Z: 0.5}, geom.Rot{})
-		b.until("it comes", 600, func() bool { return between(e.Body.Pos, p.Body.Pos) < 6*6 })
-		b.until("it stays there", 2*happyBoredom, func() bool { return !m.kind.goals[2].stay(b.skyThought(e)) })
 		x := m.Nature.(*HappyGhast)
+		follows, far := false, 0.0
+		b.until("it follows until it is there", 8000, func() bool {
+			did := follows
+			follows, far = x.friend == p.ID && m.kind.goals[2].stay(b.skyThought(e)), math.Sqrt(between(e.Body.Pos, p.Body.Pos))
+			return did && !follows && far < happySees/2 // it may also drift out of sight
+		})
+		if far > happyStops || far < 1.5 {
+			t.Errorf("it comes to %.2f blocks", far)
+		}
 		b.setPlace(p.Entity, geom.Vec3{X: 300, Y: 64}, geom.Rot{})
 		b.join("Ben", e.Body.Pos.X+40, 64, 0.5)
 		calf, k := b.put("cow", e.Body.Pos.X, 64, 11.5)
@@ -3089,8 +3576,10 @@ func TestGhastlings(t *testing.T) {
 		b.pass(200)
 		equal(t, "follows a calf", x.friend == calf.ID, false)
 		b.SetGrowth(calf, 0)
-		b.setPlace(calf, geom.Vec3{X: e.Body.Pos.X, Y: 64, Z: e.Body.Pos.Z + 11}, geom.Rot{})
-		b.until("it follows a cow", 900, func() bool { return x.friend == calf.ID })
+		b.until("it follows a cow", 4000, func() bool {
+			b.setPlace(calf, geom.Vec3{X: e.Body.Pos.X, Y: 64, Z: e.Body.Pos.Z + 11}, geom.Rot{})
+			return x.friend == calf.ID
+		})
 
 		b.blocks.Fill(-60, 64, -60, 60, 90, 60, "water")
 		b.setPlace(e, geom.Vec3{X: 0.5, Y: 70, Z: 0.5}, geom.Rot{})
@@ -3156,7 +3645,11 @@ func TestTemptingHappyGhasts(t *testing.T) {
 			}
 			b.until("it comes", 400, func() bool { return between(e.Body.Pos, p.Body.Pos) < sq(happyPulls+1) })
 			b.pass(200)
-			equal(t, "keeps away", between(e.Body.Pos, p.Body.Pos) > sq(happyPulls-3), true)
+			closest := happyPulls - 4
+			if c.growth < 0 {
+				closest = happyLures - 1
+			}
+			equal(t, "keeps away", between(e.Body.Pos, p.Body.Pos) > closest*closest, true)
 			b.hold(p, "dirt", 1)
 			old, near := m.Nature.(*HappyGhast).Home, map[geom.BlockPos]bool{}
 			for range 3 {
@@ -3427,4 +3920,190 @@ func TestShutInBees(t *testing.T) {
 		t.Errorf("a bee gets into a block: %v, %v allocations", left, n)
 	}
 	equal(t, "leaves", b.LeaveHive(b.level, geom.BlockPos{Y: 64}, bee, nil), true)
+}
+
+// Bees, allays, parrots and ghastlings get up to speed little by little, and never fly level.
+func TestHowWingsGetUpToSpeed(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{})
+	b.join("Anna", 0.5, 64, 10.5)
+	e, m := b.put("bee", 0.5, 70.25, 0.5)
+	to := geom.Vec3{X: 5.5, Y: 69, Z: 0.5}
+	heads := goal{uses: walks, each: true, begin: func(*thought) bool { return true }, stay: func(*thought) bool { return true }, run: func(t *thought) {
+		t.m.mind.want = steering{to: to, pace: 1.4, on: true}
+	}}
+	m.kind = &species{goals: []goal{heads}, costs: path.Airy, hooks: hooks{roams: flies, wings: m.kind.wings}}
+	for i, want := range []float64{0.0141, 0.0270, 0.0387, 0.0494, 0.0591} {
+		was := e.Body.Pos
+		b.pass(1)
+		if d := minus(e.Body.Pos, was); math.Abs(d.X-want) > 0.0002 || math.Abs(d.Y+want) > 0.0002 {
+			t.Errorf("tick %d: moves by %.4f %.4f, want %.4f", i+1, d.X, d.Y, want)
+		}
+	}
+	for range 100 {
+		if b.pass(1); e.Body.Vel.Y == 0 {
+			t.Fatal("flies level")
+		}
+	}
+}
+
+func TestBeesInWater(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{})
+	b.join("Anna", 0.5, 64, 0.5)
+	b.blocks.Fill(3, 60, -4, 11, 90, 4, "water")
+	e, m := b.put("bee", 7.5, 65, 0.5)
+	var hurt []int
+	health := m.Health
+	for i := range 41 {
+		if b.pass(1); m.Health < health {
+			hurt, health = append(hurt, i+1), m.Health
+		}
+	}
+	equal(t, "ticks in which it is hurt", fmt.Sprint(hurt), "[21 31 41]")
+	equal(t, "gets up", e.Body.Pos.Y > 65, true)
+}
+
+func TestHowAllaysThrow(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{})
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	e, m, _ := b.skyHelper(p, "cobblestone")
+	b.setPlace(e, geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, geom.Rot{})
+	b.audience.near = nil
+	aim := b.allayAims(e, geom.Vec3{X: 2.5, Y: 64, Z: 2.5})
+	if want := (geom.Vec3{X: 0.2 * 2 / 3, Y: 0.3 / 3, Z: 0.2 * 2 / 3}); between(aim, want) > 1e-12 {
+		t.Errorf("speed %v, want %v", aim, want)
+	}
+	for range 1000 {
+		b.Bag(e).Put(0, b.stack("cobblestone", 1))
+		allayGives(b.Entities, e, m, &deed{at: geom.Vec3{X: 2.5, Y: 64, Z: 2.5}})
+	}
+	heard := b.soundsOf("entity.allay.item_thrown")
+	for _, a := range heard {
+		equal(t, "comes from", a.Entity, int32(e.ID))
+	}
+	if n := len(heard); n < 60 || n > 145 {
+		t.Errorf("%d of 1000 throws are heard", n)
+	}
+}
+
+// Whoever clicks hears it already, and an allay swings its arm when it gives something back.
+func TestAllaysTellTheOthers(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{})
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	e, _ := b.put("allay", 1.5, 64, 0.5)
+	b.hold(p, "cobblestone", 1)
+	for i, name := range []string{"given", "taken"} {
+		b.audience.near, b.audience.except = nil, nil
+		equal(t, name, b.Interact(p, e, Touch{}), true)
+		equal(t, "sounds", len(b.soundsOf("entity.allay.item_"+name)), 1)
+		equal(t, "not told to the one who clicks", b.audience.except == p.Entity, true)
+		swung, _ := last[*out.Animation](b.audience.watchers)
+		equal(t, name+": swings", swung != nil && swung.ID == int32(e.ID), i == 1)
+	}
+}
+
+func TestWhoHasSilentFeet(t *testing.T) {
+	for name, want := range map[string]bool{"bee": false, "allay": false, "bat": false, "parrot": true} {
+		b := newPackLab(t, "26.4.1", &testSky{})
+		b.join("Anna", 0.5, 64, 0.5)
+		e, _ := b.put(name, 5.5, 64, 0.5)
+		for range 40 {
+			b.SetVelocity(e, geom.Vec3{X: 0.4, Y: -0.4})
+			b.pass(1)
+		}
+		equal(t, name+" is heard", len(b.soundsOf("block.stone.step"))+len(b.soundsOf("block.grass.step"))+len(b.soundsOf("entity.parrot.step")) > 0, want)
+	}
+}
+
+// A ghastling goes somewhere at once, and an allay two of three times. Both give a place up that they do not reach, a parrot does not.
+func TestWhenWingsSetOff(t *testing.T) {
+	early := map[string]int{}
+	b := newPackLab(t, "26.4.1", &testSky{})
+	b.join("Anna", 0.5, 64, 0.5)
+	for _, name := range []string{"allay", "happy_ghast", "parrot"} {
+		for range 90 {
+			e, m := b.put(name, 5.5, 70, 0.5)
+			if name != "allay" {
+				b.SetGrowth(e, -childhood)
+			}
+			b.pass(4)
+			early[name] += int(switched(len(m.mind.way) > 0))
+			b.exit(e, entity.Discarded)
+		}
+	}
+	if early["happy_ghast"] != 90 || early["allay"] < 42 || early["allay"] > 78 || early["parrot"] > 20 {
+		t.Errorf("on their way at once: %v of 90", early)
+	}
+
+	for name, gives := range map[string]bool{"allay": true, "parrot": false} {
+		b := newPackLab(t, "26.4.1", &testSky{})
+		b.join("Anna", 0.5, 64, 0.5)
+		_, m := b.put(name, 5.5, 70, 0.5)
+		m.SetBase(b.known.airspeed, 0)
+		m.SetBase(b.known.speed, 0)
+		b.until("it is on its way", 2000, func() bool { return len(m.mind.way) > 0 && m.mind.at < len(m.mind.way) })
+		n := 0
+		for ; n < 400 && m.mind.at < len(m.mind.way); n++ {
+			b.pass(1)
+		}
+		if n < 400 != gives || gives && (n < wingTires-2 || n > wingTires+wingVaries+2) {
+			t.Errorf("%s gives up after %d ticks", name, n)
+		}
+	}
+}
+
+func TestPhantomsBiteWithoutArms(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{})
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	e, m := b.put("phantom", 0.5, 65, 0.5)
+	phantomBites(b.Entities, e, m, &deed{other: p.ID})
+	equal(t, "bites", p.Health < 20, true)
+	equal(t, "swings", count[*out.Animation](b.audience.watchers), 0)
+}
+
+// A parrot goes on to somewhere in front of it.
+func TestParrotsGoOnAhead(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{})
+	b.join("Anna", 0.5, 64, 0.5)
+	e, m := b.put("parrot", 5.5, 64, 0.5)
+	ways, ahead := 0, 0
+	for range 200 {
+		m.mind.way, m.mind.at = nil, 0
+		b.setPlace(e, geom.Vec3{X: 5.5, Y: 64, Z: 0.5}, geom.Rot{Yaw: -90})
+		for n := 0; n < 40 && len(m.mind.way) == 0; n++ {
+			b.pass(1)
+		}
+		if n := len(m.mind.way); n > 0 {
+			ways++
+			ahead += int(switched(m.mind.way[n-1].X >= 5))
+		}
+	}
+	if ways < 20 || ahead < ways {
+		t.Errorf("%d of %d places lie ahead", ahead, ways)
+	}
+}
+
+// Clients are not told what they know, and those who ask for single values get them.
+func TestWhatIsUsualInTheSky(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{})
+	b.join("Anna", 0.5, 64, 0.5)
+	for name, x := range map[string]struct {
+		class, field string
+		saved        []string
+	}{
+		"allay":   {"Allay", "DATA_CAN_DUPLICATE", []string{"DuplicationCooldown"}},
+		"bat":     {"Bat", "DATA_ID_FLAGS", []string{"BatFlags"}},
+		"bee":     {"Bee", "DATA_FLAGS_ID", []string{"HasNectar", "HasStung", "TicksSincePollination", "CannotEnterHiveTicks", "CropsGrownSincePollination"}},
+		"phantom": {"Phantom", "ID_SIZE", nil},
+	} {
+		e, _ := b.put(name, 5.5, 70, 0.5)
+		if name != "bat" {
+			equal(t, name+": told", e.Meta[b.Types.Of(e.Type, x.class, x.field)], nil)
+		}
+		c := b.Describe(e)
+		for _, field := range x.saved {
+			if _, ok := c.Get(field); !ok {
+				t.Errorf("%s: no %s", name, field)
+			}
+		}
+	}
 }

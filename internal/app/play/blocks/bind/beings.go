@@ -105,7 +105,7 @@ func (b *Beings) Describe(e *entity.Entity) blocks.Being {
 			d.Firm = l.Value(b.firm)
 		}
 	}
-	if e.Body.Hold != nil {
+	if e.Body.Hold != nil || b.Ents.Rooted(e) {
 		d.Firm = 1
 	}
 	if _, ok := e.Logic.(*entities.Stand); ok {
@@ -248,7 +248,9 @@ func (b *Beings) Push(e *entity.Entity, speed geom.Vec3) {
 	if p, ok := e.Logic.(*entities.Player); ok && (p.Mode == entities.Spectator || p.Abilities.Flying) {
 		return
 	}
-	b.Ents.SetVelocity(e, speed)
+	if !b.Ents.Rooted(e) {
+		b.Ents.SetVelocity(e, speed)
+	}
 }
 
 func (b *Beings) Lift(e *entity.Entity, up float64) {

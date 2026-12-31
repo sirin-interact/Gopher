@@ -240,7 +240,7 @@ func TestWalkersOnLava(t *testing.T) {
 	for _, v := range versions {
 		b := newPackLab(t, v, &testSky{})
 		k := testHorse()
-		k.voice, k.diet, k.skims, k.costs[path.Lava] = "strider", "minecraft:strider_food", true, 0
+		k.voice, k.diet, k.skims, k.costs[path.Lava], k.moves = "strider", "minecraft:strider_food", true, 0, striderMoves
 		b.teach("strider", k)
 		k.food = b.data.Tags[itemTypes][k.diet]
 		b.blocks.Fill(3, 61, -20, 16, 63, 20, "lava")
@@ -369,20 +369,30 @@ func TestBabiesDropWhatTheyFound(t *testing.T) {
 	equal(t, "experience", points+p.XP.Total, int32(0))
 }
 
-func TestLooksStraightDownAfterUp(t *testing.T) {
+// TestHeadsGoUpAndDown knows how far the usual heads go, and who looks straight up and down.
+func TestHeadsGoUpAndDown(t *testing.T) {
 	b := newPackLab(t, "26.4.1", &testSky{})
-	e, _ := b.put("fox", 0.5, 64, 0.5)
-	x := &thought{w: &b.workers[0], e: e, m: e.Logic.(*Mob), b: &e.Next}
-	e.Next = e.Body
-	for _, up := range []float64{100, -100, 100} {
-		for range 6 {
+	for _, c := range []struct {
+		name  string
+		most  float32
+		level []float32 // the ticks after it
+	}{
+		{"fox", 40, []float32{0}}, {"warden", 40, []float32{0}}, {"guardian", 90, []float32{0}},
+		{"dolphin", 90, []float32{50, 10, 0}}, {"nautilus", 90, []float32{50, 10, 0}}, {"axolotl", 90, []float32{50, 10, 0}}, {"bee", 90, []float32{70, 50, 30, 10, 0}},
+	} {
+		e, m := b.put(c.name, 0.5, 64, 0.5)
+		x := &thought{w: &b.workers[0], e: e, m: m, b: &e.Next}
+		e.Next = e.Body
+		for _, up := range []float64{100, -100, 100} {
 			x.lookAt(geom.Vec3{X: 0.5, Y: 64 + up, Z: 0.5}, headTurn)
 			x.turnHead()
-			if pitch := e.Next.Rot.Pitch; pitch < -90 || pitch > 90 {
-				t.Fatalf("looks %v degrees down", pitch)
-			}
+			equal(t, "degrees down of a "+c.name, e.Next.Rot.Pitch, float32(math.Copysign(float64(c.most), -up)))
 		}
-		equal(t, "degrees down", e.Next.Rot.Pitch, float32(math.Copysign(90, -up)))
+		m.mind.looking = 0
+		for _, want := range c.level {
+			x.turnHead()
+			equal(t, "degrees down of a "+c.name+" that looks at nothing", e.Next.Rot.Pitch, -want)
+		}
 	}
 }
 

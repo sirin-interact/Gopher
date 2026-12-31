@@ -62,7 +62,7 @@ func (t *thought) saunters(pace float64) bool {
 		return false
 	}
 	side := int32(10)
-	if t.m.fluids.Water > 0 && !t.m.kind.strict {
+	if t.m.fluids.Water > 0 && (!t.m.kind.strict || t.m.kind.tamely) {
 		side = 15
 	}
 	to, ok := t.spot(side, 7, nil, true)
@@ -212,7 +212,9 @@ func tempts(rank int8, pace, near float64) goal {
 	}, run: func(t *thought) {
 		p := t.player(t.m.mind.feeder)
 		t.lookAtEntity(p.Entity, mostHeadTurn+20)
-		if between(p.Body.Pos, t.b.Pos) < near*near {
+		if t.m.kind.nudges && t.free() {
+			t.chase(p.Entity, pace, 0)
+		} else if between(p.Body.Pos, t.b.Pos) < near*near {
 			t.halt()
 		} else {
 			t.chase(p.Entity, pace, 1)

@@ -205,6 +205,7 @@ func TestPetsWaitForTheirOwner(t *testing.T) {
 			b.Move(p.Entity, Place{Level: nether, Pos: geom.Vec3{X: 0.5, Y: 64, Z: 0.5}})
 			foe, _ := b.put("skeleton", 4.5, 64, 0.5)
 			b.until(kind+" sits alone", 20, func() bool { return b.sits(e) })
+			b.pass(20) // a parrot comes to rest
 			at := e.Body.Pos
 			b.pass(100)
 			near(t, "way of "+kind, math.Sqrt(between(at, e.Body.Pos)), 0)
@@ -1828,6 +1829,7 @@ func TestOneCatLiesOnTheBed(t *testing.T) {
 			if b.GoToBed(p, bed, Sleeps) != Sleeps {
 				t.Fatal("she cannot sleep")
 			}
+			both := 0 // ticks, two that get there at once notice each other when they think again
 			for range 150 {
 				b.pass(1)
 				lie := 0
@@ -1836,7 +1838,10 @@ func TestOneCatLiesOnTheBed(t *testing.T) {
 						lie++
 					}
 				}
-				if lie > 1 {
+				if both++; lie <= 1 {
+					both = 0
+				}
+				if both > 2 {
 					t.Fatalf("%d cats lie on the bed", lie)
 				}
 			}
@@ -3022,15 +3027,15 @@ func TestPetsDoNotAllocate(t *testing.T) {
 			for _, e := range b.of("fox") {
 				slept = slept || e.Logic.(*Mob).Nature.(*Fox).bits == foxSleeps
 			}
+			for _, e := range b.of("cat") {
+				slept = slept || e.Logic.(*Mob).Nature.(*Cat).pose == catLies
+			}
 		}
 		for _, e := range b.all() {
 			if m, ok := e.Logic.(*Mob); ok {
 				if wolf, ok := m.Nature.(*Wolf); ok && wolf.Until != calm {
 					b.exit(e, entity.Discarded) // others hear in every tick for how long it stays angry
-					continue
 				}
-				cat, _ := m.Nature.(*Cat)
-				slept = slept || cat != nil && cat.pose == catLies
 			}
 		}
 		if x.dark != 0 || len(names) == 1 { // cats and ocelots do not sleep by day

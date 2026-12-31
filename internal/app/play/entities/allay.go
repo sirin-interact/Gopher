@@ -2,7 +2,6 @@ package entities
 
 import (
 	"math"
-	"slices"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/feat"
@@ -14,7 +13,6 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
-	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
 // jukeboxes knows whether one plays. While the blocks do not know it, allays never dance.
@@ -27,30 +25,32 @@ const Duplicated Reason = "DUPLICATION"
 
 const (
 	allayFollows = 64.0 // blocks to its player
-	allaySeeks   = 32.0 // blocks around its player or note block
+	allaySeeks   = 32.0 // blocks around itself
 	allayTouch   = 1.3
 	allayThrows  = 3.0
 	allayRests   = 60 // ticks after a throw in which it looks for nothing
 	allayHears   = 16.0
 	allayHeeds   = 600 // ticks that it stays with a note block
-	allayMusic   = 10  // blocks
+	allayMusic   = 10  // blocks to a jukebox
+	allayChecks  = 20  // ticks between two looks whether it is further away than that
 	allayWaits   = 6000
 	allayHeals   = 10 // ticks for one point of health
 
-	allayCruise  = 1.5
 	allayLoud    = 0.4
 	allayHands   = 2.0  // volume when it gets or gives an item
 	allayTaken   = 1.25 // pitch
-	allayNear    = 4.0
+	allayNear    = 3.0
 	allayFar     = 16.0
-	allayLooks   = 10 // one of so many times it looks for an item
+	allayLooks   = 20 // ticks between two looks for items
 	allayTries   = 200
-	allayListens = 20 // ticks
-	allayStrolls = 10
-	allaySide    = 8
+	allayStrolls = 23 // one of so many times it goes elsewhere
+	allayFresh   = 2  // ticks after its birth at which it goes somewhere, two of three times
+	allaySide    = 10
 	allayUp      = 5
-	allayHigh    = 5 // blocks above the ground
-	allayTossed  = 0.3
+	allayLands   = 25  // of 100 flights end on the ground
+	allayTossed  = 0.2 // blocks per tick to the side
+	allayLobbed  = 0.3 // the same up and down
+	allaySings   = 10  // one of so many throws is heard
 )
 
 // allayTunes are the pitches of its throws.
@@ -63,21 +63,28 @@ type Allay struct {
 	Block  Spot        // the note block that it likes
 	Heeds  int32       // ticks that it still does
 
+	heard  Spot // the note block whose note is on its way to it
+	due    int32
+	music  geom.BlockPos // the jukebox to which it dances
+	dances bool
+
 	friend entity.ID // of the last look
 	wants  entity.ID // an item
+	looks  int32     // the age at which it looks for items again, 0 before the first time
 	tries  int32
 	rests  int32
+	tires  int32 // the age at which it gives up the place that it is on its way to
 }
 
-func allayKind(boxes *[]registry.State) *species {
+func allayKind() *species {
 	k := &species{
 		goals: []goal{
 			staysAfloat(0), panics(0, 2.5), allayFetches(2, 1.75), allayBrings(3, 2.25), allayStays(4, 2.25), watches(6, 6), allayWanders(7, 1),
 		},
 		costs: path.Airy, voice: "allay", loud: allayLoud, calls: 80, heels: -1,
-		nature: func() nature { return &Allay{} }, act: allayActs(boxes),
+		nature: func() nature { return &Allay{} }, act: allayActs,
 	}
-	k.roams, k.cruise = flies, allayCruise
+	k.roams, k.wings = flies, &wings{light: true}
 	k.uses, k.wards, k.wounded, k.sound = allayUses, allayWards, allayFalls, allaySounds
 	return k
 }
@@ -112,6 +119,8 @@ func (x *Allay) save(s *Entities, c *nbt.Compound) {
 	allayRecalls(c, allayCounts, ticks)
 }
 
+func (x *Allay) usual(put func(string, any)) { put("DuplicationCooldown", int64(0)) }
+
 // allayRecalls writes one memory, or takes it away when v is nil.
 func allayRecalls(c *nbt.Compound, name string, v any) {
 	if v != nil {
@@ -134,7 +143,7 @@ func (s *Entities) allayDances(e *entity.Entity) bool {
 func (s *Entities) allayDance(e *entity.Entity, on bool) { s.mark(e, "Allay", "DATA_DANCING", on) }
 
 func (x *Allay) show(s *Entities, e *entity.Entity) {
-	s.mark(e, "Allay", "DATA_CAN_DUPLICATE", x.Wait == 0)
+	s.hint(e, "Allay", "DATA_CAN_DUPLICATE", x.Wait == 0, true)
 }
 
 func allaySounds(m *Mob, sound string) (key.Key, float32, float32) {
@@ -169,7 +178,7 @@ func allayUses(s *Entities, c *click) (done, swings bool) {
 		if s.takeOne(c) {
 			s.equip(c.e, c.m, MainHand, c.st.WithCount(1))
 			x.Player, x.friend = c.p.UUID, c.p.ID
-			s.play(c.e, "minecraft:entity.allay.item_given", allayHands, 1, true)
+			s.allayTold(c, "minecraft:entity.allay.item_given", 1)
 			s.noise(c.e, noise.Action)
 		}
 		return true, true
@@ -177,7 +186,8 @@ func allayUses(s *Entities, c *click) (done, swings bool) {
 		bag := emptyHand(s.Bag(c.e))
 		x.Player = entity.UUID{}
 		s.rearm(c.e, c.m, MainHand, item.Stack{})
-		s.play(c.e, "minecraft:entity.allay.item_taken", allayHands, allayTaken, true)
+		s.swing(c.e, c.m)
+		s.allayTold(c, "minecraft:entity.allay.item_taken", allayTaken)
 		s.noise(c.e, noise.Action)
 		if left := c.p.Inventory.Give(held, c.p.Held); left.Count > 0 {
 			s.Throw(c.p, left)
@@ -188,6 +198,13 @@ func allayUses(s *Entities, c *click) (done, swings bool) {
 		return true, true
 	}
 	return false, false
+}
+
+// allayTold plays a sound for everybody but the one who has clicked, who hears it already.
+func (s *Entities) allayTold(c *click, name key.Key, pitch float32) {
+	if quiet, _ := c.e.Meta[s.known.silent].(bool); !quiet {
+		s.soundExcept(s.Level(c.e), c.e.Body.Pos, name, s.sourceOf(c.e), allayHands, pitch, c.p.Entity)
+	}
 }
 
 func (s *Entities) allayDoubles(c *click, x *Allay) bool {
@@ -210,7 +227,25 @@ func (s *Entities) allayDoubles(c *click, x *Allay) bool {
 
 // --- what it hears ------------------------------------------------------------------------------------------------------
 
-// HearNote tells the allays around a note block that it has just played.
+// HearMusic lets the allays around a jukebox dance that plays.
+func (s *Entities) HearMusic(l *tick.Level, at geom.BlockPos) {
+	r := s.rooms[l.Index]
+	r.ents.InBox(entity.Grow(entity.Size{Width: 1, Height: 1}.At(middle(at)), allayMusic, allayMusic, allayMusic), func(e *entity.Entity) bool {
+		m, ok := e.Logic.(*Mob)
+		if !ok || m.Dead() {
+			return true
+		}
+		d := blockAt(e.Body.Pos)
+		d.X, d.Y, d.Z = d.X-at.X, d.Y-at.Y, d.Z-at.Z
+		if x, ok := m.Nature.(*Allay); ok && !s.allayDances(e) && d.X*d.X+d.Y*d.Y+d.Z*d.Z <= allayMusic*allayMusic {
+			x.music, x.dances = at, true
+			s.allayDance(e, true)
+		}
+		return true
+	})
+}
+
+// HearNote tells the allays around a note block that it has just played. One to which a note is on its way hears no other.
 func (s *Entities) HearNote(l *tick.Level, at geom.BlockPos) {
 	r, from := s.rooms[l.Index], middle(at)
 	from.Y += 0.5
@@ -223,8 +258,8 @@ func (s *Entities) HearNote(l *tick.Level, at geom.BlockPos) {
 		x, ok := m.Nature.(*Allay)
 		ears := e.Body.Pos
 		ears.Y += float64(s.eye(e))
-		if far := math.Sqrt(between(ears, from)); ok && far <= allayHears && (x.Heeds <= 0 || x.Block == spot) && !s.allayMuffled(r, from, ears) {
-			x.Block, x.Heeds = spot, allayHeeds
+		if far := math.Sqrt(between(ears, from)); ok && x.due <= 0 && far <= allayHears && (x.Heeds <= 0 || x.Block == spot) && !s.allayMuffled(r, from, ears) {
+			x.heard, x.due = spot, max(int32(far), 1)
 			to := nbt.NewCompound().Put("type", "minecraft:entity").Put("source_entity", int32(e.ID)).Put("y_offset", s.eye(e))
 			s.env.Audience.Near(l, from, allayFollows, nil, &out.Particles{
 				Type:    s.data.ID("minecraft:particle_type", "minecraft:vibration"),
@@ -250,46 +285,44 @@ func (s *Entities) allayMuffled(r *room, from, to geom.Vec3) bool {
 	return false
 }
 
-func allayActs(boxes *[]registry.State) func(*thought) {
-	return func(t *thought) {
-		x := t.m.Nature.(*Allay)
-		x.Heeds, x.rests = max(x.Heeds-1, 0), max(x.rests-1, 0)
-		if x.Wait > 0 {
-			if x.Wait--; x.Wait == 0 {
-				t.plan(deed{do: showsItself})
-			}
+func allayActs(t *thought) {
+	x := t.m.Nature.(*Allay)
+	x.Heeds, x.rests = max(x.Heeds-1, 0), max(x.rests-1, 0)
+	if x.due > 0 {
+		if x.due--; x.due == 0 && (x.Heeds <= 0 || x.Block == x.heard) {
+			x.Block, x.Heeds = x.heard, allayHeeds
 		}
-		if t.e.Age%allayHeals == 0 && t.m.Health < float32(t.m.Value(t.w.s.known.maxHealth)) {
-			t.plan(deed{do: mends})
+	}
+	if x.Wait > 0 {
+		if x.Wait--; x.Wait == 0 {
+			t.plan(deed{do: showsItself})
 		}
-		if (t.e.Age+int32(t.e.ID))%allayListens != 0 {
-			return
-		}
-		if _, ok := t.w.s.feeling.(jukeboxes); !ok && !t.w.s.allayDances(t.e) {
-			return
-		}
-		at, ok := t.seek(allayMusic, allayMusic, *boxes)
-		if ok = ok && between(middle(at), t.b.Pos) <= allayMusic*allayMusic; ok || t.w.s.allayDances(t.e) {
-			t.plan(deed{do: allayMoves, at: middle(at), n: float32(switched(ok))})
-		}
+	}
+	if (t.e.Age+1)%allayHeals == 0 && t.m.Health < float32(t.m.Value(t.w.s.known.maxHealth)) {
+		t.plan(deed{do: mends})
+	}
+	if x.dances {
+		t.plan(deed{do: allayListens})
 	}
 }
 
-// allayMoves makes one dance to a jukebox, or stop to.
-func allayMoves(s *Entities, e *entity.Entity, _ *Mob, d *deed) {
-	box, ok := s.feeling.(jukeboxes)
-	if plays := ok && d.n > 0 && box.Plays(s.Level(e), blockAt(d.at)); plays != s.allayDances(e) {
-		s.allayDance(e, plays)
+// allayListens lets one stop to dance when the music is over or too far away.
+func allayListens(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
+	x := m.Nature.(*Allay)
+	far := e.Age%allayChecks == 0 && between(middle(x.music), e.Body.Pos) > allayMusic*allayMusic
+	if box, ok := s.feeling.(jukeboxes); far || !ok || !box.Plays(s.Level(e), x.music) {
+		x.dances = false
+		s.allayDance(e, false)
 	}
 }
 
 // --- items --------------------------------------------------------------------------------------------------------------
 
-// allayHome returns the place that an allay brings items to.
+// allayHome returns the place that an allay brings items to: the eyes of its player, or above its note block.
 func (t *thought) allayHome(x *Allay) (at geom.Vec3, noted, ok bool) {
 	if x.Heeds > 0 && x.Block.Dim == t.w.room.Dim.Key {
 		if state, loaded := t.w.room.Blocks.Get(x.Block.Pos); !loaded || t.w.s.data.BlockOf(state).Key == "minecraft:note_block" {
-			return middle(x.Block.Pos), true, true
+			return middle(geom.BlockPos{X: x.Block.Pos.X, Y: x.Block.Pos.Y + 1, Z: x.Block.Pos.Z}), true, true
 		}
 		x.Heeds = 0
 	}
@@ -300,7 +333,9 @@ func (t *thought) allayHome(x *Allay) (at geom.Vec3, noted, ok bool) {
 	if o == nil || t.player(o.ID) == nil || between(o.Body.Pos, t.b.Pos) > allayFollows*allayFollows {
 		return at, false, false
 	}
-	return o.Body.Pos, false, true
+	at = o.Body.Pos
+	at.Y += float64(t.w.s.eye(o))
+	return at, false, true
 }
 
 // allayLikes reports whether an item is like the one in its hand. Potions have to have the same effects, too.
@@ -344,25 +379,42 @@ func (t *thought) allayFits(o *entity.Entity) bool {
 	return ok && it.forMobs(o) && t.w.s.allayLikes(t.m, it.Stack) && t.w.s.allayRoom(t.opened(), it.Stack) > 0
 }
 
+// allaySpots returns the closest item that it would like to have.
+func (t *thought) allaySpots() (best entity.ID) {
+	if t.m.Gear[MainHand].Count <= 0 {
+		return 0
+	}
+	most := allaySeeks * allaySeeks
+	t.w.room.ents.Around(entity.Grow(geom.AABB{Min: t.b.Pos, Max: t.b.Pos}, allaySeeks, allaySeeks, allaySeeks), func(o *entity.Entity) bool {
+		if far := between(o.Body.Pos, t.b.Pos); far <= most && t.allayFits(o) {
+			best, most = o.ID, far
+		}
+		return true
+	})
+	return best
+}
+
 func allayFetches(rank int8, pace float64) goal {
 	return goal{rank: rank, uses: walks | looks, begin: func(t *thought) bool {
 		x := t.m.Nature.(*Allay)
-		if t.m.Gear[MainHand].Count <= 0 || x.rests > 0 || t.m.mind.dice.below(allayLooks) != 0 {
+		if t.opened() == nil {
 			return false
 		}
-		home, _, ok := t.allayHome(x)
-		if !ok {
+		if x.looks == 0 {
+			x.looks = t.e.Age + t.m.mind.dice.below(allayLooks)
+		}
+		if left := x.looks - t.e.Age; left <= 0 || left > allayLooks { // plugins can make it younger
+			x.looks, x.wants = t.e.Age+allayLooks, t.allaySpots()
+		}
+		if x.wants == 0 || x.rests > 0 {
 			return false
 		}
-		most := math.Inf(1)
-		t.w.room.ents.AroundOf(&t.w.s.known.things, entity.Grow(geom.AABB{Min: home, Max: home}, allaySeeks, allaySeeks, allaySeeks), func(o *entity.Entity) bool {
-			if far := between(o.Body.Pos, t.b.Pos); far < most && between(o.Body.Pos, home) <= allaySeeks*allaySeeks && t.allayFits(o) {
-				x.wants, most = o.ID, far
-			}
-			return true
-		})
+		if _, _, ok := t.allayHome(x); !ok {
+			return false
+		}
 		x.tries, t.m.mind.retry = 0, 0
-		return !math.IsInf(most, 1)
+		o := t.w.room.ents.ByID(x.wants)
+		return o != nil && t.allayFits(o)
 	}, stay: func(t *thought) bool {
 		x := t.m.Nature.(*Allay)
 		o := t.w.room.ents.ByID(x.wants)
@@ -422,14 +474,18 @@ func allayBrings(rank int8, pace float64) goal {
 		bag := t.opened()
 		return bag != nil && bag.Get(0).Count > 0
 	}
-	return goal{rank: rank, uses: walks | looks, begin: func(t *thought) bool {
+	return goal{rank: rank, uses: walks | looks, each: true, begin: func(t *thought) bool {
 		t.m.mind.retry = 0
 		return wants(t)
 	}, stay: wants, run: func(t *thought) {
 		x := t.m.Nature.(*Allay)
-		home, noted, _ := t.allayHome(x)
+		home, noted, ok := t.allayHome(x)
+		if !ok { // it stops when it thinks again
+			return
+		}
 		t.lookAt(home, headTurn)
 		if between(home, t.b.Pos) <= allayThrows*allayThrows {
+			t.halt()
 			t.plan(deed{do: allayGives, at: home, n: float32(switched(noted))})
 		} else {
 			t.allayGoes(home, pace)
@@ -437,28 +493,35 @@ func allayBrings(rank int8, pace float64) goal {
 	}, end: halts}
 }
 
+// allayAims is the speed of what an allay throws to a place, a block above it.
 func (s *Entities) allayAims(e *entity.Entity, to geom.Vec3) geom.Vec3 {
-	from := s.mouth(e)
-	d := geom.Vec3{X: to.X - from.X, Y: to.Y - from.Y, Z: to.Z - from.Z}
-	n := max(math.Sqrt(d.X*d.X+d.Y*d.Y+d.Z*d.Z), 1)
-	return geom.Vec3{X: d.X / n * allayTossed, Y: d.Y / n * allayTossed, Z: d.Z / n * allayTossed}
+	from := e.Body.Pos
+	d := geom.Vec3{X: to.X - from.X, Y: to.Y + 1 - from.Y, Z: to.Z - from.Z}
+	n := max(math.Sqrt(d.X*d.X+d.Y*d.Y+d.Z*d.Z), boxMargin)
+	return geom.Vec3{X: d.X / n * allayTossed, Y: d.Y / n * allayLobbed, Z: d.Z / n * allayTossed}
 }
 
-// allayGives throws everything that it has found. What a plugin takes away is gone, as with all that a being drops.
+// allayGives throws one of what it has found. What a plugin takes away is gone, as with all that a being drops.
 func allayGives(s *Entities, e *entity.Entity, m *Mob, d *deed) {
-	x, r := m.Nature.(*Allay), s.roomOf(e)
-	st := emptyHand(s.Bag(e))
-	if st.Count <= 0 {
+	x, r, bag := m.Nature.(*Allay), s.roomOf(e), s.Bag(e)
+	if bag == nil || bag.Get(0).Count <= 0 {
 		return
 	}
-	o := s.newItem(s.mouth(e), s.allayAims(e, d.at), st, throwDelay)
+	st := bag.Take(0, 1)
+	o := s.newItem(s.mouth(e), s.allayAims(e, d.at), st, pickedAfter)
 	o.Logic.(*Item).Thrower = e.UUID
 	x.rests = allayRests
 	o.Dim = r.Dim.Key
 	if !s.env.Listener.Shedding(e, o) || !alive(o) || !s.release(o, r.Level, o.Logic.(*Item).Stack) || !s.still(r, e, m) {
 		return
 	}
-	s.play(e, "minecraft:entity.allay.item_thrown", 1, allayTunes[s.rand.IntN(len(allayTunes))], true)
+	if quiet, _ := e.Meta[s.known.silent].(bool); !quiet && s.rand.IntN(allaySings) == 0 {
+		name := key.Key("minecraft:entity.allay.item_thrown")
+		s.env.Audience.Near(r.Level, e.Body.Pos, soundReach, nil, &out.Sound{
+			ID: s.data.ID(sounds, name), Name: name, Range: -1, Source: s.sourceOf(e), At: e.Body.Pos, Entity: int32(e.ID), Volume: 1,
+			Pitch: allayTunes[s.rand.IntN(len(allayTunes))], Seed: s.rand.Int64(),
+		})
+	}
 	if p, ok := s.playerOf(r.ents.ByUUID(x.Player)); ok && d.n > 0 {
 		at := x.Block.Pos
 		state, _ := r.Blocks.Get(at)
@@ -483,18 +546,28 @@ func allayStays(rank int8, pace float64) goal {
 
 func allayWanders(rank int8, pace float64) goal {
 	return goal{rank: rank, uses: walks, begin: func(t *thought) bool {
-		if t.w.s.allayDances(t.e) || t.m.mind.dice.below(allayStrolls) != 0 || !t.mayLook() {
+		d := &t.m.mind.dice
+		rests := d.below(allayStrolls) != 0
+		if t.e.Age < allayFresh+2 { // it looks every other tick
+			rests = t.e.Age < allayFresh || d.below(3) == 0
+		}
+		if rests || t.w.s.allayDances(t.e) || !t.mayLook() {
 			return false
 		}
-		to, ok := t.place(allaySide, allayUp, nil)
-		return ok && t.leave(t.skyLow(to, allayHigh), pace)
-	}, stay: walking, end: halts}
-}
-
-// allayBoxes returns the states of jukeboxes with a record.
-func allayBoxes(s *Entities) []registry.State {
-	return slices.DeleteFunc(s.statesOf(func(b *registry.Block, _ registry.ID) bool { return b.Class == "JukeboxBlock" }), func(state registry.State) bool {
-		full, _ := s.data.BlockOf(state).Value(state, "has_record")
-		return full != "true"
-	})
+		fits := func(p geom.BlockPos) geom.BlockPos {
+			if d.below(100) < allayLands {
+				return t.w.paths.Ground(p, 2*deepest)
+			}
+			return p
+		}
+		to, ok := t.roost(allaySide, allayUp, float64(t.b.Rot.Yaw), wingWide, fits)
+		if !ok && t.w.room.leads[t.e.ID] != nil { // often no place in front of it is close enough to its holder
+			to, ok = t.roost(allaySide, allayUp, 0, 180, fits)
+		}
+		if !ok || !t.leave(to, pace) {
+			return false
+		}
+		t.m.Nature.(*Allay).tires = t.e.Age + wingTires + d.below(wingVaries)
+		return true
+	}, stay: func(t *thought) bool { return t.walking() && t.e.Age < t.m.Nature.(*Allay).tires }, end: halts}
 }

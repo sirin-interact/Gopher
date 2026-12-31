@@ -81,7 +81,8 @@ func gathersOne(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	}
 }
 
-// grab takes up to count items off the ground. It returns none when somebody objects or was faster.
+// grab takes up to count items off the ground. It returns none when somebody objects or was faster. They fall down again when somebody takes the being
+// away as soon as they are off the ground.
 func (s *Entities) grab(e *entity.Entity, m *Mob, o *entity.Entity, it *Item, count int32) item.Stack {
 	r, st := s.roomOf(e), it.Stack
 	if !s.rule(r.Level, "minecraft:mob_griefing") || !it.forMobs(o) || m.Still {
@@ -98,7 +99,11 @@ func (s *Entities) grab(e *entity.Entity, m *Mob, o *entity.Entity, it *Item, co
 		s.setStack(o, it, item.Stack{})
 		s.exitAs(o, entity.Killed, Taken)
 	}
-	return st.WithCount(count)
+	if st = st.WithCount(count); !s.still(r, e, m) {
+		s.shed(e, r.Level, o.Body.Pos, s.scattered(), st)
+		return item.Stack{}
+	}
+	return st
 }
 
 // equip gives a being a piece of gear that it drops again in any case. What it wore falls down, or breaks if it came with it.

@@ -18,6 +18,7 @@ type hooks struct {
 	// On a worker.
 	spawns func(w *worker, d dice, at geom.BlockPos) bool // in place of the rule of its class
 	moves  func(t *thought, g gait) bool                  // in place of stride; the drift is in t.drift
+	legs   func(t *thought, speed float64) float64        // the speed that is left to one that wades while it is on land
 	airs   func(t *thought) bool                          // true when it has breathed in its own way
 	falls  func(t *thought)                               // after a fall
 	moved  func(t *thought)                               // after each move, also of a dead body
@@ -61,15 +62,24 @@ type hooks struct {
 
 	roams  medium
 	cruise float64   // blocks per tick at a pace of 1, for each point of its speed, of those that roam freely
+	turns  float32   // degrees that its body turns in a tick, 0 for as many as it likes
+	wings  *wings    // nil for those that glide at the same speed from the start
 	cube   *cube     // nil for all but cubes that are no slimes
 	drifts bool      // currents carry it although it roams freely
 	strict bool      // in the water it keeps to the places of its way, and swims in its moves hook
+	nudges bool      // it swims up to the very one who holds food
+	halts  bool      // it comes no closer to its victim than it has to
+	lifts  bool      // its ways in the water end above the ground
+	tamely bool      // strict only while it is after somebody in the water, else it walks there like on land
 	slack  bool      // it gets to these places also from a little farther away, and goes up or down before it goes to a side
 	airy   bool      // its ways in the water may end right above it
 	tires  bool      // before 26.4 it gives a way up after a while
 	flings bool      // its hit throws others in a way of its own
+	alert  bool      // reconsiders its goals in every tick
+	ghasts bool      // hunts ghasts, too
 	hurry  float64   // how much faster its babies are, as a share
 	soft   float32   // damage of a fall that it does not feel
+	nods   float32   // degrees per tick by which its head gets level again, of those that look straight up and down
 	rides  *riding   // nil: nobody rides it by hand
 	dreads key.Key   // tag of the damage it runs from, "" for the usual one
 	wares  []key.Key // sets of offers of one that trades without a job
@@ -133,6 +143,9 @@ func (t *thought) moves(g gait, d *drift) bool {
 	}
 	t.drift = *d // d itself has to stay off the heap
 	var ok bool
+	if k.wings != nil && k.moves == nil {
+		return t.soar(g)
+	}
 	if k.moves != nil {
 		ok = k.moves(t, g)
 	} else {
@@ -299,6 +312,13 @@ func (s *Entities) poses(e *entity.Entity, m *Mob, pose uint8) {
 // mark sets a metadata field that not every version has.
 func (s *Entities) mark(e *entity.Entity, class, field string, v any) {
 	e.Set(s.Types.Of(e.Type, class, field), v)
+}
+
+// hint is mark for a field that clients know without being told while it is as usual.
+func (s *Entities) hint(e *entity.Entity, class, field string, v, usual any) {
+	if slot := s.Types.Of(e.Type, class, field); int(slot) < len(e.Meta) && (v != usual || e.Meta[slot] != nil) {
+		e.Set(slot, v)
+	}
 }
 
 // emit shows an event of the game that not every version has.
