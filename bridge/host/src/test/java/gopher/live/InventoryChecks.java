@@ -486,6 +486,55 @@ final class InventoryChecks {
         inventory.clear();
     }
 
+    public static void confirmedSlotWritesKeepTheReading() {
+        Inventory inventory = Bukkit.createInventory(null, 9);
+        inventory.setItem(1, stones(2));
+        int id = ((HostInventory) inventory).id();
+        try {
+            gopher.link.TestRegion.shelfRevision(Live.region(), id, 1);
+            ItemStack held = inventory.getContents()[1];
+            Lent.lender(new Lent.Lender() {
+                private int changes;
+
+                @Override
+                public void hurry() {}
+
+                @Override
+                public void collect(boolean isLast) {}
+
+                @Override
+                public void changed() {
+                    long next = Live.region().shelfRevision(id) + 1;
+                    if (++changes == 4) {
+                        // A second change took place before the write returned.
+                        Live.core().invSet(id, 2, Stacks.toWire(stones(9)));
+                        next++;
+                    }
+                    gopher.link.TestRegion.shelfRevision(Live.region(), id, next);
+                }
+            });
+            held.setAmount(3);
+            List<Integer> calls = core.record();
+            same(stones(3), inventory.getItem(1));
+            same(stones(3), inventory.getStorageContents()[1]);
+            same(List.of(), calls);
+            held.setAmount(0);
+            calls = core.record();
+            same(null, inventory.getContents()[1]);
+            same(List.of(), calls);
+            held.setAmount(2);
+            calls = core.record();
+            same(stones(2), inventory.getItem(1));
+            same(List.of(), calls);
+            held.setAmount(5);
+            same(stones(9), inventory.getContents()[2]);
+            same(stones(5), inventory.getItem(1));
+        } finally {
+            Lent.lender(null);
+            gopher.link.TestRegion.shelfRevision(Live.region(), id, 0);
+        }
+    }
+
     public static void customInventoryReadsFollowTheCounter() {
         Inventory inventory = Bukkit.createInventory(null, 9);
         int id = ((HostInventory) inventory).id();
