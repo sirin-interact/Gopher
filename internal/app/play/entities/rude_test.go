@@ -259,19 +259,21 @@ func TestKilledByTheWayOfAHit(t *testing.T) {
 		equal(t, asked+": health in its next life", p.Health, float32(20))
 	}
 
-	e, m := b.put("zombie", 2.5, 64, 0.5)
-	m.Absorption, x.deaths = 4, 0
-	b.env.Count = func(_ *entity.Entity, _, name key.Key, _ int64) {
-		if name == "minecraft:damage_dealt_absorbed" {
-			b.env.Count = nil
-			b.Kill(e)
+	for _, damage := range []float32{100, 1} { // more than absorption takes, and less
+		e, m := b.put("zombie", 2.5, 64, 0.5)
+		m.Absorption, x.deaths = 4, 0
+		b.env.Count = func(_ *entity.Entity, _, name key.Key, _ int64) {
+			if name == "minecraft:damage_dealt_absorbed" {
+				b.env.Count = nil
+				b.Kill(e)
+			}
 		}
+		b.hits(p, e, damage)
+		equal(t, "counted", b.env.Count == nil, true)
+		equal(t, "deaths of a being because of a statistic", x.deaths, 1)
 	}
-	b.hits(p, e, 100)
-	equal(t, "counted", b.env.Count == nil, true)
-	equal(t, "deaths of a being because of a statistic", x.deaths, 1)
 
-	e, m = b.put("zombie", 2.5, 64, 0.5)
+	e, m := b.put("zombie", 2.5, 64, 0.5)
 	m.Absorption, x.deaths = 4, 0
 	b.env.Count = func(_ *entity.Entity, _, name key.Key, _ int64) {
 		if name == "minecraft:damage_dealt_absorbed" {
@@ -447,6 +449,23 @@ func TestTakenBeforeItWearsOff(t *testing.T) {
 		name := string(b.data.Items[c.st.Item].Key)
 		equal(t, name+", worn and on the ground", [2]int32{m.Gear[c.slot].Count, b.dropped()[name]}, [2]int32{0, 1})
 	}
+
+	e, m := b.put("zombie", 0.5, 64, 0.5)
+	m.Gear[Head] = b.stack("iron_helmet", 1)
+	bare := b.Save(e)
+	bare.Delete("equipment")
+	told := false
+	x.at, x.does = "scuffing", func(*entity.Entity) {
+		if err := b.Rewrite(e, bare); err != nil {
+			t.Error(err)
+		}
+		x.at, x.does = "dressed", func(*entity.Entity) { told = true }
+	}
+	for range 40 {
+		feelsTheSun(b.Entities, e, m, nil)
+	}
+	equal(t, "heard of the helmet that wears off", x.at, "dressed")
+	equal(t, "one without a helmet puts it on", told, false)
 }
 
 // TestGolemsThatAreRobbedAtAChest has a plugin that takes away what a golem holds as soon as the first part of it is in a chest.
@@ -503,12 +522,15 @@ func TestTheDeadTakeNothing(t *testing.T) {
 	b.gather(b.rooms[0], p)
 	equal(t, "killed: diamonds on the ground", b.dropped()["minecraft:diamond"], int32(1))
 
-	b, _ = newRude(t)
+	b, x = newRude(t)
 	b.rules.difficulty = hard
 	p, _ = b.join("Anna", 0.5, 64, 0.5)
 	b.DropItem(b.level, p.Body.Pos, geom.Vec3{}, b.stack("diamond", 1), 0)
 	p.Health, p.Food = 1, Food{timer: healTicks - 1}
+	asked := false
+	x.at, x.does = "picking", func(*entity.Entity) { asked = true }
 	b.pass(1)
+	equal(t, "starved: is asked to pick something up", asked, false)
 	equal(t, "starved: is dead", p.Dead(), true)
 	equal(t, "starved: diamonds on the ground", b.dropped()["minecraft:diamond"], int32(1))
 }

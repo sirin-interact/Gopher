@@ -281,7 +281,7 @@ func (s *Entities) trade(p *Player, e *entity.Entity, m *Mob, x *Villager) bool 
 	if s.env.Shops == nil {
 		return false
 	}
-	if p.gone() || !s.still(r, e, m) || shopOf(m) != x { // others have heard of the statistic and of the offers
+	if p.gone() || !s.still(r, e, m) { // others have heard of the statistic and of the offers
 		return false
 	}
 	s.haggle(x, p.UUID)

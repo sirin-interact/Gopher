@@ -428,10 +428,9 @@ func (s *Entities) Walk(p *Player, to geom.Vec3, ground bool) bool {
 	if p.tread(s, d); !stays(to) {
 		return false
 	}
-	if s.fall(r, e, &p.Living, d); !stays(to) {
-		return false
+	if s.fall(r, e, &p.Living, d); s.in(r, e) && !p.Dead() {
+		s.crash(r, p, d)
 	}
-	s.crash(r, p, d)
 	return stays(to)
 }
 
