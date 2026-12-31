@@ -30,7 +30,7 @@ func (t *thought) fair(o *entity.Entity) *entity.Entity {
 		}
 		return o
 	case *Mob:
-		if _, ghast := l.Nature.(*Ghast); !ghast && !l.Dead() && !l.Invulnerable { // nobody hunts ghasts
+		if _, ghast := l.Nature.(*Ghast); (!ghast || t.m.kind.ghasts) && !l.Dead() && !l.Invulnerable { // hardly anybody hunts ghasts
 			return o
 		}
 	case *Mannequin:

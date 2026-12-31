@@ -38,6 +38,7 @@ const (
 	beeWeakens = 5    // ticks between two chances to die of it
 	beeFlowers = 5    // blocks
 	beeLooks   = 10   // one of so many times it looks for a flower
+	beeNods    = 20   // degrees per tick
 	beeHover   = 0.6  // blocks above the ground of a flower
 	beeSways   = 0.66
 	beeSway    = 25 // ticks
@@ -114,7 +115,7 @@ func beeKind(lore *beeLore) *species {
 	}
 	k.costs[path.Fire], k.costs[path.NearWater] = -1, 16
 	k.roams, k.cruise = flies, beeCruise
-	k.uses, k.wards, k.wounded = beeUses, beeWards, beeHurt
+	k.uses, k.wards, k.wounded, k.slips, k.nods = beeUses, beeWards, beeHurt, true, beeNods
 	return k
 }
 

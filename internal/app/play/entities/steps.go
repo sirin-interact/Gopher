@@ -85,7 +85,11 @@ func (t *thought) splashes() {
 	m := t.m
 	wet := m.fluids.Water > 0
 	if wet && m.dry && !m.Dead() && m.kind.strokes == nil && !t.strokes() {
-		t.plan(deed{do: paddles, name: ".splash", n: splashOf(t.e.Body.Vel)})
+		loud := m.dives
+		if t.w.s.data.Version.Data > version263 {
+			loud = splashOf(t.e.Body.Vel)
+		}
+		t.plan(deed{do: paddles, name: ".splash", n: loud})
 	}
 	m.dry = !wet
 }

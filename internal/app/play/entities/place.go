@@ -293,8 +293,13 @@ func (s *Entities) Teleport(e *entity.Entity, to Place, cause string) *entity.En
 	if e = s.Move(e, to); !alive(e) {
 		return nil
 	}
+	if cause == byCommand && e.Body.Vel.Y != 0 {
+		edit(e, func(b *entity.Body) { b.Vel.Y = 0 })
+	}
 	return e
 }
+
+const byCommand = "COMMAND" // why something is teleported
 
 const quickest = 50 // blocks per tick in one direction
 

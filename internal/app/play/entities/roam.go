@@ -128,7 +128,8 @@ func (t *thought) headway() float64 {
 	if t.free() {
 		return pace * t.m.kind.cruise
 	}
-	return pace * min(pace, 1)
+	legs := float32(pace) // some get on just as fast as that
+	return float64(legs * min(legs, 1))
 }
 
 // float is stride for those that move freely.
@@ -166,7 +167,7 @@ func (t *thought) float(g gait) bool {
 		return false
 	}
 	if k.roams == wades {
-		t.hopOut(height)
+		t.hopOut(height, true)
 	}
 	return true
 }

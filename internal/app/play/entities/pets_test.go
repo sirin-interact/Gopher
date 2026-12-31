@@ -3022,15 +3022,15 @@ func TestPetsDoNotAllocate(t *testing.T) {
 			for _, e := range b.of("fox") {
 				slept = slept || e.Logic.(*Mob).Nature.(*Fox).bits == foxSleeps
 			}
+			for _, e := range b.of("cat") {
+				slept = slept || e.Logic.(*Mob).Nature.(*Cat).pose == catLies
+			}
 		}
 		for _, e := range b.all() {
 			if m, ok := e.Logic.(*Mob); ok {
 				if wolf, ok := m.Nature.(*Wolf); ok && wolf.Until != calm {
 					b.exit(e, entity.Discarded) // others hear in every tick for how long it stays angry
-					continue
 				}
-				cat, _ := m.Nature.(*Cat)
-				slept = slept || cat != nil && cat.pose == catLies
 			}
 		}
 		if x.dark != 0 || len(names) == 1 { // cats and ocelots do not sleep by day
