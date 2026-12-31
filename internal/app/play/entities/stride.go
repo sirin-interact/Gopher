@@ -5,6 +5,8 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
 // gait is how a being wants to move in one tick, seen from the direction it faces.
@@ -195,7 +197,16 @@ func (s *Entities) holdsOn(r *room, m *Mob, b *entity.Body) bool {
 		return true
 	}
 	state, _ := r.Blocks.Get(blockAt(b.Pos))
-	return s.touches[s.data.States[state].Block].kind == hold
+	return s.touches[s.data.States[state].Block].kind == hold || s.goesOn(r.Blocks, blockAt(b.Pos), state)
+}
+
+// goesOn reports whether a block is an open trapdoor that goes on where a ladder ends.
+func (s *Entities) goesOn(b world.Blocks, p geom.BlockPos, state registry.State) bool {
+	if !s.touches[s.data.States[state].Block].lid || s.property(state, "open") != "true" {
+		return false
+	}
+	below, _ := b.Get(beside(p, geom.Down))
+	return s.data.BlockOf(below).Class == "LadderBlock" && s.property(below, "facing") == s.property(state, "facing")
 }
 
 // wadesAt returns the depth up to which somebody with such eyes walks through water.
