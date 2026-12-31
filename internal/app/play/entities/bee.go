@@ -295,7 +295,7 @@ func beeStings(rank int8, pace float64) goal {
 	wants := func(t *thought) bool { return t.prey() != nil && !t.m.Nature.(*Bee).Stung }
 	return goal{name: "bee_attack", rank: rank, uses: walks | looks, each: true, begin: func(t *thought) bool {
 		x := t.m.Nature.(*Bee)
-		if t.e.Age < x.musters {
+		if left := x.musters - t.e.Age; left > 0 && left <= beeMusters { // plugins can make it younger
 			return false
 		}
 		if x.musters = t.e.Age + beeMusters; !wants(t) {

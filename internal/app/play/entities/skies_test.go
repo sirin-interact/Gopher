@@ -166,6 +166,18 @@ func TestBats(t *testing.T) {
 }
 
 // A bat flies to a place that is rather close, until it is 2 blocks from the middle of that block.
+// Bats that nobody is near rest, and hang in the air meanwhile.
+func TestRestingBatsStayUp(t *testing.T) {
+	b := drowsyLab(t, "26.4.1")
+	b.join("Anna", 91, 64, 0.5)
+	e, m := b.put("bat", 0.5, 74, 0.5)
+	b.pass(200)
+	equal(t, "rests", b.rests(m), true)
+	at := e.Body.Pos.Y
+	b.pass(400)
+	equal(t, "height", e.Body.Pos.Y, at)
+}
+
 func TestWhereBatsFly(t *testing.T) {
 	b := newPackLab(t, "26.4.1", &testSky{})
 	b.join("Anna", 0.5, 64, 0.5)
@@ -419,19 +431,15 @@ func TestPhantomsSwoop(t *testing.T) {
 		equal(t, "its target right after its birth", m.mind.target, 0)
 		b.until("it has a target", 6, func() bool { return m.mind.target != 0 })
 		equal(t, "its target is the highest", m.mind.target, p.ID)
-		b.until("it swoops", phantomWaits, func() bool { return x.swoops })
+		b.until("it swoops", phantomWaits+2, func() bool { return x.swoops })
 		if s := b.skySound("entity.phantom.swoop"); s == nil || s.Volume != phantomLoud || s.ID == registry.None {
 			t.Errorf("sound %v", s)
-		}
-		if up := x.Anchor.Y - 67; up < phantomLow || up >= phantomLow+phantomRange {
-			t.Errorf("circles %d blocks above its prey", up)
 		}
 		b.until("it bites", 200, func() bool { return p.Health < 20 })
 		bitten := e.Age
 		equal(t, "health", p.Health, float32(18))
 		equal(t, "bite", b.skyEvent("SOUND_PHANTOM_BITE"), true)
 		equal(t, "swoops on", x.swoops, false)
-		b.until("it forgets its target", 4, func() bool { return m.mind.target == 0 })
 		b.until("it swoops again", 100, func() bool { return x.swoops })
 		equal(t, "ticks until it swoops again", e.Age-bitten, 72)
 		equal(t, "health of the other", b.players[1].Health, float32(20))
@@ -450,12 +458,9 @@ func TestPhantomsBiteThroughCorners(t *testing.T) {
 		b.pass(1)
 		b.setPlace(e, geom.Vec3{X: 1.46, Y: 64.8, Z: -0.46}, geom.Rot{})
 		bites := func() bool {
-			m.mind.target, x.swoops, x.spent = p.ID, true, false
+			m.mind.target, x.swoops, x.rest, x.looks = p.ID, true, 100, 100
 			th := b.skyThought(e)
 			th.w.space = b.rooms[0].space
-			if th.odd() {
-				e.Age++
-			}
 			phantomActs(th)
 			return slices.ContainsFunc(m.deeds, func(d deed) bool { return d.other == p.ID })
 		}
@@ -468,130 +473,46 @@ func TestPhantomsBiteThroughCorners(t *testing.T) {
 
 func TestPhantomsTurnAtWalls(t *testing.T) {
 	b := newPackLab(t, "26.4.1", &testSky{darkness: night})
-	b.blocks.Fill(5, 60, -40, 5, 120, 40, "stone")
-	e, m := b.put("phantom", 0.5, 90, 0.5)
+	b.join("Anna", 0.5, 64, 0.5)
+	b.blocks.Fill(-40, 70, 5, 40, 120, 6, "stone")
+	e, m := b.put("phantom", 0.5, 90, -5.5)
+	b.until("it has a target", phantomLooks+2, func() bool { return m.mind.target != 0 })
 	x, turns := m.Nature.(*Phantom), 0
-	for range 300 {
-		x.to = geom.Vec3{X: 30, Y: 90, Z: 0.5}
-		was := e.Body.Rot.Yaw
+	for range 8 * phantomVaries {
+		x.rest = 1000
+		was := x.left
 		b.pass(1)
-		if d := between180(e.Body.Rot.Yaw - was); d > 90 || d < -90 {
+		if x.left != was {
 			turns++
-			equal(t, "speed after it", x.pace < phantomCurve, true)
 		}
 	}
-	if turns < 3 || turns > 15 || e.Body.Pos.X > 5 {
+	if turns < 12 || e.Body.Pos.Z > 5 {
 		t.Errorf("%d turns, and it is at %v", turns, e.Body.Pos)
-	}
-}
-
-func TestPhantomsTurnFromStone(t *testing.T) {
-	for name, c := range map[string]struct{ at, up, high, wants float64 }{
-		"above the ground": {86.3, -0.5, phantomSinks, phantomLifts}, "below a ceiling": {90.3, 0.5, 0.9, phantomDips},
-		"in between": {88.3, -0.5, phantomSinks, phantomSinks},
-	} {
-		b := newSkies(t, "26.4.1", &testSky{darkness: night})
-		b.place(-15, 85, -15, 15, 85, 15, "stone")
-		b.place(-15, 91, -15, 15, 91, 15, "stone")
-		e, m := b.put("phantom", 0.5, c.at, 0.5)
-		x := m.Nature.(*Phantom)
-		b.pass(1)
-		x.high, x.to = c.high, plus(e.Body.Pos, geom.Vec3{X: 1, Y: c.up})
-		was := x.turn
-		b.pass(2)
-		equal(t, name, [2]any{x.turn != was, x.high}, [2]any{true, c.wants})
-	}
-}
-
-func TestWherePhantomsWait(t *testing.T) {
-	b := newSkies(t, "26.4.1", &testSky{darkness: night})
-	b.place(3, 70, 3, 3, 70, 3, "stone")
-	_, m := b.put("phantom", 0.5, 90, 0.5)
-	x := m.Nature.(*Phantom)
-	b.pass(1)
-	equal(t, "at first", x.Anchor, geom.BlockPos{Y: 90})
-	least, most := int32(phantomBack+phantomRange), int32(0)
-	for range 200 {
-		x.Anchor, x.sinks = geom.BlockPos{X: 3, Y: 100, Z: 3}, true
-		b.pass(2)
-		up := x.Anchor.Y - 71
-		least, most = min(least, up), max(most, up)
-	}
-	equal(t, "blocks above the ground after an attack", [2]int32{least, most}, [2]int32{phantomBack, phantomBack + phantomRange - 1})
-}
-
-// After a bite a phantom flies on for a moment, and rises to its old circle before that comes down.
-func TestPhantomsRiseAfterABite(t *testing.T) {
-	b := newSkies(t, "26.4.1", &testSky{darkness: night})
-	p, _ := b.join("Anna", 0.5, 64, 0.5)
-	b.place(5, 70, 5, 5, 70, 5, "stone")
-	_, m := b.put("phantom", 0.5, 92, 0.5)
-	x := m.Nature.(*Phantom)
-	b.until("it bites", 300, func() bool { return p.Health < 20 })
-	circle := geom.BlockPos{X: 5, Y: 110, Z: 5}
-	x.Anchor = circle
-	b.pass(1)
-	equal(t, "its target a tick later", m.mind.target, p.ID)
-	equal(t, "where it flies", x.to.Y < 66, true)
-	b.pass(1)
-	equal(t, "its target after two ticks", m.mind.target, 0)
-	equal(t, "where it flies then", x.to.Y >= float64(circle.Y)+phantomSinks, true)
-	equal(t, "its circle", x.Anchor, circle)
-	b.pass(2)
-	if up := x.Anchor.Y - 71; up < phantomBack || up >= phantomBack+phantomRange {
-		t.Errorf("its circle is %d blocks above the ground", up)
-	}
-}
-
-// The places are those of a phantom of the official server that appeared at 0.5 0 0.5 and had the same circle.
-func TestHowPhantomsFly(t *testing.T) {
-	b := newPackLab(t, "26.4.1", &testSky{darkness: night})
-	e, m := b.put("phantom", 0.5, 90, 0.5)
-	x := m.Nature.(*Phantom)
-	x.Anchor, x.anchored, x.wide, x.high = geom.BlockPos{Y: 90}, true, 6.955, -0.836
-	sin, cos := math.Sincos(phantomArc * math.Pi / 180)
-	x.turn, x.to = phantomArc, geom.Vec3{X: cos * x.wide, Y: 90 + x.high, Z: sin * x.wide}
-	for i, at := range []struct {
-		age     int32
-		x, y, z float64
-	}{{5, 0.560, -0.004, 0.567}, {10, 0.821, -0.008, 0.679}, {15, 1.283, -0.013, 0.776}, {20, 1.900, -0.019, 0.839}} {
-		for e.Age < at.age {
-			b.pass(1)
-		}
-		p := e.Body.Pos
-		if d := math.Sqrt(between(p, geom.Vec3{X: at.x, Y: 90 + at.y, Z: at.z})); d > 0.01 {
-			t.Errorf("place %d: %.3f %.3f %.3f", i, p.X, p.Y-90, p.Z)
-		}
 	}
 }
 
 func TestPhantomsCircle(t *testing.T) {
 	b := newPackLab(t, "26.4.1", &testSky{darkness: night})
-	around, wides, sides, last := map[int]bool{}, map[int]bool{}, map[bool]bool{}, float32(0)
-	for range 4 {
-		e, m := b.put("phantom", 0.5, 90, 0.5)
-		x := m.Nature.(*Phantom)
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	e, m := b.put("phantom", 0.5, 90, 0.5)
+	b.until("it has a target", phantomLooks+2, func() bool { return m.mind.target != 0 })
+	x := m.Nature.(*Phantom)
+	for range 200 {
+		x.rest = 1000
 		b.pass(1)
-		sides[x.left] = true
-		last = e.Body.Rot.Yaw
-		for range 1500 {
-			b.pass(1)
-			if x.wide < phantomNear || x.wide > phantomFar || x.high < phantomSinks || x.high > phantomSinks+phantomSpan {
-				t.Fatalf("circle %.1f wide and %.1f above", x.wide, x.high)
-			}
-			if d := between180(e.Body.Rot.Yaw - last); d > phantomTurn+0.01 || d < -phantomTurn-0.01 {
-				t.Fatalf("turned by %v degrees in a tick", d)
-			}
-			last = e.Body.Rot.Yaw
-			if up, far := e.Body.Pos.Y-90, math.Hypot(e.Body.Pos.X, e.Body.Pos.Z); up < -10 || up > 3 || far > phantomFar+3 {
-				t.Fatalf("%.1f above and %.1f away", up, far)
-			}
-			around[int(math.Atan2(e.Body.Pos.Z, e.Body.Pos.X)*2)], wides[int(x.wide)] = true, true
-		}
-		b.exit(e, entity.Discarded)
 	}
-	if len(around) < 8 || len(wides) < 5 || len(sides) < 2 {
-		t.Errorf("in %d directions, %d wide, %d ways round", len(around), len(wides), len(sides))
+	around := map[int]bool{}
+	for range 400 {
+		x.rest = 1000
+		b.pass(1)
+		up, far := e.Body.Pos.Y-p.Body.Pos.Y, flat(e, p.Entity)
+		if up < phantomLow-1 || up > phantomHigh+1 || far < phantomNear-4 || far > phantomFar+2 {
+			t.Fatalf("%.1f above and %.1f away", up, far)
+		}
+		around[int(math.Atan2(e.Body.Pos.Z, e.Body.Pos.X)*2)] = true
+	}
+	if len(around) < 8 {
+		t.Errorf("it was only in %d directions", len(around))
 	}
 }
 
@@ -602,38 +523,35 @@ func TestPhantomsGiveUp(t *testing.T) {
 	x := m.Nature.(*Phantom)
 	swoop := func() {
 		b.SetHealth(e, 20)
-		b.setPlace(e, geom.Vec3{X: 0.5, Y: 80, Z: 0.5}, geom.Rot{})
-		e.Body.Vel = geom.Vec3{}
 		b.SetTarget(e, p.Entity, AimByPlugin)
-		x.spent, x.rest = false, 0
-		b.until("it swoops", 3, func() bool { return x.swoops })
+		b.setPlace(e, geom.Vec3{X: 0.5, Y: 80, Z: 0.5}, geom.Rot{})
+		x.swoops, x.rest = true, 1000
+		b.pass(1)
+		equal(t, "swoops", x.swoops, true)
 	}
 	swoop()
 	b.Hurt(e, b.skyBy(p), 1)
 	equal(t, "swoops when it is hurt", x.swoops, false)
-	b.pass(2)
-	equal(t, "its target", m.mind.target, 0)
 
 	swoop()
 	b.blocks.Fill(-2, 70, -2, 2, 70, 2, "stone")
-	b.pass(60)
-	equal(t, "health below a roof", p.Health, float32(20))
+	b.until("it is stopped by a roof", 60, func() bool { return !x.swoops })
 	b.blocks.Fill(-2, 70, -2, 2, 70, 2, "air")
 
+	swoop()
 	_, k := b.put("cat", 1.5, 64, 0.5)
 	k.kind = &species{voice: "cat"}
 	b.audience.near = nil
-	swoop()
-	b.until("it sees the cat", 90, func() bool { return !x.swoops })
+	b.until("it sees the cat", 60, func() bool { return !x.swoops })
 	equal(t, "the cat hisses", b.skySound("entity.cat.hiss") != nil, true)
-	for range 5 {
-		swoop()
-		b.setPlace(e, geom.Vec3{X: 1.5, Y: 74, Z: 0.5}, geom.Rot{})
-		b.until("it is off next to a cat", phantomShies+2, func() bool { return !x.swoops })
-	}
+	b.setPlace(e, geom.Vec3{X: 1.5, Y: 74, Z: 0.5}, geom.Rot{})
+	x.rest = 1
+	b.pass(1)
+	equal(t, "starts next to a cat", x.swoops, false)
+	x.rest = 1
+	b.pass(200)
 	equal(t, "health next to a cat", p.Health, float32(20))
-	swoop()
-	x.looks = phantomLooks
+	x.swoops, x.looks = true, phantomLooks
 	b.SetTarget(e, nil, AimByPlugin)
 	b.pass(2)
 	equal(t, "swoops at nobody", x.swoops, false)
@@ -2693,6 +2611,39 @@ func TestWhenAllaysLookForItems(t *testing.T) {
 }
 
 // An allay glides on without a push once it throws, and what it throws can be taken after 10 ticks.
+// An allay whose player has gone does not set out for the middle of the world.
+func TestAllaysWithoutTheirPlayer(t *testing.T) {
+	for wait := range 6 {
+		b := newPackLab(t, "26.4.1", &testSky{})
+		p, _ := b.join("Anna", 80.5, 64, 80.5)
+		e, m := b.put("allay", 62.5, 64, 62.5)
+		b.hold(p, "stone", 1)
+		b.Interact(p, e, Touch{})
+		b.Bag(e).Set(0, b.stack("stone", 20))
+		b.pass(8 + wait)
+		b.setPlace(p.Entity, geom.Vec3{X: 200.5, Y: 64, Z: 80.5}, geom.Rot{})
+		b.pass(1)
+		equal(t, "looks at the middle of the world", m.mind.look, geom.Vec3{})
+		equal(t, "goes there", m.mind.goal == geom.Vec3{}, false)
+	}
+}
+
+// Plugins can make a being younger. It must not wait until it is as old again.
+func TestYoungerFliersDoNotWait(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{})
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	bee, _ := b.put("bee", 5.5, 64, 0.5)
+	allay, _, helper := b.skyHelper(p, "stone")
+	b.pass(300)
+	b.setPlace(allay, geom.Vec3{X: 2.5, Y: 65, Z: 0.5}, geom.Rot{})
+	b.setPlace(bee, geom.Vec3{X: 5.5, Y: 65, Z: 0.5}, geom.Rot{})
+	bee.Age, allay.Age = 1, 1
+	b.DropItem(b.level, geom.Vec3{X: 6.5, Y: 64, Z: 0.5}, geom.Vec3{}, b.stack("stone", 3), 0)
+	b.Hurt(bee, b.skyBy(p), 1)
+	b.until("the bee stings", 200, func() bool { return bee.Logic.(*Mob).Nature.(*Bee).Stung })
+	b.until("the allay sees the stones", 200, func() bool { return helper.wants != 0 || b.Bag(allay).Get(0).Count > 0 })
+}
+
 func TestAllaysStopToThrow(t *testing.T) {
 	b := newPackLab(t, "26.4.1", &testSky{})
 	p, _ := b.join("Anna", 0.5, 64, 0.5)

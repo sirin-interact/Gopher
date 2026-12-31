@@ -151,7 +151,9 @@ func batMoves(t *thought, _ gait) bool {
 		keeps = swimDrag
 	}
 	b.Vel = overlay(b.Vel, keeps, airDrag*batHover, keeps)
-	b.Vel.Y -= t.m.power(&t.w.s.known).gravity * airDrag * batHover
+	if !t.sleeps { // one that rests flaps no wings, and hangs in the air
+		b.Vel.Y -= t.m.power(&t.w.s.known).gravity * airDrag * batHover
+	}
 	return true
 }
 

@@ -54,7 +54,7 @@ const (
 )
 
 // allayTunes are the pitches of its throws.
-var allayTunes = [...]float32{0.5625, 0.625, 0.75, 0.9375, 1, 1, 1.125, 1.25, 1.5, 1.875, 2, 2.25, 2.5, 3, 3.75, 4}
+var allayTunes = [...]float32{0.375, 0.5625, 0.625, 0.75, 1, 1.125, 1.25, 1.5, 1.875, 2, 2.25}
 
 // Allay is what only allays have.
 type Allay struct {
@@ -427,7 +427,7 @@ func allayFetches(rank int8, pace float64) goal {
 		if x.looks == 0 {
 			x.looks = t.e.Age + t.m.mind.dice.below(allayLooks)
 		}
-		if t.e.Age >= x.looks {
+		if left := x.looks - t.e.Age; left <= 0 || left > allayLooks { // plugins can make it younger
 			x.looks, x.wants = t.e.Age+allayLooks, t.allaySpots()
 		}
 		if x.wants == 0 || x.rests > 0 {
@@ -503,7 +503,10 @@ func allayBrings(rank int8, pace float64) goal {
 		return wants(t)
 	}, stay: wants, run: func(t *thought) {
 		x := t.m.Nature.(*Allay)
-		home, noted, _ := t.allayHome(x)
+		home, noted, ok := t.allayHome(x)
+		if !ok { // it stops when it thinks again
+			return
+		}
 		t.lookAt(home, headTurn)
 		if between(home, t.b.Pos) <= allayThrows*allayThrows {
 			t.halt()

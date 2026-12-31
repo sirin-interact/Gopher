@@ -1,6 +1,8 @@
 package entities
 
 import (
+	"math"
+
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -26,6 +28,20 @@ func skies() batch {
 func (t *thought) skyOpen(p geom.BlockPos) bool {
 	state, ok := t.w.room.Blocks.Get(p)
 	return ok && t.w.s.data.States[state].Flags&registry.Air != 0
+}
+
+// skyHeads turns the speed of a being that float moves towards a place.
+func (t *thought) skyHeads(to geom.Vec3, pace, eager float64) {
+	b := t.b
+	way := geom.Vec3{X: to.X - b.Pos.X, Y: to.Y - b.Pos.Y, Z: to.Z - b.Pos.Z}
+	far := math.Sqrt(between(to, b.Pos))
+	if far < boxMargin {
+		return
+	}
+	pace = min(pace, far) / far
+	v := geom.Vec3{X: b.Vel.X + (way.X*pace-b.Vel.X)*eager, Y: b.Vel.Y + (way.Y*pace-b.Vel.Y)*eager, Z: b.Vel.Z + (way.Z*pace-b.Vel.Z)*eager}
+	b.Rot.Yaw = turned(geom.Rot{Yaw: yawTo(v)}).Yaw
+	b.Vel = overlay(v, 1/glideKeeps, 1/glideKeeps, 1/glideKeeps)
 }
 
 func skySpot(c *nbt.Compound, name string) (at geom.BlockPos, ok bool) {
