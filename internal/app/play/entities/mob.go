@@ -300,7 +300,7 @@ func (t *thought) live() {
 
 // hold is what remains of a tick for a being without a will of its own: nothing moves it, and it does not even fall.
 func (t *thought) hold() {
-	speed := overlay(t.b.Vel, airDrag, airDrag, airDrag)
+	speed := t.b.Vel
 	f := t.w.feel(t.e, &drift{}, geom.Vec3{})
 	if t.m.grip = f.grip; f.noticed {
 		t.plan(deed{do: feelsBlocks})

@@ -242,3 +242,63 @@ func TestNoVisitorsOutside(t *testing.T) {
 		}
 	}
 }
+
+// An end portal is between 3/8 and 3/4 of its block high. The heights and speeds were tried on the official servers, too.
+func TestEndPortalsLeaveWhatLiesBelow(t *testing.T) {
+	everyVersion(t, func(t *testing.T, b *lab) {
+		feels := &bobberFeels{asks: b.data.ID("minecraft:block", "minecraft:end_portal")}
+		b.SetFeeling(feels)
+		b.blocks.Fill(-3, 63, -3, 3, 63, 3, "obsidian")
+		b.blocks.Fill(-3, 64, -3, 3, 64, 3, "end_portal")
+		for _, c := range []struct {
+			height, down float64
+			want         bool
+		}{
+			{0, 0, false}, {0.12, 0, false}, {0.14, 0, true}, {0.74, 0, true}, {0.75, 0, false},
+			{0.9, 0.4, true}, {0.9, 0.9, true}, {2, 2, true}, {3, 3, true}, {0.9, -0.1, false}, // the way of the whole tick counts
+		} {
+			e := b.DropItem(b.level, geom.Vec3{X: 0.5, Y: 64 + c.height, Z: 0.5}, geom.Vec3{Y: -c.down}, b.stack("stone", 1), 1000)
+			e.Set(b.known.noGravity, true)
+			feels.inside = nil
+			if b.pass(1); (len(feels.inside) > 0) != c.want {
+				t.Errorf("%v above the ground and %v down in a tick: %d calls", c.height, c.down, len(feels.inside))
+			}
+			b.Erase(e, Erased)
+		}
+
+		// Nothing is below a portal that hangs in the air.
+		b.blocks.Fill(-3, 60, -3, 3, 63, 3, "air")
+		for _, down := range []float64{0.3, 1, 1.3, 3} {
+			e := b.DropItem(b.level, geom.Vec3{X: 0.5, Y: 64.8, Z: 0.5}, geom.Vec3{Y: -down}, b.stack("stone", 1), 1000)
+			feels.inside = nil
+			b.pass(3)
+			if len(feels.inside) == 0 || feels.inside[0].Y+0.25 <= 64 || e.Body.Pos.Y > 64 {
+				t.Errorf("with %v down in a tick it is noticed at %v, and at %v after 3 ticks", down, feels.inside, e.Body.Pos.Y)
+			}
+			b.Erase(e, Erased)
+		}
+	})
+}
+
+// A pearl stops in the portal, not above it, however fast it falls and wherever its ticks begin and end.
+func TestPearlsFallIntoEndPortals(t *testing.T) {
+	everyVersion(t, func(t *testing.T, b *lab) {
+		feels := &bobberFeels{asks: b.data.ID("minecraft:block", "minecraft:end_portal")}
+		b.SetFeeling(feels)
+		b.blocks.Fill(-3, 63, -3, 3, 63, 3, "obsidian")
+		b.blocks.Fill(-3, 64, -3, 3, 64, 3, "end_portal")
+		for i := range 60 {
+			feels.inside = nil
+			pearl := b.Shoot(b.level, Shot{Kind: b.Types.ID("minecraft:ender_pearl"), At: geom.Vec3{X: 0.5, Y: 66 + float64(i)/20, Z: 0.5}, Way: geom.Vec3{Y: -1}, Force: float32(i%4)/2 + 0.1})
+			for n := 0; n < 60 && len(feels.inside) == 0 && alive(pearl); n++ {
+				b.pass(1)
+			}
+			if len(feels.inside) == 0 || !inEndPortal(geom.BlockPos{Y: 64}, feels.inside[0].Y, feels.inside[0].Y+0.25) {
+				t.Errorf("a pearl from %v is noticed at %v", 66+float64(i)/20, feels.inside)
+			}
+			if alive(pearl) {
+				b.Erase(pearl, Erased)
+			}
+		}
+	})
+}

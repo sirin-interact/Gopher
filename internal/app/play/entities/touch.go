@@ -19,6 +19,7 @@ type touch struct {
 	only   int // property that decides whether it hurts, or -1
 
 	gate bool // it leads somewhere else
+	flat bool // it is an end portal, which does not fill its block
 	lid  bool // a trapdoor, which goes on where a ladder ends
 
 	inside, under, hit bool // it wants to hear of entities, see Feeling
@@ -75,7 +76,7 @@ func (s *Entities) readTouches() {
 		case "HoneyBlock":
 			t.kind = honey
 		case "NetherPortalBlock", "EndPortalBlock", "EndGatewayBlock":
-			t.gate = true
+			t.gate, t.flat = true, b.Class == "EndPortalBlock"
 		case "MagmaBlock":
 			t.kind, t.damage = hot, 1
 		default:
@@ -91,6 +92,8 @@ func (s *Entities) readTouches() {
 // felt sums up the touches of all blocks that an entity was in.
 type felt struct {
 	noticed                       bool      // a block wants to hear of it
+	sinks                         bool      // it has met an end portal
+	portal                        int32     // y of that
 	grip                          geom.Vec3 // zero when nothing holds it
 	flame, embers, spines, thorns float32
 	flames, prickles, lavas       int  // blocks that hurt
@@ -130,6 +133,10 @@ const (
 	farStep     = 0.99999 // blocks from which on bubbles act on what only passes through them
 	honeyTop    = 0.9375 - boxMargin
 	honeySide   = 0.4375 - boxMargin
+
+	// An end portal begins above the ground, so what lies there stays.
+	endPortalFoot = 0.375
+	endPortalTop  = 0.75
 )
 
 // way is how an entity moves in one tick: first up or down, then along the longer side, then along the other one.
@@ -142,7 +149,7 @@ type way struct {
 
 type leg struct {
 	blocks, last cells // on the way and at its end
-	low          float64
+	low, high    float64
 	far          bool
 }
 
@@ -153,19 +160,19 @@ func newWay(size entity.Size, from, to, speed geom.Vec3) (w way) {
 		second.X, second.Z = from.X, to.Z
 	}
 	box := entity.Grow(size.At(from), -touchMargin, -touchMargin, -touchMargin)
-	at, blocks, low := from, cellsIn(box), box.Min.Y
+	at, blocks, low, high := from, cellsIn(box), box.Min.Y, box.Max.Y
 	for _, next := range [...]geom.Vec3{first, second, to} {
 		if next == at {
 			continue
 		}
 		box = entity.Grow(size.At(next), -touchMargin, -touchMargin, -touchMargin)
 		last := cellsIn(box)
-		w.legs[w.n] = leg{blocks.and(last), last, min(low, box.Min.Y), between(at, next) > farStep*farStep}
-		at, blocks, low = next, last, box.Min.Y
+		w.legs[w.n] = leg{blocks.and(last), last, min(low, box.Min.Y), max(high, box.Max.Y), between(at, next) > farStep*farStep}
+		at, blocks, low, high = next, last, box.Min.Y, box.Max.Y
 		w.n++
 	}
 	if w.n == 0 {
-		w.legs[0], w.n = leg{blocks: blocks, last: blocks, low: low}, 1
+		w.legs[0], w.n = leg{blocks: blocks, last: blocks, low: low, high: high}, 1
 	}
 	return w
 }
@@ -200,6 +207,11 @@ func (s *Entities) feel(sp *entity.Space, w way, fallen float64) (f felt) {
 	return f
 }
 
+// inEndPortal reports whether something meets the portal in a block, which does not fill it.
+func inEndPortal(p geom.BlockPos, low, high float64) bool {
+	return low < float64(p.Y)+endPortalTop && high > float64(p.Y)+endPortalFoot
+}
+
 // meet adds what one block does.
 func (s *Entities) meet(sp *entity.Space, w *way, l *leg, p geom.BlockPos, fallen float64, f *felt) {
 	state, _ := sp.Blocks.Get(p)
@@ -212,7 +224,10 @@ func (s *Entities) meet(sp *entity.Space, w *way, l *leg, p geom.BlockPos, falle
 		}
 	}
 	t := &s.touches[info.Block]
-	f.noticed = f.noticed || t.inside
+	if t.inside && t.flat && inEndPortal(p, l.low, l.high) {
+		f.noticed, f.sinks, f.portal = true, true, p.Y
+	}
+	f.noticed = f.noticed || t.inside && !t.flat
 	switch t.kind {
 	case web:
 		f.grip, f.caught, f.held = webGrip, true, true

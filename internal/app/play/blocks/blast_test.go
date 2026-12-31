@@ -598,6 +598,17 @@ func TestEndPortal(t *testing.T) {
 	}
 }
 
+func TestEndPortalsHaveATop(t *testing.T) {
+	s := newScene(t).floor()
+	s.put(p3(0, 1, 0), "end_portal")
+	for height, want := range map[float64]int{0: 1, 0.74: 1, 0.75: 0, 0.9: 0} {
+		s.crowd.portals = 0
+		if s.b.Inside(s.l.Level, s.crowd.add("cow", geom.Vec3{X: 0.5, Y: 1 + height, Z: 0.5})); s.crowd.portals != want {
+			t.Errorf("a portal takes a cow %v above the ground %d times, want %d", height, s.crowd.portals, want)
+		}
+	}
+}
+
 func TestGatewaysRest(t *testing.T) {
 	whereKnown(t, "minecraft:end_gateway", func(t *testing.T, s *scene) {
 		at := p3(0, 1, 0)

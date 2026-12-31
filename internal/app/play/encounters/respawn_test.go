@@ -140,7 +140,7 @@ func TestRespawn(t *testing.T) {
 				b.t.Errorf("spike %d does not come back with its top at %d", i, y)
 			}
 		}
-		if roars := b.events(b.s.known.dragonAppears); len(roars) != 9+24 || roars[0].distance != 64 {
+		if roars := b.events(b.s.known.dragonAppears); len(roars) != 8+24 || roars[0].distance != 64 {
 			b.t.Errorf("%d roars", len(roars))
 		}
 		dragon := endDragon(b)
@@ -171,7 +171,7 @@ func TestRespawn(t *testing.T) {
 	})
 }
 
-// TestRespawnKeepsTheEgg leaves the egg on the podium, where four crystals explode. Only the next dragon that sits down breaks it.
+// TestRespawnKeepsTheEgg leaves the egg on the podium, where four crystals explode. Only a dragon that lands breaks it.
 func TestRespawnKeepsTheEgg(t *testing.T) {
 	eachVersionIn(t, theEnd, func(b *lab) {
 		anna := respawnReady(b)
@@ -188,13 +188,15 @@ func TestRespawnKeepsTheEgg(t *testing.T) {
 		b.until("a dragon", 700, func() bool { return len(b.all("ender_dragon")) == 1 })
 		stands("a new dragon")
 		dragon := b.all("ender_dragon")[0]
-		b.s.setDragonPhase(dragon, dragonLands)
-		b.until("it sits", dragonGivesUp, func() bool { return dragonPhase(dragon) == dragonLooks })
-		b.pass(20)
-		endKill(b, dragon)
-		if n := endEggs(b); n != 0 {
-			b.t.Errorf("a dragon sits on %d eggs", n)
+		if b.pass(1); dragonPhase(dragon) != dragonStrafes {
+			b.t.Errorf("the new dragon is in phase %d", dragonPhase(dragon))
 		}
+		b.until("the egg breaks", 20000, func() bool {
+			if phase := dragonPhase(dragon); phase == dragonCircles || phase == dragonStrafes {
+				b.s.setDragonPhase(dragon, dragonLands)
+			}
+			return endEggs(b) == 0
+		})
 	})
 }
 
@@ -279,6 +281,7 @@ func TestRespawnStops(t *testing.T) {
 			if lost == nil {
 				b.t.Fatalf("the respawn does not go on in %s: %+v", stage, f)
 			}
+			lay := b.lying("torch")
 			if b.hit(b.people["Anna"], lost, 1); b.s.here(b.land, lost) {
 				b.t.Fatalf("nothing breaks a crystal in %s", stage)
 			}
@@ -286,8 +289,22 @@ func TestRespawnStops(t *testing.T) {
 			if _, beams, safe := respawnOnSpikes(b); f.stage != "" || !f.killed || f.crystals != nil || beams != 0 || safe != 0 || respawnSaved(b) {
 				b.t.Errorf("stopped in %s: %d beams, %d safe ones, %+v", stage, beams, safe, f)
 			}
-			podiumStands(b, true)
-			if b.pass(700); len(b.all("ender_dragon")) != 0 || endEggs(b) != 1 {
+			torches := 0
+			for side := geom.North; side <= geom.East; side++ {
+				if b.land.stateAt(block.Next(block.Add(*f.portal, 0, 2, 0), side)) == b.s.known.torches[side] {
+					torches++
+				}
+			}
+			// The podium opens while the explosion goes on, which takes the torches that are not behind the pillar, but none of the four
+			// that have just fallen. In 26.1.2 it opens after that.
+			stand, fell := 1, int32(4)
+			if b.s.known.holdsOn {
+				stand, fell = 4, 1
+			}
+			if n := b.lying("torch") - lay; torches != stand || n < fell || !b.s.podiumOpen(b.land) {
+				b.t.Errorf("stopped in %s: %d torches, %d more lie there, the podium is open: %t", stage, torches, n, b.s.podiumOpen(b.land))
+			}
+			if b.pass(700); len(b.all("ender_dragon")) != 0 || endEggs(b) > 1 { // the explosion may take the egg away
 				b.t.Errorf("%d dragons and %d eggs after a stop in %s", len(b.all("ender_dragon")), endEggs(b), stage)
 			}
 			for _, e := range b.all("end_crystal") {
@@ -299,6 +316,31 @@ func TestRespawnStops(t *testing.T) {
 			b.holding(b.people["Anna"], "end_crystal", 40)
 			b.pass(1)
 			b.s.raisePodium(b.land, true) // without the fires
+		}
+	})
+}
+
+// A command that takes one of the four crystals away stops the respawn, but the others keep their beams.
+func TestRespawnStoppedByTheCommand(t *testing.T) {
+	eachVersionIn(t, theEnd, func(b *lab) {
+		respawnReady(b)
+		respawnCall(b, respawnSides...)
+		b.pass(100)
+		other := b.summon("end_crystal", at(20.5, 80, 0.5), "")
+		b.pass(1)
+		if b.ents.Hurt(other, b.ents.Damage("minecraft:explosion"), 5); b.s.here(b.land, other) || b.land.fight.stage == "" {
+			b.t.Errorf("an explosion takes another crystal: it is there %t, stage %q", b.s.here(b.land, other), b.land.fight.stage)
+		}
+		b.ents.Kill(b.land.ents.ByUUID(b.land.fight.crystals[0]))
+		b.pass(2)
+		beams := 0
+		for _, e := range b.all("end_crystal") {
+			if b.s.crystalBeam(e) != nil {
+				beams++
+			}
+		}
+		if (b.land.fight.stage == "") == b.s.known.holdsOn || beams != 3 {
+			b.t.Errorf("stage %q with %d beams", b.land.fight.stage, beams)
 		}
 	})
 }

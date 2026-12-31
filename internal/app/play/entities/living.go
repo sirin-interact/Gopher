@@ -385,11 +385,13 @@ func (s *Entities) perish(e *entity.Entity, l *Living, p *Player, src Source) {
 	}
 	// The listener may have brought it back to life, but what it leaves behind it has lost.
 	if l.Dead() {
-		s.cryOut(e, d.Cry)
 		l.Fire = min(l.Fire, 0)
 		s.flame(e, false)
-		s.show(e, &out.EntityStatus{ID: int32(e.ID), Code: s.known.death})
-		s.setPose(e, s.known.dying)
+		if d.Unseen {
+			s.cryOut(e, d.Cry)
+		} else {
+			s.Fall(e, d.Cry)
+		}
 	}
 	if isMob && alive(e) {
 		if x, ok := m.Nature.(interface {
@@ -474,6 +476,13 @@ func (s *Entities) lastCry(e *entity.Entity) Cry {
 		c.Plays = c.Name != ""
 	}
 	return c
+}
+
+// Fall lets everybody see and hear how a being dies.
+func (s *Entities) Fall(e *entity.Entity, c Cry) {
+	s.cryOut(e, c)
+	s.show(e, &out.EntityStatus{ID: int32(e.ID), Code: s.known.death})
+	s.setPose(e, s.known.dying)
 }
 
 func (s *Entities) cryOut(e *entity.Entity, c Cry) {

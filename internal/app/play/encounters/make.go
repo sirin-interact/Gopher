@@ -257,7 +257,7 @@ func (s *Service) sound(at geom.Vec3, name key.Key, source uint8, volume, pitch 
 }
 
 // voice is the pitch of a being.
-func (s *Service) voice() float32 { return 0.8 + s.rand.Float32()*0.4 }
+func (s *Service) voice() float32 { return (s.rand.Float32()-s.rand.Float32())*0.2 + 1 }
 
 // blast lets an entity explode. It returns false when somebody objects before that.
 func (s *Service) blast(l *land, x blocks.Explosion) bool {
@@ -289,6 +289,8 @@ func minus(a, b geom.Vec3) geom.Vec3 { return geom.Vec3{X: a.X - b.X, Y: a.Y - b
 func times(a geom.Vec3, by float64) geom.Vec3 {
 	return geom.Vec3{X: a.X * by, Y: a.Y * by, Z: a.Z * by}
 }
+
+func dot(a, b geom.Vec3) float64 { return a.X*b.X + a.Y*b.Y + a.Z*b.Z }
 
 func length(a geom.Vec3) float64 { return math.Sqrt(a.X*a.X + a.Y*a.Y + a.Z*a.Z) }
 

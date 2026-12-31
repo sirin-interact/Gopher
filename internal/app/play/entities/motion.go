@@ -230,6 +230,9 @@ func (w *worker) feelFrom(e *entity.Entity, d *drift, from, speed geom.Vec3) fel
 	if _, ok := e.Logic.(*Boat); ok {
 		f.up.top, f.down.top = 0, 0 // see Boat.shaken
 	}
+	if f.sinks { // blocks hear only of what is still in them after the move
+		b.Pos.Y = max(b.Pos.Y, float64(f.portal)-float64(b.Size.Height)+0.01)
+	}
 	f.brake(b)
 	b.Vel.Y = f.carry(b.Vel.Y)
 	return f

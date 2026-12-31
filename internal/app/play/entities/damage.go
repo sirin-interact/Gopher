@@ -421,7 +421,7 @@ func (s *Entities) hurtLiving(e *entity.Entity, l *Living, src Source, amount fl
 	s.smarts(e, l)
 	s.noise(e, noise.Hurt)
 	ends := l.Dead()
-	if s.wounded(e, &hit); fresh && alive(e) {
+	if s.wounded(e, &hit); fresh && alive(e) && !hit.Unseen {
 		s.showHit(e, l, &src, h)
 	}
 	if !alive(e) || l.Dead() && !ends {
@@ -458,7 +458,8 @@ func (s *Entities) takeHealth(e *entity.Entity, l *Living, src *Source, h *hurt,
 	if left == 0 {
 		return
 	}
-	if p, ok := s.playerOf(src.By); ok && s.striking && left > 2 {
+	m, _ := e.Logic.(*Mob)
+	if p, ok := s.playerOf(src.By); ok && s.striking && left > 2 && (m == nil || m.Limb() < 0) {
 		s.spray(p.Entity, e, "minecraft:damage_indicator", int32(left/2), [3]float32{0.1, 0, 0.1}, 0.2)
 	}
 	if p, ok := e.Logic.(*Player); ok {
