@@ -79,7 +79,6 @@ func zombieHorseKind() *species {
 
 // undeadHorsesAlter takes from undead horses what they do no more in newer versions.
 func undeadHorsesAlter(s *Entities, kinds map[string]*species) {
-	kinds["ZombieHorse"].gentle = s.has("minecraft:sulfur_cube")
 	kinds["Horse"].sound = mountSound("horse", s.mountVoiceOf("baby_horse"), horseLoud)
 	kind := s.Types.ID("minecraft:zombie_horse")
 	if kind == registry.None || s.Types.Of(kind, "AgeableMob", "AGE_LOCKED") == entity.NoSlot {

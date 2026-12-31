@@ -2411,7 +2411,7 @@ func TestZombieHorses(t *testing.T) {
 		b.until("it burns", 600, func() bool { return m.Fire > 0 })
 		b.pass(200)
 		equal(t, "one with armor burns", x.Fire > 0 || x.Gear[BodyArmor].Count != 1, false)
-		equal(t, "appears in peaceful worlds", b.kinds[bare.Type].gentle, b.has("minecraft:sulfur_cube"))
+		equal(t, "appears in peaceful worlds", b.kinds[bare.Type].gentle, false)
 	})
 }
 
