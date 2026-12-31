@@ -47,8 +47,13 @@ func mountable(k *species, r *riding) *species {
 
 // mountPanics is panics for what no mob rides, because that would steer it.
 func mountPanics(rank int8, pace float64) goal {
-	g := panics(rank, pace)
+	g := mountFears(panics(rank, pace))
 	g.name = "horse_mount_panic"
+	return g
+}
+
+// mountFears keeps a mount from panicking under a mob.
+func mountFears(g goal) goal {
 	runs := g.begin
 	g.begin = func(t *thought) bool {
 		return (len(t.e.Riders) == 0 || t.player(t.e.Riders[0]) != nil) && runs(t)
