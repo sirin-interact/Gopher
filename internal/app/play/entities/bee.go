@@ -470,7 +470,7 @@ func (s *Entities) beeGrown(state registry.State) (registry.State, bool) {
 // --- flowers ------------------------------------------------------------------------------------------------------------
 
 // beeRests reports whether bees stay at home now.
-func (t *thought) beeRests() bool { return t.w.room.grants(t.w.s.says.hives, blockAt(t.b.Pos)) }
+func (t *thought) beeRests() bool { return t.grants(t.w.s.says.hives) }
 
 func beePollinates(rank int8, pace float64, lore *beeLore) goal {
 	wants := func(t *thought, x *Bee) bool {

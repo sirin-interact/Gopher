@@ -239,7 +239,7 @@ func (s *Entities) foxBerries() []registry.State {
 func foxForages(rank int8) goal {
 	return goal{name: "fox_eat_berries", rank: rank, uses: walks | looks, begin: func(t *thought) bool {
 		x := foxOf(t.m)
-		if (t.e.Age+int32(t.e.ID))%foxBerryWait != 0 || !foxIdles(t) || !t.w.s.rule(t.w.room.Level, "minecraft:mob_griefing") {
+		if (t.e.Age+int32(t.e.ID))%foxBerryWait != 0 || !foxIdles(t) || !t.w.room.griefs {
 			return false
 		}
 		at, ok := t.seek(foxBerrySide, foxBerryUp, x.finds.berries)
@@ -342,7 +342,7 @@ func foxFetches(rank int8) goal {
 			}
 			return true
 		})
-		if best == nil || !t.w.s.rule(t.w.room.Level, "minecraft:mob_griefing") || !t.mayLook() {
+		if best == nil || !t.w.room.griefs || !t.mayLook() {
 			return false
 		}
 		foxOf(t.m).prize = best.ID

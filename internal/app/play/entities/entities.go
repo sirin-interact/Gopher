@@ -274,6 +274,7 @@ type room struct {
 	raining, sunny bool // it is sunny by day in any weather but a thunderstorm, and never where the time stands still
 	now            ambience.Scene
 	cramming       int32
+	griefs         bool    // beings may change blocks and pick things up
 	cartPace       float64 // blocks per tick in the experiment for minecarts
 	border         border
 

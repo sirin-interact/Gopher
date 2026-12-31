@@ -295,7 +295,7 @@ func (t *thought) sulfurTempted(x *SulfurCube) {
 			}
 		}
 	}
-	if t.m.Baby() || x.Wait > 0 || t.w.room.ents.Count(t.w.s.known.item) == 0 || !t.w.s.rule(t.w.room.Level, "minecraft:mob_griefing") {
+	if t.m.Baby() || x.Wait > 0 || t.w.room.ents.Count(t.w.s.known.item) == 0 || !t.w.room.griefs {
 		return
 	}
 	t.w.items(entity.Grow(t.b.Box(), sulfurSees, sulfurSees, sulfurSees), func(o *entity.Entity, it *Item) bool {

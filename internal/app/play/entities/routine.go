@@ -216,8 +216,21 @@ func (s *Entities) duty(l *tick.Level, baby bool) Duty {
 
 // scheduledDuty includes the activity of the current biome and dimension.
 func (t *thought) scheduledDuty() Duty {
-	c := &t.w.s.customs
-	if t.m.Baby() && !c.childTrack || !t.m.Baby() && !c.adultTrack {
+	w, who, a, tracked := t.w, 0, t.w.s.says.villagers, t.w.s.customs.adultTrack
+	if t.m.Baby() {
+		who, a, tracked = 1, w.s.says.children, w.s.customs.childTrack
+	}
+	if w.every || tracked && !a.Everywhere() {
+		return t.asksDuty(tracked)
+	}
+	if !w.said.knows[who] {
+		w.said.duties[who], w.said.knows[who] = t.asksDuty(tracked), true
+	}
+	return w.said.duties[who]
+}
+
+func (t *thought) asksDuty(tracked bool) Duty {
+	if !tracked {
 		return t.w.s.duty(t.w.room.Level, t.m.Baby())
 	}
 	switch t.w.s.busy(t.w.room, t.e) {

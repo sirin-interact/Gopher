@@ -156,6 +156,9 @@ func (r *Reader) Attribute(name key.Key) *Attribute {
 	return &Attribute{}
 }
 
+// Everywhere reports whether an attribute has the same value in all biomes of a dimension.
+func (a *Attribute) Everywhere() bool { return len(a.biomes) == 0 }
+
 // Is reports whether an attribute is on.
 func (a *Attribute) Is(at *Scene) bool { return a.at(at).on }
 

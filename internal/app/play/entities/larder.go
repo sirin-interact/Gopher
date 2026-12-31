@@ -117,7 +117,7 @@ func (s *Entities) stores(x *Villager, bag Hold, st item.Stack) (room int32) {
 
 // gathersFood reports whether a villager looks for things on the ground now.
 func (t *thought) gathersFood(x *Villager) bool {
-	return !x.slumber.asleep && gleans(t.e) && !t.m.Dead() && t.w.s.rule(t.w.room.Level, "minecraft:mob_griefing")
+	return !x.slumber.asleep && gleans(t.e) && !t.m.Dead() && t.w.room.griefs
 }
 
 func (t *thought) findsFood(x *Villager, o *entity.Entity) bool {

@@ -48,6 +48,36 @@ func (r *room) grants(a *ambience.Attribute, at geom.BlockPos) bool {
 	return a.Is(&x)
 }
 
+// sayings are the answers that are the same for all beings of a region, because no biome has a say in them. Each is asked for once.
+type sayings struct {
+	grants []saying
+	duties [2]Duty // of grown villagers and of children
+	knows  [2]bool
+}
+
+type saying struct {
+	of *ambience.Attribute
+	on bool
+}
+
+func (x *sayings) forget() { x.grants, x.knows = x.grants[:0], [2]bool{} }
+
+// grants is room.grants for a thought.
+func (t *thought) grants(a *ambience.Attribute) bool {
+	w := t.w
+	if w.every || !a.Everywhere() {
+		return w.room.grants(a, blockAt(t.b.Pos))
+	}
+	for _, x := range w.said.grants {
+		if x.of == a {
+			return x.on
+		}
+	}
+	on := a.Is(&w.room.now)
+	w.said.grants = append(w.said.grants, saying{a, on})
+	return on
+}
+
 // learnNow takes down what the surroundings are like in this tick.
 func (r *room) learnNow(s *Entities) {
 	r.now.Dimension, r.now.Biome, r.now.Rain, r.now.Thunder = r.Dim.Type, registry.None, 0, 0

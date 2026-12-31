@@ -131,7 +131,7 @@ func battersAtOnce(rank int8) goal {
 	stay := g.stay
 	g.begin = func(t *thought) bool {
 		p, ok := t.doorAhead()
-		if !ok || !may(t) || !t.w.s.rule(t.w.room.Level, "minecraft:mob_griefing") {
+		if !ok || !may(t) || !t.w.room.griefs {
 			return false
 		}
 		p.Y++

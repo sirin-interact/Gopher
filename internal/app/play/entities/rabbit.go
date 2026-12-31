@@ -205,7 +205,7 @@ func rabbitEatsCarrots(rank int8, f *farmFinds) goal {
 	}
 	return farmRarely(every, goal{name: "rabbit_raid_garden", rank: rank, uses: walks | looks, begin: func(t *thought) bool {
 		x := t.m.Nature.(*Rabbit)
-		if x.killer || x.Fed > 0 || t.w.s.env.Rules.Rule(t.w.room.Level, "minecraft:mob_griefing") == 0 {
+		if x.killer || x.Fed > 0 || !t.w.room.griefs {
 			return false
 		}
 		at, ok := t.seek(rabbitCrops, rabbitDepth, f.carrots)
