@@ -1,6 +1,7 @@
 package plugapi
 
 import (
+	"math/rand/v2"
 	"slices"
 	"strings"
 	"testing"
@@ -13,6 +14,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/inventory"
 	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
@@ -200,6 +202,83 @@ func TestForgottenInventories(t *testing.T) {
 			t.Errorf("the new number is %d after %d", again, chest)
 		}
 	})
+}
+
+// The menu of a kind is the one that a search through all menus finds.
+func TestMenusOfKinds(t *testing.T) {
+	r := newRig(t)
+	kinds := map[string]bool{"DROPPER": true, "SHELF": true, "STONE": true, "": true}
+	for _, about := range menus {
+		kinds[about.kind] = true
+	}
+	for kind := range kinds {
+		want, sought := registry.None, kind
+		if kind == "DROPPER" {
+			sought = "DISPENSER"
+		}
+		for name, about := range menus {
+			if about.kind == sought && sought != kindChest {
+				want = r.api.data.ID(menuRegistry, name)
+			}
+		}
+		if got := r.api.menuFor(kind); got != want {
+			t.Errorf("the menu of %q is %d, want %d", kind, got, want)
+		}
+	}
+}
+
+// Who has gone takes its inventories along, however many there are, except for those that somebody looks at.
+func TestInventoriesOfHolders(t *testing.T) {
+	s := shelves{byID: map[int32]*shelf{}, byContent: map[content]*shelf{}, byHolder: map[int32][]*shelf{}}
+	random := rand.New(rand.NewPCG(1, 2))
+	var all []*shelf
+	for round := range 20_000 {
+		switch random.IntN(4) {
+		case 0, 1:
+			if x := (&shelf{holder: random.Int32N(12) - 1, key: content{round, 1}, shown: random.IntN(5) / 4}); x.holder != 0 { // no entity has this number
+				all = append(all, s.put(x))
+			}
+		case 2:
+			if len(all) > 0 {
+				s.drop(all[random.IntN(len(all))]) // some for the second time
+			}
+		case 3:
+			id, want := random.Int32N(11)+1, map[int32]bool{}
+			for _, x := range s.byID {
+				if x.holder != id || x.shown > 0 {
+					want[x.id] = true
+				}
+			}
+			s.dropHolder(id)
+			if len(s.byID) != len(want) || len(s.byContent) != len(want) {
+				t.Fatalf("%d inventories, %d of them with contents, are left, want %d", len(s.byID), len(s.byContent), len(want))
+			}
+			for _, x := range all {
+				if x.holder == id && x.shown > 0 && s.byID[x.id] == x {
+					if !x.freed {
+						t.Fatal("an inventory of who has gone would stay after the last look at it")
+					}
+					x.freed = false
+				}
+			}
+		}
+	}
+	listed := 0
+	for id, list := range s.byHolder {
+		for _, x := range list {
+			if listed++; x.holder != id || s.byID[x.id] != x {
+				t.Errorf("%+v is still among the inventories of %d", x, id)
+			}
+		}
+	}
+	for _, x := range s.byID {
+		if x.holder != nobody {
+			listed--
+		}
+	}
+	if listed != 0 {
+		t.Errorf("the inventories of the holders are %d more than there are", listed)
+	}
 }
 
 func TestTooManyInventories(t *testing.T) {
