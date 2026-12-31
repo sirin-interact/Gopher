@@ -467,6 +467,38 @@ final class InventoryChecks {
         alice.setItemOnCursor(null);
     }
 
+    public static void playersWearWhatIsInTheirInventory() {
+        Player player = player("Alice");
+        PlayerInventory inventory = player.getInventory();
+        var equipment = player.getEquipment();
+        holds(equipment == inventory, "one player inventory");
+        inventory.clear();
+        try {
+            holds(equipment.getHelmet().isEmpty(), "empty helmet");
+            holds(inventory.getBoots().isEmpty(), "empty boots");
+            same(null, inventory.getItem(39));
+            same(null, equipment.getArmorContents()[3]);
+            equipment.setHelmet(new ItemStack(Material.IRON_HELMET), true);
+            same(Material.IRON_HELMET, inventory.getItem(39).getType());
+            inventory.setItemInOffHand(stones(2));
+            ItemStack held = equipment.getItemInOffHand();
+            inventory.getItem(40).setAmount(3);
+            same(stones(3), held);
+            equipment.setItem(EquipmentSlot.OFF_HAND, stones(4), false);
+            held.setAmount(5);
+            same(stones(4), inventory.getItemInOffHand());
+            same(1.0f, equipment.getHelmetDropChance());
+            same(1.0f, equipment.getDropChance(EquipmentSlot.HAND));
+            fails(UnsupportedOperationException.class, () -> equipment.setHelmetDropChance(0.5f));
+            fails(UnsupportedOperationException.class, () -> equipment.setDropChance(EquipmentSlot.HAND, 0));
+            inventory.setItem(8, stones(2));
+            equipment.clear();
+            holds(inventory.isEmpty(), "the whole inventory was cleared");
+        } finally {
+            inventory.clear();
+        }
+    }
+
     public static void blocksOpenTheirWindows() {
         Player alice = player("Alice");
         same(null, alice.openWorkbench(null, false));

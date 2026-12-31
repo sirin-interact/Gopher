@@ -68,6 +68,11 @@ public abstract class HostHuman extends HostLiving implements HumanEntity {
     }
 
     @Override
+    public HostPlayerInventory getEquipment() {
+        return getInventory();
+    }
+
+    @Override
     public Inventory getEnderChest() {
         return Live.inventories().of(this, ENDER_CHEST);
     }
