@@ -125,3 +125,46 @@ func BenchmarkCarverSingleChunk(b *testing.B) {
 	}
 	b.ReportMetric(float64(b.N)/b.Elapsed().Seconds(), "chunks/s")
 }
+
+func TestCarverCrossChunkSeamlessBorderContinuity(t *testing.T) {
+	// Spawn dense caves & canyons across adjacent chunks (0,0) and (1,0) and verify
+	// that tunnels crossing x=15 -> x=16 match across the border without cliff-shear.
+	cfg := testCarverConfig(777)
+	cfg.CaveProbability = 0.6
+	cfg.CanyonProbability = 0.2
+	carver := NewWorldCarver(cfg)
+
+	bLeft := make([]uint16, 24*world.Volume)
+	bRight := make([]uint16, 24*world.Volume)
+	fillSolidStoneChunk(bLeft, -64, 384)
+	fillSolidStoneChunk(bRight, -64, 384)
+
+	carver.CarveBuffers(geom.ChunkPos{X: 0, Z: 0}, bLeft)
+	carver.CarveBuffers(geom.ChunkPos{X: 1, Z: 0}, bRight)
+
+	// Count carved cells on east border of (0,0) (lx=15) that are ALSO carved at west border of (1,0) (lx=0)
+	var borderCarved, matched int
+	for s := range 10 { // y=-64..95
+		off := s * world.Volume
+		for ly := range 16 {
+			for lz := range 16 {
+				vL := bLeft[off+(ly<<8)|(lz<<4)|15]
+				vR := bRight[off+(ly<<8)|(lz<<4)|0]
+				cL := vL == cfg.Blocks.Air || vL == cfg.Blocks.Lava
+				cR := vR == cfg.Blocks.Air || vR == cfg.Blocks.Lava
+				if cL || cR {
+					borderCarved++
+					if cL && cR {
+						matched++
+					}
+				}
+			}
+		}
+	}
+	// Smooth ellipsoids crossing x=15..16 share a high overlap (>60%); sheared tunnels drop <20%.
+	ratio := float64(matched) / float64(max(borderCarved, 1))
+	t.Logf("Border x=15|16 continuity: matched=%d / total=%d (%.1f%%)", matched, borderCarved, ratio*100)
+	if borderCarved < 50 || ratio < 0.55 {
+		t.Fatalf("poor cross-chunk cave continuity: matched=%d/%d (%.1f%%)", matched, borderCarved, ratio*100)
+	}
+}

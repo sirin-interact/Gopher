@@ -123,3 +123,29 @@ func BenchmarkSeedShieldIsSlimeChunk(b *testing.B) {
 	}
 	_ = sink
 }
+
+func TestSeedShieldVanillaSlimeWraparoundAndDisabledDomains(t *testing.T) {
+	off := NewSeedShield(123456789, SeedShieldConfig{Disable: true})
+
+	// Disabled ChunkRNG MUST still separate domains (carver != ore != tree)
+	rOre := off.ChunkRNG(DomainOre, 3, -5)
+	rTree := off.ChunkRNG(DomainTree, 3, -5)
+	if rOre == rTree {
+		t.Fatal("disabled ChunkRNG returned identical streams for DomainOre and DomainTree")
+	}
+
+	// Verify exact Java int32 wraparound at |cx| >= 21
+	for _, pt := range [][2]int32{{25, 0}, {-100, 50}, {5000, -6000}, {46341, 46341}} {
+		cx, cz := pt[0], pt[1]
+		wantSeed := (int64(123456789) +
+			int64(int32(cx*cx*0x4c1906)) +
+			int64(int32(cx*0x5ac0db)) +
+			int64(int32(cz*cz))*0x4307a7 +
+			int64(int32(cz*0x5f24f))) ^ 0x3ad8025f
+		lcg := NewLegacyLCG(wantSeed)
+		want := lcg.NextIntN(10) == 0
+		if got := off.IsSlimeChunk(cx, cz); got != want {
+			t.Fatalf("vanilla IsSlimeChunk(%d,%d) = %v, want %v", cx, cz, got, want)
+		}
+	}
+}

@@ -1,6 +1,7 @@
 package worldgen
 
 import (
+	"errors"
 	"math"
 
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -99,21 +100,6 @@ func DefaultOverworldOreRules(b FeatureBlocks) []OreRule {
 	add(b.DiamondOre, b.DeepslateDiamond, 8, 7, -64, 16, true)
 	return rules
 }
-
-// ---------------------------------------------------------------------------
-// Internal biome ids (opaque to this package; kept local to avoid collisions)
-// ---------------------------------------------------------------------------
-
-const (
-	featBiomeOcean     uint16 = 0
-	featBiomePlains    uint16 = 1
-	featBiomeDesert    uint16 = 2
-	featBiomeMountains uint16 = 3
-	featBiomeForest    uint16 = 4
-	featBiomeTaiga     uint16 = 5
-	featBiomeBadlands  uint16 = 16
-	featBiomeDeepOcean uint16 = 17
-)
 
 const (
 	featTreeOak = iota
@@ -235,7 +221,7 @@ func (s *featScratch) set(lx, ly, lz int, id uint16) {
 	s.buf[i] = id
 }
 
-func (s *featScratch) isAir(lx, ly, lz int) bool { return s.get(lx, ly, lz) == 0 }
+func (s *featScratch) isAir(lx, ly, lz int) bool { return s.get(lx, ly, lz) == s.blk.Air }
 
 // computeSurface records the topmost solid block per (lx,lz) column.
 func (s *featScratch) computeSurface() {
@@ -247,7 +233,7 @@ func (s *featScratch) computeSurface() {
 			found := int32(-1)
 			for ly := h - 1; ly >= 0; ly-- {
 				v := s.get(lx, ly, lz)
-				if v == 0 {
+				if v == b.Air {
 					continue
 				}
 				if v == b.Water || v == b.ShortGrass || v == b.Poppy || v == b.Dandelion || v == b.DeadBush {
@@ -320,21 +306,21 @@ func (s *featScratch) carveSphere(px, py, pz, r float64, ore, deep uint16) int {
 		if lz < 0 || lz > 15 {
 			continue
 		}
-		fz := pz - float64(lz)
+		fz := pz - (float64(lz) + 0.5)
 		fz2 := fz * fz
 		for dx := -ri; dx <= ri; dx++ {
 			lx := cx + dx
 			if lx < 0 || lx > 15 {
 				continue
 			}
-			fx := px - float64(lx)
+			fx := px - (float64(lx) + 0.5)
 			fx2 := fx * fx
 			for dy := -ri; dy <= ri; dy++ {
 				ly := cy + dy
 				if ly < 0 || ly >= h {
 					continue
 				}
-				fy := py - float64(ly)
+				fy := py - (float64(ly) + 0.5)
 				if fx2+fy*fy+fz2 > r2 {
 					continue
 				}
@@ -355,37 +341,39 @@ func (s *featScratch) carveSphere(px, py, pz, r float64, ore, deep uint16) int {
 func (s *featScratch) placeOres(f *FeaturePlacer, r *Xoroshiro) int {
 	placed := 0
 	h := int(s.height)
+	worldMaxY := s.baseY + s.height - 1
 	for ri := range f.rules {
 		rule := &f.rules[ri]
+		if rule.MaxY < s.baseY || rule.MinY > worldMaxY {
+			continue
+		}
 		size := rule.VeinSize
 		if size < 1 {
 			size = 1
 		}
 		segLen := float64(size) / 8.0
-		rad := float64(size) / 8.0
+		stepLen := segLen / float64(size)
+		rad := float64(size) / 10.0
 		for v := int32(0); v < rule.VeinsPerChunk; v++ {
 			cx := int(rngU64(r) & 15)
 			cz := int((rngU64(r)>>8) & 15)
 			cy := int(featPickY(r, rule.MinY, rule.MaxY, rule.Triangular) - s.baseY)
-			if cy < 0 {
-				cy = 0
-			}
-			if cy >= h {
-				cy = h - 1
+			if cy < 0 || cy >= h {
+				continue
 			}
 			ang := rngFloat(r) * (2.0 * math.Pi)
-			ca := math.Cos(ang) * segLen
-			sa := math.Sin(ang) * segLen
+			ca := math.Cos(ang) * stepLen
+			sa := math.Sin(ang) * stepLen
 			px := float64(cx) + 0.5
 			pz := float64(cz) + 0.5
 			py := float64(cy) + 0.5
 			inv := math.Pi / float64(size)
 			for i := 0; i < int(size); i++ {
-				rr := (math.Sin(math.Pi*float64(i)*inv) + 1.0) * rad * 0.5 + 0.5
+				rr := (math.Sin(float64(i)*inv) + 1.0) * rad * 0.5 + 0.5
 				placed += s.carveSphere(px, py, pz, rr, rule.Ore, rule.DeepslateOre)
 				px += ca
 				pz += sa
-				py += (rngFloat(r)*2.0 - 1.0) * segLen * 0.5
+				py += (rngFloat(r)*2.0 - 1.0) * stepLen * 0.5
 			}
 		}
 	}
@@ -477,6 +465,9 @@ func (s *featScratch) placeTree(kind, lx, lz int, base int32, r *Xoroshiro) bool
 	default:
 		logID, leafID = b.SpruceLog, b.SpruceLeaves
 	}
+	if logID == 0 || leafID == 0 {
+		return false
+	}
 
 	if kind == featTreeSpruce {
 		maxK := int(h)/2 + 1
@@ -488,7 +479,7 @@ func (s *featScratch) placeTree(kind, lx, lz int, base int32, r *Xoroshiro) bool
 			}
 			for dz := -rr; dz <= rr; dz++ {
 				for dx := -rr; dx <= rr; dx++ {
-					if dx == 0 && dz == 0 {
+					if dx == 0 && dz == 0 && k > 0 {
 						continue
 					}
 					if rr >= 2 && featAbs(dx) == 2 && featAbs(dz) == 2 {
@@ -499,6 +490,9 @@ func (s *featScratch) placeTree(kind, lx, lz int, base int32, r *Xoroshiro) bool
 					}
 				}
 			}
+		}
+		if s.isAir(lx, int(top+1), lz) {
+			s.set(lx, int(top+1), lz, leafID)
 		}
 	} else {
 		for dy := int32(-2); dy <= 1; dy++ {
@@ -523,10 +517,12 @@ func (s *featScratch) placeTree(kind, lx, lz int, base int32, r *Xoroshiro) bool
 		}
 	}
 
-	for ly := base; ly < top; ly++ {
+	for ly := base + 1; ly <= top; ly++ {
 		s.set(lx, int(ly), lz, logID)
 	}
-	s.set(lx, int(base), lz, b.Dirt)
+	if b.Dirt != 0 {
+		s.set(lx, int(base), lz, b.Dirt)
+	}
 	return true
 }
 
@@ -539,17 +535,18 @@ func (s *featScratch) placeCactus(lx, lz int, base int32, r *Xoroshiro) bool {
 		return false
 	}
 	h := 1 + int32(rngInt(r, 3))
-	if base+h+1 >= s.height {
+	if base+h >= s.height {
 		return false
 	}
-	for k := int32(0); k < h; k++ {
+	for k := int32(1); k <= h; k++ {
 		ly := int(base + k)
-		if !s.isAir(lx+1, ly, lz) || !s.isAir(lx-1, ly, lz) ||
+		if !s.isAir(lx, ly, lz) ||
+			!s.isAir(lx+1, ly, lz) || !s.isAir(lx-1, ly, lz) ||
 			!s.isAir(lx, ly, lz+1) || !s.isAir(lx, ly, lz-1) {
 			return false
 		}
 	}
-	for k := int32(0); k < h; k++ {
+	for k := int32(1); k <= h; k++ {
 		s.set(lx, int(base+k), lz, b.Cactus)
 	}
 	return true
@@ -570,9 +567,21 @@ func (s *featScratch) placeDeadBush(lx, lz int, base int32) bool {
 	return true
 }
 
-func (s *featScratch) placeTrees(f *FeaturePlacer, r *Xoroshiro, biome uint16) int {
-	trees, cacti := featTreeCount(&f.biomes, biome, r)
-	kind := featTreeKind(&f.biomes, biome, r)
+func featBiomeAt(biomes []uint16, lx, ly, lz int) (uint16, bool) {
+	sec := ly >> 4
+	idx := sec*64 + ((ly&15)>>2)<<4 | (lz>>2)<<2 | (lx >> 2)
+	if idx < 0 || idx >= len(biomes) {
+		return 0, false
+	}
+	return biomes[idx], true
+}
+
+func (s *featScratch) placeTrees(f *FeaturePlacer, r *Xoroshiro, biomes []uint16) int {
+	centerBiome, ok := featBiomeAt(biomes, 8, int(s.surf[8*16+8]), 8)
+	if !ok {
+		return 0
+	}
+	trees, cacti := featTreeCount(&f.biomes, centerBiome, r)
 	placed := 0
 	for i := 0; i < trees; i++ {
 		lx := featMargin + rngInt(r, 16-2*featMargin)
@@ -581,6 +590,16 @@ func (s *featScratch) placeTrees(f *FeaturePlacer, r *Xoroshiro, biome uint16) i
 		if !s.surfOK[k] {
 			continue
 		}
+		colBiome, ok := featBiomeAt(biomes, lx, int(s.surf[k]), lz)
+		if !ok {
+			continue
+		}
+		// Only place trees where the column's own biome supports trees.
+		colTrees, _ := featTreeCount(&f.biomes, colBiome, r)
+		if colTrees == 0 {
+			continue
+		}
+		kind := featTreeKind(&f.biomes, colBiome, r)
 		if s.placeTree(kind, lx, lz, s.surf[k], r) {
 			placed++
 		}
@@ -608,12 +627,7 @@ func (s *featScratch) placeTrees(f *FeaturePlacer, r *Xoroshiro, biome uint16) i
 // Phase 3 — surface flora
 // ---------------------------------------------------------------------------
 
-func (s *featScratch) placeFlora(f *FeaturePlacer, r *Xoroshiro, biome uint16) int {
-	switch biome {
-	case featBiomePlains, featBiomeForest, featBiomeTaiga:
-	default:
-		return 0
-	}
+func (s *featScratch) placeFlora(f *FeaturePlacer, r *Xoroshiro, biomes []uint16) int {
 	b := &s.blk
 	n := 24 + rngInt(r, 24)
 	placed := 0
@@ -625,6 +639,15 @@ func (s *featScratch) placeFlora(f *FeaturePlacer, r *Xoroshiro, biome uint16) i
 			continue
 		}
 		base := s.surf[k]
+		colBiome, ok := featBiomeAt(biomes, lx, int(base), lz)
+		if !ok {
+			continue
+		}
+		switch colBiome {
+		case f.biomes.Plains, f.biomes.Forest, f.biomes.Taiga:
+		default:
+			continue
+		}
 		if s.get(lx, int(base), lz) != b.GrassBlock {
 			continue
 		}
@@ -657,7 +680,7 @@ func (s *featScratch) placeFlora(f *FeaturePlacer, r *Xoroshiro, biome uint16) i
 // section-major chunk buffer (sections * world.Volume).
 //
 // Cell layout inside a section is (ly<<8)|(lz<<4)|lx.
-// Biome layout is (by<<4)|(bz<<2)|bx over a 4x4 grid of 4x4 blocks.
+// Biome layout is sections*64 with (by<<4)|(bz<<2)|bx per section.
 //
 // Zero heap allocations.
 func (f *FeaturePlacer) DecorateBuffers(pos geom.ChunkPos, blocks []uint16, biomes []uint16) (oresPlaced, treesPlaced, floraPlaced int) {
@@ -691,13 +714,8 @@ func (f *FeaturePlacer) DecorateBuffers(pos geom.ChunkPos, blocks []uint16, biom
 
 	s.computeSurface()
 
-	biome := uint16(0)
-	if len(biomes) >= 43 {
-		biome = biomes[(8>>2)<<4 | (8>>2)<<2 | (8>>2)]
-	}
-
-	treesPlaced = s.placeTrees(f, &treeRNG, biome)
-	floraPlaced = s.placeFlora(f, &floraRNG, biome)
+	treesPlaced = s.placeTrees(f, &treeRNG, biomes)
+	floraPlaced = s.placeFlora(f, &floraRNG, biomes)
 	return oresPlaced, treesPlaced, floraPlaced
 }
 
@@ -706,18 +724,21 @@ func (f *FeaturePlacer) DecorateColumn(col *world.Column) (oresPlaced, treesPlac
 	if f == nil || col == nil || col.Dim == nil {
 		return 0, 0, 0, nil
 	}
+	if col.Dim.MinY != f.minY {
+		return 0, 0, 0, errors.New("worldgen: DecorateColumn: MinY mismatch")
+	}
 	sections := int(col.Dim.Sections)
 	if sections <= 0 {
 		return 0, 0, 0, nil
 	}
 	blocks := make([]uint16, sections*world.Volume)
+	biomes := make([]uint16, sections*64)
 	for sec := 0; sec < sections; sec++ {
 		col.Blocks(sec + 1).Unpack(blocks[sec*world.Volume : (sec+1)*world.Volume])
+		col.Biomes(sec + 1).Unpack(biomes[sec*64 : (sec+1)*64])
 	}
 
-	var biomes [64]uint16
-	col.Biomes(1).Unpack(biomes[:])
-	oresPlaced, treesPlaced, floraPlaced = f.DecorateBuffers(col.Pos, blocks, biomes[:])
+	oresPlaced, treesPlaced, floraPlaced = f.DecorateBuffers(col.Pos, blocks, biomes)
 
 	if oresPlaced|treesPlaced|floraPlaced != 0 {
 		var secBuf [world.Volume]uint16

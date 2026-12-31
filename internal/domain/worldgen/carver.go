@@ -148,6 +148,7 @@ func xoroshiroFloat64(r *Xoroshiro) float64 {
 // ---------------------------------------------------------------------------
 
 type tunnelState struct {
+	rng        Xoroshiro
 	x, y, z    float64
 	yaw, pitch float64
 	width      float64
@@ -189,16 +190,20 @@ func (c *WorldCarver) CarveBuffers(pos geom.ChunkPos, blocks []uint16) int {
 	for ncx := pos.X - r; ncx <= pos.X+r; ncx++ {
 		for ncz := pos.Z - r; ncz <= pos.Z+r; ncz++ {
 			nr := c.shield.ChunkRNG(DomainCarver, ncx, ncz)
-			if xoroshiroFloat64(&nr) < caveProb {
-				carved += c.carveCave(&nr, ncx, ncz, blocks, sections, minX, minZ)
+			caveRNG := nr.Fork()
+			canyonRNG := nr.Fork()
+			if xoroshiroFloat64(&caveRNG) < caveProb {
+				carved += c.carveCave(&caveRNG, ncx, ncz, blocks, sections, minX, minZ)
 			}
-			if xoroshiroFloat64(&nr) < canyonProb {
-				carved += c.carveCanyon(&nr, ncx, ncz, blocks, sections, minX, minZ)
+			if xoroshiroFloat64(&canyonRNG) < canyonProb {
+				carved += c.carveCanyon(&canyonRNG, ncx, ncz, blocks, sections, minX, minZ)
 			}
 		}
 	}
 	return carved
 }
+
+const chunkHalfDiag = 8.0 * math.Sqrt2
 
 // ---------------------------------------------------------------------------
 // Worm caves
@@ -211,7 +216,10 @@ func (c *WorldCarver) carveCave(r *Xoroshiro, ncx, ncz int32, blocks []uint16, s
 	baseZ := float64(ncz) * 16
 
 	yLo := float64(c.minY + 8)
-	yHi := 120.0
+	yHi := float64(c.minY + c.height - 16)
+	if yHi > 120.0 {
+		yHi = 120.0
+	}
 	if yHi <= yLo {
 		yHi = yLo + 1.0
 	}
@@ -219,9 +227,11 @@ func (c *WorldCarver) carveCave(r *Xoroshiro, ncx, ncz int32, blocks []uint16, s
 	steps := 84 + int(xoroshiroFloat64(r)*29) // 84..112
 	width := 1.0 + xoroshiroFloat64(r)*2.0    // 1.0..3.0
 
+	uY := xoroshiroFloat64(r)
 	stack[0] = tunnelState{
+		rng:       r.Fork(),
 		x:         baseX + xoroshiroFloat64(r)*16,
-		y:         yLo + xoroshiroFloat64(r)*(yHi-yLo),
+		y:         yLo + uY*uY*(yHi-yLo),
 		z:         baseZ + xoroshiroFloat64(r)*16,
 		yaw:       xoroshiroFloat64(r) * (2 * math.Pi),
 		pitch:     (xoroshiroFloat64(r)*2 - 1) * (math.Pi * 0.25),
@@ -243,19 +253,20 @@ func (c *WorldCarver) carveCave(r *Xoroshiro, ncx, ncz int32, blocks []uint16, s
 	for sp > 0 {
 		sp--
 		t := stack[sp]
+		maxH := 1.5 + t.width
 
 		// Optional room sphere at the worm origin.
 		if t.step == 0 {
 			roomR := t.width * 1.6
-			carved += c.carveEllipsoid(blocks, sections, t.x, t.y, t.z, roomR, roomR*0.8, minX, minZ)
+			carved += c.carveEllipsoid(blocks, sections, t.x, t.y, t.z, roomR, roomR*0.8, minX, minZ, nil)
 		}
 
 		for t.stepsLeft > 0 {
 			t.stepsLeft--
 
-			// Smooth yaw / pitch perturbation.
-			t.yaw += (xoroshiroFloat64(r) - 0.5) * 0.35
-			t.pitch += (xoroshiroFloat64(r) - 0.5) * 0.28
+			// Smooth yaw / pitch perturbation (deterministic regardless of target chunk!).
+			t.yaw += (xoroshiroFloat64(&t.rng) - 0.5) * 0.35
+			t.pitch += (xoroshiroFloat64(&t.rng) - 0.5) * 0.28
 			if t.pitch > 1.2 {
 				t.pitch = 1.2
 			} else if t.pitch < -1.2 {
@@ -267,42 +278,49 @@ func (c *WorldCarver) carveCave(r *Xoroshiro, ncx, ncz int32, blocks []uint16, s
 			t.y += math.Sin(t.pitch)
 			t.z += cp * math.Sin(t.yaw)
 
+			// Bounded branching MUST occur before any target-chunk-dependent skip
+			// so child worms are spawned identically for every neighboring chunk!
+			if !t.branched && t.depth < 2 && t.stepsLeft > 24 && sp < len(stack) {
+				branchRoll := xoroshiroFloat64(&t.rng)
+				if branchRoll < 0.25 {
+					t.branched = true
+					child := t
+					child.rng = t.rng.Fork()
+					child.depth = t.depth + 1
+					child.branched = false
+					child.yaw = t.yaw + (xoroshiroFloat64(&child.rng)-0.5)*2.0
+					child.pitch = t.pitch * 0.5
+					child.stepsLeft = t.stepsLeft / 2
+					child.maxSteps = child.stepsLeft
+					child.step = 0
+					stack[sp] = child
+					sp++
+				}
+			}
+
 			// Ellipsoid radii.
 			prog := float64(t.step) / float64(t.maxSteps+1)
 			hRad := 1.5 + math.Sin(math.Pi*prog)*t.width
 			vRad := hRad * 0.8
 
-			// Whole-tunnel early rejection against the target chunk.
-			reach := float64(t.stepsLeft) + hRad
-			dx := t.x - centerX
-			dz := t.z - centerZ
-			if dx*dx+dz*dz > reach*reach {
-				break
+			// Whole-tunnel early rejection: only safe when no future branch can spawn
+			// (t.branched || t.depth >= 2 || t.stepsLeft <= 24) and including chunkHalfDiag.
+			if t.branched || t.depth >= 2 || t.stepsLeft <= 24 {
+				reach := float64(t.stepsLeft) + maxH + chunkHalfDiag
+				dx := t.x - centerX
+				dz := t.z - centerZ
+				if dx*dx+dz*dz > reach*reach {
+					break
+				}
 			}
 
-			// Fast bounding-box rejection.
+			// Fast bounding-box rejection (does not affect RNG state!).
 			if t.x+hRad < minX || t.x-hRad >= chunkMaxX || t.z+hRad < minZ || t.z-hRad >= chunkMaxZ {
 				t.step++
 				continue
 			}
 
-			carved += c.carveEllipsoid(blocks, sections, t.x, t.y, t.z, hRad, vRad, minX, minZ)
-
-			// Bounded branching (max 2 levels deep, at most one child per node).
-			if !t.branched && t.depth < 2 && t.stepsLeft > 24 && sp < len(stack) && xoroshiroFloat64(r) < 0.25 {
-				t.branched = true
-				child := t
-				child.depth = t.depth + 1
-				child.branched = false
-				child.yaw = t.yaw + (xoroshiroFloat64(r)-0.5)*2.0
-				child.pitch = t.pitch * 0.5
-				child.stepsLeft = t.stepsLeft / 2
-				child.maxSteps = child.stepsLeft
-				child.step = 0
-				stack[sp] = child
-				sp++
-			}
-
+			carved += c.carveEllipsoid(blocks, sections, t.x, t.y, t.z, hRad, vRad, minX, minZ, nil)
 			t.step++
 		}
 	}
@@ -329,12 +347,21 @@ func (c *WorldCarver) carveCanyon(r *Xoroshiro, ncx, ncz int32, blocks []uint16,
 		}
 	}
 	// Two smoothing passes so ledges stay contiguous.
+	maxProf := 1.0
 	for pass := 0; pass < 2; pass++ {
 		prev := profile[0]
 		for i := 1; i < carverProfileLen-1; i++ {
 			cur := profile[i]
 			profile[i] = (prev + cur + profile[i+1]) * (1.0 / 3.0)
 			prev = cur
+		}
+	}
+	for i := 0; i < carverProfileLen; i++ {
+		if profile[i] < 1.0 {
+			profile[i] = 1.0
+		}
+		if profile[i] > maxProf {
+			maxProf = profile[i]
 		}
 	}
 
@@ -372,30 +399,27 @@ func (c *WorldCarver) carveCanyon(r *Xoroshiro, ncx, ncz int32, blocks []uint16,
 		y += math.Sin(pitch)
 		z += cp * math.Sin(yaw)
 
-		yi := int(y-minYF)
+		yi := int(y - minYF)
 		if yi < 0 {
 			yi = 0
 		} else if yi >= carverProfileLen {
 			yi = carverProfileLen - 1
 		}
 		hRad := profile[yi]
-		if hRad < 1.0 {
-			hRad = 1.0
-		}
 		vRad := hRad * vScale
 
-		reach := float64(steps-s) + hRad + vRad
+		reach := float64(steps-s) + maxProf + chunkHalfDiag
 		dx := x - centerX
 		dz := z - centerZ
 		if dx*dx+dz*dz > reach*reach {
 			break
 		}
 
-		if x+hRad < minX || x-hRad >= chunkMaxX || z+hRad < minZ || z-hRad >= chunkMaxZ {
+		if x+maxProf < minX || x-maxProf >= chunkMaxX || z+maxProf < minZ || z-maxProf >= chunkMaxZ {
 			continue
 		}
 
-		carved += c.carveEllipsoid(blocks, sections, x, y, z, hRad, vRad, minX, minZ)
+		carved += c.carveEllipsoid(blocks, sections, x, y, z, maxProf, vRad, minX, minZ, &profile)
 	}
 
 	return carved
@@ -407,8 +431,9 @@ func (c *WorldCarver) carveCanyon(r *Xoroshiro, ncx, ncz int32, blocks []uint16,
 
 // carveEllipsoid carves the ellipsoid (dx/hRad)^2+(dy/vRad)^2+(dz/hRad)^2 < 1
 // with a slightly flattened floor (dy/vRad > -0.7) into the target chunk.
-// Water adjacency is checked first so caves never flood oceans.
-func (c *WorldCarver) carveEllipsoid(blocks []uint16, sections int, cx, cy, cz, hRad, vRad, minX, minZ float64) int {
+// When profile != nil (canyon mode), each Y layer uses profile[clamp(wy-minY)]
+// for authentic horizontal ravine ledges.
+func (c *WorldCarver) carveEllipsoid(blocks []uint16, sections int, cx, cy, cz, hRad, vRad, minX, minZ float64, profile *[carverProfileLen]float64) int {
 	if hRad <= 0 || vRad <= 0 {
 		return 0
 	}
@@ -450,15 +475,21 @@ func (c *WorldCarver) carveEllipsoid(blocks []uint16, sections int, cx, cy, cz, 
 	water := c.blocks.Water
 	minY := int(c.minY)
 
-	// Water adjacency pre-check.
-	for wy := wy0; wy <= wy1; wy++ {
-		relY := wy - minY
-		base := (relY>>4)*carverSectionSize + (relY&15)<<8
-		for wz := wz0; wz <= wz1; wz++ {
-			row := base + (wz-loZ)<<4
-			for wx := wx0; wx <= wx1; wx++ {
-				if blocks[row+(wx-loX)] == water {
-					return 0
+	// Water adjacency pre-check (including wy1+1 ceiling to prevent ocean-floor flooding).
+	if water != c.blocks.Air {
+		wyCheck := wy1 + 1
+		if wyCheck > hiY {
+			wyCheck = hiY
+		}
+		for wy := wy0; wy <= wyCheck; wy++ {
+			relY := wy - minY
+			base := (relY>>4)*carverSectionSize + (relY&15)<<8
+			for wz := wz0; wz <= wz1; wz++ {
+				row := base + (wz-loZ)<<4
+				for wx := wx0; wx <= wx1; wx++ {
+					if blocks[row+(wx-loX)] == water {
+						return 0
+					}
 				}
 			}
 		}
@@ -479,16 +510,26 @@ func (c *WorldCarver) carveEllipsoid(blocks []uint16, sections int, cx, cy, cz, 
 		}
 		dy2 := dy * dy
 		relY := wy - minY
+		rowInvH := invH
+		if profile != nil {
+			pi := relY
+			if pi < 0 {
+				pi = 0
+			} else if pi >= carverProfileLen {
+				pi = carverProfileLen - 1
+			}
+			rowInvH = 1.0 / profile[pi]
+		}
 		base := (relY>>4)*carverSectionSize + (relY&15)<<8
 		isLava := wy <= lavaLevel
 
 		for wz := wz0; wz <= wz1; wz++ {
-			dz := (float64(wz) + 0.5 - cz) * invH
+			dz := (float64(wz) + 0.5 - cz) * rowInvH
 			dz2 := dz*dz + dy2
 			row := base + (wz-loZ)<<4
 
 			for wx := wx0; wx <= wx1; wx++ {
-				dx := (float64(wx) + 0.5 - cx) * invH
+				dx := (float64(wx) + 0.5 - cx) * rowInvH
 				if dx*dx+dz2 >= 1.0 {
 					continue
 				}
@@ -519,8 +560,11 @@ var errColumnNil = errors.New("worldgen: CarveColumn: nil column")
 // CarveColumn carves an unloaded world.Column in place and rebuilds heights
 // when anything was carved.
 func (c *WorldCarver) CarveColumn(col *world.Column) (int, error) {
-	if col == nil || col.Dim == nil {
+	if c == nil || col == nil || col.Dim == nil {
 		return 0, errColumnNil
+	}
+	if col.Dim.MinY != c.minY {
+		return 0, errors.New("worldgen: CarveColumn: MinY mismatch")
 	}
 	sections := int(col.Dim.Sections)
 	if sections <= 0 {

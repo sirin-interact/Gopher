@@ -244,6 +244,11 @@ func (s *SeedShield) DerivePositional(domain SeedDomain) PositionalXoroshiro {
 	return r.ForkPositional()
 }
 
+const (
+	domainIdxBedrock    = 2
+	domainIdxClientHash = 10
+)
+
 // BedrockHash returns the non-invertible 64-bit hash of a block position used
 // for bedrock / roof style layers. Enabled: keyed two-round avalanche.
 // Disabled: the classic Minecraft block position hash.
@@ -251,7 +256,16 @@ func (s *SeedShield) BedrockHash(x, y, z int32) uint64 {
 	if !s.enabled {
 		return uint64(BlockPosHash(x, y, z))
 	}
-	return KeyedPosHash(s.table[2].key.key, x, y, z)
+	return KeyedPosHash(s.table[domainIdxBedrock].key.key, x, y, z)
+}
+
+func domainSalt64(d SeedDomain) int64 {
+	var h uint64 = 14695981039346656037
+	for i := 0; i < len(d); i++ {
+		h ^= uint64(d[i])
+		h *= 1099511628211
+	}
+	return int64(MixStafford13(h))
 }
 
 // ChunkRNG returns the independent per-chunk generator for domain.
@@ -259,10 +273,10 @@ func (s *SeedShield) BedrockHash(x, y, z int32) uint64 {
 // Enabled: the domain's 128-bit state is mixed with the chunk coordinates
 // through two non-linear MixStafford13 rounds, which destroys the 48-bit LCG
 // structure that decorator / chunk cracking exploits. Disabled: a deterministic
-// fallback keyed off (worldSeed, chunkX, chunkZ).
+// domain-separated fallback keyed off (worldSeed, domain, chunkX, chunkZ).
 func (s *SeedShield) ChunkRNG(domain SeedDomain, chunkX, chunkZ int32) Xoroshiro {
 	if !s.enabled {
-		return NewXoroshiro(s.worldSeed + BlockPosHash(chunkX, 0, chunkZ))
+		return NewXoroshiro(s.worldSeed ^ domainSalt64(domain) + BlockPosHash(chunkX, 0, chunkZ))
 	}
 
 	k := s.lookup(domain)
@@ -287,13 +301,12 @@ func (s *SeedShield) IsSlimeChunk(chunkX, chunkZ int32) bool {
 		return r.NextIntN(10) == 0
 	}
 
-	cx := int64(chunkX)
-	cz := int64(chunkZ)
-	v := s.worldSeed +
-		cx*cx*0x4c1906 +
-		cx*0x5ac0db +
-		cz*cz*0x4307a7 +
-		cz*0x5f24f ^ 0x3ad8025f
+	// Exact vanilla Java int32 wraparound before widening to int64.
+	v := (s.worldSeed +
+		int64(int32(chunkX*chunkX*0x4c1906)) +
+		int64(int32(chunkX*0x5ac0db)) +
+		int64(int32(chunkZ*chunkZ))*0x4307a7 +
+		int64(int32(chunkZ*0x5f24f))) ^ 0x3ad8025f
 
 	lcg := NewLegacyLCG(v)
 	return lcg.NextIntN(10) == 0
@@ -305,7 +318,7 @@ func (s *SeedShield) IsSlimeChunk(chunkX, chunkZ int32) bool {
 // SHA-256(worldSeed). Disabled: the vanilla little-endian SHA-256 prefix.
 func (s *SeedShield) ClientHashedSeed() int64 {
 	if s.enabled {
-		return int64(s.table[10].key.key)
+		return int64(s.table[domainIdxClientHash].key.key)
 	}
 
 	var buf [8]byte

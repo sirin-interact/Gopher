@@ -164,3 +164,67 @@ func BenchmarkFeatureDecorateForestChunk(b *testing.B) {
 	}
 	b.ReportMetric(float64(b.N)/b.Elapsed().Seconds(), "chunks/s")
 }
+
+func TestFeaturePlacerDesertCactusAndSurfaceBiomeLookup(t *testing.T) {
+	cfg := testFeatureConfig(555)
+	// Use high, non-zero real-world registry biome IDs!
+	cfg.Biomes = OverworldBiomes{
+		Plains: 41, Forest: 42, Desert: 43, Taiga: 44, SnowyPlains: 45,
+		Mountains: 46, Ocean: 47, DeepOcean: 48, River: 49, Badlands: 50,
+	}
+	fp := NewFeaturePlacer(cfg)
+
+	// 1. Flat desert: cacti MUST place ABOVE sand without overwriting ground sand!
+	blocks := make([]uint16, 24*world.Volume)
+	biomes := make([]uint16, 24*64)
+	for i := range biomes {
+		biomes[i] = cfg.Biomes.Desert
+	}
+	for s := range 24 {
+		baseY := int32(-64 + s*16)
+		off := s * world.Volume
+		for ly := int32(0); ly < 16; ly++ {
+			wy := baseY + ly
+			var id uint16
+			switch {
+			case wy < 66:
+				id = cfg.Blocks.Stone
+			case wy <= 69:
+				id = cfg.Blocks.Sand
+			default:
+				id = cfg.Blocks.Air
+			}
+			for i := range 256 {
+				blocks[off+int(ly<<8)+i] = id
+			}
+		}
+	}
+	cactiPlaced := 0
+	for cx := int32(0); cx < 10; cx++ {
+		_, tr, fl := fp.DecorateBuffers(geom.ChunkPos{X: cx, Z: 0}, blocks, biomes)
+		if fl != 0 {
+			t.Fatalf("desert chunk got %d grass/flower flora, want 0", fl)
+		}
+		cactiPlaced += tr
+		// Ground sand at y=69 (section 8, ly=5) MUST NOT be overwritten with cactus!
+		sec8 := 8 * world.Volume
+		for i := range 256 {
+			if blocks[sec8+(5<<8)+i] == cfg.Blocks.Cactus {
+				t.Fatal("placeCactus overwrote ground sand block at y=69")
+			}
+		}
+	}
+	if cactiPlaced == 0 {
+		t.Fatal("expected cacti/dead bushes placed on flat desert sand")
+	}
+
+	// 2. 3D biome separation: section 0 (underground) is Ocean, surface section (y=69 -> sec 8) is Forest!
+	fillForestTerrainChunk(blocks, biomes, cfg.Biomes.Forest)
+	for i := range 64 {
+		biomes[i] = cfg.Biomes.Ocean // underground cave biome at y=-64..-48
+	}
+	_, trees, flora := fp.DecorateBuffers(geom.ChunkPos{X: 2, Z: 3}, blocks, biomes)
+	if trees == 0 || flora == 0 {
+		t.Fatalf("surface Forest chunk with underground Ocean biome got trees=%d flora=%d, want >0", trees, flora)
+	}
+}
