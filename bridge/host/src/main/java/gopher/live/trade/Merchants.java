@@ -16,8 +16,10 @@ import gopher.value.text.Texts;
 import java.lang.ref.ReferenceQueue;
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import net.kyori.adventure.text.Component;
@@ -106,8 +108,7 @@ public final class Merchants {
     }
 
     private static List<Object> stored(int id) {
-        List<Object> list = saved(id).list(LIST);
-        return list == null ? List.of() : list;
+        return saved(id).list(LIST);
     }
 
     private static void store(int id, List<Object> offers) {
@@ -157,10 +158,12 @@ public final class Merchants {
     }
 
     private static HumanEntity customer(int id) {
-        for (Player player : Live.players().online()) {
-            Trading seen = Live.core().tradeSeen(player.getEntityId());
-            if (seen != null && seen.id() == id) {
-                return player;
+        int[] customers = Live.core().tradeCustomers(id);
+        if (customers.length > 0) {
+            for (Player player : Live.players().online()) {
+                if (Arrays.stream(customers).anyMatch(customer -> customer == player.getEntityId())) {
+                    return player;
+                }
             }
         }
         return null;
@@ -216,7 +219,11 @@ public final class Merchants {
         }
 
         public static MerchantRecipe getRecipe(HostEntity self, int index) {
-            return getRecipes(self).get(index);
+            MerchantRecipe offer = self.ask(id -> {
+                List<Object> all = stored(id);
+                return Offer.read((Compound) all.get(Objects.checkIndex(index, all.size())), id, index);
+            });
+            return offer == null ? List.<MerchantRecipe>of().get(index) : offer;
         }
 
         public static void setRecipe(HostEntity self, int index, MerchantRecipe offer) {
@@ -224,7 +231,8 @@ public final class Merchants {
         }
 
         public static int getRecipeCount(HostEntity self) {
-            return getRecipes(self).size();
+            Integer count = self.ask(id -> stored(id).size());
+            return count == null ? 0 : count;
         }
 
         public static boolean isTrading(HostEntity self) {
@@ -262,7 +270,9 @@ public final class Merchants {
 
         public static MerchantRecipe getSelectedRecipe(HostInventory self) {
             Trading seen = seen(self);
-            return seen == null || seen.chosen() >= stored(seen.id()).size() ? null : offer(seen.id(), seen.chosen());
+            List<Object> all = seen == null ? List.of() : stored(seen.id());
+            return seen == null || seen.chosen() >= all.size() ? null
+                    : Offer.read((Compound) all.get(seen.chosen()), seen.id(), seen.chosen());
         }
     }
 

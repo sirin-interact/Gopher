@@ -47,8 +47,7 @@ type settings struct {
 }
 
 func (b *Blocks) settings(folder string, name key.Key) (s settings, err error) {
-	space, path, _ := strings.Cut(string(name), ":")
-	path = "data/" + space + "/" + folder + "/" + path + ".json"
+	path := registry.PathOf(folder, name, ".json")
 	doc, ok := b.data.File(path)
 	if !ok {
 		return s, fmt.Errorf("the version has no %s", path)

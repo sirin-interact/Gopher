@@ -9,7 +9,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/sirin-interact/gopher/internal/adapter/store"
+	"github.com/sirin-interact/gopher/internal/platform/filesys"
 )
 
 // workDir is inside of the world folder, because that can be a device of its own and files are only renamed within one.
@@ -80,7 +80,7 @@ func (j journal) check(dir string) error {
 		}
 	}
 	for _, suffix := range j.Roots {
-		if root := dir + suffix; j.Step != stepClean && exists(root) && !exists(filepath.Join(root, workDir)) {
+		if root := dir + suffix; j.Step != stepClean && filesys.Exists(root) && !filesys.Exists(filepath.Join(root, workDir)) {
 			return refused(suffix)
 		}
 	}
@@ -131,8 +131,8 @@ func replaceFile(name string, content []byte) error {
 	if err := errors.Join(err, f.Sync(), f.Close()); err != nil {
 		return err
 	}
-	if err := store.Rename(temporary, name); err != nil {
+	if err := filesys.Rename(temporary, name); err != nil {
 		return err
 	}
-	return store.SyncDir(filepath.Dir(name))
+	return filesys.SyncDir(filepath.Dir(name))
 }

@@ -244,17 +244,18 @@ public abstract class HostMapView implements MapView {
         spare = last.pixels;
         last.pixels = now;
         last.marks = marks;
-        int top = whole ? 0 : Math.max(0, Arrays.mismatch(now, spare) / SIDE);
+        int different = whole ? 0 : Arrays.mismatch(now, spare);
+        if (different < 0) {
+            if (marked) {
+                Live.core().mapPaint(id, to, 0, 0, 0, 0, new byte[0], true, marks);
+            }
+            return;
+        }
+        int top = different / SIDE;
         int left = 0;
         int right = SIDE;
         int end = SIDE;
         if (!whole) {
-            if (Arrays.equals(now, spare)) {
-                if (marked) {
-                    Live.core().mapPaint(id, to, 0, 0, 0, 0, new byte[0], true, marks);
-                }
-                return;
-            }
             while (Arrays.equals(now, (end - 1) * SIDE, end * SIDE, spare, (end - 1) * SIDE, end * SIDE)) {
                 end--;
             }

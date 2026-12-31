@@ -133,12 +133,12 @@ func ironGolemSuffers(s *Entities, e *entity.Entity, m *Mob, _ *Hit) {
 // ironGolemAvenges makes an iron golem that nobody has built hunt players of whom a villager around it thinks badly.
 func ironGolemAvenges(rank int8) goal {
 	return goal{name: "iron_golem_defend_village", rank: rank, uses: aims, begin: func(t *thought) bool {
-		if t.m.Nature.(*IronGolem).Built || len(t.w.room.players) == 0 {
+		if t.m.Nature.(*IronGolem).Built {
 			return false
 		}
 		box, near := entity.Grow(t.b.Box(), ironGolemSide, ironGolemUp, ironGolemSide), []*Player(nil)
-		for _, p := range t.w.room.players {
-			at := p.Body.Pos
+		for _, g := range t.w.humans(nearSight) {
+			p, at := t.w.room.players[g.who], g.at
 			if !entity.Overlap(box, geom.AABB{Min: at, Max: at}) || t.fair(p.Entity) == nil {
 				continue
 			}

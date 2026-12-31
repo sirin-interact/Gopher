@@ -5,7 +5,6 @@ import (
 	"errors"
 	"slices"
 	"strings"
-	"unicode/utf16"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/boards"
@@ -337,7 +336,7 @@ func (c *Commands) Suggest(src *Source, line string) (start int, list []out.Sugg
 	for i, s := range found {
 		list[i] = out.Suggestion{Text: s.Text, Tip: s.Tip}
 	}
-	return units(line[:len(line)-len(bare)+at]), list
+	return text.Units(line[:len(line)-len(bare)+at]), list
 }
 
 // Complete completes a line of the console. It returns whole lines.
@@ -368,14 +367,6 @@ func (c *Commands) logins(src *Source) []string {
 		names[i] = p.Login()
 	}
 	return names
-}
-
-func units(s string) int {
-	n := 0
-	for _, r := range s {
-		n += utf16.RuneLen(r)
-	}
-	return n
 }
 
 // Reconfigure changes who reads what the console does, and the answer to a command that nobody knows.

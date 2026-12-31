@@ -94,7 +94,7 @@ func placeForm(at geom.BlockPos) []int32 { return []int32{at.X, at.Y, at.Z} }
 func raidForm(r *encounters.Raid) *nbt.Compound {
 	heroes := nbt.NewList(nbt.IntArray)
 	for _, id := range r.Heroes {
-		heroes.Append(uuidInts(id))
+		heroes.Append(id.Ints())
 	}
 	data := r.Data
 	if data == nil {

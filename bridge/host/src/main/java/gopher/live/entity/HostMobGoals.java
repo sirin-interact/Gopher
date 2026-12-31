@@ -12,6 +12,7 @@ import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.HashMap;
@@ -305,9 +306,10 @@ public final class HostMobGoals implements MobGoals {
 
     private void think(HostMob mob, Mind mind) {
         List<Entry> entries = List.copyOf(mind.entries);
-        boolean between = (mob.getTicksLived() + mob.getEntityId()) % 2 != 0;
+        boolean between = false; // only goals of that kind rest then
         for (Entry entry : entries) {
             if (entry.goal instanceof PacedGoal paced) {
+                between = (mob.getTicksLived() + mob.getEntityId()) % 2 != 0;
                 paced.prepare(mob);
                 break; // they all share this
             }
@@ -349,12 +351,17 @@ public final class HostMobGoals implements MobGoals {
     }
 
     private static boolean shares(Entry one, Entry other) {
-        return one.types.stream().anyMatch(other.types::contains);
+        return !Collections.disjoint(one.types, other.types);
     }
 
     /** Whether all goals that run on the same parts are less important. */
     private static boolean yields(List<Entry> entries, Entry entry) {
-        return entries.stream().noneMatch(other -> other.runs && (other.priority <= entry.priority || !other.yields()) && shares(entry, other));
+        for (Entry other : entries) {
+            if (other.runs && (other.priority <= entry.priority || !other.yields()) && shares(entry, other)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** The same for the goals of the mob itself. */

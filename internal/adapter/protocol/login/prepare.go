@@ -104,25 +104,7 @@ func (s *Server) registries(clientHasVanilla bool) ([]byte, error) {
 		}
 	}
 	w := out.begin(s.ids.config.out.tags)
-	var tagged []key.Key
-	for _, name := range slices.Sorted(maps.Keys(s.Data.Tags)) {
-		if len(s.Data.TagsOf(name)) > 0 && clientHas(s.Data.Reg[name]) {
-			tagged = append(tagged, name)
-		}
-	}
-	w.VarInt(int32(len(tagged)))
-	for _, name := range tagged {
-		tags := s.Data.TagsOf(name)
-		w.String(string(name))
-		w.VarInt(int32(len(tags)))
-		for _, tag := range slices.Sorted(maps.Keys(tags)) {
-			w.String(string(tag))
-			w.VarInt(int32(len(tags[tag])))
-			for _, id := range tags[tag] {
-				w.VarInt(int32(id))
-			}
-		}
-	}
+	w.Tags(s.Data, s.Data.AllTags(), func(name key.Key) { w.String(string(name)) })
 	if out.end(); out.err != nil {
 		return nil, fmt.Errorf("tags: %w", out.err)
 	}
@@ -139,6 +121,3 @@ func (s *Server) value(name key.Key, r *registry.Registry, i int) any {
 	}
 	return nil
 }
-
-// clientHas is false for data pack registries that stay on the server. A client refuses tags of a registry that it does not know.
-func clientHas(r *registry.Registry) bool { return r != nil && (r.Synced || r.Values == nil) }

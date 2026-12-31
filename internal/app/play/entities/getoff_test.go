@@ -57,7 +57,7 @@ func TestWhereRidersOfCartsGetOff(t *testing.T) {
 		b.Look(cart, geom.Rot{Yaw: c.yaw})
 		b.Dismount(pig)
 		want := plus(geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, c.want)
-		if off := squared(minus(pig.Body.Pos, want)); off > 1e-9 {
+		if off := pig.Body.Pos.Minus(want).Squared(); off > 1e-9 {
 			t.Errorf("%s: the rider stands at %v, not at %v", c.name, pig.Body.Pos, want)
 		}
 	}

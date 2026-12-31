@@ -53,7 +53,7 @@ public final class AnimalTraits {
         }
 
         public static boolean getAgeLock(HostEntity self) {
-            return self.field("AgeLocked") instanceof Number locked && locked.intValue() != 0;
+            return self.flag("AgeLocked", false);
         }
 
         public static void setAgeLock(HostEntity self, boolean locked) {
@@ -120,7 +120,7 @@ public final class AnimalTraits {
         private static final int TAMED = 2;
 
         private static int flags(HostEntity self) {
-            return self.field(HORSE) instanceof Number bits ? bits.intValue() : 0;
+            return self.integer(HORSE, 0);
         }
 
         private static void tame(HostEntity self, boolean tamed) {
@@ -181,7 +181,7 @@ public final class AnimalTraits {
         }
 
         private static int number(HostEntity self) {
-            return self.field(field(self)) instanceof Number number ? number.intValue() : 0;
+            return self.integer(field(self), 0);
         }
 
         /** A shulker without a color has none of the numbers. */
@@ -249,13 +249,11 @@ public final class AnimalTraits {
         }
 
         private static Location place(HostEntity self, String field) {
-            var at = Nbt.elements(self.field(field));
-            return at == null || at.size() < 3 ? null : new Location(self.getWorld(),
-                    ((Number) at.get(0)).intValue(), ((Number) at.get(1)).intValue(), ((Number) at.get(2)).intValue());
+            return Locations.in(self.getWorld(), self.field(field));
         }
 
         private static void place(HostEntity self, String field, Location at) {
-            self.field(field, at == null ? Compound.EMPTY : Locations.stored(at).get("pos"));
+            self.field(field, Locations.position(at));
         }
 
         public static Location getHive(HostEntity self) {
@@ -284,7 +282,7 @@ public final class AnimalTraits {
 
         public static Rabbit.Type getRabbitType(HostEntity self) {
             Rabbit.Type[] types = Rabbit.Type.values();
-            int number = self.field(KIND) instanceof Number stored ? stored.intValue() : 0;
+            int number = self.integer(KIND, 0);
             return number == KILLER ? Rabbit.Type.THE_KILLER_BUNNY : types[number < 0 || number >= types.length ? 0 : number];
         }
 
@@ -305,7 +303,7 @@ public final class AnimalTraits {
         private OfTropicalFish() {}
 
         private static int variant(HostEntity self) {
-            return self.field(VARIANT) instanceof Number number ? number.intValue() : 0;
+            return self.integer(VARIANT, 0);
         }
 
         public static DyeColor getBodyColor(HostEntity self) {

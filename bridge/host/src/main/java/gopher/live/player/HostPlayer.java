@@ -770,7 +770,7 @@ public abstract class HostPlayer extends HostHuman implements Player {
 
     @Override
     public boolean isTransferred() {
-        return field("transferred") instanceof Number moved && moved.intValue() != 0;
+        return flag("transferred", false);
     }
 
     @Override

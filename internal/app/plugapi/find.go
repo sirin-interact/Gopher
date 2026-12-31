@@ -10,6 +10,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
@@ -32,6 +33,16 @@ func (a *API) level(w int32) (*tick.Level, error) {
 		return nil, ErrGone
 	}
 	return levels[w], nil
+}
+
+// levelNamed returns the open level of a dimension, or nil.
+func (a *API) levelNamed(name key.Key) *tick.Level {
+	for _, l := range *a.levels.Load() {
+		if l != nil && l.Dim.Key == name {
+			return l
+		}
+	}
+	return nil
 }
 
 // open reports whether nobody has closed a level.
@@ -172,10 +183,8 @@ func (a *API) place(l Loc) (*tick.Level, geom.Vec3, geom.Rot, error) {
 		return nil, geom.Vec3{}, geom.Rot{}, err
 	}
 	p, r := position(l)
-	for _, v := range [...]float64{p.X, p.Y, p.Z, float64(r.Yaw), float64(r.Pitch)} {
-		if math.IsNaN(v) || math.IsInf(v, 0) {
-			return nil, geom.Vec3{}, geom.Rot{}, ErrArgument
-		}
+	if !finite(p.X, p.Y, p.Z, float64(r.Yaw), float64(r.Pitch)) {
+		return nil, geom.Vec3{}, geom.Rot{}, ErrArgument
 	}
 	return level, p, r, nil
 }

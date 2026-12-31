@@ -21,7 +21,7 @@ func readEntities(t *tree, p geom.ChunkPos) ([]*nbt.Compound, error) {
 		return nil, damaged("no entities")
 	}
 	v, err := e.value()
-	return compounds(v), err
+	return nbt.Compounds(v), err
 }
 
 func (c *dialect) appendEntities(b []byte, p geom.ChunkPos, list nbt.Raw) []byte {
@@ -39,7 +39,7 @@ func dropLegacy(entities []*nbt.Compound) {
 			e.Delete(name)
 		}
 		if riders, ok := e.List("Passengers"); ok {
-			dropLegacy(compounds(riders))
+			dropLegacy(nbt.Compounds(riders))
 		}
 	}
 }
@@ -64,7 +64,7 @@ func readInterest(poi, chunk *nbt.Compound, p geom.ChunkPos) *nbt.Compound {
 		valid, _ := s.Bool("Valid")
 		exact = exact || valid
 		list, _ := s.Get("Records")
-		for _, r := range compounds(list) {
+		for _, r := range nbt.Compounds(list) {
 			if at, ok := interestAt(r); ok && at.Chunk() == p {
 				records.Append(r)
 			}
@@ -86,7 +86,7 @@ func interestAt(record *nbt.Compound) (at geom.BlockPos, ok bool) {
 func (c *dialect) interest(taken *nbt.Compound) *nbt.Compound {
 	list, _ := taken.Get("Records")
 	sections := nbt.NewCompound()
-	for _, r := range compounds(list) {
+	for _, r := range nbt.Compounds(list) {
 		at, ok := interestAt(r)
 		if !ok {
 			continue

@@ -18,13 +18,25 @@ import gopher.link.TestRegion;
 import gopher.live.core.MemoryCore;
 import gopher.scenario.Scenario;
 import java.lang.management.ManagementFactory;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
+import net.kyori.adventure.text.format.TextDecoration;
+import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.World;
+import org.bukkit.attribute.Attribute;
 import org.bukkit.block.Block;
+import org.bukkit.boss.BarColor;
+import org.bukkit.boss.BarStyle;
+import org.bukkit.boss.BossBar;
+import org.bukkit.entity.Cow;
+import org.bukkit.entity.Player;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.plugin.RegisteredListener;
+import org.bukkit.scoreboard.Scoreboard;
+import org.bukkit.scoreboard.Team;
 
 /** What the ways that plugins take most often cost. The numbers are only reported, because machines differ. */
 final class CostChecks {
@@ -115,5 +127,46 @@ final class CostChecks {
         });
         PlayerMoveEvent.getHandlerList().unregister(nothing);
         same(before, core.uses().values().stream().mapToInt(Integer::intValue).sum());
+    }
+
+    private static void one(String name, int steps, Runnable step) {
+        measure(name, steps, () -> {
+            for (int i = 0; i < steps; i++) {
+                step.run();
+            }
+        });
+    }
+
+    /** What handlers and scoreboards do for every player, again and again. */
+    public static void lookingAtBeingsAndBoards() {
+        Cow cow = world().spawn(world().getSpawnLocation(), Cow.class);
+        cow.getAttribute(Attribute.ARMOR).setBaseValue(10);
+        int[] found = {0};
+        one("flag", READS, () -> found[0] += cow.isDead() ? 1 : 0);
+        Scoreboard board = Bukkit.getScoreboardManager().getNewScoreboard();
+        Team team = board.registerNewTeam("many");
+        for (int i = 0; i < 100; i++) {
+            team.addEntry("player" + i);
+        }
+        one("team.of", FETCHES, () -> found[0] += board.getEntryTeam("player7") == null ? 1 : 0);
+        one("team.prefix.get", FETCHES, () -> found[0] += team.getPrefix().length());
+        Component text = Component.text("Somebody with a rank ", NamedTextColor.GOLD, TextDecoration.BOLD);
+        one("team.prefix.set", FETCHES, () -> team.prefix(text));
+        cow.remove();
+    }
+
+    public static void lookingAtBlocksAndWindows() {
+        Block dirt = world().getBlockAt(900, 20, 900);
+        one("state", READS, dirt::getState);
+        Player alice = player("Alice");
+        alice.openInventory(Bukkit.createInventory(null, 27, Component.text("Menu", NamedTextColor.RED)));
+        one("window", FETCHES, alice::getOpenInventory);
+        alice.closeInventory();
+        one("setting", FETCHES, Bukkit::getMaxPlayers);
+        BossBar bar = Bukkit.createBossBar("§aSome §lboss §cwith a §ename", BarColor.RED, BarStyle.SOLID);
+        bar.addPlayer(alice);
+        double[] progress = {0};
+        one("bar.progress", 2000, () -> bar.setProgress(progress[0] = progress[0] == 0 ? 0.5 : 0));
+        bar.removeAll();
     }
 }

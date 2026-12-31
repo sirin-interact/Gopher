@@ -38,7 +38,7 @@ const (
 func (s *Space) Immerse(b *Body, eye float32) Immersion {
 	var im Immersion
 	box := Grow(b.Box(), -fluidMargin, -fluidMargin, -fluidMargin)
-	from, to := blockAt(box.Min), geom.BlockPos{X: ceil(box.Max.X) - 1, Y: ceil(box.Max.Y) - 1, Z: ceil(box.Max.Z) - 1}
+	from, to := box.Min.Block(), geom.BlockPos{X: ceil(box.Max.X) - 1, Y: ceil(box.Max.Y) - 1, Z: ceil(box.Max.Z) - 1}
 	if (cells{from, to}).tooMany() {
 		return im
 	}
@@ -46,7 +46,7 @@ func (s *Space) Immerse(b *Body, eye float32) Immersion {
 		return im
 	}
 	eyes := geom.Vec3{X: b.Pos.X, Y: b.Pos.Y + float64(eye), Z: b.Pos.Z}
-	column := blockAt(eyes)
+	column := eyes.Block()
 	for dx := range to.X - from.X + 1 {
 		for dy := range to.Y - from.Y + 1 {
 			for dz := range to.Z - from.Z + 1 {
@@ -70,10 +70,10 @@ func (s *Space) Immerse(b *Body, eye float32) Immersion {
 				*height = max(*height, top-b.Pos.Y)
 				flow := s.flow(p, f, l)
 				if *height < shallow {
-					flow = scale(flow, *height)
+					flow = flow.Times(*height)
 				}
 				c := &im.currents[l.kind-water]
-				c.sum = add(c.sum, flow)
+				c.sum = c.sum.Plus(flow)
 				c.cells++
 			}
 		}
@@ -87,25 +87,25 @@ func (im *Immersion) Push(v *geom.Vec3, fastLava, player bool) {
 	if fastLava {
 		pull = fastLavaPull
 	}
-	push := add(im.currents[0].pull(waterPull, player), im.currents[1].pull(pull, player))
+	push := im.currents[0].pull(waterPull, player).Plus(im.currents[1].pull(pull, player))
 	if push == (geom.Vec3{}) {
 		return
 	}
-	x, z, n := v.X+push.X, v.Z+push.Z, math.Sqrt(squared(push))
+	x, z, n := v.X+push.X, v.Z+push.Z, math.Sqrt(push.Squared())
 	if x*x+z*z < weakest*weakest && n > shortest && n < leastPull {
-		push = scale(normalize(push), leastPull)
+		push = normalize(push).Times(leastPull)
 	}
-	*v = add(*v, push)
+	*v = (*v).Plus(push)
 }
 
 func (c *current) pull(strength float64, player bool) geom.Vec3 {
 	switch {
-	case c.cells == 0 || squared(c.sum) < shortest:
+	case c.cells == 0 || c.sum.Squared() < shortest:
 		return geom.Vec3{}
 	case player:
-		return scale(scale(c.sum, 1/float64(c.cells)), strength)
+		return c.sum.Times(1 / float64(c.cells)).Times(strength)
 	}
-	return scale(normalize(c.sum), strength)
+	return normalize(c.sum).Times(strength)
 }
 
 func ceil(v float64) int32 { return int32(math.Ceil(v)) }

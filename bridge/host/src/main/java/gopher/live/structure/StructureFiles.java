@@ -70,32 +70,32 @@ final class StructureFiles {
     }
 
     private static HostStructure read(Compound form) {
-        List<Object> size = HostStructure.list(form, "size");
+        List<Object> size = form.list("size");
         List<List<Object>> palettes = new ArrayList<>();
-        for (Object palette : HostStructure.list(form, "palettes")) {
+        for (Object palette : form.list("palettes")) {
             @SuppressWarnings("unchecked")
             List<Object> blocks = (List<Object>) palette;
             palettes.add(blocks);
         }
         if (palettes.isEmpty()) {
-            palettes.add(HostStructure.list(form, "palette"));
+            palettes.add(form.list("palette"));
         }
         List<List<Cell>> read = new ArrayList<>();
         for (List<Object> palette : palettes) {
             List<BlockData> kinds = palette.stream().map(StructureFiles::block).toList();
             List<Cell> cells = new ArrayList<>();
-            for (Object each : HostStructure.list(form, "blocks")) {
+            for (Object each : form.list("blocks")) {
                 Compound block = (Compound) each;
-                List<Object> at = HostStructure.list(block, "pos");
+                List<Object> at = block.list("pos");
                 cells.add(new Cell(integer(at, 0), integer(at, 1), integer(at, 2), kinds.get(block.integer("state", 0)),
                         block.compound("nbt")));
             }
             read.add(cells);
         }
         List<Body> bodies = new ArrayList<>();
-        for (Object each : HostStructure.list(form, "entities")) {
+        for (Object each : form.list("entities")) {
             Compound body = (Compound) each;
-            List<Object> at = HostStructure.list(body, "pos");
+            List<Object> at = body.list("pos");
             if (body.compound("nbt") != null) {
                 bodies.add(new Body(new Vector(((Number) at.get(0)).doubleValue(), ((Number) at.get(1)).doubleValue(),
                         ((Number) at.get(2)).doubleValue()), body.compound("nbt")));

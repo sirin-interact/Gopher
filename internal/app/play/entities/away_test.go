@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
@@ -41,7 +42,7 @@ func TestNobodyLosesPets(t *testing.T) {
 					t.Fatal(err)
 				}
 				c := v.(*nbt.Compound)
-				if name, _ := c.String("id"); b.Types.ID(canonical(name)) == registry.None {
+				if name, _ := c.String("id"); b.Types.ID(key.Full(name)) == registry.None {
 					continue
 				}
 				e, err := b.Load(c.Put("Pos", doubles(geom.Vec3{X: float64(i) - 6.5, Y: 64, Z: 0.5})))

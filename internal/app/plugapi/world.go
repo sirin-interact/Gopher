@@ -71,10 +71,8 @@ func (o ops) WorldCreate(w NewWorld) (*WorldInfo, error) {
 	if namespace, path, ok := strings.Cut(w.Key, ":"); !ok || namespace == "" || path == "" || w.Name == "" {
 		return nil, fmt.Errorf("%w: a world cannot have the key %q", ErrArgument, w.Key)
 	}
-	for _, l := range *a.levels.Load() {
-		if l != nil && string(l.Dim.Key) == w.Key {
-			return nil, fmt.Errorf("%w: the world %s is open already", ErrState, w.Key)
-		}
+	if a.levelNamed(key.Key(w.Key)) != nil {
+		return nil, fmt.Errorf("%w: the world %s is open already", ErrState, w.Key)
 	}
 	l, err := a.game.Worlds.Create(w)
 	if err != nil {
@@ -189,14 +187,34 @@ func (o ops) WorldEntities(w int32, box *Box) (Crowd, error) {
 			found.All = make([]int32, 0, all.Len())
 		}
 	}
-	l.Ents.InBox(geom.AABB{Min: box.Min, Max: box.Max}, func(e *entity.Entity) bool {
-		if !e.Seen {
-			found.Fresh = append(found.Fresh, o.api.infoOf(e))
+	o.api.gather(l, geom.AABB{Min: box.Min, Max: box.Max}, &found, func(*entity.Entity) bool { return true })
+	return found, nil
+}
+
+// WorldChunkEntities finds what has its place in a chunk. The index goes by boxes, which reach into other chunks.
+func (o ops) WorldChunkEntities(w, x, z int32) (Crowd, error) {
+	l, err := o.api.level(w)
+	if err != nil {
+		return Crowd{}, err
+	}
+	const width = 16
+	low := geom.Vec3{X: float64(x) * width, Y: everywhere.Min.Y, Z: float64(z) * width}
+	var found Crowd
+	o.api.gather(l, geom.AABB{Min: low, Max: geom.Vec3{X: low.X + width, Y: everywhere.Max.Y, Z: low.Z + width}}, &found,
+		func(e *entity.Entity) bool { return e.Body.Pos.Block().Chunk() == geom.ChunkPos{X: x, Z: z} })
+	return found, nil
+}
+
+func (a *API) gather(l *tick.Level, box geom.AABB, found *Crowd, wanted func(*entity.Entity) bool) {
+	l.Ents.InBox(box, func(e *entity.Entity) bool {
+		if wanted(e) {
+			if !e.Seen {
+				found.Fresh = append(found.Fresh, a.infoOf(e))
+			}
+			found.All = append(found.All, idOf(e))
 		}
-		found.All = append(found.All, idOf(e))
 		return true
 	})
-	return found, nil
 }
 
 const (
@@ -233,7 +251,7 @@ func (o ops) WorldSpawnPoint(w int32) (Loc, error) {
 		return Loc{}, err
 	}
 	pos, look := o.api.spawnOf(l)
-	return at(w, geom.Vec3{X: float64(pos.X), Y: float64(pos.Y), Z: float64(pos.Z)}, look), nil
+	return at(w, pos.Corner(), look), nil
 }
 
 const tickMillis = 50
@@ -255,10 +273,8 @@ func (o ops) WorldSetBorder(w int32, b Border) error {
 	if err != nil {
 		return err
 	}
-	for _, v := range [...]float64{b.X, b.Z, b.Size, b.Target, b.Damage, b.Buffer} {
-		if math.IsNaN(v) || math.IsInf(v, 0) {
-			return ErrArgument
-		}
+	if !finite(b.X, b.Z, b.Size, b.Target, b.Damage, b.Buffer) {
+		return ErrArgument
 	}
 	o.api.game.Borders.SetBorder(l, borderOf(b))
 	return nil
@@ -283,12 +299,7 @@ func (a *API) clock(l *tick.Level, id int32) (registry.ID, error) {
 		}
 		return registry.ID(id), nil
 	}
-	types := a.data.Reg["minecraft:dimension_type"]
-	if l.Dim.Type < 0 || int(l.Dim.Type) >= len(types.Values) {
-		return registry.None, ErrState
-	}
-	name, _ := types.Values[l.Dim.Type].String("default_clock")
-	if found := clocks.ID(key.Key(name)); found != registry.None {
+	if found := a.data.DefaultClock(l.Dim.Type); found != registry.None {
 		return found, nil
 	}
 	return registry.None, ErrState
@@ -322,32 +333,9 @@ func (o ops) WorldSetTime(w, clock int32, ticks int64) error {
 	return nil
 }
 
-// WorldWeather lets it rain and thunder for some ticks, or stay dry when a number is below 0. 0 changes nothing.
-func (o ops) WorldWeather(w, rain, thunder int32) error {
-	l, err := o.api.level(w)
-	if err != nil {
-		return err
-	}
-	now := o.api.game.Sky.Weather(l)
-	for _, part := range [...]struct {
-		ticks int32
-		on    *bool
-		left  *int32
-	}{{rain, &now.Raining, &now.RainFor}, {thunder, &now.Thundering, &now.ThunderFor}} {
-		if part.ticks != 0 {
-			*part.on, *part.left = part.ticks > 0, max(part.ticks, -max(part.ticks, -math.MaxInt32))
-		}
-	}
-	now.ClearFor = 0
-	o.api.game.Sky.SetWeather(l, now)
-	return nil
-}
-
 func (a *API) rule(name string) (cmds.Rule, error) {
-	for _, r := range a.game.Rules.Rules() {
-		if string(r.Name) == name {
-			return r, nil
-		}
+	if r, ok := a.game.Rules.Find(key.Key(name)); ok {
+		return r, nil
 	}
 	return cmds.Rule{}, fmt.Errorf("%w: no game rule %q", ErrArgument, name)
 }

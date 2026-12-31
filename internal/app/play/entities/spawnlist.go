@@ -5,8 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
 
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
@@ -89,8 +89,7 @@ func (s *Entities) readHabitats() error {
 	}
 	s.habitats = make([]habitat, len(r.Keys))
 	for i, name := range r.Keys {
-		space, path, _ := strings.Cut(string(name), ":")
-		file := "data/" + space + "/worldgen/biome/" + path + ".json"
+		file := registry.PathOf("worldgen/biome", name, ".json")
 		b, ok := s.data.File(file)
 		if !ok {
 			continue
@@ -125,7 +124,7 @@ func (s *Entities) readHabitat(b []byte) (h habitat, err error) {
 	h = s.habitatOf(groups)
 	h.costs = map[registry.ID]spawnCost{}
 	for name, c := range costs {
-		if kind := s.Types.ID(canonical(name)); kind != registry.None {
+		if kind := s.Types.ID(key.Full(name)); kind != registry.None {
 			h.costs[kind] = spawnCost{c.Charge, c.Budget}
 		}
 	}
@@ -140,7 +139,7 @@ func (s *Entities) habitatOf(groups map[string][]spawnEntry) (h habitat) {
 			continue
 		}
 		for _, x := range list {
-			kind := s.Types.ID(canonical(x.Type))
+			kind := s.Types.ID(key.Full(x.Type))
 			if kind == registry.None || x.Weight <= 0 {
 				continue
 			}

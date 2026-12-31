@@ -224,7 +224,7 @@ func TestDragonsChargeFromEverywhere(t *testing.T) {
 		p := dragonGuest(b, at(0.5, 64, 0.5))
 		e := dragonIn(b, dragonCircles, at(0.5, 80, 0.5), "")
 		for range 1000 {
-			b.carry(p, b.land, plus(e.Body.Pos, at(r.Float64()*40-20, 64+r.Float64()*60-e.Body.Pos.Y, r.Float64()*40-20)))
+			b.carry(p, b.land, e.Body.Pos.Plus(at(r.Float64()*40-20, 64+r.Float64()*60-e.Body.Pos.Y, r.Float64()*40-20)))
 			b.s.setDragonPhase(e, dragonCharges)
 			b.until("it is there", dragonGivesUp, func() bool { return dragonPhase(e) != dragonCharges })
 			if r.IntN(3) == 0 {
@@ -539,17 +539,17 @@ func TestHitsPushDragons(t *testing.T) {
 			b.pass(5)
 			m := b.land.dragons.mind(e)
 			places, back, goal, v, start := m.places, m.back, m.goal, e.Body.Vel, e.Body.Pos
-			away := minus(start, p.Body.Pos)
+			away := start.Minus(p.Body.Pos)
 			away.Y = 0
-			away = times(away, 0.4/length(away))
+			away = away.Times(0.4 / length(away))
 			b.hit(p, e, 8)
 			if m.places != places || m.back != back || m.goal != goal {
 				b.t.Errorf("phase %d: from place %d and %v it flies to %d and %v", phase, places, goal, m.places, m.goal)
 			}
 			b.pass(1)
-			went, want := minus(minus(e.Body.Pos, start), v), geom.Vec3{}
+			went, want := e.Body.Pos.Minus(start).Minus(v), geom.Vec3{}
 			if pushed {
-				want = minus(away, times(at(v.X, 0, v.Z), 0.5))
+				want = away.Minus(at(v.X, 0, v.Z).Times(0.5))
 			}
 			if apart(went, want) > 0.13 {
 				b.t.Errorf("phase %d: it is pushed by %v instead of %v", phase, went, want)
@@ -589,7 +589,7 @@ func TestDragonsHover(t *testing.T) {
 
 		start = at(8.5, 80, 8.5) // in the air, and with its goal right behind it
 		e = b.summon("ender_dragon", start, "{DragonPhase:10,Rotation:[0f,0f]}")
-		if b.pass(4); dragonFar(e.Body.Pos, plus(start, at(0.015665, 0, 0.067709))) > 1e-4 || math.Abs(float64(e.Body.Rot.Yaw)+9.2039) > 0.01 {
+		if b.pass(4); dragonFar(e.Body.Pos, start.Plus(at(0.015665, 0, 0.067709))) > 1e-4 || math.Abs(float64(e.Body.Rot.Yaw)+9.2039) > 0.01 {
 			b.t.Errorf("after 4 ticks it is at %v and looks to %v", e.Body.Pos, e.Body.Rot.Yaw)
 		}
 	})
@@ -610,9 +610,47 @@ func TestTheGroundSlowsDragons(t *testing.T) {
 	})
 }
 
+// A dragon on its perch turns to who stands beside it, the faster the closer they are to its head, and spins on when it lands in a
+// turn. The numbers are from the official server, where one that is summoned on its perch begins a tick later.
+func TestSittingDragonsTurn(t *testing.T) {
+	eachDragonLand(t, func(b *lab) {
+		turns := func(what string, e *entity.Entity, seen map[int]float64) {
+			for tick := range 20 {
+				b.pass(1)
+				if want, ok := seen[tick+1]; ok && math.Abs(math.Remainder(float64(e.Body.Rot.Yaw)-want, 360)) > 0.05 {
+					b.t.Errorf("%s: after %d ticks it looks to %v, not %v", what, tick+1, e.Body.Rot.Yaw, want)
+				}
+			}
+			b.ents.Erase(e, entities.Erased)
+		}
+		start := at(8.5, 80, 8.5)
+		for _, c := range []struct {
+			aside, far float64
+			seen       map[int]float64
+		}{
+			{9.4, 15, map[int]float64{1: 90, 20: 90}},
+			{9.55, 9, map[int]float64{1: 91.558, 20: 91.558}},
+			{12, 19, map[int]float64{1: 90.074, 5: 90.782, 10: 92.092, 20: 92.646}},
+			{60, 8, map[int]float64{1: 91.005, 5: 102.104, 10: 130.21, 20: 148.597}},
+			{150, 10, map[int]float64{1: 90.254, 5: 92.837, 10: 97.907, 20: 110.141}},
+		} {
+			sin, cos := math.Sincos(c.aside * math.Pi / 180)
+			p := dragonGuest(b, start.Plus(at(c.far*cos, 0, c.far*sin)))
+			p.Abilities.Flying = true
+			turns(fmt.Sprintf("%v degrees aside, %v blocks away", c.aside, c.far), b.summon("ender_dragon", start, "{DragonPhase:6,Rotation:[90f,0f]}"), c.seen)
+			b.leave(p)
+		}
+		p := dragonGuest(b, at(9.5, 80, 0.5))
+		p.Abilities.Flying = true
+		e := b.summon("ender_dragon", at(1.2344, 80, 0.757), "{DragonPhase:6,Rotation:[-78.8124f,0f]}")
+		b.land.dragons.mind(e).bent = 1.9615
+		turns("after a turn in the air", e, map[int]float64{1: -62.832, 2: -49.751, 3: -38.972})
+		b.leave(p)
+	})
+}
+
 // A dragon spits after it has seen its target in front of it for a while.
 func TestDragonsTakeAim(t *testing.T) {
-	t.Skip("the new steering is on its way")
 	eachDragonLand(t, func(b *lab) {
 		for _, c := range []struct {
 			what  string
@@ -662,6 +700,47 @@ func TestDragonsTakeAim(t *testing.T) {
 	})
 }
 
+// A dragon forgets a target that it does not see as fast as it has noticed it, and does not spit at somebody who is hidden.
+func TestDragonsLoseSightOfTheirTargets(t *testing.T) {
+	eachDragonLand(t, func(b *lab) {
+		for ways, spits := range map[string]bool{"ooooo": true, "oooo": false, "ooooxxooo": true, "ooooxxoo": false, "xxxooooo": true, "ooxooxoo": false, "ooooxo": false, "ooooxoo": true} {
+			p := b.join("Anna", at(0.5, 64, -40.5))
+			e := dragonIn(b, dragonHovers, at(0.5, 70, 0.5), ",NoAI:1b")
+			m, next := &dragonMind{target: p.ID}, dragonStrafes
+			for i, way := range ways {
+				if next != dragonStrafes {
+					b.t.Errorf("%s: it spits after %d ticks", ways, i)
+					break
+				}
+				what := "air"
+				if way == 'x' {
+					what = "stone"
+				}
+				b.fill(-8, 64, -38, 8, 80, -38, what)
+				next = b.s.strafeDragon(b.land, e, m)
+			}
+			if (next == dragonCircles) != spits {
+				b.t.Errorf("%s: phase %d", ways, next)
+			}
+			for _, x := range append(b.all("dragon_fireball"), e) {
+				b.ents.Erase(x, entities.Erased)
+			}
+			b.fill(-8, 64, -38, 8, 80, -38, "air")
+			b.leave(p)
+		}
+	})
+}
+
+// The numbers are from the official server.
+func TestHowLowDragonsHunt(t *testing.T) {
+	for far, up := range map[float64]float64{9.38: -0.4827, 24.27: -0.2966, 40.09: -0.0988, 60.17: 0.1521} {
+		b, p := entity.Body{Pos: at(0.5, 90, 0.5)}, entity.Body{Pos: at(0.5, 64, 0.5+far)}
+		if got := dragonClosesIn(b, p); got.X != p.Pos.X || got.Z != p.Pos.Z || math.Abs(got.Y-p.Pos.Y-up) > 0.001 {
+			t.Errorf("%v blocks away it flies to %v", far, got)
+		}
+	}
+}
+
 // A landing starts on the side that is away from the closest player, or always on the same one.
 func TestWhereDragonsApproach(t *testing.T) {
 	eachDragonLand(t, func(b *lab) {
@@ -702,7 +781,7 @@ func TestHowDragonsMove(t *testing.T) {
 	eachDragonLand(t, func(b *lab) {
 		start := at(-20.5, 90, 0.5)
 		p := dragonGuest(b, at(0.5, 64, 0.5))
-		b.carry(p, b.land, plus(start, at(40, 0, 3)))
+		b.carry(p, b.land, start.Plus(at(40, 0, 3)))
 		p.Abilities.Flying = true
 		e := b.summon("ender_dragon", start, "{DragonPhase:8,Rotation:[90f,0f]}")
 		for _, c := range []struct {
@@ -714,7 +793,7 @@ func TestHowDragonsMove(t *testing.T) {
 				from = e.Body.Pos
 				b.pass(1)
 			}
-			went := minus(e.Body.Pos, start)
+			went := e.Body.Pos.Minus(start)
 			if math.Abs(went.X-c.x) > 0.03 || math.Abs(went.Z-c.z) > 0.01 || math.Abs(apart(e.Body.Pos, from)-c.fast) > 0.002 || math.Abs(float64(e.Body.Rot.Yaw)-c.degree) > 0.02 {
 				b.t.Errorf("after %d ticks it is at %v, %v from there, and looks to %v", c.ticks, went, apart(e.Body.Pos, from), e.Body.Rot.Yaw)
 			}
@@ -746,11 +825,11 @@ func TestDragonsDiveAtPlayers(t *testing.T) {
 		if b.s.known.dives {
 			went, yaw = at(12.2707, -29.084, 11.3082), 139.671
 		}
-		p := dragonGuest(b, plus(start, at(20, -40, 20)))
+		p := dragonGuest(b, start.Plus(at(20, -40, 20)))
 		p.Abilities.Flying = true
 		e := b.summon("ender_dragon", start, "{DragonPhase:8,Rotation:[90f,0f]}")
-		if b.pass(30); apart(minus(e.Body.Pos, start), went) > 0.01 || math.Abs(float64(e.Body.Rot.Yaw)-yaw) > 0.02 {
-			b.t.Errorf("after 30 ticks it is at %v and looks to %v", minus(e.Body.Pos, start), e.Body.Rot.Yaw)
+		if b.pass(30); apart(e.Body.Pos.Minus(start), went) > 0.01 || math.Abs(float64(e.Body.Rot.Yaw)-yaw) > 0.02 {
+			b.t.Errorf("after 30 ticks it is at %v and looks to %v", e.Body.Pos.Minus(start), e.Body.Rot.Yaw)
 		}
 	})
 }

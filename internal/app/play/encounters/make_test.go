@@ -237,7 +237,7 @@ func TestSmallHelpers(t *testing.T) {
 		for i := range id {
 			id[i] = byte(r.Uint32())
 		}
-		if again, ok := uuidOf(uuidInts(id)); !ok || again != id {
+		if again, ok := entity.ReadUUID(id.Ints()); !ok || again != id {
 			t.Fatalf("%x becomes %x", id, again)
 		}
 		from, to, most := r.Float32()*720-360, r.Float32()*720-360, r.Float32()*30
@@ -248,12 +248,12 @@ func TestSmallHelpers(t *testing.T) {
 		}
 		v := geom.Vec3{X: r.Float64() - 0.5, Z: r.Float64() - 0.5}
 		sin, cos := math.Sincos(float64(yawOf(v)) * math.Pi / 180)
-		if ahead := (geom.Vec3{X: -sin, Z: cos}); apart(ahead, times(v, 1/length(v))) > 1e-6 {
+		if ahead := (geom.Vec3{X: -sin, Z: cos}); apart(ahead, v.Times(1/length(v))) > 1e-6 {
 			t.Fatalf("%v looks to %v", v, ahead)
 		}
 	}
 	for _, bad := range []any{nil, "x", []int32{1, 2, 3}, []int64{1, 2, 3, 4}, nbt.NewList(nbt.Int, int32(1))} {
-		if _, ok := uuidOf(bad); ok {
+		if _, ok := entity.ReadUUID(bad); ok {
 			t.Errorf("%v is an id", bad)
 		}
 	}

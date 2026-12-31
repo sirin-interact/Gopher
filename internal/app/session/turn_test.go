@@ -75,7 +75,7 @@ func TestIllegalLinesEndTheSession(t *testing.T) {
 
 func TestSpam(t *testing.T) {
 	r := newRig(t, nil)
-	r.access.Ops.Put(port.Access{ID: dashed(profile("Admin").ID), Level: 4})
+	r.access.Ops.Put(port.Access{ID: entity.UUID(profile("Admin").ID).String(), Level: 4})
 	c, admin := r.ready("Steve"), r.ready("Admin")
 	for range 10 {
 		c.push(in.RunCommand{Line: "help"})
@@ -118,7 +118,7 @@ func TestSettingsOfSpam(t *testing.T) {
 
 func TestSpamOfRequests(t *testing.T) {
 	r := newRig(t, func(o *Options) { o.Settings.Tabs, o.Settings.Recipes = Spam{1, 20}, Spam{1, 20} })
-	r.access.Ops.Put(port.Access{ID: dashed(profile("Admin").ID), Level: 4})
+	r.access.Ops.Put(port.Access{ID: entity.UUID(profile("Admin").ID).String(), Level: 4})
 	for _, m := range []in.Message{in.Suggest{Line: "/he"}, in.Recipe{}} {
 		calm, wild, admin := r.ready("Calm"), r.ready("Wild"), r.ready("Admin")
 		for range 20 {
@@ -864,7 +864,7 @@ func TestModeAndRights(t *testing.T) {
 	if a.May(1, "x") {
 		t.Error("everybody is an operator")
 	}
-	r.access.Ops.Put(port.Access{ID: dashed(a.profile.ID), Level: 3})
+	r.access.Ops.Put(port.Access{ID: entity.UUID(a.profile.ID).String(), Level: 3})
 	a.Promoted()
 	list := a.read()
 	if status := pick[*out.EntityStatus](list); len(status) != 1 || status[0].Code.Number != 27 || len(pick[*out.Commands](list)) != 1 || !a.May(3, "x") || a.May(4, "x") {
@@ -969,7 +969,7 @@ func TestOneBrokenPlayerDoesNotStopTheOthersFromBeingSaved(t *testing.T) {
 		r.Save(func(err error) { done <- err })
 		select {
 		case err := <-done:
-			if err == nil || !strings.Contains(err.Error(), dashed(a.profile.ID)) || !strings.Contains(err.Error(), dashed(b.profile.ID)) || strings.Contains(err.Error(), dashed(c.profile.ID)) {
+			if err == nil || !strings.Contains(err.Error(), entity.UUID(a.profile.ID).String()) || !strings.Contains(err.Error(), entity.UUID(b.profile.ID).String()) || strings.Contains(err.Error(), entity.UUID(c.profile.ID).String()) {
 				t.Errorf("got %v", err)
 			}
 		case <-time.After(patience10s):

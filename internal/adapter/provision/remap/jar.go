@@ -13,8 +13,8 @@ import (
 	"runtime"
 	"slices"
 	"strings"
-	"sync"
-	"sync/atomic"
+
+	"github.com/sirin-interact/gopher/internal/platform/work"
 )
 
 // Revision changes when Jar starts to write other bytes for the same input, which makes older copies obsolete.
@@ -57,7 +57,7 @@ func Jar(ctx context.Context, jarPath, mappingPath, outPath string) error {
 	}
 	h := &hierarchy{names: names, classes: make(map[string]*classFile, len(classes))}
 	parsed := make([]*classFile, len(classes))
-	err = parallel(ctx, len(classes), func(i int) error {
+	err = work.Each(ctx, runtime.GOMAXPROCS(0), len(classes), func(i int) error {
 		raw, err := readEntry(classes[i])
 		if err == nil {
 			parsed[i], err = parseClass(raw)
@@ -74,7 +74,7 @@ func Jar(ctx context.Context, jarPath, mappingPath, outPath string) error {
 		h.classes[c.name] = c
 	}
 	packed := make([]packedClass, len(parsed))
-	err = parallel(ctx, len(parsed), func(i int) error {
+	err = work.Each(ctx, runtime.GOMAXPROCS(0), len(parsed), func(i int) error {
 		raw, err := h.rewrite(parsed[i])
 		if err != nil {
 			return fmt.Errorf("%s: %w", parsed[i].name, err)
@@ -157,26 +157,4 @@ func writeJar(outPath string, classes []packedClass, others []*zip.File) (err er
 		}
 	}
 	return z.Close()
-}
-
-func parallel(ctx context.Context, n int, work func(i int) error) error {
-	ctx, cancel := context.WithCancelCause(ctx)
-	defer cancel(nil)
-	var next atomic.Int64
-	var group sync.WaitGroup
-	for range min(n, runtime.GOMAXPROCS(0)) {
-		group.Go(func() {
-			for ctx.Err() == nil {
-				i := int(next.Add(1)) - 1
-				if i >= n {
-					return
-				}
-				if err := work(i); err != nil {
-					cancel(err)
-				}
-			}
-		})
-	}
-	group.Wait()
-	return context.Cause(ctx)
 }

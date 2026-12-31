@@ -44,7 +44,7 @@ func (x *Tame) owned() bool { return x.Owner != entity.UUID{} }
 
 func (x *Tame) load(c *nbt.Compound) {
 	v, _ := c.Get("Owner")
-	x.Owner, _ = uuidOf(v)
+	x.Owner, _ = entity.ReadUUID(v)
 	x.Sits, _ = c.Bool("Sitting")
 	x.tamed, _ = c.Bool(savedTamed)
 }
@@ -98,9 +98,7 @@ func (x *Tame) adopts(t *thought) {
 	}
 }
 
-func (s *Entities) petFlags(e *entity.Entity) entity.Slot {
-	return s.Types.Of(e.Type, "TamableAnimal", "DATA_FLAGS_ID")
-}
+func (s *Entities) petFlags(e *entity.Entity) entity.Slot { return s.tames[e.Type] }
 
 func obeysFlags(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	x := m.Nature.(pet).pet()

@@ -294,12 +294,11 @@ func (t *thought) sulfurTempted(x *SulfurCube) {
 			}
 		}
 	}
-	if t.m.Baby() || x.Wait > 0 || t.w.room.ents.Count(t.w.s.known.item) == 0 || !t.w.s.rule(t.w.room.Level, "minecraft:mob_griefing") {
+	if t.m.Baby() || x.Wait > 0 || t.w.room.ents.Count(t.w.s.known.item) == 0 || !t.w.room.griefs {
 		return
 	}
-	t.w.room.ents.Around(entity.Grow(t.b.Box(), sulfurSees, sulfurSees, sulfurSees), func(o *entity.Entity) bool {
-		it, ok := o.Logic.(*Item)
-		if !ok || !it.forMobs(o) || !likes(it.Stack) {
+	t.w.items(entity.Grow(t.b.Box(), sulfurSees, sulfurSees, sulfurSees), func(o *entity.Entity, it *Item) bool {
+		if !it.forMobs(o) || !likes(it.Stack) {
 			return true
 		}
 		if entity.Overlap(o.Body.Box(), entity.Grow(t.b.Box(), itemReach, 0, itemReach)) {
@@ -369,12 +368,7 @@ func sulfurTop(e *entity.Entity) geom.Vec3 {
 // sulfurSpits takes the block out of a cube.
 func (s *Entities) sulfurSpits(e *entity.Entity, m *Mob) item.Stack {
 	was := m.Gear[BodyArmor]
-	s.dress(e, &m.Living, func(slot uint8) item.Stack {
-		if slot == BodyArmor {
-			return item.Stack{}
-		}
-		return m.Gear[slot]
-	})
+	s.rearm(e, m, BodyArmor, item.Stack{})
 	return was
 }
 

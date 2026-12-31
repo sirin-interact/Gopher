@@ -157,8 +157,8 @@ final class AsyncPort {
         return up.publish();
     }
 
-    /** An interrupted thread would not sleep at all, so the flag is put aside. */
-    private static void pause() {
+    /** Lets the core make room. An interrupted thread would not sleep at all, so the flag is put aside. */
+    static void pause() {
         boolean interrupted = Thread.interrupted();
         LockSupport.parkNanos(RETRY_NANOS);
         if (interrupted) {

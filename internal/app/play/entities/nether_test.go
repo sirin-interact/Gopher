@@ -369,7 +369,7 @@ func TestPiglinThrows(t *testing.T) {
 				equal(t, "things that it throws", len(b.dropped()), 1)
 				for o := range b.level.Ents.(*entity.Index).All() {
 					if _, ok := o.Logic.(*Item); ok {
-						near(t, "speed", math.Sqrt(squared(o.Body.Vel)), barterThrows)
+						near(t, "speed", math.Sqrt(o.Body.Vel.Squared()), barterThrows)
 						to += int(switched(math.Abs(o.Body.Vel.X) < 1e-9 && math.Abs(o.Body.Vel.Z-8*o.Body.Vel.Y) < 1e-9))
 					}
 				}

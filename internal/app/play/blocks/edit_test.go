@@ -38,7 +38,7 @@ func TestEditIsLikeManySets(t *testing.T) {
 				}
 				cells[i] = uint16(s)
 				mask.Add(i)
-				changes = append(changes, Change{Pos: cellAt(c, section, i), State: s})
+				changes = append(changes, Change{Pos: c.Spot(section, i), State: s})
 			}
 			one.b.SetAll(one.l.Level, changes, true)
 			two.b.Edit(two.l.Level, c, section, &cells)
@@ -52,7 +52,7 @@ func TestEditIsLikeManySets(t *testing.T) {
 				for s := 1; s < len(c.Sec)-1; s++ {
 					for i := range world.Volume {
 						if got, want := c.StateAt(s, i), other.StateAt(s, i); got != want {
-							t.Fatalf("seed %d, round %d: %v is %s, want %s", seed, round, cellAt(c, s, i), two.data.AppendState(nil, got), two.data.AppendState(nil, want))
+							t.Fatalf("seed %d, round %d: %v is %s, want %s", seed, round, c.Spot(s, i), two.data.AppendState(nil, got), two.data.AppendState(nil, want))
 						}
 					}
 				}

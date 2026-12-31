@@ -40,15 +40,8 @@ final class RaidEvents {
     /** One of them may lead the others. */
     private static void arrived(Events.RaidWave e) {
         HostWorld world = Wire.world(e.w());
-        List<Raider> wave = new ArrayList<>();
-        Raider leader = null;
-        for (int id : e.wave()) {
-            Raider raider = Wire.entity(id, Raider.class);
-            wave.add(raider);
-            if (leader == null && raider.isPatrolLeader()) {
-                leader = raider;
-            }
-        }
+        List<Raider> wave = Wire.entities(e.wave(), Raider.class);
+        Raider leader = wave.stream().filter(Raider::isPatrolLeader).findFirst().orElse(null);
         EventBridge.call(e, new RaidSpawnWaveEvent(raid(world, e.raid()), world, leader, wave));
     }
 

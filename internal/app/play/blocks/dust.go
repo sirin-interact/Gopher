@@ -39,20 +39,9 @@ func readDusty(b *Blocks, saved *nbt.Compound) entityData {
 	return d
 }
 
-func (d *dusty) item() *nbt.Compound {
-	list := d.content.Write()
-	if list.Len() == 0 {
-		return nil
-	}
-	x, _ := list.Items[0].(*nbt.Compound)
-	x = x.Clone()
-	x.Delete("Slot")
-	return x
-}
-
 func (d *dusty) Save(into *nbt.Compound) {
 	if into.Delete("item"); !into.Has("LootTable") {
-		if x := d.item(); x != nil {
+		if x := onlyItem(d.content); x != nil {
 			into.Put("item", x)
 		}
 	}
@@ -64,7 +53,7 @@ func (d *dusty) ClientData() *nbt.Compound {
 	if d.from != fromAnywhere {
 		c.Put("hit_direction", int8(d.from))
 	}
-	if x := d.item(); x != nil {
+	if x := onlyItem(d.content); x != nil {
 		c.Put("item", x)
 	}
 	return c

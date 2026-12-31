@@ -291,6 +291,9 @@ func TestEverythingAtRandom(t *testing.T) {
 			if x.shown < 0 || r.api.shelves.byContent[x.key] != x {
 				t.Errorf("inventory %+v is not listed right", x)
 			}
+			if x.holder != nobody && !slices.Contains(r.api.shelves.byHolder[x.holder], x) {
+				t.Errorf("inventory %+v outlives its holder", x)
+			}
 		}
 	})
 }

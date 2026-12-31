@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
 var (
@@ -160,15 +161,7 @@ func (r *Reader) String(limit int) string {
 }
 
 // UTF16Len counts the UTF-16 units of s, an invalid byte as one.
-func UTF16Len(s string) int {
-	n := 0
-	for _, r := range s {
-		if n++; r > 0xFFFF {
-			n++
-		}
-	}
-	return n
-}
+func UTF16Len(s string) int { return text.Units(s) }
 
 // Identifier reads a namespaced key and adds the default namespace when it is missing.
 func (r *Reader) Identifier() string {

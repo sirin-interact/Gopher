@@ -196,6 +196,9 @@ func (l *Living) Effect(id registry.ID) int32 {
 	return 0
 }
 
+// Affected returns the effect of a kind that works on a being.
+func (l *Living) Affected(id registry.ID) (Effect, bool) { return l.effect(id) }
+
 // Ailing reports whether anything works on a being.
 func (l *Living) Ailing() bool { return len(l.ailments) > 0 }
 
@@ -577,7 +580,7 @@ func (s *Entities) saveEffect(x *ailment) *nbt.Compound {
 // ReadEffect reads an effect in the form that items and entities are saved with. ok is false for one that this version does not have.
 func (s *Entities) ReadEffect(c *nbt.Compound) (x Effect, ok bool) {
 	name, _ := c.String("id")
-	x.ID = s.data.ID(effectTypes, canonical(name))
+	x.ID = s.data.ID(effectTypes, key.Full(name))
 	s.readEffectState(c, &x)
 	return x, s.isEffect(x.ID)
 }

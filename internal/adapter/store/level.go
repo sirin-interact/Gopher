@@ -15,10 +15,12 @@ import (
 	"time"
 
 	"github.com/sirin-interact/gopher/internal/app/port"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
+	"github.com/sirin-interact/gopher/internal/platform/filesys"
 	"github.com/sirin-interact/gopher/internal/platform/log"
 )
 
@@ -125,7 +127,10 @@ func (l *Level) Folder(dim key.Key) string { return l.layout.folder(dim) }
 
 func levelFile(dir string) string { return filepath.Join(dir, "level.dat") }
 
-func hasLevel(dir string) bool { return exists(levelFile(dir)) || exists(levelFile(dir)+"_old") }
+// HasLevel reports whether dir has a level.dat, or that of the save before.
+func HasLevel(dir string) bool {
+	return filesys.Exists(levelFile(dir)) || filesys.Exists(levelFile(dir)+"_old")
+}
 
 func (l *Level) setOpen(open bool) {
 	l.inUse.Lock()
@@ -153,7 +158,7 @@ func (l *Level) Open(ctx context.Context) (*port.LevelInfo, error) {
 }
 
 func (l *Level) start() (*port.LevelInfo, error) {
-	created := hasLevel(l.o.Dir)
+	created := HasLevel(l.o.Dir)
 	if !created && l.o.New == nil {
 		return nil, fs.ErrNotExist
 	}
@@ -642,14 +647,14 @@ func (l *Level) worldID(dim key.Key) ([16]byte, error) {
 	id, stored, err := l.findID(dim)
 	if other, taken := l.ids.dimension(id); taken && err == nil { // its folder is a copy
 		l.o.Log.Infof("%s gets an id of its own, because it has that of %s", dim, other)
-		id, stored = newID(), false
+		id, stored = NewID(), false
 	}
 	switch {
 	case err != nil || stored:
 	case l.layout.old:
 		err = l.put(l.layout.uid(dim), "", id[:])
 	default:
-		err = l.putSaved(dim, metadata, nbt.NewCompound().Put("uuid", wordsOf(id)))
+		err = l.putSaved(dim, metadata, nbt.NewCompound().Put("uuid", entity.UUID(id).Ints()))
 	}
 	if err != nil {
 		return id, fmt.Errorf("id of %s: %w", dim, err)
@@ -666,20 +671,22 @@ func (l *Level) findID(dim key.Key) (id [16]byte, stored bool, err error) {
 		}
 		v, _ := data.Get("uuid")
 		if words, _ := v.([]int32); len(words) == 4 {
-			return uuidOf(words), true, nil
+			id, _ := entity.ReadUUID(words)
+			return id, true, nil
 		}
 	}
-	b, err := readFile(l.layout.uid(dim))
+	b, err := filesys.Read(l.layout.uid(dim))
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return id, false, err
 	}
 	if len(b) == len(id) {
 		return [16]byte(b), l.layout.old, nil
 	}
-	return newID(), false, nil
+	return NewID(), false, nil
 }
 
-func newID() (id [16]byte) {
+// NewID makes an id for a world.
+func NewID() (id [16]byte) {
 	_, _ = rand.Read(id[:]) // never fails
 	id[6], id[8] = id[6]&0x0F|0x40, id[8]&0x3F|0x80
 	return id

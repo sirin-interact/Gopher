@@ -31,7 +31,7 @@ func (p particle) parse(r *Reader, _ Source) (any, *Error) {
 	if failure != nil {
 		return nil, failure
 	}
-	x := Particle{ID: lookup(p.data, particleTypes, k), Options: nbt.NewCompound()}
+	x := Particle{ID: p.data.ID(particleTypes, k), Options: nbt.NewCompound()}
 	if x.ID == registry.None {
 		return nil, r.failAt(start, "particle.notFound", k)
 	}

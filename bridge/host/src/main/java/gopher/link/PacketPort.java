@@ -6,14 +6,12 @@ import java.lang.foreign.MemorySegment;
 import java.nio.ByteBuffer;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.locks.LockSupport;
 import java.util.function.BooleanSupplier;
 
 /** The channel for packets of players. One thread receives, any thread may send. It is opened when a plugin needs it. */
 public final class PacketPort {
     private static final int INTERACTIVE_BATCH = 16;
     private static final int BYTE_BUDGET = 256 << 10;
-    private static final long RETRY_NANOS = 20_000;
 
     /** Gets one record, or a piece of one when more follow. The memory is only valid during the call. */
     public interface Receiver {
@@ -50,7 +48,7 @@ public final class PacketPort {
             long payload = up.reserve(Layout.ONEWAY, flags, method, connection, length);
             while (payload < 0) {
                 publish();
-                pause();
+                AsyncPort.pause();
                 payload = up.reserve(Layout.ONEWAY, flags, method, connection, length);
             }
             MemorySegment.copy(source, from, region.memory, payload, length);
@@ -62,14 +60,6 @@ public final class PacketPort {
     private void publish() throws IOException {
         if (up.publish()) {
             doorbell.ring();
-        }
-    }
-
-    private static void pause() {
-        boolean interrupted = Thread.interrupted();
-        LockSupport.parkNanos(RETRY_NANOS);
-        if (interrupted) {
-            Thread.currentThread().interrupt();
         }
     }
 

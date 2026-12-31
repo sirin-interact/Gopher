@@ -11,6 +11,8 @@ import gopher.live.world.CellSet;
 import gopher.live.world.HostWorld;
 import gopher.live.world.Sections;
 import gopher.value.block.BlockForms;
+import gopher.value.data.Elements;
+import gopher.value.data.Forms;
 import gopher.value.nbt.Compound;
 import gopher.value.nbt.NbtReader;
 import gopher.value.nbt.NbtWriter;
@@ -20,6 +22,8 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -78,7 +82,6 @@ public class EditorChunk {
         private static final MethodHandle ENTITIES = Editor.finder().hidden(SET, "entities");
         private static final MethodHandle REMOVED = Editor.finder().hidden(SET, "getEntityRemoves");
 
-        private static final MethodHandle AT = Editor.finder().method("math.BlockVector3", "at", int.class, int.class, int.class);
         private static final MethodHandle SHOWN = Editor.finder().method("bukkit.BukkitAdapter", "adapt", Entity.class);
 
         /** The plugin's number of each state, and the other way around. */
@@ -134,7 +137,7 @@ public class EditorChunk {
 
     private record Copy(int revision, char[] numbers) {}
 
-    private record Before(char[][] blocks, Map<Object, Object> tiles, List<Object> entities) {}
+    private record Before(char[][] blocks, Map<Object, Object> tiles, Map<UUID, Object> entities) {}
 
     private EditorChunk(HostWorld world, int chunkX, int chunkZ) {
         this.world = world;
@@ -224,7 +227,7 @@ public class EditorChunk {
         }
         char[] section = known.numbers;
         int cell = section.length == 1 ? 0 : section.length == BIOME_CELLS ? cell(x, y, z) : Sections.index(x, y, z);
-        return Editor.biome(Registries.BIOMES.get(section[cell]).getKey().toString());
+        return Editor.biome(Elements.nameOf(Registries.BIOMES.get(section[cell])));
     }
 
     /** Nobody counts the changes of biomes, so a copy of them is good for one tick. */
@@ -261,7 +264,7 @@ public class EditorChunk {
 
     public Object tile(int x, int y, int z) {
         if (before != null) {
-            return before.tiles.get(place(x & 15, y, z & 15));
+            return before.tiles.get(Editor.at(x & 15, y, z & 15));
         }
         Compound data = EditorAdapter.dataAt(world, chunkX << 4 | x & 15, y, chunkZ << 4 | z & 15);
         return data == null ? null : wrap(data);
@@ -275,7 +278,7 @@ public class EditorChunk {
         for (var at : Live.core().worldTiles(world.id(), chunkX, chunkZ)) {
             Object tile = tile(at.x(), at.y(), at.z());
             if (tile != null) {
-                tiles.put(place(at.x() & 15, at.y(), at.z() & 15), tile);
+                tiles.put(Editor.at(at.x() & 15, at.y(), at.z() & 15), tile);
             }
         }
         return tiles;
@@ -288,7 +291,7 @@ public class EditorChunk {
     }
 
     public Collection<?> entities() {
-        return before != null ? before.entities : beings().stream().map(EditorChunk::written).toList();
+        return before != null ? before.entities.values() : beings().stream().map(EditorChunk::written).toList();
     }
 
     private static Object written(Entity being) {
@@ -298,20 +301,14 @@ public class EditorChunk {
 
     public Object entity(UUID id) {
         if (before != null) {
-            for (Object entity : before.entities) {
-                if (id.equals(idOf(unwrap(entity)))) {
-                    return entity;
-                }
-            }
-            return null;
+            return before.entities.get(id);
         }
         Entity being = world.getEntity(id);
         return being == null ? null : written(being);
     }
 
     private static UUID idOf(Compound entity) {
-        return !(entity.get("UUID") instanceof int[] parts) || parts.length != 4 ? null
-                : new UUID((long) parts[0] << 32 | parts[1] & 0xFFFFFFFFL, (long) parts[2] << 32 | parts[3] & 0xFFFFFFFFL);
+        return entity.get("UUID") instanceof int[] parts && parts.length == 4 ? Forms.uuid(parts) : null;
     }
 
     public Set<?> getFullEntities() {
@@ -324,14 +321,6 @@ public class EditorChunk {
             }
         }
         return shown;
-    }
-
-    private static Object place(int x, int y, int z) {
-        try {
-            return (Object) Of.AT.invokeExact(x, y, z);
-        } catch (Throwable e) {
-            throw Finder.failure(e);
-        }
     }
 
     static Object wrap(Compound data) {
@@ -388,7 +377,7 @@ public class EditorChunk {
         }
         Map<Object, Object> tiles = new HashMap<>();
         // The plugin has one key, which changes, for all places.
-        ((Map<?, ?>) Of.TILES.invokeExact(wanted)).forEach((at, tag) -> tiles.put(place(Editor.x(at), Editor.y(at), Editor.z(at)), tag));
+        ((Map<?, ?>) Of.TILES.invokeExact(wanted)).forEach((at, tag) -> tiles.put(Editor.at(Editor.x(at), Editor.y(at), Editor.z(at)), tag));
         List<?> newcomers = List.copyOf((Collection<?>) Of.ENTITIES.invokeExact(wanted));
         Set<?> removed = (Set<?>) Of.REMOVED.invokeExact(wanted);
         Set<?> leaving = removed == null ? Set.of() : Set.copyOf(removed);
@@ -469,12 +458,12 @@ public class EditorChunk {
     /** The plugin takes this apart when it writes down what it has changed. */
     private void keep(int copy, char[][] old, Object[][] land, Set<?> leaving) throws Throwable {
         EditorChunk past = new EditorChunk(world, chunkX, chunkZ);
-        past.before = new Before(old, new HashMap<>(), new ArrayList<>());
+        past.before = new Before(old, new HashMap<>(), new LinkedHashMap<>());
         past.before.tiles.putAll(tiles());
         for (Object id : leaving) {
             Object entity = entity((UUID) id);
             if (entity != null) {
-                past.before.entities.add(entity);
+                past.before.entities.put((UUID) id, entity);
             }
         }
         for (int i = 0; land != null && i < land.length; i++) {
@@ -488,18 +477,23 @@ public class EditorChunk {
     }
 
     private void settle(Object[][] land) {
+        Map<Object, Character> known = new IdentityHashMap<>(); // most of the cells have one of a few biomes
         for (int i = 0; i < land.length; i++) {
             if (land[i] != null) {
                 char[] numbers = new char[BIOME_CELLS];
                 for (int cell = 0; cell < numbers.length; cell++) {
-                    Biome biome = land[i][cell] == null ? null
-                            : Registry.BIOME.get(NamespacedKey.fromString(Editor.biomeId(land[i][cell])));
-                    numbers[cell] = biome == null ? KEEP_BIOME : (char) Registries.BIOMES.of(biome);
+                    numbers[cell] = land[i][cell] == null ? KEEP_BIOME
+                            : known.computeIfAbsent(land[i][cell], EditorChunk::numberOf);
                 }
                 Live.core().blockSetBiomes(world.id(), chunkX, lowest + i, chunkZ, Sections.bytes(numbers));
             }
         }
         world.refreshChunk(chunkX, chunkZ);
+    }
+
+    private static char numberOf(Object wanted) {
+        Biome biome = Registry.BIOME.get(NamespacedKey.fromString(Editor.biomeId(wanted)));
+        return biome == null ? KEEP_BIOME : (char) Registries.BIOMES.of(biome);
     }
 
     private void fill(Object at, Object tag) {

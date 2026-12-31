@@ -15,6 +15,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/platform/filesys"
 )
 
 const killedEnv = "GOPHER_TEST_STORE_UNTIL_KILLED"
@@ -105,7 +106,7 @@ func TestKilledProcessKeepsItsWorlds(t *testing.T) {
 				if err != nil {
 					t.Fatalf("round %d: %v", round, err)
 				}
-				if s.Seed == unknown && exists(filepath.Join(l.Folder(w.Key), "region")) {
+				if s.Seed == unknown && filesys.Exists(filepath.Join(l.Folder(w.Key), "region")) {
 					t.Errorf("round %d: %s has chunks but no seed", round, w.Name)
 				}
 				if done[w.Name] && !s.State.Begun || s.State.Begun && s.State.Spawn.X != int32(s.Seed) {

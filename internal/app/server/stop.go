@@ -4,13 +4,12 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"fmt"
-	"runtime/debug"
 	"sync"
 	"time"
 
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/text"
+	"github.com/sirin-interact/gopher/internal/platform/work"
 )
 
 var closedMessage = text.Text{Value: nbt.NewCompound().Put("translate", "multiplayer.disconnect.server_shutdown")}
@@ -175,19 +174,10 @@ func (s *Server) await(ctx context.Context, f func() error) error {
 	result := make(chan error, 1)
 	go func() {
 		defer close(done)
-		result <- safely(f)
+		result <- work.Protected(f)
 	}()
 	if err := s.engine.Wait(ctx, done); err != nil {
 		return err
 	}
 	return <-result
-}
-
-func safely(f func() error) (err error) {
-	defer func() {
-		if v := recover(); v != nil {
-			err = fmt.Errorf("panic: %v\n%s", v, debug.Stack())
-		}
-	}()
-	return f()
 }

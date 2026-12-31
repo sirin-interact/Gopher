@@ -1,6 +1,7 @@
 package gopher.value.data;
 
 import gopher.value.nbt.Compound;
+import gopher.value.nbt.Nbt;
 import java.util.List;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
@@ -20,6 +21,17 @@ public final class Locations {
 
     private static int coordinate(List<Object> position, int index) {
         return ((Number) position.get(index)).intValue();
+    }
+
+    /** The place in a world at a position without one, or null when there is none. */
+    public static Location in(World world, Object position) {
+        List<Object> at = Nbt.list(position);
+        return at.size() < 3 ? null : new Location(world, coordinate(at, 0), coordinate(at, 1), coordinate(at, 2));
+    }
+
+    /** Only the position. No place is an empty compound. */
+    public static Object position(Location location) {
+        return location == null ? Compound.EMPTY : stored(location).get("pos");
     }
 
     public static Compound stored(Location location) {

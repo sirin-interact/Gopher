@@ -35,13 +35,13 @@ const (
 // something in it cannot be read, and must therefore not be changed.
 func (c *Catalog) Nested(s Stack, t registry.ID) ([]Stack, bool) {
 	v, ok := c.Get(s, t)
-	n := length(v)
+	n := Length(v)
 	if !ok || n < 0 {
 		return nil, false
 	}
 	stacks := make([]Stack, n)
 	for i := range stacks {
-		m, ok := element(v, i).(*nbt.Compound)
+		m, ok := Element(v, i).(*nbt.Compound)
 		if !ok {
 			return nil, false
 		}
@@ -68,7 +68,7 @@ func (c *Catalog) weight(s Stack, depth int) (share, bool) {
 		w, ok := c.contentWeight(inner, depth+1)
 		return w.plus(share{1, bundleInBundle}), ok
 	}
-	if bees, _ := c.Get(s, c.Types.Bees); length(bees) > 0 {
+	if bees, _ := c.Get(s, c.Types.Bees); Length(bees) > 0 {
 		return whole, true
 	}
 	return share{1, int64(c.StackSize(s))}, depth < maxBundleNesting

@@ -48,7 +48,7 @@ func (s *Service) witherSees(l *land, e, o *entity.Entity) bool {
 
 // skullGoal returns the place that a wither aims at.
 func (s *Service) skullGoal(o *entity.Entity) geom.Vec3 {
-	return times(plus(o.Body.Pos, s.eyes(o)), 0.5)
+	return o.Body.Pos.Plus(s.eyes(o)).Times(0.5)
 }
 
 // sideHeadShoots is the turn of a side head. It finds a target in one turn and shoots in the next.
@@ -58,7 +58,7 @@ func (s *Service) sideHeadShoots(l *land, e *entity.Entity, m *witherMind, head 
 	if h.idle++; h.idle > sideHeadWaits && s.difficulty(l) >= normal {
 		h.idle = 0
 		around := func(reach float64) float64 { return (s.rand.Float64()*2 - 1) * reach }
-		s.shootSkull(l, e, head, plus(e.Body.Pos, geom.Vec3{X: around(10), Y: around(5), Z: around(10)}), true)
+		s.shootSkull(l, e, head, e.Body.Pos.Plus(geom.Vec3{X: around(10), Y: around(5), Z: around(10)}), true)
 		if !s.lives(l, e) {
 			return
 		}
@@ -97,12 +97,12 @@ func skullStart(e *entity.Entity, head int) geom.Vec3 {
 	if head == 2 {
 		side = -side
 	}
-	return plus(at, geom.Vec3{X: cos * side, Y: 2.2, Z: sin * side})
+	return at.Plus(geom.Vec3{X: cos * side, Y: 2.2, Z: sin * side})
 }
 
 func (s *Service) shootSkull(l *land, e *entity.Entity, head int, to geom.Vec3, blue bool) {
 	from := skullStart(e, head)
-	x := entities.Shot{Kind: s.known.skull, By: e, At: from, Way: minus(to, from), Force: skullForce, Dress: func(skull *entity.Entity) {
+	x := entities.Shot{Kind: s.known.skull, By: e, At: from, Way: to.Minus(from), Force: skullForce, Dress: func(skull *entity.Entity) {
 		skull.Body.Rot = e.Body.Rot // it turns to its way while it flies
 		if skull.Next = skull.Body; blue {
 			extra(skull).PutBool(blueSkullKey, true)

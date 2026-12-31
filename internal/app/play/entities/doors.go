@@ -114,7 +114,7 @@ func batters(rank int8, may func(*thought) bool) goal {
 	}
 	return goal{name: "break_door", rank: rank, each: true, begin: func(t *thought) bool {
 		p, ok := t.doorAhead()
-		if !ok || !may(t) || !t.w.room.breaksDoors(t.w.s.Types.Info(t.e.Type), 1<<normal|1<<hard) || !t.w.s.rule(t.w.room.Level, "minecraft:mob_griefing") || t.m.mind.dice.below(doorOdds) != 0 {
+		if !ok || !may(t) || !t.w.room.breaksDoors(t.w.s.Types.Info(t.e.Type), 1<<normal|1<<hard) || !t.w.room.griefs || t.m.mind.dice.below(doorOdds) != 0 {
 			return false
 		}
 		p.Y++

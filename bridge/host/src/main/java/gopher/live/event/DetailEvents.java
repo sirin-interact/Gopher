@@ -9,7 +9,6 @@ import gopher.gen.Events;
 import gopher.gen.Husbandry;
 import gopher.gen.Item;
 import gopher.gen.Learning;
-import gopher.gen.PackStatus;
 import gopher.gen.Vec;
 import gopher.live.Enums;
 import gopher.live.Registries;
@@ -29,7 +28,6 @@ import io.papermc.paper.event.player.PlayerArmSwingEvent;
 import io.papermc.paper.event.player.PlayerClientLoadedWorldEvent;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodType;
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.List;
@@ -103,8 +101,6 @@ final class DetailEvents {
     private static final int HANDS = 2;
     private static final int SAME_HAND = 255;
     private static final int LEFT = 1;
-    private static final PlayerResourcePackStatusEvent.Status[] PACKS = Enums.table(
-            PlayerResourcePackStatusEvent.Status.class, PackStatus.values(), PlayerResourcePackStatusEvent.Status.DECLINED);
     /** Newer versions have other beings that fall apart, too. */
     private static final MethodHandle SPLIT = Constructors.of(
             MethodType.methodType(SlimeSplitEvent.class, Entity.class, int.class));
@@ -289,11 +285,7 @@ final class DetailEvents {
             }
             return;
         }
-        List<Entity> into = new ArrayList<>();
-        for (int id : e.into()) {
-            into.add(Wire.entity(id, Entity.class));
-        }
-        EventBridge.call(e, new EntityTransformEvent(entity, into, Enums.named(
+        EventBridge.call(e, new EntityTransformEvent(entity, Wire.entities(e.into(), Entity.class), Enums.named(
                 EntityTransformEvent.TransformReason.class, e.reason(), EntityTransformEvent.TransformReason.UNKNOWN)));
     }
 
@@ -415,13 +407,9 @@ final class DetailEvents {
         if (!EventBridge.hasListener(AreaEffectCloudApplyEvent.getHandlerList())) {
             return;
         }
-        List<LivingEntity> near = new ArrayList<>();
-        for (int id : e.near()) {
-            near.add(Wire.entity(id, LivingEntity.class));
-        }
-        AreaEffectCloudApplyEvent event = new AreaEffectCloudApplyEvent(cloud, near);
+        AreaEffectCloudApplyEvent event = new AreaEffectCloudApplyEvent(cloud, Wire.entities(e.near(), LivingEntity.class));
         if (EventBridge.call(e, event)) {
-            int[] left = event.getAffectedEntities().stream().mapToInt(Entities::idOf).toArray();
+            int[] left = Wire.ids(event.getAffectedEntities());
             if (!Arrays.equals(left, e.near())) {
                 e.near(left);
             }
@@ -454,7 +442,7 @@ final class DetailEvents {
             Clients.unpacked(player, e.pack(), e.status());
         }
         EventBridge.call(e, e.loaded() ? new PlayerClientLoadedWorldEvent(player, e.late())
-                : new PlayerResourcePackStatusEvent(player, e.pack(), PACKS[e.status()]));
+                : new PlayerResourcePackStatusEvent(player, e.pack(), Clients.PACKS[e.status()]));
     }
 
     private static void rose(Events.PlayerBedLeave e) {

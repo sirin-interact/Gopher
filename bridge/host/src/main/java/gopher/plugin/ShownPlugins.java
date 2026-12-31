@@ -36,11 +36,8 @@ record ShownPlugins(List<Plugin> plugins, Map<String, Plugin> names) {
         names.remove(plugin.getName(), plugin);
     }
 
-    boolean lists(Plugin plugin) {
-        return plugins.contains(plugin);
-    }
-
+    /** The names are asked first, because the list is as long as there are plugins. */
     boolean contains(Plugin plugin) {
-        return lists(plugin) || names.get(plugin.getName()) == plugin;
+        return names.get(plugin.getName()) == plugin || plugins.contains(plugin);
     }
 }

@@ -278,8 +278,9 @@ func beeRages(rank int8) goal {
 		}
 		if best == nil && x.any {
 			most := reach * reach
-			for _, p := range t.w.room.players {
-				if far := between(p.Body.Pos, t.b.Pos); far < most && t.fair(p.Entity) != nil && t.sees(p.Entity) {
+			for _, g := range t.w.humans(reach) {
+				p := t.w.room.players[g.who]
+				if far := between(g.at, t.b.Pos); far < most && t.fair(p.Entity) != nil && t.sees(p.Entity) {
 					best, most = p.Entity, far
 				}
 			}
@@ -505,7 +506,7 @@ func (s *Entities) beeGrown(state registry.State) (registry.State, bool) {
 // --- flowers ------------------------------------------------------------------------------------------------------------
 
 // beeRests reports whether bees stay at home now.
-func (t *thought) beeRests() bool { return t.w.room.grants(t.w.s.says.hives, blockAt(t.b.Pos)) }
+func (t *thought) beeRests() bool { return t.grants(t.w.s.says.hives) }
 
 func beePollinates(rank int8, lore *beeLore) goal {
 	wants := func(t *thought, x *Bee) bool {

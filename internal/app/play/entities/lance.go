@@ -126,7 +126,7 @@ func lanceHits(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 		return
 	}
 	x, part, margin := holder.spear(), decimal(reach, "mob_factor", 1), decimal(reach, "hitbox_margin", 0.3)
-	eyes, way := e.Body.Pos, direction(geom.Rot{Yaw: e.Body.HeadYaw, Pitch: e.Body.Rot.Pitch})
+	eyes, way := e.Body.Pos, geom.Rot{Yaw: e.Body.HeadYaw, Pitch: e.Body.Rot.Pitch}.Direction()
 	eyes.Y += float64(s.eye(e))
 	least, most := part*decimal(reach, "min_reach", 0), part*decimal(reach, "max_reach", 3)
 	from, to := plus(eyes, overlay(way, least, least, least)), plus(eyes, overlay(way, most, most, most))

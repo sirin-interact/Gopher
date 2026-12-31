@@ -1,11 +1,13 @@
 package gopher.value.meta;
 
+import gopher.value.data.Elements;
 import gopher.value.data.Forms;
 import gopher.value.data.Potions;
 import gopher.value.nbt.Compound;
 import io.papermc.paper.potion.SuspiciousEffectEntry;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
 import org.bukkit.Color;
 import org.bukkit.potion.PotionData;
@@ -19,7 +21,7 @@ public final class PotionMetas {
     private PotionMetas() {}
 
     private static Predicate<Object> isOf(PotionEffectType type) {
-        return effect -> type.getKey().toString().equals(((Compound) effect).get("id"));
+        return effect -> Elements.nameOf(type).equals(((Compound) effect).get("id"));
     }
 
     /** Returns whether the list changed. */
@@ -30,6 +32,19 @@ public final class PotionMetas {
             }
         }
         return effects.add(effect);
+    }
+
+    /** Returns whether there was one, and only then passes on what is left. */
+    private static boolean remove(List<Object> effects, PotionEffectType type, Consumer<List<Object>> writer) {
+        boolean removed = effects.removeIf(isOf(type));
+        if (removed) {
+            writer.accept(effects);
+        }
+        return removed;
+    }
+
+    private static boolean has(List<Object> effects, PotionEffectType type) {
+        return effects.stream().anyMatch(isOf(type));
     }
 
     public static final class Potion {
@@ -58,7 +73,7 @@ public final class PotionMetas {
         }
 
         public static void setBasePotionType(HostMeta self, PotionType type) {
-            setField(self, "potion", type == null ? null : type.getKey().toString());
+            setField(self, "potion", type == null ? null : Elements.nameOf(type));
         }
 
         public static boolean hasBasePotionType(HostMeta self) {
@@ -96,16 +111,11 @@ public final class PotionMetas {
         }
 
         public static boolean removeCustomEffect(HostMeta self, PotionEffectType type) {
-            List<Object> effects = effects(self);
-            boolean removed = effects.removeIf(isOf(type));
-            if (removed) {
-                write(self, effects);
-            }
-            return removed;
+            return remove(effects(self), type, left -> write(self, left));
         }
 
         public static boolean hasCustomEffect(HostMeta self, PotionEffectType type) {
-            return effects(self).stream().anyMatch(isOf(type));
+            return has(effects(self), type);
         }
 
         /** Moves the effect to the front of the list. */
@@ -198,16 +208,11 @@ public final class PotionMetas {
         }
 
         public static boolean removeCustomEffect(HostMeta self, PotionEffectType type) {
-            List<Object> effects = effects(self);
-            boolean removed = effects.removeIf(isOf(type));
-            if (removed) {
-                write(self, effects);
-            }
-            return removed;
+            return remove(effects(self), type, left -> write(self, left));
         }
 
         public static boolean hasCustomEffect(HostMeta self, PotionEffectType type) {
-            return effects(self).stream().anyMatch(isOf(type));
+            return has(effects(self), type);
         }
 
         public static boolean clearCustomEffects(HostMeta self) {

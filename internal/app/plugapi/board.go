@@ -238,19 +238,6 @@ func scoreOf(x *scoreboard.Objective, owner string) *Score {
 	return &Score{Owner: owner, Objective: x.Name, Value: s.Value, Open: s.Open, Shown: s.Shown, Format: tagOf(s.Format)}
 }
 
-func (o ops) BoardScores(id int32, owner string) (list []Score, err error) {
-	b, err := o.api.board(id)
-	if err != nil {
-		return nil, err
-	}
-	for _, x := range b.Objectives() {
-		if s := scoreOf(x, owner); s != nil {
-			list = append(list, *s)
-		}
-	}
-	return list, nil
-}
-
 func (o ops) BoardScore(id int32, objective, owner string) (*Score, error) {
 	_, x, err := o.api.objective(id, objective)
 	if err != nil {
@@ -313,7 +300,7 @@ func (o ops) BoardResetScore(id int32, objective, owner string) error {
 
 func teamOf(t *scoreboard.Team) Team {
 	x := Team{Name: t.Name, Title: t.Title, Prefix: t.Prefix, Suffix: t.Suffix, Color: t.Color, Tags: uint8(t.Tags), Deaths: uint8(t.Deaths),
-		Collision: uint8(t.Collision), Members: slices.Clone(t.Members())}
+		Collision: uint8(t.Collision)}
 	if t.FriendlyFire {
 		x.Options |= 1 << TeamOptionFriendlyFire
 	}
@@ -323,16 +310,16 @@ func teamOf(t *scoreboard.Team) Team {
 	return x
 }
 
-func (o ops) BoardTeams(id int32) ([]Team, error) {
+func (o ops) BoardTeams(id int32) ([]string, error) {
 	b, err := o.api.board(id)
 	if err != nil {
 		return nil, err
 	}
-	list := make([]Team, len(b.Teams()))
+	names := make([]string, len(b.Teams()))
 	for i, t := range b.Teams() {
-		list[i] = teamOf(t)
+		names[i] = t.Name
 	}
-	return list, nil
+	return names, nil
 }
 
 func (o ops) BoardTeam(id int32, name string) (*Team, error) {
@@ -340,24 +327,38 @@ func (o ops) BoardTeam(id int32, name string) (*Team, error) {
 	if err != nil {
 		return nil, err
 	}
-	return found(b.Team(name)), nil
+	t := b.Team(name)
+	if t == nil {
+		return nil, nil
+	}
+	x := teamOf(t)
+	return &x, nil
 }
 
 // BoardTeamOf returns nil for somebody without a team.
-func (o ops) BoardTeamOf(id int32, member string) (*Team, error) {
+func (o ops) BoardTeamOf(id int32, member string) (*string, error) {
 	b, err := o.api.board(id)
 	if err != nil {
 		return nil, err
 	}
-	return found(b.TeamOf(member)), nil
+	t := b.TeamOf(member)
+	if t == nil {
+		return nil, nil
+	}
+	name := t.Name
+	return &name, nil
 }
 
-func found(t *scoreboard.Team) *Team {
-	if t == nil {
-		return nil
+func (o ops) BoardEntries(id int32, team string) ([]string, error) {
+	b, err := o.api.board(id)
+	if err != nil {
+		return nil, err
 	}
-	x := teamOf(t)
-	return &x
+	t := b.Team(team)
+	if t == nil {
+		return nil, nil
+	}
+	return slices.Clone(t.Members()), nil
 }
 
 func (o ops) BoardAddTeam(id int32, name string) (bool, error) {

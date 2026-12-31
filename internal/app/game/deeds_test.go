@@ -373,11 +373,6 @@ func (d *proud) slays(e *entity.Entity, damage, with string) {
 	})
 }
 
-func (d *proud) uuid(e *entity.Entity) string {
-	u := e.UUID
-	return fmt.Sprintf("%x-%x-%x-%x-%x", u[:4], u[4:6], u[6:8], u[8:10], u[10:])
-}
-
 func (d *proud) owner() (list string) {
 	d.do(func() {
 		u := d.a.personHere().body.UUID

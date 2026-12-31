@@ -22,7 +22,7 @@ type oldChunk struct {
 // setAside copies what buffers hold and are about to hold.
 func (s *Store) setAside(d *world.Dimension, p geom.ChunkPos, raw []byte, b *buffers) (*oldChunk, error) {
 	o := &oldChunk{store: s, dim: d, pos: p, blocks: bytes.Clone(raw)}
-	entities, _, err := s.readEntities(d, p, b)
+	entities, _, _, err := s.readEntities(d, p, b)
 	o.entities = bytes.Clone(entities)
 	return o, err
 }

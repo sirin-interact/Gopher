@@ -199,13 +199,24 @@ func (r rules) tellDifficulty(l *tick.Level) {
 }
 
 func (r rules) Rules() []cmds.Rule {
-	var list []cmds.Rule
-	for id, d := range r.data.GameRules {
-		if !d.Hidden {
-			list = append(list, cmds.Rule{Name: r.ruleName(registry.ID(id)), Switch: d.Switch, Min: d.Min, Max: d.Max, Default: d.Default})
+	list := make([]cmds.Rule, 0, len(r.data.GameRules))
+	for id := range r.data.GameRules {
+		if one, ok := r.shown(registry.ID(id)); ok {
+			list = append(list, one)
 		}
 	}
 	return list
+}
+
+func (r rules) Find(name key.Key) (cmds.Rule, bool) { return r.shown(r.data.ID(ruleRegistry, name)) }
+
+// shown is what commands and plugins learn about a rule, unless it is hidden from them.
+func (r rules) shown(id registry.ID) (cmds.Rule, bool) {
+	if id == registry.None || int(id) >= len(r.data.GameRules) || r.data.GameRules[id].Hidden {
+		return cmds.Rule{}, false
+	}
+	d := &r.data.GameRules[id]
+	return cmds.Rule{Name: r.ruleName(id), Switch: d.Switch, Min: d.Min, Max: d.Max, Default: d.Default}, true
 }
 
 // Game events of out.Event and the codes of out.EntityStatus that follow game rules.
@@ -335,17 +346,16 @@ type worldClock struct {
 
 // defaultClock returns the clock that day and night follow in a dimension. Without one it reports false: time stands still there.
 func (g *Game) defaultClock(d *world.Dimension) (id registry.ID, ok bool) {
+	if !g.dayOnly() {
+		id = g.data.DefaultClock(d.Type)
+		return id, id != registry.None
+	}
 	types := g.data.Reg["minecraft:dimension_type"]
 	if types == nil || d.Type < 0 || int(d.Type) >= len(types.Values) {
 		return registry.None, false
 	}
-	if g.dayOnly() {
-		still, _ := types.Values[d.Type].Bool("has_fixed_time")
-		return registry.None, !still
-	}
-	name, _ := types.Values[d.Type].String("default_clock")
-	id = g.data.Reg[clockRegistry].ID(key.Key(name))
-	return id, id != registry.None
+	still, _ := types.Values[d.Type].Bool("has_fixed_time")
+	return registry.None, !still
 }
 
 // dayOnly tells that the version has no registry of clocks. The time of day is then its only one, registry.None.

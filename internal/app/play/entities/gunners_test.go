@@ -11,6 +11,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/port/fake"
 	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
@@ -519,7 +520,7 @@ func TestArrowsTurnFireballs(t *testing.T) {
 				t.Errorf("%s flies %v", name, v)
 			}
 			if name != "fireball" {
-				near(t, "its speed", math.Sqrt(squared(ball.Next.Vel)), 1)
+				near(t, "its speed", math.Sqrt(ball.Next.Vel.Squared()), 1)
 			}
 			b.exit(ball, entity.Discarded)
 			for _, a := range b.of("arrow") {
@@ -585,7 +586,7 @@ func TestGhastPush(t *testing.T) {
 			for range 300 {
 				b.pin(e, 0.5, 80, 0.5)
 				b.pass(1)
-				quickest = max(quickest, math.Sqrt(squared(e.Body.Vel))/ghastAirKeeps)
+				quickest = max(quickest, math.Sqrt(e.Body.Vel.Squared())/ghastAirKeeps)
 			}
 			near(t, fmt.Sprintf("the push at %v times the speed", times), quickest, 0.1*times)
 		}
@@ -1043,7 +1044,7 @@ func TestShulkerGrowsFromItsWall(t *testing.T) {
 				x.Peek = shulkerOpen // what it does by itself would close it
 				b.pass(1)
 			}
-			want, way := one, facing(opposite(side))
+			want, way := one, facing(block.Opposite(side))
 			if way.X+way.Y+way.Z > 0 {
 				want.Max = plus(want.Max, way)
 			} else {
@@ -1153,7 +1154,7 @@ func TestShulkerFightsBack(t *testing.T) {
 		equal(t, "its prey", shot.Logic.(*Projectile).prey, p.ID)
 		saved := b.Save(shot)
 		target, _ := saved.Get("Target")
-		if id, ok := uuidOf(target); !ok || id != p.UUID {
+		if id, ok := entity.ReadUUID(target); !ok || id != p.UUID {
 			t.Errorf("the target is saved as %v", target)
 		}
 		if mark, _ := saved.Int32("mark"); mark != 7 {
@@ -1696,6 +1697,7 @@ func gunnerLab(t *testing.T) (*lab, world.Slots) {
 	b.known.airspeed = registry.ID(len(r.Keys))
 	r.ByKey["minecraft:flying_speed"] = b.known.airspeed
 	r.Keys, b.data.Attributes = append(r.Keys, "minecraft:flying_speed"), append(b.data.Attributes, registry.Attribute{Default: 0.06, Max: 1024})
+	b.known.airspeed = b.data.ID(attributes, "minecraft:flying_speed")
 	return b, slots
 }
 

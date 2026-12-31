@@ -11,6 +11,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/platform/filesys"
 )
 
 type playerUpgrader struct{ err error }
@@ -65,7 +66,7 @@ func TestPlayersComeBack(t *testing.T) {
 			t.Errorf("version %d: the player is in %s", version, v)
 		}
 		want := map[int32]string{4671: "playerdata", 5141: "players/data"}[version]
-		if !exists(filepath.Join(l.o.Dir, want, "11220000-0000-0000-0000-000000000033.dat")) {
+		if !filesys.Exists(filepath.Join(l.o.Dir, want, "11220000-0000-0000-0000-000000000033.dat")) {
 			t.Errorf("version %d: no file in %s", version, want)
 		}
 	}
@@ -75,7 +76,7 @@ func TestPlayersAfterClose(t *testing.T) {
 	l, _ := openLevel(t, Options{Dir: filepath.Join(t.TempDir(), "world"), Data: testData(t, 5141), New: &NewWorld{}})
 	p := l.Players(nil)
 	must(t, l.Close())
-	if err := p.Save(background, [16]byte{1}, nbt.NewCompound()); !errors.Is(err, ErrClosed) || exists(p.file([16]byte{1})) {
+	if err := p.Save(background, [16]byte{1}, nbt.NewCompound()); !errors.Is(err, ErrClosed) || filesys.Exists(p.file([16]byte{1})) {
 		t.Errorf("a player was written into a world that others may use by now: %v", err)
 	}
 	if _, err := p.Load(background, [16]byte{1}); !errors.Is(err, ErrClosed) {
@@ -242,12 +243,12 @@ func TestLeftoversOfAKilledProcessGo(t *testing.T) {
 	}
 	l, _ = openLevel(t, o)
 	for _, name := range left {
-		if exists(filepath.Join(o.Dir, filepath.FromSlash(name))) {
+		if filesys.Exists(filepath.Join(o.Dir, filepath.FromSlash(name))) {
 			t.Errorf("%s is still there", name)
 		}
 	}
 	for _, name := range others {
-		if !exists(filepath.Join(o.Dir, filepath.FromSlash(name))) {
+		if !filesys.Exists(filepath.Join(o.Dir, filepath.FromSlash(name))) {
 			t.Errorf("%s is gone", name)
 		}
 	}

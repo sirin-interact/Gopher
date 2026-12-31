@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/sirin-interact/gopher/internal/app/port"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
@@ -191,7 +192,7 @@ func (s *Service) Admit(ctx context.Context, a port.LoginAttempt) (port.Admissio
 		deny(&verdict, s.closed().message)
 	}
 	if verdict.OK {
-		s.log.Infof("UUID of player %s is %s", verdict.Profile.Name, dashed(verdict.Profile.ID))
+		s.log.Infof("UUID of player %s is %s", verdict.Profile.Name, entity.UUID(verdict.Profile.ID).String())
 		a.Profile = verdict.Profile
 		if err := s.opt.Loop.Ask(ctx, func() { s.admit(a, &verdict, opening) }); err != nil {
 			return port.Admission{}, err
@@ -234,7 +235,7 @@ func (s *Service) evict(id [16]byte) {
 
 // judge asks the access lists.
 func (s *Service) judge(a port.LoginAttempt, v *port.Admission) {
-	set, id, lists := s.Settings(), dashed(v.Profile.ID), &s.opt.Access
+	set, id, lists := s.Settings(), entity.UUID(v.Profile.ID).String(), &s.opt.Access
 	if ban, ok := active(lists.Bans, id); ok {
 		deny(v, banned(ban, "multiplayer.disconnect.banned"))
 		return

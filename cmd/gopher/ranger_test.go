@@ -282,6 +282,7 @@ func (x *eavesdropper) dragon() {
 	x.alice.must("arrive", x.alice.Ready(ctx))
 	x.alice.within(long, "the dragon", func() bool { return x.alice.count("minecraft:ender_dragon") > 0 })
 	x.command("ranger dragon")
-	x.hears("The fight true true true false NONE 10 0 true", "The dragon goes FLY_TO_PORTAL true true 1 Ender Dragon",
-		"Heard EnderDragonChangePhaseEvent FLY_TO_PORTAL to LAND_ON_PORTAL")
+	x.hears("The fight true true true false NONE 10 0 true", "The dragon goes FLY_TO_PORTAL true true 1 Ender Dragon")
+	const lands = "Heard EnderDragonChangePhaseEvent FLY_TO_PORTAL to LAND_ON_PORTAL" // which takes up to half a minute before 26.4
+	x.alice.within(2*patience, "the dragon above its perch", func() bool { return strings.Contains(x.output(), lands) })
 }

@@ -181,14 +181,17 @@ type Entities struct {
 	looks     [][]seen     // by entity type
 	babies    []entity.Slot
 	locks     []entity.Slot // of babies that never grow up
+	tames     []entity.Slot // of the flags of pets
+	dances    []entity.Slot
+	feigns    []entity.Slot // of who can play dead
 	unsaid    [][]bool      // the metadata of each type that no file has
 	breeds    map[registry.ID]*breed
-	classes   map[string][]registry.ID // entity types that extend a class
-	warmed    []bool                   // never freeze, by entity type
-	lawn      []bool                   // grass, by block
-	pasture   []bool                   // and mycelium
-	fodder    []bool                   // what sheep eat, by block
-	tracks    map[registry.State]*track
+	classes   map[string][]registry.ID    // entity types that extend a class
+	warmed    []bool                      // never freeze, by entity type
+	lawn      []bool                      // grass, by block
+	pasture   []bool                      // and mycelium
+	fodder    []bool                      // what sheep eat, by block
+	tracks    []*track                    // by state
 	glides    bool                        // the experiment for minecarts is on
 	living    entity.Kinds                // types of all that can push a minecart then
 	carriers  []registry.ID               // entity types that carry something
@@ -278,6 +281,7 @@ type room struct {
 	scorch         float64 // chance of the sun to set on fire in a tick
 	now            ambience.Scene
 	cramming       int32
+	griefs         bool    // beings may change blocks and pick things up
 	cartPace       float64 // blocks per tick in the experiment for minecarts
 	border         border
 

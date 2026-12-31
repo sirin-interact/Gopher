@@ -90,15 +90,19 @@ public abstract class HostView implements InventoryView {
         return view;
     }
 
-    /** The window that the player has open. It is his own inventory when there is no other. */
-    public static HostView current(HumanEntity player) {
-        ViewInfo info = Live.core().viewInfo(player.getEntityId());
+    /** The upper inventory of the window that a player has open. */
+    public static HostInventory topOf(HumanEntity player, ViewInfo info) {
         HostInventory top = Live.inventories().byId(info.top());
         if (info.view() == OWN && top != null) {
             top.belongsTo(player);
         } else if (top != null) {
             top.openedBy(player);
         }
+        return top;
+    }
+
+    /** The window that the player has open. It is his own inventory when there is no other. */
+    public static HostView open(HumanEntity player, ViewInfo info, HostInventory top) {
         return create(player, info, top, Registries.MENUS.get(info.menu()));
     }
 

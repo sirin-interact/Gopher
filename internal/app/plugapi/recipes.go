@@ -40,11 +40,7 @@ func (d *draft) stack(v any) item.Stack {
 
 // choice reads the names of items, or stacks that have to be met exactly. Lists that have both wrap them.
 func (d *draft) choice(v any) (c recipe.Choice) {
-	if wrap, ok := v.(*nbt.Compound); ok && wrap.Len() == 1 {
-		if inner, ok := wrap.Get(""); ok {
-			v = inner
-		}
-	}
+	v = nbt.Unwrap(v)
 	names, ok := v.(*nbt.List)
 	if exact, isExact := v.(*nbt.Compound); isExact {
 		if number, asks := exact.Int32("test"); asks {

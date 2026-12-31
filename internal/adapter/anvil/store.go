@@ -206,10 +206,12 @@ func (s *Store) load(d *world.Dimension, p geom.ChunkPos, b *buffers) (*world.Co
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	raw, old, err = s.readEntities(d, p, b)
+	raw, t, old, err = s.readEntities(d, p, b)
 	var saved []*nbt.Compound
 	if err == nil && raw != nil && !old {
-		saved, err = s.entities(d, p, raw)
+		if saved, err = readEntities(t, p); err != nil {
+			saved, err = nil, s.loseEntities(d, p, err)
+		}
 	}
 	if err != nil || old {
 		c.Release()
@@ -241,18 +243,18 @@ func (s *Store) inspect(raw []byte) (t *tree, old bool, err error) {
 	return t, true, nil
 }
 
-// readEntities returns the NBT with the entities of a chunk, nil when there are none that anybody can read.
-func (s *Store) readEntities(d *world.Dimension, p geom.ChunkPos, b *buffers) (raw []byte, old bool, err error) {
+// readEntities returns the NBT with the entities of a chunk and its tree, nil when there are none that anybody can read.
+func (s *Store) readEntities(d *world.Dimension, p geom.ChunkPos, b *buffers) (raw []byte, t *tree, old bool, err error) {
 	if raw, err = s.read(s.region(d.Key, entityDir, p), p, b); err == nil && raw != nil {
-		_, old, err = s.inspect(raw)
+		t, old, err = s.inspect(raw)
 	}
 	if _, able := s.upgrader.(EntityUpgrader); old && !able {
-		return nil, false, errOld
+		return nil, nil, false, errOld
 	}
 	if err != nil {
-		return nil, false, s.loseEntities(d, p, err)
+		return nil, nil, false, s.loseEntities(d, p, err)
 	}
-	return raw, old, nil
+	return raw, t, old, nil
 }
 
 func (s *Store) entities(d *world.Dimension, p geom.ChunkPos, raw []byte) (list []*nbt.Compound, err error) {
@@ -346,7 +348,7 @@ func (s *Store) thaw(im *world.Image, d *world.Dimension) (*world.Column, []*nbt
 			c.Release()
 			return nil, nil, err
 		}
-		entities = compounds(list)
+		entities = nbt.Compounds(list)
 	}
 	taken, known, err := thawInterest(im)
 	if err != nil {
@@ -417,10 +419,10 @@ func (s *Store) Save(ctx context.Context, images []*world.Image) error {
 }
 
 type packed struct {
-	image                     *world.Image
-	chunk, entities, interest []byte
-	places                    []byte // interest before it was compressed
-	known                     bool   // interest is all that there is, even when it is nil
+	image           *world.Image
+	chunk, entities []byte
+	places          []byte // of interest, not compressed, because most saves find the same on the disk
+	known           bool   // places are all that there is, even when they are nil
 }
 
 func (s *Store) pack(im *world.Image, b *buffers) packed {
@@ -437,7 +439,6 @@ func (s *Store) pack(im *world.Image, b *buffers) packed {
 	}
 	if poi := s.dialect.interest(taken); poi != nil {
 		out.places = nbt.Encode(nil, "", poi)
-		out.interest = s.record(out.places, b)
 	}
 	return out
 }
@@ -505,7 +506,7 @@ func (s *Store) saveEntities(k regionKey, chunks []packed) error {
 }
 
 func (s *Store) saveInterest(k regionKey, chunks []packed, b *buffers) error {
-	some := slices.ContainsFunc(chunks, func(c packed) bool { return c.interest != nil })
+	some := slices.ContainsFunc(chunks, func(c packed) bool { return c.places != nil })
 	r, done, err := s.files.use(k, some)
 	if r == nil {
 		return err
@@ -514,14 +515,18 @@ func (s *Store) saveInterest(k regionKey, chunks []packed, b *buffers) error {
 	var records []record
 	for _, c := range chunks {
 		i := indexOf(c.image.Pos)
-		if c.interest == nil && !r.has(i) {
+		if c.places == nil && !r.has(i) {
 			continue
 		}
 		if c.known {
 			if old, err := s.read(k, c.image.Pos, b); err == nil && c.places != nil && bytes.Equal(old, c.places) {
 				continue
 			}
-			records = append(records, record{index: i, kind: byte(s.compress), data: c.interest})
+			rec := record{index: i, kind: byte(s.compress)}
+			if c.places != nil {
+				rec.data = s.record(c.places, b)
+			}
+			records = append(records, rec)
 			continue
 		}
 		raw, err := s.read(k, c.image.Pos, b)

@@ -1,6 +1,9 @@
 package nbt
 
-import "unicode/utf8"
+import (
+	"slices"
+	"unicode/utf8"
+)
 
 func isPlain(b []byte) bool {
 	for _, c := range b {
@@ -75,9 +78,24 @@ func appendUnit3(b []byte, u rune) []byte {
 	return append(b, 0xE0|byte(u>>12), 0x80|byte(u>>6)&0x3F, 0x80|byte(u)&0x3F)
 }
 
+// appendPlain appends the start of a text up to the first character that is different in modified UTF-8. Most texts have none.
+func appendPlain(b []byte, s string) []byte {
+	n := len(b)
+	b = slices.Grow(b, len(s))[:n+len(s)]
+	to := b[n:]
+	for i := range to {
+		if s[i]-1 >= 0x7F { // also for 0
+			return b[:n+i]
+		}
+		to[i] = s[i]
+	}
+	return b
+}
+
 func appendMUTF8(b []byte, s string, limit int) []byte {
 	start := len(b)
-	for i := 0; i < len(s); {
+	b = appendPlain(b, s[:min(len(s), limit)])
+	for i := len(b) - start; i < len(s); {
 		c := s[i]
 		if c != 0 && c < 0x80 {
 			if len(b)-start+1 > limit {

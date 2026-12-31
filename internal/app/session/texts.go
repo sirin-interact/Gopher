@@ -1,10 +1,9 @@
 package session
 
 import (
-	"encoding/binary"
-	"encoding/hex"
 	"errors"
 
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
@@ -55,20 +54,11 @@ func or(t text.Text, key string) text.Text {
 	return t
 }
 
-func dashed(id [16]byte) string {
-	s := hex.EncodeToString(id[:])
-	return s[:8] + "-" + s[8:12] + "-" + s[12:16] + "-" + s[16:20] + "-" + s[20:]
-}
-
 // clickable is the name of a player that shows more under the mouse and starts a whisper when it is clicked.
 func clickable(name string, id [16]byte) text.Text {
-	parts := make([]int32, 4)
-	for i := range parts {
-		parts[i] = int32(binary.BigEndian.Uint32(id[4*i:]))
-	}
 	return text.Text{Value: nbt.NewCompound().Put("text", name).Put("insertion", name).
 		Put("click_event", nbt.NewCompound().Put("action", "suggest_command").Put("command", "/tell "+name+" ")).
-		Put("hover_event", nbt.NewCompound().Put("action", "show_entity").Put("id", "minecraft:player").Put("uuid", parts).Put("name", name))}
+		Put("hover_event", nbt.NewCompound().Put("action", "show_entity").Put("id", "minecraft:player").Put("uuid", entity.UUID(id).Ints()).Put("name", name))}
 }
 
 // ending is an error with a message for the player.

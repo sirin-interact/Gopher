@@ -72,6 +72,9 @@ final class Painter {
     private final Map<Long, Copy> copies = new LinkedHashMap<>();
     private final Map<Object, Object> tiles = new HashMap<>();
     private final MethodHandle stateAt;
+    private final int low;
+    private final int high;
+    private final Class<?> withTiles = game("world.level.block.EntityBlock");
 
     Painter(Object level, Object registries, Regions saved, Order order) {
         this.level = level;
@@ -80,6 +83,8 @@ final class Painter {
         this.order = order;
         sections = callStatic(game("world.level.chunk.PalettedContainerFactory"), "create", registries);
         random = callStatic(game("util.RandomSource"), "create", order.seed);
+        low = (Integer) call(level, "getMinY");
+        high = low + (Integer) call(level, "getHeight");
         Class<?> type = game("world.level.WorldGenLevel");
         region = Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[]{type}, this::answer);
         Class<?> section = game("world.level.chunk.LevelChunkSection");
@@ -214,8 +219,6 @@ final class Painter {
                 copy(x, z);
             }
         }
-        int low = (Integer) call(level, "getMinY");
-        int high = low + (Integer) call(level, "getHeight");
         for (int x = fromX; x <= toX; x++) {
             for (int z = fromZ; z <= toZ; z++) {
                 Object part = construct(game("world.level.levelgen.structure.BoundingBox"), x << 4, low, z << 4, (x << 4) + SIDE - 1, high, (z << 4) + SIDE - 1);
@@ -308,15 +311,14 @@ final class Painter {
 
     private boolean put(Object position, Object state, int flags) {
         int y = (Integer) call(position, "getY");
-        int low = (Integer) call(level, "getMinY");
-        if (y < low || y >= low + (Integer) call(level, "getHeight")) {
+        if (y < low || y >= high) {
             return false;
         }
         Object at = call(position, "immutable");
         call(chunkAt(at), "setBlockState", at, state, flags);
         tiles.remove(at);
         Object block = call(state, "getBlock");
-        if (game("world.level.block.EntityBlock").isInstance(block)) {
+        if (withTiles.isInstance(block)) {
             Object tile = call(block, "newBlockEntity", at, state);
             if (tile != null) {
                 tiles.put(at, tile);

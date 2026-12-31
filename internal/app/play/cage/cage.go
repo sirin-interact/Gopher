@@ -27,15 +27,29 @@ type Cage struct {
 	least, most int32 // ticks between two broods
 	count       int32
 	next        *nbt.Compound // nil until it has chosen
-	choice      []lure
+	choice      []Lure
 	weights     int32
 	named       bool // next says what comes out
 }
 
-// lure is one of several beings that a spawner may let out.
-type lure struct {
-	weight int32
-	data   *nbt.Compound
+// Lure is one of several things that a spawner may let out.
+type Lure struct {
+	Weight int32
+	Data   *nbt.Compound
+}
+
+// Draw picks one of several things by their weights, which add up to sum. Without any it returns nil and leaves the dice alone.
+func Draw(dice *rand.Rand, all []Lure, sum int32) *nbt.Compound {
+	if sum <= 0 {
+		return nil
+	}
+	n := dice.Int32N(sum)
+	for _, x := range all {
+		if n -= x.Weight; n < 0 {
+			return x.Data
+		}
+	}
+	return nil
 }
 
 const (
@@ -72,12 +86,12 @@ func Read(saved *nbt.Compound) *Cage {
 			data, ok := one.Compound("data")
 			weight, _ := one.Int32("weight")
 			if ok && weight > 0 && weight < long {
-				c.choice = append(c.choice, lure{weight, data})
+				c.choice = append(c.choice, Lure{weight, data})
 				c.weights += weight
 			}
 		}
 	} else if ok {
-		c.choice, c.weights = []lure{{1, data}}, 1
+		c.choice, c.weights = []Lure{{1, data}}, 1
 	}
 	return c
 }
@@ -104,7 +118,7 @@ func (c *Cage) Save(into *nbt.Compound) {
 	}
 	list := &nbt.List{}
 	for _, x := range c.choice {
-		list.Append(nbt.NewCompound().Put("weight", x.weight).Put("data", x.data))
+		list.Append(nbt.NewCompound().Put("weight", x.Weight).Put("data", x.Data))
 	}
 	into.Put("SpawnPotentials", list)
 }
@@ -160,14 +174,7 @@ func (c *Cage) rest(dice *rand.Rand) {
 }
 
 func (c *Cage) choose(dice *rand.Rand) {
-	if c.weights <= 0 {
-		return
-	}
-	n := dice.Int32N(c.weights)
-	for _, x := range c.choice {
-		if n -= x.weight; n < 0 {
-			c.take(x.data)
-			return
-		}
+	if x := Draw(dice, c.choice, c.weights); x != nil {
+		c.take(x)
 	}
 }

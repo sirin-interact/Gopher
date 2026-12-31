@@ -76,7 +76,7 @@ public final class FieldTable {
             Fields owner = (Fields) self;
             owner.field(field, switch (form) {
                 case "bit", "unset" -> {
-                    int others = owner.field(field) instanceof Number number ? number.intValue() & ~mask : 0;
+                    int others = owner.integer(field, 0) & ~mask;
                     yield (byte) ((Boolean) value == form.equals("bit") ? others | mask : others);
                 }
                 case "flag" -> Nbt.flag((Boolean) value);

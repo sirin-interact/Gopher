@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/sirin-interact/gopher/internal/platform/proc"
 )
 
 // fakeHome creates a Java home; without a version it has no release file.
@@ -148,7 +150,7 @@ func TestJavaVersions(t *testing.T) {
 
 func TestJavaOptionsOfOthersAreDropped(t *testing.T) {
 	in := []string{"PATH=/bin", "JAVA_TOOL_OPTIONS=-javaagent:x.jar", "_JAVA_OPTIONS=-Xmx64m", "JDK_JAVA_OPTIONS=-Xint", "ClassPath=x", "LC_ALL=C", "JAVA_HOME=/opt/java"}
-	if got := javaEnvironment(in); !slices.Equal(got, []string{"PATH=/bin", "JAVA_HOME=/opt/java", "LC_ALL=C.UTF-8"}) || len(in) != 7 {
+	if got := proc.JavaEnvironment(in); !slices.Equal(got, []string{"PATH=/bin", "JAVA_HOME=/opt/java", "LC_ALL=C.UTF-8"}) || len(in) != 7 {
 		t.Errorf("got %v", got)
 	}
 }

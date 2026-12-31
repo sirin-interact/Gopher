@@ -104,7 +104,7 @@ func (s *Entities) petVoices(species string) map[key.Key]petVoice {
 
 func petVoiceOf(e *entity.Entity, all map[key.Key]petVoice) petVoice {
 	name, _ := e.Extra.String("sound_variant")
-	if v, ok := all[canonical(name)]; ok {
+	if v, ok := all[key.Full(name)]; ok {
 		return v
 	}
 	return all[""]
@@ -266,11 +266,10 @@ func petPanics(rank int8, pace float64) goal {
 
 // petShuns is shuns for some types and only those of them that it fears.
 func petShuns(rank int8, reach, slow, fast float64, kinds *[]registry.ID, fears func(t *thought, o *entity.Entity) bool) goal {
-	return goal{name: "avoid_entity", rank: rank, uses: walks, begin: func(t *thought) bool {
+	return avoids(rank, slow, fast, func(t *thought) (o *entity.Entity) {
 		if !t.w.room.has(*kinds) {
-			return false
+			return nil
 		}
-		var o *entity.Entity
 		most, set := math.Inf(1), entity.KindsOf(*kinds)
 		t.w.room.ents.AroundOf(&set, entity.Grow(t.e.Body.Box(), reach, 4, reach), func(x *entity.Entity) bool {
 			m, ok := x.Logic.(*Mob)
@@ -279,22 +278,8 @@ func petShuns(rank int8, reach, slow, fast float64, kinds *[]registry.ID, fears 
 			}
 			return true
 		})
-		if o == nil || !t.mayLook() {
-			return false
-		}
-		from := o.Body.Pos
-		to, ok := t.place(16, 7, &from)
-		if !ok || between(to, from) < between(t.b.Pos, from) {
-			return false
-		}
-		t.m.mind.feared = o.ID
-		return t.leave(to, slow)
-	}, stay: walking, run: func(t *thought) {
-		t.m.mind.pace = slow
-		if o := t.w.room.ents.ByID(t.m.mind.feared); o != nil && between(o.Body.Pos, t.b.Pos) < 49 {
-			t.m.mind.pace = fast
-		}
-	}, end: halts}
+		return o
+	})
 }
 
 // petHeeds takes over what somebody else has set in the flags of a pet since they were shown, and notices when its owner is gone.
@@ -429,13 +414,8 @@ func (s *Entities) petBears(child *entity.Entity, heir, a, b *Pet) {
 
 // petBlends mixes two colors as a dye would, or takes one of them.
 func (s *Entities) petBlends(a, b uint8) uint8 {
-	names := s.data.Enums["DyeColor"]
-	if max(int(a), int(b)) < len(names) {
-		for _, m := range mixes {
-			if m[0] == names[a] && m[1] == names[b] || m[0] == names[b] && m[1] == names[a] {
-				return uint8(max(slices.Index(names, m[2]), 0))
-			}
-		}
+	if color, ok := s.mixedDye(a, b); ok {
+		return color
 	}
 	if s.rand.IntN(2) == 0 {
 		return b

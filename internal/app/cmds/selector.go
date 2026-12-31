@@ -133,23 +133,14 @@ func (q *search) matches(e *entity.Entity, p Player) bool {
 	if q.single != nil && e.Dim != q.single.Dim.Key {
 		return false
 	}
-	if q.touch && !overlap(q.box, q.c.bounds(e)) {
+	if q.touch && !entity.Overlap(q.box, q.c.bounds(e)) {
 		return false
 	}
-	if !q.Distance.Open() && !q.Distance.Contains(math.Sqrt(distance(q.at, e.Body.Pos))) {
+	if !q.Distance.Open() && !q.Distance.Contains(math.Sqrt(q.at.Minus(e.Body.Pos).Squared())) {
 		return false
 	}
 	return turned(q.Pitch, e.Body.Rot.Pitch) && turned(q.Yaw, e.Body.Rot.Yaw) &&
 		q.kind(e) && q.tagged(e) && q.asPlayer(p) && q.named(e, p) && q.scored(e) && q.rare(e)
-}
-
-func distance(a, b geom.Vec3) float64 {
-	x, y, z := a.X-b.X, a.Y-b.Y, a.Z-b.Z
-	return x*x + y*y + z*z
-}
-
-func overlap(a, b geom.AABB) bool {
-	return a.Min.X < b.Max.X && a.Max.X > b.Min.X && a.Min.Y < b.Max.Y && a.Max.Y > b.Min.Y && a.Min.Z < b.Max.Z && a.Max.Z > b.Min.Z
 }
 
 func (c *Commands) bounds(e *entity.Entity) geom.AABB {
@@ -367,7 +358,7 @@ func (q *search) run(src *Source) []*entity.Entity {
 // order sorts what was found and cuts it to the limit.
 func (q *search) order() []*entity.Entity {
 	nearer := func(a, b *entity.Entity) int {
-		return cmp.Compare(distance(q.at, a.Body.Pos), distance(q.at, b.Body.Pos))
+		return cmp.Compare(q.at.Minus(a.Body.Pos).Squared(), q.at.Minus(b.Body.Pos).Squared())
 	}
 	if q.Order == command.Furthest {
 		near := nearer

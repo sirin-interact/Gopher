@@ -21,13 +21,11 @@ type hint struct {
 	take func(s *Entities, v any) any
 }
 
-func unchanged(_ *Entities, v any) any { return v }
-
 func replaced(_ *Entities, v, _ any) any { return v }
 
 // spoken is for what both have as a name.
 func spoken(part key.Key, name string) hint {
-	return hint{"minecraft:" + part, name, replaced, unchanged}
+	return hint{"minecraft:" + part, name, replaced, same}
 }
 
 // numbered is for what a being has as a number from shift on, with some bits.
@@ -244,7 +242,7 @@ func merged(old, now any) any {
 func (s *Entities) inside(st item.Stack) registry.ID {
 	if data, ok := s.own(st, "minecraft:entity_data").(*nbt.Compound); ok {
 		name, _ := data.String("id")
-		if other := s.Types.ID(canonical(name)); other != registry.None {
+		if other := s.Types.ID(key.Full(name)); other != registry.None {
 			return other
 		}
 	}

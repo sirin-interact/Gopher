@@ -68,8 +68,7 @@ public abstract class HostRaid implements Raid {
 
     public static List<Raid> in(HostWorld world) {
         List<Raid> raids = new ArrayList<>();
-        List<Object> all = Nbt.elements(NbtReader.network(Live.core().worldGet(world.id(), "raids")));
-        for (Object each : all == null ? List.of() : all) {
+        for (Object each : Nbt.list(NbtReader.network(Live.core().worldGet(world.id(), "raids")))) {
             raids.add(of(world, (Compound) each));
         }
         return raids;

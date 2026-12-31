@@ -19,6 +19,7 @@ import gopher.value.item.Stacks;
 import gopher.value.text.Texts;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.List;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Location;
@@ -75,6 +76,19 @@ final class Wire {
             throw new IllegalStateException("the core named " + entity + " where a " + type.getSimpleName() + " belongs");
         }
         return type.cast(entity);
+    }
+
+    static <T extends Entity> List<T> entities(int[] ids, Class<T> type) {
+        List<T> entities = new ArrayList<>(ids.length);
+        for (int id : ids) {
+            entities.add(entity(id, type));
+        }
+        return entities;
+    }
+
+    /** The numbers of entities. A plugin may have put null among them, which is nobody. */
+    static int[] ids(Collection<? extends Entity> entities) {
+        return entities.stream().mapToInt(Entities::idOf).toArray();
     }
 
     /** An entity that may be missing. */

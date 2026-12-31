@@ -177,12 +177,12 @@ func (c *Column) SetBiome(x, y, z int32, id registry.ID) bool {
 	if s.biomeAt(m, i) == uint16(id) {
 		return true
 	}
-	var cells [Volume]uint16
-	all := cells[:m.states.biomeSize]
-	if len(all) == 64 {
+	if m.states.biomeSize == 64 {
 		i = i>>10<<4 | i>>6&3<<2 | i>>2&3
 	}
 	if !s.putBiome(m, i, uint16(id)) {
+		var cells [Volume]uint16 // not above, because clearing it takes longer than putBiome
+		all := cells[:m.states.biomeSize]
 		s.biomes(m).Unpack(all)
 		all[i] = uint16(id)
 		if s.fillBiomes(m, all) != nil {

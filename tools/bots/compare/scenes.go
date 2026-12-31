@@ -58,16 +58,6 @@ func (s *stage) healthOf(id int32) float64 {
 	return health
 }
 
-// push is the first velocity that an entity was given after the mark.
-func (s *stage) push(id int32) (flat, up float64) {
-	for _, e := range about(id, s.seen("set_entity_motion", "add_entity_motion")) {
-		if e.number(1) != 0 || e.number(3) != 0 {
-			return math.Hypot(e.number(1), e.number(3)), e.number(2)
-		}
-	}
-	return math.NaN(), math.NaN()
-}
-
 // beside are packets about what others do meanwhile, and those that only repeat the login or what a client starts with.
 var beside = []string{"level_particles", "sound", "sound_entity", "level_event", "add_entity", "remove_entities", "set_entity_data", "set_entity_motion", "update_attributes",
 	"move_entity_pos", "move_entity_rot", "move_entity_pos_rot", "entity_position_sync", "rotate_head", "entity_event", "damage_event", "hurt_animation", "animate", "set_equipment",

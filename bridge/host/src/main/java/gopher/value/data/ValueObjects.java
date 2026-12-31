@@ -3,6 +3,7 @@ package gopher.value.data;
 import gopher.boot.HostContext;
 import gopher.synth.HostObject;
 import gopher.synth.MethodRef;
+import gopher.value.Factories;
 import gopher.value.component.Shape;
 import gopher.value.nbt.Compound;
 import gopher.value.nbt.Nbt;
@@ -11,16 +12,15 @@ import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
 import java.lang.reflect.Method;
 import java.lang.reflect.Type;
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.function.Supplier;
 
 /** Component values of the API. Each is a view of the stored value, so nothing gets lost on the way back. */
 public final class ValueObjects {
     /** What a value object holds. */
     public record Stored(Object value, Shape shape) {}
 
-    private static final Map<Class<?>, Supplier<Object>> FACTORIES = new ConcurrentHashMap<>();
+    private static final Factories FACTORIES = new Factories(type -> HostContext.current().synthesizer().familyMember(
+            type.getName(), Object.class.getName(), ValueObjects.class.getName(),
+            SpecialValues.traitsOf(type, Traits.class)));
 
     private ValueObjects() {}
 
@@ -29,14 +29,7 @@ public final class ValueObjects {
         String kind = stored instanceof Compound compound ? compound.string("type") : null;
         Class<?> type = SpecialValues.concrete(general, kind);
         Shape layout = shape == null || kind == null ? shape : shape.layout(kind);
-        Supplier<Object> factory = FACTORIES.get(type);
-        if (factory == null) {
-            Class<?> implementation = HostContext.current().synthesizer().familyMember(
-                    type.getName(), Object.class.getName(), ValueObjects.class.getName(),
-                    SpecialValues.traitsOf(type, Traits.class));
-            FACTORIES.put(type, factory = HostContext.current().synthesizer().factory(implementation));
-        }
-        Object value = factory.get();
+        Object value = FACTORIES.create(type);
         ((HostObject) value).gopher$state(new Stored(stored, layout));
         return value;
     }
