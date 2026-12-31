@@ -52,7 +52,7 @@ type dragonMind struct {
 	way     []geom.Vec3 // where it flies to after that
 	places  int32       // that it has set out for
 	hunt    dragonHunt
-	bent    float32     // degrees that its body has just turned, which bends its neck and takes it on in the next tick
+	bent    float32     // degrees that its body has just turned, or a tenth of that on its perch, which bends its neck
 	heights [11]float64 // where it was before the last ticks, the latest one first
 	left    float64     // where its last tick left it
 	back    bool        // it flies the other way round

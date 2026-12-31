@@ -22,14 +22,16 @@ const (
 )
 
 const (
-	dragonRange  = 64 // blocks to its target from which on it shoots
-	dragonAims   = 5  // ticks
-	dragonNarrow = 10 // degrees
+	dragonRange  = 64       // blocks to its target from which on it shoots
+	dragonAims   = 5        // ticks
+	dragonNarrow = 9.5      // degrees
+	dragonUnder  = 0.6      // blocks below the feet of its prey that it flies to
+	dragonAbove  = 1.0 / 80 // blocks above that for each one over ground
 )
 
 // dragonHunt is whatever a dragon remembers from earlier ticks of a hunt. It is empty when one begins.
 type dragonHunt struct {
-	aimed int32 // ticks it has faced its target
+	seen int32 // ticks it has seen its target, less those in which it did not
 }
 
 // dragonSteep returns how many blocks up or down for each one over ground a dragon heeds at the most.
@@ -102,27 +104,40 @@ func dragonAside(b entity.Body, at geom.Vec3) float64 {
 	return math.Abs(yawFrom(b.Rot.Yaw, at.Minus(b.Pos)))
 }
 
-const dragonPeers = 3 // most degrees that a dragon turns in a tick on its perch
+const (
+	dragonFaces    = 9.5  // degrees past somebody up to which a dragon on its perch does not turn to them
+	dragonPeers    = 0.07 // of the degrees to somebody right at its head that it adds to its swing
+	dragonPeersFor = 100  // degrees
+	dragonPerched  = 10   // times that it turns as far as in the air with the same swing
+)
 
-// perchedYaw returns where a dragon on its perch looks after a tick in which it wants to look at a place. That is its own when there
-// is nobody to look at.
-func (s *Service) perchedYaw(b entity.Body, at geom.Vec3, m *dragonMind) float32 {
-	yaw := b.Rot.Yaw
-	if way := at.Minus(b.Pos); math.Hypot(way.X, way.Z) > 0 {
-		yaw = turned(yaw, dragonYaw(way), dragonPeers)
+// perchedYaw returns where a dragon on its perch looks after a tick in which it wants to look at a place. It sees that from the middle
+// of its head, and turns the faster the closer that is.
+func (s *Service) perchedYaw(b entity.Body, at geom.Vec3, head geom.AABB, m *dragonMind) float32 {
+	if at == b.Pos || dragonAside(b, at) <= dragonFaces {
+		return b.Rot.Yaw
 	}
-	m.bent = turned(0, yaw-b.Rot.Yaw, 180)
-	return yaw
+	way := at.Minus(head.Min.Plus(head.Max).Times(0.5))
+	far := math.Hypot(way.X, way.Z) + 1
+	aside := min(max(yawFrom(b.Rot.Yaw, way), -dragonPeersFor), dragonPeersFor)
+	m.bent = m.bent*dragonSwings + float32(dragonPeers*aside/(far*far))
+	return turned(b.Rot.Yaw, b.Rot.Yaw+dragonPerched*m.bent, 180)
 }
 
 // dragonClosesIn returns where a dragon flies to when nothing but its prey is left of its way.
-func dragonClosesIn(b, prey entity.Body) geom.Vec3 { return prey.Pos }
+func dragonClosesIn(b, prey entity.Body) geom.Vec3 {
+	at := prey.Pos
+	at.Y += math.Hypot(at.X-b.Pos.X, at.Z-b.Pos.Z)*dragonAbove - dragonUnder
+	return at
+}
 
 // dragonShoots reports whether a dragon shoots at its prey in this tick of a hunt.
 func (s *Service) dragonShoots(l *land, e *entity.Entity, p *entities.Player, m *dragonHunt) bool {
-	at, head := p.Body.Pos, s.shapeDragon(l, e)[dragonHead]
-	if m.aimed++; apart(e.Body.Pos, at) > dragonRange || dragonAside(e.Body, at) > dragonNarrow || !l.space.Clear(head.Min.Plus(head.Max).Times(0.5), s.eyes(p.Entity)) {
-		m.aimed = 0
+	at := p.Body.Pos
+	if apart(e.Body.Pos, at) >= dragonRange || !l.space.Clear(s.eyes(e), s.eyes(p.Entity)) {
+		m.seen = max(m.seen-1, 0)
+		return false
 	}
-	return m.aimed >= dragonAims
+	m.seen++
+	return m.seen >= dragonAims && dragonAside(e.Body, at) < dragonNarrow
 }

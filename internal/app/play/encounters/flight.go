@@ -184,7 +184,7 @@ func (s *Service) flyDragon(l *land, e *entity.Entity, m *dragonMind, phase int3
 func (s *Service) restDragon(l *land, e *entity.Entity, m *dragonMind, phase int32) {
 	b := e.Body
 	if phase == dragonLooks {
-		b.Rot.Yaw = s.perchedYaw(b, m.goal, m)
+		b.Rot.Yaw = s.perchedYaw(b, m.goal, s.shapeDragon(l, e)[dragonHead], m)
 	}
 	if s.known.dives {
 		b.HeadYaw = turned(b.Rot.Yaw, b.HeadYaw, dragonHeadTurn)

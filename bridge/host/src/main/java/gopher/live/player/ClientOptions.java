@@ -48,7 +48,7 @@ public final class ClientOptions {
     }
 
     static <T> T find(ClientOption<T> wanted, ClientSettings now) {
-        Function<ClientSettings, Object> known = KNOWN.get(wanted);
+        Function<ClientSettings, Object> known = wanted == null ? null : KNOWN.get(wanted);
         Object value = known == null ? null : known.apply(now);
         if (value == null) {
             throw new UnsupportedOperationException("the server does not know this setting of a client");
