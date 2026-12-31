@@ -9,11 +9,11 @@ import (
 	"fmt"
 	"io"
 	"net/netip"
-	"unicode/utf16"
 
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/wire"
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
 type statusJSON struct {
@@ -137,9 +137,5 @@ func tooLong(b []byte) bool {
 	if len(b) <= wire.MaxString {
 		return false
 	}
-	n := 0
-	for _, r := range string(b) {
-		n += utf16.RuneLen(r)
-	}
-	return n > wire.MaxString
+	return text.Units(string(b)) > wire.MaxString
 }

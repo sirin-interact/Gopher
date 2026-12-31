@@ -17,6 +17,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
@@ -178,8 +179,7 @@ func (s *seas) forget() {
 }
 
 func (g *Game) readSea(name string) int32 {
-	space, path, _ := strings.Cut(name, ":")
-	file, _ := g.data.File("data/" + space + "/worldgen/noise_settings/" + path + ".json")
+	file, _ := g.data.File(registry.PathOf("worldgen/noise_settings", key.Key(name), ".json"))
 	var noise struct {
 		Level int32 `json:"sea_level"`
 	}
