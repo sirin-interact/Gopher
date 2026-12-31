@@ -75,7 +75,7 @@ func TestRobbedAndBrokenHives(t *testing.T) {
 			{"robbed", "stone", func() { p.hold("shears", 1); p.click(at, geom.North) }, 2, 2, 1, 0},
 			{"robbed in smoke", "campfire", func() { p.hold("shears", 1); p.click(at, geom.North) }, 0, 0, 0, 0},
 			{"broken", "stone", func() { s.b.breakBy(p, at) }, 2, 2, 1, 0},
-			{"broken in smoke", "campfire", func() { s.b.breakBy(p, at) }, 2, 0, 1, hiveShuns},
+			{"broken in smoke", "campfire", func() { s.b.breakBy(p, at) }, 2, 2, 1, hiveShuns},
 			{"blown up", "stone", func() { s.l.explode(&explosion{at: block.Middle(at), power: 4}) }, 2, 0, 1, 0},
 			{"blown up in smoke", "campfire", func() { s.l.explode(&explosion{at: block.Middle(at), power: 4}) }, 2, 0, 1, 0},
 			{"burnt", "stone", func() { s.put(block.Next(at, geom.Up), "fire") }, 2, 0, 0, 0},
@@ -208,6 +208,14 @@ func TestEmptyHives(t *testing.T) {
 			if s.put(block.Next(at, geom.Down), below); s.l.smoky(at) != calm {
 				t.Errorf("%s below: smoky %v", below, !calm)
 			}
+		}
+		s.put(block.Next(at, geom.Down), "stone")
+		for deep, calm := range map[int32]bool{5: true, 6: false} {
+			under := pos{X: at.X, Y: at.Y - deep, Z: at.Z}
+			if s.put(under, "campfire[lit=true]"); s.l.smoky(at) != calm {
+				t.Errorf("a campfire %d below, under stone: smoky %v", deep, !calm)
+			}
+			s.put(under, "stone")
 		}
 	})
 }
