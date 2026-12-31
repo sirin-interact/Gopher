@@ -245,6 +245,7 @@ type Game struct {
 	templates *templates
 	packs     *packs                    // nil when nobody keeps the datapacks
 	ambience  map[string]map[string]any // attributes of dimensions and biomes, by folder and name
+	seas      seas
 	beings    *bind.Beings
 	sessions  *session.Service
 	commands  *cmds.Commands

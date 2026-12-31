@@ -148,6 +148,36 @@ func (g *Game) seaLevel(l *land) int32 {
 	if kind == "minecraft:flat" {
 		return flatSeaLevel
 	}
+	return g.seas.of(name, g.readSea)
+}
+
+// seas are the levels of the sea by the name of the noise settings, whose files are long. Any goroutine may ask.
+type seas struct {
+	mu    sync.Mutex
+	known map[string]int32
+}
+
+func (s *seas) of(name string, read func(string) int32) int32 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	level, ok := s.known[name]
+	if !ok {
+		level = read(name)
+		if s.known == nil {
+			s.known = map[string]int32{}
+		}
+		s.known[name] = level
+	}
+	return level
+}
+
+func (s *seas) forget() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.known = nil
+}
+
+func (g *Game) readSea(name string) int32 {
 	space, path, _ := strings.Cut(name, ":")
 	file, _ := g.data.File("data/" + space + "/worldgen/noise_settings/" + path + ".json")
 	var noise struct {
