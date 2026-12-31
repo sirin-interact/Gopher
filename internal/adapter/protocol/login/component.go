@@ -7,16 +7,7 @@ import (
 	"strings"
 
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
-	"github.com/sirin-interact/gopher/internal/domain/text"
 )
-
-func translate(key string, args ...any) text.Text {
-	c := nbt.NewCompound().Put("translate", key)
-	if len(args) > 0 {
-		c.Put("with", nbt.NewList(nbt.String, args...))
-	}
-	return text.Text{Value: c}
-}
 
 // NBT has no booleans, but the JSON form of a component insists on them here.
 var flags = map[string]bool{

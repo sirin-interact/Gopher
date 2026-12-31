@@ -292,12 +292,17 @@ public final class Inventories {
         HostInventory shown = switch (inventory) {
             case HostInventory own when own.source() == null -> own;
             case PlayerInventory other -> of(other.getHolder(), 0);
+            case HalfInventory half -> of(half.getLocation().getBlock(), false);
+            case LocalInventory local -> local.window(own -> (HostInventory) create(own.getHolder(), own.getSize(), null));
             default -> {
                 HostInventory copy = (HostInventory) create(inventory.getHolder(), inventory.getSize(), null);
                 copy.setContents(inventory.getContents());
                 yield copy;
             }
         };
+        if (shown == null) { // the block is gone
+            return false;
+        }
         try {
             return Live.core().viewOpen(player.getEntityId(), shown.id(), shown.titleForWindow(player)) != NONE;
         } catch (OpException e) {

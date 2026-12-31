@@ -295,7 +295,7 @@ func (b *Blocks) returnDrops(drops []item.Stack) {
 // scatter drops the stacks and takes the buffer back.
 func (l *level) scatter(p pos, drops []item.Stack) {
 	for _, s := range drops {
-		if !empty(s) {
+		if !empty(s) && !l.b.barren {
 			l.b.env.Beings.Pop(l.Level, p, s)
 		}
 	}
@@ -304,6 +304,9 @@ func (l *level) scatter(p pos, drops []item.Stack) {
 
 // toss drops something that was kept in a block. No game rule keeps that from falling out.
 func (l *level) toss(p pos, s item.Stack) {
+	if l.b.barren {
+		return
+	}
 	r := l.b.rand
 	at := block.Middle(p)
 	at.X, at.Y, at.Z = at.X+r.Float64()*0.5-0.25, at.Y+r.Float64()*0.5-0.375, at.Z+r.Float64()*0.5-0.25

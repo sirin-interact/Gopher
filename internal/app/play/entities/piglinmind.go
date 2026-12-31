@@ -357,7 +357,6 @@ func piglinRides(rank int8) goal {
 	}
 	return goal{rank: rank, uses: walks, begin: func(t *thought) bool {
 		o := colt(t)
-		t.m.mind.retry = 0
 		return o != nil && (t.m.Nature.(*Piglin).rests == 0 || between(o.Body.Pos, t.b.Pos) > 4*piglinPlaysNear*piglinPlaysNear)
 	}, stay: func(t *thought) bool {
 		o := colt(t)

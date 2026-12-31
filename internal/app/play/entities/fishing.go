@@ -59,7 +59,7 @@ const (
 	castSteep  = 5   // blocks up or down for one ahead
 	castGap    = 0.3 // blocks in front of the eyes
 	lineLength = 32
-	mostUses   = 2       // of a rod in one tick: one for the bobber that is out, one for a new one
+	mostUses   = 20      // of a rod in one tick, so that a flood of them costs little
 	mostSaved  = 1 << 20 // ticks
 )
 
@@ -94,15 +94,13 @@ func (s *Entities) cast(p *Player, off bool) bool {
 	eyes, ahead := p.Body.Pos, geom.Rot{Yaw: p.Body.Rot.Yaw}.Direction()
 	eyes.Y += float64(s.eye(p.Entity))
 	b := &e.Body
-	if b.Pos = plus(eyes, overlay(ahead, castGap, 0, castGap)); r.space.Blocked(b.Box()) {
-		b.Pos = eyes
-	}
+	b.Pos = plus(eyes, overlay(ahead, castGap, 0, castGap))
 	ahead.Y = min(max(-math.Tan(float64(p.Body.Rot.Pitch)*math.Pi/180), -castSteep), castSteep)
 	force := func() float64 {
 		return castForce/math.Sqrt(ahead.Squared()) + castBoost + (s.rand.Float64()-s.rand.Float64())*castSpread
 	}
 	b.Vel = overlay(ahead, force(), force(), force())
-	b.Rot, b.HeadYaw = p.Body.Rot, p.Body.Rot.Yaw
+	b.Rot = heading(b.Vel)
 	e.Dim, e.Next = p.Dim, e.Body
 	if !s.env.Listener.Fishing(p, &Catch{State: Casting, Hook: e, Rod: rod, Off: off}) || !s.env.Listener.Launching(e, p.Entity) ||
 		!alive(e) || h.work != nil || !s.in(r, p.Entity) || p.Dead() {

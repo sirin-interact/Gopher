@@ -15,9 +15,12 @@ import (
 type Rabbit struct {
 	Fed int32 // ticks until it eats another carrot
 
-	killer bool
-	pause  int32 // ticks until the next hop
-	crop   geom.BlockPos
+	killer  bool
+	flies   bool
+	pause   int32 // ticks until the next hop
+	at      geom.Vec3
+	springs bool  // at somebody at that place
+	raid    int32 // ticks until it looks for carrots and one more, or 0 before it has thought of that
 }
 
 // Coats of rabbits, as the files number them.
@@ -37,26 +40,36 @@ const (
 	rabbitArmor  = 8 // of a killer
 	rabbitCrops  = 16
 	rabbitSated  = 40
+	rabbitRaids  = 200  // ticks between two looks for carrots at least, and at most twice as many
+	rabbitNear   = 1.0  // blocks to the middle of the carrots that it nibbles at
 	rabbitOdd    = 0.05 // share of the children that look like none of their parents
 	rabbitSplash = 0.2  // share of the white ones that are splotched
 )
 
+const (
+	rabbitFlees = 2.2
+	rabbitWalks = 0.6
+	rabbitEats  = 0.7
+	rabbitHunts = 1.4
+
+	rabbitRest       = 10  // ticks on the ground before a hop
+	rabbitHaste      = 1   // the same on the run
+	rabbitHasteNew   = 3   // and in the versions with the steeper hops
+	rabbitLow        = 0.2 // speed upwards of a hop at a stroll
+	rabbitHigh       = 0.3 // and at any other pace
+	rabbitClimbs     = 0.5 // and onto a step
+	rabbitSprings    = 4.0 // blocks to its prey at which a killer springs at it
+	rabbitPush       = 0.1 // speed that a hop adds to the step, for one that is slower than that
+	rabbitSteep      = 1.5 // of that, how much goes up for each part that goes forwards
+	rabbitSteepYoung = 0.5
+	rabbitSteepens   = 775 // protocol from which on hops are steep
+)
+
 // Estimates.
 const (
-	rabbitFlees  = 2.2
-	rabbitWalks  = 0.6
-	rabbitEats   = 0.7
-	rabbitHunts  = 1.4
-	rabbitSwims  = 1.5
-	rabbitRest   = 10  // ticks between two hops
-	rabbitHaste  = 1   // the same on the run
-	rabbitLow    = 0.3 // speed upwards of a hop over flat ground
-	rabbitFar    = 0.4 // speed forwards at a pace of 1
-	rabbitGlide  = 5.4 // blocks that a hop gets on for each point of its speed
-	rabbitBends  = 5   // places of its way that one hop may take at once
-	rabbitAside  = 0.3 // blocks that those may be off a straight line
-	rabbitDepth  = 3   // blocks up and down in which it sees carrots
-	rabbitCloser = 1.5
+	rabbitSwims = 1.5
+	rabbitDepth = 3   // blocks up and down in which it sees carrots
+	rabbitStep  = 0.5 // blocks that it goes up without a higher hop
 )
 
 var rabbitEvil = out.Modifier{Key: "minecraft:evil", Amount: 5, Op: addValue}
@@ -65,7 +78,7 @@ func rabbitKind(f *farmFinds) *species {
 	k := animal("rabbit", rabbitFlees, 1, 1, "minecraft:rabbit_food")
 	k.nature = func() nature { return &Rabbit{} }
 	k.goals = []goal{
-		staysAfloat(0), panics(1, rabbitFlees), breeds(2, 0.8), tempted(3, 1), heels(4, 1),
+		staysAfloat(0), panics(1, rabbitFlees), breeds(2, 0.8), tempted(3, 1),
 		shunsPlayers(4, 8, rabbitFlees, rabbitFlees, func(t *thought, _ *Player) bool { return rabbitShy(t) }),
 		farmRarely(10, onlyWhen(rabbitShy, shuns(4, "Wolf", 10, rabbitFlees, rabbitFlees))),
 		farmRarely(10, onlyWhen(rabbitShy, shuns(4, "Monster", 4, rabbitFlees, rabbitFlees))),
@@ -105,7 +118,7 @@ func (x *Rabbit) show(s *Entities, e *entity.Entity) {
 
 // --- coats --------------------------------------------------------------------------------------------------------------
 
-func rabbitBorn(s *Entities, e *entity.Entity, _ *Mob, b *birth) { s.farmFollows(e, b) }
+func rabbitBorn(s *Entities, e *entity.Entity, _ *Mob, b *birth) { s.farmGroup(e, b, 1) }
 
 func rabbitBears(s *Entities, child, a, b *entity.Entity) {
 	from := a
@@ -140,88 +153,106 @@ func (s *Entities) rabbitCoatOf(biome registry.ID) int32 {
 
 // --- hops ---------------------------------------------------------------------------------------------------------------
 
-// rabbitHops takes a rabbit where it wants to go in hops.
+// rabbitHops takes a rabbit where it wants to go in hops, after each of which it rests.
 func rabbitHops(t *thought) {
 	x, m, b := t.m.Nature.(*Rabbit), &t.m.mind, t.b
+	if x.raid > 1 {
+		x.raid--
+	}
 	if x.Fed > 0 {
 		x.Fed = max(x.Fed-m.dice.below(3), 0)
 	}
 	if t.m.fluids.Water > 0 {
 		m.want.pace = max(m.want.pace, rabbitSwims)
 	}
+	w, steep := &m.want, t.w.s.data.Version.Protocol >= rabbitSteepens
 	if !b.OnGround || t.m.fluids.Water > 0 || t.m.fluids.Lava > 0 || t.e.Vehicle != 0 {
+		if x.flies = true; x.springs && !w.on {
+			w.to, w.on = x.at, true
+		}
 		return
 	}
-	w := &m.want
-	w.hopping = false
-	if x.pause > 0 {
+	x.springs, w.hopping = false, false
+	if x.flies {
+		if x.flies, x.pause = false, rabbitRest; w.pace >= rabbitFlees {
+			if x.pause = rabbitHaste; steep {
+				x.pause = rabbitHasteNew
+			}
+		}
+	} else if x.pause > 0 {
 		x.pause--
-		w.on = false
-		return
+	}
+	// A killer always springs at somebody close by, wherever else it is on its way to, and as fast as it was last.
+	if o := t.prey(); x.killer && o != nil && x.pause <= 0 && between(o.Body.Pos, b.Pos) < rabbitSprings*rabbitSprings {
+		x.springs, x.at = true, o.Body.Pos
+		w.to, w.on = x.at, true
 	}
 	d := geom.Vec3{X: w.to.X - b.Pos.X, Y: w.to.Y - b.Pos.Y, Z: w.to.Z - b.Pos.Z}
 	n := math.Hypot(d.X, d.Z)
-	if !w.on || n < tiny {
+	if x.pause > 0 || n < tiny {
+		w.on = false
+	}
+	if !w.on {
 		return
 	}
-	if x.pause = rabbitRest; w.pace >= rabbitHunts {
-		x.pause = rabbitHaste
+	b.Rot.Yaw = yawTo(d)
+	up, push, rise := rabbitLow, rabbitPush, 0.0
+	if d.Y > rabbitStep || t.blocked(d) {
+		up = rabbitClimbs
+	} else if w.pace > rabbitWalks {
+		up = rabbitHigh
 	}
-	if !t.blocked(d) {
-		w.on = false
-		b.Rot.Yaw = yawTo(d)
-		speed := min(rabbitFar*w.pace, t.rabbitRoom(d)/rabbitGlide) / n
-		b.Vel = geom.Vec3{X: d.X * speed, Y: rabbitLow, Z: d.Z * speed}
-	}
-	t.plan(deed{do: rabbitJumps})
-}
-
-// rabbitRoom returns how many blocks the way of a rabbit goes on in the direction of d, which leads to its next place.
-func (t *thought) rabbitRoom(d geom.Vec3) float64 {
-	m, inset, n := &t.m.mind, t.inset(), math.Hypot(d.X, d.Z)
-	far := n
-	for i := m.at + 1; i < len(m.way) && i < m.at+rabbitBends && m.way[i].Y == m.way[m.at].Y; i++ {
-		x, z := float64(m.way[i].X)+inset-t.b.Pos.X, float64(m.way[i].Z)+inset-t.b.Pos.Z
-		if math.Abs(x*d.Z-z*d.X)/n > rabbitAside {
-			break
+	if steep {
+		if rise = rabbitSteep; t.m.Baby() {
+			rise = rabbitSteepYoung
 		}
-		far = max(far, (x*d.X+z*d.Z)/n)
+		push /= math.Hypot(1, rise)
 	}
-	return far
+	if w.pace > 0 && b.Vel.X*b.Vel.X+b.Vel.Z*b.Vel.Z < rabbitPush*rabbitPush {
+		b.Vel.X, b.Vel.Z, up = b.Vel.X+d.X*push/n, b.Vel.Z+d.Z*push/n, up+push*rise
+	}
+	b.Vel.Y = up
+	if t.plan(deed{do: rabbitJumps}); x.springs {
+		t.plan(deed{do: rabbitCries})
+	}
 }
 
 func rabbitJumps(s *Entities, e *entity.Entity, _ *Mob, _ *deed) {
 	s.emit(e, "JUMP")
+	rabbitCries(s, e, nil, nil)
+}
+
+func rabbitCries(s *Entities, e *entity.Entity, _ *Mob, _ *deed) {
 	s.play(e, "minecraft:entity.rabbit.jump", 1, s.voice()*0.8, true)
 }
 
 // --- carrots ------------------------------------------------------------------------------------------------------------
 
-// rabbitEatsCarrots makes a rabbit nibble at ripe carrots.
+// rabbitEatsCarrots sends a rabbit to ripe carrots now and then. It only nibbles when it stands in front of them at that moment, and forgets why
+// it set out as soon as something else crosses its mind.
 func rabbitEatsCarrots(rank int8, f *farmFinds) goal {
-	const every = 100
-	there := func(t *thought) bool {
-		return between(middle(t.m.Nature.(*Rabbit).crop), t.b.Pos) < rabbitCloser*rabbitCloser
-	}
-	return farmRarely(every, goal{name: "rabbit_raid_garden", rank: rank, uses: walks | looks, begin: func(t *thought) bool {
+	return goal{name: "rabbit_raid_garden", rank: rank, uses: walks | looks, begin: func(t *thought) bool {
 		x := t.m.Nature.(*Rabbit)
+		if x.raid == 0 {
+			x.raid = 1 + rabbitRaids + t.m.mind.dice.below(rabbitRaids)
+		}
+		if x.raid > 1 || !t.b.OnGround || !t.mayLook() {
+			return false
+		}
+		x.raid = 0
 		if x.killer || x.Fed > 0 || !t.w.room.griefs {
 			return false
 		}
 		at, ok := t.seek(rabbitCrops, rabbitDepth, f.carrots)
-		x.crop = at
-		return ok && (there(t) || t.mayLook() && t.leave(middle(at), rabbitEats))
-	}, stay: func(t *thought) bool {
-		x := t.m.Nature.(*Rabbit)
-		now, _ := t.w.room.Blocks.Get(x.crop)
-		return x.Fed <= 0 && isOne(f.carrots, now) && (t.walking() || there(t))
-	}, run: func(t *thought) {
-		at := middle(t.m.Nature.(*Rabbit).crop)
-		t.lookAt(at, headTurn)
-		if there(t) {
-			t.plan(deed{do: rabbitNibbles, at: at})
+		if !ok {
+			return false
 		}
-	}, end: halts})
+		if between(geom.Vec3{X: float64(at.X) + 0.5, Y: float64(at.Y) + 0.5, Z: float64(at.Z) + 0.5}, t.b.Pos) < rabbitNear*rabbitNear {
+			t.plan(deed{do: rabbitNibbles, at: middle(at)})
+			return false
+		}
+		return t.leave(middle(at), rabbitEats)
+	}, stay: func(*thought) bool { return false }}
 }
 
 // rabbitNibbles takes one stage of the growth of a carrot.
@@ -229,8 +260,8 @@ func rabbitNibbles(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	r, at := s.roomOf(e), blockAt(d.at)
 	m.Nature.(*Rabbit).Fed = rabbitSated
 	was, _ := r.Blocks.Get(at)
-	if left, ok := s.data.BlockOf(was).With(was, "age", "6"); ok {
-		s.change(e, at, left)
+	if left, ok := s.data.BlockOf(was).With(was, "age", "6"); ok && s.change(e, at, left) {
+		s.happen(r.Level, at, "PARTICLES_AND_SOUND_DESTROY_BLOCK", int32(was))
 	}
 }
 

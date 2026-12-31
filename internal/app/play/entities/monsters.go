@@ -173,24 +173,28 @@ const brightEnough = 12 // light in which spiders are peaceful
 // dim reports whether it is dark enough for a spider to look for somebody.
 func dim(t *thought) bool { return t.w.room.brightness(blockAt(t.b.Pos)) < brightEnough }
 
-// stubborn lets a spider in the light lose interest some time.
+// stubborn lets a spider in the light lose interest some time. When it strikes back it only begins anew.
 func stubborn(t *thought) bool {
 	if !dim(t) && t.m.mind.dice.below(100) == 0 {
-		gives(t)
+		if strikesBack := t.m.mind.hunts&1 != 0; !strikesBack {
+			gives(t)
+		}
 		return false
 	}
 	return true
 }
 
 func clings(t *thought) {
+	if t.m.grip == webGrip { // cobwebs do not hold spiders
+		t.m.grip = geom.Vec3{}
+	}
 	touching := (t.m.ground.X || t.m.ground.Z) && !(t.w.room.set.SlickBorder && t.w.room.ends.Touches(t.b.Box()))
 	if touching != t.m.clings {
 		t.m.clings = touching
 		t.plan(deed{do: climbs})
 	}
-	// Behind the end of its way it goes straight on, up the walls.
-	if o := t.prey(); o != nil && !t.walking() {
-		t.m.mind.want = steering{to: o.Body.Pos, pace: 1, on: true}
+	if to, on := t.climbsOn(); on {
+		t.m.mind.want = steering{to: to, pace: t.m.mind.pace, on: true}
 	}
 }
 
@@ -738,13 +742,18 @@ func jumpsAway(s *Entities, e *entity.Entity, _ *Mob, d *deed) {
 	if e == nil {
 		return
 	}
-	s.show(e, &out.EntityStatus{ID: int32(e.ID), Code: s.known.jump})
+	s.jumped(e, l, from, "PARTICLES_ENDERMAN_TELEPORT")
 	s.noise(e, noise.Teleport)
-	at := blockAt(e.Body.Pos)
-	s.happen(l, from, "PARTICLES_ENDERMAN_TELEPORT", (at.X-from.X+127)<<16|(at.Y-from.Y+127)<<8|(at.Z-from.Z+127))
 	for range 2 {
 		s.sound(l, e.Body.Pos, "minecraft:entity.enderman.teleport", sourceHostile, 1, 1)
 	}
+}
+
+// jumped shows that somebody has teleported away from a block. Older versions have no trail.
+func (s *Entities) jumped(e *entity.Entity, l *tick.Level, from geom.BlockPos, trail string) {
+	s.show(e, &out.EntityStatus{ID: int32(e.ID), Code: s.known.jump})
+	at := blockAt(e.Body.Pos)
+	s.happen(l, from, trail, (at.X-from.X+127)<<16|(at.Y-from.Y+127)<<8|(at.Z-from.Z+127))
 }
 
 // picksUp lets an enderman take a block.
@@ -813,8 +822,14 @@ func putsBlock(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	box := geom.AABB{Min: p.Corner(), Max: geom.Vec3{X: float64(p.X) + 1, Y: float64(p.Y) + 1, Z: float64(p.Z) + 1}}
 	free := true
 	r.ents.InBox(box, func(*entity.Entity) bool { free = false; return false })
-	if free && stays && (state == 0 || s.change(e, p, state)) { // a flower on stone is lost
-		x.Carries = 0
-		x.show(s, e)
+	if !free || !stays {
+		return
 	}
+	carried := x.Carries
+	x.Carries = 0 // before anybody hears of it, who may kill the enderman
+	if state != 0 && !s.change(e, p, state) {
+		x.Carries = carried
+		return
+	}
+	x.show(s, e) // a flower on stone is lost
 }

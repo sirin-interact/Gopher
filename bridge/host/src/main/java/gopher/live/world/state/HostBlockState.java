@@ -2,6 +2,7 @@ package gopher.live.world.state;
 
 import gopher.live.Fields;
 import gopher.live.Live;
+import gopher.live.inventory.LocalInventory;
 import gopher.live.world.HostWorld;
 import gopher.live.world.OldData;
 import gopher.live.world.PlannedBlock;
@@ -42,7 +43,10 @@ public abstract class HostBlockState implements BlockState, Fields {
     /** The type of that block entity. */
     private String kind;
     private boolean snapshot = true;
+    /** Somebody has exchanged all that is inside, and the world does not know yet. */
+    private boolean replaced;
     private DataContainer container;
+    private LocalInventory shown;
 
     void fill(Block block, BlockData data, String kind, Compound tile, boolean snapshot) {
         this.block = block;
@@ -74,6 +78,16 @@ public abstract class HostBlockState implements BlockState, Fields {
     public final void tile(Compound tile) {
         this.tile = tile;
         container = null;
+        replaced = true;
+    }
+
+    /** The items of this copy that a player looks at and may change, or null. */
+    final LocalInventory shown() {
+        return shown;
+    }
+
+    final void shown(LocalInventory shown) {
+        this.shown = shown;
     }
 
     /** The type of the block entity, or null. */
@@ -94,9 +108,15 @@ public abstract class HostBlockState implements BlockState, Fields {
 
     @Override
     public final void field(String name, Object value) {
+        boolean live = !snapshot && hasPlace() && kind != null;
+        // What this copy has seen can be old. Writing all of it would bring back items that somebody has taken out.
+        Compound now = live ? BlockStates.insideOf(block, kind) : null;
+        if (now != null) {
+            tile = now;
+        }
         Compound before = tile() == null ? Compound.EMPTY : tile;
         tile = value instanceof Compound nothing && nothing.isEmpty() ? before.without(name) : before.with(name, value);
-        if (!snapshot && hasPlace()) {
+        if (now != null) {
             saveTile();
         }
     }
@@ -264,7 +284,11 @@ public abstract class HostBlockState implements BlockState, Fields {
         if (!now.equals(data)) {
             block.setBlockData(data, physics);
         }
-        saveTile();
+        // The world has every change of a live state already.
+        if (snapshot || replaced) {
+            saveTile();
+            replaced = false;
+        }
         return true;
     }
 

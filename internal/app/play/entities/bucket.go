@@ -130,9 +130,9 @@ func (s *Entities) scoopUp(p *Player, e *entity.Entity, m *Mob, off bool, slot i
 	} else {
 		s.swap(p, slot, got)
 	}
-	s.env.Feats.Tell(p.Entity, feat.Feat{Kind: "minecraft:filled_bucket", Item: got})
-	if alive(e) {
+	if alive(e) { // before anybody hears of it, who may kill the being for what it drops
 		s.exit(e, entity.Discarded)
 	}
+	s.env.Feats.Tell(p.Entity, feat.Feat{Kind: "minecraft:filled_bucket", Item: got})
 	return true
 }

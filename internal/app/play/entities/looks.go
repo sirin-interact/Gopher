@@ -512,7 +512,7 @@ func (s *Entities) Paint(e *entity.Entity, slot entity.Slot, x any) {
 	}
 	m, _ := e.Logic.(*Mob)
 	cart, _ := e.Logic.(*Cart)
-	c := e.Extra
+	c, chested := e.Extra, s.chested(e)
 	switch {
 	case m != nil && m.Nature != nil:
 		c = c.Clone()
@@ -528,6 +528,10 @@ func (s *Entities) Paint(e *entity.Entity, slot entity.Slot, x any) {
 		if l.tell(s, e.Extra, x); c != e.Extra {
 			l.tell(s, c, x)
 		}
+	}
+	if chested && m != nil && !s.chested(e) {
+		m.losesBag(e)
+		c.Delete(savedItems)
 	}
 	switch {
 	case m != nil && m.Nature != nil:

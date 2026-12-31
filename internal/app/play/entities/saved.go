@@ -101,6 +101,21 @@ func (s *Entities) saveBody(e *entity.Entity, c *nbt.Compound) {
 
 // Load creates the entity that c describes, for Enter. What cannot be loaded the caller has to save again as it is.
 func (s *Entities) Load(c *nbt.Compound) (*entity.Entity, error) {
+	e, err := s.revive(c)
+	if err != nil {
+		return nil, err
+	}
+	if m, ok := e.Logic.(*Mob); ok {
+		if x, ok := m.Nature.(*Wolf); ok && !x.owned() { // it keeps its health until it is hurt or loaded again
+			m.Register(s.known.maxHealth)
+			m.SetBase(s.known.maxHealth, wildWolfHealth)
+		}
+	}
+	return e, nil
+}
+
+// revive is Load for what may be in the world already.
+func (s *Entities) revive(c *nbt.Compound) (*entity.Entity, error) {
 	name, _ := c.String("id")
 	kind := s.Types.ID(key.Full(name))
 	if kind == registry.None || kind == s.known.player {

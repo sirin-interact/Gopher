@@ -30,7 +30,8 @@ const (
 	belonging = 4
 
 	teleportsFrom = 12.0 // blocks to the owner
-	besideOwner   = 2    // blocks
+	besideOwner   = 3    // blocks, at most
+	clearOfOwner  = 2    // at least, to one side
 )
 
 // Aims of pets, in the words of the plugin API.
@@ -52,7 +53,7 @@ func (x *Tame) save(c *nbt.Compound) {
 	if x.owned() {
 		c.Put("Owner", uuidInts(x.Owner))
 	}
-	note(c, "Sitting", switched(x.Sits), !x.Sits)
+	c.Put("Sitting", switched(x.Sits))
 }
 
 func (x *Tame) show(s *Entities, e *entity.Entity) {
@@ -63,13 +64,23 @@ func (x *Tame) show(s *Entities, e *entity.Entity) {
 	if x.tamed {
 		x.shown |= belonging
 	}
-	var by any
 	if x.owned() {
-		id := x.Owner
-		x.shown, by = x.shown|belonging, &id
+		x.shown |= belonging
 	}
 	s.mark(e, "TamableAnimal", "DATA_FLAGS_ID", x.shown)
-	e.Replace(s.Types.Of(e.Type, "TamableAnimal", "DATA_OWNERUUID_ID"), by)
+	s.names(e, "TamableAnimal", "DATA_OWNERUUID_ID", x.Owner)
+}
+
+// names shows whom a being knows, nobody for the zero UUID.
+func (s *Entities) names(e *entity.Entity, class, field string, id entity.UUID) {
+	slot := s.Types.Of(e.Type, class, field)
+	if id == (entity.UUID{}) {
+		e.Set(slot, nil)
+	} else if int(slot) < len(e.Meta) {
+		if was, ok := e.Meta[slot].(*entity.UUID); !ok || *was != id {
+			e.Replace(slot, &id)
+		}
+	}
 }
 
 // looks makes a pet look as if it sits, or not, whatever it was told.
@@ -153,21 +164,21 @@ func (t *thought) leader() *entity.Entity {
 func follows(rank int8, pace, near, far float64) goal {
 	return goal{name: "follow_owner", rank: rank, uses: walks | looks, begin: func(t *thought) bool {
 		o := t.leader()
+		if o == nil || between(o.Body.Pos, t.b.Pos) <= far*far {
+			return false
+		}
 		t.m.mind.retry = 0
-		return o != nil && between(o.Body.Pos, t.b.Pos) > far*far
+		return true
 	}, stay: func(t *thought) bool {
 		o := t.leader()
-		return o != nil && between(o.Body.Pos, t.b.Pos) > near*near
+		return o != nil && t.walking() && between(o.Body.Pos, t.b.Pos) > near*near
 	}, run: func(t *thought) {
 		o := t.master()
 		t.lookAtEntity(o, headTurn)
-		if between(o.Body.Pos, t.b.Pos) < teleportsFrom*teleportsFrom {
-			t.chase(o, pace, 1)
-			return
-		}
-		if t.m.mind.retry--; t.m.mind.retry <= 0 && o.Body.OnGround {
-			t.m.mind.retry = 5
+		if between(o.Body.Pos, t.b.Pos) >= teleportsFrom*teleportsFrom {
 			t.rejoins(o)
+		} else if t.b.OnGround || t.m.fluids.Water > 0 {
+			t.chase(o, pace, 1)
 		}
 	}, end: halts}
 }
@@ -179,12 +190,12 @@ func (t *thought) rejoins(o *entity.Entity) {
 	}
 }
 
-// beside picks a place at the edge of the square around somebody.
+// beside picks a place around somebody, but not next to them.
 func (t *thought) beside(o *entity.Entity) (geom.Vec3, bool) {
 	d, here := &t.m.mind.dice, blockAt(o.Body.Pos)
 	for range placeTries {
 		dx, dz := d.spread(besideOwner), d.spread(besideOwner)
-		if max(dx, -dx) < besideOwner && max(dz, -dz) < besideOwner {
+		if max(dx, -dx, dz, -dz) < clearOfOwner {
 			continue
 		}
 		p := geom.BlockPos{X: here.X + dx, Y: here.Y + d.spread(1), Z: here.Z + dz}

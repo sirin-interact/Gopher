@@ -2,6 +2,7 @@ package entities
 
 import (
 	"fmt"
+	"math"
 	"strings"
 	"testing"
 
@@ -130,10 +131,49 @@ func TestGiversOfEffects(t *testing.T) {
 	equal(t, "a skull of nobody", len(h.givers) == 1 && h.givers[0] == skull, true)
 }
 
-// Since 26.2 every explosion is remembered, and before only a wind charge, until a landing at its height or far below, or a
-// report from the ground after a while.
+// Whom a wind charge pushes falls only below the place where it was, whoever has shot it.
+func TestWindBreaksFalls(t *testing.T) {
+	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
+		p, _ := b.join("Anna", 0.5, 64, 0.5)
+		step := func(y float64) { b.Walk(p, geom.Vec3{X: 0.5, Y: y, Z: 0.5}, y == math.Trunc(y)) }
+		for _, c := range []struct {
+			by      string
+			waits   int
+			down, y float64 // where the player lands, and what that costs
+			again   float64 // what one more jump costs
+		}{
+			{"wind_charge", 0, 64, 0, 5}, {"wind_charge", blastLasts - 1, 64, 0, 5}, {"wind_charge", blastLasts, 64, 5, 5}, {"wind_charge", 0, 62, 0, 0}, {"wind_charge", 0, 59, 2, 5},
+			{"breeze_wind_charge", 0, 64, 5, 5}, {"tnt", 0, 64, 5, 5}, {"", 0, 64, 5, 5},
+		} {
+			jump := func(from, to float64) (cost float64) {
+				p.Health, p.pause = 20, 0
+				step(from + 0.5)
+				step(from + 8.5)
+				step(to + 0.5)
+				step(to)
+				return 20 - float64(p.Health)
+			}
+			b.Move(p.Entity, Place{Level: b.level, Pos: geom.Vec3{X: 0.5, Y: 64, Z: 0.5}})
+			step(64)
+			var by *entity.Entity
+			if c.by != "" {
+				by = b.Types.New(1<<20, entity.UUID{1}, b.Types.ID(key.Key("minecraft:"+c.by)))
+			}
+			b.BlownBy(p, by)
+			b.pass(c.waits)
+			step(64)
+			first := jump(64, c.down)
+			if second := jump(c.down, c.down); first != c.y || second != c.again {
+				t.Errorf("%q, %d ticks on the ground, down to %v: hurt by %v and %v, want %v and %v", c.by, c.waits, c.down, first, second, c.y, c.again)
+			}
+		}
+	}, "cow")
+}
+
+// Since 26.2 every explosion is remembered. In 1.21.11 those of beings and in 26.1.2 only a wind charge, until a landing at its
+// height or far below, or a report from the ground after a while.
 func TestBlownBy(t *testing.T) {
-	for _, protocol := range []int32{EveryBlast - 1, EveryBlast} {
+	for _, protocol := range []int32{windOnly - 1, windOnly, EveryBlast} {
 		d, old := entitytest.New(), protocol < EveryBlast
 		d.Version.Protocol = protocol
 		b := newLabWith(t, d, nil)
@@ -153,10 +193,10 @@ func TestBlownBy(t *testing.T) {
 			later         func()
 			before, since bool // whether it is still known
 		}{
-			{"a fireball", ball, func() {}, false, true},
+			{"a fireball", ball, func() {}, protocol < windOnly, true},
 			{"a block", nil, func() {}, false, true},
 			{"a wind charge", wind, func() {}, true, true},
-			{"a fireball after it", wind, func() { b.BlownBy(p, ball) }, false, true},
+			{"a fireball after it", wind, func() { b.BlownBy(p, ball) }, protocol < windOnly, true},
 			{"a moment on the ground", wind, func() { b.pass(blastLasts - 1); step(64) }, true, true},
 			{"a while on the ground", wind, func() { b.pass(blastLasts); step(64) }, false, true},
 			{"a while in the air", wind, func() { step(70); b.pass(blastLasts); step(69) }, true, true},

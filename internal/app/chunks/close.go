@@ -32,6 +32,8 @@ func (s *Service) Add(ctx context.Context, d *world.Dimension) (*tick.Level, err
 	return lv.Level, nil
 }
 
+const settlesMost = 5 // or a plugin that never stops would keep the world open
+
 // CloseLevel takes a level with everything in it out of the world, whoever holds it, and gives its files free. With save it first
 // writes what has changed, and leaves the level open when that fails. Plugin threads are served meanwhile.
 func (s *Service) CloseLevel(ctx context.Context, l *tick.Level, save bool) error {
@@ -49,9 +51,13 @@ func (s *Service) CloseLevel(ctx context.Context, l *tick.Level, save bool) erro
 		return errors.New("a chunk of the world is just being loaded")
 	}
 	s.opt.Entities.Hold(l, save)
-	if err := s.settleLevel(ctx, lv, save); err != nil {
-		s.opt.Entities.Hold(l, false)
-		return fmt.Errorf("save %s: %w", lv.Dim.Key, err)
+	// Threads of plugins may still change what is in a chest while the disk is busy, and that has to be written, too.
+	late := func(c *chunk) bool { return c.column.Dirty && c.column.Status == world.Full }
+	for again := 0; again == 0 || save && again < settlesMost && slices.ContainsFunc(lv.loaded, late); again++ {
+		if err := s.settleLevel(ctx, lv, save); err != nil {
+			s.opt.Entities.Hold(l, false)
+			return fmt.Errorf("save %s: %w", lv.Dim.Key, err)
+		}
 	}
 	lv.closed.Store(true)
 	lv.cancel()

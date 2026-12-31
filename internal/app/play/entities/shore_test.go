@@ -246,7 +246,7 @@ func TestShoreGoalsGiveUp(t *testing.T) {
 		"without eggs":    {turtle, turtleLays(0), func() { y.Eggs, y.nest = true, geom.BlockPos{X: 1, Y: 64} }, func() { y.Eggs = false }},
 		"to lay spawn":    {frog, frogLays(0), func() { x.Pregnant, x.spot = true, geom.BlockPos{X: 6, Y: 64} }, func() { x.waits = frogPatience }},
 		"to eat":          {frog, frogEats(0, known), func() { x.snack = cube.ID }, func() { x.hunted = frogPatience }},
-		"without a way":   {frog, frogEats(0, known), func() { x.snack = cube.ID }, func() { f.mind.failed = mostFailed }},
+		"without a way":   {frog, frogEats(0, known), func() { x.snack = cube.ID }, func() { f.mind.failed = frogTries }},
 		"what is no more": {frog, frogEats(0, known), func() { x.snack = cube.ID }, func() { x.snack = 0 }},
 	} {
 		y.seeks, x.waits, x.hunted, f.mind.failed, x.missed = 0, 0, 0, 0, 0
@@ -763,6 +763,7 @@ func TestAxolotlAir(t *testing.T) {
 		sky := b.env.Sky.(*shoreSky)
 		e := b.Spawn(b.level, b.Types.ID("minecraft:axolotl"), geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, Summoned)
 		m := e.Logic.(*Mob)
+		m.Still = true
 		equal(t, "air", m.Air, int32(axolotlAir))
 		b.pass(100)
 		equal(t, "air on land", m.Air, int32(axolotlAir-100))
@@ -777,12 +778,13 @@ func TestAxolotlAir(t *testing.T) {
 		}
 		far, other := b.put("axolotl", 5.5, 64, 0.5)
 		m.Air, other.Air = 100, 100
+		other.Still = true
 		b.throwBottle("splash_potion", e)
 		b.Shoot(b.level, Shot{Kind: b.Types.ID("minecraft:splash_potion"), Item: b.potion("splash_potion", "swiftness"), At: far.Body.Pos, Way: geom.Vec3{Y: -1}, Force: 0.5})
 		b.pass(10)
 		equal(t, "one far away drinks, or anything but water", other.Air < 100, true)
 		b.exit(far, entity.Discarded)
-		m.Air = 1
+		m.Air, m.Still = 1, false
 		b.shoreRain()
 		b.pass(100)
 		equal(t, "air in the rain", m.Air, int32(axolotlAir))
@@ -1129,7 +1131,12 @@ func TestTurtleTakesAnotherNest(t *testing.T) {
 		e, m := b.put("turtle", 0.5, 64, 0.5)
 		x := m.Nature.(*Turtle)
 		x.Eggs = true
-		b.until("it has laid", 16*turtleGivesUp, func() bool { return !x.Eggs })
+		b.until("it has laid", 16*turtleGivesUp, func() bool {
+			if e.Age%turtleGivesUp == 0 {
+				b.setPlace(e, geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, geom.Rot{}) // or it may wait where it sees no nest
+			}
+			return !x.Eggs
+		})
 		equal(t, "height of the nest", x.nest.Y, 64)
 		b.blocks.Put(x.nest.X, 64, x.nest.Z, "air")
 		b.exit(e, entity.Discarded)
@@ -1204,7 +1211,7 @@ func TestShoreVoices(t *testing.T) {
 			}},
 			{"tadpole", "tadpole.flop", sourceNeutral, 1, false, false, func(e *entity.Entity, m *Mob) { tadpoleFlops(b.Entities, e, m, nil) }},
 			{"tadpole", "tadpole.grow_up", sourceNeutral, 0.15, true, false, func(e *entity.Entity, m *Mob) { tadpoleTurns(b.Entities, e, m, nil) }},
-			{"turtle", "turtle.ambient_land", sourceNeutral, 1, false, false, func(e *entity.Entity, m *Mob) { b.call(e, "ambient") }},
+			{"turtle", "turtle.ambient_land", sourceNeutral, 1, false, false, func(e *entity.Entity, m *Mob) { m.ground.Supported = true; b.call(e, "ambient") }},
 		} {
 			for _, silent := range []bool{false, true} {
 				e, m := b.put(c.mob, 0.5, 64, 0.5)
@@ -1269,13 +1276,21 @@ func TestTurtleScute(t *testing.T) {
 	})
 }
 
-func TestTurtleIsQuietInTheWater(t *testing.T) {
+func TestWhereTurtlesCall(t *testing.T) {
 	m := &Mob{}
-	name, _, _ := turtleSound(m, "ambient")
-	equal(t, "on land", name, "minecraft:entity.turtle.ambient_land")
-	m.fluids.Water = 1
-	name, _, _ = turtleSound(m, "ambient")
-	equal(t, "in the water", name, "")
+	for _, x := range []struct {
+		where  string
+		change func()
+		want   key.Key
+	}{
+		{"in the air", func() {}, ""}, {"on land", func() { m.ground.Supported = true }, "minecraft:entity.turtle.ambient_land"},
+		{"at the bottom of the water", func() { m.fluids.Water = 1 }, ""}, {"young", func() { m.fluids.Water, m.Growth = 0, -1 }, ""},
+		{"without a will", func() { m.Growth, m.Still = 0, true }, ""},
+	} {
+		x.change()
+		name, _, _ := turtleSound(m, "ambient")
+		equal(t, x.where, name, x.want)
+	}
 }
 
 func TestTurtlePanicsToWater(t *testing.T) {
@@ -2198,7 +2213,7 @@ func TestDrownedThrowsTridents(t *testing.T) {
 		if pause := float64(last-first) / float64(len(seen)-1); len(seen) < 8 || math.Abs(pause-drownedThrowRest) > 2 {
 			t.Errorf("%d tridents, one in %.1f ticks", len(seen), pause)
 		}
-		if len(hits) == 0 || slices.Max(hits) != drownedTrident {
+		if len(hits) == 0 || slices.Max(hits) != tridentDamage {
 			t.Errorf("damage %v", hits)
 		}
 		equal(t, "keeps it", m.Gear[MainHand].Count, 1)

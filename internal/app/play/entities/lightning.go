@@ -305,7 +305,7 @@ func (s *Entities) tellBolt(l *tick.Level, e *entity.Entity, x *Bolt) {
 	var stoodBy []*entity.Entity
 	at := e.Body.Pos
 	l.Ents.InBox(geom.AABB{Min: geom.Vec3{X: at.X - boltAura, Y: at.Y - boltAura, Z: at.Z - boltAura}, Max: geom.Vec3{X: at.X + boltAura, Y: at.Y + boltTall + boltAura, Z: at.Z + boltAura}}, func(o *entity.Entity) bool {
-		if o != e && alive(o) && !slices.Contains(x.struck, o) {
+		if l := LivingOf(o); o != e && alive(o) && (l == nil || !l.Dead()) && !slices.Contains(x.struck, o) {
 			stoodBy = append(stoodBy, o)
 		}
 		return len(stoodBy) < mostStruck
@@ -314,11 +314,7 @@ func (s *Entities) tellBolt(l *tick.Level, e *entity.Entity, x *Bolt) {
 		if s.roomOf(p.Entity) != s.rooms[l.Index] || between(p.Body.Pos, at) >= boltWitness {
 			continue
 		}
-		f := feat.Feat{Kind: "minecraft:lightning_strike", Entity: e}
-		s.env.Feats.Tell(p.Entity, f)
-		for _, f.Partner = range stoodBy {
-			s.env.Feats.Tell(p.Entity, f)
-		}
+		s.env.Feats.Tell(p.Entity, feat.Feat{Kind: "minecraft:lightning_strike", Entity: e, Victims: stoodBy})
 	}
 }
 

@@ -7,6 +7,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/domain/block"
+	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
@@ -366,13 +367,13 @@ func (r *raid) looks() bool {
 }
 
 func (s *Service) showRaid(l *land, r *raid) {
-	title, value := raidersLeft(translate("event.minecraft.raid"), r.counted), r.bar.value
+	title, value := raidersLeft(command.Translate("event.minecraft.raid"), r.counted), r.bar.value
 	switch {
 	case r.status != ongoing && r.after < raidTells:
 	case r.status == raidWon:
-		title = translate("event.minecraft.raid.victory.full")
+		title = command.Translate("event.minecraft.raid.victory.full")
 	case r.status == raidLost:
-		title = translate("event.minecraft.raid.defeat.full")
+		title = command.Translate("event.minecraft.raid.defeat.full")
 	case len(r.alive) > 0:
 		if r.share == unweighed {
 			r.weigh(nil)
@@ -416,7 +417,7 @@ const raidersFew = 2 // so many are counted in the title
 // raidersLeft is the title of a raid with so many raiders.
 func raidersLeft(title text.Text, n int) text.Text {
 	if n > 0 && n <= raidersFew {
-		left := translate("event.minecraft.raid.raiders_remaining", strconv.Itoa(n))
+		left := command.Translate("event.minecraft.raid.raiders_remaining", strconv.Itoa(n))
 		title.Value.(*nbt.Compound).Put("extra", nbt.NewList(nbt.CompoundKind, nbt.NewCompound().Put("text", " - "), left.Value))
 	}
 	return title

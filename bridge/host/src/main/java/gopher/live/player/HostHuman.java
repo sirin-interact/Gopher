@@ -282,7 +282,7 @@ public abstract class HostHuman extends HostLiving implements HumanEntity {
         if (window != null) {
             return window.cursor();
         }
-        return Mirrors.of(cursor(), this::cursor, this::setItemOnCursor);
+        return handles().of(OWN_STACK, cursor(), this::cursor, this::setItemOnCursor);
     }
 
     private HostStack cursor() {

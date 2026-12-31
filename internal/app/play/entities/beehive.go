@@ -23,6 +23,7 @@ const (
 	beeSleeps  = 600  // ticks in a hive without nectar
 	beeTired   = 3600 // ticks without nectar after which it goes home
 	beeDoor    = 2.0  // blocks from which it gets into a hive
+	beeLands   = 2    // ticks that a new one flies at least, for here it is faster at once
 	beeResting = 200  // ticks between two searches for a hive
 	beeLost    = 2400 // ticks on its way home before it looks for another one
 	beeRefused = 400  // ticks until it tries again when somebody did not want it to go in
@@ -50,7 +51,7 @@ func (x *Bee) shun() {
 func beeEnters(rank int8, lore *beeLore) goal {
 	return goal{name: "bee_enter_hive", rank: rank, begin: func(t *thought) bool {
 		x := t.m.Nature.(*Bee)
-		if x.Lives && between(middle(x.Hive), t.b.Pos) < beeDoor*beeDoor && t.beeHomesick(x, lore) {
+		if x.Lives && t.e.Age >= beeLands && between(middle(x.Hive), t.b.Pos) < beeDoor*beeDoor && t.beeHomesick(x, lore) {
 			t.plan(deed{do: beeGoesIn})
 		}
 		return false
@@ -139,7 +140,7 @@ func (s *Entities) LeaveHive(l *tick.Level, front geom.BlockPos, bee *nbt.Compou
 		x.show(s, e)
 	}
 	if !s.appear(e, l, FromHive) {
-		return false
+		return !alive(e) // it has come out, but somebody took it away at once
 	}
 	s.sound(l, door, "minecraft:block.beehive.exit", sourceBlocks, 1, 1)
 	if x != nil && angryAt != nil {

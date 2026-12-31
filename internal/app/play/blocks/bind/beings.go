@@ -259,14 +259,7 @@ func (b *Beings) Lift(e *entity.Entity, up float64) {
 
 func (b *Beings) Ignite(e *entity.Entity, ticks int32) { b.Ents.Ignite(e, ticks) }
 
-func (b *Beings) Douse(e *entity.Entity) bool {
-	l := entities.LivingOf(e)
-	if l == nil || l.Fire <= 0 {
-		return false
-	}
-	l.Fire = 0
-	return true
-}
+func (b *Beings) Douse(e *entity.Entity) bool { return b.Ents.Douse(e) }
 
 func (b *Beings) PlayerNear(l *tick.Level, at geom.Vec3, distance float64) bool {
 	for _, p := range b.Ents.Players() {

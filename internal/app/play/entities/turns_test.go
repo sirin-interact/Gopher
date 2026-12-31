@@ -127,7 +127,7 @@ func TestNearestOfManyPlayers(t *testing.T) {
 				want, most = p, d
 			}
 		}
-		if p, far := t.nearest(); p != want || far != most {
+		if p, far := t.nearest(); p != want || math.Abs(far-most) > 1e-9 {
 			b.t.Fatalf("the nearest player is %v away, want %v", math.Sqrt(far), math.Sqrt(most))
 		}
 		asked++
@@ -228,12 +228,12 @@ func TestSearchesFindTheSame(t *testing.T) {
 		most := goatFar * goatFar
 		compare := func(o *entity.Entity) bool {
 			far := between(o.Body.Pos, t.b.Pos)
-			if far >= goatNear*goatNear && far <= most && goatIsStill(o) && t.goatFair(o) != nil {
+			if far <= most && !contains(b.classes["Goat"], o.Type) && !contains(b.classes["Ghast"], o.Type) && t.goatFair(o) != nil {
 				victim, most = o, far
 			}
 			return true
 		}
-		t.w.room.ents.Around(entity.Grow(t.b.Box(), goatFar, goatNear, goatFar), compare)
+		t.w.room.ents.Around(entity.Grow(t.b.Box(), goatFar, goatFar, goatFar), compare)
 		for _, p := range t.w.room.players {
 			compare(p.Entity)
 		}

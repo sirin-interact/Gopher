@@ -147,6 +147,20 @@ func TestHoofs(t *testing.T) {
 	})
 }
 
+// TestStepsAtAnEdge has a cat whose middle is beside of the bed that carries it.
+func TestStepsAtAnEdge(t *testing.T) {
+	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
+		b.place(-2, 63, -2, 2, 63, 2, "stone")
+		b.place(0, 64, 0, 0, 64, 0, "red_bed[part=foot,facing=east]")
+		b.join("Anna", 5.5, 64, 0.5)
+		b.teach("cat", &species{voice: "cat"})
+		e, _ := b.put("cat", 0.5, 64.5625, -0.1)
+		b.pass(3)
+		equal(t, "it stands on the bed", e.Body.Pos.Y > 64.5, true)
+		equal(t, "sound", b.data.Reg[sounds].Key(b.soundOf(b.floorOf(e)).Step), key.Key("minecraft:block.wood.step"))
+	})
+}
+
 func TestStepsOfWalkers(t *testing.T) {
 	inUndeadLabs(t, "zombie", func(t *testing.T, b *lab) {
 		b.join("Anna", 12.5, 64, 0.5)

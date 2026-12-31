@@ -1,6 +1,7 @@
 package entities
 
 import (
+	"math"
 	"slices"
 	"strings"
 
@@ -26,17 +27,15 @@ const (
 	petRed      = 14   // color of a new collar
 	petLastMeal = 4671 // last version in which the last piece of a stack heals as one point of nutrition
 	petTrouble  = 12.0 // blocks to an owner who has just been hurt
-	petLooks    = 20   // ticks between two looks for those it fears
 	petStrayAge = 2400 // ticks until one that belongs to nobody may go away
-	petLilt     = 1 / 1.5
 )
 
 // petFinds is what pets look for and how they sound in one version of the game.
 type petFinds struct {
 	wolfPrey, bones, catPrey, ocelotPrey, foxPrey, foxFish []registry.ID // types
-	llamas, foxFears, foxSpares, foxMinds, cubes           []registry.ID
+	llamas, foxFears, foxSpares, cubes                     []registry.ID
 	turtle, maxHealth                                      registry.ID
-	perches, berries, drifts                               []registry.State // where cats sit, what foxes pick, and snow
+	perches, berries                                       []registry.State // where cats sit, and what foxes pick
 	flags, foxFlags, horses, strength                      entity.Slot      // of pets, foxes, horses and llamas
 
 	wolfVoices, catVoices map[key.Key]petVoice
@@ -53,14 +52,12 @@ func (f *petFinds) fill(s *Entities) {
 	f.catPrey, f.ocelotPrey = of("Rabbit", "Turtle"), of("Chicken", "Turtle")
 	f.foxPrey, f.foxFish = of("Chicken", "Rabbit", "Turtle"), of("Cod", "Salmon", "TropicalFish")
 	f.llamas, f.foxFears = of("Llama"), of("Wolf", "PolarBear")
-	f.foxMinds = of("Chicken", "Rabbit", "Turtle", "Wolf", "PolarBear", "Monster")
 	f.foxSpares = of("Dolphin", "Goat", "IronGolem", "Bee", "Rabbit", "Slime", "MagmaCube", "Hoglin", "Zoglin")
 	if _, known := s.data.TagsOf(damageTypes)["minecraft:no_wolf_retaliation"]; known {
 		f.cubes = []registry.ID{s.Types.ID("minecraft:sulfur_cube")}
 	}
 	f.turtle, f.maxHealth = s.Types.ID("minecraft:turtle"), s.known.maxHealth
 	f.perches, f.berries = s.catSeats(), s.foxBerries()
-	f.drifts = s.statesOf(func(b *registry.Block, _ registry.ID) bool { return b.Class == "SnowLayerBlock" })
 	f.flags, f.horses = s.Types.Slot("TamableAnimal", "DATA_FLAGS_ID"), s.Types.Slot("AbstractHorse", "DATA_ID_FLAGS")
 	f.strength, f.foxFlags = s.Types.Slot("Llama", "DATA_STRENGTH_ID"), s.Types.Slot("Fox", "DATA_FLAGS_ID")
 	f.wolfVoices, f.catVoices = s.petVoices("wolf"), s.petVoices("cat")
@@ -113,15 +110,11 @@ func petVoiceOf(e *entity.Entity, all map[key.Key]petVoice) petVoice {
 	return all[""]
 }
 
-// of returns a sound, and what makes up for the higher pitch that call gives to the young. munches gives them none.
-func (v *petVoice) of(m *Mob, sound string) (key.Key, float32) {
-	switch {
-	case !m.Baby() || v.young == nil:
-		return v.grown[sound], 1
-	case sound == "eat":
-		return v.young[sound], 1
+func (v *petVoice) of(m *Mob, sound string) key.Key {
+	if m.Baby() && v.young != nil {
+		return v.young[sound]
 	}
-	return v.young[sound], petLilt
+	return v.grown[sound]
 }
 
 // Pet is what wolves and cats have in common. Natures embed it first.
@@ -148,7 +141,7 @@ func (x *Pet) load(c *nbt.Compound) {
 
 func (x *Pet) save(c *nbt.Compound) {
 	x.Tame.save(c)
-	note(c, "CollarColor", int8(x.Collar), x.Collar == petRed)
+	c.Put("CollarColor", int8(x.Collar))
 }
 
 // show makes a pet look as if it sits when it does so because of an order, or by itself.
@@ -264,7 +257,7 @@ func petFollows(rank int8, pace, near, far float64) goal {
 func petPanics(rank int8, pace float64) goal {
 	g := panics(rank, pace)
 	g.run = func(t *thought) {
-		if o := t.leader(); o != nil && o.Body.OnGround && !petNear(o.Body.Pos, t.b.Pos, teleportsFrom) && t.w.room.leads[t.e.ID] == nil {
+		if o := t.leader(); o != nil && !petNear(o.Body.Pos, t.b.Pos, teleportsFrom) && t.w.room.leads[t.e.ID] == nil {
 			t.rejoins(o)
 		}
 	}
@@ -273,11 +266,19 @@ func petPanics(rank int8, pace float64) goal {
 
 // petShuns is shuns for some types and only those of them that it fears.
 func petShuns(rank int8, reach, slow, fast float64, kinds *[]registry.ID, fears func(t *thought, o *entity.Entity) bool) goal {
-	return avoids(rank, slow, fast, func(t *thought) *entity.Entity {
-		if (t.e.Age+int32(t.e.ID))%petLooks != 0 || !t.w.room.has(*kinds) {
+	return avoids(rank, slow, fast, func(t *thought) (o *entity.Entity) {
+		if !t.w.room.has(*kinds) {
 			return nil
 		}
-		return t.closestOf(*kinds, reach, 4, func(o *entity.Entity, _ *Mob) bool { return fears(t, o) })
+		most, set := math.Inf(1), entity.KindsOf(*kinds)
+		t.w.room.ents.AroundOf(&set, entity.Grow(t.e.Body.Box(), reach, 4, reach), func(x *entity.Entity) bool {
+			m, ok := x.Logic.(*Mob)
+			if d := between(x.Body.Pos, t.e.Body.Pos); ok && d < most && x != t.e && !m.Dead() && fears(t, x) && t.sees(x) {
+				o, most = x, d
+			}
+			return true
+		})
+		return o
 	})
 }
 
@@ -298,8 +299,6 @@ func petAdopts(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	}
 	m.Nature.show(s, e)
 }
-
-func petRises(s *Entities, e *entity.Entity, m *Mob, _ *deed) { getsUp(s, e, m, nil) }
 
 // petStrays lets a being go away for good that belongs to nobody and that no player is close to.
 func petStrays(t *thought) {
@@ -397,12 +396,16 @@ func (s *Entities) petToggles(c *click, tag key.Key) (done, swings bool) {
 	return true, s.petDye(c.st, tag) == registry.None || s.has("minecraft:frostbite")
 }
 
-// petBears makes a child belong to the owner of a parent, with a collar of the colors of both and a voice of its own.
+// petBears makes a child belong to the owner of a parent, with a collar of the colors of both.
 func (s *Entities) petBears(child *entity.Entity, heir, a, b *Pet) {
 	m := child.Logic.(*Mob)
 	x := petOf(m)
 	if voices := s.breeds[child.Type]; voices != nil && len(voices.voices) > 0 {
-		child.Extra.Put("sound_variant", string(voices.voices[s.rand.IntN(len(voices.voices))]))
+		voice := voices.voices[s.rand.IntN(len(voices.voices))]
+		if _, cat := m.Nature.(*Cat); cat {
+			voice = "minecraft:classic" // whatever voices its parents have
+		}
+		child.Extra.Put("sound_variant", string(voice))
 	}
 	if x.Owner = heir.Owner; x.owned() {
 		m.Stays, x.Collar = true, s.petBlends(a.Collar, b.Collar)

@@ -1,6 +1,7 @@
 package entities
 
 import (
+	"encoding/binary"
 	"math"
 	"slices"
 
@@ -18,12 +19,15 @@ type Bobber struct {
 	own   *Angling // by a plugin
 
 	on     entity.ID   // what hangs on it, or 0
+	sits   bool        // it has got to its place on that
 	spared []entity.ID // what a listener does not want on it
 	swims  bool        // it has fallen into water, and floats wherever it is now
 	deep   bool        // its place is in water
 	wet    bool        // it touches water
 	splash float32     // volume of the sound when it falls into water
-	jerk   float64     // speed at which a fish pulls it down
+	began  entity.Body // as it was before the way of this tick
+	held   drift       // at that time
+	ended  entity.Body // as that way left it
 	drift
 	state HookState // that others know
 	met   impact    // what it ran into in this tick
@@ -39,7 +43,7 @@ const (
 	floatPull     = 0.2  // most of the way to the surface that it gains as speed
 	floatStill    = 0.01 // blocks from the surface at which it gets away from it
 	floatAway     = 0.1
-	fishPull      = 0.1 // most speed that a strong fish gives it in a tick
+	fishPull      = 0.1 // most speed that a fish gives it in a tick
 	fishJerk      = 0.4 // most speed of the first moment
 	bobberBounce  = -0.5
 )
@@ -63,11 +67,14 @@ func (h *Bobber) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Inte
 	}
 	dst = append(dst, moved(e), tick.Intent{Kind: tick.Custom, Do: h.work})
 	if o := w.room.ents.ByID(h.on); w.s.hookable(o) {
-		b.Pos, b.Vel, b.OnGround = plus(o.Body.Pos, geom.Vec3{Y: float64(o.Body.Size.Height) * bobberSeat}), geom.Vec3{}, false
-		h.swims, h.deep, h.grip = false, false, geom.Vec3{}
+		// It takes its seat a tick later, and lies on the ground for as long as it hangs there if it fell on it at first.
+		if b.Vel = (geom.Vec3{}); h.sits {
+			b.Pos = plus(o.Body.Pos, geom.Vec3{Y: float64(o.Body.Size.Height) * bobberSeat})
+		}
+		h.sits, h.swims, h.deep, h.grip = true, false, false, geom.Vec3{}
 		return dst
 	}
-	h.on = 0
+	h.on, h.sits = 0, false
 	im := w.space.Immerse(b, 0)
 	if im.Water > 0 && !h.wet && e.Age > 0 {
 		h.splash = splashOf(b.Vel)
@@ -86,18 +93,22 @@ func (h *Bobber) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Inte
 	hangs := false
 	if h.swims {
 		h.float(e, float64(p.Y)+float64(water))
+		if h.phase == biting {
+			first, second := w.s.tugs(w.room.Level, e)
+			b.Vel.Y -= fishPull * first * second
+		}
 	} else {
 		hangs = h.hits(w, e, b.Vel)
 	}
-	// On the ground it weighs nothing, so it only touches it in every other tick.
-	if weightless, _ := e.Meta[w.s.known.noGravity].(bool); !weightless && !h.deep && !b.OnGround {
+	// On the ground it weighs nothing, so it only touches it in every other tick, nor does it when it has just hit a being.
+	if weightless, _ := e.Meta[w.s.known.noGravity].(bool); !weightless && !h.deep && !b.OnGround && !hangs {
 		b.Vel.Y -= bobberGravity
 	}
 	way := b.Vel
+	h.began, h.held = *b, h.drift
 	c, ok := w.travel(b, &h.drift, &entity.Traits{Gravity: bobberGravity, Drag: bobberDrag})
-	stops := c.X || c.Y || c.Z
-	if !ok || stops && hangs {
-		e.Next, h.meets = e.Body, ok // it waits for the chunk, or for a listener that may let it fly on
+	if !ok {
+		e.Next, h.meets = e.Body, false // it waits for the chunk
 		return dst
 	}
 	f := w.feel(e, &h.drift, way)
@@ -105,16 +116,65 @@ func (h *Bobber) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Inte
 	if h.fire > 0 && w.s.soaked(w.room, b) {
 		h.fire = 0
 	}
-	if stops && !h.swims {
+	h.arrives(b, c)
+	h.ended = *b
+	return dst
+}
+
+// arrives is what a way does to the look and the speed of a bobber.
+func (h *Bobber) arrives(b *entity.Body, c entity.Contact) {
+	to := heading(b.Vel)
+	b.Rot, b.HeadYaw = geom.Rot{Yaw: lerpAngle(b.Rot.Yaw, to.Yaw), Pitch: lerpAngle(b.Rot.Pitch, to.Pitch)}, 0 // clients hear of no head
+	if (c.X || c.Y || c.Z) && !h.swims {
 		b.Vel = geom.Vec3{}
 	}
 	b.Vel = overlay(b.Vel, bobberDrag, bobberDrag, bobberDrag)
-	return dst
 }
 
 // splashOf is how loud something falls into water.
 func splashOf(v geom.Vec3) float32 {
 	return float32(min(0.2*math.Sqrt(0.2*v.X*v.X+v.Y*v.Y+0.2*v.Z*v.Z), 1))
+}
+
+// tugs are the dice of the fish on a bobber: java.util.Random, set anew in each tick with half of its UUID and the age of the world.
+func (s *Entities) tugs(l *tick.Level, e *entity.Entity) (first, second float64) {
+	d := newJavaRandom(int64(binary.BigEndian.Uint64(e.UUID[8:])) ^ s.now(l, e))
+	return d.share(), d.share()
+}
+
+// jerk is how far a fish pulls a bobber down in the tick of its bite.
+func (s *Entities) jerk(l *tick.Level, e *entity.Entity) float64 {
+	strong, _ := s.tugs(l, e)
+	if s.data.Version.Data > version263 {
+		strong = s.rand.Float64()
+	}
+	return fishJerk * (0.6 + 0.4*strong)
+}
+
+// dips lets a bobber go down in this tick instead of what it did. A place, a look and a speed ahead that somebody has given it since then stay.
+func (s *Entities) dips(r *room, e *entity.Entity, h *Bobber) {
+	if e.Body.Pos != h.ended.Pos {
+		return
+	}
+	b, d := h.began, h.held
+	b.Vel.Y = -s.jerk(r.Level, e)
+	way := b.Vel
+	c, ok := d.travel(r.space, &b, way, &entity.Traits{Gravity: bobberGravity, Drag: bobberDrag})
+	if !ok {
+		return
+	}
+	f := s.feel(r.space, newWay(b.Size, h.began.Pos, b.Pos, way), d.fallen)
+	f.brake(&b)
+	b.Vel.Y, h.grip = f.carry(b.Vel.Y), f.grip
+	h.arrives(&b, c)
+	if v := e.Body.Vel; v != h.ended.Vel {
+		b.Vel.X, b.Vel.Z = v.X, v.Z
+	}
+	if e.Body.Rot != h.ended.Rot {
+		b.Rot = e.Body.Rot
+	}
+	edit(e, func(now *entity.Body) { now.Pos, now.Vel, now.Rot, now.OnGround = b.Pos, b.Vel, b.Rot, b.OnGround })
+	r.ents.Moved(e)
 }
 
 // float pulls a bobber to the surface. How strongly is up to chance, so that it is never quite still. The tests AsMeasured hold it and
@@ -126,12 +186,6 @@ func (h *Bobber) float(e *entity.Entity, surface float64) {
 		off += math.Copysign(floatAway, off)
 	}
 	v.X, v.Y, v.Z = v.X*0.9, v.Y-off*floatPull*float64(roll(e, 0)), v.Z*0.9
-	if h.phase == biting {
-		v.Y -= h.pull * float64(roll(e, 1))
-	}
-	if h.jerk != 0 {
-		v.Y, h.jerk = -h.jerk, 0
-	}
 }
 
 // hits looks for what is first on the way of a bobber, and reports whether it can hang on that. Blocks slow it down, and breezes send it back.
@@ -140,17 +194,17 @@ func (h *Bobber) hits(w *worker, e *entity.Entity, way geom.Vec3) (hangs bool) {
 	if by == nil {
 		return false
 	}
-	from, to := e.Body.Pos, plus(e.Body.Pos, way)
+	from, to, margin := e.Body.Pos, plus(e.Body.Pos, way), hitMargin(e.Age)
 	block, blocked := w.space.Trace(from, to)
 	if blocked {
 		to = block.At
 	}
 	share := math.Inf(1)
-	w.room.ents.Around(entity.Grow(sweptBox(e.Body.Box(), way), 1, 1, 1), func(o *entity.Entity) bool {
+	w.room.ents.Around(reachable(e.Body.Box(), way), func(o *entity.Entity) bool {
 		if o == e || o == by || o.ID == by.Vehicle || o.Vehicle != 0 && (o.Vehicle == by.Vehicle || o.Vehicle == by.ID) || !w.s.hookable(o) || slices.Contains(h.spared, o.ID) {
 			return true
 		}
-		if t, ok := Meets(o, from, to, widestHit); ok && t < share {
+		if t, ok := Meets(o, from, to, margin); ok && t < share {
 			h.met.other, share, h.meets = o.ID, t, true
 		}
 		return true
@@ -212,12 +266,12 @@ func (s *Entities) tend(l *tick.Level, id entity.ID) {
 		}
 		h.state = h.holds()
 	}
-	on := int32(0)
-	if h.on != 0 {
-		on = int32(h.on) + 1
+	if slot := s.Types.Slot("FishingHook", "DATA_HOOKED_ENTITY"); h.on != 0 {
+		e.SetInt(slot, int32(h.on)+1)
+	} else if int(slot) < len(e.Meta) && e.Meta[slot] != nil {
+		e.SetInt(slot, 0)
 	}
-	e.SetInt(s.Types.Slot("FishingHook", "DATA_HOOKED_ENTITY"), on)
-	e.Set(s.Types.Slot("FishingHook", "DATA_BITING"), h.phase == biting)
+	e.Switch(s.Types.Slot("FishingHook", "DATA_BITING"), h.phase == biting)
 }
 
 func (h *Bobber) holds() HookState {
@@ -246,7 +300,7 @@ func (s *Entities) hook(r *room, e *entity.Entity, h *Bobber) {
 	case turned:
 		s.play(x.Entity, "minecraft:entity.breeze.deflect", 1, 1, true)
 	case x.Entity != nil:
-		h.on, h.nibble = x.Entity.ID, nibble{}
+		h.on, h.sits, h.nibble = x.Entity.ID, false, nibble{}
 		s.noise(e, noise.Land)
 	case s.feeling != nil:
 		s.feeling.Strike(r.Level, x.Block, x.Face, x.At, e)

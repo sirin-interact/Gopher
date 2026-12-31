@@ -4,8 +4,10 @@ import (
 	"math"
 	"testing"
 
+	"github.com/sirin-interact/gopher/internal/app/play/feat"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
@@ -37,6 +39,28 @@ func TestBows(t *testing.T) {
 	b.Move(p.Entity, Place{Level: b.level, Pos: arrow.Body.Pos})
 	b.pass(1)
 	equal(t, "picks it up", [2]any{alive(arrow), p.Inventory.Get(1).Count + p.Inventory.Get(0).Count}, [2]any{false, int32(2)})
+}
+
+// Whatever has shot an arrow, its player hears whom it has killed.
+func TestArrowsTellWhomTheyKill(t *testing.T) {
+	b := newMeadow(t, nil)
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	var told []feat.Feat
+	b.env.Feats = func(by *entity.Entity, f feat.Feat) {
+		if by == p.Entity && f.Kind == "minecraft:killed_by_arrow" {
+			told = append(told, f)
+		}
+	}
+	for i, weapon := range []item.Stack{b.stack("bow", 1), {}} {
+		cow, m := b.put("cow", 0.5, 64, 6.5)
+		m.Still, m.Health = true, 1
+		b.Shoot(b.level, Shot{Kind: b.known.arrow, By: p.Entity, Weapon: weapon, At: geom.Vec3{X: 0.5, Y: 64.8, Z: 2}, Way: geom.Vec3{Z: 1}, Force: 2})
+		b.until("the cow dies", 20, m.Dead)
+		if len(told) != i+1 || len(told[i].Victims) != 1 || told[i].Victims[0] != cow || *told[i].Number != 1 {
+			t.Fatalf("shot %d: told %+v", i, told)
+		}
+		b.exit(cow, entity.Killed)
+	}
 }
 
 func TestStuckArrows(t *testing.T) {
@@ -178,6 +202,34 @@ func TestArrowsCrossBorders(t *testing.T) {
 			t.Errorf("an arrow with a speed of %v got to %v", force, arrow.Body.Pos)
 		}
 	}
+}
+
+// TestWhoIsToBlameForShots: some shots without an owner are to blame themselves, and tridents hurt as always.
+func TestWhoIsToBlameForShots(t *testing.T) {
+	inUndeadLabs(t, "cow", func(t *testing.T, b *lab) {
+		for i, x := range []struct {
+			shot         string
+			hurts        float32
+			alone, shown bool
+		}{{"arrow", 3, true, true}, {"trident", 8, true, true}, {"small_fireball", 5, true, true}, {"snowball", 0, false, true}, {"wither_skull", 5, false, false}} {
+			cow, m := b.put("cow", float64(8*i)+0.5, 64, 0.5)
+			m.Still = true
+			ball := b.Shoot(b.level, Shot{Kind: b.Types.ID(key.MC(x.shot)), At: geom.Vec3{X: cow.Body.Pos.X, Y: 65, Z: 3}, Way: geom.Vec3{Z: -1}, Force: 1.4})
+			if err := b.Rewrite(ball, b.Save(ball).Put("damage", 2.0)); err != nil {
+				t.Fatal(err)
+			}
+			health := m.Health
+			b.until("the "+x.shot+" hits", 20, func() bool { return len(b.audience.hits(cow)) > 0 })
+			hit, cause, direct := b.audience.hits(cow)[0], int32(-1), int32(-1)
+			if x.alone {
+				cause = int32(ball.ID)
+			}
+			if x.shown {
+				direct = int32(ball.ID)
+			}
+			equal(t, "the "+x.shot, [3]any{health - m.Health, hit.Cause, hit.Direct}, [3]any{x.hurts, cause, direct})
+		}
+	})
 }
 
 // TestShotsBounce shoots at a cow that takes no harm, which sends the shots back with a tenth of their speed.

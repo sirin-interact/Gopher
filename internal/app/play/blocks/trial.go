@@ -359,7 +359,6 @@ type trial struct {
 	spawned          int32
 	data             *nbt.Compound // the next being
 	reward           key.Key
-	left             int // players who still get something
 	nextOmen         int64
 }
 
@@ -454,7 +453,7 @@ func readTrial(b *Blocks, saved *nbt.Compound) entityData {
 	d.spawned, _ = saved.Int32("total_mobs_spawned")
 	d.data, _ = saved.Compound("spawn_data")
 	reward, _ := saved.String("ejecting_loot_table")
-	d.reward, d.left = key.Key(reward), len(d.guests)
+	d.reward = key.Key(reward)
 	return d
 }
 
@@ -480,7 +479,7 @@ func (d *trial) ClientData() *nbt.Compound {
 }
 
 func (d *trial) forget() {
-	d.guests, d.mobs, d.next, d.spawned, d.reward, d.left = nil, nil, 0, 0, "", 0
+	d.guests, d.mobs, d.next, d.spawned, d.reward = nil, nil, 0, 0, ""
 }
 
 // darken makes a trial harder when somebody brings a bad omen.
@@ -578,7 +577,7 @@ func runTrial(l *level, p pos, s state, e *world.BlockEntity) {
 	case block.TrialEmptied:
 		if now >= d.next {
 			l.sound(p, l.b.sounds.TrialOpens, 1, 1, 0)
-			d.reward, d.left, d.next = "", len(d.guests), now+trialEjects
+			d.reward, d.next = "", now+trialEjects
 			if x := l.draw(c.rewards, c.rewardWeights); x != nil {
 				table, _ := x.String("table")
 				d.reward = key.Key(table)
@@ -589,13 +588,13 @@ func runTrial(l *level, p pos, s state, e *world.BlockEntity) {
 		if now < d.next {
 			return
 		}
-		if d.left <= 0 {
+		if len(d.guests) == 0 {
 			l.sound(p, l.b.sounds.TrialShuts, 1, 1, 0)
 			d.forget()
 			l.setTrial(p, s, block.TrialCooling)
 			return
 		}
-		d.left--
+		d.guests = d.guests[1:] // or everybody would get something again after the chunk was away
 		d.next = now + trialEjects
 		l.kept(p)
 		if spoils := l.rollAt(p, s, d.reward); l.b.env.Listener.Ejecting(l.place(p, s), nil, d.reward, &spoils) {

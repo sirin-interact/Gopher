@@ -3,6 +3,7 @@ package blocks
 import (
 	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/domain/block"
+	"github.com/sirin-interact/gopher/internal/domain/item"
 )
 
 const pagePulse = 2 // ticks
@@ -12,12 +13,16 @@ func useLecternWith(l *level, p pos, s state, c *Click) result {
 	if d == nil || d.Machine == nil || d.Machine.Working() != 0 {
 		return passed
 	}
-	slot, book := []Port{{Inventory: d.Inventory}}, c.Stack.WithCount(1)
+	slot, used := []Port{{Inventory: d.Inventory}}, c.Stack.WithCount(1)
+	book := used
 	if empty(book) || !l.b.data.Tagged("minecraft:item", "minecraft:lectern_books", book.Item) || !l.roomFor(slot, book) {
 		return passed
 	}
 	if !l.b.env.Listener.Storing(c.By, l.place(p, s), &book) || empty(book) || l.peek(p) != d || !l.roomFor(slot, book) || !l.spend(c) {
 		return refused
+	}
+	if item.Equal(book, used) { // the listener may have put another one into the hand
+		book = c.Stack.WithCount(1)
 	}
 	if l.b.env.Books != nil {
 		book = l.b.env.Books(l.place(p, s), book)

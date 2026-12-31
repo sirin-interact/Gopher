@@ -117,6 +117,9 @@ final class LifeEvents {
     /** Players only have the event of Paper. */
     private static void left(Events.EntityLeaves e) {
         Entity entity = Wire.entity(e.id(), Entity.class);
+        if (entity instanceof Player) {
+            Live.players().leavesWorld();
+        }
         if (!e.why().isEmpty() && !(entity instanceof Player) && EventBridge.hasListener(EntityRemoveEvent.getHandlerList())) {
             EventBridge.call(e, new EntityRemoveEvent(entity,
                     Enums.named(EntityRemoveEvent.Cause.class, e.why(), EntityRemoveEvent.Cause.DESPAWN)));

@@ -310,6 +310,9 @@ func (s *Entities) steedEats(c *click, meal *steedMeal) bool {
 	if heals {
 		s.Heal(e, meal.heals, Eating)
 	}
+	if !loves {
+		s.waves(c.p, c.slot)
+	}
 	return true
 }
 

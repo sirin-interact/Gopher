@@ -35,7 +35,9 @@ type Orb struct {
 	Health       int32
 
 	drift
+	ripe   uint64    // clock from which on players take it, so that clients see it before
 	target entity.ID // player it flies to
+	given  bool      // a player gets its points just now
 	next   orbMotion
 	merge  func(*tick.Tick)
 }
@@ -88,6 +90,15 @@ func (s *Entities) award(l *tick.Level, at geom.Vec3, points int32, from orbOrig
 	}
 }
 
+// awardWhole drops experience points as one orb, however many they are.
+func (s *Entities) awardWhole(l *tick.Level, at geom.Vec3, points int32) {
+	if s.rooms[l.Index].set.MergeOrbs > 0 {
+		s.Award(l, at, points)
+	} else if points > 0 {
+		s.enter(s.newOrb(at, points), l)
+	}
+}
+
 func orbSize(points int32) int32 {
 	for _, size := range orbSizes {
 		if points >= size {
@@ -102,7 +113,7 @@ func (s *Entities) newOrb(at geom.Vec3, value int32) *entity.Entity {
 	e.Body.Pos, e.Body.Rot.Yaw = bounded(at), s.rand.Float32()*360
 	e.Body.Vel = geom.Vec3{X: s.rand.Float64()*0.4 - 0.2, Y: s.rand.Float64() * 0.4, Z: s.rand.Float64()*0.4 - 0.2}
 	e.Next = e.Body
-	e.Logic = &Orb{Value: value, Count: 1, Health: orbHealth}
+	e.Logic = &Orb{Value: value, Count: 1, Health: orbHealth, ripe: s.clock + 1}
 	e.SetInt(s.known.value, value)
 	return e
 }
@@ -280,11 +291,13 @@ func (s *Entities) takeOrb(p *Player, e *entity.Entity, o *Orb) {
 		return
 	}
 	s.taken(e, p.Entity, 1)
+	o.given = true
 	if left := s.mend(p, e, o.Value); left > 0 {
 		if left = s.env.Listener.Learning(p, e, left); left != 0 {
 			s.AddExperience(p, left)
 		}
 	}
+	o.given = false
 	if o.Count > 0 { // only now, because listeners look at it
 		o.Count--
 	}

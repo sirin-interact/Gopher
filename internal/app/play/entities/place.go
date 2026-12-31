@@ -66,6 +66,14 @@ func (s *Entities) setPlace(e *entity.Entity, p geom.Vec3, r geom.Rot) {
 		return
 	}
 	edit(e, func(b *entity.Body) { b.Pos, b.Rot, b.HeadYaw = p, r, r.Yaw })
+	faces(e)
+}
+
+// faces makes a being forget how it stood before somebody else put or turned it.
+func faces(e *entity.Entity) {
+	if m, ok := e.Logic.(*Mob); ok {
+		m.mind.posture = posture{}
+	}
 }
 
 // bound is logic that keeps a reference to its entity and level.
@@ -197,10 +205,7 @@ func (s *Entities) departs(e *entity.Entity) *departure {
 }
 
 // quits reports whether others hear right now that a player leaves. Its file is written already, so it gives nothing away any more.
-func (s *Entities) quits(p *Player) bool {
-	d := s.departs(p.Entity)
-	return d != nil && d.why == entity.Quit
-}
+func (s *Entities) quits(p *Player) bool { return p.left }
 
 // followed returns what an entity has become in another level if a plugin has just sent it there, or else the entity itself.
 func (s *Entities) followed(e *entity.Entity) *entity.Entity {
@@ -231,7 +236,7 @@ func (s *Entities) Move(e *entity.Entity, to Place) *entity.Entity {
 		p.put = false
 	}
 	if p, ok := e.Logic.(*Player); ok {
-		p.flew = geom.Vec3{}
+		p.flew, p.sway = geom.Vec3{}, sway{}
 	}
 	if m, ok := e.Logic.(*Mob); ok {
 		m.ground, m.rest = entity.Contact{}, rest{}
@@ -321,7 +326,7 @@ func (s *Entities) OfferVelocity(e *entity.Entity, v geom.Vec3) {
 		return
 	}
 	if v, ok := limited(v); ok {
-		p.velocityDue, p.coasting, p.restY = true, true, 0
+		p.velocityDue, p.coasting, p.restY, p.sway.vel = true, true, 0, v
 		edit(e, func(b *entity.Body) { b.Vel = v })
 	}
 }
@@ -339,7 +344,7 @@ func (p *Player) sendVelocity(s *Entities, r *room) {
 	}
 	if v, ok := limited(v); ok {
 		if v != was {
-			p.coasting, p.restY = true, 0
+			p.coasting, p.restY, p.sway.vel = true, 0, v
 			edit(p.Entity, func(b *entity.Body) { b.Vel = v })
 		} else if p.velocityDue {
 			// A listener called setVelocity on the player and left the event alone.
@@ -386,6 +391,7 @@ func (s *Entities) setVelocity(e *entity.Entity, v, told geom.Vec3) {
 	edit(e, func(b *entity.Body) { b.Vel = v })
 	if p != nil {
 		p.restY, p.velocityDue, p.coasting = 0, false, false
+		p.sway.vel = v
 		p.send(&out.EntityVelocity{ID: int32(e.ID), Vel: told})
 	}
 }
@@ -394,6 +400,7 @@ func (s *Entities) setVelocity(e *entity.Entity, v, told geom.Vec3) {
 func (s *Entities) Look(e *entity.Entity, r geom.Rot) {
 	r = turned(r)
 	edit(e, func(b *entity.Body) { b.Rot, b.HeadYaw = r, r.Yaw })
+	faces(e)
 }
 
 // Walk takes over where a client says its player is now. The caller has checked that it may be there. It returns false
@@ -409,6 +416,7 @@ func (s *Entities) Walk(p *Player, to geom.Vec3, ground bool) bool {
 		p.jump(s)
 	}
 	edit(e, func(b *entity.Body) { b.Pos, b.OnGround = to, ground })
+	p.sway.aloft = false
 	r.ents.Moved(e)
 	p.went = plus(p.went, d)
 	p.strides(d)
@@ -437,6 +445,7 @@ func (s *Entities) Stroll(p *Player, to geom.Vec3, rot geom.Rot) (ok, crosses bo
 		s.Look(e, rot)
 	}
 	edit(e, func(b *entity.Body) { b.Pos, b.OnGround = to, true })
+	p.sway.aloft = false
 	p.went = plus(p.went, d)
 	p.strides(d)
 	p.exhaust(cost)

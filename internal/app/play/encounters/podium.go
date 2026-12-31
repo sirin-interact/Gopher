@@ -65,7 +65,23 @@ func (s *Service) podium(at geom.BlockPos, active bool) (list []blocks.Change) {
 
 func (s *Service) raisePodium(l *land, active bool) {
 	l.fight.fresh = fightFresh
+	s.shakePodium(l, active)
 	s.buildEnd(l, s.podium(*l.fight.portal, active))
+}
+
+// shakePodium breaks what comes back at once: two of the torches when the portal closes, and all of them and the pillar when it opens.
+func (s *Service) shakePodium(l *land, opens bool) {
+	for side := geom.North; side <= geom.East; side++ {
+		at := block.Next(block.Add(*l.fight.portal, 0, 2, 0), side)
+		if (opens || side == geom.South || side == geom.East) && l.stateAt(at) == s.known.torches[side] {
+			s.env.Blocks().BreakAt(l.Level, at, true, nil)
+		}
+	}
+	for y := int32(0); opens && y < podiumHeight; y++ {
+		if at := block.Add(*l.fight.portal, 0, y, 0); l.stateAt(at) == s.known.bedrock {
+			s.env.Blocks().BreakAt(l.Level, at, true, nil)
+		}
+	}
 }
 
 // wayHome returns the portal of the open podium.

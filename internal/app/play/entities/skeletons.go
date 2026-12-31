@@ -16,6 +16,7 @@ const (
 	boggedPoisons         = 100
 	parchedWeaken         = 600
 	witherSkeletonWithers = 200
+	witherSkeletonFlames  = 2000 // ticks that its arrows burn
 
 	witherSkeletonHits = 4 // points without a weapon
 	witherSkeletonLava = 8 // cost of a way through lava
@@ -47,12 +48,8 @@ func parched(skeleton *species) *species {
 func skeletonArcher(skeleton *species, voice string, effect key.Key, ticks int32) *species {
 	k := skeleton.like(voice)
 	k.nature = nil // nothing turns it into something else
-	k.darts = func(s *Entities, m *Mob, arrow item.Stack) (item.Stack, int32) {
-		fire := int32(0)
-		if m.Fire > 0 {
-			fire = fireOnHit
-		}
-		return s.dipped(arrow, effect, ticks), fire
+	k.darts = func(s *Entities, _ *Mob, arrow item.Stack) (item.Stack, int32) {
+		return s.dipped(arrow, effect, ticks), 0
 	}
 	k.born = func(s *Entities, e *entity.Entity, m *Mob, b *birth) {
 		s.charms(m, b.hard)
@@ -67,7 +64,7 @@ func witherSkeleton(skeleton *species) *species {
 	k.costs[path.Lava] = witherSkeletonLava
 	k.likes = ""
 	k.hunts = append(k.hunts, hunts(3, "AbstractPiglin", nil))
-	k.darts = func(_ *Entities, _ *Mob, arrow item.Stack) (item.Stack, int32) { return arrow, fireOnHit }
+	k.darts = func(_ *Entities, _ *Mob, arrow item.Stack) (item.Stack, int32) { return arrow, witherSkeletonFlames }
 	k.hit = func(s *Entities, e *entity.Entity, _ *Mob, victim *entity.Entity) {
 		s.undeadHurts(e, victim, "minecraft:wither", witherSkeletonWithers)
 	}

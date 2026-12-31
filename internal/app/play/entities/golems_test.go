@@ -195,6 +195,7 @@ func TestIronGolemBlows(t *testing.T) {
 		cow, x := b.put("cow", 1.5, 64, 0.5)
 		x.SetBase(b.known.maxHealth, 1000)
 		b.SetHealth(cow, 1000)
+		b.pass(2)
 		b.quiet()
 		b.SetTarget(e, cow, AimByPlugin)
 		b.until("it hits", 100, func() bool { return x.Health < 1000 })
@@ -1446,7 +1447,9 @@ func TestTraderWithoutOffers(t *testing.T) {
 func TestTraderWatchesOthers(t *testing.T) {
 	b := newPackLab(t, "26.4.1", &testSky{})
 	_, m := b.put("wandering_trader", 0.5, 64, 0.5)
+	b.mindless("cow")
 	cow, _ := b.put("cow", 4.5, 64, 0.5)
+	m.Modify(b.known.speed, out.Modifier{Key: "test:slow", Amount: -1, Op: 1}, false)
 	b.until("it looks at the cow", 2000, func() bool { return m.mind.watch == cow.ID })
 }
 

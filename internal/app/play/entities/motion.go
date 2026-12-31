@@ -35,7 +35,8 @@ type worker struct {
 	said   sayings        // what holds in all of that region
 	tired  [][Herds]int32 // that wanted to wake up in this tick, by level index
 
-	places []places.Place // that somebody looks at
+	places []places.Place  // that somebody looks at
+	spare  []geom.BlockPos // the room of a way that nobody goes
 
 	around, close []flock // players near the region and the chunk where beings appear
 
@@ -245,12 +246,16 @@ func (w *worker) travel(b *entity.Body, d *drift, t *entity.Traits) (entity.Cont
 
 // travelBy is travel for a way that differs from the speed.
 func (w *worker) travelBy(b *entity.Body, way geom.Vec3, d *drift, t *entity.Traits) (entity.Contact, bool) {
+	return d.travel(w.space, b, way, t)
+}
+
+func (d *drift) travel(sp *entity.Space, b *entity.Body, way geom.Vec3, t *entity.Traits) (entity.Contact, bool) {
 	if d.grip.X*d.grip.X+d.grip.Y*d.grip.Y+d.grip.Z*d.grip.Z > 1e-7 {
 		way = geom.Vec3{X: way.X * d.grip.X, Y: way.Y * d.grip.Y, Z: way.Z * d.grip.Z}
 		b.Vel, d.grip = geom.Vec3{}, geom.Vec3{}
 	}
 	t.Fallen = d.fallen
-	return w.space.MoveBy(b, way, t)
+	return sp.MoveBy(b, way, t)
 }
 
 // feel is Entities.feel for a thing that wanted to move with a speed and did.
@@ -264,6 +269,9 @@ func (w *worker) feelFrom(e *entity.Entity, d *drift, from, speed geom.Vec3) fel
 	f := w.s.feel(w.space, newWay(b.Size, from, b.Pos, speed), d.fallen)
 	if _, ok := e.Logic.(*Boat); ok {
 		f.up.top, f.down.top = 0, 0 // see Boat.shaken
+	}
+	if f.sinks { // blocks hear only of what is still in them after the move
+		b.Pos.Y = max(b.Pos.Y, float64(f.portal)-float64(b.Size.Height)+0.01)
 	}
 	f.brake(b)
 	b.Vel.Y = f.carry(b.Vel.Y)

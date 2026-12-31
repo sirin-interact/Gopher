@@ -54,6 +54,16 @@ func (m *Mob) HurtLimb(i int, hurt func()) {
 // Limb returns the part that is hurt right now, or -1.
 func (m *Mob) Limb() int { return m.limb - 1 }
 
+// limbsHang is how far the head of a dragon can be below its feet, where a search with the box of the whole body would miss it.
+const limbsHang = 3
+
+// reachable returns where the boxes of all may begin that something meets on its way.
+func reachable(b geom.AABB, way geom.Vec3) geom.AABB {
+	b = entity.Grow(sweptBox(b, way), 1, 1, 1)
+	b.Max.Y += limbsHang
+	return b
+}
+
 // Meets returns which share of a way lies in front of an entity, or of the closest of its parts.
 func Meets(o *entity.Entity, from, to geom.Vec3, margin float64) (share float64, ok bool) {
 	m, _ := o.Logic.(*Mob)

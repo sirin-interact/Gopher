@@ -102,7 +102,7 @@ func TestOthersTakeSingleGoals(t *testing.T) {
 		return list
 	}
 	all := names()
-	if len(all) != len(m.kind.goals)-1 || !slices.Contains(all, "panic") || !slices.Contains(all, "random_look_around") { // nobody else knows the one for leads
+	if len(all) != len(m.kind.goals) || !slices.Contains(all, "panic") || !slices.Contains(all, "random_look_around") {
 		t.Errorf("a cow has the goals %v", all)
 	}
 	equal(t, "goals with this name", b.Take(e, "panic", false, true), 1)

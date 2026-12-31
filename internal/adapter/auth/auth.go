@@ -9,7 +9,6 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
-	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
@@ -25,10 +24,6 @@ func (d *Denied) Reason() text.Text { return d.Message }
 
 func denied(message text.Text, format string, args ...any) error {
 	return &Denied{message, fmt.Errorf(format, args...)}
-}
-
-func translate(key string) text.Text {
-	return text.Text{Value: nbt.NewCompound().Put("translate", key)}
 }
 
 // Offline accepts every name and derives the id from it.

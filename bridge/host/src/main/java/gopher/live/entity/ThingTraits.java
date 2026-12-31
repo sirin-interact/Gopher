@@ -79,7 +79,7 @@ public final class ThingTraits {
 
         /** Changes of the stack reach the entity, as plugins expect. */
         public static ItemStack getItemStack(HostEntity self) {
-            return Mirrors.of(stack(self), () -> stack(self), stack -> setItemStack(self, stack));
+            return self.handles().of(HostEntity.OWN_STACK, stack(self), () -> stack(self), stack -> setItemStack(self, stack));
         }
 
         private static HostStack stack(HostEntity self) {

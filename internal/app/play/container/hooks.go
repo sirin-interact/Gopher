@@ -20,6 +20,8 @@ type Hooks struct {
 	Enchanted func(made item.Stack, levels int32)
 	// Brewed is told about a potion that the player took out of a brewing stand.
 	Brewed func(bottle item.Stack)
+	// Opened is told that a window has opened in place of the player's own.
+	Opened func()
 }
 
 // SetHooks replaces who is told what the player makes.

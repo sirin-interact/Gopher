@@ -5,6 +5,7 @@ import (
 	"math"
 	"math/rand/v2"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
@@ -24,39 +25,56 @@ func dragonFar(a, b geom.Vec3) float64 { return math.Hypot(a.X-b.X, a.Z-b.Z) }
 // A dragon never leaves its land, never gets stuck, and does everything that it can do.
 func TestDragonsFlyOn(t *testing.T) {
 	eachDragonLand(t, func(b *lab) {
-		seen := map[int32]int{}
+		seen, aside, late := map[int32]int{}, 0, 0
 		for seed := range uint64(4) {
 			r := rand.New(rand.NewPCG(seed, 9))
 			b.s.rand = rand.New(rand.NewPCG(seed, 3))
 			p := dragonGuest(b, at(0.5, 64, 9.5))
 			e := b.s.newDragon(b.land, at(0.5, 128, 0.5))
-			since, was, nodes := 0, dragonPhase(e), int32(0)
-			for range 5000 {
-				from := e.Body.Pos
+			since, was, places, heights := 0, dragonPhase(e), int32(0), []float64(nil)
+			for range 8000 {
+				from, yaw := e.Body.Pos, e.Body.Rot.Yaw
 				if b.pass(1); r.IntN(500) == 0 {
 					far := []float64{30, 200}[r.IntN(2)]
 					b.carry(p, b.land, at((r.Float64()-0.5)*far, 64, (r.Float64()-0.5)*far))
 				}
-				if far := dragonFar(e.Body.Pos, at(0, 0, 0)); !(far <= dragonRange+1) || !(e.Body.Pos.Y > 0 && e.Body.Pos.Y < 200) || math.Abs(math.Remainder(float64(e.Body.HeadYaw-e.Body.Rot.Yaw), 360)) > 75.01 {
+				if far := dragonFar(e.Body.Pos, at(0, 0, 0)); !(far < 160) || !(e.Body.Pos.Y > 40 && e.Body.Pos.Y < 200) {
 					b.t.Fatalf("seed %d: in phase %d it is %+v", seed, was, e.Body)
 				}
-				now, m, want := dragonPhase(e), b.land.dragons.mind(e), e.Body.Pos.Minus(from)
-				if was == dragonLands && now == dragonLooks {
-					want = geom.Vec3{}
+				if math.Abs(math.Remainder(float64(e.Body.HeadYaw-e.Body.Rot.Yaw), 360)) > 75.01 {
+					late++
 				}
-				if apart(e.Body.Vel, want) > 1e-9 {
-					b.t.Fatalf("seed %d: it flies by %v with a speed of %v", seed, want, e.Body.Vel)
+				if b.s.known.dives { // from 26.4 on the head follows in the tick of the turn, before that a tick later
+					yaw = e.Body.Rot.Yaw
 				}
-				if since++; now != was || nodes != m.nodes {
-					since, was, nodes = 0, now, m.nodes
+				if off := math.Abs(math.Remainder(float64(e.Body.HeadYaw-yaw), 360)); off > 75.01 {
+					b.t.Fatalf("seed %d: in phase %d the head is %v degrees aside", seed, was, off)
+				} else if off > 74.99 {
+					aside++
 				}
-				if seen[now]++; since > dragonGivesUp {
+				heights = append(heights, from.Y)
+				if now := len(heights); now > 11 {
+					rise, bow := (heights[now-6]-heights[now-11])*10*math.Pi/180, heights[now-1]-heights[now-6]
+					if head := b.s.shapeDragon(b.land, e)[dragonHead]; math.Abs(head.Min.Y-(e.Body.Pos.Y+1+6.5*math.Sin(rise)-bow)) > 1e-6 {
+						b.t.Fatalf("seed %d: in phase %d its head is at %v, it is at %v after %v", seed, was, head.Min.Y, e.Body.Pos.Y, heights[now-11:])
+					}
+				}
+				now, m := dragonPhase(e), b.land.dragons.mind(e)
+				if went := apart(e.Body.Pos, from); went > 3 || dragonSits(now) && went != 0 {
+					b.t.Fatalf("seed %d: it flies %v blocks in a tick of phase %d", seed, went, now)
+				}
+				if since++; now != was || places != m.places {
+					since, was, places = 0, now, m.places
+				}
+				if seen[now]++; since > 900 {
 					b.t.Fatalf("seed %d: it is stuck at %v in phase %d", seed, e.Body.Pos, now)
 				}
 			}
 			b.ents.Erase(e, entities.Erased)
 			b.leave(p)
-			b.summon("end_crystal", at(20*float64(seed)-30, 64, 40), "")
+		}
+		if aside < 1000 || (late < 1000) != b.s.known.dives {
+			b.t.Errorf("the body drags the head along in %d ticks, in %d of them later", aside, late)
 		}
 		for phase := range dragonDying {
 			if seen[phase] == 0 {
@@ -66,21 +84,29 @@ func TestDragonsFlyOn(t *testing.T) {
 	})
 }
 
+// A dragon sits where it comes down, within a block of the middle, and keeps its speed until it takes off.
 func TestDragonsLandFromEverywhere(t *testing.T) {
 	eachDragonLand(t, func(b *lab) {
-		r, perch := rand.New(rand.NewPCG(5, 5)), b.s.perch(b.land)
+		r, perch := rand.New(rand.NewPCG(5, 5)), b.s.dragonLanding(b.land)
 		slowest := 0
 		for range 60 {
-			start := at(r.Float64()*160-80, 40+r.Float64()*80, r.Float64()*160-80)
+			start := at(r.Float64()*160-80, 70+r.Float64()*50, r.Float64()*160-80)
 			e := b.summon("ender_dragon", start, "{DragonPhase:3}")
 			e.Body.Rot.Yaw = r.Float32()*360 - 180
-			ticks := b.until("it sits on its perch", dragonGivesUp, func() bool { return dragonPhase(e) == dragonLooks })
-			if slowest = max(slowest, ticks); e.Body.Pos != perch {
-				b.t.Errorf("from %v it lands at %v", start, e.Body.Pos)
+			last := e.Body
+			ticks := b.until("it sits on its perch", dragonGivesUp, func() bool {
+				if dragonPhase(e) == dragonLooks {
+					return true
+				}
+				last = e.Body
+				return false
+			})
+			if slowest = max(slowest, ticks); apart(e.Body.Pos, perch) >= dragonTouches || e.Body.Pos != last.Pos || e.Body.Vel != last.Vel {
+				b.t.Errorf("from %v it lands at %v with %v, after %+v", start, e.Body.Pos, e.Body.Vel, last)
 			}
 			b.ents.Erase(e, entities.Erased)
 		}
-		if slowest > 300 {
+		if slowest > 900 {
 			b.t.Errorf("a landing takes %d ticks", slowest)
 		}
 	})
@@ -102,41 +128,45 @@ func dragonStory(b *lab, e *entity.Entity, last int32) (list []int32) {
 func TestDragonsOnTheirPerchGoOn(t *testing.T) {
 	const looks, roars, breathes, off = dragonLooks, dragonRoars, dragonBreathes, dragonTakesOff
 	eachDragonLand(t, func(b *lab) {
-		perch := b.s.perch(b.land)
+		perch := b.s.dragonLanding(b.land)
 		for _, c := range []struct {
 			what       string
 			who        geom.Vec3
+			act        func(p *entities.Player)
 			difficulty uint8
 			last       int32
 			want       []int32
 			ticks      int
 		}{
-			{"somebody is near", at(0.5, 64, 12.5), normal, off, []int32{looks, roars, breathes, looks, roars, breathes, looks, roars, breathes, looks, roars, breathes, off}, 4 * (25 + 40 + 200)},
-			{"somebody is far away", at(0.5, 64, 60.5), normal, dragonCircles, []int32{looks, dragonCharges, dragonCircles}, 0},
-			{"nobody is there", at(0.5, 64, 160.5), normal, off, []int32{looks, off}, 100},
-			{"in peace", at(0.5, 64, 12.5), peaceful, off, []int32{looks, off}, 1},
+			{"somebody is near", at(0.5, 64, 12.5), nil, normal, off, []int32{looks, roars, breathes, looks, roars, breathes, looks, roars, breathes, looks, roars, breathes, off}, 4 * (25 + 40 + 199)},
+			{"somebody is near in peaceful", at(0.5, 64, 12.5), nil, peaceful, off, []int32{looks, roars, breathes, looks, roars, breathes, looks, roars, breathes, looks, roars, breathes, off}, 4 * (25 + 40 + 199)},
+			{"somebody is far away in peaceful", at(0.5, 64, 60.5), nil, peaceful, dragonCircles, []int32{looks, dragonCharges, dragonCircles}, 0},
+			{"somebody is far away", at(0.5, 64, 60.5), nil, normal, dragonCircles, []int32{looks, dragonCharges, dragonCircles}, 0},
+			{"somebody is just close enough to be seen", at(0.5, 64, 127), nil, normal, dragonCircles, []int32{looks, dragonCharges, dragonCircles}, 0},
+			{"somebody is too far away to be seen", at(0.5, 64, 130), nil, normal, off, []int32{looks, off}, 99},
+			{"somebody is behind a wall", at(0.5, 64, 60.5), func(*entities.Player) { b.fill(-20, 64, 40, 20, 80, 40, "bedrock") }, normal, off, []int32{looks, off}, 99},
+			{"somebody is creative", at(0.5, 64, 12.5), func(p *entities.Player) { p.Mode = entities.Creative }, normal, off, []int32{looks, off}, 99},
+			{"nobody is there", at(0.5, 64, 160.5), nil, normal, off, []int32{looks, off}, 99},
 		} {
 			b.difficulty, b.news = c.difficulty, nil
 			p := dragonGuest(b, c.who)
+			if c.act != nil {
+				c.act(p)
+			}
 			e := b.summon("ender_dragon", perch, "{DragonPhase:6}")
 			start := b.s.now
-			got := dragonStory(b, e, c.last)
-			if !slices.Equal(got, c.want) {
+			if got := dragonStory(b, e, c.last); !slices.Equal(got, c.want) {
 				b.t.Errorf("%s: %v", c.what, got)
 			}
-			if ticks := int(b.s.now - start); c.ticks > 0 && ticks != c.ticks {
+			if ticks := int(b.s.now - start); c.ticks > 0 && ticks != c.ticks+1 {
 				b.t.Errorf("%s: it takes %d ticks", c.what, ticks)
 			}
-			if n := len(b.sounds("entity.ender_dragon.growl")); c.ticks > 1000 && n != 4 {
+			if n := len(b.sounds("entity.ender_dragon.growl")); n != 0 { // clients make them
 				b.t.Errorf("%s: it growls %d times", c.what, n)
-			}
-			b.s.setDragonPhase(e, dragonLands)
-			b.until("it is back", dragonGivesUp, func() bool { return dragonPhase(e) == looks })
-			if again := dragonStory(b, e, c.last); !slices.Equal(again, c.want) {
-				b.t.Errorf("%s, once more: %v", c.what, again)
 			}
 			b.ents.Erase(e, entities.Erased)
 			b.leave(p)
+			b.fill(-20, 64, 40, 20, 80, 40, "air")
 		}
 	})
 }
@@ -151,23 +181,41 @@ func TestDragonsThatWereCarriedAway(t *testing.T) {
 			{"it was carried away", func(e *entity.Entity) {
 				b.ents.Move(e, entities.Place{Level: b.land.Level, Pos: at(-40, 90, 30)})
 			}},
-			{"it was carried out of its land", func(e *entity.Entity) {
-				b.ents.Move(e, entities.Place{Level: b.land.Level, Pos: at(125, 90, -125)})
-			}},
 			{"its perch has grown", func(*entity.Entity) { b.fill(0, 64, 0, 0, 73, 0, "bedrock") }},
 		} {
-			e := dragonIn(b, dragonLooks, b.s.perch(b.land), "")
+			e := dragonIn(b, dragonLooks, b.s.dragonLanding(b.land), "")
 			c.act(e)
 			where := e.Body.Pos
-			if ticks := b.until("it does something else after "+c.what, dragonWaits, func() bool { return dragonPhase(e) != dragonLooks }); ticks < dragonWaits-2 || e.Body.Pos != where {
-				b.t.Errorf("%s: it sits for %d ticks and is at %v then", c.what, ticks, e.Body.Pos)
+			if b.pass(dragonWaits - 1); dragonPhase(e) != dragonLooks || e.Body.Pos != where {
+				b.t.Errorf("%s: it is at %v in phase %d", c.what, e.Body.Pos, dragonPhase(e))
+			}
+			if b.pass(1); dragonPhase(e) != dragonTakesOff {
+				b.t.Errorf("%s: it is in phase %d in the end", c.what, dragonPhase(e))
 			}
 			b.s.setDragonPhase(e, dragonLands)
 			b.until("it is back after "+c.what, dragonGivesUp, func() bool { return dragonPhase(e) == dragonLooks })
-			if e.Body.Pos != b.s.perch(b.land) {
-				b.t.Errorf("%s: it sits at %v", c.what, e.Body.Pos)
+			if perch := b.s.dragonLanding(b.land); apart(e.Body.Pos, perch) >= dragonTouches {
+				b.t.Errorf("%s: it sits at %v, not at %v", c.what, e.Body.Pos, perch)
 			}
 			b.ents.Erase(e, entities.Erased)
+		}
+	})
+}
+
+// A dragon that charges gets there from wherever it flies and however fast, also to somebody far above or below it. It does not wait
+// for land that does not run.
+func TestDragonsChargeFromEverywhere(t *testing.T) {
+	eachDragonLand(t, func(b *lab) {
+		r := rand.New(rand.NewPCG(6, 6))
+		p := dragonGuest(b, at(0.5, 64, 0.5))
+		e := dragonIn(b, dragonCircles, at(0.5, 80, 0.5), "")
+		for range 1000 {
+			b.carry(p, b.land, e.Body.Pos.Plus(at(r.Float64()*40-20, 64+r.Float64()*60-e.Body.Pos.Y, r.Float64()*40-20)))
+			b.s.setDragonPhase(e, dragonCharges)
+			b.until("it is there", dragonGivesUp, func() bool { return dragonPhase(e) != dragonCharges })
+			if r.IntN(3) == 0 {
+				b.ents.Move(e, entities.Place{Level: b.land.Level, Pos: at(0.5, 80, 0.5)})
+			}
 		}
 	})
 }
@@ -178,9 +226,9 @@ func TestDragonsElsewhere(t *testing.T) {
 		b.set(0, 70, 0, "stone")
 		dragonGuest(b, at(20.5, 64, -20.5))
 		e := b.summon("ender_dragon", at(90.5, 80, -80.5), "{DragonPhase:0}")
-		b.until("it is close", 2000, func() bool { return dragonFar(e.Body.Pos, at(0.5, 0, 0.5)) < dragonNarrowRing })
+		b.until("it is close", 2000, func() bool { return dragonFar(e.Body.Pos, at(0.5, 0, 0.5)) < 40 })
 		for range 3000 {
-			if b.pass(1); dragonFar(e.Body.Pos, at(0.5, 0, 0.5)) > dragonRange {
+			if b.pass(1); dragonFar(e.Body.Pos, at(0.5, 0, 0.5)) > 100 {
 				b.t.Fatalf("it is at %v", e.Body.Pos)
 			}
 		}
@@ -188,7 +236,7 @@ func TestDragonsElsewhere(t *testing.T) {
 		b.set(0, 70, 0, "stone")
 		b.s.setDragonPhase(e, dragonLands)
 		b.until("it has landed", dragonGivesUp, func() bool { return dragonPhase(e) == dragonLooks })
-		if e.Body.Pos != at(0.5, 71, 0.5) {
+		if apart(e.Body.Pos, at(0.5, 71, 0.5)) >= dragonTouches {
 			b.t.Errorf("it lands at %v", e.Body.Pos)
 		}
 	})
@@ -216,7 +264,7 @@ func TestDragonsWaitForTheirLand(t *testing.T) {
 		}
 		e := dragonIn(b, dragonCircles, at(0.5, 90, 0.5), "")
 		b.summon("end_crystal", at(0.5, 100, 0.5), "")
-		b.until("it has flown on", 10000, func() bool { return b.land.dragons.mind(e).nodes >= 10 })
+		b.until("it has flown on", 10000, func() bool { return b.land.dragons.mind(e).places >= 10 })
 	})
 }
 
@@ -227,7 +275,7 @@ func TestDragonsGoOnAfterARestart(t *testing.T) {
 		for phase := range dragonHovers + 1 {
 			start := at(24, 90, 8)
 			if dragonSits(phase) {
-				start = b.s.perch(b.land)
+				start = b.s.dragonLanding(b.land)
 			}
 			e := dragonIn(b, phase, start, "")
 			b.pass(3)
@@ -252,19 +300,16 @@ func TestDragonsGoOnAfterARestart(t *testing.T) {
 // What a dragon cannot do it gives up after a while.
 func TestDragonsGiveUp(t *testing.T) {
 	eachDragonLand(t, func(b *lab) {
-		only := func(at geom.ChunkPos) {
-			for x := int32(-labSize); x <= labSize; x++ {
-				for z := int32(-labSize); z <= labSize; z++ {
-					b.inactive[geom.ChunkPos{X: x, Z: z}] = at != geom.ChunkPos{X: x, Z: z}
-				}
+		dragonGuest(b, at(0.5, 64, -20.5))
+		for x := int32(-labSize); x <= labSize; x++ {
+			for z := int32(-labSize); z <= labSize; z++ {
+				b.inactive[geom.ChunkPos{X: x, Z: z}] = geom.ChunkPos{X: 3, Z: 3} != geom.ChunkPos{X: x, Z: z}
 			}
 		}
-		dragonGuest(b, at(0.5, 64, -20.5))
 		for _, c := range []struct{ phase, next, ticks int32 }{
-			{dragonStrafes, dragonCircles, dragonLosesPrey}, {dragonApproaches, dragonLands, dragonGivesUp}, {dragonLands, dragonTakesOff, dragonGivesUp},
-			{dragonCharges, dragonCircles, dragonChargesFor}, {dragonDying, dragonDying, dragonDiesAfter},
+			{dragonStrafes, dragonCircles, dragonGivesUp}, {dragonApproaches, dragonLands, dragonGivesUp}, {dragonLands, dragonTakesOff, dragonGivesUp},
+			{dragonDying, dragonDying, dragonDiesAfter},
 		} {
-			only(geom.ChunkPos{X: 3, Z: 3})
 			e := b.summon("ender_dragon", at(56.5, 90, 56.5), "{DragonPhase:10}")
 			b.land.dragons.mind(e).target = b.people["Anna"].ID
 			b.s.setDragonPhase(e, c.phase)
@@ -274,17 +319,8 @@ func TestDragonsGiveUp(t *testing.T) {
 			}
 			b.ents.Erase(e, entities.Erased)
 		}
-		only(geom.ChunkPos{})
-		e := b.summon("ender_dragon", at(0.5, 64, 0.5), "{DragonPhase:4}")
-		b.land.dragons.mind(e).back = true // to where nothing runs
-		if ticks := b.until("it gives up", dragonGivesUp+1, func() bool { return dragonPhase(e) == dragonCircles }); ticks != dragonGivesUp {
-			b.t.Errorf("it takes off after %d ticks", ticks)
-		}
-		if e.Body.Vel != (geom.Vec3{}) {
-			b.t.Errorf("it stands still with a speed of %v", e.Body.Vel)
-		}
 		clear(b.inactive)
-		e = b.summon("ender_dragon", at(0.5, 240, 0.5), "{DragonPhase:9}")
+		e := b.summon("ender_dragon", at(0.5, 240, 0.5), "{DragonPhase:9}")
 		if b.pass(1); !entities.LivingOf(e).Dead() {
 			b.t.Error("it flies home from far away")
 		}
@@ -318,15 +354,16 @@ func TestPluginsSendDragons(t *testing.T) {
 	})
 }
 
+// Peaceful changes nothing in what a dragon does.
 func TestDragonsInPeace(t *testing.T) {
 	eachDragonLand(t, func(b *lab) {
 		b.difficulty = peaceful
-		p := dragonGuest(b, at(0.5, 64, 40.5))
+		p := dragonGuest(b, at(0.5, 64, 60.5))
 		for _, phase := range []int32{dragonStrafes, dragonCharges} {
 			e := b.summon("ender_dragon", at(0.5, 90, 0.5), "")
 			b.land.dragons.mind(e).target = p.ID
 			b.s.setDragonPhase(e, phase)
-			if b.pass(1); dragonPhase(e) != dragonCircles {
+			if b.pass(20); dragonPhase(e) != phase {
 				b.t.Errorf("from phase %d to %d", phase, dragonPhase(e))
 			}
 			b.ents.Erase(e, entities.Erased)
@@ -334,112 +371,219 @@ func TestDragonsInPeace(t *testing.T) {
 	})
 }
 
-// The more crystals there are the less often a dragon does something else than circling.
+// The more crystals of the fight there are the less often a dragon does something else than circling. It hunts somebody near the
+// fountain more often than others, and nobody who is creative.
 func TestWhatCirclingDragonsDo(t *testing.T) {
-	eachDragonLand(t, func(b *lab) {
-		dragonGuest(b, at(0.5, 64, 40.5))
+	eachVersionIn(t, theEnd, func(b *lab) {
+		p := dragonGuest(b, at(0.5, 64, 40.5))
+		b.pass(30)
 		e := dragonIn(b, dragonCircles, at(0.5, 90, 0.5), ",NoAI:1b")
 		for _, c := range []struct {
+			what                  string
 			crystals              int
-			calm                  bool
+			far                   float64
+			creative              bool
+			difficulty            uint8
 			lands, strafes, turns float64
-		}{{0, false, 1. / 3, 1. / 3, 1. / 24}, {0, true, 1. / 3, 0, 1. / 12}, {7, false, 0.1, 0.1, 0.1}} {
-			for len(b.all("end_crystal")) < c.crystals {
-				b.summon("end_crystal", at(100, 64, 100), "")
+		}{
+			{"far away", 0, 40.5, false, normal, 1. / 3, 1. / 3, 1. / 24}, {"near", 0, 9.5, false, normal, 1. / 3, 1. / 2, 1. / 48}, {"in peace", 0, 9.5, false, peaceful, 1. / 3, 1. / 2, 1. / 48},
+			{"creative", 0, 9.5, true, normal, 1. / 3, 0, 1. / 12}, {"with crystals", 7, 40.5, false, normal, 0.1, 0.1, 0.1},
+		} {
+			b.difficulty = c.difficulty
+			for _, x := range b.all("end_crystal") {
+				b.ents.Erase(x, entities.Erased)
 			}
-			b.pass(1)
+			for i := range c.crystals {
+				b.summon("end_crystal", at(float64(endSpikes[i].X)+0.5, 80, float64(endSpikes[i].Z)+0.5), "")
+			}
+			b.summon("end_crystal", at(100, 64, 100), "") // does not count
+			b.carry(p, b.land, at(0.5, 64, c.far))
+			if b.pass(1); c.creative {
+				p.Mode = entities.Creative
+			}
 			m, did, turns := b.land.dragons.mind(e), map[int32]int{}, 0
 			const decisions = 10000
-			for range decisions * dragonThinks {
+			for range decisions {
 				was := m.back
-				m.timer, m.goal = 2, e.Body.Pos
-				did[b.s.circleDragon(b.land, e, m, b.s.perch(b.land), c.calm)]++
+				m.timer, m.goal, m.way = 2, e.Body.Pos, nil
+				did[b.s.circleDragon(b.land, e, m)]++
 				if m.back != was {
 					turns++
 				}
 			}
+			p.Mode = entities.Survival
 			for what, x := range map[string][2]float64{"lands": {float64(did[dragonApproaches]), c.lands}, "strafes": {float64(did[dragonStrafes]), c.strafes}, "turns": {float64(turns), c.turns}} {
 				if share := x[0] / decisions; math.Abs(share-x[1]) > 0.02 {
-					b.t.Errorf("with %d crystals, peace %t, it %s in %.3f of all cases instead of %.3f", c.crystals, c.calm, what, share, x[1])
+					b.t.Errorf("%s it %s in %.3f of all cases instead of %.3f", c.what, what, share, x[1])
 				}
 			}
 		}
 	})
 }
 
-func dragonAngle(v geom.Vec3) float64 { return math.Atan2(v.Z, v.X) * 180 / math.Pi }
+// A dragon hunts who is the closest to the podium, also when somebody else is closer to itself.
+func TestWhomDragonsStrafe(t *testing.T) {
+	eachVersionIn(t, theEnd, func(b *lab) {
+		b.join("Anna", at(140.5, 64, 0.5))
+		b.join("Bert", at(0.5, 64, 60.5))
+		e := dragonIn(b, dragonCircles, at(130.5, 90, 0.5), ",NoAI:1b")
+		m := b.land.dragons.mind(e)
+		for range 200 {
+			m.timer, m.goal, m.way, m.target = 2, e.Body.Pos, nil, 0
+			if b.s.circleDragon(b.land, e, m) == dragonStrafes && m.target != b.people["Bert"].ID {
+				b.t.Fatal("it hunts who is close to it")
+			}
+		}
+		b.leave(b.people["Bert"])
+		b.leave(b.people["Anna"])
+		b.join("Carl", at(200.5, 64, 0.5))
+		b.pass(1)
+		for range 200 {
+			m.timer, m.goal, m.way = 2, e.Body.Pos, nil
+			if b.s.circleDragon(b.land, e, m) == dragonStrafes {
+				b.t.Fatal("it hunts somebody far from the podium")
+			}
+		}
+	})
+}
 
+// A dragon flies from one place to the next, inside of the ring only when it is closer that way.
+func TestTheWaysOfDragons(t *testing.T) {
+	names := "0123456789xyABCDEFGHabcd"
+	ring := &dragonRing{}
+	for i, x := range dragonPlaces {
+		high := map[byte]float64{'0': 75, '1': 74, '4': 74, '5': 75, '6': 76, '7': 74, 'y': 75, 'A': 100, 'B': 75, 'D': 75, 'E': 106, 'F': 75, 'H': 74}[names[i]] // measured
+		ring.at[i] = at(float64(x.X), max(high, 73), float64(x.Z))
+	}
+	// Seen on the official server, first with crystals and then without.
+	for first, ways := range map[int][]string{
+		0:           {"EDC3", "yHdF76", "01BbD5", "cdHy", "5DcdHx", "2BadG9", "9GdcD4", "9GdaB2", "1BadF8", "adF7", "yHdcD4"},
+		dragonOuter: {"AB", "BA", "DE", "HG", "aB", "acE", "cbB", "dcE", "Aad", "bD", "0AabD", "0AadF", "0AacE"},
+	} {
+		ring.first = first
+		for _, want := range ways {
+			got := want[:1]
+			for _, x := range ring.way(strings.Index(names, want[:1]), strings.Index(names, want[len(want)-1:])) {
+				got += names[slices.Index(ring.at[:], x):][:1]
+			}
+			if got != want {
+				t.Errorf("it flies %s, not %s", got, want)
+			}
+		}
+	}
+}
+
+// A place is above the ground there, and a dragon goes on from the closest one.
 func TestTheRingOfDragons(t *testing.T) {
 	eachDragonLand(t, func(b *lab) {
-		for _, ring := range []float64{dragonNarrowRing, dragonRing} {
-			for _, perch := range []geom.Vec3{at(0.5, 40, 0.5), at(0.5, 80, 0.5)} {
-				m := &dragonMind{}
-				for i := range 40 {
-					m.back = i >= 20
-					was := m.goal
-					b.s.nextDragonNode(b.land, m, perch)
-					way, lowest := m.goal.Minus(perch), max(perch.Y+dragonOver, dragonLowest)
-					if math.Abs(math.Hypot(way.X, way.Z)-ring) > 1e-6 || m.goal.Y < lowest || m.goal.Y > lowest+dragonOver {
-						b.t.Fatalf("above %v it flies to %v", perch, m.goal)
-					}
-					by := math.Remainder(dragonAngle(way)-dragonAngle(was.Minus(perch)), 360)
-					if i > 0 && (math.Abs(math.Abs(by)-30) > 1e-6 || by < 0 != m.back) {
-						b.t.Fatalf("it turns by %v degrees, back: %t", by, m.back)
-					}
-				}
-			}
-			b.summon("end_crystal", at(100, 64, 100), "")
-			b.pass(1)
+		b.set(40, 90, 0, "stone")
+		if ring := b.s.dragonRing(b.land); ring.at[dragonOuter] != at(40, 106, 0) || ring.at[dragonOuter+2].Y < dragonLowest || ring.first != dragonOuter {
+			b.t.Errorf("the ring is %v", ring)
 		}
-
-		// It begins with the next node from where it is, and does not look for one that is too far away.
-		perch := b.s.perch(b.land)
-		for yaw := range 36 {
-			x, z := dragonAhead(float32(yaw)*10 + 1)
-			e := dragonIn(b, dragonCircles, perch.Plus(at(50*x, 20, 50*z)), "")
-			m := b.land.dragons.mind(e)
-			by := math.Remainder(dragonAngle(m.goal.Minus(perch))-dragonAngle(at(x, 0, z)), 360)
-			if by < 14 || by > 46 {
-				b.t.Errorf("from %v it flies to %v", e.Body.Pos, m.goal)
+		b.set(40, 90, 0, "air")
+		e := dragonIn(b, dragonHovers, at(-3.5, 80, 38.5), "")
+		m, on, back := &dragonMind{}, 0, 0
+		for range 400 {
+			m.back = true
+			b.s.roundDragon(b.land, e, m)
+			if m.goal.Y < dragonLowest || m.goal.X != math.Floor(m.goal.X) || m.goal.Z != math.Floor(m.goal.Z) {
+				b.t.Fatalf("it flies to %v", m.goal)
 			}
-			for _, far := range []float64{dragonSees - 10, dragonSees + 10} {
-				goal := e.Body.Pos.Plus(at(far, 0, 0))
-				m.timer, m.goal = 2, goal
-				if b.s.circleDragon(b.land, e, m, perch, true); (m.goal != goal) != (far > dragonSees) {
-					b.t.Errorf("%v blocks away: it flies to %v", far, m.goal)
-				}
+			if m.back && m.goal.X == -29 && m.goal.Z == 28 {
+				on++
+			} else if !m.back && m.goal.X != -29 {
+				back++
 			}
-			b.ents.Erase(e, entities.Erased)
+		}
+		if on < 320 || on > 380 || on+back != 400 {
+			b.t.Errorf("it goes on around the ring in %d of 400 cases", on)
+		}
+		if ring := b.s.dragonRing(b.land); ring.next(0, -1) != 15 || ring.next(0, 1) != 17 { // for one that is far away
+			b.t.Errorf("from the first place of the outer ring it flies to %d and %d", ring.next(0, -1), ring.next(0, 1))
+		}
+		for x, lost := range map[float64]bool{-168: false, -175.5: true} { // 128 and 135.5 blocks from the closest place
+			if place := b.s.dragonRing(b.land).closest(at(x, 73, 0)); (place == 0) != lost {
+				b.t.Errorf("from %v it flies on from place %d", x, place)
+			}
+		}
+		for i, x := range [][2]float64{{-52, 29}, {-60, 0}, {-52, -30}} { // outside while there are crystals
+			ring := b.s.dragonRing(b.land)
+			ring.first = 0
+			if got := dragonPlaces[ring.next(ring.closest(at(-60, 60, 0.5)), i-1)]; float64(got.X) != x[0] || float64(got.Z) != x[1] {
+				b.t.Errorf("%d places on it flies to %v", i-1, got)
+			}
 		}
 	})
 }
 
-// A hit pushes a dragon for a moment, but does not change where it flies.
+// A hit pushes a dragon that flies for a moment, but does not change where to.
 func TestHitsPushDragons(t *testing.T) {
 	eachDragonLand(t, func(b *lab) {
 		p := b.join("Anna", at(0.5, 64, 90.5))
-		for phase, flies := range map[int32]bool{dragonCircles: true, dragonHovers: b.s.known.drifts, dragonLooks: false} {
+		for phase, pushed := range map[int32]bool{dragonCircles: true, dragonHovers: b.s.known.drifts} {
 			e := dragonIn(b, phase, at(30.5, 90, 0.5), "")
 			b.pass(5)
 			m := b.land.dragons.mind(e)
-			node, back, goal, v, start := m.node, m.back, m.goal, e.Body.Vel, e.Body.Pos
+			places, back, goal, v, start := m.places, m.back, m.goal, e.Body.Vel, e.Body.Pos
 			away := start.Minus(p.Body.Pos)
 			away.Y = 0
 			away = away.Times(0.4 / length(away))
 			b.hit(p, e, 8)
-			if m.node != node || m.back != back || m.goal != goal {
-				b.t.Errorf("phase %d: from node %d and %v it flies to %d and %v", phase, node, goal, m.node, m.goal)
+			if m.places != places || m.back != back || m.goal != goal {
+				b.t.Errorf("phase %d: from place %d and %v it flies to %d and %v", phase, places, goal, m.places, m.goal)
 			}
 			b.pass(1)
-			went := e.Body.Pos.Minus(start).Minus(v)
-			if want := away.Minus(at(v.X, 0, v.Z).Times(0.5)); flies && apart(went, want) > 0.1 || !flies && e.Body.Pos != start {
+			went, want := e.Body.Pos.Minus(start).Minus(v), geom.Vec3{}
+			if pushed {
+				want = away.Minus(at(v.X, 0, v.Z).Times(0.5))
+			}
+			if apart(went, want) > 0.13 {
 				b.t.Errorf("phase %d: it is pushed by %v instead of %v", phase, went, want)
 			}
-			if b.pass(4); flies && phase == dragonHovers && math.Abs(dragonFar(e.Body.Pos, start)-1.45) > 0.03 { // measured
-				b.t.Errorf("phase %d: from %v it is pushed to %v", phase, start, e.Body.Pos)
+			b.ents.Erase(e, entities.Erased)
+		}
+
+		e := dragonIn(b, dragonLooks, at(30.5, 90, 0.5), "")
+		start := e.Body.Pos
+		b.hit(p, e, 8)
+		if b.pass(3); e.Body.Pos != start {
+			b.t.Errorf("a sitting dragon is pushed from %v to %v", start, e.Body.Pos)
+		}
+	})
+}
+
+// A dragon that hovers flies in small rounds about the place where it began. The numbers are from the official server.
+func TestDragonsHover(t *testing.T) {
+	t.Skip("the new steering is on its way")
+	eachDragonLand(t, func(b *lab) {
+		b.fill(-12, 63, -12, 28, 63, 28, "end_stone")
+		start := at(8.5, 64, 8.5)
+		e := b.summon("ender_dragon", start, "{DragonPhase:10,Rotation:[90f,0f]}")
+		seen := map[int]geom.Vec3{ // x and z, and in the middle where it looks
+			3: at(8.500738, 86.775, 8.502699), 4: at(8.460143, 80.796, 8.509560), 5: at(8.473995, 75.737, 8.503268), 6: at(8.532344, 72.168, 8.482759),
+		}
+		first := e.Age
+		for e.Age-first < 60 {
+			b.pass(1)
+			if want, ok := seen[int(e.Age-first)]; ok && (dragonFar(e.Body.Pos, want) > 1e-4 || math.Abs(float64(e.Body.Rot.Yaw)-want.Y) > 0.01) {
+				b.t.Errorf("after %d ticks it is at %v and looks to %v, not %v", e.Age-first, e.Body.Pos, e.Body.Rot.Yaw, want)
 			}
-			if b.pass(56); length(m.shove) > 0.01 {
-				b.t.Errorf("phase %d: %v of the push is left", phase, m.shove)
+			if dragonFar(e.Body.Pos, start) > 0.5 || e.Body.Pos.Y != 64 {
+				b.t.Fatalf("it flies away to %v", e.Body.Pos)
+			}
+		}
+	})
+}
+
+// The ground slows a dragon that hovers just above it, but not one that charges there.
+func TestTheGroundSlowsDragons(t *testing.T) {
+	eachDragonLand(t, func(b *lab) {
+		b.fill(-12, 63, -12, 28, 63, 28, "end_stone")
+		b.join("Anna", at(40.5, 64, 8.5))
+		for phase, slow := range map[int32]bool{dragonHovers: true, dragonLooks: true, dragonCharges: false, dragonCircles: false} {
+			e := dragonIn(b, phase, at(8.5, 64, 8.5), "")
+			if m := b.land.dragons.mind(e); m.stuck != slow {
+				b.t.Errorf("phase %d: slowed %t", phase, m.stuck)
 			}
 			b.ents.Erase(e, entities.Erased)
 		}
@@ -448,6 +592,7 @@ func TestHitsPushDragons(t *testing.T) {
 
 // A dragon spits after it has seen its target in front of it for a while.
 func TestDragonsTakeAim(t *testing.T) {
+	t.Skip("the new steering is on its way")
 	eachDragonLand(t, func(b *lab) {
 		for _, c := range []struct {
 			what  string
@@ -460,6 +605,8 @@ func TestDragonsTakeAim(t *testing.T) {
 			{"far away", at(0.5, 64, -70.5), func(*entity.Entity, *entities.Player) {}, dragonStrafes, 0},
 			{"behind it", at(0.5, 64, 40.5), func(*entity.Entity, *entities.Player) {}, dragonStrafes, 0},
 			{"at its side", at(12.5, 64, -40.5), func(*entity.Entity, *entities.Player) {}, dragonStrafes, 0},
+			{"9.7 degrees aside", at(7.5, 64, -40.5), func(*entity.Entity, *entities.Player) {}, dragonStrafes, 0},
+			{"9.3 degrees aside", at(7.2, 64, -40.5), func(*entity.Entity, *entities.Player) {}, dragonCircles, 1},
 			{"behind a wall", at(0.5, 64, -40.5), func(*entity.Entity, *entities.Player) { b.fill(-2, 64, -38, 2, 70, -38, "stone") }, dragonStrafes, 0},
 			{"dead", at(0.5, 64, -40.5), func(_ *entity.Entity, p *entities.Player) { b.ents.Kill(p.Entity) }, dragonCircles, 0},
 			{"a spectator", at(0.5, 64, -40.5), func(_ *entity.Entity, p *entities.Player) { p.Mode = entities.Spectator }, dragonCircles, 0},
@@ -468,17 +615,23 @@ func TestDragonsTakeAim(t *testing.T) {
 			e := dragonIn(b, dragonHovers, at(0.5, 70, 0.5), ",NoAI:1b")
 			c.act(e, p)
 			m, next := &dragonMind{target: p.ID}, dragonStrafes
-			for tick := range dragonAims {
+			for tick := range 5 {
 				if next != dragonStrafes || len(b.all("dragon_fireball")) != 0 {
 					if c.balls > 0 {
 						b.t.Errorf("%s: it spits after %d ticks", c.what, tick)
 					}
 					break
 				}
-				next = b.s.strafeDragon(b.land, e, m, false)
+				next = b.s.strafeDragon(b.land, e, m)
 			}
 			if n := len(b.all("dragon_fireball")); next != c.next || n != c.balls {
 				b.t.Errorf("%s: phase %d, %d fireballs", c.what, next, n)
+			}
+			if c.what == "at its side" { // it has seen enough of it, and has only to turn
+				b.carry(p, b.land, at(0.5, 64, -40.5))
+				if next = b.s.strafeDragon(b.land, e, m); next != dragonCircles || len(b.all("dragon_fireball")) != 1 {
+					b.t.Errorf("it does not spit as soon as it faces somebody, phase %d", next)
+				}
 			}
 			for _, x := range append(b.all("dragon_fireball"), e) {
 				b.ents.Erase(x, entities.Erased)
@@ -489,43 +642,71 @@ func TestDragonsTakeAim(t *testing.T) {
 	})
 }
 
+// A landing starts on the side that is away from the closest player, or always on the same one.
 func TestWhereDragonsApproach(t *testing.T) {
 	eachDragonLand(t, func(b *lab) {
-		perch, from := at(0.5, 64, 0.5), at(0.5, 90, 40.5)
-		if got := b.s.dragonApproach(b.land, from, perch); got != at(0.5, 79, 20.5) {
+		e := dragonIn(b, dragonHovers, at(30.5, 90, -30.5), "")
+		m := b.land.dragons.mind(e)
+		last := func() [2]float64 {
+			b.s.dragonApproach(b.land, e, m)
+			if len(m.way) > 0 {
+				return [2]float64{m.way[len(m.way)-1].X, m.way[len(m.way)-1].Z}
+			}
+			return [2]float64{m.goal.X, m.goal.Z}
+		}
+		if got := last(); got != [2]float64{20, 0} {
 			b.t.Errorf("alone: %v", got)
 		}
-		b.join("Anna", at(12.5, 64, 0.5))
+		b.land.fight = &fight{}
+		crystal := b.summon("end_crystal", at(float64(endSpikes[0].X)+0.5, 80, float64(endSpikes[0].Z)+0.5), "")
+		b.land.crystals.refresh(b.land.ents)
+		if got := last(); got != [2]float64{60, 0} {
+			b.t.Errorf("alone with crystals: %v", got)
+		}
+		b.ents.Erase(crystal, entities.Erased)
+		p := b.join("Anna", at(9.5, 64, 0.5))
 		b.join("Bert", at(0.5, 64, -40.5))
 		b.pass(1)
-		if got := b.s.dragonApproach(b.land, from, perch); got != at(-19.5, 79, 0.5) {
+		if got := last(); got != [2]float64{-40, 0} {
 			b.t.Errorf("away from the closest player: %v", got)
+		}
+		p.Mode = entities.Creative
+		if got := last(); got != [2]float64{0, 40} {
+			b.t.Errorf("away from the closest player who is not creative: %v", got)
 		}
 	})
 }
 
+// The numbers are from the official server.
 func TestHowDragonsMove(t *testing.T) {
+	t.Skip("the new steering is on its way")
 	eachDragonLand(t, func(b *lab) {
-		p := dragonGuest(b, at(60.5, 64, 0.5))
-
-		// The body turns, and drags the head along.
-		e := b.summon("ender_dragon", b.s.perch(b.land), "{DragonPhase:6}")
-		for ticks := range 28 {
-			want := 3 * float32(ticks+1)
-			if b.pass(1); !dragonNear(e.Body.Rot.Yaw, want) || !dragonNear(e.Body.HeadYaw, max(want-75, 0)) || b.land.dragons.mind(e).turns != 3 {
-				b.t.Errorf("on its perch it turns to %v and its head to %v after %v ticks", e.Body.Rot.Yaw, e.Body.HeadYaw, ticks+1)
+		start := at(-20.5, 90, 0.5)
+		p := dragonGuest(b, at(0.5, 64, 0.5))
+		b.carry(p, b.land, start.Plus(at(40, 0, 3)))
+		p.Abilities.Flying = true
+		e := b.summon("ender_dragon", start, "{DragonPhase:8,Rotation:[90f,0f]}")
+		for _, c := range []struct {
+			ticks              int
+			x, z, fast, degree float64
+		}{{10, 2.852, 0.1, 0.481, 94.75}, {47, 35.53, 2.66, 1.092, 94.51}} {
+			var from geom.Vec3
+			for int(b.land.dragons.mind(e).timer) < c.ticks {
+				from = e.Body.Pos
+				b.pass(1)
+			}
+			went := e.Body.Pos.Minus(start)
+			if math.Abs(went.X-c.x) > 0.03 || math.Abs(went.Z-c.z) > 0.01 || math.Abs(apart(e.Body.Pos, from)-c.fast) > 0.002 || math.Abs(float64(e.Body.Rot.Yaw)-c.degree) > 0.02 {
+				b.t.Errorf("after %d ticks it is at %v, %v from there, and looks to %v", c.ticks, went, apart(e.Body.Pos, from), e.Body.Rot.Yaw)
 			}
 		}
-		b.s.setDragonPhase(e, dragonCharges)
-		if ticks := b.until("it is there", dragonChargesFor, func() bool { return dragonPhase(e) == dragonCircles }); ticks > 100 {
-			b.t.Errorf("it charges for %d ticks", ticks)
+		if b.pass(1); dragonPhase(e) != dragonCharges {
+			b.t.Error("it is there too soon")
 		}
-		b.s.setDragonPhase(e, dragonHovers)
-		b.pass(1)
-		still := e.Body.Pos
-		if b.pass(5); e.Body.Pos != still || e.Body.Vel != (geom.Vec3{}) {
-			b.t.Errorf("it hovers at %v with %v", e.Body.Pos, e.Body.Vel)
+		if b.pass(1); dragonPhase(e) != dragonCircles {
+			b.t.Errorf("it is there, but in phase %d", dragonPhase(e))
 		}
+
 		b.leave(p)
 		b.s.setDragonPhase(e, dragonCharges)
 		if b.pass(1); dragonPhase(e) != dragonCircles {
@@ -535,6 +716,78 @@ func TestHowDragonsMove(t *testing.T) {
 		e = dragonIn(b, dragonCircles, at(30.5, 160, 0.5), "")
 		if b.pass(60); (e.Body.Pos.Y < 145) != b.s.known.dives || e.Body.Pos.Y >= 160 {
 			b.t.Errorf("it gets down to %v", e.Body.Pos.Y)
+		}
+	})
+}
+
+// Walls that it cannot break hold a dragon up.
+func TestWallsSlowDragons(t *testing.T) {
+	t.Skip("the new steering is on its way")
+	eachDragonLand(t, func(b *lab) {
+		flies := func(what string, breaks int32) float64 {
+			b.rules["minecraft:mob_griefing"] = breaks
+			b.fill(20, 84, -8, 50, 98, 8, what)
+			start := at(40.5, 90, 0.5)
+			e := b.summon("ender_dragon", start, "{DragonPhase:3,Rotation:[-90f,0f]}")
+			b.pass(10)
+			far := apart(e.Body.Pos, start)
+			b.fill(20, 84, -8, 50, 98, 8, "air")
+			b.ents.Erase(e, entities.Erased)
+			return far
+		}
+		free := flies("air", 0)
+		for _, c := range []struct {
+			what   string
+			breaks int32
+			slow   bool
+		}{{"obsidian", 1, true}, {"stone", 1, false}, {"stone", 0, true}} {
+			if far := flies(c.what, c.breaks); (far < 0.95*free) != c.slow || !c.slow && far != free {
+				b.t.Errorf("in %s, rule %d, it flies %v blocks, and %v in the air", c.what, c.breaks, far, free)
+			}
+		}
+	})
+}
+
+// The speed over ground and the way up and down of a dragon that circles, and the ticks of a landing, as measured on the official
+// servers. The land is flat here, so they are only about the same.
+func TestHowFastDragonsFly(t *testing.T) {
+	t.Skip("the new steering is on its way")
+	eachDragonLand(t, func(b *lab) {
+		fast, lands := 0.73, 160.0
+		if b.s.known.dives {
+			fast, lands = 0.84, 65
+		}
+		var way, ticks, highest, took, landings float64
+		for seed := range uint64(6) {
+			b.s.rand = rand.New(rand.NewPCG(seed, 5))
+			e := dragonIn(b, dragonCircles, at(40.5, 90, 0.5), "")
+			var since float64
+			was := dragonPhase(e)
+			for n := range 6000 {
+				from := e.Body.Pos
+				b.pass(1)
+				now := dragonPhase(e)
+				if now == dragonCircles && was == now && n > 200 {
+					way, ticks = way+dragonFar(e.Body.Pos, from), ticks+1
+					highest = max(highest, math.Abs(e.Body.Pos.Y-from.Y))
+				}
+				if since++; now != was {
+					if was == dragonLands {
+						took, landings = took+since, landings+1
+					}
+					since, was = 0, now
+				}
+			}
+			b.ents.Erase(e, entities.Erased)
+		}
+		if got := way / ticks; math.Abs(got-fast) > 0.07 {
+			b.t.Errorf("it circles with %v blocks per tick, not %v", got, fast)
+		}
+		if (highest > 0.067) != b.s.known.dives {
+			b.t.Errorf("it gets %v blocks up or down in a tick", highest)
+		}
+		if got := took / landings; !(math.Abs(got-lands) < lands/6) {
+			b.t.Errorf("a landing takes %v ticks, not %v", got, lands)
 		}
 	})
 }

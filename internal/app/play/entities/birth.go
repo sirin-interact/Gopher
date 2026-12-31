@@ -42,11 +42,9 @@ func (s *Entities) newLogic(e *entity.Entity) *Mob {
 	m := &Mob{Living: newLiving(s.data, e.Type), kind: s.kinds[e.Type], reins: reins{driven: neverDriven}}
 	m.mind.dice, m.mind.noted, m.awake, m.wild = dice(s.rand.Uint64()), -1, s.clock, true
 	e.Logic = m
+	e.SetInt(s.known.air, m.Air)
 	_, m.eyes = s.Types.Size(e.Type, e.Body.Pose, false)
 	if m.kind != nil {
-		if m.kind.calls > 0 && !m.kind.prompt {
-			m.mind.quiet = -m.mind.dice.below(m.kind.calls)
-		}
 		if m.kind.nature != nil {
 			m.Nature = m.kind.nature()
 		}
@@ -143,18 +141,9 @@ type price struct {
 	item item.Stack
 }
 
-// paid takes the item away, and is false when the player has gone. It is asked when nobody can refuse any more, but before anybody can react to
-// what is paid for: a listener may kill or kick the player, whose items lie around or are saved then.
-func (x *price) paid() bool {
-	if x == nil {
-		return true
-	}
-	if x.by.gone() {
-		return false
-	}
-	x.by.use(x.slot, x.item)
-	return true
-}
+// paid takes the item away, and is false when the player has gone or has the item no longer. It is asked when nobody can refuse any more, but before
+// anybody can react to what is paid for: a listener may kill or kick the player, whose items lie around or are saved then, or put the item elsewhere.
+func (x *price) paid() bool { return x == nil || !x.by.gone() && x.by.use(x.slot, x.item) }
 
 // gone reports whether nobody is there any more who could pay.
 func (p *Player) gone() bool { return p.Dead() || !alive(p.Entity) }
@@ -220,9 +209,11 @@ func (s *Entities) finish(e *entity.Entity, l *tick.Level, why Reason) {
 
 func (s *Entities) finishOneOf(e *entity.Entity, l *tick.Level, why Reason, lot float64) {
 	m := e.Logic.(*Mob)
-	m.Modify(s.known.followRange, out.Modifier{Key: bonusKey, Amount: (s.rand.Float64() - s.rand.Float64()) * sightBonus, Op: addBase}, false)
-	if s.rand.Float64() < leftHanded {
-		e.Extra.PutBool("LeftHanded", true)
+	if m.kind == nil || !m.kind.alike {
+		m.Modify(s.known.followRange, out.Modifier{Key: bonusKey, Amount: (s.rand.Float64() - s.rand.Float64()) * sightBonus, Op: addBase}, false)
+		if s.rand.Float64() < leftHanded {
+			e.Extra.PutBool("LeftHanded", true)
+		}
 	}
 	at := blockAt(e.Body.Pos)
 	biome := registry.None

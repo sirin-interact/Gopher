@@ -241,6 +241,9 @@ func storing(class string, b behavior) behavior {
 	return b
 }
 
+// Unrolled reports whether the loot of a container still waits for the first look. What it was filled from is no loot of its item.
+func (d *Storage) Unrolled() bool { return d.table != "" }
+
 // peek returns a container as it is, with its loot still hidden.
 func (l *level) peek(p pos) *Storage {
 	if e := l.entity(p); e != nil {
@@ -253,7 +256,7 @@ func (l *level) peek(p pos) *Storage {
 // unrolled reports whether the loot of a container still waits for the first look.
 func (l *level) unrolled(p pos) bool {
 	d := l.peek(p)
-	return d != nil && d.table != ""
+	return d != nil && d.Unrolled()
 }
 
 func (l *level) isVacant(p pos) bool {

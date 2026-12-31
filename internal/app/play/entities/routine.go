@@ -31,7 +31,7 @@ const (
 	wayThere  = 600 // ticks that a villager without players around has to get to where its duty calls it, before it rests
 
 	roamPace  = 0.5
-	roamOdds  = 33 // a villager without anything to do begins to stroll in one of so many thoughts
+	roamOdds  = 37 // a villager without anything to do begins to stroll in one of so many thoughts
 	nightOdds = 22 // the same at night, when it has no bed
 	roamSide  = 10 // blocks
 	roamSwims = 15 // blocks in water

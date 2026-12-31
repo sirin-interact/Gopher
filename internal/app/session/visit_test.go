@@ -329,3 +329,48 @@ func TestVisitorsWaitForTheirLand(t *testing.T) {
 	}
 	v.Over(errors.New("gone"))
 }
+
+// TestNewerDataOfThoseWhoWait: a plugin takes something out of the inventory of somebody who is about to come in.
+func TestNewerDataOfThoseWhoWait(t *testing.T) {
+	left := time.Duration(0)
+	r := newRig(t, func(o *Options) { o.Left = func() time.Duration { return left } })
+	r.passage.cost = time.Millisecond // so that nobody comes in for now
+	a := r.attempt("Steve")
+	r.PutSaved(a.Profile.ID, nbt.NewCompound().Put("x", 11.0))
+	for _, visits := range []bool{false, true} {
+		r.admit(a)
+		if visits {
+			v, prepare := r.visit(a, false)
+			if err := prepare(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			v.Over(nil)
+		}
+		joined := make(chan error, 1)
+		go func() {
+			_, err := r.Join(context.Background(), &nobody{remote: a.Remote}, port.Player{Profile: a.Profile})
+			joined <- err
+		}()
+		waitFor(t, "the join", func() bool { r.loop.pump(); return len(r.passage.in) == 1 })
+		x := map[bool]float64{false: 22, true: 33}[visits]
+		if !r.Keep(a.Profile.ID, nbt.NewCompound().Put("x", x)) {
+			t.Fatal("Steve is here already")
+		}
+		left = time.Second
+		waitFor(t, "Steve", func() bool { r.loop.pump(); return len(joined) == 1 })
+		if err := <-joined; err != nil {
+			t.Fatal(err)
+		}
+		steve := r.ByName("Steve")
+		if at := steve.Body().Body.Pos.X; at != x {
+			t.Errorf("visited %t: Steve comes in with old data, at %v", visits, at)
+		}
+		left = 0
+		steve.Kick(text.Plain("bye"))
+		r.loop.pump()
+		r.passage.cost = time.Millisecond
+	}
+	if n := len(r.saves.loans); n != 0 {
+		t.Errorf("%d loans are left", n)
+	}
+}

@@ -24,7 +24,7 @@ type Zoglin struct {
 
 func zoglins(lore *netherLore) *species {
 	k := monster("zoglin", []goal{strikesBack(1, false), huntsAny(2, 2*huntOdds, &lore.everyone, nil), huntsPlayers(2, nil)},
-		[]goal{fights(2, 1, nil), zoglinHatesStands(3), heels(4, 1), netherRoams(5, 0.4)})
+		[]goal{fights(2, 1, nil), zoglinHatesStands(3), netherRoams(5, 0.4)})
 	k.gills = true
 	k.nature = func() nature { return &Zoglin{} }
 	k.act = livesAsZoglin
@@ -84,7 +84,6 @@ func zoglinHatesStands(rank int8) goal {
 			}
 			return true
 		})
-		t.m.mind.retry = 0
 		return x.stand != 0
 	}, stay: func(t *thought) bool { return hated(t) != nil }, run: func(t *thought) {
 		m, o := &t.m.mind, hated(t)
@@ -95,9 +94,7 @@ func zoglinHatesStands(rank int8) goal {
 			return
 		}
 		t.lookAtEntity(o, 30)
-		if !t.odd() {
-			t.chase(o, 1, 0)
-		}
+		t.chase(o, 1, 0)
 		if m.rest == 0 && t.reaches(o) && t.sees(o) {
 			m.rest = strikePause
 			t.plan(deed{do: strikes, other: o.ID})

@@ -167,21 +167,25 @@ func (x *Projectile) bind(s *Entities, l *tick.Level, id entity.ID) {
 const flightStep = 0.4 // blocks between two looks for a portal
 
 // gateAhead returns the place where a projectile gets into a portal in this tick.
-func (w *worker) gateAhead(from, speed geom.Vec3) (at geom.Vec3, ok bool) {
+func (w *worker) gateAhead(from, speed geom.Vec3, height float64) (at geom.Vec3, ok bool) {
 	steps := math.Ceil(math.Sqrt(speed.Squared()) / flightStep)
 	last := blockAt(from)
+	state, _ := w.room.Blocks.Get(last)
+	flat := w.s.touches[w.s.data.States[state].Block].flat
 	for i := 1.0; i <= steps; i++ {
 		at = plus(from, overlay(speed, i/steps, i/steps, i/steps))
-		p := blockAt(at)
-		if p == last {
-			continue
+		if p := blockAt(at); p != last {
+			last = p
+			state, _ := w.room.Blocks.Get(p)
+			t := &w.s.touches[w.s.data.States[state].Block]
+			if flat = t.flat; t.gate && !flat {
+				return at, true
+			} else if w.s.data.States[state].Collision != 0 {
+				return at, false
+			}
 		}
-		last = p
-		state, _ := w.room.Blocks.Get(p)
-		if t := &w.s.touches[w.s.data.States[state].Block]; t.gate {
+		if flat && inEndPortal(last, at.Y, at.Y+height) {
 			return at, true
-		} else if w.s.data.States[state].Collision != 0 {
-			return at, false
 		}
 	}
 	return at, false
@@ -269,7 +273,7 @@ func (x *Projectile) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.
 		return dst // it waits for the chunk
 	}
 	x.turn(b, speed)
-	if gate, ok := w.gateAhead(b.Pos, speed); ok {
+	if gate, ok := w.gateAhead(b.Pos, speed, float64(b.Size.Height)); ok {
 		b.Pos = gate
 		return append(dst, tick.Intent{Kind: tick.Custom, Do: x.passes})
 	}
@@ -365,13 +369,17 @@ func (x *Projectile) buried(w *worker, p geom.Vec3) bool {
 
 // turn lets a projectile look a little more to where it flies. Fireballs, skulls and wind charges look the other way round.
 func (x *Projectile) turn(b *entity.Body, speed geom.Vec3) {
-	yaw := float32(math.Atan2(speed.X, speed.Z) * 180 / math.Pi)
-	pitch := float32(math.Atan2(speed.Y, math.Hypot(speed.X, speed.Z)) * 180 / math.Pi)
+	to := heading(speed)
 	if x.flight.push > 0 || x.flight.gusts {
-		yaw, pitch = 180-yaw, -pitch
+		to = geom.Rot{Yaw: 180 - to.Yaw, Pitch: -to.Pitch}
 	}
-	b.Rot.Yaw = lerpAngle(b.Rot.Yaw, yaw)
-	b.Rot.Pitch = lerpAngle(b.Rot.Pitch, pitch)
+	b.Rot.Yaw = lerpAngle(b.Rot.Yaw, to.Yaw)
+	b.Rot.Pitch = lerpAngle(b.Rot.Pitch, to.Pitch)
+}
+
+// heading is how shots look that fly with a speed, which is not how beings look.
+func heading(speed geom.Vec3) geom.Rot {
+	return geom.Rot{Yaw: float32(math.Atan2(speed.X, speed.Z) * 180 / math.Pi), Pitch: float32(math.Atan2(speed.Y, math.Hypot(speed.X, speed.Z)) * 180 / math.Pi)}
 }
 
 func lerpAngle(from, to float32) float32 { return between180(to - turnRest*between180(to-from)) }
@@ -460,7 +468,7 @@ func (x *Projectile) first(w *worker, e *entity.Entity, from, to geom.Vec3, shoo
 	if x.dealt {
 		return nil, 0
 	}
-	area := entity.Grow(sweptBox(e.Body.Box(), geom.Vec3{X: to.X - from.X, Y: to.Y - from.Y, Z: to.Z - from.Z}), 1, 1, 1)
+	area := reachable(e.Body.Box(), geom.Vec3{X: to.X - from.X, Y: to.Y - from.Y, Z: to.Z - from.Z})
 	share = math.Inf(1)
 	w.room.ents.Around(area, func(o *entity.Entity) bool {
 		if o == e || !x.away && shooter != nil && (o == shooter || o.Vehicle != 0 && o.Vehicle == shooter.Vehicle || o.Vehicle == shooter.ID) || !hittable(o) && !slices.ContainsFunc(obstacles, w.s.Types.Info(o.Type).Is) || x.flight.clears(o) || slices.Contains(x.struck, o.ID) {
@@ -507,7 +515,8 @@ func (x *Projectile) settle(s *Entities, e *entity.Entity) {
 
 const (
 	arrowCrit = 1
-	arrowFree = 2 // flies through blocks
+	arrowFree = 2          // flies through blocks
+	arrowTint = 0xFF000000 // the color of an arrow covers all of it
 )
 
 // impacts lets a projectile act on what it ran into.
@@ -599,9 +608,9 @@ func (s *Entities) grounded(r *room, e *entity.Entity, x *Projectile, h *Impact)
 	}
 }
 
-// tellKill is for the advancements about crossbows, which count the beings of one arrow.
+// tellKill is for the advancements that count the beings of one arrow, whatever it was shot with.
 func (s *Entities) tellKill(x *Projectile, o, by *entity.Entity) {
-	if by == nil || x.Weapon.Count <= 0 || s.data.Items[x.Weapon.Item].Key != "minecraft:crossbow" {
+	if by == nil {
 		return
 	}
 	if l := LivingOf(o); l != nil && l.Dead() {
@@ -629,7 +638,7 @@ func (s *Entities) pierce(r *room, e *entity.Entity, x *Projectile, o *entity.En
 	}
 	pace := math.Sqrt(speed.X*speed.X + speed.Y*speed.Y + speed.Z*speed.Z)
 	by := s.shooterOf(e, x)
-	src := Source{Type: s.Damage(arrowHit).Type, By: by, Direct: e}
+	src := Source{Type: s.Damage(arrowHit).Type, By: by, Direct: e, alone: by == nil}
 	if x.flight.kept {
 		src.Type = s.Damage(tridentHit).Type
 	}

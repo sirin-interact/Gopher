@@ -13,14 +13,8 @@ import (
 )
 
 const (
-	foxNods      = 40 // ticks between two tries to fall asleep
-	foxListens   = 20 // ticks between two looks around while it sleeps
-	foxEars      = 12 // blocks
-	foxEarsUp    = 6
-	foxShadeWait = 100
-	foxShadeSide = 10 // blocks
-	foxShadeUp   = 3
-	foxShadePace = 0.8
+	foxEars   = 12 // blocks
+	foxEarsUp = 6
 
 	foxRestOdds  = 50
 	foxRestLeast = 80 // ticks in which it looks at one side
@@ -43,20 +37,19 @@ const (
 	foxFetchWait = 20
 	foxSpitDelay = 40
 
-	foxHungry   = 600 // ticks until it eats what it has in its mouth
-	foxChews    = 560
+	foxHungry   = 601 // ticks until it eats what it has in its mouth
+	foxChews    = 561
 	foxChewOdds = 10
 
 	foxScreams     = 16 // blocks to the closest player, at least
-	foxHeardFrom   = 32
-	foxScreamOdds  = 600
+	foxScreamOdds  = 10 // one of so many calls
 	foxScreamForce = 2
 )
 
 // foxLives is what a fox does in every tick.
 func foxLives(t *thought) {
-	x, m := foxOf(t.m), t.m
-	x.eager, x.wary = max(x.eager-1, 0), max(x.wary-1, 0)
+	x := foxOf(t.m)
+	x.wary = max(x.wary-1, 0)
 	if now, ok := t.e.Meta[x.finds.foxFlags].(int8); ok && uint8(now) != x.shown {
 		t.plan(deed{do: foxAdopts})
 	} else {
@@ -69,12 +62,7 @@ func foxLives(t *thought) {
 	}
 	x.eats(t)
 	t.foxGathers()
-	if x.bits&foxSleeps != 0 {
-		return
-	}
-	if far := foxAway(t); t.w.room.darkness >= sunset && far > foxScreams*foxScreams && far <= foxHeardFrom*foxHeardFrom && m.mind.dice.below(foxScreamOdds) == 0 {
-		t.plan(deed{do: foxScreeches})
-	}
+	x.alone = t.w.room.darkness >= sunset && foxAway(t) > foxScreams*foxScreams
 }
 
 // foxAdopts takes over what somebody else has set in the flags of a fox since they were shown.
@@ -92,10 +80,6 @@ func foxShows(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	s.settles(e, m, foxOf(m).bits&foxSits != 0)
 }
 
-func foxScreeches(s *Entities, e *entity.Entity, _ *Mob, _ *deed) {
-	s.play(e, "minecraft:entity.fox.screech", foxScreamForce, s.voice(), true)
-}
-
 // --- sleep --------------------------------------------------------------------------------------------------------------
 
 func foxIdles(t *thought) bool {
@@ -103,35 +87,32 @@ func foxIdles(t *thought) bool {
 	return t.prey() == nil && foxOf(m).wary == 0 && m.Love <= 0 && m.fluids.Water <= 0 && t.b.OnGround
 }
 
-func foxDrowsy(t *thought) bool {
-	return t.w.room.sunny && foxIdles(t)
-}
-
-// foxNaps lets a fox sleep by day where it does not see the sky and nobody is around whom it minds.
+// foxNaps lets a fox sleep.
 func foxNaps(rank int8) goal {
-	safe := func(t *thought) bool { return foxDrowsy(t) && !t.w.room.Open(blockAt(t.b.Pos)) }
 	return goal{name: "fox_sleep", rank: rank, uses: walks | looks | jumps, begin: func(t *thought) bool {
-		if !safe(t) {
-			return false
-		}
-		return foxOf(t.m).bits&foxSleeps != 0 || (t.e.Age+int32(t.e.ID))%foxNods == 0 && !foxMinds(t)
-	}, stay: func(t *thought) bool {
-		return safe(t) && ((t.e.Age+int32(t.e.ID))%foxListens != 0 || !foxMinds(t))
-	}, run: func(t *thought) {
+		return foxOf(t.m).day.fallsAsleep(t)
+	}, stay: func(t *thought) bool { return foxOf(t.m).day.sleepsOn(t) }, run: func(t *thought) {
 		t.halt()
 		foxOf(t.m).poses(foxSleeps)
 	}, end: func(t *thought) { foxOf(t.m).poses(0) }}
 }
 
-// foxMinds reports whether anybody is close to a fox that keeps it awake.
+// foxMinds reports whether anybody but another fox is so close to a fox that it does not rest, seen or not.
 func foxMinds(t *thought) (found bool) {
 	x := foxOf(t.m)
 	t.w.room.ents.Around(entity.Grow(t.b.Box(), foxEars, foxEarsUp, foxEars), func(o *entity.Entity) bool {
+		l := LivingOf(o)
+		if l == nil {
+			return true
+		}
+		if reach := max(foxEars*t.shows(o, l), leastSight); between(o.Body.Pos, t.b.Pos) > reach*reach {
+			return true
+		}
 		switch l := o.Logic.(type) {
 		case *Player:
 			found = !l.Dead() && l.Mode != Creative && l.Mode != Spectator && !x.trusts(o.UUID) && !o.Flag(t.w.s.known.flags, flagSneaking)
 		case *Mob:
-			found = contains(x.finds.foxMinds, o.Type) && !l.Dead() && !petTame(o)
+			found = o.Type != t.e.Type && !l.Dead() && !petTame(o)
 		case *Stand:
 			found = true
 		}
@@ -140,21 +121,11 @@ func foxMinds(t *thought) (found bool) {
 	return found
 }
 
-// foxSeeksShade takes a fox by day to a place below something.
+// foxSeeksShade lets a fox run out of the sun.
 func foxSeeksShade(rank int8) goal {
 	return goal{name: "fox_seek_shelter", rank: rank, uses: walks, begin: func(t *thought) bool {
-		here := blockAt(t.b.Pos)
-		if (t.e.Age+int32(t.e.ID))%foxShadeWait != 0 || !foxDrowsy(t) || !t.w.room.Open(here) || !t.mayLook() {
-			return false
-		}
-		d := &t.m.mind.dice
-		for range placeTries {
-			p := t.w.paths.Ground(geom.BlockPos{X: here.X + d.spread(foxShadeSide), Y: here.Y + d.spread(foxShadeUp), Z: here.Z + d.spread(foxShadeSide)}, 2*foxShadeUp)
-			if t.w.paths.Stands(p) && !t.w.room.Open(p) {
-				return t.leave(middle(p), foxShadePace)
-			}
-		}
-		return false
+		to, pace, ok := foxOf(t.m).day.seeksShade(t)
+		return ok && t.leave(to, pace)
 	}, stay: walking, end: halts}
 }
 
@@ -162,7 +133,7 @@ func foxSeeksShade(rank int8) goal {
 func foxRests(rank int8) goal {
 	return goal{name: "fox_perch_and_search", rank: rank, uses: walks | looks | jumps, begin: func(t *thought) bool {
 		x, d := foxOf(t.m), &t.m.mind.dice
-		if !foxIdles(t) || x.bits&foxSits == 0 && d.below(foxRestOdds) != 0 {
+		if !foxIdles(t) || x.bits&foxSits == 0 && (d.below(foxRestOdds) != 0 || foxMinds(t)) {
 			return false
 		}
 		x.rests, x.turns = 0, foxRestTurns+d.below(foxRestTurns+1)
@@ -176,7 +147,7 @@ func foxRests(rank int8) goal {
 			sin, cos := math.Sincos(2 * math.Pi * m.dice.share())
 			x.rests, x.turns, m.glance = foxRestLeast+m.dice.below(foxRestMore), x.turns-1, geom.Vec3{X: cos, Y: float64(t.m.eyes), Z: sin}
 		}
-		t.lookAt(plus(t.b.Pos, m.glance), headTurn)
+		t.lookAt(plus(t.b.Pos, m.glance), mostHeadTurn)
 		t.halt()
 		x.poses(foxSits)
 	}, end: func(t *thought) { foxOf(t.m).poses(0) }}
@@ -189,8 +160,8 @@ func foxVisits(rank int8, pace float64) goal {
 		if t.w.room.darkness < sunset || !foxIdles(t) || d.below(foxVisitOdds) != 0 || !t.mayLook() {
 			return false
 		}
-		home := t.w.room.closestClaim(here, foxVisitFrom)
-		if home == nil {
+		home, ok := t.w.room.closestClaim(here, foxVisitFrom)
+		if !ok {
 			return false
 		}
 		aside := math.Pi / 3
@@ -203,18 +174,18 @@ func foxVisits(rank int8, pace float64) goal {
 	}, stay: walking, end: halts}
 }
 
-// closestClaim returns the closest place that a villager has claimed, nil for none within reach.
-func (r *room) closestClaim(at geom.Vec3, reach float64) (home *geom.Vec3) {
+// closestClaim returns the closest place within reach that a villager has claimed.
+func (r *room) closestClaim(at geom.Vec3, reach float64) (home geom.Vec3, found bool) {
 	around, least := reach+claimReach, reach*reach
 	r.ents.InBox(entity.Grow(geom.AABB{Min: at, Max: at}, around, around, around), func(o *entity.Entity) bool {
 		for _, claim := range ClaimsOf(o) {
 			if p := middle(claim.Pos); claim.Dim == r.Dim.Key && between(p, at) < least {
-				home, least = &p, between(p, at)
+				home, least, found = p, between(p, at), true
 			}
 		}
 		return true
 	})
-	return home
+	return home, found
 }
 
 // --- berries ------------------------------------------------------------------------------------------------------------
@@ -384,9 +355,11 @@ func foxTakes(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 // foxHolds puts something into the mouth of a fox. What was there is gone.
 func (s *Entities) foxHolds(e *entity.Entity, m *Mob, st item.Stack) {
 	foxOf(m).chewed = 0
-	if s.rearm(e, m, MainHand, item.Stack{}); st.Count > 0 {
-		s.equip(e, m, MainHand, st)
+	if st.Count > 0 {
+		SetDropChance(e, MainHand, alwaysDropped)
+		m.Stays = true
 	}
+	s.rearm(e, m, MainHand, st)
 	s.noise(e, noise.Action)
 }
 
@@ -442,19 +415,20 @@ func foxEats(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	}
 }
 
-// foxVanishes takes a fox that has eaten a chorus fruit to the ground somewhere around it.
+// foxVanishes takes a fox that has eaten a chorus fruit less than a block above the ground somewhere around it.
 func (s *Entities) foxVanishes(e *entity.Entity, diameter float64) {
 	r, from := s.roomOf(e), e.Body.Pos
 	for range scatterTries {
 		at := geom.Vec3{X: from.X + (s.rand.Float64()-0.5)*diameter, Y: from.Y + (s.rand.Float64()-0.5)*diameter, Z: from.Z + (s.rand.Float64()-0.5)*diameter}
 		spot, ok := s.landing(r, r.space, e.Body.Size, at)
-		if !ok {
+		if spot.Y += at.Y - math.Floor(at.Y); !ok || !r.space.Free(e.Body.Size.At(spot), entity.Stance{}) {
 			continue
 		}
 		if s.Dismount(e); !s.in(r, e) {
 			return
 		}
 		if o := s.Teleport(e, Place{Level: r.Level, Pos: spot, Rot: e.Body.Rot}, "CONSUMABLE_EFFECT"); o != nil {
+			s.jumped(o, r.Level, blockAt(from), "PARTICLES_CONSUME_EFFECT_TELEPORT")
 			s.play(o, "minecraft:entity.fox.teleport", 1, 1, true)
 		}
 		return

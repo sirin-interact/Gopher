@@ -12,6 +12,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/port"
+	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
@@ -74,7 +75,7 @@ func (g *guest) Remote() netip.AddrPort { return g.remote }
 
 func (g *guest) Close(reason text.Text) {
 	if reason.Value == nil {
-		reason = translate("multiplayer.disconnect.generic")
+		reason = command.Translate("multiplayer.disconnect.generic")
 	}
 	g.end(&Refusal{Message: reason})
 }

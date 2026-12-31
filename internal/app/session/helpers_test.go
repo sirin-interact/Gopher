@@ -119,6 +119,7 @@ type game struct {
 	floats bool
 	mode   int8
 	force  func(*Player) int8
+	enters func(*entity.Entity) // while a player comes into the world
 	moved  atomic.Int32
 	broken bool
 	cursed entity.ID // whose data cannot be collected
@@ -208,6 +209,9 @@ func (g *game) Join(e *entity.Entity, at Place) {
 	g.edit(e, func(b *entity.Body) { b.Pos, b.Rot, b.HeadYaw = at.Pos, at.Rot, at.Rot.Yaw })
 	e.Dim = at.Level.Dim.Key
 	at.Level.Ents.Add(e)
+	if g.enters != nil {
+		g.enters(e)
+	}
 }
 
 func (g *game) Move(e *entity.Entity, to Place) *tick.Level {
@@ -289,6 +293,7 @@ type events struct {
 	ping        func(context.Context)
 	preLogin    func(port.LoginAttempt, *port.Admission) error
 	login       func(port.LoginAttempt, *port.Admission)
+	settling    func(*Player, *Place)
 	joined      func(*Player, *text.Text)
 	left        func(*Player, *text.Text)
 	kicking     func(*Player, *text.Text) bool
@@ -346,6 +351,11 @@ func (e *events) PreLogin(_ context.Context, a port.LoginAttempt, v *port.Admiss
 func (e *events) Login(a port.LoginAttempt, v *port.Admission) {
 	if e.login != nil {
 		e.login(a, v)
+	}
+}
+func (e *events) Settling(p *Player, to *Place) {
+	if e.settling != nil {
+		e.settling(p, to)
 	}
 }
 func (e *events) Joined(p *Player, m *text.Text) {

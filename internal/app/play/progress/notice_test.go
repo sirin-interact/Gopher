@@ -54,7 +54,7 @@ func (s *scene) enter(name string) *person {
 func (s *scene) noticed(p *person) []string {
 	st, list := s.players[p.ID], []string{}
 	for i, c := range s.tree.criteria {
-		if at := int32(i); st.queued[at] || st.met[at] != 0 {
+		if at := int32(i); st.queued[at] > 0 || st.met[at] != 0 {
 			list = append(list, string(c.of.Name))
 		}
 	}
@@ -156,8 +156,8 @@ func TestWants(t *testing.T) {
 	s.Happened(p.Player, "minecraft:no_such_thing", Happening{})
 	s.Happened(p.Player, "minecraft:slept_in_bed", Happening{})
 	s.Happened(p.Player, "minecraft:slept_in_bed", Happening{})
-	if len(st.pending) != 1 {
-		t.Errorf("%d criteria wait after the same thing happened twice", len(st.pending))
+	if len(st.pending) != 2 {
+		t.Errorf("%d times wait after the same thing happened twice", len(st.pending))
 	}
 	s.expect(p, "after sleeping", "sleep", "slept") // the second one it had before
 
@@ -212,7 +212,7 @@ func TestHappenedUsesTheLists(t *testing.T) {
 func TestOccasion(t *testing.T) {
 	const cow = `{"type":"minecraft:entity_properties","entity":"this","predicate":{"type":"minecraft:cow","distance":{"horizontal":{"min":9}}}}`
 	s := noticing(t, map[string][2]string{
-		"entity": {"player_interacted_with_entity", `{"entity":` + cow + `}`}, "partner": {"player_interacted_with_entity", `{"bystander":` + cow + `}`},
+		"entity": {"player_interacted_with_entity", `{"entity":` + cow + `}`}, "partner": {"player_interacted_with_entity", `{"zombie":` + cow + `}`},
 		"child": {"player_interacted_with_entity", `{"child":` + cow + `}`}, "victims": {"player_interacted_with_entity", `{"victims":[` + cow + `,` + cow + `]}`},
 		"here":    {"player_interacted_with_entity", `{"location":{"type":"minecraft:location_check","predicate":{"block":{"blocks":"stone"}}}}`},
 		"tool":    {"player_interacted_with_entity", `{"location":{"type":"minecraft:match_tool","predicate":{"items":"stick"}}}`},

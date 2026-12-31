@@ -99,7 +99,12 @@ func TestTrialSpawners(t *testing.T) {
 			for _, e := range mobs() {
 				s.crowd.Remove(nil, e)
 			}
-			s.run(300)
+			for range 300 {
+				before := s.crowd.dropped["book"]
+				if s.run(1); s.crowd.dropped["book"] != before { // as after a restart, which must not begin the rewards again
+					s.b.SetEntityData(s.l.Level, at, s.b.EntityData(s.l.Level, at))
+				}
+			}
 		}
 		if n := len(s.crowd.hatched); n != 6 {
 			t.Errorf("%d mobs altogether", n)

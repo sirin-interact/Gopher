@@ -256,19 +256,25 @@ public final class RareStates {
 
         private OfJukebox() {}
 
+        /** What counts is the record in the world. The one that a copy has seen may be gone. */
         public static boolean startPlaying(HostBlockState self) {
-            if (((Compound) self.field(RECORD)).isEmpty()) {
+            HostBlockState real = self.hasPlace() ? BlockStates.inWorld(self) : self;
+            if (real == null || ((Compound) real.field(RECORD)).isEmpty()) {
                 return false;
             }
-            self.field(TICKS, 0L);
-            return !self.isSnapshot() || self.update(true, false);
+            real.field(TICKS, 0L);
+            if (self != real) {
+                self.field(TICKS, 0L);
+            }
+            return true;
         }
 
         public static void stopPlaying(HostBlockState self) {
-            self.field(TICKS, Compound.EMPTY);
-            if (self.isSnapshot()) {
-                self.update(true, false);
+            HostBlockState real = BlockStates.inWorld(self);
+            if (real != null) {
+                real.field(TICKS, Compound.EMPTY);
             }
+            self.field(TICKS, Compound.EMPTY);
         }
 
         public static boolean eject(HostBlockState self) {
@@ -325,20 +331,23 @@ public final class RareStates {
         }
 
         public static List<Bee> releaseEntities(HostBlockState self) {
+            HostBlockState hive = BlockStates.inWorld(self); // some may have left since the copy was made
+            if (hive == null) {
+                return List.of();
+            }
             Block block = self.getBlock();
             BlockData data = self.getBlockData();
-            Location out = block.getRelative(data instanceof Directional hive ? hive.getFacing() : BlockFace.UP)
+            Location out = block.getRelative(data instanceof Directional front ? front.getFacing() : BlockFace.UP)
                     .getLocation().add(0.5, 0.25, 0.5);
             List<Bee> released = new ArrayList<>();
-            for (Object each : Nbt.list(self.field(BEES))) {
+            List<Object> bees = Nbt.list(hive.field(BEES));
+            hive.field(BEES, Compound.EMPTY);
+            self.field(BEES, Compound.EMPTY);
+            for (Object each : bees) {
                 Compound saved = ((Compound) each).compound("entity_data");
                 if (saved != null) {
                     released.add((Bee) Spawner.spawn(out, EntityType.BEE, saved.without("id"), null, SpawnReason.BEEHIVE));
                 }
-            }
-            self.field(BEES, Compound.EMPTY);
-            if (self.isSnapshot()) {
-                self.update(true, false);
             }
             return released;
         }

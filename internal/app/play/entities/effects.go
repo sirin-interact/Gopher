@@ -232,13 +232,17 @@ func lasts(a, b int32) bool { return a == Endless && b != Endless || b != Endles
 // AddEffect lets an effect work on a being. It returns false when nothing changes. by may be nil.
 func (s *Entities) AddEffect(e *entity.Entity, x Effect, why Dose, by *entity.Entity) bool {
 	l := LivingOf(e)
-	if l == nil || l.Dead() || !alive(e) || !s.isEffect(x.ID) || x.Ticks == 0 || x.Ticks < Endless || s.immune(e, x.ID) {
+	if l == nil || !alive(e) || !s.isEffect(x.ID) || x.Ticks == 0 || x.Ticks < Endless || s.immune(e, x.ID) {
+		return false
+	}
+	dead := l.Dead()
+	if dead && (isPlayer(e) || why != ByHit && why != ByArrow) { // blows and arrows give theirs also to the mobs that they kill
 		return false
 	}
 	x.Level, x.Flags = min(max(x.Level, 0), mostLevel), x.Flags&(Ambient|Visible|Icon)
 	was, had := l.effect(x.ID)
 	yields := had && l.ailment(x.ID).yields(x)
-	if replaces, ok := s.env.Listener.Afflicting(e, was, x, Affliction{Why: why, By: by}, yields); !ok || yields && !replaces || l.Dead() || !alive(e) {
+	if replaces, ok := s.env.Listener.Afflicting(e, was, x, Affliction{Why: why, By: by}, yields); !ok || yields && !replaces || l.Dead() != dead || !alive(e) {
 		return false
 	}
 	now := l.ailment(x.ID)
@@ -402,13 +406,20 @@ func (s *Entities) EffectMessages(p *Player, dst []out.Message) []out.Message {
 	return dst
 }
 
-const remindsEvery = 600 // ticks that an effect has left when its client is told of it again
+const RemindsEvery = 600 // an effect that has a multiple of so many ticks left is told to its client again
 
 const (
 	swirl       = 0xFF << 24 // opaque
 	faintSwirl  = 38 << 24
 	swirlOption = "minecraft:entity_effect"
 )
+
+// swirls are the particles of effects that have their own. Those of all others are bubbles in their color.
+var swirls = map[key.Key]string{
+	"minecraft:infested": "minecraft:infested", "minecraft:oozing": "minecraft:item_slime", "minecraft:weaving": "minecraft:item_cobweb",
+	"minecraft:wind_charged": "minecraft:small_gust", "minecraft:raid_omen": "minecraft:raid_omen", "minecraft:trial_omen": "minecraft:trial_omen",
+	"minecraft:freezing": "minecraft:freezing",
+}
 
 // showEffects lets others see the bubbles around a being with effects.
 func (s *Entities) showEffects(e *entity.Entity, l *Living) {
@@ -419,16 +430,23 @@ func (s *Entities) showEffects(e *entity.Entity, l *Living) {
 		if ambient = ambient && x.Flags&Ambient != 0; x.Flags&Visible == 0 {
 			continue
 		}
+		if own := swirls[s.data.Reg[effectTypes].Keys[x.ID]]; own != "" {
+			bubbles = append(bubbles, nbt.NewCompound().Put("type", own))
+			continue
+		}
 		tint := uint32(swirl)
 		if x.Flags&Ambient != 0 {
 			tint = faintSwirl
 		}
 		bubbles = append(bubbles, nbt.NewCompound().Put("type", swirlOption).Put("color", int32(tint|uint32(s.data.Effects[x.ID].Color)&0xFFFFFF)))
 	}
-	if had, _ := e.Meta[s.known.bubbles].([]*nbt.Compound); len(had) > 0 || len(bubbles) > 0 {
+	if had, _ := e.Meta[s.known.bubbles].([]*nbt.Compound); !slices.EqualFunc(had, bubbles, func(a, b *nbt.Compound) bool {
+		_, colored := b.Get("color") // these are told each time
+		return !colored && nbt.Equal(a, b)
+	}) {
 		e.Replace(s.known.bubbles, bubbles)
 	}
-	e.Set(s.known.ambience, ambient)
+	e.Switch(s.known.ambience, ambient)
 }
 
 // listAiling makes the ticks of the effects of a being count.
@@ -499,7 +517,7 @@ func (s *Entities) ail(e *entity.Entity, l *Living) {
 			continue
 		}
 		if !x.pass() {
-			if x.Ticks > 0 && x.Ticks%remindsEvery == 0 {
+			if x.Ticks > 0 && x.Ticks%RemindsEvery == 0 {
 				s.tellEffect(e, x.Effect, false)
 			}
 			continue

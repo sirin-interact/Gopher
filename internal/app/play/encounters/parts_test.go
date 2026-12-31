@@ -3,6 +3,7 @@ package encounters
 import (
 	"math"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/play/blocks"
@@ -18,7 +19,7 @@ func TestDragonPartsStayInside(t *testing.T) {
 	var parts []geom.AABB
 	for yaw := range 360 {
 		b.Rot.Yaw = float32(yaw - 180)
-		parts = dragonParts(&b, 0, parts)
+		parts = dragonParts(&b, &dragonMind{}, parts)
 		whole := b.Box()
 		for i, x := range parts {
 			if x.Min.X < whole.Min.X || x.Min.Y < whole.Min.Y || x.Min.Z < whole.Min.Z || x.Max.X > whole.Max.X || x.Max.Y > whole.Max.Y || x.Max.Z > whole.Max.Z {
@@ -32,7 +33,7 @@ func TestDragonPartsStayInside(t *testing.T) {
 		for _, turns := range []float32{0, 3, -8} {
 			x, z := dragonAhead(b.Rot.Yaw - turns*18/math.Pi)
 			for i, c := range []geom.AABB{{Min: at(10+6.5*x-0.5, 71, -20+6.5*z-0.5), Max: at(10+6.5*x+0.5, 72, -20+6.5*z+0.5)}, {Min: at(10+5.5*x-1.5, 70, -20+5.5*z-1.5), Max: at(10+5.5*x+1.5, 73, -20+5.5*z+1.5)}} {
-				if got := dragonParts(&b, turns, nil); apart(got[i].Min, c.Min)+apart(got[i].Max, c.Max) > 1e-5 || !slices.Equal(got[2:], parts[2:]) {
+				if got := dragonParts(&b, &dragonMind{bent: turns}, nil); apart(got[i].Min, c.Min)+apart(got[i].Max, c.Max) > 1e-5 || !slices.Equal(got[2:], parts[2:]) {
 					t.Errorf("yaw %v, after %v degrees: part %d is %v", b.Rot.Yaw, turns, i, got[i])
 				}
 			}
@@ -41,6 +42,72 @@ func TestDragonPartsStayInside(t *testing.T) {
 	if len(parts) != 8 {
 		t.Errorf("%d parts", len(parts))
 	}
+}
+
+// The head and the neck point to where a dragon climbed from 11 to 6 ticks ago, and follow its height only after 5 ticks. That
+// is what the starts of fireballs and the blocks that hold a dragon up say on the official servers.
+func TestDragonsBendTheirNecks(t *testing.T) {
+	b := entity.Body{Pos: at(10, 70, -20), Size: entity.Size{Width: 16, Height: 8}, Rot: geom.Rot{Yaw: 90}} // it flies to the east
+	for _, c := range []struct {
+		name             string
+		climbs           func(ago int) float64 // blocks in one tick
+		far, head, under float64               // the middle of the head, its height, and that of the neck
+	}{
+		{"level", func(int) float64 { return 0 }, 6.5, 1, 0},
+		{"climbs", func(int) float64 { return 0.6 }, 5.629, 1.25, -0.25},
+		{"dives", func(int) float64 { return -0.6 }, 5.629, 0.75, 0.25},
+		{"has just begun to dive", func(ago int) float64 { return map[bool]float64{true: -0.6}[ago <= 5] }, 6.5, 3.4, 2.4},
+		{"has dived until 5 ticks ago", func(ago int) float64 { return map[bool]float64{true: -0.6}[ago > 5] }, 5.629, -1.65, -2.15},
+	} {
+		m, y := &dragonMind{}, 0.0
+		for ago := 30; ago > 0; ago-- {
+			m.climb(y)
+			y += c.climbs(ago)
+			m.left = y
+		}
+		parts, still := dragonParts(&b, m, nil), dragonParts(&b, &dragonMind{}, nil)
+		head, neck := parts[dragonHead], parts[dragonNeck]
+		if far := (head.Min.X+head.Max.X)/2 - 10; math.Abs(far-c.far) > 1e-3 || math.Abs(head.Min.Y-70-c.head) > 1e-3 || math.Abs(neck.Min.Y-70-c.under) > 1e-3 {
+			t.Errorf("%s: the head is %v ahead and %v up, the neck %v up", c.name, far, head.Min.Y-70, neck.Min.Y-70)
+		}
+		if !slices.Equal(parts[dragonBody:], still[dragonBody:]) {
+			t.Errorf("%s: the other parts move, too", c.name)
+		}
+	}
+}
+
+func TestDragonsWithoutAIHoldTheirHeadsLevel(t *testing.T) {
+	eachDragonLand(t, func(b *lab) {
+		e := dragonIn(b, dragonCircles, at(30.5, 100, 0.5), "")
+		head := func() float64 { return b.s.shapeDragon(b.land, e)[dragonHead].Min.Y - e.Body.Pos.Y }
+		if b.pass(8); math.Abs(head()-1) < 0.01 {
+			b.t.Errorf("on its way down the head is %v up", head())
+		}
+		e.Logic.(*entities.Mob).Still = true
+		if b.pass(1); head() != 1 {
+			b.t.Errorf("without AI the head is %v up", head())
+		}
+	})
+}
+
+// The head of a dragon that is moved by a command comes along at once, and breaks nothing where it was.
+func TestDragonsTakeTheirHeadsAlong(t *testing.T) {
+	eachDragonLand(t, func(b *lab) {
+		for _, phase := range []int32{dragonCircles, dragonLooks, dragonHovers} {
+			for _, up := range []float64{60, -60} {
+				e := dragonIn(b, phase, at(0.5, 150, 0.5), "")
+				b.pass(20)
+				b.ents.Move(e, entities.Place{Level: b.land.Level, Pos: e.Body.Pos.Plus(at(0, up, 0))})
+				for tick := range 12 {
+					b.pass(1)
+					if head := b.s.shapeDragon(b.land, e)[dragonHead].Min.Y - e.Body.Pos.Y; math.Abs(head-1) > 4 {
+						b.t.Fatalf("phase %d, moved by %v: after %d ticks the head is %v up", phase, up, tick+1, head)
+					}
+				}
+				b.ents.Erase(e, entities.Erased)
+			}
+		}
+	})
 }
 
 func TestAttacksOnParts(t *testing.T) {
@@ -70,9 +137,12 @@ func TestAttacksOnParts(t *testing.T) {
 			hits bool
 		}{{front, 1, true}, {front, 2, true}, {front, 6, false}, {tail, 6, true}, {tail, 1, false}, {at(60, 64, 60), 3, false}} {
 			b.carry(p, b.land, c.from)
-			if known, lost := hit(e.ID + c.id); !known || (lost > 0) != c.hits {
-				b.t.Errorf("part %d from %v: %t, it loses %v", c.id, c.from, known, lost)
+			limb := -1
+			b.ears.meddle = func(string, *entity.Entity, any) { limb = mob.Limb() }
+			if known, lost := hit(e.ID + c.id); !known || (lost > 0) != c.hits || c.hits && limb != int(c.id)-1 {
+				b.t.Errorf("part %d from %v: %t, it loses %v at part %d", c.id, c.from, known, lost, limb)
 			}
+			b.ears.meddle = nil
 			if b.s.aim != (aim{}) {
 				b.t.Errorf("it is still aimed at: %+v", b.s.aim)
 			}
@@ -174,32 +244,70 @@ func TestDragonsHurtWhatTheyTouch(t *testing.T) {
 			{"its head and a spectator", dragonHovers, head, entities.Spectator, 0, false},
 			{"nothing", dragonHovers, at(14, 64, 14), entities.Survival, 0, false},
 		} {
-			perch := b.s.perch(b.land).Plus(at(0, 10, 0))
+			perch := b.s.dragonLanding(b.land).Plus(at(0, 10, 0))
 			p := b.join("Anna", c.where.Minus(at(0, 64, 0)).Plus(perch))
 			p.Mode = c.mode
 			other := b.summon("ender_dragon", at(-2, 64, 2), "{NoAI:1b}")
 			e := b.summon("ender_dragon", perch, "{NoAI:1b}")
 			b.pass(1)
 			v := p.Body.Vel
-			b.s.touchDragon(b.land, e, c.phase)
+			b.s.touchDragon(b.land, e, c.phase, b.s.dragonFront(b.land, e))
 			if lost := 20 - p.Health; lost != c.hit || (p.Body.Vel.Y > v.Y+0.1) != c.flies && c.hit != 10 || dragonHealth(other) != 200 {
 				b.t.Errorf("%s: it takes %v, speed %v", c.what, lost, p.Body.Vel)
 			}
-			if away := (p.Body.Pos.X-perch.X)*p.Body.Vel.X + (p.Body.Pos.Z-perch.Z)*p.Body.Vel.Z; c.flies && (away <= 0 || math.Hypot(p.Body.Vel.X, p.Body.Vel.Z) > dragonHurls+0.5) {
+			if away := (p.Body.Pos.X-perch.X)*p.Body.Vel.X + (p.Body.Pos.Z-perch.Z)*p.Body.Vel.Z; c.flies && away <= 0 {
 				b.t.Errorf("%s: thrown with %v from %v", c.what, p.Body.Vel, p.Body.Pos)
 			}
-			if thrown := p.Body.Vel.Minus(v); c.flies && c.hit == 0 && math.Abs(math.Hypot(thrown.X, thrown.Z)-min(4/dragonFar(p.Body.Pos, perch), dragonHurls)) > 1e-6 {
+			if thrown := p.Body.Vel.Minus(v); c.flies && c.hit == 0 && apart(thrown, thrownBy(perch, p.Body.Pos)) > 1e-6 {
 				b.t.Errorf("%s: thrown with %v", c.what, thrown)
 			}
 			e.Logic.(*entities.Mob).SetPause(e.Logic.(*entities.Mob).MostPause())
 			p.Health = 20
 			entities.LivingOf(p.Entity).SetPause(0)
-			if b.s.touchDragon(b.land, e, c.phase); p.Health != 20 {
+			if b.s.touchDragon(b.land, e, c.phase, b.s.dragonFront(b.land, e)); p.Health != 20 {
 				b.t.Errorf("%s: a dragon that was just hurt takes %v", c.what, 20-p.Health)
 			}
 			b.ents.Erase(e, entities.Erased)
 			b.ents.Erase(other, entities.Erased)
 			b.leave(p)
+		}
+	})
+}
+
+// thrownBy is how a wing of a dragon that looks to the south throws somebody. It comes from half a block ahead of its feet.
+func thrownBy(dragon, who geom.Vec3) geom.Vec3 {
+	x, z := who.X-dragon.X, who.Z-(dragon.Z-0.5)
+	far := x*x + z*z
+	return at(4*x/far, dragonLifts, 4*z/far)
+}
+
+// A wing throws before it hurts, so the knockback of the hit leaves only half of the throw.
+func TestWingsThrowBeforeTheyHurt(t *testing.T) {
+	eachDragonLand(t, func(b *lab) {
+		perch := b.s.dragonLanding(b.land).Plus(at(0, 10, 0))
+		pig := b.summon("pig", perch.Plus(at(8, 1, 0)), "{NoAI:1b,NoGravity:1b}")
+		e := b.summon("ender_dragon", perch, "{NoAI:1b}")
+		b.pass(1)
+		b.ents.SetVelocity(pig, geom.Vec3{}) // the dragon has pushed it aside
+		throw := thrownBy(perch, pig.Body.Pos)
+		want := math.Hypot(throw.X, throw.Z)/2 + 0.4
+		b.s.touchDragon(b.land, e, dragonCircles, b.s.dragonFront(b.land, e))
+		if v := pig.Body.Vel; math.Abs(math.Hypot(v.X, v.Z)-want) > 0.001 || math.Abs(v.Y-dragonLifts) > 1e-6 || entities.LivingOf(pig).Health != 5 {
+			b.t.Errorf("thrown with %v instead of %v over ground, health %v", v, want, entities.LivingOf(pig).Health)
+		}
+	})
+}
+
+// The head of a dragon that charges hits a tick later than its boxes reach somebody, as on the official server.
+func TestWhenDragonsHit(t *testing.T) {
+	eachDragonLand(t, func(b *lab) {
+		start := at(8.5, 80, 11.5)
+		p := b.join("Anna", start.Plus(at(40, 0, 0)))
+		p.Abilities.Flying = true
+		e := b.summon("ender_dragon", start, "{DragonPhase:8,Rotation:[90f,0f]}")
+		b.until("it hits", 60, func() bool { return p.Health < 20 })
+		if far := p.Body.Pos.X - e.Body.Pos.X; far < 6.2 || far > 7.3 || p.Health != 10 { // it reaches 8.3 blocks and flies more than one in a tick
+			b.t.Errorf("it hits from %v blocks away, and leaves %v health", far, p.Health)
 		}
 	})
 }
@@ -213,7 +321,7 @@ func TestDragonsAskBeforeTheyThrow(t *testing.T) {
 			e := b.summon("ender_dragon", at(0, 64, 0), "{NoAI:1b}")
 			b.ears.calls = nil
 			b.ears.refuse = func(call string) bool { return refuses && call == "Shoving cow PUSH" }
-			b.s.touchDragon(b.land, e, dragonLooks)
+			b.s.touchDragon(b.land, e, dragonLooks, b.s.dragonFront(b.land, e))
 			if b.ears.count("Shoving cow PUSH") != 1 || (o.Body.Vel.Y > 0) == refuses {
 				b.t.Errorf("refused %t: the cow flies with %v, asked %v", refuses, o.Body.Vel, b.ears.calls)
 			}
@@ -244,26 +352,30 @@ func TestDragonsTouchWhoVanishes(t *testing.T) {
 			b.t.Errorf("%d cows are hurt, asked %v", n, b.ears.calls)
 		}
 
-		// Who hears of the hit takes the dragon or the victim away.
+		// Who hears of the throw or of the hit takes the dragon or the victim away.
 		x, z := dragonAhead(0)
 		head, wing := at(100+6.5*x, 65, 6.5*z), at(100+5*z, 65, -5*x)
-		for _, dragon := range []bool{true, false} {
-			one, two := b.summon("sheep", wing, "{NoAI:1b}"), b.summon("sheep", head, "{NoAI:1b}")
-			e := b.summon("ender_dragon", at(100, 64, 0), "{NoAI:1b}")
-			b.ears.meddle = func(call string, o *entity.Entity, _ any) {
-				if call == "Hurting sheep" && o == one {
-					if dragon {
-						o = e
+		for _, when := range []string{"Shoving sheep", "Hurting sheep"} {
+			for _, dragon := range []bool{true, false} {
+				one, two := b.summon("sheep", wing, "{NoAI:1b}"), b.summon("sheep", head, "{NoAI:1b}")
+				e := b.summon("ender_dragon", at(100, 64, 0), "{NoAI:1b}")
+				hurt := false
+				b.ears.meddle = func(call string, o *entity.Entity, _ any) {
+					hurt = hurt || call == "Hurting sheep" && o == one
+					if strings.HasPrefix(call, when) && o == one {
+						if dragon {
+							o = e
+						}
+						b.ents.Erase(o, entities.Erased)
 					}
+				}
+				b.s.touchDragon(b.land, e, dragonCircles, b.s.dragonFront(b.land, e))
+				if hurt != (when == "Hurting sheep") || (dragonHealth(two) == 8) != dragon {
+					b.t.Errorf("%s: the dragon goes: %t, the sheep are hurt: %t, and have %v", when, dragon, hurt, dragonHealth(two))
+				}
+				for _, o := range []*entity.Entity{one, two, e} {
 					b.ents.Erase(o, entities.Erased)
 				}
-			}
-			b.s.touchDragon(b.land, e, dragonCircles)
-			if one.Body.Vel.Y > 0 && !dragon || (dragonHealth(two) == 8) != dragon {
-				b.t.Errorf("the dragon goes: %t, the sheep fly with %v and have %v", dragon, one.Body.Vel, dragonHealth(two))
-			}
-			for _, o := range []*entity.Entity{one, two, e} {
-				b.ents.Erase(o, entities.Erased)
 			}
 		}
 	})

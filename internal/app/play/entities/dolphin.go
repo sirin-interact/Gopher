@@ -97,7 +97,7 @@ func dolphin() *species {
 	return &species{
 		hunts: []goal{strikesBack(1, true)},
 		goals: []goal{
-			dolphinBreathes(0), dolphinLeads(1), dolphinSwimsWith(2), dolphinLeaps(3), fights(4, 1.2, nil), heels(4, 1),
+			dolphinBreathes(0), dolphinLeads(1), dolphinSwimsWith(2), dolphinLeaps(3), fights(4, 1.2, nil),
 			dolphinFollowsBoats(6), shuns(7, "Guardian", dolphinShuns, 1, 1), strolls(8, 1, dolphinStrolls), watches(10, 6),
 		},
 		costs: path.Wet, voice: "dolphin", loud: 1, calls: 120, worth: 1, act: dolphinActs, nature: func() nature { return &Dolphin{Moistness: dolphinMoist} },
@@ -105,7 +105,7 @@ func dolphin() *species {
 			s.play(e, "minecraft:entity.dolphin.attack", 1, 1, true)
 		},
 		hooks: hooks{
-			roams: swims, cruise: dolphinCruise, strict: true, prompt: true, airy: true, airs: dolphinAirs, moves: dolphinMoves, sound: dolphinSound, uses: dolphinEats,
+			roams: swims, cruise: dolphinCruise, strict: true, airy: true, airs: dolphinAirs, moves: dolphinMoves, sound: dolphinSound, uses: dolphinEats,
 			spawns: seaUsual, strokes: func(*Mob) key.Key { return "minecraft:entity.dolphin.swim" },
 			stays: func(m *Mob) bool { return m.Gear[MainHand].Count > 0 }, exempt: true,
 			born: func(s *Entities, e *entity.Entity, m *Mob, b *birth) {
@@ -319,7 +319,7 @@ func dolphinSwimsWith(rank int8) goal {
 		}
 		for _, p := range t.w.room.players {
 			if swims(t, p, dolphinMeets) && !p.Dead() && p.Mode != Spectator {
-				t.m.Nature.(*Dolphin).friend, t.m.mind.retry = p.ID, 0
+				t.m.Nature.(*Dolphin).friend = p.ID
 				return true
 			}
 		}
@@ -340,9 +340,6 @@ func dolphinSwimsWith(rank int8) goal {
 
 func (t *thought) dolphinFollows(o *entity.Entity, pace float64) {
 	t.lookAtEntity(o, 30)
-	if t.odd() {
-		return
-	}
 	if between(o.Body.Pos, t.b.Pos) > dolphinSide*dolphinSide {
 		t.chase(o, pace, 1)
 	} else {
@@ -374,7 +371,7 @@ func dolphinFollowsBoats(rank int8) goal {
 		if far > dolphinMeets*dolphinMeets || !inBoat(t, p) || t.m.fluids.Water <= 0 {
 			return false
 		}
-		t.m.Nature.(*Dolphin).friend, t.m.mind.retry = p.ID, 0
+		t.m.Nature.(*Dolphin).friend = p.ID
 		return true
 	}, stay: func(t *thought) bool { return inBoat(t, t.player(t.m.Nature.(*Dolphin).friend)) }, run: func(t *thought) {
 		if p := t.player(t.m.Nature.(*Dolphin).friend); p != nil {
@@ -474,7 +471,6 @@ func dolphinPlays(rank int8) goal {
 		if math.IsInf(best, 1) {
 			return false
 		}
-		t.m.mind.retry = 0
 		t.plan(deed{do: makesSound, name: "minecraft:entity.dolphin.play"})
 		return true
 	}, stay: func(t *thought) bool {

@@ -612,21 +612,21 @@ func TestFightWithAStrangePodium(t *testing.T) {
 
 func TestFightPerch(t *testing.T) {
 	eachVersionIn(t, theEnd, func(b *lab) {
-		if got := b.s.perch(b.land); got != at(0.5, 64, 0.5) {
+		if got := b.s.dragonLanding(b.land); got != at(0.5, 64, 0.5) {
 			b.t.Errorf("without a podium: %v", got)
 		}
 		endBegins(b)
 		top := float64(b.land.fight.portal.Y + podiumHeight)
 		b.set(0, int32(top), 0, "dragon_egg")
-		if got := b.s.perch(b.land); got != at(0.5, top, 0.5) {
+		if got := b.s.dragonLanding(b.land); got != at(0.5, top+1, 0.5) {
 			b.t.Errorf("with an egg: %v, the podium ends at %v", got, top)
 		}
 		b.set(0, int32(top)+3, 0, "obsidian")
-		if got := b.s.perch(b.land); got != at(0.5, top+4, 0.5) {
+		if got := b.s.dragonLanding(b.land); got != at(0.5, top+4, 0.5) {
 			b.t.Errorf("with obsidian above: %v", got)
 		}
 		over := b.in(overworld)
-		if got := b.s.perch(over); got != at(0.5, 64, 0.5) {
+		if got := b.s.dragonLanding(over); got != at(0.5, 64, 0.5) {
 			b.t.Errorf("without a fight: %v", got)
 		}
 	})

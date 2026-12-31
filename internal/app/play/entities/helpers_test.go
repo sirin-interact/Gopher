@@ -137,14 +137,25 @@ func (r *testRules) Difficulty(*tick.Level) uint8 { return r.difficulty }
 
 type testAudience struct {
 	watchers, everyone, near []out.Message
+	except                   *entity.Entity // of the last near
 }
 
 func (a *testAudience) Watchers(_ *entity.Entity, m out.Message) { a.watchers = append(a.watchers, m) }
-func (a *testAudience) Near(l *tick.Level, _ geom.Vec3, _ float64, _ *entity.Entity, m out.Message) {
+func (a *testAudience) Near(l *tick.Level, _ geom.Vec3, _ float64, but *entity.Entity, m out.Message) {
 	if l == nil {
 		panic("somebody in no level is heard")
 	}
-	a.near = append(a.near, m)
+	a.near, a.except = append(a.near, m), but
+}
+
+// hits returns the hits on somebody that others have seen.
+func (a *testAudience) hits(e *entity.Entity) (list []*out.Hurt) {
+	for _, m := range a.watchers {
+		if x, ok := m.(*out.Hurt); ok && x.ID == int32(e.ID) {
+			list = append(list, x)
+		}
+	}
+	return list
 }
 func (a *testAudience) Everyone(m out.Message) { a.everyone = append(a.everyone, m) }
 
@@ -303,6 +314,7 @@ func (b *lab) pass(n int) {
 	}
 	for range n {
 		b.findEnds(tk)
+		b.tickLeads(tk)
 		m := motion{b.Entities}
 		regions := m.Regions(tk, nil)
 		slices.SortFunc(regions, func(a, b tick.RegionKey) int {
@@ -330,7 +342,6 @@ func (b *lab) pass(n int) {
 		}
 		b.tickPlayers(tk)
 		b.tickRiders(tk)
-		b.tickLeads(tk)
 		b.tickEffects(tk)
 		b.tickNoises(tk)
 		b.tickTraps(tk)

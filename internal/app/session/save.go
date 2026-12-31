@@ -194,6 +194,18 @@ func (s *saver) giveBack(l *loan) {
 	}
 }
 
+// renew lends the same to somebody else, who gives it back alone. It is false when there is something newer by now.
+func (s *saver) renew(l *loan) (*loan, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if l.stale {
+		return nil, false
+	}
+	next := &loan{id: l.id, data: l.data}
+	s.loans[l.id] = append(s.loans[l.id], next)
+	return next, true
+}
+
 // use returns what was lent, unless there is something newer by now.
 func (s *saver) use(l *loan) (data *nbt.Compound, ok bool) {
 	s.mu.Lock()

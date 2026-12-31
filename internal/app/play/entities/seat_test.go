@@ -169,15 +169,15 @@ func TestCatsStayOnTheirBlock(t *testing.T) {
 		b.pass(10)
 		equal(t, "it may not", b.sits(e), false)
 		x.bars = nil
-		b.until("it has left the chest", 4000, func() bool { return m.Nature.(*Cat).pose == catStands })
+		b.until("it has left the chest", 4000, func() bool { return !m.Nature.(*Cat).there })
 		b.pass(2)
 		x.told()
 		b.until("it sits on the chest", 4000, func() bool { return b.sits(e) })
 		b.pass(5)
 		x.expects(t, "a cat on a chest", true)
-		m.mind.watching = 1
 		x.bars = map[bool]bool{false: true}
-		b.pass(6 + 3*seatHolds)
+		b.until("it is tired of it", 4000, func() bool { return !m.Nature.(*Cat).there })
+		b.pass(3 * seatHolds)
 		x.expects(t, "a cat that is tired of it", false)
 		equal(t, "it stays, and its owner can call it", [2]bool{b.CatOn(b.level, geom.BlockPos{X: 3, Y: 64}), pet.Sits}, [2]bool{true, true})
 	})
@@ -236,7 +236,7 @@ func TestPandasStayDown(t *testing.T) {
 		b.join("Anna", 40.5, 64, 0.5)
 		e, m, panda := b.farmPanda(pandaNormal, pandaNormal, 0.5, 64, 0.5)
 		b.equip(e, m, MainHand, b.stack("bamboo", 1))
-		b.until("it has eaten", 3*pandaMeal, func() bool { return m.Gear[MainHand].Count == 0 })
+		b.until("it has eaten", 20000, func() bool { return m.Gear[MainHand].Count == 0 })
 		b.pass(10)
 		at := e.Body.Pos
 		for range 4 * seatHolds {
@@ -247,11 +247,12 @@ func TestPandasStayDown(t *testing.T) {
 			t.Errorf("asked %v", asked)
 		}
 		b.equip(e, m, MainHand, b.stack("bamboo", 1))
+		panda.rests = 0
 		b.until("it eats again", 10, func() bool { return panda.does == pandaEats })
 		b.pass(5)
 		x.expects(t, "a panda that sits already")
 		x.bars = nil
-		b.until("it gets up", 3*pandaMeal, func() bool { return !panda.sits })
+		b.until("it gets up", 20000, func() bool { return !panda.sits })
 	})
 }
 

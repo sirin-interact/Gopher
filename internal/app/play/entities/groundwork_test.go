@@ -341,7 +341,7 @@ func TestWhatBeingsCarryDropsOnce(t *testing.T) {
 		return &testPony{held: []item.Stack{b.stack("diamond", 7), b.stack("dirt", 64)}}
 	}
 	b.teach("donkey", k)
-	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	p, _ := b.join("Anna", 8.5, 64, 0.5)
 	for _, growth := range []int32{0, -100} {
 		e, _ := b.put("donkey", 1.5, 64, 0.5)
 		b.SetGrowth(e, growth)

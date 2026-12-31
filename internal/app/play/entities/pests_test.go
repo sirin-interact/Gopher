@@ -714,7 +714,7 @@ func TestEndermenDropTheirBlock(t *testing.T) {
 			m.Nature.(*Enderman).Carries = state
 			b.hits(p, e, 1000)
 			equal(t, "it has nothing any more", m.Nature.(*Enderman).Carries, registry.State(0))
-			b.pass(25)
+			b.pass(pickedAfter - 1) // or she may pick it up
 			all := b.dropped()
 			delete(all, "minecraft:ender_pearl")
 			for _, o := range b.of("item") {
@@ -908,9 +908,6 @@ func TestBeingsMakeUpTheirMindsAtOnce(t *testing.T) {
 				}
 			}
 			want := [][]int32{{0, 2, 4}, {0, 1, 3, 5}}[e.ID&1]
-			if kind == "bee" && e.ID&1 != 0 {
-				want = want[1:]
-			}
 			if !slices.Equal(thinks, want) {
 				t.Errorf("%s with the number %d thinks in ticks %v, want %v", kind, e.ID, thinks, want)
 			}
@@ -1383,9 +1380,10 @@ func TestSulfurCubeFollows(t *testing.T) {
 			{"slime ball for a large one", "slime_ball", "", false, false, "", Survival}, {"block for a small one", "dirt", "dirt", true, false, "", Survival},
 			{"block of a spectator", "dirt", "", false, false, "", Spectator}, {"block on the ground that it may not take", "", "dirt", false, false, "minecraft:mob_griefing", Spectator},
 		} {
+			const tries = 8 // some come by chance
 			comes := 0
 			b.rules.off[c.off] = true
-			for range 4 {
+			for range tries {
 				e, m, _ := b.sulfur("", 0.5, 64, 0.5)
 				if c.small {
 					b.SetGrowth(e, -childhood)
@@ -1413,8 +1411,8 @@ func TestSulfurCubeFollows(t *testing.T) {
 				b.Vanish(e)
 			}
 			b.rules.off[c.off] = false
-			if c.comes && comes < 4 || !c.comes && comes == 4 {
-				t.Errorf("%s: %d of 4 came", c.name, comes)
+			if c.comes && comes < tries || !c.comes && comes == tries {
+				t.Errorf("%s: %d of %d came", c.name, comes, tries)
 			}
 		}
 
@@ -3022,18 +3020,28 @@ func TestSulfurCubesExplodeLikeTNT(t *testing.T) {
 func TestLavaHisses(t *testing.T) {
 	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
 		p, _ := b.join("Anna", 0.5, 64, 0.5)
-		cow, _ := b.put("cow", 2.5, 64, 0.5)
-		cube, _ := b.put("magma_cube", 4.5, 64, 0.5)
-		for name, c := range map[string]struct {
-			e      *entity.Entity
-			source key.Key
-			want   int
-		}{"player": {p.Entity, inLava, 1}, "cow": {cow, inLava, 1}, "cow in fire": {cow, inFire, 0}, "magma cube": {cube, inLava, 0}} {
-			LivingOf(c.e).pause = 0
+		for i, c := range []struct {
+			name, block string
+			health      float32
+			want        int
+		}{{"player", "lava", 20, 1}, {"cow", "lava", 10, 1}, {"cow", "fire", 10, 0}, {"magma_cube", "lava", 10, 0}} {
+			x := int32(4 * i)
+			b.blocks.Put(x, 64, 0, c.block)
+			e := p.Entity
+			if i > 0 {
+				e, _ = b.put(c.name, float64(x)+0.5, 64, 0.5)
+			}
+			l := LivingOf(e)
+			l.Health, l.pause = c.health, 0
 			b.audience.near = nil
-			b.Hurt(c.e, b.Damage(c.source), 1)
-			equal(t, name, len(b.soundsOf("entity.generic.burn")), c.want)
+			b.pass(2)
+			equal(t, fmt.Sprint(c), len(b.soundsOf("entity.generic.burn")), c.want)
+			b.blocks.Put(x, 64, 0, "air")
 		}
+		cow, _ := b.put("cow", 5.5, 64, 8.5)
+		LivingOf(cow).pause, b.audience.near = 0, nil
+		equal(t, "hurt from afar", b.Hurt(cow, b.Damage(inLava), 1), true)
+		equal(t, "sounds from afar", len(b.soundsOf("entity.generic.burn")), 0)
 	}, "enderman")
 }
 

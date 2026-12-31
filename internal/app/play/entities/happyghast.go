@@ -73,8 +73,8 @@ func happyOf(e *entity.Entity) *Mob {
 
 func happyKind() *species {
 	k := &species{
-		goals: []goal{staysAfloat(0), happyTempted(2, 1), heels(4, 1), happyJoins(4, happyChase), happyRoams(5, 1)},
-		costs: path.Airy, voice: "happy_ghast", loud: happyLoud, calls: 80, worth: 1, diet: "minecraft:happy_ghast_food",
+		goals: []goal{staysAfloat(0), happyTempted(2, 1), happyJoins(4, happyChase), happyRoams(5, 1)},
+		costs: path.Airy, voice: "happy_ghast", loud: happyLoud, calls: 120, heels: -1, worth: 1, diet: "minecraft:happy_ghast_food",
 		nature: func() nature { return &HappyGhast{} }, act: happyActs,
 	}
 	k.roams, k.cruise, k.moves, k.airs = flies, happyCruise, happyMoves, happyAirs
@@ -334,7 +334,7 @@ func happyJoins(rank int8, pace float64) goal {
 		if o == nil || between(o.Body.Pos, t.b.Pos) <= happyNear*happyNear {
 			return false
 		}
-		x.friend, x.bored, t.m.mind.retry = o.ID, happyBoredom, 0
+		x.friend, x.bored = o.ID, happyBoredom
 		return true
 	}, stay: func(t *thought) bool {
 		x := t.m.Nature.(*HappyGhast)

@@ -23,7 +23,7 @@ const (
 	ravagerAsks     = 20    // ticks from one look whether it can fight to the next
 	ravagerRethinks = 20    // ticks after it has torn something down until it looks for its way again
 	ravagerStep     = 100   // ticks after which it gives up a step of its way
-	ravagerMuses    = 16    // it then waits up to twice as many ticks before it looks for another way
+	ravagerMuses    = 16    // it then goes after nobody for up to twice as many ticks
 	ravagerOldStep  = 60    // the same up to 26.3, for each block, divided by the speed that it has now
 	ravagerStuns    = 40
 	ravagerRoars    = 20
@@ -148,7 +148,7 @@ func (t *thought) ravagerTires(x *Ravager) {
 	if x.held++; x.Bite > 0 {
 		x.held = 1
 	} else if t.ravagerTired(x) || t.barred() {
-		x.held, m.retry, m.want.on = 0, 2+m.dice.below(ravagerMuses), false
+		x.held, m.muses, m.want.on = 0, t.w.s.clock+4+2*uint64(m.dice.below(ravagerMuses)), false
 		t.halt()
 	}
 }
@@ -170,7 +170,7 @@ func ravagerGets(s *Entities, _ *entity.Entity, m *Mob, d *deed) {
 
 // ravagerFights makes a ravager stop in the tick in which it bites. It looks only now and then whether there is somebody to go to.
 func ravagerFights(rank int8) goal {
-	g := fightsWith(rank, 1, ravagerSees, ravagerPause, strikes)
+	g := fightsWith(rank, 1, ravagerSees, fighting{pause: ravagerPause, hit: strikes})
 	begins, fights := g.begin, g.run
 	g.begin = func(t *thought) bool {
 		x := t.m.Nature.(*Ravager)
@@ -183,7 +183,7 @@ func ravagerFights(rank int8) goal {
 	g.run = func(t *thought) {
 		m, o := &t.m.mind, t.prey()
 		if o != nil && t.walking() && m.told.since < m.since && between(o.Body.Pos, m.goal) < 1 {
-			m.retry = max(m.retry, 2) // it looks for no other way
+			m.pursuit.wait = max(m.pursuit.wait, 2) // it looks for no other way
 		}
 		rest := m.rest
 		if fights(t); m.rest > rest {

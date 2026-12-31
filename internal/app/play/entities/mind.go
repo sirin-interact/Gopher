@@ -18,11 +18,12 @@ type mind struct {
 	way     []geom.BlockPos
 	at      int // place in way
 	pace    float64
-	goal    geom.Vec3 // that way was found for
-	failed  int32     // ways in a row that did not get there
-	refused int32     // one more than its age when it last was not allowed to look for a way
-	toll    int32     // places it looked at for its last way, or would
-	unsure  bool      // whether it may go that way, until others have been asked
+	goal    geom.Vec3     // that way was found for
+	from    geom.BlockPos // where way began
+	failed  int32         // ways in a row that did not get there
+	refused int32         // one more than its age when it last was not allowed to look for a way
+	toll    int32         // places it looked at for its last way, or would
+	unsure  bool          // whether it may go that way, until others have been asked
 	want    steering
 	slides  gait      // to the side, after it has circled
 	told    bid       // by its rider
@@ -30,11 +31,14 @@ type mind struct {
 	since   uint64    // when it chose way, or stopped
 	origin  geom.Vec3 // where it was when it was looked after last
 	slow    int32     // ticks since then
+	heels   bool      // whether its way leads to whoever holds its lead
 
 	// Where it looks.
 	look    geom.Vec3
 	looking int32 // ticks
 	turn    float32
+	posture posture
+	went    float64 // blocks that it has got on over the ground since its head turned last
 
 	// Whom it has to do with.
 	target entity.ID
@@ -57,7 +61,11 @@ type mind struct {
 	aiming, sighted, strafe                     int32
 	around, back                                bool
 
+	pursuit pursuit
+	muses   uint64 // tick until which a ravager that has given up its way goes after nobody
+
 	stomps stomping
+	brain  brain // of those that have one
 
 	door     geom.BlockPos // that it has opened
 	ajar     int32         // ticks until it closes that
@@ -185,10 +193,14 @@ func (t *thought) blames(planned int) {
 }
 
 // odd tells the ticks apart in which goals are not reconsidered. In its first tick each being makes up its mind, except for villagers,
-// whose day has its own schedule, and those that fly, which otherwise get up to speed too early.
+// whose day has its own schedule.
 func (t *thought) odd() bool {
-	_, villager := t.m.Nature.(*Villager)
-	return (t.e.Age > 0 || villager || t.m.kind.roams == flies) && (t.e.Age+int32(t.e.ID))&1 != 0
+	if t.e.Age == 0 {
+		if _, villager := t.m.Nature.(*Villager); !villager {
+			return false
+		}
+	}
+	return (t.e.Age+int32(t.e.ID))&1 != 0
 }
 
 func (t *thought) think() {
@@ -203,6 +215,7 @@ func (t *thought) think() {
 		x = *m.mind.rule
 	}
 	t.reins()
+	t.heels()
 	t.choose(m.kind.hunts, &m.mind.hunts, x.hunts)
 	t.choose(m.kind.goals, &m.mind.goals, x.goals)
 	t.follow()
@@ -343,7 +356,8 @@ func (t *thought) lookAtEntity(o *entity.Entity, turn float32) {
 
 func (t *thought) turnHead() {
 	b, m := t.b, t.m
-	if m.mind.looking > 0 {
+	ahead := m.mind.posture.ahead(b, m.mind.went)
+	if m.mind.went = 0; m.mind.looking > 0 {
 		m.mind.looking--
 		d := geom.Vec3{X: m.mind.look.X - b.Pos.X, Y: m.mind.look.Y - b.Pos.Y - float64(m.eyes), Z: m.mind.look.Z - b.Pos.Z}
 		if math.Abs(d.X) > 1e-5 || math.Abs(d.Z) > 1e-5 {
@@ -351,7 +365,7 @@ func (t *thought) turnHead() {
 		}
 		b.Rot.Pitch = nods(b.Rot.Pitch, pitchTo(d))
 	} else {
-		b.HeadYaw = towards(b.HeadYaw, b.Rot.Yaw, headTurn)
+		b.HeadYaw = towards(b.HeadYaw, ahead, headTurn)
 		b.Rot.Pitch = nods(b.Rot.Pitch, 0)
 	}
 	if t.walking() {
@@ -364,11 +378,12 @@ func (t *thought) turnHead() {
 func (t *thought) walking() bool { return t.m.mind.at < len(t.m.mind.way) }
 
 func (t *thought) halt() {
-	t.m.mind.way, t.m.mind.at, t.m.mind.since = t.m.mind.way[:0], 0, t.w.s.clock
+	t.m.mind.way, t.m.mind.at, t.m.mind.since, t.m.mind.heels = t.m.mind.way[:0], 0, t.w.s.clock, false
 }
 
 const (
 	visitsPerBlock = 16
+	leastLimit     = 16 // blocks that ways may be long even for those who see less far
 	deepest        = 16 // blocks below a goal in the air at which its ground is looked for
 	mostDrop       = 3
 )
@@ -400,7 +415,8 @@ func queue(list []*entity.Entity) int32 {
 			places += int(m.mind.toll)
 		}
 	}
-	return int32(min(1+places/(2*chunkPlaces), mostTurns)) // each one thinks in every second tick
+	const most = 2 * chunkPlaces                         // each one thinks in every second tick
+	return int32(min(1+(places+most-1)/most, mostTurns)) // as soon as one has to wait, or it would always be the same one
 }
 
 // mayLook reports whether a being may look for a way now. Lots decide when many want to, the same on any worker.
@@ -424,7 +440,7 @@ func (t *thought) walker() *path.Walker {
 	w := &t.w.who
 	*w = path.Walks(t.legs().Size.Width, t.legs().Size.Height)
 	w.Costs, w.Climb = &t.m.kind.costs, max(w.Climb, t.m.power(&t.w.s.known).step)
-	w.Drop = mostDrop
+	w.Drop = t.mostFall()
 	if f := t.m.kind.tolls; f != nil {
 		w.Costs = f(t.m)
 	}
@@ -449,6 +465,20 @@ func (t *thought) walk(to geom.Vec3, pace float64, reach int32) bool {
 	}
 	t.looked = t.looked || looked
 	return found
+}
+
+// detours is walk for a being that stays on its old way when the new one does not get there.
+func (t *thought) detours(to geom.Vec3, pace float64, reach int32) bool {
+	m, w, planned := &t.m.mind, t.w, len(t.m.deeds)
+	was := *m
+	m.way = w.spare[:0]
+	if t.walk(to, pace, reach) {
+		w.spare = was.way
+		return true
+	}
+	was.toll, w.spare = m.toll, m.way
+	*m, t.m.deeds = was, t.m.deeds[:planned]
+	return false
 }
 
 // foothold returns where a way begins: in the block that the middle of a being is in. A wide one that has nothing below that begins where one
@@ -489,14 +519,14 @@ func (t *thought) finds(to geom.Vec3, pace float64, reach int32) bool {
 	who, corner := t.walker(), geom.Vec3{X: t.inset() - 0.5, Z: t.inset() - 0.5}
 	from := f.Surface(t.foothold(who))
 	limit := t.sight()
-	m.way, m.at, m.pace = m.way[:0], 0, pace
+	m.way, m.at, m.pace, m.heels = m.way[:0], 0, pace, false
 	var found bool
 	goal := f.Ground(blockAt(geom.Vec3{X: to.X - corner.X, Y: to.Y, Z: to.Z - corner.Z}), deepest)
 	before := f.Looked
-	m.way, found = f.Find(m.way, who, from, goal, reach, float32(limit), int(limit*visitsPerBlock))
+	m.way, found = f.Find(m.way, who, from, goal, reach, float32(max(limit, leastLimit)), int(limit*visitsPerBlock))
 	m.toll = int32(f.Looked - before)
 	t.w.toll = m.toll
-	m.origin, m.slow, m.goal, m.since, t.looked = b.Pos, 0, to, t.w.s.clock, true
+	m.origin, m.from, m.slow, m.goal, m.since, t.looked = b.Pos, blockAt(b.Pos), 0, to, t.w.s.clock, true
 	return found
 }
 
@@ -528,15 +558,16 @@ func (t *thought) follow() {
 	center := func(p geom.BlockPos) geom.Vec3 {
 		return geom.Vec3{X: float64(p.X) + inset, Y: float64(p.Y), Z: float64(p.Z) + inset}
 	}
-	at, mid := center(next), middle(next)
+	at, mid, here := center(next), middle(next), blockAt(b.Pos)
+	falls := !t.free() && !b.OnGround && t.m.fluids.Water <= 0 && t.m.fluids.Lava <= 0 && b.Pos.Y > at.Y && here.X == next.X && here.Z == next.Z // it is past what is below it
 	// The middle of the block counts, also for those who are so wide that they aim at its corner.
-	if math.Abs(b.Pos.X-mid.X) < near && math.Abs(b.Pos.Z-mid.Z) < near && math.Abs(b.Pos.Y-at.Y) < 1 {
+	if falls || math.Abs(b.Pos.X-mid.X) < near && math.Abs(b.Pos.Z-mid.Z) < near && math.Abs(b.Pos.Y-at.Y) < 1 {
 		if m.at++; !t.walking() {
 			return
 		}
-		at = center(m.way[m.at])
+		at, m.origin, m.slow = center(m.way[m.at]), b.Pos, 0
 	}
-	if m.slow++; m.slow >= restCheck {
+	if m.slow++; m.slow > restCheck {
 		pace := t.headway()
 		if between(b.Pos, m.origin) < pace*pace*restCheck*restCheck/16 {
 			t.halt()
@@ -570,8 +601,11 @@ func (t *thought) spot(side, up int32, away *geom.Vec3, grounded bool) (best geo
 				d.X, d.Z = -d.X, -d.Z
 			}
 		}
-		p := f.Ground(geom.BlockPos{X: here.X + d.X, Y: here.Y + d.Y, Z: here.Z + d.Z}, 2*up)
-		if grounded && p.Y < here.Y+d.Y {
+		p := geom.BlockPos{X: here.X + d.X, Y: here.Y + d.Y, Z: here.Z + d.Z}
+		if t.heldFrom(p) {
+			continue
+		}
+		if p = f.Ground(p, 2*up); grounded && p.Y < here.Y+d.Y {
 			continue
 		}
 		if t.m.kind.skims && f.Kind(p) == path.Lava {

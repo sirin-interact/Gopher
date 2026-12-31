@@ -52,7 +52,7 @@ func shunsPlayers(rank int8, reach, slow, fast float64, who func(t *thought, p *
 			if d > reach*reach || d >= most {
 				continue
 			}
-			if p := t.w.room.players[g.who]; p.Mode != Creative && (who == nil || who(t, p)) {
+			if p := t.w.room.players[g.who]; p.Mode != Creative && (who == nil || who(t, p)) && t.sees(p.Entity) {
 				feared, most = p, d
 			}
 		}

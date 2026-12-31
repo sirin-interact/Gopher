@@ -25,17 +25,18 @@ var savedStates = [...][2]string{
 	{"isSmokerGuiOpen", "isSmokerFilteringCraftable"},
 }
 
-// learned is what one player knows. The client hears of changes at the end of the tick.
+// learned is what one player knows. The client hears of what an advancement teaches at once, and of the rest at the end of the tick.
 type learned struct {
-	known   map[key.Key]bool // whether it stands out, also of recipes that do not exist now
-	fresh   map[key.Key]bool // whether it pops up, of those the client does not have yet
-	lost    []int32          // ids that the client still has
-	used    []key.Key        // recipes to be learned because something was made with them
-	asking  []key.Key        // recipes that the listener is thinking about
-	books   [len(savedStates)]out.BookState
-	clicked bool       // a click was answered in this tick or at the end of the last one
-	again   *in.Recipe // the last click since then, which waits for the end of the tick
-	ghost   *out.GhostRecipe
+	known  map[key.Key]bool // whether it stands out, also of recipes that do not exist now
+	fresh  map[key.Key]bool // whether it pops up, of those the client does not have yet
+	lost   []int32          // ids that the client still has
+	used   []key.Key        // recipes to be learned because something was made with them
+	asking []key.Key        // recipes that the listener is thinking about
+	books  [len(savedStates)]out.BookState
+	clicks int        // that were answered in this tick or at the end of the last one
+	again  *in.Recipe // the last click since then, which waits for the end of the tick
+	ghost  *out.GhostRecipe
+	anew   bool // the client gets the whole book again, after a reload
 
 	saved   *nbt.Compound // nil after a change, and never changed itself because others read it
 	names   *nbt.List     // the known recipes in it, in order, or nil
@@ -138,7 +139,7 @@ func (s *Service) saveRecipes(st *state, c *nbt.Compound) {
 
 func (s *Service) greetRecipes(st *state) {
 	b, l := s.current(), &st.learned
-	l.lost = nil
+	l.lost, l.anew = nil, false
 	clear(l.fresh) // nothing pops up
 	m := &out.RecipeBook{Reset: true}
 	for _, e := range b.all {
@@ -158,9 +159,13 @@ func (l *learned) tell(e *entry) out.BookRecipe {
 // showRecipes runs once per tick. It teaches what the player has used and tells the client what is different.
 func (s *Service) showRecipes(st *state) {
 	l := &st.learned
+	if l.anew {
+		s.greetRecipes(st)
+	}
 	again := l.again
-	l.clicked, l.again = again != nil, nil
+	l.clicks, l.again = 0, nil
 	if again != nil && st.p.Health > 0 {
+		l.clicks = 1
 		if s.place(st, *again); !s.here(st) {
 			return
 		}
@@ -294,7 +299,7 @@ func (s *Service) settleRecipes(st *state) {
 	for i := 0; i < len(st.pending) && s.here(st); i++ {
 		at := st.pending[i]
 		c := s.tree.criteria[at]
-		if !st.queued[at] || len(c.of.reward.recipes) == 0 {
+		if st.queued[at] == 0 || len(c.of.reward.recipes) == 0 {
 			continue
 		}
 		if delete(st.queued, at); st.wants(c, at) {
@@ -326,16 +331,18 @@ func (s *Service) Knows(e *entity.Entity, recipe key.Key) bool {
 	return known
 }
 
-// Place puts what a recipe needs into the open window. Of many clicks in a tick only the first one counts at once, and the last one at its end.
+const mostClicks = 64 // of a player in one tick that are answered at once. Of the others the last one counts at its end.
+
+// Place puts what a recipe needs into the open window.
 func (s *Service) Place(p *entities.Player, m in.Recipe) {
 	st := s.players[p.ID]
 	if st == nil || !st.joined {
 		return
 	}
-	if l := &st.learned; l.clicked {
+	if l := &st.learned; l.clicks >= mostClicks {
 		l.again = &m
 	} else {
-		l.clicked = true
+		l.clicks++
 		s.place(st, m)
 	}
 }

@@ -48,6 +48,7 @@ type Villager struct {
 	Trader    container.Trader
 	Mind      recall
 
+	settled  bool            // its job is one that it had before it was a zombie
 	stocked  bool            // its offers were made
 	unread   []*nbt.Compound // saved offers that this version cannot make sense of
 	customer entity.ID

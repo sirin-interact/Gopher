@@ -189,6 +189,7 @@ func (b *lab) passTogether(n, workers int) {
 	b.workers = make([]worker, workers)
 	tk := &tick.Tick{}
 	for range n {
+		b.tickLeads(tk)
 		m := motion{b.Entities}
 		regions := m.Regions(tk, nil)
 		slices.SortFunc(regions, func(a, b tick.RegionKey) int { return cmp.Or(cmp.Compare(a.Z, b.Z), cmp.Compare(a.X, b.X)) })
@@ -218,7 +219,6 @@ func (b *lab) passTogether(n, workers int) {
 		}
 		b.tickPlayers(tk)
 		b.tickRiders(tk)
-		b.tickLeads(tk)
 		b.tickEffects(tk)
 		b.sweep(tk)
 	}
@@ -501,7 +501,7 @@ func TestMountsDropTheirBagsOnce(t *testing.T) {
 			b.Bag(e).Set(room-1, b.stack("diamond", 7))
 			b.Kill(e)
 			equal(t, name+": is empty", len(b.holdings(e, m)), 0)
-			b.pass(30)
+			b.pass(pickedAfter - 1)
 			got := b.dropped()
 			equal(t, name+": saddles", got["minecraft:saddle"], saddles)
 			equal(t, name+": chests and diamonds", [2]int32{got["minecraft:chest"], got["minecraft:diamond"]}, [2]int32{1, 7})

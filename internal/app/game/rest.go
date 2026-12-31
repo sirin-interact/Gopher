@@ -42,10 +42,6 @@ func (g *Game) turnRest(*tick.Tick) {
 	}
 }
 
-func dashed(id [16]byte) string {
-	return fmt.Sprintf("%x-%x-%x-%x-%x", id[:4], id[4:6], id[6:8], id[8:10], id[10:])
-}
-
 // restWorlds stops those worlds without players that the owner does not want to run then.
 func (g *Game) restWorlds() {
 	for l := range g.all() {
@@ -76,7 +72,7 @@ func (g *Game) mourn(e *entity.Entity, named bool, why func() text.Text) {
 	}
 	at := e.Body.Pos
 	who := fmt.Sprintf("%s['%s'/%d, uuid='%s', l='ServerLevel[%s]', x=%.2f, y=%.2f, z=%.2f]",
-		about.Class, g.lang.Plain(g.entities.NameOf(e)), e.ID, dashed(e.UUID), place, at.X, at.Y, at.Z)
+		about.Class, g.lang.Plain(g.entities.NameOf(e)), e.ID, e.UUID.String(), place, at.X, at.Y, at.Z)
 	if villager && g.opt.Obituaries.Villagers {
 		g.log.Infof("Villager %s died, message: '%s'", who, g.lang.Plain(why()))
 	} else {

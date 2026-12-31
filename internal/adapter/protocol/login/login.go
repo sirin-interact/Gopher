@@ -16,6 +16,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/frame"
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/port"
+	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
@@ -152,7 +153,7 @@ func (r *Refusal) Error() string {
 func (r *Refusal) Unwrap() error     { return r.Err }
 func (r *Refusal) Reason() text.Text { return r.Message }
 
-func refuse(key string) error { return &Refusal{Message: translate(key)} }
+func refuse(key string) error { return &Refusal{Message: command.Translate(key)} }
 
 type reasoned interface{ Reason() text.Text }
 
@@ -162,7 +163,7 @@ func because(doing string, err error, key string) error {
 	if known := reasoned(nil); errors.As(err, &known) || errors.Is(err, context.DeadlineExceeded) {
 		return err
 	}
-	return &Refusal{Message: translate(key), Err: err}
+	return &Refusal{Message: command.Translate(key), Err: err}
 }
 
 // doorman is a door that opens only for some ids.
@@ -232,12 +233,12 @@ func (a *attempt) fail(err error) error {
 	switch {
 	case errors.As(err, &known):
 		if refusal.Message = known.Reason(); refusal.Message.Value == nil {
-			refusal.Message = translate("multiplayer.disconnect.generic")
+			refusal.Message = command.Translate("multiplayer.disconnect.generic")
 		}
 	case errors.As(err, &bad):
-		refusal.Message = translate("disconnect.packetError")
+		refusal.Message = command.Translate("disconnect.packetError")
 	case errors.Is(err, os.ErrDeadlineExceeded), errors.Is(err, context.DeadlineExceeded):
-		refusal.Message = translate("multiplayer.disconnect.slow_login")
+		refusal.Message = command.Translate("multiplayer.disconnect.slow_login")
 	default:
 		return fmt.Errorf("login: %w", err)
 	}

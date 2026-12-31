@@ -112,7 +112,7 @@ func (s *Service) written(w *write) {
 		delete(s.failing, file)
 		if len(s.failing) == 0 {
 			s.loads.frozen.Store(false)
-			s.log.Infof("The world can be saved again")
+			s.healed = s.now
 		}
 		s.requeue(nil)
 	}
@@ -133,8 +133,8 @@ func (s *Service) written(w *write) {
 
 // trouble stops everything that needs a region file until it can be written again. The other files are still saved.
 func (s *Service) trouble(file fileKey, err error) {
-	if len(s.failing) == 0 || s.now >= s.reported+repeatWarning {
-		s.reported = s.now
+	if s.reported == 0 || s.now >= s.reported+repeatWarning {
+		s.reported = max(s.now, 1)
 		s.log.Errorf("Chunks cannot be saved. They stay in memory, and no new ones are made until it works again: %v", err)
 	}
 	if len(s.failing) == 0 {
@@ -148,8 +148,13 @@ func (s *Service) fails(lv *level, p geom.ChunkPos) bool {
 	return len(s.failing) > 0 && s.failing[fileOf(lv, p)]
 }
 
-// probe tries a write to every broken file every ten seconds.
+// probe tries a write to every broken file every ten seconds. On a full disk some may still succeed, so that nothing has failed for as long
+// before anybody hears that it is over.
 func (s *Service) probe() {
+	if s.reported != 0 && len(s.failing) == 0 && s.now >= s.healed+retryAfter {
+		s.reported = 0
+		s.log.Infof("The world can be saved again")
+	}
 	if len(s.failing) == 0 || s.now < s.probeAt {
 		return
 	}
@@ -172,6 +177,7 @@ func (s *Service) probe() {
 	for f := range s.failing {
 		if !tried[f] && idle { // nothing is left to write there
 			delete(s.failing, f)
+			s.healed = s.now
 		}
 	}
 	s.loads.frozen.Store(len(s.failing) > 0)
@@ -312,10 +318,7 @@ func (s *Service) saveSome(until time.Duration) {
 			lv.unsaved = lv.unsaved[:last]
 			switch c := lv.chunks[p]; {
 			case c == nil || c.state != loaded || !s.changed(lv, c):
-			case s.fails(lv, p):
-				for _, f := range s.flushes {
-					f.fail(ErrStorage)
-				}
+			case len(s.flushes) == 0 && s.fails(lv, p): // until somebody asks for it
 			default:
 				s.save(lv, c)
 			}

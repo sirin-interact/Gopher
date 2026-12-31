@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -205,5 +206,34 @@ func TestALevelIsSavedAtOnce(t *testing.T) {
 	must(t, f.CloseLevel(t.Context(), l, false))
 	if err := f.SaveLevel(t.Context(), l); !errors.Is(err, ErrClosed) {
 		t.Errorf("a closed level: %v", err)
+	}
+}
+
+// TestLateChangesOfAClosingWorldAreSaved: a thread of a plugin empties a chest while the last images are on their way to the disk.
+func TestLateChangesOfAClosingWorldAreSaved(t *testing.T) {
+	f := open(t)
+	l := f.add(t)
+	hold := f.Ticket(l, at(0, 0), 0, 0)
+	defer hold.Release()
+	f.until("the chunk", func() bool { return l.Blocks.Column(at(0, 0)) != nil })
+	block := geom.BlockPos{X: 5, Y: -50, Z: 5}
+	l.Blocks.Set(block, torch)
+	l.Blocks.Column(at(0, 0)).Dirty = true
+	var once sync.Once
+	f.disk.pace(func() time.Duration {
+		once.Do(func() {
+			done := make(chan struct{})
+			f.engine.Reenter(func() {
+				l.Blocks.Set(block, stone)
+				l.Blocks.Column(at(0, 0)).Dirty = true
+				close(done)
+			})
+			<-done
+		})
+		return 0
+	})
+	must(t, f.CloseLevel(t.Context(), l, true))
+	if im := f.disk.image(lobby, at(0, 0)); im == nil || stateIn(im, 5, -50, 5) != stone {
+		t.Error("the late change is not saved")
 	}
 }

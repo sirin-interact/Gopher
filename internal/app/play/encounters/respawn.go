@@ -191,7 +191,7 @@ func (s *Service) runRespawn(l *land) {
 	beams, restores := block.At(fightMiddle), false
 	switch stage {
 	case respawnWarns:
-		if time == 0 || time >= 50 && time <= 52 || time >= 95 && time < 100 {
+		if time >= 50 && time <= 52 || time >= 95 && time < 100 {
 			s.happen(l, fightMiddle, s.known.dragonAppears, 0)
 		}
 	case respawnSpikes:
@@ -247,18 +247,19 @@ func (s *Service) restoreSpike(l *land, top geom.BlockPos) {
 	s.guardCrystals(l)
 }
 
-// stopRespawn leaves everything as it was before.
+// stopRespawn leaves everything as it was before, but for the beams of the crystals on the podium that are left.
 func (s *Service) stopRespawn(l *land) {
+	four := l.fight.crystals
 	l.fight.enter("")
-	s.dimCrystals(l)
+	s.dimCrystals(l, four)
 	s.guardCrystals(l)
 	s.raisePodium(l, true)
 }
 
-// dimCrystals takes the beams of a respawn away.
-func (s *Service) dimCrystals(l *land) {
+// dimCrystals takes the beams of a respawn away from all crystals but some.
+func (s *Service) dimCrystals(l *land, but []entity.UUID) {
 	for _, e := range l.crystals.list {
-		if to := s.crystalBeam(e); s.here(l, e) && to != nil && (*to == block.At(fightMiddle) || spikeUnder(*to)) {
+		if to := s.crystalBeam(e); s.here(l, e) && !slices.Contains(but, e.UUID) && to != nil && (*to == block.At(fightMiddle) || spikeUnder(*to)) {
 			s.aimCrystal(e, nil)
 		}
 	}
@@ -269,7 +270,7 @@ func (s *Service) endRespawn(l *land, four []*entity.Entity) {
 	f := l.fight
 	f.enter("")
 	f.killed = false
-	s.dimCrystals(l)
+	s.dimCrystals(l, nil)
 	s.guardCrystals(l)
 	for _, e := range four {
 		l.crystals.mind(e).safe = true // or the first one breaks the others
@@ -285,6 +286,7 @@ func (s *Service) endRespawn(l *land, four []*entity.Entity) {
 		return
 	}
 	f.dragon = dragon.UUID
+	s.angerDragon(l, dragon, l.dragons.mind(dragon), s.dragonLanding(l), nil)
 	for _, p := range s.people(l, fightMiddle, fightReach) {
 		s.env.Feats.Tell(p.Entity, feat.Feat{Kind: "minecraft:summoned_entity", Entity: dragon})
 	}

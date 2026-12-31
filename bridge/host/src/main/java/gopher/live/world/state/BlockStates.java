@@ -19,6 +19,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
 import org.bukkit.block.Block;
@@ -151,6 +152,30 @@ public final class BlockStates {
         BlockView view = Live.core().blockView(world.id(), block.getX(), block.getY(), block.getZ());
         return create(block, BlockForms.of(view.s()),
                 view.data() == null ? null : (Compound) NbtReader.network(view.data()), snapshot);
+    }
+
+    /** What is inside of a block in the world by now, or null when the block has no such entity any more. */
+    static Compound insideOf(Block block, String kind) {
+        HostWorld world = (HostWorld) block.getWorld();
+        int planned = PlannedBlock.at(world, block.getX(), block.getY(), block.getZ());
+        Compound inside;
+        if (planned >= 0) {
+            inside = PlannedBlock.tileAt(world, block.getX(), block.getY(), block.getZ());
+        } else {
+            BlockView view = Live.core().blockView(world.id(), block.getX(), block.getY(), block.getZ());
+            planned = view.s();
+            inside = view.data() == null ? null : (Compound) NbtReader.network(view.data());
+        }
+        if (!kind.equals(entityOf(BlockForms.of(planned)))) {
+            return null;
+        }
+        return inside == null ? Compound.EMPTY : inside;
+    }
+
+    /** The block in the world behind a state, without a copy in between, or null when there is another kind of block. */
+    static HostBlockState inWorld(HostBlockState state) {
+        return state.hasPlace() && state.getBlock().getState(false) instanceof HostBlockState now
+                && Objects.equals(now.kindOfTile(), state.kindOfTile()) ? now : null;
     }
 
     /** What a block is going to be. */

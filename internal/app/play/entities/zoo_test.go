@@ -8,7 +8,6 @@ import (
 	"math/rand/v2"
 	"reflect"
 	"regexp"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -128,8 +127,8 @@ func (z *zoo) clear() {
 
 const mostGoals = 32 // bits of the lists of running goals
 
-// zooBound are classes that a lead can only drag.
-var zooBound = []string{"Squid", "GlowSquid", "SulfurCube"}
+// zooBound are classes that go only where a lead pulls them.
+var zooBound = []string{"Squid", "GlowSquid", "SulfurCube", "Allay", "HappyGhast"}
 
 func TestEveryMobHasAMind(t *testing.T) {
 	for _, v := range versions {
@@ -169,10 +168,8 @@ func (z *zoo) examine(t *testing.T, kind registry.ID) {
 			t.Errorf("%s has reins that lead nowhere", name)
 		}
 	}
-	if z.canLead(kind) && !slices.Contains(zooBound, info.Class) && !slices.ContainsFunc(k.goals, func(g goal) bool {
-		return strings.Contains(runtime.FuncForPC(reflect.ValueOf(g.begin).Pointer()).Name(), ".heels.")
-	}) {
-		t.Errorf("%s does not follow whoever holds its lead", name)
+	if bound := slices.Contains(zooBound, info.Class); z.canLead(kind) && bound != (k.heels < 0) {
+		t.Errorf("%s follows whoever holds its lead: %v", name, bound)
 	}
 	z.listen(t, kind)
 	if len(k.hunts) > 0 {
@@ -199,9 +196,10 @@ func (z *zoo) listen(t *testing.T, kind registry.ID) {
 			z.SetGrowth(e, -childhood)
 		}
 		for _, sound := range []string{"hurt", "death", "ambient"} {
-			if sound == "ambient" && (z.kinds[kind].calls == 0 || name == "creaking") { // which only calls while it hunts
+			if sound == "ambient" && (z.kinds[kind].calls == 0 || name == "creaking" || name == "turtle" && young) { // a creaking only calls while it hunts
 				continue
 			}
+			m.ground.Supported = true // turtles only call on the ground
 			z.audience.near = nil
 			z.call(e, sound)
 			if x, ok := last[*out.Sound](z.audience.near); !ok || x.ID == registry.None {
@@ -328,6 +326,12 @@ func (z *zoo) plain(v any) any {
 
 // file returns the saved form of an entity, and what it looks like. A body is of no age, and nobody dresses it any more.
 func (z *zoo) file(e *entity.Entity) *nbt.Compound {
+	if m, ok := e.Logic.(*Mob); ok {
+		if x, ok := m.Nature.(*deadVillager); ok { // whose job clients hear of only once it has been loaded
+			x.loose, x.settled = false, true
+			x.show(z.Entities, e)
+		}
+	}
 	c := z.plain(z.Save(e)).(*nbt.Compound)
 	if l := LivingOf(e); l != nil && l.Dead() {
 		c.Delete("Age")
@@ -342,7 +346,15 @@ var zooLasting = regexp.MustCompile(`VARIANT|TYPE|COLOR|WOOL|SIZE|HORN|SCREAMING
 func (z *zoo) looks(e *entity.Entity) string {
 	seen := map[string]any{}
 	for _, f := range z.data.Entities[e.Type].Fields {
-		if v := e.Meta[f.Index]; v != nil && !reflect.ValueOf(v).IsZero() && zooLasting.MatchString(f.Name) {
+		v := e.Meta[f.Index]
+		if v == nil || !zooLasting.MatchString(f.Name) {
+			continue
+		}
+		usual := reflect.ValueOf(v).IsZero()
+		if strings.HasSuffix(f.Name, "_HORN") { // goats have both unless something else is said
+			usual = v == true
+		}
+		if !usual {
 			seen[f.Name] = v
 		}
 	}

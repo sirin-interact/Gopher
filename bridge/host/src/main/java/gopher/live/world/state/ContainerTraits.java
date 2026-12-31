@@ -38,10 +38,23 @@ public final class ContainerTraits {
     }
 
     public static Inventory getSnapshotInventory(HostBlockState self) {
+        if (self.shown() != null) {
+            return self.shown();
+        }
         InventoryType type = typeOf(self.getType());
-        return LocalInventory.of(type, type.getDefaultSize(), self instanceof InventoryHolder holder ? holder : null,
-                Nbt.list(self.field(ITEMS)),
+        LocalInventory inventory = LocalInventory.of(type, type.getDefaultSize(),
+                self instanceof InventoryHolder holder ? holder : null, Nbt.list(self.field(ITEMS)),
                 items -> self.field(ITEMS, items.isEmpty() ? Compound.EMPTY : items));
+        // From then on players change what is in it, and whoever asks the state has to get that.
+        inventory.whenShown(() -> {
+            self.shown(inventory);
+            self.twin(inside -> {
+                List<Object> items = inventory.saved();
+                Compound all = inside == null ? Compound.EMPTY : inside;
+                return items.isEmpty() ? all.without(ITEMS) : all.with(ITEMS, items);
+            });
+        });
+        return inventory;
     }
 
     private static InventoryType typeOf(Material material) {

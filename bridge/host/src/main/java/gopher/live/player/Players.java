@@ -158,6 +158,11 @@ public final class Players {
         }
     }
 
+    /** Somebody is still online but in no world any more, which the core knows. */
+    public void leavesWorld() {
+        roster = null;
+    }
+
     private void membersChanged() {
         numbers.changed();
         places.changed();

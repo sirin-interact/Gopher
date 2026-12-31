@@ -8,6 +8,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/cmds"
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/port"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
@@ -60,7 +61,7 @@ func TestOffice(t *testing.T) {
 	}
 	r.do(func() {
 		o := r.Office()
-		if err := o.Allowed().Put(port.Access{ID: dashed(idOf("Bob")), Name: "Bob"}); err != nil {
+		if err := o.Allowed().Put(port.Access{ID: entity.UUID(idOf("Bob")).String(), Name: "Bob"}); err != nil {
 			t.Fatal(err)
 		}
 		o.SetAllowlist(true, true)

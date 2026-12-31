@@ -45,7 +45,8 @@ public abstract class HostEquipment implements EquipmentSlots {
     }
 
     private ItemStack lent(EquipmentSlot slot, List<Item> worn) {
-        return Mirrors.of(in(slot, worn), () -> in(slot, holder.ask(Live.core()::entityEquip)), stack -> setItem(slot, stack));
+        return holder.handles().of(slot.ordinal(), in(slot, worn), () -> in(slot, holder.ask(Live.core()::entityEquip)),
+                stack -> setItem(slot, stack));
     }
 
     private static HostStack in(EquipmentSlot slot, List<Item> worn) {

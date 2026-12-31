@@ -41,7 +41,9 @@ var ownerless = map[key.Key]key.Key{"minecraft:fireball": "minecraft:unattribute
 func (s *Entities) ballHurts(e *entity.Entity, x *Projectile, victim *entity.Entity, points float32) bool {
 	src := Source{Type: s.Damage(x.flight.harm).Type, By: s.shooterOf(e, x), Direct: e}
 	if other, ok := ownerless[x.flight.harm]; ok && src.By == nil {
-		src.Type = s.Damage(other).Type
+		if src.Type, src.alone = s.Damage(other).Type, true; other == magic {
+			src.Direct = nil
+		}
 	}
 	return s.Hurt(victim, src, points)
 }
@@ -115,7 +117,7 @@ func (s *Entities) blast(e, by *entity.Entity, power float32, fire bool) {
 }
 
 func shatters(s *Entities, e *entity.Entity, _ *Projectile, _ *entity.Entity) {
-	s.play(e, "minecraft:entity.ice_ball.break", 0.8, 1, true)
+	s.play(e, "minecraft:entity.ice_ball.break", 0.5, 0.4/(s.rand.Float32()*0.4+0.8), true)
 }
 
 func withers(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entity) {
@@ -156,11 +158,6 @@ func blows(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entity) 
 		blast.Works, blast.Sound = s.rule(s.Level(e), "minecraft:mob_griefing"), s.data.ID(sounds, "minecraft:entity.breeze.wind_burst")
 	}
 	s.env.Blasts.Explode(s.Level(e), blast)
-	if p, ok := s.playerOf(by); ok && alive(by) && between(by.Body.Pos, at) < float64(4*blast.Power*blast.Power) {
-		// What it falls from here on counts only below this place.
-		height := by.Body.Pos.Y
-		p.cushion = &height
-	}
 }
 
 // deflect sends a fireball or a wind charge back the way its attacker looks.

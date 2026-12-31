@@ -176,10 +176,13 @@ func (x *eavesdropper) families() {
 	x.alice.hears("Farewell")
 	x.field()
 
+	x.fills(x.at(3, -1, -3), x.at(10, 4, 3), "glass hollow") // or it may hop too far away before its curse is due
 	x.order(hurry)
 	x.summons("elder_guardian", 6, "{Invulnerable:1b}")
 	x.hears("Heard ElderGuardianAppearanceEvent affectedplayer=Alice entity=ELDER_GUARDIAN")
 	x.order("tick rate 20")
+	x.fills(x.at(3, -1, -3), x.at(10, -1, 3), "grass_block")
+	x.fills(x.at(3, 0, -3), x.at(10, 4, 3), "air")
 	x.field()
 	x.order("effect clear Alice")
 	x.order("effect give Alice minecraft:resistance infinite 4 true")

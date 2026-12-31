@@ -10,6 +10,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
+	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
@@ -1328,7 +1329,7 @@ func TestBarsOfWithers(t *testing.T) {
 		if len(values) != 2 || half == nil || full == nil || half.Color != 5 || half.Flags != 1 || half.Style != 0 {
 			b.t.Fatalf("the bars are %v", b.bars(p))
 		}
-		if name := fmt.Sprint(half.Title.Value); name != fmt.Sprint(translate("entity.minecraft.wither").Value) || fmt.Sprint(full.Title.Value) != fmt.Sprint(text.Plain("Berta").Value) {
+		if name := fmt.Sprint(half.Title.Value); name != fmt.Sprint(command.Translate("entity.minecraft.wither").Value) || fmt.Sprint(full.Title.Value) != fmt.Sprint(text.Plain("Berta").Value) {
 			b.t.Errorf("titles %v and %v", half.Title.Value, full.Title.Value)
 		}
 		b.ents.Move(first, entities.Place{Level: b.in(nether).Level, Pos: at(0.5, 70, 0.5)})
