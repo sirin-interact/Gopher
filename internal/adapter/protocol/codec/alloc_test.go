@@ -8,6 +8,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/frame"
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/platform/buf"
 )
 
@@ -60,7 +61,9 @@ func BenchmarkAppend(b *testing.B) {
 	packet := make([]byte, 0, 256)
 	for _, r := range []release{releases[0], latest} {
 		c := smallOf(b, r)
-		for name, m := range map[string]out.Message{"move": hotMessages[0], "block": hotMessages[5], "item": &out.CursorItem{Item: blade}} {
+		for name, m := range map[string]out.Message{
+			"move": hotMessages[0], "block": hotMessages[5], "item": &out.CursorItem{Item: blade}, "inventory": &out.Contents{Items: slices.Repeat([]item.Stack{blade}, 46)},
+		} {
 			b.Run(r.name+" "+name, func(b *testing.B) {
 				b.ReportAllocs()
 				for b.Loop() {

@@ -135,8 +135,11 @@ func (e *Encoder) Vec(v geom.Vec3) {
 }
 
 // ID writes a registry entry that must exist.
-func (e *Encoder) ID(reg key.Key, id registry.ID) {
-	if r := e.codec.data.Reg[reg]; r == nil || id < 0 || int(id) >= len(r.Keys) {
+func (e *Encoder) ID(reg key.Key, id registry.ID) { e.entry(e.codec.data.Reg[reg], reg, id) }
+
+// entry is ID for a registry that is known already.
+func (e *Encoder) entry(r *registry.Registry, reg key.Key, id registry.ID) {
+	if r == nil || id < 0 || int(id) >= len(r.Keys) {
 		e.Fail(fmt.Errorf("%s has no entry %d", reg, id))
 		return
 	}

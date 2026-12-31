@@ -32,6 +32,8 @@ type Codec struct {
 	views Views
 	warn  func(error)
 
+	items, types *registry.Registry // those of items and their components, which every slot needs
+
 	out        map[reflect.Type]boundOut
 	in         []boundIn
 	components []Shape // by id, zero when the component is unknown
@@ -64,7 +66,7 @@ const chunkPacket = "level_chunk_with_light"
 // New fails when the table lacks a layout of the version, or the pack a name that the table needs. The error lists all of them.
 func New(c Config) (*Codec, error) {
 	d, t := c.Data, c.Table
-	x := &Codec{data: d, views: c.Views, warn: c.Warn, chunk: chunkLayoutOf(d), out: map[reflect.Type]boundOut{}}
+	x := &Codec{data: d, views: c.Views, warn: c.Warn, items: d.Reg[items], types: d.Reg[componentTypes], chunk: chunkLayoutOf(d), out: map[reflect.Type]boundOut{}}
 	x.encoders.New = func() any { return &Encoder{codec: x} }
 	x.decoders.New = func() any { return &Decoder{codec: x} }
 	if x.warn == nil {
