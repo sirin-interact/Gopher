@@ -14,10 +14,10 @@ const (
 	pearlLevel = "ender_pearl_dimension" // in the saved form, for the file of a player
 )
 
-// follow notes an ender pearl of a player, who keeps it from then on instead of its chunk.
+// follow notes an ender pearl of a player, who keeps it from then on instead of its chunk, unless a listener has just sent the player away.
 func (s *Entities) follow(e, by *entity.Entity, x *Projectile) {
 	p, ok := by.Logic.(*Player)
-	if ok && s.Types.Info(e.Type).Class == pearlClass && !s.roomOf(e).set.LoosePearls {
+	if ok && alive(by) && s.Types.Info(e.Type).Class == pearlClass && !s.roomOf(e).set.LoosePearls {
 		x.carried = true
 		p.thrown = append(p.thrown, e)
 	}

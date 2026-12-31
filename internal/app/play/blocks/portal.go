@@ -6,7 +6,6 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/block"
-	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
@@ -197,7 +196,7 @@ func randomPortal(l *level, p pos, s state) {
 const ByPortal = "NETHER_PORTAL"
 
 func insidePortal(l *level, p pos, s state, e being) {
-	if e.Vehicle == 0 && l.b.env.Listener.Entering(e, l.place(p, s)) && e.Removed == entity.Alive {
+	if e.Vehicle == 0 && l.b.env.Listener.Entering(e, l.place(p, s)) && l.has(e) {
 		l.b.env.Beings.InPortal(e, l.place(p, s))
 	}
 }

@@ -241,12 +241,12 @@ func (s *Entities) wearSlot(p *Player, slot int, gear uint8, was item.Stack, poi
 		}
 		st = p.Inventory.Get(slot)
 	}
-	most, was32 := s.env.Items.MaxDamage(st), s.env.Items.Damage(st)
-	s.env.Feats.Tell(p.Entity, feat.Feat{Kind: "minecraft:item_durability_changed", Item: st, Number: feat.Num(float64(-lost)), Durability: feat.Num(float64(most - was32 - lost))})
 	left, broke := s.lessened(st, min(lost, math.MaxInt32/2))
 	if left != st {
-		p.Inventory.Set(slot, left)
+		p.Inventory.Set(slot, left) // before anybody hears of it, who may kill the player
 	}
+	most, was32 := s.env.Items.MaxDamage(st), s.env.Items.Damage(st)
+	s.env.Feats.Tell(p.Entity, feat.Feat{Kind: "minecraft:item_durability_changed", Item: st, Number: feat.Num(float64(-lost)), Durability: feat.Num(float64(most - was32 - lost))})
 	if broke {
 		s.env.Count.Add(p.Entity, feat.Broken, s.data.Items[st.Item].Key, 1)
 		s.shatter(p.Entity, gear)

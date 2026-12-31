@@ -98,7 +98,7 @@ func (g *Game) setRules(p *person, m in.SetRules) {
 	all := rules{g}.Rules()
 	for _, want := range m.Rules {
 		i := slices.IndexFunc(all, func(r cmds.Rule) bool { return r.Name == want.Name })
-		if i < 0 {
+		if i < 0 || !p.here { // a plugin has heard of the last one
 			continue
 		}
 		line := "minecraft:gamerule " + string(want.Name) + " " + want.Value

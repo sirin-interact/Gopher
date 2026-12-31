@@ -211,7 +211,7 @@ func (l *level) reviveStatue(p pos, c *Click) result {
 	if !l.b.env.Listener.Touching(c.By.Body(), l.place(p, s), block.Air) || l.get(p) != s || !l.b.env.Beings.Revive(l.Level, at, yawOf(l.b.table.Facing(s)), name) {
 		return refused
 	}
-	l.remove(p, notify)
+	l.swap(p, s, l.remains(s), notify)
 	l.wearOut(c, 1)
 	return done
 }

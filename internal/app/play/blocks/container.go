@@ -147,29 +147,36 @@ func storageOf(class string) (func(*level, pos, state) entityData, func(*Blocks,
 		if d == nil {
 			return &plainData{}
 		}
-		if d.Machine != nil {
-			d.Machine.Read(saved)
-			return d
-		}
-		items, _ := saved.List("Items")
-		if own, ok := saved.Compound("item"); ok && d.single {
-			items = nbt.NewList(nbt.CompoundKind, own.Clone().Put("Slot", int8(0)))
-		}
-		d.Inventory.Read(items)
-		if last, ok := saved.Int32("last_interacted_slot"); ok {
-			d.last = min(max(last, -1), bookSlots-1) + 1
-		}
-		if table, ok := saved.String("LootTable"); ok {
-			d.table = key.Key(table)
-			d.seed, _ = saved.Int64("LootTableSeed")
-			if d.refill = loot.ReadRefill(saved, d.table, d.seed); d.refill != nil {
-				d.table = ""
-			}
-		}
-		d.cooldown, _ = saved.Int32("TransferCooldown")
+		d.read(saved)
 		return d
 	}
 	return fresh, read
+}
+
+// read replaces what is inside. Whoever holds the inventory or looks into it sees the new content.
+func (d *Storage) read(saved *nbt.Compound) {
+	d.Inventory.Watch(nil)
+	if d.fired = false; d.Machine != nil {
+		d.Machine.Read(saved)
+		return
+	}
+	items, _ := saved.List("Items")
+	if own, ok := saved.Compound("item"); ok && d.single {
+		items = nbt.NewList(nbt.CompoundKind, own.Clone().Put("Slot", int8(0)))
+	}
+	d.Inventory.Read(items)
+	d.last, d.table, d.seed, d.refill = 0, "", 0, nil
+	if last, ok := saved.Int32("last_interacted_slot"); ok {
+		d.last = min(max(last, -1), bookSlots-1) + 1
+	}
+	if table, ok := saved.String("LootTable"); ok {
+		d.table = key.Key(table)
+		d.seed, _ = saved.Int64("LootTableSeed")
+		if d.refill = loot.ReadRefill(saved, d.table, d.seed); d.refill != nil {
+			d.table = ""
+		}
+	}
+	d.cooldown, _ = saved.Int32("TransferCooldown")
 }
 
 // onlyItem writes the item of an inventory with one slot, or returns nil when it is empty.
@@ -282,14 +289,9 @@ func (l *level) storageFor(p pos, by *entity.Entity) *Storage {
 	if table == "" && (d.refill == nil || by == nil) {
 		return d
 	}
-	var who entity.UUID
-	if by != nil {
-		who = by.UUID
-	}
-	now := time.Now().UnixMilli()
 	if table == "" {
-		how := &l.settings.Refills
-		if !d.refill.Due(how, now) || !l.b.env.Listener.Refilling(l.place(p, l.get(p)), by, d.refill.Allows(how, who, now)) {
+		how, now := &l.settings.Refills, time.Now().UnixMilli()
+		if !d.refill.Due(how, now) || !l.b.env.Listener.Refilling(l.place(p, l.get(p)), by, d.refill.Allows(how, by.UUID, now)) {
 			return d
 		}
 		if l.peek(p) != d || d.refill == nil { // a plugin has changed it meanwhile
@@ -297,30 +299,42 @@ func (l *level) storageFor(p pos, by *entity.Entity) *Storage {
 		}
 		table, seed = d.refill.Table, d.refill.Seed
 	}
-	if d.table = ""; l.entity(p).Extra != nil {
+	l.layOut(p, d, table, seed, by)
+	return l.peek(p) // a plugin may have taken it away
+}
+
+// layOut puts loot into a container. by is nil when nobody has opened it.
+func (l *level) layOut(p pos, d *Storage, table key.Key, seed int64, by *entity.Entity) {
+	if d.table = ""; d.of.Extra != nil {
 		for _, name := range [...]string{"LootTable", "LootTableSeed", loot.SavedRefill} {
-			l.entity(p).Extra.Delete(name)
+			d.of.Extra.Delete(name)
 		}
 	}
-	d.refill = d.refill.Filled(&l.settings.Refills, table, seed, who, now, l.b.rand)
+	var who entity.UUID
+	if by != nil {
+		who = by.UUID
+	}
+	d.refill = d.refill.Filled(&l.settings.Refills, table, seed, who, time.Now().UnixMilli(), l.b.rand)
 	s := l.get(p)
 	l.b.env.Goods.Fill(l.place(p, s), table, seed, by, d.Inventory)
 	l.feat(p, s, LootFound, table, 0, nil)
-	return d
 }
 
 // spill drops everything a broken container holds.
-func spill(l *level, p pos, _ state) { l.clear(p, func(s item.Stack) { l.shed(p, s) }) }
+func spill(l *level, p pos, _ state, e blockEntity) {
+	l.clear(p, e, func(s item.Stack) { l.shed(p, s) })
+}
 
 // clear takes everything out of a container that is broken.
-func (l *level) clear(p pos, drop func(item.Stack)) {
-	d := l.storageAt(p)
-	if d == nil {
+func (l *level) clear(p pos, e blockEntity, drop func(item.Stack)) {
+	d, ok := e.Data.(*Storage)
+	if !ok {
 		return
 	}
-	content := d.retire()
-	l.dropEntity(p) // before others hear of this, because they may put another container here
-	for _, s := range content {
+	if d.Unrolled() {
+		l.layOut(p, d, d.table, d.seed, nil)
+	}
+	for _, s := range d.retire() {
 		drop(s)
 	}
 	if d.Machine != nil {
@@ -335,6 +349,18 @@ func (l *level) clear(p pos, drop func(item.Stack)) {
 func (d *Storage) retire() []item.Stack {
 	d.Inventory.Watch(nil)
 	return d.Inventory.Retire()
+}
+
+// contentOf lists what a container holds, nothing for other block entities.
+func contentOf(e blockEntity) (list []item.Stack) {
+	if e != nil {
+		if d, ok := e.Data.(*Storage); ok {
+			for i := range d.Inventory.Len() {
+				list = append(list, d.Inventory.Get(i))
+			}
+		}
+	}
+	return list
 }
 
 // halves returns the two parts of a double chest, the one of the first rows first.
@@ -503,7 +529,7 @@ func (l *level) moveLid(p pos, s state, d *Storage, by int, loud bool) {
 			l.sound(p, sound, 0.5, l.b.rand.Float32()*0.1+0.9, 0)
 		}
 		if l.b.table.Has(s, block.Open) {
-			l.set(p, l.b.table.Put(s, block.Open, d.viewers > 0), notify)
+			l.swap(p, s, l.b.table.Put(s, block.Open, d.viewers > 0), notify)
 		}
 	}
 	if !l.b.table.Has(s, block.Open) {

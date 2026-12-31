@@ -262,6 +262,7 @@ func (s *Entities) trade(p *Player, e *entity.Entity, m *Mob, x *Villager) bool 
 	if o := s.byBody[x.customer]; m.Baby() || o != nil && s.Serves(o, e) {
 		return false
 	}
+	r := s.roomOf(e)
 	s.env.Count.Once(p.Entity, "minecraft:talked_to_villager")
 	if !x.stocked {
 		s.stock(e, x, 1)
@@ -278,6 +279,9 @@ func (s *Entities) trade(p *Player, e *entity.Entity, m *Mob, x *Villager) bool 
 	x.Trader.ID = int32(e.ID)
 	x.Trader.Traded = func(o *item.Offer, gives bool) { s.traded(e, x, o, gives) }
 	if s.env.Shops == nil {
+		return false
+	}
+	if p.gone() || !s.still(r, e, m) { // others have heard of the statistic and of the offers
 		return false
 	}
 	s.haggle(x, p.UUID)

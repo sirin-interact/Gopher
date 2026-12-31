@@ -63,7 +63,7 @@ func (b *Brewing) Tick() Brewed {
 			if b.Listener != nil {
 				fuel.Uses, uses, ok = b.Listener.Fueling(have, fuel.Uses)
 			}
-			if !ok || b.Slots.Get(brewFuel) != have {
+			if !ok || !item.Equal(b.Slots.Get(brewFuel), have) {
 				return out
 			}
 			b.fuel, b.full, b.speed = fuel.Uses, fuel.Uses, fuel.Speed
@@ -131,17 +131,18 @@ func (b *Brewing) finish(reagent item.Stack) (spill item.Stack, done bool) {
 		}
 	}
 	if b.Listener != nil {
-		list, rev := made, b.Slots.Rev() // of its own, so that made stays off the heap without a listener
-		if !b.Listener.Brewing(list[:], b.fuel) || b.Slots.Rev() != rev {
+		list, before := made, b.Slots.All() // of its own, so that made stays off the heap without a listener
+		if !b.Listener.Brewing(list[:], b.fuel) || !b.Slots.Holds(before) {
 			return item.Stack{}, false
 		}
 		made = list
 	}
-	for i, x := range made {
-		b.Slots.Set(i, x)
+	used := reagent.Split(1)
+	if spill = remainder(b.book.Items, used); reagent.Empty() {
+		reagent, spill = spill, item.Stack{}
 	}
-	b.Slots.Take(brewReagent, 1)
-	return b.Slots.Put(brewReagent, remainder(b.book.Items, reagent)), true
+	b.Slots.Replace(made[0], made[1], made[2], reagent) // at once, or a listener could take a bottle that is about to be brewed
+	return spill, true
 }
 
 // Bottles tells which of the three places hold a bottle.

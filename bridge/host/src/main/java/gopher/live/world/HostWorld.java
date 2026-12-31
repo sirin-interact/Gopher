@@ -243,13 +243,11 @@ public abstract class HostWorld implements World {
     // ---- blocks ----
 
     public int stateAt(int x, int y, int z) {
-        int planned = PlannedBlock.at(this, x, y, z);
-        return planned >= 0 ? planned : y < info.minY() || y >= info.maxY() ? outside : SectionCache.current().get(info.w(), x, y, z);
+        return y < info.minY() || y >= info.maxY() ? outside : SectionCache.current().get(info.w(), x, y, z);
     }
 
     public void setState(int x, int y, int z, int state, boolean physics) {
         if (y >= info.minY() && y < info.maxY()) {
-            PlannedBlock.replaced(this, x, y, z);
             SectionCache.current().set(info.w(), x, y, z, state, physics);
         }
     }

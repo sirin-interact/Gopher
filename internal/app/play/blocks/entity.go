@@ -34,16 +34,23 @@ func (l *level) ensureEntity(p pos, s state) {
 }
 
 func (l *level) adoptData(p pos, kind registry.ID, d entityData) {
+	if e := l.attach(p, kind, d); e != nil {
+		l.follow(e)
+	}
+}
+
+// attach makes a block entity that does nothing yet. It is nil where no chunk is loaded.
+func (l *level) attach(p pos, kind registry.ID, d entityData) blockEntity {
 	c := l.world.Column(p.Chunk())
 	if c == nil {
-		return
+		return nil
 	}
 	e := &world.BlockEntity{Type: kind, Pos: p, Data: d}
 	if plain, ok := d.(*plainData); ok {
 		plain.of = e
 	}
 	c.PutEntity(e)
-	l.follow(e)
+	return e
 }
 
 // follow lets a block entity tick when its block has something to do for it.
@@ -69,25 +76,37 @@ func (l *level) watch(e blockEntity) {
 	}
 }
 
-func (l *level) dropEntity(p pos) { l.takeEntity(p, true) }
+func (l *level) dropEntity(p pos) { l.discard(l.takeEntity(p), true) }
 
 // vacate is dropEntity for a block that is about to get another state, which may be one of the same block.
-func (l *level) vacate(p pos, next state) { l.takeEntity(p, loses(l.kind(l.get(p)), l.kind(next))) }
+func (l *level) vacate(p pos, next state) {
+	l.discard(l.takeEntity(p), loses(l.kind(l.get(p)), l.kind(next)))
+}
 
-func (l *level) takeEntity(p pos, goes bool) {
+// takeEntity takes a block entity out of the world with all that it holds. It returns nil without one.
+func (l *level) takeEntity(p pos) blockEntity {
 	c := l.world.Column(p.Chunk())
 	if c == nil {
-		return
+		return nil
 	}
 	delete(l.lids, p)
-	if e := c.RemoveEntity(p); e != nil {
+	e := c.RemoveEntity(p)
+	if e != nil {
 		l.wakeAt(p)
-		if d, ok := e.Data.(*Storage); ok {
-			if d.song() != registry.None || goes && d.jukebox() != nil {
-				l.happen(p, "SOUND_STOP_JUKEBOX_SONG", 0, 0)
-			}
-			d.retire()
+	}
+	return e
+}
+
+// discard lets nobody use a block entity any more that was taken out of the world. goes tells that its block goes as well.
+func (l *level) discard(e blockEntity, goes bool) {
+	if e == nil {
+		return
+	}
+	if d, ok := e.Data.(*Storage); ok {
+		if d.song() != registry.None || goes && d.jukebox() != nil {
+			l.happen(e.Pos, "SOUND_STOP_JUKEBOX_SONG", 0, 0)
 		}
+		d.retire()
 	}
 }
 
@@ -298,13 +317,13 @@ func SavedEntity(e *world.BlockEntity) *nbt.Compound {
 // SetEntityData replaces what the block entity at a place knows. A book or record that is gone from it goes from the block, too.
 func (b *Blocks) SetEntityData(l *tick.Level, at geom.BlockPos, data *nbt.Compound) bool {
 	lvl := b.of(l)
-	was := lvl.peek(at)
-	held := was != nil && !b.table.Has(lvl.get(at), block.Lit) && (was.fired || was.Machine != nil && was.Machine.Working() != 0)
+	d := lvl.peek(at)
+	held := d != nil && !b.table.Has(lvl.get(at), block.Lit) && (d.fired || d.Machine != nil && d.Machine.Working() != 0)
 	if !lvl.describe(at, data) {
 		return false
 	}
-	if now := lvl.peek(at); now != nil && now != was {
-		now.fired = now.fired || held
+	if held {
+		d.fired = true
 	}
 	return true
 }
@@ -315,24 +334,20 @@ func (l *level) describe(at pos, data *nbt.Compound) bool {
 	if e == nil {
 		return false
 	}
-	was, _ := e.Data.(*Storage)
+	d, _ := e.Data.(*Storage)
 	woken, _ := e.Data.(*conduit)
 	ran, _ := e.Data.(*commandData)
-	song := was.song()
+	song := d.song()
 	e.Extra = data.Clone()
-	k := l.kind(l.get(at))
-	if k.read != nil {
+	switch k := l.kind(l.get(at)); {
+	case d != nil: // stays, because plugins hold it and players look into it
+		d.read(e.Extra)
+	case k.read != nil:
 		e.Data = k.read(l.b, e.Extra)
-	} else {
+	default:
 		e.Data = &plainData{of: e, shown: k.shown}
 	}
 	l.fillIn(at, e)
-	if was != nil {
-		was.retire()
-		if now, ok := e.Data.(*Storage); ok {
-			now.viewers, now.held, now.user = was.viewers, was.held, was.user
-		}
-	}
 	if now, ok := e.Data.(*conduit); ok && woken != nil {
 		now.awake, now.loaded, now.murmurs = woken.awake, woken.loaded, woken.murmurs
 	}

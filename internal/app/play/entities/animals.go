@@ -345,7 +345,7 @@ func (s *Entities) dyeWool(e *entity.Entity, costs *price, color uint8) bool {
 		p = costs.by
 	}
 	x, ok := m.Nature.(*Sheep)
-	if !ok || p != nil && x.Sheared || x.Color == color&woolBits || !s.env.Listener.Dyeing(e, p, &color) || !alive(e) || !costs.paid() {
+	if !ok || p != nil && x.Sheared || x.Color == color&woolBits || !s.env.Listener.Dyeing(e, p, &color) || !alive(e) || LivingOf(e).Dead() || !costs.paid() {
 		return false
 	}
 	x = e.Logic.(*Mob).Nature.(*Sheep) // which may have been rewritten

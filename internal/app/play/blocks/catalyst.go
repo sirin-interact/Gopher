@@ -108,6 +108,9 @@ func (l *level) bloom(e *ear, d *catalyst, from pos, points int32) {
 		l.seethe(e.at, e.entity, d)
 		l.touched(e.at)
 	}
+	if l.get(e.at) != s || l.entity(e.at) != e.entity {
+		return
+	}
 	l.set(e.at, l.b.table.Put(s, block.Bloom, true), notify)
 	l.schedule(e.at, s, bloomsFor)
 	m := block.Middle(e.at)
@@ -147,7 +150,7 @@ func (l *level) runCatalysts() {
 }
 
 func (l *level) wander(d *catalyst) {
-	left := d.charges[:0]
+	n, left := len(d.charges), d.charges[:0]
 	for _, c := range d.charges {
 		l.moveCharge(d, &c)
 		if c.points <= 0 {
@@ -156,7 +159,7 @@ func (l *level) wander(d *catalyst) {
 		}
 		left = gather(left, c)
 	}
-	d.charges = left
+	d.charges = append(left, d.charges[n:]...) // with what others have died for meanwhile
 	if c := l.world.Column(d.at.Chunk()); c != nil {
 		c.Dirty = true
 	}

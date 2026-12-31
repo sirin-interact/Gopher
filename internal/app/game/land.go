@@ -41,10 +41,11 @@ type land struct {
 
 	byPlugin, named, layered bool // a plugin makes the chunks, because the settings say so, and changes those of generator
 
-	own    *port.WorldState // nil for one that shares the spawn and the difficulty of the level
-	values *nbt.Compound    // of plugins, only used with own
-	closed bool
-	gone   uint64 // the tick at which it is forgotten
+	own     *port.WorldState // nil for one that shares the spawn and the difficulty of the level
+	values  *nbt.Compound    // of plugins, only used with own
+	closed  bool
+	closing bool   // the threads of plugins go on until its files are written
+	gone    uint64 // the tick at which it is forgotten
 
 	rules    []int32       // by registry id
 	ruleData *nbt.Compound // as it was read, with what this version does not know

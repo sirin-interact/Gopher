@@ -100,7 +100,7 @@ func (b *Blocks) correct(p Player, at pos) {
 func (l *level) click(at pos, c *Click) result {
 	s := l.get(at)
 	useBlock, useItem := l.b.env.Listener.Using(c.By, l.place(at, s), c)
-	if l.get(at) != s {
+	if l.get(at) != s || c.By.Level() != l.Level {
 		return refused
 	}
 	c.Stack = c.By.Held(c.Off)
@@ -136,6 +136,9 @@ func (l *level) click(at pos, c *Click) result {
 	}
 	if !useItem || empty(c.Stack) {
 		return passed
+	}
+	if !l.hosts(c.By) { // others have heard of what the block did
+		return refused
 	}
 	r := l.apply(at, c)
 	if r == done {
@@ -346,8 +349,8 @@ func (l *level) swapFor(c *Click, to item.Stack) bool {
 }
 
 func (l *level) wearOut(c *Click, points int32) {
-	if !c.By.Creative() {
-		l.b.wear(c.By, c.Off, c.By.Held(c.Off), points)
+	if held := c.By.Held(c.Off); !c.By.Creative() && held.Item == c.Stack.Item { // or a listener has put another tool there
+		l.b.wear(c.By, c.Off, held, points)
 	}
 }
 
@@ -421,38 +424,43 @@ func (l *level) build(at pos, c *Click) result {
 	}
 	old, fits := l.get(w.at), ok && l.free(w.at, s)
 	switch may := l.b.env.Listener.Fitting(p, l.place(w.at, s), c.Off, fits); {
-	case l.get(w.at) != old || !may && fits:
+	case l.get(w.at) != old || !l.hosts(p) || !may && fits:
 		return refused
 	case !may:
 		return passed
 	}
-	allowed, ours := l.announcePlacing(w, s, old, at, c.Off)
-	if !allowed || ours && s == old {
-		return refused
+	now, allowed, ours := l.announcePlacing(w, s, old, at, c.Off)
+	if !allowed || ours && now == old {
+		return l.withdraw(w, s, now, ours)
 	}
 	pay := func() bool { return l.spend(c) }
 	if c.Stack.Item == l.b.known.snowBucket {
 		pay = func() bool { return l.swapFor(c, one(l.b.known.bucket)) }
 	}
 	if !pay() {
-		return refused
+		return l.withdraw(w, s, now, ours)
 	}
 	if !ours { // a listener has made something else of it, such as burning TNT
 		return done
 	}
-	l.set(w.at, s, notify)
-	l.finishPlacing(w, s, c.Stack)
+	s = now
+	l.moveIn(w, c.Stack)
+	l.setWith(w.at, s, notify, func() {
+		if e := l.entity(w.at); e != nil && e == w.inside {
+			l.follow(e)
+		} else {
+			l.imprint(w.at, c.Stack, p)
+		}
+	})
+	l.finishPlacing(w, s)
 	return done
 }
 
-// finishPlacing gives a block that has just been set what its item brings along, and lets everybody around hear of it. The item is the one that
-// was taken away, which a listener may have exchanged since the placing began.
-func (l *level) finishPlacing(c *placing, s state, from item.Stack) {
-	if now := l.get(c.at); l.kind(now) == l.kind(s) {
-		l.imprint(c.at, from, c.by)
-		if k := l.kind(now); k.followed != nil {
-			k.followed(l, c.at, now, c)
-		}
+// finishPlacing adds what belongs to a block that has just been set with all that its item brings along, such as the other half of a door, and
+// lets everybody around hear of it.
+func (l *level) finishPlacing(c *placing, s state) {
+	if now := l.get(c.at); l.kind(now) == l.kind(s) && l.kind(now).followed != nil {
+		l.kind(now).followed(l, c.at, now, c)
 	}
 	var by being
 	var deaf entity.ID // the client of a player has played the sound already
@@ -496,11 +504,14 @@ func (l *level) imprint(p pos, s item.Stack, by Player) {
 	l.b.SetEntityData(l.Level, p, data)
 }
 
-// announcePlacing shows the new block to the listener as if it was there already, without any effect on the neighbours. ours is false when the
-// listener has put something else there, which stays then.
-func (l *level) announcePlacing(w *placing, s, old state, against pos, off bool) (allowed, ours bool) {
+// announcePlacing shows the new block to the listener as if it was there already with all that its item brings, but without any effect on the neighbours.
+// now is the state in which the listener leaves it. ours is false when he has put something else there, which stays then.
+func (l *level) announcePlacing(w *placing, s, old state, against pos, off bool) (now state, allowed, ours bool) {
 	if _, ok := l.world.Set(w.at, s); !ok {
-		return false, true
+		return s, false, true
+	}
+	if l.kind(old).entity == nil {
+		w.inside = l.furnish(w.at, s, w.stack, w.by)
 	}
 	var more []Change
 	if t := l.b.table; l.kind(s).followed != nil && (t.Has(s, block.Half) || t.Has(s, block.Part)) {
@@ -508,11 +519,52 @@ func (l *level) announcePlacing(w *placing, s, old state, against pos, off bool)
 		more = []Change{{half, l.get(half)}}
 	}
 	allowed = l.b.env.Listener.Placing(w.by, l.place(w.at, s), old, more, against, off)
-	if l.get(w.at) != s {
-		return allowed, false
+	if now = l.get(w.at); now != s && (w.inside == nil || l.entity(w.at) != w.inside) {
+		return now, allowed, false
 	}
+	w.inside = l.takeEntity(w.at)
 	l.world.Set(w.at, old)
-	return allowed, true
+	return now, allowed, true
+}
+
+// withdraw forgets a block that is not going to be there after all.
+func (l *level) withdraw(w *placing, s, now state, ours bool) result {
+	l.discard(w.inside, false)
+	if old := l.get(w.at); ours && now != s && old != now { // the neighbours know of what the listener made of it
+		l.world.Set(w.at, now)
+		l.set(w.at, old, notify)
+	}
+	return refused
+}
+
+// furnish gives a block that is about to be placed its entity with what its item carries. It does not tick yet.
+func (l *level) furnish(p pos, s state, from item.Stack, by Player) blockEntity {
+	k := l.kind(s)
+	if k.entity == nil {
+		return nil
+	}
+	d := k.entity(l, p, s)
+	if d == nil {
+		return nil
+	}
+	e := l.attach(p, k.entityType, d)
+	l.watch(e)
+	l.imprint(p, from, by)
+	return e
+}
+
+// moveIn puts the block entity that a listener has seen, and may have filled, where its block is going to be. When he has put another item into the
+// hand, that one counts.
+func (l *level) moveIn(w *placing, used item.Stack) {
+	c := l.world.Column(w.at.Chunk())
+	if w.inside == nil || c == nil {
+		return
+	}
+	if !item.Same(used, w.stack) {
+		l.discard(w.inside, false)
+		return
+	}
+	c.PutEntity(w.inside)
 }
 
 // attack lets a block react to a player who starts to dig it.

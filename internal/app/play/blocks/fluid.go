@@ -345,8 +345,12 @@ func (l *level) flowTo(from pos, s state, to pos, there state, side face, next s
 		if n.liquid == block.Lava {
 			l.fizz(to)
 		} else {
-			l.oust(&Broken{Pos: to, State: there, Entity: l.entity(to)}, from)
+			l.oust(&Broken{Pos: to, State: there, Entity: l.entity(to)}, from, next, notify)
+			return
 		}
+	}
+	if l.get(to) != there {
+		return
 	}
 	l.set(to, next, notify)
 }
@@ -559,13 +563,22 @@ func (l *level) absorb(p pos) {
 	if !l.b.env.Listener.Soaking(l.place(p, here), &changes) || l.get(p) != here {
 		return
 	}
+	was := make([]state, len(changes))
+	for i, c := range changes {
+		was[i] = l.get(c.Pos)
+	}
 	// The sponge is wet before the water goes, or the missing water would let it soak again.
 	l.set(p, l.b.known.wetSponge, 0)
-	for _, c := range changes {
-		if s := l.get(c.Pos); c.State == block.Air && l.kind(s).is(waterPlant) {
-			l.spoil(&Broken{Pos: c.Pos, State: s})
+	for i, c := range changes {
+		s := l.get(c.Pos)
+		if s != was[i] && t.Liquid(s) != block.Water { // somebody has put something else there
+			continue
 		}
-		l.set(c.Pos, c.State, notify)
+		if c.State == block.Air && l.kind(s).is(waterPlant) {
+			l.spoil(&Broken{Pos: c.Pos, State: s}, c.State, notify)
+			continue
+		}
+		l.swap(c.Pos, s, c.State, notify)
 	}
 	l.sound(p, l.b.sounds.SpongeAbsorb, 1, 1, 0)
 }

@@ -56,9 +56,10 @@ func newYard(s *shop, seed uint64) *yard {
 	}
 	s.screen = container.NewScreen(s.goods.Book, y.floor, s.own, nil)
 	s.screens(s.screen)
-	for _, kind := range []event.Kind{event.KindBlockPhysics, event.KindBlockRedstone} {
+	for _, kind := range []event.Kind{event.KindBlockPhysics, event.KindBlockRedstone, event.KindGameNoise} {
 		s.bus.On(kind, func(event.Event) { y.harm() })
 	}
+	s.born = func(item.Stack) { y.harm() }
 	s.bus.On(event.KindInventoryMoveItem, func(e event.Event) {
 		move := e.(*event.InventoryMoveItem)
 		y.moved[s.d.BlockOf(registry.State(move.From)).Key]++
@@ -86,7 +87,32 @@ func (y *yard) harm() {
 	if y.r.IntN(2) == 0 {
 		y.screen.Close(container.ByPlugin)
 	}
+	if y.r.IntN(y.calm) == 0 {
+		y.shuffle()
+	}
 	y.busy = false
+}
+
+// shuffle trades two slots of machines, or of a machine and the player.
+func (y *yard) shuffle() {
+	d := y.storage(y.find("minecraft:crafter", "minecraft:jukebox", "minecraft:lectern"))
+	if d == nil {
+		return
+	}
+	from, i := d.Inventory, y.r.IntN(d.Inventory.Len())
+	x := from.Take(i, 64)
+	if y.r.IntN(2) == 0 {
+		y.keep(x)
+		return
+	}
+	other := y.storage(y.any())
+	if other == nil {
+		other = d
+	}
+	j := y.r.IntN(other.Inventory.Len())
+	back := other.Inventory.Take(j, 64)
+	y.keep(from.Put(i, back))
+	y.keep(other.Inventory.Put(j, x))
 }
 
 func (y *yard) any() geom.BlockPos { return y.places[y.r.IntN(len(y.places))] }
@@ -110,7 +136,11 @@ func (y *yard) storage(p geom.BlockPos) *blocks.Storage {
 }
 
 func (y *yard) sum() (n int) {
-	add := func(x item.Stack) { n += y.worth[x.Item] * int(x.Count) }
+	add := func(x item.Stack) {
+		for _, x := range y.unpack(x) {
+			n += y.worth[x.Item] * int(x.Count)
+		}
+	}
 	for _, p := range y.places {
 		if d := y.storage(p); d != nil {
 			for i := range d.Inventory.Len() {
@@ -126,6 +156,26 @@ func (y *yard) sum() (n int) {
 	}
 	add(y.screen.Window().Carried)
 	return n
+}
+
+// unpack returns a stack and what is in it.
+func (y *yard) unpack(x item.Stack) []item.Stack {
+	list := []item.Stack{x}
+	if x.Patch == nil {
+		return list
+	}
+	parts, _ := y.goods.Items.Encode(x).Compound("components")
+	content, _ := parts.List("minecraft:container")
+	if content == nil {
+		return list
+	}
+	for _, c := range content.Items {
+		in, _ := c.(*nbt.Compound).Compound("item")
+		if s, err := y.goods.Items.Decode(in); err == nil {
+			list = append(list, s)
+		}
+	}
+	return list
 }
 
 // clicks does random things in the open window.
@@ -178,13 +228,18 @@ func (y *yard) craft() {
 }
 
 func (y *yard) step() string {
-	kinds := [...]string{
+	kinds := []string{
 		"crafter[orientation=east_up]", "crafter[orientation=down_north]", "jukebox", "jukebox", "lectern", "hopper[facing=down]", "hopper[facing=east]",
 		"hopper[facing=west]", "chest", "comparator[facing=west]", "comparator[facing=east]", "dropper[facing=east]", "redstone_block", "stone", "air",
+		"decorated_pot", "barrel", "piston[facing=east]", "piston[facing=up]", "sticky_piston[facing=west]",
+	}
+	if y.d.Version.Name != "test" { // which has no loot table for it
+		kinds = append(kinds, "shulker_box", "red_shulker_box")
 	}
 	p := y.any()
 	if y.r.IntN(30) == 0 { // nobody is near when a chunk leaves
 		y.screen.Close(container.OutOfReach)
+		y.quietly(1) // because a lectern shows with its next tick that the book is gone
 		y.reload(p.Chunk())
 		return "reload"
 	}
@@ -224,9 +279,12 @@ func (y *yard) step() string {
 		}
 		y.floor.caught = nil
 		for e := range y.items() {
-			x := y.hands.Beings.Stack(e)
-			if y.level.Ents.Remove(e.ID, 0); y.worth[x.Item] > 0 {
-				y.keep(x)
+			list := y.unpack(y.hands.Beings.Stack(e))
+			y.level.Ents.Remove(e.ID, 0)
+			for _, x := range list {
+				if y.worth[x.Item] > 0 {
+					y.keep(x)
+				}
 			}
 		}
 		return "pick up"
@@ -236,6 +294,35 @@ func (y *yard) step() string {
 	}
 	y.tick()
 	return "tick"
+}
+
+// settles checks that machines show what they hold and that clients hear what is played, once everything is quiet.
+func (y *yard) settles() {
+	y.quietly(3)
+	for _, p := range y.places {
+		d := y.storage(p)
+		if d == nil {
+			continue
+		}
+		switch now, _ := y.world.Get(p); y.name(p) {
+		case "minecraft:jukebox", "minecraft:lectern":
+			for _, shows := range []string{"has_record", "has_book"} {
+				if got, ok := y.d.BlockOf(now).Value(now, shows); ok && (got == "true") == d.Inventory.Get(0).Empty() {
+					y.t.Errorf("%s at %v: %s is %s, it holds %v", y.name(p), p, shows, got, d.Inventory.Get(0))
+				}
+			}
+		}
+		if y.playsFor(p) != y.blocks.Plays(y.level, p) {
+			y.t.Errorf("%s at %v: clients hear a song: %t", y.name(p), p, y.playsFor(p))
+		}
+	}
+}
+
+// quietly lets some ticks pass in which the plugin does nothing.
+func (y *yard) quietly(ticks int) {
+	y.busy = true
+	y.ticks(ticks)
+	y.busy = false
 }
 
 func TestPluginsCannotDuplicateItems(t *testing.T) {
@@ -249,6 +336,11 @@ func TestPluginsCannotDuplicateItems(t *testing.T) {
 				y.screen.Sync()
 				if got := y.sum(); got != want {
 					t.Fatalf("seed %d, step %d, %s: worth %d instead of %d", seed, n, what, got, want)
+				}
+				if n%100 == 99 {
+					if y.settles(); t.Failed() {
+						t.Fatalf("seed %d, step %d, %s", seed, n, what)
+					}
 				}
 			}
 			for kind, n := range y.seen {

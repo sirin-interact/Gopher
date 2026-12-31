@@ -162,6 +162,29 @@ func TestLeavesDecay(t *testing.T) {
 	s.until(60000, "all leaves gone", func() bool { return s.name(p3(1, 1, 0)) == "air" })
 }
 
+// TestDropsOfWhatIsGone: a listener that hears of them breaks the block once more, if it is still there.
+func TestDropsOfWhatIsGone(t *testing.T) {
+	s := newScene(t).floor()
+	at := p3(0, 1, 2)
+	c := s.l.world.Column(at.Chunk())
+	for i := range c.Sec {
+		if err := c.SetLevels(world.Glow, i, world.Uniform(true)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, goes := range map[string]func(*level, pos, state){"snow": randomSnow, "oak_leaves[distance=7]": randomLeaves} {
+		s.put(at, name)
+		s.crowd.popped = 0
+		s.crowd.hear = func() {
+			s.crowd.hear = nil
+			s.b.BreakAt(s.l.Level, at, true, nil)
+		}
+		if goes(s.l, at, s.l.get(at)); s.crowd.popped != 1 || s.name(at) != "air" {
+			t.Errorf("%s leaves %d items and %s", name, s.crowd.popped, s.name(at))
+		}
+	}
+}
+
 // snowy makes the first chunk so cold that water freezes there.
 func (s *scene) snowy() {
 	c, snowy := s.l.world.Column(geom.ChunkPos{}), s.data.ID("minecraft:worldgen/biome", "minecraft:snowy_plains")

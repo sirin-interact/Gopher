@@ -20,9 +20,11 @@ import java.util.function.IntConsumer;
 import java.util.function.IntFunction;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Location;
+import org.bukkit.block.DoubleChest;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.HumanEntity;
 import org.bukkit.event.inventory.InventoryType;
+import org.bukkit.inventory.DoubleChestInventory;
 import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.ItemStack;
 
@@ -370,6 +372,9 @@ public abstract class HostInventory extends SlotInventory {
         }
         if (info.holder() >= 0) {
             return Live.entities().byId(info.holder()) instanceof InventoryHolder entity ? entity : null;
+        }
+        if (this instanceof DoubleChestInventory both) {
+            return new DoubleChest(both);
         }
         return info.at() != null && getLocation().getBlock().getState(snapshot) instanceof InventoryHolder block
                 ? block : null;

@@ -137,8 +137,10 @@ func (p *Player) step(m in.Move) {
 			}
 			return
 		}
-		if !p.allowed(&from, to.Pos) {
-			p.place(from.Pos, from.Rot, 0)
+		if before := w.last; !p.allowed(&from, to.Pos) {
+			if !p.gone && w.last == before { // else a plugin has sent the player elsewhere
+				p.place(from.Pos, from.Rot, 0)
+			}
 			return
 		}
 	}
@@ -393,7 +395,9 @@ func (w *walk) end(p *Player) {
 	now := p.s.now
 	if !w.loaded && now-w.since >= patience {
 		w.loaded = true
-		p.s.events.Shown(p, true)
+		if p.s.events.Shown(p, true); p.gone {
+			return
+		}
 	}
 	if w.pending != 0 && now-w.sentAt > resendAfter {
 		// with a new number, the answers of a client with a long delay would always come too late

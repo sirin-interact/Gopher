@@ -120,7 +120,9 @@ func (r realm) Create(w plugapi.NewWorld) (*tick.Level, error) {
 		r.levels.unlist(made.Dimension)
 		return nil, errors.Join(err, store.DropWorld(made.Dimension))
 	}
-	r.settle(ctx, place)
+	if r.settle(ctx, place); place.closed {
+		return nil, errors.New("a plugin has closed the world again")
+	}
 	r.opt.Background.Go(ctx, finishUrgency, func(context.Context, func()) { r.levels.complain(store.FinishWorld(made.Dimension)) })
 	return l, nil
 }
@@ -150,7 +152,11 @@ func (r realm) Unload(l *tick.Level, save bool) error {
 		return errNoStore
 	case place == r.main() || place.closed:
 		return errors.New("the world has to stay")
+	case place.closing:
+		return errors.New("somebody else is just closing it")
 	}
+	place.closing = true
+	defer func() { place.closing = false }()
 	if err := r.chunks.CloseLevel(context.Background(), l, save); err != nil {
 		return err
 	}

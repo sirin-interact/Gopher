@@ -40,7 +40,9 @@ func runHopper(l *level, p pos, s state, e blockEntity) {
 		return
 	}
 	l.tried = false
-	d = l.storageAt(p)
+	if d = l.storageAt(p); d == nil {
+		return
+	}
 	l.own = allPorts(l.own[:0], d.Inventory, nil)
 	own := l.own
 	moved, full := false, false
@@ -241,19 +243,23 @@ func (l *level) collect(me Place, own []Port, e being) bool {
 	if e.Removed != entity.Alive || !l.b.env.Listener.Collecting(me, e) || e.Removed != entity.Alive {
 		return false
 	}
-	s := l.b.env.Beings.Stack(e)
-	left := s
-	for left.Count > 0 && insert(own, left) {
-		left.Count--
+	moved := false
+	for s := l.b.env.Beings.Stack(e); !empty(s) && l.roomFor(own, s); s = l.b.env.Beings.Stack(e) {
+		// It leaves the ground first, because who hears of the change in the hopper may take what lies there.
+		one, left := s.WithCount(1), s.WithCount(s.Count-1)
+		if left.Count == 0 {
+			left = item.Stack{}
+		}
+		l.b.env.Beings.SetStack(l.Level, e, left)
+		if !insert(own, one) {
+			l.toss(me.Pos, one)
+			break
+		}
+		if moved = true; !l.has(e) {
+			break
+		}
 	}
-	if left.Count == s.Count {
-		return false
-	}
-	if left.Count == 0 {
-		left = item.Stack{}
-	}
-	l.b.env.Beings.SetStack(l.Level, e, left)
-	return true
+	return moved
 }
 
 func insideHopper(l *level, p pos, s state, e being) {

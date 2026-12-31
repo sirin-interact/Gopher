@@ -73,8 +73,8 @@ func (b *Blocks) Dig(p Player, m *in.Dig) {
 	case in.StartDig:
 		b.startDigging(p, m.Pos, m.Face)
 	case in.AbortDig:
-		b.StopDigging(p)
-		if l := b.of(p.Level()); l.loaded(m.Pos) && b.inReach(p, m.Pos) {
+		l := b.of(p.Level())
+		if b.StopDigging(p); l.hosts(p) && l.loaded(m.Pos) && b.inReach(p, m.Pos) {
 			b.env.Listener.Aborting(p, l.place(m.Pos, l.get(m.Pos)))
 		}
 	case in.FinishDig:
@@ -83,8 +83,10 @@ func (b *Blocks) Dig(p Player, m *in.Dig) {
 }
 
 func (b *Blocks) startDigging(p Player, at pos, side face) {
-	b.StopDigging(p)
 	l := b.of(p.Level())
+	if b.StopDigging(p); !l.hosts(p) {
+		return
+	}
 	if side > geom.East || !b.inReach(p, at) || !l.loaded(at) || p.Spectator() {
 		b.correct(p, at)
 		return
@@ -102,11 +104,14 @@ func (b *Blocks) startDigging(p Player, at pos, side face) {
 	}
 	share := b.Speed(p, s)
 	instant := share >= 1
-	if !b.env.Listener.Damaging(p, l.place(at, s), side, &instant) || l.get(at) != s {
+	if !b.env.Listener.Damaging(p, l.place(at, s), side, &instant) || l.get(at) != s || !l.hosts(p) {
 		b.correct(p, at)
 		return
 	}
-	if l.attack(p, at, s); l.get(at) != s && share < 1 {
+	if l.attack(p, at, s); !l.hosts(p) {
+		return
+	}
+	if l.get(at) != s && share < 1 {
 		s = l.get(at)
 	}
 	if instant {
@@ -153,7 +158,7 @@ func (d *digger) goesOn() bool {
 
 func (d *digger) finish(b *Blocks) {
 	b.StopDigging(d.player)
-	if !b.inReach(d.player, d.at) || !b.breakBy(d.player, d.at) {
+	if !d.goesOn() || !b.inReach(d.player, d.at) || !b.breakBy(d.player, d.at) {
 		b.correct(d.player, d.at)
 	}
 }
@@ -225,7 +230,7 @@ func (b *Blocks) breakBy(p Player, at pos) bool {
 		return false
 	}
 	harvests := !p.Creative() && b.harvests(&tool, s)
-	br := &Break{Place: l.place(at, s), Drops: !p.Creative()}
+	br := &Break{Place: l.place(at, s), Drops: true}
 	if harvests {
 		br.Experience = l.experience(s, p.Held(false))
 	}
@@ -235,15 +240,13 @@ func (b *Blocks) breakBy(p Player, at pos) bool {
 	if l.get(at) != s {
 		return true
 	}
-	if !br.Drops && !p.Creative() { // a listener may have given the player already what is inside
-		defer func(outer bool) { b.barren = outer }(b.barren)
-		b.barren = true
-	}
+	defer b.Barren(b.Barren(!br.Drops)) // a listener may have given the player already what is inside
+	br.Drops = br.Drops && !p.Creative()
 	if !br.Drops || b.hot&Yields == 0 {
 		return b.takeApart(p, br, tool, harvests)
 	}
 	var gone bool
-	items := b.env.Beings.Withhold(func() { gone = b.takeApart(p, br, tool, harvests) })
+	items := b.env.Beings.Withhold(l.Level, func() { gone = b.takeApart(p, br, tool, harvests) })
 	if gone {
 		items = b.env.Listener.Yielding(p, br.Place, items)
 	}
@@ -301,7 +304,7 @@ func (b *Blocks) takeApart(p Player, br *Break, tool Tool, harvests bool) bool {
 	}
 	p.Tire(0.005)
 	l.scatter(at, loot)
-	if br.Drops && br.Experience > 0 {
+	if br.Experience > 0 { // which is no item
 		b.env.Beings.Award(l.Level, block.Middle(at), br.Experience)
 	}
 	return true
@@ -346,4 +349,10 @@ func (l *level) experience(s state, tool item.Stack) int32 {
 // BreakAt destroys a block for a being, or for nobody when by is nil.
 func (b *Blocks) BreakAt(l *tick.Level, at geom.BlockPos, drops bool, by *entity.Entity) bool {
 	return b.of(l).wreck(at, drops, by, deepest)
+}
+
+// BreakWith lets nobody break a block with a tool, which leaves what a player would get with it.
+func (b *Blocks) BreakWith(l *tick.Level, at geom.BlockPos, tool item.Stack) bool {
+	lvl := b.of(l)
+	return lvl.wreckWith(at, b.Harvests(tool, lvl.get(at)), tool, nil, deepest)
 }

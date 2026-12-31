@@ -493,7 +493,9 @@ func (s *Entities) tickPlayer(r *room, p *Player) {
 		// Every step may ask a listener, who may send the player to another level.
 		if !ghost {
 			s.digest(s.roomOf(e), p)
-			s.gather(s.roomOf(e), p)
+			if !p.gone() { // or its body would take what it has just dropped
+				s.gather(s.roomOf(e), p)
+			}
 		}
 		if alive(e) {
 			s.stand(s.roomOf(e), p)

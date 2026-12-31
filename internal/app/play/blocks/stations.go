@@ -41,7 +41,7 @@ func openShulker(l *level, p pos, s state, c *Click) result {
 }
 
 // keepContent leaves everything in a shulker box, because the item that drops carries it.
-func keepContent(*level, pos, state) {}
+func keepContent(*level, pos, state, blockEntity) {}
 
 // --- cauldrons ------------------------------------------------------------------------------------------------------
 
@@ -160,7 +160,9 @@ func (l *level) stir(p pos, s, next state, why Pour, by being, costs price) bool
 	if !l.b.env.Listener.Pouring(l.place(p, s), &next, why, by) || l.get(p) != s || !costs.paid() {
 		return false
 	}
-	l.set(p, next, notify)
+	if l.get(p) == s { // others have heard of what the hands had no room for
+		l.set(p, next, notify)
+	}
 	return true
 }
 
@@ -220,12 +222,11 @@ func useCake(l *level, p pos, s state, c *Click) result {
 		return passed
 	}
 	l.b.env.Count.Once(c.By.Body(), eatsCake)
-	t := l.b.table
+	t, next := l.b.table, l.remains(s)
 	if n := t.Get(s, block.Bites); n < 6 {
-		l.set(p, t.With(s, block.Bites, n+1), notify)
-	} else {
-		l.remove(p, notify)
+		next = t.With(s, block.Bites, n+1)
 	}
+	l.swap(p, s, next, notify)
 	return done
 }
 
@@ -253,8 +254,9 @@ func useCandleCake(l *level, p pos, s state, c *Click) result {
 		return passed
 	}
 	l.b.env.Count.Once(c.By.Body(), eatsCake)
-	l.spoil(&Broken{Pos: p, State: s, By: c.By.Body()})
-	l.set(p, l.b.table.With(cake, block.Bites, 1), notify)
+	if l.get(p) == s {
+		l.spoil(&Broken{Pos: p, State: s, By: c.By.Body()}, l.b.table.With(cake, block.Bites, 1), notify)
+	}
 	return done
 }
 
@@ -339,8 +341,8 @@ func useComposter(l *level, p pos, s state, _ *Click) result {
 	if l.b.table.Get(s, block.Level) != compostReady {
 		return passed
 	}
-	l.toss(block.Next(p, geom.Up), one(l.b.known.boneMeal))
 	l.set(p, l.b.table.With(s, block.Level, 0), notify)
+	l.toss(block.Next(p, geom.Up), one(l.b.known.boneMeal))
 	l.sound(p, l.b.sounds.ComposterEmpty, 1, 1, 0)
 	return done
 }
@@ -584,6 +586,7 @@ func useHiveWith(l *level, p pos, s state, c *Click) result {
 	if l.b.table.Get(s, block.Honey) < hiveFull {
 		return passed
 	}
+	empty := l.b.table.With(s, block.Honey, 0)
 	switch c.Stack.Item {
 	case k.shears:
 		drops := l.rolled(p, "minecraft:harvest/beehive", c.Stack, s)
@@ -591,6 +594,7 @@ func useHiveWith(l *level, p pos, s state, c *Click) result {
 			return refused
 		}
 		l.soundAt(c.By.Body().Body.Pos, l.b.sounds.HiveShear, 1, 1, 0)
+		l.set(p, empty, notify)
 		l.scatter(p, drops)
 		l.wearOut(c, 1)
 	case k.bottle:
@@ -598,10 +602,12 @@ func useHiveWith(l *level, p pos, s state, c *Click) result {
 			return refused
 		}
 		l.soundAt(c.By.Body().Body.Pos, l.b.sounds.BottleFill, 1, 1, c.By.Body().ID)
+		if !l.swap(p, s, empty, notify) { // others have heard of a bottle that found no room
+			return done
+		}
 	default:
 		return passed
 	}
-	l.set(p, l.b.table.With(s, block.Honey, 0), notify)
 	if e := l.entity(p); len(beesIn(e)) > 0 && !l.smoky(p) {
 		l.emptyHive(p, s, e, c.By.Body())
 		l.b.env.Beings.AngerBees(l.Level, p)
@@ -616,8 +622,9 @@ func (l *level) combs(p pos, tool item.Stack) bool {
 		return false
 	}
 	l.sound(p, l.b.sounds.HiveShear, 1, 1, 0)
-	l.scatter(p, l.rolled(p, "minecraft:harvest/beehive", tool, s))
+	drops := l.rolled(p, "minecraft:harvest/beehive", tool, s)
 	l.tapHive(p, s)
+	l.scatter(p, drops)
 	return true
 }
 

@@ -257,13 +257,17 @@ func TestWindowsOfReplacedContainers(t *testing.T) {
 			w := s.screen.Window()
 			s.screen.Click(in.Click{Container: w.ID(), Mode: in.QuickMove})
 		}
-		for what, replace := range map[string]func(){
-			"new data": func() { s.blocks.SetEntityData(s.level, at, s.blocks.EntityData(s.level, at)) },
-			"a new box": func() {
+		for what, c := range map[string]struct {
+			replace func()
+			taken   int32
+		}{
+			"new data": {func() { s.blocks.SetEntityData(s.level, at, s.blocks.EntityData(s.level, at)) }, 5}, // of the same box
+			"no items": {func() { s.blocks.SetEntityData(s.level, at, nbt.NewCompound()) }, 0},
+			"a new box": {func() {
 				s.blocks.BreakAt(s.level, at, true, nil)
 				s.put(at, "shulker_box")
-			},
-			"a new block": func() { s.put(at, "stone"); s.put(at, "shulker_box") },
+			}, 0},
+			"a new block": {func() { s.put(at, "stone"); s.put(at, "shulker_box") }, 0},
 		} {
 			s.clean()
 			s.own.Clear()
@@ -274,9 +278,9 @@ func TestWindowsOfReplacedContainers(t *testing.T) {
 			if s.screen.Window().Kind == "" {
 				t.Fatal("no window")
 			}
-			replace()
+			c.replace()
 			take()
-			if n := s.carried("diamond"); n != 0 {
+			if n := s.carried("diamond"); n != c.taken || s.held(at, 0) != 0 {
 				t.Errorf("after %s the old window gives %d diamonds, the box holds %d, %v lies there", what, n, s.held(at, 0), s.lying())
 			}
 			s.screen.Sync()

@@ -33,6 +33,7 @@ import org.bukkit.block.BlockFace;
 import org.bukkit.block.DecoratedPot;
 import org.bukkit.block.data.BlockData;
 import org.bukkit.block.data.Directional;
+import org.bukkit.block.data.Lightable;
 import org.bukkit.block.spawner.SpawnRule;
 import org.bukkit.block.spawner.SpawnerEntry;
 import org.bukkit.entity.Bee;
@@ -131,10 +132,20 @@ public final class RareStates {
     public static final class OfFurnace {
         private static final String FACTOR = "Paper.CookSpeedMultiplier";
         private static final String NEEDED = "cooking_total_time";
+        private static final String LIT = "lit_time_remaining";
         private static final String USED = "RecipesUsed";
         private static final double MOST = 200;
 
         private OfFurnace() {}
+
+        /** The block of a copy shows the fire, or it would burn for ever after somebody has put it out. */
+        public static void setBurnTime(HostBlockState self, short ticks) {
+            self.field(LIT, ticks);
+            if (self.getBlockData() instanceof Lightable fire && fire.isLit() != ticks > 0) {
+                fire.setLit(ticks > 0);
+                self.setBlockData(fire);
+            }
+        }
 
         public static double getCookSpeedMultiplier(HostBlockState self) {
             return self.decimal(FACTOR, 1);
@@ -284,8 +295,9 @@ public final class RareStates {
             }
             ItemStack record = real.getInventory().getItem(0);
             real.getInventory().setItem(0, null);
-            self.field(RECORD, Compound.EMPTY);
-            self.field(TICKS, Compound.EMPTY);
+            // Somebody who has heard of this may have put another one into the world.
+            self.change(inside -> self.isSnapshot() ? ContainerTraits.OfJukebox.with(inside, Compound.EMPTY) : inside);
+            ContainerTraits.OfJukebox.show(self);
             if (record == null || record.isEmpty()) {
                 return false;
             }

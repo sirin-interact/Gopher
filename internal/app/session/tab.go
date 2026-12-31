@@ -114,7 +114,9 @@ func (p *Player) SetProfile(name string, properties []out.Property) {
 		p.introduce(other)
 	}
 	p.s.opt.Publisher.Renew(p.level, p.body)
-	p.spawn(KeepAttributes | KeepMetadata)
+	if !p.spawn(KeepAttributes | KeepMetadata) {
+		return
+	}
 	p.settle()
 	for _, id := range [...]entity.ID{p.body.Vehicle, p.body.ID} {
 		if e := p.level.Ents.ByID(id); e != nil && len(e.Riders) > 0 {

@@ -156,6 +156,9 @@ func tickButton(l *level, p pos, s state) {
 		l.schedule(p, s, k.delay)
 		return
 	}
+	if l.get(p) != s {
+		return
+	}
 	s = l.b.table.Put(s, block.Powered, false)
 	l.set(p, s, notify)
 	l.aroundMount(p, s)

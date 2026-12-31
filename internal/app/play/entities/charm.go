@@ -228,8 +228,14 @@ func (s *Entities) spellbound(e *entity.Entity, l *Living, src *Source) bool {
 
 // Unobstructed reports whether nobody stands in the way of a block.
 func (r *room) Unobstructed(at geom.BlockPos) bool {
-	low, free := at.Corner(), true
-	r.ents.InBox(geom.AABB{Min: low, Max: plus(low, geom.Vec3{X: 1, Y: 1, Z: 1})}, func(o *entity.Entity) bool {
+	low := at.Corner()
+	return r.vacant(geom.AABB{Min: low, Max: plus(low, geom.Vec3{X: 1, Y: 1, Z: 1})})
+}
+
+// vacant reports whether nobody stands in a box.
+func (r *room) vacant(box geom.AABB) bool {
+	free := true
+	r.ents.InBox(box, func(o *entity.Entity) bool {
 		free = !hittable(o)
 		return free
 	})

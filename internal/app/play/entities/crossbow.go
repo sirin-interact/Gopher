@@ -201,7 +201,10 @@ func shootsBolt(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 			s.play(e, "minecraft:item.crossbow.shoot", 1, pitch, true)
 		}
 	}
-	left, broke := s.scuffed(e, s.withPart(st, loadedPart, nbt.NewList(nbt.CompoundKind)), wear)
+	left, broke, ok := s.scuffs(e, m, MainHand, s.withPart(st, loadedPart, nbt.NewList(nbt.CompoundKind)), wear)
+	if !ok {
+		return
+	}
 	if broke {
 		s.shatter(e, MainHand)
 	}

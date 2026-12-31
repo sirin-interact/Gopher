@@ -1,6 +1,7 @@
 package blocks
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/sirin-interact/gopher/internal/app/play/noise"
@@ -142,10 +143,20 @@ func (l *level) chance(share float32) bool { return l.b.rand.Float32() < share }
 
 func (l *level) oneIn(n int) bool { return l.b.rand.IntN(n) == 0 }
 
-func (l *level) set(p pos, s state, how change) bool { return l.put(p, s, how, deepest) }
+func (l *level) set(p pos, s state, how change) bool { return l.put(p, s, how, deepest, nil) }
 
-// put changes one block with everything that belongs to it. depth limits how far shapes change.
-func (l *level) put(p pos, s state, how change, depth int) bool {
+// setWith is set for a block that comes with data. bring writes them before anybody hears of the block, who could break it.
+func (l *level) setWith(p pos, s state, how change, bring func()) bool {
+	return l.put(p, s, how, deepest, bring)
+}
+
+// swap is set for a block that a listener may have replaced meanwhile. Then it stays as it is now.
+func (l *level) swap(p pos, was, s state, how change) bool {
+	return l.get(p) == was && l.set(p, s, how)
+}
+
+// put changes one block with everything that belongs to it. depth limits how far shapes change. bring may be nil.
+func (l *level) put(p pos, s state, how change, depth int, bring func()) bool {
 	old, ok := l.world.Set(p, s)
 	if !ok || old == s {
 		return false
@@ -154,17 +165,15 @@ func (l *level) put(p pos, s state, how change, depth int) bool {
 	t := l.b.table
 	before, after := l.kind(old), l.kind(s)
 	if loses(before, after) {
-		delete(l.lids, p)
+		e := l.takeEntity(p) // at once, because others may put another container here as soon as they hear of this
 		if before.is(chest) {
 			l.splitLid(p, old)
 		}
-		if e := l.entity(p); e != nil {
+		if e != nil {
 			if before.emptied != nil && how&sealed == 0 {
-				before.emptied(l, p, old)
+				before.emptied(l, p, old, e)
 			}
-			if l.entity(p) == e {
-				l.dropEntity(p)
-			}
+			l.discard(e, true)
 		}
 	}
 	if (before != after || after.is(rail)) && how&(notify|moved) != 0 && before.removed != nil {
@@ -174,11 +183,16 @@ func (l *level) put(p pos, s state, how change, depth int) bool {
 		after.placed(l, p, s, old, how&moved != 0)
 	}
 	if after.entity != nil && l.kind(l.get(p)) == after {
-		l.ensureEntity(p, s)
+		if l.ensureEntity(p, s); bring != nil {
+			bring()
+		}
 	}
-	if l.get(p) != s {
+	if now := l.get(p); now != s {
 		if how&notify != 0 && (t.Any(old, registry.AnalogOutput) || t.Any(s, registry.AnalogOutput)) {
 			l.measured(p, after.id) // who changed the block again knows nothing of the old one
+		}
+		if l.kind(now).entity != nil { // that of the old one was in its place
+			l.ensureEntity(p, now)
 		}
 		return true
 	}
@@ -216,7 +230,7 @@ func (l *level) become(p pos, old, s state, how change, depth int) {
 	case l.b.table.Any(s, registry.Air):
 		l.wreck(p, true, nil, depth)
 	default:
-		l.put(p, s, how, depth)
+		l.put(p, s, how, depth, nil)
 	}
 }
 
@@ -227,7 +241,11 @@ func (l *level) remains(s state) state { return l.b.table.Fluid(s).Block }
 func (l *level) destroy(p pos, drops bool) bool { return l.wreck(p, drops, nil, deepest) }
 
 func (l *level) wreck(p pos, drops bool, by *entity.Entity, depth int) bool {
-	broken := Broken{Pos: p, State: l.get(p), By: by}
+	return l.wreckWith(p, drops, item.Stack{}, by, depth)
+}
+
+func (l *level) wreckWith(p pos, drops bool, tool item.Stack, by *entity.Entity, depth int) bool {
+	broken := Broken{Pos: p, State: l.get(p), Tool: tool, By: by}
 	if l.b.table.Any(broken.State, registry.Air) {
 		return false
 	}
@@ -240,7 +258,7 @@ func (l *level) wreck(p pos, drops bool, by *entity.Entity, depth int) bool {
 	if w.Drops {
 		loot = l.loot(&broken)
 	}
-	if !l.put(p, w.To, notify, depth) {
+	if !l.put(p, w.To, notify, depth, nil) {
 		return false
 	}
 	if w.Shown {
@@ -265,13 +283,28 @@ func (l *level) loot(broken *Broken) []item.Stack {
 	return b.env.Spoils.Drops(l.Level, b.takeDrops(), broken)
 }
 
-// spoil drops what a broken block leaves.
-func (l *level) spoil(broken *Broken) { l.scatter(broken.Pos, l.loot(broken)) }
+// spoil puts something else in the place of a broken block and drops what that leaves. Nobody hears of the items while the block is still there, or
+// he could break it once more.
+func (l *level) spoil(broken *Broken, to state, how change) {
+	loot := l.loot(broken)
+	l.set(broken.Pos, to, how)
+	l.scatter(broken.Pos, loot)
+}
 
-// oust drops what a block leaves that a piston or a fluid breaks.
-func (l *level) oust(broken *Broken, by pos) {
-	loot, points := l.loot(broken), int32(0)
+// oust is spoil for a block that a piston or a fluid breaks.
+func (l *level) oust(broken *Broken, by pos, to state, how change) {
+	loot, points, inside := l.loot(broken), int32(0), contentOf(broken.Entity)
 	l.b.env.Listener.Ousting(l.place(broken.Pos, broken.State), by, &loot, &points)
+	now := l.get(broken.Pos)
+	switch {
+	case now != broken.State && !l.air(broken.Pos): // the listener has put something else there, which stays
+		return
+	case now != broken.State || l.entity(broken.Pos) != broken.Entity: // or has broken it already
+		loot, points = nil, 0
+	case !slices.EqualFunc(inside, contentOf(broken.Entity), item.Equal): // or has taken something out that its item would bring back
+		loot = l.loot(broken)
+	}
+	l.set(broken.Pos, to, how)
 	l.scatter(broken.Pos, loot)
 	if points > 0 {
 		l.b.env.Beings.Award(l.Level, block.Middle(broken.Pos), points)
@@ -442,4 +475,30 @@ func (l *level) entity(p pos) *world.BlockEntity {
 		return c.Entity(p)
 	}
 	return nil
+}
+
+// has reports whether a being is still in this level. A listener may have sent it elsewhere.
+func (l *level) has(e being) bool { return e.Removed == entity.Alive && e.Dim == l.Dim.Key }
+
+// hosts is has for a player, who also has to live.
+func (l *level) hosts(p Player) bool { return !p.Gone() && p.Level() == l.Level }
+
+// visit does something with the beings in a box that want chooses. Listeners may take some of them away before it is their turn, and begin
+// another visit.
+func (l *level) visit(box geom.AABB, want func(being) bool, do func(being)) {
+	list := l.riders[:0]
+	l.riders = nil
+	l.Ents.InBox(box, func(e being) bool {
+		if want(e) {
+			list = append(list, e)
+		}
+		return true
+	})
+	for _, e := range list {
+		if l.has(e) {
+			do(e)
+		}
+	}
+	clear(list)
+	l.riders = list
 }

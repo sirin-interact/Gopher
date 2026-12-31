@@ -47,7 +47,10 @@ func (s *Entities) wolfArmorTakes(e *entity.Entity, m *Mob, x *Wolf) {
 		return
 	}
 	was := s.env.Items.MaxDamage(armor) - s.env.Items.Damage(armor)
-	left, broke := s.scuffed(e, armor, points)
+	left, broke, ok := s.scuffs(e, m, BodyArmor, armor, points)
+	if !ok {
+		return
+	}
 	s.rearm(e, m, BodyArmor, left)
 	now := int32(0)
 	if broke {

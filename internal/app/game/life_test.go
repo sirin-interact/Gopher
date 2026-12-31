@@ -163,6 +163,7 @@ func (r *rig) portalsIn(name key.Key) map[geom.BlockPos]bool {
 func TestCrowdsShareAPortal(t *testing.T) {
 	eachRealVersion(t, func(t *testing.T, r *rig, _ *host) {
 		r.join("Alice")
+		r.must("tp Alice 10 4 10") // who may have come where the portal will be, and would go through
 		r.gate(4, 5, 4)
 		var pigs []*entity.Entity
 		for range 6 {
@@ -197,6 +198,7 @@ func TestLandBehindPortalsRuns(t *testing.T) {
 	eachRealVersion(t, func(t *testing.T, r *rig, _ *host) {
 		r.join("Alice")
 		r.must("tick rate 100")
+		r.must("tp Alice 10 4 10") // who may have come where the portal will be, and would go through
 		r.gate(4, 5, 4)
 		pig := r.put("minecraft:pig", geom.Vec3{X: 5, Y: 5, Z: 4.5})
 		nether := r.landNamed(theNether).level
@@ -226,6 +228,7 @@ func TestLandBehindPortalsRuns(t *testing.T) {
 func TestForgottenPortals(t *testing.T) {
 	eachRealVersion(t, func(t *testing.T, r *rig, _ *host) {
 		r.join("Alice")
+		r.must("tp Alice 10 4 10") // who may have come where the portal will be, and would go through
 		r.gate(4, 5, 4)
 		nether := r.landNamed(theNether).level
 		// Somebody has once come through a portal far from where a new one belongs.

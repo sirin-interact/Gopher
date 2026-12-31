@@ -208,7 +208,7 @@ type Growth struct {
 type Break struct {
 	Place
 	Experience int32
-	Drops      bool
+	Drops      bool // what it usually drops, which is only the content in creative mode
 }
 
 // Blast is what an explosion is about to do.

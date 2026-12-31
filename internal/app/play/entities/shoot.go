@@ -139,7 +139,7 @@ func (s *Entities) Shoot(l *tick.Level, x Shot) *entity.Entity {
 			return e
 		}
 	}
-	if !s.env.Listener.Launching(e, x.By) || x.By != nil && !alive(x.By) || lives && by.Dead() {
+	if !s.env.Listener.Launching(e, x.By) || !alive(e) || x.By != nil && !alive(x.By) || lives && by.Dead() {
 		return nil
 	}
 	if x.free() {

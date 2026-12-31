@@ -37,6 +37,7 @@ import gopher.link.LiveObjects;
 import gopher.link.Region;
 import gopher.link.TestRegion;
 import gopher.live.world.state.BlockStates;
+import gopher.value.Check;
 import gopher.value.Values;
 import gopher.value.block.BlockForms;
 import gopher.value.data.Forms;
@@ -71,6 +72,7 @@ import java.util.stream.LongStream;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Material;
 import org.bukkit.block.TileState;
+import org.bukkit.block.data.type.Chest;
 import org.bukkit.event.inventory.InventoryType;
 
 /**
@@ -636,6 +638,7 @@ public final class MemoryCore implements Link {
         CoreEntity builder = entity(player);
         CoreWorld world = worlds.get(builder.at.w());
         int old = world.get(x, y, z);
+        set(world, x, y, z, state(material));
         Answer answer = fire(Events.BlockPlace.NUMBER, out -> {
             out.i32(player);
             out.i32(world.info.w());
@@ -648,12 +651,12 @@ public final class MemoryCore implements Link {
             out.u8(0);
             out.bool(true);
         });
-        boolean allowed = !answer.cancelled() && !(answer.has(0) && !answer.changed().bool())
-                && world.get(x, y, z) == old;
-        if (allowed) {
-            set(world, x, y, z, state(material));
+        boolean allowed = !answer.cancelled() && !(answer.has(0) && !answer.changed().bool());
+        boolean stays = world.get(x, y, z) == state(material);
+        if (stays && !allowed) {
+            set(world, x, y, z, old);
         }
-        return allowed;
+        return allowed && stays;
     }
 
     /** A player clicks a slot of the open window with the left button. */
@@ -1377,12 +1380,13 @@ public final class MemoryCore implements Link {
             case 226 -> {
                 CoreWorld world = world(in.i32());
                 Pos at = in.pos();
-                in.bool();
+                boolean isDouble = in.bool() && Check.hasPack() && BlockForms.of(world.get(at.x(), at.y(), at.z())) instanceof Chest chest
+                        && chest.getType() != Chest.Type.SINGLE;
                 String name = Values.current().blocks().ofState(world.get(at.x(), at.y(), at.z())).name();
                 boolean container = List.of("chest", "barrel", "furnace", "hopper", "dispenser").stream()
                         .anyMatch(kind -> name.equals("minecraft:" + kind));
                 out.i32(!container ? NONE : blockInventories.computeIfAbsent(world.info.w(), w -> new LinkedHashMap<>())
-                        .computeIfAbsent(at, place -> containerFor(name, world.info.w(), at)));
+                        .computeIfAbsent(at, place -> containerFor(name, isDouble, world.info.w(), at)));
             }
             case 227 -> {
                 int id = in.i32();
@@ -1413,13 +1417,13 @@ public final class MemoryCore implements Link {
         return chunk -> chunk == wanted;
     }
 
-    private int containerFor(String block, int world, Pos at) {
+    private int containerFor(String block, boolean isDouble, int world, Pos at) {
         String kind = block.substring(block.indexOf(':') + 1).toUpperCase(Locale.ROOT);
         int size = switch (kind) {
             case "FURNACE" -> 3;
             case "HOPPER" -> 5;
             case "DISPENSER" -> 9;
-            default -> 27;
+            default -> isDouble ? 54 : 27;
         };
         String menu = switch (kind) {
             case "FURNACE", "HOPPER" -> kind.toLowerCase(Locale.ROOT);

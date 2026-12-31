@@ -509,8 +509,8 @@ func feelsTheSun(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 		s.Ignite(e, sunFire)
 		return
 	}
-	left, broke := s.scuffed(e, helmet, s.rand.Int32N(2))
-	if left == helmet {
+	left, broke, ok := s.scuffs(e, m, place, helmet, s.rand.Int32N(2))
+	if !ok || left == helmet {
 		return
 	}
 	s.rearm(e, m, place, left)

@@ -245,8 +245,11 @@ func (l *level) hurtNear(x *explosion) map[entity.ID]geom.Vec3 {
 	var last geom.AABB
 	seen := -1.0 // how much of last the blast can see, below 0 when blocks may have changed since
 	for _, e := range near {
+		if !l.has(e) { // the one before was not the only one that a listener has taken away
+			continue
+		}
 		who := l.b.env.Beings.Describe(e)
-		if e.Removed != entity.Alive || who.BlastOff {
+		if who.BlastOff {
 			continue
 		}
 		if m, ok := e.Logic.(limbed); ok && m.Limbs() != nil {
@@ -278,7 +281,7 @@ func (l *level) hurtNear(x *explosion) map[entity.ID]geom.Vec3 {
 			if !unfeeling(e) {
 				seen = -1
 			}
-			if !pushes || e.Removed != entity.Alive {
+			if !pushes || !l.has(e) {
 				continue
 			}
 		}
@@ -486,8 +489,7 @@ func (l *level) breakBlown(x *explosion) {
 			l.bereave(&broken)
 			l.answer(p, s, broken.Entity)
 		}
-		l.set(p, block.Air, notify)
-		if k.blown != nil {
+		if l.swap(p, s, block.Air, notify) && k.blown != nil {
 			k.blown(l, p, s, &broken)
 		}
 	}
