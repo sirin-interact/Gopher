@@ -77,6 +77,7 @@ type Area struct {
 	*Facts
 	Seed        int64
 	Bottom, Top int32 // the lowest block and the one above the highest
+	Roof        int32 // the height up to which ground is made, from which heights below the top count. In the nether it is lower than Top
 	SeaLevel    int32
 	X, Z        int32 // of the chunk in the middle
 	Chunks      [9]*Chunk
@@ -90,7 +91,7 @@ type Area struct {
 
 // NewArea puts the chunk in the middle and its neighbours together, by z and x from the lowest.
 func NewArea(f *Facts, seed int64, bottom, top, sea int32, chunks [9]*Chunk) *Area {
-	a := &Area{Facts: f, Seed: seed, Bottom: bottom, Top: top, SeaLevel: sea, X: chunks[4].X, Z: chunks[4].Z, Chunks: chunks}
+	a := &Area{Facts: f, Seed: seed, Bottom: bottom, Top: top, Roof: top, SeaLevel: sea, X: chunks[4].X, Z: chunks[4].Z, Chunks: chunks}
 	for _, c := range chunks {
 		a.wake(c)
 	}

@@ -66,7 +66,7 @@ func replay(t *testing.T, kind, file, base string) {
 	}
 
 	r := random.NewXoroshiro(1234)
-	a := &Area{Bottom: -64, Top: 320, SeaLevel: 63}
+	a := &Area{Bottom: -64, Top: 320, Roof: 320, SeaLevel: 63}
 
 	var draw func(r random.Source) string
 	switch kind {
@@ -142,7 +142,7 @@ func TestValuesMistakes(t *testing.T) {
 
 // TestAnchor measures the four forms against an area.
 func TestAnchor(t *testing.T) {
-	a := &Area{Bottom: -64, Top: 320, SeaLevel: 63}
+	a := &Area{Bottom: -64, Top: 320, Roof: 320, SeaLevel: 63}
 	for _, c := range []struct {
 		kind  string
 		value int32

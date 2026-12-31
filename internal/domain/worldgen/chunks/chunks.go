@@ -325,6 +325,7 @@ func (m *Maker) Decorate(chunks [9]*feature.Chunk) {
 	g := m.g
 	a := feature.NewArea(g.facts, g.o.Seed, g.o.Bottom, g.o.Bottom+g.o.Height, g.ground.SeaLevel, chunks)
 	a.Warm = g.warmth
+	a.Roof = min(a.Top, g.ground.Top)
 	var before func(step int, w *random.WorldGen, seed int64)
 	if g.planner != nil {
 		starts := m.Structures(a.X, a.Z)

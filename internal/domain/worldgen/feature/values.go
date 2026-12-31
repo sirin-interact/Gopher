@@ -143,7 +143,7 @@ type anchor struct{ value, bottom, top, sea int32 }
 
 // in turns the anchor into a height of an area.
 func (a anchor) in(area *Area) int32 {
-	return a.value + a.bottom*area.Bottom + a.top*area.Top + a.sea*area.SeaLevel
+	return a.value + a.bottom*area.Bottom + a.top*area.Roof + a.sea*area.SeaLevel
 }
 
 // anchorKinds are the four forms of an anchor.

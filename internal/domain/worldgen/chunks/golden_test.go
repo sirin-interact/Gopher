@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -193,6 +194,72 @@ func TestFeatures(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			compare(t, options(t, dimension, "f-"+name), "f", name)
+		})
+	}
+}
+
+// TestMoreFeatures does the same with places that lie in worlds with other seeds, up to 24 for each kind.
+func TestMoreFeatures(t *testing.T) {
+	d := data(t)
+	files, _ := filepath.Glob(filepath.Join(where, "out", version, "mf", "*-built.bin"))
+	places := map[string][]string{}
+	for _, f := range files {
+		name := strings.TrimSuffix(filepath.Base(f), "-built.bin")
+		kind := name[:strings.LastIndexByte(name, '-')]
+		places[kind] = append(places[kind], name)
+	}
+	for kind, names := range places {
+		t.Run(kind, func(t *testing.T) {
+			t.Parallel()
+			var all differences
+			n, changed := 0, 0
+			makers := map[string]*chunks.Maker{}
+			for _, name := range names {
+				seed := name[len(name)-4 : len(name)-2]
+				if makers[seed] == nil {
+					dimension, _, _ := strings.Cut(kind, "-")
+					o := options(t, dimension, "f-"+kind)
+					o.Seed, _ = strconv.ParseInt(seed, 10, 64)
+					g, err := chunks.New(o)
+					if errors.Is(err, feature.ErrUnsupported) && !*strict {
+						t.Skip(err)
+					}
+					if err != nil {
+						t.Fatal(err)
+					}
+					if makers[seed], err = g.NewMaker(); err != nil {
+						t.Fatal(err)
+					}
+				}
+				m, made := makers[seed], map[[2]int32]*feature.Chunk{}
+				at := func(x, z int32) *feature.Chunk {
+					k := [2]int32{x, z}
+					if made[k] == nil {
+						made[k] = m.Ground(x, z)
+					}
+					return made[k]
+				}
+				want := oracle.Chunks(t, "out/"+version+"/mf/"+name+"-built.bin")
+				bare := oracle.Chunks(t, "out/"+version+"/mf/"+name+"-ground.bin")
+				for _, w := range want {
+					var around [9]*feature.Chunk
+					for i := range around {
+						around[i] = at(w.X+int32(i%3)-1, w.Z+int32(i/3)-1)
+					}
+					m.Decorate(around)
+				}
+				for i, w := range want {
+					all.look(d, w, at(w.X, w.Z).States)
+					n += len(w.States)
+					for k, s := range w.States {
+						if s != bare[i].States[k] {
+							changed++
+						}
+					}
+				}
+			}
+			t.Logf("%d places, the game changed %d blocks", len(names), changed)
+			all.report(t, n)
 		})
 	}
 }
