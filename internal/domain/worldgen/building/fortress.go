@@ -14,7 +14,7 @@ func init() {
 }
 
 // fortress is a net of bridges in the nether, with a castle that has corridors of its own.
-type fortress struct{ shapes map[string]*shape }
+type fortress struct{ shapes map[string][]*shape }
 
 // Kinds of pieces of a fortress: first those of the bridges and then those of the castle, each in the order in which they are chosen.
 const (
@@ -77,11 +77,8 @@ func (d fortress) find(s *site) (geom.BlockPos, func() []Piece, bool) {
 		if room := high - low + 1 - b.tall(); room > 1 {
 			y += r.IntN(room)
 		}
-		l := f.pieces(y - b.Y0)
-		for i, h := range f.made {
-			l[i] = drawn{h, d.shapes[h.id], "blaze"}
-		}
-		return l
+		f.pieces(y - b.Y0)
+		return dress(d.shapes, f.made, "blaze")
 	}, true
 }
 

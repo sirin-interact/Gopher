@@ -8,11 +8,14 @@ import (
 )
 
 func init() {
-	layouts["stronghold"] = func(*Planner, json.RawMessage) (layout, error) { return stronghold{}, nil }
+	layouts["stronghold"] = func(p *Planner, _ json.RawMessage) (layout, error) {
+		shapes, err := p.draw("stronghold")
+		return stronghold{shapes}, err
+	}
 }
 
 // stronghold has the portal to the end somewhere.
-type stronghold struct{}
+type stronghold struct{ shapes map[string][]*shape }
 
 // Kinds of pieces of a stronghold, in the order in which they are chosen.
 const (
@@ -120,7 +123,7 @@ type hold struct {
 	wait   []*hall
 }
 
-func (stronghold) find(s *site) (geom.BlockPos, func() []Piece, bool) {
+func (d stronghold) find(s *site) (geom.BlockPos, func() []Piece, bool) {
 	return s.corner(0), func() []Piece {
 		for i := int64(0); ; i++ {
 			s.r.SetLargeFeatureSeed(s.seed+i, s.x, s.z)
@@ -138,7 +141,8 @@ func (stronghold) find(s *site) (geom.BlockPos, func() []Piece, bool) {
 			}
 			up := h.below(s, 10)
 			if h.portal {
-				return h.pieces(up)
+				h.pieces(up)
+				return dress(d.shapes, h.made, "silverfish")
 			}
 		}
 	}, true

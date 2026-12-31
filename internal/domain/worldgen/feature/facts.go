@@ -18,6 +18,7 @@ type Facts struct {
 	Table   *block.Table
 	Nothing State  // void_air, which is where no block can be
 	Air     State  // the usual air
+	CaveAir State  // that of caves
 	Tall    []bool // by state, that the block may hold something
 
 	tags  map[key.Key]*Set
@@ -38,6 +39,9 @@ func NewFacts(d *registry.Data) (*Facts, error) {
 		f.Tall[i] = d.Blocks[d.States[i].Block].Entity != registry.None
 	}
 	var err error
+	if f.CaveAir, err = f.Parse("minecraft:cave_air"); err != nil {
+		return nil, err
+	}
 	if f.Air, err = f.Parse("minecraft:air"); err != nil {
 		return nil, err
 	}

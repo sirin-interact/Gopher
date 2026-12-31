@@ -2,8 +2,11 @@ package feature
 
 import "math/bits"
 
-// Hole is a place of a drawing that stays as it is.
-const Hole State = 0xFFFF
+// Places of a drawing that are no blocks.
+const (
+	Hole   State = 0xFFFF // stays as it is
+	Hollow State = 0xFFFE // becomes cave air where there is something
+)
 
 // Lay puts a box of blocks, given by y, z and x, into the middle chunk and leaves out what lies outside of it. It is much faster than Set
 // for each block, since it looks for the chunk once and at the height maps once for each column.
@@ -22,7 +25,7 @@ func (a *Area) Lay(x, y, z, wide, tall, deep int32, cells []State) {
 				return false
 			}
 			s := cells[((t.Y-y)*deep+t.Z-z)*wide+t.X-x]
-			return s != Hole && a.Block(s) != a.Block(a.Get(t.X, t.Y, t.Z))
+			return s == Hollow || s != Hole && a.Block(s) != a.Block(a.Get(t.X, t.Y, t.Z))
 		})
 	}
 	n := x1 - x0
@@ -31,8 +34,10 @@ func (a *Area) Lay(x, y, z, wide, tall, deep int32, cells []State) {
 			from := cells[((h-y)*deep+w-z)*wide+x0-x:][:n]
 			to := c.States[(h-a.Bottom)<<8|(w&15)<<4|x0&15:][:n]
 			for i, s := range from {
-				if s != Hole {
+				if s < Hollow {
 					to[i] = s
+				} else if s == Hollow && !a.IsAir(to[i]) {
+					to[i] = a.CaveAir
 				}
 			}
 		}

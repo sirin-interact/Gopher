@@ -1,0 +1,2613 @@
+# Pieces as the game 26.4.1 builds them, measured from its output by the lab (measure/hold.py). Do not edit by hand.
+# All of them are drawn as they look to the south: rows go from north to south, each from west to east. A dot is a place that stays as it is,
+# a wave is cave air where there was something.
+
+piece sh5c 10 9 11
+# smooth_stone_slab[type=bottom,waterlogged=false]
+a cave_air
+b smooth_stone_slab[type=double,waterlogged=false]
+c wall_torch[facing=north]
+bricks 0.2 cracked_stone_bricks 0.5 mossy_stone_bricks 0.55 infested_stone_bricks 1 stone_bricks
+shell solid
+brick 1 2 1
+brick 1 2 2
+brick 1 2 3
+brick 1 2 4
+brick 1 2 5
+brick 1 2 6
+brick 2 2 1
+brick 2 2 2
+brick 2 2 3
+brick 2 2 4
+brick 2 2 5
+brick 2 2 6
+brick 3 2 1
+brick 3 2 2
+brick 3 2 3
+brick 3 2 4
+brick 3 2 5
+brick 3 2 6
+brick 4 2 1
+brick 4 2 2
+brick 4 2 3
+brick 4 2 4
+skip
+skip
+brick 5 2 1
+brick 5 2 2
+brick 5 2 3
+brick 5 2 4
+brick 5 2 5
+brick 5 2 6
+brick 6 2 1
+brick 6 2 2
+brick 6 2 3
+brick 6 2 4
+brick 6 2 5
+brick 6 2 6
+brick 7 2 1
+brick 7 2 2
+brick 7 2 3
+brick 7 2 4
+brick 7 2 5
+brick 7 2 6
+brick 8 2 1
+brick 8 2 2
+brick 8 2 3
+brick 8 2 4
+skip
+skip
+brick 4 1 5
+brick 4 1 6
+brick 4 1 7
+brick 4 1 8
+brick 4 1 9
+brick 4 2 5
+brick 4 2 6
+brick 4 2 7
+brick 4 2 8
+brick 4 2 9
+brick 4 3 5
+brick 4 3 6
+brick 4 3 7
+brick 4 3 8
+brick 4 3 9
+brick 4 4 5
+brick 4 4 6
+brick 4 4 7
+brick 4 4 8
+brick 4 4 9
+brick 8 1 5
+brick 8 1 6
+brick 8 1 7
+brick 8 1 8
+brick 8 1 9
+brick 8 2 5
+brick 8 2 6
+brick 8 2 7
+brick 8 2 8
+brick 8 2 9
+brick 8 3 5
+brick 8 3 6
+brick 8 3 7
+brick 8 3 8
+brick 8 3 9
+brick 8 4 5
+brick 8 4 6
+brick 8 4 7
+brick 8 4 8
+brick 8 4 9
+brick 1 4 7
+brick 1 4 8
+brick 1 4 9
+brick 2 4 7
+brick 2 4 8
+brick 2 4 9
+brick 3 4 7
+brick 3 4 8
+brick 3 4 9
+brick 1 3 5
+brick 1 3 6
+brick 2 3 5
+brick 2 3 6
+brick 3 3 5
+brick 3 3 6
+brick 5 1 7
+brick 5 1 8
+brick 6 1 7
+brick 6 1 8
+brick 7 1 7
+brick 7 1 8
+when EntryDoor=GRATES
++ 4 3 0 iron_bars[east=false,north=false,south=false,waterlogged=false,west=true]
++ 4 4 0 iron_bars[east=false,north=false,south=false,waterlogged=false,west=true]
++ 4 5 0 iron_bars[east=true,north=false,south=false,waterlogged=false,west=true]
++ 5 3 0 cave_air
++ 5 4 0 cave_air
++ 5 5 0 iron_bars[east=true,north=false,south=false,waterlogged=false,west=true]
++ 6 3 0 iron_bars[east=true,north=false,south=false,waterlogged=false,west=false]
++ 6 4 0 iron_bars[east=true,north=false,south=false,waterlogged=false,west=false]
++ 6 5 0 iron_bars[east=true,north=false,south=false,waterlogged=false,west=true]
+when EntryDoor=IRON_DOOR
++ 4 3 0 stone_bricks
++ 4 4 0 stone_bricks
++ 4 5 0 stone_bricks
++ 5 3 0 iron_door[facing=south,half=lower,hinge=right,open=false,powered=false]
++ 5 4 0 iron_door[facing=south,half=upper,hinge=right,open=false,powered=false]
++ 5 5 0 stone_bricks
++ 6 3 0 stone_bricks
++ 6 4 -1 stone_button[face=wall,facing=north,powered=false]
++ 6 4 0 stone_bricks
++ 6 4 1 stone_button[face=wall,facing=south,powered=false]
++ 6 5 0 stone_bricks
+when EntryDoor=OPENING
++ 4 3 0 cave_air
++ 4 4 0 cave_air
++ 4 5 0 cave_air
++ 5 3 0 cave_air
++ 5 4 0 cave_air
++ 5 5 0 cave_air
++ 6 3 0 cave_air
++ 6 4 0 cave_air
++ 6 5 0 cave_air
+when EntryDoor=WOOD_DOOR
++ 4 3 0 stone_bricks
++ 4 4 0 stone_bricks
++ 4 5 0 stone_bricks
++ 5 3 0 oak_door[facing=south,half=lower,hinge=right,open=false,powered=false]
++ 5 4 0 oak_door[facing=south,half=upper,hinge=right,open=false,powered=false]
++ 5 5 0 stone_bricks
++ 6 3 0 stone_bricks
++ 6 4 0 stone_bricks
++ 6 5 0 stone_bricks
+when leftHigh=1
++ 0 5 7 cave_air
++ 0 5 8 cave_air
++ 0 5 9 cave_air
++ 0 6 7 cave_air
++ 0 6 8 cave_air
++ 0 6 9 cave_air
++ 0 7 7 cave_air
++ 0 7 8 cave_air
++ 0 7 9 cave_air
+when leftLow=1
++ 0 3 1 cave_air
++ 0 3 2 cave_air
++ 0 3 3 cave_air
++ 0 4 1 cave_air
++ 0 4 2 cave_air
++ 0 4 3 cave_air
++ 0 5 1 cave_air
++ 0 5 2 cave_air
++ 0 5 3 cave_air
+when rightHigh=1
++ 9 5 7 cave_air
++ 9 5 8 cave_air
++ 9 5 9 cave_air
++ 9 6 7 cave_air
++ 9 6 8 cave_air
++ 9 6 9 cave_air
++ 9 7 7 cave_air
++ 9 7 8 cave_air
++ 9 7 9 cave_air
+when rightLow=1
++ 9 3 1 cave_air
++ 9 3 2 cave_air
++ 9 3 3 cave_air
++ 9 4 1 cave_air
++ 9 4 2 cave_air
++ 9 4 3 cave_air
++ 9 5 1 cave_air
++ 9 5 2 cave_air
++ 9 5 3 cave_air
+layer 0
+..........
+..........
+..........
+..........
+..........
+..........
+..........
+..........
+..........
+..........
+..........
+layer 1
+..........
+.~~~~~~~~.
+.~~~~~~~~.
+.~~~~~~~~.
+.~~~~~~~~.
+.~~~.~~~..
+.~~~.~~~..
+.~~~......
+.~~~......
+.~~~.###..
+.....aaa..
+layer 2
+..........
+..........
+..........
+..........
+..........
+..........
+..........
+.~~~.###..
+.~~~.~~~..
+.~~~.~~~..
+.....aaa..
+layer 3
+..........
+.~~~~~~~~.
+.~~~~~~~~.
+.~~~~~~~~.
+.###~~~~~.
+.....~~~..
+.....~~~..
+.~~~.~~~..
+.~~~.~~~..
+.~~~.~~~..
+.....aaa..
+layer 4
+..........
+.~~~~~~~~.
+.~~~~~~~~.
+.~~~~~~~~.
+.~~~~~~~~.
+.~~~.~~~..
+.###.~~~..
+.....~~~..
+.....~~~..
+.....~~~..
+..........
+layer 5
+..........
+.~~~~~~~~.
+.~~~~~~~~.
+.~~~~~~~~.
+.~~~~~~~~.
+.~~~~~~~~.
+.~~~~~c~~.
+.~~~#bbb#.
+.~~~#bbb#.
+.~~~#bbb#.
+..........
+layer 6
+..........
+.~~~~~~~~.
+.~~~~~~~~.
+.~~~~~~~~.
+.~~~~~~~~.
+.~~~~~~~~.
+.~~~~~~~~.
+.~~~~~~~~.
+.~~~~~~~~.
+.~~~~~~~~.
+..........
+layer 7
+..........
+.~~~~~~~~.
+.~~~~~~~~.
+.~~~~~~~~.
+.~~~~~~~~.
+.~~~~~~~~.
+.~~~~~~~~.
+.~~~~~~~~.
+.~~~~~~~~.
+.~~~~~~~~.
+..........
+layer 8
+..........
+..........
+..........
+..........
+..........
+..........
+..........
+..........
+..........
+..........
+..........
+
+piece shcc 5 5 7
+# cave_air
+a stone_brick_slab[type=bottom,waterlogged=false]
+b stone_bricks
+bricks 0.2 cracked_stone_bricks 0.5 mossy_stone_bricks 0.55 infested_stone_bricks 1 stone_bricks
+shell solid
+when EntryDoor=GRATES
++ 1 1 0 iron_bars[east=false,north=false,south=false,waterlogged=false,west=true]
++ 1 2 0 iron_bars[east=false,north=false,south=false,waterlogged=false,west=true]
++ 1 3 0 iron_bars[east=true,north=false,south=false,waterlogged=false,west=true]
++ 2 1 0 cave_air
++ 2 2 0 cave_air
++ 2 3 0 iron_bars[east=true,north=false,south=false,waterlogged=false,west=true]
++ 3 1 0 iron_bars[east=true,north=false,south=false,waterlogged=false,west=false]
++ 3 2 0 iron_bars[east=true,north=false,south=false,waterlogged=false,west=false]
++ 3 3 0 iron_bars[east=true,north=false,south=false,waterlogged=false,west=true]
+when EntryDoor=IRON_DOOR
++ 1 1 0 stone_bricks
++ 1 2 0 stone_bricks
++ 1 3 0 stone_bricks
++ 2 1 0 iron_door[facing=south,half=lower,hinge=right,open=false,powered=false]
++ 2 2 0 iron_door[facing=south,half=upper,hinge=right,open=false,powered=false]
++ 2 3 0 stone_bricks
++ 3 1 0 stone_bricks
++ 3 2 -1 stone_button[face=wall,facing=north,powered=false]
++ 3 2 0 stone_bricks
++ 3 2 1 stone_button[face=wall,facing=south,powered=false]
++ 3 3 0 stone_bricks
+when EntryDoor=OPENING
++ 1 1 0 cave_air
++ 1 2 0 cave_air
++ 1 3 0 cave_air
++ 2 1 0 cave_air
++ 2 2 0 cave_air
++ 2 3 0 cave_air
++ 3 1 0 cave_air
++ 3 2 0 cave_air
++ 3 3 0 cave_air
+when EntryDoor=WOOD_DOOR
++ 1 1 0 stone_bricks
++ 1 2 0 stone_bricks
++ 1 3 0 stone_bricks
++ 2 1 0 oak_door[facing=south,half=lower,hinge=right,open=false,powered=false]
++ 2 2 0 oak_door[facing=south,half=upper,hinge=right,open=false,powered=false]
++ 2 3 0 stone_bricks
++ 3 1 0 stone_bricks
++ 3 2 0 stone_bricks
++ 3 3 0 stone_bricks
+chest 3 2 3 - minecraft:chests/stronghold_corridor
+layer 0
+.....
+.....
+.....
+.....
+.....
+.....
+.....
+layer 1
+.....
+.~~a.
+.~ab.
+.~ab.
+.~ab.
+.~~a.
+.###.
+layer 2
+.....
+.~~~.
+.~~a.
+.~~~.
+.~~a.
+.~~~.
+.###.
+layer 3
+.....
+.~~~.
+.~~~.
+.~~~.
+.~~~.
+.~~~.
+.###.
+layer 4
+.....
+.....
+.....
+.....
+.....
+.....
+.....
+
+piece shfc 5 5 2
+# stone_bricks
+a cave_air
+layer 0
+#####
+#####
+layer 1
+#aaa#
+#aaa#
+layer 2
+#aaa#
+#aaa#
+layer 3
+#aaa#
+#aaa#
+layer 4
+#####
+#####
+
+piece shfc 5 5 3
+# stone_bricks
+a cave_air
+layer 0
+#####
+#####
+#####
+layer 1
+#aaa#
+#aaa#
+#aaa#
+layer 2
+#aaa#
+#aaa#
+#aaa#
+layer 3
+#aaa#
+#aaa#
+#aaa#
+layer 4
+#####
+#####
+#####
+
+piece shli 14 6 15
+# bookshelf
+a oak_planks
+b wall_torch[facing=east]
+c wall_torch[facing=west]
+bricks 0.2 cracked_stone_bricks 0.5 mossy_stone_bricks 0.55 infested_stone_bricks 1 stone_bricks
+shell solid
+box 2 1 1 11 4 13 0.07 cobweb
+when EntryDoor=GRATES
++ 4 1 0 iron_bars[east=false,north=false,south=false,waterlogged=false,west=true]
++ 4 2 0 iron_bars[east=false,north=false,south=false,waterlogged=false,west=true]
++ 4 3 0 iron_bars[east=true,north=false,south=false,waterlogged=false,west=true]
++ 5 1 0 cave_air
++ 5 2 0 cave_air
++ 5 3 0 iron_bars[east=true,north=false,south=false,waterlogged=false,west=true]
++ 6 1 0 iron_bars[east=true,north=false,south=false,waterlogged=false,west=false]
++ 6 2 0 iron_bars[east=true,north=false,south=false,waterlogged=false,west=false]
++ 6 3 0 iron_bars[east=true,north=false,south=false,waterlogged=false,west=true]
+when EntryDoor=IRON_DOOR
++ 4 1 0 stone_bricks
++ 4 2 0 stone_bricks
++ 4 3 0 stone_bricks
++ 5 1 0 iron_door[facing=south,half=lower,hinge=right,open=false,powered=false]
++ 5 2 0 iron_door[facing=south,half=upper,hinge=right,open=false,powered=false]
++ 5 3 0 stone_bricks
++ 6 1 0 stone_bricks
++ 6 2 -1 stone_button[face=wall,facing=north,powered=false]
++ 6 2 0 stone_bricks
++ 6 2 1 stone_button[face=wall,facing=south,powered=false]
++ 6 3 0 stone_bricks
+when EntryDoor=OPENING
++ 4 1 0 cave_air
++ 4 2 0 cave_air
++ 4 3 0 cave_air
++ 5 1 0 cave_air
++ 5 2 0 cave_air
++ 5 3 0 cave_air
++ 6 1 0 cave_air
++ 6 2 0 cave_air
++ 6 3 0 cave_air
+when EntryDoor=WOOD_DOOR
++ 4 1 0 stone_bricks
++ 4 2 0 stone_bricks
++ 4 3 0 stone_bricks
++ 5 1 0 oak_door[facing=south,half=lower,hinge=right,open=false,powered=false]
++ 5 2 0 oak_door[facing=south,half=upper,hinge=right,open=false,powered=false]
++ 5 3 0 stone_bricks
++ 6 1 0 stone_bricks
++ 6 2 0 stone_bricks
++ 6 3 0 stone_bricks
+chest 3 3 5 - minecraft:chests/stronghold_library
+layer 0
+..............
+..............
+..............
+..............
+..............
+..............
+..............
+..............
+..............
+..............
+..............
+..............
+..............
+..............
+..............
+layer 1
+.....~........
+.a~~~~~~~~~~a.
+.#~~~~~~~~~~#.
+.#~##~##~##~#.
+.#~~~~~~~~~~#.
+.a~##~##~##~a.
+.#~~~~~~~~~~#.
+.#~##~##~##~#.
+.#~~~~~~~~~~#.
+.a~##~##~##~a.
+.#~~~~~~~~~~#.
+.#~##~##~##~#.
+.#~~~~~~~~~~#.
+.a~~~~~~~~~~a.
+..............
+layer 2
+.....~........
+.a~~~~~~~~~~a.
+.#~~~~~~~~~~#.
+.#~##~##~##~#.
+.#~~~~~~~~~~#.
+.a~##~##~##~a.
+.#~~~~~~~~~~#.
+.#~##~##~##~#.
+.#~~~~~~~~~~#.
+.a~##~##~##~a.
+.#~~~~~~~~~~#.
+.#~##~##~##~#.
+.#~~~~~~~~~~#.
+.a~~~~~~~~~~a.
+..............
+layer 3
+..............
+.ab~~~~~~~~ca.
+.#~~~~~~~~~~#.
+.#~##~##~##~#.
+.#~~~~~~~~~~#.
+.ab~#~##~##ca.
+.#~~~~~~~~~~#.
+.#~##~##~##~#.
+.#~~~~~~~~~~#.
+.ab##~##~##ca.
+.#~~~~~~~~~~#.
+.#~##~##~##~#.
+.#~~~~~~~~~~#.
+.ab~~~~~~~~ca.
+..............
+layer 4
+..............
+.a~~~~~~~~~~a.
+.#~~~~~~~~~~#.
+.#~~~~~~~~~~#.
+.#~~~~~~~~~~#.
+.a~~~~~~~~~~a.
+.#~~~~~~~~~~#.
+.#~~~~~~~~~~#.
+.#~~~~~~~~~~#.
+.a~~~~~~~~~~a.
+.#~~~~~~~~~~#.
+.#~~~~~~~~~~#.
+.#~~~~~~~~~~#.
+.a~~~~~~~~~~a.
+..............
+layer 5
+..............
+..............
+..............
+..............
+..............
+..............
+..............
+..............
+..............
+..............
+..............
+..............
+..............
+..............
+..............
+
+piece shli 14 11 15
+# bookshelf
+a oak_planks
+b oak_fence[east=false,north=true,south=true,waterlogged=false,west=false]
+c oak_fence[east=true,north=false,south=false,waterlogged=false,west=true]
+d ladder[facing=north,waterlogged=false]
+e torch
+f wall_torch[facing=east]
+g wall_torch[facing=west]
+h oak_fence[east=true,north=false,south=true,waterlogged=false,west=false]
+i oak_fence[east=false,north=true,south=false,waterlogged=false,west=true]
+j oak_fence[east=true,north=false,south=false,waterlogged=false,west=false]
+k oak_fence[east=false,north=false,south=false,waterlogged=false,west=true]
+l oak_fence[east=false,north=false,south=true,waterlogged=false,west=true]
+m oak_fence[east=true,north=true,south=false,waterlogged=false,west=false]
+n oak_fence[east=true,north=true,south=true,waterlogged=false,west=true]
+bricks 0.2 cracked_stone_bricks 0.5 mossy_stone_bricks 0.55 infested_stone_bricks 1 stone_bricks
+shell solid
+box 2 1 1 11 4 13 0.07 cobweb
+when EntryDoor=GRATES
++ 4 1 0 iron_bars[east=false,north=false,south=false,waterlogged=false,west=true]
++ 4 2 0 iron_bars[east=false,north=false,south=false,waterlogged=false,west=true]
++ 4 3 0 iron_bars[east=true,north=false,south=false,waterlogged=false,west=true]
++ 5 1 0 cave_air
++ 5 2 0 cave_air
++ 5 3 0 iron_bars[east=true,north=false,south=false,waterlogged=false,west=true]
++ 6 1 0 iron_bars[east=true,north=false,south=false,waterlogged=false,west=false]
++ 6 2 0 iron_bars[east=true,north=false,south=false,waterlogged=false,west=false]
++ 6 3 0 iron_bars[east=true,north=false,south=false,waterlogged=false,west=true]
+when EntryDoor=IRON_DOOR
++ 4 1 0 stone_bricks
++ 4 2 0 stone_bricks
++ 4 3 0 stone_bricks
++ 5 1 0 iron_door[facing=south,half=lower,hinge=right,open=false,powered=false]
++ 5 2 0 iron_door[facing=south,half=upper,hinge=right,open=false,powered=false]
++ 5 3 0 stone_bricks
++ 6 1 0 stone_bricks
++ 6 2 -1 stone_button[face=wall,facing=north,powered=false]
++ 6 2 0 stone_bricks
++ 6 2 1 stone_button[face=wall,facing=south,powered=false]
++ 6 3 0 stone_bricks
+when EntryDoor=OPENING
++ 4 1 0 cave_air
++ 4 2 0 cave_air
++ 4 3 0 cave_air
++ 5 1 0 cave_air
++ 5 2 0 cave_air
++ 5 3 0 cave_air
++ 6 1 0 cave_air
++ 6 2 0 cave_air
++ 6 3 0 cave_air
+when EntryDoor=WOOD_DOOR
++ 4 1 0 stone_bricks
++ 4 2 0 stone_bricks
++ 4 3 0 stone_bricks
++ 5 1 0 oak_door[facing=south,half=lower,hinge=right,open=false,powered=false]
++ 5 2 0 oak_door[facing=south,half=upper,hinge=right,open=false,powered=false]
++ 5 3 0 stone_bricks
++ 6 1 0 stone_bricks
++ 6 2 0 stone_bricks
++ 6 3 0 stone_bricks
+chest 3 3 5 - minecraft:chests/stronghold_library
+chest 12 8 1 - minecraft:chests/stronghold_library
+layer 0
+..............
+..............
+..............
+..............
+..............
+..............
+..............
+..............
+..............
+..............
+..............
+..............
+..............
+..............
+..............
+layer 1
+..............
+.a~~~~~~~~~~a.
+.#~~~~~~~~~~#.
+.#~##~##~##~#.
+.#~~~~~~~~~~#.
+.a~##~##~##~a.
+.#~~~~~~~~~~#.
+.#~##~##~##~#.
+.#~~~~~~~~~~#.
+.a~##~##~##~a.
+.#~~~~~~~~~~#.
+.#~##~##~##~#.
+.#~~~~~~~~~~#.
+.a~~~~~~~~d~a.
+..............
+layer 2
+..............
+.a~~~~~~~~~~a.
+.#~~~~~~~~~~#.
+.#~##~##~##~#.
+.#~~~~~~~~~~#.
+.a~##~##~##~a.
+.#~~~~~~~~~~#.
+.#~##~##~##~#.
+.#~~~~~~~~~~#.
+.a~##~##~##~a.
+.#~~~~~~~~~~#.
+.#~##~##~##~#.
+.#~~~~~~~~~~#.
+.a~~~~~~~~d~a.
+..............
+layer 3
+..............
+.af~~~~~~~~ga.
+.#~~~~~~~~~~#.
+.#~##~##~##~#.
+.#~~~~~~~~~~#.
+.af~#~##~##ga.
+.#~~~~~~~~~~#.
+.#~##~##~##~#.
+.#~~~~~~~~~~#.
+.af##~##~##ga.
+.#~~~~~~~~~~#.
+.#~##~##~##~#.
+.#~~~~~~~~~~#.
+.af~~~~~~~dga.
+..............
+layer 4
+..............
+.a~~~~~~~~~~a.
+.#~~~~~~~~~~#.
+.#~~~~~~~~~~#.
+.#~~~~~~~~~~#.
+.a~~~~~~~~~~a.
+.#~~~~~~~~~~#.
+.#~~~~~~~~~~#.
+.#~~~~~~~~~~#.
+.a~~~~~~~~~~a.
+.#~~~~~~~~~~#.
+.#~~~~~~~~~~#.
+.#~~~~~~~~~~#.
+.a~~~~~~~~d~a.
+..............
+layer 5
+..............
+.aaaaaaaaaaaa.
+.aaaaaaaaaaaa.
+.aaa~~~~~~aaa.
+.aaa~~~~~~aaa.
+.aaa~~~~~~aaa.
+.aaa~~~~~~aaa.
+.aaa~~~~~~aaa.
+.aaa~~~~~~aaa.
+.aaa~~~~~~aaa.
+.aaa~~~~~aaaa.
+.aaa~~~~aaaaa.
+.aaaaaaaaaaaa.
+.aaaaaaaaadaa.
+..............
+layer 6
+..............
+.a~~~~~~~~~~a.
+.#~hccccccl~#.
+.#~b~~~~~~b~#.
+.#~b~~~~~~b~#.
+.a~b~~~~~~b~a.
+.#~b~~~~~~b~#.
+.#~b~~~~~~b~#.
+.#~b~~~~~~b~#.
+.a~b~~~~~~b~a.
+.#~b~~~~~hi~#.
+.#~b~~~~hi~~#.
+.#~mcccci~~~#.
+.a~~~~~~~~d~a.
+..............
+layer 7
+..............
+.a~~~~~~~~~~a.
+.#~~~~~~~~~~#.
+.#~~~~~~~~~~#.
+.#~~~~~~~~~~#.
+.a~~~~~~~~~~a.
+.#~~~~hl~~~~#.
+.#~~~jnnk~~~#.
+.#~~~~mi~~~~#.
+.a~~~~~~~~~~a.
+.#~~~~~~~~~~#.
+.#~~~~~~~~~~#.
+.#~~~~~~~~~~#.
+.a~~~~~~~~d~a.
+..............
+layer 8
+..............
+.a~~~~~~~~~~~.
+.#~~~~~~~~~~#.
+.#~~~~~~~~~~#.
+.#~~~~~~~~~~#.
+.a~~~~~~~~~~a.
+.#~~~~ee~~~~#.
+.#~~~ejke~~~#.
+.#~~~~ee~~~~#.
+.a~~~~~~~~~~a.
+.#~~~~~~~~~~#.
+.#~~~~~~~~~~#.
+.#~~~~~~~~~~#.
+.a~~~~~~~~~~a.
+..............
+layer 9
+..............
+.a~~~~~~~~~~~.
+.#~~~~~~~~~~#.
+.#~~~~~~~~~~#.
+.#~~~~~~~~~~#.
+.a~~~~~~~~~~a.
+.#~~~~~~~~~~#.
+.#~~~~jk~~~~#.
+.#~~~~~~~~~~#.
+.a~~~~~~~~~~a.
+.#~~~~~~~~~~#.
+.#~~~~~~~~~~#.
+.#~~~~~~~~~~#.
+.a~~~~~~~~~~a.
+..............
+layer 10
+..............
+..............
+..............
+..............
+..............
+..............
+..............
+..............
+..............
+..............
+..............
+..............
+..............
+..............
+..............
+
+piece shlt 5 5 5
+bricks 0.2 cracked_stone_bricks 0.5 mossy_stone_bricks 0.55 infested_stone_bricks 1 stone_bricks
+shell solid
+when EntryDoor=GRATES
++ 1 1 0 iron_bars[east=false,north=false,south=false,waterlogged=false,west=true]
++ 1 2 0 iron_bars[east=false,north=false,south=false,waterlogged=false,west=true]
++ 1 3 0 iron_bars[east=true,north=false,south=false,waterlogged=false,west=true]
++ 2 1 0 cave_air
++ 2 2 0 cave_air
++ 2 3 0 iron_bars[east=true,north=false,south=false,waterlogged=false,west=true]
++ 3 1 0 iron_bars[east=true,north=false,south=false,waterlogged=false,west=false]
++ 3 2 0 iron_bars[east=true,north=false,south=false,waterlogged=false,west=false]
++ 3 3 0 iron_bars[east=true,north=false,south=false,waterlogged=false,west=true]
+when EntryDoor=IRON_DOOR
++ 1 1 0 stone_bricks
++ 1 2 0 stone_bricks
++ 1 3 0 stone_bricks
++ 2 1 0 iron_door[facing=south,half=lower,hinge=right,open=false,powered=false]
++ 2 2 0 iron_door[facing=south,half=upper,hinge=right,open=false,powered=false]
++ 2 3 0 stone_bricks
++ 3 1 0 stone_bricks
++ 3 2 -1 stone_button[face=wall,facing=north,powered=false]
++ 3 2 0 stone_bricks
++ 3 2 1 stone_button[face=wall,facing=south,powered=false]
++ 3 3 0 stone_bricks
+when EntryDoor=OPENING
++ 1 1 0 cave_air
++ 1 2 0 cave_air
++ 1 3 0 cave_air
++ 2 1 0 cave_air
++ 2 2 0 cave_air
++ 2 3 0 cave_air
++ 3 1 0 cave_air
++ 3 2 0 cave_air
++ 3 3 0 cave_air
+when EntryDoor=WOOD_DOOR
++ 1 1 0 stone_bricks
++ 1 2 0 stone_bricks
++ 1 3 0 stone_bricks
++ 2 1 0 oak_door[facing=south,half=lower,hinge=right,open=false,powered=false]
++ 2 2 0 oak_door[facing=south,half=upper,hinge=right,open=false,powered=false]
++ 2 3 0 stone_bricks
++ 3 1 0 stone_bricks
++ 3 2 0 stone_bricks
++ 3 3 0 stone_bricks
+when O=0
++ 4 1 1 cave_air
++ 4 1 2 cave_air
++ 4 1 3 cave_air
++ 4 2 1 cave_air
++ 4 2 2 cave_air
++ 4 2 3 cave_air
++ 4 3 1 cave_air
++ 4 3 2 cave_air
++ 4 3 3 cave_air
+when O=1
++ 4 1 1 cave_air
++ 4 1 2 cave_air
++ 4 1 3 cave_air
++ 4 2 1 cave_air
++ 4 2 2 cave_air
++ 4 2 3 cave_air
++ 4 3 1 cave_air
++ 4 3 2 cave_air
++ 4 3 3 cave_air
+when O=2
++ 0 1 1 cave_air
++ 0 1 2 cave_air
++ 0 1 3 cave_air
++ 0 2 1 cave_air
++ 0 2 2 cave_air
++ 0 2 3 cave_air
++ 0 3 1 cave_air
++ 0 3 2 cave_air
++ 0 3 3 cave_air
+when O=3
++ 0 1 1 cave_air
++ 0 1 2 cave_air
++ 0 1 3 cave_air
++ 0 2 1 cave_air
++ 0 2 2 cave_air
++ 0 2 3 cave_air
++ 0 3 1 cave_air
++ 0 3 2 cave_air
++ 0 3 3 cave_air
+layer 0
+.....
+.....
+.....
+.....
+.....
+layer 1
+.....
+.~~~.
+.~~~.
+.~~~.
+.....
+layer 2
+.....
+.~~~.
+.~~~.
+.~~~.
+.....
+layer 3
+.....
+.~~~.
+.~~~.
+.~~~.
+.....
+layer 4
+.....
+.....
+.....
+.....
+.....
+
+piece shph 9 5 11
+# iron_bars[east=true,north=false,south=false,waterlogged=false,west=true]
+a cave_air
+b iron_bars[east=false,north=true,south=true,waterlogged=false,west=false]
+c iron_bars[east=true,north=true,south=true,waterlogged=false,west=false]
+d iron_door[facing=west,half=lower,hinge=right,open=false,powered=false]
+e iron_door[facing=west,half=upper,hinge=right,open=false,powered=false]
+bricks 0.2 cracked_stone_bricks 0.5 mossy_stone_bricks 0.55 infested_stone_bricks 1 stone_bricks
+shell solid
+brick 4 1 1
+brick 4 2 1
+brick 4 3 1
+brick 4 1 3
+brick 4 2 3
+brick 4 3 3
+brick 4 1 7
+brick 4 2 7
+brick 4 3 7
+brick 4 1 9
+brick 4 2 9
+brick 4 3 9
+when EntryDoor=GRATES
++ 1 1 0 iron_bars[east=false,north=false,south=false,waterlogged=false,west=true]
++ 1 2 0 iron_bars[east=false,north=false,south=false,waterlogged=false,west=true]
++ 1 3 0 iron_bars[east=true,north=false,south=false,waterlogged=false,west=true]
++ 2 1 0 cave_air
++ 2 2 0 cave_air
++ 2 3 0 iron_bars[east=true,north=false,south=false,waterlogged=false,west=true]
++ 3 1 0 iron_bars[east=true,north=false,south=false,waterlogged=false,west=false]
++ 3 2 0 iron_bars[east=true,north=false,south=false,waterlogged=false,west=false]
++ 3 3 0 iron_bars[east=true,north=false,south=false,waterlogged=false,west=true]
+when EntryDoor=IRON_DOOR
++ 1 1 0 stone_bricks
++ 1 2 0 stone_bricks
++ 1 3 0 stone_bricks
++ 2 1 0 iron_door[facing=south,half=lower,hinge=right,open=false,powered=false]
++ 2 2 0 iron_door[facing=south,half=upper,hinge=right,open=false,powered=false]
++ 2 3 0 stone_bricks
++ 3 1 0 stone_bricks
++ 3 2 -1 stone_button[face=wall,facing=north,powered=false]
++ 3 2 0 stone_bricks
++ 3 2 1 stone_button[face=wall,facing=south,powered=false]
++ 3 3 0 stone_bricks
+when EntryDoor=OPENING
++ 1 1 0 cave_air
++ 1 2 0 cave_air
++ 1 3 0 cave_air
++ 2 1 0 cave_air
++ 2 2 0 cave_air
++ 2 3 0 cave_air
++ 3 1 0 cave_air
++ 3 2 0 cave_air
++ 3 3 0 cave_air
+when EntryDoor=WOOD_DOOR
++ 1 1 0 stone_bricks
++ 1 2 0 stone_bricks
++ 1 3 0 stone_bricks
++ 2 1 0 oak_door[facing=south,half=lower,hinge=right,open=false,powered=false]
++ 2 2 0 oak_door[facing=south,half=upper,hinge=right,open=false,powered=false]
++ 2 3 0 stone_bricks
++ 3 1 0 stone_bricks
++ 3 2 0 stone_bricks
++ 3 3 0 stone_bricks
+layer 0
+.........
+.........
+.........
+.........
+.........
+.........
+.........
+.........
+.........
+.........
+.........
+layer 1
+.........
+.~~~.~~~.
+.~~~d~~~.
+.~~~.~~~.
+.~~~b~~~.
+.~~~c###.
+.~~~b~~~.
+.~~~.~~~.
+.~~~d~~~.
+.~~~.~~~.
+.aaa.....
+layer 2
+.........
+.~~~.~~~.
+.~~~e~~~.
+.~~~.~~~.
+.~~~b~~~.
+.~~~c###.
+.~~~b~~~.
+.~~~.~~~.
+.~~~e~~~.
+.~~~.~~~.
+.aaa.....
+layer 3
+.........
+.~~~.~~~.
+.~~~b~~~.
+.~~~.~~~.
+.~~~b~~~.
+.~~~c###.
+.~~~b~~~.
+.~~~.~~~.
+.~~~b~~~.
+.~~~.~~~.
+.aaa.....
+layer 4
+.........
+.........
+.........
+.........
+.........
+.........
+.........
+.........
+.........
+.........
+.........
+
+piece shpr 11 8 16
+# cave_air
+a iron_bars[east=false,north=true,south=true,waterlogged=false,west=false]
+b lava[level=0]
+c iron_bars[east=true,north=false,south=false,waterlogged=false,west=true]
+d stone_brick_stairs[facing=south,half=bottom,shape=straight,waterlogged=false]
+e end_portal_frame[eye=false,facing=south]
+f end_portal_frame[eye=false,facing=east]
+g end_portal_frame[eye=false,facing=west]
+h end_portal_frame[eye=false,facing=north]
+i iron_bars[east=false,north=false,south=false,waterlogged=false,west=true]
+j iron_bars[east=true,north=false,south=false,waterlogged=false,west=false]
+k spawner
+bricks 0.2 cracked_stone_bricks 0.5 mossy_stone_bricks 0.55 infested_stone_bricks 1 stone_bricks
+shell all
+brick 1 6 1
+brick 1 6 2
+brick 1 6 3
+brick 1 6 4
+brick 1 6 5
+brick 1 6 6
+brick 1 6 7
+brick 1 6 8
+brick 1 6 9
+brick 1 6 10
+brick 1 6 11
+brick 1 6 12
+brick 1 6 13
+brick 1 6 14
+brick 9 6 1
+brick 9 6 2
+brick 9 6 3
+brick 9 6 4
+brick 9 6 5
+brick 9 6 6
+brick 9 6 7
+brick 9 6 8
+brick 9 6 9
+brick 9 6 10
+brick 9 6 11
+brick 9 6 12
+brick 9 6 13
+brick 9 6 14
+brick 2 6 1
+brick 2 6 2
+brick 3 6 1
+brick 3 6 2
+brick 4 6 1
+brick 4 6 2
+brick 5 6 1
+brick 5 6 2
+brick 6 6 1
+brick 6 6 2
+brick 7 6 1
+brick 7 6 2
+brick 8 6 1
+brick 8 6 2
+brick 2 6 14
+brick 3 6 14
+brick 4 6 14
+brick 5 6 14
+brick 6 6 14
+brick 7 6 14
+brick 8 6 14
+skip
+skip
+skip
+brick 1 1 4
+brick 2 1 1
+brick 2 1 2
+brick 2 1 3
+brick 2 1 4
+brick 8 1 1
+brick 8 1 2
+brick 8 1 3
+brick 8 1 4
+skip
+skip
+skip
+brick 9 1 4
+brick 3 1 8
+brick 3 1 9
+brick 3 1 10
+brick 3 1 11
+brick 3 1 12
+brick 4 1 8
+skip
+skip
+skip
+brick 4 1 12
+brick 5 1 8
+skip
+skip
+skip
+brick 5 1 12
+brick 6 1 8
+skip
+skip
+skip
+brick 6 1 12
+brick 7 1 8
+brick 7 1 9
+brick 7 1 10
+brick 7 1 11
+brick 7 1 12
+brick 4 1 5
+brick 4 1 6
+brick 4 1 7
+brick 5 1 5
+brick 5 1 6
+brick 5 1 7
+brick 6 1 5
+brick 6 1 6
+brick 6 1 7
+brick 4 2 6
+brick 4 2 7
+brick 5 2 6
+brick 5 2 7
+brick 6 2 6
+brick 6 2 7
+brick 4 3 7
+brick 5 3 7
+brick 6 3 7
+over 0.9 4 3 8 end_portal_frame[eye=true,facing=south]
+over 0.9 5 3 8 end_portal_frame[eye=true,facing=south]
+over 0.9 6 3 8 end_portal_frame[eye=true,facing=south]
+over 0.9 4 3 12 end_portal_frame[eye=true,facing=north]
+over 0.9 5 3 12 end_portal_frame[eye=true,facing=north]
+over 0.9 6 3 12 end_portal_frame[eye=true,facing=north]
+over 0.9 3 3 9 end_portal_frame[eye=true,facing=east]
+over 0.9 3 3 10 end_portal_frame[eye=true,facing=east]
+over 0.9 3 3 11 end_portal_frame[eye=true,facing=east]
+over 0.9 7 3 9 end_portal_frame[eye=true,facing=west]
+over 0.9 7 3 10 end_portal_frame[eye=true,facing=west]
+over 0.9 7 3 11 end_portal_frame[eye=true,facing=west]
+layer 0
+...........
+...........
+...........
+...........
+...........
+...........
+...........
+...........
+...........
+...........
+...........
+...........
+...........
+...........
+...........
+...........
+layer 1
+....i#j....
+.b.#####.b.
+.b.#####.b.
+.b.#####.b.
+...#ddd#...
+.###...###.
+.###...###.
+.###...###.
+.##.....##.
+.##.bbb.##.
+.##.bbb.##.
+.##.bbb.##.
+.##.....##.
+.#########.
+.#########.
+...........
+layer 2
+....i#j....
+.#########.
+.#########.
+.#########.
+.#########.
+.###ddd###.
+.###...###.
+.###...###.
+.#########.
+.#########.
+.#########.
+.#########.
+.#########.
+.#########.
+.#########.
+...........
+layer 3
+....ccc....
+.#########.
+.#########.
+a#########a
+.#########.
+a#########a
+.###dkd###.
+a###...###a
+.###eee###.
+a##f###g##a
+.##f###g##.
+a##f###g##a
+.###hhh###.
+a#########a
+.#########.
+..c.c.c.c..
+layer 4
+...........
+.#########.
+.#########.
+a#########a
+.#########.
+a#########a
+.#########.
+a#########a
+.#########.
+a#########a
+.#########.
+a#########a
+.#########.
+a#########a
+.#########.
+..c.c.c.c..
+layer 5
+...........
+.#########.
+.#########.
+.#########.
+.#########.
+.#########.
+.#########.
+.#########.
+.#########.
+.#########.
+.#########.
+.#########.
+.#########.
+.#########.
+.#########.
+...........
+layer 6
+...........
+...........
+...........
+..#######..
+..#######..
+..#######..
+..#######..
+..#######..
+..#######..
+..#######..
+..#######..
+..#######..
+..#######..
+..#######..
+...........
+...........
+layer 7
+...........
+...........
+...........
+...........
+...........
+...........
+...........
+...........
+...........
+...........
+...........
+...........
+...........
+...........
+...........
+...........
+
+piece shrc 11 7 11
+# cave_air
+bricks 0.2 cracked_stone_bricks 0.5 mossy_stone_bricks 0.55 infested_stone_bricks 1 stone_bricks
+shell solid
+when EntryDoor=GRATES
++ 4 1 0 iron_bars[east=false,north=false,south=false,waterlogged=false,west=true]
++ 4 2 0 iron_bars[east=false,north=false,south=false,waterlogged=false,west=true]
++ 4 3 0 iron_bars[east=true,north=false,south=false,waterlogged=false,west=true]
++ 5 1 0 cave_air
++ 5 2 0 cave_air
++ 5 3 0 iron_bars[east=true,north=false,south=false,waterlogged=false,west=true]
++ 6 1 0 iron_bars[east=true,north=false,south=false,waterlogged=false,west=false]
++ 6 2 0 iron_bars[east=true,north=false,south=false,waterlogged=false,west=false]
++ 6 3 0 iron_bars[east=true,north=false,south=false,waterlogged=false,west=true]
+when EntryDoor=IRON_DOOR
++ 4 1 0 stone_bricks
++ 4 2 0 stone_bricks
++ 4 3 0 stone_bricks
++ 5 1 0 iron_door[facing=south,half=lower,hinge=right,open=false,powered=false]
++ 5 2 0 iron_door[facing=south,half=upper,hinge=right,open=false,powered=false]
++ 5 3 0 stone_bricks
++ 6 1 0 stone_bricks
++ 6 2 -1 stone_button[face=wall,facing=north,powered=false]
++ 6 2 0 stone_bricks
++ 6 2 1 stone_button[face=wall,facing=south,powered=false]
++ 6 3 0 stone_bricks
+when EntryDoor=OPENING
++ 4 1 0 cave_air
++ 4 2 0 cave_air
++ 4 3 0 cave_air
++ 5 1 0 cave_air
++ 5 2 0 cave_air
++ 5 3 0 cave_air
++ 6 1 0 cave_air
++ 6 2 0 cave_air
++ 6 3 0 cave_air
+when EntryDoor=WOOD_DOOR
++ 4 1 0 stone_bricks
++ 4 2 0 stone_bricks
++ 4 3 0 stone_bricks
++ 5 1 0 oak_door[facing=south,half=lower,hinge=right,open=false,powered=false]
++ 5 2 0 oak_door[facing=south,half=upper,hinge=right,open=false,powered=false]
++ 5 3 0 stone_bricks
++ 6 1 0 stone_bricks
++ 6 2 0 stone_bricks
++ 6 3 0 stone_bricks
+when Type=0
++ 3 1 3 cave_air
++ 4 1 3 cave_air
++ 5 1 3 cave_air
++ 6 1 3 cave_air
++ 7 1 3 cave_air
++ 9 1 3 cave_air
++ 3 1 4 cave_air
++ 4 1 4 smooth_stone_slab[type=bottom,waterlogged=false]
++ 5 1 4 smooth_stone_slab[type=bottom,waterlogged=false]
++ 6 1 4 smooth_stone_slab[type=bottom,waterlogged=false]
++ 7 1 4 cave_air
++ 3 1 5 cave_air
++ 4 1 5 smooth_stone_slab[type=bottom,waterlogged=false]
++ 5 1 5 stone_bricks
++ 6 1 5 smooth_stone_slab[type=bottom,waterlogged=false]
++ 7 1 5 cave_air
++ 3 1 6 cave_air
++ 4 1 6 smooth_stone_slab[type=bottom,waterlogged=false]
++ 5 1 6 smooth_stone_slab[type=bottom,waterlogged=false]
++ 6 1 6 smooth_stone_slab[type=bottom,waterlogged=false]
++ 7 1 6 cave_air
++ 3 1 7 cave_air
++ 4 1 7 cave_air
++ 5 1 7 cave_air
++ 6 1 7 cave_air
++ 7 1 7 cave_air
++ 9 2 3 cave_air
++ 4 2 4 cave_air
++ 6 2 4 cave_air
++ 5 2 5 stone_bricks
++ 4 2 6 cave_air
++ 6 2 6 cave_air
++ 1 3 1 cave_air
++ 2 3 1 cave_air
++ 3 3 1 cave_air
++ 4 3 1 cave_air
++ 5 3 1 cave_air
++ 6 3 1 cave_air
++ 7 3 1 cave_air
++ 8 3 1 cave_air
++ 9 3 1 cave_air
++ 1 3 2 cave_air
++ 2 3 2 cave_air
++ 3 3 2 cave_air
++ 4 3 2 cave_air
++ 5 3 2 cave_air
++ 6 3 2 cave_air
++ 7 3 2 cave_air
++ 8 3 2 cave_air
++ 9 3 2 cave_air
++ 1 3 3 cave_air
++ 2 3 3 cave_air
++ 3 3 3 cave_air
++ 4 3 3 cave_air
++ 5 3 3 cave_air
++ 6 3 3 cave_air
++ 7 3 3 cave_air
++ 8 3 3 cave_air
++ 9 3 3 cave_air
++ 1 3 4 cave_air
++ 2 3 4 cave_air
++ 3 3 4 cave_air
++ 4 3 4 cave_air
++ 5 3 4 wall_torch[facing=north]
++ 6 3 4 cave_air
++ 7 3 4 cave_air
++ 8 3 4 cave_air
++ 9 3 4 cave_air
++ 1 3 5 cave_air
++ 2 3 5 cave_air
++ 3 3 5 cave_air
++ 4 3 5 wall_torch[facing=west]
++ 5 3 5 stone_bricks
++ 6 3 5 wall_torch[facing=east]
++ 7 3 5 cave_air
++ 8 3 5 cave_air
++ 9 3 5 cave_air
++ 1 3 6 cave_air
++ 2 3 6 cave_air
++ 3 3 6 cave_air
++ 4 3 6 cave_air
++ 5 3 6 wall_torch[facing=south]
++ 6 3 6 cave_air
++ 7 3 6 cave_air
++ 8 3 6 cave_air
++ 9 3 6 cave_air
++ 1 3 7 cave_air
++ 2 3 7 cave_air
++ 3 3 7 cave_air
++ 4 3 7 cave_air
++ 5 3 7 cave_air
++ 6 3 7 cave_air
++ 7 3 7 cave_air
++ 8 3 7 cave_air
++ 9 3 7 cave_air
++ 1 3 8 cave_air
++ 2 3 8 cave_air
++ 3 3 8 cave_air
++ 4 3 8 cave_air
++ 5 3 8 cave_air
++ 6 3 8 cave_air
++ 7 3 8 cave_air
++ 8 3 8 cave_air
++ 9 3 8 cave_air
++ 1 3 9 cave_air
++ 2 3 9 cave_air
++ 3 3 9 cave_air
++ 4 3 9 cave_air
++ 5 3 9 cave_air
++ 6 3 9 cave_air
++ 7 3 9 cave_air
++ 8 3 9 cave_air
++ 9 3 9 cave_air
++ 5 4 5 cave_air
+when Type=1
++ 3 1 3 stone_bricks
++ 4 1 3 stone_bricks
++ 5 1 3 stone_bricks
++ 6 1 3 stone_bricks
++ 7 1 3 stone_bricks
++ 9 1 3 cave_air
++ 3 1 4 stone_bricks
++ 4 1 4 cave_air
++ 5 1 4 cave_air
++ 6 1 4 cave_air
++ 7 1 4 stone_bricks
++ 3 1 5 stone_bricks
++ 4 1 5 cave_air
++ 5 1 5 stone_bricks
++ 6 1 5 cave_air
++ 7 1 5 stone_bricks
++ 3 1 6 stone_bricks
++ 4 1 6 cave_air
++ 5 1 6 cave_air
++ 6 1 6 cave_air
++ 7 1 6 stone_bricks
++ 3 1 7 stone_bricks
++ 4 1 7 stone_bricks
++ 5 1 7 stone_bricks
++ 6 1 7 stone_bricks
++ 7 1 7 stone_bricks
++ 9 2 3 cave_air
++ 4 2 4 cave_air
++ 6 2 4 cave_air
++ 5 2 5 stone_bricks
++ 4 2 6 cave_air
++ 6 2 6 cave_air
++ 1 3 1 cave_air
++ 2 3 1 cave_air
++ 3 3 1 cave_air
++ 4 3 1 cave_air
++ 5 3 1 cave_air
++ 6 3 1 cave_air
++ 7 3 1 cave_air
++ 8 3 1 cave_air
++ 9 3 1 cave_air
++ 1 3 2 cave_air
++ 2 3 2 cave_air
++ 3 3 2 cave_air
++ 4 3 2 cave_air
++ 5 3 2 cave_air
++ 6 3 2 cave_air
++ 7 3 2 cave_air
++ 8 3 2 cave_air
++ 9 3 2 cave_air
++ 1 3 3 cave_air
++ 2 3 3 cave_air
++ 3 3 3 cave_air
++ 4 3 3 cave_air
++ 5 3 3 cave_air
++ 6 3 3 cave_air
++ 7 3 3 cave_air
++ 8 3 3 cave_air
++ 9 3 3 cave_air
++ 1 3 4 cave_air
++ 2 3 4 cave_air
++ 3 3 4 cave_air
++ 4 3 4 cave_air
++ 5 3 4 cave_air
++ 6 3 4 cave_air
++ 7 3 4 cave_air
++ 8 3 4 cave_air
++ 9 3 4 cave_air
++ 1 3 5 cave_air
++ 2 3 5 cave_air
++ 3 3 5 cave_air
++ 4 3 5 cave_air
++ 5 3 5 stone_bricks
++ 6 3 5 cave_air
++ 7 3 5 cave_air
++ 8 3 5 cave_air
++ 9 3 5 cave_air
++ 1 3 6 cave_air
++ 2 3 6 cave_air
++ 3 3 6 cave_air
++ 4 3 6 cave_air
++ 5 3 6 cave_air
++ 6 3 6 cave_air
++ 7 3 6 cave_air
++ 8 3 6 cave_air
++ 9 3 6 cave_air
++ 1 3 7 cave_air
++ 2 3 7 cave_air
++ 3 3 7 cave_air
++ 4 3 7 cave_air
++ 5 3 7 cave_air
++ 6 3 7 cave_air
++ 7 3 7 cave_air
++ 8 3 7 cave_air
++ 9 3 7 cave_air
++ 1 3 8 cave_air
++ 2 3 8 cave_air
++ 3 3 8 cave_air
++ 4 3 8 cave_air
++ 5 3 8 cave_air
++ 6 3 8 cave_air
++ 7 3 8 cave_air
++ 8 3 8 cave_air
++ 9 3 8 cave_air
++ 1 3 9 cave_air
++ 2 3 9 cave_air
++ 3 3 9 cave_air
++ 4 3 9 cave_air
++ 5 3 9 cave_air
++ 6 3 9 cave_air
++ 7 3 9 cave_air
++ 8 3 9 cave_air
++ 9 3 9 cave_air
++ 5 4 5 water[level=0]
+when Type=2
++ 3 1 3 cave_air
++ 4 1 3 cave_air
++ 5 1 3 cave_air
++ 6 1 3 cave_air
++ 7 1 3 cave_air
++ 9 1 3 ladder[facing=west,waterlogged=false]
++ 3 1 4 cave_air
++ 4 1 4 cobblestone
++ 5 1 4 cobblestone
++ 6 1 4 cobblestone
++ 7 1 4 cave_air
++ 3 1 5 cave_air
++ 4 1 5 cobblestone
++ 5 1 5 cave_air
++ 6 1 5 cobblestone
++ 7 1 5 cave_air
++ 3 1 6 cave_air
++ 4 1 6 cobblestone
++ 5 1 6 cobblestone
++ 6 1 6 cobblestone
++ 7 1 6 cave_air
++ 3 1 7 cave_air
++ 4 1 7 cave_air
++ 5 1 7 cave_air
++ 6 1 7 cave_air
++ 7 1 7 cave_air
++ 9 2 3 ladder[facing=west,waterlogged=false]
++ 4 2 4 cobblestone
++ 6 2 4 cobblestone
++ 5 2 5 cave_air
++ 4 2 6 cobblestone
++ 6 2 6 cobblestone
++ 1 3 1 cobblestone
++ 2 3 1 cobblestone
++ 3 3 1 cobblestone
++ 4 3 1 cobblestone
++ 5 3 1 cobblestone
++ 6 3 1 cobblestone
++ 7 3 1 cobblestone
++ 8 3 1 cobblestone
++ 9 3 1 cobblestone
++ 1 3 2 cobblestone
++ 2 3 2 oak_planks
++ 3 3 2 oak_planks
++ 4 3 2 oak_planks
++ 5 3 2 oak_planks
++ 6 3 2 oak_planks
++ 7 3 2 oak_planks
++ 8 3 2 oak_planks
++ 9 3 2 cobblestone
++ 1 3 3 cobblestone
++ 2 3 3 oak_planks
++ 3 3 3 oak_planks
++ 4 3 3 oak_planks
++ 5 3 3 oak_planks
++ 6 3 3 oak_planks
++ 7 3 3 oak_planks
++ 8 3 3 oak_planks
++ 9 3 3 ladder[facing=west,waterlogged=false]
++ 1 3 4 cobblestone
++ 2 3 4 oak_planks
++ 3 3 4 oak_planks
++ 4 3 4 cobblestone
++ 5 3 4 cobblestone
++ 6 3 4 cobblestone
++ 7 3 4 oak_planks
++ 8 3 4 oak_planks
++ 9 3 4 cobblestone
++ 1 3 5 cobblestone
++ 2 3 5 oak_planks
++ 3 3 5 oak_planks
++ 4 3 5 cobblestone
++ 5 3 5 wall_torch[facing=south]
++ 6 3 5 cobblestone
++ 7 3 5 oak_planks
++ 8 3 5 oak_planks
++ 9 3 5 cobblestone
++ 1 3 6 cobblestone
++ 2 3 6 oak_planks
++ 3 3 6 oak_planks
++ 4 3 6 cobblestone
++ 5 3 6 cobblestone
++ 6 3 6 cobblestone
++ 7 3 6 oak_planks
++ 8 3 6 oak_planks
++ 9 3 6 cobblestone
++ 1 3 7 cobblestone
++ 2 3 7 oak_planks
++ 3 3 7 oak_planks
++ 4 3 7 oak_planks
++ 5 3 7 oak_planks
++ 6 3 7 oak_planks
++ 7 3 7 oak_planks
++ 8 3 7 oak_planks
++ 9 3 7 cobblestone
++ 1 3 8 cobblestone
++ 2 3 8 oak_planks
++ 3 3 8 oak_planks
++ 4 3 8 oak_planks
++ 5 3 8 oak_planks
++ 6 3 8 oak_planks
++ 7 3 8 oak_planks
++ 8 3 8 oak_planks
++ 9 3 8 cobblestone
++ 1 3 9 cobblestone
++ 2 3 9 cobblestone
++ 3 3 9 cobblestone
++ 4 3 9 cobblestone
++ 5 3 9 cobblestone
++ 6 3 9 cobblestone
++ 7 3 9 cobblestone
++ 8 3 9 cobblestone
++ 9 3 9 cobblestone
++ 5 4 5 cave_air
+when Type=3
++ 3 1 3 cave_air
++ 4 1 3 cave_air
++ 5 1 3 cave_air
++ 6 1 3 cave_air
++ 7 1 3 cave_air
++ 9 1 3 cave_air
++ 3 1 4 cave_air
++ 4 1 4 cave_air
++ 5 1 4 cave_air
++ 6 1 4 cave_air
++ 7 1 4 cave_air
++ 3 1 5 cave_air
++ 4 1 5 cave_air
++ 5 1 5 cave_air
++ 6 1 5 cave_air
++ 7 1 5 cave_air
++ 3 1 6 cave_air
++ 4 1 6 cave_air
++ 5 1 6 cave_air
++ 6 1 6 cave_air
++ 7 1 6 cave_air
++ 3 1 7 cave_air
++ 4 1 7 cave_air
++ 5 1 7 cave_air
++ 6 1 7 cave_air
++ 7 1 7 cave_air
++ 9 2 3 cave_air
++ 4 2 4 cave_air
++ 6 2 4 cave_air
++ 5 2 5 cave_air
++ 4 2 6 cave_air
++ 6 2 6 cave_air
++ 1 3 1 cave_air
++ 2 3 1 cave_air
++ 3 3 1 cave_air
++ 4 3 1 cave_air
++ 5 3 1 cave_air
++ 6 3 1 cave_air
++ 7 3 1 cave_air
++ 8 3 1 cave_air
++ 9 3 1 cave_air
++ 1 3 2 cave_air
++ 2 3 2 cave_air
++ 3 3 2 cave_air
++ 4 3 2 cave_air
++ 5 3 2 cave_air
++ 6 3 2 cave_air
++ 7 3 2 cave_air
++ 8 3 2 cave_air
++ 9 3 2 cave_air
++ 1 3 3 cave_air
++ 2 3 3 cave_air
++ 3 3 3 cave_air
++ 4 3 3 cave_air
++ 5 3 3 cave_air
++ 6 3 3 cave_air
++ 7 3 3 cave_air
++ 8 3 3 cave_air
++ 9 3 3 cave_air
++ 1 3 4 cave_air
++ 2 3 4 cave_air
++ 3 3 4 cave_air
++ 4 3 4 cave_air
++ 5 3 4 cave_air
++ 6 3 4 cave_air
++ 7 3 4 cave_air
++ 8 3 4 cave_air
++ 9 3 4 cave_air
++ 1 3 5 cave_air
++ 2 3 5 cave_air
++ 3 3 5 cave_air
++ 4 3 5 cave_air
++ 5 3 5 cave_air
++ 6 3 5 cave_air
++ 7 3 5 cave_air
++ 8 3 5 cave_air
++ 9 3 5 cave_air
++ 1 3 6 cave_air
++ 2 3 6 cave_air
++ 3 3 6 cave_air
++ 4 3 6 cave_air
++ 5 3 6 cave_air
++ 6 3 6 cave_air
++ 7 3 6 cave_air
++ 8 3 6 cave_air
++ 9 3 6 cave_air
++ 1 3 7 cave_air
++ 2 3 7 cave_air
++ 3 3 7 cave_air
++ 4 3 7 cave_air
++ 5 3 7 cave_air
++ 6 3 7 cave_air
++ 7 3 7 cave_air
++ 8 3 7 cave_air
++ 9 3 7 cave_air
++ 1 3 8 cave_air
++ 2 3 8 cave_air
++ 3 3 8 cave_air
++ 4 3 8 cave_air
++ 5 3 8 cave_air
++ 6 3 8 cave_air
++ 7 3 8 cave_air
++ 8 3 8 cave_air
++ 9 3 8 cave_air
++ 1 3 9 cave_air
++ 2 3 9 cave_air
++ 3 3 9 cave_air
++ 4 3 9 cave_air
++ 5 3 9 cave_air
++ 6 3 9 cave_air
++ 7 3 9 cave_air
++ 8 3 9 cave_air
++ 9 3 9 cave_air
++ 5 4 5 cave_air
+when Type=4
++ 3 1 3 cave_air
++ 4 1 3 cave_air
++ 5 1 3 cave_air
++ 6 1 3 cave_air
++ 7 1 3 cave_air
++ 9 1 3 cave_air
++ 3 1 4 cave_air
++ 4 1 4 cave_air
++ 5 1 4 cave_air
++ 6 1 4 cave_air
++ 7 1 4 cave_air
++ 3 1 5 cave_air
++ 4 1 5 cave_air
++ 5 1 5 cave_air
++ 6 1 5 cave_air
++ 7 1 5 cave_air
++ 3 1 6 cave_air
++ 4 1 6 cave_air
++ 5 1 6 cave_air
++ 6 1 6 cave_air
++ 7 1 6 cave_air
++ 3 1 7 cave_air
++ 4 1 7 cave_air
++ 5 1 7 cave_air
++ 6 1 7 cave_air
++ 7 1 7 cave_air
++ 9 2 3 cave_air
++ 4 2 4 cave_air
++ 6 2 4 cave_air
++ 5 2 5 cave_air
++ 4 2 6 cave_air
++ 6 2 6 cave_air
++ 1 3 1 cave_air
++ 2 3 1 cave_air
++ 3 3 1 cave_air
++ 4 3 1 cave_air
++ 5 3 1 cave_air
++ 6 3 1 cave_air
++ 7 3 1 cave_air
++ 8 3 1 cave_air
++ 9 3 1 cave_air
++ 1 3 2 cave_air
++ 2 3 2 cave_air
++ 3 3 2 cave_air
++ 4 3 2 cave_air
++ 5 3 2 cave_air
++ 6 3 2 cave_air
++ 7 3 2 cave_air
++ 8 3 2 cave_air
++ 9 3 2 cave_air
++ 1 3 3 cave_air
++ 2 3 3 cave_air
++ 3 3 3 cave_air
++ 4 3 3 cave_air
++ 5 3 3 cave_air
++ 6 3 3 cave_air
++ 7 3 3 cave_air
++ 8 3 3 cave_air
++ 9 3 3 cave_air
++ 1 3 4 cave_air
++ 2 3 4 cave_air
++ 3 3 4 cave_air
++ 4 3 4 cave_air
++ 5 3 4 cave_air
++ 6 3 4 cave_air
++ 7 3 4 cave_air
++ 8 3 4 cave_air
++ 9 3 4 cave_air
++ 1 3 5 cave_air
++ 2 3 5 cave_air
++ 3 3 5 cave_air
++ 4 3 5 cave_air
++ 5 3 5 cave_air
++ 6 3 5 cave_air
++ 7 3 5 cave_air
++ 8 3 5 cave_air
++ 9 3 5 cave_air
++ 1 3 6 cave_air
++ 2 3 6 cave_air
++ 3 3 6 cave_air
++ 4 3 6 cave_air
++ 5 3 6 cave_air
++ 6 3 6 cave_air
++ 7 3 6 cave_air
++ 8 3 6 cave_air
++ 9 3 6 cave_air
++ 1 3 7 cave_air
++ 2 3 7 cave_air
++ 3 3 7 cave_air
++ 4 3 7 cave_air
++ 5 3 7 cave_air
++ 6 3 7 cave_air
++ 7 3 7 cave_air
++ 8 3 7 cave_air
++ 9 3 7 cave_air
++ 1 3 8 cave_air
++ 2 3 8 cave_air
++ 3 3 8 cave_air
++ 4 3 8 cave_air
++ 5 3 8 cave_air
++ 6 3 8 cave_air
++ 7 3 8 cave_air
++ 8 3 8 cave_air
++ 9 3 8 cave_air
++ 1 3 9 cave_air
++ 2 3 9 cave_air
++ 3 3 9 cave_air
++ 4 3 9 cave_air
++ 5 3 9 cave_air
++ 6 3 9 cave_air
++ 7 3 9 cave_air
++ 8 3 9 cave_air
++ 9 3 9 cave_air
++ 5 4 5 cave_air
+chest 3 4 8 Type=2 minecraft:chests/stronghold_crossing
+layer 0
+...........
+...........
+...........
+...........
+...........
+...........
+...........
+...........
+...........
+...........
+...........
+layer 1
+...........
+.~~~~~~~~~.
+.~~~~~~~~~.
+.~~.....~..
+#~~.....~~#
+#~~.....~~#
+#~~.....~~#
+.~~.....~~.
+.~~~~~~~~~.
+.~~~~~~~~~.
+....###....
+layer 2
+...........
+.~~~~~~~~~.
+.~~~~~~~~~.
+.~~~~~~~~..
+#~~~.~.~~~#
+#~~~~.~~~~#
+#~~~.~.~~~#
+.~~~~~~~~~.
+.~~~~~~~~~.
+.~~~~~~~~~.
+....###....
+layer 3
+...........
+...........
+...........
+...........
+#.........#
+#.........#
+#.........#
+...........
+...........
+...........
+....###....
+layer 4
+...........
+.~~~~~~~~~.
+.~~~~~~~~~.
+.~~~~~~~~~.
+.~~~~~~~~~.
+.~~~~.~~~~.
+.~~~~~~~~~.
+.~~~~~~~~~.
+.~~~~~~~~~.
+.~~~~~~~~~.
+...........
+layer 5
+...........
+.~~~~~~~~~.
+.~~~~~~~~~.
+.~~~~~~~~~.
+.~~~~~~~~~.
+.~~~~~~~~~.
+.~~~~~~~~~.
+.~~~~~~~~~.
+.~~~~~~~~~.
+.~~~~~~~~~.
+...........
+layer 6
+...........
+...........
+...........
+...........
+...........
+...........
+...........
+...........
+...........
+...........
+...........
+
+piece shrt 5 5 5
+bricks 0.2 cracked_stone_bricks 0.5 mossy_stone_bricks 0.55 infested_stone_bricks 1 stone_bricks
+shell solid
+when EntryDoor=GRATES
++ 1 1 0 iron_bars[east=false,north=false,south=false,waterlogged=false,west=true]
++ 1 2 0 iron_bars[east=false,north=false,south=false,waterlogged=false,west=true]
++ 1 3 0 iron_bars[east=true,north=false,south=false,waterlogged=false,west=true]
++ 2 1 0 cave_air
++ 2 2 0 cave_air
++ 2 3 0 iron_bars[east=true,north=false,south=false,waterlogged=false,west=true]
++ 3 1 0 iron_bars[east=true,north=false,south=false,waterlogged=false,west=false]
++ 3 2 0 iron_bars[east=true,north=false,south=false,waterlogged=false,west=false]
++ 3 3 0 iron_bars[east=true,north=false,south=false,waterlogged=false,west=true]
+when EntryDoor=IRON_DOOR
++ 1 1 0 stone_bricks
++ 1 2 0 stone_bricks
++ 1 3 0 stone_bricks
++ 2 1 0 iron_door[facing=south,half=lower,hinge=right,open=false,powered=false]
++ 2 2 0 iron_door[facing=south,half=upper,hinge=right,open=false,powered=false]
++ 2 3 0 stone_bricks
++ 3 1 0 stone_bricks
++ 3 2 -1 stone_button[face=wall,facing=north,powered=false]
++ 3 2 0 stone_bricks
++ 3 2 1 stone_button[face=wall,facing=south,powered=false]
++ 3 3 0 stone_bricks
+when EntryDoor=OPENING
++ 1 1 0 cave_air
++ 1 2 0 cave_air
++ 1 3 0 cave_air
++ 2 1 0 cave_air
++ 2 2 0 cave_air
++ 2 3 0 cave_air
++ 3 1 0 cave_air
++ 3 2 0 cave_air
++ 3 3 0 cave_air
+when EntryDoor=WOOD_DOOR
++ 1 1 0 stone_bricks
++ 1 2 0 stone_bricks
++ 1 3 0 stone_bricks
++ 2 1 0 oak_door[facing=south,half=lower,hinge=right,open=false,powered=false]
++ 2 2 0 oak_door[facing=south,half=upper,hinge=right,open=false,powered=false]
++ 2 3 0 stone_bricks
++ 3 1 0 stone_bricks
++ 3 2 0 stone_bricks
++ 3 3 0 stone_bricks
+when O=0
++ 0 1 1 cave_air
++ 0 1 2 cave_air
++ 0 1 3 cave_air
++ 0 2 1 cave_air
++ 0 2 2 cave_air
++ 0 2 3 cave_air
++ 0 3 1 cave_air
++ 0 3 2 cave_air
++ 0 3 3 cave_air
+when O=1
++ 0 1 1 cave_air
++ 0 1 2 cave_air
++ 0 1 3 cave_air
++ 0 2 1 cave_air
++ 0 2 2 cave_air
++ 0 2 3 cave_air
++ 0 3 1 cave_air
++ 0 3 2 cave_air
++ 0 3 3 cave_air
+when O=2
++ 4 1 1 cave_air
++ 4 1 2 cave_air
++ 4 1 3 cave_air
++ 4 2 1 cave_air
++ 4 2 2 cave_air
++ 4 2 3 cave_air
++ 4 3 1 cave_air
++ 4 3 2 cave_air
++ 4 3 3 cave_air
+when O=3
++ 4 1 1 cave_air
++ 4 1 2 cave_air
++ 4 1 3 cave_air
++ 4 2 1 cave_air
++ 4 2 2 cave_air
++ 4 2 3 cave_air
++ 4 3 1 cave_air
++ 4 3 2 cave_air
++ 4 3 3 cave_air
+layer 0
+.....
+.....
+.....
+.....
+.....
+layer 1
+.....
+.~~~.
+.~~~.
+.~~~.
+.....
+layer 2
+.....
+.~~~.
+.~~~.
+.~~~.
+.....
+layer 3
+.....
+.~~~.
+.~~~.
+.~~~.
+.....
+layer 4
+.....
+.....
+.....
+.....
+.....
+
+piece shs 5 5 7
+# cave_air
+bricks 0.2 cracked_stone_bricks 0.5 mossy_stone_bricks 0.55 infested_stone_bricks 1 stone_bricks
+shell solid
+under 0.1 1 2 1 wall_torch[facing=east]
+under 0.1 3 2 1 wall_torch[facing=west]
+under 0.1 1 2 5 wall_torch[facing=east]
+under 0.1 3 2 5 wall_torch[facing=west]
+when EntryDoor=GRATES
++ 1 1 0 iron_bars[east=false,north=false,south=false,waterlogged=false,west=true]
++ 1 2 0 iron_bars[east=false,north=false,south=false,waterlogged=false,west=true]
++ 1 3 0 iron_bars[east=true,north=false,south=false,waterlogged=false,west=true]
++ 2 1 0 cave_air
++ 2 2 0 cave_air
++ 2 3 0 iron_bars[east=true,north=false,south=false,waterlogged=false,west=true]
++ 3 1 0 iron_bars[east=true,north=false,south=false,waterlogged=false,west=false]
++ 3 2 0 iron_bars[east=true,north=false,south=false,waterlogged=false,west=false]
++ 3 3 0 iron_bars[east=true,north=false,south=false,waterlogged=false,west=true]
+when EntryDoor=IRON_DOOR
++ 1 1 0 stone_bricks
++ 1 2 0 stone_bricks
++ 1 3 0 stone_bricks
++ 2 1 0 iron_door[facing=south,half=lower,hinge=right,open=false,powered=false]
++ 2 2 0 iron_door[facing=south,half=upper,hinge=right,open=false,powered=false]
++ 2 3 0 stone_bricks
++ 3 1 0 stone_bricks
++ 3 2 -1 stone_button[face=wall,facing=north,powered=false]
++ 3 2 0 stone_bricks
++ 3 2 1 stone_button[face=wall,facing=south,powered=false]
++ 3 3 0 stone_bricks
+when EntryDoor=OPENING
++ 1 1 0 cave_air
++ 1 2 0 cave_air
++ 1 3 0 cave_air
++ 2 1 0 cave_air
++ 2 2 0 cave_air
++ 2 3 0 cave_air
++ 3 1 0 cave_air
++ 3 2 0 cave_air
++ 3 3 0 cave_air
+when EntryDoor=WOOD_DOOR
++ 1 1 0 stone_bricks
++ 1 2 0 stone_bricks
++ 1 3 0 stone_bricks
++ 2 1 0 oak_door[facing=south,half=lower,hinge=right,open=false,powered=false]
++ 2 2 0 oak_door[facing=south,half=upper,hinge=right,open=false,powered=false]
++ 2 3 0 stone_bricks
++ 3 1 0 stone_bricks
++ 3 2 0 stone_bricks
++ 3 3 0 stone_bricks
+when Left=1
++ 0 1 2 cave_air
++ 0 1 3 cave_air
++ 0 1 4 cave_air
++ 0 2 2 cave_air
++ 0 2 3 cave_air
++ 0 2 4 cave_air
++ 0 3 2 cave_air
++ 0 3 3 cave_air
++ 0 3 4 cave_air
+when Right=1
++ 4 1 2 cave_air
++ 4 1 3 cave_air
++ 4 1 4 cave_air
++ 4 2 2 cave_air
++ 4 2 3 cave_air
++ 4 2 4 cave_air
++ 4 3 2 cave_air
++ 4 3 3 cave_air
++ 4 3 4 cave_air
+layer 0
+.....
+.....
+.....
+.....
+.....
+.....
+.....
+layer 1
+.....
+.~~~.
+.~~~.
+.~~~.
+.~~~.
+.~~~.
+.###.
+layer 2
+.....
+.~~~.
+.~~~.
+.~~~.
+.~~~.
+.~~~.
+.###.
+layer 3
+.....
+.~~~.
+.~~~.
+.~~~.
+.~~~.
+.~~~.
+.###.
+layer 4
+.....
+.....
+.....
+.....
+.....
+.....
+.....
+
+piece shsd 5 11 5
+# stone_bricks
+a cave_air
+b smooth_stone_slab[type=bottom,waterlogged=false]
+bricks 0.2 cracked_stone_bricks 0.5 mossy_stone_bricks 0.55 infested_stone_bricks 1 stone_bricks
+shell solid
+when EntryDoor=GRATES
++ 1 7 0 iron_bars[east=false,north=false,south=false,waterlogged=false,west=true]
++ 1 8 0 iron_bars[east=false,north=false,south=false,waterlogged=false,west=true]
++ 1 9 0 iron_bars[east=true,north=false,south=false,waterlogged=false,west=true]
++ 2 7 0 cave_air
++ 2 8 0 cave_air
++ 2 9 0 iron_bars[east=true,north=false,south=false,waterlogged=false,west=true]
++ 3 7 0 iron_bars[east=true,north=false,south=false,waterlogged=false,west=false]
++ 3 8 0 iron_bars[east=true,north=false,south=false,waterlogged=false,west=false]
++ 3 9 0 iron_bars[east=true,north=false,south=false,waterlogged=false,west=true]
+when EntryDoor=IRON_DOOR
++ 1 7 0 stone_bricks
++ 1 8 0 stone_bricks
++ 1 9 0 stone_bricks
++ 2 7 0 iron_door[facing=south,half=lower,hinge=right,open=false,powered=false]
++ 2 8 0 iron_door[facing=south,half=upper,hinge=right,open=false,powered=false]
++ 2 9 0 stone_bricks
++ 3 7 0 stone_bricks
++ 3 8 -1 stone_button[face=wall,facing=north,powered=false]
++ 3 8 0 stone_bricks
++ 3 8 1 stone_button[face=wall,facing=south,powered=false]
++ 3 9 0 stone_bricks
+when EntryDoor=OPENING
++ 1 7 0 cave_air
++ 1 8 0 cave_air
++ 1 9 0 cave_air
++ 2 7 0 cave_air
++ 2 8 0 cave_air
++ 2 9 0 cave_air
++ 3 7 0 cave_air
++ 3 8 0 cave_air
++ 3 9 0 cave_air
+when EntryDoor=WOOD_DOOR
++ 1 7 0 stone_bricks
++ 1 8 0 stone_bricks
++ 1 9 0 stone_bricks
++ 2 7 0 oak_door[facing=south,half=lower,hinge=right,open=false,powered=false]
++ 2 8 0 oak_door[facing=south,half=upper,hinge=right,open=false,powered=false]
++ 2 9 0 stone_bricks
++ 3 7 0 stone_bricks
++ 3 8 0 stone_bricks
++ 3 9 0 stone_bricks
+layer 0
+.....
+.....
+.....
+.....
+.....
+layer 1
+.....
+.#~~.
+.#~~.
+.b~~.
+.aaa.
+layer 2
+.....
+.b##.
+.~~~.
+.~~~.
+.aaa.
+layer 3
+.....
+.~~b.
+.~~#.
+.~~#.
+.aaa.
+layer 4
+.....
+.~~~.
+.~~~.
+.##b.
+.....
+layer 5
+.....
+.#~~.
+.#~~.
+.b~~.
+.....
+layer 6
+.....
+.b#~.
+.~~~.
+.~~~.
+.....
+layer 7
+.....
+.~~~.
+.~~~.
+.~~~.
+.....
+layer 8
+.....
+.~~~.
+.~~~.
+.~~~.
+.....
+layer 9
+.....
+.~~~.
+.~~~.
+.~~~.
+.....
+layer 10
+.....
+.....
+.....
+.....
+.....
+
+piece shssd 5 11 8
+# cobblestone_stairs[facing=north,half=bottom,shape=straight,waterlogged=false]
+a stone_bricks
+b cave_air
+bricks 0.2 cracked_stone_bricks 0.5 mossy_stone_bricks 0.55 infested_stone_bricks 1 stone_bricks
+shell solid
+when EntryDoor=GRATES
++ 1 7 0 iron_bars[east=false,north=false,south=false,waterlogged=false,west=true]
++ 1 8 0 iron_bars[east=false,north=false,south=false,waterlogged=false,west=true]
++ 1 9 0 iron_bars[east=true,north=false,south=false,waterlogged=false,west=true]
++ 2 7 0 cave_air
++ 2 8 0 cave_air
++ 2 9 0 iron_bars[east=true,north=false,south=false,waterlogged=false,west=true]
++ 3 7 0 iron_bars[east=true,north=false,south=false,waterlogged=false,west=false]
++ 3 8 0 iron_bars[east=true,north=false,south=false,waterlogged=false,west=false]
++ 3 9 0 iron_bars[east=true,north=false,south=false,waterlogged=false,west=true]
+when EntryDoor=IRON_DOOR
++ 1 7 0 stone_bricks
++ 1 8 0 stone_bricks
++ 1 9 0 stone_bricks
++ 2 7 0 iron_door[facing=south,half=lower,hinge=right,open=false,powered=false]
++ 2 8 0 iron_door[facing=south,half=upper,hinge=right,open=false,powered=false]
++ 2 9 0 stone_bricks
++ 3 7 0 stone_bricks
++ 3 8 -1 stone_button[face=wall,facing=north,powered=false]
++ 3 8 0 stone_bricks
++ 3 8 1 stone_button[face=wall,facing=south,powered=false]
++ 3 9 0 stone_bricks
+when EntryDoor=OPENING
++ 1 7 0 cave_air
++ 1 8 0 cave_air
++ 1 9 0 cave_air
++ 2 7 0 cave_air
++ 2 8 0 cave_air
++ 2 9 0 cave_air
++ 3 7 0 cave_air
++ 3 8 0 cave_air
++ 3 9 0 cave_air
+when EntryDoor=WOOD_DOOR
++ 1 7 0 stone_bricks
++ 1 8 0 stone_bricks
++ 1 9 0 stone_bricks
++ 2 7 0 oak_door[facing=south,half=lower,hinge=right,open=false,powered=false]
++ 2 8 0 oak_door[facing=south,half=upper,hinge=right,open=false,powered=false]
++ 2 9 0 stone_bricks
++ 3 7 0 stone_bricks
++ 3 8 0 stone_bricks
++ 3 9 0 stone_bricks
+layer 0
+.....
+.....
+.....
+.....
+.....
+.....
+.....
+.....
+layer 1
+.....
+.~~~.
+.~~~.
+.~~~.
+.~~~.
+.aaa.
+.###.
+.bbb.
+layer 2
+.....
+.~~~.
+.~~~.
+.~~~.
+.aaa.
+.###.
+.~~~.
+.bbb.
+layer 3
+.....
+.~~~.
+.~~~.
+.aaa.
+.###.
+.~~~.
+.~~~.
+.bbb.
+layer 4
+.....
+.~~~.
+.aaa.
+.###.
+.~~~.
+.~~~.
+.~~~.
+.....
+layer 5
+.....
+.aaa.
+.###.
+.~~~.
+.~~~.
+.~~~.
+.~~~.
+.....
+layer 6
+.....
+.###.
+.~~~.
+.~~~.
+.~~~.
+.~~~.
+.~~~.
+.....
+layer 7
+.....
+.~~~.
+.~~~.
+.~~~.
+.~~~.
+.~~~.
+.~~~.
+.....
+layer 8
+.....
+.~~~.
+.~~~.
+.~~~.
+.~~~.
+.~~~.
+.~~~.
+.....
+layer 9
+.....
+.~~~.
+.~~~.
+.~~~.
+.~~~.
+.~~~.
+.~~~.
+.....
+layer 10
+.....
+.....
+.....
+.....
+.....
+.....
+.....
+.....
+
+piece shstart 5 11 5
+# cave_air
+a stone_bricks
+b smooth_stone_slab[type=bottom,waterlogged=false]
+bricks 0.2 cracked_stone_bricks 0.5 mossy_stone_bricks 0.55 infested_stone_bricks 1 stone_bricks
+shell solid
+layer 0
+.....
+.....
+.....
+.....
+.....
+layer 1
+.....
+.a~~.
+.a~~.
+.b~~.
+.###.
+layer 2
+.....
+.baa.
+.~~~.
+.~~~.
+.###.
+layer 3
+.....
+.~~b.
+.~~a.
+.~~a.
+.###.
+layer 4
+.....
+.~~~.
+.~~~.
+.aab.
+.....
+layer 5
+.....
+.a~~.
+.a~~.
+.b~~.
+.....
+layer 6
+.....
+.ba~.
+.~~~.
+.~~~.
+.....
+layer 7
+.###.
+.~~~.
+.~~~.
+.~~~.
+.....
+layer 8
+.###.
+.~~~.
+.~~~.
+.~~~.
+.....
+layer 9
+.###.
+.~~~.
+.~~~.
+.~~~.
+.....
+layer 10
+.....
+.....
+.....
+.....
+.....

@@ -1556,7 +1556,7 @@ piece nesclt 5 7 5
 # nether_bricks
 a nether_brick_fence[east=false,north=true,south=true,waterlogged=false,west=false]
 b nether_brick_fence[east=true,north=false,south=false,waterlogged=false,west=true]
-chest 3 2 3 Chest minecraft:chests/nether_bridge
+chest 3 2 3 Chest=1 minecraft:chests/nether_bridge
 below nether_bricks
 #####
 #####
@@ -1610,7 +1610,7 @@ piece nescrt 5 7 5
 # nether_bricks
 a nether_brick_fence[east=false,north=true,south=true,waterlogged=false,west=false]
 b nether_brick_fence[east=true,north=false,south=false,waterlogged=false,west=true]
-chest 1 2 3 Chest minecraft:chests/nether_bridge
+chest 1 2 3 Chest=1 minecraft:chests/nether_bridge
 below nether_bricks
 #####
 #####
