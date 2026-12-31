@@ -40,6 +40,7 @@ func undeadHorseKind(voice string, diet key.Key, ways steedWays) *species {
 		staysAfloat(0), steedBucks(1, steedHurry), mountPanics(1, steedHurry), tempted(3, 1.25), followsParent(4, 1), stroll(5, horseStrolls), watches(6, 6), glances(7), horseStirs(6),
 	}
 	k.nature = func() nature { return &Steed{} }
+	k.rides.early = true
 	k.born, k.breeds, k.gills = undeadHorseBorn, false, true
 	k.act, k.uses = horseLives, steedUses(ways)
 	return k

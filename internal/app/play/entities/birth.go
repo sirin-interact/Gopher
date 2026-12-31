@@ -468,7 +468,7 @@ func (s *Entities) leave(e *entity.Entity, m *Mob, src Source, d *Death) {
 			d.Drops, d.shed[slot] = append(d.Drops, st), true
 		case !vanishes && byPlayer && !young && s.rand.Float64() < chance:
 			d.Drops, d.shed[slot] = append(d.Drops, s.battered(st)), true
-		default: // only what does not fall gives points
+		case slot < int(BodyArmor): // only what does not fall gives points, and nothing of what is for animals
 			worn += 1 + s.rand.Int32N(gearPoints)
 		}
 	}

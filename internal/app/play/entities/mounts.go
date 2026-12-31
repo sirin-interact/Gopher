@@ -42,7 +42,9 @@ func mountable(k *species, r *riding) *species {
 	if k.rides, k.wards, k.wounded = r, mountSpared, mountWounded; r != nil {
 		k.calls, k.cries = mountCalls, steedFrets
 	}
-	k.wears = func(m *Mob, _ uint8) bool { return !m.Baby() && mountTame(m) }
+	k.wears = func(m *Mob, slot uint8) bool {
+		return mountTame(m) && (!m.Baby() || slot == BodyArmor || r != nil && r.early)
+	}
 	return k
 }
 
@@ -69,9 +71,6 @@ func mountSpared(_ *Entities, e *entity.Entity, _ *Mob, h *Hit) bool {
 
 // mountWounded lets the riders feel a fall as well, each as if it had fallen itself.
 func mountWounded(s *Entities, e *entity.Entity, m *Mob, h *Hit) {
-	if m.Dead() {
-		mountDropsGear(e, m)
-	}
 	fall := s.Damage(Fall)
 	if h.Type != fall.Type {
 		return

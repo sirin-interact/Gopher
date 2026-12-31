@@ -401,6 +401,14 @@ func (m *Mob) wears(slot uint8) bool {
 	return m.kind == nil || m.kind.wears == nil || m.kind.wears(m, slot)
 }
 
+// puts reports whether a player can put gear on a mob by hand. Those that must be tame for that have been asked before.
+func (m *Mob) puts(slot uint8) bool {
+	if m.Baby() {
+		return slot == Saddle && m.kind != nil && m.kind.rides != nil && m.kind.rides.early
+	}
+	return isSteed(m) || m.wears(slot)
+}
+
 func (s *Entities) flock(kind registry.ID) int {
 	if k := s.kinds[kind]; k != nil && k.flock > 0 {
 		return int(k.flock)

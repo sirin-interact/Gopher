@@ -453,6 +453,7 @@ func TestSentAwayBeforeItDies(t *testing.T) {
 		b.RemoveLevel(nether)
 		e, m := b.put("pig", 0.5, 64, 0.5)
 		m.Gear[Saddle] = item.Stack{Item: b.data.ID(itemTypes, "minecraft:saddle"), Count: 1}
+		SetDropChance(e, Saddle, alwaysDropped)
 		b.Hurt(e, b.Damage(anything), 1000)
 		saddles, bodies, living := int32(0), 0, 0
 		for o := range b.roomOf(&entity.Entity{Dim: x.there.Level.Dim.Key}).ents.All() {
