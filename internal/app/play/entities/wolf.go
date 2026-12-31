@@ -51,7 +51,7 @@ func newWolf(f *petFinds) *species {
 		goals: []goal{
 			staysAfloat(0), petStaysDown(), petPanics(1, 1.5), petSits(2),
 			onlyWhen(petStray, petShuns(3, wolfFearsLlama, 1.5, 1.5, &f.llamas, f.wolfFears)),
-			leapsAt(4, 0.4), fightsWith(5, 1, nil, fighting{pause: strikePause, hit: strikes, waits: true, holds: true}), petFollows(6, 1, 2, 10), breeds(7, 1), stroll(8, 1), wolfBegs(9), watches(10, 8), glances(10),
+			leapsAt(4, 0.4), fights(5, 1, nil), petFollows(6, 1, 2, 10), breeds(7, 1), stroll(8, 1), wolfBegs(9), watches(10, 8), glances(10),
 		},
 		hunts: []goal{
 			wolfGuards(1), onlyWhen(wolfStrikes, strikesBack(2, true)), wolfRages(3), huntsPlayers(3, wolfHatesAll),

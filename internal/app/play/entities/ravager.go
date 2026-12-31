@@ -172,7 +172,7 @@ func ravagerCries(s *Entities, e *entity.Entity, _ *Mob, d *deed) { s.play(e, d.
 
 // ravagerFights makes a ravager stop in the tick in which it bites. It looks only now and then whether there is somebody to go to.
 func ravagerFights(rank int8) goal {
-	g := fightsWith(rank, 1, ravagerSees, fighting{pause: ravagerPause, hit: strikes})
+	g := fightsWith(rank, 1, ravagerSees, ravagerPause, strikes)
 	begins, fights := g.begin, g.run
 	g.begin = func(t *thought) bool {
 		x := t.m.Nature.(*Ravager)

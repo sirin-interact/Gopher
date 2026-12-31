@@ -59,7 +59,6 @@ type mind struct {
 	// Seconds and turns that its goals count.
 	watching, calm, courting, retry, rest, chew int32
 	aiming, sighted, strafe                     int32
-	asked                                       int32 // one more than its age when it last looked whether to fight
 	around, back                                bool
 
 	stomps stomping

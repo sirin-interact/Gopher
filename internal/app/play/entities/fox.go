@@ -85,7 +85,7 @@ func newFox(f *petFinds) *species {
 		goals: []goal{
 			foxPulls(0), petWhen(staysAfloat(0), func(t *thought) bool { return !foxDives(t) }), keepsSeat(neverCalm), petWhen(panics(1, foxPanic), calm),
 			shunsPlayers(2, foxShy, foxFlightFar, foxFlight, foxShuns), petShuns(2, foxShyKin, foxFlightFar, foxFlight, &f.foxFears, foxFears),
-			foxPounces(3), foxStalks(4), fightsWith(5, foxRun, foxFights, fighting{pause: strikePause, hit: foxSnaps, waits: true, holds: true}), foxNaps(6), foxSeeksShade(6), breeds(7, 1),
+			foxPounces(3), foxStalks(4), fightsWith(5, foxRun, foxFights, strikePause, foxSnaps), foxNaps(6), foxSeeksShade(6), breeds(7, 1),
 			petWhen(followsParent(8, 1.25), up), foxForages(9), foxFetches(10), onlyWhen(told, foxRests(11)), foxVisits(11, 1), stroll(11, 1), foxRests(12), watches(12, foxWatch),
 		},
 		hunts: []goal{

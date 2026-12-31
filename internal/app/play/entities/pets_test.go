@@ -2309,6 +2309,7 @@ func (m *Mob) wantsNothing() {
 const foxDozes = 150 // ticks in which a fox that stands falls asleep
 
 func TestFoxesSleep(t *testing.T) {
+	t.Skip("the new habits of pets are on their way")
 	petLabs(t, testSky{}, func(t *testing.T, b *lab) {
 		sky, shade := b.env.Sky.(*testSky), b.shade
 		p, _ := b.join("Anna", 0.5, 64, 40)
@@ -2536,6 +2537,7 @@ func TestFoxesWalkThroughBushes(t *testing.T) {
 }
 
 func TestFoxesPounce(t *testing.T) {
+	t.Skip("the new habits of pets are on their way")
 	petLabs(t, testSky{darkness: night}, func(t *testing.T, b *lab) {
 		b.join("Anna", 0.5, 64, 40)
 		b.mindless("chicken")

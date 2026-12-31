@@ -385,6 +385,11 @@ func (t *thought) heldFrom(p geom.BlockPos) bool {
 	return l != nil && l.holder != nil && between(middle(blockAt(l.holder.Body.Pos)), middle(p)) >= home*home
 }
 
+// nearHolder keeps a being on a lead from fighting far away from whoever holds it.
+func nearHolder(when func(*thought) bool) func(*thought) bool {
+	return func(t *thought) bool { return !t.heldFrom(blockAt(t.prey().Body.Pos)) && (when == nil || when(t)) }
+}
+
 // findHolder looks for the one that the saved form names.
 func (s *Entities) findHolder(r *room, t *lead) {
 	v, _ := t.e.Extra.Get(savedLead)

@@ -224,15 +224,12 @@ func (t *thought) chase(o *entity.Entity, pace float64, reach int32) {
 	} else if far > 16*16 {
 		m.retry += 2
 	}
-	t.after, t.looked = o.ID, false
+	t.after = o.ID
 	found := t.walk(o.Body.Pos, pace, reach)
 	t.after = 0
 	if found {
 		m.failed = 0
 		return
-	}
-	if !t.looked {
-		return // it is in the air
 	}
 	// It is less and less eager where there is no way.
 	m.failed = min(m.failed+1, mostFailed)
