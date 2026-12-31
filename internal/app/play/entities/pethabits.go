@@ -226,5 +226,20 @@ func (x *posture) ahead(b *entity.Body, went float64) float32 {
 	return x.body
 }
 
-// mostFall returns how many blocks a being jumps down on its way, at most.
-func (t *thought) mostFall() int32 { return mostDrop }
+const fallKeeps = 0.33 // of its full health, which a being that hunts does not risk when it jumps down
+
+// fallSpares are the points of health that it does not risk either, by difficulty.
+var fallSpares = [...]float32{peaceful: 12, easy: 8, normal: 4, hard: 0}
+
+// mostFall returns how many blocks a being jumps down on its way, at most. One that hunts puts up with some harm.
+func (t *thought) mostFall() int32 {
+	m := t.m
+	if m.mind.target == 0 {
+		return mostDrop
+	}
+	if _, creeper := m.Nature.(*Creeper); creeper {
+		return mostDrop + max(int32(m.Health-1), 0)
+	}
+	keeps := float32(float32(m.Value(t.w.s.known.maxHealth)) * fallKeeps) // rounded by itself, or 50 of 100 lose a block on some processors
+	return mostDrop + max(int32(m.Health-keeps-fallSpares[min(t.w.room.difficulty, hard)]), 0)
+}

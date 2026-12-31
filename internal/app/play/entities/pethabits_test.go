@@ -47,7 +47,6 @@ func TestHuntersNoticeTheirPrey(t *testing.T) {
 }
 
 func TestWolvesStandWhereTheyBite(t *testing.T) {
-	t.Skip("the new habits of pets are on their way")
 	petLabs(t, testSky{}, func(t *testing.T, b *lab) {
 		b.join("Anna", 0.5, 64, 20)
 		b.mindless("sheep")
@@ -541,17 +540,18 @@ func TestYoungChickensHaveAVoiceOfTheirOwn(t *testing.T) {
 }
 
 func TestHuntersJumpDeeper(t *testing.T) {
-	t.Skip("the new habits of pets are on their way")
 	for _, x := range []struct {
-		kind             string
-		health           float32
-		level            uint8
-		deepest, tooDeep int32
+		kind         string
+		health, full float32
+		level        uint8
+		deepest      int32
 	}{
-		{"zombie", 20, hard, 16, 17}, {"zombie", 20, normal, 12, 13}, {"zombie", 20, easy, 8, 9}, {"zombie", 10, hard, 5, 8}, {"zombie", 10, normal, 3, 4},
-		{"wolf", 8, hard, 8, 9}, {"wolf", 8, normal, 4, 5}, {"wolf", 8, easy, 3, 4}, {"calm wolf", 8, hard, 3, 4},
+		{"zombie", 20, 20, hard, 16}, {"zombie", 20, 20, normal, 12}, {"zombie", 20, 20, easy, 8}, {"zombie", 15, 20, hard, 11}, {"zombie", 10, 20, hard, 6}, {"zombie", 10, 20, normal, 3},
+		{"zombie", 13.65, 20, hard, 10}, {"zombie", 50, 100, hard, 20}, {"zombie", 50, 100, easy, 12}, {"zombie", 120, 300, normal, 19}, {"ocelot", 20, 20, peaceful, 4},
+		{"wolf", 8, 8, hard, 8}, {"wolf", 8, 8, normal, 4}, {"wolf", 8, 8, easy, 3}, {"calm wolf", 8, 8, hard, 3}, {"calm zombie", 20, 20, hard, 3},
+		{"creeper", 4, 20, easy, 6}, {"creeper", 10, 20, easy, 12}, {"creeper", 10, 20, hard, 12},
 	} {
-		for _, high := range []int32{x.deepest, x.tooDeep} {
+		for _, high := range []int32{x.deepest, x.deepest + 1} {
 			b := newPackLab(t, "26.4.1", &testSky{darkness: night})
 			b.rules.difficulty = x.level
 			b.mindless("cow")
@@ -559,10 +559,8 @@ func TestHuntersJumpDeeper(t *testing.T) {
 			b.place(0, 64, 0, 0, 63+high, 0, "stone")
 			kind, calm := strings.CutPrefix(x.kind, "calm ")
 			e, m := b.put(kind, 0.5, 64+float64(high), 0.5)
-			if kind == "wolf" {
-				m.Register(b.known.maxHealth)
-				m.SetBase(b.known.maxHealth, wildWolfHealth)
-			}
+			m.Register(b.known.maxHealth)
+			m.SetBase(b.known.maxHealth, float64(x.full))
 			m.Health, m.kind = x.health, &species{goals: []goal{{uses: walks, begin: func(t *thought) bool { return t.mayLook() && t.leave(prey.Body.Pos, 1) }, stay: walking, end: halts}}, costs: m.kind.costs}
 			for range 100 {
 				if !calm {
@@ -570,7 +568,7 @@ func TestHuntersJumpDeeper(t *testing.T) {
 				}
 				b.pass(1)
 			}
-			equal(t, fmt.Sprintf("a %s with %v health jumps %d blocks on level %d", x.kind, x.health, high, x.level), e.Body.Pos.Y < 64+float64(high)-1.5, high == x.deepest)
+			equal(t, fmt.Sprintf("a %s with %v of %v health jumps %d blocks on level %d", x.kind, x.health, x.full, high, x.level), e.Body.Pos.Y < 64+float64(high)-1.5, high == x.deepest)
 		}
 	}
 }
