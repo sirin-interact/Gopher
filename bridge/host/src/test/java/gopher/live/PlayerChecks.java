@@ -450,6 +450,40 @@ final class PlayerChecks {
         }
     }
 
+    public static void keysAndSelectionOnOtherThreads() throws InterruptedException {
+        Player alice = player("Alice");
+        int id = alice.getEntityId();
+        var inventory = alice.getInventory();
+        int previous = inventory.getHeldItemSlot();
+        try {
+            inventory.setHeldItemSlot(2);
+            core.keys(id, 4);
+            List<Integer> calls = core.record();
+            LiveChecks.elsewhere(() -> {
+                TestRegion.playerInput(Live.region(), id, 1, 8);
+                var held = alice.getCurrentInput();
+                holds(held.isForward(), "forward");
+                same(8, inventory.getHeldItemSlot());
+                TestRegion.playerInput(Live.region(), id, 16, 0);
+                same(0, inventory.getHeldItemSlot());
+                holds(alice.getCurrentInput().isJump() && !held.isJump(), "the old value is unchanged");
+            });
+            holds(!calls.contains(236), "neither value needed the core");
+            LiveChecks.elsewhere(() -> {
+                TestRegion.playerInput(Live.region(), id, 128, 9);
+                holds(alice.getCurrentInput().isLeft(), "invalid keys");
+                same(2, inventory.getHeldItemSlot());
+                TestRegion.playerInput(Live.region(), id + Layout.PLAYER_SLOTS, 1, 3);
+                holds(alice.getCurrentInput().isLeft(), "another player");
+                same(2, inventory.getHeldItemSlot());
+            });
+        } finally {
+            TestRegion.playerInput(Live.region(), id, -1);
+            core.keys(id, 0);
+            inventory.setHeldItemSlot(previous);
+        }
+    }
+
     public static void selectionBelongsToTheSession() {
         Player p = player("Alice");
         int id = p.getEntityId();
