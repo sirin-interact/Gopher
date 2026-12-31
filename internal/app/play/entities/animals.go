@@ -119,7 +119,8 @@ func (s *Entities) court(e *entity.Entity, costs *price) bool {
 
 // givesBirth ends the courtship of two animals.
 func givesBirth(s *Entities, e *entity.Entity, m *Mob, d *deed) {
-	o := s.roomOf(e).ents.ByID(d.other)
+	r := s.roomOf(e)
+	o := r.ents.ByID(d.other)
 	if !alive(o) {
 		return
 	}
@@ -129,12 +130,12 @@ func givesBirth(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	}
 	var child *entity.Entity
 	points := 1 + s.rand.Int32N(birthWorth)
-	feeder := s.roomOf(e).ents.ByID(m.fed)
+	feeder := r.ents.ByID(m.fed)
 	if feeder == nil {
-		feeder = s.roomOf(e).ents.ByID(x.fed)
+		feeder = r.ents.ByID(x.fed)
 	}
-	mother, father := e, o
-	if lays := m.kind.lays; lays != nil {
+	mother, father, lays := e, o, m.kind.lays
+	if lays != nil {
 		if m.kind.either && s.rand.IntN(2) == 0 {
 			mother, father = o, e
 		}
@@ -143,7 +144,6 @@ func givesBirth(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 			m.Love, x.Love = 0, 0
 			return
 		}
-		lays(s, mother)
 	} else if child = s.child(e, o); child != nil {
 		child.Dim = e.Dim
 		born := s.env.Listener.Breeding(child, e, o, feeder, m.meal, &points)
@@ -153,7 +153,10 @@ func givesBirth(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 		}
 	}
 	m.Growth, x.Growth, m.Love, x.Love = recovery, recovery, 0, 0
-	if child != nil && (!alive(child) || !s.appear(child, s.Level(e), Bred)) || !alive(e) {
+	if lays != nil {
+		lays(s, mother)
+	}
+	if child != nil && (!alive(child) || !s.appear(child, r.Level, Bred)) || !alive(e) {
 		return
 	}
 	if child == nil { // otherwise Breeding has told and counted it
@@ -287,22 +290,26 @@ func (s *Entities) Shear(e *entity.Entity, by *Shears) bool {
 	if !ok || x.Sheared || m.Baby() || m.Dead() {
 		return false
 	}
+	r := s.roomOf(e)
 	by.Drops = s.roll(e, "minecraft:shearing/sheep", Occasion{Tool: by.Tool})
-	if !s.env.Listener.Shearing(e, by) || !alive(e) || x.Sheared {
+	if !s.env.Listener.Shearing(e, by) || !s.in(r, e) {
+		return false
+	}
+	if m = e.Logic.(*Mob); m.Dead() { // which may have been rewritten
+		return false
+	}
+	if x = m.Nature.(*Sheep); x.Sheared {
 		return false
 	}
 	s.clipped(e, by, "minecraft:entity.sheep.shear")
 	s.noise(e, noise.Shear)
 	x.Sheared = true
 	x.show(s, e)
+	up := e.Body.Pos
+	up.Y++
 	for _, st := range by.Drops {
-		if !alive(e) {
-			break
-		}
-		up := e.Body.Pos
-		up.Y++
 		spread := func() float64 { return (s.rand.Float64() - s.rand.Float64()) * 0.1 }
-		s.shed(e, s.Level(e), up, geom.Vec3{X: spread(), Y: s.rand.Float64() * 0.05, Z: spread()}, st)
+		s.shed(e, r.Level, up, geom.Vec3{X: spread(), Y: s.rand.Float64() * 0.05, Z: spread()}, st)
 	}
 	return true
 }
@@ -337,6 +344,7 @@ func (s *Entities) dyeWool(e *entity.Entity, costs *price, color uint8) bool {
 	if !ok || p != nil && x.Sheared || x.Color == color&woolBits || !s.env.Listener.Dyeing(e, p, &color) || !alive(e) || !costs.paid() {
 		return false
 	}
+	x = e.Logic.(*Mob).Nature.(*Sheep) // which may have been rewritten
 	x.Color = color & woolBits
 	x.show(s, e)
 	return true
