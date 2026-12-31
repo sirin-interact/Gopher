@@ -224,7 +224,7 @@ func (g bodies) Leave(e *entity.Entity) {
 	p.here = false
 	delete(g.byBody, e.ID)
 	delete(g.portals.by, e.ID)
-	g.people = slices.DeleteFunc(g.people, func(o *person) bool { return o == p })
+	g.people = slices.DeleteFunc(slices.Clone(g.people), func(o *person) bool { return o == p })
 	g.leaveBed(p)
 	g.boards.Leave(p)
 	g.atlas.Leave(p.body)
@@ -397,8 +397,9 @@ func (g bodies) Own(e *entity.Entity, dst []out.Message) []out.Message {
 }
 
 func (g bodies) Configure(e *entity.Entity, s in.Settings) {
-	g.adjusted(g.personOf(e), &s)
-	g.entities.SetLook(g.personOf(e).body, s.SkinParts, s.LeftHanded)
+	p := g.personOf(e)
+	g.adjusted(p, &s) // which may send the player away
+	g.entities.SetLook(p.body, s.SkinParts, s.LeftHanded)
 }
 
 // adjusted tells plugins which settings somebody has changed since joining.
@@ -595,7 +596,9 @@ func (g *Game) respawn(p *person) {
 
 // revive brings somebody back at its bed or anchor, or at the spawn when it has none any more.
 func (g *Game) revive(p *person, had bool) {
-	p.screen.Close(container.Died)
+	if p.screen.Close(container.Died); !p.here {
+		return // a plugin that has heard of the window has sent the player away
+	}
 	to, ok := g.home(p.body)
 	if ok {
 		if _, anchored := g.blocks.AnchorAt(to.Level, p.body.Home.Pos); anchored {

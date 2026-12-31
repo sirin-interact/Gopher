@@ -277,7 +277,9 @@ func (g *Game) enterPortal(id entity.ID, at blocks.Place, nether bool) {
 				stay()
 				return
 			}
-			found = &made
+			if found = &made; at.Level.Ents.ByID(id) != e {
+				return // a plugin that has heard of the portal has sent it away
+			}
 		}
 		g.comeOut(e, at.Pos, way.To.Level, *found, x)
 	})
@@ -501,8 +503,9 @@ func (g *Game) arrive(e *entity.Entity, to entities.Place, cause string, x *pass
 	was := g.entities.Level(e)
 	now := g.entities.Teleport(e, to, cause)
 	if now == nil {
-		x.rests = g.thisTick() + retryPortal
-		g.portals.by[id] = x
+		if x.rests = g.thisTick() + retryPortal; e.Removed == entity.Alive {
+			g.portals.by[id] = x
+		}
 		return
 	}
 	if g.personOf(now) == nil && g.api != nil {

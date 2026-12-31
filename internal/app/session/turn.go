@@ -402,7 +402,7 @@ func (p *Player) suggest(m *in.Suggest, c *Completion) {
 		return strings.Compare(strings.ToLower(a.Text), strings.ToLower(b.Text))
 	})
 	reply.Length = int32(line) - reply.Start
-	if p.s.events.Suggesting(p, m.Line, &reply) && !p.gone {
+	if !p.gone && p.s.events.Suggesting(p, m.Line, &reply) && !p.gone {
 		p.viewer.Send(&reply)
 	}
 }
