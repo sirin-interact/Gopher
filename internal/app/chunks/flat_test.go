@@ -254,3 +254,38 @@ func BenchmarkFlat(b *testing.B) {
 		arena.Reclaim()
 	}
 }
+
+// FuzzFlat reads generator-settings as somebody has written them, and once more from the world that was made with them.
+func FuzzFlat(f *testing.F) {
+	d := testData()
+	dim := &world.Dimension{Key: "minecraft:overworld", MinY: -64, Sections: 24, SkyLight: true}
+	arena := bindTest(f, d, dim)
+	f.Add(`{"biome":"desert","layers":[{"block":"stone","height":18},{"block":"minecraft:air","height":2}],"structure_overrides":["a","minecraft:b"],"lakes":false}`)
+	f.Add(`{"layers":[{"height":2147483648,"block":"minecraft:stone"},{"height":-1}],"features":true,"structure_overrides":{}}`)
+	f.Fuzz(func(t *testing.T, settings string) {
+		first, err := ParseFlat(d, settings)
+		saved, broken := FlatSettings(settings)
+		if broken != nil {
+			if err == nil {
+				t.Errorf("cannot be saved: %v", broken)
+			}
+			return
+		}
+		again, errAgain := ReadFlat(d, saved)
+		if (err == nil) != (errAgain == nil) {
+			t.Fatalf("%q: %v, and from the saved world: %v", settings, err, errAgain)
+		}
+		if err != nil {
+			return
+		}
+		a, b := generate(t, first, dim, geom.ChunkPos{}), generate(t, again, dim, geom.ChunkPos{})
+		for y := range int32(24 * 16) {
+			if a.Get(0, y-64, 0) != b.Get(0, y-64, 0) {
+				t.Fatalf("%q: another block at height %d", settings, y)
+			}
+		}
+		a.Release()
+		b.Release()
+		arena.Reclaim()
+	})
+}

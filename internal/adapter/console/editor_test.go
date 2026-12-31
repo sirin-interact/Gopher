@@ -349,3 +349,26 @@ func TestTypingDoesNotAllocate(t *testing.T) {
 		t.Errorf("%v allocations", n)
 	}
 }
+
+// FuzzKeys types whatever a terminal may send. The pieces in which it arrives make no difference.
+func FuzzKeys(f *testing.F) {
+	f.Add([]byte("a한\x1b[1;5C\x1bOA\x1b[3~😀\r\n\x1b\x1b[D\x1bb\xff\x1b[2 q\u0085z"), uint8(3), uint8(40))
+	f.Fuzz(func(t *testing.T, input []byte, size, columns uint8) {
+		var whole, parts []key
+		(&decoder{}).decode(input, func(k key) { whole = append(whole, k) })
+		var d decoder
+		for piece := range slices.Chunk(input, int(size)+1) {
+			d.decode(piece, func(k key) { parts = append(parts, k) })
+		}
+		if !slices.Equal(parts, whole) {
+			t.Errorf("got %d in pieces and %d at once", parts, whole)
+		}
+		c, _, typeIn := editing(t, int(columns)+5)
+		go func() {
+			for range c.Lines() {
+			}
+		}()
+		typeIn(string(input))
+		close(c.lines)
+	})
+}
