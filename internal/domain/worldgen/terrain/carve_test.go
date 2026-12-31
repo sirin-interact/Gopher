@@ -20,7 +20,7 @@ func TestCarve(t *testing.T) {
 	w, palette := open(t, "overworld")
 	var carvers []*Carver
 	for _, id := range []string{"minecraft:cave", "minecraft:cave_extra_underground", "minecraft:canyon"} {
-		c, err := w.carver(id)
+		c, err := w.Carver(id)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -89,7 +89,7 @@ func TestDigAgain(t *testing.T) {
 	w, _ := open(t, "overworld")
 	var carvers []*Carver
 	for _, id := range []string{"minecraft:cave", "minecraft:cave_extra_underground", "minecraft:canyon"} {
-		c, err := w.carver(id)
+		c, err := w.Carver(id)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -114,7 +114,7 @@ func TestCarverUnknown(t *testing.T) {
 	w, _ := open(t, "overworld")
 	odd := *w
 	odd.files = rawFiles{"carver/minecraft:sparkler": []byte(`{"type": "minecraft:sparkler", "probability": 0.1}`)}
-	if _, err := odd.carver("minecraft:sparkler"); err == nil {
+	if _, err := odd.Carver("minecraft:sparkler"); err == nil {
 		t.Error("a carver of an unknown type is not an error")
 	}
 }

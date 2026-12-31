@@ -165,9 +165,9 @@ func (w *World) carverHeight(raw json.RawMessage) (int32, error) {
 	return w.anchor(raw)
 }
 
-// carver returns the carver of a data pack, read from its file. A file with an
+// Carver returns the carver of a data pack, read from its file. A file with an
 // unknown type or without a field the kind needs is an error.
-func (w *World) carver(id string) (*Carver, error) {
+func (w *World) Carver(id string) (*Carver, error) {
 	data, err := w.files.JSON("carver", id)
 	if err != nil {
 		return nil, err
