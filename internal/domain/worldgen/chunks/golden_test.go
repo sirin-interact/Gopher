@@ -25,9 +25,6 @@ const version = "26.4.1"
 
 var strict = flag.Bool("strict", false, "fail for a kind of feature that cannot be made yet, instead of skipping it")
 
-// known are the blocks of the ground that are still wrong: at three places a cave opens the surface in a way that is not understood yet.
-var known = map[string]bool{"-4064 56 1613": true, "11229 51 2028": true, "11230 51 2029": true, "-11903 61 2179": true}
-
 var pack = sync.OnceValues(func() (*registry.Data, error) {
 	return versionpack.Load(versionpack.Options{Pack: filepath.Join(where, "gvp", version+".gvp"), Bundle: filepath.Join(where, "gvp", version+".gvpd")})
 })
@@ -97,9 +94,6 @@ func (d *differences) look(data *registry.Data, want *oracle.Chunk, got []uint16
 	for i, w := range want.States {
 		if g := got[i]; g != w {
 			at := fmt.Sprintf("%d %d %d", want.X*16+int32(i&15), want.Bottom+int32(i>>8), want.Z*16+int32(i>>4&15))
-			if known[at] {
-				continue
-			}
 			name := func(s uint16) string {
 				return strings.TrimPrefix(string(data.AppendState(nil, registry.State(s))), "minecraft:")
 			}

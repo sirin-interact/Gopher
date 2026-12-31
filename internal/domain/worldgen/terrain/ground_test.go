@@ -128,8 +128,8 @@ func TestGroundLikeTheGame(t *testing.T) {
 			close(work)
 			wg.Wait()
 			t.Logf("%d of %d blocks differ", bad, n)
-			if known := map[string]int{"overworld": 6}[name]; bad > known {
-				t.Errorf("%d blocks differ, %d are known to: %v", bad, known, kinds)
+			if bad > 0 {
+				t.Errorf("%d blocks differ: %v", bad, kinds)
 			}
 		})
 	}

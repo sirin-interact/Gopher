@@ -43,7 +43,7 @@ type Maker struct {
 	level   [256]int32 // the preliminary surface, by z and x
 	cells   []uint16
 	zoomer  climate.Zoomer
-	before  []uint16
+	before  []uint16 // the ground without its surface
 	fluids  *fluids
 	painter *painter
 	digger  *digger
@@ -90,6 +90,7 @@ func (m *Maker) Make(cx, cz int32, beard density.Beard) *Ground {
 		}
 		return b, y
 	}
+	copy(m.before, blocks)
 	m.painter.prepare(&m.context, cx, cz)
 	m.painter.paint(cx, cz, blocks, &height, &m.level, biome)
 	m.dig(cx, cz, blocks, &height, biome)
@@ -222,7 +223,6 @@ const lavaRises = 8
 func (m *Maker) dig(cx, cz int32, blocks []uint16, height *[256]int32, biome func(x, y, z int32) (uint16, int32)) {
 	d := m.d
 	caves := m.digger.dig(cx, cz, m.carvers)
-	copy(m.before, blocks)
 	for i, b := range blocks {
 		if !caves.has(i) || b == d.rules.bedrock {
 			continue
@@ -239,30 +239,29 @@ func (m *Maker) dig(cx, cz int32, blocks []uint16, height *[256]int32, biome fun
 	}
 }
 
-// cover looks at one column from above for dirt below a floor that a cave has taken away. Water counts as it stood before, unless the cave
-// begins in the air above it.
+// cover looks at one column from above for dirt that a cave has uncovered from the top of the ground. Ground and water count as they were
+// before the surface was painted: ground goes on through fluids, and the water that a swamp has instead of grass is ground.
 func (m *Maker) cover(cx, cz int32, column int, blocks []uint16, height *[256]int32, caves *mask, biome func(x, y, z int32) (uint16, int32)) {
 	d := m.d
-	above, water, fresh, dry := 0, int32(none), false, false
+	above, water, fresh := 0, int32(none), false
 	for i := len(blocks) - 256 + column; i >= 0; i -= 256 {
-		b := m.before[i]
-		if !d.solid(b) {
-			above, fresh = 0, false
-			if b == d.Air {
-				water = none
-			} else if water == none && !(caves.has(i) && dry) {
+		switch b := m.before[i]; {
+		case b == d.Air:
+			above, water, fresh = 0, none, false
+			continue
+		case !d.solid(b):
+			if water == none {
 				water = d.Bottom + int32(i>>8) + 1
 			}
-			dry = caves.has(i) && (dry || b == d.Air)
+			fresh = false
 			continue
 		}
 		above++
-		dry = false
 		if caves.has(i) && !d.solid(blocks[i]) {
 			fresh = fresh || above == 1
 			continue
 		}
-		if fresh && b == d.rules.dirt {
+		if fresh && blocks[i] == d.rules.dirt {
 			below := int32(1)
 			for k := i - 256; k >= 0 && d.solid(m.before[k]); k -= 256 {
 				below++
