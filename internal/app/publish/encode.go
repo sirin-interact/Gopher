@@ -219,8 +219,10 @@ func (p *Publisher) usual(e *entity.Entity, slot int, v any) bool {
 		return int8(b[0]) == v
 	case int32:
 		n, size := binary.Uvarint(b)
-		optional := int(f[i].Serializer) == slices.Index(p.data.Enums["EntityDataSerializer"], "optional_unsigned_int") // none is 0 on the wire
-		return size == len(b) && uint32(n) == uint32(v) && !optional
+		if size != len(b) || uint32(n) != uint32(v) {
+			return false
+		}
+		return int(f[i].Serializer) != slices.Index(p.data.Enums["EntityDataSerializer"], "optional_unsigned_int") // none is 0 on the wire
 	case int64:
 		n, size := binary.Uvarint(b)
 		return size == len(b) && int64(n) == v
