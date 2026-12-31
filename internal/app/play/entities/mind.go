@@ -654,7 +654,7 @@ func (t *thought) strands() bool {
 		m.step.is++
 	}
 	if m.slow++; m.slow > restCheck {
-		pace := t.headway()
+		pace := max(t.headway(), t.m.kind.least)
 		if between(b.Pos, m.origin) < pace*pace*restCheck*restCheck/16 {
 			return true
 		}
