@@ -822,9 +822,9 @@ func apart(a, b geom.Vec3, strength float64) geom.Vec3 {
 	return geom.Vec3{X: x * f, Z: z * f}
 }
 
-// pushOf returns how strongly a being pushes others. A player pushes half as much, and gets the other half itself.
+// pushOf returns how strongly a being pushes others. A player pushes half as much, and gets the other half itself. So does one with a rider.
 func pushOf(by *entity.Entity) float64 {
-	if isPlayer(by) {
+	if isPlayer(by) || len(by.Riders) > 0 {
 		return shove
 	}
 	return 2 * shove

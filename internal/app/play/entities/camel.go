@@ -41,6 +41,12 @@ const (
 	camelOdds     = 400 // one of so many looks, two ticks apart
 	camelForeSeat = 0.5
 	camelBackSeat = -0.7
+	camelSeatUp   = 2.0
+	camelSeatDown = 0.77    // while it sits
+	calfSeatUp    = 1.30625 // of calves since 26.2
+	calfSeatDown  = 0.45125
+	calfShare     = 0.6  // of the seat of a grown one, which it was for the height, too, in 26.1
+	calfShareOld  = 0.45 // in 1.21.11
 )
 
 func camelKind() *species {
@@ -100,11 +106,26 @@ func (x *Camel) show(s *Entities, e *entity.Entity) {
 }
 
 // camelSeat puts the second rider behind the first one.
-func camelSeat(_ *Mob, first geom.Vec3, place int) geom.Vec3 {
-	if first.Z = camelForeSeat; place > 0 {
-		first.Z = camelBackSeat
+func camelSeat(s *Entities, e *entity.Entity, m *Mob, place int) geom.Vec3 {
+	seat, sits := geom.Vec3{Y: camelSeatUp, Z: camelForeSeat}, m.Nature.(*Camel).Since < 0
+	if place > 0 {
+		seat.Z = camelBackSeat
 	}
-	return first
+	if sits {
+		seat.Y = camelSeatDown
+	}
+	if !m.Baby() {
+		return seat
+	}
+	if !s.modernMounts(e) {
+		return times(seat, calfShareOld)
+	}
+	if seat = times(seat, calfShare); s.has("minecraft:sulfur_cube") {
+		if seat.Y = calfSeatUp; sits {
+			seat.Y = calfSeatDown
+		}
+	}
+	return seat
 }
 
 func camelPace(s *Entities, e *entity.Entity, m *Mob) float64 {
