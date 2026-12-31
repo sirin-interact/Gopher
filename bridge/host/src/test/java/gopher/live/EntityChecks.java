@@ -121,6 +121,28 @@ final class EntityChecks {
         same(home, alice.getWorld());
     }
 
+    public static void otherThreadsFollowWorldTransfers() throws InterruptedException {
+        Player alice = player("Alice");
+        int id = alice.getEntityId();
+        HostWorld home = (HostWorld) world();
+        HostWorld nether = (HostWorld) Bukkit.getWorld("world_nether");
+        try {
+            List<Integer> calls = core.record();
+            elsewhere(() -> {
+                TestRegion.playerWorld(Live.region(), id, nether.id());
+                same(nether, alice.getWorld());
+                TestRegion.playerWorld(Live.region(), id, home.id());
+                same(home, alice.getWorld());
+            });
+            holds(!calls.contains(120), "both world reads used the reported player id");
+            TestRegion.playerWorld(Live.region(), id, Integer.MAX_VALUE);
+            elsewhere(() -> same(home, alice.getWorld()));
+        } finally {
+            TestRegion.playerWorld(Live.region(), id, -1);
+        }
+        elsewhere(() -> same(home, alice.getWorld()));
+    }
+
     public static void fillingLocationsKeepsTheCallersObject() {
         Player alice = player("Alice");
         Location target = new Location(null, 0, -20, 0, 40, 60);

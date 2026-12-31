@@ -838,6 +838,8 @@ final class PlayerChecks {
         try {
             same(2, one.getInventory().getHeldItemSlot());
             same(world(), one.getWorld());
+            var home = world();
+            LiveChecks.elsewhere(() -> same(home, one.getWorld()));
             List<Integer> calls = core.record();
             one.getInventory().getItem(0);
             one.getInventory().getItem(0);
