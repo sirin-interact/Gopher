@@ -129,6 +129,8 @@ func (x *eavesdropper) breath() {
 	x.field()
 	x.order("summon minecraft:ender_dragon %d %d %d {DragonPhase:5}", x.spot.X, x.spot.Y, x.spot.Z)
 	x.hears("Heard EnderDragonFlameEvent areaeffectcloud=AREA_EFFECT_CLOUD entity=ENDER_DRAGON")
+	x.order("kill @e[type=ender_dragon]")
+	x.fills(x.at(-16, -1, -16), x.at(16, -1, 16), "grass_block") // where the dragon was
 	x.field()
 }
 

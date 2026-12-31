@@ -317,12 +317,10 @@ func (a *Atlas) Grows(st item.Stack) bool {
 		return false
 	}
 	s := a.sheet(m.ID)
-	for _, marks := range s.extra { // those of the item itself count once somebody has carried it
-		for _, v := range marks.All() {
-			mark, _ := v.(*nbt.Compound)
-			if name, _ := mark.String("type"); landmarks[item.Canonical(name)] && len(a.placed(s, nil, v)) > 0 {
-				return false
-			}
+	for _, v := range s.brought.All() { // those of the item itself count once somebody has carried it
+		mark, _ := v.(*nbt.Compound)
+		if name, _ := mark.String("type"); landmarks[item.Canonical(name)] && len(a.placed(s, nil, v)) > 0 {
+			return false
 		}
 	}
 	return true

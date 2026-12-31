@@ -8,8 +8,10 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/domain/block"
+	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
 
@@ -186,5 +188,120 @@ func TestTakenBookStaysAway(t *testing.T) {
 		s.hold("written_book")
 		s.click(at)
 		s.staysAway()
+	})
+}
+
+func TestEachPageIsHeard(t *testing.T) {
+	eachWorkshop(t, func(t *testing.T, s *shop) {
+		s.put(at, "lectern")
+		turn := s.read()
+		s.hall.near = nil
+		turn(1)
+		s.hears("SOUND_PAGE_TURN 0") // without waiting for the tick
+		turn(2)
+		turn(2)
+		turn(5)
+		s.ticks(3)
+		s.hears("SOUND_PAGE_TURN 0", "SOUND_PAGE_TURN 0")
+	})
+}
+
+// A window stays open until the eyes are 4 blocks further away than the player can reach.
+func TestWindowsCloseFarAway(t *testing.T) {
+	eachWorkshop(t, func(t *testing.T, s *shop) {
+		p, reach := s.ents.Players()[0], s.d.ID("minecraft:attribute", "minecraft:block_interaction_range")
+		s.put(at, "crafter")
+		here := p.Entity.Body.Pos
+		for _, far := range []float64{4.5, 2, 7} {
+			p.SetBase(reach, far)
+			for _, c := range []struct {
+				more float64
+				kind key.Key
+			}{{3.99, "minecraft:crafter_3x3"}, {4.01, ""}} {
+				p.Entity.Body.Pos = here
+				if s.click(at); s.screen.Window().Kind != "minecraft:crafter_3x3" {
+					t.Fatal("no window")
+				}
+				p.Entity.Body.Pos = geom.Vec3{X: float64(at.X) + 1 + far + c.more, Y: float64(at.Y) + 0.5 - float64(s.ents.Eyes(p.Entity)), Z: float64(at.Z) + 0.5}
+				if s.screen.Sync(); s.screen.Window().Kind != c.kind {
+					t.Errorf("reach %v: %v blocks beyond it the window is %q", far, c.more, s.screen.Window().Kind)
+				}
+			}
+		}
+	})
+}
+
+// Builders show books and records that are not there. What was there goes from the block with it.
+func TestShownBooksStay(t *testing.T) {
+	eachWorkshop(t, func(t *testing.T, s *shop) {
+		east := block.Next(at, geom.East)
+		for _, c := range []struct {
+			block, shows string
+			signal       int32
+		}{{"lectern", "has_book", 14}, {"jukebox", "has_record", 0}} {
+			s.put(at, c.block+"["+c.shows+"=true]")
+			s.put(east, "comparator[facing=west]")
+			s.ticks(5)
+			s.shows(at, c.shows, "true")
+			if n := s.signal(east); n != c.signal {
+				t.Errorf("a %s that only shows it gives %d", c.block, n)
+			}
+			s.put(at, c.block)
+		}
+		s.put(at, "lectern")
+		s.holdBook(3)
+		s.click(at)
+		s.tick()
+		s.shows(at, "has_book", "true")
+		s.reload(at.Chunk())
+		s.fill(at, 0, "air", 0)
+		s.tick()
+		s.shows(at, "has_book", "false")
+	})
+}
+
+// A block no longer shows the book or record that a plugin takes out of its data. After a command it goes on.
+func TestBlocksShowWhatTheirDataLoses(t *testing.T) {
+	eachWorkshop(t, func(t *testing.T, s *shop) {
+		east := block.Next(at, geom.East)
+		for _, c := range []struct {
+			block, shows, item, key string
+			signal                  int32 // while it only shows it
+		}{
+			{"lectern", "has_book", "written_book", "Book", 14},
+			{"jukebox", "has_record", "music_disc_13", "RecordItem", 0},
+		} {
+			for _, loaded := range []bool{false, true} {
+				for _, byCommand := range []bool{false, true} {
+					s.put(at, c.block)
+					s.put(east, "comparator[facing=west]")
+					s.fill(at, 0, c.item, 1)
+					s.ticks(3)
+					s.shows(at, c.shows, "true")
+					data := s.blocks.EntityData(s.level, at)
+					if loaded {
+						s.reload(at.Chunk())
+					}
+					data.Delete(c.key)
+					want, signal := "false", int32(0)
+					if now, _ := s.world.Get(at); byCommand {
+						s.blocks.Place(s.level, at, command.Block{State: now, Data: data}, true)
+						want, signal = "true", c.signal
+					} else {
+						s.blocks.SetEntityData(s.level, at, data)
+					}
+					s.ticks(5)
+					s.shows(at, c.shows, want)
+					if n := s.signal(east); n != signal {
+						t.Errorf("a %s without contents gives %d, not %d", c.block, n, signal)
+					}
+					s.put(at, "air")
+				}
+			}
+			s.put(at, c.block+"["+c.shows+"=true]")
+			s.blocks.SetEntityData(s.level, at, s.blocks.EntityData(s.level, at))
+			s.ticks(5)
+			s.shows(at, c.shows, "true") // it never held any
+		}
 	})
 }
