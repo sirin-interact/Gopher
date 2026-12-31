@@ -439,14 +439,15 @@ func (l *level) build(at pos, c *Click) result {
 		return done
 	}
 	l.set(w.at, s, notify)
-	l.finishPlacing(w, s)
+	l.finishPlacing(w, s, c.Stack)
 	return done
 }
 
-// finishPlacing gives a block that has just been set what its item brings along, and lets everybody around hear of it.
-func (l *level) finishPlacing(c *placing, s state) {
+// finishPlacing gives a block that has just been set what its item brings along, and lets everybody around hear of it. The item is the one that
+// was taken away, which a listener may have exchanged since the placing began.
+func (l *level) finishPlacing(c *placing, s state, from item.Stack) {
 	if now := l.get(c.at); l.kind(now) == l.kind(s) {
-		l.imprint(c.at, c.stack, c.by)
+		l.imprint(c.at, from, c.by)
 		if k := l.kind(now); k.followed != nil {
 			k.followed(l, c.at, now, c)
 		}

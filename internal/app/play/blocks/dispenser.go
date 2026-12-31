@@ -513,7 +513,7 @@ func (d *dispensing) placeBlock() bool {
 	if s = l.b.marked(s, d.stack); !l.free(at, s) || !l.set(at, s, notify) {
 		return false
 	}
-	l.finishPlacing(c, s)
+	l.finishPlacing(c, s, d.stack)
 	d.spend(item.Stack{})
 	d.sound(true)
 	return true
