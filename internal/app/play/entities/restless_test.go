@@ -167,6 +167,18 @@ func TestRestingCatsAndOcelots(t *testing.T) {
 		b.pass(3)
 		equal(t, version+": ocelots", len(b.of("ocelot")), 1+ocelotFamily)
 		b.until(version+": a stray goes away", 8000, func() bool { return !alive(stray) })
+		for _, e := range b.of("ocelot") {
+			b.exit(e, entity.Discarded)
+		}
+		const many, most = 40, 15 // 5 are to be expected
+		for range many {
+			e, m := b.put("ocelot", 45.5, 64, 0.5)
+			e.Age, m.mind.idle = petStrayAge, boredAfter
+		}
+		b.pass(1600)
+		if n := len(b.of("ocelot")); n > most {
+			t.Errorf("%s: %d of %d ocelots are left", version, n, many)
+		}
 	}
 }
 
@@ -248,5 +260,21 @@ func TestFliersRest(t *testing.T) {
 				b.exit(e, entity.Discarded)
 			}
 		})
+	}
+}
+
+// TestMonstersInDimLight: from a light of 12 on, time without players counts three times as much.
+func TestMonstersInDimLight(t *testing.T) {
+	b := newMeadow(t, nil)
+	b.join("Anna", 60.5, 64, 0.5)
+	b.env.Sky = &testSky{darkness: night}
+	for light, want := range map[uint8]int32{11: 40, 12: 120} {
+		b.gunnerLamps(light)
+		b.level.Blocks.Column(geom.ChunkPos{}).LightValid = true
+		e, m := b.put("zombie", 0.5, 64, 0.5)
+		m.Still = true
+		b.pass(40)
+		equal(t, "ticks that count in 40", m.mind.idle, want)
+		b.exit(e, entity.Discarded)
 	}
 }
