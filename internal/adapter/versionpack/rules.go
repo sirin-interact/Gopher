@@ -18,6 +18,7 @@ func (s *static) readRules() {
 	s.readGameRules()
 	s.readGameEvents()
 	s.readEffects(sounds)
+	s.readClimates()
 	if s.tables["poi_type"] != nil {
 		t := s.table("poi_type")
 		s.mirrors(t)
@@ -29,6 +30,32 @@ func (s *static) readRules() {
 			}
 			s.data.Interests = append(s.data.Interests, list)
 		}
+	}
+}
+
+// climateAxes are in the order of registry.Climate.
+var climateAxes = [...]string{"temperature", "humidity", "continentalness", "erosion", "depth", "weirdness"}
+
+func (s *static) readClimates() {
+	if s.tables["biome_parameter"] == nil {
+		return
+	}
+	t := s.table("biome_parameter")
+	preset, biome, offset := t.strings("preset"), t.ids("biome", s.entries("worldgen/biome")), integers[int32](t, "offset")
+	list := make([]registry.Climate, t.rows)
+	for i, axis := range climateAxes {
+		low, high := integers[int32](t, axis+"_min"), integers[int32](t, axis+"_max")
+		if len(s.problems) > 0 {
+			return
+		}
+		for k := range list {
+			list[k].Min[i], list[k].Max[i] = low[k], high[k]
+		}
+	}
+	s.data.Climates = map[string][]registry.Climate{}
+	for k := range list {
+		list[k].Biome, list[k].Offset = biome[k], offset[k]
+		s.data.Climates[preset[k]] = append(s.data.Climates[preset[k]], list[k])
 	}
 }
 

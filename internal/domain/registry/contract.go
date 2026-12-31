@@ -197,6 +197,13 @@ type PotionEffect struct {
 	Ambient, Visible, Icon bool
 }
 
+// Climate is where a biome belongs: spans of temperature, humidity, continentalness, erosion, depth and weirdness, in ten thousandths.
+type Climate struct {
+	Biome    ID
+	Min, Max [6]int32
+	Offset   int32
+}
+
 // Data is built once at start. Only Renew changes it afterwards, so everything may read it without locks and nothing may write to it.
 type Data struct {
 	Version      Version
@@ -228,6 +235,7 @@ type Data struct {
 	Effects      []EffectType                     // by id of minecraft:mob_effect
 	Potions      [][]PotionEffect                 // by id of minecraft:potion
 	Transforms   []Transform                      // the first one of a tool that has the block wins
+	Climates     map[string][]Climate             // by the name of a preset such as overworld, in the order of the game
 	Dispense     []Dispense                       // by item id
 	Files        func(path string) ([]byte, bool) // as they were at first, see File
 	Dir          func(prefix string) []string     // sorted paths known to Files, see List

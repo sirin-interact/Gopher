@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"math"
 	"os"
@@ -795,6 +796,35 @@ func BenchmarkLoad(b *testing.B) {
 	for b.Loop() {
 		if _, err := Load(o); err != nil {
 			b.Fatal(err)
+		}
+	}
+}
+
+// TestClimates compares the climates of the pack with those that the game told the oracle of world generation.
+func TestClimates(t *testing.T) {
+	dir := envDir(t, "GOPHER_WORLDGEN_ORACLE")
+	d, err := Load(Options{Pack: filepath.Join(dir, "gvp", "26.4.1.gvp"), Bundle: filepath.Join(dir, "gvp", "26.4.1.gvpd")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, preset := range []string{"overworld", "nether"} {
+		raw, err := os.ReadFile(filepath.Join(dir, "out", "26.4.1", "parameters-"+preset+".txt"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		lines := strings.Fields(string(raw))
+		if len(lines) != 14*len(d.Climates[preset]) || len(lines) == 0 {
+			t.Fatalf("%s has %d climates, the game %d", preset, len(d.Climates[preset]), len(lines)/14)
+		}
+		for i, c := range d.Climates[preset] {
+			var want []string
+			for k := range c.Min {
+				want = append(want, fmt.Sprint(c.Min[k]), fmt.Sprint(c.Max[k]))
+			}
+			want = append(want, fmt.Sprint(c.Offset), string(d.Reg["minecraft:worldgen/biome"].Key(c.Biome)))
+			if got := lines[14*i : 14*i+14]; !slices.Equal(got, want) {
+				t.Fatalf("%s %d: the game has %v, the pack %v", preset, i, got, want)
+			}
 		}
 	}
 }
