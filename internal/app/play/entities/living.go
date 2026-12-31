@@ -570,6 +570,10 @@ func (s *Entities) sourceOf(e *entity.Entity) uint8 {
 		if s.Types.Info(e.Type).Is("Monster") || l.kind != nil && l.kind.prowls || bunny != nil && bunny.killer {
 			return sourceHostile
 		}
+	case *Projectile:
+		if l.flight.warlike {
+			return sourceHostile
+		}
 	case thing:
 		return sourceAmbient
 	}
