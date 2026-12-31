@@ -2632,16 +2632,17 @@ func TestAllaysWithoutTheirPlayer(t *testing.T) {
 func TestYoungerFliersDoNotWait(t *testing.T) {
 	b := newPackLab(t, "26.4.1", &testSky{})
 	p, _ := b.join("Anna", 0.5, 64, 0.5)
-	bee, _ := b.put("bee", 5.5, 64, 0.5)
+	bee, m := b.put("bee", 5.5, 64, 0.5)
 	allay, _, helper := b.skyHelper(p, "stone")
 	b.pass(300)
 	b.setPlace(allay, geom.Vec3{X: 2.5, Y: 65, Z: 0.5}, geom.Rot{})
-	b.setPlace(bee, geom.Vec3{X: 5.5, Y: 65, Z: 0.5}, geom.Rot{})
-	bee.Age, allay.Age = 1, 1
+	allay.Age = 1
 	b.DropItem(b.level, geom.Vec3{X: 6.5, Y: 64, Z: 0.5}, geom.Vec3{}, b.stack("stone", 3), 0)
+	b.until("the allay sees the stones", 60, func() bool { return helper.wants != 0 })
+	b.setPlace(bee, geom.Vec3{X: 5.5, Y: 65, Z: 0.5}, geom.Rot{})
+	bee.Age = 1
 	b.Hurt(bee, b.skyBy(p), 1)
-	b.until("the bee stings", 200, func() bool { return bee.Logic.(*Mob).Nature.(*Bee).Stung })
-	b.until("the allay sees the stones", 200, func() bool { return helper.wants != 0 || b.Bag(allay).Get(0).Count > 0 })
+	b.until("the bee stings", 200, func() bool { return m.Nature.(*Bee).Stung })
 }
 
 func TestAllaysStopToThrow(t *testing.T) {

@@ -41,6 +41,17 @@ func (t *thought) free() bool {
 	return false
 }
 
+// strict reports whether a being keeps to the places of its way now, and swims in its moves hook.
+func (t *thought) strict() bool {
+	return t.m.kind.strict && t.free() && (!t.m.kind.tamely || t.preyInWater())
+}
+
+// preyInWater reports whether the victim of a being is in water.
+func (t *thought) preyInWater() bool {
+	o := t.prey()
+	return o != nil && t.w.soaked(o)
+}
+
 // glides reports whether a being gets to a place without its feet. Those that wade walk ashore.
 func (t *thought) glides(to geom.Vec3) bool {
 	if !t.free() {
@@ -139,7 +150,17 @@ func (t *thought) headway() float64 {
 	if t.free() {
 		return pace * t.m.kind.cruise
 	}
-	return pace * min(pace, 1)
+	pace = t.hurries(pace)
+	legs := float32(pace) // some get on just as fast as that
+	return float64(legs * min(legs, 1))
+}
+
+// hurries returns what is left of a speed where a being is.
+func (t *thought) hurries(speed float64) float64 {
+	if f := t.m.kind.legs; f != nil && !t.free() {
+		return f(t, speed)
+	}
+	return speed
 }
 
 // float is stride for those that move freely.
@@ -177,7 +198,7 @@ func (t *thought) float(g gait) bool {
 		return false
 	}
 	if k.roams == wades {
-		t.hopOut(height)
+		t.hopOut(height, true)
 	}
 	return true
 }

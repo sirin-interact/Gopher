@@ -33,6 +33,7 @@ type vibration struct {
 	frequency uint8
 	at        geom.Vec3
 	far       float64
+	whole     float64 // the same from block to block
 	by        entity.ID
 	player    entity.ID // who is behind it, 0 for nobody
 	tick      int64
@@ -189,7 +190,7 @@ func (l *level) listen(e *ear, what registry.ID, frequency uint8, at geom.Vec3, 
 		return
 	}
 	middle := block.Middle(e.at)
-	v.far = math.Sqrt(squared(at.X-middle.X, at.Y-middle.Y, at.Z-middle.Z))
+	v.far, v.whole = math.Sqrt(squared(at.X-middle.X, at.Y-middle.Y, at.Z-middle.Z)), math.Sqrt(gap(block.At(at), e.at))
 	if was := d.heard; was != nil && was.tick == v.tick && (was.far < v.far || was.far == v.far && was.frequency >= v.frequency) || l.muffled(at, e.at) {
 		return
 	}
@@ -304,7 +305,7 @@ func (l *level) sense(e *ear, s state, d *sculk, v *vibration, by being) {
 		return
 	}
 	d.frequency = int32(v.frequency)
-	l.activate(e.at, s, max(1, fullPower-int(fullPower/e.reach*v.far)), v.frequency, by)
+	l.activate(e.at, s, max(1, fullPower-int(fullPower/e.reach*v.whole)), v.frequency, by)
 }
 
 func (l *level) activate(p pos, s state, power int, frequency uint8, by being) {

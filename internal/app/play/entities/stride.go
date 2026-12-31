@@ -92,7 +92,7 @@ func (t *thought) stride(g gait, d *drift) bool {
 		}
 		b.Vel = overlay(b.Vel, swimDrag, swimDrag, swimDrag)
 		b.Vel.Y = sinking(b.Vel.Y, gravity, falling)
-		t.hopOut(height)
+		t.hopOut(height, g.jump)
 	case im.Lava > 0:
 		falling := b.Vel.Y <= 0
 		if g.push(b, swimPace); !t.step(d, &traits, false) {
@@ -105,7 +105,7 @@ func (t *thought) stride(g gait, d *drift) bool {
 			b.Vel = overlay(b.Vel, 0.5, 0.5, 0.5)
 		}
 		b.Vel.Y -= gravity / 4
-		t.hopOut(height)
+		t.hopOut(height, g.jump)
 	default:
 		slip, strength := float32(1), airPace
 		if b.OnGround {
@@ -153,10 +153,11 @@ func sinking(speed, gravity float64, falling bool) float64 {
 	return speed - gravity/share
 }
 
-// hopOut lifts a being out of a fluid when it touches the shore. height is where it was before.
-func (t *thought) hopOut(height float64) {
+// hopOut lifts a being out of a fluid when it touches the shore, after 26.3 only while it jumps. height is where it was before.
+func (t *thought) hopOut(height float64, jumps bool) {
 	b := t.b
-	if !t.m.ground.X && !t.m.ground.Z {
+	if !t.m.ground.X && !t.m.ground.Z || !jumps && t.w.s.data.Version.Data > version263 ||
+		t.m.kind.tamely && t.w.s.data.Version.Protocol >= protocol26_4 { // these hop by themselves there
 		return
 	}
 	box := b.Box()

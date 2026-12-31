@@ -1,6 +1,7 @@
 package entities
 
 import (
+	"fmt"
 	"math"
 	"testing"
 
@@ -386,6 +387,57 @@ func TestHarmfulPlacesForMobs(t *testing.T) {
 	}
 }
 
+// TestBushesHoldTheLiving: berry bushes slow everybody down who lives, but no bees and no foxes.
+func TestBushesHoldTheLiving(t *testing.T) {
+	inTheDeep(t, func(t *testing.T, b *lab, _ *testSky) {
+		b.blocks.Put(0, 64, 0, "sweet_berry_bush[age=0]")
+		for _, c := range []struct {
+			name string
+			want [3]float64
+		}{{"pig", [3]float64{0.0588, 0.0588, 0.0588}}, {"armor_stand", [3]float64{0.0588, 0.0588, 0.0588}}, {"warden", [3]float64{0.0588, 0.0588, 0.0588}},
+			{"fox", [3]float64{0.0784, 0.1552, 0.2305}}} {
+			e, err := b.Load(nbt.NewCompound().Put("id", "minecraft:"+c.name).Put("Pos", doubles(geom.Vec3{X: 0.5, Y: 64.99, Z: 0.5})))
+			if err == nil {
+				err = b.Enter(e, b.level)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			b.pass(1)
+			for i, want := range c.want {
+				y := e.Body.Pos.Y
+				if b.pass(1); math.Abs(y-e.Body.Pos.Y-want) > 1e-4 {
+					t.Errorf("%s falls %.4f in tick %d, want %.4f", c.name, y-e.Body.Pos.Y, i, want)
+				}
+			}
+			b.exit(e, entity.Discarded)
+		}
+		for _, c := range []struct {
+			name, more string
+			want       geom.Vec3
+		}{{"bee", "", geom.Vec3{}}, {"parrot", "", bushGrip}, {"pig", "NoAI", bushGrip}, {"bee", "NoAI", geom.Vec3{}}, {"mannequin", "immovable", bushGrip}} {
+			saved := nbt.NewCompound().Put("id", "minecraft:"+c.name).Put("Pos", doubles(geom.Vec3{X: 0.5, Y: 64.2, Z: 0.5}))
+			if c.more != "" {
+				saved.Put(c.more, int8(1))
+			}
+			e, err := b.Load(saved)
+			if err == nil {
+				err = b.Enter(e, b.level)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			b.pass(1)
+			m, ok := e.Logic.(*Mob)
+			if !ok {
+				m = &e.Logic.(*Mannequin).Mob
+			}
+			equal(t, "how a bush holds the "+c.name+" "+c.more, m.grip, c.want)
+			b.exit(e, entity.Discarded)
+		}
+	})
+}
+
 // TestNothingMovesTheStill: plugins make shopkeepers and holograms of beings that they take the will from, also in the air.
 func TestNothingMovesTheStill(t *testing.T) {
 	b := newMeadow(t, nil)
@@ -554,4 +606,40 @@ func TestVillagersAreCalledByTheirProfession(t *testing.T) {
 			}
 		}
 	}
+}
+
+// TestHeadsTurnUpAtOnce but not farther than 40 degrees.
+func TestHeadsTurnUpAtOnce(t *testing.T) {
+	everyVersion(t, func(t *testing.T, b *lab) {
+		e, m := b.put("cow", 0.5, 64, 0.5)
+		for _, c := range []struct{ up, want float64 }{{8, -40}, {-8, 40}, {0.2, -11.3}} {
+			th := b.shoreThought(e)
+			th.lookAt(geom.Vec3{X: 0.5, Y: 64 + float64(m.eyes) + c.up, Z: 1.5}, headTurn)
+			th.turnHead()
+			near(t, fmt.Sprint("looks at something above it by blocks: ", c.up), math.Round(float64(th.b.Rot.Pitch)*10)/10, c.want)
+		}
+	})
+}
+
+// TestFirstCalls: a being may call soon after its birth, also one without a will of its own.
+func TestFirstCalls(t *testing.T) {
+	everyVersion(t, func(t *testing.T, b *lab) {
+		b.join("Anna", 0.5, 64, 0.5)
+		soon, n := 0, 400
+		for i := range n {
+			_, m := b.put("cow", float64(i%20)-9.5, 64, float64(i/20)-9.5)
+			m.Still = i%2 == 0
+		}
+		b.audience.near = nil
+		b.pass(60)
+		for _, m := range b.audience.near {
+			if x, ok := m.(*out.Sound); ok && x.Name == "minecraft:entity.cow.ambient" {
+				soon++
+			}
+		}
+		// 1 - (1 - 1/1000)(1 - 2/1000)... for 60 ticks is 0.84
+		if soon < n*7/10 {
+			t.Errorf("%d of %d call in their first 60 ticks", soon, n)
+		}
+	})
 }
