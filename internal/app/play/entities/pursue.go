@@ -6,7 +6,13 @@ import (
 )
 
 // pursuit is what a being remembers from tick to tick about whom it goes after, fights or climbs to.
-type pursuit struct{}
+type pursuit struct {
+	seen  uint64 // the last tick in which it wanted to get closer
+	wait  int32  // looks until it asks for another way
+	tried bool   // it has just looked for one, and wait does not count yet whether that got there
+}
+
+const mostFailed = 4 // ways in a row that make a being less eager
 
 // chase brings a being closer to somebody who may move. Goals call it in each tick in which they want that.
 func (t *thought) chase(o *entity.Entity, pace float64, reach int32) {
@@ -23,8 +29,34 @@ func (t *thought) chase(o *entity.Entity, pace float64, reach int32) {
 	}
 }
 
-// looksAnew reports whether a being that goes after somebody looks for a way now.
-func (t *thought) looksAnew(*entity.Entity) bool { return true }
+// looksAnew reports whether a being that goes after somebody looks for a way now. It does not all the time, and less and less where there is none.
+func (t *thought) looksAnew(o *entity.Entity) bool {
+	m := &t.m.mind
+	x := &m.pursuit
+	switch t.m.Nature.(type) {
+	case *Frog, *Villager: // some of their goals look in every tick
+	default:
+		if t.odd() {
+			return false
+		}
+	}
+	if x.seen+2 < t.w.s.clock {
+		*x = pursuit{} // it has only begun
+	}
+	if x.seen = t.w.s.clock; x.tried {
+		x.tried, x.wait = false, x.wait+7*min(m.failed, mostFailed)
+	}
+	if x.wait--; x.wait > 0 || t.walking() && between(o.Body.Pos, m.goal) < 1 && m.dice.below(10) != 0 || !t.mayLook() {
+		return false
+	}
+	x.tried, x.wait = true, 2+m.dice.below(4)
+	if far := between(o.Body.Pos, t.b.Pos); far > 32*32 {
+		x.wait += 5
+	} else if far > 16*16 {
+		x.wait += 2
+	}
+	return true
+}
 
 // --- fights -------------------------------------------------------------------------------------------------------------
 
@@ -81,7 +113,13 @@ func fightsWith(rank int8, pace float64, when func(*thought) bool, f fighting) g
 }
 
 // begins reports whether a being starts to fight now. o is whom it may fight, or nil.
-func (f *fighting) begins(_ *thought, o *entity.Entity) bool { return o != nil }
+func (f *fighting) begins(t *thought, o *entity.Entity) bool {
+	if o == nil {
+		return false
+	}
+	t.m.mind.pursuit = pursuit{seen: t.w.s.clock}
+	return true
+}
 
 // goesOn reports whether a being that fights still does.
 func (f *fighting) goesOn(_ *thought, o *entity.Entity) bool { return o != nil }
@@ -97,4 +135,12 @@ func (f *fighting) raises(*thought, *entity.Entity) bool { return true }
 // --- walls --------------------------------------------------------------------------------------------------------------
 
 // climbsOn reports whether a being that can climb goes straight to a place in this tick, whatever its way says.
-func (t *thought) climbsOn() (to geom.Vec3, on bool) { return geom.Vec3{}, false }
+func (t *thought) climbsOn() (to geom.Vec3, on bool) {
+	// Behind the end of its way it goes straight on, up the walls.
+	o := t.prey()
+	if o == nil || t.walking() {
+		return geom.Vec3{}, false
+	}
+	t.m.mind.pace = 1
+	return o.Body.Pos, true
+}

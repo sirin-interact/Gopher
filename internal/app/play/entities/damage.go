@@ -52,7 +52,7 @@ type Source struct {
 
 	Critical bool // by a player who falls, or an arrow of a bow that was drawn to the end
 	alone    bool // nobody has shot what hit, so it is to blame itself
-	late     bool // while an earlier hit still protected from it, so that no mob cries out
+	late     bool // while an earlier hit still protected from it, so that no mob cries out, unless a command kills it
 }
 
 // Damage returns a source without anybody to blame.
@@ -434,7 +434,7 @@ func (s *Entities) hurtLiving(e *entity.Entity, l *Living, src Source, amount fl
 	if !alive(e) || l.Dead() && !ends {
 		return true // what the hit has set off has ended it already
 	}
-	if src.late = !fresh; l.Dead() && !s.savedByTotem(e, l, h) {
+	if src.late = !fresh && src.Type != s.Damage(Killed).Type; l.Dead() && !s.savedByTotem(e, l, h) {
 		s.die(s.followed(e), l, src)
 	} else if fresh {
 		s.cry(e, src.Type)

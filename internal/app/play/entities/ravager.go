@@ -20,6 +20,7 @@ const (
 	ravagerRounds   = 0.002 // a smaller change of the speed is none
 	ravagerBites    = 10    // ticks
 	ravagerPause    = 29    // ticks from one bite to the next
+	ravagerAsks     = 20    // ticks from one look whether it can fight to the next
 	ravagerRethinks = 20    // ticks after it has torn something down until it looks for its way again
 	ravagerStep     = 100   // ticks after which it gives up a step of its way
 	ravagerMuses    = 16    // it then goes after nobody for up to twice as many ticks
@@ -48,6 +49,7 @@ type Ravager struct {
 	Raider
 	Bite, Stun, Roar int32
 	tore             bool          // whether it has just torn down what stopped it
+	asked            uint64        // when it last looked whether it can fight
 	again            uint64        // when it looks for its way again, or 0
 	step             geom.BlockPos // of its way
 	held             int32         // ticks since it began that step
@@ -168,12 +170,24 @@ func ravagerCries(s *Entities, e *entity.Entity, _ *Mob, d *deed) { s.play(e, d.
 
 // --- biting -------------------------------------------------------------------------------------------------------------
 
-// ravagerFights makes a ravager stop in the tick in which it bites.
+// ravagerFights makes a ravager stop in the tick in which it bites. It looks only now and then whether there is somebody to go to.
 func ravagerFights(rank int8) goal {
 	g := fightsWith(rank, 1, ravagerSees, fighting{pause: ravagerPause, hit: strikes})
-	fights := g.run
+	begins, fights := g.begin, g.run
+	g.begin = func(t *thought) bool {
+		x := t.m.Nature.(*Ravager)
+		if x.asked != 0 && t.w.s.clock-x.asked < ravagerAsks {
+			return false
+		}
+		x.asked = t.w.s.clock
+		return begins(t)
+	}
 	g.run = func(t *thought) {
-		m, rest := &t.m.mind, t.m.mind.rest
+		m, o := &t.m.mind, t.prey()
+		if o != nil && t.walking() && m.told.since < m.since && between(o.Body.Pos, m.goal) < 1 {
+			m.pursuit.wait = max(m.pursuit.wait, 2) // it looks for no other way
+		}
+		rest := m.rest
 		if fights(t); m.rest > rest {
 			t.m.Nature.(*Ravager).Bite = ravagerBites
 			t.b.Vel = overlay(t.b.Vel, ravagerHalts, 1, ravagerHalts)
