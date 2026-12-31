@@ -892,7 +892,7 @@ func (s *Entities) seatOf(v, rider *entity.Entity, place int) geom.Vec3 {
 		seat = x.seat(v, place, isPlayer(rider))
 	}
 	if m, ok := v.Logic.(*Mob); ok {
-		seat = m.seat(seat, place)
+		seat = s.mountSeat(v, m, seat, place)
 	}
 	grip := s.Types.Info(rider.Type).Grip
 	if full := s.Types.Info(rider.Type).Height; full > 0 {
