@@ -25,30 +25,29 @@ func (s *spline) at(x, y, z int32) float32 {
 	if s.fixed != nil {
 		return *s.fixed
 	}
-	v := s.coordinate.at(x, y, z)
+	return s.mix(s.coordinate.at(x, y, z), func(p *spline) float32 { return p.at(x, y, z) })
+}
 
-	// The last point at or before the place.
-	i := 0
+// mix returns the value of the curve at v. value gives that of the spline at a point.
+func (s *spline) mix(v float32, value func(*spline) float32) float32 {
+	i := 0 // the last point at or before v
 	for k := range s.points {
 		if s.points[k].location <= v {
 			i = k
 		}
 	}
-
-	// Before the first point and after the last one the spline is a straight line.
-	if v < s.points[0].location || i == len(s.points)-1 {
-		p := s.points[i]
-		w := p.value.at(x, y, z)
+	if v < s.points[0].location || i == len(s.points)-1 { // a straight line leads away from both ends
+		p := &s.points[i]
+		w := value(p.value)
 		if p.derivative == 0 {
 			return w
 		}
 		return w + float32(p.derivative*(v-p.location))
 	}
-
-	l, h := s.points[i], s.points[i+1]
-	span := float32(h.location - l.location)
-	t := float32(v-l.location) / span
-	p, q := l.value.at(x, y, z), h.value.at(x, y, z)
+	l, h := &s.points[i], &s.points[i+1]
+	span := h.location - l.location
+	t := (v - l.location) / span
+	p, q := value(l.value), value(h.value)
 	a := float32(l.derivative*span) - (q - p)
 	b := float32(-h.derivative*span) + (q - p)
 	return mixV(t, p, q) + float32(float32(t*(1-t))*mixV(t, a, b))

@@ -90,9 +90,9 @@ func (is *islands) at(x, y, z int32) float32 {
 		for j := int64(-12); j <= 12; j++ {
 			a, b := cx+i, cz+j
 			if a*a+b*b > 4096 && n.get(float64(a), float64(b)) < float64(float32(-0.9)) {
-				size := float32(math.Mod(float64(float32(absCell(a))*3439+float32(absCell(b))*147), 13)) + 9
+				size := float32(math.Mod(float64(float32(float32(absCell(a))*3439)+float32(float32(absCell(b))*147)), 13)) + 9
 				dx, dz := float32(rx-i*2), float32(rz-j*2)
-				best = max(best, clamp(float32(100-float32(math.Sqrt(float64(dx*dx+dz*dz)))*size), -100, 80))
+				best = max(best, clamp(float32(100-float32(math.Sqrt(float64(float32(dx*dx)+float32(dz*dz))))*size), -100, 80))
 			}
 		}
 	}

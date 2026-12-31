@@ -219,6 +219,8 @@ func constValue(n node) (float32, bool) {
 		return float32(c), true
 	case blendAlpha: // a weight that is always one
 		return 1, true
+	case blendOffset:
+		return 0, true
 	}
 	return 0, false
 }

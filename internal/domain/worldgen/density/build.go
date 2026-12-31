@@ -18,7 +18,8 @@ type node interface {
 // Function is a density function of a data pack. A Function may be used by many
 // goroutines at the same time.
 type Function struct {
-	node node
+	node   node
+	traits map[node]trait // of the node and all below it
 }
 
 // At returns the value of the function at a block.
@@ -113,7 +114,9 @@ func (b *Builder) Function(json []byte) (*Function, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Function{node: n}, nil
+	f := &Function{node: n, traits: map[node]trait{}}
+	inspect(n, f.traits)
+	return f, nil
 }
 
 // parseState is what one reading of a function keeps: the references that are
