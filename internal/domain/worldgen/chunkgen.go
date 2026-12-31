@@ -79,9 +79,10 @@ type OverworldBiomes struct {
 // GeneratorConfig fully describes an Overworld generator instance.
 type GeneratorConfig struct {
 	Seed     int64
-	MinY     int32 // e.g. -64
-	Height   int32 // e.g. 384 (must be a multiple of 16)
-	SeaLevel int32 // e.g. 63
+	Shield   *SeedShield // optional; if nil, defaults to NewSeedShield(Seed, SeedShieldConfig{}) (Anti-SeedCracker ON)
+	MinY     int32       // e.g. -64
+	Height   int32       // e.g. 384 (must be a multiple of 16)
+	SeaLevel int32       // e.g. 63
 
 	Blocks ChunkBlocks
 	Biomes OverworldBiomes
@@ -132,9 +133,10 @@ func (s *chunkScratch) reset() {
 
 // ChunkGenerator is an immutable Overworld chunk generator.
 type ChunkGenerator struct {
-	cfg   GeneratorConfig
-	prog  *DensityProgram
-	rtree *BiomeRTree
+	cfg    GeneratorConfig
+	shield *SeedShield
+	prog   *DensityProgram
+	rtree  *BiomeRTree
 
 	temp    *NormalNoise
 	hum     *NormalNoise
@@ -155,24 +157,30 @@ func NewOverworldGenerator(cfg GeneratorConfig) (*ChunkGenerator, error) {
 		return nil, fmt.Errorf("worldgen: height %d must be > 0 and a multiple of 16", cfg.Height)
 	}
 
-	// Addressable positional fork: FromHashOf returns a value, NewNormalNoise
-	// wants a pointer, so bind it to a local variable first.
-	seedRng := NewXoroshiro(cfg.Seed)
-	pos := seedRng.ForkPositional()
+	shield := cfg.Shield
+	if shield == nil {
+		shield = NewSeedShield(cfg.Seed, SeedShieldConfig{})
+	}
+	biomePos := shield.DerivePositional(DomainBiome)
+	terrainPos := shield.DerivePositional(DomainTerrain)
 
-	mkNoise := func(name string, firstOctave int, amps []float64) *NormalNoise {
-		r := pos.FromHashOf(name)
+	mkBiomeNoise := func(name string, firstOctave int, amps []float64) *NormalNoise {
+		r := biomePos.FromHashOf(name)
+		return NewNormalNoise(&r, firstOctave, amps)
+	}
+	mkTerrainNoise := func(name string, firstOctave int, amps []float64) *NormalNoise {
+		r := terrainPos.FromHashOf(name)
 		return NewNormalNoise(&r, firstOctave, amps)
 	}
 
-	temp := mkNoise("temperature", -10, []float64{1.5, 0, 1, 0, 0, 0})
-	hum := mkNoise("humidity", -8, []float64{1, 1, 0, 0, 0, 0})
-	cont := mkNoise("continentalness", -9, []float64{1, 1, 2, 2, 2, 1, 1, 1, 1})
-	ero := mkNoise("erosion", -9, []float64{1, 1, 0, 1, 1})
-	wei := mkNoise("weirdness", -7, []float64{1, 2, 1, 0, 0, 0})
-	base3d := mkNoise("base3d", -6, []float64{1, 1, 1, 1})
-	cave := mkNoise("cave", -7, []float64{0.5, 1, 2, 1, 2, 1})
-	surface := mkNoise("surface", -6, []float64{1, 1, 1})
+	temp := mkBiomeNoise("temperature", -10, []float64{1.5, 0, 1, 0, 0, 0})
+	hum := mkBiomeNoise("humidity", -8, []float64{1, 1, 0, 0, 0, 0})
+	cont := mkBiomeNoise("continentalness", -9, []float64{1, 1, 2, 2, 2, 1, 1, 1, 1})
+	ero := mkBiomeNoise("erosion", -9, []float64{1, 1, 0, 1, 1})
+	wei := mkBiomeNoise("weirdness", -7, []float64{1, 2, 1, 0, 0, 0})
+	base3d := mkTerrainNoise("base3d", -6, []float64{1, 1, 1, 1})
+	cave := mkTerrainNoise("cave", -7, []float64{0.5, 1, 2, 1, 2, 1})
+	surface := mkTerrainNoise("surface", -6, []float64{1, 1, 1})
 
 	noises := map[string]*NormalNoise{
 		"temperature":      temp,
@@ -244,6 +252,7 @@ func NewOverworldGenerator(cfg GeneratorConfig) (*ChunkGenerator, error) {
 		ero:     ero,
 		wei:     wei,
 		surface: surface,
+		shield:  shield,
 		stride:  stride,
 	}
 
@@ -666,7 +675,7 @@ func (g *ChunkGenerator) fillSection(p geom.ChunkPos, sc *chunkScratch, secIdx i
 								continue
 							}
 							if worldY <= minY+4 {
-								if BlockPosHash(baseWX+int32(lx), worldY, worldZ)&3 == 0 {
+								if g.shield.BedrockHash(baseWX+int32(lx), worldY, worldZ)&3 == 0 {
 									dst[idx] = blocks.Bedrock
 									stoneDepth[colIdx]++
 									d += xStep
@@ -701,7 +710,7 @@ func (g *ChunkGenerator) fillSection(p geom.ChunkPos, sc *chunkScratch, secIdx i
 								dst[idx] = subSurfaceBlock(bio, blocks, biomes)
 							case worldY < 0:
 								dst[idx] = blocks.Deepslate
-							case worldY < 8 && BlockPosHash(baseWX+int32(lx), worldY, worldZ)&7 < int64(8-worldY):
+							case worldY < 8 && g.shield.BedrockHash(baseWX+int32(lx), worldY, worldZ)&7 < uint64(8-worldY):
 								dst[idx] = blocks.Deepslate
 							default:
 								dst[idx] = blocks.Stone
@@ -854,4 +863,30 @@ func (g *ChunkGenerator) GenerateIntoBuffers(p geom.ChunkPos, blocks []uint16, b
 	}
 
 	g.pool.Put(sc)
+}
+
+// BiomeAt returns the Overworld biome ID at block coordinates (x, z) using the
+// 6D climate R-Tree. Safe for concurrent use and allocation free.
+func (g *ChunkGenerator) BiomeAt(x, z int32) uint16 {
+	id, _ := g.BiomeAtWithHint(x, z, -1)
+	return id
+}
+
+// BiomeAtWithHint returns the Overworld biome ID at (x, z) reusing the prior
+// R-Tree leaf hint for spatial coherence (ideal for spiral /locate biome).
+func (g *ChunkGenerator) BiomeAtWithHint(x, z int32, hint int32) (uint16, int32) {
+	fx, fz := float64(x), float64(z)
+	t := g.temp.Sample(fx, 0, fz)
+	h := g.hum.Sample(fx, 0, fz)
+	c := g.cont.Sample(fx, 0, fz)
+	e := g.ero.Sample(fx, 0, fz)
+	w := g.wei.Sample(fx, 0, fz)
+	s := g.surface.Sample(fx, 64.0, fz)
+	depth := c*0.85 + s*0.15
+	if depth > 1.0 {
+		depth = 1.0
+	} else if depth < -1.0 {
+		depth = -1.0
+	}
+	return g.rtree.SearchWithHint(NewClimateTarget(t, h, c, e, depth, w), hint)
 }

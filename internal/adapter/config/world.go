@@ -7,7 +7,8 @@ import (
 
 // World is what paper-world-defaults.yml and the paper-world.yml of one world say together.
 type World struct {
-	AntiXray AntiXray
+	AntiXray      AntiXray
+	AntiSeedCrack bool // cryptographic seed isolation for worldgen (default true)
 
 	ViewDistance, SimulationDistance int
 	AutoSaveInterval                 int // ticks, 0 for never
@@ -295,6 +296,7 @@ func (s *settings) world(server Properties) World {
 			UpdateRadius: s.number("anticheat.anti-xray.update-radius", 2, 0, 2),
 			Permission:   s.flag("anticheat.anti-xray.use-permission", false),
 		},
+		AntiSeedCrack: s.flag("anticheat.anti-seed-crack.enabled", true),
 
 		ViewDistance:       s.distance("chunks.view-distance", server.ViewDistance, 2),
 		SimulationDistance: s.distance("chunks.simulation-distance", server.SimulationDistance, 0),

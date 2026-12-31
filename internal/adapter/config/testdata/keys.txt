@@ -118,6 +118,7 @@ honoured world anticheat.anti-xray.max-block-height 3
 honoured world anticheat.anti-xray.replacement-blocks [dirt]
 honoured world anticheat.anti-xray.update-radius 1
 honoured world anticheat.anti-xray.use-permission true
+honoured world anticheat.anti-seed-crack.enabled false
 honoured world chunks.auto-save-interval 3
 honoured world chunks.simulation-distance 3
 honoured world chunks.view-distance 3

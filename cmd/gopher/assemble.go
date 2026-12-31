@@ -29,6 +29,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/login"
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/wire"
 	"github.com/sirin-interact/gopher/internal/adapter/store"
+	"github.com/sirin-interact/gopher/internal/adapter/worldgen"
 	"github.com/sirin-interact/gopher/internal/app/cmds"
 	"github.com/sirin-interact/gopher/internal/app/game"
 	"github.com/sirin-interact/gopher/internal/app/out"
@@ -390,6 +391,27 @@ func (s *site) rules(f *archive, c *config.Config) (game.Options, error) {
 	if err != nil {
 		return game.Options{}, err
 	}
+	terrain := watchLand(s.helper)
+	if os.Getenv("GOPHER_NATIVE_WORLDGEN") == "1" {
+		var seed int64
+		if c.Seed != nil {
+			seed = *c.Seed
+		}
+		native, err := worldgen.New(worldgen.Options{
+			Seed:          seed,
+			Data:          s.data,
+			AntiSeedCrack: main.AntiSeedCrack,
+			Carve:         true,
+			Decorate:      true,
+			Fallback:      terrain,
+		})
+		if err != nil {
+			s.log.Warnf("native worldgen unavailable, falling back to helper: %v", err)
+		} else {
+			terrain = native
+			s.log.Infof("native Go worldgen enabled (anti-seed-crack=%v)", main.AntiSeedCrack)
+		}
+	}
 	o := game.Options{
 		Engine: s.server.Engine(), Stop: func() { s.server.Stop(server.Command) }, Restart: s.restart, Reload: s.reload, Clock: clock.Now, Pool: s.pool, Background: s.background,
 		Workers: s.helpers, Slots: s.arena, Log: s.log, Version: buildinfo.String(), Newer: s.newer, Data: s.data,
@@ -404,7 +426,7 @@ func (s *site) rules(f *archive, c *config.Config) (game.Options, error) {
 			Tabs: session.Spam(c.TabLimit), Recipes: session.Spam(c.RecipeLimit), NoLegacy: !c.OldStatus, Doors: c.Doors,
 			Full: c.Kick.ServerFull, NotWhitelisted: c.Kick.Whitelist, Flying: c.Kick.FlyingPlayer, FlyingVehicle: c.Kick.FlyingVehicle, Closed: c.Kick.Shutdown,
 		},
-		World: lands.world, Terrain: watchLand(s.helper), Closed: map[key.Key]bool{nether: !c.Nether, theEnd: !c.End},
+		World: lands.world, Terrain: terrain, Closed: map[key.Key]bool{nether: !c.Nether, theEnd: !c.End},
 		SendRate: chunkRate(c), MakeRate: float32(max(c.MakeRate, 0)), Chained: c.NeighborUpdates, Frozen: frozen(c), SaveEvery: autosave,
 		Mode: c.Gamemode, ForceMode: c.ForceGamemode, OpLevel: c.OpLevel, FunctionLevel: &c.FunctionLevel,
 		SpawnProtection: c.SpawnProtection, BonusChest: s.line.BonusChest, NoCollisions: !c.PlayerCollisions, QuietConsole: !c.TellConsole, QuietRemote: !c.TellRemote,
