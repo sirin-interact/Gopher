@@ -65,6 +65,7 @@ type mind struct {
 	muses   uint64 // tick until which a ravager that has given up its way goes after nobody
 
 	stomps stomping
+	brain  brain // of those that have one
 
 	door     geom.BlockPos // that it has opened
 	ajar     int32         // ticks until it closes that
@@ -464,6 +465,20 @@ func (t *thought) walk(to geom.Vec3, pace float64, reach int32) bool {
 	}
 	t.looked = t.looked || looked
 	return found
+}
+
+// detours is walk for a being that stays on its old way when the new one does not get there.
+func (t *thought) detours(to geom.Vec3, pace float64, reach int32) bool {
+	m, w, planned := &t.m.mind, t.w, len(t.m.deeds)
+	was := *m
+	m.way = w.spare[:0]
+	if t.walk(to, pace, reach) {
+		w.spare = was.way
+		return true
+	}
+	was.toll, w.spare = m.toll, m.way
+	*m, t.m.deeds = was, t.m.deeds[:planned]
+	return false
 }
 
 // foothold returns where a way begins: in the block that the middle of a being is in. A wide one that has nothing below that begins where one

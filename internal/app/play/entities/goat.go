@@ -1,6 +1,8 @@
 package entities
 
 import (
+	"math"
+
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
@@ -11,12 +13,15 @@ import (
 type Goat struct {
 	screams bool
 
-	ready       bool  // the pauses have begun
 	leaps, rams int32 // ticks until it may leap and ram again
 	phase       goatPhase
-	left        int32     // ticks of the phase
-	to, way     geom.Vec3 // where it leaps or runs to, and the direction of a run
+	left        int32         // ticks of the phase
+	to, way     geom.Vec3     // where it leaps or runs to, and its speed in a leap or the direction of a run
+	from        geom.BlockPos // where it lowers its head
+	began       geom.Vec3     // where it began to run, and then where it was when it hit somebody
+	looked      bool          // it has looked for somebody to ram
 	victim      entity.ID
+	ran         bool      // since it lowered its head
 	sent        entity.ID // whom somebody wants it to ram next, whatever it thinks of that
 }
 
@@ -26,6 +31,7 @@ const (
 	goatIdle goatPhase = iota
 	goatCrouches
 	goatFlies
+	goatNears  // the place where it lowers its head
 	goatLowers // its head
 	goatRuns
 )
@@ -37,43 +43,48 @@ const (
 	goatLeapt   = "minecraft:long_jump_cooling_down"
 	goatRammed  = "minecraft:ram_cooldown_ticks"
 
+	goatHorned   = 775 // protocol from which on kids have horns
 	goatHornless = 0.1 // share of the grown ones that miss a horn
 
-	goatPause = 600 // ticks between two leaps, and at most as many again
-	goatHigh  = 10  // blocks that it leaps up
-	goatDeep  = 5   // blocks that it leaps down
-	goatWide  = 5
-	goatTries = 20
+	goatWalks = 0.57 // share of its pauses that end with a walk
+
+	goatLasts    = 2   // ticks that each pause takes longer than its number says
+	goatPause    = 600 // ticks between two leaps, and at most as many again
+	goatRethinks = 300 // the same when it has found no place to leap to
+	goatWide     = 5   // blocks to each side, up and down that it leaps
+	goatReady    = 40  // ticks before a leap
+	goatShort    = 0.5 // blocks from the middle of a place to which its leap is reckoned, and above it
+	goatEases    = 0.95
+	goatLands    = 0.1 // share of its speed that is left on the ground
+	goatLoud     = 2   // volume of its landing
 )
+
+var goatSteep = [...]float64{65 * math.Pi / 180, 70 * math.Pi / 180, 75 * math.Pi / 180, 80 * math.Pi / 180}
 
 // goatLouder are the shares of screaming children, by the number of parents that scream.
 var goatLouder = [...]float64{screamers, 0.51, 1}
 
 // Estimates.
 const (
-	goatSafe     = 10 // damage of a fall that it does not feel
-	goatReady    = 40 // ticks before a leap
-	goatLeast    = 2  // blocks that a leap goes
-	goatOver     = 0.5
-	goatLeap     = 0.42 // least speed upwards of a leap
-	goatStrength = 2.0  // the most
-	goatSteeper  = 0.2
+	goatSafe     = 10  // damage of a fall that it does not feel
+	goatFastest  = 1.5 // blocks per tick of a leap
 	goatAirborne = 100 // most ticks in the air
+	goatTries    = 20  // places that it thinks about before a leap
 )
 
 func goatKind() *species {
 	k := animal("goat", 2, 1.25, 1.25, "minecraft:goat_food")
 	k.nature = func() nature { return &Goat{} }
+	k.brained(goatWalks, false, temptedNear, 2)
 	k.goals = append(k.goals, goatRams(4), goatLeaps(4))
-	k.act, k.uses, k.sound = goatWaits, goatMilk, goatSound
+	k.act, k.moves, k.uses, k.sound, k.smacks = goatWaits, goatMoves, goatMilk, goatSound, true
 	k.spawns, k.born, k.bears = onBlocks("minecraft:goats_spawnable_on"), goatBorn, goatBears
-	k.soft = goatSafe
+	k.soft, k.grows = goatSafe, goatGrows
 	return k
 }
 
 func (x *Goat) load(_ *Entities, _ *entity.Entity, c *nbt.Compound) {
-	x.leaps, x.rams = number(farmMemory(c, goatLeapt), "value", 0), number(farmMemory(c, goatRammed), "value", 0)
-	x.ready = x.leaps > 0 || x.rams > 0
+	x.leaps, x.rams = goatRecalls(c, goatLeapt), goatRecalls(c, goatRammed)
 }
 
 func (x *Goat) save(_ *Entities, c *nbt.Compound) {
@@ -83,30 +94,54 @@ func (x *Goat) save(_ *Entities, c *nbt.Compound) {
 
 func goatRemembers(c *nbt.Compound, name string, left int32) {
 	if left > 0 {
-		farmRemembers(c, name, nbt.NewCompound().Put("value", left))
+		farmRemembers(c, name, nbt.NewCompound().Put("value", left-1))
 	} else {
 		farmRemembers(c, name, nil)
 	}
 }
 
+// goatRecalls returns the ticks of a saved pause, which is still there for a tick when it is at 0.
+func goatRecalls(c *nbt.Compound, name string) int32 {
+	left := number(farmMemory(c, name), "value", -1)
+	return max(left+1, 0)
+}
+
 func (x *Goat) show(_ *Entities, e *entity.Entity) { x.screams, _ = e.Extra.Bool(goatScreams) }
 
+// rests draws the pauses with which the life of a goat begins.
+func (x *Goat) rests(d dice) { x.leaps, x.rams = goatPause+d.below(goatPause), x.goatRest(&d) }
+
 func goatBorn(s *Entities, e *entity.Entity, m *Mob, b *birth) {
-	s.farmLitter(e, b)
-	e.Extra.PutBool(goatLeft, true).PutBool(goatRight, true)
+	s.farmGroup(e, b, farmBabies)
+	m.Nature.(*Goat).rests(dice(s.rand.Uint64()))
+	horns := !m.Baby() || s.goatKidsHorned()
+	e.Extra.PutBool(goatLeft, horns).PutBool(goatRight, horns)
 	if !m.Baby() && s.rand.Float64() < goatHornless {
 		e.Extra.PutBool([...]string{goatLeft, goatRight}[s.rand.IntN(2)], false)
 	}
 }
 
 func goatBears(s *Entities, child, a, b *entity.Entity) {
+	child.Logic.(*Mob).Nature.(*Goat).rests(dice(s.rand.Uint64()))
 	n := 0
 	for _, e := range [...]*entity.Entity{a, b} {
 		if loud, _ := e.Extra.Bool(goatScreams); loud {
 			n++
 		}
 	}
-	child.Extra.PutBool(goatScreams, s.rand.Float64() < goatLouder[n]).PutBool(goatLeft, true).PutBool(goatRight, true)
+	horns := s.goatKidsHorned()
+	child.Extra.PutBool(goatScreams, s.rand.Float64() < goatLouder[n]).PutBool(goatLeft, horns).PutBool(goatRight, horns)
+}
+
+// goatKidsHorned reports whether kids have horns from their birth on. In older versions they grow when a kid does.
+func (s *Entities) goatKidsHorned() bool { return s.data.Version.Protocol >= goatHorned }
+
+func goatGrows(s *Entities, e *entity.Entity, _ *Mob) {
+	if !s.goatKidsHorned() {
+		e.Extra.PutBool(goatLeft, true).PutBool(goatRight, true)
+		s.mark(e, "Goat", "DATA_HAS_LEFT_HORN", true)
+		s.mark(e, "Goat", "DATA_HAS_RIGHT_HORN", true)
+	}
 }
 
 func goatMilk(s *Entities, c *click) (done, swings bool) {
@@ -131,28 +166,24 @@ func goatSound(m *Mob, sound string) (name key.Key, volume, pitch float32) {
 
 // goatWaits counts the ticks until a goat leaps and rams again.
 func goatWaits(t *thought) {
-	x, d := t.m.Nature.(*Goat), &t.m.mind.dice
-	if !x.ready {
-		x.ready, x.leaps, x.rams = true, goatPause+d.below(goatPause), x.goatRest(d)
-	}
+	x := t.m.Nature.(*Goat)
 	x.leaps, x.rams = max(x.leaps-1, 0), max(x.rams-1, 0)
 }
 
 // --- leaps --------------------------------------------------------------------------------------------------------------
 
-// goatLeaps takes a goat onto ledges that no way leads to.
+// goatLeaps takes a goat across gaps and onto ledges.
 func goatLeaps(rank int8) goal {
 	return goal{rank: rank, uses: walks | looks | jumps, each: true, begin: func(t *thought) bool {
 		x := t.m.Nature.(*Goat)
-		if x.leaps > 0 || !t.goatMay() || t.farmStandsOn() == honey {
+		if x.leaps > 0 || t.walking() || !t.goatMay() {
 			return false
 		}
-		x.leaps = goatPause
-		to, ok := t.goatLedge()
-		if !ok {
+		if t.farmStandsOn() == honey || !t.goatLedge(x) {
+			x.leaps = goatLasts + goatRethinks + t.m.mind.dice.below(goatRethinks)
 			return false
 		}
-		x.to, x.phase, x.left = to, goatCrouches, goatReady
+		x.phase, x.left = goatCrouches, goatReady
 		t.halt()
 		return true
 	}, stay: func(t *thought) bool {
@@ -165,81 +196,98 @@ func goatLeaps(rank int8) goal {
 		x.left--
 		switch {
 		case x.phase == goatCrouches && x.left <= 0:
-			x.phase, x.left = goatIdle, 0
-			if v, ok := t.goatArc(x.to); ok && t.b.OnGround {
+			if x.phase = goatIdle; t.b.OnGround {
 				x.phase, x.left = goatFlies, goatAirborne
-				t.b.Rot.Yaw = yawTo(geom.Vec3{X: x.to.X - t.b.Pos.X, Z: x.to.Z - t.b.Pos.Z})
-				t.plan(deed{do: goatTakesOff, at: v})
+				t.b.Vel, t.b.Rot.Yaw, t.b.OnGround = x.way, turned(geom.Rot{Yaw: yawTo(x.way)}).Yaw, false
+				t.plan(deed{do: goatTakesOff})
 			}
-		case x.phase == goatFlies && (x.left <= 0 || x.left < goatAirborne-2 && t.b.OnGround || t.m.fluids.Water > 0):
-			// It stands up at once, before it slides into a wall that is close by.
-			x.phase, t.b.Vel.X, t.b.Vel.Z = goatIdle, 0, 0
-			t.plan(deed{do: goatLands})
+		case x.phase == goatFlies && (x.left <= 0 || x.left < goatAirborne-1 && t.b.OnGround || t.m.fluids.Water > 0):
+			x.phase, t.b.Vel.X, t.b.Vel.Z = goatIdle, t.b.Vel.X*goatLands, t.b.Vel.Z*goatLands
+			t.plan(deed{do: goatTouchesDown})
 		}
 	}, end: func(t *thought) {
 		x := t.m.Nature.(*Goat)
-		x.phase, x.leaps = goatIdle, goatPause+t.m.mind.dice.below(goatPause)
-		t.plan(deed{do: goatLands})
+		if x.phase == goatFlies {
+			t.plan(deed{do: goatTouchesDown})
+		}
+		x.phase, x.leaps = goatIdle, goatLasts+goatPause+t.m.mind.dice.below(goatPause)
 	}}
 }
 
-// goatLedge picks a place around that a leap reaches.
-func (t *thought) goatLedge() (to geom.Vec3, ok bool) {
-	d, f, here := &t.m.mind.dice, t.w.paths, blockAt(t.b.Pos)
-	for range goatTries {
-		dx, dz := d.spread(goatWide), d.spread(goatWide)
-		if max(dx, -dx, dz, -dz) < goatLeast {
-			continue
-		}
-		p := f.Ground(geom.BlockPos{X: here.X + dx, Y: here.Y + d.below(goatHigh+goatDeep+1) - goatDeep, Z: here.Z + dz}, goatHigh)
-		if p.Y > here.Y+goatHigh || p.Y < here.Y-goatDeep || !f.Stands(p) || t.m.kind.costs[f.Kind(p)] != 0 {
-			continue
-		}
-		to = middle(p)
-		to.Y = f.Floor(p)
-		if _, ok = t.goatArc(to); ok {
-			return to, true
-		}
+// goatMoves lets a goat fly without losing speed to the air.
+func goatMoves(t *thought, g gait) bool {
+	if t.m.Nature.(*Goat).phase != goatFlies || t.b.OnGround || t.m.fluids.Water > 0 {
+		return t.stride(g, &t.drift)
 	}
-	return to, false
+	able := t.m.power(&t.w.s.known)
+	traits := entity.Traits{Stance: t.w.s.feet(t.e, &t.m.Living), Gravity: able.gravity, Drag: float32(airDrag), Step: float32(able.step), Living: true}
+	if !t.step(&t.drift, &traits, false) {
+		return false
+	}
+	t.b.Vel.Y -= able.gravity
+	return true
 }
 
-// goatArc returns the speed that takes a goat to a place through the air, and whether nothing is in its way.
-func (t *thought) goatArc(to geom.Vec3) (v geom.Vec3, ok bool) {
-	b, gravity := t.b, t.m.power(&t.w.s.known).gravity
-	if gravity <= 0 || !t.w.space.Free(b.Size.At(to), entity.Stance{}) {
-		return v, false
-	}
-	rise := to.Y - b.Pos.Y
-	for up := goatLeap; up <= goatStrength; up += goatSteeper {
-		if leapHeight(up, gravity) < max(rise, 0)+goatOver {
+// goatLedge picks a place around that a leap reaches and that a goat cannot simply walk to, more often one that is far away.
+func (t *thought) goatLedge(x *Goat) bool {
+	d, f, here := &t.m.mind.dice, t.w.paths, blockAt(t.b.Pos)
+	for range goatTries {
+		p := geom.BlockPos{X: here.X + d.spread(goatWide), Y: here.Y + goatWide, Z: here.Z + d.spread(goatWide)}
+		if d.below(2*goatWide*goatWide) >= flatly(here, p) {
 			continue
 		}
-		n, y, falls := 0, 0.0, up
-		speed, sum := 1.0, 0.0 // sideways
-		for ; n < goatAirborne && (falls > 0 || y > rise); n++ {
-			y, sum = y+falls, sum+speed
-			falls, speed = (falls-gravity)*airDrag, speed*float64(legDrag)
+		for ; p.Y >= here.Y-goatWide; p.Y-- {
+			if !f.Stands(p) || t.m.kind.costs[f.Kind(p)] != 0 || t.frogWalks(here, p) {
+				continue
+			}
+			if v, ok := t.goatArc(p); ok {
+				x.to, x.way = middle(p), v
+				return true
+			}
 		}
-		v = geom.Vec3{X: (to.X - b.Pos.X) / sum, Y: up, Z: (to.Z - b.Pos.Z) / sum}
-		if n < goatAirborne && t.goatFlight(v, n, gravity) {
+	}
+	return false
+}
+
+// goatArc returns the speed that takes a goat to a place at one of the angles of goats, if nothing is in its way.
+func (t *thought) goatArc(p geom.BlockPos) (v geom.Vec3, ok bool) {
+	to, gravity := middle(p), t.m.power(&t.w.s.known).gravity
+	to.Y = t.w.paths.Floor(p)
+	if gravity <= 0 || !t.w.space.Free(t.b.Size.At(to), entity.Stance{}) {
+		return v, false
+	}
+	d := geom.Vec3{X: to.X - t.b.Pos.X, Y: to.Y - t.b.Pos.Y, Z: to.Z - t.b.Pos.Z}
+	far, first := math.Hypot(d.X, d.Z), t.m.mind.dice.below(int32(len(goatSteep)))
+	way, rise := far-goatShort, d.Y+goatShort
+	for i := range goatSteep {
+		sin, cos := math.Sincos(goatSteep[(int(first)+i)%len(goatSteep)])
+		over := way*sin/cos - rise
+		if way <= 0 || over <= 0 {
+			continue
+		}
+		speed := goatEases * math.Sqrt(gravity*way*way/(2*cos*cos*over))
+		v = geom.Vec3{X: d.X / far * speed * cos, Y: speed * sin, Z: d.Z / far * speed * cos}
+		if speed <= goatFastest && t.goatFlight(v, to.Y, gravity) {
 			return v, true
 		}
 	}
 	return v, false
 }
 
-// goatFlight reports whether a goat may fly for so many ticks without touching anything.
-func (t *thought) goatFlight(v geom.Vec3, ticks int, gravity float64) bool {
-	at, size := t.b.Pos, t.b.Size
-	for ; ticks > 1; ticks-- {
+// goatFlight reports whether a goat may fly up to where it comes down without touching anything.
+func (t *thought) goatFlight(v geom.Vec3, floor, gravity float64) bool {
+	at := t.b.Pos
+	for range goatAirborne {
 		next := plus(at, v)
-		if !t.w.space.Free(goatSweep(size, at, next), entity.Stance{}) {
+		if v.Y < 0 && next.Y <= floor {
+			return true
+		}
+		if !t.w.space.Free(goatSweep(t.b.Size, at, next), entity.Stance{}) {
 			return false
 		}
-		at, v = next, overlay(geom.Vec3{X: v.X, Y: v.Y - gravity, Z: v.Z}, float64(legDrag), airDrag, float64(legDrag))
+		at, v.Y = next, v.Y-gravity
 	}
-	return true
+	return false
 }
 
 // goatSweep returns the space that a body takes up on a straight way.
@@ -251,11 +299,12 @@ func goatSweep(size entity.Size, from, to geom.Vec3) geom.AABB {
 	}
 }
 
-func goatTakesOff(s *Entities, e *entity.Entity, m *Mob, d *deed) {
-	s.play(e, m.Nature.(*Goat).voice("long_jump"), 1, 1, true)
+func goatTakesOff(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
+	s.farmTells(e, m.Nature.(*Goat).voice("long_jump"), 1, 1)
 	s.poses(e, m, s.Types.Pose("long_jumping"))
-	edit(e, func(b *entity.Body) { b.OnGround = false })
-	s.SetVelocity(e, d.at)
 }
 
-func goatLands(s *Entities, e *entity.Entity, m *Mob, _ *deed) { s.poses(e, m, s.known.standing) }
+func goatTouchesDown(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
+	s.farmTells(e, "minecraft:entity.goat.step", goatLoud, 1)
+	s.poses(e, m, s.known.standing)
+}

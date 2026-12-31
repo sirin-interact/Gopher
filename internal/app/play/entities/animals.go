@@ -32,8 +32,11 @@ func (s *Entities) SetGrowth(e *entity.Entity, ticks int32) {
 		return
 	}
 	was := m.Baby()
-	if m.Growth = ticks; was != m.Baby() {
-		s.resize(e, m)
+	if m.Growth = ticks; was == m.Baby() {
+		return
+	}
+	if s.resize(e, m); was && m.kind != nil && m.kind.grows != nil {
+		m.kind.grows(s, e, m)
 	}
 }
 
@@ -467,7 +470,12 @@ func (s *Entities) interact(p *Player, e *entity.Entity, t Touch) bool {
 			return true
 		}
 	case s.isItem(st, "minecraft:bucket") && s.Types.Info(e.Type).Is("AbstractCow") && !m.Baby():
-		return s.milk(p, e, slot, s.one("minecraft:milk_bucket"), "minecraft:entity.cow.milk")
+		full := s.one("minecraft:milk_bucket")
+		if full.Count <= 0 {
+			return false
+		}
+		s.playExcept(e, "minecraft:entity.cow.milk", 1, 1, p.Entity) // whose client plays it by itself
+		return s.swap(p, slot, full)
 	case s.isItem(st, "minecraft:bowl") && s.Types.Info(e.Type).Is("MushroomCow") && !m.Baby():
 		if stew := s.brew(e); stew.Count > 0 {
 			return s.milk(p, e, slot, stew, "minecraft:entity.mooshroom.suspicious_milk")
@@ -499,7 +507,9 @@ func (s *Entities) feed(e *entity.Entity, m *Mob, costs *price) bool {
 	case m.Growth == 0 && m.kind.breeds && s.court(e, costs):
 	case m.Baby() && !s.locked(e) && costs.paid():
 		s.ages(e, m, -m.Growth/perSecond/mealShare)
-		m.thriving = thrives
+		if m.thriving == 0 {
+			m.thriving = thrives
+		}
 	default:
 		return false
 	}
@@ -521,13 +531,24 @@ func (t *thought) thrives() {
 		}
 		m.thriving--
 	}
+	if m := t.m; m.dusted > 0 {
+		if m.dusted%dandelionGap == 0 {
+			t.plan(deed{do: dandelionDusts})
+		}
+		m.dusted--
+	}
 }
 
 func looksWell(s *Entities, e *entity.Entity, _ *Mob, _ *deed) {
+	s.sparkles(e, "minecraft:happy_villager")
+}
+
+// sparkles shows a particle somewhere around a being.
+func (s *Entities) sparkles(e *entity.Entity, particle key.Key) {
 	b := &e.Body
 	wide, high := float64(b.Size.Width), float64(b.Size.Height)
 	at := geom.Vec3{X: b.Pos.X + wide*(2*s.rand.Float64()-1), Y: b.Pos.Y + 0.5 + high*s.rand.Float64(), Z: b.Pos.Z + wide*(2*s.rand.Float64()-1)}
-	s.env.Audience.Near(s.Level(e), at, particleReach, nil, &out.Particles{Type: s.data.ID(particleTypes, "minecraft:happy_villager"), At: at, Count: 1})
+	s.env.Audience.Near(s.Level(e), at, particleReach, nil, &out.Particles{Type: s.data.ID(particleTypes, particle), At: at, Count: 1})
 }
 
 func (s *Entities) milk(p *Player, e *entity.Entity, slot int, full item.Stack, sound key.Key) bool {
