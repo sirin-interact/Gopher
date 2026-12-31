@@ -146,7 +146,7 @@ func (t *thought) dozes() bool {
 	if set.Beyond <= 0 {
 		return false
 	}
-	if w.guarded(&t.e.Body, set.Beyond) || t.busy() {
+	if w.guarded(&t.e.Body, set.Beyond) || t.busy() || t.arriving() {
 		m.awake = now + 1
 		return false
 	}

@@ -187,6 +187,7 @@ type Entities struct {
 	tracks    map[registry.State]*track
 	carriers  []registry.ID               // entity types that carry something
 	buckets   map[registry.ID]registry.ID // items that beings of a type fit into
+	customs   customs                     // of villagers
 	book      *places.Book
 	claimed   [claimKinds]places.Kinds // what villagers claim, by claim
 	folk      []villagerPart

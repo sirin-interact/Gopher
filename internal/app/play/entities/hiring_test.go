@@ -34,9 +34,16 @@ func TestVillagersTakeUpNoWork(t *testing.T) {
 	})
 }
 
+// pen keeps villagers near the block at 2 64 0, as they stroll about.
+func (b *lab) pen() {
+	b.place(-2, 64, -2, 5, 65, 2, "stone")
+	b.place(-1, 64, -1, 4, 65, 1, "air")
+}
+
 func TestVillagersTakeUpWork(t *testing.T) {
 	b, _ := newRealLab(t, 2)
 	b.place(-32, 63, -32, 31, 63, 31, "stone")
+	b.pen()
 	_, m := b.put("villager", 0.5, 64, 0.5)
 	x := m.Nature.(*Villager)
 	x.Job = b.data.ID(professions, noJob)
@@ -215,6 +222,7 @@ func TestOthersDecideAboutTrades(t *testing.T) {
 	tables, sky, g := &testLoot{}, &testSky{day: 1000}, &guild{refuses: true} // at 0 villagers still rest
 	b, _ := newRealLab(t, 2)
 	b.place(-32, 63, -32, 31, 63, 31, "stone")
+	b.pen()
 	b.env.Loot, b.env.Sky, b.env.Listener = tables, sky, g
 	b.env.Clock = func(*tick.Level) int64 { return sky.day }
 	tables.b, g.job = b, b.data.ID(professions, "minecraft:fisherman")

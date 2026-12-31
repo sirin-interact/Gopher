@@ -119,7 +119,7 @@ func (x *Villager) late(t *thought) {
 	lost := &x.Mind.lost[homeClaim]
 	switch {
 	case t.sleeps:
-	case x.slumber.asleep || x.Mind.Home.Dim == "" || x.customer != 0 || x.mood(t.e) != NoAlarm || !t.w.s.resting(t.w.room.Level):
+	case x.slumber.asleep || x.Mind.Home.Dim == "" || x.customer != 0 || x.mood(t.e) != NoAlarm || !t.needs(homeClaim):
 		*lost = 0
 	default:
 		*lost += claimEvery

@@ -281,7 +281,8 @@ func TestVillagersDanceAfterAVictory(t *testing.T) {
 			}
 			return n
 		}
-		if n := moved(300); n > 150 {
+		// With a daily schedule even idle villagers stroll for about half the time.
+		if n := moved(300); n > 165 {
 			t.Errorf("it moves for %d of 300 ticks without a victory", n)
 		}
 		b.Alarm(e, RaidWon, 600)
@@ -289,7 +290,7 @@ func TestVillagersDanceAfterAVictory(t *testing.T) {
 			t.Errorf("it moves for %d of 600 ticks after a victory", n)
 		}
 		moved(100)
-		if n := moved(300); n > 150 {
+		if n := moved(300); n > 165 {
 			t.Errorf("it moves for %d of 300 ticks when all is over", n)
 		}
 	})

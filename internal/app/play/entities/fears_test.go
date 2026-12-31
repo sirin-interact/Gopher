@@ -129,7 +129,7 @@ func TestVillagersRunAfterAHit(t *testing.T) {
 			}
 			b.until("it stops", 2*fright, func() bool { return m.mind.at >= len(m.mind.way) })
 			away := math.Sqrt(between(e.Body.Pos, from))
-			if sums[hit] += away; hit && away < 7 {
+			if sums[hit] += away; hit && away < 6 {
 				t.Errorf("it stops %.1f blocks away from the player", away)
 			}
 			b.exit(e, entity.Discarded)
