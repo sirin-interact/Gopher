@@ -20,6 +20,7 @@ const (
 	copperGolemAge        = 504000 // ticks until it gets older, at least
 	copperGolemAgeMore    = 48000
 	copperGolemStatueOdds = 0.0058 // chance per tick
+	copperGolemLeast      = 1e-4   // so that one without any speed gives up a way, as no other being does
 
 	copperGolemWaxHeard = "PARTICLES_AND_SOUND_WAX_ON" // up to 26.2
 
@@ -40,6 +41,7 @@ type CopperGolem struct {
 	chest   geom.BlockPos   // where it goes, or is
 	busy    int32           // ticks that it has been there, 0 on its way
 	ways    int             // that it took to get there
+	calm    int32           // ticks that it still stands around
 	opened  entity.ID       // its number when it opened the chest, which is another one in every level
 	visited []geom.BlockPos // chests without success
 	tried   int             // the number of them, double chests counted once
@@ -50,14 +52,40 @@ type CopperGolem struct {
 
 func copperGolem(boxes *copperGolemBoxes) *species {
 	k := &species{
-		goals: []goal{panics(1, 1.5), opensDoors(2), copperGolemCarries(3), stroll(5, 1), watches(6, 6), glances(7)},
-		costs: path.Plain, voice: "copper_golem", loud: 1, gills: true, act: copperGolemActs,
+		goals: []goal{panics(1, 1.5), opensDoors(2), copperGolemCarries(3), copperGolemWanders(5), watches(6, 6), glances(7)},
+		costs: path.Plain, voice: "copper_golem", loud: 1, gills: true, least: copperGolemLeast, act: copperGolemActs,
 		nature: func() nature { return &CopperGolem{Older: copperGolemUnset, boxes: boxes} },
 		hooks:  hooks{uses: copperGolemTouched, shears: copperGolemShorn, sound: copperGolemVoice},
 	}
 	k.costs[path.WoodenDoor] = 0
 	return k
 }
+
+const (
+	copperGolemStroll   = 2  // blocks along each axis
+	copperGolemCalm     = 30 // ticks, at least
+	copperGolemCalmMore = 30
+)
+
+// copperGolemWanders lets a copper golem go a few steps or stand still for a while, one as often as the other.
+func copperGolemWanders(rank int8) goal {
+	return goal{name: "water_avoiding_random_stroll", rank: rank, uses: walks, each: true, begin: evermore, stay: evermore, run: func(t *thought) {
+		x, dice := t.m.Nature.(*CopperGolem), &t.m.mind.dice
+		switch {
+		case t.walking() || len(t.e.Riders) > 0:
+		case x.calm > 0:
+			x.calm--
+		case dice.below(2) == 0:
+			x.calm = copperGolemCalm + dice.below(copperGolemCalmMore+1)
+		case t.mayLook():
+			if to, ok := t.spot(copperGolemStroll, copperGolemStroll, nil, true); ok {
+				t.walk(to, 1, 0)
+			}
+		}
+	}, end: halts}
+}
+
+func evermore(*thought) bool { return true }
 
 func (x *CopperGolem) load(_ *Entities, _ *entity.Entity, c *nbt.Compound) {
 	name, _ := c.String("weather_state")

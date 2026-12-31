@@ -622,7 +622,7 @@ func (t *thought) follow() {
 		t.stepsOn()
 	}
 	if m.slow++; m.slow > restCheck {
-		pace := t.headway()
+		pace := max(t.headway(), t.m.kind.least)
 		if between(b.Pos, m.origin) < pace*pace*restCheck*restCheck/16 {
 			m.gave = true
 			t.halt()
