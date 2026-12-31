@@ -30,7 +30,7 @@ func (x *SkeletonHorse) show(s *Entities, e *entity.Entity) {
 func undeadHorseKind(voice string, meals []steedMeal, diet key.Key, wild bool) *species {
 	k := mountable(animal(voice, 1.2, 1.25, 1, diet), &riding{holds: steedHolds, pace: horsePace, leaps: horseLeaps})
 	k.goals = []goal{
-		staysAfloat(0), steedBucks(1, steedHurry), mountPanics(1, steedHurry), tempted(3, 1.25), followsParent(4, 1), stroll(5, 1), watches(6, 6), glances(7), horseIdles(6),
+		staysAfloat(0), steedBucks(1, steedHurry), mountPanics(1, steedHurry), tempted(3, 1.25), followsParent(4, 1), stroll(5, horseStrolls), watches(6, 6), glances(7), horseStirs(6),
 	}
 	k.nature = func() nature { return &Steed{} }
 	k.born, k.breeds, k.gills = undeadHorseBorn, false, true
@@ -46,6 +46,7 @@ func skeletonHorseKind() *species {
 	k := undeadHorseKind("skeleton_horse", nil, "", false)
 	k.goals[0].begin = func(*thought) bool { return false } // it sinks
 	k.nature = func() nature { return &SkeletonHorse{} }
+	k.sleek = true
 	usual := mountSound("skeleton_horse", "", horseLoud)
 	k.sound = func(m *Mob, sound string) (key.Key, float32, float32) {
 		if sound == "ambient" && m.fluids.EyesWet {
@@ -78,7 +79,6 @@ func zombieHorseKind() *species {
 
 // undeadHorsesAlter takes from undead horses what they do no more in newer versions.
 func undeadHorsesAlter(s *Entities, kinds map[string]*species) {
-	kinds["ZombieHorse"].gentle = s.has("minecraft:sulfur_cube")
 	kinds["Horse"].sound = mountSound("horse", s.mountVoiceOf("baby_horse"), horseLoud)
 	kind := s.Types.ID("minecraft:zombie_horse")
 	if kind == registry.None || s.Types.Of(kind, "AgeableMob", "AGE_LOCKED") == entity.NoSlot {

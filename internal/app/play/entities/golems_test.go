@@ -537,7 +537,9 @@ func TestIronGolemGift(t *testing.T) {
 		equal(t, "to nobody", begins(often), false)
 		child, _ := b.put("villager", 2.5, 64, 0.5)
 		b.SetGrowth(child, -1000)
-		equal(t, "to a baby", begins(often), false)
+		equal(t, "to a child", begins(often), true)
+		b.exit(child, entity.Discarded)
+		m.deeds = nil
 		friend, y := b.put("copper_golem", 2.5, 64, 0.5)
 		y.Still = true
 		sky.darkness = night
@@ -554,6 +556,8 @@ func TestIronGolemGift(t *testing.T) {
 		}
 		equal(t, "whom", x.friend, friend.ID)
 		m.mind.goals |= 1 << at
+		stroll := goalOf(t, m, "golem_random_stroll_in_village")
+		stroll.begin = func(*thought) bool { return false }
 		b.pass(ironGolemGiftTicks - 10)
 		equal(t, "offers", [2]int{b.shown("OFFER_FLOWER"), b.shown("STOP_OFFER_FLOWER")}, [2]int{1, 0})
 		equal(t, "nothing yet", y.Gear[Saddle].Count, 0)
@@ -579,6 +583,24 @@ func TestIronGolemGift(t *testing.T) {
 		b.pass(3)
 		equal(t, "a hit ends it", b.shown("STOP_OFFER_FLOWER"), 1)
 		equal(t, "without a gift", y.Gear[Saddle].Count, 0)
+
+		b.exit(e, entity.Discarded)
+		e, m = b.put("iron_golem", 0.5, 64, 0.5)
+		if !begins(often) {
+			t.Fatal("another one offers no poppy")
+		}
+		m.mind.goals |= 1 << at
+		b.pass(50)
+		b.quiet()
+		stroll.begin = func(*thought) bool { return true }
+		b.pass(4)
+		equal(t, "a stroll ends it", b.shown("STOP_OFFER_FLOWER"), 1)
+		b.exit(friend, entity.Discarded)
+		for away, want := range map[float64]bool{5.5: true, 6.5: false} {
+			o, _ := b.put("villager", 0.5+away, 64, 0.5)
+			equal(t, "to somebody so many blocks away", begins(often), want)
+			b.exit(o, entity.Discarded)
+		}
 	})
 }
 
@@ -605,9 +627,14 @@ func TestSnowGolemMelts(t *testing.T) {
 			if x.fireproof {
 				b.afflict(e, "fire_resistance", 0, 1000)
 			}
+			_, idle := b.put("snow_golem", 3.5, 64, 0.5)
+			idle.Still = true
 			b.pass(25)
 			if hurt := m.Health < 4; hurt != x.hurt {
 				t.Errorf("%+v: hurt %v", x, hurt)
+			}
+			if hurt := idle.Health < 4; !x.fireproof && hurt != x.hurt {
+				t.Errorf("%+v: hurt without a will %v", x, hurt)
 			}
 		}
 		b := newGolemField(t, v, &testSky{}, "minecraft:plains")
@@ -632,7 +659,7 @@ func TestSnowGolemTrail(t *testing.T) {
 			b.place(1, 63, 1, 1, 63, 1, "honey_block")
 			e, m := b.put("snow_golem", 0.9, 64, 0.9)
 			b.look(b.rooms[0])
-			m.kind.act(&thought{w: &worker{s: b.Entities, room: b.rooms[0]}, e: e, m: m, b: &e.Body})
+			m.kind.ever(&thought{w: &worker{s: b.Entities, room: b.rooms[0]}, e: e, m: m, b: &e.Body})
 			equal(t, "has something to do", len(m.deeds) > 0, griefs)
 			b.carryOut(b.level, e.ID)
 			var left []string
@@ -646,6 +673,17 @@ func TestSnowGolemTrail(t *testing.T) {
 			}
 			if !slices.Equal(left, want) {
 				t.Errorf("mob_griefing %v: %v", griefs, left)
+			}
+			for x, still := range map[int32]bool{-6: false, 6: true} {
+				_, m := b.put("snow_golem", float64(x)+0.5, 64, 0.5)
+				m.Still = still
+				b.pass(1)
+				state, _ := b.level.Blocks.Get(geom.BlockPos{X: x, Y: 64})
+				equal(t, fmt.Sprintf("snow after the first tick, without a will %v", still), string(b.data.BlockOf(state).Key), want[1])
+				b.place(x, 64, 0, x, 64, 0, "air")
+				b.pass(1)
+				state, _ = b.level.Blocks.Get(geom.BlockPos{X: x, Y: 64})
+				equal(t, fmt.Sprintf("snow again in the next one, without a will %v", still), string(b.data.BlockOf(state).Key), want[1])
 			}
 		}
 	})
@@ -1212,6 +1250,11 @@ func TestCopperGolemAges(t *testing.T) {
 		now += 10 * copperGolemAge
 		b.pass(5)
 		equal(t, "waxed", [2]int64{int64(x.Weather), x.Older}, [2]int64{0, copperGolemWaxed})
+		_, m = b.put("copper_golem", 8.5, 64, 0.5)
+		x = m.Nature.(*CopperGolem)
+		m.Still, x.Older = true, now
+		b.pass(1)
+		equal(t, "weather without a will", int(x.Weather), 1)
 	})
 }
 
@@ -1230,6 +1273,8 @@ func TestCopperGolemBecomesAStatue(t *testing.T) {
 			e.Set(b.known.customName, &rusty)
 			g := m.Nature.(*CopperGolem)
 			g.Weather, m.Gear[MainHand], m.Gear[Saddle], m.Gear[Head] = copperGolemOxidized, b.stack("cobblestone", 7), b.stack("poppy", 1), b.stack("iron_helmet", 1)
+			SetDropChance(e, MainHand, alwaysDropped)
+			SetDropChance(e, Saddle, 1)
 			if x.waxed {
 				g.Older = copperGolemWaxed
 			}
@@ -1247,7 +1292,7 @@ func TestCopperGolemBecomesAStatue(t *testing.T) {
 			equal(t, "name", nbt.Equal(name, rusty.Value), true)
 			equal(t, "sound", b.heard("minecraft:entity.copper_golem_become_statue"), 1)
 			left := b.dropped()
-			equal(t, "drops", [3]int32{left["minecraft:cobblestone"], left["minecraft:poppy"], left["minecraft:iron_helmet"]}, [3]int32{7, 1, 1})
+			equal(t, "drops", [3]int32{left["minecraft:cobblestone"], left["minecraft:poppy"], left["minecraft:iron_helmet"]}, [3]int32{7, 0, 0})
 		}
 		b := newPackLab(t, v, &testSky{})
 		e, m := b.put("copper_golem", 0.5, 64, 0.5)
@@ -1286,6 +1331,7 @@ func TestCopperGolemGoneBeforeItIsAStatue(t *testing.T) {
 	b := newPackLab(t, "26.4.1", &testSky{})
 	e, m := b.put("copper_golem", 0.5, 64, 0.5)
 	m.Nature.(*CopperGolem).Weather, m.Gear[MainHand] = copperGolemOxidized, b.stack("cobblestone", 7)
+	SetDropChance(e, MainHand, alwaysDropped)
 	b.env.Ground = golemGround{removes: func() { b.exit(e, entity.Discarded) }}
 	copperGolemSets(b.Entities, e, m, nil)
 	equal(t, "drops", len(b.dropped()), 0)
@@ -1436,12 +1482,12 @@ func TestTraderForgetsCustomers(t *testing.T) {
 func TestTraderWithoutOffers(t *testing.T) {
 	b := newPackLab(t, "26.4.1", &testSky{})
 	p, _ := b.join("Anna", 0.5, 64, 2.5)
-	e, _ := b.put("wandering_trader", 0.5, 64, 0.5)
+	e, m := b.put("wandering_trader", 0.5, 64, 0.5)
 	b.SetOffers(e, nil)
-	b.Interact(p, e, Touch{})
-	equal(t, "shakes its head", e.Meta[b.known.unhappy], any(int32(refusal)))
-	b.pass(refusal + 1)
-	equal(t, "for a while", e.Meta[b.known.unhappy], any(int32(0)))
+	b.audience.near = nil
+	equal(t, "it takes the click", b.Interact(p, e, Touch{}), true)
+	equal(t, "it shakes its head", m.mind.pout, 0)
+	equal(t, "it says no", len(b.soundsOf("entity.wandering_trader.no")), 0)
 }
 
 func TestTraderWatchesOthers(t *testing.T) {

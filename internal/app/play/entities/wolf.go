@@ -127,10 +127,10 @@ func wolfSpares(t *thought, o *entity.Entity) bool {
 	return info.Class == "Creeper" || info.Class == "Ghast" || info.Is("AbstractHorse") && o.Flag(x.finds.horses, 2)
 }
 
-// wolfStrikes reports whether a wolf minds who has hurt it. It does not when that one is on its side.
+// wolfStrikes reports whether a wolf minds who has hurt it. It does not when that one is on its side, or a llama.
 func wolfStrikes(t *thought) bool {
 	by := t.w.room.ents.ByID(t.m.attacker)
-	return by != nil && !t.w.s.sided(t.w.room, t.e, t.m, by)
+	return by != nil && !t.w.s.Types.Info(by.Type).Is("Llama") && !t.w.s.sided(t.w.room, t.e, t.m, by)
 }
 
 // wolfFears reports whether a wolf runs from a llama. The strongest ones always win.

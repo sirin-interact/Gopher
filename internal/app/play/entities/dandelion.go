@@ -17,7 +17,7 @@ func (s *Entities) staysYoung(c *click) bool {
 	if !s.isItem(c.st, "minecraft:golden_dandelion") {
 		return false
 	}
-	slot, young := s.locks[c.e.Type], c.m.Baby()
+	slot, young := s.locks[c.e.Type], c.m.Growth < 0
 	if slot == entity.NoSlot {
 		slot = s.Types.Of(c.e.Type, "Tadpole", "AGE_LOCKED")
 		young = slot != entity.NoSlot
@@ -67,7 +67,7 @@ func (s *Entities) dandelionRestarts(e *entity.Entity, m *Mob) {
 	case interface{ startsOver() }:
 		x.startsOver()
 	default:
-		if m.Baby() {
+		if m.Growth < 0 {
 			s.SetGrowth(e, -childhood)
 		}
 	}

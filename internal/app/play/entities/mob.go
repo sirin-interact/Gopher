@@ -111,7 +111,7 @@ func (t *thought) settleDown() {
 }
 
 // Baby reports whether the being is still small.
-func (m *Mob) Baby() bool { return m.Growth < 0 }
+func (m *Mob) Baby() bool { return m.Growth < 0 && (m.kind == nil || !m.kind.grown) }
 
 // nature is what makes a species special.
 type nature interface {
@@ -260,6 +260,9 @@ func (t *thought) live() {
 	led := t.led()
 	if m.stale() {
 		t.plan(deed{do: tellsTraits})
+	}
+	if m.kind.ever != nil && !m.Dead() && !t.sleeps {
+		m.kind.ever(t)
 	}
 	switch {
 	case t.sleeps:
@@ -822,9 +825,9 @@ func apart(a, b geom.Vec3, strength float64) geom.Vec3 {
 	return geom.Vec3{X: x * f, Z: z * f}
 }
 
-// pushOf returns how strongly a being pushes others. A player pushes half as much, and gets the other half itself.
+// pushOf returns how strongly a being pushes others. A player pushes half as much, and gets the other half itself. So does one with a rider.
 func pushOf(by *entity.Entity) float64 {
-	if isPlayer(by) {
+	if isPlayer(by) || len(by.Riders) > 0 {
 		return shove
 	}
 	return 2 * shove

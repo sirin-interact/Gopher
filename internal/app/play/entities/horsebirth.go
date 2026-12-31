@@ -23,9 +23,8 @@ const (
 	horseColors   = 7
 	horseMarkings = 5
 	markingsShift = 8
-	horseFamily   = 8.0 // blocks around a new horse in which others give it their color
 
-	horseBabies = 0.2
+	donkeyFoals = 0.2 // of those that are not the first of their group
 	foalSpread  = 0.3 // of the range, for parents that are alike
 )
 
@@ -36,8 +35,9 @@ func (s *Entities) luck() float64 {
 
 func (r steedRange) at(luck float64) float64 { return r.least + (r.most-r.least)*luck }
 
-// foal returns what the child of parents with the values a and b has.
+// foal returns what the child of parents with the values a and b has. Parents beyond the range count as if they stood at its end.
 func (r steedRange) foal(a, b, luck float64) float64 {
+	a, b = min(max(a, r.least), r.most), min(max(b, r.least), r.most)
 	v := (math.Abs(a-b)+(r.most-r.least)*foalSpread)*(luck-0.5) + (a+b)/2
 	if v > r.most {
 		v = 2*r.most - v
@@ -48,30 +48,18 @@ func (r steedRange) foal(a, b, luck float64) float64 {
 }
 
 func horseBorn(s *Entities, e *entity.Entity, _ *Mob, b *birth) {
+	share := farmBabies
+	if s.data.Entities[e.Type].Class == "Donkey" {
+		share = donkeyFoals
+	}
+	s.farmGroup(e, b, 1, share)
 	if look, ok := e.Extra.Int32("Variant"); ok && b.why == Naturally && s.data.Entities[e.Type].Class == "Horse" {
-		color := look & (1<<markingsShift - 1)
-		e.Extra.Put("Variant", look-color+s.herdColor(b, e, color))
-	}
-	s.mountLitter(e, b, horseBabies)
-}
-
-// mountLitter makes a share of the mounts babies that appear by themselves.
-func (s *Entities) mountLitter(e *entity.Entity, b *birth, share float64) {
-	if b.why == Naturally {
-		s.litter(e, share)
-	}
-}
-
-// herdColor returns the color of a horse nearby, so that a herd looks alike.
-func (s *Entities) herdColor(b *birth, e *entity.Entity, color int32) int32 {
-	b.level.Ents.InBox(entity.Grow(e.Body.Box(), horseFamily, horseFamily, horseFamily), func(o *entity.Entity) bool {
-		if o.Type != e.Type || o == e {
-			return true
+		color, herd := look&(1<<markingsShift-1), s.shoalOf(b)
+		if herd.size <= 1 {
+			herd.variety = color
 		}
-		color = number(o.Extra, "Variant", color) & (1<<markingsShift - 1)
-		return false
-	})
-	return color
+		e.Extra.Put("Variant", look-color+herd.variety)
+	}
 }
 
 // horsePairs reports whether two of the horses and donkeys can have a foal.

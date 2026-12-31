@@ -55,7 +55,7 @@ type CopperGolem struct {
 func copperGolem(boxes *copperGolemBoxes) *species {
 	k := &species{
 		goals: []goal{panics(1, 1.5), copperGolemCarries(3), stroll(5, 1), watches(6, 6), glances(7)},
-		costs: path.Plain, voice: "copper_golem", loud: 1, gills: true, act: copperGolemActs,
+		costs: path.Plain, voice: "copper_golem", loud: 1, gills: true, act: copperGolemActs, ever: copperGolemAges,
 		nature: func() nature { return &CopperGolem{Older: copperGolemUnset, boxes: boxes} },
 		hooks:  hooks{uses: copperGolemTouched, shears: copperGolemShorn, sound: copperGolemVoice},
 	}
@@ -136,11 +136,15 @@ func (t *thought) copperGolemDoors(x *CopperGolem) {
 }
 
 func copperGolemActs(t *thought) {
-	x, clock := t.m.Nature.(*CopperGolem), t.w.s.env.Clock
+	x := t.m.Nature.(*CopperGolem)
 	t.copperGolemDoors(x)
 	if x.wait > 0 {
 		x.wait--
 	}
+}
+
+func copperGolemAges(t *thought) {
+	x, clock := t.m.Nature.(*CopperGolem), t.w.s.env.Clock
 	switch {
 	case x.Older == copperGolemWaxed:
 	case x.Weather == copperGolemOxidized:
@@ -216,7 +220,11 @@ func copperGolemSets(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	}
 	s.sound(r.Level, middle(at), "minecraft:entity.copper_golem_become_statue", sourceNeutral, 1, 1)
 	s.exit(e, entity.Discarded)
-	s.golemDrops(r.Level, e, m.Gear[:]...)
+	for slot, st := range m.Gear {
+		if DropChance(e, uint8(slot)) > 1 { // what it has taken or was given, but not what it came with
+			s.golemDrops(r.Level, e, st)
+		}
+	}
 }
 
 func copperGolemTouched(s *Entities, c *click) (done, swings bool) {

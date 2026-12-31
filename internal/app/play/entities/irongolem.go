@@ -44,7 +44,7 @@ type IronGolem struct {
 
 func ironGolem(prey *[]registry.ID) *species {
 	return &species{
-		goals: []goal{fightsOn(1, 1, nil), ironGolemNears(2, 0.9), ironGolemReturns(4, 0.6), ironGolemPatrols(5, 0.6), ironGolemGives(5), watches(7, 6), glances(8)},
+		goals: []goal{fightsOn(1, 1, nil), ironGolemNears(2, 0.9), ironGolemReturns(4, 0.6), ironGolemPatrols(4, 0.6), ironGolemGives(5), watches(7, 6), glances(8)},
 		hunts: []goal{ironGolemAvenges(1), strikesBack(2, false), ironGolemRages(3), remembers(huntsAny(3, ironGolemOdds, prey, nil))},
 		costs: path.Plain, voice: "iron_golem", loud: 1, gills: true,
 		nature: func() nature { return &IronGolem{Fury: Fury{Until: calm}} },
@@ -230,8 +230,8 @@ func ironGolemGives(rank int8) goal {
 		if t.m.mind.dice.below(ironGolemGiftOdds) != 0 || !t.w.room.sunny || !peaceful(t) {
 			return false
 		}
-		o := t.closest(ironGolemGiftSide, ironGolemGiftUp, func(o *entity.Entity, m *Mob) bool {
-			return !m.Baby() && t.w.s.data.Tagged(entityTypes, "minecraft:candidate_for_iron_golem_gift", o.Type)
+		o := t.closest(ironGolemGiftSide, ironGolemGiftUp, func(o *entity.Entity, _ *Mob) bool {
+			return between(o.Body.Pos, t.b.Pos) <= ironGolemGiftSide*ironGolemGiftSide && t.w.s.data.Tagged(entityTypes, "minecraft:candidate_for_iron_golem_gift", o.Type)
 		})
 		if o == nil {
 			return false

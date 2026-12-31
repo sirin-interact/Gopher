@@ -8,6 +8,9 @@ func (t *thought) restless() bool {
 	if m.Air < fullAir || t.frost() > 0 {
 		return true
 	}
+	if m.mind.mounts { // it looks for a chicken to ride on
+		return true
+	}
 	if x := turningOf(m); x != nil && (x.Turns >= 0 || x.Sinks >= 0) {
 		return true
 	}
@@ -42,6 +45,8 @@ func (t *thought) restless() bool {
 		return x.croaks > 0 || x.tongue > 0
 	case *Goat:
 		return x.phase != goatIdle
+	case *Husk:
+		return x.brings
 	case *IronGolem:
 		return x.offers > 0
 	case *Llama:
@@ -66,6 +71,8 @@ func (t *thought) restless() bool {
 		return x.state != snifferIdles
 	case *Squid:
 		return x.Dark > 0
+	case *Strider:
+		return x.brings != nil
 	case *SulfurCube:
 		return x.Fuse >= 0
 	case *Tadpole:
@@ -76,6 +83,10 @@ func (t *thought) restless() bool {
 		return x.digs > 0
 	case *Vex:
 		return x.Life != Endless
+	case *drownedLife:
+		return x.rides
+	case *ZombieHorse:
+		return x.brings
 	case *Warden:
 		return !m.Stays || x.heard.on || x.coming.on || len(x.Grudges) > 0 || slices.Max(x.busy[:]) > 0
 	case *Witch:
