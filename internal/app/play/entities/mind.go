@@ -599,6 +599,13 @@ func (t *thought) stepsOn() {
 	}
 }
 
+// centers lets a being whose way ends in the block where it is walk to the middle of that.
+func (t *thought) centers() {
+	if m := &t.m.mind; t.looked && !t.walking() {
+		m.way = append(m.way, m.from)
+	}
+}
+
 // follow goes on with the way of a being.
 func (t *thought) follow() {
 	m, b := &t.m.mind, t.legs()
