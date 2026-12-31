@@ -414,9 +414,12 @@ func (x *Projectile) shooterIn(r *room) *entity.Entity {
 	return r.ents.ByID(x.shooter)
 }
 
+// hitMargin is how much farther than its box a projectile reaches, which grows with its age.
+func hitMargin(age int32) float64 { return min(max(float64(age-1)/20, 0), widestHit) }
+
 // first finds the being that a projectile meets first on its way.
 func (x *Projectile) first(w *worker, e *entity.Entity, from, to geom.Vec3, shooter *entity.Entity) (victim *entity.Entity, share float64) {
-	margin := min(max(float64(e.Age-1)/20, 0), widestHit)
+	margin := hitMargin(e.Age)
 	if x.dealt {
 		return nil, 0
 	}

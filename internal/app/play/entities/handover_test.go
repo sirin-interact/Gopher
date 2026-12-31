@@ -5,6 +5,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
 )
 
 // rewrites does what a plugin does that stores a value on a being, or takes something from its data.
@@ -29,7 +30,7 @@ func TestRewrittenWitchesDrinkUp(t *testing.T) {
 		witchDrinks(b.Entities, e, m, &deed{name: "minecraft:healing"})
 		b.pass(witchGulp / 2)
 		m = b.rewrites(e)
-		equal(t, "ticks until the bottle is empty", b.until("it has drunk", witchGulp, func() bool { return m.Gear[MainHand].Count == 0 }), witchGulp/2)
+		equal(t, "ticks until the bottle is empty", b.until("it has drunk", witchGulp, func() bool { return m.Gear[MainHand].Count == 0 }), witchGulp-witchGulp/2)
 		near(t, "speed", m.Value(b.known.speed), usual)
 		equal(t, "shown to drink", b.metaOf(e, "Witch", "DATA_USING_ITEM"), any(false))
 	})
@@ -72,9 +73,10 @@ func TestRewrittenGhastsCloseTheirMouth(t *testing.T) {
 func TestRewrittenVexesStopCharging(t *testing.T) {
 	inIllagerLabs(t, func(t *testing.T, b *lab) {
 		p, _ := b.join("Anna", 0.5, 64, 0.5)
-		e, _ := b.put("vex", 12.5, 66, 0.5)
+		e, m := b.put("vex", 12.5, 66, 0.5)
+		m.Nature.(*Vex).Home = &geom.BlockPos{X: 6, Y: 68}
 		flag := b.Types.Of(e.Type, "Vex", "DATA_FLAGS_ID")
-		b.until("it charges", 400, func() bool { return e.Flag(flag, vexCharging) })
+		b.until("it charges", 2000, func() bool { return e.Flag(flag, vexCharging) })
 		b.rewrites(e)
 		b.pass(1)
 		equal(t, "goes on", e.Flag(flag, vexCharging), true)

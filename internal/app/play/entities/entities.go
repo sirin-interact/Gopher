@@ -160,6 +160,7 @@ type Entities struct {
 	visits    visits
 	smith     smith
 	mimics    mimicry
+	strained  [2]bool // which sounds of crossbows that mobs load have been heard
 	lore      []batch
 	env       Env
 	warning   sync.Mutex // held while Env.Warn runs

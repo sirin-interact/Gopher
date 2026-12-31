@@ -421,6 +421,13 @@ func (f *Finder) Stands(p geom.BlockPos) bool {
 	return true
 }
 
+// Fits reports whether somebody may be at a place with its whole body.
+func (f *Finder) Fits(who *Walker, p geom.BlockPos) bool {
+	f.who = who
+	_, cost := f.judge(p)
+	return cost >= 0
+}
+
 // Floor returns the height at which feet stand at a place.
 func (f *Finder) Floor(p geom.BlockPos) float64 {
 	if f.kindAt(p) == Water {

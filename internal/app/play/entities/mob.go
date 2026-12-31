@@ -70,6 +70,7 @@ type rest struct {
 	now        bool
 	speed      geom.Vec3
 	base, here registry.State // of the blocks that carry it and that its feet are in
+	hurts      bool           // where it stands, which is no rest
 }
 
 // rests reports whether nothing has changed for a being that stood still.
@@ -87,7 +88,7 @@ func (t *thought) rests() bool {
 func (t *thought) settleDown() {
 	m, b := t.m, t.b
 	stands := b.OnGround && m.ground.Supported && m.fluids.Water <= 0 || t.sleeps && (t.atHome() || m.kind.roams >= flies) && b.Vel.Y == 0
-	m.rest.now = stands && b.Pos == t.e.Body.Pos && b.Vel.X == 0 && b.Vel.Z == 0 && m.fluids.Lava <= 0 && !m.clings && m.grip == (geom.Vec3{})
+	m.rest.now = stands && !m.rest.hurts && b.Pos == t.e.Body.Pos && b.Vel.X == 0 && b.Vel.Z == 0 && m.fluids.Lava <= 0 && !m.clings && m.grip == (geom.Vec3{})
 	if m.rest.now {
 		m.rest.speed = b.Vel
 		m.rest.base, _ = t.w.room.Blocks.Get(m.ground.Support)
@@ -142,6 +143,7 @@ type thought struct {
 func (t *thought) plan(d deed) { t.m.deeds = append(t.m.deeds, d) }
 
 func (t *thought) hurt(name key.Key, amount float32) {
+	t.m.rest.hurts = true
 	t.dst = append(t.dst, hurtLater(t.e.ID, t.w.s.Damage(name).Type, amount))
 }
 
@@ -227,6 +229,7 @@ func (t *thought) live() {
 	if m.fluids.Water > 0 {
 		m.Fallen = 0
 	}
+	m.rest.hurts = false
 	if !m.Dead() {
 		t.suffer(rests)
 		t.sheds()
@@ -659,15 +662,27 @@ func (t *thought) crowd() {
 		return
 	}
 	others, most, pushed := int32(0), t.w.room.cramming, t.w.room.set.Pushes
+	ghost := t.m.kind.ghosts
+	if ghost {
+		most = 0
+	}
 	t.w.room.ents.Around(t.b.Box(), func(o *entity.Entity) bool {
 		if o == t.e || !pushes(o) || o.Vehicle == t.e.ID || t.e.Vehicle != 0 && o.Vehicle == t.e.Vehicle {
 			return true
 		}
+		m, _ := o.Logic.(*Mob)
+		if ghost && (m == nil || m.kind == nil || m.kind.ghosts) {
+			return true
+		}
 		if others++; others <= pushed && !climbs && len(t.e.Riders) == 0 && (isPlayer(o) || !t.w.room.set.OnlyPlayersPush) {
+			strength := shove
+			if ghost || m != nil && m.kind != nil && m.kind.ghosts {
+				strength /= 2 // only one of them pushes
+			}
 			if t.w.s.hears&Clashes != 0 {
-				t.plan(deed{do: clashes, other: o.ID})
+				t.plan(deed{do: clashes, other: o.ID, n: float32(strength)})
 			} else {
-				t.b.Vel = plus(t.b.Vel, apart(t.b.Pos, o.Body.Pos, shove))
+				t.b.Vel = plus(t.b.Vel, apart(t.b.Pos, o.Body.Pos, strength))
 			}
 		}
 		return others < max(most, pushed)
