@@ -21,9 +21,13 @@ func (t *Tables) written(v any, folder string, given []string) (p parser, n data
 	if p.given = given; given != nil {
 		p.lacks = new(error)
 	}
-	if name, ok := v.(key.Key); ok {
+	switch name := v.(type) {
+	case key.Key:
 		n, err = p.file(folder, name)
 		return p, n, err
+	case string: // the name of a file or a tag
+	default:
+		p.form = t.lines
 	}
 	return p, datafile.Of(v), nil
 }
@@ -47,7 +51,7 @@ func (t *Tables) Read(v any, given ...string) (*Table, error) {
 // Several reads tables that a file names or writes out, or a tag of them. Each is a key.Key or a *Table.
 func (t *Tables) Several(n datafile.Node) (list []any) {
 	if n.IsText() && strings.HasPrefix(n.Text(), "#") {
-		for _, name := range t.tagged(n, "loot_table", n.Key()[1:], nil, 0) {
+		for _, name := range t.tagged(n, "loot_table", n.Key()[1:]) {
 			list = append(list, key.Key(name))
 		}
 		return list
@@ -240,7 +244,7 @@ func (p *parser) fate(n datafile.Node) (f fate) {
 	}
 	if n.IsList() && p.picky { // as in files up to 26.2
 		f = certain
-		for _, term := range n.List() {
+		for _, term := range p.several(n, "predicate") {
 			f = min(f, p.fate(term))
 		}
 		return f
@@ -249,16 +253,16 @@ func (p *parser) fate(n datafile.Node) (f fate) {
 		return open
 	}
 	name := ""
-	switch n.Field("condition", "type").Name() {
+	switch p.kind(n, "condition") {
 	case "minecraft:all_of":
 		f = certain
-		for _, term := range n.Field("terms").List() {
+		for _, term := range p.several(n.Field("terms"), "predicate") {
 			f = min(f, p.fate(term))
 		}
 		return f
 	case "minecraft:any_of":
 		f = doomed
-		for _, term := range n.Field("terms").List() {
+		for _, term := range p.several(n.Field("terms"), "predicate") {
 			f = max(f, p.fate(term))
 		}
 		return f

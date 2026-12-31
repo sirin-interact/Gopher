@@ -18,7 +18,6 @@ import org.bukkit.inventory.meta.ItemMeta;
 
 /** All items of the running version. */
 public final class ItemKinds {
-    static final int AIR = 0;
     private static final String REGISTRY = "item";
 
     private final ComponentShapes shapes;
@@ -95,7 +94,7 @@ public final class ItemKinds {
     }
 
     public ItemKind air() {
-        return byId[AIR];
+        return byMaterial[Material.AIR.ordinal()];
     }
 
     public ItemKind byId(int id) {

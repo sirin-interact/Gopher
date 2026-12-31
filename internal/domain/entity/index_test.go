@@ -1,6 +1,7 @@
 package entity
 
 import (
+	"maps"
 	"math"
 	"math/rand/v2"
 	"slices"
@@ -222,6 +223,88 @@ func TestAroundFindsTheSame(t *testing.T) {
 			t.Errorf("found %v of a type that nobody has", got)
 		}
 		around(geom.AABB{Min: geom.Vec3{X: d}, Max: geom.Vec3{X: d}})
+	}
+}
+
+// TestObstaclesFindsTheSame compares what is in the way with a search among all, while things come, move, grow and go.
+func TestObstaclesFindsTheSame(t *testing.T) {
+	r := rand.New(rand.NewPCG(8, 3))
+	x := NewIndex("a")
+	const boat, whale, cow, cart = 70, 3, 1, 65
+	x.Firm, x.Blunt = KindsOf([]registry.ID{boat, whale}), KindsOf([]registry.ID{boat, cart})
+	x.Stops = func(by, o *Entity) (geom.AABB, bool) { return o.Body.Box(), o != by && o.ID%5 != 0 }
+	x.Solid = []geom.AABB{{Min: geom.Vec3{X: 3, Z: 3}, Max: geom.Vec3{X: 7, Y: 4, Z: 7}}}
+	random := func() geom.Vec3 { return geom.Vec3{X: r.Float64()*80 - 40, Y: r.Float64() * 4, Z: r.Float64()*80 - 40} }
+	var list []*Entity
+	found := 0
+	for step := range 800 {
+		if step < 400 {
+			p := random()
+			e := at(ID(step+1), p.X, p.Y, p.Z, float32(r.IntN(30))/10)
+			e.Type = []registry.ID{boat, cow, cart, cow, cow, whale}[r.IntN(6)]
+			if x.Add(e); e.Type == whale {
+				e.Body.Size.Width = 20
+				x.Moved(e)
+			}
+			list = append(list, e)
+		} else if step%4 == 0 {
+			i := r.IntN(len(list))
+			x.Remove(list[i].ID, Killed)
+			list = slices.Delete(list, i, i+1)
+		}
+		for range 5 {
+			e := list[r.IntN(len(list))]
+			if e.Body.Pos = random(); !x.Shifted(e) {
+				x.Moved(e)
+			}
+		}
+		if step%50 == 0 {
+			x.Arrange()
+		}
+		for range 10 {
+			p, by := random(), list[r.IntN(len(list))]
+			if r.IntN(4) == 0 {
+				by = nil
+			}
+			box := Grow(geom.AABB{Min: p, Max: p}, r.Float64()*8, r.Float64()*2, r.Float64()*8)
+			if r.IntN(50) == 0 {
+				box = Grow(box, 1e9, 1e9, 1e9)
+			}
+			want, got := map[geom.AABB]int{}, map[geom.AABB]int{}
+			if collide(box, x.Solid[0]) {
+				want[x.Solid[0]]++
+			}
+			for _, o := range list {
+				if o != by && o.ID%5 != 0 && collide(box, o.Body.Box()) && (o.Type == boat || o.Type == whale || by != nil && (by.Type == boat || by.Type == cart)) {
+					want[o.Body.Box()]++
+				}
+			}
+			x.obstacles(box, by, func(b geom.AABB) bool { got[b]++; return true })
+			if !maps.Equal(got, want) {
+				t.Fatalf("step %d: %d are in the way in %v, want %d", step, len(got), box, len(want))
+			}
+			found += len(got)
+		}
+	}
+	if found < 1000 {
+		t.Errorf("only %d were in the way", found)
+	}
+}
+
+// TestHeapsAskFew: in a heap a vessel is not asked about everybody.
+func TestHeapsAskFew(t *testing.T) {
+	x := NewIndex("a")
+	x.Blunt = KindsOf([]registry.ID{1})
+	asked := 0
+	x.Stops = func(_, o *Entity) (geom.AABB, bool) { asked++; return o.Body.Box(), true }
+	for i := range ID(300) {
+		e := at(i+1, 0.5, 64, 0.5, 1)
+		e.Type = 1
+		x.Add(e)
+	}
+	by := x.ByID(7)
+	if x.obstacles(by.Body.Box(), by, func(geom.AABB) bool { return true }); asked == 0 || asked > mostInside {
+		t.Errorf("asked about %d of 300", asked)
 	}
 }
 

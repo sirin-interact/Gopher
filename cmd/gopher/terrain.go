@@ -149,6 +149,9 @@ func (h helped) AddWorld(w port.NewWorld) (*port.StoredWorld, error) {
 		return nil, err
 	}
 	settings, err := h.Saved(made.Dimension, genSettings)
+	if err == nil && settings == nil { // the nether and the end may share those of the level
+		settings, err = h.Saved(nil, genSettings)
+	}
 	if err == nil {
 		err = h.helper.Open(helper.World{
 			Dir: h.root.dir, Folder: h.Folder, Settings: settings, Level: h.root.data, Name: w.Key, Kind: w.Kind,

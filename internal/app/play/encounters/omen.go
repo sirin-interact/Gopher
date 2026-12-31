@@ -31,16 +31,11 @@ func (s *Service) omenIsOver(p *entities.Player) bool {
 	return slices.ContainsFunc(p.Effects(), func(x entities.Effect) bool { return x.ID == s.known.raidOmen && x.Ticks == 1 })
 }
 
-func (s *Service) omensWork(l *land) bool {
-	return !l.noRaids && s.rule(l, "minecraft:raids") && s.difficulty(l) != peaceful
-}
+// omensWork reports whether bad omens become raid omens, which they also do without the rule for raids.
+func (s *Service) omensWork(l *land) bool { return !l.noRaids && s.difficulty(l) != peaceful }
 
 func (s *Service) omenTurns(l *land, p *entities.Player) {
-	bad, raid := p.Effect(s.known.badOmen), p.Effect(s.known.raidOmen)
-	if raid == 0 {
-		p.Kept().Delete(omenPlace) // milk or death has ended the omen
-	}
-	at := under(p.Entity)
+	bad, raid, at := p.Effect(s.known.badOmen), p.Effect(s.known.raidOmen), under(p.Entity)
 	if bad == 0 || bad < raid || !s.omensWork(l) || !s.inVillage(l, at, 1) {
 		return
 	}
@@ -60,7 +55,7 @@ func (s *Service) omenComesTrue(l *land, p *entities.Player) {
 	saved, _ := p.Kept().Get(omenPlace)
 	p.Kept().Delete(omenPlace)
 	v, _ := saved.([]int32)
-	if len(v) != 3 || !s.omensWork(l) {
+	if len(v) != 3 || !s.omensWork(l) || !s.rule(l, "minecraft:raids") {
 		return
 	}
 	at := geom.BlockPos{X: v[0], Y: v[1], Z: v[2]}
@@ -73,7 +68,7 @@ func (s *Service) omenComesTrue(l *land, p *entities.Player) {
 	}
 	if r == nil {
 		s.beginRaid(l, p, at, level)
-	} else if r.level < worstOmen && s.herald.Raiding(l.Level, r.report(), p) {
+	} else if r.status == ongoing && r.level < worstOmen && s.herald.Raiding(l.Level, r.report(), p) {
 		r.level = min(r.level+level, worstOmen)
 	}
 }

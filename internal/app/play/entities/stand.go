@@ -162,7 +162,7 @@ func (x *Stand) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Inten
 	}
 	x.fluids = w.fluidsAround(b, x.eyes)
 	b.Vel = halted(b.Vel)
-	x.leap(s, w.space, b, &x.ground, x.eyes)
+	x.leap(s, w.space, b, &x.ground, wadesAt(x.eyes), 0)
 	speed, d := b.Vel, drift{grip: x.grip, fallen: x.Fallen}
 	contact, ok := w.travel(b, &d, &entity.Traits{Gravity: standWeight, Drag: float32(airDrag), Living: true})
 	if !ok {

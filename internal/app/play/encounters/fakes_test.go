@@ -233,6 +233,9 @@ func (c crowd) tell(n news) {
 	case *out.EntityStatus:
 		x := *m
 		n.message = &x
+	case *out.EntityVelocity:
+		x := *m
+		n.message = &x
 	default:
 		return
 	}

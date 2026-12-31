@@ -1,7 +1,6 @@
 package blocks
 
 import (
-	"slices"
 	"strings"
 
 	"github.com/sirin-interact/gopher/internal/app/play/noise"
@@ -29,6 +28,7 @@ type level struct {
 
 	updates   updates
 	nets      []*net       // for the next changes of redstone wires
+	way       face         // in which the power flows that the wire at work gets
 	events    []blockEvent // waiting for the block event stage
 	announced map[blockEvent]struct{}
 	bodies    []*entity.Entity
@@ -61,18 +61,14 @@ type level struct {
 
 	findVisitor func(being) bool
 
+	clock func(key.Key) int64
+
 	mute  bool // redstone wire gives no power while another wire is measured
 	fits  bool // a block is being fitted to its neighbours
 	blind bool // and one of them is not loaded
 
-	speed        int32 // random ticks per section, for the present tick
-	hot          bool  // water evaporates
-	fastLava     bool
-	anchorsWork  bool
-	days         bool      // the time line of the day counts here
-	leaks        bool      // zombified piglins come out of portals
-	beds, straws BedRule   // of usual beds and of those made of straw
-	infiniburn   block.Set // fire on these never ends
+	speed      int32     // random ticks per section, for the present tick
+	infiniburn block.Set // fire on these never ends
 }
 
 // change says what happens besides the change itself.
@@ -85,21 +81,22 @@ const (
 	unplaced                    // the new block does not do what it does when it is placed
 	sealed                      // a block entity vanishes with its content
 	offWire                     // redstone wire keeps its shape
+	byWire                      // a flow of power caused it, which has reached all wires already
 )
 
 // deepest is how far a change of shapes travels.
 const deepest = 512
 
-// learn reads the rules of the dimension.
+// learn reads on what fire never ends in the dimension.
 func (l *level) learn() {
-	l.infiniburn, l.days = l.b.group("infiniburn_overworld"), true
+	l.infiniburn = l.b.group("infiniburn_overworld")
 	kinds := l.b.data.Reg["minecraft:dimension_type"]
 	if kinds == nil || l.Dim.Type < 0 || int(l.Dim.Type) >= len(kinds.Keys) {
 		return
 	}
 	doc, err := l.b.settings("dimension_type", kinds.Keys[l.Dim.Type])
 	if err != nil {
-		l.b.env.Log.Warnf("%s follows the rules of the overworld: %v", l.Dim.Key, err)
+		l.b.env.Log.Warnf("%s burns as the overworld does: %v", l.Dim.Key, err)
 		return
 	}
 	if name, ok := strings.CutPrefix(doc.Infiniburn, "#"); ok {
@@ -107,14 +104,6 @@ func (l *level) learn() {
 			l.infiniburn = set
 		}
 	}
-	l.hot, l.fastLava, l.anchorsWork = doc.is("water_evaporates"), doc.is("fast_lava"), doc.is("respawn_anchor_works")
-	if day := l.b.data.ID("minecraft:timeline", "minecraft:day"); day != registry.None {
-		lines, _ := kinds.Values[l.Dim.Type].Get("timelines")
-		known, _ := (&item.Catalog{Data: l.b.data}).Set("minecraft:timeline", lines)
-		l.days = slices.Contains(known, day)
-	}
-	l.leaks = doc.is("nether_portal_spawns_piglin")
-	l.beds, l.straws = doc.bedRule("bed_rule"), doc.bedRule("straw_bed_rule")
 }
 
 // get returns the state at p. Places that are not loaded look like air.

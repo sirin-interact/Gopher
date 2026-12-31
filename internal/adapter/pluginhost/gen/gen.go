@@ -11,7 +11,7 @@ import (
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0x28c32500150afb0c
+const Schema uint64 = 0x40bf1a9fe574bb66
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -23,7 +23,7 @@ func writeFlag(res *msg.Writer, v plugapi.Flag) { res.U8(uint8(v)) }
 func readFlag(args *msg.Reader) plugapi.Flag    { return plugapi.Flag(args.Enum(32)) }
 
 func writeNum(res *msg.Writer, v plugapi.Num) { res.U8(uint8(v)) }
-func readNum(args *msg.Reader) plugapi.Num    { return plugapi.Num(args.Enum(56)) }
+func readNum(args *msg.Reader) plugapi.Num    { return plugapi.Num(args.Enum(58)) }
 
 func writeKeep(res *msg.Writer, v plugapi.Keep) { res.U8(uint8(v)) }
 func readKeep(args *msg.Reader) plugapi.Keep    { return plugapi.Keep(args.Enum(12)) }
@@ -472,6 +472,17 @@ func readInventoryChanges(args *msg.Reader) (v plugapi.InventoryChanges) {
 	return v
 }
 
+func writeSlotContent(res *msg.Writer, v plugapi.SlotContent) {
+	res.I64(v.Revision)
+	res.Item(v.Stack)
+}
+
+func readSlotContent(args *msg.Reader) (v plugapi.SlotContent) {
+	v.Revision = args.I64()
+	v.Stack = args.Item()
+	return v
+}
+
 func writePlayerNumbers(res *msg.Writer, v plugapi.PlayerNumbers) {
 	res.I32(v.ID)
 	res.U32(v.Flags)
@@ -569,6 +580,17 @@ func readBorder(args *msg.Reader) (v plugapi.Border) {
 	v.Buffer = args.F64()
 	v.Warn = args.I32()
 	v.WarnTime = args.I32()
+	return v
+}
+
+func writeWorldCounts(res *msg.Writer, v plugapi.WorldCounts) {
+	res.I32(v.Entities)
+	res.I32(v.Chunks)
+}
+
+func readWorldCounts(args *msg.Reader) (v plugapi.WorldCounts) {
+	v.Entities = args.I32()
+	v.Chunks = args.I32()
 	return v
 }
 
@@ -1136,6 +1158,9 @@ var ops = [962]Op{
 	125: {Name: "inv.get", Thread: Sync, Oneway: false, run: opInvGet},
 	126: {Name: "inv.all", Thread: Sync, Oneway: false, run: opInvAll},
 	127: {Name: "inv.info", Thread: Sync, Oneway: false, run: opInvInfo},
+	132: {Name: "inv.slot", Thread: Sync, Oneway: false, run: opInvSlot},
+	133: {Name: "inv.slots", Thread: Sync, Oneway: false, run: opInvSlots},
+	134: {Name: "inv.writeBack", Thread: Sync, Oneway: false, run: opInvWriteBack},
 	128: {Name: "server.playerNumbers", Thread: Sync, Oneway: false, run: opServerPlayerNumbers},
 	129: {Name: "server.playerPlaces", Thread: Sync, Oneway: false, run: opServerPlayerPlaces},
 	130: {Name: "server.playerAttributes", Thread: Sync, Oneway: false, run: opServerPlayerAttributes},
@@ -1160,6 +1185,7 @@ var ops = [962]Op{
 	224: {Name: "world.set", Thread: Main, Oneway: false, run: opWorldSet},
 	225: {Name: "server.known", Thread: Sync, Oneway: false, run: opServerKnown},
 	226: {Name: "block.inventory", Thread: Sync, Oneway: false, run: opBlockInventory},
+	227: {Name: "world.counts", Thread: Sync, Oneway: false, run: opWorldCounts},
 	230: {Name: "entity.remove", Thread: Main, Oneway: false, run: opEntityRemove},
 	231: {Name: "entity.teleport", Thread: Main, Oneway: false, run: opEntityTeleport},
 	232: {Name: "entity.teleportAsync", Thread: Sync, Oneway: true, run: opEntityTeleportAsync},
@@ -1696,6 +1722,48 @@ func opInvInfo(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
 	return nil
 }
 
+func opInvSlot(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	i, slot := args.I32(), args.I32()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.InvSlot(i, slot)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	writeSlotContent(res, ret)
+	return nil
+}
+
+func opInvSlots(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	i := args.I32()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.InvSlots(i)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	writeList(res, ret, writeSlotContent)
+	return nil
+}
+
+func opInvWriteBack(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	i, slot, revision, it := args.I32(), args.I32(), args.I64(), args.Item()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.InvWriteBack(i, slot, revision, it)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	res.I64(ret)
+	return nil
+}
+
 func opServerPlayerNumbers(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
 	ids := readList(args, 4, (*msg.Reader).I32)
 	if err := args.End(); err != nil {
@@ -2008,6 +2076,20 @@ func opBlockInventory(core plugapi.Core, args *msg.Reader, res *msg.Writer) erro
 		return err
 	}
 	res.I32(ret)
+	return nil
+}
+
+func opWorldCounts(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	w := args.I32()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.WorldCounts(w)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	writeWorldCounts(res, ret)
 	return nil
 }
 

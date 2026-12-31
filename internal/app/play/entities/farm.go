@@ -133,15 +133,6 @@ func (t *thought) farmStandsOn() touchKind {
 	return t.w.s.touches[t.w.s.data.States[state].Block].kind
 }
 
-// farmFalls takes something off the damage of a fall. It returns true when nothing is left.
-func (s *Entities) farmFalls(h *Hit, less float32) bool {
-	if !s.hurtOf(h.Type).fall {
-		return false
-	}
-	h.Amount -= less
-	return h.Amount <= 0
-}
-
 // farmMemory reads something that a being remembers, or nil.
 func farmMemory(c *nbt.Compound, name string) *nbt.Compound {
 	brain, _ := c.Compound("Brain")

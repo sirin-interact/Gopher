@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sirin-interact/gopher/internal/app/play/places"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
@@ -17,7 +18,7 @@ func TestVillageNeedsClaims(t *testing.T) {
 		here := pos(3, 64, 3)
 		is := func(what string, want bool) {
 			b.t.Helper()
-			b.land.claims = claims{}
+			b.pass(1)
 			if b.s.inVillage(b.land, here, 1) != want || b.s.Village(b.land.Level, here, 1) != want {
 				b.t.Errorf("%s: a village: %t", what, !want)
 			}
@@ -35,10 +36,10 @@ func TestVillageNeedsClaims(t *testing.T) {
 		b.set(8, 64, 8, "air")
 		is("a bell that is gone, too", false)
 		b.set(8, 64, 8, "bell")
+		claim := b.ents.Save(who)
 		b.hit(nil, who, 1000)
 		is("a dead villager", false)
 		b.pass(30)
-		claim := b.ents.Save(who)
 		brain, _ := claim.Compound("Brain")
 		for _, name := range []string{"wandering_trader", "zombie_villager"} {
 			b.summon(name, at(5.5, 64, 5.5), "{NoAI:1b,Brain:"+nbt.Format(brain)+"}")
@@ -61,14 +62,17 @@ func TestVillageNeedsClaims(t *testing.T) {
 func TestVillageBlocks(t *testing.T) {
 	jobs := strings.Fields("barrel blast_furnace brewing_stand cartography_table cauldron composter fletching_table grindstone lectern loom smithing_table smoker stonecutter")
 	eachVersion(t, func(b *lab) {
-		b.villager(at(5.5, 64, 5.5), pos(9, 65, 9))
 		homes := 0
 		for i := range b.data.Blocks {
 			x := &b.data.Blocks[i]
 			name := string(x.Key)[len("minecraft:"):]
 			want := name == "bell" || strings.HasSuffix(name, "_bed") && name != "straw_bed" || strings.HasSuffix(name, "_cauldron") || slices.Contains(jobs, name)
-			b.blocks.Set(b.land.Level, pos(9, 65, 9), x.Default, false)
-			b.land.claims = claims{}
+			state := x.Default
+			if head, ok := x.With(state, "part", "head"); ok {
+				state = head
+			}
+			b.blocks.Set(b.land.Level, pos(9, 65, 9), state, false)
+			b.ents.Places(b.land.Level).Take(pos(9, 65, 9), ^places.Kinds(0))
 			if b.s.inVillage(b.land, pos(3, 64, 3), 0) != want {
 				b.t.Errorf("%s makes a village: %t", name, !want)
 			}
@@ -154,13 +158,13 @@ func (c *counted) Get(p geom.BlockPos) (registry.State, bool) {
 	return c.Blocks.Get(p)
 }
 
-// TestVillagesAreFoundOnceInATick has many players far away from a village, of whom each one asks for it in every tick of a night
+// TestVillagesAreFoundWithoutALook has many players far away from a village, of whom each one asks for it in every tick of a night
 // with a siege.
-func TestVillagesAreFoundOnceInATick(t *testing.T) {
+func TestVillagesAreFoundWithoutALook(t *testing.T) {
 	eachVersion(t, func(b *lab) {
 		b.set(8, 64, 8, "bell")
 		for range 30 {
-			b.villager(at(5.5, 64, 5.5), pos(8, 64, 8), pos(8, 64, 8), pos(8, 64, 8))
+			b.villager(at(5.5, 64, 5.5), pos(8, 64, 8))
 		}
 		c := &counted{Blocks: b.land.Blocks}
 		b.land.Level.Blocks = c
@@ -170,8 +174,8 @@ func TestVillagesAreFoundOnceInATick(t *testing.T) {
 			}
 		}
 		b.land.Level.Blocks = c.Blocks
-		if c.asked > 3*30 {
-			b.t.Errorf("it looks at %d claims of 30 villagers", c.asked)
+		if c.asked > 0 {
+			b.t.Errorf("it looks at %d blocks", c.asked)
 		}
 	})
 }

@@ -219,6 +219,7 @@ final class JarScan {
     private static boolean isNamed(String text) {
         String plain = text.replace("{}", ".");
         return text.equals(NAMED) || text.startsWith(NAMED + '.')
+                || plain.equals("org.bukkit.craftbukkit.inventory.CraftItemStack")
                 || CURIOUS_LIBRARIES.stream().anyMatch(group -> plain.equals(group) || plain.contains(group + ':'));
     }
 

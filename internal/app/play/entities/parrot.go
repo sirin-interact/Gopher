@@ -43,14 +43,13 @@ const (
 // Parrot is what only parrots have.
 type Parrot struct {
 	Tame
-
-	killer *Source // nil when it does not die of a hit
+	seat // while its owner is not in the level
 }
 
 func parrotKind() *species {
 	k := &species{
 		goals: []goal{
-			staysAfloat(0), parrotFlees(1, parrotPanic), parrotSits(2), follows(3, 1, 1, 5), parrotLands(3), heels(4, 1),
+			staysAfloat(0), keepsSeat(parrotCalm), parrotFlees(1, parrotPanic), parrotSits(2), follows(3, 1, 1, 5), parrotLands(3), heels(4, 1),
 			parrotStroll(4, 1), parrotJoins(5, 1), watches(6, 8), glances(7),
 		},
 		costs: path.Airy, voice: "parrot", loud: 1, calls: 80, worth: 1, flutters: true,
@@ -105,36 +104,46 @@ func parrotUses(s *Entities, c *click) (done, swings bool) {
 }
 
 func parrotHurt(_ *Entities, _ *entity.Entity, m *Mob, h *Hit) {
-	if x := m.Nature.(*Parrot); m.Dead() {
-		x.killer = &h.Source
-	} else if x.Sits {
+	x := m.Nature.(*Parrot)
+	if x.remembers(m, h); x.Sits && !m.Dead() {
 		m.deeds = append(m.deeds, deed{do: parrotRises})
 	}
 }
 
-func parrotRises(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
-	if x := m.Nature.(*Parrot); x.Sits && !m.Dead() && s.env.Listener.Sitting(e, false) && alive(e) {
-		x.Sits = false
-		x.show(s, e)
+func parrotRises(s *Entities, e *entity.Entity, m *Mob, d *deed) {
+	if m.Nature.(*Parrot).Sits {
+		asksToRise(s, e, m, d)
 	}
 }
 
-// divide is what a being does right after its death. A parrot lets its owner know.
-func (x *Parrot) divide(s *Entities, e *entity.Entity) {
-	l := LivingOf(e)
-	if !x.owned() || !l.Dead() || !s.rule(s.Level(e), "minecraft:show_death_messages") {
-		return
-	}
-	src := s.Damage(anything)
-	if x.killer != nil {
-		src = *x.killer
-	}
-	for _, p := range s.players {
-		if p.UUID == x.Owner {
-			s.mourns(e, p, s.deathMessage(e, l, src))
-		}
+func (x *Parrot) barred(*thought) bool { return x.Sits }
+func (x *Parrot) rises()               { x.Sits = false }
+func (x *Parrot) stays()               {}
+
+func parrotCalm(t *thought) bool { return t.m.Fire <= 0 && t.e.Age >= t.m.scared }
+
+// parrotWaits lets a parrot sit down whose owner has left, and get up again when that one is back.
+func parrotWaits(s *Entities, e *entity.Entity, m *Mob) {
+	x := m.Nature.(*Parrot)
+	s.settles(e, m, x.alone && !x.Sits)
+	if x = e.Logic.(*Mob).Nature.(*Parrot); x.refused() { // until its owner tells it to get up
+		x.Sits, x.seat = true, seat{}
 	}
 }
+
+func (x *Parrot) takesOver(_ *Entities, was nature) {
+	if old, ok := was.(*Parrot); ok && x.resumes(&old.Tame) {
+		x.seat = old.seat
+	}
+}
+
+func (x *Parrot) show(s *Entities, e *entity.Entity) {
+	x.Tame.show(s, e)
+	x.looks(s, e, x.Sits || x.sits)
+}
+
+// divide is what a being does right after its death. A parrot lets its owner know.
+func (x *Parrot) mourn(s *Entities, e *entity.Entity) { x.mourned(s, e) }
 
 // parrotFlees is panics, but upwards.
 func parrotFlees(rank int8, pace float64) goal {

@@ -200,7 +200,4 @@ func (l *level) rainsNear(p pos) bool {
 	return false
 }
 
-func (l *level) humid(p pos) bool {
-	c := l.world.Column(p.Chunk())
-	return c != nil && l.b.known.wet(c.Biome(p.X, p.Y, p.Z))
-}
+func (l *level) humid(p pos) bool { return l.grants(l.b.says.burnsOut, p) }

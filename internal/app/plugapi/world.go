@@ -151,6 +151,28 @@ var everywhere = Box{
 	Min: geom.Vec3{X: math.Inf(-1), Y: math.Inf(-1), Z: math.Inf(-1)}, Max: geom.Vec3{X: math.Inf(1), Y: math.Inf(1), Z: math.Inf(1)},
 }
 
+// WorldCounts returns the sizes of the two indexes without describing
+// entities or packing the coordinates of every chunk.
+func (o ops) WorldCounts(w int32) (WorldCounts, error) {
+	l, err := o.api.level(w)
+	if err != nil {
+		return WorldCounts{}, err
+	}
+	var chunks int32
+	if blocks, ok := l.Blocks.(*world.World); ok {
+		chunks = int32(blocks.Len())
+	}
+	if all, ok := l.Ents.(interface{ Len() int }); ok {
+		return WorldCounts{Entities: int32(all.Len()), Chunks: chunks}, nil
+	}
+	var n int32
+	l.Ents.InBox(geom.AABB{Min: everywhere.Min, Max: everywhere.Max}, func(*entity.Entity) bool {
+		n++
+		return true
+	})
+	return WorldCounts{Entities: n, Chunks: chunks}, nil
+}
+
 func (o ops) WorldEntities(w int32, box *Box) (Crowd, error) {
 	l, err := o.api.level(w)
 	if err != nil {

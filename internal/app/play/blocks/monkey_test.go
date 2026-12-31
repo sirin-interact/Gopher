@@ -98,7 +98,7 @@ func TestRandomPlay(t *testing.T) {
 			e.Listener, e.Flora, e.Chained = m, bush{}, 2000
 			e.Settings = decided(func(set *Settings) { set.Wires.Quick = seed%3 == 1 })
 		}).floor()
-		m.s, s.random = s, true
+		m.s, s.random, s.b.directed = s, true, seed%3 == 2
 		s.rules["minecraft:random_tick_speed"] = 30
 		s.sky.rain = seed%2 == 0
 		r, p := dice(seed+100), s.player()

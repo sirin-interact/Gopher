@@ -100,6 +100,44 @@ func TestFramerWorkers(t *testing.T) {
 	wg.Wait()
 }
 
+func TestPlainFrameSharesStorageWithPacket(t *testing.T) {
+	e, err := NewEncoder(1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range []int{1, 126, 127, 128, 16382, 16383, 16384} {
+		want := bytes.Repeat([]byte{42}, n)
+		for _, limit := range []int{-1, n + 1} {
+			for offset := range 4 {
+				b := make([]byte, n+10)
+				copy(b, "abc")
+				packet := b[3+offset : 3+offset+n]
+				copy(packet, want)
+				framed, err := e.Append(b[:3], packet, limit)
+				if err != nil || !bytes.HasPrefix(framed, []byte("abc")) {
+					t.Fatalf("size %d, threshold %d: lost the prefix, %v", n, limit, err)
+				}
+				got := readAll(t, framed[3:], limit)
+				if len(got) != 1 || !bytes.Equal(got[0], want) {
+					t.Errorf("size %d, threshold %d, offset %d: damaged packet", n, limit, offset)
+				}
+			}
+		}
+	}
+}
+
+func TestPlainFrameAllocatesOnlyTheResult(t *testing.T) {
+	e, err := NewEncoder(1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	packet := make([]byte, 160)
+	var b []byte
+	if n := testing.AllocsPerRun(100, func() { b, err = e.Append(nil, packet, 256) }); n > 1 || err != nil || len(b) != 163 {
+		t.Fatalf("%v allocations for %d bytes, %v", n, len(b), err)
+	}
+}
+
 func TestFramerDoesNotAllocate(t *testing.T) {
 	f := framer(t, 1, 256)
 	b := make([]byte, 0, 8192)

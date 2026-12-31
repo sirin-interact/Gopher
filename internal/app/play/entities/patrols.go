@@ -1,10 +1,8 @@
 package entities
 
 import (
-	"encoding/json"
 	"math"
 	"slices"
-	"strings"
 
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
@@ -53,7 +51,7 @@ func (s *Entities) patrolsCome(r *room) { s.patrolComes(r, nil) }
 // patrolComes lets a captain with some pillagers appear not far from a player, nil for any.
 func (s *Entities) patrolComes(r *room, p *Player) {
 	kind, ok := s.visitorKind("minecraft:pillager")
-	if !ok || r.set.NoPatrols || r.darkness >= sunset || !s.visitorFoes(r, "minecraft:spawn_patrols") || s.rand.Float64() >= r.set.Patrols.Odds {
+	if !ok || r.set.NoPatrols || !r.sunny || !s.visitorFoes(r, "minecraft:spawn_patrols") || s.rand.Float64() >= r.set.Patrols.Odds {
 		return
 	}
 	if p == nil {
@@ -116,39 +114,16 @@ func (s *Entities) patrolsSpot(r *room, kind registry.ID, near geom.BlockPos) (a
 
 // patrolsMay reports whether the biome of a place and the age of the world let patrols come. The files of the game say it, and the settings when.
 func (s *Entities) patrolsMay(r *room, p *Player, at geom.BlockPos) bool {
-	const rule = "minecraft:gameplay/can_pillager_patrol_spawn"
-	if s.data.Files == nil {
-		return true
+	x, set := r.scene(at), &r.set.Patrols
+	usual := !set.Lived && set.Day == patrolsDay
+	if !usual {
+		x.Clock = nil
 	}
-	var biome struct{ Attributes map[string]json.RawMessage }
-	var early struct {
-		Tracks map[string]struct {
-			Keyframes []struct {
-				Ticks int64
-				Value bool
-			}
-		}
+	switch may := s.says.patrols.Is(&x); {
+	case !may || usual:
+		return may
+	case set.Lived:
+		return s.env.Played != nil && s.env.Played(p) >= int64(set.Day)*dayLength
 	}
-	space, path, _ := strings.Cut(string(s.data.Reg[biomes].Key(r.Biome(at))), ":")
-	if b, ok := s.data.File("data/" + space + "/worldgen/biome/" + path + ".json"); ok && json.Unmarshal(b, &biome) == nil && string(biome.Attributes[rule]) == "false" {
-		return false
-	}
-	may, now := true, int64(0)
-	if r.set.Patrols.Lived {
-		return s.env.Played != nil && s.env.Played(p) >= int64(r.set.Patrols.Day)*dayLength
-	}
-	if s.env.Sky != nil {
-		now = s.env.Sky.DayTime(r.Level)
-	}
-	if r.set.Patrols.Day != patrolsDay {
-		return now >= int64(r.set.Patrols.Day)*dayLength
-	}
-	if b, ok := s.data.File("data/minecraft/timeline/early_game.json"); ok && json.Unmarshal(b, &early) == nil {
-		for _, k := range early.Tracks[rule].Keyframes {
-			if k.Ticks <= now {
-				may = k.Value
-			}
-		}
-	}
-	return may
+	return s.DayTime(r.Level, Days) >= int64(set.Day)*dayLength
 }

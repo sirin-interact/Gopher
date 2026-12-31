@@ -33,7 +33,7 @@ func brutes(lore *netherLore) *species {
 	k.nature = func() nature { return &Brute{} }
 	k.act = func(t *thought) {
 		x := t.m.Nature.(*Brute)
-		x.strays(t, lore.turns, "minecraft:zombified_piglin")
+		x.strays(t, "minecraft:zombified_piglin")
 		x.ticks = max(x.ticks-1, 0)
 		if x.Home.Dim != t.w.room.Dim.Key {
 			x.Home = Spot{t.w.room.Dim.Key, blockAt(t.b.Pos)}

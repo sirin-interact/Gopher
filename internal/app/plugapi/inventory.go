@@ -70,20 +70,21 @@ type content struct {
 
 // shelf is an inventory that plugins know by a number.
 type shelf struct {
-	id     int32
-	key    content
-	mount  *mount // the first two slots, or nil
-	parts  []*inventory.Inventory
-	window *container.Window // instead of parts
-	kind   string
-	menu   registry.ID
-	title  *text.Text
-	at     *Loc
-	holder int32
-	made   bool // by a plugin, which gives it back
-	freed  bool // as soon as nobody looks at it
-	shown  int  // windows that a plugin opened over it
-	used   uint64
+	id        int32
+	key       content
+	mount     *mount // the first two slots, or nil
+	parts     []*inventory.Inventory
+	window    *container.Window // instead of parts
+	kind      string
+	menu      registry.ID
+	title     *text.Text
+	at        *Loc
+	holder    int32
+	made      bool    // by a plugin, which gives it back
+	revisions []int64 // per slot, only for a plugin's own inventory
+	freed     bool    // as soon as nobody looks at it
+	shown     int     // windows that a plugin opened over it
+	used      uint64
 }
 
 // mount is an animal whose saddle and armor are the first slots of an inventory.
@@ -222,6 +223,46 @@ func (a *API) slot(id, slot int32) (*shelf, error) {
 	return x, err
 }
 
+func (x *shelf) content(slot int) SlotContent {
+	result := SlotContent{Stack: x.get(slot)}
+	if x.revisions != nil {
+		result.Revision = x.revisions[slot]
+	}
+	return result
+}
+
+func (o ops) InvSlot(id, slot int32) (SlotContent, error) {
+	x, err := o.api.slot(id, slot)
+	if err != nil {
+		return SlotContent{}, err
+	}
+	return x.content(int(slot)), nil
+}
+
+func (o ops) InvSlots(id int32) ([]SlotContent, error) {
+	x, err := o.api.shelf(id)
+	if err != nil {
+		return nil, err
+	}
+	slots := make([]SlotContent, x.len())
+	for i := range slots {
+		slots[i] = x.content(i)
+	}
+	return slots, nil
+}
+
+func (o ops) InvWriteBack(id, slot int32, revision int64, it item.Stack) (int64, error) {
+	x, err := o.api.slot(id, slot)
+	if err != nil {
+		return 0, err
+	}
+	if revision <= 0 || x.revisions == nil || x.revisions[slot] != revision || x.parts[0].Retired() {
+		return 0, nil
+	}
+	x.set(int(slot), it)
+	return x.revisions[slot], nil
+}
+
 func (o ops) InvGet(id, slot int32) (item.Stack, error) {
 	x, err := o.api.slot(id, slot)
 	if err != nil {
@@ -302,6 +343,10 @@ func (o ops) InvCreate(size, menu int32, title text.Text) (int32, error) {
 		x.kind = about.kind
 	}
 	x.parts = []*inventory.Inventory{inventory.New(o.api.game.Items, int(size))}
+	// Watch the backing inventory so equal replacements and window clicks count too.
+	revisions := make([]int64, size)
+	x.revisions = revisions
+	x.parts[0].Watch(func(slot int) { revisions[slot]++ })
 	x.key = content{x.parts[0], int(size)}
 	return o.api.shelves.put(x).id, nil
 }

@@ -20,6 +20,7 @@ final class StackTwin implements HostStack.Twin {
 
     final Object official;
     private final Footprint print = new Footprint();
+    private boolean depleted;
 
     private StackTwin(Object official) {
         this.official = official;
@@ -30,7 +31,8 @@ final class StackTwin implements HostStack.Twin {
         StackTwin twin = new StackTwin(official);
         stack.twin(twin);
         if (stack.isMirror()) {
-            FRESH.add(stack);
+            // The plugin can detach its wrapper before we settle the original handle.
+            FRESH.add(stack.view());
         }
         return twin;
     }
@@ -54,8 +56,26 @@ final class StackTwin implements HostStack.Twin {
     public void pull(HostStack stack) {
         if (print.follow(official)) {
             HostStack fresh = Bridges.fromOfficial(official);
-            stack.replace(fresh.kind(), (int) Official.read(COUNT, official), fresh.patch());
+            int count = (int) Official.read(COUNT, official);
+            depleted = count <= 0;
+            stack.replace(fresh.kind(), count, fresh.patch());
         }
+    }
+
+    @Override
+    public boolean refill(HostStack stack, int count) {
+        if (!depleted) {
+            return false;
+        }
+        Official.write(COUNT, official, count);
+        pull(stack);
+        return true;
+    }
+
+    @Override
+    public void pushCount(HostStack stack, int count) {
+        Official.write(COUNT, official, count);
+        print.follow(official);
     }
 
     @Override
@@ -66,6 +86,10 @@ final class StackTwin implements HostStack.Twin {
             if (!(boolean) call(fresh, "isEmpty")) {
                 Official.write(ITEM, official, Official.read(ITEM, fresh));
                 Official.write(COMPONENTS, official, Official.read(COMPONENTS, fresh));
+                depleted = false;
+            } else if (!stack.kind().isAir()) {
+                // A stack with a type can be refilled from the same handle.
+                depleted = true;
             }
             Official.write(COUNT, official, Official.read(COUNT, fresh));
             print.follow(official);

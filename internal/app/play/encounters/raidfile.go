@@ -8,7 +8,7 @@ import (
 // loadRaids gets nil when there is no file.
 func (s *Service) loadRaids(l *land, c *nbt.Compound) {
 	x := &l.raids
-	x.raw, x.used = c, c != nil
+	x.raw = c
 	x.next, _ = c.Int32("next_id")
 	x.next = max(x.next, 1) // raiders have 0 for no raid
 	x.time, _ = c.Int32("tick")
@@ -67,17 +67,18 @@ func readRaid(c *nbt.Compound) *raid {
 	return r
 }
 
-// saveRaids returns nil as long as there never was a raid.
+// saveRaids leaves the list out when there is no raid.
 func (s *Service) saveRaids(l *land) *nbt.Compound {
 	x := &l.raids
-	if !x.used {
-		return nil
-	}
 	list := nbt.NewList(nbt.CompoundKind)
 	for _, r := range x.list {
 		list.Append(r.save())
 	}
-	return fileCopy(x.raw).Put("raids", list).Put("next_id", x.next).Put("tick", x.time)
+	c := fileCopy(x.raw).Put("next_id", x.next).Put("tick", x.time)
+	if c.Delete("raids"); list.Len() > 0 {
+		c.Put("raids", list)
+	}
+	return c
 }
 
 func (r *raid) save() *nbt.Compound {

@@ -21,9 +21,29 @@ import sun.reflect.ReflectionFactory;
  */
 final class Official {
     private static final String ROOT = "net.minecraft.";
-    private static final Map<String, List<Method>> METHODS = new ConcurrentHashMap<>();
-    private static final Map<String, Field> FIELDS = new ConcurrentHashMap<>();
+    // A class name may recur in another loader. Keep the lookups with the class itself.
+    private static final ClassValue<Members> MEMBERS = new ClassValue<>() {
+        @Override
+        protected Members computeValue(Class<?> type) {
+            return new Members();
+        }
+    };
+    private static final ClassValue<List<Candidate<Constructor<?>>>> CONSTRUCTORS = new ClassValue<>() {
+        @Override
+        protected List<Candidate<Constructor<?>>> computeValue(Class<?> type) {
+            List<Candidate<Constructor<?>>> found = new ArrayList<>();
+            for (Constructor<?> constructor : type.getDeclaredConstructors()) {
+                found.add(new Candidate<>(constructor));
+            }
+            return found;
+        }
+    };
     private static final MethodHandles.Lookup LOOKUP = MethodHandles.lookup();
+
+    private static final class Members {
+        final Map<String, List<Candidate<Method>>> methods = new ConcurrentHashMap<>();
+        final Map<String, Field> fields = new ConcurrentHashMap<>();
+    }
 
     private Official() {}
 
@@ -53,8 +73,9 @@ final class Official {
     }
 
     private static Object invoke(Class<?> type, Object target, String name, Object[] arguments) {
-        for (Method method : methods(type, name)) {
-            if (Modifier.isStatic(method.getModifiers()) == (target == null) && fits(method, arguments)) {
+        for (Candidate<Method> candidate : methods(type, name)) {
+            Method method = candidate.member;
+            if (Modifier.isStatic(method.getModifiers()) == (target == null) && candidate.fits(arguments)) {
                 try {
                     return method.invoke(target, arguments);
                 } catch (IllegalAccessException e) {
@@ -73,9 +94,14 @@ final class Official {
     }
 
     /** Overriding methods come first. */
-    private static List<Method> methods(Class<?> type, String name) {
-        return METHODS.computeIfAbsent(type.getName() + '#' + name, ignored -> {
-            List<Method> found = new ArrayList<>();
+    private static List<Candidate<Method>> methods(Class<?> type, String name) {
+        Map<String, List<Candidate<Method>>> methods = MEMBERS.get(type).methods;
+        List<Candidate<Method>> known = methods.get(name);
+        if (known != null) {
+            return known;
+        }
+        return methods.computeIfAbsent(name, ignored -> {
+            List<Candidate<Method>> found = new ArrayList<>();
             for (Class<?> current = type; current != null; current = current.getSuperclass()) {
                 addMethods(found, current, name);
             }
@@ -84,16 +110,16 @@ final class Official {
         });
     }
 
-    private static void addMethods(List<Method> found, Class<?> type, String name) {
+    private static void addMethods(List<Candidate<Method>> found, Class<?> type, String name) {
         for (Method method : type.getDeclaredMethods()) {
             if (method.getName().equals(name) && !method.isBridge()) {
                 method.setAccessible(true);
-                found.add(method);
+                found.add(new Candidate<>(method));
             }
         }
     }
 
-    private static void addInterfaceMethods(List<Method> found, Class<?> type, String name) {
+    private static void addInterfaceMethods(List<Candidate<Method>> found, Class<?> type, String name) {
         for (Class<?> current = type; current != null; current = current.getSuperclass()) {
             for (Class<?> parent : current.getInterfaces()) {
                 addMethods(found, parent, name);
@@ -102,25 +128,39 @@ final class Official {
         }
     }
 
-    private static boolean fits(Executable member, Object[] arguments) {
-        Class<?>[] types = member.getParameterTypes();
-        if (types.length != arguments.length) {
-            return false;
+    // Keep the declared and boxed types together. Null is legal only for a reference parameter.
+    private static final class Candidate<T extends Executable> {
+        final T member;
+        private final Class<?>[] declared;
+        private final Class<?>[] boxed;
+
+        Candidate(T member) {
+            this.member = member;
+            declared = member.getParameterTypes();
+            boxed = MethodType.methodType(void.class, declared).wrap().parameterArray();
         }
-        for (int i = 0; i < types.length; i++) {
-            Class<?> wanted = MethodType.methodType(types[i]).wrap().returnType();
-            if (arguments[i] == null ? types[i].isPrimitive() : !wanted.isInstance(arguments[i])) {
+
+        boolean fits(Object[] arguments) {
+            if (declared.length != arguments.length) {
                 return false;
             }
+            for (int i = 0; i < declared.length; i++) {
+                if (arguments[i] == null ? declared[i].isPrimitive() : !boxed[i].isInstance(arguments[i])) {
+                    return false;
+                }
+            }
+            return true;
         }
-        return true;
     }
 
     static Object create(Class<?> type, Object... arguments) {
-        for (Constructor<?> constructor : type.getDeclaredConstructors()) {
-            if (fits(constructor, arguments)) {
+        for (Candidate<Constructor<?>> candidate : CONSTRUCTORS.get(type)) {
+            if (candidate.fits(arguments)) {
+                Constructor<?> constructor = candidate.member;
                 try {
-                    constructor.setAccessible(true);
+                    if (!constructor.canAccess(null)) {
+                        constructor.setAccessible(true);
+                    }
                     return constructor.newInstance(arguments);
                 } catch (InvocationTargetException e) {
                     throw rethrow(e.getCause());
@@ -143,7 +183,12 @@ final class Official {
     }
 
     static Field field(Class<?> type, String name) {
-        return FIELDS.computeIfAbsent(type.getName() + '#' + name, ignored -> {
+        Map<String, Field> fields = MEMBERS.get(type).fields;
+        Field known = fields.get(name);
+        if (known != null) {
+            return known;
+        }
+        return fields.computeIfAbsent(name, ignored -> {
             for (Class<?> current = type; current != null; current = current.getSuperclass()) {
                 try {
                     Field field = current.getDeclaredField(name);
@@ -169,7 +214,12 @@ final class Official {
     }
 
     static boolean hasMethod(Class<?> type, String name, int parameters) {
-        return methods(type, name).stream().anyMatch(method -> method.getParameterCount() == parameters);
+        for (Candidate<Method> candidate : methods(type, name)) {
+            if (candidate.member.getParameterCount() == parameters) {
+                return true;
+            }
+        }
+        return false;
     }
 
     static Object get(Object target, String field) {

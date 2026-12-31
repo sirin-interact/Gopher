@@ -11,9 +11,6 @@ const (
 	catBedside   = 2.5 // squared distance at which it lies down
 	catBeside    = 2   // blocks around the owner in which others lie
 	catSettles   = 16  // ticks until it lies
-	catGiftOdds  = 0.7
-	catGiftFrom  = 23667 // ticks of the day
-	catGiftUntil = 362
 	catGiftTries = 10
 	catHopSide   = 5 // blocks that it jumps away with its gift
 	catHopUp     = 2
@@ -111,11 +108,8 @@ func isAsleep(e *entity.Entity) bool {
 
 // catGives makes a cat bring its owner something at dawn. It jumps to a place around it first unless it sits in a boat.
 func catGives(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
-	r, day := s.roomOf(e), int64(0)
-	if s.env.Sky != nil {
-		day = s.env.Sky.DayTime(r.Level) % 24000
-	}
-	if day >= catGiftUntil && day < catGiftFrom || s.rand.Float64() >= catGiftOdds {
+	r := s.roomOf(e)
+	if x := r.scene(blockAt(e.Body.Pos)); s.rand.Float64() >= s.says.gifts.Number(&x) {
 		return
 	}
 	for range catGiftTries {

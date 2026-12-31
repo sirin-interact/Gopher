@@ -49,6 +49,7 @@ public final class Players {
     /** The core does not say when somebody gives up between the login and the world. */
     private final Map<UUID, Guest> waiting = new ConcurrentHashMap<>();
     private final Map<String, HostPlayer> byName = new ConcurrentHashMap<>();
+    private final Map<String, String> spellings = new ConcurrentHashMap<>();
     /** A retained view stays live, while each traversal sees one join order. */
     private final List<Player> order = new CopyOnWriteArrayList<>();
     private final Collection<Player> view = Collections.unmodifiableCollection(order);
@@ -121,7 +122,10 @@ public final class Players {
         Internals.arriving(player);
         Live.entities().replace(player);
         online.put(player.getEntityId(), player);
-        byName.put(player.getName().toLowerCase(Locale.ROOT), player);
+        String name = player.getName();
+        String key = name.toLowerCase(Locale.ROOT);
+        byName.put(key, player);
+        spellings.put(name, key);
         player.listedBy = this;
         order.add(player);
         membersChanged();
@@ -149,6 +153,7 @@ public final class Players {
             roster = null;
             byUuid.remove(player.getUniqueId(), player);
             byName.remove(player.getName().toLowerCase(Locale.ROOT), player);
+            spellings.remove(player.getName());
             Internals.left(player);
         }
     }
@@ -190,7 +195,9 @@ public final class Players {
 
     /** The player with exactly this name, whatever the case. */
     public Player byName(String name) {
-        return byName.get(name.toLowerCase(Locale.ROOT));
+        // Cache the folded name only. A newer login can own the same name with another spelling.
+        String key = spellings.get(name);
+        return byName.get(key == null ? name.toLowerCase(Locale.ROOT) : key);
     }
 
     /** The player whose name starts like this and goes on for the fewest letters. */
@@ -281,7 +288,8 @@ public final class Players {
     public List<Player> of(int[] ids) {
         List<Player> players = new ArrayList<>(ids.length);
         for (int id : ids) {
-            if (Live.entities().byId(id) instanceof Player player) {
+            Player player = online.get(id);
+            if (player != null) { // the core has everybody a moment before they join
                 players.add(player);
             }
         }

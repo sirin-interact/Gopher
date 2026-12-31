@@ -27,6 +27,7 @@ type update struct {
 	kind   updateKind
 	side   face  // around: left out. shape: where the change is, seen from at
 	next   uint8 // around: place in updateOrder
+	lean   face  // for wires above and below, see wayTo
 	how    change
 	depth  int16
 	at     pos
@@ -86,17 +87,17 @@ func (l *level) advance(i int) {
 	switch u.kind {
 	case updateAround:
 		if side := updateOrder[u.next]; side != u.side {
-			l.react(block.Next(u.at, side), u.block, u.at, u.how)
+			l.react(block.Next(u.at, side), &u, u.at)
 		}
 	case updateShape:
 		l.reshape(&u)
 	default:
-		l.react(u.at, u.block, u.from, u.how)
+		l.react(u.at, &u, u.from)
 	}
 }
 
 // react lets the block at p answer to a change of a neighbour.
-func (l *level) react(p pos, source registry.ID, from pos, how change) {
+func (l *level) react(p pos, u *update, from pos) {
 	s, ok := l.world.Get(p)
 	if !ok {
 		return
@@ -110,8 +111,14 @@ func (l *level) react(p pos, source registry.ID, from pos, how change) {
 			return
 		}
 	}
+	if l.b.directed && k.is(wire) {
+		if u.how&byWire != 0 {
+			return
+		}
+		l.way = l.wayTo(p, from, u.lean)
+	}
 	if k.update != nil {
-		k.update(l, p, s, source, how&moved != 0)
+		k.update(l, p, s, u.block, u.how&moved != 0)
 	}
 }
 
@@ -167,12 +174,17 @@ func (l *level) settle(p pos, s state) state {
 
 // around tells all neighbours of p but the one at skip that a block changed.
 func (l *level) around(p pos, source registry.ID, skip face) {
-	l.enqueue(update{kind: updateAround, side: skip, at: p, block: source})
+	l.aroundLeaning(p, source, skip, noFace)
+}
+
+// aroundLeaning is around for a source that faces some way, which wires above and below follow.
+func (l *level) aroundLeaning(p pos, source registry.ID, skip, lean face) {
+	l.enqueue(update{kind: updateAround, side: skip, lean: lean, at: p, block: source})
 }
 
 // tell lets one block react to a change at from.
 func (l *level) tell(p pos, source registry.ID, from pos) {
-	l.enqueue(update{kind: updateOne, at: p, from: from, block: source})
+	l.enqueue(update{kind: updateOne, lean: noFace, at: p, from: from, block: source})
 }
 
 func (l *level) reshapeAround(p pos, s state, how change, depth int) {

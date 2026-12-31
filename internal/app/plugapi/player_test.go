@@ -39,17 +39,29 @@ func TestPlayers(t *testing.T) {
 		if err := core.PlayerSetInvAll(c.id, stacks); err != nil {
 			t.Error(err)
 		}
-		if all, _ := core.PlayerInvAll(c.id); len(all) != 41 || !slices.Equal(all[:2], stacks) || !all[2].Empty() {
+		if all, _ := core.PlayerInvAll(c.id); len(all) != 43 || !slices.Equal(all[:2], stacks) || !all[2].Empty() {
 			t.Errorf("content %v", all)
 		}
 		if it, _ := core.PlayerInvItem(c.id, -1); it != r.stones(1) {
 			t.Errorf("the selected slot holds %v", it)
 		}
-		_, err = core.PlayerInvItem(c.id, 41)
-		r.wantErr("slot 41", err, ErrArgument)
+		_, err = core.PlayerInvItem(c.id, 43)
+		r.wantErr("slot 43", err, ErrArgument)
 		changes, err := core.PlayerInvChanges(c.id, 0)
 		if err != nil || changes.Revision < 1 {
 			t.Errorf("inventory revision %d, %v", changes.Revision, err)
+		}
+		if err := core.PlayerSetInvItem(c.id, 42, r.stones(2)); err != nil {
+			t.Fatal(err)
+		}
+		if list, err := core.PlayerInvAll(c.id); err != nil || len(list) != 43 || list[42] != r.stones(2) {
+			t.Errorf("changed the last slot: %+v, %v", list, err)
+		}
+		if err := core.PlayerSetInvAll(c.id, stacks); err != nil {
+			t.Fatal(err)
+		}
+		if last, err := core.PlayerInvItem(c.id, 42); err != nil || !last.Empty() {
+			t.Errorf("the last slot after a shorter list: %v, %v", last, err)
 		}
 		_, err = core.PlayerInvChanges(c.id, -1)
 		r.wantErr("inventory revision", err, ErrArgument)

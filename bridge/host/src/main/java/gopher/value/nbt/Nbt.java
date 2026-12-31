@@ -83,8 +83,14 @@ public final class Nbt {
         if (one == other) {
             return true;
         }
+        if (one instanceof byte[] bytes && other instanceof byte[] others) {
+            return Arrays.equals(bytes, others);
+        }
         if (one instanceof int[] ints && other instanceof int[] others) {
             return Arrays.equals(ints, others);
+        }
+        if (one instanceof long[] longs && other instanceof long[] others) {
+            return Arrays.equals(longs, others);
         }
         List<Object> elements = elements(one);
         List<Object> others = elements(other);

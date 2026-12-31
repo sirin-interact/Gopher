@@ -51,8 +51,7 @@ public final class RarePlayer {
 
     /** What the client of a player holds down. */
     public static Input getCurrentInput(HostEntity self) {
-        if (Live.onServerThread() && self instanceof HostPlayer player
-                && player.listedBy == Live.players() && self.isInWorld()) {
+        if (self instanceof HostPlayer player && player.listedBy == Live.players() && self.isInWorld()) {
             int keys = Live.region().playerInput(self.getEntityId());
             if (keys >= 0 && keys < 128) {
                 return HostInput.of(keys);

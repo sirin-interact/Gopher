@@ -1,6 +1,8 @@
 package stage;
 
 import java.io.File;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -9,6 +11,7 @@ import java.util.Random;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
+import org.bukkit.Difficulty;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
@@ -69,6 +72,7 @@ public final class StagePlugin extends JavaPlugin {
                 world.getPlayers().forEach(player -> player.teleport(home));
                 sender.sendMessage("closed " + Bukkit.unloadWorld(world, true) + ' ' + (Bukkit.getWorld(arguments[1]) == null));
             }
+            case "reset" -> reset(sender, Bukkit.getWorld(arguments[1]));
             case "swamp" -> ((Player) sender).getWorld().getChunkAtAsync(SWAMP, 0)
                     .whenComplete((chunk, failure) -> getLogger().info("out of the swamp"));
             case "board" -> board((Player) sender);
@@ -81,6 +85,28 @@ public final class StagePlugin extends JavaPlugin {
             default -> throw new IllegalArgumentException(arguments[0]);
         }
         return true;
+    }
+
+    /** Throws a world away and makes it again under the same name, all at once, as games do between two rounds. */
+    private static void reset(CommandSender sender, World old) {
+        WorldCreator creator = new WorldCreator(old.getKey()).copy(old).seed(9);
+        Path folder = old.getWorldFolder().toPath().toAbsolutePath().normalize();
+        boolean closed = Bukkit.unloadWorld(old, false);
+        try {
+            Files.move(folder, folder.resolveSibling(folder.getFileName() + "-" + System.nanoTime()));
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        World world = creator.createWorld();
+        world.setDifficulty(Difficulty.HARD);
+        old.setDifficulty(Difficulty.EASY); // others may still know it
+        old.setTime(old.getTime() + 1);
+        old.setSpawnLocation(old.getSpawnLocation());
+        if (!old.getEntities().isEmpty() || !old.getPlayers().isEmpty()) {
+            throw new IllegalStateException("The old world has " + old.getEntities() + old.getPlayers());
+        }
+        sender.sendMessage("reset " + world.getKey() + ' ' + closed + ' ' + (world != old) + ' ' + world.getDifficulty()
+                + ' ' + (Bukkit.getWorld(old.key()) == world));
     }
 
     /** Servers have this since 26.1. */

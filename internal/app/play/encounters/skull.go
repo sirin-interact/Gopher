@@ -18,9 +18,6 @@ const (
 	blueSkullOdds = 1000 // for the head in the middle
 	blueSkullFirm = 0.8  // the most that a block resists
 
-	skullLasts = 1200 // ticks
-	skullLimit = 64   // blocks above the world
-
 	middleHeadRests = 40 // ticks between the shots of the head in the middle
 	sideHeadReach   = 30 // blocks
 	sideHeadSeeks   = 20 // blocks in which a side head looks for somebody
@@ -34,6 +31,8 @@ func (s *Service) witherShoots(l *land, e *entity.Entity, m *witherMind) {
 	if o := l.ents.ByID(h.target); o != nil && m.age >= h.next {
 		if h.next = m.age + middleHeadRests; s.witherSees(l, e, o) {
 			s.shootSkull(l, e, 0, s.skullGoal(o), s.rand.IntN(blueSkullOdds) == 0)
+		} else {
+			h.next++
 		}
 	}
 	for head := 1; head < len(m.heads) && s.lives(l, e); head++ {
@@ -103,13 +102,13 @@ func skullStart(e *entity.Entity, head int) geom.Vec3 {
 
 func (s *Service) shootSkull(l *land, e *entity.Entity, head int, to geom.Vec3, blue bool) {
 	from := skullStart(e, head)
-	x := entities.Shot{Kind: s.known.skull, By: e, At: from, Way: minus(to, from), Force: skullForce}
-	if blue {
-		x.Dress = func(skull *entity.Entity) {
+	x := entities.Shot{Kind: s.known.skull, By: e, At: from, Way: minus(to, from), Force: skullForce, Dress: func(skull *entity.Entity) {
+		skull.Body.Rot = e.Body.Rot // it turns to its way while it flies
+		if skull.Next = skull.Body; blue {
 			extra(skull).PutBool(blueSkullKey, true)
 			s.paintBlueSkull(skull)
 		}
-	}
+	}}
 	if s.env.Entities().Shoot(l.Level, x) != nil && !s.silent(e) {
 		s.happen(l, e.Body.Pos, s.known.witherShoots, 0)
 	}
@@ -128,19 +127,14 @@ func isBlueSkull(e *entity.Entity) bool {
 	return blue
 }
 
-// runSkulls takes care of what the flight of the entities does not do for skulls.
+// runSkulls paints the skulls that a plugin has just made blue.
 func (s *Service) runSkulls(l *land) {
-	top := float64(l.Dim.MinY) + float64(l.Dim.Height()) + skullLimit
 	for _, e := range l.skulls.list {
 		if !s.here(l, e) {
 			continue
 		}
-		if x, ok := e.Logic.(*entities.Projectile); ok && isBlueSkull(e) && x.Drag != entities.BlueDrag { // a plugin has just made it blue
+		if x, ok := e.Logic.(*entities.Projectile); ok && isBlueSkull(e) && x.Drag != entities.BlueDrag {
 			s.paintBlueSkull(e)
-		}
-		f := l.skulls.mind(e)
-		if f.age++; f.age > skullLasts || e.Body.Pos.Y > top {
-			s.env.Entities().Erase(e, entities.Despawned)
 		}
 	}
 }

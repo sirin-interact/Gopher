@@ -18,7 +18,6 @@ const (
 	hiveHums   = 200 // one of so many ticks
 	hiveSweet  = 100 // one of so many bees brings twice as much honey
 	hiveShuns  = 400 // ticks for which bees stay away from a hive that was broken in smoke
-	hiveNight  = 4   // darkness from which on bees stay inside
 	smokeRises = 5   // blocks
 	hiveBorn   = 600 // ticks for which the first bees of a nest stay inside
 	hiveAgain  = 300 // ticks between two tries of a patient bee
@@ -40,10 +39,8 @@ func beesIn(e blockEntity) []any {
 	return nil
 }
 
-// beesFly reports whether bees leave a hive by themselves now.
-func (l *level) beesFly() bool {
-	return !l.b.env.Sky.Raining(l.Level) && l.b.env.Sky.Darkness(l.Level) < hiveNight
-}
+// beesFly reports whether bees leave the hive at p by themselves now.
+func (l *level) beesFly(p pos) bool { return !l.grants(l.b.says.hives, p) }
 
 func setBees(e blockEntity, bees []any) {
 	if e.Extra == nil {
@@ -148,7 +145,7 @@ func (l *level) emptyHive(p pos, s state, e blockEntity, angryAt being) {
 func (l *level) tapHive(p pos, s state) {
 	l.set(p, l.b.table.With(s, block.Honey, 0), notify)
 	e := l.entity(p)
-	if !l.beesFly() {
+	if !l.beesFly(p) {
 		return
 	}
 	for _, x := range beesIn(e) {
@@ -165,7 +162,7 @@ func runHive(l *level, p pos, s state, e *world.BlockEntity) {
 	if l.oneIn(hiveHums) {
 		l.sound(p, l.b.sounds.HiveHums, 1, 1, 0)
 	}
-	flies := l.beesFly()
+	flies := l.beesFly(p)
 	for _, x := range bees {
 		inside := x.(*nbt.Compound)
 		since, _ := inside.Int32("ticks_in_hive")

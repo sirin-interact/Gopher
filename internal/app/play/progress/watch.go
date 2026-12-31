@@ -186,6 +186,8 @@ func (s *Service) lookInside(st *state) {
 		if now := inv.Get(i); !item.Equal(was, now) {
 			if _, shown := st.screen.SlotOf(i); shown {
 				w.carried[i], changed[i] = now, true
+			} else if i > inventory.Offhand {
+				w.carried[i] = now // no window shows it, so it only counts when something else changes
 			} else {
 				w.rev = 0 // look again until the window shows the place
 			}

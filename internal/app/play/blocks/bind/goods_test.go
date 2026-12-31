@@ -483,8 +483,18 @@ func TestComponentsDecideWhatStacksDo(t *testing.T) {
 			t.Errorf("a stick that works as an axe leaves %s", g.name(at))
 		}
 
+		boots, dirt, stick := g.goods.Dispense(stack("iron_boots", "")), g.goods.Dispense(stack("dirt", "")), g.goods.Dispense(stack("stick", `equippable:{slot:"feet"}`))
 		if types.DispenseBehavior == registry.None {
+			if !reflect.DeepEqual(stick.Kinds, boots.Kinds) || reflect.DeepEqual(stick.Kinds, dirt.Kinds) {
+				t.Errorf("dispensers do %+v with a stick for the feet", stick)
+			}
+			if tnt := g.goods.Dispense(stack("tnt", `equippable:{slot:"feet"}`)); !reflect.DeepEqual(tnt, g.goods.Dispense(stack("tnt", ""))) {
+				t.Errorf("dispensers do %+v with TNT for the feet", tnt)
+			}
 			return
+		}
+		if !reflect.DeepEqual(stick, dirt) {
+			t.Errorf("dispensers do %+v with a stick for the feet", stick)
 		}
 		arrow, dirt := g.goods.Dispense(stack("arrow", `dispense_behavior:"default"`)), g.goods.Dispense(stack("dirt", `dispense_behavior:"tnt"`))
 		if !reflect.DeepEqual(arrow, g.goods.Dispense(stack("dirt", ""))) || !reflect.DeepEqual(dirt, g.goods.Dispense(stack("tnt", ""))) {
