@@ -447,7 +447,7 @@ public abstract class HostPlayer extends HostHuman implements Player {
 
     @Override
     public int getPing() {
-        if (Live.onServerThread() && isOnline() && isInWorld()) {
+        if (isInWorld() && Live.players().isCurrent(this)) {
             int ping = Live.region().latency(getEntityId());
             if (ping >= 0) {
                 return ping;

@@ -85,6 +85,42 @@ final class EntityChecks {
         return new Location(world(), 10, 64, 10);
     }
 
+    public static void otherThreadsSeeTheCurrentPing() throws InterruptedException {
+        Player alice = player("Alice");
+        int id = alice.getEntityId();
+        try {
+            List<Integer> calls = core.record();
+            elsewhere(() -> {
+                TestRegion.latency(Live.region(), id, 83);
+                same(83, alice.getPing());
+                TestRegion.latency(Live.region(), id, 0);
+                same(0, alice.getPing());
+            });
+            holds(!calls.contains(236), "both reads used the reported ping");
+        } finally {
+            TestRegion.latency(Live.region(), id, -1);
+        }
+        elsewhere(() -> same(25, alice.getPing()));
+    }
+
+    public static void aNewLoginDoesNotMakeTheOldPingCurrent() throws InterruptedException {
+        Player old = player("FirstLogin");
+        int previous = old.getEntityId();
+        int current = core.join("FirstLogin");
+        try {
+            TestRegion.latency(Live.region(), previous, 999);
+            TestRegion.latency(Live.region(), current, 60);
+            same(25, old.getPing());
+            elsewhere(() -> same(25, old.getPing()));
+            same(60, Bukkit.getPlayerExact("FirstLogin").getPing());
+        } finally {
+            TestRegion.latency(Live.region(), previous, -1);
+            TestRegion.latency(Live.region(), current, -1);
+            core.quit(previous);
+            core.quit(current);
+        }
+    }
+
     public static void aPingCanChangeDuringAHandler() {
         Player alice = player("Alice");
         int id = alice.getEntityId();
