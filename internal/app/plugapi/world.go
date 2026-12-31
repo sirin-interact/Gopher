@@ -331,10 +331,8 @@ func (o ops) WorldWeather(w, rain, thunder int32) error {
 }
 
 func (a *API) rule(name string) (cmds.Rule, error) {
-	for _, r := range a.game.Rules.Rules() {
-		if string(r.Name) == name {
-			return r, nil
-		}
+	if r, ok := a.game.Rules.Find(key.Key(name)); ok {
+		return r, nil
 	}
 	return cmds.Rule{}, fmt.Errorf("%w: no game rule %q", ErrArgument, name)
 }

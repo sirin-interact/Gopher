@@ -198,13 +198,24 @@ func (r rules) tellDifficulty(l *tick.Level) {
 }
 
 func (r rules) Rules() []cmds.Rule {
-	var list []cmds.Rule
-	for id, d := range r.data.GameRules {
-		if !d.Hidden {
-			list = append(list, cmds.Rule{Name: r.ruleName(registry.ID(id)), Switch: d.Switch, Min: d.Min, Max: d.Max, Default: d.Default})
+	list := make([]cmds.Rule, 0, len(r.data.GameRules))
+	for id := range r.data.GameRules {
+		if one, ok := r.shown(registry.ID(id)); ok {
+			list = append(list, one)
 		}
 	}
 	return list
+}
+
+func (r rules) Find(name key.Key) (cmds.Rule, bool) { return r.shown(r.data.ID(ruleRegistry, name)) }
+
+// shown is what commands and plugins learn about a rule, unless it is hidden from them.
+func (r rules) shown(id registry.ID) (cmds.Rule, bool) {
+	if id == registry.None || int(id) >= len(r.data.GameRules) || r.data.GameRules[id].Hidden {
+		return cmds.Rule{}, false
+	}
+	d := &r.data.GameRules[id]
+	return cmds.Rule{Name: r.ruleName(id), Switch: d.Switch, Min: d.Min, Max: d.Max, Default: d.Default}, true
 }
 
 // Game events of out.Event and the codes of out.EntityStatus that follow game rules.

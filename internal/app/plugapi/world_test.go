@@ -2,10 +2,14 @@ package plugapi
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"math"
+	"math/bits"
+	"math/rand/v2"
 	"slices"
 	"sync/atomic"
 	"testing"
@@ -837,6 +841,67 @@ func same[T comparable](err error, got, want T) error {
 		return errors.New("a wrong answer")
 	}
 	return err
+}
+
+// checkedCells is how the states of an edit were checked before: one after the other, where they go.
+func (a *API) checkedCells(e *Cells) error {
+	var (
+		mask   world.Cells
+		wanted [world.Volume]uint16
+		err    error
+	)
+	if err := e.spread(&mask, &wanted); err != nil {
+		return err
+	}
+	mask.Each(func(i int) { err = cmp.Or(err, a.checkState(registry.State(wanted[i]))) })
+	return err
+}
+
+func TestChecksOfBlockEdit(t *testing.T) {
+	r := newRig(t)
+	random := rand.New(rand.NewPCG(5, 6))
+	r.do(func() {
+		end, failed := len(r.api.data.States), 0
+		for round := range 3000 {
+			e := Cells{X: 0, Y: 500, Z: 0} // which is in no world, so that nothing changes
+			n := world.Volume
+			if random.IntN(8) > 0 {
+				e.Mask, n = make([]byte, 512), 0
+				for range random.IntN(6) {
+					e.Mask[random.IntN(512)] |= 1 << random.IntN(8)
+				}
+				for _, b := range e.Mask {
+					n += bits.OnesCount8(b)
+				}
+			}
+			switch random.IntN(6) {
+			case 0:
+				n = 1
+			case 1:
+				n += random.IntN(3) - 1
+			case 2:
+				e.Mask = e.Mask[:len(e.Mask)/2]
+			}
+			for range n {
+				s := random.IntN(end)
+				if random.IntN(3*n) == 0 {
+					s = end + random.IntN(9)
+				}
+				e.States = binary.LittleEndian.AppendUint16(e.States, uint16(s))
+			}
+			want := r.api.checkedCells(&e)
+			_, got := r.api.Core().BlockEdit(0, []Cells{e})
+			if fmt.Sprint(got) != fmt.Sprint(want) {
+				t.Fatalf("round %d: %v, want %v", round, got, want)
+			}
+			if got != nil {
+				failed++
+			}
+		}
+		if failed < 500 || failed > 2500 {
+			t.Errorf("%d edits fail", failed)
+		}
+	})
 }
 
 func TestBlockEdit(t *testing.T) {

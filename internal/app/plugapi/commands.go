@@ -270,10 +270,11 @@ const treeTime = 5 * time.Millisecond
 
 func (a *API) sendTrees() {
 	start := a.opt.Now()
-	for i, id := range a.peers.outdated() {
+	list := a.peers.outdated()
+	for i, id := range list {
 		if i > 0 && a.opt.Now()-start >= treeTime {
-			a.peers.outdate(id) // the next tick goes on with it
-			continue
+			a.peers.postpone(list[i:]) // the next tick goes on with them
+			return
 		}
 		if p := a.peers.find(id); p != nil {
 			if tree := a.treeFor(p); tree != nil {

@@ -8,6 +8,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/cmds"
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/port"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
@@ -70,4 +71,26 @@ func TestOffice(t *testing.T) {
 	}
 	r.do(func() { r.Office().Kick(r.Office().Online()[0].ID, text.Plain("bye")) })
 	r.until("the end of Bob", func() bool { return ended(b) == plain(text.Plain("bye")) })
+}
+
+// A rule by its name is the one of the list, and one that is hidden there is not found either.
+func TestRulesByName(t *testing.T) {
+	r := start(t, newDisk(testData()), nil)
+	all := rules{r.Game}
+	r.do(func() {
+		listed := map[key.Key]cmds.Rule{}
+		for _, one := range all.Rules() {
+			listed[one.Name] = one
+		}
+		names := append(slices.Clone(r.data.Reg[ruleRegistry].Keys), "minecraft:none", "pvp", "")
+		for _, name := range names {
+			want, known := listed[name]
+			if got, ok := all.Find(name); ok != known || got != want {
+				t.Errorf("%q is %+v, %t, want %+v, %t", name, got, ok, want, known)
+			}
+		}
+		if len(listed) == 0 || len(listed) == len(r.data.GameRules) {
+			t.Errorf("%d of %d rules are listed", len(listed), len(r.data.GameRules))
+		}
+	})
 }

@@ -111,7 +111,7 @@ type Game struct {
 
 	Commands   *cmds.Commands
 	Crowd      cmds.Players
-	Rules      cmds.Rules
+	Rules      Rules
 	Difficulty cmds.Difficulty
 	Clocks     cmds.Clocks
 	Sky        Sky
@@ -233,6 +233,13 @@ type Effects interface {
 type Weather struct {
 	Raining, Thundering           bool
 	RainFor, ThunderFor, ClearFor int32
+}
+
+// Rules are the game rules. Plugins ask for one after the other by its name.
+type Rules interface {
+	cmds.Rules
+	// Find is false for a rule that is hidden, too.
+	Find(name key.Key) (cmds.Rule, bool)
 }
 
 type Sky interface {
