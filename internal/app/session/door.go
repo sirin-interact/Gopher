@@ -220,17 +220,25 @@ func (s *Service) admit(a port.LoginAttempt, v *port.Admission, opening uint64) 
 	case !v.OK:
 	case !s.gate.stillOpen(opening):
 		deny(v, s.closed().message)
+	case !s.evict(v.Profile.ID):
+		deny(v, translate(sameName))
 	default:
-		s.evict(v.Profile.ID)
 		s.passes.give(v.Profile.ID, a.Remote, pass{opening: opening, forced: refused, host: a.Host, moved: a.Transferred})
 	}
 }
 
-// evict ends the session of somebody who logs in again.
-func (s *Service) evict(id [16]byte) {
-	if p := s.byID[id]; p != nil {
-		p.end(translate("multiplayer.disconnect.duplicate_login"))
+const sameName = "multiplayer.disconnect.duplicate_login"
+
+// evict ends the session of somebody who logs in again. It reports false when a plugin wants him to stay.
+func (s *Service) evict(id [16]byte) bool {
+	switch p := s.byID[id]; {
+	case p == nil:
+	case p.lost: // he is about to leave anyway
+		p.end(translate(sameName))
+	default:
+		p.Kick(translate(sameName))
 	}
+	return s.byID[id] == nil
 }
 
 // judge asks the access lists.

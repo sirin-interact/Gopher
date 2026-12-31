@@ -58,6 +58,30 @@ func TestChat(t *testing.T) {
 	}
 }
 
+// TestPluginsJudgeEveryKick: plugins hear before the server sends somebody away, whatever for, and may object.
+func TestPluginsJudgeEveryKick(t *testing.T) {
+	for name, x := range map[string]struct {
+		does func(r *rig, c *client)
+		why  string
+	}{
+		"an illegal line":     {func(_ *rig, c *client) { c.push(in.RunCommand{Line: "say \x7f"}) }, "illegal_characters"},
+		"a move to no number": {func(_ *rig, c *client) { c.push(in.Move{Pos: geom.Vec3{X: math.NaN()}, HasPos: true}) }, "invalid_player_movement"},
+		"the same name again": {func(r *rig, c *client) { r.admit(r.attempt("Steve")) }, "duplicate_login"},
+	} {
+		for _, stays := range []bool{false, true} {
+			r := newRig(t, nil)
+			c := r.ready("Steve")
+			var asked []string
+			r.plugin.kicking = func(_ *Player, why *text.Text) bool { asked = append(asked, plainText(*why)); return !stays }
+			x.does(r, c)
+			r.step()
+			if len(asked) != 1 || asked[0] != "multiplayer.disconnect."+x.why || c.Gone() == stays {
+				t.Errorf("%s, a plugin wants him to stay %v: asked about %q, gone %v", name, stays, asked, c.Gone())
+			}
+		}
+	}
+}
+
 func TestIllegalLinesEndTheSession(t *testing.T) {
 	r := newRig(t, nil)
 	for _, m := range []in.Message{in.Chat{Text: "§4red"}, in.Chat{Text: "a\nb"}, in.RunCommand{Line: "say \x7f"}} {

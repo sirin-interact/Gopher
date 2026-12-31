@@ -175,7 +175,8 @@ func (p *Player) end(reason text.Text) {
 	})
 }
 
-func (p *Player) fault(key string) { p.end(translate(key)) }
+// fault is for a client that does what none does. Plugins may let it stay all the same.
+func (p *Player) fault(key string) { p.Kick(translate(key)) }
 
 // waits puts off the end of somebody whom a plugin sends away while they enter the world. Only the first end counts.
 func (p *Player) waits(end func()) bool {

@@ -234,6 +234,9 @@ var kickCauses = map[string]KickCause{
 	"multiplayer.disconnect.banned.reason": KickCauseBanned, "multiplayer.disconnect.banned_ip.reason": KickCauseIpBanned,
 	"multiplayer.disconnect.ip_banned": KickCauseIpBanned, "multiplayer.disconnect.not_whitelisted": KickCauseWhitelist,
 	"multiplayer.disconnect.duplicate_login": KickCauseDuplicateLogin, "multiplayer.disconnect.illegal_characters": KickCauseIllegalCharacters,
+	"multiplayer.disconnect.invalid_player_movement": KickCauseInvalidPlayerMovement, "multiplayer.disconnect.invalid_vehicle_movement": KickCauseInvalidVehicleMovement,
+	"multiplayer.disconnect.chat_validation_failed": KickCauseChatValidationFailed, "multiplayer.disconnect.too_many_pending_chats": KickCauseTooManyPendingChats,
+	"multiplayer.disconnect.invalid_public_key_signature": KickCauseInvalidPublicKeySignature,
 }
 
 func (c crowd) Kicking(p *session.Player, reason *text.Text) bool {
