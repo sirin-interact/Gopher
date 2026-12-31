@@ -474,7 +474,7 @@ func TestPluginsMeddleWithFullBlocks(t *testing.T) {
 					},
 					"breaks": func(blocks.Inventory) { s.blocks.BreakAt(s.level, at, true, nil) },
 					"replaces": func(blocks.Inventory) {
-						if s.name(at) == "minecraft:air" && kind.block != "campfire" && how != "a piston" { // which needs the place
+						if s.name(at) == "minecraft:air" && kind.block != "campfire" {
 							s.put(at, kind.block)
 							if d, ok := s.dataOf(at); ok {
 								s.own.Add(d.Inventory.Put(kind.slot, s.own.Take(9, 1)), 9, 36)
