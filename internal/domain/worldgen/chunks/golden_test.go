@@ -248,6 +248,42 @@ func TestFeatures(t *testing.T) {
 	}
 }
 
+// TestLandFitsStructures compares the ground around structures, before anything of them is there.
+func TestLandFitsStructures(t *testing.T) {
+	d := data(t)
+	files, _ := filepath.Glob(filepath.Join(where, "out", version, "b", "*-0.bin"))
+	if len(files) == 0 {
+		t.Fatal("no chunks of the game")
+	}
+	for _, f := range files {
+		name := strings.TrimSuffix(filepath.Base(f), "-0.bin")
+		dimension, kind, _ := strings.Cut(name, "-")
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			o := options(t, dimension, "bare")
+			o.Structures = setsOf(t, "")
+			g, err := chunks.New(o)
+			if err != nil {
+				t.Fatal(kind, err)
+			}
+			m, err := g.NewMaker()
+			if err != nil {
+				t.Fatal(err)
+			}
+			var all differences
+			n := 0
+			areas, _ := filepath.Glob(filepath.Join(where, "out", version, "b", name+"-*.bin"))
+			for _, a := range areas {
+				for _, w := range oracle.Chunks(t, "out/"+version+"/b/"+filepath.Base(a)) {
+					all.look(d, w, m.Ground(w.X, w.Z).States)
+					n += len(w.States)
+				}
+			}
+			all.report(t, n)
+		})
+	}
+}
+
 func BenchmarkGround(b *testing.B) {
 	o := options(b, "overworld", "bare")
 	g, err := chunks.New(o)

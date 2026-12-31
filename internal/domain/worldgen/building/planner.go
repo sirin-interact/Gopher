@@ -60,6 +60,16 @@ type Start struct {
 	Number int32 // of the kind among all of its step
 	X, Z   int32 // the chunk
 	Pieces []Piece
+	Box    Box // around all pieces, and what the land changes for them
+
+	kind *kind
+}
+
+func (s *Start) adapts() bool { return s.kind.adapts != "" && s.kind.adapts != "none" }
+
+// Touches reports whether a chunk has something of the structure.
+func (s *Start) Touches(cx, cz int32) bool {
+	return s.Box.X1 >= cx<<4 && s.Box.X0 <= cx<<4+15 && s.Box.Z1 >= cz<<4 && s.Box.Z0 <= cz<<4+15
 }
 
 // Options describes a dimension.
@@ -297,7 +307,12 @@ func (p *Planner) try(k *kind, land Land, x, z int32) *Start {
 	if len(pieces) == 0 {
 		return nil
 	}
-	return &Start{ID: k.id, X: x, Z: z, Pieces: pieces}
+	made := &Start{ID: k.id, X: x, Z: z, Pieces: pieces, Box: encase(pieces), kind: k}
+	if made.adapts() {
+		b := &made.Box
+		*b = Box{b.X0 - near, b.Y0 - near, b.Z0 - near, b.X1 + near, b.Y1 + near, b.Z1 + near}
+	}
+	return made
 }
 
 // template is a file with blocks, which many pieces share.

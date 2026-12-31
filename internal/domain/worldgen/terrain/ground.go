@@ -62,11 +62,12 @@ func (d *Dimension) NewMaker() (*Maker, error) {
 	return m, err
 }
 
-// Make returns the ground of a chunk.
-func (m *Maker) Make(cx, cz int32) *Ground {
+// Make returns the ground of a chunk. beard is what structures change about it, or nil.
+func (m *Maker) Make(cx, cz int32, beard density.Beard) *Ground {
 	d := m.d
 	g := &Ground{States: make([]uint16, d.Height<<8), Biomes: make([]uint16, d.Height<<8)}
 	m.context.Reset()
+	m.context.Beard = beard
 	d.Source.Cells(&m.context, cx, cz, d.Bottom, d.Height, m.cells)
 	m.zoomer.Spread(cx, cz, d.Bottom, d.Height, m.cells, g.Biomes)
 

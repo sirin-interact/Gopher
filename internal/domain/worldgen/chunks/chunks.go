@@ -6,11 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync/atomic"
 
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/building"
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/climate"
+	"github.com/sirin-interact/gopher/internal/domain/worldgen/density"
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/feature"
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/terrain"
 )
@@ -43,6 +45,16 @@ type Generator struct {
 	biomes []biome // by number
 
 	planner *building.Planner // nil without structures
+	starts  [startsWide * startsWide]atomic.Pointer[begun]
+}
+
+// Neighbours ask for the same structures, so those of so many chunks in each direction are kept.
+const startsWide = 64
+
+// begun are the structures that begin in a chunk.
+type begun struct {
+	x, z int32
+	all  []*building.Start
 }
 
 // biome is what a biome says about its land.
@@ -246,6 +258,8 @@ type Maker struct {
 	g      *Generator
 	ground *terrain.Maker
 	land   land
+	beard  building.Beard
+	near   []*building.Start
 }
 
 // NewMaker returns a maker with memory of its own.
@@ -263,12 +277,43 @@ func (m *Maker) Starts(x, z int32) []*building.Start {
 	if m.g.planner == nil {
 		return nil
 	}
-	return m.g.planner.Starts(m.land, x, z)
+	at := &m.g.starts[x&(startsWide-1)*startsWide+z&(startsWide-1)]
+	b := at.Load()
+	if b == nil || b.x != x || b.z != z {
+		b = &begun{x, z, m.g.planner.Starts(m.land, x, z)}
+		at.Store(b)
+	}
+	return b.all
+}
+
+// reach is how many chunks away a structure may begin that a chunk has something of.
+const reach = 8
+
+// Structures returns those that a chunk has something of, until the next call.
+func (m *Maker) Structures(x, z int32) []*building.Start {
+	m.near = m.near[:0]
+	if m.g.planner == nil {
+		return nil
+	}
+	for i := x - reach; i <= x+reach; i++ {
+		for k := z - reach; k <= z+reach; k++ {
+			for _, s := range m.Starts(i, k) {
+				if s.Touches(x, z) {
+					m.near = append(m.near, s)
+				}
+			}
+		}
+	}
+	return m.near
 }
 
 // Ground returns a chunk with nothing on its ground.
 func (m *Maker) Ground(x, z int32) *feature.Chunk {
-	made := m.ground.Make(x, z)
+	var beard density.Beard
+	if m.beard.Set(x, z, m.Structures(x, z)) {
+		beard = &m.beard
+	}
+	made := m.ground.Make(x, z, beard)
 	c := &feature.Chunk{X: x, Z: z, States: made.States, Biomes: made.Biomes}
 	m.g.facts.Measure(c, m.g.o.Bottom)
 	return c

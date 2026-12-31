@@ -10,8 +10,8 @@ import (
 
 // Context is the memory for filling volumes. It belongs to one goroutine at a time.
 type Context struct {
-	// Beard adds to out what structures change about the ground.
-	Beard func(v *noise.Volume, out []float32)
+	// Beard is what structures change about the ground, or nil.
+	Beard Beard
 
 	traits map[node]trait
 	known  map[place][]float32
@@ -19,6 +19,14 @@ type Context struct {
 	curves [][]curve
 	room   noise.Room
 	grids  map[node]*grid
+}
+
+// Beard adds to the density around structures.
+type Beard interface {
+	// Near reports whether anything in a volume may change.
+	Near(v *noise.Volume) bool
+	// Fill writes what is added to the density of each place.
+	Fill(v *noise.Volume, out []float32)
 }
 
 // place is a node in a volume, whose values are kept because somebody will ask for them again.
@@ -288,9 +296,10 @@ func (c *Context) compute(n node, v *noise.Volume, out []float32) {
 			return k
 		})
 	case beardifier:
-		clear(out)
 		if c.Beard != nil {
-			c.Beard(v, out)
+			c.Beard.Fill(v, out)
+		} else {
+			clear(out)
 		}
 	case *noiseVal:
 		c.noise(n, v, out)

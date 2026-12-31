@@ -224,7 +224,7 @@ func (b *Blocks) bound(p *part) (low, high float32) {
 		l, h := n.at(v.X, v.Y, v.Z), n.at(v.X+v.SX-1, v.Y+v.SY-1, v.Z+v.SZ-1)
 		return min(l, h), max(l, h)
 	case beardifier:
-		if b.c.Beard == nil {
+		if b.c.Beard == nil || !b.c.Beard.Near(&b.cell) {
 			return 0, 0
 		}
 	}

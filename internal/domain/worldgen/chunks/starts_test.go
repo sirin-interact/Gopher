@@ -17,7 +17,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/oracle"
 )
 
-// setsOf returns the names of the sets that have one of the structures.
+// setsOf returns the names of the sets that have one of the structures, or of all of them.
 func setsOf(tb testing.TB, only string) (sets []string) {
 	tb.Helper()
 	files, _ := filepath.Glob(filepath.Join(oracle.Dir(tb), version, "data", "minecraft", "worldgen", "structure_set", "*.json"))
@@ -26,7 +26,7 @@ func setsOf(tb testing.TB, only string) (sets []string) {
 		if err != nil {
 			tb.Fatal(err)
 		}
-		if strings.Contains(string(raw), `"minecraft:`+only+`"`) {
+		if only == "" || strings.Contains(string(raw), `"minecraft:`+only+`"`) {
 			sets = append(sets, "minecraft:"+strings.TrimSuffix(filepath.Base(f), ".json"))
 		}
 	}

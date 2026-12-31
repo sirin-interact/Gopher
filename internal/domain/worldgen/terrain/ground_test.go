@@ -105,7 +105,7 @@ func TestGroundLikeTheGame(t *testing.T) {
 					}
 					for f := range work {
 						for _, c := range oracle.Chunks(t, "out/"+version+"/t/"+filepath.Base(f)) {
-							g := m.Make(c.X, c.Z)
+							g := m.Make(c.X, c.Z, nil)
 							mu.Lock()
 							n += len(c.States)
 							for i, want := range c.States {
@@ -144,7 +144,7 @@ func BenchmarkGround(b *testing.B) {
 	i := int32(0)
 	b.ReportAllocs()
 	for b.Loop() {
-		m.Make(i%20, i/20)
+		m.Make(i%20, i/20, nil)
 		i++
 	}
 }
