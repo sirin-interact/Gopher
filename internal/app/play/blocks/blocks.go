@@ -213,6 +213,7 @@ type Wildlife interface {
 	HearMusic(l *tick.Level, at geom.BlockPos)
 	// LandArrives finds the beds, bells and other places in a chunk that villagers claim.
 	LandArrives(l *tick.Level, c *world.Column)
+	WorldSeed(l *tick.Level) int64
 }
 
 // Being is what blocks have to know about an entity besides its body.
@@ -294,6 +295,7 @@ type Broken struct {
 	Tool   item.Stack
 	By     *entity.Entity // nil when nobody did it
 	Blast  float32        // radius of the explosion, 0 without one
+	Seed   int64          // makes a table give the same again, 0 for luck
 }
 
 // Flora grows features of the terrain, such as trees.

@@ -311,6 +311,7 @@ type crowd struct {
 	store    *entity.Index
 	types    *entity.Types
 	last     entity.ID
+	seed     int64 // of the world
 	dropped  map[string]int32
 	poured   int
 	hung     int
@@ -364,6 +365,7 @@ func (c *crowd) Skid(e *entity.Entity)    { c.skids = append(c.skids, e) }
 
 func (c *crowd) LandArrives(*tick.Level, *world.Column)     { c.arrived++ }
 func (c *crowd) HearNote(*tick.Level, geom.BlockPos)        { c.notes++ }
+func (c *crowd) WorldSeed(*tick.Level) int64                { return c.seed }
 func (c *crowd) HearMusic(*tick.Level, geom.BlockPos)       { c.music++ }
 func (c *crowd) AngerBees(*tick.Level, geom.BlockPos)       { c.angered++ }
 func (c *crowd) CatOn(_ *tick.Level, at geom.BlockPos) bool { return c.cats[at] }

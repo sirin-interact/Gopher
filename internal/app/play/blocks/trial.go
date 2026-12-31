@@ -68,11 +68,15 @@ func (l *level) eject(p pos, s item.Stack) {
 	l.b.env.Beings.Throw(l.Level, at, geom.Vec3{X: (r.Float64() - 0.5) * 0.06, Y: 0.25, Z: (r.Float64() - 0.5) * 0.06}, s)
 }
 
-func (l *level) rollAt(p pos, s state, table key.Key) (list []item.Stack) {
+func (l *level) rollAt(p pos, s state, table key.Key) []item.Stack {
+	return l.rollSeeded(p, s, table, 0)
+}
+
+func (l *level) rollSeeded(p pos, s state, table key.Key, seed int64) (list []item.Stack) {
 	if l.b.env.Spoils == nil || table == "" {
 		return nil
 	}
-	for _, x := range l.b.env.Spoils.Roll(l.Level, nil, table, &Broken{Pos: p, State: s}) {
+	for _, x := range l.b.env.Spoils.Roll(l.Level, nil, table, &Broken{Pos: p, State: s, Seed: seed}) {
 		if !empty(x) {
 			list = append(list, x)
 		}
