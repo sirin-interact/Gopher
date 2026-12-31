@@ -45,7 +45,13 @@ func (p *Planner) put(a *feature.Area, s *Start, r random.Source) {
 			}
 		}
 	}
+	if q, ok := s.kind.layout.(finishing); ok {
+		q.finish(j, s)
+	}
 }
+
+// finishing is a layout that does something in each chunk after all pieces are there.
+type finishing interface{ finish(j *job, s *Start) }
 
 // learn prepares what the pieces need to know about blocks and the order of the structures.
 func (p *Planner) learn() error {
@@ -55,6 +61,9 @@ func (p *Planner) learn() error {
 		return err
 	}
 	if p.void, err = b.Parse("minecraft:structure_void"); err != nil {
+		return err
+	}
+	if p.chests, err = b.Named("chest"); err != nil {
 		return err
 	}
 	markers, err := b.Named("structure_block")

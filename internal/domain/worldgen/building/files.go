@@ -35,6 +35,7 @@ type filePiece struct {
 	at    geom.BlockPos
 	depth int32
 	more  []field
+	settled
 }
 
 // field is something else that is saved with a piece.

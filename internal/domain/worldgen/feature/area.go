@@ -182,6 +182,18 @@ func (c *Chunk) dropTile(x, y, z int32) {
 	}
 }
 
+// Tile returns what a block holds, or nil.
+func (a *Area) Tile(x, y, z int32) *nbt.Compound {
+	if c := a.chunk(x, z); c != nil {
+		for i := range c.Tiles {
+			if t := &c.Tiles[i]; t.X == x && t.Y == y && t.Z == z {
+				return t.Data
+			}
+		}
+	}
+	return nil
+}
+
 // PutTile gives a block what it holds.
 func (a *Area) PutTile(x, y, z int32, data *nbt.Compound) {
 	if c := a.chunk(x, z); c != nil {

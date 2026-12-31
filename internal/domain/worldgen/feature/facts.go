@@ -22,6 +22,7 @@ type Facts struct {
 
 	tags  map[key.Key]*Set
 	needs []need // by block, or nil for one that stands everywhere
+	forms forms
 }
 
 // Set is a set of states.
@@ -47,6 +48,7 @@ func NewFacts(d *registry.Data) (*Facts, error) {
 		return nil, err
 	}
 	f.learnNeeds()
+	f.learnForms()
 	return f, nil
 }
 

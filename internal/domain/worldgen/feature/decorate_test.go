@@ -123,7 +123,10 @@ func TestDecorate(t *testing.T) {
 	// The recorder places at the middle of the area, so we can see that both
 	// features ran, once per step, after its step.
 	p.Decorate(a, func(step int, w *random.WorldGen, seed int64) { eventLog = append(eventLog, "step") })
-	want := []string{"step", "place 0 -64 0", "step", "place 0 -64 0"}
+	want := []string{"step", "place 0 -64 0", "step", "place 0 -64 0"} // and more steps for structures
+	for len(want) < 2+decorationSteps {
+		want = append(want, "step")
+	}
 	if !slices.Equal(eventLog, want) {
 		t.Errorf("the log is %v, want %v", eventLog, want)
 	}

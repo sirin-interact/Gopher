@@ -180,6 +180,16 @@ func (f *Facts) learnNeeds() {
 			n = below(top)
 		case "ShelfMushroomBlock", "CoralWallFanBlock", "BaseCoralWallFanBlock", "LadderBlock", "AmethystClusterBlock", "IceCrystalBlock":
 			n = behind
+		case "WallTorchBlock", "RedstoneWallTorchBlock":
+			n = behind
+		case "TorchBlock", "RedstoneTorchBlock":
+			n = func(a *Area, _ State, x, y, z int32) bool { return a.holds(x, y, z, geom.Down, block.Center) }
+		case "WallBannerBlock", "WallSignBlock":
+			n = func(a *Area, s State, x, y, z int32) bool {
+				return solid.Has(a.near(x, y, z, block.Opposite(a.facing(s))))
+			}
+		case "BannerBlock", "StandingSignBlock":
+			n = below(solid)
 		case "HangingRootsBlock", "SporeBlossomBlock":
 			n = under
 		case "CarpetBlock", "WoolCarpetBlock":

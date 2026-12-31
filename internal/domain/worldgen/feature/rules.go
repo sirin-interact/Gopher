@@ -138,3 +138,17 @@ func (b *Book) NamedIn(raw json.RawMessage) (*Set, error) {
 	s := b.named(o, "blocks")
 	return s, o.err
 }
+
+// Matching holds for the states of a set, or for some of them.
+func Matching(in *Set, chance float32) Rule {
+	if chance >= 1 {
+		return Rule{stateRule{in}}
+	}
+	return Rule{&chanceRule{in, chance}}
+}
+
+// Anything holds always.
+func Anything(f *Facts) Rule {
+	s := f.Blocks(nil)
+	return Rule{stateRule{f.merge(s, s, func(uint64, uint64) uint64 { return ^uint64(0) })}}
+}

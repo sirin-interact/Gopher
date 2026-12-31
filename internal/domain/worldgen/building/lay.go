@@ -143,6 +143,7 @@ cells:
 	j.soak(thirsty, wet)
 	if o.loose {
 		j.fit(l)
+		j.settleJigsaws(t, o)
 	}
 	for i := range t.Bodies {
 		j.body(&t.Bodies[i], o)
@@ -202,5 +203,55 @@ func (j *job) body(b *structure.Body, o *order) {
 	j.a.PutBody(x, z, data)
 }
 
-// fit lets blocks look at their neighbours, such as fences and stairs at the edge of a template.
-func (j *job) fit(l []tileBlock) {}
+// fit lets blocks look at their neighbours, such as fences and stairs at the edge of a template, and those around the template at it.
+func (j *job) fit(l []tileBlock) {
+	in := map[geom.BlockPos]bool{}
+	for i := range l {
+		if at := l[i].at; j.box.has(at.X, at.Y, at.Z) {
+			in[at] = true
+		}
+	}
+	for i := range l {
+		at := l[i].at
+		if !in[at] {
+			continue
+		}
+		for side := geom.Down; side <= geom.East; side++ {
+			n := block.Next(at, side)
+			if in[n] {
+				continue
+			}
+			s := j.a.Get(n.X, n.Y, n.Z)
+			if k := j.a.FitSide(s, n.X, n.Y, n.Z, block.Opposite(side)); k != s {
+				j.a.Set(n.X, n.Y, n.Z, k)
+			}
+		}
+	}
+	for i := range l {
+		if at := l[i].at; in[at] {
+			j.a.Fit(at.X, at.Y, at.Z)
+		}
+	}
+}
+
+// settleJigsaws puts what jigsaw blocks say in the place of those that are left.
+func (j *job) settleJigsaws(t *template, o *order) {
+	for i := range t.Cells {
+		c := &t.Cells[i]
+		if c.Data == nil || !j.p.jigsaws.Has(uint16(t.Palettes[0][c.Kind])) {
+			continue
+		}
+		at := o.how.block(c.At)
+		at.X, at.Y, at.Z = at.X+o.at.X, at.Y+o.at.Y, at.Z+o.at.Z
+		if !j.box.has(at.X, at.Y, at.Z) {
+			continue
+		}
+		s := j.a.Air
+		if name, ok := c.Data.String("final_state"); ok {
+			if k, err := j.p.book.Parse(name); err == nil {
+				s = k
+			}
+		}
+		j.a.Set(at.X, at.Y, at.Z, s)
+	}
+}

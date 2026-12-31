@@ -7,6 +7,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/structure"
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/random"
 )
@@ -732,4 +733,30 @@ func (b *builder) large(c cursor, side, door geom.Face, files *[7]roomFiles) {
 		east, mirror = 15, structure.FrontBack
 	}
 	b.mirrored(b.name(files[room4]), c.to(geom.East, east).to(geom.South, south).turned(turn), mirror)
+}
+
+// finish lets the mansion stand on cobblestone down to the ground.
+func (m *mansion) finish(j *job, s *Start) {
+	a, all := j.a, encase(s.Pieces)
+	stone, y := j.state("cobblestone"), all.Y0
+	for x := max(j.box.X0, all.X0); x <= min(j.box.X1, all.X1); x++ {
+	column:
+		for z := max(j.box.Z0, all.Z0); z <= min(j.box.Z1, all.Z1); z++ {
+			if a.IsAir(a.Get(x, y, z)) {
+				continue
+			}
+			for _, p := range s.Pieces {
+				if !p.Box().has(x, y, z) {
+					continue
+				}
+				for h := y - 1; h > a.Bottom; h-- {
+					if k := a.Get(x, h, z); !a.IsAir(k) && !a.Is(k, registry.Liquid) {
+						break
+					}
+					a.Set(x, h, z, stone)
+				}
+				continue column
+			}
+		}
+	}
 }

@@ -95,10 +95,10 @@ type Planner struct {
 	templates map[string]*template
 	lists     map[string][]processor
 
-	steps               []([]string) // the names of the structures of each step of the decoration, by their numbers
-	jigsaws, containers *feature.Set
-	void                uint16
-	noMarkers, noAir    processor
+	steps                       []([]string) // the names of the structures of each step of the decoration, by their numbers
+	jigsaws, chests, containers *feature.Set
+	void                        uint16
+	noMarkers, noAir            processor
 }
 
 // set is a group of structures of which one comes at each place.
