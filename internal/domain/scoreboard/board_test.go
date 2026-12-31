@@ -361,6 +361,12 @@ func TestRandomBoards(t *testing.T) {
 				b.RemoveTeam(team)
 			}
 		}
+		for _, name := range append(names, "e") {
+			i := slices.IndexFunc(b.objectives, func(o *Objective) bool { return o.Name == name })
+			if o := b.Objective(name); (o != nil) != (i >= 0) || o != nil && o != b.objectives[i] {
+				t.Fatalf("%s is %v, want number %d", name, o, i)
+			}
+		}
 		if c.agrees(b); t.Failed() {
 			t.Fatal(c.log[max(len(c.log)-20, 0):])
 		}
@@ -368,6 +374,35 @@ func TestRandomBoards(t *testing.T) {
 	again, broken := Load(newClient(t), b.Save(true))
 	if len(broken) > 0 || !nbt.Equal(again.Save(true), b.Save(true)) {
 		t.Error("a saved board differs")
+	}
+}
+
+// TestRemovedTwice takes an objective away once more when there is another one of its name.
+func TestRemovedTwice(t *testing.T) {
+	b := New(newClient(t))
+	old := b.Add(Objective{Name: "a"})
+	b.Remove(old)
+	o := b.Add(Objective{Name: "a"})
+	if b.Remove(old); o == nil || b.Objective("a") != o || b.Add(Objective{Name: "a"}) != nil {
+		t.Error("the wrong objective went")
+	}
+}
+
+// BenchmarkObjective looks for the last of some objectives, as a function of a datapack does in each of its lines.
+func BenchmarkObjective(b *testing.B) {
+	for _, n := range []int{1, 20, 300} {
+		b.Run(fmt.Sprint(n), func(b *testing.B) {
+			board := New(nil)
+			for i := range n {
+				board.Add(Objective{Name: fmt.Sprintf("game.%03d", i)})
+			}
+			name := fmt.Sprintf("game.%03d", n-1)
+			for b.Loop() {
+				if board.Objective(name) == nil {
+					b.Fatal("it is not there")
+				}
+			}
+		})
 	}
 }
 
