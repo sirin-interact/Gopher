@@ -148,8 +148,8 @@ func TestPackNoticing(t *testing.T) {
 			}},
 			{"adventure/fall_from_world_height", func(p *person, right bool) {
 				s.blocks.Put(0, -61, 0, "bedrock")
-				for _, y := range []float64{either(right, 319.0, 318.0), 200, 0} {
-					s.beings.Walk(p.Player, geom.Vec3{X: 0.5, Y: y, Z: 0.5}, y > 300)
+				for _, y := range []float64{either(right, 319.1, 319.0), either(right, 319.02, 318.92), 0} {
+					s.beings.Walk(p.Player, geom.Vec3{X: 0.5, Y: y, Z: 0.5}, false)
 					s.turns(1, p)
 				}
 				s.beings.Walk(p.Player, geom.Vec3{X: 0.5, Y: -60, Z: 0.5}, true)

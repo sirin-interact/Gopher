@@ -21,9 +21,9 @@ type Happening struct {
 	Items []item.Stack // the ingredients, the rod that caught the item, or everything the player has
 
 	Entity  *entity.Entity // the other one: victim, attacker, villager, animal, thrower, projectile or parent
-	Partner *entity.Entity // the other parent, the zombie of a cured villager, or who stood by
+	Partner *entity.Entity // the other parent, or the zombie of a cured villager
 	Child   *entity.Entity
-	Victims []*entity.Entity
+	Victims []*entity.Entity // also those who stood by a lightning
 
 	Source       *entities.Source // of damage
 	Dealt, Taken float32          // before and after a shield and a helmet, but before armor counts
@@ -61,7 +61,7 @@ func (x *occasion) whose(field string) loot.Entity {
 	switch field {
 	case "player":
 		return x.This
-	case "partner", "zombie", "bystander":
+	case "partner", "zombie":
 		return x.partner
 	case "child":
 		return x.child
@@ -117,7 +117,12 @@ func (r *reader) conditions(kind key.Key, n datafile.Node) test {
 
 func (r *reader) field(kind key.Key, n datafile.Node, name string, v datafile.Node) check {
 	switch name {
-	case "player", "entity", "parent", "partner", "child", "projectile", "source", "cause", "bystander", "lightning", "villager", "zombie":
+	case "bystander": // any of them
+		when := r.person(v)
+		return func(x *occasion) bool {
+			return slices.ContainsFunc(x.victims, func(e loot.Entity) bool { return about(x, e, when) })
+		}
+	case "player", "entity", "parent", "partner", "child", "projectile", "source", "cause", "lightning", "villager", "zombie":
 		when := r.person(v)
 		return func(x *occasion) bool { return about(x, x.whose(name), when) }
 	case "count": // of those a spear has hit, so many or more

@@ -627,8 +627,8 @@ func TestLootOfRewards(t *testing.T) {
 	}
 }
 
-// What is left of a finished advancement can be granted, but it does not pop up again.
-func TestToastOnlyOnce(t *testing.T) {
+// Only what is granted in silence does not pop up. Whatever changes about a finished advancement shows it again.
+func TestToasts(t *testing.T) {
 	s := newScene(t, map[string]string{"data/a/advancement/a.json": goal(drawn, "x y")}, nil)
 	p := s.join("Alice", nil)
 	s.turns(1, p)
@@ -637,7 +637,7 @@ func TestToastOnlyOnce(t *testing.T) {
 		criterion string
 		toast     bool
 		want      string
-	}{{"y", true, "+a, toasts a(x? y)"}, {"x", true, "a(x y)"}, {"x", true, ""}, {"", false, "+a a(x y)"}} {
+	}{{"y", true, "toasts +a a(x? y)"}, {"x", true, "toasts a(x y)"}, {"x", true, ""}, {"", false, "+a a(x y)"}} {
 		if c.criterion == "" {
 			s.Revoke(p.Entity, "a:a", "")
 			s.turns(1, p)
@@ -696,8 +696,8 @@ func TestRewardThatOnlyRuns(t *testing.T) {
 	}
 }
 
-// Taking a criterion back is no news that pops up, also when the advancement stays done.
-func TestRevokeIsQuiet(t *testing.T) {
+// Clients hear in the usual way that a criterion was taken back.
+func TestRevokeIsTold(t *testing.T) {
 	s := newScene(t, map[string]string{"data/a/advancement/a.json": goal(drawn, "x y")}, nil)
 	p := s.join("Alice", nil)
 	s.Grant(p.Entity, "a:a", "x", true)
@@ -706,7 +706,7 @@ func TestRevokeIsQuiet(t *testing.T) {
 	p.got = nil
 	s.Revoke(p.Entity, "a:a", "x")
 	s.turns(1, p)
-	if got := taken[*out.Advancements](p); len(got) != 1 || short(got[0]) != "a(x? y)" {
+	if got := taken[*out.Advancements](p); len(got) != 1 || short(got[0]) != "toasts a(x? y)" {
 		t.Errorf("%d messages: %v", len(got), got)
 	}
 }
@@ -724,6 +724,48 @@ func TestRewardThatRevokes(t *testing.T) {
 			t.Errorf("round %d: %d points", i, p.XP.Total)
 		}
 		s.sound(p)
+	}
+	for range 3 { // what happens several times in a tick is paid as often
+		s.players[p.ID].meet(0)
+	}
+	if s.turns(1, p); p.XP.Total != 12 {
+		t.Errorf("%d points after three times in a tick", p.XP.Total)
+	}
+}
+
+// Whoever is paid hears of it in the same tick: the sound of what it gets, the recipes and at last the experience.
+func TestRewardsAreTold(t *testing.T) {
+	var p *person
+	s := newScene(t, map[string]string{
+		"data/a/advancement/a.json":        goal(`,"rewards":{"experience":7,"loot":["a:egg","a:egg"],"recipes":["stick"]}`, "x"),
+		"data/minecraft/recipe/stick.json": `{"type":"crafting_shapeless","ingredients":["oak_planks"],"result":"stick"}`,
+		"data/a/loot_table/egg.json":       `{"pools":[{"rolls":1,"entries":[{"type":"item","name":"egg"}]}]}`,
+	}, func(env *Env) {
+		env.Give = func(_ *entities.Player, x item.Stack) { // the second one finds no place
+			if p.inv.Get(0).Empty() {
+				p.inv.Set(0, x)
+			}
+		}
+	})
+	p = s.join("Alice", nil)
+	s.turns(1, p)
+	p.got = nil
+	s.Grant(p.Entity, "a:a", "", true)
+	s.turns(1, p)
+	var got []string
+	for _, m := range p.got {
+		switch m := m.(type) {
+		case *out.RecipeBook:
+			got = append(got, "recipes")
+		case *out.Experience:
+			got = append(got, fmt.Sprint(m.Total, " points"))
+		}
+	}
+	if want := []string{"recipes", "7 points"}; !slices.Equal(got, want) {
+		t.Errorf("told %q, want %q", got, want)
+	}
+	if want := []key.Key{"minecraft:entity.item.pickup"}; !slices.Equal(s.sounds, want) {
+		t.Errorf("heard %q, want %q", s.sounds, want)
 	}
 }
 
@@ -775,14 +817,14 @@ func TestBudget(t *testing.T) {
 	const criteria = 2*mostGrants + 50
 	groups := make([]string, criteria)
 	for i := range groups {
-		groups[i] = fmt.Sprintf("c%03d", i)
+		groups[i] = fmt.Sprintf("c%04d", i)
 	}
 	var order []string
 	u := &umpire{granting: func(_ *entities.Player, _ key.Key, c string) bool { order = append(order, c); return true }}
 	s := newScene(t, map[string]string{"data/a/advancement/a.json": goal(`,"rewards":{"experience":1}`, groups...)}, u.sits)
 	p := s.join("Alice", nil)
 	st := s.players[p.ID]
-	s.Grant(p.Entity, "a:a", "c000", true) // what is met already does not count
+	s.Grant(p.Entity, "a:a", "c0000", true) // what is met already does not count
 	for range 2 {
 		for i := range groups {
 			st.meet(int32(i))
@@ -867,13 +909,25 @@ func TestTitle(t *testing.T) {
 		"data/a/advancement/plain.json": goal(drawn, "x"),
 		"data/a/advancement/hard.json": goal(`,"display":{"title":{"translate":"t"},"description":{"translate":"d","color":"red"},
 			"icon":{"id":"stone"},"frame":"challenge"}`, "x"),
+		"data/a/advancement/parts.json": goal(`,"display":{"title":[{"translate":"t","color":"red","extra":[{"text":"u","extra":[{"text":"v"}]}]},"w"],
+			"description":"Description","icon":{"id":"stone"},"frame":"challenge"}`, "x"),
 		"data/a/advancement/undrawn.json": goal("", "x"),
+		"data/a/advancement/nested.json":  goal(strings.Replace(drawn, `"Title"`, `[["a","b"],"c"]`, 1), "x"),
+		"data/a/advancement/mixed.json":   goal(strings.Replace(drawn, `"Title"`, `[["a",{"text":"b"}],{"text":"c"}]`, 1), "x"),
+		"data/a/advancement/deep.json":    goal(strings.Replace(drawn, `"Title"`, `[[["a"]],{"text":"b"}]`, 1), "x"),
 	}, nil)
+	first := func(rest string) string { // a title whose first word is a, with what follows it
+		return `{translate:"chat.square_brackets",with:[{text:"a",extra:[` + rest + `],hover_event:{action:"show_text",value:` +
+			`{text:"a",extra:[` + rest + `,{text:"\n"},{text:"Description",color:"green"}]}}}],color:"green"}`
+	}
 	for name, want := range map[key.Key]string{
-		"a:plain": `{translate:"chat.square_brackets",with:["Title"],color:"green",hover_event:{action:"show_text",value:` +
-			`{text:"",extra:[{text:"",extra:[{text:"Title"}],color:"green"},{text:"\n"},{text:"Description"}]}}}`,
-		"a:hard": `{translate:"chat.square_brackets",with:[{translate:"t"}],color:"dark_purple",hover_event:{action:"show_text",value:` +
-			`{text:"",extra:[{text:"",extra:[{translate:"t"}],color:"dark_purple"},{text:"\n"},{translate:"d",color:"red"}]}}}`,
+		"a:nested": first(`{text:"b"},{"":"c"}`), "a:mixed": first(`{text:"b"},{text:"c"}`), "a:deep": first(`{text:"b"}`),
+		"a:plain": `{translate:"chat.square_brackets",with:[{text:"Title",hover_event:{action:"show_text",value:` +
+			`{text:"Title",extra:[{text:"\n"},{text:"Description",color:"green"}]}}}],color:"green"}`,
+		"a:hard": `{translate:"chat.square_brackets",with:[{translate:"t",hover_event:{action:"show_text",value:` +
+			`{translate:"t",extra:[{text:"\n"},{translate:"d",color:"red"}]}}}],color:"dark_purple"}`,
+		"a:parts": `{translate:"chat.square_brackets",with:[{translate:"t",color:"red",extra:[{text:"u",extra:[{text:"v"}]},{"":"w"}],hover_event:` +
+			`{action:"show_text",value:{translate:"t",color:"red",extra:[{text:"u",extra:[{text:"v"}]},{"":"w"},{text:"\n"},{text:"Description",color:"dark_purple"}]}}}],color:"dark_purple"}`,
 		"a:undrawn": `"a:undrawn"`,
 	} {
 		w, err := nbt.Parse(want)
@@ -1026,6 +1080,26 @@ func TestGrantManyCriteria(t *testing.T) {
 		t.Error("took", took)
 	}
 	s.sound(p)
+}
+
+// Whoever learns every recipe at once has made all of their advancements in the same tick, and the client hears of them in one message.
+func TestPackEveryRecipe(t *testing.T) {
+	itemtest.EachPack(t, loadPack, func(t *testing.T, d *registry.Data) {
+		s := sceneOf(t, d, nil)
+		p := s.join("Alice", nil)
+		s.turns(1, p)
+		p.got = nil
+		s.Learn(p.Entity, s.Recipes())
+		s.turns(1, p)
+		for _, a := range s.tree.all {
+			if len(a.reward.recipes) > 0 && !s.players[p.ID].done[a.slot] {
+				t.Fatalf("%s is not made, with %d more to come", a.Name, len(s.players[p.ID].pending))
+			}
+		}
+		if got := taken[*out.Advancements](p); len(got) != 1 {
+			t.Errorf("%d messages", len(got))
+		}
+	})
 }
 
 // Everything of the game can be granted, is paid and announced once, comes back from a save and can be revoked.

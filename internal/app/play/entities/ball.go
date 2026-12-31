@@ -156,11 +156,6 @@ func blows(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entity) 
 		blast.Works, blast.Sound = s.rule(s.Level(e), "minecraft:mob_griefing"), s.data.ID(sounds, "minecraft:entity.breeze.wind_burst")
 	}
 	s.env.Blasts.Explode(s.Level(e), blast)
-	if p, ok := s.playerOf(by); ok && alive(by) && between(by.Body.Pos, at) < float64(4*blast.Power*blast.Power) {
-		// What it falls from here on counts only below this place.
-		height := by.Body.Pos.Y
-		p.cushion = &height
-	}
 }
 
 // deflect sends a fireball or a wind charge back the way its attacker looks.

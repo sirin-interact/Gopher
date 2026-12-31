@@ -399,7 +399,7 @@ func (s *Entities) EffectMessages(p *Player, dst []out.Message) []out.Message {
 	return dst
 }
 
-const remindsEvery = 600 // ticks that an effect has left when its client is told of it again
+const RemindsEvery = 600 // an effect that has a multiple of so many ticks left is told to its client again
 
 const (
 	swirl       = 0xFF << 24 // opaque
@@ -496,7 +496,7 @@ func (s *Entities) ail(e *entity.Entity, l *Living) {
 			continue
 		}
 		if !x.pass() {
-			if x.Ticks > 0 && x.Ticks%remindsEvery == 0 {
+			if x.Ticks > 0 && x.Ticks%RemindsEvery == 0 {
 				s.tellEffect(e, x.Effect, false)
 			}
 			continue

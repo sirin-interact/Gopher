@@ -1,12 +1,14 @@
 package entities
 
 import (
+	"fmt"
 	"math/rand/v2"
 	"slices"
 	"testing"
 	"time"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/feat"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -187,6 +189,10 @@ func TestLootOfVehicles(t *testing.T) {
 	}
 	why, _ := refusal.Text.Value.(*nbt.Compound).String("translate")
 	equal(t, "a spectator reads", why, "container.spectatorCantOpen")
+	var found []string
+	b.env.Feats = func(by *entity.Entity, f feat.Feat) {
+		found = append(found, fmt.Sprint(by == p.Entity, " ", f.Kind, " ", f.Name))
+	}
 	equal(t, "loot", b.Cargo(e).Get(4).Count, 3)
 	b.Cargo(e)
 	equal(t, "rolls", stores.loot, 1)
@@ -198,6 +204,10 @@ func TestLootOfVehicles(t *testing.T) {
 	if items, _ := b.things(); items["minecraft:emerald"] != 3 {
 		t.Errorf("a minecart that nobody has opened leaves %v", items)
 	}
+	equal(t, "found by nobody", len(found), 0)
+	b.SetMode(p, Survival)
+	b.Interact(p, load(3), Touch{})
+	equal(t, "found", fmt.Sprint(found), "[true minecraft:player_generates_container_loot minecraft:chests/abandoned_mineshaft]")
 }
 
 // TestRewrittenCargo changes a minecart like a plugin does while somebody looks into it.
