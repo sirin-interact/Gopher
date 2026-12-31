@@ -84,7 +84,6 @@ func zoglinHatesStands(rank int8) goal {
 			}
 			return true
 		})
-		t.m.mind.retry = 0
 		return x.stand != 0
 	}, stay: func(t *thought) bool { return hated(t) != nil }, run: func(t *thought) {
 		m, o := &t.m.mind, hated(t)
@@ -95,9 +94,7 @@ func zoglinHatesStands(rank int8) goal {
 			return
 		}
 		t.lookAtEntity(o, 30)
-		if !t.odd() {
-			t.chase(o, 1, 0)
-		}
+		t.chase(o, 1, 0)
 		if m.rest == 0 && t.reaches(o) && t.sees(o) {
 			m.rest = strikePause
 			t.plan(deed{do: strikes, other: o.ID})

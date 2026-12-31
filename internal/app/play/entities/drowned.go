@@ -155,7 +155,6 @@ func drownedThrows(rank int8) goal {
 		if !armed(t) {
 			return false
 		}
-		t.m.mind.retry = 0
 		t.plan(deed{do: threatens, n: 1})
 		return true
 	}, stay: armed, run: func(t *thought) {
@@ -168,9 +167,7 @@ func drownedThrows(rank int8) goal {
 		}
 		t.lookAtEntity(o, 30)
 		if between(o.Body.Pos, t.b.Pos) > drownedReach*drownedReach || !t.sees(o) {
-			if !t.odd() {
-				t.chase(o, 1, 0)
-			}
+			t.chase(o, 1, 0)
 			return
 		}
 		t.halt()

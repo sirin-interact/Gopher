@@ -114,7 +114,7 @@ func bearRemembers(rank int8) goal {
 // bearFights is fights for those that rear before they hit.
 func bearFights(rank int8) goal {
 	return goal{name: "polar_bear_melee_attack", rank: rank, uses: walks | looks, each: true, begin: func(t *thought) bool {
-		t.m.mind.retry, t.m.mind.rest = 0, bearStrikes
+		t.m.mind.rest = bearStrikes
 		return t.prey() != nil
 	}, stay: func(t *thought) bool { return t.prey() != nil }, run: func(t *thought) {
 		m, o, x := &t.m.mind, t.prey(), t.m.Nature.(*PolarBear)
@@ -122,9 +122,7 @@ func bearFights(rank int8) goal {
 			return
 		}
 		t.lookAtEntity(o, 30)
-		if !t.odd() {
-			t.chase(o, bearRuns, 0)
-		}
+		t.chase(o, bearRuns, 0)
 		if between(o.Body.Pos, t.b.Pos) > bearFront*bearFront {
 			m.rest = min(m.rest+1, bearStrikes)
 			t.bearRears(x, false)

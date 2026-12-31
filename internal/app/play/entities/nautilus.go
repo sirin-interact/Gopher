@@ -297,9 +297,7 @@ func nautilusFights(rank int8, charge float64) goal {
 		}
 		t.lookAtEntity(o, headTurn)
 		if t.e.Age < x.rested || far > nautilusAims || far < boxMargin || !t.sees(o) {
-			if !t.odd() {
-				t.chase(o, 1, 1)
-			}
+			t.chase(o, 1, 1)
 			return
 		}
 		t.halt()

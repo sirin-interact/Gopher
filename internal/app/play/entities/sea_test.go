@@ -1461,8 +1461,8 @@ func TestDolphinLeadsInAnger(t *testing.T) {
 	b.until("it bites again", 40, func() bool { near(); return p.Health < 20 })
 }
 
-// TestDolphinLooksForWaysNowAndThen counts the ticks with a search for a way to somebody behind a wall.
-func TestDolphinLooksForWaysNowAndThen(t *testing.T) {
+// TestDolphinsThatLeadSearchNoMore counts the ticks with a search for a way to somebody behind a wall.
+func TestDolphinsThatLeadSearchNoMore(t *testing.T) {
 	searches := map[bool]int{}
 	for _, leads := range []bool{false, true} {
 		b, p := seaLab(t, "26.4.1")
@@ -1482,7 +1482,7 @@ func TestDolphinLooksForWaysNowAndThen(t *testing.T) {
 		}
 	}
 	equal(t, "searches with the goal that leads to a treasure", searches[true], searches[false])
-	equal(t, "some of them", searches[false] > 0 && searches[false] < 60, true)
+	equal(t, "some of them", searches[false] > 0, true)
 }
 
 func TestDolphinFleesFromGuardians(t *testing.T) {

@@ -76,10 +76,7 @@ func stalkShows(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 // stalkPrey makes a being sneak up to its target, run the last blocks and hit it.
 func stalkPrey(rank int8) goal {
 	hunting := func(t *thought) bool { return t.prey() != nil }
-	return goal{name: "ocelot_attack", rank: rank, uses: walks | looks, each: true, begin: func(t *thought) bool {
-		t.m.mind.retry = 0
-		return hunting(t)
-	}, stay: hunting, run: func(t *thought) {
+	return goal{name: "ocelot_attack", rank: rank, uses: walks | looks, each: true, begin: hunting, stay: hunting, run: func(t *thought) {
 		m, o := &t.m.mind, t.prey()
 		if m.rest > 0 {
 			m.rest--
@@ -89,18 +86,16 @@ func stalkPrey(rank int8) goal {
 		}
 		t.lookAtEntity(o, 30)
 		near := t.reaches(o)
-		if !t.odd() {
-			pace := stalkUsual
-			switch {
-			case near:
-			case petNear(o.Body.Pos, t.b.Pos, stalkSpurt):
-				pace = stalkFast
-			case petNear(o.Body.Pos, t.b.Pos, stalkReach):
-				pace = stalkSlow
-			}
-			t.chase(o, pace, 0)
-			m.pace = pace
+		pace := stalkUsual
+		switch {
+		case near:
+		case petNear(o.Body.Pos, t.b.Pos, stalkSpurt):
+			pace = stalkFast
+		case petNear(o.Body.Pos, t.b.Pos, stalkReach):
+			pace = stalkSlow
 		}
+		t.chase(o, pace, 0)
+		m.pace = pace
 		if m.rest == 0 && near && t.sees(o) {
 			m.rest = strikePause
 			t.plan(deed{do: strikes, other: o.ID})

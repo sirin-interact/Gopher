@@ -180,20 +180,9 @@ func clings(t *thought) {
 		t.m.clings = touching
 		t.plan(deed{do: climbs})
 	}
-	// From the tick after the end of its way on it goes straight on, up the walls.
-	if m := &t.m.mind; m.bound && !t.went {
-		to := blockAt(m.goal)
-		if m.bound = !t.arrived(to) && (t.b.Pos.Y <= float64(to.Y) || !t.arrived(geom.BlockPos{X: to.X, Y: blockAt(t.b.Pos).Y, Z: to.Z})); m.bound {
-			m.want = steering{to: geom.Vec3{X: float64(to.X), Y: float64(to.Y), Z: float64(to.Z)}, pace: m.pace, on: true}
-		}
+	if to, on := t.climbsOn(); on {
+		t.m.mind.want = steering{to: to, pace: t.m.mind.pace, on: true}
 	}
-}
-
-// arrived reports whether a being is no farther away from the center of a block than it is wide.
-func (t *thought) arrived(p geom.BlockPos) bool {
-	at, wide := middle(p), float64(t.b.Size.Width)
-	at.Y += 0.5
-	return between(at, t.b.Pos) < wide*wide
 }
 
 func climbs(s *Entities, e *entity.Entity, m *Mob, _ *deed) { e.SetFlag(s.known.climbing, 1, m.clings) }

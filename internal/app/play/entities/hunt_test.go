@@ -522,24 +522,6 @@ func TestTargetsAreAskedFor(t *testing.T) {
 	equal(t, "a cow that hunts", b.SetTarget(cow, q.Entity, AimByPlugin), false)
 }
 
-// TestChasersLookForNewWays: on the official server one tick in twenty does so for a victim that stands still. Beings chase in every second tick.
-func TestChasersLookForNewWays(t *testing.T) {
-	b := newMeadow(t, nil)
-	e, m := b.put("zombie", 0.5, 64, 0.5)
-	o, _ := b.put("cow", 8.5, 64, 0.5)
-	e.Body.OnGround = true
-	const many = 4000
-	anew := 0
-	for range many {
-		th := b.shoreThought(e)
-		th.w.turns, m.mind.retry = 1, 0
-		if th.chase(o, 1, 0); th.looked {
-			anew++
-		}
-	}
-	share(t, "new ways", anew, many, 0.1)
-}
-
 // TestHuntersSeeTheirVictims: nobody of the official server begins to hunt through a wall.
 func TestHuntersSeeTheirVictims(t *testing.T) {
 	inEveryPack(t, testSky{darkness: night}, func(t *testing.T, b *lab) {

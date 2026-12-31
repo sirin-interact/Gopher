@@ -40,7 +40,7 @@ func firesCrossbow(rank int8, pace, within float64, sure int32, keeps bool) goal
 		if seen && between(o.Body.Pos, t.b.Pos) <= within*within {
 			t.halt()
 			t.face(o)
-		} else if !t.odd() {
+		} else {
 			step := pace
 			if m.strafe == loading {
 				step /= 2

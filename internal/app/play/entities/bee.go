@@ -270,10 +270,7 @@ func beeRages(rank int8) goal {
 
 func beeStings(rank int8, pace float64) goal {
 	wants := func(t *thought) bool { return t.prey() != nil && !t.m.Nature.(*Bee).Stung }
-	return goal{name: "bee_attack", rank: rank, uses: walks | looks, each: true, begin: func(t *thought) bool {
-		t.m.mind.retry = 0
-		return wants(t)
-	}, stay: wants, run: func(t *thought) {
+	return goal{name: "bee_attack", rank: rank, uses: walks | looks, each: true, begin: wants, stay: wants, run: func(t *thought) {
 		x, m, o := t.m.Nature.(*Bee), &t.m.mind, t.prey()
 		if m.rest > 0 {
 			m.rest--
@@ -285,9 +282,7 @@ func beeStings(rank int8, pace float64) goal {
 		if close := between(o.Body.Pos, t.b.Pos) < beeRolls*beeRolls; close != x.rolls {
 			t.plan(deed{do: beeTurns, n: float32(switched(close))})
 		}
-		if !t.odd() {
-			t.chase(o, pace, 0)
-		}
+		t.chase(o, pace, 0)
 		if m.rest == 0 && t.reaches(o) && t.sees(o) {
 			m.rest = strikePause
 			t.plan(deed{do: beeStrikes, other: o.ID})

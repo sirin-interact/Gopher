@@ -131,7 +131,7 @@ func snowGolemSnows(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 func snowGolemThrows(rank int8) goal {
 	hunting := func(t *thought) bool { return t.prey() != nil }
 	return goal{name: "ranged_attack", rank: rank, uses: walks | looks, each: true, begin: func(t *thought) bool {
-		t.m.mind.retry, t.m.mind.failed = 0, 0
+		t.m.mind.failed = 0
 		return hunting(t)
 	}, stay: hunting, run: func(t *thought) {
 		m, o := &t.m.mind, t.prey()
@@ -144,7 +144,7 @@ func snowGolemThrows(rank int8) goal {
 		seen, near := t.sees(o), between(o.Body.Pos, t.b.Pos) <= snowGolemReach*snowGolemReach
 		if seen && near {
 			t.halt()
-		} else if !t.odd() {
+		} else {
 			t.chase(o, snowGolemPace, 0)
 		}
 		t.lookAtEntity(o, 30)

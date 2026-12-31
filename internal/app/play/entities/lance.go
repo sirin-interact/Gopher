@@ -55,7 +55,6 @@ func charges(rank int8, tires bool) goal {
 		x := of(t)
 		x.held, x.leaves, x.spent, x.was = 0, false, false, t.b.Pos
 		clear(x.touched)
-		t.m.mind.retry = 0
 		t.plan(deed{do: threatens, n: 1})
 		return true
 	}, stay: may, run: func(t *thought) {
@@ -89,10 +88,7 @@ func charges(rank int8, tires bool) goal {
 			return
 		}
 		t.lookAtEntity(o, 30)
-		if t.odd() {
-			return
-		}
-		if x.leaves = far < lanceTurns && t.lanceLeaves(o); !x.leaves {
+		if x.leaves = !t.odd() && far < lanceTurns && t.lanceLeaves(o); !x.leaves {
 			t.chase(o, 1, 0)
 		}
 	}, end: func(t *thought) {

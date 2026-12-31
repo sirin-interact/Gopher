@@ -60,7 +60,7 @@ func frostThrowsAt(rank int8, pace float64) goal {
 		if !frostThrows(t) {
 			return false
 		}
-		t.m.mind.retry, t.m.mind.aiming = 0, 0
+		t.m.mind.aiming = 0
 		t.plan(deed{do: threatens, n: 1})
 		return true
 	}, stay: frostThrows, run: func(t *thought) {
@@ -69,9 +69,7 @@ func frostThrowsAt(rank int8, pace float64) goal {
 			return
 		}
 		t.lookAtEntity(o, 30)
-		if !t.odd() {
-			t.chase(o, pace, 1)
-		}
+		t.chase(o, pace, 1)
 		if m.aiming > 1 {
 			m.aiming--
 			return

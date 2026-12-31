@@ -3105,7 +3105,7 @@ func TestRavagersGoOnAfterBites(t *testing.T) {
 	})
 }
 
-// A ravager that bites somebody who walks around it looks for new ways all the time, also during a bite, and does not stop for long.
+// A ravager that bites somebody who walks around it does not stop for long.
 func TestRavagersFollowWhomTheyBite(t *testing.T) {
 	inIllagerLabs(t, func(t *testing.T, b *lab) {
 		p, _ := b.join("Anna", 3.5, 64, 0.5)
@@ -3174,23 +3174,21 @@ func TestHedgesHoldRavagersUp(t *testing.T) {
 	})
 }
 
-// A wall that appears in its way stops a ravager one step before it. Until then it keeps its way, as long as its target stands still.
+// A wall that appears between a ravager and somebody who stands still stops it one step before the wall.
 func TestWallsStopRavagers(t *testing.T) {
 	inIllagerLabs(t, func(t *testing.T, b *lab) {
 		p, _ := b.join("Anna", 20.5, 64, 0.5)
-		e, m := b.put("ravager", 0.5, 64, 0.5)
+		e, _ := b.put("ravager", 0.5, 64, 0.5)
 		b.SetTarget(e, p.Entity, AimByPlugin)
 		b.until("it is on its way", 60, func() bool { return e.Body.Pos.X > 2 })
-		kept, high := m.mind.since, 0.0
 		b.pass(15)
 		b.blocks.Fill(15, 64, -4, 15, 67, 4, "stone")
-		b.pass(5)
-		equal(t, "it keeps its way", m.mind.since, kept)
-		b.until("it stops", 60, func() bool {
-			high = max(high, e.Body.Pos.Y)
-			return m.mind.since != kept
+		was, high := 0.0, 0.0
+		b.until("it stops", 65, func() bool {
+			pace := e.Body.Pos.X - was
+			was, high = e.Body.Pos.X, max(high, e.Body.Pos.Y)
+			return pace < 0.05
 		})
-		b.pass(3)
 		if x := e.Body.Pos.X; x < 12.6 || x > 13.2 || high > 64 {
 			t.Errorf("it stops at %v and has been at a height of %v", x, high)
 		}

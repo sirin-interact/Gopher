@@ -75,7 +75,7 @@ func newKinds() map[string]*species {
 	zombie.gills, zombie.burns, zombie.hit, zombie.hurry = true, true, kindles, babySpeed
 
 	skeleton := monster("skeleton", []goal{strikesBack(1, false), huntsPlayers(2, nil)}, []goal{
-		hidesFromSun(3, 1), shuns(3, "Wolf", 6, 1, 1.2), shoots(4, 1), bouts(4, 1.2, func(t *thought) bool { return !t.holds(bow) }), stroll(5, 1),
+		hidesFromSun(3, 1), shuns(3, "Wolf", 6, 1, 1.2), shoots(4, 1), fights(4, 1.2, func(t *thought) bool { return !t.holds(bow) }), stroll(5, 1),
 	})
 	skeleton.gills, skeleton.burns = true, true
 
@@ -86,7 +86,7 @@ func newKinds() map[string]*species {
 	creeper.nature = func() nature { return &Creeper{Fuse: creeperFuse, Radius: creeperRadius} }
 
 	spider := monster("spider", []goal{strikesBack(1, false), huntsPlayers(2, dim)}, []goal{
-		staysAfloat(1), shuns(2, "Armadillo", 6, 1, 1.2), leapsAt(3, 0.4), fightsWith(4, 1, stubborn, fighting{pause: strikePause, hit: strikes, waits: true, seeks: 20}), stroll(5, 0.8),
+		staysAfloat(1), shuns(2, "Armadillo", 6, 1, 1.2), leapsAt(3, 0.4), fights(4, 1, stubborn), stroll(5, 0.8),
 	})
 	spider.act = clings
 
@@ -96,7 +96,7 @@ func newKinds() map[string]*species {
 	}
 
 	enderman := monster("enderman", []goal{notices(1), strikesBack(2, false)}, []goal{
-		staysAfloat(0), stares(1), bouts(2, 1, nil), stroll(7, 1), putsDown(10), picksUp(11),
+		staysAfloat(0), stares(1), fights(2, 1, nil), stroll(7, 1), putsDown(10), picksUp(11),
 	})
 	enderman.act = flickers
 	enderman.costs[path.Water] = -1

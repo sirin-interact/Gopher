@@ -303,49 +303,24 @@ func TestSpidersPassCobwebs(t *testing.T) {
 	})
 }
 
-// TestSpidersStayWithTheirPrey instead of looking for a way to it all the time: the pushes of the player hold them in front of it.
+// TestSpidersStayWithTheirPrey: they do not run around. The pushes of the player hold them in front of it.
 func TestSpidersStayWithTheirPrey(t *testing.T) {
 	inUndeadLabs(t, "cave_spider", func(t *testing.T, b *lab) {
 		p, _ := b.join("Anna", 6.5, 64, 2.5)
 		e, m := b.put("cave_spider", 0.5, 64, 0.5)
 		b.until("it is there", 100, func() bool { return flat(e, p.Entity) < 0.8 })
-		ways, walked, closest, farthest := 0, false, 9.0, 0.0
+		closest, farthest := 9.0, 0.0
 		for range 1000 {
 			b.SetHealth(p.Entity, 20)
 			b.aimAt(m, p.Entity)
 			b.pass(1)
-			now := m.mind.at < len(m.mind.way)
-			if now && !walked {
-				ways++
-			}
 			d := flat(e, p.Entity)
-			walked, closest, farthest = now, min(closest, d), max(farthest, d)
+			closest, farthest = min(closest, d), max(farthest, d)
 		}
-		if ways > 60 || closest < 0.25 || farthest > 1.5 {
-			t.Errorf("%d ways in 1000 ticks, %.2f to %.2f blocks away", ways, closest, farthest)
+		if closest < 0.25 || farthest > 1.5 {
+			t.Errorf("it is %.2f to %.2f blocks away", closest, farthest)
 		}
 	})
-}
-
-// TestSpidersLookAgain: beside somebody who stays, a spider looks for a new way twice as often as others.
-func TestSpidersLookAgain(t *testing.T) {
-	b := newPackLab(t, versions[0], &testSky{darkness: night})
-	b.join("Anna", 0.5, 64, 12.5)
-	golem, x := b.put("iron_golem", 1.6, 64, 0.5)
-	x.Still = true
-	_, m := b.put("cave_spider", 0.5, 64, 0.5)
-	const ticks = 4000
-	looks, was := 0, m.mind.since
-	for range ticks {
-		b.SetHealth(golem, 100)
-		b.aimAt(m, golem)
-		if b.pass(1); m.mind.since != was {
-			looks, was = looks+1, m.mind.since
-		}
-	}
-	if every := float64(ticks) / float64(looks); every < 21 || every > 33 {
-		t.Errorf("it looks every %.0f ticks", every)
-	}
 }
 
 func TestSpidersHuntGolemsInTheDark(t *testing.T) {

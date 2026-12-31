@@ -140,7 +140,6 @@ type thought struct {
 
 	sleeps bool      // no player is near, so it only looks after its body
 	looked bool      // for a way, in the goal that begins
-	went   bool      // it had a way in this tick, maybe the end of one
 	aimed  bool      // at somebody, in the same way
 	found  entity.ID // whom it has aimed at in this tick
 	after  entity.ID // whom it looks for a way to

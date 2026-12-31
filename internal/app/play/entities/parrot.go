@@ -240,7 +240,7 @@ func parrotJoins(rank int8, pace float64) goal {
 		if o == nil || between(o.Body.Pos, t.b.Pos) <= parrotNear*parrotNear {
 			return false
 		}
-		t.m.mind.parent, t.m.mind.retry = o.ID, 0
+		t.m.mind.parent = o.ID
 		return true
 	}, stay: func(t *thought) bool {
 		o, _ := t.mob(t.m.mind.parent)

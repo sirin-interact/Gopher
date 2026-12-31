@@ -246,7 +246,7 @@ func TestShoreGoalsGiveUp(t *testing.T) {
 		"without eggs":    {turtle, turtleLays(0), func() { y.Eggs, y.nest = true, geom.BlockPos{X: 1, Y: 64} }, func() { y.Eggs = false }},
 		"to lay spawn":    {frog, frogLays(0), func() { x.Pregnant, x.spot = true, geom.BlockPos{X: 6, Y: 64} }, func() { x.waits = frogPatience }},
 		"to eat":          {frog, frogEats(0, known), func() { x.snack = cube.ID }, func() { x.hunted = frogPatience }},
-		"without a way":   {frog, frogEats(0, known), func() { x.snack = cube.ID }, func() { f.mind.failed = mostFailed }},
+		"without a way":   {frog, frogEats(0, known), func() { x.snack = cube.ID }, func() { f.mind.failed = frogTries }},
 		"what is no more": {frog, frogEats(0, known), func() { x.snack = cube.ID }, func() { x.snack = 0 }},
 	} {
 		y.seeks, x.waits, x.hunted, f.mind.failed, x.missed = 0, 0, 0, 0, 0

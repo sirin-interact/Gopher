@@ -30,7 +30,7 @@ func (x *Vindicator) save(s *Entities, c *nbt.Compound) {
 
 func vindicatorSpecies(x *illagerKit) *species {
 	k := illagerSpecies("vindicator", 3, append(raiderHunts(2), vindicatorRages(4, x)), []goal{
-		staysAfloat(0), shuns(1, "Creaking", 8, 1, 1.2), opensDoors(3), batters(3, raiderFights), raiderHoldsGround(4), bouts(5, 1, nil),
+		staysAfloat(0), shuns(1, "Creaking", 8, 1, 1.2), opensDoors(3), batters(3, raiderFights), raiderHoldsGround(4), fights(5, 1, nil),
 	})
 	k.nature = func() nature { return &Vindicator{} }
 	inside := k.costs

@@ -211,33 +211,6 @@ func tempted(rank int8, pace float64) goal {
 	}}
 }
 
-// chase keeps a being on the way to another one without looking for a new way all the time.
-func (t *thought) chase(o *entity.Entity, pace float64, reach int32) {
-	m := &t.m.mind
-	if m.retry--; m.retry > 0 || t.walking() && between(o.Body.Pos, m.goal) < 1 && m.dice.below(10) != 0 || !t.mayLook() {
-		return
-	}
-	m.retry = 2 + m.dice.below(4)
-	far := between(o.Body.Pos, t.b.Pos)
-	if far > 32*32 {
-		m.retry += 5
-	} else if far > 16*16 {
-		m.retry += 2
-	}
-	t.after = o.ID
-	found := t.walk(o.Body.Pos, pace, reach)
-	t.after = 0
-	if found {
-		m.failed = 0
-		return
-	}
-	// It is less and less eager where there is no way.
-	m.failed = min(m.failed+1, mostFailed)
-	m.retry += 7 * m.failed
-}
-
-const mostFailed = 4
-
 // closest finds the nearest being around that fits.
 func (t *thought) closest(side, up float64, fits func(*entity.Entity, *Mob) bool) (best *entity.Entity) {
 	t.w.room.ents.Around(entity.Grow(t.e.Body.Box(), side, up, side), t.closer(&best, fits))
@@ -278,7 +251,7 @@ func breeds(rank int8, pace float64) goal {
 		if o == nil {
 			return false
 		}
-		t.m.mind.mate, t.m.mind.courting, t.m.mind.retry = o.ID, 0, 0
+		t.m.mind.mate, t.m.mind.courting = o.ID, 0
 		return true
 	}, stay: func(t *thought) bool {
 		_, m := t.mob(t.m.mind.mate)

@@ -19,7 +19,6 @@ type mind struct {
 	at      int // place in way
 	pace    float64
 	goal    geom.Vec3 // that way was found for
-	bound   bool      // for its goal, what climbs goes on when the way ends before
 	failed  int32     // ways in a row that did not get there
 	refused int32     // one more than its age when it last was not allowed to look for a way
 	toll    int32     // places it looked at for its last way, or would
@@ -56,9 +55,10 @@ type mind struct {
 	// Seconds and turns that its goals count.
 	watching, calm, courting, retry, rest, chew int32
 	aiming, sighted, strafe                     int32
-	asked                                       uint64 // one more than the tick in which it last looked whether to fight
-	braced                                      int32  // ticks since it began to
-	around, back, raised                        bool
+	around, back                                bool
+
+	pursuit pursuit
+	muses   uint64 // tick until which a ravager that has given up its way goes after nobody
 
 	stomps stomping
 
@@ -501,7 +501,7 @@ func (t *thought) finds(to geom.Vec3, pace float64, reach int32) bool {
 	m.way, found = f.Find(m.way, who, from, goal, reach, float32(max(limit, leastLimit)), int(limit*visitsPerBlock))
 	m.toll = int32(f.Looked - before)
 	t.w.toll = m.toll
-	m.origin, m.slow, m.goal, m.bound, m.since, t.looked = b.Pos, 0, to, true, t.w.s.clock, true
+	m.origin, m.slow, m.goal, m.since, t.looked = b.Pos, 0, to, t.w.s.clock, true
 	return found
 }
 
@@ -518,7 +518,7 @@ func (t *thought) leave(to geom.Vec3, pace float64) bool {
 // follow goes on with the way of a being.
 func (t *thought) follow() {
 	m, b := &t.m.mind, t.legs()
-	if t.went = t.walking(); !t.went || m.unsure {
+	if !t.walking() || m.unsure {
 		return
 	}
 	if t.m.kind.strict && t.free() {

@@ -338,8 +338,7 @@ func foxDives(t *thought) bool {
 func foxStalks(rank int8) goal {
 	stalks := func(t *thought) bool { return t.prey() != nil && !foxFights(t) }
 	return goal{name: "fox_stalk_prey", rank: rank, uses: walks | looks, begin: func(t *thought) bool {
-		x := foxOf(t.m)
-		x.aims, t.m.mind.retry = 0, 0
+		foxOf(t.m).aims = 0
 		return stalks(t)
 	}, stay: stalks, run: func(t *thought) {
 		x, o := foxOf(t.m), t.prey()
