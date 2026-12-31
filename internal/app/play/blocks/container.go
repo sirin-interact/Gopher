@@ -284,7 +284,7 @@ func (l *level) storageFor(p pos, by *entity.Entity) *Storage {
 		table, seed = d.refill.Table, d.refill.Seed
 	}
 	l.layOut(p, d, table, seed, by)
-	return d
+	return l.peek(p) // a plugin may have taken it away
 }
 
 // layOut puts loot into a container. by is nil when nobody has opened it.
@@ -501,7 +501,7 @@ func (l *level) moveLid(p pos, s state, d *Storage, by int, loud bool) {
 			l.sound(p, sound, 0.5, l.b.rand.Float32()*0.1+0.9, 0)
 		}
 		if l.b.table.Has(s, block.Open) {
-			l.set(p, l.b.table.Put(s, block.Open, d.viewers > 0), notify)
+			l.swap(p, s, l.b.table.Put(s, block.Open, d.viewers > 0), notify)
 		}
 	}
 	if !l.b.table.Has(s, block.Open) {

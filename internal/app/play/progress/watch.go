@@ -91,7 +91,9 @@ func (s *Service) look(st *state, now uint64) {
 	if p.Age%placeEvery == 0 {
 		s.happened(st, placeTrigger, Happening{})
 	}
-	s.lookInside(st)
+	if s.lookInside(st); p.Removed != entity.Alive || s.env.Entities().Level(p.Entity) != l { // a listener has sent it away
+		return
+	}
 	s.lookAround(st, l)
 	if w.fall.goes && p.Fallen <= 0 {
 		s.happened(st, "minecraft:fall_from_height", Happening{Start: &w.fall.from})

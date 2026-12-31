@@ -4,7 +4,6 @@ import (
 	"math/rand/v2"
 
 	"github.com/sirin-interact/gopher/internal/domain/block"
-	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
@@ -335,49 +334,36 @@ func (l *level) lift(p pos, depth int32) {
 			height = up - 1
 		}
 	}
-	l.riders = l.riders[:0]
-	l.Ents.InBox(block.Placed(geom.AABB{Min: geom.Vec3{Y: 1}, Max: geom.Vec3{X: 1, Y: float64(1 + height), Z: 1}}, p), func(e being) bool {
-		if e.Vehicle == 0 && !l.b.data.Tagged("minecraft:entity_type", "minecraft:not_affected_by_geysers", e.Type) {
-			l.riders = append(l.riders, e)
-		}
-		return true
-	})
-	for _, e := range l.riders {
+	l.visit(block.Placed(geom.AABB{Min: geom.Vec3{Y: 1}, Max: geom.Vec3{X: 1, Y: float64(1 + height), Z: 1}}, p), func(e being) bool {
+		return e.Vehicle == 0 && !l.b.data.Tagged("minecraft:entity_type", "minecraft:not_affected_by_geysers", e.Type)
+	}, func(e being) {
 		v := e.Body.Vel
 		if v.Y >= geyserSpeed {
-			continue
+			return
 		}
 		gain := min(geyserGain, geyserSpeed-v.Y)
 		if l.b.hot&Geysers != 0 {
 			from := geom.Vec3{X: float64(p.X) + 0.5, Y: float64(p.Y + depth + 1), Z: float64(p.Z) + 0.5}
-			if l.b.env.Listener.Lifted(l.place(p, l.get(p)), e, from, gain); e.Removed != entity.Alive {
-				continue
+			if l.b.env.Listener.Lifted(l.place(p, l.get(p)), e, from, gain); !l.has(e) {
+				return
 			}
 			v = e.Body.Vel
 		}
 		v.Y += gain
 		l.b.env.Beings.Push(e, v)
-	}
-	clear(l.riders)
+	})
 }
 
 // poison makes everybody sick who swims in open water around the place where gas comes out.
 func (l *level) poison(surface pos) {
 	t := l.b.table
 	area := geom.AABB{Min: geom.Vec3{X: -gasReach, Z: -gasReach}, Max: geom.Vec3{X: 1 + gasReach, Y: 1, Z: 1 + gasReach}}
-	l.riders = l.riders[:0]
-	l.Ents.InBox(block.Placed(area, surface), func(e being) bool {
+	l.visit(block.Placed(area, surface), func(e being) bool {
 		at := block.At(e.Body.Pos)
 		at.Y = surface.Y
-		if s := l.get(at); t.Liquid(s) == block.Water && t.Fluid(s).Source && l.air(block.Next(at, geom.Up)) && l.b.env.Beings.Describe(e).Living {
-			l.riders = append(l.riders, e)
-		}
-		return true
-	})
-	for _, e := range l.riders {
-		l.b.env.Beings.Afflict(e, "minecraft:nausea", 0, gasLasts, true, "UNKNOWN")
-	}
-	clear(l.riders)
+		s := l.get(at)
+		return t.Liquid(s) == block.Water && t.Fluid(s).Source && l.air(block.Next(at, geom.Up)) && l.b.env.Beings.Describe(e).Living
+	}, func(e being) { l.b.env.Beings.Afflict(e, "minecraft:nausea", 0, gasLasts, true, "UNKNOWN") })
 }
 
 // stateNumber reads a state that a document names by its number.

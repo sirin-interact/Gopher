@@ -471,7 +471,7 @@ func updateNote(l *level, p pos, s state, _ registry.ID, _ bool) {
 	if on {
 		l.playNote(p, s)
 	}
-	l.set(p, l.b.table.Put(s, block.Powered, on), notify)
+	l.swap(p, s, l.b.table.Put(s, block.Powered, on), notify)
 }
 
 // playNote sounds unless something lies on the note block.

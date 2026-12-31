@@ -222,12 +222,11 @@ func useCake(l *level, p pos, s state, c *Click) result {
 		return passed
 	}
 	l.b.env.Count.Once(c.By.Body(), eatsCake)
-	t := l.b.table
+	t, next := l.b.table, l.remains(s)
 	if n := t.Get(s, block.Bites); n < 6 {
-		l.set(p, t.With(s, block.Bites, n+1), notify)
-	} else {
-		l.remove(p, notify)
+		next = t.With(s, block.Bites, n+1)
 	}
+	l.swap(p, s, next, notify)
 	return done
 }
 
@@ -255,7 +254,9 @@ func useCandleCake(l *level, p pos, s state, c *Click) result {
 		return passed
 	}
 	l.b.env.Count.Once(c.By.Body(), eatsCake)
-	l.spoil(&Broken{Pos: p, State: s, By: c.By.Body()}, l.b.table.With(cake, block.Bites, 1), notify)
+	if l.get(p) == s {
+		l.spoil(&Broken{Pos: p, State: s, By: c.By.Body()}, l.b.table.With(cake, block.Bites, 1), notify)
+	}
 	return done
 }
 
@@ -601,8 +602,8 @@ func useHiveWith(l *level, p pos, s state, c *Click) result {
 			return refused
 		}
 		l.soundAt(c.By.Body().Body.Pos, l.b.sounds.BottleFill, 1, 1, c.By.Body().ID)
-		if l.get(p) == s { // others have heard of a bottle that found no room
-			l.set(p, empty, notify)
+		if !l.swap(p, s, empty, notify) { // others have heard of a bottle that found no room
+			return done
 		}
 	default:
 		return passed

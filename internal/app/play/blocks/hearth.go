@@ -260,7 +260,7 @@ func runBeacon(l *level, p pos, s state, e *world.BlockEntity) {
 	case d.levels > 0:
 		l.sound(p, l.b.sounds.BeaconHums, 1, 1, 0)
 	}
-	if d.levels > 0 {
+	if d.levels > 0 && l.entity(p) == e {
 		l.shine(p, d)
 	}
 }
@@ -313,33 +313,26 @@ func (l *level) shine(p pos, d *beacon) {
 	if d.levels >= beaconLayers && d.primary == d.secondary {
 		strong = 1
 	}
-	for _, e := range l.playersIn(geom.AABB{
+	l.visit(geom.AABB{
 		Min: geom.Vec3{X: float64(p.X) - r, Y: float64(p.Y) - r, Z: float64(p.Z) - r},
 		Max: geom.Vec3{X: float64(p.X) + 1 + r, Y: float64(l.Dim.MinY+l.Dim.Height()) + r, Z: float64(p.Z) + 1 + r},
-	}) {
+	}, l.plays, func(e being) {
 		l.bless(p, e, Blessing{key.Key(d.primary), strong, lasts, true})
-		if d.levels >= beaconLayers && d.secondary != "" && d.secondary != d.primary {
+		if d.levels >= beaconLayers && d.secondary != "" && d.secondary != d.primary && l.has(e) {
 			l.bless(p, e, Blessing{key.Key(d.secondary), 0, lasts, false})
 		}
-	}
+	})
 }
 
 func (l *level) bless(p pos, e being, x Blessing) {
-	if l.b.env.Listener.Blessing(l.place(p, l.get(p)), e, &x) && x.Effect != "" {
+	if l.b.env.Listener.Blessing(l.place(p, l.get(p)), e, &x) && x.Effect != "" && l.has(e) {
 		l.b.env.Beings.Afflict(e, x.Effect, x.Level, x.Ticks, true, "BEACON")
 	}
 }
 
-// playersIn lists the players in a box. The list is only valid until the next one.
-func (l *level) playersIn(box geom.AABB) []being {
-	l.riders = l.riders[:0]
-	l.Ents.InBox(box, func(e being) bool {
-		if e.Type == l.b.known.player && l.b.env.Beings.Describe(e).Living {
-			l.riders = append(l.riders, e)
-		}
-		return true
-	})
-	return l.riders
+// plays is true for the players that live and do not only watch.
+func (l *level) plays(e being) bool {
+	return e.Type == l.b.known.player && l.b.env.Beings.Describe(e).Living
 }
 
 // --- conduits -------------------------------------------------------------------------------------------------------
@@ -409,13 +402,13 @@ func runConduit(l *level, p pos, _ state, e *world.BlockEntity) {
 	}
 	r := float64(frame / 7 * 16)
 	middle := block.Middle(p)
-	for _, e := range l.playersIn(geom.AABB{
+	l.visit(geom.AABB{
 		Min: geom.Vec3{X: middle.X - r, Y: middle.Y - r, Z: middle.Z - r}, Max: geom.Vec3{X: middle.X + r, Y: middle.Y + r, Z: middle.Z + r},
-	}) {
+	}, l.plays, func(e being) {
 		if apart(e.Body.Pos, middle) < r*r && l.wet(e) {
 			l.b.env.Beings.Afflict(e, "minecraft:conduit_power", 0, conduitLasts, true, "CONDUIT")
 		}
-	}
+	})
 }
 
 func apart(a, b geom.Vec3) float64 {

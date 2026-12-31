@@ -99,7 +99,7 @@ func (b *Blocks) correct(p Player, at pos) {
 func (l *level) click(at pos, c *Click) result {
 	s := l.get(at)
 	useBlock, useItem := l.b.env.Listener.Using(c.By, l.place(at, s), c)
-	if l.get(at) != s {
+	if l.get(at) != s || c.By.Level() != l.Level {
 		return refused
 	}
 	c.Stack = c.By.Held(c.Off)
@@ -135,6 +135,9 @@ func (l *level) click(at pos, c *Click) result {
 	}
 	if !useItem || empty(c.Stack) {
 		return passed
+	}
+	if !l.hosts(c.By) { // others have heard of what the block did
+		return refused
 	}
 	r := l.apply(at, c)
 	if r == done {
@@ -345,8 +348,8 @@ func (l *level) swapFor(c *Click, to item.Stack) bool {
 }
 
 func (l *level) wearOut(c *Click, points int32) {
-	if !c.By.Creative() {
-		l.b.wear(c.By, c.Off, c.By.Held(c.Off), points)
+	if held := c.By.Held(c.Off); !c.By.Creative() && held.Item == c.Stack.Item { // or a listener has put another tool there
+		l.b.wear(c.By, c.Off, held, points)
 	}
 }
 
@@ -420,13 +423,14 @@ func (l *level) build(at pos, c *Click) result {
 	}
 	old, fits := l.get(w.at), ok && l.free(w.at, s)
 	switch may := l.b.env.Listener.Fitting(p, l.place(w.at, s), c.Off, fits); {
-	case l.get(w.at) != old || !may && fits:
+	case l.get(w.at) != old || !l.hosts(p) || !may && fits:
 		return refused
 	case !may:
 		return passed
 	}
 	allowed, ours := l.announcePlacing(w, s, old, at, c.Off)
 	if !allowed || ours && s == old {
+		l.dropStray(w.at)
 		return refused
 	}
 	pay := func() bool { return l.spend(c) }
@@ -434,6 +438,7 @@ func (l *level) build(at pos, c *Click) result {
 		pay = func() bool { return l.swapFor(c, one(l.b.known.bucket)) }
 	}
 	if !pay() {
+		l.dropStray(w.at)
 		return refused
 	}
 	if !ours { // a listener has made something else of it, such as burning TNT
@@ -446,6 +451,13 @@ func (l *level) build(at pos, c *Click) result {
 	l.ownSound(w.at, s, placeSound, p.Body().ID)
 	l.noiseAt(noise.BlockPlace, w.at, p.Body(), s)
 	return done
+}
+
+// dropStray takes away what a listener has written on a block that does not come after all.
+func (l *level) dropStray(p pos) {
+	if e := l.entity(p); e != nil && e.Type != l.kind(l.get(p)).entityType {
+		l.dropEntity(p)
+	}
 }
 
 // marked changes a state the way the item wants it.
