@@ -133,8 +133,8 @@ func givesBirth(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	if feeder == nil {
 		feeder = s.roomOf(e).ents.ByID(x.fed)
 	}
-	mother, father := e, o
-	if lays := m.kind.lays; lays != nil {
+	mother, father, lays := e, o, m.kind.lays
+	if lays != nil {
 		if m.kind.either && s.rand.IntN(2) == 0 {
 			mother, father = o, e
 		}
@@ -143,7 +143,6 @@ func givesBirth(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 			m.Love, x.Love = 0, 0
 			return
 		}
-		lays(s, mother)
 	} else if child = s.child(e, o); child != nil {
 		child.Dim = e.Dim
 		born := s.env.Listener.Breeding(child, e, o, feeder, m.meal, &points)
@@ -153,6 +152,9 @@ func givesBirth(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 		}
 	}
 	m.Growth, x.Growth, m.Love, x.Love = recovery, recovery, 0, 0
+	if lays != nil {
+		lays(s, mother)
+	}
 	if child != nil && (!alive(child) || !s.appear(child, s.Level(e), Bred)) || !alive(e) {
 		return
 	}
@@ -288,19 +290,20 @@ func (s *Entities) Shear(e *entity.Entity, by *Shears) bool {
 		return false
 	}
 	by.Drops = s.roll(e, "minecraft:shearing/sheep", Occasion{Tool: by.Tool})
-	if !s.env.Listener.Shearing(e, by) || !alive(e) || x.Sheared {
+	if !s.env.Listener.Shearing(e, by) || !alive(e) {
+		return false
+	}
+	m = e.Logic.(*Mob) // which may have been rewritten
+	if x = m.Nature.(*Sheep); x.Sheared || m.Dead() {
 		return false
 	}
 	s.clipped(e, by, "minecraft:entity.sheep.shear")
 	s.noise(e, noise.Shear)
 	x.Sheared = true
 	x.show(s, e)
+	up := e.Body.Pos
+	up.Y++
 	for _, st := range by.Drops {
-		if !alive(e) {
-			break
-		}
-		up := e.Body.Pos
-		up.Y++
 		spread := func() float64 { return (s.rand.Float64() - s.rand.Float64()) * 0.1 }
 		s.shed(e, s.Level(e), up, geom.Vec3{X: spread(), Y: s.rand.Float64() * 0.05, Z: spread()}, st)
 	}
@@ -337,6 +340,7 @@ func (s *Entities) dyeWool(e *entity.Entity, costs *price, color uint8) bool {
 	if !ok || p != nil && x.Sheared || x.Color == color&woolBits || !s.env.Listener.Dyeing(e, p, &color) || !alive(e) || !costs.paid() {
 		return false
 	}
+	x = e.Logic.(*Mob).Nature.(*Sheep) // which may have been rewritten
 	x.Color = color & woolBits
 	x.show(s, e)
 	return true
