@@ -908,9 +908,6 @@ func TestBeingsMakeUpTheirMindsAtOnce(t *testing.T) {
 				}
 			}
 			want := [][]int32{{0, 2, 4}, {0, 1, 3, 5}}[e.ID&1]
-			if kind == "bee" && e.ID&1 != 0 {
-				want = want[1:]
-			}
 			if !slices.Equal(thinks, want) {
 				t.Errorf("%s with the number %d thinks in ticks %v, want %v", kind, e.ID, thinks, want)
 			}

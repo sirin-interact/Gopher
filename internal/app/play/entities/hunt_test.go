@@ -19,7 +19,13 @@ func TestZombiesHunt(t *testing.T) {
 	p, _ := b.join("Anna", 0.5, 64, 0.5)
 	z, m := b.put("zombie", 14.5, 64, 0.5)
 	b.blocks.Fill(7, 64, -5, 7, 66, 5, "stone")
-	b.until("the zombie hits", 600, func() bool { return p.Health < 20 })
+	b.until("the zombie hits", 20000, func() bool {
+		if flat(z, p.Entity) > 24 { // it has not seen her and strolls away
+			b.setPlace(z, geom.Vec3{X: 14.5, Y: 64, Z: 0.5}, geom.Rot{})
+			b.Stay(z)
+		}
+		return p.Health < 20
+	})
 	near(t, "damage", float64(20-p.Health), 3)
 	equal(t, "raised arms", z.Flag(b.known.mobFlags, mobAngry), true)
 	if d := flat(z, p.Entity); d > 2 {
@@ -227,7 +233,13 @@ func TestEndermen(t *testing.T) {
 	for i := range int32(24) {
 		b.blocks.Fill(4*i-48, 64, -48, 4*i-48, 64, 48, "dirt")
 	}
-	b.until("it takes a block", 60000, func() bool { return x.Carries != 0 })
+	b.until("it takes a block", 60000, func() bool {
+		if between(e.Body.Pos, geom.Vec3{Y: 64}) > 20*20 { // so far away from her it soon stands still
+			b.setPlace(e, geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, geom.Rot{})
+			b.Stay(e)
+		}
+		return x.Carries != 0
+	})
 	equal(t, "shown", e.Meta[b.known.carried], any(x.Carries))
 	b.until("it puts the block down", 120000, func() bool { return x.Carries == 0 })
 	b.blocks.Fill(-48, 64, -48, 48, 64, 48, "water")

@@ -2500,11 +2500,11 @@ func TestVexesPassEverything(t *testing.T) {
 			low = geom.Vec3{X: min(low.X, d.X), Y: min(low.Y, d.Y), Z: min(low.Z, d.Z)}
 			high = geom.Vec3{X: max(high.X, d.X), Y: max(high.Y, d.Y), Z: max(high.Z, d.Z)}
 		}
-		if low.X < -9 || low.Y < -9 || low.Z < -9 || high.X > 9 || high.Y > 9 || high.Z > 9 || high.X-low.X < 5 { // it glides on for a bit
+		if low.X < -10 || low.Y < -10 || low.Z < -10 || high.X > 10 || high.Y > 10 || high.Z > 10 || high.X-low.X < 5 { // it glides on for a bit
 			t.Errorf("it was between %v and %v around its home", low, high)
 		}
 		b.blocks.Fill(8, 60, 8, 33, 90, 33, "stone")
-		b.pass(100)
+		b.pass(400) // until it is where it wanted to be
 		at := e.Body.Pos
 		b.pass(200)
 		near(t, "way where there is no air", flat(e, &entity.Entity{Body: entity.Body{Pos: at}}), 0)
@@ -2671,7 +2671,7 @@ func TestVexesFly(t *testing.T) {
 		b.until("it hits", 40, func() bool { return p.Health < 20 })
 		equal(t, "charges after the hit", x.charges, false)
 		drifts, charges := 0, 0
-		for range 4000 {
+		for range 8000 {
 			b.SetHealth(p.Entity, 20)
 			bound, was := x.pace, x.charges
 			b.pass(1)

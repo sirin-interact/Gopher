@@ -169,13 +169,14 @@ func TestCatsStayOnTheirBlock(t *testing.T) {
 		b.pass(10)
 		equal(t, "it may not", b.sits(e), false)
 		x.bars = nil
-		b.until("it has left the chest", 4000, func() bool { return m.Nature.(*Cat).pose == catStands })
+		b.until("it has left the chest", 4000, func() bool { return !m.Nature.(*Cat).there })
 		b.pass(2)
 		x.told()
 		b.until("it sits on the chest", 4000, func() bool { return b.sits(e) })
 		b.pass(5)
 		x.expects(t, "a cat on a chest", true)
-		m.mind.watching = 1
+		cat := m.Nature.(*Cat)
+		cat.lasts = -cat.tries
 		x.bars = map[bool]bool{false: true}
 		b.pass(6 + 3*seatHolds)
 		x.expects(t, "a cat that is tired of it", false)

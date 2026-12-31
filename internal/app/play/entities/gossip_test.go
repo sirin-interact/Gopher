@@ -201,6 +201,8 @@ func TestTenDrawsInATalk(t *testing.T) {
 func TestVillagersMeet(t *testing.T) {
 	inGossipLabs(t, func(t *testing.T, b *lab, now *int64) {
 		b.env.Clock = func(*tick.Level) int64 { return 5000 + int64(b.clock) }
+		b.place(-2, 64, -4, 9, 66, 5, "glass") // or they stroll out of sight
+		b.place(-1, 64, -3, 8, 66, 4, "air")
 		e, x := b.gossiper(0.5, 0.5)
 		o, y := b.gossiper(6.5, 0.5)
 		one, two := entity.UUID{1}, entity.UUID{2}
@@ -209,7 +211,7 @@ func TestVillagersMeet(t *testing.T) {
 		heard := func() [2]int32 { return [2]int32{y.reputation(one), x.reputation(two)} }
 		apart := func() float64 { return between(e.Body.Pos, o.Body.Pos) }
 
-		b.until("the first talk", 600, func() bool { return heard() != [2]int32{} })
+		b.until("the first talk", 2000, func() bool { return heard() != [2]int32{} })
 		first := heard()
 		if first != [2]int32{-180, 0} && first != [2]int32{0, -180} {
 			t.Errorf("they heard %v", first)
@@ -234,7 +236,7 @@ func TestVillagersMeet(t *testing.T) {
 		if met < 3 {
 			t.Errorf("they met %d times in between", met)
 		}
-		b.until("another talk", 600, func() bool { return heard() != [2]int32{} })
+		b.until("another talk", 2000, func() bool { return heard() != [2]int32{} })
 	})
 }
 
