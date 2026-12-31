@@ -218,3 +218,22 @@ func BenchmarkBiomeRTreeSearchWithHint2000(b *testing.B) {
 	}
 	_ = sink
 }
+
+func TestBiomeRTreeOverlappingTieBreakParity(t *testing.T) {
+	// Entry 0 (specific) overlaps Entry 1 (broad) — Search and SearchWithHint MUST agree!
+	entries := []BiomeEntry{
+		{Param: ClimateParam{Temperature: Interval(-0.5, 0.5), Humidity: Interval(-1, 1), Continentalness: Interval(-1, 1), Erosion: Interval(-1, 1), Depth: Interval(-1, 1), Weirdness: Interval(-1, 1)}, BiomeID: 10},
+		{Param: ClimateParam{Temperature: Interval(-1.0, 1.0), Humidity: Interval(-1, 1), Continentalness: Interval(-1, 1), Erosion: Interval(-1, 1), Depth: Interval(-1, 1), Weirdness: Interval(-1, 1)}, BiomeID: 20},
+	}
+	tree := BuildBiomeRTree(entries)
+	// First query hits entry 1 (biome 20) outside [-0.5, 0.5]
+	id1, hint := tree.SearchWithHint(NewClimateTarget(0.8, 0, 0, 0, 0, 0), -1)
+	if id1 != 20 {
+		t.Fatalf("got %d, want 20", id1)
+	}
+	// Second query enters [-0.5, 0.5]: hint points to entry 1 (dist=0), MUST STILL pick entry 0 (biome 10)!
+	id2, _ := tree.SearchWithHint(NewClimateTarget(0.0, 0, 0, 0, 0, 0), hint)
+	if id2 != 10 {
+		t.Fatalf("SearchWithHint broke tie-break on overlapping boxes: got %d, want 10", id2)
+	}
+}

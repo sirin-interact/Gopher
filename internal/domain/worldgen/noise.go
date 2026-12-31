@@ -350,16 +350,20 @@ func (n *ImprovedNoise) sampleColumnAdd(x, z float64, ys []float64, yMult, yFreq
 	px1 := int(n.p[x1])
 
 	// Cached Y-slab coefficients: value(fy) = (cA0 + cB0*fy) + fade(fy)*(cDA + cDB*fy).
-	prevIY := math.MinInt
+	prevIY := 0
 	cA0, cB0, cDA, cDB := 0.0, 0.0, 0.0, 0.0
 
 	for i := range ys {
-		dy := ys[i]*scale + n.Yo
+		ysVal := ys[i] * scale
+		if ysVal >= 16777216.0 || ysVal <= -16777216.0 {
+			ysVal = WrapCoord(ysVal)
+		}
+		dy := ysVal + n.Yo
 
 		iy := floorInt(dy)
 		fy := dy - float64(iy)
 
-		if iy != prevIY {
+		if i == 0 || iy != prevIY {
 			prevIY = iy
 
 			y0 := iy & 255
@@ -447,7 +451,7 @@ func NewPerlinNoise(r *Xoroshiro, firstOctave int, amplitudes []float64) *Perlin
 
 	lowestFreqValue := 0.0
 	if n := len(amplitudes); n > 0 {
-		lowestFreqValue = math.Exp2(float64(n-1)) / (math.Exp2(float64(n)) - 1.0)
+		lowestFreqValue = 1.0 / (2.0 - math.Exp2(float64(1-n)))
 	}
 
 	p := &PerlinNoise{}

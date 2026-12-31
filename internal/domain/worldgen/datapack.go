@@ -33,6 +33,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"sync"
 )
 
 // ---------------------------------------------------------------------------
@@ -259,26 +260,20 @@ type CompiledRouter struct {
 
 // DatapackLoader resolves and caches datapack resources.
 type DatapackLoader struct {
-	files FileSource
-
+	mu           sync.Mutex
+	files        FileSource
 	noiseCache   map[string]NoiseParams
 	densityCache map[string]*DensityNode
 	parsing      map[string]bool // in-flight ids, for cycle detection
-
-	// referencedNoises accumulates every noise id ever referenced by a parsed
-	// density function. It is persistent so that nodes served from densityCache
-	// (which skip re-recording) still have their noise dependencies available.
-	referencedNoises map[string]struct{}
 }
 
 // NewDatapackLoader builds a loader over the given resource source.
 func NewDatapackLoader(files FileSource) *DatapackLoader {
 	return &DatapackLoader{
-		files:            files,
-		noiseCache:       make(map[string]NoiseParams),
-		densityCache:     make(map[string]*DensityNode),
-		parsing:          make(map[string]bool),
-		referencedNoises: make(map[string]struct{}),
+		files:        files,
+		noiseCache:   make(map[string]NoiseParams),
+		densityCache: make(map[string]*DensityNode),
+		parsing:      make(map[string]bool),
 	}
 }
 
@@ -301,8 +296,14 @@ func (l *DatapackLoader) read(id, kind string) ([]byte, error) {
 
 // LoadNoiseParams loads (and caches) a noise definition by canonical id.
 func (l *DatapackLoader) LoadNoiseParams(id string) (NoiseParams, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.loadNoiseParamsLocked(id)
+}
+
+func (l *DatapackLoader) loadNoiseParamsLocked(id string) (NoiseParams, error) {
 	id = normalizeID(id)
-	if id == "" {
+	if id == "" || strings.HasSuffix(id, ":") {
 		return NoiseParams{}, errors.New("worldgen: empty noise id")
 	}
 	if p, ok := l.noiseCache[id]; ok {
@@ -320,9 +321,6 @@ func (l *DatapackLoader) LoadNoiseParams(id string) (NoiseParams, error) {
 	p, err := ParseNoiseParams(data)
 	if err != nil {
 		return p, fmt.Errorf("worldgen: noise %q: %w", id, err)
-	}
-	if len(p.Amplitudes) == 0 {
-		p.Amplitudes = append([]float64(nil), defaultAmplitudes...)
 	}
 	l.noiseCache[id] = p
 	return p, nil
@@ -378,20 +376,22 @@ type splinePointJSON struct {
 	Value      json.RawMessage `json:"value"`
 }
 
-// recordNoise marks a canonical noise id as required by the current parse.
-func (l *DatapackLoader) recordNoise(id string) {
-	if id == "" {
-		return
-	}
-	l.referencedNoises[id] = struct{}{}
-}
+// recordNoise is a no-op; LoadNoiseSettings collects noise dependencies by
+// walking the parsed DAG roots directly.
+func (l *DatapackLoader) recordNoise(id string) {}
 
 // ParseDensityJSON parses any of the three Minecraft density function JSON
 // forms: a number, a string reference, or a typed object.
 func (l *DatapackLoader) ParseDensityJSON(raw json.RawMessage) (*DensityNode, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.parseDensityJSON(raw)
+}
+
+func (l *DatapackLoader) parseDensityJSON(raw json.RawMessage) (*DensityNode, error) {
 	b := bytes.TrimSpace(raw)
-	if len(b) == 0 {
-		return nil, errors.New("worldgen: empty density function JSON")
+	if len(b) == 0 || bytes.Equal(b, []byte("null")) {
+		return nil, errors.New("worldgen: empty or null density function JSON")
 	}
 	switch b[0] {
 	case '{':
@@ -429,7 +429,7 @@ func (l *DatapackLoader) parseDensityRef(raw json.RawMessage) (*DensityNode, err
 		return nil, err
 	}
 	l.parsing[id] = true
-	n, perr := l.ParseDensityJSON(data)
+	n, perr := l.parseDensityJSON(data)
 	delete(l.parsing, id)
 	if perr != nil {
 		return nil, fmt.Errorf("worldgen: density function %q: %w", id, perr)
@@ -450,9 +450,9 @@ func (l *DatapackLoader) parseDensityObject(b []byte) (*DensityNode, error) {
 	}
 
 	// Small helpers bound to this parse.
-	arg := func() (*DensityNode, error) { return l.ParseDensityJSON(d.Argument) }
-	arg1 := func() (*DensityNode, error) { return l.ParseDensityJSON(d.Argument1) }
-	arg2 := func() (*DensityNode, error) { return l.ParseDensityJSON(d.Argument2) }
+	arg := func() (*DensityNode, error) { return l.parseDensityJSON(d.Argument) }
+	arg1 := func() (*DensityNode, error) { return l.parseDensityJSON(d.Argument1) }
+	arg2 := func() (*DensityNode, error) { return l.parseDensityJSON(d.Argument2) }
 	noiseID := func() (string, error) {
 		s, err := parseStringField(d.Noise)
 		if err != nil {
@@ -564,7 +564,7 @@ func (l *DatapackLoader) parseDensityObject(b []byte) (*DensityNode, error) {
 
 	// --- clamp / gradient --------------------------------------------------
 	case "clamp":
-		a, err := l.ParseDensityJSON(d.Input)
+		a, err := l.parseDensityJSON(d.Input)
 		if err != nil {
 			return nil, err
 		}
@@ -624,15 +624,15 @@ func (l *DatapackLoader) parseDensityObject(b []byte) (*DensityNode, error) {
 		if err != nil {
 			return nil, err
 		}
-		sx, err := l.ParseDensityJSON(d.ShiftX)
+		sx, err := l.parseDensityJSON(d.ShiftX)
 		if err != nil {
 			return nil, err
 		}
-		sy, err := l.ParseDensityJSON(d.ShiftY)
+		sy, err := l.parseDensityJSON(d.ShiftY)
 		if err != nil {
 			return nil, err
 		}
-		sz, err := l.ParseDensityJSON(d.ShiftZ)
+		sz, err := l.parseDensityJSON(d.ShiftZ)
 		if err != nil {
 			return nil, err
 		}
@@ -641,7 +641,7 @@ func (l *DatapackLoader) parseDensityObject(b []byte) (*DensityNode, error) {
 	// --- legacy shift_* helpers (4x scaled 0.25-scale noise) --------------
 	case "shift_a", "shift_b", "shift":
 		rawID := d.Argument
-		if len(rawID) == 0 {
+		if isBlankJSON(rawID) {
 			rawID = d.Noise
 		}
 		s, err := parseStringField(rawID)
@@ -649,14 +649,17 @@ func (l *DatapackLoader) parseDensityObject(b []byte) (*DensityNode, error) {
 			return nil, err
 		}
 		id := normalizeID(s)
-		if id == "" {
+		if id == "" || strings.HasSuffix(id, ":") {
 			return nil, errors.New("missing \"argument\" noise field")
 		}
-		l.recordNoise(id)
-		if strings.TrimPrefix(t, "minecraft:") == "shift" {
+		switch strings.TrimPrefix(t, "minecraft:") {
+		case "shift":
 			return DMul(DConst(4.0), DNoise(id, 0.25, 0.25)), nil
+		case "shift_b":
+			return DShiftB(id), nil
+		default:
+			return DMul(DConst(4.0), DCache2D(DNoise(id, 0.25, 0))), nil
 		}
-		return DMul(DConst(4.0), DCache2D(DNoise(id, 0.25, 0))), nil
 
 	// --- caching / interpolation (handled by our cell grid + CSE) ---------
 	case "flat_cache", "cache_2d":
@@ -670,7 +673,7 @@ func (l *DatapackLoader) parseDensityObject(b []byte) (*DensityNode, error) {
 
 	// --- range choice ------------------------------------------------------
 	case "range_choice":
-		in, err := l.ParseDensityJSON(d.Input)
+		in, err := l.parseDensityJSON(d.Input)
 		if err != nil {
 			return nil, err
 		}
@@ -682,11 +685,11 @@ func (l *DatapackLoader) parseDensityObject(b []byte) (*DensityNode, error) {
 		if err != nil {
 			return nil, err
 		}
-		wi, err := l.ParseDensityJSON(d.WhenInRange)
+		wi, err := l.parseDensityJSON(d.WhenInRange)
 		if err != nil {
 			return nil, err
 		}
-		wo, err := l.ParseDensityJSON(d.WhenOutOfRange)
+		wo, err := l.parseDensityJSON(d.WhenOutOfRange)
 		if err != nil {
 			return nil, err
 		}
@@ -694,7 +697,7 @@ func (l *DatapackLoader) parseDensityObject(b []byte) (*DensityNode, error) {
 
 	// --- weird scaled sampler ---------------------------------------------
 	case "weird_scaled_sampler":
-		in, err := l.ParseDensityJSON(d.Input)
+		in, err := l.parseDensityJSON(d.Input)
 		if err != nil {
 			return nil, err
 		}
@@ -707,7 +710,7 @@ func (l *DatapackLoader) parseDensityObject(b []byte) (*DensityNode, error) {
 			return nil, err
 		}
 		var rarity uint8
-		switch normalizeID(mapper) {
+		switch strings.TrimPrefix(normalizeID(mapper), "minecraft:") {
 		case "type_2":
 			rarity = 2
 		default:
@@ -732,18 +735,17 @@ func (l *DatapackLoader) parseDensityObject(b []byte) (*DensityNode, error) {
 	}
 }
 
-// parseOldBlendedNoise maps the legacy "old_blended_noise" type onto a plain
-// deterministic 3D noise node (scaled by xz_factor when present).
+// parseOldBlendedNoise maps the legacy "old_blended_noise" type onto a
+// deterministic 3D noise proxy using xz_factor/y_factor as frequency dividers.
 func (l *DatapackLoader) parseOldBlendedNoise(d *densityJSON) (*DensityNode, error) {
 	id, err := parseStringField(d.Noise)
 	if err != nil {
 		return nil, err
 	}
 	id = normalizeID(id)
-	if id == "" {
-		return DConst(0), nil
+	if id == "" || strings.HasSuffix(id, ":") {
+		id = syntheticOldBlendedNoise
 	}
-	l.recordNoise(id)
 
 	xz, err := parseNumberField(d.XZScale, 1)
 	if err != nil {
@@ -753,24 +755,24 @@ func (l *DatapackLoader) parseOldBlendedNoise(d *densityJSON) (*DensityNode, err
 	if err != nil {
 		return nil, err
 	}
-	factor, err := parseNumberField(d.XZFactor, 1)
+	xzFactor, err := parseNumberField(d.XZFactor, 80)
 	if err != nil {
 		return nil, err
 	}
-	// smear_scale_multiplier / y_factor are consumed for fidelity of the
-	// original formula but do not change the sampled field.
-	if _, err := parseNumberField(d.YFactor, 1); err != nil {
+	yFactor, err := parseNumberField(d.YFactor, 160)
+	if err != nil {
 		return nil, err
 	}
 	if _, err := parseNumberField(d.SmearScaleMultiplier, 1); err != nil {
 		return nil, err
 	}
-
-	n := DNoise(id, xz, y)
-	if factor != 0 && factor != 1 {
-		return DMul(DConst(factor), n), nil
+	if xzFactor != 0 {
+		xz = xz / xzFactor
 	}
-	return n, nil
+	if yFactor != 0 {
+		y = y / yFactor
+	}
+	return DNoise(id, xz, y), nil
 }
 
 // ---------------------------------------------------------------------------
@@ -781,8 +783,8 @@ func (l *DatapackLoader) parseOldBlendedNoise(d *densityJSON) (*DensityNode, err
 // a spline value.
 func (l *DatapackLoader) parseSplineNode(raw json.RawMessage) (*SplineNode, error) {
 	b := bytes.TrimSpace(raw)
-	if len(b) == 0 {
-		return nil, errors.New("worldgen: empty spline value")
+	if len(b) == 0 || bytes.Equal(b, []byte("null")) {
+		return nil, errors.New("worldgen: empty or null spline value")
 	}
 	switch b[0] {
 	case '{':
@@ -794,17 +796,18 @@ func (l *DatapackLoader) parseSplineNode(raw json.RawMessage) (*SplineNode, erro
 		if err := json.Unmarshal(b, &probe); err != nil {
 			return nil, fmt.Errorf("worldgen: spline object: %w", err)
 		}
-		if normalizeID(probe.Type) == "spline" || probe.Type == "" {
+		normType := strings.TrimPrefix(normalizeID(probe.Type), "minecraft:")
+		if normType == "spline" || strings.TrimSpace(probe.Type) == "" {
 			return l.buildSplineNode(probe.Coordinate, probe.Points)
 		}
-		n, err := l.ParseDensityJSON(b)
+		n, err := l.parseDensityJSON(b)
 		if err != nil {
 			return nil, err
 		}
 		return &SplineNode{Coordinate: n}, nil
 
 	case '"':
-		n, err := l.ParseDensityJSON(b)
+		n, err := l.parseDensityJSON(b)
 		if err != nil {
 			return nil, err
 		}
@@ -823,7 +826,7 @@ func (l *DatapackLoader) parseSplineNode(raw json.RawMessage) (*SplineNode, erro
 func (l *DatapackLoader) buildSplineNode(coord json.RawMessage, points []splinePointJSON) (*SplineNode, error) {
 	sn := &SplineNode{}
 	if !isBlankJSON(coord) {
-		n, err := l.ParseDensityJSON(coord)
+		n, err := l.parseDensityJSON(coord)
 		if err != nil {
 			return nil, fmt.Errorf("worldgen: spline coordinate: %w", err)
 		}
@@ -863,23 +866,19 @@ func (l *DatapackLoader) LoadNoiseSettings(id string, seed int64) (*CompiledRout
 		return nil, err
 	}
 
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
 	var settings NoiseSettings
 	if err := json.Unmarshal(data, &settings); err != nil {
 		return nil, fmt.Errorf("worldgen: noise settings %q: %w", id, err)
 	}
 
-	// Parse the router slots, recording noise references into a per-load set
-	// that is then merged into the persistent accumulator.
-	prev := l.referencedNoises
-	l.referencedNoises = make(map[string]struct{})
-
 	final, err := l.parseOptionalDensity(settings.NoiseRouter.FinalDensity, "final_density")
 	if err != nil {
-		l.referencedNoises = prev
 		return nil, err
 	}
 	if final == nil {
-		l.referencedNoises = prev
 		return nil, fmt.Errorf("worldgen: noise settings %q: missing final_density", id)
 	}
 
@@ -896,20 +895,48 @@ func (l *DatapackLoader) LoadNoiseSettings(id string, seed int64) (*CompiledRout
 	for i := range raws {
 		n, err := l.parseOptionalDensity(raws[i], "")
 		if err != nil {
-			l.referencedNoises = prev
 			return nil, err
 		}
 		*dst[i] = n
 	}
 
-	for k := range l.referencedNoises {
-		prev[k] = struct{}{}
+	// Collect exact noise IDs referenced by these roots (avoids stale/cross-load pollution).
+	noiseSet := make(map[string]struct{})
+	visited := make(map[*DensityNode]bool)
+	var collectNode func(*DensityNode)
+	var collectSpline func(*SplineNode)
+	collectSpline = func(sn *SplineNode) {
+		if sn == nil {
+			return
+		}
+		collectNode(sn.Coordinate)
+		for i := range sn.Points {
+			collectSpline(sn.Points[i].Value)
+		}
 	}
-	l.referencedNoises = prev
+	collectNode = func(n *DensityNode) {
+		if n == nil || visited[n] {
+			return
+		}
+		visited[n] = true
+		switch n.Op {
+		case OpNoise, OpShiftedNoise, OpWeirdScaled, OpShiftB:
+			if n.NoiseName != "" {
+				noiseSet[n.NoiseName] = struct{}{}
+			}
+		}
+		collectNode(n.Arg1)
+		collectNode(n.Arg2)
+		collectNode(n.Arg3)
+		collectSpline(n.Spline)
+	}
+	for _, root := range []*DensityNode{final, temperature, vegetation, continents, erosion, depth, ridges} {
+		collectNode(root)
+	}
 
 	// Deterministic noise instantiation: sorted ids, positional fork.
-	ids := make([]string, 0, len(prev))
-	for k := range prev {
+	ids := make([]string, 0, len(noiseSet))
+	for k := range noiseSet {
 		ids = append(ids, k)
 	}
 	sort.Strings(ids)
@@ -918,16 +945,12 @@ func (l *DatapackLoader) LoadNoiseSettings(id string, seed int64) (*CompiledRout
 	pos := seedRng.ForkPositional()
 	noises := make(map[string]*NormalNoise, len(ids))
 	for _, nid := range ids {
-		params, err := l.LoadNoiseParams(nid)
+		params, err := l.loadNoiseParamsLocked(nid)
 		if err != nil {
 			return nil, err
 		}
-		amps := params.Amplitudes
-		if len(amps) == 0 {
-			amps = defaultAmplitudes
-		}
 		r := pos.FromHashOf(nid)
-		noises[nid] = NewNormalNoise(&r, params.FirstOctave, amps)
+		noises[nid] = NewNormalNoise(&r, params.FirstOctave, params.Amplitudes)
 	}
 
 	compile := func(root *DensityNode) (*DensityProgram, error) {
@@ -989,7 +1012,7 @@ func (l *DatapackLoader) parseOptionalDensity(raw json.RawMessage, what string) 
 	if isBlankJSON(raw) {
 		return nil, nil
 	}
-	n, err := l.ParseDensityJSON(raw)
+	n, err := l.parseDensityJSON(raw)
 	if err != nil {
 		if what != "" {
 			return nil, fmt.Errorf("worldgen: %s: %w", what, err)

@@ -163,105 +163,6 @@ func boxDistSq(b *[7]ClimateInterval, q *[7]int64) int64 {
 	return sum
 }
 
-// boxDistSqBounded is boxDistSq with an early exit: as soon as the running
-// partial sum reaches limit the remaining dimensions can only increase it, so
-// the accumulation stops. The returned value is >= limit whenever the true
-// distance is >= limit, which is all a branch-and-bound prune needs.
-func boxDistSqBounded(b *[7]ClimateInterval, q *[7]int64, limit int64) int64 {
-	var sum int64
-
-	{
-		v, lo, hi := q[0], b[0].Min, b[0].Max
-		d := int64(0)
-		if v > hi {
-			d = v - hi
-		} else if v < lo {
-			d = lo - v
-		}
-		sum += d * d
-		if sum >= limit {
-			return sum
-		}
-	}
-	{
-		v, lo, hi := q[1], b[1].Min, b[1].Max
-		d := int64(0)
-		if v > hi {
-			d = v - hi
-		} else if v < lo {
-			d = lo - v
-		}
-		sum += d * d
-		if sum >= limit {
-			return sum
-		}
-	}
-	{
-		v, lo, hi := q[2], b[2].Min, b[2].Max
-		d := int64(0)
-		if v > hi {
-			d = v - hi
-		} else if v < lo {
-			d = lo - v
-		}
-		sum += d * d
-		if sum >= limit {
-			return sum
-		}
-	}
-	{
-		v, lo, hi := q[3], b[3].Min, b[3].Max
-		d := int64(0)
-		if v > hi {
-			d = v - hi
-		} else if v < lo {
-			d = lo - v
-		}
-		sum += d * d
-		if sum >= limit {
-			return sum
-		}
-	}
-	{
-		v, lo, hi := q[4], b[4].Min, b[4].Max
-		d := int64(0)
-		if v > hi {
-			d = v - hi
-		} else if v < lo {
-			d = lo - v
-		}
-		sum += d * d
-		if sum >= limit {
-			return sum
-		}
-	}
-	{
-		v, lo, hi := q[5], b[5].Min, b[5].Max
-		d := int64(0)
-		if v > hi {
-			d = v - hi
-		} else if v < lo {
-			d = lo - v
-		}
-		sum += d * d
-		if sum >= limit {
-			return sum
-		}
-	}
-	{
-		v, lo, hi := q[6], b[6].Min, b[6].Max
-		d := int64(0)
-		if v > hi {
-			d = v - hi
-		} else if v < lo {
-			d = lo - v
-		}
-		sum += d * d
-	}
-
-	return sum
-}
-
 // DistanceSq computes the exact 7D squared distance between the parameter box
 // and a quantized target point (offset axis compared against 0).
 func (p *ClimateParam) DistanceSq(t ClimateTarget) int64 {
@@ -369,7 +270,7 @@ func (t *BiomeRTree) SearchWithHint(target ClimateTarget, lastLeaf int32) (uint1
 		bestDist = boxDistSq(&t.nodes[lastLeaf].bounds, &q)
 		bestLeaf = lastLeaf
 		bestOrig = int32(t.nodes[lastLeaf].firstChild)
-		if bestDist == 0 {
+		if bestDist == 0 && bestOrig == 0 {
 			return t.nodes[bestLeaf].biomeID, bestLeaf
 		}
 	}
@@ -493,7 +394,7 @@ func sortRecs(a []sortRec, scratch []sortRec) {
 		for i := 1; i < n; i++ {
 			v := a[i]
 			j := i - 1
-			for j >= 0 && recLess(a[j], v) {
+			for j >= 0 && recLess(v, a[j]) {
 				a[j+1] = a[j]
 				j--
 			}
@@ -533,135 +434,7 @@ func sortRecs(a []sortRec, scratch []sortRec) {
 
 func centerOf(nd *rtreeNode, dim int) int64 {
 	b := &nd.bounds[dim]
-	return b.Min + b.Max
-}
-
-// chunkPlan returns the number of clusters and the (balanced) chunk size for n
-// items with a maximum of rtreeMaxChildren per cluster.
-func chunkPlan(n int) (groups, per int) {
-	groups = (n + rtreeMaxChildren - 1) / rtreeMaxChildren
-	if groups < 1 {
-		groups = 1
-	}
-	per = (n + groups - 1) / groups
-	if per < 1 {
-		per = 1
-	}
-	return
-}
-
-// clusterCost sums the bounding-box spans (all 7 dims) of every cluster formed
-// by walking order in contiguous chunks.
-func clusterCost(cur []rtreeNode, order []sortRec) int64 {
-	n := len(cur)
-	_, per := chunkPlan(n)
-	var total int64
-	for s := 0; s < n; s += per {
-		e := s + per
-		if e > n {
-			e = n
-		}
-		first := &cur[order[s].idx]
-		var lo, hi [7]int64
-		for d := 0; d < 7; d++ {
-			lo[d] = first.bounds[d].Min
-			hi[d] = first.bounds[d].Max
-		}
-		for k := s + 1; k < e; k++ {
-			b := &cur[order[k].idx].bounds
-			for d := 0; d < 7; d++ {
-				if b[d].Min < lo[d] {
-					lo[d] = b[d].Min
-				}
-				if b[d].Max > hi[d] {
-					hi[d] = b[d].Max
-				}
-			}
-		}
-		for d := 0; d < 7; d++ {
-			total += hi[d] - lo[d]
-		}
-	}
-	return total
-}
-
-// mergeRange builds the parent node covering cur[s:e].
-func mergeRange(cur []rtreeNode, s, e int) rtreeNode {
-	var nd rtreeNode
-	first := &cur[s]
-	for d := 0; d < 7; d++ {
-		nd.bounds[d] = ClimateInterval{Min: first.bounds[d].Min, Max: first.bounds[d].Max}
-	}
-	for k := s + 1; k < e; k++ {
-		b := &cur[k].bounds
-		for d := 0; d < 7; d++ {
-			if b[d].Min < nd.bounds[d].Min {
-				nd.bounds[d].Min = b[d].Min
-			}
-			if b[d].Max > nd.bounds[d].Max {
-				nd.bounds[d].Max = b[d].Max
-			}
-		}
-	}
-	nd.childCount = uint16(e - s)
-	nd.firstChild = uint32(s)
-	return nd
-}
-
-// groupLevel clusters one level into parents of at most rtreeMaxChildren
-// children, choosing the sort dimension that minimises total bounding-box cost.
-func groupLevel(cur []rtreeNode) []rtreeNode {
-	n := len(cur)
-	if n <= rtreeMaxChildren {
-		return []rtreeNode{mergeRange(cur, 0, n)}
-	}
-
-	order := make([]sortRec, n)
-	for i := range order {
-		order[i] = sortRec{center: 0, idx: int32(i)}
-	}
-	scratch := make([]sortRec, n)
-
-	bestDim := 0
-	bestCost := int64(math.MaxInt64)
-	for d := 0; d < 7; d++ {
-		for i := range order {
-			order[i].center = centerOf(&cur[i], d)
-		}
-		sortRecs(order, scratch)
-		cost := clusterCost(cur, order)
-		if cost < bestCost {
-			bestCost = cost
-			bestDim = d
-		}
-	}
-
-	// Rebuild the winning order and physically permute the level so that every
-	// cluster becomes a contiguous run (children stay cache-adjacent).
-	for i := range order {
-		order[i].center = centerOf(&cur[i], bestDim)
-	}
-	sortRecs(order, scratch)
-
-	perm := make([]rtreeNode, n)
-	for i := range order {
-		perm[i] = cur[order[i].idx]
-	}
-	copy(cur, perm)
-
-	_, per := chunkPlan(n)
-	groups := (n + per - 1) / per
-	out := make([]rtreeNode, groups)
-	w := 0
-	for s := 0; s < n; s += per {
-		e := s + per
-		if e > n {
-			e = n
-		}
-		out[w] = mergeRange(cur, s, e)
-		w++
-	}
-	return out[:w]
+	return b.Min + (b.Max-b.Min)/2
 }
 
 // ---------------------------------------------------------------------------

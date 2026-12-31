@@ -237,3 +237,58 @@ func TestDatapackCycleDetection(t *testing.T) {
 		t.Fatal("expected cycle error, got nil")
 	}
 }
+
+func TestDatapackAuditRegressions(t *testing.T) {
+	files := testDatapackFiles()
+	files["data/minecraft/worldgen/noise_settings/blended.json"] = []byte(`{
+		"sea_level": 63,
+		"noise": {"min_y": -64, "height": 384, "size_horizontal": 1, "size_vertical": 2},
+		"noise_router": {
+			"final_density": {
+				"type": "minecraft:old_blended_noise",
+				"xz_scale": 0.25, "y_scale": 0.125, "xz_factor": 80, "y_factor": 160, "smear_scale_multiplier": 8
+			}
+		}
+	}`)
+	loader := NewDatapackLoader(files)
+	// shift_a vs shift_b MUST differ (swapped axes)
+	sa, err := loader.ParseDensityJSON([]byte(`{"type":"minecraft:shift_a","argument":"minecraft:offset"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sb, err := loader.ParseDensityJSON([]byte(`{"type":"minecraft:shift_b","argument":"minecraft:offset"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	noises := testNoiseMap(42)
+	noises["minecraft:offset"] = noises["shift"]
+	pa, _ := CompileDensity(sa, noises)
+	pb, _ := CompileDensity(sb, noises)
+	va := NewDensityScratch(pa, 4).EvalPoint(pa, 100, 0, -250)
+	vb := NewDensityScratch(pb, 4).EvalPoint(pb, 100, 0, -250)
+	if va == vb {
+		t.Fatalf("shift_a and shift_b returned identical values (%v); axes not swapped", va)
+	}
+
+	// old_blended_noise without explicit noise field MUST evaluate non-zero
+	router, err := loader.LoadNoiseSettings("minecraft:blended", 42)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sc := NewDensityScratch(router.FinalDensity, 8)
+	nonZero := false
+	for x := 0.0; x < 500; x += 50 {
+		if sc.EvalPoint(router.FinalDensity, x, 32, -x) != 0 {
+			nonZero = true
+			break
+		}
+	}
+	if !nonZero {
+		t.Fatal("old_blended_noise evaluated to 0 everywhere")
+	}
+
+	// JSON null MUST be rejected
+	if _, err := loader.ParseDensityJSON([]byte(`null`)); err == nil {
+		t.Fatal("expected error for JSON null density function")
+	}
+}

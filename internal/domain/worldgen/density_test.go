@@ -197,3 +197,75 @@ func BenchmarkDensityEvalColumn49(b *testing.B) {
 	}
 	_ = out[0]
 }
+
+func TestDensityAuditRegressions(t *testing.T) {
+	noises := testNoiseMap(99)
+
+	// 1. Nested spline MUST evaluate inner spline on child coordReg, NOT parent coordinate!
+	// Outer coord = 0.0 -> hits inner spline whose coord is Y-gradient (-1 at y=0, +1 at y=10) -> returns 10 or 20!
+	inner3D := &SplineNode{
+		Coordinate: DYClampedGradient(0, 10, -1, 1),
+		Points: []SplinePoint{
+			{Location: -1, Derivative: 0, Value: &SplineNode{IsConst: true, ConstVal: 10}},
+			{Location: 1, Derivative: 0, Value: &SplineNode{IsConst: true, ConstVal: 20}},
+		},
+	}
+	outer := DSpline(&SplineNode{
+		Coordinate: DConst(0.0),
+		Points: []SplinePoint{
+			{Location: -1, Derivative: 0, Value: &SplineNode{IsConst: true, ConstVal: -5}},
+			{Location: 0, Derivative: 0, Value: inner3D},
+			{Location: 1, Derivative: 0, Value: &SplineNode{IsConst: true, ConstVal: 5}},
+		},
+	})
+	progSpl, err := CompileDensity(outer, noises)
+	if err != nil {
+		t.Fatal(err)
+	}
+	scSpl := NewDensityScratch(progSpl, 16)
+	ys := []float64{0, 5, 10}
+	out := make([]float64, 3)
+	scSpl.EvalColumn(progSpl, 0, 0, ys, out)
+	if math.Abs(out[0]-10) > 1e-9 || math.Abs(out[2]-20) > 1e-9 {
+		t.Fatalf("nested 3D spline used wrong coord: got %v, want [10, ~15, 20]", out)
+	}
+	for i, y := range ys {
+		if want := scSpl.EvalPoint(progSpl, 0, y, 0); math.Abs(out[i]-want) > 1e-11 {
+			t.Fatalf("nested 3D spline column vs point mismatch at y=%v: %v vs %v", y, out[i], want)
+		}
+	}
+
+	// 2. Mixed 2D/3D OpRangeChoice + 3D OpShiftedNoise + 2D-input OpWeirdScaled
+	yGrad := DYClampedGradient(0, 20, -1, 1)
+	rc2DSel := DRangeChoice(DConst(0.5), 0, 1, yGrad, DConst(99))
+	rc3DSel := DRangeChoice(yGrad, 0, 1, DConst(7), yGrad)
+	sh3D := DShiftedNoise("base3d", 0.1, 0.1, yGrad, yGrad, DConst(1))
+	ws2D := DWeirdScaled(DConst(0.6), "base3d", 2)
+	combined := DAdd(DAdd(rc2DSel, rc3DSel), DAdd(sh3D, ws2D))
+
+	progMix, err := CompileDensity(combined, noises)
+	if err != nil {
+		t.Fatal(err)
+	}
+	scMix := NewDensityScratch(progMix, 4) // deliberately smaller than len(ysLong) to test chunking!
+	ysLong := []float64{0, 2, 5, 10, 12, 15, 18, 20}
+	outLong := make([]float64, len(ysLong))
+	scMix.EvalColumn(progMix, 12, -34, ysLong, outLong)
+	for i, y := range ysLong {
+		want := scMix.EvalPoint(progMix, 12, y, -34)
+		if math.Abs(outLong[i]-want) > 1e-11 {
+			t.Fatalf("mixed 2D/3D ops mismatch at y=%v: col=%v point=%v", y, outLong[i], want)
+		}
+	}
+
+	// 3. Single-point spline + NaN coordinate must not panic
+	onePt := DSpline(&SplineNode{
+		Coordinate: DConst(math.NaN()),
+		Points:     []SplinePoint{{Location: 0, Derivative: 1, Value: &SplineNode{IsConst: true, ConstVal: 3}}},
+	})
+	progOne, err := CompileDensity(onePt, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = NewDensityScratch(progOne, 4).EvalPoint(progOne, 0, 0, 0)
+}

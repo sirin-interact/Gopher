@@ -44,7 +44,13 @@ const (
 	OpRangeChoice
 	OpSpline
 	OpWeirdScaled
+	OpShiftB
 )
+
+// DShiftB constructs a 2D axis-swapped shift_b node: 4 * noise(z*0.25, x*0.25, 0).
+func DShiftB(name string) *DensityNode {
+	return &DensityNode{Op: OpShiftB, NoiseName: name, XZScale: 0.25, Force2D: true}
+}
 
 // ---------------------------------------------------------------------------
 // Declarative AST
@@ -249,13 +255,27 @@ func (p *DensityProgram) NumRegs() int {
 // Compilation
 // ---------------------------------------------------------------------------
 
-// splineIs2D reports whether a spline (and everything it references) is
-// independent of Y.
-func splineIs2D(s *SplineNode) bool {
+type densityCompiler struct {
+	noises   map[string]*NormalNoise
+	insts2D  []densityInst
+	insts3D  []densityInst
+	splines  []compiledSpline
+	spts     []compiledSplinePoint
+	reg2D    []bool
+	memo2D   map[*DensityNode]int32
+	memo3D   map[*DensityNode]int32
+	is2DMemo map[*DensityNode]bool
+	visiting map[*DensityNode]bool
+	nilReg   int32
+	missing  string
+	err      error
+}
+
+func (c *densityCompiler) splineIs2D(s *SplineNode) bool {
 	if s == nil {
 		return true
 	}
-	if !nodeIs2D(s.Coordinate) {
+	if !c.nodeIs2D(s.Coordinate) {
 		return false
 	}
 	for i := range s.Points {
@@ -266,50 +286,51 @@ func splineIs2D(s *SplineNode) bool {
 		if len(v.Points) == 0 && v.Coordinate == nil {
 			continue
 		}
-		if !splineIs2D(v) {
+		if !c.splineIs2D(v) {
 			return false
 		}
 	}
 	return true
 }
 
-// nodeIs2D reports whether a node can be evaluated with y = 0.
-func nodeIs2D(n *DensityNode) bool {
+func (c *densityCompiler) nodeIs2D(n *DensityNode) bool {
 	if n == nil {
 		return true
 	}
-	if n.Force2D {
-		return true
+	if v, ok := c.is2DMemo[n]; ok {
+		return v
 	}
-	switch n.Op {
-	case OpConst:
-		return true
-	case OpNoise:
-		return n.YScale == 0
-	case OpYClampedGradient, OpWeirdScaled:
+	if c.visiting[n] {
+		if c.err == nil {
+			c.err = errors.New("worldgen: CompileDensity: cyclic density graph")
+		}
 		return false
-	case OpShiftedNoise:
-		return n.YScale == 0 && nodeIs2D(n.Arg1) && nodeIs2D(n.Arg3)
-	case OpSpline:
-		return splineIs2D(n.Spline)
-	case OpRangeChoice:
-		return nodeIs2D(n.Arg1) && nodeIs2D(n.Arg2) && nodeIs2D(n.Arg3)
-	default:
-		return nodeIs2D(n.Arg1) && nodeIs2D(n.Arg2)
 	}
-}
-
-type densityCompiler struct {
-	noises  map[string]*NormalNoise
-	used    []*NormalNoise
-	insts2D []densityInst
-	insts3D []densityInst
-	splines []compiledSpline
-	spts    []compiledSplinePoint
-	reg2D   []bool
-	memo2D  map[*DensityNode]int32
-	memo3D  map[*DensityNode]int32
-	missing string
+	c.visiting[n] = true
+	var res bool
+	if n.Force2D {
+		res = true
+	} else {
+		switch n.Op {
+		case OpConst, OpShiftB:
+			res = true
+		case OpNoise:
+			res = n.YScale == 0
+		case OpYClampedGradient, OpWeirdScaled:
+			res = false
+		case OpShiftedNoise:
+			res = n.YScale == 0 && c.nodeIs2D(n.Arg1) && c.nodeIs2D(n.Arg3)
+		case OpSpline:
+			res = c.splineIs2D(n.Spline)
+		case OpRangeChoice:
+			res = c.nodeIs2D(n.Arg1) && c.nodeIs2D(n.Arg2) && c.nodeIs2D(n.Arg3)
+		default:
+			res = c.nodeIs2D(n.Arg1) && c.nodeIs2D(n.Arg2)
+		}
+	}
+	delete(c.visiting, n)
+	c.is2DMemo[n] = res
+	return res
 }
 
 func (c *densityCompiler) newReg(two bool) int32 {
@@ -325,22 +346,14 @@ func (c *densityCompiler) emit(two bool, in densityInst) {
 	}
 }
 
-func (c *densityCompiler) useNoise(nz *NormalNoise) {
-	if nz == nil {
-		return
-	}
-	for i := range c.used {
-		if c.used[i] == nz {
-			return
-		}
-	}
-	c.used = append(c.used, nz)
-}
-
 // compileNil yields a shared constant-zero scalar register.
 func (c *densityCompiler) compileNil() int32 {
+	if c.nilReg >= 0 {
+		return c.nilReg
+	}
 	r := c.newReg(true)
 	c.insts2D = append(c.insts2D, densityInst{op: OpConst, dst: r, spl: -1})
+	c.nilReg = r
 	return r
 }
 
@@ -386,7 +399,7 @@ func (c *densityCompiler) build(n *DensityNode, two bool, dst int32) {
 		if child == nil {
 			return c.compileNil()
 		}
-		return c.compile(child, two || nodeIs2D(child))
+		return c.compile(child, two || c.nodeIs2D(child))
 	}
 
 	switch n.Op {
@@ -403,28 +416,26 @@ func (c *densityCompiler) build(n *DensityNode, two bool, dst int32) {
 	case OpYClampedGradient:
 		// leaf: driven purely by y
 
-	case OpNoise:
+	case OpNoise, OpShiftB:
 		nz, ok := c.noises[n.NoiseName]
-		if !ok {
+		if !ok || nz == nil {
 			if c.missing == "" {
 				c.missing = n.NoiseName
 			}
 		}
 		in.noise = nz
-		c.useNoise(nz)
 
 	case OpShiftedNoise:
 		in.a = sub(n.Arg1)
 		in.b = sub(n.Arg2)
 		in.c = sub(n.Arg3)
 		nz, ok := c.noises[n.NoiseName]
-		if !ok {
+		if !ok || nz == nil {
 			if c.missing == "" {
 				c.missing = n.NoiseName
 			}
 		}
 		in.noise = nz
-		c.useNoise(nz)
 
 	case OpRangeChoice:
 		in.a = sub(n.Arg1)
@@ -437,13 +448,16 @@ func (c *densityCompiler) build(n *DensityNode, two bool, dst int32) {
 	case OpWeirdScaled:
 		in.a = sub(n.Arg1)
 		nz, ok := c.noises[n.NoiseName]
-		if !ok {
+		if !ok || nz == nil {
 			if c.missing == "" {
 				c.missing = n.NoiseName
 			}
 		}
 		in.noise = nz
-		c.useNoise(nz)
+	default:
+		if c.err == nil {
+			c.err = fmt.Errorf("worldgen: CompileDensity: unknown op %d", n.Op)
+		}
 	}
 
 	c.emit(two, in)
@@ -454,14 +468,42 @@ func (c *densityCompiler) compileSpline(s *SplineNode, two bool) int32 {
 		return -1
 	}
 
-	coordReg := c.compileNil()
+	var coordReg int32
 	if s.Coordinate != nil {
-		coordReg = c.compile(s.Coordinate, two || nodeIs2D(s.Coordinate))
+		coordReg = c.compile(s.Coordinate, two || c.nodeIs2D(s.Coordinate))
+	} else {
+		coordReg = c.compileNil()
 	}
 
-	start := int32(len(c.spts))
-	for i := range s.Points {
-		pt := &s.Points[i]
+	// Ensure points are sorted ascending by Location without mutating caller slice.
+	pts := s.Points
+	sorted := true
+	for i := 1; i < len(pts); i++ {
+		if pts[i].Location < pts[i-1].Location {
+			sorted = false
+			break
+		}
+	}
+	if !sorted {
+		cpPts := make([]SplinePoint, len(pts))
+		copy(cpPts, pts)
+		for i := 1; i < len(cpPts); i++ {
+			v := cpPts[i]
+			j := i - 1
+			for j >= 0 && cpPts[j].Location > v.Location {
+				cpPts[j+1] = cpPts[j]
+				j--
+			}
+			cpPts[j+1] = v
+		}
+		pts = cpPts
+	}
+
+	// Compile child splines BEFORE appending parent points to c.spts so parent
+	// points occupy one strictly contiguous [start:end] slice in c.spts!
+	compiled := make([]compiledSplinePoint, len(pts))
+	for i := range pts {
+		pt := &pts[i]
 		cp := compiledSplinePoint{loc: pt.Location, deriv: pt.Derivative, reg: -1, spl: -1}
 		v := pt.Value
 		switch {
@@ -469,14 +511,18 @@ func (c *densityCompiler) compileSpline(s *SplineNode, two bool) int32 {
 			cp.constVal = 0
 		case v.IsConst:
 			cp.constVal = v.ConstVal
-		case len(v.Points) > 0 || v.Coordinate != nil:
+		case len(v.Points) > 0:
 			cp.spl = c.compileSpline(v, two)
+		case v.Coordinate != nil:
+			cp.reg = c.compile(v.Coordinate, two || c.nodeIs2D(v.Coordinate))
 		default:
 			cp.constVal = v.ConstVal
 		}
-		c.spts = append(c.spts, cp)
+		compiled[i] = cp
 	}
 
+	start := int32(len(c.spts))
+	c.spts = append(c.spts, compiled...)
 	c.splines = append(c.splines, compiledSpline{
 		coordReg: coordReg,
 		ptsStart: start,
@@ -491,11 +537,21 @@ func CompileDensity(root *DensityNode, noises map[string]*NormalNoise) (*Density
 		return nil, errors.New("worldgen: CompileDensity: nil root")
 	}
 	c := &densityCompiler{
-		noises: noises,
-		memo2D: map[*DensityNode]int32{},
-		memo3D: map[*DensityNode]int32{},
+		noises:   noises,
+		memo2D:   map[*DensityNode]int32{},
+		memo3D:   map[*DensityNode]int32{},
+		is2DMemo: map[*DensityNode]bool{},
+		visiting: map[*DensityNode]bool{},
+		nilReg:   -1,
 	}
-	out := c.compile(root, nodeIs2D(root))
+	root2D := c.nodeIs2D(root)
+	if c.err != nil {
+		return nil, c.err
+	}
+	out := c.compile(root, root2D)
+	if c.err != nil {
+		return nil, c.err
+	}
 	if c.missing != "" {
 		return nil, fmt.Errorf("worldgen: CompileDensity: missing noise %q", c.missing)
 	}
@@ -507,8 +563,7 @@ func CompileDensity(root *DensityNode, noises map[string]*NormalNoise) (*Density
 		reg2D:   c.reg2D,
 		numRegs: len(c.reg2D),
 		outReg:  int(out),
-		outIs2D: nodeIs2D(root),
-		noises:  c.used,
+		outIs2D: root2D,
 	}, nil
 }
 
@@ -547,11 +602,11 @@ func (s *DensityScratch) col(r int32) []float64 {
 // Spline evaluation (flat, pointer free)
 // ---------------------------------------------------------------------------
 
-func (s *DensityScratch) splinePointValue(p *DensityProgram, i int32, c float64) float64 {
+func (s *DensityScratch) splinePointValue(p *DensityProgram, i int32) float64 {
 	pt := &p.spts[i]
 	if pt.spl >= 0 {
 		sp := &p.splines[pt.spl]
-		return s.splineRange(p, sp.ptsStart, sp.ptsEnd, c)
+		return s.splineRange(p, sp.ptsStart, sp.ptsEnd, s.scalarRegs[sp.coordReg])
 	}
 	if pt.reg >= 0 {
 		return s.scalarRegs[pt.reg]
@@ -565,13 +620,12 @@ func (s *DensityScratch) splineRange(p *DensityProgram, start, end int32, c floa
 	}
 	pts := p.spts
 	first := &pts[start]
-	last := &pts[end-1]
-
-	if c <= first.loc {
-		return s.splinePointValue(p, start, c) + first.deriv*(c-first.loc)
+	if end-start == 1 || math.IsNaN(c) || c <= first.loc {
+		return s.splinePointValue(p, start) + first.deriv*(c-first.loc)
 	}
+	last := &pts[end-1]
 	if c >= last.loc {
-		return s.splinePointValue(p, end-1, c) + last.deriv*(c-last.loc)
+		return s.splinePointValue(p, end-1) + last.deriv*(c-last.loc)
 	}
 
 	lo, hi := int32(start), int32(end-1)
@@ -586,10 +640,72 @@ func (s *DensityScratch) splineRange(p *DensityProgram, start, end int32, c floa
 
 	p0 := &pts[lo]
 	p1 := &pts[lo+1]
-	v0 := s.splinePointValue(p, lo, c)
-	v1 := s.splinePointValue(p, lo+1, c)
+	v0 := s.splinePointValue(p, lo)
+	v1 := s.splinePointValue(p, lo+1)
 
 	d := p1.loc - p0.loc
+	if d == 0 {
+		return v0
+	}
+	t := (c - p0.loc) / d
+	dv := v1 - v0
+	lerp := v0 + t*dv
+	om := 1 - t
+	return lerp + t*om*((p0.deriv*d-dv)*om + (-p1.deriv*d+dv)*t)
+}
+
+func (s *DensityScratch) regValCol(p *DensityProgram, reg int32, j int) float64 {
+	if p.reg2D[reg] {
+		return s.scalarRegs[reg]
+	}
+	return s.col(reg)[j]
+}
+
+func (s *DensityScratch) splinePointValueCol(p *DensityProgram, i int32, j int) float64 {
+	pt := &p.spts[i]
+	if pt.spl >= 0 {
+		sp := &p.splines[pt.spl]
+		return s.splineRangeCol(p, sp.ptsStart, sp.ptsEnd, s.regValCol(p, sp.coordReg, j), j)
+	}
+	if pt.reg >= 0 {
+		return s.regValCol(p, pt.reg, j)
+	}
+	return pt.constVal
+}
+
+func (s *DensityScratch) splineRangeCol(p *DensityProgram, start, end int32, c float64, j int) float64 {
+	if end <= start {
+		return 0
+	}
+	pts := p.spts
+	first := &pts[start]
+	if end-start == 1 || math.IsNaN(c) || c <= first.loc {
+		return s.splinePointValueCol(p, start, j) + first.deriv*(c-first.loc)
+	}
+	last := &pts[end-1]
+	if c >= last.loc {
+		return s.splinePointValueCol(p, end-1, j) + last.deriv*(c-last.loc)
+	}
+
+	lo, hi := int32(start), int32(end-1)
+	for lo+1 < hi {
+		mid := (lo + hi) >> 1
+		if pts[mid].loc <= c {
+			lo = mid
+		} else {
+			hi = mid
+		}
+	}
+
+	p0 := &pts[lo]
+	p1 := &pts[lo+1]
+	v0 := s.splinePointValueCol(p, lo, j)
+	v1 := s.splinePointValueCol(p, lo+1, j)
+
+	d := p1.loc - p0.loc
+	if d == 0 {
+		return v0
+	}
 	t := (c - p0.loc) / d
 	dv := v1 - v0
 	lerp := v0 + t*dv
@@ -692,6 +808,15 @@ func (s *DensityScratch) evalScalar(p *DensityProgram, in *densityInst, x, y, z 
 	case OpNoise:
 		if in.noise != nil {
 			r[in.dst] = in.noise.Sample(x*in.xzScale, y*in.yScale, z*in.xzScale)
+		} else {
+			r[in.dst] = 0
+		}
+
+	case OpShiftB:
+		if in.noise != nil {
+			r[in.dst] = in.noise.Sample(z*0.25, x*0.25, 0) * 4.0
+		} else {
+			r[in.dst] = 0
 		}
 
 	case OpShiftedNoise:
@@ -992,43 +1117,97 @@ func (s *DensityScratch) runColumn(p *DensityProgram, x, z float64, ys []float64
 
 		case OpShiftedNoise:
 			if in.noise != nil {
-				sx := r[in.a] * in.xzScale
-				sy := r[in.b] * in.yScale
-				sz := r[in.c] * in.xzScale
-				xo := x*in.xzScale + sx
-				zo := z*in.xzScale + sz
-				ysc := in.yScale
-				for j := 0; j < n; j++ {
-					tmp[j] = ys[j]*ysc + sy
+				a2, b2, c2 := p.reg2D[in.a], p.reg2D[in.b], p.reg2D[in.c]
+				if a2 && c2 {
+					xo := (x + r[in.a]) * in.xzScale
+					zo := (z + r[in.c]) * in.xzScale
+					ysc := in.yScale
+					if b2 {
+						sy := r[in.b] * ysc
+						for j := 0; j < n; j++ {
+							tmp[j] = ys[j]*ysc + sy
+						}
+					} else {
+						bCol := s.col(in.b)
+						for j := 0; j < n; j++ {
+							tmp[j] = (ys[j] + bCol[j]) * ysc
+						}
+					}
+					in.noise.SampleColumn(xo, zo, tmp[:n], dst[:n])
+				} else {
+					_ = dst[n-1]
+					for j := 0; j < n; j++ {
+						sx := s.regValCol(p, in.a, j)
+						sy := s.regValCol(p, in.b, j)
+						sz := s.regValCol(p, in.c, j)
+						dst[j] = in.noise.Sample((x+sx)*in.xzScale, (ys[j]+sy)*in.yScale, (z+sz)*in.xzScale)
+					}
 				}
-				in.noise.SampleColumn(xo, zo, tmp, dst[:n])
 			}
 
 		case OpRangeChoice:
 			lo, hi := in.minVal, in.maxVal
-			a2 := p.reg2D[in.a]
+			a2, b2, c2 := p.reg2D[in.a], p.reg2D[in.b], p.reg2D[in.c]
 			if a2 {
 				v := r[in.a]
-				var res float64
 				if v >= lo && v < hi {
-					res = r[in.b]
+					if b2 {
+						res := r[in.b]
+						for j := 0; j < n; j++ {
+							dst[j] = res
+						}
+					} else {
+						copy(dst[:n], s.col(in.b)[:n])
+					}
 				} else {
-					res = r[in.c]
-				}
-				for j := 0; j < n; j++ {
-					dst[j] = res
+					if c2 {
+						res := r[in.c]
+						for j := 0; j < n; j++ {
+							dst[j] = res
+						}
+					} else {
+						copy(dst[:n], s.col(in.c)[:n])
+					}
 				}
 			} else {
 				src := s.col(in.a)
-				inCol := s.col(in.b)
-				outCol := s.col(in.c)
 				_ = dst[n-1]
-				for j := 0; j < n; j++ {
-					v := src[j]
-					if v >= lo && v < hi {
-						dst[j] = inCol[j]
-					} else {
-						dst[j] = outCol[j]
+				switch {
+				case b2 && c2:
+					vb, vc := r[in.b], r[in.c]
+					for j := 0; j < n; j++ {
+						if src[j] >= lo && src[j] < hi {
+							dst[j] = vb
+						} else {
+							dst[j] = vc
+						}
+					}
+				case b2 && !c2:
+					vb, outCol := r[in.b], s.col(in.c)
+					for j := 0; j < n; j++ {
+						if src[j] >= lo && src[j] < hi {
+							dst[j] = vb
+						} else {
+							dst[j] = outCol[j]
+						}
+					}
+				case !b2 && c2:
+					inCol, vc := s.col(in.b), r[in.c]
+					for j := 0; j < n; j++ {
+						if src[j] >= lo && src[j] < hi {
+							dst[j] = inCol[j]
+						} else {
+							dst[j] = vc
+						}
+					}
+				default:
+					inCol, outCol := s.col(in.b), s.col(in.c)
+					for j := 0; j < n; j++ {
+						if src[j] >= lo && src[j] < hi {
+							dst[j] = inCol[j]
+						} else {
+							dst[j] = outCol[j]
+						}
 					}
 				}
 			}
@@ -1039,48 +1218,27 @@ func (s *DensityScratch) runColumn(p *DensityProgram, x, z float64, ys []float64
 				start, end := sp.ptsStart, sp.ptsEnd
 				_ = dst[n-1]
 				for j := 0; j < n; j++ {
-					dst[j] = s.splineRange(p, start, end, r[sp.coordReg])
+					dst[j] = s.splineRangeCol(p, start, end, s.regValCol(p, sp.coordReg, j), j)
 				}
 			}
 
 		case OpWeirdScaled:
 			if in.noise != nil {
-				src := s.col(in.a)
-				ysc := 1.0
 				_ = dst[n-1]
-				for j := 0; j < n; j++ {
-					v := src[j]
-					var rarity float64
-					if in.rarity == 2 {
-						switch {
-						case v < -0.75:
-							rarity = 0.5
-						case v < -0.5:
-							rarity = 0.75
-						case v < 0.5:
-							rarity = 1.0
-						case v < 0.75:
-							rarity = 2.0
-						default:
-							rarity = 3.0
-						}
-					} else {
-						switch {
-						case v < -0.5:
-							rarity = 0.75
-						case v < 0:
-							rarity = 1.0
-						case v < 0.5:
-							rarity = 1.5
-						default:
-							rarity = 2.0
-						}
+				if p.reg2D[in.a] {
+					rarity := weirdRarity(r[in.a], in.rarity)
+					invR := 1.0 / rarity
+					for j := 0; j < n; j++ {
+						dst[j] = rarity * math.Abs(in.noise.Sample(x*invR, ys[j]*invR, z*invR))
 					}
-					ysc = rarity
-					tmp[j] = ys[j]
-					dst[j] = rarity * math.Abs(in.noise.Sample(x/rarity, ys[j]/rarity, z/rarity))
+				} else {
+					src := s.col(in.a)
+					for j := 0; j < n; j++ {
+						rarity := weirdRarity(src[j], in.rarity)
+						invR := 1.0 / rarity
+						dst[j] = rarity * math.Abs(in.noise.Sample(x*invR, ys[j]*invR, z*invR))
+					}
 				}
-				_ = ysc
 			}
 		}
 	}
@@ -1088,27 +1246,74 @@ func (s *DensityScratch) runColumn(p *DensityProgram, x, z float64, ys []float64
 	copy(out[:n], s.col(int32(p.outReg))[:n])
 }
 
+func weirdRarity(v float64, kind uint8) float64 {
+	if kind == 2 {
+		switch {
+		case v < -0.75:
+			return 0.5
+		case v < -0.5:
+			return 0.75
+		case v < 0.5:
+			return 1.0
+		case v < 0.75:
+			return 2.0
+		default:
+			return 3.0
+		}
+	}
+	switch {
+	case v < -0.5:
+		return 0.75
+	case v < 0:
+		return 1.0
+	case v < 0.5:
+		return 1.5
+	default:
+		return 2.0
+	}
+}
+
 // EvalColumn evaluates the program over a vertical column of Y values.
 func (s *DensityScratch) EvalColumn(prog *DensityProgram, x, z float64, ys []float64, out []float64) {
 	if prog == nil || prog.numRegs == 0 {
 		return
+	}
+	if len(s.scalarRegs) < prog.numRegs {
+		s.scalarRegs = make([]float64, prog.numRegs)
+		s.colBuf = make([]float64, prog.numRegs*s.maxCol)
 	}
 
 	for i := range prog.ops2D {
 		s.evalScalar(prog, &prog.ops2D[i], x, 0, z)
 	}
 
+	n := len(ys)
+	if len(out) < n {
+		n = len(out)
+	}
+	if n == 0 {
+		return
+	}
+
 	if prog.outIs2D {
 		v := s.scalarRegs[prog.outReg]
-		n := len(out)
-		if n > len(ys) {
-			n = len(ys)
-		}
 		for i := 0; i < n; i++ {
 			out[i] = v
 		}
 		return
 	}
 
-	s.runColumn(prog, x, z, ys, out)
+	if s.maxCol <= 0 {
+		for i := 0; i < n; i++ {
+			out[i] = s.EvalPoint(prog, x, ys[i], z)
+		}
+		return
+	}
+	for off := 0; off < n; off += s.maxCol {
+		end := off + s.maxCol
+		if end > n {
+			end = n
+		}
+		s.runColumn(prog, x, z, ys[off:end], out[off:end])
+	}
 }
