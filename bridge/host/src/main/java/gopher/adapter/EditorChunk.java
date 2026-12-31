@@ -82,7 +82,6 @@ public class EditorChunk {
         private static final MethodHandle ENTITIES = Editor.finder().hidden(SET, "entities");
         private static final MethodHandle REMOVED = Editor.finder().hidden(SET, "getEntityRemoves");
 
-        private static final MethodHandle AT = Editor.finder().method("math.BlockVector3", "at", int.class, int.class, int.class);
         private static final MethodHandle SHOWN = Editor.finder().method("bukkit.BukkitAdapter", "adapt", Entity.class);
 
         /** The plugin's number of each state, and the other way around. */
@@ -265,7 +264,7 @@ public class EditorChunk {
 
     public Object tile(int x, int y, int z) {
         if (before != null) {
-            return before.tiles.get(place(x & 15, y, z & 15));
+            return before.tiles.get(Editor.at(x & 15, y, z & 15));
         }
         Compound data = EditorAdapter.dataAt(world, chunkX << 4 | x & 15, y, chunkZ << 4 | z & 15);
         return data == null ? null : wrap(data);
@@ -279,7 +278,7 @@ public class EditorChunk {
         for (var at : Live.core().worldTiles(world.id(), chunkX, chunkZ)) {
             Object tile = tile(at.x(), at.y(), at.z());
             if (tile != null) {
-                tiles.put(place(at.x() & 15, at.y(), at.z() & 15), tile);
+                tiles.put(Editor.at(at.x() & 15, at.y(), at.z() & 15), tile);
             }
         }
         return tiles;
@@ -322,14 +321,6 @@ public class EditorChunk {
             }
         }
         return shown;
-    }
-
-    private static Object place(int x, int y, int z) {
-        try {
-            return (Object) Of.AT.invokeExact(x, y, z);
-        } catch (Throwable e) {
-            throw Finder.failure(e);
-        }
     }
 
     static Object wrap(Compound data) {
@@ -386,7 +377,7 @@ public class EditorChunk {
         }
         Map<Object, Object> tiles = new HashMap<>();
         // The plugin has one key, which changes, for all places.
-        ((Map<?, ?>) Of.TILES.invokeExact(wanted)).forEach((at, tag) -> tiles.put(place(Editor.x(at), Editor.y(at), Editor.z(at)), tag));
+        ((Map<?, ?>) Of.TILES.invokeExact(wanted)).forEach((at, tag) -> tiles.put(Editor.at(Editor.x(at), Editor.y(at), Editor.z(at)), tag));
         List<?> newcomers = List.copyOf((Collection<?>) Of.ENTITIES.invokeExact(wanted));
         Set<?> removed = (Set<?>) Of.REMOVED.invokeExact(wanted);
         Set<?> leaving = removed == null ? Set.of() : Set.copyOf(removed);
