@@ -589,7 +589,10 @@ func (l *level) growTree(fed pos, places []pos, s state, features []key.Key, by 
 	same := func() bool {
 		return !slices.ContainsFunc(places, func(p pos) bool { return l.get(p) != was[slices.Index(places, p)] })
 	}
-	if !l.b.env.Listener.Growing(&g) || !same() || by != nil && !l.fertilizes(fed, s, by, &g.Changes) || !same() {
+	if !l.b.env.Listener.Growing(&g) || !same() {
+		return refused
+	}
+	if by != nil && (!l.b.env.Listener.Fertilizing(g.By, l.place(fed, s), &g.Changes) || !same() || !l.feeds(by)) {
 		return refused
 	}
 	for _, p := range places {

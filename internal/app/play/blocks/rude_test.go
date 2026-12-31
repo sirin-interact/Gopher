@@ -276,6 +276,10 @@ func (c company) Push(e *entity.Entity, v geom.Vec3) {
 	c.meant("Push", e)
 	c.crowd.Push(e, v)
 }
+func (c company) SetStack(l *tick.Level, e *entity.Entity, s item.Stack) {
+	c.crowd.SetStack(l, e, s)
+	c.on(l, "SetStack", block.At(e.Body.Pos), e)
+}
 func (c company) Lift(e *entity.Entity, up float64) {
 	c.meant("Lift", e)
 	c.crowd.Lift(e, up)
@@ -574,8 +578,20 @@ func TestBlockIsAnotherOneByNow(t *testing.T) { eachVersion(t, blockIsAnotherOne
 
 func blockIsAnotherOne(t *testing.T, d *registry.Data) {
 	at := p3(0, 3, 0)
-	beside, below := block.Next(at, geom.West), block.Next(at, geom.Down)
+	beside, below, above := block.Next(at, geom.West), block.Next(at, geom.Down), block.Next(at, geom.Up)
 	reacts := func(s *scene) { s.b.Notify(s.l.Level, beside, block.Air) }
+	chorus := func(roof string, refuses bool) func(*scene, *builder, *rude) {
+		return func(s *scene, _ *builder, x *rude) {
+			s.fill(p3(-3, 1, -3), p3(3, 2, 3), "air")
+			s.raw(below, "end_stone")
+			s.raw(block.Next(above, geom.Up), roof)
+			x.refuses = refuses
+			for i := 0; i < 100 && x.do != nil; i++ {
+				s.raw(at, "chorus_flower")
+				randomChorus(s.l, at, s.l.get(at))
+			}
+		}
+	}
 	for name, c := range map[string]struct {
 		block, when string
 		act         func(s *scene, p *builder, x *rude)
@@ -591,19 +607,44 @@ func blockIsAnotherOne(t *testing.T, d *registry.Data) {
 		}},
 		"cake with a candle": {"candle_cake", "Feed", func(s *scene, p *builder, x *rude) {
 			s.b.UseOn(eater{p, x}, &in.UseOn{Pos: at, Face: geom.Up, Cursor: [3]float32{0.5, 0.2, 0.5}})
+			if len(s.crowd.dropped) > 0 {
+				s.t.Errorf("a cake that has gone drops %v", s.crowd.dropped)
+			}
 		}},
 		"cake that loses its candle": {"candle_cake", "Pop", func(s *scene, p *builder, _ *rude) { p.clickAt(at, geom.North, 0.5, 0.2, 0) }},
 		"note block":                 {"note_block", "Noising", func(s *scene, _ *builder, _ *rude) { s.raw(beside, "redstone_block"); reacts(s) }},
 		"berries":                    {"sweet_berry_bush[age=3]", "Pop", func(_ *scene, p *builder, _ *rude) { p.click(at, geom.North) }},
+		"berries of a vine":          {"cave_vines[berries=true]", "Pop", func(_ *scene, p *builder, _ *rude) { p.click(at, geom.North) }},
 		"leaves":                     {"oak_leaves[distance=7]", "Pop", func(s *scene, _ *builder, _ *rude) { randomLeaves(s.l, at, s.l.get(at)) }},
 		"rail without ground":        {"rail", "Pop", func(s *scene, _ *builder, _ *rude) { s.raw(below, "air"); reacts(s) }},
 		"hive without honey":         {"bee_nest[honey_level=5]", "Pop", func(_ *scene, p *builder, _ *rude) { p.hold("shears", 1); p.click(at, geom.North) }},
+		"hive and a dispenser":       {"bee_nest[honey_level=5]", "Pop", func(s *scene, _ *builder, _ *rude) { s.l.combs(at, item.Stack{}) }},
 		"sugar cane":                 {"sugar_cane[age=15]", "Becoming", func(s *scene, _ *builder, _ *rude) { randomCane(s.l, at, s.l.get(at)) }},
+		"cactus":                     {"cactus[age=15]", "Becoming", func(s *scene, _ *builder, _ *rude) { randomCactus(s.l, at, s.l.get(at)) }},
+		"chorus that rises":          {"chorus_flower", "Becoming", chorus("air", false)},
+		"chorus that spreads":        {"chorus_flower", "Becoming", chorus("stone", false)},
+		"chorus that dies":           {"chorus_flower", "Becoming", chorus("stone", true)},
+		"dripstone that grows": {"air", "Updating", func(s *scene, _ *builder, _ *rude) {
+			s.raw(above, "pointed_dripstone[vertical_direction=down]")
+			s.l.lengthen(above, geom.Down, s.l.get(above))
+		}},
 		"torch in water": {"torch", "Ousting", func(s *scene, _ *builder, _ *rude) {
 			s.put(beside, "water")
 			s.run(12)
 		}},
 		"torch before a piston": {"torch", "Ousting", func(s *scene, _ *builder, _ *rude) {
+			s.put(beside, "piston[facing=east]")
+			s.put(block.Next(beside, geom.West), "redstone_block")
+			s.run(5)
+		}},
+		"piston below a torch": {"piston[facing=up]", "Ousting", func(s *scene, _ *builder, _ *rude) {
+			s.raw(above, "torch")
+			s.put(beside, "redstone_block")
+			s.run(5)
+			s.expect(above, "air")
+		}},
+		"gold between a piston and a torch": {"gold_block", "Ousting", func(s *scene, _ *builder, _ *rude) {
+			s.raw(block.Next(at, geom.East), "torch")
 			s.put(beside, "piston[facing=east]")
 			s.put(block.Next(beside, geom.West), "redstone_block")
 			s.run(5)
@@ -624,6 +665,7 @@ func blockIsAnotherOne(t *testing.T, d *registry.Data) {
 		"catalyst":                     {"sculk_catalyst", "Blooming", func(s *scene, _ *builder, _ *rude) { s.b.Dies(s.l.Level, block.Middle(at), 5) }},
 		"statue that comes to life":    {"copper_golem_statue", "Revive", func(_ *scene, p *builder, _ *rude) { p.hold("iron_axe", 1); p.click(at, geom.Up) }},
 		"water that a sponge soaks up": {"water", "Updating", func(s *scene, _ *builder, _ *rude) { s.put(beside, "sponge") }},
+		"plant that a sponge soaks up": {"seagrass", "Pop", func(s *scene, _ *builder, _ *rude) { s.put(beside, "sponge") }},
 	} {
 		t.Run(name, func(t *testing.T) {
 			lacks(t, d, c.block)
@@ -712,19 +754,31 @@ func TestFireInAFrameThatChanged(t *testing.T) {
 func TestPlayerIsInAnotherLevelByNow(t *testing.T) {
 	eachVersion(t, func(t *testing.T, d *registry.Data) {
 		at := p3(0, 0, 0)
+		atOnce := func(s *scene, p *builder, _ *rude) {
+			p.digging.Efficiency, p.digging.Speed = 0, 1000
+			s.b.Dig(p, &in.Dig{Pos: at, Face: geom.Up})
+		}
+		after := func(done float32, what in.DigAction) func(*scene, *builder, *rude) {
+			return func(s *scene, p *builder, _ *rude) {
+				s.b.diggers[p.body.ID] = &digger{player: p, level: s.l, at: at, state: s.l.get(at), done: done, stage: 3}
+				s.b.Dig(p, &in.Dig{Action: what, Pos: at, Face: geom.Up})
+			}
+		}
 		for name, c := range map[string]struct {
 			block, when string
-			act         func(s *scene, p *builder)
+			act         func(s *scene, p *builder, x *rude)
 		}{
-			"digs at once": {"grass_block", "Damaging", func(s *scene, p *builder) {
-				p.digging.Efficiency, p.digging.Speed = 0, 1000
-				s.b.Dig(p, &in.Dig{Pos: at, Face: geom.Up})
+			"digs at once":      {"grass_block", "Damaging", atOnce},
+			"digs a note block": {"note_block", "Damaging", atOnce},
+			"makes a sound":     {"note_block", "Noising", atOnce},
+			"begins again":      {"grass_block", "Cracking", after(0, in.StartDig)},
+			"gives up":          {"grass_block", "Cracking", after(0, in.AbortDig)},
+			"is ready":          {"grass_block", "Cracking", after(10, in.FinishDig)},
+			"goes to bed":       {"white_bed[part=head,facing=north]", "Using", func(_ *scene, p *builder, _ *rude) { p.click(at, geom.Up) }},
+			"is not hungry": {"cake", "Feed", func(s *scene, p *builder, x *rude) {
+				p.hold("stone", 1)
+				s.b.UseOn(eater{p, x}, &in.UseOn{Pos: at, Face: geom.Up, Cursor: [3]float32{0.5, 0.5, 0.5}})
 			}},
-			"is ready": {"grass_block", "Cracking", func(s *scene, p *builder) {
-				s.b.diggers[p.body.ID] = &digger{player: p, level: s.l, at: at, state: s.l.get(at), done: 10, stage: 3}
-				s.b.Dig(p, &in.Dig{Action: in.FinishDig, Pos: at})
-			}},
-			"goes to bed": {"white_bed[part=head,facing=north]", "Using", func(_ *scene, p *builder) { p.click(at, geom.Up) }},
 		} {
 			s, x := rudely(t, d)
 			other := s.another()
@@ -735,9 +789,15 @@ func TestPlayerIsInAnotherLevelByNow(t *testing.T) {
 			p := s.player()
 			x.once(c.when, func() {
 				s.send(p.body, other)
-				p.level = other.Level
+				p.level, x.refuses = other.Level, name == "is not hungry"
+				x.do = func(what string, _ Place, _ *entity.Entity) {
+					t.Errorf("%s: a word about %s although the player has gone", name, what)
+				}
 			})
-			c.act(s, p)
+			c.act(s, p, x)
+			if !other.has(p.body) && c.when == "Noising" && d.Version.Name == "test" {
+				continue // nobody hears it there
+			}
 			if s.l.get(at) != s.state(c.block) || other.get(at) != s.state(c.block) {
 				t.Errorf("%s: a block has gone although the player had", name)
 			}
@@ -761,58 +821,80 @@ func TestDiggerWhoLeaves(t *testing.T) {
 	})
 }
 
-// TestOthersGoFirst: whoever is told of the first being takes the second one away.
-func TestOthersGoFirst(t *testing.T) {
-	eachVersion(t, func(t *testing.T, d *registry.Data) {
-		for name, c := range map[string]struct {
-			when string
-			act  func(s *scene, first *entity.Entity)
-		}{
-			"beacon": {"Blessing", func(s *scene, _ *entity.Entity) {
-				s.l.shine(p3(0, 0, 0), &beacon{levels: 1, primary: "minecraft:speed", reach: -1})
-			}},
-			"blast": {"Hurt", func(s *scene, _ *entity.Entity) {
-				s.b.Explode(s.l.Level, Explosion{At: geom.Vec3{X: 3, Y: 1.5, Z: 3}, Power: 4, Spares: true})
-			}},
-			"anvil": {"Hurt", func(s *scene, e *entity.Entity) { s.anvilOn(e.Body.Pos, 10); s.run(1) }},
-			"plate": {"Triggering", func(s *scene, e *entity.Entity) {
-				s.put(p3(0, 1, 0), "light_weighted_pressure_plate")
-				s.l.weigh(p3(0, 1, 0), s.l.get(p3(0, 1, 0)))
-			}},
-			"geyser": {"Lifted", func(s *scene, _ *entity.Entity) { s.l.lift(p3(0, 0, 0), 1) }},
-			"soil":   {"Lift", func(s *scene, e *entity.Entity) { e.Body.Pos.Y = 0.9; s.l.raise(p3(0, 0, 0), s.state("farmland")) }},
-			"sulfur": {"Afflict", func(s *scene, _ *entity.Entity) { s.raw(p3(0, 1, 0), "water"); s.l.poison(p3(0, 1, 0)) }},
-		} {
-			s, x := rudely(t, d)
-			pair := []*entity.Entity{s.player().body, s.player().body}
-			for _, e := range pair {
-				if name == "soil" {
-					e.Body.Pos.Y = 0.9
-				}
-				if name == "plate" || name == "geyser" {
-					e.Body.OnGround = true
-				}
+// TestNobodyIsMeantWhoHasGone: whoever is told of the first of two beings takes it or the other one away.
+func TestNobodyIsMeantWhoHasGone(t *testing.T) {
+	for _, away := range []struct {
+		name        string
+		self, level bool
+	}{{"the other leaves", false, false}, {"the other goes to another level", false, true}, {"it leaves", true, false}, {"it goes to another level", true, true}} {
+		t.Run(away.name, func(t *testing.T) {
+			eachVersion(t, func(t *testing.T, d *registry.Data) { nobodyIsMeant(t, d, away.self, away.level) })
+		})
+	}
+}
+
+func nobodyIsMeant(t *testing.T, d *registry.Data, self, level bool) {
+	shine := func(s *scene, _ *entity.Entity) {
+		s.l.shine(p3(0, 0, 0), &beacon{levels: beaconLayers, primary: "minecraft:speed", secondary: "minecraft:regeneration", reach: -1})
+	}
+	for name, c := range map[string]struct {
+		when string
+		act  func(s *scene, first *entity.Entity)
+	}{
+		"beacon":           {"Blessing", shine},
+		"effect of beacon": {"Afflict", shine},
+		"blast": {"Hurt", func(s *scene, _ *entity.Entity) {
+			s.b.Explode(s.l.Level, Explosion{At: geom.Vec3{X: 3, Y: 1.5, Z: 3}, Power: 4, Spares: true})
+		}},
+		"anvil": {"Hurt", func(s *scene, e *entity.Entity) { s.anvilOn(e.Body.Pos, 10); s.run(1) }},
+		"plate": {"Triggering", func(s *scene, e *entity.Entity) {
+			s.put(p3(0, 1, 0), "light_weighted_pressure_plate")
+			s.l.weigh(p3(0, 1, 0), s.l.get(p3(0, 1, 0)))
+		}},
+		"geyser": {"Lifted", func(s *scene, _ *entity.Entity) { s.l.lift(p3(0, 0, 0), 1) }},
+		"soil":   {"Lift", func(s *scene, e *entity.Entity) { e.Body.Pos.Y = 0.9; s.l.raise(p3(0, 0, 0), s.state("farmland")) }},
+		"sulfur": {"Afflict", func(s *scene, _ *entity.Entity) { s.raw(p3(0, 1, 0), "water"); s.l.poison(p3(0, 1, 0)) }},
+	} {
+		s, x := rudely(t, d)
+		pair := []*entity.Entity{s.player().body, s.player().body}
+		for _, e := range pair {
+			if name == "soil" {
+				e.Body.Pos.Y = 0.9
 			}
-			co := s.b.env.Beings.(company)
-			co.lost = func(what string, _ *entity.Entity) { t.Errorf("%s: %s although it has gone", name, what) }
-			s.b.env.Beings = co
-			x.asked = func(what string, e *entity.Entity) { co.meant("a word about "+what, e) }
-			heard := false
-			x.do = func(what string, _ Place, by *entity.Entity) {
-				if what == c.when && !heard {
-					heard = true
-					for _, e := range pair {
-						if e != by {
-							s.crowd.Remove(nil, e)
-						}
-					}
-				}
-			}
-			if c.act(s, pair[0]); !heard {
-				t.Errorf("%s: nobody has heard of it", name)
+			if name == "plate" || name == "geyser" {
+				e.Body.OnGround = true
 			}
 		}
-	})
+		other := s.another()
+		co := s.b.env.Beings.(company)
+		co.lost = func(what string, _ *entity.Entity) { t.Errorf("%s: %s although it has gone", name, what) }
+		s.b.env.Beings = co
+		x.asked = func(what string, e *entity.Entity) { co.meant("a word about "+what, e) }
+		var gone *entity.Entity
+		var speed geom.Vec3
+		x.do = func(what string, _ Place, by *entity.Entity) {
+			if what != c.when || gone != nil {
+				return
+			}
+			gone = pair[0]
+			if (gone == by) != self {
+				gone = pair[1]
+			}
+			if speed = gone.Body.Vel; level {
+				s.send(gone, other)
+			} else {
+				s.crowd.Remove(nil, gone)
+			}
+		}
+		if c.act(s, pair[0]); gone == nil {
+			t.Errorf("%s: nobody has heard of it", name)
+		} else if gone.Body.Vel != speed {
+			t.Errorf("%s: it is pushed although it has gone", name)
+		}
+		if name == "plate" && s.power(p3(0, 1, 0)) != 1 {
+			t.Errorf("one being weighs %d", s.power(p3(0, 1, 0)))
+		}
+	}
 }
 
 func (s *scene) anvilOn(at geom.Vec3, fallen float64) *entity.Entity {
@@ -833,6 +915,7 @@ func TestVisitInsideOfAVisit(t *testing.T) {
 		cow := s.crowd.add("cow", geom.Vec3{X: 10.6, Y: 0.9375, Z: 10.5})
 		s.player()
 		s.player()
+		s.l.shine(p3(0, 0, 0), &beacon{levels: 1, primary: "minecraft:speed", reach: -1}) // which makes room for the lists
 		x.once("Blessing", func() { s.b.Order(s.l.Level, soil, "tick", nil) })
 		blessed := 0
 		x.asked = func(what string, e *entity.Entity) {
@@ -848,19 +931,45 @@ func TestVisitInsideOfAVisit(t *testing.T) {
 	})
 }
 
-// TestPortalBesideOthers: who is sent away by the first block does not feel the next one.
+// TestSentAwayByTheFirstBlock: whoever is sent away by one block does not feel the next one.
 func TestSentAwayByTheFirstBlock(t *testing.T) {
 	eachVersion(t, func(t *testing.T, d *registry.Data) {
-		for _, when := range []string{"Crossing", "Entering"} {
+		for _, c := range []struct {
+			when    string
+			level   bool
+			portals int // that it enters
+		}{{"Crossing", false, 0}, {"Crossing", true, 0}, {"Entering", false, 1}, {"Entering", true, 0}} {
 			s, x := rudely(t, d)
+			other := s.another()
 			for y := range int32(3) {
 				s.raw(p3(0, 1+y, 0), "nether_portal[axis=x]")
 			}
 			e := s.crowd.add("cow", geom.Vec3{X: 0.5, Y: 1.2, Z: 0.5})
-			x.once(when, func() { e.Body.Pos.X += 100 })
-			if s.b.Inside(s.l.Level, e); s.crowd.portals > 0 && when == "Crossing" || s.crowd.portals > 1 {
-				t.Errorf("%s: in %d portals", when, s.crowd.portals)
+			x.once(c.when, func() {
+				if c.level {
+					s.send(e, other)
+				} else {
+					e.Body.Pos.X += 100
+				}
+			})
+			if s.b.Inside(s.l.Level, e); s.crowd.portals != c.portals {
+				t.Errorf("%s, another level %v: in %d portals", c.when, c.level, s.crowd.portals)
 			}
+		}
+	})
+}
+
+// TestBodyThatIsSentAway: a portal takes a falling block out of the bubbles above it.
+func TestBodyThatIsSentAway(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		lacks(t, d, "bubble_column")
+		s, x := rudely(t, d)
+		s.raw(p3(0, 1, 0), "nether_portal[axis=x]")
+		s.raw(p3(0, 2, 0), "bubble_column[drag=false]")
+		e := s.anvilOn(geom.Vec3{X: 0.5, Y: 1.5, Z: 0.5}, 0)
+		x.once("Entering", func() { e.Body.Pos.X += 100 })
+		if s.l.feel(e); x.do != nil || e.Body.Vel != (geom.Vec3{}) {
+			t.Errorf("its speed is %v", e.Body.Vel)
 		}
 	})
 }
@@ -887,6 +996,30 @@ func TestBeesLeaveOnce(t *testing.T) {
 			if act(s); len(s.crowd.flown) != hiveRoom || s.name(at) != "air" {
 				t.Errorf("%s: %d bees came out of a hive with %d, which is %s", name, len(s.crowd.flown), hiveRoom, s.name(at))
 			}
+		}
+	})
+}
+
+// TestBeesOfAHiveThatHasGone: whoever hears of the first bee puts another hive there. It gets no honey, and nobody else comes out.
+func TestBeesOfAHiveThatHasGone(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		if d.Version.Name == "test" {
+			t.Skip("no tag says that bees live in hives")
+		}
+		s, x := rudely(t, d)
+		s.sky.time = 6000
+		at := p3(0, 1, 0)
+		s.put(at, "bee_nest[facing=north]")
+		for range hiveRoom {
+			s.enter(at, true, 20)
+		}
+		x.once("LeaveHive", func() {
+			s.b.Set(s.l.Level, at, block.Air, false)
+			s.b.Set(s.l.Level, at, s.state("bee_nest[facing=north]"), false)
+		})
+		s.run(30)
+		if s.expect(at, "bee_nest[facing=north,honey_level=0]"); len(s.crowd.flown) != 1 {
+			t.Errorf("%d bees came out", len(s.crowd.flown))
 		}
 	})
 }
@@ -936,19 +1069,30 @@ func TestChestInPlaceOfAChest(t *testing.T) {
 	}
 }
 
-// TestTreeOverOneOfFour: a listener that hears of a big tree puts something else in the place of one of its saplings.
+// TestTreeOverOneOfFour: a listener that hears of a big tree puts something else in the place of one of its saplings. Nobody pays for nothing.
 func TestTreeOverOneOfFour(t *testing.T) {
-	s, x := rudely(t, usualVersion(t), func(e *Env) { e.Flora = bush{} })
-	places := []pos{p3(0, 1, 0), p3(1, 1, 0), p3(0, 1, 1), p3(1, 1, 1)}
-	for _, p := range places {
-		s.raw(p, "spruce_sapling")
+	for _, when := range []string{"Growing", "Fertilizing"} {
+		s, x := rudely(t, usualVersion(t), func(e *Env) { e.Flora = bush{} })
+		places := []pos{p3(0, 1, 0), p3(1, 1, 0), p3(0, 1, 1), p3(1, 1, 1)}
+		for _, p := range places {
+			s.raw(p, "spruce_sapling")
+		}
+		p := s.player()
+		p.hold("bone_meal", 2)
+		x.once(when, func() {
+			s.b.Set(s.l.Level, places[3], s.state(rock), false)
+			x.do = func(what string, _ Place, _ *entity.Entity) {
+				t.Errorf("%s: a word about %s of a tree that cannot grow", when, what)
+			}
+		})
+		if r := s.l.growTree(places[0], places, s.l.get(places[0]), []key.Key{"minecraft:mega_spruce"}, feeder{p, &Click{By: p, Stack: p.Held(false)}}); r != refused {
+			t.Errorf("%s: a tree grows out of three saplings", when)
+		}
+		s.expect(places[3], rock)
+		if s.expect(places[0], "spruce_sapling"); p.holds() != "2 bone_meal" {
+			t.Errorf("%s: %q is left", when, p.holds())
+		}
 	}
-	x.once("Growing", func() { s.b.Set(s.l.Level, places[3], s.state(rock), false) })
-	if r := s.l.growTree(places[0], places, s.l.get(places[0]), []key.Key{"minecraft:mega_spruce"}, nil); r != refused {
-		t.Error("a tree grows out of three saplings")
-	}
-	s.expect(places[3], rock)
-	s.expect(places[0], "spruce_sapling")
 }
 
 // TestCopperThatStaysOld: a listener puts the old block back as often as lightning makes it younger.
@@ -1074,6 +1218,19 @@ func TestItemIsInOnePlace(t *testing.T) {
 	}
 }
 
+// TestHopperThatGoesWithTheItem: whoever hears that an item leaves the ground breaks the hopper that takes it.
+func TestHopperThatGoesWithTheItem(t *testing.T) {
+	s, x := rudely(t, usualVersion(t))
+	at := p3(0, 1, 0)
+	s.put(at, "hopper")
+	s.crowd.add("item", geom.Vec3{X: 0.5, Y: 2, Z: 0.5}).Logic = &lying{s.item("sand", 1)}
+	x.once("SetStack", func() { s.b.Set(s.l.Level, at, block.Air, false) })
+	s.run(3)
+	if s.expect(at, "air"); s.crowd.dropped["sand"] != 1 {
+		t.Errorf("the hopper leaves %v", s.crowd.dropped)
+	}
+}
+
 // TestLidOfAnotherBlock: a listener that hears a barrel open puts something else there.
 func TestLidOfAnotherBlock(t *testing.T) {
 	eachVersion(t, func(t *testing.T, d *registry.Data) {
@@ -1100,6 +1257,20 @@ func TestGolemOfOtherBlocks(t *testing.T) {
 	s.expect(feet, "air")
 	s.expect(chest, rock)
 	s.expect(head, "air")
+}
+
+// TestCopperGolemOfAnotherBlock: a listener that hears of the golem puts something else in the place of its chest.
+func TestCopperGolemOfAnotherBlock(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		lacks(t, d, "copper_chest")
+		s, x := rudely(t, d)
+		chest, head := p3(0, 1, 0), p3(0, 2, 0)
+		s.raw(chest, "copper_block")
+		x.once("Build", func() { s.b.Set(s.l.Level, chest, s.state(rock), false) })
+		s.b.Set(s.l.Level, head, s.state("carved_pumpkin"), true)
+		s.expect(chest, rock)
+		s.expect(head, "air")
+	})
 }
 
 // TestCatalystTakesMoreMeanwhile: a listener that hears of the spreading of sculk kills somebody else beside the catalyst.
