@@ -230,7 +230,8 @@ func (f *Finder) stand(p geom.BlockPos, feet bool) Kind {
 	return near
 }
 
-// floor returns the height at which feet stand in a block.
+// floor returns the height at which feet stand in a block. Above lava it is the bottom of that lava, so the only way out of deep lava leads
+// down or through more of it.
 func (f *Finder) floor(p geom.BlockPos) float64 {
 	if f.who.Swims && f.kindAt(p) == Water {
 		return float64(p.Y) + openBelow
@@ -238,6 +239,9 @@ func (f *Finder) floor(p geom.BlockPos) float64 {
 	if s, ok := f.Blocks.Get(up(p, -1)); ok {
 		if top := f.terrain.tops[s]; top > 0 {
 			return float64(p.Y-1) + float64(top)
+		}
+		if f.terrain.kinds[s] == Lava {
+			return float64(p.Y - 1)
 		}
 	}
 	return float64(p.Y)

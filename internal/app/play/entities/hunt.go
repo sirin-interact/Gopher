@@ -37,6 +37,10 @@ func (t *thought) fair(o *entity.Entity) *entity.Entity {
 		if !l.Dead() && !l.Invulnerable {
 			return o
 		}
+	case *Stand:
+		if _, hates := t.m.Nature.(*Zoglin); hates && !l.Dead() {
+			return o
+		}
 	}
 	return nil
 }

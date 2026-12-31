@@ -54,7 +54,7 @@ func (s *Entities) turnInto(e *entity.Entity, m *Mob, kind registry.ID, why Reas
 	s.moveIn(to)
 	s.enter(to, r.Level)
 	for _, st := range held {
-		s.shedAfter(to, r.Level, s.mouth(to), s.scattered(), st, throwDelay)
+		s.shedAfter(to, r.Level, to.Body.Pos, s.hopping(), st, throwDelay)
 	}
 	for _, a := range m.Effects() {
 		s.AddEffect(to, a, ByUnknown, nil)

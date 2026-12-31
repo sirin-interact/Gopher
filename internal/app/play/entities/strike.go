@@ -84,7 +84,7 @@ func hits(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	if !s.Hurt(o, src, s.sharpened(weapon, o, src, s.hitsFor(e, m, o))) {
 		return
 	}
-	if alive(o) {
+	if alive(o) && (m.kind == nil || !m.kind.flings) {
 		s.shove(o, e, s.punch(weapon, o, src, float32(m.Value(s.known.attackPush))))
 	}
 	s.aftermath(o, src, weapon)
