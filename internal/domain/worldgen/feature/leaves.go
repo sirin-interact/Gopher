@@ -23,6 +23,10 @@ type (
 		crownSize
 		tall ints
 	}
+	// acaciaLeaves are two flat layers.
+	acaciaLeaves struct{ crownSize }
+	// darkOakLeaves are a wide roof over the trunk and a small one over each post.
+	darkOakLeaves struct{ crownSize }
 )
 
 func (b *Book) foliage(o, of *object) leafShape {
@@ -35,6 +39,10 @@ func (b *Book) foliage(o, of *object) leafShape {
 		l = &spruceLeaves{c, o.ints("trunk_height")}
 	case "pine_foliage_placer":
 		l = &pineLeaves{c, o.ints("height")}
+	case "acacia_foliage_placer":
+		l = &acaciaLeaves{c}
+	case "dark_oak_foliage_placer":
+		l = &darkOakLeaves{c}
 	default:
 		of.fail(o.unknown("shape of leaves"))
 	}
@@ -105,5 +113,48 @@ func (l *pineLeaves) grow(t *tree, a *Area, r random.Source, _ int32, e treeEnd,
 		} else if wide < radius+e.more {
 			wide++
 		}
+	}
+}
+
+// layer puts the leaves of a square for which keep holds, which is asked with the steps away from the trunk along x and z.
+func (t *tree) layer(a *Area, r random.Source, e *treeEnd, y, radius int32, keep func(dx, dz int32) bool) {
+	more := int32(0)
+	if e.wide {
+		more = 1
+	}
+	for dx := -radius; dx <= radius+more; dx++ {
+		for dz := -radius; dz <= radius+more; dz++ {
+			if keep(dx, dz) {
+				t.leave(a, r, e.x+dx, y, e.z+dz)
+			}
+		}
+	}
+}
+
+func (l *acaciaLeaves) height(random.Source, int32) int32 { return 0 }
+
+func (l *acaciaLeaves) grow(t *tree, a *Area, r random.Source, _ int32, e treeEnd, _, radius int32) {
+	y, wide := e.y+l.offset.draw(r), radius+e.more
+	t.layer(a, r, &e, y-1, wide, func(dx, dz int32) bool { return max(dx, -dx) < wide || max(dz, -dz) < wide })
+	t.layer(a, r, &e, y, wide-1, func(dx, dz int32) bool { return dx*dx <= 1 && dz*dz <= 1 || dx == 0 || dz == 0 })
+}
+
+func (l *darkOakLeaves) height(random.Source, int32) int32 { return 0 }
+
+func (l *darkOakLeaves) grow(t *tree, a *Area, r random.Source, _ int32, e treeEnd, _, _ int32) {
+	y := e.y + l.offset.draw(r)
+	all := func(int32, int32) bool { return true }
+	if !e.wide {
+		t.layer(a, r, &e, y-1, 2, func(dx, dz int32) bool { return dx*dx < 4 || dz*dz < 4 })
+		t.layer(a, r, &e, y, 1, all)
+		return
+	}
+	t.layer(a, r, &e, y-1, 2, all)
+	t.layer(a, r, &e, y, 3, func(dx, dz int32) bool { return dx > -3 && dx < 3 || dz > -3 && dz < 3 })
+	t.layer(a, r, &e, y+1, 2, func(dx, dz int32) bool {
+		return min(max(dx, -dx), max(dx-1, 1-dx))+min(max(dz, -dz), max(dz-1, 1-dz)) <= 2
+	})
+	if r.Bool() {
+		t.layer(a, r, &e, y+2, 0, all)
 	}
 }

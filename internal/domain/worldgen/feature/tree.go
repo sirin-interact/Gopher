@@ -211,19 +211,6 @@ func (s *straightTrunk) grow(t *tree, a *Area, r random.Source, height, x, y, z 
 	a.grown.ends = append(a.grown.ends, treeEnd{x: x, y: y + height, z: z})
 }
 
-func (b *Book) trunk(o, of *object) trunkShape {
-	s := straightTrunk{o.integer("base_height"), o.integer("height_rand_a"), o.integer("height_rand_b")}
-	var t trunkShape
-	switch o.kind {
-	case "straight_trunk_placer":
-		t = &s
-	default:
-		of.fail(o.unknown("trunk"))
-	}
-	of.fail(o.end())
-	return t
-}
-
 // leafSteps is what the property distance of leaves is, by state, and the states with each other distance.
 type leafSteps struct {
 	of []uint8 // 0 for a block that has none
