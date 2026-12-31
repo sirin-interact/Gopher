@@ -32,6 +32,7 @@ type mind struct {
 	origin  geom.Vec3 // where it was when it was looked after last
 	slow    int32     // ticks since then
 	heels   bool      // whether its way leads to whoever holds its lead
+	gave    bool      // up its way
 
 	// Where it looks.
 	look    geom.Vec3
@@ -193,8 +194,11 @@ func (t *thought) blames(planned int) {
 }
 
 // odd tells the ticks apart in which goals are not reconsidered. In its first tick each being makes up its mind, except for villagers,
-// whose day has its own schedule.
+// whose day has its own schedule. Those that are alert do so in all ticks.
 func (t *thought) odd() bool {
+	if t.m.kind.alert {
+		return false
+	}
 	if t.e.Age == 0 {
 		if _, villager := t.m.Nature.(*Villager); !villager {
 			return false
@@ -347,12 +351,9 @@ func towards(from, to, most float32) float32 {
 	return from + min(max(between180(to-from), -most), most)
 }
 
-// nods is towards for the way up and down, on which nobody gets around its back.
-func nods(from, to float32) float32 { return from + min(max(to-from, -headLift), headLift) }
-
 const (
 	headTurn     = 10
-	headLift     = 40
+	headLift     = 40 // up or down
 	mostHeadTurn = 75 // away from the body
 	lookFor      = 2  // ticks
 )
@@ -376,10 +377,16 @@ func (t *thought) turnHead() {
 		if math.Abs(d.X) > 1e-5 || math.Abs(d.Z) > 1e-5 {
 			b.HeadYaw = towards(b.HeadYaw, yawTo(d), m.mind.turn)
 		}
-		b.Rot.Pitch = nods(b.Rot.Pitch, pitchTo(d))
+		if b.Rot.Pitch = pitchTo(d); m.kind.nods == 0 {
+			b.Rot.Pitch = min(max(b.Rot.Pitch, -headLift), headLift)
+		}
 	} else {
 		b.HeadYaw = towards(b.HeadYaw, ahead, headTurn)
-		b.Rot.Pitch = nods(b.Rot.Pitch, 0)
+		if m.kind.nods > 0 {
+			b.Rot.Pitch = towards(b.Rot.Pitch, 0, m.kind.nods)
+		} else {
+			b.Rot.Pitch = 0
+		}
 	}
 	if t.walking() {
 		b.HeadYaw = b.Rot.Yaw + min(max(between180(b.HeadYaw-b.Rot.Yaw), -mostHeadTurn), mostHeadTurn)
@@ -546,6 +553,7 @@ func (t *thought) finds(to geom.Vec3, pace float64, reach int32) bool {
 	m.toll = int32(f.Looked - before)
 	t.w.toll = m.toll
 	m.origin, m.from, m.slow, m.goal, m.since, t.looked = b.Pos, blockAt(b.Pos), 0, to, t.w.s.clock, true
+	t.stepsOn()
 	return found
 }
 
@@ -557,6 +565,13 @@ func (t *thought) leave(to geom.Vec3, pace float64) bool {
 	}
 	t.walk(to, pace, reach)
 	return t.looked && t.walking()
+}
+
+// stepsOn begins the time in which a being has to get on again, which each step of the way has for itself after 26.3.
+func (t *thought) stepsOn() {
+	if t.w.s.data.Version.Data > version263 {
+		t.m.mind.origin, t.m.mind.slow = t.legs().Pos, -1
+	}
 }
 
 // follow goes on with the way of a being.
@@ -580,15 +595,18 @@ func (t *thought) follow() {
 	at, mid, here := center(next), middle(next), blockAt(b.Pos)
 	falls := !t.free() && !b.OnGround && t.m.fluids.Water <= 0 && t.m.fluids.Lava <= 0 && b.Pos.Y > at.Y && here.X == next.X && here.Z == next.Z // it is past what is below it
 	// The middle of the block counts, also for those who are so wide that they aim at its corner.
-	if falls || math.Abs(b.Pos.X-mid.X) < near && math.Abs(b.Pos.Z-mid.Z) < near && math.Abs(b.Pos.Y-at.Y) < 1 || t.m.kind.wings != nil && t.skips() {
+	sinks := t.m.grip == snowGrip && !b.OnGround
+	if !sinks && (falls || math.Abs(b.Pos.X-mid.X) < near && math.Abs(b.Pos.Z-mid.Z) < near && math.Abs(b.Pos.Y-at.Y) < 1) || t.m.kind.wings != nil && t.skips() {
 		if m.at++; !t.walking() {
 			return
 		}
-		at, m.origin, m.slow = center(m.way[m.at]), b.Pos, 0
+		at = center(m.way[m.at])
+		t.stepsOn()
 	}
 	if m.slow++; m.slow > restCheck {
 		pace := t.headway()
 		if between(b.Pos, m.origin) < pace*pace*restCheck*restCheck/16 {
+			m.gave = true
 			t.halt()
 			return
 		}

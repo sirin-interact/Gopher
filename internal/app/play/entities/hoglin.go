@@ -52,7 +52,7 @@ func hoglins(lore *netherLore) *species {
 			x := t.m.Nature.(*Hoglin)
 			return x.dreads, x.repelled
 		}),
-		hoglinCourts(2, 0.6), closesIn(3, strikePause, nil), hoglinFollows(4), hoglinShies(5, 0.4), netherRoams(6, 0.4), netherWatches(7, false),
+		hoglinCourts(2, 0.6), netherClosesIn(3, strikePause, nil), hoglinFollows(4), hoglinShies(5, 0.4), netherRoams(6, 0.4), netherWatches(7, false),
 	}
 	k.grazes, k.prowls = false, true
 	k.nature = func() nature { return &Hoglin{} }
@@ -266,7 +266,7 @@ func hoglinWounded(s *Entities, e *entity.Entity, m *Mob, h *Hit) {
 	}
 	if r := s.roomOf(e); m.Baby() {
 		x.scatters(s, by)
-	} else if x.runs == 0 && r.mayBeHunted(by) && !r.netherClings(e, m, by) && s.netherNotices(e, m, by) && s.netherSees(r, e, by) {
+	} else if x.runs == 0 && r.mayBeHunted(by, false) && !r.netherClings(e, m, by) && s.netherNotices(e, m, by) && s.netherSees(r, e, by) {
 		s.calledUpon(e, by, AtAttacker)
 		s.hoglinsJoin(r, e, by)
 	}

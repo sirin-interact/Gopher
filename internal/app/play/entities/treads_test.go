@@ -113,7 +113,7 @@ func TestRowedBoatsAreHeard(t *testing.T) {
 			what string
 			y    float64
 			want []noise.Event
-		}{{"on land", 64, nil}, {"into the water", 63.6, []noise.Event{noise.Swim}}, {"above the water", 64.6, nil}} {
+		}{{"on land", 64, nil}, {"into the water", 63.6, []noise.Event{noise.Splash, noise.Swim}}, {"above the water", 64.6, nil}} {
 			ground.heard = nil
 			for range 40 {
 				equal(t, "rows "+c.what, b.Drive(p, geom.Vec3{X: e.Body.Pos.X + 0.2, Y: c.y, Z: 0.5}, geom.Rot{}, true), true)
@@ -127,7 +127,7 @@ func TestRowedBoatsAreHeard(t *testing.T) {
 func TestLandingsOnSlimeBounce(t *testing.T) {
 	inTheWool(t, func(t *testing.T, b *lab, ground *woolenGround) {
 		bounces := noise.HitGround
-		if b.data.Version.Data >= 4903 { // 26.2
+		if b.data.Version.Data > version263 {
 			bounces = noise.Bounce
 		}
 		p, _ := b.join("Anna", 0.5, 66, 0.5)
@@ -182,5 +182,52 @@ func TestWhoIsToBlameForAMount(t *testing.T) {
 			b.exit(e, entity.Discarded)
 			b.exit(p.Entity, entity.Quit)
 		}
+	})
+}
+
+// TestStepsAreCounted: the first step takes 1.67 blocks and each further one as many, also after time has stood still.
+func TestStepsAreCounted(t *testing.T) {
+	inTheWool(t, func(t *testing.T, b *lab, ground *woolenGround) {
+		b.pass(1)
+		p, _ := b.join("Anna", 0.5, 64, 0.5)
+		b.pass(2)
+		var at []int
+		for i := range 60 {
+			edit(p.Entity, func(b *entity.Body) { b.Pos.X += 0.1 })
+			if i == 20 {
+				b.clock += 50 // the clock of the server goes on while the world is frozen
+			}
+			was := len(ground.heard)
+			if b.pass(1); len(ground.heard) > was {
+				at = append(at, i+1)
+			}
+		}
+		equal(t, "tenths of a block at which one hears a step", fmt.Sprint(at), "[17 34 51]")
+	})
+}
+
+// TestThingsAreHeard when they come down.
+func TestThingsAreHeard(t *testing.T) {
+	inTheWool(t, func(t *testing.T, b *lab, ground *woolenGround) {
+		b.blocks.Fill(4, 61, -2, 20, 61, 2, "stone")
+		b.blocks.Fill(4, 62, -2, 20, 63, 2, "water")
+		falls := func(what string, e *entity.Entity, want noise.Event) {
+			b.pass(1)
+			ground.heard = nil
+			b.pass(40)
+			n := 0
+			for _, x := range ground.heard {
+				if x == want {
+					n++
+				}
+			}
+			equal(t, what+" is heard", n > 0, true)
+			b.exit(e, entity.Discarded)
+		}
+		at := geom.Vec3{X: 0.5, Y: 66, Z: 0.5}
+		falls("an item", b.DropItem(b.level, at, geom.Vec3{}, b.stack("stone", 1), 1000), noise.HitGround)
+		b.Award(b.level, at, 1)
+		falls("an orb", b.byClass("ExperienceOrb")[0], noise.HitGround)
+		falls("a boat in the water", b.launch("oak_boat", 10.5, 66, 0.5), noise.Splash)
 	})
 }
