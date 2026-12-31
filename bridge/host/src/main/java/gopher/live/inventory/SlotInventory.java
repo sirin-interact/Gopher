@@ -29,6 +29,16 @@ public abstract class SlotInventory implements Inventory {
         return readAll();
     }
 
+    /** Transfers may resize an existing stack before replacing the slot. */
+    protected List<HostStack> transferSlots() {
+        return readAll();
+    }
+
+    protected HostStack resize(int slot, HostStack stack, int amount) {
+        stack.setAmount(amount);
+        return stack;
+    }
+
     protected abstract HostStack read(int slot);
 
     protected abstract void write(int slot, ItemStack item);
@@ -133,12 +143,12 @@ public abstract class SlotInventory implements Inventory {
     public HashMap<Integer, ItemStack> addItem(ItemStack... items) {
         requireAll(items);
         HashMap<Integer, ItemStack> left = new HashMap<>();
-        List<HostStack> slots = readAll();
+        List<HostStack> slots = transferSlots();
         for (int i = 0; i < items.length; i++) {
             if (items[i].isEmpty()) {
                 continue;
             }
-            int amount = add(slots, items[i], add(slots, items[i], items[i].getAmount(), false), true);
+            int amount = add(slots, items[i]);
             if (amount > 0) {
                 left.put(i, items[i]);
             }
@@ -147,10 +157,22 @@ public abstract class SlotInventory implements Inventory {
     }
 
     /** Answers how many are left over. */
-    private int add(List<HostStack> slots, ItemStack item, int amount, boolean intoEmpty) {
+    private int add(List<HostStack> slots, ItemStack item) {
+        int left = item.getAmount();
         int most = Math.min(getMaxStackSize(), item.getMaxStackSize());
-        int left = amount;
-        for (int slot = 0; slot < storageSize() && left > 0; slot++) {
+        int size = storageSize();
+        int next = 0;
+        boolean intoEmpty = false;
+        while (left > 0) {
+            if (next == size) {
+                if (intoEmpty) {
+                    break;
+                }
+                intoEmpty = true;
+                next = 0;
+                continue;
+            }
+            int slot = next++;
             HostStack stack = slots.get(slot);
             int room = most - (intoEmpty ? 0 : stack.getAmount());
             if (room <= 0 || (intoEmpty ? !stack.isEmpty() : !stack.isSimilar(item))) {
@@ -159,11 +181,16 @@ public abstract class SlotInventory implements Inventory {
             int moved = Math.min(room, left);
             left -= moved;
             HostStack filled = intoEmpty ? Stacks.unwrap(item).clone() : stack;
-            filled.setAmount(most - room + moved);
+            filled = resize(slot, filled, most - room + moved);
             slots.set(slot, filled);
             write(slot, filled);
             if (left > 0) {
                 item.setAmount(left);
+                // Reducing a live input can open up room even in a slot we already passed.
+                if (left < most && item instanceof HostStack input && input.isMirror()) {
+                    intoEmpty = false;
+                    next = 0;
+                }
             }
         }
         return left;
@@ -182,7 +209,7 @@ public abstract class SlotInventory implements Inventory {
     private HashMap<Integer, ItemStack> remove(int size, ItemStack... items) {
         requireAll(items);
         HashMap<Integer, ItemStack> missing = new HashMap<>();
-        List<HostStack> slots = readAll();
+        List<HostStack> slots = transferSlots();
         for (int i = 0; i < items.length; i++) {
             int wanted = items[i].getAmount();
             for (int slot = 0; slot < size && wanted > 0; slot++) {
@@ -190,7 +217,8 @@ public abstract class SlotInventory implements Inventory {
                 if (stack.isSimilar(items[i])) {
                     int taken = Math.min(wanted, stack.getAmount());
                     wanted -= taken;
-                    stack.setAmount(stack.getAmount() - taken);
+                    stack = resize(slot, stack, stack.getAmount() - taken);
+                    slots.set(slot, stack);
                     write(slot, stack);
                 }
             }
