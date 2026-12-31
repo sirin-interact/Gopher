@@ -344,7 +344,7 @@ func (c *Commands) addBars() {
 				return 0, command.Fail("commands.bossbar.set." + what + ".unchanged")
 			}
 			c.fillBar(b, v, n)
-			c.report(src, "commands.bossbar.set."+what+".success", b.label(), n)
+			c.report(src, "commands.bossbar.set."+what+".success", labelFor(c, src, (*bossBar).label, b), n)
 			return int(n), nil
 		})))
 	}

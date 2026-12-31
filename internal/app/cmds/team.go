@@ -249,14 +249,6 @@ func namesOf(list []owner) []string {
 	return names
 }
 
-// aboutMembers is aboutOwners after a change of their teams, which are part of their names.
-func (c *Commands) aboutMembers(key string, list []owner) (string, any) {
-	if len(list) == 1 && list[0].body != nil {
-		list[0].shown = c.nameOf(list[0].body)
-	}
-	return aboutOwners(key, list)
-}
-
 func (c *Commands) join(src *Source, line *command.Context) (int, error) {
 	t, err := c.team(line)
 	if err != nil {
@@ -267,8 +259,8 @@ func (c *Commands) join(src *Source, line *command.Context) (int, error) {
 		return 0, err
 	}
 	c.board().Join(t, namesOf(list))
-	key, who := c.aboutMembers("commands.team.join.success", list)
-	c.report(src, key, who, teamLabel(t))
+	key, who := c.aboutOwners(src, "commands.team.join.success", list)
+	c.report(src, key, who, labelFor(c, src, teamLabel, t))
 	return len(list), nil
 }
 
@@ -287,7 +279,7 @@ func (c *Commands) leave(src *Source, line *command.Context) (int, error) {
 	if c.env.Data.Version.Protocol >= changedRecipes {
 		list = gone
 	}
-	key, who := c.aboutMembers("commands.team.leave.success", list)
+	key, who := c.aboutOwners(src, "commands.team.leave.success", list)
 	c.report(src, key, who)
 	return len(list), nil
 }

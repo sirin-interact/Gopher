@@ -87,7 +87,7 @@ func (c *Commands) give(src *Source, line *command.Context) (int, error) {
 		count = 1
 	}
 	size := c.stackSize(stack)
-	label := c.itemLabel(stack)
+	label := labelFor(c, src, c.itemLabel, stack)
 	if most := size * mostStacks; count > most {
 		return c.refused(src, 0, "commands.give.failed.toomanyitems", most, label)
 	}
@@ -104,7 +104,7 @@ func (c *Commands) give(src *Source, line *command.Context) (int, error) {
 			c.env.Inventories.Give(p, stack)
 		}
 	}
-	key, who := c.about("commands.give.success", bodies(targets))
+	key, who := c.about(src, "commands.give.success", bodies(targets))
 	c.report(src, key, count, label, who)
 	return len(targets), nil
 }
@@ -141,10 +141,10 @@ func (c *Commands) clear(src *Source, line *command.Context) (int, error) {
 		return 0, command.Fail("clear.failed.multiple", len(targets))
 	}
 	if most == 0 {
-		key, who := c.about("commands.clear.test", cleared)
+		key, who := c.about(src, "commands.clear.test", cleared)
 		c.answer(src, key, total, who)
 	} else {
-		key, who := c.about("commands.clear.success", cleared)
+		key, who := c.about(src, "commands.clear.success", cleared)
 		c.report(src, key, total, who)
 	}
 	return total, nil
@@ -189,7 +189,7 @@ func (c *Commands) enchant(src *Source, line *command.Context) (int, error) {
 	if len(enchanted) == 0 {
 		return 0, command.Fail("commands.enchant.failed")
 	}
-	key, who := c.about("commands.enchant.success", enchanted)
+	key, who := c.about(src, "commands.enchant.success", enchanted)
 	c.report(src, key, rules.name(level), who)
 	return len(enchanted), nil
 }

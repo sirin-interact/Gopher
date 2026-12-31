@@ -30,6 +30,15 @@ func styled(t text.Text, color string, italic bool) text.Text {
 	return text.Text{Value: c}
 }
 
+// labelFor makes a text for what is told to src. It is empty when nobody will read it, because functions run in every tick and
+// may be about hundreds of beings. A trace has the failures also of who hears nothing.
+func labelFor[T any](c *Commands, src *Source, label func(T) text.Text, of T) text.Text {
+	if src.mute && c.trace == nil {
+		return text.Text{}
+	}
+	return label(of)
+}
+
 // nameOf is the name of an entity with what the client shows when the mouse is over it.
 func (c *Commands) nameOf(e *entity.Entity) text.Text {
 	kind := c.env.Data.Entities[e.Type].Key
@@ -41,6 +50,11 @@ func (c *Commands) nameOf(e *entity.Entity) text.Text {
 	}
 	hover := nbt.NewCompound().Put("action", "show_entity").Put("id", string(kind)).Put("uuid", entity.UUID(e.UUID).Ints()).Put("name", c.plainName(e).Value)
 	return text.Text{Value: name.Put("insertion", insertion).Put("hover_event", hover)}
+}
+
+// nameFor is nameOf for what is told to src.
+func (c *Commands) nameFor(src *Source, e *entity.Entity) text.Text {
+	return labelFor(c, src, c.nameOf, e)
 }
 
 // decorated is the name of an entity with what its team adds. Players have it anyway.

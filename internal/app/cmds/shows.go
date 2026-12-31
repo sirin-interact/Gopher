@@ -112,7 +112,7 @@ func (c *Commands) titles(answer string, message func(*command.Context) out.Mess
 			}
 			c.env.Display.Show(p, m)
 		}
-		key, who := c.about("commands.title."+answer, bodies(targets))
+		key, who := c.about(src, "commands.title."+answer, bodies(targets))
 		c.report(src, key, who)
 		return len(targets), nil
 	})
@@ -156,7 +156,7 @@ func (c *Commands) playSound(src *Source, line *command.Context) (int, error) {
 	if len(heard) == 0 {
 		return 0, command.Fail("commands.playsound.failed")
 	}
-	key, who := c.about("commands.playsound.success", bodies(heard))
+	key, who := c.about(src, "commands.playsound.success", bodies(heard))
 	c.report(src, key, name, who)
 	return len(heard), nil
 }

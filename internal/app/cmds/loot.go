@@ -114,7 +114,7 @@ func (c *Commands) sources(to taker) []*command.Node {
 func (c *Commands) tellLoot(src *Source, table key.Key, t tally) {
 	key, args := "commands.drop.success.multiple", []any{t.stacks}
 	if t.stacks == 1 {
-		key, args = "commands.drop.success.single", []any{t.last.Count, c.itemLabel(t.last)}
+		key, args = "commands.drop.success.single", []any{t.last.Count, labelFor(c, src, c.itemLabel, t.last)}
 	}
 	if table != "" {
 		key, args = key+"_with_table", append(args, table)
@@ -177,7 +177,7 @@ func (c *Commands) killed(src *Source, line *command.Context) (haul, error) {
 	}
 	table, ok := c.env.Remains(e)
 	if !ok {
-		return haul{}, command.Fail("commands.drop.no_loot_table.entity", c.nameOf(e))
+		return haul{}, command.Fail("commands.drop.no_loot_table.entity", c.nameFor(src, e))
 	}
 	x := c.occasion(src, src.Pos)
 	x.Attacker, x.Direct, x.ByPlayer = x.This, x.This, src.Player != nil

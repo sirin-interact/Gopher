@@ -57,7 +57,7 @@ func (c *Commands) holders(role, place string, change bool, next func(at *comman
 			if err != nil {
 				return nil, err
 			}
-			return c.entityHolder(e), nil
+			return c.entityHolder(src, e), nil
 		})
 	}
 	if c.env.Saved != nil {
@@ -117,8 +117,8 @@ func (c *Commands) blockHolder(src *Source, at geom.BlockPos) (*holder, error) {
 	return h, err
 }
 
-func (c *Commands) entityHolder(e *entity.Entity) *holder {
-	h := &holder{kind: "entity", name: []any{c.nameOf(e)}}
+func (c *Commands) entityHolder(src *Source, e *entity.Entity) *holder {
+	h := &holder{kind: "entity", name: []any{c.nameFor(src, e)}}
 	h.read = func() (*nbt.Compound, error) {
 		data := c.savedEntity(e)
 		return data, c.weigh(data)
@@ -140,7 +140,7 @@ func (c *Commands) entityHolder(e *entity.Entity) *holder {
 			return command.Fail(tooLarge)
 		}
 		err = c.rewrite(e, old, data)
-		h.name[0] = c.nameOf(e) // which may be new
+		h.name[0] = c.nameFor(src, e) // which may be new
 		return err
 	}
 	return h

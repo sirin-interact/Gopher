@@ -12,9 +12,9 @@ type Modes interface {
 }
 
 // about names one target or counts several. It completes a message key with .single or .multiple.
-func (c *Commands) about(key string, targets []*entity.Entity) (string, any) {
+func (c *Commands) about(src *Source, key string, targets []*entity.Entity) (string, any) {
 	if len(targets) == 1 {
-		return key + ".single", c.nameOf(targets[0])
+		return key + ".single", c.nameFor(src, targets[0])
 	}
 	return key + ".multiple", len(targets)
 }
@@ -69,7 +69,7 @@ func (c *Commands) gamemode(src *Source, line *command.Context) (int, error) {
 		if c.rule(src, feedbackRule) {
 			p.Send(command.Translate("gameMode.changed", name))
 		}
-		c.report(src, "commands.gamemode.success.other", c.nameOf(p.Body()), name)
+		c.report(src, "commands.gamemode.success.other", c.nameFor(src, p.Body()), name)
 	}
 	return changed, nil
 }

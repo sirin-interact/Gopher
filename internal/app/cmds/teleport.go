@@ -85,7 +85,7 @@ func (c *Commands) teleportTo(src *Source, line *command.Context) (int, error) {
 	if len(moved) == 0 {
 		return 0, err
 	}
-	key, who := c.about("commands.teleport.success.location", moved)
+	key, who := c.about(src, "commands.teleport.success.location", moved)
 	c.report(src, key, who, sixDigits(pos.X), sixDigits(pos.Y), sixDigits(pos.Z))
 	return len(moved), nil
 }
@@ -154,8 +154,8 @@ func (c *Commands) teleportToEntity(src *Source, line *command.Context) (int, er
 	if len(moved) == 0 {
 		return 0, err
 	}
-	key, who := c.about("commands.teleport.success.entity", moved)
-	c.report(src, key, who, c.nameOf(goal))
+	key, who := c.about(src, "commands.teleport.success.entity", moved)
+	c.report(src, key, who, c.nameFor(src, goal))
 	return len(moved), nil
 }
 

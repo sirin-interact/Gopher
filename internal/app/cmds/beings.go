@@ -92,7 +92,7 @@ func (c *Commands) tagged(src *Source, line *command.Context, key string, change
 	if len(changed) == 0 {
 		return 0, command.Fail(key + ".failed")
 	}
-	key, who := c.about(key+".success", c.concerned(targets, changed))
+	key, who := c.about(src, key+".success", c.concerned(targets, changed))
 	c.report(src, key, tag, who)
 	return len(changed), nil
 }
@@ -137,9 +137,9 @@ func (c *Commands) listTags(src *Source, line *command.Context) (int, error) {
 	}
 	switch {
 	case len(targets) == 1 && len(tags) == 0:
-		c.answer(src, "commands.tag.list.single.empty", c.nameOf(targets[0]))
+		c.answer(src, "commands.tag.list.single.empty", c.nameFor(src, targets[0]))
 	case len(targets) == 1:
-		c.answer(src, "commands.tag.list.single.success", c.nameOf(targets[0]), len(tags), joined(shown))
+		c.answer(src, "commands.tag.list.single.success", c.nameFor(src, targets[0]), len(tags), joined(shown))
 	case len(tags) == 0:
 		c.answer(src, "commands.tag.list.multiple.empty", len(targets))
 	default:
@@ -171,7 +171,7 @@ func (c *Commands) rotate(src *Source, line *command.Context) (int, error) {
 	if e = c.env.Mover.Teleport(e, to); e == nil {
 		return 0, command.Fail("command.failed")
 	}
-	c.report(src, "commands.rotate.success", c.nameOf(e))
+	c.report(src, "commands.rotate.success", c.nameFor(src, e))
 	return 1, nil
 }
 
@@ -206,7 +206,7 @@ func (c *Commands) damage(src *Source, line *command.Context) (int, error) {
 	if !c.env.Beings.Hurt(e, kind, amount, at, direct, by) {
 		return 0, command.Fail("commands.damage.invulnerable")
 	}
-	c.report(src, "commands.damage.success", amount, c.nameOf(e))
+	c.report(src, "commands.damage.success", amount, c.nameFor(src, e))
 	return 1, nil
 }
 
@@ -229,9 +229,9 @@ func (c *Commands) dismount(src *Source, line *command.Context) (int, error) {
 	}
 	v := c.vehicleOf(e)
 	if v == nil || !c.env.Beings.Dismount(e) {
-		return 0, command.Fail("commands.ride.not_riding", c.nameOf(e))
+		return 0, command.Fail("commands.ride.not_riding", c.nameFor(src, e))
 	}
-	c.report(src, "commands.ride.dismount.success", c.nameOf(e), c.nameOf(v))
+	c.report(src, "commands.ride.dismount.success", c.nameFor(src, e), c.nameFor(src, v))
 	return 1, nil
 }
 
@@ -245,7 +245,7 @@ func (c *Commands) mount(src *Source, line *command.Context) (int, error) {
 		return 0, err
 	}
 	if old := c.vehicleOf(e); old != nil {
-		return 0, command.Fail("commands.ride.already_riding", c.nameOf(e), c.nameOf(old))
+		return 0, command.Fail("commands.ride.already_riding", c.nameFor(src, e), c.nameFor(src, old))
 	}
 	_, player := c.env.Players.Of(v)
 	switch {
@@ -256,9 +256,9 @@ func (c *Commands) mount(src *Source, line *command.Context) (int, error) {
 	case v.Dim != e.Dim:
 		return 0, command.Fail("commands.ride.mount.failure.wrong_dimension")
 	case !c.env.Beings.Ride(e, v):
-		return 0, command.Fail("commands.ride.mount.failure.generic", c.nameOf(e), c.nameOf(v))
+		return 0, command.Fail("commands.ride.mount.failure.generic", c.nameFor(src, e), c.nameFor(src, v))
 	}
-	c.report(src, "commands.ride.mount.success", c.nameOf(e), c.nameOf(v))
+	c.report(src, "commands.ride.mount.success", c.nameFor(src, e), c.nameFor(src, v))
 	return 1, nil
 }
 
@@ -325,7 +325,7 @@ func (c *Commands) attribute(run func(*attributeOrder) (int, error)) command.Run
 		if err != nil {
 			return 0, err
 		}
-		o := &attributeOrder{c: c, src: src, line: line, e: e, id: command.Value[registry.ID](line, "attribute"), who: c.nameOf(e)}
+		o := &attributeOrder{c: c, src: src, line: line, e: e, id: command.Value[registry.ID](line, "attribute"), who: c.nameFor(src, e)}
 		if o.Attributes = c.env.Beings.Attributes(e); o.Attributes == nil {
 			return 0, command.Fail("commands.attribute.failed.entity", o.who)
 		}

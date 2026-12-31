@@ -249,7 +249,7 @@ func (c *Commands) setSpawn(src *Source, line *command.Context) (int, error) {
 	for p := range playing(targets) {
 		c.env.Spawns.SetSpawn(p, src.Level, at, look)
 	}
-	key, who := c.about("commands.spawnpoint.success", bodies(targets))
+	key, who := c.about(src, "commands.spawnpoint.success", bodies(targets))
 	c.report(src, key, at.X, at.Y, at.Z, look.Yaw, look.Pitch, src.Level.Dim.Key, who)
 	return len(targets), nil
 }
