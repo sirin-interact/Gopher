@@ -68,8 +68,11 @@ func (s *Entities) Uncage(l *tick.Level, at geom.BlockPos, c *Caged) (e *entity.
 			return nil, true
 		}
 	}
-	if c.Why == FromCage && r.set.DullCaged {
-		dull(e)
+	if c.Why == FromCage {
+		e.Extra.Put(savedReason, string(c.Why)).PutBool("Paper.FromMobSpawner", true)
+		if r.set.DullCaged {
+			dull(e)
+		}
 	}
 	c.Refused = true
 	e.Dim = l.Dim.Key

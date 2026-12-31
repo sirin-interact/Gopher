@@ -340,6 +340,36 @@ func TestOrbs(t *testing.T) {
 	equal(t, "points after a while", points, 1+2+10+99+1234+5000)
 }
 
+func TestOrbCountLimits(t *testing.T) {
+	b := newLab(t, nil)
+	floor(b)
+	r := b.rooms[b.level.Index]
+	r.set.OrbGroups = 1
+	at := geom.Vec3{X: 5, Y: 64, Z: 5}
+	add := func(count int32) *entity.Entity {
+		e := b.newOrb(at, 1)
+		e.Logic.(*Orb).Count = count
+		b.enter(e, b.level)
+		return e
+	}
+	full := add(math.MaxInt32)
+	if b.growOrb(b.level, at, 1) {
+		t.Error("added to a full orb")
+	}
+	single := add(1)
+	b.mergeOrbs(b.level, full.ID)
+	equal(t, "full count", full.Logic.(*Orb).Count, math.MaxInt32)
+	equal(t, "other orb", alive(single), true)
+
+	empty := add(math.MinInt32)
+	r.set.MergeOrbs = 1
+	equal(t, "absorbed", b.absorb(r, at), 1)
+	equal(t, "invalid count left alone", alive(empty), true)
+	p, _ := b.join("Anna", 5, 64, 5)
+	b.takeOrb(p, empty, empty.Logic.(*Orb))
+	equal(t, "taken", alive(empty), false)
+}
+
 func TestLargeOrbsAreSaved(t *testing.T) {
 	b := newLab(t, nil)
 	again, err := b.Load(b.Save(b.newOrb(geom.Vec3{X: 5, Y: 64, Z: 5}, 100000)))
@@ -368,6 +398,58 @@ func TestEqualOrbsFlowTogether(t *testing.T) {
 	equal(t, "second orb", c.Removed, entity.Discarded)
 	equal(t, "another group", alive(group), true)
 	equal(t, "another size", alive(size), true)
+}
+
+func TestBottleExperience(t *testing.T) {
+	for _, version := range versions {
+		t.Run(version, func(t *testing.T) {
+			for _, thrown := range []bool{false, true} {
+				b := newPackLab(t, version, &testSky{})
+				x := Shot{Kind: b.Types.ID("minecraft:experience_bottle"),
+					At: geom.Vec3{X: 5, Y: 68, Z: 5}, Way: geom.Vec3{Y: -1}, Force: 1}
+				if thrown {
+					p, _ := b.join("Anna", 15, 64, 5)
+					x.By = p.Entity
+				}
+				bottle := b.Shoot(b.level, x)
+				if bottle == nil {
+					t.Fatal("no bottle")
+				}
+				b.pass(10)
+				found := false
+				for e := range b.rooms[0].ents.All() {
+					if _, ok := e.Logic.(*Orb); !ok {
+						continue
+					}
+					found = true
+					again, err := b.Load(b.Save(e))
+					if err != nil {
+						t.Fatal(err)
+					}
+					for _, orb := range []*entity.Entity{e, again} {
+						data, ok := orb.Extra.Compound("Paper.ExpData")
+						if !ok {
+							t.Fatal("orb without an origin")
+						}
+						reason, _ := data.String("reason")
+						equal(t, "reason", reason, "EXP_BOTTLE")
+						id, _ := data.Get("source")
+						source, _ := uuidOf(id)
+						equal(t, "bottle", source, bottle.UUID)
+						id, ok = data.Get("trigger")
+						equal(t, "has thrower", ok, thrown)
+						if thrown {
+							trigger, _ := uuidOf(id)
+							equal(t, "thrower", trigger, x.By.UUID)
+						}
+					}
+				}
+				if !found {
+					t.Error("no orbs after the bottle broke")
+				}
+			}
+		})
+	}
 }
 
 func TestOrbsFlyToPlayers(t *testing.T) {

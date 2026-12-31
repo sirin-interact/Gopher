@@ -119,8 +119,11 @@ func TestVillagersRunAfterAHit(t *testing.T) {
 				b.Hurt(e, b.Damage("minecraft:cactus"), 1)
 			}
 			ran := 0
+			far := 0.0
 			for range fright {
-				if b.pass(1); runs(e) {
+				b.pass(1)
+				far = max(far, between(e.Body.Pos, from))
+				if runs(e) {
 					ran++
 				}
 			}
@@ -129,8 +132,8 @@ func TestVillagersRunAfterAHit(t *testing.T) {
 			}
 			b.until("it stops", 2*fright, func() bool { return m.mind.at >= len(m.mind.way) })
 			away := math.Sqrt(between(e.Body.Pos, from))
-			if sums[hit] += away; hit && away < 6 {
-				t.Errorf("it stops %.1f blocks away from the player", away)
+			if sums[hit] += away; hit && max(math.Sqrt(far), away) < 7 {
+				t.Errorf("it only gets %.1f blocks away from the player", max(math.Sqrt(far), away))
 			}
 			b.exit(e, entity.Discarded)
 		}

@@ -912,7 +912,7 @@ func TestParrotsSit(t *testing.T) {
 	b := newPackLab(t, "26.4.1", &testSky{})
 	p, _ := b.join("Anna", 0.5, 64, 0.5)
 	e, x := b.skyTamed(p, 3.5, 64, 0.5)
-	const sits = 1 << 2
+	const sits = 1 << 3
 	x.Sits = true
 	b.pass(2)
 	goals := &e.Logic.(*Mob).mind.goals
@@ -1699,6 +1699,99 @@ func TestBeesSting(t *testing.T) {
 	}
 }
 
+func TestArrowsAndStingersCountDown(t *testing.T) {
+	b, _, _ := newGallery(t)
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	cow, m := b.put("cow", 3.5, 64, 0.5)
+	m.Still = true
+	stand, _ := b.stand(t, geom.Vec3{X: 5.5, Y: 64, Z: 0.5}, "NoGravity", int8(1))
+	all := []*entity.Entity{p.Entity, cow, stand}
+	set := func(arrows, stingers int32) {
+		for _, e := range all {
+			e.SetInt(b.known.arrows, arrows)
+			e.SetInt(b.known.stingers, stingers)
+		}
+	}
+	check := func(n int, arrows, arrowTime, stingers, stingTime int32) {
+		t.Helper()
+		for range n {
+			b.pass(1)
+			b.tickShoulders(nil)
+		}
+		for _, e := range all {
+			l := LivingOf(e)
+			if e.Meta[b.known.arrows] != any(arrows) || l.ArrowCooldown != arrowTime ||
+				e.Meta[b.known.stingers] != any(stingers) || l.StingerCooldown != stingTime {
+				t.Errorf("%T has arrows %v (%d), stingers %v (%d)", e.Logic, e.Meta[b.known.arrows], l.ArrowCooldown,
+					e.Meta[b.known.stingers], l.StingerCooldown)
+			}
+		}
+	}
+	for _, e := range all {
+		l := LivingOf(e)
+		l.ArrowCooldown, l.StingerCooldown = 4, 6
+	}
+	set(2, 3)
+	check(2, 2, 2, 3, 4)
+	set(0, 0)
+	check(3, 0, 2, 0, 4)
+	set(2, 3)
+	check(2, 1, 0, 3, 2)
+	check(1, 1, 579, 3, 1)
+	check(1, 1, 578, 2, 0)
+	check(1, 1, 577, 2, 559)
+
+	for _, e := range all {
+		l := LivingOf(e)
+		l.ArrowCooldown, l.StingerCooldown = 0, 0
+	}
+	set(31, 30)
+	check(1, 30, -21, 29, -1)
+	check(1, 29, -1, 29, 19)
+	check(1, 29, 19, 29, 18)
+}
+
+type arrowListener struct {
+	Quiet
+	heard int
+}
+
+func (a *arrowListener) Lodging(_ *entity.Entity, _ int32, count *int32, _ bool) bool {
+	a.heard++
+	*count = 3
+	return a.heard > 1
+}
+
+func TestOnlyTheTickThreadDropsArrows(t *testing.T) {
+	b, _, _ := newGallery(t)
+	listener := &arrowListener{}
+	b.env.Listener = listener
+	e, m := b.put("cow", 3.5, 64, 0.5)
+	m.Still = true
+	e.SetInt(b.known.arrows, 2)
+	expire := func() func(*tick.Tick) {
+		t.Helper()
+		m.ArrowCooldown = 1
+		n := listener.heard
+		work := b.pluckLater(b.roomOf(e), e, &m.Living, nil)
+		equal(t, "pending", len(work), 1)
+		equal(t, "asked on a worker", listener.heard, n)
+		return work[0].Do
+	}
+	do := expire()
+	m.ArrowCooldown = 7
+	do(nil)
+	equal(t, "clock restarted", listener.heard, 0)
+	do = expire()
+	e.SetInt(b.known.arrows, 5)
+	do(nil)
+	equal(t, "new arrows", listener.heard, 0)
+	expire()(nil)
+	equal(t, "cancelled", e.Meta[b.known.arrows], any(int32(5)))
+	expire()(nil)
+	equal(t, "changed", e.Meta[b.known.arrows], any(int32(3)))
+}
+
 func TestStingersFallOff(t *testing.T) {
 	b := newPackLab(t, "26.4.1", &testSky{})
 	p, _ := b.join("Anna", 0.5, 64, 0.5)
@@ -1711,10 +1804,10 @@ func TestStingersFallOff(t *testing.T) {
 			return p.Meta[slot] != any(int32(from))
 		})
 	}
-	falls(1, perSecond*beeStinger)
+	falls(1, perSecond*fallAtOnce)
 	equal(t, "left", p.Meta[slot], any(int32(0)))
 	for range 3 {
-		falls(beeStinger, perSecond+1)
+		falls(fallAtOnce, perSecond+1)
 	}
 	b.Kill(p.Entity)
 	b.tickShoulders(nil)

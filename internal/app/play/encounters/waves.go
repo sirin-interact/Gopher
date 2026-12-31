@@ -48,9 +48,7 @@ func (s *Service) nextWave(difficulty uint8, groups, n int32) raidWave {
 	n = min(max(min(n, groups), 1), int32(len(raidWaves)))
 	w := raidWaves[n-1]
 	w.pillagers += s.moreRaiders(difficulty)
-	if n > 1 || difficulty > easy {
-		w.vindicators += s.moreRaiders(difficulty)
-	}
+	w.vindicators += s.moreRaiders(difficulty)
 	if difficulty > easy && (n == 3 || n >= 5) {
 		w.witches += s.rand.Int32N(2)
 	}
@@ -61,7 +59,7 @@ func (s *Service) nextWave(difficulty uint8, groups, n int32) raidWave {
 	case n == 5 && !extra:
 		w.riders = []key.Key{raidPillager}
 	case n == 7:
-		w.riders = []key.Key{raidEvoker, raidVindicator, raidPillager}
+		w.riders = []key.Key{raidEvoker, raidVindicator, raidVindicator}
 	}
 	return w
 }
@@ -70,8 +68,8 @@ func (s *Service) moreRaiders(difficulty uint8) int32 {
 	switch {
 	case difficulty == easy && s.rand.IntN(4) == 0, difficulty == normal && s.rand.IntN(2) == 0:
 		return 1
-	case difficulty == hard && s.rand.IntN(2) == 0:
-		return 1 + s.rand.Int32N(2)
+	case difficulty == hard:
+		return s.rand.Int32N(3)
 	}
 	return 0
 }

@@ -80,6 +80,9 @@ func (n Node) Err() error { return n.f.err }
 // Apart returns the same value with problems of its own.
 func (n Node) Apart() Node { return Node{f: &file{}, path: n.path, v: n.v} }
 
+// Instead returns the same place with another value, such as a name that a tag there stands for.
+func (n Node) Instead(v any) Node { return Node{n.f, n.path, v} }
+
 func (n Node) Failf(format string, args ...any) {
 	if n.f.err == nil {
 		path := n.path

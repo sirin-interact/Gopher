@@ -249,9 +249,12 @@ func (s *Entities) tills(e *entity.Entity) bool {
 	return s.rule(s.Level(e), "minecraft:mob_griefing")
 }
 
-func farmerReaps(s *Entities, e *entity.Entity, m *Mob, d *deed) {
+func farmerReaps(s *Entities, e *entity.Entity, _ *Mob, d *deed) {
 	if s.tills(e) {
-		ravagerTears(s, e, m, d)
+		at := blockAt(d.at)
+		if state, ok := s.roomOf(e).Blocks.Get(at); ok && float32(state) == d.n {
+			s.ravagerTears(e, at)
+		}
 	}
 }
 

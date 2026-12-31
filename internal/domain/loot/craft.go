@@ -407,9 +407,12 @@ func (p *parser) setContents(n datafile.Node) modifier {
 
 func (p *parser) modifyContents(n datafile.Node) modifier {
 	t, change := p.contentIn(n), p.modifiers(n.Field("modifier"))
+	if change == nil {
+		n.Failf("want a modifier")
+	}
 	return func(x *Context, s item.Stack) item.Stack {
 		v, ok := p.items.Get(s, t)
-		if !ok || change == nil {
+		if !ok {
 			return s
 		}
 		stacks := p.content(v)

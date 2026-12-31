@@ -226,7 +226,8 @@ type links struct {
 	framer  *frame.Framer
 	encoder *frame.Encoder
 	network *network.Network
-	limit   int // smallest packet that is compressed
+	scratch sync.Pool // *[256]byte for a packet before framing
+	limit   int       // smallest packet that is compressed
 }
 
 func (s *site) openLinks() (l *links, err error) {
@@ -276,7 +277,12 @@ func (l *links) door() uint16 {
 
 // encode makes a frame on any goroutine.
 func (l *links) encode(m out.Message) ([]byte, error) {
-	packet, err := l.codec.Append(nil, m)
+	packetBuffer := l.scratch.Get()
+	if packetBuffer == nil {
+		packetBuffer = new([256]byte)
+	}
+	defer l.scratch.Put(packetBuffer)
+	packet, err := l.codec.Append(packetBuffer.(*[256]byte)[:0], m)
 	if err != nil {
 		return nil, err
 	}

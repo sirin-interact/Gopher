@@ -14,8 +14,8 @@ const (
 	mingleRise  = 3
 )
 
-// meets is where a villager is at the bell.
-type meets struct {
+// bellVisit is where a villager is at the bell.
+type bellVisit struct {
 	looks, mingles int32 // its age at the next look for a way, and at the next stroll
 	vain           int8  // looks without a way in a row
 }
@@ -26,7 +26,7 @@ func gathering() villagerPart {
 		goals: []goal{villagerMeets(4), villagerMingles(5)}, renews: func(x, was *Villager) { x.meets = was.meets },
 		turns: func(t *thought, x *Villager, _, to Duty) {
 			if to == Meet {
-				x.meets = meets{looks: t.e.Age, mingles: t.e.Age}
+				x.meets = bellVisit{looks: t.e.Age, mingles: t.e.Age}
 			}
 		},
 	}

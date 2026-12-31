@@ -154,8 +154,9 @@ const (
 	snowCatchesFrom = 2.5
 )
 
-// Stance is what makes some blocks solid for one entity and not for another.
+// Stance is what makes some blocks and beings solid for one entity and not for another.
 type Stance struct {
+	By     *Entity // who moves, nil if that makes no difference
 	Fallen float64 // distance since it last stood
 	Sinks  bool    // climbs down through scaffolding
 	Snow   bool    // walks on powder snow

@@ -13,10 +13,10 @@ const (
 	workEvery = 300 // ticks
 	workOdds  = 3   // one of so many times one that walks around works again after that time, else only after twice as long
 
-	strollEvery = 90 // ticks between two strolls at work, at least
-	strollOdds  = 45 // then one begins in one of so many thoughts
-	strollSide  = 5  // blocks
-	strollClimb = 5  // one of so many strolls leads onto the block
+	strollEvery    = 90 // ticks between two strolls at work, at least
+	workStrollOdds = 45 // then one begins in one of so many thoughts
+	strollSide     = 5  // blocks
+	strollClimb    = 5  // one of so many strolls leads onto the block
 
 	learnHeals = 200 // ticks of regeneration for a new level
 
@@ -108,7 +108,7 @@ func villagerCommutes(rank int8) goal {
 func villagerStrolls(rank int8) goal {
 	return onDuty(Work, goal{rank: rank, uses: walks, begin: func(t *thought) bool {
 		x, m := t.villager(), &t.m.mind
-		if t.e.Age < x.stock.strolls || !t.atWork(x) || m.dice.below(strollOdds) != 0 || !t.mayLook() {
+		if t.e.Age < x.stock.strolls || !t.atWork(x) || m.dice.below(workStrollOdds) != 0 || !t.mayLook() {
 			return false
 		}
 		to := middle(x.Mind.Site.Pos)

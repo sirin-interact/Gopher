@@ -35,10 +35,11 @@ type known struct {
 	roseItem                registry.ID
 	quickCharge, sharpness  registry.ID // enchantments
 	followRange, maxHealth  registry.ID // attributes
+	flyingSpeed, walkSpeed  registry.ID
 
 	followed                 [3]entity.Slot // by the heads of a wither
 	charge, dangerous, phase entity.Slot
-	beam, silent             entity.Slot
+	beam, silent, weightless entity.Slot
 
 	// Blocks.
 	skullBlock, wallSkull, scaffolding    registry.ID
@@ -60,6 +61,7 @@ type known struct {
 	drifts    bool // hits push a dragon that hovers, too
 	holdsOn   bool // the respawn goes on until the last of the crystals is gone
 	loud      bool // a silent wither is heard when it breaks blocks
+	measures  bool // withers give up a way, too, when they do not come far
 
 	witherBreaks, witherSpawns, witherShoots registry.LevelEvent
 	dragonShoots, dragonDies, dragonBreaks   registry.LevelEvent
@@ -96,10 +98,12 @@ func findKnown(d *registry.Data) (k known, missing []string, err error) {
 		crossbow: d.ID(itemTypes, "minecraft:crossbow"), ironAxe: d.ID(itemTypes, "minecraft:iron_axe"),
 		quickCharge: d.ID(enchant.Registry, "minecraft:quick_charge"), sharpness: d.ID(enchant.Registry, "minecraft:sharpness"),
 		followRange: f.id("minecraft:attribute", "follow_range"), maxHealth: f.id("minecraft:attribute", "max_health"),
+		// Without these withers do not get on.
+		flyingSpeed: d.ID("minecraft:attribute", "minecraft:flying_speed"), walkSpeed: d.ID("minecraft:attribute", "minecraft:movement_speed"),
 
 		followed: [3]entity.Slot{f.slot("WitherBoss", "DATA_TARGET_A"), f.slot("WitherBoss", "DATA_TARGET_B"), f.slot("WitherBoss", "DATA_TARGET_C")},
 		charge:   f.slot("WitherBoss", "DATA_ID_INV"), dangerous: f.slot("WitherSkull", "DATA_DANGEROUS"), phase: f.slot("EnderDragon", "DATA_PHASE"),
-		beam: f.slot("EndCrystal", "DATA_BEAM_TARGET"), silent: f.slot("Entity", "DATA_SILENT"),
+		beam: f.slot("EndCrystal", "DATA_BEAM_TARGET"), silent: f.slot("Entity", "DATA_SILENT"), weightless: f.slot("Entity", "DATA_NO_GRAVITY"),
 
 		skullBlock: f.id(blockTypes, "wither_skeleton_skull"), wallSkull: f.id(blockTypes, "wither_skeleton_wall_skull"), scaffolding: f.id(blockTypes, "scaffolding"),
 		bell:    f.id(blockTypes, "bell"),
@@ -128,6 +132,7 @@ func findKnown(d *registry.Data) (k known, missing []string, err error) {
 		k.sparesPerched = f.tag(damageTypes, "cannot_hurt_perching_ender_dragon")
 	}
 	k.loud = d.Version.Data <= version263
+	k.measures = !k.loud
 	return k, f.missing, errors.Join(f.problems...)
 }
 

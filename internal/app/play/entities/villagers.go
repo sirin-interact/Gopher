@@ -59,7 +59,7 @@ type Villager struct {
 	stock   stocks
 	day     routine
 	slumber slumber
-	meets   meets
+	meets   bellVisit
 	fears   fears
 	alarm   alarm
 	larder  larder

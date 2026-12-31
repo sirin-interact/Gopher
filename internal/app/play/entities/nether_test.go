@@ -144,6 +144,7 @@ func TestPiglinBarter(t *testing.T) {
 		b.pass(barterLooks)
 		equal(t, "rolls after a hit", rolls[barterTable], 1)
 		b.SetTarget(e, nil, Forgotten)
+		e.Body.Pos = plus(p.Body.Pos, geom.Vec3{X: 2}) // it may have walked away
 		equal(t, "refuses", b.Interact(p, e, Touch{}), false)
 		x.refuses, x.ticks = 0, 0
 		equal(t, "takes them again", b.Interact(p, e, Touch{}), true)

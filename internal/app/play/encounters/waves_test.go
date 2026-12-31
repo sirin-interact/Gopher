@@ -21,7 +21,7 @@ type raidSpan [2]int32
 // raidTable has pillagers, vindicators, evokers, witches and ravagers of each wave. The last row is the extra wave.
 var raidTable = map[uint8][][5]raidSpan{
 	easy: {
-		{{4, 5}},
+		{{4, 5}, {0, 1}},
 		{{3, 4}, {2, 3}},
 		{{3, 4}, {0, 1}, {}, {}, {1, 1}},
 		{{3, 4}, {0, 1}, {}, {}, {1, 1}},
@@ -53,7 +53,7 @@ func raidRiders(difficulty uint8, n int) []key.Key {
 	case difficulty == hard && n == 7:
 		return []key.Key{raidEvoker, raidVindicator}
 	case difficulty == hard && n == 8:
-		return []key.Key{raidEvoker, raidVindicator, raidPillager}
+		return []key.Key{raidEvoker, raidVindicator, raidVindicator}
 	}
 	return nil
 }
@@ -91,6 +91,23 @@ func TestRaidWaves(t *testing.T) {
 	}
 	for _, x := range [][2]int32{{0, 0}, {-3, 5}, {3, -1}, {90, 77}, {2, 2147483647}} { // whatever a file says
 		s.nextWave(normal, x[0], x[1])
+	}
+}
+
+// TestMoreRaiders has the odds of the raiders that come on top of the table: nobody, one and two are equally likely at hard.
+func TestMoreRaiders(t *testing.T) {
+	s := &Service{rand: rand.New(rand.NewPCG(1, 2))}
+	const tries = 30000
+	for difficulty, want := range map[uint8][3]float64{easy: {0.75, 0.25}, normal: {0.5, 0.5}, hard: {1. / 3, 1. / 3, 1. / 3}} {
+		var got [3]float64
+		for range tries {
+			got[s.moreRaiders(difficulty)] += 1. / tries
+		}
+		for n := range got {
+			if math.Abs(got[n]-want[n]) > 0.02 {
+				t.Errorf("difficulty %d: %d more in %.3f of the cases instead of %.3f", difficulty, n, got[n], want[n])
+			}
+		}
 	}
 }
 

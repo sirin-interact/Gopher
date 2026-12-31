@@ -162,6 +162,7 @@ type Entities struct {
 	visits    visits
 	smith     smith
 	mimics    mimicry
+	strained  [2]bool // which sounds of crossbows that mobs load have been heard
 	lore      []batch
 	env       Env
 	warning   sync.Mutex // held while Env.Warn runs
@@ -185,6 +186,8 @@ type Entities struct {
 	lawn      []bool                   // grass, by block
 	fodder    []bool                   // what sheep eat, by block
 	tracks    map[registry.State]*track
+	glides    bool                        // the experiment for minecarts is on
+	living    entity.Kinds                // types of all that can push a minecart then
 	carriers  []registry.ID               // entity types that carry something
 	buckets   map[registry.ID]registry.ID // items that beings of a type fit into
 	customs   customs                     // of villagers
@@ -210,12 +213,13 @@ type Entities struct {
 	going     []departure // of whom the listener hears right now
 	files     map[lot][]*filed
 	filings   uint64
-	adrift    []*filed         // in no file, although they have been in one
-	wanted    map[lot]struct{} // files that somebody adrift belongs to
-	late      []*Player        // whose files are to be written
-	stale     []lot            // chunks whose files are older than those that others have been saved to
-	hears     Frequent         // events somebody waits for
-	protected *entity.Entity   // the last one that the listener let nobody hurt
+	adrift    []*filed                  // in no file, although they have been in one
+	wanted    map[lot]struct{}          // files that somebody adrift belongs to
+	late      []*Player                 // whose files are to be written
+	stale     []lot                     // chunks whose files are older than those that others have been saved to
+	hears     Frequent                  // events somebody waits for
+	protected *entity.Entity            // the last one that the listener let nobody hurt
+	raided    func(*entity.Entity) bool // or nil
 	byBody    map[entity.ID]*Player
 	traps     []trap
 	hangings  hangings
@@ -267,6 +271,7 @@ type room struct {
 	darkness       uint8
 	raining, sunny bool
 	cramming       int32
+	cartPace       float64 // blocks per tick in the experiment for minecarts
 	border         border
 
 	moon float64
@@ -323,6 +328,7 @@ func New(env Env) (*Entities, error) {
 	s.readStands()
 	s.readMannequins()
 	s.readTracks()
+	s.glides, s.living = slices.Contains(env.Data.Features, cartFeature), entity.KindsOf(s.classes["LivingEntity"])
 	s.readBuckets()
 	s.readSiegeHour()
 	if err := s.readBreeds(); err != nil {
@@ -395,6 +401,7 @@ func (s *Entities) AddLevel(l *tick.Level) {
 	s.opened++
 	r.number = s.opened
 	r.ents.Common, r.space.Beings, r.space.Border = s.known.player, r.ents, &r.ends
+	r.ents.Firm, r.ents.Blunt, r.ents.Stops = s.known.firm, s.known.vessels, r.stops
 	r.places = places.NewMap(s.book, l.Blocks)
 	r.settle(s, s.settingsOf(l))
 	l.Ents = r.ents

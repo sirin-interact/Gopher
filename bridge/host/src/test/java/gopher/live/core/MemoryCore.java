@@ -291,6 +291,11 @@ public final class MemoryCore implements Link {
         return moment;
     }
 
+    @Override
+    public long lastMoment() {
+        return moment;
+    }
+
     /** Whether the host has asked for an event. */
     public boolean wants(int number) {
         return TestRegion.wanted(region).get(number);
@@ -1313,6 +1318,12 @@ public final class MemoryCore implements Link {
                 out.i32(!container ? NONE : blockInventories.computeIfAbsent(world.info.w(), w -> new LinkedHashMap<>())
                         .computeIfAbsent(at, place -> containerFor(name, world.info.w(), at)));
             }
+            case 227 -> {
+                int id = in.i32();
+                CoreWorld world = world(id);
+                out.i32((int) entities.values().stream().filter(e -> e.added && e.at.w() == id).count());
+                out.i32(world.loaded.size());
+            }
             default -> throw error(Err.UNSUPPORTED, "op " + op);
         }
     }
@@ -1366,6 +1377,7 @@ public final class MemoryCore implements Link {
 
     private boolean spawn(CoreEntity entity, String reason) {
         entities.put(entity.id, entity);
+        entity.fields.put("Paper.SpawnReason", reason);
         return admitted(entity, fire(Events.CreatureSpawn.NUMBER, out -> {
             writeEntity(out, entity.info());
             out.str(reason);

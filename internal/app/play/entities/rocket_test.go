@@ -51,6 +51,7 @@ func TestRocketsRise(t *testing.T) {
 	equal(t, "rockets left", p.Inventory.Get(p.Held).Count, 1)
 	e := b.of("firework_rocket")[0]
 	near(t, "height at the start", e.Body.Pos.Y, 64.15)
+	equal(t, "clients hear that nobody aimed it", e.Meta[b.Types.Slot(rocketClass, "DATA_SHOT_AT_ANGLE")], any(nil))
 	b.pass(10)
 	if list := b.soundsOf("entity.firework_rocket.launch"); len(list) != 1 || list[0].Source != sourceAmbient {
 		t.Errorf("starts with the sounds %+v", list)
@@ -158,6 +159,8 @@ func TestCrossbowsShootRockets(t *testing.T) {
 	if len(list) != 1 || !list[0].Logic.(*Projectile).rocket.aimed {
 		t.Fatalf("%d rockets fly", len(list))
 	}
+	slot := b.Types.Slot(rocketClass, "DATA_SHOT_AT_ANGLE")
+	equal(t, "clients hear that it was aimed", list[0].Meta[slot], any(true))
 	b.pass(3)
 	if at := list[0].Body.Pos; at.Z < 4 || math.Abs(at.Y-65.52) > 0.3 {
 		t.Errorf("the rocket is at %v", at)

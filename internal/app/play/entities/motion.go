@@ -86,6 +86,14 @@ func (m motion) Compute(_ *tick.Tick, n int, k tick.RegionKey, chunks []geom.Chu
 			before := len(dst)
 			if a, ok := e.Logic.(actor); ok && !e.Still {
 				dst = a.act(w, e, dst)
+				// Neither metadata field is set on most living beings.
+				fields := &m.s.known
+				if int(fields.arrows) < len(e.Meta) && e.Meta[fields.arrows] != nil ||
+					int(fields.stingers) < len(e.Meta) && e.Meta[fields.stingers] != nil {
+					if l := LivingOf(e); l != nil && !l.Dead() {
+						dst = m.s.pluckLater(r, e, l, dst)
+					}
+				}
 			}
 			// Those that move get older with it, and players in their own turn.
 			if (before == len(dst) || dst[before].Kind != tick.MoveEntity) && !isPlayer(e) {
@@ -94,6 +102,28 @@ func (m motion) Compute(_ *tick.Tick, n int, k tick.RegionKey, chunks []geom.Chu
 		}
 	}
 	return dst
+}
+
+// A worker may run the two clocks on its own living being. Only the tick
+// goroutine may change the counts or let a listener prevent an arrow falling.
+func (s *Entities) pluckLater(r *room, e *entity.Entity, l *Living, dst []tick.Intent) []tick.Intent {
+	arrows := falling(e, s.known.arrows, &l.ArrowCooldown)
+	stingers := falling(e, s.known.stingers, &l.StingerCooldown)
+	if arrows == 0 && stingers == 0 {
+		return dst
+	}
+	return append(dst, tick.Intent{Kind: tick.Custom, Do: func(*tick.Tick) {
+		if !s.in(r, e) || LivingOf(e) != l || l.Dead() {
+			return
+		}
+		// A previous listener may have replaced either count or restarted its clock.
+		if stingers > 0 && l.StingerCooldown <= 0 && e.Meta[s.known.stingers] == stingers {
+			e.SetInt(s.known.stingers, stingers-1)
+		}
+		if arrows > 0 && l.ArrowCooldown <= 0 && e.Meta[s.known.arrows] == arrows {
+			s.lodge(e, arrows-1, false)
+		}
+	}})
 }
 
 // enter makes a worker ready for a level.

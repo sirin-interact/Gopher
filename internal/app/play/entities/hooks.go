@@ -37,7 +37,7 @@ type hooks struct {
 	wards   func(s *Entities, e *entity.Entity, m *Mob, h *Hit) bool // true: the hit does nothing
 	armors  func(m *Mob, h *Hit)                                     // takes a share of what listeners have left
 	wounded func(s *Entities, e *entity.Entity, m *Mob, h *Hit)
-	resists func(s *Entities, src *Source) float32                                               // the share of a hit that it lets through
+	resists func(s *Entities, e *entity.Entity, src *Source) float32                             // the share of a hit that it lets through
 	dodges  func(s *Entities, e *entity.Entity, m *Mob, shot *entity.Entity, x *Projectile) bool // true: it is not hit, and the shot flies on
 	blow    func(s *Entities, e *entity.Entity, m *Mob, victim *entity.Entity) float32           // damage of a hit
 
@@ -71,6 +71,7 @@ type hooks struct {
 	loner  bool      // takes no seat in boats and carts
 	shuns  bool      // takes no seat in carts
 	eludes bool      // nobody pushes it, and it pushes nobody
+	ghosts bool      // pushes nobody, but other mobs push it and themselves apart
 	keen   bool      // sees invisible players like others
 	clings bool      // never vanishes once a player has touched it
 	exempt bool      // fills no limit while stays holds, unlike most

@@ -29,6 +29,7 @@ type level struct {
 
 	updates   updates
 	nets      []*net       // for the next changes of redstone wires
+	way       face         // in which the power flows that the wire at work gets
 	events    []blockEvent // waiting for the block event stage
 	announced map[blockEvent]struct{}
 	bodies    []*entity.Entity
@@ -85,6 +86,7 @@ const (
 	unplaced                    // the new block does not do what it does when it is placed
 	sealed                      // a block entity vanishes with its content
 	offWire                     // redstone wire keeps its shape
+	byWire                      // a flow of power caused it, which has reached all wires already
 )
 
 // deepest is how far a change of shapes travels.

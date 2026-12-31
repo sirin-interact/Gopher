@@ -24,6 +24,7 @@ type mind struct {
 	toll    int32     // places it looked at for its last way, or would
 	unsure  bool      // whether it may go that way, until others have been asked
 	want    steering
+	slides  gait      // to the side, after it has circled
 	told    bid       // by its rider
 	tells   bid       // its mount
 	since   uint64    // when it chose way, or stopped
@@ -208,6 +209,7 @@ func (t *thought) think() {
 		t.bends(m.mind.rule)
 	}
 	if !t.follows() {
+		t.slide()
 		t.steer()
 	}
 	t.turnHead()
@@ -231,6 +233,7 @@ func (t *thought) steer() {
 		if !t.safe(&t.gait) {
 			t.gait.ahead, t.gait.side = float64(speed), 0
 		}
+		m.mind.slides = gait{side: t.gait.side, pace: speed}
 	case w.hopping:
 		t.gait.ahead, t.gait.pace = float64(speed), speed
 		w.hopping = !t.legs().OnGround && (m.fluids.Water <= 0 || m.fluids.EyesWet)
@@ -246,6 +249,25 @@ func (t *thought) steer() {
 		if t.blocked(d) {
 			t.gait.jump, w.hopping = true, true
 		}
+	}
+}
+
+const (
+	slideEases = 0.98 // share of the way to the side that is left after a tick
+	slideEnds  = 0.001
+)
+
+// slide keeps a being that has circled going to the same side, less and less, whatever else it does.
+func (t *thought) slide() {
+	x := &t.m.mind.slides
+	if x.side == 0 {
+		return
+	}
+	if x.side *= slideEases; math.Abs(x.side) < slideEnds {
+		x.side = 0
+	}
+	if t.gait.side = x.side; t.gait.pace == 0 {
+		t.gait.pace = x.pace
 	}
 }
 
@@ -425,6 +447,33 @@ func (t *thought) walk(to geom.Vec3, pace float64, reach int32) bool {
 	return found
 }
 
+// foothold returns where a way begins: in the block that the middle of a being is in. A wide one that has nothing below that begins where one
+// of its corners stands, and one that is too close to a wall on the side of its lowest corner.
+func (t *thought) foothold(who *path.Walker) geom.BlockPos {
+	b, f := t.legs(), t.w.paths
+	at := geom.Vec3{X: b.Pos.X, Y: b.Pos.Y + 0.5, Z: b.Pos.Z}
+	from, half := blockAt(at), float64(b.Size.Width)/2
+	if half <= 0.5 {
+		return from
+	}
+	if b.OnGround && f.Kind(from) == path.Open {
+		for i := range 4 {
+			p := blockAt(geom.Vec3{X: at.X + half*float64(i/2*2-1), Y: at.Y, Z: at.Z + half*float64(i%2*2-1)})
+			if f.Stands(p) {
+				from = p
+				break
+			}
+		}
+	}
+	low := blockAt(geom.Vec3{X: at.X - half, Y: at.Y, Z: at.Z - half})
+	for _, p := range [...]geom.BlockPos{from, {X: low.X, Y: from.Y, Z: from.Z}, {X: from.X, Y: from.Y, Z: low.Z}, low} {
+		if f.Fits(who, p) {
+			return p
+		}
+	}
+	return from
+}
+
 func (t *thought) finds(to geom.Vec3, pace float64, reach int32) bool {
 	if t.glides(to) {
 		return t.glide(to, pace, reach)
@@ -434,8 +483,7 @@ func (t *thought) finds(to geom.Vec3, pace float64, reach int32) bool {
 		return false // nobody turns around in the air
 	}
 	who, corner := t.walker(), geom.Vec3{X: t.inset() - 0.5, Z: t.inset() - 0.5}
-	from := blockAt(geom.Vec3{X: b.Pos.X - corner.X, Y: b.Pos.Y + 0.5, Z: b.Pos.Z - corner.Z})
-	from = f.Surface(from)
+	from := f.Surface(t.foothold(who))
 	limit := t.sight()
 	m.way, m.at, m.pace = m.way[:0], 0, pace
 	var found bool
@@ -468,8 +516,9 @@ func (t *thought) follow() {
 	center := func(p geom.BlockPos) geom.Vec3 {
 		return geom.Vec3{X: float64(p.X) + inset, Y: float64(p.Y), Z: float64(p.Z) + inset}
 	}
-	at := center(next)
-	if math.Abs(b.Pos.X-at.X) < near && math.Abs(b.Pos.Z-at.Z) < near && math.Abs(b.Pos.Y-at.Y) < 1 {
+	at, mid := center(next), middle(next)
+	// The middle of the block counts, also for those who are so wide that they aim at its corner.
+	if math.Abs(b.Pos.X-mid.X) < near && math.Abs(b.Pos.Z-mid.Z) < near && math.Abs(b.Pos.Y-at.Y) < 1 {
 		if m.at++; !t.walking() {
 			return
 		}

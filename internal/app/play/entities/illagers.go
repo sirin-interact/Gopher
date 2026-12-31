@@ -25,13 +25,12 @@ const (
 	patrolNear    = 10.0 // blocks to a target or a goal
 	patrolFar     = 500  // blocks to the next goal, at most
 	patrolCompany = 16
-	patrolLags    = 8   // blocks to the closest other one from which on a captain waits
-	patrolGathers = 100 // ticks that the others may appear later
 	patrolStep    = 10.0
+	patrolTurn    = 16.87 // degrees to the right of the straight way, so that they walk in a bow
 	patrolStray   = 8
-	patrolPause   = 200 // ticks without a way
-	patrolLeads   = 0.7
-	patrolFollows = 0.595
+	patrolPause   = 200 // ticks without a way, and before the first step
+	patrolLeads   = 0.595
+	patrolFollows = 0.7
 	patrolRaids   = 1
 	patrolGrowl   = 50 // one of so many looks at a target that is too far away
 )
@@ -73,7 +72,7 @@ func forge(s *Entities, st item.Stack, harsh float32) item.Stack {
 // illagerSpecies is what those have in common who have crossed arms.
 func illagerSpecies(voice string, sight float64, hunts, goals []goal) *species {
 	k := monster(voice, hunts, nil)
-	k.goals = append(goals, raiderPatrols(4), onlyWhen(raiderIdles, stroll(8, 0.6)), watches(9, sight), watches(10, 8), glances(10))
+	k.goals = append(goals, raiderPatrols(4), strolls(8, 0.6, 2*strollOdds), watches(9, sight), watches(10, 8), glances(10))
 	k.nature = func() nature { return &Raider{} }
 	return k.raids(raiderActs)
 }
@@ -81,7 +80,15 @@ func illagerSpecies(voice string, sight float64, hunts, goals []goal) *species {
 // raids adds what holds for everybody who takes part in raids.
 func (k *species) raids(act func(*thought)) *species {
 	k.act, k.stays, k.spares = act, raiderStays, raiderSpares
+	at := slices.IndexFunc(k.goals, func(g goal) bool { return g.name == patrolGoal })
+	k.goals = slices.Insert(k.goals, at, raiderRejoices(k.goals[at].rank))
 	return k
+}
+
+// raiderRejoices keeps raiders who have won where their way ends.
+func raiderRejoices(rank int8) goal {
+	wins := func(t *thought) bool { return RaiderOf(t.e).Cheers && t.prey() == nil }
+	return goal{name: "raider_celebration", rank: rank, uses: walks, begin: func(t *thought) bool { return wins(t) && !t.walking() }, stay: wins}
 }
 
 func raiderHunts(rank int8) []goal {
@@ -108,9 +115,6 @@ func patrolling(e *entity.Entity) bool {
 func raiderMarches(t *thought) bool { return RaiderOf(t.e).marches() }
 
 func raiderFights(t *thought) bool { return RaiderOf(t.e).Active }
-
-// raiderIdles reports whether a raider may stroll. A captain waits for its patrol where it is.
-func raiderIdles(t *thought) bool { return !raiderMarches(t) || !RaiderOf(t.e).Leads }
 
 // raiderStays keeps those who have been in a raid until they are loaded again.
 func raiderStays(m *Mob) bool { return m.Nature.(interface{ raider() *Raider }).raider().held }
@@ -238,11 +242,20 @@ func raiderHoldsGround(rank int8) goal {
 	}}
 }
 
+const patrolGoal = "raider_long_distance_patrol"
+
 // raiderPatrols leads a raider step by step to where its patrol or raid goes.
 func raiderPatrols(rank int8) goal {
-	return goal{name: "raider_long_distance_patrol", rank: rank, uses: walks, begin: func(t *thought) bool {
+	return goal{name: patrolGoal, rank: rank, uses: walks, begin: func(t *thought) bool {
 		x, m := RaiderOf(t.e), &t.m.mind
 		if !x.Active && (!x.Patrols || len(t.e.Riders) > 0) || t.e.Vehicle != 0 && !(x.Active && t.mount != nil) || t.prey() != nil {
+			return false
+		}
+		if !x.Active && t.closest(patrolCompany, patrolCompany, raiderComrade) == nil {
+			t.plan(deed{do: raiderGivesUp})
+			return false
+		}
+		if !x.Active && t.e.Age < patrolPause {
 			return false
 		}
 		if m.calm > 0 {
@@ -250,29 +263,24 @@ func raiderPatrols(rank int8) goal {
 			return false
 		}
 		there := x.Goal != nil && math.Hypot(float64(x.Goal.X)+0.5-t.b.Pos.X, float64(x.Goal.Z)+0.5-t.b.Pos.Z) < patrolNear
-		waits := x.Goal == nil || there
-		if waits && m.dice.below(huntOdds) != 0 || !t.mayLook() {
+		if !x.Active && x.Leads && (there || x.Goal == nil) {
+			t.plan(deed{do: raiderChoosesGoal})
 			return false
 		}
-		if !x.Active && t.closest(patrolCompany, patrolCompany, raiderComrade) == nil {
-			if t.e.Age >= patrolGathers {
-				t.plan(deed{do: raiderGivesUp})
-			}
+		if x.Goal == nil || x.Active && there || !t.mayLook() {
 			return false
 		}
-		if x.marches() && x.Leads {
-			t.plan(deed{do: raiderGuides, n: float32(switched(there))})
-		}
-		if waits || x.marches() && x.Leads && t.closest(patrolLags, patrolLags, raiderComrade) == nil {
-			return false
-		}
-		pace := patrolFollows
+		pace, to := patrolFollows, geom.Vec3{}
 		if x.Active {
-			pace = patrolRaids
-		} else if x.Leads {
-			pace = patrolLeads
+			pace, to = patrolRaids, t.towardsGoal(*x.Goal)
+		} else {
+			to = t.marchesTo(*x.Goal)
+			if x.Leads {
+				pace = patrolLeads
+				t.plan(deed{do: raiderGuides, at: to})
+			}
 		}
-		if t.leave(t.towardsGoal(*x.Goal), pace) {
+		if t.leave(to, pace) {
 			return true
 		}
 		if !t.looked {
@@ -293,6 +301,16 @@ func (t *thought) towardsGoal(goal geom.BlockPos) geom.Vec3 {
 	return middle(t.w.paths.Ground(blockAt(plus(t.b.Pos, d)), patrolStep))
 }
 
+// marchesTo returns the ground a whole step from a being, also if the place is closer than that.
+func (t *thought) marchesTo(goal geom.BlockPos) geom.Vec3 {
+	d := geom.Vec3{X: float64(goal.X) + 0.5 - t.b.Pos.X, Z: float64(goal.Z) + 0.5 - t.b.Pos.Z}
+	if n := math.Hypot(d.X, d.Z); n > 0 {
+		sin, cos := math.Sincos(patrolTurn * math.Pi / 180)
+		d.X, d.Z = (d.X*cos-d.Z*sin)/n*patrolStep, (d.Z*cos+d.X*sin)/n*patrolStep
+	}
+	return middle(t.w.paths.Ground(blockAt(plus(t.b.Pos, d)), patrolStep))
+}
+
 func raiderComrade(o *entity.Entity, _ *Mob) bool {
 	x := RaiderOf(o)
 	return x != nil && !x.Active
@@ -301,16 +319,18 @@ func raiderComrade(o *entity.Entity, _ *Mob) bool {
 // raiderGivesUp ends the patrol of somebody who is alone.
 func raiderGivesUp(_ *Entities, e *entity.Entity, _ *Mob, _ *deed) { RaiderOf(e).Patrols = false }
 
-// raiderGuides tells everybody around a captain where to go. It chooses another goal once they are there.
+// raiderChoosesGoal gives a captain another place to go to.
+func raiderChoosesGoal(s *Entities, e *entity.Entity, _ *Mob, _ *deed) {
+	at := blockAt(e.Body.Pos)
+	RaiderOf(e).Goal = &geom.BlockPos{X: at.X + s.rand.Int32N(2*patrolFar) - patrolFar, Y: at.Y, Z: at.Z + s.rand.Int32N(2*patrolFar) - patrolFar}
+}
+
+// raiderGuides tells everybody around a captain where its next step leads.
 func raiderGuides(s *Entities, e *entity.Entity, _ *Mob, d *deed) {
-	x, r := RaiderOf(e), s.roomOf(e)
-	if x.Goal == nil || d.n > 0 {
-		at := blockAt(e.Body.Pos)
-		x.Goal = &geom.BlockPos{X: at.X + s.rand.Int32N(2*patrolFar) - patrolFar, Y: at.Y, Z: at.Z + s.rand.Int32N(2*patrolFar) - patrolFar}
-	}
+	r, step := s.roomOf(e), blockAt(d.at)
 	r.ents.InBox(entity.Grow(e.Body.Box(), patrolCompany, patrolCompany, patrolCompany), func(o *entity.Entity) bool {
 		if m, ok := o.Logic.(*Mob); ok && o != e && !m.Dead() && raiderComrade(o, m) && !RaiderOf(o).Leads {
-			RaiderOf(o).Patrols, RaiderOf(o).Goal = true, x.Goal
+			RaiderOf(o).Patrols, RaiderOf(o).Goal = true, &step
 		}
 		return true
 	})

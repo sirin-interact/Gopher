@@ -178,7 +178,7 @@ func (s *Entities) Rewrite(e *entity.Entity, c *nbt.Compound) error {
 	}
 	if was, ok := e.Logic.(*Mob); ok {
 		now := fresh.Logic.(*Mob)
-		now.mind, now.clings = was.mind, was.clings
+		now.mind, now.clings, now.seated = was.mind, was.clings, was.seated
 		switch x := now.Nature.(type) { // what no file has
 		case busy:
 			now.Nature = x.renewed(s, was.Nature)
@@ -206,7 +206,8 @@ func (s *Entities) Rewrite(e *entity.Entity, c *nbt.Compound) error {
 	led, _ := e.Extra.Get(savedLead)
 	e.Logic, e.Extra, e.Tags, e.Alight = fresh.Logic, fresh.Extra, fresh.Tags, fresh.Alight
 	if m, ok := e.Logic.(*Mob); ok {
-		if _, ok := m.Nature.(busy); ok {
+		switch m.Nature.(type) {
+		case busy, sitter:
 			m.Nature.show(s, e)
 		}
 	}

@@ -72,7 +72,7 @@ func TestInventories(t *testing.T) {
 		if err != nil || own == noShelf {
 			t.Fatalf("inventory of a player: %d, %v", own, err)
 		}
-		if info, _ := core.InvInfo(own); info.Kind != "PLAYER" || info.Size != 41 || info.Holder != c.id {
+		if info, _ := core.InvInfo(own); info.Kind != "PLAYER" || info.Size != 43 || info.Holder != c.id {
 			t.Errorf("info %+v", info)
 		}
 		if err := core.PlayerSetInvItem(c.id, 40, r.stones(7)); err != nil {
@@ -80,6 +80,12 @@ func TestInventories(t *testing.T) {
 		}
 		if it, _ := core.InvGet(own, 40); it != r.stones(7) {
 			t.Errorf("the off hand holds %v", it)
+		}
+		if err := core.InvSet(own, 42, r.stones(4)); err != nil {
+			t.Error(err)
+		}
+		if it, _ := core.PlayerInvItem(c.id, 42); it != r.stones(4) {
+			t.Errorf("the last extra slot holds %v", it)
 		}
 		if again, _ := core.EntityInventory(c.id, carried); again != own {
 			t.Error("the same inventory has two numbers")
@@ -248,7 +254,7 @@ func TestViews(t *testing.T) {
 	})
 }
 
-// TestWindowOfPlayer opens the 41 slots of a player in rows of nine.
+// TestWindowOfPlayer opens the 43 slots of a player in rows of nine.
 func TestWindowOfPlayer(t *testing.T) {
 	r := newRig(t)
 	c, other := r.join("Steve"), r.join("Alex")

@@ -196,6 +196,12 @@ func (s *Entities) departs(e *entity.Entity) *departure {
 	return nil
 }
 
+// quits reports whether others hear right now that a player leaves. Its file is written already, so it gives nothing away any more.
+func (s *Entities) quits(p *Player) bool {
+	d := s.departs(p.Entity)
+	return d != nil && d.why == entity.Quit
+}
+
 // followed returns what an entity has become in another level if a plugin has just sent it there, or else the entity itself.
 func (s *Entities) followed(e *entity.Entity) *entity.Entity {
 	if e.Removed == entity.ChangedWorld {

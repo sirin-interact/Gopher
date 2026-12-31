@@ -62,6 +62,9 @@ type Nautilus struct {
 
 func (x *Nautilus) shares() bool { return true }
 
+// divide is called when a nautilus has died. It tells its owner.
+func (x *Nautilus) divide(s *Entities, e *entity.Entity) { x.mourned(s, e) }
+
 func (x *Nautilus) load(_ *Entities, _ *entity.Entity, c *nbt.Compound) { x.Tame.load(c) }
 func (x *Nautilus) save(_ *Entities, c *nbt.Compound)                   { x.Tame.save(c) }
 
@@ -109,9 +112,10 @@ func nautilusLike(voice string, charge float64, prey *[]registry.ID) *species {
 		},
 		hooks: hooks{
 			roams: swims, cruise: nautilusCruise, moves: nautilusMoves, uses: nautilusUses, sound: nautilusSound(voice), shrill: voice == "nautilus", clings: true,
-			balks:  func(_ *Entities, _ *entity.Entity, m *Mob) bool { return m.mind.target != 0 },
-			spares: func(t *thought, _ *entity.Entity) bool { return t.m.Baby() || t.m.Nature.(*Nautilus).owned() },
-			wears:  func(m *Mob, slot uint8) bool { return nautilusGears(m) && (slot == Saddle || slot == BodyArmor) },
+			balks:   func(_ *Entities, _ *entity.Entity, m *Mob) bool { return m.mind.target != 0 },
+			wounded: func(_ *Entities, _ *entity.Entity, m *Mob, h *Hit) { m.Nature.(*Nautilus).remembers(m, h) },
+			spares:  func(t *thought, _ *entity.Entity) bool { return t.m.Baby() || t.m.Nature.(*Nautilus).owned() },
+			wears:   func(m *Mob, slot uint8) bool { return nautilusGears(m) && (slot == Saddle || slot == BodyArmor) },
 			rides: &riding{
 				holds: func(_ *Entities, _ *Player, _ *entity.Entity, m *Mob) bool {
 					return nautilusGears(m) && m.Gear[Saddle].Count > 0
@@ -365,6 +369,7 @@ func nautilusUses(s *Entities, c *click) (done, swings bool) {
 				if s.rand.IntN(nautilusTames) != 0 || !s.befriend(c.e, m, c.p) {
 					s.emit(c.e, "TAMING_FAILED")
 				} else {
+					x = c.e.Logic.(*Mob).Nature.(*Nautilus) // which may have been rewritten
 					x.home, x.homed = c.e.Body.Pos, true
 				}
 				return true, true
