@@ -736,6 +736,29 @@ func TestHalvesLeaveWhatIsInTheirWay(t *testing.T) {
 	})
 }
 
+// A piston breaks a torch in every tick when a listener puts another one there at once. The tick has to end all the same.
+func TestPistonTriesOnceInATick(t *testing.T) {
+	const ticks = 4
+	s, x := rudely(t, usualVersion(t))
+	at, broken := p3(1, 1, 0), 0
+	s.put(at, "torch")
+	x.do = func(what string, where Place, _ *entity.Entity) {
+		if what == "Ousting" {
+			broken++
+		} else if what == "Pop" && where.Pos == at && broken < 100 {
+			s.put(at, "torch")
+		}
+	}
+	s.put(p3(0, 1, 0), "piston[facing=east]")
+	s.put(p3(-1, 1, 0), "redstone_block")
+	if s.run(ticks); broken < 2 || broken > ticks {
+		t.Errorf("a piston breaks %d torches in %d ticks", broken, ticks)
+	}
+	x.do = nil
+	s.run(ticks)
+	s.expect(at, "piston_head[facing=east]")
+}
+
 // TestFireInAFrameThatChanged: who refuses a portal may take the fire away.
 func TestFireInAFrameThatChanged(t *testing.T) {
 	eachVersion(t, func(t *testing.T, d *registry.Data) {
