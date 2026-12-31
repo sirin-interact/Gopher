@@ -25,6 +25,8 @@ type species struct {
 	calls        int32   // ticks between two calls, at least
 	heels        float64 // pace on a lead, 0 for 1, below that it goes its own ways until the lead pulls
 	worth        int32   // experience for whoever kills it
+	neck         float32 // degrees that its head may be away from its body on the move, 0 for the usual
+	recalls      int32   // half ticks that it hunts whom it does not see, 0 for the usual
 	food         []registry.ID
 	diet         key.Key // tag of food
 

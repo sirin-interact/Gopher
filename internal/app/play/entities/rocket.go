@@ -115,6 +115,11 @@ func (s *Entities) ignites(e *entity.Entity, x *Projectile) {
 		if !s.env.Listener.Striking(e, &h) || !s.in(r, e) {
 			continue
 		}
+		if h.Entity != nil {
+			if edit(e, func(b *entity.Body) { b.Vel = d.speed }); s.dodges(h.Entity, e, x) {
+				continue
+			}
+		}
 		if h.Entity == nil && s.feeling != nil {
 			if s.feeling.Strike(r.Level, h.Block, h.Face, h.At, e); !s.in(r, e) {
 				break

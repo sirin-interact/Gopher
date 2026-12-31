@@ -1,6 +1,7 @@
 package entities
 
 import (
+	"cmp"
 	"math"
 	"slices"
 
@@ -396,7 +397,8 @@ func (t *thought) turnHead() {
 		}
 	}
 	if t.walking() {
-		b.HeadYaw = b.Rot.Yaw + min(max(between180(b.HeadYaw-b.Rot.Yaw), -mostHeadTurn), mostHeadTurn)
+		most := cmp.Or(m.kind.neck, mostHeadTurn)
+		b.HeadYaw = b.Rot.Yaw + min(max(between180(b.HeadYaw-b.Rot.Yaw), -most), most)
 	}
 }
 
