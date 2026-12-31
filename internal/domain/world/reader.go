@@ -49,6 +49,20 @@ func (r *Reader) Get(p geom.BlockPos) (registry.State, bool) {
 	return c.Get(p.X, p.Y, p.Z), true
 }
 
+// Hollow reports whether the section of a block holds nothing but air, as everything above and below the world does. It is false
+// where that is not known: in chunks that are not loaded, and for other kinds of blocks.
+func (r *Reader) Hollow(p geom.BlockPos) bool {
+	if r.world == nil {
+		return false
+	}
+	c := r.column(p.Chunk())
+	if c == nil {
+		return false
+	}
+	rel := uint32(p.Y - r.world.minY)
+	return rel >= r.world.height || c.Sec[rel>>4+1].NonAir == 0
+}
+
 // Dry reports whether there is certainly no fluid between two corners. It looks at whole sections, so it is false for some more places.
 func (r *Reader) Dry(from, to geom.BlockPos) bool {
 	if r.world == nil {

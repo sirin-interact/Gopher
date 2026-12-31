@@ -12,6 +12,7 @@ type Shapes struct {
 	ground []ground // by block
 	fluids []liquid // by index into Data.Fluids
 	dams   []bool   // states that currents do not flow through, by state
+	thin   bool     // nothing that counts as air is in the way of anything
 }
 
 type obstacle struct {
@@ -87,6 +88,7 @@ func NewShapes(d *registry.Data) *Shapes {
 		}
 	}
 	_, named := d.TagsOf(blocks)["minecraft:blocks_fluid_flow"]
+	s.thin = true
 	for i := range d.States {
 		info := &d.States[i]
 		if s.dams[i] = info.Flags&registry.Solid != 0; named {
@@ -109,6 +111,9 @@ func NewShapes(d *registry.Data) *Shapes {
 			o.kind = cube
 		default:
 			o.kind = boxes
+		}
+		if info.Flags&registry.Air != 0 && o.kind != passable {
+			s.thin = false
 		}
 		switch {
 		case o.kind == passable:

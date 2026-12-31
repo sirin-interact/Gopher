@@ -5,6 +5,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
 // Strike is where a straight way ends at something solid.
@@ -24,9 +25,18 @@ func (s *Space) Trace(from, to geom.Vec3) (Strike, bool) {
 	start, end := add(from, scale(d, -margin)), add(to, scale(d, margin))
 	p := blockAt(start)
 	x, y, z := newWalk(start.X, end.X), newWalk(start.Y, end.Y), newWalk(start.Z, end.Z)
+	// The reader finds the chunk of a block once and not for each block, and through sections of air the ray goes without a look
+	// at any of their blocks.
+	blocks := world.ReaderOf(s.Blocks)
+	section, hollow := geom.BlockPos{X: math.MinInt32}, false
 	for range longest {
-		if hit, ok := s.strike(from, to, d, p); ok {
-			return hit, true
+		if in := (geom.BlockPos{X: p.X >> 4, Y: p.Y >> 4, Z: p.Z >> 4}); in != section {
+			section, hollow = in, s.shapes.thin && blocks.Hollow(p)
+		}
+		if !hollow {
+			if hit, ok := s.strike(&blocks, from, to, d, p); ok {
+				return hit, true
+			}
 		}
 		switch {
 		case x.next > 1 && y.next > 1 && z.next > 1:
@@ -62,8 +72,8 @@ func newWalk(from, to float64) walk {
 	return walk{next: math.Inf(1)}
 }
 
-func (s *Space) strike(from, to, d geom.Vec3, p geom.BlockPos) (Strike, bool) {
-	state, ok := s.Blocks.Get(p)
+func (s *Space) strike(blocks *world.Reader, from, to, d geom.Vec3, p geom.BlockPos) (Strike, bool) {
+	state, ok := blocks.Get(p)
 	if !ok || s.shapes.states[state].kind == passable {
 		return Strike{}, false
 	}
