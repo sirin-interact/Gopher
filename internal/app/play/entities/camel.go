@@ -64,13 +64,7 @@ func camelHuskKind() *species {
 	k := camelKind()
 	k.voice, k.diet, k.breeds, k.gills, k.spawns = "camel_husk", "minecraft:camel_husk_food", false, true, nil // husks bring it
 	k.clings = true
-	uses := steedUses(steedWays{meals: camelHuskMeals[:], wild: true})
-	k.uses = func(s *Entities, c *click) (done, swings bool) {
-		if s.ownEgg(c) && s.modernMounts(c.e) {
-			return true, false
-		}
-		return uses(s, c)
-	}
+	k.uses = steedUses(steedWays{meals: camelHuskMeals[:], wild: true, bars: func(*Entities, *entity.Entity) bool { return true }})
 	k.sound, k.balks = mountSound("camel_husk", "", horseLoud), monsterRides
 	return k
 }

@@ -36,6 +36,7 @@ type species struct {
 	gills    bool // never drowns
 	burns    bool // in the sun
 	breeds   bool
+	woos     bool // it falls in love, but has no young
 	flutters bool // falls slowly
 	slips    bool // berry bushes do not hold it
 	lifeless bool // does nothing by itself, such as a mannequin
