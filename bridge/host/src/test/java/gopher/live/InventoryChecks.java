@@ -533,6 +533,35 @@ final class InventoryChecks {
         inventory.clear();
     }
 
+    public static void addingALiveInputCanReopenAnEarlierSlot() {
+        Inventory chest = Bukkit.createInventory(null, 9);
+        chest.setItem(0, stones(64));
+        chest.setItem(1, stones(7));
+        ItemStack input = chest.getItem(0);
+        ItemStack other = chest.getContents()[0];
+
+        holds(chest.addItem(input).isEmpty(), "the remainder fits back in the first slot");
+        same(14, input.getAmount());
+        same(14, other.getAmount());
+        same(14, chest.getItem(0).getAmount());
+        same(64, chest.getItem(1).getAmount());
+        same(null, chest.getItem(2));
+        other.setAmount(2);
+        same(2, input.getAmount());
+        same(14, chest.getItem(0).getAmount());
+    }
+
+    public static void splittingALiveInputCanReopenItsOwnSlot() {
+        Inventory chest = Bukkit.createInventory(null, 9);
+        chest.setItem(0, stones(65));
+        ItemStack input = chest.getItem(0);
+        holds(chest.addItem(input).isEmpty(), "all items fit");
+        same(2, input.getAmount());
+        same(stones(2), chest.getItem(0));
+        same(stones(64), chest.getItem(1));
+        same(null, chest.getItem(2));
+    }
+
     public static void transfersAdjustTheOldStackBeforeReplacingIt() {
         Inventory chest = Bukkit.createInventory(null, 9);
         chest.setItem(0, stones(4));

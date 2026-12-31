@@ -54,6 +54,9 @@ void startOfflineClientVerification(com.mojang.authlib.GameProfile) = Logins.adm
 in net.minecraft.SystemReport
 void ignoreErrors(java.lang.String, java.lang.Runnable) = Handles.nothing
 
+# Plugins add the libraries that they fetch themselves to it.
+parent org.bukkit.plugin.java.PluginClassLoader gopher.relink.LibraryClasses
+
 # BungeeCord sends what it knows of a player in place of the host.
 in net.minecraft.network.protocol.handshake.ClientIntentionPacket
 number 1024 32767

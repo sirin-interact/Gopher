@@ -6,7 +6,7 @@ import java.net.URL;
 import java.net.URLClassLoader;
 
 /** Plugins that fetch their libraries themselves look for this class by its name, and add them to the loader in its field. */
-public abstract class PaperPluginClassLoader extends URLClassLoader implements ConfiguredPluginClassLoader {
+public abstract class PaperPluginClassLoader extends LibraryClasses implements ConfiguredPluginClassLoader {
     static {
         registerAsParallelCapable();
     }

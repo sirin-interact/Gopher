@@ -399,8 +399,8 @@ public final class Relinker {
                     }
                 } else if (entry instanceof MemberRefEntry member) {
                     changed |= ApiNames.isApi(member.owner().asInternalName()) ? needsWork(member)
-                            : readsHandle(member) || makesLoader(member) || isOfficialTick(member) || looksForNames(member)
-                                    || asksJava(member) || hasInternals && contextPipeline(member);
+                            : makesLoader(member) || isOfficialTick(member) || looksForNames(member) || asksJava(member)
+                                    || hasInternals && (readsHandle(member) || contextPipeline(member));
                 } else if (entry instanceof Utf8Entry text) { // also those that only read a field of this type
                     enumSet |= text.stringValue().contains(ENUM_SET);
                 }
@@ -412,15 +412,6 @@ public final class Relinker {
             if (changed || formerEnums && enums) {
                 adapted.add(path);
             }
-        }
-
-        /** What an item stack holds is no field here, so the instructions that read it have to change. */
-        private boolean readsHandle(MemberRefEntry member) {
-            String owner = member.owner().asInternalName();
-            boolean direct = owner.equals(CRAFT_STACK) && member.name().equalsString(HANDLE);
-            boolean reflected = owner.equals(FIELD) && member.name().equalsString("get")
-                    || owner.equals(LOOKUP) && GETTERS.contains(member.name().stringValue());
-            return (direct || reflected) && hasInternals;
         }
 
         /** What a plugin loads in its own way may read the same field. */
@@ -639,13 +630,25 @@ public final class Relinker {
         return true;
     }
 
+    /** What an item stack holds is no field here, so the instructions that read it have to change. */
+    private static boolean readsHandle(MemberRefEntry member) {
+        String owner = member.owner().asInternalName();
+        return owner.equals(CRAFT_STACK) && member.name().equalsString(HANDLE) || owner.equals(FIELD) && member.name().equalsString("get")
+                || owner.equals(LOOKUP) && GETTERS.contains(member.name().stringValue());
+    }
+
     /** A class that a plugin loads on its own, with nothing but the ways to what an item stack holds changed. */
     static byte[] withHandles(byte[] classFile, ClassHierarchyResolver hierarchy) {
-        if (!ConstantPool.mentions(classFile, "CraftItemStack") || !ConstantPool.mentions(classFile, HANDLE)) {
+        if (!ConstantPool.mentions(classFile, "/CraftItemStack") && !ConstantPool.mentions(classFile, FIELD) && !ConstantPool.mentions(classFile, LOOKUP)) {
             return classFile;
         }
         ClassFile files = ClassFile.of(ClassFile.ClassHierarchyResolverOption.of(hierarchy));
-        return files.transformClass(files.parse(classFile), ClassTransform.transformingMethodBodies((code, element) -> {
+        ClassModel model = files.parse(classFile);
+        boolean concernsUs = false;
+        for (PoolEntry entry : model.constantPool()) {
+            concernsUs |= entry instanceof MemberRefEntry member && readsHandle(member);
+        }
+        return !concernsUs ? classFile : files.transformClass(model, ClassTransform.transformingMethodBodies((code, element) -> {
             boolean done = switch (element) {
                 case FieldInstruction access -> rewriteHandle(code, access);
                 case InvokeInstruction call when call.opcode() == Opcode.INVOKEVIRTUAL -> rewriteLookup(code,
