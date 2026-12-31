@@ -6,6 +6,7 @@ import java.util.List;
 /** Writes binary NBT. */
 public final class NbtWriter {
     private static final int MAX_STRING = 65535;
+    private static final ThreadLocal<NbtWriter> NETWORK = ThreadLocal.withInitial(NbtWriter::new);
 
     private byte[] buffer = new byte[256];
     private int size;
@@ -14,11 +15,21 @@ public final class NbtWriter {
 
     /** The form used in packets and on the bridge, where the root has no name. */
     public static byte[] network(Object value) {
-        NbtWriter writer = new NbtWriter();
-        int kind = Nbt.kind(value);
-        writer.writeByte(kind);
-        writer.payload(kind, value, 0);
-        return Arrays.copyOf(writer.buffer, writer.size);
+        NbtWriter writer = NETWORK.get();
+        if (writer.size != 0) {
+            // Iterating a caller's list may start another write on the same thread.
+            writer = new NbtWriter();
+        }
+        byte[] small = writer.buffer;
+        try {
+            int kind = Nbt.kind(value);
+            writer.writeByte(kind);
+            writer.payload(kind, value, 0);
+            return Arrays.copyOf(writer.buffer, writer.size);
+        } finally {
+            writer.size = 0;
+            writer.buffer = small;
+        }
     }
 
     /** The form used in files, where the root has an empty name. */
