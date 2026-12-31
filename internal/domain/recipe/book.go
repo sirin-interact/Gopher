@@ -42,6 +42,11 @@ type Cooking struct {
 	Ticks      int32
 }
 
+// inputs returns the items that may be cooked, whatever their components are.
+func (r *Cooking) inputs() Ingredient {
+	return union([]Ingredient{(&Choice{Items: r.Input, Exact: r.Exact}).all()})
+}
+
 // Cutting is one choice of a stonecutter.
 type Cutting struct {
 	Name   key.Key
@@ -153,8 +158,7 @@ func (b *Book) indexCooking() {
 		b.cooking[i] = map[registry.ID][]*Cooking{}
 	}
 	for _, o := range b.ovens {
-		all := Choice{Items: o.Input, Exact: o.Exact}
-		for _, id := range union([]Ingredient{all.all()}) {
+		for _, id := range o.inputs() {
 			b.cooking[o.at][id] = append(b.cooking[o.at][id], o.Cooking)
 		}
 	}

@@ -231,13 +231,33 @@ func (b *Book) AddTransmute(name key.Key, input, material Choice, result Result)
 func (b *Book) enter(e *Entry) {
 	b.keep()
 	b.crafting = slices.Insert(b.crafting, 0, e)
+	b.file(e, func(list []*Entry) []*Entry { return slices.Insert(slices.Clone(list), 0, e) })
+}
+
+// file changes the lists that a crafting recipe belongs in. Each change makes a new list, because somebody may go through the old one.
+func (b *Book) file(e *Entry, change func([]*Entry) []*Entry) {
 	parts, known := e.crafter.ingredients()
 	if !known {
-		b.anyItem = slices.Insert(slices.Clone(b.anyItem), 0, e)
+		b.anyItem = change(b.anyItem)
+		return
 	}
-	for _, id := range union(parts) {
-		b.byItem[id] = slices.Insert(slices.Clone(b.byItem[id]), 0, e)
+	refile(b.byItem, union(parts), change)
+}
+
+// refile changes the lists of some items. Those that are empty then go.
+func refile[T any](index map[registry.ID][]*T, items Ingredient, change func([]*T) []*T) {
+	for _, id := range items {
+		if list := change(index[id]); len(list) > 0 {
+			index[id] = list
+		} else {
+			delete(index, id)
+		}
 	}
+}
+
+// without returns a list that lacks a recipe.
+func without[T any](r *T) func([]*T) []*T {
+	return func(list []*T) []*T { return slices.DeleteFunc(slices.Clone(list), func(x *T) bool { return x == r }) }
 }
 
 // Return brings back a recipe of the game that was removed.
@@ -247,8 +267,9 @@ func (b *Book) Return(name key.Key) error {
 	}
 	if b.first != nil {
 		if i := slices.IndexFunc(b.first.crafting, func(e *Entry) bool { return e.Name == name }); i >= 0 {
-			b.crafting = append(slices.Clone(b.crafting), b.first.crafting[i])
-			b.reindex()
+			e := b.first.crafting[i]
+			b.crafting = append(slices.Clone(b.crafting), e)
+			b.file(e, func(list []*Entry) []*Entry { return append(slices.Clone(list), e) })
 			return nil
 		}
 		if i := slices.IndexFunc(b.first.smithing, func(r Smithing) bool { return r.Name == name }); i >= 0 {
@@ -301,7 +322,7 @@ func (b *Book) AddCooking(at Station, r Cooking) error {
 	b.keep()
 	b.cooked[r.Name] = &r
 	b.ovens = slices.Insert(b.ovens, 0, oven{at, &r})
-	b.indexCooking()
+	refile(b.cooking[at], r.inputs(), func(list []*Cooking) []*Cooking { return slices.Insert(slices.Clone(list), 0, &r) })
 	return nil
 }
 
@@ -335,12 +356,27 @@ func (b *Book) Remove(name key.Key) bool {
 		return false
 	}
 	b.keep()
-	b.crafting = slices.DeleteFunc(b.crafting, func(e *Entry) bool { return e.Name == name })
-	b.cutting = slices.DeleteFunc(slices.Clone(b.cutting), func(r Cutting) bool { return r.Name == name })
+	b.crafting = slices.DeleteFunc(b.crafting, func(e *Entry) bool {
+		gone := e.Name == name
+		if gone {
+			b.file(e, without(e))
+		}
+		return gone
+	})
+	if slices.ContainsFunc(b.cutting, func(r Cutting) bool { return r.Name == name }) {
+		b.cutting = slices.DeleteFunc(slices.Clone(b.cutting), func(r Cutting) bool { return r.Name == name })
+	}
 	b.smithing = slices.DeleteFunc(b.smithing, func(r Smithing) bool { return r.Name == name })
-	b.ovens = slices.DeleteFunc(b.ovens, func(o oven) bool { return o.Name == name })
+	b.ovens = slices.DeleteFunc(b.ovens, func(o oven) bool {
+		gone := o.Name == name
+		if gone {
+			refile(b.cooking[o.at], o.inputs(), without(o.Cooking))
+		}
+		return gone
+	})
 	delete(b.cooked, name)
-	b.brews = brewsWith(b.brews, func(x key.Key) bool { return x != name })
-	b.reindex()
+	if len(brewsWith(b.brews, func(x key.Key) bool { return x == name })) > 0 {
+		b.brews = brewsWith(b.brews, func(x key.Key) bool { return x != name })
+	}
 	return true
 }
