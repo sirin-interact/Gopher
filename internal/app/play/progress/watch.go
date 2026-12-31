@@ -199,6 +199,9 @@ func (s *Service) lookInside(st *state) {
 	}
 	cleared := false // slots that become empty together, such as by a command, are one change
 	for i, x := range w.carried {
+		if !s.here(st) {
+			return
+		}
 		_, shown := st.screen.SlotOf(i)
 		found := opened && shown && !x.Empty()
 		if changed[i] && !s.carries(st, i, before[i], x) {
