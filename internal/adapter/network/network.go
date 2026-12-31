@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/netip"
 	"os"
@@ -270,6 +271,9 @@ func (n *Network) serve(ctx, attempt context.Context, tcp Socket, door port.Door
 	err := n.protected(func() (err error) {
 		ctx := attempt
 		remote, err := n.origin(ctx, tcp)
+		if errors.Is(err, errProxyHeader) {
+			n.warnSeldom("Nobody can join without a proxy, because proxies.proxy-protocol in paper-global.yml is on: %v", err)
+		}
 		if err == nil {
 			err = n.enter(remote.Addr())
 		}
@@ -334,14 +338,38 @@ func (n *Network) accept(ctx context.Context, conn Socket, tunnel Tunnel, remote
 	ctx, cancel := context.WithTimeout(ctx, n.loginLimit)
 	defer cancel()
 	session, err := n.Login.Accept(ctx, g, remote, door)
-	if refusal := (*login.Refusal)(nil); errors.As(err, &refusal) && refusal.Player != "" {
-		line := fmt.Sprintf("Disconnecting %s (%s): %v", refusal.Player, remote, err)
-		if n.HideAddrs {
-			line = strings.NewReplacer(remote.String(), hidden, conn.RemoteAddr().String(), hidden).Replace(line)
-		}
-		n.Log.Log(log.Info, line)
-	}
+	n.explain(remote, conn, err)
 	return session, err
+}
+
+// explain says in the log why somebody who has told a name does not get into the game.
+func (n *Network) explain(remote netip.AddrPort, conn net.Conn, err error) {
+	refusal, lost, line := (*login.Refusal)(nil), (*login.Lost)(nil), ""
+	switch {
+	case errors.As(err, &refusal) && refusal.Player != "":
+		line = fmt.Sprintf("Disconnecting %s (%s): %v", refusal.Player, remote, err)
+	case errors.As(err, &lost):
+		line = fmt.Sprintf("%s (%s) lost connection: %s", lost.Player, remote, plainly(lost.Err))
+	default:
+		return
+	}
+	if n.HideAddrs {
+		line = strings.NewReplacer(remote.String(), hidden, conn.RemoteAddr().String(), hidden).Replace(line)
+	}
+	n.Log.Log(log.Info, line)
+}
+
+// plainly has the words of the game for the usual ends of a connection.
+func plainly(err error) string {
+	switch {
+	case errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF), errors.Is(err, reset), errors.Is(err, cutOff):
+		return "Disconnected"
+	case errors.Is(err, context.Canceled):
+		return "Server closed"
+	case errors.Is(err, context.DeadlineExceeded):
+		return "Took too long to log in"
+	}
+	return err.Error()
 }
 
 // warnSeldom keeps a flood of connections from filling the log.
