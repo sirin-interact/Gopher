@@ -22,6 +22,7 @@ var drawings embed.FS
 type shape struct {
 	wide, tall, deep int32
 	from             int32   // how far above the bottom of the box the drawing begins, below 0 for one that goes further down
+	deeper           int32   // how far below the box its columns begin
 	settle           settle  // how the height of a building is found that comes to the ground
 	guests           []guest // mobs that wait in it
 	views            [4]view // by quarter
@@ -300,6 +301,8 @@ func (r *drawing) line(word, rest string) (err error) {
 		s.passes = append(s.passes, pass{loot: c})
 	case "from":
 		_, err = fmt.Sscan(rest, &s.from)
+	case "deeper":
+		_, err = fmt.Sscan(rest, &s.deeper)
 	case "height":
 		s.settle.mean = rest == "mean"
 		if !s.settle.mean {
@@ -480,7 +483,7 @@ func (d *drawn) place(j *job) {
 	cells := v.cells
 	low := b.Y0 + d.shape.from
 	for _, c := range v.below {
-		a.Pillar(b.X0+c[0], b.Y0-1, b.Z0+c[1], v.column, j.p.soft)
+		a.Pillar(b.X0+c[0], b.Y0-1-d.shape.deeper, b.Z0+c[1], v.column, j.p.soft)
 	}
 	var seeds [8]int64 // of what holds loot, in the order of the passes
 	if !d.shape.painted {
