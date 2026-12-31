@@ -146,29 +146,36 @@ func storageOf(class string) (func(*level, pos, state) entityData, func(*Blocks,
 		if d == nil {
 			return &plainData{}
 		}
-		if d.Machine != nil {
-			d.Machine.Read(saved)
-			return d
-		}
-		items, _ := saved.List("Items")
-		if own, ok := saved.Compound("item"); ok && d.single {
-			items = nbt.NewList(nbt.CompoundKind, own.Clone().Put("Slot", int8(0)))
-		}
-		d.Inventory.Read(items)
-		if last, ok := saved.Int32("last_interacted_slot"); ok {
-			d.last = min(max(last, -1), bookSlots-1) + 1
-		}
-		if table, ok := saved.String("LootTable"); ok {
-			d.table = key.Key(table)
-			d.seed, _ = saved.Int64("LootTableSeed")
-			if d.refill = loot.ReadRefill(saved, d.table, d.seed); d.refill != nil {
-				d.table = ""
-			}
-		}
-		d.cooldown, _ = saved.Int32("TransferCooldown")
+		d.read(saved)
 		return d
 	}
 	return fresh, read
+}
+
+// read replaces what is inside. Whoever holds the inventory or looks into it sees the new content.
+func (d *Storage) read(saved *nbt.Compound) {
+	d.Inventory.Watch(nil)
+	if d.fired = false; d.Machine != nil {
+		d.Machine.Read(saved)
+		return
+	}
+	items, _ := saved.List("Items")
+	if own, ok := saved.Compound("item"); ok && d.single {
+		items = nbt.NewList(nbt.CompoundKind, own.Clone().Put("Slot", int8(0)))
+	}
+	d.Inventory.Read(items)
+	d.last, d.table, d.seed, d.refill = 0, "", 0, nil
+	if last, ok := saved.Int32("last_interacted_slot"); ok {
+		d.last = min(max(last, -1), bookSlots-1) + 1
+	}
+	if table, ok := saved.String("LootTable"); ok {
+		d.table = key.Key(table)
+		d.seed, _ = saved.Int64("LootTableSeed")
+		if d.refill = loot.ReadRefill(saved, d.table, d.seed); d.refill != nil {
+			d.table = ""
+		}
+	}
+	d.cooldown, _ = saved.Int32("TransferCooldown")
 }
 
 func (d *Storage) Save(into *nbt.Compound) {

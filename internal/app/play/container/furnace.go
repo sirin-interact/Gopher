@@ -166,7 +166,7 @@ func (f *Furnace) ignite(r *recipe.Cooking) {
 	if f.Listener != nil {
 		have := f.Slots.Get(furnaceFuel)
 		var ok bool
-		if ticks, uses, ok = f.Listener.Burning(have, ticks); !ok || ticks <= 0 || f.Slots.Get(furnaceFuel) != have {
+		if ticks, uses, ok = f.Listener.Burning(have, ticks); !ok || ticks <= 0 || !item.Equal(f.Slots.Get(furnaceFuel), have) {
 			return
 		}
 	}
@@ -203,7 +203,7 @@ func (f *Furnace) finish(r *recipe.Cooking) {
 	if f.Listener != nil {
 		have := f.Slots.Get(furnaceInput)
 		var ok bool
-		if made, ok = f.Listener.Cooking(have, r.Name, made); !ok || !made.Empty() && !f.fits(made) || f.Slots.Get(furnaceInput) != have {
+		if made, ok = f.Listener.Cooking(have, r.Name, made); !ok || !made.Empty() && !f.fits(made) || !item.Equal(f.Slots.Get(furnaceInput), have) {
 			return
 		}
 	}
