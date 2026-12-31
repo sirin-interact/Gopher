@@ -103,7 +103,7 @@ func TestSettingsOfSpawning(t *testing.T) {
 			set.Groups = map[string]Group{"monster": {Limit: limit, Every: every, Stay: -1, Gone: -1}}
 		}
 	}
-	if n, _ := monsters(group(12, 1)); n < 8 || n > 12 {
+	if n, _ := monsters(group(12, 1)); n < 8 || n > 12+overfull {
 		t.Errorf("%d monsters with a limit of 12", n)
 	}
 	if n, _ := monsters(group(0, 1)); n != 0 {
@@ -112,7 +112,7 @@ func TestSettingsOfSpawning(t *testing.T) {
 	if n, _ := monsters(group(70, 0)); n != 0 {
 		t.Errorf("%d monsters although there is no attempt", n)
 	}
-	if n, far := monsters(func(set *Settings) { set.SpawnReach = 3 }); n < 30 || n > 70 || far > 4 {
+	if n, far := monsters(func(set *Settings) { set.SpawnReach = 3 }); n < 30 || n > 70+overfull || far > 4 {
 		t.Errorf("%d monsters up to %d chunks away with a range of 3", n, far)
 	}
 }

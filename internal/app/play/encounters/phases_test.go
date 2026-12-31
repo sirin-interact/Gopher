@@ -171,6 +171,20 @@ func TestDragonsOnTheirPerchGoOn(t *testing.T) {
 	})
 }
 
+// A dragon on its perch charges at the closest player whom it sees, not at a closer one who is hidden.
+func TestWhomDragonsChargeAt(t *testing.T) {
+	eachDragonLand(t, func(b *lab) {
+		b.fill(-20, 64, 30, 20, 80, 30, "bedrock")
+		b.join("Anna", at(0.5, 64, 40.5)) // behind the wall
+		b.join("Bert", at(0.5, 64, -99.5))
+		seen := b.join("Carl", at(0.5, 64, -87.5))
+		e := b.summon("ender_dragon", b.s.dragonLanding(b.land), "{DragonPhase:6}")
+		if b.pass(dragonWaits + 1); dragonPhase(e) != dragonCharges || b.land.dragons.mind(e).goal != seen.Body.Pos {
+			b.t.Errorf("in phase %d it flies to %v", dragonPhase(e), b.land.dragons.mind(e).goal)
+		}
+	})
+}
+
 // A dragon goes on to sit wherever it is, and comes back in the end.
 func TestDragonsThatWereCarriedAway(t *testing.T) {
 	eachDragonLand(t, func(b *lab) {

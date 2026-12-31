@@ -482,6 +482,42 @@ func TestPistonsWaitForTheirChunk(t *testing.T) {
 	}
 }
 
+// TestPistonTriesOnceATick: whoever is told of a piston gives it reason to try again, each time.
+func TestPistonTriesOnceATick(t *testing.T) {
+	piston, front, beside := p3(0, 1, 0), p3(1, 1, 0), p3(0, 1, 1)
+	for _, refuses := range []bool{false, true} {
+		x := &rude{refuses: refuses}
+		s := newScene(t, func(e *Env) { e.Listener = x }).floor()
+		tries := 0
+		again := func(p pos, text string) {
+			if tries++; tries < 100 { // or it would never end
+				s.put(p, "air")
+				s.put(p, text)
+			}
+		}
+		if refuses {
+			x.do = func(what string, _ Place, _ *entity.Entity) {
+				if what == "Moving" {
+					again(beside, "stone")
+				}
+			}
+		} else {
+			s.put(front, "torch")
+			s.crowd.hear = func() { again(front, "torch") }
+		}
+		s.put(piston, "piston[facing=east]")
+		s.put(block.Next(piston, geom.Up), "redstone_block")
+		for n := range 5 {
+			if s.run(1); tries != n+1 {
+				t.Fatalf("refused %t: %d tries in %d ticks", refuses, tries, n+1)
+			}
+		}
+		x.do, x.refuses, s.crowd.hear = nil, false, nil
+		s.run(3)
+		s.expect(front, "piston_head")
+	}
+}
+
 func TestTargetsTellHowWellTheyWereHit(t *testing.T) {
 	var told []string
 	s := newScene(t, func(e *Env) {

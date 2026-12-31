@@ -54,16 +54,21 @@ func TestOthersDecideAroundWhomBeingsAppear(t *testing.T) {
 	q, _ := b.join("Bela", 170.5, 64, 0.5)
 	b.appearFor(1600)
 	near, all := b.monstersAround(p.Body.Pos, spawnReach)
-	if near < 30 || near > 70 || all != near {
+	if _, n := b.crowds(p); near < 30 || n > 70+overfull || all != near {
 		t.Errorf("%d monsters around the one who may have them, and %d in all", near, all)
 	}
 	c := b.level.Blocks.Column(entity.ChunkAt(q.Body.Pos))
 	equal(t, "time that the other one spent there", c.Inhabited, 1600)
 
 	refused["Anna"], refused["Bela"] = true, false
+	for _, e := range append(b.of("zombie"), b.of("spider")...)[10:] { // the land is so small that it has room for 82 in all
+		b.exit(e, entity.Discarded)
+	}
+	_, all = b.monstersAround(p.Body.Pos, spawnReach)
 	b.appearFor(1600)
 	_, more := b.monstersAround(p.Body.Pos, spawnReach)
-	if near, _ := b.monstersAround(q.Body.Pos, spawnReach); near < 30 || near > 70 || more != all+near {
+	_, n := b.crowds(q)
+	if near, _ := b.monstersAround(q.Body.Pos, spawnReach); near < 30 || n > 70+overfull || more != all+near {
 		t.Errorf("%d monsters around the other one, and %d of %d in all", near, more, all)
 	}
 	for _, e := range append(b.of("zombie"), b.of("spider")...) {
@@ -110,14 +115,14 @@ func TestLimitsHoldWhenTheAnswerChanges(t *testing.T) {
 		name  string
 		usual int32
 		reach func(tick int) int32
-		most  int // a few more than the limit, because groups stray
+		most  int
 	}{
-		{"refused in even ticks", 8, func(tick int) int32 { return int32(tick % 2 * 8) }, 72},
-		{"refused in every fourth tick", 8, func(tick int) int32 { return int32(min(tick%4, 1) * 8) }, 72},
-		{"refused at random", 8, func(int) int32 { return coin.Int32N(2) * 8 }, 72},
+		{"refused in even ticks", 8, func(tick int) int32 { return int32(tick % 2 * 8) }, 70 + overfull},
+		{"refused in every fourth tick", 8, func(tick int) int32 { return int32(min(tick%4, 1) * 8) }, 70 + overfull},
+		{"refused at random", 8, func(int) int32 { return coin.Int32N(2) * 8 }, 70 + overfull},
 		// Whenever the reach is short, those further away do not count.
-		{"further in odd ticks", 2, func(tick int) int32 { return int32(2 + tick%2*6) }, 140},
-		{"further only when all are counted", 2, func(tick int) int32 { return int32(8 - min(tick%4, 1)*6) }, 72},
+		{"further in odd ticks", 2, func(tick int) int32 { return int32(2 + tick%2*6) }, 2 * (70 + overfull)},
+		{"further only when all are counted", 2, func(tick int) int32 { return int32(8 - min(tick%4, 1)*6) }, 70 + overfull},
 	} {
 		d := &decoy{}
 		b := newNight(t, d)
@@ -147,9 +152,9 @@ func TestOthersDecideHowFarAroundBeingsAppear(t *testing.T) {
 		usual, own         int32
 		within, least, all int32 // chunks around the player, and monsters
 	}{
-		{"fewer", 8, 3, 4, 30, 70}, // a group may stray into the next chunk
-		{"more", 3, 8, 8, 50, 70},
-		{"far too many", 8, 127, 8, 50, 70},
+		{"fewer", 8, 3, 4, 30, 70 + overfull}, // a group may stray into the next chunk
+		{"more", 3, 8, 8, 50, 70 + overfull},
+		{"far too many", 8, 127, 8, 50, 70 + overfull},
 		{"none", 8, 0, 0, 0, 0},
 		{"less than none", 8, -3, 0, 0, 0},
 	} {

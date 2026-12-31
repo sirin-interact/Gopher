@@ -55,6 +55,7 @@ func ocelotLives(t *thought) {
 	if t.m.Nature.(*Ocelot).young > 0 {
 		t.plan(deed{do: ocelotBrings})
 	}
+	petStrays(t)
 }
 
 // ocelotSpawns lets ocelots appear on grass and leaves that are not below the sea, by day and by night.

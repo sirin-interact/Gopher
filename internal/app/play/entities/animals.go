@@ -246,7 +246,11 @@ func bites(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	}
 	s.noise(e, noise.Eat)
 	if s.rule(r.Level, "minecraft:mob_griefing") {
-		if !s.change(e, at, left) || !s.in(r, e) {
+		eaten, _ := r.Blocks.Get(at)
+		if !s.change(e, at, left) {
+			return
+		}
+		if s.happen(r.Level, at, "PARTICLES_AND_SOUND_DESTROY_BLOCK", int32(eaten)); !s.in(r, e) {
 			return
 		}
 	}

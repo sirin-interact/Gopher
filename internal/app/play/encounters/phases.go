@@ -92,11 +92,14 @@ func (s *Service) wantsDragon(l *land, e *entity.Entity, m *dragonMind, phase in
 		}
 	case dragonCharges:
 		if m.timer == 1 {
-			prey := s.dragonFood(l, at, dragonSees)
-			if len(prey) == 0 {
+			prey := s.dragonSpots(l, e)
+			if all := s.dragonFood(l, at, dragonSees); prey == nil && len(all) > 0 {
+				prey = all[0]
+			}
+			if prey == nil {
 				return dragonCircles
 			}
-			m.goal, m.passed = prey[0].Body.Pos, 0
+			m.goal, m.passed = prey.Body.Pos, 0
 		}
 		if m.passed >= dragonPassed {
 			return dragonCircles
@@ -150,6 +153,17 @@ func (s *Service) dragonCrystals(l *land) (n int) {
 // dragonFood returns those whom a dragon can hunt, the closest first.
 func (s *Service) dragonFood(l *land, at geom.Vec3, reach float64) []*entities.Player {
 	return slices.DeleteFunc(s.people(l, at, reach), func(p *entities.Player) bool { return p.Mode == entities.Creative })
+}
+
+// dragonSpots returns the closest of those whom a dragon can hunt and sees, nil if there is none.
+func (s *Service) dragonSpots(l *land, e *entity.Entity) *entities.Player {
+	eyes := s.eyes(e)
+	for _, p := range s.dragonFood(l, e.Body.Pos, dragonSees) {
+		if to := s.eyes(p.Entity); apart(eyes, to) <= dragonWatches && l.space.Clear(eyes, to) {
+			return p
+		}
+	}
+	return nil
 }
 
 func (s *Service) circleDragon(l *land, e *entity.Entity, m *dragonMind) int32 {
@@ -265,7 +279,7 @@ func (s *Service) sitDragon(l *land, e *entity.Entity, m *dragonMind, phase int3
 		return dragonRoars
 	case m.timer <= dragonWaits:
 		return phase
-	case len(prey) > 0 && apart(s.eyes(e), s.eyes(prey[0].Entity)) <= dragonWatches && l.space.Clear(s.eyes(e), s.eyes(prey[0].Entity)):
+	case s.dragonSpots(l, e) != nil:
 		return dragonCharges
 	}
 	return dragonTakesOff
