@@ -75,6 +75,10 @@ func testScholar(t *testing.T, k *kit) {
 	}
 
 	works("recipes")
+	stick := alice.Recipe() // the bot only knows the first one of a message
+	r.command("recipe take Alice scholar:ruby")
+	r.command("recipe give Alice scholar:ruby")
+	alice.until("the recipe of the plugin", func() bool { return alice.Recipe() != stick })
 	ruby := alice.Recipe()
 	gets("dirt 5")
 	alice.must("open the recipe book", alice.OpenRecipes(0, true, false))
