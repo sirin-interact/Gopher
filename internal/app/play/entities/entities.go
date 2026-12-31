@@ -241,6 +241,7 @@ type Entities struct {
 	struck   []*entity.Entity // players who were pushed by it and hear of it at the end
 	last     entity.ID
 	frame    []geom.BlockPos // of what is about to appear
+	kit      *nbt.Compound   // the loot table for what a spawner is about to let out
 	withheld withheld
 	turn     []*Player        // buffer
 	quiet    []bool           // by turn, the players that a worker has dealt with

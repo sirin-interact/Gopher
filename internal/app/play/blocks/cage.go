@@ -13,6 +13,7 @@ import (
 type Brood struct {
 	Being *nbt.Compound  // saved form of an entity
 	Rules *nbt.Compound  // where it may appear, nil for the rules of its kind
+	Gear  *nbt.Compound  // the loot table it wears something of, nil for none
 	Reach int32          // blocks around the spawner
 	Crowd int32          // so many of its kind there are enough
 	Trial bool           // it is for a trial spawner
@@ -64,8 +65,8 @@ func runCage(l *level, p pos, s state, e *world.BlockEntity) {
 	if !c.somebody || !l.flag("minecraft:spawner_blocks_work") {
 		return
 	}
-	c.Run(every, l.b.rand, func(being, rules *nbt.Compound) Birth {
-		became := l.b.env.Beings.Release(l.place(p, s), &Brood{Being: being, Rules: rules, Reach: c.Reach, Crowd: c.Crowd})
+	c.Run(every, l.b.rand, func(x cage.Inmate) Birth {
+		became := l.b.env.Beings.Release(l.place(p, s), &Brood{Being: x.Being, Rules: x.Rules, Gear: x.Gear, Reach: c.Reach, Crowd: c.Crowd})
 		if became == Born {
 			l.happen(p, "PARTICLES_MOBBLOCK_SPAWN", 0, 0)
 		}

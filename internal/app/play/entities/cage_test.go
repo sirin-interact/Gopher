@@ -34,6 +34,53 @@ func TestCagedMobsHaveAWorld(t *testing.T) {
 	}
 }
 
+func TestSpawnersDressTheirMobs(t *testing.T) {
+	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
+		b.rules.difficulty = hard
+		let := func(being, gear *nbt.Compound, why Reason) (e *entity.Entity) {
+			for range 300 {
+				if e, _ = b.Uncage(b.level, geom.BlockPos{Y: 64}, &Caged{Being: being, Rules: anywhere(), Gear: gear, Reach: 4, Crowd: 1000, Why: why}); e != nil {
+					b.Vanish(e)
+					return e
+				}
+			}
+			t.Fatal("nobody comes out")
+			return nil
+		}
+		zombie := func() *nbt.Compound { return nbt.NewCompound().Put("id", "minecraft:zombie") }
+		gear := nbt.NewCompound().Put("loot_table", "minecraft:equipment/trial_chamber_melee").Put("slot_drop_chances", 0.0)
+		for _, why := range []Reason{FromTrial, FromCage} {
+			swords, helmets := 0, 0
+			for range 400 {
+				e := let(zombie(), gear, why)
+				m := e.Logic.(*Mob)
+				if b.data.Items[m.Gear[MainHand].Item].Key == "minecraft:iron_sword" {
+					swords++
+				}
+				if m.Gear[Head].Count > 0 {
+					helmets++
+				}
+				if m.Gear[MainHand].Count == 0 || DropChance(e, MainHand) != 0 || DropChance(e, Feet) != usualDrop {
+					t.Fatalf("a zombie wears %v and drops it with %v and %v (%s)", m.Gear, DropChance(e, MainHand), DropChance(e, Feet), why)
+				}
+			}
+			if swords < 270 || swords > 390 || helmets < 150 || helmets > 280 { // the real server gives 343 and about 200
+				t.Errorf("%d swords and %d helmets for 400 zombies (%s)", swords, helmets, why)
+			}
+		}
+		some := nbt.NewCompound().Put("loot_table", "equipment/trial_chamber_melee").Put("slot_drop_chances", nbt.NewCompound().Put("mainhand", float32(1)))
+		e := let(zombie().PutBool("IsBaby", true), some, FromTrial)
+		if m := e.Logic.(*Mob); m.Gear[MainHand].Count == 0 || DropChance(e, MainHand) != 1 || DropChance(e, Head) != usualDrop || m.Value(b.known.attackDamage) <= 5 {
+			t.Errorf("a small zombie holds %v, drops it with %v and hits with %v", m.Gear[MainHand], DropChance(e, MainHand), m.Value(b.known.attackDamage))
+		}
+		b.Outfitted(gear, func() {
+			if m := let(zombie(), nil, FromTrial).Logic.(*Mob); m.Gear[MainHand].Count == 0 {
+				t.Error("a zombie forgets to dress")
+			}
+		})
+	})
+}
+
 func TestUncage(t *testing.T) {
 	count := func(b *lab, kind string, rules *nbt.Compound) (n int) {
 		cage := geom.BlockPos{Y: 70}

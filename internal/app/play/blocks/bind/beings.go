@@ -22,6 +22,12 @@ func (b *Beings) Build(l *tick.Level, kind key.Key, at geom.Vec3, why string, of
 	return ok
 }
 
+// Release dresses what comes out of a spawner before anybody sees it.
+func (b *Beings) Release(at blocks.Place, brood *blocks.Brood) (birth blocks.Birth) {
+	b.Ents.Outfitted(brood.Gear, func() { birth = b.Others.Release(at, brood) })
+	return birth
+}
+
 func floor(v float64) int32 { return int32(math.Floor(v)) }
 
 // Others is what entities do that this server may not know yet.
