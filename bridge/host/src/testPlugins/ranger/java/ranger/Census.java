@@ -82,7 +82,10 @@ final class Census {
             }, Sittable::isSitting);
             keeps(type, "sitting wild", true, Sittable::setSitting, Sittable::isSitting);
         }
-        keeps(Panda.class, "sitting", true, Sittable::setSitting, Sittable::isSitting);
+        keeps(Panda.class, "sitting", true, (one, on) -> {
+            one.setAware(false); // or it may get up by itself
+            one.setSitting(on);
+        }, Sittable::isSitting);
         keeps(Camel.class, "sitting", true, Sittable::setSitting, Sittable::isSitting);
         keeps(Wolf.class, "angry", true, Wolf::setAngry, Wolf::isAngry);
         keeps(Wolf.class, "collar", DyeColor.BLUE, Wolf::setCollarColor, Wolf::getCollarColor);
