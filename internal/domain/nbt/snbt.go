@@ -5,7 +5,6 @@ import (
 	"encoding/hex"
 	"fmt"
 	"math"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -566,20 +565,67 @@ func plain(w string) any {
 	return w
 }
 
-var (
-	point    = regexp.MustCompile(`^[+-]?(\d+(_+\d+)*\.(\d+(_+\d+)*)?|\.\d+(_+\d+)*)([eE][+-]?\d+(_+\d+)*)?[fFdD]?`)
-	exponent = regexp.MustCompile(`^[+-]?\d+(_+\d+)*([eE][+-]?\d+(_+\d+)*[fFdD]?|[fFdD])`)
-	tail     = regexp.MustCompile(`^([uUsS]?[bBsSiIlL])?`)
-)
+// run is how many digits s begins with. A _ may stand between two of them.
+func run(s string) (n int) {
+	for i := 0; i < len(s) && (isDigit(s[i]) || s[i] == '_' && i > 0); i++ {
+		if s[i] != '_' {
+			n = i + 1
+		}
+	}
+	return n
+}
+
+// decimal is how long the number with a point, an exponent or one of the letters f and d is that s begins with, or 0.
+func decimal(s string) int {
+	at := 0
+	if s[0] == '-' || s[0] == '+' {
+		at = 1
+	}
+	whole := run(s[at:])
+	at += whole
+	found := at < len(s) && s[at] == '.'
+	if found {
+		part := run(s[at+1:])
+		at += 1 + part
+		whole += part
+	}
+	if whole == 0 {
+		return 0
+	}
+	if at < len(s) && s[at]|0x20 == 'e' {
+		from := at + 1
+		if from < len(s) && (s[from] == '-' || s[from] == '+') {
+			from++
+		}
+		if n := run(s[from:]); n > 0 {
+			at, found = from+n, true
+		}
+	}
+	if at < len(s) && (s[at]|0x20 == 'f' || s[at]|0x20 == 'd') {
+		return at + 1
+	}
+	if !found {
+		return 0
+	}
+	return at
+}
+
+// kindOf is how many letters for the kind of a whole number s begins with.
+func kindOf(s string) int {
+	kind := func(i int) bool { return i < len(s) && strings.IndexByte("bBsSiIlL", s[i]) >= 0 }
+	switch {
+	case kind(1) && strings.IndexByte("uUsS", s[0]) >= 0:
+		return 2
+	case kind(0):
+		return 1
+	}
+	return 0
+}
 
 // number reads as much of a word as is one.
 func (p *parser) number() (any, error) {
 	rest := p.s[p.i:]
-	for _, form := range []*regexp.Regexp{point, exponent} {
-		w := form.FindString(rest)
-		if w == "" {
-			continue
-		}
+	if w := rest[:decimal(rest)]; w != "" {
 		if v, ok := fraction(w); ok {
 			p.i += len(w)
 			if p.open = ""; isDigit(w[len(w)-1]) && !strings.ContainsAny(w, "eE") {
@@ -665,7 +711,7 @@ func digits(s string) whole {
 	}
 	n.digits, n.odd = strings.ReplaceAll(s[from:end], "_", ""), s[end-1] == '_'
 	n.zero, n.unsigned = n.base == 10 && len(n.digits) > 1 && n.digits[0] == '0', n.base != 10
-	if letters := strings.ToLower(tail.FindString(s[end:])); letters != "" {
+	if letters := strings.ToLower(s[end : end+kindOf(s[end:])]); letters != "" {
 		if n.kind = letters[len(letters)-1]; len(letters) == 2 {
 			n.unsigned = letters[0] == 'u'
 		}
