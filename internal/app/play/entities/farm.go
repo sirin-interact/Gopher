@@ -18,8 +18,8 @@ func farm() batch {
 		learns: f.fill,
 		alters: func(_ *Entities, kinds map[string]*species) {
 			kinds["MushroomCow"] = mooshroomKind(kinds["Cow"])
-			for _, class := range [...]string{"Cow", "Sheep", "Chicken", "Wolf"} {
-				kinds[class].born = func(s *Entities, e *entity.Entity, _ *Mob, b *birth) { s.farmLitter(e, b) }
+			for _, class := range [...]string{"Cow", "Sheep", "Chicken"} {
+				kinds[class].born = func(s *Entities, e *entity.Entity, _ *Mob, b *birth) { s.farmGroup(e, b, 1, farmBabies) }
 			}
 			kinds["Chicken"].pays = func(_ *Entities, m *Mob) int32 {
 				if m.jockeyed() {
@@ -64,13 +64,13 @@ func (s *Entities) farmLitter(e *entity.Entity, b *birth) {
 	}
 }
 
-// farmGroup makes a share of a group that appears by itself babies, apart from the first one.
-func (s *Entities) farmGroup(e *entity.Entity, b *birth, share float64) {
+// farmGroup makes a share of a group that appears by itself babies, apart from the first ones.
+func (s *Entities) farmGroup(e *entity.Entity, b *birth, grown int32, share float64) {
 	if b.why != Naturally {
 		return
 	}
 	x := s.shoalOf(b)
-	if x.size++; x.size > 1 {
+	if x.size++; x.size > grown {
 		s.litter(e, share)
 	}
 }

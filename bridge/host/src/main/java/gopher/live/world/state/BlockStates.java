@@ -6,7 +6,6 @@ import gopher.gen.BlockView;
 import gopher.live.Live;
 import gopher.live.loot.LootTraits;
 import gopher.live.world.HostWorld;
-import gopher.live.world.PlannedBlock;
 import gopher.synth.ClassSpec;
 import gopher.synth.Synthesizer;
 import gopher.value.Values;
@@ -138,11 +137,6 @@ public final class BlockStates {
 
     public static BlockState of(Block block, boolean snapshot) {
         HostWorld world = (HostWorld) block.getWorld();
-        int planned = PlannedBlock.at(world, block.getX(), block.getY(), block.getZ());
-        if (planned >= 0) {
-            return create(block, BlockForms.of(planned),
-                    PlannedBlock.tileAt(world, block.getX(), block.getY(), block.getZ()), snapshot);
-        }
         BlockData seen = BlockForms.of(world.stateAt(block.getX(), block.getY(), block.getZ()));
         if (entityOf(seen) == null) {
             return create(block, seen, null, snapshot);
@@ -155,19 +149,11 @@ public final class BlockStates {
     /** What is inside of a block in the world by now, or null when the block has no such entity any more. */
     static Compound insideOf(Block block, String kind) {
         HostWorld world = (HostWorld) block.getWorld();
-        int planned = PlannedBlock.at(world, block.getX(), block.getY(), block.getZ());
-        Compound inside;
-        if (planned >= 0) {
-            inside = PlannedBlock.tileAt(world, block.getX(), block.getY(), block.getZ());
-        } else {
-            BlockView view = Live.core().blockView(world.id(), block.getX(), block.getY(), block.getZ());
-            planned = view.s();
-            inside = view.data() == null ? null : (Compound) NbtReader.network(view.data());
-        }
-        if (!kind.equals(entityOf(BlockForms.of(planned)))) {
+        BlockView view = Live.core().blockView(world.id(), block.getX(), block.getY(), block.getZ());
+        if (!kind.equals(entityOf(BlockForms.of(view.s())))) {
             return null;
         }
-        return inside == null ? Compound.EMPTY : inside;
+        return view.data() == null ? Compound.EMPTY : (Compound) NbtReader.network(view.data());
     }
 
     /** The block in the world behind a state, without a copy in between, or null when there is another kind of block. */

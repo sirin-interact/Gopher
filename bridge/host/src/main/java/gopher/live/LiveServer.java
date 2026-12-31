@@ -3,6 +3,7 @@ package gopher.live;
 import com.google.gson.JsonObject;
 import gopher.boot.HostContext;
 import gopher.command.Selection;
+import gopher.gen.Err;
 import gopher.gen.OpException;
 import gopher.gen.Renewal;
 import gopher.live.board.Boards;
@@ -521,7 +522,9 @@ public abstract class LiveServer extends ValueServer {
         try {
             return Live.core().worldUnload(Worlds.idOf(world), save);
         } catch (OpException e) {
-            Live.requireRefusal(e);
+            if (e.code != Err.GONE) { // another plugin has closed it already
+                Live.requireRefusal(e);
+            }
             return false;
         }
     }

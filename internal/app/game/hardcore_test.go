@@ -194,7 +194,7 @@ func TestForcedModesOfEveryVersion(t *testing.T) {
 	})
 }
 
-// TestDataBeforeTheFirstPlace: plugins look at what they have stored with a player before he is in the world, and add to it.
+// TestDataBeforeTheFirstPlace: plugins look at a player and at what they have stored with him before he is in the world, and add to it.
 func TestDataBeforeTheFirstPlace(t *testing.T) {
 	eachRealVersion(t, func(t *testing.T, r *rig, h *host) {
 		read := func(id int32) *nbt.Compound {
@@ -216,6 +216,9 @@ func TestDataBeforeTheFirstPlace(t *testing.T) {
 		r.until("Bob to leave", func() (gone bool) { r.do(func() { gone = r.sessions.ByName("Bob") == nil }); return gone })
 		found := 0
 		hear(h, func(x *event.PlayerSpawnPlace) {
+			if most, err := h.core.EntityAttribute(x.P, int32(r.data.ID("minecraft:attribute", "minecraft:max_health"))); err != nil || most == nil || most.Value != 20 {
+				t.Errorf("before the first place the most health is %+v: %v", most, err)
+			}
 			c := read(x.P)
 			found = c.Len()
 			write(x.P, c.Clone().Put("home:visits", int32(2)))

@@ -45,6 +45,7 @@ type Projectile struct {
 	carried   bool    // the file of the player who threw it has it, not that of its chunk
 	flight    *flight
 	shooter   entity.ID
+	sent      entity.ID // who has sent it back last, and does not meet it again
 	away      bool      // it is no longer inside of who shot it
 	told      bool      // sculk has heard that it was shot
 	start     geom.Vec3 // of its last move
@@ -64,6 +65,7 @@ type Projectile struct {
 	dice      dice
 	work      func(*tick.Tick)
 	landing   Impact           // what it has hit last
+	flew      geom.Vec3        // its speed while it hurts somebody by hitting him, for the push
 	passes    func(*tick.Tick) // lets the portal it is in work
 }
 
@@ -293,8 +295,12 @@ func (x *Projectile) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.
 	im.Push(&b.Vel, r.fastLava, false)
 	if x.wet = im.Water > 0; im.Lava > 0 {
 		x.Fire = lavaFire
-		if x.flight.melts {
-			dst = append(dst, removeLater(e.ID, Dropped))
+		if x.flight.melts != nil {
+			dst = append(dst, tick.Intent{Kind: tick.Custom, Do: func(*tick.Tick) {
+				if alive(e) {
+					x.flight.melts(w.s, e, x)
+				}
+			}})
 		}
 	}
 	if !x.flight.arrow && !stops && !x.flight.aloof {
@@ -367,14 +373,20 @@ func (x *Projectile) buried(w *worker, p geom.Vec3) bool {
 	return ok && hit.Block == blockAt(p)
 }
 
-// turn lets a projectile look a little more to where it flies. Fireballs, skulls and wind charges look the other way round.
+// turn lets a projectile look a little more to where it flies. Those that fall little or not at all look the other way round.
 func (x *Projectile) turn(b *entity.Body, speed geom.Vec3) {
-	to := heading(speed)
-	if x.flight.push > 0 || x.flight.gusts {
+	to, share := heading(speed), float32(turnShare)
+	if x.flight.push > 0 || x.flight.gusts || x.flight.steers != nil {
+		if squared(speed) == 0 {
+			return
+		}
 		to = geom.Rot{Yaw: 180 - to.Yaw, Pitch: -to.Pitch}
 	}
-	b.Rot.Yaw = lerpAngle(b.Rot.Yaw, to.Yaw)
-	b.Rot.Pitch = lerpAngle(b.Rot.Pitch, to.Pitch)
+	if x.flight.steers != nil {
+		share = shulkerBulletTurns
+	}
+	b.Rot.Yaw = lerpAngle(b.Rot.Yaw, to.Yaw, share)
+	b.Rot.Pitch = lerpAngle(b.Rot.Pitch, to.Pitch, share)
 }
 
 // heading is how shots look that fly with a speed, which is not how beings look.
@@ -382,9 +394,9 @@ func heading(speed geom.Vec3) geom.Rot {
 	return geom.Rot{Yaw: float32(math.Atan2(speed.X, speed.Z) * 180 / math.Pi), Pitch: float32(math.Atan2(speed.Y, math.Hypot(speed.X, speed.Z)) * 180 / math.Pi)}
 }
 
-func lerpAngle(from, to float32) float32 { return between180(to - turnRest*between180(to-from)) }
-
-const turnRest = 1 - turnShare
+func lerpAngle(from, to, share float32) float32 {
+	return between180(to - (1-share)*between180(to-from))
+}
 
 // fly moves a projectile until it runs into something that stops it.
 func (x *Projectile) fly(w *worker, e *entity.Entity, b *entity.Body, speed geom.Vec3) (stops bool) {
@@ -471,7 +483,7 @@ func (x *Projectile) first(w *worker, e *entity.Entity, from, to geom.Vec3, shoo
 	area := reachable(e.Body.Box(), geom.Vec3{X: to.X - from.X, Y: to.Y - from.Y, Z: to.Z - from.Z})
 	share = math.Inf(1)
 	w.room.ents.Around(area, func(o *entity.Entity) bool {
-		if o == e || !x.away && shooter != nil && (o == shooter || o.Vehicle != 0 && o.Vehicle == shooter.Vehicle || o.Vehicle == shooter.ID) || !hittable(o) && !slices.ContainsFunc(obstacles, w.s.Types.Info(o.Type).Is) || x.flight.clears(o) || slices.Contains(x.struck, o.ID) {
+		if o == e || o.ID == x.sent || !x.away && shooter != nil && (o == shooter || o.Vehicle != 0 && o.Vehicle == shooter.Vehicle || o.Vehicle == shooter.ID) || !hittable(o) && !slices.ContainsFunc(obstacles, w.s.Types.Info(o.Type).Is) || x.flight.clears(o) || slices.Contains(x.struck, o.ID) {
 			return true
 		}
 		if t, ok := Meets(o, from, to, margin); ok && t < share {
@@ -554,7 +566,10 @@ func (s *Entities) strikesAt(e *entity.Entity, x *Projectile, d impact) {
 	if !s.env.Listener.Striking(e, &h) || !s.in(r, e) || h.Entity != nil && (!s.in(r, h.Entity) || s.dodges(h.Entity, e, x)) {
 		return
 	}
-	x.landing = h
+	if x.landing = h; !x.flight.breaks {
+		x.flew = d.speed
+		defer func() { x.flew = geom.Vec3{} }()
+	}
 	if !x.flight.arrow {
 		if h.Entity != nil && x.flight.harm == "" && !x.flight.breaks {
 			points := float32(0)
@@ -663,6 +678,9 @@ func (s *Entities) pierce(r *room, e *entity.Entity, x *Projectile, o *entity.En
 		return
 	}
 	hit := !immune && s.Hurt(o, src, float32(damage))
+	if ball, ok := o.Logic.(*Projectile); ok && ball.flight.steers == nil {
+		hit = false // it only turns that one
+	}
 	if hit && !x.flight.kept {
 		s.tellKill(x, o, by)
 	}

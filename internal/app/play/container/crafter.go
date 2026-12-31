@@ -67,8 +67,7 @@ func (c *Crafter) Craft(ask func(recipe key.Key, made *item.Stack) bool) (list [
 	if !fits || made.Item.Empty() {
 		return nil, true
 	}
-	rev := c.Slots.Rev()
-	if !ask(made.Recipe.Name, &made.Item) || c.Slots.Rev() != rev {
+	if !ask(made.Recipe.Name, &made.Item) || !c.Slots.Holds(of) {
 		return nil, false
 	}
 	if made.Item.Empty() {

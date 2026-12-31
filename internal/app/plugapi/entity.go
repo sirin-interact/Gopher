@@ -315,7 +315,7 @@ func (a *API) attribute(id int32) (registry.ID, error) {
 
 // EntityAttribute returns nil for an attribute that the entity does not have.
 func (o ops) EntityAttribute(id, attribute int32) (*AttrState, error) {
-	e, err := o.api.entity(id)
+	e, err := o.api.look(id)
 	if err != nil {
 		return nil, err
 	}

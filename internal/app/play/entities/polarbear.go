@@ -52,7 +52,7 @@ func bearKind(f *farmFinds) *species {
 	k.costs[path.Water], k.costs[path.NearWater] = 0, 0
 	k.breeds, k.dreads, k.wounded = false, farmDread, bearCallsOthers
 	k.act, k.moves, k.sound = bearMinds, bearSwims, bearSound
-	k.born = func(s *Entities, e *entity.Entity, _ *Mob, b *birth) { s.farmGroup(e, b, 1) }
+	k.born = func(s *Entities, e *entity.Entity, _ *Mob, b *birth) { s.farmGroup(e, b, 1, 1) }
 	onIce, onGrass := onBlocks("minecraft:polar_bears_spawnable_on_alternate"), onBlocks("minecraft:animals_spawnable_on")
 	k.spawns = func(w *worker, d dice, at geom.BlockPos) bool {
 		if w.s.data.Tagged(biomes, "minecraft:polar_bears_spawn_on_alternate_blocks", w.room.Biome(at)) {

@@ -110,14 +110,16 @@ func TestNaturalSpawning(t *testing.T) {
 	b.place(-192, 63, -192, -1, 63, 191, "grass_block")
 	b.light(64)
 	b.join("Anna", 0.5, 64, 0.5)
-	b.appearFor(1600)
+	b.appearFor(4000)
 	zone := len(b.rooms[0].zone.chunks)
 	equal(t, "chunks of the zone", zone, 289)
 	zombies, spiders, cows := b.of("zombie"), b.of("spider"), b.of("cow")
 	if n := len(zombies) + len(spiders); n < 55 || n > 70 || len(zombies) == 0 || len(spiders) <= len(zombies) {
 		t.Errorf("%d zombies and %d spiders", len(zombies), len(spiders))
 	}
-	equal(t, "cows in the night", len(cows), 0)
+	if len(cows) < 4 || len(cows) >= 10+mostInGroup {
+		t.Errorf("%d cows in the night", len(cows))
+	}
 	for _, e := range append(zombies, spiders...) {
 		if d := math.Hypot(e.Body.Pos.X-0.5, e.Body.Pos.Z-0.5); d < leastFar || d > eyesight+1 || e.Body.Pos.Y != 64 {
 			t.Errorf("one appeared at %v", e.Body.Pos)
@@ -131,7 +133,7 @@ func TestNaturalSpawning(t *testing.T) {
 			}
 		}
 	}
-	for _, e := range append(b.of("zombie"), b.of("spider")...) {
+	for _, e := range append(append(b.of("zombie"), b.of("spider")...), b.of("cow")...) {
 		b.exit(e, entity.Discarded)
 	}
 	sky.darkness = 0
@@ -446,6 +448,35 @@ func TestFarPlayersDoNotMatter(t *testing.T) {
 	}
 	if found < 100 || skipped < 100 {
 		t.Errorf("%d beings wanted to appear, and players were left out %d times", found, skipped)
+	}
+}
+
+// TestAnimalsAtMidnight: on grass and mycelium the open sky is enough for them, or a lamp, and elsewhere it has to be light right now.
+func TestAnimalsAtMidnight(t *testing.T) {
+	b := newPackLab(t, versions[len(versions)-1], &testSky{darkness: night})
+	b.join("Anna", 60.5, 64, 0.5)
+	b.pass(1)
+	at, w, c := geom.BlockPos{Y: 64}, worker{s: b.Entities, room: b.rooms[0]}, b.level.Blocks.Column(geom.ChunkPos{})
+	for _, open := range []bool{true, false} {
+		if err := c.SetLevels(world.Sky, int((64-b.level.Dim.MinY)>>4)+1, world.Uniform(open)); err != nil {
+			t.Fatal(err)
+		}
+		for _, x := range []struct {
+			ground string
+			tag    key.Key
+			lawn   bool
+		}{
+			{"grass_block", "minecraft:animals_spawnable_on", true}, {"mycelium", "minecraft:mooshrooms_spawnable_on", true},
+			{"sand", "minecraft:rabbits_spawnable_on", false}, {"sand", "minecraft:camels_spawnable_on", false},
+		} {
+			b.place(0, 63, 0, 0, 63, 0, x.ground)
+			for light := range uint8(16) {
+				b.gunnerLamps(light)
+				c.LightValid = true
+				want := light >= 12 || x.lawn && (open || light > 8)
+				equal(t, fmt.Sprintf("open sky %v: %s lets animals of %s come at a light of %d", open, x.ground, x.tag, light), w.greets(at, x.tag), want)
+			}
+		}
 	}
 }
 

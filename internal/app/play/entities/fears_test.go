@@ -120,7 +120,7 @@ func TestVillagersRunAfterAHit(t *testing.T) {
 			}
 			ran := 0
 			far := 0.0
-			for range fright {
+			for range fright + dreadLooks {
 				b.pass(1)
 				far = max(far, between(e.Body.Pos, from))
 				if runs(e) {
@@ -143,15 +143,71 @@ func TestVillagersRunAfterAHit(t *testing.T) {
 	})
 }
 
-// TestBurningVillagersRunToWater has a pool four blocks away, which they reach long before the fire goes out by itself.
-func TestBurningVillagersRunToWater(t *testing.T) {
+// TestVillagersNoticeHarm checks when villagers set out after any damage, and that they rest for some ticks between two ways.
+func TestVillagersNoticeHarm(t *testing.T) {
 	inVillages(t, func(t *testing.T, b *lab, _ *testSky, _ *bobberFeels) {
-		b.place(4, 63, 4, 6, 63, 6, "water")
-		for range 5 {
-			e, m, _ := b.villager(1.5, 1.5)
-			m.Fire = 1000
-			b.until("it is in the water", 100, func() bool { return m.Fire <= 0 })
+		for i := range 20 {
+			e, m, x := b.villager(0.5, 0.5)
+			b.pass(20 + i)
+			b.Hurt(e, b.Damage("minecraft:generic"), 1)
+			noticed := 0
+			for ; !x.fears.hurt; noticed++ {
+				if b.pass(1); noticed > dreadLooks {
+					t.Fatal("it never notices that it was hurt")
+				}
+			}
+			lasts, rests, ways := 0, 0, 0
+			for ; x.fears.hurt; lasts++ {
+				if m.mind.at >= len(m.mind.way) {
+					rests++
+				} else if rests > 0 {
+					if ways++; ways > 1 && rests < dreadRest {
+						t.Fatalf("it goes on after %d ticks", rests)
+					}
+					rests = 0
+				}
+				b.pass(1)
+			}
+			equal(t, "ticks that it is afraid", lasts, fright)
 			b.exit(e, entity.Discarded)
 		}
 	})
+}
+
+// TestBurningVillagersOnlyRun has a pool four blocks away, which a cow reaches at once.
+func TestBurningVillagersOnlyRun(t *testing.T) {
+	inVillages(t, func(t *testing.T, b *lab, _ *testSky, _ *bobberFeels) {
+		b.place(4, 63, 4, 6, 63, 6, "water")
+		wet := map[string]int{}
+		for range 20 {
+			for _, kind := range []string{"villager", "cow"} {
+				e, m := b.put(kind, 1.5, 64, 1.5)
+				m.Fire = 1000
+				if b.pass(40); m.Fire <= 0 {
+					wet[kind]++
+				}
+				b.exit(e, entity.Discarded)
+			}
+		}
+		if wet["cow"] < 18 || wet["villager"] > 8 {
+			t.Errorf("of 20 each are in the water: %v", wet)
+		}
+	})
+}
+
+// TestOcelotsStandTheirGround: a hit does not make them run.
+func TestOcelotsStandTheirGround(t *testing.T) {
+	b := newPackLab(t, versions[len(versions)-1], &testSky{})
+	for name, runs := range map[string]bool{"cow": true, "ocelot": false} {
+		e, m := b.put(name, 0.5, 64, 0.5)
+		b.pass(20)
+		b.Hurt(e, b.Damage("minecraft:cactus"), 1)
+		fast := false
+		for range 60 {
+			b.pass(1)
+			fast = fast || len(m.mind.way) > 0 && m.mind.pace > 1
+		}
+		equal(t, "a "+name+" that is hit runs", fast, runs)
+		b.exit(e, entity.Discarded)
+	}
 }

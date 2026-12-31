@@ -16,8 +16,6 @@ type Pig struct {
 }
 
 const (
-	pigBabies = 0.05
-
 	stickOfPigs = "minecraft:carrot_on_a_stick"
 )
 
@@ -34,7 +32,7 @@ func pigAlters(s *Entities, k *species) {
 	mountable(k, nil)
 	k.goals = slices.Insert(slices.Clone(k.goals), 4, pigLured(3, 1.2))
 	k.nature, k.sound, k.shrill = func() nature { return &Pig{} }, s.pigSound, true
-	k.born = func(s *Entities, e *entity.Entity, _ *Mob, b *birth) { s.mountLitter(e, b, pigBabies) }
+	k.born = func(s *Entities, e *entity.Entity, _ *Mob, b *birth) { s.farmGroup(e, b, 1, farmBabies) }
 }
 
 func (s *Entities) pigSound(m *Mob, sound string) (name key.Key, volume, pitch float32) {

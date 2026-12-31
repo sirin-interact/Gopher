@@ -1,5 +1,7 @@
 package entities
 
+import "math"
+
 // dice are the random numbers of one being, so that they do not depend on the worker that runs it.
 type dice uint64
 
@@ -16,6 +18,11 @@ func (d *dice) below(n int32) int32 { return int32(d.next() >> 32 * uint64(n) >>
 
 // share returns a number from 0 to less than 1.
 func (d *dice) share() float64 { return float64(d.next()>>11) / (1 << 53) }
+
+// normal returns a number of the normal distribution with a mean of 0 and a deviation of 1.
+func (d *dice) normal() float64 {
+	return math.Sqrt(-2*math.Log(1-d.share())) * math.Cos(2*math.Pi*d.share())
+}
 
 // spread returns a number from -most to most.
 func (d *dice) spread(most int32) int32 { return d.below(2*most+1) - most }

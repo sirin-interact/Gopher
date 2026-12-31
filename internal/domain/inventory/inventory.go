@@ -71,6 +71,9 @@ func (v *Inventory) Get(i int) item.Stack {
 // All returns a copy of the content.
 func (v *Inventory) All() []item.Stack { return slices.Clone(v.slots) }
 
+// Holds reports whether this is the content. Writing the same once more makes no difference, as plugins do with whole blocks.
+func (v *Inventory) Holds(list []item.Stack) bool { return slices.EqualFunc(v.slots, list, item.Equal) }
+
 // Set replaces the content of a slot. What was there is gone.
 func (v *Inventory) Set(i int, s item.Stack) {
 	if i < 0 || i >= len(v.slots) || v.retired {

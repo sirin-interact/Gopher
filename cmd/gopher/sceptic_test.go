@@ -68,14 +68,17 @@ func (r *running) dismiss() {
 	}
 }
 
-// TestNobodyStays: the plugin host must forget players and beings that have gone, whatever plugins have done with them. GOPHER_GUESTS and
-// GOPHER_HERD are how many come and go.
+// TestNobodyStays: the plugin host must forget players, beings and worlds that have gone, whatever plugins have done with them.
+// GOPHER_GUESTS and GOPHER_HERD are how many come and go.
 func TestNobodyStays(t *testing.T) {
 	for _, version := range endVersions() {
 		t.Run(version, func(t *testing.T) {
 			r := sceptical(t, version)
 			guests, _ := strconv.Atoi(cmp.Or(os.Getenv("GOPHER_GUESTS"), "30"))
 			herd, _ := strconv.Atoi(cmp.Or(os.Getenv("GOPHER_HERD"), "20000"))
+			r.join(client.Options{Name: "Alice", View: 2, Lenient: true})
+			r.command("sceptic emigrate Alice")
+			r.says("Everybody has emigrated")
 			r.command("sceptic welcome")
 			var crowd sync.WaitGroup
 			for i := range 5 {

@@ -200,6 +200,9 @@ func (z *zoo) listen(t *testing.T, kind registry.ID) {
 				continue
 			}
 			m.ground.Supported = true // turtles only call on the ground
+			if x, ok := m.Nature.(*Shulker); ok {
+				x.Peek = shulkerPeek // and shulkers when they are open
+			}
 			z.audience.near = nil
 			z.call(e, sound)
 			if x, ok := last[*out.Sound](z.audience.near); !ok || x.ID == registry.None {

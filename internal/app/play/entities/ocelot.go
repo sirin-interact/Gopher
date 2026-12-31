@@ -29,7 +29,7 @@ func newOcelot(f *petFinds) *species {
 	distrusts := func(t *thought) bool { return !t.m.Nature.(*Ocelot).Trusts }
 	return &species{
 		goals: []goal{
-			staysAfloat(0), panics(1, 1.5), stalkLured(3, distrusts),
+			staysAfloat(0), stalkLured(3, distrusts),
 			shunsPlayers(4, stalkAwe, stalkUsual, stalkFast, func(t *thought, _ *Player) bool { return distrusts(t) }),
 			leapsAt(7, stalkHop), stalkPrey(8), breeds(9, stalkUsual), stroll(10, stalkUsual), watches(11, ocelotPlayWatch),
 		},

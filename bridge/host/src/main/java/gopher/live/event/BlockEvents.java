@@ -16,7 +16,6 @@ import gopher.live.terrain.Populating;
 import gopher.live.terrain.Terrain;
 import gopher.live.world.HostWorld;
 import gopher.live.world.Places;
-import gopher.live.world.PlannedBlock;
 import gopher.value.block.BlockForms;
 import gopher.value.item.Stacks;
 import java.util.ArrayList;
@@ -122,25 +121,21 @@ final class BlockEvents {
         }
     }
 
-    /** Handlers find the new block in the world already. It is only there for them until the event has passed. */
-    @SuppressWarnings("try")
     private static void placed(Events.BlockPlace e) {
         HostPlayer player = Wire.player(e.p());
         HostWorld world = Wire.world(e.w());
         Block block = Wire.block(e.w(), e.block());
         BlockState replaced = Wire.state(block, e.old());
         BlockPlaceEvent event;
-        try (PlannedBlock ignored = PlannedBlock.show(world, e.block(), e.s())) {
-            ItemStack held = player.getInventory().held(e.hand(), e.held());
-            if (e.more().isEmpty()) {
-                event = new BlockPlaceEvent(block, replaced, Wire.block(e.w(), e.against()), held, player, e.build(), Wire.hand(e.hand()));
-            } else {
-                List<BlockState> all = new ArrayList<>(List.of(replaced));
-                all.addAll(Wire.states(world, e.more()));
-                event = new BlockMultiPlaceEvent(all, Wire.block(e.w(), e.against()), held, player, e.build(), Wire.hand(e.hand()));
-            }
-            EventBridge.call(e, event);
+        ItemStack held = player.getInventory().held(e.hand(), e.held());
+        if (e.more().isEmpty()) {
+            event = new BlockPlaceEvent(block, replaced, Wire.block(e.w(), e.against()), held, player, e.build(), Wire.hand(e.hand()));
+        } else {
+            List<BlockState> all = new ArrayList<>(List.of(replaced));
+            all.addAll(Wire.states(world, e.more()));
+            event = new BlockMultiPlaceEvent(all, Wire.block(e.w(), e.against()), held, player, e.build(), Wire.hand(e.hand()));
         }
+        EventBridge.call(e, event);
         if (event.canBuild() != e.build()) {
             e.build(event.canBuild());
         }

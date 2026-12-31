@@ -13,11 +13,24 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/inventory"
 	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
 func (r *rig) stones(n int32) item.Stack {
 	return item.Stack{Item: r.item("minecraft:stone"), Count: n}
+}
+
+// Plugins make an inventory of the class that belongs to its type.
+func TestTypesOfInventoriesOfBlocks(t *testing.T) {
+	for block, want := range map[key.Key]string{
+		"minecraft:chiseled_bookshelf": "CHISELED_BOOKSHELF", "minecraft:oak_shelf": "SHELF", "minecraft:copper_chest": "CHEST", "minecraft:red_shulker_box": "SHULKER_BOX",
+		"minecraft:ender_chest": "ENDER_CHEST", "minecraft:lectern": "LECTERN",
+	} {
+		if got := kindOfBlock(block); got != want {
+			t.Errorf("the inventory of %s is a %s, not a %s", block, got, want)
+		}
+	}
 }
 
 func TestPluginInventoryViews(t *testing.T) {
