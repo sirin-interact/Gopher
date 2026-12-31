@@ -1,6 +1,7 @@
 package entities
 
 import (
+	"cmp"
 	"math"
 	"strings"
 
@@ -23,15 +24,16 @@ const (
 	parrotHears = 20.0 // blocks
 
 	parrotSick     = 900     // ticks of poison after a cookie
-	parrotImitates = 800     // one of so many ticks it imitates a monster close by
+	parrotImitates = 400     // one of so many ticks it imitates one of those close by, if that is a monster
 	parrotMistakes = 120_000 // one of so many ticks it imitates one that is not there: one of 1000 calls
-	parrotFlaps    = 8       // ticks between two flaps
-	parrotCruise   = 1.0
+	parrotFlaps    = 5 / 6.0 // blocks that one flap brings it on
 	parrotPanic    = 1.25
 	parrotStrolls  = 60 // one of so many times it goes somewhere
 	parrotSide     = 8
 	parrotUp       = 7
-	parrotPerches  = 20 // places where it looks for a branch
+	parrotHigh     = 3 // blocks above the ground
+	parrotReach    = 3 // blocks to the side in which it finds a branch
+	parrotClimbs   = 6 // the same up and down
 	parrotNear     = 3.0
 	parrotFar      = 7.0
 	parrotJoined   = 10  // one of so many times it joins others
@@ -43,21 +45,22 @@ const (
 // Parrot is what only parrots have.
 type Parrot struct {
 	Tame
-	seat // while its owner is not in the level
+	seat          // while its owner is not in the level
+	flown float64 // blocks since it has flapped
 }
 
 func parrotKind() *species {
 	k := &species{
 		goals: []goal{
 			staysAfloat(0), keepsSeat(parrotCalm), parrotFlees(1, parrotPanic), parrotSits(2), follows(3, 1, 1, 5), parrotLands(3),
-			parrotStroll(4, 1), parrotJoins(5, 1), watches(6, 8), glances(7),
+			parrotStroll(4, 1), parrotJoins(5, 1), watches(6, 8),
 		},
 		costs: path.Airy, voice: "parrot", loud: 1, calls: 120, worth: 1, flutters: true,
 		nature: func() nature { return &Parrot{} },
 		act:    parrotActs,
 	}
-	k.roams, k.cruise, k.moves = flies, parrotCruise, parrotMoves
-	k.uses, k.wounded, k.sound = parrotUses, parrotHurt, parrotSounds
+	k.roams, k.wings = flies, &wings{push: airPace, feet: true, lands: true}
+	k.uses, k.wounded, k.sound, k.moved = parrotUses, parrotHurt, parrotSounds, parrotFlown
 	k.spawns = onBlocks("minecraft:parrots_spawnable_on")
 	return k
 }
@@ -65,14 +68,6 @@ func parrotKind() *species {
 func (x *Parrot) load(_ *Entities, _ *entity.Entity, c *nbt.Compound) { x.Tame.load(c) }
 
 func (x *Parrot) save(_ *Entities, c *nbt.Compound) { x.Tame.save(c) }
-
-// parrotMoves lets water carry it.
-func parrotMoves(t *thought, g gait) bool {
-	if g.pace == 0 && t.m.fluids.Water > 0 {
-		t.b.Vel.Y += t.m.power(&t.w.s.known).gravity / glideKeeps
-	}
-	return t.float(g)
-}
 
 func parrotSounds(m *Mob, sound string) (key.Key, float32, float32) {
 	return key.Key("minecraft:entity.parrot." + sound), m.kind.loud, 1
@@ -210,24 +205,47 @@ func parrotStroll(rank int8, pace float64) goal {
 		}
 		to, ok := t.parrotBranch()
 		if !ok {
-			to, ok = t.place(parrotSide, parrotUp, nil)
+			to, ok = t.roost(parrotSide, parrotUp, float64(t.b.Rot.Yaw), wingWide, func(p geom.BlockPos) geom.BlockPos { return t.perch(p, 2*deepest, 0, parrotHigh) })
 		}
 		return ok && t.leave(to, pace)
 	}
 	return g
 }
 
+// parrotBranch is a place one block before the first branch around it, seen from the lowest corner.
 func (t *thought) parrotBranch() (geom.Vec3, bool) {
-	d, here, data := &t.m.mind.dice, blockAt(t.b.Pos), t.w.s.data
-	for range parrotPerches {
-		p := geom.BlockPos{X: here.X + d.spread(parrotSide), Y: here.Y + d.spread(parrotUp), Z: here.Z + d.spread(parrotSide)}
-		below, _ := t.w.room.Blocks.Get(geom.BlockPos{X: p.X, Y: p.Y - 1, Z: p.Z})
-		block := data.States[below].Block
-		if (data.Tagged(blocks, "minecraft:leaves", block) || data.Tagged(blocks, "minecraft:logs", block)) && t.skyOpen(p) {
-			return middle(p), true
+	here, data := blockAt(t.b.Pos), t.w.s.data
+	for x := int32(-parrotReach); x <= parrotReach; x++ {
+		for y := int32(-parrotClimbs); y <= parrotClimbs; y++ {
+			for z := int32(-parrotReach); z <= parrotReach; z++ {
+				p := geom.BlockPos{X: here.X + x, Y: here.Y + y, Z: here.Z + z}
+				below, _ := t.w.room.Blocks.Get(geom.BlockPos{X: p.X, Y: p.Y - 1, Z: p.Z})
+				block := data.States[below].Block
+				if !data.Tagged(blocks, "minecraft:leaves", block) && !data.Tagged(blocks, "minecraft:logs", block) || !t.skyOpen(p) {
+					continue
+				}
+				if t.straight(middle(p)) { // otherwise the way ends there by itself
+					p = nearer(p, here)
+				}
+				return middle(p), true
+			}
 		}
 	}
 	return geom.Vec3{}, false
+}
+
+// nearer goes one block from a place towards another one.
+func nearer(p, to geom.BlockPos) geom.BlockPos {
+	d := geom.BlockPos{X: to.X - p.X, Y: to.Y - p.Y, Z: to.Z - p.Z}
+	switch side, up := max(d.X, -d.X, d.Z, -d.Z), max(d.Y, -d.Y); {
+	case up > side:
+		p.Y += int32(cmp.Compare(d.Y, 0))
+	case max(d.X, -d.X) == side:
+		p.X += int32(cmp.Compare(d.X, 0))
+	default:
+		p.Z += int32(cmp.Compare(d.Z, 0))
+	}
+	return p
 }
 
 // parrotJoins makes it fly along with others, also with monsters, but not with other parrots.
@@ -278,14 +296,15 @@ func (x *mimicry) learn(s *Entities) {
 	}
 }
 
-// around returns the voice of one of the monsters that a parrot hears, if there are any.
+// around returns the voice of one of the beings that a parrot hears, itself among them. It is empty for all but monsters.
 func (x *mimicry) around(s *Entities, r *room, box geom.AABB, below func(int32) int32) (name key.Key) {
 	n := int32(0)
 	r.ents.Around(entity.Grow(box, parrotHears, parrotHears, parrotHears), func(o *entity.Entity) bool {
-		if m, ok := o.Logic.(*Mob); ok && !m.Dead() && x.of[o.Type] != "" {
-			if quiet, _ := o.Meta[s.known.silent].(bool); !quiet {
-				if n++; below(n) == 0 {
-					name = x.of[o.Type]
+		if m, ok := o.Logic.(*Mob); ok && !m.Dead() {
+			if n++; below(n) == 0 {
+				name = x.of[o.Type]
+				if quiet, _ := o.Meta[s.known.silent].(bool); quiet {
+					name = ""
 				}
 			}
 		}
@@ -298,11 +317,6 @@ func parrotActs(t *thought) {
 	x, d, mimics := t.m.Nature.(*Parrot), &t.m.mind.dice, &t.w.s.mimics
 	x.adopts(t)
 	x.minds(t)
-	if t.e.Age%parrotFlaps == 0 && !t.b.OnGround && t.e.Vehicle == 0 && t.m.fluids.Water <= 0 {
-		if _, far := t.nearest(); far < soundReach*soundReach {
-			t.plan(deed{do: parrotBeats})
-		}
-	}
 	if t.w.room.difficulty == peaceful || len(mimics.all) == 0 {
 		return
 	}
@@ -317,6 +331,21 @@ func parrotActs(t *thought) {
 
 func parrotSays(s *Entities, e *entity.Entity, _ *Mob, d *deed) {
 	s.play(e, d.name, d.n, s.voice(), true)
+}
+
+// parrotFlown lets a parrot flap as it gets on through the air.
+func parrotFlown(t *thought) {
+	x := t.m.Nature.(*Parrot)
+	if t.b.OnGround || t.e.Vehicle != 0 || t.m.fluids.Water > 0 {
+		return
+	}
+	if x.flown += math.Sqrt(between(t.b.Pos, t.e.Body.Pos)); x.flown <= parrotFlaps {
+		return
+	}
+	x.flown = 0
+	if _, far := t.nearest(); far < soundReach*soundReach {
+		t.plan(deed{do: parrotBeats})
+	}
 }
 
 func parrotBeats(s *Entities, e *entity.Entity, _ *Mob, _ *deed) {

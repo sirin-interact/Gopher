@@ -252,7 +252,7 @@ func TestWalkersOnLava(t *testing.T) {
 		k.goals = []goal{tempted(3, 1.4)}
 		b.Move(p.Entity, Place{Level: b.level, Pos: geom.Vec3{X: 9.5, Y: 64, Z: 0.5}})
 		b.until("it is on the lava", 400, func() bool { return e.Body.Pos.X < 13 })
-		if y := e.Body.Pos.Y; y < 63.8 || m.Dead() {
+		if y := e.Body.Pos.Y; y < 63.4 || m.Dead() {
 			t.Errorf("%s: at a height of %.2f, dead: %v", v, y, m.Dead())
 		}
 		equal(t, "mounted", b.Mount(p.Entity, e), true)

@@ -3301,24 +3301,26 @@ func TestIllagersStrollSeldom(t *testing.T) {
 		b.blocks.Fill(-48, 57, -48, 48, 62, 48, "bedrock")
 		b.raidWatcher(0.5, 0.5)
 		count := func(name string) float64 {
-			var list []*entity.Entity
-			for i := range 36 {
-				e, _ := b.put(name, float64(i%6*7-17), 64, float64(i/6*7-17))
-				list = append(list, e)
-			}
 			rest, starts := 0, 0
-			for range 1200 {
-				for _, e := range list {
-					if m := e.Logic.(*Mob); len(m.mind.way) == 0 || m.mind.at >= len(m.mind.way) {
-						rest++
-					} else if m.mind.since == b.clock-1 {
-						starts++
-					}
+			for range 3 {
+				var list []*entity.Entity
+				for i := range 36 {
+					e, _ := b.put(name, float64(i%6*7-17), 64, float64(i/6*7-17))
+					list = append(list, e)
 				}
-				b.pass(1)
-			}
-			for _, e := range list {
-				b.exit(e, entity.Discarded)
+				for range 1200 {
+					for _, e := range list {
+						if m := e.Logic.(*Mob); len(m.mind.way) == 0 || m.mind.at >= len(m.mind.way) {
+							rest++
+						} else if m.mind.since == b.clock-1 {
+							starts++
+						}
+					}
+					b.pass(1)
+				}
+				for _, e := range list {
+					b.exit(e, entity.Discarded)
+				}
 			}
 			return float64(rest) / float64(starts)
 		}

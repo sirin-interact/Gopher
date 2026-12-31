@@ -410,11 +410,11 @@ func (c *Commands) listWhitelist(src *Source, _ *command.Context) (int, error) {
 		c.answer(src, "commands.whitelist.none")
 		return 0, nil
 	}
-	names := make([]text.Text, len(all))
+	names := make([]string, len(all))
 	for i, a := range all {
-		names[i] = text.Plain(a.Name)
+		names[i] = a.Name
 	}
-	c.answer(src, "commands.whitelist.list", len(all), joined(names))
+	c.answer(src, "commands.whitelist.list", len(all), strings.Join(names, ", "))
 	return len(all), nil
 }
 

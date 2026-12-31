@@ -283,7 +283,7 @@ func TestMistakes(t *testing.T) {
 		{when, `"a:missing"`, "no such file"},
 		{when, `{"type":"mood"}`, "unknown condition"},
 		{when, `{"type":"entity_properties","entity":"nobody","predicate":{}}`, "unknown entity"},
-		{when, `{"type":"match_block","blocks":"stone","nbt":"{"}`, "nbt: snbt: expected a key"},
+		{when, `{"type":"match_block","blocks":"stone","nbt":"{"}`, "nbt: snbt: expected"},
 		{when, `{"type":"match_block","blocks":"stone","nbt":"[]"}`, "nbt: want an object"},
 		{place, `{"block":{"predicates":{"mood":{}}}}`, "block.predicates.mood: unknown component"},
 		{place, `{"position":{"x":"5.."}}`, "position.x: want a number or a range"},

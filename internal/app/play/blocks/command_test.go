@@ -141,6 +141,78 @@ func TestRepeatingCommandBlocks(t *testing.T) {
 	})
 }
 
+// The same block keeps running or waiting. Only auto that comes on lets it begin.
+func TestCommandBlocksAreSetAgain(t *testing.T) {
+	s, r := commandScene(t, readyVersion(t))
+	at := p3(0, 1, 0)
+	for i, x := range []struct{ kind, data, runs string }{
+		{"command_block", `{Command:"one",auto:1b}`, "one"},
+		{"command_block", `{Command:"two",auto:1b}`, ""},
+		{"command_block[facing=up]", `{Command:"two",auto:1b}`, ""},
+		{"command_block[facing=up]", `{Command:"two"}`, ""},
+		{"command_block[facing=up]", `{Command:"two",auto:1b}`, "two"},
+		{"chain_command_block", `{Command:"three",auto:1b}`, ""},
+		{"command_block", `{Command:"four",auto:1b}`, "four"},
+		{"stone", `{}`, ""},
+		{"command_block", `{Command:"four",auto:1b}`, "four"},
+	} {
+		s.order(at, x.kind, x.data)
+		if s.run(5); strings.Join(r.lines, ",") != x.runs {
+			t.Errorf("%d: %s%s runs %v, not %q", i, x.kind, x.data, r.lines, x.runs)
+		}
+		r.take()
+	}
+	b := s.written("command_block")
+	b.Data = nbt.NewCompound().Put("Command", "five")
+	for i, want := range []bool{true, false} {
+		if s.b.Place(s.l.Level, at, b, false) != want {
+			t.Errorf("%d: the same data again changes a block: %t", i, !want)
+		}
+	}
+}
+
+// A block that commands turn keeps all that it holds and knows. Another block begins with nothing, and nothing is dropped.
+func TestCommandsTurnBlocks(t *testing.T) {
+	s := sceneOf(t, readyVersion(t), "minecraft:overworld").floor()
+	at := p3(0, 1, 0)
+	for _, x := range [][4]string{
+		{"chest[facing=north]", `{CustomName:"Box",Items:[{Slot:0b,id:"minecraft:stone",count:5}]}`, "chest[facing=east]", "trapped_chest[facing=east]"},
+		{"furnace[facing=north]", `{CustomName:"F",lit_time_remaining:100s,lit_total_time:200s,Items:[{Slot:0b,id:"minecraft:stone",count:5}]}`, "furnace[facing=east]", "smoker"},
+		{"oak_sign[rotation=0]", `{front_text:{messages:["a","b","c","d"]}}`, "oak_sign[rotation=4]", "spruce_sign[rotation=4]"},
+		{"command_block[facing=north]", `{Command:"seed",CustomName:"C"}`, "command_block[facing=up]", "chain_command_block[facing=up]"},
+	} {
+		data := x[1]
+		s.order(at, x[0], data)
+		was := nbt.Format(s.b.EntityData(s.l.Level, at))
+		s.put(at, x[2])
+		if now := nbt.Format(s.b.EntityData(s.l.Level, at)); now != was {
+			t.Errorf("%s was %s, and is %s", x[2], was, now)
+		}
+		s.put(at, x[3])
+		for _, held := range []string{"Box", "stone", "seed", `"a"`} {
+			if now := nbt.Format(s.b.EntityData(s.l.Level, at)); strings.Contains(now, held) {
+				t.Errorf("%s has %s", x[3], now)
+			}
+		}
+		s.put(at, "air")
+	}
+}
+
+func TestEmptyShulkerBoxes(t *testing.T) {
+	s := sceneOf(t, readyVersion(t), "minecraft:overworld").floor()
+	at := p3(0, 1, 0)
+	for _, x := range []struct {
+		block, data string
+		told        bool
+	}{
+		{"shulker_box", `{Items:[{Slot:0b,id:"minecraft:stone",count:5}]}`, true}, {"shulker_box", `{Items:[]}`, false}, {"chest", `{Items:[]}`, true}, {"hopper", `{}`, true},
+	} {
+		if s.order(at, x.block, x.data); s.b.EntityData(s.l.Level, at).Has("Items") != x.told {
+			t.Errorf("%s%s is saved as %s", x.block, x.data, nbt.Format(s.b.EntityData(s.l.Level, at)))
+		}
+	}
+}
+
 func TestConditionalCommandBlocks(t *testing.T) {
 	s, r := commandScene(t, readyVersion(t))
 	for i, first := range []string{"yes", "no"} {

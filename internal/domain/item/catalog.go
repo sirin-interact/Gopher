@@ -298,7 +298,9 @@ func (c *Catalog) StackSize(s Stack) int32 {
 	return clampStackSize(c.Int(s, c.Types.MaxStackSize))
 }
 
-func clampStackSize(n int32) int32 { return min(max(n, 1), 99) }
+const mostInStack = 99
+
+func clampStackSize(n int32) int32 { return min(max(n, 1), mostInStack) }
 
 func (c *Catalog) MaxDamage(s Stack) int32 { return c.Int(s, c.Types.MaxDamage) }
 

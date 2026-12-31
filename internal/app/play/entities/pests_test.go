@@ -897,8 +897,8 @@ func TestStrollsGoWhereTheGroundIs(t *testing.T) {
 
 func TestBeingsMakeUpTheirMindsAtOnce(t *testing.T) {
 	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
-		for i := range 4 { // of each kind one with an odd number, one with an even number
-			kind := [...]string{"silverfish", "bee"}[i/2]
+		for i := range 6 { // of each kind one with an odd number, one with an even number
+			kind := [...]string{"silverfish", "bee", "bat"}[i/2]
 			e, m := b.put(kind, 0.5, 64, 0.5)
 			x := &thought{e: e, m: m}
 			var thinks []int32

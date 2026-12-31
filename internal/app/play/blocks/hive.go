@@ -201,21 +201,19 @@ func updateHive(l *level, p pos, s state, _ registry.ID, _ bool) {
 	}
 }
 
-// dugHive makes the bees angry at a player, unless they stay in the item. Smoke calms only those inside.
+// dugHive makes the bees angry at a player, unless they stay in the item. Smoke only keeps those inside from looking for a hive at once.
 func dugHive(l *level, p pos, s state, broken *Broken, by Player) {
 	if by == nil || by.Creative() || l.b.gentle(broken.Tool, "minecraft:prevents_bee_spawns_when_mining") {
 		return
 	}
-	angryAt := by.Body()
 	if l.smoky(p) {
-		angryAt = nil
 		for _, x := range beesIn(broken.Entity) {
 			if bee, ok := x.(*nbt.Compound).Compound("entity_data"); ok {
 				bee.Put("CannotEnterHiveTicks", int32(hiveShuns))
 			}
 		}
 	}
-	l.emptyHive(p, s, broken.Entity, angryAt)
+	l.emptyHive(p, s, broken.Entity, by.Body())
 	l.b.env.Beings.AngerBees(l.Level, p)
 }
 
@@ -236,19 +234,15 @@ func (l *level) fireBeside(p pos) bool {
 	return false
 }
 
-// smoky reports whether the smoke of a campfire, or of a fire right below, calms the bees at a place. A block right above the campfire lets it through.
+// smoky reports whether the smoke of a campfire, or of a fire right below, calms the bees at a place. Nothing halfway keeps it off.
 func (l *level) smoky(p pos) bool {
-	t := l.b.table
-	smokes := func(p pos) bool { s := l.get(p); return l.kind(s).is(campfire) && t.Is(s, block.Lit) }
 	if l.burns(block.Next(p, geom.Down)) {
 		return true
 	}
 	for range smokeRises {
-		if p = block.Next(p, geom.Down); smokes(p) {
+		p = block.Next(p, geom.Down)
+		if s := l.get(p); l.kind(s).is(campfire) && l.b.table.Is(s, block.Lit) {
 			return true
-		}
-		if slices.ContainsFunc(t.Walls(l.get(p)), func(w geom.AABB) bool { return w.Min.X < 0.5 && w.Max.X > 0.5 && w.Min.Z < 0.5 && w.Max.Z > 0.5 }) {
-			return smokes(block.Next(p, geom.Down))
 		}
 	}
 	return false
