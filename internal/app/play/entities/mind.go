@@ -388,6 +388,7 @@ func (t *thought) lookAtEntity(o *entity.Entity, turn float32) {
 
 func (t *thought) turnHead() {
 	b, m := t.b, t.m
+	x, fox := m.Nature.(*Fox)
 	if t.walking() { // the body follows only when it gets on
 		m.mind.posture.yaw = b.Rot.Yaw
 	}
@@ -405,9 +406,12 @@ func (t *thought) turnHead() {
 		b.HeadYaw = towards(b.HeadYaw, ahead, headTurn)
 		if m.kind.nods > 0 {
 			b.Rot.Pitch = towards(b.Rot.Pitch, 0, m.kind.nods)
-		} else {
+		} else if !fox || x.bits&foxSneaks == 0 {
 			b.Rot.Pitch = 0
 		}
+	}
+	if fox && x.ambush.flies {
+		b.Rot.Pitch = x.ambush.nose
 	}
 	if ahead != b.Rot.Yaw && m.kind.neck == 0 {
 		return

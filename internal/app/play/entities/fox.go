@@ -140,8 +140,13 @@ func (x *Fox) save(_ *Entities, c *nbt.Compound) {
 }
 
 func (x *Fox) takesOver(_ *Entities, was nature) {
-	if old, ok := was.(*Fox); ok && x.bits == old.bits {
-		x.held, x.seat = old.held, old.seat
+	old, ok := was.(*Fox)
+	if !ok {
+		return
+	}
+	x.ambush, x.day = old.ambush, old.day
+	if x.bits == old.bits&(foxSits|foxSneaks|foxSleeps) { // no file has the others
+		x.bits, x.held, x.seat = old.bits, old.held, old.seat
 	}
 }
 

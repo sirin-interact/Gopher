@@ -104,7 +104,6 @@ func TestCatsLeapAtTheirPrey(t *testing.T) {
 }
 
 func TestHowFoxesTakeAim(t *testing.T) {
-	t.Skip("the new habits of pets are on their way")
 	petLabs(t, testSky{darkness: night}, func(t *testing.T, b *lab) {
 		b.join("Anna", 0.5, 64, 40)
 		b.mindless("chicken")
@@ -151,6 +150,127 @@ func TestHowFoxesTakeAim(t *testing.T) {
 			equal(t, "it creeps up to a turtle", foxOf(m).shown, uint8(0))
 			return b.heard("minecraft:entity.fox.bite") > 0
 		})
+	})
+}
+
+func TestHowFoxesMoveInALeap(t *testing.T) {
+	petLabs(t, testSky{darkness: night}, func(t *testing.T, b *lab) {
+		b.join("Anna", 0.5, 64, 40)
+		b.mindless("chicken")
+		o, _ := b.put("chicken", 8.5, 64, 0.5)
+		e, m := b.put("fox", 0.5, 64, 0.5)
+		k := *m.kind
+		k.goals = []goal{foxPounces(3), foxStalks(4)}
+		m.kind = &k
+		b.aimAt(m, o)
+		type step struct{ ahead, up, pitch float64 }
+		is := func(list ...step) {
+			t.Helper()
+			for i, want := range list {
+				if got := (step{e.Body.Pos.X - 0.5, e.Body.Pos.Y - 64, float64(e.Body.Rot.Pitch)}); math.Abs(got.ahead-want.ahead) > 0.001 || math.Abs(got.up-want.up) > 0.001 || math.Abs(got.pitch-want.pitch) > 0.1 {
+					t.Errorf("step %d: %+v, want %+v", i, got, want)
+				}
+				b.pass(1)
+			}
+		}
+		b.until("it sets out", 60, func() bool { return e.Body.Pos.X > 0.5 })
+		is(step{0.203, 0, -1.7}, step{0.516, 0, -1.8}, step{0.889, 0, -1.9}, step{1.295, 0, -2}, step{1.72, 0, -2.1}, step{2.154, 0, -2.2}, step{2.391, 0, -2.4}, step{2.521, 0, -2.5}, step{2.591, 0, -2.5})
+		b.pass(5)
+		is(step{2.672, 0, -2.5})
+		b.until("it leaps", 20, func() bool { return e.Body.Pos.Y > 64 })
+		b.pass(1)
+		is(step{3.909, 1.548, 7.3}, step{4.306, 2.182, -27.9}, step{4.668, 2.725, 2.1}, step{4.997, 3.178, -24}, step{5.297, 3.544, 6}, step{5.569, 3.825, -15.8}, step{5.817, 4.021, 14.2},
+			step{6.043, 4.135, 41.4}, step{6.249, 4.168, 63.3}, step{6.435, 4.123, 65.9}, step{6.606, 3.999, 68}, step{6.76, 3.8, 69.6}, step{6.901, 3.527, 70.8})
+	})
+}
+
+func TestWhatIsInTheWayOfALeap(t *testing.T) {
+	petLabs(t, testSky{darkness: night}, func(t *testing.T, b *lab) {
+		o, _ := b.put("chicken", 6.5, 64, 0.5)
+		e, m := b.put("fox", 0.5, 64, 0.5)
+		for name, free := range map[string]bool{
+			"air": true, "light": true, "structure_void": true, "glass": false, "stone_slab[type=top]": false, "tripwire": false, "twisting_vines_plant": false, "cobweb": false,
+		} {
+			b.blocks.Fill(3, 65, -5, 3, 65, 5, name)
+			equal(t, name+" is out of the way", foxMayJump(&thought{w: &worker{s: b.Entities, room: b.rooms[0]}, e: e, m: m, b: &e.Body}, o), free)
+			b.blocks.Fill(3, 65, -5, 3, 65, 5, "air")
+			b.blocks.Fill(3, 64, -5, 3, 64, 5, name)
+			equal(t, name+" at its feet is out of the way", foxMayJump(&thought{w: &worker{s: b.Entities, room: b.rooms[0]}, e: e, m: m, b: &e.Body}, o), true)
+			b.blocks.Fill(3, 64, -5, 3, 64, 5, "air")
+		}
+	})
+}
+
+func TestFoxesDoNotCreepUpToThoseBelow(t *testing.T) {
+	petLabs(t, testSky{darkness: night}, func(t *testing.T, b *lab) {
+		b.join("Anna", 0.5, 64, 40)
+		b.mindless("chicken")
+		for _, low := range []int32{0, 1} {
+			if low == 1 {
+				b.blocks.Fill(5, 63, -13, 13, 63, 13, "air")
+				b.blocks.Fill(5, 62, -13, 13, 62, 13, "stone")
+			}
+			o, prey := b.put("chicken", 10.5, 64-float64(low), 0.5)
+			e, m := b.put("fox", 0.5, 64, 0.5)
+			k := *m.kind
+			k.goals = slices.DeleteFunc(slices.Clone(k.goals), func(g goal) bool { return g.rank > 5 })
+			m.kind = &k
+			b.aimAt(m, o)
+			crouches := false
+			b.until("it bites", 300, func() bool {
+				crouches = crouches || foxOf(m).shown == foxSneaks|foxTilts && e.Body.Pos.Y > 63.9
+				return prey.Dead()
+			})
+			equal(t, fmt.Sprintf("it crouches before prey %d blocks below", low), crouches, low == 0)
+			b.exit(e, entity.Discarded)
+			b.exit(o, entity.Discarded)
+		}
+	})
+}
+
+func TestFoxesLookAwayFromTheirPrey(t *testing.T) {
+	petLabs(t, testSky{darkness: night}, func(t *testing.T, b *lab) {
+		b.join("Anna", 0.5, 64, 40)
+		b.mindless("chicken")
+		o, prey := b.put("chicken", 8.5, 64, 0.5)
+		e, m := b.put("fox", 0.5, 64, 0.5)
+		watched := geom.Vec3{X: -5.5, Y: 74.4, Z: 0.5}
+		watches := false
+		k := *m.kind
+		k.goals = []goal{foxPounces(3), foxStalks(4), {rank: 12, uses: looks, begin: func(*thought) bool { return watches }, stay: func(*thought) bool { return true }, run: func(t *thought) { t.lookAt(watched, headTurn) }}}
+		m.kind = &k
+		b.aimAt(m, o)
+		x := foxOf(m)
+		b.until("it holds its prey", 200, func() bool { return x.ambush.flies && e.Body.OnGround && e.Body.Pos.X > 5 })
+		for now := range 50 {
+			prey.Health, watches = 4, now > 10
+			if b.pass(1); now < 30 {
+				continue
+			}
+			near(t, "its head", math.Abs(float64(between180(e.Body.HeadYaw-90))), 0)
+			equal(t, "it holds its prey", x.ambush.flies, true)
+		}
+	})
+}
+
+func TestRewrittenFoxesTakeAim(t *testing.T) {
+	petLabs(t, testSky{darkness: night}, func(t *testing.T, b *lab) {
+		b.join("Anna", 0.5, 64, 40)
+		b.mindless("chicken")
+		o, _ := b.put("chicken", 8.5, 64, 0.5)
+		e, m := b.put("fox", 0.5, 64, 0.5)
+		b.aimAt(m, o)
+		b.until("it crouches", 60, func() bool { return foxOf(m).shown == foxSneaks|foxTilts })
+		b.pass(5)
+		m = b.rewrites(e)
+		equal(t, "it still crouches", foxOf(m).shown, foxSneaks|foxTilts)
+		aims := 26
+		if b.data.Version.Name == "1.21.11" {
+			aims = 16
+		}
+		equal(t, "ticks until it leaps", b.until("it leaps", 60, func() bool { return e.Body.Pos.Y > 64.1 }), aims-5)
+		b.rewrites(e)
+		b.until("it lands and stands up", 200, func() bool { return foxOf(e.Logic.(*Mob)).shown == 0 && e.Body.OnGround })
 	})
 }
 
