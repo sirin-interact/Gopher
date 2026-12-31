@@ -4,6 +4,7 @@ import (
 	"math"
 	"slices"
 
+	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
@@ -120,7 +121,7 @@ func (s *Space) collect(box, area geom.AABB, feet float64, st Stance) bool {
 
 func (s *Space) append(area geom.AABB, p geom.BlockPos, state registry.State, feet float64, st Stance) {
 	if s.shapes.states[state].kind == cube {
-		if b := cubeAt(p); Overlap(area, b) {
+		if b := block.Placed(block.Cube, p); Overlap(area, b) {
 			s.found = append(s.found, b)
 		}
 		return
@@ -182,7 +183,7 @@ func (s *Space) Slide(box geom.AABB, d geom.Vec3, step float32, grounded bool, s
 	if d == (geom.Vec3{}) {
 		return d, true
 	}
-	way := sweep(box, d)
+	way := block.Stretch(box, d.X, d.Y, d.Z)
 	if !s.collect(box, way, box.Min.Y, st) {
 		return geom.Vec3{}, false
 	}
@@ -194,9 +195,9 @@ func (s *Space) Slide(box geom.AABB, d geom.Vec3, step float32, grounded bool, s
 	}
 	base := box
 	if landed {
-		base = shift(box, geom.Vec3{Y: got.Y})
+		base = block.Shift(box, 0, got.Y, 0)
 	}
-	area := sweep(base, geom.Vec3{X: d.X, Y: float64(step), Z: d.Z})
+	area := block.Stretch(base, d.X, float64(step), d.Z)
 	if !landed {
 		area.Min.Y -= above
 	}
@@ -241,13 +242,13 @@ func (s *Space) slide(box geom.AABB, d geom.Vec3) geom.Vec3 {
 	}
 	var got geom.Vec3
 	got.Y = s.alongY(box, d.Y)
-	box = shift(box, geom.Vec3{Y: got.Y})
+	box = block.Shift(box, 0, got.Y, 0)
 	if math.Abs(d.X) < math.Abs(d.Z) {
 		got.Z = s.alongZ(box, d.Z)
-		got.X = s.alongX(shift(box, geom.Vec3{Z: got.Z}), d.X)
+		got.X = s.alongX(block.Shift(box, 0, 0, got.Z), d.X)
 	} else {
 		got.X = s.alongX(box, d.X)
-		got.Z = s.alongZ(shift(box, geom.Vec3{X: got.X}), d.Z)
+		got.Z = s.alongZ(block.Shift(box, got.X, 0, 0), d.Z)
 	}
 	return got
 }
@@ -255,7 +256,7 @@ func (s *Space) slide(box geom.AABB, d geom.Vec3) geom.Vec3 {
 // heldUp reports whether a being was in the way sideways when a box got no farther than got on the way d, along x, z or both.
 func (s *Space) heldUp(box geom.AABB, d, got geom.Vec3, x, z bool) bool {
 	beside := func(done, next geom.Vec3) bool {
-		at := sweep(shift(box, done), next)
+		at := block.Stretch(block.Shift(box, done.X, done.Y, done.Z), next.X, next.Y, next.Z)
 		return slices.ContainsFunc(s.found[:s.firm], func(b geom.AABB) bool { return collide(at, b) })
 	}
 	atX, atZ := geom.Vec3{X: got.X, Y: got.Y}, geom.Vec3{Y: got.Y, Z: got.Z}

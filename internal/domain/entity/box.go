@@ -3,13 +3,14 @@ package entity
 import (
 	"math"
 
+	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 )
 
 // Box returns the space the body takes up.
 func (b *Body) Box() geom.AABB {
 	if b.Hold != nil {
-		return shift(b.Hold.Space, b.Pos)
+		return block.Shift(b.Hold.Space, b.Pos.X, b.Pos.Y, b.Pos.Z)
 	}
 	return b.Size.At(b.Pos)
 }
@@ -41,19 +42,6 @@ func Overlap(a, b geom.AABB) bool {
 func Grow(b geom.AABB, x, y, z float64) geom.AABB {
 	b.Min.X, b.Min.Y, b.Min.Z = b.Min.X-x, b.Min.Y-y, b.Min.Z-z
 	b.Max.X, b.Max.Y, b.Max.Z = b.Max.X+x, b.Max.Y+y, b.Max.Z+z
-	return b
-}
-
-func shift(b geom.AABB, d geom.Vec3) geom.AABB {
-	b.Min, b.Max = b.Min.Plus(d), b.Max.Plus(d)
-	return b
-}
-
-// sweep returns the box around b and everywhere it gets when it moves by d.
-func sweep(b geom.AABB, d geom.Vec3) geom.AABB {
-	b.Min.X, b.Max.X = b.Min.X+min(d.X, 0), b.Max.X+max(d.X, 0)
-	b.Min.Y, b.Max.Y = b.Min.Y+min(d.Y, 0), b.Max.Y+max(d.Y, 0)
-	b.Min.Z, b.Max.Z = b.Min.Z+min(d.Z, 0), b.Max.Z+max(d.Z, 0)
 	return b
 }
 

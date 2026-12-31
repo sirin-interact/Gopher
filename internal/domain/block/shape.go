@@ -22,6 +22,11 @@ func (t *Table) Offset(s registry.State, p geom.BlockPos) geom.Vec3 {
 	if b.Offset == 0 {
 		return geom.Vec3{}
 	}
+	return OffsetAt(b, p)
+}
+
+// OffsetAt is Offset for a block that is known to have one.
+func OffsetAt(b *registry.Block, p geom.BlockPos) geom.Vec3 {
 	seed := int64(p.X*3129871) ^ int64(p.Z)*116129781
 	seed = (seed*seed*42317861 + seed*11) >> 16
 	side := func(bits int64) float64 {
@@ -40,6 +45,7 @@ const offsetXYZ = 2 // value of registry.Block.Offset
 // Walls returns the boxes that stop entities, relative to the block.
 func (t *Table) Walls(s registry.State) []geom.AABB { return t.Data.Shapes[t.Data.States[s].Collision] }
 
+// Shift moves a box.
 func Shift(b geom.AABB, x, y, z float64) geom.AABB {
 	b.Min.X, b.Max.X = b.Min.X+x, b.Max.X+x
 	b.Min.Y, b.Max.Y = b.Min.Y+y, b.Max.Y+y

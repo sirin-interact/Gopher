@@ -3,6 +3,7 @@ package entity
 import (
 	"math"
 
+	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
@@ -74,7 +75,7 @@ func (s *Space) MoveBy(b *Body, d geom.Vec3, t *Traits) (Contact, bool) {
 func (s *Space) carrier(b *Body, d geom.Vec3, st Stance) (geom.BlockPos, bool) {
 	p, ok := s.Support(b.Box(), b.Pos, st)
 	if !ok && (d.X != 0 || d.Z != 0) {
-		p, ok = s.Support(shift(b.Box(), geom.Vec3{X: -d.X, Z: -d.Z}), b.Pos, st)
+		p, ok = s.Support(block.Shift(b.Box(), -d.X, 0, -d.Z), b.Pos, st)
 	}
 	return p, ok
 }

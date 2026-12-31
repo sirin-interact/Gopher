@@ -3,6 +3,7 @@ package entity
 import (
 	"math"
 
+	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
@@ -88,11 +89,11 @@ func (s *Space) solids(state registry.State, p geom.BlockPos) []geom.AABB {
 	o := &s.shapes.states[state]
 	at := p.Corner()
 	if o.kind == shifted {
-		at = at.Plus(s.shapes.offset(s.shapes.data.BlockOf(state), p))
+		at = at.Plus(block.OffsetAt(s.shapes.data.BlockOf(state), p))
 	}
 	s.spare = s.spare[:0]
 	for _, b := range s.shapes.data.Shapes[o.shape] {
-		s.spare = append(s.spare, shift(b, at))
+		s.spare = append(s.spare, block.Shift(b, at.X, at.Y, at.Z))
 	}
 	return s.spare
 }
