@@ -342,7 +342,7 @@ func (s *Service) Revoke(e *entity.Entity, advancement key.Key, criterion string
 		}
 	}
 	list = slices.DeleteFunc(list, func(at int32) bool {
-		return st.met[at] == 0 || !s.env.Listener.Revoking(st.p, a.Name, a.criteria[int(at)-a.first].name)
+		return st.met[at] == 0 || !s.here(st) || !s.env.Listener.Revoking(st.p, a.Name, a.criteria[int(at)-a.first].name)
 	})
 	if len(list) == 0 || s.tree.byName[advancement] != a || !s.here(st) {
 		return false

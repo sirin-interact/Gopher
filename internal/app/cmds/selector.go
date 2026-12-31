@@ -454,9 +454,12 @@ func (c *Commands) present(targets []*entity.Entity) iter.Seq[*entity.Entity] {
 func playing(targets []Player) iter.Seq[Player] {
 	return func(yield func(Player) bool) {
 		for _, p := range targets {
-			if p.Body().Removed != entity.Quit && !yield(p) {
+			if !gone(p) && !yield(p) {
 				return
 			}
 		}
 	}
 }
+
+// gone reports whether a player has left the game. Ask it again between the parts of what somebody gets, which plugins hear of.
+func gone(p Player) bool { return p.Body().Removed == entity.Quit }

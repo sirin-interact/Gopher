@@ -238,19 +238,34 @@ func (a *API) appearing(e *entity.Entity, st item.Stack) bool {
 }
 
 // introducing makes an entity known that is about to appear, so that the handlers of an event can look at it. ask tells
-// whether they accept it. They do not hear of what comes into a closed world, like the rest of the things in a broken chest.
+// whether they accept it. Nobody appears in a world that one of them closes meanwhile, and they do not even hear of what
+// comes after that, like the rest of the things in a broken chest.
 func (a *API) introducing(e *entity.Entity, ask func() bool) bool {
-	if l := a.game.Entities.Level(e); l != nil && !a.open(l) {
+	l := a.game.Entities.Level(e)
+	if l != nil && !a.open(l) {
 		a.abort(e)
 		return false
 	}
 	a.arriving = append(a.arriving, e)
-	ok := ask()
+	ok := ask() && (l == nil || a.open(l))
 	a.arriving = remove(a.arriving, e)
 	if !ok {
 		a.abort(e)
+	} else {
+		a.awaited = append(a.awaited, e)
 	}
 	return ok
+}
+
+// missAny gives up those who have not appeared in this tick although no plugin minded, because of what became of whoever brought them.
+func (a *API) missAny() {
+	for _, e := range a.awaited {
+		if l := a.game.Entities.Level(e); e.Removed == entity.Alive && (l == nil || l.Ents.ByID(e.ID) != e) && !slices.Contains(a.unborn, e) {
+			a.abort(e)
+		}
+	}
+	clear(a.awaited)
+	a.awaited = a.awaited[:0]
 }
 
 // abort gives up an entity that never got into a level.
