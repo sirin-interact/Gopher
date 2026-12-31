@@ -48,7 +48,7 @@ func (s *Entities) swing(e *entity.Entity, m *Mob) {
 	s.env.Audience.Watchers(e, &out.Animation{ID: int32(e.ID), Code: out.SwingMain})
 }
 
-const wavesFor = 3 // ticks of a swing, during which the next one does not show
+const wavesFor = 4 // ticks of a swing, during which the next one does not show
 
 // waves shows the arm of a player who does something that clients do not foresee. They tell no swing of their own then.
 func (s *Entities) waves(p *Player, slot int) {
