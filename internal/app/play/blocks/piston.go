@@ -30,18 +30,16 @@ func (l *level) fitsBase(head, base state) bool {
 
 // pistonFed reports whether a piston has power. Power for the place above it counts too.
 func (l *level) pistonFed(p pos, facing face) bool {
-	for side := geom.Down; side <= geom.East; side++ {
-		if side != facing && l.weak(block.Next(p, side), block.Opposite(side)) > 0 {
-			return true
-		}
-	}
+	return l.arrives(p, everyDoor&^(1<<facing)) > 0 || l.arrives(l.atop(p), everyDoor&^below) > 0
+}
+
+// atop returns the place above a block that takes power from there too. When the block has a knot, the place gets one.
+func (l *level) atop(p pos) pos {
 	up := block.Next(p, geom.Up)
-	for side := geom.Up; side <= geom.East; side++ {
-		if l.weak(block.Next(up, side), block.Opposite(side)) > 0 {
-			return true
-		}
+	if l.knots.find(p) >= 0 && l.knots.find(up) < 0 {
+		l.tie(up, l.get(up))
 	}
-	return false
+	return up
 }
 
 func placedPiston(l *level, p pos, s, old state, _ bool) {

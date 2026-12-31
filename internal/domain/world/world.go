@@ -29,6 +29,7 @@ type World struct {
 	touched touched
 	watch   func(x, y, z int32)
 	coming  func(geom.ChunkPos)
+	mindful Mindful
 }
 
 type entry struct {
@@ -184,7 +185,11 @@ func (w *World) Remove(p geom.ChunkPos) bool {
 	w.BlockTicks.detach(c)
 	w.FluidTicks.detach(c)
 	w.touched.remove(c)
+	minded := c.changes.minded.Any()
 	c.Release()
+	if minded {
+		w.mindful.Lost(p)
+	}
 	if w.coming != nil {
 		w.coming(p)
 	}

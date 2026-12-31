@@ -49,6 +49,9 @@ func (c *Column) Set(x, y, z int32, v registry.State) (old registry.State, ok bo
 	}
 	c.Sec[i].Rev++
 	c.changed(i, at, m.states.light[before] != m.states.light[uint16(v)])
+	if c.changes.minded.Has(i) {
+		c.noted(i, at, before, uint16(v))
+	}
 	return registry.State(before), true
 }
 
@@ -123,6 +126,13 @@ func (c *Column) Replace(i int, cells *[Volume]uint16) (n int, ok bool) {
 	}
 	c.Sec[i].Rev++
 	c.changedMany(i, &differ, &relight)
+	switch {
+	case !c.changes.minded.Has(i):
+	case n <= fewCells:
+		differ.Each(func(at int) { c.noted(i, at, old[at], cells[at]) })
+	default:
+		c.changes.world.mindful.Lost(c.Pos)
+	}
 	return n, true
 }
 

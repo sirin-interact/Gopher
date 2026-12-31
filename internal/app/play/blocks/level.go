@@ -28,7 +28,8 @@ type level struct {
 	fruit    float32   // the same for the berries of cave vines
 
 	updates   updates
-	nets      []*net       // for the next changes of redstone wires
+	nets      []*net // for the next changes of redstone wires
+	knots     knots
 	way       face         // in which the power flows that the wire at work gets
 	events    []blockEvent // waiting for the block event stage
 	announced map[blockEvent]struct{}
@@ -65,9 +66,10 @@ type level struct {
 
 	clock func(key.Key) int64
 
-	mute  bool // redstone wire gives no power while another wire is measured
-	fits  bool // a block is being fitted to its neighbours
-	blind bool // and one of them is not loaded
+	mute  bool         // redstone wire gives no power while another wire is measured
+	leans signalTraits // of all whose power was not in their state since somebody has set this to 0
+	fits  bool         // a block is being fitted to its neighbours
+	blind bool         // and one of them is not loaded
 
 	speed      int32     // random ticks per section, for the present tick
 	infiniburn block.Set // fire on these never ends

@@ -105,7 +105,7 @@ func shapeWire(l *level, p pos, s state, side face, _ state) state {
 	if side == geom.Down {
 		return s
 	}
-	return l.wireForm(p, s)
+	return l.formOf(p, s)
 }
 
 // shapeWireDiagonals reaches the wires one step up or down at the sides.
@@ -128,10 +128,18 @@ func shapeWireDiagonals(l *level, p pos, s state, how change, depth int) {
 
 func wirePower(l *level, p pos, s state, side face) int {
 	n := l.b.table.Get(s, block.Power)
-	if l.mute || n == 0 || side == geom.Up || side != geom.Down && !l.b.table.Is(l.wireForm(p, s), block.SideProperty(side)) {
+	if l.mute || n == 0 || side == geom.Up || side != geom.Down && !l.b.table.Is(l.formOf(p, s), block.SideProperty(side)) {
 		return 0
 	}
 	return n
+}
+
+// strengthOf is wireStrength for a wire that remembers what is around it.
+func (l *level) strengthOf(p pos) int {
+	if n, ok := l.tension(l.knotAt(p)); ok {
+		return int(n)
+	}
+	return l.wireStrength(p)
 }
 
 // wireStrength returns the power a wire should have.
@@ -194,7 +202,7 @@ func (l *level) updateWire(p pos, s state) {
 	}
 	t := l.b.table
 	old := t.Get(s, block.Power)
-	now := l.wireStrength(p)
+	now := l.strengthOf(p)
 	if now == old {
 		return
 	}

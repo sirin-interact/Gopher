@@ -1,6 +1,7 @@
 package world
 
 import (
+	"math/bits"
 	"slices"
 
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -29,7 +30,47 @@ type TickQueue struct {
 	runs    []tickRun
 	batch   []ScheduledTick
 	next    int
-	pending map[tickKey]struct{}
+	pending pending
+}
+
+// pending finds the ticks of a batch by what they are for. Entries of earlier batches stay and do not count.
+type pending struct {
+	slots []pendingTick
+	batch uint32 // counts the batches that somebody has asked about
+	known bool   // the present one is in it
+}
+
+type pendingTick struct {
+	tickKey
+	batch uint32
+	index int32 // in the batch
+}
+
+func (p *pending) slot(k tickKey) *pendingTick {
+	mask := len(p.slots) - 1
+	i := int((uint64(uint32(k.pos.X))|uint64(uint32(k.pos.Z))<<32^uint64(uint32(k.pos.Y))<<20^uint64(uint32(k.target))<<44)*hashFactor>>32) & mask
+	for p.slots[i].batch == p.batch && p.slots[i].tickKey != k {
+		i = (i + 1) & mask
+	}
+	return &p.slots[i]
+}
+
+// learn takes in what is left of a batch from its tick number next on.
+func (p *pending) learn(batch []ScheduledTick, next int) {
+	if size := 2 * len(batch); size > len(p.slots) {
+		p.slots, p.batch = make([]pendingTick, 1<<bits.Len(uint(size))), 0
+	}
+	if p.batch++; p.batch == 0 { // after a very long time
+		clear(p.slots)
+		p.batch = 1
+	}
+	for i := next; i < len(batch); i++ {
+		k := tickKey{batch[i].Pos, batch[i].Target}
+		if x := p.slot(k); x.batch != p.batch {
+			*x = pendingTick{k, p.batch, int32(i)}
+		}
+	}
+	p.known = true
 }
 
 type dueColumn struct {
@@ -160,16 +201,14 @@ func (q *TickQueue) Waiting(p geom.BlockPos, target registry.ID) bool {
 
 // Running reports whether target at p is part of the current run and still to come.
 func (q *TickQueue) Running(p geom.BlockPos, target registry.ID) bool {
-	if q.pending == nil {
-		q.pending = map[tickKey]struct{}{}
+	if q.next == len(q.batch) {
+		return false
 	}
-	if len(q.pending) == 0 {
-		for _, t := range q.batch[q.next:] {
-			q.pending[tickKey{t.Pos, t.Target}] = struct{}{}
-		}
+	if !q.pending.known {
+		q.pending.learn(q.batch, q.next)
 	}
-	_, ok := q.pending[tickKey{p, target}]
-	return ok
+	t := q.pending.slot(tickKey{p, target})
+	return t.batch == q.pending.batch && int(t.index) >= q.next
 }
 
 // Run calls f for at most limit due ticks of the chunks that active accepts. Ticks scheduled by f run later.
@@ -179,12 +218,9 @@ func (q *TickQueue) Run(limit int, active func(*Column) bool, f func(ScheduledTi
 	for q.next = 0; q.next < n; {
 		t := q.batch[q.next]
 		q.next++
-		if len(q.pending) > 0 {
-			delete(q.pending, tickKey{t.Pos, t.Target})
-		}
 		f(t)
 	}
-	q.batch, q.next = q.batch[:0], 0
+	q.batch, q.next, q.pending.known = q.batch[:0], 0, false
 	return n
 }
 
