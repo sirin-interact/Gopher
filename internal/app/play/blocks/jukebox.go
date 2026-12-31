@@ -108,6 +108,7 @@ func runJukebox(l *level, p pos, s state, e blockEntity) {
 	if m.Queue(nil); m.Beat() {
 		color := float32(l.b.rand.IntN(noteColors)) / 24
 		l.particles(l.aboveJukebox(p, s), "note", 0, [3]float32{color}, 1) // with a count of 0 the first spread is the color
+		l.b.env.Beings.HearMusic(l.Level, p)
 	}
 }
 

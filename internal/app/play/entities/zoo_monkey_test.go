@@ -209,6 +209,9 @@ func (h *hoard) destroys(list ...item.Stack) {
 
 // removes lets an entity vanish with everything it has.
 func (h *hoard) removes(e *entity.Entity) {
+	if d := h.departs(e); d != nil && d.why == entity.Unloaded {
+		return // it stays in its file
+	}
 	h.look(h.holds(e), func(number int, n int32) { h.items[number].n -= n })
 	h.Vanish(e)
 }
