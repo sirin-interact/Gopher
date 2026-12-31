@@ -369,6 +369,34 @@ func TestWardensAreQuiet(t *testing.T) {
 	})
 }
 
+// hitsAsked counts the hits that somebody could object to.
+type hitsAsked struct {
+	entities.Listener
+	hits int
+}
+
+func (x *hitsAsked) Hurting(*entity.Entity, *entities.Hit) bool { x.hits++; return true }
+
+// Explosions look only once at TNT and falling blocks in one place, because nothing can happen between two of them.
+func TestNobodyHearsOfHitsOnBodies(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		x := &hitsAsked{Listener: entities.Quiet{}}
+		ents, err := entities.New(entities.Env{Data: d, Items: stacks{}, Rules: rules{}, Audience: &hall{}, Stores: &trunks{}, Listener: x})
+		if err != nil {
+			t.Fatal(err)
+		}
+		b := NewBeings(d, ents, &nothing{}, 1)
+		for name, logic := range map[string]any{"tnt": &blocks.Primed{Fuse: 80}, "falling_block": &blocks.Falling{}} {
+			e := ents.Types.New(ents.NewID(), entity.UUID{1}, d.ID("minecraft:entity_type", key.MC(name)))
+			e.Logic = logic
+			was := *e
+			if !b.Blow(e, "minecraft:explosion", 20, nil, nil) || x.hits != 0 || e.Removed != was.Removed || e.Body != was.Body {
+				t.Errorf("%s feels a hit, and %d are asked", name, x.hits)
+			}
+		}
+	})
+}
+
 // Explosions push from the eyes, which are higher in big slimes than in small ones.
 func TestEyesGrowWithTheBeing(t *testing.T) {
 	eachVersion(t, func(t *testing.T, d *registry.Data) {
