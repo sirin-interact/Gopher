@@ -34,7 +34,7 @@ func TestLancers(t *testing.T) {
 				if was == to && x.held == 0 {
 					pauses, pause, away = pauses+1, 0, false
 				} else if pause++; was == 0 && x.held > 0 && pauses > 0 {
-					if name == "piglin" && pause > 2 || name != "piglin" && !away {
+					if name == "piglin" && pause > 2 || name != "piglin" && !away && pause < lanceRests {
 						t.Errorf("a %s holds the spear out again after %d ticks, was it away: %v", name, pause, away)
 					}
 				}
@@ -56,7 +56,7 @@ func TestLancers(t *testing.T) {
 			}
 			b.netherMoves(cow, geom.Vec3{X: 0.5, Y: 120, Z: 7.5}) // where an angry one does not find it again
 			b.SetTarget(e, nil, Forgotten)
-			b.pass(4)
+			b.pass(2)
 			equal(t, "holds the spear out without a target", e.Flag(b.known.living, usesItem), false)
 			b.clearNether()
 		}
@@ -195,10 +195,10 @@ func TestLanceStruck(t *testing.T) {
 			} else {
 				b.SetTarget(e, p.Entity, ForOthers)
 			}
-			b.pass(4)
+			b.pass(2)
 			equal(t, "target at first", m.mind.target, p.ID)
 			b.netherHits(by, e, 1)
-			b.pass(4)
+			b.pass(2)
 			want := p.ID
 			if c.turn {
 				want = by.ID

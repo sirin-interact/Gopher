@@ -61,6 +61,7 @@ func zombieHorseKind() *species {
 	k.burns, k.shade, k.balks = true, BodyArmor, monsterRides
 	k.sound = mountSound("zombie_horse", "", horseLoud)
 	k.nature = func() nature { return &ZombieHorse{} }
+	k.rush = 1.4
 	lives := k.act
 	k.act = func(t *thought) {
 		if x := t.m.Nature.(*ZombieHorse); x.brings {
