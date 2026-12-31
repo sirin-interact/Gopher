@@ -9,7 +9,6 @@ import (
 
 // pursuit is what a being remembers from tick to tick about whom it goes after, fights or climbs to.
 type pursuit struct {
-	begun uint64 // when its fight began
 	seen  uint64 // the last tick in which it wanted to get closer
 	wait  int32  // looks until it asks for another way
 	tried bool   // it has just looked for one, and wait does not count yet whether that got there
@@ -126,9 +125,7 @@ func fightsWith(rank int8, pace float64, when func(*thought) bool, f fighting) g
 		if !f.begins(t, whom) {
 			return false
 		}
-		if t.m.mind.pursuit.begun = t.w.s.clock; !f.arms {
-			t.plan(deed{do: threatens, n: 1})
-		}
+		t.plan(deed{do: threatens, n: 1})
 		return true
 	}, stay: func(t *thought) bool { return f.goesOn(t, whom(t)) }, run: func(t *thought) {
 		m, o := &t.m.mind, t.prey()
@@ -148,16 +145,13 @@ func fightsWith(rank int8, pace float64, when func(*thought) bool, f fighting) g
 		if !f.arms {
 			return
 		}
-		if up := f.raises(t); up != t.e.Flag(t.w.s.known.mobFlags, mobAngry) {
+		if up := f.raises(t, o); up != t.e.Flag(t.w.s.known.mobFlags, mobAngry) {
 			t.plan(deed{do: threatens, n: float32(switched(up))})
 		}
 	}, end: standsDown}
 }
 
-const (
-	fightLooks = 20 // ticks between two looks whether a being can fight, also while there is nobody to
-	armsRise   = 4  // ticks after the beginning
-)
+const fightLooks = 20 // ticks between two looks whether a being can fight, also while there is nobody to
 
 // begins reports whether a being starts to fight now. That needs a way, even one that does not get there.
 func (f *fighting) begins(t *thought, whom func(*thought) *entity.Entity) bool {
@@ -198,10 +192,8 @@ func (f *fighting) strikes(t *thought, o *entity.Entity) bool {
 	return t.m.mind.rest == 0 && t.reaches(o) && t.sees(o)
 }
 
-// raises reports whether the arms of a being that fights are up now: some ticks after the beginning, and in the second half of each pause.
-func (f *fighting) raises(t *thought) bool {
-	return t.w.s.clock-t.m.mind.pursuit.begun >= armsRise && t.m.mind.rest < f.pause/2
-}
+// raises reports whether the arms of a being that fights are up now.
+func (f *fighting) raises(*thought, *entity.Entity) bool { return true }
 
 // --- walls --------------------------------------------------------------------------------------------------------------
 
