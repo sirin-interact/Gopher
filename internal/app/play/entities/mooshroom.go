@@ -63,7 +63,7 @@ func mooshroomOther(color string) string {
 
 func mooshroomBorn(s *Entities, e *entity.Entity, _ *Mob, b *birth) {
 	e.Extra.Put(mooshroomColor, mooshroomRed)
-	s.farmGroup(e, b, farmBabies)
+	s.farmGroup(e, b, 1, farmBabies)
 }
 
 func mooshroomBears(s *Entities, child, a, b *entity.Entity) {
