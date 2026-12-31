@@ -357,8 +357,10 @@ func TestIronGolemsLookForPlayersFirst(t *testing.T) {
 	b.SetMode(q, Creative)
 	equal(t, "memory for a look without players", testing.AllocsPerRun(10, func() { avenges.begin(th) }), 0)
 	b.SetMode(q, Survival)
+	b.look(b.rooms[0])
 	equal(t, "hunts somebody whom nobody hates", avenges.begin(th), false)
 	b.Move(p.Entity, Place{Level: b.level, Pos: geom.Vec3{X: 5.5, Y: 64, Z: 0.5}})
+	b.look(b.rooms[0])
 	equal(t, "hunts whom all hate", avenges.begin(th) && m.mind.target == p.ID, true)
 }
 
@@ -628,6 +630,7 @@ func TestSnowGolemTrail(t *testing.T) {
 			b.place(0, 64, 1, 0, 64, 1, "short_grass")
 			b.place(1, 63, 1, 1, 63, 1, "honey_block")
 			e, m := b.put("snow_golem", 0.9, 64, 0.9)
+			b.look(b.rooms[0])
 			m.kind.act(&thought{w: &worker{s: b.Entities, room: b.rooms[0]}, e: e, m: m, b: &e.Body})
 			equal(t, "has something to do", len(m.deeds) > 0, griefs)
 			b.carryOut(b.level, e.ID)

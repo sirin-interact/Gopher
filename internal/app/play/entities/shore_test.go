@@ -2136,12 +2136,12 @@ func TestDrownedSpares(t *testing.T) {
 	eachShore(t, shoreSky{}, func(t *testing.T, b *lab) {
 		o, m := b.put("axolotl", 0.5, 64, 0.5)
 		other, _ := b.put("drowned", 0.5, 64, 0.5)
-		spares := b.kinds[other.Type].spares
-		equal(t, "one of its kind", spares(nil, other), true)
-		equal(t, "an axolotl", spares(nil, o), false)
+		spares, x := b.kinds[other.Type].spares, b.shoreThought(other)
+		equal(t, "one of its kind", spares(x, other), true)
+		equal(t, "an axolotl", spares(x, o), false)
 		m.Nature.(*Axolotl).playing = 5
 		m.Nature.show(b.Entities, o)
-		equal(t, "one that plays dead", spares(nil, o), true)
+		equal(t, "one that plays dead", spares(x, o), true)
 	})
 }
 

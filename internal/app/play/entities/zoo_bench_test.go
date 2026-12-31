@@ -395,56 +395,74 @@ func BenchmarkKinds(b *testing.B) {
 	}
 }
 
-// BenchmarkRooms measures what one being costs one worker where many of a kind look around in every tick: villagers among things that lie
-// about, points around players, and monsters in the sun. The fastest rounds count, as in BenchmarkMobs.
+// zooRoom is a place where many of a kind look around in every tick.
+type zooRoom struct {
+	name string
+	n    int
+	sky  testSky
+	fill func(z *zooPark, r *rand.Rand, n int) // up to n beings, called before each round
+}
+
+var zooRooms = []zooRoom{
+	{"villagers among things", 1250, testSky{day: 2500}, func(z *zooPark, r *rand.Rand, n int) {
+		z.villagers(r, n)
+		for i := z.level.Ents.(*entity.Index).Count(z.known.item); i < 100; i++ {
+			z.DropItem(z.level, z.floor(r), geom.Vec3{}, z.stack([]string{"stone", "diamond", "iron_sword"}[i%3], 1), 0)
+		}
+	}},
+	{"villagers alone", 1250, testSky{day: 2500}, func(z *zooPark, r *rand.Rand, n int) { z.villagers(r, n) }},
+	{"points around players", 1500, testSky{darkness: night}, func(z *zooPark, r *rand.Rand, n int) {
+		for i := z.level.Ents.(*entity.Index).Count(z.known.orb); i < n; i++ {
+			z.enter(z.newOrb(z.floor(r), orbSizes[r.IntN(len(orbSizes))]), z.level)
+		}
+	}},
+	{"monsters in the sun", 1250, testSky{day: 6000}, func(z *zooPark, r *rand.Rand, n int) {
+		if len(z.all()) < n {
+			z.populate(n, func(z *zooPark, kind registry.ID) bool { return z.kinds[kind].burns && z.walker(kind) }, "crowd")
+		}
+	}},
+}
+
+// villagers fills the room with villagers that pick things up, as those born in a village do.
+func (z *zooPark) villagers(r *rand.Rand, n int) {
+	kind := z.Types.ID("minecraft:villager")
+	for i := z.level.Ents.(*entity.Index).Count(kind); i < n; i++ {
+		z.settle(kind, z.floor(r)).Extra.PutBool(mayGather, true)
+	}
+}
+
+// newZooRoom returns a room and what lets a tick pass in it, with some players in the room and most of them elsewhere.
+func newZooRoom(t testing.TB, room *zooRoom) (*zooPark, func() time.Duration) {
+	z, r := newZooPark(t, zooLatest, geom.ChunkPos{X: herdRegionsX, Z: herdRegionsZ}, false), rand.New(rand.NewPCG(4, 4))
+	*z.env.Sky.(*testSky) = room.sky
+	z.invite(zooGuests, func(i int) geom.Vec3 {
+		if i < 4 {
+			return z.floor(r)
+		}
+		return z.spot(r, z.known.player, z.anywhere(r))
+	})
+	return z, func() time.Duration {
+		room.fill(z, r, room.n)
+		z.now++
+		took := z.compute()
+		z.heal()
+		return took
+	}
+}
+
+// BenchmarkRooms measures what one being costs one worker in such a room. The fastest rounds count, as in BenchmarkMobs.
 func BenchmarkRooms(b *testing.B) {
-	for _, room := range []struct {
-		name string
-		n    int
-		sky  testSky
-		fill func(z *zooPark, r *rand.Rand, n int) // up to n beings, called before each round
-	}{
-		{"villagers among things", 1250, testSky{day: 2500}, func(z *zooPark, r *rand.Rand, n int) {
-			for i := z.level.Ents.(*entity.Index).Count(z.Types.ID("minecraft:villager")); i < n; i++ {
-				z.settle(z.Types.ID("minecraft:villager"), z.floor(r))
-			}
-			for i := z.level.Ents.(*entity.Index).Count(z.known.item); i < 100; i++ {
-				z.DropItem(z.level, z.floor(r), geom.Vec3{}, z.stack([]string{"stone", "diamond", "iron_sword"}[i%3], 1), 0)
-			}
-		}},
-		{"villagers alone", 1250, testSky{day: 2500}, func(z *zooPark, r *rand.Rand, n int) {
-			for i := z.level.Ents.(*entity.Index).Count(z.Types.ID("minecraft:villager")); i < n; i++ {
-				z.settle(z.Types.ID("minecraft:villager"), z.floor(r))
-			}
-		}},
-		{"points around players", 1500, testSky{darkness: night}, func(z *zooPark, r *rand.Rand, n int) {
-			for i := z.level.Ents.(*entity.Index).Count(z.known.orb); i < n; i++ {
-				z.enter(z.newOrb(z.floor(r), orbSizes[r.IntN(len(orbSizes))]), z.level)
-			}
-		}},
-		{"monsters in the sun", 1250, testSky{day: 6000}, func(z *zooPark, r *rand.Rand, n int) {
-			if len(z.all()) < n {
-				z.populate(n, func(z *zooPark, kind registry.ID) bool { return z.kinds[kind].burns && z.walker(kind) }, "crowd")
-			}
-		}},
-	} {
+	for i := range zooRooms {
+		room := &zooRooms[i]
 		b.Run(room.name, func(b *testing.B) {
-			z, r := newZooPark(b, zooLatest, geom.ChunkPos{X: herdRegionsX, Z: herdRegionsZ}, false), rand.New(rand.NewPCG(4, 4))
-			*z.env.Sky.(*testSky) = room.sky
-			z.invite(zooGuests, func(i int) geom.Vec3 {
-				if i < 4 {
-					return z.floor(r)
-				}
-				return z.spot(r, z.known.player, z.anywhere(r))
-			})
+			_, pass := newZooRoom(b, room)
+			for range 100 {
+				pass()
+			}
+			b.ResetTimer()
 			var took []time.Duration
-			for i := range 100 + b.N {
-				room.fill(z, r, room.n)
-				z.now++
-				if long := z.compute(); i >= 100 {
-					took = append(took, long)
-				}
-				z.heal()
+			for range b.N {
+				took = append(took, pass())
 			}
 			slices.Sort(took)
 			b.ReportMetric(float64(took[len(took)/10].Nanoseconds())/float64(room.n), "ns/being")
