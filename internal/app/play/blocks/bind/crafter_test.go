@@ -395,3 +395,61 @@ func TestCrafterIsPlacedOnASignal(t *testing.T) {
 		}
 	})
 }
+
+// A command that puts a crafter beside a signal does not set it off, only the next change beside it does.
+func TestCrafterFromACommandWaits(t *testing.T) {
+	eachWorkshop(t, func(t *testing.T, s *shop) {
+		s.put(block.Next(at, geom.West), "redstone_block")
+		s.put(at, "crafter[orientation=east_up]")
+		s.fill(at, 0, "oak_log", 2)
+		s.ticks(10)
+		s.shows(at, "triggered", "false")
+		if s.held(at, 0) != 2 {
+			t.Error("a crafter works without a new signal")
+		}
+		s.put(block.Next(at, geom.South), "stone")
+		s.shows(at, "triggered", "true")
+		if s.ticks(5); s.held(at, 0) != 1 {
+			t.Errorf("%d logs are left after the change beside it", s.held(at, 0))
+		}
+	})
+}
+
+// It shows the craft for 5 ticks, or only as long as the signal lasts.
+func TestCraftsAreShown(t *testing.T) {
+	const left = "crafting_ticks_remaining"
+	eachWorkshop(t, func(t *testing.T, s *shop) {
+		west := block.Next(at, geom.West)
+		for lasts, want := range map[int]string{4: "1", 5: "11", 6: "111", 20: "11111"} {
+			s.put(at, "crafter[orientation=east_up]")
+			s.fill(at, 0, "oak_log", 1)
+			s.put(west, "redstone_block")
+			got, counted := "", 0
+			for n := range 30 {
+				if n == lasts {
+					s.put(west, "air")
+				}
+				s.tick()
+				now, _ := s.world.Get(at)
+				if shown, _ := s.d.BlockOf(now).Value(now, "crafting"); shown == "true" {
+					got += "1"
+				}
+				if n, _ := s.blocks.EntityData(s.level, at).Int32(left); n > 0 {
+					counted++
+				}
+			}
+			if got != want || counted != 5 {
+				t.Errorf("a signal of %d ticks: shown in %q, counted for %d ticks", lasts, got, counted)
+			}
+			s.put(at, "air")
+		}
+		s.put(at, "crafter[crafting=true]")
+		s.ticks(10)
+		s.shows(at, "crafting", "true")
+		s.blocks.SetEntityData(s.level, at, s.blocks.EntityData(s.level, at).Put(left, int32(100)))
+		s.ticks(99)
+		s.shows(at, "crafting", "true")
+		s.tick()
+		s.shows(at, "crafting", "false")
+	})
+}
