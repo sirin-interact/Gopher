@@ -17,7 +17,10 @@ const (
 
 // honor makes a hero of the village of a player who won against a raid of a level.
 func (s *Service) honor(p *entities.Player, level int32) {
-	s.env.Entities().AddEffect(p.Entity, entities.Effect{ID: s.known.hero, Level: level - 1, Ticks: heroTicks, Flags: entities.Icon}, entities.ByUnknown, nil)
+	ents := s.env.Entities()
+	if ents.AddEffect(p.Entity, entities.Effect{ID: s.known.hero, Level: level - 1, Ticks: heroTicks, Flags: entities.Icon}, entities.ByUnknown, nil); ents.PlayerByID(p.ID) != p {
+		return
+	}
 	s.env.Count(p, "minecraft:raid_win")
 	s.env.Feats.Tell(p.Entity, feat.Feat{Kind: "minecraft:hero_of_the_village"})
 }
