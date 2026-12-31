@@ -386,7 +386,7 @@ func (s *Entities) Fling(e, by *entity.Entity, why Shove, strength float64, push
 // setVelocity tells the client of a player another speed than the one that later pushes add to.
 func (s *Entities) setVelocity(e *entity.Entity, v, told geom.Vec3) {
 	v, ok := limited(v)
-	if !ok {
+	if !ok || isShulker(e) { // which holds on
 		return
 	}
 	p, ok := e.Logic.(*Player)
