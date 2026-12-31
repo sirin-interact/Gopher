@@ -1,6 +1,7 @@
 package entities
 
 import (
+	"encoding/json"
 	"strconv"
 	"testing"
 
@@ -53,4 +54,42 @@ func TestVillagersLiveByTheOverworld(t *testing.T) {
 			})
 		}
 	}
+}
+
+// TestHoursOfVillagers has those of the data files of the game.
+func TestHoursOfVillagers(t *testing.T) {
+	names := map[string]Duty{"minecraft:idle": Idle, "minecraft:work": Work, "minecraft:meet": Meet, "minecraft:rest": Rest, "minecraft:play": Play}
+	inEveryVersion(t, func(t *testing.T, version string) {
+		sky := &testSky{}
+		b := newPackLab(t, version, sky)
+		var file struct {
+			Tracks map[string]struct {
+				Keyframes []struct {
+					Ticks int64
+					Value string
+				}
+			}
+		}
+		raw, _ := b.data.Files("data/minecraft/timeline/villager_schedule.json")
+		if err := json.Unmarshal(raw, &file); err != nil {
+			t.Fatal(err)
+		}
+		for track, baby := range map[string]bool{"minecraft:gameplay/villager_activity": false, "minecraft:gameplay/baby_villager_activity": true} {
+			frames := file.Tracks[track].Keyframes
+			if len(frames) == 0 {
+				t.Fatalf("no %s", track)
+			}
+			what := names[frames[len(frames)-1].Value]
+			for sky.day = 0; sky.day < dayLength; sky.day += 10 {
+				for _, x := range frames {
+					if x.Ticks == sky.day {
+						what = names[x.Value]
+					}
+				}
+				if got := b.duty(b.level, baby); got != what {
+					t.Fatalf("%s at %d: %v, not %v", track, sky.day, got, what)
+				}
+			}
+		}
+	})
 }

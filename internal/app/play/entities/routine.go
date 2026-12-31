@@ -35,7 +35,7 @@ type shift struct {
 // The last shift of a day ends when the first one begins.
 var (
 	workdays = [...]shift{{10, Idle}, {2000, Work}, {9000, Meet}, {11000, Idle}, {12000, Rest}}
-	playdays = [...]shift{{10, Idle}, {3000, Play}, {6000, Idle}, {10000, Play}, {11000, Idle}, {12000, Rest}}
+	playdays = [...]shift{{10, Idle}, {3000, Play}, {6000, Idle}, {10000, Play}, {12000, Rest}}
 )
 
 func daily() villagerPart {
