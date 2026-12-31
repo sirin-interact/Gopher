@@ -8,6 +8,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/loot"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
@@ -45,10 +46,35 @@ type orbMotion struct {
 
 // Award drops experience points as orbs.
 func (s *Entities) Award(l *tick.Level, at geom.Vec3, points int32) {
+	s.award(l, at, points, orbOrigin{})
+}
+
+type orbOrigin struct {
+	reason          string
+	source, trigger entity.UUID
+}
+
+// Only newly created orbs take the origin of an award. Growing an existing
+// orb increases its count without changing how it came into the world.
+func (s *Entities) award(l *tick.Level, at geom.Vec3, points int32, from orbOrigin) {
+	drop := func(value int32) {
+		e := s.newOrb(at, value)
+		if from.reason != "" {
+			data := nbt.NewCompound().Put("reason", from.reason)
+			if from.source != (entity.UUID{}) {
+				data.Put("source", uuidInts(from.source))
+			}
+			if from.trigger != (entity.UUID{}) {
+				data.Put("trigger", uuidInts(from.trigger))
+			}
+			e.Extra = nbt.NewCompound().Put("Paper.ExpData", data)
+		}
+		s.enter(e, l)
+	}
 	r := s.rooms[l.Index]
 	if points > 0 && r.set.MergeOrbs > 0 {
 		for points += s.absorb(r, at); points > 0; points -= r.mostInOrb() {
-			s.enter(s.newOrb(at, min(points, r.mostInOrb())), l)
+			drop(min(points, r.mostInOrb()))
 		}
 		return
 	}
@@ -56,7 +82,7 @@ func (s *Entities) Award(l *tick.Level, at geom.Vec3, points int32) {
 		size := orbSize(points)
 		points -= size
 		if !s.growOrb(l, at, size) {
-			s.enter(s.newOrb(at, size), l)
+			drop(size)
 		}
 	}
 }

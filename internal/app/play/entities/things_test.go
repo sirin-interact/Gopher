@@ -370,6 +370,58 @@ func TestEqualOrbsFlowTogether(t *testing.T) {
 	equal(t, "another size", alive(size), true)
 }
 
+func TestBottleExperience(t *testing.T) {
+	for _, version := range versions {
+		t.Run(version, func(t *testing.T) {
+			for _, thrown := range []bool{false, true} {
+				b := newPackLab(t, version, &testSky{})
+				x := Shot{Kind: b.Types.ID("minecraft:experience_bottle"),
+					At: geom.Vec3{X: 5, Y: 68, Z: 5}, Way: geom.Vec3{Y: -1}, Force: 1}
+				if thrown {
+					p, _ := b.join("Anna", 15, 64, 5)
+					x.By = p.Entity
+				}
+				bottle := b.Shoot(b.level, x)
+				if bottle == nil {
+					t.Fatal("no bottle")
+				}
+				b.pass(10)
+				found := false
+				for e := range b.rooms[0].ents.All() {
+					if _, ok := e.Logic.(*Orb); !ok {
+						continue
+					}
+					found = true
+					again, err := b.Load(b.Save(e))
+					if err != nil {
+						t.Fatal(err)
+					}
+					for _, orb := range []*entity.Entity{e, again} {
+						data, ok := orb.Extra.Compound("Paper.ExpData")
+						if !ok {
+							t.Fatal("orb without an origin")
+						}
+						reason, _ := data.String("reason")
+						equal(t, "reason", reason, "EXP_BOTTLE")
+						id, _ := data.Get("source")
+						source, _ := uuidOf(id)
+						equal(t, "bottle", source, bottle.UUID)
+						id, ok = data.Get("trigger")
+						equal(t, "has thrower", ok, thrown)
+						if thrown {
+							trigger, _ := uuidOf(id)
+							equal(t, "thrower", trigger, x.By.UUID)
+						}
+					}
+				}
+				if !found {
+					t.Error("no orbs after the bottle broke")
+				}
+			}
+		})
+	}
+}
+
 func TestOrbsFlyToPlayers(t *testing.T) {
 	b := newLab(t, nil)
 	floor(b)

@@ -14,7 +14,9 @@ import gopher.gen.Loc;
 import gopher.gen.Num;
 import gopher.link.TestRegion;
 import gopher.live.entity.EntityKinds;
+import gopher.live.entity.HostEntity;
 import gopher.live.world.HostWorld;
+import gopher.value.nbt.Compound;
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.List;
@@ -44,6 +46,7 @@ import org.bukkit.entity.Enderman;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.EvokerFangs;
+import org.bukkit.entity.ExperienceOrb;
 import org.bukkit.entity.Horse;
 import org.bukkit.entity.Item;
 import org.bukkit.entity.LivingEntity;
@@ -148,6 +151,35 @@ final class EntityChecks {
         int before = custom.assigned;
         holds(alice.getLocation(custom) == custom, "plugin location");
         same(before + 1, custom.assigned);
+    }
+
+    public static void experienceOrbsRememberTheirSource() {
+        ExperienceOrb orb = world().spawn(place(), ExperienceOrb.class, fresh -> {
+            same(ExperienceOrb.SpawnReason.CUSTOM, fresh.getSpawnReason());
+            same(false, fresh.isFromBottle());
+        });
+        try {
+            same(ExperienceOrb.SpawnReason.CUSTOM, orb.getSpawnReason());
+            same(null, orb.getSourceEntityId());
+            same(null, orb.getTriggerEntityId());
+            UUID bottle = UUID.randomUUID();
+            UUID player = UUID.randomUUID();
+            HostEntity entity = (HostEntity) orb;
+            entity.field("Paper.ExpData", Compound.builder().put("reason", "EXP_BOTTLE")
+                    .put("source", FieldTable.stored(bottle)).put("trigger", FieldTable.stored(player)).build());
+            same(ExperienceOrb.SpawnReason.EXP_BOTTLE, orb.getSpawnReason());
+            same(true, orb.isFromBottle());
+            same(bottle, orb.getSourceEntityId());
+            same(player, orb.getTriggerEntityId());
+            entity.field("Paper.ExpData", Compound.of("reason", "UNRECOGNIZED"));
+            same(ExperienceOrb.SpawnReason.UNKNOWN, orb.getSpawnReason());
+            same(false, orb.isFromBottle());
+            same(null, orb.getSourceEntityId());
+            entity.field("Paper.ExpData", Compound.EMPTY);
+            same(ExperienceOrb.SpawnReason.UNKNOWN, orb.getSpawnReason());
+        } finally {
+            orb.remove();
+        }
     }
 
     public static void oneObjectStandsForOneEntity() {
