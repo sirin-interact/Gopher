@@ -107,6 +107,7 @@ type hooks struct {
 	exempt bool      // fills no limit while stays holds, unlike most
 	mute   bool      // makes no sound when it is fed
 	even   bool      // eats at a steady pitch
+	stunts bool      // its young ones stay as old as they are
 	shrill bool      // small ones eat at a higher pitch
 	smacks bool      // its meal is heard twice, and goes along with it
 	fooled key.Key   // a head whose wearers it notices only from half as far

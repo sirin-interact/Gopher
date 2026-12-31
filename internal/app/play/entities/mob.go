@@ -227,7 +227,7 @@ func (t *thought) live() {
 	if m.charms.due(b.Pos) && !m.Dead() {
 		t.plan(deed{do: enchants})
 	}
-	if m.Growth == -1 && !w.s.locked(e) {
+	if m.Growth == -1 && !w.s.locked(e) && !m.stunted() {
 		t.plan(deed{do: growsUp})
 	}
 	t.thrives()
@@ -854,6 +854,8 @@ func pushes(e *entity.Entity) bool {
 	return false
 }
 
+func (m *Mob) stunted() bool { return m.kind != nil && m.kind.stunts }
+
 func (m *Mob) settle(s *Entities, e *entity.Entity) {
 	if !m.Dead() {
 		s.flame(e, m.Fire > 0)
@@ -864,7 +866,7 @@ func (m *Mob) settle(s *Entities, e *entity.Entity) {
 	}
 	if m.Growth > 0 {
 		m.Growth--
-	} else if m.Growth < -1 && !s.locked(e) {
+	} else if m.Growth < -1 && !s.locked(e) && !m.stunted() {
 		m.Growth++
 	}
 }
