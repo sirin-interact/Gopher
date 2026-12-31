@@ -30,11 +30,11 @@ func FuzzLoad(f *testing.F) {
 			x.writeRaw(t, folder, village, None, append(make([]byte, recordHead), content...))
 		}
 		c, list, err := x.Load(background, x.dim, village)
-		if err == nil && c == nil {
-			t.Fatal("a chunk that is there was not found")
+		if err != nil || c == nil {
+			t.Fatalf("a chunk that is there was not found: %v", err)
 		}
-		if err != nil {
-			c, list = sampleColumn(t, x, village), nil
+		if c.Status != world.Full {
+			c, list = sampleColumn(t, x, village), nil // as when it is generated anew
 		}
 		must(t, x.Save(background, []*world.Image{x.Freeze(c, list)}))
 		written := x.tree(t, regionDir, village)

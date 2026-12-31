@@ -7,6 +7,15 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
 
+type deaf struct{}
+
+func (deaf) ObjectiveChanged(*Objective, Change)     {}
+func (deaf) SlotChanged(Slot, *Objective)            {}
+func (deaf) ScoreChanged(*Objective, string, *Score) {}
+func (deaf) ScoreRemoved(*Objective, string)         {}
+func (deaf) TeamChanged(*Team, Change)               {}
+func (deaf) MembersChanged(*Team, []string, bool)    {}
+
 // FuzzLoad reads boards that somebody has edited. What was read once stays the same from then on.
 func FuzzLoad(f *testing.F) {
 	f.Add(`{Objectives:[{Name:"a",CriteriaName:"minecraft.mined:minecraft.stone",DisplayName:"",format:{type:"blank"}},{Name:"b"}],PlayerScores:[{Name:"Alex",Objective:"a",Score:1,display:"x"}],
@@ -18,9 +27,9 @@ func FuzzLoad(f *testing.F) {
 		if !ok {
 			return
 		}
-		b, _ := Load(nil, c)
+		b, _ := Load(deaf{}, c)
 		written := b.Save(true)
-		again, broken := Load(nil, written)
+		again, broken := Load(deaf{}, written)
 		if len(broken) > 0 {
 			t.Errorf("not readable any more: %v", broken)
 		}

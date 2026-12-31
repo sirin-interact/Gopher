@@ -618,12 +618,13 @@ func (s *shelf) Read(l *nbt.List) {
 	if l == nil {
 		return
 	}
-	for _, x := range l.Items {
-		c := x.(*nbt.Compound)
+	for _, c := range nbt.Compounds(l) {
 		slot, _ := c.Int64("Slot")
 		id, _ := c.Int32("id")
 		count, _ := c.Int32("count")
-		s.slots[slot] = item.Stack{Item: registry.ID(id), Count: count}
+		if slot >= 0 && slot < int64(len(s.slots)) {
+			s.slots[slot] = item.Stack{Item: registry.ID(id), Count: count}
+		}
 	}
 }
 

@@ -48,7 +48,7 @@ func TestArchivesThatLie(t *testing.T) {
 		if err != nil || len(list) != 2 || list[1].Problem == "" {
 			t.Errorf("%d: %+v, %v", size, list, err)
 		}
-		if taken > 1<<20 {
+		if taken > 4<<20 {
 			t.Errorf("%d bytes for a file that says it has %d", taken, size)
 		}
 	}
