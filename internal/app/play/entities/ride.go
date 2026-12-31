@@ -11,7 +11,7 @@ import (
 // riding is how players ride a species.
 type riding struct {
 	seats int                                                                   // 0 for one
-	seat  func(m *Mob, first geom.Vec3, place int) geom.Vec3                    // nil: as the data say
+	seat  func(s *Entities, e *entity.Entity, m *Mob, place int) geom.Vec3      // nil: as the data say
 	holds func(s *Entities, p *Player, e *entity.Entity, m *Mob) bool           // whether a player steers; workers ask, too
 	pace  func(s *Entities, e *entity.Entity, m *Mob) float64                   // most blocks per tick
 	leaps func(s *Entities, e *entity.Entity, m *Mob, x *ridden, share float64) // nil: it cannot jump
@@ -53,14 +53,11 @@ func (s *Entities) steeredBy(p *Player, e *entity.Entity, m *Mob) bool {
 
 // led reports whether a player steers a being, so that it has no will of its own.
 func (t *thought) led() bool {
-	if t.m.ridden(t.w, t.e) {
-		return true
-	}
-	if len(t.e.Riders) == 0 || t.m.kind.rides == nil {
+	if len(t.e.Riders) == 0 {
 		return false
 	}
 	p := t.player(t.e.Riders[0])
-	return p != nil && t.w.s.steeredBy(p, t.e, t.m)
+	return p != nil && (t.w.s.reinsOf(p, t.e) != nil || t.w.s.steeredBy(p, t.e, t.m))
 }
 
 // driven reports whether the client of the rider has moved a being lately.
@@ -101,11 +98,30 @@ func seatsOn(e *entity.Entity) int {
 	return 1
 }
 
-func (m *Mob) seat(usual geom.Vec3, place int) geom.Vec3 {
-	if m.kind == nil || m.kind.rides == nil || m.kind.rides.seat == nil {
+// foalSeats are where riders sit on the young, in 1.21.11 and since 26.1. They are not where the grown ones have them.
+var foalSeats = map[string][2]geom.Vec3{
+	"horse":          {{Y: 0.8625}, {Y: 1.0325}},
+	"skeleton_horse": {{Y: 0.784375}, {Y: 0.945}},
+	"zombie_horse":   {{Y: 0.784375}, {Y: 0.945}},
+	"donkey":         {{Y: 0.671875}, {Y: 0.765625, Z: -0.15625}},
+	"mule":           {{Y: 0.721875}, {Y: 0.815625, Z: -0.15625}},
+	"llama":          {{Y: 0.52875, Z: -0.15}, {Y: 0.81, Z: -0.15}},
+}
+
+// mountSeat returns the seat of a rider on a mob, where that is not as the data say.
+func (s *Entities) mountSeat(e *entity.Entity, m *Mob, usual geom.Vec3, place int) geom.Vec3 {
+	if m.kind == nil || m.kind.rides == nil {
 		return usual
 	}
-	return m.kind.rides.seat(m, usual, place)
+	size, _ := s.Types.Size(e.Type, e.Body.Pose, m.Baby())
+	scale := float64(e.Body.Size.Height / size.Height)
+	if seat := m.kind.rides.seat; seat != nil {
+		return times(seat(s, e, m, place), scale)
+	}
+	if seats, ok := foalSeats[m.kind.voice]; ok && m.Baby() {
+		return times(seats[switched(s.modernMounts(e))], scale)
+	}
+	return usual
 }
 
 // driveMob is Drive for a being.
@@ -238,7 +254,8 @@ func dropsRider(s *Entities, e *entity.Entity, _ *Mob, d *deed) {
 	}
 }
 
-// steedExit finds a place for who gets off a horse, a llama or a camel: on the side of its main hand, or else on the other one. A
+// steedExit finds a place for who gets off a horse, a llama or a camel: on the side of its main hand, or else on the other one. Which
+// side that is depends on where the rider looks, only llamas go by their own look. A
 // player bends down where it has to. Without a place it stays where the mount is.
 func (s *Entities) steedExit(r *room, rider, mount *entity.Entity) geom.Vec3 {
 	b, sizes := &mount.Body, []entity.Size{rider.Body.Size}
@@ -248,12 +265,15 @@ func (s *Entities) steedExit(r *room, rider, mount *entity.Entity) geom.Vec3 {
 			sizes = append(sizes, low)
 		}
 	}
-	side := 90.0
+	side, look := 90.0, rider.Body.Rot.Yaw
 	if s.leftHanded(rider) {
 		side = -side
 	}
+	if s.data.Entities[mount.Type].Is("Llama") {
+		look = b.Rot.Yaw
+	}
 	for _, turn := range [...]float64{side, -side} {
-		sin, cos := math.Sincos((float64(b.Rot.Yaw) + turn) * math.Pi / 180)
+		sin, cos := math.Sincos((float64(look) + turn) * math.Pi / 180)
 		gap := (float64(b.Size.Width+rider.Body.Size.Width)/2 + exitGap) / max(math.Abs(sin), math.Abs(cos))
 		x, z, top := b.Pos.X-sin*gap, b.Pos.Z+cos*gap, b.Pos.Y+float64(b.Size.Height)+exitHigher
 		for _, size := range sizes {
