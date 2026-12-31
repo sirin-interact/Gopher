@@ -459,6 +459,7 @@ func TestWardenSeeksTheClosest(t *testing.T) {
 		m.Modify(b.known.speed, out.Modifier{Key: "test:slow", Amount: -1, Op: 1}, false) // or it comes closer
 		x.sniffed = 0
 		for range 200 {
+			b.settles(e, geom.Vec3{X: 0.5, Y: 64, Z: 0.5})
 			if b.pass(1); e.Body.Pose == sniffs {
 				t.Fatal("it sniffs at nobody")
 			}

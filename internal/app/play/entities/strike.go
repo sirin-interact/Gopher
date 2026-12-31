@@ -49,11 +49,18 @@ func (s *Entities) swing(e *entity.Entity, m *Mob) {
 
 // strikes is a hit with a mob's own hands, or with what it holds.
 func strikes(s *Entities, e *entity.Entity, m *Mob, d *deed) {
+	if alive(s.roomOf(e).ents.ByID(d.other)) {
+		s.swing(e, m)
+		hits(s, e, m, d)
+	}
+}
+
+// hits is strikes of somebody whose arm nobody sees moving.
+func hits(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	o := s.roomOf(e).ents.ByID(d.other)
 	if !alive(o) {
 		return
 	}
-	s.swing(e, m)
 	weapon := m.Gear[MainHand]
 	src := Source{Type: s.damageOf(weapon, mobAttack), By: e}
 	if !s.Hurt(o, src, s.sharpened(weapon, o, src, s.hitsFor(e, m, o))) {
@@ -250,9 +257,6 @@ func (s *Entities) Strike(p *Player, e *entity.Entity) bool {
 		}
 	}
 	if alive(e) {
-		if m, ok := e.Logic.(*Mob); ok && !m.Dead() && s.Types.Info(e.Type).Is("Villager") {
-			s.show(e, &out.EntityStatus{ID: int32(e.ID), Code: s.known.angry})
-		}
 		s.shove(e, p.Entity, x.push)
 	}
 	if x.push > 0 && !s.roomOf(p.Entity).set.KeepSprint {

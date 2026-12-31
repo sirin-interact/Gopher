@@ -96,6 +96,30 @@ func (s scene) check(t *testing.T, who *path.Walker, from geom.BlockPos, way []g
 	}
 }
 
+// TestSlants compares fliers that go up and to a side at once with those that cannot.
+func TestSlants(t *testing.T) {
+	for _, slants := range []bool{false, true} {
+		s, who := newScene(), path.Walks(0.9, 3.5)
+		who.Free, who.Slants, who.Costs = true, slants, &path.Airy
+		way, found := s.finder.Find(nil, &who, at(0, 70, 0), at(6, 76, 6), 0, 60, 4000)
+		want := 12
+		if slants {
+			want = 6
+		}
+		if !found || len(way) != want {
+			t.Errorf("slants %t: found %t in %d steps %v, want %d", slants, found, len(way), way, want)
+		}
+	}
+	s, who := newScene(), path.Walks(0.9, 0.9)
+	who.Free, who.Slants, who.Costs = true, true, &path.Airy
+	s.Fill(1, 64, 0, 1, 64, 0, "stone")
+	s.Fill(0, 65, 1, 0, 65, 1, "stone")
+	way, _ := s.finder.Find(nil, &who, at(0, 64, 0), at(1, 65, 1), 0, 60, 4000)
+	if len(way) < 2 {
+		t.Errorf("%v goes through a corner", way)
+	}
+}
+
 func TestDetours(t *testing.T) {
 	s := newScene()
 	s.Fill(2, 63, -3, 2, 63, 20, "water")
@@ -113,6 +137,52 @@ func TestDetours(t *testing.T) {
 	for _, p := range way {
 		if state, _ := s.Get(p); s.Data.BlockOf(state).Class == "FireBlock" {
 			t.Errorf("walks through the fire: %v", way)
+		}
+	}
+}
+
+// TestDives has a goal four blocks higher and eight away. Straight ahead is better than up for four blocks, then both are as good.
+func TestDives(t *testing.T) {
+	s := newScene()
+	s.Fill(-2, 70, -2, 12, 80, 2, "water")
+	who := path.Walks(0.8, 0.9)
+	who.Free, who.Costs = true, &path.Wet
+	for _, dives := range []bool{false, true} {
+		who.Dives = dives
+		way, found := s.finder.Find(nil, &who, at(0, 72, 0), at(8, 76, 0), 0, 60, 4000)
+		if !found || len(way) != 12 || way[3] != at(4, 72, 0) {
+			t.Fatalf("the way is %v, %v", way, found)
+		}
+		want := at(5, 72, 0)
+		if dives {
+			want = at(4, 73, 0)
+		}
+		if way[4] != want {
+			t.Errorf("one that dives: %v, goes on to %v, not %v", dives, way[4], want)
+		}
+	}
+}
+
+// TestSurfaces has a goal high above a shallow pool, for a dolphin and for a fish.
+func TestSurfaces(t *testing.T) {
+	s := newScene()
+	s.Fill(-2, 64, -2, 8, 64, 2, "water")
+	who := path.Walks(0.9, 0.6)
+	who.Free, who.Costs = true, &path.Wet
+	for _, surfaces := range []bool{false, true} {
+		who.Surfaces = surfaces
+		want := at(5, 64, 0)
+		if surfaces {
+			want = at(5, 65, 0)
+		}
+		way, found := s.finder.Find(nil, &who, at(0, 64, 0), at(5, 70, 0), 0, 60, 4000)
+		if found || len(way) == 0 || way[len(way)-1] != want {
+			t.Fatalf("a way below a goal in the air: %v, %v", way, found)
+		}
+		for _, p := range way[:len(way)-1] {
+			if p.Y != 64 {
+				t.Errorf("it leaves the water before the end: %v", way)
+			}
 		}
 	}
 }

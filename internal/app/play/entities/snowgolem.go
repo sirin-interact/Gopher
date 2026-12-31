@@ -1,9 +1,7 @@
 package entities
 
 import (
-	"encoding/json"
 	"math"
-	"strings"
 
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
@@ -30,7 +28,6 @@ const (
 	snowGolemRest   = 20   // ticks between two looks at the ground while it stands
 	snowGolemHead   = 16   // bit of its flags
 
-	snowGolemMelts = "minecraft:gameplay/snow_golem_melts"
 	snowGolemTable = "minecraft:shearing/snow_golem"
 )
 
@@ -43,9 +40,8 @@ type SnowGolem struct {
 
 // snowGolemLand is what a version says about the places where snow golems are.
 type snowGolemLand struct {
-	biomes, dimensions []int8 // 1 where they melt, -1 where not, 0 when nothing is said
-	carries            []bool // by state, whether snow can lie on it
-	snow               registry.State
+	carries []bool // by state, whether snow can lie on it
+	snow    registry.State
 }
 
 func snowGolem(prey *[]registry.ID, land *snowGolemLand) *species {
@@ -74,7 +70,6 @@ func (x *SnowGolem) show(s *Entities, e *entity.Entity) {
 }
 
 func (g *snowGolemLand) read(s *Entities) {
-	g.biomes, g.dimensions = s.snowGolemHeat(biomes, "worldgen/biome"), s.snowGolemHeat("minecraft:dimension_type", "dimension_type")
 	if id := s.data.ID(blocks, "minecraft:snow"); id != registry.None {
 		g.snow = s.data.Blocks[id].Default
 	}
@@ -96,44 +91,9 @@ func (g *snowGolemLand) read(s *Entities) {
 	}
 }
 
-// snowGolemHeat reads for each entry of a registry whether snow golems melt there.
-func (s *Entities) snowGolemHeat(name key.Key, folder string) []int8 {
-	r := s.data.Reg[name]
-	if r == nil || s.data.Files == nil {
-		return nil
-	}
-	heat := make([]int8, len(r.Keys))
-	for i, k := range r.Keys {
-		space, file, _ := strings.Cut(string(k), ":")
-		b, _ := s.data.File("data/" + space + "/" + folder + "/" + file + ".json")
-		var about struct{ Attributes map[string]json.RawMessage }
-		var on bool
-		if json.Unmarshal(b, &about) != nil || json.Unmarshal(about.Attributes[snowGolemMelts], &on) != nil {
-			continue
-		}
-		if heat[i] = -1; on {
-			heat[i] = 1
-		}
-	}
-	return heat
-}
-
-func (g *snowGolemLand) hot(r *room, at geom.BlockPos) bool {
-	said := func(heat []int8, id registry.ID) int8 {
-		if id < 0 || int(id) >= len(heat) {
-			return 0
-		}
-		return heat[id]
-	}
-	if v := said(g.biomes, r.Biome(at)); v != 0 {
-		return v > 0
-	}
-	return said(g.dimensions, r.Dim.Type) > 0
-}
-
 func snowGolemActs(t *thought) {
 	g, at := t.m.Nature.(*SnowGolem).land, blockAt(t.b.Pos)
-	if g.hot(t.w.room, at) {
+	if t.w.room.grants(t.w.s.says.melts, at) {
 		t.hurt(onFire, snowGolemHeat)
 	}
 	if t.m.fluids.Water > 0 || t.w.s.rained(t.w.room, at) {

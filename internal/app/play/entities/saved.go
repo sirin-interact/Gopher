@@ -478,10 +478,7 @@ func (p *Player) saveInventory(c *nbt.Compound) {
 		entry.Delete("Slot")
 		worn.Put(gearNames[place], entry)
 	}
-	c.Put("Inventory", main).Delete("equipment")
-	if worn.Len() > 0 {
-		c.Put("equipment", worn)
-	}
+	c.Put("Inventory", main).Put("equipment", worn)
 }
 
 func (p *Player) loadInventory(c *nbt.Compound) {

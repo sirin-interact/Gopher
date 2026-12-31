@@ -73,17 +73,22 @@ func TestVillagersGetFree(t *testing.T) {
 
 func TestSavedVillagers(t *testing.T) {
 	shop, tables, sky := &testShop{}, &testLoot{}, &testSky{day: 50000}
-	b := newMeadow(t, func(e *Env) { e.Shops, e.Loot, e.Sky = shop, tables, sky })
+	b := newMeadow(t, func(e *Env) {
+		e.Shops, e.Loot, e.Sky = shop, tables, sky
+		e.Clock = func(*tick.Level) int64 { return sky.day }
+	})
 	tables.b = b
 	p, _ := b.join("Anna", 0.5, 64, 1.5)
 	e, m := b.put("villager", 0.5, 64, 0.5)
 	b.SetJob(e, b.data.ID(professions, "minecraft:farmer"), 1)
+	b.employ(e, "composter", geom.BlockPos{X: 1, Y: 64, Z: 0})
 	b.stock(e, m.Nature.(*Villager), 1)
+	m.Nature.(*Villager).stock.last = sky.day
 	use := func(m *Mob) { o := m.Nature.(*Villager).Trader.Offers; o[0].Uses = o[0].MaxUses }
 	for range restocksDaily {
 		use(m)
 		sky.day += restockPause
-		b.pass(stockEvery)
+		b.works(e)
 		equal(t, "uses after a refill", m.Nature.(*Villager).Trader.Offers[0].Uses, 0)
 	}
 	use(m)
@@ -97,7 +102,7 @@ func TestSavedVillagers(t *testing.T) {
 		t.Fatal(err)
 	}
 	sky.day += restockPause
-	b.pass(stockEvery + 1)
+	b.works(again)
 	x := again.Logic.(*Mob).Nature.(*Villager)
 	equal(t, "sold out for the rest of the day", x.Trader.Offers[0].SoldOut(), true)
 	b.setPlace(again, geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, geom.Rot{}) // it may have walked away

@@ -1,6 +1,7 @@
 package entities
 
 import (
+	"math"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/domain/entity"
@@ -205,4 +206,96 @@ func TestWhoIsToBlameForShots(t *testing.T) {
 			equal(t, "the "+x.shot, [3]any{health - m.Health, hit.Cause, hit.Direct}, [3]any{x.hurts, cause, direct})
 		}
 	})
+}
+
+// TestShotsBounce shoots at a cow that takes no harm, which sends the shots back with a tenth of their speed.
+func TestShotsBounce(t *testing.T) {
+	b := newMeadow(t, nil)
+	cow, m := b.put("cow", 3.5, 64, 0.5)
+	m.Still, m.Invulnerable = true, true
+	for _, c := range []struct {
+		kind, item string
+		side       float64
+	}{{"arrow", "arrow", 0.1}, {"trident", "trident", 0.01}} {
+		e := b.Shoot(b.level, Shot{Kind: b.Types.ID(key.MC(c.kind)), Item: b.stack(c.item, 1), At: geom.Vec3{X: 2.4, Y: 64.9, Z: 0.5}, Way: geom.Vec3{X: 1}, Force: 1})
+		e.Body.Vel, e.Body.Rot = geom.Vec3{X: 1, Y: 0.05, Z: 0.1}, geom.Rot{Yaw: 84}
+		b.pass(1)
+		v := e.Body.Vel
+		near(t, c.kind+" to the side", v.X, -c.side*0.99)
+		near(t, c.kind+" to the other side", v.Z, -c.side*0.1*0.99)
+		near(t, c.kind+" down", v.Y, -0.1*0.05*0.99-0.05)
+		if turned := math.Abs(float64(between180(e.Body.Rot.Yaw - 84))); turned < 165 {
+			t.Errorf("%s has turned by %v degrees", c.kind, turned)
+		}
+		b.exit(e, entity.Discarded)
+	}
+	equal(t, "health", LivingOf(cow).Health, 10)
+}
+
+// TestShotsTurn compares how shots turn that fly by themselves.
+func TestShotsTurn(t *testing.T) {
+	b := newMeadow(t, nil)
+	for _, kind := range []string{"small_fireball", "fireball"} {
+		e := b.Shoot(b.level, Shot{Kind: b.Types.ID(key.MC(kind)), At: geom.Vec3{X: 0.5, Y: 80, Z: 0.5}, Way: geom.Vec3{X: 1}, Force: 1})
+		if e == nil {
+			t.Fatalf("no %s", kind)
+		}
+		e.Body.Vel, e.Body.Rot, e.Body.HeadYaw = geom.Vec3{X: 0.2, Y: 0.05, Z: 0.1}, geom.Rot{}, 0
+		b.pass(1)
+		if r := e.Body.Rot; math.Abs(float64(r.Yaw)-23.313) > 0.01 || math.Abs(float64(r.Pitch)+2.521) > 0.01 || e.Body.HeadYaw != 0 {
+			t.Errorf("%s looks to %v, its head to %v", kind, r, e.Body.HeadYaw)
+		}
+		b.exit(e, entity.Discarded)
+	}
+}
+
+// TestStillMobsKeepTheirSpeed gives one without a will of its own a speed, which it neither uses nor loses.
+func TestStillMobsKeepTheirSpeed(t *testing.T) {
+	b := newMeadow(t, nil)
+	for _, y := range []float64{64, 70} {
+		e, m := b.put("pig", 0.5, y, 0.5)
+		m.Still = true
+		at, v := e.Body.Pos, geom.Vec3{X: 0.3, Y: 0.2, Z: 0.1}
+		e.Body.Vel = v
+		b.pass(20)
+		equal(t, "speed", e.Body.Vel, v)
+		equal(t, "place", e.Body.Pos, at)
+	}
+}
+
+// TestStillMobsArePushed puts two without a will of their own into each other: they get faster and faster, whether somebody
+// listens or not, and go on with that speed once they have a will again.
+func TestStillMobsArePushed(t *testing.T) {
+	push := math.Sqrt(0.3) * 0.1
+	for _, c := range []struct {
+		wants  Frequent
+		refuse bool
+		pushes float64 // in 20 ticks
+	}{{0, false, 20}, {Clashes, false, 20}, {Clashes, true, 0}} {
+		b := newMeadow(t, nil)
+		b.env.Listener = &ranger{wants: c.wants, refuse: c.refuse}
+		b.Entities.hears = c.wants
+		pig, m := b.put("pig", 0.5, 64, 0.5)
+		cow, n := b.put("cow", 0.8, 64, 0.5)
+		m.Still, n.Still = true, true
+		b.pass(20)
+		near(t, "speed of the pig", pig.Body.Vel.X, -c.pushes*push)
+		near(t, "speed of the cow", cow.Body.Vel.X, c.pushes*push)
+		near(t, "place of the pig", pig.Body.Pos.X, 0.5)
+		m.Still = false
+		b.pass(1)
+		near(t, "way of the pig", pig.Body.Pos.X-0.5, -c.pushes*push)
+	}
+}
+
+// TestOwnersSetHowManyPush asks for the push of a being that is moved from elsewhere.
+func TestOwnersSetHowManyPush(t *testing.T) {
+	b := newMeadow(t, nil)
+	b.put("cow", 0.8, 64, 0.5)
+	b.put("cow", 0.8, 64, 0.5)
+	e, _ := b.put("pig", 0.5, 64, 0.5)
+	for most, want := range []float64{0, 1, 2, 2} {
+		b.decide(func(set *Settings) { set.Pushes = int32(most) })
+		near(t, "push", b.Jostle(e, &e.Body).X, -want*math.Sqrt(0.3)*0.1)
+	}
 }

@@ -21,7 +21,7 @@ type raidSpan [2]int32
 // raidTable has pillagers, vindicators, evokers, witches and ravagers of each wave. The last row is the extra wave.
 var raidTable = map[uint8][][5]raidSpan{
 	easy: {
-		{{4, 5}},
+		{{4, 5}, {0, 1}},
 		{{3, 4}, {2, 3}},
 		{{3, 4}, {0, 1}, {}, {}, {1, 1}},
 		{{3, 4}, {0, 1}, {}, {}, {1, 1}},
@@ -53,7 +53,7 @@ func raidRiders(difficulty uint8, n int) []key.Key {
 	case difficulty == hard && n == 7:
 		return []key.Key{raidEvoker, raidVindicator}
 	case difficulty == hard && n == 8:
-		return []key.Key{raidEvoker, raidVindicator, raidPillager}
+		return []key.Key{raidEvoker, raidVindicator, raidVindicator}
 	}
 	return nil
 }
@@ -91,6 +91,23 @@ func TestRaidWaves(t *testing.T) {
 	}
 	for _, x := range [][2]int32{{0, 0}, {-3, 5}, {3, -1}, {90, 77}, {2, 2147483647}} { // whatever a file says
 		s.nextWave(normal, x[0], x[1])
+	}
+}
+
+// TestMoreRaiders has the odds of the raiders that come on top of the table: nobody, one and two are equally likely at hard.
+func TestMoreRaiders(t *testing.T) {
+	s := &Service{rand: rand.New(rand.NewPCG(1, 2))}
+	const tries = 30000
+	for difficulty, want := range map[uint8][3]float64{easy: {0.75, 0.25}, normal: {0.5, 0.5}, hard: {1. / 3, 1. / 3, 1. / 3}} {
+		var got [3]float64
+		for range tries {
+			got[s.moreRaiders(difficulty)] += 1. / tries
+		}
+		for n := range got {
+			if math.Abs(got[n]-want[n]) > 0.02 {
+				t.Errorf("difficulty %d: %d more in %.3f of the cases instead of %.3f", difficulty, n, got[n], want[n])
+			}
+		}
 	}
 }
 
@@ -248,6 +265,7 @@ func TestRaidSpots(t *testing.T) {
 		b.fill(1, 64, 0, 1, 66, 0, "stone")
 		b.fill(2, 64, 0, 2, 64+94, 0, "stone")
 		b.fill(3, 64, 0, 3, 64+95, 0, "stone")
+		b.fill(13, 64, 0, 13, 64+96, 0, "stone")
 		b.set(4, 63, 0, "glass")
 		b.set(5, 64, 0, "water")
 		b.set(6, 67, 0, "oak_leaves[persistent=true]")
@@ -260,13 +278,13 @@ func TestRaidSpots(t *testing.T) {
 		b.fill(80, 64, 0, 80, 64+60, 0, "stone")
 		b.fill(81, 64, 0, 81, 64+80, 0, "stone")
 		b.inactive[geom.ChunkPos{X: -1}] = true
-		for x, want := range map[int32]int32{0: 64, 1: 67, 2: 159, 3: 0, 4: 0, 5: 0, 6: 0, 7: 64, 8: 0, 9: 0, 10: 0, 11: 64, 12: 64, 80: 125, 81: 0, -1: 0, 16 * 9: 0} {
+		for x, want := range map[int32]int32{0: 64, 1: 67, 2: 159, 3: 160, 4: 0, 5: 0, 6: 0, 7: 64, 8: 0, 9: 0, 10: 0, 11: 64, 12: 64, 13: 0, 80: 125, 81: 145, -1: 0, 16 * 9: 0} {
 			at := b.s.raidSpot(b.land, r, x, 0)
 			if (at != nil) != (want != 0) || at != nil && *at != pos(x, want, 0) {
 				b.t.Errorf("at %d raiders stand at %v instead of %d", x, at, want)
 			}
 		}
-		for y, want := range map[int32]bool{ground0 + 95: true, ground0 + 96: false} {
+		for y, want := range map[int32]bool{ground0 + 96: true, ground0 + 97: false} {
 			if at := b.s.raidSpot(b.land, newRaid(1, 1, pos(0, y, 0)), 0, 0); (at != nil) != want {
 				b.t.Errorf("raiders for a village at %d stand at %v", y, at)
 			}
@@ -277,60 +295,76 @@ func TestRaidSpots(t *testing.T) {
 func TestRaidSites(t *testing.T) {
 	eachVersion(t, func(b *lab) {
 		r := newRaid(1, 1, pos(3, 64, -5))
-		for i := range 400 {
-			r.cooldown = []int32{0, 50, 150, 299}[i%4]
-			least, most := []float64{0, 20, 34, 71.7}[i%4], []float64{20, 32.7, 58, 95.7}[i%4]
-			at := b.s.raidSite(b.land, r, 1)
-			if at == nil {
-				b.t.Fatal("no place in an empty land")
+		for _, x := range []struct {
+			ticks, stride int32
+			away          float64
+		}{{0, -1, 7.7}, {20, -1, 0.66}, {40, 0, 6.38}, {119, 0, 27.5}, {120, 1, 34.54}, {200, 1, 62.7}, {220, 2, 69.74}, {299, 2, 90.86}, {300, 3, 97.9}} {
+			r.cooldown = x.ticks
+			strays := map[[2]int32]bool{}
+			for range 400 {
+				at := b.s.raidSite(b.land, r, 1)
+				if at == nil {
+					b.t.Fatal("no place in an empty land")
+				}
+				found := false
+				for i := range int32(9) {
+					dx, dz := float64(at.X-3-x.stride*(i%3)), float64(at.Z+5-x.stride*(i/3))
+					least := math.Hypot(max(dx, -dx-1, 0), max(dz, -dz-1, 0))
+					most := math.Hypot(max(dx+1, -dx), max(dz+1, -dz))
+					if least <= x.away+1e-9 && x.away <= most+1e-9 {
+						found, strays[[2]int32{i % 3, i / 3}] = true, true
+					}
+				}
+				if !found || at.Y != 64 {
+					b.t.Fatalf("%d ticks before a wave it is to come at %v", x.ticks, *at)
+				}
 			}
-			away := apart(geom.Vec3{X: float64(at.X), Z: float64(at.Z)}, geom.Vec3{X: 3, Z: -5})
-			if away < least-1 || away > most+1 || at.Y != 64 {
-				b.t.Fatalf("%d ticks before a wave it is to come at %v, %.1f away", r.cooldown, *at, away)
+			if len(strays) != 9 {
+				b.t.Errorf("%d ticks before a wave there are %d places around one", x.ticks, len(strays))
 			}
 		}
-		for r.cooldown = raidPause; r.site == nil; {
-			b.s.awaitWave(b.land, r)
-		}
-		if r.cooldown != raidPause-raidSearch {
-			b.t.Errorf("a search %d ticks before a wave", r.cooldown)
-		}
-		b.village(3, 64, -5)
-		b.land.claims = claims{}
-		r.cooldown = 50
-		for range 300 {
-			if at := b.s.raidSite(b.land, r, raidTries); at != nil && b.s.inVillage(b.land, *at, 1) {
-				b.t.Fatalf("a wave is to come into the village, at %v", *at)
-			}
+		r.cooldown = raidPause
+		if b.s.awaitWave(b.land, r); r.site == nil || r.cooldown != raidPause-1 {
+			b.t.Errorf("no search at the begin of the wait, %d ticks before a wave", r.cooldown)
 		}
 	})
 }
 
-// TestRaidOutsideOfWideVillages has houses that nobody can come between without entering the village.
-func TestRaidOutsideOfWideVillages(t *testing.T) {
+// TestRaidWideVillages has houses that nobody can come between without entering the village.
+func TestRaidWideVillages(t *testing.T) {
 	eachVersion(t, func(b *lab) {
 		b.village(0, 64, 0)
-		for _, away := range []int32{17, 34, 51} {
-			for i := range int32(16) {
-				sin, cos := math.Sincos(float64(i) * math.Pi / 8)
-				p := pos(int32(math.Round(float64(away)*sin)), 64, int32(math.Round(float64(away)*cos)))
-				b.set(p.X, p.Y, p.Z, "composter")
-				b.villager(at(0.5, 64, 3.5), p)
+		build := func(rings ...int32) {
+			for _, away := range rings {
+				for i := range int32(24) {
+					sin, cos := math.Sincos(float64(i) * math.Pi / 12)
+					p := pos(int32(math.Round(float64(away)*sin)), 64, int32(math.Round(float64(away)*cos)))
+					b.set(p.X, p.Y, p.Z, "composter")
+					b.villager(at(0.5, 64, 3.5), p)
+				}
 			}
 		}
+		build(17, 34, 51)
+		for range 30 {
+			r := newRaid(1, 1, pos(0, 64, 0))
+			if b.s.awaitWave(b.land, r); r.site == nil || b.s.inVillage(b.land, *r.site, 1) {
+				b.t.Fatalf("a wave is to come to %v", r.site)
+			}
+		}
+		build(68, 85, 102)
 		for range 30 {
 			r := newRaid(1, 1, pos(0, 64, 0))
 			for r.site == nil && r.cooldown > 1 {
 				b.s.awaitWave(b.land, r)
 			}
-			if r.site == nil || b.s.inVillage(b.land, *r.site, 1) {
+			if r.site == nil || r.cooldown != 154 || !b.s.inVillage(b.land, *r.site, 1) {
 				b.t.Fatalf("a wave is to come to %v, %d ticks before it is due", r.site, r.cooldown)
 			}
 		}
 	})
 }
 
-func TestRaidFindsAnotherPlace(t *testing.T) {
+func TestRaidKeepsAPlace(t *testing.T) {
 	eachVersion(t, func(b *lab) {
 		_, r := raidHere(b, 1)
 		b.until("the raid runs", 25, func() bool { return r.ticks > 0 })
@@ -339,14 +373,19 @@ func TestRaidFindsAnotherPlace(t *testing.T) {
 		if b.pass(6); r.site != &site {
 			b.t.Error("the search goes on with a place at hand")
 		}
-		b.set(25, 64, 0, "glass")
+		b.set(25, 63, 0, "glass")
 		if b.until("wave", 11, func() bool { return r.spawned == 1 }); r.site != nil {
 			b.t.Error("the next wave comes to the same place")
 		}
-		for _, at := range r.places() {
-			if at.X == 25.5 && at.Z == 0.5 {
-				b.t.Errorf("raiders appear in a block, at %v", at)
-			}
+		if list := r.places(); len(list) != 1 || list[0].X != 25.5 || list[0].Z != 0.5 {
+			b.t.Errorf("after somebody has built there the wave comes to %v", list)
+		}
+		asleep := pos(-40, 64, 0)
+		b.inactive[asleep.Chunk()] = true
+		other := newRaid(9, 1, pos(0, 64, 0))
+		other.site, other.cooldown = &asleep, 101
+		if b.s.awaitWave(b.land, other); other.site != nil {
+			b.t.Errorf("a wave is to come where nothing runs, at %v", other.site)
 		}
 	})
 }
@@ -354,12 +393,12 @@ func TestRaidFindsAnotherPlace(t *testing.T) {
 // TestRaidLastTry has land where a wave that is due needs many tries.
 func TestRaidLastTry(t *testing.T) {
 	eachVersion(t, func(b *lab) {
-		b.fill(-46, 63, -46, 46, 63, 46, "glass")
-		b.fill(-1, 63, -1, 1, 63, 1, "stone")
+		b.fill(-12, 63, -12, 12, 63, 12, "glass")
+		b.fill(4, 63, -4, 8, 63, 4, "stone")
 		b.ears.refuse = only("Spawning")
 		r := newRaid(1, 1, pos(0, 64, 0))
 		for range 20 {
-			r.cooldown, r.site = 1, nil
+			r.cooldown, r.site = 0, nil
 			if b.s.awaitWave(b.land, r); r.status != ongoing {
 				b.t.Fatalf("no place after %d waves", r.spawned)
 			}
@@ -367,9 +406,32 @@ func TestRaidLastTry(t *testing.T) {
 	})
 }
 
+// TestRaidFromAHighRoof has places that are so high that the raiders are too far from the village when they appear.
+func TestRaidFromAHighRoof(t *testing.T) {
+	eachVersion(t, func(b *lab) {
+		b.fill(-107, 64+95, -107, 107, 64+95, 107, "stone")
+		_, r := raidHere(b, 1)
+		b.until("wave 1", 25+raidPause, func() bool { return r.spawned == 1 })
+		for _, at := range r.places() {
+			if far := apart(at, geom.Vec3{X: 0.5, Y: 64.5, Z: 0.5}); far <= raidLeash {
+				b.t.Errorf("the first wave comes at %v, %.1f away", at, far)
+			}
+		}
+		b.until("wave 2", raidLook+1, func() bool { return r.spawned == 2 })
+		for _, at := range r.places() {
+			if far := math.Hypot(at.X-0.5, at.Z-0.5); far > 12 || at.Y < 160 {
+				b.t.Errorf("the second wave comes at %v", at)
+			}
+		}
+		if b.pass(2 * raidLook); r.spawned != 2 || len(r.alive) == 0 {
+			b.t.Errorf("%d waves and %d raiders above the village", r.spawned, len(r.alive))
+		}
+	})
+}
+
 func TestRaidWithoutAPlace(t *testing.T) {
 	eachVersion(t, func(b *lab) {
-		b.fill(-98, 63, -98, 98, 63, 98, "glass")
+		b.fill(-107, 63, -107, 107, 63, 107, "glass")
 		p, r := raidHere(b, 1)
 		b.until("the raid gives up", 25+raidPause, func() bool { return len(b.land.raids.list) == 0 })
 		if r.spawned != 0 || r.status != raidStopped || len(b.bars(p)) != 0 || b.holds != 0 || b.ears.count("Afflicting") != 0 {
@@ -395,38 +457,41 @@ func TestRaidHorns(t *testing.T) {
 	eachVersion(t, func(b *lab) {
 		_, r := raidHere(b, 1)
 		ears := map[string]*raidEar{}
-		for name, x := range map[string]float64{"Bert": 90, "Cora": 111, "Dora": 3} {
+		for name, x := range map[string]float64{"Bert": 90, "Cora": 111, "Dora": 3, "Finn": -100} {
 			p := b.join(name, at(x, 64, 0.5))
 			p.Mode = entities.Creative
 			ears[name] = &raidEar{client: p.Client.(*client)}
 			p.Client = ears[name]
 		}
 		b.join("Emil", at(4, 64, 4)).Client = nil
-		b.until("wave", 25+raidPause, func() bool { return r.spawned == 1 })
-		wave := r.places()[0]
-		for name, c := range ears {
-			if name == "Cora" {
-				if len(c.horns) != 0 {
-					b.t.Error("somebody far away hears the horn")
+		b.until("the raid runs", 25, func() bool { return r.ticks > 0 })
+		site := pos(-40, 64, 0)
+		r.site, r.cooldown = &site, 10
+		b.until("wave", 11, func() bool { return r.spawned == 1 })
+		horns := func(n int, want map[string]float64) {
+			b.t.Helper()
+			for name, c := range ears {
+				x, hears := want[name]
+				if !hears {
+					if len(c.horns) >= n {
+						b.t.Errorf("%s hears horn %d", name, n)
+					}
+				} else if len(c.horns) != n {
+					b.t.Fatalf("%s hears %d horns instead of %d", name, len(c.horns), n)
+				} else if horn := c.horns[n-1]; apart(horn.At, at(x, 64, 0.5)) > 1e-6 || horn.Volume != 64 || horn.Seed != ears["Bert"].horns[n-1].Seed {
+					b.t.Errorf("%s hears %+v", name, horn)
 				}
-				continue
-			}
-			if len(c.horns) != 1 {
-				b.t.Fatalf("%s hears %d horns", name, len(c.horns))
-			}
-			ear, horn := b.people[name].Body.Pos, c.horns[0].At
-			far := apart(ear, wave)
-			if d := apart(ear, horn); d > raidHornAway+1e-6 || far > raidHornAway && d < raidHornAway-1e-6 || apart(horn, wave) > max(far-raidHornAway, 0)+1e-6 {
-				b.t.Errorf("%s at %v hears the wave at %v from %v", name, ear, wave, horn)
 			}
 		}
-		dora, beside := ears["Dora"], at(5, 64, 0.5)
-		if b.s.blowRaidHorn(b.land, r, beside); len(dora.horns) != 2 || dora.horns[1].At != beside {
-			b.t.Errorf("horns next to a wave: %+v", dora.horns)
-		}
-		b.carry(b.people["Dora"], b.in(nether), beside) // in the middle of a tick
-		if b.s.blowRaidHorn(b.land, r, beside); len(dora.horns) != 2 {
-			b.t.Error("a horn in another land")
-		}
+		horns(1, map[string]float64{"Bert": 77, "Dora": -10, "Finn": -87})
+		b.s.blowRaidHorn(b.land, r, at(-37, 154, 0.5))
+		horns(2, map[string]float64{"Bert": 77, "Dora": -10, "Finn": -87})
+		b.s.blowRaidHorn(b.land, r, at(5, 64, 0.5))
+		horns(3, map[string]float64{"Bert": 77, "Dora": 16})
+		b.s.blowRaidHorn(b.land, r, at(3, 80, 0.5))
+		horns(4, map[string]float64{"Bert": 77, "Dora": 3})
+		b.carry(b.people["Dora"], b.in(nether), at(5, 64, 0.5)) // in the middle of a tick
+		b.s.blowRaidHorn(b.land, r, at(5, 64, 0.5))
+		horns(5, map[string]float64{"Bert": 77})
 	})
 }

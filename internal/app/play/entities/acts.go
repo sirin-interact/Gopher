@@ -123,10 +123,10 @@ func (s *Entities) clash(e, o *entity.Entity) bool {
 	return s.hears&Clashes == 0 || s.env.Listener.Clashing(e, o) && alive(e)
 }
 
-// clashes is what crowd does when somebody has a say in it.
+// clashes is what crowd does when somebody has a say in it. n is the strength of the push.
 func clashes(s *Entities, e *entity.Entity, _ *Mob, d *deed) {
 	if o := s.roomOf(e).ents.ByID(d.other); alive(o) && s.clash(e, o) {
-		push := shoved(e.Body.Pos, o)
+		push := apart(e.Body.Pos, o.Body.Pos, float64(d.n))
 		edit(e, func(b *entity.Body) { b.Vel = plus(b.Vel, push) })
 	}
 }
@@ -157,8 +157,8 @@ func (s *Entities) Felt(p *Player, fallen float64) float64 {
 // comesToGround is the end of the fall of a mob when somebody has a say in it.
 func comesToGround(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	r := s.roomOf(e)
-	was := m.Fallen
-	m.Fallen = float64(d.n)
+	was, fell := m.Fallen, m.dropped
+	m.Fallen, m.dropped = fell.fallen, drop{}
 	if !s.feelsFall(e, &m.Living) || !s.still(r, e, m) {
 		m.Fallen = was
 		return
@@ -173,12 +173,13 @@ func comesToGround(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	damage, points := s.impact(r.space, e, &e.Body, &m.Living, geom.Vec3{Y: -deep})
 	m.Fallen = was
 	if points <= 0 {
+		s.raiseDust(e, fell.dust)
 		return
 	}
-	m.dropped = drop{deep, m.clung}
-	if s.Hurt(e, s.Damage(damage), points); m.kind.lifeless && s.still(r, e, m) {
-		thuds(s, e, m, &deed{n: points})
-	}
+	fell.fallen = deep
+	m.dropped = fell
+	hit := hurtLater(e.ID, s.Damage(damage).Type, points)
+	s.commitDamage(nil, r.Level, &hit)
 }
 
 // scuffed is wornDown for what a being has that is no player.

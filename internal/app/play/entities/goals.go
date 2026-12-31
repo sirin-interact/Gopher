@@ -23,7 +23,15 @@ func onlyWhen(so func(*thought) bool, g goal) goal {
 
 func swimming(t *thought) bool {
 	im := &t.m.fluids
-	return max(im.Water, im.Lava) > wadeDepth || im.Lava > 0 || im.Water > 0 && t.m.eyes < wadeDepth
+	return im.Lava > 0 || im.Water > t.m.wades()
+}
+
+// wades returns the depth up to which a being walks through water. Small ones and cubes swim in any.
+func (m *Mob) wades() float64 {
+	if _, cube := m.Nature.(*Slime); cube {
+		return 0
+	}
+	return wadesAt(m.eyes)
 }
 
 // staysAfloat keeps the head of a being above the surface.
@@ -48,10 +56,10 @@ func strolls(rank int8, pace float64, every int32) goal {
 			return false
 		}
 		side := int32(10)
-		if t.m.fluids.Water > 0 {
+		if t.m.fluids.Water > 0 && !t.m.kind.strict {
 			side = 15
 		}
-		to, ok := t.place(side, 7, nil)
+		to, ok := t.spot(side, 7, nil, true)
 		return ok && t.leave(to, pace)
 	}, stay: walking, end: halts}
 }

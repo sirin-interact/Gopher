@@ -315,7 +315,7 @@ func TestDatapacksChangeTheSoundsOfBlocks(t *testing.T) {
 
 func TestExperiments(t *testing.T) {
 	files := smallBundle()
-	files["data/minecraft/datapacks/fewer/pack.mcmeta"] = `{"features":{"enabled":["trade_rebalance","minecart_improvements"]},"pack":{"description":"x"}}`
+	files["data/minecraft/datapacks/fewer/pack.mcmeta"] = `{"features":{"enabled":["trade_rebalance","flying_cows"]},"pack":{"description":"x"}}`
 	files["data/minecraft/datapacks/fewer/data/minecraft/tags/worldgen/biome/hills.json"] = `{"replace":true,"values":["desert"]}`
 	o := writeOptions(t, smallPack().encode(), encodeBundle(files))
 	var warnings strings.Builder
@@ -326,9 +326,24 @@ func TestExperiments(t *testing.T) {
 	}
 	equal(t, "features", d.Features, []key.Key{"minecraft:vanilla", "minecraft:trade_rebalance"})
 	equal(t, "tag", d.Tags["minecraft:worldgen/biome"]["minecraft:hills"], []registry.ID{0})
-	equal(t, "warnings", warnings.String(), "datapack fewer: Gopher does not have the feature minecraft:minecart_improvements yet, so it changes nothing\n"+
+	equal(t, "warnings", warnings.String(), "datapack fewer: Gopher does not have the feature minecraft:flying_cows yet, so it changes nothing\n"+
 		"datapack gone: skipped, there is no such datapack\n")
 	names, metas := Experiments(d)
 	equal(t, "names", names, []string{"fewer"})
-	equal(t, "its features", FeaturesOf(metas[0]), []key.Key{"minecraft:trade_rebalance", "minecraft:minecart_improvements"})
+	equal(t, "its features", FeaturesOf(metas[0]), []key.Key{"minecraft:trade_rebalance", "minecraft:flying_cows"})
+	equal(t, "rule of another feature", d.GameRules[1].Hidden, true)
+}
+
+func TestExperimentsBringTheirRules(t *testing.T) {
+	files := smallBundle()
+	files["data/minecraft/datapacks/carts/pack.mcmeta"] = `{"features":{"enabled":["minecart_improvements"]},"pack":{"description":"x"}}`
+	files["data/minecraft/datapacks/wires/pack.mcmeta"] = `{"features":{"enabled":["redstone_experiments"]},"pack":{"description":"x"}}`
+	o := writeOptions(t, smallPack().encode(), encodeBundle(files))
+	o.Datapacks, o.Warn = []Datapack{Experiment("carts"), Experiment("wires")}, func(err error) { t.Error(err) }
+	d, err := Load(o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	equal(t, "features", d.Features, []key.Key{"minecraft:vanilla", "minecraft:minecart_improvements", "minecraft:redstone_experiments"})
+	equal(t, "rule", d.GameRules[1], registry.GameRule{Default: 8, Min: 1, Max: 1000})
 }

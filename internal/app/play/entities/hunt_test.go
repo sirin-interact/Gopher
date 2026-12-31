@@ -70,10 +70,13 @@ func TestSunlight(t *testing.T) {
 	hm.Gear[Head] = b.stack("iron_chestplate", 1)
 	c, _ := b.put("cow", 8.5, 64, 0.5)
 	m.Still, hm.Still = true, true
-	sky.darkness = night
+	sky.day, sky.darkness = 18000, night
 	b.pass(200)
 	equal(t, "burn at night", [3]bool{m.Fire > 0, hm.Fire > 0, c.Logic.(*Mob).Fire > 0}, [3]bool{})
-	sky.darkness = 0
+	sky.day, sky.darkness, sky.raining = 6000, 0, true
+	b.pass(200)
+	equal(t, "burns in the rain", m.Fire > 0, false)
+	sky.raining = false
 	b.until("the zombie dies in the sun", 1000, func() bool { return !alive(z) })
 	equal(t, "others", [2]bool{alive(h), alive(c)}, [2]bool{true, true})
 }
@@ -85,7 +88,7 @@ func TestSunByItsLight(t *testing.T) {
 			t.Errorf("a chance of %v in a light of %d, want %v", got, light, want)
 		}
 	}
-	b := newMeadow(t, func(e *Env) { e.Sky = &testSky{raining: true, darkness: 3} })
+	b := newMeadow(t, func(e *Env) { e.Sky = &testSky{day: 6000, raining: true, darkness: 3} })
 	b.sunlight()
 	was := b.data.Reg[biomes].Values
 	defer func() { b.data.Reg[biomes].Values = was }()
@@ -209,16 +212,17 @@ func TestSlimes(t *testing.T) {
 	b.SetMode(p, Creative)
 	b.Hurt(e, Source{Type: b.Damage(playerAttack).Type, By: p.Entity}, 100)
 	equal(t, "size in the table", tables.last.size, any(int32(4)))
-	small := b.of("slime")
-	if len(small) < 3 || len(small) > 5 {
-		t.Fatalf("%d slimes after the big one died", len(small)-1)
-	}
-	for _, o := range small[1:] {
-		n := o.Logic.(*Mob)
-		equal(t, "small one", [2]float64{float64(n.Nature.(*Slime).Size), float64(n.Health)}, [2]float64{2, 4})
-	}
 	if _, points := b.things(); points != 4 {
 		t.Errorf("%d points for a big slime", points)
+	}
+	equal(t, "ticks until it divides", b.until("it divides", 40, func() bool { return !alive(e) }), 20)
+	small := b.of("slime")
+	if len(small) < 2 || len(small) > 4 {
+		t.Fatalf("%d slimes after the big one died", len(small))
+	}
+	for _, o := range small {
+		n := o.Logic.(*Mob)
+		equal(t, "small one", [2]float64{float64(n.Nature.(*Slime).Size), float64(n.Health)}, [2]float64{2, 4})
 	}
 }
 
@@ -276,10 +280,7 @@ func TestVillagersFlee(t *testing.T) {
 	v, _ := b.put("villager", 0.5, 64, 0.5)
 	z, m := b.put("zombie", 5.5, 64, 0.5)
 	m.Still = true
-	b.pass(100)
-	if d := flat(v, z); d < 7 {
-		t.Errorf("the villager stays %.1f blocks from the zombie", d)
-	}
+	b.until("the villager has run away from the zombie", 1200, func() bool { return flat(v, z) > zombieDread })
 	b.Move(v, Place{Level: b.level, Pos: geom.Vec3{X: 5.5, Y: 64, Z: 4.5}})
 	m.Still, v.Logic.(*Mob).Still = false, true
 	b.until("the zombie hunts the villager", 1200, func() bool { return v.Logic.(*Mob).Health < 20 })

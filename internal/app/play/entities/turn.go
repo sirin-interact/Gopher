@@ -38,6 +38,9 @@ func (s *Entities) turnInto(e *entity.Entity, m *Mob, kind registry.ID, why Reas
 	if h, ok := x.Nature.(inheritor); ok {
 		h.inherits(s, m)
 	}
+	if v, ok := x.Nature.(*Villager); ok {
+		s.folkBorn(to, v, &birth{level: r.Level, biome: registry.None, why: why, lot: alone})
+	}
 	edit(to, func(b *entity.Body) {
 		b.Rot, b.HeadYaw, b.Vel, b.OnGround = e.Body.Rot, e.Body.HeadYaw, e.Body.Vel, e.Body.OnGround
 	})
@@ -48,6 +51,7 @@ func (s *Entities) turnInto(e *entity.Entity, m *Mob, kind registry.ID, why Reas
 	vehicle, riders, held := r.ents.ByID(e.Vehicle), e.Riders, s.holdings(e, m)
 	s.unpacks(e)
 	s.exitAs(e, entity.Discarded, Transformed)
+	s.moveIn(to)
 	s.enter(to, r.Level)
 	for _, st := range held {
 		s.shedAfter(to, r.Level, s.mouth(to), s.scattered(), st, throwDelay)

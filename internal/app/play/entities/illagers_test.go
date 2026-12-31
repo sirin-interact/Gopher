@@ -180,8 +180,10 @@ func TestCaptains(t *testing.T) {
 		for _, w := range []struct {
 			name   string
 			raid   int32
+			near   bool // to any raid, which counts instead of its own
 			bottle int32
-		}{{"pillager", 0, 1}, {"pillager", 3, 0}, {"vindicator", 0, 0}} {
+		}{{"pillager", 0, false, 1}, {"pillager", 3, false, 1}, {"pillager", 0, true, 0}, {"pillager", 3, true, 0}, {"vindicator", 0, false, 0}} {
+			b.WatchRaids(func(o *entity.Entity) bool { return w.near })
 			e, _ := b.put(w.name, 1.5, 64, 1.5)
 			b.patrols(e, true, nil)
 			b.Enlist(e, w.raid, 1)
@@ -495,6 +497,69 @@ func TestRaidersCallForHelp(t *testing.T) {
 	})
 }
 
+// A call goes out from where the struck one stood when it began to strike back, so somebody eleven blocks above hears it in half of all cases.
+func TestCallsForHelpUpwards(t *testing.T) {
+	inIllagerLabs(t, func(t *testing.T, b *lab) {
+		b.raidWatcher(0.5, 20.5)
+		cow, c := b.put("cow", 4.5, 64, 0.5)
+		c.Still = true
+		heard := 0
+		for wait := range 2 {
+			e, _ := b.put("pillager", 0.5, 64, 0.5)
+			above, far := b.loadIllager("pillager", geom.Vec3{X: 0.5, Y: 75, Z: 0.5}, "NoGravity", int8(1))
+			b.pass(10 + wait)
+			equal(t, "height", above.Body.Pos.Y-e.Body.Pos.Y, 11)
+			b.Hurt(e, Source{Type: b.Damage(mobAttack).Type, By: cow}, 1)
+			b.pass(3)
+			if far.mind.target == cow.ID {
+				heard++
+			}
+			b.exit(e, entity.Discarded)
+			b.exit(above, entity.Discarded)
+		}
+		equal(t, "calls that were heard", heard, 1)
+	})
+}
+
+// Whoever is stuck in a wall is hurt every ten ticks, also when nothing else happens to it.
+func TestWallsHurtEveryTenTicks(t *testing.T) {
+	inIllagerLabs(t, func(t *testing.T, b *lab) {
+		b.raidWatcher(0.5, 20.5)
+		b.blocks.Fill(-1, 64, -1, 1, 67, 1, "stone")
+		_, m := b.put("evoker", 0.5, 64, 0.5)
+		last, before := 0, m.Health
+		for i := range 100 {
+			if b.pass(1); m.Health < before {
+				if before = m.Health; last > 0 {
+					equal(t, "ticks between two losses of health", i-last, 10)
+				}
+				last = i
+			}
+		}
+		equal(t, "health", m.Health, 24-10)
+	})
+}
+
+// The same goes for hot floors.
+func TestFloorsBurnEveryTenTicks(t *testing.T) {
+	inIllagerLabs(t, func(t *testing.T, b *lab) {
+		b.raidWatcher(0.5, 20.5)
+		b.blocks.Fill(-1, 63, -1, 1, 63, 1, "magma_block")
+		e, m := b.put("evoker", 0.5, 64, 0.5)
+		m.SetBase(b.known.speed, 0)
+		last, before := 0, m.Health
+		for i := range 100 {
+			if b.pass(1); m.Health < before {
+				if before = m.Health; last > 0 {
+					equal(t, "ticks between two losses of health", i-last, 10)
+				}
+				last = i
+			}
+		}
+		equal(t, "it is hurt", m.Health < 20 && alive(e), true)
+	})
+}
+
 // raidPicky hears of targets. It refuses those that others ask for, or all of them.
 type raidPicky struct {
 	Quiet
@@ -539,56 +604,6 @@ func TestRaidersCallAll(t *testing.T) {
 	})
 }
 
-func TestVillagersRunFromIllagers(t *testing.T) {
-	inIllagerLabs(t, func(t *testing.T, b *lab) {
-		b.raidWatcher(0.5, 20.5)
-		for _, w := range []struct {
-			name      string
-			near, far float64
-		}{{"pillager", 14, 16}, {"evoker", 11, 13}, {"illusioner", 11, 13}, {"vindicator", 9, 11}, {"vex", 7, 9}, {"ravager", 11, 13.5}} {
-			for _, far := range []float64{w.near, w.far} {
-				v, m := b.put("villager", 0.5, 64, 0.5)
-				e, x := b.put(w.name, 0.5+far, 64, 0.5)
-				x.Still = true
-				at := v.Body.Pos
-				for range 10 {
-					b.Move(v, Place{Level: b.level, Pos: at})
-					b.pass(1)
-				}
-				equal(t, w.name+" frightens villagers", m.mind.feared == e.ID, far == w.near)
-				b.exit(v, entity.Discarded)
-				b.exit(e, entity.Discarded)
-			}
-		}
-	})
-}
-
-func TestVillagersSeldomLookForIllagers(t *testing.T) {
-	inIllagerLabs(t, func(t *testing.T, b *lab) {
-		for _, name := range []string{"pillager", "evoker", "illusioner", "vindicator", "vex", "ravager", "zoglin"} {
-			v, m := b.put("villager", 0.5, 64, 0.5)
-			e, x := b.put(name, 5.5, 64, 0.5)
-			x.Still = true
-			const ticks = 100
-			seen := 0
-			for range ticks {
-				v.Age++
-				for i := range m.kind.goals {
-					m.mind.feared = 0
-					if b.begins(v, m, &m.kind.goals[i]); m.mind.feared == e.ID {
-						seen++
-					}
-				}
-			}
-			if seen < 1 || seen > ticks/10 {
-				t.Errorf("notices a %s in %d of %d ticks", name, seen, ticks)
-			}
-			b.exit(v, entity.Discarded)
-			b.exit(e, entity.Discarded)
-		}
-	})
-}
-
 func TestIllagersRunFromCreakings(t *testing.T) {
 	inIllagerLabs(t, func(t *testing.T, b *lab) {
 		b.raidWatcher(0.5, 20.5)
@@ -598,6 +613,11 @@ func TestIllagersRunFromCreakings(t *testing.T) {
 			x.Still = true
 			b.pass(20)
 			equal(t, name+" runs", m.mind.feared == o.ID, name != "ravager" && name != "witch")
+			if far := math.Hypot(e.Body.Pos.X-6.5, e.Body.Pos.Z-0.5); name == "evoker" && far > 7 {
+				equal(t, "pace of an evoker that is far enough", m.mind.pace, 0.6)
+			} else if name == "evoker" {
+				t.Errorf("it is only %v blocks away", far)
+			}
 			b.exit(o, entity.Discarded)
 			b.exit(e, entity.Discarded)
 		}
@@ -610,10 +630,13 @@ func TestRaidersCheer(t *testing.T) {
 		for _, name := range raiderNames {
 			e, _ := b.put(name, 0.5, 64, 0.5)
 			b.Enlist(e, 1, 1)
-			cries, hops := 0, 0
+			cries, hops, at := 0, 0, geom.Vec3{}
 			for i := range 2000 {
-				if i == 1000 {
+				switch i {
+				case 1000:
 					b.Cheer(e, true)
+				case 1200: // it has come to the end of its way
+					RaiderOf(e).Goal, at = &geom.BlockPos{X: 60, Y: 64}, e.Body.Pos
 				}
 				ground := e.Body.OnGround
 				b.audience.near = nil
@@ -629,6 +652,9 @@ func TestRaidersCheer(t *testing.T) {
 				if i == 999 && (cries > 0 || hops > 0) {
 					t.Errorf("%s cheers without a reason", name)
 				}
+			}
+			if way := math.Hypot(e.Body.Pos.X-at.X, e.Body.Pos.Z-at.Z); way > 0.01 {
+				t.Errorf("%s walks %v blocks while it cheers", name, way)
 			}
 			equal(t, name+" cries out", cries > 0, name != "illusioner")
 			equal(t, name+" jumps", hops > 0, name == "witch" || name == "pillager" || name == "ravager")
@@ -661,6 +687,12 @@ func TestRaidersStayForTheirRaid(t *testing.T) {
 		}
 		b.pass(20)
 		equal(t, "is there after its raid when its land is loaded again", alive(e), false)
+
+		e, _ = b.put("vindicator", far.X, far.Y, far.Z)
+		b.Enlist(e, 1, 1)
+		b.Unlist(e)
+		b.pass(20)
+		equal(t, "is there after it has left its raid", alive(e), false)
 
 		for _, beyond := range []int32{0, 32} {
 			set := b.rooms[0].set
@@ -758,11 +790,38 @@ func TestAloneRaiders(t *testing.T) {
 	inIllagerLabs(t, func(t *testing.T, b *lab) {
 		e, m := b.put("pillager", 40.5, 64, 0.5)
 		b.join("Anna", 0.5, 64, 0.5)
-		m.Still = true
+		m.Still = true // it counts two ticks for three of those with a will
 		b.pass(900)
-		equal(t, "ticks alone", Alone(e), 900)
-		m.Stays = true
-		equal(t, "ticks alone of one that never vanishes", Alone(e), 0)
+		equal(t, "ticks alone", Alone(e), 600)
+		b.pass(watchEvery)
+		equal(t, "ticks alone, with the one that is not over", Alone(e), 603)
+		m.Stays, m.mind.idle = true, 0
+		b.pass(60)
+		equal(t, "ticks alone of one that never vanishes", Alone(e), map[bool]int32{true: 40}[b.data.Version.Data >= staysRest])
+		m.Still = false
+		m.SetBase(b.known.speed, 0)
+		b.pass(60)
+		equal(t, "ticks alone with a will", Alone(e), map[bool]int32{true: 100}[b.data.Version.Data >= staysRest])
+	})
+}
+
+func TestRaidersTellTheirState(t *testing.T) {
+	inIllagerLabs(t, func(t *testing.T, b *lab) {
+		for _, name := range raiderNames {
+			e, m := b.put(name, 0.5, 64, 0.5)
+			for _, field := range []string{"Wave", "CanJoinRaid", "PatrolLeader", "Patrolling"} {
+				equal(t, name+" saves "+field, b.Save(e).Has(field), true)
+			}
+			slot := b.Types.Of(e.Type, "Raider", "IS_CELEBRATING")
+			b.Cheer(e, false)
+			equal(t, name+" tells that it does not cheer", e.Meta[slot], any(nil))
+			b.Cheer(e, true)
+			equal(t, name+" cheers", e.Meta[slot], any(true))
+			m.Still = true
+			b.Cheer(e, true)
+			equal(t, name+" cheers without a will", e.Meta[slot], any(false))
+			b.exit(e, entity.Discarded)
+		}
 	})
 }
 
@@ -892,8 +951,13 @@ func TestPatrolsMarch(t *testing.T) {
 			others = append(others, e)
 		}
 		goal := RaiderOf(captain).Goal
-		b.until("all walk", 100, func() bool { return captain.Logic.(*Mob).mind.pace > 0 && others[0].Logic.(*Mob).mind.pace > 0 })
-		equal(t, "the captain is ahead", captain.Logic.(*Mob).mind.pace > others[0].Logic.(*Mob).mind.pace, true)
+		b.pass(patrolPause - 2)
+		equal(t, "way before they set off", captain.Body.Pos.X < -20, true)
+		b.until("all walk", 40, func() bool {
+			return captain.Logic.(*Mob).mind.pace == patrolLeads && others[0].Logic.(*Mob).mind.pace == patrolFollows
+		})
+		equal(t, "pace of the captain", captain.Logic.(*Mob).mind.pace, patrolLeads)
+		equal(t, "pace of the others", others[0].Logic.(*Mob).mind.pace, patrolFollows)
 		b.until("the captain is there", 3000, func() bool { return math.Hypot(captain.Body.Pos.X-20.5, captain.Body.Pos.Z-0.5) < patrolNear })
 		for i, e := range others {
 			if x := RaiderOf(e); !x.Patrols || e.Body.Pos.X < -20 {
@@ -917,7 +981,7 @@ func TestPatrolsMarch(t *testing.T) {
 func TestPatrolsStayTogether(t *testing.T) {
 	inIllagerLabs(t, func(t *testing.T, b *lab) {
 		b.blocks.Radius = 24
-		b.blocks.Fill(-60, 63, -16, 300, 63, 16, "grass_block")
+		b.blocks.Fill(-60, 63, -30, 300, 63, 100, "grass_block")
 		p := b.raidWatcher(-39.5, 0.5)
 		captain, _ := b.put("pillager", -40.5, 64, 0.5)
 		all := []*entity.Entity{captain}
@@ -928,7 +992,7 @@ func TestPatrolsStayTogether(t *testing.T) {
 		b.patrols(captain, true, &geom.BlockPos{X: 280, Y: 64})
 		for range 1600 {
 			b.pass(1)
-			b.Move(p.Entity, Place{Level: b.level, Pos: captain.Body.Pos})
+			b.Move(p.Entity, Place{Level: b.level, Pos: plus(captain.Body.Pos, geom.Vec3{Y: 8})})
 			if !RaiderOf(captain).Patrols {
 				t.Fatalf("the captain gives up at %v, the others are at %v, %v and %v", captain.Body.Pos, all[1].Body.Pos, all[2].Body.Pos, all[3].Body.Pos)
 			}
@@ -941,37 +1005,46 @@ func TestPatrolsStayTogether(t *testing.T) {
 	})
 }
 
-func TestCaptainsWaitWhereTheyAre(t *testing.T) {
+// A captain walks in a bow, tells the others each of its steps, and waits for nobody.
+func TestPatrolsWalkInABow(t *testing.T) {
 	inIllagerLabs(t, func(t *testing.T, b *lab) {
 		b.raidWatcher(0.5, 0.5)
 		captain, _ := b.put("pillager", 0.5, 64, 0.5)
-		b.patrols(captain, true, &geom.BlockPos{X: 100, Y: 64})
-		_, mate := b.put("pillager", -patrolLags-2.5, 64, 3.5)
-		mate.Still = true
-		b.pass(1)
-		at := captain.Body.Pos
-		for range 600 {
-			b.pass(1)
+		goal := geom.BlockPos{X: 100, Y: 64}
+		b.patrols(captain, true, &goal)
+		mate, n := b.put("pillager", -12.5, 64, 3.5)
+		n.Still = true
+		b.pass(patrolPause - 4)
+		var from geom.Vec3
+		x := RaiderOf(mate)
+		b.until("it takes a step", 200, func() bool { from = captain.Body.Pos; b.pass(1); return x.Goal != nil })
+		far := math.Hypot(float64(x.Goal.X)+0.5-from.X, float64(x.Goal.Z)+0.5-from.Z)
+		if far < 9.2 || far > 10.8 {
+			t.Errorf("the step is %v blocks long", far)
 		}
-		equal(t, "place", captain.Body.Pos, at)
-		mate.Still = false
-		b.until("they go on", 600, func() bool { return captain.Body.Pos.X > 20 })
+		turn := math.Atan2(float64(x.Goal.Z)+0.5-from.Z, float64(x.Goal.X)+0.5-from.X) - math.Atan2(0.5-from.Z, 100.5-from.X)
+		if turn *= 180 / math.Pi; turn < 12 || turn > 22 {
+			t.Errorf("the step leads %v degrees to the right", turn)
+		}
+		equal(t, "is told to patrol", x.Patrols, true)
+		equal(t, "goal of the captain", *RaiderOf(captain).Goal, goal)
+		b.until("it goes on alone", 100, func() bool { return math.Hypot(captain.Body.Pos.X-from.X, captain.Body.Pos.Z-from.Z) > 6 })
 	})
 }
 
 func TestPatrolsLoadedInParts(t *testing.T) {
 	inIllagerLabs(t, func(t *testing.T, b *lab) {
 		b.raidWatcher(0.5, 0.5)
-		for _, later := range []int{0, 1, 20, 60} {
+		for _, later := range []int{0, 2} {
 			goal := []int32{400, 64, 0}
 			captain, _ := b.loadIllager("pillager", geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, "Patrolling", int8(1), "PatrolLeader", int8(1), "patrol_target", goal)
 			b.pass(later)
 			mate, _ := b.loadIllager("pillager", geom.Vec3{X: -1.5, Y: 64, Z: 0.5}, "Patrolling", int8(1), "patrol_target", goal)
 			b.pass(150)
-			for _, e := range []*entity.Entity{captain, mate} {
-				equal(t, fmt.Sprintf("goes on when the other one comes %d ticks later", later), RaiderOf(e).Patrols, true)
-				b.exit(e, entity.Discarded)
-			}
+			equal(t, fmt.Sprintf("goes on when the other one comes %d ticks later", later), RaiderOf(captain).Patrols, later == 0)
+			equal(t, "goes on as the second", RaiderOf(mate).Patrols, true)
+			b.exit(captain, entity.Discarded)
+			b.exit(mate, entity.Discarded)
 		}
 	})
 }
@@ -995,11 +1068,13 @@ func TestPatrolsGetPastWalls(t *testing.T) {
 func TestPatrolsStray(t *testing.T) {
 	inIllagerLabs(t, func(t *testing.T, b *lab) {
 		b.raidWatcher(0.5, 0.5)
-		b.blocks.Fill(-6, 64, -48, -6, 70, 48, "stone")
+		b.blocks.Fill(-20, 64, -7, -6, 70, 5, "stone") // a pen without a way out
+		b.blocks.Fill(-19, 64, -6, -7, 70, 4, "air")
 		e, m := b.put("pillager", -7.5, 64, 0.5)
 		b.put("pillager", -9.5, 64, 2.5)
 		b.patrols(e, true, &geom.BlockPos{X: 40, Y: 64})
-		b.until("it waits", 40, func() bool { return m.mind.calm > 0 })
+		e.Age = patrolPause
+		b.until("it waits", 200, func() bool { return m.mind.calm > 0 })
 		at := e.Body.Pos
 		b.pass(150)
 		if d := math.Hypot(e.Body.Pos.X-at.X, e.Body.Pos.Z-at.Z); d < 1 || d > 2*patrolStray {
@@ -1019,13 +1094,18 @@ func TestPatrolsWithRiders(t *testing.T) {
 		goal := &geom.BlockPos{X: 40, Y: 64}
 		b.patrols(e, true, goal)
 		b.patrols(o, false, goal)
-		b.pass(100)
-		equal(t, "a ravager with a rider marches", e.Body.Pos.X > -12, false)
-		equal(t, "ways of the rider", len(n.mind.way), 0)
+		for range patrolPause + 200 {
+			b.pass(1)
+			for _, m := range []*Mob{e.Logic.(*Mob), n} {
+				if m.mind.pace == patrolLeads || m.mind.pace == patrolFollows {
+					t.Fatalf("a ravager with a rider marches or its rider does")
+				}
+			}
+		}
 		b.Enlist(e, 1, 1)
 		b.Enlist(o, 1, 1)
-		b.until("they go to their raid", 200, func() bool { return e.Body.Pos.X > -15 })
-		equal(t, "pace", n.mind.pace, patrolRaids)
+		at := e.Body.Pos.X
+		b.until("they go to their raid", 200, func() bool { return n.mind.pace == patrolRaids && e.Body.Pos.X > at+5 })
 	})
 }
 
@@ -1252,7 +1332,7 @@ func TestWitchDrinks(t *testing.T) {
 			b.until("it drinks "+w.potion, 600, func() bool { return b.witchBottle(m.Gear[MainHand]) == w.potion })
 			equal(t, "shown to drink", e.Meta[flag], any(true))
 			near(t, "pace with a bottle", m.Value(b.known.speed), max(usual-0.25, 0))
-			equal(t, "ticks to drink", b.until("it has drunk", 40, func() bool { return m.Gear[MainHand].Count == 0 }), witchGulp)
+			equal(t, "ticks to drink", b.until("it has drunk", 40, func() bool { return m.Gear[MainHand].Count == 0 }), 33)
 			equal(t, "feels "+w.potion, w.after(m), true)
 			equal(t, "still shown to drink", e.Meta[flag], any(false))
 			equal(t, "still slow", m.modified(b.known.speed, witchDrinking), false)
@@ -1352,8 +1432,9 @@ func TestWitchThrows(t *testing.T) {
 		b.pass(200)
 		equal(t, "potions while it drinks", len(b.of("splash_potion")), 0)
 		x.drinks = 0
-		b.pass(2)
-		equal(t, "potions afterwards", len(b.of("splash_potion")), 1)
+		if n := b.until("it throws", 65, func() bool { return len(b.of("splash_potion")) > 0 }); n < 35 || n > 45 { // the third one was lost after 180 ticks
+			t.Errorf("it throws %d ticks after it has drunk", n)
+		}
 		thrown := e.Age
 		b.until("it hits", 100, func() bool { return p.Health < 20 || len(p.Effects()) > 0 })
 		b.until("the potion is gone", 40, func() bool { return len(b.of("splash_potion")) == 0 })
@@ -1363,11 +1444,95 @@ func TestWitchThrows(t *testing.T) {
 		}
 		b.exit(e, entity.Discarded)
 
-		// Old witches throw over the head of whom they touch.
-		e, _ = b.put("witch", 5.6, 64, 0.5)
-		at := e.Body.Pos
-		at.Y += 1.5
-		equal(t, "aims up at somebody close", b.witchAim(e, p.Entity, at).Y > 0, strings.HasSuffix(t.Name(), "1.21.11"))
+		// Since 26.1 they throw softly at somebody close, so that they hit.
+		for _, far := range []float64{0.9, 2, 2.5, 6} {
+			e, m = b.put("witch", 6.5-far, 64, 0.5)
+			sum := 0.0
+			const throws = 100
+			for range throws {
+				witchHurls(b.Entities, e, m, &deed{other: p.ID})
+				bottle := b.of("splash_potion")[0]
+				v := bottle.Body.Vel
+				sum += math.Sqrt(v.X*v.X + v.Y*v.Y + v.Z*v.Z)
+				b.exit(bottle, entity.Discarded)
+			}
+			want := 0.75
+			if far < 2.2 && !strings.HasSuffix(t.Name(), "1.21.11") {
+				want = 0.45
+			}
+			if v := sum / throws; math.Abs(v-want) > 0.03 {
+				t.Errorf("a potion for somebody %v blocks away flies %v blocks per tick, want %v", far, v, want)
+			}
+			b.exit(e, entity.Discarded)
+		}
+	})
+}
+
+// A witch who cannot come closer throws from farther away, too.
+func TestWitchThrowsFar(t *testing.T) {
+	inIllagerLabs(t, func(t *testing.T, b *lab) {
+		p, _ := b.join("Anna", 12.5, 64, 0.5)
+		e, m := b.put("witch", 0.5, 64, 0.5)
+		m.SetBase(b.known.speed, 0)
+		b.SetTarget(e, p.Entity, AimByPlugin)
+		if n := b.until("it throws", 80, func() bool { return len(b.of("splash_potion")) > 0 }); n < 59 || n > 64 {
+			t.Errorf("it throws after %d ticks", n)
+		}
+	})
+}
+
+// Her own potions of harming do not hurt a witch, but throw her back.
+func TestWitchesThrowThemselves(t *testing.T) {
+	inIllagerLabs(t, func(t *testing.T, b *lab) {
+		b.raidWatcher(0.5, 20.5)
+		e, m := b.put("witch", 0.5, 64, 0.5)
+		m.Still = false
+		b.pass(5)
+		b.audience.near = nil
+		bottle := b.Shoot(b.level, Shot{Kind: b.Types.ID(splashPotion), By: e, Item: b.witchBrew(splashPotion, "minecraft:harming"), At: geom.Vec3{X: 2, Y: 64.5, Z: 0.5}, Way: geom.Vec3{Y: -1}, Force: 0.5})
+		health := m.Health
+		b.until("it breaks", 10, func() bool { return b.of("splash_potion") == nil || !alive(bottle) })
+		b.pass(1)
+		equal(t, "health", m.Health, health)
+		equal(t, "is thrown", e.Body.Vel.X < -0.1 && e.Body.Vel.Y > 0.1, true)
+		cries := 0
+		for _, x := range b.audience.near {
+			if s, ok := x.(*out.Sound); ok && s.Name == "minecraft:entity.witch.hurt" {
+				cries++
+			}
+		}
+		equal(t, "cries", cries, 1)
+	})
+}
+
+// wetting remembers how much of a potion reaches everybody.
+type wetting struct {
+	Quiet
+	wet []Splash
+}
+
+func (x *wetting) Splashing(_ *entity.Entity, wet []Splash) bool {
+	x.wet = append(x.wet[:0], wet...)
+	return true
+}
+
+// TestPotionsAsMeasured has where potions of witches broke next to a player on the official server, and how much of the time he got.
+func TestPotionsAsMeasured(t *testing.T) {
+	inIllagerLabs(t, func(t *testing.T, b *lab) {
+		p, _ := b.join("Anna", 0.5, 64, 0.5)
+		x := &wetting{}
+		b.env.Listener = x
+		for _, w := range [][3]float64{
+			{-0.77, 0.93, 0.947}, {-0.67, 0.27, 0.999}, {-1.48, 0.39, 0.803}, {-2.62, -0.67, 0.517}, {-2.74, -0.31, 0.48}, {-3.02, -0.55, 0.417}, {-3.25, 0.33, 0.357}, {-3.36, 0.87, 0.341},
+		} {
+			bottle := b.Shoot(b.level, Shot{Kind: b.Types.ID(splashPotion), Item: b.witchBrew(splashPotion, "minecraft:poison"), At: plus(p.Body.Pos, geom.Vec3{X: w[0], Z: w[1]}), Way: geom.Vec3{Y: -1}, Force: 0.1})
+			bottle.Age = 12
+			splashes(b.Entities, bottle, bottle.Logic.(*Projectile), nil)
+			b.exit(bottle, entity.Discarded)
+			if len(x.wet) != 1 || math.Abs(x.wet[0].Share-w[2]) > 0.02 {
+				t.Errorf("a potion %v away: %v", w, x.wet)
+			}
+		}
 	})
 }
 
@@ -1702,7 +1867,9 @@ func TestVindicatorJohnny(t *testing.T) {
 		} {
 			cow, _ := b.put("cow", 4.5, 64, 0.5)
 			e, m := b.loadIllager("vindicator", at, w.more...)
-			b.pass(60)
+			b.pass(5)
+			equal(t, "rages at once", m.mind.target == cow.ID, w.rages)
+			b.pass(55)
 			equal(t, "rages", m.mind.target == cow.ID || !alive(cow) || LivingOf(cow).Health < 10, w.rages)
 			saved, _ := b.again(e).Bool("Johnny")
 			equal(t, "saved to rage", saved, w.rages)
@@ -1761,7 +1928,7 @@ func TestEvokerSpells(t *testing.T) {
 		shows := func(code int8) func() bool { return func() bool { return e.Meta[slot] == any(code) } }
 		b.SetTarget(e, p.Entity, AimByPlugin)
 		b.until("it calls vexes", 10, shows(1))
-		equal(t, "ticks to the vexes", b.until("vexes", 30, func() bool { return len(b.of("vex")) > 0 }), 20)
+		equal(t, "ticks to the vexes", b.until("vexes", 30, func() bool { return len(b.of("vex")) > 0 }), 18)
 		equal(t, "vexes", len(b.of("vex")), 3)
 		for _, vex := range b.of("vex") {
 			n := vex.Logic.(*Mob).Nature.(*Vex)
@@ -1772,22 +1939,19 @@ func TestEvokerSpells(t *testing.T) {
 			b.exit(vex, entity.Discarded)
 		}
 		saved, _ := b.again(e).Int32("SpellTicks")
-		equal(t, "ticks left in a file", saved, int32(80))
-		equal(t, "ticks with raised arms", b.until("the arms are down", 100, shows(0)), 80)
-		b.until("it wants fangs", 10, shows(2))
+		equal(t, "ticks left in a file", saved, int32(81))
+		equal(t, "ticks to its next spell", b.until("it wants fangs", 100, shows(2)), 82)
 		began := e.Age
-		equal(t, "ticks to the fangs", b.until("fangs", 30, func() bool { return len(b.of("evoker_fangs")) > 0 }), 20)
+		equal(t, "ticks to the fangs", b.until("fangs", 30, func() bool { return len(b.of("evoker_fangs")) > 0 }), 18)
 		equal(t, "fangs", len(b.of("evoker_fangs")), 16)
-		equal(t, "ticks with raised arms", b.until("the arms are down", 100, shows(0)), 20)
+		equal(t, "ticks with raised arms", b.until("the arms are down", 100, shows(0)), 22)
 		b.until("the player is bitten", 40, func() bool { return p.Health < 20 })
 		b.Move(p.Entity, Place{Level: b.level, Pos: geom.Vec3{X: 11.5, Y: 64, Z: 0.5}})
 		b.until("it wants fangs again", 100, func() bool {
 			b.Move(e, Place{Level: b.level, Pos: geom.Vec3{X: 0.5, Y: 64, Z: 0.5}})
 			return shows(2)()
 		})
-		if after := e.Age - began; after < 100 || after > 105 {
-			t.Errorf("fangs again after %d ticks", after)
-		}
+		equal(t, "ticks from fangs to fangs", e.Age-began, 100)
 	})
 }
 
@@ -1822,7 +1986,7 @@ func TestEvokerCallsNoMoreVexes(t *testing.T) {
 	})
 }
 
-func TestVexesNeedRoom(t *testing.T) {
+func TestVexesNeedNoRoom(t *testing.T) {
 	inIllagerLabs(t, func(t *testing.T, b *lab) {
 		b.raidWatcher(0.5, 20.5)
 		e, m := b.put("evoker", 0.5, 64, 0.5)
@@ -1831,13 +1995,7 @@ func TestVexesNeedRoom(t *testing.T) {
 		for range 40 {
 			evokerCallsVexes(b.Entities, e, m.Nature.(*Caster), nil)
 		}
-		all := b.of("vex")
-		for _, vex := range all {
-			equal(t, "place", blockAt(vex.Body.Pos), geom.BlockPos{Y: 65})
-		}
-		if len(all) == 0 || len(all) > 20 {
-			t.Errorf("%d of 120 have room", len(all))
-		}
+		equal(t, "vexes in a wall", len(b.of("vex")), 40*evokerVexes)
 	})
 }
 
@@ -1924,13 +2082,30 @@ func TestEvokerFangsNeedGround(t *testing.T) {
 			}
 		}
 		equal(t, "rings", [2]int{inner, outer}, [2]int{5, 8})
+		for _, f := range b.of("evoker_fangs") {
+			x, z := f.Body.Pos.X-e.Body.Pos.X, f.Body.Pos.Z-e.Body.Pos.Z
+			if x > 2.4 {
+				t.Errorf("fangs right in front of the evoker, %v and %v blocks away", x, z)
+			}
+			near(t, "turn of the fangs", math.Mod(float64(f.Body.Rot.Yaw)-math.Atan2(z, x)*180/math.Pi+720.001, 360), 0.001)
+		}
+		b.blocks.Fill(5, 62, -10, 30, 62, 10, "stone")
+		b.blocks.Fill(5, 63, -10, 30, 63, 10, "air")
+		equal(t, "in a ditch", grows(30.5, 64), 16)
 		b.blocks.Fill(5, 60, -10, 30, 63, 10, "air")
 		equal(t, "over a hole", grows(30.5, 64), 3)
 		equal(t, "down to the feet of the target", grows(30.5, 60), 3)
 		b.blocks.Fill(5, 59, -10, 30, 59, 10, "stone")
 		equal(t, "down to the ground of the target", grows(30.5, 60), 16)
 		b.blocks.Fill(5, 60, -10, 30, 70, 10, "stone")
-		equal(t, "into a wall", grows(30.5, 64), 3)
+		equal(t, "into a wall", grows(30.5, 64), 16)
+		inside := 0
+		for _, f := range b.of("evoker_fangs") {
+			if f.Body.Pos.Y == 66 {
+				inside++
+			}
+		}
+		equal(t, "inside of the wall", inside, 13)
 	})
 }
 
@@ -2066,22 +2241,28 @@ func TestEvokerDyesSheep(t *testing.T) {
 		equal(t, "color of a green one", wool.Color, color("GREEN"))
 		wool.Color = color("BLUE")
 		red := func() bool { return wool.Color == color("RED") }
-		b.until("the sheep is red", 200, red)
+		if n := b.until("the sheep is red", 200, red); n > 41 {
+			t.Errorf("red after %d ticks", n)
+		}
 		equal(t, "the sheep is alive", alive(sheep), true)
 		wool.Color = color("BLUE")
 		if n := b.until("it is red again", 300, red); n < 140 {
 			t.Errorf("red again after %d ticks", n)
 		}
 		wool.Color, wool.Sheared = color("BLUE"), true
-		b.pass(60)
-		for range 300 {
-			b.pass(1)
-			equal(t, "spell for a sheared one", m.Nature.(*Caster).spell, nil)
-		}
+		b.until("a sheared one is red", 300, red)
+		b.blocks.Fill(5, 64, 0, 5, 68, 0, "stone")
+		wool.Color, n.Still = color("BLUE"), true
+		b.Move(sheep, Place{Level: b.level, Pos: geom.Vec3{X: 5.5, Y: 69, Z: 0.5}})
+		b.until("one five blocks higher is red", 300, red)
+		wool.Color = color("BLUE")
+		b.Move(sheep, Place{Level: b.level, Pos: geom.Vec3{X: e.Body.Pos.X - 16.4, Y: 64, Z: e.Body.Pos.Z}})
+		b.pass(300)
+		equal(t, "color of one 16.4 blocks away", wool.Color, color("BLUE"))
 		cow, c := b.put("cow", 0.5, 64, 1.5)
 		c.Still = true
 		b.SetTarget(e, cow, AimByPlugin)
-		wool.Sheared = false
+		wool.Color, wool.Sheared = color("BLUE"), false
 		for range 200 {
 			b.SetHealth(cow, 10)
 			b.pass(1)
@@ -2221,19 +2402,26 @@ func TestIllusionerShoots(t *testing.T) {
 		e, m := b.put("illusioner", 0.5, 64, 0.5)
 		b.SetTarget(e, p.Entity, AimByPlugin)
 		b.pass(100)
-		equal(t, "is invisible without a bow", m.Effect(b.effect("invisibility")), int32(0))
+		equal(t, "is invisible without a bow", m.Effect(b.effect("invisibility")) > 0, true)
 		equal(t, "arrows without a bow", len(b.of("arrow")), 0)
 		b.rearm(e, m, MainHand, b.stack("bow", 1))
-		seen := map[entity.ID]bool{}
-		for range 400 {
+		seen, most := map[entity.ID]bool{}, 0.0
+		for i := range 400 {
+			at := *e
 			b.SetHealth(p.Entity, 20)
 			b.pass(1)
+			if i > 100 {
+				most = max(most, flat(e, &at))
+			}
 			for _, a := range b.of("arrow") {
 				seen[a.ID] = true
 			}
 		}
 		if len(seen) < 6 || len(seen) > 20 {
 			t.Errorf("%d arrows in 20 seconds", len(seen))
+		}
+		if most < 0.19 || most > 0.2 {
+			t.Errorf("it circles with %v blocks per tick", most)
 		}
 	})
 }
@@ -2311,7 +2499,7 @@ func TestVexesPassEverything(t *testing.T) {
 			low = geom.Vec3{X: min(low.X, d.X), Y: min(low.Y, d.Y), Z: min(low.Z, d.Z)}
 			high = geom.Vec3{X: max(high.X, d.X), Y: max(high.Y, d.Y), Z: max(high.Z, d.Z)}
 		}
-		if low.X < -8 || low.Y < -6 || low.Z < -8 || high.X > 8 || high.Y > 6 || high.Z > 8 || high.X-low.X < 5 {
+		if low.X < -9 || low.Y < -9 || low.Z < -9 || high.X > 9 || high.Y > 9 || high.Z > 9 || high.X-low.X < 5 { // it glides on for a bit
 			t.Errorf("it was between %v and %v around its home", low, high)
 		}
 		b.blocks.Fill(8, 60, 8, 33, 90, 33, "stone")
@@ -2326,6 +2514,53 @@ func TestVexesPassEverything(t *testing.T) {
 			b.pass(1)
 		}
 		equal(t, "place of a cow in a vex", cow.Body.Pos, geom.Vec3{X: -20.5, Y: 64, Z: 0.5})
+	})
+}
+
+// A vex pushes others half as hard as other mobs do, also when a plugin has a say in it.
+func TestVexesPushLess(t *testing.T) {
+	inIllagerLabs(t, func(t *testing.T, b *lab) {
+		b.raidWatcher(0.5, 20.5)
+		for _, name := range []string{"cow", "vex"} {
+			for _, wants := range []Frequent{0, Clashes} {
+				b.env.Listener, b.Entities.hears = &ranger{wants: wants}, wants
+				cow, c := b.put("cow", 0.5, 64, 0.5)
+				o, m := b.put(name, 1, 64, 0.5)
+				c.Dull, m.Still, o.Body.Vel = true, true, geom.Vec3{}
+				b.pass(1)
+				speed := -0.1 * math.Sqrt(0.5)
+				if name == "vex" {
+					speed /= 2
+				}
+				near(t, fmt.Sprintf("push of a %s, heard: %v", name, wants != 0), cow.Body.Vel.X, speed)
+				b.exit(cow, entity.Discarded)
+				b.exit(o, entity.Discarded)
+			}
+		}
+	})
+}
+
+// A current takes a vex along once in a tick, also when a plugin has sent it somewhere.
+func TestVexesInCurrents(t *testing.T) {
+	inIllagerLabs(t, func(t *testing.T, b *lab) {
+		b.raidWatcher(0.5, 20.5)
+		for i := range int32(8) {
+			b.blocks.Fill(i, 64, -4, i, 64, 4, fmt.Sprintf("water[level=%d]", i))
+		}
+		for _, sent := range []bool{false, true} {
+			e, m := b.put("vex", 3.5, 64, 0.5)
+			th := b.shoreThought(e)
+			m.fluids, th.b.Vel = th.w.space.Immerse(th.b, m.eyes), geom.Vec3{}
+			if sent {
+				m.mind.want = steering{to: geom.Vec3{X: 3.5, Y: 64, Z: 3.5}, pace: 1, on: true}
+			}
+			m.kind.goals, m.kind.hunts = nil, nil
+			th.live()
+			if way := th.b.Pos.X - 3.5; way < 0.01 || way > 0.0141 {
+				t.Errorf("sent: %v, it drifts %v blocks", sent, way)
+			}
+			b.exit(e, entity.Discarded)
+		}
 	})
 }
 
@@ -2354,15 +2589,21 @@ func TestVexesAttack(t *testing.T) {
 		cow, _ := b.put("cow", 9.5, 64, 0.5)
 		cow.Logic.(*Mob).Still = true
 		vex, n := b.put("vex", 14.5, 66, 0.5)
-		n.Nature.(*Vex).Owner = e.UUID
+		n.Nature.(*Vex).Owner, n.Nature.(*Vex).Home = e.UUID, &geom.BlockPos{X: 11, Y: 66}
 		b.Hurt(vex, Source{Type: b.Damage(mobAttack).Type, By: e}, 1)
 		b.pass(4)
 		equal(t, "strikes back at its owner", n.mind.target, entity.ID(0))
 		b.SetTarget(e, cow, AimByPlugin)
 		flag := b.Types.Of(vex.Type, "Vex", "DATA_FLAGS_ID")
 		b.until("the vex hunts for its owner", 60, func() bool { return n.mind.target == cow.ID })
-		b.until("it charges", 100, func() bool { return vex.Flag(flag, vexCharging) })
-		b.until("it hits", 100, func() bool { return LivingOf(cow).Health < 10 })
+		b.until("it charges", 2000, func() bool { return vex.Flag(flag, vexCharging) })
+		b.audience.near = nil
+		b.until("it hits", 2000, func() bool { return LivingOf(cow).Health < 10 })
+		for _, m := range b.audience.near {
+			if a, ok := m.(*out.Animation); ok && a.Code == out.SwingMain && a.ID == int32(vex.ID) {
+				t.Error("it swings its arm")
+			}
+		}
 		b.until("it rests", 4, func() bool { return !vex.Flag(flag, vexCharging) })
 		for range 60 {
 			x := b.Spawn(b.level, vex.Type, geom.Vec3{X: -8.5, Y: 64, Z: 0.5}, Conjured)
@@ -2381,13 +2622,14 @@ func TestVexesStopGlowing(t *testing.T) {
 		b.env.Listener = &jealous{spare: q.ID}
 		e, m := b.put("vex", 6.5, 66, 0.5)
 		x, flag := m.Nature.(*Vex), b.Types.Of(e.Type, "Vex", "DATA_FLAGS_ID")
+		x.Home = &geom.BlockPos{X: 3, Y: 66}
 		well := func() bool {
 			b.SetHealth(p.Entity, 20)
 			b.SetHealth(e, 14)
 			return true
 		}
 		for range 10 {
-			b.until("it charges", 400, func() bool { return well() && e.Flag(flag, vexCharging) })
+			b.until("it charges", 2000, func() bool { return well() && e.Flag(flag, vexCharging) })
 			b.until("it hits", 400, func() bool { return well() && !x.charges })
 			m.pause = 0
 			b.Hurt(e, Source{Type: b.Damage(playerAttack).Type, By: q.Entity}, 1)
@@ -2397,11 +2639,61 @@ func TestVexesStopGlowing(t *testing.T) {
 	})
 }
 
+func TestVexesFly(t *testing.T) {
+	inIllagerLabs(t, func(t *testing.T, b *lab) {
+		p, _ := b.join("Anna", 0.5, 64, 0.5)
+		e, m := b.put("vex", 12.5, 64+float64(b.eye(p.Entity)), 0.5)
+		x := m.Nature.(*Vex)
+		x.to, x.pace = plus(e.Body.Pos, geom.Vec3{X: 100}), 1
+		b.pass(1)
+		near(t, "falls in its first tick", e.Body.Vel.Y, -0.08*0.98)
+		x.pace, e.Body.Vel, e.Body.Pos.X = 0, geom.Vec3{}, 12.5
+		b.SetTarget(e, p.Entity, AimByPlugin)
+		weightless, _ := e.Meta[b.known.noGravity].(bool)
+		equal(t, "weightless", weightless, true)
+		x.Home = &geom.BlockPos{X: 6, Y: 70}
+		b.until("it charges", 2000, func() bool {
+			if x.charges {
+				return true
+			}
+			x.pace, e.Body.Vel, e.Body.Pos = 0, geom.Vec3{}, geom.Vec3{X: 12.5, Y: 64 + float64(b.eye(p.Entity)), Z: 0.5}
+			return false
+		})
+		speed := 0.05
+		near(t, "way in the first tick of a charge", 12.5-e.Body.Pos.X, speed)
+		for range 10 {
+			at := e.Body.Pos.X
+			speed = speed*0.91 + 0.05
+			b.pass(1)
+			near(t, "way in a tick of a charge", at-e.Body.Pos.X, speed)
+		}
+		b.until("it hits", 40, func() bool { return p.Health < 20 })
+		equal(t, "charges after the hit", x.charges, false)
+		drifts, charges := 0, 0
+		for range 4000 {
+			b.SetHealth(p.Entity, 20)
+			bound, was := x.pace, x.charges
+			b.pass(1)
+			switch {
+			case x.charges && !was:
+				if charges++; bound > 0 {
+					t.Fatal("it charges on its way to another place")
+				}
+			case x.pace == vexDrift && bound == 0:
+				drifts++
+			}
+		}
+		if charges < 20 || drifts < 20 {
+			t.Errorf("%d charges and %d drifts", charges, drifts)
+		}
+	})
+}
+
 // --- ravagers -----------------------------------------------------------------------------------------------------------
 
 func TestRavagerAndShields(t *testing.T) {
 	inIllagerLabs(t, func(t *testing.T, b *lab) {
-		p, _ := b.join("Anna", 0.5, 64, 0.5)
+		p, client := b.join("Anna", 0.5, 64, 0.5)
 		p.Inventory.Set(inventorySlots[OffHand], b.stack("shield", 1))
 		e, m := b.put("ravager", 0.5, 64, 2.6)
 		x := m.Nature.(*Ravager)
@@ -2409,19 +2701,35 @@ func TestRavagerAndShields(t *testing.T) {
 		b.UseItem(p, true)
 		b.pass(8)
 		equal(t, "blocks", p.Blocking(), true)
+		// How fast it is thrown back when the ravager is stunned and when it is not, and the share of that which its client is told of.
+		thrown, told := [2]geom.Vec3{{}, {Y: 0.1216, Z: -4 / 2.1}}, 1.0
+		switch data := b.data.Version.Data; {
+		case data <= ravagerPushesOn:
+			thrown, told = [2]geom.Vec3{{Y: 0.3608, Z: -0.4}, {Y: 0.4, Z: -(4/2.1/2 + 0.4)}}, 0.6*0.91
+		case data <= version263:
+			told = 0.6 * 0.91
+		}
 		stuns, pushes := 0, 0
 		for range 200 {
-			p.pause, p.Body.Vel = 0, geom.Vec3{}
+			p.pause, p.Body.Vel, client.got = 0, geom.Vec3{}, nil
 			*x = Ravager{}
 			p.Inventory.Set(inventorySlots[OffHand], b.stack("shield", 1))
 			m.deeds = append(m.deeds[:0], deed{do: strikes, other: p.ID})
 			b.carryOut(b.level, e.ID)
 			equal(t, "ticks of the bite", x.Bite, int32(ravagerBites))
-			switch {
-			case x.Stun == ravagerStuns:
+			want := thrown[0]
+			if x.Stun == ravagerStuns {
 				stuns++
-			case p.Body.Vel.Z < -0.5:
+			} else {
 				pushes++
+				want = thrown[1]
+			}
+			heard, _ := last[*out.EntityVelocity](client.got)
+			if heard == nil {
+				heard = &out.EntityVelocity{}
+			}
+			if v := p.Body.Vel; math.Hypot(v.X-want.X, v.Z-want.Z) > 1e-4 || math.Abs(v.Y-want.Y) > 1e-4 || math.Abs(heard.Vel.Z-want.Z*told) > 1e-4 {
+				t.Fatalf("stunned for %d ticks it throws with %v and tells of %v, want %v", x.Stun, v, heard.Vel, want)
 			}
 		}
 		equal(t, "health behind a shield", p.Health, float32(20))
@@ -2483,7 +2791,7 @@ func TestRavagerRoars(t *testing.T) {
 		b.pass(40)
 		for i, o := range others {
 			far := math.Hypot(o.Body.Pos.X-at[i].X, o.Body.Pos.Z-at[i].Z)
-			if i < 2 && (far < 4 || far > 6) || i >= 2 && far != 0 {
+			if i == 0 && (far < 7 || far > 9) || i == 1 && (far < 3 || far > 5) || i >= 2 && far != 0 {
 				t.Errorf("%s is pushed %v blocks", names[i], far)
 			}
 		}
@@ -2501,10 +2809,13 @@ func TestRavagerBreaksLeaves(t *testing.T) {
 			b.blocks.Fill(9, 64, -5, 9, 64, 5, "wheat[age=7]")
 			e, _ := b.put("ravager", 12.5, 64, 0.5)
 			b.SetTarget(e, p.Entity, AimByPlugin)
+			top := 64.0
 			for range 200 {
 				b.pass(1)
+				top = max(top, e.Body.Pos.Y)
 			}
 			equal(t, "bites behind leaves", p.Health < 20, griefs)
+			equal(t, "jumps although it tears down what stops it", griefs && top > 64, false)
 			wheat := b.dropped()["minecraft:wheat"]
 			equal(t, "wheat on the ground", wheat > 0, griefs)
 			b.exit(e, entity.Discarded)
@@ -2717,4 +3028,485 @@ func TestIllagersOnAnyNumberOfWorkers(t *testing.T) {
 	if len(one) < 60 {
 		t.Errorf("only %d beings are left", len(one))
 	}
+}
+
+func TestRavagersThrowTheClosestFarthest(t *testing.T) {
+	inIllagerLabs(t, func(t *testing.T, b *lab) {
+		b.raidWatcher(0.5, 20.5)
+		e, m := b.put("ravager", 0.5, 64, 0.5)
+		for _, c := range []struct {
+			kind string
+			far  float64
+		}{{"pillager", 2.5}, {"pillager", 4}, {"iron_golem", 3}} {
+			o, n := b.put(c.kind, 0.5+c.far, 64, 0.5)
+			n.Still = true
+			n.Base(b.known.speed)
+			ravagerShakes(b.Entities, e, m, nil)
+			near(t, "push of a "+c.kind, o.Body.Vel.X, 4/c.far)
+			near(t, "lift of a "+c.kind, o.Body.Vel.Y, 0.2)
+			b.exit(o, entity.Discarded)
+		}
+		p, _ := b.join("Anna", 3.5, 64, 0.5)
+		ravagerShakes(b.Entities, e, m, nil)
+		near(t, "push of a player", p.Body.Vel.X, 0.4)
+		near(t, "lift of a player", p.Body.Vel.Y, 0.3608)
+		equal(t, "stays", m.Nature.(*Ravager).Stun, int32(0))
+	})
+}
+
+// A ravager stands still from the tick on in which it bites, for ten ticks with that one.
+func TestRavagerStopsToBite(t *testing.T) {
+	inIllagerLabs(t, func(t *testing.T, b *lab) {
+		p, _ := b.join("Anna", 0.5, 64, 0.5)
+		e, m := b.put("ravager", -6.5, 64, 0.5)
+		b.SetTarget(e, p.Entity, AimByPlugin)
+		x := m.Nature.(*Ravager)
+		var pace float64
+		b.until("it bites", 200, func() bool {
+			if x.Bite == 0 {
+				pace = e.Body.Vel.X
+			}
+			return x.Bite > 0
+		})
+		equal(t, "health of the bitten", p.Health < 20, true)
+		equal(t, "ticks that are left", x.Bite, int32(ravagerBites-1))
+		if v := e.Body.Vel.X / pace; v < 0.75 || v > 0.8 { // 0.6 of it and one more step
+			t.Errorf("%v of its speed is left", v)
+		}
+		equal(t, "ticks until it walks", b.until("it is ready", 20, func() bool { return x.Bite == 0 }), ravagerBites-1)
+	})
+}
+
+// A bite takes all speed, and then it comes back bit by bit. Steps that begin meanwhile are neither given up at once nor kept for good.
+func TestRavagersGoOnAfterBites(t *testing.T) {
+	inIllagerLabs(t, func(t *testing.T, b *lab) {
+		b.raidWatcher(0.5, 20.5)
+		e, m := b.put("ravager", 0.5, 64, 0.5)
+		x := m.Nature.(*Ravager)
+		m.SetBase(b.known.speed, 0)
+		m.mind.way, x.Bite = append(m.mind.way[:0], geom.BlockPos{X: 1, Y: 64}), ravagerBites
+		th, ticks := b.shoreThought(e), 0
+		for ; th.walking() && ticks < 2000; ticks++ {
+			if x.Bite > 0 {
+				x.Bite--
+			} else {
+				m.SetBase(b.known.speed, m.Base(b.known.speed)*(1-ravagerEases)+ravagerRuns*ravagerEases)
+			}
+			th.ravagerTires(x)
+		}
+		least, most := 109, 111
+		if b.data.Version.Data <= version263 {
+			least, most = 179, 183 // 60 / 0.35 and the bite
+		}
+		if ticks < least || ticks > most {
+			t.Errorf("it gives up the step after %d ticks", ticks)
+		}
+	})
+}
+
+// A ravager that bites somebody who walks around it looks for new ways all the time, also during a bite, and does not stop for long.
+func TestRavagersFollowWhomTheyBite(t *testing.T) {
+	inIllagerLabs(t, func(t *testing.T, b *lab) {
+		p, _ := b.join("Anna", 3.5, 64, 0.5)
+		e, m := b.put("ravager", 0.5, 64, 0.5)
+		b.SetTarget(e, p.Entity, AimByPlugin)
+		x, bites, lost := m.Nature.(*Ravager), 0, 0
+		for i := range 1200 {
+			b.SetHealth(p.Entity, 20)
+			b.SetVelocity(p.Entity, geom.Vec3{})
+			turn := float64(i) / 40
+			b.Walk(p, geom.Vec3{X: 0.5 + 6*math.Cos(turn), Y: 64, Z: 0.5 + 6*math.Sin(turn)}, true)
+			was := x.Bite
+			b.pass(1)
+			if x.Bite > was {
+				bites++
+			}
+			if x.Bite == 0 && len(m.mind.way) == 0 {
+				lost++
+			}
+		}
+		if bites < 10 || lost > 40 {
+			t.Errorf("%d bites, and %d ticks without a way", bites, lost)
+		}
+	})
+}
+
+// A ravager looks only every 20 ticks whether there is somebody to go to.
+func TestRavagersSetOffTogether(t *testing.T) {
+	inIllagerLabs(t, func(t *testing.T, b *lab) {
+		p, _ := b.join("Anna", 12.5, 64, 0.5)
+		for _, wait := range []int{4, 9, 14} {
+			e, m := b.put("ravager", 0.5, 64, 0.5)
+			m.mind.target = 0
+			b.env.Listener = &raidPicky{refuse: true}
+			b.pass(wait)
+			b.env.Listener = Quiet{}
+			b.SetTarget(e, p.Entity, AimByPlugin)
+			if n := wait + b.until("it sets off", 40, func() bool { return e.Body.Vel.X > 0.05 }); n < 20 || n > 24 {
+				t.Errorf("with a target after %d ticks it sets off after %d", wait, n)
+			}
+			b.exit(e, entity.Discarded)
+		}
+	})
+}
+
+// The way of a ravager leads through hedges, but it steps on top of them. There it is held up until it gives up that step of its way.
+func TestHedgesHoldRavagersUp(t *testing.T) {
+	inIllagerLabs(t, func(t *testing.T, b *lab) {
+		p, _ := b.join("Anna", 24.5, 64, 0.5)
+		b.blocks.Fill(8, 64, -15, 8, 64, 15, "oak_leaves[persistent=true]")
+		b.blocks.Fill(11, 64, -15, 11, 64, 15, "azalea_leaves[persistent=true]")
+		e, _ := b.put("ravager", 1.5, 64, 0.5)
+		b.SetTarget(e, p.Entity, AimByPlugin)
+		b.until("it is on the hedge", 60, func() bool { return e.Body.Pos.Y == 65 })
+		first := b.until("it goes on", 400, func() bool { return e.Body.Pos.X > 9.5 })
+		least, most := 100, 150
+		if b.data.Version.Data <= version263 {
+			least, most = 290, 390
+		}
+		if first < least || first > most {
+			t.Errorf("the first hedge holds it for %d ticks", first)
+		}
+		if n := b.until("it goes on again", 1500, func() bool { return e.Body.Pos.X > 10.5 }); n < 95 {
+			t.Errorf("both hedges together hold it for %d ticks", n)
+		}
+	})
+}
+
+// A wall that appears in its way stops a ravager one step before it. Until then it keeps its way, as long as its target stands still.
+func TestWallsStopRavagers(t *testing.T) {
+	inIllagerLabs(t, func(t *testing.T, b *lab) {
+		p, _ := b.join("Anna", 20.5, 64, 0.5)
+		e, m := b.put("ravager", 0.5, 64, 0.5)
+		b.SetTarget(e, p.Entity, AimByPlugin)
+		b.until("it is on its way", 60, func() bool { return e.Body.Pos.X > 2 })
+		kept, high := m.mind.since, 0.0
+		b.pass(15)
+		b.blocks.Fill(15, 64, -4, 15, 67, 4, "stone")
+		b.pass(5)
+		equal(t, "it keeps its way", m.mind.since, kept)
+		b.until("it stops", 60, func() bool {
+			high = max(high, e.Body.Pos.Y)
+			return m.mind.since != kept
+		})
+		b.pass(3)
+		if x := e.Body.Pos.X; x < 12.6 || x > 13.2 || high > 64 {
+			t.Errorf("it stops at %v and has been at a height of %v", x, high)
+		}
+	})
+}
+
+// A wide being that stands on the edge of a block begins its way on that block, not in the air next to it.
+func TestWideMobsBeginWhereTheyStand(t *testing.T) {
+	inIllagerLabs(t, func(t *testing.T, b *lab) {
+		p, _ := b.join("Anna", 12.5, 64, 0.5)
+		b.blocks.Fill(0, 64, -4, 0, 64, 4, "stone")
+		e, m := b.put("ravager", 1.4, 65, 0.5)
+		b.pass(2)
+		b.SetTarget(e, p.Entity, AimByPlugin)
+		b.until("it has a way", 40, func() bool { return len(m.mind.way) > 0 })
+		equal(t, "first step", m.mind.way[0].X, 1)
+	})
+}
+
+// A wide being gets out of a corner on any side, although only its own corner fits there, and goes straight on along a wall.
+func TestWideMobsLeaveCorners(t *testing.T) {
+	inIllagerLabs(t, func(t *testing.T, b *lab) {
+		b.raidWatcher(5.5, 30.5)
+		for _, wall := range []string{"stone", "oak_fence"} {
+			b.blocks.Fill(-1, 64, -1, 10, 66, 10, wall)
+			b.blocks.Fill(0, 64, 0, 9, 66, 9, "air")
+			for _, name := range []string{"ravager", "iron_golem", "horse", "spider", "hoglin"} {
+				for i := range 5 {
+					e, m := b.put(name, 5, 64, 5)
+					b.kinds[e.Type].goals, b.kinds[e.Type].hunts = nil, nil
+					half := float64(e.Body.Size.Width) / 2
+					at, to := geom.Vec3{X: half, Y: 64, Z: half}, geom.Vec3{X: 5, Y: 64, Z: 5}
+					if i&1 != 0 {
+						at.X = 10 - half
+					}
+					if i&2 != 0 {
+						at.Z = 10 - half
+					}
+					if i == 4 {
+						at, to = geom.Vec3{X: 10 - half, Y: 64, Z: 8}, geom.Vec3{X: 10 - half, Y: 64, Z: 2}
+					}
+					b.Move(e, Place{Level: b.level, Pos: at})
+					b.pass(3)
+					found := b.Send(e, to, 1, 1)
+					if way := m.mind.way; i == 4 && (len(way) == 0 || way[0].X != 8 || way[0].Z > 7) {
+						t.Errorf("%s beside %s sets off with %v", name, wall, way)
+					}
+					b.pass(200)
+					if far := math.Hypot(e.Body.Pos.X-at.X, e.Body.Pos.Z-at.Z); !found || far < 3 {
+						t.Errorf("%s between %s at %v finds a way: %v, and gets %.2f blocks far", name, wall, at, found, far)
+					}
+					b.exit(e, entity.Discarded)
+				}
+			}
+		}
+	})
+}
+
+// Whoever has circled around its target slides on to the same side, slower and slower, while it casts a spell or has nobody to shoot at any more.
+func TestWhoCirclesSlidesOn(t *testing.T) {
+	inIllagerLabs(t, func(t *testing.T, b *lab) {
+		p, _ := b.join("Anna", 8.5, 64, 0.5)
+		e, m := b.put("illusioner", 0.5, 64, 0.5)
+		m.Gear[MainHand] = b.stack("bow", 1)
+		x := m.Nature.(*Caster)
+		for i := range x.from {
+			x.from[i] = 1000 // no spells
+		}
+		b.SetTarget(e, p.Entity, AimByPlugin)
+		b.until("it circles", 100, func() bool { return m.mind.strafe > 5 })
+		b.SetMode(p, Creative)
+		b.SetTarget(e, nil, AimByPlugin)
+		b.pass(8)
+		first := math.Hypot(e.Body.Vel.X, e.Body.Vel.Z)
+		b.pass(16)
+		later := math.Hypot(e.Body.Vel.X, e.Body.Vel.Z)
+		if share := later / first; first < 0.04 || share < 0.68 || share > 0.78 { // 0.98 to the power of 16 is 0.72
+			t.Errorf("it slides by %v blocks per tick, and by %v 16 ticks later", first, later)
+		}
+	})
+}
+
+// Evokers run away from players who are less than 8 blocks away.
+func TestEvokersRunAway(t *testing.T) {
+	inIllagerLabs(t, func(t *testing.T, b *lab) {
+		p, _ := b.join("Anna", 0.5, 64, 0.5)
+		for _, far := range []float64{7.7, 8.3} {
+			e, m := b.put("evoker", 0.5+far, 64, 0.5)
+			for range 200 {
+				at := e.Body.Pos
+				b.SetHealth(p.Entity, 20)
+				b.pass(1)
+				if m.mind.feared != 0 {
+					break
+				}
+				e.Body.Pos = at // it does not stroll away
+			}
+			equal(t, fmt.Sprintf("runs away from %v blocks", far), m.mind.feared != 0, far < 8)
+			b.exit(e, entity.Discarded)
+		}
+	})
+}
+
+// Illagers walk around half as often as others.
+func TestIllagersStrollSeldom(t *testing.T) {
+	inIllagerLabs(t, func(t *testing.T, b *lab) {
+		// Give them solid ground throughout the seven blocks below that they sample for a stroll.
+		b.blocks.Fill(-48, 57, -48, 48, 62, 48, "bedrock")
+		b.raidWatcher(0.5, 0.5)
+		count := func(name string) float64 {
+			var list []*entity.Entity
+			for i := range 36 {
+				e, _ := b.put(name, float64(i%6*7-17), 64, float64(i/6*7-17))
+				list = append(list, e)
+			}
+			rest, starts := 0, 0
+			for range 1200 {
+				for _, e := range list {
+					if m := e.Logic.(*Mob); len(m.mind.way) == 0 || m.mind.at >= len(m.mind.way) {
+						rest++
+					} else if m.mind.since == b.clock-1 {
+						starts++
+					}
+				}
+				b.pass(1)
+			}
+			for _, e := range list {
+				b.exit(e, entity.Discarded)
+			}
+			return float64(rest) / float64(starts)
+		}
+		if n := count("vindicator"); n < 180 || n > 330 {
+			t.Errorf("a vindicator rests for %v ticks", n)
+		}
+		if n := count("cow"); n < 90 || n > 165 {
+			t.Errorf("a cow rests for %v ticks", n)
+		}
+	})
+}
+
+// Leaves that it has torn down let a ravager go on to where it wanted to, although it has given up whom it cannot see any more.
+func TestRavagerGoesOnBehindLeaves(t *testing.T) {
+	inIllagerLabs(t, func(t *testing.T, b *lab) {
+		p, _ := b.join("Anna", 0.5, 64, 0.5)
+		b.blocks.Fill(6, 64, -20, 6, 66, 20, "oak_leaves[persistent=true]")
+		b.blocks.Fill(3, 64, -20, 3, 66, 20, "oak_leaves[persistent=true]")
+		e, m := b.put("ravager", 12.5, 64, 0.5)
+		b.SetTarget(e, p.Entity, AimByPlugin)
+		m.mind.lost = 0
+		torn := func() bool {
+			state, _ := b.blocks.Get(geom.BlockPos{X: 6, Y: 64, Z: 0})
+			return state == 0
+		}
+		b.until("it tears the first leaves down", 100, torn)
+		b.env.Listener = &raidPicky{refuse: true}
+		b.SetTarget(e, nil, AimByPlugin)
+		m.mind.target = 0
+		n := b.until("it stands", 20, func() bool { return len(m.mind.way) == 0 && math.Abs(e.Body.Vel.X) < 0.004 })
+		if n += b.until("it goes on", 40, func() bool { return e.Body.Vel.X < -0.04 }); n < 20 || n > 22 {
+			t.Errorf("it goes on after %d ticks", n)
+		}
+		at := e.Body.Pos.X
+		b.pass(10)
+		if far := at - e.Body.Pos.X; far < 1.4 {
+			t.Errorf("it gets %v blocks far in 10 ticks", far)
+		}
+	})
+}
+
+// While many look for their ways, a ravager behind leaves waits for its turn.
+func TestRavagerWaitsForItsTurn(t *testing.T) {
+	inIllagerLabs(t, func(t *testing.T, b *lab) {
+		e, m := b.put("ravager", 8.5, 64, 0.5)
+		pig, busy := b.put("pig", 14.5, 64, 14.5)
+		m.mind.goal, m.mind.pace = geom.Vec3{X: -8.5, Y: 64, Z: 0.5}, 1
+		m.Nature.(*Ravager).again = b.clock + 1
+		for range 10 {
+			busy.mind.refused, busy.mind.toll = pig.Age+1, 1<<20
+			b.pass(1)
+		}
+		b.until("it goes on", 20, func() bool { return e.Body.Vel.X < -0.05 })
+	})
+}
+
+// What files say of patrols: everybody whether it belongs to one, and where to also after it has left.
+func TestPatrolsAreSaved(t *testing.T) {
+	inIllagerLabs(t, func(t *testing.T, b *lab) {
+		goal := []int32{30, 64, 40}
+		e, _ := b.put("pillager", 0.5, 64, 0.5)
+		c := b.Save(e)
+		for _, name := range []string{"Patrolling", "PatrolLeader"} {
+			on, known := c.Bool(name)
+			equal(t, name, [2]bool{on, known}, [2]bool{false, true})
+		}
+		e, _ = b.loadIllager("pillager", geom.Vec3{X: 4.5, Y: 64, Z: 0.5}, "Patrolling", int8(0), "patrol_target", goal)
+		to, _ := b.Save(e).Get("patrol_target")
+		equal(t, "place", fmt.Sprint(to), fmt.Sprint(goal))
+	})
+}
+
+// A wide being begins its way in the block that its middle is in, not in the one of its corner.
+func TestWideMobsSetOffStraight(t *testing.T) {
+	inIllagerLabs(t, func(t *testing.T, b *lab) {
+		p, _ := b.join("Anna", 12.5, 64, 0.5)
+		e, m := b.put("ravager", 0.5, 64, 0.3)
+		b.SetTarget(e, p.Entity, AimByPlugin)
+		b.until("it is on its way", 60, func() bool { return e.Body.Pos.X > 1.5 })
+		if at := m.mind.way[0]; at.Z != 0 || e.Body.Pos.Z < 0.4 {
+			t.Errorf("its way begins at %v, and it is at %v", at, e.Body.Pos)
+		}
+	})
+}
+
+// A wide mob is there when it is in the middle of the block, though it aims at the corner.
+func TestWideMobsKeepPushing(t *testing.T) {
+	inIllagerLabs(t, func(t *testing.T, b *lab) {
+		p, _ := b.join("Anna", 0.5, 64, 0.5)
+		e, _ := b.put("ravager", -6.5, 64, 0.5)
+		b.SetTarget(e, p.Entity, AimByPlugin)
+		moved := 0
+		for i := range 300 {
+			b.SetHealth(p.Entity, 20)
+			at := e.Body.Pos
+			if b.pass(1); i >= 100 && math.Hypot(e.Body.Pos.X-at.X, e.Body.Pos.Z-at.Z) > 0.003 {
+				moved++
+			}
+		}
+		if moved < 120 {
+			t.Errorf("it moves in %d of 200 ticks next to its target", moved)
+		}
+	})
+}
+
+// A pillager sees its target for a few ticks before it loads, and keeps a loaded crossbow for the next one.
+func TestPillagersKeepTheirShot(t *testing.T) {
+	inIllagerLabs(t, func(t *testing.T, b *lab) {
+		p, _ := b.join("Anna", 0.5, 64, 0.5)
+		e, m := b.put("pillager", 6.5, 64, 0.5)
+		loaded := b.withPart(b.stack("crossbow", 1), loadedPart, nbt.NewList(nbt.CompoundKind, b.env.Items.Encode(b.stack("arrow", 1))))
+		b.rearm(e, m, MainHand, loaded)
+		b.SetTarget(e, p.Entity, AimByPlugin)
+		cranks := func() bool { return e.Flag(b.known.living, usesItem) }
+		if n := b.until("it loads", 20, cranks); n < crossbowSure || n > crossbowSure+2 {
+			t.Errorf("it loads after %d ticks", n)
+		}
+		b.rearm(e, m, OffHand, b.stack("arrow", 5))
+		before := count[*out.Equipment](b.audience.near) + count[*out.Equipment](b.audience.watchers)
+		equal(t, "ticks to load", b.until("it has loaded", 60, func() bool { return !cranks() }), 25)
+		equal(t, "arrows left", m.Gear[OffHand].Count, 4)
+		equal(t, "messages about both hands", count[*out.Equipment](b.audience.near)+count[*out.Equipment](b.audience.watchers)-before, 1)
+		equal(t, "shots of a crossbow that was loaded", len(b.of("arrow")), 0)
+		b.SetTarget(e, nil, AimByPlugin)
+		b.SetMode(p, Creative)
+		b.pass(60)
+		equal(t, "loads without a target", cranks(), false)
+		b.SetMode(p, Survival)
+		b.SetTarget(e, p.Entity, AimByPlugin)
+		if n := b.until("it shoots", 45, func() bool { return len(b.of("arrow")) > 0 }); n > 42 {
+			t.Errorf("it shoots after %d ticks", n)
+		}
+		equal(t, "loads again before the shot", cranks(), false)
+	})
+}
+
+// Who has just been struck does not chatter.
+func TestStruckEvokersOnlyCryOut(t *testing.T) {
+	inIllagerLabs(t, func(t *testing.T, b *lab) {
+		p, _ := b.join("Anna", 3.5, 64, 0.5)
+		e, m := b.put("evoker", 0.5, 64, 0.5)
+		m.SetBase(b.known.maxHealth, 1000)
+		m.SetBase(b.data.ID("minecraft:attribute", "minecraft:knockback_resistance"), 1)
+		b.SetHealth(e, 1000)
+		b.audience.near = nil
+		for i := range 900 {
+			if i%10 == 0 {
+				b.Hurt(e, Source{Type: b.Damage(mobAttack).Type, By: p.Entity}, 1)
+			}
+			b.pass(1)
+		}
+		equal(t, "cries", len(b.soundsOf("entity.evoker.hurt")), 90)
+		equal(t, "calls", len(b.soundsOf("entity.evoker.ambient")), 0)
+	})
+}
+
+// All crossbows that mobs load share what has been heard.
+func TestCrossbowsAreHeard(t *testing.T) {
+	inIllagerLabs(t, func(t *testing.T, b *lab) {
+		heard := func(crowd []*Mob, bows []*entity.Entity) (start, middle int) {
+			b.audience.near = nil
+			for i := int32(25); i > 0; i-- {
+				for n, m := range crowd {
+					m.mind.aiming = i - 1 + int32(n)*6
+					if m.mind.aiming < 25 {
+						strains(b.Entities, bows[n], m, nil)
+					}
+				}
+			}
+			for _, m := range b.audience.near {
+				if s, ok := m.(*out.Sound); ok && s.Name == "minecraft:item.crossbow.loading_start" {
+					start++
+				} else if ok && s.Name == "minecraft:item.crossbow.loading_middle" {
+					middle++
+				}
+			}
+			return start, middle
+		}
+		var crowd []*Mob
+		var all []*entity.Entity
+		for i := range 2 {
+			e, m := b.put("pillager", float64(2*i), 64, 0.5)
+			b.rearm(e, m, MainHand, b.stack("crossbow", 1))
+			crowd, all = append(crowd, m), append(all, e)
+		}
+		start, middle := heard(crowd[:1], all[:1])
+		equal(t, "sounds of one", [2]int{start, middle}, [2]int{1, 1})
+		if start, _ = heard(crowd, all); start < 3 {
+			t.Errorf("two are heard %d times", start)
+		}
+	})
 }

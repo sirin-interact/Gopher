@@ -42,6 +42,7 @@ func (s *Entities) loadMob(e *entity.Entity, c *nbt.Compound) {
 		m.Nature.load(s, e, c)
 	}
 	m.Attributes.load(first(c.List("attributes"))) // after what the nature sets by itself
+	s.jumpsAnew(m)
 	if m.Baby() || m.kind != nil && m.kind.scale != nil {
 		s.resize(e, m)
 	}
@@ -275,8 +276,11 @@ func isPlayer(e *entity.Entity) bool {
 }
 
 // SaveChunk returns the entities of a chunk in the form of the region files, without the fleeting ones. Riders are part of what
-// they ride, and what a player rides alone is in the file of the player.
+// they ride, and what a player rides alone is in the file of the player. The column gets the places that are taken in it.
 func (s *Entities) SaveChunk(l *tick.Level, p geom.ChunkPos) []*nbt.Compound {
+	if c := l.Blocks.Column(p); c != nil {
+		s.rooms[l.Index].places.Pack(c)
+	}
 	var list []*nbt.Compound
 	var saved []*entity.Entity
 	count := map[registry.ID]int32{}
@@ -331,6 +335,10 @@ func (s *Entities) UnloadChunk(l *tick.Level, p geom.ChunkPos) []*nbt.Compound {
 	}
 	s.File(l, p, saved)
 	delete(s.files, lot{level: l.Index, at: p})
+	if c := l.Blocks.Column(p); c != nil { // after all have gone, as somebody who hears of it may take a villager away for good
+		s.rooms[l.Index].places.Pack(c)
+	}
+	s.rooms[l.Index].places.Leave(p)
 	return list
 }
 

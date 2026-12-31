@@ -1925,6 +1925,7 @@ func TestCamelsSit(t *testing.T) {
 		pass(3)
 		b.blocks.Put(here.X, 64, here.Z, "air")
 		equal(t, "sits in water", lies(), false)
+		pass(20) // until it has come down again
 		camelLiesDown(b.Entities, e, m, nil)
 		b.Lead(e, p.Entity)
 		b.Move(p.Entity, Place{Level: b.level, Pos: plus(e.Body.Pos, geom.Vec3{X: leadPulls + 2})})

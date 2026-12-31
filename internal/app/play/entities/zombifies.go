@@ -33,25 +33,9 @@ func (x *netherExile) showOf(s *Entities, e *entity.Entity, class string) {
 	s.mark(e, class, "DATA_IMMUNE_TO_ZOMBIFICATION", x.Immune)
 }
 
-// netherZombifies returns by type of dimension whether piglins and hoglins become undead there.
-func (s *Entities) netherZombifies() []bool {
-	r := s.data.Reg["minecraft:dimension_type"]
-	if r == nil {
-		return nil
-	}
-	turns := make([]bool, len(r.Values))
-	for i, v := range r.Values {
-		attributes, _ := v.Compound("attributes")
-		on, known := attributes.Bool("minecraft:gameplay/piglins_zombify")
-		turns[i] = on || !known
-	}
-	return turns
-}
-
 // strays counts the ticks that a being is away from home, until it becomes one of another type.
-func (x *netherExile) strays(t *thought, turns []bool, to key.Key) {
-	at := t.w.room.Dim.Type
-	if x.Immune || at < 0 || int(at) >= len(turns) || !turns[at] {
+func (x *netherExile) strays(t *thought, to key.Key) {
+	if x.Immune || !t.w.room.grants(t.w.s.says.zombify, blockAt(t.b.Pos)) {
 		x.away = 0
 		return
 	}

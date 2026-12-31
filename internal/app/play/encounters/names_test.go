@@ -41,7 +41,7 @@ func TestNamesOfEveryVersion(t *testing.T) {
 		k := &b.s.known
 		for name, x := range map[string]set{
 			"arrows": k.arrows, "witherFriends": k.witherFriends, "witherBase": k.witherBase, "witherProof": k.witherProof,
-			"dragonProof": k.dragonProof, "dragonPasses": k.dragonPasses, "homes": k.homes, "hurtsDragon": k.hurtsDragon, "sparesWither": k.sparesWither,
+			"dragonProof": k.dragonProof, "dragonPasses": k.dragonPasses, "hurtsDragon": k.hurtsDragon, "sparesWither": k.sparesWither,
 			"unstoppable": k.unstoppable, "blasts": k.blasts,
 		} {
 			n := 0
@@ -59,9 +59,6 @@ func TestNamesOfEveryVersion(t *testing.T) {
 		}
 		if name := b.data.Version.Name; k.shares != (name == "1.21.11") || k.stays != k.shares || k.drifts != k.shares || k.holdsOn != (name == "26.1.2") {
 			b.t.Errorf("one crystal is enough for two sides: %t, the dead stay: %t, those that hover are pushed: %t, the respawn goes on without some crystals: %t", k.shares, k.stays, k.drifts, k.holdsOn)
-		}
-		if !k.homes.has(b.data.ID(blockTypes, "minecraft:cyan_bed")) || !k.homes.has(b.data.ID(blockTypes, "minecraft:bell")) || k.homes.has(b.data.ID(blockTypes, "minecraft:stone")) {
-			b.t.Error("the wrong blocks make a village")
 		}
 	})
 }

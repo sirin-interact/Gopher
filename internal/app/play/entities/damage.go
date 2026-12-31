@@ -327,6 +327,9 @@ func (s *Entities) hurtLiving(e *entity.Entity, l *Living, src Source, amount fl
 	if l.Dead() || s.spared(e, l, &src, h) || h.fire && l.Effect(s.known.fireproof) > 0 {
 		return false
 	}
+	if s.ducks(e, &src) || !alive(e) || LivingOf(e) != l || l.Dead() {
+		return false
+	}
 	if _, ok := e.Logic.(*Player); ok {
 		if amount = s.byDifficulty(s.Level(e), &src, h, amount); amount == 0 && !s.pushesAnyway(&src) {
 			return false
@@ -351,9 +354,7 @@ func (s *Entities) hurtLiving(e *entity.Entity, l *Living, src Source, amount fl
 			if helmet {
 				s.wearOff(e, l, src.Type, struck, Head)
 			}
-			if l.Shrugs != nil {
-				l.Shrugs(&hit)
-			}
+			s.shrugs(e, l, &hit)
 			return false
 		}
 		hit.earlier = l.lastHurt
@@ -425,6 +426,7 @@ func (s *Entities) hurtLiving(e *entity.Entity, l *Living, src Source, amount fl
 	hit.over(harm)
 	s.smarts(e, l)
 	s.noise(e, noise.Hurt)
+	s.hiss(e, src.Type)
 	ends := l.Dead()
 	if s.wounded(e, &hit); alive(e) {
 		s.tells(e, l, &hit)
@@ -437,6 +439,7 @@ func (s *Entities) hurtLiving(e *entity.Entity, l *Living, src Source, amount fl
 	} else if fresh {
 		s.cry(e, src.Type)
 	}
+	s.recoils(e, &hit)
 	return true
 }
 
@@ -463,8 +466,8 @@ func (s *Entities) takeHealth(e *entity.Entity, l *Living, src *Source, h *hurt,
 	if left == 0 {
 		return
 	}
-	if p, ok := s.playerOf(src.By); ok && s.striking && left > 2 {
-		s.spray(p.Entity, e, "minecraft:damage_indicator", int32(left/2), [3]float32{0.1, 0, 0.1}, 0.2)
+	if p, ok := s.playerOf(src.By); ok && s.striking && min(left, l.Health) > 2 {
+		s.spray(p.Entity, e, "minecraft:damage_indicator", int32(min(left, l.Health)/2), [3]float32{0.1, 0, 0.1}, 0.2)
 	}
 	if p, ok := e.Logic.(*Player); ok {
 		s.Tire(p, h.exhaustion, Suffering)
@@ -632,7 +635,8 @@ func (s *Entities) commitDamage(_ *tick.Tick, l *tick.Level, in *tick.Intent) {
 		s.Hurt(e, src, float32(in.Amount))
 		return
 	}
-	now := drop{x.Fallen, x.clung}
+	s.thuds(e, x.dropped.dust, float32(in.Amount))
+	now := drop{fallen: x.Fallen, clung: x.clung}
 	x.Fallen, x.clung, x.dropped = x.dropped.fallen, x.dropped.clung, drop{}
 	s.Hurt(e, src, float32(in.Amount))
 	x.Fallen, x.clung = now.fallen, now.clung

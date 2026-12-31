@@ -652,10 +652,11 @@ func (l *level) pourInto(at pos, fluid state, own registry.ID, costs price) bool
 	if !holds && !t.Any(s, registry.Replaceable|registry.Air) {
 		return false
 	}
-	if holds && !l.hot && t.Is(s, block.Waterlogged) || !costs.paid() {
+	hot := wet && l.hot(at)
+	if holds && !hot && t.Is(s, block.Waterlogged) || !costs.paid() {
 		return false
 	}
-	if wet && l.hot {
+	if hot {
 		l.sound(at, l.b.sounds.FireExtinguish, 0.5, 2.6, 0)
 		l.happen(at, "PARTICLES_WATER_EVAPORATING", 0, 0)
 		return true

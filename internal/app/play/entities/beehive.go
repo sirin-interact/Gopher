@@ -32,7 +32,7 @@ const (
 
 // beeHomesick reports whether a bee wants to be in a hive.
 func (t *thought) beeHomesick(x *Bee, lore *beeLore) bool {
-	if x.Barred > 0 || x.gathers || x.Stung || t.m.mind.target != 0 || !x.Nectar && x.Fed <= beeTired && !t.beeRests(lore) {
+	if x.Barred > 0 || x.gathers || x.Stung || t.m.mind.target != 0 || !x.Nectar && x.Fed <= beeTired && !t.beeRests() {
 		return false
 	}
 	_, ok := t.w.s.feeling.(hives)

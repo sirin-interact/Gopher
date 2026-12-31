@@ -48,9 +48,7 @@ func (s *Service) nextWave(difficulty uint8, groups, n int32) raidWave {
 	n = min(max(min(n, groups), 1), int32(len(raidWaves)))
 	w := raidWaves[n-1]
 	w.pillagers += s.moreRaiders(difficulty)
-	if n > 1 || difficulty > easy {
-		w.vindicators += s.moreRaiders(difficulty)
-	}
+	w.vindicators += s.moreRaiders(difficulty)
 	if difficulty > easy && (n == 3 || n >= 5) {
 		w.witches += s.rand.Int32N(2)
 	}
@@ -61,7 +59,7 @@ func (s *Service) nextWave(difficulty uint8, groups, n int32) raidWave {
 	case n == 5 && !extra:
 		w.riders = []key.Key{raidPillager}
 	case n == 7:
-		w.riders = []key.Key{raidEvoker, raidVindicator, raidPillager}
+		w.riders = []key.Key{raidEvoker, raidVindicator, raidVindicator}
 	}
 	return w
 }
@@ -70,32 +68,38 @@ func (s *Service) moreRaiders(difficulty uint8) int32 {
 	switch {
 	case difficulty == easy && s.rand.IntN(4) == 0, difficulty == normal && s.rand.IntN(2) == 0:
 		return 1
-	case difficulty == hard && s.rand.IntN(2) == 0:
-		return 1 + s.rand.Int32N(2)
+	case difficulty == hard:
+		return s.rand.Int32N(3)
 	}
 	return 0
 }
 
 const (
-	raidSearch   = 5      // ticks between two looks for the place of the next wave
-	raidTries    = 8      // places in each of them
-	raidLastTry  = 6 * 20 // places when the wave is due
-	raidClosest  = 20     // blocks from the center
-	raidFarthest = 96     // when the time until the wave begins
-	raidSlack    = 4      // blocks that raiders may stray from there without leaving the raid
-	raidWidth    = 24     // blocks from the closest to the farthest place in a look
+	raidSearch  = 5      // ticks between two looks for the place of the next wave
+	raidTries   = 8      // places in each of them
+	raidLastTry = 6 * 20 // places when the wave is due
+	raidShrinks = 7.04   // blocks in each second that the circle on which raiders look gets smaller
+	raidCrosses = 7.7    // blocks from the center when the wave is due, on the other side of it
+	raidStrays  = 3      // places in a row to the east and to the south, of which each look takes one
+	raidShuns   = 8      // seconds before a wave until which no place in a village will do
 )
 
-// awaitWave lets the time until the next wave pass, looks for its place and brings it.
+// raidStrides are the blocks between these places, by the whole seconds until the wave.
+var raidStrides = [raidPause/20 + 1]int32{-1, -1, 0, 0, 0, 0, 1, 1, 1, 1, 1, 2, 2, 2, 2, 3}
+
+// awaitWave lets the time until the next wave pass, looks for its place and brings it. A place that was found stays, whatever is built
+// there meanwhile.
 func (s *Service) awaitWave(l *land, r *raid) {
-	if r.cooldown = max(r.cooldown-1, 0); r.cooldown > 0 {
+	if r.site != nil && !s.runs(l, r.site.Chunk()) {
+		r.site = nil
+	}
+	if r.cooldown > 0 {
 		if r.site == nil && r.cooldown%raidSearch == 0 {
 			r.site = s.raidSite(l, r, raidTries)
 		}
-		return
-	}
-	if r.site != nil {
-		r.site = s.raidSpot(l, r, r.site.X, r.site.Z) // somebody may have built there
+		if r.cooldown--; r.cooldown > 0 {
+			return
+		}
 	}
 	if r.site == nil {
 		r.site = s.raidSite(l, r, raidLastTry)
@@ -107,24 +111,23 @@ func (s *Service) awaitWave(l *land, r *raid) {
 	s.sendWave(l, r)
 }
 
-// raidSite looks for a place outside of villages, closer and closer. When the wave is due, any place at the center will do.
+// raidSite looks for a place outside of villages, closer and closer. In the last seconds it may also be inside.
 func (s *Service) raidSite(l *land, r *raid, tries int) *geom.BlockPos {
-	to := raidClosest + (raidFarthest-raidClosest)*float64(r.cooldown)/raidPause
-	from := max(to-raidWidth, raidClosest)
-	if r.cooldown <= 0 {
-		from, to = 0, raidClosest
-	}
+	seconds := min(max(r.cooldown, 0)/20, int32(len(raidStrides)-1))
+	away, stride := raidShrinks*float64(seconds)-raidCrosses, raidStrides[seconds]
 	for range tries {
-		away, way := from+s.rand.Float64()*(to-from), s.rand.Float64()*2*math.Pi
-		x, z := r.center.X+int32(math.Round(away*math.Cos(way))), r.center.Z+int32(math.Round(away*math.Sin(way)))
-		if at := s.raidSpot(l, r, x, z); at != nil && (r.cooldown <= 0 || !s.inVillage(l, *at, 1)) {
+		sin, cos := math.Sincos(s.rand.Float64() * 2 * math.Pi)
+		x := r.center.X + int32(math.Floor(away*cos)) + stride*s.rand.Int32N(raidStrays)
+		z := r.center.Z + int32(math.Floor(away*sin)) + stride*s.rand.Int32N(raidStrays)
+		if at := s.raidSpot(l, r, x, z); at != nil && (seconds < raidShuns || !s.inVillage(l, *at, 1)) {
 			return at
 		}
 	}
 	return nil
 }
 
-// raidSpot returns the top of a column when raiders can stand there, or nil.
+// raidSpot returns the top of a column when raiders can stand there, or nil. High above the village they may be too far away to stay
+// in the raid.
 func (s *Service) raidSpot(l *land, r *raid, x, z int32) *geom.BlockPos {
 	at := geom.BlockPos{X: x, Z: z}
 	if !s.runs(l, at.Chunk()) {
@@ -135,7 +138,7 @@ func (s *Service) raidSpot(l *land, r *raid, x, z int32) *geom.BlockPos {
 	if _, may := slices.BinarySearch(s.data.Spawns[s.data.States[below].SpawnRule], s.known.pillager); !may || s.data.States[l.stateAt(at)].Block == s.known.scaffolding {
 		return nil
 	}
-	if max(at.Y-r.center.Y, r.center.Y-at.Y) >= raidReach || apart(block.Middle(at), block.Middle(r.center)) > raidLeash-raidSlack {
+	if max(at.Y-r.center.Y, r.center.Y-at.Y) > raidReach {
 		return nil
 	}
 	return &at
@@ -196,22 +199,26 @@ func (s *Service) raidArm(r *raid, name key.Key) item.Stack {
 }
 
 const (
-	raidHornReach  = 64 // blocks
-	raidHornAway   = 13 // blocks from the ears of a player
+	raidHornReach  = 64 // blocks, however high the wave is
+	raidHornAway   = 13 // blocks from a player, at the height of its feet
 	raidHornVolume = 64
 	raidHornSource = 6 // source of a sound
 )
 
-// blowRaidHorn lets everybody hear where a wave comes from.
+// blowRaidHorn lets everybody hear the same horn from the direction in which a wave comes.
 func (s *Service) blowRaidHorn(l *land, r *raid, from geom.Vec3) {
+	horn := s.sound(from, "minecraft:event.raid.horn", raidHornSource, raidHornVolume, 1)
 	for _, p := range l.players {
-		if p.Client == nil || !s.here(l, p.Entity) || !r.bar.viewers[p.ID] && apart(p.Body.Pos, from) > raidHornReach {
+		way := minus(from, p.Body.Pos)
+		way.Y = 0
+		far := length(way)
+		if p.Client == nil || !s.here(l, p.Entity) || !r.bar.viewers[p.ID] && far > raidHornReach {
 			continue
 		}
-		at, way := from, minus(from, p.Body.Pos)
-		if far := length(way); far > raidHornAway {
-			at = plus(p.Body.Pos, times(way, raidHornAway/far))
+		heard := *horn
+		if heard.At = p.Body.Pos; far > 0 {
+			heard.At = plus(p.Body.Pos, times(way, raidHornAway/far))
 		}
-		p.Client.Send(s.sound(at, "minecraft:event.raid.horn", raidHornSource, raidHornVolume, 1))
+		p.Client.Send(&heard)
 	}
 }

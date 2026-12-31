@@ -168,7 +168,7 @@ func (s *Entities) magicShare(e *entity.Entity, l *Living, src *Source, about *h
 		share = 1 - min(max(points, 0), 20)/armorDivisor
 	}
 	if m, ok := e.Logic.(*Mob); ok && m.kind != nil && m.kind.resists != nil {
-		share *= m.kind.resists(s, src)
+		share *= m.kind.resists(s, e, src)
 	}
 	return share
 }

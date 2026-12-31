@@ -25,6 +25,7 @@ type mind struct {
 	toll    int32     // places it looked at for its last way, or would
 	unsure  bool      // whether it may go that way, until others have been asked
 	want    steering
+	slides  gait      // to the side, after it has circled
 	told    bid       // by its rider
 	tells   bid       // its mount
 	since   uint64    // when it chose way, or stopped
@@ -55,10 +56,8 @@ type mind struct {
 	// Seconds and turns that its goals count.
 	watching, calm, courting, retry, rest, chew int32
 	aiming, sighted, strafe                     int32
-	aside                                       float64 // how much it still goes sideways after it has circled around somebody
-	circled                                     float32 // its pace in that time
-	asked                                       uint64  // one more than the tick in which it last looked whether to fight
-	braced                                      int32   // ticks since it began to
+	asked                                       uint64 // one more than the tick in which it last looked whether to fight
+	braced                                      int32  // ticks since it began to
 	around, back, raised                        bool
 
 	stomps stomping
@@ -188,8 +187,12 @@ func (t *thought) blames(planned int) {
 	}
 }
 
-// odd tells the ticks apart in which goals are not reconsidered.
-func (t *thought) odd() bool { return (t.e.Age+int32(t.e.ID))&1 != 0 }
+// odd tells the ticks apart in which goals are not reconsidered. In its first tick each being makes up its mind, except for villagers,
+// whose day has its own schedule, and those that fly, which otherwise get up to speed too early.
+func (t *thought) odd() bool {
+	_, villager := t.m.Nature.(*Villager)
+	return (t.e.Age > 0 || villager || t.m.kind.roams == flies) && (t.e.Age+int32(t.e.ID))&1 != 0
+}
 
 func (t *thought) think() {
 	m := t.m
@@ -213,6 +216,7 @@ func (t *thought) think() {
 		t.bends(m.mind.rule)
 	}
 	if !t.follows() {
+		t.slide()
 		t.steer()
 	}
 	t.turnHead()
@@ -229,9 +233,6 @@ const (
 func (t *thought) steer() {
 	m, b, w := t.m, t.b, &t.m.mind.want
 	speed := float32(w.pace * m.power(&t.w.s.known).speed)
-	if !w.sideways {
-		t.coasts()
-	}
 	switch {
 	case w.sideways:
 		w.sideways = false
@@ -239,7 +240,7 @@ func (t *thought) steer() {
 		if !t.safe(&t.gait) {
 			t.gait.ahead, t.gait.side = float64(speed), 0
 		}
-		m.mind.aside, m.mind.circled = t.gait.side, speed
+		m.mind.slides = gait{side: t.gait.side, pace: speed}
 	case w.hopping:
 		t.gait.ahead, t.gait.pace = float64(speed), speed
 		w.hopping = !t.legs().OnGround && (m.fluids.Water <= 0 || m.fluids.EyesWet)
@@ -252,22 +253,29 @@ func (t *thought) steer() {
 		}
 		b.Rot.Yaw = turned(geom.Rot{Yaw: towards(b.Rot.Yaw, yawTo(d), sharpestTurn)}).Yaw
 		t.gait.ahead, t.gait.pace = float64(speed), speed
-		if t.blocked(d) {
+		if !(m.kind.strict && t.free()) && t.blocked(d) {
 			t.gait.jump, w.hopping = true, true
 		}
 	}
 }
 
-const leastAside = 1e-3
+const (
+	slideEases = 0.98 // share of the way to the side that is left after a tick
+	slideEnds  = 0.001
+)
 
-// coasts lets a being that has circled around somebody go on sideways, a little less in each tick, whatever else it does.
-func (t *thought) coasts() {
-	m := &t.m.mind
-	if m.aside *= airDrag; math.Abs(m.aside) < leastAside {
-		m.aside = 0
+// slide keeps a being that has circled going to the same side, less and less, whatever else it does.
+func (t *thought) slide() {
+	x := &t.m.mind.slides
+	if x.side == 0 {
 		return
 	}
-	t.gait.side, t.gait.pace = m.aside, m.circled
+	if x.side *= slideEases; math.Abs(x.side) < slideEnds {
+		x.side = 0
+	}
+	if t.gait.side = x.side; t.gait.pace == 0 {
+		t.gait.pace = x.pace
+	}
 }
 
 // blocked reports whether a being has to jump to get on.
@@ -448,6 +456,33 @@ func (t *thought) walk(to geom.Vec3, pace float64, reach int32) bool {
 	return found
 }
 
+// foothold returns where a way begins: in the block that the middle of a being is in. A wide one that has nothing below that begins where one
+// of its corners stands, and one that is too close to a wall on the side of its lowest corner.
+func (t *thought) foothold(who *path.Walker) geom.BlockPos {
+	b, f := t.legs(), t.w.paths
+	at := geom.Vec3{X: b.Pos.X, Y: b.Pos.Y + 0.5, Z: b.Pos.Z}
+	from, half := blockAt(at), float64(b.Size.Width)/2
+	if half <= 0.5 {
+		return from
+	}
+	if b.OnGround && f.Kind(from) == path.Open {
+		for i := range 4 {
+			p := blockAt(geom.Vec3{X: at.X + half*float64(i/2*2-1), Y: at.Y, Z: at.Z + half*float64(i%2*2-1)})
+			if f.Stands(p) {
+				from = p
+				break
+			}
+		}
+	}
+	low := blockAt(geom.Vec3{X: at.X - half, Y: at.Y, Z: at.Z - half})
+	for _, p := range [...]geom.BlockPos{from, {X: low.X, Y: from.Y, Z: from.Z}, {X: from.X, Y: from.Y, Z: low.Z}, low} {
+		if f.Fits(who, p) {
+			return p
+		}
+	}
+	return from
+}
+
 func (t *thought) finds(to geom.Vec3, pace float64, reach int32) bool {
 	if t.glides(to) {
 		return t.glide(to, pace, reach)
@@ -457,8 +492,7 @@ func (t *thought) finds(to geom.Vec3, pace float64, reach int32) bool {
 		return false // nobody turns around in the air
 	}
 	who, corner := t.walker(), geom.Vec3{X: t.inset() - 0.5, Z: t.inset() - 0.5}
-	from := blockAt(geom.Vec3{X: b.Pos.X - corner.X, Y: b.Pos.Y + 0.5, Z: b.Pos.Z - corner.Z})
-	from = f.Surface(from)
+	from := f.Surface(t.foothold(who))
 	limit := t.sight()
 	m.way, m.at, m.pace = m.way[:0], 0, pace
 	var found bool
@@ -473,7 +507,11 @@ func (t *thought) finds(to geom.Vec3, pace float64, reach int32) bool {
 
 // leave is walk for a goal that begins with it. It returns whether there is a way at least part of the distance.
 func (t *thought) leave(to geom.Vec3, pace float64) bool {
-	t.walk(to, pace, 1)
+	reach := int32(1)
+	if t.m.kind.strict && t.free() {
+		reach = 0
+	}
+	t.walk(to, pace, reach)
 	return t.looked && t.walking()
 }
 
@@ -481,6 +519,10 @@ func (t *thought) leave(to geom.Vec3, pace float64) bool {
 func (t *thought) follow() {
 	m, b := &t.m.mind, t.legs()
 	if t.went = t.walking(); !t.went || m.unsure {
+		return
+	}
+	if t.m.kind.strict && t.free() {
+		t.seaFollows()
 		return
 	}
 	next, inset := m.way[m.at], t.inset()
@@ -491,8 +533,9 @@ func (t *thought) follow() {
 	center := func(p geom.BlockPos) geom.Vec3 {
 		return geom.Vec3{X: float64(p.X) + inset, Y: float64(p.Y), Z: float64(p.Z) + inset}
 	}
-	at := center(next)
-	if math.Abs(b.Pos.X-at.X) < near && math.Abs(b.Pos.Z-at.Z) < near && math.Abs(b.Pos.Y-at.Y) < 1 {
+	at, mid := center(next), middle(next)
+	// The middle of the block counts, also for those who are so wide that they aim at its corner.
+	if math.Abs(b.Pos.X-mid.X) < near && math.Abs(b.Pos.Z-mid.Z) < near && math.Abs(b.Pos.Y-at.Y) < 1 {
 		if m.at++; !t.walking() {
 			return
 		}
@@ -514,6 +557,11 @@ const placeTries = 10
 
 // place picks a spot around a being where it would like to be. Without away it is anywhere, otherwise farther from there.
 func (t *thought) place(side, up int32, away *geom.Vec3) (best geom.Vec3, found bool) {
+	return t.spot(side, up, away, false)
+}
+
+// spot is place. With grounded it passes over what is in the air, instead of taking the ground below.
+func (t *thought) spot(side, up int32, away *geom.Vec3, grounded bool) (best geom.Vec3, found bool) {
 	if t.free() {
 		return t.openSpot(side, up, away)
 	}
@@ -528,6 +576,9 @@ func (t *thought) place(side, up int32, away *geom.Vec3) (best geom.Vec3, found 
 			}
 		}
 		p := f.Ground(geom.BlockPos{X: here.X + d.X, Y: here.Y + d.Y, Z: here.Z + d.Z}, 2*up)
+		if grounded && p.Y < here.Y+d.Y {
+			continue
+		}
 		if t.m.kind.skims && f.Kind(p) == path.Lava {
 			p = f.Surface(p)
 		} else if !f.Stands(p) || t.m.kind.costs[f.Kind(p)] != 0 {
@@ -550,6 +601,9 @@ func (t *thought) likes(p geom.BlockPos) float64 {
 		if below, _ := t.w.room.Blocks.Get(geom.BlockPos{X: p.X, Y: p.Y - 1, Z: p.Z}); t.w.s.lawn[t.w.s.data.States[below].Block] {
 			return 10
 		}
+	}
+	if k.unmoved {
+		return 0
 	}
 	v := float64(t.w.room.brightness(p))/15 - 0.5
 	if k.prowls {

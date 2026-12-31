@@ -209,6 +209,10 @@ func (c *Commands) rewrite(e *entity.Entity, old, data *nbt.Compound) error {
 	if err := c.env.Rewriter.Rewrite(e, data); err != nil {
 		return command.Fail("argument.resource_or_id.failed_to_parse", err.Error())
 	}
+	if !pushed {
+		v := e.Body.Vel
+		speed, pushed = []float64{v.X, v.Y, v.Z}, max(math.Abs(v.X), math.Abs(v.Y), math.Abs(v.Z)) > fastest
+	}
 	if pushed {
 		for i, v := range speed {
 			if math.Abs(v) > fastest {

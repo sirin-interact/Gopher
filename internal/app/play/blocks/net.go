@@ -19,11 +19,16 @@ type node struct {
 	state    state
 	old, now int8
 	way      face // in which the power flows
+	outer    int8 // power that does not come from wires, once asked
+	asked    bool
+	held     bool // it keeps its power, whatever comes
 }
 
 // net is what one change of a wire needs. Such changes may cause each other.
 type net struct {
 	nodes  []node
+	losses []int
+	gains  []int
 	places map[pos]int
 	levels [fullPower + 1][]int
 	told   map[pos]struct{}
@@ -204,22 +209,10 @@ func (l *level) updateNet(p pos, s state) {
 
 // electrify puts the new power of a net into the world.
 func (l *level) electrify(x *net, source registry.ID) {
-	t := l.b.table
 	bent := false // somebody else decided about a power
 	for i := range x.nodes {
-		n := &x.nodes[i]
-		if n.now == n.old {
-			continue
-		}
-		now := l.current(n.at, n.state, int(n.old), int(n.now))
-		if l.get(n.at) != n.state {
-			bent, n.now = true, n.old
-			continue
-		}
-		bent = bent || now != int(n.now)
-		if n.now = int8(now); n.now != n.old {
-			n.state = l.fit(n.at, t.With(n.state, block.Power, now), geom.North, l.get(block.Next(n.at, geom.North)))
-			l.set(n.at, n.state, rigid)
+		if n := &x.nodes[i]; n.now != n.old && l.charged(n) {
+			bent = true
 		}
 	}
 	wires := l.settings.Wires
@@ -231,11 +224,7 @@ func (l *level) electrify(x *net, source registry.ID) {
 		if n.now == n.old {
 			continue
 		}
-		for _, side := range shapeOrder {
-			if at := block.Next(n.at, side); !l.kind(l.get(at)).is(wire) {
-				l.reshapeOne(at, block.Opposite(side), n.state, 0, deepest)
-			}
-		}
+		l.reshapeOthers(&n)
 		around := l.hearers(n, wires.Vertical)
 		for _, at := range around {
 			if _, told := x.told[at]; told {
@@ -248,6 +237,31 @@ func (l *level) electrify(x *net, source registry.ID) {
 			if l.kind(l.get(at)).update != nil || l.b.hot&Updates != 0 {
 				l.tell(at, source, n.at)
 			}
+		}
+	}
+}
+
+// charged gives a wire its new power. It reports whether somebody else decided about that.
+func (l *level) charged(n *node) (bent bool) {
+	was := l.b.table.Get(n.state, block.Power)
+	now := l.current(n.at, n.state, was, int(n.now))
+	if l.get(n.at) != n.state {
+		n.now = n.old
+		return true
+	}
+	bent = now != int(n.now)
+	if n.now = int8(now); now != was {
+		n.state = l.fit(n.at, l.b.table.With(n.state, block.Power, now), geom.North, l.get(block.Next(n.at, geom.North)))
+		l.set(n.at, n.state, rigid)
+	}
+	return bent
+}
+
+// reshapeOthers fits all neighbours of a wire to it that are none themselves.
+func (l *level) reshapeOthers(n *node) {
+	for _, side := range shapeOrder {
+		if at := block.Next(n.at, side); !l.kind(l.get(at)).is(wire) {
+			l.reshapeOne(at, block.Opposite(side), n.state, 0, deepest)
 		}
 	}
 }

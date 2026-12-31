@@ -130,6 +130,47 @@ func TestAttempts(t *testing.T) {
 	}
 }
 
+type originWatch struct {
+	Quiet
+	reason string
+	caged  bool
+}
+
+func (w *originWatch) Releasing(e *entity.Entity, _ *tick.Level, _ geom.BlockPos) bool {
+	w.reason, _ = e.Extra.String(savedReason)
+	w.caged, _ = e.Extra.Bool("Paper.FromMobSpawner")
+	return true
+}
+
+func TestSpawnerOrigin(t *testing.T) {
+	b := newMeadow(t, decided(func(set *Settings) { set.DullCaged = false }))
+	w := &originWatch{}
+	b.env.Listener = w
+	c := &Caged{Being: nbt.NewCompound().Put("id", "minecraft:zombie"), Rules: anywhere(), Reach: 2, Crowd: 6, Why: FromCage}
+	var mob *entity.Entity
+	for attempts := 0; mob == nil && attempts < 64; attempts++ {
+		mob, _ = b.Uncage(b.level, geom.BlockPos{X: 5, Y: 64}, c)
+	}
+	if mob == nil {
+		t.Fatal("the spawner did not release a zombie")
+	}
+	equal(t, "reason during release", w.reason, string(FromCage))
+	equal(t, "flag during release", w.caged, true)
+	stored := b.Save(mob)
+	flag, _ := stored.Bool("Paper.FromMobSpawner")
+	equal(t, "from a spawner", flag, true)
+	again, err := b.Load(stored)
+	if err != nil {
+		t.Fatal(err)
+	}
+	flag, _ = again.Extra.Bool("Paper.FromMobSpawner")
+	equal(t, "after loading", flag, true)
+	other, _ := b.put("zombie", 10.5, 64, 0.5)
+	Arrived(other, FromCage)
+	flag, _ = other.Extra.Bool("Paper.FromMobSpawner")
+	equal(t, "spawn reason only", flag, false)
+}
+
 func TestMobsOfSpawnersWithoutWill(t *testing.T) {
 	b := newMeadow(t, decided(func(set *Settings) { set.DullCaged = true }))
 	b.join("Anna", 0.5, 64, 0.5)

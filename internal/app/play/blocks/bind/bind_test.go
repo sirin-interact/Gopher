@@ -3,6 +3,7 @@ package bind
 import (
 	"iter"
 	"maps"
+	"math"
 	"os"
 	"path/filepath"
 	"testing"
@@ -20,6 +21,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/entity/entitytest"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/inventory"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
@@ -119,7 +121,7 @@ func (h *hall) Chunk(*tick.Level, geom.ChunkPos, out.Message) {}
 func (h *hall) Send(m out.Message)                            { h.heard = append(h.heard, m) }
 
 type pockets struct {
-	slots [41]item.Stack
+	slots [inventory.PlayerSize]item.Stack
 	rev   uint64
 }
 
@@ -363,6 +365,24 @@ func TestWardensAreQuiet(t *testing.T) {
 			if g.hands.Beings.Describe(e).Noisy != noisy {
 				t.Errorf("sculk hears a %s: %v", d.Entities[kind].Key, !noisy)
 			}
+		}
+	})
+}
+
+// Explosions push from the eyes, which are higher in big slimes than in small ones.
+func TestEyesGrowWithTheBeing(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		g := newGame(t, d)
+		eyes := map[int32]float32{}
+		for _, size := range []int32{0, 3} {
+			e, err := g.ents.Load(nbt.NewCompound().Put("id", "minecraft:slime").Put("Size", size).Put("Pos", nbt.NewList(nbt.Double, 1.5, 1.0, 2.5)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			eyes[size] = g.hands.Beings.Describe(e).Eyes
+		}
+		if eyes[0] <= 0 || math.Abs(float64(eyes[3]/eyes[0]-4)) > 1e-3 {
+			t.Errorf("the eyes of slimes of size 0 and 3 are at %v", eyes)
 		}
 	})
 }

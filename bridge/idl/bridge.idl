@@ -11,7 +11,8 @@ enum Flag : u8 { burning, sneaking, sprinting, swimming, invisible, glowing, gli
 enum Num : u8 { flags, health, maxHealth, absorption, air, maxAir, fire, frozen, fallen, age, immuneFor, maxImmuneFor, lastDamage, portalCooldown,
 	width, height, eyeHeight, headYaw, bodyYaw, pose, vehicle, killer, target, leashHolder, arrows, stingers, hurtFor, usedFor, useLeft,
 	breedingAge, inLove, pickupDelay, experience, fuse, yield, food, saturation, exhaustion, mode, previousMode, level, levelBar, totalExperience,
-	heldSlot, sleptFor, attackCooldown, flySpeed, walkSpeed, ping, viewDistance, simulationDistance, spectated, deathAge, flightFall, inputKeys, jumping }
+	heldSlot, sleptFor, attackCooldown, flySpeed, walkSpeed, ping, viewDistance, simulationDistance, spectated, deathAge, flightFall, inputKeys, jumping,
+	arrowCooldown, stingerCooldown }
 // Bits of the flags of teleports: these stay as they are, or are relative to what they were.
 enum Keep : u8 { x, y, z, yaw, pitch, velocityX, velocityY, velocityZ, turnVelocity, passengers, vehicle, view }
 // Bits of the flags of effects.
@@ -204,6 +205,12 @@ op 349 player.invChanges(p player, since i64) -> InventoryChanges sync pure T0;
 op 125 inv.get(i inv, slot i32) -> item sync pure T0;
 op 126 inv.all(i inv) -> list<item> sync pure T0;
 op 127 inv.info(i inv) -> InvInfo sync pure T0;
+// A plugin inventory keeps each slot's revision even when the replacement has equal contents.
+struct SlotContent { revision i64; stack item; }
+op 132 inv.slot(i inv, slot i32) -> SlotContent sync pure T0;
+op 133 inv.slots(i inv) -> list<SlotContent> sync pure T0;
+// Edit the observed slot only if it still holds that item. Zero detaches the old views.
+op 134 inv.writeBack(i inv, slot i32, revision i64, it item) -> i64 sync T1;
 // In request order. A player who has left is represented by id -1.
 struct PlayerNumbers { id player; flags u32; health f32; food i32; mode u8; held u8; keys u8; cooldown f32; }
 op 128 server.playerNumbers(ids list<player>) -> list<PlayerNumbers> sync pure T0;
@@ -240,6 +247,8 @@ op 223 world.get(w world, field str) -> nbt sync pure T1;
 op 224 world.set(w world, field str, v nbt) main T1;
 op 225 server.known() -> list<Profile> sync pure T1;
 op 226 block.inventory(w world, p pos, whole bool) -> inv sync loads T1;
+struct WorldCounts { entities i32; chunks i32; }
+op 227 world.counts(w world) -> WorldCounts sync pure T1;
 op 230 entity.remove(id entity) main T1;
 op 231 entity.teleport(id entity, to Loc, cause str, flags u32) -> bool main loads T1;
 op 232 entity.teleportAsync(id entity, to Loc, cause str, flags u32, token i64) sync oneway T1;

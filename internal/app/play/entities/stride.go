@@ -185,8 +185,16 @@ func (s *Entities) holdsOn(r *room, m *Mob, b *entity.Body) bool {
 	return s.touches[s.data.States[state].Block].kind == hold
 }
 
-// leap starts a jump, or swims up. It reports a jump from the ground.
-func (l *Living) leap(s *Entities, sp *entity.Space, b *entity.Body, ground *entity.Contact, eyes float32) bool {
+// wadesAt returns the depth up to which somebody with such eyes walks through water.
+func wadesAt(eyes float32) float64 {
+	if eyes < wadeDepth {
+		return 0
+	}
+	return wadeDepth
+}
+
+// leap starts a jump, with more force than its own, or swims up in more than such a depth. It reports a jump from the ground.
+func (l *Living) leap(s *Entities, sp *entity.Space, b *entity.Body, ground *entity.Contact, deep float64, more float32) bool {
 	if !l.Jumping {
 		l.jumpWait = 0
 		return false
@@ -199,15 +207,11 @@ func (l *Living) leap(s *Entities, sp *entity.Space, b *entity.Body, ground *ent
 	if im.Water > 0 {
 		depth = im.Water
 	}
-	deep := wadeDepth
-	if eyes < wadeDepth {
-		deep = 0
-	}
 	switch {
 	case depth > 0 && (!b.OnGround || depth > deep):
 		b.Vel.Y += paddle
 	case (b.OnGround || im.Water > 0 && depth <= deep) && l.jumpWait == 0:
-		force := float32(l.Value(s.known.jumpStrength)) * sp.Spring(b, ground)
+		force := (float32(l.Value(s.known.jumpStrength)) + more) * sp.Spring(b, ground)
 		if len(l.ailments) > 0 {
 			force += hopHigher * float32(l.Effect(s.known.hop))
 		}

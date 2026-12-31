@@ -354,6 +354,14 @@ public final class Internals {
         }
     }
 
+    /** Let packet listeners finish before disabling the plugins that registered them. */
+    public static void finishPackets() {
+        Internals internals = current;
+        if (internals != null && internals.hollow.state() == Future.State.SUCCESS) {
+            internals.hollow.resultNow().connections().finishPackets();
+        }
+    }
+
     /** Runs what plugins gave the official server to do on its thread. */
     public static void heartbeat() {
         Internals internals = current;

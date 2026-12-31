@@ -125,6 +125,7 @@ func (s *Entities) bring(costs *price, e *entity.Entity, l *tick.Level, why Reas
 	if !s.welcome(e, l, why) || l.Ents.ByID(e.ID) != nil || !costs.paid() {
 		return false
 	}
+	s.moveIn(e)
 	s.enter(e, l)
 	if m, ok := e.Logic.(*Mob); ok && m.kind != nil && m.kind.lands != nil {
 		m.kind.lands(s, e, m)
@@ -172,6 +173,7 @@ func (s *Entities) Introduce(e *entity.Entity, l *tick.Level, why Reason) (bool,
 	if (LivingOf(e) != nil || isVessel(e)) && !s.welcome(e, l, why) || !alive(e) || l.Ents.ByID(e.ID) != nil {
 		return false, nil
 	}
+	s.moveIn(e)
 	return true, s.Enter(e, l)
 }
 

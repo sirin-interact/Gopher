@@ -971,6 +971,52 @@ func TestAttributes(t *testing.T) {
 	equal(t, "everything", len(a.news(true)), 1)
 }
 
+func TestAttributeReports(t *testing.T) {
+	d := newLab(t, nil)
+	p, _ := d.join("Anna", 0.5, 64, 0.5)
+	a, id := &p.Attributes, d.known.maxHealth
+	var changes int
+	var value float64
+	a.WatchAttributes(func() {
+		changes++
+		value = a.Value(id)
+	})
+	equal(t, "initial", changes, 1)
+	a.SetBase(id, 16)
+	a.SetBase(id, 16)
+	equal(t, "base", changes, 2)
+	m := out.Modifier{Key: "a", Amount: 2, Op: addValue}
+	a.Modify(id, m, true)
+	a.Modify(id, m, true)
+	equal(t, "added", changes, 3)
+	near(t, "after adding", value, 18)
+	m.Amount = 3
+	a.Modify(id, m, true)
+	equal(t, "replaced", changes, 4)
+	a.Unmodify(id, m.Key)
+	a.Unmodify(id, m.Key)
+	equal(t, "removed", changes, 5)
+	a.modify(modifier{Modifier: m, id: id, worn: 1})
+	a.strip(0)
+	equal(t, "equipment", changes, 7)
+	near(t, "after removing", value, 16)
+	a.Modify(id, m, false)
+	a.unmodifyAll()
+	equal(t, "reset", changes, 9)
+	for index := range a.data.Attributes {
+		extra := registry.ID(index)
+		if !a.Has(extra) {
+			a.Register(extra)
+			a.Register(extra)
+			break
+		}
+	}
+	equal(t, "registered once", changes, 10)
+	a.WatchAttributes(nil)
+	a.SetBase(id, 20)
+	equal(t, "detached", changes, 10)
+}
+
 func TestWaterEndsFalls(t *testing.T) {
 	for _, c := range []struct {
 		name  string
@@ -1212,13 +1258,41 @@ func TestStrangeNumbers(t *testing.T) {
 	}
 }
 
+func TestSavedPlayerEquipment(t *testing.T) {
+	b := newLab(t, nil)
+	p := b.NewPlayer(b.newUUID(), "Anna", &testInventory{s: b.Entities}, Survival)
+	body, saddle := b.stack("stone", 2), b.stack("egg", 1)
+	if inventorySlots[BodyArmor] != 41 || inventorySlots[Saddle] != 42 {
+		t.Fatalf("player equipment slots %v", inventorySlots)
+	}
+	p.Inventory.Set(41, body)
+	p.Inventory.Set(42, saddle)
+	data := b.SavePlayer(p)
+	worn, _ := data.Compound("equipment")
+	for _, place := range []string{"body", "saddle"} {
+		if _, ok := worn.Compound(place); !ok {
+			t.Fatalf("missing %s in equipment %s", place, nbt.Format(worn))
+		}
+	}
+	q := b.NewPlayer(p.UUID, "Anna", &testInventory{s: b.Entities}, Survival)
+	b.LoadPlayer(q, data)
+	equal(t, "body", q.Inventory.Get(41), body)
+	equal(t, "saddle", q.Inventory.Get(42), saddle)
+	equal(t, "off hand", q.Inventory.Get(40), item.Stack{})
+	q.Inventory.Set(42, item.Stack{})
+	after, _ := b.SavePlayer(q).Compound("equipment")
+	if _, ok := after.Compound("saddle"); ok {
+		t.Error("the old saddle came back")
+	}
+}
+
 func TestSavedPlacesWithoutASlot(t *testing.T) {
 	b := newLab(t, nil)
 	p := b.NewPlayer(b.newUUID(), "Anna", &testInventory{s: b.Entities}, Survival)
-	saddle := nbt.NewCompound().Put("id", "minecraft:egg").Put("count", int32(1))
-	b.LoadPlayer(p, nbt.NewCompound().Put("equipment", nbt.NewCompound().Put("saddle", saddle).Put("head", saddle)))
+	mainhand := nbt.NewCompound().Put("id", "minecraft:egg").Put("count", int32(1))
+	b.LoadPlayer(p, nbt.NewCompound().Put("equipment", nbt.NewCompound().Put("mainhand", mainhand).Put("head", mainhand)))
 	worn, _ := b.SavePlayer(p).Compound("equipment")
-	if _, ok := worn.Compound("saddle"); !ok || worn.Len() != 2 {
+	if _, ok := worn.Compound("mainhand"); !ok || worn.Len() != 2 {
 		t.Errorf("equipment %s", nbt.Format(worn))
 	}
 }

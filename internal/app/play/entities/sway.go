@@ -64,7 +64,7 @@ func (s *Entities) sways(r *room, p *Player) {
 			continue
 		}
 		push := apart(leans.Pos, o.Body.Pos, shove)
-		if next = plus(next, push); s.yields(r, o, bodyOf(o), &o.Body) {
+		if next = plus(next, push); s.budges(r, o, bodyOf(o), &o.Body) {
 			edit(o, func(b *entity.Body) { b.Vel = geom.Vec3{X: b.Vel.X - push.X, Y: b.Vel.Y, Z: b.Vel.Z - push.Z} })
 		}
 	}

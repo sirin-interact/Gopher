@@ -49,6 +49,7 @@ import org.bukkit.entity.HumanEntity;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Projectile;
+import org.bukkit.event.entity.ArrowBodyCountChangeEvent;
 import org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason;
 import org.bukkit.event.entity.EntityRegainHealthEvent.RegainReason;
 import org.bukkit.inventory.EntityEquipment;
@@ -339,6 +340,33 @@ public abstract class HostLiving extends HostEntity implements LivingEntity {
         number(Num.MAXAIR, ticks);
     }
 
+    private void setAttached(Num what, int value) {
+        if (value < 0) {
+            throw new IllegalArgumentException(what + " cannot be negative");
+        }
+        number(what, value);
+    }
+
+    @Override
+    public int getArrowCooldown() {
+        return integer(Num.ARROWCOOLDOWN);
+    }
+
+    @Override
+    public void setArrowCooldown(int ticks) {
+        setAttached(Num.ARROWCOOLDOWN, ticks);
+    }
+
+    @Override
+    public int getBeeStingerCooldown() {
+        return integer(Num.STINGERCOOLDOWN);
+    }
+
+    @Override
+    public void setBeeStingerCooldown(int ticks) {
+        setAttached(Num.STINGERCOOLDOWN, ticks);
+    }
+
     @Override
     public int getArrowsInBody() {
         return integer(Num.ARROWS);
@@ -346,6 +374,16 @@ public abstract class HostLiving extends HostEntity implements LivingEntity {
 
     @Override
     public void setArrowsInBody(int count, boolean fireEvent) {
+        if (count < 0) {
+            throw new IllegalArgumentException("the number of arrows cannot be negative");
+        }
+        if (fireEvent && ArrowBodyCountChangeEvent.getHandlerList().getRegisteredListeners().length != 0) {
+            ArrowBodyCountChangeEvent event = new ArrowBodyCountChangeEvent(this, getArrowsInBody(), count, false);
+            if (!event.callEvent()) {
+                return;
+            }
+            count = event.getNewAmount();
+        }
         number(Num.ARROWS, count);
     }
 
@@ -356,7 +394,7 @@ public abstract class HostLiving extends HostEntity implements LivingEntity {
 
     @Override
     public void setBeeStingersInBody(int count) {
-        number(Num.STINGERS, count);
+        setAttached(Num.STINGERS, count);
     }
 
     // ---- attributes and effects ----

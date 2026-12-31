@@ -234,3 +234,26 @@ func TestFilesThatStayFull(t *testing.T) {
 		}
 	}
 }
+
+// TestWhoLeavesGivesNothingAway has a plugin that lets a player throw an item and use one while it hears that this player leaves. Both are in
+// its file already.
+func TestWhoLeavesGivesNothingAway(t *testing.T) {
+	x := &doorman{}
+	b := newMeadow(t, func(e *Env) { e.Listener = x })
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	cow, _ := b.put("cow", 1.5, 64, 0.5)
+	wheat, told := b.stack("wheat", 2), 0
+	p.Inventory.Set(p.Held, wheat)
+	x.goes = func(e *entity.Entity, _ Exit) {
+		if e == p.Entity {
+			told++
+			equal(t, "throws an item", b.Throw(p, wheat), false)
+			equal(t, "feeds a cow", b.Interact(p, cow, Touch{}), false)
+		}
+	}
+	b.SavePlayer(p)
+	b.Leave(p)
+	equal(t, "times told", told, 1)
+	equal(t, "items on the ground", len(b.of("item")), 0)
+	equal(t, "wheat of the player", p.Inventory.Get(p.Held).Count, wheat.Count)
+}

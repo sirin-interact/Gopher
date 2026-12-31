@@ -123,7 +123,7 @@ func livesAsDeadPiglin(t *thought) {
 	if raging && o != nil {
 		if x.calls--; x.calls <= 0 && t.sees(o) {
 			x.calls = deadPiglinCalls + m.dice.below(deadPiglinCallsMore)
-			t.plan(deed{do: callsForHelp, other: o.ID})
+			t.plan(deed{do: callsForHelp, other: o.ID, at: t.b.Pos})
 		}
 	}
 	if raging && o == nil {

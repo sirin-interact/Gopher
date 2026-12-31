@@ -91,6 +91,16 @@ public final class Connections implements PacketLoop.Sorter {
         return gate;
     }
 
+    void finishPackets() {
+        try {
+            if (!crew.drain(1, TimeUnit.SECONDS)) {
+                logger.warning("Could not finish all packet listeners before disabling plugins");
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
     private final class Initializer extends ChannelInitializer<Channel> {
         @Override
         protected void initChannel(Channel channel) {

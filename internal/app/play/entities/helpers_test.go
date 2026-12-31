@@ -115,6 +115,7 @@ type testRules struct {
 	off        map[key.Key]bool
 	difficulty uint8
 	cramming   int32
+	carts      int32 // most blocks per second
 }
 
 func (r *testRules) Rule(_ *tick.Level, name key.Key) int32 {
@@ -123,6 +124,8 @@ func (r *testRules) Rule(_ *tick.Level, name key.Key) int32 {
 		return 2
 	case "minecraft:max_entity_cramming":
 		return r.cramming
+	case paceOfTheGame:
+		return r.carts
 	}
 	if r.off[name] || name == "minecraft:keep_inventory" && !r.off["keep"] {
 		return 0

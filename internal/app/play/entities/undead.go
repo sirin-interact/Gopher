@@ -18,7 +18,7 @@ func undead() batch {
 			remedies = s.statesOf(s.cureHelped)
 		},
 		alters: func(s *Entities, kinds map[string]*species) {
-			zombie, skeleton, villager := kinds["Zombie"], kinds["Skeleton"], kinds["Villager"]
+			zombie, skeleton := kinds["Zombie"], kinds["Skeleton"]
 			for _, k := range [...]*species{zombie, skeleton} {
 				k.hunts = append(k.hunts, hunts(3, "IronGolem", nil), huntsAny(5, 10, &turtles, onLand))
 			}
@@ -28,11 +28,6 @@ func undead() batch {
 			skeleton.born, skeleton.act, skeleton.likes = skeletonGains, skeletonActs, skeletonLikes
 			zombie.nature = func() nature { return newTurning(true, "FrostbiteConversionTime") }
 			skeleton.nature = func() nature { return newTurning(false, "StrayConversionTime") }
-			villager.goals, villager.wounded = append(villager.goals, opensDoors(1)), func(s *Entities, e *entity.Entity, m *Mob, h *Hit) {
-				remembersBlow(s, e, m, h)
-				deadInfects(s, e, m, h)
-			}
-
 			kinds["Husk"], kinds["Frostbite"] = husk(zombie), frostbite(zombie)
 			kinds["ZombieVillager"] = zombieVillager(zombie, &remedies)
 			kinds["Stray"], kinds["Bogged"], kinds["Parched"] = stray(skeleton), bogged(skeleton), parched(skeleton)

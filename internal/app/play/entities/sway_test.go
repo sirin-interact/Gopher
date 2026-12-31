@@ -72,7 +72,7 @@ func TestShieldsStagger(t *testing.T) {
 	})
 }
 
-// TestWhoIsNotPushed: a player moves nobody whom other mobs do not move either.
+// TestWhoIsNotPushed: a player moves nobody whom other mobs do not move either. One without a will gets faster all the same.
 func TestWhoIsNotPushed(t *testing.T) {
 	cow := func(b *lab) *entity.Entity {
 		e, m := b.put("cow", 0.5, 64, 0.5)
@@ -84,32 +84,33 @@ func TestWhoIsNotPushed(t *testing.T) {
 		pushes int32
 		put    func(b *lab) *entity.Entity
 		moves  bool
+		gains  bool // speed, for when it may move again
 	}{
-		{"a cow", mostPushes, cow, true},
-		{"a cow when nobody pushes", 0, cow, false},
+		{"a cow", mostPushes, cow, true, true},
+		{"a cow when nobody pushes", 0, cow, false, false},
 		{"a cow without a will", mostPushes, func(b *lab) *entity.Entity {
 			e := cow(b)
 			e.Logic.(*Mob).Still = true
 			return e
-		}, false},
+		}, false, true},
 		{"a cow on a ladder", mostPushes, func(b *lab) *entity.Entity {
 			b.blocks.Fill(0, 64, -1, 0, 66, -1, "stone")
 			b.blocks.Fill(0, 64, 0, 0, 66, 0, "ladder[facing=south]")
 			return cow(b)
-		}, false},
+		}, false, false},
 		{"a creaking that somebody looks at", mostPushes, func(b *lab) *entity.Entity {
 			b.join("Bela", 0.5, 64, -4.5)
 			e, _, _ := b.creaking(0.5, 0.5, nil)
 			return e
-		}, false},
+		}, false, false},
 		{"a mannequin", mostPushes, func(b *lab) *entity.Entity {
 			e, _ := b.mannequin(b.t.(*testing.T), geom.Vec3{X: 0.5, Y: 64, Z: 0.5})
 			return e
-		}, true},
+		}, true, true},
 		{"a mannequin that stays", mostPushes, func(b *lab) *entity.Entity {
 			e, _ := b.mannequin(b.t.(*testing.T), geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, "immovable", int8(1))
 			return e
-		}, false},
+		}, false, false},
 	} {
 		t.Run(x.name, func(t *testing.T) {
 			b := newPackLab(t, "26.4.1", &testSky{})
@@ -121,7 +122,7 @@ func TestWhoIsNotPushed(t *testing.T) {
 			p.Abilities.Invulnerable = true
 			b.pass(40)
 			equal(t, "moves", between(e.Body.Pos, at) > 0.01, x.moves)
-			if v := e.Body.Vel; !x.moves && math.Hypot(v.X, v.Z) > 0 {
+			if v := e.Body.Vel; !x.moves && math.Hypot(v.X, v.Z) > 0 != x.gains {
 				t.Errorf("it has a speed of %v", v)
 			}
 		})

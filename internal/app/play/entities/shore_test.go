@@ -1124,6 +1124,7 @@ func TestTurtleLaysAtHome(t *testing.T) {
 
 func TestTurtleTakesAnotherNest(t *testing.T) {
 	b := newPackLab(t, "26.4.1", &testSky{})
+	b.soil(20)
 	b.blocks.Fill(2, 64, 2, 2, 65, 2, "sand") // too high
 	b.blocks.Fill(-6, 63, -3, -5, 63, -2, "sand")
 	for range 8 {

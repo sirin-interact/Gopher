@@ -64,8 +64,9 @@ func (x *deadVillager) draws(s *Entities) {
 	x.Job = registry.ID(s.rand.IntN(len(s.data.Reg[professions].Keys)))
 }
 
-func (x *deadVillager) load(s *Entities, e *entity.Entity, c *nbt.Compound) {
-	x.Villager.load(s, e, c)
+func (x *deadVillager) load(s *Entities, _ *entity.Entity, c *nbt.Compound) {
+	x.loadTrade(s, c)
+	x.gossip.load(c)
 	_, told := c.Compound("VillagerData")
 	if !told {
 		x.draws(s)
@@ -78,7 +79,8 @@ func (x *deadVillager) load(s *Entities, e *entity.Entity, c *nbt.Compound) {
 }
 
 func (x *deadVillager) save(s *Entities, c *nbt.Compound) {
-	x.Villager.save(s, c)
+	x.saveTrade(s, c)
+	x.gossip.save(c)
 	c.Delete("RestocksToday") // only those that sell have it
 	if len(x.rumors) == 0 {
 		c.Delete("Gossips")
@@ -132,10 +134,13 @@ func (x *deadVillager) inherits(_ *Entities, from *Mob) {
 	}
 }
 
-func (x *deadVillager) renewed(nature) nature { return x }
+func (x *deadVillager) renewed(*Entities, nature) nature { return x }
 
 func (x *Villager) cureTakes(o *Villager) {
-	*x = Villager{Type: o.Type, Job: o.Job, Trader: o.Trader, stocked: o.stocked, unread: o.unread, restocks: o.restocks, day: sometime, gossip: gossip{rumors: o.rumors}}
+	*x = Villager{
+		Type: o.Type, Job: o.Job, Trader: o.Trader, stocked: o.stocked, unread: o.unread, gossip: gossip{rumors: o.rumors},
+		stock: stocks{restocks: o.stock.restocks, day: sometime},
+	}
 	x.Trader.Traded, x.Trader.Changed = nil, nil
 }
 
