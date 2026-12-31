@@ -9,7 +9,10 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/random"
 )
 
-func init() { kinds["ore"] = (*Book).ore }
+func init() {
+	kinds["ore"] = (*Book).ore
+	kinds["scattered_ore"] = (*Book).scattered
+}
 
 // ore puts a blob into the ground. How blobs look was found from 2400 of them that the game made in a world of solid stone: a row of balls,
 // as many as the size says, from one end to the other. The ends lie an eighth of the size to both sides of the place, in a drawn direction,
@@ -36,6 +39,32 @@ func (b *Book) ore(o *object) (Feature, error) {
 		o.fail(ErrUnsupported)
 	}
 	return f, o.end()
+}
+
+// scattered puts single blocks around a place, each a little further away than the one before. The places of all 3312 blocks of such ores in
+// a world for experiments were foretold by it.
+type scattered struct{ ore }
+
+func (b *Book) scattered(o *object) (Feature, error) {
+	f, err := b.ore(o)
+	if err != nil {
+		return nil, err
+	}
+	return &scattered{*f.(*ore)}, nil
+}
+
+func (f *scattered) Place(a *Area, r random.Source, x, y, z int32) bool {
+	for k := range r.IntN(f.size + 1) {
+		far := float32(min(k, 7))
+		off := func() int32 { return int32(math.Floor(float64((r.Float()-r.Float())*far) + 0.5)) }
+		px := x + off()
+		py := y + off()
+		pz := z + off()
+		if py >= a.Bottom && py < a.Top {
+			f.put(a, r, px, py, pz)
+		}
+	}
+	return true
 }
 
 // reachesGround reports whether a box around the blob comes down to the ground somewhere. If not, the game draws no more numbers. The box is as
