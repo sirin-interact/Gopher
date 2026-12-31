@@ -14,6 +14,7 @@ type Turning struct {
 
 	soaks bool   // water counts
 	saved string // name of Turns in the files
+	lance
 }
 
 const (

@@ -96,7 +96,7 @@ func (s *Entities) Breed(e *entity.Entity) bool { return s.court(e, nil) }
 // court is Breed by a player with a meal.
 func (s *Entities) court(e *entity.Entity, costs *price) bool {
 	m, ok := e.Logic.(*Mob)
-	if !ok || !alive(e) || m.Dead() || m.kind == nil || !m.kind.breeds || m.Growth != 0 || m.Love > 0 {
+	if !ok || !alive(e) || m.Dead() || m.kind == nil || !m.kind.breeds && !m.kind.woos || m.Growth != 0 || m.Love > 0 {
 		return false
 	}
 	var p *Player

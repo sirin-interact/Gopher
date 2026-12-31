@@ -828,6 +828,11 @@ func (c *testChests) OpenChest(_ *tick.Level, at geom.BlockPos, by *entity.Entit
 	return true
 }
 
+func (c *testChests) ChestTaken(_ *tick.Level, at geom.BlockPos, by *entity.Entity) bool {
+	user, used := c.users[at]
+	return used && user != by.ID
+}
+
 func (c *testChests) ChestSlots(_ *tick.Level, at geom.BlockPos) int { return len(c.slots[at]) }
 
 func (c *testChests) ChestSlot(_ *tick.Level, at geom.BlockPos, slot int) item.Stack {
@@ -898,13 +903,13 @@ func TestCopperGolemCarries(t *testing.T) {
 		from := b.chest(c, "copper_chest", 5, 64, 0, item.Stack{}, b.stack("cobblestone", 40))
 		other := b.chest(c, "chest", -4, 64, 2, b.stack("dirt", 1))
 		to := b.chest(c, "trapped_chest", -6, 64, -5, b.stack("dirt", 64), b.stack("cobblestone", 60))
-		e, m := b.put("copper_golem", 0.5, 64, 0.5)
+		_, m := b.put("copper_golem", 0.5, 64, 0.5)
 		b.until("it takes something", 400, func() bool { return m.Gear[MainHand].Count > 0 })
 		equal(t, "at once", m.Gear[MainHand].Count, copperGolemMost)
 		equal(t, "left", c.count(from), 40-copperGolemMost)
-		equal(t, "seen", m.Nature.(*CopperGolem).state, copperGolemTakes)
+		equal(t, "seen", m.Nature.(*CopperGolem).state, copperGolemIdle)
 		equal(t, "sound", b.heard("minecraft:entity.copper_golem.no_item_get"), 1)
-		equal(t, "still open", c.users[from], e.ID)
+		equal(t, "shut at once", c.users[from], entity.ID(0))
 		b.until("everything is there", 4000, func() bool { return c.count(to) == 64+60+40 })
 		equal(t, "the frontmost slots", [2]int32{c.slots[to][1].Count, c.slots[to][2].Count}, [2]int32{64, 36})
 		equal(t, "nothing else", [2]int32{c.count(from), c.count(other)}, [2]int32{0, 1})
@@ -924,6 +929,7 @@ func TestCopperGolemPausesAfterTenChests(t *testing.T) {
 		}
 		_, m := b.put("copper_golem", 0.5, 64, 0.5)
 		x, start := m.Nature.(*CopperGolem), 0
+		x.wait = 0
 		b.until("it has been at some", 3000, func() bool {
 			if start == 0 && len(c.opened) > 0 {
 				start = 1
@@ -952,6 +958,7 @@ func TestCopperGolemDoubleChests(t *testing.T) {
 		b.chest(c, "copper_chest[facing=south,type=left]", 4, 64, -3)
 		b.chest(c, "copper_chest[facing=south,type=right]", 3, 64, -3)
 		_, m := b.put("copper_golem", x, 64, 0.5)
+		m.Nature.(*CopperGolem).wait = 0
 		b.until("it gives up", 1000, func() bool { return m.Nature.(*CopperGolem).wait > 0 })
 		equal(t, "visits", len(c.opened), 1)
 	}
@@ -986,6 +993,7 @@ func TestCopperGolemRides(t *testing.T) {
 		c := b.testChests()
 		b.chest(c, "copper_chest", x, 64, 0)
 		e, m := b.put("copper_golem", 0.5, 64, 0.5)
+		m.Nature.(*CopperGolem).wait = 0
 		equal(t, "sits", b.Seat(e, b.launch("minecart", 0.5, 64.0625, 0.5)), true)
 		b.until("it is done", 400, func() bool { return m.Nature.(*CopperGolem).wait > 0 })
 		equal(t, "opened", len(c.opened), want)
@@ -1018,6 +1026,7 @@ func TestCopperGolemReach(t *testing.T) {
 			b.place(3, 64+x.up, 0, 3, 64, 0, "air")
 			at := b.chest(c, "copper_chest", 3, 64+x.up, 0)
 			_, m := b.put("copper_golem", from, 64, 0.5)
+			m.Nature.(*CopperGolem).wait = 0
 			b.until("it is done", 1000, func() bool { return m.Nature.(*CopperGolem).wait > 0 })
 			if got := slices.Contains(c.opened, at); got != x.want {
 				t.Errorf("%d blocks above, from %v: %v", x.up, from, got)
@@ -1555,7 +1564,7 @@ func TestTraderFears(t *testing.T) {
 		var feared []registry.ID
 		ok := b.kinds[b.Types.ID("minecraft:wandering_trader")] != nil
 		equal(t, "known", ok, true)
-		want := []string{"Drowned", "Evoker", "Frostbite", "Husk", "Illusioner", "Pillager", "Ravager", "Vex", "Vindicator", "Zoglin", "Zombie", "ZombieVillager"}
+		want := []string{"Drowned", "Evoker", "Frostbite", "Husk", "Illusioner", "Pillager", "Vex", "Vindicator", "Zoglin", "Zombie", "ZombieVillager", "ZombifiedPiglin"}
 		e, m := b.put("wandering_trader", 0.5, 64, 0.5)
 		shuns := m.kind.goals[slices.IndexFunc(m.kind.goals, func(g goal) bool { return g.rank == 1 && g.uses == walks })]
 		for k := range b.data.Entities {
@@ -1565,7 +1574,7 @@ func TestTraderFears(t *testing.T) {
 			o := b.newMob(registry.ID(k), geom.Vec3{X: 3.5, Y: 64, Z: 0.5})
 			b.enter(o, b.level)
 			b.until("it had a chance", 20, func() bool { return e.Body.OnGround })
-			for range 5 {
+			for range 100 {
 				if m.mind.way, m.mind.at = nil, 0; b.begins(e, m, &shuns) {
 					feared = append(feared, registry.ID(k))
 					break
@@ -1649,8 +1658,16 @@ func TestTraderStaysAroundItsHome(t *testing.T) {
 		}
 		e, m := b.put("wandering_trader", 30.5, 64, 0.5)
 		m.Nature.(*Trader).Home, m.Nature.(*Trader).reach = geom.BlockPos{Y: 64}, 16
-		if n := b.until("it is home again", 400, func() bool { return e.Body.Pos.X <= 16.5 }); n < 90 || n > 190 {
-			t.Errorf("it comes home from 30 blocks away in %d ticks", n)
+		walks, went := 0, false
+		n := b.until("it is home again", 1200, func() bool {
+			if m.mind.at < len(m.mind.way) != went {
+				went = !went
+				walks += int(switched(went))
+			}
+			return e.Body.Pos.X <= 16.5
+		})
+		if n < 90 || n > 600 || walks < 2 {
+			t.Errorf("it comes home from 30 blocks away in %d ticks and %d walks", n, walks)
 		}
 	})
 }

@@ -78,6 +78,7 @@ type hooks struct {
 	flings bool      // its hit throws others in a way of its own
 	alert  bool      // reconsiders its goals in every tick
 	ghasts bool      // hunts ghasts, too
+	rush   float64   // the pace of one with a spear who rides on it, 0 for 1
 	hurry  float64   // how much faster its babies are, as a share
 	soft   float32   // damage of a fall that it does not feel
 	nods   float32   // degrees per tick by which its head gets level again, of those that look straight up and down
@@ -106,6 +107,7 @@ type hooks struct {
 	exempt bool      // fills no limit while stays holds, unlike most
 	mute   bool      // makes no sound when it is fed
 	even   bool      // eats at a steady pitch
+	stunts bool      // its young ones stay as old as they are
 	shrill bool      // small ones eat at a higher pitch
 	smacks bool      // its meal is heard twice, and goes along with it
 	fooled key.Key   // a head whose wearers it notices only from half as far
