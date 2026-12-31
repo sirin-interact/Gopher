@@ -10,6 +10,8 @@ import (
 	"syscall"
 )
 
+const killedCode = 128 + int(syscall.SIGKILL)
+
 func exitOf(s *os.ProcessState) Exit {
 	if w, ok := s.Sys().(syscall.WaitStatus); ok && w.Signaled() {
 		return Exit{Code: 128 + int(w.Signal()), Signal: w.Signal().String()}
