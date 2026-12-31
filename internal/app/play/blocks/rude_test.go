@@ -36,8 +36,11 @@ func (x *rude) hears(what string, at Place, by *entity.Entity) bool {
 	if by != nil && x.asked != nil {
 		x.asked(what, by)
 	}
-	if x.busy || x.do == nil {
+	if x.busy {
 		return true
+	}
+	if x.do == nil {
+		return !x.refuses
 	}
 	x.busy = true
 	x.do(what, at, by)
@@ -637,11 +640,12 @@ func blockIsAnotherOne(t *testing.T, d *registry.Data) {
 			s.put(block.Next(beside, geom.West), "redstone_block")
 			s.run(5)
 		}},
-		"piston below a torch": {"piston[facing=up]", "Ousting", func(s *scene, _ *builder, _ *rude) {
-			s.raw(above, "torch")
+		"piston below a stone and a torch": {"piston[facing=up]", "Ousting", func(s *scene, _ *builder, _ *rude) {
+			s.raw(above, "stone")
+			s.raw(block.Next(above, geom.Up), "torch")
 			s.put(beside, "redstone_block")
 			s.run(5)
-			s.expect(above, "air")
+			s.expect(above, "stone")
 		}},
 		"gold between a piston and a torch": {"gold_block", "Ousting", func(s *scene, _ *builder, _ *rude) {
 			s.raw(block.Next(at, geom.East), "torch")
@@ -950,6 +954,9 @@ func TestSentAwayByTheFirstBlock(t *testing.T) {
 					s.send(e, other)
 				} else {
 					e.Body.Pos.X += 100
+				}
+				x.do = func(what string, _ Place, _ *entity.Entity) {
+					t.Errorf("%s, another level %v: a word about %s although it has gone", c.when, c.level, what)
 				}
 			})
 			if s.b.Inside(s.l.Level, e); s.crowd.portals != c.portals {
