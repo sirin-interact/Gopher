@@ -124,7 +124,7 @@ func (h *Bobber) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Inte
 // arrives is what a way does to the look and the speed of a bobber.
 func (h *Bobber) arrives(b *entity.Body, c entity.Contact) {
 	to := heading(b.Vel)
-	b.Rot, b.HeadYaw = geom.Rot{Yaw: lerpAngle(b.Rot.Yaw, to.Yaw), Pitch: lerpAngle(b.Rot.Pitch, to.Pitch)}, 0 // clients hear of no head
+	b.Rot, b.HeadYaw = geom.Rot{Yaw: lerpAngle(b.Rot.Yaw, to.Yaw, turnShare), Pitch: lerpAngle(b.Rot.Pitch, to.Pitch, turnShare)}, 0 // clients hear of no head
 	if (c.X || c.Y || c.Z) && !h.swims {
 		b.Vel = geom.Vec3{}
 	}

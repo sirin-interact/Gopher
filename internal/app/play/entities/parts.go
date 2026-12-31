@@ -8,8 +8,11 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
 
-// clears reports whether a projectile flies through an end crystal, as fireballs and wind charges do.
+// clears reports whether a projectile flies through an end crystal, as fireballs and wind charges do, or bullets through each other.
 func (f *flight) clears(o *entity.Entity) bool {
+	if x, ok := o.Logic.(*Projectile); ok {
+		return f.steers != nil && x.flight.steers != nil
+	}
 	_, ok := o.Logic.(*Crystal)
 	return ok && (f.burns || f.harm == "minecraft:wind_charge")
 }

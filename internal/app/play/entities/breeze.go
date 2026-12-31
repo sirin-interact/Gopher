@@ -149,10 +149,14 @@ func breezePoses(s *Entities, e *entity.Entity, _ *Mob, d *deed) {
 	}
 }
 
-// breezeCharges is heard where the breeze is, also when it moves.
 func breezeCharges(s *Entities, e *entity.Entity, m *Mob, d *deed) {
-	const name key.Key = "minecraft:entity.breeze.charge"
-	if breezePoses(s, e, m, d); e.Meta[s.known.silent] != true {
+	breezePoses(s, e, m, d)
+	s.breezeSings(e, "minecraft:entity.breeze.charge")
+}
+
+// breezeSings plays a sound that follows a breeze.
+func (s *Entities) breezeSings(e *entity.Entity, name key.Key) {
+	if e.Meta[s.known.silent] != true {
 		s.env.Audience.Near(s.Level(e), e.Body.Pos, soundReach, nil, &out.Sound{
 			ID: s.data.ID(sounds, name), Name: name, Range: -1, Source: s.sourceOf(e), At: e.Body.Pos, Entity: int32(e.ID), Volume: 1, Pitch: 1, Seed: s.rand.Int64(),
 		})
@@ -420,10 +424,7 @@ func breezeDeflects(s *Entities, e *entity.Entity, m *Mob, shot *entity.Entity, 
 	if class := s.Types.Info(shot.Type).Class; class == "WindCharge" || class == "BreezeWindCharge" || !s.data.Tagged(entityTypes, breezeWary, e.Type) {
 		return false
 	}
-	if x.prey == e.ID {
-		shulkerBulletAims(shot, x, x.shooter, x.Owner)
-	}
-	s.play(e, "minecraft:entity.breeze.deflect", 1, 1, true)
+	s.breezeSings(e, "minecraft:entity.breeze.deflect")
 	return comesBack(s, e, m, shot, x)
 }
 
