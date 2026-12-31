@@ -59,7 +59,7 @@ func (b bot) state(p geom.BlockPos) string {
 // takes brings a player to a place.
 func (r *running) takes(b bot, to geom.BlockPos) {
 	r.Helper()
-	at := geom.Vec3{X: float64(to.X) + 0.5, Y: float64(to.Y), Z: float64(to.Z) + 0.5}
+	at := to.Foot()
 	r.command(fmt.Sprintf("minecraft:tp %s %.1f %d %.1f", b.Name(), at.X, to.Y, at.Z))
 	b.arrives(at)
 }

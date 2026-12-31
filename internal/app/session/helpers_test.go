@@ -283,7 +283,7 @@ func (c *commands) Run(p *Player, line string) {
 }
 func (c *commands) Suggest(_ *Player, line string) (int, []out.Suggestion) {
 	c.suggests = append(c.suggests, line)
-	return units(line[:strings.LastIndexByte(line, ' ')+1]), []out.Suggestion{{Text: "built-in"}}
+	return text.Units(line[:strings.LastIndexByte(line, ' ')+1]), []out.Suggestion{{Text: "built-in"}}
 }
 func (c *commands) Tree(*Player) *out.Commands { return &out.Commands{} }
 

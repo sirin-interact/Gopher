@@ -39,7 +39,7 @@ func deadPiglins() *species {
 	told := netherHolds(2) // gives way to striking back at others, and otherwise lasts for good
 	told.stay = func(t *thought) bool { return t.prey() != nil }
 	k := monster("zombified_piglin", []goal{told, deadPiglinStrikesBack(1), deadPiglinRages(2)}, []goal{
-		swipes(2, func(t *thought) bool { return !t.hasLance() }, strikePause), charges(2, true), stroll(7, 1), battersAtOnce(1),
+		swipes(2, lanceless, strikePause), charges(2, true), stroll(7, 1), battersAtOnce(1),
 	})
 	k.gills = true
 	k.nature = func() nature { return &DeadPiglin{Fury: Fury{Until: calm}} }
@@ -70,7 +70,7 @@ func (x *DeadPiglin) load(s *Entities, _ *entity.Entity, c *nbt.Compound) {
 	if _, known := c.Get("anger_end_time"); !known {
 		x.older = number(c, "AngerTime", 0)
 		if v, ok := c.Get("AngryAt"); ok && x.older > 0 {
-			x.At, _ = uuidOf(v)
+			x.At, _ = entity.ReadUUID(v)
 		}
 	}
 }
@@ -131,7 +131,7 @@ func livesAsDeadPiglin(t *thought) {
 	}
 	if x.growls > 0 {
 		if x.growls--; x.growls == 0 {
-			t.plan(deed{do: netherCalls, name: "angry"})
+			t.plan(deed{do: callsOut, name: "angry"})
 		}
 	}
 	if x.Until != calm && !raging {
@@ -235,8 +235,8 @@ func deadPiglinRages(rank int8) goal {
 		if !x.anyone {
 			return false
 		}
-		for _, p := range t.w.room.players {
-			if near(p.Entity) {
+		for _, g := range t.w.humans(t.sight()) {
+			if p := t.w.room.players[g.who]; near(p.Entity) {
 				t.aim(p.Entity, AtPlayer)
 				return true
 			}

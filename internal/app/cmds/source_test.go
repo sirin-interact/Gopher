@@ -40,7 +40,7 @@ func TestBecome(t *testing.T) {
 	cow := g.spawn(0, 0, 7, 8, 9)
 	cow.Extra = compound(`{CustomName:"Bessie"}`)
 	src := PlayerSource(alice, g.levels[0])
-	src.Rot = geom.Rot{Yaw: 90}
+	src.Rot, src.eyes = geom.Rot{Yaw: 90}, true
 
 	c.Run(src, "as Bessie spy 1")
 	s := seen.ran[0]

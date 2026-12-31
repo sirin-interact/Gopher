@@ -29,7 +29,7 @@ public final class LiveChecks {
     private static final List<Class<?>> GROUPS = List.of(WorldChecks.class, TerrainChecks.class, StateChecks.class, EntityChecks.class,
             PlayerChecks.class, BoardChecks.class, InventoryChecks.class, TradeChecks.class, ProgressChecks.class, ShownChecks.class, GuestChecks.class,
             PlaceChecks.class, ScheduleChecks.class, EventChecks.class, CoverageChecks.class,
-            CostChecks.class);
+            MapChecks.class, TripChecks.class, CostChecks.class);
 
     static HostRuntime runtime;
     static MemoryCore core;

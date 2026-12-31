@@ -223,7 +223,8 @@ func TestSkeletonHorsesAreTraps(t *testing.T) {
 			if len(horses) != 1 {
 				t.Fatalf("%d horses", len(horses))
 			}
-			if saved := b.Save(horses[0]); !saved.Has(savedTrap) {
+			saved := b.Save(horses[0])
+			if on, _ := saved.Bool(savedTrap); !on {
 				t.Errorf("it saves %s", nbt.Format(saved))
 			}
 			b.join("Anna", 20.5, 64, 0.5)
@@ -231,7 +232,7 @@ func TestSkeletonHorsesAreTraps(t *testing.T) {
 				t.Fatal("it springs although nobody is near")
 			}
 			b.join("Bert", 8.5, 64, 0.5)
-			b.pass(2 * trapEvery)
+			b.pass(2)
 			riders := 0
 			for _, e := range b.byClass("Skeleton") {
 				if e.Vehicle != 0 {
@@ -241,7 +242,7 @@ func TestSkeletonHorsesAreTraps(t *testing.T) {
 			if len(b.byClass("SkeletonHorse")) != 1+trapOthers || riders != 1+trapOthers {
 				t.Errorf("%d horses and %d riders", len(b.byClass("SkeletonHorse")), riders)
 			}
-			if b.pass(2 * trapEvery); len(b.byClass("SkeletonHorse")) != 1+trapOthers {
+			if b.pass(2); len(b.byClass("SkeletonHorse")) != 1+trapOthers {
 				t.Error("it springs twice")
 			}
 		})

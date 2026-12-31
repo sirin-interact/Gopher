@@ -24,9 +24,6 @@ const (
 	Guarding Reason = "VILLAGE_DEFENSE"
 )
 
-// calls is when a villager calls for a golem.
-type calls struct{}
-
 // calling lets villagers call for an iron golem.
 func calling() villagerPart {
 	return villagerPart{goals: []goal{villagerReturns(6)}, act: looksOut, talks: func(s *Entities, e, _ *entity.Entity) { s.callGolem(e, golemGossip) }}
@@ -125,7 +122,7 @@ func (s *Entities) roomForGolem(r *room, p geom.BlockPos, below registry.State, 
 	for up := range int32(3) {
 		state, _ := r.Blocks.Get(geom.BlockPos{X: p.X, Y: p.Y + up, Z: p.Z})
 		x := &s.data.States[state]
-		wet := s.data.Fluids[x.Fluid].Amount > 0 && (up > 0 || !s.data.Tagged("minecraft:fluid", "minecraft:water", s.data.Fluids[x.Fluid].Fluid))
+		wet := s.data.Fluids[x.Fluid].Amount > 0 && (up > 0 || !s.shapes.Water(state))
 		if wet || x.Flags&(registry.FullCollision|registry.SignalSource) != 0 || s.data.Tagged(blocks, "minecraft:prevent_mob_spawning_inside", x.Block) {
 			return false
 		}

@@ -1,10 +1,9 @@
 package gopher.value.registry;
 
 import gopher.boot.HostContext;
-import gopher.boot.launch.ApiLoader;
-import gopher.boot.pack.PackTables;
 import gopher.boot.registry.Element;
 import gopher.value.ApiSignatures;
+import gopher.value.Columns;
 import gopher.value.Values;
 import gopher.value.block.BlockForms;
 import gopher.value.component.ComponentShapes;
@@ -12,6 +11,7 @@ import gopher.value.data.Elements;
 import gopher.value.data.EntryValues;
 import gopher.value.data.EnumForms;
 import io.papermc.paper.world.WorldClock;
+import java.util.Map;
 import java.util.OptionalInt;
 import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.Component;
@@ -52,19 +52,21 @@ public final class ElementKinds {
     }
 
     public static final class Attributes {
-        private static final PackTables.Table TABLE = Definitions.table("attribute");
+        private static final Columns TABLE = Definitions.table("attribute");
+        private static final double[] DEFAULTS = TABLE.doubles("default");
+        private static final String[] SENTIMENTS = TABLE.strings("sentiment", null);
 
         private Attributes() {}
 
         public static double getDefaultValue(Object self) {
             int row = Definitions.row(TABLE, self);
-            return row < 0 ? 0 : TABLE.doubles("default")[row];
+            return row < 0 ? 0 : DEFAULTS[row];
         }
 
         public static Attribute.Sentiment getSentiment(Object self) {
             int row = Definitions.row(TABLE, self);
             return row < 0 ? Attribute.Sentiment.NEUTRAL
-                    : EnumForms.find(Attribute.Sentiment.class, TABLE.strings("sentiment")[row]);
+                    : EnumForms.find(Attribute.Sentiment.class, SENTIMENTS[row]);
         }
 
         public static String translationKey(Object self) {
@@ -194,23 +196,27 @@ public final class ElementKinds {
     }
 
     public static final class GameEvents {
-        private static final PackTables.Table TABLE = Definitions.table("game_event");
+        private static final Columns TABLE = Definitions.table("game_event");
+        private static final int[] RANGES = TABLE.ints("radius");
+        private static final int[] LEVELS = TABLE.ints("vibration_frequency");
 
         private GameEvents() {}
 
         public static int getRange(Object self) {
             int row = Definitions.row(TABLE, self);
-            return row < 0 ? 0 : TABLE.ints("radius")[row];
+            return row < 0 ? 0 : RANGES[row];
         }
 
         public static int getVibrationLevel(Object self) {
             int row = Definitions.row(TABLE, self);
-            return row < 0 ? 0 : TABLE.ints("vibration_frequency")[row];
+            return row < 0 ? 0 : LEVELS[row];
         }
     }
 
     public static final class GameRules {
-        private static final PackTables.Table TABLE = Definitions.table("game_rule");
+        private static final Columns TABLE = Definitions.table("game_rule");
+        private static final String[] TYPES = TABLE.strings("type", null);
+        private static final int[] DEFAULTS = TABLE.ints("default");
 
         private GameRules() {}
 
@@ -220,7 +226,7 @@ public final class ElementKinds {
 
         private static boolean isBoolean(Object self) {
             int row = Definitions.row(TABLE, self);
-            return row < 0 || TABLE.strings("type")[row].equals("boolean");
+            return row < 0 || TYPES[row].equals("boolean");
         }
 
         public static Class<?> getType(Object self) {
@@ -229,7 +235,7 @@ public final class ElementKinds {
 
         public static Object getDefaultValue(Object self) {
             int row = Definitions.row(TABLE, self);
-            int value = row < 0 ? 0 : TABLE.ints("default")[row];
+            int value = row < 0 ? 0 : DEFAULTS[row];
             return isBoolean(self) ? (Object) (value != 0) : (Object) value;
         }
 
@@ -239,8 +245,8 @@ public final class ElementKinds {
     }
 
     public static final class Sounds {
-        private static final PackTables.Table TABLE = Definitions.table("sound_event");
-        private static final double[] RANGES = TABLE.rows() == 0 ? new double[0] : TABLE.doubles("fixed_range");
+        private static final Columns TABLE = Definitions.table("sound_event");
+        private static final double[] RANGES = TABLE.doubles("fixed_range");
 
         private Sounds() {}
 
@@ -277,7 +283,9 @@ public final class ElementKinds {
     }
 
     public static final class PlacesOfInterest {
-        private static final PackTables.Table TABLE = Definitions.table("poi_type");
+        private static final Columns TABLE = Definitions.table("poi_type");
+        private static final int[][] STATES = TABLE.intLists("states");
+        private static final int[] TICKETS = TABLE.ints("max_tickets");
 
         private PlacesOfInterest() {}
 
@@ -285,10 +293,8 @@ public final class ElementKinds {
             int row = Definitions.row(TABLE, self);
             int state = BlockForms.stateOf(block);
             if (row >= 0) {
-                int[] states = TABLE.ints("states");
-                int[] offsets = TABLE.offsets("states");
-                for (int i = offsets[row]; i < offsets[row + 1]; i++) {
-                    if (states[i] == state) {
+                for (int known : STATES[row]) {
+                    if (known == state) {
                         return true;
                     }
                 }
@@ -298,7 +304,7 @@ public final class ElementKinds {
 
         public static boolean hasOccupants(Object self) {
             int row = Definitions.row(TABLE, self);
-            return row >= 0 && TABLE.ints("max_tickets")[row] > 0;
+            return row >= 0 && TICKETS[row] > 0;
         }
     }
 
@@ -317,12 +323,13 @@ public final class ElementKinds {
     }
 
     public static final class MenuTypes {
+        private static final Map<String, String> VIEWS =
+                ApiSignatures.typeArguments(Values.current().host().loader(), MenuType.class.getName());
+
         private MenuTypes() {}
 
         public static Class<?> getInventoryViewClass(Object self) {
-            ApiLoader loader = Values.current().host().loader();
-            String view = ApiSignatures.typeArguments(loader, MenuType.class.getName())
-                    .getOrDefault(Element.of(self).key().getKey(), InventoryView.class.getName());
+            String view = VIEWS.getOrDefault(Element.of(self).key().getKey(), InventoryView.class.getName());
             return Values.current().host().synthesizer().load(view);
         }
 

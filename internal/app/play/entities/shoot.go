@@ -490,7 +490,7 @@ func (s *Entities) outOfEgg(e *entity.Entity, egg item.Stack) {
 		look = "minecraft:temperate"
 	}
 	m := e.Logic.(*Mob)
-	e.Extra.Put("variant", string(canonical(look)))
+	e.Extra.Put("variant", string(key.Full(look)))
 	if b := s.breeds[e.Type]; b != nil && len(b.voices) > 0 {
 		e.Extra.Put("sound_variant", "minecraft:classic")
 	}
@@ -618,7 +618,7 @@ func (x *Projectile) save(s *Entities, e *entity.Entity, c *nbt.Compound) {
 func (s *Entities) loadProjectile(e *entity.Entity, c *nbt.Compound) {
 	x := &Projectile{flight: s.flights[e.Type], dice: dice(s.rand.Uint64())}
 	id, _ := c.Get("Owner")
-	x.Owner, _ = uuidOf(id)
+	x.Owner, _ = entity.ReadUUID(id)
 	x.Fire = number(c, "Fire", 0)
 	name := "Item"
 	if x.flight.arrow {

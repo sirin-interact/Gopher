@@ -137,7 +137,7 @@ func (s *Entities) throwEye(p *Player, off bool, st item.Stack) bool {
 	if kind == registry.None || s.env.Seek == nil || p.seeks {
 		return false
 	}
-	r, eyes, way := s.roomOf(p.Entity), p.Body.Pos, direction(p.Body.Rot)
+	r, eyes, way := s.roomOf(p.Entity), p.Body.Pos, p.Body.Rot.Direction()
 	eyes.Y += float64(s.eye(p.Entity))
 	reach := p.Value(s.known.blockReach)
 	if hit, ok := r.space.Trace(eyes, plus(eyes, overlay(way, reach, reach, reach))); ok {
@@ -163,7 +163,7 @@ func (s *Entities) launchEye(p *Player, slot int, kind registry.ID, st item.Stac
 	e.Body.Pos.Y += float64(p.Body.Size.Height) / 2
 	e.Next = e.Body
 	s.loadEye(e, nbt.NewCompound().Put("Item", s.env.Items.Encode(st.WithCount(1))))
-	s.PointEye(e, geom.Vec3{X: float64(to.X), Y: float64(to.Y), Z: float64(to.Z)}, true)
+	s.PointEye(e, to.Corner(), true)
 	if !s.bring(&price{p, slot, st}, e, s.Level(p.Entity), ByDefault) {
 		return
 	}

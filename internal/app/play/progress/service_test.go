@@ -405,7 +405,7 @@ func TestPackFiles(t *testing.T) {
 		if d.Version.Protocol < 775 {
 			where = ""
 		}
-		file := filepath.Join(dir, where, "advancements", store.FormatUUID(id)+".json")
+		file := filepath.Join(dir, where, "advancements", entity.UUID(id).String()+".json")
 		day := func(n int) string {
 			return time.Date(2024, 5, n, 15, 59, 41, 0, time.Local).Format("2006-01-02 15:04:05 -0700")
 		}

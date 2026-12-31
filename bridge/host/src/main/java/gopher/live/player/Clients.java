@@ -18,7 +18,8 @@ import org.bukkit.event.player.PlayerResourcePackStatusEvent;
 
 /** What the client of a player tells, and what it is asked to do or to show in its own windows. */
 public final class Clients {
-    private static final PlayerResourcePackStatusEvent.Status[] PACKS = Enums.table(
+    /** In the order of the core. */
+    public static final PlayerResourcePackStatusEvent.Status[] PACKS = Enums.table(
             PlayerResourcePackStatusEvent.Status.class, PackStatus.values(), PlayerResourcePackStatusEvent.Status.DECLINED);
     private static final int MILLIS_PER_TICK = 50;
     private static final int ADD = 0;
@@ -102,7 +103,7 @@ public final class Clients {
     // ---- idle players ----
 
     public static Duration getIdleDuration(HostPlayer self) {
-        return Duration.ofMillis(self.field("idle") instanceof Number ticks ? ticks.longValue() * MILLIS_PER_TICK : 0);
+        return Duration.ofMillis(self.longInteger("idle", 0) * MILLIS_PER_TICK);
     }
 
     public static void resetIdleDuration(HostPlayer self) {
@@ -110,7 +111,7 @@ public final class Clients {
     }
 
     public static boolean hasSeenWinScreen(HostPlayer self) {
-        return self.field("seenCredits") instanceof Number seen && seen.intValue() != 0;
+        return self.flag("seenCredits", false);
     }
 
     public static void setHasSeenWinScreen(HostPlayer self, boolean seen) {

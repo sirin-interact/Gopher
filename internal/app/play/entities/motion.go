@@ -33,10 +33,12 @@ type worker struct {
 	guards []geom.Vec3    // players who keep what is in the region at hand awake
 	near   []human        // players around that region
 	every  bool           // near is not known
+	said   sayings        // what holds in all of that region
 	tired  [][Herds]int32 // that wanted to wake up in this tick, by level index
 
 	places []places.Place  // that somebody looks at
 	spare  []geom.BlockPos // the room of a way that nobody goes
+	gone   []geom.BlockPos // the way that somebody has just gone to its end
 
 	around, close []flock // players near the region and the chunk where beings appear
 

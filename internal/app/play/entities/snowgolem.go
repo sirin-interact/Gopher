@@ -25,7 +25,6 @@ const (
 	snowGolemHeat   = 1   // damage per tick
 	snowGolemWet    = 1
 	snowGolemFeet   = 0.25 // blocks from its middle where it leaves snow
-	snowGolemRest   = 20   // ticks between two looks at the ground while it stands
 	snowGolemHead   = 16   // bit of its flags
 
 	snowGolemTable = "minecraft:shearing/snow_golem"
@@ -48,7 +47,7 @@ func snowGolem(prey *[]registry.ID, land *snowGolemLand) *species {
 	return &species{
 		goals: []goal{snowGolemThrows(1), stroll(5, 1), watches(6, 6), glances(7)},
 		hunts: []goal{huntsAny(1, snowGolemOdds, prey, nil)},
-		costs: path.Plain, voice: "snow_golem", loud: 1, calls: 120, act: snowGolemActs,
+		costs: path.Plain, voice: "snow_golem", loud: 1, calls: 120, ever: snowGolemActs,
 		nature: func() nature { return &SnowGolem{Pumpkin: true, land: land} },
 		hooks:  hooks{shears: snowGolemShorn},
 	}
@@ -91,21 +90,19 @@ func (g *snowGolemLand) read(s *Entities) {
 	}
 }
 
+// snowGolemActs hurts it where it is too warm or wet, and leaves snow where it is.
 func snowGolemActs(t *thought) {
 	g, at := t.m.Nature.(*SnowGolem).land, blockAt(t.b.Pos)
-	if t.w.room.grants(t.w.s.says.melts, at) {
+	if t.grants(t.w.s.says.melts) {
 		t.hurt(onFire, snowGolemHeat)
 	}
 	if t.m.fluids.Water > 0 || t.w.s.rained(t.w.room, at) {
 		t.hurt(drowning, snowGolemWet)
 	}
-	if t.m.rest.now && (t.e.Age+int32(t.e.ID))%snowGolemRest != 0 {
-		return
-	}
 	from, to := blockAt(plus(t.b.Pos, geom.Vec3{X: -snowGolemFeet, Z: -snowGolemFeet})), blockAt(plus(t.b.Pos, geom.Vec3{X: snowGolemFeet, Z: snowGolemFeet}))
 	for x := from.X; x <= to.X; x++ {
 		for z := from.Z; z <= to.Z; z++ {
-			if p := (geom.BlockPos{X: x, Y: at.Y, Z: z}); g.lies(t.w.s, t.w.room, p) && t.w.s.rule(t.w.room.Level, "minecraft:mob_griefing") {
+			if p := (geom.BlockPos{X: x, Y: at.Y, Z: z}); t.w.room.griefs && g.lies(t.w.s, t.w.room, p) {
 				t.plan(deed{do: snowGolemSnows, at: middle(p)})
 			}
 		}

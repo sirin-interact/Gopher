@@ -134,13 +134,13 @@ func (o ops) EntityLaunch(id, kind int32, v geom.Vec3) (int32, error) {
 	where := a.locOf(e)
 	_, eye := a.game.Entities.Types.Size(e.Type, e.Body.Pose, meta[bool](e, a.known.kinds[e.Type].baby))
 	where.Y += float64(eye) - belowEyes
-	shot, err := a.make(where, kind, nbt.NewCompound().Put("Owner", uuidInts(e.UUID)))
+	shot, err := a.make(where, kind, nbt.NewCompound().Put("Owner", e.UUID.Ints()))
 	if err != nil {
 		return nobody, err
 	}
 	if math.IsNaN(v.X) || math.IsNaN(v.Y) || math.IsNaN(v.Z) {
 		speed := cmp.Or(launchSpeeds[a.data.Entities[kind].Key], usualSpeed)
-		look := direction(e.Body.Rot)
+		look := e.Body.Rot.Direction()
 		v = geom.Vec3{X: look.X * speed, Y: look.Y * speed, Z: look.Z * speed}
 	}
 	if !finite(v.X, v.Y, v.Z) {
@@ -177,12 +177,6 @@ func (o ops) EntityTarget(id, target int32) error {
 		o.api.game.Entities.SetTarget(e, victim, entities.AimByPlugin)
 	}
 	return nil
-}
-
-// direction returns where somebody looks.
-func direction(r geom.Rot) geom.Vec3 {
-	yaw, pitch := float64(r.Yaw)*math.Pi/180, float64(r.Pitch)*math.Pi/180
-	return geom.Vec3{X: -math.Sin(yaw) * math.Cos(pitch), Y: -math.Sin(pitch), Z: math.Cos(yaw) * math.Cos(pitch)}
 }
 
 // add puts an entity into its level unless another plugin refuses or removes it. The chunk is loaded first, because an

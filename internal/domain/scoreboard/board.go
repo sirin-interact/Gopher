@@ -149,6 +149,7 @@ type Watcher interface {
 type Board struct {
 	watcher    Watcher
 	objectives []*Objective // in the order they were added
+	byName     map[string]*Objective
 	slots      [Slots]*Objective
 	teams      []*Team
 	teamByName map[string]*Team
@@ -157,19 +158,14 @@ type Board struct {
 }
 
 func New(w Watcher) *Board {
-	return &Board{watcher: w, teamByName: map[string]*Team{}, membership: map[string]*Team{}}
+	return &Board{watcher: w, byName: map[string]*Objective{}, teamByName: map[string]*Team{}, membership: map[string]*Team{}}
 }
 
 // Objectives must not be changed.
 func (b *Board) Objectives() []*Objective { return b.objectives }
 
-func (b *Board) Objective(name string) *Objective {
-	i := slices.IndexFunc(b.objectives, func(o *Objective) bool { return o.Name == name })
-	if i < 0 {
-		return nil
-	}
-	return b.objectives[i]
-}
+// Objective returns nil when there is none of this name.
+func (b *Board) Objective(name string) *Objective { return b.byName[name] }
 
 // Add returns nil when there is an objective of this name.
 func (b *Board) Add(o Objective) *Objective {
@@ -177,7 +173,7 @@ func (b *Board) Add(o Objective) *Objective {
 		return nil
 	}
 	o.scores, o.shown = map[string]*Score{}, 0
-	b.objectives = append(b.objectives, &o)
+	b.objectives, b.byName[o.Name] = append(b.objectives, &o), &o
 	return &o
 }
 
@@ -195,6 +191,9 @@ func (b *Board) Remove(o *Objective) {
 		}
 	}
 	b.objectives = slices.DeleteFunc(b.objectives, func(x *Objective) bool { return x == o })
+	if b.byName[o.Name] == o {
+		delete(b.byName, o.Name)
+	}
 	if o.Shown() {
 		o.shown = 0
 		b.watcher.ObjectiveChanged(o, Removed)

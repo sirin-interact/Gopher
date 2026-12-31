@@ -99,6 +99,8 @@ type flight struct {
 	kept                   bool                                                        // only who threw it can take it back
 	burns, large           bool                                                        // is a fireball, and one that others can hit
 	aloof                  bool                                                        // honey does not slow it down
+	piercing               bool                                                        // flies on through everybody it hits
+	late                   bool                                                        // slows down and falls after it moved
 	push                   float64                                                     // blocks per tick that it gains in every tick
 	harm                   key.Key                                                     // damage type when that is not the one of thrown things
 	fallback               key.Key                                                     // item when the saved form names none
@@ -170,7 +172,7 @@ const flightStep = 0.4 // blocks between two looks for a portal
 
 // gateAhead returns the place where a projectile gets into a portal in this tick.
 func (w *worker) gateAhead(from, speed geom.Vec3, height float64) (at geom.Vec3, ok bool) {
-	steps := math.Ceil(math.Sqrt(squared(speed)) / flightStep)
+	steps := math.Ceil(math.Sqrt(speed.Squared()) / flightStep)
 	last := blockAt(from)
 	state, _ := w.room.Blocks.Get(last)
 	flat := w.s.touches[w.s.data.States[state].Block].flat
@@ -262,8 +264,8 @@ func (x *Projectile) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.
 		x.flight.steers(w, e, x)
 	}
 	speed := b.Vel
-	if !x.flight.arrow {
-		if n := math.Sqrt(squared(b.Vel)); x.Push != 0 && n > tiny {
+	if !x.flight.arrow && !x.flight.late {
+		if n := math.Sqrt(b.Vel.Squared()); x.Push != 0 && n > tiny {
 			b.Vel = overlay(b.Vel, 1+x.Push/n, 1+x.Push/n, 1+x.Push/n)
 		}
 		b.Vel.Y -= weight
@@ -284,12 +286,16 @@ func (x *Projectile) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.
 	f := w.s.feel(w.space, newWay(b.Size, e.Body.Pos, b.Pos, speed), 0)
 	if x.flight.arrow {
 		if stops {
-			speed, b.Vel = b.Vel, geom.Vec3{}
+			b.Vel = geom.Vec3{}
 		} else {
 			f.brake(b)
 			b.Vel = overlay(b.Vel, drag, drag, drag)
 			b.Vel.Y -= weight
 		}
+	}
+	if x.flight.late {
+		b.Vel = overlay(b.Vel, drag, drag, drag)
+		b.Vel.Y -= weight
 	}
 	im, dry := w.space.Immerse(b, 0), !x.wet
 	im.Push(&b.Vel, r.fastLava, false)
@@ -377,7 +383,7 @@ func (x *Projectile) buried(w *worker, p geom.Vec3) bool {
 func (x *Projectile) turn(b *entity.Body, speed geom.Vec3) {
 	to, share := heading(speed), float32(turnShare)
 	if x.flight.push > 0 || x.flight.gusts || x.flight.steers != nil {
-		if squared(speed) == 0 {
+		if speed.Squared() == 0 {
 			return
 		}
 		to = geom.Rot{Yaw: 180 - to.Yaw, Pitch: -to.Pitch}
@@ -446,7 +452,7 @@ func (x *Projectile) fly(w *worker, e *entity.Entity, b *entity.Body, speed geom
 }
 
 // spent reports whether a projectile has hit as many beings as it goes through, and one more.
-func (x *Projectile) spent() bool { return len(x.struck) > int(max(x.Pierce, 0)) }
+func (x *Projectile) spent() bool { return len(x.struck) > int(max(x.Pierce, 0)) && !x.flight.piercing }
 
 func sign(v float64) float64 {
 	switch {
@@ -576,7 +582,7 @@ func (s *Entities) strikesAt(e *entity.Entity, x *Projectile, d impact) {
 			if s.Types.Info(e.Type).Class == "Snowball" && s.Types.Info(h.Entity.Type).Class == "Blaze" {
 				points = snowOnBlaze
 			} else if s.Types.Info(e.Type).Class == "IceBall" {
-				points = float32(math.Ceil(math.Sqrt(squared(d.speed)) * iceHurts))
+				points = float32(math.Ceil(math.Sqrt(d.speed.Squared()) * iceHurts))
 			}
 			s.Hurt(h.Entity, Source{Type: s.Damage(thrown).Type, By: s.shooterOf(e, x), Direct: e}, points)
 		}
@@ -589,7 +595,7 @@ func (s *Entities) strikesAt(e *entity.Entity, x *Projectile, d impact) {
 		if h.Entity == nil && s.in(r, e) && s.feeling != nil {
 			s.feeling.Strike(r.Level, h.Block, h.Face, h.At, e)
 		}
-		if s.in(r, e) {
+		if s.in(r, e) && (h.Entity == nil || !x.flight.piercing) {
 			if x.flight.harm == "" && !x.flight.breaks && !x.flight.whole {
 				s.show(e, &out.EntityStatus{ID: int32(e.ID), Code: s.known.death})
 			}

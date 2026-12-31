@@ -27,21 +27,9 @@ func leaf[T any](read func(any) (T, bool), hash func(T) uint32) shape {
 	}
 }
 
-// cut takes the fraction off a number. Entities round theirs down instead.
-func cut(v any) any {
-	switch x := v.(type) {
-	case bool:
-		return plain(x)
-	case float32:
-		return math.Trunc(float64(x))
-	case float64:
-		return math.Trunc(x)
-	}
-	return v
-}
-
-func readWhole(v any) (int64, bool) { return nbt.AsInt64(cut(v)) }
-func readInt(v any) (int32, bool)   { return nbt.AsInt32(cut(v)) }
+// Components cut the fractions of whole numbers. Entities round theirs down instead.
+func readWhole(v any) (int64, bool) { return nbt.AsInt64(nbt.Cut(Plain(v))) }
+func readInt(v any) (int32, bool)   { return nbt.AsInt32(nbt.Cut(Plain(v))) }
 
 func readByte(v any) (int8, bool) {
 	n, ok := readInt(v)
@@ -65,10 +53,7 @@ func readString(v any) (string, bool) {
 
 // Canonical adds the namespace that names may leave out.
 func Canonical(name string) string {
-	if strings.Contains(name, ":") || name == "" {
-		return name
-	}
-	return "minecraft:" + name
+	return string(key.Full(name))
 }
 
 func readName(v any) (string, bool) {
@@ -83,13 +68,13 @@ func readInts(v any) ([]int32, bool) {
 	if v, ok := v.([]int32); ok {
 		return v, true
 	}
-	n := length(v)
+	n := Length(v)
 	if n < 0 {
 		return nil, false
 	}
 	out := make([]int32, n)
 	for i := range out {
-		x, ok := readInt(element(v, i))
+		x, ok := readInt(Element(v, i))
 		if !ok {
 			return nil, false
 		}
@@ -149,7 +134,7 @@ func readColor(v any) (int32, bool) {
 	}
 	argb := uint32(0xFF)
 	for i := range l.Items {
-		f, ok := nbt.AsFloat64(element(l, i))
+		f, ok := nbt.AsFloat64(Element(l, i))
 		if !ok {
 			return 0, false
 		}
@@ -163,8 +148,8 @@ func readColor(v any) (int32, bool) {
 	return int32(argb), true
 }
 
-// length counts the elements of anything that is a list in saved data, or returns -1.
-func length(v any) int {
+// Length counts the elements of anything that is a list in saved data, or returns -1.
+func Length(v any) int {
 	switch v := v.(type) {
 	case *nbt.List:
 		return v.Len()
@@ -178,10 +163,11 @@ func length(v any) int {
 	return -1
 }
 
-func element(v any, i int) any {
+// Element returns one of the elements that Length counts, out of its wrapper if it has one.
+func Element(v any, i int) any {
 	switch v := v.(type) {
 	case *nbt.List:
-		return unwrap(v.Items[i])
+		return nbt.Unwrap(v.Items[i])
 	case []int32:
 		return v[i]
 	case []byte:
@@ -192,18 +178,8 @@ func element(v any, i int) any {
 	return nil
 }
 
-// unwrap undoes how lists with mixed kinds are saved.
-func unwrap(v any) any {
-	if c, ok := v.(*nbt.Compound); ok && c.Len() == 1 {
-		if x, ok := c.Get(""); ok {
-			return x
-		}
-	}
-	return v
-}
-
-// plain is the NBT form of a value inside a compound or list.
-func plain(v any) any {
+// Plain is the NBT form of a value inside a compound or list.
+func Plain(v any) any {
 	switch v := v.(type) {
 	case bool:
 		if v {
@@ -216,39 +192,24 @@ func plain(v any) any {
 	return v
 }
 
-// pack builds the list the game would save: elements are wrapped when kinds differ.
-func pack(items []any) any {
-	if len(items) == 0 {
-		return &nbt.List{}
-	}
-	mixed := false
-	first, _ := nbt.KindOf(plain(items[0]))
+// Pack builds the list the game would save: elements are wrapped when kinds differ.
+func Pack(items []any) any {
 	for i := range items {
-		items[i] = plain(items[i])
-		kind, _ := nbt.KindOf(items[i])
-		mixed = mixed || kind != first
+		items[i] = Plain(items[i])
 	}
-	if mixed {
-		for i, v := range items {
-			if _, ok := v.(*nbt.Compound); !ok {
-				items[i] = nbt.NewCompound().Put("", v)
-			}
-		}
-		return &nbt.List{Kind: nbt.CompoundKind, Items: items}
-	}
-	return &nbt.List{Kind: first, Items: items}
+	return nbt.Pack(items)
 }
 
 func listOf(elem shape) shape {
 	return func(v any, keep bool) (uint32, any, bool) {
-		n := length(v)
+		n := Length(v)
 		if n < 0 {
 			return 0, nil, false
 		}
 		sum := startNode(tagList)
 		var items []any
 		for i := range n {
-			h, x, ok := elem(element(v, i), keep)
+			h, x, ok := elem(Element(v, i), keep)
 			if !ok {
 				return 0, nil, false
 			}
@@ -259,7 +220,7 @@ func listOf(elem shape) shape {
 			}
 		}
 		if keep {
-			return 0, pack(items), true
+			return 0, Pack(items), true
 		}
 		return sum.u8(tagListEnd).sum(), nil, true
 	}
@@ -269,11 +230,11 @@ func listOf(elem shape) shape {
 func oneOrList(elem shape) shape {
 	list := listOf(elem)
 	return func(v any, keep bool) (uint32, any, bool) {
-		switch length(v) {
+		switch Length(v) {
 		case -1:
 			return elem(v, keep)
 		case 1:
-			return elem(element(v, 0), keep)
+			return elem(Element(v, 0), keep)
 		}
 		return list(v, keep)
 	}
@@ -300,7 +261,7 @@ func mapOf(rename func(string) string, value shape) shape {
 				return 0, nil, false
 			}
 			if keep {
-				exact.Put(k, plain(data))
+				exact.Put(k, Plain(data))
 			} else {
 				entries = append(entries, hashedEntry{hashString(k), h})
 			}
@@ -339,7 +300,7 @@ func unless(name string, s shape, fallback any) field {
 	if !ok || !fits {
 		panic("item: default of " + name + " does not fit its shape")
 	}
-	return field{name: name, shape: s, fallback: h, exact: plain(exact), omitted: true}
+	return field{name: name, shape: s, fallback: h, exact: Plain(exact), omitted: true}
 }
 
 // always is a field that is saved even when it was missing.
@@ -388,7 +349,7 @@ func record(fields ...field) shape {
 			if !ok {
 				return 0, nil, false
 			}
-			if data = plain(data); f.omitted && (keep && nbt.Equal(data, f.exact) || !keep && h == f.fallback) {
+			if data = Plain(data); f.omitted && (keep && nbt.Equal(data, f.exact) || !keep && h == f.fallback) {
 				continue
 			}
 			if keep {
@@ -480,7 +441,7 @@ func (c *Catalog) componentsShape(v any, keep bool) (uint32, any, bool) {
 			return 0, nil, false
 		}
 		if keep {
-			exact.Put(name, plain(data))
+			exact.Put(name, Plain(data))
 		} else {
 			entries = append(entries, hashedEntry{hashString(name), h})
 		}

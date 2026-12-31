@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
+	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
@@ -78,7 +79,7 @@ func TestBarsAreQuietWithoutNews(t *testing.T) {
 		p := b.join("Anna", at(0.5, 64, 0.5))
 		x := &bar{}
 		for range 20 {
-			x.show(b.s, b.land, p.Body.Pos, 10, 10, translate("entity.minecraft.wither"), 0.5)
+			x.show(b.s, b.land, p.Body.Pos, 10, 10, command.Translate("entity.minecraft.wither"), 0.5)
 			b.pass(1)
 		}
 		if told := p.Client.(*client).told; told != 1 {

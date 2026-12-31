@@ -184,21 +184,26 @@ final class EntityEvents {
         entity.setLastDamageCause(event);
         double[] now = new double[MODIFIERS.length];
         boolean changed = false;
-        boolean decided = false;
-        double rest = 0;
         for (int i = 0; i < now.length; i++) {
             if (event.isApplicable(MODIFIERS[i])) {
                 now[i] = event.getDamage(MODIFIERS[i]);
                 changed |= now[i] != was[i];
+            }
+        }
+        if (!changed) {
+            return;
+        }
+        boolean decided = false;
+        double rest = 0;
+        for (int i = 0; i < now.length; i++) {
+            if (event.isApplicable(MODIFIERS[i])) {
                 double due = i == 0 ? now[i] : shares.get(MODIFIERS[i]).apply(rest);
                 decided |= Math.abs(now[i] - due) > SAME;
                 rest += due;
             }
         }
-        if (changed) {
-            e.damage(event.getDamage());
-        }
-        if (changed && decided) { // otherwise the core counts them again, which is exact
+        e.damage(event.getDamage());
+        if (decided) { // otherwise the core counts them again, which is exact
             e.parts(now);
         }
     }

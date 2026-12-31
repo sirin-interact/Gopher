@@ -13,8 +13,6 @@ import com.destroystokyo.paper.event.entity.WitchThrowPotionEvent;
 import gopher.gen.Events;
 import gopher.value.item.Stacks;
 import io.papermc.paper.event.entity.PufferFishStateChangeEvent;
-import java.util.ArrayList;
-import java.util.List;
 import org.bukkit.entity.AreaEffectCloud;
 import org.bukkit.entity.DragonFireball;
 import org.bukkit.entity.EnderDragon;
@@ -93,11 +91,7 @@ final class ActEvents {
     }
 
     private static void splashed(Events.DragonBallHits e) {
-        List<LivingEntity> near = new ArrayList<>();
-        for (int id : e.near()) {
-            near.add(Wire.entity(id, LivingEntity.class));
-        }
-        EventBridge.call(e, new EnderDragonFireballHitEvent(
-                Wire.entity(e.id(), DragonFireball.class), near, Wire.entity(e.cloud(), AreaEffectCloud.class)));
+        EventBridge.call(e, new EnderDragonFireballHitEvent(Wire.entity(e.id(), DragonFireball.class),
+                Wire.entities(e.near(), LivingEntity.class), Wire.entity(e.cloud(), AreaEffectCloud.class)));
     }
 }

@@ -114,9 +114,9 @@ func (n *numbers) dress(c *world.Column, rest *nbt.Compound) (entities []*nbt.Co
 		switch name {
 		case "DataVersion", "xPos", "yPos", "zPos", "status", "Status", "sections", "Heightmaps", "InhabitedTime":
 		case "entities":
-			entities = compounds(v)
+			entities = nbt.Compounds(v)
 		case "block_entities":
-			for _, t := range compounds(v) {
+			for _, t := range nbt.Compounds(v) {
 				n.putBlockEntity(c, t)
 			}
 		case "block_ticks":
@@ -128,15 +128,6 @@ func (n *numbers) dress(c *world.Column, rest *nbt.Compound) (entities []*nbt.Co
 		}
 	}
 	return entities
-}
-
-func compounds(v any) (all []*nbt.Compound) {
-	if list, ok := v.(*nbt.List); ok && list.Kind == nbt.CompoundKind {
-		for _, item := range list.Items {
-			all = append(all, item.(*nbt.Compound))
-		}
-	}
-	return all
 }
 
 func position(t *nbt.Compound) (p geom.BlockPos) {
@@ -162,7 +153,7 @@ func (n *numbers) putBlockEntity(c *world.Column, t *nbt.Compound) {
 }
 
 func ticks(v any, r *registry.Registry) (all []world.ScheduledTick) {
-	for _, t := range compounds(v) {
+	for _, t := range nbt.Compounds(v) {
 		name, _ := t.String("i")
 		delay, _ := t.Int64("t")
 		priority, _ := t.Int64("p")

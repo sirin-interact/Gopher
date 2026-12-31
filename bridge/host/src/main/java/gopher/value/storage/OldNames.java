@@ -1,5 +1,6 @@
 package gopher.value.storage;
 
+import gopher.boot.pack.Pack;
 import java.util.Map;
 
 /** Items that got another name after 1.13. */
@@ -21,7 +22,7 @@ public final class OldNames {
 
     /** The present name of an item that a file of this data version names. */
     public static String item(String name, int version) {
-        String full = name == null || name.indexOf(':') >= 0 ? name : "minecraft:" + name;
+        String full = name == null ? null : Pack.qualified(name);
         Rename rename = full == null ? null : ITEMS.get(full);
         return rename == null || version >= rename.version ? full : rename.name;
     }

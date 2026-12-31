@@ -1,10 +1,7 @@
 package migrate
 
 import (
-	"bytes"
 	"context"
-	"crypto/rand"
-	"encoding/binary"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -16,11 +13,11 @@ import (
 	"strings"
 	"sync/atomic"
 
-	"github.com/klauspost/compress/gzip"
-
 	"github.com/sirin-interact/gopher/internal/adapter/anvil"
 	"github.com/sirin-interact/gopher/internal/adapter/store"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/platform/filesys"
 )
 
 const (
@@ -60,7 +57,7 @@ func (t *takeover) convert(ctx context.Context, w origin, files roots) (exchange
 		}
 	}
 	level := parts[""]
-	if t.Version.Data >= newFolders && (len(w.sides) > 0 || w.old && w.bukkit) {
+	if t.Version.Data >= store.NewFolders && (len(w.sides) > 0 || w.old && w.bukkit) {
 		p := paperWorld{dir: level, version: t.Version.Data}
 		if err := p.arrange(w, files, parts); err != nil {
 			return nil, nil, fmt.Errorf("arrange the files of the dimensions: %w", err)
@@ -193,7 +190,7 @@ func (t *takeover) setAside(dir string, files tree) error {
 		name := filepath.Join(dir, filepath.FromSlash(f.name))
 		if _, err := store.ReadNBT(name); err == nil || errors.Is(err, fs.ErrNotExist) {
 			continue
-		} else if renamed := store.Rename(name, name+"_damaged"); renamed != nil {
+		} else if renamed := filesys.Rename(name, name+"_damaged"); renamed != nil {
 			return renamed
 		} else {
 			t.Log.Warnf("Structures of old chunks may be incomplete, because %s is damaged: %v", f.path, err)
@@ -232,7 +229,7 @@ func versionOf(dir string) (int32, error) {
 }
 
 func playerFolder(dir string, version int32) string {
-	if version < newFolders {
+	if version < store.NewFolders {
 		return filepath.Join(dir, "playerdata")
 	}
 	return filepath.Join(dir, "players", "data")
@@ -279,16 +276,14 @@ func (t *takeover) upgradePlayer(ctx context.Context, name string) error {
 
 // writeNBT is for files that nobody relies on yet, so it does not wait for the device.
 func writeNBT(name string, root *nbt.Compound) error {
-	var b bytes.Buffer
-	w := gzip.NewWriter(&b)
-	_, err := w.Write(nbt.Encode(nil, "", root))
-	if err := errors.Join(err, w.Close()); err != nil {
+	content, err := store.PackNBT(root)
+	if err != nil {
 		return err
 	}
 	if err := os.MkdirAll(filepath.Dir(name), 0o755); err != nil {
 		return err
 	}
-	return os.WriteFile(name, b.Bytes(), 0o644)
+	return os.WriteFile(name, content, 0o644)
 }
 
 // paperWorld arranges a world as Paper has it since 26.1, where every dimension keeps rules, weather and more of its own.
@@ -297,8 +292,13 @@ type paperWorld struct {
 	version int32
 }
 
-// perDimension lists what vanilla has once for the whole server and Paper once for every dimension.
-var perDimension = []string{"game_rules", "scheduled_events", "wandering_trader", "weather", "world_clocks", "world_gen_settings"}
+// perDimension lists what vanilla has once for the whole server and Paper once for every dimension, without the namespace.
+var perDimension = func() (names []string) {
+	for _, name := range store.OncePerServer {
+		names = append(names, strings.TrimPrefix(string(name), "minecraft:"))
+	}
+	return names
+}()
 
 func (p paperWorld) path(name string) string { return filepath.Join(p.dir, filepath.FromSlash(name)) }
 
@@ -380,13 +380,13 @@ func (p paperWorld) gather(from, folder string, places []place, all bool) error 
 			}
 			placed[f.name] = true
 			to := p.path(path.Join(folder, place.to, rest))
-			if exists(to) {
+			if filesys.Exists(to) {
 				continue
 			}
 			if err := os.MkdirAll(filepath.Dir(to), 0o755); err != nil {
 				return err
 			}
-			if err := store.Rename(f.path, to); err != nil {
+			if err := filesys.Rename(f.path, to); err != nil {
 				return err
 			}
 		}
@@ -407,7 +407,7 @@ func belongsToServer(name string) bool {
 func (p paperWorld) describe(folder, from, ids string) error {
 	for _, name := range perDimension {
 		to := p.path(folder + "/" + savedFile(name))
-		if exists(to) {
+		if filesys.Exists(to) {
 			continue
 		}
 		content, err := os.ReadFile(p.path(savedFile(name)))
@@ -434,7 +434,7 @@ func (p paperWorld) describe(folder, from, ids string) error {
 	}
 	save := func(name string, data *nbt.Compound) error {
 		to := p.path(folder + "/data/paper/" + name + ".dat")
-		if exists(to) {
+		if filesys.Exists(to) {
 			return nil
 		}
 		return writeNBT(to, nbt.NewCompound().Put("DataVersion", p.version).Put("data", data))
@@ -474,15 +474,9 @@ func worldID(dir string) ([]int32, error) {
 		}
 	}
 	if len(id) != 16 {
-		id = make([]byte, 16)
-		_, _ = rand.Read(id) // never fails
-		id[6], id[8] = id[6]&0x0F|0x40, id[8]&0x3F|0x80
+		return entity.UUID(store.NewID()).Ints(), nil
 	}
-	words := make([]int32, 4)
-	for i := range words {
-		words[i] = int32(binary.BigEndian.Uint32(id[4*i:]))
-	}
-	return words, nil
+	return entity.UUID(id).Ints(), nil
 }
 
 // tidy removes what every dimension has now from where vanilla keeps it.
@@ -496,8 +490,8 @@ func (p paperWorld) tidy() error {
 		return err
 	}
 	const config = "paper-world.yml"
-	if to := p.path(overworld + "/" + config); exists(p.path(config)) && !exists(to) {
-		return store.Rename(p.path(config), to)
+	if to := p.path(overworld + "/" + config); filesys.Exists(p.path(config)) && !filesys.Exists(to) {
+		return filesys.Rename(p.path(config), to)
 	}
 	return nil
 }

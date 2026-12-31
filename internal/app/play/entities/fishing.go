@@ -91,13 +91,13 @@ func (s *Entities) cast(p *Player, off bool) bool {
 	SetFleeting(e, true)
 	e.Extra.Put("Owner", uuidInts(p.UUID))
 
-	eyes, ahead := p.Body.Pos, direction(geom.Rot{Yaw: p.Body.Rot.Yaw})
+	eyes, ahead := p.Body.Pos, geom.Rot{Yaw: p.Body.Rot.Yaw}.Direction()
 	eyes.Y += float64(s.eye(p.Entity))
 	b := &e.Body
 	b.Pos = plus(eyes, overlay(ahead, castGap, 0, castGap))
 	ahead.Y = min(max(-math.Tan(float64(p.Body.Rot.Pitch)*math.Pi/180), -castSteep), castSteep)
 	force := func() float64 {
-		return castForce/math.Sqrt(squared(ahead)) + castBoost + (s.rand.Float64()-s.rand.Float64())*castSpread
+		return castForce/math.Sqrt(ahead.Squared()) + castBoost + (s.rand.Float64()-s.rand.Float64())*castSpread
 	}
 	b.Vel = overlay(ahead, force(), force(), force())
 	b.Rot = heading(b.Vel)

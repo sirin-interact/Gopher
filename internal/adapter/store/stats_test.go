@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/port"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
 
@@ -20,7 +21,7 @@ func TestStatistics(t *testing.T) {
 		}
 		data := snbt(t, `{Pos:[1.0d,2.0d,3.0d],stats:{"minecraft:custom":{"minecraft:play_time":70000,"minecraft:deaths":2},"minecraft:mined":{"minecraft:stone":5}}}`)
 		must(t, p.Save(background, id, data))
-		file := filepath.Join(l.o.Dir, map[int32]string{4671: "stats", 5141: "players/stats"}[version], FormatUUID(id)+".json")
+		file := filepath.Join(l.o.Dir, map[int32]string{4671: "stats", 5141: "players/stats"}[version], entity.UUID(id).String()+".json")
 		content, err := os.ReadFile(file)
 		must(t, err)
 		want := `{"stats":{"minecraft:custom":{"minecraft:deaths":2,"minecraft:play_time":70000},"minecraft:mined":{"minecraft:stone":5}},"DataVersion":` + map[int32]string{4671: "4671", 5141: "5141"}[version] + `}`

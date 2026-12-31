@@ -101,7 +101,7 @@ func pandaKind(f *farmFinds) *species {
 	k.nature = func() nature { return &Panda{gene: pandaNormal} }
 	worried := func(t *thought) bool { return pandaIs(t, pandaWorried) }
 	k.goals = []goal{
-		staysAfloat(0), keepsSeat(neverCalm), pandaCowers(1), panics(1, 2), pandaBreeds(2, f), fights(3, 1.2, nil),
+		staysAfloat(0), keepsSeat(neverCalm), pandaCowers(1), panics(1, 2), pandaBreeds(2, f), fightsOn(3, 1.2, nil),
 		pandaDines(3), pandaNap(3), tempted(3, 1), onlyWhen(worried, shunsPlayers(4, 8, 2, 2, nil)),
 		farmRarely(10, onlyWhen(worried, shuns(4, "Monster", 4, 2, 2))), pandaTumble(4), followsParent(4, 1.25), watches(6, 6), glances(7), stroll(8, 1),
 	}
@@ -570,12 +570,7 @@ func pandaSwallows(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 }
 
 func (s *Entities) pandaEmpties(e *entity.Entity, m *Mob) {
-	s.dress(e, &m.Living, func(slot uint8) item.Stack {
-		if slot == MainHand {
-			return item.Stack{}
-		}
-		return m.Gear[slot]
-	})
+	s.rearm(e, m, MainHand, item.Stack{})
 }
 
 // pandaDrops makes a panda that gets up let go of its food.

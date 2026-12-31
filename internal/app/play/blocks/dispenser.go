@@ -21,7 +21,7 @@ const (
 )
 
 func updateDispenser(l *level, p pos, s state, _ registry.ID, _ bool) {
-	l.trigger(p, s, l.powered(p) || l.powered(block.Next(p, geom.Up)), 0)
+	l.trigger(p, s, l.powered(p) || l.powered(l.atop(p)), 0)
 }
 
 // trigger lets a block work once for every new signal.
@@ -370,24 +370,15 @@ func (d *dispensing) emptyBucket() bool {
 }
 
 func (d *dispensing) fillBucket() bool {
-	l, t, k := d.l, d.l.b.table, &d.l.b.known
+	l := d.l
 	s := l.get(d.front())
-	full, sound := k.waterBucket, l.b.sounds.BucketFill
-	switch {
-	case l.kind(s).is(powderSnow):
-		full, sound = k.snowBucket, l.b.sounds.BucketFillSnow
-	case !l.scooped(s):
+	full, sound, rest, ok := l.bucketful(s)
+	if !ok {
 		return false
-	case t.Liquid(s) == block.Lava:
-		full, sound = k.lavaBucket, l.b.sounds.BucketFillLava
-	}
-	rest := block.Air
-	if t.Is(s, block.Waterlogged) {
-		rest = t.Put(s, block.Waterlogged, false)
 	}
 	l.set(d.front(), rest, notify)
 	l.noiseAt(noise.FluidPickup, d.front(), nil, 0)
-	if full == k.snowBucket {
+	if l.kind(s).is(powderSnow) {
 		l.b.showBreak(l, d.front(), s, 0)
 	}
 	if !d.older() {
@@ -521,11 +512,7 @@ func (d *dispensing) placeBlock() bool {
 	if s = l.b.marked(s, d.stack); !l.free(at, s) || !l.setWith(at, s, notify, func() { l.imprint(at, d.stack, nil) }) {
 		return false
 	}
-	if now := l.get(at); l.kind(now) == l.kind(s) && l.kind(now).followed != nil {
-		l.kind(now).followed(l, at, now, c)
-	}
-	l.ownSound(at, s, placeSound, 0)
-	l.noiseAt(noise.BlockPlace, at, nil, s)
+	l.finishPlacing(c, s)
 	d.spend(item.Stack{})
 	d.sound(true)
 	return true

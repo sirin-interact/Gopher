@@ -57,6 +57,7 @@ type hooks struct {
 	scale func(m *Mob) float32
 	sound func(m *Mob, sound string) (name key.Key, volume, pitch float32) // "" is silence
 	balks func(s *Entities, e *entity.Entity, m *Mob) bool                 // takes no lead now
+	cries func(s *Entities, e *entity.Entity, m *Mob)                      // when a hit makes it cry
 
 	strokes func(m *Mob) key.Key // its sound while it swims, nil for none
 
@@ -77,6 +78,7 @@ type hooks struct {
 	flings bool      // its hit throws others in a way of its own
 	alert  bool      // reconsiders its goals in every tick
 	ghasts bool      // hunts ghasts, too
+	rush   float64   // the pace of one with a spear who rides on it, 0 for 1
 	hurry  float64   // how much faster its babies are, as a share
 	soft   float32   // damage of a fall that it does not feel
 	nods   float32   // degrees per tick by which its head gets level again, of those that look straight up and down
@@ -86,6 +88,7 @@ type hooks struct {
 	reload [2]int32  // ticks between two shots with a bow, and in hard worlds
 	light  bool      // walks on powder snow
 	skims  bool      // walks on lava
+	sleek  bool      // water hardly slows it down
 	shade  uint8     // slot of the gear that keeps the sun off, 0 for the head
 	flock  int32     // most of them that appear at once, 0 for the usual
 	gentle bool      // appears in peaceful worlds, too
@@ -99,9 +102,12 @@ type hooks struct {
 	ghosts bool      // pushes nobody, but other mobs push it and themselves apart
 	keen   bool      // sees invisible players like others
 	clings bool      // never vanishes once a player has touched it
+	fussy  bool      // a mount that eats no grass by itself
+	stiff  bool      // a mount that neither rears nor shows that it eats
 	exempt bool      // fills no limit while stays holds, unlike most
 	mute   bool      // makes no sound when it is fed
 	even   bool      // eats at a steady pitch
+	stunts bool      // its young ones stay as old as they are
 	shrill bool      // small ones eat at a higher pitch
 	smacks bool      // its meal is heard twice, and goes along with it
 	fooled key.Key   // a head whose wearers it notices only from half as far
@@ -393,6 +399,14 @@ func shopOf(m *Mob) *Villager {
 
 func (m *Mob) wears(slot uint8) bool {
 	return m.kind == nil || m.kind.wears == nil || m.kind.wears(m, slot)
+}
+
+// puts reports whether a player can put gear on a mob by hand. Those that must be tame for that have been asked before.
+func (m *Mob) puts(slot uint8) bool {
+	if m.Baby() {
+		return slot == Saddle && m.kind != nil && m.kind.rides != nil && m.kind.rides.early
+	}
+	return isSteed(m) || m.wears(slot)
 }
 
 func (s *Entities) flock(kind registry.ID) int {

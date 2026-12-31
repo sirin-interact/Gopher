@@ -67,7 +67,7 @@ func newDrowned(x *shoreline) *species {
 	k.hooks = hooks{
 		roams: wades, cruise: drownedCruise, strict: true, tamely: true, moves: drownedMoves, drifts: true, hurry: babySpeed, spawns: drownedAppears, born: drownedBorn, sound: drownedSound,
 		wounded: zombieCallsAnother, likes: drownedLikes,
-		spares: func(_ *thought, o *entity.Entity) bool { return o.Type == x.drowned || x.lies(o) },
+		spares: func(t *thought, o *entity.Entity) bool { return o.Type == x.drowned || t.w.s.playsDead(o) },
 	}
 	breaksThrough(k)
 	return k

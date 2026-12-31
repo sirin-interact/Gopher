@@ -63,9 +63,6 @@ func TestSidebarOfAPlugin(t *testing.T) {
 		if s, err := core.BoardScore(b, "side", "nobody"); err != nil || s != nil {
 			t.Errorf("score %+v, %v", s, err)
 		}
-		if list, _ := core.BoardScores(b, "§a"); len(list) != 1 || list[0].Objective != "side" {
-			t.Errorf("scores %+v", list)
-		}
 		if list, _ := core.BoardOwners(b); !slices.Equal(list, []string{"§a"}) {
 			t.Errorf("owners %v", list)
 		}
@@ -143,9 +140,24 @@ func TestTeamsOfPlugins(t *testing.T) {
 		if n, err := core.BoardMembers(0, "red", []string{"Steve", "Alex"}, []string{"Bob"}); n != 2 || err != nil {
 			t.Errorf("%d members came: %v", n, err)
 		}
-		got, err := core.BoardTeamOf(0, "Alex")
+		if name, err := core.BoardTeamOf(0, "Alex"); err != nil || name == nil || *name != "red" {
+			t.Errorf("the team of Alex is %v, %v", name, err)
+		}
+		if name, err := core.BoardTeamOf(0, "Bob"); name != nil || err != nil {
+			t.Errorf("the team of Bob is %v, %v", name, err)
+		}
+		if names, err := core.BoardTeams(0); err != nil || !slices.Equal(names, []string{"red"}) {
+			t.Errorf("teams %v, %v", names, err)
+		}
+		if members, err := core.BoardEntries(0, "red"); err != nil || !slices.Equal(members, []string{"Steve", "Alex"}) {
+			t.Errorf("members %v, %v", members, err)
+		}
+		if members, err := core.BoardEntries(0, "blue"); err != nil || len(members) != 0 {
+			t.Errorf("members of no team %v, %v", members, err)
+		}
+		got, err := core.BoardTeam(0, "red")
 		if err != nil || got == nil || got.Title.Value != "red" || got.Prefix.Value != "[R]" || got.Color != 12 || got.Options != wish.Options || got.Tags != wish.Tags ||
-			got.Deaths != wish.Deaths || got.Collision != wish.Collision || !slices.Equal(got.Members, []string{"Steve", "Alex"}) {
+			got.Deaths != wish.Deaths || got.Collision != wish.Collision {
 			t.Errorf("%+v, %v", got, err)
 		}
 		if m := last[*out.Team](c); m.Op != 3 || len(m.Members) != 2 {

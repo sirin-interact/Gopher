@@ -31,6 +31,7 @@ type World struct {
 	edits   atomic.Uint64
 	watch   func(x, y, z int32)
 	coming  func(geom.ChunkPos)
+	mindful Mindful
 }
 
 // Edits returns a number that is another one after every change of a block, and after a chunk has come or gone. Whoever
@@ -192,7 +193,11 @@ func (w *World) Remove(p geom.ChunkPos) bool {
 	w.FluidTicks.detach(c)
 	w.touched.remove(c)
 	w.edits.Add(1)
+	minded := c.changes.minded.Any()
 	c.Release()
+	if minded {
+		w.mindful.Lost(p)
+	}
 	if w.coming != nil {
 		w.coming(p)
 	}

@@ -44,8 +44,9 @@ import org.bukkit.inventory.view.AnvilView;
 
 /** What happens in windows and between containers. */
 final class InventoryEvents {
-    private static final ClickType[] CLICKS = Enums.table(ClickType.class, Click.values(), ClickType.UNKNOWN);
-    private static final InventoryAction[] ACTIONS =
+    // In the order of the core.
+    static final ClickType[] CLICKS = Enums.table(ClickType.class, Click.values(), ClickType.UNKNOWN);
+    static final InventoryAction[] ACTIONS =
             Enums.table(InventoryAction.class, SlotAction.values(), InventoryAction.UNKNOWN);
 
     private static final Sound.Source[] SOURCES = Sound.Source.values();

@@ -26,6 +26,9 @@ public final class LegacyMaterials {
     private static final Material[] ITEMS = new Material[MATERIALS];
     private static final byte[] BLOCK_NUMBERS = new byte[MATERIALS];
     private static final byte[] ITEM_NUMBERS = new byte[MATERIALS];
+    /** The present material without a number, by the ordinal of the old one. */
+    private static final Material[] MODERN_MATERIALS = new Material[MATERIALS];
+    private static final Map<Integer, Material> BY_ID = new HashMap<>();
 
     static {
         for (String[] line : Tables.read("legacy-materials.txt")) {
@@ -35,6 +38,9 @@ public final class LegacyMaterials {
         SHARED.forEach((name, old) -> enter(Material.getMaterial(PREFIX + old), Material.getMaterial(name), (byte) 0));
         for (Material material : Material.values()) {
             if (material.isLegacy()) {
+                BY_ID.putIfAbsent(material.getId(), material);
+                Material modern = modern(nameOf(material), 0);
+                MODERN_MATERIALS[material.ordinal()] = modern == null ? Material.AIR : modern;
                 continue;
             }
             String shape = shapeOf(material.name());
@@ -107,8 +113,16 @@ public final class LegacyMaterials {
         if (material == null || !material.isLegacy()) {
             return material;
         }
+        if (data == 0) {
+            return MODERN_MATERIALS[material.ordinal()];
+        }
         Material modern = modern(nameOf(material), data);
         return modern == null ? Material.AIR : modern;
+    }
+
+    /** The old material with this number, or null. */
+    static Material byId(int id) {
+        return BY_ID.get(id);
     }
 
     /** What the API calls the old material. It has none for new materials. */

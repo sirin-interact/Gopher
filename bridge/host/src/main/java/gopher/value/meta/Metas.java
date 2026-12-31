@@ -3,12 +3,10 @@ package gopher.value.meta;
 import gopher.boot.HostContext;
 import gopher.synth.ClassSpec;
 import gopher.value.AliasedClasses;
+import gopher.value.Factories;
 import gopher.value.item.ItemKind;
 import gopher.value.nbt.Compound;
 import gopher.value.persistent.DataContainer;
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.inventory.meta.SkullMeta;
@@ -19,7 +17,7 @@ public final class Metas {
     /** Builders of heads look for the class and its field by their names on a real server. */
     private static final String OFFICIAL_SKULL = "org.bukkit.craftbukkit.inventory.CraftMetaSkull";
     public static final String PROFILE = "net.minecraft.world.item.component.ResolvableProfile";
-    private static final Map<Class<?>, Supplier<Object>> FACTORIES = new ConcurrentHashMap<>();
+    private static final Factories FACTORIES = new Factories(type -> implementation(type.asSubclass(ItemMeta.class)));
 
     private static volatile UnaryOperator<Object> profiles;
 
@@ -38,13 +36,7 @@ public final class Metas {
     }
 
     public static HostMeta of(ItemKind kind, Compound patch) {
-        Class<? extends ItemMeta> type = kind.metaType();
-        Supplier<Object> factory = FACTORIES.get(type);
-        if (factory == null) {
-            factory = HostContext.current().synthesizer().factory(implementation(type));
-            FACTORIES.put(type, factory);
-        }
-        HostMeta meta = (HostMeta) factory.get();
+        HostMeta meta = (HostMeta) FACTORIES.create(kind.metaType());
         meta.fill(kind, patch);
         return meta;
     }

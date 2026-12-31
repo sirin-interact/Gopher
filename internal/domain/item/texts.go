@@ -121,13 +121,13 @@ func each(v any, f edit) (any, bool) {
 	}
 	items, changed := make([]any, list.Len()), false
 	for i := range items {
-		now, cut := f(element(list, i))
+		now, cut := f(Element(list, i))
 		items[i], changed = now, changed || cut
 	}
 	if !changed {
 		return v, false
 	}
-	return pack(items), true
+	return Pack(items), true
 }
 
 // filtered edits both versions of a text that may have a censored one.
@@ -170,12 +170,12 @@ func (b *budget) cut(v any) (any, bool) {
 		return short, len(short) < len(v)
 	case *nbt.List:
 		for i := range v.Items {
-			if last, cut := b.cut(element(v, i)); cut {
+			if last, cut := b.cut(Element(v, i)); cut {
 				items := make([]any, i, i+1)
 				for j := range items {
-					items[j] = element(v, j)
+					items[j] = Element(v, j)
 				}
-				return pack(append(items, last)), true
+				return Pack(append(items, last)), true
 			}
 		}
 	case *nbt.Compound:
@@ -202,7 +202,7 @@ func (b *budget) cut(v any) (any, bool) {
 			if !cut {
 				continue
 			}
-			if n := length(part); name == "with" && n >= 0 {
+			if n := Length(part); name == "with" && n >= 0 {
 				short = padded(short, n)
 			}
 			out = with(out, v, name, short)
@@ -236,9 +236,9 @@ func padded(list any, n int) any {
 	items := make([]any, n)
 	for i := range items {
 		items[i] = ""
-		if i < length(list) {
-			items[i] = element(list, i)
+		if i < Length(list) {
+			items[i] = Element(list, i)
 		}
 	}
-	return pack(items)
+	return Pack(items)
 }

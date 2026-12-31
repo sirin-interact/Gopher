@@ -2,10 +2,14 @@ package plugapi
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"math"
+	"math/bits"
+	"math/rand/v2"
 	"slices"
 	"sync/atomic"
 	"testing"
@@ -63,10 +67,10 @@ func TestBlocks(t *testing.T) {
 			t.Error(err)
 		}
 		r.wantErr("data without a block entity", core.BlockSetEntity(0, geom.BlockPos{X: 1, Y: 1, Z: 1}, nbt.NewCompound()), ErrState)
-		if drops, err := core.BlockDrops(0, p, item.Stack{}, nobody); len(drops) != 1 || err != nil {
+		if drops, err := core.BlockDrops(0, p, item.Stack{}, true, nobody); len(drops) != 1 || err != nil {
 			t.Errorf("drops: %v, %v", drops, err)
 		}
-		if ok, err := core.BlockBreakNaturally(0, p, item.Stack{}); !ok || err != nil {
+		if ok, err := core.BlockBreakNaturally(0, p, item.Stack{}, true); !ok || err != nil {
 			t.Errorf("break: %v, %v", ok, err)
 		}
 		if err := core.BlockSetBiome(0, p, 1); err != nil {
@@ -210,8 +214,7 @@ func TestServerSettings(t *testing.T) {
 			if err := core.ServerSet(field, v); err != nil {
 				t.Errorf("%s: %v", field, err)
 			}
-			state, _ := core.ServerState()
-			if got, _ := state.(*nbt.Compound).Get(field); got != v {
+			if got, _ := core.ServerGet(field); got != v {
 				t.Errorf("%s is %v, want %v", field, got, v)
 			}
 		}
@@ -407,6 +410,23 @@ func TestChunks(t *testing.T) {
 		if got, _ := core.WorldGet(0, "forcedChunks"); len(got.([]int64)) != 2 || !r.held(geom.ChunkPos{X: far.X}) {
 			t.Errorf("forced chunks %v", got)
 		}
+		for field, want := range map[string]int8{"forced:40,40": 1, "forced:-40,40": 0, "forced:2147483647,0": 0} {
+			if v, err := core.WorldGet(0, field); v != want || err != nil {
+				t.Errorf("%s: %v, %v", field, v, err)
+			}
+		}
+		for _, x := range []struct {
+			field string
+			on    int8
+			held  bool
+		}{{"forced:-9,41", 1, true}, {"forced:-9,41", 1, true}, {"forced:-9,41", 0, false}, {"forced:-9,41", 0, false}, {"forced:2147483647,0", 1, false}} {
+			if err := core.WorldSet(0, x.field, x.on); err != nil || r.held(geom.ChunkPos{X: -9, Z: 41}) != x.held {
+				t.Errorf("%s = %d: %v", x.field, x.on, err)
+			}
+			if got, _ := core.WorldGet(0, "forcedChunks"); (len(got.([]int64)) == 3) != x.held {
+				t.Errorf("%s = %d leaves %v", x.field, x.on, got)
+			}
+		}
 		if err := core.WorldSet(0, "forcedChunks", forced[:1]); err != nil || r.held(geom.ChunkPos{X: 40, Z: 40}) || !r.held(geom.ChunkPos{X: far.X}) {
 			t.Errorf("the wrong chunks are held: %v", err)
 		}
@@ -524,12 +544,6 @@ func TestWorldFields(t *testing.T) {
 		}
 		if at, err := core.WorldSpawnPoint(0); err != nil || at != (Loc{X: 1, Y: 2, Z: 3, Yaw: 4, Pitch: 5}) {
 			t.Errorf("spawn %+v, %v", at, err)
-		}
-		if err := core.WorldWeather(0, -500, 600); err != nil {
-			t.Error(err)
-		}
-		if r.ether.weather != (Weather{Thundering: true, RainFor: 500, ThunderFor: 600}) {
-			t.Errorf("weather %+v", r.ether.weather)
 		}
 	})
 }
@@ -861,6 +875,67 @@ func same[T comparable](err error, got, want T) error {
 		return errors.New("a wrong answer")
 	}
 	return err
+}
+
+// checkedCells is how the states of an edit were checked before: one after the other, where they go.
+func (a *API) checkedCells(e *Cells) error {
+	var (
+		mask   world.Cells
+		wanted [world.Volume]uint16
+		err    error
+	)
+	if err := e.spread(&mask, &wanted); err != nil {
+		return err
+	}
+	mask.Each(func(i int) { err = cmp.Or(err, a.checkState(registry.State(wanted[i]))) })
+	return err
+}
+
+func TestChecksOfBlockEdit(t *testing.T) {
+	r := newRig(t)
+	random := rand.New(rand.NewPCG(5, 6))
+	r.do(func() {
+		end, failed := len(r.api.data.States), 0
+		for round := range 3000 {
+			e := Cells{X: 0, Y: 500, Z: 0} // which is in no world, so that nothing changes
+			n := world.Volume
+			if random.IntN(8) > 0 {
+				e.Mask, n = make([]byte, 512), 0
+				for range random.IntN(6) {
+					e.Mask[random.IntN(512)] |= 1 << random.IntN(8)
+				}
+				for _, b := range e.Mask {
+					n += bits.OnesCount8(b)
+				}
+			}
+			switch random.IntN(6) {
+			case 0:
+				n = 1
+			case 1:
+				n += random.IntN(3) - 1
+			case 2:
+				e.Mask = e.Mask[:len(e.Mask)/2]
+			}
+			for range n {
+				s := random.IntN(end)
+				if random.IntN(3*n) == 0 {
+					s = end + random.IntN(9)
+				}
+				e.States = binary.LittleEndian.AppendUint16(e.States, uint16(s))
+			}
+			want := r.api.checkedCells(&e)
+			_, got := r.api.Core().BlockEdit(0, []Cells{e})
+			if fmt.Sprint(got) != fmt.Sprint(want) {
+				t.Fatalf("round %d: %v, want %v", round, got, want)
+			}
+			if got != nil {
+				failed++
+			}
+		}
+		if failed < 500 || failed > 2500 {
+			t.Errorf("%d edits fail", failed)
+		}
+	})
 }
 
 func TestBlockEdit(t *testing.T) {

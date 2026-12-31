@@ -35,6 +35,7 @@ type deadVillager struct {
 
 	loose   bool // nobody has told its job, so clients do not hear of the one that it drew
 	settled bool // its job is final, which newer clients want to know
+	lance
 }
 
 func zombieVillager(zombie *species, remedies *[]registry.State) *species {
@@ -75,7 +76,7 @@ func (x *deadVillager) load(s *Entities, _ *entity.Entity, c *nbt.Compound) {
 	x.loose, x.settled = s.settlesJobs() && !told, told || settled
 	x.Left = number(c, "ConversionTime", -1)
 	id, _ := c.Get("ConversionPlayer")
-	x.By, _ = uuidOf(id)
+	x.By, _ = entity.ReadUUID(id)
 }
 
 func (x *deadVillager) save(s *Entities, c *nbt.Compound) {

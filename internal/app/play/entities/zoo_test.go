@@ -290,7 +290,7 @@ func (z *zoo) inhabitants(biome key.Key) map[key.Key]bool {
 	all := map[key.Key]bool{}
 	for _, list := range groups {
 		for _, x := range list {
-			all[canonical(x.Type)] = true
+			all[key.Full(x.Type)] = true
 		}
 	}
 	return all

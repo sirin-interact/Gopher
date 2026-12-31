@@ -305,7 +305,6 @@ func TestSpidersPassCobwebs(t *testing.T) {
 
 // TestSpidersStayWithTheirPrey: they do not run around. The pushes of the player hold them in front of it.
 func TestSpidersStayWithTheirPrey(t *testing.T) {
-	t.Skip("the new steering is on its way")
 	inUndeadLabs(t, "cave_spider", func(t *testing.T, b *lab) {
 		p, _ := b.join("Anna", 6.5, 64, 2.5)
 		e, m := b.put("cave_spider", 0.5, 64, 0.5)
@@ -322,6 +321,26 @@ func TestSpidersStayWithTheirPrey(t *testing.T) {
 			t.Errorf("it is %.2f to %.2f blocks away", closest, farthest)
 		}
 	})
+}
+
+// TestSpidersGoToTheCorner: once its way is over, a spider goes straight to the corner of the block of its prey, if it is far enough from the
+// middle of that by then.
+func TestSpidersGoToTheCorner(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{darkness: night})
+	b.join("Anna", 0.5, 64, 12.5)
+	prey, x := b.put("silverfish", 6.5, 64, 0.5)
+	x.Still = true
+	for at, goes := range map[float64]bool{0.45: false, 0.6: true} {
+		e, m := b.put("cave_spider", 6.5-at, 64, 0.5)
+		m.mind.target, m.mind.pursuit = prey.ID, pursuit{climbs: true, over: true, up: geom.BlockPos{X: 6, Y: 64}}
+		think := thought{w: &worker{s: b.Entities, room: b.rooms[0]}, e: e, m: m, b: &e.Body}
+		to, on := think.climbsOn()
+		equal(t, fmt.Sprintf("goes on from %v blocks away", at), on, goes)
+		if on {
+			equal(t, "to", to, geom.Vec3{X: 6, Y: 64})
+		}
+		b.exit(e, entity.Discarded)
+	}
 }
 
 func TestSpidersHuntGolemsInTheDark(t *testing.T) {

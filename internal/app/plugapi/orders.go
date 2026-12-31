@@ -221,21 +221,12 @@ func (a *API) setHome(e *entity.Entity, v any) (bool, error) {
 	yaw, _ := c.Float64("yaw")
 	pitch, _ := c.Float64("pitch")
 	forced, _ := c.Bool("forced")
-	if len(pos) != 3 || !finite(yaw, pitch) || !a.hasWorld(key.Key(dimension)) {
+	if len(pos) != 3 || !finite(yaw, pitch) || a.levelNamed(key.Key(dimension)) == nil {
 		return false, nil
 	}
 	a.game.Entities.SetHome(p, &entities.Home{Spot: entities.Spot{Dim: key.Key(dimension), Pos: geom.BlockPos{X: pos[0], Y: pos[1], Z: pos[2]}},
 		Rot: geom.Rot{Yaw: float32(yaw), Pitch: float32(pitch)}, Forced: forced}, entities.HomeByPlugin)
 	return true, nil
-}
-
-func (a *API) hasWorld(dim key.Key) bool {
-	for _, l := range *a.levels.Load() {
-		if l != nil && l.Dim.Key == dim {
-			return true
-		}
-	}
-	return false
 }
 
 // savedState is the block of a falling block, which has a number for plugins and a name in files.

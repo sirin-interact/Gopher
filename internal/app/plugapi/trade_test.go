@@ -1,6 +1,7 @@
 package plugapi
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/in"
@@ -29,6 +30,13 @@ func TestMerchantsOfPlugins(t *testing.T) {
 		if seen, err := core.TradeSeen(c.id); seen != nil || err != nil {
 			t.Errorf("without a window: %+v, %v", seen, err)
 		}
+		customers := func(want ...int32) {
+			t.Helper()
+			if got, err := core.TradeCustomers(shop); err != nil || !slices.Equal(got, want) {
+				t.Errorf("customers %v, %v, want %v", got, err, want)
+			}
+		}
+		customers()
 		number, err := core.TradeOpen(c.id, shop, text.Plain("Shop"))
 		if err != nil || number <= 0 {
 			t.Fatalf("open: %d, %v", number, err)
@@ -45,6 +53,7 @@ func TestMerchantsOfPlugins(t *testing.T) {
 		if seen, _ := core.TradeSeen(c.id); seen == nil || *seen != (Trading{ID: shop, Chosen: 1}) {
 			t.Errorf("trades with %+v", seen)
 		}
+		customers(c.id)
 		if err := core.TradeSetOffers(shop, r.offers(5)); err != nil {
 			t.Error(err)
 		}

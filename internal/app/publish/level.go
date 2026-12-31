@@ -2,7 +2,6 @@ package publish
 
 import (
 	"cmp"
-	"math"
 	"math/bits"
 	"slices"
 	"sync"
@@ -131,10 +130,6 @@ type tracked struct {
 func newLevel(l *tick.Level) *level {
 	c, _ := l.Blocks.(changes)
 	return &level{Level: l, changes: c, cells: map[geom.ChunkPos]*cell{}, entities: map[entity.ID]*tracked{}}
-}
-
-func chunkOf(p geom.Vec3) geom.ChunkPos {
-	return geom.ChunkPos{X: int32(math.Floor(p.X / 16)), Z: int32(math.Floor(p.Z / 16))}
 }
 
 func (l *level) watch(p geom.ChunkPos) {

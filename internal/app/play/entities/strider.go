@@ -95,7 +95,7 @@ func striderLives(t *thought, warm []registry.State) {
 		t.plan(deed{do: striderFeels})
 	}
 	if call, every := striderMood(t.m); call != "" && t.m.mind.dice.below(every) == 0 {
-		t.plan(deed{do: netherCalls, name: key.Key(call)})
+		t.plan(deed{do: callsOut, name: key.Key(call)})
 	}
 	if t.m.fluids.Water > 0 || t.w.s.soaked(t.w.room, t.b) {
 		t.hurt(drowning, waterDamage)

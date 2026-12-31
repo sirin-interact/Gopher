@@ -202,7 +202,7 @@ func (t *thought) creakingShows(p *Player) (shows bool) {
 func (s *Entities) creakingSeenBy(p *Player, at geom.Vec3) bool {
 	from := p.Body.Pos
 	from.Y += float64(s.eye(p.Entity))
-	look := direction(geom.Rot{Yaw: p.Body.HeadYaw, Pitch: p.Body.Rot.Pitch})
+	look := geom.Rot{Yaw: p.Body.HeadYaw, Pitch: p.Body.Rot.Pitch}.Direction()
 	return look.X*(at.X-from.X)+look.Y*(at.Y-from.Y)+look.Z*(at.Z-from.Z) >= creakingGlance*math.Sqrt(between(from, at))
 }
 
@@ -293,16 +293,14 @@ func (t *thought) creakingStands(before bool) {
 	}
 	t.halt()
 	m.mind.want, t.gait = steering{}, gait{}
-	at := plus(b.Pos, direction(geom.Rot{Yaw: b.HeadYaw, Pitch: b.Rot.Pitch}))
+	at := plus(b.Pos, geom.Rot{Yaw: b.HeadYaw, Pitch: b.Rot.Pitch}.Direction())
 	at.Y += float64(m.eyes)
 	t.lookAt(at, 0)
 }
 
 func (t *thought) creakingSqueezed() bool {
 	box := t.b.Box()
-	return slices.ContainsFunc(t.w.room.players, func(p *Player) bool {
-		return p.Mode != Spectator && !p.Dead() && entity.Overlap(box, p.Body.Box())
-	})
+	return slices.ContainsFunc(t.w.humans(nearSight), func(g human) bool { return entity.Overlap(box, t.w.room.players[g.who].Body.Box()) })
 }
 
 // creakingOrphaned reports whether the heart of a creaking is gone, or belongs to another one. One that somebody has sent so far away that

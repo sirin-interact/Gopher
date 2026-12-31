@@ -38,13 +38,13 @@ public final class Pack {
     /** Reads the archives in the order in which they were concatenated. Each one knows its own length. */
     public static Pack parse(byte[] archives) {
         ByteBuffer buffer = ByteBuffer.wrap(archives).order(ByteOrder.LITTLE_ENDIAN);
-        if (!PackTables.startsAt(buffer, 0)) {
+        if (!startsAt(buffer, 0, PackTables.MAGIC, PackTables.HEADER)) {
             throw new IllegalArgumentException("not a version pack");
         }
         int position = checkedLength(PackTables.length(buffer, 0), buffer, 0);
         Pack pack = new Pack(new PackTables(buffer.slice(0, position)));
         while (position < buffer.capacity()) {
-            if (!Datapack.startsAt(buffer, position)) {
+            if (!startsAt(buffer, position, Datapack.MAGIC, Datapack.HEADER)) {
                 throw new IllegalArgumentException("no datapack bundle at offset " + position);
             }
             int length = checkedLength(Datapack.length(buffer, position), buffer, position);
@@ -52,6 +52,10 @@ public final class Pack {
             position += length;
         }
         return pack;
+    }
+
+    private static boolean startsAt(ByteBuffer archives, int position, int magic, int header) {
+        return archives.remaining() - position >= header && archives.getInt(position) == magic;
     }
 
     private static int checkedLength(int length, ByteBuffer buffer, int position) {
@@ -124,7 +128,8 @@ public final class Pack {
         return tables;
     }
 
-    private static String qualified(String key) {
+    /** Keys may leave out the usual namespace. */
+    public static String qualified(String key) {
         return key.indexOf(':') < 0 ? DEFAULT_NAMESPACE + key : key;
     }
 

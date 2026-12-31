@@ -329,7 +329,7 @@ func disguise(m *out.PlayerChat) *out.DisguisedChat {
 func (p *Player) claims(m *out.PlayerChat) bool {
 	session := p.proof.session
 	if m.Proof == nil {
-		return session == nil && units(m.Content) <= longestChat
+		return session == nil && text.Units(m.Content) <= longestChat
 	}
 	return session != nil && !p.proof.expired && session.ID == m.Proof.Session
 }

@@ -130,7 +130,7 @@ type Beings interface {
 	LetGo(e *entity.Entity, how func(item.Stack) *registry.Dispense) bool
 	// Pop drops an item somewhere inside of a block.
 	Pop(l *tick.Level, p geom.BlockPos, s item.Stack)
-	// Withhold collects what Pop makes in a level during a call instead of dropping it. Let drops such items.
+	// Withhold collects what Pop and Throw make in a level during a call instead of dropping it. Let drops such items.
 	Withhold(l *tick.Level, do func()) []*entity.Entity
 	Let(l *tick.Level, items []*entity.Entity)
 	// Throw makes an item that flies.
@@ -376,6 +376,8 @@ type Blocks struct {
 	busyLaying bool
 
 	reactions []reaction // by state
+	signals   []signal   // by state
+	kept      uint32     // how often the power in a comparator has changed
 }
 
 func New(env Env) (*Blocks, error) {
@@ -401,6 +403,7 @@ func New(env Env) (*Blocks, error) {
 	b.learnKinds()
 	b.learnTransforms()
 	b.learnReactions()
+	b.learnSignals()
 	return b, nil
 }
 
@@ -430,6 +433,7 @@ func (b *Blocks) AddLevel(l *tick.Level, w *world.World) {
 	lvl.ticks, lvl.tickBlock, lvl.tickFluid, lvl.findLying = lvl.active, lvl.runBlock, lvl.runFluid, lvl.addLying
 	lvl.findVisitor = lvl.meet
 	lvl.space.Border, lvl.clock = &lvl.ends, lvl.timeOf
+	w.Heed(lvl.mindful())
 	lvl.learn()
 	if lvl.obey(Usual()); b.env.Settings != nil {
 		lvl.obey(b.env.Settings(l))

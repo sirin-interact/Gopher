@@ -1,6 +1,8 @@
 package gopher.value.block;
 
 import gopher.boot.HostContext;
+import gopher.boot.pack.Pack;
+import gopher.value.Factories;
 import gopher.value.Values;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -8,15 +10,14 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.function.Supplier;
 import org.bukkit.Material;
 import org.bukkit.block.data.BlockData;
 import org.bukkit.block.data.type.PointedDripstone;
 
 /** Makes block data from the ids the core uses and from the text plugins use. */
 public final class BlockForms {
-    private static final Map<Class<?>, Supplier<Object>> FACTORIES = new ConcurrentHashMap<>();
+    private static final Factories FACTORIES = new Factories(type -> HostContext.current().synthesizer()
+            .familyMember(type.getName(), HostBlockData.class.getName(), PropertyAccess.class.getName()));
 
     private BlockForms() {}
 
@@ -35,13 +36,7 @@ public final class BlockForms {
     /** The API gives dripstone a more general type since there are other spikes. Plugins still ask for its own one. */
     static HostBlockData create(BlockKind kind, int state, Set<String> named) {
         Class<?> type = kind.name().equals("minecraft:pointed_dripstone") ? PointedDripstone.class : kind.dataType();
-        Supplier<Object> factory = FACTORIES.get(type);
-        if (factory == null) {
-            Class<?> implementation = HostContext.current().synthesizer().familyMember(
-                    type.getName(), HostBlockData.class.getName(), PropertyAccess.class.getName());
-            FACTORIES.put(type, factory = HostContext.current().synthesizer().factory(implementation));
-        }
-        HostBlockData data = (HostBlockData) factory.get();
+        HostBlockData data = (HostBlockData) FACTORIES.create(type);
         data.fill(kind, state, named);
         return data;
     }
@@ -68,7 +63,7 @@ public final class BlockForms {
             return parse(text);
         }
         return text == null || text.isEmpty() ? of(material)
-                : parse(of(material).getAsString(true).split("\\[")[0] + text);
+                : parse(((HostBlockData) of(material)).kind().name() + text);
     }
 
     public static BlockData parse(String text) {
@@ -77,7 +72,7 @@ public final class BlockForms {
         }
         int bracket = text.indexOf('[');
         String name = (bracket < 0 ? text : text.substring(0, bracket)).trim();
-        BlockKind kind = kinds().byName(name.indexOf(':') < 0 ? "minecraft:" + name : name);
+        BlockKind kind = kinds().byName(Pack.qualified(name));
         if (kind == null) {
             throw new IllegalArgumentException("Could not parse block data " + text + ": there is no block " + name);
         }

@@ -70,9 +70,8 @@ func (x *illagerKit) fetchesBanner(rank int8, pace float64) goal {
 // bannerNear returns the closest banner of a captain on the ground, or nil.
 func (x *illagerKit) bannerNear(t *thought, reach float64) (best *entity.Entity) {
 	most := reach * reach
-	t.w.room.ents.Around(entity.Grow(t.b.Box(), reach, reach, reach), func(o *entity.Entity) bool {
-		it, ok := o.Logic.(*Item)
-		if !ok || it.Stack.Count <= 0 || it.Stack.Item != x.banner.Item {
+	t.w.items(entity.Grow(t.b.Box(), reach, reach, reach), func(o *entity.Entity, it *Item) bool {
+		if it.Stack.Count <= 0 || it.Stack.Item != x.banner.Item {
 			return true
 		}
 		if far := between(o.Body.Pos, t.b.Pos); far <= most && item.Same(it.Stack, x.banner) {

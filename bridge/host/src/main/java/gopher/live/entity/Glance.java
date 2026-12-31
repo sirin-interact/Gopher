@@ -23,6 +23,7 @@ final class Glance {
     private double[] numbers;
     private long known;
     private EntityInfo info;
+    private byte[] effects;
     private long moment;
 
     boolean isOver() {
@@ -35,6 +36,7 @@ final class Glance {
             moment = now;
             known = 0;
             info = null;
+            effects = null;
             attributes.clear();
         }
     }
@@ -45,6 +47,15 @@ final class Glance {
 
     synchronized void info(EntityInfo now) {
         info = now;
+    }
+
+    /** Null when they are not known. */
+    synchronized byte[] effects() {
+        return effects;
+    }
+
+    synchronized void effects(byte[] now) {
+        effects = now;
     }
 
     /** NaN when it is not known. */

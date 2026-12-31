@@ -16,7 +16,6 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.TreeSet;
 import net.kyori.adventure.text.Component;
 
@@ -28,6 +27,7 @@ final class CoreBoards {
         private final Map<String, Objective> objectives = new LinkedHashMap<>();
         private final Map<String, Map<String, Score>> scores = new LinkedHashMap<>();
         private final Map<String, Team> teams = new LinkedHashMap<>();
+        private final Map<String, List<String>> members = new LinkedHashMap<>();
         private final String[] slots = new String[SLOTS];
 
         Board() {
@@ -91,8 +91,7 @@ final class CoreBoards {
     }
 
     private static Team readTeam(In in) {
-        return new Team(in.str(), in.bytes(), in.bytes(), in.bytes(), in.i8(), in.u8(), in.u8(), in.u8(), in.u8(),
-                in.list(In::str));
+        return new Team(in.str(), in.bytes(), in.bytes(), in.bytes(), in.i8(), in.u8(), in.u8(), in.u8(), in.u8());
     }
 
     private static void write(Out out, Team t) {
@@ -105,7 +104,6 @@ final class CoreBoards {
         out.u8(t.tags());
         out.u8(t.deaths());
         out.u8(t.collision());
-        out.list(t.members(), Out::str);
     }
 
     void run(int op, In in, Out out) {
@@ -176,11 +174,6 @@ final class CoreBoards {
                 b.scores.values().forEach(scores -> owners.addAll(scores.keySet()));
                 out.list(List.copyOf(owners), Out::str);
             }
-            case 410 -> {
-                String owner = in.str();
-                out.list(b.scores.values().stream().map(scores -> scores.get(owner)).filter(Objects::nonNull).toList(),
-                        CoreBoards::write);
-            }
             case 411 -> out.opt(known(b.scores, in.str()).get(in.str()), CoreBoards::write);
             case 412 -> {
                 Score wish = readScore(in);
@@ -202,18 +195,19 @@ final class CoreBoards {
                     known(b.scores, objective).remove(owner);
                 }
             }
-            case 414 -> out.list(List.copyOf(b.teams.values()), CoreBoards::write);
+            case 414 -> out.list(List.copyOf(b.teams.keySet()), Out::str);
             case 415 -> out.opt(b.teams.get(in.str()), CoreBoards::write);
             case 416 -> {
                 String owner = in.str();
-                out.opt(b.teams.values().stream().filter(team -> team.members().contains(owner)).findFirst().orElse(null),
-                        CoreBoards::write);
+                out.opt(b.teams.keySet().stream().filter(team -> b.members.get(team).contains(owner)).findFirst().orElse(null), Out::str);
             }
+            case 422 -> out.list(b.members.getOrDefault(in.str(), List.of()), Out::str);
             case 417 -> {
                 String name = in.str();
                 byte[] nothing = Texts.toBytes(Component.empty());
+                b.members.putIfAbsent(name, List.of());
                 out.bool(b.teams.putIfAbsent(name, new Team(name, Texts.toBytes(Component.text(name)), nothing, nothing,
-                        (byte) -1, 3, 0, 0, 0, List.of())) == null);
+                        (byte) -1, 3, 0, 0, 0)) == null);
             }
             case 418 -> {
                 Team wish = readTeam(in);
@@ -227,12 +221,13 @@ final class CoreBoards {
                         has(what, TeamPart.OPTIONS) ? wish.options() : now.options(),
                         has(what, TeamPart.TAGS) ? wish.tags() : now.tags(),
                         has(what, TeamPart.DEATHS) ? wish.deaths() : now.deaths(),
-                        has(what, TeamPart.COLLISION) ? wish.collision() : now.collision(), now.members()));
+                        has(what, TeamPart.COLLISION) ? wish.collision() : now.collision()));
             }
             case 419 -> {
                 String name = in.str();
                 known(b.teams, name);
                 b.teams.remove(name);
+                b.members.remove(name);
             }
             case 420 -> {
                 String name = in.str();
@@ -240,9 +235,9 @@ final class CoreBoards {
                 List<String> del = in.list(In::str);
                 known(b.teams, name);
                 int changed = 0;
-                for (Team team : List.copyOf(b.teams.values())) {
-                    List<String> members = new ArrayList<>(team.members());
-                    boolean own = team.name().equals(name);
+                for (String team : b.teams.keySet()) {
+                    List<String> members = new ArrayList<>(b.members.get(team));
+                    boolean own = team.equals(name);
                     if (own) {
                         changed += (int) del.stream().filter(members::remove).count();
                         for (String entry : add) {
@@ -254,8 +249,7 @@ final class CoreBoards {
                     } else {
                         members.removeAll(add);
                     }
-                    b.teams.put(team.name(), new Team(team.name(), team.title(), team.prefix(), team.suffix(), team.color(),
-                            team.options(), team.tags(), team.deaths(), team.collision(), members));
+                    b.members.put(team, members);
                 }
                 out.i32(changed);
             }

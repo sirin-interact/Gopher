@@ -210,7 +210,7 @@ func TestNobodyAsksAboutBossesThatHaveGone(t *testing.T) {
 				b.until("a tick before which crystals heal", dragonFedEvery, func() bool { return (b.s.now+2)%dragonFedEvery == 0 })
 				b.ears.hears = 0
 				e := x.begin(b)
-				b.summon("end_crystal", plus(e.Body.Pos, at(4, 0, 4)), "")
+				b.summon("end_crystal", e.Body.Pos.Plus(at(4, 0, 4)), "")
 				b.ears.hears = entities.Moves
 				done := b.once(x.what, func(*entity.Entity) { act(b, e) }, func(call string, o *entity.Entity) {
 					if o == e {

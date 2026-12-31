@@ -143,8 +143,8 @@ func addComponents(t *Table) {
 		Req("type", ID(attributes)),
 		Req("id", Identifier),
 		Req("amount", Double),
-		Req("operation", Names("add_value", "add_multiplied_base", "add_multiplied_total")),
-		Def("slot", Names("any", "mainhand", "offhand", "hand", "feet", "legs", "chest", "head", "armor", "body", "saddle"), "any"),
+		Req("operation", Names(registry.Operations[:]...)),
+		Def("slot", Names(registry.SlotGroups[:]...), "any"),
 		Def("display", Shape{writeModifierDisplay, readModifierDisplay}, nbt.NewCompound().Put("type", "default")),
 	), 0))
 	t.Component(774, "custom_model_data", Record(
@@ -458,7 +458,7 @@ func resolvable(constant Shape) Shape {
 		func(e *Encoder, v any) {
 			name, ok := v.(string)
 			if e.Bool(!ok); ok {
-				e.Key(key.Key(canonical(name)))
+				e.Key(key.Named(name))
 				return
 			}
 			constant.Write(e, v)
@@ -598,15 +598,15 @@ var (
 func containerOf(slot Shape) Shape {
 	return Shape{
 		func(e *Encoder, v any) {
-			at, n := elements(v)
+			n := item.Length(v)
 			var slots [256]any
 			size := 0
 			for i := range n {
-				c, _ := at(i).(*nbt.Compound)
+				c, _ := item.Element(v, i).(*nbt.Compound)
 				number, _ := c.Int64("slot")
 				stack, ok := c.Get("item")
 				if !ok || number < 0 || number >= int64(len(slots)) {
-					e.want("a container slot", at(i))
+					e.want("a container slot", item.Element(v, i))
 					return
 				}
 				slots[number] = stack
@@ -632,7 +632,7 @@ func containerOf(slot Shape) Shape {
 					slots = append(slots, c)
 				}
 			}
-			return pack(slots)
+			return item.Pack(slots)
 		},
 	}
 }

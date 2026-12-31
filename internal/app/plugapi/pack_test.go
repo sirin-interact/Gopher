@@ -1,14 +1,17 @@
 package plugapi
 
 import (
+	"reflect"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/adapter/versionpack"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/item/enchant"
 	"github.com/sirin-interact/gopher/internal/domain/item/itemtest"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/recipe"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
@@ -74,6 +77,61 @@ func TestNamesInEveryVersion(t *testing.T) {
 			if cause == customDamage && name != "minecraft:generic" && name != "minecraft:sulfur_cube_hot" {
 				t.Errorf("damage by %s has no cause", name)
 			}
+		}
+	})
+}
+
+// TestPluginsRemoveEveryRecipe does what clearing all recipes does, one after the other.
+func TestPluginsRemoveEveryRecipe(t *testing.T) {
+	itemtest.EachPack(t, loadPack, func(t *testing.T, d *registry.Data) {
+		items, err := item.NewCatalog(d)
+		if err != nil {
+			t.Fatal(err)
+		}
+		spells, err := enchant.Load(items)
+		if err != nil {
+			t.Fatal(err)
+		}
+		book, err := recipe.Load(items, spells)
+		if err != nil {
+			t.Fatal(err)
+		}
+		beings, err := entities.New(entities.Env{Data: d, Items: items})
+		if err != nil {
+			t.Fatal(err)
+		}
+		a := New(Options{Data: d})
+		a.Attach(Game{Entities: beings, Items: items, Recipes: book})
+		core, labels := a.Core(), recipe.Labels(d)
+		sets, views := book.Sets(), book.Views(labels)
+		for name := range labels {
+			if !book.Has(name) {
+				t.Errorf("no recipe %s", name)
+			} else if err := core.RecipeRemove(string(name)); err != nil {
+				t.Errorf("%s: %v", name, err)
+			}
+		}
+		for name, inputs := range book.Sets() {
+			if len(inputs) > 0 {
+				t.Errorf("%d items are left in %s", len(inputs), name)
+			}
+		}
+		for i := range d.Items {
+			s := item.Stack{Item: registry.ID(i), Count: 1}
+			for at := recipe.Furnace; at <= recipe.Campfire; at++ {
+				if r := book.Cook(at, s); r != nil {
+					t.Errorf("%s is still there", r.Name)
+				}
+			}
+			if made, err := core.RecipeCraft([]item.Stack{s, {}, {}, {}}); err != nil || made.Recipe != "" {
+				t.Errorf("%s is still there: %v", made.Recipe, err)
+			}
+		}
+		if n := len(book.Views(labels)) + len(book.Cuttings()); n > 0 {
+			t.Errorf("%d recipes are left", n)
+		}
+		if book.Restore(); !reflect.DeepEqual(book.Sets(), sets) || !reflect.DeepEqual(book.Views(labels), views) {
+			t.Error("not all recipes came back")
 		}
 	})
 }

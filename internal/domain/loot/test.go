@@ -82,7 +82,3 @@ func distanceTest(n datafile.Node) func(a, b geom.Vec3) bool {
 		return r[0](dx) && r[1](dy) && r[2](dz) && r[3](flat) && r[4](math.Hypot(flat, dy))
 	}
 }
-
-func blockAt(v geom.Vec3) geom.BlockPos {
-	return geom.BlockPos{X: int32(math.Floor(v.X)), Y: int32(math.Floor(v.Y)), Z: int32(math.Floor(v.Z))}
-}

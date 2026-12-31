@@ -24,6 +24,11 @@ func (c *Column) Get(x, y, z int32) registry.State {
 	return registry.State(c.Sec[i].get(&c.Dim.mem, cell(x, rel, z)))
 }
 
+// Spot returns the place of a cell of a section, as StateAt and Unpack count them.
+func (c *Column) Spot(section, i int) geom.BlockPos {
+	return geom.BlockPos{X: c.Pos.X<<4 | int32(i&15), Y: c.Dim.MinY + int32(section-1)<<4 + int32(i>>8), Z: c.Pos.Z<<4 | int32(i>>4&15)}
+}
+
 // StateAt returns the state of cell i of a section, including the two that carry only light.
 func (c *Column) StateAt(section, i int) registry.State {
 	return registry.State(c.Sec[section].get(&c.Dim.mem, i&(Volume-1)))
@@ -44,6 +49,9 @@ func (c *Column) Set(x, y, z int32, v registry.State) (old registry.State, ok bo
 	}
 	c.Sec[i].Rev++
 	c.changed(i, at, m.states.light[before] != m.states.light[uint16(v)])
+	if c.changes.minded.Has(i) {
+		c.noted(i, at, before, uint16(v))
+	}
 	return registry.State(before), true
 }
 
@@ -118,6 +126,13 @@ func (c *Column) Replace(i int, cells *[Volume]uint16) (n int, ok bool) {
 	}
 	c.Sec[i].Rev++
 	c.changedMany(i, &differ, &relight)
+	switch {
+	case !c.changes.minded.Has(i):
+	case n <= fewCells:
+		differ.Each(func(at int) { c.noted(i, at, old[at], cells[at]) })
+	default:
+		c.changes.world.mindful.Lost(c.Pos)
+	}
 	return n, true
 }
 

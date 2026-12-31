@@ -177,8 +177,8 @@ func TestEndsOfSpit(t *testing.T) {
 			high  float64
 			flies bool
 		}{
-			{"air", 0.4, true}, {"dandelion", 0.4, false}, {"rail", 0.4, false}, {"snow", 0.4, false}, {"oak_sign", 0.4, false}, {"lava", 0.4, false}, {"water", 0.4, false},
-			{"rail", 0.9, true}, {"oak_sign", 0.9, true}, {"lava", 0.9, true},
+			{"air", 0.4, true}, {"short_grass", 0.4, true}, {"torch", 0.4, true}, {"sugar_cane", 0.4, true}, {"oak_sign", 0.4, true}, {"lava", 0.4, false}, {"water", 0.4, false},
+			{"lava", 0.9, true},
 		} {
 			b.blocks.Fill(-1, 64, -1, 1, 64, 1, c.block)
 			e := b.Shoot(b.level, Shot{Kind: b.Types.ID("minecraft:llama_spit"), At: geom.Vec3{X: 0.5, Y: 64 + c.high, Z: 0.5}, Way: geom.Vec3{X: 1}, Force: 0.001})

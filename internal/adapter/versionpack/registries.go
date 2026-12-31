@@ -42,8 +42,8 @@ func (s *static) readRegistries() {
 	t = s.table("registry_data")
 	owners, entry, wire := t.strings("registry"), t.strings("entry"), t.byteLists("nbt")
 	for i, owner := range owners {
-		r := s.data.Reg[toKey(owner)]
-		id := r.ID(toKey(entry[i]))
+		r := s.data.Reg[key.Full(owner)]
+		id := r.ID(key.Full(entry[i]))
 		if id == registry.None || !r.Synced {
 			s.problems.addf("registry_data: %s of %s is not an entry of a synced registry", entry[i], owner)
 			continue
@@ -53,7 +53,7 @@ func (s *static) readRegistries() {
 		}
 	}
 	for _, name := range names {
-		r := s.data.Reg[toKey(name)]
+		r := s.data.Reg[key.Full(name)]
 		for id, w := range r.Wire {
 			if w == nil && !t.absent {
 				s.problems.addf("registry_data: no data for %s of %s", r.Keys[id], r.Name)
@@ -63,9 +63,9 @@ func (s *static) readRegistries() {
 }
 
 func (s *static) addRegistry(name string, entries []string, dynamic, synced bool) {
-	r := &registry.Registry{Name: toKey(name), Keys: make([]key.Key, len(entries)), ByKey: make(map[key.Key]registry.ID, len(entries)), Synced: synced}
+	r := &registry.Registry{Name: key.Full(name), Keys: make([]key.Key, len(entries)), ByKey: make(map[key.Key]registry.ID, len(entries)), Synced: synced}
 	for id, entry := range entries {
-		r.Keys[id] = toKey(entry)
+		r.Keys[id] = key.Full(entry)
 		r.ByKey[r.Keys[id]] = registry.ID(id)
 	}
 	if len(r.ByKey) != len(entries) {
@@ -114,7 +114,7 @@ func (s *static) mirrors(t *table) []key.Key {
 		return make([]key.Key, len(names))
 	}
 	for i, n := range names {
-		if toKey(n) != r.Keys[i] {
+		if key.Full(n) != r.Keys[i] {
 			s.problems.addf("table %s: row %d is %s, its registry has %s there", t.name, i, n, r.Keys[i])
 			break
 		}

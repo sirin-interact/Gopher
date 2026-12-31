@@ -18,16 +18,24 @@ const NoSlot Slot = 0xFF
 // Types answers questions about the entity types of one version. It never changes after NewTypes.
 type Types struct {
 	data  *registry.Data
-	slots map[string]Slot
+	slots map[fieldName]fieldAt
 	poses map[string]uint8
 	meta  []int // length of Entity.Meta by type
+}
+
+type fieldName struct{ class, name string }
+
+// fieldAt is where a metadata field is, and the types that have it.
+type fieldAt struct {
+	slot  Slot
+	kinds Kinds
 }
 
 func NewTypes(d *registry.Data) (*Types, error) {
 	if n := len(d.Entities); n > mostKinds {
 		return nil, fmt.Errorf("there are %d entity types, supported are %d", n, mostKinds)
 	}
-	t := &Types{data: d, slots: map[string]Slot{}, poses: map[string]uint8{}, meta: make([]int, len(d.Entities))}
+	t := &Types{data: d, slots: map[fieldName]fieldAt{}, poses: map[string]uint8{}, meta: make([]int, len(d.Entities))}
 	for i, name := range d.Enums["Pose"] {
 		t.poses[strings.ToLower(name)] = uint8(i)
 	}
@@ -36,11 +44,14 @@ func NewTypes(d *registry.Data) (*Types, error) {
 			if f.Index == uint8(NoSlot) || f.Index >= 64 {
 				return nil, fmt.Errorf("entity type %s: field %s.%s has index %d, supported are 0 to 63", d.Entities[i].Key, f.Class, f.Name, f.Index)
 			}
-			name := f.Class + "." + f.Name
-			if s, ok := t.slots[name]; ok && s != Slot(f.Index) {
-				return nil, fmt.Errorf("entity type %s: field %s has index %d, other types have it at %d", d.Entities[i].Key, name, f.Index, s)
+			name := fieldName{f.Class, f.Name}
+			at, ok := t.slots[name]
+			if ok && at.slot != Slot(f.Index) {
+				return nil, fmt.Errorf("entity type %s: field %s.%s has index %d, other types have it at %d", d.Entities[i].Key, f.Class, f.Name, f.Index, at.slot)
 			}
-			t.slots[name] = Slot(f.Index)
+			at.slot = Slot(f.Index)
+			at.kinds.add(registry.ID(i))
+			t.slots[name] = at
 			t.meta[i] = max(t.meta[i], int(f.Index)+1)
 		}
 	}
@@ -54,21 +65,18 @@ func (t *Types) Info(kind registry.ID) *registry.EntityType { return &t.data.Ent
 
 // Slot finds a metadata field by the class that declares it and its name.
 func (t *Types) Slot(class, field string) Slot {
-	if s, ok := t.slots[class+"."+field]; ok {
-		return s
+	if at, ok := t.slots[fieldName{class, field}]; ok {
+		return at.slot
 	}
 	return NoSlot
 }
 
 // Of finds a metadata field like Slot, but only when the given type has it.
 func (t *Types) Of(kind registry.ID, class, field string) Slot {
-	s := t.Slot(class, field)
-	if s == NoSlot || !slices.ContainsFunc(t.data.Entities[kind].Fields, func(f registry.MetaField) bool {
-		return Slot(f.Index) == s && f.Class == class && f.Name == field
-	}) {
-		return NoSlot
+	if at := t.slots[fieldName{class, field}]; at.kinds.has(kind) {
+		return at.slot
 	}
-	return s
+	return NoSlot
 }
 
 // Pose returns the number of a pose. Poses the version does not have count as standing.

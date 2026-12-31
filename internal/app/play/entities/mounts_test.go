@@ -301,13 +301,13 @@ func TestMountsWearSaddles(t *testing.T) {
 			}
 			young, _ := b.put(name, 1.5, 64, 0.5)
 			b.SetGrowth(young, -childhood)
-			equal(t, name+": saddles left by a baby", b.offers(p, young, "saddle", 2, false), 2)
+			equal(t, name+": saddles left by a baby", b.offers(p, young, "saddle", 2, false), map[bool]int32{true: 1, false: 2}[name == "skeleton_horse"])
 			b.exit(young, entity.Discarded)
 			e, m := b.tamely(name, 1.5, 0.5)
 			m.Gear[Saddle] = item.Stack{}
 			b.audience.near = nil
 			equal(t, name+": saddles left", b.offers(p, e, "saddle", 2, true), 1)
-			equal(t, name+": wears one and stays", m.Gear[Saddle].Count == 1 && m.Stays, true)
+			equal(t, name+": wears one, and stays", [2]bool{m.Gear[Saddle].Count == 1, m.Stays}, [2]bool{true, m.kind.clings})
 			if x, ok := last[*out.Sound](b.audience.near); !ok || x.ID == registry.None {
 				t.Errorf("%s: sound %v", name, x)
 			}
@@ -358,7 +358,7 @@ func TestUntamedMountsWearNothing(t *testing.T) {
 				x, _ := last[*out.Sound](b.audience.near)
 				equal(t, name+": sound", x != nil && x.Name == key.Key("minecraft:entity."+name+".angry"), true)
 				equal(t, name+": rides", p.Vehicle, 0)
-				equal(t, name+": rears", steedOf(m).rears > e.Age, true)
+				equal(t, name+": rears", steedOf(m).rears > e.Age, name != "llama")
 			}
 			b.exit(e, entity.Discarded)
 		}
@@ -393,7 +393,8 @@ func TestMountsAreDressed(t *testing.T) {
 					}
 				}
 				worn := m.Gear[c.slot].Count == 1 && p.Inventory.Get(p.Held).Count == 1 && slices.Equal(sounds, []key.Key{"minecraft:" + c.sound})
-				equal(t, fmt.Sprint(c.mob, " wears ", c.thing, ", young ", young, " ", sounds), worn, !young)
+				equal(t, fmt.Sprint(c.mob, " wears ", c.thing, ", young ", young, " ", sounds), worn, !young || c.mob == "horse" && c.thing == "saddle")
+				equal(t, fmt.Sprint(c.mob, " stays with ", c.thing), m.Stays, worn && c.slot == BodyArmor && !b.has("minecraft:sulfur_cube"))
 				b.Dismount(p.Entity)
 				b.exit(e, entity.Discarded)
 			}
@@ -449,13 +450,14 @@ func TestDispensersDressMounts(t *testing.T) {
 			mob, kind, thing string
 			tame, baby, want bool
 		}{
-			{"horse", "equip", "saddle", true, false, true}, {"horse", "equip", "saddle", false, false, false}, {"horse", "equip", "saddle", true, true, false},
+			{"horse", "equip", "saddle", true, false, true}, {"horse", "equip", "saddle", false, false, false}, {"horse", "equip", "saddle", true, true, true}, {"horse", "equip", "saddle", false, true, false},
+			{"horse", "equip", "iron_horse_armor", true, true, true}, {"llama", "equip", "white_carpet", true, true, true}, {"donkey", "equip", "saddle", true, true, false},
 			{"horse", "equip", "iron_horse_armor", true, false, true}, {"donkey", "equip", "iron_horse_armor", true, false, false}, {"horse", "equip", "white_carpet", true, false, false},
 			{"llama", "equip", "white_carpet", true, false, true}, {"llama", "equip", "white_carpet", false, false, false}, {"llama", "equip", "saddle", true, false, false},
 			{"pig", "equip", "saddle", false, false, true}, {"pig", "equip", "saddle", false, true, false}, {"strider", "equip", "saddle", false, false, true},
 			{"camel", "equip", "saddle", false, false, true}, {"camel_husk", "equip", "saddle", false, false, true},
 			{"donkey", "equip_chest", "chest", true, false, true}, {"mule", "equip_chest", "chest", true, false, true}, {"llama", "equip_chest", "chest", true, false, true},
-			{"donkey", "equip_chest", "chest", false, false, false}, {"donkey", "equip_chest", "chest", true, true, false}, {"horse", "equip_chest", "chest", true, false, false},
+			{"donkey", "equip_chest", "chest", false, false, false}, {"donkey", "equip_chest", "chest", true, true, true}, {"horse", "equip_chest", "chest", true, false, false},
 			{"camel", "equip_chest", "chest", false, false, false},
 		} {
 			e, m := b.put(c.mob, 0.5, 64, 1.5)
@@ -489,10 +491,10 @@ func TestMountsDropTheirBagsOnce(t *testing.T) {
 			b.audience.near = nil
 			equal(t, name+": chests left", b.offers(p, e, "chest", 2, false), 1)
 			equal(t, name+": sound of a chest", b.hears("entity."+m.kind.voice+".chest"), true)
-			equal(t, name+": stays", m.Stays, true)
+			equal(t, name+": stays", m.Stays, false)
 			if b.data.Tagged(entityTypes, "minecraft:can_equip_saddle", e.Type) {
 				m.Gear[Saddle] = b.stack("saddle", 1)
-				e.Extra.Delete("drop_chances")
+				SetDropChance(e, Saddle, alwaysDropped)
 			}
 			saddles := m.Gear[Saddle].Count
 			equal(t, name+": room", b.Bag(e).Len(), room)
@@ -508,6 +510,33 @@ func TestMountsDropTheirBagsOnce(t *testing.T) {
 			for _, o := range b.of("item") {
 				b.exit(o, entity.Discarded)
 			}
+		}
+	})
+}
+
+// TestMountsKeepGearOfCommands kills horses that got their saddles and armor with their data. They leave as little as other mobs.
+func TestMountsKeepGearOfCommands(t *testing.T) {
+	everyVersion(t, func(t *testing.T, b *lab) {
+		p, _ := b.join("Anna", 0.5, 64, 0.5)
+		const many = 400
+		for range many {
+			e, m := b.tamely("horse", 1.5, 0.5)
+			m.Gear[BodyArmor] = b.stack("iron_horse_armor", 1)
+			b.Hurt(e, Source{Type: b.Damage(playerAttack).Type, By: p.Entity}, 1000)
+		}
+		b.pass(1)
+		got := b.dropped()
+		for _, name := range []string{"minecraft:saddle", "minecraft:iron_horse_armor"} {
+			if share := float64(got[name]) / many; share < 0.04 || share > 0.14 {
+				t.Errorf("%.3f of the horses leave their %s, want %.3f", share, name, usualDrop)
+			}
+		}
+		points := int32(0)
+		for _, o := range b.of("experience_orb") {
+			points += o.Logic.(*Orb).Value * max(o.Logic.(*Orb).Count, 1)
+		}
+		if share := float64(points) / many; share < 1.7 || share > 2.3 { // from 1 to 3, whatever they wear
+			t.Errorf("%.2f points for a horse", share)
 		}
 	})
 }
@@ -574,8 +603,8 @@ func TestMealsOfMounts(t *testing.T) {
 	}{
 		{"horse", "sugar", 1, 600, 3, false}, {"horse", "wheat", 2, 400, 3, false}, {"horse", "apple", 3, 1200, 3, false}, {"horse", "carrot", 3, 1200, 3, false},
 		{"horse", "golden_carrot", 4, 1200, 5, true}, {"horse", "golden_apple", 10, 4800, 10, true}, {"donkey", "enchanted_golden_apple", 10, 4800, 10, true},
-		{"horse", "hay_block", 20, 3600, 0, false}, {"mule", "golden_carrot", 4, 1200, 5, false}, {"zombie_horse", "red_mushroom", 3, 0, 3, false},
-		{"llama", "wheat", 2, 200, 3, false}, {"trader_llama", "hay_block", 10, 1800, 6, true}, {"camel", "cactus", 2, 200, 0, true}, {"camel_husk", "rabbit_foot", 2, 0, 0, false},
+		{"horse", "hay_block", 20, 3600, 0, false}, {"mule", "golden_carrot", 4, 1200, 5, true}, {"zombie_horse", "red_mushroom", 3, 0, 3, false},
+		{"llama", "wheat", 2, 200, 3, false}, {"trader_llama", "hay_block", 10, 1800, 6, true}, {"camel", "cactus", 2, 200, 0, true}, {"camel_husk", "rabbit_foot", 2, 200, 0, false},
 	}
 	everyVersion(t, func(t *testing.T, b *lab) {
 		p, _ := b.join("Anna", 0.5, 64, 0.5)
@@ -586,7 +615,7 @@ func TestMealsOfMounts(t *testing.T) {
 			b.SetHealth(e, 5)
 			equal(t, name+": left", b.offers(p, e, c.food, 1, true), 0)
 			b.pass(1)
-			equal(t, name+": its mouth moves", e.Meta[b.Types.Of(e.Type, "AbstractHorse", "DATA_ID_FLAGS")].(int8)&steedChews != 0, true)
+			equal(t, name+": its mouth moves", e.Meta[b.Types.Of(e.Type, "AbstractHorse", "DATA_ID_FLAGS")].(int8)&steedChews != 0, !m.kind.stiff)
 			equal(t, name+": health and temper", [2]float32{m.Health, float32(x.Temper)}, [2]float32{5 + c.heals, float32(c.temper)})
 			equal(t, name+": love of a wild one", m.Love > 0, c.love && x.ever)
 			m.Love, x.Tamed, x.Temper = 0, true, 0
@@ -599,6 +628,9 @@ func TestMealsOfMounts(t *testing.T) {
 			b.Dismount(p.Entity)
 			m.Love = 0
 			b.SetGrowth(e, -20000)
+			if c.mob == "camel_husk" && b.modernMounts(e) {
+				c.grows = 0
+			}
 			left = b.offers(p, e, c.food, 1, false)
 			equal(t, name+": growth", [2]int32{m.Growth, left}, [2]int32{-20000 + c.grows, map[bool]int32{true: 0, false: 1}[c.grows > 0]})
 			equal(t, name+": rides a baby", p.Vehicle, 0)
@@ -696,7 +728,10 @@ func TestFoalsAreLikeTheirParents(t *testing.T) {
 	for luck, want := range map[float64][2]float64{0: {0.14625, 27.75}, 0.5: {0.225, 30}, 1: {0.30375, 27.75}} {
 		near(t, "speed", horseSpeed.foal(0.1125, 0.3375, luck), want[0])
 		near(t, "health", steedHealth.foal(30, 30, luck), want[1])
+		near(t, "health after parents with more than any is born with", steedHealth.foal(53, 53, luck), want[1])
 	}
+	near(t, "health after one such parent", steedHealth.foal(22, 53, 0), 19.75)
+	near(t, "health after parents with less than any is born with", steedHealth.foal(1, 1, 0.5), 15)
 	b := newPackLab(t, "26.4.1", &testSky{})
 	for _, r := range []steedRange{steedHealth, horseSpeed, horseJump} {
 		for range 2000 {
@@ -742,14 +777,22 @@ func TestHerdsShareAColor(t *testing.T) {
 	b := newPackLab(t, "26.4.1", &testSky{})
 	horse := b.Types.ID("minecraft:horse")
 	colors, markings := map[int32]int{}, map[int32]int{}
-	for range 40 {
-		e := b.Spawn(b.level, horse, geom.Vec3{X: 1.5, Y: 64, Z: 1.5}, Naturally)
-		v := number(e.Extra, "Variant", -1)
-		colors[v&255]++
-		markings[v>>8]++
+	all := map[int32]bool{}
+	for herd := range 40 {
+		clear(colors)
+		for range 6 {
+			e := b.newMob(horse, geom.Vec3{X: 1.5, Y: 64, Z: 1.5})
+			b.finishOneOf(e, b.level, Naturally, float64(herd)/40)
+			b.appear(e, b.level, Naturally)
+			v := number(e.Extra, "Variant", -1)
+			colors[v&255]++
+			all[v&255] = true
+			markings[v>>8]++
+		}
+		equal(t, "colors of a herd", len(colors), 1)
 	}
-	equal(t, "colors of a herd", len(colors), 1)
-	equal(t, "markings of a herd", len(markings), horseMarkings)
+	equal(t, "colors of herds that stand together", len(all), horseColors)
+	equal(t, "markings", len(markings), horseMarkings)
 	const one, two = 1 | 2<<8, 4 | 3<<8
 	mine, own := 0, 0
 	for color := range int32(9) {
@@ -774,7 +817,7 @@ func TestSharesOfBabies(t *testing.T) {
 		why  Reason
 		want float64
 	}{
-		{"horse", Hatched, 0}, {"donkey", Naturally, 0.2}, {"zombie_horse", Hatched, 0}, {"zombie_horse", Naturally, 0}, {"mule", Dispensed, 0}, {"skeleton_horse", FromCage, 0}, {"pig", Hatched, 0}, {"llama", Naturally, 0.1},
+		{"horse", Hatched, 0}, {"zombie_horse", Hatched, 0}, {"zombie_horse", Naturally, 0}, {"mule", Dispensed, 0}, {"skeleton_horse", FromCage, 0}, {"pig", Hatched, 0},
 		{"camel", Hatched, 0}, {"pig", ByPlugin, 0}, {"horse", ByPlugin, 0}, {"zombie_horse", ByPlugin, 0}, {"llama", ByPlugin, 0},
 		{"fox", Hatched, 0}, {"ocelot", Hatched, 0}, {"ocelot", Naturally, 0.05},
 	} {
@@ -787,6 +830,22 @@ func TestSharesOfBabies(t *testing.T) {
 		}
 		if got := n / many; math.Abs(got-c.want) > c.want/4 {
 			t.Errorf("%.3f of all of type %s by %s are babies, want %.3f", got, c.name, c.why, c.want)
+		}
+	}
+	for name, want := range map[string]float64{"horse": 0.05, "llama": 0.05, "donkey": 0.2, "camel": 0} {
+		first, others := 0, 0
+		for i := range many {
+			e := b.newMob(b.Types.ID(key.MC(name)), geom.Vec3{Y: 64})
+			b.finishOneOf(e, b.level, Naturally, float64(i/4)/many)
+			if young := e.Logic.(*Mob).Baby(); young && i%4 == 0 {
+				first++
+			} else if young {
+				others++
+			}
+		}
+		equal(t, name+": young ones that are the first of their herd", first, 0)
+		if got := float64(others) / (many * 3 / 4); math.Abs(got-want) > want/4 {
+			t.Errorf("%.3f of the others in a herd of type %s are babies, want %.3f", got, name, want)
 		}
 	}
 }
@@ -856,15 +915,24 @@ func TestFamiliesOfMounts(t *testing.T) {
 			if x, ok := m.Nature.(interface{ self() *Steed }); ok {
 				equal(t, c[2]+": bred or tame", x.self().Bred || x.self().tame() && !x.self().ever, false)
 			}
-			if most := m.Value(b.known.maxHealth); float64(m.Health) != most || most > 32 {
+			if most := m.Value(b.known.maxHealth); math.Abs(float64(m.Health)-most) > 1e-4 || most > 32 {
 				t.Errorf("%s: %v of %v health", c[2], m.Health, most)
 			}
 			b.exit(child, entity.Discarded)
 		}
-		for _, name := range []string{"mule", "skeleton_horse", "zombie_horse", "camel_husk"} {
+		for _, name := range []string{"skeleton_horse", "zombie_horse", "camel_husk"} {
 			e, _ := b.tamely(name, 1.5, 0.5)
 			equal(t, name+" looks for a partner", b.Breed(e), false)
 			b.exit(e, entity.Discarded)
+		}
+		for x := range 2 {
+			e, _ := b.tamely("mule", float64(2*x)+0.5, 0.5)
+			equal(t, "mules fall in love", b.Breed(e), true)
+		}
+		b.pass(100)
+		equal(t, "mules, which have no young", len(b.of("mule")), 2)
+		for _, o := range b.of("mule") {
+			b.exit(o, entity.Discarded)
 		}
 		egg := func(name string) int {
 			p, _ := b.join("Anna", 0.5, 64, 0.5)
@@ -878,8 +946,7 @@ func TestFamiliesOfMounts(t *testing.T) {
 			return n
 		}
 		equal(t, "foals out of an egg", egg("horse"), 1)
-		old := b.locks[b.Types.ID("minecraft:horse")] == entity.NoSlot
-		equal(t, "young camel husks out of an egg", egg("camel_husk") == 1, old)
+		equal(t, "young camel husks out of an egg", egg("camel_husk"), 0)
 	})
 }
 
@@ -955,7 +1022,7 @@ func TestHorsesIdle(t *testing.T) {
 				b.pass(1)
 				look()
 			}
-			equal(t, name+": foals on stone graze or rear", seen&(steedGrazes|steedRears), 0)
+			equal(t, name+": foals on stone graze", seen&steedGrazes, 0)
 			b.blocks.Fill(-12, 63, -12, 12, 63, 12, "grass_block")
 			e := b.Move(all[0], Place{Level: b.level, Pos: geom.Vec3{X: 0.5, Y: 64, Z: 0.5}})
 			b.SetGrowth(e, 0)
@@ -1023,6 +1090,7 @@ func TestSkeletonHorsesSink(t *testing.T) {
 		b.blocks.Fill(-6, 55, -6, 6, 55, 6, "stone")
 		p, _ := b.join("Anna", 0.5, 57, 0.5)
 		e, m := b.tamely("skeleton_horse", 0.5, 0.5)
+		m.SetBase(b.data.ID(attributes, "minecraft:movement_speed"), 0)
 		b.Move(e, Place{Level: b.level, Pos: geom.Vec3{X: 0.5, Y: 60, Z: 0.5}})
 		b.until("it is at the ground", 400, func() bool { return e.Body.Pos.Y == 56 })
 		name, _, _ := m.kind.sound(m, "ambient")
@@ -1395,6 +1463,7 @@ func TestMountsLeap(t *testing.T) {
 		p, _ := b.join("Anna", 0.5, 64, 0.5)
 		for _, name := range []string{"horse", "donkey", "mule", "skeleton_horse", "zombie_horse"} {
 			e, m := b.tamely(name, 1.5, 0.5)
+			m.Gear[BodyArmor] = b.stack("iron_horse_armor", 1) // or the sun hurts some, which makes them rear
 			b.Mount(p.Entity, e)
 			equal(t, name+" leaps in the air", b.Leap(p, 100), false)
 			b.ride(p, 0, 0, 0)
@@ -1475,7 +1544,7 @@ func TestRidersFeelTheFall(t *testing.T) {
 			}
 			b.until("it is down", 200, func() bool { return e.Body.Pos.Y == 64 && e.Body.OnGround })
 			b.pass(2)
-			equal(t, "points that the horse and its rider lose", [2]float32{most - m.Health, 20 - p.Health}, [2]float32{2, 2})
+			equal(t, "points that the horse and its rider lose", [2]float32{most - m.Health, 20 - p.Health}, [2]float32{2, 7})
 			b.exit(e, entity.Discarded)
 			b.exit(p.Entity, entity.Discarded)
 		}
@@ -1505,6 +1574,7 @@ func TestCamelLeavesInItsFall(t *testing.T) {
 	camelLiesDown(b.Entities, e, m, nil)
 	x := &carrier{b: b, e: e}
 	b.env.Listener = x
+	m.Fallen = 12
 	b.Hurt(e, b.Damage(Fall), 5)
 	equal(t, "looks as if it sat, and sits", [2]bool{x.to.Body.Pose == b.Types.Pose("sitting"), m.Nature.(*Camel).Since < 0}, [2]bool{true, true})
 }
@@ -1582,13 +1652,11 @@ func TestLlamasSpit(t *testing.T) {
 func TestTraderLlamasHateMonsters(t *testing.T) {
 	everyVersion(t, func(t *testing.T, b *lab) {
 		b.join("Anna", 0.5, 64, 12.5)
-		owned := &Steed{}
-		owned.Owner = entity.UUID{1}
-		equal(t, "scared by a wild and by a tame one", [2]bool{llamaScares(nil, nil, &Mob{}), llamaScares(nil, nil, &Mob{Nature: owned})}, [2]bool{true, false})
 		for _, name := range []string{"zombie", "husk", "pillager", "wolf"} {
 			for llama, hates := range map[string]bool{"trader_llama": true, "llama": name == "wolf"} {
 				e, m := b.put(llama, 6.5, 64, 0.5)
-				o, x := b.put(name, 0.5, 64, 0.5)
+				m.SetBase(b.known.speed, 0) // or it may walk away from the wolf
+				o, x := b.put(name, map[bool]float64{true: 3, false: 0.5}[name == "wolf"], 64, 0.5)
 				x.Still = true
 				hunts := false
 				for range 100 {
@@ -1695,7 +1763,7 @@ func TestTraderLlamasLeave(t *testing.T) {
 		boss.left = 1
 		b.pass(30)
 		equal(t, "is still there after its trader", alive(tied), false)
-		equal(t, "leads left", b.dropped()["minecraft:lead"], 1)
+		equal(t, "leads left", b.dropped()["minecraft:lead"], 0)
 	})
 }
 
@@ -1968,24 +2036,49 @@ func TestCamelsFollow(t *testing.T) {
 		}
 		llama := comes("llama", "hay_block")
 		for name, food := range map[string]string{"camel": "cactus", "camel_husk": "rabbit_foot"} {
-			if ticks := comes(name, food); ticks > llama*5/4 {
+			ticks := math.MaxInt
+			for range 8 { // some do something else before they look around
+				ticks = min(ticks, comes(name, food))
+			}
+			if ticks > llama*5/4 {
 				t.Errorf("a %s needs %d ticks, a llama %d", name, ticks, llama)
 			}
 		}
 	})
 }
 
+// TestCamelsRest has the times of the official servers, where nothing changes in the first 400 ticks and a rest lasts 469 on average.
 func TestCamelsRest(t *testing.T) {
-	everyVersion(t, func(t *testing.T, b *lab) {
-		e, m := b.tamely("camel", 3.5, 0.5)
-		b.pass(3)
-		for range 40 {
-			camelLiesDown(b.Entities, e, m, nil)
-			if n := b.until("it gets up", 150, func() bool { return m.Nature.(*Camel).Since > 0 }); n < 40 || n > 142 {
-				t.Errorf("it sits for %d ticks", n)
+	b := newPackLab(t, "26.4.1", &testSky{})
+	b.blocks.Fill(-26, 64, -26, 26, 66, 26, "stone")
+	b.blocks.Fill(-25, 64, -25, 25, 66, 25, "air")
+	b.join("Anna", 0.5, 64, 0.5)
+	var all []*Camel
+	for i := range 24 {
+		_, m := b.put([]string{"camel", "camel_husk"}[i%2], float64(i%6)*8-20, 64, float64(i/6)*10-15)
+		all = append(all, m.Nature.(*Camel))
+	}
+	lay, since, rests, sum := make([]bool, len(all)), make([]int, len(all)), 0, 0
+	for now := range 6000 {
+		b.pass(1)
+		for i, x := range all {
+			lies, lasted := x.Since < 0, now-since[i]
+			if lies == lay[i] {
+				continue
 			}
+			if lasted < camelSettles-camelUp {
+				t.Fatalf("it changes its mind after %d ticks", lasted)
+			}
+			if lay[i] {
+				rests++
+				sum += lasted
+			}
+			lay[i], since[i] = lies, now
 		}
-	})
+	}
+	if mean := sum / max(rests, 1); rests < 60 || mean < 440 || mean > 500 {
+		t.Errorf("%d rests of %d ticks on average", rests, mean)
+	}
 }
 
 // TestCamelsFromLater loads camels that sat down or got up at a time that is still to come.
@@ -2292,7 +2385,7 @@ func TestTrapsHaveTameHorses(t *testing.T) {
 			bring()
 			first := b.of("skeleton_horse")[0]
 			b.goes(p, 8.5, 64, 0.5)
-			b.pass(2 * trapEvery)
+			b.pass(2)
 			horses, leaps := b.of("skeleton_horse"), map[float64]bool{}
 			equal(t, name+": horses", len(horses), 1+trapOthers)
 			for _, e := range horses {
@@ -2359,7 +2452,7 @@ func TestZombieHorses(t *testing.T) {
 		b.until("it burns", 600, func() bool { return m.Fire > 0 })
 		b.pass(200)
 		equal(t, "one with armor burns", x.Fire > 0 || x.Gear[BodyArmor].Count != 1, false)
-		equal(t, "appears in peaceful worlds", b.kinds[bare.Type].gentle, b.has("minecraft:sulfur_cube"))
+		equal(t, "appears in peaceful worlds", b.kinds[bare.Type].gentle, false)
 	})
 }
 

@@ -113,7 +113,7 @@ public final class Statistics {
         set(player, statistic, key, get(player, statistic, key) - positive(amount));
     }
 
-    private static int positive(int amount) {
+    static int positive(int amount) {
         if (amount <= 0) {
             throw new IllegalArgumentException("a statistic cannot change by " + amount);
         }

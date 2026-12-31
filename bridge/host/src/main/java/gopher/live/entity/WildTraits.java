@@ -26,11 +26,11 @@ public final class WildTraits {
     private WildTraits() {}
 
     private static boolean bit(HostEntity self, String field, int mask) {
-        return (BeingTraits.number(self, field, 0) & mask) != 0;
+        return (self.integer(field, 0) & mask) != 0;
     }
 
     private static void bit(HostEntity self, String field, int mask, boolean on) {
-        int others = BeingTraits.number(self, field, 0) & ~mask;
+        int others = self.integer(field, 0) & ~mask;
         self.field(field, (byte) (on ? others | mask : others));
     }
 
@@ -127,7 +127,7 @@ public final class WildTraits {
         private OfCamel() {}
 
         private static long since(HostEntity self) {
-            return self.field(SINCE) instanceof Number since ? since.longValue() : 0;
+            return self.longInteger(SINCE, 0);
         }
 
         public static boolean isSitting(HostEntity self) {
@@ -157,7 +157,7 @@ public final class WildTraits {
         }
 
         public static boolean isLayingEgg(HostEntity self) {
-            return BeingTraits.flag(self, "LAYING_EGG", false);
+            return self.flag("LAYING_EGG", false);
         }
     }
 
@@ -269,7 +269,7 @@ public final class WildTraits {
         private OfPiglin() {}
 
         public static boolean isConverting(HostEntity self) {
-            return BeingTraits.number(self, "TimeInOverworld", 0) > 0;
+            return self.integer("TimeInOverworld", 0) > 0;
         }
     }
 
@@ -281,7 +281,7 @@ public final class WildTraits {
         private OfCopperGolem() {}
 
         public static CopperGolem.Oxidizing getOxidizing(HostEntity self) {
-            long next = self.field(NEXT) instanceof Number age ? age.longValue() : UNSET;
+            long next = self.longInteger(NEXT, UNSET);
             return next == WAXED ? CopperGolem.Oxidizing.waxed() : next == UNSET ? CopperGolem.Oxidizing.unset()
                     : CopperGolem.Oxidizing.atTime(next);
         }
@@ -308,7 +308,7 @@ public final class WildTraits {
         private OfDragon() {}
 
         public static int getDeathAnimationTicks(HostEntity self) {
-            return BeingTraits.number(self, "DragonDeathTime", 0);
+            return self.integer("DragonDeathTime", 0);
         }
 
         public static DragonBattle getDragonBattle(HostEntity self) {

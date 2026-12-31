@@ -324,8 +324,11 @@ func huntsPlayers(rank int8, when func(*thought) bool) goal {
 // hunts makes a being hunt the closest one of a class that it sees. On the official servers not even zombies find villagers through walls.
 func hunts(rank int8, class string, when func(*thought) bool) goal {
 	return goal{name: "nearest_attackable", rank: rank, uses: aims, begin: func(t *thought) bool {
+		if t.m.mind.dice.below(huntOdds*t.reviews()) != 0 || when != nil && !when(t) {
+			return false
+		}
 		kinds := t.w.s.classes[class]
-		if t.m.mind.dice.below(huntOdds*t.reviews()) != 0 || when != nil && !when(t) || !t.w.room.has(kinds) {
+		if !t.w.room.has(kinds) {
 			return false
 		}
 		sight := t.sight()
@@ -353,6 +356,11 @@ func (t *thought) reaches(o *entity.Entity) bool {
 		least, most = decimal(about, "min_reach", 0)*share, decimal(about, "max_reach", 3)*share
 	}
 	own, other := t.b.Box(), o.Body.Box()
+	if t.mount != nil { // from the side of what it rides
+		legs := t.legs().Box()
+		own.Min.X, own.Min.Z = min(own.Min.X, legs.Min.X), min(own.Min.Z, legs.Min.Z)
+		own.Max.X, own.Max.Z = max(own.Max.X, legs.Max.X), max(own.Max.Z, legs.Max.Z)
+	}
 	return entity.Overlap(entity.Grow(own, most, 0, most), other) && (least <= 0 || !entity.Overlap(entity.Grow(own, least, 0, least), other))
 }
 
@@ -360,6 +368,7 @@ const strikePause = 20 // ticks
 
 func standsDown(t *thought) {
 	t.halt()
+	t.m.mind.pursuit.climbs = false
 	t.plan(deed{do: threatens})
 }
 

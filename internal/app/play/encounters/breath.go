@@ -46,12 +46,12 @@ func (s *Service) spitDragon(l *land, e *entity.Entity, p *entities.Player) {
 	ents := s.env.Entities()
 	from, to := s.dragonMouth(l, e), p.Body.Pos
 	to.Y += float64(p.Body.Size.Height) / 2
-	way := minus(to, from)
+	way := to.Minus(from)
 	if far := length(way); far > 0 {
-		way = times(way, dragonBallPush/far)
+		way = way.Times(dragonBallPush / far)
 	}
 	ball, err := ents.Load(being("minecraft:dragon_fireball", from, yawOf(way)).Put("Motion", nbt.NewList(nbt.Double, way.X, way.Y, way.Z)).
-		Put(dragonPushKey, dragonBallPush).Put(dragonOwner, uuidInts(e.UUID)))
+		Put(dragonPushKey, dragonBallPush).Put(dragonOwner, e.UUID.Ints()))
 	if err != nil {
 		s.env.Warn("A dragon has no fireballs: %v", err)
 		return
@@ -86,7 +86,7 @@ func (s *Service) runBall(l *land, e *entity.Entity, f *flight) {
 		push = dragonBallPush
 	}
 	if fast := length(e.Body.Vel); fast > 1e-5 {
-		e.Body.Vel = times(e.Body.Vel, (1+push/fast)*dragonBallDrag)
+		e.Body.Vel = e.Body.Vel.Times((1 + push/fast) * dragonBallDrag)
 	}
 	owner := dragonUUID(e, dragonOwner)
 	var spares *entity.Entity
@@ -141,7 +141,7 @@ func (s *Service) meetsBall(o *entity.Entity) bool {
 // leaveMist returns nil when somebody objects.
 func (s *Service) leaveMist(l *land, at geom.Vec3, owner entity.UUID, x dragonMist, ask func(*entity.Entity) bool) *entity.Entity {
 	harm := nbt.NewCompound().Put("id", "minecraft:instant_damage").Put("amplifier", x.power).Put("duration", int32(1))
-	c := being("minecraft:area_effect_cloud", at, 0).Put(dragonOwner, uuidInts(owner)).Put("potion_contents", nbt.NewCompound().Put("custom_effects", nbt.NewList(nbt.CompoundKind, harm))).
+	c := being("minecraft:area_effect_cloud", at, 0).Put(dragonOwner, owner.Ints()).Put("potion_contents", nbt.NewCompound().Put("custom_effects", nbt.NewList(nbt.CompoundKind, harm))).
 		Put("Radius", x.radius).Put("RadiusPerTick", x.grows).Put("RadiusOnUse", float32(0)).Put("Duration", x.lasts).Put("WaitTime", int32(dragonMistWaits)).Put("ReapplicationDelay", int32(dragonMistPause)).
 		Put("custom_particle", nbt.NewCompound().Put("type", "minecraft:dragon_breath"))
 	ents := s.env.Entities()
@@ -160,7 +160,7 @@ func (s *Service) leaveMist(l *land, at geom.Vec3, owner entity.UUID, x dragonMi
 func (s *Service) breatheDragon(l *land, e *entity.Entity, m *dragonMind) {
 	at, low := e.Body.Pos, e.Body.Pos.Y
 	x, z := dragonAhead(e.Body.Rot.Yaw)
-	at = plus(at, geom.Vec3{X: x * dragonBreathAt, Y: 1, Z: z * dragonBreathAt})
+	at = at.Plus(geom.Vec3{X: x * dragonBreathAt, Y: 1, Z: z * dragonBreathAt})
 	if ground, ok := l.space.Trace(at, geom.Vec3{X: at.X, Y: float64(l.Dim.MinY), Z: at.Z}); ok {
 		low = ground.At.Y
 	}

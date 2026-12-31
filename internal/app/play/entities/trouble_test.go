@@ -529,7 +529,8 @@ func (b *lab) loseNothing() {
 		cube, airs := info.Class == "Slime" || own != nil && own.cube != nil, own != nil && own.airs != nil
 		again := b.Save(e)
 		for k, want := range c.All() {
-			if (moves || info.Is("BlockAttachedEntity")) && slices.Contains([]string{"Pos", "Motion", "Rotation", "fall_distance"}, k) || k == "attributes" && cube || k == "Air" && airs || k == "Age" && (b.locks[i] == entity.NoSlot || info.Class == "CamelHusk") {
+			if (moves || info.Is("BlockAttachedEntity")) && slices.Contains([]string{"Pos", "Motion", "Rotation", "fall_distance"}, k) || k == "attributes" && cube || k == "Air" && airs || k == "Age" && (b.locks[i] == entity.NoSlot || info.Class == "CamelHusk") ||
+				info.Class == "SnowGolem" && (k == "Health" || k == "DeathTime") { // it melts here
 				continue
 			}
 			if got, ok := again.Get(k); !ok || !nbt.Equal(got, want) {

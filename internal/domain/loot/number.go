@@ -201,12 +201,6 @@ func (b bounds) ordered(n datafile.Node) bounds {
 }
 
 func whole(n datafile.Node) float64 {
-	v := n.NBT()
-	switch v.(type) {
-	case float32, float64:
-		f, _ := nbt.AsFloat64(v)
-		v = math.Trunc(f)
-	}
-	i, _ := nbt.AsInt32(v)
+	i, _ := nbt.AsInt32(nbt.Cut(n.NBT()))
 	return float64(i)
 }

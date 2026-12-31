@@ -111,7 +111,7 @@ func (t *thought) settleDown() {
 }
 
 // Baby reports whether the being is still small.
-func (m *Mob) Baby() bool { return m.Growth < 0 }
+func (m *Mob) Baby() bool { return m.Growth < 0 && (m.kind == nil || !m.kind.grown) }
 
 // nature is what makes a species special.
 type nature interface {
@@ -145,6 +145,7 @@ type thought struct {
 	far   float64 // squared distance to near
 	asked bool    // whether near is known
 	drift drift   // of a move that is not the usual one
+	heat  float32 // of the ground below it, as bear has found it
 	yoke  limb    // what its own goals may not use, because a mob steers it
 
 	sleeps bool      // no player is near, so it only looks after its body
@@ -226,7 +227,7 @@ func (t *thought) live() {
 	if m.charms.due(b.Pos) && !m.Dead() {
 		t.plan(deed{do: enchants})
 	}
-	if m.Growth == -1 && !w.s.locked(e) {
+	if m.Growth == -1 && !w.s.locked(e) && !m.stunted() {
 		t.plan(deed{do: growsUp})
 	}
 	t.thrives()
@@ -259,6 +260,9 @@ func (t *thought) live() {
 	led := t.led()
 	if m.stale() {
 		t.plan(deed{do: tellsTraits})
+	}
+	if m.kind.ever != nil && !m.Dead() && !t.sleeps {
+		m.kind.ever(t)
 	}
 	switch {
 	case t.sleeps:
@@ -335,7 +339,7 @@ func (t *thought) live() {
 	if m.dry {
 		m.dives = splashOf(geom.Vec3{X: b.Pos.X - e.Body.Pos.X, Y: b.Pos.Y - e.Body.Pos.Y, Z: b.Pos.Z - e.Body.Pos.Z})
 	}
-	if t.settleDown(); f.noticed || f.flame+f.embers+f.spines+f.thorns > 0 || b.OnGround && w.s.heat(w.space, b.Pos) > 0 {
+	if t.settleDown(); f.noticed || f.flame+f.embers+f.spines+f.thorns > 0 || t.heat > 0 {
 		m.rest.now = false // what hurts it does so in every tick, also blocks that notice it, such as wither roses
 	}
 	t.crowd()
@@ -428,7 +432,7 @@ func (t *thought) suffer(rests bool) {
 			t.hurt(drowning, drownDamage)
 		}
 	}
-	if m.kind.burns && !m.shaded && m.fluids.Water <= 0 && m.grip != snowGrip && m.grip != webGrip && w.room.scorch > 0 && m.mind.dice.share() < w.room.scorch && w.room.grants(w.s.says.burns, blockAt(b.Pos)) {
+	if m.kind.burns && !m.shaded && m.fluids.Water <= 0 && m.grip != snowGrip && m.grip != webGrip && w.room.scorch > 0 && m.mind.dice.share() < w.room.scorch && t.grants(w.s.says.burns) {
 		if at := b.Pos; w.room.Open(blockAt(geom.Vec3{X: at.X, Y: at.Y + float64(m.eyes), Z: at.Z})) && !w.s.soaked(w.room, b) {
 			t.plan(deed{do: feelsTheSun})
 		}
@@ -449,6 +453,9 @@ func (t *thought) suffer(rests bool) {
 // bear is what the blocks do that a being got into.
 func (t *thought) bear(f *felt) {
 	w, m, b := t.w, t.m, t.b
+	if t.heat = 0; b.OnGround {
+		t.heat = w.s.heat(w.space, b.Pos)
+	}
 	if m.Dead() {
 		return
 	}
@@ -465,10 +472,8 @@ func (t *thought) bear(f *felt) {
 		if f.embers > 0 {
 			t.hurt(campfire, f.embers)
 		}
-		if b.OnGround {
-			if heat := w.s.heat(w.space, b.Pos); heat > 0 {
-				t.hurt(hotFloor, heat)
-			}
+		if t.heat > 0 {
+			t.hurt(hotFloor, t.heat)
 		}
 	}
 	if f.spines > 0 {
@@ -511,12 +516,7 @@ func feelsTheSun(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	if !ok || left == helmet {
 		return
 	}
-	s.dress(e, &m.Living, func(slot uint8) item.Stack {
-		if slot == place {
-			return left
-		}
-		return m.Gear[slot]
-	})
+	s.rearm(e, m, place, left)
 	if broke {
 		s.shatter(e, place)
 	}
@@ -825,9 +825,9 @@ func apart(a, b geom.Vec3, strength float64) geom.Vec3 {
 	return geom.Vec3{X: x * f, Z: z * f}
 }
 
-// pushOf returns how strongly a being pushes others. A player pushes half as much, and gets the other half itself.
+// pushOf returns how strongly a being pushes others. A player pushes half as much, and gets the other half itself. So does one with a rider.
 func pushOf(by *entity.Entity) float64 {
-	if isPlayer(by) {
+	if isPlayer(by) || len(by.Riders) > 0 {
 		return shove
 	}
 	return 2 * shove
@@ -854,6 +854,8 @@ func pushes(e *entity.Entity) bool {
 	return false
 }
 
+func (m *Mob) stunted() bool { return m.kind != nil && m.kind.stunts }
+
 func (m *Mob) settle(s *Entities, e *entity.Entity) {
 	if !m.Dead() {
 		s.flame(e, m.Fire > 0)
@@ -864,7 +866,7 @@ func (m *Mob) settle(s *Entities, e *entity.Entity) {
 	}
 	if m.Growth > 0 {
 		m.Growth--
-	} else if m.Growth < -1 && !s.locked(e) {
+	} else if m.Growth < -1 && !s.locked(e) && !m.stunted() {
 		m.Growth++
 	}
 }

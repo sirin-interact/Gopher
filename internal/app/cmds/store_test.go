@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
@@ -57,9 +58,9 @@ func TestStoreTargets(t *testing.T) {
 		run("success score @e[type=cow] kills run spy 7")
 		equal(t, "score of Alice", g.kills("Alice"), 5)
 		equal(t, "score of nobody", g.kills("#fake"), -6)
-		equal(t, "score of a cow", g.kills(formatUUID(cow.UUID)), 1)
+		equal(t, "score of a cow", g.kills(entity.UUID(cow.UUID).String()), 1)
 		run("result score * kills run spy 8")
-		equal(t, "all scores", [3]int32{g.kills("Alice"), g.kills("#fake"), g.kills(formatUUID(cow.UUID))}, [3]int32{8, 8, 8})
+		equal(t, "all scores", [3]int32{g.kills("Alice"), g.kills("#fake"), g.kills(entity.UUID(cow.UUID).String())}, [3]int32{8, 8, 8})
 
 		run("result bossbar test:bar max run spy 50")
 		run("result bossbar test:bar value run spy 20")

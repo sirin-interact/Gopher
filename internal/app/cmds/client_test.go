@@ -12,6 +12,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
 func TestSuggestToClient(t *testing.T) {
@@ -147,7 +148,7 @@ func FuzzRun(f *testing.F) {
 			}
 		}
 		start, list := c.Suggest(src, line)
-		if len(list) > 0 && (start < 0 || start > units(line)) {
+		if len(list) > 0 && (start < 0 || start > text.Units(line)) {
 			t.Errorf("suggestions start at %d", start)
 		}
 		c.Complete(line)

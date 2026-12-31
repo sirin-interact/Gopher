@@ -160,8 +160,9 @@ public final class HostStack extends CraftItemStack {
         if (own != null) {
             return own;
         }
-        boolean removed = !patch.isEmpty() && patch.has(ComponentShapes.REMOVED + name);
-        return removed ? null : data.kind.defaults().get(name);
+        Object usual = data.kind.defaults().get(name);
+        boolean removed = usual != null && !patch.isEmpty() && patch.has(ComponentShapes.REMOVED + name);
+        return removed ? null : usual;
     }
 
     /** Sets the normalised value of a component. */

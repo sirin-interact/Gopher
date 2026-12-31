@@ -110,11 +110,9 @@ func turtleLays(rank int8) goal {
 			x.missed = min(x.missed+1, turtleMisses)
 		}
 		t.halt()
-		t.plan(deed{do: turtleRests})
+		t.plan(deed{do: showsItself})
 	}}
 }
-
-func turtleRests(s *Entities, e *entity.Entity, m *Mob, _ *deed) { m.Nature.show(s, e) }
 
 func turtleBegins(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	x := m.Nature.(*Turtle)

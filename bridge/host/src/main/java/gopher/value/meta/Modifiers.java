@@ -9,6 +9,7 @@ import java.util.List;
 import org.bukkit.NamespacedKey;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.attribute.AttributeModifier;
+import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.EquipmentSlotGroup;
 
 /** Attribute modifiers in the form of the component that lists them. */
@@ -16,7 +17,7 @@ public final class Modifiers {
     private Modifiers() {}
 
     public static Compound stored(Attribute attribute, AttributeModifier modifier) {
-        return stored(attribute.getKey().toString(), modifier);
+        return stored(Elements.nameOf(attribute), modifier);
     }
 
     static Compound stored(String attribute, AttributeModifier modifier) {
@@ -44,8 +45,19 @@ public final class Modifiers {
         return modifiers;
     }
 
+    /** Those that count for something in this slot. */
+    public static Multimap<Attribute, AttributeModifier> in(EquipmentSlot slot, Multimap<Attribute, AttributeModifier> all) {
+        Multimap<Attribute, AttributeModifier> modifiers = LinkedHashMultimap.create();
+        all.forEach((attribute, modifier) -> {
+            if (modifier.getSlotGroup().test(slot)) {
+                modifiers.put(attribute, modifier);
+            }
+        });
+        return modifiers;
+    }
+
     static boolean changes(Object stored, Attribute attribute) {
-        return attribute.getKey().toString().equals(((Compound) stored).get("type"));
+        return Elements.nameOf(attribute).equals(((Compound) stored).get("type"));
     }
 
     static boolean isSame(Object stored, Attribute attribute, AttributeModifier modifier) {

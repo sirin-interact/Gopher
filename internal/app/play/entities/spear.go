@@ -26,7 +26,7 @@ type touched map[entity.ID]int32
 func (s *Entities) alongSpear(p *Player, st item.Stack, more float64) (list []*entity.Entity) {
 	least, most, margin := rangeOf(p, s.compoundPart(st, rangePart))
 	most += more
-	r, eyes, way := s.roomOf(p.Entity), p.Body.Pos, direction(p.Body.Rot)
+	r, eyes, way := s.roomOf(p.Entity), p.Body.Pos, p.Body.Rot.Direction()
 	eyes.Y += float64(s.eye(p.Entity))
 	at := func(far float64) geom.Vec3 { return plus(eyes, overlay(way, far, far, far)) }
 	from, to := at(least), at(most)
@@ -40,17 +40,22 @@ func (s *Entities) alongSpear(p *Player, st item.Stack, more float64) (list []*e
 		if o == p.Entity || !hittable(o) || o.ID == p.Vehicle || o.Vehicle != 0 && o.Vehicle == p.Vehicle {
 			return true
 		}
-		body := o.Body.Box()
-		_, _, ok := entity.Clip(entity.Grow(body, margin, margin, margin), from, to)
-		if !ok { // closer by than the margin, the body itself has to be in the way
-			_, _, ok = entity.Clip(body, from, to)
-		}
-		if ok || entity.Overlap(body, geom.AABB{Min: from, Max: from}) {
+		if pierces(o.Body.Box(), margin, from, to) {
 			list = append(list, o)
 		}
 		return true
 	})
 	return list
+}
+
+// pierces reports whether a spear between two points hits a body with some margin around it. Closer by than the margin, the body itself has to
+// be in the way.
+func pierces(body geom.AABB, margin float64, from, to geom.Vec3) bool {
+	_, _, ok := entity.Clip(entity.Grow(body, margin, margin, margin), from, to)
+	if !ok {
+		_, _, ok = entity.Clip(body, from, to)
+	}
+	return ok || entity.Overlap(body, geom.AABB{Min: from, Max: from})
 }
 
 // Stab lets a player thrust the spear in its hand. It returns false when it holds none, or is not ready yet.
@@ -121,12 +126,9 @@ func (s *Entities) charge(p *Player, st item.Stack, ticks int32) {
 	if about == nil || ticks < 0 {
 		return
 	}
-	r, way := s.roomOf(p.Entity), direction(p.Body.Rot)
+	r, way := s.roomOf(p.Entity), p.Body.Rot.Direction()
 	pace := func(e *entity.Entity) float64 {
-		v := e.Body.Vel
-		if q, ok := e.Logic.(*Player); ok {
-			v = q.pace
-		}
+		v := paceOf(e)
 		if mount := r.ents.ByID(e.Vehicle); mount != nil {
 			v = geom.Vec3{X: mount.Body.Pos.X - vesselWas(mount).X, Y: mount.Body.Pos.Y - vesselWas(mount).Y, Z: mount.Body.Pos.Z - vesselWas(mount).Z}
 		}
@@ -162,6 +164,18 @@ func (s *Entities) charge(p *Player, st item.Stack, ticks int32) {
 			s.blunt(p, p.slot(p.using.off), st, points)
 		}
 	}
+}
+
+// paceOf is how fast a being gets on. Who stands on something does not fall, although it is always pulled down.
+func paceOf(e *entity.Entity) geom.Vec3 {
+	if p, ok := e.Logic.(*Player); ok {
+		return p.pace
+	}
+	v := e.Body.Vel
+	if e.Body.OnGround {
+		v.Y = max(v.Y, 0)
+	}
+	return v
 }
 
 // vesselWas returns where a mount was before its last move.

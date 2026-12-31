@@ -45,7 +45,7 @@ public final class DataComponents {
     }
 
     public static String name(DataComponentType type) {
-        return type.getKey().toString();
+        return Elements.nameOf(type);
     }
 
     public static DataComponentType type(String name) {

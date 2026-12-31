@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
 
 func testData() *Data {
@@ -110,6 +111,23 @@ func TestLookups(t *testing.T) {
 	}
 	if !d.Tagged("minecraft:block", "minecraft:some", 2) || d.Tagged("minecraft:block", "minecraft:some", 1) || d.Tagged("a:b", "a:b", 0) {
 		t.Error("wrong tags")
+	}
+}
+
+func TestDefaultClock(t *testing.T) {
+	d := testData()
+	if d.DefaultClock(0) != None {
+		t.Error("a clock without any registry")
+	}
+	d.Reg["minecraft:dimension_type"] = &Registry{Values: []*nbt.Compound{nbt.NewCompound().Put("default_clock", "a:sun"), nbt.NewCompound(), nil, nbt.NewCompound().Put("default_clock", "a:none")}}
+	if d.DefaultClock(0) != None {
+		t.Error("a clock without their registry")
+	}
+	d.Reg["minecraft:world_clock"] = &Registry{ByKey: map[key.Key]ID{"a:moon": 0, "a:sun": 1}}
+	for dimension, want := range map[ID]ID{0: 1, 1: None, 2: None, 3: None, 4: None, None: None} {
+		if got := d.DefaultClock(dimension); got != want {
+			t.Errorf("dimension %d follows clock %d, want %d", dimension, got, want)
+		}
 	}
 }
 

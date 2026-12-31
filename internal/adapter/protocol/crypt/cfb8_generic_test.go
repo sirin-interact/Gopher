@@ -2,6 +2,4 @@
 
 package crypt
 
-import "testing"
-
-func forEachPath(t *testing.T, f func(*testing.T)) { t.Run("generic", f) }
+func onEachPath(f func(name string)) { f("generic") }

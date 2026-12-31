@@ -41,7 +41,7 @@ func brutes(lore *netherLore) *species {
 		x.ticks = max(x.ticks-1, 0)
 		t.gathers(bruteTakes)
 		if t.netherChanges(); t.m.mind.target != 0 && t.m.mind.dice.below(bruteGrowls) == 0 {
-			t.plan(deed{do: netherCalls, name: busyFighting})
+			t.plan(deed{do: callsOut, name: busyFighting})
 		}
 	}
 	k.hooks = hooks{

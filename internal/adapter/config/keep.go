@@ -9,6 +9,8 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+
+	"github.com/sirin-interact/gopher/internal/platform/filesys"
 )
 
 // Keeper writes changed settings into server.properties, so that they survive a restart. Everything else there stays as it is.
@@ -113,7 +115,7 @@ func change(path, content string) error {
 	if target, err := filepath.EvalSymlinks(path); err == nil {
 		path = target
 	}
-	if err := locked(path); err != nil {
+	if err := filesys.Locked(path); err != nil {
 		return err
 	}
 	err := replaceFile(path, content)
@@ -122,19 +124,6 @@ func change(path, content string) error {
 		err = overwrite(path, content)
 	}
 	return err
-}
-
-// locked returns an error for a file that its owner has made read-only. Another one could take its place all the same.
-func locked(path string) error {
-	about, err := os.Stat(path)
-	if err != nil || about.Mode().Perm()&0o222 != 0 {
-		return nil
-	}
-	f, err := os.OpenFile(path, os.O_WRONLY, 0)
-	if err != nil {
-		return err
-	}
-	return f.Close()
 }
 
 func overwrite(path, content string) error {

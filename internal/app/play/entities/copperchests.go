@@ -6,6 +6,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
@@ -16,7 +17,8 @@ import (
 // chests lets a being use a chest. Both halves of a double chest are the same one. A chest whose user is gone counts as closed.
 type chests interface {
 	OpenChest(l *tick.Level, at geom.BlockPos, by *entity.Entity, open bool) bool // false: it cannot open, or another being uses it
-	ChestSlots(l *tick.Level, at geom.BlockPos) int                               // 0: no chest
+	ChestTaken(l *tick.Level, at geom.BlockPos, by *entity.Entity) bool
+	ChestSlots(l *tick.Level, at geom.BlockPos) int // 0: no chest
 	ChestSlot(l *tick.Level, at geom.BlockPos, slot int) item.Stack
 	SwapChestSlot(l *tick.Level, at geom.BlockPos, slot int, was, now item.Stack) bool // false: somebody was faster
 }
@@ -26,13 +28,22 @@ const (
 	copperGolemUp    = 8
 	copperGolemAbove = 1 // blocks up to which a chest may be higher than the golem
 	copperGolemBelow = 2
-	copperGolemArm   = 2.0
-	copperGolemStays = 60 // ticks at each chest
-	copperGolemHeard = 9  // tick at a chest in which one hears it
-	copperGolemMost  = 16 // items that it takes at once
-	copperGolemTries = 10 // chests in a row without success
-	copperGolemWays  = 10 // ways that it takes to a chest at most
+	copperGolemArm   = 1.5 // blocks along each axis to the middle of a chest
+	copperGolemStays = 60  // ticks at each chest
+	copperGolemHeard = 9   // tick at a chest in which one hears it
+	copperGolemMost  = 16  // items that it takes at once
+	copperGolemTries = 10  // chests in a row without success
+	copperGolemWays  = 10  // ways that it takes to a chest at most
 	copperGolemRests = 140
+	copperGolemWaits = 2 // ticks before it chooses the next chest, and before it goes there
+
+	copperGolemArmAbove = 1.19 // the same for one that stands higher than the chest
+
+	copperGolemQueue = 3.685 // blocks along each axis to the middle of a chest from which it waits for another one
+
+	copperGolemNew     = 60 // ticks before a new one looks for a chest, at least
+	copperGolemNewMore = 40
+	copperGolemUndrawn = -1 // in place of these ticks
 )
 
 // What a copper golem is seen doing.
@@ -64,38 +75,36 @@ func (g *copperGolemBoxes) read(s *Entities) {
 func copperGolemCarries(rank int8) goal {
 	return goal{rank: rank, uses: walks | looks, each: true, begin: func(t *thought) bool {
 		x := t.m.Nature.(*CopperGolem)
-		if _, ok := t.w.s.feeling.(chests); !ok || x.wait > 0 || t.copperGolemFalls() || !t.mayLook() {
-			return false
-		}
-		at, ok := t.copperGolemSeeks(x.wants(t.m))
-		if !ok {
-			x.rests()
-			return false
-		}
-		if x.chest, x.busy, x.ways = at, 0, 1; !t.copperGolemAt(at) && !t.copperGolemGoes(at) {
-			t.w.s.copperGolemMisses(t.w.room, x, at)
-			return false
-		}
-		return true
+		return x.wait == 0 && !t.copperGolemFalls() && t.copperGolemPicks(x)
 	}, stay: func(t *thought) bool {
 		x := t.m.Nature.(*CopperGolem)
-		return x.busy == 0 || x.busy < copperGolemStays && t.copperGolemAt(x.chest)
+		return x.wait == 0 && (x.busy <= 0 || x.busy >= copperGolemStays || t.copperGolemAt(x.chest))
 	}, run: func(t *thought) {
 		x := t.m.Nature.(*CopperGolem)
 		act := func(do func(*Entities, *entity.Entity, *Mob, *deed)) { t.plan(deed{do: do, at: middle(x.chest)}) }
+		if t.walking() || x.queues || x.busy > 0 && x.busy < copperGolemStays {
+			t.lookAt(plus(middle(x.chest), geom.Vec3{Y: 0.5}), headTurn)
+		}
+		if x.busy != 0 {
+			x.busy++
+		}
 		switch {
-		case x.busy > 0:
-			t.lookAt(middle(x.chest), headTurn)
-			switch x.busy++; x.busy {
-			case copperGolemHeard:
-				act(copperGolemSounds)
-			case copperGolemStays:
-				act(copperGolemMoves)
-			}
-		case t.walking() || t.copperGolemFalls():
+		case x.busy == copperGolemHeard:
+			act(copperGolemSounds)
+		case x.busy == copperGolemStays:
+			act(copperGolemMoves)
+		case x.busy == copperGolemStays+copperGolemWaits:
+			t.copperGolemPicks(x)
+		case x.busy != 0:
+		case t.copperGolemQueues(x):
 		case t.copperGolemAt(x.chest):
+			t.halt()
+			t.b.Vel.X, t.b.Vel.Z = 0, 0
 			x.busy = 1
 			act(copperGolemOpens)
+		case t.walking() || t.copperGolemFalls():
+		case t.copperGolemNear(x.chest, copperGolemArm):
+			t.m.mind.want = steering{to: geom.Vec3{X: middle(x.chest).X, Y: t.b.Pos.Y, Z: middle(x.chest).Z}, pace: 1, on: true}
 		case t.mayLook():
 			if x.ways++; x.ways > copperGolemWays || !t.copperGolemGoes(x.chest) {
 				t.w.s.copperGolemMisses(t.w.room, x, x.chest)
@@ -107,6 +116,36 @@ func copperGolemCarries(rank int8) goal {
 			t.plan(deed{do: copperGolemCloses, at: middle(x.chest)})
 		}
 	}}
+}
+
+// copperGolemPicks chooses the next chest. Without one the golem rests.
+func (t *thought) copperGolemPicks(x *CopperGolem) bool {
+	if _, ok := t.w.s.feeling.(chests); !ok {
+		return false
+	}
+	at, ok := t.copperGolemSeeks(x.wants(t.m))
+	if !ok {
+		x.rests()
+		return false
+	}
+	x.chest, x.busy, x.ways, x.queues = at, -copperGolemWaits, 0, false
+	return true
+}
+
+// copperGolemQueues lets a copper golem stand still in front of a chest while another one uses it.
+func (t *thought) copperGolemQueues(x *CopperGolem) bool {
+	taken := t.copperGolemNear(x.chest, copperGolemQueue) && t.w.s.feeling.(chests).ChestTaken(t.w.room.Level, x.chest, t.e)
+	switch {
+	case taken && !x.queues:
+		t.b.Vel.X, t.b.Vel.Z = 0, 0
+	case taken:
+		t.halt()
+	case x.queues:
+		x.busy = -copperGolemWaits
+	}
+	was := x.queues
+	x.queues = taken
+	return taken || was
 }
 
 func (t *thought) copperGolemFalls() bool {
@@ -122,13 +161,21 @@ func (t *thought) copperGolemSeeks(wants []registry.State) (at geom.BlockPos, fo
 	return t.seekBut(side, up, wants, t.m.Nature.(*CopperGolem).visited)
 }
 
-// copperGolemAt reports whether a copper golem can use a chest from where it is.
+// copperGolemAt reports whether a copper golem can use a chest from where it is. One that stands higher has to come closer.
 func (t *thought) copperGolemAt(chest geom.BlockPos) bool {
-	up, at := chest.Y-blockAt(t.b.Pos).Y, middle(chest)
-	return up <= copperGolemAbove && up >= -copperGolemBelow && math.Hypot(at.X-t.b.Pos.X, at.Z-t.b.Pos.Z) <= copperGolemArm
+	if t.b.Pos.Y >= float64(chest.Y)+0.5 {
+		return t.copperGolemNear(chest, copperGolemArmAbove)
+	}
+	return t.copperGolemNear(chest, copperGolemArm)
 }
 
-// copperGolemGoes looks for a way to the closest side of a chest. It returns whether that leads closer.
+// copperGolemNear reports whether a chest is at most so many blocks away along each axis.
+func (t *thought) copperGolemNear(chest geom.BlockPos, arm float64) bool {
+	up, at := chest.Y-blockAt(t.b.Pos).Y, middle(chest)
+	return up <= copperGolemAbove && up >= -copperGolemBelow && math.Abs(at.X-t.b.Pos.X) <= arm && math.Abs(at.Z-t.b.Pos.Z) <= arm
+}
+
+// copperGolemGoes looks for a way to the closest side of a chest. It returns whether there is one all the way.
 func (t *thought) copperGolemGoes(chest geom.BlockPos) bool {
 	f, best, found := t.w.paths, geom.Vec3{}, false
 	for _, side := range [...]geom.Face{geom.North, geom.South, geom.West, geom.East} {
@@ -143,8 +190,11 @@ func (t *thought) copperGolemGoes(chest geom.BlockPos) bool {
 	if !found {
 		return false
 	}
-	t.walk(best, 1, 0)
-	return t.walking()
+	if !t.walk(best, 1, 0) {
+		t.halt()
+		return false
+	}
+	return true
 }
 
 // copperGolemMisses ends a visit without success. After many of them the golem rests and forgets where it was.
@@ -157,7 +207,7 @@ func (s *Entities) copperGolemMisses(r *room, x *CopperGolem, at geom.BlockPos) 
 		side := counterClockwise(geom.Face(front))
 		switch half, _ := b.Value(state, "type"); half {
 		case "left":
-			x.visited = append(x.visited, beside(at, opposite(side)))
+			x.visited = append(x.visited, beside(at, block.Opposite(side)))
 		case "right":
 			x.visited = append(x.visited, beside(at, side))
 		}
@@ -217,9 +267,10 @@ func copperGolemMoves(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	if c, ok := s.feeling.(chests); ok && x.opened == e.ID && s.copperGolemUses(r, e, m, c, at, true) {
 		x.visited, x.tried = nil, 0
 		s.noise(e, noise.Action)
-		return
+	} else {
+		s.copperGolemMisses(r, x, at)
 	}
-	s.copperGolemMisses(r, x, at)
+	copperGolemCloses(s, e, m, d)
 }
 
 func copperGolemCloses(s *Entities, e *entity.Entity, m *Mob, d *deed) {
@@ -271,9 +322,11 @@ func (s *Entities) copperGolemSwaps(r *room, e *entity.Entity, m *Mob, c chests,
 	return false
 }
 
-// copperGolemFills puts what a copper golem holds into a chest that is empty or has such an item already.
-func (s *Entities) copperGolemFills(r *room, e *entity.Entity, m *Mob, c chests, at geom.BlockPos, slots int, earnest bool) (some bool) {
-	st := m.Gear[MainHand]
+// copperGolemFills puts what a copper golem holds into a chest that is empty or has such an item already. It returns whether that is the
+// right chest, in earnest whether the hand is empty then.
+func (s *Entities) copperGolemFills(r *room, e *entity.Entity, m *Mob, c chests, at geom.BlockPos, slots int, earnest bool) bool {
+	was := m.Gear[MainHand]
+	st := was
 	belongs := s.env.Listener.Sorting(e, r.Level, at, st, func() bool {
 		empty, known := true, false
 		for slot := range slots {
@@ -285,7 +338,10 @@ func (s *Entities) copperGolemFills(r *room, e *entity.Entity, m *Mob, c chests,
 	if !belongs || !s.still(r, e, m) || m.Gear[MainHand] != st {
 		return false
 	}
-	for slot := 0; slot < slots && st.Count > 0 && m.Gear[MainHand] == st; slot++ {
+	if !earnest {
+		return true
+	}
+	for slot := 0; slot < slots && st.Count > 0; slot++ {
 		there, room := c.ChestSlot(r.Level, at, slot), s.env.Items.StackSize(st)
 		if there.Count > 0 {
 			if !item.Same(there, st) {
@@ -297,14 +353,15 @@ func (s *Entities) copperGolemFills(r *room, e *entity.Entity, m *Mob, c chests,
 		if n <= 0 {
 			continue
 		}
-		if !earnest {
-			return true
-		}
 		if !s.copperGolemSwaps(r, e, m, c, at, slot, there, st.WithCount(max(there.Count, 0)+n)) {
 			break
 		}
-		st, some = st.WithCount(st.Count-n), true
+		st = st.WithCount(st.Count - n)
+		m.Gear[MainHand] = st
+	}
+	if st != was && s.still(r, e, m) && m.Gear[MainHand] == st { // others see it once
+		m.Gear[MainHand] = was
 		s.rearm(e, m, MainHand, st)
 	}
-	return some
+	return st.Count <= 0
 }

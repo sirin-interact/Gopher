@@ -8,6 +8,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/event"
 	"github.com/sirin-interact/gopher/internal/app/in"
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -156,13 +157,13 @@ func TestPickOfEveryVersion(t *testing.T) {
 			if a.settle(); !strings.Contains(a.slot(0), want) {
 				t.Errorf("%s gives %q", kind, a.slot(0))
 			}
-			r.must("kill @e[type=minecraft:" + kind + "]")
+			r.do(func() { r.entities.Erase(r.main().level.Ents.ByID(entity.ID(id)), entities.Erased) }) // it leaves nothing that she could pick up
 		}
 		set("stone")
 		a.fill(nil)
 		a.push(in.PickBlock{Pos: geom.BlockPos{X: at.X + 20, Y: at.Y - 1, Z: at.Z}})
 		if a.settle(); a.slot(0) != "" {
-			t.Error("a block far away is picked")
+			t.Errorf("a block far away gives %s", a.slot(0))
 		}
 	})
 }

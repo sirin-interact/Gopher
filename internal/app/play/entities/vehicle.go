@@ -830,7 +830,7 @@ func (s *Entities) remount(r *room, p *Player) {
 		s.file(lot{by: p}, r.ents, []*entity.Entity{e}) // so that this file is written as soon as another one gets it
 	}
 	seat, _ := saved.Get(attached)
-	id, _ := uuidOf(seat)
+	id, _ := entity.ReadUUID(seat)
 	if v := r.ents.ByUUID(id); v != nil && p.Vehicle == 0 && !p.Dead() && !p.sleeps && between(v.Body.Pos, p.Body.Pos) < besideMount {
 		s.Seat(p.Entity, v)
 	}
@@ -892,7 +892,7 @@ func (s *Entities) seatOf(v, rider *entity.Entity, place int) geom.Vec3 {
 		seat = x.seat(v, place, isPlayer(rider))
 	}
 	if m, ok := v.Logic.(*Mob); ok {
-		seat = m.seat(seat, place)
+		seat = s.mountSeat(v, m, seat, place)
 	}
 	grip := s.Types.Info(rider.Type).Grip
 	if full := s.Types.Info(rider.Type).Height; full > 0 {
@@ -1080,7 +1080,7 @@ func (s *Entities) hurtVessel(e *entity.Entity, v vessel, src Source, amount flo
 	}
 	x, _ := v.(*Cart)
 	if missile, ok := entityLogic[*Projectile](src.Direct); ok && x != nil && x.bomb != nil && missile.flight.arrow && missile.Fire > 0 {
-		s.burst(e, x, squared(src.Direct.Body.Vel))
+		s.burst(e, x, src.Direct.Body.Vel.Squared())
 		return true
 	}
 	h.side, h.rocking = -h.side, rocksFor
@@ -1127,7 +1127,6 @@ func burningMissile(e *entity.Entity) bool {
 	return ok && (x.Fire > 0 || x.flight.burns)
 }
 
-func squared(v geom.Vec3) float64    { return v.X*v.X + v.Y*v.Y + v.Z*v.Z }
 func flatSquare(v geom.Vec3) float64 { return v.X*v.X + v.Z*v.Z }
 
 // --- what players do ----------------------------------------------------------------------------------------------------

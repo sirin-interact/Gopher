@@ -319,7 +319,7 @@ func soundOf(v any) (key.Key, bool) {
 	if c, isCompound := v.(*nbt.Compound); isCompound {
 		name, ok = c.String("sound_id")
 	}
-	return canonical(name), ok && name != ""
+	return key.Full(name), ok && name != ""
 }
 
 // finishMeal is the end of eating or drinking.
@@ -341,12 +341,7 @@ func (s *Entities) finishMeal(p *Player) {
 	if st = p.Inventory.Get(slot); p.gone() || st.Count <= 0 || st.Item != u.st.Item { // plugins hear of the statistics
 		return
 	}
-	left := item.Stack{}
-	if c := s.compoundPart(st, remainderPart); c != nil {
-		if made, err := s.env.Items.Decode(c); err == nil {
-			left = made
-		}
-	}
+	left := s.petScraps(st)
 	if instead != nil {
 		left = *instead
 	}
@@ -380,7 +375,7 @@ func (s *Entities) digestMeal(p *Player, st item.Stack) {
 	list, _ := s.potionIn(st, 1)
 	stew, _ := s.part(st, stewPart).(*nbt.List)
 	for c := range compounds(stew) {
-		x := Effect{ID: s.data.ID(effectTypes, canonical(first(c.String("id")))), Ticks: number(c, "duration", 160), Flags: Visible | Icon}
+		x := Effect{ID: s.data.ID(effectTypes, key.Full(first(c.String("id")))), Ticks: number(c, "duration", 160), Flags: Visible | Icon}
 		list = append(list, x)
 	}
 	if level, ok := nbt.AsInt64(s.part(st, omenPart)); ok {
@@ -403,7 +398,7 @@ func (s *Entities) workOf(e *entity.Entity, list *nbt.List, why Dose) {
 		if !alive(e) || LivingOf(e).Dead() {
 			return
 		}
-		switch kind, _ := c.String("type"); canonical(kind) {
+		switch kind, _ := c.String("type"); key.Full(kind) {
 		case "minecraft:apply_effects":
 			if s.rand.Float64() < decimal(c, "probability", 1) {
 				for one := range compounds(first(c.List("effects"))) {
@@ -434,9 +429,9 @@ func (s *Entities) named(reg key.Key, v any) (ids []registry.ID) {
 	switch x := v.(type) {
 	case string:
 		if len(x) > 0 && x[0] == '#' {
-			return s.data.TagsOf(reg)[canonical(x[1:])]
+			return s.data.TagsOf(reg)[key.Full(x[1:])]
 		}
-		if id := s.data.ID(reg, canonical(x)); id != registry.None {
+		if id := s.data.ID(reg, key.Full(x)); id != registry.None {
 			return []registry.ID{id}
 		}
 	case *nbt.List:
@@ -478,7 +473,7 @@ type pause struct {
 
 func (s *Entities) groupOf(st item.Stack) key.Key {
 	if name, ok := s.compoundPart(st, cooldownPart).String("cooldown_group"); ok {
-		return canonical(name)
+		return key.Full(name)
 	}
 	return s.data.Items[st.Item].Key
 }
@@ -817,7 +812,7 @@ func (s *Entities) aside(e *entity.Entity, src *Source) float64 {
 	if n == 0 {
 		return 180
 	}
-	look := direction(geom.Rot{Yaw: e.Body.HeadYaw})
+	look := geom.Rot{Yaw: e.Body.HeadYaw}.Direction()
 	return math.Acos(min(max((look.X*d.X+look.Z*d.Z)/n, -1), 1)) * 180 / math.Pi
 }
 
@@ -849,12 +844,7 @@ func (s *Entities) savedByTotem(e *entity.Entity, l *Living, h *hurt) bool {
 		s.tally(p, st)
 		p.wear(s)
 	} else {
-		s.dress(e, l, func(slot uint8) item.Stack {
-			if slot == hand {
-				return shrunk(st)
-			}
-			return l.Gear[slot]
-		})
+		s.wear(e, l, hand, shrunk(st))
 	}
 	s.SetHealth(e, 1)
 	s.workOf(e, first(s.compoundPart(st, totemPart).List("death_effects")), ByTotem)
@@ -909,7 +899,7 @@ func (s *Entities) UseOn(p *Player, off bool, at geom.BlockPos, side geom.Face, 
 		return s.Tie(p, at, off)
 	}
 	if s.isItem(st, rocketItem) {
-		spot := geom.Vec3{X: float64(at.X), Y: float64(at.Y), Z: float64(at.Z)}
+		spot := at.Corner()
 		for i, to := range [...]*float64{&spot.X, &spot.Y, &spot.Z} {
 			if v := cursor[i]; v >= 0 && v <= 1 {
 				*to += float64(v)
@@ -954,7 +944,7 @@ func beside(p geom.BlockPos, side geom.Face) geom.BlockPos {
 
 // pondAhead finds the source of a fluid that a player looks at.
 func (s *Entities) pondAhead(p *Player) (at geom.BlockPos, ok bool) {
-	r, from, way, far := s.roomOf(p.Entity), p.Body.Pos, direction(p.Body.Rot), p.Value(s.known.blockReach)
+	r, from, way, far := s.roomOf(p.Entity), p.Body.Pos, p.Body.Rot.Direction(), p.Value(s.known.blockReach)
 	from.Y += float64(s.eye(p.Entity))
 	if hit, blocked := r.space.Trace(from, plus(from, overlay(way, far, far, far))); blocked {
 		far = math.Sqrt(between(from, hit.At))
@@ -980,7 +970,7 @@ func (s *Entities) launchBoat(p *Player, off bool, st item.Stack) bool {
 	if kind == registry.None || !s.Types.Info(kind).Is("AbstractBoat") {
 		return false
 	}
-	r, from, way := s.roomOf(p.Entity), p.Body.Pos, direction(p.Body.Rot)
+	r, from, way := s.roomOf(p.Entity), p.Body.Pos, p.Body.Rot.Direction()
 	from.Y += float64(s.eye(p.Entity))
 	along := func(far float64) geom.Vec3 {
 		return plus(from, geom.Vec3{X: way.X * far, Y: way.Y * far, Z: way.Z * far})

@@ -58,7 +58,7 @@ func strolls(rank int8, pace float64, every int32) goal {
 
 // saunters sets out to some place around.
 func (t *thought) saunters(pace float64) bool {
-	if len(t.e.Riders) > 0 || !t.mayLook() {
+	if len(t.e.Riders) > 0 && t.player(t.e.Riders[0]) == nil && !t.m.kind.wilful || !t.mayLook() {
 		return false
 	}
 	side := int32(10)
@@ -154,14 +154,12 @@ func (t *thought) bolts(pace float64) bool {
 // water finds the closest water around a being on its own level.
 func (t *thought) water(reach int32) (at geom.Vec3, found bool) {
 	here, best := blockAt(t.b.Pos), int32(math.MaxInt32)
-	d := t.w.s.data
 	for dx := -reach; dx <= reach; dx++ {
 		for dz := -reach; dz <= reach; dz++ {
 			for dy := int32(-1); dy <= 1; dy++ {
 				p := geom.BlockPos{X: here.X + dx, Y: here.Y + dy, Z: here.Z + dz}
 				state, _ := t.w.room.Blocks.Get(p)
-				f := d.Fluids[d.States[state].Fluid]
-				if far := dx*dx + dy*dy + dz*dz; far < best && f.Amount > 0 && d.Tagged("minecraft:fluid", "minecraft:water", f.Fluid) {
+				if far := dx*dx + dy*dy + dz*dz; far < best && t.w.s.shapes.Water(state) {
 					best, at, found = far, middle(p), true
 				}
 			}
@@ -281,9 +279,12 @@ func breeds(rank int8, pace float64) goal {
 		if o.ID < t.e.ID {
 			to = plus(to, o.Body.Vel) // it goes first, or both would change places again and again
 		}
-		if (t.b.OnGround || t.m.fluids.Water > 0) && !(t.walking() && blockAt(t.m.mind.goal) == blockAt(to)) && t.mayLook() {
+		// Those who have met stand still, also when they have pushed each other a bit apart.
+		same := blockAt(t.m.mind.goal) == blockAt(to) && (t.walking() || t.m.mind.from == blockAt(t.b.Pos) && between(o.Body.Pos, t.b.Pos) < near)
+		if (t.b.OnGround || t.m.fluids.Water > 0) && !same && t.mayLook() {
 			t.after = o.ID
 			t.walk(to, pace, 1)
+			t.centers()
 			t.after = 0
 		}
 		if t.m.mind.courting++; t.m.mind.courting >= needed && between(o.Body.Pos, t.b.Pos) < near {
@@ -378,14 +379,23 @@ func chews(s *Entities, e *entity.Entity, _ *Mob, _ *deed) {
 
 // shuns keeps a being away from others it is afraid of.
 func shuns(rank int8, class string, reach, slow, fast float64) goal {
+	return avoids(rank, slow, fast, func(t *thought) *entity.Entity {
+		if o := t.menaced(class, reach); o != nil && between(o.Body.Pos, t.b.Pos) <= reach*reach {
+			return o
+		}
+		return nil
+	})
+}
+
+// avoids keeps a being away from the one that find returns, or nil for nobody. It hurries while that one is close.
+func avoids(rank int8, slow, fast float64, find func(t *thought) *entity.Entity) goal {
 	return goal{name: "avoid_entity", rank: rank, uses: walks, begin: func(t *thought) bool {
-		o := t.menaced(class, reach)
-		if o == nil || between(o.Body.Pos, t.b.Pos) > reach*reach || !t.mayLook() {
+		o := find(t)
+		if o == nil || !t.mayLook() {
 			return false
 		}
-		from := o.Body.Pos
-		to, ok := t.place(16, 7, &from)
-		if !ok || between(to, from) < between(t.b.Pos, from) {
+		to, ok := t.farther(o.Body.Pos)
+		if !ok {
 			return false
 		}
 		t.m.mind.feared = o.ID
@@ -396,6 +406,12 @@ func shuns(rank int8, class string, reach, slow, fast float64) goal {
 			t.m.mind.pace = fast
 		}
 	}, end: halts}
+}
+
+// farther finds a place to walk to that is not closer to another one than the being is now.
+func (t *thought) farther(from geom.Vec3) (geom.Vec3, bool) {
+	to, ok := t.place(16, 7, &from)
+	return to, ok && between(to, from) >= between(t.b.Pos, from)
 }
 
 // has reports whether one of the given types is in the level.

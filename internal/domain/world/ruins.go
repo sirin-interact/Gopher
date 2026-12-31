@@ -2,7 +2,6 @@ package world
 
 import (
 	"iter"
-	"slices"
 
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
@@ -29,33 +28,31 @@ const (
 	shortestRuin    = 6 // numbers of a box
 )
 
-// Ruins returns the structures that begin in a chunk.
-func (c *Column) Ruins() (list []Ruin) {
-	all, _ := c.Extra.Compound(savedStructures)
-	starts, _ := all.Compound(savedStarts)
-	for name, v := range starts.All() {
-		start, _ := v.(*nbt.Compound)
-		if r, ok := readRuin(name, start); ok {
-			list = append(list, r)
+// Pieces yields the boxes of the structure of a name that begins in a chunk.
+func (c *Column) Pieces(name string) iter.Seq[Extent] {
+	return func(yield func(Extent) bool) {
+		all, _ := c.Extra.Compound(savedStructures)
+		starts, _ := all.Compound(savedStarts)
+		start, _ := starts.Compound(name)
+		pieces, _ := start.List("Children")
+		for i := range pieces.Len() {
+			piece, _ := pieces.Items[i].(*nbt.Compound)
+			raw, _ := piece.Get("BB")
+			b, _ := raw.([]int32)
+			if len(b) != shortestRuin {
+				continue
+			}
+			if !yield(Extent{geom.BlockPos{X: b[0], Y: b[1], Z: b[2]}, geom.BlockPos{X: b[3], Y: b[4], Z: b[5]}}) {
+				return
+			}
 		}
 	}
-	return list
 }
 
-func readRuin(name string, start *nbt.Compound) (r Ruin, ok bool) {
-	pieces, _ := start.List("Children")
-	if pieces == nil {
-		return r, false
-	}
+// Ruin returns the structure of a name that begins in a chunk.
+func (c *Column) Ruin(name string) (r Ruin, ok bool) {
 	r.Name = name
-	for _, v := range pieces.Items {
-		piece, _ := v.(*nbt.Compound)
-		raw, _ := piece.Get("BB")
-		b, _ := raw.([]int32)
-		if len(b) != shortestRuin {
-			continue
-		}
-		box := Extent{geom.BlockPos{X: b[0], Y: b[1], Z: b[2]}, geom.BlockPos{X: b[3], Y: b[4], Z: b[5]}}
+	for box := range c.Pieces(name) {
 		if r.Pieces == nil {
 			r.Box = box
 		}
@@ -96,9 +93,11 @@ func RuinsAt(b Blocks, at geom.BlockPos, wanted func(name string) bool) (list []
 		if from == nil {
 			continue
 		}
-		for _, r := range from.Ruins() {
-			if r.Name == name && slices.ContainsFunc(r.Pieces, func(piece Extent) bool { return piece.Has(at) }) {
+		for piece := range from.Pieces(name) { // before anything is made of them, because most are somewhere else
+			if piece.Has(at) {
+				r, _ := from.Ruin(name)
 				list = append(list, r)
+				break
 			}
 		}
 	}

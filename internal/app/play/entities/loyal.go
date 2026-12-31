@@ -74,7 +74,7 @@ func (x *Projectile) comeBack(w *worker, e *entity.Entity, dst []tick.Intent) ([
 	way := geom.Vec3{X: to.X - b.Pos.X, Y: to.Y - b.Pos.Y, Z: to.Z - b.Pos.Z}
 	b.Pos.Y += way.Y * returnLift * float64(x.loyalty)
 	b.Vel = overlay(b.Vel, returnRest, returnRest, returnRest)
-	if n := math.Sqrt(squared(way)); n > tiny {
+	if n := math.Sqrt(way.Squared()); n > tiny {
 		f := returnPull * float64(x.loyalty) / n
 		b.Vel = plus(b.Vel, overlay(way, f, f, f))
 	}

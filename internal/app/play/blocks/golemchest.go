@@ -37,6 +37,14 @@ func (b *Blocks) OpenChest(l *tick.Level, at geom.BlockPos, by *entity.Entity, o
 	return true
 }
 
+// ChestTaken reports whether another being looks into a chest.
+func (b *Blocks) ChestTaken(l *tick.Level, at geom.BlockPos, by *entity.Entity) bool {
+	lvl := b.of(l)
+	first, _, _ := lvl.halves(at, lvl.get(at))
+	d := lvl.peek(first)
+	return d != nil && d.user != nil && d.user != by && d.user.Removed == entity.Alive
+}
+
 func (l *level) leaveChest(p pos, d *Storage) {
 	d.user = nil
 	l.look(p, -1)

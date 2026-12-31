@@ -1,6 +1,7 @@
 package game
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -49,5 +50,27 @@ func TestBossBarsSurviveARestart(t *testing.T) {
 	a.settle()
 	if !has(a, func(m *out.BossBar) bool { return m.Op == 0 && m.Flags == 1 }) {
 		t.Error("the bar of a map lost what it does")
+	}
+}
+
+// What several see is made once for all of them.
+func TestBarsForSeveral(t *testing.T) {
+	r := start(t, newDisk(testData()), nil)
+	seen := []*client{r.join("Alice"), r.join("Bob"), r.join("Carl")}
+	r.must("bossbar add test:bar Bar")
+	r.must("bossbar set test:bar players @a")
+	r.must("bossbar set test:bar value 40")
+	r.must("bossbar set test:bar players Alice")
+	for i, want := range [][]uint8{{0, 2}, {0, 2, 1}, {0, 2, 1}} {
+		seen[i].settle()
+		var got []uint8
+		for _, m := range seen[i].read() {
+			if b, ok := m.(*out.BossBar); ok {
+				got = append(got, b.Op)
+			}
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s hears %d of the bar, want %d", seen[i].name, got, want)
+		}
 	}
 }

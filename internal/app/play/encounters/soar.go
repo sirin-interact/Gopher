@@ -142,7 +142,7 @@ func (s *Service) witherFinds(l *land, e *entity.Entity, m *witherMind, to geom.
 		l.paths = s.terrain.Finder(l.Blocks, l.Dim.MinY)
 	}
 	w := &m.way
-	from := block.At(plus(e.Body.Pos, geom.Vec3{Y: 0.5}))
+	from := block.At(e.Body.Pos.Plus(geom.Vec3{Y: 0.5}))
 	x := witherSearch{who, from, to, reach, limit, lands(l, from, limit)}
 	if x == w.idle && len(w.whole) > 0 {
 		return
@@ -175,7 +175,7 @@ func (s *Service) witherWalks(e *entity.Entity, m *witherMind) {
 	if len(w.places) == 0 || w.since == m.age {
 		return
 	}
-	to := func() geom.Vec3 { return minus(block.Middle(w.places[0]), plus(at, geom.Vec3{Y: 0.5})) }
+	to := func() geom.Vec3 { return block.Middle(w.places[0]).Minus(at.Plus(geom.Vec3{Y: 0.5})) }
 	off := to()
 	there := max(math.Abs(off.X), math.Abs(off.Z)) < witherThere && math.Abs(off.Y) < 1
 	if there || len(w.places) > 1 && length(off) < witherPasses {
@@ -254,7 +254,7 @@ func (s *Service) witherFlies(l *land, e *entity.Entity, m *witherMind) {
 	}
 	b, late := e.Body, geom.Vec3{} // late is what has pushed it since the tick began, such as its own skull: it flies on with that in the next one
 	if x, ok := e.Logic.(*entities.Mob); ok && m.age > 1 {
-		b.Vel, late = x.Calm, minus(b.Vel, x.Calm)
+		b.Vel, late = x.Calm, b.Vel.Minus(x.Calm)
 	}
 	v, slides, weight := &b.Vel, float64(float32(0.91)), witherWeight
 	if b.OnGround {
@@ -292,7 +292,7 @@ func (s *Service) witherFlies(l *land, e *entity.Entity, m *witherMind) {
 		if way.Y > 0 {
 			up = force
 		}
-		*v = plus(*v, geom.Vec3{X: -sin * force, Y: up, Z: cos * force})
+		*v = (*v).Plus(geom.Vec3{X: -sin * force, Y: up, Z: cos * force})
 	}
 	if was, _ := e.Meta[s.known.weightless].(bool); was != goes {
 		e.Set(s.known.weightless, goes)
@@ -301,9 +301,9 @@ func (s *Service) witherFlies(l *land, e *entity.Entity, m *witherMind) {
 		return
 	}
 	v.X, v.Y, v.Z = v.X*slides, (v.Y-weight)*float64(float32(0.98)), v.Z*slides
-	*v = plus(*v, late)
+	*v = (*v).Plus(late)
 	s.turnWither(l, &b, e, m)
-	*v = plus(*v, s.env.Entities().Jostle(e, &b))
+	*v = (*v).Plus(s.env.Entities().Jostle(e, &b))
 	was := e.Body.Pos
 	if !s.move(l, e, b) {
 		return
@@ -335,7 +335,7 @@ func witherSpeed(e *entity.Entity, attribute registry.ID) float64 {
 
 // witherTreads lets the ground below a wither be heard.
 func (s *Service) witherTreads(l *land, e *entity.Entity) {
-	st := l.stateAt(block.At(minus(e.Body.Pos, geom.Vec3{Y: 0.2})))
+	st := l.stateAt(block.At(e.Body.Pos.Minus(geom.Vec3{Y: 0.2})))
 	i := int(s.data.States[st].Sound)
 	if i >= len(s.data.Sounds) || s.silent(e) {
 		return
@@ -362,7 +362,7 @@ func (s *Service) turnWither(l *land, b *entity.Body, e *entity.Entity, m *withe
 	pitch := float32(0)
 	switch {
 	case o != nil && !charges && m.age >= m.starts:
-		way := minus(s.eyes(o), s.eyes(e))
+		way := s.eyes(o).Minus(s.eyes(e))
 		b.HeadYaw = turned(b.HeadYaw, yawOf(way), witherNods)
 		pitch = float32(-math.Atan2(way.Y, math.Hypot(way.X, way.Z)) * 180 / math.Pi)
 	case m.age < x.until:

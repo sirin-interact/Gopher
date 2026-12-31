@@ -6,7 +6,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 )
 
-// Goats, armadillos and sniffers look around only now and then, and do one thing after the other, however far away players are.
+// Goats, armadillos, sniffers and camels look around only now and then, and do one thing after the other, however far away players are.
 
 const (
 	brainLooks    = 20  // ticks between two looks around
@@ -53,7 +53,7 @@ func (k *species) brained(odds float64, rests bool, sated float64, gap int32) {
 		case "follow_parent":
 			*g = brainFollows(g.rank, 1.25)
 		case "water_avoiding_random_stroll":
-			*g = brainStrolls(g.rank, odds, rests)
+			*g = brainStrolls(g.rank, 1, rests, func(t *thought) bool { return t.m.mind.dice.share() < odds })
 		}
 	}
 }
@@ -183,7 +183,7 @@ func brainFollows(rank int8, pace float64) goal {
 }
 
 // brainStrolls lets a being choose after each pause whether to go somewhere.
-func brainStrolls(rank int8, odds float64, rests bool) goal {
+func brainStrolls(rank int8, pace float64, rests bool, goes func(*thought) bool) goal {
 	goesOn := func(t *thought) { // choosing on its way
 		if x := &t.m.mind.brain; x.muses < 0 {
 			x.muses += t.brainPause()
@@ -196,12 +196,12 @@ func brainStrolls(rank int8, odds float64, rests bool) goal {
 				return false
 			}
 			x.muses = t.brainPause()
-			if t.m.mind.dice.share() >= odds {
+			if !goes(t) {
 				return false
 			}
 			x.walks = brainTries
 		}
-		if x.walks--; !t.saunters(1) {
+		if x.walks--; !t.saunters(pace) {
 			return false
 		}
 		x.walks = 0

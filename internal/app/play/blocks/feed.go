@@ -426,8 +426,6 @@ func placeSoaked(l *level, c *placing, s state) (state, bool) {
 
 func placedScaffold(l *level, p pos, s, _ state, _ bool) { l.schedule(p, s, 1) }
 
-func railStands(l *level, p pos, s state) bool { return l.holds(p, geom.Down, block.Rigid) }
-
 // silentEvent only shows the event to the players.
 func silentEvent(*level, pos, state, uint8, uint8) bool { return true }
 

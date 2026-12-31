@@ -589,7 +589,7 @@ func TestBreezesThatAreMovedInACharge(t *testing.T) {
 		b.Move(e, Place{Level: b.level, Pos: geom.Vec3{X: 0.5 - far, Y: 64, Z: 6.5}})
 		b.until("its charge is over", 20, func() bool { return x.flies || !x.busy })
 		equal(t, fmt.Sprint("it leaps when it was moved by ", far), x.flies, far < 9)
-		if v := math.Sqrt(squared(e.Body.Vel)); v > breezeFast {
+		if v := math.Sqrt(e.Body.Vel.Squared()); v > breezeFast {
 			t.Errorf("moved by %v it leaps with %v blocks per tick", far, v)
 		}
 		b.exit(e, entity.Discarded)

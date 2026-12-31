@@ -8,6 +8,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 )
 
 // Mover moves entities at once, between levels if needed.
@@ -85,7 +86,7 @@ func (c *Commands) teleportTo(src *Source, line *command.Context) (int, error) {
 	if len(moved) == 0 {
 		return 0, err
 	}
-	key, who := c.about("commands.teleport.success.location", moved)
+	key, who := c.about(src, "commands.teleport.success.location", moved)
 	c.report(src, key, who, sixDigits(pos.X), sixDigits(pos.Y), sixDigits(pos.Z))
 	return len(moved), nil
 }
@@ -154,14 +155,17 @@ func (c *Commands) teleportToEntity(src *Source, line *command.Context) (int, er
 	if len(moved) == 0 {
 		return 0, err
 	}
-	key, who := c.about("commands.teleport.success.entity", moved)
-	c.report(src, key, who, c.nameOf(goal))
+	key, who := c.about(src, "commands.teleport.success.entity", moved)
+	c.report(src, key, who, c.nameFor(src, goal))
 	return len(moved), nil
 }
 
-func (c *Commands) levelOf(e *entity.Entity) *tick.Level {
+func (c *Commands) levelOf(e *entity.Entity) *tick.Level { return c.levelNamed(e.Dim) }
+
+// levelNamed returns the level of a dimension, or nil.
+func (c *Commands) levelNamed(name key.Key) *tick.Level {
 	for _, l := range c.env.Levels() {
-		if l.Dim.Key == e.Dim {
+		if l.Dim.Key == name {
 			return l
 		}
 	}

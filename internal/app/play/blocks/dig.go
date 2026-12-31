@@ -210,11 +210,11 @@ func (b *Blocks) Mine(p Player, at geom.BlockPos) bool {
 	return b.of(p.Level()).loaded(at) && b.breakBy(p, at)
 }
 
-// Worth returns the experience that somebody gets for a block who breaks it with a tool.
-func (b *Blocks) Worth(l *tick.Level, at geom.BlockPos, tool item.Stack) int32 {
+// Worth returns the experience that somebody gets for a block who breaks it with a tool, or with one that suits.
+func (b *Blocks) Worth(l *tick.Level, at geom.BlockPos, tool item.Stack, suits bool) int32 {
 	lvl := b.of(l)
 	s := lvl.get(at)
-	if t := b.env.Items.Tool(tool); b.table.Any(s, registry.Air) || b.env.Spoils == nil || !b.harvests(&t, s) {
+	if b.table.Any(s, registry.Air) || b.env.Spoils == nil || !suits && !b.Harvests(tool, s) {
 		return 0
 	}
 	return lvl.experience(s, tool)
@@ -351,8 +351,10 @@ func (b *Blocks) BreakAt(l *tick.Level, at geom.BlockPos, drops bool, by *entity
 	return b.of(l).wreck(at, drops, by, deepest)
 }
 
-// BreakWith lets nobody break a block with a tool, which leaves what a player would get with it.
-func (b *Blocks) BreakWith(l *tick.Level, at geom.BlockPos, tool item.Stack) bool {
+// BreakWith lets nobody break a block with a tool, which leaves what a player would get with it, or with one that suits. It is false when the
+// block stays or the tool gets nothing.
+func (b *Blocks) BreakWith(l *tick.Level, at geom.BlockPos, tool item.Stack, suits bool) bool {
 	lvl := b.of(l)
-	return lvl.wreckWith(at, b.Harvests(tool, lvl.get(at)), tool, nil, deepest)
+	suits = suits || b.Harvests(tool, lvl.get(at))
+	return lvl.wreckWith(at, suits, tool, nil, deepest) && suits
 }

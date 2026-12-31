@@ -4,14 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"runtime/debug"
 	"slices"
 	"sync"
 	"time"
 
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/platform/work"
 )
 
 const (
@@ -100,7 +101,7 @@ func (s *saver) start() {
 }
 
 func (s *saver) write(id [16]byte, data *nbt.Compound) {
-	err := protected(func() error { return s.store.Save(context.Background(), id, data) })
+	err := work.Protected(func() error { return s.store.Save(context.Background(), id, data) })
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.writing, id)
@@ -119,17 +120,7 @@ func (s *saver) write(id [16]byte, data *nbt.Compound) {
 }
 
 func saveError(id [16]byte, err error) error {
-	return fmt.Errorf("save player %s: %w", dashed(id), err)
-}
-
-// protected turns a panic into an error.
-func protected(f func() error) (err error) {
-	defer func() {
-		if v := recover(); v != nil {
-			err = fmt.Errorf("panic: %v\n%s", v, debug.Stack())
-		}
-	}()
-	return f()
+	return fmt.Errorf("save player %s: %w", entity.UUID(id).String(), err)
 }
 
 func (s *saver) tried(id [16]byte, err error) {

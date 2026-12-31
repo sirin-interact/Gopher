@@ -28,7 +28,7 @@ func skeletonActs(t *thought) { t.undeadGathers() }
 // undeadGathers looks now and then for what lies at the feet of a being.
 func (t *thought) undeadGathers() {
 	if (t.e.Age+int32(t.e.ID))%lookForItems == 0 {
-		t.netherGathers(undeadPicksUp, undeadWants)
+		t.takesUp(undeadPicksUp, undeadWants)
 	}
 }
 

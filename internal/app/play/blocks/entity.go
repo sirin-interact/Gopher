@@ -92,6 +92,7 @@ func (l *level) takeEntity(p pos) blockEntity {
 	delete(l.lids, p)
 	e := c.RemoveEntity(p)
 	if e != nil {
+		l.b.kept++
 		l.wakeAt(p)
 	}
 	return e
@@ -216,11 +217,15 @@ func visible(saved *nbt.Compound) *nbt.Compound {
 // signalData is the output of a comparator.
 type signalData struct{ power int32 }
 
-func newSignal(*level, pos, state) entityData { return &signalData{} }
+func newSignal(l *level, _ pos, _ state) entityData {
+	l.b.kept++
+	return &signalData{}
+}
 
 func (d *signalData) Save(into *nbt.Compound) { into.Put("OutputSignal", d.power) }
 
-func readSignal(_ *Blocks, c *nbt.Compound) entityData {
+func readSignal(b *Blocks, c *nbt.Compound) entityData {
+	b.kept++
 	n, _ := c.Int32("OutputSignal")
 	return &signalData{min(max(n, 0), fullPower)}
 }
@@ -259,27 +264,6 @@ func newMoving(l *level, _ pos, _ state) entityData { return &movingData{table: 
 
 // shortStates is the data version from which on saved states are written as id and properties.
 const shortStates = 5006
-
-// stateName writes a state the way entities and block entities save it.
-func stateName(t *block.Table, s state) any {
-	info := &t.Data.Blocks[t.Block(s)]
-	id, properties := "Name", "Properties"
-	if t.Data.Version.Data >= shortStates {
-		if s == info.Default {
-			return string(info.Key)
-		}
-		id, properties = "id", "properties"
-	}
-	c := nbt.NewCompound().Put(id, string(info.Key))
-	if len(info.Props) > 0 {
-		props := nbt.NewCompound()
-		for i := range info.Props {
-			props.Put(info.Props[i].Name, info.Props[i].Values[info.Index(s, i)])
-		}
-		c.Put(properties, props)
-	}
-	return c
-}
 
 // readState reads both spellings of a state that versions use.
 func (b *Blocks) readState(c *nbt.Compound, name string) state {

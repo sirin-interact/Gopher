@@ -2,6 +2,7 @@ package plugapi
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/sirin-interact/gopher/internal/app/play/container"
@@ -33,6 +34,17 @@ var menus = map[key.Key]struct {
 	"minecraft:smithing": {"SMITHING", 4}, "minecraft:smoker": {"SMOKER", 3}, "minecraft:cartography_table": {"CARTOGRAPHY", 3},
 	"minecraft:stonecutter": {"STONECUTTER", 2}, "minecraft:jukebox": {"JUKEBOX", 1},
 }
+
+// menuOfKind is menus the other way round, without the chests, whose menu depends on their size.
+var menuOfKind = func() map[string]key.Key {
+	list := map[string]key.Key{"DROPPER": "minecraft:generic_3x3"}
+	for name, about := range menus {
+		if about.kind != kindChest {
+			list[about.kind] = name
+		}
+	}
+	return list
+}()
 
 const (
 	kindPlayer   = "PLAYER"
@@ -152,6 +164,7 @@ func (s *shelf) set(slot int, it item.Stack) {
 type shelves struct {
 	byID      map[int32]*shelf
 	byContent map[content]*shelf
+	byHolder  map[int32][]*shelf // of those who have some
 	last      int32
 	now       uint64
 }
@@ -163,27 +176,44 @@ const (
 	manyShelves = 100_000 // more than that looks like a leak in a plugin
 )
 
+// known returns the inventory with this content, or nil when plugins have not seen it yet.
+func (s *shelves) known(k content) *shelf {
+	x := s.byContent[k]
+	if x != nil {
+		x.used = s.now
+	}
+	return x
+}
+
 func (s *shelves) put(x *shelf) *shelf {
-	if known := s.byContent[x.key]; known != nil {
-		known.used = s.now
+	if known := s.known(x.key); known != nil {
 		return known
 	}
 	s.last++
 	x.id, x.used = s.last, s.now
 	s.byID[x.id], s.byContent[x.key] = x, x
+	if x.holder != nobody {
+		s.byHolder[x.holder] = append(s.byHolder[x.holder], x)
+	}
 	return x
 }
 
 func (s *shelves) drop(x *shelf) {
 	delete(s.byID, x.id)
 	delete(s.byContent, x.key)
+	if x.holder == nobody {
+		return
+	}
+	if left := slices.DeleteFunc(s.byHolder[x.holder], func(y *shelf) bool { return x == y }); len(left) > 0 {
+		s.byHolder[x.holder] = left
+	} else {
+		delete(s.byHolder, x.holder)
+	}
 }
 
 func (s *shelves) dropHolder(id int32) {
-	for _, x := range s.byID {
-		if x.holder == id {
-			s.free(x)
-		}
+	for _, x := range slices.Clone(s.byHolder[id]) {
+		s.free(x)
 	}
 }
 
@@ -357,21 +387,30 @@ func (a *API) freeInventory(id int32) {
 	}
 }
 
-func (a *API) shelve(x shelf) int32 {
-	for _, p := range x.parts {
+// contentOf is false for no inventory at all.
+func contentOf(parts []*inventory.Inventory) (k content, ok bool) {
+	for _, p := range parts {
 		if p == nil {
-			return noShelf
+			return content{}, false
 		}
-		x.key.slots += p.Len()
+		k.slots += p.Len()
 	}
-	switch {
-	case x.mount != nil:
-		x.key.first, x.key.slots = x.mount.beast, x.key.slots+len(mountSlots)
-	case len(x.parts) == 0:
+	if len(parts) == 0 {
+		return content{}, false
+	}
+	k.first = parts[0]
+	return k, true
+}
+
+func (a *API) shelve(x shelf) int32 {
+	k, ok := contentOf(x.parts)
+	if x.mount != nil && (ok || len(x.parts) == 0) {
+		k, ok = content{x.mount.beast, k.slots + len(mountSlots)}, true
+	}
+	if !ok {
 		return noShelf
-	default:
-		x.key.first = x.parts[0]
 	}
+	x.key = k
 	return a.shelves.put(&x).id
 }
 
@@ -389,10 +428,16 @@ func (o ops) BlockInventory(w int32, p geom.BlockPos, whole bool) (int32, error)
 // HolderOf returns the number by which plugins know the inventory of a block, or -1. Whoever opens a window over the
 // inventory of a block calls it first, so that plugins can tell which block it is.
 func (a *API) HolderOf(l *tick.Level, p geom.BlockPos, whole bool) int32 {
+	parts := a.game.Blocks.Inventory(l, p, whole)
+	if k, ok := contentOf(parts); !ok {
+		return noShelf
+	} else if x := a.shelves.known(k); x != nil {
+		return x.id
+	}
 	s, _ := l.Blocks.Get(p)
 	kind := kindOfBlock(a.data.BlockOf(s).Key)
 	where := Loc{W: int32(l.Index), X: float64(p.X), Y: float64(p.Y), Z: float64(p.Z)}
-	return a.shelve(shelf{parts: a.game.Blocks.Inventory(l, p, whole), kind: kind, menu: a.menuFor(kind), at: &where, holder: nobody})
+	return a.shelve(shelf{parts: parts, kind: kind, menu: a.menuFor(kind), at: &where, holder: nobody})
 }
 
 // Contents returns the slots of the inventory that plugins know by a number, or nil for one that is gone.
@@ -406,13 +451,8 @@ func (a *API) Contents(number int32) []*inventory.Inventory {
 
 // menuFor returns the menu that belongs to a type of inventory. That of a chest depends on its size.
 func (a *API) menuFor(kind string) registry.ID {
-	if kind == "DROPPER" {
-		kind = "DISPENSER"
-	}
-	for name, about := range menus {
-		if about.kind == kind && kind != kindChest {
-			return a.data.ID(menuRegistry, name)
-		}
+	if name, ok := menuOfKind[kind]; ok {
+		return a.data.ID(menuRegistry, name)
 	}
 	return registry.None
 }

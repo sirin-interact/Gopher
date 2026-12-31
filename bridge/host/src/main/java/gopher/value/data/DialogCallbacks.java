@@ -19,43 +19,18 @@ public final class DialogCallbacks {
     /** The id of the custom clicks that belong to callbacks. */
     public static final String CLICK = "gopher:dialog_callback";
     private static final String CALLBACK = "gopher_callback";
-    private static final Duration LONGEST_LIFETIME = Duration.ofDays(365);
     private static final long SWEEP_NANOS = Duration.ofSeconds(10).toNanos();
     private static final Map<UUID, Callback> CALLBACKS = new ConcurrentHashMap<>();
     private static final AtomicLong LAST_SWEEP = new AtomicLong(System.nanoTime());
 
     private DialogCallbacks() {}
 
-    private static final class Callback {
-        private final DialogActionCallback action;
-        private final long expires;
-        private int left;
-
-        Callback(DialogActionCallback action, ClickCallback.Options options) {
-            Duration lifetime = options.lifetime();
-            this.action = action;
-            expires = System.nanoTime()
-                    + (lifetime.compareTo(LONGEST_LIFETIME) > 0 ? LONGEST_LIFETIME : lifetime).toNanos();
-            left = options.uses();
-        }
-
-        boolean expired() {
-            return System.nanoTime() - expires >= 0;
-        }
-
-        synchronized boolean use() {
-            return left == ClickCallback.UNLIMITED_USES || left > 0 && left-- > 0;
-        }
-
-        synchronized boolean usedUp() {
-            return left == 0;
-        }
-    }
+    private record Callback(DialogActionCallback action, CallbackUses uses) {}
 
     static DialogAction.CustomClickAction register(DialogActionCallback action, ClickCallback.Options options) {
         sweep();
         UUID id = UUID.randomUUID();
-        CALLBACKS.put(id, new Callback(action, options));
+        CALLBACKS.put(id, new Callback(action, new CallbackUses(options)));
         return DialogValues.customClick(CLICK, Compound.of(CALLBACK, id.toString()));
     }
 
@@ -64,7 +39,7 @@ public final class DialogCallbacks {
         long now = System.nanoTime();
         long last = LAST_SWEEP.get();
         if (now - last >= SWEEP_NANOS && LAST_SWEEP.compareAndSet(last, now)) {
-            CALLBACKS.values().removeIf(Callback::expired);
+            CALLBACKS.values().removeIf(callback -> callback.uses.expired());
         }
     }
 
@@ -84,8 +59,8 @@ public final class DialogCallbacks {
             return false;
         }
         Callback callback = CALLBACKS.get(id);
-        boolean allowed = callback != null && !callback.expired() && callback.use();
-        if (callback != null && callback.usedUp()) {
+        boolean allowed = callback != null && !callback.uses.expired() && callback.uses.use();
+        if (callback != null && callback.uses.usedUp()) {
             CALLBACKS.remove(id);
         }
         if (allowed) {

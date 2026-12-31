@@ -184,7 +184,7 @@ func (p *party) leaves(g *guest) {
 }
 
 func (g *guest) home() geom.Vec3 {
-	return geom.Vec3{X: float64(g.room.X) + 0.5, Y: float64(g.room.Y), Z: float64(g.room.Z) + 0.5}
+	return g.room.Foot()
 }
 
 // pays gives the next guest a sum that nobody else gives.

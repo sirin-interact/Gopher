@@ -150,7 +150,7 @@ func newWarden() *species {
 		goals: []goal{
 			staysAfloat(0),
 			wardenBusy{what: wardenEmerges, lasts: wardenEmerging, sound: "emerge", loud: wardenEmergeLoud, when: rises}.goal(0),
-			wardenBusy{what: wardenDigs, lasts: wardenDigging, sound: "dig", loud: wardenDigLoud, when: wardenRetires, done: wardenLeaves}.goal(0),
+			wardenBusy{what: wardenDigs, lasts: wardenDigging, sound: "dig", loud: wardenDigLoud, when: wardenRetires, done: goesAway}.goal(0),
 			wardenBusy{what: wardenRoars, lasts: wardenRoaring, sound: "roar", loud: wardenRoarLoud, late: wardenRoarsLate, when: wardenWarns}.goal(1),
 			wardenBooms(2),
 			closesIn(3, 1.2, wardenPause, wardenStrikes),
@@ -310,11 +310,7 @@ func wardenRetires(t *thought, x *Warden) bool {
 
 func wardenGivesUp(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	s.play(e, agitated, 5, 1, true)
-	wardenLeaves(s, e, m, d)
-}
-
-func wardenLeaves(s *Entities, e *entity.Entity, _ *Mob, _ *deed) {
-	s.exitAs(e, entity.Discarded, Despawned)
+	goesAway(s, e, m, d)
 }
 
 // wardenRoarsAt returns at whom a warden roars, or nil when there is no reason any more.

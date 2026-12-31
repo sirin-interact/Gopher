@@ -134,7 +134,7 @@ func (s *Service) dragonLanding(l *land) geom.Vec3 {
 	if c := l.Blocks.Column(at.Chunk()); c != nil {
 		at.Y = c.Height(world.MotionBlocking, at.X, at.Z)
 	}
-	return podiumFoot(at)
+	return at.Foot()
 }
 
 // dragonCrystals counts the crystals on the spikes. After the fight they do not matter.
@@ -231,7 +231,7 @@ func (s *Service) dragonApproach(l *land, e *entity.Entity, m *dragonMind) {
 		to = dragonOuter + dragonInner
 	}
 	if prey := s.dragonFood(l, perch, dragonSees); len(prey) > 0 {
-		way := minus(perch, prey[0].Body.Pos)
+		way := perch.Minus(prey[0].Body.Pos)
 		if far := math.Hypot(way.X, way.Z); far > 0 {
 			to = ring.closest(geom.Vec3{X: perch.X + way.X/far*dragonLooksTo, Y: dragonLooksUp, Z: perch.Z + way.Z/far*dragonLooksTo})
 		}

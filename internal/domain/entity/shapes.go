@@ -1,6 +1,7 @@
 package entity
 
 import (
+	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
@@ -47,6 +48,7 @@ const (
 
 type liquid struct {
 	kind   fluid
+	lava   bool    // even if it counts as water
 	height float32 // when there is something else above
 }
 
@@ -58,19 +60,17 @@ const (
 	lava
 )
 
-var unit = geom.AABB{Max: geom.Vec3{X: 1, Y: 1, Z: 1}}
-
 func NewShapes(d *registry.Data) *Shapes {
 	s := &Shapes{data: d, states: make([]obstacle, len(d.States)), fluids: make([]liquid, len(d.Fluids)), dams: make([]bool, len(d.States))}
 	const fluids, blocks = "minecraft:fluid", "minecraft:block"
 	for i, f := range d.Fluids {
 		l := &s.fluids[i]
-		l.height = f.Height
+		l.height, l.lava = f.Height, f.Amount > 0 && d.Tagged(fluids, "minecraft:lava", f.Fluid)
 		switch {
 		case f.Amount == 0:
 		case d.Tagged(fluids, "minecraft:water", f.Fluid):
 			l.kind = water
-		case d.Tagged(fluids, "minecraft:lava", f.Fluid):
+		case l.lava:
 			l.kind = lava
 		}
 	}
@@ -107,7 +107,7 @@ func NewShapes(d *registry.Data) *Shapes {
 		case len(shape) == 0:
 		case info.Flags&registry.CollisionOffset != 0:
 			o.kind = shifted
-		case len(shape) == 1 && shape[0] == unit:
+		case len(shape) == 1 && shape[0] == block.Cube:
 			o.kind = cube
 		default:
 			o.kind = boxes
@@ -131,23 +131,13 @@ func NewShapes(d *registry.Data) *Shapes {
 // Renew follows the tags as they are now. Nobody else may look at the shapes meanwhile.
 func (s *Shapes) Renew() { *s = *NewShapes(s.data) }
 
-// offset returns how far the shape of a block at p is from its regular place.
-func (s *Shapes) offset(b *registry.Block, p geom.BlockPos) geom.Vec3 {
-	seed := int64(p.X*3129871) ^ int64(p.Z)*116129781
-	seed = (seed*seed*42317861 + seed*11) >> 16
-	side := func(bits int64) float64 {
-		v := (float64(float32(bits&15)/15) - 0.5) * 0.5
-		limit := float64(b.MaxOffsetXZ)
-		return min(max(v, -limit), limit)
-	}
-	d := geom.Vec3{X: side(seed), Z: side(seed >> 8)}
-	if b.Offset == offsetXYZ {
-		d.Y = (float64(float32(seed>>4&15)/15) - 1) * float64(b.MaxOffsetY)
-	}
-	return d
+// Water reports whether there is water in a state.
+func (s *Shapes) Water(state registry.State) bool {
+	return s.fluids[s.data.States[state].Fluid].kind == water
 }
 
-const offsetXYZ = 2 // value of registry.Block.Offset
+// Lava reports whether there is lava in a state.
+func (s *Shapes) Lava(state registry.State) bool { return s.fluids[s.data.States[state].Fluid].lava }
 
 const (
 	margin = 1e-7
@@ -172,13 +162,13 @@ type Stance struct {
 // appendBoxes adds what a state puts in the way of an entity whose feet are at the given height.
 func (s *Shapes) appendBoxes(dst []geom.AABB, state registry.State, p geom.BlockPos, feet float64, st Stance) []geom.AABB {
 	o := s.states[state]
-	at := geom.Vec3{X: float64(p.X), Y: float64(p.Y), Z: float64(p.Z)}
+	at := p.Corner()
 	list := s.data.Shapes[o.shape]
 	switch o.kind {
 	case passable:
 		return dst
 	case shifted:
-		at = add(at, s.offset(s.data.BlockOf(state), p))
+		at = at.Plus(block.OffsetAt(s.data.BlockOf(state), p))
 	case scaffold:
 		if feet <= at.Y+1-above || st.Sinks {
 			b := s.data.BlockOf(state)
@@ -187,28 +177,28 @@ func (s *Shapes) appendBoxes(dst []geom.AABB, state registry.State, p geom.Block
 			if distance == "0" || bottom != "true" || feet <= at.Y-above {
 				return dst
 			}
-			plank := unit
+			plank := block.Cube
 			plank.Max.Y = plankHeight
-			return append(dst, shift(plank, at))
+			return append(dst, block.Shift(plank, at.X, at.Y, at.Z))
 		}
 	case powder:
-		snow := unit
+		snow := block.Cube
 		if st.Fallen > snowCatchesFrom {
 			snow.Max.Y = snowHeight
 		} else if !st.Snow || st.Sinks || feet <= at.Y+1-above {
 			return dst
 		}
-		return append(dst, shift(snow, at))
+		return append(dst, block.Shift(snow, at.X, at.Y, at.Z))
 	case molten:
-		crust := unit
+		crust := block.Cube
 		crust.Max.Y = crustHeight
 		if !st.Lava || feet <= at.Y+crust.Max.Y-above {
 			return dst
 		}
-		return append(dst, shift(crust, at))
+		return append(dst, block.Shift(crust, at.X, at.Y, at.Z))
 	}
 	for _, b := range list {
-		dst = append(dst, shift(b, at))
+		dst = append(dst, block.Shift(b, at.X, at.Y, at.Z))
 	}
 	return dst
 }
@@ -218,9 +208,4 @@ func collide(area, b geom.AABB) bool {
 	return area.Max.X-b.Min.X > margin && b.Max.X-area.Min.X > margin &&
 		area.Max.Y-b.Min.Y > margin && b.Max.Y-area.Min.Y > margin &&
 		area.Max.Z-b.Min.Z > margin && b.Max.Z-area.Min.Z > margin
-}
-
-func cubeAt(p geom.BlockPos) geom.AABB {
-	at := geom.Vec3{X: float64(p.X), Y: float64(p.Y), Z: float64(p.Z)}
-	return geom.AABB{Min: at, Max: geom.Vec3{X: at.X + 1, Y: at.Y + 1, Z: at.Z + 1}}
 }

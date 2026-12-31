@@ -53,16 +53,12 @@ public final class Trees {
     }
 
     static boolean grow(HostWorld world, Location at, Random random, TreeType species) {
-        return plant(world, plan(in(world, at), random, species));
-    }
-
-    private static Location in(HostWorld world, Location at) {
-        return new Location(world, at.getX(), at.getY(), at.getZ());
+        return plant(world, plan(Places.in(world, at), random, species));
     }
 
     static boolean grow(HostWorld world, Location at, Random random, TreeType species, Predicate<? super BlockState> wanted) {
         List<BlockSet> blocks = new ArrayList<>();
-        for (BlockSet block : plan(in(world, at), random, species)) {
+        for (BlockSet block : plan(Places.in(world, at), random, species)) {
             BlockState state = BlockStates.planned(world.getBlockAt(block.x(), block.y(), block.z()), BlockForms.of(block.s()));
             if (wanted.test(state)) {
                 blocks.add(new BlockSet(block.x(), block.y(), block.z(), BlockForms.stateOf(state.getBlockData())));
@@ -81,7 +77,7 @@ public final class Trees {
 
     /** The world does not change. All blocks go to the plugin. */
     static boolean grow(HostWorld world, Location at, TreeType species, BlockChangeDelegate receiver) {
-        List<BlockSet> blocks = plan(in(world, at), null, species);
+        List<BlockSet> blocks = plan(Places.in(world, at), null, species);
         for (BlockSet block : blocks) {
             receiver.setBlockData(block.x(), block.y(), block.z(), BlockForms.of(block.s()));
         }

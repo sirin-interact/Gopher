@@ -254,7 +254,7 @@ func setDied(a *API, e *entity.Entity, v *nbt.Compound) bool {
 		p.LastDeath = nil
 		return v.Len() == 0
 	}
-	if !a.hasWorld(key.Key(dim)) {
+	if a.levelNamed(key.Key(dim)) == nil {
 		return false
 	}
 	p.LastDeath = &entities.Spot{Dim: key.Key(dim), Pos: geom.BlockPos{X: pos[0], Y: pos[1], Z: pos[2]}}
