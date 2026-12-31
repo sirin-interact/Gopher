@@ -37,6 +37,7 @@ type mind struct {
 	slow    int32     // ticks since then
 	heels   bool      // whether its way leads to whoever holds its lead
 	gave    bool      // up its way
+	step    toil
 
 	// Where it looks.
 	look    geom.Vec3
@@ -81,6 +82,13 @@ type mind struct {
 
 	quiet int32 // ticks since its last call, from below 0 on
 	pout  int32 // ticks that it still shakes its head
+}
+
+// toil is the next block of a way, and for how long a being has been on its way.
+type toil struct {
+	to      geom.BlockPos
+	known   bool
+	is, may float64 // ticks on its legs since it set out, and after how many it gives up
 }
 
 // steering is where the legs carry a being right now.
@@ -247,6 +255,7 @@ func (t *thought) think() {
 const (
 	leastWay     = 2.5000003e-7 // squared
 	sharpestTurn = 90
+	stepTries    = 60  // ticks for each block of a way at a speed of 1
 	restCheck    = 100 // ticks between two looks whether a being gets on
 )
 
@@ -499,6 +508,7 @@ func (t *thought) leeway() float64 {
 func (t *thought) walk(to geom.Vec3, pace float64, reach int32) bool {
 	looked := t.looked
 	t.looked = false
+	t.setsOut()
 	found := t.finds(to, pace, reach)
 	if t.looked && t.walking() && !t.quiet && t.w.s.hears&Ways != 0 {
 		d := deed{do: asksForWay, at: to, other: t.after}
@@ -589,8 +599,10 @@ func (t *thought) finds(to geom.Vec3, pace float64, reach int32) bool {
 			}
 		}
 	}
-	m.origin, m.from, m.slow, m.goal, m.since, t.looked = b.Pos, blockAt(b.Pos), 0, to, t.w.s.clock, true
-	t.stepsOn()
+	m.from, m.goal, m.since, t.looked = blockAt(b.Pos), to, t.w.s.clock, true
+	if t.w.s.data.Version.Data <= version263 || t.free() {
+		m.origin, m.slow = b.Pos, 0
+	}
 	return found
 }
 
@@ -604,10 +616,10 @@ func (t *thought) leave(to geom.Vec3, pace float64) bool {
 	return t.looked && t.walking()
 }
 
-// stepsOn begins the time in which a being has to get on again, which each step of the way has for itself after 26.3.
-func (t *thought) stepsOn() {
-	if t.w.s.data.Version.Data > version263 {
-		t.m.mind.origin, t.m.mind.slow = t.legs().Pos, -1
+// setsOut begins the time that a being spends on its way, unless it is on one already. Whoever gives it a way calls it first.
+func (t *thought) setsOut() {
+	if !t.walking() {
+		t.m.mind.step = toil{}
 	}
 }
 
@@ -616,6 +628,39 @@ func (t *thought) centers() {
 	if m := &t.m.mind; t.looked && !t.walking() {
 		m.way = append(m.way, m.from)
 	}
+}
+
+// stepsAnew reports whether the next block of a way is another one than before. After 26.3 each has 100 ticks for itself, on legs also when the
+// way is found again. Before, each way that is found has.
+func (t *thought) stepsAnew() bool {
+	m, b := &t.m.mind, t.legs()
+	x, next := &m.step, m.way[m.at]
+	if x.known && x.to == next {
+		return false
+	}
+	mid := middle(next)
+	x.to, x.known = next, true
+	x.may = stepTries * math.Hypot(mid.X-b.Pos.X, mid.Z-b.Pos.Z) / t.hurries(m.pace*t.m.power(&t.w.s.known).speed)
+	if t.w.s.data.Version.Data > version263 {
+		m.origin, m.slow = b.Pos, -1
+	}
+	return true
+}
+
+// strands reports whether a being gives up its way, because it does not get on, or has been on its way for too long.
+func (t *thought) strands() bool {
+	m, b := &t.m.mind, t.legs()
+	if !t.stepsAnew() && !t.free() {
+		m.step.is++
+	}
+	if m.slow++; m.slow > restCheck {
+		pace := t.headway()
+		if between(b.Pos, m.origin) < pace*pace*restCheck*restCheck/16 {
+			return true
+		}
+		m.origin, m.slow = b.Pos, 0
+	}
+	return !t.free() && m.step.is > m.step.may
 }
 
 // follow goes on with the way of a being.
@@ -642,16 +687,11 @@ func (t *thought) follow() {
 			return
 		}
 		at = center(m.way[m.at])
-		t.stepsOn()
 	}
-	if m.slow++; m.slow > restCheck {
-		pace := t.headway()
-		if between(b.Pos, m.origin) < pace*pace*restCheck*restCheck/16 {
-			m.gave = true
-			t.halt()
-			return
-		}
-		m.origin, m.slow = b.Pos, 0
+	if t.strands() {
+		m.gave = true
+		t.halt()
+		return
 	}
 	at.Y = t.w.paths.Floor(m.way[m.at])
 	m.want = steering{to: at, pace: m.pace, on: true, hopping: m.want.hopping}

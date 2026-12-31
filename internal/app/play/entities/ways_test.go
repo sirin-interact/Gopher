@@ -185,6 +185,24 @@ func TestOthersLeadMobsByHand(t *testing.T) {
 	}
 }
 
+// TestOthersLeadMobsForLong: each way that others give a being has its own time, however long it has been led before.
+func TestOthersLeadMobsForLong(t *testing.T) {
+	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
+		b.join("Anna", 0.5, 64, 8.5)
+		e, _ := b.put("cow", 0.5, 64, 0.5)
+		b.Mute(e, 0, true)
+		b.pass(2)
+		for n := range 40 {
+			x := int32(n+1) % 2 * 3
+			b.Follow(e, Way{Places: []geom.BlockPos{{X: x, Y: 64}}}, geom.Vec3{X: float64(x) + 0.5, Y: 64, Z: 0.5}, 1)
+			b.until("it is there", 150, func() bool { return !b.Walks(e) })
+			if far := math.Abs(e.Body.Pos.X - float64(x) - 0.5); far > 0.5 {
+				t.Fatalf("way %d ends %v blocks from its end", n, far)
+			}
+		}
+	})
+}
+
 func TestOthersLetMobsAttack(t *testing.T) {
 	petLabs(t, testSky{}, testOthersLetMobsAttack)
 }
