@@ -1,0 +1,125 @@
+package feature
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+)
+
+const blocks key.Key = "minecraft:block"
+
+// Facts is what features have to know about blocks. It does not change once it is made.
+type Facts struct {
+	Data    *registry.Data
+	Nothing State  // void_air, which is where no block can be
+	Air     State  // the usual air
+	Tall    []bool // by state, that the block may hold something
+
+	tags map[key.Key]*Set
+}
+
+// Set is a set of states.
+type Set struct{ words []uint64 }
+
+// Has reports whether a state is in the set.
+func (s *Set) Has(b State) bool { return s.words[b>>6]>>(b&63)&1 != 0 }
+
+// NewFacts reads them from the data of a version.
+func NewFacts(d *registry.Data) (*Facts, error) {
+	f := &Facts{Data: d, Tall: make([]bool, len(d.States)), tags: map[key.Key]*Set{}}
+	for i := range d.States {
+		f.Tall[i] = d.Blocks[d.States[i].Block].Entity != registry.None
+	}
+	var err error
+	if f.Air, err = f.Parse("minecraft:air"); err != nil {
+		return nil, err
+	}
+	f.Nothing, err = f.Parse("minecraft:void_air")
+	return f, err
+}
+
+// Parse returns the state with a name such as minecraft:oak_log[axis=y]. Properties that are left out have their usual value.
+func (f *Facts) Parse(name string) (State, error) {
+	s, err := f.Data.ParseState(name)
+	return State(s), err
+}
+
+// Info returns what the registry knows about a state.
+func (f *Facts) Info(s State) *registry.StateInfo { return &f.Data.States[s] }
+
+// Block returns the number of the block of a state.
+func (f *Facts) Block(s State) registry.ID { return f.Data.States[s].Block }
+
+// Is reports whether a state has a flag.
+func (f *Facts) Is(s State, flag registry.StateFlag) bool { return f.Data.States[s].Flags&flag != 0 }
+
+// IsAir reports whether a state is one of the three kinds of air.
+func (f *Facts) IsAir(s State) bool { return f.Is(s, registry.Air) }
+
+// Fluid returns the fluid that a state holds.
+func (f *Facts) Fluid(s State) *registry.FluidState { return &f.Data.Fluids[f.Data.States[s].Fluid] }
+
+func (f *Facts) counts(s State) uint8 { return f.Data.States[s].Heightmaps }
+
+// With returns a state with a property changed, or the state itself when its block does not have the property.
+func (f *Facts) With(s State, property, value string) State {
+	n, ok := f.Data.BlockOf(registry.State(s)).With(registry.State(s), property, value)
+	if !ok {
+		return s
+	}
+	return State(n)
+}
+
+// Value returns the value of a property, or nothing.
+func (f *Facts) Value(s State, property string) string {
+	v, _ := f.Data.BlockOf(registry.State(s)).Value(registry.State(s), property)
+	return v
+}
+
+// Tag returns the states of all blocks with a tag, whose name may begin with #. An unknown tag is empty. Only for the time before the
+// first chunk, as it may fill a map.
+func (f *Facts) Tag(name key.Key) *Set {
+	name = key.Key(strings.TrimPrefix(string(name), "#"))
+	if s, ok := f.tags[name]; ok {
+		return s
+	}
+	s := f.Blocks(f.Data.TagsOf(blocks)[name])
+	f.tags[name] = s
+	return s
+}
+
+// Blocks returns the states of some blocks.
+func (f *Facts) Blocks(ids []registry.ID) *Set {
+	s := &Set{make([]uint64, len(f.Data.States)/64+1)}
+	for _, id := range ids {
+		b := &f.Data.Blocks[id]
+		for i := b.First; i < b.First+b.Count(); i++ {
+			s.words[i>>6] |= 1 << (i & 63)
+		}
+	}
+	return s
+}
+
+// Named returns the states of blocks by their names. A name with # is a tag.
+func (f *Facts) Named(names ...string) (*Set, error) {
+	var ids []registry.ID
+	for _, n := range names {
+		if strings.HasPrefix(n, "#") {
+			ids = append(ids, f.Data.TagsOf(blocks)[key.Key(n[1:])]...)
+			continue
+		}
+		if !strings.Contains(n, ":") {
+			n = "minecraft:" + n
+		}
+		id := f.Data.ID(blocks, key.Key(n))
+		if id == registry.None {
+			return nil, fmt.Errorf("unknown block %q", n)
+		}
+		ids = append(ids, id)
+	}
+	slices.Sort(ids)
+	return f.Blocks(ids), nil
+}

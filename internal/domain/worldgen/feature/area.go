@@ -1,0 +1,193 @@
+// Package feature decorates the ground of chunks: ores, trees, plants, lakes and all else that Minecraft calls a feature.
+package feature
+
+import (
+	"math/bits"
+
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+)
+
+// State is a block state as chunks hold it.
+type State = uint16
+
+// Kinds of height maps, as the game numbers them. Those of the ground stay as they were before the features.
+const (
+	SurfaceOfGround = iota // the highest block or fluid of the ground alone
+	Surface                // the highest block or fluid
+	FloorOfGround          // the highest block of the ground alone that stops movement
+	Floor                  // the highest block that stops movement
+	Blocking               // the highest block that stops movement, or fluid
+	BlockingNoLeaves
+	maps
+)
+
+// The maps that follow each change. The other two belong to the ground.
+const living = 1<<Surface | 1<<Floor | 1<<Blocking | 1<<BlockingNoLeaves
+
+// Chunk is a chunk under construction.
+type Chunk struct {
+	X, Z    int32
+	States  []State  // by y, z and x from the lowest block
+	Biomes  []uint16 // of each block, in the same order
+	Heights [maps][256]int32
+	Tiles   []Tile
+	Ticks   []Tick
+	Beings  []*nbt.Compound
+
+	alive bool // the maps that follow changes are made
+}
+
+// Tile is what a block holds, such as the loot of a chest.
+type Tile struct {
+	X, Y, Z int32
+	Data    *nbt.Compound
+}
+
+// Tick is a block or fluid that wants to be looked at when the chunk is part of the world.
+type Tick struct {
+	X, Y, Z int32
+	Fluid   bool
+	Kind    registry.ID
+	Delay   int32
+}
+
+// Area is a chunk with the eight around it. Features of the middle one may change all of them.
+type Area struct {
+	*Facts
+	Seed        int64
+	Bottom, Top int32 // the lowest block and the one above the highest
+	SeaLevel    int32
+	X, Z        int32 // of the chunk in the middle
+	Chunks      [9]*Chunk
+}
+
+// NewArea puts the chunk in the middle and its neighbours together, by z and x from the lowest.
+func NewArea(f *Facts, seed int64, bottom, top, sea int32, chunks [9]*Chunk) *Area {
+	a := &Area{Facts: f, Seed: seed, Bottom: bottom, Top: top, SeaLevel: sea, X: chunks[4].X, Z: chunks[4].Z, Chunks: chunks}
+	for _, c := range chunks {
+		a.wake(c)
+	}
+	return a
+}
+
+// Measure makes the two maps of the ground.
+func (a *Facts) Measure(c *Chunk, bottom int32) {
+	a.measure(c, bottom, 1<<SurfaceOfGround|1<<FloorOfGround)
+}
+
+func (a *Area) wake(c *Chunk) {
+	if !c.alive {
+		a.measure(c, a.Bottom, living)
+		c.alive = true
+	}
+}
+
+// measure finds the first place above everything that each map counts.
+func (a *Facts) measure(c *Chunk, bottom int32, kinds uint8) {
+	for i := range 256 {
+		left := kinds
+		for y := len(c.States)>>8 - 1; y >= 0 && left != 0; y-- {
+			for found := a.counts(c.States[y<<8|i]) & left; found != 0; found &= found - 1 {
+				kind := bits.TrailingZeros8(found)
+				c.Heights[kind][i] = bottom + int32(y) + 1
+				left &^= 1 << kind
+			}
+		}
+		for ; left != 0; left &= left - 1 {
+			c.Heights[bits.TrailingZeros8(left)][i] = bottom
+		}
+	}
+}
+
+// chunk returns the chunk of a place, or nil when it is too far away.
+func (a *Area) chunk(x, z int32) *Chunk {
+	i, k := x>>4-a.X+1, z>>4-a.Z+1
+	if uint32(i) > 2 || uint32(k) > 2 {
+		return nil
+	}
+	return a.Chunks[k*3+i]
+}
+
+// Inside reports whether features may read and change a place.
+func (a *Area) Inside(x, y, z int32) bool { return y >= a.Bottom && y < a.Top && a.chunk(x, z) != nil }
+
+// Get returns the state of a place. Above and below the world and too far away there is air.
+func (a *Area) Get(x, y, z int32) State {
+	c := a.chunk(x, z)
+	if c == nil || y < a.Bottom || y >= a.Top {
+		return a.Nothing
+	}
+	return c.States[(y-a.Bottom)<<8|z&15<<4|x&15]
+}
+
+// Set changes the state of a place and reports whether it could.
+func (a *Area) Set(x, y, z int32, s State) bool {
+	c := a.chunk(x, z)
+	if c == nil || y < a.Bottom || y >= a.Top {
+		return false
+	}
+	column := z&15<<4 | x&15
+	at := &c.States[(y-a.Bottom)<<8|column]
+	before := *at
+	*at = s
+	if a.Tall[before] && len(c.Tiles) > 0 && a.Block(before) != a.Block(s) {
+		c.dropTile(x, y, z)
+	}
+	was, now := a.counts(before), a.counts(s)
+	for differ := (was ^ now) & living; differ != 0; differ &= differ - 1 {
+		kind := bits.TrailingZeros8(differ)
+		top := &c.Heights[kind][column]
+		if now>>kind&1 != 0 {
+			*top = max(*top, y+1)
+		} else if *top == y+1 {
+			for y--; y >= a.Bottom && a.counts(c.States[(y-a.Bottom)<<8|column])>>kind&1 == 0; y-- {
+			}
+			*top = y + 1
+		}
+	}
+	return true
+}
+
+func (c *Chunk) dropTile(x, y, z int32) {
+	for i := range c.Tiles {
+		if t := &c.Tiles[i]; t.X == x && t.Y == y && t.Z == z {
+			c.Tiles = append(c.Tiles[:i], c.Tiles[i+1:]...)
+			return
+		}
+	}
+}
+
+// PutTile gives a block what it holds.
+func (a *Area) PutTile(x, y, z int32, data *nbt.Compound) {
+	if c := a.chunk(x, z); c != nil {
+		c.dropTile(x, y, z)
+		c.Tiles = append(c.Tiles, Tile{x, y, z, data})
+	}
+}
+
+// Later has a block or fluid looked at once the chunk is part of the world.
+func (a *Area) Later(x, y, z int32, fluid bool, kind registry.ID, delay int32) {
+	if c := a.chunk(x, z); c != nil {
+		c.Ticks = append(c.Ticks, Tick{x, y, z, fluid, kind, delay})
+	}
+}
+
+// Height returns the first place above everything that a map counts.
+func (a *Area) Height(kind int, x, z int32) int32 {
+	c := a.chunk(x, z)
+	if c == nil {
+		return a.Bottom
+	}
+	return c.Heights[kind][z&15<<4|x&15]
+}
+
+// Biome returns the number of the biome of a place. Places above and below the world have that of the nearest block.
+func (a *Area) Biome(x, y, z int32) uint16 {
+	c := a.chunk(x, z)
+	if c == nil {
+		return 0
+	}
+	y = min(max(y, a.Bottom), a.Top-1)
+	return c.Biomes[(y-a.Bottom)<<8|z&15<<4|x&15]
+}
