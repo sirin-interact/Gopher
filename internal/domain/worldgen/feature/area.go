@@ -35,7 +35,24 @@ type Chunk struct {
 	Ticks   []Tick
 	Beings  []*nbt.Compound
 
-	alive bool // the maps that follow changes are made
+	alive    bool // the maps that follow changes are made
+	biomesIn *Set // of the biomes of the chunk, made on first use
+}
+
+// biomeSet returns a set of the biomes that occur in the chunk. It is made once.
+func (c *Chunk) biomeSet() *Set {
+	if c.biomesIn == nil {
+		var top uint16
+		for _, b := range c.Biomes {
+			top = max(top, b)
+		}
+		s := &Set{make([]uint64, (int(top)>>6)+1)}
+		for _, b := range c.Biomes {
+			s.words[b>>6] |= 1 << (b & 63)
+		}
+		c.biomesIn = s
+	}
+	return c.biomesIn
 }
 
 // Tile is what a block holds, such as the loot of a chest.
@@ -60,8 +77,12 @@ type Area struct {
 	SeaLevel    int32
 	X, Z        int32 // of the chunk in the middle
 	Chunks      [9]*Chunk
+	Warm        func(biome uint16, x, y, z int32) float32 // how warm a place of a biome is
 
 	visits []*visit // that nobody uses now
+
+	Lists       func(biome uint16, p *Placed) bool // whether a biome lists a feature, nil for any
+	layerPlaces [][3]int32                         // of count_on_every_layer, used again
 }
 
 // NewArea puts the chunk in the middle and its neighbours together, by z and x from the lowest.

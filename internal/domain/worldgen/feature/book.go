@@ -107,7 +107,7 @@ func (b *Book) Placed(raw json.RawMessage) (*Placed, error) {
 	if err != nil {
 		return nil, err
 	}
-	p := &Placed{Feature: f}
+	p := &Placed{Feature: f, planned: -1}
 	for _, raw := range places {
 		s, err := b.step(raw)
 		if err != nil {
@@ -121,8 +121,9 @@ func (b *Book) Placed(raw json.RawMessage) (*Placed, error) {
 // Placed is a feature with the steps that find its places.
 type Placed struct {
 	Feature
-	ID    string // of the file, or nothing
-	steps []step
+	ID      string // of the file, or nothing
+	planned int    // the number a plan gave it, or -1
+	steps   []step
 }
 
 // step turns one place into any number of places. It calls v.next(i, r, x, y, z) for each: what comes later happens for a place before the
@@ -169,10 +170,4 @@ func (p *Placed) place(a *Area, top *Placed, r random.Source, x, y, z int32) boo
 	v.next(0, r, x, y, z)
 	a.visits = append(a.visits, v)
 	return v.done
-}
-
-// step reads one step of a placement.
-func (b *Book) step(raw json.RawMessage) (step, error) {
-	o := open(raw, "type")
-	return nil, o.unknown("placement")
 }

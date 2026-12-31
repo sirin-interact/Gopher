@@ -1,0 +1,221 @@
+// Package chunks makes the chunks of a dimension from the seed alone, as Minecraft does.
+package chunks
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/worldgen/climate"
+	"github.com/sirin-interact/gopher/internal/domain/worldgen/feature"
+	"github.com/sirin-interact/gopher/internal/domain/worldgen/terrain"
+)
+
+const biomes key.Key = "minecraft:worldgen/biome"
+
+// Files finds the JSON of data packs. The kind is a folder below worldgen, the id has a namespace.
+type Files interface {
+	JSON(kind, id string) ([]byte, error)
+}
+
+// Options describes a dimension.
+type Options struct {
+	Seed           int64
+	Data           *registry.Data
+	Files          Files
+	Settings       string // id of the noise settings
+	Biomes         string // overworld and nether for the presets of those names, the_end, or the id of the only biome
+	Bottom, Height int32
+}
+
+// Generator makes the chunks of one dimension. Many goroutines may use it, each with a Maker of its own.
+type Generator struct {
+	o      Options
+	facts  *feature.Facts
+	ground *terrain.Dimension
+	plan   *feature.Plan
+	biomes []biome // by number
+}
+
+// biome is what a biome says about its land.
+type biome struct {
+	carvers []*terrain.Carver
+	warmth  float32
+	freezes bool
+}
+
+type biomeFile struct {
+	Temperature float32           `json:"temperature"`
+	Modifier    string            `json:"temperature_modifier"`
+	Carvers     json.RawMessage   `json:"carvers"`
+	Features    []json.RawMessage `json:"features"`
+}
+
+// names reads one name or a list of them.
+func names(raw json.RawMessage) ([]string, error) {
+	var one string
+	if len(raw) == 0 {
+		return nil, nil
+	}
+	if json.Unmarshal(raw, &one) == nil {
+		return []string{one}, nil
+	}
+	var all []string
+	err := json.Unmarshal(raw, &all)
+	return all, err
+}
+
+// palette finds block states for the terrain.
+type palette struct{ *feature.Facts }
+
+func (p palette) State(name string, properties map[string]string) (uint16, bool) {
+	s, err := p.Parse(name)
+	if err != nil {
+		return 0, false
+	}
+	for k, v := range properties {
+		n, ok := p.Data.BlockOf(registry.State(s)).With(registry.State(s), k, v)
+		if !ok {
+			return 0, false
+		}
+		s = uint16(n)
+	}
+	return s, true
+}
+
+// New reads everything that a dimension needs. An error that wraps feature.ErrUnsupported means that its land has something this package
+// cannot make yet.
+func New(o Options) (*Generator, error) {
+	facts, err := feature.NewFacts(o.Data)
+	if err != nil {
+		return nil, err
+	}
+	w, err := terrain.Open(o.Seed, o.Settings, o.Files, palette{facts})
+	if err != nil {
+		return nil, err
+	}
+	source, used, err := o.source(w)
+	if err != nil {
+		return nil, err
+	}
+	g := &Generator{o: o, facts: facts}
+	reg := o.Data.Reg[biomes]
+	g.biomes = make([]biome, len(reg.Keys))
+	all := make([]string, len(reg.Keys))
+	for i, k := range reg.Keys {
+		all[i] = string(k)
+	}
+	book := feature.NewBook(facts, o.Files)
+	carvers := map[string]*terrain.Carver{}
+	var lists []feature.BiomeFeatures
+	for _, id := range used {
+		raw, err := o.Files.JSON("biome", all[id])
+		if err != nil {
+			return nil, err
+		}
+		var f biomeFile
+		if err := json.Unmarshal(raw, &f); err != nil {
+			return nil, fmt.Errorf("%s: %w", all[id], err)
+		}
+		b := &g.biomes[id]
+		b.warmth, b.freezes = f.Temperature, f.Modifier == "frozen"
+		digging, err := names(f.Carvers)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", all[id], err)
+		}
+		for _, n := range digging {
+			if carvers[n] == nil {
+				if carvers[n], err = w.Carver(n); err != nil {
+					return nil, err
+				}
+			}
+			b.carvers = append(b.carvers, carvers[n])
+		}
+		list := feature.BiomeFeatures{Biome: id}
+		for _, step := range f.Features {
+			l, err := names(step)
+			if err != nil {
+				return nil, fmt.Errorf("%s: %w", all[id], err)
+			}
+			list.Steps = append(list.Steps, l)
+		}
+		lists = append(lists, list)
+	}
+	if g.plan, err = book.Plan(lists); err != nil {
+		return nil, err
+	}
+	g.ground, err = w.NewDimension(o.Height, source, all, func(b uint16) []*terrain.Carver { return g.biomes[b].carvers })
+	return g, err
+}
+
+// source returns where biomes are and which there are, in the order of the game.
+func (o *Options) source(w *terrain.World) (climate.Source, []uint16, error) {
+	reg := o.Data.Reg[biomes]
+	id := func(name string) uint16 { return uint16(reg.ID(key.Key(name))) }
+	switch preset := strings.TrimPrefix(o.Biomes, "minecraft:"); preset {
+	case "overworld", "nether":
+		list := o.Data.Climates[preset]
+		if len(list) == 0 {
+			return nil, nil, errors.New("the version pack has no climates for " + preset)
+		}
+		points := make([]climate.Point, len(list))
+		seen := map[uint16]bool{}
+		var used, of []uint16
+		for i, c := range list {
+			for k := range c.Min {
+				points[i].Min[k], points[i].Max[k] = int64(c.Min[k]), int64(c.Max[k])
+			}
+			points[i].Min[6], points[i].Max[6] = int64(c.Offset), int64(c.Offset)
+			b := uint16(c.Biome)
+			of = append(of, b)
+			if !seen[b] {
+				seen[b] = true
+				used = append(used, b)
+			}
+		}
+		return climate.NewPoints(w.Climate, points, of), used, nil
+	case "the_end":
+		e := &climate.End{
+			Erosion: w.Climate[3], Middle: id("minecraft:the_end"), Highlands: id("minecraft:end_highlands"), Midlands: id("minecraft:end_midlands"),
+			Small: id("minecraft:small_end_islands"), Barrens: id("minecraft:end_barrens"),
+		}
+		return e, []uint16{e.Middle, e.Highlands, e.Midlands, e.Small, e.Barrens}, nil
+	}
+	if b := reg.ID(key.Key(o.Biomes)); b != registry.None {
+		return climate.Fixed(b), []uint16{uint16(b)}, nil
+	}
+	return nil, nil, fmt.Errorf("there is no biome %q", o.Biomes)
+}
+
+// Maker makes chunks for one goroutine.
+type Maker struct {
+	g      *Generator
+	ground *terrain.Maker
+}
+
+// NewMaker returns a maker with memory of its own.
+func (g *Generator) NewMaker() (*Maker, error) {
+	m, err := g.ground.NewMaker()
+	return &Maker{g: g, ground: m}, err
+}
+
+// Ground returns a chunk with nothing on its ground.
+func (m *Maker) Ground(x, z int32) *feature.Chunk {
+	made := m.ground.Make(x, z)
+	c := &feature.Chunk{X: x, Z: z, States: made.States, Biomes: made.Biomes}
+	m.g.facts.Measure(c, m.g.o.Bottom)
+	return c
+}
+
+// Decorate puts the features of the middle chunk into it and those around. chunks has them by z and x from the lowest.
+func (m *Maker) Decorate(chunks [9]*feature.Chunk) {
+	g := m.g
+	a := feature.NewArea(g.facts, g.o.Seed, g.o.Bottom, g.o.Bottom+g.o.Height, g.ground.SeaLevel, chunks)
+	a.Warm = func(b uint16, x, y, z int32) float32 {
+		return climate.Warmth(g.biomes[b].warmth, g.biomes[b].freezes, x, y, z, g.ground.SeaLevel)
+	}
+	g.plan.Decorate(a, nil)
+}
