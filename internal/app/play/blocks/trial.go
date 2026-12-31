@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/sirin-interact/gopher/internal/app/play/cage"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -218,10 +219,7 @@ func (l *level) present(p pos, s state, v *vault) {
 	if !empty(shown) && l.b.env.Goods != nil {
 		one := l.b.env.Goods.Inventory(1)
 		one.Set(0, shown)
-		if list := one.Write(); list.Len() > 0 {
-			v.display = list.Items[0].(*nbt.Compound).Clone()
-			v.display.Delete("Slot")
-		}
+		v.display = onlyItem(one)
 	}
 	l.refresh(p)
 }
@@ -343,18 +341,12 @@ const (
 	mostTrialGuest = 64
 )
 
-// lure is one of several things that a trial spawner may let out.
-type lure struct {
-	weight int32
-	data   *nbt.Compound
-}
-
 // contest is one of the two difficulties of a trial spawner.
 type contest struct {
 	reach                                    int32
 	total, atOnce, morePerPlayer, morePeople float64
 	pause                                    int32
-	mobs, rewards                            []lure
+	mobs, rewards                            []cage.Lure
 	mobWeights, rewardWeights                int32
 	omens                                    key.Key // table of what falls from above in an ominous trial
 }
@@ -372,17 +364,22 @@ type trial struct {
 	nextOmen         int64
 }
 
+// trialRules returns the rules of trial spawners with a name, written out, or nil without such a file.
+func (b *Blocks) trialRules(name string) any {
+	space, path, _ := strings.Cut(name, ":")
+	doc, _ := b.data.File("data/" + space + "/trial_spawner/" + path + ".json")
+	var tree map[string]any
+	if json.Unmarshal(doc, &tree) != nil {
+		return nil
+	}
+	return treeOf(tree)
+}
+
 // contestOf reads a difficulty, which is a name or written out.
 func (b *Blocks) contestOf(v any) *contest {
 	c := &contest{omens: usualOmens, reach: 4, total: 6, atOnce: 2, morePeople: 2, morePerPlayer: 1, pause: 40}
 	if name, ok := v.(string); ok {
-		space, path, _ := strings.Cut(name, ":")
-		doc, _ := b.data.File("data/" + space + "/trial_spawner/" + path + ".json")
-		var tree map[string]any
-		if json.Unmarshal(doc, &tree) != nil {
-			return c
-		}
-		v = treeOf(tree)
+		v = b.trialRules(name)
 	}
 	saved, ok := v.(*nbt.Compound)
 	if !ok {
@@ -403,7 +400,7 @@ func (b *Blocks) contestOf(v any) *contest {
 			*at = min(max(int32(n), 1), 1<<15)
 		}
 	}
-	list := func(name string) (all []lure, sum int32) {
+	list := func(name string) (all []cage.Lure, sum int32) {
 		items, _ := saved.List(name)
 		if items == nil {
 			return nil, 0
@@ -416,7 +413,7 @@ func (b *Blocks) contestOf(v any) *contest {
 				data, ok = nbt.NewCompound().Put("table", table), true
 			}
 			if ok && weight > 0 && weight < 1<<15 {
-				all, sum = append(all, lure{int32(weight), data}), sum+int32(weight)
+				all, sum = append(all, cage.Lure{Weight: int32(weight), Data: data}), sum+int32(weight)
 			}
 		}
 		return all, sum
@@ -424,24 +421,15 @@ func (b *Blocks) contestOf(v any) *contest {
 	c.mobs, c.mobWeights = list("spawn_potentials")
 	if c.rewards, c.rewardWeights = list("loot_tables_to_eject"); len(c.rewards) == 0 {
 		for _, name := range [...]string{"consumables", "key"} {
-			c.rewards = append(c.rewards, lure{1, nbt.NewCompound().Put("table", "minecraft:spawners/trial_chamber/"+name)})
+			c.rewards = append(c.rewards, cage.Lure{Weight: 1, Data: nbt.NewCompound().Put("table", "minecraft:spawners/trial_chamber/"+name)})
 		}
 		c.rewardWeights = 2
 	}
 	return c
 }
 
-func (l *level) draw(all []lure, weights int32) *nbt.Compound {
-	if weights <= 0 {
-		return nil
-	}
-	n := l.b.rand.Int32N(weights)
-	for _, x := range all {
-		if n -= x.weight; n < 0 {
-			return x.data
-		}
-	}
-	return nil
+func (l *level) draw(all []cage.Lure, weights int32) *nbt.Compound {
+	return cage.Draw(l.b.rand, all, weights)
 }
 
 func newTrial(l *level, _ pos, _ state) entityData { return readTrial(l.b, nbt.NewCompound()) }
@@ -700,7 +688,7 @@ func useTrialWith(l *level, p pos, s state, c *Click) result {
 	d.forget()
 	d.data = nbt.NewCompound().Put("entity", nbt.NewCompound().Put("id", string(b.data.Entities[kind].Key)))
 	own := *d.usual
-	own.mobs, own.mobWeights = []lure{{1, d.data}}, 1
+	own.mobs, own.mobWeights = []cage.Lure{{Weight: 1, Data: d.data}}, 1
 	d.usual, d.ominous = &own, &own
 	l.setTrial(p, s, block.TrialWaiting)
 	l.refresh(p)

@@ -9,6 +9,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/play/feat"
 	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/domain/block"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
@@ -417,15 +418,26 @@ func (l *level) build(at pos, c *Click) result {
 		return refused
 	}
 	l.set(w.at, s, notify)
-	if now := l.get(w.at); l.kind(now) == l.kind(s) {
-		l.imprint(w.at, c.Stack, p)
+	l.finishPlacing(w, s)
+	return done
+}
+
+// finishPlacing gives a block that has just been set what its item brings along, and lets everybody around hear of it.
+func (l *level) finishPlacing(c *placing, s state) {
+	if now := l.get(c.at); l.kind(now) == l.kind(s) {
+		l.imprint(c.at, c.stack, c.by)
 		if k := l.kind(now); k.followed != nil {
-			k.followed(l, w.at, now, w)
+			k.followed(l, c.at, now, c)
 		}
 	}
-	l.ownSound(w.at, s, placeSound, p.Body().ID)
-	l.noiseAt(noise.BlockPlace, w.at, p.Body(), s)
-	return done
+	var by being
+	var deaf entity.ID // the client of a player has played the sound already
+	if c.by != nil {
+		by = c.by.Body()
+		deaf = by.ID
+	}
+	l.ownSound(c.at, s, placeSound, deaf)
+	l.noiseAt(noise.BlockPlace, c.at, by, s)
 }
 
 // marked changes a state the way the item wants it.
@@ -555,28 +567,31 @@ func (l *level) scooped(s state) bool {
 	return t.Fluid(s).Source && (t.Has(s, block.Waterlogged) || l.kind(s).is(liquid|bubbles))
 }
 
+// bucketful returns the bucket with what can be taken out of a block, its sound and what is left of the block.
+func (l *level) bucketful(s state) (full, sound registry.ID, rest state, ok bool) {
+	t, k, x := l.b.table, &l.b.known, &l.b.sounds
+	switch {
+	case l.kind(s).is(powderSnow):
+		return k.snowBucket, x.BucketFillSnow, block.Air, true
+	case !l.scooped(s):
+		return 0, 0, s, false
+	case t.Liquid(s) == block.Lava:
+		return k.lavaBucket, x.BucketFillLava, block.Air, true
+	case t.Is(s, block.Waterlogged):
+		return k.waterBucket, x.BucketFill, t.Put(s, block.Waterlogged, false), true
+	}
+	return k.waterBucket, x.BucketFill, block.Air, true
+}
+
 func (l *level) scoop(c *Click) bool {
-	t, k := l.b.table, &l.b.known
 	at, side, ok := l.aim(c.By, true)
 	if !ok || !c.By.Fits(c.Off, at) || !c.By.Allowed(at, block.Air) {
 		return false
 	}
 	s := l.get(at)
-	var full registry.ID
-	var sound registry.ID
-	rest := block.Air
-	switch {
-	case l.kind(s).is(powderSnow):
-		full, sound = k.snowBucket, l.b.sounds.BucketFillSnow
-	case !l.scooped(s):
+	full, sound, rest, ok := l.bucketful(s)
+	if !ok {
 		return false
-	case t.Liquid(s) == block.Water:
-		full, sound = k.waterBucket, l.b.sounds.BucketFill
-		if t.Is(s, block.Waterlogged) {
-			rest = t.Put(s, block.Waterlogged, false)
-		}
-	default:
-		full, sound = k.lavaBucket, l.b.sounds.BucketFillLava
 	}
 	if !l.b.env.Listener.Filling(c.By, l.place(at, s), side, true, c.Off) || l.get(at) != s || !l.swapFor(c, one(full)) {
 		l.b.correct(c.By, at)

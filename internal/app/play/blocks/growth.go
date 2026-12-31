@@ -527,17 +527,8 @@ func randomMushroom(l *level, p pos, s state) {
 	if !l.oneIn(25) {
 		return
 	}
-	near := 5
-	for x := int32(-4); x <= 4; x++ {
-		for y := int32(-1); y <= 1; y++ {
-			for z := int32(-4); z <= 4; z++ {
-				if l.kind(l.get(block.Add(p, x, y, z))) == l.kind(s) {
-					if near--; near <= 0 {
-						return
-					}
-				}
-			}
-		}
+	if l.crowded(p, s) {
+		return
 	}
 	r := l.b.rand
 	step := func(from pos) pos {
@@ -930,7 +921,7 @@ func randomClimber(l *level, p pos, s state) {
 	}
 }
 
-// crowded reports whether there are vines enough around.
+// crowded reports whether there are enough blocks of a kind around, such as vines or mushrooms.
 func (l *level) crowded(p pos, s state) bool {
 	left := 5
 	for x := int32(-4); x <= 4; x++ {

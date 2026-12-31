@@ -171,6 +171,17 @@ func storageOf(class string) (func(*level, pos, state) entityData, func(*Blocks,
 	return fresh, read
 }
 
+// onlyItem writes the item of an inventory with one slot, or returns nil when it is empty.
+func onlyItem(v Inventory) *nbt.Compound {
+	list := v.Write()
+	if list.Len() == 0 {
+		return nil
+	}
+	x := list.Items[0].(*nbt.Compound).Clone()
+	x.Delete("Slot")
+	return x
+}
+
 func (d *Storage) Save(into *nbt.Compound) {
 	if d.Machine != nil {
 		d.Machine.Write(into)
@@ -185,10 +196,8 @@ func (d *Storage) Save(into *nbt.Compound) {
 	}
 	if d.single {
 		into.Delete("item")
-		if list := d.Inventory.Write(); list.Len() > 0 {
-			own := list.Items[0].(*nbt.Compound).Clone()
-			own.Delete("Slot")
-			into.Put("item", own)
+		if x := onlyItem(d.Inventory); x != nil {
+			into.Put("item", x)
 		}
 		return
 	}
@@ -356,27 +365,39 @@ func (l *level) splitLid(p pos, old state) {
 
 func fullness(l *level, p pos, s state) int {
 	first, second, double := l.halves(p, s)
-	slots, filled, any := 0, float32(0), false
-	count := func(d *Storage) {
-		if d == nil {
-			return
-		}
-		slots += d.Inventory.Len()
-		for i := range d.Inventory.Len() {
-			if st := d.Inventory.Get(i); !empty(st) {
-				filled += float32(st.Count) / float32(max(l.b.env.Items.StackSize(st), 1))
-				any = true
-			}
-		}
+	var x filling
+	if d := l.storageAt(first); d != nil {
+		x.add(l.b, d.Inventory)
 	}
-	count(l.storageAt(first))
 	if double {
-		count(l.storageAt(second))
+		if d := l.storageAt(second); d != nil {
+			x.add(l.b, d.Inventory)
+		}
 	}
-	if !any || slots == 0 {
+	return x.signal()
+}
+
+// filling is how full some inventories are together, in stacks.
+type filling struct {
+	slots  int
+	stacks float32
+}
+
+func (x *filling) add(b *Blocks, v Inventory) {
+	x.slots += v.Len()
+	for i := range v.Len() {
+		if st := v.Get(i); !empty(st) {
+			x.stacks += float32(st.Count) / float32(max(b.env.Items.StackSize(st), 1))
+		}
+	}
+}
+
+// signal is what a comparator makes of it.
+func (x *filling) signal() int {
+	if x.stacks == 0 {
 		return 0
 	}
-	return 1 + int(filled/float32(slots)*14)
+	return 1 + int(x.stacks/float32(x.slots)*14)
 }
 
 func gauge(l *level, p pos, _ state) int {
