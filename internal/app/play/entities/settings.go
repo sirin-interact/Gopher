@@ -74,7 +74,7 @@ type Settings struct {
 	MostInOrb           int32    // experience, below 1 for no limit
 	HangingCheck        int32    // ticks between two looks whether a wall is still there
 	BiteLeast, BiteMost int32    // ticks until a fish comes
-	CountAll            bool     // those that did not appear by themselves fill the limits too
+	CountAll            bool     // those of spawners and plugins fill the limits too
 	Slimes              Slimes
 	Lived               int64             // ticks that players spent near any chunk, below 0 to count them
 	Refills             loot.Refills      // of what vehicles carry

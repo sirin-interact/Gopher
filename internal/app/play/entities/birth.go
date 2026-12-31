@@ -103,9 +103,12 @@ func Arrived(e *entity.Entity, why Reason) {
 		}
 	}
 	if m, ok := e.Logic.(*Mob); ok {
-		m.wild = why == Naturally || why == grownWith
+		m.wild = takesRoom(why)
 	}
 }
+
+// takesRoom reports whether those who come into the world in some way take room from others who would appear by themselves.
+func takesRoom(why Reason) bool { return why != FromCage && why != FromTrial && why != ByPlugin }
 
 // What Paper saves about how something came into the world.
 const (

@@ -103,7 +103,7 @@ func TestSettingsOfSpawning(t *testing.T) {
 			set.Groups = map[string]Group{"monster": {Limit: limit, Every: every, Stay: -1, Gone: -1}}
 		}
 	}
-	if n, _ := monsters(group(12, 1)); n < 8 || n > 12 {
+	if n, _ := monsters(group(12, 1)); n < 8 || n > 12+overfull {
 		t.Errorf("%d monsters with a limit of 12", n)
 	}
 	if n, _ := monsters(group(0, 1)); n != 0 {
@@ -112,7 +112,7 @@ func TestSettingsOfSpawning(t *testing.T) {
 	if n, _ := monsters(group(70, 0)); n != 0 {
 		t.Errorf("%d monsters although there is no attempt", n)
 	}
-	if n, far := monsters(func(set *Settings) { set.SpawnReach = 3 }); n < 30 || n > 70 || far > 4 {
+	if n, far := monsters(func(set *Settings) { set.SpawnReach = 3 }); n < 30 || n > 70+overfull || far > 4 {
 		t.Errorf("%d monsters up to %d chunks away with a range of 3", n, far)
 	}
 }
@@ -225,13 +225,14 @@ func TestReasonsAreSaved(t *testing.T) {
 	equal(t, "origin", origin, geom.Vec3{X: 0.5, Y: 64, Z: 0.5})
 }
 
-func TestLimitsCountWhatAppearedByItself(t *testing.T) {
-	for all, want := range map[bool]int32{false: 2, true: 3} {
+func TestLimitsDoNotCountSpawners(t *testing.T) {
+	for all, want := range map[bool]int32{false: 3, true: 4} {
 		b := newMeadow(t, decided(func(set *Settings) { set.CountAll = all }))
 		b.join("Anna", 0.5, 64, 0.5)
 		kind := b.Types.ID("minecraft:zombie")
 		b.Spawn(b.level, kind, geom.Vec3{X: 5.5, Y: 64, Z: 0.5}, Naturally)
 		b.Spawn(b.level, kind, geom.Vec3{X: 7.5, Y: 64, Z: 0.5}, FromCage)
+		b.Spawn(b.level, kind, geom.Vec3{X: 3.5, Y: 64, Z: 0.5}, Summoned)
 		old, err := b.Load(nbt.NewCompound().Put("id", "minecraft:zombie").Put("Pos", doubles(geom.Vec3{X: 9.5, Y: 64, Z: 0.5})))
 		if err != nil || b.Enter(old, b.level) != nil {
 			t.Fatal(err)
@@ -248,7 +249,7 @@ func TestWithersFillTheLimits(t *testing.T) {
 	for _, version := range versions {
 		b := newPackLab(t, version, &testSky{})
 		b.join("Anna", 0.5, 64, 0.5)
-		for i, c := range []*nbt.Compound{nbt.NewCompound(), nbt.NewCompound().PutBool("PersistenceRequired", true), nbt.NewCompound().Put("Paper.SpawnReason", "BUILD_WITHER")} {
+		for i, c := range []*nbt.Compound{nbt.NewCompound(), nbt.NewCompound().PutBool("PersistenceRequired", true), nbt.NewCompound().Put("Paper.SpawnReason", string(FromCage))} {
 			e, err := b.Load(c.Put("id", "minecraft:wither").Put("Pos", doubles(geom.Vec3{X: 5.5 + float64(i)*2, Y: 64, Z: 0.5})))
 			if err != nil || b.Enter(e, b.level) != nil {
 				t.Fatal(err)
