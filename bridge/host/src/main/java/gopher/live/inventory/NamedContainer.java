@@ -23,7 +23,7 @@ public abstract class NamedContainer {
     private volatile Reading reading;
 
     static final class Reading {
-        final long revision;
+        long revision;
         final HostStack[] slots;
         List<HostStack> all;
 
@@ -103,9 +103,15 @@ public abstract class NamedContainer {
                 view.revision = 0;
                 reading = null;
             } else if (slots[slot] == view && view.revision > 0) {
+                Reading before = reading;
+                long expected = before == null ? 0 : before.revision + 1;
                 view.revision = inventory.writeBack(slot, view.revision, changed);
                 if (view.revision == 0) {
                     reading = null;
+                } else if (before != null && reading == before && before.slots[slot] == changed
+                        && expected != 0 && Live.region().shelfRevision(shelf) == expected) {
+                    // The core accepted our edit and no other write intervened.
+                    before.revision = expected;
                 }
             }
         });
