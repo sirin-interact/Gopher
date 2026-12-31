@@ -302,7 +302,12 @@ public final class ThingTraits {
 
         public static Set<EquipmentSlot> getDisabledSlots(HostEntity self) {
             Set<EquipmentSlot> locked = EnumSet.noneOf(EquipmentSlot.class);
-            LOCKED.keySet().stream().filter(slot -> isSlotDisabled(self, slot)).forEach(locked::add);
+            int locks = locks(self);
+            LOCKED.forEach((slot, bit) -> {
+                if ((locks & bit) != 0) {
+                    locked.add(slot);
+                }
+            });
             return locked;
         }
 

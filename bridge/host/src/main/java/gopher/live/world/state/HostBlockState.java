@@ -44,11 +44,11 @@ public abstract class HostBlockState implements BlockState, Fields {
     private boolean snapshot = true;
     private DataContainer container;
 
-    void fill(Block block, BlockData data, Compound tile, boolean snapshot) {
+    void fill(Block block, BlockData data, String kind, Compound tile, boolean snapshot) {
         this.block = block;
         this.data = data;
         this.tile = tile;
-        kind = BlockStates.entityOf(data);
+        this.kind = kind;
         this.snapshot = snapshot;
     }
 

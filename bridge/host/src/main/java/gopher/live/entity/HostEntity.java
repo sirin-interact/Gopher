@@ -278,9 +278,12 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
 
     /** The number, or 0 when entities of this kind have none. */
     public double number(Num what) {
+        if (what == Num.FLAGS && last == null) {
+            return Integer.toUnsignedLong(info().flags());
+        }
         Glance seen = glance();
         if (seen != null) {
-            double known = what == Num.FLAGS ? Integer.toUnsignedLong(info().flags()) : seen.number(what);
+            double known = seen.number(what);
             if (!Double.isNaN(known)) {
                 return known;
             }

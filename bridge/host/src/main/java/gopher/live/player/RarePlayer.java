@@ -98,11 +98,20 @@ public final class RarePlayer {
     // ---- attacks and what others make of the player ----
 
     public static float getCooldownPeriod(HostEntity self) {
-        return self.field("strikes") instanceof Compound swing ? (float) swing.decimal("pause", 1) : 1;
+        return pause(swing(self));
+    }
+
+    private static Compound swing(HostEntity self) {
+        return self.field("strikes") instanceof Compound swing ? swing : Compound.EMPTY;
+    }
+
+    private static float pause(Compound swing) {
+        return (float) swing.decimal("pause", 1);
     }
 
     public static float getCooledAttackStrength(HostEntity self, float ahead) {
-        return Math.clamp((number(self, "strikes", "since") + ahead) / getCooldownPeriod(self), 0, 1);
+        Compound swing = swing(self);
+        return Math.clamp((swing.integer("since", 0) + ahead) / pause(swing), 0, 1);
     }
 
     public static void resetCooldown(HostEntity self) {

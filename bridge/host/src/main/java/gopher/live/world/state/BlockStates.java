@@ -78,7 +78,9 @@ public final class BlockStates {
         TRAITS.put("org.bukkit.Nameable", TileTraits.Named.class);
     }
 
-    /** The type of the block entity for each block that has one. */
+    private static final String OF_GAME = "minecraft:";
+
+    /** The full name of the block entity for each block that has one. */
     private static final class Entities {
         private static final Map<String, String> BY_BLOCK = read();
 
@@ -92,7 +94,7 @@ public final class BlockStates {
                 List<String> blockNames = HostContext.current().pack().keys("block");
                 for (int i = 0; i < names.length; i++) {
                     for (int j = offsets[i]; j < offsets[i + 1]; j++) {
-                        types.put(blockNames.get(blocks[j]), names[i]);
+                        types.put(blockNames.get(blocks[j]), OF_GAME + names[i]);
                     }
                 }
             }
@@ -111,10 +113,11 @@ public final class BlockStates {
         if (entity == null) {
             return PLAIN;
         }
-        String known = RENAMED.get(entity);
+        String plain = entity.substring(OF_GAME.length());
+        String known = RENAMED.get(plain);
         if (known == null) {
             StringBuilder name = new StringBuilder();
-            for (String word : entity.split("_")) {
+            for (String word : plain.split("_")) {
                 name.append(Character.toUpperCase(word.charAt(0))).append(word.substring(1));
             }
             known = name.toString();
@@ -131,8 +134,7 @@ public final class BlockStates {
 
     /** The name of the block entity that belongs to the block, or null. */
     public static String entityOf(BlockData block) {
-        String type = Entities.BY_BLOCK.get(Values.current().blocks().ofState(BlockForms.stateOf(block)).name());
-        return type == null ? null : "minecraft:" + type;
+        return Entities.BY_BLOCK.get(Values.current().blocks().ofState(BlockForms.stateOf(block)).name());
     }
 
     public static BlockState of(Block block, boolean snapshot) {
@@ -144,7 +146,7 @@ public final class BlockStates {
         }
         BlockData seen = BlockForms.of(world.stateAt(block.getX(), block.getY(), block.getZ()));
         if (entityOf(seen) == null) {
-            return create(block, seen, null, snapshot);
+            return create(block, seen, null, null, snapshot);
         }
         BlockView view = Live.core().blockView(world.id(), block.getX(), block.getY(), block.getZ());
         return create(block, BlockForms.of(view.s()),
@@ -167,9 +169,12 @@ public final class BlockStates {
     }
 
     static BlockState create(Block block, BlockData data, Compound tile, boolean snapshot) {
-        String entity = Entities.BY_BLOCK.get(Values.current().blocks().ofState(BlockForms.stateOf(data)).name());
+        return create(block, data, entityOf(data), tile, snapshot);
+    }
+
+    private static BlockState create(Block block, BlockData data, String entity, Compound tile, boolean snapshot) {
         HostBlockState state = FACTORIES.computeIfAbsent(entity == null ? "" : entity, BlockStates::factory).get();
-        state.fill(block, data, tile == null && entity != null ? Compound.EMPTY : tile, snapshot);
+        state.fill(block, data, entity, tile == null && entity != null ? Compound.EMPTY : tile, snapshot);
         if (state.getClass().getName().equals(OFFICIAL_HEAD)) {
             state.twin(inside -> TileTraits.OfSkull.withField(state, inside));
         }

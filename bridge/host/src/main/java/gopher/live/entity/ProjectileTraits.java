@@ -302,8 +302,8 @@ public final class ProjectileTraits {
         }
 
         public static ProjectileSource getSource(HostEntity self) {
-            return getOwnerUniqueId(self) == null ? null
-                    : Live.entities().byUuid(getOwnerUniqueId(self)) instanceof ProjectileSource source ? source : null;
+            UUID owner = getOwnerUniqueId(self);
+            return owner != null && Live.entities().byUuid(owner) instanceof ProjectileSource source ? source : null;
         }
 
         public static void setSource(HostEntity self, ProjectileSource source) {

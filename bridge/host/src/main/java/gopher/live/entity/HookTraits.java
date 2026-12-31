@@ -48,11 +48,13 @@ public final class HookTraits {
     }
 
     public static void setMinWaitTime(HostEntity self, int ticks) {
-        range(self, "waitLeast", ticks, "waitMost", getMaxWaitTime(self), ticks >= 0 && ticks <= getMaxWaitTime(self));
+        int most = getMaxWaitTime(self);
+        range(self, "waitLeast", ticks, "waitMost", most, ticks >= 0 && ticks <= most);
     }
 
     public static void setMaxWaitTime(HostEntity self, int ticks) {
-        range(self, "waitLeast", getMinWaitTime(self), "waitMost", ticks, ticks >= getMinWaitTime(self));
+        int least = getMinWaitTime(self);
+        range(self, "waitLeast", least, "waitMost", ticks, ticks >= least);
     }
 
     public static void setWaitTime(HostEntity self, int least, int most) {
@@ -68,11 +70,13 @@ public final class HookTraits {
     }
 
     public static void setMinLureTime(HostEntity self, int ticks) {
-        range(self, "lureLeast", ticks, "lureMost", getMaxLureTime(self), ticks >= 0 && ticks <= getMaxLureTime(self));
+        int most = getMaxLureTime(self);
+        range(self, "lureLeast", ticks, "lureMost", most, ticks >= 0 && ticks <= most);
     }
 
     public static void setMaxLureTime(HostEntity self, int ticks) {
-        range(self, "lureLeast", getMinLureTime(self), "lureMost", ticks, ticks >= getMinLureTime(self));
+        int least = getMinLureTime(self);
+        range(self, "lureLeast", least, "lureMost", ticks, ticks >= least);
     }
 
     public static void setLureTime(HostEntity self, int least, int most) {
@@ -88,11 +92,13 @@ public final class HookTraits {
     }
 
     public static void setMinLureAngle(HostEntity self, float degrees) {
-        range(self, "angleLeast", degrees, "angleMost", getMaxLureAngle(self), degrees <= getMaxLureAngle(self));
+        float most = getMaxLureAngle(self);
+        range(self, "angleLeast", degrees, "angleMost", most, degrees <= most);
     }
 
     public static void setMaxLureAngle(HostEntity self, float degrees) {
-        range(self, "angleLeast", getMinLureAngle(self), "angleMost", degrees, degrees >= getMinLureAngle(self));
+        float least = getMinLureAngle(self);
+        range(self, "angleLeast", least, "angleMost", degrees, degrees >= least);
     }
 
     public static void setLureAngle(HostEntity self, float least, float most) {
