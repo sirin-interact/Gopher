@@ -138,11 +138,15 @@ func (s *swarm) play(ctx, over context.Context, i int, r *report, joined func())
 	for turn := i; bot.Err() == nil && sleep(over, time.Duration(p.random.Int64N(int64(longestPause)))); turn++ {
 		p.act(ctx, s.actions[turn%len(s.actions)], r)
 	}
-	p.act(ctx, action{"settle", func(ctx context.Context, p *player) error { return p.Settle(ctx) }}, r)
 	pings.Wait()
-	r.add(bot.Stats(), time.Since(start))
-	if err := bot.Err(); err != nil {
-		r.lost(err)
+	limited, cancelSettle := context.WithTimeout(ctx, s.limit)
+	defer cancelSettle()
+	stats, err := bot.FinalStats(limited)
+	r.add(stats, time.Since(start))
+	if lost := bot.Err(); lost != nil {
+		r.lost(lost)
+	} else if ctx.Err() == nil {
+		r.did("settle", err)
 	}
 }
 

@@ -30,22 +30,44 @@ func (l *level) crafterAt(p pos) Crafter {
 	return nil
 }
 
-func placedCrafter(l *level, p pos, s, old state, _ bool) {
-	if l.kind(s) != l.kind(old) {
-		l.set(p, s, 0) // the end of a wire may have triggered it already, without telling anybody
-		// put stops when the block changes here, so this change tells the neighbours of it.
-		l.trigger(p, s, l.powered(p), notify)
+// placeCrafter shows the signal at the place from the start. One that a command puts there learns of it with the next change beside it.
+func placeCrafter(l *level, c *placing, s state) (state, bool) {
+	s, ok := placeOrientation(l, c, s)
+	return l.b.table.Put(s, block.Triggered, l.powered(c.at)), ok
+}
+
+func followCrafter(l *level, p pos, s state, _ *placing) {
+	if l.b.table.Is(s, block.Triggered) {
+		l.schedule(p, s, dispenserDelay)
 	}
 }
 
 // updateCrafter does not feel the block above, unlike a dispenser.
-func updateCrafter(l *level, p pos, s state, _ registry.ID, _ bool) { l.trigger(p, s, l.powered(p), 0) }
+func updateCrafter(l *level, p pos, s state, _ registry.ID, _ bool) {
+	fed := l.powered(p)
+	if t := l.b.table; !fed && t.Is(s, block.Triggered) { // it stops to show the craft, too
+		l.set(p, t.Put(t.Put(s, block.Triggered, false), block.Crafting, false), 0)
+		return
+	}
+	l.trigger(p, s, fed, 0)
+}
 
 func runCrafter(l *level, p pos, s state, e blockEntity) {
-	if m := l.crafterAt(p); m != nil {
-		m.Power(l.b.table.Is(s, block.Triggered))
+	m := l.crafterAt(p)
+	if m == nil {
+		return
 	}
-	runMachine(l, p, s, e)
+	m.Power(l.b.table.Is(s, block.Triggered))
+	busy := m.Working() != 0
+	if runMachine(l, p, s, e); busy && m.Working() == 0 {
+		l.showCraft(p, m, false)
+	}
+}
+
+func (l *level) showCraft(p pos, m Crafter, on bool) {
+	if l.crafterAt(p) == m { // a listener may have broken the block
+		l.set(p, l.b.table.Put(l.get(p), block.Crafting, on), notify)
+	}
 }
 
 func tickCrafter(l *level, p pos, s state) {
@@ -77,6 +99,7 @@ func tickCrafter(l *level, p pos, s state) {
 			thrown = true
 		}
 	}
+	l.showCraft(p, m, true)
 	if thrown {
 		l.feat(p, s, CrafterThrew, recipe, 0, of)
 		l.happen(p, "SOUND_CRAFTER_CRAFT", 0, 0)

@@ -2913,10 +2913,10 @@ func TestPandaSneezesSlime(t *testing.T) {
 func TestPandaEats(t *testing.T) {
 	farmLab(t, func(t *testing.T, b *lab) {
 		b.join("Anna", 40.5, 64, 0.5)
-		for gene, eats := range map[string]bool{pandaNormal: true, pandaWorried: false} {
+		for _, gene := range []string{pandaNormal, pandaWorried} {
 			e, m, x := b.farmPanda(gene, gene, 0.5, 64, 0.5)
 			it := b.DropItem(b.level, geom.Vec3{X: 3.5, Y: 64, Z: 0.5}, geom.Vec3{}, b.stack("bamboo", 2), 0)
-			if !eats {
+			if gene == pandaWorried {
 				b.Move(e, Place{Level: b.level, Pos: it.Body.Pos})
 				b.pass(400)
 				equal(t, "it leaves the food", alive(it), true)
@@ -2942,7 +2942,7 @@ func TestPandaEats(t *testing.T) {
 					b.equip(e, m, MainHand, b.stack("bamboo", 2))
 				}
 				if has := m.Gear[MainHand].Count > 0; was > 0 && x.eats == 0 && x.does == pandaEats || held && !has && was > 0 {
-					if was <= pandaMeal {
+					if was <= pandaMeal || x.does != pandaEats { // it got up and let go of the rest
 						dropped++
 					} else if meals[!has]++; has != (was <= pandaFull) {
 						t.Errorf("after %d ticks of a meal it holds something: %v", was, has)

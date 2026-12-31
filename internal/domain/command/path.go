@@ -470,6 +470,9 @@ func bare(v any) any {
 func Elements(v any) ([]any, bool) {
 	switch v := v.(type) {
 	case *nbt.List:
+		if v == nil { // what a compound without such a list returns
+			return nil, false
+		}
 		items := slices.Clone(v.Items)
 		for i, x := range items {
 			items[i] = bare(x)

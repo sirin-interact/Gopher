@@ -1430,3 +1430,15 @@ func TestPauseAfterAChangeOfWeapon(t *testing.T) {
 	b.pass(3)
 	equal(t, "ticks", p.swung, 3)
 }
+
+// What looks at a player learns of a turn when the tick is over.
+func TestFacedIsTheYawOfTheLastTick(t *testing.T) {
+	b := newLab(t, nil)
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	p.Body.Rot.Yaw = 90
+	b.pass(1)
+	p.Body.Rot.Yaw = 180
+	equal(t, "yaw before the tick", p.Faced(), 90)
+	b.pass(1)
+	equal(t, "yaw after the tick", p.Faced(), 180)
+}

@@ -428,6 +428,9 @@ func (p *Player) stepMotion(s *Entities, r *room) {
 	}
 }
 
+// Faced returns the yaw it had at the end of the last tick, which counts until this one ends for all that looks at it.
+func (p *Player) Faced() float32 { return p.facing }
+
 func (s *Entities) tickPlayer(r *room, p *Player) {
 	e := p.Entity
 	e.Age++
