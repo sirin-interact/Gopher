@@ -289,17 +289,29 @@ func breeds(rank int8, pace float64) goal {
 	}, run: func(t *thought) {
 		o, _ := t.mob(t.m.mind.mate)
 		t.lookAtEntity(o, headTurn)
-		if (t.b.OnGround || t.m.fluids.Water > 0) && t.mayLook() {
-			to := o.Body.Pos
-			if o.ID < t.e.ID {
-				to = plus(to, o.Body.Vel) // it goes first, or both would change places again and again
-			}
+		to := o.Body.Pos
+		if o.ID < t.e.ID {
+			to = plus(to, o.Body.Vel) // it goes first, or both would change places again and again
+		}
+		if (t.b.OnGround || t.m.fluids.Water > 0) && !(t.walking() && blockAt(t.m.mind.goal) == blockAt(to)) && t.mayLook() {
+			t.after = o.ID
 			t.walk(to, pace, 1)
+			t.after = 0
 		}
 		if t.m.mind.courting++; t.m.mind.courting >= needed && between(o.Body.Pos, t.b.Pos) < near {
 			t.plan(deed{do: givesBirth, other: o.ID})
 		}
 	}, end: halts}
+}
+
+// errs reports whether a being is on its way because of a goal that is more important than one with this rank, such as food.
+func (t *thought) errs(rank int8) bool {
+	for i := range t.m.kind.goals {
+		if g := &t.m.kind.goals[i]; t.m.mind.goals>>i&1 != 0 && g.rank < rank && g.uses&walks != 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // followsParent keeps babies close to somebody grown up.
@@ -323,6 +335,9 @@ func followsParent(rank int8, pace float64) goal {
 		d := between(o.Body.Pos, t.b.Pos)
 		return d >= near && d <= far
 	}, run: func(t *thought) {
+		if t.errs(rank) {
+			return
+		}
 		if t.m.mind.retry--; t.m.mind.retry <= 0 && t.mayLook() {
 			t.m.mind.retry = 5
 			o, _ := t.mob(t.m.mind.parent)

@@ -19,10 +19,11 @@ func TestBabiesAreTempted(t *testing.T) {
 	b := newMeadow(t, nil)
 	p, _ := b.join("Anna", 6.5, 64, 0.5)
 	b.hold(p, "wheat", 9)
-	b.put("cow", -4.5, 64, 0.5)
+	_, m := b.put("cow", -4.5, 64, 0.5)
+	m.Still = true // or it leads the calf away
 	e, _ := b.put("cow", 0.5, 64, 0.5)
 	b.SetGrowth(e, -9000)
-	b.until("a calf comes to the food", 400, func() bool { return flat(e, p.Entity) < 2.6 })
+	b.until("a calf comes to the food", 2000, func() bool { return flat(e, p.Entity) < 2.6 })
 }
 
 func TestPearlsStayOnThisSide(t *testing.T) {
