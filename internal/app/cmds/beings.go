@@ -158,10 +158,8 @@ func (c *Commands) rotate(src *Source, line *command.Context) (int, error) {
 		return 0, err
 	}
 	to := Place{Level: src.Level, Pos: e.Body.Pos, Relative: allMoves}
-	for _, l := range c.env.Levels() {
-		if l.Dim.Key == e.Dim {
-			to.Level = l
-		}
+	if l := c.levelOf(e); l != nil {
+		to.Level = l
 	}
 	if turn, ok := command.Optional[command.Rotation](line, "rotation"); ok {
 		to.Rot = turn.Resolve(e.Body.Rot)
@@ -210,16 +208,14 @@ func (c *Commands) damage(src *Source, line *command.Context) (int, error) {
 	return 1, nil
 }
 
-func (c *Commands) vehicleOf(e *entity.Entity) (vehicle *entity.Entity) {
+func (c *Commands) vehicleOf(e *entity.Entity) *entity.Entity {
 	if e.Vehicle == 0 {
 		return nil
 	}
-	for _, l := range c.env.Levels() {
-		if l.Dim.Key == e.Dim {
-			vehicle = l.Ents.ByID(e.Vehicle)
-		}
+	if l := c.levelOf(e); l != nil {
+		return l.Ents.ByID(e.Vehicle)
 	}
-	return vehicle
+	return nil
 }
 
 func (c *Commands) dismount(src *Source, line *command.Context) (int, error) {
