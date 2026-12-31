@@ -203,9 +203,9 @@ type Blocks interface {
 	// Saved returns the data of the block entity at a place, or nil. SetSaved reports false when there is none.
 	Saved(l *tick.Level, at geom.BlockPos) *nbt.Compound
 	SetSaved(l *tick.Level, at geom.BlockPos, data *nbt.Compound) bool
-	// Break destroys a block with the drops a tool gets from it.
-	Break(l *tick.Level, at geom.BlockPos, tool item.Stack) bool
-	Drops(l *tick.Level, at geom.BlockPos, tool item.Stack, by *entity.Entity) []item.Stack
+	// Break destroys a block with the drops a tool gets from it, or one that suits. It is false when the block stays or the tool gets nothing.
+	Break(l *tick.Level, at geom.BlockPos, tool item.Stack, suits bool) bool
+	Drops(l *tick.Level, at geom.BlockPos, tool item.Stack, suits bool, by *entity.Entity) []item.Stack
 	// Explode reports false when nothing happened. The source is only hurt when hurts is set.
 	Explode(l *tick.Level, at geom.Vec3, power float32, fire, breaks bool, source *entity.Entity, hurts bool) bool
 	// EnchantingPower counts the bookshelves around a place.

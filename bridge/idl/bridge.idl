@@ -225,7 +225,8 @@ struct InvInfo { kind str; size i32; menu i32; title opt<text>; at opt<Loc>; hol
 op 200 block.set(w world, p pos, s state, physics bool) -> u32 main loads T1;
 op 201 block.setMany(w world, list list<BlockSet>, physics bool) -> i32 main loads T1;
 op 202 block.setEntity(w world, p pos, data nbt) main loads T1;
-op 203 block.breakNaturally(w world, p pos, tool item) -> bool main loads T1;
+// suits: the tool counts as one that fits, as when a plugin names none. The answer is false when the block leaves nothing for want of a tool.
+op 203 block.breakNaturally(w world, p pos, tool item, suits bool) -> bool main loads T1;
 op 210 world.chunk(w world, x i32, z i32, load bool) -> bool main loads T1;
 op 211 world.chunkAsync(w world, x i32, z i32, gen bool, token i64) sync oneway T1;
 op 212 world.loaded(w world, x i32, z i32) -> bool sync pure T1;
@@ -319,7 +320,7 @@ op 310 world.unload(w world, save bool) -> bool main T2;
 op 311 world.setBorder(w world, b Border) main T2;
 op 312 world.tickets(w world, x i32, z i32, plugin str, add bool) -> bool main T2;
 op 313 block.setBiome(w world, p pos, biome i32) main loads T2;
-op 314 block.drops(w world, p pos, tool item, by entity) -> list<item> main T2;
+op 314 block.drops(w world, p pos, tool item, suits bool, by entity) -> list<item> main T2;
 op 315 world.effect(w world, p pos, id i32, data i32, to list<player>) free oneway T2;
 op 316 world.chunkData(w world, x i32, z i32) -> nbt sync loads T2;
 op 317 world.setChunkData(w world, x i32, z i32, data nbt) main loads T2;
@@ -659,7 +660,7 @@ op 837 entity.heal(id entity, amount f64, reason str) main T3;
 // Like entity.damage, but with everybody who had a part in it, and with a place when it comes from one.
 op 838 entity.hurt(id entity, amount f64, type i32, by entity, direct entity, at opt<Loc>) main T3;
 // Like block.breakNaturally, and also gives the experience.
-op 839 block.breakWhole(w world, p pos, tool item) -> bool main loads T3;
+op 839 block.breakWhole(w world, p pos, tool item, suits bool) -> bool main loads T3;
 
 // ---- what the server costs -------------------------------------------------------------------------------------------
 // What all of it but the plugin host has used so far: nanoseconds of processor time, bytes of memory, and how many of them it may take.

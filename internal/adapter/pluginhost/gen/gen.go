@@ -11,7 +11,7 @@ import (
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0xe343b2b31e052348
+const Schema uint64 = 0xb82fb6b32dc4479
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -1846,11 +1846,11 @@ func opBlockSetEntity(core plugapi.Core, args *msg.Reader, res *msg.Writer) erro
 }
 
 func opBlockBreakNaturally(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
-	w, p, tool := args.I32(), args.Pos(), args.Item()
+	w, p, tool, suits := args.I32(), args.Pos(), args.Item(), args.Bool()
 	if err := args.End(); err != nil {
 		return err
 	}
-	ret, err := core.BlockBreakNaturally(w, p, tool)
+	ret, err := core.BlockBreakNaturally(w, p, tool, suits)
 	res.Reset()
 	if err != nil {
 		return err
@@ -2833,11 +2833,11 @@ func opBlockSetBiome(core plugapi.Core, args *msg.Reader, res *msg.Writer) error
 }
 
 func opBlockDrops(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
-	w, p, tool, by := args.I32(), args.Pos(), args.Item(), args.I32()
+	w, p, tool, suits, by := args.I32(), args.Pos(), args.Item(), args.Bool(), args.I32()
 	if err := args.End(); err != nil {
 		return err
 	}
-	ret, err := core.BlockDrops(w, p, tool, by)
+	ret, err := core.BlockDrops(w, p, tool, suits, by)
 	res.Reset()
 	if err != nil {
 		return err
@@ -4864,11 +4864,11 @@ func opEntityHurt(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
 }
 
 func opBlockBreakWhole(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
-	w, p, tool := args.I32(), args.Pos(), args.Item()
+	w, p, tool, suits := args.I32(), args.Pos(), args.Item(), args.Bool()
 	if err := args.End(); err != nil {
 		return err
 	}
-	ret, err := core.BlockBreakWhole(w, p, tool)
+	ret, err := core.BlockBreakWhole(w, p, tool, suits)
 	res.Reset()
 	if err != nil {
 		return err

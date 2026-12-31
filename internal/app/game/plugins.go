@@ -158,16 +158,16 @@ func (y yard) SetSaved(l *tick.Level, at geom.BlockPos, data *nbt.Compound) bool
 	return y.blocks.SetEntityData(l, at, data)
 }
 
-func (y yard) Drops(l *tick.Level, at geom.BlockPos, tool item.Stack, by *entity.Entity) []item.Stack {
+func (y yard) Drops(l *tick.Level, at geom.BlockPos, tool item.Stack, suits bool, by *entity.Entity) []item.Stack {
 	s, ok := l.Blocks.Get(at)
-	if !ok || !y.blocks.Harvests(tool, s) {
+	if !ok || !suits && !y.blocks.Harvests(tool, s) {
 		return nil
 	}
 	return y.goods.Drops(l, nil, &blocks.Broken{Pos: at, State: s, Entity: l.Blocks.Column(at.Chunk()).Entity(at), Tool: tool, By: by})
 }
 
-func (y yard) Break(l *tick.Level, at geom.BlockPos, tool item.Stack) bool {
-	return y.blocks.BreakWith(l, at, tool)
+func (y yard) Break(l *tick.Level, at geom.BlockPos, tool item.Stack, suits bool) bool {
+	return y.blocks.BreakWith(l, at, tool, suits)
 }
 
 func (y yard) Explode(l *tick.Level, at geom.Vec3, power float32, fire, breaks bool, source *entity.Entity, hurts bool) bool {
@@ -204,9 +204,9 @@ func (w works) Mine(p *entities.Player, at geom.BlockPos) bool {
 	return w.blocks.Mine(w.hands.Of(p), at)
 }
 
-func (w works) BreakWhole(l *tick.Level, at geom.BlockPos, tool item.Stack) bool {
-	points := w.blocks.Worth(l, at, tool)
-	if !(yard{w.Game}).Break(l, at, tool) {
+func (w works) BreakWhole(l *tick.Level, at geom.BlockPos, tool item.Stack, suits bool) bool {
+	points := w.blocks.Worth(l, at, tool, suits)
+	if !(yard{w.Game}).Break(l, at, tool, suits) {
 		return false
 	}
 	w.entities.Award(l, block.Middle(at), points)

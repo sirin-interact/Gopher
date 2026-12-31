@@ -67,10 +67,10 @@ func TestBlocks(t *testing.T) {
 			t.Error(err)
 		}
 		r.wantErr("data without a block entity", core.BlockSetEntity(0, geom.BlockPos{X: 1, Y: 1, Z: 1}, nbt.NewCompound()), ErrState)
-		if drops, err := core.BlockDrops(0, p, item.Stack{}, nobody); len(drops) != 1 || err != nil {
+		if drops, err := core.BlockDrops(0, p, item.Stack{}, true, nobody); len(drops) != 1 || err != nil {
 			t.Errorf("drops: %v, %v", drops, err)
 		}
-		if ok, err := core.BlockBreakNaturally(0, p, item.Stack{}); !ok || err != nil {
+		if ok, err := core.BlockBreakNaturally(0, p, item.Stack{}, true); !ok || err != nil {
 			t.Errorf("break: %v, %v", ok, err)
 		}
 		if err := core.BlockSetBiome(0, p, 1); err != nil {

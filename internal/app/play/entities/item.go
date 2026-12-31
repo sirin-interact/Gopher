@@ -59,22 +59,27 @@ func (s *Entities) Pop(l *tick.Level, p geom.BlockPos, st item.Stack) *entity.En
 	around := func(v int32) float64 { return float64(v) + 0.25 + s.rand.Float64()*0.5 }
 	size, _ := s.Types.Size(s.known.item, 0, false)
 	at := geom.Vec3{X: around(p.X), Y: around(p.Y) - float64(size.Height)/2, Z: around(p.Z)}
-	if s.withheld.in == l && st.Count > 0 {
-		e := s.newItem(at, s.hopping(), st, pickedAfter)
-		e.Dim = l.Dim.Key
-		s.withheld.items = append(s.withheld.items, e)
-		return e
-	}
-	return s.DropItem(l, at, s.hopping(), st, pickedAfter)
+	return s.Spill(l, at, s.hopping(), st, pickedAfter)
 }
 
-// withheld are the items of a level that Pop collects while somebody wants that.
+// Spill is DropItem for what comes out of a block.
+func (s *Entities) Spill(l *tick.Level, at, speed geom.Vec3, st item.Stack, delay int32) *entity.Entity {
+	if s.withheld.in != l || st.Count <= 0 {
+		return s.DropItem(l, at, speed, st, delay)
+	}
+	e := s.newItem(at, speed, st, delay)
+	e.Dim = l.Dim.Key
+	s.withheld.items = append(s.withheld.items, e)
+	return e
+}
+
+// withheld are the items of a level that Spill collects while somebody wants that.
 type withheld struct {
 	in    *tick.Level // nil for none
 	items []*entity.Entity
 }
 
-// Withhold collects what Pop makes in a level during a call instead of dropping it.
+// Withhold collects what Spill makes in a level during a call instead of dropping it.
 func (s *Entities) Withhold(l *tick.Level, do func()) []*entity.Entity {
 	outer := s.withheld
 	s.withheld = withheld{in: l}
