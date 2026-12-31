@@ -30,6 +30,9 @@ import org.bukkit.inventory.ItemStack;
 public abstract class HostInventory extends SlotInventory {
     /** No number of the core. */
     private static final int OUTSIDE = -1;
+    // Only the server thread uses these.
+    private static final SlotReads<Item> ITEMS = new SlotReads<>();
+    private static final SlotReads<SlotContent> ROWS = new SlotReads<>();
 
     private int id;
     private InvInfo info;
@@ -259,13 +262,17 @@ public abstract class HostInventory extends SlotInventory {
     @Override
     protected HostStack read(int slot) {
         if (container != null && Live.onServerThread()) {
-            SlotContent row = ask(number -> Live.core().invSlot(number, slot), null);
+            SlotContent row = ROWS.read(id(), slot, () -> ask(Live.core()::invSlots, List.of()));
+            if (row == null) {
+                row = ask(number -> Live.core().invSlot(number, slot), null);
+            }
             return row == null ? Stacks.empty() : container.observed(this, slot, row);
         }
         if (source != null) {
             return source.read(slot);
         }
-        return Stacks.fromWire(ask(number -> Live.core().invGet(number, slot), Item.EMPTY));
+        Item item = Live.onServerThread() ? ITEMS.read(id(), slot, () -> ask(Live.core()::invAll, List.of())) : null;
+        return Stacks.fromWire(item != null ? item : ask(number -> Live.core().invGet(number, slot), Item.EMPTY));
     }
 
     @Override

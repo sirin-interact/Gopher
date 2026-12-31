@@ -474,8 +474,26 @@ public abstract class HostLiving extends HostEntity implements LivingEntity {
 
     @Override
     public Collection<PotionEffect> getActivePotionEffects() {
+        return effects(null);
+    }
+
+    /** Only the server thread knows when they can have changed. The others always ask. */
+    private byte[] packedEffects() {
+        Glance seen = Live.onServerThread() ? glance() : null;
+        byte[] packed = seen == null ? null : seen.effects();
+        if (packed == null) {
+            packed = ask(Live.core()::entityEffects);
+            if (seen != null) {
+                seen.effects(packed);
+            }
+        }
+        return packed;
+    }
+
+    /** The effects of one type, or all of them for null. */
+    private List<PotionEffect> effects(PotionEffectType wanted) {
         List<PotionEffect> effects = new ArrayList<>();
-        byte[] packed = ask(Live.core()::entityEffects);
+        byte[] packed = packedEffects();
         if (packed == null) {
             return effects;
         }
@@ -485,7 +503,7 @@ public abstract class HostLiving extends HostEntity implements LivingEntity {
             int ticks = in.getInt();
             int amplifier = in.getInt();
             int flags = in.get();
-            if (type != null) {
+            if (type != null && (wanted == null || type.equals(wanted))) {
                 effects.add(effect(type, ticks, amplifier, flags));
             }
         }
@@ -503,12 +521,8 @@ public abstract class HostLiving extends HostEntity implements LivingEntity {
 
     @Override
     public PotionEffect getPotionEffect(PotionEffectType type) {
-        for (PotionEffect effect : getActivePotionEffects()) {
-            if (effect.getType().equals(type)) {
-                return effect;
-            }
-        }
-        return null;
+        List<PotionEffect> found = type == null ? List.of() : effects(type);
+        return found.isEmpty() ? null : found.getFirst();
     }
 
     @Override

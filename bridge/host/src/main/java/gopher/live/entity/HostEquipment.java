@@ -41,11 +41,14 @@ public abstract class HostEquipment implements EquipmentSlots {
     /** Changes of the stack reach the holder, as plugins expect. */
     @Override
     public ItemStack getItem(EquipmentSlot slot) {
-        return Mirrors.of(worn(slot), () -> worn(slot), stack -> setItem(slot, stack));
+        return lent(slot, holder.ask(Live.core()::entityEquip));
     }
 
-    private HostStack worn(EquipmentSlot slot) {
-        List<Item> worn = holder.ask(Live.core()::entityEquip);
+    private ItemStack lent(EquipmentSlot slot, List<Item> worn) {
+        return Mirrors.of(in(slot, worn), () -> in(slot, holder.ask(Live.core()::entityEquip)), stack -> setItem(slot, stack));
+    }
+
+    private static HostStack in(EquipmentSlot slot, List<Item> worn) {
         return worn != null && slot.ordinal() < worn.size()
                 ? Stacks.fromWire(worn.get(slot.ordinal())) : Stacks.empty();
     }
@@ -136,8 +139,9 @@ public abstract class HostEquipment implements EquipmentSlots {
     @Override
     public ItemStack[] getArmorContents() {
         ItemStack[] armor = new ItemStack[ARMOR.length];
+        List<Item> worn = holder.ask(Live.core()::entityEquip);
         for (int i = 0; i < armor.length; i++) {
-            armor[i] = getItem(ARMOR[i]);
+            armor[i] = lent(ARMOR[i], worn);
         }
         return armor;
     }
