@@ -71,7 +71,17 @@ func (k mineshaft) find(s *site) (geom.BlockPos, func() []Piece, bool) {
 		for _, h := range m.made {
 			h.more = append(h.more, field{"MST", m.wood})
 		}
-		return m.pieces(up)
+		l2 := m.pieces(up)
+		for i, h := range m.made {
+			p := &minePiece{hall: h}
+			if i == 0 {
+				for _, e := range m.exit {
+					p.exits = append(p.exits, [6]int32{e[0], e[1] + up, e[2], e[3], e[4] + up, e[5]})
+				}
+			}
+			l2[i] = p
+		}
+		return l2
 	}, true
 }
 

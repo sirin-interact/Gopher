@@ -5,6 +5,7 @@ import (
 	"math"
 	"math/bits"
 
+	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
@@ -35,6 +36,7 @@ type Chunk struct {
 	Tiles   []Tile
 	Ticks   []Tick
 	Beings  []*nbt.Compound
+	Loose   []geom.BlockPos // blocks that have to look at their neighbours once the chunk is done
 
 	alive    bool // the maps that follow changes are made
 	biomesIn *Set // of the biomes of the chunk, made on first use
@@ -206,6 +208,13 @@ func (a *Area) PutTile(x, y, z int32, data *nbt.Compound) {
 func (a *Area) PutBody(x, z float64, data *nbt.Compound) {
 	if c := a.chunk(int32(math.Floor(x)), int32(math.Floor(z))); c != nil {
 		c.Beings = append(c.Beings, data)
+	}
+}
+
+// FitLater has a block look at its neighbours once the chunk is done.
+func (a *Area) FitLater(x, y, z int32) {
+	if c := a.chunk(x, z); c != nil {
+		c.Loose = append(c.Loose, geom.BlockPos{X: x, Y: y, Z: z})
 	}
 }
 

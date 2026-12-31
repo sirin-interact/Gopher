@@ -96,7 +96,11 @@ type Planner struct {
 	lists     map[string][]processor
 
 	steps                       []([]string) // the names of the structures of each step of the decoration, by their numbers
-	jigsaws, chests, containers *feature.Set
+	jigsaws, containers, chests *feature.Set
+	soft                        *feature.Set // what structures may replace on their way down
+	falls                       *feature.Set
+	unsure                      *feature.Set // blocks that fit themselves to their neighbours when the chunk is done
+	noMines                     []bool       // biomes
 	void                        uint16
 	noMarkers, noAir            processor
 }

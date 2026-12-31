@@ -1,9 +1,11 @@
 package building
 
 import (
+	"encoding/json"
 	"fmt"
 
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/feature"
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/random"
 )
@@ -77,6 +79,28 @@ func (p *Planner) learn() error {
 	p.noMarkers, p.noAir = ignore{markers}, ignore{air}
 	p.containers = b.Classes("ChestBlock", "TrappedChestBlock", "CopperChestBlock", "WeatheringCopperChestBlock", "BarrelBlock", "DispenserBlock", "DropperBlock",
 		"HopperBlock", "ShulkerBoxBlock", "CrafterBlock", "DecoratedPotBlock")
+	p.falls = b.Classes("SandBlock", "ColoredFallingBlock", "ConcretePowderBlock", "GravelBlock", "FallingBlock", "AnvilBlock", "DragonEggBlock", "BrushableBlock")
+	p.soft = b.Where(func(s *registry.StateInfo) bool {
+		if s.Flags&(registry.Air|registry.Liquid) != 0 {
+			return true
+		}
+		switch p.Data.Blocks[s.Block].Key {
+		case "minecraft:glow_lichen", "minecraft:seagrass", "minecraft:tall_seagrass":
+			return true
+		}
+		return false
+	})
+	p.unsure = b.Where(func(s *registry.StateInfo) bool {
+		switch p.Data.Blocks[s.Block].Key {
+		case "minecraft:nether_brick_fence", "minecraft:torch", "minecraft:wall_torch", "minecraft:oak_fence", "minecraft:spruce_fence", "minecraft:dark_oak_fence",
+			"minecraft:pale_oak_fence", "minecraft:acacia_fence", "minecraft:birch_fence", "minecraft:jungle_fence", "minecraft:ladder", "minecraft:iron_bars":
+			return true
+		}
+		return false
+	})
+	if p.noMines, err = p.biomes(json.RawMessage(`"#minecraft:mineshaft_blocking"`)); err != nil {
+		return err
+	}
 	reg := p.Data.Reg["minecraft:worldgen/structure"]
 	if reg == nil {
 		return fmt.Errorf("the version has no list of its structures")

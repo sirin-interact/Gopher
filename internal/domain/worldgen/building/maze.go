@@ -1,6 +1,8 @@
 package building
 
 import (
+	"sync/atomic"
+
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/random"
@@ -15,6 +17,7 @@ type hall struct {
 	still  bool  // it has no direction
 	depth  int32 // how many pieces are between it and the first
 	more   []field
+	spent  atomic.Bool // what comes once in the whole piece is there already
 }
 
 func (h *hall) Box() Box { return h.box }
