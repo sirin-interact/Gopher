@@ -175,6 +175,13 @@ func (f *fluids) at(x, y, z int32, density float32) (state uint16, ground bool) 
 	return state, false
 }
 
+// layer returns what is at all places of a height that are no ground, if that is the same everywhere.
+func (f *fluids) layer(y int32) (state uint16, same bool) {
+	state = f.sea(y).at(y, f.w.Air)
+	gy := floorDiv(y+1, cellY)
+	return state, f.r == nil || state == f.w.Lava || f.isCalm(gy) && f.isCalm(gy-1) && f.isCalm(gy+1)
+}
+
 // isCalm reports whether all spots of a layer have the fluid of the sea, so that blocks near them need no closer look.
 func (f *fluids) isCalm(gy int32) bool {
 	c := &f.calm[gy-f.low]

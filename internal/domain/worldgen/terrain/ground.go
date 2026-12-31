@@ -37,7 +37,9 @@ func (w *World) NewDimension(height int32, source climate.Source, biomes []strin
 type Maker struct {
 	d       *Dimension
 	context density.Context
-	density []float32
+	ground  *density.Blocks
+	calm    []uint8 // of each height: 1 when only the density can tell what is there, 2 when that is known, with the state in open
+	open    []uint16
 	level   [256]int32 // the preliminary surface, by z and x
 	cells   []uint16
 	zoomer  climate.Zoomer
@@ -56,7 +58,7 @@ func (d *Dimension) NewMaker() (*Maker, error) {
 	}
 	size := int(d.Top-d.Bottom) << 8
 	return &Maker{
-		d: d, density: make([]float32, size), cells: make([]uint16, climate.Size(d.Height)), before: make([]uint16, size),
+		d: d, ground: d.Ground.Blocks(), calm: make([]uint8, d.Top-d.Bottom), open: make([]uint16, d.Top-d.Bottom), cells: make([]uint16, climate.Size(d.Height)), before: make([]uint16, size),
 		zoomer: climate.NewZoomer(d.Seed), fluids: f, painter: d.rules.newPainter(), digger: d.newDigger(),
 	}, nil
 }
@@ -69,7 +71,7 @@ func (m *Maker) Make(cx, cz int32) *Ground {
 	d.Source.Cells(&m.context, cx, cz, d.Bottom, d.Height, m.cells)
 	m.zoomer.Spread(cx, cz, d.Bottom, d.Height, m.cells, g.Biomes)
 
-	size := len(m.density)
+	size := int(d.Top-d.Bottom) << 8
 	blocks := g.States[:size]
 	if d.Air != 0 {
 		for i := range g.States {
@@ -92,23 +94,79 @@ func (m *Maker) Make(cx, cz int32) *Ground {
 
 // stone fills the chunk with stone, fluids and air.
 func (m *Maker) stone(cx, cz int32, blocks []uint16) {
-	d := m.d
-	v := noise.Volume{X: cx << 4, Y: d.Bottom, Z: cz << 4, SX: 16, SY: d.Top - d.Bottom, SZ: 16, DX: 1, DY: 1, DZ: 1}
-	d.Ground.Fill(&m.context, v, m.density)
+	d, g := m.d, m.ground
+	g.Begin(&m.context, noise.Volume{X: cx << 4, Y: d.Bottom, Z: cz << 4, SX: 16, SY: d.Top - d.Bottom, SZ: 16, DX: 1, DY: 1, DZ: 1})
 	m.fluids.begin(cx, cz)
-	i := 0
-	for x := range int32(16) {
-		for z := range int32(16) {
-			for y := range v.SY {
-				s, ground := m.fluids.at(v.X+x, d.Bottom+y, v.Z+z, m.density[i])
-				if ground {
-					s = d.rules.stone
+	clear(m.calm)
+	stone := d.rules.stone
+	for x := range g.SX {
+		for z := range g.SZ {
+			for y := range g.SY {
+				g.Go(x, y, z)
+				at := (y*g.Y)<<8 | (z*g.Z)<<4 | x*g.X
+				low, high := g.Bounds()
+				if low > 0 {
+					for j := range g.Y {
+						d.layer(blocks[at+j<<8:], g.X, g.Z, stone)
+					}
+					continue
 				}
-				blocks[y<<8|z<<4|x] = s
-				i++
+				if high <= 0 && m.isOpen(y*g.Y, g.Y) {
+					for j := range g.Y {
+						d.layer(blocks[at+j<<8:], g.X, g.Z, m.open[y*g.Y+j])
+					}
+					continue
+				}
+				values := g.Values()
+				for i := range g.X {
+					for k := range g.Z {
+						for j, v := range values[:g.Y] {
+							s := stone
+							if v <= 0 {
+								var ground bool
+								if s, ground = m.fluids.at(cx<<4+x*g.X+i, d.Bottom+y*g.Y+int32(j), cz<<4+z*g.Z+k, v); ground {
+									s = stone
+								}
+							}
+							blocks[at+int32(j)<<8+k<<4+i] = s
+						}
+						values = values[g.Y:]
+					}
+				}
 			}
 		}
 	}
+}
+
+// layer writes the same state to a rectangle of blocks that starts with the first one.
+func (w *World) layer(blocks []uint16, x, z int32, state uint16) {
+	if x == 4 && z == 4 {
+		four := [4]uint16{state, state, state, state}
+		*(*[4]uint16)(blocks[0:]), *(*[4]uint16)(blocks[16:]), *(*[4]uint16)(blocks[32:]), *(*[4]uint16)(blocks[48:]) = four, four, four, four
+		return
+	}
+	for k := range z {
+		row := blocks[k<<4:][:x]
+		for i := range row {
+			row[i] = state
+		}
+	}
+}
+
+// isOpen reports whether the same state is at all places without ground of so many layers, and leaves them in open.
+func (m *Maker) isOpen(from, count int32) bool {
+	for y := from; y < from+count; y++ {
+		if m.calm[y] == 0 {
+			m.calm[y] = 1
+			if s, same := m.fluids.layer(m.d.Bottom + y); same {
+				m.calm[y], m.open[y] = 2, s
+			}
+		}
+		if m.calm[y] == 1 {
+			return false
+		}
+	}
+	return true
 }
 
 // levels finds the height below which there is no surface.

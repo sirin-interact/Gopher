@@ -40,11 +40,15 @@ func (c *Context) Reset() {
 // Fill computes the function for every place of a volume, as the game does it for whole chunks. Below an upscale this may differ from At
 // in the last bit.
 func (f *Function) Fill(c *Context, v noise.Volume, out []float32) {
+	c.begin(f)
+	c.fill(f.node, &v, out[:v.Len()])
+}
+
+func (c *Context) begin(f *Function) {
 	if c.free == nil {
 		c.free, c.known = map[int][][]float32{}, map[place][]float32{}
 	}
 	c.traits = f.traits
-	c.fill(f.node, &v, out[:v.Len()])
 }
 
 // Take lends memory for so many values, whose content is unknown. Give returns it.

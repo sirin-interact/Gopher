@@ -110,8 +110,9 @@ type halved struct {
 	factor float32
 }
 
-func (n *halved) at(x, y, z int32) float32 {
-	a := float32(n.input.at(x, y, z))
+func (n *halved) at(x, y, z int32) float32 { return n.of(n.input.at(x, y, z)) }
+
+func (n *halved) of(a float32) float32 {
 	if a > 0 {
 		return a
 	}
@@ -121,8 +122,10 @@ func (n *halved) at(x, y, z int32) float32 {
 // squeeze is a smooth clamp.
 type squeeze struct{ unary }
 
-func (n *squeeze) at(x, y, z int32) float32 {
-	c := clamp(float32(n.input.at(x, y, z)), -1, 1)
+func (n *squeeze) at(x, y, z int32) float32 { return n.of(n.input.at(x, y, z)) }
+
+func (n *squeeze) of(a float32) float32 {
+	c := clamp(a, -1, 1)
 	return c/2 - float32(c*c*c)/24
 }
 
