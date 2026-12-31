@@ -41,7 +41,7 @@ public abstract class HostEquipment implements EquipmentSlots {
     /** Changes of the stack reach the holder, as plugins expect. */
     @Override
     public ItemStack getItem(EquipmentSlot slot) {
-        return Mirrors.of(worn(slot), () -> worn(slot), stack -> setItem(slot, stack));
+        return holder.handles().of(slot.ordinal(), worn(slot), () -> worn(slot), stack -> setItem(slot, stack));
     }
 
     private HostStack worn(EquipmentSlot slot) {

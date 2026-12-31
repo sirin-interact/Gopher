@@ -40,6 +40,7 @@ public abstract class HostInventory extends SlotInventory {
     private HostInventory original;
     private Location openedAt;
     private HostStack result;
+    private final Mirrors.Handles handles = new Mirrors.Handles();
     /** Where the items are when the core does not have them, or null. */
     private SlotSource source;
 
@@ -340,7 +341,10 @@ public abstract class HostInventory extends SlotInventory {
         if (container != null && content.isMirror()) {
             return content.isEmpty() ? null : content.view();
         }
-        return Mirrors.of(this, slot, content);
+        if (original != null && container == null) {
+            return original.live(slot, content);
+        }
+        return handles.of(this, slot, content);
     }
 
     @Override
