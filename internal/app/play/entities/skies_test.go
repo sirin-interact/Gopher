@@ -1660,7 +1660,7 @@ func TestBeesGiveUpHives(t *testing.T) {
 }
 
 func TestBeesShunFire(t *testing.T) {
-	for name, goes := range map[string]bool{"bee": false, "parrot": true} {
+	for name, goes := range map[string]bool{"bee": false, "parrot": false, "allay": true} {
 		b := newPackLab(t, "26.4.1", &testSky{})
 		b.join("Anna", 20.5, 64, 0.5)
 		b.blocks.Fill(-1, 63, -1, 6, 65, 6, "glass")

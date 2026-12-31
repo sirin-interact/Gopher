@@ -277,7 +277,7 @@ func (t *thought) steer() {
 		m.mind.slides = gait{side: t.gait.side, pace: speed}
 	case w.hopping:
 		t.gait.ahead, t.gait.pace = float64(speed), speed
-		w.hopping, w.on = !t.legs().OnGround && (m.fluids.Water <= 0 || m.fluids.EyesWet), false
+		w.hopping, w.on = !t.legs().OnGround && (m.fluids.Water <= 0 || m.fluids.EyesWet) && m.fluids.Lava <= 0, false
 	case w.on:
 		w.on = false
 		at := t.legs().Pos
@@ -297,7 +297,9 @@ func (t *thought) steer() {
 				t.gait.rise = -t.gait.rise
 			}
 		} else if !t.strict() && t.blocked(d) {
-			t.gait.jump, w.hopping = true, true
+			if t.gait.jump, w.hopping = true, true; m.fluids.Lava > 0 {
+				b.Vel.Y += hopOut - paddle
+			}
 		}
 	}
 }
