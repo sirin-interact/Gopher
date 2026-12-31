@@ -47,7 +47,7 @@ func (t *thought) restless() bool {
 	case *Llama:
 		return x.ahead != 0
 	case *Ocelot:
-		return x.young > 0
+		return x.young > 0 || !x.Trusts && !m.Stays && t.e.Age >= petStrayAge
 	case *Panda:
 		return x.left > 0 || x.sneeze > 0 || x.shakes > 0
 	case *Parrot:
