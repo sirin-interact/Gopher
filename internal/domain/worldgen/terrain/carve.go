@@ -6,21 +6,9 @@ import (
 	"math"
 	"strings"
 
+	"github.com/sirin-interact/gopher/internal/domain/worldgen/angle"
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/random"
 )
-
-// sines is the table of the sine of every 2π/65536 of a turn.
-var sines = func() (t [65536]float32) {
-	for i := range t {
-		t[i] = float32(math.Sin(float64(i) * math.Pi * 2 / 65536))
-	}
-	return
-}()
-
-const turns = 10430.378350470453
-
-func sine(v float64) float32   { return sines[int64(math.Floor(v*turns+0.5))&65535] }
-func cosine(v float64) float32 { return sines[int64(math.Floor(v*turns+16384.5))&65535] }
 
 // carverIntn is the r.Intn of the reference.
 func carverIntn(r *random.Legacy, n uint32) int { return int(r.IntN(int32(n))) }
@@ -369,7 +357,7 @@ func (c *Carver) start(h *hole, r *random.Legacy, cx, cz int32) {
 		if carverIntn(r, 4) == 0 {
 			ys := float64(c.roomVM.draw(r))
 			f := 1 + float32(r.Float()*6)
-			j := 1.5 + float64(float32(sine(math.Pi/2)*f))
+			j := 1.5 + float64(float32(angle.Sin(math.Pi/2)*f))
 			h.ellipse(x+1, y, z, j, j*ys)
 			tunnels += carverIntn(r, 4)
 		}
@@ -407,12 +395,12 @@ func (c *Carver) tunnel(h *hole, seed int64, x, y, z, hm, vm float64, thick, yaw
 	steep := carverIntn(r, 6) == 0
 	var dyaw, dpitch float32
 	for i := from; i < count; i++ {
-		d := 1.5 + float64(float32(sine(float64(float32(float32(math.Pi)*float32(i))/float32(count)))*thick))
+		d := 1.5 + float64(float32(angle.Sin(float64(float32(float32(math.Pi)*float32(i))/float32(count)))*thick))
 		e := d * ys
-		co := cosine(float64(pitch))
-		x += float64(float32(cosine(float64(yaw)) * co))
-		y += float64(sine(float64(pitch)))
-		z += float64(float32(sine(float64(yaw)) * co))
+		co := angle.Cos(float64(pitch))
+		x += float64(float32(angle.Cos(float64(yaw)) * co))
+		y += float64(angle.Sin(float64(pitch)))
+		z += float64(float32(angle.Sin(float64(yaw)) * co))
 		if steep {
 			pitch *= 0.92
 		} else {
@@ -461,15 +449,15 @@ func (c *Carver) canyon(h *hole, seed int64, x, y, z float64, thick, yaw, pitch 
 	}
 	var dyaw, dpitch float32
 	for i := 0; i < count; i++ {
-		d := 1.5 + float64(float32(sine(float64(float32(float32(i)*float32(math.Pi))/float32(count)))*thick))
+		d := 1.5 + float64(float32(angle.Sin(float64(float32(float32(i)*float32(math.Pi))/float32(count)))*thick))
 		e := d * ys
 		d *= float64(c.hrfN.draw(r))
 		near := 1 - float32(float32(math.Abs(float64(0.5-float32(i)/float32(count))))*2)
 		e = float64(c.defaultFactor+float32(c.centerFactor*near)) * e * float64(float32(r.Float()*0.25)+0.75)
-		co := cosine(float64(pitch))
-		x += float64(float32(cosine(float64(yaw)) * co))
-		y += float64(sine(float64(pitch)))
-		z += float64(float32(sine(float64(yaw)) * co))
+		co := angle.Cos(float64(pitch))
+		x += float64(float32(angle.Cos(float64(yaw)) * co))
+		y += float64(angle.Sin(float64(pitch)))
+		z += float64(float32(angle.Sin(float64(yaw)) * co))
 		pitch *= 0.7
 		pitch += float32(dpitch * 0.05)
 		yaw += float32(dyaw * 0.05)
