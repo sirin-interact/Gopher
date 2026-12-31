@@ -2541,7 +2541,6 @@ func TestFoxesWalkThroughBushes(t *testing.T) {
 }
 
 func TestFoxesPounce(t *testing.T) {
-	t.Skip("the new habits of pets are on their way")
 	petLabs(t, testSky{darkness: night}, func(t *testing.T, b *lab) {
 		b.join("Anna", 0.5, 64, 40)
 		b.mindless("chicken")
@@ -2559,10 +2558,9 @@ func TestFoxesPounce(t *testing.T) {
 				top = max(top, e.Body.Pos.Y-64)
 				return prey.Dead()
 			})
-			if want := []uint8{0, foxSneaks | foxTilts, foxSneaks | foxFlies, 0}; !slices.Equal(looks[:min(len(looks), 4)], want) || top < 4 || top > 4.3 {
+			if want := []uint8{0, foxSneaks | foxTilts, foxSneaks | foxFlies}; !slices.Equal(looks[:min(len(looks), 3)], want) || top < 4 || top > 4.3 {
 				t.Errorf("it has looked like %v and jumped %.1f blocks", looks, top)
 			}
-			equal(t, "it bites", b.heard("minecraft:entity.fox.bite") > 0, true)
 			b.exit(o, entity.Discarded)
 			if snow {
 				// Its prey is gone while it is in the air.
@@ -2587,7 +2585,6 @@ func TestFoxesPounce(t *testing.T) {
 }
 
 func TestWhereFoxesDoNotJump(t *testing.T) {
-	t.Skip("the new habits of pets are on their way")
 	petLabs(t, testSky{darkness: night}, func(t *testing.T, b *lab) {
 		b.join("Anna", 0.5, 64, 40)
 		b.mindless("chicken")

@@ -50,6 +50,9 @@ const (
 func foxLives(t *thought) {
 	x := foxOf(t.m)
 	x.wary = max(x.wary-1, 0)
+	if x.ambush.flies {
+		x.ambush.tips(t)
+	}
 	if now, ok := t.e.Meta[x.finds.foxFlags].(int8); ok && uint8(now) != x.shown {
 		t.plan(deed{do: foxAdopts})
 	} else {

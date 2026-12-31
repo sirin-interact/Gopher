@@ -5,6 +5,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
 // --- cats on blocks -----------------------------------------------------------------------------------------------------
@@ -113,86 +114,140 @@ func (x *foxDay) sleepsOn(t *thought) bool {
 // --- foxes and their prey -----------------------------------------------------------------------------------------------
 
 const (
-	foxCreeps  = 6    // blocks from which on it crouches
-	foxAims    = 10   // half ticks that it crouches before it jumps
-	foxLeap    = 0.9  // blocks per tick
-	foxGlide   = 9.85 // blocks that it gets in a jump for each block per tick
-	foxRoom    = 3.5  // blocks above it that a jump needs
-	foxEagerly = 40
+	foxCreeps = 6    // blocks from which on it crouches
+	foxNears  = 1.5  // its pace until then
+	foxAims   = 26   // ticks that it crouches before it jumps
+	foxHasty  = 4671 // last version of the data in which it does so for less long
+	foxLeap   = 0.9  // blocks per tick that a jump adds upwards
+	foxGlide  = 0.8  // and ahead
+	foxRoom   = 3    // blocks above its feet that a jump needs
+	foxBites  = 2.0  // blocks to its prey in a jump
+	foxSteep  = 0.15 // blocks per tick up or down in which its nose follows its way
+	foxEvens  = 0.8  // share of the angle of its nose that is left otherwise
+	foxTurns  = 30   // degrees per tick by which that turns to its prey
+	foxLevel  = 15   // degrees of its nose at which a jump is over
 )
 
 // ambush is what a fox remembers from tick to tick about whom it jumps at.
 type ambush struct {
-	struck bool  // in this jump
-	aims   int32 // half ticks that it has crouched
-	eager  int32 // age until which it runs after its prey
+	since int32   // its age when it crouched
+	flies bool    // until its nose is level again
+	bites bool    // in this jump
+	nose  float32 // the angle of its nose, while it flies
+}
+
+// foxCreepsTo returns whom a fox wants to creep up to, or nil.
+func foxCreepsTo(t *thought) *entity.Entity {
+	x, o := foxOf(t.m), t.prey()
+	if o == nil || x.defends || x.bits&foxSneaks != 0 || o.Type == x.finds.turtle || !contains(x.finds.foxPrey, o.Type) {
+		return nil
+	}
+	return o
 }
 
 // foxFights reports whether a fox runs at its target and bites it, as others do.
-func foxFights(t *thought) bool {
-	x, o := foxOf(t.m), t.prey()
-	return o != nil && (x.defends || x.ambush.eager > t.e.Age || !contains(x.finds.foxPrey, o.Type))
-}
+func foxFights(t *thought) bool { return t.prey() != nil && foxOf(t.m).bits&foxSneaks == 0 }
 
-// foxStalks brings a fox to a prey that it wants to jump at.
+// foxStalks brings a fox to a prey that it wants to jump at, until it is close enough to crouch.
 func foxStalks(rank int8) goal {
-	stalks := func(t *thought) bool { return t.prey() != nil && !foxFights(t) }
-	return goal{name: "fox_stalk_prey", rank: rank, uses: walks | looks, begin: func(t *thought) bool {
-		foxOf(t.m).ambush.aims = 0
-		return stalks(t)
-	}, stay: stalks, run: func(t *thought) {
-		x, o := foxOf(t.m), t.prey()
-		if o == nil {
-			return
+	far := func(t *thought) bool {
+		o := foxCreepsTo(t)
+		return o != nil && !petNear(o.Body.Pos, t.b.Pos, foxCreeps)
+	}
+	return goal{name: "fox_stalk_prey", rank: rank, uses: walks | looks, begin: far, stay: far, run: func(t *thought) {
+		if o := t.prey(); o != nil {
+			t.lookAtEntity(o, foxTurns)
+			t.chase(o, foxNears, 0)
 		}
-		t.lookAtEntity(o, 30)
-		if !petNear(o.Body.Pos, t.b.Pos, foxCreeps) {
-			x.ambush.aims = 0
-			x.poses(0)
-			t.chase(o, foxRun, 0)
-			return
-		}
-		t.halt()
-		x.poses(foxSneaks | foxTilts)
-		x.ambush.aims++
 	}, end: func(t *thought) {
-		foxOf(t.m).poses(0)
+		x := foxOf(t.m)
+		if o := foxCreepsTo(t); o != nil && foxMayJump(t, o) {
+			t.lookAtEntity(o, foxTurns)
+			x.poses(foxSneaks | foxTilts)
+			x.ambush.since = t.e.Age
+		}
 		t.halt()
 	}}
 }
 
-// foxPounces makes a fox jump at its prey.
+// foxMayJump reports whether nothing is in the way between a fox and its prey, which is not below it.
+func foxMayJump(t *thought, o *entity.Entity) bool {
+	from, to := blockAt(t.b.Pos), blockAt(o.Body.Pos)
+	for step := range foxCreeps {
+		share := float64(step) / foxCreeps
+		p := blockAt(geom.Vec3{X: t.b.Pos.X + share*(o.Body.Pos.X-t.b.Pos.X), Y: t.b.Pos.Y, Z: t.b.Pos.Z + share*(o.Body.Pos.Z-t.b.Pos.Z)})
+		for range foxRoom {
+			p.Y++
+			if state, _ := t.w.room.Blocks.Get(p); t.w.s.data.States[state].Flags&(registry.Air|registry.Replaceable) == 0 {
+				return false
+			}
+		}
+	}
+	return to.Y >= from.Y
+}
+
+// foxPounces makes a fox that has crouched jump at its prey, and hold it afterwards until something else draws its look away.
 func foxPounces(rank int8) goal {
-	return goal{name: "fox_pounce", rank: rank, uses: walks | looks | jumps, each: true, begin: func(t *thought) bool {
-		x, o := &foxOf(t.m).ambush, t.prey()
-		if o == nil || x.aims < foxAims || !t.b.OnGround || foxFights(t) {
+	return goal{name: "fox_pounce", rank: rank, uses: walks | jumps, begin: func(t *thought) bool {
+		x, o := foxOf(t.m), t.prey()
+		if x.bits&foxSneaks == 0 {
 			return false
 		}
-		if x.aims = 0; !t.sees(o) || !t.w.space.Free(t.b.Size.At(plus(t.b.Pos, geom.Vec3{Y: foxRoom})), entity.Stance{}) {
-			x.eager = t.e.Age + foxEagerly // it cannot jump from here
+		aims := int32(foxAims)
+		if t.w.s.data.Version.Data <= foxHasty {
+			aims = 16
+		}
+		if o != nil && t.e.Age-x.ambush.since < aims {
 			return false
 		}
-		way := geom.Vec3{X: o.Body.Pos.X - t.b.Pos.X, Y: foxLeap, Z: o.Body.Pos.Z - t.b.Pos.Z}
-		t.b.Vel = geom.Vec3{X: way.X / foxGlide, Y: way.Y, Z: way.Z / foxGlide}
-		x.struck = false
+		if o == nil || !t.b.OnGround || !foxMayJump(t, o) {
+			x.poses(0)
+			return false
+		}
+		way := geom.Vec3{X: o.Body.Pos.X - t.b.Pos.X, Z: o.Body.Pos.Z - t.b.Pos.Z}
+		ahead := foxGlide / max(math.Hypot(way.X, way.Z), foxGlide/10)
+		t.b.Vel = plus(t.b.Vel, geom.Vec3{X: way.X * ahead, Y: foxLeap, Z: way.Z * ahead})
+		x.ambush = ambush{flies: true, nose: t.b.Rot.Pitch}
 		return true
-	}, stay: func(t *thought) bool { return !t.b.OnGround && t.m.fluids.Water <= 0 && t.e.Vehicle == 0 }, run: func(t *thought) {
-		x := foxOf(t.m)
-		x.poses(foxFlies)
-		if o := t.prey(); o != nil && !x.ambush.struck && t.reaches(o) {
-			x.ambush.struck = true
-			t.plan(deed{do: foxSnaps, other: o.ID})
+	}, stay: func(t *thought) bool {
+		x := &foxOf(t.m).ambush
+		return t.m.fluids.Water <= 0 && t.e.Vehicle == 0 && !(t.b.OnGround && math.Abs(float64(x.nose)) < foxLevel)
+	}, run: func(t *thought) {
+		x, o := foxOf(t.m), t.prey()
+		x.poses(foxSneaks | foxFlies)
+		if o == nil {
+			return
+		}
+		if t.lookAtEntity(o, foxTurns); between(o.Body.Pos, t.b.Pos) < foxBites*foxBites {
+			x.ambush.bites = true
+			t.plan(deed{do: hits, other: o.ID})
 		}
 	}, end: func(t *thought) {
 		x := foxOf(t.m)
 		x.poses(0)
 		here, _ := t.w.room.Blocks.Get(blockAt(t.b.Pos))
-		if !x.ambush.struck && t.b.OnGround && t.w.s.data.BlockOf(here).Class == "SnowLayerBlock" {
+		if x.ambush.flies = false; !x.ambush.bites && t.b.OnGround && t.w.s.data.BlockOf(here).Class == "SnowLayerBlock" {
 			x.stuck = foxStuck
-			return
 		}
-		x.ambush.eager = t.e.Age + foxEagerly
 	}}
+}
+
+// tips turns the nose of a fox that jumps: after its way, and then to whomever it looks at. Nobody else turns it meanwhile.
+func (x *ambush) tips(t *thought) {
+	m := &t.m.mind
+	if !t.odd() {
+		if x.nose *= foxEvens; math.Abs(t.b.Vel.Y) > foxSteep {
+			x.nose = pitchTo(t.b.Vel)
+		}
+	}
+	to, most := float32(0), float32(headLift)
+	d := geom.Vec3{X: m.look.X - t.b.Pos.X, Y: m.look.Y - t.b.Pos.Y - float64(t.m.eyes), Z: m.look.Z - t.b.Pos.Z}
+	if m.looking > 0 {
+		if to = pitchTo(d); m.turn == foxTurns {
+			most = foxTurns
+		}
+	}
+	x.nose = towards(x.nose, to, most)
 }
 
 // --- everybody ----------------------------------------------------------------------------------------------------------
