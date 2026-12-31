@@ -73,3 +73,14 @@ func TestTextsAtPlacesAreFilledIn(t *testing.T) {
 		}
 	}
 }
+
+// A book as a command writes it may have no list of pages.
+func TestBooksWithoutPages(t *testing.T) {
+	g := newGame()
+	c := New(g.env())
+	for what, book := range map[string]*nbt.Compound{"nothing": nbt.NewCompound(), "no list": nbt.NewCompound().Put("pages", "x"), "an empty list": nbt.NewCompound().Put("pages", &nbt.List{})} {
+		if now, _ := c.BookAt(g.levels[0], geom.BlockPos{}, book); now.Len() < 1 {
+			t.Errorf("a book with %s becomes %s", what, nbt.Format(now))
+		}
+	}
+}

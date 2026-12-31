@@ -63,7 +63,7 @@ func TestFakes(t *testing.T) {
 	equal(t, "a bar", env.Bars.SetBar("test:bar", true, 5), true)
 	equal(t, "no bar", env.Bars.SetBar("test:none", true, 5), false)
 	equal(t, "its size", *g.bars["test:bar"], bar{most: 5})
-	env.BlockData.SetSaved(nether, geom.BlockPos{}, nbt.NewCompound())
+	env.Blocks.Place(nether, geom.BlockPos{}, command.Block{Data: nbt.NewCompound()}, true)
 	if env.Blocks.Place(nether, geom.BlockPos{}, command.Block{State: 6}, false); g.chest(1, geom.BlockPos{}).Len() != chestSize {
 		t.Error("a chest without slots")
 	}

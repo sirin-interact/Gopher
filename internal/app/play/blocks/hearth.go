@@ -130,7 +130,7 @@ func runCampfire(l *level, p pos, s state, e *world.BlockEntity) {
 			return
 		}
 		g.food.Take(i, food.Count)
-		l.toss(p, meal)
+		l.shed(p, meal)
 		l.refresh(p)
 	}
 	if c := l.world.Column(p.Chunk()); changed && c != nil {
@@ -142,7 +142,7 @@ func spillGrill(l *level, p pos, _ state) {
 	if e := l.entity(p); e != nil {
 		if g, ok := e.Data.(*grill); ok {
 			for _, s := range g.food.Retire() {
-				l.toss(p, s)
+				l.shed(p, s)
 			}
 		}
 	}

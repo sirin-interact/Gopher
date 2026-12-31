@@ -503,6 +503,7 @@ func (d *dispensing) placing(at pos) *placing {
 	} else if id := d.l.b.blockOf(d.stack); d.l.b.table.Has(d.l.b.table.Default(id), block.Rotation) {
 		c.look.Yaw = -90
 	}
+	c.faced = c.look.Yaw
 	return c
 }
 

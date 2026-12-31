@@ -128,14 +128,16 @@ const (
 	opens uint8 = 2
 )
 
-const letsGo = 8 // blocks from which on a window closes
+const letsGo = 4 // blocks beyond the reach of a player from which on a window closes
 
 // station keeps a window open as long as its block is there and the player is near.
 func (s *Screens) station(p *entities.Player, at blocks.Place) container.Station {
-	kind := s.Blocks.Table().Block(at.State)
+	kind, reach := s.Blocks.Table().Block(at.State), s.Blocks.Table().Data.ID("minecraft:attribute", "minecraft:block_interaction_range")
 	return container.Station{At: &at.Pos, Valid: func() bool {
 		now, ok := at.Level.Blocks.Get(at.Pos)
-		return ok && s.Blocks.Table().Block(now) == kind && s.Ents.Level(p.Entity) == at.Level && between(p.Entity.Body.Pos, block.Middle(at.Pos)) <= letsGo*letsGo
+		eyes := p.Entity.Body.Pos
+		eyes.Y += float64(s.Ents.Eyes(p.Entity))
+		return ok && s.Blocks.Table().Block(now) == kind && s.Ents.Level(p.Entity) == at.Level && blocks.Within(eyes, at.Pos, p.Value(reach)+letsGo)
 	}}
 }
 

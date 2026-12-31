@@ -171,7 +171,7 @@ func TestCrafterIgnoresSlotsItDoesNotHave(t *testing.T) {
 	}
 	again := NewCrafter(p.book)
 	again.Read(compound("disabled_slots", []int32{-1, 2, crafterSlots, 1 << 30}, "crafting_ticks_remaining", int32(100)))
-	if !again.Off(2) || again.Signal() != 1 || again.left != craftTicks {
+	if !again.Off(2) || again.Signal() != 1 || again.left != 100 {
 		t.Errorf("%d slots are off after reading, %d ticks are left", again.Signal(), again.left)
 	}
 }

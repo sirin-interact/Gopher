@@ -16,19 +16,22 @@ type placing struct {
 	side      face // of the clicked block
 	cursor    geom.Vec3
 	look      geom.Rot
-	by        Player // nil for dispensers
+	faced     float32 // yaw in the last tick, which counts for blocks that may also point up or down
+	by        Player  // nil for dispensers
 	stack     item.Stack
 	replacing bool // the clicked block itself gives way
 	sneaking  bool
 }
 
 // nearest returns the direction the player looks at most.
-func (c *placing) nearest() face { return block.Gaze(c.look)[0] }
+func (c *placing) nearest() face { return c.gaze()[0] }
+
+func (c *placing) gaze() [6]face { return block.Gaze(geom.Rot{Yaw: c.faced, Pitch: c.look.Pitch}) }
 
 // tries returns all directions in which a block may find its hold: first toward the clicked block, then by how much the
 // player looks there.
 func (c *placing) tries() [6]face {
-	list := block.Gaze(c.look)
+	list := c.gaze()
 	if !c.replacing {
 		i := slices.Index(list[:], block.Opposite(c.side))
 		copy(list[1:i+1], list[:i])
