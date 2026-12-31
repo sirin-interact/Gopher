@@ -165,7 +165,7 @@ func (b beings) Priming(e *entity.Entity, power *float32, fire *bool) bool {
 		return false
 	}
 	if e != nil && e.Type == b.s.known.skull {
-		if l := b.s.landWith(e); l != nil && b.s.blueBlast(l, e, *power, *fire) {
+		if l := b.s.landWith(e); l != nil && b.s.here(l, e) && b.s.blueBlast(l, e, *power, *fire) {
 			return false
 		}
 	}
