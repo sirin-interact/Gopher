@@ -220,7 +220,11 @@ func copperGolemSets(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	}
 	s.sound(r.Level, middle(at), "minecraft:entity.copper_golem_become_statue", sourceNeutral, 1, 1)
 	s.exit(e, entity.Discarded)
-	s.golemDrops(r.Level, e, m.Gear[:]...)
+	for slot, st := range m.Gear {
+		if DropChance(e, uint8(slot)) > 1 { // what it has taken or was given, but not what it came with
+			s.golemDrops(r.Level, e, st)
+		}
+	}
 }
 
 func copperGolemTouched(s *Entities, c *click) (done, swings bool) {
