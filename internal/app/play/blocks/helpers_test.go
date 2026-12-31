@@ -305,6 +305,7 @@ type crowd struct {
 	arrived  int // chunks
 	creaks   creaks
 	omen     bool
+	broods   []Brood
 	frames   map[pos]int                  // that look east
 	cargo    map[*entity.Entity]Inventory // of vehicles
 	scene    *scene
@@ -445,7 +446,7 @@ func (c *crowd) Release(_ Place, b *Brood) Birth {
 	if int32(len(c.hatched)) >= b.Crowd {
 		return Crowded
 	}
-	c.hatched = append(c.hatched, key.Key(kind))
+	c.hatched, c.broods = append(c.hatched, key.Key(kind)), append(c.broods, *b)
 	if b.Trial {
 		b.Born = c.add("cow", geom.Vec3{X: 0.5, Y: 1, Z: 3.5})
 	}
