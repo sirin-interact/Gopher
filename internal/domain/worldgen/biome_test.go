@@ -132,6 +132,78 @@ func BenchmarkBiomeRTreeSearch2000(b *testing.B) {
 	_ = sink
 }
 
+func generateOverworldGridTable() []BiomeEntry {
+	// Realistic Minecraft Overworld climate partition:
+	// 5 temp × 5 humidity × 5 continentalness × 5 erosion × 12 weirdness = 7,500 tiled 6D cells.
+	cuts5 := [6]float64{-1.0, -0.45, -0.15, 0.2, 0.55, 1.0}
+	cuts12 := [13]float64{-1.0, -0.93, -0.76, -0.56, -0.4, -0.26, -0.05, 0.05, 0.26, 0.4, 0.56, 0.76, 1.0}
+	entries := make([]BiomeEntry, 0, 7500)
+	var id uint16 = 1
+	for ti := range 5 {
+		for hi := range 5 {
+			for ci := range 5 {
+				for ei := range 5 {
+					for wi := range 12 {
+						entries = append(entries, BiomeEntry{
+							Param: ClimateParam{
+								Temperature:     Interval(cuts5[ti], cuts5[ti+1]),
+								Humidity:        Interval(cuts5[hi], cuts5[hi+1]),
+								Continentalness: Interval(cuts5[ci], cuts5[ci+1]),
+								Erosion:         Interval(cuts5[ei], cuts5[ei+1]),
+								Depth:           Interval(0, 0),
+								Weirdness:       Interval(cuts12[wi], cuts12[wi+1]),
+								Offset:          0,
+							},
+							BiomeID: id,
+						})
+						id++
+					}
+				}
+			}
+		}
+	}
+	return entries
+}
+
+func BenchmarkBiomeOverworldBruteForce7500(b *testing.B) {
+	entries := generateOverworldGridTable()
+	target := NewClimateTarget(0.25, -0.3, 0.4, -0.1, 0.0, 0.5)
+	var sink uint16
+	b.ReportAllocs()
+	for b.Loop() {
+		id, _ := bruteForceBiome(entries, target)
+		sink ^= id
+	}
+	_ = sink
+}
+
+func BenchmarkBiomeOverworldRTreeSearch7500(b *testing.B) {
+	entries := generateOverworldGridTable()
+	tree := BuildBiomeRTree(entries)
+	target := NewClimateTarget(0.25, -0.3, 0.4, -0.1, 0.0, 0.5)
+	var sink uint16
+	b.ReportAllocs()
+	for b.Loop() {
+		sink ^= tree.Search(target)
+	}
+	_ = sink
+}
+
+func BenchmarkBiomeOverworldRTreeHint7500(b *testing.B) {
+	entries := generateOverworldGridTable()
+	tree := BuildBiomeRTree(entries)
+	target := NewClimateTarget(0.25, -0.3, 0.4, -0.1, 0.0, 0.5)
+	var hint int32 = -1
+	var sink uint16
+	b.ReportAllocs()
+	for b.Loop() {
+		var id uint16
+		id, hint = tree.SearchWithHint(target, hint)
+		sink ^= id
+	}
+	_ = sink
+}
+
 func BenchmarkBiomeRTreeSearchWithHint2000(b *testing.B) {
 	entries := generateSyntheticBiomeTable(2000, 12345)
 	tree := BuildBiomeRTree(entries)

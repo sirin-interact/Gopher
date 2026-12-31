@@ -82,13 +82,15 @@ func dimDistSq(b ClimateInterval, v int64) int64 {
 }
 
 // boxDistSq returns the exact 7D squared distance from q to the box b.
-// b[6] is the offset axis; callers must keep it well formed.
+//
+// The seven dimensions are fully unrolled so the compiler can keep every
+// intermediate in registers; there is no loop counter, no bounds check and no
+// memory traffic beyond the two 112 byte inputs.
 func boxDistSq(b *[7]ClimateInterval, q *[7]int64) int64 {
 	var sum int64
-	for i := 0; i < 7; i++ {
-		lo := b[i].Min
-		hi := b[i].Max
-		v := q[i]
+
+	{
+		v, lo, hi := q[0], b[0].Min, b[0].Max
 		d := int64(0)
 		if v > hi {
 			d = v - hi
@@ -97,6 +99,166 @@ func boxDistSq(b *[7]ClimateInterval, q *[7]int64) int64 {
 		}
 		sum += d * d
 	}
+	{
+		v, lo, hi := q[1], b[1].Min, b[1].Max
+		d := int64(0)
+		if v > hi {
+			d = v - hi
+		} else if v < lo {
+			d = lo - v
+		}
+		sum += d * d
+	}
+	{
+		v, lo, hi := q[2], b[2].Min, b[2].Max
+		d := int64(0)
+		if v > hi {
+			d = v - hi
+		} else if v < lo {
+			d = lo - v
+		}
+		sum += d * d
+	}
+	{
+		v, lo, hi := q[3], b[3].Min, b[3].Max
+		d := int64(0)
+		if v > hi {
+			d = v - hi
+		} else if v < lo {
+			d = lo - v
+		}
+		sum += d * d
+	}
+	{
+		v, lo, hi := q[4], b[4].Min, b[4].Max
+		d := int64(0)
+		if v > hi {
+			d = v - hi
+		} else if v < lo {
+			d = lo - v
+		}
+		sum += d * d
+	}
+	{
+		v, lo, hi := q[5], b[5].Min, b[5].Max
+		d := int64(0)
+		if v > hi {
+			d = v - hi
+		} else if v < lo {
+			d = lo - v
+		}
+		sum += d * d
+	}
+	{
+		v, lo, hi := q[6], b[6].Min, b[6].Max
+		d := int64(0)
+		if v > hi {
+			d = v - hi
+		} else if v < lo {
+			d = lo - v
+		}
+		sum += d * d
+	}
+
+	return sum
+}
+
+// boxDistSqBounded is boxDistSq with an early exit: as soon as the running
+// partial sum reaches limit the remaining dimensions can only increase it, so
+// the accumulation stops. The returned value is >= limit whenever the true
+// distance is >= limit, which is all a branch-and-bound prune needs.
+func boxDistSqBounded(b *[7]ClimateInterval, q *[7]int64, limit int64) int64 {
+	var sum int64
+
+	{
+		v, lo, hi := q[0], b[0].Min, b[0].Max
+		d := int64(0)
+		if v > hi {
+			d = v - hi
+		} else if v < lo {
+			d = lo - v
+		}
+		sum += d * d
+		if sum >= limit {
+			return sum
+		}
+	}
+	{
+		v, lo, hi := q[1], b[1].Min, b[1].Max
+		d := int64(0)
+		if v > hi {
+			d = v - hi
+		} else if v < lo {
+			d = lo - v
+		}
+		sum += d * d
+		if sum >= limit {
+			return sum
+		}
+	}
+	{
+		v, lo, hi := q[2], b[2].Min, b[2].Max
+		d := int64(0)
+		if v > hi {
+			d = v - hi
+		} else if v < lo {
+			d = lo - v
+		}
+		sum += d * d
+		if sum >= limit {
+			return sum
+		}
+	}
+	{
+		v, lo, hi := q[3], b[3].Min, b[3].Max
+		d := int64(0)
+		if v > hi {
+			d = v - hi
+		} else if v < lo {
+			d = lo - v
+		}
+		sum += d * d
+		if sum >= limit {
+			return sum
+		}
+	}
+	{
+		v, lo, hi := q[4], b[4].Min, b[4].Max
+		d := int64(0)
+		if v > hi {
+			d = v - hi
+		} else if v < lo {
+			d = lo - v
+		}
+		sum += d * d
+		if sum >= limit {
+			return sum
+		}
+	}
+	{
+		v, lo, hi := q[5], b[5].Min, b[5].Max
+		d := int64(0)
+		if v > hi {
+			d = v - hi
+		} else if v < lo {
+			d = lo - v
+		}
+		sum += d * d
+		if sum >= limit {
+			return sum
+		}
+	}
+	{
+		v, lo, hi := q[6], b[6].Min, b[6].Max
+		d := int64(0)
+		if v > hi {
+			d = v - hi
+		} else if v < lo {
+			d = lo - v
+		}
+		sum += d * d
+	}
+
 	return sum
 }
 
@@ -130,6 +292,10 @@ const (
 // rtreeNode is a single internal or leaf node. childCount == 0 marks a leaf.
 // Children always occupy the contiguous range
 // nodes[firstChild : firstChild+childCount].
+//
+// For leaves the firstChild word is unused by the tree layout and instead
+// carries the original entry index, which gives the search a deterministic
+// tie-break that matches a linear scan over the entry slice.
 type rtreeNode struct {
 	bounds     [7]ClimateInterval
 	firstChild uint32
@@ -174,8 +340,9 @@ func (t *BiomeRTree) Search(target ClimateTarget) uint16 {
 // with the index of the leaf that satisfied the previous query (spatial
 // coherence). It returns the winning biome id and the leaf node index.
 //
-// The result is bit-identical to a brute force scan over every entry and the
-// routine performs zero heap allocations.
+// The result is bit-identical to a brute force scan over every entry (ties are
+// resolved towards the lowest original entry index) and the routine performs
+// zero heap allocations.
 func (t *BiomeRTree) SearchWithHint(target ClimateTarget, lastLeaf int32) (uint16, int32) {
 	if t == nil {
 		return 0, -1
@@ -196,10 +363,12 @@ func (t *BiomeRTree) SearchWithHint(target ClimateTarget, lastLeaf int32) (uint1
 
 	bestDist := int64(math.MaxInt64)
 	bestLeaf := int32(-1)
+	bestOrig := int32(math.MaxInt32)
 
 	if lastLeaf >= 0 && int(lastLeaf) < n && t.nodes[lastLeaf].childCount == 0 {
 		bestDist = boxDistSq(&t.nodes[lastLeaf].bounds, &q)
 		bestLeaf = lastLeaf
+		bestOrig = int32(t.nodes[lastLeaf].firstChild)
 		if bestDist == 0 {
 			return t.nodes[bestLeaf].biomeID, bestLeaf
 		}
@@ -230,16 +399,21 @@ func (t *BiomeRTree) SearchWithHint(target ClimateTarget, lastLeaf int32) (uint1
 		c := f.kids[f.child]
 		f.child++
 
-		// Prune: c.dist is a lower bound on every leaf beneath c.idx.
-		if c.dist >= bestDist {
+		// Prune: c.dist is a lower bound on every leaf beneath c.idx. Only
+		// strictly worse candidates are dropped so that equal-distance ties
+		// can still be resolved by original entry index.
+		if c.dist > bestDist {
 			continue
 		}
 
 		node := &t.nodes[c.idx]
 		if node.childCount == 0 {
-			// Strict improvement only (c.dist < bestDist guaranteed above).
-			bestDist = c.dist
-			bestLeaf = int32(c.idx)
+			oi := int32(node.firstChild)
+			if c.dist < bestDist || (c.dist == bestDist && oi < bestOrig) {
+				bestDist = c.dist
+				bestLeaf = int32(c.idx)
+				bestOrig = oi
+			}
 			continue
 		}
 
@@ -490,9 +664,214 @@ func groupLevel(cur []rtreeNode) []rtreeNode {
 	return out[:w]
 }
 
+// ---------------------------------------------------------------------------
+// Top-down recursive 6-way STR-style construction
+// ---------------------------------------------------------------------------
+
+// rtreeBuilder owns every scratch buffer used while building the tree so the
+// whole construction costs a constant number of allocations regardless of the
+// recursion depth.
+type buildSlot struct {
+	node     rtreeNode
+	children [rtreeMaxChildren]int32
+}
+
+type rtreeBuilder struct {
+	data    []rtreeNode // working array, permuted in place by each split
+	order   []sortRec   // (center, index) pairs for the candidate sort
+	scratch []sortRec   // merge-sort scratch for sortRecs
+	tmp     []rtreeNode // permutation staging buffer
+	pre     []buildSlot // arena of nodes with explicit child pointers before BFS flatten
+}
+
+// mbrOf returns the exact bounding box of items[0:len].
+func mbrOf(items []rtreeNode) [7]ClimateInterval {
+	var m [7]ClimateInterval
+	f := &items[0]
+	for d := 0; d < 7; d++ {
+		m[d] = ClimateInterval{Min: f.bounds[d].Min, Max: f.bounds[d].Max}
+	}
+	for i := 1; i < len(items); i++ {
+		b := &items[i].bounds
+		for d := 0; d < 7; d++ {
+			if b[d].Min < m[d].Min {
+				m[d].Min = b[d].Min
+			}
+			if b[d].Max > m[d].Max {
+				m[d].Max = b[d].Max
+			}
+		}
+	}
+	return m
+}
+
+// sortRange fills b.order with the interval centers of data[lo:hi] along
+// dimension d and sorts ascending, ties broken by absolute position.
+func (b *rtreeBuilder) sortRange(lo, hi, d int) {
+	n := hi - lo
+	for i := lo; i < hi; i++ {
+		b.order[i-lo] = sortRec{center: centerOf(&b.data[i], d), idx: int32(i)}
+	}
+	sortRecs(b.order[:n], b.scratch[:n])
+}
+
+// groupCost sums, over the k balanced child groups implied by `per`, the total
+// bounding-box span across all seven dimensions. Minimising this directly
+// minimises box perimeter and therefore overlap in every dimension at once.
+func (b *rtreeBuilder) groupCost(lo, hi, per int) int64 {
+	var total int64
+	for s := lo; s < hi; s += per {
+		e := s + per
+		if e > hi {
+			e = hi
+		}
+		first := &b.data[b.order[s-lo].idx]
+		var glo, ghi [7]int64
+		for d := 0; d < 7; d++ {
+			glo[d] = first.bounds[d].Min
+			ghi[d] = first.bounds[d].Max
+		}
+		for k := s + 1; k < e; k++ {
+			bn := &b.data[b.order[k-lo].idx].bounds
+			for d := 0; d < 7; d++ {
+				if bn[d].Min < glo[d] {
+					glo[d] = bn[d].Min
+				}
+				if bn[d].Max > ghi[d] {
+					ghi[d] = bn[d].Max
+				}
+			}
+		}
+		for d := 0; d < 7; d++ {
+			total += ghi[d] - glo[d]
+		}
+	}
+	return total
+}
+
+// permute physically reorders data[lo:hi] according to the current b.order.
+func (b *rtreeBuilder) permute(lo, hi int) {
+	n := hi - lo
+	for i := 0; i < n; i++ {
+		b.tmp[i] = b.data[b.order[i].idx]
+	}
+	copy(b.data[lo:hi], b.tmp[:n])
+}
+
+// build recursively splits data[lo:hi] and returns the index of the resulting
+// node in b.pre.
+func (b *rtreeBuilder) build(lo, hi int) int32 {
+	n := hi - lo
+	if n == 1 {
+		src := &b.data[lo]
+		idx := int32(len(b.pre))
+		b.pre = append(b.pre, buildSlot{
+			node: rtreeNode{
+				bounds:     src.bounds,
+				firstChild: src.firstChild,
+				childCount: 0,
+				biomeID:    src.biomeID,
+			},
+		})
+		return idx
+	}
+
+	mbr := mbrOf(b.data[lo:hi])
+	parent := int32(len(b.pre))
+	b.pre = append(b.pre, buildSlot{node: rtreeNode{bounds: mbr}})
+
+	if n <= rtreeMaxChildren {
+		b.pre[parent].node.childCount = uint16(n)
+		for i := 0; i < n; i++ {
+			src := &b.data[lo+i]
+			cIdx := int32(len(b.pre))
+			b.pre = append(b.pre, buildSlot{
+				node: rtreeNode{
+					bounds:     src.bounds,
+					firstChild: src.firstChild,
+					childCount: 0,
+					biomeID:    src.biomeID,
+				},
+			})
+			b.pre[parent].children[i] = cIdx
+		}
+		return parent
+	}
+
+	// Balanced 6-way split: per = ceil(n/6) yields at most 6 child groups.
+	per := (n + rtreeMaxChildren - 1) / rtreeMaxChildren
+
+	bestDim := 0
+	bestCost := int64(math.MaxInt64)
+	for d := 0; d < 7; d++ {
+		b.sortRange(lo, hi, d)
+		c := b.groupCost(lo, hi, per)
+		if c < bestCost {
+			bestCost = c
+			bestDim = d
+		}
+	}
+
+	b.sortRange(lo, hi, bestDim)
+	b.permute(lo, hi)
+
+	var kids [rtreeMaxChildren]int32
+	k := 0
+	for s := lo; s < hi; s += per {
+		e := s + per
+		if e > hi {
+			e = hi
+		}
+		kids[k] = b.build(s, e)
+		k++
+	}
+	b.pre[parent].node.childCount = uint16(k)
+	b.pre[parent].children = kids
+	return parent
+}
+
+// flattenBFS rewrites the arena into the level-contiguous layout the search
+// expects: root at index 0 and every parent's children occupying
+// [firstChild : firstChild+childCount].
+func flattenBFS(pre []buildSlot) []rtreeNode {
+	m := len(pre)
+	nodes := make([]rtreeNode, m)
+	queue := make([]int32, m)
+
+	nodes[0] = pre[0].node
+	queue[0] = 0
+	qh, qt := 0, 1
+	nextOut := 1
+
+	for qh < qt {
+		p := queue[qh]
+		dstIdx := qh
+		qh++
+
+		cc := int(pre[p].node.childCount)
+		if cc > 0 {
+			nodes[dstIdx].firstChild = uint32(nextOut)
+			for i := 0; i < cc; i++ {
+				child := pre[p].children[i]
+				nodes[nextOut] = pre[child].node
+				queue[qt] = child
+				qt++
+				nextOut++
+			}
+		}
+	}
+
+	return nodes
+}
+
 // BuildBiomeRTree constructs a balanced R-Tree (branching factor 6) over the
-// given entries and flattens it into BFS/level-contiguous order with the root
-// at index 0.
+// given entries using top-down recursive 6-way splitting: every internal node
+// independently picks the dimension whose 6-way median cut minimises the total
+// bounding-box span, so each level of the tree tightens a different axis and
+// the leaves end up inside compact, near-hypercube boxes.
+//
+// The finished tree is flattened into a single contiguous slice in BFS /
+// parent-grouped order with the root at index 0.
 func BuildBiomeRTree(entries []BiomeEntry) *BiomeRTree {
 	t := &BiomeRTree{}
 	n := len(entries)
@@ -500,7 +879,16 @@ func BuildBiomeRTree(entries []BiomeEntry) *BiomeRTree {
 		return t
 	}
 
-	cur := make([]rtreeNode, n)
+	b := &rtreeBuilder{
+		data:    make([]rtreeNode, n),
+		order:   make([]sortRec, n),
+		scratch: make([]sortRec, n),
+		tmp:     make([]rtreeNode, n),
+		// Every internal node has at least two children, so the node count is
+		// bounded by 2n-1; pre-sizing avoids any arena regrowth.
+		pre: make([]buildSlot, 0, 2*n),
+	}
+
 	for i := range entries {
 		e := &entries[i]
 		var nd rtreeNode
@@ -511,48 +899,13 @@ func BuildBiomeRTree(entries []BiomeEntry) *BiomeRTree {
 		nd.bounds[4] = e.Param.Depth
 		nd.bounds[5] = e.Param.Weirdness
 		nd.bounds[6] = ClimateInterval{Min: e.Param.Offset, Max: e.Param.Offset}
+		nd.firstChild = uint32(i) // original entry index, kept for tie-breaks
 		nd.childCount = 0
 		nd.biomeID = e.BiomeID
-		cur[i] = nd
+		b.data[i] = nd
 	}
 
-	levels := make([][]rtreeNode, 0, 32)
-	levels = append(levels, cur)
-	for len(cur) > 1 {
-		cur = groupLevel(cur)
-		levels = append(levels, cur)
-	}
-
-	// Flatten top-down so that each level occupies one contiguous span and
-	// every parent's children are exactly [firstChild:firstChild+childCount].
-	total := 0
-	for _, lv := range levels {
-		total += len(lv)
-	}
-	nodes := make([]rtreeNode, total)
-
-	offs := make([]int, len(levels))
-	o := 0
-	for l := len(levels) - 1; l >= 0; l-- {
-		offs[l] = o
-		o += len(levels[l])
-	}
-	for l := len(levels) - 1; l >= 0; l-- {
-		base := offs[l]
-		childBase := 0
-		if l > 0 {
-			childBase = offs[l-1]
-		}
-		src := levels[l]
-		for i := range src {
-			nd := src[i]
-			if nd.childCount > 0 {
-				nd.firstChild = uint32(childBase) + nd.firstChild
-			}
-			nodes[base+i] = nd
-		}
-	}
-
-	t.nodes = nodes
+	b.build(0, n)
+	t.nodes = flattenBFS(b.pre)
 	return t
 }
