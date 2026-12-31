@@ -611,13 +611,13 @@ func (t *thought) setsOut() {
 	}
 }
 
-<<<<<<< origin/main
 // centers lets a being whose way ends in the block where it is walk to the middle of that.
 func (t *thought) centers() {
 	if m := &t.m.mind; t.looked && !t.walking() {
 		m.way = append(m.way, m.from)
 	}
-=======
+}
+
 // stepsAnew reports whether the next block of a way is another one than before. After 26.3 each has 100 ticks for itself, on legs also when the
 // way is found again. Before, each way that is found has.
 func (t *thought) stepsAnew() bool {
@@ -649,7 +649,6 @@ func (t *thought) strands() bool {
 		m.origin, m.slow = b.Pos, 0
 	}
 	return !t.free() && m.step.is > m.step.may
->>>>>>> a10f054f
 }
 
 // follow goes on with the way of a being.

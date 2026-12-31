@@ -270,7 +270,9 @@ func (s *Entities) trade(p *Player, e *entity.Entity, m *Mob, x *Villager) bool 
 	if s.env.Vain != nil {
 		x.Trader.Offers = slices.DeleteFunc(x.Trader.Offers, func(o item.Offer) bool { return s.env.Vain(o.Result) })
 	}
-	if len(x.Trader.Offers) == 0 {
+	if _, wanders := m.Nature.(*Trader); wanders && len(x.Trader.Offers) == 0 {
+		return true
+	} else if len(x.Trader.Offers) == 0 {
 		e.SetInt(s.known.unhappy, refusal)
 		m.mind.pout = refusal
 		s.call(e, "no")

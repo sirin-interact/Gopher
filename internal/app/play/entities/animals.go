@@ -616,7 +616,13 @@ func (s *Entities) interactWith(p *Player, e *entity.Entity, m *Mob, t Touch) bo
 			leavesBed(s, e, m, nil)
 			return true
 		}
-		return s.trade(p, e, m, x)
+		if !s.trade(p, e, m, x) {
+			return false
+		}
+		if _, ok := m.Nature.(*Trader); ok && x.customer == p.ID && s.has("minecraft:cushion") { // up to 26.2 no arm moves
+			s.waves(p, p.slot(false))
+		}
+		return true
 	}
 	if m.Gear[Saddle].Count > 0 && s.rodFor(e) != "" && len(e.Riders) == 0 && !t.Sneaks {
 		return s.Mount(p.Entity, e)

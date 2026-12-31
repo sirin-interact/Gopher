@@ -39,7 +39,7 @@ const mountCalls = 400
 // mountable gives a species what all mounts have in common.
 func mountable(k *species, r *riding) *species {
 	if k.rides, k.wards, k.wounded = r, mountSpared, mountWounded; r != nil {
-		k.calls = mountCalls
+		k.calls, k.cries = mountCalls, steedFrets
 	}
 	k.wears = func(m *Mob, _ uint8) bool { return !m.Baby() && mountTame(m) }
 	return k
@@ -47,8 +47,13 @@ func mountable(k *species, r *riding) *species {
 
 // mountPanics is panics for what no mob rides, because that would steer it.
 func mountPanics(rank int8, pace float64) goal {
-	g := panics(rank, pace)
+	g := mountFears(panics(rank, pace))
 	g.name = "horse_mount_panic"
+	return g
+}
+
+// mountFears keeps a mount from panicking under a mob.
+func mountFears(g goal) goal {
 	runs := g.begin
 	g.begin = func(t *thought) bool {
 		return (len(t.e.Riders) == 0 || t.player(t.e.Riders[0]) != nil) && runs(t)

@@ -18,6 +18,7 @@ type species struct {
 	goals, hunts []goal // by rank
 	costs        path.Costs
 	act          func(*thought)                                                     // in every tick, after the goals; may be nil
+	ever         func(*thought)                                                     // in every tick, also of those without a will of their own; may be nil
 	hit          func(s *Entities, e *entity.Entity, m *Mob, victim *entity.Entity) // after each blow; may be nil
 	nature       func() nature                                                      // nil when there is nothing special about it
 	voice        string                                                             // its sounds are called entity.<voice>.hurt and so on, "" for silence
@@ -32,6 +33,7 @@ type species struct {
 
 	grazes   bool // likes grass
 	prowls   bool // likes the dark
+	grown    bool // whatever its age is
 	unmoved  bool // by light or dark when it looks for a place to go
 	gills    bool // never drowns
 	burns    bool // in the sun
