@@ -341,6 +341,10 @@ func (c *Context) lerp(n *lerp, v *noise.Volume, out []float32) {
 
 // fillChoice computes only the functions that some place takes.
 func (c *Context) fillChoice(input node, of []node, v *noise.Volume, out []float32, which func(float32) int) {
+	if t := c.traits[input]; !t.flat && t.tall && v.SY > 1 {
+		c.fillRuns(input, of, v, out, which)
+		return
+	}
 	in, lent := c.values(input, v)
 	var used uint64
 	for _, a := range in {
@@ -370,6 +374,39 @@ func (c *Context) fillChoice(input node, of []node, v *noise.Volume, out []float
 			}
 		}
 		c.done(b, lentB)
+	}
+	c.done(in, lent)
+}
+
+// fillRuns is fillChoice for an input that depends on the height alone: the volume falls apart into layers that take one function each.
+func (c *Context) fillRuns(input node, of []node, v *noise.Volume, out []float32, which func(float32) int) {
+	column := *v
+	column.SX, column.SZ = 1, 1
+	in, lent := c.values(input, &column)
+	for from := 0; from < len(in); {
+		k, to := which(in[from]), from+1
+		for to < len(in) && which(in[to]) == k {
+			to++
+		}
+		part := *v
+		part.Y, part.SY = v.Y+int32(from)*v.DY, int32(to-from)
+		if w, ok := constValue(of[k]); ok {
+			for i := from; i < len(out); i += len(in) {
+				layer := out[i : i+to-from]
+				for j := range layer {
+					layer[j] = w
+				}
+			}
+		} else if to-from == len(in) {
+			c.fill(of[k], v, out)
+		} else {
+			b, lentB := c.values(of[k], &part)
+			for i, j := from, 0; i < len(out); i, j = i+len(in), j+to-from {
+				copy(out[i:i+to-from], b[j:])
+			}
+			c.done(b, lentB)
+		}
+		from = to
 	}
 	c.done(in, lent)
 }

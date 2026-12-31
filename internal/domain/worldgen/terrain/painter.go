@@ -6,6 +6,7 @@ import (
 	"math"
 
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/climate"
+	"github.com/sirin-interact/gopher/internal/domain/worldgen/density"
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/noise"
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/random"
 )
@@ -21,6 +22,7 @@ type painter struct {
 	level        int32 // the preliminary surface
 	steep        bool
 	slots        []uint8
+	veins        [][]float32 // the density of each vein in the chunk, by x, z and y
 	band         int32
 	hasBand      bool
 	ask          func(x, y, z int32) uint16
@@ -28,7 +30,21 @@ type painter struct {
 	knows        bool
 }
 
-func (r *Rules) newPainter() *painter { return &painter{Rules: r, slots: make([]uint8, r.slots)} }
+func (r *Rules) newPainter() *painter {
+	p := &painter{Rules: r, slots: make([]uint8, r.slots)}
+	for range r.veins {
+		p.veins = append(p.veins, make([]float32, (r.w.Top-r.w.Bottom)<<8))
+	}
+	return p
+}
+
+// prepare computes what the rules ask for in every block of a chunk.
+func (p *painter) prepare(c *density.Context, cx, cz int32) {
+	v := noise.Volume{X: cx << 4, Y: p.w.Bottom, Z: cz << 4, SX: 16, SY: p.w.Top - p.w.Bottom, SZ: 16, DX: 1, DY: 1, DZ: 1}
+	for i, o := range p.Rules.veins {
+		o.density.Fill(c, v, p.veins[i])
+	}
+}
 
 func (p *painter) biome() uint16 {
 	if !p.knows {

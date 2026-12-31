@@ -21,8 +21,7 @@ type Dimension struct {
 	Source  climate.Source
 	Carvers func(biome uint16) []*Carver
 
-	rules    *Rules
-	scramble int64
+	rules *Rules
 }
 
 // NewDimension prepares the rules for the surface. biomes has the names of all biomes by their numbers.
@@ -31,7 +30,7 @@ func (w *World) NewDimension(height int32, source climate.Source, biomes []strin
 	if err != nil {
 		return nil, err
 	}
-	return &Dimension{World: w, Height: height, Source: source, Carvers: carvers, rules: r, scramble: climate.Scramble(w.Seed)}, nil
+	return &Dimension{World: w, Height: height, Source: source, Carvers: carvers, rules: r}, nil
 }
 
 // Maker makes one chunk after the other. It belongs to one goroutine at a time.
@@ -41,10 +40,12 @@ type Maker struct {
 	density []float32
 	level   [256]int32 // the preliminary surface, by z and x
 	cells   []uint16
+	zoomer  climate.Zoomer
 	before  []uint16
 	fluids  *fluids
 	painter *painter
 	digger  *digger
+	deep    [deepBiomes * deepBiomes]deepBiome
 }
 
 // NewMaker returns a maker with memory of its own.
@@ -56,7 +57,7 @@ func (d *Dimension) NewMaker() (*Maker, error) {
 	size := int(d.Top-d.Bottom) << 8
 	return &Maker{
 		d: d, density: make([]float32, size), cells: make([]uint16, climate.Size(d.Height)), before: make([]uint16, size),
-		fluids: f, painter: d.rules.newPainter(), digger: d.newDigger(),
+		zoomer: climate.NewZoomer(d.Seed), fluids: f, painter: d.rules.newPainter(), digger: d.newDigger(),
 	}, nil
 }
 
@@ -66,7 +67,7 @@ func (m *Maker) Make(cx, cz int32) *Ground {
 	g := &Ground{States: make([]uint16, d.Height<<8), Biomes: make([]uint16, d.Height<<8)}
 	m.context.Reset()
 	d.Source.Cells(&m.context, cx, cz, d.Bottom, d.Height, m.cells)
-	m.zoom(cx, cz, g.Biomes)
+	m.zoomer.Spread(cx, cz, d.Bottom, d.Height, m.cells, g.Biomes)
 
 	size := len(m.density)
 	blocks := g.States[:size]
@@ -83,23 +84,10 @@ func (m *Maker) Make(cx, cz int32) *Ground {
 		y = min(max(y, d.Bottom), d.Bottom+d.Height-1)
 		return g.Biomes[(y-d.Bottom)<<8|z&15<<4|x&15]
 	}
+	m.painter.prepare(&m.context, cx, cz)
 	m.painter.paint(cx, cz, blocks, &height, &m.level, biome)
 	m.dig(cx, cz, blocks, &height, biome)
 	return g
-}
-
-// zoom gives each block the biome of a cell nearby.
-func (m *Maker) zoom(cx, cz int32, out []uint16) {
-	d := m.d
-	for x := range int32(16) {
-		for z := range int32(16) {
-			for y := range d.Height {
-				a, b, c := climate.Zoom(d.scramble, cx<<4+x, d.Bottom+y, cz<<4+z)
-				b = min(max(b-d.Bottom>>2, 0), d.Height>>2-1)
-				out[y<<8|z<<4|x] = m.cells[climate.Index(a-cx*4+climate.Around, b, c-cz*4+climate.Around, d.Height)]
-			}
-		}
-	}
 }
 
 // stone fills the chunk with stone, fluids and air.
@@ -147,13 +135,31 @@ func (w *World) measure(blocks []uint16, height *[256]int32) {
 	}
 }
 
+// deepBiome is the biome at the height 0 of a chunk that somebody has asked for.
+type deepBiome struct {
+	x, z  int32
+	biome uint16
+	known bool
+}
+
+// deepBiomes is how many of them a maker remembers in each direction. A chunk asks for those of 17 times 17.
+const deepBiomes = 64
+
+func (m *Maker) carvers(x, z int32) []*Carver {
+	b := &m.deep[(x&(deepBiomes-1))*deepBiomes+z&(deepBiomes-1)]
+	if !b.known || b.x != x || b.z != z {
+		*b = deepBiome{x, z, m.d.Source.At(x*4, 0, z*4), true}
+	}
+	return m.d.Carvers(b.biome)
+}
+
 // lavaRises is how far above the lowest block caves are full of lava.
 const lavaRises = 8
 
 // dig takes the caves out. Where one opens the ground, the dirt that is on top now becomes the surface.
 func (m *Maker) dig(cx, cz int32, blocks []uint16, height *[256]int32, biome func(x, y, z int32) uint16) {
 	d := m.d
-	caves := m.digger.dig(cx, cz, func(x, z int32) []*Carver { return d.Carvers(d.Source.At(x*4, 0, z*4)) })
+	caves := m.digger.dig(cx, cz, m.carvers)
 	copy(m.before, blocks)
 	for i, b := range blocks {
 		if !caves.has(i) || b == d.rules.bedrock {

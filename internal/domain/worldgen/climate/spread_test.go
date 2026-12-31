@@ -1,0 +1,35 @@
+package climate
+
+import (
+	"math/rand/v2"
+	"testing"
+)
+
+// TestSpread compares whole chunks with single blocks, where every cell has another biome and where many have the same.
+func TestSpread(t *testing.T) {
+	r := rand.New(rand.NewPCG(1, 2))
+	const bottom, height = -64, 384
+	for _, kinds := range []int{2, 60000} {
+		for _, at := range [][2]int32{{0, 0}, {-7, 12}, {187000, -3}} {
+			cells, out := make([]uint16, Size(height)), make([]uint16, height<<8)
+			for i := range cells {
+				if r.IntN(3) == 0 || kinds > 2 {
+					cells[i] = uint16(r.IntN(kinds))
+				}
+			}
+			o := NewZoomer(99)
+			o.Spread(at[0], at[1], bottom, height, cells, out)
+			for i, got := range out {
+				x, y, z := int32(i&15), int32(i>>8), int32(i>>4&15)
+				a, b, c := Zoom(o.scrambled, at[0]*16+x, bottom+y, at[1]*16+z)
+				b = min(max(b-bottom>>2, 0), height>>2-1)
+				if want := cells[Index(a-at[0]*4+Around, b, c-at[1]*4+Around, height)]; got != want {
+					t.Fatalf("block %d %d %d of chunk %v: got %d, want %d", x, y, z, at, got, want)
+				}
+			}
+			if n := testing.AllocsPerRun(2, func() { o.Spread(at[0], at[1], bottom, height, cells, out) }); n > 0 {
+				t.Errorf("%v allocations", n)
+			}
+		}
+	}
+}

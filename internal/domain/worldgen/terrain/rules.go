@@ -28,6 +28,7 @@ type Rules struct {
 	w                    *World
 	first                rule
 	slots                int // conditions that are the same for a whole column
+	veins                []*vein
 	stone, bedrock, dirt uint16
 	columns              random.Positional
 	surface, secondary   *noise.Normal
@@ -198,6 +199,7 @@ type vein struct {
 	filler, ore, raw       uint16
 	chance                 float32 // of raw ore instead of ore
 	dice                   random.Positional
+	number                 int // of the vein, for what a painter knows about it
 }
 
 func (r *reader) vein(raw json.RawMessage) (rule, error) {
@@ -214,6 +216,8 @@ func (r *reader) vein(raw json.RawMessage) (rule, error) {
 	}
 	v := &vein{chance: o.Chance, dice: r.w.positional("minecraft:ore")}
 	var errs [6]error
+	v.number = len(r.veins)
+	r.veins = append(r.veins, v)
 	v.density, errs[0] = r.w.Builder.Function(o.Density)
 	v.gap, errs[1] = r.w.Builder.Function(o.Gap)
 	v.richness, errs[2] = r.w.Builder.Function(o.Richness)
@@ -224,7 +228,7 @@ func (r *reader) vein(raw json.RawMessage) (rule, error) {
 }
 
 func (v *vein) at(p *painter) (uint16, bool) {
-	d := v.density.At(p.x, p.y, p.z)
+	d := p.veins[v.number][((p.x&15)<<4|p.z&15)*(p.w.Top-p.w.Bottom)+p.y-p.w.Bottom]
 	if d <= 0 {
 		return 0, false
 	}

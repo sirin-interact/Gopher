@@ -83,6 +83,7 @@ type fluids struct {
 	cx, cz     int32
 	low, tall  int32 // cells in height
 	spots      []spot
+	calm       []uint8 // of each layer of cells: 1 when some spot has another fluid than the sea, 2 when none has
 	surface    [surfaceWide * surfaceWide]int32
 	hasSurface [surfaceWide * surfaceWide]bool
 }
@@ -94,13 +95,14 @@ func (w *World) newFluids() (*fluids, error) {
 	}
 	low := floorDiv(w.Bottom+1, cellY) - 1
 	tall := floorDiv(w.Top, cellY) + 1 - low + 1
-	return &fluids{w: w, r: r, low: low, tall: tall, spots: make([]spot, spotsWide*spotsWide*tall)}, nil
+	return &fluids{w: w, r: r, low: low, tall: tall, spots: make([]spot, spotsWide*spotsWide*tall), calm: make([]uint8, tall)}, nil
 }
 
 // begin forgets the chunk before.
 func (f *fluids) begin(cx, cz int32) {
 	f.cx, f.cz = cx, cz
 	clear(f.spots)
+	clear(f.calm)
 	clear(f.hasSurface[:])
 }
 
@@ -130,7 +132,10 @@ func (f *fluids) at(x, y, z int32, density float32) (state uint16, ground bool) 
 	if f.r == nil || sea == w.Lava {
 		return sea, false
 	}
-	gx, gy, gz := floorDiv(x-5, cellXZ), floorDiv(y+1, cellY), floorDiv(z-5, cellXZ)
+	gx, gy, gz := (x-5)>>4, floorDiv(y+1, cellY), (z-5)>>4
+	if f.isCalm(gy) && f.isCalm(gy-1) && f.isCalm(gy+1) {
+		return sea, false
+	}
 	var near [3]*spot
 	far := [3]int32{math.MaxInt32, math.MaxInt32, math.MaxInt32}
 	for i := gx; i <= gx+1; i++ {
@@ -168,6 +173,24 @@ func (f *fluids) at(x, y, z int32, density float32) (state uint16, ground bool) 
 		return 0, true
 	}
 	return state, false
+}
+
+// isCalm reports whether all spots of a layer have the fluid of the sea, so that blocks near them need no closer look.
+func (f *fluids) isCalm(gy int32) bool {
+	c := &f.calm[gy-f.low]
+	if *c == 0 {
+		*c = 2
+		sea := fluid{f.w.SeaLevel, f.w.Fluid}
+		for x := f.cx - 1; x <= f.cx+1 && *c == 2; x++ {
+			for z := f.cz - 1; z <= f.cz+1; z++ {
+				if f.fluid(f.spot(x, gy, z)) != sea {
+					*c = 1
+					break
+				}
+			}
+		}
+	}
+	return *c == 2
 }
 
 func alike(near, far int32) float64 { return 1 - float64(far-near)/similar }
