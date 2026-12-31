@@ -257,7 +257,7 @@ func (s *Service) sound(at geom.Vec3, name key.Key, source uint8, volume, pitch 
 }
 
 // voice is the pitch of a being.
-func (s *Service) voice() float32 { return 0.8 + s.rand.Float32()*0.4 }
+func (s *Service) voice() float32 { return (s.rand.Float32()-s.rand.Float32())*0.2 + 1 }
 
 // blast lets an entity explode. It returns false when somebody objects before that.
 func (s *Service) blast(l *land, x blocks.Explosion) bool {

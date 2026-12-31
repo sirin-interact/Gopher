@@ -61,6 +61,9 @@ func (r *room) learnNow(s *Entities) {
 	}
 	r.fastLava = s.says.fastLava.Is(&r.now)
 	r.sunny = r.darkness < sunset && (r.Dim.Type < 0 || int(r.Dim.Type) >= len(s.says.still) || !s.says.still[r.Dim.Type])
+	if r.scorch = 0; r.darkness < sunset {
+		r.scorch = sunburn(15 - r.darkness)
+	}
 }
 
 // busy returns what villagers do at this time of the day, without the name space of the game.

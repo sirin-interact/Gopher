@@ -193,7 +193,8 @@ func (s *Entities) StopUsing(p *Player) {
 	if p.using.what != idle {
 		st := p.using.st
 		p.using = using{}
-		p.SetFlag(s.known.living, usesItem|otherHand, false)
+		p.SetFlag(s.known.living, usesItem, false)
+		p.SetFlag(s.known.living, otherHand, false)
 		if s.audible(st) {
 			s.noise(p.Entity, noise.UseFinish)
 		}
@@ -544,7 +545,7 @@ func (s *Entities) putOn(p *Player, slot int, st item.Stack) bool {
 	if to == slot || item.Same(was, st) || s.env.Spells.Binds(was) && !p.Abilities.Instabuild {
 		return false
 	}
-	if !s.env.Listener.Exchanging(p, st, uint8(gear), was) || p.Inventory.Get(slot) != st || p.Inventory.Get(to) != was {
+	if !s.env.Listener.Exchanging(p, st, uint8(gear), was) || p.gone() || p.Inventory.Get(slot) != st || p.Inventory.Get(to) != was {
 		return false
 	}
 	p.Inventory.Set(to, st.WithCount(1))
@@ -620,16 +621,29 @@ func (s *Entities) load(p *Player, off bool, st item.Stack) {
 	if !s.env.Listener.Loading(p.Entity, st, off, &uses) || p.Inventory.Get(p.slot(off)) != st || at >= 0 && p.Inventory.Get(at).Item != arrow.Item {
 		return
 	}
-	if uses && at >= 0 {
-		p.use(at, arrow)
-	}
+	paid := uses && at >= 0 && !p.Abilities.Instabuild && p.use(at, arrow)
 	count := int(min(max(s.env.Spells.Change(loot.ProjectileCount, "", st, 1, &loot.Context{Rand: s.rand, Tool: st}), 1), mostLoaded))
 	list := nbt.NewList(nbt.CompoundKind)
-	for range count {
-		list.Append(s.env.Items.Encode(arrow))
+	for i := range count {
+		if i == 0 && paid {
+			list.Append(s.env.Items.Encode(arrow))
+		} else { // nobody may get an arrow back that has cost nothing
+			list.Append(s.env.Items.Encode(s.with(arrow, freeArrow, nbt.NewCompound())))
+		}
 	}
 	p.Inventory.Set(p.slot(off), s.withPart(p.Inventory.Get(p.slot(off)), loadedPart, list))
 	s.clicks(p.Entity, st)
+}
+
+// freeArrow marks an arrow in a crossbow that was not taken from anybody.
+const freeArrow key.Key = "minecraft:intangible_projectile"
+
+// countsNot returns an arrow without its mark, and whether it had one.
+func (s *Entities) countsNot(arrow item.Stack) (item.Stack, bool) {
+	if marked, _ := s.component(arrow, freeArrow); marked == nil {
+		return arrow, false
+	}
+	return s.with(arrow, freeArrow, nil), true
 }
 
 // clicks is the sound of a crossbow that is loaded.
@@ -662,8 +676,9 @@ func (s *Entities) shootCrossbow(p *Player, off bool, st item.Stack) bool {
 	flew, wear := false, int32(1)
 	look := p.Body.Rot
 	for i, arrow := range arrows {
+		arrow, free := s.countsNot(arrow)
 		shot := Shot{Kind: s.arrowKind(arrow), Item: arrow, Weapon: st, Force: crossbowForce, Spread: 1, Crit: true, Pickup: Anybody}
-		if i > 0 || p.Abilities.Instabuild {
+		if i > 0 || free || p.Abilities.Instabuild {
 			shot.Pickup = CreativeOnly
 		}
 		if s.isItem(arrow, rocketItem) {
@@ -739,8 +754,9 @@ func (s *Entities) guards(e *entity.Entity, src *Source, h *hurt, amount float32
 	return min(blocked, amount), blocked > 0
 }
 
-// blocks wears off a shield that has stopped a hit, and throws those back who hit with their hands.
-func (s *Entities) blocks(p *Player, src *Source, amount, blocked float32) {
+// blocks wears off a shield that has stopped a hit. Those who hit with their hands are not pushed, but an axe disables the shield.
+// Hits shortly after another one wear it off, too, but without the sound.
+func (s *Entities) blocks(p *Player, src *Source, amount, blocked float32, heard bool) {
 	e, st, slot := p.Entity, p.using.st, p.slot(p.using.off)
 	about := s.compoundPart(st, shieldPart)
 	if amount > 0 {
@@ -752,21 +768,18 @@ func (s *Entities) blocks(p *Player, src *Source, amount, blocked float32) {
 		points := math.Floor(decimal(wear, "base", 0) + decimal(wear, "factor", 1)*float64(amount))
 		s.blunt(p, slot, st, int32(min(max(points, 0), math.MaxInt32/2)))
 	}
-	if name, ok := soundOf(first(about.Get("block_sound"))); ok {
+	if name, ok := soundOf(first(about.Get("block_sound"))); ok && heard {
 		s.play(e, name, 1, 0.8+s.rand.Float32()*0.4, true)
 	}
 	by := src.By
-	if missile, _ := entityLogic[*Projectile](src.Direct); by != nil && missile == nil && alive(by) && (src.Direct == nil || src.Direct == by) {
-		if l := LivingOf(by); l != nil {
-			s.Knock(by, l, e, ShovedByShield, 0.5, e.Body.Pos.X-by.Body.Pos.X, e.Body.Pos.Z-by.Body.Pos.Z)
-			seconds := decimal(s.compoundPart(held(by), weaponPart), "disable_blocking_for_seconds", 0) * decimal(about, "disable_cooldown_scale", 1)
-			ticks := int32(min(seconds*perSecond, math.MaxInt32))
-			if ticks > 0 && s.env.Listener.Disabling(p, by, &ticks) {
-				s.rest(p, st, s.groupOf(st), ticks)
-				s.StopUsing(p)
-				if name, ok := soundOf(first(about.Get("disabled_sound"))); ok {
-					s.play(e, name, 0.8, 0.8+s.rand.Float32()*0.4, true)
-				}
+	if missile, _ := entityLogic[*Projectile](src.Direct); by != nil && missile == nil && LivingOf(by) != nil && alive(by) && (src.Direct == nil || src.Direct == by) {
+		seconds := decimal(s.compoundPart(held(by), weaponPart), "disable_blocking_for_seconds", 0) * decimal(about, "disable_cooldown_scale", 1)
+		ticks := int32(min(seconds*perSecond, math.MaxInt32))
+		if ticks > 0 && s.env.Listener.Disabling(p, by, &ticks) {
+			s.rest(p, st, s.groupOf(st), ticks)
+			s.StopUsing(p)
+			if name, ok := soundOf(first(about.Get("disabled_sound"))); ok {
+				s.play(e, name, 0.8, 0.8+s.rand.Float32()*0.4, true)
 			}
 		}
 	}

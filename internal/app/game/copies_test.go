@@ -3,6 +3,7 @@ package game
 import (
 	"encoding/binary"
 	"fmt"
+	"math"
 	"math/rand/v2"
 	"os"
 	"reflect"
@@ -94,6 +95,8 @@ var deeds = []deed{
 	{give: "wheat_seeds", scene: "composter", how: "block"}, {give: "cow_spawn_egg", scene: "spawner", how: "block"}, {give: "glass_bottle", scene: "beehive[honey_level=5]", how: "block"}, {give: "stone", scene: "oak_shelf[facing=north]", how: "north"},
 	{give: "glow_ink_sac", scene: "oak_sign[rotation=8]{front_text:{messages:[\"a\",\"b\",\"c\",\"d\"]}}", how: "north"}, {give: "trial_key", scene: "vault[vault_state=active]", how: "block"}, {give: "coal", scene: "furnace_minecart", how: "cow"},
 	{give: "wheat", scene: "cow", how: "cow"}, {give: "black_dye", scene: "sheep", how: "cow"}, {give: "cow_spawn_egg", scene: "cow", how: "cow", as: "minecraft:pig"}, {give: "map", how: "air", as: "minecraft:filled_map"},
+	{give: "bucket", counts: "bucket", scene: "water", how: "air", as: "minecraft:water_bucket"}, {give: "glass_bottle", scene: "water", how: "air", as: "minecraft:potion"},
+	{give: "glass_bottle", scene: "beehive[honey_level=5]", how: "block", as: "minecraft:honey_bottle"}, {give: "bucket", scene: "cow", how: "cow", as: "minecraft:milk_bucket"},
 	{give: "water_bucket", counts: "cod_bucket", scene: "cod", how: "cow", as: "minecraft:cod", sheds: true}, {give: "chest_minecart", scene: "rail", how: "block"}, {give: "white_candle", scene: "cake", how: "block", as: "minecraft:white_candle_cake"},
 }
 
@@ -130,7 +133,7 @@ func TestPluginsCannotCopyItems(t *testing.T) {
 		r.run("gamemode survival Alice")
 		r.Execute("execute in minecraft:the_nether run gamerule minecraft:spawn_mobs false")
 		meddle, at, fired, last := func(event.Event) {}, -1, 0, ""
-		for kind := event.Kind(1); kind < 400; kind++ {
+		for kind := event.Kind(1); kind < 1000; kind++ { // more than there are
 			h.On(kind, func(e event.Event) {
 				if !r.server.Engine().OnTick() || at < 0 {
 					return
@@ -178,6 +181,19 @@ func TestPluginsCannotCopyItems(t *testing.T) {
 				}
 			},
 			"selects another": func(event.Event) { r.entities.Select(alice.body, 3) },
+			"puts the item away": func(event.Event) {
+				_, slot := held()
+				alice.screen.Inv.Add(alice.screen.Inv.Take(slot, math.MaxInt32), inventory.HotbarSize, inventory.MainSize)
+			},
+			"puts one item away": func(event.Event) {
+				_, slot := held()
+				alice.screen.Inv.Add(alice.screen.Inv.Take(slot, 1), inventory.HotbarSize, inventory.MainSize)
+			},
+			"throws the item": func(event.Event) {
+				if _, slot := held(); alice.body.Removed == entity.Alive && !alice.body.Dead() {
+					r.entities.Throw(alice.body, alice.screen.Inv.Take(slot, math.MaxInt32))
+				}
+			},
 			"takes the player away": func(event.Event) {
 				if alice.body.Removed == entity.Alive && r.entities.Level(alice.body.Entity) == main {
 					r.entities.Teleport(alice.body.Entity, entities.Place{Level: nether, Pos: geom.Vec3{X: 8.5, Y: 4, Z: 8.5}}, "PLUGIN")

@@ -61,7 +61,7 @@ public abstract class HalfInventory extends SlotInventory {
 
     @Override
     protected ItemStack live(int slot, HostStack content) {
-        return Mirrors.of(this, slot, content);
+        return whole.live(from + slot, content);
     }
 
     @Override

@@ -82,6 +82,7 @@ type hooks struct {
 	loner  bool      // takes no seat in boats and carts
 	shuns  bool      // takes no seat in carts
 	eludes bool      // nobody pushes it, and it pushes nobody
+	alike  bool      // all of them see equally far and are right-handed
 	ghosts bool      // pushes nobody, but other mobs push it and themselves apart
 	keen   bool      // sees invisible players like others
 	clings bool      // never vanishes once a player has touched it
@@ -91,6 +92,7 @@ type hooks struct {
 	shrill bool      // small ones eat at a higher pitch
 	fooled key.Key   // a head whose wearers it notices only from half as far
 	likes  key.Key   // tag of the weapons that it picks up in place of all others
+	helped []key.Key // others that come, too, when it calls its own kind for help
 }
 
 // birth is what a new being may depend on.
@@ -335,6 +337,7 @@ func (s *Entities) unpacks(e *entity.Entity) {
 	s.emptyBag(e, func(v Hold, slot int) { v.Set(slot, item.Stack{}) })
 	if s.chested(e) {
 		e.Extra.Delete(savedChested)
+		m.losesBag(e)
 	}
 }
 

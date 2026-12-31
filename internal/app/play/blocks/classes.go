@@ -232,7 +232,7 @@ var classes = map[string]behavior{
 	"LiquidBlock":       {placed: placedFluid, update: updateFluid, shape: shapeFluid, traits: liquid},
 	"BubbleColumnBlock": {stands: bubblesStand, needs: above, shape: shapeBubbles, tick: tickBubbles, traits: bubbles},
 	"NetherPortalBlock": {shape: shapePortal, random: randomPortal, inside: insidePortal, traits: portal},
-	"EndPortalBlock":    {inside: insidePortal, traits: portal}, "EndGatewayBlock": {entity: newGateway, read: readGateway, run: runGateway, inside: insideGateway, event: silentEvent, traits: portal},
+	"EndPortalBlock":    {inside: insideEndPortal, traits: portal}, "EndGatewayBlock": {entity: newGateway, read: readGateway, run: runGateway, inside: insideGateway, event: silentEvent, traits: portal},
 	"EndPortalFrameBlock": {place: placeToward, measure: frameMeasure, traits: portalFrameBlock},
 
 	// Falling blocks.

@@ -326,6 +326,12 @@ func (z *zoo) plain(v any) any {
 
 // file returns the saved form of an entity, and what it looks like. A body is of no age, and nobody dresses it any more.
 func (z *zoo) file(e *entity.Entity) *nbt.Compound {
+	if m, ok := e.Logic.(*Mob); ok {
+		if x, ok := m.Nature.(*deadVillager); ok { // whose job clients hear of only once it has been loaded
+			x.loose, x.settled = false, true
+			x.show(z.Entities, e)
+		}
+	}
 	c := z.plain(z.Save(e)).(*nbt.Compound)
 	if l := LivingOf(e); l != nil && l.Dead() {
 		c.Delete("Age")

@@ -253,21 +253,38 @@ func (l *level) smother(at pos, s state, c *Click) result {
 	return done
 }
 
-// price takes away what a player pays with, and is false when the player has gone. It is asked when nobody can refuse any more, but before anybody
-// can react to what is paid for. Nil is free.
+// price takes away what a player pays with, and is false when the player has gone or has it no longer. It is asked when nobody can refuse any more,
+// but before anybody can react to what is paid for. Nil is free.
 type price func() bool
 
 func (x price) paid() bool { return x == nil || x() }
 
-// spend takes one of the used items away, except from players in creative mode. It is false when the player has gone: nothing may come of the use then.
-func (l *level) spend(c *Click) bool {
+// pays reports whether a player is still there and has the used item in the same hand. A listener may have put it elsewhere, and then it would be
+// there twice. What is used from then on is what the hand has now, which may be another one of its kind.
+func (c *Click) pays() bool {
 	if c.By.Gone() {
+		return false
+	}
+	if c.By.Creative() {
+		return true
+	}
+	now := c.By.Held(c.Off)
+	if empty(now) || now.Item != c.Stack.Item {
+		return false
+	}
+	c.Stack = now
+	return true
+}
+
+// spend takes one of the used items away, except from players in creative mode. It is false when there is none: nothing may come of the use then.
+func (l *level) spend(c *Click) bool {
+	if !c.pays() {
 		return false
 	}
 	if c.spent = true; c.By.Creative() {
 		return true
 	}
-	s := c.By.Held(c.Off)
+	s := c.Stack
 	s.Count--
 	if s.Count <= 0 {
 		s = item.Stack{}
@@ -302,7 +319,7 @@ func (l *level) stow(c *Click, to []Port) bool {
 	if !l.roomFor(to, x) || !l.spend(c) {
 		return false
 	}
-	if !insert(to, x) && !c.By.Creative() {
+	if x = c.Stack.WithCount(1); !insert(to, x) && !c.By.Creative() {
 		c.By.Give(x)
 	}
 	return true
@@ -310,15 +327,15 @@ func (l *level) stow(c *Click, to []Port) bool {
 
 // swapFor is spend for an item that leaves another one, such as a full bucket an empty one.
 func (l *level) swapFor(c *Click, to item.Stack) bool {
-	if c.By.Gone() {
+	if !c.pays() {
 		return false
 	}
-	switch s := c.By.Held(c.Off); {
+	switch {
 	case c.By.Creative():
 		if to.Item != l.b.known.bucket && !c.By.Has(to) {
 			c.By.Give(to)
 		}
-	case s.Count <= 1:
+	case c.Stack.Count <= 1:
 		c.By.SetHeld(c.Off, to)
 	default:
 		l.spend(c)
@@ -408,7 +425,8 @@ func (l *level) build(at pos, c *Click) result {
 	case !may:
 		return passed
 	}
-	if !l.announcePlacing(w, s, old, at, c.Off) || s == old {
+	allowed, ours := l.announcePlacing(w, s, old, at, c.Off)
+	if !allowed || ours && s == old {
 		return refused
 	}
 	pay := func() bool { return l.spend(c) }
@@ -417,6 +435,9 @@ func (l *level) build(at pos, c *Click) result {
 	}
 	if !pay() {
 		return refused
+	}
+	if !ours { // a listener has made something else of it, such as burning TNT
+		return done
 	}
 	l.set(w.at, s, notify)
 	if now := l.get(w.at); l.kind(now) == l.kind(s) {
@@ -462,22 +483,23 @@ func (l *level) imprint(p pos, s item.Stack, by Player) {
 	l.b.SetEntityData(l.Level, p, data)
 }
 
-// announcePlacing shows the new block to the listener as if it was there already, without any effect on the neighbours.
-func (l *level) announcePlacing(w *placing, s, old state, against pos, off bool) bool {
+// announcePlacing shows the new block to the listener as if it was there already, without any effect on the neighbours. ours is false when the
+// listener has put something else there, which stays then.
+func (l *level) announcePlacing(w *placing, s, old state, against pos, off bool) (allowed, ours bool) {
 	if _, ok := l.world.Set(w.at, s); !ok {
-		return false
+		return false, true
 	}
 	var more []Change
 	if t := l.b.table; l.kind(s).followed != nil && (t.Has(s, block.Half) || t.Has(s, block.Part)) {
 		half := block.Next(w.at, l.otherHalf(s))
 		more = []Change{{half, l.get(half)}}
 	}
-	allowed := l.b.env.Listener.Placing(w.by, l.place(w.at, s), old, more, against, off)
+	allowed = l.b.env.Listener.Placing(w.by, l.place(w.at, s), old, more, against, off)
 	if l.get(w.at) != s {
-		return false
+		return allowed, false
 	}
 	l.world.Set(w.at, old)
-	return allowed
+	return allowed, true
 }
 
 // attack lets a block react to a player who starts to dig it.
@@ -603,21 +625,20 @@ func (l *level) pour(c *Click, fluid state) bool {
 	if s := l.get(at); !(t.Has(s, block.Waterlogged) && t.Liquid(fluid) == block.Water && !c.By.Sneaking()) && !t.Any(s, registry.Replaceable) {
 		at = block.Next(at, side)
 	}
-	full := c.Stack
 	s, ok := l.world.Get(at)
 	if !ok || !l.inside(at) || !c.By.Allowed(at, fluid) || !l.b.env.Listener.Filling(c.By, l.place(at, s), side, false, c.Off) || l.get(at) != s {
 		l.b.correct(c.By, at)
 		return false
 	}
-	if !l.empty(at, fluid, full, func() bool { return l.swapFor(c, one(l.b.known.bucket)) }) {
+	if !l.empty(at, fluid, &c.Stack, func() bool { return l.swapFor(c, one(l.b.known.bucket)) }) {
 		l.b.correct(c.By, at)
 		return false
 	}
 	return true
 }
 
-// empty lets everything out of a bucket: a fluid, and the being that swims in it. Some beings need no water.
-func (l *level) empty(at pos, fluid state, bucket item.Stack, costs price) bool {
+// empty lets everything out of a bucket: a fluid, and the being that swims in it. Some beings need no water. The bucket is the one that was paid.
+func (l *level) empty(at pos, fluid state, bucket *item.Stack, costs price) bool {
 	b, sound := l.b, registry.ID(0)
 	kind := b.data.InBucket(bucket.Item)
 	if kind != registry.None {
@@ -632,7 +653,7 @@ func (l *level) empty(at pos, fluid state, bucket item.Stack, costs price) bool 
 				return false
 			}
 			l.sound(at, b.sounds.BucketEmptyCube, 1, 1, 0)
-			b.env.Beings.Pour(l.Level, at, bucket)
+			b.env.Beings.Pour(l.Level, at, *bucket)
 			return true
 		}
 	}
@@ -640,7 +661,7 @@ func (l *level) empty(at pos, fluid state, bucket item.Stack, costs price) bool 
 		return false
 	}
 	if kind != registry.None {
-		b.env.Beings.Pour(l.Level, at, bucket)
+		b.env.Beings.Pour(l.Level, at, *bucket)
 	}
 	return true
 }

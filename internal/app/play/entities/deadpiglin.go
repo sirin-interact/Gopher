@@ -39,7 +39,7 @@ func deadPiglins() *species {
 	told := netherHolds(2) // gives way to striking back at others, and otherwise lasts for good
 	told.stay = func(t *thought) bool { return t.prey() != nil }
 	k := monster("zombified_piglin", []goal{told, deadPiglinStrikesBack(1), deadPiglinRages(2)}, []goal{
-		fights(2, 1, func(t *thought) bool { return !t.hasLance() }), charges(2, true), stroll(7, 1), battersAtOnce(1),
+		swipes(2, func(t *thought) bool { return !t.hasLance() }, strikePause), charges(2, true), stroll(7, 1), battersAtOnce(1),
 	})
 	k.gills = true
 	k.nature = func() nature { return &DeadPiglin{Fury: Fury{Until: calm}} }

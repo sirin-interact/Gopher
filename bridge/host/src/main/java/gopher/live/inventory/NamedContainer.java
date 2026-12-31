@@ -60,10 +60,15 @@ public abstract class NamedContainer {
         View view = new View();
         view.revision = row.revision();
         view.item = Stacks.mirror(row.stack(), changed -> {
-            if (!Live.onServerThread()) {
-                view.revision = 0;
-            } else if (slots[slot] == view && view.revision > 0) {
-                view.revision = inventory.writeBack(slot, view.revision, changed);
+            Runnable write = () -> {
+                if (slots[slot] == view && view.revision > 0) {
+                    view.revision = inventory.writeBack(slot, view.revision, changed);
+                }
+            };
+            if (Live.onServerThread()) {
+                write.run();
+            } else { // the slot gets it as soon as the server has time, unless something else is there by then
+                Live.nextTick(write);
             }
         });
         slots[slot] = view;

@@ -319,7 +319,7 @@ func dolphinSwimsWith(rank int8) goal {
 		}
 		for _, p := range t.w.room.players {
 			if swims(t, p, dolphinMeets) && !p.Dead() && p.Mode != Spectator {
-				t.m.Nature.(*Dolphin).friend, t.m.mind.retry = p.ID, 0
+				t.m.Nature.(*Dolphin).friend = p.ID
 				return true
 			}
 		}
@@ -340,9 +340,6 @@ func dolphinSwimsWith(rank int8) goal {
 
 func (t *thought) dolphinFollows(o *entity.Entity, pace float64) {
 	t.lookAtEntity(o, 30)
-	if t.odd() {
-		return
-	}
 	if between(o.Body.Pos, t.b.Pos) > dolphinSide*dolphinSide {
 		t.chase(o, pace, 1)
 	} else {
@@ -374,7 +371,7 @@ func dolphinFollowsBoats(rank int8) goal {
 		if far > dolphinMeets*dolphinMeets || !inBoat(t, p) || t.m.fluids.Water <= 0 {
 			return false
 		}
-		t.m.Nature.(*Dolphin).friend, t.m.mind.retry = p.ID, 0
+		t.m.Nature.(*Dolphin).friend = p.ID
 		return true
 	}, stay: func(t *thought) bool { return inBoat(t, t.player(t.m.Nature.(*Dolphin).friend)) }, run: func(t *thought) {
 		if p := t.player(t.m.Nature.(*Dolphin).friend); p != nil {
@@ -479,7 +476,6 @@ func dolphinPlays(rank int8) goal {
 		if math.IsInf(best, 1) {
 			return false
 		}
-		t.m.mind.retry = 0
 		t.plan(deed{do: seaPlays, name: "minecraft:entity.dolphin.play"})
 		return true
 	}, stay: func(t *thought) bool {

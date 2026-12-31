@@ -172,7 +172,7 @@ func (s *Entities) wrap(e *entity.Entity, x *Projectile) {
 	if slot := s.Types.Of(e.Type, "Arrow", "ID_EFFECT_COLOR"); slot != entity.NoSlot {
 		color := int32(-1)
 		if effects, tint := s.potionIn(x.Item, 1); len(effects) > 0 {
-			color = tint
+			color = int32(uint32(tint) | arrowTint)
 		}
 		e.SetInt(slot, color)
 	}
@@ -273,9 +273,6 @@ func shootsArrow(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 		Kind: s.known.arrow, By: e, Weapon: m.Gear[MainHand], At: at, Way: way, Force: 1.6, Spread: float32(14 - 4*level),
 		Damage: float64(d.n)*2 + level*0.11 + (s.rand.Float64()-s.rand.Float64())*0.57425,
 	}
-	if m.Fire > 0 {
-		shot.Fire = fireOnHit
-	}
 	arrow := s.one("minecraft:arrow")
 	if off := m.Gear[OffHand]; off.Count > 0 && s.data.Tagged(itemTypes, "minecraft:arrows", off.Item) {
 		arrow = off.WithCount(1)
@@ -337,11 +334,17 @@ func (s *Entities) ThrowItem(p *Player, off bool) bool {
 	return true
 }
 
-// use takes one item out of a slot, unless a listener has put something else there.
-func (p *Player) use(slot int, was item.Stack) {
-	if st := p.Inventory.Get(slot); !p.Abilities.Instabuild && st.Count > 0 && st.Item == was.Item {
-		p.Inventory.Set(slot, shrunk(st))
+// use takes one item out of a slot. It is false when a listener has put something else there, or nothing.
+func (p *Player) use(slot int, was item.Stack) bool {
+	if p.Abilities.Instabuild {
+		return true
 	}
+	st := p.Inventory.Get(slot)
+	if st.Count <= 0 || st.Item != was.Item {
+		return false
+	}
+	p.Inventory.Set(slot, shrunk(st))
+	return true
 }
 
 func (p *Player) slot(off bool) int {
@@ -439,7 +442,7 @@ func (s *Entities) collect(p *Player, e *entity.Entity, x *Projectile) {
 			return
 		}
 		st, ok := s.env.Listener.Taking(p, e, x.Item, max(x.Item.Count-p.room(s, x.Item), 0))
-		if !ok || !alive(e) || !alive(p.Entity) || p.Dead() || p.Inventory.Give(st, p.Held).Count > 0 {
+		if !ok || !alive(e) || p.gone() || p.room(s, st) < st.Count || p.Inventory.Give(st, p.Held).Count > 0 {
 			return
 		}
 	}
@@ -618,6 +621,9 @@ func (s *Entities) loadProjectile(e *entity.Entity, c *nbt.Compound) {
 	if x.flight.arrow {
 		name = "item"
 		x.Damage, x.Pickup, x.life = decimal(c, "damage", arrowDamage), Pickup(min(max(number(c, "pickup", 0), 0), int32(CreativeOnly))), number(c, "life", 0)
+		if x.flight.kept {
+			x.Damage = tridentDamage // whatever is noted
+		}
 		x.stuck, _ = c.Bool("inGround")
 		x.dealt, _ = c.Bool("DealtDamage")
 		x.Crit, _ = c.Bool("crit")

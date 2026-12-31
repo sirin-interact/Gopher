@@ -71,10 +71,7 @@ func thanking() villagerPart {
 func bringsGift(rank int8, pace float64) goal {
 	hero := func(t *thought) *Player { return t.player(t.villager().thanks.goes) }
 	goes := func(t *thought) bool { return hero(t) != nil }
-	return goal{rank: rank, uses: walks, begin: func(t *thought) bool {
-		t.m.mind.retry = 0
-		return goes(t)
-	}, stay: goes, run: func(t *thought) { t.chase(hero(t).Entity, pace, 1) }, end: halts}
+	return goal{rank: rank, uses: walks, begin: goes, stay: goes, run: func(t *thought) { t.chase(hero(t).Entity, pace, 1) }, end: halts}
 }
 
 // guest returns the closest player that a villager sees, a hero before all others, or 0.

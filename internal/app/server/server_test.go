@@ -543,8 +543,13 @@ func TestCrash(t *testing.T) {
 				r.Engine().AddSerial(systemFunc{"redstone", func(*tick.Tick) { panic("no such block") }})
 			})
 			r.wantCode(ExitCrashed)
+			// What players take along or leave behind when they go is saved after that, too.
 			for _, step := range []string{"disable", "host closed", "refuse logins", "save players", "save worlds", "close worlds", "save level.dat", "release lock"} {
-				if r.count(step) != 1 {
+				want := 1
+				if strings.HasPrefix(step, "save ") && step != "save level.dat" {
+					want = 2
+				}
+				if r.count(step) != want {
 					t.Errorf("%q ran %d times\njournal: %q", step, r.count(step), r.list())
 				}
 			}
@@ -568,7 +573,7 @@ func TestCrashDuringShutdownStillSaves(t *testing.T) {
 	r.Stop(Command)
 	r.wantCode(ExitCrashed)
 	r.wantLockReleased()
-	if r.count("save worlds") != 2 {
+	if r.count("save worlds") != 3 {
 		t.Errorf("journal: %q", r.list())
 	}
 }
@@ -582,7 +587,7 @@ func TestCrashInsideAHandlerLeavesThePluginsAlone(t *testing.T) {
 	})
 	r.Engine().Post(func() { r.Plugins().Fire(&blockBreak{kind: breakKind}) })
 	r.wantCode(ExitCrashed)
-	if r.count("disable") != 0 || r.count("save worlds") != 1 {
+	if r.count("disable") != 0 || r.count("save worlds") != 2 {
 		t.Errorf("journal: %q", r.list())
 	}
 	r.wantLockReleased()
@@ -592,7 +597,7 @@ func TestCrashThatCannotSaveStillEnds(t *testing.T) {
 	r := newRig(t, nil)
 	r.limits.crash = 50 * time.Millisecond
 	var broken sync.Mutex
-	r.players.onSave = broken.Lock
+	r.players.onSave = func() { broken.Lock(); broken.Unlock() }
 	r.runUntilDone()
 	r.onTick(func() {
 		r.Engine().AddSerial(systemFunc{"players", func(*tick.Tick) {

@@ -26,6 +26,7 @@ type anvil struct {
 	window *Window
 	in     *inventory.Inventory
 	name   string
+	naming bool // is all that it does, so that the second item stays
 	rev    uint64
 	ready  bool
 }
@@ -44,7 +45,11 @@ func (a *anvil) Take() item.Stack {
 	}
 	a.ready = false
 	a.in.Take(0, math.MaxInt32)
-	a.in.Take(1, max(a.Materials, 0))
+	if a.Materials > 0 {
+		a.in.Take(1, a.Materials)
+	} else if !a.naming { // only a listener has made something of both
+		a.in.Take(1, math.MaxInt32)
+	}
 	if !a.screen.player.Creative() {
 		a.screen.player.AddLevels(-a.Cost)
 	}
@@ -61,6 +66,7 @@ func (a *anvil) refresh() {
 	if a.ready && a.rev == a.in.Rev() {
 		return
 	}
+	a.naming = false
 	a.Made, a.Cost, a.Materials = a.combine(a.in.Get(0), a.in.Get(1))
 	a.rev, a.ready = a.in.Rev(), true
 	if l := a.screen.listener; l != nil {
@@ -110,7 +116,7 @@ func (a *anvil) combine(left, right item.Stack) (made item.Stack, cost, material
 	penalty := c.Int(left, c.Types.RepairCost)
 	cost = int32(min(int64(penalty)+int64(c.Int(right, c.Types.RepairCost))+int64(fee), math.MaxInt32))
 	if fee == naming {
-		cost, materials = min(cost, a.Most-1), 0
+		cost, materials, a.naming = min(cost, a.Most-1), 0, true
 	}
 	if cost >= a.Most && !a.screen.player.Creative() {
 		return item.Stack{}, cost, 0

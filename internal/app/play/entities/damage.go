@@ -51,6 +51,8 @@ type Source struct {
 	At     *geom.Vec3     // where it came from without an entity
 
 	Critical bool // by a player who falls, or an arrow of a bow that was drawn to the end
+	alone    bool // nobody has shot what hit, so it is to blame itself
+	late     bool // while an earlier hit still protected from it, so that no mob cries out, unless a command kills it
 }
 
 // Damage returns a source without anybody to blame.
@@ -346,7 +348,7 @@ func (s *Entities) hurtLiving(e *entity.Entity, l *Living, src Source, amount fl
 	}
 	amount = countable(amount)
 	fresh := l.pause <= l.MostPause()/2 || h.ignoresCooldown // later only the difference to a harder hit counts
-	hit := Hit{Source: src, Amount: amount, layering: layering{of: s, victim: e, about: h, base: harm.Dealt, cold: cold, helmet: helmet, last: amount}}
+	hit := Hit{Source: src, Amount: amount, layering: layering{of: s, victim: e, about: h, fresh: fresh, base: harm.Dealt, cold: cold, helmet: helmet, last: amount}}
 	if !fresh {
 		if amount <= l.lastHurt {
 			if helmet {
@@ -378,9 +380,12 @@ func (s *Entities) hurtLiving(e *entity.Entity, l *Living, src Source, amount fl
 	if hit.guarded {
 		blocked := hit.Amount - layers.Until(LayerShield)
 		if p, ok := e.Logic.(*Player); ok && p.Blocking() { // a listener may have lowered the shield
-			s.blocks(p, &src, hit.Amount, blocked)
+			s.blocks(p, &src, hit.Amount, blocked, fresh)
 		}
 		if blocked >= hit.Amount {
+			if at, ok := src.position(); ok && fresh && !h.noKnockback {
+				s.staggers(e, src.By, at)
+			}
 			if l.lastHurt = 0; alive(e) && s.roomOf(e).set.QuickShields {
 				l.pause = before
 			}
@@ -422,13 +427,13 @@ func (s *Entities) hurtLiving(e *entity.Entity, l *Living, src Source, amount fl
 	s.smarts(e, l)
 	s.noise(e, noise.Hurt)
 	ends := l.Dead()
-	if s.wounded(e, &hit); fresh && alive(e) {
-		s.showHit(e, l, &src, h)
+	if s.wounded(e, &hit); alive(e) && !hit.Unseen {
+		s.tells(e, l, &hit)
 	}
 	if !alive(e) || l.Dead() && !ends {
 		return true // what the hit has set off has ended it already
 	}
-	if l.Dead() && !s.savedByTotem(e, l, h) {
+	if src.late = !fresh && src.Type != s.Damage(Killed).Type; l.Dead() && !s.savedByTotem(e, l, h) {
 		s.die(s.followed(e), l, src)
 	} else if fresh {
 		s.cry(e, src.Type)
@@ -460,7 +465,8 @@ func (s *Entities) takeHealth(e *entity.Entity, l *Living, src *Source, h *hurt,
 	if left == 0 {
 		return
 	}
-	if p, ok := s.playerOf(src.By); ok && s.striking && min(left, l.Health) > 2 {
+	m, _ := e.Logic.(*Mob)
+	if p, ok := s.playerOf(src.By); ok && s.striking && min(left, l.Health) > 2 && (m == nil || m.Limb() < 0) {
 		s.spray(p.Entity, e, "minecraft:damage_indicator", int32(min(left, l.Health)/2), [3]float32{0.1, 0, 0.1}, 0.2)
 	}
 	if p, ok := e.Logic.(*Player); ok {
@@ -505,13 +511,23 @@ func weaponOf(src *Source) item.Stack {
 	return item.Stack{}
 }
 
+// tells shows a hit to everybody, unless it is the rest of a harder one or they know already.
+func (s *Entities) tells(e *entity.Entity, l *Living, h *Hit) {
+	if h.fresh {
+		h.fresh = false
+		s.showHit(e, l, &h.Source, h.about)
+	}
+}
+
 func (s *Entities) showHit(e *entity.Entity, l *Living, src *Source, h *hurt) {
 	m := out.Hurt{ID: int32(e.ID), Type: src.Type, Cause: -1, Direct: -1, At: src.At}
 	if src.By != nil {
 		m.Cause, m.Direct = int32(src.By.ID), int32(src.By.ID)
 	}
 	if src.Direct != nil {
-		m.Direct = int32(src.Direct.ID)
+		if m.Direct = int32(src.Direct.ID); src.alone {
+			m.Cause = m.Direct
+		}
 	}
 	s.show(e, &m)
 	if h.noKnockback {
@@ -569,8 +585,17 @@ func (s *Entities) paceOf(e *entity.Entity) geom.Vec3 {
 			went = p.pace.Y
 		}
 	}
-	v.Y = (went - fallSpeed) * airDrag
-	return v
+	return geom.Vec3{X: p.sway.vel.X, Y: (went - fallSpeed) * airDrag, Z: p.sway.vel.Z}
+}
+
+// slipUnder returns the friction of what a being stands on.
+func (s *Entities) slipUnder(e *entity.Entity) float64 {
+	feet := e.Body.Pos
+	feet.Y -= footing
+	if below, ok := s.Level(e).Blocks.Get(blockAt(feet)); ok {
+		return float64(s.data.BlockOf(below).Friction)
+	}
+	return 1
 }
 
 // hurl pushes a being. A player that is hit during a tick has slowed down once before its client hears of it, unlike one that
@@ -591,11 +616,7 @@ func (s *Entities) hurl(e *entity.Entity, v geom.Vec3) {
 	}
 	drag := flatDrag
 	if e.Body.OnGround {
-		feet := e.Body.Pos
-		feet.Y -= footing
-		if below, ok := s.Level(e).Blocks.Get(blockAt(feet)); ok {
-			drag *= float64(s.data.BlockOf(below).Friction)
-		}
+		drag *= s.slipUnder(e)
 	}
 	s.setVelocity(e, v, geom.Vec3{X: v.X * drag, Y: (v.Y - fallSpeed) * airDrag, Z: v.Z * drag})
 }

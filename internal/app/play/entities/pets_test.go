@@ -385,6 +385,7 @@ func TestPetsWaitUntilTheirOwnerIsSafe(t *testing.T) {
 		} {
 			beside(1)
 			b.hurts(p.Entity, z, 1)
+			b.setPlace(e, geom.Vec3{X: 1.5, Y: 64, Z: 0.5}, geom.Rot{}) // it may have walked away
 			b.Interact(p, e, Touch{})
 			b.pass(20)
 			equal(t, "sits while the zombie is there", b.sits(e), false)
@@ -3015,7 +3016,7 @@ func TestPetsDoNotAllocate(t *testing.T) {
 				}
 			}
 		}
-		for range 200 {
+		for range 600 {
 			round()
 		}
 		slept := false

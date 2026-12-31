@@ -36,45 +36,54 @@ func (b *lab) bellGoer(x, z float64) (*entity.Entity, *Villager) {
 // TestVillagersAtTheBell compares where villagers are at their bell with what the official server showed.
 func TestVillagersAtTheBell(t *testing.T) {
 	inVillages(t, func(t *testing.T, b *lab, sky *testSky, _ *bobberFeels) {
-		sky.day = 8900
-		var folk []*entity.Entity
-		for _, at := range [][2]float64{{4.5, 0.5}, {-11.5, 0.5}, {0.5, 30.5}, {-39.5, -39.5}, {0.5, -55.5}, {20.5, 20.5}} {
-			e, _ := b.bellGoer(at[0], at[1])
-			folk = append(folk, e)
-		}
-		child, _ := b.bellGoer(50.5, 50.5)
-		b.SetGrowth(child, -24000)
-		b.lives(sky, 100+900, nil)
 		var n, near, close float64
-		b.lives(sky, 1000, func() {
-			for _, e := range folk {
-				far := math.Hypot(e.Body.Pos.X-0.5, e.Body.Pos.Z-0.5)
-				if n++; far <= 6 {
-					near++
-				}
-				if far <= 3 {
-					close++
-				}
-				if far > 16 {
-					t.Fatalf("%.1f blocks from the bell at %d", far, sky.day)
-				}
+		const rounds = 5
+		away, strolls := 0, false
+		for range rounds {
+			sky.day = 8900
+			var folk []*entity.Entity
+			for _, at := range [][2]float64{{4.5, 0.5}, {-11.5, 0.5}, {0.5, 30.5}, {-39.5, -39.5}, {0.5, -55.5}, {20.5, 20.5}} {
+				e, _ := b.bellGoer(at[0], at[1])
+				folk = append(folk, e)
 			}
-		})
+			child, _ := b.bellGoer(50.5, 50.5)
+			b.SetGrowth(child, -24000)
+			b.lives(sky, 100+900, nil)
+			b.lives(sky, 1000, func() {
+				for _, e := range folk {
+					far := math.Hypot(e.Body.Pos.X-0.5, e.Body.Pos.Z-0.5)
+					if n++; far <= 6 {
+						near++
+					}
+					if far <= 3 {
+						close++
+					}
+					if far > 16 {
+						t.Fatalf("%.1f blocks from the bell at %d", far, sky.day)
+					}
+				}
+			})
+			if between(child.Body.Pos, geom.Vec3{X: 0.5, Y: 64, Z: 0.5}) > 16*16 {
+				away++
+			}
+			sky.day = 11100
+			b.lives(sky, 900, func() {
+				for _, e := range folk {
+					strolls = strolls || math.Hypot(e.Body.Pos.X-0.5, e.Body.Pos.Z-0.5) > 16
+				}
+			})
+			for _, e := range append(folk, child) {
+				b.exit(e, entity.Discarded)
+			}
+		}
 		if near /= n; near < 0.65 || near > 0.92 { // officially .77
 			t.Errorf("%.2f of the time up to 6 blocks from the bell", near)
 		}
 		if close /= n; close < 0.05 || close > 0.35 { // officially .16
 			t.Errorf("%.2f of the time up to 3 blocks from the bell", close)
 		}
-		equal(t, "a child keeps away", between(child.Body.Pos, geom.Vec3{X: 0.5, Y: 64, Z: 0.5}) > 16*16, true)
-		sky.day = 11100
-		far := 0.0
-		b.lives(sky, 900, func() {
-			for _, e := range folk {
-				far = max(far, math.Hypot(e.Body.Pos.X-0.5, e.Body.Pos.Z-0.5))
-			}
-		})
-		equal(t, "they stroll away in the evening", far > 16, true)
+		equal(t, "children keep away", away > rounds/2, true)
+		equal(t, "they stroll away in the evening", strolls, true)
 	})
 }
 

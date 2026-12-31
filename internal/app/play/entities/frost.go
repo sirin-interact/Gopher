@@ -80,8 +80,12 @@ func chills(s *Entities, e *entity.Entity, m *Mob, d *deed) { s.chill(e, &m.Livi
 
 // melts lets a burning being fall through powder snow, which puts out its fire.
 func (s *Entities) melts(e *entity.Entity, at geom.BlockPos) {
-	if _, ok := e.Logic.(*Player); ok || s.rule(s.Level(e), "minecraft:mob_griefing") {
-		s.change(e, at, 0)
+	if _, ok := e.Logic.(*Player); !ok && !s.rule(s.Level(e), "minecraft:mob_griefing") {
+		return
+	}
+	l := s.Level(e)
+	if snow, _ := l.Blocks.Get(at); s.change(e, at, 0) {
+		s.happen(l, at, "PARTICLES_AND_SOUND_DESTROY_BLOCK", int32(snow))
 	}
 }
 

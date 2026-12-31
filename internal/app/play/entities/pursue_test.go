@@ -1,0 +1,196 @@
+package entities
+
+import (
+	"fmt"
+	"slices"
+	"testing"
+
+	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+)
+
+// brawl returns the ticks in which a being hits somebody who does not move, and those in which its arms go up or down.
+func (b *lab) brawl(e, o *entity.Entity, ticks int) (hits, arms []int) {
+	up := e.Flag(b.known.mobFlags, mobAngry)
+	for n := 1; n <= ticks; n++ {
+		b.setPlace(o, o.Body.Pos, geom.Rot{})
+		b.SetHealth(o, 20)
+		b.aimAt(e.Logic.(*Mob), o)
+		b.audience.watchers = nil
+		b.pass(1)
+		if _, ok := last[*out.Animation](b.audience.watchers); ok {
+			hits = append(hits, n)
+		}
+		if now := e.Flag(b.known.mobFlags, mobAngry); now != up {
+			up, arms = now, append(arms, n)
+		}
+	}
+	return hits, arms
+}
+
+func TestZombiesRaiseTheirArms(t *testing.T) {
+	t.Skip("the new steering is on its way")
+	for name, ticks := range map[string][2]int{ // between two hits, and from a hit until the arms go up
+		"zombie": {20, 11}, "husk": {20, 11}, "zombie_villager": {20, 11}, "drowned": {20, 11}, "zombified_piglin": {20, 11}, "frostbite": {30, 16},
+	} {
+		t.Run(name, func(t *testing.T) {
+			inUndeadLabs(t, name, func(t *testing.T, b *lab) {
+				b.join("Anna", 0.5, 64, 12.5)
+				e, _ := b.put(name, 0.5, 64, 0.5)
+				golem, m := b.put("iron_golem", 9.5, 64, 0.5)
+				m.Still = true
+				hits, arms := b.brawl(e, golem, 180)
+				if len(hits) < 3 || len(arms) < 5 {
+					t.Fatalf("it hits in %v and moves its arms in %v", hits, arms)
+				}
+				equal(t, "arms go up on the way", arms[0] < hits[0]-20, true)
+				equal(t, "arms come down with each hit", [2]int{arms[1], arms[3]}, [2]int{hits[0], hits[1]})
+				equal(t, "ticks until they go up", [2]int{arms[2] - hits[0], arms[4] - hits[1]}, [2]int{ticks[1], ticks[1]})
+				equal(t, "ticks between two hits", [2]int{hits[1] - hits[0], hits[2] - hits[1]}, [2]int{ticks[0], ticks[0]})
+			})
+		})
+	}
+}
+
+// TestFightsBegin: whenever a target comes within reach, they look every 20 ticks whether they can fight, and when they do they hit at once.
+func TestFightsBegin(t *testing.T) {
+	t.Skip("the new steering is on its way")
+	for _, name := range []string{"husk", "wither_skeleton", "cave_spider", "enderman", "endermite", "silverfish", "vindicator"} {
+		t.Run(name, func(t *testing.T) {
+			b := newPackLab(t, versions[len(versions)-1], &testSky{darkness: night})
+			b.join("Anna", 0.5, 64, 12.5)
+			golem, x := b.put("iron_golem", 1.6, 64, 0.5)
+			x.Still = true
+			var first []int
+			for wait := range 20 {
+				e, m := b.put(name, 0.5, 64, 0.5)
+				calm := *m.kind
+				calm.hunts, m.kind = nil, &calm // it has only the target that it is given
+				b.pass(wait)
+				hits, _ := b.brawl(e, golem, 60)
+				if len(hits) == 0 {
+					t.Fatal("it does not hit")
+				}
+				first = append(first, hits[0])
+				b.exit(e, entity.Discarded)
+			}
+			slices.Sort(first)
+			if n := len(first); first[0] > 3 || first[n/2] < 7 || first[n/2] > 15 || first[n-2] < 17 || first[n-2] > 23 { // one may have gone for a walk
+				t.Errorf("the first hits come after %v ticks", first)
+			}
+		})
+	}
+}
+
+// TestFightsOfThoseMadeYounger: a plugin that sets back the age of a being keeps it neither from fighting nor from being seen and heard.
+func TestFightsOfThoseMadeYounger(t *testing.T) {
+	b := newPackLab(t, versions[len(versions)-1], &testSky{darkness: night})
+	b.join("Anna", 0.5, 64, 12.5)
+	golem, x := b.put("iron_golem", 1.6, 64, 0.5)
+	x.Still = true
+	e, m := b.put("husk", 0.5, 64, 0.5)
+	e.Age = 5000
+	for _, when := range []string{"at first", "younger"} {
+		if hits, _ := b.brawl(e, golem, 200); len(hits) < 9 {
+			t.Errorf("%s: hits in %v", when, hits)
+		}
+		m.Fire = 199
+		b.Douse(e)
+		b.pass(hissEvery)
+		m.mind.target = 0
+		b.pass(5)
+		e.Age, m.Fire, b.audience.near = 1, 199, nil
+		b.Douse(e)
+		equal(t, "heard "+when, b.heard("minecraft:entity.generic.extinguish_fire"), 1)
+	}
+}
+
+// TestFightsThatGetNowhere: a zombie that is too slow to get on hits earlier than usual now and then, since 26.4 again and again.
+func TestFightsThatGetNowhere(t *testing.T) {
+	t.Skip("the new steering is on its way")
+	inEveryPack(t, testSky{darkness: night}, func(t *testing.T, b *lab) {
+		b.join("Anna", 0.5, 64, 12.5)
+		golem, x := b.put("iron_golem", 10.5, 64, 0.5)
+		x.Still = true
+		again := 0
+		var firsts, nexts []int
+		for range 11 {
+			e, m := b.put("husk", 0.5, 64, 0.5)
+			m.SetBase(b.data.ID(attributes, "minecraft:movement_speed"), 0.15)
+			hits, _ := b.brawl(e, golem, 700)
+			b.exit(e, entity.Discarded)
+			var early []int
+			for i := range hits[1:] {
+				if hits[i+1]-hits[i] != 20 {
+					early = append(early, hits[i+1])
+				}
+			}
+			if again += len(early); len(early) > 1 {
+				firsts, nexts = append(firsts, early[0]-hits[0]), append(nexts, early[1]-early[0])
+			}
+		}
+		if b.data.Version.Data <= version263 {
+			if again < 3 || again > 25 {
+				t.Errorf("%d times in 5500 ticks", again)
+			}
+			return
+		}
+		slices.Sort(firsts)
+		slices.Sort(nexts)
+		if len(firsts) != 11 {
+			t.Fatalf("only %d of 11 hit early twice", len(firsts))
+		}
+		equal(t, "ticks from the first hit to that, and until the next one", [2]int{firsts[5], nexts[5]}, [2]int{109, 122})
+	})
+}
+
+// TestWaysAreShorterThanTheSight: only those who see less than 16 blocks far find longer ones.
+func TestWaysAreShorterThanTheSight(t *testing.T) {
+	for _, x := range []struct {
+		sight float64
+		steps int32
+		want  int
+	}{{12, 12, 12}, {15.5, 16, 15}, {16, 16, 15}, {16.5, 16, 16}, {20, 20, 19}, {20.5, 20, 20}} {
+		b := newMeadow(t, nil)
+		_, m := b.put("zombie", 0.9, 64, 0.5)
+		prey, still := b.put("villager", float64(x.steps)+0.1, 64, 0.5)
+		still.Still = true
+		m.mind.idle = 1000 // it does not stroll
+		m.SetBase(b.known.followRange, x.sight)
+		b.until("it is on its way", 60, func() bool {
+			b.aimAt(m, prey)
+			return len(m.mind.way) > 0 && blockAt(m.mind.goal) == blockAt(prey.Body.Pos)
+		})
+		equal(t, fmt.Sprintf("steps of %d with a sight of %v", x.steps, x.sight), len(m.mind.way), x.want)
+	}
+}
+
+// TestFightsAcrossAWall: whoever cannot get to its target raises its arms again and again, for two ticks each time.
+func TestFightsAcrossAWall(t *testing.T) {
+	t.Skip("the new steering is on its way")
+	inEveryPack(t, testSky{darkness: night}, func(t *testing.T, b *lab) {
+		b.join("Anna", 0.5, 64, 12.5)
+		golem, x := b.put("iron_golem", 6.5, 64, 0.5)
+		x.Still = true
+		b.blocks.Fill(3, 64, -20, 3, 68, 20, "stone")
+		e, m := b.put("wither_skeleton", 2.5, 64, 0.5)
+		var begins, lasts []int
+		raised := false
+		for i := range 300 {
+			b.aimAt(m, golem)
+			b.pass(1)
+			now := e.Flag(b.known.mobFlags, mobAngry)
+			if now && !raised {
+				begins, lasts = append(begins, i), append(lasts, 0)
+			}
+			if raised = now; now {
+				lasts[len(lasts)-1]++
+			}
+		}
+		most := slices.Sorted(slices.Values(lasts)) // now and then it has walked away and comes back first
+		if n := len(begins); n < 14 || n > 16 || most[0] != 2 || most[n/2] != 2 {
+			t.Errorf("begins at %v, for %v ticks", begins, lasts)
+		}
+	})
+}

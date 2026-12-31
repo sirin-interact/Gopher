@@ -61,6 +61,9 @@ type mind struct {
 	aiming, sighted, strafe                     int32
 	around, back                                bool
 
+	pursuit pursuit
+	muses   uint64 // tick until which a ravager that has given up its way goes after nobody
+
 	stomps stomping
 
 	door     geom.BlockPos // that it has opened
@@ -379,6 +382,7 @@ func (t *thought) halt() {
 
 const (
 	visitsPerBlock = 16
+	leastLimit     = 16 // blocks that ways may be long even for those who see less far
 	deepest        = 16 // blocks below a goal in the air at which its ground is looked for
 	mostDrop       = 3
 )
@@ -410,7 +414,8 @@ func queue(list []*entity.Entity) int32 {
 			places += int(m.mind.toll)
 		}
 	}
-	return int32(min(1+places/(2*chunkPlaces), mostTurns)) // each one thinks in every second tick
+	const most = 2 * chunkPlaces                         // each one thinks in every second tick
+	return int32(min(1+(places+most-1)/most, mostTurns)) // as soon as one has to wait, or it would always be the same one
 }
 
 // mayLook reports whether a being may look for a way now. Lots decide when many want to, the same on any worker.
@@ -503,7 +508,7 @@ func (t *thought) finds(to geom.Vec3, pace float64, reach int32) bool {
 	var found bool
 	goal := f.Ground(blockAt(geom.Vec3{X: to.X - corner.X, Y: to.Y, Z: to.Z - corner.Z}), deepest)
 	before := f.Looked
-	m.way, found = f.Find(m.way, who, from, goal, reach, float32(limit), int(limit*visitsPerBlock))
+	m.way, found = f.Find(m.way, who, from, goal, reach, float32(max(limit, leastLimit)), int(limit*visitsPerBlock))
 	m.toll = int32(f.Looked - before)
 	t.w.toll = m.toll
 	m.origin, m.from, m.slow, m.goal, m.since, t.looked = b.Pos, blockAt(b.Pos), 0, to, t.w.s.clock, true
@@ -545,9 +550,9 @@ func (t *thought) follow() {
 		if m.at++; !t.walking() {
 			return
 		}
-		at = center(m.way[m.at])
+		at, m.origin, m.slow = center(m.way[m.at]), b.Pos, 0
 	}
-	if m.slow++; m.slow >= restCheck {
+	if m.slow++; m.slow > restCheck {
 		pace := t.headway()
 		if between(b.Pos, m.origin) < pace*pace*restCheck*restCheck/16 {
 			t.halt()
