@@ -265,7 +265,7 @@ func TestEndermen(t *testing.T) {
 	b.SetMode(p, Creative)
 	x := m.Nature.(*Enderman)
 	for i := range int32(24) {
-		b.blocks.Fill(4*i-48, 64, -48, 4*i-48, 64, 48, "dirt")
+		b.blocks.Fill(4*i-48, 64, -48, 4*i-48, 65, 48, "dirt")
 	}
 	back := func() {
 		if between(e.Body.Pos, geom.Vec3{Y: 64}) > 20*20 { // farther away from her it soon stands still

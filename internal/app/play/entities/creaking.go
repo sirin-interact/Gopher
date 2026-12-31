@@ -19,16 +19,16 @@ import (
 const (
 	creakingWakesAt = 12.0 // blocks to a player who looks at it
 	creakingSeen    = 32.0 // blocks from which a look holds it
+	creakingShins   = 0.5  // blocks above its feet
 	creakingGlance  = 0.5  // cosine of the angle between a look and the way to it
-	creakingPause   = 40   // ticks between two blows
-	creakingBored   = 20   // ticks between two looks whether anybody is left
+	creakingPause   = 41   // ticks between two blows
+	creakingLooks   = 20   // ticks between two looks for players
 
 	creakingStrays   = 32.0          // blocks from its heart from which it turns back
 	creakingLost     = 34.0          // blocks from its heart from which it falls apart
 	creakingCrumbles = 46            // ticks
 	creakingSqueezed = 5 * perSecond // ticks in the place of a player that it stands
-	creakingSways    = 5 * perSecond // ticks between two hits that its heart feels
-	creakingWeb      = 0.5           // speed below which cobwebs hold it, which bushes and snow do not
+	creakingSways    = 8             // ticks between two hits that it feels
 	creakingSide     = 16            // blocks from its heart where it appears
 	creakingUp       = 8             // the same upwards
 	creakingTries    = 5             // columns
@@ -69,10 +69,13 @@ type Creaking struct {
 	still   bool  // the same in the last tick
 	crumbs  int32 // ticks until it has fallen apart, once somebody has broken its heart
 	stuck   int32 // ticks in the place of a player
-	swayed  int32 // its age from which on its heart feels a hit again
+	swayed  int32 // its age from which on it feels a hit again
 	checked int32 // one more than its age when it was looked for the two below
 	held    bool  // by the look of somebody
-	noticed bool  // by somebody close by
+	noticed bool  // by somebody close by, who wakes it
+	waker   entity.ID
+	alone   bool        // nobody whom it knows is left
+	knows   []entity.ID // players around when it last looked for them
 }
 
 // resinous are blocks with hearts.
@@ -96,24 +99,31 @@ func (x *Creaking) save(_ *Entities, c *nbt.Compound) {
 }
 
 func (x *Creaking) show(s *Entities, e *entity.Entity) {
-	s.mark(e, "Creaking", "CAN_MOVE", !x.stiff)
-	s.mark(e, "Creaking", "IS_ACTIVE", x.awake)
-	s.mark(e, "Creaking", "IS_TEARING_DOWN", x.crumbs > 0)
+	if slot := s.Types.Of(e.Type, "Creaking", "CAN_MOVE"); x.stiff || int(slot) < len(e.Meta) && e.Meta[slot] != nil { // clients let it move at first
+		e.Set(slot, !x.stiff)
+	}
+	e.Switch(s.Types.Of(e.Type, "Creaking", "IS_ACTIVE"), x.awake)
+	e.Switch(s.Types.Of(e.Type, "Creaking", "IS_TEARING_DOWN"), x.crumbs > 0)
 	if x.Home != nil {
 		s.mark(e, "Creaking", "HOME_POS", x.Home)
 	}
 }
 
 func creaking() *species {
-	awake := func(t *thought) bool { return t.m.Nature.(*Creaking).awake }
 	k := &species{
-		hunts: []goal{huntsPlayers(1, awake)},
-		goals: []goal{creakingFreezes(0), staysAfloat(1), creakingReturns(1), creakingFights(2), stroll(5, 0.3)},
+		hunts: []goal{creakingHunts(1)},
+		goals: []goal{creakingFreezes(0), staysAfloat(1), creakingReturns(1), creakingFights(2), strolls(5, 0.3, 2*strollOdds)},
 		costs: path.Plain, act: creakingLives, voice: "creaking", calls: 80, prowls: true,
-		nature: func() nature { return &Creaking{} }, hooks: hooks{keen: true},
+		nature: func() nature { return &Creaking{} }, hooks: hooks{keen: true, alert: true},
 	}
-	for _, kind := range [...]path.Kind{path.Fire, path.Thorns, path.Snow, path.Lava, path.NearFire, path.NearThorns} {
-		k.costs[kind] = 0
+	k.costs[path.Snow] = 0
+	rooted := k.costs // for those that have a heart
+	rooted[path.Fire], rooted[path.NearFire] = 0, 0
+	k.tolls = func(m *Mob) *path.Costs {
+		if m.Nature.(*Creaking).Home != nil {
+			return &rooted
+		}
+		return &k.costs
 	}
 	k.stays = func(m *Mob) bool { return m.Nature.(*Creaking).Home != nil }
 	k.spares = func(t *thought, o *entity.Entity) bool {
@@ -126,7 +136,7 @@ func creaking() *species {
 		switch {
 		case sound == "hurt":
 			return "minecraft:entity.hostile.hurt", 1, 1
-		case sound == "ambient" && !x.awake:
+		case sound == "ambient" && x.awake:
 			return "", 0, 0
 		case sound == "death" && x.crumbs > 0:
 			sound = "twitch"
@@ -136,37 +146,54 @@ func creaking() *species {
 	return k
 }
 
-// creakingHeld reports whether a creaking may not move now. Players are asked once in a tick, their looks first.
+// creakingHeld reports whether a creaking may not move now. Players are asked once in a tick. One that sleeps wakes up when somebody close
+// by looks at it, whatever that one wears, and only one that is awake minds looks from farther away.
 func (t *thought) creakingHeld() bool {
 	x := t.m.Nature.(*Creaking)
 	if x.checked == t.e.Age+1 {
 		return x.held
 	}
 	x.checked, x.held, x.noticed = t.e.Age+1, false, false
-	eyes := t.b.Pos
-	eyes.Y += float64(t.m.eyes)
+	if (t.e.Age+int32(t.e.ID))%creakingLooks == 0 {
+		x.knows = x.knows[:0]
+		for _, p := range t.w.room.players {
+			if between(p.Body.Pos, t.b.Pos) <= creakingSeen*creakingSeen {
+				x.knows = append(x.knows, p.ID)
+			}
+		}
+	}
+	if x.alone = t.e.Age > 0; !x.alone {
+		return false
+	}
 	for _, p := range t.w.room.players {
-		far := between(p.Body.Pos, t.b.Pos)
-		near := far <= creakingWakesAt*creakingWakesAt
-		if x.held && (x.noticed || !near) { // another look changes nothing
+		if p.Dead() || p.Mode != Survival && p.Mode != Adventure || !slices.Contains(x.knows, p.ID) {
 			continue
 		}
-		if p.Dead() || p.Mode != Survival && p.Mode != Adventure || far > creakingSeen*creakingSeen || !t.w.s.creakingSeenBy(p, eyes) || !t.creakingShows(p) {
+		x.alone = false
+		if head := p.Gear[Head]; x.awake && head.Count > 0 && t.w.s.data.Tagged(itemTypes, "minecraft:gaze_disguise_equipment", head.Item) ||
+			!x.awake && between(p.Body.Pos, t.b.Pos) > creakingWakesAt*creakingWakesAt || !t.creakingShows(p) {
 			continue
 		}
-		x.noticed = x.noticed || near
-		head := p.Gear[Head]
-		x.held = x.held || head.Count <= 0 || !t.w.s.data.Tagged(itemTypes, "minecraft:gaze_disguise_equipment", head.Item)
+		x.held, x.noticed, x.waker = true, !x.awake, p.ID
+		break
 	}
 	return x.held
 }
 
-// creakingShows reports whether nothing hides a creaking from a player. Glass and bars do not.
-func (t *thought) creakingShows(p *Player) bool {
-	w := t.w
+// creakingShows reports whether a player looks more or less at the eyes, the middle or the feet of a creaking, and nothing hides that. Glass
+// and bars do not.
+func (t *thought) creakingShows(p *Player) (shows bool) {
+	w, from := t.w, p.Body.Pos
+	from.Y += float64(w.s.eye(p.Entity))
 	w.lucid = lucid{Blocks: w.room.Blocks, data: w.s.data}
 	w.space.Blocks = &w.lucid
-	shows := t.sees(p.Entity)
+	for _, up := range [...]float64{float64(t.m.eyes), float64(t.m.eyes) / 2, creakingShins} {
+		at := t.b.Pos
+		if at.Y += up; w.s.creakingSeenBy(p, at) && w.space.Clear(from, at) {
+			shows = true
+			break
+		}
+	}
 	w.space.Blocks = w.room.Blocks
 	return shows
 }
@@ -195,8 +222,26 @@ func creakingReturns(rank int8) goal {
 	}, stay: func(t *thought) bool { return t.walking() && strays(t) }, end: halts}
 }
 
+// creakingHunts makes a creaking hunt whoever wakes it. Later it chooses among those whom it sees.
+func creakingHunts(rank int8) goal {
+	g := huntsPlayers(rank, func(t *thought) bool { return t.m.Nature.(*Creaking).awake })
+	others := g.begin
+	g.begin = func(t *thought) bool {
+		x := t.m.Nature.(*Creaking)
+		if t.creakingHeld(); !x.noticed {
+			return others(t)
+		}
+		o := t.fair(t.w.room.ents.ByID(x.waker))
+		if o != nil {
+			t.aim(o, AtPlayer)
+		}
+		return o != nil
+	}
+	return g
+}
+
 func creakingFights(rank int8) goal {
-	g := fightsWith(rank, 1, nil, fighting{pause: creakingPause, hit: creakingStrikes})
+	g := closesIn(rank, 1, creakingPause, creakingStrikes)
 	run := g.run
 	g.run = func(t *thought) {
 		if !t.creakingHeld() {
@@ -216,21 +261,18 @@ func creakingStrikes(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 func creakingLives(t *thought) {
 	x, m := t.m.Nature.(*Creaking), t.m
 	m.Fire = min(m.Fire, 0)
-	if m.grip.X > creakingWeb {
-		m.grip = geom.Vec3{}
-	}
 	held := t.creakingHeld()
 	if held {
 		t.creakingStands(x.still)
 	}
+	switch {
+	case x.noticed:
+		t.plan(deed{do: creakingWakes, n: 1})
+	case x.awake && x.alone:
+		t.plan(deed{do: creakingWakes})
+	}
 	if x.still = held; held != x.stiff {
 		t.plan(deed{do: creakingStiffens, n: float32(switched(held))})
-	}
-	switch {
-	case x.noticed && !x.awake:
-		t.plan(deed{do: creakingWakes, n: 1})
-	case x.awake && !held && !x.noticed && t.prey() == nil && (t.e.Age+int32(t.e.ID))%creakingBored == 0 && !t.creakingNotices():
-		t.plan(deed{do: creakingWakes})
 	}
 	if x.Home == nil {
 		return
@@ -254,17 +296,6 @@ func (t *thought) creakingStands(before bool) {
 	at := plus(b.Pos, direction(geom.Rot{Yaw: b.HeadYaw, Pitch: b.Rot.Pitch}))
 	at.Y += float64(m.eyes)
 	t.lookAt(at, 0)
-}
-
-// creakingNotices reports whether there is anybody left whom a creaking could hunt.
-func (t *thought) creakingNotices() bool {
-	for _, p := range t.w.room.players {
-		reach := t.sight() * t.visible(p)
-		if between(p.Body.Pos, t.b.Pos) <= reach*reach && t.fair(p.Entity) != nil && t.sees(p.Entity) {
-			return true
-		}
-	}
-	return false
 }
 
 func (t *thought) creakingSqueezed() bool {
@@ -377,15 +408,12 @@ func (t *thought) creakingCrumbles(x *Creaking) {
 
 // creakingShrugs is its wards. Nothing but its heart can hurt a creaking that has one, but that feels some of the hits.
 func creakingShrugs(s *Entities, e *entity.Entity, m *Mob, h *Hit) bool {
-	x, about := m.Nature.(*Creaking), s.hurtOf(h.Type)
-	if about.ignoresInvulnerable {
+	x := m.Nature.(*Creaking)
+	if x.Home == nil || s.hurtOf(h.Type).ignoresInvulnerable {
 		return false
 	}
-	if x.Home == nil {
-		return about.fire || about.freezing || h.Type == s.Damage(cactus).Type || h.Type == s.Damage(berryBush).Type
-	}
 	if e.Age >= x.swayed && (h.By != nil || h.Direct != nil) {
-		x.swayed = e.Age + creakingSways
+		x.swayed, h.felt = e.Age+creakingSways, h.By != nil
 		s.emit(e, "SHAKE")
 		s.play(e, "minecraft:entity.creaking.sway", 1, s.voice(), true)
 		if f, ok := s.feeling.(resinous); ok && creakingHurtBy(h.By) {
@@ -408,13 +436,15 @@ func creakingHurtBy(by *entity.Entity) bool {
 	return isPlayer(by)
 }
 
-// creakingYields lets the weapon of a player push a creaking that it cannot hurt, but none that may not move or falls apart.
-func (s *Entities) creakingYields(e, by *entity.Entity, points float32) {
-	if m, ok := e.Logic.(*Mob); ok && !m.Dead() {
-		if x, ok := m.Nature.(*Creaking); ok && x.Home != nil && (!x.stiff || s.data.Version.Data == creakingFling) {
-			s.shove(e, by, points)
-		}
-	}
+// Rooted reports whether nothing pushes a being, because it is a creaking at which somebody looks.
+func (s *Entities) Rooted(e *entity.Entity) bool {
+	m, ok := e.Logic.(*Mob)
+	return ok && rooted(m)
+}
+
+func rooted(m *Mob) bool {
+	x, ok := m.Nature.(*Creaking)
+	return ok && x.stiff
 }
 
 // creakingStands reports whether a creaking can appear on the block below a place: on any full top but leaves, with nothing wet around it.

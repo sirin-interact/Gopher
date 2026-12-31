@@ -29,7 +29,7 @@ const (
 // tread is what one has to remember of somebody who walks where sculk listens.
 type tread struct {
 	last  geom.Vec3
-	seen  uint64 // the tick of last
+	seen  uint64 // when that was, in ticks of tickNoises
 	steps float64
 	next  float64
 	drop  float64 // blocks it has fallen
@@ -37,17 +37,19 @@ type tread struct {
 }
 
 // noise tells what a being does where it is.
-func (s *Entities) noise(e *entity.Entity, what noise.Event) {
+func (s *Entities) noise(e *entity.Entity, what noise.Event) { s.noiseAt(e, what, e.Body.Pos) }
+
+func (s *Entities) noiseAt(by *entity.Entity, what noise.Event, at geom.Vec3) {
 	if s.feeling != nil {
-		if l := s.Level(e); l != nil && s.feeling.Listens(l) {
-			s.feeling.Noise(l, what, e.Body.Pos, e, 0)
+		if l := s.Level(by); l != nil && s.feeling.Listens(l) {
+			s.feeling.Noise(l, what, at, by, 0)
 		}
 	}
 }
 
 // tickNoises listens to those who walk, swim, fall and glide, but only near what hears it.
 func (s *Entities) tickNoises(*tick.Tick) {
-	if s.feeling == nil {
+	if s.listened++; s.feeling == nil {
 		return
 	}
 	for _, r := range s.rooms {
@@ -85,7 +87,7 @@ func (s *Entities) tickNoises(*tick.Tick) {
 
 func (s *Entities) tread(r *room, e *entity.Entity, l *Living) {
 	t, b := &l.tread, &e.Body
-	was, flat, known := t.goes(b.Pos, s.clock)
+	was, flat, known := t.goes(b.Pos, s.listened)
 	wet := l.fluids.Water > 0
 	entered := wet && !t.wet
 	t.wet = wet

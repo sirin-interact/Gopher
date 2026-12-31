@@ -51,6 +51,26 @@ func TestEffectsChangeAttributes(t *testing.T) {
 	}
 }
 
+// TestHiddenEffects: clients show only those that have particles, and only these decide how faint they are.
+func TestHiddenEffects(t *testing.T) {
+	b := newMeadow(t, nil)
+	for _, c := range []struct {
+		what  string
+		flags []uint8
+		faint bool
+	}{{"hidden", []uint8{0}, true}, {"shown", []uint8{Visible}, false}, {"both", []uint8{0, Visible}, false}, {"of a beacon", []uint8{0, Visible | Ambient}, true}} {
+		e, _ := b.put("cow", 0.5, 64, 0.5)
+		for i, flags := range c.flags {
+			b.AddEffect(e, Effect{ID: b.effect([]string{"speed", "slowness"}[i]), Ticks: 100, Flags: flags}, ByUnknown, nil)
+		}
+		faint, _ := e.Meta[b.known.ambience].(bool)
+		equal(t, c.what, faint, c.faint)
+		if len(c.flags) == 1 {
+			equal(t, c.what+", clients are told", e.Meta[b.known.ambience] != nil, c.faint)
+		}
+	}
+}
+
 func TestEffectsAreToldAgain(t *testing.T) {
 	b := newMeadow(t, nil)
 	p, c := b.join("Alice", 0, 64, 0)

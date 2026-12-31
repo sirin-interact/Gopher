@@ -69,7 +69,7 @@ func newAxolotl(x *shoreline) *species {
 		}
 	}
 	k.hooks = hooks{
-		roams: wades, cruise: axolotlCruise, airs: axolotlBreathes, sound: axolotlSound,
+		roams: wades, cruise: axolotlCruise, nods: headLift, airs: axolotlBreathes, sound: axolotlSound,
 		spawns: func(w *worker, _ dice, at geom.BlockPos) bool {
 			return w.wet(at) && w.stands(at, "minecraft:axolotls_spawnable_on")
 		},

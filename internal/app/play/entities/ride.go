@@ -90,7 +90,7 @@ func (t *thought) touches() {
 	if f.noticed {
 		t.plan(deed{do: feelsBlocks})
 	}
-	t.m.grip = f.grip
+	t.m.grip = f.clutch(t.m.kind.slips)
 	t.bear(&f)
 }
 

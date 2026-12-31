@@ -12,15 +12,16 @@ import (
 const (
 	sonicCharge = 35 // ticks
 	sonicRest   = 25 // ticks after it
-	sonicWait   = 10 * perSecond
+	sonicWait   = 10*perSecond + 1
 	sonicEvery  = 102  // ticks from one to the next
 	sonicPause  = 40   // ticks after a blow
-	sonicSide   = 14.0 // blocks
+	sonicSide   = 15.0 // blocks
 	sonicUp     = 20.0 // blocks
 	sonicDamage = float32(10)
 	sonicPush   = 2.5 // blocks per tick
 	sonicLift   = 0.5 // the same upwards
 	sonicChest  = 1.6 // blocks above the feet
+	sonicBeyond = 6   // blocks that one sees it behind the target
 	sonicVolume = float32(3)
 	sonicSight  = 32.0 // blocks from which one sees it
 
@@ -47,7 +48,7 @@ func wardenBooms(rank int8) goal {
 		if o == nil {
 			return
 		}
-		t.lookAtEntity(o, 30)
+		t.lookAtEntity(o, headTurn)
 		if t.e.Age-x.charged == sonicCharge {
 			t.plan(deed{do: sonicBooms, other: o.ID})
 		}
@@ -71,7 +72,7 @@ func sonicBooms(s *Entities, e *entity.Entity, _ *Mob, d *deed) {
 	to.Y += float64(s.eye(o))
 	way := geom.Vec3{X: to.X - from.X, Y: to.Y - from.Y, Z: to.Z - from.Z}
 	far := math.Sqrt(between(from, to))
-	for i := 1.0; i < far; i++ {
+	for i := 1.0; i <= math.Floor(far)+sonicBeyond; i++ {
 		at := geom.Vec3{X: from.X + way.X*i/far, Y: from.Y + way.Y*i/far, Z: from.Z + way.Z*i/far}
 		s.env.Audience.Near(r.Level, at, sonicSight, nil, &out.Particles{Type: s.data.ID(particleTypes, sonicBoom), At: at, Count: 1})
 	}
@@ -86,9 +87,8 @@ func (s *Entities) sonicPushes(o, by *entity.Entity, way geom.Vec3) {
 	if share <= 0 {
 		return
 	}
-	push := geom.Vec3{Y: sonicLift * share}
-	if n := math.Hypot(way.X, way.Z); n > boxMargin {
-		push.X, push.Z = way.X/n*sonicPush*share, way.Z/n*sonicPush*share
+	if n := math.Sqrt(between(way, geom.Vec3{})); n > boxMargin {
+		way = geom.Vec3{X: way.X / n * sonicPush * share, Y: way.Y / n * sonicLift * share, Z: way.Z / n * sonicPush * share}
 	}
-	s.Fling(o, by, ShovedByHit, sonicPush*share, push)
+	s.Fling(o, by, ShovedByHit, sonicPush*share, way)
 }
