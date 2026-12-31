@@ -20,9 +20,17 @@ func TestBabiesAreTempted(t *testing.T) {
 	p, _ := b.join("Anna", 6.5, 64, 0.5)
 	b.hold(p, "wheat", 9)
 	b.put("cow", -4.5, 64, 0.5)
-	e, _ := b.put("cow", 0.5, 64, 0.5)
-	b.SetGrowth(e, -9000)
-	b.until("a calf comes to the food", 400, func() bool { return flat(e, p.Entity) < 2.6 })
+	comes := false
+	for range 10 { // some go back to their mother again and again
+		e, _ := b.put("cow", 0.5, 64, 0.5)
+		b.SetGrowth(e, -9000)
+		for n := 0; n < 400 && !comes; n++ {
+			b.pass(1)
+			comes = flat(e, p.Entity) < 2.6
+		}
+		b.exit(e, entity.Discarded)
+	}
+	equal(t, "a calf comes to the food", comes, true)
 }
 
 func TestPearlsStayOnThisSide(t *testing.T) {

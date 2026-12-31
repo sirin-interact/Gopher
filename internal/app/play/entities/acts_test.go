@@ -406,6 +406,10 @@ func TestBeingsAskBeforeTheySit(t *testing.T) {
 			}},
 		} {
 			e, m := b.put(x.kind, 1.5, 64, 0.5)
+			calm := *m.kind
+			if calm.goals = nil; x.kind == "fox" { // or it may sit down by itself
+				m.kind = &calm
+			}
 			if own, ok := m.Nature.(pet); ok {
 				own.pet().Owner = p.UUID
 			}

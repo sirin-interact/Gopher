@@ -19,8 +19,12 @@ func TestZombiesHunt(t *testing.T) {
 	b := newMeadow(t, nil)
 	p, _ := b.join("Anna", 0.5, 64, 0.5)
 	z, m := b.put("zombie", 14.5, 64, 0.5)
+	b.until("it hunts", 100, func() bool { return m.mind.target == p.ID })
 	b.blocks.Fill(7, 64, -5, 7, 66, 5, "stone")
-	b.until("the zombie hits", 600, func() bool { return p.Health < 20 })
+	b.until("the zombie hits", 600, func() bool {
+		b.aimAt(m, p.Entity) // whom it does not see for a while
+		return p.Health < 20
+	})
 	near(t, "damage", float64(20-p.Health), 3)
 	equal(t, "raised arms right after a hit", z.Flag(b.known.mobFlags, mobAngry), false)
 	if d := flat(z, p.Entity); d > 2 {

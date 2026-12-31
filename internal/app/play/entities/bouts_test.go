@@ -171,21 +171,22 @@ func TestFightsAcrossAWall(t *testing.T) {
 		x.Still = true
 		b.blocks.Fill(3, 64, -20, 3, 68, 20, "stone")
 		e, m := b.put("wither_skeleton", 2.5, 64, 0.5)
-		var begins []int
-		raised, ticks := false, 0
+		var begins, lasts []int
+		raised := false
 		for i := range 300 {
 			b.aimAt(m, golem)
 			b.pass(1)
 			now := e.Flag(b.known.mobFlags, mobAngry)
 			if now && !raised {
-				begins = append(begins, i)
+				begins, lasts = append(begins, i), append(lasts, 0)
 			}
 			if raised = now; now {
-				ticks++
+				lasts[len(lasts)-1]++
 			}
 		}
-		if n := len(begins); n < 14 || n > 16 || ticks < 2*n-2 || ticks > 3*n {
-			t.Errorf("begins at %v, for %d ticks", begins, ticks)
+		most := slices.Sorted(slices.Values(lasts)) // now and then it has walked away and comes back first
+		if n := len(begins); n < 14 || n > 16 || most[0] != 2 || most[n/2] != 2 {
+			t.Errorf("begins at %v, for %v ticks", begins, lasts)
 		}
 	})
 }
@@ -236,6 +237,7 @@ func TestSwingsOfMobs(t *testing.T) {
 // TestFrostbiteStrolls: it rests twice as long as others.
 func TestFrostbiteStrolls(t *testing.T) {
 	b := newPackLab(t, versions[len(versions)-1], &testSky{darkness: night})
+	b.blocks.Fill(-48, 48, -48, 48, 62, 48, "stone") // or half of the places that they pick are below the ground
 	p, _ := b.join("Anna", 0.5, 64, 0.5)
 	b.SetMode(p, Creative)
 	rest := func(name string) float64 {

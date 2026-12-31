@@ -411,7 +411,8 @@ func (x *wayside) Meeting(_, _ *entity.Entity, takes, pushes *bool) {
 func meets(t *testing.T, cart string, at float64, x *wayside) (b *lab, e, pig *entity.Entity, pass func(ticks int)) {
 	b = newRailway(t, 8)
 	b.blocks.Fill(-20, 64, 0, 40, 64, 0, "rail[shape=east_west]")
-	pig, _ = b.put("pig", at, 64, 0.5)
+	pig, m := b.put("pig", at, 64, 0.5)
+	m.Dull = true // or it may stroll away
 	if x != nil {
 		b.env.Listener, b.Entities.hears = x, Bumps
 	}

@@ -1188,6 +1188,38 @@ func TestCureEndsInSpiteOfPlugins(t *testing.T) {
 	})
 }
 
+// TestInfectionsInterrupted has a plugin that does something while it hears how the killing blow throws the villager back.
+func TestInfectionsInterrupted(t *testing.T) {
+	for _, x := range []struct {
+		name           string
+		does           func(b *lab, z, e *entity.Entity)
+		zombies, alive int
+	}{
+		{"nothing", func(*lab, *entity.Entity, *entity.Entity) {}, 1, 0},
+		{"the zombie goes", func(b *lab, z, _ *entity.Entity) { b.exit(z, entity.Discarded) }, 1, 0},
+		{"the villager goes", func(b *lab, _, e *entity.Entity) { b.exit(e, entity.Discarded) }, 0, 0},
+		{"the villager is healed", func(b *lab, _, e *entity.Entity) { b.SetHealth(e, 20) }, 0, 1},
+	} {
+		t.Run(x.name, func(t *testing.T) {
+			b := newPackLab(t, "26.4.1", &testSky{darkness: night})
+			b.rules.difficulty = hard
+			z, _ := b.put("zombie", 1.5, 64, 0.5)
+			e, _ := b.put("villager", 0.5, 64, 0.5)
+			b.env.Listener = &intruder{shoving: func(e *entity.Entity) { x.does(b, z, e) }}
+			b.undeadKill(e, z)
+			living := 0
+			for _, o := range b.of("villager") {
+				if !LivingOf(o).Dead() {
+					living++
+				}
+			}
+			equal(t, "zombie villagers and villagers alive", [2]int{len(b.of("zombie_villager")), living}, [2]int{x.zombies, x.alive})
+			b.pass(deathLasts + 1)
+			equal(t, "hits seen", len(b.audience.hits(e)), 1)
+		})
+	}
+}
+
 func TestInfectionKeepsTheVillager(t *testing.T) {
 	inUndeadLabs(t, "zombie_villager", func(t *testing.T, b *lab) {
 		b.rules.difficulty = hard
