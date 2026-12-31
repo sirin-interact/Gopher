@@ -253,7 +253,7 @@ silent world chunks.min-chunk-unload-count 9
 silent world chunks.min-chunk-unload-fraction 9
 silent world environment.optimize-explosions 9
 silent world misc.update-pathfinding-on-block-update 9
-honoured world hopper.cooldown-when-full true
+honoured world hopper.cooldown-when-full false
 silent world chunks.prevent-moving-into-unloaded-chunks true
 silent bukkit settings.use-map-color-cache 9
 silent bukkit settings.warn-on-overload 9

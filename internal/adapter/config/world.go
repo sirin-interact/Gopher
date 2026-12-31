@@ -353,7 +353,7 @@ func (s *settings) world(server Properties) World {
 			Check:    s.number("tick-rates.hopper-check", 1, 1, math.MaxInt32),
 			Amount:   s.number("hopper.amount", 1, 1, 64),
 			Silent:   s.flag("hopper.disable-move-event", false),
-			Eager:    !s.flag("hopper.cooldown-when-full", false),
+			Eager:    !s.flag("hopper.cooldown-when-full", true),
 			Blind:    s.flag("hopper.ignore-occluding-blocks", false),
 		},
 		Orders: Orders{

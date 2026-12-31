@@ -324,6 +324,9 @@ const (
 
 // shed drops a stack that a container held: from one place, in pieces that fly apart.
 func (l *level) shed(p pos, s item.Stack) {
+	if l.b.barren {
+		return
+	}
 	r := l.b.rand
 	at := block.Middle(p)
 	at.X, at.Y, at.Z = at.X+(r.Float64()-0.5)*shedWide, float64(p.Y)+r.Float64()*shedUp, at.Z+(r.Float64()-0.5)*shedWide
@@ -337,6 +340,9 @@ func (l *level) shed(p pos, s item.Stack) {
 
 // throw drops a stack from a place in one piece.
 func (l *level) throw(at geom.Vec3, s item.Stack) {
+	if l.b.barren {
+		return
+	}
 	r := l.b.rand
 	aside := func() float64 { return (2*r.Float64() - 1) * throwAside }
 	l.b.env.Beings.Throw(l.Level, at, geom.Vec3{X: aside(), Y: throwUp, Z: aside()}, s)
