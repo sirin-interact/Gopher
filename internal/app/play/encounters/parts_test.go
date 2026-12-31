@@ -288,6 +288,7 @@ func TestWingsThrowBeforeTheyHurt(t *testing.T) {
 		pig := b.summon("pig", plus(perch, at(8, 1, 0)), "{NoAI:1b,NoGravity:1b}")
 		e := b.summon("ender_dragon", perch, "{NoAI:1b}")
 		b.pass(1)
+		b.ents.SetVelocity(pig, geom.Vec3{}) // the dragon has pushed it aside
 		throw := thrownBy(perch, pig.Body.Pos)
 		want := math.Hypot(throw.X, throw.Z)/2 + 0.4
 		b.s.touchDragon(b.land, e, dragonCircles, b.s.dragonFront(b.land, e))

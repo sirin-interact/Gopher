@@ -1,6 +1,8 @@
 package gopher.nms;
 
 import io.netty.channel.Channel;
+import io.netty.channel.ChannelHandlerContext;
+import io.netty.channel.ChannelPipeline;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.util.Collections;
@@ -14,6 +16,15 @@ public final class ChannelListeners {
     private static final Map<Key, Object> LISTENERS = Collections.synchronizedMap(new LinkedHashMap<>());
 
     private ChannelListeners() {}
+
+    /** Netty contexts expose the underlying pipeline. A plugin changing it must notify the same watcher as channel.pipeline(). */
+    public static ChannelPipeline pipeline(ChannelHandlerContext context) {
+        ChannelPipeline actual = context.pipeline();
+        if (actual.channel() instanceof PlayerChannel player && actual == player.direct()) {
+            return player.pipeline();
+        }
+        return actual;
+    }
 
     public static void add(Key key, Object listener) {
         LISTENERS.put(key, listener);

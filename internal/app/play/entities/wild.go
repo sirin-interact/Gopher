@@ -28,6 +28,9 @@ type Wild struct {
 	// Chart makes a map that a villager sells lead somewhere, and Vain tells which maps turned out to lead nowhere. Both are asked on the tick goroutine.
 	Chart func(l *tick.Level, at geom.BlockPos, st item.Stack, want loot.Treasure) item.Stack
 	Vain  func(item.Stack) bool
+	// Visit loads a chunk for a moment unless it was never made. It is asked and answers on the tick goroutine, with why the chunk cannot be read
+	// now.
+	Visit func(l *tick.Level, at geom.ChunkPos, done func(error))
 	// Team names the team of an entity, "" for none. It is asked while beings think, on several goroutines at once.
 	Team func(*entity.Entity) string
 	// Join puts a new being into the team of another one, if that has any. It is asked on the tick goroutine.

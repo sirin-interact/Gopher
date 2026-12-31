@@ -184,10 +184,12 @@ func TestAnimalsOfEveryVersion(t *testing.T) {
 			offers := first(first(saves[0].Compound("Offers")).List("Recipes"))
 			equal(t, "saved offers", len(first(first(saves[2].Compound("Offers")).List("Recipes")).Items), len(offers.Items))
 			saves[0].Put("Offers", first(saves[2].Compound("Offers")))
-			equal(t, "saved villager", nbt.Format(saves[0]), nbt.Format(saves[2]))
-			for name := range workplaces {
-				if b.data.ID(blocks, name) == registry.None || b.data.ID(professions, workplaces[name]) == registry.None {
-					t.Errorf("%s makes no %s", name, workplaces[name])
+			if !nbt.Equal(saves[0], saves[2]) {
+				t.Errorf("saved villager: %s, want %s", nbt.Format(saves[0]), nbt.Format(saves[2]))
+			}
+			for name, job := range workplaces {
+				if got := b.jobAt(b.book.Kind(b.data.Blocks[b.data.ID(blocks, name)].Default)); got == registry.None || b.data.Reg[professions].Key(got) != job {
+					t.Errorf("%s does not make a %s", name, job)
 				}
 			}
 		})
@@ -524,4 +526,13 @@ func TestVariety(t *testing.T) {
 			}
 		})
 	}
+}
+
+// workplaces are the blocks at which villagers work.
+var workplaces = map[key.Key]key.Key{
+	"minecraft:barrel": "minecraft:fisherman", "minecraft:blast_furnace": "minecraft:armorer", "minecraft:brewing_stand": "minecraft:cleric",
+	"minecraft:cartography_table": "minecraft:cartographer", "minecraft:cauldron": "minecraft:leatherworker", "minecraft:water_cauldron": "minecraft:leatherworker",
+	"minecraft:lava_cauldron": "minecraft:leatherworker", "minecraft:powder_snow_cauldron": "minecraft:leatherworker", "minecraft:composter": "minecraft:farmer",
+	"minecraft:fletching_table": "minecraft:fletcher", "minecraft:grindstone": "minecraft:weaponsmith", "minecraft:lectern": "minecraft:librarian",
+	"minecraft:loom": "minecraft:shepherd", "minecraft:smithing_table": "minecraft:toolsmith", "minecraft:smoker": "minecraft:butcher", "minecraft:stonecutter": "minecraft:mason",
 }

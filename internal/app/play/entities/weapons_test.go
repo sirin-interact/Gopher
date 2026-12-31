@@ -150,6 +150,7 @@ func TestSkeletonsLeaveTheSun(t *testing.T) {
 	b := newMeadow(t, func(e *Env) { e.Sky = sky })
 	b.sunlight()
 	b.blocks.Fill(4, 67, -6, 12, 67, 6, "stone")
+	b.soil(20)
 	b.sunlight()
 	e, m := b.put("skeleton", 0.5, 64, 0.5)
 	m.Stays = true

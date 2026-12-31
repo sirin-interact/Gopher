@@ -64,6 +64,7 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Consumer;
 import java.util.logging.Logger;
+import java.util.stream.IntStream;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Material;
 import org.bukkit.block.TileState;
@@ -288,6 +289,11 @@ public final class MemoryCore implements Link {
         if (live != null) {
             live.settle();
         }
+        return moment;
+    }
+
+    @Override
+    public long lastMoment() {
         return moment;
     }
 
@@ -1113,6 +1119,31 @@ public final class MemoryCore implements Link {
                 out.item(player.carried[slot == NONE ? (int) player.get(Num.HELDSLOT) : slot]);
             }
             case 124 -> writeItems(out, entity(in.i32()).carried);
+            case 132 -> {
+                CoreInventory inventory = inventory(in.i32());
+                int slot = in.i32();
+                out.i64(inventory.revisions[slot]);
+                out.item(inventory.items[slot]);
+            }
+            case 133 -> {
+                CoreInventory inventory = inventory(in.i32());
+                out.list(IntStream.range(0, inventory.items.length).boxed().toList(), (o, slot) -> {
+                    o.i64(inventory.revisions[slot]);
+                    o.item(inventory.items[slot]);
+                });
+            }
+            case 134 -> {
+                CoreInventory inventory = inventory(in.i32());
+                int slot = in.i32();
+                long revision = in.i64();
+                Item item = in.item();
+                if (revision > 0 && revision == inventory.revisions[slot]) {
+                    inventory.items[slot] = item;
+                    out.i64(++inventory.revisions[slot]);
+                } else {
+                    out.i64(0);
+                }
+            }
             case 125 -> out.item(inventory(in.i32()).items[in.i32()]);
             case 126 -> writeItems(out, inventory(in.i32()).items);
             case 130 -> {
@@ -1313,6 +1344,12 @@ public final class MemoryCore implements Link {
                 out.i32(!container ? NONE : blockInventories.computeIfAbsent(world.info.w(), w -> new LinkedHashMap<>())
                         .computeIfAbsent(at, place -> containerFor(name, world.info.w(), at)));
             }
+            case 227 -> {
+                int id = in.i32();
+                CoreWorld world = world(id);
+                out.i32((int) entities.values().stream().filter(e -> e.added && e.at.w() == id).count());
+                out.i32(world.loaded.size());
+            }
             default -> throw error(Err.UNSUPPORTED, "op " + op);
         }
     }
@@ -1366,6 +1403,7 @@ public final class MemoryCore implements Link {
 
     private boolean spawn(CoreEntity entity, String reason) {
         entities.put(entity.id, entity);
+        entity.fields.put("Paper.SpawnReason", reason);
         return admitted(entity, fire(Events.CreatureSpawn.NUMBER, out -> {
             writeEntity(out, entity.info());
             out.str(reason);
@@ -1535,11 +1573,19 @@ public final class MemoryCore implements Link {
                 out.i32(add("CHEST", size, menu, in.bytes(), null, NONE).id);
             }
             case 271 -> inventories.remove(in.i32());
-            case 272 -> inventory(in.i32()).items[in.i32()] = in.item();
+            case 272 -> {
+                CoreInventory inventory = inventory(in.i32());
+                int slot = in.i32();
+                inventory.items[slot] = in.item();
+                inventory.revisions[slot]++;
+            }
             case 273 -> {
                 CoreInventory inventory = inventory(in.i32());
                 Item[] items = readItems(in);
-                System.arraycopy(items, 0, inventory.items, 0, items.length);
+                for (int slot = 0; slot < inventory.items.length; slot++) {
+                    inventory.items[slot] = slot < items.length ? items[slot] : Item.EMPTY;
+                    inventory.revisions[slot]++;
+                }
             }
             case 274 -> out.ints(inventory(in.i32()).viewers.stream().mapToInt(id -> id).toArray());
             case 275 -> out.i32(open(entity(in.i32()), inventory(in.i32()), in.bytes()));

@@ -29,6 +29,16 @@ public abstract class SlotInventory implements Inventory {
         return readAll();
     }
 
+    /** Transfers may resize an existing stack before replacing the slot. */
+    protected List<HostStack> transferSlots() {
+        return readAll();
+    }
+
+    protected HostStack resize(int slot, HostStack stack, int amount) {
+        stack.setAmount(amount);
+        return stack;
+    }
+
     protected abstract HostStack read(int slot);
 
     protected abstract void write(int slot, ItemStack item);
@@ -51,7 +61,7 @@ public abstract class SlotInventory implements Inventory {
 
     void checkSlot(int slot) {
         if (slot < 0 || slot >= getSize()) {
-            throw new IndexOutOfBoundsException("slot " + slot + " of " + getSize());
+            throw new ArrayIndexOutOfBoundsException(slot);
         }
     }
 
@@ -133,16 +143,14 @@ public abstract class SlotInventory implements Inventory {
     public HashMap<Integer, ItemStack> addItem(ItemStack... items) {
         requireAll(items);
         HashMap<Integer, ItemStack> left = new HashMap<>();
-        List<HostStack> slots = readAll();
+        List<HostStack> slots = transferSlots();
         for (int i = 0; i < items.length; i++) {
             if (items[i].isEmpty()) {
                 continue;
             }
             int amount = add(slots, items[i], add(slots, items[i], items[i].getAmount(), false), true);
             if (amount > 0) {
-                ItemStack rest = items[i].clone();
-                rest.setAmount(amount);
-                left.put(i, rest);
+                left.put(i, items[i]);
             }
         }
         return left;
@@ -161,9 +169,12 @@ public abstract class SlotInventory implements Inventory {
             int moved = Math.min(room, left);
             left -= moved;
             HostStack filled = intoEmpty ? Stacks.unwrap(item).clone() : stack;
-            filled.setAmount(most - room + moved);
+            filled = resize(slot, filled, most - room + moved);
             slots.set(slot, filled);
             write(slot, filled);
+            if (left > 0) {
+                item.setAmount(left);
+            }
         }
         return left;
     }
@@ -181,7 +192,7 @@ public abstract class SlotInventory implements Inventory {
     private HashMap<Integer, ItemStack> remove(int size, ItemStack... items) {
         requireAll(items);
         HashMap<Integer, ItemStack> missing = new HashMap<>();
-        List<HostStack> slots = readAll();
+        List<HostStack> slots = transferSlots();
         for (int i = 0; i < items.length; i++) {
             int wanted = items[i].getAmount();
             for (int slot = 0; slot < size && wanted > 0; slot++) {
@@ -189,14 +200,14 @@ public abstract class SlotInventory implements Inventory {
                 if (stack.isSimilar(items[i])) {
                     int taken = Math.min(wanted, stack.getAmount());
                     wanted -= taken;
-                    stack.setAmount(stack.getAmount() - taken);
+                    stack = resize(slot, stack, stack.getAmount() - taken);
+                    slots.set(slot, stack);
                     write(slot, stack);
                 }
             }
             if (wanted > 0) {
-                ItemStack rest = items[i].clone();
-                rest.setAmount(wanted);
-                missing.put(i, rest);
+                items[i].setAmount(wanted);
+                missing.put(i, items[i]);
             }
         }
         return missing;
@@ -261,18 +272,32 @@ public abstract class SlotInventory implements Inventory {
 
     @Override
     public boolean contains(Material type, int amount) {
-        return amount <= 0 || has(of(type), amount);
+        Predicate<HostStack> wanted = of(type);
+        return amount <= 0 || has(wanted, amount);
     }
 
     @Override
     public boolean contains(ItemStack item) {
-        return item != null && find(stack -> stack.equals(item), storageSize()) != NOTHING;
+        return first(item) != NOTHING;
     }
 
     /** Counts whole stacks, not items. */
     @Override
     public boolean contains(ItemStack item, int amount) {
-        return item != null && (amount <= 0 || all(stack -> stack.equals(item)).size() >= amount);
+        if (item == null) {
+            return false;
+        }
+        if (amount <= 0) {
+            return true;
+        }
+        List<HostStack> slots = inspect();
+        for (int i = 0, end = Math.min(storageSize(), slots.size()); i < end; i++) {
+            HostStack stack = slots.get(i);
+            if (!stack.isEmpty() && stack.equals(item) && --amount == 0) {
+                return true;
+            }
+        }
+        return false;
     }
 
     @Override
@@ -292,12 +317,12 @@ public abstract class SlotInventory implements Inventory {
 
     @Override
     public int first(Material type) {
-        return find(of(type), storageSize());
+        return type == Material.AIR ? NOTHING : find(of(type), storageSize());
     }
 
     @Override
     public int first(ItemStack item) {
-        return item == null ? NOTHING : find(stack -> stack.equals(item), storageSize());
+        return item == null ? NOTHING : find(stack -> !stack.isEmpty() && stack.equals(item), storageSize());
     }
 
     @Override

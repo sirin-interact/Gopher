@@ -92,6 +92,7 @@ func (x *Projectile) lasts(set *Settings) int32 {
 type flight struct {
 	gravity, drag, wetDrag float64
 	arrow                  bool                                                        // gets stuck, and falls after it moved
+	whole                  bool                                                        // no pieces of it fly around where it hits
 	breaks                 bool                                                        // spills over everybody around instead of hitting somebody
 	kept                   bool                                                        // only who threw it can take it back
 	burns, large           bool                                                        // is a fireball, and one that others can hit
@@ -117,7 +118,8 @@ const (
 	fireOnHit    = 100
 	shotSpread   = 0.0172275
 	leastSpeed   = 1e-7
-	bounceShare  = 0.2
+	bounceShare  = 0.1  // of its speed that an arrow keeps on its way back
+	tridentShare = 0.01 // the same of a trident to the side
 	arrowDamage  = 2.0
 
 	BlueDrag = 0.73 // of a blue skull, as a Drag
@@ -132,6 +134,8 @@ func newFlights() map[string]*flight {
 	}
 	trident := arrow("minecraft:trident")
 	trident.wetDrag, trident.kept = trident.drag, true
+	pearl := thrown(0.03, "minecraft:ender_pearl", carries)
+	pearl.whole = true
 	plain, spectral := arrow("minecraft:arrow"), arrow("minecraft:spectral_arrow")
 	plain.taints, spectral.taints = poisons, marks
 	flask := func(gravity float64, name key.Key, lands func(*Entities, *entity.Entity, *Projectile, *entity.Entity)) *flight {
@@ -141,7 +145,7 @@ func newFlights() map[string]*flight {
 	}
 	return map[string]*flight{
 		"Arrow": plain, "SpectralArrow": spectral, "ThrownTrident": trident,
-		"Snowball": thrown(0.03, "minecraft:snowball", nil), "IceBall": thrown(0.03, "minecraft:ice_ball", shatters), "ThrownEgg": thrown(0.03, "minecraft:egg", hatches), "ThrownEnderpearl": thrown(0.03, "minecraft:ender_pearl", carries),
+		"Snowball": thrown(0.03, "minecraft:snowball", nil), "IceBall": thrown(0.03, "minecraft:ice_ball", shatters), "ThrownEgg": thrown(0.03, "minecraft:egg", hatches), "ThrownEnderpearl": pearl,
 		"ThrownExperienceBottle": flask(0.07, "minecraft:experience_bottle", teaches), "ThrownSplashPotion": flask(0.05, "minecraft:splash_potion", splashes),
 		"ThrownLingeringPotion": flask(0.05, "minecraft:lingering_potion", lingers),
 		"SmallFireball":         {drag: ballDrag, wetDrag: wetBallDrag, push: ballPush, burns: true, harm: "minecraft:fireball", fallback: "minecraft:fire_charge", lands: scorches},
@@ -242,16 +246,8 @@ func (x *Projectile) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.
 			return dst
 		}
 	}
-	weight := x.flight.gravity
-	if weightless, _ := e.Meta[w.s.known.noGravity].(bool); weightless {
-		weight = 0
-	}
-	drag := x.flight.drag
-	if x.Drag > 0 {
-		drag = x.Drag
-	}
+	drag, weight := x.slows(w.s, e)
 	if x.wet {
-		drag = x.flight.wetDrag
 		x.Fire = 0
 	}
 	if x.Fire > 0 {
@@ -293,7 +289,7 @@ func (x *Projectile) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.
 			b.Vel.Y -= weight
 		}
 	}
-	im := w.space.Immerse(b, 0)
+	im, dry := w.space.Immerse(b, 0), !x.wet
 	im.Push(&b.Vel, r.fastLava, false)
 	if x.wet = im.Water > 0; im.Lava > 0 {
 		x.Fire = lavaFire
@@ -306,11 +302,49 @@ func (x *Projectile) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.
 	}
 	if x.flight.harm != "minecraft:wind_charge" {
 		b.Vel.Y = f.carry(b.Vel.Y)
+		dst = w.foams(&f, dst)
+	}
+	if x.wet && dry && e.Age > 0 {
+		loud := splashOf(b.Vel)
+		dst = append(dst, tick.Intent{Kind: tick.Custom, Do: func(*tick.Tick) { w.s.plops(e, loud) }})
 	}
 	if len(x.deeds) > before {
 		dst = append(dst, tick.Intent{Kind: tick.Custom, Do: x.work})
 	}
 	return dst
+}
+
+// slows returns the share of its speed that a projectile keeps in a tick, and how much faster it falls after that.
+func (x *Projectile) slows(s *Entities, e *entity.Entity) (drag, weight float64) {
+	drag, weight = x.flight.drag, x.flight.gravity
+	if weightless, _ := e.Meta[s.known.noGravity].(bool); weightless {
+		weight = 0
+	}
+	if x.Drag > 0 {
+		drag = x.Drag
+	}
+	if x.wet {
+		drag = x.flight.wetDrag
+	}
+	return drag, weight
+}
+
+// recoils sends an arrow back from somebody in the middle of its tick.
+func (x *Projectile) recoils(s *Entities, e *entity.Entity, speed geom.Vec3, side, up float64) {
+	drag, weight := x.slows(s, e)
+	edit(e, func(b *entity.Body) {
+		b.Vel = overlay(speed, -side*drag, -up*drag, -side*drag)
+		b.Vel.Y -= weight
+		b.Rot.Yaw = between180(b.Rot.Yaw + 170 + 20*s.rand.Float32())
+	})
+	x.struck = x.struck[:0]
+}
+
+// plops lets something be heard that falls into water.
+func (s *Entities) plops(e *entity.Entity, loud float32) {
+	if alive(e) {
+		s.play(e, "minecraft:entity.generic.splash", loud, 1+(s.rand.Float32()-s.rand.Float32())*0.4, true)
+	}
 }
 
 // loose reports whether an arrow falls out of its block, because that has changed and nothing else holds it.
@@ -333,12 +367,15 @@ func (x *Projectile) buried(w *worker, p geom.Vec3) bool {
 	return ok && hit.Block == blockAt(p)
 }
 
+// turn lets a projectile look a little more to where it flies. Fireballs, skulls and wind charges look the other way round.
 func (x *Projectile) turn(b *entity.Body, speed geom.Vec3) {
 	yaw := float32(math.Atan2(speed.X, speed.Z) * 180 / math.Pi)
 	pitch := float32(math.Atan2(speed.Y, math.Hypot(speed.X, speed.Z)) * 180 / math.Pi)
+	if x.flight.push > 0 || x.flight.gusts {
+		yaw, pitch = 180-yaw, -pitch
+	}
 	b.Rot.Yaw = lerpAngle(b.Rot.Yaw, yaw)
 	b.Rot.Pitch = lerpAngle(b.Rot.Pitch, pitch)
-	b.HeadYaw = b.Rot.Yaw
 }
 
 func lerpAngle(from, to float32) float32 { return between180(to - turnRest*between180(to-from)) }
@@ -418,9 +455,12 @@ func (x *Projectile) shooterIn(r *room) *entity.Entity {
 	return r.ents.ByID(x.shooter)
 }
 
+// hitMargin is how much farther than its box a projectile reaches, which grows with its age.
+func hitMargin(age int32) float64 { return min(max(float64(age-1)/20, 0), widestHit) }
+
 // first finds the being that a projectile meets first on its way.
 func (x *Projectile) first(w *worker, e *entity.Entity, from, to geom.Vec3, shooter *entity.Entity) (victim *entity.Entity, share float64) {
-	margin := min(max(float64(e.Age-1)/20, 0), widestHit)
+	margin := hitMargin(e.Age)
 	if x.dealt {
 		return nil, 0
 	}
@@ -530,7 +570,7 @@ func (s *Entities) strikesAt(e *entity.Entity, x *Projectile, d impact) {
 			s.feeling.Strike(r.Level, h.Block, h.Face, h.At, e)
 		}
 		if s.in(r, e) {
-			if x.flight.harm == "" {
+			if x.flight.harm == "" && !x.flight.breaks && !x.flight.whole {
 				s.show(e, &out.EntityStatus{ID: int32(e.ID), Code: s.known.death})
 			}
 			s.exitAs(e, entity.Discarded, HitTarget)
@@ -585,8 +625,8 @@ func (s *Entities) tellKill(x *Projectile, o, by *entity.Entity) {
 
 // pierce is an arrow that hits a being.
 func (s *Entities) pierce(r *room, e *entity.Entity, x *Projectile, o *entity.Entity, speed geom.Vec3) {
-	immune := false // endermen that cannot jump away
-	if m, ok := o.Logic.(*Mob); ok {
+	immune := false // endermen that find no place to jump to
+	if m, ok := o.Logic.(*Mob); ok && o.Vehicle == 0 {
 		if _, immune = m.Nature.(*Enderman); immune && s.evades(o, m) {
 			return
 		}
@@ -624,10 +664,11 @@ func (s *Entities) pierce(r *room, e *entity.Entity, x *Projectile, o *entity.En
 	if !hit {
 		if s.in(r, e) {
 			// It falls to the ground.
-			edit(e, func(b *entity.Body) {
-				b.Vel, b.Rot.Yaw = overlay(speed, -bounceShare, -bounceShare, -bounceShare), between180(b.Rot.Yaw+180)
-			})
-			if x.struck = x.struck[:0]; pace*bounceShare*pace*bounceShare < leastSpeed {
+			side := bounceShare
+			if x.flight.kept {
+				side = tridentShare
+			}
+			if x.recoils(s, e, speed, side, bounceShare); pace*bounceShare*pace*bounceShare < leastSpeed {
 				s.exit(e, entity.Discarded)
 			}
 		}
@@ -656,8 +697,7 @@ func (s *Entities) pierce(r *room, e *entity.Entity, x *Projectile, o *entity.En
 	if x.flight.kept {
 		s.play(e, "minecraft:item.trident.hit", 1, 1, true)
 		x.dealt = true
-		edit(e, func(b *entity.Body) { b.Vel = geom.Vec3{X: speed.X * -0.01, Y: speed.Y * -0.1, Z: speed.Z * -0.01} })
-		x.struck = x.struck[:0]
+		x.recoils(s, e, speed, tridentShare, bounceShare)
 		return
 	}
 	s.thud(r, e, x, false)

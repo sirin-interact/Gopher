@@ -323,7 +323,10 @@ func TestAskedTypes(t *testing.T) {
 	for _, x := range []struct {
 		kind Type
 		asks bool
-	}{{Functions(nil, nil), true}, {Documents(Document{Type: "loot_table"}), true}, {ScoreHolder(d), true}, {ScoreHolders(d), true}, {Objective(nil), false}, {Int(), false}, {Paths(), false}, {Entities(d), false}} {
+	}{
+		{Functions(nil, nil), true}, {Documents(Document{Type: "loot_table"}), true}, {Documents(Document{Type: "feature"}), false},
+		{ScoreHolder(d), true}, {ScoreHolders(d), true}, {Objective(nil), false}, {Int(), false}, {Paths(), false}, {Entities(d), false},
+	} {
 		equal(t, string(x.kind.Spec().Type), Arg("x", x.kind).Hinted(), x.asks)
 	}
 }

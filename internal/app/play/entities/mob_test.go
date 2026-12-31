@@ -25,8 +25,15 @@ type testSky struct {
 
 func (s *testSky) Raining(*tick.Level) bool    { return s.raining }
 func (s *testSky) Thundering(*tick.Level) bool { return s.thunder }
-func (s *testSky) DayTime(*tick.Level) int64   { return s.day }
 func (s *testSky) Darkness(*tick.Level) uint8  { return s.darkness }
+
+// DayTime is midnight for tests that only say how dark it is.
+func (s *testSky) DayTime(*tick.Level) int64 {
+	if s.day == 0 && s.darkness == night {
+		return 18000
+	}
+	return s.day
+}
 
 const night = 11
 
@@ -36,6 +43,9 @@ func newMeadow(t testing.TB, change func(*Env)) *lab {
 	b.blocks.Fill(-48, 63, -48, 48, 63, 48, "grass_block")
 	return b
 }
+
+// soil makes the ground as deep as in real worlds. Who strolls looks for places in it.
+func (b *lab) soil(side int32) { b.blocks.Fill(-side, 56, -side, side, 62, side, "dirt") }
 
 // put lets a mob appear without anything that is up to chance.
 func (b *lab) put(name string, x, y, z float64) (*entity.Entity, *Mob) {

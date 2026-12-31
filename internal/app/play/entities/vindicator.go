@@ -55,7 +55,7 @@ func vindicatorSpecies(x *illagerKit) *species {
 }
 
 func vindicatorRages(rank int8, x *illagerKit) goal {
-	return onlyWhen(func(t *thought) bool { return t.m.Nature.(*Vindicator).Johnny }, huntsAny(rank, huntOdds, &x.victims, nil))
+	return onlyWhen(func(t *thought) bool { return t.m.Nature.(*Vindicator).Johnny }, huntsAny(rank, 1, &x.victims, nil))
 }
 
 // vindicatorNamed reports whether a custom name is the one that makes a vindicator rage.

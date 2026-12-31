@@ -34,6 +34,7 @@ type cling struct {
 type drop struct {
 	fallen float64
 	clung  cling
+	dust   int32
 }
 
 // clutches remembers what a being holds on to, until it is on the ground. In water nobody does.

@@ -27,6 +27,8 @@ import java.io.DataOutputStream;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.Component;
@@ -88,6 +90,14 @@ public final class Bridges {
         return call(call(codec, "encodeStart", ops(), value), "getOrThrow");
     }
 
+    public static List<Object> copyItems(List<? extends ItemStack> items) {
+        List<Object> copies = new ArrayList<>(items.size());
+        for (ItemStack item : items) {
+            copies.add(toOfficial(item));
+        }
+        return copies;
+    }
+
     public static Object toOfficial(ItemStack stack) {
         Class<?> stackType = type("world.item.ItemStack");
         if (stack == null || stack.isEmpty()) {
@@ -134,6 +144,11 @@ public final class Bridges {
     /** Every stack of the API is one of ours inside. */
     public static Object same(ItemStack stack) {
         return Stacks.unwrap(stack);
+    }
+
+    /** Unwrap the API's delegate before looking for an existing handle. */
+    public static Object liveHandle(ItemStack stack) {
+        return handleOf(Stacks.unwrap(stack));
     }
 
     public static Object copy(ItemStack stack) {

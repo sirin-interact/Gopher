@@ -13,8 +13,8 @@ const (
 )
 
 var (
-	illusionerMirrors = evokerSpell{code: 4, warms: 20, lasts: 20, rest: 340, sound: "minecraft:entity.illusioner.prepare_mirror", seeks: illusionerWantsMirror, works: illusionerHides}
-	illusionerBlinds  = evokerSpell{code: 5, warms: 20, lasts: 20, rest: 180, sound: "minecraft:entity.illusioner.prepare_blindness", seeks: illusionerWantsNight, allows: illusionerMayBlind, works: illusionerBlindsOne}
+	illusionerMirrors = evokerSpell{code: 4, warms: 18, lasts: 20, rest: 340, sound: "minecraft:entity.illusioner.prepare_mirror", seeks: illusionerWantsMirror, works: illusionerHides}
+	illusionerBlinds  = evokerSpell{code: 5, warms: 18, lasts: 20, rest: 180, sound: "minecraft:entity.illusioner.prepare_blindness", seeks: illusionerWantsNight, allows: illusionerMayBlind, works: illusionerBlindsOne}
 )
 
 func illusionerSpecies(x *illagerKit) *species {
@@ -30,7 +30,7 @@ func illusionerSpecies(x *illagerKit) *species {
 }
 
 func illusionerWantsMirror(t *thought, x *Caster) entity.ID {
-	if !t.holds(bow) || t.m.Effect(t.w.s.data.ID(effectTypes, "minecraft:invisibility")) > 0 {
+	if t.m.Effect(t.w.s.data.ID(effectTypes, "minecraft:invisibility")) > 0 {
 		return 0
 	}
 	return evokerPrey(t, x)

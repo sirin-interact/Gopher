@@ -32,12 +32,14 @@ class PacketCrewTest {
         final List<PacketWorker> threads = new ArrayList<>();
         final TestRegion.Wire wire;
         final PacketLoop reader;
+        final PacketCrew crew;
         final Thread server = Thread.currentThread();
 
         Desk(int count) throws Exception {
             wire = TestRegion.wire();
             reader = new PacketLoop(wire.port, this, Logger.getAnonymousLogger());
-            for (EventExecutor thread : new PacketCrew(count, reader, Logger.getAnonymousLogger())) {
+            crew = new PacketCrew(count, reader, Logger.getAnonymousLogger());
+            for (EventExecutor thread : crew) {
                 threads.add((PacketWorker) thread);
             }
             reader.open();
@@ -77,6 +79,47 @@ class PacketCrewTest {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
+    }
+
+    @Test
+    @Timeout(value = 90, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    void canStillDisablePluginsAfterAReaderHasStopped() throws Exception {
+        Desk desk = new Desk(1);
+        desk.reader.shutdownGracefully(0, 1, TimeUnit.SECONDS).sync();
+        assertFalse(desk.crew.drain(1, TimeUnit.SECONDS));
+    }
+
+    @Test
+    @Timeout(value = 90, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    void finishPacketsBeforeDisablingTheirListeners() throws Exception {
+        Desk desk = new Desk(2);
+        CountDownLatch reading = new CountDownLatch(1);
+        CountDownLatch read = new CountDownLatch(1);
+        CountDownLatch handling = new CountDownLatch(1);
+        CountDownLatch handled = new CountDownLatch(1);
+        desk.reader.execute(() -> {
+            reading.countDown();
+            await(read);
+        });
+        desk.first.put(1, () -> {
+            handling.countDown();
+            await(handled);
+        });
+        try {
+            assertTrue(reading.await(PATIENCE_SECONDS, TimeUnit.SECONDS));
+            desk.wire.send(Layout.PACKET_OUT, 0, 1);
+            desk.wire.send(Layout.PACKET_OUT, 1, 2);
+            assertFalse(desk.crew.drain(20, TimeUnit.MILLISECONDS), "the reader has not handed over the packets");
+            read.countDown();
+            assertTrue(handling.await(PATIENCE_SECONDS, TimeUnit.SECONDS));
+            desk.until(() -> desk.done.contains("1:2"));
+            assertFalse(desk.crew.drain(20, TimeUnit.MILLISECONDS), "a listener is still running");
+        } finally {
+            read.countDown();
+            handled.countDown();
+        }
+        assertTrue(desk.crew.drain(PATIENCE_SECONDS, TimeUnit.SECONDS));
+        assertEquals(List.of("1:2", "0:1"), desk.done);
     }
 
     /** A plugin that takes its time with the packet of one player, or asks the core about it, holds up nobody else. */

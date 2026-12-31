@@ -31,7 +31,7 @@ func (l *level) nature(kind block.Liquid) nature {
 	if kind == block.Water {
 		return nature{block.Water, 5, 1, 4, l.flag("minecraft:water_source_conversion")}
 	}
-	if l.fastLava {
+	if l.fastLava() {
 		return nature{block.Lava, 10, 1, 4, l.flag("minecraft:lava_source_conversion")}
 	}
 	return nature{block.Lava, 30, 2, 2, l.flag("minecraft:lava_source_conversion")}
@@ -41,7 +41,7 @@ func (l *level) fluidDelay(kind block.Liquid) int32 {
 	switch {
 	case kind == block.Water:
 		return 5
-	case l.fastLava:
+	case l.fastLava():
 		return 10
 	}
 	return 30
@@ -562,7 +562,7 @@ func (l *level) absorb(p pos) {
 }
 
 func placedWetSponge(l *level, p pos, _, _ state, _ bool) {
-	if l.hot {
+	if l.hot(p) {
 		l.set(p, l.b.known.sponge, notify)
 		l.happen(p, "PARTICLES_WATER_EVAPORATING", 0, 0)
 		l.sound(p, l.b.sounds.SpongeDry, 1, (1+l.b.rand.Float32()*0.2)*0.7, 0)

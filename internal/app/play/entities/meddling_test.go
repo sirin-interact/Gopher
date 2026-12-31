@@ -543,6 +543,7 @@ func TestTakenAwayBeforeItDivides(t *testing.T) {
 			x.become(b.Entities, e, 4)
 		}
 		b.Hurt(e, b.Damage(anything), 1000)
+		b.pass(deathLasts)
 		equal(t, name+": alive", alive(e), false)
 		equal(t, name+": transformations of somebody who is gone", x.turns, 0)
 		if b.rooms[0].ents.Len() < 2 {

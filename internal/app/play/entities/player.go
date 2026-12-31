@@ -14,7 +14,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
-// Inventory is what a player carries: 36 slots starting with the hotbar, then feet, legs, chest, head and the off hand.
+// Inventory is what a player carries: 36 slots starting with the hotbar, then feet, legs, chest, head, off hand, body and saddle.
 type Inventory interface {
 	Get(slot int) item.Stack
 	// Rev grows with every change.
@@ -29,11 +29,11 @@ type Inventory interface {
 const (
 	mainSlots   = 36
 	hotbarSlots = 9
-	allSlots    = 41
+	allSlots    = 43
 )
 
 // inventorySlots are the slots of the inventory behind the places for equipment. The first one is the held slot.
-var inventorySlots = [gearSlots]int{MainHand: -1, OffHand: 40, Feet: 36, Legs: 37, Chest: 38, Head: 39, BodyArmor: -1, Saddle: -1}
+var inventorySlots = [gearSlots]int{MainHand: -1, OffHand: 40, Feet: 36, Legs: 37, Chest: 38, Head: 39, BodyArmor: 41, Saddle: 42}
 
 // Client sends messages to the player's own client.
 type Client interface {
@@ -74,6 +74,7 @@ type Player struct {
 
 	went        geom.Vec3        // since the last tick
 	pace        geom.Vec3        // in the last tick
+	facing      float32          // its yaw in the last tick, as beings know it that are stared at
 	stride      float64          // to the side, as its client said last, 0 after a tick without word
 	strode      bool             // in this tick
 	coasting    bool             // still moving from a jump or a plugin's push
@@ -110,7 +111,6 @@ type Player struct {
 	returns     bool // to life
 	afterwards  []func()
 	line        line  // of its fishing rod
-	plucked     int32 // ticks until an arrow falls off its body
 	level       int32 // tick of the last sound of a new level
 	shown       status
 	combat      combat
@@ -265,11 +265,19 @@ func (p *Player) room(s *Entities, st item.Stack) int32 {
 	return room
 }
 
+// EquipmentSlot returns the inventory slot of a piece of equipment, or -1 for an unknown place.
+func (p *Player) EquipmentSlot(slot uint8) int {
+	if slot == MainHand {
+		return p.Held
+	}
+	if int(slot) >= len(inventorySlots) {
+		return -1
+	}
+	return inventorySlots[slot]
+}
+
 func (p *Player) equipment(slot uint8) item.Stack {
-	switch i := inventorySlots[slot]; {
-	case slot == MainHand:
-		return p.Inventory.Get(p.Held)
-	case i >= 0:
+	if i := p.EquipmentSlot(slot); i >= 0 {
 		return p.Inventory.Get(i)
 	}
 	return item.Stack{}
@@ -284,25 +292,6 @@ func held(e *entity.Entity) item.Stack {
 		return l.Gear[MainHand]
 	}
 	return item.Stack{}
-}
-
-const (
-	arrowsAtOnce = 30 // from which on they fall off one by one in every tick
-	pluckPause   = 20 // ticks for every arrow below that
-)
-
-// pluck lets the arrows fall off that are stuck in a player.
-func (p *Player) pluck(s *Entities) {
-	n, _ := p.Meta[s.known.arrows].(int32)
-	if n <= 0 {
-		return
-	}
-	if p.plucked <= 0 {
-		p.plucked = pluckPause * max(arrowsAtOnce-n, 0)
-	}
-	if p.plucked--; p.plucked <= 0 {
-		s.lodge(p.Entity, n-1, false)
-	}
 }
 
 func (p *Player) wear(s *Entities) {
@@ -394,7 +383,7 @@ func (p *Player) stepMotion(s *Entities, r *room) {
 	}
 	gravity := p.gravity(k, b.Vel.Y <= 0)
 	var contact entity.Contact
-	jumped := p.leap(s, r.space, &b, &contact, s.eye(e))
+	jumped := p.leap(s, r.space, &b, &contact, wadesAt(s.eye(e)), 0)
 	falling, level := b.Vel.Y <= 0, b.Vel.Y == 0
 	slip := float32(1)
 	if b.OnGround && (b.Vel.X != 0 || b.Vel.Z != 0) {
@@ -455,7 +444,7 @@ func (s *Entities) tickPlayer(r *room, p *Player) {
 	if p.combat.ends(e.Age) {
 		p.endCombat()
 	}
-	p.pace, p.went = p.went, geom.Vec3{}
+	p.pace, p.went, p.facing = p.went, geom.Vec3{}, e.Body.Rot.Yaw
 	p.rests()
 	p.swung++
 	if p.velocityDue {
@@ -476,7 +465,12 @@ func (s *Entities) tickPlayer(r *room, p *Player) {
 		s.spins(r, p)
 		s.checkCompasses(r, p)
 		s.breatheAhead(p)
-		p.pluck(s)
+		if n := falling(e, s.known.arrows, &p.ArrowCooldown); n > 0 {
+			s.lodge(e, n-1, false)
+			if !s.in(r, e) {
+				return
+			}
+		}
 		s.tickUsing(p)
 		if p.sleeps {
 			if p.slept = min(p.slept+1, DeeplyAfter); p.slept == DeeplyAfter && !p.dreams {

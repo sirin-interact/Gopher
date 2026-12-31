@@ -33,9 +33,11 @@ func (c *Commands) addReplace() {
 		source, slots = command.Entities(d), c.severalSlots()
 	}
 	modify := func(run command.Run) *command.Node {
-		return command.Arg("modifier", c.document("loot_modifier", "command_modifier", "item_modifier", func(v any, given ...string) (any, error) {
-			return c.env.Loot.Modifier(v, given...)
-		})).Do(run)
+		read := func(v any, given ...string) (any, error) { return c.env.Loot.Modifier(v, given...) }
+		if !many { // later also the name of a file or a tag in quotes
+			read = structured(read)
+		}
+		return command.Arg("modifier", command.Documents(c.written("loot_modifier", "command_modifier", "item_modifier", read))).Do(run)
 	}
 	stuff := func(run command.Run) []*command.Node {
 		origin := func() *command.Node {

@@ -157,7 +157,7 @@ func camelLives(t *thought) {
 		x.tired = false
 		t.plan(deed{do: camelRests})
 	}
-	if x.Since < 0 && x.settled(now) >= camelDown && t.camelWantsUp() {
+	if x.Since < 0 && x.settled(now) >= camelDown && t.e.Age >= t.m.seated && t.camelWantsUp() {
 		t.plan(deed{do: camelGetsUp})
 	}
 	if x.busy(now) {
@@ -193,7 +193,7 @@ func camelSits(rank int8) goal {
 		t.plan(deed{do: camelLiesDown})
 		return true
 	}, stay: busy, run: func(t *thought) {
-		if t.m.Nature.(*Camel).Since < 0 && settled(t) >= int64(camelSitsLeast+t.m.mind.dice.below(camelSitsMost-camelSitsLeast)) {
+		if t.m.Nature.(*Camel).Since < 0 && t.e.Age >= t.m.seated && settled(t) >= int64(camelSitsLeast+t.m.mind.dice.below(camelSitsMost-camelSitsLeast)) {
 			t.plan(deed{do: camelGetsUp})
 		}
 	}}
@@ -204,6 +204,8 @@ func camelLiesDown(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	if x.Since < 0 || !s.env.Listener.Sitting(e, true) || !alive(e) {
 		return
 	}
+	m = e.Logic.(*Mob) // which may have been rewritten
+	x = m.Nature.(*Camel)
 	x.Since = -max(s.now(s.Level(e), e), 1)
 	x.show(s, e)
 	s.play(e, key.Key("minecraft:entity."+m.kind.voice+".sit"), horseLoud, s.voice(), true)
@@ -215,7 +217,16 @@ func camelGetsUp(s *Entities, e *entity.Entity, m *Mob, _ *deed) { s.camelRises(
 func (s *Entities) camelRises(e *entity.Entity, m *Mob, hurries bool) {
 	x := m.Nature.(*Camel)
 	size, _ := s.Types.Size(e.Type, s.Types.Pose("standing"), m.Baby())
-	if x.Since >= 0 || !s.roomOf(e).space.Free(entity.Grow(size.At(e.Body.Pos), -boxMargin, -boxMargin, -boxMargin), entity.Stance{}) || !s.env.Listener.Sitting(e, false) || !alive(e) {
+	if x.Since >= 0 || !s.roomOf(e).space.Free(entity.Grow(size.At(e.Body.Pos), -boxMargin, -boxMargin, -boxMargin), entity.Stance{}) {
+		return
+	}
+	may := s.env.Listener.Sitting(e, false)
+	if !alive(e) {
+		return
+	}
+	m = e.Logic.(*Mob) // which may have been rewritten
+	if x = m.Nature.(*Camel); !may {
+		m.seated = e.Age + seatHolds
 		return
 	}
 	x.Since = max(s.now(s.Level(e), e), 1)

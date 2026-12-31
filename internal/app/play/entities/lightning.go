@@ -419,7 +419,7 @@ func (s *Entities) turnsInto(l *tick.Level, e, bolt *entity.Entity, name key.Key
 	if !s.env.Listener.Zapping(e, bolt, o) || !alive(e) || !alive(o) {
 		return true
 	}
-	if x := villagerIn(e); x != nil && x.asleep {
+	if x := villagerIn(e); x != nil && x.slumber.asleep {
 		leavesBed(s, e, was, nil)
 		edit(o, func(b *entity.Body) { b.Pos, b.Rot, b.HeadYaw = e.Body.Pos, e.Body.Rot, e.Body.HeadYaw })
 	}

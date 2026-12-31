@@ -29,7 +29,7 @@ var shoulders = [...]struct{ saved, field string }{
 
 // tickShoulders lets parrots fly off the shoulders of players, and stingers fall out of them.
 func (s *Entities) tickShoulders(*tick.Tick) {
-	stingers, slots := s.Types.Slot("LivingEntity", beeStuck), [len(shoulders)]entity.Slot{}
+	var slots [len(shoulders)]entity.Slot
 	for i, x := range shoulders {
 		slots[i] = s.Types.Slot("Player", x.field)
 	}
@@ -38,7 +38,7 @@ func (s *Entities) tickShoulders(*tick.Tick) {
 		if !alive(p.Entity) {
 			continue
 		}
-		beeHeals(p, stingers)
+		beeHeals(p, s.known.stingers)
 		for i, x := range shoulders {
 			c, _ := p.data.Compound(x.saved)
 			if c.Len() > 0 && (p.Dead() || p.Cooldown(shoulderPause) == 0) && s.shoulderShakes(s.roomOf(p.Entity), p) {

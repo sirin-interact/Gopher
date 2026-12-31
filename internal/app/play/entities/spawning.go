@@ -640,11 +640,17 @@ func (w *worker) slimes(d *dice, at geom.BlockPos) bool {
 		return false
 	}
 	set := &r.set.Slimes
-	if y := float64(at.Y); y > set.Low && y < set.High && s.data.Tagged(biomes, "minecraft:allows_surface_slime_spawns", r.Biome(at)) && d.share() < 0.5 && d.share() < r.moon &&
+	if y := float64(at.Y); y > set.Low && y < set.High && s.data.Tagged(biomes, "minecraft:allows_surface_slime_spawns", r.Biome(at)) && r.slimy(s, d, at) &&
 		int32(r.brightness(at)) <= d.below(surfaceSlime+1) {
 		return true
 	}
 	return float64(at.Y) < set.Deep && d.below(10) == 0 && s.Slimes(r.Level, at.Chunk())
+}
+
+// slimy draws whether the moon lets a slime appear in a swamp.
+func (r *room) slimy(s *Entities, d *dice, at geom.BlockPos) bool {
+	x := r.scene(at)
+	return d.share() < s.says.slimes.Number(&x)
 }
 
 // stopped is a chunk where nothing of a category appears any more in a tick.

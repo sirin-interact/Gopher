@@ -5,6 +5,7 @@ import io.netty.buffer.ByteBuf;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelDuplexHandler;
 import io.netty.channel.ChannelHandlerContext;
+import io.netty.channel.ChannelInboundHandlerAdapter;
 import io.netty.channel.ChannelPromise;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
 import io.papermc.paper.command.brigadier.Commands;
@@ -221,6 +222,7 @@ public final class SnoopPlugin extends JavaPlugin implements Listener {
                 case "echo" -> getLogger().info("Heard the command of " + sender.getName());
                 case "crowd" -> crowd(Integer.parseInt(arguments[1]));
                 case "rush" -> new Rush(this).begin();
+                case "audit" -> audit(channel(Bukkit.getPlayerExact(arguments[1])));
                 case "hang" -> hang(channel(Bukkit.getPlayerExact(arguments[1])));
                 default -> getLogger().warning("Knows no " + arguments[0]);
             }
@@ -290,6 +292,38 @@ public final class SnoopPlugin extends JavaPlugin implements Listener {
             player.sendMessage("The first of two");
             player.sendMessage("The second of two");
         }, 2);
+    }
+
+    /** A plugin can install its next handler through the context it already has. */
+    private void audit(Channel channel) {
+        channel.eventLoop().execute(() -> {
+            var pipeline = channel.pipeline();
+            pipeline.replace("snoop", "snoop", new ChannelInboundHandlerAdapter());
+            var context = pipeline.context("snoop");
+            context.pipeline().addBefore("packet_handler", "audit", new ChannelDuplexHandler() {
+                @Override
+                public void write(ChannelHandlerContext ctx, Object packet, ChannelPromise promise) throws Exception {
+                    if (packet.getClass().getSimpleName().equals("ClientboundSystemChatPacket")) {
+                        String text = packet.toString();
+                        String prefix = "packet-check-";
+                        int at = text.indexOf(prefix);
+                        if (at >= 0) {
+                            char step = text.charAt(at + prefix.length());
+                            getLogger().info("Packet check saw " + step);
+                            if (step == 'C') {
+                                promise.trySuccess();
+                                return;
+                            }
+                            if (step == 'D') {
+                                ctx.write(packet, ctx.newPromise());
+                            }
+                        }
+                    }
+                    super.write(ctx, packet, promise);
+                }
+            });
+            getLogger().info("Packet check ready");
+        });
     }
 
     /** A handler that never returns, such as one that waits for something that waits for it. */

@@ -22,7 +22,7 @@ execute if blocks 0 40 0 3 43 3 4 40 4 all; execute if blocks 0 40 0 3 43 3 4 40
 execute if data block 1 40 3 x; execute if data entity Alice Pos[]; execute if data entity Nobody Pos; execute if data storage test:none x; execute unless data storage test:none x; execute if data storage test:none x[
 execute if dimension overworld; execute if dimension the_nether; execute if dimension nonsense; execute if function test:none; function test:none; execute if loaded 1 2 3; execute if loaded 100 2 3
 execute if items block 1 40 3 container.* *; execute if items entity Alice weapon.mainhand *; execute if items entity Nobody weapon *; execute if items entity Alice nonsense *; execute if items entity Alice weapon #nonsense
-execute if predicate {condition:"random_chance",chance:1}; execute if predicate {condition:"nonsense"}; execute if predicate test:none; execute if slots entity Alice weapon.*; execute if slots block 1 40 3 container.*
+execute if predicate {condition:"random_chance",type:"random_chance",chance:1}; execute if predicate {condition:"nonsense",type:"nonsense"}; execute if predicate test:none; execute if slots entity Alice weapon.*; execute if slots block 1 40 3 container.*
 execute if score Alice kills matches 1..; execute if score Alice kills = Bob kills; execute if score Alice nonsense matches 1; execute if score * kills matches 1; execute if score @a kills matches 1; execute if score Alice kills matches 2..1
 execute if stopwatch test:watch 1..; execute if stopwatch test:none 1..; execute if stopwatch test:watch x
 `
@@ -81,8 +81,8 @@ func question(t *testing.T, g *game, c *Commands) ([]holding, []failing) {
 		count("items block 4 2 3 container.* *", 14), count("items block 4 2 3 container.* stone", 12), count("items block 4 2 3 container.3 stone", 7), count("items block 4 2 3 container.4 *", 0), count("items block 4 2 3 container.50 *", 0), count("items block 4 2 3 weapon *", 0),
 		count("items entity @a container.* stone", 73), count("items entity @s hotbar.* *", 71), count("items entity @s weapon.* diamond_sword", 1), count("items entity @e[type=cow] weapon *", 0), count("items entity @e[type=cow] container.0 *", 0),
 		yes("loaded 1 2 3"), yes("loaded ~ ~ ~"), no("loaded 16 2 3"), no("loaded 100 2 3"), no("loaded 1 -999 3"), no("loaded 1 999 3"),
-		yes(`predicate {condition:"entity_properties",entity:"this",predicate:{type:"player"}}`), no(`predicate {condition:"entity_properties",entity:"this",predicate:{type:"cow"}}`),
-		yes(`predicate [{condition:"random_chance",chance:1f}]`), yes("predicate test:here"),
+		yes(`predicate {condition:"entity_properties",type:"entity_properties",entity:"this",predicate:{type:"player"}}`), no(`predicate {condition:"entity_properties",type:"entity_properties",entity:"this",predicate:{type:"cow"}}`),
+		yes(`predicate {condition:"random_chance",type:"random_chance",chance:1f}`), yes("predicate test:here"),
 		yes("score Alice kills matches 5"), yes("score @s kills matches ..5"), no("score Alice kills matches 6.."), no("score Nobody kills matches ..5"), no("score #seven health matches 0.."),
 		yes("score Alice kills < Bob kills"), yes("score Alice kills <= Bob kills"), no("score Alice kills = Bob kills"), no("score Alice kills >= Bob kills"), no("score Alice kills > Bob kills"),
 		no("score #seven kills < Bob kills"), yes("score #seven kills <= Bob kills"), yes("score #seven kills = Bob kills"), yes("score #seven kills >= Bob kills"), no("score #seven kills > Bob kills"),
@@ -178,7 +178,7 @@ func TestWeatherCondition(t *testing.T) {
 	env.Raining, env.Thundering = nil, nil
 	blind := New(env)
 	holds := func(c *Commands, in, word string) bool {
-		n, _ := c.Run(c.ConsoleSource(true), "execute in "+in+` if predicate {condition:"weather_check",`+word+`:true}`)
+		n, _ := c.Run(c.ConsoleSource(true), "execute in "+in+` if predicate {condition:"weather_check",type:"weather_check",`+word+`:true}`)
 		return n == 1
 	}
 	for sky, name := range skies {
@@ -198,9 +198,11 @@ func TestPlaceConditions(t *testing.T) {
 	for _, e := range []*entity.Entity{g.spawn(0, 0, 1.2, 2, 3), g.spawn(2, 0, 1.2, 2, 3)} {
 		pig.Riders, e.Vehicle = append(pig.Riders, e.ID), pig.ID
 	}
-	place := func(what string) string { return `{condition:"location_check",predicate:{` + what + `}}` }
+	place := func(what string) string {
+		return `{condition:"location_check",type:"location_check",predicate:{` + what + `}}`
+	}
 	being := func(what string) string {
-		return `{condition:"entity_properties",entity:"this",predicate:{` + what + `}}`
+		return `{condition:"entity_properties",type:"entity_properties",entity:"this",predicate:{` + what + `}}`
 	}
 	near, far := "distance:{absolute:{min:2.4,max:2.6}}", "distance:{absolute:{max:2.4}}"
 	for _, x := range []struct {
@@ -210,7 +212,7 @@ func TestPlaceConditions(t *testing.T) {
 		{"in overworld", place(`dimension:"overworld"`), 1},
 		{"in overworld", place(`dimension:"the_nether"`), 0},
 		{"in the_nether", place(`dimension:"the_nether"`), 1},
-		{"in the_nether", `{condition:"inverted",term:` + place(`dimension:"the_nether"`) + `}`, 0},
+		{"in the_nether", `{condition:"inverted",type:"inverted",term:` + place(`dimension:"the_nether"`) + `}`, 0},
 		{"in overworld", place("smokey:false"), 1},
 		{"in overworld", place("smokey:true"), 0},
 		{"positioned 1.2 2 3", place("position:{x:{max:1.3}}"), 1},
@@ -497,7 +499,7 @@ func TestConditionsWithLess(t *testing.T) {
 	for line, want := range map[string]string{
 		"if loaded 1 2 3": "commands.execute.conditional.fail", "unless block 1 2 3 stone": "argument.pos.unloaded", "unless blocks 1 2 3 1 2 3 1 2 3 all": "argument.pos.unloaded", "if dimension overworld": "argument.dimension.invalid(minecraft:overworld)",
 		"if biome 1 2 3 plains": "argument.pos.unloaded", "if entity @e": "commands.execute.conditional.fail", "if items block 1 2 3 container.* *": "argument.pos.unloaded",
-		`if predicate {condition:"location_check",predicate:{block:{blocks:"air"}}}`: "commands.execute.conditional.fail",
+		`if predicate {condition:"location_check",type:"location_check",predicate:{block:{blocks:"air"}}}`: "commands.execute.conditional.fail",
 	} {
 		g.says(t, c, "execute "+line, want)
 	}

@@ -20,6 +20,7 @@ type Traits struct {
 // Contact tells what stopped a move.
 type Contact struct {
 	X, Y, Z   bool
+	Being     bool          // it was a being and not a block that is in the way sideways
 	Support   geom.BlockPos // carries the body
 	Supported bool
 }
@@ -46,7 +47,8 @@ func (s *Space) Move(b *Body, t *Traits) (Contact, bool) { return s.MoveBy(b, b.
 // MoveBy is Move for a way that differs from the velocity.
 func (s *Space) MoveBy(b *Body, d geom.Vec3, t *Traits) (Contact, bool) {
 	var c Contact
-	got, ok := s.Slide(b.Box(), d, t.Step, b.OnGround, t.Stance)
+	from := b.Box()
+	got, ok := s.Slide(from, d, t.Step, b.OnGround, t.Stance)
 	if !ok {
 		return c, false
 	}
@@ -54,6 +56,7 @@ func (s *Space) MoveBy(b *Body, d geom.Vec3, t *Traits) (Contact, bool) {
 		b.Pos = add(b.Pos, got)
 	}
 	c.X, c.Y, c.Z = math.Abs(got.X-d.X) >= noticeable, d.Y != got.Y, math.Abs(got.Z-d.Z) >= noticeable
+	c.Being = s.firm > 0 && (c.X || c.Z) && s.heldUp(from, d, got, c.X, c.Z)
 	if b.OnGround = c.Y && d.Y < 0; b.OnGround {
 		c.Support, c.Supported = s.carrier(b, got, t.Stance)
 	}

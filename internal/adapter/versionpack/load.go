@@ -43,6 +43,7 @@ func Load(o Options) (*registry.Data, error) {
 	}
 	d.Files, d.Dir, d.Altered = files.read, files.list, files.altered
 	d.Features = append([]key.Key{vanilla}, s.features...)
+	s.showRules()
 	d.BiomeBits = indexBits(len(d.Reg["minecraft:worldgen/biome"].Keys))
 	return d, nil
 }
@@ -127,6 +128,7 @@ type static struct {
 	packFormat formatVersion
 	live       *registry.Data // that is in use already, nil at the start
 	features   []key.Key      // that datapacks turn on
+	ruled      [][]key.Key    // the features that each game rule needs
 }
 
 func parseStatic(b []byte, layouts func(int32) map[string]string) (*static, error) {

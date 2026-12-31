@@ -274,6 +274,10 @@ func (p *player) slot(n int) int {
 		return inventory.Offhand
 	case n >= command.SlotFeet && n <= command.SlotHead:
 		return inventory.Feet + n - command.SlotFeet
+	case n == command.SlotBody:
+		return inventory.BodyArmor
+	case n == command.SlotSaddle:
+		return inventory.Saddle
 	}
 	return -1
 }
@@ -299,6 +303,10 @@ func (g *game) SetSlot(e *entity.Entity, n int, s item.Stack) bool {
 		return false
 	}
 	if p, ok := e.Logic.(*player); ok && p.slot(n) >= 0 {
+		if !s.Empty() && (n == command.SlotBody && g.catalog().EquipmentSlot(s) != "body" ||
+			n == command.SlotSaddle && g.catalog().EquipmentSlot(s) != "saddle") {
+			return false
+		}
 		p.bag.Set(p.slot(n), s)
 	} else {
 		g.gear[slotKey{e.ID, n}] = s

@@ -96,7 +96,7 @@ func (s *Entities) idles(sp *entity.Space, r *room, p *Player) bool {
 	s.flame(e, false)
 	l.Fire = -playerFirePause
 	p.dread.turn()
-	p.pace, p.went = p.went, geom.Vec3{}
+	p.pace, p.went, p.facing = p.went, geom.Vec3{}, e.Body.Rot.Yaw
 	p.rests()
 	p.swung++
 	p.coastAtRest(k)

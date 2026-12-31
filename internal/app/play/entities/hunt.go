@@ -169,6 +169,13 @@ func TargetOf(e *entity.Entity) entity.ID {
 	return 0
 }
 
+// Hunts notes whom a being hunts that somebody else moves, 0 for nobody.
+func Hunts(e *entity.Entity, whom entity.ID) {
+	if m, ok := e.Logic.(*Mob); ok {
+		m.mind.target = whom
+	}
+}
+
 // strikesBack makes a being hunt whoever hurt it, for a long time also without seeing them. With calls it asks its own kind for help.
 func strikesBack(rank int8, calls bool) goal {
 	return goal{name: "hurt_by", rank: rank, uses: aims, begin: func(t *thought) bool {
@@ -187,7 +194,7 @@ func strikesBack(rank int8, calls bool) goal {
 		m.mind.noted, m.mind.grudge = m.blamedAt, 0
 		t.aim(o, AtAttacker)
 		if calls {
-			t.plan(deed{do: callsForHelp, other: o.ID})
+			t.plan(deed{do: callsForHelp, other: o.ID, at: t.b.Pos})
 		}
 		return true
 	}, stay: keepsLong, end: gives}
@@ -204,11 +211,12 @@ func (t *thought) mayAnswer(o *entity.Entity) bool {
 	return x*x+y*y+z*z < leadAnswers*leadAnswers
 }
 
+// callsForHelp reaches as far as the call did where the being was struck, before it was thrown any further.
 func callsForHelp(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	reach := m.Value(s.known.followRange)
 	r := s.roomOf(e)
 	var others []*entity.Entity
-	block := geom.AABB{Min: e.Body.Pos, Max: plus(e.Body.Pos, geom.Vec3{X: 1, Y: 1, Z: 1})}
+	block := geom.AABB{Min: d.at, Max: plus(d.at, geom.Vec3{X: 1, Y: 1, Z: 1})}
 	r.ents.InBox(entity.Grow(block, reach, 10, reach), func(o *entity.Entity) bool {
 		if x, ok := o.Logic.(*Mob); ok && o != e && o.Type == e.Type && x.mind.target == 0 && !x.Dead() {
 			others = append(others, o)
@@ -451,12 +459,12 @@ func shoots(rank int8, pace float64) goal {
 			} else if far < bowReach*bowReach*0.25 {
 				m.back = true
 			}
-			m.want = steering{sideways: true, pace: 1, ahead: 0.5, side: 0.5}
+			m.want = steering{sideways: true, pace: 1, ahead: pace / 2, side: pace / 2}
 			if m.back {
-				m.want.ahead = -0.5
+				m.want.ahead = -m.want.ahead
 			}
 			if !m.around {
-				m.want.side = -0.5
+				m.want.side = -m.want.side
 			}
 			t.face(o)
 		}

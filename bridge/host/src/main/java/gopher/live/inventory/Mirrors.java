@@ -20,6 +20,7 @@ public final class Mirrors {
             return content;
         }
         HostStack[] seen = {content.clone()};
+        // Keep the backing stack separate from the wrapper that a plugin can detach.
         return Stacks.mirror(content, changed -> {
             if (seen[0] == null) {
                 return;
@@ -30,7 +31,7 @@ public final class Mirrors {
             }
             write.accept(changed);
             seen[0] = changed.clone();
-        });
+        }).view();
     }
 
     static ItemStack of(SlotInventory inventory, int slot, HostStack content) {

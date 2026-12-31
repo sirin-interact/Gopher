@@ -45,7 +45,7 @@ public final class ItemKind {
     }
 
     public boolean isAir() {
-        return id == ItemKinds.AIR;
+        return material == Material.AIR;
     }
 
     /** The components of a stack nobody has changed. */

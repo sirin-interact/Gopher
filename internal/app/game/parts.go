@@ -259,6 +259,10 @@ func (k gear) of(e *entity.Entity, n int) (hold entities.Hold, i int) {
 		return p.screen.Inv, inventory.Offhand
 	case n >= command.SlotFeet && n <= command.SlotHead:
 		return p.screen.Inv, inventory.Feet + n - command.SlotFeet
+	case n == command.SlotBody:
+		return p.screen.Inv, inventory.BodyArmor
+	case n == command.SlotSaddle:
+		return p.screen.Inv, inventory.Saddle
 	case n >= command.SlotEnder && n < command.SlotEnder+enderSlots:
 		if ender, ok := p.body.Ender.(*inventory.Inventory); ok {
 			return ender, n - command.SlotEnder

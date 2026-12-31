@@ -2,7 +2,9 @@ package versionpack
 
 import (
 	"cmp"
+	"slices"
 
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
@@ -71,12 +73,22 @@ func (s *static) readGameRules() {
 	if len(s.problems) > 0 {
 		return
 	}
-	s.data.GameRules = make([]registry.GameRule, t.rows)
+	s.data.GameRules, s.ruled = make([]registry.GameRule, t.rows), make([][]key.Key, t.rows)
 	for i, kind := range kinds {
 		if kind != "boolean" && kind != "integer" {
 			s.problems.addf("game_rule: %s has the unknown type %q", keys[i], kind)
 		}
 		s.data.GameRules[i] = registry.GameRule{Switch: kind == "boolean", Hidden: len(features.at(i)) > 0, Default: usual[i], Min: low[i], Max: high[i]}
+		for _, name := range features.at(i) {
+			s.ruled[i] = append(s.ruled[i], toKey(name))
+		}
+	}
+}
+
+// showRules lets owners have the game rules of the features that are on.
+func (s *static) showRules() {
+	for i, needs := range s.ruled {
+		s.data.GameRules[i].Hidden = slices.ContainsFunc(needs, func(f key.Key) bool { return !slices.Contains(s.data.Features, f) })
 	}
 }
 

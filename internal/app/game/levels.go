@@ -401,6 +401,12 @@ func (w worlds) Announce() {
 	w.Service.Announce()
 }
 
+// Save comes when the server stops, before and after the plugins do.
+func (w worlds) Save(done func(error)) {
+	w.game.entities.Part()
+	w.Service.Save(done)
+}
+
 func (w worlds) Open(ctx context.Context, info *port.LevelInfo) error {
 	begun, known := info.Raw.Bool("initialized")
 	if err := w.Service.Open(ctx, info); err != nil {
