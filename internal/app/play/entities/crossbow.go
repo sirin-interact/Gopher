@@ -40,7 +40,7 @@ func firesCrossbow(rank int8, pace, within float64, sure int32, keeps bool) goal
 		if seen && between(o.Body.Pos, t.b.Pos) <= within*within {
 			t.halt()
 			t.face(o)
-		} else if !t.odd() {
+		} else {
 			step := pace
 			if m.strafe == loading {
 				step /= 2
@@ -139,7 +139,7 @@ func loadsBolt(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	count := int(min(max(s.env.Spells.Change(loot.ProjectileCount, "", st, 1, &loot.Context{Rand: s.rand, Tool: st}), 1), mostLoaded))
 	list := nbt.NewList(nbt.CompoundKind, s.env.Items.Encode(arrow))
 	for range count - 1 {
-		list.Append(s.env.Items.Encode(s.with(arrow, "minecraft:intangible_projectile", nbt.NewCompound())))
+		list.Append(s.env.Items.Encode(s.with(arrow, freeArrow, nbt.NewCompound())))
 	}
 	full := s.withPart(st, loadedPart, list)
 	s.dress(e, &m.Living, func(slot uint8) item.Stack {
@@ -221,11 +221,13 @@ func (s *Entities) rearm(e *entity.Entity, m *Mob, gear uint8, st item.Stack) {
 	})
 }
 
+const arrowLob = 0.2 // blocks that archers aim higher for each block to the target
+
 // sights returns from where and in which direction a being shoots at another one, so that an arrow gets there.
 func (s *Entities) sights(e *entity.Entity, m *Mob, o *entity.Entity) (at, way geom.Vec3) {
 	at = e.Body.Pos
 	at.Y += float64(m.eyes) - mouthGap
 	way = geom.Vec3{X: o.Body.Pos.X - e.Body.Pos.X, Y: o.Body.Pos.Y + float64(o.Body.Size.Height)/3 - at.Y, Z: o.Body.Pos.Z - e.Body.Pos.Z}
-	way.Y += math.Hypot(way.X, way.Z) * 0.2
+	way.Y += math.Hypot(way.X, way.Z) * arrowLob
 	return at, way
 }

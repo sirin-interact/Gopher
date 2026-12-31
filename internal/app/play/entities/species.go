@@ -72,7 +72,7 @@ func newKinds() map[string]*species {
 	pig := animal("pig", 1.25, 1.2, 1.1, "minecraft:pig_food")
 	pig.loud = 1
 
-	zombie := monster("zombie", []goal{strikesBack(1, true), huntsPlayers(2, nil), remembers(hunts(3, "AbstractVillager", fierce))}, []goal{fights(3, 1, nil), stroll(7, 1)})
+	zombie := monster("zombie", []goal{strikesBack(1, true), huntsPlayers(2, nil), remembers(hunts(3, "AbstractVillager", fierce))}, []goal{swipes(3, nil, strikePause), stroll(7, 1)})
 	zombie.gills, zombie.burns, zombie.hit, zombie.hurry = true, true, kindles, babySpeed
 
 	skeleton := monster("skeleton", []goal{strikesBack(1, false), huntsPlayers(2, nil)}, []goal{
@@ -164,6 +164,12 @@ func (s *Entities) look(r *room) {
 }
 
 const sunset = 4 // darkness from which on it is no longer day
+
+// sunburn returns how likely the sun sets on fire in a tick, by its light. Rain only makes it darker.
+func sunburn(light uint8) float64 {
+	share := float64(light) / 15
+	return max(share/(4-3*share)-0.4, 0) / 15
+}
 
 // brightness returns the light at a place, 0 to 15. Where it is not known yet it counts as bright.
 func (r *room) brightness(p geom.BlockPos) uint8 {

@@ -339,7 +339,7 @@ func (s *Entities) drag(r *room, e *entity.Entity, d geom.Vec3, far float64) {
 // it panics.
 func (t *thought) heels() {
 	l := t.w.room.leads[t.e.ID]
-	if l == nil || l.holder == nil || l.taut || t.m.kind.heels < 0 || t.e.Vehicle != 0 || t.yoke&walks != 0 || t.bolts() {
+	if l == nil || l.holder == nil || l.taut || t.m.kind.heels < 0 || t.e.Vehicle != 0 || t.yoke&walks != 0 || t.frightened() {
 		return
 	}
 	m, at, to := &t.m.mind, t.b.Pos, l.holder.Body.Pos
@@ -366,8 +366,8 @@ func (t *thought) heels() {
 	}
 }
 
-// bolts reports whether a being runs away because something hurts it.
-func (t *thought) bolts() bool {
+// frightened reports whether a being runs away because something hurts it.
+func (t *thought) frightened() bool {
 	for i := range t.m.kind.goals {
 		if t.m.mind.goals>>i&1 != 0 && strings.HasSuffix(t.m.kind.goals[i].name, "panic") {
 			return true

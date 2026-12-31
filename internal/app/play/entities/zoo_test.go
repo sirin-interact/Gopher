@@ -326,6 +326,12 @@ func (z *zoo) plain(v any) any {
 
 // file returns the saved form of an entity, and what it looks like. A body is of no age, and nobody dresses it any more.
 func (z *zoo) file(e *entity.Entity) *nbt.Compound {
+	if m, ok := e.Logic.(*Mob); ok {
+		if x, ok := m.Nature.(*deadVillager); ok { // whose job clients hear of only once it has been loaded
+			x.loose, x.settled = false, true
+			x.show(z.Entities, e)
+		}
+	}
 	c := z.plain(z.Save(e)).(*nbt.Compound)
 	if l := LivingOf(e); l != nil && l.Dead() {
 		c.Delete("Age")
@@ -340,7 +346,15 @@ var zooLasting = regexp.MustCompile(`VARIANT|TYPE|COLOR|WOOL|SIZE|HORN|SCREAMING
 func (z *zoo) looks(e *entity.Entity) string {
 	seen := map[string]any{}
 	for _, f := range z.data.Entities[e.Type].Fields {
-		if v := e.Meta[f.Index]; v != nil && !reflect.ValueOf(v).IsZero() && zooLasting.MatchString(f.Name) {
+		v := e.Meta[f.Index]
+		if v == nil || !zooLasting.MatchString(f.Name) {
+			continue
+		}
+		usual := reflect.ValueOf(v).IsZero()
+		if strings.HasSuffix(f.Name, "_HORN") { // goats have both unless something else is said
+			usual = v == true
+		}
+		if !usual {
 			seen[f.Name] = v
 		}
 	}

@@ -2,6 +2,7 @@ package entities
 
 import (
 	"math"
+	"slices"
 
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -228,7 +229,7 @@ func callsForHelp(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	var others []*entity.Entity
 	block := geom.AABB{Min: d.at, Max: plus(d.at, geom.Vec3{X: 1, Y: 1, Z: 1})}
 	r.ents.InBox(entity.Grow(block, reach, 10, reach), func(o *entity.Entity) bool {
-		if x, ok := o.Logic.(*Mob); ok && o != e && o.Type == e.Type && x.mind.target == 0 && !x.Dead() && (m.kind.aids == nil || m.kind.aids(s, e, o, victim)) {
+		if x, ok := o.Logic.(*Mob); ok && o != e && (o.Type == e.Type || slices.Contains(m.kind.helped, s.Types.Info(o.Type).Key)) && x.mind.target == 0 && !x.Dead() && (m.kind.aids == nil || m.kind.aids(s, e, o, victim)) {
 			others = append(others, o)
 		}
 		return true
@@ -337,41 +338,6 @@ func (t *thought) reaches(o *entity.Entity) bool {
 
 const strikePause = 20 // ticks
 
-// fights makes a being run to its target and hit it.
-func fights(rank int8, pace float64, when func(*thought) bool) goal {
-	return fightsWith(rank, pace, when, strikePause, strikes)
-}
-
-// fightsWith is fights with a pause between two hits, and with a hit of its own.
-func fightsWith(rank int8, pace float64, when func(*thought) bool, pause int32, hit func(*Entities, *entity.Entity, *Mob, *deed)) goal {
-	when = nearHolder(when)
-	return goal{name: "melee_attack", rank: rank, uses: walks | looks, each: true, begin: func(t *thought) bool {
-		o := t.prey()
-		if o == nil || when != nil && !when(t) {
-			return false
-		}
-		t.m.mind.retry = 0
-		t.plan(deed{do: threatens, n: 1})
-		return true
-	}, stay: func(t *thought) bool { return t.prey() != nil && (when == nil || when(t)) }, run: func(t *thought) {
-		m, o := &t.m.mind, t.prey()
-		if m.rest > 0 {
-			m.rest--
-		}
-		if o == nil {
-			return
-		}
-		t.lookAtEntity(o, 30)
-		if !t.odd() {
-			t.chase(o, pace, 0)
-		}
-		if m.rest == 0 && t.reaches(o) && t.sees(o) {
-			m.rest = pause
-			t.plan(deed{do: hit, other: o.ID})
-		}
-	}, end: standsDown}
-}
-
 func standsDown(t *thought) {
 	t.halt()
 	t.plan(deed{do: threatens})
@@ -450,9 +416,7 @@ func shoots(rank int8, pace float64) goal {
 			t.halt()
 			m.strafe++
 		} else {
-			if !t.odd() {
-				t.chase(o, pace, 0)
-			}
+			t.chase(o, pace, 0)
 			m.strafe = 0
 		}
 		if m.strafe >= 20 {

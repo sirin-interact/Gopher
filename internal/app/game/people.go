@@ -163,6 +163,7 @@ func (g bodies) Save(e *entity.Entity) *nbt.Compound {
 		p.screen.Close(container.Disconnected)
 		p.count(custom, leaves, 1)
 		g.entities.TakeVehicle(p.body, rides)
+		g.writePearls(p, rides, true)
 	} else {
 		g.entities.NoteVehicle(p.body, rides)
 	}
@@ -171,7 +172,9 @@ func (g bodies) Save(e *entity.Entity) *nbt.Compound {
 		c.Put(name, x)
 	}
 	g.progress.Write(p.body, c)
-	g.writePearls(p, c, gone)
+	if !gone {
+		g.writePearls(p, c, false)
+	}
 	if g.opt.Statistics {
 		c.Put(savedTally, p.tally.save(g.now))
 	}

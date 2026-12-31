@@ -103,6 +103,14 @@ func (m *Mob) saveBag(s *Entities, e *entity.Entity, c *nbt.Compound) {
 	note(c, key, list, list.Len() == 0)
 }
 
+// losesBag is for an animal without its chest. What was in it must not be there again with the next one.
+func (m *Mob) losesBag(e *entity.Entity) {
+	if e.Extra.Delete(savedItems); m.bag != nil {
+		m.bag.Retire()
+		m.bag = nil
+	}
+}
+
 // keepBag lets a being whose state is replaced go on with the slots that others know.
 func (m *Mob) keepBag(s *Entities, e *entity.Entity, was *Mob) {
 	if was.bag == nil {

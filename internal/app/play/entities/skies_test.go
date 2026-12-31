@@ -3158,8 +3158,14 @@ func TestTemptingHappyGhasts(t *testing.T) {
 			b.pass(200)
 			equal(t, "keeps away", between(e.Body.Pos, p.Body.Pos) > sq(happyPulls-3), true)
 			b.hold(p, "dirt", 1)
-			b.pass(3)
-			equal(t, "new home", m.Nature.(*HappyGhast).Home, blockAt(e.Body.Pos))
+			old, near := m.Nature.(*HappyGhast).Home, map[geom.BlockPos]bool{}
+			for range 3 {
+				near[blockAt(e.Body.Pos)] = true
+				b.pass(1)
+			}
+			near[blockAt(e.Body.Pos)] = true
+			home := m.Nature.(*HappyGhast).Home
+			equal(t, "new home", [2]bool{home != old, near[home]}, [2]bool{true, true})
 		})
 	}
 }

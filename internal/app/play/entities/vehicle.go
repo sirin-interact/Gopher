@@ -790,7 +790,9 @@ func (s *Entities) remount(r *room, p *Player) {
 		return
 	}
 	p.data.Delete(rootVehicle)
-	_ = s.Enter(e, r.Level) // which fails when it was saved with its chunk, too
+	if s.Enter(e, r.Level) == nil { // which fails when it was saved with its chunk, too
+		s.file(lot{by: p}, r.ents, []*entity.Entity{e}) // so that this file is written as soon as another one gets it
+	}
 	seat, _ := saved.Get(attached)
 	id, _ := uuidOf(seat)
 	if v := r.ents.ByUUID(id); v != nil && p.Vehicle == 0 && !p.Dead() && !p.sleeps && between(v.Body.Pos, p.Body.Pos) < besideMount {
@@ -1142,7 +1144,7 @@ func (s *Entities) launch(l *tick.Level, kind registry.ID, at geom.Vec3, yaw flo
 		e.Set(s.known.customName, &text.Text{Value: name})
 	}
 	e.Dim = l.Dim.Key
-	if ask != nil && !ask(e) || !s.env.Listener.Spawning(e, l, ByDefault) || !alive(e) || l.Ents.ByID(e.ID) != nil || !costs.held() || !costs.paid() {
+	if ask != nil && !ask(e) || !s.env.Listener.Spawning(e, l, ByDefault) || !alive(e) || l.Ents.ByID(e.ID) != nil || !costs.paid() {
 		return nil
 	}
 	s.enter(e, l)

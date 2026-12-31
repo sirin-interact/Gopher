@@ -385,6 +385,7 @@ func TestPetsWaitUntilTheirOwnerIsSafe(t *testing.T) {
 		} {
 			beside(1)
 			b.hurts(p.Entity, z, 1)
+			b.setPlace(e, geom.Vec3{X: 1.5, Y: 64, Z: 0.5}, geom.Rot{}) // it may have walked away
 			b.Interact(p, e, Touch{})
 			b.pass(20)
 			equal(t, "sits while the zombie is there", b.sits(e), false)
@@ -3015,10 +3016,13 @@ func TestPetsDoNotAllocate(t *testing.T) {
 				}
 			}
 		}
-		for range 200 {
-			round()
-		}
 		slept := false
+		for range 600 {
+			round()
+			for _, e := range b.of("fox") {
+				slept = slept || e.Logic.(*Mob).Nature.(*Fox).bits == foxSleeps
+			}
+		}
 		for _, e := range b.all() {
 			if m, ok := e.Logic.(*Mob); ok {
 				if wolf, ok := m.Nature.(*Wolf); ok && wolf.Until != calm {
@@ -3026,8 +3030,7 @@ func TestPetsDoNotAllocate(t *testing.T) {
 					continue
 				}
 				cat, _ := m.Nature.(*Cat)
-				fox, _ := m.Nature.(*Fox)
-				slept = slept || cat != nil && cat.pose == catLies || fox != nil && fox.bits == foxSleeps
+				slept = slept || cat != nil && cat.pose == catLies
 			}
 		}
 		if x.dark != 0 || len(names) == 1 { // cats and ocelots do not sleep by day

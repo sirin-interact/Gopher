@@ -33,6 +33,7 @@ type hooks struct {
 	shears  func(s *Entities, e *entity.Entity, m *Mob, by *Shears) bool // asks Listener.Shearing itself
 	begets  func(s *Entities, a, b *entity.Entity) registry.ID           // type of their child, None for no child
 	lays    func(s *Entities, mother *entity.Entity)                     // instead of a child
+	grows   func(s *Entities, e *entity.Entity, m *Mob)                  // when a child has grown up
 	either  bool                                                         // both can be the mother
 	bears   func(s *Entities, child, a, b *entity.Entity)
 	ducks   func(s *Entities, e *entity.Entity, m *Mob, src *Source) bool // true: it is gone before the hit, also before one that comes too soon to hurt
@@ -82,6 +83,7 @@ type hooks struct {
 	loner  bool      // takes no seat in boats and carts
 	shuns  bool      // takes no seat in carts
 	eludes bool      // nobody pushes it, and it pushes nobody
+	alike  bool      // all of them see equally far and are right-handed
 	ghosts bool      // pushes nobody, but other mobs push it and themselves apart
 	keen   bool      // sees invisible players like others
 	clings bool      // never vanishes once a player has touched it
@@ -89,8 +91,10 @@ type hooks struct {
 	mute   bool      // makes no sound when it is fed
 	even   bool      // eats at a steady pitch
 	shrill bool      // small ones eat at a higher pitch
+	smacks bool      // its meal is heard twice, and goes along with it
 	fooled key.Key   // a head whose wearers it notices only from half as far
 	likes  key.Key   // tag of the weapons that it picks up in place of all others
+	helped []key.Key // others that come, too, when it calls its own kind for help
 }
 
 // birth is what a new being may depend on.
@@ -335,6 +339,7 @@ func (s *Entities) unpacks(e *entity.Entity) {
 	s.emptyBag(e, func(v Hold, slot int) { v.Set(slot, item.Stack{}) })
 	if s.chested(e) {
 		e.Extra.Delete(savedChested)
+		m.losesBag(e)
 	}
 }
 
@@ -402,11 +407,17 @@ func (s *Entities) munches(e *entity.Entity, m *Mob) {
 	if s.data.ID(sounds, name) == registry.None {
 		return
 	}
-	if !m.kind.even {
-		pitch += s.voice() - 1
-	}
 	if m.kind.shrill && m.Baby() {
 		pitch += 0.5
+	}
+	if m.kind.smacks {
+		for range 2 {
+			s.farmTells(e, name, volume, pitch+s.voice()-1)
+		}
+		return
+	}
+	if !m.kind.even {
+		pitch += s.voice() - 1
 	}
 	s.play(e, name, volume, pitch, true)
 }

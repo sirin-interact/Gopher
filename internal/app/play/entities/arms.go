@@ -224,7 +224,7 @@ func (s *Entities) lessened(st item.Stack, points int32) (left item.Stack, broke
 }
 
 // wearSlot wears off what a player has in a slot of its inventory, unless a listener has put something else there. gear is the
-// place that others see break. It returns whether that has happened.
+// place that others see break. It reports whether the item broke.
 func (s *Entities) wearSlot(p *Player, slot int, gear uint8, was item.Stack, points int32) (broke bool) {
 	st := p.Inventory.Get(slot)
 	if p.Abilities.Instabuild || st.Count <= 0 || st.Item != was.Item {
@@ -263,7 +263,7 @@ func (s *Entities) shatter(e *entity.Entity, gear uint8) {
 	}
 }
 
-// blunt wears off what a player holds in a hand, and returns whether that is the end of it.
+// blunt wears off what a player holds in a hand, and reports whether it broke.
 func (s *Entities) blunt(p *Player, slot int, was item.Stack, points int32) (broke bool) {
 	gear := MainHand
 	if slot == inventorySlots[OffHand] {

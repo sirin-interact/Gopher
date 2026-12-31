@@ -58,10 +58,10 @@ type Living struct {
 	clung    cling // what it might fall from
 	dropped  drop  // the fall of a mob whose damage is on its way
 	fight    *fight
-	leaving  bool  // while the listener hears of its death
-	life     int32 // grows whenever a player comes back to life
-	hissed   int32 // when a flame on it went out last
-	scared   int32 // age until which it runs from what hurt it
+	leaving  bool   // while the listener hears of its death
+	life     int32  // grows whenever a player comes back to life
+	hisses   uint64 // tick from which on flames on it are heard again when they go out
+	scared   int32  // age until which it runs from what hurt it
 }
 
 type being interface{ living() *Living }
@@ -368,6 +368,7 @@ func (s *Entities) perish(e *entity.Entity, l *Living, p *Player, src Source) {
 		s.leave(e, m, src, &d)
 	}
 	d.Cry, d.Health = s.lastCry(e), l.Value(s.known.maxHealth)
+	d.Cry.Plays = d.Cry.Plays && !(isMob && src.late)
 	worn := l.Gear
 	l.leaving = true
 	dies := s.env.Listener.Dying(e, &d)
@@ -397,8 +398,9 @@ func (s *Entities) perish(e *entity.Entity, l *Living, p *Player, src Source) {
 	// The listener may have brought it back to life, but what it leaves behind it has lost.
 	if l.Dead() {
 		s.folkParts(e, true)
-		l.Fire = min(l.Fire, 0)
-		s.flame(e, false)
+		if l.Fire = min(l.Fire, 0); !isMob { // the body of a mob is seen burning on
+			s.flame(e, false)
+		}
 		if d.Unseen {
 			s.cryOut(e, d.Cry)
 		} else {
@@ -432,8 +434,13 @@ func (s *Entities) perish(e *entity.Entity, l *Living, p *Player, src Source) {
 
 // bequeath leaves the loot and the experience of somebody who has died.
 func (s *Entities) bequeath(e *entity.Entity, d *Death, level *tick.Level, at, mouth geom.Vec3) {
+	_, isPlayer := e.Logic.(*Player)
 	for _, st := range d.Drops {
-		s.DropItem(level, mouth, s.scattered(), st, throwDelay)
+		if isPlayer {
+			s.DropItem(level, mouth, s.scattered(), st, throwDelay)
+		} else {
+			s.DropItem(level, at, s.hopping(), st, pickedAfter)
+		}
 	}
 	if worth := max(d.Experience, d.worth); s.feeling != nil && s.feeling.Dies(level, at, worth) {
 		d.Experience = 0
@@ -522,14 +529,17 @@ const (
 // play lets everybody around hear a sound of e. The client of a player makes some sounds itself, so that it only gets
 // the others, which are for all.
 func (s *Entities) play(e *entity.Entity, name key.Key, volume, pitch float32, all bool) {
-	if quiet, _ := e.Meta[s.known.silent].(bool); quiet {
-		return
-	}
-	source, except := s.sourceOf(e), e
+	except := e
 	if all {
 		except = nil
 	}
-	s.soundExcept(s.Level(e), e.Body.Pos, name, source, volume, pitch, except)
+	s.playExcept(e, name, volume, pitch, except)
+}
+
+func (s *Entities) playExcept(e *entity.Entity, name key.Key, volume, pitch float32, except *entity.Entity) {
+	if quiet, _ := e.Meta[s.known.silent].(bool); !quiet {
+		s.soundExcept(s.Level(e), e.Body.Pos, name, s.sourceOf(e), volume, pitch, except)
+	}
 }
 
 // Pocket lets everybody around hear that somebody was given an item without picking it up.
@@ -575,6 +585,9 @@ func (s *Entities) voiceOf(e *entity.Entity, sound string) (name key.Key, volume
 	m := bodyOf(e)
 	if m == nil || m.kind == nil || m.kind.voice == "" {
 		return "", 0, 0
+	}
+	if x := shopOf(m); x != nil && x.customer != 0 && sound == "ambient" {
+		sound = "trade"
 	}
 	if pitch = s.voice(); m.Baby() {
 		pitch += 0.5

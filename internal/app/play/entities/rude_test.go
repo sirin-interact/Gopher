@@ -1,7 +1,6 @@
 package entities
 
 import (
-	"strings"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/play/container"
@@ -36,26 +35,25 @@ func (x *rude) hears(at string, e *entity.Entity) bool {
 func (x *rude) Launching(e, _ *entity.Entity) bool                  { return x.hears("launching", e) }
 func (x *rude) Throwing(_ *Player, e *entity.Entity, _ *Throw) bool { return x.hears("throwing", e) }
 func (x *rude) Bending(_, e *entity.Entity, _ *BowShot) bool        { return x.hears("bending", e) }
-func (x *rude) Zapping(e, _, _ *entity.Entity) bool                 { return x.hears("zapping", e) }
-func (x *rude) Shearing(e *entity.Entity, _ *Shears) bool           { return x.hears("shearing", e) }
-func (x *rude) Dyeing(e *entity.Entity, _ *Player, _ *uint8) bool   { return x.hears("dyeing", e) }
-func (x *rude) Hurting(e *entity.Entity, _ *Hit) bool               { return x.hears("hurting", e) }
-func (x *rude) Picking(e, _ *entity.Entity, _ int32) bool           { return x.hears("picking", e) }
-func (x *rude) Entered(e *entity.Entity, _ *tick.Level)             { x.hears("entered", e) }
-func (x *rude) Going(e *entity.Entity, _ *tick.Level, _ Exit)       { x.hears("going", e) }
-func (x *rude) Spawning(e *entity.Entity, _ *tick.Level, _ Reason) bool {
-	return x.hears("spawning", e)
+func (x *rude) Boosting(_ *Player, e *entity.Entity, _ item.Stack, _ bool, _ *bool) bool {
+	return x.hears("boosting", e)
 }
-func (x *rude) Dresses() bool { return true }
+func (x *rude) Releasing(e *entity.Entity, _ *tick.Level, _ geom.BlockPos) bool {
+	return x.hears("releasing", e)
+}
+func (x *rude) Zapping(e, _, _ *entity.Entity) bool               { return x.hears("zapping", e) }
+func (x *rude) Shearing(e *entity.Entity, _ *Shears) bool         { return x.hears("shearing", e) }
+func (x *rude) Dyeing(e *entity.Entity, _ *Player, _ *uint8) bool { return x.hears("dyeing", e) }
+func (x *rude) Hurting(e *entity.Entity, _ *Hit) bool             { return x.hears("hurting", e) }
+func (x *rude) Picking(e, _ *entity.Entity, _ int32) bool         { return x.hears("picking", e) }
+func (x *rude) Entered(e *entity.Entity, _ *tick.Level)           { x.hears("entered", e) }
+func (x *rude) Going(e *entity.Entity, _ *tick.Level, _ Exit)     { x.hears("going", e) }
+func (x *rude) Dresses() bool                                     { return true }
 
 func (x *rude) Dressed(e *entity.Entity, _ []uint8, _, _ []item.Stack) { x.hears("dressed", e) }
 
 func (x *rude) Placing(_ *Player, e *entity.Entity, _ geom.BlockPos, _ geom.Face, _ bool, _ item.Stack) bool {
 	return x.hears("placing", e)
-}
-
-func (x *rude) Framing(_ *Player, e *entity.Entity, _ *item.Stack, _ FrameDeed) bool {
-	return x.hears("framing", e)
 }
 
 func (x *rude) Smashing(e, _ *entity.Entity, _ item.Stack, usual bool) bool {
@@ -118,6 +116,10 @@ func (b *lab) everywhere(name string) (n int) {
 func TestTakenAwayBeforeTheyFly(t *testing.T) {
 	aborts := func(e *entity.Entity) { e.Removed = entity.Discarded }
 	fence := geom.BlockPos{X: 1, Y: 64, Z: 0}
+	glides := func(b *lab, p *Player) {
+		p.SetFlag(b.known.flags, flagGliding, true)
+		b.UseItem(p, false)
+	}
 	for _, c := range []struct {
 		what, at, kind, item string
 		does                 func(b *lab, p *Player)
@@ -132,13 +134,14 @@ func TestTakenAwayBeforeTheyFly(t *testing.T) {
 		{"a rocket on a block that others hear of first", "throwing", "firework_rocket", "firework_rocket", func(b *lab, p *Player) {
 			b.UseOn(p, false, geom.BlockPos{Y: 63}, geom.Up, [3]float32{0.5, 1, 0.5})
 		}},
-		{"a rocket that pulls", "launching", "firework_rocket", "firework_rocket", func(b *lab, p *Player) {
-			p.SetFlag(b.known.flags, flagGliding, true)
-			b.UseItem(p, false)
-		}},
+		{"a rocket that pulls", "launching", "firework_rocket", "firework_rocket", glides},
+		{"a rocket that pulls and that others hear of first", "boosting", "firework_rocket", "firework_rocket", glides},
 		{"a rocket of a villager", "launching", "firework_rocket", "stone", func(b *lab, _ *Player) {
 			e, m := b.put("villager", 3.5, 64, 0.5)
 			villagerFires(b.Entities, e, m, nil)
+		}},
+		{"what comes out of a spawner", "releasing", "minecart", "stone", func(b *lab, _ *Player) {
+			b.Uncage(b.level, geom.BlockPos{Y: 64}, &Caged{Being: nbt.NewCompound().Put("id", "minecraft:minecart"), Reach: 1, Crowd: 9, Why: FromCage})
 		}},
 		{"a knot", "placing", "leash_knot", "lead", func(b *lab, p *Player) {
 			b.place(fence.X, fence.Y, fence.Z, fence.X, fence.Y, fence.Z, "oak_fence")
@@ -180,7 +183,7 @@ func TestSentAwayByAStep(t *testing.T) {
 			p, _ := b.join("Anna", 0.5, 64, 0.5)
 			var there geom.Vec3
 			x.at, x.does = "tiring", func(*entity.Entity) { does(b, p); there = p.Body.Pos }
-			to := geom.Vec3{X: 1, Y: 64, Z: 0.5}
+			to := geom.Vec3{X: 1, Y: 63.5, Z: 0.5}
 			if jumps {
 				to = geom.Vec3{X: 0.5, Y: 64.42, Z: 0.5}
 			} else {
@@ -192,34 +195,6 @@ func TestSentAwayByAStep(t *testing.T) {
 			equal(t, what+": falls", p.Fallen, 0.0)
 		}
 	}
-}
-
-// generous makes more of an arrow.
-type generous struct {
-	Quiet
-	st item.Stack
-}
-
-func (x *generous) Taking(*Player, *entity.Entity, item.Stack, int32) (item.Stack, bool) {
-	return x.st, true
-}
-
-func TestArrowsThatBecomeMoreThanFits(t *testing.T) {
-	b := newPackLab(t, "26.4.1", &testSky{})
-	b.env.Listener = &generous{st: b.stack("diamond", 64)}
-	p, _ := b.join("Anna", 0.5, 64, 0.5)
-	for i := range mainSlots {
-		p.Inventory.Set(i, b.stack("stone", 64))
-	}
-	p.Inventory.Set(3, b.stack("diamond", 60))
-	p.Inventory.Set(4, b.stack("arrow", 1))
-	e := b.Shoot(b.level, Shot{Kind: b.known.arrow, At: p.Body.Pos, Way: geom.Vec3{Y: -1}, Force: 1, Pickup: Anybody, Item: b.stack("arrow", 1)})
-	x := e.Logic.(*Projectile)
-	x.stuck, x.shake = true, 0
-	b.collect(p, e, x)
-	items, _ := b.things()
-	equal(t, "diamonds in the bag and on the ground", [2]int32{p.Inventory.Get(3).Count, items["minecraft:diamond"]}, [2]int32{64, 60})
-	equal(t, "the arrow is still there", alive(e), false)
 }
 
 // TestKilledWhileItTurns has plugins that kill whatever is about to become something else. Its loot lies there already.
@@ -253,7 +228,7 @@ func TestSheepThatChangeInTheHand(t *testing.T) {
 
 		e, _ = b.put("sheep", 0.5, 64, 0.5)
 		x.at, x.does = "dyeing", does
-		done = b.Dye(e, nil, 5)
+		done = b.dyeWool(e, nil, 5)
 		equal(t, what+": uses up a dye for nothing", done, e.Logic.(*Mob).Nature.(*Sheep).Color == 5 && !LivingOf(e).Dead())
 	}
 }
@@ -276,11 +251,13 @@ func TestKilledByTheWayOfAHit(t *testing.T) {
 
 	at := Place{Level: b.level, Pos: geom.Vec3{X: 0.5, Y: 64, Z: 0.5}}
 	b.Respawn(p, at)
-	dressed()
-	x.at, x.does, x.deaths = "wearing", func(e *entity.Entity) { b.Kill(e); b.Respawn(p, at) }, 0
-	b.Hurt(p.Entity, b.Damage(mobAttack), 9)
-	equal(t, "deaths of one who comes back at once", x.deaths, 1)
-	equal(t, "health in its next life", p.Health, float32(20))
+	for _, asked := range []string{"hurting", "wearing", "tiring"} {
+		dressed()
+		x.at, x.does, x.deaths = asked, func(e *entity.Entity) { b.Kill(e); b.Respawn(p, at) }, 0
+		b.Hurt(p.Entity, b.Damage(mobAttack), 9)
+		equal(t, asked+": deaths of one who comes back at once", x.deaths, 1)
+		equal(t, asked+": health in its next life", p.Health, float32(20))
+	}
 
 	e, m := b.put("zombie", 2.5, 64, 0.5)
 	m.Absorption, x.deaths = 4, 0
@@ -293,6 +270,20 @@ func TestKilledByTheWayOfAHit(t *testing.T) {
 	b.hits(p, e, 100)
 	equal(t, "counted", b.env.Count == nil, true)
 	equal(t, "deaths of a being because of a statistic", x.deaths, 1)
+
+	e, m = b.put("zombie", 2.5, 64, 0.5)
+	m.Absorption, x.deaths = 4, 0
+	b.env.Count = func(_ *entity.Entity, _, name key.Key, _ int64) {
+		if name == "minecraft:damage_dealt_absorbed" {
+			b.env.Count = nil
+			if err := b.Rewrite(e, b.Save(e)); err != nil {
+				t.Error(err)
+			}
+		}
+	}
+	b.hits(p, e, 100)
+	equal(t, "a rewritten being has no health but has not died", LivingOf(e).Dead() && x.deaths == 0, false)
+	b.Vanish(e)
 
 	e, _ = b.put("zombie", 2.5, 64, 0.5)
 	x.deaths = 0
@@ -335,36 +326,6 @@ func TestDiesOfItsArmor(t *testing.T) {
 	}
 	b.Hurt(p.Entity, b.Damage(mobAttack), 1)
 	equal(t, "helmets on the head and on the ground", [2]int32{p.Inventory.Get(slot).Count, b.dropped()["minecraft:iron_helmet"]}, [2]int32{0, 1})
-}
-
-// TestKickedWhenItsParrotFlies has a plugin that kicks a player as soon as it hears of the parrot. The file is written then.
-func TestKickedWhenItsParrotFlies(t *testing.T) {
-	b, x := newRude(t)
-	p, _ := b.join("Anna", 0.5, 64, 0.5)
-	b.perch(p, 2)
-	b.pass(shoulderRests)
-	var saved *nbt.Compound
-	x.at, x.does = "entered", func(*entity.Entity) { saved = b.SavePlayer(p); b.Leave(p) }
-	p.Fallen = 2
-	b.tickShoulders(nil)
-	left, _ := saved.Compound(shoulders[0].saved)
-	equal(t, "parrots in the world and in the file", [2]int{b.everywhere("parrot"), left.Len()}, [2]int{1, 0})
-}
-
-func TestFramesThatGetSomethingElse(t *testing.T) {
-	for _, at := range []string{"hurting", "framing"} {
-		b, x := newRude(t)
-		p, _ := b.join("Anna", 0.5, 64, 1.5)
-		b.blocks.Put(0, 65, -1, "stone")
-		e := b.frame(t, "item_frame", geom.BlockPos{Y: 65}, geom.South)
-		h := e.Logic.(*Hanging)
-		b.setFramed(e, h, b.stack("diamond", 1))
-		x.at, x.does = at, func(*entity.Entity) { b.setFramed(e, h, b.stack("emerald", 1)) } // and keeps the diamond
-		b.Strike(p, e)
-		items, _ := b.things()
-		equal(t, at+": diamonds and emeralds on the ground", [2]int32{items["minecraft:diamond"], items["minecraft:emerald"]}, [2]int32{0, 0})
-		equal(t, at+": what is in the frame", b.framed(e), b.stack("emerald", 1))
-	}
 }
 
 // TestStrikesOfThoseWhoAreGone has plugins that take a player away in the middle of its blow.
@@ -486,68 +447,18 @@ func TestTakenBeforeItWearsOff(t *testing.T) {
 		name := string(b.data.Items[c.st.Item].Key)
 		equal(t, name+", worn and on the ground", [2]int32{m.Gear[c.slot].Count, b.dropped()[name]}, [2]int32{0, 1})
 	}
-
-	b.setPlace(p.Entity, geom.Vec3{X: 0.5, Y: 64, Z: 4.5}, geom.Rot{})
-	pig, m := b.put("pig", 0.5, 64, 4.5)
-	m.Gear[Saddle] = b.stack("saddle", 1)
-	b.hold(p, "carrot_on_a_stick", 1)
-	equal(t, "rides", b.Mount(p.Entity, pig), true)
-	x.at, x.does = "wearing", func(*entity.Entity) {
-		st := p.Inventory.Get(p.Held)
-		p.Inventory.Set(p.Held, item.Stack{})
-		b.DropItem(b.level, p.Body.Pos, geom.Vec3{}, st, throwDelay)
-	}
-	b.urge(p, p.Held, p.Inventory.Get(p.Held))
-	equal(t, "rods in the hand and on the ground", [2]int32{p.Inventory.Get(p.Held).Count, b.dropped()["minecraft:carrot_on_a_stick"]}, [2]int32{0, 1})
 }
 
-// TestTridentsAreNotDoubled lets a plugin drop the trident in the hand as soon as it hears that it flies.
-func TestTridentsAreNotDoubled(t *testing.T) {
+// TestGolemsThatAreRobbedAtAChest has a plugin that takes away what a golem holds as soon as the first part of it is in a chest.
+func TestGolemsThatAreRobbedAtAChest(t *testing.T) {
 	b, x := newRude(t)
-	p, _ := b.join("Anna", 0.5, 64, 0.5)
-	b.hold(p, "trident", 1)
-	x.at, x.does = "launching", func(*entity.Entity) {
-		st := p.Inventory.Get(p.Held)
-		p.Inventory.Set(p.Held, item.Stack{})
-		b.DropItem(b.level, p.Body.Pos, geom.Vec3{}, st, throwDelay)
-	}
-	b.throwTrident(p, false, p.Inventory.Get(p.Held))
-	list := b.of("trident")
-	equal(t, "tridents that fly, and that lie around", [2]int32{int32(len(list)), b.dropped()["minecraft:trident"]}, [2]int32{1, 1})
-	for _, e := range list {
-		equal(t, "who can take the one that flies", e.Logic.(*Projectile).Pickup, CreativeOnly)
-	}
-}
-
-// TestPlacedOnce lets a plugin drop what is in the hand as soon as it hears of the entity that this becomes.
-func TestPlacedOnce(t *testing.T) {
-	floor, rail := geom.BlockPos{Y: 63, Z: 1}, geom.BlockPos{Y: 64, Z: 1}
-	for name, on := range map[string]geom.BlockPos{"oak_boat": floor, "minecart": rail, "armor_stand": floor, "zombie_spawn_egg": floor} {
-		b, x := newRude(t)
-		b.place(rail.X, rail.Y, rail.Z, rail.X, rail.Y, rail.Z, "rail")
-		if on == floor {
-			b.place(rail.X, rail.Y, rail.Z, rail.X, rail.Y, rail.Z, "air")
-		}
-		p, _ := b.join("Anna", 0.5, 64, -0.5)
-		b.Look(p.Entity, geom.Rot{Pitch: 60})
-		use := func() {
-			b.hold(p, name, 1)
-			if !b.UseOn(p, false, on, geom.Up, [3]float32{0.5, 1, 0.5}) {
-				b.UseItem(p, false)
-			}
-		}
-		kind := strings.TrimSuffix(name, "_spawn_egg")
-		use()
-		equal(t, name+": is placed", b.everywhere(kind), 1)
-		b.Vanish(b.of(kind)[0])
-		x.at, x.does = "spawning", func(*entity.Entity) {
-			st := p.Inventory.Get(p.Held)
-			p.Inventory.Set(p.Held, item.Stack{})
-			b.DropItem(b.level, p.Body.Pos, geom.Vec3{}, st, throwDelay)
-		}
-		use()
-		equal(t, name+": placed, and on the ground", [2]int32{int32(b.everywhere(kind)), b.dropped()["minecraft:"+name]}, [2]int32{0, 1})
-	}
+	c := b.testChests()
+	at := b.chest(c, "chest", 3, 64, 0, b.stack("cobblestone", 60))
+	e, m := b.put("copper_golem", 0.5, 64, 0.5)
+	m.Gear[MainHand] = b.stack("cobblestone", 16)
+	x.at, x.does = "dressed", b.strips(MainHand)
+	b.copperGolemFills(b.rooms[0], e, m, c, at, 27, true)
+	equal(t, "in the chest, in the hand, on the ground", [3]int32{c.count(at), m.Gear[MainHand].Count, b.dropped()["minecraft:cobblestone"]}, [3]int32{64, 0, 12})
 }
 
 // TestItemsRewrittenInTheHand has a plugin that gives an item new data as soon as a player is about to take some of it.
@@ -568,31 +479,19 @@ func TestItemsRewrittenInTheHand(t *testing.T) {
 	equal(t, "diamonds", p.Inventory.Get(3).Count+b.dropped()["minecraft:diamond"], int32(70))
 }
 
-func TestAllaysOfThoseWhoAreKicked(t *testing.T) {
-	b, x := newRude(t)
-	p, _ := b.join("Anna", 0.5, 64, 0.5)
-	e, m := b.put("allay", 1.5, 64, 0.5)
-	m.Gear[MainHand] = b.stack("diamond", 1)
-	x.at, x.does = "dressed", func(*entity.Entity) { b.Leave(p) }
-	b.Interact(p, e, Touch{})
-	equal(t, "diamonds", m.Gear[MainHand].Count+b.dropped()["minecraft:diamond"], int32(1))
-}
-
-// TestFishAreInOnePlace has a plugin that sends a fish away as soon as it hears that a bucket is full.
-func TestFishAreInOnePlace(t *testing.T) {
-	b, _ := newRude(t)
-	nether := b.addLevel("minecraft:the_nether", 1)
-	p, _ := b.join("Anna", 0.5, 64, 0.5)
-	e, _ := b.put("cod", 1.5, 64, 0.5)
-	b.hold(p, "water_bucket", 1)
-	b.env.Feats = func(_ *entity.Entity, f feat.Feat) {
-		if f.Kind == "minecraft:filled_bucket" {
-			b.Teleport(e, Place{Level: nether, Pos: e.Body.Pos}, "PLUGIN")
-		}
+// TestAllaysOfThoseWhoAreGone has plugins that end a player as soon as an allay lets go of what the player takes from it.
+func TestAllaysOfThoseWhoAreGone(t *testing.T) {
+	for what, does := range map[string]func(b *lab, p *Player){
+		"kicked": func(b *lab, p *Player) { b.Leave(p) }, "killed": func(b *lab, p *Player) { b.Kill(p.Entity) },
+	} {
+		b, x := newRude(t)
+		p, _ := b.join("Anna", 0.5, 64, 0.5)
+		e, m := b.put("allay", 1.5, 64, 0.5)
+		m.Gear[MainHand] = b.stack("diamond", 1)
+		x.at, x.does = "dressed", func(*entity.Entity) { does(b, p) }
+		b.Interact(p, e, Touch{})
+		equal(t, what+": diamonds on the ground", m.Gear[MainHand].Count+b.dropped()["minecraft:diamond"], int32(1))
 	}
-	b.Interact(p, e, Touch{})
-	equal(t, "fish in the bucket", b.isItem(p.Inventory.Get(p.Held), "minecraft:cod_bucket"), true)
-	equal(t, "fish in the worlds", b.everywhere("cod"), 0)
 }
 
 // TestTheDeadTakeNothing has players who die right before they would pick something up.

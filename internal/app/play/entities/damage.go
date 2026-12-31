@@ -49,8 +49,11 @@ type Source struct {
 	By     *entity.Entity // who is to blame, nil for nobody
 	Direct *entity.Entity // what hit when it was not By itself, such as an arrow
 	At     *geom.Vec3     // where it came from without an entity
+	from   *geom.Vec3     // where the attacker was, if it has moved on since
 
 	Critical bool // by a player who falls, or an arrow of a bow that was drawn to the end
+	alone    bool // nobody has shot what hit, so it is to blame itself
+	late     bool // while an earlier hit still protected from it, so that no mob cries out, unless a command kills it
 }
 
 // Damage returns a source without anybody to blame.
@@ -60,6 +63,8 @@ func (x *Source) position() (geom.Vec3, bool) {
 	switch {
 	case x.At != nil:
 		return *x.At, true
+	case x.from != nil:
+		return *x.from, true
 	case x.Direct != nil:
 		return x.Direct.Body.Pos, true
 	case x.By != nil:
@@ -320,8 +325,13 @@ func (s *Entities) pushesAnyway(src *Source) bool {
 	return ok && s.Types.Info(src.Direct.Type).Class == "Snowball" && s.data.Tagged(itemTypes, "minecraft:knocks_back_players_even_with_zero_damage", x.Item.Item)
 }
 
+// goesOn reports whether a being still lives the life that was hit. Everybody who is asked about the hit may end it.
+func (l *Living) goesOn(e *entity.Entity, life int32) bool {
+	return alive(e) && LivingOf(e) == l && !l.Dead() && l.life == life
+}
+
 func (s *Entities) hurtLiving(e *entity.Entity, l *Living, src Source, amount float32) bool {
-	h := s.hurtOf(src.Type)
+	h, life := s.hurtOf(src.Type), l.life
 	if l.Dead() || s.spared(e, l, &src, h) || h.fire && l.Effect(s.known.fireproof) > 0 {
 		return false
 	}
@@ -346,7 +356,7 @@ func (s *Entities) hurtLiving(e *entity.Entity, l *Living, src Source, amount fl
 	}
 	amount = countable(amount)
 	fresh := l.pause <= l.MostPause()/2 || h.ignoresCooldown // later only the difference to a harder hit counts
-	hit := Hit{Source: src, Amount: amount, layering: layering{of: s, victim: e, about: h, base: harm.Dealt, cold: cold, helmet: helmet, last: amount}}
+	hit := Hit{Source: src, Amount: amount, layering: layering{of: s, victim: e, about: h, fresh: fresh, base: harm.Dealt, cold: cold, helmet: helmet, last: amount}}
 	if !fresh {
 		if amount <= l.lastHurt {
 			if helmet {
@@ -360,7 +370,7 @@ func (s *Entities) hurtLiving(e *entity.Entity, l *Living, src Source, amount fl
 	}
 	hit.whole = hit.Amount
 	earlier := amount - hit.Amount
-	if s.wards(e, &hit) || !s.permits(e, &hit) || !alive(e) || LivingOf(e) != l || l.Dead() {
+	if s.wards(e, &hit) || !s.permits(e, &hit) || !l.goesOn(e, life) {
 		return false
 	}
 	if helmet {
@@ -368,7 +378,7 @@ func (s *Entities) hurtLiving(e *entity.Entity, l *Living, src Source, amount fl
 	}
 	hit.Amount = countable(hit.Amount)
 	armored(e, &hit)
-	layers, life := *hit.layered(), l.life
+	layers := *hit.layered()
 	l.lastHurt = hit.last
 	before := l.pause
 	if fresh {
@@ -378,9 +388,12 @@ func (s *Entities) hurtLiving(e *entity.Entity, l *Living, src Source, amount fl
 	if hit.guarded {
 		blocked := hit.Amount - layers.Until(LayerShield)
 		if p, ok := e.Logic.(*Player); ok && p.Blocking() { // a listener may have lowered the shield
-			s.blocks(p, &src, hit.Amount, blocked)
+			s.blocks(p, &src, hit.Amount, blocked, fresh)
 		}
 		if blocked >= hit.Amount {
+			if at, ok := src.position(); ok && fresh && !h.noKnockback {
+				s.staggers(e, src.By, at)
+			}
 			if l.lastHurt = 0; alive(e) && s.roomOf(e).set.QuickShields {
 				l.pause = before
 			}
@@ -424,13 +437,13 @@ func (s *Entities) hurtLiving(e *entity.Entity, l *Living, src Source, amount fl
 	hit.over(harm)
 	s.smarts(e, l)
 	s.noise(e, noise.Hurt)
-	if s.wounded(e, &hit); fresh && alive(e) && !hit.Unseen {
-		s.showHit(e, l, &src, h)
+	if s.wounded(e, &hit); alive(e) && !hit.Unseen {
+		s.tells(e, l, &hit)
 	}
 	if !alive(e) || l.Dead() && !ends {
 		return true // what the hit has set off has ended it already
 	}
-	if l.Dead() && !s.savedByTotem(e, l, h) {
+	if src.late = !fresh && src.Type != s.Damage(Killed).Type; l.Dead() && !s.savedByTotem(e, l, h) {
 		s.die(s.followed(e), l, src)
 	} else if fresh {
 		s.cry(e, src.Type)
@@ -448,10 +461,8 @@ func (s *Entities) countPain(e *entity.Entity, src *Source, suffered, dealt key.
 	}
 }
 
-// takeHealth takes what armor, enchantments and absorption leave of a hit, and wears them off. It returns false when others have ended the life
-// that was hit meanwhile.
+// takeHealth takes what armor, enchantments and absorption leave of a hit, and wears them off. It returns false when that life has ended meanwhile.
 func (s *Entities) takeHealth(e *entity.Entity, l *Living, src *Source, h *hurt, x *Layers, life int32) bool {
-	goes := func() bool { return alive(e) && !l.Dead() && l.life == life }
 	if _, ok := e.Logic.(*Player); ok && !h.ignoresArmor {
 		s.wearOff(e, l, src.Type, x.Until(LayerShield), Feet, Legs, Chest, Head)
 	}
@@ -460,7 +471,7 @@ func (s *Entities) takeHealth(e *entity.Entity, l *Living, src *Source, h *hurt,
 	}
 	left, absorbed := x.Until(LayerAbsorption), min(countable(float32(-x[LayerAbsorption])), x.Until(LayerMagic))
 	s.countPain(e, src, "minecraft:damage_absorbed", "minecraft:damage_dealt_absorbed", absorbed)
-	if !goes() {
+	if !l.goesOn(e, life) {
 		return false
 	}
 	s.SetAbsorption(e, l.Absorption-absorbed)
@@ -476,7 +487,7 @@ func (s *Entities) takeHealth(e *entity.Entity, l *Living, src *Source, h *hurt,
 		s.env.Count.Add(e, feat.Custom, "minecraft:damage_taken", tenths(left))
 		p.beginCombat(src.By)
 	}
-	if !goes() {
+	if !l.goesOn(e, life) {
 		return false
 	}
 	s.record(e, l, src, left)
@@ -517,13 +528,23 @@ func weaponOf(src *Source) item.Stack {
 	return item.Stack{}
 }
 
+// tells shows a hit to everybody, unless it is the rest of a harder one or they know already.
+func (s *Entities) tells(e *entity.Entity, l *Living, h *Hit) {
+	if h.fresh {
+		h.fresh = false
+		s.showHit(e, l, &h.Source, h.about)
+	}
+}
+
 func (s *Entities) showHit(e *entity.Entity, l *Living, src *Source, h *hurt) {
 	m := out.Hurt{ID: int32(e.ID), Type: src.Type, Cause: -1, Direct: -1, At: src.At}
 	if src.By != nil {
 		m.Cause, m.Direct = int32(src.By.ID), int32(src.By.ID)
 	}
 	if src.Direct != nil {
-		m.Direct = int32(src.Direct.ID)
+		if m.Direct = int32(src.Direct.ID); src.alone {
+			m.Cause = m.Direct
+		}
 	}
 	s.show(e, &m)
 	if h.noKnockback {
@@ -539,6 +560,8 @@ func (s *Entities) showHit(e *entity.Entity, l *Living, src *Source, h *hurt) {
 			p.send(&out.HurtTilt{ID: int32(e.ID), Yaw: float32(math.Atan2(z, x)*180/math.Pi) - e.Body.Rot.Yaw})
 		}
 		s.Knock(e, l, src.By, why, hitPush, x, z)
+	} else {
+		s.Knock(e, l, nil, ShovedByDamage, hitPush, 0, 0) // somewhere
 	}
 }
 
@@ -581,8 +604,17 @@ func (s *Entities) paceOf(e *entity.Entity) geom.Vec3 {
 			went = p.pace.Y
 		}
 	}
-	v.Y = (went - fallSpeed) * airDrag
-	return v
+	return geom.Vec3{X: p.sway.vel.X, Y: (went - fallSpeed) * airDrag, Z: p.sway.vel.Z}
+}
+
+// slipUnder returns the friction of what a being stands on.
+func (s *Entities) slipUnder(e *entity.Entity) float64 {
+	feet := e.Body.Pos
+	feet.Y -= footing
+	if below, ok := s.Level(e).Blocks.Get(blockAt(feet)); ok {
+		return float64(s.data.BlockOf(below).Friction)
+	}
+	return 1
 }
 
 // hurl pushes a being. A player that is hit during a tick has slowed down once before its client hears of it, unlike one that
@@ -603,11 +635,7 @@ func (s *Entities) hurl(e *entity.Entity, v geom.Vec3) {
 	}
 	drag := flatDrag
 	if e.Body.OnGround {
-		feet := e.Body.Pos
-		feet.Y -= footing
-		if below, ok := s.Level(e).Blocks.Get(blockAt(feet)); ok {
-			drag *= float64(s.data.BlockOf(below).Friction)
-		}
+		drag *= s.slipUnder(e)
 	}
 	s.setVelocity(e, v, geom.Vec3{X: v.X * drag, Y: (v.Y - fallSpeed) * airDrag, Z: v.Z * drag})
 }

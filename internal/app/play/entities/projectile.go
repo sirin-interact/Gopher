@@ -515,7 +515,8 @@ func (x *Projectile) settle(s *Entities, e *entity.Entity) {
 
 const (
 	arrowCrit = 1
-	arrowFree = 2 // flies through blocks
+	arrowFree = 2          // flies through blocks
+	arrowTint = 0xFF000000 // the color of an arrow covers all of it
 )
 
 // impacts lets a projectile act on what it ran into.
@@ -637,7 +638,7 @@ func (s *Entities) pierce(r *room, e *entity.Entity, x *Projectile, o *entity.En
 	}
 	pace := math.Sqrt(speed.X*speed.X + speed.Y*speed.Y + speed.Z*speed.Z)
 	by := s.shooterOf(e, x)
-	src := Source{Type: s.Damage(arrowHit).Type, By: by, Direct: e}
+	src := Source{Type: s.Damage(arrowHit).Type, By: by, Direct: e, alone: by == nil}
 	if x.flight.kept {
 		src.Type = s.Damage(tridentHit).Type
 	}

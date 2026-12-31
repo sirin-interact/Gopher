@@ -175,7 +175,7 @@ func llamaSpits(rank int8, pace float64) goal {
 			return false
 		}
 		x := t.m.Nature.(caravaner).llama()
-		x.spits, t.m.mind.retry = max(x.spits, t.e.Age+spitEvery), 0
+		x.spits = max(x.spits, t.e.Age+spitEvery)
 		return true
 	}, stay: hates, run: func(t *thought) {
 		o, x := t.prey(), t.m.Nature.(caravaner).llama()
@@ -184,9 +184,7 @@ func llamaSpits(rank int8, pace float64) goal {
 		}
 		t.lookAtEntity(o, 30)
 		if between(o.Body.Pos, t.b.Pos) > spitReach*spitReach || !t.sees(o) {
-			if !t.odd() {
-				t.chase(o, pace, 0)
-			}
+			t.chase(o, pace, 0)
 			return
 		}
 		t.halt()

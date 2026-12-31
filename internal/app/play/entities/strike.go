@@ -35,11 +35,16 @@ const (
 	early       = 5 // ticks that a hit may come before a weapon is ready for it
 	lagReach    = 3 // blocks that a client may be ahead
 	halfSwing   = 0.5
+	swingAgain  = 4  // ticks after which others see the next swing of a mob
 	mostAttacks = 20 // ticks per second
 )
 
-// swing shows others how a being moves its main hand.
-func (s *Entities) swing(e *entity.Entity) {
+// swing shows others how a mob moves its main hand, unless the hand has only begun to move.
+func (s *Entities) swing(e *entity.Entity, m *Mob) {
+	if s.clock < m.swung {
+		return
+	}
+	m.swung = s.clock + swingAgain
 	s.env.Audience.Watchers(e, &out.Animation{ID: int32(e.ID), Code: out.SwingMain})
 }
 
@@ -63,7 +68,7 @@ func (s *Entities) waves(p *Player, slot int) {
 // strikes is a hit with a mob's own hands, or with what it holds.
 func strikes(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	if alive(s.roomOf(e).ents.ByID(d.other)) {
-		s.swing(e)
+		s.swing(e, m)
 		hits(s, e, m, d)
 	}
 }

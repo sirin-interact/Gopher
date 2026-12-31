@@ -114,7 +114,7 @@ func (s *Entities) urge(p *Player, slot int, st item.Stack) bool {
 	if data := s.Types.Of(v.Type, s.data.Entities[v.Type].Class, about.data); data != entity.NoSlot {
 		v.Replace(data, m.dash.left)
 	}
-	if s.blunt(p, slot, st, about.wear) && p.Inventory.Get(slot).Count <= 0 {
+	if s.blunt(p, slot, st, about.wear) && p.Inventory.Get(slot).Count == 0 {
 		if plain := s.data.ID(itemTypes, fishingRod); plain != registry.None {
 			p.Inventory.Set(slot, item.Stack{Item: plain, Count: 1, Patch: st.Patch}.WithCount(1))
 			p.Inventory.Set(slot, s.env.Items.WithDamage(p.Inventory.Get(slot), 0))

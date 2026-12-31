@@ -32,7 +32,7 @@ func TestEating(t *testing.T) {
 	b.pass(1)
 	equal(t, "food", p.Food, Food{Level: 15, Saturation: 6})
 	equal(t, "bread", p.Inventory.Get(p.Held).Count, 1)
-	equal(t, "still eats", p.Flag(b.known.living, usesItem), false)
+	equal(t, "bits of its hands afterwards", p.Meta[b.known.living], any(int8(0)))
 	if m, _ := last[*out.EntityStatus](c.got); m.Code.Number != 9 {
 		t.Errorf("the client hears of %+v", m)
 	}
@@ -146,9 +146,14 @@ func TestShields(t *testing.T) {
 	b.used()
 	equal(t, "damage from the front", hit(front), 0)
 	equal(t, "wear", b.used(), 5)
-	if front.Body.Vel.Z <= 0 {
-		t.Errorf("who hits a shield is pushed with %v", front.Body.Vel)
+	equal(t, "speed of who hits a shield", [2]float64{front.Body.Vel.X, front.Body.Vel.Z}, [2]float64{})
+	b.quiet()
+	hit(front)
+	for range 3 {
+		b.Hurt(p.Entity, Source{Type: b.Damage(mobAttack).Type, By: front}, 4)
 	}
+	equal(t, "wear of four hits in a tick", b.used(), 20)
+	equal(t, "sounds of four hits in a tick", count[*out.Sound](b.audience.near), 1)
 	equal(t, "damage from behind", hit(behind) > 0, true)
 	p.pause = 0
 	equal(t, "damage without a place", b.Hurt(p.Entity, b.Damage("minecraft:magic"), 1), true)
@@ -161,6 +166,8 @@ func TestShields(t *testing.T) {
 	}
 	b.pass(101)
 	equal(t, "shield after a while", b.UseItem(p, true), true)
+	b.StopUsing(p)
+	equal(t, "bits of its hands afterwards", p.Meta[b.known.living], any(int8(0)))
 }
 
 // Plugins and commands let swords block as they did long ago.

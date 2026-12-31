@@ -391,15 +391,35 @@ func (s *Entities) touch(r *room, e *entity.Entity, l *Living) {
 	}
 	if l.fluids.Water > 0 || l.Fire > 0 && (f.snowed || s.soaked(r, &e.Body)) {
 		l.Fire = min(l.Fire, 0)
-		if burned && e.Age-l.hissed >= hissEvery {
-			l.hissed = e.Age
-			s.play(e, "minecraft:entity.generic.extinguish_fire", 0.7, 1.6+(s.rand.Float32()-s.rand.Float32())*0.4, true)
+		if burned {
+			s.fizzle(e, l)
 		}
 	}
 	if _, ok := e.Logic.(*Player); ok && l.Fire <= 0 && l.Fire <= was {
 		l.Fire = -playerFirePause
 	}
 }
+
+// fizzle lets everybody hear that the flames on a being go out.
+func (s *Entities) fizzle(e *entity.Entity, l *Living) {
+	if s.clock >= l.hisses {
+		l.hisses = s.clock + hissEvery
+		s.play(e, "minecraft:entity.generic.extinguish_fire", 0.7, 1.6+(s.rand.Float32()-s.rand.Float32())*0.4, true)
+	}
+}
+
+// Douse puts out the flames on a being, and reports false when there were none.
+func (s *Entities) Douse(e *entity.Entity) bool {
+	l := LivingOf(e)
+	if l == nil || l.Fire <= 0 {
+		return false
+	}
+	l.Fire = 0
+	s.fizzle(e, l)
+	return true
+}
+
+func fizzles(s *Entities, e *entity.Entity, m *Mob, _ *deed) { s.fizzle(e, &m.Living) }
 
 const (
 	playerFirePause = 20                      // ticks in flames before a player catches fire

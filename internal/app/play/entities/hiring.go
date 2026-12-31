@@ -81,12 +81,12 @@ func villagerApplies(rank int8) goal {
 	}, stay: func(t *thought) bool { return t.walking() && seeks(t) }, end: halts})
 }
 
-// reports asks for the job as soon as a villager is at its block.
+// reports asks for the job as soon as a villager is at its block. One that has just appeared gets it at night, too, before it looks at the time.
 func reports(t *thought, x *Villager) {
 	if x.Mind.Hope.Dim == "" && x.Mind.Site.Dim == "" || t.m.Baby() || t.e.Age < x.seeks.asks || x.customer != 0 {
 		return
 	}
-	if at, ok := t.workplace(x); ok && t.within(at, jobReach) && t.scheduledDuty() != Rest {
+	if at, ok := t.workplace(x); ok && t.within(at, jobReach) && x.day.now != Rest {
 		t.plan(deed{do: takesJob, at: middle(at)})
 	}
 }
@@ -96,7 +96,7 @@ func takesJob(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	state, _ := r.Blocks.Get(at)
 	kind := s.book.Kind(state)
 	x.seeks.asks = e.Age + jobEvery
-	if !s.employs(kind, x) || s.restingAt(r, e) || x.raided(e) || !s.takes(e, x, siteClaim, at) {
+	if !s.employs(kind, x) || x.raided(e) || !s.takes(e, x, siteClaim, at) {
 		return
 	}
 	if job := s.jobAt(kind); job != x.Job {

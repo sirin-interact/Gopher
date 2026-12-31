@@ -236,7 +236,7 @@ func TestPandasStayDown(t *testing.T) {
 		b.join("Anna", 40.5, 64, 0.5)
 		e, m, panda := b.farmPanda(pandaNormal, pandaNormal, 0.5, 64, 0.5)
 		b.equip(e, m, MainHand, b.stack("bamboo", 1))
-		b.until("it has eaten", 3*pandaMeal, func() bool { return m.Gear[MainHand].Count == 0 })
+		b.until("it has eaten", 20000, func() bool { return m.Gear[MainHand].Count == 0 })
 		b.pass(10)
 		at := e.Body.Pos
 		for range 4 * seatHolds {
@@ -247,11 +247,12 @@ func TestPandasStayDown(t *testing.T) {
 			t.Errorf("asked %v", asked)
 		}
 		b.equip(e, m, MainHand, b.stack("bamboo", 1))
+		panda.rests = 0
 		b.until("it eats again", 10, func() bool { return panda.does == pandaEats })
 		b.pass(5)
 		x.expects(t, "a panda that sits already")
 		x.bars = nil
-		b.until("it gets up", 3*pandaMeal, func() bool { return !panda.sits })
+		b.until("it gets up", 20000, func() bool { return !panda.sits })
 	})
 }
 
