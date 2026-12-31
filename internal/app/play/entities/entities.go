@@ -299,6 +299,7 @@ type room struct {
 	start   geom.Vec3 // around which nobody appears by itself
 	begins  bool      // players do so there
 	held    bool      // nobody goes to another level, because the files have everybody
+	shut    bool      // nobody comes from another level, because this one is closed
 }
 
 func New(env Env) (*Entities, error) {
@@ -422,6 +423,7 @@ func (s *Entities) AddLevel(l *tick.Level) {
 
 // Empty takes everybody but players out of a level whose chunks are gone.
 func (s *Entities) Empty(l *tick.Level) {
+	s.rooms[l.Index].shut = true
 	for _, e := range slices.Collect(s.rooms[l.Index].ents.All()) {
 		if !isPlayer(e) {
 			s.exit(e, entity.Unloaded)

@@ -689,6 +689,56 @@ func TestWorldsThatCloseWhileSomebodyArrives(t *testing.T) {
 	settles("after its death")
 }
 
+// TestWorldsThatCloseOnTheWay has a plugin that closes a world when it hears that somebody has left for it.
+func TestWorldsThatCloseOnTheWay(t *testing.T) {
+	d := newDisk(testData())
+	worlds := &atlas{Levels: &d.levels, d: d, worlds: map[key.Key]*port.StoredWorld{}, open: map[key.Key]bool{}}
+	h := &host{own: "greet"}
+	r := startWithHost(t, d, h, func(o *Options) { o.Levels = worlds })
+	a := r.join("Alice")
+	who := a.person()
+	cow := r.put("minecraft:cow", geom.Vec3{X: 8, Y: 4, Z: 8})
+	var there *tick.Level
+	heard := 0
+	h.On(event.KindEntityLeaves, func(e event.Event) {
+		if heard++; heard > 1 {
+			return // the plugin sends Alice elsewhere itself
+		}
+		if e.(*event.EntityLeaves).ID == int32(who.body.ID) {
+			if ok, err := h.core.EntityTeleport(int32(who.body.ID), plugapi.Loc{X: 3, Y: 5, Z: 3}, "PLUGIN", 0); !ok || err != nil {
+				t.Errorf("Alice does not go home: %v, %v", ok, err)
+			}
+		}
+		if ok, err := h.core.WorldUnload(int32(there.Index), false); !ok || err != nil {
+			t.Errorf("the world stays: %v, %v", ok, err)
+		}
+	})
+	h.On(event.KindPlayerChangedWorld, func(event.Event) {
+		if l := r.entities.Level(who.body.Entity); l != r.main().level {
+			t.Errorf("Alice comes to %s", l.Dim.Key)
+		}
+	})
+	for _, e := range []*entity.Entity{cow, who.body.Entity} {
+		l := r.create(arena(stoneFloor))
+		r.do(func() {
+			there, heard = l, 0
+			_, err := h.core.EntityTeleport(int32(e.ID), plugapi.Loc{W: int32(l.Index), Y: 11}, "PLUGIN", 0)
+			if err != nil || heard == 0 || e.Removed != entity.Alive || r.entities.Level(e) != r.main().level || r.main().level.Ents.ByID(e.ID) != e {
+				t.Errorf("entity %d is in %s after %d events: %v", e.ID, e.Dim, heard, err)
+			}
+			if n := l.Ents.(*entity.Index).Len(); n != 0 {
+				t.Errorf("%d came into a world that is closed", n)
+			}
+		})
+	}
+	a.wait(8)
+	r.do(func() {
+		if who.session.Gone() || who.session.Level() != r.main().level {
+			t.Error("Alice is not at home later")
+		}
+	})
+}
+
 // TestNobodyLivesInAClosedWorld has a plugin that puts somebody into a world while that closes.
 func TestNobodyLivesInAClosedWorld(t *testing.T) {
 	d := newDisk(testData())

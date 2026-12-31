@@ -223,7 +223,7 @@ func (s *Entities) followed(e *entity.Entity) *entity.Entity {
 }
 
 // Move puts an entity somewhere else without asking a plugin or telling a client. In another level it is a new entity,
-// which Move returns; only players stay the same. It returns e when that is gone or about to go.
+// which Move returns; only players stay the same. It returns e when that is gone or about to go, or the other level is closed.
 func (s *Entities) Move(e *entity.Entity, to Place) *entity.Entity {
 	if s.leaves(e) {
 		return e
@@ -253,7 +253,15 @@ func (s *Entities) Move(e *entity.Entity, to Place) *entity.Entity {
 		s.sit(r, e)
 		return e
 	}
-	s.exit(e, entity.ChangedWorld)
+	if s.tellExit(e, s.Level(e), entity.ChangedWorld, usualExit(entity.ChangedWorld)) {
+		if r := s.rooms[to.Level.Index]; r == nil || r.shut { // whoever has heard of it has closed the other level
+			if !isPlayer(e) { // who has been sent elsewhere before, or the level would not be closed
+				s.env.Listener.Entered(e, s.Level(e))
+			}
+			return e
+		}
+		s.remove(e, entity.ChangedWorld)
+	}
 	if e.Removed != entity.ChangedWorld && !alive(e) {
 		return e
 	}
@@ -290,7 +298,7 @@ func (s *Entities) Teleport(e *entity.Entity, to Place, cause string) *entity.En
 	if !alive(e) || s.leaves(e) || !s.env.Listener.Teleporting(e, &to, cause) || !alive(e) || to.Level == nil {
 		return nil
 	}
-	if e = s.Move(e, to); !alive(e) {
+	if e = s.Move(e, to); !alive(e) || s.Level(e) != to.Level {
 		return nil
 	}
 	return e
