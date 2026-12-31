@@ -372,6 +372,42 @@ func TestFractionsAsWholeNumbers(t *testing.T) {
 }
 
 // The numbers and operations that the notation of commands has.
+// TestCutFractions compares Cut with what several packages did on their own.
+func TestCutFractions(t *testing.T) {
+	saturated := func(v float64) int32 {
+		if math.IsNaN(v) {
+			return 0
+		}
+		return int32(min(max(math.Trunc(v), math.MinInt32), math.MaxInt32))
+	}
+	check := func(v any, want int32, number bool) {
+		t.Helper()
+		if got, ok := AsInt32(Cut(v)); got != want || ok != number {
+			t.Errorf("%T %v is cut to %d, %v, want %d", v, v, got, ok, want)
+		}
+	}
+	r := rand.New(rand.NewPCG(15, 16))
+	odd := []float64{0, math.Copysign(0, -1), 0.5, -0.5, 1.999, -1.999, math.MaxInt32, math.MinInt32, math.MaxInt32 + 0.5, 3e9, -3e9, 1e300, -1e300, math.Inf(1), math.Inf(-1), math.NaN()}
+	for range 20000 {
+		odd = append(odd, math.Float64frombits(r.Uint64()), (r.Float64()-0.5)*1e10, (r.Float64()-0.5)*100)
+	}
+	for _, f := range odd {
+		check(f, saturated(f), true)
+		check(float32(f), saturated(float64(float32(f))), true)
+		n := int64(r.Uint64())
+		check(n, int32(n), true)
+		check(int32(n), int32(n), true)
+		check(int16(n), int32(int16(n)), true)
+		check(int8(n), int32(int8(n)), true)
+		if whole, _ := AsInt64(Cut(f)); math.Abs(f) < 1<<62 && whole != int64(f) {
+			t.Errorf("%v is cut to %d", f, whole)
+		}
+	}
+	for _, v := range []any{nil, "1", NewCompound(), NewList(End), []int32{1}} {
+		check(v, 0, false)
+	}
+}
+
 func TestNumbersInSNBT(t *testing.T) {
 	for in, want := range map[string]string{
 		`0`: `0`, `-0`: `0`, `+5`: `5`, `7i`: `7`, `-128b`: `-128b`, `240uB`: `-16b`, `200ub`: `-56b`, `5sb`: `5b`, `15s`: `15s`, `15sS`: `15s`, `65535us`: `-1s`, `4294967295ui`: `-1`, `18446744073709551615UL`: `-1L`, `-9223372036854775808l`: `-9223372036854775808L`,

@@ -184,6 +184,17 @@ func AsInt32(v any) (int32, bool) {
 	return int32(n), ok
 }
 
+// Cut takes the fraction off a number, for AsInt32 and AsInt64 where they must not round down.
+func Cut(v any) any {
+	switch x := v.(type) {
+	case float32:
+		return math.Trunc(float64(x))
+	case float64:
+		return math.Trunc(x)
+	}
+	return v
+}
+
 func AsFloat64(v any) (float64, bool) {
 	switch v := v.(type) {
 	case float32:

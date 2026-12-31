@@ -221,14 +221,8 @@ func (n literal) whole(*Context) int32 { return n.cut }
 
 // cut makes a whole number of one in NBT data, the way Java does. It drops what is behind the point.
 func cut(v any) int32 {
-	switch v := v.(type) {
-	case float32:
-		return clampInt(math.Trunc(float64(v)))
-	case float64:
-		return clampInt(math.Trunc(v))
-	}
-	n, _ := nbt.AsInt64(v)
-	return int32(n)
+	n, _ := nbt.AsInt32(nbt.Cut(v))
+	return n
 }
 
 // path reads the way to values in NBT data, or returns nil.

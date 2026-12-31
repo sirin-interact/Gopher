@@ -1,7 +1,6 @@
 package command
 
 import (
-	"math"
 	"slices"
 
 	"github.com/sirin-interact/gopher/internal/domain/item"
@@ -438,11 +437,4 @@ func amounts(v any) (b Bounds[int32], ok bool) {
 	return b, ok && (b.Min == nil || b.Max == nil || *b.Min <= *b.Max)
 }
 
-func amount(v any) (int32, bool) {
-	switch v.(type) {
-	case float32, float64:
-		f, _ := nbt.AsFloat64(v)
-		v = math.Trunc(f)
-	}
-	return nbt.AsInt32(v)
-}
+func amount(v any) (int32, bool) { return nbt.AsInt32(nbt.Cut(v)) }

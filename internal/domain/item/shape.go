@@ -27,21 +27,9 @@ func leaf[T any](read func(any) (T, bool), hash func(T) uint32) shape {
 	}
 }
 
-// cut takes the fraction off a number. Entities round theirs down instead.
-func cut(v any) any {
-	switch x := v.(type) {
-	case bool:
-		return Plain(x)
-	case float32:
-		return math.Trunc(float64(x))
-	case float64:
-		return math.Trunc(x)
-	}
-	return v
-}
-
-func readWhole(v any) (int64, bool) { return nbt.AsInt64(cut(v)) }
-func readInt(v any) (int32, bool)   { return nbt.AsInt32(cut(v)) }
+// Components cut the fractions of whole numbers. Entities round theirs down instead.
+func readWhole(v any) (int64, bool) { return nbt.AsInt64(nbt.Cut(Plain(v))) }
+func readInt(v any) (int32, bool)   { return nbt.AsInt32(nbt.Cut(Plain(v))) }
 
 func readByte(v any) (int8, bool) {
 	n, ok := readInt(v)
