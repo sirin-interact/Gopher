@@ -29,7 +29,7 @@ type calls struct{}
 
 // calling lets villagers call for an iron golem.
 func calling() villagerPart {
-	return villagerPart{act: looksOut, talks: func(s *Entities, e, _ *entity.Entity) { s.callGolem(e, golemGossip) }}
+	return villagerPart{goals: []goal{villagerReturns(6)}, act: looksOut, talks: func(s *Entities, e, _ *entity.Entity) { s.callGolem(e, golemGossip) }}
 }
 
 // looksOut lets a villager take notice of iron golems, and call for one when it is in panic.

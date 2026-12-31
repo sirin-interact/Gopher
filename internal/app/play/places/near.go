@@ -120,17 +120,9 @@ func cube(far int32) int {
 
 // ring reports whether a section exactly far sections away has taken places.
 func (m *Map) ring(s section, far int32) bool {
-	for x := -far; x <= far; x++ {
-		for y := -far; y <= far; y++ {
-			step := int32(1)
-			if max(x, -x, y, -y) < far {
-				step = 2 * far
-			}
-			for z := -far; z <= far; z += step {
-				if _, ok := m.homes[section{s.x + x, s.y + y, s.z + z}]; ok {
-					return true
-				}
-			}
+	for o := range s.shell(far) {
+		if _, ok := m.homes[o]; ok {
+			return true
 		}
 	}
 	return false
@@ -140,7 +132,7 @@ func (m *Map) ring(s section, far int32) bool {
 func (m *Map) nearest(s section, most int32) int32 {
 	far := most + 1
 	for o := range m.homes {
-		far = min(far, max(o.x-s.x, s.x-o.x, o.y-s.y, s.y-o.y, o.z-s.z, s.z-o.z))
+		far = min(far, s.steps(o))
 	}
 	return far
 }
