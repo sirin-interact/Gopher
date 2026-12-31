@@ -99,7 +99,7 @@ func (p *Process) run(c Command, started chan<- error) {
 	} else if err != nil {
 		p.exit.Signal = err.Error()
 	}
-	p.exit.Killed = p.killed.Load()
+	p.exit.Killed = p.killed.Load() && p.exit.Code == killedCode // it may have ended by itself just before
 	close(p.done)
 }
 
