@@ -51,7 +51,7 @@ type CopperGolem struct {
 func copperGolem(boxes *copperGolemBoxes) *species {
 	k := &species{
 		goals: []goal{panics(1, 1.5), opensDoors(2), copperGolemCarries(3), stroll(5, 1), watches(6, 6), glances(7)},
-		costs: path.Plain, voice: "copper_golem", loud: 1, gills: true, act: copperGolemActs,
+		costs: path.Plain, voice: "copper_golem", loud: 1, gills: true, act: copperGolemActs, ever: copperGolemAges,
 		nature: func() nature { return &CopperGolem{Older: copperGolemUnset, boxes: boxes} },
 		hooks:  hooks{uses: copperGolemTouched, shears: copperGolemShorn, sound: copperGolemVoice},
 	}
@@ -94,10 +94,13 @@ func copperGolemVoice(m *Mob, sound string) (name key.Key, volume, pitch float32
 }
 
 func copperGolemActs(t *thought) {
-	x, clock := t.m.Nature.(*CopperGolem), t.w.s.env.Clock
-	if x.wait > 0 {
+	if x := t.m.Nature.(*CopperGolem); x.wait > 0 {
 		x.wait--
 	}
+}
+
+func copperGolemAges(t *thought) {
+	x, clock := t.m.Nature.(*CopperGolem), t.w.s.env.Clock
 	switch {
 	case x.Older == copperGolemWaxed:
 	case x.Weather == copperGolemOxidized:

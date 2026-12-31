@@ -261,6 +261,9 @@ func (t *thought) live() {
 	if m.stale() {
 		t.plan(deed{do: tellsTraits})
 	}
+	if m.kind.ever != nil && !m.Dead() && !t.sleeps {
+		m.kind.ever(t)
+	}
 	switch {
 	case t.sleeps:
 		t.labors()
