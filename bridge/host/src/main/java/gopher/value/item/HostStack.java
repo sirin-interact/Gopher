@@ -129,7 +129,7 @@ public final class HostStack extends CraftItemStack {
     /** The same without components that are never saved. */
     public Compound storedPatch() {
         Compound stored = patch();
-        for (String name : patch().entries().keySet()) {
+        for (String name : stored.entries().keySet()) {
             if (ComponentShapes.isTransient(name)) {
                 stored = stored.without(name);
             }
@@ -145,12 +145,13 @@ public final class HostStack extends CraftItemStack {
 
     /** The disk form of a component, or null. */
     public Object component(String name) {
-        Object own = patch().get(name);
+        Compound patch = patch();
+        Object own = patch.get(name);
         if (own != null) {
             return own;
         }
-        boolean removed = !patch().isEmpty() && patch().has(ComponentShapes.REMOVED + name);
-        return removed ? null : kind().defaults().get(name);
+        boolean removed = !patch.isEmpty() && patch.has(ComponentShapes.REMOVED + name);
+        return removed ? null : data.kind.defaults().get(name);
     }
 
     /** Sets the normalised value of a component. */
@@ -174,7 +175,7 @@ public final class HostStack extends CraftItemStack {
 
     @Override
     public Material getType() {
-        return isEmpty() ? Material.AIR : kind().material();
+        return isEmpty() ? Material.AIR : data.kind.material();
     }
 
     @Override
@@ -246,22 +247,23 @@ public final class HostStack extends CraftItemStack {
 
     @Override
     public int hashCode() {
-        return isEmpty() ? 0 : 31 * (31 * kind().id() + data.count) + patch().hashCode();
+        return isEmpty() ? 0 : 31 * (31 * data.kind.id() + data.count) + data.patch.hashCode();
     }
 
     @Override
     public HostStack clone() {
-        return new HostStack(kind(), data.count, patch());
+        pull();
+        return new HostStack(data.kind, data.count, data.patch);
     }
 
     @Override
     public boolean hasItemMeta() {
-        return !isEmpty() && !patch().isEmpty();
+        return !isEmpty() && !data.patch.isEmpty();
     }
 
     @Override
     public ItemMeta getItemMeta() {
-        return isEmpty() ? null : Metas.of(kind(), patch());
+        return isEmpty() ? null : Metas.of(data.kind, data.patch);
     }
 
     @Override

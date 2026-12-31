@@ -78,6 +78,49 @@ final class StackChecks {
         same(new ItemStack(Material.STONE, 3), stack);
     }
 
+    public static void readTheOfficialStackOnceForEachAnswer() {
+        HostStack root = Stacks.of(Material.STONE, 1);
+        HostStack view = root.view();
+        class Official implements HostStack.Twin {
+            HostStack value = Stacks.of(Material.DIRT, 3);
+            int reads;
+
+            @Override
+            public void pull(HostStack stack) {
+                holds(stack == root, "the original stack");
+                reads++;
+                stack.replace(value.kind(), value.getAmount(), value.patch());
+            }
+
+            @Override
+            public void push(HostStack stack) {
+                throw new AssertionError("reading changed the other stack");
+            }
+        }
+        Official other = new Official();
+        root.twin(other);
+        same(Material.DIRT, view.getType());
+        same(1, other.reads);
+        HostStack copy = view.clone();
+        same(other.value, copy);
+        same(2, other.reads);
+
+        other.value = Stacks.of(Material.DIAMOND_SWORD, 1);
+        other.value.editMeta(meta -> meta.setUnbreakable(true));
+        holds(root.hasItemMeta(), "stale meta");
+        holds(view.getItemMeta().isUnbreakable(), "unbreakable");
+        same(other.value.hashCode(), view.hashCode());
+        same(other.value.storedPatch(), view.storedPatch());
+        same(other.value.component("minecraft:damage"), view.component("minecraft:damage"));
+        same(7, other.reads);
+        other.value = Stacks.empty();
+        same(Material.AIR, view.getType());
+        same(null, root.getItemMeta());
+        same(9, other.reads);
+        same(Material.DIRT, copy.getType());
+        same(3, copy.getAmount());
+    }
+
     public static void copiesAreIndependent() {
         ItemStack stack = new ItemStack(Material.DIAMOND_SWORD);
         ItemStack copy = stack.clone();
