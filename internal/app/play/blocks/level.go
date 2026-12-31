@@ -45,6 +45,7 @@ type level struct {
 	seething  []*catalyst
 	cooled    int64 // when burnouts was cleaned
 	flow      flow
+	views     views
 	riders    []being // buffer
 	own       []Port  // buffers of the hopper at work
 	beside    []Port
@@ -134,6 +135,16 @@ func (l *level) findEnds() {
 	if e := &l.ends; l.b.env.Edges != nil {
 		e.West, e.North, e.East, e.South = l.b.env.Edges(l.Level)
 	}
+}
+
+// within visits the beings in a box like InBox of the store. Where there is a crowd, as on the hoppers of a farm, it does not
+// look at all of it. It is only for what the tick goroutine does while no worker reads the store.
+func (l *level) within(box geom.AABB, visit func(being) bool) {
+	if x := l.space.Beings; x != nil {
+		x.Within(box, visit)
+		return
+	}
+	l.Ents.InBox(box, visit)
 }
 
 func (l *level) place(p pos, s state) Place { return Place{Level: l.Level, Pos: p, State: s} }

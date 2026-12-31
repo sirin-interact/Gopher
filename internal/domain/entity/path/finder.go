@@ -56,7 +56,26 @@ type Finder struct {
 	turn  uint32
 	nodes []node
 	heap  []int32 // nodes to look at, the most promising one first
+
+	known [knownSections]contents // what some sections hold, as long as they do not change
+	rough geom.BlockPos           // the section, in sections from the origin, of the last place that had something to mind in its own
+	wary  bool                    // there was such a place
 }
+
+// contents is which kinds of blocks a section has had since it changed the last time.
+type contents struct {
+	column  *world.Column
+	section int32
+	rev     uint32
+	kinds   uint32 // one bit for each Kind
+}
+
+const (
+	knownSections = 1 << 6
+	// minded are the kinds that feet mind beside them.
+	minded  = 1<<Thorns | 1<<Fire | 1<<Lava | 1<<Water
+	anyKind = 1<<Kinds - 1
+)
 
 type slot struct {
 	turn uint32
@@ -207,6 +226,9 @@ func (f *Finder) stand(p geom.BlockPos, feet bool) Kind {
 	case Fire, Thorns, Sticky, Snow:
 		return below
 	}
+	if f.calm(p) {
+		return Walkable
+	}
 	near := Walkable
 	for dx := int32(-1); dx <= 1; dx++ {
 		for dz := int32(-1); dz <= 1; dz++ {
@@ -228,6 +250,61 @@ func (f *Finder) stand(p geom.BlockPos, feet bool) Kind {
 		}
 	}
 	return near
+}
+
+// calm reports whether the sections around a place hold nothing that feet mind. Most land is like that, and there the look at
+// every block around is not needed.
+func (f *Finder) calm(p geom.BlockPos) bool {
+	w, ok := f.Blocks.(*world.World)
+	if !ok {
+		return false
+	}
+	// Places follow each other closely, so where the last one had water or the like in its section, the next one mostly has too. It
+	// goes on to look at every block then, without a question to the sections that costs a little as well.
+	own := geom.BlockPos{X: p.X >> 4, Y: p.Y >> 4, Z: p.Z >> 4}
+	if f.wary && f.rough == own {
+		return false
+	}
+	low, high := (p.Y-1-w.Dim.MinY)>>4+1, (p.Y+1-w.Dim.MinY)>>4+1
+	if c, i := w.Column(geom.ChunkPos{X: own.X, Z: own.Z}), (p.Y-w.Dim.MinY)>>4+1; c != nil && i >= 1 && i <= int32(len(c.Sec))-2 && f.holds(c, i)&minded != 0 {
+		f.rough, f.wary = own, true
+		return false
+	}
+	for x := (p.X - 1) >> 4; x <= (p.X+1)>>4; x++ {
+		for z := (p.Z - 1) >> 4; z <= (p.Z+1)>>4; z++ {
+			c := w.Column(geom.ChunkPos{X: x, Z: z})
+			if c == nil {
+				continue // nothing is known there, which nobody minds
+			}
+			for i := max(low, 1); i <= min(high, int32(len(c.Sec))-2); i++ {
+				if f.holds(c, i)&minded != 0 {
+					return false
+				}
+			}
+		}
+	}
+	return minded>>f.terrain.kinds[0]&1 == 0 // which is what lies beyond the height of the world
+}
+
+// holds returns the kinds of blocks that a section may have. It reads its palette, which keeps what was there once, so some of them
+// may be gone.
+func (f *Finder) holds(c *world.Column, section int32) uint32 {
+	s := &c.Sec[section]
+	if s.NonAir == 0 {
+		return 1 << Open
+	}
+	k := &f.known[(uint32(c.Pos.X)*0x9E3779B1^uint32(c.Pos.Z)*0x85EBCA6B^uint32(section)*0xC2B2AE35)>>26]
+	if k.column != c || k.section != section || k.rev != s.Rev {
+		*k = contents{c, section, s.Rev, f.terrain.kindsIn(c.Blocks(int(section)))}
+	}
+	return k.kinds
+}
+
+// Forget lets go of the chunks that the finder remembers something of. Whoever keeps a finder for long calls it now and then, so that
+// chunks that are gone can be freed.
+func (f *Finder) Forget() {
+	clear(f.known[:])
+	f.wary = false
 }
 
 // floor returns the height at which feet stand in a block. Above lava it is the bottom of that lava, so the only way out of deep lava leads

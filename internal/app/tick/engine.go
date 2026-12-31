@@ -138,7 +138,11 @@ func (e *Engine) AddSerial(s Serial) { e.serial = append(e.serial, newSerial(e, 
 
 // AddParallel adds a system to phase 4. Its intents take effect in phase 5 or in the given stage of phase 6.
 func (e *Engine) AddParallel(stage Stage, p Parallel) {
-	e.parallel = append(e.parallel, &parallel{sys: p, name: p.Name(), stage: stage})
+	parts, _ := p.(Divisible)
+	if r, ok := p.(restingWorkers); ok {
+		parts, _ = r.Parallel.(Divisible)
+	}
+	e.parallel = append(e.parallel, &parallel{sys: p, parts: parts, name: p.Name(), stage: stage})
 }
 
 // AddCommit adds a system to phase 6, after the intents of its stage.

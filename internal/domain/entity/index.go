@@ -2,7 +2,9 @@ package entity
 
 import (
 	"cmp"
+	"fmt"
 	"iter"
+	"math"
 	"slices"
 	"sync/atomic"
 
@@ -36,6 +38,12 @@ type Index struct {
 
 	firms     int     // entities of the firm types
 	firmReach float64 // reach for these alone
+
+	// Within has an order of its own for the entities of a full chunk, so that Around finds what it has always found.
+	stamp    uint64      // what cell.stamp is while that order holds; another one after every notice of Stir
+	stirred  atomic.Bool // somebody has moved inside of a chunk without a call of Moved
+	found    []*Entity   // buffer
+	checking bool        // Within is comparing itself with InBox
 }
 
 // Kinds is a set of entity types.
@@ -82,6 +90,11 @@ type cell struct {
 	order uint64                 // 0 since somebody came or left
 	tiles [tiles*tiles + 1]int32 // where each tile begins
 	laid  []laid
+
+	// And as Within has left them. Who leaves is taken out, so that the others stay in order.
+	stamp uint64 // 0 since somebody came or moved
+	spots [tiles*tiles + 1]int32
+	now   []laid
 }
 
 // laid has the box of an entity next to it, so that a search does not load all those it passes by.
@@ -101,7 +114,7 @@ const (
 var _ Store = (*Index)(nil)
 
 func NewIndex(dim key.Key) *Index {
-	return &Index{Common: registry.None, dim: dim, ids: map[ID]place{}, uuids: map[UUID]*Entity{}, cells: map[geom.ChunkPos]*cell{}, order: 1}
+	return &Index{Common: registry.None, dim: dim, ids: map[ID]place{}, uuids: map[UUID]*Entity{}, cells: map[geom.ChunkPos]*cell{}, order: 1, stamp: 1}
 }
 
 func (x *Index) Len() int { return len(x.ids) }
@@ -191,13 +204,111 @@ func (x *Index) search(box geom.AABB, rest bool, visit func(*Entity) bool) {
 	}
 }
 
+// Stir tells that entities have got another place inside of their chunks without a call of Moved for each of them, as the
+// workers give it to those of their regions. Any goroutine may call it. Within needs to know, Around misses them as ever.
+func (x *Index) Stir() {
+	if !x.stirred.Load() {
+		x.stirred.Store(true)
+	}
+}
+
+// settle takes notice of Stir: no chunk is in the order any more that Within has left it in. Tick goroutine only.
+func (x *Index) settle() {
+	if x.stirred.Load() {
+		x.stirred.Store(false)
+		x.stamp++
+	}
+}
+
+// Within is InBox for the tick goroutine at a time when no worker reads the store: it visits the same entities in the
+// same order. In a crowd it looks only at those close to the box, also after some have moved, because it arranges their
+// chunk anew. So a hopper below a farm does not look at every being of the chunk in every tick.
+func (x *Index) Within(box geom.AABB, visit func(*Entity) bool) {
+	x.settle()
+	if checked && !x.checking {
+		x.check(box)
+	}
+	from := ChunkAt(geom.Vec3{X: box.Min.X - x.reach, Z: box.Min.Z - x.reach})
+	to := ChunkAt(geom.Vec3{X: box.Max.X + x.reach, Z: box.Max.Z + x.reach})
+	if to.X < from.X || to.Z < from.Z {
+		return
+	}
+	if width, depth, all := int64(to.X)-int64(from.X)+1, int64(to.Z)-int64(from.Z)+1, int64(len(x.list)); width > all || depth > all || width*depth > all {
+		x.InBox(box, visit)
+		return
+	}
+	for dz := range to.Z - from.Z + 1 {
+		for dx := range to.X - from.X + 1 {
+			c := x.cells[geom.ChunkPos{X: from.X + dx, Z: from.Z + dz}]
+			switch {
+			case c == nil:
+			case len(c.ents) < crowd:
+				if !c.visit(box, false, visit) {
+					return
+				}
+			case !x.visitCrowd(c, box, visit):
+				return
+			}
+		}
+	}
+}
+
+// check panics when Within would not visit what InBox visits. It is part of the builds that look for races only, which run all
+// tests.
+func (x *Index) check(box geom.AABB) {
+	var want, got []ID
+	x.InBox(box, func(e *Entity) bool {
+		want = append(want, e.ID)
+		return true
+	})
+	x.checking = true // or it would ask itself for ever
+	x.Within(box, func(e *Entity) bool {
+		got = append(got, e.ID)
+		return true
+	})
+	x.checking = false
+	if !slices.Equal(got, want) {
+		panic(fmt.Sprintf("entity: Within visits %v in %v, InBox %v", got, box, want))
+	}
+}
+
+// visitCrowd is cell.visit by way of the tiles.
+func (x *Index) visitCrowd(c *cell, box geom.AABB, visit func(*Entity) bool) bool {
+	if c.stamp != x.stamp {
+		c.stamp = x.stamp
+		c.now = c.lay(&c.spots, c.now)
+	}
+	found := x.found[:0]
+	x.found = nil // visit may ask again
+	left, right := c.tile(box.Min.X-x.reach, c.pos.X), c.tile(box.Max.X+x.reach, c.pos.X)
+	for z := c.tile(box.Min.Z-x.reach, c.pos.Z); z <= c.tile(box.Max.Z+x.reach, c.pos.Z); z++ {
+		in := c.now[c.spots[z*tiles+left]:c.spots[z*tiles+right+1]]
+		for i := range in {
+			if Overlap(in[i].box, box) {
+				found = append(found, in[i].ent)
+			}
+		}
+	}
+	slices.SortFunc(found, func(a, b *Entity) int { return cmp.Compare(a.ID, b.ID) })
+	all := true
+	for _, e := range found {
+		if !visit(e) {
+			all = false
+			break
+		}
+	}
+	clear(found)
+	x.found = found[:0]
+	return all
+}
+
 // Arrange prepares Around for all entities where they are now.
 func (x *Index) Arrange() {
 	x.order++
 	for _, c := range x.list {
 		if len(c.ents) >= crowd {
 			c.arrange(x.order)
-		} else if len(c.laid) > 0 {
+		} else if len(c.laid)+len(c.now) > 0 {
 			c.forget()
 		}
 	}
@@ -312,28 +423,54 @@ func (c *cell) tileOf(e *Entity) int32 {
 }
 
 func (c *cell) arrange(order uint64) {
-	c.order, c.tiles, c.has = order, [tiles*tiles + 1]int32{}, Kinds{}
+	c.order, c.has = order, Kinds{}
 	for _, e := range c.ents {
-		c.tiles[c.tileOf(e)]++
 		c.has.add(e.Type)
 	}
+	c.laid = c.lay(&c.tiles, c.laid)
+}
+
+// lay puts the entities in the order of their tiles and writes down where each tile begins.
+func (c *cell) lay(begins *[tiles*tiles + 1]int32, list []laid) []laid {
+	*begins = [tiles*tiles + 1]int32{}
+	for _, e := range c.ents {
+		begins[c.tileOf(e)]++
+	}
 	at := int32(0)
-	for i, n := range c.tiles {
-		c.tiles[i] = at
+	for i, n := range begins {
+		begins[i] = at
 		at += n
 	}
-	c.laid = slices.Grow(c.laid[:0], len(c.ents))[:len(c.ents)]
-	next := c.tiles
+	list = slices.Grow(list[:0], len(c.ents))[:len(c.ents)]
+	next := *begins
 	for _, e := range c.ents {
 		i := c.tileOf(e)
-		c.laid[next[i]] = laid{e.Body.Box(), e, e.Type}
+		list[next[i]] = laid{e.Body.Box(), e, e.Type}
 		next[i]++
 	}
+	return list
 }
 
 func (c *cell) forget() {
 	clear(c.laid)
-	c.laid = c.laid[:0]
+	clear(c.now)
+	c.laid, c.now, c.stamp = c.laid[:0], c.now[:0], 0
+}
+
+// nowhere is a box that nothing overlaps.
+var nowhere = geom.AABB{Min: geom.Vec3{X: math.Inf(1), Y: math.Inf(1), Z: math.Inf(1)}, Max: geom.Vec3{X: math.Inf(-1), Y: math.Inf(-1), Z: math.Inf(-1)}}
+
+// unlay takes an entity that leaves out of the order of Within, which stays good for the others.
+func (c *cell) unlay(e *Entity) {
+	tile := c.tileOf(e)
+	in := c.now[c.spots[tile]:c.spots[tile+1]]
+	for i := range in {
+		if in[i].ent == e {
+			in[i].ent, in[i].box = nil, nowhere
+			return
+		}
+	}
+	c.stamp = 0 // somebody has moved it without a word
 }
 
 func (c *cell) visitTiles(box geom.AABB, reach float64, kinds *Kinds, visit func(*Entity) bool) bool {
@@ -411,7 +548,7 @@ func (x *Index) Moved(e *Entity) {
 		return
 	}
 	if p.cell.pos == ChunkAt(e.Body.Pos) {
-		p.cell.order = 0
+		p.cell.order, p.cell.stamp = 0, 0
 		x.widen(e)
 		return
 	}
@@ -428,6 +565,9 @@ func (x *Index) Shifted(e *Entity) bool {
 	}
 	if atomic.LoadUint64(&p.cell.order) != 0 {
 		atomic.StoreUint64(&p.cell.order, 0)
+	}
+	if atomic.LoadUint64(&p.cell.stamp) != 0 {
+		atomic.StoreUint64(&p.cell.stamp, 0)
 	}
 	return true
 }
@@ -469,7 +609,7 @@ func (x *Index) put(e *Entity) {
 	if c == nil {
 		c = x.newCell(pos)
 	}
-	c.ents, c.order = with(c.ents, e), 0
+	c.ents, c.order, c.stamp = with(c.ents, e), 0, 0
 	c.has.add(e.Type)
 	if e.Type != x.Common {
 		c.rest = with(c.rest, e)
@@ -499,6 +639,9 @@ const mostSpareCells = 256
 func (x *Index) take(p place) {
 	c := p.cell
 	c.ents, c.order = without(c.ents, p.ent), 0
+	if x.settle(); c.stamp == x.stamp && c.stamp != 0 {
+		c.unlay(p.ent) // the others have not moved, so Within does not have to look at all of them again
+	}
 	if p.ent.Type != x.Common {
 		c.rest = without(c.rest, p.ent)
 	}

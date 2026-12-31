@@ -290,12 +290,12 @@ func TestSearchesTakeTurns(t *testing.T) {
 			m := &e.Logic.(*Mob).mind
 			looked[e.ID], m.goal = looked[e.ID] || m.goal != nowhere && m.goal != (geom.Vec3{}), nowhere
 		}
-		chunks := 0
-		for range b.rooms[0].ents.Chunks() {
-			chunks++
+		parts := 0 // a full chunk counts once for each 32 beings
+		for p := range b.rooms[0].ents.Chunks() {
+			parts += partsOf(len(b.rooms[0].ents.InChunk(p)))
 		}
-		if f := b.workers[0].paths; f != nil && f.Looked > chunks*chunkPlaces*3/2 {
-			t.Fatalf("%d places in one tick for %d chunks", f.Looked, chunks)
+		if f := b.workers[0].paths; f != nil && f.Looked > parts*chunkPlaces*3/2 {
+			t.Fatalf("%d places in one tick for %d parts of chunks", f.Looked, parts)
 		}
 		for id, had := range looked {
 			if !had && b.level.Ents.ByID(id) != nil { // the crowd kills some

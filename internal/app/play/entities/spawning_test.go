@@ -279,12 +279,23 @@ func TestCensusCountsForEverybodyAround(t *testing.T) {
 		}
 		slices.SortFunc(c.homes, func(a, b flock) int { return byPlace(a.home, b.home) })
 		want := make([]int32, len(c.homes))
-		for range 200 {
+		for n := range 200 {
 			p := chunk()
-			c.add(p, 1)
+			many := int32(1)
+			if n%2 == 0 {
+				c.add(p, 1)
+			} else { // a whole chunk at once, with beings of another category among them
+				many = 1 + r.Int32N(5)
+				c.here = c.here[:0]
+				for range many {
+					c.meet(0)
+					c.meet(1)
+				}
+				c.addAll(p)
+			}
 			for i, f := range c.homes {
 				if math.Hypot(float64(p.X*16+8)-f.box.Min.X, float64(p.Z*16+8)-f.box.Min.Z) < 128 {
-					want[i]++
+					want[i] += many
 				}
 			}
 		}
