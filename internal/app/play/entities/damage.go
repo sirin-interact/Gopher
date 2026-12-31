@@ -559,6 +559,11 @@ func (s *Entities) showHit(e *entity.Entity, l *Living, src *Source, h *hurt) {
 			why = ShovedByHit
 		}
 		x, z := at.X-e.Body.Pos.X, at.Z-e.Body.Pos.Z
+		if src.Direct != nil {
+			if shot, ok := src.Direct.Logic.(*Projectile); ok && shot.flew != (geom.Vec3{}) {
+				x, z = -shot.flew.X, -shot.flew.Z // wherever it hits
+			}
+		}
 		if p, ok := e.Logic.(*Player); ok {
 			p.send(&out.HurtTilt{ID: int32(e.ID), Yaw: float32(math.Atan2(z, x)*180/math.Pi) - e.Body.Rot.Yaw})
 		}
