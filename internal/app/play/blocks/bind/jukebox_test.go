@@ -72,12 +72,14 @@ func TestJukeboxPlays(t *testing.T) {
 		if got := s.lying(); got["music_disc_13"] != 1 || got["jukebox"] != 1 {
 			t.Errorf("a broken jukebox leaves %v", got)
 		}
-		s.hears(s.startOf13(), "SOUND_STOP_JUKEBOX_SONG 0")
+		s.hears(s.startOf13(), "SOUND_STOP_JUKEBOX_SONG 0", "SOUND_STOP_JUKEBOX_SONG 0")
 	})
 }
 
 // Clients play a song to its end unless they are told that the jukebox is gone.
+// One word that the song is over comes for every jukebox that goes, and one more for a record that falls out while it plays.
 func TestSongsEndWithTheirJukebox(t *testing.T) {
+	stop := "SOUND_STOP_JUKEBOX_SONG 0"
 	eachWorkshop(t, func(t *testing.T, s *shop) {
 		air := []blocks.Change{{Pos: at, State: block.Air}}
 		place := func(name string, strict bool) func() {
@@ -100,10 +102,29 @@ func TestSongsEndWithTheirJukebox(t *testing.T) {
 			s.ticks(3)
 			remove()
 			s.ticks(3)
-			if s.hears(s.startOf13(), "SOUND_STOP_JUKEBOX_SONG 0"); t.Failed() {
+			want := []string{s.startOf13(), stop}
+			if what == "broken" {
+				want = append(want, stop)
+			}
+			if s.hears(want...); t.Failed() {
 				t.Fatalf("after a jukebox was %s", what)
 			}
 			s.put(at, "air")
+			s.hall.near = nil
+			s.put(at, "jukebox")
+			if what == "replaced by a jukebox" { // which is the same block
+				place("jukebox[has_record=true]", false)()
+				s.hears()
+				s.put(at, "air")
+				s.hall.near = nil
+				continue
+			}
+			remove()
+			if s.hears(stop); t.Failed() {
+				t.Fatalf("after an empty jukebox was %s", what)
+			}
+			s.put(at, "air")
+			s.hall.near = nil
 		}
 	})
 }
@@ -347,6 +368,39 @@ func TestJukeboxPlaysAPlaylist(t *testing.T) {
 		s.tick()
 		s.shows(at, "has_record", "true")
 		s.hears(s.startOf13())
+
+		s.fill(up, 0, "music_disc_13", 1)
+		s.fill(at, 0, "air", 0) // as a hopper cart does
+		s.tick()
+		s.shows(at, "has_record", "true")
+		s.hears(stop, s.startOf13())
+	})
+}
+
+// A plugin that ejects a record empties the slot first and then writes the data without a record.
+func TestEjectedRecordTakesNoOtherOneAlong(t *testing.T) {
+	up := block.Next(at, geom.Up)
+	eachWorkshop(t, func(t *testing.T, s *shop) {
+		if !s.blocks.Table().Has(s.state("jukebox"), block.PlaylistMode) {
+			return
+		}
+		s.put(at, "jukebox")
+		s.fill(at, 0, "music_disc_13", 1)
+		s.put(up, "chest")
+		s.fill(up, 0, "music_disc_13", 1)
+		s.ticks(2)
+		s.fill(at, 0, "air", 0)
+		data := s.blocks.EntityData(s.level, at)
+		data.Delete("RecordItem")
+		data.Delete("ticks_since_song_started")
+		s.blocks.SetEntityData(s.level, at, data)
+		if s.held(at, 0) != 0 || s.held(up, 0) != 1 {
+			t.Errorf("%d records are in the jukebox and %d above before the tick", s.held(at, 0), s.held(up, 0))
+		}
+		s.ticks(2)
+		if s.held(at, 0) != 1 || s.held(up, 0) != 0 {
+			t.Errorf("%d records are in the jukebox and %d above", s.held(at, 0), s.held(up, 0))
+		}
 	})
 }
 
@@ -500,6 +554,15 @@ func TestListenerHearsOfPlaylists(t *testing.T) {
 		if s.held(at, 0) != 0 || !slices.Equal(c.said, []string{first, first, first}) {
 			t.Errorf("against refusals %d records are in the jukebox, asked was %q", s.held(at, 0), c.said)
 		}
+		c.said, c.act = nil, func() bool {
+			if len(c.said) < 20 {
+				s.fill(at, 0, "air", 0)
+			}
+			return false
+		}
+		if s.ticks(3); s.held(at, 0) != 0 || !slices.Equal(c.said, []string{first, first, first}) {
+			t.Errorf("a listener that empties the jukebox was asked %d times in 3 ticks", len(c.said))
+		}
 		c.act = func() bool { s.fill(up, 3, "stone", 1); return true }
 		if s.tick(); s.held(at, 0) != 0 || s.held(up, 3) != 1 {
 			t.Error("a stone that came meanwhile gets into the jukebox")
@@ -509,5 +572,46 @@ func TestListenerHearsOfPlaylists(t *testing.T) {
 		if s.held(at, 0) != 1 || s.held(up, 5) != 0 || !slices.Equal(c.said, []string{fmt.Sprint(at, up, 5, 1, 0)}) {
 			t.Errorf("%d records are in the jukebox, asked was %q", s.held(at, 0), c.said)
 		}
+	})
+}
+
+// A song begins and ends together with the change of its record, before the next tick.
+func TestSongsBeginAtOnce(t *testing.T) {
+	stop := "SOUND_STOP_JUKEBOX_SONG 0"
+	eachWorkshop(t, func(t *testing.T, s *shop) {
+		wire := block.Next(at, geom.East)
+		s.put(at, "jukebox")
+		s.put(wire, "redstone_wire")
+		s.hold("music_disc_13")
+		s.click(at)
+		s.shows(at, "has_record", "true")
+		s.shows(wire, "power", "15")
+		s.hears(s.startOf13())
+		s.ticks(3)
+		s.hears()
+		s.click(at)
+		s.shows(at, "has_record", "false")
+		s.shows(wire, "power", "0")
+		s.hears(stop)
+		s.fill(at, 0, "music_disc_13", 1) // as a hopper does
+		s.shows(at, "has_record", "true")
+		s.hears(s.startOf13())
+		if n, _ := s.blocks.EntityData(s.level, at).Int64("ticks_since_song_started"); n != 0 {
+			t.Errorf("the song begins at %d", n)
+		}
+		s.ticks(178*20 + 20)
+		s.shows(wire, "power", "15")
+		s.tick()
+		s.shows(wire, "power", "0")
+		s.hears(stop)
+		s.blocks.BreakAt(s.level, at, false, nil)
+		s.hears(stop) // also from a silent one
+		s.put(at, "jukebox")
+		s.put(at, "air")
+		s.hears(stop)
+		s.put(at, "jukebox")
+		s.fill(at, 0, "music_disc_13", 1)
+		s.blocks.BreakAt(s.level, at, false, nil)
+		s.hears(s.startOf13(), stop, stop) // for the record and for the block
 	})
 }

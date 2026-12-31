@@ -144,7 +144,7 @@ func (c *Crafter) Read(saved *nbt.Compound) {
 		}
 	}
 	c.powered = counter(saved, "triggered", 0) > 0
-	c.left = min(counter(saved, "crafting_ticks_remaining", 0), craftTicks)
+	c.left = max(counter(saved, "crafting_ticks_remaining", 0), 0)
 }
 
 // Write adds the saved state to into.

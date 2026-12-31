@@ -43,8 +43,10 @@ const looseReach = 1 // how much farther than its reach a client may click, beca
 
 func (b *Blocks) inReach(p Player, at pos) bool { return within(p, at, looseReach) }
 
-func within(p Player, at pos, more float64) bool {
-	eyes, reach := p.Eyes(), p.Reach()+more
+func within(p Player, at pos, more float64) bool { return Within(p.Eyes(), at, p.Reach()+more) }
+
+// Within reports whether some part of a block is not farther from the eyes of somebody than reach.
+func Within(eyes geom.Vec3, at geom.BlockPos, reach float64) bool {
 	near := func(v float64, low int32) float64 { return v - min(max(v, float64(low)), float64(low)+1) }
 	x, y, z := near(eyes.X, at.X), near(eyes.Y, at.Y), near(eyes.Z, at.Z)
 	return x*x+y*y+z*z <= reach*reach
@@ -398,7 +400,7 @@ func (b *Blocks) isItemOf(stack item.Stack, s state) bool {
 // build puts the block of the item in the hand beside the clicked one, or in its place. It has passed when there is no room for it.
 func (l *level) build(at pos, c *Click) result {
 	p := c.By
-	w := &placing{at: at, side: c.Side, cursor: c.Cursor, look: p.Body().Body.Rot, by: p, stack: c.Stack, replacing: true, sneaking: p.Sneaking()}
+	w := &placing{at: at, side: c.Side, cursor: c.Cursor, look: p.Body().Body.Rot, faced: p.Faced(), by: p, stack: c.Stack, replacing: true, sneaking: p.Sneaking()}
 	if clicked := l.get(at); l.kind(clicked).is(scaffold) && l.b.isItemOf(c.Stack, clicked) {
 		if !l.extend(w) {
 			return passed

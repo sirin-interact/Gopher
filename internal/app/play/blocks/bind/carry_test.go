@@ -614,3 +614,28 @@ func TestTheBoxThatIsTakenIsPlaced(t *testing.T) {
 		}
 	}, func(e *blocks.Env) { e.Listener = swindler{e.Listener, func() { swap() }} })
 }
+
+// miser is a plugin that lets nothing fall out of what breaks.
+type miser struct{ blocks.Listener }
+
+func (x miser) Breaking(p blocks.Player, b *blocks.Break) bool {
+	b.Drops = false
+	return x.Listener.Breaking(p, b)
+}
+
+func TestNothingFallsOutOfAnyContainer(t *testing.T) {
+	eachShop(t, func(t *testing.T, s *shop) {
+		for name, content := range map[string]string{"chest": "diamond", "jukebox": "music_disc_13", "lectern": "written_book", "barrel": "diamond"} {
+			s.put(at, name)
+			s.fill(at, 0, content, 1)
+			s.ticks(2)
+			s.dig(at)
+			if now, _ := s.world.Get(at); now != block.Air {
+				t.Fatalf("the %s is still there", name)
+			}
+			if got := s.lying(); len(got) != 0 {
+				t.Errorf("out of a %s come %v", name, got)
+			}
+		}
+	}, func(e *blocks.Env) { e.Listener = miser{e.Listener} })
+}

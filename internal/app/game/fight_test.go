@@ -917,6 +917,9 @@ func TestSlowLandBehindPortals(t *testing.T) {
 			})
 			return away
 		}
+		r.must("tp @a 10 4 10") // or they may stand where the lava comes
+		a.confirm()
+		b.confirm()
 		r.must("fill 3 3 3 6 6 5 minecraft:obsidian")
 		r.must("fill 4 4 4 5 5 4 minecraft:lava")
 		r.must("fill 4 6 4 5 6 4 minecraft:end_portal")
