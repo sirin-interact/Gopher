@@ -69,12 +69,12 @@ func (b *Blocks) Place(l *tick.Level, at geom.BlockPos, want command.Block, stri
 		}
 		if lvl.get(at) != s {
 			// What a container held vanishes, commands do not drop it.
-			lvl.dropEntity(at)
+			lvl.vacate(at, s)
 		}
 	}
 	changed := lvl.set(at, s, how)
 	if want.Data != nil && lvl.kind(lvl.get(at)) == lvl.kind(s) { // a signal can change the state
-		changed = b.SetEntityData(l, at, want.Data) || changed
+		changed = lvl.describe(at, want.Data) || changed
 	}
 	return changed
 }

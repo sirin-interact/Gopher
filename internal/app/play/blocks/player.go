@@ -19,6 +19,8 @@ type Player interface {
 	Sneaking() bool
 	// Reach is how far away blocks may be.
 	Reach() float64
+	// Faced is the yaw that the player had at the end of the last tick.
+	Faced() float32
 	// Allowed is false where the player may change nothing, whatever it holds.
 	Allowed(at geom.BlockPos, s registry.State) bool
 	// Builds is Allowed for everybody but spectators and adventurers.

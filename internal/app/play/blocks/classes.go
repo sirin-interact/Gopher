@@ -331,14 +331,14 @@ var classes = map[string]behavior{
 		place: placeToward, use: useShelf, useWith: useShelf, update: updateShelf, removed: removedShelf, stored: storedShown, measure: shelfMeasure, cabinet: ledge,
 	}),
 	"CrafterBlock": storing("CrafterBlock", behavior{
-		place: placeOrientation, placed: placedCrafter, update: updateCrafter, tick: tickCrafter, run: runCrafter, measure: gauge,
+		place: placeCrafter, followed: followCrafter, update: updateCrafter, tick: tickCrafter, run: runCrafter, measure: gauge,
 	}),
 	"JukeboxBlock": storing("JukeboxBlock", behavior{
-		place: placeJukebox, shape: shapeJukebox, update: updateJukebox, use: useJukebox, useWith: useJukeboxWith, run: runJukebox, power: jukeboxPower, measure: gauge,
+		place: placeJukebox, shape: shapeJukebox, update: updateJukebox, use: useJukebox, useWith: useJukeboxWith, run: runJukebox, power: jukeboxPower, measure: gauge, emptied: spillJukebox, stored: storedRecord,
 	}),
 	"LecternBlock": storing("LecternBlock", behavior{
-		place: placeToward, use: useLectern, views: true, useWith: useLecternWith, run: runLectern, tick: tickLectern, removed: removedPlate,
-		power: whenPowered, strong: plateStrong, measure: gauge,
+		place: placeToward, use: useLectern, views: true, useWith: useLecternWith, stored: storedPage, run: runLectern, tick: tickLectern, removed: removedPlate, emptied: spillLectern,
+		power: whenPowered, strong: plateStrong, measure: lecternMeasure,
 	}),
 
 	// Blocks that do something of their own, most of them with a block entity. Test blocks are only placed and kept.

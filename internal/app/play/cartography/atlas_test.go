@@ -459,6 +459,17 @@ func TestFinish(t *testing.T) {
 	if d.atlas.Grows(near) || d.atlas.Grows(d.items.Without(near, d.items.Types.MapDecorations)) || !d.atlas.Grows(far) || !d.atlas.Grows(buried) {
 		t.Error("the wrong maps grow after somebody carried them")
 	}
+	// The first mark with a name stays, whatever other items with the same map say.
+	first := leads("red_x", 10)
+	id, _ := d.items.Get(first, d.items.Types.MapID)
+	second := d.items.With(near, d.items.Types.MapID, id)
+	bob.goods.Set(0, first)
+	d.steps(10)
+	bob.goods.Set(1, second)
+	bob.take()
+	if d.steps(10); !d.atlas.Grows(first) || !d.atlas.Grows(second) || slices.ContainsFunc(bob.take(), func(m *out.MapData) bool { return len(m.Marks) > 2 }) {
+		t.Error("a second mark with the same name counts")
+	}
 	itemtest.Tag(d.items.Data, "item", "extendable_maps", "filled_map") // as since 26.3
 	if !d.atlas.Grows(near) {
 		t.Error("a mark keeps a map from growing")

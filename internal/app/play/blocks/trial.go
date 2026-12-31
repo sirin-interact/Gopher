@@ -346,7 +346,7 @@ func useVaultWith(l *level, p pos, s state, c *Click) result {
 func spillVault(l *level, p pos, _ state) {
 	if v := l.vaultAt(p); v != nil && v.spoils != nil {
 		for _, s := range v.spoils.Retire() {
-			l.toss(p, s)
+			l.shed(p, s)
 		}
 		v.spoils = nil
 	}
