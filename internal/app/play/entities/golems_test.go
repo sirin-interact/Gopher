@@ -828,6 +828,11 @@ func (c *testChests) OpenChest(_ *tick.Level, at geom.BlockPos, by *entity.Entit
 	return true
 }
 
+func (c *testChests) ChestTaken(_ *tick.Level, at geom.BlockPos, by *entity.Entity) bool {
+	user, used := c.users[at]
+	return used && user != by.ID
+}
+
 func (c *testChests) ChestSlots(_ *tick.Level, at geom.BlockPos) int { return len(c.slots[at]) }
 
 func (c *testChests) ChestSlot(_ *tick.Level, at geom.BlockPos, slot int) item.Stack {
@@ -898,13 +903,13 @@ func TestCopperGolemCarries(t *testing.T) {
 		from := b.chest(c, "copper_chest", 5, 64, 0, item.Stack{}, b.stack("cobblestone", 40))
 		other := b.chest(c, "chest", -4, 64, 2, b.stack("dirt", 1))
 		to := b.chest(c, "trapped_chest", -6, 64, -5, b.stack("dirt", 64), b.stack("cobblestone", 60))
-		e, m := b.put("copper_golem", 0.5, 64, 0.5)
+		_, m := b.put("copper_golem", 0.5, 64, 0.5)
 		b.until("it takes something", 400, func() bool { return m.Gear[MainHand].Count > 0 })
 		equal(t, "at once", m.Gear[MainHand].Count, copperGolemMost)
 		equal(t, "left", c.count(from), 40-copperGolemMost)
-		equal(t, "seen", m.Nature.(*CopperGolem).state, copperGolemTakes)
+		equal(t, "seen", m.Nature.(*CopperGolem).state, copperGolemIdle)
 		equal(t, "sound", b.heard("minecraft:entity.copper_golem.no_item_get"), 1)
-		equal(t, "still open", c.users[from], e.ID)
+		equal(t, "shut at once", c.users[from], entity.ID(0))
 		b.until("everything is there", 4000, func() bool { return c.count(to) == 64+60+40 })
 		equal(t, "the frontmost slots", [2]int32{c.slots[to][1].Count, c.slots[to][2].Count}, [2]int32{64, 36})
 		equal(t, "nothing else", [2]int32{c.count(from), c.count(other)}, [2]int32{0, 1})
@@ -924,6 +929,7 @@ func TestCopperGolemPausesAfterTenChests(t *testing.T) {
 		}
 		_, m := b.put("copper_golem", 0.5, 64, 0.5)
 		x, start := m.Nature.(*CopperGolem), 0
+		x.wait = 0
 		b.until("it has been at some", 3000, func() bool {
 			if start == 0 && len(c.opened) > 0 {
 				start = 1
@@ -952,6 +958,7 @@ func TestCopperGolemDoubleChests(t *testing.T) {
 		b.chest(c, "copper_chest[facing=south,type=left]", 4, 64, -3)
 		b.chest(c, "copper_chest[facing=south,type=right]", 3, 64, -3)
 		_, m := b.put("copper_golem", x, 64, 0.5)
+		m.Nature.(*CopperGolem).wait = 0
 		b.until("it gives up", 1000, func() bool { return m.Nature.(*CopperGolem).wait > 0 })
 		equal(t, "visits", len(c.opened), 1)
 	}
@@ -986,6 +993,7 @@ func TestCopperGolemRides(t *testing.T) {
 		c := b.testChests()
 		b.chest(c, "copper_chest", x, 64, 0)
 		e, m := b.put("copper_golem", 0.5, 64, 0.5)
+		m.Nature.(*CopperGolem).wait = 0
 		equal(t, "sits", b.Seat(e, b.launch("minecart", 0.5, 64.0625, 0.5)), true)
 		b.until("it is done", 400, func() bool { return m.Nature.(*CopperGolem).wait > 0 })
 		equal(t, "opened", len(c.opened), want)
@@ -1018,6 +1026,7 @@ func TestCopperGolemReach(t *testing.T) {
 			b.place(3, 64+x.up, 0, 3, 64, 0, "air")
 			at := b.chest(c, "copper_chest", 3, 64+x.up, 0)
 			_, m := b.put("copper_golem", from, 64, 0.5)
+			m.Nature.(*CopperGolem).wait = 0
 			b.until("it is done", 1000, func() bool { return m.Nature.(*CopperGolem).wait > 0 })
 			if got := slices.Contains(c.opened, at); got != x.want {
 				t.Errorf("%d blocks above, from %v: %v", x.up, from, got)

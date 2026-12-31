@@ -564,7 +564,7 @@ func (t *thought) finds(to geom.Vec3, pace float64, reach int32) bool {
 		corner = geom.Vec3{} // who rides goes to the very block, however wide the mount is
 	}
 	from := f.Surface(t.foothold(who))
-	limit := t.sight()
+	limit := max(t.sight(), t.m.kind.treks)
 	m.way, m.at, m.pace, m.heels = m.way[:0], 0, pace, false
 	var found bool
 	goal := f.Ground(blockAt(geom.Vec3{X: to.X - corner.X, Y: to.Y, Z: to.Z - corner.Z}), deepest)

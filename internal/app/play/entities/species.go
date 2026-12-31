@@ -17,6 +17,7 @@ import (
 type species struct {
 	goals, hunts []goal // by rank
 	costs        path.Costs
+	treks        float64                                                            // blocks that its ways may be long even if it sees less far
 	act          func(*thought)                                                     // in every tick, after the goals; may be nil
 	ever         func(*thought)                                                     // in every tick, also of those without a will of their own; may be nil
 	hit          func(s *Entities, e *entity.Entity, m *Mob, victim *entity.Entity) // after each blow; may be nil

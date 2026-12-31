@@ -38,7 +38,8 @@ type CopperGolem struct {
 	Older   int64 // age of the world at which it gets older, or one of the two above
 
 	chest   geom.BlockPos   // where it goes, or is
-	busy    int32           // ticks that it has been there, 0 on its way
+	queues  bool            // another one uses the chest
+	busy    int32           // ticks that it has been there, 0 on its way, below 0 until it sets out
 	ways    int             // that it took to get there
 	opened  entity.ID       // its number when it opened the chest, which is another one in every level
 	visited []geom.BlockPos // chests without success
@@ -55,9 +56,11 @@ type CopperGolem struct {
 func copperGolem(boxes *copperGolemBoxes) *species {
 	k := &species{
 		goals: []goal{panics(1, 1.5), copperGolemCarries(3), stroll(5, 1), watches(6, 6), glances(7)},
-		costs: path.Plain, voice: "copper_golem", loud: 1, gills: true, act: copperGolemActs, ever: copperGolemAges,
-		nature: func() nature { return &CopperGolem{Older: copperGolemUnset, boxes: boxes} },
-		hooks:  hooks{uses: copperGolemTouched, shears: copperGolemShorn, sound: copperGolemVoice},
+		costs: path.Plain, voice: "copper_golem", loud: 1, gills: true, treks: copperGolemSide, act: copperGolemActs, ever: copperGolemAges,
+		nature: func() nature {
+			return &CopperGolem{Older: copperGolemUnset, wait: copperGolemUndrawn, boxes: boxes}
+		},
+		hooks: hooks{uses: copperGolemTouched, shears: copperGolemShorn, sound: copperGolemVoice},
 	}
 	k.costs[path.WoodenDoor] = 0
 	return k
@@ -138,8 +141,11 @@ func (t *thought) copperGolemDoors(x *CopperGolem) {
 func copperGolemActs(t *thought) {
 	x := t.m.Nature.(*CopperGolem)
 	t.copperGolemDoors(x)
-	if x.wait > 0 {
+	switch {
+	case x.wait > 0:
 		x.wait--
+	case x.wait == copperGolemUndrawn:
+		x.wait = copperGolemNew + t.m.mind.dice.below(copperGolemNewMore+1)
 	}
 }
 
