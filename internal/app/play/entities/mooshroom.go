@@ -122,6 +122,7 @@ func mooshroomShears(s *Entities, e *entity.Entity, m *Mob, by *Shears) bool {
 	if !s.env.Listener.Shearing(e, by) {
 		return false
 	}
+	m = e.Logic.(*Mob) // which may have been rewritten
 	health := m.Health
 	cow := s.turnInto(e, m, s.Types.ID("minecraft:cow"), Sheared)
 	if cow == nil {

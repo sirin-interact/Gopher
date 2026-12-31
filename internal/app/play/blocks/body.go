@@ -301,6 +301,12 @@ func (l *level) runFalling(e being, f *Falling) {
 		return
 	}
 	f.fallen += max(was-e.Body.Pos.Y, 0)
+	if grounded && was > e.Body.Pos.Y { // only once, for it may lie there for some ticks
+		l.noise(noise.HitGround, e.Body.Pos, e, l.get(block.Next(block.At(e.Body.Pos), geom.Down)))
+		if e.Removed != entity.Alive {
+			return
+		}
+	}
 	p := block.At(e.Body.Pos)
 	here := l.get(p)
 	soaks := l.kind(f.State).is(concretePowder) && t.Liquid(here) == block.Water

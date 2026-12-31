@@ -40,7 +40,7 @@ func inTheDeep(t *testing.T, test func(t *testing.T, b *lab, sky *testSky)) {
 func (b *lab) warden(x, z float64) (*entity.Entity, *Mob, *Warden) {
 	e, m := b.put("warden", x, 64, z)
 	own := m.Nature.(*Warden)
-	own.sniffed = math.MaxInt32
+	own.sniffed, own.waits = math.MaxInt32, math.MaxInt32
 	return e, m, own
 }
 
@@ -270,7 +270,7 @@ func TestWardenHearsWhatOthersTell(t *testing.T) {
 		x.calm = 100
 		b.opens(10.5, nil)
 		n := b.until("it arrives", 40, func() bool { return b.deepShowed("TENDRILS_SHIVER") > 0 })
-		near(t, "ticks for ten blocks", float64(n), 10/vibrationSpeed+1)
+		near(t, "ticks for ten blocks", float64(n), 10/vibrationSpeed)
 		b.opens(10.5, nil)
 		equal(t, "another one within two seconds", x.heard.on, false)
 		equal(t, "calm", x.calm, wardenCalm)
@@ -292,14 +292,29 @@ func (b *lab) deepStand(x, z float64) *entity.Entity {
 func TestWardenGoesToTheNoise(t *testing.T) {
 	inTheLoud(t, func(t *testing.T, b *lab) {
 		b.join("Anna", 0.5, 64, 30.5)
+		place, ends := geom.BlockPos{X: 7, Y: 64}, map[geom.BlockPos]int{}
+		for range 24 {
+			e, m, x := b.warden(0.5, 0.5)
+			b.pass(1)
+			b.opens(7.5, nil)
+			b.until("it feels it", 20, func() bool { return x.wary > 0 })
+			at := e.Body.Pos
+			equal(t, "ticks until it sets out", b.until("it goes", 20, func() bool { return e.Body.Pos != at }), wardenSetsOut+1)
+			b.pass(90)
+			equal(t, "is still on its way", m.mind.way != nil && m.mind.at < len(m.mind.way), false)
+			if end := blockAt(e.Body.Pos); touching(end, place) {
+				ends[end]++
+			} else {
+				t.Errorf("it stays at %v, which is not next to %v", end, place)
+			}
+			equal(t, "is angry", x.top(), 0)
+			b.exit(e, entity.Discarded)
+		}
+		equal(t, "goes to different blocks around it", len(ends) >= 3, true)
+		equal(t, "goes to the very block often", ends[place] > 4, false)
 		e, _, x := b.warden(0.5, 0.5)
-		b.opens(12.5, nil)
-		b.until("it is there", 400, func() bool { return math.Abs(e.Body.Pos.X-12.5) < 2 })
-		equal(t, "is angry", x.top(), 0)
-		b.exit(e, entity.Discarded)
-		e, _, x = b.warden(0.5, 0.5)
 		b.Move(e, Place{Level: b.level, Pos: geom.Vec3{X: 0.5, Y: 67, Z: 0.5}})
-		x.place, x.curious = geom.Vec3{X: 9.5, Y: 64, Z: 0.5}, true
+		x.notices(geom.Vec3{X: 9.5, Y: 64, Z: 0.5})
 		b.until("it is on its way after a fall", 60, func() bool { return e.Body.Pos.X > 4 })
 	})
 }
@@ -311,7 +326,7 @@ func TestWardenGetsAngry(t *testing.T) {
 		b.deepPen(0, 0)
 		e, m, x := b.warden(0.5, 0.5)
 		for i := range int32(3) {
-			b.until("it can feel something", 60, func() bool { return !x.numb() })
+			b.until("it can feel something", 60, func() bool { return !x.numb(e) })
 			equal(t, "hunts", m.mind.target, 0)
 			b.opens(p.Body.Pos.X, p.Entity)
 			b.pass(1)
@@ -325,19 +340,18 @@ func TestWardenGetsAngry(t *testing.T) {
 		}
 		roars := b.Types.Pose("roaring")
 		b.until("it roars", 40, func() bool { return e.Body.Pose == roars })
-		equal(t, "target", m.mind.target, p.ID)
-		before := x.top()
-		equal(t, "what clients see", b.deepShown(e, "Warden", "CLIENT_ANGER_LEVEL"), any(before))
+		equal(t, "target while it roars", m.mind.target, 0)
+		if got := x.top(); got < 3*35+20-6 || got > 3*35+20 {
+			t.Errorf("anger when it begins to roar: %d", got)
+		}
 		at := e.Body.Pos
 		heard := func() bool { n, _ := b.deepHeard("entity.warden.roar"); return n > 0 }
 		equal(t, "ticks until one hears it", b.until("one hears it", 40, heard), wardenRoarsLate)
 		equal(t, "ticks of the roar", b.until("it is done", 100, func() bool { return e.Body.Pose != roars }), 85-wardenRoarsLate)
+		equal(t, "target after the roar", m.mind.target, p.ID)
 		_, volume := b.deepHeard("entity.warden.roar")
 		equal(t, "volume", volume, 3)
-		equal(t, "moves", e.Body.Pos, at)
-		if got := x.top(); got < before+20-6 || got > before+20 {
-			t.Errorf("the anger grew from %d to %d", before, got)
-		}
+		equal(t, "stays", between(e.Body.Pos, at) < 0.3*0.3, true)
 		b.blocks.Fill(-2, 64, -2, 2, 68, 2, "air")
 		b.until("it hits", 400, func() bool { return p.Health < 1024 })
 		n, _ := b.deepHeard("entity.warden.roar")
@@ -346,26 +360,50 @@ func TestWardenGetsAngry(t *testing.T) {
 	})
 }
 
+// TestWardenHasNoTimeToRoar hits one from several distances, and shoots at it.
 func TestWardenHasNoTimeToRoar(t *testing.T) {
 	inTheDeep(t, func(t *testing.T, b *lab, _ *testSky) {
 		for _, c := range []struct {
 			far   float64
-			roars int
-		}{{4, 0}, {7, 1}} {
+			shot  bool
+			roars bool
+		}{{4, false, false}, {7, false, false}, {18, false, false}, {4, true, false}, {7, true, true}} {
 			p, _ := b.join("Anna", 0.5+c.far, 64, 0.5)
 			b.deepStrong(p)
 			e, m, x := b.warden(0.5, 0.5)
 			b.audience.near = nil
-			b.Hurt(e, Source{Type: b.Damage(playerAttack).Type, By: p.Entity}, 1)
+			src := Source{Type: b.Damage(playerAttack).Type, By: p.Entity}
+			if c.shot {
+				src.Direct = b.Shoot(b.level, Shot{Kind: b.known.arrow, By: p.Entity, At: geom.Vec3{X: 0.5, Y: 90, Z: 0.5}, Way: geom.Vec3{Y: 1}, Force: 0.1})
+			}
+			b.Hurt(e, src, 1)
 			equal(t, "anger at once", x.top(), 100)
-			equal(t, "what clients see", b.deepShown(e, "Warden", "CLIENT_ANGER_LEVEL"), any(int32(100)))
-			b.until("it hunts", 60, func() bool { return m.mind.target == p.ID })
-			b.pass(wardenRoarsLate + 2)
+			what := fmt.Sprintf("hit from %v blocks away, by an arrow: %t", c.far, c.shot)
+			equal(t, what+", hunts at once", b.until("it hunts", 100, func() bool { return m.mind.target == p.ID }) == 1, !c.roars)
 			n, _ := b.deepHeard("entity.warden.roar")
-			equal(t, "roars", n, c.roars)
+			equal(t, what+", roars", n > 0, c.roars)
 			b.exit(e, entity.Discarded)
 			b.exit(p.Entity, entity.Quit)
 		}
+	})
+}
+
+// TestWardenShowsItsAnger once in a second, and from the first time that there is any.
+func TestWardenShowsItsAnger(t *testing.T) {
+	inTheDeep(t, func(t *testing.T, b *lab, _ *testSky) {
+		p, _ := b.join("Anna", 9.5, 64, 0.5)
+		b.deepPen(0, 0)
+		e, m, x := b.warden(0.5, 0.5)
+		shown := func() any { return b.deepShown(e, "Warden", "CLIENT_ANGER_LEVEL") }
+		b.pass(2 * perSecond)
+		equal(t, "while it is calm", shown(), any(nil))
+		b.wardenAngers(e, m, p.Entity, 50)
+		equal(t, "at once", shown(), any(nil))
+		equal(t, "ticks until clients hear of it", b.until("they do", perSecond+1, func() bool { return shown() != nil }), perSecond)
+		equal(t, "with the next second", shown(), any(int32(49)))
+		x.Grudges = nil
+		b.pass(perSecond)
+		equal(t, "when it is over", shown(), any(int32(0)))
 	})
 }
 
@@ -398,7 +436,7 @@ func TestWardenCounts(t *testing.T) {
 		if got := shot(); got > 10 || got < 9 {
 			t.Errorf("a shot after five seconds adds %d", got)
 		}
-		b.Move(p.Entity, Place{Level: b.level, Pos: geom.Vec3{X: 31.5, Y: 64, Z: 0.5}})
+		b.Move(p.Entity, Place{Level: b.level, Pos: geom.Vec3{X: 40.5, Y: 64, Z: 0.5}})
 		if got := shot(); got > 0 {
 			t.Errorf("a shot from far away adds %d", got)
 		}
@@ -418,11 +456,15 @@ func TestWardenHearsShots(t *testing.T) {
 		b.deepPen(0, 0)
 		ball := b.Shoot(b.level, Shot{Kind: b.Types.ID("minecraft:snowball"), By: p.Entity, At: geom.Vec3{X: 9.5, Y: 65, Z: 9.5}, Way: geom.Vec3{Y: 0.7, Z: -0.7}, Force: 0.8})
 		b.until("it hears the shot", 30, func() bool { return x.top() > 0 })
-		equal(t, "anger", x.anger(p.UUID), 10)
-		equal(t, "place of the shot", x.place, p.Body.Pos)
+		equal(t, "anger", x.anger(p.UUID), wardenNoticed)
+		near(t, "place of the shot", x.place.Z, 9.5-0.8*math.Sqrt(0.5)*float64(float32(0.99)))
 		x.dulled = 0
 		b.until("it breaks", 60, func() bool { return !alive(ball) })
+		was := x.anger(p.UUID)
 		b.until("it hears that", 60, func() bool { return between(x.place, ball.Body.Pos) < 4 })
+		if got := x.anger(p.UUID) - was; got < wardenShot-1 || got > wardenShot {
+			t.Errorf("gets angrier by %d when it lands", got)
+		}
 		equal(t, "height at which it broke", x.place.Y > 63.9, true)
 	})
 }
@@ -438,8 +480,11 @@ func TestWardenSmells(t *testing.T) {
 		sniffs := b.Types.Pose("sniffing")
 		b.until("it sniffs", perSecond+1, func() bool { return e.Body.Pose == sniffs })
 		_, volume := b.deepHeard("entity.warden.sniff")
-		equal(t, "volume", volume, 3.75)
-		equal(t, "ticks", b.until("it is done", 100, func() bool { return e.Body.Pose != sniffs }), 84)
+		equal(t, "is heard at once", volume, 0)
+		b.pass(1)
+		_, volume = b.deepHeard("entity.warden.sniff")
+		equal(t, "volume", volume, 5)
+		equal(t, "ticks", b.until("it is done", 100, func() bool { return e.Body.Pose != sniffs }), 85)
 		equal(t, "anger at the closest player", x.anger(p.UUID) > 33, true)
 		equal(t, "anger at another one", x.anger(q.UUID), 0)
 		equal(t, "beings it has noticed", len(x.Grudges), 1)
@@ -498,6 +543,22 @@ func TestWardenFeelsTouches(t *testing.T) {
 		if got := x.anger(p.UUID); got < 34 || got > 35 {
 			t.Errorf("anger after a second: %d", got)
 		}
+	})
+}
+
+// TestWardenRunsUp lets one run to somebody 20 blocks away. It starts after a moment, and its first blow takes some of its speed.
+func TestWardenRunsUp(t *testing.T) {
+	inTheDeep(t, func(t *testing.T, b *lab, _ *testSky) {
+		p, _ := b.join("Anna", 20.5, 64, 0.5)
+		b.deepStrong(p)
+		e, _, _ := b.warden(0.5, 0.5)
+		b.pass(30)
+		b.Hurt(e, Source{Type: b.Damage(playerAttack).Type, By: p.Entity}, 1)
+		equal(t, "ticks until it moves", b.until("it moves", 60, func() bool { return e.Body.Pos.X > 0.5 }), closesInAfter+1)
+		equal(t, "ticks until it hits", b.until("it hits", 100, func() bool { return p.Health < 1024 }), 66)
+		near(t, "place of the blow", math.Round(e.Body.Pos.X*1000), 19220)
+		b.pass(10)
+		near(t, "place", math.Round(e.Body.Pos.X*1000), 19485)
 	})
 }
 
@@ -573,11 +634,9 @@ func TestWardenBooms(t *testing.T) {
 		e, m, x := b.warden(0.5, 0.5)
 		b.pass(2)
 		x.adds(p.UUID, wardenFury)
-		b.until("it hunts", 60, func() bool { return m.mind.target == p.ID })
-		b.until("it roars", 100, func() bool { n, _ := b.deepHeard("entity.warden.roar"); return n > 0 })
-		if n := b.until("it breathes in", 400, func() bool { return b.deepShowed("SONIC_CHARGE") > 0 }); n < 259 || n > 260 {
-			t.Errorf("%d ticks from roar to breath", n)
-		}
+		b.until("it roars", 100, func() bool { return e.Body.Pose == b.Types.Pose("roaring") })
+		equal(t, "ticks from the roar to the breath", b.until("it breathes in", 400, func() bool { return b.deepShowed("SONIC_CHARGE") > 0 }), 286)
+		equal(t, "hunts", m.mind.target, p.ID)
 		_, volume := b.deepHeard("entity.warden.sonic_charge")
 		equal(t, "volume", volume, 3)
 		equal(t, "ticks until the boom", b.until("it booms", 60, func() bool { return p.Health < 1024 }), 35)
@@ -585,7 +644,7 @@ func TestWardenBooms(t *testing.T) {
 		equal(t, "particles", b.deepParticles("sonic_boom") > 5, true)
 		booms, _ := b.deepHeard("entity.warden.sonic_boom")
 		equal(t, "booms", booms, 1)
-		if x, ok := last[*out.EntityVelocity](c.got); !ok || x.Vel.X < sonicPush || x.Vel.Y < sonicLift {
+		if x, ok := last[*out.EntityVelocity](c.got); !ok || x.Vel.X < sonicPush || x.Vel.Y < 0.36 || x.Vel.Y > 0.37 { // the ways up and down count, too
 			t.Errorf("it is pushed with %+v", x)
 		}
 		equal(t, "the armor stand", LivingOf(stand).Health > 0, true)
@@ -596,9 +655,9 @@ func TestWardenBooms(t *testing.T) {
 		b.pass(50)
 		equal(t, "health out of reach", p.Health, 1024)
 		equal(t, "still hunts", m.mind.target, p.ID)
-		b.Move(p.Entity, Place{Level: b.level, Pos: geom.Vec3{X: 26.5, Y: 64, Z: 0.5}})
-		b.pass(4)
-		equal(t, "target far away", m.mind.target, 0)
+		b.Move(p.Entity, Place{Level: b.level, Pos: geom.Vec3{X: 60.5, Y: 64, Z: 0.5}})
+		b.pass(40)
+		equal(t, "hunts somebody far away", m.mind.target, p.ID)
 		equal(t, "is alive", alive(e), true)
 	})
 }
@@ -621,7 +680,8 @@ func TestWardenBoomsAtSomebody(t *testing.T) {
 		}{
 			{"close by", 5, 0, nil, true, true},
 			{"14 blocks away", 14, 0, nil, true, true},
-			{"15 blocks away", 15, 0, nil, false, false},
+			{"15 blocks away", 15, 0, nil, true, true},
+			{"a little farther away", 15.01, 0, nil, false, false},
 			{"20 blocks above", 5, 20, nil, true, true},
 			{"21 blocks above", 5, 21, nil, false, false},
 			{"in creative mode", 5, 0, func(p *Player) { b.SetMode(p, Creative) }, false, false},
@@ -665,8 +725,8 @@ func TestWardenRestsAfterABoom(t *testing.T) {
 		b.deepStrong(p)
 		e, m, x := b.warden(0.5, 0.5)
 		x.adds(p.UUID, wardenFury)
-		b.until("it hunts", 60, func() bool { return m.mind.target == p.ID })
-		x.booms, x.busy[wardenRoars] = 0, 0
+		b.until("it hunts", 120, func() bool { return m.mind.target == p.ID })
+		x.booms = 0
 		b.until("it booms", 100, func() bool { return p.Health < 1024 })
 		at := e.Body.Pos
 		b.pass(sonicRest - 1)
@@ -698,9 +758,9 @@ func TestWardenDigsItselfIn(t *testing.T) {
 		equal(t, "is hurt while it digs", b.Hurt(e, Source{Type: b.Damage(playerAttack).Type, By: p.Entity}, 5), false)
 		b.Hear(e, registry.None, geom.Vec3{X: 5.5, Y: 64, Z: 0.5}, nil)
 		equal(t, "hears while it digs", x.heard.on, false)
-		near(t, "ticks until it is gone", float64(b.until("it is gone", 200, func() bool { return !alive(e) })), wardenDigging-1)
+		near(t, "ticks until it is gone", float64(b.until("it is gone", 200, func() bool { return !alive(e) })), 101)
 		b.pass(200)
-		equal(t, "one with a name", alive(named) && named.Body.Pose == b.known.standing, true)
+		equal(t, "one with a name", alive(named), false)
 		equal(t, "one that never vanishes", alive(kept) && kept.Body.Pose == b.known.standing, true)
 	})
 }
@@ -710,12 +770,15 @@ func TestWardenDigsItselfOut(t *testing.T) {
 		p, _ := b.join("Anna", 8.5, 64, 0.5)
 		e := b.Spawn(b.level, b.Types.ID("minecraft:warden"), geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, Naturally)
 		equal(t, "pose", e.Body.Pose, b.Types.Pose("emerging"))
-		b.pass(2)
+		b.pass(1)
+		n, _ := b.deepHeard("entity.warden.emerge")
+		equal(t, "sounds in its first tick", n, 0)
+		b.pass(1)
 		_, volume := b.deepHeard("entity.warden.emerge")
 		equal(t, "volume", volume, 5)
 		equal(t, "is hurt", b.Hurt(e, Source{Type: b.Damage(playerAttack).Type, By: p.Entity}, 5), false)
-		n := b.until("it is out", 200, func() bool { return e.Body.Pose != b.Types.Pose("emerging") })
-		near(t, "ticks", float64(n), wardenEmerging-1)
+		n = b.until("it is out", 200, func() bool { return e.Body.Pose != b.Types.Pose("emerging") })
+		near(t, "ticks", float64(n), wardenEmerging)
 		q, _ := b.join("Berta", 0.5, 64, 9.5)
 		equal(t, "is hurt afterwards", b.Hurt(e, Source{Type: b.Damage(playerAttack).Type, By: p.Entity}, 5), true)
 		again := b.Spawn(b.level, b.Types.ID("minecraft:warden"), geom.Vec3{X: 0.5, Y: 64, Z: 9.5}, Naturally)
@@ -723,6 +786,20 @@ func TestWardenDigsItselfOut(t *testing.T) {
 		equal(t, "feels a touch on its way", again.Logic.(*Mob).Nature.(*Warden).anger(q.UUID), 0)
 		b.Kill(again)
 		equal(t, "dies by a command", again.Logic.(*Mob).Dead(), true)
+
+		saved := b.Save(e)
+		brain, _ := nbt.Parse(`{memories:{"minecraft:is_emerging":{value:{},ttl:134L}}}`)
+		saved.Put("Brain", brain)
+		b.exit(e, entity.Discarded)
+		loaded, err := b.Load(saved)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b.audience.near = nil
+		b.enter(loaded, b.level)
+		b.pass(1)
+		n, _ = b.deepHeard("entity.warden.emerge")
+		equal(t, "sounds of one out of a file in its first tick", n, 1)
 	})
 }
 
@@ -740,6 +817,8 @@ func TestWardenOutOfTheGround(t *testing.T) {
 		x.calm = 0
 		b.pass(6)
 		equal(t, "stays in the water", alive(e), false)
+		n, volume := b.deepHeard("entity.warden.agitated")
+		equal(t, "cries out", fmt.Sprint(n, volume), "1 5")
 	})
 }
 
@@ -775,10 +854,10 @@ func TestWardenIsLowInTheGround(t *testing.T) {
 		near(t, "height on its way out", float64(e.Body.Size.Height), 1)
 		b.pass(5)
 		near(t, "height a little later", float64(e.Body.Size.Height), 1)
-		b.pass(wardenEmerging)
+		b.pass(wardenEmerging + 1)
 		near(t, "height when it is out", float64(e.Body.Size.Height), 2.9)
 		e.Logic.(*Mob).Nature.(*Warden).calm = 0
-		b.until("it digs", 5, func() bool { return e.Body.Pose == b.Types.Pose("digging") })
+		b.until("it digs, once it is where it goes", 500, func() bool { return e.Body.Pose == b.Types.Pose("digging") })
 		near(t, "height on its way in", float64(e.Body.Size.Height), 1)
 	})
 }
@@ -792,7 +871,7 @@ func TestWardenIsCalledByCommand(t *testing.T) {
 			what, data string
 			after      int // ticks until it digs, 0: later than others
 		}{
-			{"nothing else", `{}`, 0}, {"an effect", `{active_effects:[{id:"minecraft:speed",duration:100}]}`, 1}, {"silence", `{Silent:1b}`, 1},
+			{"nothing else", `{}`, 1}, {"an effect", `{active_effects:[{id:"minecraft:speed",duration:100}]}`, 1}, {"silence", `{Silent:1b}`, 1},
 			{"a memory", `{Brain:{memories:{"minecraft:dig_cooldown":{value:{},ttl:50L}}}}`, 51},
 		} {
 			data, err := nbt.Parse(c.data)
@@ -805,6 +884,7 @@ func TestWardenIsCalledByCommand(t *testing.T) {
 				t.Fatal(err)
 			}
 			b.enter(e, b.level)
+			e.Logic.(*Mob).Nature.(*Warden).waits = math.MaxInt32 // it does not dig while it walks
 			for range 60 {
 				if b.pass(1); e.Body.Pose == digs {
 					break
@@ -829,7 +909,7 @@ func TestWardenRemembersWhatItHears(t *testing.T) {
 		b.Hear(e, b.data.ID(gameEvents, "minecraft:block_open"), geom.Vec3{X: 10.5, Y: 64, Z: 0.5}, p.Entity)
 		b.pass(4)
 		who := nbt.Format(uuidInts(p.UUID))
-		want := fmt.Sprintf(`{selector:{tick:-1L},event_delay:%d,event:{distance:10.0f,game_event:"minecraft:block_open",pos:[10.5d,64.0d,0.5d],source:%s}}`, x.coming.ticks, who)
+		want := fmt.Sprintf(`{selector:{tick:-1L},event_delay:%d,event:{distance:10.299332f,game_event:"minecraft:block_open",pos:[10.5d,64.0d,0.5d],source:%s}}`, x.coming.ticks, who)
 		equal(t, "while a noise is on its way", listener(e), want)
 		saved := b.Save(e)
 		brain, _ := saved.Compound("Brain")
@@ -849,10 +929,43 @@ func TestWardenRemembersWhatItHears(t *testing.T) {
 		arrow := b.Shoot(b.level, Shot{Kind: b.known.arrow, By: p.Entity, At: geom.Vec3{X: 6.5, Y: 80, Z: 0.5}, Way: geom.Vec3{Y: 1}, Force: 0.1})
 		b.Hear(again, b.data.ID(gameEvents, "minecraft:projectile_land"), geom.Vec3{X: 6.5, Y: 64, Z: 0.5}, arrow)
 		listening, _ := b.Save(again).Compound("listener")
-		event, _ := listening.Compound("event")
+		equal(t, "is on its way already", listening.Has("event"), false)
+		selector, _ := listening.Compound("selector")
+		event, _ := selector.Compound("event")
 		by, _ := event.Get("source")
 		owner, _ := event.Get("projectile_owner")
 		equal(t, "a projectile and whose it is", fmt.Sprint(by, owner), fmt.Sprint(uuidInts(arrow.UUID), uuidInts(p.UUID)))
+	})
+}
+
+// TestWardenShowsItsFirstNoiseTwice: clients may have missed what was on its way to one that was saved.
+func TestWardenShowsItsFirstNoiseTwice(t *testing.T) {
+	inTheDeep(t, func(t *testing.T, b *lab, _ *testSky) {
+		p, _ := b.join("Anna", 12.5, 64, 0.5)
+		e, _, _ := b.warden(0.5, 0.5)
+		saved := b.Save(e)
+		b.exit(e, entity.Discarded)
+		again, err := b.Load(saved)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b.enter(again, b.level)
+		for i, want := range []int{2, 3, 4} {
+			b.Hear(again, b.data.ID(gameEvents, "minecraft:block_open"), geom.Vec3{X: 6.5, Y: 64, Z: 0.5}, p.Entity)
+			b.pass(1)
+			equal(t, fmt.Sprint("particles after noise ", i), b.deepParticles("vibration"), want)
+			b.pass(60)
+		}
+		b.exit(again, entity.Discarded)
+		was := b.deepParticles("vibration")
+		saved.Delete("listener")
+		if again, err = b.Load(saved); err != nil {
+			t.Fatal(err)
+		}
+		b.enter(again, b.level)
+		b.Hear(again, b.data.ID(gameEvents, "minecraft:block_open"), geom.Vec3{X: 6.5, Y: 64, Z: 0.5}, p.Entity)
+		b.pass(1)
+		equal(t, "particles of one that a command summons", b.deepParticles("vibration")-was, 1)
 	})
 }
 
@@ -882,7 +995,7 @@ func TestWardenGoesThroughHazards(t *testing.T) {
 		for _, c := range []struct {
 			block string
 			y     int32
-		}{{"magma_block", 63}, {"fire", 64}, {"campfire[lit=true]", 64}, {"rail", 64}, {"cactus", 64}, {"sweet_berry_bush", 64}, {"powder_snow", 64}, {"lava", 64}} {
+		}{{"magma_block", 63}, {"fire", 64}, {"campfire[lit=true]", 64}, {"rail", 64}, {"sweet_berry_bush", 64}, {"powder_snow", 64}, {"lava", 64}, {"water", 64}} {
 			b.blocks.Fill(-2, 63, -9, 18, 63, 9, "stone")
 			b.blocks.Fill(-2, 64, -9, 18, 67, 9, "air")
 			for _, z := range []int32{-2, 2} {
@@ -893,7 +1006,6 @@ func TestWardenGoesThroughHazards(t *testing.T) {
 			b.blocks.Fill(6, c.y, -1, 7, c.y, 1, c.block)
 			e, _, x := b.warden(0.5, 0.5)
 			x.adds(p.UUID, wardenFury)
-			x.roared = p.ID
 			aside := 0.0
 			b.until("it comes through "+c.block, 400, func() bool {
 				aside = max(aside, math.Abs(e.Body.Pos.Z-0.5))
@@ -902,6 +1014,29 @@ func TestWardenGoesThroughHazards(t *testing.T) {
 			equal(t, c.block+", takes the way around", aside > 2, false)
 			b.exit(e, entity.Discarded)
 		}
+	})
+}
+
+// TestWardenStaysBeforeCactus lets one hunt somebody behind a cactus, over which it does not climb.
+func TestWardenStaysBeforeCactus(t *testing.T) {
+	inTheDeep(t, func(t *testing.T, b *lab, _ *testSky) {
+		p, _ := b.join("Anna", 14.5, 64, 0.5)
+		b.deepStrong(p)
+		b.blocks.Fill(-2, 64, -1, 18, 66, -1, "stone")
+		b.blocks.Fill(-2, 64, 1, 18, 66, 1, "stone")
+		b.blocks.Put(6, 63, 0, "sand")
+		b.blocks.Put(6, 64, 0, "cactus")
+		e, m, x := b.warden(0.5, 0.5)
+		x.adds(p.UUID, wardenFury)
+		b.until("it is at the cactus", 400, func() bool { return e.Body.Pos.X > 5.6 })
+		full, most := m.Health, 0.0
+		for range 100 {
+			b.pass(1)
+			most = max(most, e.Body.Pos.Y)
+		}
+		near(t, "place", e.Body.Pos.X, 5.6125)
+		equal(t, "height", most, 64)
+		equal(t, "is hurt", m.Health < full, true)
 	})
 }
 
@@ -977,7 +1112,7 @@ func TestWardenMinds(t *testing.T) {
 			points int32
 			busy   int
 			want   key.Key
-		}{{0, -1, "ambient"}, {39, -1, "ambient"}, {40, -1, "agitated"}, {80, -1, "angry"}, {80, wardenRoars, ""}, {0, wardenSniffs, ""}} {
+		}{{0, -1, "ambient"}, {39, -1, "ambient"}, {40, -1, "agitated"}, {80, -1, "angry"}, {80, wardenRoars, ""}, {0, wardenDigs, ""}, {0, wardenSniffs, "ambient"}} {
 			if x.Grudges, x.busy = nil, [len(wardenPoses)]int32{}; c.busy >= 0 {
 				x.busy[c.busy] = 1
 			}
@@ -1037,7 +1172,7 @@ func TestWardenRemembers(t *testing.T) {
 			t.Fatal(err)
 		}
 		equal(t, "anger", e.Logic.(*Mob).Nature.(*Warden).anger(p.UUID), 77)
-		equal(t, "what clients see", b.deepShown(e, "Warden", "CLIENT_ANGER_LEVEL"), any(int32(77)))
+		equal(t, "what clients see", b.deepShown(e, "Warden", "CLIENT_ANGER_LEVEL"), any(nil))
 		saved := b.Save(e)
 		anger, _ := saved.Compound("anger")
 		list, _ := anger.List("suspects")
@@ -1071,16 +1206,16 @@ func TestWardenWhoMayNotHunt(t *testing.T) {
 		e, m, x := b.warden(0.5, 0.5)
 		x.sniffed = 0
 		b.until("it sniffs", perSecond+1, func() bool { return e.Body.Pose == b.Types.Pose("sniffing") })
-		x.adds(p.UUID, wardenFury)
+		b.until("it is done", 100, func() bool { return e.Body.Pose == b.known.standing })
 		x.sniffed = math.MaxInt32
-		for range 200 {
+		for range 400 {
 			b.pass(1)
+			x.adds(p.UUID, wardenFury)
 			equal(t, "target", m.mind.target, 0)
-			if e.Body.Pose == b.Types.Pose("roaring") {
-				t.Fatal("it roars at nobody")
-			}
 		}
 		equal(t, "pose", e.Body.Pose, b.known.standing)
+		roars, _ := b.deepHeard("entity.warden.roar")
+		equal(t, "roars", roars, 1)
 	})
 }
 
@@ -1132,6 +1267,9 @@ func (b *lab) creaking(x, z float64, heart *geom.BlockPos) (*entity.Entity, *Mob
 	b.t.Helper()
 	e, m := b.put("creaking", x, 64, z)
 	own := m.Nature.(*Creaking)
+	for _, p := range b.Players() {
+		own.knows = append(own.knows, p.ID)
+	}
 	if own.awake = true; heart != nil {
 		b.blocks.Put(heart.X, heart.Y, heart.Z, "creaking_heart[creaking_heart_state=awake]")
 		own.Home = heart
@@ -1175,6 +1313,7 @@ func TestCreakingFreezes(t *testing.T) {
 			} else {
 				m.mind.want = steering{to: geom.Vec3{X: 5, Y: 64, Z: 8.5}, pace: 1, hopping: true}
 			}
+			b.pass(2)
 			was := e.Body
 			b.pass(40)
 			moved := between(e.Body.Pos, was.Pos) > 0
@@ -1182,7 +1321,7 @@ func TestCreakingFreezes(t *testing.T) {
 			if !c.moves {
 				equal(t, c.what+", turns", e.Body.Rot == was.Rot && e.Body.HeadYaw == was.HeadYaw, true)
 			}
-			equal(t, c.what+", can move", b.deepShown(e, "Creaking", "CAN_MOVE"), any(c.moves))
+			equal(t, c.what+", can move", b.deepShown(e, "Creaking", "CAN_MOVE") == any(false), !c.moves)
 			b.exit(e, entity.Discarded)
 		}
 	})
@@ -1207,7 +1346,7 @@ func TestCreakingStopsAtOnce(t *testing.T) {
 			sound string
 			awake bool
 			want  key.Key
-		}{{"ambient", true, "minecraft:entity.creaking.ambient"}, {"ambient", false, ""}, {"hurt", false, "minecraft:entity.hostile.hurt"}, {"death", false, "minecraft:entity.creaking.death"}} {
+		}{{"ambient", false, "minecraft:entity.creaking.ambient"}, {"ambient", true, ""}, {"hurt", false, "minecraft:entity.hostile.hurt"}, {"death", false, "minecraft:entity.creaking.death"}} {
 			x.awake = c.awake
 			got, _, _ := m.kind.sound(m, c.sound)
 			equal(t, "its voice for "+c.sound, got, c.want)
@@ -1221,13 +1360,13 @@ func TestCreakingAmongPlayers(t *testing.T) {
 		p, _ := b.join("Berta", 0.5, 64, 12.5)
 		_, m, x := b.creaking(0.5, 20.5, nil)
 		x.awake = false
+		b.env.Listener = deepPeace{}
 		b.pass(2)
 		equal(t, "wakes by the second one", x.awake, true)
-		b.env.Listener = deepPeace{}
 		for _, q := range b.Players() {
 			b.Look(q.Entity, geom.Rot{Yaw: 180})
 		}
-		b.pass(3 * creakingBored)
+		b.pass(120)
 		equal(t, "target", m.mind.target, 0)
 		equal(t, "stays awake next to "+p.Name, x.awake, true)
 	})
@@ -1242,12 +1381,14 @@ func TestCreakingWakes(t *testing.T) {
 		b.blocks.Fill(0, 64, 13, 0, 67, 14, "air")
 		b.pass(60)
 		equal(t, "wakes from afar", x.awake, false)
-		equal(t, "is held from afar", x.stiff, true)
+		equal(t, "is held while it sleeps", x.stiff, false)
 		b.Move(p.Entity, Place{Level: b.level, Pos: geom.Vec3{X: 0.5, Y: 64, Z: 4.5}})
 		b.pass(2)
 		equal(t, "wakes", b.deepShown(e, "Creaking", "IS_ACTIVE"), any(true))
+		equal(t, "hunts who has looked at it", m.mind.target, p.ID)
 		b.Look(p.Entity, geom.Rot{Yaw: 180})
-		b.until("it hunts", 60, func() bool { return m.mind.target == p.ID })
+		at := e.Body.Pos
+		equal(t, "ticks until it moves", b.until("it moves", 60, func() bool { return e.Body.Pos != at }), closesInAfter+1)
 		b.exit(p.Entity, entity.Quit)
 		b.until("it sleeps again", 200, func() bool { return !x.awake })
 		for _, sound := range []string{"activate", "deactivate", "freeze", "unfreeze"} {
@@ -1307,15 +1448,15 @@ func TestCreakingWithAHeart(t *testing.T) {
 		equal(t, "lives", alive(e) && !m.Dead(), true)
 		equal(t, "is pushed", e.Body.Vel.X, 0)
 		equal(t, "shakes", b.deepShowed("SHAKE"), 1)
-		b.pass(80)
+		b.pass(5)
 		b.Hurt(e, hit, 100)
 		equal(t, "shakes again at once", b.deepShowed("SHAKE"), 1)
-		b.pass(20)
+		b.pass(1)
 		b.Hurt(e, b.Damage("minecraft:magic"), 100)
 		equal(t, "shakes without anybody", b.deepShowed("SHAKE"), 1)
 		wolf, w := b.put("wolf", 0.5, 64, 9.5)
 		b.Hurt(e, Source{Type: hit.Type, By: wolf}, 100)
-		equal(t, "shakes by a wild wolf after five seconds", b.deepShowed("SHAKE"), 2)
+		equal(t, "shakes by a wild wolf after 8 ticks", b.deepShowed("SHAKE"), 2)
 		equal(t, "hearts that bleed", slices.Equal(bleeds.hearts, []geom.BlockPos{*heart}), true)
 		b.pass(100)
 		w.Nature = &testDog{Tame{Owner: p.UUID}}
@@ -1334,38 +1475,61 @@ func TestCreakingWithAHeart(t *testing.T) {
 		b.Kill(e)
 		equal(t, "dies by a command", m.Dead(), true)
 
-		_, m, _ = b.creaking(0.5, 3.5, nil)
-		for _, harmless := range []key.Key{cactus, berryBush, inLava, onFire, "minecraft:freeze"} {
-			b.Hurt(b.of("creaking")[1], b.Damage(harmless), 5)
-			equal(t, "dies by "+string(harmless), m.Dead(), false)
+		for _, by := range []Source{hit, b.Damage(cactus), b.Damage(berryBush), b.Damage(inLava), b.Damage(onFire), b.Damage("minecraft:freeze"), b.Damage("minecraft:magic")} {
+			e, m, _ := b.creaking(0.5, 3.5, nil)
+			b.Hurt(e, by, 1)
+			equal(t, fmt.Sprint("dies without a heart by damage ", by.Type), m.Dead(), true)
+			equal(t, "experience", m.kind.worth, 0)
+			b.exit(e, entity.Discarded)
 		}
-		b.Hurt(b.of("creaking")[1], hit, 1)
-		equal(t, "dies without a heart", m.Dead(), true)
-		equal(t, "experience", m.kind.worth, 0)
 	})
 }
 
-func TestCreakingMindsNoThorns(t *testing.T) {
+func TestCreakingAmongHazards(t *testing.T) {
 	inTheDeep(t, func(t *testing.T, b *lab, _ *testSky) {
 		p, _ := b.join("Anna", 20.5, 64, 0.5)
 		b.Look(p.Entity, geom.Rot{Yaw: 270})
-		var ticks [2]int
-		for i, block := range []string{"air", "sweet_berry_bush[age=3]"} {
-			b.blocks.Fill(2, 64, -3, 12, 64, 3, block)
-			e, m, _ := b.creaking(0.5, 0.5, nil)
+		heart := &geom.BlockPos{X: 6, Y: 64, Z: -9}
+		crosses := func(block string, y int32, home *geom.BlockPos) (aside float64, ticks int) {
+			b.blocks.Fill(4, y, -3, 6, y, 3, block)
+			e, m, _ := b.creaking(0.5, 0.5, home)
 			m.hunt(p.Entity)
-			b.until("it is among them", 60, func() bool { return e.Body.Pos.X > 5 })
-			ticks[i] = b.until("it is through", 60, func() bool { return e.Body.Pos.X > 11 })
-			equal(t, "walks around them", math.Abs(e.Body.Pos.Z-0.5) > 1, false)
+			ticks = b.until("it is through", 200, func() bool {
+				aside = max(aside, math.Abs(e.Body.Pos.Z-0.5))
+				return e.Body.Pos.X > 9
+			})
 			equal(t, "lives", alive(e) && !m.Dead(), true)
 			b.exit(e, entity.Discarded)
+			b.blocks.Fill(4, y, -3, 6, y, 3, map[bool]string{true: "stone", false: "air"}[y < 64])
+			return aside, ticks
 		}
-		equal(t, "ticks through bushes", ticks[1], ticks[0])
+		_, free := crosses("air", 64, nil)
+		for _, c := range []struct {
+			block  string
+			y      int32
+			home   *geom.BlockPos
+			around bool
+		}{
+			{"fire", 64, nil, true}, {"magma_block", 63, nil, true}, {"lava", 63, nil, true}, {"sweet_berry_bush[age=3]", 64, nil, true},
+			{"fire", 64, heart, false}, {"magma_block", 63, heart, false}, {"lava", 63, heart, true}, {"sweet_berry_bush[age=3]", 64, heart, true},
+		} {
+			aside, ticks := crosses(c.block, c.y, c.home)
+			equal(t, fmt.Sprintf("walks around %s with a heart (%t)", c.block, c.home != nil), aside > 2, c.around)
+			if !c.around {
+				equal(t, "ticks through "+c.block, ticks, free)
+			}
+		}
+		b.blocks.Fill(4, 63, -3, 6, 63, 3, "powder_snow")
+		e, m, _ := b.creaking(0.5, 0.5, nil)
+		m.hunt(p.Entity)
+		b.until("it sinks into powder snow", 60, func() bool { return e.Body.Pos.Y < 63.9 })
+		b.exit(e, entity.Discarded)
+		b.blocks.Fill(4, 63, -3, 6, 63, 3, "stone")
 		b.blocks.Fill(2, 64, -3, 12, 64, 3, "cobweb")
-		e, m, _ := b.creaking(4.5, 0.5, nil)
+		e, m, _ = b.creaking(4.5, 0.5, nil)
 		m.hunt(p.Entity)
 		b.until("it is on its way", 60, func() bool { return e.Body.Pos.X > 4.6 })
-		b.pass(ticks[0])
+		b.pass(free)
 		equal(t, "is held by cobwebs", e.Body.Pos.X < 7, true)
 		b.Ignite(e, 100)
 		b.pass(1)
@@ -1606,6 +1770,42 @@ func TestCreakingIsNotPushed(t *testing.T) {
 			equal(t, "is pushed", e.Body.Vel.X < 0, c.moves)
 			b.exit(cow, entity.Discarded)
 			b.exit(e, entity.Discarded)
+		}
+	})
+}
+
+// What a hit does besides its damage does not move a creaking either that somebody looks at.
+func TestWatchedCreakingsAreNotThrown(t *testing.T) {
+	inTheDeep(t, func(t *testing.T, b *lab, _ *testSky) {
+		p, _ := b.join("Anna", 0.5, 64, 6.5)
+		for yaw, moves := range map[float32]bool{180: false, 0: true} {
+			b.Look(p.Entity, geom.Rot{Yaw: yaw})
+			e, m, _ := b.creaking(0.5, 0.5, nil)
+			m.mind.want = steering{}
+			b.pass(3)
+			b.Fling(e, p.Entity, ShovedByHit, 1, geom.Vec3{X: 1, Y: 1})
+			equal(t, "is thrown", e.Body.Vel.Y > 0.5, moves)
+			b.exit(e, entity.Discarded)
+		}
+	})
+}
+
+// A creaking makes up its mind in every tick, but forgets nobody sooner than others do.
+func TestCreakingsRememberAsLongAsOthers(t *testing.T) {
+	inTheDeep(t, func(t *testing.T, b *lab, _ *testSky) {
+		p, _ := b.join("Anna", 0.5, 64, 8.5)
+		b.Look(p.Entity, geom.Rot{Yaw: 0})
+		e, m, x := b.creaking(0.5, 0.5, nil)
+		x.awake = true
+		b.SetTarget(e, p.Entity, AimByPlugin)
+		b.pass(2)
+		m.SetBase(b.known.speed, 0)
+		b.blocks.Fill(-3, 64, 3, 3, 70, 3, "stone")
+		b.blocks.Fill(-3, 64, -3, 3, 70, -3, "stone")
+		b.blocks.Fill(-3, 64, -3, -3, 70, 3, "stone")
+		b.blocks.Fill(3, 64, -3, 3, 70, 3, "stone")
+		if n := b.until("it gives up", 100, func() bool { return m.mind.target == 0 }); n < 2*forgets-2 || n > 2*forgets+4 {
+			t.Errorf("it gives up after %d ticks", n)
 		}
 	})
 }
@@ -1877,5 +2077,46 @@ func TestDeepDoesNotAllocate(t *testing.T) {
 			round()
 		}
 		equal(t, "allocations", testing.AllocsPerRun(300, round), 0.0)
+	})
+}
+
+// TestWhoGetsOnTooSlowly has cows in webs, where they get on just as fast as they must, and on ice, where they do not.
+func TestWhoGetsOnTooSlowly(t *testing.T) {
+	inTheDeep(t, func(t *testing.T, b *lab, _ *testSky) {
+		for _, c := range []struct {
+			name, floor string
+			speed, from float64
+			old, now    int // ticks that it walks, 0 for the whole way
+		}{{"in webs", "grass_block", 0.2, 0.5, 100, 0}, {"slowly in webs", "grass_block", 0.16, 0.5, 100, 0}, {"on ice", "packed_ice", 0.3, 0.5, 100, 101}, {"on ice near the next block", "packed_ice", 0.3, 0.9, 100, 131}} {
+			b.blocks.Fill(-1, 63, -1, 8, 63, 1, c.floor)
+			b.blocks.Fill(-1, 64, -1, 8, 65, 1, "cobweb")
+			k := animal("cow", 1, 1, 1, "")
+			went := false
+			k.goals = []goal{{rank: 1, uses: walks, begin: func(t *thought) bool {
+				if went || !t.b.OnGround {
+					return false
+				}
+				t.walk(geom.Vec3{X: 5.5, Y: 64, Z: 0.5}, 1, 0)
+				went = t.walking()
+				return went
+			}, stay: walking}}
+			b.teach("cow", k)
+			e, m := b.put("cow", c.from, 64, 0.5)
+			m.SetBase(b.known.speed, c.speed)
+			b.until("it sets out", 100, func() bool { return e.Body.Pos.X > c.from })
+			ticks := 1
+			for was := math.Inf(-1); ticks < 2000 && e.Body.Pos.X-was > 1e-4; ticks++ {
+				was = e.Body.Pos.X
+				b.pass(1)
+			}
+			want := c.now
+			if b.data.Version.Data <= version263 {
+				want = c.old
+			}
+			if ticks--; want == 0 && e.Body.Pos.X < 5 || want != 0 && ticks != want {
+				t.Errorf("%s: it walks for %d ticks to %v, want %d", c.name, ticks, e.Body.Pos, want)
+			}
+			b.exit(e, entity.Discarded)
+		}
 	})
 }

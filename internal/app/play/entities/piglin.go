@@ -63,7 +63,7 @@ type Piglin struct {
 
 func piglins(lore *netherLore) *species {
 	k := monster("piglin", netherTold(), []goal{
-		opensDoors(0), piglinAdmires(0), netherFlees(piglinFlight, 1), piglinFires(2), closesIn(2, piglinPause, func(t *thought) bool {
+		opensDoors(0), piglinAdmires(0), netherFlees(piglinFlight, 1), piglinFires(2), netherClosesIn(2, piglinPause, func(t *thought) bool {
 			return !t.holds(crossbow) && !t.hasLance()
 		}), charges(2, false), piglinWantsGold(3), netherShuns(4, func(t *thought) (geom.BlockPos, bool) {
 			v := &t.m.Nature.(*Piglin).view

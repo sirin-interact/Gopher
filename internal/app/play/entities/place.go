@@ -301,8 +301,13 @@ func (s *Entities) Teleport(e *entity.Entity, to Place, cause string) *entity.En
 	if e = s.Move(e, to); !alive(e) || s.Level(e) != to.Level {
 		return nil
 	}
+	if cause == byCommand && e.Body.Vel.Y != 0 {
+		edit(e, func(b *entity.Body) { b.Vel.Y = 0 })
+	}
 	return e
 }
+
+const byCommand = "COMMAND" // why something is teleported
 
 const quickest = 50 // blocks per tick in one direction
 
@@ -368,6 +373,9 @@ func (s *Entities) SetVelocity(e *entity.Entity, v geom.Vec3) { s.setVelocity(e,
 
 // Fling adds to the speed of somebody whom another being pushes, if nobody objects.
 func (s *Entities) Fling(e, by *entity.Entity, why Shove, strength float64, push geom.Vec3) {
+	if s.Rooted(e) {
+		return
+	}
 	l := s.Level(e)
 	if push, ok := s.env.Listener.Shoving(e, by, why, strength, push); ok && alive(e) && s.Level(e) == l {
 		s.SetVelocity(e, plus(e.Body.Vel, push))
