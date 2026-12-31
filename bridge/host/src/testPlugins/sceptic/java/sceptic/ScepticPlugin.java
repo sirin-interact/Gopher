@@ -37,6 +37,7 @@ import org.bukkit.command.CommandSender;
 import org.bukkit.damage.DamageSource;
 import org.bukkit.damage.DamageType;
 import org.bukkit.enchantments.Enchantment;
+import org.bukkit.entity.Cow;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.LivingEntity;
@@ -146,6 +147,7 @@ public final class ScepticPlugin extends JavaPlugin implements Listener {
             case "arena" -> arena(player);
             case "command" -> byCommand(player);
             case "follow" -> follow(player);
+            case "emigrate" -> emigrate(player);
             case "window" -> window(player);
             case "beside" -> beside(Integer.parseInt(arguments[1]));
             case "herd" -> herd(Integer.parseInt(arguments[1]));
@@ -221,6 +223,25 @@ public final class ScepticPlugin extends JavaPlugin implements Listener {
             expect("The later one of two places", cow.getLocation().getX(), home.getX() + 5);
             cow.remove();
             getLogger().info("The official ones follow");
+        }, 2);
+    }
+
+    /** Everybody leaves a world, which is then closed. Their official objects were made there and must not keep it in memory. */
+    private void emigrate(Player player) {
+        World former = new WorldCreator("former").type(WorldType.FLAT).generateStructures(false).createWorld();
+        Location home = player.getLocation();
+        Location there = former.getSpawnLocation();
+        player.teleport(there);
+        List<Entity> all = new ArrayList<>(List.of(player, former.dropItem(there, new ItemStack(Material.STONE))));
+        BEINGS.forEach(kind -> all.add(former.spawnEntity(there, kind)));
+        all.forEach(entity -> expect("The former world", Insides.level(entity), former));
+        Entity made = former.createEntity(there, Cow.class);
+        Bukkit.getScheduler().runTaskLater(this, () -> {
+            all.forEach(entity -> entity.teleport(home));
+            expect("Whether the former world is closed", Bukkit.unloadWorld(former, false), true);
+            expect("Whether it is closed once more", Bukkit.unloadWorld(former, false), false);
+            expect("The world of a cow that never came into it", made.getWorld(), former);
+            getLogger().info("Everybody has emigrated");
         }, 2);
     }
 
@@ -730,8 +751,11 @@ public final class ScepticPlugin extends JavaPlugin implements Listener {
             if (random.nextInt(10) == 0) {
                 passing.getPlayers().forEach(player -> player.teleport(Bukkit.getWorlds().getFirst().getSpawnLocation()));
                 closing = passing;
-                Bukkit.unloadWorld(passing, random.nextBoolean());
-                closing = null;
+                try {
+                    Bukkit.unloadWorld(passing, random.nextBoolean());
+                } finally {
+                    closing = null;
+                }
             }
         });
     }

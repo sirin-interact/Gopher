@@ -116,11 +116,31 @@ public final class Handles {
             return;
         }
         Object handle = host.official();
+        if (handle == null) { // the change has sent it to another world
+            return;
+        }
         boolean isHeld = Integer.valueOf(Live.tick()).equals(EntityAccess.get(handle, "refreshed"));
         EntityAccess.set(handle, "refreshed", NEVER);
         if (isHeld && Live.onServerThread()) {
             entity(host);
         }
+    }
+
+    /**
+     * Whoever goes to another world gets a new official object there, as on a real server. The goals and the navigation of the old one
+     * were made for the former world and would keep it in memory. Nobody could make the class of a plugin again, so that one goes along.
+     */
+    public static void moved(HostEntity host) {
+        Object handle = host.official();
+        if (Newcomers.isOwn(handle)) {
+            EntityAccess.set(handle, "level", level(host.getWorld()));
+            outdated(host);
+            return;
+        }
+        EntityAccess.forget(host);
+        MobMinds.leave(handle);
+        Newcomers.farewell(handle, "CHANGED_DIMENSION");
+        host.official(null);
     }
 
     /** Plugins can read from what is behind an entity that is no player. Where it is and how it looks they can change, too. */
@@ -131,7 +151,7 @@ public final class Handles {
         HostEntity host = (HostEntity) entity;
         Object handle = Internals.hollow().entityOf(host);
         if (host.isGone() && (boolean) EntityAccess.get(handle, "valid")) {
-            Newcomers.farewell(handle);
+            Newcomers.farewell(handle, "DISCARDED");
         }
         if (Bukkit.isPrimaryThread() && !host.isGone() && !Integer.valueOf(Live.tick()).equals(EntityAccess.get(handle, "refreshed"))) {
             EntityAccess.set(handle, "refreshed", Live.tick());
@@ -360,7 +380,8 @@ public final class Handles {
 
     /** Whether the official entity has an attribute. Plugins add some there that the kind of entity does not have. */
     public static boolean knows(Object official, Attribute attribute) {
-        return (boolean) Official.call(Official.call(official, "getAttributes"), "hasAttribute", Constants.holderOf(attribute));
+        return official != null // it may just have gone to another world
+                && (boolean) Official.call(Official.call(official, "getAttributes"), "hasAttribute", Constants.holderOf(attribute));
     }
 
     public static Object entityOf(Object official) {

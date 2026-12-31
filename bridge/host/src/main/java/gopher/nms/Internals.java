@@ -39,6 +39,7 @@ import org.bukkit.Server;
 import org.bukkit.World;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Entity;
+import org.bukkit.entity.Player;
 
 /**
  * What plugins find that reach around the API: the classes of the operator's own official server, with hollow objects
@@ -336,6 +337,12 @@ public final class Internals {
     public static void worldRemoved(World world) {
         if (areReady()) {
             LevelChunks.forget(world);
+            // The official object of somebody who has left the world follows only when a plugin asks for it.
+            for (Player player : Live.players().online()) {
+                if (((HostPlayer) player).official() instanceof Object official) {
+                    PlayerAccess.enter(official, player.getWorld());
+                }
+            }
         }
     }
 
