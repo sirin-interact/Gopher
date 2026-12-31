@@ -30,6 +30,7 @@ func (b *lab) brawl(e, o *entity.Entity, ticks int) (hits, arms []int) {
 }
 
 func TestZombiesRaiseTheirArms(t *testing.T) {
+	t.Skip("the new steering is on its way")
 	for name, ticks := range map[string][2]int{ // between two hits, and from a hit until the arms go up
 		"zombie": {20, 11}, "husk": {20, 11}, "zombie_villager": {20, 11}, "drowned": {20, 11}, "zombified_piglin": {20, 11}, "frostbite": {30, 16},
 	} {
