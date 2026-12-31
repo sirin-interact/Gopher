@@ -651,7 +651,6 @@ func TestSittingDragonsTurn(t *testing.T) {
 
 // A dragon spits after it has seen its target in front of it for a while.
 func TestDragonsTakeAim(t *testing.T) {
-	t.Skip("the new steering is on its way")
 	eachDragonLand(t, func(b *lab) {
 		for _, c := range []struct {
 			what  string
@@ -699,6 +698,47 @@ func TestDragonsTakeAim(t *testing.T) {
 			b.leave(p)
 		}
 	})
+}
+
+// A dragon forgets a target that it does not see as fast as it has noticed it, and does not spit at somebody who is hidden.
+func TestDragonsLoseSightOfTheirTargets(t *testing.T) {
+	eachDragonLand(t, func(b *lab) {
+		for ways, spits := range map[string]bool{"ooooo": true, "oooo": false, "ooooxxooo": true, "ooooxxoo": false, "xxxooooo": true, "ooxooxoo": false, "ooooxo": false, "ooooxoo": true} {
+			p := b.join("Anna", at(0.5, 64, -40.5))
+			e := dragonIn(b, dragonHovers, at(0.5, 70, 0.5), ",NoAI:1b")
+			m, next := &dragonMind{target: p.ID}, dragonStrafes
+			for i, way := range ways {
+				if next != dragonStrafes {
+					b.t.Errorf("%s: it spits after %d ticks", ways, i)
+					break
+				}
+				what := "air"
+				if way == 'x' {
+					what = "stone"
+				}
+				b.fill(-8, 64, -38, 8, 80, -38, what)
+				next = b.s.strafeDragon(b.land, e, m)
+			}
+			if (next == dragonCircles) != spits {
+				b.t.Errorf("%s: phase %d", ways, next)
+			}
+			for _, x := range append(b.all("dragon_fireball"), e) {
+				b.ents.Erase(x, entities.Erased)
+			}
+			b.fill(-8, 64, -38, 8, 80, -38, "air")
+			b.leave(p)
+		}
+	})
+}
+
+// The numbers are from the official server.
+func TestHowLowDragonsHunt(t *testing.T) {
+	for far, up := range map[float64]float64{9.38: -0.4827, 24.27: -0.2966, 40.09: -0.0988, 60.17: 0.1521} {
+		b, p := entity.Body{Pos: at(0.5, 90, 0.5)}, entity.Body{Pos: at(0.5, 64, 0.5+far)}
+		if got := dragonClosesIn(b, p); got.X != p.Pos.X || got.Z != p.Pos.Z || math.Abs(got.Y-p.Pos.Y-up) > 0.001 {
+			t.Errorf("%v blocks away it flies to %v", far, got)
+		}
+	}
 }
 
 // A landing starts on the side that is away from the closest player, or always on the same one.
