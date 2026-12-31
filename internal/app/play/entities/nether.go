@@ -21,7 +21,6 @@ const (
 
 // netherLore is what those of the Nether know about the loaded version. It is filled at the start.
 type netherLore struct {
-	turns    []bool        // by type of dimension, whether piglins and hoglins become undead there
 	withers  []registry.ID // that piglins hate
 	everyone []registry.ID // that zoglins hate
 
@@ -35,7 +34,6 @@ func nether() batch {
 			"Piglin": piglins(x), "PiglinBrute": brutes(x), "ZombifiedPiglin": deadPiglins(), "Hoglin": hoglins(x), "Zoglin": zoglins(x),
 		},
 		learns: func(s *Entities) {
-			x.turns = s.netherZombifies()
 			x.withers = s.typesOf(func(_ registry.ID, x *registry.EntityType) bool { return x.Is("WitherSkeleton") || x.Is("WitherBoss") })
 			x.everyone = s.typesOf(func(_ registry.ID, x *registry.EntityType) bool {
 				return x.Is("Mob") && x.Class != "Zoglin" && x.Class != "Creeper" && x.Class != "Ghast"

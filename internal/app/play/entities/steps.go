@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
@@ -22,7 +23,7 @@ var footfalls = map[string]footfall{
 	"ZombifiedPiglin": {"zombie", softly}, "CaveSpider": {"spider", softly}, "MushroomCow": {"cow", softly}, "TraderLlama": {"llama", softly},
 	"Donkey": {"horse", softly}, "Mule": {"horse", softly}, "ZombieHorse": {"horse", softly}, "SkeletonHorse": {"horse", softly},
 	"IronGolem": {"iron_golem", 1}, "CopperGolem": {"copper_golem", 1}, "Strider": {"strider", 1}, "Camel": {"camel", 1}, "CamelHusk": {"camel_husk", 0.4}, "Warden": {"warden", 10},
-	"Silverfish": {}, "Endermite": {}, "Breeze": {},
+	"Silverfish": {}, "Endermite": {}, "Breeze": {}, "Cod": {}, "Salmon": {}, "TropicalFish": {}, "Pufferfish": {}, "Guardian": {}, "ElderGuardian": {},
 }
 
 // strides are the ways from one step to the next of beings that take shorter ones. The usual one is 1.
@@ -37,11 +38,16 @@ func (s *Entities) footfall(e *entity.Entity, m *Mob) footfall {
 
 // tramps lets a being that walks be heard.
 func (t *thought) tramps() {
-	m, b, was := t.m, t.b, t.e.Body.Pos
-	if m.Dead() || m.fluids.Water > 0 {
+	m, b, was, wet := t.m, t.b, t.e.Body.Pos, t.m.fluids.Water > 0
+	if x, ok := m.Nature.(*SulfurCube); m.Dead() || wet && m.kind.strokes == nil && t.strokes() || ok && x.trait != nil {
 		return
 	}
-	if m.went += math.Hypot(b.Pos.X-was.X, b.Pos.Z-was.Z) * stepLength; m.went <= 1 || !b.OnGround {
+	if m.went += math.Hypot(b.Pos.X-was.X, b.Pos.Z-was.Z) * stepLength; m.went <= 1 || !b.OnGround && !wet {
+		return
+	}
+	if wet && m.kind.strokes != nil {
+		m.went -= math.Floor(m.went)
+		t.seaStrokes(geom.Vec3{X: b.Pos.X - was.X, Y: b.Pos.Y - was.Y, Z: b.Pos.Z - was.Z})
 		return
 	}
 	if stride, short := strides[t.w.s.Types.Info(t.e.Type).Class]; short {
@@ -49,13 +55,47 @@ func (t *thought) tramps() {
 	} else {
 		m.went -= math.Floor(m.went)
 	}
-	if t.heard(t.w.s.footfall(t.e, m).loud) {
+	loud := t.w.s.footfall(t.e, m).loud
+	if loud == 0 {
+		return
+	}
+	if wet && t.heard(1) {
+		v := geom.Vec3{X: b.Pos.X - was.X, Y: b.Pos.Y - was.Y, Z: b.Pos.Z - was.Z}
+		t.plan(deed{do: paddles, name: ".swim", n: splashOf(v) * swimLoud})
+	} else if !wet && t.heard(loud) {
 		t.plan(deed{do: isHeard})
 	}
 }
 
+const swimLoud = 1.75 // times as loud as a splash at the same speed
+
+// strokes reports whether a being is heard in the water in a way of its own.
+func (t *thought) strokes() bool {
+	switch t.m.Nature.(type) {
+	case interface {
+		dips(*thought, key.Key)
+	}, interface{ goes(*thought) }:
+		return true
+	}
+	return false
+}
+
+// splashes lets a being be heard that gets into the water.
+func (t *thought) splashes() {
+	m := t.m
+	wet := m.fluids.Water > 0
+	if wet && m.dry && !m.Dead() && m.kind.strokes == nil && !t.strokes() {
+		t.plan(deed{do: paddles, name: ".splash", n: splashOf(t.e.Body.Vel)})
+	}
+	m.dry = !wet
+}
+
+func paddles(s *Entities, e *entity.Entity, _ *Mob, d *deed) {
+	s.play(e, "minecraft:entity."+s.kin(e)+d.name, min(d.n, 1), 1+(s.rand.Float32()-s.rand.Float32())*0.4, false)
+}
+
 func isHeard(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
-	f, floor := s.footfall(e, m), s.floorOf(e, m)
+	f, floor := s.footfall(e, m), s.floorOf(e)
 	if f.loud == 0 {
 		return
 	}
@@ -91,10 +131,10 @@ func (s *Entities) trots(e *entity.Entity, x *Steed) bool {
 	return true
 }
 
-// floorOf returns the block whose steps are heard below a being. What is thinner than a sole does not count, and at an edge it is what carries it.
-func (s *Entities) floorOf(e *entity.Entity, m *Mob) registry.State {
+// floorOf returns the block whose steps are heard below a being. What is thinner than a sole does not count.
+func (s *Entities) floorOf(e *entity.Entity) registry.State {
 	at := trodden(e.Body.Pos)
-	if m.ground.Supported {
+	if m, ok := e.Logic.(*Mob); ok && m.ground.Supported && e.Body.OnGround { // its middle may be beside the block that carries it
 		at.X, at.Z = m.ground.Support.X, m.ground.Support.Z
 	}
 	below, _ := s.roomOf(e).Blocks.Get(at)

@@ -75,6 +75,7 @@ type Publisher struct {
 	reachOf func(*tick.Level, registry.ID) int32
 	height  func(*tick.Level, registry.ID) int32
 	log     tick.Logger
+	glides  bool // the experiment for minecarts is on
 
 	antiXray func(*tick.Level) AntiXray
 	trusted  func(*entity.Entity) bool
@@ -126,6 +127,7 @@ func New(o Options) *Publisher {
 		antiXray: o.AntiXray, trusted: o.Trusted, explores: o.Explores, signalOf: o.Signal, beaconsOf: o.Beacons,
 		sendRate: math.MaxFloat32, workers: make([]worker, max(1, o.Workers)), bodies: map[entity.ID]*Viewer{}, byDim: map[key.Key]*level{},
 	}
+	p.glides = slices.Contains(o.Data.Features, cartFeature)
 	p.SetSendRate(o.SendRate)
 	for i := range p.workers {
 		p.workers[i].p, p.workers[i].index = p, i

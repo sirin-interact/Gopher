@@ -51,7 +51,6 @@ const (
 	beeLow     = 3 // blocks above the ground
 	beeAnger   = 8.0
 	beeAngerUp = 6.0
-	beeStinger = 30
 	beeRolling = 2 // first bit of its flags
 )
 
@@ -84,13 +83,12 @@ type Bee struct {
 // beeLore is what bees know about the blocks and levels of a version.
 type beeLore struct {
 	flowers, hives []registry.State
-	days           []registry.ID // dimension types
-	bitter         registry.ID   // flower with poison
+	bitter         registry.ID // flower with poison
 }
 
 func (x *beeLore) learn(s *Entities) {
 	d := s.data
-	x.flowers, x.days = nil, nil
+	x.flowers = nil
 	sunflower := d.ID(blocks, "minecraft:sunflower")
 	x.hives = s.statesOf(func(b *registry.Block, _ registry.ID) bool { return b.Class == "BeehiveBlock" })
 	for _, state := range s.statesOf(func(_ *registry.Block, id registry.ID) bool { return d.Tagged(blocks, "minecraft:bee_attractive", id) }) {
@@ -101,12 +99,6 @@ func (x *beeLore) learn(s *Entities) {
 		}
 	}
 	x.bitter = d.ID(blocks, "minecraft:open_eyeblossom")
-	day, types := d.ID("minecraft:timeline", "minecraft:day"), d.Reg["minecraft:dimension_type"]
-	for i, c := range types.Values {
-		if tag, _ := c.String("timelines"); len(tag) > 1 && d.Tagged("minecraft:timeline", key.Key(tag[1:]), day) {
-			x.days = append(x.days, registry.ID(i))
-		}
-	}
 }
 
 func beeKind(lore *beeLore) *species {
@@ -331,7 +323,7 @@ func beeStrikes(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	if !s.in(r, o) || l == nil || l.Dead() {
 		return
 	}
-	slot := s.Types.Slot("LivingEntity", beeStuck)
+	slot := s.known.stingers
 	o.SetInt(slot, beeStingers(o, slot)+1)
 	seconds := int32(0)
 	switch s.env.Rules.Difficulty(r.Level) {
@@ -355,11 +347,11 @@ func beeStingers(e *entity.Entity, slot entity.Slot) int32 {
 
 // beeHeals lets the stingers fall off that are stuck in a player, the more of them the faster.
 func beeHeals(p *Player, slot entity.Slot) {
-	switch n := beeStingers(p.Entity, slot); {
-	case n <= 0:
-	case p.Dead():
-		p.SetInt(slot, 0)
-	case p.Age%(perSecond*max(beeStinger-n, 1)) == 0:
+	if p.Dead() {
+		if beeStingers(p.Entity, slot) > 0 {
+			p.SetInt(slot, 0)
+		}
+	} else if n := falling(p.Entity, slot, &p.StingerCooldown); n > 0 {
 		p.SetInt(slot, n-1)
 	}
 }
@@ -476,14 +468,12 @@ func (s *Entities) beeGrown(state registry.State) (registry.State, bool) {
 
 // --- flowers ------------------------------------------------------------------------------------------------------------
 
-// beeRests reports whether bees stay at home at this hour. That is the same time in which monsters do not burn.
-func (t *thought) beeRests(lore *beeLore) bool {
-	return !t.w.room.sunny && contains(lore.days, t.w.room.Dim.Type)
-}
+// beeRests reports whether bees stay at home now.
+func (t *thought) beeRests() bool { return t.w.room.grants(t.w.s.says.hives, blockAt(t.b.Pos)) }
 
 func beePollinates(rank int8, pace float64, lore *beeLore) goal {
 	wants := func(t *thought, x *Bee) bool {
-		return !x.Nectar && !x.Stung && x.pause == 0 && t.m.mind.target == 0 && !t.beeRests(lore)
+		return !x.Nectar && !x.Stung && x.pause == 0 && t.m.mind.target == 0 && !t.beeRests()
 	}
 	return goal{name: "bee_pollinate", rank: rank, uses: walks | looks, each: true, begin: func(t *thought) bool {
 		x := t.m.Nature.(*Bee)
@@ -559,7 +549,7 @@ func beeLoads(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 func beeVisits(rank int8, pace float64, lore *beeLore) goal {
 	return goal{name: "bee_go_to_known_flower", rank: rank, uses: walks, begin: func(t *thought) bool {
 		x := t.m.Nature.(*Bee)
-		return x.Likes && !x.Nectar && !x.Stung && x.pause == 0 && !t.beeRests(lore) && between(middle(x.Flower), t.b.Pos) > beeFlowers*beeFlowers &&
+		return x.Likes && !x.Nectar && !x.Stung && x.pause == 0 && !t.beeRests() && between(middle(x.Flower), t.b.Pos) > beeFlowers*beeFlowers &&
 			t.m.mind.dice.below(beeLooks) == 0 && t.mayLook() && t.leave(middle(x.Flower), pace)
 	}, stay: walking, end: halts}
 }

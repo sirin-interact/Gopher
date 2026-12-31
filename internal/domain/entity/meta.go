@@ -7,6 +7,13 @@ func (e *Entity) Set(s Slot, v any) {
 	}
 }
 
+// Switch is Set for a switch that clients have off at first, so that nobody is told of one that never was on.
+func (e *Entity) Switch(s Slot, on bool) {
+	if int(s) < len(e.Meta) && (on || e.Meta[s] != nil) {
+		e.Set(s, on)
+	}
+}
+
 // Replace is Set for values that cannot be compared, such as lists.
 func (e *Entity) Replace(s Slot, v any) {
 	if int(s) < len(e.Meta) {

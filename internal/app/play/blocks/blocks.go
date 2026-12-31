@@ -209,6 +209,8 @@ type Wildlife interface {
 	// AngerBees turns the bees around a hive against the players near it.
 	AngerBees(l *tick.Level, at geom.BlockPos)
 	HearNote(l *tick.Level, at geom.BlockPos)
+	// LandArrives finds the beds, bells and other places in a chunk that villagers claim.
+	LandArrives(l *tick.Level, c *world.Column)
 }
 
 // Being is what blocks have to know about an entity besides its body.
@@ -315,6 +317,7 @@ type Blocks struct {
 	kinds             []kind // by block
 	tags              tags
 	known             known
+	says              attributes
 	drives            [len(driveBlocks)]registry.ID // the kinds of command blocks
 	deed              deed
 	noises            noise.IDs       // game events
@@ -351,6 +354,7 @@ type Blocks struct {
 	small, large         registry.ID // particles of explosions
 	breath, storm        registry.ID // and of gusts
 	arrows, carts, boats []bool      // by entity type
+	directed             bool        // power flows through wires the way of the redstone experiment
 	brushFailed          bool        // a dispenser has tried in vain to brush since the start
 
 	diggers  map[entity.ID]*digger
@@ -380,12 +384,14 @@ func New(env Env) (*Blocks, error) {
 		env: env, data: env.Data, table: table, diggers: map[entity.ID]*digger{},
 		rand: rand.New(rand.NewPCG(env.Seed, 0)), shapes: entity.NewShapes(env.Data), fitsInBox: env.Items.FitsInBox,
 	}
+	b.directed = slices.Contains(env.Data.Features, flowFeature)
 	if env.Listener == nil {
 		b.env.Listener = Quiet{}
 	}
 	if err := b.findKnown(); err != nil {
 		return nil, fmt.Errorf("blocks of version %s: %w", env.Data.Version.Name, err)
 	}
+	b.findAttributes()
 	b.findTags()
 	b.findSounds()
 	b.learnNoises()
@@ -413,7 +419,7 @@ func (b *Blocks) AddLevel(l *tick.Level, w *world.World) {
 	lvl.space.Beings, _ = l.Ents.(*entity.Index)
 	lvl.ticks, lvl.tickBlock, lvl.tickFluid, lvl.findLying = lvl.active, lvl.runBlock, lvl.runFluid, lvl.addLying
 	lvl.findVisitor = lvl.meet
-	lvl.space.Border = &lvl.ends
+	lvl.space.Border, lvl.clock = &lvl.ends, lvl.timeOf
 	lvl.learn()
 	if lvl.obey(Usual()); b.env.Settings != nil {
 		lvl.obey(b.env.Settings(l))
@@ -484,8 +490,9 @@ func (b *Blocks) each(f func(*level)) {
 	}
 }
 
-// Attach reads the block entities of a chunk that was just loaded.
+// Attach reads the block entities of a chunk that was just loaded. It has to be called before the entities of the chunk enter.
 func (b *Blocks) Attach(l *tick.Level, c *world.Column) {
+	b.env.Beings.LandArrives(l, c)
 	lvl := b.of(l)
 	maps.DeleteFunc(lvl.lids, func(p pos, _ enderLid) bool { return p.Chunk() == c.Pos || !lvl.loaded(p) })
 	places := make([]uint32, 0, len(c.Entities))

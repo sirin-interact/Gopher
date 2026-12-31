@@ -4,11 +4,11 @@ import (
 	"math"
 	"slices"
 
+	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/blocks"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
-	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
@@ -20,12 +20,15 @@ type witherMind struct {
 	breaks int32         // ticks until it breaks the blocks around it, 0 when nothing has hurt it
 	foe    entity.ID     // who hurt it since it looked for somebody the last time
 	grudge int32         // ticks until it gives up a target that has hurt it and that it does not see, 0 for other targets
-	goal   geom.Vec3     // of its stroll
-	until  uint64        // age at which it gives up its stroll, 0 when it stays where it is
-	went   float64       // steps since the last one that was heard
-	quiet  int32         // ticks since it has said something, from below 0 on
-	age    uint64        // ticks since it was loaded
-	empty  float32       // share of its bar, which changes only while it does something by itself
+	seen   int32         // ticks since it sees its target
+	way    witherWay
+	look   witherLook
+	went   float64 // steps since the last one that was heard
+	cries  bool    // it has been hurt, and nobody has heard of it yet
+	quiet  int32   // ticks since it has said something, from below 0 on
+	age    uint64  // ticks since it was loaded
+	starts uint64  // age from which on it goes and looks to a target
+	empty  float32 // share of its bar, which changes only while it does something by itself
 }
 
 type witherHead struct {
@@ -68,7 +71,12 @@ func (s *Service) runWithers(l *land) {
 
 // witherSteps is what a wither does in a tick, in this order.
 var witherSteps = [...]func(*Service, *land, *entity.Entity, *witherMind){
-	(*Service).witherStifles, (*Service).witherSeeks, (*Service).witherFlies, (*Service).witherShoots, (*Service).witherBreaks, (*Service).witherMends,
+	(*Service).witherSeeks, (*Service).witherSteers, (*Service).witherShoots, (*Service).witherBreaks, (*Service).witherMends, (*Service).witherFlies,
+}
+
+// chargeSteps are witherSteps before it has begun.
+var chargeSteps = [...]func(*Service, *land, *entity.Entity, *witherMind){
+	(*Service).witherSeeks, (*Service).witherCharges, (*Service).witherFlies,
 }
 
 func (s *Service) runWither(l *land, e *entity.Entity, m *witherMind) {
@@ -77,6 +85,9 @@ func (s *Service) runWither(l *land, e *entity.Entity, m *witherMind) {
 		return
 	}
 	left := witherChargeLeft(e)
+	if _, ok := e.Extra.Int32(witherChargeKey); !ok {
+		extra(e).Put(witherChargeKey, left)
+	}
 	if e.SetInt(s.known.charge, left); !s.active(l, e.Body.Pos) {
 		return
 	}
@@ -90,6 +101,14 @@ func (s *Service) runWither(l *land, e *entity.Entity, m *witherMind) {
 	if x.Dead() {
 		return
 	}
+	if most := s.mostHealth(e); x.Health > most { // somebody has just lowered that
+		s.env.Entities().SetHealth(e, most)
+	}
+	if m.cries {
+		m.cries = false
+		s.witherSays(l, e, "hurt")
+		defer func() { s.env.Audience.Watchers(e, &out.EntityVelocity{ID: int32(e.ID), Vel: e.Body.Vel}) }() // the only time that clients hear of it
+	}
 	if m.quiet++; s.rand.Int32N(1000) < m.quiet {
 		m.quiet = -witherRests
 		s.witherSays(l, e, "ambient")
@@ -98,17 +117,24 @@ func (s *Service) runWither(l *land, e *entity.Entity, m *witherMind) {
 	if damage, ok := ents.Void(l.Level, e.Body.Pos.Y); ok {
 		ents.Hurt(e, ents.Damage("minecraft:out_of_world"), damage)
 	}
-	if x.Still {
+	if ents.Stifled(l.space, e) {
+		ents.Hurt(e, ents.Damage("minecraft:in_wall"), 1)
+	}
+	if !s.lives(l, e) || x.Still {
 		return
 	}
+	steps := witherSteps[:]
 	if left > 0 {
-		s.chargeWither(l, e, m, left)
-		return
+		steps = chargeSteps[:]
 	}
-	for _, step := range witherSteps {
+	for _, step := range steps {
 		if step(s, l, e, m); !s.lives(l, e) {
 			return
 		}
+	}
+	entities.Hunts(e, m.heads[0].target)
+	if left > 0 {
+		return
 	}
 	for i, h := range m.heads {
 		e.SetInt(s.known.followed[i], int32(h.target))
@@ -122,8 +148,9 @@ func witherChargeLeft(e *entity.Entity) int32 {
 	return max(left, 0)
 }
 
-func (s *Service) chargeWither(l *land, e *entity.Entity, m *witherMind, left int32) {
-	left--
+func (s *Service) witherCharges(l *land, e *entity.Entity, m *witherMind) {
+	left := witherChargeLeft(e) - 1
+	m.heads[0].next = m.age + middleHeadRests
 	extra(e).Put(witherChargeKey, left)
 	e.SetInt(s.known.charge, left)
 	m.empty = float32(left) / float32(witherCharge)
@@ -133,6 +160,8 @@ func (s *Service) chargeWither(l *land, e *entity.Entity, m *witherMind, left in
 	if left > 0 || !s.lives(l, e) {
 		return
 	}
+	m.starts = m.age + 1 + s.rand.Uint64N(2) // it only thinks of that in every other tick
+	m.heads[0].next = m.starts + middleHeadRests
 	s.blast(l, blocks.Explosion{At: s.eyes(e), Power: witherPower, Spares: !s.rule(l, "minecraft:mob_griefing"), Source: e})
 	if s.here(l, e) && !s.silent(e) {
 		s.everywhere(l, e.Body.Pos, s.known.witherSpawns)
@@ -142,14 +171,6 @@ func (s *Service) chargeWither(l *land, e *entity.Entity, m *witherMind, left in
 func (s *Service) witherSays(l *land, e *entity.Entity, sound string) {
 	if !s.silent(e) {
 		s.play(l, e.Body.Pos, key.MC("entity.wither."+sound), 1, s.voice())
-	}
-}
-
-// witherStifles hurts a wither inside of a block, which makes it break its way out.
-func (s *Service) witherStifles(l *land, e *entity.Entity, _ *witherMind) {
-	if s.table.Any(l.stateAt(block.At(s.eyes(e))), registry.Suffocates) {
-		ents := s.env.Entities()
-		ents.Hurt(e, ents.Damage("minecraft:in_wall"), 1)
 	}
 }
 
@@ -235,136 +256,6 @@ func (s *Service) witherNotices(l *land, e, o *entity.Entity, reach float64) boo
 	return s.isWitherPrey(l, o) && apart(o.Body.Pos, e.Body.Pos) <= max(reach*s.env.Entities().Shows(o, false), witherLeastSight)
 }
 
-// --- flight -------------------------------------------------------------------------------------------------------------
-
-const (
-	witherAbove  = 5 // blocks above its target
-	witherClose  = 3 // blocks to the side of it
-	witherForce  = 0.3
-	witherSlows  = 0.6 // share of its speed that it loses in a tick when it goes somewhere
-	witherFloats = 0.6 // share of its speed up or down that it keeps
-	witherSlides = 0.6 // the same to the side on the ground
-	witherWeight = 0.08
-	witherFast   = 0.22 // blocks per tick from which on it looks where it flies
-	witherBows   = 30   // degrees, the most that its middle head looks up or down
-
-	witherStays   = 120   // ticks until it goes somewhere without a target, on average
-	witherWanders = 160   // ticks that it does so at most
-	witherSpots   = 20    // places that it looks at for that
-	witherDrift   = 0.012 // witherForce on a stroll
-	witherLeaps   = 0.36  // the same from the ground
-	witherThere   = 0.45  // blocks to the side of a place from which on it is there
-
-	witherPaces = 0.6  // steps for each block
-	witherTread = 0.15 // volume of a step
-)
-
-// witherArmored reports whether arrows cannot hurt a wither any more.
-func (s *Service) witherArmored(e *entity.Entity) bool {
-	return entities.LivingOf(e).Health <= s.mostHealth(e)/2
-}
-
-// witherFlies moves a wither above its target. Without one it strolls or sinks.
-func (s *Service) witherFlies(l *land, e *entity.Entity, m *witherMind) {
-	if e.Vehicle != 0 {
-		return
-	}
-	b := e.Body
-	v, o, slides, weight := &b.Vel, l.ents.ByID(m.heads[0].target), 0.91, witherWeight
-	if b.OnGround {
-		slides *= witherSlides
-	}
-	v.Y *= witherFloats
-	if o != nil {
-		to := o.Body.Pos
-		m.until = 0
-		if b.Pos.Y < to.Y || b.Pos.Y < to.Y+witherAbove && !s.witherArmored(e) {
-			v.Y = max(v.Y, 0)
-			v.Y += witherForce - witherSlows*v.Y
-		}
-		x, z := to.X-b.Pos.X, to.Z-b.Pos.Z
-		if far := math.Hypot(x, z); far > witherClose {
-			v.X += x/far*witherForce - witherSlows*v.X
-			v.Z += z/far*witherForce - witherSlows*v.Z
-		}
-	} else if s.witherStrolls(l, e, m) {
-		way, force := minus(m.goal, b.Pos), witherDrift
-		if b.OnGround {
-			force = witherLeaps
-		}
-		b.Rot.Yaw, weight = yawOf(way), 0
-		sin, cos := math.Sincos(float64(b.Rot.Yaw) * math.Pi / 180)
-		*v = plus(*v, geom.Vec3{X: -sin * force, Y: math.Copysign(force, way.Y), Z: cos * force})
-	}
-	if _, ok := l.space.Move(&b, &entity.Traits{Gravity: weight, Step: 0.6, Living: true}); !ok {
-		return
-	}
-	v.X, v.Y, v.Z = v.X*slides, (v.Y-weight)*0.98, v.Z*slides
-	s.turnWither(&b, e, o)
-	was := e.Body.Pos
-	if !s.move(l, e, b) {
-		return
-	}
-	m.went += math.Hypot(e.Body.Pos.X-was.X, e.Body.Pos.Z-was.Z) * witherPaces // somebody may have kept it where it was
-	if e.Body.OnGround && m.went > 1 {
-		m.went -= math.Floor(m.went)
-		s.witherTreads(l, e)
-	}
-}
-
-// witherStrolls reports whether a wither is on its way to some place. Now and then it chooses one, most often ahead of it.
-func (s *Service) witherStrolls(l *land, e *entity.Entity, m *witherMind) bool {
-	b := &e.Body
-	if way := minus(m.goal, b.Pos); m.age < m.until && (max(math.Abs(way.X), math.Abs(way.Z)) >= witherThere || math.Abs(way.Y) >= 1) {
-		return true
-	}
-	if m.until = 0; s.rand.IntN(witherStays) != 0 {
-		return false
-	}
-	for range witherSpots {
-		yaw := float64(b.Rot.Yaw) - 90 + s.rand.Float64()*180
-		if s.rand.IntN(4) == 0 {
-			yaw += 180
-		}
-		sin, cos := math.Sincos(yaw * math.Pi / 180)
-		far := 2 + s.rand.Float64()*7
-		at := block.At(plus(b.Pos, geom.Vec3{X: -sin * far, Y: float64(s.rand.IntN(11)) - 7, Z: cos * far}))
-		goal := geom.Vec3{X: float64(at.X) + 0.5, Y: float64(at.Y), Z: float64(at.Z) + 0.5}
-		up := geom.Vec3{Y: s.eyes(e).Y - b.Pos.Y}
-		if s.air(l, block.Add(at, 0, -1, 0)) && l.space.Free(b.Size.At(goal), entity.Stance{}) && l.space.Clear(b.Pos, goal) && l.space.Clear(s.eyes(e), plus(goal, up)) {
-			m.goal, m.until = goal, m.age+witherWanders
-			return true
-		}
-	}
-	return false
-}
-
-// witherTreads lets the ground below a wither be heard.
-func (s *Service) witherTreads(l *land, e *entity.Entity) {
-	st := l.stateAt(block.At(minus(e.Body.Pos, geom.Vec3{Y: 0.2})))
-	i := int(s.data.States[st].Sound)
-	if i >= len(s.data.Sounds) || s.silent(e) {
-		return
-	}
-	if own := s.data.Sounds[i]; own.Step != registry.None {
-		s.play(l, e.Body.Pos, s.data.Reg["minecraft:sound_event"].Key(own.Step), own.Volume*witherTread, own.Pitch)
-	}
-}
-
-// turnWither lets the body look where it flies, and the middle head at a target, which may be nil.
-func (s *Service) turnWither(b *entity.Body, e, o *entity.Entity) {
-	if o == nil {
-		b.HeadYaw, b.Rot.Pitch = b.Rot.Yaw, 0
-		return
-	}
-	way := minus(s.eyes(o), s.eyes(e))
-	b.HeadYaw, b.Rot.Pitch = yawOf(way), float32(-math.Atan2(way.Y, math.Hypot(way.X, way.Z))*180/math.Pi)
-	b.Rot.Pitch = min(max(b.Rot.Pitch, -witherBows), witherBows)
-	if math.Hypot(b.Vel.X, b.Vel.Z) > witherFast {
-		b.Rot.Yaw = yawOf(b.Vel)
-	}
-}
-
 // --- hits ---------------------------------------------------------------------------------------------------------------
 
 // hitsWither says whether a hit counts, before anybody else is asked. It may change the hit.
@@ -400,7 +291,8 @@ func (s *Service) witherHit(l *land, e *entity.Entity, h *entities.Hit) {
 	if h.By != nil {
 		m.foe = h.By.ID
 	}
-	s.witherSays(l, e, "hurt")
+	x := entities.LivingOf(e)
+	m.cries = m.cries || x.Pause() <= x.MostPause()/2 // a harder hit soon after another one is not heard
 }
 
 // witherBreaks breaks the blocks around a wither some time after a hit.

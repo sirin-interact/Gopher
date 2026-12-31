@@ -1,14 +1,12 @@
 package blocks
 
 import (
-	"slices"
 	"strings"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
-	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 )
@@ -467,26 +465,18 @@ func TestTurtleEggsCrackAtTheEndOfTheNight(t *testing.T) {
 // A dimension type of a data pack may name the day alone, in a list or by a tag.
 func TestDaysOfDimensions(t *testing.T) {
 	eachVersion(t, func(t *testing.T, d *registry.Data) {
-		if d.ID("minecraft:timeline", "minecraft:day") == registry.None {
-			return
-		}
-		kinds := d.Reg["minecraft:dimension_type"]
-		own := *kinds
-		own.Values = slices.Clone(kinds.Values)
-		d.Reg["minecraft:dimension_type"] = &own
-		defer func() { d.Reg["minecraft:dimension_type"] = kinds }()
-		at := d.ID("minecraft:dimension_type", "minecraft:the_nether")
-		for want, lines := range map[bool][]any{
-			true:  {"#minecraft:in_overworld", "minecraft:day", "day", nbt.NewList(nbt.String, "minecraft:moon", "minecraft:day")},
-			false: {"#minecraft:in_nether", "minecraft:moon", nbt.NewList(nbt.String, "minecraft:moon"), nil},
+		for want, lines := range map[bool][]string{
+			true:  {`"#minecraft:in_overworld"`, `"minecraft:day"`, `"day"`, `["minecraft:moon","minecraft:day"]`},
+			false: {`"#minecraft:in_nether"`, `"minecraft:moon"`, `["minecraft:moon"]`, `null`},
 		} {
 			for _, v := range lines {
-				own.Values[at] = nbt.NewCompound()
-				if v != nil {
-					own.Values[at].Put("timelines", v)
+				if strings.Contains(v, "#") && d.ID("minecraft:timeline", "minecraft:day") == registry.None {
+					continue
 				}
-				if got := sceneOf(t, d, "minecraft:the_nether").l.days; got != want {
-					t.Errorf("%v has days: %v", v, got)
+				s := sceneOf(t, patched(d, map[string]string{"dimension_type/the_nether": `{"timelines":` + v + `}`}), "minecraft:the_nether")
+				s.sky.time = 21500
+				if open, known := s.l.flowering(p3(0, 1, 0)); open != want || known != want || s.l.creaks(p3(0, 1, 0)) != want {
+					t.Errorf("%s: eyeblossoms are open: %t, %t", v, open, known)
 				}
 			}
 		}

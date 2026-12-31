@@ -255,6 +255,40 @@ public final class Core {
         return InvInfo.read(ans);
     }
 
+    /** Op 132, sync, pure. */
+    public SlotContent invSlot(int i, int slot) {
+        Stack.check(132);
+        Port port = link.port(Link.SYNC);
+        Out req = port.out;
+        req.i32(i);
+        req.i32(slot);
+        In ans = port.ask(132);
+        return SlotContent.read(ans);
+    }
+
+    /** Op 133, sync, pure. */
+    public List<SlotContent> invSlots(int i) {
+        Stack.check(133);
+        Port port = link.port(Link.SYNC);
+        Out req = port.out;
+        req.i32(i);
+        In ans = port.ask(133);
+        return ans.list(SlotContent::read);
+    }
+
+    /** Op 134, sync. */
+    public long invWriteBack(int i, int slot, long revision, Item it) {
+        Stack.check(134);
+        Port port = link.port(Link.SYNC);
+        Out req = port.out;
+        req.i32(i);
+        req.i32(slot);
+        req.i64(revision);
+        req.item(it);
+        In ans = port.call(134);
+        return ans.i64();
+    }
+
     /** Op 128, sync, pure. */
     public List<PlayerNumbers> serverPlayerNumbers(int[] ids) {
         Stack.check(128);
@@ -542,6 +576,16 @@ public final class Core {
         req.bool(whole);
         In ans = port.call(226);
         return ans.i32();
+    }
+
+    /** Op 227, sync, pure. */
+    public WorldCounts worldCounts(int w) {
+        Stack.check(227);
+        Port port = link.port(Link.SYNC);
+        Out req = port.out;
+        req.i32(w);
+        In ans = port.ask(227);
+        return WorldCounts.read(ans);
     }
 
     /** Op 230, main. */

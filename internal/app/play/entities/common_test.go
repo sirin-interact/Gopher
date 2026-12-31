@@ -278,6 +278,9 @@ func TestWhoVanishesFromALead(t *testing.T) {
 			b.pass(2 * watchEvery)
 			equal(t, name+": the loose and the tied one are there", [2]bool{alive(loose), alive(tied)}, [2]bool{false, b.data.Version.Data > leadFrees})
 			b.exit(tied, entity.Discarded)
+			for _, o := range b.of("item") { // a dolphin that holds a lead stays
+				b.exit(o, entity.Discarded)
+			}
 		}
 	})
 }

@@ -317,6 +317,28 @@ func TestBodiesLandOnSolidBeings(t *testing.T) {
 	}
 }
 
+// Sand that falls onto a boat on the ground takes the place of the block that the boat is in, and TNT stays on top.
+func TestBodiesLandOnBoats(t *testing.T) {
+	s := newScene(t).floor()
+	x := s.crowd.store
+	x.Firm = entity.KindsOf([]registry.ID{s.crowd.types.ID("minecraft:oak_boat")})
+	x.Stops = func(_, o *entity.Entity) (geom.AABB, bool) { return o.Body.Box(), true }
+	boat := s.crowd.add("oak_boat", geom.Vec3{X: 0.5, Y: 1, Z: 0.5})
+	boat.Body.Size = entity.Size{Width: 1.375, Height: 0.5625}
+	s.put(p3(0, 12, 0), "sand")
+	if s.run(40); len(s.l.bodies) != 0 || s.crowd.dropped["sand"] != 0 {
+		t.Errorf("dropped %v, %d bodies", s.crowd.dropped, len(s.l.bodies))
+	}
+	s.expect(p3(0, 1, 0), "sand")
+	s.put(p3(0, 1, 0), "air")
+	if !s.l.prime(p3(0, 6, 0), nil, 80) {
+		t.Fatal("no TNT")
+	}
+	if s.run(30); len(s.l.bodies) != 1 || s.l.bodies[0].Body.Pos.Y != 1.5625 {
+		t.Errorf("the TNT is not on top: %d bodies", len(s.l.bodies))
+	}
+}
+
 func TestAnvilHurtsAndConcreteHardens(t *testing.T) {
 	s := newScene(t).floor()
 	cow := s.crowd.add("cow", geom.Vec3{X: 0.5, Y: 1, Z: 0.5})
@@ -837,4 +859,21 @@ func TestStalactitesHurt(t *testing.T) {
 	if n := s.crowd.hurt["minecraft:falling_stalactite"]; n < 6 || n > 40 {
 		t.Errorf("the stalactite hurts with %v", n)
 	}
+}
+
+func TestExplosionsCountTheAirToo(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		s := sceneOf(t, d, "minecraft:overworld")
+		for _, spares := range []bool{false, true} {
+			s.fill(p3(-8, -2, -8), p3(8, 0, 8), "dirt")
+			s.fill(p3(-8, -3, -8), p3(8, -3, 8), "bedrock")
+			s.b.Explode(s.l.Level, Explosion{At: geom.Vec3{X: 0.5, Y: 1.06125, Z: 0.5}, Power: 3, Spares: spares})
+			if n := s.crowd.blast.Blocks; n < 250 { // the ground alone is about 100
+				t.Errorf("spares blocks: %v, reaches %d of them", spares, n)
+			}
+			if broken := s.name(p3(0, 0, 0)) != "dirt"; broken == spares {
+				t.Errorf("spares blocks: %v, the ground is broken: %v", spares, broken)
+			}
+		}
+	})
 }

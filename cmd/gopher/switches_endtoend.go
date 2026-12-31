@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/sirin-interact/gopher/internal/adapter/helper"
+	"github.com/sirin-interact/gopher/internal/adapter/rawpipe"
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/server"
 	"github.com/sirin-interact/gopher/internal/app/tick"
@@ -157,7 +158,11 @@ func measure(e *tick.Engine, logger log.Logger) (report func()) {
 	case "worker":
 		e.AddPublish(crashingWorker{})
 	}
-	return w.report
+	return func() {
+		w.report()
+		grants, echoes, payload := rawpipe.ChunkCounts()
+		logger.Infof("Chunk grants %d, echoes %d, echo bytes %d", grants, echoes, payload)
+	}
 }
 
 // crashVariable says where the server panics as soon as its folder has a file named crash: "tick" or "worker".

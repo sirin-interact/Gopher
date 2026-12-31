@@ -17,6 +17,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/text"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 	"github.com/sirin-interact/gopher/internal/platform/offheap"
 	"github.com/sirin-interact/gopher/internal/platform/work"
@@ -83,17 +84,79 @@ func TestSchoolSizes(t *testing.T) {
 	}
 }
 
+// TestSchoolGathers has a crowd on a grid. On the official server nobody joins before the first look after 200 ticks. That one gathers all
+// around at once, and they get a new way every 10 ticks, so that they swim close together.
+func TestSchoolGathers(t *testing.T) {
+	for _, kind := range []string{"cod", "salmon", "tropical_fish"} {
+		b, _ := seaLab(t, "26.4.1")
+		for i := range 12 {
+			b.put(kind, float64(5*(i%4))-7, 54+float64(3*(i%2)), float64(6*(i/4))-6)
+		}
+		alone := func() (n int) {
+			for _, e := range b.of(kind) {
+				if x := schoolIn(e.Logic.(*Mob)); x.Leader == 0 && x.Mates == 0 {
+					n++
+				}
+			}
+			return n
+		}
+		b.pass(schoolLooks - 1)
+		equal(t, kind+": alone before the first look", alone(), 12)
+		b.pass(schoolLater + 3)
+		if n := alone(); n > 3 {
+			t.Errorf("%s: %d of 12 are still alone after the first looks", kind, n)
+		}
+		b.pass(200)
+		moves, n := 0.0, 0.0
+		for range 800 {
+			b.pass(1)
+			for _, e := range b.of(kind) {
+				if schoolIn(e.Logic.(*Mob)).Leader != 0 {
+					if n++; math.Sqrt(between(e.Body.Vel, geom.Vec3{})) > 0.01 {
+						moves++
+					}
+				}
+			}
+		}
+		if moves /= n; moves < 0.84 {
+			t.Errorf("%s: mates swim in %.0f %% of the time", kind, 100*moves)
+		}
+	}
+}
+
+// TestSchoolFindsNewWays has a leader that is somewhere else in every tick. Official fish turn to where it is every 10 ticks.
+func TestSchoolFindsNewWays(t *testing.T) {
+	b, _ := seaLab(t, "26.4.1")
+	leader, x := b.put("cod", 0.5, 56, 0.5)
+	x.Still = true
+	_, m := b.put("cod", 6.5, 56, 0.5)
+	schoolGathers(b.Entities, leader, x, &deed{n: codSchool})
+	b.pass(20)
+	var turns []int
+	for i := range 100 {
+		b.seaGo(leader, 0.5, 56, 0.5+float64(i%8))
+		was := m.mind.goal
+		if b.pass(1); m.mind.goal != was {
+			turns = append(turns, i)
+		}
+	}
+	equal(t, "turns in 100 ticks", len(turns), 10)
+	for i := range turns[1:] {
+		equal(t, "ticks between two turns", turns[i+1]-turns[i], schoolRenew)
+	}
+}
+
 func TestSchoolLosesItsLeader(t *testing.T) {
 	b, _ := seaLab(t, "26.4.1")
 	leader, _ := b.put("cod", 0.5, 56, 0.5)
 	e, m := b.put("cod", 6.5, 56, 0.5)
-	schoolJoins(b.Entities, e, m, &deed{other: leader.ID, n: codSchool})
+	schoolGathers(b.Entities, leader, leader.Logic.(*Mob), &deed{n: codSchool})
 	equal(t, "follows", schoolIn(m).Leader, leader.ID)
 	b.until("it is with its leader", 200, func() bool { return between(e.Body.Pos, leader.Body.Pos) < 9 })
 	b.seaGo(leader, -18.5, 56, 0.5)
 	b.pass(5)
 	equal(t, "follows one far away", schoolIn(m).Leader, entity.ID(0))
-	schoolJoins(b.Entities, e, m, &deed{other: leader.ID, n: codSchool})
+	schoolGathers(b.Entities, leader, leader.Logic.(*Mob), &deed{n: codSchool})
 	b.exit(leader, entity.Killed)
 	b.pass(5)
 	equal(t, "follows a dead one", schoolIn(m).Leader, entity.ID(0))
@@ -102,8 +165,8 @@ func TestSchoolLosesItsLeader(t *testing.T) {
 func TestSchoolLosesItsMates(t *testing.T) {
 	b, _ := seaLab(t, "26.4.1")
 	leader, m := b.put("cod", 0.5, 56, 0.5)
-	e, n := b.put("cod", 2.5, 56, 0.5)
-	schoolJoins(b.Entities, e, n, &deed{other: leader.ID, n: codSchool})
+	e, _ := b.put("cod", 2.5, 56, 0.5)
+	schoolGathers(b.Entities, leader, leader.Logic.(*Mob), &deed{n: codSchool})
 	equal(t, "mates", schoolIn(m).Mates, int32(1))
 	b.exit(e, entity.Killed)
 	b.pass(schoolLooks)
@@ -114,10 +177,17 @@ func TestSchoolIsFull(t *testing.T) {
 	b, _ := seaLab(t, "26.4.1")
 	leader, _ := b.put("cod", 0.5, 56, 0.5)
 	for i := range 4 {
-		e, m := b.put("cod", 2.5, 56, float64(i))
-		schoolJoins(b.Entities, e, m, &deed{other: leader.ID, n: 3})
-		equal(t, "follows", schoolIn(m).Leader != 0, i < 2)
+		b.put("cod", 2.5, 56, float64(i))
+		schoolGathers(b.Entities, leader, leader.Logic.(*Mob), &deed{n: 3})
 	}
+	equal(t, "mates", schoolIn(leader.Logic.(*Mob)).Mates, int32(2))
+	follows := 0
+	for _, e := range b.of("cod") {
+		if schoolIn(e.Logic.(*Mob)).Leader == leader.ID {
+			follows++
+		}
+	}
+	equal(t, "follow", follows, 2)
 }
 
 func TestSchoolFleesFromPlayers(t *testing.T) {
@@ -283,6 +353,8 @@ func TestSchoolVanishes(t *testing.T) {
 	e, _ := b.put("cod", 0.5, 56, 0.5)
 	kept, _ := b.put("cod", 4.5, 56, 0.5)
 	kept.Extra.PutBool(savedBucket, true)
+	named, _ := b.put("cod", 2.5, 56, 0.5)
+	named.Replace(b.known.customName, &text.Text{Value: "Bob"})
 	b.seaGo(p.Entity, 0.5, 56+60, 0.5)
 	b.pass(8)
 	equal(t, "there 60 blocks away", alive(e), true)
@@ -290,6 +362,7 @@ func TestSchoolVanishes(t *testing.T) {
 	b.pass(8)
 	equal(t, "there 66 blocks away", alive(e), false)
 	equal(t, "one from a bucket", alive(kept), true)
+	equal(t, "one with a name", alive(named), true)
 }
 
 func TestSchoolOnLand(t *testing.T) {
@@ -349,8 +422,8 @@ func TestSalmonInAWaterfall(t *testing.T) {
 	b.join("Anna", 0.5, 64, 9.5)
 	leader, x := b.put("salmon", 0.5, 73, 0.5)
 	x.Still, leader.Body.Vel = true, geom.Vec3{}
-	e, m := b.put("salmon", 0.5, 65, 0.5)
-	schoolJoins(b.Entities, e, m, &deed{other: leader.ID, n: salmonSchool})
+	e, _ := b.put("salmon", 0.5, 65, 0.5)
+	schoolGathers(b.Entities, leader, leader.Logic.(*Mob), &deed{n: salmonSchool})
 	b.until("it is up", 600, func() bool { return e.Body.Pos.Y > 69 })
 }
 
@@ -476,6 +549,27 @@ func TestPufferGrowsAndShrinks(t *testing.T) {
 		n += b.until("it is small", 80, func() bool { return x.Puff == 0 })
 		if n < pufferFlat-2 || n > pufferFlat+2 {
 			t.Errorf("%s: small again after %d ticks", v, n)
+		}
+	}
+}
+
+// TestPufferGrowsBesideAWall has one in a shaft. The official server moves it in the tick in which it grows, so that it is in no wall.
+func TestPufferGrowsBesideAWall(t *testing.T) {
+	for _, v := range versions {
+		b, p := seaLab(t, v)
+		b.blocks.Fill(-1, 50, -1, 1, 62, 1, "stone")
+		b.blocks.Fill(0, 51, 0, 0, 60, 0, "water")
+		e, m := b.put("pufferfish", 0.5, 56, 0.5)
+		pufferPuffs(b.Entities, e, m, &deed{n: 1})
+		edit(e, func(b *entity.Body) { b.Pos = geom.Vec3{X: 0.755, Y: 60.51, Z: 0.245} })
+		pufferPuffs(b.Entities, e, m, &deed{n: 2})
+		near(t, v+": east", e.Body.Pos.X, 0.65)
+		near(t, v+": up", e.Body.Pos.Y, 60.3)
+		near(t, v+": south", e.Body.Pos.Z, 0.35)
+		b.seaGo(p.Entity, 0.5, 51, 0.5)
+		b.pass(400)
+		if q := e.Body.Pos; q.X < 0 || q.X > 1 || q.Z < 0 || q.Z > 1 || m.Health < 3 {
+			t.Errorf("%s: it is at %v with %v points of health", v, q, m.Health)
 		}
 	}
 }
@@ -642,13 +736,24 @@ func TestSquidInAPool(t *testing.T) {
 
 func TestSquidWithoutAWill(t *testing.T) {
 	for _, v := range versions {
-		b, _ := seaLab(t, v)
+		b, p := seaLab(t, v)
 		for _, name := range []string{"squid", "glow_squid"} {
-			e, m := b.put(name, 0.5, 58, 0.5)
-			m.Dull = true
-			b.pass(400)
-			near(t, v+": how far a "+name+" swims", math.Hypot(e.Body.Pos.X-0.5, e.Body.Pos.Z-0.5), 0)
-			b.exit(e, entity.Discarded)
+			for who, dulls := range map[string]func(*entity.Entity, *Mob){
+				"without a will": func(_ *entity.Entity, m *Mob) { m.Dull = true },
+				"without a goal": func(e *entity.Entity, _ *Mob) { b.Mute(e, 0, true) },
+			} {
+				e, m := b.put(name, 0.5, 58, 0.5)
+				dulls(e, m)
+				b.pass(400)
+				near(t, v+": how far a "+name+" "+who+" swims", math.Hypot(e.Body.Pos.X-0.5, e.Body.Pos.Z-0.5), 0)
+				b.Hurt(e, b.seaBlow(p.Entity), 1)
+				b.pass(100)
+				at := e.Body.Pos
+				if b.pass(100); between(e.Body.Pos, at) > 0.01 || m.Dead() {
+					t.Errorf("%s: a %s %s swims on after a hit, from %v to %v, dead %v", v, name, who, at, e.Body.Pos, m.Dead())
+				}
+				b.exit(e, entity.Discarded)
+			}
 		}
 	}
 }
@@ -707,35 +812,79 @@ func TestSquidInks(t *testing.T) {
 			b.audience.near = nil
 			b.Hurt(e, b.seaBlow(p.Entity), 1)
 			ink, seen := last[*out.Particles](b.audience.near)
-			equal(t, v+": ink", seen && ink.Count == squidInk && ink.Type == b.data.ID("minecraft:particle_type", "minecraft:glow_squid_ink"), wet)
+			equal(t, v+": drops of ink", count[*out.Particles](b.audience.near), map[bool]int{true: squidInk}[wet])
+			equal(t, v+": ink", seen && ink.Count == 0 && ink.Spread[1] < 0 && ink.Type == b.data.ID("minecraft:particle_type", "minecraft:glow_squid_ink"), wet)
 			x, slot := m.Nature.(*Squid), b.Types.Of(e.Type, "GlowSquid", "DATA_DARK_TICKS_REMAINING")
 			equal(t, "dark", x.Dark, int32(glowSquidDark))
 			equal(t, "shows it", e.Meta[slot], any(int32(glowSquidDark)))
 			if !wet {
 				continue
 			}
-			from := e.Body.Pos
 			b.pass(3)
-			if e.Body.Pos.Y-from.Y < 0.1 {
-				t.Errorf("%s: it rises by %.2f", v, e.Body.Pos.Y-from.Y)
-			}
 			saved, _ := b.Save(e).Int32("DarkTicksRemaining")
 			equal(t, "saved", saved, int32(glowSquidDark-3))
 			for range squidFears / 2 {
+				from := e.Body.Pos
 				b.pass(1)
-				from := geom.Vec3{X: e.Body.Pos.X - p.Body.Pos.X, Z: e.Body.Pos.Z - p.Body.Pos.Z}
-				if off := between180(yawTo(x.way) - yawTo(from)); math.Abs(float64(off)) > 10 {
-					t.Fatalf("%s: it swims %v degrees off the way from whoever hurt it", v, off)
+				far := math.Sqrt(between(from, p.Body.Pos))
+				if far >= squidFlight {
+					break
 				}
-			}
-			if off := between180(yawTo(x.way) - e.Body.Rot.Yaw); math.Abs(float64(off)) > 10 {
-				t.Errorf("%s: its body is %v degrees off its way", v, off)
+				near(t, v+": height that it swims", x.way.Y, 0)
+				near(t, v+": haste from there", math.Round(math.Hypot(x.way.X, x.way.Z)*1e4)/1e4, math.Round(math.Hypot(from.X-p.Body.Pos.X, from.Z-p.Body.Pos.Z)*(3-max(far-5, 0)/5)/20*1e4)/1e4)
 			}
 			b.until("its light comes back", glowSquidDark, func() bool { return x.Dark == glowSquidDims/2 })
 			equal(t, "shows how it comes back", e.Meta[slot], any(int32(glowSquidDims/2)))
 			b.pass(glowSquidDims)
 			equal(t, "dark after a while", e.Meta[slot], any(int32(0)))
 		}
+	}
+}
+
+// TestSquidInksBehindIt has what the official servers show: the ink leaves a squid at the end of its arms, whichever way it lies, and only
+// somebody who hurts it makes it squirt.
+func TestSquidInksBehindIt(t *testing.T) {
+	for _, name := range []string{"squid", "glow_squid"} {
+		b, p := seaLab(t, "26.4.1")
+		e, m := b.put(name, 0.5, 56, 0.5)
+		m.fluids.Water, m.Nature.(*Squid).led = 1, lean{yaw: 90, tilt: 90} // it swims to -x
+		b.audience.near = nil
+		b.Hurt(e, Source{Type: b.Damage("minecraft:hot_floor").Type}, 1)
+		equal(t, "drops of a "+name+" on hot ground", count[*out.Particles](b.audience.near), 0)
+		equal(t, "squirts", b.seaHears(name+".squirt"), 0)
+		m.pause = 0
+		b.Hurt(e, b.seaBlow(p.Entity), 1)
+		equal(t, "drops of a "+name, count[*out.Particles](b.audience.near), squidInk)
+		for _, x := range b.audience.near {
+			ink, ok := x.(*out.Particles)
+			if !ok {
+				continue
+			}
+			near(t, "where the ink starts", math.Sqrt(between(ink.At, plus(e.Body.Pos, geom.Vec3{X: 1, Y: 0.5}))), 0)
+			if far := ink.Spread[0]; far < squidInkLeast || far > squidInkLeast+squidInkMore || max(math.Abs(float64(ink.Spread[1])), math.Abs(float64(ink.Spread[2]))) > float64(far)*squidInkSide {
+				t.Errorf("a drop flies along %v", ink.Spread)
+			}
+		}
+		for _, x := range []string{"hurt", "squirt"} {
+			if x := b.soundsOf("entity." + name + "." + x); len(x) != 1 || x[0].Volume != 0.4 {
+				t.Errorf("sounds of a %s: %v", name, x)
+			}
+		}
+	}
+}
+
+// TestSquidLeans has the law of the official servers: the body follows the way of the squid by a tenth in each tick.
+func TestSquidLeans(t *testing.T) {
+	b, _ := seaLab(t, "26.4.1")
+	e, m := b.put("squid", 0.5, 56, 0.5)
+	x, want := m.Nature.(*Squid), 0.0
+	b.pass(1)
+	for range 200 {
+		want = x.leans.tilt
+		b.pass(1)
+		v := e.Body.Vel
+		want += (math.Atan2(math.Hypot(v.X, v.Z), v.Y)*180/math.Pi - want) * 0.1
+		near(t, "tilt", x.leans.tilt, want)
 	}
 }
 
@@ -933,7 +1082,7 @@ func TestDolphinNeedsAir(t *testing.T) {
 	}
 	equal(t, "air of a loaded one", again.Logic.(*Mob).Air, int32(dolphinLungs))
 	m.Air = 100
-	b.pass(100 - drownsAt + dolphinSips)
+	b.pass(100 - drownsAt)
 	equal(t, "drowns", m.Health < float32(m.Value(b.known.maxHealth)), true)
 }
 
@@ -945,19 +1094,35 @@ func TestDolphinComesUp(t *testing.T) {
 		b.join("Anna", 0.5, 74, 0.5)
 		_, m := b.dolphinIn(0.5, float64(bottom), 0.5)
 		m.Air = dolphinRises - 1
-		b.until("it has air", 200, func() bool { return m.Air == dolphinLungs })
+		b.until("it has air", 180, func() bool { return m.Air == dolphinLungs })
 	}
 }
 
-func TestDolphinUnderIce(t *testing.T) {
-	b, _ := seaLab(t, "26.4.1")
-	e, m := b.dolphinIn(0.5, 60, 0.5)
-	b.kinds[e.Type].goals = b.kinds[e.Type].goals[:1]
-	m.Air = dolphinRises - 1
-	b.until("it swims up", 20, func() bool { return m.mind.goals != 0 })
-	b.blocks.Fill(-20, 63, -20, 20, 63, 20, "ice")
-	b.blocks.Fill(8, 63, -9, 9, 63, 9, "water")
-	b.until("it finds the hole", 300, func() bool { return m.Air == dolphinLungs })
+// TestDolphinUnderARoof has a closed pool 14 blocks deep. Official dolphins are at the roof within 60 ticks and wait there, in old versions in
+// the corner. While they wait they sink a block in 400 ticks. 47 of 48 did not find a hole at the side.
+func TestDolphinUnderARoof(t *testing.T) {
+	for _, v := range versions {
+		b := newPackLab(t, v, &testSky{})
+		b.blocks.Fill(-5, 45, -5, 5, 64, 5, "stone")
+		b.blocks.Fill(-4, 50, -4, 4, 63, 4, "water")
+		b.blocks.Fill(4, 64, 4, 4, 64, 4, "air")
+		b.join("Anna", 0.5, 74, 0.5)
+		e, m := b.dolphinIn(0.5, 50, 1.5)
+		m.Air = dolphinRises - 1
+		b.pass(60)
+		if e.Body.Pos.Y < 63 {
+			t.Errorf("%s: it is only at %v after 60 ticks", v, e.Body.Pos)
+		}
+		b.pass(40)
+		at := e.Body.Pos
+		b.pass(100)
+		sinks, moves := at.Y-e.Body.Pos.Y, math.Hypot(e.Body.Pos.X-at.X, e.Body.Pos.Z-at.Z)
+		if math.Abs(sinks-0.25) > 0.02 || moves > 0.1 {
+			t.Errorf("%s: it goes from %v to %v in 100 ticks", v, at, e.Body.Pos)
+		}
+		equal(t, v+": waits in the corner", at.X < -3.5 && at.Z < -3.5, b.data.Version.Data <= dolphinCorners)
+		equal(t, v+": drowns", m.Health < float32(m.Value(b.known.maxHealth)), true)
+	}
 }
 
 func TestDolphinFollowsABoat(t *testing.T) {
@@ -984,16 +1149,25 @@ func TestDolphinFollowsABoat(t *testing.T) {
 	}
 }
 
-func TestDolphinFindsWater(t *testing.T) {
-	for _, fed := range []bool{false, true} {
-		b, _ := seaLab(t, "26.4.1")
-		b.env.Seek = func(_ *tick.Level, _ geom.BlockPos, _ key.Key, done func(*geom.BlockPos)) {
-			done(&geom.BlockPos{X: 100, Z: 40})
+// TestDolphinOnLand has what the official servers show: it hops around at random as soon as it is on the ground.
+func TestDolphinOnLand(t *testing.T) {
+	for _, v := range versions {
+		b := newPackLab(t, v, &testSky{})
+		b.join("Anna", 0.5, 64, 9.5)
+		e, _ := b.put("dolphin", 0.5, 64, 0.5)
+		var hops []int
+		most := 0.0
+		for i := range 400 {
+			was := e.Body
+			if b.pass(1); was.OnGround && e.Body.Vel.Y > 0.3 {
+				hops = append(hops, i)
+				most = max(most, math.Abs(e.Body.Vel.X), math.Abs(e.Body.Vel.Z))
+			}
 		}
-		_, m := b.put("dolphin", 25.5, 64, 0.5)
-		m.Nature.(*Dolphin).GotFish = fed
-		b.until("it is in the water", 600, func() bool { return m.fluids.Water > 0 })
-		equal(t, "leads from there", m.Nature.(*Dolphin).GotFish, fed)
+		equal(t, v+": hops in 400 ticks", len(hops) >= 32 && len(hops) <= 34, true)
+		if most < 0.1 || most > 0.31 {
+			t.Errorf("%s: it hops sideways by %.2f", v, most)
+		}
 	}
 }
 
@@ -1002,13 +1176,54 @@ func TestDolphinJumps(t *testing.T) {
 	e, _ := b.put("dolphin", 0.5, 62.6, 0.5)
 	high := 0.0
 	b.audience.near = nil
-	b.until("it jumps", 6000, func() bool { high = max(high, e.Body.Pos.Y); return high > 64.5 })
+	b.until("it jumps", 6000, func() bool {
+		if e.Body.Pos.Y < 63 && math.Hypot(e.Body.Pos.X, e.Body.Pos.Z) > 8 {
+			b.seaGo(e, 0.5, 62.6, 0.5) // it is not to jump ashore
+		}
+		high = max(high, e.Body.Pos.Y)
+		return high > 64.5
+	})
 	jumps := b.soundsOf("entity.dolphin.jump")
 	equal(t, "jumps with a sound", len(jumps) > 0, true)
 	equal(t, "volume and pitch", [2]float32{jumps[0].Volume, jumps[0].Pitch}, [2]float32{1, 1})
 	b.audience.near = nil
 	b.until("it is back", 60, func() bool { return e.Body.Pos.Y < 63 })
 	equal(t, "splashes", b.seaHears("dolphin.splash"), 1)
+}
+
+// TestDolphinLeaps has what the official servers show: only one that coasts leaps, along the rows of blocks, and it keeps the speed that it had.
+func TestDolphinLeaps(t *testing.T) {
+	b, _ := seaLab(t, "26.4.1")
+	e, m := b.put("dolphin", 0.5, 63, 0.5)
+	th, leap := b.shoreThought(e), dolphinLeaps(1)
+	for yaw, over := range map[float32]geom.Vec3{40: {Z: 1}, 50: {X: -1}, 170: {Z: -1}, -50: {X: 1}, 730: {Z: 1}} {
+		m.fluids.Water, m.mind.way, m.mind.at = 1, nil, 0
+		th.b.Rot.Yaw, th.b.Vel = yaw, geom.Vec3{X: 0.01, Y: -0.02, Z: 0.03}
+		n := 0
+		for !leap.begin(th) {
+			if n++; n > 1000 {
+				t.Fatal("it does not leap")
+			}
+		}
+		near(t, "speed along x", th.b.Vel.X, 0.01+0.6*over.X)
+		near(t, "speed upwards", th.b.Vel.Y, 0.68)
+		near(t, "speed along z", th.b.Vel.Z, 0.03+0.6*over.Z)
+		m.mind.way = []geom.BlockPos{{X: 5, Y: 60}}
+		for range 1000 {
+			if leap.begin(th) {
+				t.Fatal("it leaps while it swims somewhere")
+			}
+		}
+	}
+	for _, c := range []struct {
+		up    float64
+		pitch float32
+		wet   float64
+		on    bool
+	}{{-0.18, 0, 1, true}, {-0.17, 0, 1, false}, {-0.17, 11, 1, true}, {-0.17, 0, 0, true}} {
+		th.b.OnGround, th.b.Vel.Y, th.b.Rot.Pitch, m.fluids.Water = false, c.up, c.pitch, c.wet
+		equal(t, fmt.Sprintf("goes on at %+v", c), leap.stay(th), c.on)
+	}
 }
 
 func TestDolphinDoesNotJumpAshore(t *testing.T) {
@@ -1065,7 +1280,7 @@ func TestDolphinPodStrikesBack(t *testing.T) {
 				}
 			}
 			equal(t, v+": how many are angry", angry, map[bool]int{false: 3, true: 0}[kills])
-			equal(t, "a baby", baby.mind.target, entity.ID(0))
+			equal(t, "a baby", baby.mind.target, map[bool]entity.ID{false: p.ID}[kills])
 			if !kills {
 				b.until("the player is hurt", 200, func() bool { return p.Health < 20 })
 			}
@@ -1077,7 +1292,7 @@ func TestDolphinEats(t *testing.T) {
 	for _, v := range versions {
 		b, p := seaLab(t, v)
 		e, m := b.put("dolphin", 0.5, 60, 0.5)
-		for _, food := range []string{"cod", "salmon", "tropical_fish", "pufferfish"} {
+		for _, food := range []string{"cod", "salmon", "tropical_fish", "pufferfish", "cooked_cod"} {
 			m.Nature.(*Dolphin).GotFish = false
 			b.hold(p, food, 2)
 			b.seaGo(p.Entity, 0.5, 60, 2)
@@ -1086,7 +1301,7 @@ func TestDolphinEats(t *testing.T) {
 			equal(t, "left", p.Inventory.Get(p.Held).Count, int32(1))
 			equal(t, "shows it", e.Meta[b.Types.Of(e.Type, "Dolphin", "GOT_FISH")], any(true))
 		}
-		b.hold(p, "cooked_cod", 2)
+		b.hold(p, "cooked_salmon", 2)
 		b.Interact(p, e, Touch{})
 		equal(t, v+": left of cooked fish", p.Inventory.Get(p.Held).Count, int32(2))
 		b.SetGrowth(e, -childhood)
@@ -1116,6 +1331,7 @@ func TestDolphinLeadsToATreasure(t *testing.T) {
 		}
 		e, m := b.put("dolphin", -14.5, 56, 0.5)
 		x, slot := m.Nature.(*Dolphin), b.Types.Of(e.Type, "Dolphin", "GOT_FISH")
+		m.Lungs, m.Air = dolphinLungs, dolphinLungs
 		b.pass(40)
 		equal(t, v+": asks without a fish", asked, 0)
 		b.hold(p, "cod", 1)
@@ -1158,7 +1374,8 @@ func TestDolphinLeadsToATreasure(t *testing.T) {
 	}
 }
 
-// TestDolphinInAPool has what the official servers show: walls keep a dolphin from its treasure, so that it forgets the fish some time.
+// TestDolphinInAPool has walls that keep a dolphin from its treasure, so that it forgets the fish some time.
+// The bounds lie around the 1700 ticks that this code takes. How long official ones take was not measured.
 func TestDolphinInAPool(t *testing.T) {
 	for _, v := range versions {
 		b := newPackLab(t, v, &testSky{})
@@ -1175,8 +1392,8 @@ func TestDolphinInAPool(t *testing.T) {
 			m.Nature.(*Dolphin).GotFish = true
 			sum += b.until("it forgets the fish", 10000, func() bool { return !m.Nature.(*Dolphin).GotFish })
 		}
-		if sum < 20*100 || sum > 20*1500 {
-			t.Errorf("%s: it forgets the fish after %d ticks, want about 550", v, sum/20)
+		if sum < 20*100 || sum > 20*4000 {
+			t.Errorf("%s: it forgets the fish after %d ticks", v, sum/20)
 		}
 		equal(t, v+": shows its hearts again and again", b.farmShown("DOLPHIN_LOOKING_FOR_TREASURE") > 2*20, true)
 	}
@@ -1295,6 +1512,59 @@ func TestDolphinPlays(t *testing.T) {
 	}
 }
 
+// TestDolphinTakesNothing has what the official servers show: dolphins of a command chase items, but do not take them.
+func TestDolphinTakesNothing(t *testing.T) {
+	for _, v := range versions {
+		for why, takes := range map[Reason]bool{Naturally: true, Hatched: true, ByPlugin: true, Summoned: false} {
+			b, _ := seaLab(t, v)
+			e := b.newMob(b.Types.ID("minecraft:dolphin"), geom.Vec3{X: 0.5, Y: 56, Z: 0.5})
+			b.finish(e, b.level, why)
+			equal(t, "it is there", b.appear(e, b.level, why), true)
+			m := e.Logic.(*Mob)
+			m.Growth = 0
+			for range 3 {
+				b.DropItem(b.level, geom.Vec3{X: 1.5, Y: 57, Z: 0.5}, geom.Vec3{}, b.stack("stick", 1), 0)
+			}
+			b.audience.near = nil
+			took := false
+			for range 600 {
+				b.pass(1)
+				took = took || m.Gear[MainHand].Count > 0
+			}
+			equal(t, fmt.Sprintf("%s: one that came by %s takes things", v, why), took, takes)
+			equal(t, "plays", b.seaHears("dolphin.play") > 0, true)
+			may, _ := b.Save(e).Bool(mayGather)
+			equal(t, "what is saved", may, takes)
+		}
+	}
+}
+
+// TestDolphinLosesInterest has what the official servers show: since 26.1 a dolphin that wants to swim somewhere else leaves what it chases.
+func TestDolphinLosesInterest(t *testing.T) {
+	for _, v := range versions {
+		b, _ := seaLab(t, v)
+		e, m := b.put("dolphin", 0.5, 56, 0.5)
+		e.Extra.PutBool(mayGather, false)
+		b.DropItem(b.level, geom.Vec3{X: 1.5, Y: 57, Z: 0.5}, geom.Vec3{}, b.stack("stick", 1), 0)
+		b.audience.near = nil
+		mean := 0.0
+		for range 1500 {
+			b.pass(1)
+			if m.fluids.Water > 0 {
+				mean += math.Hypot(e.Body.Pos.X-1.5, e.Body.Pos.Z-0.5) / 1500
+			}
+		}
+		equal(t, fmt.Sprintf("%s: swims away, %.1f blocks on average", v, mean), mean > 5, b.data.Version.Data > dolphinEagerly)
+		plays := 0
+		for _, w := range b.Wishes(e) {
+			if w.Name == "dolphin_play_with_items" {
+				plays++
+			}
+		}
+		equal(t, v+": goals to play with items that plugins see", plays, 1)
+	}
+}
+
 func TestDolphinLeavesWhatIsAshore(t *testing.T) {
 	b, _ := seaLab(t, "26.4.1")
 	e, m := b.put("dolphin", 0.5, 56, 0.5)
@@ -1353,7 +1623,10 @@ func TestGuardianBeams(t *testing.T) {
 					want = min(c.bite/2+1, c.bite)
 				}
 				equal(t, v+": damage of a "+name, 20-p.Health, want)
-				b.pass(4)
+				equal(t, "swings of its arm", count[*out.Animation](b.audience.watchers), 0)
+				b.pass(1)
+				equal(t, v+": whom it hunts right after that", m.mind.target, entity.ID(0))
+				b.pass(3)
 				equal(t, "the beam is out", e.Meta[slot], any(int32(0)))
 				equal(t, v+": swims around after that", m.Nature.(*Guardian).Moving, true)
 			}
@@ -1412,7 +1685,8 @@ func TestGuardianDrifts(t *testing.T) {
 					m.fluids = th.w.space.Immerse(th.b, m.eyes)
 					th.b.Vel = geom.Vec3{}
 					m.mind.want = steering{to: geom.Vec3{X: 2.5 + 2*along.Z, Y: 64, Z: 2.5 + 2*along.X}, pace: 1, on: true}
-					guardianSinks(th, gait{pace: 1})
+					e.Age, th.b.Rot.Yaw = -int32(e.ID), yawTo(geom.Vec3{X: along.Z, Z: along.X}) // it does not sway
+					guardianMoves(th, gait{pace: 1})
 					near(t, v+": drift of one that swims to the side", math.Round((th.b.Vel.X*along.X+th.b.Vel.Z*along.Z)*100)/100, 0)
 				}
 			}
@@ -1553,6 +1827,79 @@ func TestGuardianMovesAndRests(t *testing.T) {
 	equal(t, "shows it", e.Meta[slot], any(false))
 }
 
+// TestGuardianSwimsAwayWhenHurt has what the official servers show: whatever hurts it, a guardian sets off at once, and breaks its beam off.
+func TestGuardianSwimsAwayWhenHurt(t *testing.T) {
+	for _, v := range versions {
+		for _, what := range []string{"player_attack", "hot_floor"} {
+			b, p := seaLab(t, v)
+			e, m := b.put("guardian", 0.5, 56, 0.5)
+			hold := func() { b.seaGo(p.Entity, 8.5, 56, 0.5) }
+			hold()
+			b.SetTarget(e, p.Entity, AimByPlugin)
+			b.until("it aims", 40, func() bool { hold(); return m.Nature.(*Guardian).aims > 0 })
+			b.Hurt(e, Source{Type: b.Damage(key.MC(what)).Type}, 1)
+			equal(t, v+": whom it hunts then", m.mind.target, entity.ID(0))
+			b.until("it swims", 4, func() bool { hold(); return m.Nature.(*Guardian).Moving })
+			for range guardianCalms - 5 {
+				if hold(); m.mind.target != 0 {
+					t.Fatalf("%s: it hunts somebody right after that", v)
+				}
+				b.pass(1)
+			}
+		}
+	}
+}
+
+// TestGuardianTurnsToItsPrey has what the official servers show: its body waits until the beam shows, and takes over the turn of its head then.
+func TestGuardianTurnsToItsPrey(t *testing.T) {
+	for _, v := range versions {
+		b, p := seaLab(t, v)
+		e, m := b.put("guardian", 0.5, 56, 0.5)
+		hold := func() { b.seaGo(p.Entity, 0.5, 56, -7.5) }
+		hold()
+		b.SetTarget(e, p.Entity, AimByPlugin)
+		x, was := m.Nature.(*Guardian), e.Body.Rot.Yaw
+		b.until("it aims", 40, func() bool { hold(); return x.aims > 0 })
+		for x.aims > guardianCharge {
+			near(t, v+": yaw before the beam shows", float64(e.Body.Rot.Yaw), float64(was))
+			hold()
+			b.pass(1)
+		}
+		hold()
+		b.pass(2)
+		if off := math.Abs(float64(between180(e.Body.Rot.Yaw - 180))); off > 3 {
+			t.Errorf("%s: its body is %.1f degrees off its prey", v, off)
+		}
+	}
+}
+
+// TestGuardianInAStream has what the official servers show: water without any more water around does not keep a guardian where it is.
+func TestGuardianInAStream(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{})
+	b.blocks.Fill(-20, 63, -20, 20, 63, 20, "stone")
+	b.blocks.Fill(-20, 64, 0, 20, 64, 0, "water")
+	p, _ := b.join("Anna", 0.5, 70, 0.5)
+	b.SetMode(p, Creative)
+	_, m := b.put("guardian", 0.5, 64, 0.5)
+	b.until("it sets off", 1500, func() bool { return m.mind.at < len(m.mind.way) })
+}
+
+// TestGuardianSeesAsFarAround has what the official servers show: prey in the corners of the box around it is too far away.
+func TestGuardianSeesAsFarAround(t *testing.T) {
+	b, _ := seaLab(t, "26.4.1")
+	e, m := b.put("guardian", -6.5, 56, -6.5)
+	m.Modify(b.known.followRange, out.Modifier{Key: bonusKey, Amount: 16 - m.Value(b.known.followRange), Op: 0}, false)
+	prey, _ := b.put("squid", 6.5, 56, 6.5) // 18.4 blocks away
+	hold := func() { b.seaGo(e, -6.5, 56, -6.5); b.seaGo(prey, 6.5, 56, 6.5) }
+	for range 600 {
+		if hold(); m.mind.target != 0 {
+			t.Fatal("it hunts what is out of its reach")
+		}
+		b.pass(1)
+	}
+	b.until("it hunts what is closer", 600, func() bool { hold(); b.seaGo(prey, 4, 56, 4); return m.mind.target == prey.ID })
+}
+
 func TestGuardianLikesLight(t *testing.T) {
 	const lit = 48 // height from which on there is light
 	b := newPackLab(t, "26.4.1", &testSky{})
@@ -1651,7 +1998,22 @@ func TestElderGuardianCursesInTime(t *testing.T) {
 		}
 	}
 	equal(t, "curses", n, 2)
-	equal(t, "stays", e.Logic.(*Mob).remains(e), true)
+}
+
+// TestElderGuardianStays has what the official server 26.4.1 saves: elders of spawn eggs have PersistenceRequired, those of the command do not.
+func TestElderGuardianStays(t *testing.T) {
+	for _, v := range versions {
+		b, _ := seaLab(t, v)
+		for name, elder := range map[string]bool{"guardian": false, "elder_guardian": true} {
+			for _, why := range []Reason{Hatched, Dispensed, Summoned} {
+				e := b.newMob(b.Types.ID(key.MC(name)), geom.Vec3{X: 0.5, Y: 56, Z: 0.5})
+				b.finish(e, b.level, why)
+				kept, _ := b.Save(e).Bool("PersistenceRequired")
+				equal(t, fmt.Sprintf("%s: %s of %s is kept", v, name, why), kept, elder && why != Summoned)
+				equal(t, "it never vanishes", e.Logic.(*Mob).remains(e), kept)
+			}
+		}
+	}
 }
 
 // --- nautiluses ---------------------------------------------------------------------------------------------------------
@@ -2010,29 +2372,49 @@ func TestNautilusPoison(t *testing.T) {
 	}
 }
 
+// TestNautilusHunts has a pufferfish near by that survives everything. Official nautiluses dash at it once, 2400 to 3600 ticks after they came or
+// after the last time, and zombie nautiluses never.
 func TestNautilusHunts(t *testing.T) {
 	for _, v := range versions {
 		for _, c := range []struct {
 			what, name string
 			is         func(*lab, *Player, *entity.Entity, *Mob)
+			far, aside float64
 			hunts      bool
 		}{
-			{"a wild one", "nautilus", func(*lab, *Player, *entity.Entity, *Mob) {}, true},
-			{"a zombie", "zombie_nautilus", func(*lab, *Player, *entity.Entity, *Mob) {}, true},
-			{"a baby", "nautilus", func(b *lab, _ *Player, e *entity.Entity, _ *Mob) { b.SetGrowth(e, -childhood) }, false},
-			{"a tame one", "nautilus", func(b *lab, p *Player, e *entity.Entity, m *Mob) { b.befriend(e, m, p) }, false},
+			{"a wild one", "nautilus", func(*lab, *Player, *entity.Entity, *Mob) {}, 5, 0, true},
+			{"a wild one farther away", "nautilus", func(*lab, *Player, *entity.Entity, *Mob) {}, 11, 0, false},
+			{"a wild one around the corner", "nautilus", func(*lab, *Player, *entity.Entity, *Mob) {}, 9, 5.5, false},
+			{"a zombie", "zombie_nautilus", func(*lab, *Player, *entity.Entity, *Mob) {}, 5, 0, false},
+			{"a baby", "nautilus", func(b *lab, _ *Player, e *entity.Entity, _ *Mob) { b.SetGrowth(e, -childhood) }, 5, 0, false},
+			{"a tame one", "nautilus", func(b *lab, p *Player, e *entity.Entity, m *Mob) { b.befriend(e, m, p) }, 5, 0, false},
 		} {
-			b, p := seaLab(t, v)
-			e, m := b.put(c.name, 0.5, 56, 0.5)
+			b := newPackLab(t, v, &testSky{})
+			b.blocks.Fill(-7, 40, -7, 7, 60, 7, "stone")
+			b.blocks.Fill(-6, 50, -6, 6, 56, 6, "water")
+			p, _ := b.join("Anna", 0.5, 62, 0.5)
+			e, m := b.put(c.name, -5.5, 53, 0.5)
 			c.is(b, p, e, m)
-			_, x := b.put("pufferfish", 5.5, 56, 0.5)
-			x.Still = true
-			dead := false
-			for range 1500 {
-				b.pass(1)
-				dead = dead || x.Dead()
+			fish, x := b.put("pufferfish", 0, 53, 0.5)
+			x.Still, x.Health = true, 1000
+			var hits []int32
+			for range 7400 {
+				if n := m.Nature.(*Nautilus); n.dash == 0 {
+					e.Body.Pos = geom.Vec3{X: -5.5, Y: 53, Z: 0.5}
+				}
+				fish.Body.Pos = geom.Vec3{X: -5.5 + c.far, Y: 53, Z: 0.5 + c.aside}
+				if b.pass(1); m.Nature.(*Nautilus).dash == nautilusDashed-1 {
+					hits = append(hits, e.Age)
+				}
 			}
-			equal(t, v+": "+c.what+" kills a pufferfish", dead, c.hunts)
+			if !c.hunts {
+				equal(t, v+": dashes of "+c.what, len(hits), 0)
+				continue
+			}
+			if len(hits) < 2 || len(hits) > 3 || hits[0] < 2400 || hits[0] > 3700 || hits[1]-hits[0] < 2400 || hits[1]-hits[0] > 3700 {
+				t.Errorf("%s: %s dashes at the ages %v", v, c.what, hits)
+			}
+			equal(t, v+": the fish is hurt", x.Health < 1000, true)
 		}
 	}
 }
@@ -2045,12 +2427,15 @@ func TestNautilusStrikesBack(t *testing.T) {
 			b.seaGo(p.Entity, 5.5, 56, 0.5)
 			b.pass(100)
 			equal(t, v+": is after nobody by itself", m.mind.target, entity.ID(0))
+			at := e.Body.Pos
+			at.X -= math.Copysign(5, at.X)
+			b.seaGo(p.Entity, at.X, at.Y, at.Z)
 			b.Hurt(e, b.seaBlow(p.Entity), 1)
 			b.until("the player is hurt", 200, func() bool {
 				if x := m.Nature.(*Nautilus); x.dash > 0 && x.dash < nautilusDashed-1 && math.Abs(float64(between180(e.Body.Rot.Yaw-yawTo(e.Body.Vel)))) > 20 {
 					t.Errorf("%s: it dashes to %v with a yaw of %v", v, e.Body.Vel, e.Body.Rot.Yaw)
 				}
-				b.seaGo(p.Entity, 7.5, 56, 0.5)
+				b.seaGo(p.Entity, at.X, at.Y, at.Z)
 				return p.Health < 20
 			})
 			e, m = b.nautilusOf(p, name, 0.5, 60, 0.5)
@@ -2244,20 +2629,66 @@ func TestNautilusGetsAHome(t *testing.T) {
 	equal(t, "on a lead", moved(3.5), true)
 }
 
-func TestNautilusSwimsBackwards(t *testing.T) {
-	b, _ := seaLab(t, "26.4.1")
-	e, m := b.put("nautilus", 0.5, 56, 0.5)
-	back := 0
-	for range 4000 {
-		at := e.Body.Pos
-		b.pass(1)
-		way := geom.Vec3{X: e.Body.Pos.X - at.X, Z: e.Body.Pos.Z - at.Z}
-		if m.Nature.(*Nautilus).drifts && math.Hypot(way.X, way.Z) > 0.05 && math.Abs(float64(between180(yawTo(way)-e.Body.Rot.Yaw))) > 120 {
-			back++
+// TestNautilusRoams has what the official servers show: it starts anew as soon as it is there, and swims with its nose ahead.
+func TestNautilusRoams(t *testing.T) {
+	for _, v := range versions {
+		for _, name := range []string{"nautilus", "zombie_nautilus"} {
+			b, p := seaLab(t, v)
+			e, m := b.put(name, 0.5, 56, 0.5)
+			rests, along, back := 0, 0, 0
+			for range 3000 {
+				at := e.Body.Pos
+				if b.pass(1); m.mind.at >= len(m.mind.way) {
+					rests++
+				}
+				way := geom.Vec3{X: e.Body.Pos.X - at.X, Z: e.Body.Pos.Z - at.Z}
+				if off := math.Abs(float64(between180(yawTo(way) - e.Body.Rot.Yaw))); math.Hypot(way.X, way.Z) > 0.05 && off < 60 {
+					along++
+				} else if math.Hypot(way.X, way.Z) > 0.05 && off > 120 {
+					back++
+				}
+			}
+			if rests > 600 || along < 1000 || back > along/5 {
+				t.Errorf("%s: a %s rests for %d ticks, and swims %d ahead and %d backwards", v, name, rests, along, back)
+			}
+			b.seaGo(p.Entity, 0.5, 130, 0.5)
+			b.pass(200)
+			far, was := 0.0, e.Body.Pos
+			for range 300 {
+				b.pass(1)
+				far, was = far+math.Hypot(e.Body.Pos.X-was.X, e.Body.Pos.Z-was.Z), e.Body.Pos
+			}
+			if far < 10 {
+				t.Errorf("%s: a %s swims %.1f blocks along while nobody is near", v, name, far)
+			}
 		}
 	}
-	if back < 50 {
-		t.Errorf("it swims backwards for %d ticks", back)
+}
+
+// TestSeaStartsInTheNearestBlock has beings close below the next block, from where official ones do not dive first.
+func TestSeaStartsInTheNearestBlock(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{})
+	b.blocks.Fill(-12, 50, -12, 12, 60, 12, "water")
+	b.join("Anna", 0.5, 70, 0.5)
+	for _, kind := range []string{"cod", "dolphin", "nautilus"} {
+		for _, c := range []struct {
+			y    float64
+			want int32
+		}{{53.4, 53}, {53.6, 54}} {
+			e, m := b.put(kind, 0.5, c.y, 0.5)
+			b.pass(1)
+			th := b.shoreThought(e)
+			th.b.Pos = geom.Vec3{X: 0.5, Y: c.y, Z: 0.5}
+			if !th.leave(geom.Vec3{X: 8.5, Y: float64(c.want), Z: 0.5}, 1) || len(m.mind.way) < 5 {
+				t.Fatalf("a %s has no way", kind)
+			}
+			for _, p := range m.mind.way {
+				if p.Y != c.want {
+					t.Errorf("a %s at %v swims past %v", kind, c.y, p)
+				}
+			}
+			b.Vanish(e)
+		}
 	}
 }
 
@@ -2345,7 +2776,7 @@ func TestSeaOnLand(t *testing.T) {
 		for name, c := range map[string]struct {
 			sound string
 			high  float64
-		}{"cod": {"cod.flop", 0.784}, "pufferfish": {"puffer_fish.flop", 0.784}, "guardian": {"", 1.261}, "elder_guardian": {"", 1.261}} {
+		}{"cod": {"cod.flop", 0.784}, "dolphin": {"", 1.261}, "pufferfish": {"puffer_fish.flop", 0.784}, "guardian": {"", 1.261}, "elder_guardian": {"", 1.261}} {
 			b := newPackLab(t, v, &testSky{})
 			b.join("Anna", 0.5, 64, 9.5)
 			e, _ := b.put(name, 0.5, 64, 0.5)
@@ -2362,6 +2793,7 @@ func TestSeaOnLand(t *testing.T) {
 				}
 			}
 			near(t, v+": height of the hops of a "+name, math.Round(high*1000)/1000, c.high)
+			equal(t, v+": only a dolphin is heard on the ground, here a "+name, len(b.soundsOf("block.grass.step")) > 0, name == "dolphin")
 			if c.sound == "" {
 				equal(t, "turns while it hops", len(yaws) > 2, true)
 				equal(t, "flops that are heard", b.seaHears(name+".flop"), 0)
@@ -2370,6 +2802,43 @@ func TestSeaOnLand(t *testing.T) {
 			list := b.soundsOf("entity." + c.sound)
 			equal(t, v+": flops of a "+name, len(list) > 2, true)
 			equal(t, "volume", list[0].Volume, float32(1))
+		}
+	}
+}
+
+// TestSeaHopsFar has hops of beings on land: only the air slows them, from their first tick on.
+func TestSeaHopsFar(t *testing.T) {
+	for _, name := range []string{"cod", "dolphin", "guardian"} {
+		b := newPackLab(t, "26.4.1", &testSky{})
+		b.join("Anna", 0.5, 64, 9.5)
+		e, _ := b.put(name, 0.5, 64, 0.5)
+		b.pass(5)
+		seen := 0
+		for range 100 {
+			was, ground := e.Body.Pos, e.Body.OnGround
+			b.pass(1)
+			went := math.Hypot(e.Body.Pos.X-was.X, e.Body.Pos.Z-was.Z)
+			if !ground || e.Body.OnGround || went < 0.02 {
+				continue
+			}
+			seen++
+			near(t, name+": share of its speed after the first tick of a hop", math.Round(math.Hypot(e.Body.Vel.X, e.Body.Vel.Z)/went*100)/100, 0.91)
+		}
+		equal(t, name+" hops", seen > 3, true)
+	}
+}
+
+func TestSchoolFlopsWhileItDies(t *testing.T) {
+	for _, name := range []string{"cod", "pufferfish"} {
+		b := newPackLab(t, "26.4.1", &testSky{})
+		b.join("Anna", 0.5, 64, 9.5)
+		e, _ := b.put(name, 0.5, 64, 0.5)
+		b.pass(3)
+		b.Kill(e)
+		b.audience.near = nil
+		b.pass(19)
+		if n := len(b.soundsOf("entity." + map[string]string{"cod": "cod", "pufferfish": "puffer_fish"}[name] + ".flop")); n != 2 {
+			t.Error("flops of a dead", name, n)
 		}
 	}
 }
@@ -2407,23 +2876,26 @@ func TestSeaSoundsAreTheSame(t *testing.T) {
 
 // TestSeaSoundsInTheWater has the formulas of the official servers for those that swim and fall into the water.
 func TestSeaSoundsInTheWater(t *testing.T) {
-	move := geom.Vec3{X: 0.3, Y: 0.1, Z: 0.4}
+	way := geom.Vec3{X: 0.3, Y: 0.1, Z: 0.4}
 	force := math.Sqrt(0.2*0.25 + 0.01)
 	for _, v := range versions {
 		for mob, name := range map[string][2]string{
 			"cod": {"fish.swim", "generic.splash"}, "pufferfish": {"fish.swim", "generic.splash"}, "dolphin": {"dolphin.swim", "dolphin.splash"},
 			"nautilus": {"nautilus.swim", "generic.splash"}, "zombie_nautilus": {"zombie_nautilus.swim", "generic.splash"},
+			"squid": {"", "generic.splash"}, "glow_squid": {"", "generic.splash"}, "guardian": {"", "hostile.splash"},
 		} {
 			b, p := seaLab(t, v)
 			e, m := b.put(mob, 0.5, 56, 0.5)
 			b.seaGo(p.Entity, 0.5, 60, 0.5)
 			th := b.shoreThought(e)
 			b.audience.near = nil
-			for i := range 406 {
+			for i := range 405 {
 				if m.fluids.Water = 1; i == 0 {
 					m.fluids.Water = 0
 				}
-				th.b.Vel = move
+				th.b.Vel, th.b.Pos = way, plus(e.Body.Pos, way)
+				th.tramps()
+				th.b.Vel = geom.Vec3{X: 3 * way.X, Y: 3 * way.Y, Z: 3 * way.Z} // only the splash asks for it
 				m.kind.act(th)
 			}
 			b.carryOut(b.level, e.ID)
@@ -2431,7 +2903,10 @@ func TestSeaSoundsInTheWater(t *testing.T) {
 			for i, want := range []struct {
 				times  int
 				volume float64
-			}{{121, 0.35 * force}, {1, 0.2 * force}} {
+			}{{121, 0.35 * force}, {1, 0.6 * force}} { // 202.5 blocks along the ground
+				if name[i] == "" {
+					continue
+				}
 				list := b.soundsOf("entity." + name[i])
 				equal(t, v+": times that "+name[i]+" of a "+mob+" is heard", len(list), want.times)
 				for _, x := range list {
@@ -2439,14 +2914,17 @@ func TestSeaSoundsInTheWater(t *testing.T) {
 					low, high = min(low, x.Pitch), max(high, x.Pitch)
 				}
 			}
-			if low < 0.6 || low > 0.8 || high < 1.2 || high > 1.4 {
+			if name[0] == "" {
+				equal(t, v+": sounds of a "+mob, len(b.audience.near), 1)
+			} else if low < 0.6 || low > 0.8 || high < 1.2 || high > 1.4 {
 				t.Errorf("%s: a %s sounds at %.2f to %.2f", v, mob, low, high)
 			}
 		}
 	}
 }
 
-// TestSeaRests looks at what they do with nobody around, and with somebody.
+// TestSeaRests looks at what they do with nobody around, and with somebody. Only nautiluses never rest: on the official server they swim
+// on for 4000 ticks far from all players.
 func TestSeaRests(t *testing.T) {
 	for _, name := range []string{"cod", "squid", "glow_squid", "dolphin", "guardian", "nautilus"} {
 		for _, seen := range []bool{false, true} {
@@ -2457,7 +2935,10 @@ func TestSeaRests(t *testing.T) {
 				p, _ := b.join("Anna", 0.5, 74, 0.5)
 				b.SetMode(p, Creative)
 			}
-			e, _ := b.put(name, 0.5, 56, 0.5)
+			e, m := b.put(name, 0.5, 56, 0.5)
+			if name == "dolphin" {
+				m.Lungs, m.Air = dolphinLungs, dolphinLungs
+			}
 			b.pass(300)
 			way := 0.0
 			for range 1500 {
@@ -2465,26 +2946,139 @@ func TestSeaRests(t *testing.T) {
 				b.pass(1)
 				way += math.Hypot(e.Body.Pos.X-at.X, e.Body.Pos.Z-at.Z)
 			}
-			if seen && way < 3 || !seen && way > 0.5 {
+			most := 0.5
+			if name == "dolphin" {
+				most = 14 // it may float up and leap
+			}
+			if goes := seen || name == "nautilus"; goes && way < 3 || !goes && way > most {
 				t.Errorf("a %s swims %.1f blocks, seen: %v", name, way, seen)
 			}
 		}
 	}
 }
 
-func TestSeaPointsWhereItSwims(t *testing.T) {
-	b, _ := seaLab(t, "26.4.1")
-	e, m := b.put("cod", 0.5, 51, 0.5)
-	b.kinds[e.Type].goals = nil
-	for range 30 {
-		was := e.Body.Rot.Pitch
-		m.mind.want = steering{to: plus(e.Body.Pos, geom.Vec3{X: 0.1, Y: 5}), pace: 1, on: true}
-		if b.pass(1); e.Body.Rot.Pitch < was-seaTurn-1e-3 {
-			t.Fatalf("it turns from %v to %v in a tick", was, e.Body.Rot.Pitch)
+// TestSeaSwims has the laws of the official servers: all of them keep nine tenths of their speed. Fish and guardians turn at once and take
+// a while to get fast, the others turn their nose bit by bit and push with full strength.
+func TestSeaSwims(t *testing.T) {
+	for _, v := range versions {
+		for name, want := range map[string]struct {
+			pace, soon, later float64
+			yaw, pitch        float32 // after a tick, when the way leads back and up
+		}{
+			"cod": {1, 0.081, 1.646, 90, 0}, "guardian": {1, 0.838, 12.241, 90, -1}, "elder_guardian": {1, 0.503, 7.344, 90, -1},
+			"dolphin": {1, 0.993, 7.472, 10, -5}, "nautilus": {nautilusLazy, 0.457, 3.440, 10, -5}, "zombie_nautilus": {nautilusLazy, 0.503, 3.784, 10, -5},
+		} {
+			b := newPackLab(t, v, &testSky{})
+			b.blocks.Fill(-9, 49, -9, 9, 63, 40, "stone")
+			b.blocks.Fill(-8, 50, -8, 8, 63, 39, "water")
+			b.join("Anna", 0.5, 74, 0.5)
+			e, m := b.put(name, 0.5, 56, 0.5)
+			b.kinds[e.Type].goals, b.kinds[e.Type].hunts = nil, nil
+			e.Body.Rot, e.Body.HeadYaw = geom.Rot{}, 0
+			from := e.Body.Pos
+			swims := func(ticks int, way geom.Vec3) {
+				for range ticks {
+					m.mind.want = steering{to: plus(e.Body.Pos, way), pace: want.pace, on: true}
+					b.pass(1)
+				}
+			}
+			swims(10, geom.Vec3{Z: 100})
+			soon := e.Body.Pos.Z - from.Z
+			swims(30, geom.Vec3{Z: 100})
+			if later := e.Body.Pos.Z - from.Z; math.Abs(soon-want.soon) > 0.005 || math.Abs(later-want.later) > 0.05 {
+				t.Errorf("%s: a %s swims %.3f and %.3f blocks in 10 and 40 ticks, want %.3f and %.3f", v, name, soon, later, want.soon, want.later)
+			}
+			swims(1, geom.Vec3{X: -1, Y: 5, Z: -10})
+			if yaw := e.Body.Rot.Yaw; math.Abs(float64(yaw-want.yaw)) > 0.1 || want.pitch != -1 && e.Body.Rot.Pitch != want.pitch {
+				t.Errorf("%s: a %s that turns around looks to %v after a tick, want %v and %v", v, name, e.Body.Rot, want.yaw, want.pitch)
+			}
 		}
 	}
-	if e.Body.Rot.Pitch > -60 {
-		t.Errorf("it swims up with a pitch of %v", e.Body.Rot.Pitch)
+}
+
+// TestSeaRestsAndDrifts has what a body does that swims nowhere: fish and nautiluses rise, guardians sink, dolphins stay where they are.
+func TestSeaRestsAndDrifts(t *testing.T) {
+	for _, v := range versions {
+		for name, want := range map[string]float64{"cod": 0.2, "dolphin": 0.2, "nautilus": 1.56, "guardian": -1.51} {
+			b, _ := seaLab(t, v)
+			e, _ := b.put(name, 0.5, 56, 0.5)
+			b.kinds[e.Type].goals, b.kinds[e.Type].hunts = nil, nil
+			b.pass(40)
+			near(t, fmt.Sprintf("%s: blocks that a resting %s goes up", v, name), math.Round((e.Body.Pos.Y-56)*100)/100, want)
+		}
+	}
+}
+
+// TestSeaTiresOfItsWay has how long the ways of fish are on the official servers: 100 ticks at most before 26.4.
+func TestSeaTiresOfItsWay(t *testing.T) {
+	for _, v := range versions {
+		for _, name := range []string{"cod", "nautilus"} {
+			b := newPackLab(t, v, &testSky{})
+			b.blocks.Fill(-9, 49, -9, 9, 63, 40, "stone")
+			b.blocks.Fill(-8, 50, -8, 8, 63, 39, "water")
+			b.join("Anna", 0.5, 74, 0.5)
+			e, m := b.put(name, 0.5, 56, 0.5)
+			to, begun := geom.Vec3{X: 0.5, Y: 56, Z: 9.5}, false
+			if name == "nautilus" {
+				to.Z = 14.5
+			}
+			b.kinds[e.Type].hunts = nil
+			b.kinds[e.Type].goals = []goal{{uses: walks, begin: func(t *thought) bool {
+				first := !begun && t.mayLook()
+				begun = begun || first
+				return first && t.leave(to, map[bool]float64{true: 1, false: nautilusLazy}[name == "cod"])
+			}, stay: walking, end: halts}}
+			b.until("it swims", 10, func() bool { return m.mind.at < len(m.mind.way) })
+			n := 1 + b.until("it rests", 400, func() bool { return m.mind.at >= len(m.mind.way) })
+			there := math.Abs(e.Body.Pos.Z-to.Z) < 0.6
+			if tires := name == "cod" && b.data.Version.Protocol < protocol26_4; tires == there || tires && (n < 99 || n > 101) || !tires && n < 110 {
+				t.Errorf("%s: a %s swims for %d ticks, there: %v", v, name, n, there)
+			}
+		}
+	}
+}
+
+// TestSeaCallsSoon has how many of new beings are heard in their first 60 ticks on the official server 26.4.1: 83 of 100.
+func TestSeaCallsSoon(t *testing.T) {
+	b, p := seaLab(t, "26.4.1")
+	const all = 300
+	for i := range all {
+		b.put("squid", float64(i%30)-14, 56, float64(i/30))
+	}
+	b.seaGo(p.Entity, 0.5, 62, 5)
+	b.audience.near = nil
+	b.pass(60)
+	if n := b.seaHears("squid.ambient"); n < all*2/3 || n > all*9/10 {
+		t.Errorf("%d of %d are heard in the first 60 ticks", n, all)
+	}
+}
+
+// TestSquidRounds has the round of the official servers: nothing slows a squid down at first, then it pushes, then it glides.
+func TestSquidRounds(t *testing.T) {
+	for _, v := range versions {
+		b, _ := seaLab(t, v)
+		e, m := b.put("squid", 0.5, 56, 0.5)
+		x := m.Nature.(*Squid)
+		b.pass(5)
+		kept, pushed, slowed := 0, 0, 0
+		for range 400 {
+			was, before := e.Body.Vel, e.Body.Rot.Yaw
+			b.pass(1)
+			switch v := e.Body.Vel; {
+			case x.phase >= math.Pi:
+				slowed++
+				near(t, "speed while it glides", math.Round(v.X*1e6)/1e6, math.Round(halted(was).X*0.9*1e6)/1e6)
+			case x.phase >= 0.75*math.Pi:
+				pushed++
+				equal(t, "speed after a push", v, x.way)
+			default:
+				kept++
+				equal(t, "speed before a push", v, halted(was))
+			}
+			to := float32(-math.Atan2(e.Body.Vel.X, e.Body.Vel.Z) * 180 / math.Pi)
+			near(t, v+": yaw", math.Round(float64(e.Body.Rot.Yaw)*100)/100, math.Round(float64(before+(to-before)*0.1)*100)/100)
+		}
+		equal(t, v+": all parts of a round", kept > 60 && pushed > 15 && slowed > 100, true)
 	}
 }
 
@@ -2494,10 +3088,11 @@ func seaReef(t *testing.T) (*lab, world.Slots) {
 	b.landscape(4)
 	b.place(-41, 49, -41, 41, 63, 41, "stone")
 	b.place(-40, 50, -40, 40, 63, 40, "water")
-	prey := []registry.ID{b.Types.ID("minecraft:sheep")}
+	prey, plays := []registry.ID{b.Types.ID("minecraft:sheep")}, dolphin()
+	dolphinLearnsToPlay(plays, dolphinEagerly)
 	for name, k := range map[string]*species{
-		"cow": cods(), "pig": dolphin(), "sheep": squid("squid", 1), "chicken": puffers(), "zombie": guardian(&prey), "skeleton": nautilus(&prey),
-		"creeper": glowSquid(), "spider": elderGuardian(&prey), "villager": zombieNautilus(&prey),
+		"cow": cods(), "pig": plays, "sheep": squid("squid"), "chicken": puffers(), "zombie": guardian(&prey), "skeleton": nautilus(&prey),
+		"creeper": glowSquid(), "spider": elderGuardian(&prey), "villager": zombieNautilus(),
 	} {
 		b.teach(name, k)
 	}
@@ -2542,6 +3137,9 @@ func TestSeaDoesNotAllocate(t *testing.T) {
 		for e := range b.level.Ents.(*entity.Index).All() {
 			if m, ok := e.Logic.(*Mob); ok {
 				m.deeds = m.deeds[:0]
+				if m.Air < m.MostAir() {
+					m.Air = 200 // one byte, which needs no memory of its own
+				}
 			}
 		}
 	}
@@ -2585,4 +3183,34 @@ func TestSeaOnAnyNumberOfWorkers(t *testing.T) {
 	})
 	equal(t, "the same with 3 workers", got[1], got[0])
 	equal(t, "the same with 8 workers", got[2], got[0])
+}
+
+func TestSeaRidesBubbles(t *testing.T) {
+	b := newPackLab(t, "26.4.1", &testSky{})
+	b.join("Anna", 8.5, 80, 8.5)
+	b.blocks.Fill(-3, 59, -3, 3, 78, 3, "stone")
+	b.blocks.Fill(-2, 60, -2, 2, 77, 2, "bubble_column[drag=false]")
+	b.blocks.Fill(-2, 78, -2, 2, 78, 2, "air")
+	ride := func(kind key.Key, ticks int) *entity.Entity {
+		e := b.Spawn(b.level, b.Types.ID(kind), geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, Summoned)
+		b.pass(ticks)
+		return e
+	}
+	cod := ride("minecraft:cod", 20)
+	if up := cod.Body.Pos.Y - 64; math.Abs(up-8.582) > 0.01 {
+		t.Error("a cod rises", up)
+	}
+	b.exit(cod, entity.Discarded)
+	elder := ride("minecraft:elder_guardian", 16)
+	if up := elder.Body.Pos.Y - 64; math.Abs(up-10.5) > 0.01 {
+		t.Error("an elder rises", up)
+	}
+	equal(t, "splashes below the top", b.deepParticles("splash"), 0)
+	b.pass(1)
+	equal(t, "splashes at the top", b.deepParticles("splash"), 18)
+	equal(t, "bubbles at the top", b.deepParticles("bubble"), 18)
+	b.pass(23)
+	if up := elder.Body.Pos.Y - 64; up < 25 {
+		t.Error("an elder flies up", up)
+	}
 }

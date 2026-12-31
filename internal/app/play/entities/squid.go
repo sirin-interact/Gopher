@@ -12,22 +12,29 @@ import (
 )
 
 const (
+	squidLoud   = 0.4
 	squidSlow   = 0.1 // least and spread of how far a push gets in a tick
 	squidFast   = 0.2
 	squidTurns  = 50 // ticks between two directions, on average
 	squidRenews = 10 // one of so many rounds changes its pace
 	squidSide   = 0.2
 	squidUp     = 0.1
-	squidGlides = 0.9 // share of its speed that is left after a tick
-	squidStarts = 0.3 // share of the way to its speed that a push gets it in a tick
-	squidIdle   = 100 // ticks without a player
+	squidGlides = 0.9            // share of its speed that is left after a tick
+	squidHolds  = 0.75 * math.Pi // from here to the middle of a round it pushes, before that nothing slows it down
+	squidTurn   = 0.1            // share of what is missing that its body turns in a tick
+	squidIdle   = 100            // ticks without a player
 
-	squidInk    = 30
-	squidInkFar = 32   // blocks from which one sees ink
-	squidRise   = 0.08 // blocks per tick after a hit
-	squidRises  = 5    // ticks
-	squidFlight = 10.0 // blocks around whoever hurt it that it leaves
-	squidFears  = 100  // ticks
+	squidInk      = 30  // drops
+	squidInkFar   = 32  // blocks from which one sees them
+	squidInkUp    = 0.5 // blocks above its feet, and one behind it, where they come from
+	squidInkLeast = 0.3 // how far they go
+	squidInkMore  = 2.0
+	squidInkSide  = 0.4  // and as a share of that to each side
+	squidFlight   = 10.0 // blocks around whoever hurt it that it leaves
+	squidFears    = 100  // ticks
+	squidNear     = 5.0  // blocks up to which it is in full haste
+	squidHaste    = 3.0
+	squidFear     = 20.0
 
 	glowSquidTop  = 30
 	glowSquidDark = 100 // ticks after a hit
@@ -40,8 +47,12 @@ type Squid struct {
 
 	phase, step float64 // of a round of pushing and gliding, up to 2 pi
 	way         geom.Vec3
-	rises       int32
+	leans, led  lean // in this tick and in the one before
+	seaDips
 }
+
+// lean is how the body of a squid lies in the water, in degrees. Without any tilt it swims straight up.
+type lean struct{ yaw, tilt float64 }
 
 func (x *Squid) load(_ *Entities, _ *entity.Entity, c *nbt.Compound) {
 	x.Dark = number(c, "DarkTicksRemaining", 0)
@@ -55,9 +66,9 @@ func (x *Squid) show(s *Entities, e *entity.Entity) {
 	s.mark(e, "GlowSquid", "DATA_DARK_TICKS_REMAINING", x.Dark)
 }
 
-func squid(voice string, loud float32) *species {
+func squid(voice string) *species {
 	return &species{
-		voice: voice, loud: loud, calls: 120, worth: 1, heels: -1, nature: func() nature { return &Squid{} },
+		voice: voice, loud: squidLoud, calls: 120, worth: 1, heels: -1, nature: func() nature { return &Squid{} }, act: squidActs,
 		hooks: hooks{
 			roams: swims, airs: dries, moves: squidMoves, spawns: seaUsual,
 			born:    func(s *Entities, e *entity.Entity, _ *Mob, b *birth) { s.farmLitter(e, b) },
@@ -67,7 +78,7 @@ func squid(voice string, loud float32) *species {
 }
 
 func glowSquid() *species {
-	k := squid("glow_squid", 1)
+	k := squid("glow_squid")
 	inks := squidInks("minecraft:glow_squid_ink")
 	k.wounded = func(s *Entities, e *entity.Entity, m *Mob, h *Hit) {
 		inks(s, e, m, h)
@@ -76,6 +87,7 @@ func glowSquid() *species {
 		x.show(s, e)
 	}
 	k.act = func(t *thought) {
+		squidActs(t)
 		x := t.m.Nature.(*Squid)
 		if x.Dark <= 0 {
 			return
@@ -91,11 +103,17 @@ func glowSquid() *species {
 	return k
 }
 
+func squidActs(t *thought) { t.m.Nature.(*Squid).dips(t, seaSplash) }
+
 func glowSquidShines(s *Entities, e *entity.Entity, m *Mob, _ *deed) { m.Nature.(*Squid).show(s, e) }
 
 // squidMoves lets a squid drift in pushes. On land it lies still, whoever hits it.
 func squidMoves(t *thought, _ gait) bool {
 	m, b, x := t.m, t.b, t.m.Nature.(*Squid)
+	idle := t.sleeps || m.Dull || m.mind.rule.lame()
+	if !idle {
+		x.turns(t)
+	}
 	if m.fluids.Water <= 0 {
 		if t.w.room.leadOf(t.e) == nil {
 			b.Vel.X, b.Vel.Z = 0, 0
@@ -103,33 +121,26 @@ func squidMoves(t *thought, _ gait) bool {
 		return t.stride(gait{}, &t.drift)
 	}
 	m.Fallen = 0
-	idle := t.sleeps || m.mind.rule.lame()
-	if !idle {
-		x.turns(t)
-	}
-	if x.phase < math.Pi && !m.Dead() && !idle {
-		push := func(now, want float64) float64 { return now + (want-now)*squidStarts }
-		b.Vel = geom.Vec3{X: push(b.Vel.X, x.way.X), Y: push(b.Vel.Y, x.way.Y), Z: push(b.Vel.Z, x.way.Z)}
-	} else {
-		b.Vel = overlay(b.Vel, squidGlides, squidGlides, squidGlides)
-	}
-	if x.rises > 0 {
-		x.rises--
-		b.Vel.Y = squidRise
-	}
-	b.Vel.Y = min(b.Vel.Y, m.fluids.Water-surfaceSlip)
 	traits := entity.Traits{Stance: t.w.s.feet(t.e, &m.Living), Drag: float32(airDrag), Living: true}
 	if !t.step(&t.drift, &traits, false) {
 		return false
 	}
-	t.seaTurns(x.way, seaTurn)
+	if idle || m.Dead() || x.phase >= math.Pi {
+		b.Vel = overlay(b.Vel, squidGlides, squidGlides, squidGlides)
+	} else if x.phase >= squidHolds {
+		b.Vel = x.way
+	}
+	b.Rot = geom.Rot{Yaw: b.Rot.Yaw + (float32(-math.Atan2(b.Vel.X, b.Vel.Z)*180/math.Pi)-b.Rot.Yaw)*squidTurn}
+	tilt := math.Atan2(math.Hypot(b.Vel.X, b.Vel.Z), b.Vel.Y) * 180 / math.Pi
+	x.led, x.leans = x.leans, lean{float64(b.Rot.Yaw), x.leans.tilt + (tilt-x.leans.tilt)*squidTurn}
+	b.HeadYaw = b.Rot.Yaw + min(max(between180(b.HeadYaw-b.Rot.Yaw), -mostHeadTurn), mostHeadTurn)
 	return true
 }
 
 // turns goes on with the round of a squid and picks where it swims.
 func (x *Squid) turns(t *thought) {
 	d := &t.m.mind.dice
-	if t.m.Dead() || t.m.Still || t.m.Dull {
+	if t.m.Dead() {
 		x.way = geom.Vec3{}
 		return
 	}
@@ -165,29 +176,37 @@ func (t *thought) squidFlees() (geom.Vec3, bool) {
 	if o == nil {
 		return geom.Vec3{}, false
 	}
-	d := geom.Vec3{X: t.b.Pos.X - o.Body.Pos.X, Y: t.b.Pos.Y - o.Body.Pos.Y, Z: t.b.Pos.Z - o.Body.Pos.Z}
-	far := math.Sqrt(d.X*d.X + d.Y*d.Y + d.Z*d.Z)
-	if far > squidFlight || far < boxMargin {
+	far := math.Sqrt(between(t.b.Pos, o.Body.Pos))
+	if far >= squidFlight {
 		return geom.Vec3{}, false
 	}
-	return geom.Vec3{X: d.X / far * squidSide, Y: d.Y / far * squidUp, Z: d.Z / far * squidSide}, true
+	pace := (squidHaste - max(far-squidNear, 0)/squidNear) / squidFear
+	return geom.Vec3{X: (t.b.Pos.X - o.Body.Pos.X) * pace, Z: (t.b.Pos.Z - o.Body.Pos.Z) * pace}, true
 }
 
 func squidPulses(s *Entities, e *entity.Entity, _ *Mob, _ *deed) { s.emit(e, "SQUID_ANIM_SYNCH") }
 
-// squidInks lets a squid that is hurt in the water squirt ink behind it. It is a wounded hook.
+// squidInks lets a squid that somebody hurts in the water squirt ink behind it. It is a wounded hook.
 func squidInks(ink key.Key) func(*Entities, *entity.Entity, *Mob, *Hit) {
-	return func(s *Entities, e *entity.Entity, m *Mob, _ *Hit) {
-		if m.fluids.Water <= 0 {
+	return func(s *Entities, e *entity.Entity, m *Mob, h *Hit) {
+		if m.fluids.Water <= 0 || h.By == nil {
 			return
 		}
-		sin, cos := math.Sincos(float64(e.Body.Rot.Yaw) * math.Pi / 180)
-		half := float64(e.Body.Size.Width) / 2
-		at := plus(e.Body.Pos, geom.Vec3{X: sin * half, Y: float64(e.Body.Size.Height) / 2, Z: -cos * half})
-		m.Nature.(*Squid).rises = squidRises
 		s.call(e, "squirt")
-		s.env.Audience.Near(s.Level(e), at, squidInkFar, nil, &out.Particles{
-			Type: s.data.ID("minecraft:particle_type", ink), At: at, Spread: [3]float32{0.2, 0.2, 0.2}, Speed: 0.1, Count: squidInk,
-		})
+		x := m.Nature.(*Squid)
+		sin, cos := math.Sincos(x.led.yaw * math.Pi / 180)
+		tilts, up := math.Sincos(x.led.tilt * math.Pi / 180)
+		back := geom.Vec3{X: tilts * sin, Y: -up, Z: -tilts * cos}
+		side, over := geom.Vec3{X: cos, Z: sin}, geom.Vec3{X: up * sin, Y: tilts, Z: -up * cos}
+		at := plus(e.Body.Pos, geom.Vec3{X: back.X, Y: back.Y + squidInkUp, Z: back.Z})
+		for range squidInk {
+			far := squidInkLeast + s.rand.Float64()*squidInkMore
+			a, b := (2*s.rand.Float64()-1)*squidInkSide, (2*s.rand.Float64()-1)*squidInkSide
+			way := func(back, side, over float64) float32 { return float32((back + a*side + b*over) * far) }
+			s.env.Audience.Near(s.Level(e), at, squidInkFar, nil, &out.Particles{
+				Type: s.data.ID("minecraft:particle_type", ink), At: at, Speed: 0.1,
+				Spread: [3]float32{way(back.X, side.X, over.X), way(back.Y, side.Y, over.Y), way(back.Z, side.Z, over.Z)},
+			})
+		}
 	}
 }

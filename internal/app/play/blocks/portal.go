@@ -180,7 +180,7 @@ const portalLeaks = 2000 // one random tick in so many lets somebody out, for ea
 
 // randomPortal lets a zombified piglin out at the foot of a portal.
 func randomPortal(l *level, p pos, s state) {
-	if !l.leaks || l.settings.TightPortals || l.b.rand.IntN(portalLeaks) >= int(l.b.env.Rules.Difficulty(l.Level)) || !l.flag("minecraft:spawn_mobs") || !l.flag("minecraft:spawn_monsters") {
+	if l.settings.TightPortals || l.b.rand.IntN(portalLeaks) >= int(l.b.env.Rules.Difficulty(l.Level)) || !l.grants(l.b.says.portals, p) || !l.flag("minecraft:spawn_mobs") || !l.flag("minecraft:spawn_monsters") {
 		return
 	}
 	for l.kind(l.get(p)) == l.kind(s) {

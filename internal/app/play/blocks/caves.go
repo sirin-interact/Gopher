@@ -159,7 +159,7 @@ func (l *level) meltsIcicle(p pos, s state) bool {
 	if behind := l.get(block.Next(p, block.Opposite(face(t.Get(s, block.Vertical))))); l.kind(behind) != l.kind(s) {
 		return false
 	}
-	return l.hot || l.lamp(p) >= thaws || t.In(l.get(block.Far(p, geom.Down, 1)), l.b.tags.MeltsIcicles) || t.In(l.get(block.Far(p, geom.Down, 2)), l.b.tags.MeltsIcicles)
+	return l.hot(p) || l.lamp(p) >= thaws || t.In(l.get(block.Far(p, geom.Down, 1)), l.b.tags.MeltsIcicles) || t.In(l.get(block.Far(p, geom.Down, 2)), l.b.tags.MeltsIcicles)
 }
 
 func shapeIcicle(l *level, p pos, s state, side face, beside state) state {

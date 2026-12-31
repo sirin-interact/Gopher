@@ -37,7 +37,10 @@ func farmLab(t *testing.T, run func(t *testing.T, b *lab)) {
 }
 
 // farmLand gives a lab a world of chunks with grass at the height of 64.
-func (b *lab) farmLand(radius int32) world.Slots {
+func (b *lab) farmLand(radius int32) world.Slots { return b.landOf("minecraft:overworld", 0, radius) }
+
+// landOf is farmLand for any dimension.
+func (b *lab) landOf(name key.Key, index int16, radius int32) world.Slots {
 	b.t.Helper()
 	arena, err := offheap.New[world.Class, world.Ref](64<<20, nil)
 	if err != nil {
@@ -48,7 +51,7 @@ func (b *lab) farmLand(radius int32) world.Slots {
 	if err != nil {
 		b.t.Fatal(err)
 	}
-	dim := &world.Dimension{Key: "minecraft:overworld", MinY: -64, Sections: 24, SkyLight: true}
+	dim := &world.Dimension{Key: name, Type: b.data.ID("minecraft:dimension_type", name), MinY: -64, Sections: 24, SkyLight: name == "minecraft:overworld"}
 	if err := dim.Bind(arena, states); err != nil {
 		b.t.Fatal(err)
 	}
@@ -60,8 +63,9 @@ func (b *lab) farmLand(radius int32) world.Slots {
 			}
 		}
 	}
-	b.level = &tick.Level{Dim: dim, Blocks: w}
+	b.level = &tick.Level{Index: index, Dim: dim, Blocks: w}
 	b.AddLevel(b.level)
+	b.landArrives()
 	side := radius * 16
 	b.place(-side, 63, -side, side-1, 63, side-1, "grass_block")
 	b.light(64)

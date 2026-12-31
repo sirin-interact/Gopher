@@ -491,6 +491,33 @@ class PortTest {
     }
 
     @Test
+    void outboundChatKeepsServerReadsCurrent() throws Exception {
+        start(0);
+        AsyncPort async = new AsyncPort(core.region, hostAsync, event -> { }, () -> { }, IGNORED);
+        try {
+            Core channel = through(async.open());
+            long before = async.changes();
+            for (int player = 1; player <= 8; player++) {
+                channel.playerMessage(player, new byte[] {(byte) player}, player % 2 == 0);
+                In in = core.async.read();
+                assertEquals(Layout.ONEWAY, core.async.kind);
+                assertEquals(122, core.async.method);
+                assertEquals(player, in.i32());
+                assertEquals(player, in.bytes()[0]);
+                assertEquals(player % 2 == 0, in.bool());
+            }
+            assertEquals(before, async.changes(), "delivery does not change the world");
+
+            channel.invFree(17);
+            In in = core.async.read();
+            assertEquals(17, in.i32());
+            assertTrue(async.changes() > before, "freeing an inventory still invalidates reads");
+        } finally {
+            async.stop();
+        }
+    }
+
+    @Test
     void manyThreadsShareTheAsyncChannel() throws Exception {
         start(0);
         AtomicInteger oneway = new AtomicInteger();

@@ -44,21 +44,6 @@ func (p *Player) SetDread(d Dread) {
 func (p *Player) OrbPause() int32         { return p.orbPause }
 func (p *Player) SetOrbPause(ticks int32) { p.orbPause = max(ticks, 0) }
 
-// Restock brings back everything that a villager has sold.
-func (s *Entities) Restock(e *entity.Entity) bool {
-	x := villagerIn(e)
-	if x == nil {
-		return false
-	}
-	for i := range s.Trader(e).Offers {
-		o := &x.Trader.Offers[i]
-		o.Demand += o.Uses - (o.MaxUses - o.Uses)
-		o.Uses = 0
-	}
-	x.restocks++
-	return true
-}
-
 // AddTrades gives a villager more of the offers that belong to its level.
 func (s *Entities) AddTrades(e *entity.Entity, count int) bool {
 	x := villagerIn(e)
@@ -158,26 +143,4 @@ func (s *Entities) TakeUp(e, by *entity.Entity, count int32) { s.taken(e, by, co
 // Tilt shows a being that is hurt from a side.
 func (s *Entities) Tilt(e *entity.Entity, yaw float32) {
 	s.show(e, &out.HurtTilt{ID: int32(e.ID), Yaw: yaw})
-}
-
-// LieDown lets a being sleep at a place, with or without a bed. Players have GoToBed.
-func (s *Entities) LieDown(e *entity.Entity, at geom.BlockPos) bool {
-	if LivingOf(e) == nil || s.known.sleeping == 0 {
-		return false
-	}
-	e.Set(s.known.sleepsAt, &at)
-	e.Replace(s.known.pose, s.known.sleeping)
-	edit(e, func(b *entity.Body) { b.Pose = s.known.sleeping })
-	return true
-}
-
-// GetUp ends LieDown.
-func (s *Entities) GetUp(e *entity.Entity) bool {
-	if e.Body.Pose != s.known.sleeping || s.known.sleeping == 0 {
-		return false
-	}
-	e.Replace(s.known.sleepsAt, nil)
-	e.Replace(s.known.pose, s.known.standing)
-	edit(e, func(b *entity.Body) { b.Pose = s.known.standing })
-	return true
 }

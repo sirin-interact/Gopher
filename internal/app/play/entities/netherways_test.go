@@ -27,7 +27,7 @@ func TestHelpersOfACrowd(t *testing.T) {
 		_, past := b.put("zombified_piglin", 0.5+reach+1+half+0.1, 64, 0.5)
 		_, left := b.put("zombified_piglin", 0.5-reach-half+0.1, 64, 0.5)
 		_, before := b.put("zombified_piglin", 0.5-reach-half-0.1, 64, 0.5)
-		callsForHelp(b.Entities, e, m, &deed{other: p.ID})
+		callsForHelp(b.Entities, e, m, &deed{other: p.ID, at: e.Body.Pos})
 		n := 0
 		for _, o := range all {
 			n += int(switched(o.mind.target == p.ID))

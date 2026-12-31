@@ -5,6 +5,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
@@ -408,35 +409,34 @@ func TestOthersDecideWhatEndermenTakeForAStare(t *testing.T) {
 }
 
 func TestVillagersLoseTheirWork(t *testing.T) {
-	r := &ranger{}
-	b := newMeadow(t, func(e *Env) { e.Listener = r })
-	e, m := b.put("villager", 0.5, 64, 0.5)
-	x, k := m.Nature.(*Villager), *m.kind
-	k.goals = nil // it might stroll out of reach
-	m.kind = &k
-	none, farmer := b.data.ID(professions, noJob), b.data.ID(professions, "minecraft:farmer")
-	x.Job = none
-	b.blocks.Put(2, 64, 0, "composter")
-	b.until("it has work", 2*jobEvery, func() bool { return x.Job == farmer })
-	if err := b.Rewrite(e, b.Save(e)); err != nil {
-		t.Fatal(err)
-	}
-	x = e.Logic.(*Mob).Nature.(*Villager)
-	equal(t, "remembers its workplace", x.claims[claimWork].Pos, geom.BlockPos{X: 2, Y: 64})
-	r.refuse = true
-	b.blocks.Put(2, 64, 0, "air")
-	b.pass(2 * jobEvery)
-	equal(t, "keeps its job when others want that", x.Job, farmer)
-	r.refuse = false
-	b.until("it has lost it", 4*jobEvery, func() bool { return x.Job == none })
-	equal(t, "knows no workplace", x.claims[claimWork], Spot{})
+	inVillages(t, func(t *testing.T, b *lab, _ *testSky, _ *bobberFeels) {
+		r, at := &ranger{}, geom.BlockPos{X: 4, Y: 64, Z: 2}
+		b.env.Listener = r
+		e, m, x := b.villager(2.75, 2.5)
+		m.Modify(b.known.speed, out.Modifier{Key: "test:slow", Amount: -1, Op: 1}, false)
+		none, farmer := x.Job, b.data.ID(professions, "minecraft:farmer")
+		b.place(at.X, at.Y, at.Z, at.X, at.Y, at.Z, "composter")
+		b.until("it has work", 2*jobEvery, func() bool { return x.Job == farmer })
+		if err := b.Rewrite(e, b.Save(e)); err != nil {
+			t.Fatal(err)
+		}
+		x = villagerOf(e)
+		equal(t, "remembers its workplace", x.Mind.Site.Pos, at)
+		r.refuse = true
+		b.place(at.X, at.Y, at.Z, at.X, at.Y, at.Z, "air")
+		b.pass(2 * jobEvery)
+		equal(t, "keeps its job when others want that", x.Job, farmer)
+		r.refuse = false
+		b.until("it has lost it", 4*jobEvery, func() bool { return x.Job == none })
+		equal(t, "knows no workplace", x.Mind.Site, Spot{})
 
-	b.blocks.Put(2, 64, 0, "composter")
-	b.until("it has work again", 4*jobEvery, func() bool { return x.Job == farmer })
-	x.Trader.XP = 1
-	b.blocks.Put(2, 64, 0, "air")
-	b.until("it looks for another workplace", 4*jobEvery, func() bool { return x.claims[claimWork] == Spot{} })
-	equal(t, "its job after a trade", x.Job, farmer)
+		b.place(at.X, at.Y, at.Z, at.X, at.Y, at.Z, "composter")
+		b.until("it has work again", 4*jobEvery, func() bool { return x.Job == farmer })
+		x.Trader.XP = 1
+		b.place(at.X, at.Y, at.Z, at.X, at.Y, at.Z, "air")
+		b.until("it looks for another workplace", 4*jobEvery, func() bool { return x.Mind.Site == Spot{} })
+		equal(t, "its job after a trade", x.Job, farmer)
+	})
 }
 
 func TestOthersDecideAboutLunges(t *testing.T) {

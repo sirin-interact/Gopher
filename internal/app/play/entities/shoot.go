@@ -114,7 +114,6 @@ func (s *Entities) Shoot(l *tick.Level, x Shot) *entity.Entity {
 	b := &e.Body
 	b.Pos, b.Vel = bounded(x.At), speed
 	b.Rot = geom.Rot{Yaw: float32(math.Atan2(speed.X, speed.Z) * 180 / math.Pi), Pitch: float32(math.Atan2(speed.Y, math.Hypot(speed.X, speed.Z)) * 180 / math.Pi)}
-	b.HeadYaw = b.Rot.Yaw
 	e.Next, e.Dim = *b, l.Dim.Key
 	s.wrap(e, p)
 	if p.flight.kept {
@@ -184,7 +183,7 @@ func (s *Entities) wrap(e *entity.Entity, x *Projectile) {
 		s.mark(e, tridentClass, "ID_LOYALTY", int8(x.loyalty))
 	}
 	if x.rocket != nil {
-		e.Set(s.Types.Slot(rocketClass, "DATA_SHOT_AT_ANGLE"), x.rocket.aimed)
+		e.Switch(s.Types.Slot(rocketClass, "DATA_SHOT_AT_ANGLE"), x.rocket.aimed)
 	}
 }
 
@@ -527,7 +526,7 @@ func carries(s *Entities, e *entity.Entity, x *Projectile, _ *entity.Entity) {
 	s.Hurt(by, Source{Type: s.Damage(pearlFall).Type, Direct: e}, pearlHurt)
 }
 
-func teaches(s *Entities, e *entity.Entity, _ *Projectile, victim *entity.Entity) {
+func teaches(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entity) {
 	b := Burst{N: 3 + s.rand.Int32N(5) + s.rand.Int32N(5), Shown: true}
 	s.env.Listener.Bursting(e, nil, victim, &b)
 	if !alive(e) {
@@ -536,7 +535,7 @@ func teaches(s *Entities, e *entity.Entity, _ *Projectile, victim *entity.Entity
 	if b.Shown {
 		s.happen(s.Level(e), blockAt(e.Body.Pos), "PARTICLES_SPELL_POTION_SPLASH", lessonTint)
 	}
-	s.Award(s.Level(e), e.Body.Pos, b.N)
+	s.award(s.Level(e), e.Body.Pos, b.N, orbOrigin{reason: "EXP_BOTTLE", source: e.UUID, trigger: x.Owner})
 }
 
 const (
@@ -546,7 +545,7 @@ const (
 
 // evades lets an enderman jump away from something that hurts it or flies at it.
 func (s *Entities) evades(e *entity.Entity, m *Mob) bool {
-	if !s.env.Listener.Escaping(e, FromShots) || !alive(e) || m.Dead() {
+	if e.Vehicle != 0 || !s.env.Listener.Escaping(e, FromShots) || !alive(e) || m.Dead() {
 		return false
 	}
 	for range 64 {
@@ -587,7 +586,7 @@ func (x *Projectile) save(s *Entities, e *entity.Entity, c *nbt.Compound) {
 		case x.Item.Count > 0:
 			c.Put("Item", s.env.Items.Encode(x.Item))
 		}
-		if x.flight.push != 0 {
+		if x.flight.push != 0 || x.flight.gusts {
 			c.Put("acceleration_power", x.Push)
 		}
 		if x.flight.burns {
@@ -626,7 +625,11 @@ func (s *Entities) loadProjectile(e *entity.Entity, c *nbt.Compound) {
 		x.in, x.held = blockAt(e.Body.Pos), unknownState
 		x.Weapon = s.savedStack(c, "weapon")
 	}
-	x.Push = decimal(c, "acceleration_power", x.flight.push)
+	push := x.flight.push
+	if x.flight.gusts {
+		push = ballPush
+	}
+	x.Push = decimal(c, "acceleration_power", push)
 	if blue, _ := c.Bool("dangerous"); blue {
 		x.Drag = BlueDrag
 	}

@@ -18,11 +18,11 @@ type Cat struct {
 	spot  geom.BlockPos // the block it wants to sit on
 	seeks int32         // looks until it asks for one again
 	tries int32         // ticks that it has not been on it, less those that it has
-	stays int32         // ticks on it, at most
-	sits  bool          // there
+	lasts int32         // ticks on it, at most
+	there bool          // on it
 	pose  catPose
 	posed catPose // that others see
-	seat  seat    // on a block, as others see it
+	seat          // on a block, as others see it
 	abed  int32   // ticks that it has been with its sleeping owner
 	slept bool    // its owner beside it
 }
@@ -59,7 +59,7 @@ const (
 func newCat(f *petFinds) *species {
 	return &species{
 		goals: []goal{
-			staysAfloat(0), petPanics(1, 1.5), petSits(2), catGoesToBed(2), petWhen(stalkLured(3, petStray), petStray),
+			staysAfloat(0), petStaysDown(), petPanics(1, 1.5), petSits(2), catGoesToBed(2), petWhen(stalkLured(3, petStray), petStray),
 			shunsPlayers(4, stalkAwe, stalkUsual, stalkFast, func(t *thought, _ *Player) bool { return petStray(t) }),
 			petFollows(5, 1, 5, 10), catSitsOnBlocks(6), leapsAt(7, stalkHop), stalkPrey(8), breeds(9, stalkUsual), stroll(10, stalkUsual), watches(11, 10),
 		},
@@ -67,6 +67,15 @@ func newCat(f *petFinds) *species {
 		costs: path.Plain, act: catLives, voice: "cat", loud: 1, calls: 120, worth: 1, diet: "minecraft:cat_food", grazes: true, breeds: true,
 		nature: func() nature { return &Cat{Pet: Pet{Collar: petRed, finds: f}} },
 		hooks:  hooks{spares: sparesOwn, uses: catUses, bears: catBears, wounded: catWounded, pairs: catPairs, sound: catSound, even: true},
+	}
+}
+
+func (x *Cat) takesOver(s *Entities, was nature) {
+	x.Pet.takesOver(s, was)
+	x.stalker.takesOver(s, was)
+	if old, ok := was.(*Cat); ok {
+		x.spot, x.seeks, x.tries, x.lasts, x.there = old.spot, old.seeks, old.tries, old.lasts, old.there
+		x.pose, x.seat, x.abed, x.slept = old.pose, old.seat, old.abed, old.slept
 	}
 }
 
@@ -141,7 +150,7 @@ func catLives(t *thought) {
 	petHeeds(t)
 	stalkMoves(t)
 	x.waits(t)
-	if x.pose != x.posed || x.sits != x.seat.wants {
+	if x.pose != x.posed || x.there != x.seat.wants {
 		t.plan(deed{do: catShows})
 	}
 	beat := t.e.Age + int32(t.e.ID)
@@ -156,10 +165,16 @@ func catLives(t *thought) {
 	}
 }
 
+// catShows shows how a cat rests. One that sits on a block and is told to sit, or may not get up, sits like any other from then on.
 func catShows(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	x := m.Nature.(*Cat)
-	if x.seat.settles(s, e, x.sits); alive(e) {
-		x.show(s, e)
+	if x.sits && (x.Sits || x.alone) {
+		x.down, x.seat = true, seat{}
+	}
+	s.settles(e, m, x.there)
+	if x = e.Logic.(*Mob).Nature.(*Cat); x.refused() {
+		x.stays()
+		x.seat = seat{}
 	}
 }
 
@@ -217,25 +232,25 @@ func catSitsOnBlocks(rank int8) goal {
 		if !ok {
 			return false
 		}
-		x.spot, x.tries, x.stays = at, 0, catSitsLeast+dice.below(catSitsMore+dice.below(catSitsMore))
+		x.spot, x.tries, x.lasts = at, 0, catSitsLeast+dice.below(catSitsMore+dice.below(catSitsMore))
 		t.climbsOnto(at, stalkUsual)
 		return true
 	}, stay: func(t *thought) bool {
 		x := t.m.Nature.(*Cat)
-		return x.owned() && !x.Sits && x.tries > -x.stays && x.tries < catTires && fits(t, x.spot)
+		return x.owned() && !x.Sits && x.tries > -x.lasts && x.tries < catTires && fits(t, x.spot)
 	}, run: func(t *thought) {
 		x, top := t.m.Nature.(*Cat), middle(t.m.Nature.(*Cat).spot)
 		if top.Y += 1.5; petNear(t.b.Pos, top, catArrives) {
-			x.sits = true
+			x.there = true
 			x.tries--
 			return
 		}
-		x.sits = false
+		x.there = false
 		if x.tries++; x.tries%catLooksAgain == 0 && t.mayLook() {
 			t.climbsOnto(x.spot, stalkUsual)
 		}
 	}, end: func(t *thought) {
-		t.m.Nature.(*Cat).sits = false
+		t.m.Nature.(*Cat).there = false
 		t.halt()
 	}}
 }
@@ -259,6 +274,7 @@ func catUses(s *Entities, c *click) (done, swings bool) {
 			return false, false
 		}
 		if s.munches(c.e, c.m); s.tame(c, catOdds) {
+			x = c.m.Nature.(*Cat)
 			x.Sits = true
 			x.show(s, c.e)
 		}

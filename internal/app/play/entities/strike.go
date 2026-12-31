@@ -62,21 +62,18 @@ func (s *Entities) waves(p *Player, slot int) {
 
 // strikes is a hit with a mob's own hands, or with what it holds.
 func strikes(s *Entities, e *entity.Entity, m *Mob, d *deed) {
-	o := s.roomOf(e).ents.ByID(d.other)
-	if alive(o) {
+	if alive(s.roomOf(e).ents.ByID(d.other)) {
 		s.swing(e)
-		s.hits(e, m, o)
+		hits(s, e, m, d)
 	}
 }
 
-// mauls is strikes for those that hit with their mouth or claws, which nobody sees.
-func mauls(s *Entities, e *entity.Entity, m *Mob, d *deed) {
-	if o := s.roomOf(e).ents.ByID(d.other); alive(o) {
-		s.hits(e, m, o)
+// hits is strikes of somebody whose arm nobody sees moving, such as those that bite.
+func hits(s *Entities, e *entity.Entity, m *Mob, d *deed) {
+	o := s.roomOf(e).ents.ByID(d.other)
+	if !alive(o) {
+		return
 	}
-}
-
-func (s *Entities) hits(e *entity.Entity, m *Mob, o *entity.Entity) {
 	weapon := m.Gear[MainHand]
 	src := Source{Type: s.damageOf(weapon, mobAttack), By: e}
 	if !s.Hurt(o, src, s.sharpened(weapon, o, src, s.hitsFor(e, m, o))) {
@@ -273,9 +270,6 @@ func (s *Entities) Strike(p *Player, e *entity.Entity) bool {
 		}
 	}
 	if alive(e) {
-		if m, ok := e.Logic.(*Mob); ok && !m.Dead() && s.Types.Info(e.Type).Is("Villager") {
-			s.show(e, &out.EntityStatus{ID: int32(e.ID), Code: s.known.angry})
-		}
 		s.shove(e, p.Entity, x.push)
 	}
 	if x.push > 0 && !s.roomOf(p.Entity).set.KeepSprint {

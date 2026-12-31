@@ -55,16 +55,20 @@ func (t *thought) glide(to geom.Vec3, pace float64, reach int32) bool {
 	goal := blockAt(geom.Vec3{X: to.X - inset, Y: to.Y, Z: to.Z - inset})
 	m.way, m.at, m.pace, m.heels = m.way[:0], 0, pace, false
 	m.origin, m.slow, m.goal, m.toll, t.looked = b.Pos, 0, to, 0, true
-	if b.Size.Width > bulky || k.roams == passes || t.straight(to) {
+	if !k.strict && (b.Size.Width > bulky || k.roams == passes || t.straight(to)) {
 		m.way = append(m.way, goal)
 		return true
 	}
 	who, f, limit := t.walker(), t.w.paths, t.sight()
-	who.Free = true
+	who.Free, who.Dives, who.Surfaces = true, k.slack, k.airy
 	if k.roams != flies {
 		who.Costs = &path.Wet
 	}
-	from := blockAt(geom.Vec3{X: b.Pos.X - inset, Y: b.Pos.Y + 0.1, Z: b.Pos.Z - inset})
+	above := 0.1
+	if k.strict {
+		above = 0.5
+	}
+	from := blockAt(geom.Vec3{X: b.Pos.X - inset, Y: b.Pos.Y + above, Z: b.Pos.Z - inset})
 	before := f.Looked
 	var found bool
 	m.way, found = f.Find(m.way, who, from, goal, reach, float32(limit), min(max(int(limit*visitsPerBlock), fewVisits), mostVisits))
@@ -88,6 +92,9 @@ func (t *thought) straight(to geom.Vec3) bool {
 
 // openSpot is place for those that move freely.
 func (t *thought) openSpot(side, up int32, away *geom.Vec3) (best geom.Vec3, found bool) {
+	if t.m.kind.strict {
+		return t.seaSpot(side, up, away)
+	}
 	m, f, here := &t.m.mind, t.w.paths, blockAt(t.b.Pos)
 	wants := path.Open
 	if t.m.kind.roams == swims || t.m.kind.roams == wades {
@@ -129,7 +136,7 @@ func (t *thought) float(g gait) bool {
 	m, b, k := t.m, t.b, t.m.kind
 	m.Fallen, m.mind.want.hopping = 0, false
 	b.Vel = overlay(b.Vel, glideKeeps, glideKeeps, glideKeeps)
-	if k.drifts || k.roams == flies {
+	if k.drifts && k.moves == nil || k.roams == flies { // live has pushed the others
 		m.fluids.Push(&b.Vel, t.w.room.fastLava, false)
 	}
 	to := m.mind.want.to

@@ -159,6 +159,7 @@ func TestReferenceChunksKeepTheirContent(t *testing.T) {
 		for _, c := range readFolder(t, filepath.Join(dir, regionDir)) {
 			_, got, err := nbt.Decode(c.raw)
 			must(t, err)
+			got.Delete(keyCounted) // all that is added
 			sortLists(got)
 			sortLists(finished[c.pos])
 			compareTrees(t, c.pos, finished[c.pos], got)

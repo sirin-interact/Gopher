@@ -48,6 +48,18 @@ func addEntities(t *Table) {
 		e.VarInt(m.ID)
 		e.velocity(m.Vel)
 	}, "set_entity_motion")
+	Out(t, 774, func(e *Encoder, m *out.CartPath) {
+		e.VarInt(m.ID)
+		e.VarInt(int32(len(m.Steps)))
+		for i := range m.Steps {
+			s := &m.Steps[i]
+			e.Vec(s.Pos)
+			e.Vec(s.Vel)
+			e.Angle(s.Rot.Yaw)
+			e.Angle(s.Rot.Pitch)
+			e.F32(s.Weight)
+		}
+	}, "move_minecart_along_track")
 	t.Omit(774, &out.EntityImpulse{})
 	Out(t, 779, func(e *Encoder, m *out.EntityImpulse) {
 		e.VarInt(m.ID)

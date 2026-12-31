@@ -16,11 +16,15 @@ const FromBucket Reason = "BUCKET"
 
 const (
 	bucketData  key.Key = "minecraft:bucket_entity_data"
+	cubeContent key.Key = "minecraft:sulfur_cube_content"
 	savedBucket         = "FromBucket"
 )
 
 // bucketed are the parts of a saved being that a bucket keeps when they are not as usual.
 var bucketed = [...]string{"NoAI", "Silent", "NoGravity", "Glowing", "Invulnerable", "AgeLocked", "Age"}
+
+// cubeAges are the words that a bucket with a sulfur cube has for what other beings save.
+var cubeAges = map[string]string{"AgeLocked": "age_locked", "Age": "age"}
 
 // readBuckets finds the buckets that beings fit into.
 func (s *Entities) readBuckets() {
@@ -42,6 +46,14 @@ func (s *Entities) swimsOut(c *nbt.Compound, st item.Stack) {
 		}
 	}
 	axolotlRecalls(c, kept)
+	if s.own(st, cubeContent) != nil { // it says nothing about the chance
+		c.Put(savedChances, nbt.NewCompound().Put(gearNames[BodyArmor], float32(alwaysDropped)))
+	}
+	for name, own := range cubeAges {
+		if v, ok := kept.Get(own); ok {
+			c.Put(name, v)
+		}
+	}
 }
 
 // inBucket returns the bucket with a being in it.
@@ -55,6 +67,15 @@ func (s *Entities) inBucket(e *entity.Entity, full registry.ID) item.Stack {
 	}
 	kept.Put("Health", LivingOf(e).Health)
 	axolotlKeeps(kept, saved)
+	if m, _ := e.Logic.(*Mob); m != nil {
+		if _, cube := m.Nature.(*SulfurCube); cube {
+			locked, _ := saved.Bool("AgeLocked")
+			kept.Delete("Age")
+			kept.Delete("AgeLocked")
+			kept.PutBool(cubeAges["AgeLocked"], locked)
+			kept.Put(cubeAges["Age"], number(saved, "Age", 0))
+		}
+	}
 	st := s.env.Items.With(item.Stack{Item: full, Count: 1}, s.data.ID(components, bucketData), kept)
 	if name, ok := saved.Get("CustomName"); ok {
 		st = s.env.Items.With(st, s.data.ID(components, "minecraft:custom_name"), name)

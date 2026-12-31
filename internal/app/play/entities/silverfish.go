@@ -11,7 +11,8 @@ import (
 // Silverfish is what only silverfish have.
 type Silverfish struct {
 	homes *silverfishHomes
-	wakes int32 // ticks until it calls the others out of their blocks, 0 for never
+	wakes int32 // how often it thinks until it calls the others out of their blocks, 0 for never
+	minds int32 // its age when it last thought of that
 }
 
 func (*Silverfish) load(*Entities, *entity.Entity, *nbt.Compound) {}
@@ -19,12 +20,13 @@ func (*Silverfish) save(*Entities, *nbt.Compound)                 {}
 func (*Silverfish) show(*Entities, *entity.Entity)                {}
 
 const (
-	silverfishDelay = 20 // ticks from a hit to the call
-	silverfishSide  = 10 // blocks that others hear the call
-	silverfishUp    = 5
-	silverfishLast  = 2  // one of so many blocks that break is the last one
-	silverfishIdle  = 10 // one of so many times it goes into a block instead of anywhere
-	silverfishShy   = 5  // blocks from players where it does not appear
+	silverfishDelay   = 10 // how often it thinks from a hit to the call, in every second tick
+	silverfishSide    = 10 // blocks that others hear the call
+	silverfishUp      = 5
+	silverfishLast    = 2  // one of so many blocks that break is the last one
+	silverfishIdle    = 10 // one of so many times it goes into a block instead of anywhere
+	silverfishStrolls = 10 // one of so many looks takes it somewhere
+	silverfishShy     = 5  // blocks from players where it does not appear
 
 	silverfishWaker key.Key = "minecraft:always_triggers_silverfish"
 )
@@ -52,10 +54,10 @@ func newSilverfishHomes(d *registry.Data) *silverfishHomes {
 }
 
 func newSilverfish(homes *silverfishHomes) *species {
-	k := monster("silverfish", []goal{strikesBack(1, true), silverfishHunts(2)}, []goal{
+	k := monster("silverfish", []goal{strikesBack(1, true), huntsPlayers(2, nil)}, []goal{
 		staysAfloat(1), silverfishWakes(3), fights(4, 1, nil), silverfishHides(5),
 	})
-	k.light = true
+	k.light, k.unmoved = true, true
 	k.nature = func() nature { return &Silverfish{homes: homes} }
 	k.wounded = silverfishHurts
 	k.spawns = func(w *worker, d dice, at geom.BlockPos) bool {
@@ -64,25 +66,22 @@ func newSilverfish(homes *silverfishHomes) *species {
 	return k
 }
 
-// silverfishHunts makes it hunt the closest player, also behind walls.
-func silverfishHunts(rank int8) goal {
-	anybody := func(*thought, *Player) bool { return true }
-	return goal{name: "nearest_attackable", rank: rank, uses: aims, begin: func(t *thought) bool { return t.picksPlayer(t.sight(), nil, anybody) }, stay: func(t *thought) bool {
-		o, reach := t.prey(), t.sight()
-		return o != nil && between(o.Body.Pos, t.b.Pos) <= reach*reach
-	}, end: gives}
-}
-
-func silverfishHurts(s *Entities, _ *entity.Entity, m *Mob, h *Hit) {
+func silverfishHurts(s *Entities, e *entity.Entity, m *Mob, h *Hit) {
 	if x := m.Nature.(*Silverfish); x.wakes == 0 && (h.By != nil || h.Direct != nil || s.data.Tagged(damageTypes, silverfishWaker, h.Type)) {
-		x.wakes = silverfishDelay
+		if x.wakes = silverfishDelay; h.By == nil && h.Direct == nil && e.Age > 0 && x.minds == e.Age {
+			x.wakes-- // its own effects hurt it before it thinks in that tick
+		}
 	}
 }
 
 // silverfishWakes calls the others some time after a hit that it has survived.
 func silverfishWakes(rank int8) goal {
-	waits := func(t *thought) bool { return t.m.Nature.(*Silverfish).wakes > 0 }
-	return goal{name: "silverfish_wake_up_friends", rank: rank, each: true, begin: waits, stay: waits, run: func(t *thought) {
+	waits := func(t *thought) bool {
+		x := t.m.Nature.(*Silverfish)
+		x.minds = t.e.Age + 1
+		return x.wakes > 0
+	}
+	return goal{name: "silverfish_wake_up_friends", rank: rank, begin: waits, stay: waits, run: func(t *thought) {
 		if x := t.m.Nature.(*Silverfish); x.wakes > 0 {
 			if x.wakes--; x.wakes == 0 {
 				t.plan(deed{do: silverfishCalls})
@@ -139,7 +138,7 @@ var silverfishSides = [...]geom.BlockPos{{X: 1}, {X: -1}, {Y: 1}, {Y: -1}, {Z: 1
 
 // silverfishHides takes it around while it has nobody to hunt, until it goes into a block next to it.
 func silverfishHides(rank int8) goal {
-	g := stroll(rank, 1)
+	g := strolls(rank, 1, silverfishStrolls)
 	g.name = "silverfish_merge_with_stone"
 	strolls := g.begin
 	g.begin = func(t *thought) bool {

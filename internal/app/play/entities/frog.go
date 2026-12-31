@@ -53,7 +53,7 @@ func newFrog(x *shoreline) *species {
 	k.gills, k.act, k.nature = true, frogLives, func() nature { return &Frog{frogLeap: frogLeap{rests: frogFirst}} }
 	k.hooks = hooks{
 		roams: wades, cruise: frogCruise, spawns: onBlocks("minecraft:frogs_spawnable_on"), sound: frogSound, even: true,
-		either: true, lays: frogConceives, bears: frogBears, wards: frogWards,
+		either: true, lays: frogConceives, bears: frogBears, soft: frogSoftLands,
 	}
 	return k
 }
@@ -105,15 +105,6 @@ func frogLives(t *thought) {
 	x.flies(t)
 	x.goes(t)
 	shoreCrawls(t, frogCrawl)
-}
-
-// frogWards softens the falls of frogs.
-func frogWards(s *Entities, _ *entity.Entity, _ *Mob, h *Hit) bool {
-	if !s.hurtOf(h.Type).fall {
-		return false
-	}
-	h.Amount -= frogSoftLands
-	return h.Amount <= 0
 }
 
 // frogMakes lets something be heard that a frog does. The game asks no frog whether it is silent.

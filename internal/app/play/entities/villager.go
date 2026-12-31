@@ -2,12 +2,9 @@ package entities
 
 import (
 	"slices"
-	"strings"
 
-	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/container"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
-	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/loot"
@@ -20,66 +17,30 @@ type Shops interface {
 	Open(p *Player, trader *entity.Entity, t *container.Trader) bool
 }
 
-// Villager is what only villagers have.
-type Villager struct {
-	Type, Job registry.ID
-	Trader    container.Trader
-
-	stocked  bool            // its offers were made
-	unread   []*nbt.Compound // saved offers that this version cannot make sense of
-	customer entity.ID
-	wait     int32 // ticks until it rises to the next level
-	restocks int   // today
-	day      int64 // of the last look at its stock
-	restock  int64 // time of the last one
-
-	claims [claimKinds]Spot // without a dimension for none
-	village
-	gossip
-	slumber
-	lookout
-}
-
 const (
 	noJob, nitwit key.Key = "minecraft:none", "minecraft:nitwit"
 
-	mostLevels    = 5
-	tradeReach    = 256.0
-	learnPause    = 40
-	restocksDaily = 2
-	restockPause  = 2400
-	stockEvery    = 100
-	jobEvery      = 40
-	jobSide       = 4
-	dayLength     = 24000
-	sometime      = -1 // day of a villager that was just loaded
-	refusal       = 40 // ticks that it shakes its head
+	mostLevels = 5
+	tradeReach = 256.0
+	learnPause = 40
+	refusal    = 40 // ticks that it shakes its head
 )
 
 // levelXP is how much experience a villager needs for the level after each one.
 var levelXP = [mostLevels]int32{10, 70, 150, 250, 1 << 30}
 
-// workplaces are the blocks that make villagers take up a job.
-var workplaces = map[key.Key]key.Key{
-	"minecraft:barrel": "minecraft:fisherman", "minecraft:blast_furnace": "minecraft:armorer", "minecraft:brewing_stand": "minecraft:cleric",
-	"minecraft:cartography_table": "minecraft:cartographer", "minecraft:cauldron": "minecraft:leatherworker", "minecraft:water_cauldron": "minecraft:leatherworker",
-	"minecraft:lava_cauldron": "minecraft:leatherworker", "minecraft:powder_snow_cauldron": "minecraft:leatherworker", "minecraft:composter": "minecraft:farmer",
-	"minecraft:fletching_table": "minecraft:fletcher", "minecraft:grindstone": "minecraft:weaponsmith", "minecraft:lectern": "minecraft:librarian",
-	"minecraft:loom": "minecraft:shepherd", "minecraft:smithing_table": "minecraft:toolsmith", "minecraft:smoker": "minecraft:butcher", "minecraft:stonecutter": "minecraft:mason",
-}
-
-// readJobs finds the profession that each block leads to.
-func (s *Entities) readJobs() {
-	s.jobs = make([]registry.ID, len(s.data.Blocks))
-	for i := range s.jobs {
-		s.jobs[i] = registry.None
-		if name, ok := workplaces[s.data.Blocks[i].Key]; ok {
-			s.jobs[i] = s.data.ID(professions, name)
+func (x *Villager) load(s *Entities, _ *entity.Entity, c *nbt.Compound) {
+	x.loadTrade(s, c)
+	x.Mind.load(c)
+	for i := range s.folk {
+		if f := s.folk[i].load; f != nil {
+			f(s, x, c)
 		}
 	}
 }
 
-func (x *Villager) load(s *Entities, _ *entity.Entity, c *nbt.Compound) {
+// loadTrade reads what a villager keeps when it becomes a zombie.
+func (x *Villager) loadTrade(s *Entities, c *nbt.Compound) {
 	about, _ := c.Compound("VillagerData")
 	kind, _ := about.String("type")
 	work, _ := about.String("profession")
@@ -90,11 +51,6 @@ func (x *Villager) load(s *Entities, _ *entity.Entity, c *nbt.Compound) {
 		x.Job = max(s.data.ID(professions, "minecraft:none"), 0)
 	}
 	x.Trader.Level, x.Trader.XP = min(max(number(about, "level", 1), 1), mostLevels), number(c, "Xp", 0)
-	x.restocks, x.day = int(number(c, "RestocksToday", 0)), sometime
-	x.loadClaims(c)
-	x.gossip.load(c)
-	x.slumber.load(c)
-	x.lookout.load(c)
 	saved, _ := c.Compound("Offers")
 	if _, ok := saved.List("Recipes"); ok {
 		x.stocked = true
@@ -130,15 +86,20 @@ func (s *Entities) readOffer(c *nbt.Compound) (o item.Offer, ok bool) {
 	return o, o.First.Count > 0 && o.Result.Count > 0
 }
 
-// takesOver ends a trade, which nobody can go on with: its window belongs to the old one.
 func (x *Villager) save(s *Entities, c *nbt.Compound) {
+	x.saveTrade(s, c)
+	x.Mind.save(s, c)
+	for i := range s.folk {
+		if f := s.folk[i].save; f != nil {
+			f(s, x, c)
+		}
+	}
+}
+
+func (x *Villager) saveTrade(s *Entities, c *nbt.Compound) {
 	about := nbt.NewCompound().Put("type", string(s.data.Reg[villagerTypes].Key(x.Type))).Put("profession", string(s.data.Reg[professions].Key(x.Job))).
 		Put("level", x.Trader.Level)
-	c.Put("VillagerData", about).Put("Xp", x.Trader.XP).Put("RestocksToday", int32(x.restocks))
-	x.saveClaims(c)
-	x.gossip.save(c)
-	x.slumber.save(c)
-	x.lookout.save(c)
+	c.Put("VillagerData", about).Put("Xp", x.Trader.XP)
 	if !x.stocked {
 		c.Delete("Offers")
 		return
@@ -170,17 +131,21 @@ func (s *Entities) WriteOffers(offers []item.Offer, unread ...*nbt.Compound) *nb
 	return nbt.NewCompound().Put("Recipes", list)
 }
 
-// goesOn takes over from its former state who trades with it, and when it works.
+// goesOn takes over from its former state who trades with it.
 func (x *Villager) goesOn(was *Villager) {
-	x.customer, x.wait, x.day, x.restock = was.customer, was.wait, was.day, was.restock
-	x.village, x.talked, x.buyer = was.village, was.talked, was.buyer
+	x.customer, x.wait = was.customer, was.wait
 	x.Trader.ID, x.Trader.Traded = was.Trader.ID, was.Trader.Traded
 }
 
 // renewed changes the former state in place, because windows show its offers.
-func (x *Villager) renewed(was nature) nature {
+func (x *Villager) renewed(s *Entities, was nature) nature {
 	if old, ok := was.(*Villager); ok {
 		x.goesOn(old)
+		for i := range s.folk {
+			if f := s.folk[i].renews; f != nil {
+				f(x, old)
+			}
+		}
 		*old = *x
 		return old
 	}
@@ -225,28 +190,6 @@ func (s *Entities) Trade(p *Player, e *entity.Entity) bool {
 func (x *Villager) show(s *Entities, e *entity.Entity) {
 	e.Set(s.known.villager, [3]int32{int32(x.Type), int32(x.Job), x.Trader.Level})
 	x.rest(s, e)
-}
-
-const eggsKnowBiomes = 775 // protocol from which on villagers out of eggs look like others
-
-// settleIn makes a new villager look like those of its biome.
-func (x *Villager) settleIn(s *Entities, biome registry.ID, why Reason) {
-	name := ""
-	if r := s.data.Reg[biomes]; r != nil && biome != registry.None && (why != Hatched && why != Dispensed || s.data.Version.Protocol >= eggsKnowBiomes) {
-		name = string(r.Key(biome))
-	}
-	style := "plains"
-	for _, known := range [...][2]string{
-		{"desert", "desert"}, {"badlands", "desert"}, {"jungle", "jungle"}, {"savanna", "savanna"}, {"swamp", "swamp"}, {"cherry", "plains"},
-		{"snowy", "snow"}, {"frozen", "snow"}, {"ice_", "snow"}, {"grove", "snow"}, {"jagged", "snow"}, {"taiga", "taiga"}, {"windswept", "taiga"},
-	} {
-		if strings.Contains(name, known[0]) {
-			style = known[1]
-			break
-		}
-	}
-	x.Type, x.Job = max(s.data.ID(villagerTypes, key.MC(style)), 0), max(s.data.ID(professions, noJob), 0)
-	x.Trader.Level = 1
 }
 
 // SetJob gives a villager a profession. Its offers are made anew.
@@ -379,136 +322,6 @@ func (s *Entities) traded(e *entity.Entity, x *Villager, o *item.Offer, gives bo
 		s.Award(s.Level(e), at, points)
 	}
 	s.call(e, "yes")
-}
-
-// works is what villagers do besides their goals: they learn, fill up their stock and look for a job.
-func works(t *thought) {
-	x, m := t.m.Nature.(*Villager), &t.m.mind
-	if m.pout > 0 {
-		if m.pout--; m.pout == 0 {
-			t.plan(deed{do: cheersUp})
-		}
-	}
-	if x.customer != 0 && !t.there(x.customer) {
-		x.customer, x.wait = 0, learnPause
-		t.w.s.haggled(x)
-	}
-	if x.customer == 0 && x.wait > 0 {
-		if x.wait--; x.wait == 0 && x.Trader.XP >= levelXP[x.Trader.Level-1] {
-			t.plan(deed{do: rises})
-		}
-	}
-	x.gossips(t)
-	switch now := t.e.Age + int32(t.e.ID); {
-	case now%stockEvery == 0 && x.stocked && x.customer == 0:
-		t.plan(deed{do: fillsUp})
-	case now%jobEvery == 0 && t.seeksWork(x):
-		if at, ok := t.workplace(x); ok {
-			t.plan(deed{do: takesJob, at: middle(at)})
-		}
-	}
-}
-
-// there reports whether a customer can still trade. Spectators keep the window that they had open.
-func (t *thought) there(id entity.ID) bool {
-	e := t.w.room.ents.ByID(id)
-	return alive(e) && !LivingOf(e).Dead()
-}
-
-func cheersUp(s *Entities, e *entity.Entity, _ *Mob, _ *deed) { e.SetInt(s.known.unhappy, 0) }
-
-func rises(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
-	x := m.Nature.(*Villager)
-	if x.customer != 0 || x.Trader.Level >= mostLevels {
-		return
-	}
-	x.Trader.Level++
-	s.stock(e, x, x.Trader.Level)
-	x.show(s, e)
-	s.show(e, &out.EntityStatus{ID: int32(e.ID), Code: s.known.happy})
-}
-
-// fillsUp brings sold out offers back, at most twice a day.
-func fillsUp(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
-	x, now := m.Nature.(*Villager), int64(e.Age)
-	if s.env.Sky != nil {
-		now = s.DayTime(s.Level(e), Days)
-	}
-	if day := now / dayLength; day != x.day {
-		if x.day != sometime {
-			x.restocks = 0
-		}
-		x.day, x.restock = day, now-restockPause
-	}
-	if x.customer != 0 || x.restocks >= restocksDaily || now < x.restock+restockPause {
-		return
-	}
-	used := false
-	for i := range x.Trader.Offers {
-		used = used || x.Trader.Offers[i].Uses > 0
-	}
-	if !used {
-		return
-	}
-	for i := range x.Trader.Offers {
-		if !alive(e) || i >= len(x.Trader.Offers) {
-			return // somebody who was asked about the last one has removed it, or its offers
-		}
-		o := x.Trader.Offers[i]
-		if o.Demand += o.Uses - (o.MaxUses - o.Uses); s.roomOf(e).set.KindTraders {
-			o.Demand = max(o.Demand, 0)
-		}
-		if used := o.Uses > 0; used && !s.env.Listener.Offering(e, &o, true) {
-			continue
-		}
-		o.Uses = 0
-		if i < len(x.Trader.Offers) {
-			x.Trader.Offers[i] = o
-		}
-	}
-	x.restocks, x.restock = x.restocks+1, now
-	job := s.data.Reg[professions].Key(x.Job)
-	_, name, _ := strings.Cut(string(job), ":")
-	s.call(e, "work_"+name)
-}
-
-// workplace finds a block around that makes a job.
-func (t *thought) workplace(x *Villager) (geom.BlockPos, bool) {
-	here, asked, taken := blockAt(t.b.Pos), false, []geom.BlockPos(nil)
-	for dy := int32(-1); dy <= 1; dy++ {
-		for dx := int32(-jobSide); dx <= jobSide; dx++ {
-			for dz := int32(-jobSide); dz <= jobSide; dz++ {
-				p := geom.BlockPos{X: here.X + dx, Y: here.Y + dy, Z: here.Z + dz}
-				if state, _ := t.w.room.Blocks.Get(p); !t.w.s.employs(state, x) {
-					continue
-				}
-				if !asked {
-					asked, taken = true, t.w.room.taken(t.e, claimWork)
-				}
-				if !slices.Contains(taken, p) {
-					return p, true
-				}
-			}
-		}
-	}
-	return here, false
-}
-
-func takesJob(s *Entities, e *entity.Entity, m *Mob, d *deed) {
-	x, at, r := m.Nature.(*Villager), blockAt(d.at), s.roomOf(e)
-	state, _ := r.Blocks.Get(at)
-	if !s.employs(state, x) || s.resting(r.Level) || x.raided(e) || slices.Contains(r.taken(e, claimWork), at) {
-		return
-	}
-	job := s.jobs[s.data.States[state].Block]
-	hires := job != x.Job
-	if hires && !s.env.Listener.Hiring(e, &job) {
-		return
-	}
-	if x.claims[claimWork] = (Spot{r.Dim.Key, at}); hires {
-		s.SetJob(e, job, 1)
-	}
-	s.show(e, &out.EntityStatus{ID: int32(e.ID), Code: s.known.happy})
 }
 
 // trades makes a villager stand still while somebody looks at its offers.

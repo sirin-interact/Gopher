@@ -117,7 +117,7 @@ func stalkPrey(rank int8) goal {
 		m.pace = pace
 		if m.rest == 0 && near && t.sees(o) {
 			m.rest = strikePause
-			t.plan(deed{do: mauls, other: o.ID})
+			t.plan(deed{do: hits, other: o.ID})
 		}
 	}, end: halts}
 }

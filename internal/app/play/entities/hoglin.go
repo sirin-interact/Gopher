@@ -45,7 +45,7 @@ func hoglins(lore *netherLore) *species {
 	k.nature = func() nature { return &Hoglin{} }
 	k.act = func(t *thought) {
 		x := t.m.Nature.(*Hoglin)
-		x.strays(t, lore.turns, "minecraft:zoglin")
+		x.strays(t, "minecraft:zoglin")
 		x.runs = max(x.runs-1, 0)
 		if at := t.m.mind.target; x.strikes(t, at, hoglinBabyPause) && !t.m.Baby() {
 			t.plan(deed{do: hoglinsJoin, other: at})

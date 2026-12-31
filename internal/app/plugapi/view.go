@@ -61,7 +61,7 @@ func (o ops) ViewOpen(id, i int32, title text.Text) (int32, error) {
 		w = screen.Plain(a.data.Reg[menuRegistry].Key(menu), station, parts...)
 	}
 	for i := x.len(); i < len(w.Slots) && w.Slots[i].Inv != w.Player; i++ {
-		w.Slots[i].Accept = nothing // a player has 41 slots, but the rows of a chest have nine
+		w.Slots[i].Accept = nothing // the last row of a player's inventory has empty places
 	}
 	a.shelves.byContent[content{w, topSlots(w)}] = x
 	x.shown++

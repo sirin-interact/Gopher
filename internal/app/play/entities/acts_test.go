@@ -77,9 +77,48 @@ func TestEndermenAskBeforeTheyEscape(t *testing.T) {
 				b.exit(arrow, entity.Discarded)
 			}
 		})
-		b.rooms[0].raining = true
-		b.env.Sky.(*testSky).raining = true
+		for _, kind := range []string{"fireball", "wither_skull", "firework_rocket"} {
+			ball := b.Shoot(b.level, Shot{Kind: b.Types.ID(key.MC(kind)), At: geom.Vec3{X: 0.5, Y: 90, Z: 20.5}, Way: geom.Vec3{Y: 1}, Force: 1})
+			blast := Source{Type: b.Damage("minecraft:explosion").Type, Direct: ball}
+			stays("escape2", 40, func(e *entity.Entity, _ *Mob) { b.Hurt(e, blast, 1) })
+			blast.By = p.Entity
+			for range 40 {
+				e, _ := b.put("enderman", 0.5, 64, 0.5)
+				b.Hurt(e, blast, 1)
+				equal(t, kind+" of somebody: places after the blast", e.Body.Pos, start)
+				b.Vanish(e)
+			}
+			equal(t, kind+" of somebody: asked", len(r.asked), 0)
+		}
+		b.blocks.Put(0, 64, 0, "water")
 		stays("escape4", 40, func(e *entity.Entity, _ *Mob) { b.pass(4) })
+	}, "enderman")
+}
+
+// snatcher takes an enderman away, or its life, when it wants to escape.
+type snatcher struct {
+	Quiet
+	takes func(e *entity.Entity)
+	hurt  int
+}
+
+func (x *snatcher) Escaping(e *entity.Entity, _ Scare) bool { x.takes(e); return true }
+func (x *snatcher) Hurting(e *entity.Entity, h *Hit) bool   { x.hurt++; return true }
+
+func TestEndermenGoneBeforeTheyEscape(t *testing.T) {
+	inEveryPack(t, testSky{darkness: night}, func(t *testing.T, b *lab) {
+		for name, takes := range map[string]func(*entity.Entity){"taken away": b.Vanish, "dead": func(e *entity.Entity) { b.SetHealth(e, 0) }} {
+			e, _ := b.put("enderman", 0.5, 64, 0.5)
+			x := &snatcher{takes: takes}
+			b.env.Listener = x
+			ball := b.Shoot(b.level, Shot{Kind: b.Types.ID("minecraft:snowball"), At: geom.Vec3{X: 0.5, Y: 90, Z: 20.5}, Way: geom.Vec3{Y: 1}, Force: 1})
+			equal(t, name+": it is hurt", b.Hurt(e, Source{Type: b.Damage("minecraft:thrown").Type, Direct: ball}, 1), false)
+			equal(t, name+": questions about the hit", x.hurt, 0)
+			b.env.Listener = Quiet{}
+			if alive(e) {
+				b.Vanish(e)
+			}
+		}
 	}, "enderman")
 }
 

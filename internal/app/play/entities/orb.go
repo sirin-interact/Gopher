@@ -8,6 +8,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/loot"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
@@ -15,6 +16,7 @@ const (
 	orbGravity = 0.03
 	orbHealth  = 5
 	orbBounce  = -0.4
+	orbTouch   = 2 * boxMargin
 	orbReach   = 8.0 // blocks from which a player attracts orbs
 	orbPull    = 0.1
 	orbScan    = 20 // ticks between looks for equal orbs
@@ -45,10 +47,35 @@ type orbMotion struct {
 
 // Award drops experience points as orbs.
 func (s *Entities) Award(l *tick.Level, at geom.Vec3, points int32) {
+	s.award(l, at, points, orbOrigin{})
+}
+
+type orbOrigin struct {
+	reason          string
+	source, trigger entity.UUID
+}
+
+// Only newly created orbs take the origin of an award. Growing an existing
+// orb increases its count without changing how it came into the world.
+func (s *Entities) award(l *tick.Level, at geom.Vec3, points int32, from orbOrigin) {
+	drop := func(value int32) {
+		e := s.newOrb(at, value)
+		if from.reason != "" {
+			data := nbt.NewCompound().Put("reason", from.reason)
+			if from.source != (entity.UUID{}) {
+				data.Put("source", uuidInts(from.source))
+			}
+			if from.trigger != (entity.UUID{}) {
+				data.Put("trigger", uuidInts(from.trigger))
+			}
+			e.Extra = nbt.NewCompound().Put("Paper.ExpData", data)
+		}
+		s.enter(e, l)
+	}
 	r := s.rooms[l.Index]
 	if points > 0 && r.set.MergeOrbs > 0 {
 		for points += s.absorb(r, at); points > 0; points -= r.mostInOrb() {
-			s.enter(s.newOrb(at, min(points, r.mostInOrb())), l)
+			drop(min(points, r.mostInOrb()))
 		}
 		return
 	}
@@ -56,7 +83,7 @@ func (s *Entities) Award(l *tick.Level, at geom.Vec3, points int32) {
 		size := orbSize(points)
 		points -= size
 		if !s.growOrb(l, at, size) {
-			s.enter(s.newOrb(at, size), l)
+			drop(size)
 		}
 	}
 }
@@ -94,7 +121,7 @@ func (s *Entities) growOrb(l *tick.Level, at geom.Vec3, value int32) bool {
 	groups, grown := max(s.rooms[l.Index].set.OrbGroups, 1), false
 	group := s.rand.Int32N(groups)
 	l.Ents.InBox(entity.Grow(geom.AABB{Min: at, Max: at}, 0.5, 0.5, 0.5), func(e *entity.Entity) bool {
-		if o, ok := e.Logic.(*Orb); ok && o.Value == value && int32(e.ID)%groups == group {
+		if o, ok := e.Logic.(*Orb); ok && o.Value == value && o.Count > 0 && o.Count < math.MaxInt32 && int32(e.ID)%groups == group {
 			o.Count++
 			o.age, o.next.age, grown = 0, 0, true
 		}
@@ -116,7 +143,7 @@ func (o *Orb) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent 
 	}
 	im := w.fluidsAround(b, s.Types.Info(e.Type).Eye)
 	dst = w.smoulder(e, &n.drift, &im, dst)
-	stuck := w.space.Blocked(b.Box())
+	stuck := w.space.Blocked(b.Box()) || w.space.Caught(entity.Grow(b.Box(), orbTouch, orbTouch, orbTouch), e) // also at one that it lies on
 	if im.EyesWet {
 		b.Vel = geom.Vec3{X: b.Vel.X * waterDrag, Y: min(b.Vel.Y+buoyancy, floatSpeed), Z: b.Vel.Z * waterDrag}
 	} else if !stuck {
@@ -133,7 +160,7 @@ func (o *Orb) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent 
 	if n.target == 0 && stuck {
 		next := b.Box()
 		next.Min, next.Max = plus(next.Min, b.Vel), plus(next.Max, b.Vel)
-		if w.space.Blocked(next) {
+		if w.space.Blocked(next) || w.space.Caught(next, e) {
 			w.escape(e, b)
 		}
 	}
@@ -245,6 +272,9 @@ func (s *Entities) mergeOrbs(l *tick.Level, id entity.ID) {
 			continue
 		}
 		other := x.Logic.(*Orb)
+		if o.Count <= 0 || other.Count <= 0 || other.Count > math.MaxInt32-o.Count {
+			continue
+		}
 		o.Count += other.Count
 		o.age, o.next.age = min(o.age, other.age), min(o.next.age, other.next.age)
 		s.exitAs(x, entity.Discarded, Merged)
@@ -265,7 +295,10 @@ func (s *Entities) takeOrb(p *Player, e *entity.Entity, o *Orb) {
 			s.AddExperience(p, left)
 		}
 	}
-	if o.Count--; o.Count <= 0 && alive(e) { // only now, because listeners look at it
+	if o.Count > 0 { // only now, because listeners look at it
+		o.Count--
+	}
+	if o.Count <= 0 && alive(e) {
 		s.exitAs(e, entity.Killed, Taken)
 	}
 }
@@ -280,7 +313,7 @@ func (s *Entities) mend(p *Player, orb *entity.Entity, points int32) int32 {
 			most int32 // that the points repair
 		}
 		n := 0
-		for gear := range BodyArmor {
+		for gear := range gearSlots {
 			st := p.equipment(gear)
 			if st.Count <= 0 || st.Patch == nil || !s.env.Items.Damageable(st) || s.env.Items.Damage(st) <= 0 {
 				continue

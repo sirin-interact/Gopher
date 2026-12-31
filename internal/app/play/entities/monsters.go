@@ -188,10 +188,16 @@ func climbs(s *Entities, e *entity.Entity, m *Mob, _ *deed) { e.SetFlag(s.known.
 // Slime is what only slimes have. Size is 1 for the smallest.
 type Slime struct {
 	Size int32
+	hopper
+}
 
+// hopper is what those have who get around in hops. They only make up their mind in every second tick, and in their first one.
+type hopper struct {
 	heading  float32
-	turning  int32 // ticks until it takes another direction
-	resting  int32 // ticks until the next jump
+	turning  int32 // looks until it takes another direction
+	resting  int32 // looks until the next jump
+	begun    bool
+	floats   bool
 	grounded bool
 	free     bool // to jump, because others have been asked
 }
@@ -247,23 +253,46 @@ func level(t *thought) bool {
 	return p != nil && math.Abs(p.Body.Pos.Y-t.b.Pos.Y) <= 4
 }
 
-// hops is how slimes get around.
-func hops(t *thought) {
-	x, m, b := t.m.Nature.(*Slime), &t.m.mind, t.b
-	if m.rule.lame() {
-		x.grounded = b.OnGround
-		return
+const (
+	slimeHopRest     = 10 // looks that a cube stays on the ground at least
+	slimeHopRestMore = 20 // at random
+	hopStraight      = 40 // ticks for which it keeps its direction at least
+	hopsStraight     = 60 // at random
+	hopHaste         = 3  // so many times less it rests on its way to somebody
+	hopSwims         = 1.2
+)
+
+// looks reports whether a cube makes up its mind in this tick.
+func (x *hopper) looks(t *thought) bool { return !t.odd() || !x.begun }
+
+// turnsTo turns a cube towards a place, where it wants to go.
+func (x *hopper) turnsTo(t *thought, to geom.Vec3) {
+	x.heading = towards(t.b.Rot.Yaw, yawTo(geom.Vec3{X: to.X - t.b.Pos.X, Z: to.Z - t.b.Pos.Z}), headTurn)
+}
+
+// lands reports whether a cube has just come to the ground.
+func (x *hopper) lands(b *entity.Body) bool {
+	was := x.grounded
+	x.grounded = b.OnGround
+	return b.OnGround && !was
+}
+
+// hops takes a cube further, to somebody or anywhere. Only the eager ones hurry then, and pause makes all rests longer.
+// It reports whether it jumps.
+func (x *hopper) hops(t *thought, somewhere, eager bool, pause int32) bool {
+	m, b, looks := &t.m.mind, t.b, x.looks(t)
+	if looks {
+		x.floats = swimming(t)
 	}
-	o := t.prey()
-	floating, asks := swimming(t), t.w.s.hears&Bounces != 0
-	switch {
-	case o != nil:
-		d := geom.Vec3{X: o.Body.Pos.X - b.Pos.X, Z: o.Body.Pos.Z - b.Pos.Z}
-		x.heading = yawTo(d)
-		t.lookAtEntity(o, headTurn)
-	default:
+	if !x.begun && !somewhere {
+		x.heading = float32(m.dice.share() * 360)
+	}
+	x.begun = true
+	_, slime := t.m.Nature.(*Slime)
+	asks := slime && t.w.s.hears&Bounces != 0
+	if looks && !somewhere && (b.OnGround || x.floats) {
 		if x.turning--; x.turning <= 0 {
-			x.turning = 40 + m.dice.below(60)
+			x.turning = (hopStraight + m.dice.below(hopsStraight) + 1) / 2
 			if heading := float32(m.dice.below(360)); asks {
 				t.plan(deed{do: slimeTurns, n: heading})
 			} else {
@@ -273,48 +302,68 @@ func hops(t *thought) {
 	}
 	b.Rot.Yaw = turned(geom.Rot{Yaw: towards(b.Rot.Yaw, x.heading, sharpestTurn)}).Yaw
 	b.HeadYaw = b.Rot.Yaw
-	if b.OnGround && !x.grounded {
-		t.plan(deed{do: splats})
-	}
-	x.grounded = b.OnGround
 	speed := t.m.power(&t.w.s.known).speed
-	if floating {
-		speed *= 1.2
+	if x.floats {
+		speed *= hopSwims
 		t.gait.jump = m.dice.share() < 0.8
 		if asks {
 			t.gait.jump, x.free = t.gait.jump && x.free, false
 			t.plan(deed{do: slimeWants, n: float32(Paddles)})
 		}
+	} else if !looks && !x.free {
+		return false
 	}
-	t.gait.pace = float32(speed)
-	switch {
-	case floating || !b.OnGround:
+	if t.gait.pace = float32(speed); x.floats || !b.OnGround {
 		t.gait.ahead = speed
-	default:
-		if x.resting--; x.resting <= 0 && asks && !x.free {
-			what := deed{do: slimeWants, n: float32(Leaps)}
-			if o != nil {
-				what.n, what.other = float32(Pounces), o.ID
-			}
-			t.plan(what)
-			t.gait.ahead = 0
-		} else if x.resting <= 0 {
-			x.free = false
-			x.resting = 10 + m.dice.below(20)
-			if t.m.kind.cube != nil {
-				x.resting *= max(t.m.kind.cube.pause, 1)
-			}
-			if o != nil {
-				x.resting /= 3
-			}
-			t.gait.ahead, t.gait.jump = speed, true
-			t.plan(deed{do: bounces})
-		} else {
-			t.gait.ahead = 0
+	} else if x.resting--; x.resting < 0 && asks && !x.free {
+		what := deed{do: slimeWants, n: float32(Leaps)}
+		if o := t.prey(); somewhere && o != nil {
+			what.n, what.other = float32(Pounces), o.ID
 		}
+		t.plan(what)
+	} else if x.resting < 0 {
+		x.free = false
+		if x.resting = (slimeHopRest + m.dice.below(slimeHopRestMore)) * pause; somewhere && eager {
+			x.resting /= hopHaste
+		}
+		t.gait.ahead, t.gait.jump = speed, true
+		return true
 	}
-	if x.Size > smallSlime || t.m.kind.cube != nil && t.m.kind.cube.stings {
+	return false
+}
+
+// hops is how slimes get around.
+func hops(t *thought) {
+	x, o, pause := t.m.Nature.(*Slime), t.prey(), int32(1)
+	if t.m.mind.rule.lame() {
+		return
+	}
+	if o != nil {
+		x.turnsTo(t, o.Body.Pos)
+	}
+	if t.m.kind.cube != nil {
+		pause = max(t.m.kind.cube.pause, 1)
+	}
+	if x.hops(t, o != nil, x.hurts(t.m), pause) {
+		t.plan(deed{do: bounces})
+	}
+	if x.hurts(t.m) {
 		t.squash()
+	}
+}
+
+// hurts reports whether a slime is more than a nuisance. Those that are not do not hurry after anybody either.
+func (x *Slime) hurts(m *Mob) bool {
+	return x.Size > smallSlime || m.kind.cube != nil && m.kind.cube.stings
+}
+
+func slimeMoved(t *thought) {
+	x := t.m.Nature.(*Slime)
+	if x.lands(t.b) {
+		t.plan(deed{do: splats})
+	}
+	if x.hurts(t.m) && !t.m.mind.rule.lame() {
+		t.rams()
 	}
 }
 
@@ -340,11 +389,19 @@ func slimeWants(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 func (t *thought) squash() {
 	for _, g := range t.w.humans(nearSight) {
 		if p := t.w.room.players[g.who]; t.reaches(p.Entity) && t.fair(p.Entity) != nil && t.sees(p.Entity) {
-			t.plan(deed{do: strikes, other: p.ID})
+			t.plan(deed{do: hits, other: p.ID})
 		}
 	}
-	if o := t.prey(); o != nil && LivingOf(o) != nil && o.Vehicle != t.e.ID && t.player(o.ID) == nil && t.reaches(o) {
-		t.plan(deed{do: strikes, other: o.ID})
+}
+
+// rams hurts others than players only where a jump has brought a slime into them.
+func (t *thought) rams() {
+	o := t.prey()
+	if o == nil || t.m.Dead() || LivingOf(o) == nil || o.Vehicle == t.e.ID || t.player(o.ID) != nil {
+		return
+	}
+	if entity.Overlap(t.b.Box(), o.Body.Box()) {
+		t.plan(deed{do: hits, other: o.ID})
 	}
 }
 
@@ -377,7 +434,7 @@ func (x *Slime) lift() float32 {
 	return 0.8
 }
 
-// divide leaves smaller slimes where a big one died.
+// divide leaves smaller slimes when the body of a big one goes away.
 func (x *Slime) divide(s *Entities, e *entity.Entity) {
 	if x.Size <= smallSlime {
 		return
@@ -389,7 +446,7 @@ func (x *Slime) divide(s *Entities, e *entity.Entity) {
 	l, body := s.Level(e), e.Body
 	children := make([]*entity.Entity, 0, min(count, mostParts))
 	for i := range min(count, mostParts) {
-		off := float64(body.Size.Width) / 4
+		off := s.girth(e, e.Logic.(*Mob)) / 4
 		side, front := float64(i%2)*2-1, float64(i/2)*2-1
 		child := s.newMob(e.Type, plus(body.Pos, geom.Vec3{X: side * off, Y: 0.5, Z: front * off}))
 		child.Logic.(*Mob).Nature.(*Slime).become(s, child, x.Size/2)
@@ -416,9 +473,9 @@ type Enderman struct {
 	staring int32 // looks that a player still has to hold until it attacks
 	stared  entity.ID
 	dared   entity.ID // whom others let it attack
-	hurried int32     // ticks since its target looked at it
+	hurried int32     // looks since its target looked at it, while that is far away
 	was     entity.ID // its target in the last tick
-	hunting int32     // ticks that it has had it
+	hunting int32     // ticks that it has had it, or none
 }
 
 func (x *Enderman) load(s *Entities, _ *entity.Entity, c *nbt.Compound) {
@@ -455,6 +512,10 @@ const (
 	jumpSide    = 32
 	jumpUp      = 64
 	waterDamage = 1
+
+	endermanNear  = 4.0  // blocks from one who looks at it, within which it jumps away
+	endermanFar   = 16.0 // blocks from its prey, beyond which it jumps there
+	endermanWaits = 15   // looks at prey that far away, before the first jump
 )
 
 // staredAt reports whether a player looks into the eyes of a being.
@@ -469,7 +530,7 @@ func (t *thought) staredAt(p *Player) bool {
 	if n < tiny {
 		return false
 	}
-	look := direction(p.Body.Rot)
+	look := direction(geom.Rot{Yaw: p.facing, Pitch: p.Body.Rot.Pitch})
 	return (look.X*d.X+look.Y*d.Y+look.Z*d.Z)/n > 1-gazeWidth/n && t.sees(p.Entity)
 }
 
@@ -516,6 +577,8 @@ func notices(rank int8) goal {
 			if x.staring--; x.staring == 0 {
 				t.aim(t.player(x.stared).Entity, AtPlayer)
 			}
+		} else if p := t.player(t.m.mind.target); p != nil {
+			x.closesIn(t, p)
 		}
 	}, end: func(t *thought) {
 		x := t.m.Nature.(*Enderman)
@@ -551,6 +614,21 @@ func endermanDares(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	}
 }
 
+// closesIn is how an enderman jumps to the player that it hunts, and away from one who looks at it from close by.
+func (x *Enderman) closesIn(t *thought, p *Player) {
+	far := between(p.Body.Pos, t.b.Pos)
+	if t.staredAt(p) {
+		if far < endermanNear*endermanNear {
+			t.jumpAway(nil, FromStares)
+		}
+		x.hurried = 0
+	} else if far > endermanFar*endermanFar {
+		if x.hurried++; x.hurried > endermanWaits && t.jumpAway(p.Entity, 0) {
+			x.hurried = 0
+		}
+	}
+}
+
 // stares makes an enderman stand still while its victim looks at it.
 func stares(rank int8) goal {
 	watched := func(t *thought) bool {
@@ -567,34 +645,14 @@ func stares(rank int8) goal {
 	}}
 }
 
-// flickers is what endermen do besides their goals: they flee from water and light, and jump to their target.
+// flickers is what endermen do besides their goals: water hurts them, and they hurry after their target.
 func flickers(t *thought) {
-	x, m, s := t.m.Nature.(*Enderman), &t.m.mind, t.w.s
-	wet := t.m.fluids.Water > 0 || t.w.room.raining && t.w.room.Open(blockAt(t.b.Pos))
-	if wet {
+	m, s := &t.m.mind, t.w.s
+	if t.m.fluids.Water > 0 || s.soaked(t.w.room, t.b) {
 		t.hurt(drowning, waterDamage)
 	}
-	o := t.prey()
 	if t.m.modified(s.known.speed, hurriedKey) != (m.target != 0) {
 		t.plan(deed{do: hurries, other: m.target})
-	}
-	switch {
-	case wet && m.dice.below(4) == 0:
-		t.jumpAway(nil, FromWater)
-	case o != nil:
-		if p, ok := o.Logic.(*Player); ok && t.staredAt(p) {
-			if between(o.Body.Pos, t.b.Pos) < 16 {
-				t.jumpAway(nil, FromStares)
-			}
-			x.hurried = 0
-		} else if between(o.Body.Pos, t.b.Pos) > stareFar {
-			if x.hurried++; x.hurried >= 30 {
-				x.hurried = 0
-				t.jumpAway(&o.Body.Pos, 0)
-			}
-		}
-	case t.w.room.sunny && t.e.Age >= 600 && t.w.room.Open(blockAt(t.b.Pos)) && m.dice.below(100) == 0:
-		t.jumpAway(nil, FromDaylight)
 	}
 }
 
@@ -611,12 +669,13 @@ func hurries(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	}
 }
 
-// jumpAway plans a jump through space, away from something or closer to a place.
-func (t *thought) jumpAway(to *geom.Vec3, from Scare) {
+// jumpAway plans a jump through space, away from something or closer to somebody. It returns false when there is no room.
+func (t *thought) jumpAway(to *entity.Entity, from Scare) bool {
 	m := &t.m.mind
 	at := plus(t.b.Pos, geom.Vec3{X: (m.dice.share() - 0.5) * 2 * jumpSide, Y: float64(m.dice.below(jumpUp) - jumpUp/2), Z: (m.dice.share() - 0.5) * 2 * jumpSide})
 	if to != nil {
-		d := geom.Vec3{X: t.b.Pos.X - to.X, Y: t.b.Pos.Y + 0.5 - to.Y, Z: t.b.Pos.Z - to.Z}
+		eyes := to.Body.Pos.Y + float64(t.w.s.eye(to))
+		d := geom.Vec3{X: t.b.Pos.X - to.Body.Pos.X, Y: t.b.Pos.Y + float64(t.b.Size.Height)/2 - eyes, Z: t.b.Pos.Z - to.Body.Pos.Z}
 		if n := math.Sqrt(d.X*d.X + d.Y*d.Y + d.Z*d.Z); n > tiny {
 			const far = 16
 			at = geom.Vec3{
@@ -624,18 +683,22 @@ func (t *thought) jumpAway(to *geom.Vec3, from Scare) {
 			}
 		}
 	}
-	if spot, ok := t.w.s.landing(t.w.room, t.w.space, t.b.Size, at); ok && to != nil {
+	spot, ok := t.w.s.landing(t.w.room, t.w.space, t.b.Size, at)
+	if ok = ok && t.e.Vehicle == 0 && t.w.s.endermanLikes(t.w.room, t.b.Size, spot); ok && to != nil {
 		t.plan(deed{do: jumpsAway, at: spot})
 	} else if ok {
 		t.plan(deed{do: escapes, at: spot, n: float32(from)})
 	}
+	return ok
 }
 
-// landing finds the dry ground below a place where the being has room.
+// landing goes down by whole blocks from a place to the first ground, and returns false when that is wet or the being has no room there.
+// It may end up a bit above the ground.
 func (s *Entities) landing(r *room, sp *entity.Space, size entity.Size, at geom.Vec3) (geom.Vec3, bool) {
 	d, p := s.data, blockAt(at)
+	above := at.Y - math.Floor(at.Y)
 	_, named := d.TagsOf(blocks)[landable]
-	for p.Y = min(p.Y, r.Dim.MinY+r.Dim.Height()); p.Y > r.Dim.MinY; p.Y-- {
+	for p.Y = min(p.Y-1, r.Dim.MinY+r.Dim.Height()); p.Y > r.Dim.MinY; p.Y-- {
 		state, ok := r.Blocks.Get(p)
 		if !ok {
 			return at, false
@@ -644,7 +707,7 @@ func (s *Entities) landing(r *room, sp *entity.Space, size entity.Size, at geom.
 		if named && !d.Tagged(blocks, landable, info.Block) || info.Flags&registry.Solid == 0 {
 			continue
 		}
-		spot := geom.Vec3{X: at.X, Y: float64(p.Y) + 1, Z: at.Z}
+		spot := geom.Vec3{X: at.X, Y: float64(p.Y) + 1 + above, Z: at.Z}
 		box := size.At(spot)
 		return spot, d.Fluids[info.Fluid].Amount == 0 && sp.Free(box, entity.Stance{}) && !s.flooded(sp, box)
 	}

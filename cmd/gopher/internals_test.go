@@ -161,7 +161,7 @@ func (e *insider) end() {
 	}
 	e.command("stop")
 	e.wantEnd(exitOK)
-	known := false
+	known, failed := false, false
 	for line := range strings.Lines(e.output()) {
 		if strings.HasPrefix(line, "[") && !strings.HasSuffix(line, " WARN]: \n") { // the text of an empty one follows
 			known = false
@@ -169,7 +169,9 @@ func (e *insider) end() {
 		if !strings.HasPrefix(line, "\t") { // the name of an error also stands below a line without text
 			known = known || slices.ContainsFunc(slices.Concat(innerComplaints, knownComplaints), func(c string) bool { return strings.Contains(line, c) })
 		}
-		bad := strings.HasPrefix(line, "\tat ") || strings.Contains(line, " ERROR]: ") || strings.Contains(line, "[missing]")
+		named := failed && !strings.HasPrefix(line, "[") // the name of the error
+		failed = strings.Contains(line, " ERROR]: ")
+		bad := named || failed || strings.HasPrefix(line, "\tat ") || strings.Contains(line, "[missing]")
 		if bad && !known {
 			e.Errorf("the server said %s", line)
 		}
@@ -225,6 +227,9 @@ func TestInsidersAlone(t *testing.T) {
 					e.begin()
 					p.try(e)
 					e.end()
+					if p.name == "ProtocolLib" {
+						e.checkChunkReuse()
+					}
 				})
 			}
 		})
@@ -547,19 +552,11 @@ func tryPacketListener(e *insider) {
 	}
 	for name, client := range map[string]*trace{"Alice": e.toAlice, "Bob": e.toBob} {
 		e.gets(client, "system_chat", text+"Z")
-		var got []byte
-		client.mu.Lock()
-		for _, p := range client.packets {
-			if p.name == "system_chat" {
-				if _, tail, ok := bytes.Cut(p.body, []byte(text)); ok && len(tail) > 0 {
-					got = append(got, tail[0])
-				}
-			}
-		}
-		client.mu.Unlock()
-		if string(got) != sequence {
+		got, digest := e.markers(client, text)
+		if got != sequence {
 			e.Errorf("%s received %q, want %q", name, got, sequence)
 		}
+		e.Logf("packetcheck %s=%s", name, digest)
 	}
 
 	e.command("packet add PLAY server MAP_CHUNK") // on the server thread, from where they must not come too late

@@ -149,6 +149,102 @@ func TestInvalidAndMalformed(t *testing.T) {
 	}
 }
 
+func TestRepeatedText(t *testing.T) {
+	var r Reader
+	r.ReuseText()
+	w := &Writer{}
+	w.Text(text.Text{Value: nbt.NewCompound().Put("text", "hello")})
+	wire := w.B
+	r.Reset(wire, nil)
+	first := r.Text()
+	if err := r.End(); err != nil {
+		t.Fatal(err)
+	}
+	if n := testing.AllocsPerRun(1000, func() {
+		r.Reset(wire, nil)
+		if r.Text() != first || r.End() != nil {
+			t.Fatal("another component for the same bytes")
+		}
+	}); n != 0 {
+		t.Fatalf("%v allocations for repeated text", n)
+	}
+
+	// An NBT field with identical bytes still belongs to its caller.
+	r.Reset(wire, nil)
+	r.NBT().(*nbt.Compound).Put("text", "other")
+	if err := r.End(); err != nil {
+		t.Fatal(err)
+	}
+	// The ring may be overwritten as soon as the call ends.
+	w.Reset()
+	w.Text(text.Text{Value: nbt.NewCompound().Put("text", "there")})
+	r.Reset(w.B, func() { clear(w.B) })
+	next := r.Text()
+	if err := r.End(); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := first.Value.(*nbt.Compound).String("text"); got != "hello" {
+		t.Errorf("first text changed to %q", got)
+	}
+	if got, _ := next.Value.(*nbt.Compound).String("text"); got != "there" {
+		t.Errorf("second text is %q", got)
+	}
+	w.Reset()
+	w.Text(text.Text{Value: nbt.NewCompound().Put("text", "there")})
+	same := w.B
+	r.Reset(same, nil)
+	if r.Text() != next || r.End() != nil {
+		t.Fatal("the reader retained the released bytes")
+	}
+	w.Reset()
+	w.Text(text.Text{Value: nbt.NewCompound().Put("text", "hello")})
+	w.Bool(true)
+	r.Reset(w.B, nil)
+	if r.Text() != first || !r.Bool() || r.End() != nil {
+		t.Fatal("lost the component or its following flag")
+	}
+	for _, b := range [][]byte{w.B, {2, 0, 0, 0, 1, 5}, {2, 0, 0, 0, 8}, {3, 0, 0, 0, 8, 0, 1}} {
+		for range 2 {
+			r.Reset(b, nil)
+			r.Text()
+			if !errors.Is(r.End(), ErrMalformed) {
+				t.Errorf("accepted %x as text", b)
+			}
+		}
+	}
+}
+
+func TestTextLimits(t *testing.T) {
+	var r Reader
+	w := &Writer{}
+	check := func(value any) {
+		t.Helper()
+		w.Reset()
+		w.NBT(value)
+		r.Reset(w.B, nil)
+		got := r.Text()
+		if err := r.End(); err != nil || !reflect.DeepEqual(got.Value, value) {
+			t.Fatalf("got %v, %v for %v", got, err, value)
+		}
+	}
+	check("한글")
+	if r.texts != nil {
+		t.Fatal("a regular reader retained text")
+	}
+	r.ReuseText()
+	check(nil)
+	check(string(make([]byte, 300)))
+	if len(r.texts) != 0 {
+		t.Fatal("kept a missing or large component")
+	}
+	for i := range 2*maxTexts + 1 {
+		check(nbt.NewCompound().Put("i", int32(i)))
+		if len(r.texts) > maxTexts {
+			t.Fatal("too many components retained")
+		}
+	}
+}
+
 func TestWriterDoesNotAllocate(t *testing.T) {
 	w := &Writer{Table: table()}
 	stack := item.Stack{Item: 4, Count: 64, Patch: &item.Patch{Set: []item.Value{{Type: 1, Data: int32(5)}}, Removed: []registry.ID{0}}}

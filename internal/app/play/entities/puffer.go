@@ -3,6 +3,7 @@ package entities
 import (
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
 
@@ -60,7 +61,7 @@ func puffers() *species {
 func pufferActs(t *thought) {
 	x := t.m.Nature.(*Pufferfish)
 	t.schoolFlops()
-	x.swims(t, "minecraft:entity.fish.swim", seaSplash)
+	x.dips(t, seaSplash)
 	if x.Puff == 0 && (t.e.Age+int32(t.e.ID))%pufferLooks != 0 {
 		return
 	}
@@ -128,8 +129,36 @@ func pufferPuffs(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	}
 	x.Puff = int32(d.n)
 	s.mark(e, "Pufferfish", "PUFF_STATE", x.Puff)
+	was := e.Body.Box()
 	s.resize(e, m)
+	s.pufferFits(e, was)
 	s.call(e, sound)
+}
+
+// pufferFits moves a fish that has grown away from the walls that are inside of it now, if there is room.
+func (s *Entities) pufferFits(e *entity.Entity, was geom.AABB) {
+	r, size, at := s.roomOf(e), e.Body.Size, e.Body.Pos
+	free := func(p geom.Vec3) bool {
+		return r.space.Free(entity.Grow(size.At(p), -boxMargin, -boxMargin, -boxMargin), entity.Stance{})
+	}
+	if free(at) {
+		return
+	}
+	slides := func(way geom.Vec3) geom.Vec3 {
+		got, _ := r.space.Slide(was, way, 0, false, entity.Stance{})
+		return got
+	}
+	wide, half, high := float64(size.Width), float64(size.Width)/2, float64(size.Height)
+	low := geom.Vec3{X: was.Min.X + slides(geom.Vec3{X: -wide}).X, Y: was.Min.Y + slides(geom.Vec3{Y: -high}).Y, Z: was.Min.Z + slides(geom.Vec3{Z: -wide}).Z}
+	top := geom.Vec3{X: was.Max.X + slides(geom.Vec3{X: wide}).X, Y: was.Max.Y + slides(geom.Vec3{Y: high}).Y, Z: was.Max.Z + slides(geom.Vec3{Z: wide}).Z}
+	to := geom.Vec3{
+		X: min(max(at.X, low.X+half), top.X-half),
+		Y: max(min(at.Y, top.Y-high), low.Y),
+		Z: min(max(at.Z, low.Z+half), top.Z-half),
+	}
+	if free(to) {
+		edit(e, func(b *entity.Body) { b.Pos = to })
+	}
 }
 
 func pufferStings(s *Entities, e *entity.Entity, m *Mob, d *deed) {

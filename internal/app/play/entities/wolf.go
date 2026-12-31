@@ -49,7 +49,7 @@ const (
 func newWolf(f *petFinds) *species {
 	return &species{
 		goals: []goal{
-			staysAfloat(0), petPanics(1, 1.5), petSits(2),
+			staysAfloat(0), petStaysDown(), petPanics(1, 1.5), petSits(2),
 			onlyWhen(petStray, petShuns(3, wolfFearsLlama, 1.5, 1.5, &f.llamas, f.wolfFears)),
 			leapsAt(4, 0.4), fightsWith(5, 1, nil, fighting{pause: strikePause, hit: strikes, waits: true, holds: true}), petFollows(6, 1, 2, 10), breeds(7, 1), stroll(8, 1), wolfBegs(9), watches(10, 8), glances(10),
 		},
@@ -390,6 +390,7 @@ func (s *Entities) wolfTamed(c *click, x *Wolf) {
 	if !s.tame(c, wolfOdds) {
 		return
 	}
+	x = c.m.Nature.(*Wolf)
 	x.Sits = true
 	s.wolfThrives(c.e, c.m)
 	x.show(s, c.e)

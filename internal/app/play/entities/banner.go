@@ -37,13 +37,13 @@ func (s *Entities) crown(e *entity.Entity) {
 	}
 }
 
-// detail is what loot tables ask about a raider. In a raid nobody counts as a captain.
-func (x *Raider) detail(kind, name string) any {
-	if kind == "raider" && name == "is_captain" {
-		return x.Leads && !x.Active
-	}
-	return nil
+// captain reports whether a raider counts as one for loot tables. Close to a raid nobody does.
+func (s *Entities) captain(e *entity.Entity, x *Raider) bool {
+	return x.Leads && (s.raided == nil || !s.raided(e))
 }
+
+// WatchRaids takes who knows whether a raid goes on around a being.
+func (s *Entities) WatchRaids(raided func(*entity.Entity) bool) { s.raided = raided }
 
 const (
 	bannerRun  = 1.15 // pace of a pillager that has seen a banner

@@ -871,7 +871,11 @@ func TestZooDoesNotAllocate(t *testing.T) {
 		for range 150 {
 			round()
 		}
-		if n := testing.AllocsPerRun(200, round); n != 0 {
+		allowed := 0.0
+		if z.name(kind) == "dolphin" {
+			allowed = float64(len(some)) // clients hear in each tick how much air it has left
+		}
+		if n := testing.AllocsPerRun(200, round); n > allowed {
 			t.Errorf("%s: %v allocations per tick", z.name(kind), n)
 		}
 		z.clear()

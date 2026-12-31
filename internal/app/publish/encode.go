@@ -43,6 +43,7 @@ type worker struct {
 
 	moving   out.EntityMove
 	syncing  out.EntitySync
+	gliding  out.CartPath
 	turning  out.EntityHead
 	pushing  out.EntityVelocity
 	carrying out.Passengers

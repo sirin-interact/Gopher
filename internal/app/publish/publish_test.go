@@ -869,6 +869,35 @@ func TestMovementPackets(t *testing.T) {
 	}
 }
 
+// TestSpeedOfWithers shows that clients hear of the speed of a wither only when something has pushed it.
+func TestSpeedOfWithers(t *testing.T) {
+	r := newRig(t, 1, func(o *Options) { o.Data.Entities[cowType].Key = "minecraft:wither" })
+	l := r.addLevel(1)
+	r.loadAround(l, 3)
+	c := r.join(l, 0, 0, 2)
+	wither := r.spawn(l, cowType, 3, 3)
+	r.settled()
+	speeds := func() (n int) {
+		r.publish()
+		for _, b := range c.link.Take() {
+			for _, m := range r.tape.Read(b) {
+				if _, ok := m.(*out.EntityVelocity); ok {
+					n++
+				}
+			}
+		}
+		return n
+	}
+	wither.Body.Vel.Y = 0.2
+	if n := speeds(); n != 0 {
+		t.Errorf("%d messages about its own speed", n)
+	}
+	r.Push(wither)
+	if n := speeds(); n != 1 {
+		t.Errorf("%d messages about a push", n)
+	}
+}
+
 func TestRiders(t *testing.T) {
 	r := newRig(t, 1, nil)
 	l := r.addLevel(1)

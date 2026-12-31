@@ -15,6 +15,7 @@ type Tame struct {
 
 	tamed bool      // although nobody owns it, which only plugins can do
 	alone bool      // its owner is not in the level, so that it sits without being told
+	end   *Source   // what has killed it
 	owner entity.ID // of the last look
 	heard int32     // age of its owner at the last hit it has reacted to
 	shown int8      // bits that were set last
@@ -82,6 +83,14 @@ func (s *Entities) names(e *entity.Entity, class, field string, id entity.UUID) 
 	}
 }
 
+// looks makes a pet look as if it sits, or not, whatever it was told.
+func (x *Tame) looks(s *Entities, e *entity.Entity, sits bool) {
+	if sits != (x.shown&sitting != 0) {
+		x.shown ^= sitting
+		s.mark(e, "TamableAnimal", "DATA_FLAGS_ID", x.shown)
+	}
+}
+
 // adopts takes over what somebody else has set in the flags of a pet since they were shown.
 func (x *Tame) adopts(t *thought) {
 	if now, ok := t.e.Meta[t.w.s.petFlags(t.e)].(int8); ok && now != x.shown {
@@ -112,6 +121,10 @@ func (x *Tame) minds(t *thought) {
 func waitsForOwner(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	x := m.Nature.(pet).pet()
 	x.alone = !x.alone
+	if _, ok := m.Nature.(*Parrot); ok {
+		parrotWaits(s, e, m)
+		return
+	}
 	m.Nature.show(s, e)
 }
 
@@ -279,15 +292,20 @@ func (s *Entities) tame(c *click, odds int32) bool {
 		s.emit(c.e, "TAMING_FAILED")
 		return false
 	}
+	c.m = c.e.Logic.(*Mob) // which may have been rewritten
 	return true
 }
 
 // befriend makes a pet belong to a player unless somebody objects. All ways to tame one end here.
 func (s *Entities) befriend(e *entity.Entity, m *Mob, p *Player) bool {
-	r, x := s.roomOf(e), m.Nature.(pet).pet()
-	if s.env.Taming != nil && !s.env.Taming(e, p) || !s.still(r, e, m) {
+	r := s.roomOf(e)
+	if s.env.Taming != nil && !s.env.Taming(e, p) || !s.in(r, e) {
 		return false
 	}
+	if m = e.Logic.(*Mob); m.Dead() { // which may have been rewritten
+		return false
+	}
+	x := m.Nature.(pet).pet()
 	x.Owner, m.Stays, m.mind.target = p.UUID, true, 0
 	m.Nature.show(s, e)
 	s.emit(e, "TAMING_SUCCEEDED")

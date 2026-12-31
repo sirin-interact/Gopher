@@ -101,7 +101,7 @@ func (s *Service) SetOmen(l *tick.Level, id, level int32) bool {
 }
 
 func (s *Service) SetWaves(l *tick.Level, id, waves int32) bool {
-	return s.changeRaid(l, id, func(r *raid) { r.groups, r.chosen = max(waves, 1), true })
+	return s.changeRaid(l, id, func(r *raid) { r.groups = max(waves, 1) })
 }
 
 func (s *Service) SetData(l *tick.Level, id int32, data *nbt.Compound) bool {

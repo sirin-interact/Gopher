@@ -40,7 +40,10 @@ func (x *Turtle) farFromHome(at geom.Vec3) bool {
 func turtleGoesHome(rank int8) goal {
 	goes := func(t *thought) bool {
 		x := t.m.Nature.(*Turtle)
-		return x.Eggs && x.farFromHome(t.b.Pos)
+		// A failed search at the edge of the home area can leave every nest out of reach.
+		// Return to the home block to look again from there.
+		retry := x.missed > 0 && x.nest == (geom.BlockPos{}) && between(t.b.Pos, middle(x.Home)) > turtleNestReach*turtleNestReach
+		return x.Eggs && (x.farFromHome(t.b.Pos) || retry)
 	}
 	return goal{name: "turtle_go_home", rank: rank, uses: walks, begin: func(t *thought) bool {
 		x := t.m.Nature.(*Turtle)

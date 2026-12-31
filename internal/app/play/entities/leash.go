@@ -338,7 +338,7 @@ func (s *Entities) drag(r *room, e *entity.Entity, d geom.Vec3, far float64) {
 // it panics.
 func (t *thought) heels() {
 	l := t.w.room.leads[t.e.ID]
-	if l == nil || l.holder == nil || l.taut || t.m.kind.heels < 0 || t.e.Vehicle != 0 || t.yoke&walks != 0 || t.panicking() {
+	if l == nil || l.holder == nil || l.taut || t.m.kind.heels < 0 || t.e.Vehicle != 0 || t.yoke&walks != 0 || t.bolts() {
 		return
 	}
 	m, at, to := &t.m.mind, t.b.Pos, l.holder.Body.Pos
@@ -365,8 +365,8 @@ func (t *thought) heels() {
 	}
 }
 
-// panicking reports whether a being runs away because something hurts it.
-func (t *thought) panicking() bool {
+// bolts reports whether a being runs away because something hurts it.
+func (t *thought) bolts() bool {
 	for i := range t.m.kind.goals {
 		if t.m.mind.goals>>i&1 != 0 && t.m.kind.goals[i].name == "panic" {
 			return true
@@ -532,6 +532,7 @@ func (s *Entities) useLead(p *Player, e *entity.Entity, t Touch) (done bool) {
 		}
 		if s.in(r, e) && s.in(r, p.Entity) && (&price{p, slot, st}).paid() && s.Lead(e, p.Entity) {
 			s.play(e, "minecraft:item.lead.tied", 1, 1, true)
+			s.waves(p, slot)
 		}
 		return true
 	}
