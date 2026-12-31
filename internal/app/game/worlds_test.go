@@ -576,6 +576,48 @@ func TestAWorldWithinAWorld(t *testing.T) {
 	})
 }
 
+// TestAWorldWhileAnotherIsMade has a plugin that makes a world when it is asked for the generator of another one.
+func TestAWorldWhileAnotherIsMade(t *testing.T) {
+	d, under := newDisk(testData()), ""
+	worlds := &atlas{Levels: &d.levels, d: d, worlds: map[key.Key]*port.StoredWorld{}, open: map[key.Key]bool{}}
+	h := &host{under: &under}
+	r := startWithHost(t, d, h, func(o *Options) {
+		world := o.World
+		o.Levels, o.World = worlds, func(k key.Key, name string) World {
+			w := world(k, name)
+			if name == "Arena" {
+				w.Generator = "Plots"
+			}
+			return w
+		}
+	})
+	lobby := plugapi.NewWorld{Key: "minecraft:lobby", Name: "Lobby", Seed: 9, Gen: stoneFloor}
+	h.asked = func(about string) {
+		if about == "the generator of Arena" {
+			if _, err := h.core.WorldCreate(lobby); err != nil {
+				t.Error(err)
+			}
+		}
+	}
+	r.do(func() {
+		if _, err := h.core.WorldCreate(arena(stoneFloor)); err != nil {
+			t.Fatal(err)
+		}
+		list, err := h.core.ServerWorlds()
+		if err != nil || len(list) != 4 {
+			t.Fatalf("worlds are %+v, %v", list, err)
+		}
+		for i, l := range r.lands {
+			if l.level == nil || int(l.level.Index) != i || l.level.Dim != l.dim || list[i].Name != l.name || list[i].Seed != l.seed {
+				t.Errorf("the world %d is %s, plugins see %+v", i, l.name, list[i])
+			}
+		}
+		if l := r.lands[3]; l.name != "Arena" || !l.byPlugin || r.lands[2].byPlugin {
+			t.Errorf("the plugin does not make the chunks of %s", l.name)
+		}
+	})
+}
+
 func TestABrokenSaveDoesNotBlockTheLastOne(t *testing.T) {
 	r := start(t, newDisk(testData()), func(o *Options) { o.SaveEvery = 0 })
 	r.do(func() {
@@ -810,6 +852,37 @@ func TestNobodyLeavesAWorldThatIsSaved(t *testing.T) {
 			t.Errorf("%d cows are at home, %d have left", n, heard)
 		}
 	})
+}
+
+// TestTheLandStaysUntilAllHaveLeft has a plugin that looks around in a world whenever it hears that somebody goes with it.
+func TestTheLandStaysUntilAllHaveLeft(t *testing.T) {
+	d := newDisk(testData())
+	worlds := &atlas{Levels: &d.levels, d: d, worlds: map[key.Key]*port.StoredWorld{}, open: map[key.Key]bool{}}
+	h := &host{own: "greet"}
+	r := startWithHost(t, d, h, func(o *Options) { o.Levels = worlds })
+	var w int32
+	heard := 0
+	h.On(event.KindEntityLeaves, func(event.Event) {
+		heard++
+		for x := range int32(3) {
+			if s, err := h.core.BlockGet(w, geom.BlockPos{X: x*48 + 8, Y: 5, Z: 8}); err != nil || s != stateOf(d.data, "minecraft:stone") {
+				t.Errorf("when %d have left, the ground below number %d is %d, %v", heard, x, s, err)
+			}
+		}
+	})
+	for _, save := range []bool{false, true} {
+		w, heard = int32(r.create(arena(stoneFloor)).Index), 0
+		r.do(func() {
+			for x := range 3 {
+				if _, err := h.core.WorldSpawn(plugapi.Loc{W: w, X: float64(x)*48 + 8, Y: 11, Z: 8}, int32(d.data.ID("minecraft:entity_type", "minecraft:cow")), nil, "CUSTOM"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if ok, err := h.core.WorldUnload(w, save); !ok || err != nil || heard != 3 {
+				t.Errorf("unloaded %v, %v after %d have left", ok, err, heard)
+			}
+		})
+	}
 }
 
 // TestAWorldStaysWhileSomebodyComes has a plugin that closes a world when it hears that somebody comes into it with a chunk.

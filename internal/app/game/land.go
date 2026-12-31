@@ -40,6 +40,8 @@ type land struct {
 	clocks    []worldClock // by registry id, or the time of day alone
 
 	byPlugin, named, layered bool // a plugin makes the chunks, because the settings say so, and changes those of generator
+	asked                    bool // whether a plugin does, with refusal as the answer when it cannot
+	refusal                  error
 
 	own     *port.WorldState // nil for one that shares the spawn and the difficulty of the level
 	values  *nbt.Compound    // of plugins, only used with own
