@@ -180,16 +180,17 @@ func TestSlimes(t *testing.T) {
 	b.SetMode(p, Creative)
 	b.Hurt(e, Source{Type: b.Damage(playerAttack).Type, By: p.Entity}, 100)
 	equal(t, "size in the table", tables.last.size, any(int32(4)))
-	small := b.of("slime")
-	if len(small) < 3 || len(small) > 5 {
-		t.Fatalf("%d slimes after the big one died", len(small)-1)
-	}
-	for _, o := range small[1:] {
-		n := o.Logic.(*Mob)
-		equal(t, "small one", [2]float64{float64(n.Nature.(*Slime).Size), float64(n.Health)}, [2]float64{2, 4})
-	}
 	if _, points := b.things(); points != 4 {
 		t.Errorf("%d points for a big slime", points)
+	}
+	equal(t, "ticks until it divides", b.until("it divides", 40, func() bool { return !alive(e) }), 20)
+	small := b.of("slime")
+	if len(small) < 2 || len(small) > 4 {
+		t.Fatalf("%d slimes after the big one died", len(small))
+	}
+	for _, o := range small {
+		n := o.Logic.(*Mob)
+		equal(t, "small one", [2]float64{float64(n.Nature.(*Slime).Size), float64(n.Health)}, [2]float64{2, 4})
 	}
 }
 

@@ -162,8 +162,8 @@ func (x *Pet) show(s *Entities, e *entity.Entity, byItself bool) {
 	}
 }
 
-// divide is called when a pet has died. It tells its owner.
-func (x *Pet) divide(s *Entities, e *entity.Entity) {
+// mourn is called when a pet has died. It tells its owner.
+func (x *Pet) mourn(s *Entities, e *entity.Entity) {
 	m := e.Logic.(*Mob)
 	src := s.Damage(anything)
 	if x.end != nil {

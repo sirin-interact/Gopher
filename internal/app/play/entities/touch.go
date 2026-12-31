@@ -4,6 +4,7 @@ import (
 	"iter"
 	"math"
 
+	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -101,6 +102,7 @@ type felt struct {
 	held                          bool // the same for vessels, which fall through bushes
 	slides                        bool // along the side of a honey block
 	up, down                      lift
+	foam                          geom.BlockPos // the upper end of the column that it is in
 }
 
 // lift counts the blocks of a bubble column that a thing is in.
@@ -256,10 +258,30 @@ func (s *Entities) meet(sp *entity.Space, w *way, l *leg, p geom.BlockPos, falle
 		}
 		if above, _ := sp.Blocks.Get(geom.BlockPos{X: p.X, Y: p.Y + 1, Z: p.Z}); s.open(above) {
 			column.top++
+			f.foam = p
 		} else {
 			column.inside++
 		}
 	}
+}
+
+// foams lets everybody see that something is at the upper end of a bubble column.
+func (w *worker) foams(f *felt, dst []tick.Intent) []tick.Intent {
+	if f.up.top+f.down.top == 0 {
+		return dst
+	}
+	s, r, at := w.s, w.room, f.foam
+	return append(dst, tick.Intent{Kind: tick.Custom, Do: func(*tick.Tick) {
+		for range 2 {
+			s.sprays(r, at, "minecraft:splash", 0, 1)
+			s.sprays(r, at, "minecraft:bubble", 0.01, 0.2)
+		}
+	}})
+}
+
+func (s *Entities) sprays(r *room, p geom.BlockPos, particle key.Key, rise, speed float32) {
+	at := geom.Vec3{X: float64(p.X) + s.rand.Float64(), Y: float64(p.Y) + 1, Z: float64(p.Z) + s.rand.Float64()}
+	s.env.Audience.Near(r.Level, at, particleReach, nil, &out.Particles{Type: s.data.ID(particleTypes, particle), At: at, Spread: [3]float32{0, rise, 0}, Speed: speed, Count: 1})
 }
 
 // open reports whether a state is neither solid nor fluid.

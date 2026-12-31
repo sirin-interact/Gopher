@@ -102,10 +102,11 @@ func (s *Entities) mixed(list []Effect) int32 {
 		c, w := s.data.Effects[x.ID].Color, x.Level+1
 		r, g, b, n = r+w*(c>>16&0xFF), g+w*(c>>8&0xFF), b+w*(c&0xFF), n+w
 	}
-	if n == 0 {
-		return waterTint
+	tint := int32(waterTint)
+	if n > 0 {
+		tint = r/n<<16 | g/n<<8 | b/n
 	}
-	return r/n<<16 | g/n<<8 | b/n
+	return int32(uint32(swirl) | uint32(tint))
 }
 
 // drink gives a being the effects of a potion.

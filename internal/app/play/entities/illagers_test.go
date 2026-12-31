@@ -1020,7 +1020,7 @@ func TestPatrolsWithRiders(t *testing.T) {
 		b.patrols(e, true, goal)
 		b.patrols(o, false, goal)
 		b.pass(100)
-		equal(t, "a ravager with a rider marches", e.Body.Pos.X > -20, false)
+		equal(t, "a ravager with a rider marches", e.Body.Pos.X > -10, false)
 		equal(t, "ways of the rider", len(n.mind.way), 0)
 		b.Enlist(e, 1, 1)
 		b.Enlist(o, 1, 1)

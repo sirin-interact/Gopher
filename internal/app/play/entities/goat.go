@@ -67,7 +67,7 @@ func goatKind() *species {
 	k.goals = append(k.goals, goatRams(4), goatLeaps(4))
 	k.act, k.uses, k.sound = goatWaits, goatMilk, goatSound
 	k.spawns, k.born, k.bears = onBlocks("minecraft:goats_spawnable_on"), goatBorn, goatBears
-	k.wards = func(s *Entities, _ *entity.Entity, _ *Mob, h *Hit) bool { return s.farmFalls(h, goatSafe) }
+	k.soft = goatSafe
 	return k
 }
 

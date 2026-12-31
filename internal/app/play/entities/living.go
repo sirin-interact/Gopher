@@ -212,6 +212,9 @@ func (s *Entities) eye(e *entity.Entity) float32 {
 	return eye
 }
 
+// Eyes returns how high the eyes of a living being are above its feet.
+func (s *Entities) Eyes(e *entity.Entity) float32 { return s.eye(e) }
+
 // in reports whether a being is still in a level, which a listener may have changed.
 func (s *Entities) in(r *room, e *entity.Entity) bool { return alive(e) && s.roomOf(e) == r }
 
@@ -393,9 +396,9 @@ func (s *Entities) perish(e *entity.Entity, l *Living, p *Player, src Source) {
 	}
 	if isMob && alive(e) {
 		if x, ok := m.Nature.(interface {
-			divide(*Entities, *entity.Entity)
+			mourn(*Entities, *entity.Entity)
 		}); ok {
-			x.divide(s, e)
+			x.mourn(s, e)
 		}
 	}
 	if p != nil && l.Dead() {
@@ -558,7 +561,7 @@ func (s *Entities) voiceOf(e *entity.Entity, sound string) (name key.Key, volume
 		return name, volume, pitch * lift
 	}
 	if x, ok := m.Nature.(*Slime); ok {
-		return x.voice(sound), 0.4 * float32(x.Size), pitch * 0.8
+		return x.voice(sound), 0.4 * float32(x.Size), pitch
 	}
 	name = key.Key("minecraft:entity." + m.kind.voice + "." + sound)
 	if kind, ok := e.Extra.String("sound_variant"); ok {

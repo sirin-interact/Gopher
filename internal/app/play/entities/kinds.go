@@ -99,5 +99,6 @@ func (k *species) like(voice string) *species {
 type cube struct {
 	pause  int32                                 // times that of slimes between two jumps, 0 for one
 	stings bool                                  // small ones hurt, too
+	higher float32                               // that much more force its jumps have for each point of its size
 	grows  func(s *Entities, m *Mob, size int32) // sets what depends on the size; may be nil
 }

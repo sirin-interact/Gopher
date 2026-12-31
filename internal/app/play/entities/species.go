@@ -29,6 +29,7 @@ type species struct {
 
 	grazes   bool // likes grass
 	prowls   bool // likes the dark
+	unmoved  bool // by light or dark when it looks for a place to go
 	gills    bool // never drowns
 	burns    bool // in the sun
 	breeds   bool

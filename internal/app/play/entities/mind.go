@@ -183,8 +183,11 @@ func (t *thought) blames(planned int) {
 	}
 }
 
-// odd tells the ticks apart in which goals are not reconsidered.
-func (t *thought) odd() bool { return (t.e.Age+int32(t.e.ID))&1 != 0 }
+// odd tells the ticks apart in which goals are not reconsidered. In its first tick each being makes up its mind, except for those that
+// fly: they get up to speed faster than in the game, and would be where they want to go too early.
+func (t *thought) odd() bool {
+	return (t.e.Age > 0 || t.m.kind.roams == flies) && (t.e.Age+int32(t.e.ID))&1 != 0
+}
 
 func (t *thought) think() {
 	m := t.m
@@ -491,6 +494,11 @@ const placeTries = 10
 
 // place picks a spot around a being where it would like to be. Without away it is anywhere, otherwise farther from there.
 func (t *thought) place(side, up int32, away *geom.Vec3) (best geom.Vec3, found bool) {
+	return t.spot(side, up, away, false)
+}
+
+// spot is place. With grounded it passes over what is in the air, instead of taking the ground below.
+func (t *thought) spot(side, up int32, away *geom.Vec3, grounded bool) (best geom.Vec3, found bool) {
 	if t.free() {
 		return t.openSpot(side, up, away)
 	}
@@ -505,6 +513,9 @@ func (t *thought) place(side, up int32, away *geom.Vec3) (best geom.Vec3, found 
 			}
 		}
 		p := f.Ground(geom.BlockPos{X: here.X + d.X, Y: here.Y + d.Y, Z: here.Z + d.Z}, 2*up)
+		if grounded && p.Y < here.Y+d.Y {
+			continue
+		}
 		if t.m.kind.skims && f.Kind(p) == path.Lava {
 			p = f.Surface(p)
 		} else if !f.Stands(p) || t.m.kind.costs[f.Kind(p)] != 0 {
@@ -527,6 +538,9 @@ func (t *thought) likes(p geom.BlockPos) float64 {
 		if below, _ := t.w.room.Blocks.Get(geom.BlockPos{X: p.X, Y: p.Y - 1, Z: p.Z}); t.w.s.lawn[t.w.s.data.States[below].Block] {
 			return 10
 		}
+	}
+	if k.unmoved {
+		return 0
 	}
 	v := float64(t.w.room.brightness(p))/15 - 0.5
 	if k.prowls {

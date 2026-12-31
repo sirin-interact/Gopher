@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
@@ -37,11 +38,11 @@ func (s *Entities) footfall(e *entity.Entity, m *Mob) footfall {
 
 // tramps lets a being that walks be heard.
 func (t *thought) tramps() {
-	m, b, was := t.m, t.b, t.e.Body.Pos
-	if m.Dead() || m.fluids.Water > 0 {
+	m, b, was, wet := t.m, t.b, t.e.Body.Pos, t.m.fluids.Water > 0
+	if x, ok := m.Nature.(*SulfurCube); m.Dead() || wet && t.strokes() || ok && x.trait != nil {
 		return
 	}
-	if m.went += math.Hypot(b.Pos.X-was.X, b.Pos.Z-was.Z) * stepLength; m.went <= 1 || !b.OnGround {
+	if m.went += math.Hypot(b.Pos.X-was.X, b.Pos.Z-was.Z) * stepLength; m.went <= 1 || !b.OnGround && !wet {
 		return
 	}
 	if stride, short := strides[t.w.s.Types.Info(t.e.Type).Class]; short {
@@ -49,9 +50,43 @@ func (t *thought) tramps() {
 	} else {
 		m.went -= math.Floor(m.went)
 	}
-	if _, far := t.nearest(); far < sq(int32(soundReach*max(t.w.s.footfall(t.e, m).loud, 1))) {
+	loud := t.w.s.footfall(t.e, m).loud
+	if loud == 0 {
+		return
+	}
+	if _, far := t.nearest(); wet && far < soundReach*soundReach {
+		v := geom.Vec3{X: b.Pos.X - was.X, Y: b.Pos.Y - was.Y, Z: b.Pos.Z - was.Z}
+		t.plan(deed{do: paddles, name: ".swim", n: splashOf(v) * swimLoud})
+	} else if !wet && far < sq(int32(soundReach*max(loud, 1))) {
 		t.plan(deed{do: isHeard})
 	}
+}
+
+const swimLoud = 1.75 // times as loud as a splash at the same speed
+
+// strokes reports whether a being is heard in the water in a way of its own.
+func (t *thought) strokes() bool {
+	switch t.m.Nature.(type) {
+	case interface {
+		swims(*thought, key.Key, key.Key)
+	}, interface{ goes(*thought) }:
+		return true
+	}
+	return false
+}
+
+// splashes lets a being be heard that gets into the water.
+func (t *thought) splashes() {
+	m := t.m
+	wet := m.fluids.Water > 0
+	if wet && m.dry && !m.Dead() && !t.strokes() {
+		t.plan(deed{do: paddles, name: ".splash", n: splashOf(t.e.Body.Vel)})
+	}
+	m.dry = !wet
+}
+
+func paddles(s *Entities, e *entity.Entity, _ *Mob, d *deed) {
+	s.play(e, "minecraft:entity."+s.kin(e)+d.name, min(d.n, 1), 1+(s.rand.Float32()-s.rand.Float32())*0.4, false)
 }
 
 func isHeard(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
@@ -93,7 +128,11 @@ func (s *Entities) trots(e *entity.Entity, x *Steed) bool {
 
 // floorOf returns the block whose steps are heard below a being. What is thinner than a sole does not count.
 func (s *Entities) floorOf(e *entity.Entity) registry.State {
-	below, _ := s.roomOf(e).Blocks.Get(trodden(e.Body.Pos))
+	at := trodden(e.Body.Pos)
+	if m, ok := e.Logic.(*Mob); ok && m.ground.Supported && e.Body.OnGround { // its middle may be beside the block that carries it
+		at.X, at.Z = m.ground.Support.X, m.ground.Support.Z
+	}
+	below, _ := s.roomOf(e).Blocks.Get(at)
 	return below
 }
 

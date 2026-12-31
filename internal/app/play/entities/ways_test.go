@@ -48,6 +48,7 @@ func TestOthersSendRiders(t *testing.T) {
 	b.pass(2)
 	b.Mute(e, 0, true)
 	b.Mute(v, 0, true)
+	b.pass(2) // until what they do has ended
 	to := geom.Vec3{X: 9.5, Y: 64, Z: 0.5}
 	equal(t, "goes", b.Send(e, to, 1, 0), true)
 	b.until("they are there", 200, func() bool { return math.Hypot(v.Body.Pos.X-to.X, v.Body.Pos.Z-to.Z) < 2 })

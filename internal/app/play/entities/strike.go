@@ -45,10 +45,20 @@ func (s *Entities) swing(e *entity.Entity) {
 // strikes is a hit with a mob's own hands, or with what it holds.
 func strikes(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	o := s.roomOf(e).ents.ByID(d.other)
-	if !alive(o) {
-		return
+	if alive(o) {
+		s.swing(e)
+		s.hits(e, m, o)
 	}
-	s.swing(e)
+}
+
+// mauls is strikes for those that hit with their mouth or claws, which nobody sees.
+func mauls(s *Entities, e *entity.Entity, m *Mob, d *deed) {
+	if o := s.roomOf(e).ents.ByID(d.other); alive(o) {
+		s.hits(e, m, o)
+	}
+}
+
+func (s *Entities) hits(e *entity.Entity, m *Mob, o *entity.Entity) {
 	weapon := m.Gear[MainHand]
 	src := Source{Type: s.damageOf(weapon, mobAttack), By: e}
 	if !s.Hurt(o, src, s.sharpened(weapon, o, src, s.hitsFor(e, m, o))) {

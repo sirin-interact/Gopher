@@ -74,6 +74,7 @@ type Player struct {
 
 	went        geom.Vec3        // since the last tick
 	pace        geom.Vec3        // in the last tick
+	facing      float32          // its yaw in the last tick, as beings know it that are stared at
 	stride      float64          // to the side, as its client said last, 0 after a tick without word
 	strode      bool             // in this tick
 	coasting    bool             // still moving from a jump or a plugin's push
@@ -394,7 +395,7 @@ func (p *Player) stepMotion(s *Entities, r *room) {
 	}
 	gravity := p.gravity(k, b.Vel.Y <= 0)
 	var contact entity.Contact
-	jumped := p.leap(s, r.space, &b, &contact, s.eye(e))
+	jumped := p.leap(s, r.space, &b, &contact, wadesAt(s.eye(e)), 0)
 	falling, level := b.Vel.Y <= 0, b.Vel.Y == 0
 	slip := float32(1)
 	if b.OnGround && (b.Vel.X != 0 || b.Vel.Z != 0) {
@@ -455,7 +456,7 @@ func (s *Entities) tickPlayer(r *room, p *Player) {
 	if p.combat.ends(e.Age) {
 		p.endCombat()
 	}
-	p.pace, p.went = p.went, geom.Vec3{}
+	p.pace, p.went, p.facing = p.went, geom.Vec3{}, e.Body.Rot.Yaw
 	p.rests()
 	p.swung++
 	if p.velocityDue {

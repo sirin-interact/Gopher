@@ -2955,7 +2955,7 @@ func TestFoxesGoToVillagesByNight(t *testing.T) {
 		for _, e := range b.of("fox") {
 			far += (x.start - e.Body.Pos.X) / foxes
 		}
-		if far > 10 != x.comes {
+		if far > 5 != x.comes {
 			t.Errorf("%d beds, darkness %d, from %.0f blocks: they come %.1f blocks closer", x.beds, x.sky.darkness, x.start, far)
 		}
 	}

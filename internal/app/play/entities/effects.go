@@ -446,14 +446,16 @@ func (s *Entities) tickEffects(t *tick.Tick) {
 			s.ailing[i] = nil
 			continue
 		}
-		if !l.Dead() && (!t.Still || isPlayer(e)) {
+		if isPlayer(e) && !l.Dead() || !isPlayer(e) && !t.Still {
 			s.ail(e, l)
 		}
 	}
 	s.ailing = slices.DeleteFunc(s.ailing, func(e *entity.Entity) bool { return e == nil })
 }
 
+// ail lets a tick of the effects of a being pass. They end on a dead body, too, but do nothing to it.
 func (s *Entities) ail(e *entity.Entity, l *Living) {
+	dead := l.Dead()
 	var few [32]registry.ID
 	ids := few[:0]
 	for i := range l.ailments {
@@ -475,6 +477,7 @@ func (s *Entities) ail(e *entity.Entity, l *Living) {
 			rhythm = list[min(int(x.Level), len(list)-1)]
 		}
 		switch kind := &s.remedies[id]; {
+		case dead:
 		case kind.atOnce != nil:
 			if s.aches(e, &x.Effect) {
 				kind.atOnce(s, e, l, x.Level+1, 1, Source{Type: registry.None})
@@ -484,7 +487,7 @@ func (s *Entities) ail(e *entity.Entity, l *Living) {
 				kind.work(s, e, l, x.Level+1)
 			}
 		}
-		if !alive(e) || l.Dead() {
+		if !alive(e) || l.Dead() && !dead {
 			return
 		}
 		if x = l.ailment(id); x == nil || !x.pass() {

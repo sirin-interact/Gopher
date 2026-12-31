@@ -546,7 +546,7 @@ const (
 
 // evades lets an enderman jump away from something that hurts it or flies at it.
 func (s *Entities) evades(e *entity.Entity, m *Mob) bool {
-	if !s.env.Listener.Escaping(e, FromShots) || !alive(e) || m.Dead() {
+	if e.Vehicle != 0 || !s.env.Listener.Escaping(e, FromShots) || !alive(e) || m.Dead() {
 		return false
 	}
 	for range 64 {
@@ -587,7 +587,7 @@ func (x *Projectile) save(s *Entities, e *entity.Entity, c *nbt.Compound) {
 		case x.Item.Count > 0:
 			c.Put("Item", s.env.Items.Encode(x.Item))
 		}
-		if x.flight.push != 0 {
+		if x.flight.push != 0 || x.flight.gusts {
 			c.Put("acceleration_power", x.Push)
 		}
 		if x.flight.burns {
@@ -626,7 +626,11 @@ func (s *Entities) loadProjectile(e *entity.Entity, c *nbt.Compound) {
 		x.in, x.held = blockAt(e.Body.Pos), unknownState
 		x.Weapon = s.savedStack(c, "weapon")
 	}
-	x.Push = decimal(c, "acceleration_power", x.flight.push)
+	push := x.flight.push
+	if x.flight.gusts {
+		push = ballPush
+	}
+	x.Push = decimal(c, "acceleration_power", push)
 	if blue, _ := c.Bool("dangerous"); blue {
 		x.Drag = BlueDrag
 	}

@@ -23,7 +23,15 @@ func onlyWhen(so func(*thought) bool, g goal) goal {
 
 func swimming(t *thought) bool {
 	im := &t.m.fluids
-	return max(im.Water, im.Lava) > wadeDepth || im.Lava > 0 || im.Water > 0 && t.m.eyes < wadeDepth
+	return im.Lava > 0 || im.Water > t.m.wades()
+}
+
+// wades returns the depth up to which a being walks through water. Small ones and cubes swim in any.
+func (m *Mob) wades() float64 {
+	if _, cube := m.Nature.(*Slime); cube {
+		return 0
+	}
+	return wadesAt(m.eyes)
 }
 
 // staysAfloat keeps the head of a being above the surface.
@@ -35,9 +43,13 @@ func staysAfloat(rank int8) goal {
 	}}
 }
 
+const strollOdds = 60 // one of so many looks, which come every other tick
+
 // stroll takes a being somewhere now and then, while a player is not too far away.
-func stroll(rank int8, pace float64) goal {
-	const every, patience = 60, 100
+func stroll(rank int8, pace float64) goal { return strolls(rank, pace, strollOdds) }
+
+func strolls(rank int8, pace float64, every int32) goal {
+	const patience = 100
 	return goal{name: "water_avoiding_random_stroll", rank: rank, uses: walks, begin: func(t *thought) bool {
 		m := &t.m.mind
 		if m.idle >= patience && !t.m.kind.roves || len(t.e.Riders) > 0 || m.dice.below(every) != 0 || !t.mayLook() {
@@ -47,7 +59,7 @@ func stroll(rank int8, pace float64) goal {
 		if t.m.fluids.Water > 0 {
 			side = 15
 		}
-		to, ok := t.place(side, 7, nil)
+		to, ok := t.spot(side, 7, nil, true)
 		return ok && t.leave(to, pace)
 	}, stay: walking, end: halts}
 }

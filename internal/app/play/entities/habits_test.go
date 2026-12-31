@@ -410,6 +410,7 @@ func TestOthersDecideWhatEndermenTakeForAStare(t *testing.T) {
 func TestVillagersLoseTheirWork(t *testing.T) {
 	r := &ranger{}
 	b := newMeadow(t, func(e *Env) { e.Listener = r })
+	b.soil(16)
 	e, m := b.put("villager", 0.5, 64, 0.5)
 	x := m.Nature.(*Villager)
 	none, farmer := b.data.ID(professions, noJob), b.data.ID(professions, "minecraft:farmer")

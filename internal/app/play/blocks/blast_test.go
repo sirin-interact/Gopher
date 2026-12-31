@@ -838,3 +838,20 @@ func TestStalactitesHurt(t *testing.T) {
 		t.Errorf("the stalactite hurts with %v", n)
 	}
 }
+
+func TestExplosionsCountTheAirToo(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		s := sceneOf(t, d, "minecraft:overworld")
+		for _, spares := range []bool{false, true} {
+			s.fill(p3(-8, -2, -8), p3(8, 0, 8), "dirt")
+			s.fill(p3(-8, -3, -8), p3(8, -3, 8), "bedrock")
+			s.b.Explode(s.l.Level, Explosion{At: geom.Vec3{X: 0.5, Y: 1.06125, Z: 0.5}, Power: 3, Spares: spares})
+			if n := s.crowd.blast.Blocks; n < 250 { // the ground alone is about 100
+				t.Errorf("spares blocks: %v, reaches %d of them", spares, n)
+			}
+			if broken := s.name(p3(0, 0, 0)) != "dirt"; broken == spares {
+				t.Errorf("spares blocks: %v, the ground is broken: %v", spares, broken)
+			}
+		}
+	})
+}

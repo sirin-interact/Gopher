@@ -256,6 +256,7 @@ func (w *worker) harm(e *entity.Entity, d *drift, im *entity.Immersion, f *felt,
 		l, id := w.room.Level, e.ID
 		dst = append(dst, tick.Intent{Kind: tick.Custom, Do: func(*tick.Tick) { s.isInside(l, id) }})
 	}
+	dst = w.foams(f, dst)
 	if f.caught {
 		d.fallen = 0
 	}

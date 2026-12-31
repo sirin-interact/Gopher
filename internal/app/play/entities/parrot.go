@@ -119,8 +119,8 @@ func parrotRises(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	}
 }
 
-// divide is what a being does right after its death. A parrot lets its owner know.
-func (x *Parrot) divide(s *Entities, e *entity.Entity) {
+// mourn is what a being does right after its death. A parrot lets its owner know.
+func (x *Parrot) mourn(s *Entities, e *entity.Entity) {
 	l := LivingOf(e)
 	if !x.owned() || !l.Dead() || !s.rule(s.Level(e), "minecraft:show_death_messages") {
 		return

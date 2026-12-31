@@ -318,6 +318,7 @@ type crowd struct {
 	burning  bool
 	hurt     map[key.Key]float32
 	points   int32
+	blast    out.Explosion
 	blasts   int
 	hatched  []key.Key
 	built    []geom.BlockPos // what the last one is made of
@@ -516,8 +517,9 @@ func (c *crowd) Hear(e *entity.Entity, what registry.ID, _ geom.Vec3, _ *entity.
 	c.heard = append(c.heard, what)
 }
 func (c *crowd) PlayerNear(*tick.Level, geom.Vec3, float64) bool { return !c.creaks.alone }
-func (c *crowd) Blasted(*tick.Level, *out.Explosion, *entity.Entity, map[entity.ID]geom.Vec3) {
+func (c *crowd) Blasted(_ *tick.Level, m *out.Explosion, _ *entity.Entity, _ map[entity.ID]geom.Vec3) {
 	c.blasts++
+	c.blast = *m
 }
 
 // lying is a dropped item.

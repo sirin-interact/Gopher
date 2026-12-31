@@ -42,6 +42,7 @@ func (s *Entities) loadMob(e *entity.Entity, c *nbt.Compound) {
 		m.Nature.load(s, e, c)
 	}
 	m.Attributes.load(first(c.List("attributes"))) // after what the nature sets by itself
+	s.jumpsAnew(m)
 	if m.Baby() || m.kind != nil && m.kind.scale != nil {
 		s.resize(e, m)
 	}

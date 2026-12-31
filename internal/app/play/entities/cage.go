@@ -38,7 +38,7 @@ func (s *Entities) Uncage(l *tick.Level, at geom.BlockPos, c *Caged) (e *entity.
 			return nil, false
 		}
 	}
-	if !s.welcomes(r, kind, blockAt(spot), c.Rules) || !r.space.Free(s.sizeOf(kind).At(spot), entity.Stance{}) {
+	if !s.welcomes(r, kind, blockAt(spot), c.Rules) || !r.space.Free(s.cagedSize(kind).At(spot), entity.Stance{}) {
 		return nil, false
 	}
 	near := int32(0)

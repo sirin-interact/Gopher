@@ -37,6 +37,9 @@ func newMeadow(t testing.TB, change func(*Env)) *lab {
 	return b
 }
 
+// soil makes the ground as deep as in real worlds. Who strolls looks for places in it.
+func (b *lab) soil(side int32) { b.blocks.Fill(-side, 56, -side, side, 62, side, "dirt") }
+
 // put lets a mob appear without anything that is up to chance.
 func (b *lab) put(name string, x, y, z float64) (*entity.Entity, *Mob) {
 	b.t.Helper()
