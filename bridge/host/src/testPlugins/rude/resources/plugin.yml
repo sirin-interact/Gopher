@@ -8,3 +8,7 @@ commands:
     description: Never returns
   collapse:
     description: Ends the process of the plugins
+  ruin:
+    description: Ends or blocks the plugins in one of many ways, at once or in the next event of a kind
+  vault:
+    description: Opens an inventory that only this plugin has
