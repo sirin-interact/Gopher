@@ -2670,7 +2670,7 @@ func TestVexesFly(t *testing.T) {
 		b.until("it hits", 40, func() bool { return p.Health < 20 })
 		equal(t, "charges after the hit", x.charges, false)
 		drifts, charges := 0, 0
-		for range 4000 {
+		for range 12000 { // 15 to 28 charges in 4000 ticks, by luck
 			b.SetHealth(p.Entity, 20)
 			bound, was := x.pace, x.charges
 			b.pass(1)
@@ -2683,7 +2683,7 @@ func TestVexesFly(t *testing.T) {
 				drifts++
 			}
 		}
-		if charges < 20 || drifts < 20 {
+		if charges < 45 || drifts < 60 {
 			t.Errorf("%d charges and %d drifts", charges, drifts)
 		}
 	})
