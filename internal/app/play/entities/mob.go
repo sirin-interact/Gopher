@@ -111,7 +111,7 @@ func (t *thought) settleDown() {
 }
 
 // Baby reports whether the being is still small.
-func (m *Mob) Baby() bool { return m.Growth < 0 }
+func (m *Mob) Baby() bool { return m.Growth < 0 && (m.kind == nil || !m.kind.grown) }
 
 // nature is what makes a species special.
 type nature interface {

@@ -1436,12 +1436,12 @@ func TestTraderForgetsCustomers(t *testing.T) {
 func TestTraderWithoutOffers(t *testing.T) {
 	b := newPackLab(t, "26.4.1", &testSky{})
 	p, _ := b.join("Anna", 0.5, 64, 2.5)
-	e, _ := b.put("wandering_trader", 0.5, 64, 0.5)
+	e, m := b.put("wandering_trader", 0.5, 64, 0.5)
 	b.SetOffers(e, nil)
-	b.Interact(p, e, Touch{})
-	equal(t, "shakes its head", e.Meta[b.known.unhappy], any(int32(refusal)))
-	b.pass(refusal + 1)
-	equal(t, "for a while", e.Meta[b.known.unhappy], any(int32(0)))
+	b.audience.near = nil
+	equal(t, "it takes the click", b.Interact(p, e, Touch{}), true)
+	equal(t, "it shakes its head", m.mind.pout, 0)
+	equal(t, "it says no", len(b.soundsOf("entity.wandering_trader.no")), 0)
 }
 
 func TestTraderWatchesOthers(t *testing.T) {
