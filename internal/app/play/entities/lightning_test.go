@@ -223,7 +223,8 @@ func TestSkeletonHorsesAreTraps(t *testing.T) {
 			if len(horses) != 1 {
 				t.Fatalf("%d horses", len(horses))
 			}
-			if saved := b.Save(horses[0]); !saved.Has(savedTrap) {
+			saved := b.Save(horses[0])
+			if on, _ := saved.Bool(savedTrap); !on {
 				t.Errorf("it saves %s", nbt.Format(saved))
 			}
 			b.join("Anna", 20.5, 64, 0.5)

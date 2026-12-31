@@ -82,6 +82,9 @@ func (s *Entities) packed(c *nbt.Compound, key string, numbered bool) *nbt.List 
 
 // saveBag writes what a being carries if somebody has looked at it. Otherwise the file still says so.
 func (m *Mob) saveBag(s *Entities, e *entity.Entity, c *nbt.Compound) {
+	if s.packable(e) {
+		c.PutBool(savedChested, s.chested(e))
+	}
 	if m.bag == nil {
 		return
 	}

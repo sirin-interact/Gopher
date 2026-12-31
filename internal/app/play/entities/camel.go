@@ -85,7 +85,7 @@ func (x *Camel) load(s *Entities, e *entity.Entity, c *nbt.Compound) {
 
 func (x *Camel) save(s *Entities, c *nbt.Compound) {
 	x.Steed.save(s, c)
-	note(c, "LastPoseTick", x.Since, x.Since == 0)
+	c.Put("LastPoseTick", x.Since)
 }
 
 func (x *Camel) show(s *Entities, e *entity.Entity) {
