@@ -83,8 +83,8 @@ func Hang(e, on *entity.Entity) bool {
 	if !ok {
 		return false
 	}
-	h.on, h.nibble = 0, nibble{}
-	if on != nil {
+	h.sits, h.nibble = h.sits && on != nil && on.ID == h.on, nibble{}
+	if h.on = 0; on != nil {
 		h.on = on.ID
 	}
 	return true

@@ -35,6 +35,7 @@ type Orb struct {
 	Health       int32
 
 	drift
+	ripe   uint64    // clock from which on players take it, so that clients see it before
 	target entity.ID // player it flies to
 	next   orbMotion
 	merge  func(*tick.Tick)
@@ -111,7 +112,7 @@ func (s *Entities) newOrb(at geom.Vec3, value int32) *entity.Entity {
 	e.Body.Pos, e.Body.Rot.Yaw = bounded(at), s.rand.Float32()*360
 	e.Body.Vel = geom.Vec3{X: s.rand.Float64()*0.4 - 0.2, Y: s.rand.Float64() * 0.4, Z: s.rand.Float64()*0.4 - 0.2}
 	e.Next = e.Body
-	e.Logic = &Orb{Value: value, Count: 1, Health: orbHealth}
+	e.Logic = &Orb{Value: value, Count: 1, Health: orbHealth, ripe: s.clock + 1}
 	e.SetInt(s.known.value, value)
 	return e
 }
