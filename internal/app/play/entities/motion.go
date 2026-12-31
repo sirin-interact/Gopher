@@ -40,6 +40,7 @@ type worker struct {
 
 	around, close []flock // players near the region and the chunk where beings appear
 
+	day    uint64   // the tick in which it worked the last time
 	turns  int32    // of the beings of the chunk at hand that look for a way
 	toll   int32    // places that the last one of them looked at
 	looked int      // paths.Looked when the chunk began
@@ -132,6 +133,10 @@ func (s *Entities) pluckLater(r *room, e *entity.Entity, l *Living, dst []tick.I
 func (w *worker) enter(s *Entities, r *room) {
 	if w.space == nil {
 		w.s, w.space, w.paths = s, s.shapes.Space(r.Blocks), s.terrain.Finder(r.Blocks, r.Dim.MinY)
+	}
+	if w.day != s.clock {
+		w.day = s.clock
+		w.paths.Forget() // or it would hold on to chunks that are gone
 	}
 	w.room, w.space.Blocks, w.space.Beings, w.paths.Blocks, w.paths.Lowest, w.every = r, r.Blocks, r.ents, r.Blocks, r.Dim.MinY, true
 	w.space.Border = &r.ends
