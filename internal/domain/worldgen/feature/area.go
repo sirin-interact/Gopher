@@ -167,9 +167,11 @@ func (a *Area) Set(x, y, z int32, s State) bool {
 		if now>>kind&1 != 0 {
 			*top = max(*top, y+1)
 		} else if *top == y+1 {
-			for y--; y >= a.Bottom && a.counts(c.States[(y-a.Bottom)<<8|column])>>kind&1 == 0; y-- {
+			h := y - 1 // y stays what it is for the other maps
+			for h >= a.Bottom && a.counts(c.States[(h-a.Bottom)<<8|column])>>kind&1 == 0 {
+				h--
 			}
-			*top = y + 1
+			*top = h + 1
 		}
 	}
 	return true
