@@ -38,7 +38,7 @@ type sounds struct {
 	BloomOpens, BloomOpensAll, BloomCloses, BloomClosesAll, SnifferCracks, SnifferHatches, SpawnHatches, GhastPlaced, GhastSoaks, GhastChanges, GhastRises, GolemRises                           registry.ID
 	VaultWakes, VaultSleeps, VaultOpens, VaultShuts, VaultEjects, VaultTakesKey, VaultRefuses, VaultKnows                                                                                        registry.ID
 	SensorClicks, SensorStops, Resonate, CatalystBlooms                                                                                                                                          registry.ID
-	EnderOpen, EnderClose, HangingWaxFail, AnchorSet, Enchants, ConduitOn, ConduitOff, ConduitHums, ConduitMurmurs, VineCrop, Splash                                                             registry.ID
+	EnderOpen, EnderClose, HangingWaxFail, StatuePoses, AnchorSet, Enchants, ConduitOn, ConduitOff, ConduitHums, ConduitMurmurs, VineCrop, Splash                                                registry.ID
 	TrialSees, TrialSpawns, TrialOpens, TrialShuts, TrialEjects                                                                                                                                  registry.ID
 }
 
@@ -71,7 +71,8 @@ var soundNames = map[string]string{
 	"EnderOpen":  "block.ender_chest.open", "EnderClose": "block.ender_chest.close", "HangingWaxFail": "block.hanging_sign.waxed_interact_fail",
 	"AnchorSet": "block.respawn_anchor.set_spawn", "Enchants": "block.enchantment_table.use", "ConduitOn": "block.conduit.activate",
 	"ConduitOff": "block.conduit.deactivate", "ConduitHums": "block.conduit.ambient", "ConduitMurmurs": "block.conduit.ambient.short",
-	"VineCrop": "block.growing_plant.crop", "Splash": "entity.generic.splash",
+	"StatuePoses": "entity.copper_golem_become_statue",
+	"VineCrop":    "block.growing_plant.crop", "Splash": "entity.generic.splash",
 	"TrialSees": "block.trial_spawner.detect_player", "TrialSpawns": "block.trial_spawner.spawn_mob", "TrialOpens": "block.trial_spawner.open_shutter",
 	"TrialShuts": "block.trial_spawner.close_shutter", "TrialEjects": "block.trial_spawner.eject_item",
 	"BookIn": "block.chiseled_bookshelf.insert", "BookInMagic": "block.chiseled_bookshelf.insert.enchanted",

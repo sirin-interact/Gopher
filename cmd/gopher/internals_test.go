@@ -161,7 +161,7 @@ func (e *insider) end() {
 	}
 	e.command("stop")
 	e.wantEnd(exitOK)
-	known := false
+	known, failed := false, false
 	for line := range strings.Lines(e.output()) {
 		if strings.HasPrefix(line, "[") && !strings.HasSuffix(line, " WARN]: \n") { // the text of an empty one follows
 			known = false
@@ -169,7 +169,9 @@ func (e *insider) end() {
 		if !strings.HasPrefix(line, "\t") { // the name of an error also stands below a line without text
 			known = known || slices.ContainsFunc(slices.Concat(innerComplaints, knownComplaints), func(c string) bool { return strings.Contains(line, c) })
 		}
-		bad := strings.HasPrefix(line, "\tat ") || strings.Contains(line, " ERROR]: ") || strings.Contains(line, "[missing]")
+		named := failed && !strings.HasPrefix(line, "[") // the name of the error
+		failed = strings.Contains(line, " ERROR]: ")
+		bad := named || failed || strings.HasPrefix(line, "\tat ") || strings.Contains(line, "[missing]")
 		if bad && !known {
 			e.Errorf("the server said %s", line)
 		}
@@ -225,6 +227,9 @@ func TestInsidersAlone(t *testing.T) {
 					e.begin()
 					p.try(e)
 					e.end()
+					if p.name == "ProtocolLib" {
+						e.checkChunkReuse()
+					}
 				})
 			}
 		})
@@ -389,6 +394,7 @@ func testSnooping(t *testing.T, version string) {
 	e.says("The next task runs")
 	e.command("snoop beasts")
 	e.says("Looked behind all beasts")
+	e.says("The statue has come down")
 	e.command("snoop tame Alice")
 	e.says("The cow has one goal left")
 	e.says("The cow has come")
@@ -535,6 +541,24 @@ func tryPacketListener(e *insider) {
 	e.command("say What a day")
 	e.says("Sent SYSTEM_CHAT[class=ClientboundSystemChatPacket")
 	e.gets(e.toBob, "system_chat", "What a day")
+
+	// Repeat a compressible packet, change only the last byte and send the
+	// original again. The final marker lets both clients check the full prefix.
+	text := strings.Repeat("반복", 64) // 128 UTF-16 units for the command, 384 bytes on the wire
+	const sequence = "AAABAZ"
+	for _, suffix := range sequence {
+		e.command("say " + text + string(suffix))
+		e.says("Sent SYSTEM_CHAT[class=ClientboundSystemChatPacket")
+	}
+	for name, client := range map[string]*trace{"Alice": e.toAlice, "Bob": e.toBob} {
+		e.gets(client, "system_chat", text+"Z")
+		got, digest := e.markers(client, text)
+		if got != sequence {
+			e.Errorf("%s received %q, want %q", name, got, sequence)
+		}
+		e.Logf("packetcheck %s=%s", name, digest)
+	}
+
 	e.command("packet add PLAY server MAP_CHUNK") // on the server thread, from where they must not come too late
 	e.says("Added listener")
 	carl, _ := e.enter("Carl")

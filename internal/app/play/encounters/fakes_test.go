@@ -233,6 +233,9 @@ func (c crowd) tell(n news) {
 	case *out.EntityStatus:
 		x := *m
 		n.message = &x
+	case *out.EntityVelocity:
+		x := *m
+		n.message = &x
 	default:
 		return
 	}
@@ -336,7 +339,10 @@ func (r *recorder) Splitting(ball, cloud *entity.Entity, near []*entity.Entity) 
 	return r.ask(ball, cloud, "Splitting", len(near))
 }
 func (r *recorder) Flaming(e, cloud *entity.Entity) bool { return r.ask(e, cloud, "Flaming") }
-func (r *recorder) Launching(e, by *entity.Entity) bool  { return r.ask(e, by, "Launching") }
+func (r *recorder) Constructing(e *entity.Entity, _ *tick.Level, of []geom.BlockPos) bool {
+	return r.ask(e, of, "Constructing", len(of))
+}
+func (r *recorder) Launching(e, by *entity.Entity) bool { return r.ask(e, by, "Launching") }
 func (r *recorder) Striking(e *entity.Entity, h *entities.Impact) bool {
 	return r.ask(e, h, "Striking")
 }

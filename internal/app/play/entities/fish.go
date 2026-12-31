@@ -6,6 +6,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/entity/path"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
 
@@ -17,22 +18,30 @@ const (
 	salmonFlock    = 5
 	tropicalFlock  = 8
 
-	schoolLooks = 200  // ticks between two looks for a leader, on average
+	schoolLooks = 200  // least ticks between two looks for mates. A leader counts its own that often
+	schoolLater = 20   // and less than that many more
 	schoolSide  = 8.0  // blocks around in which one is looked for
 	schoolLoses = 11.0 // blocks from which on a fish gives its leader up
-	schoolClose = 2.0
+	schoolRenew = 10   // ticks between two ways to the leader
 	schoolHop   = 0.4  // blocks per tick, up
 	schoolFlop  = 0.05 // and to each side
 	schoolFear  = 8.0
 	schoolRiver = 0.02 // chance of a try in a river
+
+	schoolStrolls = 20   // one of so many checks starts a swim
+	schoolPush    = 0.01 // blocks per tick along the ground, for each point of its pace
+	schoolCruise  = 0.1  // and what comes of it after a while
 )
 
 // School is what fish have that swim together. Workers look at the leader and the mates of others, so that only deeds change them.
 type School struct {
 	Leader entity.ID // whom it follows, 0 for nobody
 	Mates  int32     // that follow it
+	looks  int32     // age at which it looks for mates, 0 before it has thought
+	renews int32     // age at which it looks for a new way to its leader
 
-	seaStrokes
+	seaDips
+	fins
 }
 
 type schooling interface{ school() *School }
@@ -55,12 +64,27 @@ func schoolIn(m *Mob) *School {
 // schoolFish is a fish of any kind. Those that swim together get a goal more.
 func schoolFish(voice string, nature func() nature) *species {
 	return &species{
-		goals: []goal{panics(0, 1.25), shunsPlayers(2, schoolFear, 1.6, 1.4, nil), stroll(4, 1)}, costs: path.Wet, voice: voice, loud: 1, calls: 120, worth: 1,
+		goals: []goal{panics(0, 1.25), shunsPlayers(2, schoolFear, 1.6, 1.4, nil), strolls(4, 1, schoolStrolls)}, costs: path.Wet, voice: voice, loud: 1, calls: 120, worth: 1,
 		act: schoolActs, nature: nature,
 		hooks: hooks{
-			roams: swims, cruise: 0.1, airs: dries, moves: seaMoves(seaTurn), spawns: schoolAppears(false),
+			roams: swims, cruise: schoolCruise, strict: true, prompt: true, tires: true, airs: dries, moves: schoolMoves, spawns: schoolAppears(false),
+			strokes: func(*Mob) key.Key { return "minecraft:entity.fish.swim" },
 		},
 	}
+}
+
+// schoolMoves lets a fish swim. It rises a little while it rests, and lies still on land.
+func schoolMoves(t *thought, g gait) bool {
+	if t.m.Dead() {
+		t.schoolFlops()
+	}
+	if !t.free() {
+		return t.stride(gait{}, &t.drift)
+	}
+	lift := t.buoyed()
+	t.b.Vel.Y += lift
+	schoolIn(t.m).push(t, g, schoolPush)
+	return t.seaGlides(lift)
 }
 
 func schoolsOf(most, flock int32, k *species) *species {
@@ -92,13 +116,13 @@ func (t *thought) schoolFlops() {
 func schoolActs(t *thought) {
 	x := schoolIn(t.m)
 	t.schoolFlops()
-	x.swims(t, "minecraft:entity.fish.swim", seaSplash)
+	x.dips(t, seaSplash)
 	if x.Mates > 0 && (t.e.Age+int32(t.e.ID))%schoolLooks == 0 {
 		t.plan(deed{do: schoolCounts})
 	}
 }
 
-// schoolSwims keeps a fish with its leader. Without one it looks for a school that has room for it.
+// schoolSwims keeps a fish with its leader. One without looks around now and then, and all that are near and alone then follow the same one.
 func schoolSwims(rank int8, most int32) goal {
 	follows := func(t *thought) bool { return t.schoolLeader() != nil }
 	return goal{name: "schoolable_fish_follow_flock_leader", rank: rank, uses: walks, begin: func(t *thought) bool {
@@ -106,18 +130,11 @@ func schoolSwims(rank int8, most int32) goal {
 		if x.Leader != 0 {
 			return follows(t)
 		}
-		if x.Mates > 0 || t.m.mind.dice.below(schoolLooks/2) != 0 {
-			return false
-		}
-		o := t.closest(schoolSide, schoolSide, func(o *entity.Entity, m *Mob) bool {
-			if o.Type != t.e.Type {
-				return false
+		if at := x.looks; x.Mates == 0 && t.e.Age >= at {
+			x.looks = t.e.Age + schoolLooks + t.m.mind.dice.below(schoolLater)
+			if at != 0 {
+				t.plan(deed{do: schoolGathers, n: float32(most)})
 			}
-			y := schoolIn(m)
-			return y.Leader == 0 && y.Mates < most-1
-		})
-		if o != nil {
-			t.plan(deed{do: schoolJoins, other: o.ID, n: float32(most)})
 		}
 		return false
 	}, stay: follows, run: func(t *thought) {
@@ -125,10 +142,9 @@ func schoolSwims(rank int8, most int32) goal {
 		if o == nil {
 			return
 		}
-		if between(o.Body.Pos, t.b.Pos) > schoolClose*schoolClose {
-			t.chase(o, 1, 1)
-		} else {
-			t.halt()
+		if x := schoolIn(t.m); t.e.Age >= x.renews && t.mayLook() {
+			x.renews = t.e.Age + schoolRenew
+			t.walk(o.Body.Pos, 1, 1)
 		}
 	}, end: halts}
 }
@@ -160,18 +176,32 @@ func schoolCounts(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	})
 }
 
-func schoolJoins(s *Entities, e *entity.Entity, m *Mob, d *deed) {
-	o := s.roomOf(e).ents.ByID(d.other)
-	if !alive(o) {
+// schoolGathers makes a school of all fish around that have none. They join one that has room, or else follow the one that looks.
+func schoolGathers(s *Entities, e *entity.Entity, m *Mob, d *deed) {
+	if schoolIn(m).Leader != 0 { // since it has planned this
 		return
 	}
-	y, ok := o.Logic.(*Mob)
-	if !ok || y.Dead() || schoolIn(y).Leader != 0 || schoolIn(m).Mates > 0 {
-		return
-	}
-	if schoolCounts(s, o, y, d); schoolIn(y).Mates < int32(d.n)-1 {
-		schoolIn(m).Leader = o.ID
-		schoolIn(y).Mates++
+	leader, room := e, int32(d.n)-1
+	var mates []*School
+	s.roomOf(e).ents.InBox(entity.Grow(e.Body.Box(), schoolSide, schoolSide, schoolSide), func(o *entity.Entity) bool {
+		y, ok := o.Logic.(*Mob)
+		if !ok || o.Type != e.Type || y.Dead() || schoolIn(y).Leader != 0 {
+			return true
+		}
+		if x := schoolIn(y); x.Mates == 0 {
+			mates = append(mates, x)
+		} else if left := int32(d.n) - 1 - x.Mates; o == e || left > 0 && leader == e {
+			leader, room = o, left
+		}
+		return true
+	})
+	x := schoolIn(leader.Logic.(*Mob))
+	for _, y := range mates {
+		if y != x && room > 0 {
+			y.Leader = leader.ID
+			x.Mates++
+			room--
+		}
 	}
 }
 

@@ -305,6 +305,33 @@ func TestRegion(t *testing.T) {
 	}
 }
 
+func TestWorldCountRows(t *testing.T) {
+	r := region(t)
+	if OffWorldCounts%8 != 0 || OffWorldCounts < OffWanted+WantedBits/8 || OffWorldCounts+WorldSlots*8 > OffControls {
+		t.Fatal("invalid world count positions")
+	}
+	first := at[atomic.Uint64](r, OffWorldCounts)
+	last := at[atomic.Uint64](r, OffWorldCounts+(WorldSlots-1)*8)
+	if first.Load() != 0 || last.Load() != 0 {
+		t.Fatal("reported a world before it opened")
+	}
+	r.PublishWorldCounts(0, 0, 0)
+	r.PublishWorldCounts(WorldSlots-1, 2, 3)
+	r.PublishWorldCounts(WorldSlots, 8, 9)
+	r.PublishWorldCounts(-1, 8, 9)
+	if first.Load() != 1 || last.Load() != 2<<32+4 {
+		t.Fatal("the rows overlap")
+	}
+	r.PublishWorldCounts(0, 3, 1<<31-1)
+	if first.Load() != 3<<32+1<<31 {
+		t.Fatal("chunk count overflow")
+	}
+	r.PublishWorldCounts(0, -1, -1)
+	if first.Load() != 0 {
+		t.Fatal("the row survived its world")
+	}
+}
+
 func TestWorldListsFollowEvenCollidingPlayers(t *testing.T) {
 	r := region(t)
 	if OffRoster%8 != 0 || OffRoster < OffHeartbeat+8 || OffRoster+8 > OffThreads {
@@ -338,37 +365,51 @@ func TestPlayerSlotsAreTaggedAndSeparate(t *testing.T) {
 	r := region(t)
 	if OffLatencies < OffSections+Sections*4 || OffLatencies%8 != 0 || OffLatencies+PlayerSlots*8 > OffPlayerWorlds ||
 		OffPlayerWorlds%8 != 0 || OffPlayerWorlds+PlayerSlots*8 > OffInventories ||
-		OffInventories%8 != 0 || OffInventories+PlayerSlots*8 > OffData {
+		OffInventories%8 != 0 || OffInventories+PlayerSlots*8 > OffInputs ||
+		OffInputs%8 != 0 || OffInputs+PlayerSlots*8 > OffAttributes ||
+		OffAttributes%8 != 0 || OffAttributes+PlayerSlots*8 > OffData {
 		t.Fatal("invalid player regions")
 	}
 	for id := int32(1); id <= PlayerSlots; id++ {
 		r.PublishLatency(id, id+42)
 		r.PublishPlayerWorld(id, id-1)
 		r.PublishInventory(id, id+8)
+		r.PublishInput(id, id&127, 8)
+		r.PublishAttributes(id, id+7)
 	}
 	for id := int32(1); id <= PlayerSlots; id++ {
 		offset := uintptr(id%PlayerSlots) * 8
 		ping := at[atomic.Uint64](r, OffLatencies+offset)
 		level := at[atomic.Uint64](r, OffPlayerWorlds+offset)
 		inv := at[atomic.Uint64](r, OffInventories+offset)
+		input := at[atomic.Uint64](r, OffInputs+offset)
+		attrs := at[atomic.Uint64](r, OffAttributes+offset)
 		if ping.Load() != uint64(id)<<32|uint64(id+42) || level.Load() != uint64(id)<<32|uint64(id-1) ||
-			inv.Load() != uint64(id)<<32|uint64(id+8) {
+			inv.Load() != uint64(id)<<32|uint64(id+8) || input.Load() != uint64(id)<<32|uint64(id&127)|9<<8 ||
+			attrs.Load() != uint64(id)<<32|uint64(id+7) {
 			t.Fatalf("bad initial values for %d", id)
 		}
 		next := id + PlayerSlots
 		r.PublishLatency(next, 0)
 		r.PublishPlayerWorld(next, 1)
 		r.PublishInventory(next, 2)
+		r.PublishInput(next, 0, -1)
+		r.PublishAttributes(next, 3)
+		r.PublishAttributes(id, -1)
+		r.PublishInput(id, -1, -1)
 		r.PublishInventory(id, -1)
 		r.PublishLatency(id, -1)
 		r.PublishPlayerWorld(id, -1)
-		if ping.Load() != uint64(next)<<32 || level.Load() != uint64(next)<<32|1 || inv.Load() != uint64(next)<<32|2 {
+		if ping.Load() != uint64(next)<<32 || level.Load() != uint64(next)<<32|1 ||
+			inv.Load() != uint64(next)<<32|2 || input.Load() != uint64(next)<<32 || attrs.Load() != uint64(next)<<32|3 {
 			t.Fatalf("wrong session removed %d", next)
 		}
 		r.PublishLatency(next, -1)
 		r.PublishPlayerWorld(next, -1)
 		r.PublishInventory(next, -1)
-		if ping.Load() != 0 || level.Load() != 0 || inv.Load() != 0 {
+		r.PublishInput(next, -1, -1)
+		r.PublishAttributes(next, -1)
+		if ping.Load() != 0 || level.Load() != 0 || inv.Load() != 0 || input.Load() != 0 || attrs.Load() != 0 {
 			t.Fatalf("entry survived disconnect %d", next)
 		}
 	}

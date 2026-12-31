@@ -22,7 +22,7 @@ func TestCounted(t *testing.T) {
 	)
 	numbers := strings.Repeat("1,", 1000) + "]}"
 	stack := "stone[custom_data=" + data + numbers + "]"
-	roll := `loot {pools:[{rolls:1,entries:[{type:"item",name:"stone",functions:[{function:"set_components",components:{custom_data:` + data + numbers + "}}]}]}]}"
+	roll := `loot {pools:[{rolls:1,entries:[{type:"item",name:"stone",modifier:[{type:"set_components",components:{custom_data:` + data + numbers + "}}]}]}]}"
 	names := make([]string, size)
 	for i := range names {
 		names[i] = "t" + strconv.Itoa(i)

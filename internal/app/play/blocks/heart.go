@@ -84,7 +84,7 @@ func (l *level) heartIs(s state, what string) bool {
 func (l *level) heartFits(p pos, s state, linked bool) state {
 	what := uprooted
 	if linked || l.rooted(p, s) {
-		if what = dormant; l.creaks() {
+		if what = dormant; l.creaks(p) {
 			what = awake
 		}
 	}
@@ -107,17 +107,8 @@ func (l *level) paleLog(s state) bool {
 	return l.b.data.Tagged("minecraft:block", "minecraft:pale_oak_logs", l.b.table.Block(s))
 }
 
-// creaks reports whether it is the time of day for creakings. Without a sun it never is.
-func (l *level) creaks() bool {
-	types := l.b.data.Reg["minecraft:dimension_type"]
-	if types != nil && l.Dim.Type >= 0 && int(l.Dim.Type) < len(types.Values) {
-		if still, _ := types.Values[l.Dim.Type].Bool("has_fixed_time"); still {
-			return false
-		}
-	}
-	night, known := l.flowering()
-	return night && known
-}
+// creaks reports whether creakings are about at a place.
+func (l *level) creaks(p pos) bool { return l.grants(l.b.says.creaks, p) }
 
 func placeHeart(l *level, c *placing, s state) (state, bool) {
 	s, ok := placeAxis(l, c, s)
@@ -159,7 +150,7 @@ func runHeart(l *level, p pos, s state, e *world.BlockEntity) {
 		return
 	}
 	d.wait = heartEvery + int32(l.b.rand.IntN(heartLag))
-	falls := being != nil && !l.b.env.Beings.CreakingHolds(being, l.creaks())
+	falls := being != nil && !l.b.env.Beings.CreakingHolds(being, l.creaks(p))
 	if falls {
 		l.link(p, d, entity.UUID{})
 		l.b.env.Beings.CreakingFalls(being)

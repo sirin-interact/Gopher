@@ -10,6 +10,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/item/datafile"
@@ -37,6 +38,7 @@ type Tables struct {
 	mu     sync.Mutex
 	loaded map[key.Key]loaded
 	read   atomic.Int64 // bytes of files, and what tags stand for
+	lines  form         // of what a command writes out
 
 	// Server and Warn may be set before the first use. Warn hears of what a file has that no version knows. Without it, such a
 	// file cannot be used at all. It also hears of tables that ask for what their kind does not have.
@@ -66,7 +68,10 @@ type parser struct {
 	within       string   // the file, "" for what a command writes out
 	given        []string // what a document may ask for, nil for anything
 	lacks        *error   // the first thing that it asks for all the same
-	picky        bool     // whether a condition that never holds is such a thing, too
+	modern       bool     // the version is 26.3 or later
+	form         form
+	picky        bool // whether a condition that never holds is such a thing, too
+	early        bool // reads files as they were when the server started
 }
 
 // noLoot is the name of a table without a file, for beings and chests that shall have nothing.
@@ -74,7 +79,11 @@ const noLoot key.Key = "minecraft:empty"
 
 func New(b *recipe.Book) *Tables {
 	t := &Tables{loaded: map[key.Key]loaded{noLoot: {table: &Table{}}}}
-	t.parser = parser{items: b.Items, enchantments: b.Enchantments, recipes: b, book: b.Items.Item("minecraft:book"), tables: t}
+	t.parser = parser{items: b.Items, enchantments: b.Enchantments, recipes: b, book: b.Items.Item("minecraft:book"), tables: t,
+		modern: command.HasType(b.Items.Data, "slot_source")}
+	if t.lines = oldForm; t.modern {
+		t.lines = newForm
+	}
 	return t
 }
 
@@ -156,7 +165,12 @@ func (p *parser) lacksTable(n datafile.Node) {
 
 func (p *parser) document(kind string, name key.Key) ([]byte, bool) {
 	namespace, path, _ := strings.Cut(string(name), ":")
-	return p.items.Data.File("data/" + namespace + "/" + kind + "/" + path + ".json")
+	if file := "data/" + namespace + "/" + kind + "/" + path + ".json"; !p.early {
+		return p.items.Data.File(file)
+	} else if p.items.Data.Files != nil {
+		return p.items.Data.Files(file)
+	}
+	return nil, false
 }
 
 func (p *parser) file(kind string, name key.Key) (datafile.Node, error) {
@@ -177,7 +191,7 @@ func (p *parser) include(kind string, n datafile.Node, read func(*parser, datafi
 		return // or a file that names itself twice would be read 2^maxDepth times
 	}
 	inner := *p
-	inner.nested, inner.files = p.nested+1, p.files+1
+	inner.nested, inner.files, inner.form = p.nested+1, p.files+1, anyForm
 	if inner.nested > maxDepth || inner.files > maxFiles {
 		n.Failf("too many files include each other")
 		return
@@ -221,15 +235,15 @@ func (p *parser) modifierFile(n datafile.Node) modifier {
 }
 
 func (p *parser) table(n datafile.Node) *Table {
-	t := &Table{apply: p.modifiers(n.Field("modifier", "functions")), size: n.Size()}
+	t := &Table{apply: p.changes(n), size: n.Size()}
 	if name := n.Field("random_sequence"); name.Present() {
 		t.sequence = name.Key()
 	}
 	for _, v := range n.Field("pools").List() {
-		when := v.Field("condition", "conditions")
+		when := p.only(v)
 		q := pool{when: p.condition(when), bonus: constant(0)}
 		p.under(when, func() {
-			q.apply, q.rolls, q.entries = p.modifiers(v.Field("modifier", "functions")), p.count(v.Field("rolls")), p.entries(v.Field("entries"))
+			q.apply, q.rolls, q.entries = p.changes(v), p.count(v.Field("rolls")), p.entries(v.Field("entries"))
 			if bonus := v.Field("bonus_rolls"); bonus.Present() {
 				q.bonus = p.number(bonus)
 			}
@@ -248,7 +262,7 @@ func (p *parser) entries(n datafile.Node) []entry {
 }
 
 func (p *parser) entry(n datafile.Node) entry {
-	only := n.Field("condition", "conditions")
+	only := p.only(n)
 	p.hopeless(only)
 	when := p.condition(only)
 	e := p.unconditional(n)
@@ -332,7 +346,7 @@ func (p *parser) single(n datafile.Node, roll func(*Context)) entry { return p.w
 
 // weighted makes entries that have the weight and the functions of n.
 func (p *parser) weighted(n datafile.Node) func(roll func(*Context)) entry {
-	weight, quality, apply := n.Field("weight").IntOr(1), n.Field("quality").IntOr(0), p.modifiers(n.Field("modifier", "functions"))
+	weight, quality, apply := n.Field("weight").IntOr(1), n.Field("quality").IntOr(0), p.changes(n)
 	return func(roll func(*Context)) entry {
 		if apply != nil {
 			plain := roll
@@ -366,8 +380,21 @@ func lucky(weight, luck float32) int32 {
 const bytesPerItem = 1 << 4 // of a file that are read with the effort of making the entry for an item
 
 func (p *parser) tagEntry(n datafile.Node) entry {
-	ids := p.inOrder(datafile.Of("#"+strings.TrimPrefix(n.Field("items", "name").Name(), "#")), "minecraft:item") // nothing is in a tag that is not there
-	if !n.Field("expand").BoolOr(false) {
+	items, expand := p.field(n, "items", "name"), n.Field("expand")
+	if p.form == oldForm && !expand.Present() {
+		expand.Failf("want true or false")
+	}
+	if p.form == oldForm && (!items.IsText() || isTag(items)) {
+		items.Failf("want the name of a tag")
+	}
+	if name := n.Field("name"); p.form != newForm && name.IsText() && (!p.modern || !n.Field("items").Present()) {
+		items = items.Instead("#" + strings.TrimPrefix(name.Name(), "#"))
+	}
+	if isTag(items) {
+		items = items.Apart() // nothing is in a tag that is not there
+	}
+	ids := p.inOrder(items, "minecraft:item")
+	if !expand.BoolOr(false) {
 		return p.single(n, func(x *Context) {
 			for _, id := range ids {
 				x.emit(item.Stack{Item: id, Count: 1})

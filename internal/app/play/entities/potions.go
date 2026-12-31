@@ -37,9 +37,9 @@ const (
 	bareSkin     = 1 // damage of water to those who cannot stand it
 )
 
-// potionIn returns the effects of a potion or a dipped arrow, and its color. scale changes how long those of the kind of potion last.
+// potionIn returns the effects of a potion or a dipped arrow, and its color. scale is for those of its kind when the item names none for all of them.
 func (s *Entities) potionIn(st item.Stack, scale float64) (list []Effect, tint int32) {
-	return s.brewed(s.part(st, potionPart), s.scaleOf(st, scale))
+	return s.brewed(s.part(st, potionPart), s.scaleOf(st, scale), s.scaleOf(st, 1))
 }
 
 // Tint is the color of a potion or a dipped arrow. Any goroutine.
@@ -55,8 +55,8 @@ func (s *Entities) scaleOf(st item.Stack, usual float64) float64 {
 	return usual
 }
 
-// brewed is potionIn for the saved contents of a potion.
-func (s *Entities) brewed(contents any, scale float64) (list []Effect, tint int32) {
+// brewed is potionIn for the saved contents of a potion. scale changes how long the effects of its kind last, own the custom ones.
+func (s *Entities) brewed(contents any, scale, own float64) (list []Effect, tint int32) {
 	name, _ := contents.(string)
 	c, _ := contents.(*nbt.Compound)
 	if c != nil {
@@ -66,7 +66,7 @@ func (s *Entities) brewed(contents any, scale float64) (list []Effect, tint int3
 		for _, x := range s.data.Potions[id] {
 			e := Effect{ID: x.Effect, Level: x.Level, Ticks: x.Ticks}
 			if !s.data.Effects[x.Effect].Instant {
-				e.Ticks = max(int32(float64(x.Ticks)*scale), 1)
+				e.Ticks = shareOf(x.Ticks, scale)
 			}
 			for bit, on := range [...]bool{x.Ambient, x.Visible, x.Icon} {
 				if on {
@@ -76,16 +76,21 @@ func (s *Entities) brewed(contents any, scale float64) (list []Effect, tint int3
 			list = append(list, e)
 		}
 	}
-	for own := range compounds(first(c.List("custom_effects"))) {
-		if x, ok := s.ReadEffect(own); ok {
+	for saved := range compounds(first(c.List("custom_effects"))) {
+		if x, ok := s.ReadEffect(saved); ok {
+			if x.Ticks > 0 && !s.data.Effects[x.ID].Instant {
+				x.Ticks = shareOf(x.Ticks, own)
+			}
 			list = append(list, x)
 		}
 	}
-	if own, ok := c.Int32("custom_color"); ok {
-		return list, own
+	if tint, ok := c.Int32("custom_color"); ok {
+		return list, tint
 	}
 	return list, s.mixed(list)
 }
+
+func shareOf(ticks int32, share float64) int32 { return max(int32(float64(ticks)*share), 1) }
 
 // mixed returns the color of several effects together.
 func (s *Entities) mixed(list []Effect) int32 {
@@ -97,10 +102,11 @@ func (s *Entities) mixed(list []Effect) int32 {
 		c, w := s.data.Effects[x.ID].Color, x.Level+1
 		r, g, b, n = r+w*(c>>16&0xFF), g+w*(c>>8&0xFF), b+w*(c&0xFF), n+w
 	}
-	if n == 0 {
-		return waterTint
+	tint := int32(waterTint)
+	if n > 0 {
+		tint = r/n<<16 | g/n<<8 | b/n
 	}
-	return r/n<<16 | g/n<<8 | b/n
+	return int32(uint32(swirl) | uint32(tint))
 }
 
 // drink gives a being the effects of a potion.
@@ -119,7 +125,7 @@ func (s *Entities) dose(e *entity.Entity, x Effect, share float64, by Source, wh
 		return
 	}
 	if f := s.remedies[x.ID].atOnce; f != nil && s.data.Effects[x.ID].Instant {
-		if l := LivingOf(e); l != nil && !l.Dead() {
+		if l := LivingOf(e); l != nil && !l.Dead() && s.aches(e, &x) {
 			f(s, e, l, x.Level+1, share, by)
 		}
 		return
@@ -148,14 +154,22 @@ func feelsPotions(e *entity.Entity) bool {
 	return !wood
 }
 
-// splashes breaks a thrown potion over everybody around.
+// gapBetween returns the squared distance between two boxes.
+func gapBetween(a, b geom.AABB) float64 {
+	d := geom.Vec3{X: max(a.Min.X-b.Max.X, b.Min.X-a.Max.X, 0), Y: max(a.Min.Y-b.Max.Y, b.Min.Y-a.Max.Y, 0), Z: max(a.Min.Z-b.Max.Z, b.Min.Z-a.Max.Z, 0)}
+	return squared(d)
+}
+
+// splashes breaks a thrown potion over everybody around. How much of it reaches somebody depends on how far the two boxes are apart.
 func splashes(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entity) {
 	r, by := s.roomOf(e), s.shooterOf(e, x)
 	list, tint := s.potionIn(x.Item, 1)
 	src := Source{Type: s.Damage(indirectMagic).Type, By: by, Direct: e}
 	var wet []Splash
+	margin := hitMargin(e.Age - 1) // it is a tick older than when it hit
+	reach := entity.Grow(e.Body.Box(), margin, margin, margin)
 	r.ents.InBox(entity.Grow(e.Body.Box(), splashSide, splashUp, splashSide), func(o *entity.Entity) bool {
-		far := between(o.Body.Pos, e.Body.Pos)
+		far := gapBetween(reach, o.Body.Box())
 		if l := LivingOf(o); l == nil || l.Dead() || far >= splashReach || !hittable(o) || !feelsPotions(o) {
 			return true
 		}
@@ -176,7 +190,7 @@ func splashes(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entit
 	}
 	at := e.Body.Pos
 	if len(list) == 0 {
-		s.douse(r, wet, src)
+		s.douse(r, e, x, wet, src)
 		s.dampen(r, e, x)
 	} else if s.env.Listener.Splashing(e, wet) {
 		for _, w := range wet {
@@ -216,18 +230,33 @@ func (s *Entities) dampen(r *room, e *entity.Entity, x *Projectile) {
 }
 
 // douse is what plain water does.
-func (s *Entities) douse(r *room, wet []Splash, src Source) {
+func (s *Entities) douse(r *room, bottle *entity.Entity, x *Projectile, wet []Splash, src Source) {
+	var d Drench
 	for _, w := range wet {
-		if !s.in(r, w.Entity) {
-			continue
-		}
 		if slices.Contains(hatesWater, s.Types.Info(w.Entity.Type).Class) {
-			s.Hurt(w.Entity, src, bareSkin)
+			d.Hurts = append(d.Hurts, w.Entity)
 		}
-		if l := LivingOf(w.Entity); s.in(r, w.Entity) && l.Fire > 0 {
-			l.Fire = 0
+		if LivingOf(w.Entity).Fire > 0 {
+			d.Quenches = append(d.Quenches, w.Entity)
 		}
 	}
+	if x.flight.wets != nil {
+		d.Wets = x.flight.wets(s, bottle, x)
+	}
+	if !s.env.Listener.Drenching(bottle, &d) {
+		return
+	}
+	for _, o := range d.Hurts {
+		if s.in(r, o) {
+			s.Hurt(o, src, bareSkin)
+		}
+	}
+	for _, o := range d.Quenches {
+		if l := LivingOf(o); s.in(r, o) && l != nil {
+			l.Fire = min(l.Fire, 0)
+		}
+	}
+	s.axolotlsDrink(r, d.Wets)
 }
 
 // poisons is what a dipped arrow does.
@@ -299,14 +328,17 @@ func (s *Entities) leavesCloud(e *entity.Entity, m *Mob) {
 	for i := range m.ailments {
 		list.Append(s.saveEffect(&ailment{Effect: m.ailments[i].Effect}).Put("id", string(s.data.Reg[effectTypes].Key(m.ailments[i].ID))))
 	}
-	c := &Cloud{Radius: creeperCloud, OnUse: -cloudShrinks, Fades: -creeperCloud / creeperLasts, Waits: cloudWaits, Pauses: cloudPause, Lasts: creeperLasts, Owner: e.UUID, shooter: e.ID}
+	c := &Cloud{Radius: creeperCloud, OnUse: -cloudShrinks, Fades: -creeperCloud / creeperLasts, Waits: cloudWaits, Pauses: cloudPause, Lasts: creeperLasts}
 	c.fill(s, nbt.NewCompound().Put("custom_effects", list), cloudShare)
 	cloud := s.Types.New(s.NewID(), s.newUUID(), kind)
 	cloud.Extra, cloud.Logic, cloud.Dim = nbt.NewCompound(), c, r.Level.Dim.Key
 	cloud.Body.Pos = e.Body.Pos
 	c.show(s, cloud)
-	s.enter(cloud, r.Level)
+	s.appear(cloud, r.Level, FromBlast)
 }
+
+// FromBlast is the reason of clouds that creepers leave.
+const FromBlast Reason = "EXPLOSION"
 
 const (
 	creeperCloud = 2.5
@@ -355,7 +387,7 @@ func (s *Entities) bottleBreath(p *Player, slot int, st item.Stack) bool {
 
 func (c *Cloud) fill(s *Entities, contents any, scale float64) {
 	c.contents, c.scale, c.touched = contents, scale, map[entity.ID]int32{}
-	c.list, c.tint = s.brewed(contents, scale)
+	c.list, c.tint = s.brewed(contents, scale, scale)
 }
 
 func (c *Cloud) bind(s *Entities, l *tick.Level, id entity.ID) {

@@ -64,7 +64,7 @@ type Level struct {
 	layout layout
 	inUse  sync.RWMutex // held for reading while the file of a player is, so that Close waits
 	open   bool         // changes with mu and inUse held, one of them is enough to read it
-	locks  []*os.File
+	locks  []*lockedFile
 	levels map[string]*nbt.Compound // Data of level.dat by folder. Only 1.21.11 on Paper has more than one
 	drafts drafts
 	ids    worldIDs

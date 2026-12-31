@@ -331,11 +331,21 @@ func (o ops) EntityAttribute(id, attribute int32) (*AttrState, error) {
 	if l == nil || !l.Has(x) {
 		return nil, nil
 	}
-	s := &AttrState{Base: l.Base(x), Value: l.Value(x)}
-	for _, m := range l.Modifiers(x) {
-		s.Mods = append(s.Mods, AttrMod{Key: string(m.Key), Amount: m.Amount, Op: m.Op, Passing: l.Passing(x, m.Key)})
-	}
-	return s, nil
+	state, _ := readAttribute(l, x, math.MaxInt)
+	return &state, nil
+}
+
+func readAttribute(l *entities.Living, x registry.ID, left int) (AttrState, bool) {
+	s := AttrState{Base: l.Base(x), Value: l.Value(x)}
+	complete := l.VisitModifiers(x, func(m out.Modifier, passing bool) bool {
+		left -= 4 + len(m.Key) + 8 + 1 + 1 // string, amount, operation and passing
+		if left < 0 {
+			return false
+		}
+		s.Mods = append(s.Mods, AttrMod{Key: string(m.Key), Amount: m.Amount, Op: m.Op, Passing: passing})
+		return true
+	})
+	return s, complete
 }
 
 // EntitySetAttribute gives an entity an attribute if it has none. No number is the usual base.
@@ -467,25 +477,12 @@ func (o ops) EntityEquip(id int32) ([]item.Stack, error) {
 	copy(list, l.Gear[:])
 	if p, ok := e.Logic.(*entities.Player); ok {
 		for slot := range list {
-			if at := playerSlot(p, slot); at >= 0 {
+			if at := p.EquipmentSlot(uint8(slot)); at >= 0 {
 				list[slot] = p.Inventory.Get(at)
 			}
 		}
 	}
 	return list, nil
-}
-
-// playerSlot returns where a player carries a piece of equipment, or -1.
-func playerSlot(p *entities.Player, gear int) int {
-	switch uint8(gear) {
-	case entities.MainHand:
-		return p.Held
-	case entities.OffHand:
-		return 40
-	case entities.Feet, entities.Legs, entities.Chest, entities.Head:
-		return 36 + gear - int(entities.Feet)
-	}
-	return -1
 }
 
 // EntitySetEquip leaves the chance that a mob drops it as it is when chance is below 0.
@@ -498,7 +495,7 @@ func (o ops) EntitySetEquip(id int32, slot uint8, it item.Stack, chance float32)
 		return ErrArgument
 	}
 	if p, ok := e.Logic.(*entities.Player); ok {
-		at := playerSlot(p, int(slot))
+		at := p.EquipmentSlot(slot)
 		if at < 0 {
 			return ErrArgument
 		}

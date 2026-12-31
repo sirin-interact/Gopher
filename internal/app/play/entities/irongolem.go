@@ -23,10 +23,8 @@ const (
 	ironGolemBuilt     = 1    // bit of its flags
 	ironGolemSide      = 10.0 // blocks in which it looks after villagers and hunts their enemies
 	ironGolemUp        = 8.0
-	ironGolemNotices   = 64.0  // blocks from which it would notice their enemies, who are never that far away
-	ironGolemEnemy     = -100  // reputation
-	ironGolemRests     = 60    // one of so many looks makes it walk
-	ironGolemSenses    = 128.0 // blocks to a village to which it goes
+	ironGolemNotices   = 64.0 // blocks from which it would notice their enemies, who are never that far away
+	ironGolemEnemy     = -100 // reputation
 
 	ironGolemBumped  Aim = "COLLISION"
 	ironGolemDefends Aim = "DEFEND_VILLAGE"
@@ -44,7 +42,7 @@ type IronGolem struct {
 
 func ironGolem(prey *[]registry.ID) *species {
 	return &species{
-		goals: []goal{fights(1, 1, nil), heels(4, 1), ironGolemPatrols(5, 0.6), ironGolemGives(5), watches(7, 6), glances(8)},
+		goals: []goal{fights(1, 1, nil), heels(4, 1), ironGolemReturns(4, 0.6), ironGolemPatrols(5, 0.6), ironGolemGives(5), watches(7, 6), glances(8)},
 		hunts: []goal{ironGolemAvenges(1), strikesBack(2, false), ironGolemRages(3), remembers(huntsAny(3, huntOdds, prey, nil))},
 		costs: path.Plain, voice: "iron_golem", loud: 1, gills: true,
 		nature: func() nature { return &IronGolem{Fury: Fury{Until: calm}} },
@@ -132,41 +130,6 @@ func ironGolemSuffers(s *Entities, e *entity.Entity, m *Mob, _ *Hit) {
 	}
 }
 
-// ironGolemPatrols takes an iron golem through its village, or to one from outside, even when no player is close by.
-func ironGolemPatrols(rank int8, pace float64) goal {
-	return goal{name: "golem_random_stroll_in_village", rank: rank, uses: walks, begin: func(t *thought) bool {
-		if len(t.e.Riders) > 0 || t.m.mind.dice.below(ironGolemRests) != 0 || !t.mayLook() {
-			return false
-		}
-		to, ok := t.place(10, 7, nil)
-		if home, in := t.village(blockAt(to)); home != nil && !in {
-			to, ok = t.place(10, 7, &geom.Vec3{X: 2*t.b.Pos.X - home.X, Z: 2*t.b.Pos.Z - home.Z}) // not to the other side
-		}
-		return ok && t.leave(to, pace)
-	}, stay: walking, end: halts}
-}
-
-// village returns the place closest to an iron golem that a villager has claimed, and whether another place is in a village:
-// in a section with such a claim or next to one.
-func (t *thought) village(at geom.BlockPos) (home *geom.Vec3, in bool) {
-	near := func(a, b int32) bool { return max(a>>4-b>>4, b>>4-a>>4) <= 1 }
-	closest := ironGolemSenses * ironGolemSenses
-	t.w.room.ents.InBox(entity.Grow(t.b.Box(), ironGolemSenses, ironGolemSenses, ironGolemSenses), func(o *entity.Entity) bool {
-		for _, claim := range ClaimsOf(o) {
-			p := claim.Pos
-			if claim.Dim != t.w.room.Dim.Key || LivingOf(o).Dead() {
-				continue
-			}
-			in = in || near(p.X, at.X) && near(p.Y, at.Y) && near(p.Z, at.Z)
-			if m := middle(p); between(m, t.b.Pos) < closest {
-				home, closest = &m, between(m, t.b.Pos)
-			}
-		}
-		return !in
-	})
-	return home, in
-}
-
 // ironGolemAvenges makes an iron golem that nobody has built hunt players of whom a villager around it thinks badly.
 func ironGolemAvenges(rank int8) goal {
 	return goal{name: "iron_golem_defend_village", rank: rank, uses: aims, begin: func(t *thought) bool {
@@ -188,8 +151,8 @@ func ironGolemAvenges(rank int8) goal {
 		}
 		foe := -1
 		t.w.room.ents.Around(box, func(o *entity.Entity) bool {
-			if x := villagerIn(o); x != nil && x.Trader.Villager && !LivingOf(o).Dead() {
-				foe = slices.IndexFunc(near, func(p *Player) bool { return x.reputation(p.UUID) <= ironGolemEnemy && t.sees(p.Entity) })
+			if villagerOf(o) != nil && !LivingOf(o).Dead() {
+				foe = slices.IndexFunc(near, func(p *Player) bool { return t.w.s.Reputation(o, p.UUID) <= ironGolemEnemy && t.sees(p.Entity) })
 				if foe >= 0 && !t.sees(o) {
 					foe = -1
 				}
@@ -244,7 +207,7 @@ func ironGolemMends(s *Entities, c *click) (done, swings bool) {
 func ironGolemGives(rank int8) goal {
 	peaceful := func(t *thought) bool { return t.m.mind.target == 0 && t.m.pause == 0 }
 	return goal{name: "iron_golem_offer_flower", rank: rank, uses: walks | looks, each: true, begin: func(t *thought) bool {
-		if t.m.mind.dice.below(ironGolemGiftOdds) != 0 || !t.w.room.Dim.SkyLight || t.w.room.darkness >= sunset || !peaceful(t) {
+		if t.m.mind.dice.below(ironGolemGiftOdds) != 0 || !t.w.room.sunny || !peaceful(t) {
 			return false
 		}
 		o := t.closest(ironGolemGiftSide, ironGolemGiftUp, func(o *entity.Entity, m *Mob) bool {

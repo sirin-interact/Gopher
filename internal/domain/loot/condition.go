@@ -38,16 +38,27 @@ func (p *parser) condition(n datafile.Node) condition {
 		return nil
 	}
 	if n.IsList() {
+		if p.form == newForm {
+			n.Failf("want one condition")
+		}
 		return p.every(n)
 	}
 	if n.IsText() {
+		if p.form == oldForm {
+			n.Failf("want an object")
+		}
 		return p.predicateFile(n)
 	}
-	switch kind := n.Field("condition", "type").Name(); kind {
+	kind := p.kind(n, "condition")
+	if p.foreign(kind) {
+		p.unknown(n, "condition", kind)
+		return never
+	}
+	switch kind {
 	case "minecraft:all_of":
-		return p.every(n.Field("terms"))
+		return p.every(p.oldList(n.Field("terms")))
 	case "minecraft:any_of":
-		terms := p.terms(n.Field("terms"))
+		terms := p.terms(p.oldList(n.Field("terms")))
 		return func(x *Context) bool {
 			for _, t := range terms {
 				if t(x) {
@@ -81,15 +92,21 @@ func (p *parser) condition(n datafile.Node) condition {
 		test := p.itemTest(n.Field("predicate"))
 		return func(x *Context) bool { return (x.Bare || !x.Tool.Empty()) && test(x.Tool) }
 	case "minecraft:block_state_property", "minecraft:match_block":
-		test, inside := p.stateTest(n.Field("blocks", "block"), n.Field("state", "properties")), p.insideTest(n)
+		if block := n.Field("block"); p.form == oldForm && !block.Present() {
+			block.Failf("want a block")
+		}
+		test, inside := p.stateTest(p.field(n, "blocks", "block"), p.field(n, "state", "properties")), p.insideTest(n)
 		return func(x *Context) bool {
 			return x.State != nil && test(*x.State) && (inside == nil || inside(holding{x.BlockData, x.BlockEntity}))
 		}
 	case "minecraft:table_bonus":
 		return p.tableBonus(n)
 	case "minecraft:entity_properties":
-		who, test := n.Field("entity"), p.entityTest(n.Field("predicate"))
-		pick := entityOf(who)
+		pick, wanted := p.someone(n.Field("entity")), n.Field("predicate")
+		if !wanted.Present() {
+			return func(*Context) bool { return true } // also when there is no such entity
+		}
+		test := p.entityTest(wanted)
 		return func(x *Context) bool { e := pick(x); return e != nil && test(e) }
 	case "minecraft:damage_source_properties":
 		return p.damageSource(n.Field("predicate"))
@@ -112,10 +129,10 @@ func (p *parser) condition(n datafile.Node) condition {
 		value, test := p.number(n.Field("value")), p.span(n.Field("range"), p.number)
 		return func(x *Context) bool { return test.hasWhole(x, value.whole(x)) }
 	case "minecraft:int_value_check":
-		value, test := p.count(n.Field("value")), p.span(n.Field("test", "range"), p.count)
+		value, test := p.count(n.Field("value")), p.span(p.field(n, "test", "range"), p.count)
 		return func(x *Context) bool { return test.hasWhole(x, value.whole(x)) }
 	case "minecraft:float_value_check":
-		value, test := p.number(n.Field("value")), p.span(n.Field("test", "range"), p.number)
+		value, test := p.number(n.Field("value")), p.span(p.field(n, "test", "range"), p.number)
 		return func(x *Context) bool { return test.hasReal(x, value.real(x)) }
 	case "minecraft:time_check":
 		clock, period, test := key.Key(""), int64(n.Field("period").FloatOr(0)), p.span(n.Field("value"), p.count)
@@ -153,7 +170,7 @@ func (p *parser) condition(n datafile.Node) condition {
 }
 
 func (p *parser) scores(n datafile.Node) condition {
-	who := entityOf(n.Field("entity"))
+	who := p.someone(n.Field("entity"))
 	type wanted struct {
 		objective string
 		test      span
@@ -190,7 +207,7 @@ func (p *parser) terms(n datafile.Node) (terms []condition) {
 	if !n.Present() {
 		n.Failf("want conditions")
 	}
-	for _, t := range n.List() {
+	for _, t := range p.several(n, "predicate") {
 		terms = append(terms, p.needed(t))
 	}
 	return terms
@@ -208,6 +225,14 @@ func (p *parser) every(n datafile.Node) condition {
 	}
 }
 
+// someone reads who a condition is about. The names of older versions are for files only.
+func (p *parser) someone(n datafile.Node) func(*Context) Entity {
+	if _, ok := entityParameters[n.Text()]; !ok && p.form != anyForm {
+		n.Failf("unknown entity")
+	}
+	return entityOf(n)
+}
+
 func entityOf(n datafile.Node) func(*Context) Entity {
 	switch n.Text() {
 	case "this":
@@ -223,7 +248,7 @@ func entityOf(n datafile.Node) func(*Context) Entity {
 	case "target_entity":
 		return func(x *Context) Entity { return x.Target }
 	case "interacting_entity":
-		return func(*Context) Entity { return nil } // no table is rolled when somebody touches an entity
+		return func(x *Context) Entity { return x.Toucher }
 	}
 	n.Failf("unknown entity")
 	return func(*Context) Entity { return nil }

@@ -601,7 +601,7 @@ func addBlocks(d *registry.Data) {
 		}
 	}
 	items = append(items, "bucket", "water_bucket", "lava_bucket", "powder_snow_bucket", "flint_and_steel", "fire_charge", "bone_meal", "shears", "glass_bottle",
-		"honey_bottle", "potion", "ender_eye", "ink_sac", "glow_ink_sac", "red_dye", "honeycomb", "diamond_pickaxe", "iron_axe", "apple", "book", "trial_key",
+		"honey_bottle", "potion", "ender_eye", "ink_sac", "glow_ink_sac", "red_dye", "honeycomb", "diamond_pickaxe", "iron_axe", "iron_shovel", "apple", "book", "trial_key",
 		"written_book", "music_disc_13", "emerald_block", "emerald", "hay_block", "wheat", "map", "filled_map")
 	Register(d, "block", names...)
 	r := Register(d, "item", items...)
@@ -744,6 +744,7 @@ func addTags(d *registry.Data) {
 	d.Tags["minecraft:item"] = map[key.Key][]registry.ID{
 		"minecraft:bookshelf_books": {d.ID("minecraft:item", "minecraft:book")}, "minecraft:breaks_decorated_pots": {d.ID("minecraft:item", "minecraft:iron_axe")},
 		"minecraft:noteblock_top_instruments": {d.ID("minecraft:item", "minecraft:dragon_head")},
+		"minecraft:axes":                      {d.ID("minecraft:item", "minecraft:iron_axe")}, "minecraft:shovels": {d.ID("minecraft:item", "minecraft:iron_shovel")},
 	}
 	d.Tags["minecraft:fluid"] = map[key.Key][]registry.ID{"minecraft:water": {1}, "minecraft:lava": {2}}
 }
@@ -759,11 +760,16 @@ func addWorlds(d *registry.Data) {
 
 // documents are files of the version, with the attributes that no registry holds.
 var documents = map[string]string{
-	"data/minecraft/dimension_type/overworld.json": `{"infiniburn": "#minecraft:infiniburn_overworld", "attributes": {
+	"data/minecraft/dimension_type/overworld.json": `{"infiniburn": "#minecraft:infiniburn_overworld", "timelines": ["minecraft:day"], "attributes": {
 		"minecraft:gameplay/bed_rule": {"can_sleep": "when_dark"}, "minecraft:gameplay/respawn_anchor_works": false}}`,
 	"data/minecraft/dimension_type/the_nether.json": `{"infiniburn": "#minecraft:infiniburn_nether", "attributes": {
 		"minecraft:gameplay/bed_rule": {"can_sleep": "never", "destroy_on_use": true}, "minecraft:gameplay/fast_lava": true,
 		"minecraft:gameplay/respawn_anchor_works": true, "minecraft:gameplay/water_evaporates": {"modifier": "or", "argument": true}}}`,
+	"data/minecraft/timeline/day.json": `{"period_ticks": 24000, "tracks": {
+		"minecraft:gameplay/bees_stay_in_hive": {"modifier": "or", "keyframes": [{"ticks": 12542, "value": true}, {"ticks": 23460, "value": false}]},
+		"minecraft:gameplay/creaking_active": {"modifier": "or", "keyframes": [{"ticks": 12600, "value": true}, {"ticks": 23401, "value": false}]},
+		"minecraft:gameplay/eyeblossom_open": {"keyframes": [{"ticks": 12600, "value": true}, {"ticks": 23401, "value": false}]},
+		"minecraft:gameplay/turtle_egg_hatch_chance": {"ease": "constant", "modifier": "maximum", "keyframes": [{"ticks": 21062, "value": 1}, {"ticks": 21905, "value": 0.002}]}}}`,
 }
 
 func addRest(d *registry.Data) {

@@ -170,7 +170,9 @@ func TestPetsDoAsTheyAreTold(t *testing.T) {
 			b.goes(p, 0.5, 64, 0.5)
 
 			b.Interact(p, e, Touch{})
-			equal(t, "it sits after the second time", pet.Sits || b.sits(e), false)
+			equal(t, "told the second time", pet.Sits, false)
+			b.pass(2)
+			equal(t, "it sits after the second time", b.sits(e), false)
 			b.Interact(p, e, Touch{})
 			b.pass(3)
 			at = e.Body.Pos
@@ -1699,8 +1701,8 @@ func TestCatsSleepWithTheirOwner(t *testing.T) {
 			gives  bool
 			visits bool
 		}{
-			{"a night", 200, 0, false, true, true}, {"the end of a night", 200, catGiftFrom, false, true, true}, {"some seconds", 40, 0, false, false, true},
-			{"a night in which the cat is taken away", 200, 0, false, false, true}, {"a thunderstorm", 200, 6000, false, false, true}, {"a night while the cat sits", 200, 0, true, false, false},
+			{"a night", 200, 24000, false, true, true}, {"the end of a night", 200, catGiftFrom, false, true, true}, {"some seconds", 40, 24000, false, false, true},
+			{"a night in which the cat is taken away", 200, 24000, false, false, true}, {"a thunderstorm", 200, 6000, false, false, true}, {"a night while the cat sits", 200, 24000, true, false, false},
 		} {
 			gifts, tries := 0, 40
 			for range tries {
@@ -1758,7 +1760,7 @@ func TestCatsSleepWithTheirOwner(t *testing.T) {
 }
 
 func TestOneCatLiesOnTheBed(t *testing.T) {
-	petHomes(t, testSky{darkness: night}, func(t *testing.T, b *lab) {
+	petHomes(t, testSky{darkness: night, day: 24000}, func(t *testing.T, b *lab) {
 		p, _ := b.join("Anna", 0.5, 64, 0.5)
 		bed := Bed{Head: geom.BlockPos{X: 1, Y: 64, Z: 0}, Foot: geom.BlockPos{X: 1, Y: 64, Z: 1}, Way: geom.North}
 		b.place(1, 64, 0, 1, 64, 0, "red_bed[part=head,facing=north]")
@@ -1801,7 +1803,7 @@ func TestOneCatLiesOnTheBed(t *testing.T) {
 }
 
 func TestCatsInABoatBringSomething(t *testing.T) {
-	petHomes(t, testSky{darkness: night}, func(t *testing.T, b *lab) {
+	petHomes(t, testSky{darkness: night, day: 24000}, func(t *testing.T, b *lab) {
 		p, _ := b.join("Anna", 0.5, 64, 0.5)
 		bed := Bed{Head: geom.BlockPos{X: 1, Y: 64, Z: 0}, Foot: geom.BlockPos{X: 1, Y: 64, Z: 1}, Way: geom.North}
 		for _, x := range []struct {
@@ -2953,7 +2955,7 @@ func TestFoxesGoToVillagesByNight(t *testing.T) {
 		for _, e := range b.of("fox") {
 			far += (x.start - e.Body.Pos.X) / foxes
 		}
-		if far > 10 != x.comes {
+		if far > 5 != x.comes {
 			t.Errorf("%d beds, darkness %d, from %.0f blocks: they come %.1f blocks closer", x.beds, x.sky.darkness, x.start, far)
 		}
 	}

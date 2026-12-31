@@ -38,9 +38,9 @@ func framesAt(at geom.BlockPos) (list []frame) {
 				continue
 			}
 			for n := int32(-1); n <= 1; n++ {
-				f := frame{yaw: 90}
-				if row == geom.East {
-					f.yaw = 0
+				f := frame{}
+				if row != geom.South {
+					f.yaw = 90
 				}
 				middle := block.Far(at, row, n)
 				for i := range f.heads {
@@ -98,7 +98,10 @@ func (s *Service) frames(l *land) {
 func (s *Service) awakenWither(l *land, f *frame, at geom.BlockPos) {
 	foot := block.Middle(f.foot)
 	foot.Y = float64(f.foot.Y) + witherRises
-	e := s.create(l, being("minecraft:wither", foot, f.yaw).Put("Health", witherStarts).Put(witherChargeKey, witherCharge), witherBuilt)
+	var e *entity.Entity
+	s.env.Entities().Built(slices.Concat(f.heads[:], f.base[:], []geom.BlockPos{f.foot}, f.air[:]), func() {
+		e = s.create(l, being("minecraft:wither", foot, f.yaw).Put("Health", witherStarts).Put(witherChargeKey, witherCharge), witherBuilt)
+	})
 	if e == nil {
 		return
 	}
@@ -107,7 +110,8 @@ func (s *Service) awakenWither(l *land, f *frame, at geom.BlockPos) {
 		return
 	}
 	l.withers.add(e)
-	s.clearFrame(l, f)
+	e.Body.HeadYaw = s.rand.Float32()*360 - 180
+	s.clearFrame(l, f, f.heads[0] == at)
 	near := entity.Grow(e.Body.Box(), witherSeen, witherSeen, witherSeen)
 	for _, p := range l.players {
 		if s.here(l, e) && s.here(l, p.Entity) && entity.Overlap(near, p.Body.Box()) {
@@ -116,15 +120,21 @@ func (s *Service) awakenWither(l *land, f *frame, at geom.BlockPos) {
 	}
 }
 
-func (s *Service) clearFrame(l *land, f *frame) {
+// clearFrame takes the blocks away, which is seen and heard column by column, also where there is only air.
+func (s *Service) clearFrame(l *land, f *frame, rising bool) {
 	var changes []blocks.Change
 	var olds []registry.State
-	for _, p := range slices.Concat(f.heads[:], f.base[:], []geom.BlockPos{f.foot}) {
-		changes, olds = append(changes, blocks.Change{Pos: p, State: block.Air}), append(olds, l.stateAt(p))
+	for i, foot := range [...]geom.BlockPos{f.air[0], f.foot, f.air[1]} {
+		for _, p := range [...]geom.BlockPos{f.heads[i], f.base[i], foot} {
+			changes, olds = append(changes, blocks.Change{Pos: p, State: block.Air}), append(olds, l.stateAt(p))
+		}
 	}
-	s.env.Blocks().SetAll(l.Level, changes, true)
-	for i, c := range changes {
-		s.happen(l, block.Middle(c.Pos), s.known.blockBreaks, int32(olds[i]))
+	s.env.Blocks().SetAll(l.Level, slices.DeleteFunc(slices.Clone(changes), func(c blocks.Change) bool { return c.Pos == f.air[0] || c.Pos == f.air[1] }), true)
+	for i := range changes {
+		if !rising {
+			i = 3*(2-i/3) + i%3
+		}
+		s.happen(l, block.Middle(changes[i].Pos), s.known.blockBreaks, int32(olds[i]))
 	}
 }
 

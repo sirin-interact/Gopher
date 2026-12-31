@@ -20,10 +20,13 @@ import io.netty.channel.ChannelInitializer;
 import io.netty.channel.EventLoop;
 import io.netty.util.concurrent.EventExecutor;
 import java.io.IOException;
+import java.lang.foreign.MemorySegment;
 import java.net.InetSocketAddress;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -46,6 +49,8 @@ public final class Connections implements PacketLoop.Sorter {
     private final Hollow hollow;
     private final Logger logger;
     private final Map<Integer, PlayerConnection> open = new ConcurrentHashMap<>();
+    private final Map<Object, PlayerConnection> official = Collections.synchronizedMap(new IdentityHashMap<>());
+    private final ChunkDictionary chunks = new ChunkDictionary();
     private final Map<UUID, PlayerConnection> players = new ConcurrentHashMap<>();
     /** Those of players who have joined, until their thread knows it as well. */
     private final Map<UUID, PlayerConnection> arriving = new ConcurrentHashMap<>();
@@ -86,6 +91,16 @@ public final class Connections implements PacketLoop.Sorter {
         return gate;
     }
 
+    void finishPackets() {
+        try {
+            if (!crew.drain(1, TimeUnit.SECONDS)) {
+                logger.warning("Could not finish all packet listeners before disabling plugins");
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
     private final class Initializer extends ChannelInitializer<Channel> {
         @Override
         protected void initChannel(Channel channel) {
@@ -122,19 +137,21 @@ public final class Connections implements PacketLoop.Sorter {
     private int numberOf(Object packet) {
         ByteBuf bytes = Unpooled.buffer();
         try {
-            Official.call(Official.call(protocols.play.clientbound(), "codec"), "encode", bytes, packet);
+            Official.call(protocols.play.clientboundCodec(), "encode", bytes, packet);
             return firstVarInt(bytes);
         } finally {
             bytes.release();
         }
     }
 
-    boolean leavesPlay(Protocols.Phase phase, ByteBuf packet) {
-        return phase == protocols.play && firstVarInt(packet) == leavePlay;
-    }
+    enum Boundary { NONE, DELIMITER, LEAVE_PLAY }
 
-    boolean isDelimiter(Protocols.Phase phase, ByteBuf packet) {
-        return phase == protocols.play && firstVarInt(packet) == delimiter;
+    Boundary boundary(Protocols.Phase phase, ByteBuf packet) {
+        if (phase != protocols.play) {
+            return Boundary.NONE;
+        }
+        int id = firstVarInt(packet);
+        return id == delimiter ? Boundary.DELIMITER : id == leavePlay ? Boundary.LEAVE_PLAY : Boundary.NONE;
     }
 
     private static int firstVarInt(ByteBuf bytes) {
@@ -152,40 +169,89 @@ public final class Connections implements PacketLoop.Sorter {
 
     @Override
     public void record(int method, int connection, ByteBuffer body, boolean more) {
-        if (pieces == null) {
-            pieces = ByteBufAllocator.DEFAULT.heapBuffer(body.remaining());
+        if (pieces != null && (method == Layout.PACKET_DEFINE || method == Layout.PACKET_CHUNK)) {
+            throw new IllegalStateException("chunk interrupted a packet");
         }
-        pieces.writeBytes(body);
-        if (more) {
+        if (method == Layout.PACKET_DEFINE) {
+            chunks.define(connection, body, more);
             return;
+        }
+        if (method == Layout.PACKET_CHUNK) {
+            if (more) {
+                throw new IllegalStateException("fragmented chunk reference");
+            }
+            ChunkDictionary.Offer offer = chunks.resolve(body);
+            PlayerConnection target = open.get(connection);
+            PacketWorker worker = target == null ? null : target.worker();
+            if (worker != null) {
+                worker.take(() -> write(target, offer.copy(ByteBufAllocator.DEFAULT), offer));
+                busy.add(worker);
+            }
+            return;
+        }
+        if (pieces != null || more) {
+            if (pieces == null) {
+                pieces = ByteBufAllocator.DEFAULT.heapBuffer(body.remaining());
+            }
+            pieces.writeBytes(body);
+            if (more) {
+                return;
+            }
         }
         ByteBuf whole = pieces;
         pieces = null;
-        PlayerConnection target = open.get(connection);
-        if (target == null || method == Layout.PACKET_OPEN) {
-            try {
-                if (method == Layout.PACKET_OPEN) {
-                    accept(connection, whole.toString(StandardCharsets.UTF_8));
+        try {
+            // The ring is borrowed until this call returns. Copy control records
+            // straight to their final representation before handing them over.
+            if (whole != null && method != Layout.PACKET_IN && method != Layout.PACKET_OUT) {
+                body = whole.nioBuffer();
+            }
+            if (method == Layout.PACKET_OPEN) {
+                accept(connection, StandardCharsets.UTF_8.decode(body).toString());
+                return;
+            }
+            PlayerConnection target = open.get(connection);
+            if (target == null) {
+                return;
+            }
+            PacketWorker worker = target.worker();
+            if (worker == null) {
+                if (method == Layout.PACKET_CLOSE) {
+                    forget(target);
+                    target.gone();
                 }
-            } finally {
+                return;
+            }
+            switch (method) {
+                case Layout.PACKET_MARK -> {
+                    byte[] mark = new byte[body.remaining()];
+                    body.get(mark);
+                    worker.take(() -> target.mark(mark));
+                }
+                case Layout.PACKET_PLAYING -> {
+                    UUID player = new UUID(body.getLong(), body.getLong());
+                    arriving.put(player, target);
+                    worker.take(() -> playing(target, player));
+                }
+                case Layout.PACKET_CLOSE -> worker.take(target::closeFromCore);
+                case Layout.PACKET_IN, Layout.PACKET_OUT -> {
+                    if (whole == null) {
+                        whole = ByteBufAllocator.DEFAULT.heapBuffer(body.remaining());
+                        whole.writeBytes(body);
+                    }
+                    ByteBuf packet = whole;
+                    worker.take(method == Layout.PACKET_IN
+                            ? () -> target.clientPacket(packet) : () -> write(target, packet, null));
+                    whole = null; // the worker now owns the buffer
+                }
+                default -> throw new IllegalStateException("unknown record " + method + " of the core");
+            }
+            busy.add(worker);
+        } finally {
+            if (whole != null) {
                 whole.release();
             }
-            return;
         }
-        PacketWorker worker = target.worker();
-        if (worker == null) {
-            whole.release(); // a plugin has kept the connection from its thread, where nothing can pass
-            if (method == Layout.PACKET_CLOSE) {
-                forget(target);
-                target.gone();
-            }
-            return;
-        }
-        if (method == Layout.PACKET_PLAYING) {
-            arriving.put(new UUID(whole.getLong(0), whole.getLong(Long.BYTES)), target);
-        }
-        worker.take(() -> handle(method, target, whole));
-        busy.add(worker);
     }
 
     /** The threads of the players begin with what has been read for them, and flush at its end. */
@@ -202,27 +268,14 @@ public final class Connections implements PacketLoop.Sorter {
         return Live.settle();
     }
 
-    /** One record of the core, on the thread of its connection. */
-    private void handle(int method, PlayerConnection target, ByteBuf whole) {
-        switch (method) {
-            case Layout.PACKET_IN -> target.clientPacket(whole);
-            case Layout.PACKET_OUT -> {
-                sending.set(target);
-                try {
-                    target.serverPacket(whole);
-                } finally {
-                    sending.set(null);
-                }
-                unflushed.get().add(target);
-            }
-            default -> {
-                try {
-                    control(method, target, whole);
-                } finally {
-                    whole.release();
-                }
-            }
+    private void write(PlayerConnection target, ByteBuf packet, ChunkDictionary.Offer offer) {
+        sending.set(target);
+        try {
+            target.serverPacket(packet, offer);
+        } finally {
+            sending.set(null);
         }
+        unflushed.get().add(target);
     }
 
     private void flush() {
@@ -233,23 +286,15 @@ public final class Connections implements PacketLoop.Sorter {
         written.clear();
     }
 
-    private void control(int method, PlayerConnection target, ByteBuf body) {
-        switch (method) {
-            case Layout.PACKET_MARK -> target.mark(body);
-            case Layout.PACKET_PLAYING -> {
-                UUID player = new UUID(body.readLong(), body.readLong());
-                try {
-                    if (target.channel.isOpen()) {
-                        target.playing(player);
-                        // the thread of an older connection may be late, after the player has come back
-                        players.merge(player, target, (known, now) -> now.id - known.id > 0 ? now : known);
-                    }
-                } finally {
-                    arriving.remove(player, target);
-                }
+    private void playing(PlayerConnection target, UUID player) {
+        try {
+            if (target.channel.isOpen()) {
+                target.playing(player);
+                // The thread of an older connection may be late, after the player has come back.
+                players.merge(player, target, (known, now) -> now.id - known.id > 0 ? now : known);
             }
-            case Layout.PACKET_CLOSE -> target.closeFromCore();
-            default -> throw new IllegalStateException("unknown record " + method + " of the core");
+        } finally {
+            arriving.remove(player, target);
         }
     }
 
@@ -272,6 +317,7 @@ public final class Connections implements PacketLoop.Sorter {
         PlayerConnection connection = new PlayerConnection(this, id,
                 new InetSocketAddress(host, Integer.parseInt(address.substring(colon + 1))));
         open.put(id, connection);
+        official.put(connection.connection, connection);
         waiting.put(connection.channel, connection);
         try {
             gate().accept(connection.channel);
@@ -293,18 +339,25 @@ public final class Connections implements PacketLoop.Sorter {
     }
 
     void send(int method, int connection, byte[] body) {
-        send(method, connection, ByteBuffer.wrap(body));
+        send(method, connection, MemorySegment.ofArray(body));
     }
 
     void send(int method, int connection, ByteBuf body) {
-        if (body.nioBufferCount() == 1) {
+        if (body.hasArray()) {
+            int start = body.arrayOffset() + body.readerIndex();
+            send(method, connection, MemorySegment.ofArray(body.array()).asSlice(start, body.readableBytes()));
+        } else if (body.nioBufferCount() == 1) {
             send(method, connection, body.nioBuffer());
         } else {
-            send(method, connection, ByteBuffer.wrap(ByteBufUtil.getBytes(body)));
+            send(method, connection, ByteBufUtil.getBytes(body));
         }
     }
 
-    private void send(int method, int connection, ByteBuffer body) {
+    void send(int method, int connection, ByteBuffer body) {
+        send(method, connection, MemorySegment.ofBuffer(body));
+    }
+
+    private void send(int method, int connection, MemorySegment body) {
         try {
             port.send(method, connection, body);
         } catch (IOException e) {
@@ -314,7 +367,8 @@ public final class Connections implements PacketLoop.Sorter {
 
     /** Plugins may still ask for the connection while they hear that its player has left. */
     void forget(PlayerConnection connection) {
-        open.remove(connection.id);
+        open.remove(connection.id, connection);
+        official.remove(connection.connection, connection);
         waiting.remove(connection.channel);
         if (connection.player() != null && Live.players().byUuid(connection.player()) == null) {
             players.remove(connection.player(), connection);
@@ -352,12 +406,7 @@ public final class Connections implements PacketLoop.Sorter {
     }
 
     private PlayerConnection find(Object connection) {
-        for (PlayerConnection candidate : open.values()) {
-            if (candidate.connection == connection) {
-                return candidate;
-            }
-        }
-        return null;
+        return official.get(connection);
     }
 
     void watch(UUID player) {

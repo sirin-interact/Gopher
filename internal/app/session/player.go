@@ -35,7 +35,10 @@ type Player struct {
 	latency         atomic.Int32                  // milliseconds
 	reportID        int32                         // protected by s.reports.mu
 	reportWorld     int32                         // also protected by s.reports.mu, -1 during a transfer
+	reportInput     uint8                         // last keys reported to plugins
+	reportHeld      int32                         // one plus the current slot, zero until the inventory is ready
 	inventoryRev    int32                         // protected by s.reports.mu, zero before the inventory arrives
+	attributeRev    int32                         // protected by s.reports.mu, negative after exhaustion
 	inventoryWrites *[inventory.PlayerSize]uint64 // last replacement, on the tick goroutine
 	unlisted        atomic.Bool                   // wants no mention in the server list
 	channels        channels
@@ -306,7 +309,7 @@ func (s *Service) ReportPlayers(reports port.PlayerReports) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.PlayerReports = reports
-	if r.Latency != nil || r.World != nil || r.Inventory != nil {
+	if r.Latency != nil || r.World != nil || r.Inventory != nil || r.Input != nil || r.Attributes != nil {
 		for _, p := range s.players {
 			r.publish(p)
 		}
@@ -319,6 +322,12 @@ func (r *playerReports) publish(p *Player) {
 	}
 	if r.World != nil {
 		r.World(p.reportID, p.reportWorld)
+	}
+	if r.Input != nil {
+		r.Input(p.reportID, int32(p.reportInput), p.reportHeld-1)
+	}
+	if r.Attributes != nil && p.attributeRev != 0 {
+		r.Attributes(p.reportID, p.attributeRev)
 	}
 	if r.Inventory != nil && p.inventoryRev != 0 {
 		r.Inventory(p.reportID, p.inventoryRev)
@@ -336,6 +345,12 @@ func (p *Player) trackSession(id int32) {
 		if r.World != nil {
 			r.World(p.reportID, -1)
 		}
+		if r.Input != nil {
+			r.Input(p.reportID, -1, -1)
+		}
+		if r.Attributes != nil {
+			r.Attributes(p.reportID, -1)
+		}
 		if r.Inventory != nil {
 			r.Inventory(p.reportID, -1)
 		}
@@ -344,6 +359,48 @@ func (p *Player) trackSession(id int32) {
 	if id != 0 {
 		p.reportWorld = int32(p.level.Index)
 		r.publish(p)
+	}
+}
+
+// ReportInput remembers the last accepted keys across a host restart.
+// Input and sneak listeners finish before these keys become current.
+func (p *Player) ReportInput(keys uint8) {
+	r := &p.s.reports
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	p.reportInput = keys
+	if r.Input != nil && p.reportID != 0 {
+		r.Input(p.reportID, int32(keys), p.reportHeld-1)
+	}
+}
+
+// ReportHeld updates just the hotbar part of the last input.
+func (p *Player) ReportHeld(slot int) {
+	r := &p.s.reports
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	p.reportHeld = int32(slot + 1)
+	if r.Input != nil && p.reportID != 0 {
+		r.Input(p.reportID, int32(p.reportInput), int32(slot))
+	}
+}
+
+// ReportAttributes advances the session's revision even while the host is
+// detached. Withdraw it permanently on overflow to avoid reusing a value.
+func (p *Player) ReportAttributes() {
+	r := &p.s.reports
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if p.attributeRev < 0 {
+		return
+	}
+	if p.attributeRev == math.MaxInt32 {
+		p.attributeRev = -1
+	} else {
+		p.attributeRev++
+	}
+	if r.Attributes != nil && p.reportID != 0 {
+		r.Attributes(p.reportID, p.attributeRev)
 	}
 }
 

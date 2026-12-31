@@ -165,7 +165,9 @@ func (s *Service) join(lv *level, c *chunk, r *request) error {
 	lv.loaded = append(lv.loaded, c)
 	s.quota--
 	s.joined++
+	lv.filling++
 	s.opt.Entities.Load(lv.Level, c.pos, r.mobs)
+	lv.filling--
 	c.raw = s.opt.Settle != nil && c.column.Status == world.Full && hasMarks(c.column)
 	lv.settle(c, true)
 	s.findRaw(lv, c)

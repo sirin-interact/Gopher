@@ -20,6 +20,7 @@ type hooks struct {
 	moves  func(t *thought, g gait) bool                  // in place of stride; the drift is in t.drift
 	airs   func(t *thought) bool                          // true when it has breathed in its own way
 	falls  func(t *thought)                               // after a fall
+	moved  func(t *thought)                               // after each move, also of a dead body
 	spares func(t *thought, o *entity.Entity) bool        // whom it never hunts
 	stays  func(m *Mob) bool
 	keeps  func(m *Mob, at geom.Vec3) bool // whether it is at home at a place, it goes nowhere else by itself
@@ -31,11 +32,15 @@ type hooks struct {
 	uses    func(s *Entities, c *click) (done, swings bool)
 	shears  func(s *Entities, e *entity.Entity, m *Mob, by *Shears) bool // asks Listener.Shearing itself
 	begets  func(s *Entities, a, b *entity.Entity) registry.ID           // type of their child, None for no child
+	lays    func(s *Entities, mother *entity.Entity)                     // instead of a child
+	either  bool                                                         // both can be the mother
 	bears   func(s *Entities, child, a, b *entity.Entity)
-	wards   func(s *Entities, e *entity.Entity, m *Mob, h *Hit) bool // true: the hit does nothing
-	armors  func(m *Mob, h *Hit)                                     // takes a share of what listeners have left
+	ducks   func(s *Entities, e *entity.Entity, m *Mob, src *Source) bool // true: it is gone before the hit, also before one that comes too soon to hurt
+	wards   func(s *Entities, e *entity.Entity, m *Mob, h *Hit) bool      // true: the hit does nothing
+	armors  func(m *Mob, h *Hit)                                          // takes a share of what listeners have left
 	wounded func(s *Entities, e *entity.Entity, m *Mob, h *Hit)
-	resists func(s *Entities, src *Source) float32                                               // the share of a hit that it lets through
+	resists func(s *Entities, e *entity.Entity, src *Source) float32                             // the share of a hit that it lets through
+	recoils func(s *Entities, e *entity.Entity, m *Mob, h *Hit)                                  // when a hit is over, also one that comes too soon after another to hurt
 	dodges  func(s *Entities, e *entity.Entity, m *Mob, shot *entity.Entity, x *Projectile) bool // true: it is not hit, and the shot flies on
 	blow    func(s *Entities, e *entity.Entity, m *Mob, victim *entity.Entity) float32           // damage of a hit
 
@@ -49,11 +54,19 @@ type hooks struct {
 	sound func(m *Mob, sound string) (name key.Key, volume, pitch float32) // "" is silence
 	balks func(s *Entities, e *entity.Entity, m *Mob) bool                 // takes no lead now
 
+	strokes func(m *Mob) key.Key // its sound while it swims, nil for none
+
 	roams  medium
 	cruise float64   // blocks per tick at a pace of 1, for each point of its speed, of those that roam freely
 	cube   *cube     // nil for all but cubes that are no slimes
 	drifts bool      // currents carry it although it roams freely
+	strict bool      // in the water it keeps to the places of its way, and swims in its moves hook
+	slack  bool      // it gets to these places also from a little farther away, and goes up or down before it goes to a side
+	airy   bool      // its ways in the water may end right above it
+	tires  bool      // before 26.4 it gives a way up after a while
+	prompt bool      // calls for the first time soon after its birth
 	hurry  float64   // how much faster its babies are, as a share
+	soft   float32   // damage of a fall that it does not feel
 	rides  *riding   // nil: nobody rides it by hand
 	dreads key.Key   // tag of the damage it runs from, "" for the usual one
 	wares  []key.Key // sets of offers of one that trades without a job
@@ -69,6 +82,7 @@ type hooks struct {
 	loner  bool      // takes no seat in boats and carts
 	shuns  bool      // takes no seat in carts
 	eludes bool      // nobody pushes it, and it pushes nobody
+	ghosts bool      // pushes nobody, but other mobs push it and themselves apart
 	keen   bool      // sees invisible players like others
 	clings bool      // never vanishes once a player has touched it
 	exempt bool      // fills no limit while stays holds, unlike most
@@ -187,9 +201,22 @@ func (s *Entities) child(a, b *entity.Entity) *entity.Entity {
 	return child
 }
 
+func (s *Entities) ducks(e *entity.Entity, src *Source) bool {
+	m, ok := e.Logic.(*Mob)
+	return ok && m.kind != nil && m.kind.ducks != nil && m.kind.ducks(s, e, m, src)
+}
+
 func (s *Entities) wards(e *entity.Entity, h *Hit) bool {
 	m, ok := e.Logic.(*Mob)
-	return ok && m.kind != nil && m.kind.wards != nil && m.kind.wards(s, e, m, h)
+	if !ok || m.kind == nil {
+		return false
+	}
+	if m.kind.soft > 0 && s.hurtOf(h.Type).fall {
+		if h.Amount -= m.kind.soft; h.Amount <= 0 {
+			return true
+		}
+	}
+	return m.kind.wards != nil && m.kind.wards(s, e, m, h)
 }
 
 func armored(e *entity.Entity, h *Hit) {
@@ -201,6 +228,20 @@ func armored(e *entity.Entity, h *Hit) {
 func (s *Entities) wounded(e *entity.Entity, h *Hit) {
 	if m, ok := e.Logic.(*Mob); ok && m.kind != nil && m.kind.wounded != nil {
 		m.kind.wounded(s, e, m, h)
+	}
+}
+
+// shrugs is called for a hit that comes too soon after another one to hurt.
+func (s *Entities) shrugs(e *entity.Entity, l *Living, h *Hit) {
+	if l.Shrugs != nil {
+		l.Shrugs(h)
+	}
+	s.recoils(e, h)
+}
+
+func (s *Entities) recoils(e *entity.Entity, h *Hit) {
+	if m, ok := e.Logic.(*Mob); ok && m.kind != nil && m.kind.recoils != nil && alive(e) && !m.Dead() {
+		m.kind.recoils(s, e, m, h)
 	}
 }
 

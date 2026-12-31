@@ -399,6 +399,8 @@ func (s *Entities) EffectMessages(p *Player, dst []out.Message) []out.Message {
 	return dst
 }
 
+const remindsEvery = 600 // ticks that an effect has left when its client is told of it again
+
 const (
 	swirl       = 0xFF << 24 // opaque
 	faintSwirl  = 38 << 24
@@ -446,14 +448,16 @@ func (s *Entities) tickEffects(t *tick.Tick) {
 			s.ailing[i] = nil
 			continue
 		}
-		if !l.Dead() && (!t.Still || isPlayer(e)) {
+		if isPlayer(e) && !l.Dead() || !isPlayer(e) && !t.Still {
 			s.ail(e, l)
 		}
 	}
 	s.ailing = slices.DeleteFunc(s.ailing, func(e *entity.Entity) bool { return e == nil })
 }
 
+// ail lets a tick of the effects of a being pass. They end on a dead body, too, but do nothing to it.
 func (s *Entities) ail(e *entity.Entity, l *Living) {
+	dead := l.Dead()
 	var few [32]registry.ID
 	ids := few[:0]
 	for i := range l.ailments {
@@ -475,15 +479,26 @@ func (s *Entities) ail(e *entity.Entity, l *Living) {
 			rhythm = list[min(int(x.Level), len(list)-1)]
 		}
 		switch kind := &s.remedies[id]; {
+		case dead:
 		case kind.atOnce != nil:
-			kind.atOnce(s, e, l, x.Level+1, 1, Source{Type: registry.None})
+			if s.aches(e, &x.Effect) {
+				kind.atOnce(s, e, l, x.Level+1, 1, Source{Type: registry.None})
+			}
 		case kind.work != nil && rhythm > 0 && count%rhythm == 0:
-			kind.work(s, e, l, x.Level+1)
+			if s.aches(e, &x.Effect) {
+				kind.work(s, e, l, x.Level+1)
+			}
 		}
-		if !alive(e) || l.Dead() {
+		if !alive(e) || l.Dead() && !dead {
 			return
 		}
-		if x = l.ailment(id); x == nil || !x.pass() {
+		if x = l.ailment(id); x == nil {
+			continue
+		}
+		if !x.pass() {
+			if x.Ticks > 0 && x.Ticks%remindsEvery == 0 {
+				s.tellEffect(e, x.Effect, false)
+			}
 			continue
 		}
 		if x.behind == nil {
@@ -495,6 +510,11 @@ func (s *Entities) ail(e *entity.Entity, l *Living) {
 		s.showEffects(e, l)
 		s.tellEffect(e, x.Effect, false)
 	}
+}
+
+// aches reports whether nobody minds that an effect works now.
+func (s *Entities) aches(e *entity.Entity, x *Effect) bool {
+	return s.hears&Pangs == 0 || s.env.Listener.Aching(e, x.ID, x.Level) && alive(e) && !LivingOf(e).Dead()
 }
 
 // pass takes a tick off the time of an effect and of those behind it. It reports whether the effect is over.

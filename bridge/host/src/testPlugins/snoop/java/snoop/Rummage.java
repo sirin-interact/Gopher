@@ -20,6 +20,7 @@ import java.util.stream.Stream;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
+import org.bukkit.ChatColor;
 import org.bukkit.Color;
 import org.bukkit.HeightMap;
 import org.bukkit.Location;
@@ -33,6 +34,8 @@ import org.bukkit.attribute.Attribute;
 import org.bukkit.attribute.AttributeModifier;
 import org.bukkit.block.Biome;
 import org.bukkit.block.Block;
+import org.bukkit.block.Skull;
+import org.bukkit.block.BlockState;
 import org.bukkit.block.BlockFace;
 import org.bukkit.block.Container;
 import org.bukkit.command.CommandSender;
@@ -379,6 +382,28 @@ final class Rummage {
         head.setItemMeta(other);
         expect("The owner of the other head", player.getName(), ((SkullMeta) head.getItemMeta()).getOwner());
         expectText("The profile of the head", player.getName(), invoke(field.get(head.getItemMeta()), "partialProfile"));
+        Class<?> official = Class.forName(CRAFT + "inventory.CraftMetaSkull");
+        expect("The class of heads", official, meta.getClass());
+        MethodHandles.Lookup lookup = MethodHandles.lookup();
+        MethodHandle reader = lookup.unreflectGetter(field).asType(MethodType.methodType(Object.class, ItemMeta.class));
+        ItemMeta third = head.getItemMeta();
+        try {
+            expectText("The profile by a handle", player.getName(), invoke(reader.invokeExact(third), "partialProfile"));
+            lookup.unreflect(method).invoke(third, null);
+        } catch (Throwable e) {
+            throw new IllegalStateException(e);
+        }
+        expect("Whether the owner was taken away", true, ((SkullMeta) third).getOwner() == null);
+        Block place = player.getLocation().getBlock().getRelative(0, 3, 0);
+        place.setType(Material.PLAYER_HEAD);
+        BlockState skull = place.getState();
+        Field inBlock = Class.forName(CRAFT + "block.CraftSkull").getDeclaredField("profile");
+        inBlock.setAccessible(true);
+        inBlock.set(skull, profile);
+        skull.update(true);
+        expect("The owner of the head that stands", player.getName(), ((Skull) place.getState()).getOwner());
+        expectText("The profile of the head that stands", player.getName(), invoke(inBlock.get(place.getState()), "partialProfile"));
+        place.setType(Material.AIR);
     }
 
     /** Sends a message that the game does not know. */
@@ -604,6 +629,9 @@ final class Rummage {
         expect("The number of texts", 1, ((Object[]) invoke(messages, "fromString", "\u00a7aHello\nworld", true)).length);
         expectText("The text", "Hello", invoke(messages, "fromComponent", lines[0]));
         expectText("The text", "Hello", invoke(messages, "toJSON", invoke(messages, "fromJSON", "{\"text\":\"Hello\"}")));
+        expectText("The text", "Hello", invoke(messages, "fromJSONOrString", "Hello"));
+        expectText("The text", "Hello", invoke(messages, "fromComponent", invoke(messages, "fromJSONOrString", "{\"text\":\"Hello\"}")));
+        expect("The colour", ChatColor.RED, invoke(messages, "getColor", invoke(messages, "getColor", ChatColor.RED)));
         expectText("The colour", "red", invoke("io.papermc.paper.adventure.PaperAdventure", "asVanilla", NamedTextColor.RED)
                 .toString().toLowerCase(java.util.Locale.ROOT).replace("\u00a7c", "red"));
     }
@@ -654,7 +682,13 @@ final class Rummage {
         Object people = invoke(invoke(invoke(level, "getServer"), "services"), "nameToIdCache");
         expect("Somebody who was here", player.getUniqueId(), invoke(invoke(people, "getIfCached", player.getName()), "id"));
         expect("Whether nobody was here", true, invoke(people, "getIfCached", "Nobody_9") == null);
-        invoke(player.getScoreboard(), "getHandle");
+        Object session = invoke(invoke(invoke(level, "getServer"), "services"), "sessionService");
+        expect("The textures of an account without any", true, invoke(session, "getPackedTextures", account) == null);
+        boolean isThere = false;
+        for (Object each : (Iterable<?>) invoke(player.getWorld(), "getNMSEntities")) {
+            isThere |= each == handle;
+        }
+        expect("Whether the player is among all entities", true, isThere);
         Object map = Bukkit.getCommandMap();
         expect("The commands", Bukkit.getCommandMap().getKnownCommands(), map.getClass().getDeclaredMethod("getKnownCommands").invoke(map));
         Object kind = invoke(CRAFT + "inventory.CraftMenuType", "bukkitToMinecraft", MenuType.ANVIL);
@@ -670,6 +704,9 @@ final class Rummage {
     private void enchanting(Object handle) throws ReflectiveOperationException {
         player.setEnchantmentSeed(4321);
         InventoryView table = MenuType.ENCHANTMENT.create(player, Component.text("Table"));
+        Field container = Class.forName(CRAFT + "inventory.CraftInventoryView").getDeclaredField("container");
+        container.setAccessible(true);
+        expectText("The menu in the field of a view", "Enchantment", container.get(table).getClass().getSimpleName());
         player.openInventory(table);
         InventoryView open = player.getOpenInventory();
         Class<?> views = Class.forName(CRAFT + "inventory.CraftInventoryView");

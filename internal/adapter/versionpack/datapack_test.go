@@ -3,6 +3,7 @@ package versionpack
 import (
 	"encoding/json"
 	"io/fs"
+	"path/filepath"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -262,22 +263,59 @@ func TestDatapacksDoNotExcuseBrokenVanillaTags(t *testing.T) {
 	wantError(t, err, "v.gvpd", "minecraft:nope")
 }
 
-func TestDatapackRulesWithoutEffectAreReported(t *testing.T) {
+func TestDatapacksMayChangeRules(t *testing.T) {
 	d, warnings, err := loadWith(t, datapack(map[string]string{
-		"data/minecraft/block_transformer/axe.json": `["other"]`,
-		"data/a/block_transformer/saw.json":         `["other"]`,
+		"data/minecraft/block_transformer/axe.json":              `["other"]`,
+		"data/a/block_transformer/saw.json":                      `["other"]`,
+		"data/minecraft/dispense_behavior/arrow.json":            `[]`,
+		"data/minecraft/context_int_provider/cooking/coal.json":  `1`,
+		"data/minecraft/context_float_provider/cooking/one.json": `1`,
 	}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	equal(t, "warnings", warnings, "datapack test: 2 files of block_transformer do not change the rules of the server\n")
+	equal(t, "warnings", warnings, "")
 	equal(t, "transformers", len(d.Reg["minecraft:block_transformer"].Keys), 2)
 	equal(t, "transforms", len(d.Transforms), 2)
 }
 
+func TestDatapacksChangeTheSoundsOfBlocks(t *testing.T) {
+	path := filepath.Join(envDir(t, "GOPHER_PACK_DIR"), "26.4.1")
+	set := func(name, volume string) string {
+		return `{"break_sound":"block.` + name + `.break","fall_sound":"block.` + name + `.fall","hit_sound":"block.` + name + `.hit","place_sound":"block.` + name + `.place","step_sound":"block.` + name + `.step"` + volume + `}`
+	}
+	load := func(files map[string]string) (*registry.Data, string) {
+		var warnings strings.Builder
+		d, err := Load(Options{Pack: path + ".gvp", Bundle: path + ".gvpd", Datapacks: []Datapack{datapack(files)}, Warn: func(err error) { warnings.WriteString(err.Error() + "\n") }})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d, warnings.String()
+	}
+	of := func(d *registry.Data, block key.Key) registry.BlockSound {
+		return d.Sounds[d.States[d.Blocks[d.ID("minecraft:block", block)].Default].Sound]
+	}
+	old, _ := load(nil)
+	d, warnings := load(map[string]string{
+		"data/minecraft/block_sound_set/stone.json":  set("wool", ""),
+		"data/minecraft/block_sound_set/wool.json":   set("stone", `,"volume":0.5,"pitch":2`),
+		"data/minecraft/block_sound_set/gravel.json": `{"step_sound":{"sound_id":"my:own"},"break_sound":"minecraft:block.glass.break"}`,
+		"data/my/block_sound_set/new.json":           set("glass", ""),
+	})
+	equal(t, "warnings", warnings, "datapack test: data/minecraft/block_sound_set/gravel.json: the server cannot play my:own\n")
+	equal(t, "stone", of(d, "minecraft:stone"), of(old, "minecraft:white_wool"))
+	wool := of(old, "minecraft:stone")
+	wool.Volume, wool.Pitch = 0.5, 2
+	equal(t, "wool", of(d, "minecraft:white_wool"), wool)
+	equal(t, "gravel", of(d, "minecraft:gravel"), registry.BlockSound{
+		Volume: 1, Pitch: 1, Break: of(old, "minecraft:glass").Break, Step: registry.None, Place: registry.None, Hit: registry.None, Fall: registry.None,
+	})
+	equal(t, "glass", of(d, "minecraft:glass"), of(old, "minecraft:glass"))
+}
+
 func TestExperiments(t *testing.T) {
 	files := smallBundle()
-	files["data/minecraft/datapacks/fewer/pack.mcmeta"] = `{"features":{"enabled":["trade_rebalance","minecart_improvements"]},"pack":{"description":"x"}}`
+	files["data/minecraft/datapacks/fewer/pack.mcmeta"] = `{"features":{"enabled":["trade_rebalance","flying_cows"]},"pack":{"description":"x"}}`
 	files["data/minecraft/datapacks/fewer/data/minecraft/tags/worldgen/biome/hills.json"] = `{"replace":true,"values":["desert"]}`
 	o := writeOptions(t, smallPack().encode(), encodeBundle(files))
 	var warnings strings.Builder
@@ -288,9 +326,24 @@ func TestExperiments(t *testing.T) {
 	}
 	equal(t, "features", d.Features, []key.Key{"minecraft:vanilla", "minecraft:trade_rebalance"})
 	equal(t, "tag", d.Tags["minecraft:worldgen/biome"]["minecraft:hills"], []registry.ID{0})
-	equal(t, "warnings", warnings.String(), "datapack fewer: Gopher does not have the feature minecraft:minecart_improvements yet, so it changes nothing\n"+
+	equal(t, "warnings", warnings.String(), "datapack fewer: Gopher does not have the feature minecraft:flying_cows yet, so it changes nothing\n"+
 		"datapack gone: skipped, there is no such datapack\n")
 	names, metas := Experiments(d)
 	equal(t, "names", names, []string{"fewer"})
-	equal(t, "its features", FeaturesOf(metas[0]), []key.Key{"minecraft:trade_rebalance", "minecraft:minecart_improvements"})
+	equal(t, "its features", FeaturesOf(metas[0]), []key.Key{"minecraft:trade_rebalance", "minecraft:flying_cows"})
+	equal(t, "rule of another feature", d.GameRules[1].Hidden, true)
+}
+
+func TestExperimentsBringTheirRules(t *testing.T) {
+	files := smallBundle()
+	files["data/minecraft/datapacks/carts/pack.mcmeta"] = `{"features":{"enabled":["minecart_improvements"]},"pack":{"description":"x"}}`
+	files["data/minecraft/datapacks/wires/pack.mcmeta"] = `{"features":{"enabled":["redstone_experiments"]},"pack":{"description":"x"}}`
+	o := writeOptions(t, smallPack().encode(), encodeBundle(files))
+	o.Datapacks, o.Warn = []Datapack{Experiment("carts"), Experiment("wires")}, func(err error) { t.Error(err) }
+	d, err := Load(o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	equal(t, "features", d.Features, []key.Key{"minecraft:vanilla", "minecraft:minecart_improvements", "minecraft:redstone_experiments"})
+	equal(t, "rule", d.GameRules[1], registry.GameRule{Default: 8, Min: 1, Max: 1000})
 }

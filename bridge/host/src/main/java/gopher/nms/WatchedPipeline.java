@@ -1,16 +1,37 @@
 package gopher.nms;
 
 import io.netty.channel.ChannelHandler;
+import io.netty.channel.ChannelOutboundHandler;
 import io.netty.channel.ChannelPipeline;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
-import java.util.List;
 
 /** Reports when handlers come and go. Netty's own class does not let anybody override that. */
 final class WatchedPipeline implements InvocationHandler {
-    private static final List<String> CHANGES = List.of("add", "remove", "replace");
+    record Interest(boolean touched, boolean objects) {}
+
+    /**
+     * Inspect one ordered snapshot. Outbound traffic runs from tail to head.
+     * Only outbound handlers on the tail side of the encoder see objects.
+     */
+    static Interest inspect(ChannelPipeline pipeline) {
+        boolean touched = false;
+        boolean afterEncoder = false;
+        for (var entry : pipeline) {
+            ChannelHandler handler = entry.getValue();
+            if (isForeign(handler)) {
+                touched = true;
+                if (afterEncoder && handler instanceof ChannelOutboundHandler) {
+                    return new Interest(true, true);
+                }
+            }
+            String name = entry.getKey();
+            afterEncoder |= name.equals("encoder") || name.equals("outbound_config");
+        }
+        return new Interest(touched, false);
+    }
 
     private final ChannelPipeline pipeline;
     private final Runnable changed;
@@ -38,7 +59,8 @@ final class WatchedPipeline implements InvocationHandler {
         } catch (InvocationTargetException e) {
             throw e.getCause();
         }
-        if (CHANGES.stream().anyMatch(method.getName()::startsWith)) {
+        String name = method.getName();
+        if (name.startsWith("add") || name.startsWith("remove") || name.startsWith("replace")) {
             changed.run();
         }
         return result == pipeline ? self : result;

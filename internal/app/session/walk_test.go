@@ -566,6 +566,9 @@ func TestSessionWorldFollowsNestedTransfer(t *testing.T) {
 		if current != -1 {
 			t.Errorf("still reporting world %d during transfer", current)
 		}
+		if !slices.Equal(r.PlayersIn(nether), []*Player{a.Player}) || len(r.PlayersIn(r.game.level)) != 0 {
+			t.Error("player missing from the destination while moving")
+		}
 		r.ReportPlayers(port.PlayerReports{World: report})
 		if current != -1 {
 			t.Errorf("republished world %d while moving", current)
@@ -575,6 +578,9 @@ func TestSessionWorldFollowsNestedTransfer(t *testing.T) {
 	a.Respawn(Place{Level: nether, Pos: a.pos()}, 0)
 	if a.Level() != r.game.level || current != int32(r.game.level.Index) {
 		t.Errorf("world after redirection: %d", current)
+	}
+	if !slices.Equal(r.PlayersIn(r.game.level), []*Player{a.Player}) || len(r.PlayersIn(nether)) != 0 {
+		t.Error("redirection left the player in the wrong list")
 	}
 	r.ReportPlayers(port.PlayerReports{})
 }
@@ -609,6 +615,9 @@ func TestSessionWorldFollowsPortalsAndHostChanges(t *testing.T) {
 	r.steps(2)
 	if first[id] != int32(nether.Index) || next[id] != -1 {
 		t.Fatalf("after disconnect: %v, %v", first, next)
+	}
+	if len(r.PlayersIn(nether)) != 0 {
+		t.Error("a disconnected player remains in the level")
 	}
 	r.ReportPlayers(port.PlayerReports{})
 }

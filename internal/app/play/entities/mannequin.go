@@ -7,7 +7,6 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/entity/path"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
-	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
@@ -210,13 +209,4 @@ func (t *thought) stands() {
 	t.bear(&f)
 	t.crowd()
 	t.b.Vel = speed // or the shoves of a crowd would add up until it may move again
-}
-
-// thuds is the sound of a fall that hurts.
-func thuds(s *Entities, e *entity.Entity, _ *Mob, d *deed) {
-	name := key.Key("minecraft:entity.generic.small_fall")
-	if d.n > bigFall {
-		name = "minecraft:entity.generic.big_fall"
-	}
-	s.play(e, name, 1, 1, true)
 }

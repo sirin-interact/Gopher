@@ -114,6 +114,7 @@ val testPlugins = mapOf(
     "scribe" to "io.papermc.paper:paper-api:${paperApis["1.21.11"]}",
     "stranger" to "io.papermc.paper:paper-api:${paperApis["1.21.11"]}",
     "wrecker" to "io.papermc.paper:paper-api:${paperApis["1.21.11"]}",
+    "sceptic" to "io.papermc.paper:paper-api:${paperApis["1.21.11"]}",
     "ranger" to "io.papermc.paper:paper-api:${paperApis["1.21.11"]}",
     "tattler" to "io.papermc.paper:paper-api:${paperApis["1.21.11"]}",
     "old" to "com.destroystokyo.paper:paper-api:1.12.2-R0.1-20190714.184133-413",
@@ -131,7 +132,7 @@ val testPluginJars = testPlugins.map { (name, api) ->
         options.release = if (name == "old" || name == "middle") 8 else 21
     }
     tasks.register<Jar>("${name}PluginJar") {
-        from(sources.output) { exclude("net/minecraft/**") }
+        from(sources.output) { exclude("net/minecraft/**", "org/bukkit/craftbukkit/**") }
         archiveFileName = "$name.jar"
         destinationDirectory = layout.buildDirectory.dir("testPlugins")
     }

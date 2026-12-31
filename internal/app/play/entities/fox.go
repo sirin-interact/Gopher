@@ -21,9 +21,10 @@ type Fox struct {
 	ids   [2]entity.ID // of those it trusts
 	heard [2]int32     // age of each at the last hit that it has reacted to
 
-	bits    uint8 // how it lies, sits or jumps, in the bits of its metadata
-	held    uint8 // what one of its goals wants of them
-	shown   uint8
+	bits  uint8 // how it lies, sits or jumps, in the bits of its metadata
+	held  uint8 // what one of its goals wants of them
+	shown uint8
+	seat
 	defends bool
 	struck  bool // in this jump
 
@@ -87,7 +88,7 @@ func newFox(f *petFinds) *species {
 	fish := func(t *thought, o *entity.Entity, _ *Mob) bool { return petNear(o.Body.Pos, t.b.Pos, foxFishReach) }
 	k := &species{
 		goals: []goal{
-			foxPulls(0), petWhen(staysAfloat(0), func(t *thought) bool { return !foxDives(t) }), petWhen(panics(1, foxPanic), calm),
+			foxPulls(0), petWhen(staysAfloat(0), func(t *thought) bool { return !foxDives(t) }), keepsSeat(neverCalm), petWhen(panics(1, foxPanic), calm),
 			shunsPlayers(2, foxShy, foxFlightFar, foxFlight, foxShuns), petShuns(2, foxShyKin, foxFlightFar, foxFlight, &f.foxFears, foxFears),
 			foxPounces(3), foxStalks(4), heels(4, 1), fights(5, foxRun, foxFights), foxNaps(6), foxSeeksShade(6), breeds(7, 1),
 			petWhen(followsParent(8, 1.25), up), foxForages(9), foxFetches(10), foxRests(11), foxVisits(11, 1), stroll(11, 1), watches(12, 6), glances(12),
@@ -124,6 +125,7 @@ func (x *Fox) load(_ *Entities, _ *entity.Entity, c *nbt.Compound) {
 			x.bits |= bit
 		}
 	}
+	x.seat = seat{x.bits&foxSits != 0, x.bits&foxSits != 0}
 	x.reads(c)
 }
 
@@ -135,6 +137,16 @@ func (x *Fox) save(_ *Entities, c *nbt.Compound) {
 		note(c, name, switched(on), !on)
 	}
 }
+
+func (x *Fox) takesOver(_ *Entities, was nature) {
+	if old, ok := was.(*Fox); ok && x.bits == old.bits {
+		x.held, x.seat = old.held, old.seat
+	}
+}
+
+func (x *Fox) barred(*thought) bool { return x.refused() }
+func (x *Fox) rises()               { x.sits = false }
+func (x *Fox) stays()               {}
 
 // reads takes the first and the last of those that a fox trusts out of its saved form.
 func (x *Fox) reads(c *nbt.Compound) {
@@ -149,10 +161,14 @@ func (x *Fox) reads(c *nbt.Compound) {
 }
 
 func (x *Fox) flags() uint8 {
-	if x.defends {
-		return x.bits | foxDefence
+	bits := x.bits &^ foxSits
+	if x.seat.sits {
+		bits |= foxSits
 	}
-	return x.bits
+	if x.defends {
+		bits |= foxDefence
+	}
+	return bits
 }
 
 func (x *Fox) show(s *Entities, e *entity.Entity) {

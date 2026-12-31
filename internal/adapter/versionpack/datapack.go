@@ -34,8 +34,8 @@ const (
 	vanilla     = "minecraft:vanilla"
 )
 
-// carriedOut are the features that need nothing but files. For the others, the server would have to work in another way.
-var carriedOut = []key.Key{"minecraft:trade_rebalance"}
+// carriedOut are the features that the server has.
+var carriedOut = []key.Key{"minecraft:trade_rebalance", "minecraft:minecart_improvements", "minecraft:redstone_experiments"}
 
 // Experiment is a datapack that comes with the game but is off as long as nobody asks for it.
 func Experiment(name string) Datapack { return Datapack{Name: name, experiment: true} }
@@ -196,15 +196,10 @@ func (o *overlay) applies(v formatVersion) bool {
 	return o.Formats != nil && o.Formats.min <= v.major && v.major <= o.Formats.max
 }
 
-// ruleDirs hold files that the rule tables were extracted from. Changed files do not reach those tables.
-var ruleDirs = []string{
-	"block_sound_set/", "block_transformer/", "context_float_provider/cooking/", "context_int_provider/compostable/", "context_int_provider/cooking/", "dispense_behavior/",
-}
-
 // addDatapacks lays the datapacks over the vanilla files. Entries they add to registries get ids after the vanilla ones,
 // because the component data of the pack refers to vanilla ids.
 func (s *static) addDatapacks(files *fileSet, packs []Datapack, warn func(error)) error {
-	added := map[string]string{}
+	added, vanilla := map[string]string{}, map[string][]byte{}
 	for _, p := range packs {
 		report := func(err error) { warn(fmt.Errorf("datapack %s: %w", p.Name, err)) }
 		docs := p.files
@@ -247,17 +242,6 @@ func (s *static) addDatapacks(files *fileSet, packs []Datapack, warn func(error)
 				return fmt.Errorf("datapack %s: %w", p.Name, err)
 			}
 		}
-		for _, dir := range ruleDirs {
-			n := 0
-			for name := range docs {
-				if _, rest := splitPath(name); strings.HasPrefix(rest, dir) {
-					n++
-				}
-			}
-			if n > 0 {
-				report(fmt.Errorf("%d files of %s do not change the rules of the server", n, strings.TrimSuffix(dir, "/")))
-			}
-		}
 		for name, doc := range docs {
 			if isTag(name) {
 				tag, err := parseTag(doc)
@@ -269,6 +253,9 @@ func (s *static) addDatapacks(files *fileSet, packs []Datapack, warn func(error)
 				if doc, err = mergeTag(files.tags[name]); err != nil {
 					return fmt.Errorf("datapack %s: %s: %w", p.Name, name, err)
 				}
+			}
+			if _, rest := splitPath(name); strings.HasPrefix(rest, soundSets) && added[name] == "" && files.files[name] != nil {
+				vanilla[name] = files.files[name]
 			}
 			files.files[name] = doc
 			added[name] = p.Name
@@ -284,6 +271,7 @@ func (s *static) addDatapacks(files *fileSet, packs []Datapack, warn func(error)
 			return fmt.Errorf("datapack %s: %s: %w", added[name], name, err)
 		}
 	}
+	s.changeSounds(vanilla, files.files, func(name string, err error) { warn(fmt.Errorf("datapack %s: %s: %w", added[name], name, err)) })
 	return nil
 }
 

@@ -11,7 +11,7 @@ import (
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0xccb30697c4849c5c
+const Schema uint64 = 0x40bf1a9fe574bb66
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -23,7 +23,7 @@ func writeFlag(res *msg.Writer, v plugapi.Flag) { res.U8(uint8(v)) }
 func readFlag(args *msg.Reader) plugapi.Flag    { return plugapi.Flag(args.Enum(32)) }
 
 func writeNum(res *msg.Writer, v plugapi.Num) { res.U8(uint8(v)) }
-func readNum(args *msg.Reader) plugapi.Num    { return plugapi.Num(args.Enum(56)) }
+func readNum(args *msg.Reader) plugapi.Num    { return plugapi.Num(args.Enum(58)) }
 
 func writeKeep(res *msg.Writer, v plugapi.Keep) { res.U8(uint8(v)) }
 func readKeep(args *msg.Reader) plugapi.Keep    { return plugapi.Keep(args.Enum(12)) }
@@ -472,6 +472,51 @@ func readInventoryChanges(args *msg.Reader) (v plugapi.InventoryChanges) {
 	return v
 }
 
+func writeSlotContent(res *msg.Writer, v plugapi.SlotContent) {
+	res.I64(v.Revision)
+	res.Item(v.Stack)
+}
+
+func readSlotContent(args *msg.Reader) (v plugapi.SlotContent) {
+	v.Revision = args.I64()
+	v.Stack = args.Item()
+	return v
+}
+
+func writePlayerNumbers(res *msg.Writer, v plugapi.PlayerNumbers) {
+	res.I32(v.ID)
+	res.U32(v.Flags)
+	res.F32(v.Health)
+	res.I32(v.Food)
+	res.U8(v.Mode)
+	res.U8(v.Held)
+	res.U8(v.Keys)
+	res.F32(v.Cooldown)
+}
+
+func readPlayerNumbers(args *msg.Reader) (v plugapi.PlayerNumbers) {
+	v.ID = args.I32()
+	v.Flags = args.U32()
+	v.Health = args.F32()
+	v.Food = args.I32()
+	v.Mode = args.U8()
+	v.Held = args.U8()
+	v.Keys = args.U8()
+	v.Cooldown = args.F32()
+	return v
+}
+
+func writePlayerAttribute(res *msg.Writer, v plugapi.PlayerAttribute) {
+	res.I32(v.ID)
+	writeAttrState(res, v.State)
+}
+
+func readPlayerAttribute(args *msg.Reader) (v plugapi.PlayerAttribute) {
+	v.ID = args.I32()
+	v.State = readAttrState(args)
+	return v
+}
+
 func writeInvInfo(res *msg.Writer, v plugapi.InvInfo) {
 	res.Str(v.Kind)
 	res.I32(v.Size)
@@ -535,6 +580,17 @@ func readBorder(args *msg.Reader) (v plugapi.Border) {
 	v.Buffer = args.F64()
 	v.Warn = args.I32()
 	v.WarnTime = args.I32()
+	return v
+}
+
+func writeWorldCounts(res *msg.Writer, v plugapi.WorldCounts) {
+	res.I32(v.Entities)
+	res.I32(v.Chunks)
+}
+
+func readWorldCounts(args *msg.Reader) (v plugapi.WorldCounts) {
+	v.Entities = args.I32()
+	v.Chunks = args.I32()
 	return v
 }
 
@@ -1102,6 +1158,12 @@ var ops = [962]Op{
 	125: {Name: "inv.get", Thread: Sync, Oneway: false, run: opInvGet},
 	126: {Name: "inv.all", Thread: Sync, Oneway: false, run: opInvAll},
 	127: {Name: "inv.info", Thread: Sync, Oneway: false, run: opInvInfo},
+	132: {Name: "inv.slot", Thread: Sync, Oneway: false, run: opInvSlot},
+	133: {Name: "inv.slots", Thread: Sync, Oneway: false, run: opInvSlots},
+	134: {Name: "inv.writeBack", Thread: Sync, Oneway: false, run: opInvWriteBack},
+	128: {Name: "server.playerNumbers", Thread: Sync, Oneway: false, run: opServerPlayerNumbers},
+	129: {Name: "server.playerPlaces", Thread: Sync, Oneway: false, run: opServerPlayerPlaces},
+	130: {Name: "server.playerAttributes", Thread: Sync, Oneway: false, run: opServerPlayerAttributes},
 	200: {Name: "block.set", Thread: Main, Oneway: false, run: opBlockSet},
 	201: {Name: "block.setMany", Thread: Main, Oneway: false, run: opBlockSetMany},
 	202: {Name: "block.setEntity", Thread: Main, Oneway: false, run: opBlockSetEntity},
@@ -1123,6 +1185,7 @@ var ops = [962]Op{
 	224: {Name: "world.set", Thread: Main, Oneway: false, run: opWorldSet},
 	225: {Name: "server.known", Thread: Sync, Oneway: false, run: opServerKnown},
 	226: {Name: "block.inventory", Thread: Sync, Oneway: false, run: opBlockInventory},
+	227: {Name: "world.counts", Thread: Sync, Oneway: false, run: opWorldCounts},
 	230: {Name: "entity.remove", Thread: Main, Oneway: false, run: opEntityRemove},
 	231: {Name: "entity.teleport", Thread: Main, Oneway: false, run: opEntityTeleport},
 	232: {Name: "entity.teleportAsync", Thread: Sync, Oneway: true, run: opEntityTeleportAsync},
@@ -1659,6 +1722,90 @@ func opInvInfo(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
 	return nil
 }
 
+func opInvSlot(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	i, slot := args.I32(), args.I32()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.InvSlot(i, slot)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	writeSlotContent(res, ret)
+	return nil
+}
+
+func opInvSlots(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	i := args.I32()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.InvSlots(i)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	writeList(res, ret, writeSlotContent)
+	return nil
+}
+
+func opInvWriteBack(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	i, slot, revision, it := args.I32(), args.I32(), args.I64(), args.Item()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.InvWriteBack(i, slot, revision, it)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	res.I64(ret)
+	return nil
+}
+
+func opServerPlayerNumbers(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	ids := readList(args, 4, (*msg.Reader).I32)
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.ServerPlayerNumbers(ids)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	writeList(res, ret, writePlayerNumbers)
+	return nil
+}
+
+func opServerPlayerPlaces(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	ids := readList(args, 4, (*msg.Reader).I32)
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.ServerPlayerPlaces(ids)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	writeList(res, ret, writeLoc)
+	return nil
+}
+
+func opServerPlayerAttributes(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	ids, attr := readList(args, 4, (*msg.Reader).I32), args.I32()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.ServerPlayerAttributes(ids, attr)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	writeList(res, ret, writePlayerAttribute)
+	return nil
+}
+
 func opBlockSet(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
 	w, p, s, physics := args.I32(), args.Pos(), args.State(), args.Bool()
 	if err := args.End(); err != nil {
@@ -1929,6 +2076,20 @@ func opBlockInventory(core plugapi.Core, args *msg.Reader, res *msg.Writer) erro
 		return err
 	}
 	res.I32(ret)
+	return nil
+}
+
+func opWorldCounts(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	w := args.I32()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.WorldCounts(w)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	writeWorldCounts(res, ret)
 	return nil
 }
 
@@ -5031,7 +5192,7 @@ func (c Client) Turn() error {
 	return c.T.End(args)
 }
 
-var events = [579]Event{
+var events = [600]Event{
 	1:   {Name: "PlayerJoin", Async: false, write: eventPlayerJoin, read: answerPlayerJoin},
 	2:   {Name: "PlayerQuit", Async: false, write: eventPlayerQuit, read: answerPlayerQuit},
 	3:   {Name: "PlayerInteract", Async: false, write: eventPlayerInteract, read: answerPlayerInteract},
@@ -5313,6 +5474,27 @@ var events = [579]Event{
 	576: {Name: "DragonSpits", Async: false, write: eventDragonSpits, read: answerDragonSpits},
 	577: {Name: "DragonBallHits", Async: false, write: eventDragonBallHits, read: answerDragonBallHits},
 	578: {Name: "DragonBreathes", Async: false, write: eventDragonBreathes, read: answerDragonBreathes},
+	579: {Name: "ElderAppears", Async: false, write: eventElderAppears, read: answerElderAppears},
+	580: {Name: "ShulkerSplits", Async: false, write: eventShulkerSplits, read: answerShulkerSplits},
+	581: {Name: "CubeSwallows", Async: false, write: eventCubeSwallows, read: answerCubeSwallows},
+	582: {Name: "EggFertilized", Async: false, write: eventEggFertilized, read: answerEggFertilized},
+	583: {Name: "SitsDown", Async: false, write: eventSitsDown, read: answerSitsDown},
+	584: {Name: "HookState", Async: false, write: eventHookState, read: answerHookState},
+	585: {Name: "PetMourned", Async: false, write: eventPetMourned, read: answerPetMourned},
+	586: {Name: "BeingBuilt", Async: false, write: eventBeingBuilt, read: answerBeingBuilt},
+	587: {Name: "GolemSorts", Async: false, write: eventGolemSorts, read: answerGolemSorts},
+	588: {Name: "BellHums", Async: false, write: eventBellHums, read: answerBellHums},
+	589: {Name: "BellReveals", Async: false, write: eventBellReveals, read: answerBellReveals},
+	590: {Name: "DragonEgg", Async: false, write: eventDragonEgg, read: answerDragonEgg},
+	591: {Name: "Clash", Async: false, write: eventClash, read: answerClash},
+	592: {Name: "Lands", Async: false, write: eventLands, read: answerLands},
+	593: {Name: "EffectWorks", Async: false, write: eventEffectWorks, read: answerEffectWorks},
+	594: {Name: "ItemScuffs", Async: false, write: eventItemScuffs, read: answerItemScuffs},
+	595: {Name: "WaterSplash", Async: false, write: eventWaterSplash, read: answerWaterSplash},
+	596: {Name: "TradeQuote", Async: false, write: eventTradeQuote, read: answerTradeQuote},
+	597: {Name: "GeyserLifts", Async: false, write: eventGeyserLifts, read: answerGeyserLifts},
+	598: {Name: "StructureSearch", Async: false, write: eventStructureSearch, read: answerStructureSearch},
+	599: {Name: "RulesSend", Async: false, write: eventRulesSend, read: answerRulesSend},
 	530: {Name: "RaidCalled", Async: false, write: eventRaidCalled, read: answerRaidCalled},
 	531: {Name: "RaidWave", Async: false, write: eventRaidWave, read: answerRaidWave},
 	532: {Name: "RaidDecided", Async: false, write: eventRaidDecided, read: answerRaidDecided},
@@ -11919,6 +12101,471 @@ func eventDragonBreathes(res *msg.Writer, ev event.Event) bool {
 func answerDragonBreathes(args *msg.Reader, ev event.Event) error {
 	ev.(*event.DragonBreathes).Cancelled = args.Mask(0x80000000) != 0
 	return args.End()
+}
+
+func eventElderAppears(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.ElderAppears)
+	if !ok {
+		return false
+	}
+	res.I32(e.ID)
+	res.I32(e.P)
+	return true
+}
+
+func answerElderAppears(args *msg.Reader, ev event.Event) error {
+	ev.(*event.ElderAppears).Cancelled = args.Mask(0x80000000) != 0
+	return args.End()
+}
+
+func eventShulkerSplits(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.ShulkerSplits)
+	if !ok {
+		return false
+	}
+	res.I32(e.ID)
+	res.I32(e.Parent)
+	return true
+}
+
+func answerShulkerSplits(args *msg.Reader, ev event.Event) error {
+	ev.(*event.ShulkerSplits).Cancelled = args.Mask(0x80000000) != 0
+	return args.End()
+}
+
+func eventCubeSwallows(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.CubeSwallows)
+	if !ok {
+		return false
+	}
+	res.I32(e.ID)
+	res.I32(e.P)
+	res.Item(e.Was)
+	res.Item(e.It)
+	return true
+}
+
+func answerCubeSwallows(args *msg.Reader, ev event.Event) error {
+	changed := args.Mask(0x80000001)
+	e := ev.(*event.CubeSwallows)
+	next := *e
+	if changed&0x1 != 0 {
+		next.It = args.Item()
+	}
+	err := args.End()
+	if err == nil {
+		*e = next
+	}
+	e.Cancelled = changed>>31 != 0
+	return err
+}
+
+func eventEggFertilized(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.EggFertilized)
+	if !ok {
+		return false
+	}
+	res.I32(e.ID)
+	res.I32(e.Father)
+	res.I32(e.By)
+	res.Item(e.Meal)
+	res.I32(e.XP)
+	return true
+}
+
+func answerEggFertilized(args *msg.Reader, ev event.Event) error {
+	changed := args.Mask(0x80000001)
+	e := ev.(*event.EggFertilized)
+	next := *e
+	if changed&0x1 != 0 {
+		next.XP = args.I32()
+	}
+	err := args.End()
+	if err == nil {
+		*e = next
+	}
+	e.Cancelled = changed>>31 != 0
+	return err
+}
+
+func eventSitsDown(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.SitsDown)
+	if !ok {
+		return false
+	}
+	res.I32(e.ID)
+	res.Bool(e.On)
+	return true
+}
+
+func answerSitsDown(args *msg.Reader, ev event.Event) error {
+	ev.(*event.SitsDown).Cancelled = args.Mask(0x80000000) != 0
+	return args.End()
+}
+
+func eventHookState(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.HookState)
+	if !ok {
+		return false
+	}
+	res.I32(e.ID)
+	res.U8(e.Now)
+	return true
+}
+
+func answerHookState(args *msg.Reader, ev event.Event) error {
+	args.Mask(0)
+	return args.End()
+}
+
+func eventPetMourned(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.PetMourned)
+	if !ok {
+		return false
+	}
+	res.I32(e.ID)
+	res.Text(e.Note)
+	return true
+}
+
+func answerPetMourned(args *msg.Reader, ev event.Event) error {
+	changed := args.Mask(0x80000001)
+	e := ev.(*event.PetMourned)
+	next := *e
+	if changed&0x1 != 0 {
+		next.Note = args.Text()
+	}
+	err := args.End()
+	if err == nil {
+		*e = next
+	}
+	e.Cancelled = changed>>31 != 0
+	return err
+}
+
+func eventBeingBuilt(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.BeingBuilt)
+	if !ok {
+		return false
+	}
+	res.I32(e.ID)
+	res.I32(e.W)
+	writeList(res, e.Of, (*msg.Writer).Pos)
+	return true
+}
+
+func answerBeingBuilt(args *msg.Reader, ev event.Event) error {
+	ev.(*event.BeingBuilt).Cancelled = args.Mask(0x80000000) != 0
+	return args.End()
+}
+
+func eventGolemSorts(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.GolemSorts)
+	if !ok {
+		return false
+	}
+	res.I32(e.ID)
+	res.Item(e.It)
+	res.I32(e.I)
+	res.U8(e.Result)
+	return true
+}
+
+func answerGolemSorts(args *msg.Reader, ev event.Event) error {
+	changed := args.Mask(0x1)
+	e := ev.(*event.GolemSorts)
+	next := *e
+	if changed&0x1 != 0 {
+		next.Result = args.U8()
+	}
+	err := args.End()
+	if err == nil {
+		*e = next
+	}
+	return err
+}
+
+func eventBellHums(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.BellHums)
+	if !ok {
+		return false
+	}
+	res.I32(e.W)
+	res.Pos(e.Block)
+	writeList(res, e.Shown, (*msg.Writer).I32)
+	return true
+}
+
+func answerBellHums(args *msg.Reader, ev event.Event) error {
+	changed := args.Mask(0x1)
+	e := ev.(*event.BellHums)
+	next := *e
+	if changed&0x1 != 0 {
+		next.Shown = readList(args, 4, (*msg.Reader).I32)
+	}
+	err := args.End()
+	if err == nil {
+		*e = next
+	}
+	return err
+}
+
+func eventBellReveals(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.BellReveals)
+	if !ok {
+		return false
+	}
+	res.I32(e.W)
+	res.Pos(e.Block)
+	res.I32(e.ID)
+	return true
+}
+
+func answerBellReveals(args *msg.Reader, ev event.Event) error {
+	ev.(*event.BellReveals).Cancelled = args.Mask(0x80000000) != 0
+	return args.End()
+}
+
+func eventDragonEgg(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.DragonEgg)
+	if !ok {
+		return false
+	}
+	res.I32(e.W)
+	res.Pos(e.Block)
+	res.Bool(e.Leaves)
+	res.State(e.To)
+	return true
+}
+
+func answerDragonEgg(args *msg.Reader, ev event.Event) error {
+	changed := args.Mask(0x80000001)
+	e := ev.(*event.DragonEgg)
+	next := *e
+	if changed&0x1 != 0 {
+		next.To = args.State()
+	}
+	err := args.End()
+	if err == nil {
+		*e = next
+	}
+	e.Cancelled = changed>>31 != 0
+	return err
+}
+
+func eventClash(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.Clash)
+	if !ok {
+		return false
+	}
+	res.I32(e.ID)
+	res.I32(e.Other)
+	return true
+}
+
+func answerClash(args *msg.Reader, ev event.Event) error {
+	ev.(*event.Clash).Cancelled = args.Mask(0x80000000) != 0
+	return args.End()
+}
+
+func eventLands(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.Lands)
+	if !ok {
+		return false
+	}
+	res.I32(e.ID)
+	res.I32(e.W)
+	res.Pos(e.Block)
+	res.F64(e.Fallen)
+	return true
+}
+
+func answerLands(args *msg.Reader, ev event.Event) error {
+	changed := args.Mask(0x80000001)
+	e := ev.(*event.Lands)
+	next := *e
+	if changed&0x1 != 0 {
+		next.Fallen = args.F64()
+	}
+	err := args.End()
+	if err == nil {
+		*e = next
+	}
+	e.Cancelled = changed>>31 != 0
+	return err
+}
+
+func eventEffectWorks(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.EffectWorks)
+	if !ok {
+		return false
+	}
+	res.I32(e.ID)
+	res.I32(e.Effect)
+	res.I32(e.Level)
+	return true
+}
+
+func answerEffectWorks(args *msg.Reader, ev event.Event) error {
+	ev.(*event.EffectWorks).Cancelled = args.Mask(0x80000000) != 0
+	return args.End()
+}
+
+func eventItemScuffs(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.ItemScuffs)
+	if !ok {
+		return false
+	}
+	res.I32(e.ID)
+	res.Item(e.It)
+	res.I32(e.Points)
+	return true
+}
+
+func answerItemScuffs(args *msg.Reader, ev event.Event) error {
+	changed := args.Mask(0x80000001)
+	e := ev.(*event.ItemScuffs)
+	next := *e
+	if changed&0x1 != 0 {
+		next.Points = args.I32()
+	}
+	err := args.End()
+	if err == nil {
+		*e = next
+	}
+	e.Cancelled = changed>>31 != 0
+	return err
+}
+
+func eventWaterSplash(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.WaterSplash)
+	if !ok {
+		return false
+	}
+	res.I32(e.ID)
+	res.I32(e.Struck)
+	res.Pos(e.Block)
+	res.U8(e.Face)
+	writeList(res, e.Hurts, (*msg.Writer).I32)
+	writeList(res, e.Wets, (*msg.Writer).I32)
+	writeList(res, e.Quenches, (*msg.Writer).I32)
+	return true
+}
+
+func answerWaterSplash(args *msg.Reader, ev event.Event) error {
+	changed := args.Mask(0x80000007)
+	e := ev.(*event.WaterSplash)
+	next := *e
+	if changed&0x1 != 0 {
+		next.Hurts = readList(args, 4, (*msg.Reader).I32)
+	}
+	if changed&0x2 != 0 {
+		next.Wets = readList(args, 4, (*msg.Reader).I32)
+	}
+	if changed&0x4 != 0 {
+		next.Quenches = readList(args, 4, (*msg.Reader).I32)
+	}
+	err := args.End()
+	if err == nil {
+		*e = next
+	}
+	e.Cancelled = changed>>31 != 0
+	return err
+}
+
+func eventTradeQuote(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.TradeQuote)
+	if !ok {
+		return false
+	}
+	res.I32(e.P)
+	res.I32(e.View)
+	res.I32(e.Offer)
+	res.Item(e.Gives)
+	return true
+}
+
+func answerTradeQuote(args *msg.Reader, ev event.Event) error {
+	args.Mask(0)
+	return args.End()
+}
+
+func eventGeyserLifts(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.GeyserLifts)
+	if !ok {
+		return false
+	}
+	res.I32(e.ID)
+	res.I32(e.W)
+	res.Pos(e.Block)
+	res.Vec(e.From)
+	res.Vec(e.V)
+	return true
+}
+
+func answerGeyserLifts(args *msg.Reader, ev event.Event) error {
+	args.Mask(0)
+	return args.End()
+}
+
+func eventStructureSearch(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.StructureSearch)
+	if !ok {
+		return false
+	}
+	res.I32(e.W)
+	res.Pos(e.From)
+	writeList(res, e.Names, (*msg.Writer).Str)
+	res.I32(e.Radius)
+	res.Bool(e.Fresh)
+	writeOpt(res, e.Found, (*msg.Writer).Pos)
+	res.Str(e.What)
+	return true
+}
+
+func answerStructureSearch(args *msg.Reader, ev event.Event) error {
+	changed := args.Mask(0x80000007)
+	e := ev.(*event.StructureSearch)
+	next := *e
+	if changed&0x1 != 0 {
+		next.Names = readList(args, 4, (*msg.Reader).Str)
+	}
+	if changed&0x2 != 0 {
+		next.Found = readOpt(args, (*msg.Reader).Pos)
+	}
+	if changed&0x4 != 0 {
+		next.What = args.Str()
+	}
+	err := args.End()
+	if err == nil {
+		*e = next
+	}
+	e.Cancelled = changed>>31 != 0
+	return err
+}
+
+func eventRulesSend(res *msg.Writer, ev event.Event) bool {
+	e, ok := ev.(*event.RulesSend)
+	if !ok {
+		return false
+	}
+	writeGuest(res, e.Who)
+	writeOpt(res, e.Rules, (*msg.Writer).Str)
+	return true
+}
+
+func answerRulesSend(args *msg.Reader, ev event.Event) error {
+	changed := args.Mask(0x1)
+	e := ev.(*event.RulesSend)
+	next := *e
+	if changed&0x1 != 0 {
+		next.Rules = readOpt(args, (*msg.Reader).Str)
+	}
+	err := args.End()
+	if err == nil {
+		*e = next
+	}
+	return err
 }
 
 func eventRaidCalled(res *msg.Writer, ev event.Event) bool {

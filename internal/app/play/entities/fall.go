@@ -4,6 +4,7 @@ import (
 	"math"
 	"slices"
 
+	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/feat"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -18,6 +19,12 @@ const (
 	spikeExtra  = 2.5  // blocks a fall on a spike counts more
 	spikeDamage = 2
 	bigFall     = 4 // damage of falls with the loud sound
+
+	dustWhole = 779 // first protocol in which the last move of a fall counts for the dust
+	dustLeast = 30  // bits of the ground that fly up after a long fall
+	dustMore  = 10  // for each block that is more than one bears
+	dustMost  = 375
+	dustSpeed = 0.15
 
 	countedFall = 2 // blocks from which on a fall is one for the statistics
 
@@ -43,6 +50,7 @@ func (s *Entities) fades(p *Player) bool {
 
 // fall follows a being that has moved by d, and hurts it when it lands.
 func (s *Entities) fall(r *room, e *entity.Entity, l *Living, d geom.Vec3) {
+	l.felt = -1
 	if p, ok := e.Logic.(*Player); ok && (p.Mode == Spectator || p.Abilities.Flying) {
 		l.Fallen, l.clung = 0, cling{}
 		return
@@ -82,7 +90,7 @@ func (s *Entities) fall(r *room, e *entity.Entity, l *Living, d geom.Vec3) {
 			p.cushion = nil
 		}
 	}
-	if e.Body.OnGround && l.Fallen > 0 {
+	if e.Body.OnGround && l.Fallen > 0 && s.feelsFall(e, l) {
 		s.land(r, e, &e.Body, l, d)
 	}
 	if e.Body.OnGround || d.Y > 0 {
@@ -101,11 +109,15 @@ func (s *Entities) land(r *room, e *entity.Entity, body *entity.Body, l *Living,
 	if l.Fallen >= countedFall {
 		s.env.Count.Add(e, feat.Custom, "minecraft:fall_one_cm", int64(math.Round(min(l.Fallen, math.MaxInt32)*100)))
 	}
+	_, player := e.Logic.(*Player)
+	if player {
+		s.raiseDust(e, s.dustOf(l, l.Fallen+d.Y))
+	}
 	damage, points := s.impact(r.space, e, body, l, d)
 	if points <= 0 {
 		return
 	}
-	if _, ok := e.Logic.(*Player); ok {
+	if player {
 		s.thump(e, points)
 	}
 	s.Hurt(e, s.Damage(damage), points)
@@ -145,7 +157,7 @@ func (s *Entities) glide(p *Player) {
 	if p.glided++; p.glided%perSecond == 0 {
 		var worn [gearSlots]uint8
 		n := 0
-		for gear := Feet; gear <= Head; gear++ {
+		for gear := Feet; gear < gearSlots; gear++ {
 			if s.wings(p.equipment(gear)) {
 				worn[n] = gear
 				n++
@@ -168,7 +180,7 @@ func (s *Entities) canGlide(p *Player) bool {
 	if p.Body.OnGround || p.Vehicle != 0 || p.Abilities.Flying {
 		return false
 	}
-	return slices.ContainsFunc(p.Gear[Feet:Head+1], s.wings)
+	return slices.ContainsFunc(p.Gear[Feet:], s.wings)
 }
 
 // wings reports whether an item carries somebody who wears it. The last use of one is not for flying.
@@ -203,13 +215,65 @@ func (s *Entities) crash(r *room, p *Player, d geom.Vec3) {
 	s.Hurt(p.Entity, s.Damage(intoWall), float32(points))
 }
 
-// thump is the sound of a player that falls or flies against something.
+// thump is the sound of somebody that falls or flies against something.
 func (s *Entities) thump(e *entity.Entity, points float32) {
-	name := key.Key("minecraft:entity.player.small_fall")
+	size := ".small_fall"
 	if points > bigFall {
-		name = "minecraft:entity.player.big_fall"
+		size = ".big_fall"
 	}
-	s.play(e, name, 1, 1, false)
+	s.play(e, "minecraft:entity."+s.kin(e)+key.Key(size), 1, 1, false)
+}
+
+// kin is by which name the sounds go that many beings share.
+func (s *Entities) kin(e *entity.Entity) key.Key {
+	switch info := s.Types.Info(e.Type); {
+	case isPlayer(e):
+		return "player"
+	case info.Is("Monster"):
+		return "hostile"
+	}
+	return "generic"
+}
+
+// thuds is what is heard and seen of a mob that hurts itself in a fall.
+func (s *Entities) thuds(e *entity.Entity, dust int32, points float32) {
+	s.raiseDust(e, dust)
+	if m, ok := e.Logic.(*Mob); ok && m.kind != nil {
+		points -= m.kind.soft
+	}
+	if points <= 0 {
+		return
+	}
+	if !s.Types.Info(e.Type).Is("AbstractHorse") {
+		s.thump(e, points)
+	}
+	if own := s.soundOf(s.floorOf(e)); own != nil && own.Fall != registry.None {
+		s.play(e, s.data.Reg[sounds].Key(own.Fall), own.Volume*0.5, own.Pitch*0.75, false)
+	}
+}
+
+// dustOf is how many bits of the ground fly up under one who lands. before is how far it had fallen until its last move, which old
+// versions leave out.
+func (s *Entities) dustOf(l *Living, before float64) int32 {
+	fallen := l.Fallen
+	if s.data.Version.Protocol < dustWhole {
+		fallen = before
+	}
+	blocks := math.Floor(fallen - l.Value(s.known.safeFall) + fallAllowed)
+	if blocks < 1 {
+		return 0
+	}
+	return int32(min(dustLeast+dustMore*blocks, dustMost))
+}
+
+func raisesDust(s *Entities, e *entity.Entity, _ *Mob, d *deed) { s.raiseDust(e, int32(d.n)) }
+
+func (s *Entities) raiseDust(e *entity.Entity, n int32) {
+	r := s.roomOf(e)
+	ground := s.floorOf(e)
+	if kind := s.data.ID("minecraft:particle_type", "minecraft:block"); n > 0 && kind != registry.None && s.data.States[ground].Flags&registry.Air == 0 {
+		s.env.Audience.Near(r.Level, e.Body.Pos, particleReach, nil, &out.Particles{Type: kind, Options: ground, At: e.Body.Pos, Speed: dustSpeed, Count: n})
+	}
 }
 
 func (s *Entities) isSpike(b *registry.Block, state registry.State) bool {

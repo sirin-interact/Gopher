@@ -2,9 +2,12 @@ package gopher.live.player;
 
 import gopher.boot.HostContext;
 import gopher.boot.HostSender;
+import gopher.gen.AttrState;
 import gopher.gen.EntityInfo;
 import gopher.gen.Loc;
+import gopher.gen.PlayerAttribute;
 import gopher.gen.PlayerInfo;
+import gopher.gen.PlayerNumbers;
 import gopher.gen.Profile;
 import gopher.gen.Vec;
 import gopher.live.Live;
@@ -46,9 +49,13 @@ public final class Players {
     /** The core does not say when somebody gives up between the login and the world. */
     private final Map<UUID, Guest> waiting = new ConcurrentHashMap<>();
     private final Map<String, HostPlayer> byName = new ConcurrentHashMap<>();
+    private final Map<String, String> spellings = new ConcurrentHashMap<>();
     /** A retained view stays live, while each traversal sees one join order. */
     private final List<Player> order = new CopyOnWriteArrayList<>();
     private final Collection<Player> view = Collections.unmodifiableCollection(order);
+    private final PlayerReads<PlayerNumbers> numbers = new PlayerReads<>(ids -> Live.core().serverPlayerNumbers(ids));
+    private final PlayerReads<Loc> places = new PlayerReads<>(ids -> Live.core().serverPlayerPlaces(ids));
+    private final Map<Integer, PlayerReads<PlayerAttribute>> attributes = new HashMap<>();
 
     /** Permission plugins look for the field perm in the class of humans. */
     public static void install(Synthesizer synthesizer) {
@@ -115,9 +122,13 @@ public final class Players {
         Internals.arriving(player);
         Live.entities().replace(player);
         online.put(player.getEntityId(), player);
-        byName.put(player.getName().toLowerCase(Locale.ROOT), player);
+        String name = player.getName();
+        String key = name.toLowerCase(Locale.ROOT);
+        byName.put(key, player);
+        spellings.put(name, key);
         player.listedBy = this;
         order.add(player);
+        membersChanged();
         roster = null;
         Live.entities().hideUnseenFrom(player);
         return player;
@@ -138,11 +149,35 @@ public final class Players {
         if (player != null) {
             player.listedBy = null;
             order.removeIf(member -> member == player);
+            membersChanged();
             roster = null;
             byUuid.remove(player.getUniqueId(), player);
             byName.remove(player.getName().toLowerCase(Locale.ROOT), player);
+            spellings.remove(player.getName());
             Internals.left(player);
         }
+    }
+
+    private void membersChanged() {
+        numbers.changed();
+        places.changed();
+        attributes.clear();
+    }
+
+    PlayerNumbers numbers(HostPlayer player) {
+        PlayerNumbers row = numbers.of(player, order);
+        return row != null && row.id() == player.getEntityId() ? row : null;
+    }
+
+    AttrState attribute(HostPlayer player, int number) {
+        PlayerReads<PlayerAttribute> reads = attributes.computeIfAbsent(number,
+                key -> new PlayerReads<>(ids -> Live.core().serverPlayerAttributes(ids, key)));
+        PlayerAttribute row = reads.of(player, order);
+        return row != null && row.id() == player.getEntityId() ? row.state() : null;
+    }
+
+    Loc place(HostPlayer player) {
+        return places.of(player, order);
     }
 
     public Collection<Player> online() {
@@ -160,7 +195,9 @@ public final class Players {
 
     /** The player with exactly this name, whatever the case. */
     public Player byName(String name) {
-        return byName.get(name.toLowerCase(Locale.ROOT));
+        // Cache the folded name only. A newer login can own the same name with another spelling.
+        String key = spellings.get(name);
+        return byName.get(key == null ? name.toLowerCase(Locale.ROOT) : key);
     }
 
     /** The player whose name starts like this and goes on for the fewest letters. */
@@ -217,12 +254,19 @@ public final class Players {
         return known;
     }
 
+    /** Nobody is in a world that has been closed. */
     public int count(HostWorld world) {
+        if (!world.isOpen()) {
+            return 0;
+        }
         Members known = members(world);
         return known == null ? Live.core().worldPlayers(world.id()).length : known.ids.length;
     }
 
     public List<Player> in(HostWorld world) {
+        if (!world.isOpen()) {
+            return new ArrayList<>();
+        }
         Members known = members(world);
         if (known == null) {
             return of(Live.core().worldPlayers(world.id()));
@@ -244,7 +288,8 @@ public final class Players {
     public List<Player> of(int[] ids) {
         List<Player> players = new ArrayList<>(ids.length);
         for (int id : ids) {
-            if (Live.entities().byId(id) instanceof Player player) {
+            Player player = online.get(id);
+            if (player != null) { // the core has everybody a moment before they join
                 players.add(player);
             }
         }

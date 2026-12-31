@@ -208,12 +208,16 @@ func (s *schema) javaLayout() []byte {
 		{"THREAD_GIVEN", ring.ThreadGiven}, {"THREAD_DONE", ring.ThreadDone}, {"OFF_WANTED", ring.OffWanted}, {"CONTROL_STRIDE", ring.ControlStride}, {"CTL_TAIL", ring.CtlTail},
 		{"CTL_HEAD", ring.CtlHead}, {"CTL_CONSUMER", ring.CtlConsumer}, {"CTL_PRODUCER", ring.CtlProducer}, {"OFF_SECTIONS", ring.OffSections},
 		{"SECTIONS", ring.Sections}, {"OFF_LATENCIES", ring.OffLatencies},
+		{"OFF_WORLD_COUNTS", ring.OffWorldCounts}, {"WORLD_SLOTS", ring.WorldSlots},
 		{"OFF_PLAYER_WORLDS", ring.OffPlayerWorlds}, {"OFF_INVENTORIES", ring.OffInventories},
-		{"PLAYER_SLOTS", ring.PlayerSlots},
+		{"OFF_INPUTS", ring.OffInputs}, {"OFF_ATTRIBUTES", ring.OffAttributes}, {"PLAYER_SLOTS", ring.PlayerSlots},
 		{"OFF_DATA", ring.OffData}, {"CALL_FLAG", ring.CallFlag}, {"MAIN_CHANNEL", ring.MainChannel}, {"ASYNC_CHANNEL", ring.AsyncChannel},
 		{"PACKET_CHANNEL", ring.PacketChannel}, {"PACKET_OPEN", ring.PacketOpen}, {"PACKET_ANSWER", ring.PacketAnswer}, {"PACKET_IN", ring.PacketIn},
 		{"PACKET_OUT", ring.PacketOut}, {"PACKET_INJECT", ring.PacketInject}, {"PACKET_MARK", ring.PacketMark}, {"PACKET_DIVERT", ring.PacketDivert},
 		{"PACKET_PLAYING", ring.PacketPlaying}, {"PACKET_CLOSE", ring.PacketClose}, {"PACKET_ADMIT", ring.PacketAdmit},
+		{"PACKET_DEFINE", ring.PacketDefine}, {"PACKET_CHUNK", ring.PacketChunk}, {"PACKET_ECHO", ring.PacketEcho},
+		{"ANSWER_DIVERT", ring.AnswerDivert}, {"ANSWER_CHUNKS", ring.AnswerChunks},
+		{"CHUNK_SLOTS", ring.ChunkSlots}, {"MAX_CHUNK_BODY", ring.MaxChunkBody},
 		{"CALL", int(ring.Call)}, {"RETURN", int(ring.Return)}, {"ONEWAY", int(ring.Oneway)}, {"PAD", int(ring.Pad)}, {"ERROR", int(ring.Error)},
 		{"EVENT", int(ring.Event)}, {"PREWAKE", int(ring.Prewake)}, {"HELLO", int(ring.Hello)}, {"MORE", ring.More}, {"HEADER", ring.HeaderSize},
 	} {
@@ -307,6 +311,10 @@ func (s *schema) javaCore() []byte {
 	g.p("    /** See {@link Link#moment}. */")
 	g.p("    public long moment() {")
 	g.p("        return link.moment();")
+	g.p("    }\n")
+	g.p("    /** See {@link Link#lastMoment}. */")
+	g.p("    public long lastMoment() {")
+	g.p("        return link.lastMoment();")
 	g.p("    }")
 	for _, m := range s.methods {
 		if m.kind != "op" {

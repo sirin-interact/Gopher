@@ -50,7 +50,7 @@ type Minor interface {
 }
 
 // Frequent is a set of events that are too frequent to report them to nobody.
-type Frequent uint8
+type Frequent uint16
 
 const (
 	Moves Frequent = 1 << iota
@@ -61,6 +61,9 @@ const (
 	Ways
 	Bounces
 	Stares
+	Clashes
+	Landings
+	Pangs
 )
 
 // Exit says why an entity leaves a level, in the words of the plugin API. It is empty when it only goes to another one.
@@ -177,6 +180,29 @@ func (s *Entities) setAir(e *entity.Entity, l *Living, air int32) {
 	l.Air = air
 }
 
+const fallAtOnce = 30
+
+// falling returns the count before an arrow or stinger falls, or zero.
+// With none left the clock stops. A count of thirty or more can leave
+// a negative delay, which is observable until it starts again.
+func falling(e *entity.Entity, slot entity.Slot, left *int32) int32 {
+	if int(slot) >= len(e.Meta) {
+		return 0
+	}
+	n, _ := e.Meta[slot].(int32)
+	if n <= 0 {
+		return 0
+	}
+	if *left <= 0 {
+		*left = perSecond * (fallAtOnce - n)
+	}
+	(*left)--
+	if *left <= 0 {
+		return n
+	}
+	return 0
+}
+
 // lodge changes how many arrows stick in a body.
 func (s *Entities) lodge(e *entity.Entity, to int32, anew bool) {
 	was, _ := e.Meta[s.known.arrows].(int32)
@@ -192,21 +218,21 @@ func (s *Entities) lodge(e *entity.Entity, to int32, anew bool) {
 type bumps struct {
 	wall  *geom.BlockPos
 	speed geom.Vec3
-	met   []entity.ID
-	takes bool // it has a seat for one of them
-	force float64
 }
 
-// hits notes the block that has stopped a move.
-func (h *Hull) hits(w *worker, b *entity.Body, speed geom.Vec3, x, z bool) {
-	if w.s.hears&Bumps == 0 || !x && !z {
-		return
+// hits reports whether a block has stopped a move, and notes which one.
+func (h *Hull) hits(w *worker, b *entity.Body, speed geom.Vec3, c *entity.Contact) bool {
+	if !c.X && !c.Z || c.Being {
+		return false
+	}
+	if w.s.hears&Bumps == 0 {
+		return true
 	}
 	at := blockAt(b.Pos)
 	switch {
-	case x && speed.X > 0:
+	case c.X && speed.X > 0:
 		at.X++
-	case x:
+	case c.X:
 		at.X--
 	case speed.Z > 0:
 		at.Z++
@@ -214,33 +240,41 @@ func (h *Hull) hits(w *worker, b *entity.Body, speed geom.Vec3, x, z bool) {
 		at.Z--
 	}
 	h.bumps.wall, h.bumps.speed = &at, speed
+	return true
 }
 
-// tellBumps reports what a vehicle has touched in its last move, and does what comes of it.
+// tellBumps reports the block that has stopped a vehicle in its last move.
 func (s *Entities) tellBumps(l *tick.Level, e *entity.Entity, h *Hull) {
 	x := h.bumps
-	h.bumps.wall, h.bumps.met = nil, h.bumps.met[:0]
+	h.bumps.wall = nil
 	if x.wall != nil {
 		if state, ok := l.Blocks.Get(*x.wall); ok && s.data.States[state].Flags&registry.Air == 0 {
 			s.env.Listener.Bumping(e, *x.wall, x.speed)
 		}
 	}
-	for _, id := range slices.Clone(x.met) {
+	c, ok := e.Logic.(*Cart)
+	if !ok || c.glide == nil {
+		return
+	}
+	for _, id := range slices.Clone(c.met) {
 		o := l.Ents.ByID(id)
 		if !alive(e) || !alive(o) {
 			continue
 		}
 		m := bodyOf(o)
-		mounts := m != nil && x.takes && o.Vehicle == 0 && len(o.Riders) == 0 && o.Body.Size.Width < e.Body.Size.Width && s.seats(e, o, m)
+		mounts := m != nil && c.canTake && o.Vehicle == 0 && len(o.Riders) == 0 && o.Body.Size.Width < e.Body.Size.Width && s.seats(e, o, m)
+		if !mounts && !slices.Contains(c.nudge, id) && !slices.Contains(c.felt, id) {
+			continue // it was only near enough to get in, and somebody else did
+		}
 		takes, pushes := mounts, !mounts
 		s.env.Listener.Meeting(e, o, &takes, &pushes)
 		switch {
 		case !alive(e) || !alive(o):
 		case mounts && takes:
-			x.takes = !s.Mount(o, e)
-		case pushes:
-			push := apart(e.Body.Pos, o.Body.Pos, x.force)
-			edit(e, func(b *entity.Body) { b.Vel = plus(b.Vel, push) })
+			c.canTake = !s.Mount(o, e)
+		case !pushes || !s.clash(e, o):
+		default:
+			c.meets(e, o)
 		}
 	}
 }

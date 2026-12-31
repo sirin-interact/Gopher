@@ -24,6 +24,7 @@ type Attributes struct {
 	data    *registry.Data
 	kind    *registry.EntityType
 	changed []attribute // by id
+	report  func()
 	unread  []*nbt.Compound
 	rev     uint32   // grows with every change
 	beacons *beacons // of the level it is in, nil for players
@@ -87,10 +88,24 @@ func (a *Attributes) Has(id registry.ID) bool {
 	return usual || a.find(id) != nil
 }
 
+// WatchAttributes reports the initial state and subsequent changes to the
+// bases and modifiers. Pass nil when the player leaves.
+func (a *Attributes) WatchAttributes(report func()) {
+	a.report = report
+	a.reportChange()
+}
+
+func (a *Attributes) reportChange() {
+	if a.report != nil {
+		a.report()
+	}
+}
+
 // Register gives an entity an attribute that its kind does not have.
 func (a *Attributes) Register(id registry.ID) {
 	if !a.Has(id) {
 		a.own(id)
+		a.reportChange()
 	}
 }
 
@@ -143,6 +158,19 @@ func (a *Attributes) passOn(from *Attributes) {
 		a.marked = from.marked && (a.Value(reach) > 0 || from.Value(reach) <= 0)
 		a.beacons.stale = true
 	}
+}
+
+// VisitModifiers visits the changes to an attribute in order, including
+// whether they are temporary. It returns false if the visitor stopped early.
+func (a *Attributes) VisitModifiers(id registry.ID, visit func(out.Modifier, bool) bool) bool {
+	if x := a.find(id); x != nil {
+		for _, m := range x.mods {
+			if !visit(m.Modifier, m.passes) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // Passing reports whether a modifier is never saved.
@@ -226,6 +254,7 @@ func (a *Attributes) update(x *attribute) {
 		a.marked = a.marked && x.value > 0
 		a.beacons.stale = a.beacons.stale || was <= 0 && x.value > 0
 	}
+	a.reportChange()
 }
 
 // news returns the attributes that changed for clients since the last call, or with all set everything that differs from the type.

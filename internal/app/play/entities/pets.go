@@ -132,7 +132,6 @@ type Pet struct {
 	finds *petFinds
 	down  bool // shows that it sits as it was told
 	voice petVoice
-	end   *Source // what killed it
 }
 
 // petOwn is a Nature with a Pet in it.
@@ -155,39 +154,15 @@ func (x *Pet) save(c *nbt.Compound) {
 // show makes a pet look as if it sits when it does so because of an order, or by itself.
 func (x *Pet) show(s *Entities, e *entity.Entity, byItself bool) {
 	x.Tame.show(s, e)
-	if sits := (x.Sits || x.alone) && x.down || byItself; sits != (x.shown&sitting != 0) {
-		x.shown ^= sitting
-		s.mark(e, "TamableAnimal", "DATA_FLAGS_ID", x.shown)
-	}
+	x.looks(s, e, x.down || byItself)
 }
 
-// divide is called when a pet has died. It tells its owner.
-func (x *Pet) divide(s *Entities, e *entity.Entity) {
-	m := e.Logic.(*Mob)
-	src := s.Damage(anything)
-	if x.end != nil {
-		src, x.end = *x.end, nil
-	}
-	if !m.Dead() || !x.owned() || !s.rule(s.Level(e), "minecraft:show_death_messages") {
-		return
-	}
-	for _, p := range s.players {
-		if p.UUID == x.Owner {
-			p.Tell(s.deathMessage(e, &m.Living, src), false)
-			return
-		}
-	}
-}
+// mourn is called when a pet has died. It tells its owner.
+func (x *Pet) mourn(s *Entities, e *entity.Entity) { x.mourned(s, e) }
 
 // suffers remembers what killed a pet, and lets the armor fall that nobody has said more about.
 func (x *Pet) suffers(e *entity.Entity, m *Mob, h *Hit) {
-	x.end = nil
-	if !m.Dead() {
-		return
-	}
-	src := h.Source
-	x.end = &src
-	if m.Gear[BodyArmor].Count > 0 {
+	if x.remembers(m, h); m.Dead() && m.Gear[BodyArmor].Count > 0 {
 		SetDropChance(e, BodyArmor, alwaysDropped)
 	}
 }
@@ -216,7 +191,7 @@ func petSits(rank int8) goal {
 		return true
 	}
 	g.end = func(t *thought) {
-		if petOf(t.m).down {
+		if x := petOf(t.m); x.down && (t.e.Age >= t.m.seated || !x.barred(t)) {
 			t.plan(deed{do: petPoses})
 		}
 	}
@@ -237,8 +212,47 @@ func petAlarmed(t *thought) bool {
 }
 
 func petPoses(s *Entities, e *entity.Entity, m *Mob, d *deed) {
-	petOf(m).down = d.n > 0
-	m.Nature.show(s, e)
+	switch x, down := petOf(m), d.n > 0; {
+	case x.down == down:
+	case !down:
+		asksToRise(s, e, m, d)
+	default:
+		may := x.shown&sitting != 0 || s.env.Listener.Sitting(e, true)
+		if m = e.Logic.(*Mob); may && alive(e) { // which may have been rewritten
+			petOf(m).down = true
+			m.Nature.show(s, e)
+		}
+	}
+}
+
+func (x *Pet) barred(*thought) bool { return x.down && (x.Sits || x.alone) }
+
+// rises lets a pet stand. One that is told to sit does so again once it is calm.
+func (x *Pet) rises() { x.down = false }
+
+// stays makes a pet that may not get up sit as if it was told to, so that its owner can call it.
+func (x *Pet) stays() { x.Sits, x.down = x.Sits || !x.alone, true }
+
+func (x *Pet) takesOver(_ *Entities, was nature) {
+	if old, ok := was.(petOwn); ok && x.resumes(&old.own().Tame) {
+		x.down = old.own().down
+	}
+}
+
+// petCalm reports whether nothing keeps a pet from sitting where it is.
+func petCalm(t *thought) bool {
+	return t.b.OnGround && t.m.fluids.Water <= 0 && t.m.Fire <= 0 && t.e.Age >= t.m.scared
+}
+
+// petStaysDown is keepsSeat for those that get up when nobody tells them to sit any more.
+func petStaysDown() goal {
+	g := keepsSeat(petCalm)
+	g.end = func(t *thought) {
+		if x := petOf(t.m); x.down && !x.Sits && !x.alone {
+			t.plan(deed{do: petPoses})
+		}
+	}
+	return g
 }
 
 // petFollows is follows for those that no lead holds.

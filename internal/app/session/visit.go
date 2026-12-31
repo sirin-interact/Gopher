@@ -136,15 +136,29 @@ func (v *Visitor) Prepare(ctx context.Context, who port.Player) error {
 	return err
 }
 
-func (v *Visitor) prepare(ctx context.Context, who port.Player, given pass) error {
-	s, id := v.s, who.Profile.ID
+// Rules lets plugins decide what a player has to agree to.
+func (v *Visitor) Rules(ctx context.Context, who port.Player, usual string) string {
+	given, admitted := v.s.passes.find(who.Profile.ID, v.Remote())
+	if !admitted {
+		return usual
+	}
+	v.meet(who, given)
+	return v.s.events.Binding(v, usual, func(f func()) error { return v.s.opt.Loop.Ask(ctx, f) })
+}
+
+func (v *Visitor) meet(who port.Player, given pass) port.LoginAttempt {
 	attempt := port.LoginAttempt{Profile: who.Profile, Remote: v.Remote(), Host: given.host, Transferred: given.moved}
 	v.mu.Lock()
+	defer v.mu.Unlock()
 	v.player, v.attempt = who, attempt
 	for _, name := range given.channels {
 		v.channels.add(name)
 	}
-	v.mu.Unlock()
+	return attempt
+}
+
+func (v *Visitor) prepare(ctx context.Context, who port.Player, given pass) error {
+	s, id, attempt := v.s, who.Profile.ID, v.meet(who, given)
 	links, err := s.events.Linking(v, s.Settings().Links, func(f func()) error { return s.opt.Loop.Ask(ctx, f) })
 	if err == nil && len(links) > 0 {
 		err = v.Send(&out.Links{List: links})

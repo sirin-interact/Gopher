@@ -5,10 +5,12 @@ import io.netty.buffer.ByteBuf;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelDuplexHandler;
 import io.netty.channel.ChannelHandlerContext;
+import io.netty.channel.ChannelInboundHandlerAdapter;
 import io.netty.channel.ChannelPromise;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
 import io.papermc.paper.command.brigadier.Commands;
 import io.papermc.paper.plugin.lifecycle.event.types.LifecycleEvents;
+import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
@@ -27,9 +29,11 @@ import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
+import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
+import org.bukkit.event.entity.CreatureSpawnEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerKickEvent;
 import org.bukkit.event.player.PlayerLoginEvent;
@@ -218,6 +222,7 @@ public final class SnoopPlugin extends JavaPlugin implements Listener {
                 case "echo" -> getLogger().info("Heard the command of " + sender.getName());
                 case "crowd" -> crowd(Integer.parseInt(arguments[1]));
                 case "rush" -> new Rush(this).begin();
+                case "audit" -> audit(channel(Bukkit.getPlayerExact(arguments[1])));
                 case "hang" -> hang(channel(Bukkit.getPlayerExact(arguments[1])));
                 default -> getLogger().warning("Knows no " + arguments[0]);
             }
@@ -289,6 +294,38 @@ public final class SnoopPlugin extends JavaPlugin implements Listener {
         }, 2);
     }
 
+    /** A plugin can install its next handler through the context it already has. */
+    private void audit(Channel channel) {
+        channel.eventLoop().execute(() -> {
+            var pipeline = channel.pipeline();
+            pipeline.replace("snoop", "snoop", new ChannelInboundHandlerAdapter());
+            var context = pipeline.context("snoop");
+            context.pipeline().addBefore("packet_handler", "audit", new ChannelDuplexHandler() {
+                @Override
+                public void write(ChannelHandlerContext ctx, Object packet, ChannelPromise promise) throws Exception {
+                    if (packet.getClass().getSimpleName().equals("ClientboundSystemChatPacket")) {
+                        String text = packet.toString();
+                        String prefix = "packet-check-";
+                        int at = text.indexOf(prefix);
+                        if (at >= 0) {
+                            char step = text.charAt(at + prefix.length());
+                            getLogger().info("Packet check saw " + step);
+                            if (step == 'C') {
+                                promise.trySuccess();
+                                return;
+                            }
+                            if (step == 'D') {
+                                ctx.write(packet, ctx.newPromise());
+                            }
+                        }
+                    }
+                    super.write(ctx, packet, promise);
+                }
+            });
+            getLogger().info("Packet check ready");
+        });
+    }
+
     /** A handler that never returns, such as one that waits for something that waits for it. */
     private void hang(Channel channel) {
         channel.pipeline().addBefore("packet_handler", "hang", new ChannelDuplexHandler() {
@@ -350,10 +387,43 @@ public final class SnoopPlugin extends JavaPlugin implements Listener {
             if (!same || !name.equals("Beast") || call(handle, "getEntityData") == null) {
                 getLogger().warning("There is something else behind " + type + ": " + handle);
             }
+            if (type == EntityType.PIG) {
+                masks(entity, handle);
+            }
             entity.remove();
             seen++;
         }
+        statue(world);
         getLogger().info("Looked behind " + (seen > 100 ? "all" : seen) + " beasts");
+    }
+
+    /** A being of a class of the plugin falls like any other, because its tick goes on to that of the game. */
+    private void statue(World world) throws ReflectiveOperationException {
+        Location place = world.getSpawnLocation();
+        place.setY(world.getHighestBlockYAt(place) + 6);
+        Object level = call(world, "getHandle");
+        Statue statue = (Statue) Statue.class.getConstructors()[0].newInstance(level, place.getX(), place.getY(), place.getZ());
+        Rummage.invoke(level, "addFreshEntity", statue, CreatureSpawnEvent.SpawnReason.CUSTOM);
+        Entity seen = (Entity) call(statue, "getBukkitEntity");
+        Bukkit.getScheduler().runTaskLater(this, () -> {
+            boolean fell = place.getY() - seen.getLocation().getY() > 4;
+            getLogger().info("The statue " + (fell && statue.ticks > 10 ? "has come down" : "floats after " + statue.ticks + " ticks"));
+            seen.remove();
+        }, 40);
+    }
+
+    /** A being behind the class of a plugin, which only adds to the one of the server, and one that is in no world yet. */
+    private void masks(Entity pig, Object handle) throws ReflectiveOperationException {
+        Constructor<?> maker = Mask.class.getConstructors()[0];
+        LivingEntity mask = (LivingEntity) maker.newInstance(Bukkit.getServer(), handle);
+        if (!mask.getName().equals("Mask") || mask.getHealth() != 10 || !mask.getUniqueId().equals(pig.getUniqueId())) {
+            getLogger().warning("The mask is " + mask.getName() + " with " + mask.getHealth());
+        }
+        Object unborn = Rummage.make(handle.getClass().getName(), call(handle, "getType"), call(handle, "level"));
+        LivingEntity early = (LivingEntity) maker.newInstance(Bukkit.getServer(), unborn);
+        if (early.getWorld() != pig.getWorld() || early.getType() != EntityType.PIG || !early.getUniqueId().equals(call(unborn, "getUUID"))) {
+            getLogger().warning("The one that is not there yet is " + early.getType() + " in " + early.getWorld());
+        }
     }
 
     /** What a plugin puts into the official form of a chest has to be in the real one later. */

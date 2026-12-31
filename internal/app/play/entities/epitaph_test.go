@@ -346,7 +346,10 @@ func TestMobsFallDeep(t *testing.T) {
 		b.env.Mourn = func(_ *entity.Entity, _ bool, why func() text.Text) { said = append(said, spelled(why())) }
 		depths := &hitDepths{}
 		b.env.Listener = depths
-		for _, high := range []float64{90, 68.5} {
+		for i, high := range []float64{90, 68.5, 90, 68.5} {
+			if i == 2 {
+				b.Entities.hears = Landings
+			}
 			e, m := b.put("pig", 0.5, high, 0.5)
 			e.Replace(b.known.customName, &text.Text{Value: "Rex"})
 			m.Health = 1
@@ -359,9 +362,14 @@ func TestMobsFallDeep(t *testing.T) {
 				t.Errorf("it still falls for %v blocks", m.Fallen)
 			}
 		}
-		equal(t, "messages", strings.Join(said, ", "), "death.fell.accident.generic(Rex), death.attack.fall(Rex)")
-		if len(depths.got) != 2 || depths.got[0] < 20 || depths.got[1] < 3 || depths.got[1] > 5 {
-			t.Errorf("plugins hear of falls of %v blocks", depths.got)
+		equal(t, "messages", strings.Join(said, ", "), strings.Repeat(", death.fell.accident.generic(Rex), death.attack.fall(Rex)", 2)[2:])
+		if len(depths.got) != 4 {
+			t.Fatalf("plugins hear of falls of %v blocks", depths.got)
+		}
+		for i := 0; i < 4; i += 2 {
+			if got := depths.got[i:]; got[0] < 20 || got[1] < 3 || got[1] > 5 {
+				t.Errorf("plugins hear of falls of %v blocks", depths.got)
+			}
 		}
 	})
 }

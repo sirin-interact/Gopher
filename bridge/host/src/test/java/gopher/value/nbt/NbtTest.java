@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.google.gson.JsonParser;
+import java.util.AbstractList;
 import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.List;
@@ -35,6 +36,28 @@ class NbtTest {
     }
 
     @Test
+    void networkWritesAreIndependent() {
+        byte[] before = NbtWriter.network(EVERYTHING);
+        List<?> list = new AbstractList<String>() {
+            @Override
+            public int size() {
+                return 1;
+            }
+
+            @Override
+            public String get(int index) {
+                return (String) NbtReader.network(NbtWriter.network("nested"));
+            }
+        };
+        byte[] nested = NbtWriter.network(Compound.of("extra", list));
+        assertThrows(NbtException.class, () -> NbtWriter.network("a".repeat(65536)));
+        String large = "b".repeat(32000);
+        assertEquals(large, NbtReader.network(NbtWriter.network(large)));
+        assertEquals(List.of("nested"), ((Compound) NbtReader.network(nested)).get("extra"));
+        assertEquals(EVERYTHING, NbtReader.network(before));
+    }
+
+    @Test
     void bytesAreThoseOfTheGame() {
         assertEquals("0a08000173000268690300016e0000000700",
                 HexFormat.of().formatHex(NbtWriter.network(Compound.builder().put("s", "hi").put("n", 7).build())));
@@ -58,6 +81,24 @@ class NbtTest {
         assertNotEquals(array, Compound.of("x", List.of((byte) 1, (byte) 2)));
         assertNotEquals(array, Compound.of("x", List.of(1)));
         assertNotEquals(Compound.of("x", 1), Compound.of("x", (byte) 1));
+    }
+
+    @Test
+    void byteAndLongArraysMatchByValueEvenInNestedLists() {
+        byte[] bytes = {Byte.MIN_VALUE, 0, Byte.MAX_VALUE};
+        long[] longs = {Long.MIN_VALUE, 1, Long.MAX_VALUE};
+        Compound arrays = Compound.of("x", List.of(bytes, longs));
+        Compound lists = Compound.of("x", List.of(
+                List.of(Byte.MIN_VALUE, (byte) 0, Byte.MAX_VALUE),
+                List.of(Long.MIN_VALUE, 1L, Long.MAX_VALUE)));
+        assertEquals(arrays, Compound.of("x", List.of(bytes.clone(), longs.clone())));
+        assertEquals(lists, arrays);
+        assertEquals(arrays, lists);
+        assertEquals(lists.hashCode(), arrays.hashCode());
+
+        // These unequal pairs have the same hash.
+        assertNotEquals(Compound.of("x", new byte[] {0, 31}), Compound.of("x", new byte[] {1, 0}));
+        assertNotEquals(Compound.of("x", new long[] {0, 31}), Compound.of("x", new long[] {1, 0}));
     }
 
     @Test

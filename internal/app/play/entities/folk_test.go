@@ -17,6 +17,11 @@ func TestVillagersLookLikeTheirBiome(t *testing.T) {
 		},
 		"taiga": {"taiga", "old_growth_pine_taiga", "old_growth_spruce_taiga", "windswept_forest", "windswept_gravelly_hills", "windswept_hills"},
 	}
+	n := 0
+	for _, list := range styles {
+		n += len(list)
+	}
+	equal(t, "biomes with clothes of their own", len(clothes), n)
 	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
 		look := func(biome registry.ID, why Reason) string {
 			var x Villager

@@ -59,6 +59,12 @@ type Steady interface {
 	Keep() (release func(), gone <-chan struct{})
 }
 
+// ChunkLink can also take one shared PLAY chunk with the exact unframed
+// packet that produced it (nil on a cache hit). Both are borrowed for the call.
+type ChunkLink interface {
+	QueueChunk(f *buf.Frame, raw []byte)
+}
+
 type Network interface {
 	// Flush sends everything queued on the links with one write each. Encryption happens here, eight links at a time.
 	Flush(worker int, links []Link)
@@ -96,6 +102,8 @@ type Visit interface {
 	// Prepare runs on a goroutine of its own once the client knows the data of the server, and takes as long as it likes.
 	// The client goes on to the play state when it returns nil.
 	Prepare(context.Context, Player) error
+	// Rules returns those that the player has to agree to before that, an empty text for none. usual are those of the owner. It may wait.
+	Rules(ctx context.Context, who Player, usual string) string
 	// Hear gets what the client says meanwhile, on the goroutine of the connection. It must not wait.
 	Hear(in.Message)
 	// Over comes at the end, after Prepare. The error is nil when the player is about to join.
@@ -271,12 +279,15 @@ type Plugins interface {
 }
 
 // PlayerReports sends session changes to the current plugin host. Each optional
-// receiver takes the entity id and a nonnegative value, or -1 on withdrawal.
+// receiver takes the entity id and its current values. Withdrawal sets all
+// values to -1. The held slot alone is -1 until the inventory arrives.
 // Receivers must not call back into the service.
 type PlayerReports struct {
-	Latency   func(id, millis int32)
-	World     func(id, level int32)
-	Inventory func(id, revision int32)
+	Latency    func(id, millis int32)
+	World      func(id, level int32)
+	Inventory  func(id, revision int32)
+	Attributes func(id, revision int32)
+	Input      func(id, keys, held int32)
 }
 
 type Boot struct {

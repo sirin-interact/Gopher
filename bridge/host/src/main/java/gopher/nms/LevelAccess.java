@@ -16,6 +16,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ThreadLocalRandom;
+import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
@@ -39,6 +40,14 @@ public final class LevelAccess {
 
     static World world(Object level) {
         return (World) Official.get(level, "bukkitWorld");
+    }
+
+    public static long clock(Object level) {
+        return world(level).getFullTime();
+    }
+
+    public static long firstClock(Object level) {
+        return Bukkit.getWorlds().getFirst().getFullTime();
     }
 
     static Block block(Object level, Object position) {

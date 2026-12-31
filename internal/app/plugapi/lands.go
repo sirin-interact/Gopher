@@ -67,6 +67,7 @@ func (l Lands) WorldAdded(w *tick.Level) {
 		a.levels.Store(&levels)
 		a.countWrites(w)
 	}
+	a.reportCounts(w)
 	info := a.worldInfo(w)
 	if err := a.opt.Host().WorldAdded(info); err != nil {
 		a.log.Errorf("The plugins were not told about the world %s: %v", info.Name, err)
@@ -85,6 +86,7 @@ func (a *API) forgetWorld(w int32) {
 	levels := slices.Clone(*a.levels.Load())
 	levels[w] = nil
 	a.levels.Store(&levels)
+	a.clearCounts(w)
 	if err := a.opt.Host().WorldRemoved(w); err != nil {
 		a.log.Errorf("The plugins were not told that a world is gone: %v", err)
 	}

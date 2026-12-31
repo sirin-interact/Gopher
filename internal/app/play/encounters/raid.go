@@ -19,7 +19,6 @@ type raids struct {
 	next int32 // the last id
 	time int32
 	raw  *nbt.Compound // the file as it was read
-	used bool          // there has been a raid or a file
 }
 
 type raid struct {
@@ -29,7 +28,7 @@ type raid struct {
 	status    string
 
 	raw      *nbt.Compound // as it was read
-	groups   int32         // waves without the extra one, 0 before the first
+	groups   int32         // waves without the extra one
 	spawned  int32         // waves
 	cooldown int32         // ticks until the next wave, 0 while one fights
 	after    int32         // ticks since the last wave was beaten, and then since the end
@@ -38,29 +37,31 @@ type raid struct {
 	heroes   []entity.UUID
 
 	// The rest is found again after a restart.
-	why    Ending // it was stopped, "" when it has run its course
-	chosen bool   // a plugin has said how many waves there are
-	alive  []*entity.Entity
-	site   *geom.BlockPos // where the next wave comes
-	left   float32        // health of the living at the last look
-	share  float32        // of the health when somebody last came, got hurt or left
-	bar    bar
-	arena  arena
+	fresh   bool   // it waits for the tick after the end of its omen
+	why     Ending // it was stopped, "" when it has run its course
+	alive   []*entity.Entity
+	site    *geom.BlockPos // where the next wave comes
+	share   float32        // of the health before the last blow, or without those who have left since, or unweighed
+	counted int            // raiders at the last look, with those who left then
+	bar     bar
+	arena   arena
 }
 
 const (
 	raidReach  = 96  // blocks around the center that belong to a raid
 	raidLeash  = 112 // blocks from the center where raiders give up
 	raidKept   = 176 // blocks from the center to a player who keeps the raid going, about as far as land runs around players
-	raidSeen   = 32  // blocks to a player who keeps a raider outside of the village busy
-	raidDull   = 69  // looks in a row that find it alone until it gives up
-	raidFresh  = 800 // ticks far from all players after which a raider that may vanish joins no raid
+	raidDull   = 30  // looks in a row that find it alone until it gives up
+	raidFresh  = 800 // ticks far from all players after which a raider is alone, and joins no raid
 	raidThere  = 12  // blocks from its goal where a raider has come to it, a bit more than where it stops
 	raidLook   = 20  // ticks between two looks at the land and the raiders
-	raidPause  = 300 // ticks before a wave
+	raidPause  = 300 // ticks before the first wave
+	raidRest   = 301 // ticks between two waves
 	raidLasts  = 48000
 	raidCalm   = 40  // ticks without raiders after the last wave until the victory
+	raidCalls  = 16  // blocks around a raider from which it takes others along
 	raidCheers = 600 // ticks from the end of the fight to that of the raid
+	raidTells  = 20  // ticks from there until the bar tells who has won
 	raidWorst  = 5   // highest level
 
 	ongoing     = "ongoing"
@@ -76,7 +77,7 @@ const (
 
 func newRaid(id, level int32, center geom.BlockPos) *raid {
 	return &raid{
-		id: id, level: min(max(level, 1), raidWorst), center: center, status: ongoing, cooldown: raidPause, left: anyHealth,
+		id: id, level: min(max(level, 1), raidWorst), center: center, status: ongoing, cooldown: raidPause, share: unweighed,
 		bar: bar{color: raidRed, style: raidTenths}, arena: arena{at: center.Chunk()},
 	}
 }
@@ -95,7 +96,7 @@ func (s *Service) runRaids(l *land) {
 	if s.now%raidLook == 0 {
 		for _, r := range x.list {
 			if r.status == ongoing {
-				r.arena.hold(s, l, s.watched(l, block.Middle(r.center), raidKept))
+				s.holdRaid(l, r)
 			}
 		}
 		s.musterRaiders(l)
@@ -105,6 +106,14 @@ func (s *Service) runRaids(l *land) {
 	}
 	for _, r := range slices.Clone(x.list) {
 		s.runRaid(l, r)
+	}
+}
+
+// holdRaid keeps the land of a raid while a player is near. Without one the raid goes on as long as something else keeps it.
+func (s *Service) holdRaid(l *land, r *raid) {
+	near := s.watched(l, block.Middle(r.center), raidKept)
+	if r.arena.hold(s, l, near); !near {
+		r.arena.look(s, l)
 	}
 }
 
@@ -133,7 +142,7 @@ func (s *Service) alarmVillage(l *land, r *raid) {
 		what = entities.RaidWon
 	case r.status != ongoing || !r.arena.ready:
 		return
-	case len(r.alive) > 0:
+	case len(r.alive) > 0 && r.started: // those who join before the first wave alarm nobody
 		what = entities.WaveFights
 	}
 	for _, e := range s.near(l, block.Middle(r.center), raidReach, s.isVillager) {
@@ -152,20 +161,21 @@ func (s *Service) musterRaiders(l *land) {
 	for _, r := range l.raids.list { // keepRaiders has to see who has gone to another land
 		r.alive = slices.DeleteFunc(r.alive, func(e *entity.Entity) bool { return e.Removed != entity.ChangedWorld })
 	}
+	var free []*entity.Entity
 	for e := range l.ents.All() {
 		x := entities.RaiderOf(e)
 		if x == nil || entities.LivingOf(e).Dead() {
 			continue
 		}
 		if x.Raid == 0 {
-			if r := s.raidNear(l, under(e)); r != nil && r.arena.ready && x.Joins && entities.Alone(e) <= raidFresh {
-				s.joinRaid(e, r)
+			if joins(e) {
+				free = append(free, e)
 			}
 			continue
 		}
 		r := l.raids.find(x.Raid)
 		if r == nil {
-			s.discharge(e)
+			s.env.Entities().Unlist(e)
 			continue
 		}
 		if x.Wave > r.spawned {
@@ -174,10 +184,27 @@ func (s *Service) musterRaiders(l *land) {
 		s.enlist(e, r, x.Wave)
 		s.sendOn(l, e, r)
 		r.alive = append(r.alive, e)
-		if s.inVillage(l, under(e), 1) || len(s.people(l, e.Body.Pos, raidSeen)) > 0 {
-			x.Dull = 0
-		} else if r.arena.ready {
-			x.Dull++
+	}
+	for _, e := range free {
+		if r := s.raidNear(l, under(e)); r != nil && r.status == ongoing && r.arena.ready {
+			s.joinRaid(e, r)
+		}
+	}
+}
+
+// joins reports whether a raider belongs to no raid and would take part in one.
+func joins(e *entity.Entity) bool {
+	x := entities.RaiderOf(e)
+	return x != nil && x.Raid == 0 && x.Joins && !entities.LivingOf(e).Dead() && entities.Alone(e) <= raidFresh
+}
+
+// takeAlong lets raiders call the free ones around them, each at ticks of its own. So some join from outside of the raid.
+func (s *Service) takeAlong(l *land, r *raid) {
+	for _, e := range slices.Clone(r.alive) {
+		if (s.now+uint64(e.ID))%raidLook == 0 && s.lives(l, e) && !e.Logic.(*entities.Mob).Still {
+			for _, o := range s.near(l, e.Body.Pos, raidCalls, joins) {
+				s.joinRaid(o, r)
+			}
 		}
 	}
 }
@@ -187,22 +214,36 @@ func (s *Service) musterRaiders(l *land) {
 func (s *Service) keepRaiders(l *land, r *raid) {
 	r.alive = slices.DeleteFunc(r.alive, func(e *entity.Entity) bool {
 		id, _, ok := raidOf(e)
-		return !ok || id != r.id || entities.LivingOf(e).Dead() || e.Removed != entity.Alive && e.Removed != entity.ChangedWorld
+		if e.Removed == entity.ChangedWorld {
+			return false // the next look strikes it off, whatever the other land has made of it
+		}
+		return !ok || id != r.id || entities.LivingOf(e).Dead() || e.Removed != entity.Alive
 	})
 	if len(r.alive) == 0 && r.cooldown == 0 {
-		r.cooldown = raidPause
+		r.cooldown = raidRest
 	}
-	if s.now%raidLook == 0 {
+	if r.looks() {
+		n := len(r.alive)
+		if r.status == ongoing {
+			r.counted = n
+		}
 		r.alive = slices.DeleteFunc(r.alive, func(e *entity.Entity) bool {
-			here := s.here(l, e)
-			if here && apart(e.Body.Pos, block.Middle(r.center)) <= raidLeash && entities.RaiderOf(e).Dull < raidDull {
+			x, here := entities.RaiderOf(e), s.here(l, e)
+			if x.Dull++; entities.Alone(e) <= raidFresh || s.inVillage(l, under(e), 1) {
+				x.Dull = 0
+			}
+			if here && apart(e.Body.Pos, block.Middle(r.center)) <= raidLeash && x.Dull < raidDull {
 				return false
 			}
 			if here { // the land where the others are now looks after them
-				s.discharge(e)
+				s.env.Entities().Unlist(e)
 			}
+			r.total -= entities.LivingOf(e).Health
 			return true
 		})
+		if len(r.alive) < n {
+			r.share = unweighed
+		}
 	}
 	led := slices.ContainsFunc(r.alive, func(e *entity.Entity) bool { return entities.RaiderOf(e).Leads })
 	for _, e := range r.alive {
@@ -219,15 +260,27 @@ func (x *raids) find(id int32) *raid {
 }
 
 func (s *Service) runRaid(l *land, r *raid) {
+	if r.fresh {
+		r.fresh = false
+		return
+	}
 	if r.status == ongoing {
+		if r.arena.ready && r.arena.free == nil {
+			r.arena.look(s, l)
+		}
 		if !r.arena.ready {
 			r.bar.hide(s)
 			return
 		}
+		if r.ticks == 0 {
+			s.showRaid(l, r)
+		}
+		r.ticks++
 		s.followVillage(l, r)
 	}
 	s.keepRaiders(l, r)
 	if r.status == ongoing {
+		s.takeAlong(l, r)
 		s.moveRaid(l, r)
 	} else {
 		r.after++
@@ -241,13 +294,13 @@ func (s *Service) runRaid(l *land, r *raid) {
 
 func (s *Service) moveRaid(l *land, r *raid) {
 	difficulty := s.difficulty(l)
-	if r.ticks++; r.ticks >= raidLasts || difficulty == peaceful || !s.rule(l, "minecraft:raids") {
+	if r.ticks >= raidLasts || difficulty == peaceful || !s.rule(l, "minecraft:raids") {
 		if r.status, r.why = raidStopped, Peace; r.ticks >= raidLasts {
 			r.why = TooLong
 		}
 		return
 	}
-	if r.spawned == 0 && !r.chosen || r.groups <= 0 {
+	if r.groups <= 0 {
 		r.groups = raidGroups[difficulty]
 	}
 	switch {
@@ -261,14 +314,14 @@ func (s *Service) moveRaid(l *land, r *raid) {
 	}
 }
 
-// winRaid makes heroes of all who have killed a raider and are still there.
+// winRaid makes heroes of all who have killed a raider and are in this world, however far away.
 func (s *Service) winRaid(l *land, r *raid) {
 	r.status, r.after = raidWon, 0
 	var heroes []*entities.Player
 	for _, id := range r.heroes {
 		players := s.env.Entities().Players()
 		i := slices.IndexFunc(players, func(p *entities.Player) bool { return p.UUID == id })
-		if i >= 0 && players[i].Mode != entities.Spectator {
+		if i >= 0 && players[i].Mode != entities.Spectator && s.env.Entities().Level(players[i].Entity) == l.Level {
 			s.honor(players[i], r.level)
 			heroes = append(heroes, players[i])
 		}
@@ -304,84 +357,137 @@ func (s *Service) closeRaids(l *land) {
 	}
 }
 
+// looks reports whether this is a tick in which raiders are struck off, the title is told and the bar comes and goes with players.
+func (r *raid) looks() bool {
+	if r.status == ongoing {
+		return r.ticks%raidLook == 0
+	}
+	return r.after%raidLook == 0
+}
+
 func (s *Service) showRaid(l *land, r *raid) {
-	title, value := translate("event.minecraft.raid"), float32(0)
+	title, value := raidersLeft(translate("event.minecraft.raid"), r.counted), r.bar.value
 	switch {
+	case r.status != ongoing && r.after < raidTells:
 	case r.status == raidWon:
 		title = translate("event.minecraft.raid.victory.full")
 	case r.status == raidLost:
 		title = translate("event.minecraft.raid.defeat.full")
 	case len(r.alive) > 0:
-		title, value = raidersLeft(title, len(r.alive)), r.health()
+		if r.share == unweighed {
+			r.weigh(nil)
+		}
+		value = r.share
 	case r.spawned < r.waves():
 		value = float32(raidPause-r.cooldown) / raidPause
+	default:
+		value = 0
 	}
-	r.bar.show(s, l, block.Middle(r.center), raidReach, raidReach, title, value)
+	looks, middle := r.looks(), block.Middle(r.center)
+	r.bar.showTo(s, title, value, func(p *entities.Player, has bool) bool {
+		if !looks {
+			return has
+		}
+		return s.env.Entities().Level(p.Entity) == l.Level && apart(p.Body.Pos, middle) < raidReach
+	})
 }
 
-// anyHealth is more than a wave can have, for a share that has to be found out.
-const anyHealth = math.MaxFloat32
+const unweighed = -1
 
-// health returns the share that a wave still has. It does not follow those who heal before somebody gets hurt again.
-func (r *raid) health() float32 {
+// weigh finds out which share of its health a wave has without one of them.
+func (r *raid) weigh(gone *entity.Entity) {
+	if r.share = unweighed; len(r.alive) == 0 {
+		return
+	}
 	var left float32
 	for _, e := range r.alive {
-		left += entities.LivingOf(e).Health
+		if e != gone {
+			left += entities.LivingOf(e).Health
+		}
 	}
 	if r.total <= 0 {
-		r.total = left
+		r.total = max(left, 1)
 	}
-	if left < r.left {
-		r.share = left / r.total
-	}
-	r.left = left
-	return r.share
+	r.share = left / r.total
 }
 
 const raidersFew = 2 // so many are counted in the title
 
 // raidersLeft is the title of a raid with so many raiders.
 func raidersLeft(title text.Text, n int) text.Text {
-	if n <= raidersFew {
+	if n > 0 && n <= raidersFew {
 		left := translate("event.minecraft.raid.raiders_remaining", strconv.Itoa(n))
 		title.Value.(*nbt.Compound).Put("extra", nbt.NewList(nbt.CompoundKind, nbt.NewCompound().Put("text", " - "), left.Value))
 	}
 	return title
 }
 
-// raidNear returns the closest raid around a place that is not over yet, or nil.
+// raidNear returns the closest raid around a place, also one that has just been won or lost, or nil.
 func (s *Service) raidNear(l *land, at geom.BlockPos) (found *raid) {
 	closest := math.Inf(1)
 	for _, r := range l.raids.list {
-		if d := apart(block.Middle(r.center), block.Middle(at)); r.status == ongoing && d < min(raidReach, closest) {
+		if d := apart(block.Middle(r.center), block.Middle(at)); d < min(raidReach, closest) {
 			found, closest = r, d
 		}
 	}
 	return found
 }
 
+// raided reports whether a being is close to a raid.
+func (s *Service) raided(e *entity.Entity) bool {
+	l := s.landWith(e)
+	return l != nil && s.raidNear(l, under(e)) != nil
+}
+
 // beginRaid lets a raid come over the village around a place, where none may be going on.
 func (s *Service) beginRaid(l *land, p *entities.Player, at geom.BlockPos, level int32) {
 	x := &l.raids
-	x.next, x.used = x.next+1, true
+	x.next++
 	r := newRaid(x.next, level, s.villageMiddle(l, at))
+	r.groups, r.fresh = raidGroups[s.difficulty(l)], true
 	if !s.herald.Raiding(l.Level, r.report(), p) || s.landOf(l.Level) != l {
 		return
 	}
 	x.list = append(x.list, r)
+	s.holdRaid(l, r)
 	s.env.Count(p, "minecraft:raid_trigger")
 }
 
-// raiderDied is called for beings of a raid after nobody objected to their death.
-func (s *Service) raiderDied(l *land, e *entity.Entity) {
-	id, _, ok := raidOf(e)
-	r := l.raids.find(id)
-	if !ok || r == nil || r.status != ongoing {
+// raiderHurt is called for beings of a raid before they lose health, which the bar shows with the next blow.
+func (s *Service) raiderHurt(l *land, e *entity.Entity) {
+	if r := l.raidOf(e); r != nil {
+		s.weighRaid(l, r, nil)
+	}
+}
+
+// raiderDied is called for beings of a raid after nobody objected to their death. Only who struck the last blow may become a hero.
+func (s *Service) raiderDied(l *land, e, by *entity.Entity) {
+	r := l.raidOf(e)
+	if r == nil {
 		return
 	}
-	if p := s.env.Entities().PlayerByID(entities.LivingOf(e).Attacker()); p != nil && !slices.Contains(r.heroes, p.UUID) {
+	s.weighRaid(l, r, e)
+	if by == nil {
+		return
+	}
+	if p, ok := by.Logic.(*entities.Player); ok && !slices.Contains(r.heroes, p.UUID) {
 		r.heroes = append(r.heroes, p.UUID)
 	}
+}
+
+func (s *Service) weighRaid(l *land, r *raid, gone *entity.Entity) {
+	if r.weigh(gone); r.arena.ready {
+		s.showRaid(l, r)
+	}
+}
+
+// raidOf returns the raid that a being fights in, or nil when it is over.
+func (l *land) raidOf(e *entity.Entity) *raid {
+	id, _, _ := raidOf(e)
+	if r := l.raids.find(id); id != 0 && r != nil && r.status == ongoing {
+		return r
+	}
+	return nil
 }
 
 // raidOf returns the raid that a being takes part in.
@@ -406,7 +512,7 @@ func (s *Service) joinRaid(e *entity.Entity, r *raid) {
 	s.enlist(e, r, r.spawned)
 	r.alive = append(r.alive, e)
 	r.total += entities.LivingOf(e).Health
-	r.left = anyHealth
+	r.share = unweighed
 }
 
 // sendOn lets a raider that has come to its goal and sees nobody look for one of the villagers that are left.

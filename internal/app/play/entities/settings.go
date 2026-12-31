@@ -30,7 +30,7 @@ type Settings struct {
 
 	Hunger Hunger
 
-	VoidDamage float32
+	VoidDamage float32  // 0 for none
 	VoidDepth  float64  // blocks below the level where it begins
 	Ceiling    *float64 // height from which on there is void too, nil for none
 	NoVoid     bool     // nothing ends there
@@ -362,7 +362,7 @@ func (r *room) void(y float64) bool {
 // Void returns the damage that a height does because it is too far outside of a level, for beings that somebody else moves.
 func (s *Entities) Void(l *tick.Level, y float64) (damage float32, ok bool) {
 	r := s.rooms[l.Index]
-	return r.set.VoidDamage, r.void(y)
+	return r.set.VoidDamage, r.set.VoidDamage > 0 && r.void(y)
 }
 
 func (r *room) itemLife(item registry.ID) int32 {
@@ -383,7 +383,7 @@ func (s *Entities) absorb(r *room, at geom.Vec3) (points int32) {
 	}
 	var near []*entity.Entity
 	r.ents.InBox(entity.Grow(geom.AABB{Min: at, Max: at}, reach, reach, reach), func(x *entity.Entity) bool {
-		if o, ok := x.Logic.(*Orb); ok && int64(points)+int64(o.Value)*int64(o.Count) <= int64(r.mostInOrb()) {
+		if o, ok := x.Logic.(*Orb); ok && o.Value > 0 && o.Count > 0 && int64(points)+int64(o.Value)*int64(o.Count) <= int64(r.mostInOrb()) {
 			points += o.Value * o.Count
 			near = append(near, x)
 		}

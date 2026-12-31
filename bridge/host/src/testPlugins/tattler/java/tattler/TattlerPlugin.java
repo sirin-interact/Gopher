@@ -26,8 +26,13 @@ import org.bukkit.event.Cancellable;
 import org.bukkit.event.Event;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.generator.structure.Structure;
+import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.InventoryView;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.MerchantRecipe;
 import org.bukkit.plugin.java.JavaPlugin;
+import org.bukkit.potion.PotionEffectType;
 
 /** Says all that single events have to say, refuses some on demand, and calls the setters of others. */
 public final class TattlerPlugin extends JavaPlugin implements Listener {
@@ -42,7 +47,28 @@ public final class TattlerPlugin extends JavaPlugin implements Listener {
             "com.destroystokyo.paper.event.entity.WitchConsumePotionEvent",
             "com.destroystokyo.paper.event.entity.WitchReadyPotionEvent",
             "com.destroystokyo.paper.event.entity.WitchThrowPotionEvent",
-            "io.papermc.paper.event.entity.PufferFishStateChangeEvent");
+            "io.papermc.paper.event.entity.PufferFishStateChangeEvent",
+            "io.papermc.paper.event.block.BellRevealRaiderEvent",
+            "io.papermc.paper.event.block.DragonEggFormEvent",
+            "io.papermc.paper.event.entity.ElderGuardianAppearanceEvent",
+            "io.papermc.paper.event.entity.EntityConstructEvent",
+            "io.papermc.paper.event.entity.EntityFertilizeEggEvent",
+            "io.papermc.paper.event.entity.EntityToggleSitEvent",
+            "io.papermc.paper.event.entity.FishHookStateChangeEvent",
+            "io.papermc.paper.event.entity.ItemTransportingEntitySortEvent",
+            "io.papermc.paper.event.entity.ShulkerDuplicateEvent",
+            "io.papermc.paper.event.entity.SulfurCubeSwallowItemEvent",
+            "io.papermc.paper.event.entity.TameableDeathMessageEvent",
+            "io.papermc.paper.event.entity.EntityDamageItemEvent",
+            "io.papermc.paper.event.entity.EntityEffectTickEvent",
+            "io.papermc.paper.event.entity.WaterBottleSplashEvent",
+            "io.papermc.paper.event.entity.EntityLandEvent",
+            "io.papermc.paper.event.entity.EntityCollideWithEntityEvent",
+            "io.papermc.paper.event.inventory.TradeResultUpdateEvent",
+            "io.papermc.paper.event.connection.configuration.PlayerCodeOfConductSendEvent",
+            "io.papermc.paper.event.entity.EntityPotentSulfurLaunchEvent",
+            "io.papermc.paper.event.world.StructuresLocateEvent",
+            "org.bukkit.event.block.BellResonateEvent");
     /** What every event has. */
     private static final Set<String> USUAL = Set.of("getHandlers", "getHandlerList", "getEventName", "getEntityType", "isCancelled",
             "isAsynchronous", "callEvent");
@@ -121,6 +147,10 @@ public final class TattlerPlugin extends JavaPlugin implements Listener {
             case Block block -> block.getType().name();
             case BlockState state -> state.getType().name();
             case ItemStack stack -> stack.getType().name() + 'x' + stack.getAmount();
+            case Inventory inventory -> inventory.getType().name();
+            case PotionEffectType effect -> effect.getKey().getKey();
+            case MerchantRecipe offer -> "an offer of " + word(offer.getResult());
+            case InventoryView view -> view.getType().name();
             case Component text -> PlainTextComponentSerializer.plainText().serialize(text);
             case Collection<?> list -> list.stream().map(TattlerPlugin::word).sorted().toList().toString();
             case Enum<?> name -> name.name();
@@ -160,6 +190,12 @@ public final class TattlerPlugin extends JavaPlugin implements Listener {
                 changes.remove(arguments[1]);
             }
             case "change" -> changes.put(arguments[1], new String[] {arguments[2], arguments[3]});
+            case "locate" -> {
+                Location at = getServer().getOnlinePlayers().iterator().next().getLocation();
+                var found = at.getWorld().locateNearestStructure(at, Structure.IGLOO, 7, true);
+                getLogger().info("Found " + (found == null ? "nothing" : "something"));
+                return true;
+            }
             default -> {
                 return false;
             }

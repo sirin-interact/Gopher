@@ -1,6 +1,8 @@
 package frame
 
 import (
+	"bytes"
+	"slices"
 	"sync"
 
 	"github.com/klauspost/compress/zlib"
@@ -10,7 +12,8 @@ import (
 
 // Encoder turns packets into frames. It is safe for concurrent use.
 type Encoder struct {
-	pool sync.Pool
+	pool  sync.Pool
+	reuse *compressedFrames
 }
 
 type deflater struct {
@@ -37,7 +40,7 @@ func NewEncoder(level int) (*Encoder, error) {
 	if err != nil {
 		return nil, err
 	}
-	e := &Encoder{}
+	e := &Encoder{reuse: newCompressedFrames()}
 	e.pool.New = func() any {
 		d, _ := newDeflater(level)
 		return d
@@ -51,9 +54,37 @@ func (e *Encoder) Append(dst, packet []byte, threshold int) ([]byte, error) {
 	if threshold < 0 || len(packet) < threshold {
 		return appendPlain(dst, packet, threshold)
 	}
-	d := e.pool.Get().(*deflater)
-	defer e.pool.Put(d)
-	return d.append(dst, packet)
+	return e.reuse.append(dst, packet, nil, &e.pool)
+}
+
+// A worker owns its deflater. Other writers borrow one only on a miss.
+func (c *compressedFrames) append(dst, packet []byte, d *deflater, pool *sync.Pool) ([]byte, error) {
+	hit, slot := c.lookup(packet)
+	if hit != nil {
+		return append(dst, hit...), nil
+	}
+	if d == nil {
+		d = pool.Get().(*deflater)
+		defer pool.Put(d)
+	}
+	// Appending may overwrite the input when both share storage.
+	if slot != nil {
+		packet = bytes.Clone(packet)
+	}
+	start := len(dst)
+	b, err := d.append(dst, packet)
+	if err == nil && slot != nil {
+		slot.remember(packet, b[start:])
+	}
+	return b, err
+}
+
+// Reserve a whole frame, including its length, before writing any of it.
+func reserve(dst []byte, n int) []byte {
+	if cap(dst) == 0 {
+		return make([]byte, 0, n)
+	}
+	return slices.Grow(dst, n)
 }
 
 func appendPlain(dst, packet []byte, threshold int) ([]byte, error) {
@@ -64,11 +95,27 @@ func appendPlain(dst, packet []byte, threshold int) ([]byte, error) {
 	if len(packet) == 0 || size > MaxFrame {
 		return dst, ErrLength
 	}
-	dst = wire.AppendVarInt(dst, int32(size))
-	if threshold >= 0 {
-		dst = append(dst, 0)
+	header := 1
+	if size >= 0x80 {
+		header = wire.VarIntSize(int32(size))
 	}
-	return append(dst, packet...), nil
+	n := header + size
+	if cap(dst)-len(dst) < n {
+		dst = reserve(dst, n)
+	}
+	start := len(dst)
+	framed := dst[:start+n]
+	// The packet may share storage with dst. Move it before writing the prefix.
+	copy(framed[len(framed)-len(packet):], packet)
+	if header == 1 {
+		framed[start] = byte(size)
+	} else {
+		wire.AppendVarInt(dst, int32(size))
+	}
+	if threshold >= 0 {
+		framed[start+header] = 0
+	}
+	return framed, nil
 }
 
 func (d *deflater) append(dst, packet []byte) ([]byte, error) {
@@ -88,6 +135,7 @@ func (d *deflater) append(dst, packet []byte) ([]byte, error) {
 	if total > MaxFrame {
 		return dst, ErrLength
 	}
+	dst = reserve(dst, wire.VarIntSize(int32(total))+total)
 	dst = wire.AppendVarInt(dst, int32(total))
 	dst = wire.AppendVarInt(dst, size)
 	return append(dst, d.out.b...), nil

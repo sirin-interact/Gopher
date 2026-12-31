@@ -39,17 +39,29 @@ func TestPlayers(t *testing.T) {
 		if err := core.PlayerSetInvAll(c.id, stacks); err != nil {
 			t.Error(err)
 		}
-		if all, _ := core.PlayerInvAll(c.id); len(all) != 41 || !slices.Equal(all[:2], stacks) || !all[2].Empty() {
+		if all, _ := core.PlayerInvAll(c.id); len(all) != 43 || !slices.Equal(all[:2], stacks) || !all[2].Empty() {
 			t.Errorf("content %v", all)
 		}
 		if it, _ := core.PlayerInvItem(c.id, -1); it != r.stones(1) {
 			t.Errorf("the selected slot holds %v", it)
 		}
-		_, err = core.PlayerInvItem(c.id, 41)
-		r.wantErr("slot 41", err, ErrArgument)
+		_, err = core.PlayerInvItem(c.id, 43)
+		r.wantErr("slot 43", err, ErrArgument)
 		changes, err := core.PlayerInvChanges(c.id, 0)
 		if err != nil || changes.Revision < 1 {
 			t.Errorf("inventory revision %d, %v", changes.Revision, err)
+		}
+		if err := core.PlayerSetInvItem(c.id, 42, r.stones(2)); err != nil {
+			t.Fatal(err)
+		}
+		if list, err := core.PlayerInvAll(c.id); err != nil || len(list) != 43 || list[42] != r.stones(2) {
+			t.Errorf("changed the last slot: %+v, %v", list, err)
+		}
+		if err := core.PlayerSetInvAll(c.id, stacks); err != nil {
+			t.Fatal(err)
+		}
+		if last, err := core.PlayerInvItem(c.id, 42); err != nil || !last.Empty() {
+			t.Errorf("the last slot after a shorter list: %v, %v", last, err)
 		}
 		_, err = core.PlayerInvChanges(c.id, -1)
 		r.wantErr("inventory revision", err, ErrArgument)
@@ -106,6 +118,83 @@ func TestPlayers(t *testing.T) {
 		if n, err := core.PlayerStat(c.id, "minecraft:mined", "minecraft:stone"); n != 7 || err != nil {
 			t.Errorf("statistics: %d, %v", n, err)
 		}
+	})
+}
+
+func TestPlayerPlacesInRequestOrder(t *testing.T) {
+	r := newRig(t)
+	a, b := r.join("Steve"), r.join("Alex")
+	r.do(func() {
+		core := r.api.Core()
+		for _, at := range []Loc{{X: 1, Y: 5, Z: 4, Yaw: 90}, {W: 1, X: -2, Y: 7, Pitch: -10}} {
+			if ok, err := core.EntityTeleport(a.id, at, "PLUGIN", 0); !ok || err != nil {
+				t.Fatalf("teleport: %v, %v", ok, err)
+			}
+			ids := []int32{b.id, -1, a.id, b.id}
+			rows, err := core.ServerPlayerPlaces(ids)
+			if err != nil || len(rows) != len(ids) {
+				t.Fatalf("read %d players: %v", len(rows), err)
+			}
+			for i, id := range ids {
+				if id < 0 {
+					if rows[i].W != -1 {
+						t.Errorf("world of missing player: %d", rows[i].W)
+					}
+					continue
+				}
+				if want, err := core.EntityLoc(id); err != nil || rows[i] != want {
+					t.Errorf("place %d: got %+v, want %+v, %v", i, rows[i], want, err)
+				}
+			}
+		}
+		if rows, err := core.ServerPlayerPlaces(make([]int32, 128)); err != nil || len(rows) != 128 {
+			t.Errorf("full batch: %d, %v", len(rows), err)
+		}
+		_, err := core.ServerPlayerPlaces(make([]int32, 129))
+		r.wantErr("too many players", err, ErrArgument)
+	})
+}
+
+func TestPlayerNumbersInRequestOrder(t *testing.T) {
+	r := newRig(t)
+	alice, bob := r.join("Alice"), r.join("Bob")
+	r.do(func() {
+		core := r.api.Core()
+		p := r.people[entity.ID(bob.id)].body
+		p.Keys, p.Held, p.Health, p.Food.Level = 93, 3, 8.75, 12
+		ids := []int32{bob.id, -1, alice.id, bob.id}
+		for range 2 {
+			rows, err := core.ServerPlayerNumbers(ids)
+			if err != nil || len(rows) != len(ids) {
+				t.Fatalf("read %d players: %v", len(rows), err)
+			}
+			for i, row := range rows {
+				if row.ID != ids[i] {
+					t.Fatalf("row %d: got %d, want %d", i, row.ID, ids[i])
+				}
+				if row.ID < 0 {
+					continue
+				}
+				for n, got := range map[Num]float64{
+					NumFlags: float64(row.Flags), NumHealth: float64(row.Health), NumFood: float64(row.Food),
+					NumMode: float64(row.Mode), NumHeldSlot: float64(row.Held), NumInputKeys: float64(row.Keys),
+					NumAttackCooldown: float64(row.Cooldown),
+				} {
+					want, err := core.EntityGetNumber(row.ID, uint16(n))
+					if err != nil || got != want {
+						t.Errorf("row %d number %d: got %v, want %v, %v", i, n, got, want, err)
+					}
+				}
+			}
+			p.Abilities.Flying = !p.Abilities.Flying
+			p.Food.Level++
+		}
+		rows, err := core.ServerPlayerNumbers(make([]int32, 128))
+		if err != nil || len(rows) != 128 {
+			t.Errorf("full batch: %d, %v", len(rows), err)
+		}
+		_, err = core.ServerPlayerNumbers(make([]int32, 129))
+		r.wantErr("too many players", err, ErrArgument)
 	})
 }
 

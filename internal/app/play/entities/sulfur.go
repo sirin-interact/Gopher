@@ -171,9 +171,15 @@ func (all *sulfurTraits) of(d *registry.Data, st item.Stack) *sulfurTrait {
 }
 
 const (
-	sulfurPunch = 0.125 // share that each level of an enchantment adds to a launch
-	sulfurTilts = 0.8   // of the angle to who hits it
-	sulfurTurns = 1.6   // times the angle by which somebody aims past the middle
+	sulfurPunch = 0.125  // share that each level of an enchantment adds to a launch
+	sulfurTilts = 0.8    // of the angle to who hits it
+	sulfurTurns = 1.6    // times the angle by which somebody aims past the middle
+	sulfurCore  = 0.0625 // share of its height at which it explodes
+
+	sulfurLift  = 0.04 // speed up for each block that a floating cube is too deep
+	sulfurDraft = 0.2  // share of its height that is below the surface when it floats
+	sulfurSway  = 0.2  // blocks by which it bobs up and down
+	sulfurBobs  = 0.4  // of a full circle's 2 pi in each tick
 
 	sulfurImmune key.Key = "minecraft:sulfur_cube_with_block_immune_to"
 )
@@ -270,7 +276,6 @@ func (s *Entities) sulfurLights(e *entity.Entity, x *SulfurCube, fuse int32) boo
 	}
 	x.Fuse, x.most = fuse, fuse
 	x.show(s, e)
-	s.emit(e, "TNT_PRIME")
 	s.play(e, "minecraft:entity.tnt.primed", sulfurLoud*sulfurLarge, s.voice(), true)
 	return true
 }
@@ -296,7 +301,11 @@ func sulfurExplodes(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 		return
 	}
 	if s.env.Blasts != nil {
-		s.env.Blasts.Explode(l, Blast{At: e.Body.Pos, Power: power, Fire: fire, Spares: !s.rule(l, "minecraft:mob_griefing"), Source: e})
+		at := e.Body.Pos
+		at.Y += float64(e.Body.Size.Height) * sulfurCore
+		s.env.Blasts.Explode(l, Blast{
+			At: at, Power: power, Fire: fire, Spares: !s.rule(l, "minecraft:mob_griefing"), Decay: "minecraft:tnt_explosion_drop_decay", Source: e,
+		})
 	}
 	if alive(e) {
 		s.exitAs(e, entity.Killed, Exploded)
@@ -306,8 +315,12 @@ func sulfurExplodes(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 // sulfurRolls moves a cube with a block, which is a ball.
 func sulfurRolls(t *thought, g gait) bool {
 	x, m, b := t.m.Nature.(*SulfurCube), t.m, t.b
-	if x.trait == nil || m.fluids.Water > 0 || m.fluids.Lava > 0 || m.Effect(t.w.s.known.lift) > 0 || m.Effect(t.w.s.known.softFall) > 0 {
-		return t.stride(g, &t.drift)
+	if deep := max(m.fluids.Water, m.fluids.Lava); x.trait == nil || deep > 0 || m.Effect(t.w.s.known.lift) > 0 || m.Effect(t.w.s.known.softFall) > 0 {
+		ok := t.stride(g, &t.drift)
+		if ok && deep > 0 && x.trait != nil && x.trait.floats {
+			b.Vel.Y += sulfurLift * max(deep-sulfurDraft*float64(b.Size.Height)+sulfurSway*math.Sin(sulfurBobs*float64(t.e.Age+1)), 0)
+		}
+		return ok
 	}
 	able := m.power(&t.w.s.known)
 	gravity := able.gravity
@@ -325,13 +338,10 @@ func sulfurRolls(t *thought, g gait) bool {
 		b.Vel.Y = max(b.Vel.Y, -climbRate)
 	}
 	traits := entity.Traits{
-		Stance: t.w.s.feet(t.e, &m.Living), Gravity: gravity, Drag: float32(drag), Step: float32(able.step), Bounce: m.Value(x.all.bounces), Living: true,
+		Stance: t.w.s.feet(t.e, &m.Living), Gravity: gravity, Drag: float32(drag), Bounce: m.Value(x.all.bounces), Living: true,
 	}
 	if !t.step(&t.drift, &traits, false) {
 		return false
-	}
-	if m.ground.Y && b.Vel.Y > 0 {
-		t.plan(deed{do: sulfurCries, name: "bounce"})
 	}
 	b.Vel.Y -= gravity
 	b.Vel = overlay(b.Vel, aside, drag, aside)
@@ -348,7 +358,6 @@ func sulfurSounds(s *Entities, e *entity.Entity, _ *Mob, d *deed) { s.play(e, d.
 // sulfurActs is what a cube does with its block in each tick.
 func (t *thought) sulfurActs(x *SulfurCube) {
 	trait, b := x.trait, t.b
-	t.gait.jump = trait.floats && swimming(t)
 	if x.Fuse >= 0 {
 		if x.Fuse = max(x.Fuse-1, 0); x.Fuse == 0 {
 			t.plan(deed{do: sulfurExplodes})

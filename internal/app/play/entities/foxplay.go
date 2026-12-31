@@ -63,8 +63,8 @@ func foxLives(t *thought) {
 		if !t.odd() {
 			x.bits = x.held // it may have been loaded in a pose that nothing keeps it in
 		}
-		if x.flags() != x.shown {
-			t.plan(deed{do: showsItself})
+		if x.flags() != x.shown || x.bits&foxSits != 0 != x.seat.wants {
+			t.plan(deed{do: foxShows})
 		}
 	}
 	x.eats(t)
@@ -84,8 +84,12 @@ func foxAdopts(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	if x.bits = uint8(now) &^ foxDefence; x.shown&^x.bits&(foxSleeps|foxSits) != 0 {
 		x.wary = foxWary
 	}
-	x.held = 0
+	x.held, x.seat = 0, seat{x.bits&foxSits != 0, x.bits&foxSits != 0}
 	x.show(s, e)
+}
+
+func foxShows(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
+	s.settles(e, m, foxOf(m).bits&foxSits != 0)
 }
 
 func foxScreeches(s *Entities, e *entity.Entity, _ *Mob, _ *deed) {
@@ -100,7 +104,7 @@ func foxIdles(t *thought) bool {
 }
 
 func foxDrowsy(t *thought) bool {
-	return t.w.room.Dim.SkyLight && t.w.room.darkness < sunset && foxIdles(t)
+	return t.w.room.sunny && foxIdles(t)
 }
 
 // foxNaps lets a fox sleep by day where it does not see the sky and nobody is around whom it minds.

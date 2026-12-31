@@ -75,7 +75,13 @@ func (b beings) Hurting(e *entity.Entity, h *entities.Hit) bool {
 		m.struck, m.by = true, h.By
 		return true
 	}
-	return next.Hurting(e, h)
+	if !next.Hurting(e, h) {
+		return false
+	}
+	if _, _, raids := raidOf(e); raids && !h.Refused {
+		s.raiderHurt(l, e)
+	}
+	return true
 }
 
 func (b beings) Dying(e *entity.Entity, d *entities.Death) bool {
@@ -100,7 +106,7 @@ func (b beings) Dying(e *entity.Entity, d *entities.Death) bool {
 		return false
 	}
 	if raids {
-		s.raiderDied(l, e)
+		s.raiderDied(l, e, d.Source.By)
 	}
 	s.leaveRose(l, e)
 	return true

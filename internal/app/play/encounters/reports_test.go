@@ -10,6 +10,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
@@ -27,6 +28,8 @@ func (r *recorder) Phasing(e *entity.Entity, was uint8, now *uint8) bool {
 type crier struct {
 	calls  []string
 	refuse bool
+	more   []*entity.Entity // that a bell shows
+	legacy registry.State   // instead of the egg of a dragon
 }
 
 func (c *crier) note(what string, r Raid, more ...any) {
@@ -47,6 +50,24 @@ func (c *crier) Decided(_ *tick.Level, r Raid, heroes []*entities.Player) {
 }
 
 func (c *crier) Ended(_ *tick.Level, r Raid, why Ending) { c.note("ended", r, why) }
+
+func (c *crier) Resonating(_ *tick.Level, _ geom.BlockPos, raiders []*entity.Entity) []*entity.Entity {
+	c.calls = append(c.calls, fmt.Sprint("resonating ", len(raiders)))
+	return append(raiders, c.more...)
+}
+
+func (c *crier) Revealing(_ *tick.Level, _ geom.BlockPos, _ *entity.Entity) bool {
+	c.calls = append(c.calls, "revealing")
+	return !c.refuse
+}
+
+func (c *crier) Bequeathing(_ *tick.Level, _ geom.BlockPos, egg *registry.State, leaves bool) bool {
+	c.calls = append(c.calls, fmt.Sprint("bequeathing ", leaves))
+	if c.legacy != 0 {
+		*egg = c.legacy
+	}
+	return leaves != c.refuse
+}
 
 func TestOthersHearOfRaids(t *testing.T) {
 	eachVersion(t, func(b *lab) {

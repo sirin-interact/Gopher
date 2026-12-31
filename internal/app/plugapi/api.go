@@ -281,6 +281,7 @@ type API struct {
 	lastReading  int64
 	motd         *string // that a plugin has set
 
+	counts    countReports
 	revisions revisions
 	section   section
 	wanted    [world.Volume]uint16 // buffer for edits

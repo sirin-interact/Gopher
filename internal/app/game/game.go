@@ -59,6 +59,8 @@ type World struct {
 	WideSearch bool
 	// FlatBedrock makes a single layer of it in new chunks.
 	FlatBedrock bool
+	// TreeSnow lets snow lie on all trees of new chunks and below them, also where they reach over from the chunk beside.
+	TreeSnow bool
 	// TeamNames lets names in chat look as the team of the player says.
 	TeamNames bool
 	// Radius is where the world ends at the latest, in blocks from its middle. 0 stands for what the game allows.

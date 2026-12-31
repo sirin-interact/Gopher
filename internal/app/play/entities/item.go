@@ -253,7 +253,7 @@ func (w *worker) step(e *entity.Entity, n *itemMotion, gravity float64) (f felt,
 	speed := b.Vel
 	var c entity.Contact
 	inner := entity.Grow(b.Box(), -boxMargin, -boxMargin, -boxMargin)
-	stuck := w.room.ends.Reaches(inner) || w.space.Stuck(inner, entity.Stance{})
+	stuck := w.room.ends.Reaches(inner) || w.space.Stuck(inner, entity.Stance{}) || w.space.Caught(inner, e)
 	if stuck {
 		w.escape(e, b)
 		b.Pos = plus(b.Pos, b.Vel)
@@ -403,7 +403,7 @@ func (s *Entities) scattered() geom.Vec3 {
 // Throw lets a player drop a stack that was taken out of its inventory already. It returns false when a plugin refuses: the
 // player gets the stack back then, as far as it has room.
 func (s *Entities) Throw(p *Player, st item.Stack) bool {
-	if st.Count <= 0 {
+	if st.Count <= 0 || s.quits(p) {
 		return false
 	}
 	e := s.throwItem(p.Entity, st)

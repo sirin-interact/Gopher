@@ -39,6 +39,8 @@ func newAsync(s *session) *async {
 	a := &async{waiting: map[uint32]*answer{}}
 	a.open(s, ring.AsyncChannel, s.doors[ring.AsyncChannel])
 	a.args.Table, a.res.Table = s.table, s.table
+	// Plugins often send identical chat to a whole audience, one recipient at a time.
+	a.args.ReuseText()
 	a.requests.New = func() any {
 		r := &request{a: a}
 		r.args.Table, r.res.Table = s.table, s.table

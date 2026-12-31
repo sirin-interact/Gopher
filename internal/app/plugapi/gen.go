@@ -132,6 +132,27 @@ type InventoryChanges struct {
 	Slots    int64
 }
 
+type SlotContent struct {
+	Revision int64
+	Stack    item.Stack
+}
+
+type PlayerNumbers struct {
+	ID       int32
+	Flags    uint32
+	Health   float32
+	Food     int32
+	Mode     uint8
+	Held     uint8
+	Keys     uint8
+	Cooldown float32
+}
+
+type PlayerAttribute struct {
+	ID    int32
+	State AttrState
+}
+
 type InvInfo struct {
 	Kind   string
 	Size   int32
@@ -161,6 +182,11 @@ type Border struct {
 	Buffer   float64
 	Warn     int32
 	WarnTime int32
+}
+
+type WorldCounts struct {
+	Entities int32
+	Chunks   int32
 }
 
 type AttrState struct {
@@ -492,9 +518,11 @@ const (
 	NumFlightFall
 	NumInputKeys
 	NumJumping
+	NumArrowCooldown
+	NumStingerCooldown
 )
 
-var namesNum = [...]string{"flags", "health", "maxHealth", "absorption", "air", "maxAir", "fire", "frozen", "fallen", "age", "immuneFor", "maxImmuneFor", "lastDamage", "portalCooldown", "width", "height", "eyeHeight", "headYaw", "bodyYaw", "pose", "vehicle", "killer", "target", "leashHolder", "arrows", "stingers", "hurtFor", "usedFor", "useLeft", "breedingAge", "inLove", "pickupDelay", "experience", "fuse", "yield", "food", "saturation", "exhaustion", "mode", "previousMode", "level", "levelBar", "totalExperience", "heldSlot", "sleptFor", "attackCooldown", "flySpeed", "walkSpeed", "ping", "viewDistance", "simulationDistance", "spectated", "deathAge", "flightFall", "inputKeys", "jumping"}
+var namesNum = [...]string{"flags", "health", "maxHealth", "absorption", "air", "maxAir", "fire", "frozen", "fallen", "age", "immuneFor", "maxImmuneFor", "lastDamage", "portalCooldown", "width", "height", "eyeHeight", "headYaw", "bodyYaw", "pose", "vehicle", "killer", "target", "leashHolder", "arrows", "stingers", "hurtFor", "usedFor", "useLeft", "breedingAge", "inLove", "pickupDelay", "experience", "fuse", "yield", "food", "saturation", "exhaustion", "mode", "previousMode", "level", "levelBar", "totalExperience", "heldSlot", "sleptFor", "attackCooldown", "flySpeed", "walkSpeed", "ping", "viewDistance", "simulationDistance", "spectated", "deathAge", "flightFall", "inputKeys", "jumping", "arrowCooldown", "stingerCooldown"}
 
 func (v Num) String() string {
 	if int(v) < len(namesNum) {
@@ -1351,6 +1379,12 @@ type Core interface {
 	InvGet(i int32, slot int32) (item.Stack, error)                                                                              // op 125, sync, pure
 	InvAll(i int32) ([]item.Stack, error)                                                                                        // op 126, sync, pure
 	InvInfo(i int32) (InvInfo, error)                                                                                            // op 127, sync, pure
+	InvSlot(i int32, slot int32) (SlotContent, error)                                                                            // op 132, sync, pure
+	InvSlots(i int32) ([]SlotContent, error)                                                                                     // op 133, sync, pure
+	InvWriteBack(i int32, slot int32, revision int64, it item.Stack) (int64, error)                                              // op 134, sync
+	ServerPlayerNumbers(ids []int32) ([]PlayerNumbers, error)                                                                    // op 128, sync, pure
+	ServerPlayerPlaces(ids []int32) ([]Loc, error)                                                                               // op 129, sync, pure
+	ServerPlayerAttributes(ids []int32, attr int32) ([]PlayerAttribute, error)                                                   // op 130, sync, pure
 	BlockSet(w int32, p geom.BlockPos, s registry.State, physics bool) (uint32, error)                                           // op 200, main, loads
 	BlockSetMany(w int32, list []BlockSet, physics bool) (int32, error)                                                          // op 201, main, loads
 	BlockSetEntity(w int32, p geom.BlockPos, data any) error                                                                     // op 202, main, loads
@@ -1372,6 +1406,7 @@ type Core interface {
 	WorldSet(w int32, field string, v any) error                                                                                 // op 224, main
 	ServerKnown() ([]Profile, error)                                                                                             // op 225, sync, pure
 	BlockInventory(w int32, p geom.BlockPos, whole bool) (int32, error)                                                          // op 226, sync, loads
+	WorldCounts(w int32) (WorldCounts, error)                                                                                    // op 227, sync, pure
 	EntityRemove(id int32) error                                                                                                 // op 230, main
 	EntityTeleport(id int32, to Loc, cause string, flags uint32) (bool, error)                                                   // op 231, main, loads
 	EntityTeleportAsync(id int32, to Loc, cause string, flags uint32, token int64) error                                         // op 232, sync, oneway
@@ -1681,9 +1716,21 @@ func (Unsupported) PlayerInvAll(int32) (ret []item.Stack, err error) { return re
 func (Unsupported) PlayerInvChanges(int32, int64) (ret InventoryChanges, err error) {
 	return ret, ErrUnsupported
 }
-func (Unsupported) InvGet(int32, int32) (ret item.Stack, err error) { return ret, ErrUnsupported }
-func (Unsupported) InvAll(int32) (ret []item.Stack, err error)      { return ret, ErrUnsupported }
-func (Unsupported) InvInfo(int32) (ret InvInfo, err error)          { return ret, ErrUnsupported }
+func (Unsupported) InvGet(int32, int32) (ret item.Stack, err error)   { return ret, ErrUnsupported }
+func (Unsupported) InvAll(int32) (ret []item.Stack, err error)        { return ret, ErrUnsupported }
+func (Unsupported) InvInfo(int32) (ret InvInfo, err error)            { return ret, ErrUnsupported }
+func (Unsupported) InvSlot(int32, int32) (ret SlotContent, err error) { return ret, ErrUnsupported }
+func (Unsupported) InvSlots(int32) (ret []SlotContent, err error)     { return ret, ErrUnsupported }
+func (Unsupported) InvWriteBack(int32, int32, int64, item.Stack) (ret int64, err error) {
+	return ret, ErrUnsupported
+}
+func (Unsupported) ServerPlayerNumbers([]int32) (ret []PlayerNumbers, err error) {
+	return ret, ErrUnsupported
+}
+func (Unsupported) ServerPlayerPlaces([]int32) (ret []Loc, err error) { return ret, ErrUnsupported }
+func (Unsupported) ServerPlayerAttributes([]int32, int32) (ret []PlayerAttribute, err error) {
+	return ret, ErrUnsupported
+}
 func (Unsupported) BlockSet(int32, geom.BlockPos, registry.State, bool) (ret uint32, err error) {
 	return ret, ErrUnsupported
 }
@@ -1723,7 +1770,8 @@ func (Unsupported) ServerKnown() (ret []Profile, err error)          { return re
 func (Unsupported) BlockInventory(int32, geom.BlockPos, bool) (ret int32, err error) {
 	return ret, ErrUnsupported
 }
-func (Unsupported) EntityRemove(int32) error { return ErrUnsupported }
+func (Unsupported) WorldCounts(int32) (ret WorldCounts, err error) { return ret, ErrUnsupported }
+func (Unsupported) EntityRemove(int32) error                       { return ErrUnsupported }
 func (Unsupported) EntityTeleport(int32, Loc, string, uint32) (ret bool, err error) {
 	return ret, ErrUnsupported
 }

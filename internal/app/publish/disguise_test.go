@@ -1,12 +1,14 @@
 package publish
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"maps"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/publish/publishtest"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
@@ -270,6 +272,25 @@ func TestTrustedPlayers(t *testing.T) {
 	}
 }
 
+// With the plain test framer the frame and its original must be identical,
+// even if the worker wrote a batch start in between.
+type chunkLink struct {
+	port.Link
+	t            *testing.T
+	count, fresh int
+}
+
+func (l *chunkLink) QueueChunk(f *buf.Frame, raw []byte) {
+	l.count++
+	if raw != nil {
+		l.fresh++
+		if !bytes.Equal(raw, f.B) {
+			l.t.Error("chunk body was overwritten")
+		}
+	}
+	l.Queue(f)
+}
+
 func TestOnlyTrustedPlayersSeeOres(t *testing.T) {
 	for _, permission := range []bool{false, true} {
 		t.Run(fmt.Sprint(permission), func(t *testing.T) {
@@ -282,6 +303,8 @@ func TestOnlyTrustedPlayersSeeOres(t *testing.T) {
 			})
 			a, b := q.join(q.level, 0, 0, 2), q.join(q.level, 0, 0, 2)
 			boss = b.body.ID
+			ordinary, privileged := &chunkLink{Link: a.link, t: t}, &chunkLink{Link: b.link, t: t}
+			a.Viewer.link, b.Viewer.link = ordinary, privileged
 			want := q.stone
 			if permission {
 				want = q.ore
@@ -299,6 +322,9 @@ func TestOnlyTrustedPlayersSeeOres(t *testing.T) {
 			q.step()
 			if check("sent again"); a.batches == batches {
 				t.Error("nothing came again")
+			}
+			if ordinary.count == 0 || ordinary.fresh+privileged.fresh == 0 || (privileged.count == 0) != permission {
+				t.Fatalf("wrong chunk path: ordinary %d, privileged %d", ordinary.count, privileged.count)
 			}
 			boss = 0
 			q.moveTo(q.level, b.body, -5, 0)

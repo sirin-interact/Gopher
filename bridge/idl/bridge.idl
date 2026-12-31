@@ -11,7 +11,8 @@ enum Flag : u8 { burning, sneaking, sprinting, swimming, invisible, glowing, gli
 enum Num : u8 { flags, health, maxHealth, absorption, air, maxAir, fire, frozen, fallen, age, immuneFor, maxImmuneFor, lastDamage, portalCooldown,
 	width, height, eyeHeight, headYaw, bodyYaw, pose, vehicle, killer, target, leashHolder, arrows, stingers, hurtFor, usedFor, useLeft,
 	breedingAge, inLove, pickupDelay, experience, fuse, yield, food, saturation, exhaustion, mode, previousMode, level, levelBar, totalExperience,
-	heldSlot, sleptFor, attackCooldown, flySpeed, walkSpeed, ping, viewDistance, simulationDistance, spectated, deathAge, flightFall, inputKeys, jumping }
+	heldSlot, sleptFor, attackCooldown, flySpeed, walkSpeed, ping, viewDistance, simulationDistance, spectated, deathAge, flightFall, inputKeys, jumping,
+	arrowCooldown, stingerCooldown }
 // Bits of the flags of teleports: these stay as they are, or are relative to what they were.
 enum Keep : u8 { x, y, z, yaw, pitch, velocityX, velocityY, velocityZ, turnVelocity, passengers, vehicle, view }
 // Bits of the flags of effects.
@@ -204,6 +205,20 @@ op 349 player.invChanges(p player, since i64) -> InventoryChanges sync pure T0;
 op 125 inv.get(i inv, slot i32) -> item sync pure T0;
 op 126 inv.all(i inv) -> list<item> sync pure T0;
 op 127 inv.info(i inv) -> InvInfo sync pure T0;
+// A plugin inventory keeps each slot's revision even when the replacement has equal contents.
+struct SlotContent { revision i64; stack item; }
+op 132 inv.slot(i inv, slot i32) -> SlotContent sync pure T0;
+op 133 inv.slots(i inv) -> list<SlotContent> sync pure T0;
+// Edit the observed slot only if it still holds that item. Zero detaches the old views.
+op 134 inv.writeBack(i inv, slot i32, revision i64, it item) -> i64 sync T1;
+// In request order. A player who has left is represented by id -1.
+struct PlayerNumbers { id player; flags u32; health f32; food i32; mode u8; held u8; keys u8; cooldown f32; }
+op 128 server.playerNumbers(ids list<player>) -> list<PlayerNumbers> sync pure T0;
+// In request order, with world -1 for a missing player.
+op 129 server.playerPlaces(ids list<player>) -> list<Loc> sync pure T0;
+// Rows that need an individual read have id -1.
+struct PlayerAttribute { id player; state AttrState; }
+op 130 server.playerAttributes(ids list<player>, attr i32) -> list<PlayerAttribute> sync pure T1;
 struct InvInfo { kind str; size i32; menu i32; title opt<text>; at opt<Loc>; holder entity; }
 
 // ---- T1: 10 or more plugins ---------------------------------------------------------------------------------------
@@ -232,6 +247,8 @@ op 223 world.get(w world, field str) -> nbt sync pure T1;
 op 224 world.set(w world, field str, v nbt) main T1;
 op 225 server.known() -> list<Profile> sync pure T1;
 op 226 block.inventory(w world, p pos, whole bool) -> inv sync loads T1;
+struct WorldCounts { entities i32; chunks i32; }
+op 227 world.counts(w world) -> WorldCounts sync pure T1;
 op 230 entity.remove(id entity) main T1;
 op 231 entity.teleport(id entity, to Loc, cause str, flags u32) -> bool main loads T1;
 op 232 entity.teleportAsync(id entity, to Loc, cause str, flags u32, token i64) sync oneway T1;
@@ -1111,6 +1128,51 @@ event 575 FishPuffs main cancel E2 { id entity; size i32; }
 event 576 DragonSpits main cancel E2 { id entity; ball entity; }
 event 577 DragonBallHits main cancel E2 { id entity; cloud entity; near list<entity>; }
 event 578 DragonBreathes main cancel E2 { id entity; cloud entity; }
+// An elder guardian appears to a player.
+event 579 ElderAppears main cancel E2 { id entity; p player; }
+// A shulker leaves another one behind.
+event 580 ShulkerSplits main cancel E2 { id entity; parent entity; }
+// A player gives a sulfur cube a block. For another one it pays nothing.
+event 581 CubeSwallows main cancel E2 { id entity; p player; was item; mut it item; }
+// The mother is about to carry an egg, or to lay one that somebody has to place.
+event 582 EggFertilized main cancel E2 { id entity; father entity; by entity; meal item; mut xp i32; }
+event 583 SitsDown main cancel E2 { id entity; on bool; }
+// The state counts as in the API.
+event 584 HookState main E2 { id entity; now u8; }
+// The owner of a pet is about to hear of its death.
+event 585 PetMourned main cancel E2 { id entity; mut note text; }
+// A being appears that somebody has built, also of blocks that have to be empty.
+event 586 BeingBuilt main cancel E2 { id entity; w world; of list<pos>; }
+// A copper golem compares what it holds with a chest. result: 0 it does not belong there, 1 as usual, 2 it does.
+event 587 GolemSorts main E2 { id entity; it item; i inv; mut result u8; }
+// The hum of a bell is about to show the raiders around, and then one of them.
+event 588 BellHums main E2 { w world; block pos; mut shown list<entity>; }
+event 589 BellReveals main cancel E2 { w world; block pos; id entity; }
+// A dragon has died. Unless it leaves an egg the event begins as cancelled.
+event 590 DragonEgg main cancel E2 { w world; block pos; leaves bool; mut to state; }
+
+// ---- events: what may come in every tick ---------------------------------------------------------------------------------
+// Something is about to be pushed away from what it touches. Whoever touches it hears the same about itself.
+event 591 Clash main cancel E2 { id entity; other entity; }
+// A being comes to the ground after a fall of some blocks.
+event 592 Lands main cancel E2 { id entity; w world; block pos; mut fallen f64; }
+// An effect is about to work, once or once more. Levels count from 0.
+event 593 EffectWorks main cancel E2 { id entity; effect i32; level i32; }
+// Something wears off that a being has which is no player.
+event 594 ItemScuffs main cancel E2 { id entity; it item; mut points i32; }
+// A bottle of water breaks. It hurts some, saves others from drying up, and puts out the flames of the last ones.
+event 595 WaterSplash main cancel E2 { id entity; struck entity; block pos; face u8; mut hurts list<entity>; mut wets list<entity>; mut quenches list<entity>; }
+// A merchant has looked anew what the payment is for. The offer is -1 for nothing.
+event 596 TradeQuote main E2 { p player; view i32; offer i32; gives item; }
+// A geyser of the block throws somebody up, from where it leaves the water. The speed is what that adds.
+event 597 GeyserLifts main E2 { id entity; w world; block pos; from vec; v vec; }
+
+// ---- events: searches and rules ------------------------------------------------------------------------------------------
+// Somebody looks for the nearest one of some structures, up to radius chunks away, only for new ones with fresh. A place that is named ends the
+// search with that result.
+event 598 StructureSearch main cancel E2 { w world; from pos; mut names list<str>; radius i32; fresh bool; mut found opt<pos>; mut what str; }
+// A client is about to see the rules that its player has to agree to, or none.
+event 599 RulesSend main E2 { who Guest; mut rules opt<str>; }
 
 // ---- events: raids -----------------------------------------------------------------------------------------------------
 // raid has the form of those in the field raids of a world. A player brings a raid over a village, or makes one worse.

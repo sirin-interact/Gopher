@@ -2,6 +2,8 @@ package game
 
 import (
 	"context"
+	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -10,6 +12,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/blocks"
 	"github.com/sirin-interact/gopher/internal/app/play/cartography"
+	"github.com/sirin-interact/gopher/internal/app/plugapi"
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/chart"
@@ -107,7 +110,14 @@ func (g *Game) treasure(l *tick.Level, at geom.BlockPos, st item.Stack, want loo
 	if maker, _ := g.levels.generator(l.Dim); !g.levels.structures || g.land(l).settings.NoTreasure || maker != g.opt.Terrain || !strings.HasSuffix(string(name), "map") {
 		return st
 	}
-	return g.atlas.Lead(st, l.Dim.Key, want.Zoom, chart.Quest{From: at, Destination: want.Destination, Decoration: want.Decoration, Radius: want.Radius, Fresh: want.Fresh && !old})
+	q := chart.Quest{From: at, Destination: want.Destination, Decoration: want.Decoration, Radius: want.Radius, Fresh: want.Fresh && !old}
+	switch a := g.asks(l, at, tagged(want.Destination), want.Radius, q.Fresh); {
+	case a.at != nil:
+		return g.atlas.Point(st, l.Dim.Key, want.Zoom, q, *a.at)
+	case a.decided:
+		return st
+	}
+	return g.atlas.Lead(st, l.Dim.Key, want.Zoom, q)
 }
 
 // soldMap makes the maps of villagers.
@@ -201,17 +211,18 @@ type sought struct {
 
 // seek finds the nearest structure with a tag. Many look for the same one from the same place.
 func (g *Game) seek(l *tick.Level, from geom.BlockPos, tag key.Key, done func(*geom.BlockPos)) {
-	if last := &g.sought; last.level == l && last.from == from.Chunk() && last.tag == tag {
+	a := g.asks(l, from, "#"+string(tag), quickSearch, false)
+	if last := &g.sought; !a.decided && !a.other && last.level == l && last.from == from.Chunk() && last.tag == tag {
 		done(last.at)
 		return
 	}
-	finder := g.locator()
-	if finder == nil {
-		done(nil)
+	finder, ok := g.opt.Terrain.(port.Locator)
+	if a.decided || !ok {
+		done(a.at)
 		return
 	}
-	finder.Locate(l, from, false, "#"+string(tag), func(at *geom.BlockPos, _ key.Key) {
-		if at != nil {
+	seekers{g, finder}.searchFor(l, from, false, a.names, func(at *geom.BlockPos, _ key.Key) {
+		if at != nil && !a.other {
 			g.sought = sought{l, from.Chunk(), tag, at}
 		}
 		done(at)
@@ -253,8 +264,62 @@ func (g *Game) askTerrain() func(context.Context, *tick.Level, port.Search) (*po
 	}
 }
 
-// Locate finds nothing in worlds that the game does not make, except the biome of those made of layers.
+// asked is what comes of a question about a search for structures.
+type asked struct {
+	names   []string // to look for
+	other   bool     // that somebody else has chosen
+	decided bool     // there is no search, and at is its result
+	at      *geom.BlockPos
+	what    key.Key
+}
+
+const (
+	farSearch   = 100 // chunks
+	quickSearch = 50
+)
+
+// asks lets plugins decide about a search for structures by their name or tag.
+func (g *Game) asks(l *tick.Level, from geom.BlockPos, name string, radius int32, fresh bool) asked {
+	usual := asked{names: []string{name}}
+	if g.api == nil || !g.api.Searches() {
+		return usual
+	}
+	names := usual.names
+	if tag, ok := strings.CutPrefix(name, "#"); ok {
+		names = nil
+		for _, id := range g.data.TagsOf(structures)[key.Key(tag)] {
+			names = append(names, string(g.data.Reg[structures].Key(id)))
+		}
+	}
+	x := plugapi.Search{Names: names, Radius: radius, Fresh: fresh}
+	if !g.api.Searching(l, from, &x) {
+		return asked{decided: true}
+	}
+	if x.Found != nil {
+		return asked{decided: true, at: x.Found, what: x.What}
+	}
+	if slices.Equal(x.Names, names) {
+		return usual
+	}
+	return asked{names: x.Names, other: true}
+}
+
+const structures = "minecraft:worldgen/structure"
+
 func (s seekers) Locate(l *tick.Level, from geom.BlockPos, biome bool, name string, done func(*geom.BlockPos, key.Key)) {
+	a := asked{names: []string{name}}
+	if !biome {
+		a = s.asks(l, from, name, farSearch, false)
+	}
+	if a.decided {
+		done(a.at, a.what)
+		return
+	}
+	s.searchFor(l, from, biome, a.names, done)
+}
+
+// searchFor finds nothing in worlds that the game does not make, except the biome of those made of layers.
+func (s seekers) searchFor(l *tick.Level, from geom.BlockPos, biome bool, names []string, done func(*geom.BlockPos, key.Key)) {
 	if !s.has(l, biome) {
 		done(nil, "")
 		return
@@ -263,9 +328,15 @@ func (s seekers) Locate(l *tick.Level, from geom.BlockPos, biome bool, name stri
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), longestQuest)
 		defer cancel()
-		found, err := s.Locator.Locate(ctx, dim, port.Search{From: from, Biome: biome, Name: name})
-		if err != nil {
-			s.log.Warnf("The search for %s ends early: %v", name, err)
+		var found *port.Spot
+		for _, name := range names {
+			at, err := s.Locator.Locate(ctx, dim, port.Search{From: from, Biome: biome, Name: name})
+			if err != nil {
+				s.log.Warnf("The search for %s ends early: %v", name, err)
+			}
+			if at != nil && (found == nil || apartFrom(from, at.At) < apartFrom(from, found.At)) {
+				found = at
+			}
 		}
 		s.opt.Engine.Post(func() {
 			if found == nil || !biome && !s.allows(l, found.At) {
@@ -275,4 +346,18 @@ func (s seekers) Locate(l *tick.Level, from geom.BlockPos, biome bool, name stri
 			done(&found.At, found.Name)
 		})
 	}()
+}
+
+// apartFrom returns how far two places are apart on a map.
+func apartFrom(a, b geom.BlockPos) float64 {
+	return math.Hypot(float64(a.X)-float64(b.X), float64(a.Z)-float64(b.Z))
+}
+
+// tagged returns the name of a tag as commands have it.
+func tagged(name string) string {
+	name = strings.TrimPrefix(name, "#")
+	if !strings.Contains(name, ":") {
+		name = "minecraft:" + name
+	}
+	return "#" + name
 }

@@ -754,7 +754,7 @@ func randomIce(l *level, p pos, s state) {
 
 func (l *level) melt(p pos, s state) {
 	to := l.b.known.water
-	if l.hot {
+	if l.hot(p) {
 		to = block.Air
 	}
 	if l.turn(p, s, to, Fades, p) && to != block.Air {
@@ -763,7 +763,7 @@ func (l *level) melt(p pos, s state) {
 }
 
 func dugIce(l *level, p pos, s state, broken *Broken, by Player) {
-	if l.hot || by != nil && by.Creative() || l.b.gentle(broken.Tool, "minecraft:prevents_ice_melting") {
+	if l.hot(p) || by != nil && by.Creative() || l.b.gentle(broken.Tool, "minecraft:prevents_ice_melting") {
 		return
 	}
 	if under := l.get(block.Next(p, geom.Down)); l.b.table.Any(under, registry.Solid|registry.Liquid) {
@@ -1042,22 +1042,12 @@ func randomChorus(l *level, p pos, s state) {
 	}
 }
 
-const (
-	eggsCrack      = 21062 // time of the day
-	eggsRest       = 21905
-	eggsCrackAlone = 775 // protocol since which they crack without a day too
-)
-
 func randomEggs(l *level, p pos, s state) {
 	t := l.b.table
 	if !t.In(l.get(block.Next(p, geom.Down)), l.b.tags.Sand) {
 		return
 	}
-	if !l.days && l.b.data.Version.Protocol < eggsCrackAlone {
-		return
-	}
-	time := l.b.env.Sky.DayTime(l.Level) % dayLength
-	if !(l.days && time >= eggsCrack && time < eggsRest) && !l.oneIn(500) {
+	if x := l.scene(p); l.b.rand.Float64() >= l.b.says.eggs.Number(&x) {
 		return
 	}
 	hatch := t.Get(s, block.Hatch)
@@ -1178,7 +1168,7 @@ func (l *level) lengthen(tip pos, way face, s state) {
 func (l *level) drip(tip, source pos, roll float32) {
 	t, k := l.b.table, &l.b.known
 	fluid := t.Liquid(l.get(source))
-	if s := l.get(source); s == k.mud && s != block.Air && !l.hot {
+	if s := l.get(source); s == k.mud && s != block.Air && !l.hot(source) {
 		if clay, ok := t.Find("minecraft:clay"); ok && l.turn(source, s, clay, Dries, source) {
 			l.happen(tip, "DRIPSTONE_DRIP", 0, 0)
 		}

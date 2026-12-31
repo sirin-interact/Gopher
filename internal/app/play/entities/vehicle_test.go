@@ -26,7 +26,7 @@ func TestRiding(t *testing.T) {
 	b := newMeadow(t, nil)
 	p, _ := b.join("Anna", 0.5, 64, 2.5)
 	q, _ := b.join("Bela", 0.5, 64, -1.5)
-	r, _ := b.join("Cora", 2.5, 64, 0.5)
+	r, _ := b.join("Cora", -1.5, 64, 0.5)
 	boat := b.launch("oak_boat", 0.5, 64, 0.5)
 	equal(t, "while sneaking", b.Interact(p, boat, Touch{Sneaks: true}), false)
 	equal(t, "gets in", b.Interact(p, boat, Touch{}), true)
@@ -183,7 +183,7 @@ func TestVehiclesBreak(t *testing.T) {
 func TestCartsTakeMobsAlong(t *testing.T) {
 	b := newMeadow(t, nil)
 	b.blocks.Fill(-20, 64, 0, 20, 64, 0, "rail[shape=east_west]")
-	pig, m := b.put("pig", 3.5, 64, 0.5)
+	pig, m := b.put("pig", 3.4, 64, 0.5)
 	m.Still = true
 	cart := b.launch("minecart", 0.5, 64.0625, 0.5)
 	b.SetVelocity(cart, geom.Vec3{X: 0.4})
@@ -327,20 +327,20 @@ func TestNothingRidesOnBobbers(t *testing.T) {
 	}
 }
 
-// TestRidersAfterACrash: the vehicle is in its chunk and in the file of the player, which were saved while the player was riding.
+// TestRidersAfterACrash: the vehicle is in the file of the player, who was riding, and maybe also in its chunk, which was saved before that.
 func TestRidersAfterACrash(t *testing.T) {
 	for _, saved := range []bool{true, false} { // the chunk
 		b := newMeadow(t, nil)
 		p, _ := b.join("Anna", 0.5, 64, 2.5)
 		boat := b.launch("oak_boat", 0.5, 64, 0.5)
+		chunk := b.SaveChunk(b.level, geom.ChunkPos{})
 		b.Interact(p, boat, Touch{})
 		equal(t, "rides", p.Vehicle, boat.ID)
 		file := b.SavePlayer(p)
 		b.NoteVehicle(p, file)
 		equal(t, "still rides", p.Vehicle, boat.ID)
-		chunk := b.SaveChunk(b.level, geom.ChunkPos{})
-		if len(chunk) != 1 {
-			t.Fatalf("%d entities in the chunk", len(chunk))
+		if now := b.SaveChunk(b.level, geom.ChunkPos{}); len(chunk) != 1 || len(now) != 0 {
+			t.Fatalf("%d entities in the chunk, %d while Anna rides", len(chunk), len(now))
 		}
 
 		b = newMeadow(t, nil)
@@ -386,6 +386,10 @@ func TestVehiclesOfTheAbsent(t *testing.T) {
 	if _, ok := b.SavePlayer(p).Compound("RootVehicle"); ok {
 		t.Error("the pig is in the world and in the file")
 	}
+	if list := b.SaveChunk(b.level, geom.ChunkPos{}); len(list) != 0 {
+		t.Errorf("%d entities are saved with the chunk, although Anna rides", len(list))
+	}
+	b.Dismount(p.Entity)
 	if list := b.SaveChunk(b.level, geom.ChunkPos{}); len(list) != 1 {
 		t.Errorf("%d entities are saved with the chunk", len(list))
 	}

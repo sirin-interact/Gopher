@@ -219,6 +219,8 @@ class PortTest {
         assertEquals(0, region.latency(35));
         assertEquals(-1, region.inventoryRevision(35));
         TestRegion.inventoryRevision(region, 35, 33);
+        assertEquals(-1, region.playerInput(35));
+        TestRegion.playerInput(region, 35, 0);
         assertEquals(-1, region.playerWorld(35));
         TestRegion.playerWorld(region, 35, 1);
         assertEquals(1, region.playerWorld(35));
@@ -230,6 +232,15 @@ class PortTest {
         TestRegion.inventoryRevision(region, other, 41);
         assertEquals(-1, region.inventoryRevision(35));
         assertEquals(41, region.inventoryRevision(other));
+        assertEquals(0, region.playerInput(35));
+        assertEquals(-1, region.heldSlot(35));
+        TestRegion.playerInput(region, 35, 32, 8);
+        assertEquals(8, region.heldSlot(35));
+        assertEquals(32, region.playerInput(35));
+        TestRegion.playerInput(region, other, 127);
+        assertEquals(-1, region.playerInput(35));
+        assertEquals(127, region.playerInput(other));
+        assertEquals(-1, region.heldSlot(35));
         assertEquals(0, region.latency(35));
         TestRegion.latency(region, other, 71);
         assertEquals(-1, region.latency(35));
@@ -477,6 +488,33 @@ class PortTest {
                 complete("", PortTest::increment);
             }
         });
+    }
+
+    @Test
+    void outboundChatKeepsServerReadsCurrent() throws Exception {
+        start(0);
+        AsyncPort async = new AsyncPort(core.region, hostAsync, event -> { }, () -> { }, IGNORED);
+        try {
+            Core channel = through(async.open());
+            long before = async.changes();
+            for (int player = 1; player <= 8; player++) {
+                channel.playerMessage(player, new byte[] {(byte) player}, player % 2 == 0);
+                In in = core.async.read();
+                assertEquals(Layout.ONEWAY, core.async.kind);
+                assertEquals(122, core.async.method);
+                assertEquals(player, in.i32());
+                assertEquals(player, in.bytes()[0]);
+                assertEquals(player % 2 == 0, in.bool());
+            }
+            assertEquals(before, async.changes(), "delivery does not change the world");
+
+            channel.invFree(17);
+            In in = core.async.read();
+            assertEquals(17, in.i32());
+            assertTrue(async.changes() > before, "freeing an inventory still invalidates reads");
+        } finally {
+            async.stop();
+        }
     }
 
     @Test

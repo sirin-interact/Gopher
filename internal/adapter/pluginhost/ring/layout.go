@@ -11,7 +11,7 @@ import (
 
 const (
 	Magic   = 0x3142524548504f47 // "GOPHERB1"
-	Version = 5
+	Version = 8
 
 	OffMagic    = 0x00
 	OffVersion  = 0x08
@@ -48,6 +48,9 @@ const (
 	OffWanted  = 0x400
 	WantedBits = 2048
 
+	OffWorldCounts = 0x800 // one pair of 32-bit counts for each small world id
+	WorldSlots     = 256
+
 	OffControls   = 0x1000
 	ControlStride = 0x200
 	CtlTail       = 0x000
@@ -66,13 +69,19 @@ const (
 
 	OffInventories = OffPlayerWorlds + PlayerSlots*8
 
-	OffData = OffInventories + PlayerSlots*8
+	OffInputs     = OffInventories + PlayerSlots*8
+	OffAttributes = OffInputs + PlayerSlots*8
+	OffData       = OffAttributes + PlayerSlots*8
 
 	// CallFlag marks a call instead of an event in the status block.
 	CallFlag = 1 << 16
 
 	// Fragment is the most payload bytes one record carries.
 	Fragment = 16 << 10
+
+	// Chunk definitions are local to one host. The low byte of the ID selects a slot.
+	ChunkSlots   = 64
+	MaxChunkBody = 128 << 10
 )
 
 // Channel numbers.
@@ -88,10 +97,16 @@ var capacities = [Channels][2]int{{20, 20}, {20, 22}, {22, 22}} // log2 of bytes
 // Size is the number of bytes of a region.
 const Size = OffData + 1<<20 + 1<<20 + 1<<20 + 1<<22 + 1<<22 + 1<<22
 
-// Methods of the records in the packet channel. They are one-way, and their id is the number of the connection.
+// PacketAnswer flags.
+const (
+	AnswerDivert = 1 << iota
+	AnswerChunks
+)
+
+// Methods of the records in the packet channel. They are one-way, and use the connection number as ID except for PacketDefine.
 const (
 	PacketOpen    = 1 + iota // down: somebody connects, payload: his address
-	PacketAnswer             // up: u8, whether plugins want to see this connection
+	PacketAnswer             // up: u8, bit 0 diverts, bit 1 supports chunk references
 	PacketIn                 // from the client: down before the plugins, up after them
 	PacketOut                // to the client: down before the plugins, up after them
 	PacketInject             // up: from a plugin that has not seen what the server sent before, so it goes behind that
@@ -100,6 +115,9 @@ const (
 	PacketPlaying            // down: the login is over, payload: uuid of the player
 	PacketClose              // either side ends the connection. Up: the handlers of the plugins are gone
 	PacketAdmit              // up: a plugin vouches for a player, payload: his profile and address. The packet with his name comes next
+	PacketDefine             // down: ID = length << 8 | slot, payload = one unframed chunk
+	PacketChunk              // down: u32 definition ID, u64 grant, immediately followed on this connection by a mark
+	PacketEcho               // up: u64 grant, one unchanged output before the mark
 )
 
 var errAlign = errors.New("ring: memory is not aligned")
@@ -181,6 +199,20 @@ func (r *Region) Touch(slot uint32) uint32 {
 	return at[atomic.Uint32](r, OffSections+uintptr(slot%Sections)*4).Add(1)
 }
 
+// PublishWorldCounts writes both sizes in a single word. Add one to
+// distinguish an empty world from a world that has not reported yet.
+// Large world ids use the ordinary call instead of sharing a row.
+func (r *Region) PublishWorldCounts(world, entities, chunks int32) {
+	if uint32(world) >= WorldSlots {
+		return
+	}
+	var value uint64
+	if entities >= 0 && chunks >= 0 {
+		value = (uint64(entities)<<32 | uint64(chunks)) + 1
+	}
+	at[atomic.Uint64](r, OffWorldCounts+uintptr(world)*8).Store(value)
+}
+
 // PublishLatency reports a keep-alive measurement from the connection.
 func (r *Region) PublishLatency(id, millis int32) {
 	r.publishPlayer(OffLatencies, id, millis)
@@ -196,6 +228,20 @@ func (r *Region) PublishPlayerWorld(id, world int32) {
 // PublishInventory identifies the content of the slots held by this player.
 func (r *Region) PublishInventory(id, revision int32) {
 	r.publishPlayer(OffInventories, id, revision)
+}
+
+// PublishAttributes identifies the player's base values and modifiers.
+func (r *Region) PublishAttributes(id, revision int32) {
+	r.publishPlayer(OffAttributes, id, revision)
+}
+
+// PublishInput keeps the keys in the low byte and slot + 1 in the
+// next byte. Until the player's inventory arrives, the second byte is zero.
+func (r *Region) PublishInput(id, keys, held int32) {
+	if keys >= 0 {
+		keys |= (held + 1) << 8
+	}
+	r.publishPlayer(OffInputs, id, keys)
 }
 
 // The id and value must be visible as a single change. A collision sends the

@@ -534,6 +534,162 @@ func TestWorldFields(t *testing.T) {
 	})
 }
 
+func TestCountReports(t *testing.T) {
+	r := newRig(t)
+	r.join("Alex")
+	r.do(func() {
+		core := r.api.Core()
+		src, ok := core.(interface {
+			ReportWorldCounts(func(int32, int32, int32))
+		})
+		if !ok {
+			t.Fatal("the tick thread cannot report world counts")
+		}
+		got := make(map[int32]WorldCounts)
+		send := func(w, entities, chunks int32) { got[w] = WorldCounts{Entities: entities, Chunks: chunks} }
+		check := func(w int32) {
+			t.Helper()
+			want, err := core.WorldCounts(w)
+			if v, sent := got[w]; err != nil || !sent || v != want {
+				t.Fatalf("world %d reported %+v, want %+v (%v)", w, v, want, err)
+			}
+		}
+		src.ReportWorldCounts(send)
+		defer src.ReportWorldCounts(nil)
+		check(0)
+		check(1)
+		cow := r.spawnCow(r.here(4, 1, 4))
+		check(0)
+		if err := core.EntityRemove(cow); err != nil {
+			t.Fatal(err)
+		}
+		check(0)
+		if ok, err := core.WorldChunk(0, 31, 2, true); !ok || err != nil {
+			t.Fatal("no new chunk", err)
+		}
+		check(0)
+		src.ReportWorldCounts(nil)
+		clear(got)
+		r.spawnCow(r.here(3, 1, 3))
+		if len(got) != 0 {
+			t.Fatal("a stopped host received a report")
+		}
+		src.ReportWorldCounts(send)
+		check(0)
+		check(1)
+
+		created, err := core.WorldCreate(NewWorld{Key: "test:counts", Name: "counts"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		check(created.W)
+		old, err := r.api.level(created.W)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if removed, err := core.WorldUnload(created.W, false); err != nil || !removed {
+			t.Fatal("cannot remove the temporary world", err)
+		}
+		if got[created.W] != (WorldCounts{Entities: -1, Chunks: -1}) {
+			t.Fatal("the closed world is still reported")
+		}
+		reopened, err := core.WorldCreate(NewWorld{Key: "test:counts", Name: "counts"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		clear(got)
+		r.api.reportCounts(old)
+		if len(got) > 0 {
+			t.Fatal("a late notification changed a closed world")
+		}
+		src.ReportWorldCounts(send)
+		check(reopened.W)
+	})
+}
+
+func TestWorldCounts(t *testing.T) {
+	r := newRig(t)
+	r.join("Steve")
+	r.do(func() {
+		core := r.api.Core()
+		check := func(w int32) WorldCounts {
+			t.Helper()
+			counts, err := core.WorldCounts(w)
+			if err != nil {
+				t.Fatal(err)
+			}
+			crowd, err := core.WorldEntities(w, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			chunks, err := core.WorldGet(w, "loadedChunks")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if int(counts.Entities) != len(crowd.All) || int(counts.Chunks) != len(chunks.([]int64)) {
+				t.Errorf("world %d: got %+v, want %d entities and %d chunks", w, counts, len(crowd.All), len(chunks.([]int64)))
+			}
+			return counts
+		}
+		first := check(0)
+		cow := r.spawnCow(r.here(3, 1, 3))
+		if check(0).Entities != first.Entities+1 {
+			t.Error("the cow is missing")
+		}
+		if err := core.EntityRemove(cow); err != nil {
+			t.Fatal(err)
+		}
+		if check(0).Entities != first.Entities {
+			t.Error("the cow is still counted")
+		}
+		if ok, err := core.WorldChunk(0, 30, 2, true); !ok || err != nil {
+			t.Fatalf("loading a chunk: %v, %v", ok, err)
+		}
+		if check(0).Chunks <= first.Chunks {
+			t.Error("the new chunk is missing")
+		}
+		check(1)
+		_, err := core.WorldCounts(707)
+		r.wantErr("an unknown world", err, ErrGone)
+	})
+}
+
+func TestWorldPlayersInArrivalOrder(t *testing.T) {
+	r := newRig(t)
+	a, b, c := r.join("Steve"), r.join("Alex"), r.join("Eve")
+	r.do(func() {
+		core := r.api.Core()
+		want := func(world int32, ids ...int32) {
+			t.Helper()
+			list, err := core.WorldPlayers(world)
+			if err != nil || !slices.Equal(list, ids) {
+				t.Errorf("world %d: got %v, %v, want %v", world, list, err, ids)
+			}
+		}
+		move := func(id, w int32) {
+			t.Helper()
+			if ok, err := core.EntityTeleport(id, Loc{W: w, X: 1, Y: 5, Z: 1}, "PLUGIN", 0); !ok || err != nil {
+				t.Fatalf("teleport: %v, %v", ok, err)
+			}
+		}
+		want(0, a.id, b.id, c.id)
+		move(b.id, 1)
+		move(a.id, 1)
+		want(0, c.id)
+		want(1, b.id, a.id)
+		move(b.id, 0)
+		move(a.id, 0)
+		want(0, c.id, b.id, a.id)
+		want(1)
+		move(c.id, 0)
+		want(0, c.id, b.id, a.id)
+		online, err := core.ServerOnline()
+		if err != nil || len(online) != 3 || online[0].Base.ID != a.id || online[1].Base.ID != b.id || online[2].Base.ID != c.id {
+			t.Error("a world transfer changed the server list")
+		}
+	})
+}
+
 func TestWorldRest(t *testing.T) {
 	r := newRig(t)
 	c := r.join("Steve")

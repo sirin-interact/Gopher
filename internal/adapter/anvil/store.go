@@ -2,6 +2,7 @@
 package anvil
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -160,10 +161,15 @@ func (s *Store) Parallel() int {
 	return 1
 }
 
-// conclude turns what is wrong with a chunk into one that stays as it is.
+// conclude adds the taken places to a chunk, and turns what is wrong with one into a chunk that stays as it is.
 func (s *Store) conclude(d *world.Dimension, p geom.ChunkPos, c *world.Column, entities []*nbt.Compound, err error) (*world.Column, []*nbt.Compound, error) {
 	var extra *nbt.Compound
 	var status unfinished
+	if err == nil && c != nil {
+		if err = s.loadInterest(d, c); err != nil {
+			c.Release()
+		}
+	}
 	switch {
 	case err == nil:
 		return c, entities, nil
@@ -272,6 +278,26 @@ func (s *Store) loseEntities(d *world.Dimension, p geom.ChunkPos, err error) err
 	return errors.Join(s.keepCopy(r.name()), s.keepCopy(r.externalName(indexOf(p))))
 }
 
+// loadInterest adds which places are taken. It returns all errors but damage, without which a chunk is used.
+func (s *Store) loadInterest(d *world.Dimension, c *world.Column) error {
+	b := bufferPool.Get().(*buffers)
+	defer b.free()
+	raw, err := s.read(s.region(d.Key, poiDir, c.Pos), c.Pos, b)
+	if err == nil && raw == nil || err != nil && !errors.Is(err, errDamaged) {
+		return err
+	}
+	var poi *nbt.Compound
+	if err == nil {
+		_, poi, err = nbt.Decode(raw)
+	}
+	if err != nil {
+		s.log.Warnf("The points of interest of chunk %d,%d in %s are lost, so beds and workplaces there count as free: %v", c.Pos.X, c.Pos.Z, d.Key, err)
+		return nil
+	}
+	c.Extra.Put(world.InterestKey, readInterest(poi, c.Extra, c.Pos))
+	return nil
+}
+
 func (s *Store) keepCopy(name string) error {
 	s.copying.Lock()
 	defer s.copying.Unlock()
@@ -322,7 +348,27 @@ func (s *Store) thaw(im *world.Image, d *world.Dimension) (*world.Column, []*nbt
 		}
 		entities = compounds(list)
 	}
+	taken, known, err := thawInterest(im)
+	if err != nil {
+		c.Release()
+		return nil, nil, err
+	}
+	if known {
+		c.Extra.Put(world.InterestKey, taken)
+	}
 	return c, entities, nil
+}
+
+func thawInterest(im *world.Image) (taken *nbt.Compound, known bool, err error) {
+	v, ok := im.NBT.Get(frozenInterest)
+	if !ok {
+		return nil, false, nil
+	}
+	e := entry{raw: v.(nbt.Raw)}
+	if v, err = e.value(); err != nil {
+		return nil, false, err
+	}
+	return v.(*nbt.Compound), true, nil
 }
 
 // Save takes images in any order, from any goroutine, and again after an error.
@@ -371,8 +417,10 @@ func (s *Store) Save(ctx context.Context, images []*world.Image) error {
 }
 
 type packed struct {
-	image           *world.Image
-	chunk, entities []byte
+	image                     *world.Image
+	chunk, entities, interest []byte
+	places                    []byte // interest before it was compressed
+	known                     bool   // interest is all that there is, even when it is nil
 }
 
 func (s *Store) pack(im *world.Image, b *buffers) packed {
@@ -382,6 +430,14 @@ func (s *Store) pack(im *world.Image, b *buffers) packed {
 	if v, ok := im.NBT.Get(frozenEntities); ok {
 		b.raw = s.dialect.appendEntities(b.raw[:0], im.Pos, v.(nbt.Raw))
 		out.entities = s.record(b.raw, b)
+	}
+	taken, known, err := thawInterest(im)
+	if out.known = known && err == nil; !out.known {
+		return out
+	}
+	if poi := s.dialect.interest(taken); poi != nil {
+		out.places = nbt.Encode(nil, "", poi)
+		out.interest = s.record(out.places, b)
 	}
 	return out
 }
@@ -449,7 +505,8 @@ func (s *Store) saveEntities(k regionKey, chunks []packed) error {
 }
 
 func (s *Store) saveInterest(k regionKey, chunks []packed, b *buffers) error {
-	r, done, err := s.files.use(k, false)
+	some := slices.ContainsFunc(chunks, func(c packed) bool { return c.interest != nil })
+	r, done, err := s.files.use(k, some)
 	if r == nil {
 		return err
 	}
@@ -457,7 +514,14 @@ func (s *Store) saveInterest(k regionKey, chunks []packed, b *buffers) error {
 	var records []record
 	for _, c := range chunks {
 		i := indexOf(c.image.Pos)
-		if !r.has(i) {
+		if c.interest == nil && !r.has(i) {
+			continue
+		}
+		if c.known {
+			if old, err := s.read(k, c.image.Pos, b); err == nil && c.places != nil && bytes.Equal(old, c.places) {
+				continue
+			}
+			records = append(records, record{index: i, kind: byte(s.compress), data: c.interest})
 			continue
 		}
 		raw, err := s.read(k, c.image.Pos, b)

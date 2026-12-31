@@ -18,6 +18,7 @@ public final class GlobalConfiguration {
     public static void adopt(boolean velocity, boolean bungee) {
         ONLY.proxies.velocity.enabled = velocity;
         ONLY.proxies.velocity.onlineMode = velocity && ONLY.proxies.isProxyOnlineMode();
+        ONLY.proxies.bungeeCord.enabled = bungee && !velocity;
         ONLY.proxies.bungeeCord.onlineMode = bungee && !velocity && ONLY.proxies.isProxyOnlineMode();
     }
 
@@ -39,6 +40,7 @@ public final class GlobalConfiguration {
         }
 
         public static final class BungeeCord {
+            public boolean enabled;
             public boolean onlineMode;
 
             private BungeeCord() {}

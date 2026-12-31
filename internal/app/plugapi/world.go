@@ -124,11 +124,10 @@ func (o ops) WorldPlayers(w int32) ([]int32, error) {
 	if err != nil {
 		return nil, err
 	}
-	var list []int32
-	for _, p := range o.api.game.Sessions.Players() {
-		if p.Level() == l {
-			list = append(list, idOf(p.Body()))
-		}
+	players := o.api.game.Sessions.PlayersIn(l)
+	list := make([]int32, len(players))
+	for i, p := range players {
+		list[i] = idOf(p.Body())
 	}
 	return list, nil
 }
@@ -150,6 +149,28 @@ func (o ops) WorldTrackedBy(w, x, z int32) ([]int32, error) {
 
 var everywhere = Box{
 	Min: geom.Vec3{X: math.Inf(-1), Y: math.Inf(-1), Z: math.Inf(-1)}, Max: geom.Vec3{X: math.Inf(1), Y: math.Inf(1), Z: math.Inf(1)},
+}
+
+// WorldCounts returns the sizes of the two indexes without describing
+// entities or packing the coordinates of every chunk.
+func (o ops) WorldCounts(w int32) (WorldCounts, error) {
+	l, err := o.api.level(w)
+	if err != nil {
+		return WorldCounts{}, err
+	}
+	var chunks int32
+	if blocks, ok := l.Blocks.(*world.World); ok {
+		chunks = int32(blocks.Len())
+	}
+	if all, ok := l.Ents.(interface{ Len() int }); ok {
+		return WorldCounts{Entities: int32(all.Len()), Chunks: chunks}, nil
+	}
+	var n int32
+	l.Ents.InBox(geom.AABB{Min: everywhere.Min, Max: everywhere.Max}, func(*entity.Entity) bool {
+		n++
+		return true
+	})
+	return WorldCounts{Entities: n, Chunks: chunks}, nil
 }
 
 func (o ops) WorldEntities(w int32, box *Box) (Crowd, error) {

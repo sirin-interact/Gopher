@@ -19,6 +19,7 @@ import gopher.live.player.HostPlayer;
 import io.netty.channel.ChannelFuture;
 import io.netty.channel.ChannelHandler;
 import java.lang.invoke.MethodHandle;
+import java.lang.invoke.VarHandle;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
 import java.nio.file.Path;
@@ -81,6 +82,7 @@ final class Hollow {
         tasks = (Queue<Runnable>) Official.get(server, "processQueue");
         set(server, "storageSource", allocate(type("world.level.storage.LevelStorageSource$LevelStorageAccess")));
         set(server, "tickRateManager", create(type("server.ServerTickRateManager"), server));
+        set(server, "tickTimes1m", new TickData(ticks::sortedMinute));
         for (int seconds : new int[] {5, 10, 60}) {
             set(server, "tickTimes" + seconds + "s", new TickData(() -> ticks.last(seconds * TickHistory.SECOND)));
         }
@@ -109,13 +111,23 @@ final class Hollow {
         set(server, "resources", create(type("server.MinecraftServer$ReloadableResources"), null, managers));
     }
 
-    /** Plugins look up players by their names there. */
+    /** Plugins look up players by their names there, and ask Mojang for profiles. Nobody is asked before that. */
     private static Object services() {
-        Stand.Reply known = arguments -> Optional.ofNullable(arguments[0] instanceof UUID id
-                ? Additions.known(id) : Additions.known(null, (String) arguments[0]));
         Class<?> type = type("server.Services");
-        return create(type, Arrays.stream(type.getRecordComponents()).map(part -> !part.getName().equals("nameToIdCache") ? null
-                : Stand.in(part.getType(), Map.of("get", known))).toArray());
+        Object accounts = AccountProfiles.services();
+        return create(type, Arrays.stream(type.getRecordComponents()).map(part -> switch (part.getName()) {
+            case "sessionService" -> call(accounts, "createMinecraftSessionService");
+            case "servicesKeySet" -> call(accounts, "getServicesKeySet");
+            case "profileRepository" -> call(accounts, "createProfileRepository");
+            case "nameToIdCache" -> people();
+            default -> null;
+        }).toArray());
+    }
+
+    private static Object people() {
+        Object people = allocate(type("server.players.CachedUserNameToIdResolver"));
+        fillCollections(people);
+        return people;
     }
 
     /** The statistics and advancements of a player are not here. */
@@ -328,8 +340,8 @@ final class Hollow {
     /** Like on a real server, there is no connection before the player joins. */
     private void join(Object handle, HostPlayer player, Object connection) {
         call(handle, "setId", player.getEntityId());
-        set(handle, "early", connection == null);
         if (connection == null) {
+            set(handle, "early", true);
             return;
         }
         Object listener = Official.get(connection, "packetListener");
@@ -339,6 +351,8 @@ final class Hollow {
         }
         set(listener, "player", handle);
         set(handle, "connection", listener);
+        VarHandle.releaseFence();
+        set(handle, "early", false); // last, because other threads look at it without the lock
     }
 
     static Object profileOf(HostPlayer player) {

@@ -471,6 +471,7 @@ func (s *Entities) useLead(p *Player, e *entity.Entity, t Touch) (done bool) {
 		}
 		if s.in(r, e) && s.in(r, p.Entity) && (&price{p, slot, st}).paid() && s.Lead(e, p.Entity) {
 			s.play(e, "minecraft:item.lead.tied", 1, 1, true)
+			s.waves(p, t.Off)
 		}
 		return true
 	}

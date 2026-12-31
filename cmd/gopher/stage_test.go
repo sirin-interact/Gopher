@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"testing"
 	"time"
 
@@ -113,6 +114,11 @@ func testStage(t *testing.T, version string) {
 	}
 	again()
 	if version == newest() {
+		r.command("stage reset world_nether")
+		r.expect(regexp.MustCompile(`reset minecraft:the_nether true true HARD true`), startLimit) // the land around its spawn is made meanwhile
+		if strings.Contains(r.output(), "cannot make land") {
+			t.Error("the new nether has no land")
+		}
 		alice = r.stageFallsDown(alice)
 	}
 	r.command("stop")

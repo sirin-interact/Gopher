@@ -42,6 +42,8 @@ type Transform struct {
 	UpdateNeighbors bool
 	ForbiddenFaces  uint8 // bit per direction
 	Sound           ID
+	SoundName       key.Key    // when Sound is None
+	SoundRange      float32    // 0 for the usual one
 	LevelEvent      LevelEvent // zero for none
 	Loot            key.Key    // "" for none
 	Drop            string     // where the loot appears
@@ -59,9 +61,39 @@ type BlockChange struct {
 // Dispense is what a dispenser does with an item.
 type Dispense struct {
 	Kinds []string // tried in this order
+	// Steps say more about each of the kinds, where files do. Without them the rest here is for all kinds.
+	Steps []Dispense
 	// Projectiles only.
 	Power, Uncertainty, Scale, OffsetY float32
-	Sound                              ID
+	OffsetX, OffsetZ                   float32
+	Sound                              ID // None when only SoundName tells it
+	SoundName                          key.Key
+	SoundRange                         float32                              // 0 for the usual one
+	Heard                              func(Random) (volume, pitch float32) // nil: as always for this sound
+
+	Transformer key.Key // a file of transform_block, "" for that of the item
+}
+
+// Random is a source of random numbers.
+type Random interface {
+	IntN(n int) int
+	Float32() float32
+}
+
+// Step returns what is said about one of the kinds.
+func (d *Dispense) Step(i int) *Dispense {
+	if i < len(d.Steps) {
+		return &d.Steps[i]
+	}
+	return d
+}
+
+// Of returns what is said about a kind, or nil when that does not happen.
+func (d *Dispense) Of(kind string) *Dispense {
+	if i := slices.Index(d.Kinds, kind); i >= 0 {
+		return d.Step(i)
+	}
+	return nil
 }
 
 // Is reports whether an entity type has or extends a class.

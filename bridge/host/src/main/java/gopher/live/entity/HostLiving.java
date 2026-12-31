@@ -49,6 +49,7 @@ import org.bukkit.entity.HumanEntity;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Projectile;
+import org.bukkit.event.entity.ArrowBodyCountChangeEvent;
 import org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason;
 import org.bukkit.event.entity.EntityRegainHealthEvent.RegainReason;
 import org.bukkit.inventory.EntityEquipment;
@@ -339,6 +340,33 @@ public abstract class HostLiving extends HostEntity implements LivingEntity {
         number(Num.MAXAIR, ticks);
     }
 
+    private void setAttached(Num what, int value) {
+        if (value < 0) {
+            throw new IllegalArgumentException(what + " cannot be negative");
+        }
+        number(what, value);
+    }
+
+    @Override
+    public int getArrowCooldown() {
+        return integer(Num.ARROWCOOLDOWN);
+    }
+
+    @Override
+    public void setArrowCooldown(int ticks) {
+        setAttached(Num.ARROWCOOLDOWN, ticks);
+    }
+
+    @Override
+    public int getBeeStingerCooldown() {
+        return integer(Num.STINGERCOOLDOWN);
+    }
+
+    @Override
+    public void setBeeStingerCooldown(int ticks) {
+        setAttached(Num.STINGERCOOLDOWN, ticks);
+    }
+
     @Override
     public int getArrowsInBody() {
         return integer(Num.ARROWS);
@@ -346,6 +374,16 @@ public abstract class HostLiving extends HostEntity implements LivingEntity {
 
     @Override
     public void setArrowsInBody(int count, boolean fireEvent) {
+        if (count < 0) {
+            throw new IllegalArgumentException("the number of arrows cannot be negative");
+        }
+        if (fireEvent && ArrowBodyCountChangeEvent.getHandlerList().getRegisteredListeners().length != 0) {
+            ArrowBodyCountChangeEvent event = new ArrowBodyCountChangeEvent(this, getArrowsInBody(), count, false);
+            if (!event.callEvent()) {
+                return;
+            }
+            count = event.getNewAmount();
+        }
         number(Num.ARROWS, count);
     }
 
@@ -356,7 +394,7 @@ public abstract class HostLiving extends HostEntity implements LivingEntity {
 
     @Override
     public void setBeeStingersInBody(int count) {
-        number(Num.STINGERS, count);
+        setAttached(Num.STINGERS, count);
     }
 
     // ---- attributes and effects ----
@@ -374,12 +412,12 @@ public abstract class HostLiving extends HostEntity implements LivingEntity {
             return isDead() ? former(attribute, usual) : null;
         }
         HostAttribute instance = AttributeValues.of(attribute, usual == null ? state.base() : usual,
-                changed -> store(number, changed.store()));
+                new AttributeOwner(number, state));
         instance.load(state);
         return instance;
     }
 
-    private AttrState attribute(int number) {
+    protected AttrState attribute(int number) {
         Glance seen = glance();
         Optional<AttrState> known = seen == null ? null : seen.attribute(number);
         if (known == null) {
@@ -400,11 +438,38 @@ public abstract class HostLiving extends HostEntity implements LivingEntity {
         return base == null ? null : AttributeValues.of(attribute, base, changed -> {});
     }
 
-    private void store(int attribute, AttrState state) {
-        change(core -> {
-            core.entitySetAttribute(getEntityId(), attribute, state.base());
-            core.entitySetModifiers(getEntityId(), attribute, state.mods());
-        });
+    private final class AttributeOwner implements HostAttribute.Owner {
+        private final int number;
+        private AttrState loaded;
+
+        AttributeOwner(int number, AttrState state) {
+            this.number = number;
+            loaded = state;
+        }
+
+        @Override
+        public void refresh(HostAttribute instance) {
+            if (isGone() || !Live.onServerThread()) {
+                return;
+            }
+            AttrState state = attribute(number);
+            if (state != null && state != loaded) {
+                instance.load(state);
+                loaded = state;
+            }
+        }
+
+        @Override
+        public void baseChanged(HostAttribute instance, double base) {
+            loaded = null;
+            change(core -> core.entitySetAttribute(getEntityId(), number, base));
+        }
+
+        @Override
+        public void changed(HostAttribute instance) {
+            loaded = null;
+            change(core -> core.entitySetModifiers(getEntityId(), number, instance.store().mods()));
+        }
     }
 
     @Override

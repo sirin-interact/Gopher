@@ -35,7 +35,7 @@ func TestPockets(t *testing.T) {
 		slots map[int]bool
 	}{
 		{"chest", chest, map[int]bool{-1: false, 0: true, 26: true, 27: false, command.SlotMainHand: false}},
-		{"player", c.entityPocket(alice.body), map[int]bool{-1: false, 0: true, 35: true, 36: false, command.SlotOffHand: true, command.SlotHead: true, command.SlotBody: false, command.SlotEnder + 26: true, command.SlotHorse + 3: true, command.SlotHorse + 4: false}},
+		{"player", c.entityPocket(alice.body), map[int]bool{-1: false, 0: true, 35: true, 36: false, command.SlotOffHand: true, command.SlotHead: true, 41: false, 42: false, command.SlotEnder + 26: true, command.SlotHorse + 3: true, command.SlotHorse + 4: false}},
 		{"cow", c.entityPocket(g.spawn(0, 0, 0, 0, 0)), map[int]bool{0: false, command.SlotMainHand: true, command.SlotFeet: true, command.SlotEnder: false}},
 		{"lightning", c.entityPocket(g.spawn(5, 0, 0, 0, 0)), map[int]bool{0: false, command.SlotMainHand: false}},
 	} {
@@ -45,6 +45,13 @@ func TestPockets(t *testing.T) {
 			equal(t, x.name+" has the slot", ok, want)
 			equal(t, x.name+" has it", s == stone, want)
 		}
+	}
+	for _, n := range []int{command.SlotBody, command.SlotSaddle} {
+		p := c.entityPocket(alice.body)
+		_, ok := p.Get(n)
+		equal(t, "player equipment slot", ok, true)
+		equal(t, "refuses stone", p.Set(n, stone), false)
+		equal(t, "accepts an empty stack", p.Set(n, item.Stack{}), true)
 	}
 	equal(t, "in the hand", alice.bag.Get(0), stone)
 	g.refuse = true
@@ -333,6 +340,38 @@ func TestSlotSources(t *testing.T) {
 				want = nbt.Format(v)
 			}
 			equal(t, x.line, got, want)
+		}
+	})
+}
+
+// Names in quotes, tags and one part instead of a list are for versions since 26.3, and lists in the place of a condition for those before.
+func TestDocumentsOfEveryVersion(t *testing.T) {
+	const table, five = `loot spawn 1 2 3 loot {pools:[{rolls:1,entries:[{type:"item",name:"stone",%s}]}]}`, `{%s:"set_count",count:5}`
+	eachVersion(t, func(t *testing.T, g *game, c *Commands) {
+		g.install(map[string]string{
+			"data/test/item_modifier/five.json": `{"function":"set_count","count":5}`, "data/test/tags/item_modifier/some.json": `{"values":["test:five"]}`,
+			"data/test/predicate/yes.json": `{"condition":"random_chance","chance":1}`, "data/test/tags/predicate/some.json": `{"values":["test:yes"]}`,
+		})
+		c.Run(c.ConsoleSource(true), "setblock 4 4 4 chest")
+		later, kind, changes, when := g.data.Version.Protocol >= changedRecipes, "function", "functions", "conditions"
+		if later {
+			kind, changes, when = "type", "modifier", "condition"
+		}
+		one, yes := fmt.Sprintf(five, kind), `{condition:"random_chance",type:"random_chance",chance:1}`
+		for line, want := range map[string]bool{
+			"item modify block 4 4 4 container.0 test:five": true, `item modify block 4 4 4 container.0 "test:five"`: later, `item modify block 4 4 4 container.0 "#test:some"`: later,
+			"item modify block 4 4 4 container.0 [[" + one + "]]": false, "item modify block 4 4 4 container.0 [" + one + "]": true,
+			fmt.Sprintf(table, changes+":["+one+"]"): true, fmt.Sprintf(table, changes+":"+one): later, fmt.Sprintf(table, changes+`:"#test:some"`): later, fmt.Sprintf(table, changes+":[["+one+"]]"): !later,
+			fmt.Sprintf(table, when+":"+yes): later, fmt.Sprintf(table, when+":["+yes+"]"): !later,
+			"execute if predicate " + yes: true, "execute if predicate [" + yes + "]": !later, `execute if predicate "test:yes"`: false, "execute if predicate test:yes": true,
+			`execute if predicate {condition:"all_of",type:"all_of",terms:"#test:some"}`: later, `execute if predicate {condition:"all_of",type:"all_of",terms:[[` + yes + "]]}": !later,
+		} {
+			c.Run(c.ConsoleSource(true), "item replace block 4 4 4 container.0 with stone 9")
+			g.console = nil
+			c.Run(c.ConsoleSource(false), line)
+			if refused := len(g.console) == 0 || strings.HasPrefix(g.console[0], "Failed to parse"); refused == want {
+				t.Errorf("%s: %q", line, g.console)
+			}
 		}
 	})
 }

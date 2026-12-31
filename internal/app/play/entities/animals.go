@@ -37,6 +37,16 @@ func (s *Entities) SetGrowth(e *entity.Entity, ticks int32) {
 	}
 }
 
+// girth returns how wide a being is that stands, also when it lies dead.
+func (s *Entities) girth(e *entity.Entity, m *Mob) float64 {
+	size, eyes := s.Types.Size(e.Type, s.known.standing, m.Baby())
+	if x, ok := m.Nature.(*Slime); ok {
+		size.Width *= float32(x.Size)
+	}
+	size, _ = m.scaled(size, eyes)
+	return float64(size.Width)
+}
+
 // resize follows a change of the age or size of a being.
 func (s *Entities) resize(e *entity.Entity, m *Mob) {
 	size, eyes := s.Types.Size(e.Type, e.Body.Pose, m.Baby())
@@ -113,12 +123,24 @@ func givesBirth(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	if !ok || x.Dead() || !m.ready() || !x.ready() {
 		return
 	}
-	child, points := s.child(e, o), 1+s.rand.Int32N(birthWorth)
+	var child *entity.Entity
+	points := 1 + s.rand.Int32N(birthWorth)
 	feeder := s.roomOf(e).ents.ByID(m.fed)
 	if feeder == nil {
 		feeder = s.roomOf(e).ents.ByID(x.fed)
 	}
-	if child != nil {
+	mother, father := e, o
+	if lays := m.kind.lays; lays != nil {
+		if m.kind.either && s.rand.IntN(2) == 0 {
+			mother, father = o, e
+		}
+		laid := s.env.Listener.Fertilizing(mother, father, feeder, m.meal, &points)
+		if m, x = e.Logic.(*Mob), o.Logic.(*Mob); !laid || !alive(e) || !alive(o) {
+			m.Love, x.Love = 0, 0
+			return
+		}
+		lays(s, mother)
+	} else if child = s.child(e, o); child != nil {
 		child.Dim = e.Dim
 		born := s.env.Listener.Breeding(child, e, o, feeder, m.meal, &points)
 		if m, x = e.Logic.(*Mob), o.Logic.(*Mob); !born || !alive(e) || !alive(o) { // which may have been rewritten
@@ -136,7 +158,7 @@ func givesBirth(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	}
 	s.show(e, &out.EntityStatus{ID: int32(e.ID), Code: s.known.hearts})
 	if level := s.Level(e); level != nil && s.rule(level, "minecraft:mob_drops") {
-		s.Award(level, e.Body.Pos, points)
+		s.Award(level, e.Body.Pos, max(points, 0))
 	}
 }
 
@@ -297,7 +319,7 @@ func (s *Entities) Dye(e *entity.Entity, p *Player, color uint8) bool {
 		return false
 	}
 	x, ok := m.Nature.(*Sheep)
-	if !ok || x.Sheared || x.Color == color&woolBits || !s.env.Listener.Dyeing(e, p, &color) || !alive(e) || p != nil && p.gone() {
+	if !ok || p != nil && x.Sheared || x.Color == color&woolBits || !s.env.Listener.Dyeing(e, p, &color) || !alive(e) || p != nil && p.gone() {
 		return false
 	}
 	x.Color = color & woolBits
@@ -361,7 +383,7 @@ type Touch struct {
 // Interact lets a player use what it holds on an entity. It returns whether the hand moves.
 func (s *Entities) Interact(p *Player, e *entity.Entity, t Touch) bool {
 	r := s.roomOf(p.Entity)
-	if !alive(p.Entity) || !alive(e) || e == p.Entity || p.Dead() || s.roomOf(e) != r || !s.Reaches(p, e) {
+	if !alive(p.Entity) || !alive(e) || e == p.Entity || p.Dead() || s.quits(p) || s.roomOf(e) != r || !s.Reaches(p, e) {
 		return false
 	}
 	if p.Mode == Spectator {
@@ -465,12 +487,35 @@ func (s *Entities) feed(e *entity.Entity, m *Mob, costs *price) bool {
 	case m.Growth == 0 && m.kind.breeds && s.court(e, costs):
 	case m.Baby() && !s.locked(e) && costs.paid():
 		s.ages(e, m, -m.Growth/perSecond/mealShare)
-		s.show(e, &out.EntityStatus{ID: int32(e.ID), Code: s.known.happy})
+		m.thriving = thrives
 	default:
 		return false
 	}
 	s.munches(e, m)
 	return true
+}
+
+const (
+	thrives    = 40  // ticks in which a baby shows that a meal did it good
+	thrivesGap = 4   // ticks between two particles
+	thrivesOn  = 777 // first protocol in which clients leave that to the server
+)
+
+// thrives shows how well a meal has done a baby.
+func (t *thought) thrives() {
+	if m := t.m; m.thriving > 0 {
+		if m.thriving%thrivesGap == 0 && t.w.s.data.Version.Protocol >= thrivesOn {
+			t.plan(deed{do: looksWell})
+		}
+		m.thriving--
+	}
+}
+
+func looksWell(s *Entities, e *entity.Entity, _ *Mob, _ *deed) {
+	b := &e.Body
+	wide, high := float64(b.Size.Width), float64(b.Size.Height)
+	at := geom.Vec3{X: b.Pos.X + wide*(2*s.rand.Float64()-1), Y: b.Pos.Y + 0.5 + high*s.rand.Float64(), Z: b.Pos.Z + wide*(2*s.rand.Float64()-1)}
+	s.env.Audience.Near(s.Level(e), at, particleReach, nil, &out.Particles{Type: s.data.ID(particleTypes, "minecraft:happy_villager"), At: at, Count: 1})
 }
 
 func (s *Entities) milk(p *Player, e *entity.Entity, slot int, full item.Stack, sound key.Key) bool {
@@ -518,7 +563,7 @@ func (s *Entities) swap(p *Player, slot int, made item.Stack) bool {
 // interactWith is what a click on a being does when the item in the hand does nothing.
 func (s *Entities) interactWith(p *Player, e *entity.Entity, m *Mob, t Touch) bool {
 	if x := shopOf(m); x != nil && !t.Off {
-		if x.asleep {
+		if x.slumber.asleep {
 			leavesBed(s, e, m, nil)
 			return true
 		}

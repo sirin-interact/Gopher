@@ -3,6 +3,7 @@ package bind
 import (
 	"iter"
 	"maps"
+	"math"
 	"os"
 	"path/filepath"
 	"testing"
@@ -20,6 +21,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/entity/entitytest"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/inventory"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
@@ -76,17 +78,22 @@ func (stacks) MaxDamage(item.Stack) int32                         { return 0 }
 func (stacks) WithDamage(s item.Stack, _ int32) item.Stack        { return s }
 func (stacks) With(s item.Stack, _ registry.ID, _ any) item.Stack { return s }
 
-func (stacks) StackSize(item.Stack) int32                          { return 64 }
-func (stacks) Encode(s item.Stack) *nbt.Compound                   { return nbt.NewCompound().Put("count", s.Count) }
-func (stacks) Decode(*nbt.Compound) (item.Stack, error)            { return item.Stack{Item: 1, Count: 1}, nil }
-func (stacks) Tool(item.Stack) blocks.Tool                         { return blocks.Tool{} }
-func (stacks) Wear(item.Stack, int32) int32                        { return 0 }
-func (stacks) Worn(s item.Stack, _ int32) item.Stack               { return s }
-func (stacks) Bottled() item.Stack                                 { return item.Stack{} }
-func (stacks) IsWater(item.Stack) bool                             { return false }
-func (stacks) Compost(item.Stack) (registry.Compost, bool)         { return registry.Compost{}, false }
-func (stacks) Dispense(item.Stack) *registry.Dispense              { return nil }
-func (stacks) Transformer(item.Stack) string                       { return "" }
+func (stacks) StackSize(item.Stack) int32                  { return 64 }
+func (stacks) Encode(s item.Stack) *nbt.Compound           { return nbt.NewCompound().Put("count", s.Count) }
+func (stacks) Decode(*nbt.Compound) (item.Stack, error)    { return item.Stack{Item: 1, Count: 1}, nil }
+func (stacks) Tool(item.Stack) blocks.Tool                 { return blocks.Tool{} }
+func (stacks) Wear(item.Stack, int32) int32                { return 0 }
+func (stacks) Worn(s item.Stack, _ int32) item.Stack       { return s }
+func (stacks) Bottled() item.Stack                         { return item.Stack{} }
+func (stacks) IsWater(item.Stack) bool                     { return false }
+func (stacks) Compost(item.Stack) (registry.Compost, bool) { return registry.Compost{}, false }
+func (stacks) Dispense(item.Stack) *registry.Dispense      { return nil }
+func (stacks) Transformer(item.Stack) string               { return "" }
+func (stacks) Layers(blocks.Place, blocks.Sky, *entity.Entity, item.Stack) (int32, bool) {
+	return 0, false
+}
+func (stacks) Behaviour(key.Key) *registry.Dispense                { return nil }
+func (stacks) Transforms(key.Key) ([]blocks.Transform, bool)       { return nil, false }
 func (stacks) FitsInBox(item.Stack) bool                           { return true }
 func (stacks) Imprint(item.Stack, registry.ID, bool) *nbt.Compound { return nil }
 func (stacks) Properties(item.Stack) *nbt.Compound                 { return nil }
@@ -114,7 +121,7 @@ func (h *hall) Chunk(*tick.Level, geom.ChunkPos, out.Message) {}
 func (h *hall) Send(m out.Message)                            { h.heard = append(h.heard, m) }
 
 type pockets struct {
-	slots [41]item.Stack
+	slots [inventory.PlayerSize]item.Stack
 	rev   uint64
 }
 
@@ -358,6 +365,24 @@ func TestWardensAreQuiet(t *testing.T) {
 			if g.hands.Beings.Describe(e).Noisy != noisy {
 				t.Errorf("sculk hears a %s: %v", d.Entities[kind].Key, !noisy)
 			}
+		}
+	})
+}
+
+// Explosions push from the eyes, which are higher in big slimes than in small ones.
+func TestEyesGrowWithTheBeing(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		g := newGame(t, d)
+		eyes := map[int32]float32{}
+		for _, size := range []int32{0, 3} {
+			e, err := g.ents.Load(nbt.NewCompound().Put("id", "minecraft:slime").Put("Size", size).Put("Pos", nbt.NewList(nbt.Double, 1.5, 1.0, 2.5)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			eyes[size] = g.hands.Beings.Describe(e).Eyes
+		}
+		if eyes[0] <= 0 || math.Abs(float64(eyes[3]/eyes[0]-4)) > 1e-3 {
+			t.Errorf("the eyes of slimes of size 0 and 3 are at %v", eyes)
 		}
 	})
 }

@@ -45,7 +45,7 @@ func TestDocuments(t *testing.T) {
 	for line, want := range map[string]int{
 		"x roll test:stones": 2, "x roll test:deep/dirt": 1, `x roll {pools:[{rolls:3,entries:[{type:"item",name:"dirt"}]}]}`: 3,
 		`x roll {pools:[{rolls:1,entries:[{type:"loot_table",value:"test:stones"}]}]}`: 2, "x test test:grounded": 1,
-		`x test {condition:"entity_properties",entity:"this",predicate:{type:"cow"}}`: 1, `x test {condition:"entity_properties",entity:"this",predicate:{type:"pig"}}`: 0,
+		`x test {condition:"entity_properties",type:"entity_properties",entity:"this",predicate:{type:"cow"}}`: 1, `x test {condition:"entity_properties",type:"entity_properties",entity:"this",predicate:{type:"pig"}}`: 0,
 	} {
 		src := c.ConsoleSource(false)
 		c.become(src, cow)

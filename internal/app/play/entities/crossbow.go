@@ -14,6 +14,7 @@ const (
 	crossbowWait  = 20   // ticks, and up to as many more, from loading to the shot
 	crossbowFalls = 0.05 // blocks lower than arrows that rockets start
 	outOfSight    = 60   // ticks until it stops to load
+	crossbowSure  = 5    // ticks that a pillager sees its target before it loads
 )
 
 // What a being does with its crossbow, in mind.strafe.
@@ -23,17 +24,18 @@ const (
 	ready
 )
 
-// firesCrossbow makes a being go near its target, load its crossbow, wait and shoot.
-func firesCrossbow(rank int8, pace, within float64) goal {
+// firesCrossbow makes a being go near its target, load its crossbow, wait and shoot. Before it loads it sees its target for some ticks. One that
+// keeps its shot has it ready for the next target, but loads a crossbow again that somebody else has loaded.
+func firesCrossbow(rank int8, pace, within float64, sure int32, keeps bool) goal {
 	armed := func(t *thought) bool { return t.prey() != nil && t.holds(crossbow) }
 	return goal{name: "ranged_crossbow_attack", rank: rank, uses: walks | looks, each: true, begin: armed, stay: armed, run: func(t *thought) {
 		m, o := &t.m.mind, t.prey()
 		if o == nil {
 			return
 		}
-		seen := t.sees(o)
-		if m.sighted++; seen {
-			m.sighted = 0
+		seen, was := t.sees(o), m.sighted
+		if m.sighted = max(m.sighted, 0) + 1; seen { // less than 0 while it sees it
+			m.sighted = min(was, 0) - 1
 		}
 		if seen && between(o.Body.Pos, t.b.Pos) <= within*within {
 			t.halt()
@@ -48,9 +50,9 @@ func firesCrossbow(rank int8, pace, within float64) goal {
 		t.lookAtEntity(o, 30)
 		switch m.strafe {
 		case unloaded:
-			if seen && between(o.Body.Pos, t.b.Pos) <= within*within {
+			if m.sighted <= -sure && between(o.Body.Pos, t.b.Pos) <= within*within {
 				m.strafe, m.aiming = loading, 0
-				t.plan(deed{do: cranks, n: 1})
+				t.plan(deed{do: cranks, n: 1 + float32(switched(keeps))})
 			}
 		case loading:
 			if m.sighted > outOfSight {
@@ -71,16 +73,19 @@ func firesCrossbow(rank int8, pace, within float64) goal {
 			}
 		}
 	}, end: func(t *thought) {
-		t.m.mind.sighted, t.m.mind.aiming, t.m.mind.strafe = 0, 0, unloaded
-		t.plan(deed{do: cranks})
+		t.m.mind.sighted, t.m.mind.aiming = 0, 0
+		if !keeps || t.m.mind.strafe != ready {
+			t.m.mind.strafe = unloaded
+			t.plan(deed{do: cranks})
+		}
 		standsDown(t)
 	}}
 }
 
-// cranks starts to load a crossbow, or stops it.
+// cranks starts to load a crossbow, or stops it. n is 1 for one that may be loaded already, and 2 for one that is loaded again in any case.
 func cranks(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	st, on := m.Gear[MainHand], d.n > 0
-	if on && len(s.bolts(st)) > 0 { // since it lost sight of somebody
+	if d.n == 1 && len(s.bolts(st)) > 0 { // since it lost sight of somebody
 		m.mind.strafe, m.mind.rest = ready, crossbowWait
 		return
 	}
@@ -90,13 +95,19 @@ func cranks(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	}
 }
 
-// strains lets everybody hear how a crossbow is drawn.
+// strains lets everybody hear how a crossbow is drawn. All mobs share what has been heard, so several that load at once can be heard more often.
 func strains(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	st := m.Gear[MainHand]
 	total := s.loadTime(st)
 	gone := float32(total - m.mind.aiming - 1)
+	if !s.isItem(st, crossbow) {
+		return
+	}
 	for n, share := range [...]float32{windStart, windMiddle} {
-		if from := share * float32(total); gone >= from && gone-1 < from && s.isItem(st, crossbow) {
+		if from := share * float32(total); gone < windStart*float32(total) {
+			s.strained[n] = false
+		} else if gone >= from && !s.strained[n] {
+			s.strained[n] = true
 			s.creaks(e, st, n)
 		}
 	}
@@ -123,14 +134,23 @@ func loadsBolt(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 		return
 	}
 	if uses && off.Count > 0 {
-		s.rearm(e, m, OffHand, shrunk(off))
+		off = shrunk(off)
 	}
 	count := int(min(max(s.env.Spells.Change(loot.ProjectileCount, "", st, 1, &loot.Context{Rand: s.rand, Tool: st}), 1), mostLoaded))
 	list := nbt.NewList(nbt.CompoundKind, s.env.Items.Encode(arrow))
 	for range count - 1 {
 		list.Append(s.env.Items.Encode(s.with(arrow, "minecraft:intangible_projectile", nbt.NewCompound())))
 	}
-	s.rearm(e, m, MainHand, s.withPart(st, loadedPart, list))
+	full := s.withPart(st, loadedPart, list)
+	s.dress(e, &m.Living, func(slot uint8) item.Stack {
+		switch slot {
+		case MainHand:
+			return full
+		case OffHand:
+			return off
+		}
+		return m.Gear[slot]
+	})
 	s.clicks(e, st)
 }
 
@@ -181,7 +201,7 @@ func shootsBolt(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 			s.play(e, "minecraft:item.crossbow.shoot", 1, pitch, true)
 		}
 	}
-	left, broke := s.wornDown(s.withPart(st, loadedPart, nbt.NewList(nbt.CompoundKind)), wear)
+	left, broke := s.scuffed(e, s.withPart(st, loadedPart, nbt.NewList(nbt.CompoundKind)), wear)
 	if broke {
 		s.shatter(e, MainHand)
 	}

@@ -111,6 +111,23 @@ func (c crowd) Configuring(ctx context.Context, v *session.Visitor) error {
 	return c.bus.FireAsync(ctx, &event.GuestArrival{Who: c.guestOf(v), Again: v.Again()})
 }
 
+func (c crowd) Binding(v *session.Visitor, usual string, ask func(func()) error) string {
+	if !c.bus.Wants(event.KindRulesSend) {
+		return usual
+	}
+	x := event.RulesSend{Who: c.guestOf(v)}
+	if rules := usual; rules != "" {
+		x.Rules = &rules
+	}
+	if ask(func() { c.bus.Fire(&x) }) != nil {
+		return usual
+	}
+	if x.Rules == nil {
+		return ""
+	}
+	return *x.Rules
+}
+
 func (c crowd) Arriving(ctx context.Context, v *session.Visitor, fresh bool, find func() (session.Place, error)) (func(*session.Place), text.Text, error) {
 	if !c.bus.Wants(event.KindPlayerConfigured) {
 		return nil, text.Text{}, nil

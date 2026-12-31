@@ -11,15 +11,58 @@ import (
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/adapter/config"
+	"github.com/sirin-interact/gopher/internal/adapter/protocol/codec"
+	"github.com/sirin-interact/gopher/internal/adapter/protocol/frame"
+	"github.com/sirin-interact/gopher/internal/adapter/provision"
 	"github.com/sirin-interact/gopher/internal/adapter/store"
+	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/encounters"
 	"github.com/sirin-interact/gopher/internal/app/port"
 	"github.com/sirin-interact/gopher/internal/app/server"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/text"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 	"github.com/sirin-interact/gopher/internal/platform/mem"
 	"github.com/sirin-interact/gopher/internal/platform/offheap"
 )
+
+func TestAsyncFramesOwnTheirBytes(t *testing.T) {
+	for _, version := range provision.Versions() {
+		t.Run(version, func(t *testing.T) {
+			data := endToEnd(t, version).data
+			c, err := codec.New(codec.Config{Table: codec.NewTable(), Data: data, Packets: data.Packets})
+			if err != nil {
+				t.Fatal(err)
+			}
+			e, err := frame.NewEncoder(1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			l := &links{codec: c, encoder: e, limit: 256}
+			chat := &out.SystemChat{Text: text.Plain(strings.Repeat("a", 160))}
+			first, err := l.encode(chat)
+			if err != nil || len(first) < 160 {
+				t.Fatalf("first frame: %d bytes, %v", len(first), err)
+			}
+			want := slices.Clone(first)
+			chat.Text = text.Plain(strings.Repeat("b", 160))
+			var next []byte
+			if n := testing.AllocsPerRun(100, func() { next, err = l.encode(chat) }); n > 3 {
+				t.Errorf("%v allocations for a short message", n)
+			}
+			if err != nil || len(next) != len(first) || slices.Equal(next, want) {
+				t.Fatalf("second frame: %d bytes, %v", len(next), err)
+			}
+			chat.Text = text.Plain(strings.Repeat("c", 1024))
+			if _, err := l.encode(chat); err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(first, want) {
+				t.Error("a later message changed the first frame")
+			}
+		})
+	}
+}
 
 func TestCauses(t *testing.T) {
 	for _, c := range []struct {

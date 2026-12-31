@@ -27,7 +27,10 @@ type Living struct {
 	Air                int32
 	Fire               int32   // ticks it still burns, below 0 while it cannot catch fire
 	Fallen             float64 // distance since it last stood
+	felt               float64 // what somebody has made of the fall that has just ended, below 0 for nothing
 	DeadFor            int32
+	ArrowCooldown      int32                 // ticks until an arrow falls off while one is stuck
+	StingerCooldown    int32                 // likewise for a bee stinger
 	Gear               [gearSlots]item.Stack // as others see it
 	Lungs              int32                 // the most air it has, 0 for the usual
 	Shock              int32                 // ticks after a hit in which others count less, 0 for the usual, -1 for none
@@ -195,7 +198,7 @@ func (s *Entities) culprit(e *entity.Entity, l *Living) *entity.Entity {
 
 func (s *Entities) feet(e *entity.Entity, l *Living) entity.Stance {
 	snow, lava := walksOn(e)
-	return entity.Stance{Fallen: l.Fallen, Sinks: e.Flag(s.known.flags, flagSneaking), Snow: snow || s.lightFooted(l.Gear[Feet]), Lava: lava}
+	return entity.Stance{By: e, Fallen: l.Fallen, Sinks: e.Flag(s.known.flags, flagSneaking), Snow: snow || s.lightFooted(l.Gear[Feet]), Lava: lava}
 }
 
 // lightFooted reports whether boots carry over powder snow.
@@ -211,6 +214,9 @@ func (s *Entities) eye(e *entity.Entity) float32 {
 	return eye
 }
 
+// Eyes returns how high the eyes of a living being are above its feet.
+func (s *Entities) Eyes(e *entity.Entity) float32 { return s.eye(e) }
+
 // in reports whether a being is still in a level, which a listener may have changed.
 func (s *Entities) in(r *room, e *entity.Entity) bool { return alive(e) && s.roomOf(e) == r }
 
@@ -224,7 +230,7 @@ func (s *Entities) endure(r *room, e *entity.Entity, l *Living, ghost bool) {
 	if l.fluids.Water > 0 {
 		l.Fallen = 0
 	}
-	if !l.Dead() && r.void(e.Body.Pos.Y) {
+	if !l.Dead() && r.set.VoidDamage > 0 && r.void(e.Body.Pos.Y) {
 		if s.Hurt(e, s.Damage(belowWorld), r.set.VoidDamage); !s.in(r, e) {
 			return
 		}
@@ -262,6 +268,11 @@ func (s *Entities) stifled(sp *entity.Space, b *entity.Body, eye float32) bool {
 		}
 	}
 	return false
+}
+
+// Stifled reports whether the eyes of a being are inside of a block that takes its breath away.
+func (s *Entities) Stifled(sp *entity.Space, e *entity.Entity) bool {
+	return s.stifled(sp, &e.Body, s.eye(e))
 }
 
 func (s *Entities) breathe(r *room, e *entity.Entity, l *Living, eye float32) {
@@ -384,6 +395,7 @@ func (s *Entities) perish(e *entity.Entity, l *Living, p *Player, src Source) {
 	}
 	// The listener may have brought it back to life, but what it leaves behind it has lost.
 	if l.Dead() {
+		s.folkParts(e, true)
 		s.cryOut(e, d.Cry)
 		l.Fire = min(l.Fire, 0)
 		s.flame(e, false)
@@ -392,9 +404,9 @@ func (s *Entities) perish(e *entity.Entity, l *Living, p *Player, src Source) {
 	}
 	if isMob && alive(e) {
 		if x, ok := m.Nature.(interface {
-			divide(*Entities, *entity.Entity)
+			mourn(*Entities, *entity.Entity)
 		}); ok {
-			x.divide(s, e)
+			x.mourn(s, e)
 		}
 	}
 	if p != nil && l.Dead() {
@@ -449,6 +461,9 @@ func (s *Entities) voice() float32 { return (s.rand.Float32()-s.rand.Float32())*
 
 func (s *Entities) cry(e *entity.Entity, damage registry.ID) {
 	s.call(e, "hurt")
+	if m, ok := e.Logic.(*Mob); ok && m.kind != nil {
+		m.mind.quiet = -m.kind.calls
+	}
 	if _, ok := e.Logic.(*Player); ok {
 		name := key.Key("minecraft:entity.player.hurt")
 		if more := s.hurtOf(damage).sound; more != "" {
@@ -557,7 +572,7 @@ func (s *Entities) voiceOf(e *entity.Entity, sound string) (name key.Key, volume
 		return name, volume, pitch * lift
 	}
 	if x, ok := m.Nature.(*Slime); ok {
-		return x.voice(sound), 0.4 * float32(x.Size), pitch * 0.8
+		return x.voice(sound), 0.4 * float32(x.Size), pitch
 	}
 	name = key.Key("minecraft:entity." + m.kind.voice + "." + sound)
 	if kind, ok := e.Extra.String("sound_variant"); ok {

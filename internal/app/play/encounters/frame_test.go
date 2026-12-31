@@ -38,7 +38,7 @@ func (b *lab) clearedFrame(f *frame) bool {
 // standingFrame returns the frame that everybody builds, with its foot on the ground and its row along x.
 func standingFrame(x, z int32) *frame {
 	for _, f := range framesAt(pos(x, ground0+2, z)) {
-		if f.foot == pos(x, ground0, z) && f.yaw == 0 {
+		if f.foot == pos(x, ground0, z) && f.yaw == 90 {
 			return &f
 		}
 	}
@@ -55,7 +55,7 @@ func TestShapesOfFrames(t *testing.T) {
 		if !slices.Contains(f.heads[:], at) || !unit(row) || !unit(down) || row.X*down.X+row.Y*down.Y+row.Z*down.Z != 0 {
 			t.Errorf("a row along %v and a foot to %v", row, down)
 		}
-		if way(f.heads[1], f.heads[2]) != row || way(f.base[1], f.foot) != down || (f.yaw == 0) != (row.X != 0) {
+		if way(f.heads[1], f.heads[2]) != row || way(f.base[1], f.foot) != down || (f.yaw == 0) != (row.Z != 0) {
 			t.Errorf("no T: %+v", f)
 		}
 		for i := range f.heads {
@@ -97,14 +97,30 @@ func TestFramesBecomeWithers(t *testing.T) {
 					b.t.Errorf("it has %v health and charges for %d ticks", x.Health, witherChargeLeft(e))
 				}
 				broken := b.events(b.s.known.blockBreaks)
-				if len(broken) != 7 || slices.ContainsFunc(broken, func(n news) bool { return n.message.(*out.WorldEvent).Data == int32(block.Air) }) {
-					b.t.Errorf("the blocks break as %v", broken)
+				var where []geom.BlockPos
+				var air []geom.BlockPos
+				for _, n := range broken {
+					x := n.message.(*out.WorldEvent)
+					if where = append(where, x.Pos); x.Data == int32(block.Air) {
+						air = append(air, x.Pos)
+					}
+				}
+				columns := [][]geom.BlockPos{{f.heads[0], f.base[0], f.air[0]}, {f.heads[1], f.base[1], f.foot}, {f.heads[2], f.base[2], f.air[1]}}
+				if f.heads[0] != last {
+					slices.Reverse(columns)
+					slices.Reverse(air)
+				}
+				if !slices.Equal(where, slices.Concat(columns...)) || !slices.Equal(air, f.air[:]) {
+					b.t.Errorf("%+v breaks at %v, air at %v", f, where, air)
 				}
 				if !slices.Equal(b.deeds, []string{"Anna minecraft:summoned_entity"}) {
 					b.t.Errorf("deeds %v", b.deeds)
 				}
 				b.ents.Erase(e, entities.Erased)
 			}
+		}
+		if n := b.ears.count("Constructing wither 9"); n != 3*36 {
+			b.t.Errorf("asked %d times about what is built", n)
 		}
 		if n := b.ears.count("Spawning wither BUILD_WITHER"); n != 3*36 {
 			b.t.Errorf("asked %d times", n)
@@ -344,7 +360,7 @@ func TestDispensersCompleteWithers(t *testing.T) {
 			at := pos(40, y, 0)
 			var f frame
 			for _, x := range framesAt(at) {
-				if x.heads[1] == at && x.base[1] == pos(40, y+1, 0) && x.yaw == 0 {
+				if x.heads[1] == at && x.base[1] == pos(40, y+1, 0) && x.yaw == 90 {
 					f = x
 				}
 			}

@@ -657,6 +657,8 @@ func testOldLand(t *testing.T, k *kit, file string) {
 	r := k.startLand(t, dir)
 	alice := r.join(client.Options{Name: "Alice", View: 6})
 	last := old[len(old)-1].at
+	r.command(fmt.Sprintf("minecraft:execute at Alice run tp Alice ~ %d ~", flyHeight)) // she may have come below a tree
+	alice.until("the sky", func() bool { return alice.Position().Y > flyHeight/2 })
 	speed := alice.fly(alice.above(float64(last.X*16+8), float64(last.Z*16+8)), landLimit)
 	alice.settles()
 	r.stop()

@@ -104,14 +104,22 @@ final class EventChecks {
             "org.bukkit.event.player.PlayerChatTabCompleteEvent", SLIMES + "SlimePathfindEvent", SLIMES + "SlimeWanderEvent",
             SLIMES + "SlimeTargetLivingEntityEvent", SLIMES + "SlimeSwimEvent", SLIMES + "SlimeChangeDirectionEvent");
 
-    private static final Map<String, String> NEWER = Map.of(
-            "HopperChoice", "io.papermc.paper.event.inventory.PrepareHopperTransferEvent",
-            "PlaylistTurn", "io.papermc.paper.event.block.JukeboxPlaylistAdvanceEvent",
-            "Lunge", "io.papermc.paper.event.entity.EntityLungeEvent",
-            "AgeLock", "io.papermc.paper.event.player.PlayerToggleEntityAgeLockEvent",
-            "BundleChoice", "io.papermc.paper.event.inventory.PlayerBundleItemSelectEvent",
-            "AdvancementRevoke", "io.papermc.paper.event.player.PlayerAdvancementCriterionRevokeEvent",
-            "AdvancementUndone", "io.papermc.paper.event.player.PlayerAdvancementRevokeEvent");
+    private static final Map<String, String> NEWER = Map.ofEntries(
+            Map.entry("HopperChoice", "io.papermc.paper.event.inventory.PrepareHopperTransferEvent"),
+            Map.entry("PlaylistTurn", "io.papermc.paper.event.block.JukeboxPlaylistAdvanceEvent"),
+            Map.entry("Lunge", "io.papermc.paper.event.entity.EntityLungeEvent"),
+            Map.entry("AgeLock", "io.papermc.paper.event.player.PlayerToggleEntityAgeLockEvent"),
+            Map.entry("BundleChoice", "io.papermc.paper.event.inventory.PlayerBundleItemSelectEvent"),
+            Map.entry("AdvancementRevoke", "io.papermc.paper.event.player.PlayerAdvancementCriterionRevokeEvent"),
+            Map.entry("AdvancementUndone", "io.papermc.paper.event.player.PlayerAdvancementRevokeEvent"),
+            Map.entry("BeingBuilt", "io.papermc.paper.event.entity.EntityConstructEvent"),
+            Map.entry("GolemSorts", "io.papermc.paper.event.entity.ItemTransportingEntitySortEvent"),
+            Map.entry("CubeSwallows", "io.papermc.paper.event.entity.SulfurCubeSwallowItemEvent"),
+            Map.entry("Clash", "io.papermc.paper.event.entity.EntityCollideWithEntityEvent"),
+            Map.entry("Lands", "io.papermc.paper.event.entity.EntityLandEvent"),
+            Map.entry("TradeQuote", "io.papermc.paper.event.inventory.TradeResultUpdateEvent"),
+            Map.entry("GeyserLifts", "io.papermc.paper.event.entity.EntityPotentSulfurLaunchEvent"),
+            Map.entry("RulesSend", "io.papermc.paper.event.connection.configuration.PlayerCodeOfConductSendEvent"));
 
     private EventChecks() {}
 
@@ -155,6 +163,23 @@ final class EventChecks {
     private static boolean isTooNew(EventSamples.Kind kind) {
         String event = NEWER.get(kind.name());
         return event != null && !HostContext.current().synthesizer().exists(event);
+    }
+
+    /** A handler has kicked somebody whom the core had still something to say about. */
+    public static void eventsAboutThoseWhoHaveGoneAreSkipped() {
+        Player henry = LiveChecks.player("Henry");
+        int id = henry.getEntityId();
+        List<String> heard = new ArrayList<>();
+        Runnable event = () -> core.fire(Events.PlayerChangedWorld.NUMBER, out -> {
+            out.i32(id);
+            out.i32(0);
+        });
+        listening(changed -> heard.add(changed.getEventName()), () -> {
+            event.run();
+            core.quit(id);
+            event.run();
+        });
+        same(1L, heard.stream().filter("PlayerChangedWorldEvent"::equals).count());
     }
 
     /** Every event of the schema becomes one of the API, whose methods all answer. */
@@ -502,7 +527,7 @@ final class EventChecks {
     private static Set<String> fromCore() throws IOException {
         try (BufferedReader lines = new BufferedReader(new InputStreamReader(
                 Silence.class.getResourceAsStream("/gopher/plugin/silent-events.txt"), StandardCharsets.UTF_8))) {
-            return lines.lines().filter(line -> line.contains(" ")).map(line -> line.split(" ")[0]).collect(Collectors.toSet());
+            return lines.lines().filter(line -> line.contains(" ") && !line.startsWith("#")).map(line -> line.split(" ")[0]).collect(Collectors.toSet());
         }
     }
 

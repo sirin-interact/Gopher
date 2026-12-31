@@ -1,8 +1,6 @@
 package entities
 
 import (
-	"slices"
-
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -36,7 +34,11 @@ func (s *Entities) LetGo(e *entity.Entity, dispense func(item.Stack) *registry.D
 	}
 	l := s.Level(e)
 	x := Shot{By: e, Item: st.WithCount(1), At: e.Body.Pos, Way: facing(geom.Down)}
-	if how := dispense(st); how != nil && slices.Contains(how.Kinds, "shoot_projectile") {
+	how := dispense(st)
+	if how != nil {
+		how = how.Of("shoot_projectile")
+	}
+	if how != nil {
 		x.Kind, x.Force, x.Spread = s.shotOf(st), how.Power, how.Uncertainty
 	} else if s.isItem(st, trident) {
 		x.Kind, x.Weapon, x.Damage, x.Force, x.Spread = s.Types.ID(trident), x.Item, tridentDamage, 1.1, 6

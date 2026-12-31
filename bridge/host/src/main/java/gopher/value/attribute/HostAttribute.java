@@ -23,6 +23,12 @@ import org.bukkit.attribute.AttributeModifier;
 public abstract class HostAttribute implements AttributeInstance {
     /** Hears about every change to an instance that belongs to somebody. */
     public interface Owner {
+        default void refresh(HostAttribute instance) {}
+
+        default void baseChanged(HostAttribute instance, double base) {
+            changed(instance);
+        }
+
         void changed(HostAttribute instance);
     }
 
@@ -36,9 +42,10 @@ public abstract class HostAttribute implements AttributeInstance {
     private double base;
     private double defaultBase;
     private Owner owner = instance -> { };
-    private final Map<String, AttributeModifier> modifiers = new LinkedHashMap<>();
-    /** The keys of those that nobody saves. */
-    private final Set<String> passing = new HashSet<>();
+    /** Small wire values suffice until a plugin asks for Bukkit objects. */
+    private List<AttrMod> changes = List.of();
+    private Map<String, AttributeModifier> modifiers;
+    private Set<String> passing;
 
     void fill(Attribute attribute, double base, Owner owner) {
         this.attribute = attribute;
@@ -50,9 +57,18 @@ public abstract class HostAttribute implements AttributeInstance {
     /** Takes over what the core knows without reporting it back. */
     public void load(AttrState state) {
         base = state.base();
-        modifiers.clear();
-        passing.clear();
-        for (AttrMod modifier : state.mods()) {
+        changes = List.copyOf(state.mods());
+        modifiers = null;
+        passing = null;
+    }
+
+    private void unpack() {
+        if (modifiers != null) {
+            return;
+        }
+        modifiers = new LinkedHashMap<>();
+        passing = new HashSet<>();
+        for (AttrMod modifier : changes) {
             if (modifier.passing()) {
                 passing.add(modifier.key());
             }
@@ -61,11 +77,16 @@ public abstract class HostAttribute implements AttributeInstance {
         }
     }
 
-    public AttrState store() {
-        List<AttrMod> mods = new ArrayList<>();
+    private void modifiersChanged() {
+        List<AttrMod> updated = new ArrayList<>(modifiers.size());
         modifiers.forEach((key, modifier) ->
-                mods.add(new AttrMod(key, modifier.getAmount(), modifier.getOperation().ordinal(), passing.contains(key))));
-        return new AttrState(base, getValue(), mods);
+                updated.add(new AttrMod(key, modifier.getAmount(), modifier.getOperation().ordinal(), passing.contains(key))));
+        changes = updated;
+        owner.changed(this);
+    }
+
+    public AttrState store() {
+        return new AttrState(base, value(), new ArrayList<>(changes));
     }
 
     @Override
@@ -75,13 +96,15 @@ public abstract class HostAttribute implements AttributeInstance {
 
     @Override
     public double getBaseValue() {
+        owner.refresh(this);
         return base;
     }
 
     @Override
     public void setBaseValue(double value) {
+        owner.refresh(this);
         base = value;
-        owner.changed(this);
+        owner.baseChanged(this, value);
     }
 
     @Override
@@ -91,16 +114,31 @@ public abstract class HostAttribute implements AttributeInstance {
 
     @Override
     public Collection<AttributeModifier> getModifiers() {
+        owner.refresh(this);
+        if (changes.isEmpty()) {
+            return List.of();
+        }
+        unpack();
         return List.copyOf(modifiers.values());
     }
 
     @Override
     public AttributeModifier getModifier(Key key) {
+        owner.refresh(this);
+        if (changes.isEmpty()) {
+            return null;
+        }
+        unpack();
         return modifiers.get(key.asString());
     }
 
     @Override
     public AttributeModifier getModifier(UUID id) {
+        owner.refresh(this);
+        if (changes.isEmpty()) {
+            return null;
+        }
+        unpack();
         return modifiers.get(keyOf(id));
     }
 
@@ -119,6 +157,8 @@ public abstract class HostAttribute implements AttributeInstance {
     }
 
     private void add(AttributeModifier modifier, boolean passes) {
+        owner.refresh(this);
+        unpack();
         String key = modifier.getKey().toString();
         if (modifiers.putIfAbsent(key, modifier) != null) {
             throw new IllegalArgumentException("the modifier " + key + " is already there");
@@ -126,13 +166,18 @@ public abstract class HostAttribute implements AttributeInstance {
         if (passes) {
             passing.add(key);
         }
-        owner.changed(this);
+        modifiersChanged();
     }
 
     private void remove(String key) {
+        owner.refresh(this);
+        if (changes.isEmpty()) {
+            return;
+        }
+        unpack();
         passing.remove(key);
         if (modifiers.remove(key) != null) {
-            owner.changed(this);
+            modifiersChanged();
         }
     }
 
@@ -154,18 +199,30 @@ public abstract class HostAttribute implements AttributeInstance {
     /** Sums first, then the shares of the sum, then every factor on its own. */
     @Override
     public double getValue() {
+        owner.refresh(this);
+        return value();
+    }
+
+    private double value() {
         double sum = base;
-        for (AttributeModifier modifier : modifiers.values()) {
-            sum += modifier.getOperation() == AttributeModifier.Operation.ADD_NUMBER ? modifier.getAmount() : 0;
+        for (int i = 0; i < changes.size(); i++) {
+            AttrMod modifier = changes.get(i);
+            if (modifier.op() == AttributeModifier.Operation.ADD_NUMBER.ordinal()) {
+                sum += modifier.amount();
+            }
         }
         double result = sum;
-        for (AttributeModifier modifier : modifiers.values()) {
-            result += modifier.getOperation() == AttributeModifier.Operation.ADD_SCALAR
-                    ? sum * modifier.getAmount() : 0;
+        for (int i = 0; i < changes.size(); i++) {
+            AttrMod modifier = changes.get(i);
+            if (modifier.op() == AttributeModifier.Operation.ADD_SCALAR.ordinal()) {
+                result += sum * modifier.amount();
+            }
         }
-        for (AttributeModifier modifier : modifiers.values()) {
-            boolean factor = modifier.getOperation() == AttributeModifier.Operation.MULTIPLY_SCALAR_1;
-            result *= factor ? 1 + modifier.getAmount() : 1;
+        for (int i = 0; i < changes.size(); i++) {
+            AttrMod modifier = changes.get(i);
+            if (modifier.op() == AttributeModifier.Operation.MULTIPLY_SCALAR_1.ordinal()) {
+                result *= 1 + modifier.amount();
+            }
         }
         int id = Element.of(attribute).id();
         return id < 0 || id >= Limits.LOWEST.length ? result

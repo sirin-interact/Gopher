@@ -119,7 +119,7 @@ func TestHeartNeedsASun(t *testing.T) {
 	heartScenes(t, func(t *testing.T, s *scene, _ *heartNews) {
 		for i, name := range s.b.data.Reg["minecraft:dimension_type"].Keys {
 			s.l.Dim.Type = registry.ID(i)
-			if want := name == "minecraft:overworld" || name == "minecraft:overworld_caves"; s.l.creaks() != want {
+			if want := name == "minecraft:overworld" || name == "minecraft:overworld_caves"; s.l.creaks(p3(0, 5, 0)) != want {
 				t.Errorf("awake in %s: %t", name, !want)
 			}
 		}

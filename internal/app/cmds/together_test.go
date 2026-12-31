@@ -13,7 +13,7 @@ import (
 
 // Every case starts with an empty world, Alice, Bob and a cow, and looks at the storage test:s after its lines.
 func TestTogether(t *testing.T) {
-	const stone = `loot {pools:[{rolls:1,entries:[{type:"item",name:"stone",functions:[{function:"set_count",count:5}]}]}]}`
+	const stone = `loot {pools:[{rolls:1,entries:[{type:"item",name:"stone",modifier:[{type:"set_count",count:5}]}]}]}`
 	pack := map[string]string{
 		"five": "return 5", "zero": "return 0", "fail": "return fail", "void": "", "#later": "void five", "#sum": "five void six", "six": "return 6",
 		"alice":   "execute if entity @s[name=Alice] run return 1",
@@ -85,12 +85,12 @@ func TestWorkTogether(t *testing.T) {
 		"execute store result storage test:s l[{x:1}].n int 1 run seed", "execute store result entity @e[type=cow,limit=1] x int 1 run seed", "function test:none with storage test:s l[{x:1}]",
 		"execute if block 1 2 3 chest{l:[]} run seed", "execute if block 4 5 6 chest{l:[" + many(40, "{x:2}") + "]} run seed", "execute if data storage test:s n[{x:" + numbers + "}] run seed", "data get storage test:s l[].x", "data modify storage test:s l prepend value {}",
 		"execute if items block 4 5 6 container.* *[custom_data~{l:[" + many(40, "1") + "]}] run seed", "execute if items block 4 5 6 container.* *[" + strings.Repeat("damage=1|", 3000) + "damage=2] run seed",
-		`execute if predicate {condition:"any_of",terms:[` + many(400, `{condition:"random_chance",chance:{type:"binomial",n:4096,p:0}}`) + "]} run seed",
-		`loot spawn ~ ~ ~ loot {pools:[{rolls:1,entries:[{type:"item",name:"stone",functions:[` + many(300, `{function:"set_count",count:{type:"binomial",n:4096,p:0}}`) + "]}]}]}",
+		`execute if predicate {condition:"any_of",type:"any_of",terms:[` + many(400, `{condition:"random_chance",type:"random_chance",chance:{type:"binomial",n:4096,p:0}}`) + "]} run seed",
+		`loot spawn ~ ~ ~ loot {pools:[{rolls:1,entries:[{type:"item",name:"stone",modifier:[` + many(300, `{type:"set_count",count:{type:"binomial",n:4096,p:0}}`) + "]}]}]}",
 		`data modify storage test:s c set compute default integer {type:"sum",summands:[` + many(400, `{type:"binomial",n:4096,p:0}`) + "]}",
 		"execute if predicate test:long run seed", "loot spawn ~ ~ ~ loot test:long", "data modify storage test:s c set compute default integer test:long",
-		`execute if predicate {condition:"any_of",terms:[` + many(1500, `{condition:"random_chance",chance:0}`) + "]} run seed",
-		`loot spawn ~ ~ ~ loot {pools:[{rolls:300,entries:[` + many(300, `{type:"item",name:"stone",conditions:[{condition:"random_chance",chance:0}]}`) + "]}]}",
+		`execute if predicate {condition:"any_of",type:"any_of",terms:[` + many(1500, `{condition:"random_chance",type:"random_chance",chance:0}`) + "]} run seed",
+		`loot spawn ~ ~ ~ loot {pools:[{rolls:300,entries:[` + many(300, `{type:"item",name:"stone",condition:{type:"random_chance",chance:0}}`) + "]}]}",
 		"data modify storage test:s c set from storage test:s l", "data modify storage test:s l insert 2147483647 value 1", "data modify storage test:s l insert -2147483648 value 1", `data modify storage test:s a append value "x"`,
 		"execute if data storage test:s w[{a:[L;" + many(1<<12, "0") + "]}] run seed", "execute if entity @e[type=cow,nbt={x:1}] run seed", "kill @e[type=cow,nbt={l:[1]}]", "fill 1 2 3 1 2 3 stone replace chest{l:[1]}",
 		"clear Alice *[custom_data~{l:[" + many(100, "2") + "]}] 0", "clear Alice *[" + strings.Repeat("damage=1|", 10_000) + "damage=2] 0", "fill 0 0 0 3 3 3 stone destroy",

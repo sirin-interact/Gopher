@@ -279,9 +279,11 @@ type news struct {
 	happens []out.WorldEvent
 	cracks  []int8
 	shown   []out.BlockChange
+	except  []entity.ID // of every message
 }
 
-func (n *news) Nearby(_ *tick.Level, _ geom.Vec3, _ float64, _ entity.ID, m out.Message) {
+func (n *news) Nearby(_ *tick.Level, _ geom.Vec3, _ float64, except entity.ID, m out.Message) {
+	n.except = append(n.except, except)
 	switch m := m.(type) {
 	case *out.BlockEvent:
 		n.events = append(n.events, *m)
@@ -300,6 +302,7 @@ func (*news) Chunk(*tick.Level, geom.ChunkPos, out.Message) {}
 
 // crowd holds the entities.
 type crowd struct {
+	arrived  int // chunks
 	creaks   creaks
 	omen     bool
 	frames   map[pos]int                  // that look east
@@ -316,9 +319,11 @@ type crowd struct {
 	burning  bool
 	hurt     map[key.Key]float32
 	points   int32
+	blast    out.Explosion
 	blasts   int
 	hatched  []key.Key
-	cradle   geom.Vec3 // of the last one
+	built    []geom.BlockPos // what the last one is made of
+	cradle   geom.Vec3       // of the last one
 	skids    []*entity.Entity
 	shots    int
 	portals  int
@@ -356,6 +361,7 @@ func (c *crowd) Dismiss(e *entity.Entity) { c.Remove(nil, e) }
 func (c *crowd) Catch(*entity.Entity)     {}
 func (c *crowd) Skid(e *entity.Entity)    { c.skids = append(c.skids, e) }
 
+func (c *crowd) LandArrives(*tick.Level, *world.Column)     { c.arrived++ }
 func (c *crowd) HearNote(*tick.Level, geom.BlockPos)        { c.notes++ }
 func (c *crowd) AngerBees(*tick.Level, geom.BlockPos)       { c.angered++ }
 func (c *crowd) CatOn(_ *tick.Level, at geom.BlockPos) bool { return c.cats[at] }
@@ -421,6 +427,11 @@ func (c *crowd) Revive(*tick.Level, geom.Vec3, float32, any) bool {
 func (c *crowd) Hatch(_ *tick.Level, kind key.Key, at geom.Vec3, _ string) bool {
 	c.hatched, c.cradle = append(c.hatched, kind), at
 	return !c.refuses
+}
+
+func (c *crowd) Build(l *tick.Level, kind key.Key, at geom.Vec3, why string, of []geom.BlockPos) bool {
+	c.built = of
+	return c.Hatch(l, kind, at, why)
 }
 
 func (c *crowd) Release(_ Place, b *Brood) Birth {
@@ -508,8 +519,9 @@ func (c *crowd) Hear(e *entity.Entity, what registry.ID, _ geom.Vec3, _ *entity.
 	c.heard = append(c.heard, what)
 }
 func (c *crowd) PlayerNear(*tick.Level, geom.Vec3, float64) bool { return !c.creaks.alone }
-func (c *crowd) Blasted(*tick.Level, *out.Explosion, *entity.Entity, map[entity.ID]geom.Vec3) {
+func (c *crowd) Blasted(_ *tick.Level, m *out.Explosion, _ *entity.Entity, _ map[entity.ID]geom.Vec3) {
 	c.blasts++
+	c.blast = *m
 }
 
 // lying is a dropped item.
@@ -722,8 +734,11 @@ func (t tools) Bottled() item.Stack {
 func (t tools) IsWater(s item.Stack) bool {
 	return s.Item == t.d.ID("minecraft:item", "minecraft:potion")
 }
-func (t tools) Compost(s item.Stack) (registry.Compost, bool) { return t.d.Compost(s.Item) }
-func (t tools) Transformer(s item.Stack) string               { return t.d.Items[s.Item].Transformer }
+func (t tools) Compost(s item.Stack) (registry.Compost, bool)             { return t.d.Compost(s.Item) }
+func (t tools) Transformer(s item.Stack) string                           { return t.d.Items[s.Item].Transformer }
+func (tools) Layers(Place, Sky, *entity.Entity, item.Stack) (int32, bool) { return 0, false }
+func (tools) Behaviour(key.Key) *registry.Dispense                        { return nil }
+func (tools) Transforms(key.Key) ([]Transform, bool)                      { return nil, false }
 func (t tools) Dispense(s item.Stack) *registry.Dispense {
 	if int(s.Item) < len(t.d.Dispense) {
 		return &t.d.Dispense[s.Item]

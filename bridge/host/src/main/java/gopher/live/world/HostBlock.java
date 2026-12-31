@@ -205,6 +205,10 @@ public abstract class HostBlock implements Block {
 
     @Override
     public void setBiome(Biome biome) {
+        if (!Live.onServerThread()) { // plugins do this to whole islands on other threads
+            Live.nextTick(() -> setBiome(biome));
+            return;
+        }
         Live.core().blockSetBiome(world.id(), x, y, z, Registries.BIOMES.of(biome));
     }
 

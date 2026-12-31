@@ -65,6 +65,8 @@ var outVectors = []struct {
 	{"minecraft:move_entity_rot", "move_entity_rot", &out.EntityMove{ID: 300, Rot: geom.Rot{Yaw: 90, Pitch: -9.84375}, HasRot: true}, "ac020040f9"},
 	{"minecraft:rotate_head", "rotate_head", &out.EntityHead{ID: 300, Yaw: 45}, "ac0220"},
 	{"minecraft:set_entity_motion", "set_entity_motion", &out.EntityVelocity{ID: 300, Vel: geom.Vec3{X: 0.1, Y: -0.25, Z: 1.5}}, "ac029219dffcdffe"},
+	{"", "move_minecart_along_track", &out.CartPath{ID: 300, Steps: []out.CartStep{{Pos: origin, Vel: geom.Vec3{X: 1, Z: -2}, Rot: geom.Rot{Yaw: 90, Pitch: -45}, Weight: 0.5}}},
+		"ac0201" + "3ff000000000000040000000000000004008000000000000" + "3ff00000000000000000000000000000c000000000000000" + "40e03f000000"},
 	{"minecraft:remove_entities", "remove_entities", &out.RemoveEntities{IDs: []int32{1, 300}}, "0201ac02"},
 	{"minecraft:set_entity_data [empty]", "set_entity_data", &out.EntityData{ID: 300, Type: 103}, "ac02ff"},
 	{"minecraft:set_equipment", "set_equipment", &out.Equipment{ID: 300, Slots: []out.EquipmentSlot{{Slot: 0, Item: item.Stack{Item: 1, Count: 1}}, {Slot: 5}}}, "ac0280010100000500"},

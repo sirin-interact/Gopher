@@ -291,6 +291,27 @@ const (
 	KindDragonSpits             Kind = 576
 	KindDragonBallHits          Kind = 577
 	KindDragonBreathes          Kind = 578
+	KindElderAppears            Kind = 579
+	KindShulkerSplits           Kind = 580
+	KindCubeSwallows            Kind = 581
+	KindEggFertilized           Kind = 582
+	KindSitsDown                Kind = 583
+	KindHookState               Kind = 584
+	KindPetMourned              Kind = 585
+	KindBeingBuilt              Kind = 586
+	KindGolemSorts              Kind = 587
+	KindBellHums                Kind = 588
+	KindBellReveals             Kind = 589
+	KindDragonEgg               Kind = 590
+	KindClash                   Kind = 591
+	KindLands                   Kind = 592
+	KindEffectWorks             Kind = 593
+	KindItemScuffs              Kind = 594
+	KindWaterSplash             Kind = 595
+	KindTradeQuote              Kind = 596
+	KindGeyserLifts             Kind = 597
+	KindStructureSearch         Kind = 598
+	KindRulesSend               Kind = 599
 	KindRaidCalled              Kind = 530
 	KindRaidWave                Kind = 531
 	KindRaidDecided             Kind = 532
@@ -3168,6 +3189,199 @@ type DragonBreathes struct { // event 578
 }
 
 func (*DragonBreathes) Kind() Kind { return KindDragonBreathes }
+
+type ElderAppears struct { // event 579
+	Cancel
+	ID int32
+	P  int32
+}
+
+func (*ElderAppears) Kind() Kind { return KindElderAppears }
+
+type ShulkerSplits struct { // event 580
+	Cancel
+	ID     int32
+	Parent int32
+}
+
+func (*ShulkerSplits) Kind() Kind { return KindShulkerSplits }
+
+type CubeSwallows struct { // event 581
+	Cancel
+	ID  int32
+	P   int32
+	Was item.Stack
+	It  item.Stack // mut
+}
+
+func (*CubeSwallows) Kind() Kind { return KindCubeSwallows }
+
+type EggFertilized struct { // event 582
+	Cancel
+	ID     int32
+	Father int32
+	By     int32
+	Meal   item.Stack
+	XP     int32 // mut
+}
+
+func (*EggFertilized) Kind() Kind { return KindEggFertilized }
+
+type SitsDown struct { // event 583
+	Cancel
+	ID int32
+	On bool
+}
+
+func (*SitsDown) Kind() Kind { return KindSitsDown }
+
+type HookState struct { // event 584
+	ID  int32
+	Now uint8
+}
+
+func (*HookState) Kind() Kind { return KindHookState }
+
+type PetMourned struct { // event 585
+	Cancel
+	ID   int32
+	Note text.Text // mut
+}
+
+func (*PetMourned) Kind() Kind { return KindPetMourned }
+
+type BeingBuilt struct { // event 586
+	Cancel
+	ID int32
+	W  int32
+	Of []geom.BlockPos
+}
+
+func (*BeingBuilt) Kind() Kind { return KindBeingBuilt }
+
+type GolemSorts struct { // event 587
+	ID     int32
+	It     item.Stack
+	I      int32
+	Result uint8 // mut
+}
+
+func (*GolemSorts) Kind() Kind { return KindGolemSorts }
+
+type BellHums struct { // event 588
+	W     int32
+	Block geom.BlockPos
+	Shown []int32 // mut
+}
+
+func (*BellHums) Kind() Kind { return KindBellHums }
+
+type BellReveals struct { // event 589
+	Cancel
+	W     int32
+	Block geom.BlockPos
+	ID    int32
+}
+
+func (*BellReveals) Kind() Kind { return KindBellReveals }
+
+type DragonEgg struct { // event 590
+	Cancel
+	W      int32
+	Block  geom.BlockPos
+	Leaves bool
+	To     registry.State // mut
+}
+
+func (*DragonEgg) Kind() Kind { return KindDragonEgg }
+
+type Clash struct { // event 591
+	Cancel
+	ID    int32
+	Other int32
+}
+
+func (*Clash) Kind() Kind { return KindClash }
+
+type Lands struct { // event 592
+	Cancel
+	ID     int32
+	W      int32
+	Block  geom.BlockPos
+	Fallen float64 // mut
+}
+
+func (*Lands) Kind() Kind { return KindLands }
+
+type EffectWorks struct { // event 593
+	Cancel
+	ID     int32
+	Effect int32
+	Level  int32
+}
+
+func (*EffectWorks) Kind() Kind { return KindEffectWorks }
+
+type ItemScuffs struct { // event 594
+	Cancel
+	ID     int32
+	It     item.Stack
+	Points int32 // mut
+}
+
+func (*ItemScuffs) Kind() Kind { return KindItemScuffs }
+
+type WaterSplash struct { // event 595
+	Cancel
+	ID       int32
+	Struck   int32
+	Block    geom.BlockPos
+	Face     uint8
+	Hurts    []int32 // mut
+	Wets     []int32 // mut
+	Quenches []int32 // mut
+}
+
+func (*WaterSplash) Kind() Kind { return KindWaterSplash }
+
+type TradeQuote struct { // event 596
+	P     int32
+	View  int32
+	Offer int32
+	Gives item.Stack
+}
+
+func (*TradeQuote) Kind() Kind { return KindTradeQuote }
+
+type GeyserLifts struct { // event 597
+	ID    int32
+	W     int32
+	Block geom.BlockPos
+	From  geom.Vec3
+	V     geom.Vec3
+}
+
+func (*GeyserLifts) Kind() Kind { return KindGeyserLifts }
+
+type StructureSearch struct { // event 598
+	Cancel
+	W      int32
+	From   geom.BlockPos
+	Names  []string // mut
+	Radius int32
+	Fresh  bool
+	Found  *geom.BlockPos // mut
+	What   string         // mut
+}
+
+func (*StructureSearch) Kind() Kind { return KindStructureSearch }
+
+type RulesSend struct { // event 599
+	Who   Guest
+	Rules *string // mut
+}
+
+func (*RulesSend) Kind() Kind { return KindRulesSend }
 
 type RaidCalled struct { // event 530
 	Cancel

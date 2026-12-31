@@ -80,3 +80,25 @@ func TestWorldsStayWhileAChunkGoes(t *testing.T) {
 	f.ticks(2)
 	must(t, f.CloseLevel(t.Context(), l, true))
 }
+
+// TestChunksFollowOthers names a chunk that has to be saved because another one was, in a world that saves nothing by itself.
+func TestChunksFollowOthers(t *testing.T) {
+	f := open(t)
+	l, here := f.level(0), geom.ChunkPos{}
+	f.Ticket(l, here, 0, -1)
+	f.until("the chunk", func() bool { return f.in(here) })
+	must(t, f.save())
+	f.mobs.Load(l, here, []*nbt.Compound{nbt.NewCompound().Put("id", "minecraft:cow")})
+	cows := func() int {
+		_, list := f.disk.saved(l.Dim.Key, here)
+		return len(list)
+	}
+	f.SetSaves(l, false)
+	f.mobs.stale = []geom.ChunkPos{here}
+	if f.ticks(20); f.stale.len() != 0 || cows() != 0 {
+		t.Errorf("%d cows are on the disk although nothing may be saved", cows())
+	}
+	f.SetSaves(l, true)
+	f.mobs.stale = []geom.ChunkPos{here, here, {X: 99}}
+	f.until("the cow on the disk", func() bool { return cows() == 1 })
+}

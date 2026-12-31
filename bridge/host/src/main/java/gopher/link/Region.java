@@ -88,6 +88,15 @@ public final class Region {
         return playerValue(Layout.OFF_LATENCIES, id);
     }
 
+    /** Both sizes in one word, or -1 before the first report and for larger world ids. */
+    public long worldCounts(int world) {
+        if (world < 0 || world >= Layout.WORLD_SLOTS) {
+            return -1;
+        }
+        long offset = Layout.OFF_WORLD_COUNTS + (long) world * Long.BYTES;
+        return (long) LONGS.getVolatile(memory, offset) - 1;
+    }
+
     /** Changes on a join, departure or transfer. Zero until a player has been reported. */
     public long rosterRevision() {
         return (long) LONGS.getVolatile(memory, (long) Layout.OFF_ROSTER);
@@ -101,6 +110,23 @@ public final class Region {
     /** A positive revision identifies this session's inventory contents. */
     public int inventoryRevision(int id) {
         return playerValue(Layout.OFF_INVENTORIES, id);
+    }
+
+    /** A positive revision identifies this session's attribute bases and modifiers. */
+    public int attributeRevision(int id) {
+        return playerValue(Layout.OFF_ATTRIBUTES, id);
+    }
+
+    /** The keys held by this player, or -1 if the row is missing or was reused. */
+    public int playerInput(int id) {
+        int value = playerValue(Layout.OFF_INPUTS, id);
+        return value < 0 ? -1 : value & 0xff;
+    }
+
+    /** Selected hotbar slot, or -1 before the inventory arrives or when the row is unavailable. */
+    public int heldSlot(int id) {
+        int value = playerValue(Layout.OFF_INPUTS, id);
+        return value < 0 ? -1 : (value >>> 8) - 1;
     }
 
     private int playerValue(long base, int id) {

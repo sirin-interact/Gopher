@@ -36,14 +36,18 @@ public abstract class HostView implements InventoryView {
             .map(name -> "org.bukkit.inventory." + name).toList();
     private static final int HOTBAR = 9;
     private static final int UPPER_ROWS = 27;
+    private static final int CRAFTER_RESULT = 9 + HostPlayerInventory.STORAGE;
     private static final int OWN_ARMOR = 5;
     private static final int OWN_HOTBAR = 36;
     private static final int OWN_OFF_HAND = 45;
+    /** In a regular view the quickbar is counted back from countSlots(), independently of convertSlot(). */
+    private static final int QUICKBAR_TAIL = 14;
     private static final Map<String, Class<?>> CLASSES = new ConcurrentHashMap<>();
 
     private HumanEntity player;
     private ViewInfo info;
     private Inventory top;
+    private HostInventory menuTop;
     private Component title;
     /** How a plugin has made it. */
     private MenuBuilder<?> plan;
@@ -92,6 +96,8 @@ public abstract class HostView implements InventoryView {
         HostInventory top = Live.inventories().byId(info.top());
         if (info.view() == OWN && top != null) {
             top.belongsTo(player);
+        } else if (top != null) {
+            top.openedBy(player);
         }
         return create(player, info, top, Registries.MENUS.get(info.menu()));
     }
@@ -149,6 +155,7 @@ public abstract class HostView implements InventoryView {
     public void over() {
         if (plan != null) {
             shown = false;
+            menuTop = null;
             info = new ViewInfo(PLANNED, CURRENT, info.menu(), info.title());
             if (plan.isTable()) {
                 top = null;
@@ -171,6 +178,12 @@ public abstract class HostView implements InventoryView {
     public Inventory getTopInventory() {
         if (top == null) {
             top = plan.top(player);
+        }
+        if (info.top() != CURRENT && info.view() > OWN && top instanceof HostInventory host && host.hasMenuSlots()) {
+            if (menuTop == null) {
+                menuTop = host.menuTop();
+            }
+            return menuTop;
         }
         return top;
     }
@@ -196,6 +209,9 @@ public abstract class HostView implements InventoryView {
 
     @Override
     public MenuType getMenuType() {
+        if (info.view() == OWN) {
+            return null;
+        }
         MenuType menu = Registries.MENUS.get(info.menu());
         if (menu == null) {
             throw new UnsupportedOperationException("the inventory of a player has no menu type");
@@ -254,12 +270,21 @@ public abstract class HostView implements InventoryView {
         if (raw >= countSlots()) {
             throw new IllegalArgumentException("the window has only " + countSlots() + " slots, not " + raw);
         }
-        return raw < getTopInventory().getSize() ? getTopInventory() : getBottomInventory();
+        return side(raw);
+    }
+
+    private Inventory side(int raw) {
+        Inventory upper = getTopInventory();
+        if (upper instanceof HostInventory host && host.hasCrafterResult()) {
+            return raw < host.storageSize() || raw == CRAFTER_RESULT ? upper : getBottomInventory();
+        }
+        return raw < upper.getSize() ? upper : getBottomInventory();
     }
 
     @Override
     public int convertSlot(int raw) {
-        int slots = getTopInventory().getSize();
+        Inventory upper = getTopInventory();
+        int slots = upper instanceof HostInventory host && host.hasCrafterResult() ? host.storageSize() : upper.getSize();
         if (raw < slots) {
             return raw;
         }
@@ -267,21 +292,52 @@ public abstract class HostView implements InventoryView {
             if (raw < HOTBAR) {
                 return HostPlayerInventory.STORAGE + HOTBAR - 1 - raw;
             }
-            return raw < OWN_HOTBAR ? raw : raw == OWN_OFF_HAND ? HostPlayerInventory.SIZE - 1 : raw - OWN_HOTBAR;
+            if (raw >= OWN_OFF_HAND) {
+                return HostPlayerInventory.OFF_HAND + raw - OWN_OFF_HAND;
+            }
+            return raw < OWN_HOTBAR ? raw : raw - OWN_HOTBAR;
         }
         int below = raw - slots;
         return below >= UPPER_ROWS ? below - UPPER_ROWS : below + HOTBAR;
     }
 
+    /** A menu exposes actual item slots. A plugin window delegates to its two inventories. */
+    private int menuSlots() {
+        Inventory upper = getTopInventory();
+        if (upper.getType() == InventoryType.CRAFTING) {
+            return OWN_OFF_HAND + 1;
+        }
+        return upper instanceof HostInventory host && host.hasMenuSlots()
+                ? upper.getSize() + HostPlayerInventory.STORAGE : 0;
+    }
+
+    private Inventory itemsAt(int raw, int slots) {
+        if (slots == 0) {
+            return getInventory(raw);
+        }
+        if (raw < 0) {
+            return null;
+        }
+        if (raw >= slots) {
+            throw new IndexOutOfBoundsException(raw);
+        }
+        return side(raw);
+    }
+
     @Override
     public ItemStack getItem(int raw) {
-        Inventory inventory = getInventory(raw);
-        return inventory == null ? null : inventory.getItem(convertSlot(raw));
+        int slots = menuSlots();
+        Inventory inventory = itemsAt(raw, slots);
+        if (inventory == null) {
+            return null;
+        }
+        ItemStack item = inventory.getItem(convertSlot(raw));
+        return item == null && slots != 0 ? ItemStack.empty() : item;
     }
 
     @Override
     public void setItem(int raw, ItemStack item) {
-        Inventory inventory = getInventory(raw);
+        Inventory inventory = itemsAt(raw, menuSlots());
         if (inventory != null) {
             inventory.setItem(convertSlot(raw), item);
         } else if (item != null && !item.isEmpty()) {
@@ -291,15 +347,23 @@ public abstract class HostView implements InventoryView {
 
     @Override
     public SlotType getSlotType(int raw) {
+        if (raw >= 0 && getType() == InventoryType.CRAFTER) {
+            if (raw == CRAFTER_RESULT) {
+                return SlotType.RESULT;
+            }
+            return raw < CRAFTER_RESULT - HOTBAR ? SlotType.CONTAINER : SlotType.QUICKBAR;
+        }
         if (raw < 0) {
             return SlotType.OUTSIDE;
         }
+        InventoryType type = getType();
         if (raw >= getTopInventory().getSize()) {
-            int slot = convertSlot(raw);
-            return slot < HOTBAR || slot == HostPlayerInventory.SIZE - 1 ? SlotType.QUICKBAR
-                    : slot >= HostPlayerInventory.STORAGE ? SlotType.ARMOR : SlotType.CONTAINER;
+            if (type == InventoryType.CRAFTING) {
+                return raw < HOTBAR ? SlotType.ARMOR : raw < OWN_HOTBAR ? SlotType.CONTAINER : SlotType.QUICKBAR;
+            }
+            return raw >= countSlots() - QUICKBAR_TAIL ? SlotType.QUICKBAR : SlotType.CONTAINER;
         }
-        return switch (getTopInventory().getType()) {
+        return switch (type) {
             case FURNACE, BLAST_FURNACE, SMOKER ->
                     raw == 2 ? SlotType.RESULT : raw == 1 ? SlotType.FUEL : SlotType.CRAFTING;
             case BREWING -> raw == 3 ? SlotType.FUEL : SlotType.CRAFTING;

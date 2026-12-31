@@ -1,6 +1,7 @@
 package encounters
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
@@ -161,5 +162,27 @@ func TestBellsAlarmVillagers(t *testing.T) {
 		}
 		b.use(p, pos(0, 64, 0), geom.South)
 		b.until("the villager is at the bed", bellAlarms, atBed)
+	})
+}
+
+// TestOthersHearOfBells has somebody who chooses whom a bell shows.
+func TestOthersHearOfBells(t *testing.T) {
+	eachVersion(t, func(b *lab) {
+		b.set(0, 64, 0, "bell[attachment=floor,facing=north]")
+		p := b.join("Anna", at(0.5, 64, 2.5))
+		glows := func(e *entity.Entity) bool { return entities.LivingOf(e).Effect(b.s.known.glowing) > 0 }
+		raider, cow := b.summon("pillager", at(9.5, 64, 0.5), "{NoAI:1b}"), b.summon("cow", at(-9.5, 64, 0.5), "{NoAI:1b}")
+		for _, refuse := range []bool{true, false} {
+			c := &crier{refuse: refuse, more: []*entity.Entity{cow}}
+			b.s.herald = c
+			b.use(p, pos(0, 64, 0), geom.South)
+			if b.pass(bellWaits + bellHums); !slices.Equal(c.calls, []string{"resonating 1", "revealing"}) {
+				b.t.Errorf("asked %q", c.calls)
+			}
+			if glows(raider) == refuse || !glows(cow) {
+				b.t.Errorf("refused %t: the raider glows %t, the cow %t", refuse, glows(raider), glows(cow))
+			}
+			b.pass(bellGlows + 1)
+		}
 	})
 }
