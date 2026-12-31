@@ -196,6 +196,9 @@ public abstract class HostView implements InventoryView {
 
     @Override
     public MenuType getMenuType() {
+        if (info.view() == OWN) {
+            return null;
+        }
         MenuType menu = Registries.MENUS.get(info.menu());
         if (menu == null) {
             throw new UnsupportedOperationException("the inventory of a player has no menu type");

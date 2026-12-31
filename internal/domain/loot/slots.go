@@ -69,17 +69,24 @@ func (x *Context) spent() bool {
 
 // slotSource reads where items are taken from.
 func (p *parser) slotSource(n datafile.Node) Slots {
-	if n.IsList() {
+	if n.IsList() || p.modern && isTag(n) {
 		return p.slotGroup(n)
 	}
 	if n.IsText() {
+		if p.form == oldForm {
+			n.Failf("want an object")
+		}
 		return p.slotFile(n)
 	}
 	switch kind := n.Field("type").Name(); kind {
 	case "minecraft:empty":
 		return noSlots
 	case "minecraft:group":
-		return p.slotGroup(n.Field("terms"))
+		terms := p.oldList(n.Field("terms"))
+		if !terms.Present() {
+			terms.Failf("want sources of items")
+		}
+		return p.slotGroup(terms)
 	case "minecraft:filtered":
 		from, test := p.slotSource(n.Field("slot_source")), p.itemTest(n.Field("item_filter"))
 		return func(x *Context) iter.Seq[Slot] {
@@ -128,7 +135,7 @@ func (p *parser) slotFile(n datafile.Node) Slots {
 
 func (p *parser) slotGroup(n datafile.Node) Slots {
 	var parts []Slots
-	for _, one := range n.List() {
+	for _, one := range p.several(n, "slot_source") {
 		parts = append(parts, p.slotSource(one))
 	}
 	return func(x *Context) iter.Seq[Slot] {

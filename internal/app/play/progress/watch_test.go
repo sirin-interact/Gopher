@@ -10,6 +10,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/inventory"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
@@ -35,6 +36,32 @@ func TestTickAndLocation(t *testing.T) {
 	}
 	if counts["a:tick"] != 80 || counts["a:location"] != 4 || last[0] == last[1] {
 		t.Errorf("two players had %v in 40 ticks, the last places in ticks %v", counts, last)
+	}
+}
+
+// Body armor and saddles are no news, but they are there when something else is.
+func TestInventoryChangedBesideTheWindow(t *testing.T) {
+	const body, saddle = inventory.Offhand + 1, inventory.Offhand + 2
+	if inventory.PlayerSize <= saddle {
+		t.Skip("players have no slots for body armor and saddles")
+	}
+	s := noticing(t, map[string][2]string{
+		"any": {"inventory_changed", ""}, "one": {"inventory_changed", `{"slots":{"occupied":1,"empty":42}}`}, "three": {"inventory_changed", `{"slots":{"occupied":3,"empty":40}}`},
+		"pair": {"inventory_changed", `{"items":[{"items":"stone"},{"items":"egg"}]}`},
+	}, nil)
+	p := s.enter("Alice")
+	for _, x := range []struct {
+		about string
+		slot  int
+		to    item.Stack
+		want  []string
+	}{
+		{"a stone", 3, s.stack("stone", 1), []string{"any", "one"}}, {"an egg on the body", body, s.stack("egg", 1), nil}, {"and as a saddle", saddle, s.stack("egg", 1), nil},
+		{"another stone", 3, s.stack("stone", 2), []string{"any", "pair", "three"}}, {"no egg", body, item.Stack{}, nil},
+	} {
+		p.inv.Set(x.slot, x.to)
+		s.turns(2, p)
+		s.expect(p, x.about, x.want...)
 	}
 }
 

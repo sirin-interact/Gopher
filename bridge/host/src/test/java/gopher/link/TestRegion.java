@@ -32,6 +32,10 @@ public final class TestRegion {
         playerValue(region, Layout.OFF_INVENTORIES, id, revision);
     }
 
+    public static void attributeRevision(Region region, int id, int revision) {
+        playerValue(region, Layout.OFF_ATTRIBUTES, id, revision);
+    }
+
     public static void playerInput(Region region, int id, int keys) {
         playerInput(region, id, keys, -1);
     }

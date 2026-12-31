@@ -26,6 +26,7 @@ import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicReferenceFieldUpdater;
 import java.util.function.Consumer;
 import net.kyori.adventure.key.Key;
 import org.bukkit.GameMode;
@@ -51,8 +52,9 @@ public abstract class HostHuman extends HostLiving implements HumanEntity {
     private static final int ENDER_CHEST = 1;
     private static final int LONG_SLEEP = 100;
 
-    /** The ticks in which items may be used again, by their group. */
-    private HostPlayerInventory inventory;
+    private static final AtomicReferenceFieldUpdater<HostHuman, HostPlayerInventory> INVENTORY =
+            AtomicReferenceFieldUpdater.newUpdater(HostHuman.class, HostPlayerInventory.class, "inventory");
+    private volatile HostPlayerInventory inventory;
     private HostView view;
     /** A window of a plugin that is being opened. */
     private HostView planned;
@@ -61,9 +63,12 @@ public abstract class HostHuman extends HostLiving implements HumanEntity {
 
     @Override
     public HostPlayerInventory getInventory() {
-        if (inventory == null) {
-            inventory = HostPlayerInventory.of(this);
+        HostPlayerInventory current = inventory;
+        if (current != null) {
+            return current;
         }
+        // Plugins on different threads must see the same slot views, even on the first read.
+        INVENTORY.compareAndSet(this, null, HostPlayerInventory.of(this));
         return inventory;
     }
 

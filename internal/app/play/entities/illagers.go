@@ -97,7 +97,15 @@ func illagerSpecies(voice string, sight float64, hunts, goals []goal) *species {
 // raids adds what holds for everybody who takes part in raids.
 func (k *species) raids(act func(*thought)) *species {
 	k.act, k.stays, k.spares = act, raiderStays, raiderSpares
+	at := slices.IndexFunc(k.goals, func(g goal) bool { return g.name == patrolGoal })
+	k.goals = slices.Insert(k.goals, at, raiderRejoices(k.goals[at].rank))
 	return k
+}
+
+// raiderRejoices keeps raiders who have won where their way ends.
+func raiderRejoices(rank int8) goal {
+	wins := func(t *thought) bool { return RaiderOf(t.e).Cheers && t.prey() == nil }
+	return goal{name: "raider_celebration", rank: rank, uses: walks, begin: func(t *thought) bool { return wins(t) && !t.walking() }, stay: wins}
 }
 
 func raiderHunts(rank int8) []goal {
@@ -254,9 +262,11 @@ func raiderHoldsGround(rank int8) goal {
 	}}
 }
 
+const patrolGoal = "raider_long_distance_patrol"
+
 // raiderPatrols leads a raider step by step to where its patrol or raid goes.
 func raiderPatrols(rank int8) goal {
-	return goal{name: "raider_long_distance_patrol", rank: rank, uses: walks, begin: func(t *thought) bool {
+	return goal{name: patrolGoal, rank: rank, uses: walks, begin: func(t *thought) bool {
 		x, m := RaiderOf(t.e), &t.m.mind
 		if !x.Active && (!x.Patrols || len(t.e.Riders) > 0) || t.e.Vehicle != 0 && !(x.Active && t.mount != nil) || t.prey() != nil {
 			return false

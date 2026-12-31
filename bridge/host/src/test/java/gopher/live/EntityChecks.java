@@ -8,13 +8,17 @@ import static gopher.live.LiveChecks.world;
 import static gopher.value.Check.fails;
 import static gopher.value.Check.holds;
 import static gopher.value.Check.same;
+import static org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason.NATURAL;
+import static org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason.SPAWNER;
 
 import gopher.boot.HostContext;
 import gopher.gen.Loc;
 import gopher.gen.Num;
 import gopher.link.TestRegion;
 import gopher.live.entity.EntityKinds;
+import gopher.live.entity.HostEntity;
 import gopher.live.world.HostWorld;
+import gopher.value.nbt.Compound;
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.List;
@@ -44,6 +48,7 @@ import org.bukkit.entity.Enderman;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.EvokerFangs;
+import org.bukkit.entity.ExperienceOrb;
 import org.bukkit.entity.Horse;
 import org.bukkit.entity.Item;
 import org.bukkit.entity.LivingEntity;
@@ -57,6 +62,7 @@ import org.bukkit.entity.Zombie;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
+import org.bukkit.event.entity.ArrowBodyCountChangeEvent;
 import org.bukkit.event.entity.EntitySpawnEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.EquipmentSlotGroup;
@@ -83,6 +89,42 @@ final class EntityChecks {
 
     private static Location place() {
         return new Location(world(), 10, 64, 10);
+    }
+
+    public static void otherThreadsSeeTheCurrentPing() throws InterruptedException {
+        Player alice = player("Alice");
+        int id = alice.getEntityId();
+        try {
+            List<Integer> calls = core.record();
+            elsewhere(() -> {
+                TestRegion.latency(Live.region(), id, 83);
+                same(83, alice.getPing());
+                TestRegion.latency(Live.region(), id, 0);
+                same(0, alice.getPing());
+            });
+            holds(!calls.contains(236), "both reads used the reported ping");
+        } finally {
+            TestRegion.latency(Live.region(), id, -1);
+        }
+        elsewhere(() -> same(25, alice.getPing()));
+    }
+
+    public static void aNewLoginDoesNotMakeTheOldPingCurrent() throws InterruptedException {
+        Player old = player("FirstLogin");
+        int previous = old.getEntityId();
+        int current = core.join("FirstLogin");
+        try {
+            TestRegion.latency(Live.region(), previous, 999);
+            TestRegion.latency(Live.region(), current, 60);
+            same(25, old.getPing());
+            elsewhere(() -> same(25, old.getPing()));
+            same(60, Bukkit.getPlayerExact("FirstLogin").getPing());
+        } finally {
+            TestRegion.latency(Live.region(), previous, -1);
+            TestRegion.latency(Live.region(), current, -1);
+            core.quit(previous);
+            core.quit(current);
+        }
     }
 
     public static void aPingCanChangeDuringAHandler() {
@@ -150,6 +192,35 @@ final class EntityChecks {
         same(before + 1, custom.assigned);
     }
 
+    public static void experienceOrbsRememberTheirSource() {
+        ExperienceOrb orb = world().spawn(place(), ExperienceOrb.class, fresh -> {
+            same(ExperienceOrb.SpawnReason.CUSTOM, fresh.getSpawnReason());
+            same(false, fresh.isFromBottle());
+        });
+        try {
+            same(ExperienceOrb.SpawnReason.CUSTOM, orb.getSpawnReason());
+            same(null, orb.getSourceEntityId());
+            same(null, orb.getTriggerEntityId());
+            UUID bottle = UUID.randomUUID();
+            UUID player = UUID.randomUUID();
+            HostEntity entity = (HostEntity) orb;
+            entity.field("Paper.ExpData", Compound.builder().put("reason", "EXP_BOTTLE")
+                    .put("source", FieldTable.stored(bottle)).put("trigger", FieldTable.stored(player)).build());
+            same(ExperienceOrb.SpawnReason.EXP_BOTTLE, orb.getSpawnReason());
+            same(true, orb.isFromBottle());
+            same(bottle, orb.getSourceEntityId());
+            same(player, orb.getTriggerEntityId());
+            entity.field("Paper.ExpData", Compound.of("reason", "UNRECOGNIZED"));
+            same(ExperienceOrb.SpawnReason.UNKNOWN, orb.getSpawnReason());
+            same(false, orb.isFromBottle());
+            same(null, orb.getSourceEntityId());
+            entity.field("Paper.ExpData", Compound.EMPTY);
+            same(ExperienceOrb.SpawnReason.UNKNOWN, orb.getSpawnReason());
+        } finally {
+            orb.remove();
+        }
+    }
+
     public static void oneObjectStandsForOneEntity() {
         Cow cow = world().spawn(place(), Cow.class);
         same(true, Bukkit.getEntity(cow.getUniqueId()) == cow);
@@ -202,6 +273,30 @@ final class EntityChecks {
         }
         holds(places.stream().distinct().count() > 10, "scattered");
         same(place(), world().dropItem(place(), stone, fresh -> { }).getLocation());
+    }
+
+    public static void aSpawnReasonDoesNotMakeASpawner() {
+        Cow cow = world().spawn(place(), Cow.class, fresh -> {
+            same(null, fresh.getEntitySpawnReason());
+            same(false, fresh.fromMobSpawner());
+        }, SPAWNER);
+        try {
+            same(SPAWNER, cow.getEntitySpawnReason());
+            same(false, cow.fromMobSpawner());
+            ((gopher.live.entity.HostEntity) cow).field("Paper.FromMobSpawner", (byte) 1);
+            same(true, cow.fromMobSpawner());
+        } finally {
+            cow.remove();
+        }
+        Sheep sheep = world().createEntity(place(), Sheep.class);
+        try {
+            same(null, sheep.getEntitySpawnReason());
+            holds(sheep.spawnAt(place(), NATURAL), "added to the world");
+            same(NATURAL, sheep.getEntitySpawnReason());
+            same(false, sheep.fromMobSpawner());
+        } finally {
+            sheep.remove();
+        }
     }
 
     /** The function sees the entity before anybody else does. */
@@ -257,6 +352,28 @@ final class EntityChecks {
         same(Rabbit.Type.THE_KILLER_BUNNY, rabbit.getRabbitType());
     }
 
+    public static void arrowsAndStingersHaveSeparateCooldowns() {
+        Cow cow = world().spawn(place(), Cow.class);
+        for (LivingEntity who : List.<LivingEntity>of(player("Alice"), cow)) {
+            who.setArrowsInBody(2, false);
+            who.setBeeStingersInBody(3);
+            who.setArrowCooldown(4);
+            who.setBeeStingerCooldown(6);
+            fails(IllegalArgumentException.class, () -> who.setBeeStingersInBody(-1));
+            fails(IllegalArgumentException.class, () -> who.setArrowCooldown(-1));
+            fails(IllegalArgumentException.class, () -> who.setBeeStingerCooldown(-1));
+            same(2, who.getArrowsInBody());
+            same(3, who.getBeeStingersInBody());
+            who.setArrowsInBody(0, false);
+            who.setBeeStingersInBody(0);
+            same(4, who.getArrowCooldown());
+            same(6, who.getBeeStingerCooldown());
+            who.setArrowCooldown(0);
+            who.setBeeStingerCooldown(0);
+        }
+        cow.remove();
+    }
+
     public static void jumpingIsIndependentOfInput() {
         Player alice = player("Alice");
         var keys = alice.getCurrentInput();
@@ -271,6 +388,59 @@ final class EntityChecks {
         }
         same(keys, alice.getCurrentInput());
         cow.remove();
+    }
+
+    public static void onlyRequestedArrowChangesFireEvents() {
+        Cow cow = world().spawn(place(), Cow.class);
+        List<ArrowBodyCountChangeEvent> heard = new ArrayList<>();
+        Listener listener = new Listener() {
+            @EventHandler
+            void on(ArrowBodyCountChangeEvent event) {
+                if (event.getEntity() != cow) {
+                    return;
+                }
+                heard.add(event);
+                switch (event.getNewAmount()) {
+                    case 4 -> event.setCancelled(true);
+                    case 9 -> {
+                        cow.setArrowsInBody(2, true);
+                        event.setCancelled(true);
+                    }
+                    case 5 -> event.setNewAmount(8);
+                    case 6 -> {
+                        cow.setArrowsInBody(7, false);
+                        event.setCancelled(true);
+                    }
+                }
+            }
+        };
+        Bukkit.getPluginManager().registerEvents(listener, Anybody.PLUGIN);
+        try {
+            cow.setArrowsInBody(2);
+            cow.setArrowsInBody(3, false);
+            same(0, heard.size());
+            cow.setArrowsInBody(3, true);
+            same(1, heard.size());
+            same(3, heard.getFirst().getOldAmount());
+            same(3, heard.getFirst().getNewAmount());
+            holds(!heard.getFirst().isReset(), "a plugin changed the count");
+            cow.setArrowsInBody(4, true);
+            same(3, cow.getArrowsInBody());
+            cow.setArrowsInBody(5, true);
+            same(8, cow.getArrowsInBody());
+            cow.setArrowsInBody(6, true);
+            same(7, cow.getArrowsInBody());
+            fails(IllegalArgumentException.class, () -> cow.setArrowsInBody(-1, true));
+            fails(IllegalArgumentException.class, () -> cow.setArrowsInBody(-1, false));
+            same(4, heard.size());
+            cow.setArrowsInBody(9, true);
+            same(2, cow.getArrowsInBody());
+            same(6, heard.size());
+            same(7, heard.getLast().getOldAmount());
+        } finally {
+            HandlerList.unregisterAll(listener);
+            cow.remove();
+        }
     }
 
     public static void retainedAttributesSeeEachOther() {

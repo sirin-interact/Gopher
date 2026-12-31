@@ -136,6 +136,8 @@ func (s *Entities) readKinds() {
 			s.classes[class] = append(s.classes[class], registry.ID(i))
 		}
 	}
+	s.known.vessels = entity.KindsOf(s.classes["VehicleEntity"])
+	s.known.firm = entity.KindsOf(slices.Concat(s.classes["AbstractBoat"], s.classes["Shulker"]))
 	s.lawn, s.fodder = make([]bool, len(s.data.Blocks)), make([]bool, len(s.data.Blocks))
 	for i := range s.data.Blocks {
 		b := &s.data.Blocks[i]

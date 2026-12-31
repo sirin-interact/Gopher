@@ -27,8 +27,15 @@ type Hull struct {
 	rocking int32       // ticks since the last hit
 	side    int32       // it leans to
 	was     entity.Body // before its last move
-	taking  entity.ID   // a being it runs into and takes along
-	pushed  geom.Vec3   // by others in this tick
+	takes   bool        // it has a seat for whom it meets
+	meets   bool        // something is within its reach
+	stood   entity.Body // before its turn in the tick acted
+	acted   uint64      // one more than the clock at its last turn
+	owed    geom.Vec3   // way that it still has to go, because it was pushed after its move. Others read it during moves
+	paid    geom.Vec3   // the part of it that is in its next place
+	others  []*entity.Entity
+	shoved  int  // times in this tick, by itself and by others
+	alone   bool // it is moved by a player, so that nobody else moves at the same time
 	work    func(*tick.Tick)
 	cargo   *cargo // nil for one that carries nothing
 	noticed bool   // a block wants to hear of it
@@ -46,13 +53,19 @@ type vessel interface {
 func (h *Hull) hull() *Hull { return h }
 
 const (
-	hullHolds   = 40
-	hullHit     = 10 // damage points for each one of a hit
-	rocksFor    = 10
-	shipReach   = float64(float32(0.2))
-	exitUp      = 1
-	pickUpSpeed = 0.01
-	mostShoving = 24 // others that push a vessel in a tick, or crowds of them cost more than a tick has
+	hullHolds    = 40
+	hullHit      = 10 // damage points for each one of a hit
+	rocksFor     = 10
+	shipReach    = float64(float32(0.2))
+	vesselPush   = 0.05
+	cartKeeps    = 0.2   // share of its speed that a minecart keeps beside the mean of both
+	cartFacing   = 0.8   // least cosine of the angle to a cart that counts
+	standReach   = 0.447 // blocks between a minecart and an armor stand that lean on each other
+	leanShare    = 0.25  // of the push of a cart that goes to the being
+	furnaceKeeps = 0.95
+	exitUp       = 1
+	pickUpSpeed  = 0.01
+	mostShoving  = 24 // others that push a vessel in a tick, or crowds of them cost more than a tick has
 )
 
 func (h *Hull) bind(s *Entities, l *tick.Level, id entity.ID) {
@@ -75,30 +88,245 @@ func (h *Hull) show(s *Entities, e *entity.Entity) {
 	e.SetFloat(s.known.cracks, h.Damage)
 }
 
-// meet pushes a vessel away from the beings around it, and finds one that it takes along.
-func (h *Hull) meet(w *worker, e *entity.Entity, b *entity.Body, strength float64, takes bool) {
-	h.taking, h.pushed = 0, geom.Vec3{}
-	others, tells := 0, w.s.hears&Bumps != 0
-	h.bumps.met, h.bumps.takes, h.bumps.force = h.bumps.met[:0], takes, strength
-	w.room.ents.Around(entity.Grow(b.Box(), shipReach, -0.01, shipReach), func(o *entity.Entity) bool {
-		if o == e || o.Vehicle == e.ID || e.Vehicle == o.ID || !pushes(o) && !isVessel(o) {
+// meet notes whether a vessel has to do with something within its reach. What comes of it follows in jostle, when all have moved.
+func (h *Hull) meet(w *worker, e *entity.Entity, b *entity.Body, takes bool) {
+	h.takes, h.meets, h.shoved = takes, false, 0
+	tells := w.s.hears&Bumps != 0
+	reach := entity.Grow(b.Box(), shipReach, -0.01, shipReach)
+	w.room.ents.Around(entity.Grow(reach, cartPace, 0, cartPace), func(o *entity.Entity) bool {
+		if !counts(o) || w.room.together(e, o) {
 			return true
 		}
-		if tells {
-			h.bumps.met = append(h.bumps.met, o.ID)
-			return len(h.bumps.met) < mostShoving
+		if isVessel(o) { // it moves in this tick, too
+			box, v := moveBox(o.Body.Box(), o.Logic.(vessel).hull().owed), soon(o)
+			h.meets = entity.Overlap(reach, box) || entity.Overlap(reach, moveBox(box, v))
+		} else {
+			h.meets = entity.Overlap(reach, o.Body.Box()) && (tells || w.s.dealOf(w.room, e, b, o, &o.Body) != leaves)
 		}
-		if m := bodyOf(o); m != nil && takes && h.taking == 0 && o.Vehicle == 0 && len(o.Riders) == 0 && o.Body.Size.Width < b.Size.Width && w.s.seats(e, o, m) {
-			h.taking = o.ID
-			return true
-		}
-		if w.room.set.FreeVessels && w.room.set.OnlyPlayersPush && !isPlayer(o) {
-			return true
-		}
-		h.pushed = plus(h.pushed, apart(b.Pos, o.Body.Pos, strength))
-		others++
-		return others < mostShoving
+		return !h.meets
 	})
+}
+
+// deal is what a vessel does with something within its reach.
+type deal uint8
+
+const (
+	leaves deal = iota // it alone
+	shoves             // it away, and itself from it
+	shares             // its speed with another minecart
+	leans              // on a minecart, which gives way
+	boards             // it takes it along
+)
+
+// counts reports whether vessels have to do with something at all.
+func counts(o *entity.Entity) bool {
+	_, stands := o.Logic.(*Stand)
+	return stands || pushes(o) || isVessel(o) || isShulker(o)
+}
+
+// dealOf decides it for the bodies that both have when it is the turn of the first one.
+func (s *Entities) dealOf(r *room, e *entity.Entity, b *entity.Body, o *entity.Entity, at *entity.Body) deal {
+	if !counts(o) {
+		return leaves
+	}
+	_, stands := o.Logic.(*Stand)
+	x, rolls := e.Logic.(*Cart)
+	if !stands && s.boards(e, o) && (!rolls || flatSquare(b.Vel) > pickUpSpeed) {
+		return boards
+	}
+	if r.set.FreeVessels && r.set.OnlyPlayersPush && !isPlayer(o) {
+		return leaves
+	}
+	if !rolls {
+		_, floats := o.Logic.(*Boat)
+		if stands || isShulker(o) || !floats && at.Pos.Y > b.Pos.Y {
+			return leaves
+		}
+		return shoves
+	}
+	if other, ok := o.Logic.(*Cart); ok {
+		if other.faces(b.Pos, at) {
+			return shares
+		}
+		return leaves
+	}
+	if stands {
+		if d := plus(at.Pos, overlay(b.Pos, -1, -1, -1)); x.Seat && d.X*d.X+d.Y*d.Y+d.Z*d.Z < standReach*standReach {
+			return leans
+		}
+		return leaves
+	}
+	if !isVessel(o) && entity.Overlap(b.Box(), at.Box()) {
+		return leans
+	}
+	if x.Seat && !isShulker(o) && flatSquare(b.Vel) > pickUpSpeed {
+		return shoves
+	}
+	return leaves
+}
+
+// boards reports whether a vessel takes something along that it meets.
+func (s *Entities) boards(e, o *entity.Entity) bool {
+	v := e.Logic.(vessel)
+	if !v.hull().takes || len(e.Riders) >= v.seats() || o.Vehicle != 0 || isPlayer(o) {
+		return false
+	}
+	_, rolls := e.Logic.(*Cart)
+	if _, ok := o.Logic.(*Boat); ok {
+		return rolls
+	}
+	m := bodyOf(o)
+	return m != nil && len(o.Riders) == 0 && (rolls || o.Body.Size.Width < e.Body.Size.Width) && s.seats(e, o, m)
+}
+
+// faces reports whether a place is in front of a minecart or behind it, and not beside it, as on the next track.
+func (x *Cart) faces(at geom.Vec3, b *entity.Body) bool {
+	dx, dz := at.X-b.Pos.X, at.Z-b.Pos.Z
+	sin, cos := math.Sincos(float64(b.Rot.Yaw) * math.Pi / 180)
+	return math.Abs(dx*cos+dz*sin) >= cartFacing*math.Hypot(dx, dz)
+}
+
+// bodyBefore returns the body of o in the turn of e: vessels take their turns in the order in which they came into the world, so
+// one that is younger has not moved yet. One that a plugin holds has no turn.
+func (s *Entities) bodyBefore(e, o *entity.Entity) entity.Body {
+	v, ok := o.Logic.(vessel)
+	if !ok || !s.hasActed(v.hull()) {
+		return o.Body
+	}
+	if o.ID > e.ID {
+		return v.hull().stood
+	}
+	b := o.Next
+	b.Pos = plus(b.Pos, v.hull().due())
+	return b
+}
+
+// hasActed reports whether a vessel had its turn in this tick.
+func (s *Entities) hasActed(h *Hull) bool { return h.acted == s.clock+1 }
+
+// due returns the way that a vessel still has to go once it has its next place.
+func (h *Hull) due() geom.Vec3 { return plus(h.owed, overlay(h.paid, -1, 0, -1)) }
+
+// jostle lets a vessel take along what it has met, or push it. Those with riders give way only as minecarts that something leans on,
+// and players do it themselves.
+func (s *Entities) jostle(r *room, e *entity.Entity, h *Hull) {
+	mine := s.bodyBefore(e, e)
+	reach := entity.Grow(mine.Box(), shipReach, -0.01, shipReach)
+	h.others = h.others[:0]
+	r.ents.Around(entity.Grow(reach, cartPace, 0, cartPace), func(o *entity.Entity) bool {
+		if !counts(o) || r.together(e, o) {
+			return true
+		}
+		if at := s.bodyBefore(e, o); entity.Overlap(reach, at.Box()) {
+			h.others = append(h.others, o)
+		}
+		return len(h.others) < mostShoving
+	})
+	defer clear(h.others)
+	for _, o := range h.others {
+		if !alive(e) || s.roomOf(e) != r || !alive(o) || s.roomOf(o) != r || h.shoved >= 2*mostShoving {
+			continue
+		}
+		if v, ok := o.Logic.(vessel); ok {
+			if v.hull().shoved >= 2*mostShoving {
+				continue
+			}
+			v.hull().shoved++
+		}
+		h.shoved++
+		at := s.bodyBefore(e, o)
+		if !entity.Overlap(reach, at.Box()) {
+			continue
+		}
+		mine.Vel = e.Body.Vel
+		does := s.dealOf(r, e, &mine, o, &at)
+		if s.hears&Bumps != 0 {
+			takes, moves := does == boards, does != boards
+			s.env.Listener.Meeting(e, o, &takes, &moves)
+			if !alive(e) || !alive(o) || does == boards && !takes && !moves || does != boards && !moves {
+				continue
+			}
+			if does == boards && !takes {
+				does = shoves
+			}
+		}
+		switch does {
+		case boards:
+			s.Mount(o, e)
+		case shoves:
+			push := apart(mine.Pos, at.Pos, vesselPush)
+			if !isVessel(o) && entity.Overlap(mine.Box(), at.Box()) {
+				push = overlay(push, 2, 0, 2) // the other one pushes, too
+			}
+			s.yields(e, o, push, false)
+			s.yields(o, e, overlay(push, -1, 0, -1), o.ID > e.ID)
+		case leans:
+			push := asunder(mine.Pos, at.Pos)
+			s.quicken(e, o, push, false)
+			s.yields(o, e, overlay(push, -leanShare, 0, -leanShare), false)
+		case shares:
+			one, other := trade(&mine, &at, e.Logic.(*Cart).burner, o.Logic.(*Cart).burner)
+			s.quicken(e, o, one, false)
+			s.quicken(o, e, other, o.ID > e.ID)
+		}
+	}
+}
+
+// yields adds a push by o to the speed of something that can be pushed. Early says that it is still to move in this tick.
+func (s *Entities) yields(e, o *entity.Entity, push geom.Vec3, early bool) {
+	if m, ok := e.Logic.(*Mob); ok && (m.Still || m.apart()) || isPlayer(e) || len(e.Riders) > 0 || e.Vehicle != 0 {
+		return
+	}
+	s.quicken(e, o, push, early)
+}
+
+// quicken changes the speed of something. A minecart that is still to move gets further at once, or two of them would stay so close
+// that they push each other more often than in the game.
+func (s *Entities) quicken(e, o *entity.Entity, by geom.Vec3, early bool) {
+	if by == (geom.Vec3{}) || e.Still || !alive(e) || !alive(o) || !s.clash(e, o) {
+		return
+	}
+	if x, ok := e.Logic.(*Cart); ok && early && x.railed && s.hasActed(&x.Hull) {
+		before, keeps := x.paced(e, x.stood.Vel), freeDrag
+		x.stood.Vel = plus(x.stood.Vel, by)
+		x.owed = plus(x.owed, plus(x.paced(e, x.stood.Vel), overlay(before, -1, 0, -1)))
+		if len(e.Riders) > 0 {
+			keeps = loadDrag
+		}
+		by = overlay(by, keeps, 0, keeps)
+	}
+	edit(e, func(b *entity.Body) { b.Vel = plus(b.Vel, by) })
+}
+
+// asunder returns the push that a minecart at a gets from something at b.
+func asunder(a, b geom.Vec3) geom.Vec3 {
+	x, z := a.X-b.X, a.Z-b.Z
+	n := math.Hypot(x, z)
+	if n < leastApart {
+		return geom.Vec3{}
+	}
+	f := vesselPush / n / max(n, 1)
+	return geom.Vec3{X: x * f, Z: z * f}
+}
+
+// trade returns how the speeds of two minecarts change that meet. One with a furnace pushes others without being held up.
+func trade(a, b *entity.Body, burns, other bool) (one, two geom.Vec3) {
+	push := asunder(a.Pos, b.Pos)
+	if push == (geom.Vec3{}) {
+		return push, push
+	}
+	blend := func(v, from geom.Vec3) geom.Vec3 {
+		return geom.Vec3{X: v.X*(cartKeeps-1) + from.X, Z: v.Z*(cartKeeps-1) + from.Z}
+	}
+	back := overlay(push, -1, 0, -1)
+	switch {
+	case burns && !other:
+		return overlay(a.Vel, furnaceKeeps-1, 0, furnaceKeeps-1), plus(blend(b.Vel, a.Vel), back)
+	case other && !burns:
+		return plus(blend(a.Vel, b.Vel), push), overlay(b.Vel, furnaceKeeps-1, 0, furnaceKeeps-1)
+	}
+	mean := geom.Vec3{X: (a.Vel.X + b.Vel.X) / 2, Z: (a.Vel.Z + b.Vel.Z) / 2}
+	return plus(blend(a.Vel, mean), push), plus(blend(b.Vel, mean), back)
 }
 
 // seats reports whether a vessel takes a mob along that it meets.
@@ -164,6 +392,81 @@ func isVessel(e *entity.Entity) bool {
 	return ok
 }
 
+// stops returns the box of something that is in the way of by like a block, and whether it is. Everybody stops at boats and shulkers,
+// and vessels also at each other and at all beings that can be pushed. Those who travel together do not mind each other.
+func (r *room) stops(by, o *entity.Entity) (geom.AABB, bool) {
+	box := o.Body.Box()
+	if by == nil || !isVessel(by) {
+		return box, (by == nil || !r.together(by, o)) && isFirm(o)
+	}
+	ship := isVessel(o)
+	if r.together(by, o) || !ship && !pushes(o) && !isFirm(o) {
+		return box, false
+	}
+	// All move at once here, but older vessels first in the game: they are where they will be. Others may make room.
+	if by.Logic.(vessel).hull().alone {
+		return box, true
+	}
+	then, early := box, false
+	if ship {
+		box = moveBox(box, o.Logic.(vessel).hull().owed)
+		_, rolls := by.Logic.(*Cart)
+		then, early = box, rolls && o.ID > by.ID
+	}
+	v := o.Body.Vel
+	if leaves := v.X*(o.Body.Pos.X-by.Body.Pos.X)+v.Z*(o.Body.Pos.Z-by.Body.Pos.Z) > 0; !early && (leaves || ship && o.ID < by.ID) {
+		then = moveBox(box, soon(o))
+	}
+	if entity.Overlap(then, by.Body.Box()) {
+		then = box
+	}
+	return then, true
+}
+
+// isFirm reports whether nobody gets through it.
+func isFirm(o *entity.Entity) bool {
+	switch x := o.Logic.(type) {
+	case *Boat:
+		return true
+	case *Mob:
+		_, ok := x.Nature.(*Shulker)
+		return ok && !x.Dead()
+	}
+	return false
+}
+
+func (r *room) together(a, b *entity.Entity) bool {
+	return a == b || (a.Vehicle != 0 || b.Vehicle != 0) && r.lowest(a) == r.lowest(b)
+}
+
+// soon returns about how far something gets in this tick.
+func soon(o *entity.Entity) geom.Vec3 {
+	v := o.Body.Vel
+	if o.Still {
+		return geom.Vec3{}
+	}
+	if len(o.Riders) > 0 {
+		v = overlay(v, loadShare, 0, loadShare)
+	}
+	return geom.Vec3{X: limitedTo(v.X, cartPace), Z: limitedTo(v.Z, cartPace)}
+}
+
+func moveBox(b geom.AABB, d geom.Vec3) geom.AABB {
+	return geom.AABB{Min: plus(b.Min, d), Max: plus(b.Max, d)}
+}
+
+// lowest returns the vehicle below everybody who travels with e.
+func (r *room) lowest(e *entity.Entity) *entity.Entity {
+	for range deepestStack {
+		v := r.ents.ByID(e.Vehicle)
+		if v == nil {
+			break
+		}
+		e = v
+	}
+	return e
+}
+
 // labour does what a vehicle wants to do to others.
 func (s *Entities) labour(l *tick.Level, id entity.ID) {
 	e := l.Ents.ByID(id)
@@ -181,10 +484,13 @@ func (s *Entities) labour(l *tick.Level, id entity.ID) {
 	if x, ok := e.Logic.(*Cart); ok && !s.runCart(l, e, x) {
 		return
 	}
-	if v, ok := e.Logic.(vessel); ok && v.hull().taking != 0 {
-		if o := l.Ents.ByID(v.hull().taking); alive(o) && !isPlayer(o) && o.Vehicle == 0 {
+	if x, ok := e.Logic.(*Cart); ok && x.glide != nil && x.taking != 0 {
+		if o := l.Ents.ByID(x.taking); alive(o) && !isPlayer(o) && o.Vehicle == 0 {
 			s.Mount(o, e)
 		}
+	}
+	if v, ok := e.Logic.(vessel); ok && v.hull().meets && e.Vehicle == 0 {
+		s.jostle(s.rooms[l.Index], e, v.hull())
 	}
 }
 
@@ -609,6 +915,9 @@ func (s *Entities) Drive(p *Player, to geom.Vec3, look geom.Rot, ground bool) bo
 	if x == nil {
 		return s.driveMob(p, v, to, look)
 	}
+	if v.Vehicle != 0 {
+		return false
+	}
 	if x.driven != v.Age {
 		x.start = v.Body.Pos
 	}
@@ -618,8 +927,16 @@ func (s *Entities) Drive(p *Player, to geom.Vec3, look geom.Rot, ground bool) bo
 	to = bounded(to)
 	way := geom.Vec3{X: to.X - v.Body.Pos.X, Y: to.Y - v.Body.Pos.Y, Z: to.Z - v.Body.Pos.Z}
 	if r.space.Free(entity.Grow(v.Body.Box(), -driveMargin, -driveMargin, -driveMargin), entity.Stance{}) {
-		tried := v.Body
-		if _, ok := r.space.MoveBy(&tried, way, &entity.Traits{}); !ok || between(tried.Pos, to) > mostAstray {
+		alone := func(is bool) {
+			if h, ok := v.Logic.(vessel); ok {
+				h.hull().alone = is
+			}
+		}
+		tried, slim := v.Body, entity.Grow(v.Body.Box(), -boxMargin, -boxMargin, -boxMargin)
+		alone(true)
+		_, ok := r.space.MoveBy(&tried, way, &entity.Traits{Stance: entity.Stance{By: v}})
+		enters := r.space.Caught(moveBox(slim, way), v) && !r.space.Caught(slim, v)
+		if alone(false); !ok || enters || between(tried.Pos, to) > mostAstray {
 			return false
 		}
 	} else if there := v.Body.Size.At(to); !r.space.Free(there, entity.Stance{}) && !r.space.Stuck(there, entity.Stance{}) {

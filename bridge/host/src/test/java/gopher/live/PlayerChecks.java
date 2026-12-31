@@ -108,6 +108,26 @@ final class PlayerChecks {
         return core.sent().stream().skip(since).anyMatch(line -> line.contains(text));
     }
 
+    public static void namesFollowTheCurrentSpelling() throws InterruptedException {
+        Player first = player("MiXeD");
+        same(first, Bukkit.getPlayerExact("MiXeD"));
+        same(first, Bukkit.getPlayerExact("mixed"));
+        int next = core.join("MixEd");
+        try {
+            same(next, Bukkit.getPlayerExact("MiXeD").getEntityId());
+            same(next, Bukkit.getPlayerExact("MixEd").getEntityId());
+            core.quit(first.getEntityId());
+            same(next, Bukkit.getPlayerExact("MiXeD").getEntityId());
+            same(next, Bukkit.getPlayerExact("MIXED").getEntityId());
+            same(next, Bukkit.getPlayer("MiX").getEntityId());
+            same(null, Bukkit.getPlayerExact("MiX"));
+        } finally {
+            core.quit(next);
+        }
+        same(null, Bukkit.getPlayerExact("MiXeD"));
+        same(null, Bukkit.getPlayerExact("MixEd"));
+    }
+
     public static void playersAreFoundAndSpokenTo() {
         Player alice = player("Alice");
         same(alice, Bukkit.getPlayer("ali"));
@@ -341,6 +361,68 @@ final class PlayerChecks {
         holds(alice.isSleepingIgnored(), "need not sleep");
     }
 
+    public static void attributesFollowThePlayerRevision() {
+        Player player = player("Tinker");
+        int id = player.getEntityId();
+        try {
+            Attribute type = Attribute.ATTACK_DAMAGE;
+            TestRegion.attributeRevision(Live.region(), id, 1);
+            ticks(1);
+            List<Integer> calls = core.record();
+            var held = player.getAttribute(type);
+            same(1.0, held.getValue());
+            same(List.of(243), calls);
+            ticks(1);
+            calls = core.record();
+            var fresh = player.getAttribute(type);
+            holds(fresh != held, "fresh attribute instances");
+            same(1.0, fresh.getValue());
+            same(1.0, held.getBaseValue());
+            holds(calls.isEmpty(), "unchanged attributes need no core read");
+
+            fresh.setBaseValue(6);
+            TestRegion.attributeRevision(Live.region(), id, 2);
+            same(6.0, held.getBaseValue());
+            var modifier = new AttributeModifier(
+                    new NamespacedKey("checks", "power"), 2, AttributeModifier.Operation.ADD_NUMBER);
+            held.addTransientModifier(modifier);
+            TestRegion.attributeRevision(Live.region(), id, 3);
+            same(8.0, fresh.getValue());
+            ticks(1);
+            calls = core.record();
+            same(8.0, held.getValue());
+            same(1, fresh.getModifiers().size());
+            same(List.of(), calls);
+
+            TestRegion.attributeRevision(Live.region(), id + Layout.PLAYER_SLOTS, 3);
+            ticks(1);
+            calls = core.record();
+            same(8.0, held.getValue());
+            same(List.of(243), calls);
+            held.removeModifier(modifier);
+            TestRegion.attributeRevision(Live.region(), id, 4);
+            same(6.0, fresh.getValue());
+            var large = new AttributeModifier(
+                    new NamespacedKey("checks", "x".repeat(100)), 1, AttributeModifier.Operation.ADD_NUMBER);
+            fresh.addTransientModifier(large);
+            TestRegion.attributeRevision(Live.region(), id, 5);
+            same(7.0, held.getValue());
+            ticks(1);
+            calls = core.record();
+            same(7.0, held.getValue());
+            same(List.of(243), calls);
+            fresh.removeModifier(large);
+            TestRegion.attributeRevision(Live.region(), id, -1);
+            ticks(1);
+            calls = core.record();
+            same(6.0, held.getValue());
+            same(List.of(243), calls);
+        } finally {
+            TestRegion.attributeRevision(Live.region(), id, -1);
+            core.quit(id);
+        }
+    }
+
     public static void readingSeveralPlayerAttributes() {
         Player first = player("Alice");
         Player second = player("Scout");
@@ -373,6 +455,57 @@ final class PlayerChecks {
             core.quit(second.getEntityId());
             core.quit(third.getEntityId());
             core.quit(fourth.getEntityId());
+        }
+    }
+
+    public static void repeatingAPlayerScan() {
+        player("Alice");
+        Player scout = player("Scout");
+        Player ranger = player("Ranger");
+        Player warden = player("Warden");
+        try {
+            var order = List.copyOf(Bukkit.getOnlinePlayers());
+            Player first = order.getFirst();
+            int food = first.getFoodLevel();
+            ticks(1);
+            List<Integer> calls = core.record();
+            order.forEach(Player::getHealth);
+            same(List.of(236, 236, 128), calls);
+            ticks(1);
+            calls = core.record();
+            order.forEach(Player::getHealth);
+            same(List.of(128), calls);
+            ticks(1);
+            calls = core.record();
+            first.getHealth();
+            same(List.of(128), calls);
+            ticks(1);
+            calls = core.record();
+            first.getHealth();
+            order.get(1).getHealth();
+            same(List.of(236, 236), calls);
+            order.forEach(Player::getHealth);
+            first.setFoodLevel(7);
+            calls = core.record();
+            same(7, first.getFoodLevel());
+            same(List.of(236), calls);
+            first.setFoodLevel(food);
+            order.forEach(Player::getHealth);
+            ticks(2);
+            calls = core.record();
+            first.getHealth();
+            same(List.of(236), calls);
+            order.forEach(Player::getHealth);
+            core.quit(warden.getEntityId());
+            warden = player("Warden");
+            ticks(1);
+            calls = core.record();
+            first.getHealth();
+            same(List.of(236), calls);
+        } finally {
+            core.quit(scout.getEntityId());
+            core.quit(ranger.getEntityId());
+            core.quit(warden.getEntityId());
         }
     }
 

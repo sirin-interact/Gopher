@@ -51,7 +51,6 @@ const (
 	beeLow     = 3 // blocks above the ground
 	beeAnger   = 8.0
 	beeAngerUp = 6.0
-	beeStinger = 30
 	beeRolling = 2 // first bit of its flags
 )
 
@@ -331,7 +330,7 @@ func beeStrikes(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	if !s.in(r, o) || l == nil || l.Dead() {
 		return
 	}
-	slot := s.Types.Slot("LivingEntity", beeStuck)
+	slot := s.known.stingers
 	o.SetInt(slot, beeStingers(o, slot)+1)
 	seconds := int32(0)
 	switch s.env.Rules.Difficulty(r.Level) {
@@ -355,11 +354,11 @@ func beeStingers(e *entity.Entity, slot entity.Slot) int32 {
 
 // beeHeals lets the stingers fall off that are stuck in a player, the more of them the faster.
 func beeHeals(p *Player, slot entity.Slot) {
-	switch n := beeStingers(p.Entity, slot); {
-	case n <= 0:
-	case p.Dead():
-		p.SetInt(slot, 0)
-	case p.Age%(perSecond*max(beeStinger-n, 1)) == 0:
+	if p.Dead() {
+		if beeStingers(p.Entity, slot) > 0 {
+			p.SetInt(slot, 0)
+		}
+	} else if n := falling(p.Entity, slot, &p.StingerCooldown); n > 0 {
 		p.SetInt(slot, n-1)
 	}
 }

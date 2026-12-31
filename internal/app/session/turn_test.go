@@ -660,6 +660,50 @@ func TestInputReportsFollowSessionAndHost(t *testing.T) {
 	}
 }
 
+func TestAttributeReportsFollowSessionAndHost(t *testing.T) {
+	r := newRig(t, nil)
+	a := r.ready("A")
+	id := int32(a.Body().ID)
+	values := map[int32]int32{}
+	reports := port.PlayerReports{Attributes: func(id, revision int32) { values[id] = revision }}
+	r.ReportPlayers(reports)
+	defer r.ReportPlayers(port.PlayerReports{})
+	if len(values) != 0 {
+		t.Fatal("reported attributes before attaching the body")
+	}
+	a.ReportAttributes()
+	r.ReportPlayers(port.PlayerReports{})
+	a.ReportAttributes()
+	if values[id] != 1 {
+		t.Error("sent attributes to a detached host")
+	}
+	r.ReportPlayers(reports)
+	if values[id] != 2 {
+		t.Error("lost attributes on restart")
+	}
+	a.Closed(nil)
+	r.steps(2)
+	a.ReportAttributes()
+	if values[id] != -1 {
+		t.Error("attributes survived the session")
+	}
+}
+
+func TestAttributeReportsNeverWrap(t *testing.T) {
+	r := newRig(t, nil)
+	a := r.ready("A")
+	var got int32
+	r.ReportPlayers(port.PlayerReports{Attributes: func(id, revision int32) { got = revision }})
+	defer r.ReportPlayers(port.PlayerReports{})
+	a.attributeRev = math.MaxInt32 - 1
+	for _, want := range []int32{math.MaxInt32, -1, -1} {
+		a.ReportAttributes()
+		if got != want {
+			t.Errorf("got revision %d, want %d", got, want)
+		}
+	}
+}
+
 func TestInventoryReportsNeverWrap(t *testing.T) {
 	r := newRig(t, nil)
 	a := r.ready("A")

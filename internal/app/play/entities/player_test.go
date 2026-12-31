@@ -971,6 +971,52 @@ func TestAttributes(t *testing.T) {
 	equal(t, "everything", len(a.news(true)), 1)
 }
 
+func TestAttributeReports(t *testing.T) {
+	d := newLab(t, nil)
+	p, _ := d.join("Anna", 0.5, 64, 0.5)
+	a, id := &p.Attributes, d.known.maxHealth
+	var changes int
+	var value float64
+	a.WatchAttributes(func() {
+		changes++
+		value = a.Value(id)
+	})
+	equal(t, "initial", changes, 1)
+	a.SetBase(id, 16)
+	a.SetBase(id, 16)
+	equal(t, "base", changes, 2)
+	m := out.Modifier{Key: "a", Amount: 2, Op: addValue}
+	a.Modify(id, m, true)
+	a.Modify(id, m, true)
+	equal(t, "added", changes, 3)
+	near(t, "after adding", value, 18)
+	m.Amount = 3
+	a.Modify(id, m, true)
+	equal(t, "replaced", changes, 4)
+	a.Unmodify(id, m.Key)
+	a.Unmodify(id, m.Key)
+	equal(t, "removed", changes, 5)
+	a.modify(modifier{Modifier: m, id: id, worn: 1})
+	a.strip(0)
+	equal(t, "equipment", changes, 7)
+	near(t, "after removing", value, 16)
+	a.Modify(id, m, false)
+	a.unmodifyAll()
+	equal(t, "reset", changes, 9)
+	for index := range a.data.Attributes {
+		extra := registry.ID(index)
+		if !a.Has(extra) {
+			a.Register(extra)
+			a.Register(extra)
+			break
+		}
+	}
+	equal(t, "registered once", changes, 10)
+	a.WatchAttributes(nil)
+	a.SetBase(id, 20)
+	equal(t, "detached", changes, 10)
+}
+
 func TestWaterEndsFalls(t *testing.T) {
 	for _, c := range []struct {
 		name  string

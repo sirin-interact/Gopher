@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.google.gson.JsonParser;
+import java.util.AbstractList;
 import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.List;
@@ -32,6 +33,28 @@ class NbtTest {
                 () -> assertEquals(EVERYTHING.hashCode(), NbtReader.file(NbtWriter.file(EVERYTHING)).hashCode()),
                 () -> assertEquals("text", NbtReader.network(NbtWriter.network("text"))),
                 () -> assertEquals(EVERYTHING, Snbt.parse(Snbt.print(EVERYTHING))));
+    }
+
+    @Test
+    void networkWritesAreIndependent() {
+        byte[] before = NbtWriter.network(EVERYTHING);
+        List<?> list = new AbstractList<String>() {
+            @Override
+            public int size() {
+                return 1;
+            }
+
+            @Override
+            public String get(int index) {
+                return (String) NbtReader.network(NbtWriter.network("nested"));
+            }
+        };
+        byte[] nested = NbtWriter.network(Compound.of("extra", list));
+        assertThrows(NbtException.class, () -> NbtWriter.network("a".repeat(65536)));
+        String large = "b".repeat(32000);
+        assertEquals(large, NbtReader.network(NbtWriter.network(large)));
+        assertEquals(List.of("nested"), ((Compound) NbtReader.network(nested)).get("extra"));
+        assertEquals(EVERYTHING, NbtReader.network(before));
     }
 
     @Test

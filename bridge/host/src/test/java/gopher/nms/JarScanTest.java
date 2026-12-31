@@ -150,12 +150,15 @@ class JarScanTest {
     /** Libraries for scoreboards and holograms do it like this, so that they fit many versions. */
     @Test
     void findsWhoLooksForClassesByName() throws IOException {
-        for (String text : new String[] {"net.minecraft", "net.minecraft.network.protocol.Packet", "com{}github{}retrooper",
+        for (String text : new String[] {"net.minecraft", "net.minecraft.network.protocol.Packet",
+            "org.bukkit.craftbukkit.inventory.CraftItemStack", "com{}github{}retrooper",
             "org{}postgresql:postgresql:42{}7{}15|fr{}skytasul:glowingentities:2{}1{}0"}) {
             JarScan scan = scan("name: New", reader("some.board.Reflection", text));
             assertTrue(scan.isCurious() && !scan.isLinked(), text);
         }
         assertFalse(scan("name: New", reader("some.Main", "net.minecraftforge")).isCurious());
+        assertFalse(scan("name: New", reader("some.Main", "org.bukkit.craftbukkit.")).isCurious());
+        assertFalse(scan("name: New", reader("some.Main", "org.bukkit.inventory.ItemStack")).isCurious());
         assertFalse(scan("name: New", reader("shaded.kyori.adventure.platform.bukkit.Craft", "net.minecraft.network")).isCurious());
         assertFalse(scan("name: Essentials", reader("some.Main", "net.minecraft.network")).isCurious());
     }

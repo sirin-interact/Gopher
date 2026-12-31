@@ -15,6 +15,7 @@ import (
 const cartFeature = "minecraft:minecart_improvements"
 
 const (
+	cartPush       = 0.05
 	glideHeight    = 0.1 // of the wheels above the block of the rail
 	glideDrag      = 0.975
 	coldDrag       = 0.98   // more for a furnace that does not burn
@@ -40,12 +41,14 @@ const (
 
 // glide is what a cart remembers in the experiment.
 type glide struct {
-	path  []out.CartStep // of the last tick
-	nudge []entity.ID    // those that it has run into, one entry for each time
-	felt  []entity.ID    // those inside of it, that push it
-	near  []entity.ID    // those in the way of the next piece
-	boxes []geom.AABB    // of the same
-	pace  float64        // most blocks per tick
+	path    []out.CartStep // of the last tick
+	nudge   []entity.ID    // those that it has run into, one entry for each time
+	felt    []entity.ID    // those inside of it, that push it
+	near    []entity.ID    // those in the way of the next piece
+	boxes   []geom.AABB    // of the same
+	taking  entity.ID
+	met     []entity.ID
+	canTake bool
 }
 
 // TakePath hands over the pieces of the way that a cart went in the last tick, once. ok is false when it does not move like that.
@@ -418,7 +421,7 @@ func (x *Cart) roam(w *worker, e *entity.Entity, b *entity.Body, d geom.Vec3, at
 			x.bumped = flatSquare(speed)
 		}
 		byX, byZ := x.touch(w, b, d, hit)
-		x.hits(w, b, speed, hit.X && !byX, hit.Z && !byZ)
+		x.hits(w, b, speed, &entity.Contact{X: hit.X && !byX, Z: hit.Z && !byZ, Being: hit.Being})
 	}
 	x.pick(w, e, b, d)
 	return true
@@ -468,7 +471,7 @@ func yields(after, before, v float64) float64 {
 // begin forgets what a cart has met in the last tick, and says how fast it may be in this one.
 func (x *Cart) begin(w *worker, wet bool) {
 	x.path, x.nudge, x.felt = x.path[:0], x.nudge[:0], x.felt[:0]
-	x.taking, x.bumps.met, x.bumps.takes = 0, x.bumps.met[:0], false
+	x.taking, x.met, x.canTake = 0, x.met[:0], false
 	x.pace = w.room.cartPace
 	if x.tuning != nil && x.tuning.pace != cartPace {
 		x.pace = x.tuning.pace
@@ -480,7 +483,7 @@ func (x *Cart) begin(w *worker, wet bool) {
 
 // halt is for a cart that stays where it was after all, because chunks are missing.
 func (x *Cart) halt() {
-	x.path, x.nudge, x.felt, x.bumps.met = x.path[:0], x.nudge[:0], x.felt[:0], x.bumps.met[:0]
+	x.path, x.nudge, x.felt, x.met = x.path[:0], x.nudge[:0], x.felt[:0], x.met[:0]
 	x.bumps.wall = nil
 }
 
@@ -534,8 +537,8 @@ func (x *Cart) tells(w *worker, id entity.ID) bool {
 	if w.s.hears&Bumps == 0 {
 		return false
 	}
-	if !slices.Contains(x.bumps.met, id) {
-		x.bumps.met = append(x.bumps.met, id)
+	if !slices.Contains(x.met, id) {
+		x.met = append(x.met, id)
 	}
 	return true
 }
@@ -551,8 +554,8 @@ func (x *Cart) pick(w *worker, e *entity.Entity, b *entity.Body, d geom.Vec3) {
 		}
 		if m := bodyOf(o); m != nil && o.Vehicle == 0 && len(o.Riders) == 0 && o.Body.Size.Width < b.Size.Width && w.s.seats(e, o, m) {
 			if x.tells(w, o.ID) {
-				x.bumps.takes = true
-				return len(x.bumps.met) < mostShoving
+				x.canTake = true
+				return len(x.met) < mostShoving
 			}
 			x.taking = o.ID
 		}

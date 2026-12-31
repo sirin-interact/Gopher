@@ -110,7 +110,6 @@ type Player struct {
 	returns     bool // to life
 	afterwards  []func()
 	line        line  // of its fishing rod
-	plucked     int32 // ticks until an arrow falls off its body
 	level       int32 // tick of the last sound of a new level
 	shown       status
 	combat      combat
@@ -286,25 +285,6 @@ func held(e *entity.Entity) item.Stack {
 	return item.Stack{}
 }
 
-const (
-	arrowsAtOnce = 30 // from which on they fall off one by one in every tick
-	pluckPause   = 20 // ticks for every arrow below that
-)
-
-// pluck lets the arrows fall off that are stuck in a player.
-func (p *Player) pluck(s *Entities) {
-	n, _ := p.Meta[s.known.arrows].(int32)
-	if n <= 0 {
-		return
-	}
-	if p.plucked <= 0 {
-		p.plucked = pluckPause * max(arrowsAtOnce-n, 0)
-	}
-	if p.plucked--; p.plucked <= 0 {
-		s.lodge(p.Entity, n-1, false)
-	}
-}
-
 func (p *Player) wear(s *Entities) {
 	now := outfit{p.Inventory.Rev(), p.Held}
 	if p.dressed && p.worn == now {
@@ -476,7 +456,12 @@ func (s *Entities) tickPlayer(r *room, p *Player) {
 		s.spins(r, p)
 		s.checkCompasses(r, p)
 		s.breatheAhead(p)
-		p.pluck(s)
+		if n := falling(e, s.known.arrows, &p.ArrowCooldown); n > 0 {
+			s.lodge(e, n-1, false)
+			if !s.in(r, e) {
+				return
+			}
+		}
 		s.tickUsing(p)
 		if p.sleeps {
 			if p.slept = min(p.slept+1, DeeplyAfter); p.slept == DeeplyAfter && !p.dreams {

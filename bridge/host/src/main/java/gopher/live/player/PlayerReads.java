@@ -26,6 +26,8 @@ final class PlayerReads<T> {
     private long moment;
     private int first;
     private int second;
+    private int prefix;
+    private int repeatAt;
 
     PlayerReads(Function<int[], List<T>> read) {
         this.read = read;
@@ -34,6 +36,7 @@ final class PlayerReads<T> {
     void changed() {
         groups = null;
         moment = 0;
+        prefix = 0;
     }
 
     private void arrange(List<Player> order) {
@@ -51,7 +54,8 @@ final class PlayerReads<T> {
     }
 
     T of(HostPlayer player, List<Player> order) {
-        if (order.size() < 3) {
+        int count = order.size();
+        if (count < 3) {
             return null;
         }
         long now = Live.core().moment();
@@ -62,9 +66,15 @@ final class PlayerReads<T> {
         int id = player.getEntityId();
         if (moment != now) {
             moment = now;
-            first = id;
+            // After a full traversal in roster order, allow a new batch from the first player
+            // on the very next tick. Only the access pattern survives, never the answers.
+            boolean repeat = prefix == count && Live.tick() == repeatAt && player == order.getFirst();
+            prefix = 0;
+            first = repeat ? NONE : id;
             second = NONE;
-            return null;
+            if (!repeat) {
+                return null;
+            }
         }
         if (first != NONE) {
             if (id == first || id == second) {
@@ -73,6 +83,9 @@ final class PlayerReads<T> {
             if (second == NONE) {
                 second = id;
                 return null;
+            }
+            if (first == order.getFirst().getEntityId() && second == order.get(1).getEntityId()) {
+                prefix = 2;
             }
             first = NONE;
         }
@@ -93,6 +106,12 @@ final class PlayerReads<T> {
             }
             group.answers = rows;
             group.when = now;
+        }
+        if (index == prefix) {
+            prefix++;
+            if (prefix == count) {
+                repeatAt = Live.tick() + 1;
+            }
         }
         return group.answers.get(slot);
     }

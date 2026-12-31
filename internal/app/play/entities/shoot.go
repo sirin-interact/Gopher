@@ -184,7 +184,7 @@ func (s *Entities) wrap(e *entity.Entity, x *Projectile) {
 		s.mark(e, tridentClass, "ID_LOYALTY", int8(x.loyalty))
 	}
 	if x.rocket != nil {
-		e.Set(s.Types.Slot(rocketClass, "DATA_SHOT_AT_ANGLE"), x.rocket.aimed)
+		e.Switch(s.Types.Slot(rocketClass, "DATA_SHOT_AT_ANGLE"), x.rocket.aimed)
 	}
 }
 
@@ -527,7 +527,7 @@ func carries(s *Entities, e *entity.Entity, x *Projectile, _ *entity.Entity) {
 	s.Hurt(by, Source{Type: s.Damage(pearlFall).Type, Direct: e}, pearlHurt)
 }
 
-func teaches(s *Entities, e *entity.Entity, _ *Projectile, victim *entity.Entity) {
+func teaches(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entity) {
 	b := Burst{N: 3 + s.rand.Int32N(5) + s.rand.Int32N(5), Shown: true}
 	s.env.Listener.Bursting(e, nil, victim, &b)
 	if !alive(e) {
@@ -536,7 +536,7 @@ func teaches(s *Entities, e *entity.Entity, _ *Projectile, victim *entity.Entity
 	if b.Shown {
 		s.happen(s.Level(e), blockAt(e.Body.Pos), "PARTICLES_SPELL_POTION_SPLASH", lessonTint)
 	}
-	s.Award(s.Level(e), e.Body.Pos, b.N)
+	s.award(s.Level(e), e.Body.Pos, b.N, orbOrigin{reason: "EXP_BOTTLE", source: e.UUID, trigger: x.Owner})
 }
 
 const (

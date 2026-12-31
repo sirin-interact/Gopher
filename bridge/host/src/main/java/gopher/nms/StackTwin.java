@@ -59,6 +59,12 @@ final class StackTwin implements HostStack.Twin {
     }
 
     @Override
+    public void pushCount(HostStack stack, int count) {
+        Official.write(COUNT, official, count);
+        print.follow(official);
+    }
+
+    @Override
     public void push(HostStack stack) {
         stack.twin(null);
         try {
