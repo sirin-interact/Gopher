@@ -252,7 +252,7 @@ func (s *Entities) wounded(e *entity.Entity, h *Hit) {
 
 // shrugs is called for a hit that comes too soon after another one to hurt.
 func (s *Entities) shrugs(e *entity.Entity, l *Living, h *Hit) {
-	if l.Shrugs != nil {
+	if h.vain = true; l.Shrugs != nil {
 		l.Shrugs(h)
 	}
 	s.recoils(e, h)
