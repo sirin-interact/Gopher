@@ -15,22 +15,49 @@ import (
 
 func TestVillagersTakeUpNoWork(t *testing.T) {
 	inVillages(t, func(t *testing.T, b *lab, sky *testSky, _ *bobberFeels) {
+		sky.day = 14000
 		e, m, x := b.villager(5.75, 5.5)
-		m.Modify(b.known.speed, out.Modifier{Key: "test:slow", Amount: -1, Op: 1}, false)
+		b.still(m)
+		b.pass(dutyEvery) // until it knows that it is night
 		b.place(7, 64, 5, 7, 64, 5, "composter")
 		none := x.Job
-		for what, begin := range map[string]func(){
-			"at night":   func() { sky.day = 14000 },
-			"in a raid":  func() { b.Alarm(e, WaveFights, 1000) },
-			"for a wave": func() { b.Alarm(e, WaveComes, 1000) },
-		} {
-			begin()
+		for _, c := range []struct {
+			what string
+			day  int64
+			mood Alarm
+		}{{"at night", 14000, NoAlarm}, {"in a raid", 2500, WaveFights}, {"for a wave", 2500, WaveComes}} {
+			sky.day = c.day
+			b.Alarm(e, c.mood, 1000)
 			b.pass(3 * jobEvery)
-			equal(t, "a job "+what, x.Job, none)
-			b.Alarm(e, NoAlarm, 0)
-			sky.day = 2500
+			equal(t, "a job "+c.what, x.Job, none)
 		}
+		b.Alarm(e, NoAlarm, 0)
 		b.until("a job by day", 3*jobEvery, func() bool { return x.Job != none })
+	})
+}
+
+// TestNewVillagersAreHiredAtNight has a block beside villagers who have just appeared. On the official server most of them had the job within
+// 20 ticks at night, and nobody got it later.
+func TestNewVillagersAreHiredAtNight(t *testing.T) {
+	inVillages(t, func(t *testing.T, b *lab, sky *testSky, _ *bobberFeels) {
+		sky.day = 14000
+		b.place(2, 64, 2, 2, 64, 2, "composter")
+		const tries = 40
+		hired := 0
+		for range tries {
+			e, _, x := b.villager(3.5, 3.5)
+			b.pass(dutyEvery + 1)
+			early := !b.jobless(x)
+			b.pass(100)
+			equal(t, "has a job", !b.jobless(x), early)
+			if early {
+				hired++
+			}
+			b.exit(e, entity.Discarded)
+		}
+		if hired < tries*6/10 || hired == tries { // officially 13 of 16
+			t.Errorf("%d of %d were hired", hired, tries)
+		}
 	})
 }
 
