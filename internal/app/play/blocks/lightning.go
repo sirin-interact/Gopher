@@ -21,6 +21,8 @@ const (
 	moreWalks   = 3
 	longestWalk = 8
 	copperTries = 10
+
+	oldestCopper = 4 // ages
 )
 
 // stormy reports whether lightning can strike in a level.
@@ -150,10 +152,11 @@ func (b *Blocks) Discharge(l *tick.Level, at geom.BlockPos, bolt *entity.Entity)
 	if !b.table.In(s, b.tags.Rods) && !b.isCopper(s) {
 		return
 	}
-	for ; b.younger[b.table.Block(s)] != registry.None; s = lvl.get(at) {
+	for range oldestCopper { // and not until it is new, because a listener may put the old block back every time
 		if !lvl.rejuvenate(at, s) {
 			break
 		}
+		s = lvl.get(at)
 	}
 	for range leastWalks + b.rand.IntN(moreWalks) {
 		p := at

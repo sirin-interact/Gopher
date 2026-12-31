@@ -59,3 +59,28 @@ func TestNobodyHearsMoreOfThoseWhoLeave(t *testing.T) {
 		}
 	}
 }
+
+// TestNobodyIsInBlocksWhoHasGone: a listener that hears of a new item sends the player away, just when it has come to a place with water.
+func TestNobodyIsInBlocksWhoHasGone(t *testing.T) {
+	for _, leaves := range []bool{false, true} {
+		x := &porter{heard: 1}
+		s := noticing(t, map[string][2]string{"water": {"enter_block", `{"block":"water"}`}}, func(e *Env) { e.Listener = x })
+		below := s.addLevel(1, nether, 1)
+		p := s.enter("Alice")
+		s.turns(1, p)
+		x.heard, x.leave = 0, func(*entities.Player) {
+			if leaves {
+				s.beings.Leave(p.Player)
+			} else {
+				s.move(p, below, 5.5, 64, 5.5)
+			}
+		}
+		s.blocks.Put(5, 64, 5, "water")
+		s.move(p, s.level, 5.5, 64, 5.5)
+		p.inv.Set(0, s.stack("stick", 1))
+		s.turns(1, p)
+		if s.expect(p, "in water where it is no more"); x.heard != 1 {
+			t.Errorf("leaves %v: told %d times of one stick", leaves, x.heard)
+		}
+	}
+}

@@ -191,7 +191,7 @@ func randomCane(l *level, p pos, s state) {
 	if age := t.Get(s, block.Age); age < t.Most(s, block.Age) {
 		l.set(p, t.With(s, block.Age, age+1), rigid)
 	} else if l.grow(up, l.get(up), t.Default(t.Block(s))) {
-		l.set(p, t.With(s, block.Age, 0), rigid)
+		l.swap(p, s, t.With(s, block.Age, 0), rigid)
 	}
 }
 
@@ -216,7 +216,7 @@ func randomCactus(l *level, p pos, s state) {
 		if height < l.settings.Cactus {
 			young := t.Default(t.Block(s))
 			if l.grow(up, l.get(up), young) {
-				l.set(p, t.With(s, block.Age, 0), rigid)
+				l.swap(p, s, t.With(s, block.Age, 0), rigid)
 				l.tell(up, t.Block(young), p)
 			}
 			return
@@ -418,7 +418,7 @@ func usePlucked(l *level, p pos, s state, c *Click) result {
 	}
 	l.scatter(p, drops)
 	l.sound(p, l.b.sounds.CaveVinesPick, 1, 0.8+l.b.rand.Float32()*0.4, 0)
-	l.set(p, t.Put(s, block.Berries, false), 0)
+	l.swap(p, s, t.Put(s, block.Berries, false), 0)
 	return done
 }
 
@@ -433,7 +433,7 @@ func useBerryBush(l *level, p pos, s state, c *Click) result {
 	}
 	l.scatter(p, drops)
 	l.sound(p, l.b.sounds.BerriesPick, 1, 0.8+l.b.rand.Float32()*0.4, 0)
-	l.set(p, t.With(s, block.Age, 1), 0)
+	l.swap(p, s, t.With(s, block.Age, 1), 0)
 	return done
 }
 
@@ -586,7 +586,13 @@ func (l *level) growTree(fed pos, places []pos, s state, features []key.Key, by 
 		}
 	}
 	g := Growth{Place: l.place(places[0], s), Species: speciesOf(feature), Fed: by != nil, By: userOf(by), Changes: changes}
-	if !l.b.env.Listener.Growing(&g) || l.get(places[0]) != was[0] || by != nil && !l.fertilizes(fed, s, by, &g.Changes) {
+	same := func() bool {
+		return !slices.ContainsFunc(places, func(p pos) bool { return l.get(p) != was[slices.Index(places, p)] })
+	}
+	if !l.b.env.Listener.Growing(&g) || !same() {
+		return refused
+	}
+	if by != nil && (!l.b.env.Listener.Fertilizing(g.By, l.place(fed, s), &g.Changes) || !same() || !l.feeds(by)) {
 		return refused
 	}
 	for _, p := range places {
@@ -705,16 +711,9 @@ func (l *level) raise(p pos, was state) {
 		return
 	}
 	top := float64(p.Y) + 1
-	l.riders = l.riders[:0]
-	l.Ents.InBox(block.Placed(block.Cube, p), func(e being) bool {
-		if e.Body.Pos.Y < top && e.Body.Pos.Y > top-0.5 {
-			l.riders = append(l.riders, e)
-		}
-		return true
-	})
-	for _, e := range l.riders {
-		l.b.env.Beings.Lift(e, top-e.Body.Pos.Y)
-	}
+	l.visit(block.Placed(block.Cube, p), func(e being) bool {
+		return e.Body.Pos.Y < top && e.Body.Pos.Y > top-0.5
+	}, func(e being) { l.b.env.Beings.Lift(e, top-e.Body.Pos.Y) })
 }
 
 func tickSoil(l *level, p pos, s state) {
@@ -773,8 +772,7 @@ func dugIce(l *level, p pos, s state, broken *Broken, by Player) {
 
 func randomSnow(l *level, p pos, s state) {
 	if l.lamp(p) > 11 && l.b.env.Listener.Becoming(l.place(p, s), block.Air, Fades, p) && l.get(p) == s {
-		l.spoil(&Broken{Pos: p, State: s})
-		l.remove(p, notify)
+		l.crumble(p, s)
 	}
 }
 
@@ -820,8 +818,7 @@ func randomLeaves(l *level, p pos, s state) {
 	if idleLeaves(l, p, s) || !l.b.env.Listener.Decaying(l.place(p, s)) || l.get(p) != s {
 		return
 	}
-	l.spoil(&Broken{Pos: p, State: s})
-	l.remove(p, notify)
+	l.crumble(p, s)
 }
 
 func (l *level) wetCoral(p pos, s state) bool {
@@ -1012,7 +1009,7 @@ func randomChorus(l *level, p pos, s state) {
 	}
 	if rises && free(up, noFace) && l.air(block.Next(up, geom.Up)) {
 		if l.grow(up, l.get(up), s) {
-			l.set(p, plant(), 0)
+			l.swap(p, s, plant(), 0)
 			l.happen(p, "SOUND_CHORUS_GROW", 0, 0)
 		}
 		return
@@ -1035,9 +1032,9 @@ func randomChorus(l *level, p pos, s state) {
 		}
 	}
 	if grown {
-		l.set(p, plant(), 0)
+		l.swap(p, s, plant(), 0)
 	} else {
-		l.set(p, t.With(s, block.Age, 5), 0)
+		l.swap(p, s, t.With(s, block.Age, 5), 0)
 		l.happen(p, "SOUND_CHORUS_DEATH", 0, 0)
 	}
 }
@@ -1159,7 +1156,7 @@ func (l *level) lengthen(tip pos, way face, s state) {
 	}
 	next := t.With(t.With(t.Default(t.Block(s)), block.Vertical, int(way)), block.Thickness, block.SpikeTip)
 	next = t.Put(next, block.Waterlogged, t.Liquid(there) == block.Water)
-	if l.grow(at, there, next) {
+	if l.grow(at, there, next) && l.kind(l.get(at)) == l.kind(next) {
 		l.set(at, t.With(next, block.Thickness, l.spikeForm(at, next)), notify)
 	}
 }

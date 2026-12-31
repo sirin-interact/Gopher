@@ -140,8 +140,8 @@ func (b *Brewing) finish(reagent item.Stack) (spill item.Stack, done bool) {
 	for i, x := range made {
 		b.Slots.Set(i, x)
 	}
-	b.Slots.Take(brewReagent, 1)
-	return b.Slots.Put(brewReagent, remainder(b.book.Items, reagent)), true
+	used := b.Slots.Take(brewReagent, 1)
+	return b.Slots.Put(brewReagent, remainder(b.book.Items, used)), true
 }
 
 // Bottles tells which of the three places hold a bottle.

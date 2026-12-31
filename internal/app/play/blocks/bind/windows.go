@@ -259,6 +259,9 @@ func (s *Screens) playlist(at blocks.Place) func() int {
 }
 
 func (s *Screens) storage(p *entities.Player, screen *container.Screen, st container.Station, at blocks.Place, w *blocks.Window) *container.Window {
+	if w.Entities[0] == nil { // the first half has gone while its loot was laid out
+		w.Entities[0], w.Entities[1] = w.Entities[1], nil
+	}
 	var parts []*inventory.Inventory
 	for _, e := range w.Entities {
 		if e == nil {
