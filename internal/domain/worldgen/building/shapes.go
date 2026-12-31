@@ -658,12 +658,12 @@ func cage(mob string) *nbt.Compound {
 }
 
 // chestLooks says where a chest looks by the solid blocks around it: bit 0 for one to the south, then west, north and east. Beside a single
-// wall it looks away from it, and otherwise to the first free side of north, south, west and east. That holds for all chests that were
-// measured.
+// wall it looks away from it, and otherwise to the first free side of north, south, west and east, or to the last of them when none is free.
+// That holds for all chests that were measured.
 var chestLooks = func() (l [16]geom.Face) {
 	sides := [4]geom.Face{geom.South, geom.West, geom.North, geom.East}
 	for walls := range l {
-		l[walls] = geom.North
+		l[walls] = geom.East
 		for _, k := range [4]int{3, 1, 0, 2} {
 			if walls>>k&1 == 0 {
 				l[walls] = sides[k]

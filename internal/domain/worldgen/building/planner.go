@@ -99,6 +99,7 @@ type Planner struct {
 	jigsaws, containers, chests *feature.Set
 	soft                        *feature.Set // what structures may replace on their way down
 	falls                       *feature.Set
+	rocks                       *feature.Set // where a buried chest comes to rest
 	unsure                      *feature.Set // blocks that fit themselves to their neighbours when the chunk is done
 	noMines                     []bool       // biomes
 	void                        uint16

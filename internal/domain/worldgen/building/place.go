@@ -97,6 +97,10 @@ func (p *Planner) learn() error {
 		}
 		return false
 	})
+	// the only blocks on which the game was seen to leave a buried chest, of 22 that were tried as the whole ground
+	if p.rocks, err = b.Named("stone", "sandstone", "granite", "diorite", "andesite"); err != nil {
+		return err
+	}
 	p.unsure = b.Where(func(s *registry.StateInfo) bool {
 		switch p.Data.Blocks[s.Block].Key {
 		case "minecraft:nether_brick_fence", "minecraft:torch", "minecraft:wall_torch", "minecraft:oak_fence", "minecraft:spruce_fence", "minecraft:dark_oak_fence",
