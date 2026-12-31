@@ -236,7 +236,11 @@ func (p *Player) arrive() {
 
 // settle gives a new player object of the client its place and everything that belongs to it.
 func (p *Player) settle() {
-	for _, m := range p.s.opt.Game.Own(p.body, nil) {
+	own := p.s.opt.Game.Own(p.body, nil)
+	if p.gone {
+		return // a plugin has heard of a window that closes
+	}
+	for _, m := range own {
 		p.viewer.Send(m)
 	}
 	if fields := fieldsOf(p.body); len(fields) > 0 {
@@ -289,17 +293,19 @@ func (p *Player) Respawn(to Place, keep uint8) {
 		}
 	}
 	p.publishWorld(int32(p.level.Index))
-	p.spawn(keep)
-	p.arrive()
+	if p.spawn(keep) {
+		p.arrive()
+	}
 }
 
-// spawn lets the client make a new object for its player.
-func (p *Player) spawn(keep uint8) {
+// spawn lets the client make a new object for its player. It returns false when a plugin that hears of the commands sends the player away.
+func (p *Player) spawn(keep uint8) bool {
 	spawn := p.s.opt.Worlds.Login(p.level).Spawn
 	p.personal(&spawn)
 	p.viewer.Send(&out.Respawn{Spawn: spawn, Keep: keep})
 	p.reach(false)
 	p.sendRights()
+	return !p.gone
 }
 
 // Reconfigure sends the client back to the configuration state. The session ends, and the player joins again when the client is done.

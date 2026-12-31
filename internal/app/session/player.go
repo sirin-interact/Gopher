@@ -135,7 +135,7 @@ func (p *Player) Kick(reason text.Text) {
 		return
 	}
 	defer p.keep()()
-	if p.s.events.Kicking(p, &reason) {
+	if !p.gone && p.s.events.Kicking(p, &reason) { // a thread of a plugin may have sent the player away meanwhile
 		p.end(reason)
 	}
 }

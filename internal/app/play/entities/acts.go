@@ -182,11 +182,15 @@ func comesToGround(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	s.commitDamage(nil, r.Level, &hit)
 }
 
-// scuffed is wornDown for what a being has that is no player.
-func (s *Entities) scuffed(e *entity.Entity, st item.Stack, points int32) (left item.Stack, broke bool) {
-	lost := s.wearOf(st, points)
+// scuffs is wornDown for a piece of the gear of a being that is no player, when st is left of it otherwise. It is not ok when a listener has
+// ended the being or taken the piece away.
+func (s *Entities) scuffs(e *entity.Entity, m *Mob, gear uint8, st item.Stack, points int32) (left item.Stack, broke, ok bool) {
+	r, was, lost := s.roomOf(e), m.Gear[gear], s.wearOf(st, points)
 	if lost > 0 {
-		lost = s.env.Listener.Scuffing(e, st, lost)
+		if lost = s.env.Listener.Scuffing(e, st, lost); !s.still(r, e, m) || m.Gear[gear] != was {
+			return st, false, false
+		}
 	}
-	return s.lessened(st, min(lost, math.MaxInt32/2))
+	left, broke = s.lessened(st, min(lost, math.MaxInt32/2))
+	return left, broke, true
 }

@@ -435,9 +435,7 @@ func (d *dispensing) ignite() bool {
 	ok := true
 	switch fire := l.fireAt(at); {
 	case l.kind(s).is(explosive):
-		if ok = l.lights(at, s, FuseByDispenser, nil, d.at) && l.prime(at, nil, primeFuse); ok {
-			l.set(at, block.Air, notify)
-		}
+		ok = l.lights(at, s, FuseByDispenser, nil, d.at) && l.detonate(at, s, nil)
 	case l.kind(s).is(burnable) && !t.Is(s, block.Lit) && !t.Is(s, block.Waterlogged):
 		l.set(at, t.Put(s, block.Lit, true), notify)
 		l.noiseAt(noise.BlockChange, at, nil, s)
@@ -483,7 +481,7 @@ func (d *dispensing) growPlant() bool {
 }
 
 func (d *dispensing) spawnTnt() bool {
-	if !d.l.prime(d.front(), nil, primeFuse) {
+	if d.l.prime(d.front(), nil, primeFuse) == nil {
 		return false
 	}
 	d.spend(item.Stack{})
@@ -520,14 +518,11 @@ func (d *dispensing) placeBlock() bool {
 	if !ok || s == block.Air {
 		return false
 	}
-	if s = l.b.marked(s, d.stack); !l.free(at, s) || !l.set(at, s, notify) {
+	if s = l.b.marked(s, d.stack); !l.free(at, s) || !l.setWith(at, s, notify, func() { l.imprint(at, d.stack, nil) }) {
 		return false
 	}
-	if now := l.get(at); l.kind(now) == l.kind(s) {
-		l.imprint(at, d.stack, nil)
-		if k := l.kind(now); k.followed != nil {
-			k.followed(l, at, now, c)
-		}
+	if now := l.get(at); l.kind(now) == l.kind(s) && l.kind(now).followed != nil {
+		l.kind(now).followed(l, at, now, c)
 	}
 	l.ownSound(at, s, placeSound, 0)
 	l.noiseAt(noise.BlockPlace, at, nil, s)

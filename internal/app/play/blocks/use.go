@@ -99,7 +99,7 @@ func (b *Blocks) correct(p Player, at pos) {
 func (l *level) click(at pos, c *Click) result {
 	s := l.get(at)
 	useBlock, useItem := l.b.env.Listener.Using(c.By, l.place(at, s), c)
-	if l.get(at) != s {
+	if l.get(at) != s || c.By.Level() != l.Level {
 		return refused
 	}
 	c.Stack = c.By.Held(c.Off)
@@ -135,6 +135,9 @@ func (l *level) click(at pos, c *Click) result {
 	}
 	if !useItem || empty(c.Stack) {
 		return passed
+	}
+	if !l.hosts(c.By) { // others have heard of what the block did
+		return refused
 	}
 	r := l.apply(at, c)
 	if r == done {
@@ -345,8 +348,8 @@ func (l *level) swapFor(c *Click, to item.Stack) bool {
 }
 
 func (l *level) wearOut(c *Click, points int32) {
-	if !c.By.Creative() {
-		l.b.wear(c.By, c.Off, c.By.Held(c.Off), points)
+	if held := c.By.Held(c.Off); !c.By.Creative() && held.Item == c.Stack.Item { // or a listener has put another tool there
+		l.b.wear(c.By, c.Off, held, points)
 	}
 }
 
@@ -420,7 +423,7 @@ func (l *level) build(at pos, c *Click) result {
 	}
 	old, fits := l.get(w.at), ok && l.free(w.at, s)
 	switch may := l.b.env.Listener.Fitting(p, l.place(w.at, s), c.Off, fits); {
-	case l.get(w.at) != old || !may && fits:
+	case l.get(w.at) != old || !l.hosts(p) || !may && fits:
 		return refused
 	case !may:
 		return passed
@@ -441,16 +444,15 @@ func (l *level) build(at pos, c *Click) result {
 	}
 	s = now
 	l.moveIn(w, c.Stack)
-	l.set(w.at, s, notify)
-	if now := l.get(w.at); l.kind(now) == l.kind(s) {
+	l.setWith(w.at, s, notify, func() {
 		if e := l.entity(w.at); e != nil && e == w.inside {
 			l.follow(e)
 		} else {
 			l.imprint(w.at, c.Stack, p)
 		}
-		if k := l.kind(now); k.followed != nil {
-			k.followed(l, w.at, now, w)
-		}
+	})
+	if now := l.get(w.at); l.kind(now) == l.kind(s) && l.kind(now).followed != nil {
+		l.kind(now).followed(l, w.at, now, w)
 	}
 	l.ownSound(w.at, s, placeSound, p.Body().ID)
 	l.noiseAt(noise.BlockPlace, w.at, p.Body(), s)

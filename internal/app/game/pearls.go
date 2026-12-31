@@ -101,13 +101,12 @@ func (g *Game) turnPearls(*tick.Tick) {
 			p.pearls = nil
 			continue
 		}
-		p.pearls = slices.DeleteFunc(p.pearls, func(x *pearl) bool {
-			if g.keepPearl(p, x) {
-				return false
+		for _, x := range slices.Clone(p.pearls) {
+			if !g.keepPearl(p, x) {
+				x.letGo()
+				p.pearls = slices.DeleteFunc(p.pearls, func(o *pearl) bool { return o == x })
 			}
-			x.letGo()
-			return true
-		})
+		}
 	}
 }
 
@@ -115,6 +114,8 @@ func (g *Game) turnPearls(*tick.Tick) {
 func (g *Game) keepPearl(p *person, x *pearl) bool {
 	level, chunk := x.level, entity.ChunkAt
 	switch {
+	case !p.here: // a plugin that has heard of another one has sent the player away, who has them all in its file
+		return false
 	case x.body == nil:
 		to := g.entities.PearlLevel(x.saved)
 		if level = to.Level; level == nil || g.land(level).closed {
@@ -127,6 +128,10 @@ func (g *Game) keepPearl(p *person, x *pearl) bool {
 		e, err := g.entities.RestorePearl(p.body, x.saved, level)
 		if err != nil {
 			g.log.Warnf("An ender pearl of %s is lost: %v", p.body.Name, err)
+			return false
+		}
+		if !p.here { // the file has this one, too
+			g.entities.Drop(e, entity.Unloaded)
 			return false
 		}
 		x.body, x.saved = e, nil

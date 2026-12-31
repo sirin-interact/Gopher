@@ -128,7 +128,9 @@ func mooshroomShears(s *Entities, e *entity.Entity, m *Mob, by *Shears) bool {
 	if cow == nil {
 		return false
 	}
-	s.SetHealth(cow, health)
+	if !LivingOf(cow).Dead() {
+		s.SetHealth(cow, health)
+	}
 	if by.By != nil {
 		s.farmTellsAs(cow, sourcePlayers, "minecraft:entity.mooshroom.shear", 1, 1)
 	} else {

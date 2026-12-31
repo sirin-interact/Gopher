@@ -49,10 +49,12 @@ type listeners struct {
 
 // addPlugins runs before the parts of the game exist, because they take their listeners when they are made.
 func (g *Game) addPlugins() listeners {
-	p := g.opt.Plugins
-	if p == nil {
+	if g.opt.Plugins == nil {
 		return listeners{entities: entities.Quiet{}, commands: typed{g}}
 	}
+	p := *g.opt.Plugins
+	p.Bus = bind.Aside{Bus: p.Bus, Blocks: func() *blocks.Blocks { return g.blocks }}
+	g.opt.Plugins = &p
 	g.api = plugapi.New(plugapi.Options{Data: g.data, Loop: g.opt.Engine, Now: g.opt.Clock, Bus: p.Bus, Host: p.Host, Touch: p.Touch, Log: g.log})
 	g.goods.Found = g.api.Looting
 	g.opt.Lists.Ops, g.opt.Lists.Whitelist = g.api.Operators(g.opt.Lists.Ops), g.api.Whitelist(g.opt.Lists.Whitelist)
@@ -165,14 +167,7 @@ func (y yard) Drops(l *tick.Level, at geom.BlockPos, tool item.Stack, by *entity
 }
 
 func (y yard) Break(l *tick.Level, at geom.BlockPos, tool item.Stack) bool {
-	drops := y.Drops(l, at, tool, nil)
-	if !y.blocks.BreakAt(l, at, false, nil) {
-		return false
-	}
-	for _, s := range drops {
-		y.entities.Pop(l, at, s)
-	}
-	return true
+	return y.blocks.BreakWith(l, at, tool)
 }
 
 func (y yard) Explode(l *tick.Level, at geom.Vec3, power float32, fire, breaks bool, source *entity.Entity, hurts bool) bool {

@@ -66,11 +66,11 @@ func useJukebox(l *level, p pos, s state, c *Click) result {
 	return done
 }
 
-func spillJukebox(l *level, p pos, s state) {
-	if l.peek(p).song() != registry.None {
+func spillJukebox(l *level, p pos, s state, e blockEntity) {
+	if d, _ := e.Data.(*Storage); d.song() != registry.None {
 		l.happen(p, "SOUND_STOP_JUKEBOX_SONG", 0, 0) // as when somebody takes the record. Another one follows for the block
 	}
-	l.clear(p, func(record item.Stack) { l.throwRecord(p, s, record) })
+	l.clear(p, e, func(record item.Stack) { l.throwRecord(p, s, record) })
 }
 
 func (l *level) throwRecord(p pos, s state, record item.Stack) {
@@ -126,10 +126,10 @@ func storedRecord(l *level, p pos, s state, _ int) {
 	}
 	defer l.b.acting(nil, p)() // sculk does not feel who it was
 	d.fired = true
-	if l.b.table.Is(s, block.HasRecord) != (m.Working() != 0) {
+	turns := l.b.table.Is(s, block.HasRecord) != (m.Working() != 0)
+	if l.play(p, s, d, work); turns { // whoever hears of it may take the record out again, which ends a song that has begun
 		l.noiseAt(noise.BlockChange, p, nil, s)
 	}
-	l.play(p, s, d, work)
 }
 
 // advances asks the listener whether a jukebox may trade its record for the one in a slot of the container above.

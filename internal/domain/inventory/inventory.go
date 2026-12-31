@@ -34,6 +34,7 @@ type Inventory struct {
 	watcher func(slot int)
 	unread  []*nbt.Compound
 	retired bool
+	sealed  bool
 }
 
 func New(c *item.Catalog, size int) *Inventory {
@@ -88,6 +89,17 @@ func (v *Inventory) Set(i int, s item.Stack) {
 	}
 }
 
+// Replace sets the first slots, all of them before anybody hears of the first change.
+func (v *Inventory) Replace(list ...item.Stack) {
+	if v.retired {
+		return
+	}
+	n := copy(v.slots, list)
+	for i := range n {
+		v.Set(i, v.slots[i])
+	}
+}
+
 // Take removes up to n items from a slot and returns them.
 func (v *Inventory) Take(i int, n int32) item.Stack {
 	s := v.Get(i)
@@ -131,12 +143,15 @@ func (v *Inventory) Retire() []item.Stack {
 
 func (v *Inventory) Retired() bool { return v.retired }
 
+// Seal has nothing get in on top of what is there, because that is all that will be saved. Whoever puts something in gets it back.
+func (v *Inventory) Seal() { v.sealed = true }
+
 // Put adds s to a slot that is empty or holds the same item, and returns what did not fit.
 func (v *Inventory) Put(i int, s item.Stack) item.Stack { return v.put(i, s, v.Size(s)) }
 
 func (v *Inventory) put(i int, s item.Stack, size int32) item.Stack {
 	have := v.Get(i)
-	if s.Empty() || v.retired || i < 0 || i >= len(v.slots) || !have.Empty() && !item.Same(have, s) {
+	if s.Empty() || v.retired || v.sealed || i < 0 || i >= len(v.slots) || !have.Empty() && !item.Same(have, s) {
 		return s
 	}
 	n := min(size-have.Count, s.Count)

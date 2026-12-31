@@ -30,6 +30,7 @@ type update struct {
 	lean   face  // for wires above and below, see wayTo
 	how    change
 	depth  int16
+	barren bool // see Blocks
 	at     pos
 	from   pos
 	beside state       // shape: the changed block
@@ -47,6 +48,7 @@ const warnEvery = 1200 // ticks
 
 func (l *level) enqueue(u update) {
 	q := &l.updates
+	u.barren = l.b.barren
 	running := q.count > 0
 	limit := l.b.env.Chained
 	q.count++
@@ -75,6 +77,7 @@ func (l *level) enqueue(u update) {
 		}
 	}
 	q.count = 0
+	l.b.barren = u.barren
 }
 
 // advance does the next step of the update at place i, the last one of the stack.
@@ -84,6 +87,7 @@ func (l *level) advance(i int) {
 	if q.stack[i].next++; u.kind != updateAround || int(q.stack[i].next) == len(updateOrder) {
 		q.stack = q.stack[:i]
 	}
+	l.b.barren = u.barren
 	switch u.kind {
 	case updateAround:
 		if side := updateOrder[u.next]; side != u.side {

@@ -412,15 +412,15 @@ func (s *Entities) turnsInto(l *tick.Level, e, bolt *entity.Entity, name key.Key
 	edit(o, func(b *entity.Body) { b.Rot, b.HeadYaw, b.Vel = e.Body.Rot, e.Body.HeadYaw, e.Body.Vel })
 	s.present(o, m)
 	o.Dim = l.Dim.Key
-	if !s.env.Listener.Zapping(e, bolt, o) || !alive(e) || !alive(o) {
+	r := s.rooms[l.Index]
+	if !s.env.Listener.Zapping(e, bolt, o) || !s.still(r, e, was) || !alive(o) {
 		return true
 	}
 	if x := villagerIn(e); x != nil && x.slumber.asleep {
 		leavesBed(s, e, was, nil)
 		edit(o, func(b *entity.Body) { b.Pos, b.Rot, b.HeadYaw = e.Body.Pos, e.Body.Rot, e.Body.HeadYaw })
 	}
-	r, riders := s.rooms[l.Index], e.Riders
-	vehicle := r.ents.ByID(e.Vehicle)
+	riders, vehicle := e.Riders, r.ents.ByID(e.Vehicle)
 	s.exitAs(e, entity.Discarded, Transformed)
 	if s.appear(o, l, StruckByLightning) {
 		s.seatsAgain(r, o, vehicle, riders)

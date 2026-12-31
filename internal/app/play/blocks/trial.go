@@ -212,11 +212,11 @@ func (l *level) vaultAt(p pos) *vault {
 func (l *level) newGuest(p pos, v *vault, reach float64) bool {
 	middle := block.Middle(p)
 	v.watched = v.watched[:0]
-	for _, e := range l.playersIn(box(p, reach)) {
+	l.visit(box(p, reach), l.plays, func(e being) {
 		if apart(e.Body.Pos, middle) <= reach*reach && !slices.Contains(v.served, e.UUID) {
 			v.watched = append(v.watched, e.UUID)
 		}
-	}
+	})
 	return len(v.watched) > 0
 }
 
@@ -247,12 +247,20 @@ func (l *level) present(p pos, s state, v *vault) {
 }
 
 func (l *level) setVault(p pos, s state, to int, sound registry.ID, by Player) bool {
-	if !l.b.env.Listener.Turning(l.place(p, s), by, to) || l.get(p) != s {
+	if !l.mayTurn(p, s, to, by) {
 		return false
 	}
+	l.turnVault(p, s, to, sound)
+	return true
+}
+
+func (l *level) mayTurn(p pos, s state, to int, by Player) bool {
+	return l.b.env.Listener.Turning(l.place(p, s), by, to) && l.get(p) == s
+}
+
+func (l *level) turnVault(p pos, s state, to int, sound registry.ID) {
 	l.set(p, l.b.table.With(s, block.VaultState, to), notify)
 	l.sound(p, sound, 1, 0.8+l.b.rand.Float32()*0.4, 0)
-	return true
 }
 
 func runVault(l *level, p pos, s state, e *world.BlockEntity) {
@@ -326,7 +334,7 @@ func useVaultWith(l *level, p pos, s state, c *Click) result {
 	if len(spoils) == 0 || l.b.env.Goods == nil {
 		return passed
 	}
-	if !l.b.env.Listener.Ejecting(l.place(p, s), c.By, v.table, &spoils) || l.get(p) != s || l.vaultAt(p) != v || !l.spend(c) {
+	if !l.b.env.Listener.Ejecting(l.place(p, s), c.By, v.table, &spoils) || l.get(p) != s || !l.mayTurn(p, s, block.VaultUnlocking, c.By) || l.vaultAt(p) != v || !l.spend(c) {
 		return refused
 	}
 	spoils = spoils[:min(len(spoils), mostSpoils)]
@@ -338,13 +346,13 @@ func useVaultWith(l *level, p pos, s state, c *Click) result {
 		v.served = slices.Delete(v.served, 0, len(v.served)-vaultRemember)
 	}
 	v.resume = l.world.Time + vaultUnlocks
-	l.setVault(p, s, block.VaultUnlocking, l.b.sounds.VaultTakesKey, c.By)
+	l.turnVault(p, s, block.VaultUnlocking, l.b.sounds.VaultTakesKey)
 	return done
 }
 
 // spillVault keeps what a broken vault had not given out yet.
-func spillVault(l *level, p pos, _ state) {
-	if v := l.vaultAt(p); v != nil && v.spoils != nil {
+func spillVault(l *level, p pos, _ state, e blockEntity) {
+	if v, ok := e.Data.(*vault); ok && v.spoils != nil {
 		for _, s := range v.spoils.Retire() {
 			l.shed(p, s)
 		}
@@ -518,10 +526,14 @@ func (d *trial) forget() {
 
 // darken makes a trial harder when somebody brings a bad omen.
 func (l *level) darken(p pos, s state, d *trial) bool {
-	reach, middle := float64(d.reach), block.Middle(p)
-	if len(d.ominous.mobs) == 0 || !slices.ContainsFunc(slices.Clone(l.playersIn(box(p, reach))), func(e being) bool {
-		return apart(e.Body.Pos, middle) <= reach*reach && !l.b.env.Beings.Describe(e).Creative && l.b.env.Beings.Omen(e)
-	}) || l.get(p) != s {
+	if len(d.ominous.mobs) == 0 {
+		return false
+	}
+	reach, middle, omen := float64(d.reach), block.Middle(p), false
+	l.visit(box(p, reach), l.plays, func(e being) {
+		omen = omen || apart(e.Body.Pos, middle) <= reach*reach && !l.b.env.Beings.Describe(e).Creative && l.b.env.Beings.Omen(e)
+	})
+	if !omen || l.get(p) != s {
 		return false
 	}
 	for _, id := range d.mobs {
@@ -543,11 +555,11 @@ func (l *level) darken(p pos, s state, d *trial) bool {
 // meet notes the players who take part, and reports whether there is a new one.
 func (d *trial) meet(l *level, p pos) (more bool) {
 	reach, middle := float64(d.reach), block.Middle(p)
-	for _, e := range l.playersIn(box(p, reach)) {
+	l.visit(box(p, reach), l.plays, func(e being) {
 		if len(d.guests) < mostTrialGuest && apart(e.Body.Pos, middle) <= reach*reach && !l.b.env.Beings.Describe(e).Creative && !slices.Contains(d.guests, e.UUID) {
 			d.guests, more = append(d.guests, e.UUID), true
 		}
-	}
+	})
 	return more
 }
 

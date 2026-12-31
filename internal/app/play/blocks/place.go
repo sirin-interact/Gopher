@@ -278,10 +278,11 @@ func (l *level) hinge(c *placing) int {
 	return block.HingeLeft
 }
 
-func followUpper(l *level, p pos, s state, _ *placing) {
+func followUpper(l *level, p pos, s state, c *placing) {
 	t := l.b.table
-	top := block.Next(p, geom.Up)
-	l.set(top, l.soaked(top, t.With(s, block.Half, block.Upper)), notify)
+	if top := block.Next(p, geom.Up); l.givesWay(top, c) { // still, after others have heard of the lower half
+		l.set(top, l.soaked(top, t.With(s, block.Half, block.Upper)), notify)
+	}
 }
 
 func placeTall(l *level, c *placing, s state) (state, bool) {
@@ -421,9 +422,11 @@ func placeBed(l *level, c *placing, s state) (state, bool) {
 	return l.b.table.Turn(s, c.ahead()), l.loaded(head) && l.givesWay(head, c)
 }
 
-func followBed(l *level, p pos, s state, _ *placing) {
+func followBed(l *level, p pos, s state, c *placing) {
 	t := l.b.table
-	l.set(block.Next(p, t.Facing(s)), t.With(s, block.Part, block.Head), notify)
+	if head := block.Next(p, t.Facing(s)); l.givesWay(head, c) {
+		l.set(head, t.With(s, block.Part, block.Head), notify)
+	}
 }
 
 func placeChest(l *level, c *placing, s state) (state, bool) {

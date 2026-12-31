@@ -210,13 +210,18 @@ func TestASlowDiskHoldsUpNobody(t *testing.T) {
 
 // newestVersion runs a test for what is the same in every version.
 func newestVersion(t *testing.T, test func(*testing.T, *rig)) {
-	packs, _ := filepath.Glob(filepath.Join(os.Getenv("GOPHER_PACK_DIR"), "*.gvp"))
 	eachRealVersion(t, func(t *testing.T, r *rig, _ *host) {
-		if newest := strings.TrimSuffix(filepath.Base(packs[len(packs)-1]), ".gvp"); !strings.HasSuffix(t.Name(), newest) {
+		if !isNewest(t) {
 			t.Skip("one version is enough")
 		}
 		test(t, r)
 	})
+}
+
+// isNewest is for tests that eachRealVersion or the like has begun.
+func isNewest(t *testing.T) bool {
+	packs, _ := filepath.Glob(filepath.Join(os.Getenv("GOPHER_PACK_DIR"), "*.gvp"))
+	return strings.HasSuffix(t.Name(), strings.TrimSuffix(filepath.Base(packs[len(packs)-1]), ".gvp"))
 }
 
 // TestTravellersAreTold covers both kinds of portals while the other side takes its time, and when nobody can make it.

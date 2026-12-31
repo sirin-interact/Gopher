@@ -59,22 +59,28 @@ func (s *Entities) Pop(l *tick.Level, p geom.BlockPos, st item.Stack) *entity.En
 	around := func(v int32) float64 { return float64(v) + 0.25 + s.rand.Float64()*0.5 }
 	size, _ := s.Types.Size(s.known.item, 0, false)
 	at := geom.Vec3{X: around(p.X), Y: around(p.Y) - float64(size.Height)/2, Z: around(p.Z)}
-	if s.withheld != nil && st.Count > 0 {
+	if s.withheld.in == l && st.Count > 0 {
 		e := s.newItem(at, s.hopping(), st, pickedAfter)
 		e.Dim = l.Dim.Key
-		*s.withheld = append(*s.withheld, e)
+		s.withheld.items = append(s.withheld.items, e)
 		return e
 	}
 	return s.DropItem(l, at, s.hopping(), st, pickedAfter)
 }
 
-// Withhold collects what Pop makes during a call instead of dropping it.
-func (s *Entities) Withhold(do func()) (items []*entity.Entity) {
+// withheld are the items of a level that Pop collects while somebody wants that.
+type withheld struct {
+	in    *tick.Level // nil for none
+	items []*entity.Entity
+}
+
+// Withhold collects what Pop makes in a level during a call instead of dropping it.
+func (s *Entities) Withhold(l *tick.Level, do func()) []*entity.Entity {
 	outer := s.withheld
-	s.withheld = &items
+	s.withheld = withheld{in: l}
 	defer func() { s.withheld = outer }()
 	do()
-	return items
+	return s.withheld.items
 }
 
 // Let drops items that are not in the world yet.
@@ -441,7 +447,7 @@ func (s *Entities) pick(p *Player, e *entity.Entity, it *Item) {
 		return
 	}
 	before := it.Stack
-	if !s.env.Listener.Picking(p.Entity, e, max(before.Count-room, 0)) || !alive(e) || !alive(p.Entity) || it.Stack.Count <= 0 {
+	if !s.env.Listener.Picking(p.Entity, e, max(before.Count-room, 0)) || !alive(e) || e.Logic != it || p.gone() || it.Stack.Count <= 0 {
 		return
 	}
 	st := it.Stack
