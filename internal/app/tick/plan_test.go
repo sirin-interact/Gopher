@@ -594,3 +594,149 @@ func TestOrderByCost(t *testing.T) {
 		t.Fatalf("%d items listed, want %d", len(seen), len(costs))
 	}
 }
+
+// crowdFunc is a system that shares the chunks of expensive regions. Each chunk has as many parts as parts says.
+type crowdFunc struct {
+	parallelFunc
+	parts func(RegionKey, geom.ChunkPos) int
+	part  func(t *Tick, w int, r RegionKey, c geom.ChunkPos, part int, dst []Intent) []Intent
+	asked *atomic.Int64 // calls of ComputePart
+}
+
+func (c crowdFunc) Parts(_ *Tick, r RegionKey, chunk geom.ChunkPos) int { return c.parts(r, chunk) }
+
+func (c crowdFunc) ComputePart(t *Tick, w int, r RegionKey, chunk geom.ChunkPos, part int, dst []Intent) []Intent {
+	c.asked.Add(1)
+	return c.part(t, w, r, chunk, part, dst)
+}
+
+// newCrowd makes a system whose chunks have 0 to 5 parts. Compute does the parts of a chunk one after the other.
+func newCrowd(regions func(*Tick, []RegionKey) []RegionKey, part func(t *Tick, w int, r RegionKey, c geom.ChunkPos, part int, dst []Intent) []Intent) crowdFunc {
+	parts := func(r RegionKey, c geom.ChunkPos) int { return int(uint32(c.X*7+c.Z*13+int32(r.Dim)) % 6) }
+	return crowdFunc{
+		parallelFunc: parallelFunc{"crowd", regions, func(t *Tick, w int, r RegionKey, chunks []geom.ChunkPos, dst []Intent) []Intent {
+			for _, c := range chunks {
+				for n := range parts(r, c) {
+					dst = part(t, w, r, c, n, dst)
+				}
+			}
+			return dst
+		}},
+		parts: parts, part: part, asked: new(atomic.Int64),
+	}
+}
+
+func TestPartsOfChunksCommitInOrder(t *testing.T) {
+	for _, workers := range []int{1, 8} {
+		e := newEngine(t, workers)
+		randomCosts(e)
+		e.AddLevel(&Level{Blocks: newGrid(4)})
+		e.AddLevel(&Level{Blocks: newGrid(4)})
+		var got []orderEntry
+		var done [2][40][regionChunks][6]atomic.Int32 // by level, region, chunk and part
+		regions := func(_ *Tick, dst []RegionKey) []RegionKey {
+			for _, k := range rand.Perm(50) {
+				dst = append(dst, RegionKey{Dim: int16(k % 2), X: int32(k/2%5 - 2), Z: int32(k/10 - 2)})
+			}
+			return dst
+		}
+		crowd := newCrowd(regions, func(_ *Tick, _ int, r RegionKey, c geom.ChunkPos, part int, dst []Intent) []Intent {
+			if c.X>>RegionShift != r.X || c.Z>>RegionShift != r.Z {
+				t.Errorf("chunk %v given for region %v", c, r)
+			}
+			n := (c.Z&3)<<2 | c.X&3
+			done[r.Dim][(r.Z+2)*5+r.X+2][n][part].Add(1)
+			for seq := range 2 {
+				entry := orderEntry{Entities, r.Dim, r.Z, r.X, int(n), int32(part), seq}
+				dst = append(dst, Intent{Kind: Custom, Do: func(*Tick) { got = append(got, entry) }})
+			}
+			return dst
+		})
+		e.AddParallel(Entities, RestingWorkers(crowd))
+		// The costs are random, so it takes some ticks until a chunk is expensive enough by itself.
+		for tick := 0; tick < 10 || tick < 500 && workers > 1 && crowd.asked.Load() == 0; tick++ {
+			got = got[:0]
+			e.step()
+			want := 0
+			for dim := range done {
+				for region := range 25 {
+					for n := range regionChunks {
+						r := RegionKey{Dim: int16(dim), X: int32(region%5 - 2), Z: int32(region/5 - 2)}
+						parts := crowd.parts(r, chunkIn(r, int32(n)))
+						want += 2 * parts
+						for part := range done[dim][region][n] {
+							if ran := done[dim][region][n][part].Swap(0); (ran == 1) != (part < parts) || ran > 1 {
+								t.Fatalf("%d workers, tick %d: part %d of %d of chunk %d in region %v ran %d times", workers, tick, part, parts, n, r, ran)
+							}
+						}
+					}
+				}
+			}
+			if len(got) != want {
+				t.Fatalf("%d workers: %d intents committed, want %d", workers, len(got), want)
+			}
+			if !slices.IsSortedFunc(got, orderEntry.compare) {
+				t.Fatalf("%d workers: intents committed out of order", workers)
+			}
+		}
+		if shared := crowd.asked.Load(); (shared > 0) != (workers > 1) {
+			t.Errorf("%d workers: %d parts of chunks were given out by themselves", workers, shared)
+		}
+	}
+}
+
+// One chunk in which nearly everything happens is shared, and the chunks around it are not.
+func TestCrowdedChunkIsShared(t *testing.T) {
+	e := newEngine(t, 4)
+	e.pool = inlinePool{4}
+	var now time.Duration
+	e.clock.Now = func() time.Duration { return now }
+	e.AddLevel(&Level{Blocks: newGrid(16)})
+	slowest, whole := time.Duration(0), 0
+	farm := geom.ChunkPos{X: 5, Z: 6}
+	crowd := newCrowd(newGrid(16).regions, func(_ *Tick, _ int, _ RegionKey, c geom.ChunkPos, _ int, dst []Intent) []Intent {
+		start := now
+		if now += 2 * time.Microsecond; c == farm {
+			now += 98 * time.Microsecond
+		}
+		slowest = max(slowest, now-start)
+		return dst
+	})
+	crowd.parts = func(_ RegionKey, c geom.ChunkPos) int {
+		if c == farm {
+			return 40
+		}
+		return 1
+	}
+	compute := crowd.compute
+	crowd.compute = func(t *Tick, w int, r RegionKey, chunks []geom.ChunkPos, dst []Intent) []Intent {
+		start := now
+		dst = compute(t, w, r, chunks, dst)
+		if slices.Contains(chunks, farm) {
+			whole++
+		}
+		slowest = max(slowest, now-start)
+		return dst
+	}
+	e.AddParallel(Entities, crowd)
+	e.step()
+	if whole != 1 || crowd.asked.Load() != 0 {
+		t.Fatalf("first tick: the chunk was computed %d times as a whole and in %d parts", whole, crowd.asked.Load())
+	}
+	for n := range 10 {
+		slowest, whole = 0, 0
+		crowd.asked.Store(0)
+		e.step()
+		if slowest > 100*time.Microsecond || whole != 0 || crowd.asked.Load() != 40 {
+			t.Errorf("tick %d: one task took %v, the chunk was computed %d times as a whole and in %d parts of 100µs", n+2, slowest, whole, crowd.asked.Load())
+		}
+	}
+	// As soon as the crowd is gone, nothing is shared any more.
+	farm = geom.ChunkPos{X: -1}
+	e.step()
+	crowd.asked.Store(0)
+	e.step()
+	if crowd.asked.Load() != 0 {
+		t.Errorf("%d parts of a cheap chunk were given out by themselves", crowd.asked.Load())
+	}
+}

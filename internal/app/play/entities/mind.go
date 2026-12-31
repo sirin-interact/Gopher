@@ -420,7 +420,7 @@ const (
 // Looking for a way costs about as much as the places it looks at.
 const (
 	mostPlaces  = 1 << 14 // of all beings in a tick, before they have to take turns
-	chunkPlaces = 1 << 12 // of the beings of one chunk in a tick, before the others have to wait
+	chunkPlaces = 1 << 12 // of the beings of one chunk in a tick, or of each 32 of a full one, before the others have to wait
 	mostTurns   = 1 << 10
 )
 
@@ -436,7 +436,7 @@ func (s *Entities) shareOut() {
 	s.turns = int32(min(1+places*int(s.turns)/mostPlaces, mostTurns))
 }
 
-// queue returns how many turns the beings of a chunk need that were not allowed to look for a way.
+// queue returns how many turns the beings of a chunk, or of the part of a full one, need that were not allowed to look for a way.
 func queue(list []*entity.Entity) int32 {
 	places := 0
 	for _, e := range list {
