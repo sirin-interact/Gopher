@@ -102,17 +102,24 @@ func dragonAside(b entity.Body, at geom.Vec3) float64 {
 	return math.Abs(yawFrom(b.Rot.Yaw, minus(at, b.Pos)))
 }
 
-const dragonPeers = 3 // most degrees that a dragon turns in a tick on its perch
+const (
+	dragonFaces    = 9.5  // degrees past somebody up to which a dragon on its perch does not turn to them
+	dragonPeers    = 0.07 // of the degrees to somebody right at its head that it adds to its swing
+	dragonPeersFor = 100  // degrees
+	dragonPerched  = 10   // times that it turns as far as in the air with the same swing
+)
 
-// perchedYaw returns where a dragon on its perch looks after a tick in which it wants to look at a place. That is its own when there
-// is nobody to look at.
-func (s *Service) perchedYaw(b entity.Body, at geom.Vec3, m *dragonMind) float32 {
-	yaw := b.Rot.Yaw
-	if way := minus(at, b.Pos); math.Hypot(way.X, way.Z) > 0 {
-		yaw = turned(yaw, dragonYaw(way), dragonPeers)
+// perchedYaw returns where a dragon on its perch looks after a tick in which it wants to look at a place. It sees that from the middle
+// of its head, and turns the faster the closer that is.
+func (s *Service) perchedYaw(b entity.Body, at geom.Vec3, head geom.AABB, m *dragonMind) float32 {
+	if at == b.Pos || dragonAside(b, at) <= dragonFaces {
+		return b.Rot.Yaw
 	}
-	m.bent = turned(0, yaw-b.Rot.Yaw, 180)
-	return yaw
+	way := minus(at, times(plus(head.Min, head.Max), 0.5))
+	far := math.Hypot(way.X, way.Z) + 1
+	aside := min(max(yawFrom(b.Rot.Yaw, way), -dragonPeersFor), dragonPeersFor)
+	m.bent = m.bent*dragonSwings + float32(dragonPeers*aside/(far*far))
+	return turned(b.Rot.Yaw, b.Rot.Yaw+dragonPerched*m.bent, 180)
 }
 
 // dragonClosesIn returns where a dragon flies to when nothing but its prey is left of its way.

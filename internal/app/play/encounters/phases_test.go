@@ -596,6 +596,45 @@ func TestTheGroundSlowsDragons(t *testing.T) {
 	})
 }
 
+// A dragon on its perch turns to who stands beside it, the faster the closer they are to its head, and spins on when it lands in a
+// turn. The numbers are from the official server, where one that is summoned on its perch begins a tick later.
+func TestSittingDragonsTurn(t *testing.T) {
+	eachDragonLand(t, func(b *lab) {
+		turns := func(what string, e *entity.Entity, seen map[int]float64) {
+			for tick := range 20 {
+				b.pass(1)
+				if want, ok := seen[tick+1]; ok && math.Abs(math.Remainder(float64(e.Body.Rot.Yaw)-want, 360)) > 0.05 {
+					b.t.Errorf("%s: after %d ticks it looks to %v, not %v", what, tick+1, e.Body.Rot.Yaw, want)
+				}
+			}
+			b.ents.Erase(e, entities.Erased)
+		}
+		start := at(8.5, 80, 8.5)
+		for _, c := range []struct {
+			aside, far float64
+			seen       map[int]float64
+		}{
+			{9.4, 15, map[int]float64{1: 90, 20: 90}},
+			{9.55, 9, map[int]float64{1: 91.558, 20: 91.558}},
+			{12, 19, map[int]float64{1: 90.074, 5: 90.782, 10: 92.092, 20: 92.646}},
+			{60, 8, map[int]float64{1: 91.005, 5: 102.104, 10: 130.21, 20: 148.597}},
+			{150, 10, map[int]float64{1: 90.254, 5: 92.837, 10: 97.907, 20: 110.141}},
+		} {
+			sin, cos := math.Sincos(c.aside * math.Pi / 180)
+			p := dragonGuest(b, plus(start, at(c.far*cos, 0, c.far*sin)))
+			p.Abilities.Flying = true
+			turns(fmt.Sprintf("%v degrees aside, %v blocks away", c.aside, c.far), b.summon("ender_dragon", start, "{DragonPhase:6,Rotation:[90f,0f]}"), c.seen)
+			b.leave(p)
+		}
+		p := dragonGuest(b, at(9.5, 80, 0.5))
+		p.Abilities.Flying = true
+		e := b.summon("ender_dragon", at(1.2344, 80, 0.757), "{DragonPhase:6,Rotation:[-78.8124f,0f]}")
+		b.land.dragons.mind(e).bent = 1.9615
+		turns("after a turn in the air", e, map[int]float64{1: -62.832, 2: -49.751, 3: -38.972})
+		b.leave(p)
+	})
+}
+
 // A dragon spits after it has seen its target in front of it for a while.
 func TestDragonsTakeAim(t *testing.T) {
 	t.Skip("the new steering is on its way")
