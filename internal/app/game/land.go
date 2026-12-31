@@ -334,17 +334,16 @@ type worldClock struct {
 
 // defaultClock returns the clock that day and night follow in a dimension. Without one it reports false: time stands still there.
 func (g *Game) defaultClock(d *world.Dimension) (id registry.ID, ok bool) {
+	if !g.dayOnly() {
+		id = g.data.DefaultClock(d.Type)
+		return id, id != registry.None
+	}
 	types := g.data.Reg["minecraft:dimension_type"]
 	if types == nil || d.Type < 0 || int(d.Type) >= len(types.Values) {
 		return registry.None, false
 	}
-	if g.dayOnly() {
-		still, _ := types.Values[d.Type].Bool("has_fixed_time")
-		return registry.None, !still
-	}
-	name, _ := types.Values[d.Type].String("default_clock")
-	id = g.data.Reg[clockRegistry].ID(key.Key(name))
-	return id, id != registry.None
+	still, _ := types.Values[d.Type].Bool("has_fixed_time")
+	return registry.None, !still
 }
 
 // dayOnly tells that the version has no registry of clocks. The time of day is then its only one, registry.None.

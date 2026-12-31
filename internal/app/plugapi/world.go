@@ -71,10 +71,8 @@ func (o ops) WorldCreate(w NewWorld) (*WorldInfo, error) {
 	if namespace, path, ok := strings.Cut(w.Key, ":"); !ok || namespace == "" || path == "" || w.Name == "" {
 		return nil, fmt.Errorf("%w: a world cannot have the key %q", ErrArgument, w.Key)
 	}
-	for _, l := range *a.levels.Load() {
-		if l != nil && string(l.Dim.Key) == w.Key {
-			return nil, fmt.Errorf("%w: the world %s is open already", ErrState, w.Key)
-		}
+	if a.levelNamed(key.Key(w.Key)) != nil {
+		return nil, fmt.Errorf("%w: the world %s is open already", ErrState, w.Key)
 	}
 	l, err := a.game.Worlds.Create(w)
 	if err != nil {
@@ -251,10 +249,8 @@ func (o ops) WorldSetBorder(w int32, b Border) error {
 	if err != nil {
 		return err
 	}
-	for _, v := range [...]float64{b.X, b.Z, b.Size, b.Target, b.Damage, b.Buffer} {
-		if math.IsNaN(v) || math.IsInf(v, 0) {
-			return ErrArgument
-		}
+	if !finite(b.X, b.Z, b.Size, b.Target, b.Damage, b.Buffer) {
+		return ErrArgument
 	}
 	o.api.game.Borders.SetBorder(l, borderOf(b))
 	return nil
@@ -279,12 +275,7 @@ func (a *API) clock(l *tick.Level, id int32) (registry.ID, error) {
 		}
 		return registry.ID(id), nil
 	}
-	types := a.data.Reg["minecraft:dimension_type"]
-	if l.Dim.Type < 0 || int(l.Dim.Type) >= len(types.Values) {
-		return registry.None, ErrState
-	}
-	name, _ := types.Values[l.Dim.Type].String("default_clock")
-	if found := clocks.ID(key.Key(name)); found != registry.None {
+	if found := a.data.DefaultClock(l.Dim.Type); found != registry.None {
 		return found, nil
 	}
 	return registry.None, ErrState

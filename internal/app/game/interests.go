@@ -2,11 +2,9 @@ package game
 
 import (
 	"context"
-	"errors"
 	"slices"
 	"time"
 
-	"github.com/sirin-interact/gopher/internal/app/chunks"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
@@ -105,7 +103,7 @@ func (g landmarks) Nearest(l *tick.Level, from geom.BlockPos, kinds []registry.I
 				continue
 			}
 			c, err := g.chunks.Peek(ctx, l, p, false)
-			if errors.Is(err, chunks.ErrLoaded) || err != nil || c == nil { // or it was never made
+			if err != nil || c == nil { // it has been loaded since, or was never made
 				continue
 			}
 			o.look(c)

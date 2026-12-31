@@ -152,13 +152,12 @@ func (b beings) Homing(p *entities.Player, h *entities.Homing) bool {
 
 // homeAt returns the place in a world that is open, or nil.
 func (a *API) homeAt(h *entities.Home) *Loc {
-	for _, l := range *a.levels.Load() {
-		if l != nil && l.Dim.Key == h.Dim {
-			place := at(int32(l.Index), h.Pos.Corner(), h.Rot)
-			return &place
-		}
+	l := a.levelNamed(h.Dim)
+	if l == nil {
+		return nil
 	}
-	return nil
+	place := at(int32(l.Index), h.Pos.Corner(), h.Rot)
+	return &place
 }
 
 func (b beings) Dreaming(p *entities.Player) bool {

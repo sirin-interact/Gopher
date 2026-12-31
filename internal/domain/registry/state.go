@@ -85,6 +85,17 @@ func (d *Data) BlockOf(s State) *Block { return &d.Blocks[d.States[s].Block] }
 // ID returns the network id of an entry, or None when the registry or the entry is unknown.
 func (d *Data) ID(registry, entry key.Key) ID { return d.Reg[registry].ID(entry) }
 
+// DefaultClock returns the clock that day and night follow in a type of dimension. It is None where time stands still, and in
+// versions without a registry of clocks.
+func (d *Data) DefaultClock(dimension ID) ID {
+	types := d.Reg["minecraft:dimension_type"]
+	if types == nil || dimension < 0 || int(dimension) >= len(types.Values) {
+		return None
+	}
+	name, _ := types.Values[dimension].String("default_clock")
+	return d.ID("minecraft:world_clock", key.Key(name))
+}
+
 // Tagged reports whether an entry carries a tag.
 func (d *Data) Tagged(registry, tag key.Key, id ID) bool {
 	_, ok := slices.BinarySearch(d.TagsOf(registry)[tag], id)

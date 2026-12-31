@@ -134,21 +134,12 @@ func (t clockwork) onClock(run func(*Source, *command.Context, moment) (int, err
 			if src.Level == nil {
 				return 0, command.Fail("argument.pos.unloaded")
 			}
-			if id = t.defaultClock(src.Level); id == registry.None {
+			if id = t.env.Data.DefaultClock(src.Level.Dim.Type); id == registry.None {
 				return 0, command.Fail("commands.time.no_default_clock", src.Level.Dim.Key)
 			}
 		}
 		return run(src, line, moment{t.env.Clocks.Clock(src.Level, id), src.Level, id, t.env.Data.Reg[clocks].Keys[id]})
 	})
-}
-
-func (t clockwork) defaultClock(l *tick.Level) registry.ID {
-	types := t.env.Data.Reg["minecraft:dimension_type"]
-	if types == nil || int(l.Dim.Type) >= len(types.Values) {
-		return registry.None
-	}
-	name, _ := types.Values[l.Dim.Type].String("default_clock")
-	return t.id(clocks, key.Key(name))
 }
 
 func (t clockwork) gameTime(src *Source, _ *command.Context) (int, error) {
@@ -277,7 +268,7 @@ func (t clockwork) clockOf(q *command.Completion) key.Key {
 		if !ok || src.Level == nil {
 			return ""
 		}
-		id = t.defaultClock(src.Level)
+		id = t.env.Data.DefaultClock(src.Level.Dim.Type)
 	}
 	if id == registry.None {
 		return ""

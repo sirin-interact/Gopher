@@ -195,7 +195,7 @@ func (o ops) LootRoll(table string, where Loc, seed int64, looted, killer int32,
 	if a.game.Works == nil {
 		return nil, ErrUnsupported
 	}
-	if math.IsNaN(float64(luck)) || math.IsInf(float64(luck), 0) {
+	if !finite(float64(luck)) {
 		return nil, fmt.Errorf("%w: a luck of %v", ErrArgument, luck)
 	}
 	l, p, _, err := a.place(where)

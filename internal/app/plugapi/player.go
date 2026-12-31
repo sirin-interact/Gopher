@@ -272,14 +272,7 @@ func (o ops) PlayerRespawnAt(id int32) (*Loc, error) {
 	if err != nil || p.Home == nil {
 		return nil, err
 	}
-	for _, l := range *o.api.levels.Load() {
-		if l != nil && l.Dim.Key == p.Home.Dim {
-			b := p.Home.Pos
-			home := at(int32(l.Index), b.Corner(), p.Home.Rot)
-			return &home, nil
-		}
-	}
-	return nil, nil
+	return o.api.homeAt(p.Home), nil
 }
 
 // PlayerStat returns 0 for what was never counted.
