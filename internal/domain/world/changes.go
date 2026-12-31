@@ -149,6 +149,7 @@ func (c *Column) changed(section, i int, relight bool) {
 		c.LightValid = c.LightValid && !relight
 		return
 	}
+	w.edits.Add(1)
 	m := ch.marks[section]
 	if m == nil {
 		m = w.touched.take()
@@ -174,6 +175,7 @@ func (c *Column) changedMany(section int, cells, relight *Cells) {
 		c.LightValid = c.LightValid && *relight == Cells{}
 		return
 	}
+	w.edits.Add(1)
 	m := ch.marks[section]
 	if m == nil {
 		m = w.touched.take()

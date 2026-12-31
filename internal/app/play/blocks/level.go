@@ -44,6 +44,7 @@ type level struct {
 	seething  []*catalyst
 	cooled    int64 // when burnouts was cleaned
 	flow      flow
+	views     views
 	riders    []being // buffer
 	own       []Port  // buffers of the hopper at work
 	beside    []Port
