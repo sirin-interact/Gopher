@@ -22,7 +22,7 @@ func TestStoreNumbers(t *testing.T) {
 		{"int", "1", "2147483647", "2147483647"}, {"int", "2", "2147483647", "2147483647"}, {"int", "-2", "2147483647", "-2147483648"}, {"int", "0.99", "-1", "0"}, {"int", huge, "0", "0"},
 		{"long", "2", "2147483647", "4294967294L"}, {"long", "10000000000", "2147483647", "9223372036854775807L"}, {"long", "-" + huge, "1", "-9223372036854775808L"}, {"long", "-1.5", "3", "-4L"},
 		{"float", "0.1", "1", "0.1f"}, {"float", "1", "16777217", "1.6777216E7f"}, {"float", huge, "1", "Infinityf"}, {"float", huge, "0", "NaNf"},
-		{"double", "0.1", "3", "0.30000000000000004d"}, {"double", "0", "3", "0.0d"}, {"double", "-" + huge, "1", "-Infinityd"}, {"double", huge, "0", "NaNd"},
+		{"double", "0.1", "3", "0.30000000000000004d"}, {"double", "0", "3", "0.0d"}, {"double", "-0.5", "0", "0.0d"}, {"float", "0", "-1", "0.0f"}, {"double", "-" + huge, "1", "-Infinityd"}, {"double", huge, "0", "NaNd"},
 	} {
 		line := fmt.Sprintf("%s %s run spy %s", x.kind, x.scale, x.result)
 		c.Run(c.ConsoleSource(true), "execute store result storage a:b v "+line)
@@ -157,7 +157,7 @@ func TestStoreFails(t *testing.T) {
 	c.Run(c.ConsoleSource(true), "setblock 1 2 3 chest")
 	g.says(t, c, "execute store result block 1 2 3 a int 1 run setblock 1 2 3 stone", "commands.setblock.success(1, 2, 3)")
 	g.says(t, c, "execute store result entity @e[limit=1] Age int 1 run kill @e", "commands.kill.success.single(entity.minecraft.cow)")
-	equal(t, "a dead cow", cow.Extra.Has("Age"), false)
+	equal(t, "a cow that is gone has the result", cow.Extra.Has("Age"), true)
 }
 
 // What is no number leaves an entity as it is.

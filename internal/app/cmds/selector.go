@@ -430,13 +430,17 @@ func (c *Commands) selected(src *Source, s *command.Selector) []Player {
 }
 
 // present yields the entities that are still there when their turn comes: plugins may remove some while a command runs,
-// or send players to another world, where they have a new body.
+// or send players to another world, where they have a new body. Who was gone before, which only @s can be, still counts, as in the game.
 func (c *Commands) present(targets []*entity.Entity) iter.Seq[*entity.Entity] {
+	gone := len(targets) == 1 && targets[0].Removed != entity.Alive
 	return func(yield func(*entity.Entity) bool) {
 		for _, e := range targets {
 			if e.Removed != entity.Alive {
 				p, player := c.env.Players.Of(e)
 				if !player {
+					if gone {
+						yield(e)
+					}
 					continue
 				}
 				if e = p.Body(); e.Removed == entity.Quit {

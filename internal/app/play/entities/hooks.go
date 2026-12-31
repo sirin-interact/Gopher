@@ -22,6 +22,7 @@ type hooks struct {
 	falls  func(t *thought)                               // after a fall
 	moved  func(t *thought)                               // after each move, also of a dead body
 	spares func(t *thought, o *entity.Entity) bool        // whom it never hunts
+	picks  func(t *thought)                               // whom it hunts, in every tick before its goals
 	stays  func(m *Mob) bool
 	keeps  func(m *Mob, at geom.Vec3) bool // whether it is at home at a place, it goes nowhere else by itself
 	tolls  func(m *Mob) *path.Costs        // in place of costs, for those that take other ways at times
@@ -60,12 +61,14 @@ type hooks struct {
 
 	roams  medium
 	cruise float64   // blocks per tick at a pace of 1, for each point of its speed, of those that roam freely
+	wings  *wings    // nil for those that glide at the same speed from the start
 	cube   *cube     // nil for all but cubes that are no slimes
 	drifts bool      // currents carry it although it roams freely
 	strict bool      // in the water it keeps to the places of its way, and swims in its moves hook
 	slack  bool      // it gets to these places also from a little farther away, and goes up or down before it goes to a side
 	airy   bool      // its ways in the water may end right above it
 	tires  bool      // before 26.4 it gives a way up after a while
+	flings bool      // its hit throws others in a way of its own
 	hurry  float64   // how much faster its babies are, as a share
 	soft   float32   // damage of a fall that it does not feel
 	rides  *riding   // nil: nobody rides it by hand
@@ -78,7 +81,7 @@ type hooks struct {
 	flock  int32     // most of them that appear at once, 0 for the usual
 	gentle bool      // appears in peaceful worlds, too
 	roves  bool      // strolls however far away all players are
-	wilful bool      // goes its own way, too, while a mob steers it
+	wilful bool      // goes its own way under mobs
 	lurks  bool      // never appears by itself
 	loner  bool      // takes no seat in boats and carts
 	shuns  bool      // takes no seat in carts
@@ -131,6 +134,9 @@ func (t *thought) moves(g gait, d *drift) bool {
 	}
 	t.drift = *d // d itself has to stay off the heap
 	var ok bool
+	if k.wings != nil && k.moves == nil {
+		return t.soar(g)
+	}
 	if k.moves != nil {
 		ok = k.moves(t, g)
 	} else {
@@ -297,6 +303,13 @@ func (s *Entities) poses(e *entity.Entity, m *Mob, pose uint8) {
 // mark sets a metadata field that not every version has.
 func (s *Entities) mark(e *entity.Entity, class, field string, v any) {
 	e.Set(s.Types.Of(e.Type, class, field), v)
+}
+
+// hint is mark for a field that clients know without being told while it is as usual.
+func (s *Entities) hint(e *entity.Entity, class, field string, v, usual any) {
+	if slot := s.Types.Of(e.Type, class, field); int(slot) < len(e.Meta) && (v != usual || e.Meta[slot] != nil) {
+		e.Set(slot, v)
+	}
 }
 
 // emit shows an event of the game that not every version has.

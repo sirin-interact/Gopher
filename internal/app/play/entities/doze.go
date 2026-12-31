@@ -238,7 +238,8 @@ func (t *thought) menaced(class string, reach float64) *entity.Entity {
 
 // lies reports whether an item stays as it is, because no player is near and it came to rest.
 func (it *Item) lies(w *worker, e *entity.Entity) bool {
-	if w.room.doze <= 0 || !it.calm || e.Body.Vel != it.speed || (e.Age+1+int32(e.ID))%napGap == 0 {
+	now := e.Age + 1
+	if w.room.doze <= 0 || !it.calm || e.Body.Vel != it.speed || (now+int32(e.ID))%napGap == 0 || now%mergeResting == 0 {
 		return false
 	}
 	set := &w.room.set.Dozes[Things]

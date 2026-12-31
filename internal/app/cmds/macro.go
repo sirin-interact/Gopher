@@ -172,15 +172,23 @@ func macroText(v any) string {
 	if n, ok := nbt.AsInt64(v); ok {
 		return strconv.FormatInt(n, 10)
 	}
-	return nbt.Format(withoutWrappers(v))
+	return nbt.Sorted(withoutWrappers(v))
 }
 
+// decimal writes no 0 in front of the point, as the game does here.
 func decimal(v float64) string {
 	s := strconv.FormatFloat(v, 'f', -1, 64)
 	if _, decimals, _ := strings.Cut(s, "."); len(decimals) > mostDecimals {
 		s = strings.TrimRight(strings.TrimRight(strconv.FormatFloat(v, 'f', mostDecimals, 64), "0"), ".")
 	}
-	return s
+	digits, minus := strings.CutPrefix(s, "-")
+	if digits == "0" {
+		return digits
+	}
+	if digits = strings.TrimPrefix(digits, "0"); minus {
+		return "-" + digits
+	}
+	return digits
 }
 
 // withoutWrappers copies a value without the compounds that lists have around values of several kinds.

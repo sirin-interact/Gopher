@@ -43,11 +43,11 @@ func Swizzle() Type {
 		var set Axes
 		for r.more() && r.peek() != ' ' {
 			c := r.peek()
+			r.pos++
 			if c < 'x' || c > 'z' || set&(1<<(c-'x')) != 0 {
 				return nil, r.fail("arguments.swizzle.invalid")
 			}
 			set |= 1 << (c - 'x')
-			r.pos++
 		}
 		return set, nil
 	}}

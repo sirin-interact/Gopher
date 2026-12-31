@@ -2029,7 +2029,9 @@ func TestStridersFreeze(t *testing.T) {
 		equal(t, "cold on a warm one", y.Nature.(*Strider).cold, b.locks[e.Type] == entity.NoSlot)
 		b.exit(o, entity.Discarded)
 		b.Move(e, Place{Level: b.level, Pos: geom.Vec3{X: 18.5, Y: 61, Z: 0.5}})
-		b.until("it comes up", 100, func() bool { return e.Body.Pos.Y > 63.5 })
+		b.until("it comes up", 200, func() bool { return e.Body.Pos.Y >= 63.5 })
+		b.pass(20)
+		near(t, "height at which lava carries it", e.Body.Pos.Y, 63.5)
 
 		b.Move(e, Place{Level: b.level, Pos: geom.Vec3{X: 2.5, Y: 64, Z: 0.5}})
 		b.blocks.Fill(1, 64, -1, 4, 64, 2, "water")
@@ -2053,6 +2055,82 @@ func TestStridersSeekLava(t *testing.T) {
 	}
 }
 
+func TestStridersWalkOnLava(t *testing.T) {
+	everyVersion(t, func(t *testing.T, b *lab) {
+		b.blocks.Fill(-20, 60, -20, 30, 63, 20, "lava")
+		b.join("Anna", 0.5, 70, 0.5)
+		e, m := b.put("strider", 0.5, 63.5, 0.5)
+		m.kind.goals = []goal{{uses: walks, begin: func(t *thought) bool { return t.leave(geom.Vec3{X: 16.5, Y: 63, Z: 0.5}, 1) }, stay: walking}}
+		fastest := 0.0
+		for range 80 {
+			at := e.Body.Pos
+			b.pass(1)
+			fastest = max(fastest, e.Body.Pos.X-at.X)
+			near(t, "height", e.Body.Pos.Y, 63.5)
+		}
+		if math.Abs(fastest-0.0675) > 0.001 {
+			t.Errorf("%v blocks per tick on lava, want .0675", fastest)
+		}
+
+		b.blocks.Fill(-20, 63, -20, 30, 63, 20, "lava[level=2]")
+		b.Move(e, Place{Level: b.level, Pos: geom.Vec3{X: 0.5, Y: 63, Z: 0.5}})
+		m.kind.goals = nil
+		low, high := 64.0, 0.0
+		b.pass(40)
+		for range 40 {
+			b.pass(1)
+			low, high = min(low, e.Body.Pos.Y), max(high, e.Body.Pos.Y)
+		}
+		if low < 63.4 || high > 63.55 || high-low < 0.05 {
+			t.Errorf("it bobs from %v to %v on lava that flows", low, high)
+		}
+	})
+}
+
+// TestStridersBobInLava lets striders fall into lava that flows, which slows and lifts them after each step.
+func TestStridersBobInLava(t *testing.T) {
+	everyVersion(t, func(t *testing.T, b *lab) {
+		b.join("Anna", 0.5, 70, 20.5)
+		for block, want := range map[string][2]float64{"lava[level=4]": {0.467, 0.203}, "lava[level=6]": {0.255, 0}} {
+			b.place(0, 64, 0, 0, 64, 0, block)
+			e, m := b.put("strider", 0.5, 66, 0.5)
+			m.kind.goals = nil
+			b.pass(9)
+			top := 0.0
+			for range 24 {
+				b.pass(1)
+				top = max(top, e.Body.Pos.Y-64)
+			}
+			low := top
+			for range 6 {
+				b.pass(1)
+				low = min(low, e.Body.Pos.Y-64)
+			}
+			if math.Abs(top-want[0]) > 0.002 || math.Abs(low-want[1]) > 0.002 && block == "lava[level=4]" {
+				t.Errorf("in %s it gets up to %v and then sinks to %v, want %v", block, top, low, want)
+			}
+			b.exit(e, entity.Discarded)
+		}
+	})
+}
+
+func TestStridersLeaveCoveredLava(t *testing.T) {
+	for _, v := range versions {
+		b := newPlains(t, v, &testSky{})
+		b.place(-3, 63, -3, 3, 63, 3, "lava")
+		b.place(-3, 64, -3, 3, 64, 3, "stone")
+		b.join("Anna", 0.5, 64, 20.5)
+		e, m := b.put("strider", 0.5, 65, 0.5)
+		m.kind.goals = slices.DeleteFunc(m.kind.goals, func(g goal) bool { return g.name != "strider_go_to_lava" })
+		for range 100 {
+			b.pass(1)
+			equal(t, "it seeks lava below stone", m.mind.goals, 0)
+		}
+		b.place(3, 64, -3, 3, 64, 3, "air")
+		b.until("it is on lava", 400, func() bool { return e.Body.Pos.X > 3 })
+	}
+}
+
 func TestStridersHateRain(t *testing.T) {
 	for _, v := range versions {
 		b := newPlains(t, v, &testSky{raining: true})
@@ -2066,6 +2144,13 @@ func TestStridersHateRain(t *testing.T) {
 			t.Errorf("%v points in 5 seconds in the rain", lost)
 		}
 		equal(t, "health below a roof", dry.Health, 20)
+
+		b.place(-2, 63, -2, 2, 63, 2, "lava")
+		b.pass(20)
+		m.Health = 20
+		if b.pass(100); m.Health > 11 {
+			t.Errorf("%v points in 5 seconds in lava in the rain", 20-m.Health)
+		}
 	}
 }
 
@@ -2086,12 +2171,29 @@ func TestStridersSpeak(t *testing.T) {
 		equal(t, "usually", says(), "minecraft:entity.strider.ambient")
 		b.hold(p, "warped_fungus_on_a_stick", 1)
 		b.pass(4)
-		equal(t, "tempted", says(), "minecraft:entity.strider.happy")
+		calls := func(name string, every float64, scared int32) {
+			t.Helper()
+			equal(t, "what it says now and then instead of "+name, says(), "")
+			n, ticks := 0, 0
+			for ; ticks < 20000; ticks++ {
+				b.audience.near = nil
+				m.scared = e.Age + scared
+				b.pass(1)
+				n += b.netherHeard("entity.strider." + name)
+				equal(t, "other calls", b.netherHeard("entity.strider.ambient"), 0)
+			}
+			if got := float64(ticks) / float64(max(n, 1)); got < every*0.7 || got > every*1.4 {
+				t.Errorf("%s once in %.0f ticks, want %.0f", name, got, every)
+			}
+		}
+		calls("happy", striderHums, 0)
 		b.hold(p, "stone", 1)
 		b.pass(4)
 		m.scared = e.Age + 40
 		b.pass(4)
-		equal(t, "on the run", says(), "minecraft:entity.strider.retreat")
+		calls("retreat", striderCries, 40)
+		m.scared = 0
+		b.Move(e, Place{Level: b.level, Pos: geom.Vec3{X: 2.5, Y: 64, Z: 0.5}})
 		equal(t, "sticks eaten", b.offers(p, e, "warped_fungus_on_a_stick", 1, false) == 1 && m.Love == 0, true)
 		equal(t, "fungi left", b.offers(p, e, "warped_fungus", 1, false) == 0 && m.Love > 0, true)
 	})
@@ -2289,5 +2391,53 @@ func TestWhereMountsAppear(t *testing.T) {
 		for name, k := range map[string]bool{"mule": true, "skeleton_horse": true, "trader_llama": true, "camel_husk": true, "horse": false, "zombie_horse": false, "strider": false} {
 			equal(t, name+" lurks", b.kinds[b.Types.ID(key.MC(name))].lurks, k)
 		}
+	})
+}
+
+func TestStridersStayInDeepLava(t *testing.T) {
+	everyVersion(t, func(t *testing.T, b *lab) {
+		b.join("Anna", 0.5, 64, 14.5)
+		for _, x := range []struct {
+			rider        string
+			deep         int32
+			walks, comes bool // about, and out of the lava
+		}{{"", 1, true, false}, {"", 2, true, false}, {"cow", 1, true, true}, {"cow", 2, true, false}, {"strider", 2, false, false}} {
+			b.blocks.Fill(-3, 60, -3, 3, 63, 3, "stone")
+			b.blocks.Fill(-3, 64-x.deep, -3, 3, 63, 3, "lava")
+			e, _ := b.put("strider", 0.5, 63.5, 0.5)
+			if x.rider != "" {
+				o, m := b.put(x.rider, 0.5, 65, 0.5)
+				if x.rider == "strider" {
+					b.SetGrowth(o, -childhood)
+				}
+				m.Invulnerable = true
+				equal(t, x.rider+" rides", b.Seat(o, e), true)
+			}
+			walks, comes := false, false
+			for n := 0; n < 4000 && (walks != x.walks || comes != x.comes) || n < 1200 && !x.comes; n++ {
+				b.pass(1)
+				at := e.Body.Pos
+				walks = walks || n > 5 && math.Hypot(at.X-0.5, at.Z-0.5) > 0.4
+				comes = comes || max(math.Abs(at.X-0.5), math.Abs(at.Z-0.5)) > 4
+			}
+			what := fmt.Sprintf("strider with %q in lava %d blocks deep", x.rider, x.deep)
+			equal(t, what+" walks about", walks, x.walks)
+			equal(t, what+" comes out", comes, x.comes)
+			b.clearNether()
+		}
+	})
+}
+
+func TestStridersCarryAcrossLakes(t *testing.T) {
+	everyVersion(t, func(t *testing.T, b *lab) {
+		b.join("Anna", 0.5, 64, 15.5)
+		b.blocks.Fill(-14, 62, -14, 14, 63, 14, "lava")
+		e, _ := b.put("strider", 0.5, 63.5, 0.5)
+		o, m := b.put("cow", 0.5, 65, 0.5)
+		m.Invulnerable = true
+		equal(t, "a cow rides", b.Seat(o, e), true)
+		b.until("they set out where no land is near", 4000, func() bool {
+			return math.Hypot(e.Body.Pos.X-0.5, e.Body.Pos.Z-0.5) > 3
+		})
 	})
 }

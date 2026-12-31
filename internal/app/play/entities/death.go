@@ -188,9 +188,7 @@ func translate(name string, with ...text.Text) text.Text {
 // NameOf returns how messages call an entity.
 func (s *Entities) NameOf(e *entity.Entity) text.Text {
 	if p, ok := e.Logic.(*Player); ok {
-		about := nbt.NewCompound().Put("action", "show_entity").Put("id", "minecraft:player").Put("uuid", uuidInts(p.UUID)).Put("name", p.Name)
-		tell := nbt.NewCompound().Put("action", "suggest_command").Put("command", "/tell "+p.Name+" ")
-		return text.Text{Value: nbt.NewCompound().Put("text", p.Name).Put("insertion", p.Name).Put("hover_event", about).Put("click_event", tell)}
+		return p.clickable(nbt.NewCompound().Put("text", p.Name))
 	}
 	if name, ok := e.Meta[s.known.customName].(*text.Text); ok && name != nil {
 		return *name
@@ -198,15 +196,30 @@ func (s *Entities) NameOf(e *entity.Entity) text.Text {
 	return s.TypeName(e)
 }
 
+// clickable lets a name show more under the mouse and start a whisper when it is clicked.
+func (p *Player) clickable(name *nbt.Compound) text.Text {
+	about := nbt.NewCompound().Put("action", "show_entity").Put("id", "minecraft:player").Put("uuid", uuidInts(p.UUID)).Put("name", p.Name)
+	tell := nbt.NewCompound().Put("action", "suggest_command").Put("command", "/tell "+p.Name+" ")
+	return text.Text{Value: name.Put("insertion", p.Name).Put("hover_event", about).Put("click_event", tell)}
+}
+
 // Titled is what messages call somebody, with what its team adds to the name.
 func (s *Entities) Titled(e *entity.Entity) text.Text {
 	name := s.NameOf(e)
 	shown := name
+	if p, ok := e.Logic.(*Player); ok {
+		if s.env.Title == nil {
+			return name
+		}
+		shown = s.env.Title(e, text.Plain(p.Name))
+		c, ok := shown.Value.(*nbt.Compound)
+		if !ok {
+			c = nbt.NewCompound().Put("text", shown.Value)
+		}
+		return p.clickable(c)
+	}
 	if s.env.Title != nil {
 		shown = s.env.Title(e, name)
-	}
-	if isPlayer(e) {
-		return shown
 	}
 	return s.pointed(e, shown, name)
 }

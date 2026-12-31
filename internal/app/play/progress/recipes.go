@@ -26,7 +26,17 @@ type book struct {
 type entry struct {
 	id, group int32
 	view      *recipe.View
-	shown     bool // to clients
+	shown     bool     // to clients
+	more      []*entry // for the same recipe
+}
+
+// all returns the numbers of a recipe.
+func (e *entry) all() []int32 {
+	ids := []int32{e.id}
+	for _, m := range e.more {
+		ids = append(ids, m.id)
+	}
+	return ids
 }
 
 // Label says how the recipe book shows a recipe that a plugin adds.
@@ -62,6 +72,9 @@ func (b *book) read(s *Service) {
 			s.env.Warn(fmt.Errorf("recipe %s has no result that the recipe book could show", name))
 		}
 		b.all[i], b.byName[name], b.byID[e.id] = e, e, e
+		for _, m := range e.more {
+			b.byID[m.id] = m
+		}
 	}
 	for _, e := range before {
 		if name := e.view.Name; b.byName[name] == nil {
@@ -79,7 +92,7 @@ func (s *Service) replaced(name key.Key, old, now *entry) {
 		}
 		toast, unsent := l.fresh[name]
 		if old != nil && old.shown && !unsent {
-			l.lost = append(l.lost, old.id)
+			l.lost = append(l.lost, old.all()...)
 		}
 		if delete(l.fresh, name); now != nil {
 			l.fresh[name] = toast
@@ -94,23 +107,38 @@ func (b *book) add(items *item.Catalog, v recipe.View) *entry {
 		b.groups[v.Group] = group
 	}
 	b.next++
-	return &entry{id: b.next - 1, group: group, view: &v, shown: v.Category != "" && !items.Clean(v.Result).Empty()}
+	e := &entry{id: b.next - 1, group: group, view: &v, shown: v.Category != "" && !items.Clean(v.Result).Empty()}
+	for _, m := range v.More {
+		e.more = append(e.more, b.add(items, m))
+	}
+	return e
 }
 
-// Recipes returns the names of all recipes in order, also of the special ones that nobody can learn in older versions.
+// Recipes returns the names of all recipes in order, also of the special ones that nobody can learn.
 func (s *Service) Recipes() []key.Key {
 	b := s.current()
 	names := make([]key.Key, len(b.all))
 	for i, e := range b.all {
 		names[i] = e.view.Name
 	}
-	for name, l := range b.labels {
-		if l.Special && b.byName[name] == nil && s.env.Recipes.Has(name) {
+	for name := range b.labels {
+		if s.special(b, name) {
 			names = append(names, name)
 		}
 	}
 	slices.Sort(names)
 	return names
+}
+
+// HasRecipe reports whether a recipe is one of Recipes. Many may ask at once when somebody has asked since the last change.
+func (s *Service) HasRecipe(recipe key.Key) bool {
+	b := s.current()
+	return b.byName[recipe] != nil || s.special(b, recipe)
+}
+
+// special reports whether a recipe is there, but not in the book.
+func (s *Service) special(b *book, recipe key.Key) bool {
+	return b.labels[recipe].Special && b.byName[recipe] == nil && s.env.Recipes.Has(recipe)
 }
 
 // may reports whether a player is allowed to craft a recipe. What nobody can learn, everybody may craft.
@@ -119,6 +147,11 @@ func (s *Service) may(st *state, recipe key.Key) bool {
 	if _, known := st.learned.known[recipe]; known || l == nil || s.env.Rule(l, "minecraft:limited_crafting") == 0 {
 		return true
 	}
+	return s.Hidden(recipe)
+}
+
+// Hidden reports whether nobody can learn a recipe, because clients know nothing about it.
+func (s *Service) Hidden(recipe key.Key) bool {
 	b := s.current()
 	return b.labels[recipe].Special && b.byName[recipe] == nil
 }

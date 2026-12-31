@@ -10,8 +10,10 @@ import (
 // gait is how a being wants to move in one tick, seen from the direction it faces.
 type gait struct {
 	ahead, side float64
+	rise        float64 // of those that fly like birds
 	pace        float32
 	jump        bool
+	heads       bool // for a place, even if it is too weak to get on
 }
 
 var (
@@ -36,7 +38,7 @@ const (
 )
 
 func (g *gait) push(b *entity.Body, strength float64) {
-	n := g.side*g.side + g.ahead*g.ahead
+	n := g.side*g.side + g.ahead*g.ahead + g.rise*g.rise
 	if n < leastInput {
 		return
 	}
@@ -46,6 +48,7 @@ func (g *gait) push(b *entity.Body, strength float64) {
 	sin, cos := math.Sincos(float64(b.Rot.Yaw) * math.Pi / 180)
 	b.Vel.X += (g.side*cos - g.ahead*sin) * strength
 	b.Vel.Z += (g.ahead*cos + g.side*sin) * strength
+	b.Vel.Y += g.rise * strength
 }
 
 // halted returns v without the parts that are too small to count.

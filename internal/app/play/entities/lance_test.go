@@ -54,6 +54,7 @@ func TestLancers(t *testing.T) {
 			if hits < 3 || turns < 3 || pauses < 2 || late || longest != to {
 				t.Errorf("a %s hits %d times (too soon: %v), turns %d times, comes as close as %.1f and holds the spear out for %d of %d ticks", name, hits, late, turns, close, longest, to)
 			}
+			b.netherMoves(cow, geom.Vec3{X: 0.5, Y: 120, Z: 7.5}) // where an angry one does not find it again
 			b.SetTarget(e, nil, Forgotten)
 			b.pass(4)
 			equal(t, "holds the spear out without a target", e.Flag(b.known.living, usesItem), false)

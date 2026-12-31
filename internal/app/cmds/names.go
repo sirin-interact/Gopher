@@ -15,8 +15,14 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
-// wrap returns a compound around t that can take a style.
+// wrap returns a copy of t that can take a style.
 func wrap(t text.Text) *nbt.Compound {
+	switch v := t.Value.(type) {
+	case string:
+		return nbt.NewCompound().Put("text", v)
+	case *nbt.Compound:
+		return v.Clone()
+	}
 	c, _ := command.Join(t).Value.(*nbt.Compound)
 	return c
 }
@@ -77,7 +83,7 @@ func (c *Commands) teamed(e *entity.Entity, name text.Text) text.Text {
 
 func (c *Commands) plainName(e *entity.Entity) text.Text {
 	if p, ok := c.env.Players.Of(e); ok {
-		return p.Name()
+		return text.Plain(p.Login())
 	}
 	if name, ok := c.env.Entities.CustomName(e); ok {
 		return name
