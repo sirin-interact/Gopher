@@ -1,6 +1,8 @@
 package bind
 
 import (
+	"math"
+	"slices"
 	"strings"
 	"testing"
 
@@ -10,6 +12,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/play/blocks"
 	"github.com/sirin-interact/gopher/internal/app/play/container"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
+	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -540,6 +543,109 @@ func TestEmptyHivesStack(t *testing.T) {
 			if len(got) != 1 || item.Same(got[0], s.saved(`{id:"minecraft:beehive"}`)) != same {
 				t.Errorf("%s leaves %v", name, got)
 			}
+		}
+	})
+}
+
+// What a broken container held comes out of one place for each stack, in pieces.
+func TestContentsFallOut(t *testing.T) {
+	eachWorkshop(t, func(t *testing.T, s *shop) {
+		type pile struct {
+			at     geom.Vec3
+			pieces int
+		}
+		var places [3][]float64
+		for range 40 {
+			s.put(at, "chest")
+			s.fill(at, 0, "stone", 64)
+			s.fill(at, 5, "dirt", 7)
+			s.blocks.BreakAt(s.level, at, false, nil)
+			piles := map[string]pile{}
+			for e := range s.items() {
+				st, x := s.hands.Beings.Stack(e), e.Body.Pos
+				name := strings.TrimPrefix(string(s.d.Items[st.Item].Key), "minecraft:")
+				if old, ok := piles[name]; ok && old.at != x {
+					t.Fatalf("%s falls out at %v and %v", name, old.at, x)
+				}
+				piles[name] = pile{x, piles[name].pieces + 1}
+				if v := e.Body.Vel; name == "stone" && st.Count > 30 || math.Abs(v.X) > 0.115 || math.Abs(v.Z) > 0.115 || math.Abs(v.Y-0.2) > 0.115 {
+					t.Fatalf("%d %s fly with %v", st.Count, name, v)
+				}
+				places[0], places[1], places[2] = append(places[0], x.X-float64(at.X)), append(places[1], x.Y-float64(at.Y)), append(places[2], x.Z-float64(at.Z))
+			}
+			if n := piles["stone"].pieces; n < 3 || n > 7 || piles["dirt"].pieces != 1 {
+				t.Fatalf("a chest leaves %v", piles)
+			}
+			if got := s.lying(); got["stone"] != 64 || got["dirt"] != 7 {
+				t.Fatalf("a chest leaves %v", got)
+			}
+			s.clean()
+		}
+		for i, want := range [3][2]float64{{0.125, 0.875}, {0, 0.75}, {0.125, 0.875}} {
+			if low, high := slices.Min(places[i]), slices.Max(places[i]); low < want[0] || high > want[1] || high-low < 0.4 {
+				t.Errorf("stacks fall out between %v and %v on axis %d", low, high, i)
+			}
+		}
+	})
+}
+
+// A record comes out above its jukebox and a book in front of its lectern, also when the block breaks.
+func TestRecordsAndBooksFallOut(t *testing.T) {
+	eachWorkshop(t, func(t *testing.T, s *shop) {
+		s.put(at, "jukebox")
+		s.fill(at, 0, "music_disc_13", 1)
+		s.tick()
+		s.blocks.BreakAt(s.level, at, false, nil)
+		for e := range s.items() {
+			if x := e.Body.Pos; math.Abs(x.Y-float64(at.Y)-1.01) > 1e-9 || math.Abs(x.X-float64(at.X)-0.5) > 0.35 || math.Abs(x.Z-float64(at.Z)-0.5) > 0.35 {
+				t.Errorf("the record comes out at %v", x)
+			}
+		}
+		if s.lying()["music_disc_13"] != 1 {
+			t.Error("the record is gone")
+		}
+		s.clean()
+		for facing, front := range map[string]geom.Vec3{"north": {Z: -0.25}, "south": {Z: 0.25}, "west": {X: -0.25}, "east": {X: 0.25}} {
+			s.put(at, "lectern[facing="+facing+"]")
+			s.holdBook(2)
+			s.click(at)
+			s.blocks.BreakAt(s.level, at, false, nil)
+			for e := range s.items() {
+				if x, want := e.Body.Pos, (geom.Vec3{X: float64(at.X) + 0.5 + front.X, Y: float64(at.Y) + 1, Z: float64(at.Z) + 0.5 + front.Z}); x != want {
+					t.Errorf("%s: the book comes out at %v, not %v", facing, x, want)
+				}
+			}
+			if s.lying()["written_book"] != 1 {
+				t.Error("the book is gone")
+			}
+			s.clean()
+		}
+	})
+}
+
+// Without the setting of Paper a hopper does not pause because the container below is full.
+func TestHoppersSeeRoomAtOnce(t *testing.T) {
+	eachWorkshop(t, func(t *testing.T, s *shop) {
+		up := block.Next(at, geom.Up)
+		s.put(at, "dropper")
+		for i := range 9 {
+			s.fill(at, i, "stone", 64)
+		}
+		s.put(up, "hopper[facing=down]")
+		s.fill(up, 0, "stone", 5)
+		for wait := range 8 {
+			s.ticks(10 + wait)
+			s.fill(at, 4, "stone", 63)
+			if s.tick(); s.held(at, 4) != 64 {
+				t.Fatalf("after %d ticks the hopper does not see the room", wait)
+			}
+			s.fill(up, 0, "stone", 5)
+		}
+	}, func(e *blocks.Env) {
+		e.Settings = func(*tick.Level) blocks.Settings {
+			set := blocks.Usual()
+			set.HopperWaits = false
+			return set
 		}
 	})
 }

@@ -31,7 +31,8 @@ type Jukebox struct {
 	song   registry.ID // None while it is silent
 	ticks  int64       // of the song so far
 	length int64
-	turn   int // slot of the playlist that gave the last record, or -1
+	turn   int  // slot of the playlist that gave the last record, or -1
+	trades bool // with its playlist right now
 	reach  []inventory.Slot
 }
 
@@ -85,6 +86,16 @@ func (j *Jukebox) Tick() (begins registry.ID, ends bool) {
 	return registry.None, was != j.Playing()
 }
 
+// Changed starts or ends the song at once after somebody changed the record. ok is false when nobody did.
+func (j *Jukebox) Changed() (begins registry.ID, ends, ok bool) {
+	if j.trades || j.rev == j.Slots.Rev() {
+		return registry.None, false, false
+	}
+	ends = j.Playing()
+	j.load()
+	return j.song, ends, true
+}
+
 // Waiting tells whether the next tick has use for a playlist.
 func (j *Jukebox) Waiting() bool {
 	switch {
@@ -111,7 +122,9 @@ func (j *Jukebox) Next(list *inventory.Inventory) int {
 // change swaps the record for the next one of the playlist. When there is no other it plays again.
 func (j *Jukebox) change() bool {
 	if j.turn = j.Next(j.Playlist); j.turn >= 0 {
+		j.trades = true
 		inventory.Exchange(j.Slots, 0, j.Playlist, j.turn)
+		j.trades = false
 	}
 	j.load()
 	return j.HasRecord()
