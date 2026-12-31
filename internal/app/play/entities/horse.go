@@ -34,7 +34,7 @@ const (
 	steedPatience = 5 // points of temper for each time it throws somebody off
 	horseTemper   = 100
 	llamaTemper   = 30
-	steedTries    = 50  // one of so many looks, two ticks apart, decides whether it gives in
+	steedTries    = 50  // one of so many ticks decides whether it gives in
 	steedMends    = 900 // one of so many ticks heals a point
 	steedThuds    = 1.0 // blocks from which on others hear it land
 
@@ -222,21 +222,25 @@ func (s *Entities) steedLimit(e *entity.Entity) int32 {
 	return horseTemper
 }
 
-// steedBucks makes an untamed mount run around until it throws its rider off, or gives in.
+// steedBucks makes an untamed mount run around until it throws its rider off, or gives in, and goes on to the end of its way then. One that finds no place to run to does neither.
 func steedBucks(rank int8, pace float64) goal {
 	wild := func(t *thought) bool {
 		return len(t.e.Riders) > 0 && !steedOf(t.m).tame() && t.player(t.e.Riders[0]) != nil
 	}
-	return goal{name: "horse_run_around_like_crazy", rank: rank, uses: walks, begin: wild, stay: wild, run: func(t *thought) {
-		if !t.walking() && t.mayLook() {
-			if to, ok := t.place(5, 4, nil); ok {
-				t.leave(to, pace)
-			}
+	return goal{name: "horse_run_around_like_crazy", rank: rank, uses: walks, each: true, begin: func(t *thought) bool {
+		if !wild(t) || !t.mayLook() {
+			return false
 		}
-		if t.m.mind.dice.below(steedTries) == 0 {
+		to, ok := t.firmSpot(5, 4)
+		if ok {
+			t.leave(to, pace)
+		}
+		return ok
+	}, stay: func(t *thought) bool { return wild(t) && t.walking() }, run: func(t *thought) {
+		if len(t.e.Riders) > 0 && t.m.mind.dice.below(steedTries) == 0 {
 			t.plan(deed{do: steedDecides, other: t.e.Riders[0]})
 		}
-	}, end: halts}
+	}}
 }
 
 func steedDecides(s *Entities, e *entity.Entity, m *Mob, d *deed) {

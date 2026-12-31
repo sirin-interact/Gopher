@@ -30,7 +30,6 @@ func (b *lab) brawl(e, o *entity.Entity, ticks int) (hits, arms []int) {
 }
 
 func TestZombiesRaiseTheirArms(t *testing.T) {
-	t.Skip("the new steering is on its way")
 	for name, ticks := range map[string][2]int{ // between two hits, and from a hit until the arms go up
 		"zombie": {20, 11}, "husk": {20, 11}, "zombie_villager": {20, 11}, "drowned": {20, 11}, "zombified_piglin": {20, 11}, "frostbite": {30, 16},
 	} {
@@ -55,29 +54,54 @@ func TestZombiesRaiseTheirArms(t *testing.T) {
 
 // TestFightsBegin: whenever a target comes within reach, they look every 20 ticks whether they can fight, and when they do they hit at once.
 func TestFightsBegin(t *testing.T) {
-	t.Skip("the new steering is on its way")
 	for _, name := range []string{"husk", "wither_skeleton", "cave_spider", "enderman", "endermite", "silverfish", "vindicator"} {
 		t.Run(name, func(t *testing.T) {
 			b := newPackLab(t, versions[len(versions)-1], &testSky{darkness: night})
 			b.join("Anna", 0.5, 64, 12.5)
 			golem, x := b.put("iron_golem", 1.6, 64, 0.5)
 			x.Still = true
-			var first []int
+			late := 0
 			for wait := range 20 {
 				e, m := b.put(name, 0.5, 64, 0.5)
 				calm := *m.kind
 				calm.hunts, m.kind = nil, &calm // it has only the target that it is given
+				m.mind.idle = 1000              // it does not stroll
 				b.pass(wait)
 				hits, _ := b.brawl(e, golem, 60)
 				if len(hits) == 0 {
 					t.Fatal("it does not hit")
 				}
-				first = append(first, hits[0])
+				if want := 1 + (21-(wait+1)/2*2)%21; hits[0] != want {
+					t.Logf("with a target after %d ticks it hits after %d, not %d", wait, hits[0], want)
+					late++
+				}
 				b.exit(e, entity.Discarded)
 			}
-			slices.Sort(first)
-			if n := len(first); first[0] > 3 || first[n/2] < 7 || first[n/2] > 15 || first[n-2] < 17 || first[n-2] > 23 { // one may have gone for a walk
-				t.Errorf("the first hits come after %v ticks", first)
+			if late > 4 { // some cannot see it in time, or are elsewhere by then
+				t.Errorf("%d of 20 hit at another time", late)
+			}
+		})
+	}
+}
+
+// TestWhoFightsOn: at the end of its way one kind of beings stops to fight until its next look, the other never does.
+func TestWhoFightsOn(t *testing.T) {
+	for name, on := range map[string]bool{
+		"wither_skeleton": false, "vindicator": false, "enderman": false, "endermite": false, "silverfish": false, "skeleton": false,
+		"wolf": true, "fox": true, "iron_golem": true, "ravager": true, "panda": true, "polar_bear": true,
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newPackLab(t, versions[len(versions)-1], &testSky{darkness: night})
+			b.join("Anna", 0.5, 64, 12.5)
+			o, x := b.put("husk", 6.5, 69, 0.5)
+			x.Still = true
+			b.blocks.Fill(6, 64, 0, 6, 68, 0, "oak_planks") // silverfish hide in stone
+			e, m := b.put(name, 0.5, 64, 0.5)
+			b.pass(1)
+			b.aimAt(m, o)
+			_, ups := b.brawl(e, o, 200)
+			if n := len(ups); on && n > 6 || !on && n < 10 { // now and then one cannot see it for too long
+				t.Errorf("it begins and stops in %v", ups)
 			}
 		})
 	}
@@ -168,7 +192,6 @@ func TestWaysAreShorterThanTheSight(t *testing.T) {
 
 // TestFightsAcrossAWall: whoever cannot get to its target raises its arms again and again, for two ticks each time.
 func TestFightsAcrossAWall(t *testing.T) {
-	t.Skip("the new steering is on its way")
 	inEveryPack(t, testSky{darkness: night}, func(t *testing.T, b *lab) {
 		b.join("Anna", 0.5, 64, 12.5)
 		golem, x := b.put("iron_golem", 6.5, 64, 0.5)

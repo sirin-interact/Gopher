@@ -1495,15 +1495,20 @@ func TestTraderDrinks(t *testing.T) {
 		b.pass(traderQuiet - 2)
 		equal(t, "one hears nothing yet", b.heard("minecraft:entity.wandering_trader.drink_potion"), 0)
 		equal(t, "drinks", e.Flag(b.known.living, usesItem), true)
-		b.pass(traderDrinksFor + 2)
+		b.until("its cup is empty", traderDrinksFor, func() bool { return b.heard("minecraft:entity.wandering_trader.disappeared") > 0 })
 		equal(t, "hidden", e.Flag(b.known.flags, flagInvisible), true)
-		equal(t, "sounds", [2]bool{b.heard("minecraft:entity.wandering_trader.drink_potion") > 3, b.heard("minecraft:entity.wandering_trader.disappeared") == 1}, [2]bool{true, true})
+		equal(t, "sounds", [2]int{b.heard("minecraft:entity.wandering_trader.drink_potion"), b.heard("minecraft:entity.wandering_trader.disappeared")}, [2]int{7, 1})
+		equal(t, "drinks another one", [2]bool{b.isItem(m.Gear[MainHand], "minecraft:potion"), e.Flag(b.known.living, usesItem)}, [2]bool{true, true})
+		b.pass(traderDrinksFor)
+		equal(t, "sounds of both", [2]int{b.heard("minecraft:entity.wandering_trader.drink_potion"), b.heard("minecraft:entity.wandering_trader.disappeared")}, [2]int{14, 2})
+		equal(t, "holds the empty bottle", b.isItem(m.Gear[MainHand], "minecraft:glass_bottle"), true)
+		b.pass(1)
 		if left := m.Effects()[0].Ticks; left < 3590 || left > 3600 {
 			t.Errorf("hidden for %d ticks", left)
 		}
 		equal(t, "empty hand", [2]bool{m.Gear[MainHand].Count == 0, e.Flag(b.known.living, usesItem)}, [2]bool{true, false})
 		b.pass(100)
-		equal(t, "drinks no more", b.heard("minecraft:entity.wandering_trader.disappeared"), 1)
+		equal(t, "drinks no more", b.heard("minecraft:entity.wandering_trader.disappeared"), 2)
 		sky.darkness = 0
 		b.pass(5)
 		equal(t, "holds milk", b.isItem(m.Gear[MainHand], traderMilk), true)
