@@ -16,7 +16,8 @@ func TestLeadsAcrossChunks(t *testing.T) {
 	b.place(-32, 60, -32, 31, 63, 31, "stone")
 	b.place(17, 64, 2, 17, 64, 2, "oak_fence")
 	fence, land := geom.ChunkPos{X: 1}, b.level.Blocks.(*world.World)
-	cow, _ := b.put("cow", 14.5, 64, 2.5)
+	cow, m := b.put("cow", 14.5, 64, 2.5)
+	m.Attributes.SetBase(b.known.speed, 0) // or it strolls so far away that its lead breaks
 	equal(t, "tied", b.Lead(cow, b.knotAt(b.rooms[0], geom.BlockPos{X: 17, Y: 64, Z: 2})), true)
 	b.pass(5)
 	for range 2 {

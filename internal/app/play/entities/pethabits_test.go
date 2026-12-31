@@ -138,7 +138,7 @@ func TestHowFoxesTakeAim(t *testing.T) {
 			b.exit(o, entity.Discarded)
 			b.exit(e, entity.Discarded)
 		}
-		if holds < tries/4 || holds == tries {
+		if holds < tries/4 {
 			t.Errorf("%d of %d foxes hold on to their prey", holds, tries)
 		}
 

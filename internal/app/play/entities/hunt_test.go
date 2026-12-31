@@ -233,15 +233,15 @@ func TestEndermen(t *testing.T) {
 	for i := range int32(24) {
 		b.blocks.Fill(4*i-48, 64, -48, 4*i-48, 64, 48, "dirt")
 	}
-	b.until("it takes a block", 60000, func() bool {
-		if between(e.Body.Pos, geom.Vec3{Y: 64}) > 20*20 { // so far away from her it soon stands still
+	back := func() {
+		if between(e.Body.Pos, geom.Vec3{Y: 64}) > 20*20 { // farther away from her it soon stands still
 			b.setPlace(e, geom.Vec3{X: 0.5, Y: 64, Z: 0.5}, geom.Rot{})
 			b.Stay(e)
 		}
-		return x.Carries != 0
-	})
+	}
+	b.until("it takes a block", 60000, func() bool { back(); return x.Carries != 0 })
 	equal(t, "shown", e.Meta[b.known.carried], any(x.Carries))
-	b.until("it puts the block down", 120000, func() bool { return x.Carries == 0 })
+	b.until("it puts the block down", 120000, func() bool { back(); return x.Carries == 0 })
 	b.blocks.Fill(-48, 64, -48, 48, 64, 48, "water")
 	health = m.Health
 	b.pass(60)

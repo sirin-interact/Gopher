@@ -3029,7 +3029,9 @@ func TestPetsDoNotAllocate(t *testing.T) {
 				slept = slept || cat != nil && cat.pose == catLies || fox != nil && fox.bits == foxSleeps
 			}
 		}
-		equal(t, "one of them sleeps", slept, true)
+		if x.dark != 0 || len(names) == 1 { // cats and ocelots do not sleep by day
+			equal(t, "one of them sleeps", slept, true)
+		}
 		equal(t, "allocations", testing.AllocsPerRun(300, round), 0.0)
 	}
 }
