@@ -177,6 +177,32 @@ final class StackChecks {
         same(3, copy.getAmount());
     }
 
+    public static void copiesOfUsedUpStacksStayEmpty() {
+        ItemStack used = new ItemStack(Material.STONE, 4);
+        used.addUnsafeEnchantment(Enchantment.SHARPNESS, 1);
+        for (int amount : new int[] {0, -1}) {
+            used.setAmount(amount);
+            for (ItemStack copy : List.of(used.clone(), new ItemStack(used), used.asOne(), used.asQuantity(3))) {
+                copy.setAmount(6);
+                same(ItemStack.empty(), copy);
+                copy.setType(Material.APPLE);
+                copy.setAmount(3);
+                same(ItemStack.empty(), copy);
+                same(false, copy.hasItemMeta());
+            }
+            ItemStack changed = used.withType(Material.DIRT);
+            same(ItemStack.empty(), changed);
+            changed.setType(Material.APPLE);
+            same(new ItemStack(Material.APPLE), changed);
+            used.setAmount(4);
+            same(Material.STONE, used.getType());
+            same(1, used.getEnchantmentLevel(Enchantment.SHARPNESS));
+        }
+        ItemStack air = ItemStack.empty().clone();
+        air.setType(Material.DIRT);
+        same(new ItemStack(Material.DIRT), air);
+    }
+
     public static void copiesAreIndependent() {
         ItemStack stack = new ItemStack(Material.DIAMOND_SWORD);
         ItemStack copy = stack.clone();

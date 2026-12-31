@@ -44,6 +44,8 @@ public final class HostStack extends CraftItemStack {
     private Compound patch;
     private Consumer<HostStack> onChange;
     private Twin twin;
+    // A copy of a depleted handle represents the fixed empty stack of the server.
+    private boolean fixedEmpty;
 
     /** Holds the same stack in another form. Whoever has that form may change it at any time. */
     public interface Twin {
@@ -193,6 +195,9 @@ public final class HostStack extends CraftItemStack {
         if (wanted == null) {
             throw new IllegalArgumentException(type + " is not an item");
         }
+        if (data.fixedEmpty) {
+            return;
+        }
         if (wanted.isAir()) {
             if (!isEmpty()) {
                 // Drop this wrapper's handle. The slot and other wrappers keep theirs.
@@ -216,6 +221,9 @@ public final class HostStack extends CraftItemStack {
     @Override
     public ItemStack withType(Material type) {
         HostStack copy = clone();
+        if (copy.isEmpty()) {
+            return Stacks.empty();
+        }
         copy.setType(type);
         return copy;
     }
@@ -228,6 +236,9 @@ public final class HostStack extends CraftItemStack {
 
     @Override
     public void setAmount(int amount) {
+        if (data.fixedEmpty) {
+            return;
+        }
         pull();
         int before = data.count;
         data.count = amount;
@@ -289,6 +300,11 @@ public final class HostStack extends CraftItemStack {
     @Override
     public HostStack clone() {
         pull();
+        if (amount() == 0) {
+            HostStack copy = Stacks.empty();
+            copy.fixedEmpty = data.fixedEmpty || data.twin != null || !data.kind.isAir();
+            return copy;
+        }
         return new HostStack(data.kind, data.count, data.patch);
     }
 
