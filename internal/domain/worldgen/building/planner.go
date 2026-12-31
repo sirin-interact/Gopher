@@ -13,6 +13,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/structure"
+	"github.com/sirin-interact/gopher/internal/domain/worldgen/feature"
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/random"
 )
 
@@ -77,6 +78,7 @@ type Options struct {
 	Seed           int64
 	Data           *registry.Data
 	Files          Files
+	Book           *feature.Book
 	Bottom, Height int32
 	Deep           int32 // how high the ground can be at most, from the bottom
 	SeaLevel       int32
@@ -87,9 +89,16 @@ type Options struct {
 type Planner struct {
 	Options
 	seed      int64
+	book      *feature.Book
 	sets      []*set
 	pools     map[string]*pool
 	templates map[string]*template
+	lists     map[string][]processor
+
+	steps               []([]string) // the names of the structures of each step of the decoration, by their numbers
+	jigsaws, containers *feature.Set
+	void                uint16
+	noMarkers, noAir    processor
 }
 
 // set is a group of structures of which one comes at each place.
@@ -133,7 +142,10 @@ var layouts = map[string]func(p *Planner, raw json.RawMessage) (layout, error){}
 
 // NewPlanner reads the sets of structures with these names, in the order in which the game has them.
 func NewPlanner(o Options, sets []string) (*Planner, error) {
-	p := &Planner{Options: o, seed: o.Seed, pools: map[string]*pool{}, templates: map[string]*template{}}
+	p := &Planner{Options: o, seed: o.Seed, pools: map[string]*pool{}, templates: map[string]*template{}, lists: map[string][]processor{}, book: o.Book}
+	if err := p.learn(); err != nil {
+		return nil, err
+	}
 	kinds := map[string]*kind{}
 	byID := map[string]*set{}
 	for _, id := range sets {
@@ -214,6 +226,23 @@ func (p *Planner) kind(id string) (*kind, error) {
 		return nil, fmt.Errorf("%s: %w", id, err)
 	}
 	return k, nil
+}
+
+// step returns the step of the decoration in which a structure comes.
+func (p *Planner) step(id string) (int, error) {
+	raw, err := p.Files.JSON("structure", id)
+	if err != nil {
+		return 0, err
+	}
+	var f struct{ Step string }
+	if err := json.Unmarshal(raw, &f); err != nil {
+		return 0, fmt.Errorf("%s: %w", id, err)
+	}
+	n, ok := stepNames[f.Step]
+	if !ok {
+		return 0, fmt.Errorf("%w: %s comes with %q", ErrUnsupported, id, f.Step)
+	}
+	return n, nil
 }
 
 // biomes reads one biome, a list of them or a tag.
@@ -345,6 +374,9 @@ func (p *Planner) template(id string) (*template, error) {
 		return nil, fmt.Errorf("%s: %w", id, err)
 	}
 	t := &template{Structure: s, id: id}
+	if len(s.Palettes) > 0 {
+		t.arrange(p.Data)
+	}
 	if err := t.findJoints(p.Data); err != nil {
 		return nil, fmt.Errorf("%s: %w", id, err)
 	}
@@ -357,5 +389,7 @@ func (t *template) box(turn structure.Turn, at geom.BlockPos) Box {
 	low, high := structure.Pose{Turn: turn}.Box(t.Size)
 	return Box{at.X + low.X, at.Y + low.Y, at.Z + low.Z, at.X + high.X, at.Y + high.Y, at.Z + high.Z}
 }
+
+func turned(t structure.Turn) structure.Pose { return structure.Pose{Turn: t} }
 
 var turnNames = [4]string{"NONE", "CLOCKWISE_90", "CLOCKWISE_180", "COUNTERCLOCKWISE_90"}

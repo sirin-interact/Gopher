@@ -52,7 +52,7 @@ func (f *Facts) group(tag string, substitutes ...string) *Set {
 		case '#':
 			more = f.Tag(key.MC(n[1:]))
 		case '@':
-			more = f.classes(strings.Split(n[1:], "/")...)
+			more = f.Classes(strings.Split(n[1:], "/")...)
 		default:
 			b := f.Data.ID(blocks, key.MC(n))
 			if b == registry.None {
@@ -65,8 +65,8 @@ func (f *Facts) group(tag string, substitutes ...string) *Set {
 	return s
 }
 
-// classes returns the states of all blocks of some classes.
-func (f *Facts) classes(names ...string) *Set {
+// Classes returns the states of all blocks of some classes.
+func (f *Facts) Classes(names ...string) *Set {
 	var ids []registry.ID
 	for i := range f.Data.Blocks {
 		for _, n := range names {
@@ -155,7 +155,7 @@ func (f *Facts) learnNeeds() {
 		b := &f.Data.Blocks[i]
 		id, class := registry.ID(i), b.Class
 		own := func(with ...string) *Set { // the block itself, together with those of other classes
-			return f.merge(f.Blocks([]registry.ID{id}), f.classes(with...), func(a, b uint64) uint64 { return a | b })
+			return f.merge(f.Blocks([]registry.ID{id}), f.Classes(with...), func(a, b uint64) uint64 { return a | b })
 		}
 		or := func(p, q *Set) *Set { return f.merge(p, q, func(a, b uint64) uint64 { return a | b }) }
 		var n need
@@ -211,7 +211,7 @@ func (f *Facts) learnNeeds() {
 				return ground.Has(a.Get(x, y-1, z)) || a.holds(x, y, z, geom.Down, block.Center)
 			}
 		case "SugarCaneBlock":
-			ground, wet := soil(b), or(water, f.classes("FrostedIceBlock"))
+			ground, wet := soil(b), or(water, f.Classes("FrostedIceBlock"))
 			n = func(a *Area, _ State, x, y, z int32) bool {
 				k := a.Get(x, y-1, z)
 				return a.Block(k) == id || ground.Has(k) && (wet.Has(a.Get(x, y-1, z-1)) || wet.Has(a.Get(x+1, y-1, z)) || wet.Has(a.Get(x, y-1, z+1)) || wet.Has(a.Get(x-1, y-1, z)))
@@ -286,7 +286,7 @@ func (f *Facts) learnNeeds() {
 				return a.Table.Sturdy(registry.State(k), way, block.Full) || a.Block(k) == id && geom.Face(a.get(k, block.Vertical)) == way
 			}
 		case "ChorusFlowerBlock":
-			stem := f.classes("ChorusPlantBlock")
+			stem := f.Classes("ChorusPlantBlock")
 			ground := or(stem, soil(b))
 			n = func(a *Area, _ State, x, y, z int32) bool {
 				k := a.Get(x, y-1, z)

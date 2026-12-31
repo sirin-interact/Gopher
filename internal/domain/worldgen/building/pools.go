@@ -2,6 +2,7 @@ package building
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/structure"
+	"github.com/sirin-interact/gopher/internal/domain/worldgen/feature"
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/random"
 )
 
@@ -31,6 +33,8 @@ type element struct {
 	rigid    bool       // it stays in one piece, and does not follow the ground
 	saved    *nbt.Compound
 	raw      elementFile
+	procs    []processor
+	feature  *feature.Placed
 }
 
 type elementFile struct {
@@ -144,6 +148,20 @@ func (p *Planner) element(raw json.RawMessage) (*element, error) {
 			e.saved.Put("processors", nbt.NewCompound().Put("processors", nbt.NewList(nbt.End)))
 		}
 		e.saved.Put("location", e.raw.Location)
+		own, err := p.processors(e.raw.Processors)
+		if err != nil {
+			return nil, err
+		}
+		if e.kind == "single" {
+			e.procs = append(e.procs, p.noMarkers)
+		}
+		e.procs = append(append(e.procs, replaceJigsaws{p.book}), own...)
+		if !e.rigid {
+			e.procs = append(e.procs, gravity{feature.SurfaceOfGround, -1})
+		}
+		if e.kind != "single" {
+			e.procs = append(e.procs, p.noAir)
+		}
 		if e.raw.Liquids != "" {
 			e.saved.Put("override_liquid_settings", e.raw.Liquids)
 		}
@@ -169,6 +187,13 @@ func (p *Planner) element(raw json.RawMessage) (*element, error) {
 			return nil, fmt.Errorf("%w: a feature without a name in a pool", ErrUnsupported)
 		}
 		e.saved.Put("feature", id)
+		var err error
+		if e.feature, err = p.book.Placed(e.raw.Feature); err != nil && !errors.Is(err, feature.ErrUnsupported) {
+			return nil, err
+		}
+		if e.feature == nil {
+			e.feature = &feature.Placed{Feature: nowhere{}}
+		}
 	default:
 		return nil, fmt.Errorf("%w: a %q in a pool", ErrUnsupported, e.raw.Type)
 	}

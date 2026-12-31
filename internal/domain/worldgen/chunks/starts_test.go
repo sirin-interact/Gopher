@@ -1,8 +1,6 @@
 package chunks_test
 
 import (
-	"bufio"
-	"compress/gzip"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -50,29 +48,18 @@ func init() {
 		starts[d] = sync.OnceValue(func() (l []begun) {
 			files, _ := filepath.Glob(filepath.Join(where, "out", version, "s", d+"-*.txt.gz"))
 			for _, name := range files {
-				f, err := os.Open(name)
-				if err != nil {
-					panic(err)
-				}
-				z, err := gzip.NewReader(f)
-				if err != nil {
-					panic(err)
-				}
-				in := bufio.NewScanner(z)
-				in.Buffer(nil, 64<<20)
-				for in.Scan() {
+				for _, line := range lines(name) {
 					var b begun
-					if _, err := fmt.Sscan(in.Text(), &b.x, &b.z, &b.id); err != nil {
+					if _, err := fmt.Sscan(line, &b.x, &b.z, &b.id); err != nil {
 						panic(err)
 					}
-					tag, err := nbt.Parse(strings.SplitN(in.Text(), " ", 4)[3])
+					tag, err := nbt.Parse(strings.SplitN(line, " ", 4)[3])
 					if err != nil {
 						panic(err)
 					}
 					b.tag = tag.(*nbt.Compound)
 					l = append(l, b)
 				}
-				f.Close()
 			}
 			return l
 		})

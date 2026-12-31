@@ -1,0 +1,116 @@
+package building
+
+import (
+	"fmt"
+
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/worldgen/feature"
+	"github.com/sirin-interact/gopher/internal/domain/worldgen/random"
+)
+
+// placer is a piece that knows how to put itself into a chunk.
+type placer interface{ place(j *job) }
+
+// Place puts what the middle chunk of an area has of its structures there, for one step of the decoration. The structures come in the order
+// of their numbers, each with random numbers of its own.
+func (p *Planner) Place(a *feature.Area, starts []*Start, step int, w *random.WorldGen, seed int64) {
+	if step >= len(p.steps) {
+		return
+	}
+	for number, id := range p.steps[step] {
+		seeded := false
+		for _, s := range starts {
+			if s.ID != id {
+				continue
+			}
+			if !seeded {
+				w.SetFeatureSeed(seed, int32(number), int32(step))
+				seeded = true
+			}
+			p.put(a, s, w)
+		}
+	}
+}
+
+func (p *Planner) put(a *feature.Area, s *Start, r random.Source) {
+	first := s.Pieces[0].Box()
+	j := &job{
+		p: p, a: a, r: r, box: Box{a.X << 4, a.Bottom + 1, a.Z << 4, a.X<<4 + 15, a.Top - 1, a.Z<<4 + 15},
+		middle: geom.BlockPos{X: first.X0 + (first.X1-first.X0+1)/2, Y: first.Y0, Z: first.Z0 + (first.Z1-first.Z0+1)/2},
+	}
+	for _, piece := range s.Pieces {
+		if b := piece.Box(); b.X1 >= j.box.X0 && b.X0 <= j.box.X1 && b.Z1 >= j.box.Z0 && b.Z0 <= j.box.Z1 {
+			if q, ok := piece.(placer); ok {
+				q.place(j)
+			}
+		}
+	}
+}
+
+// learn prepares what the pieces need to know about blocks and the order of the structures.
+func (p *Planner) learn() error {
+	b := p.Book
+	var err error
+	if p.jigsaws, err = b.Named("jigsaw"); err != nil {
+		return err
+	}
+	if p.void, err = b.Parse("minecraft:structure_void"); err != nil {
+		return err
+	}
+	markers, err := b.Named("structure_block")
+	if err != nil {
+		return err
+	}
+	air, err := b.Named("structure_block", "air")
+	if err != nil {
+		return err
+	}
+	p.noMarkers, p.noAir = ignore{markers}, ignore{air}
+	p.containers = b.Classes("ChestBlock", "TrappedChestBlock", "CopperChestBlock", "WeatheringCopperChestBlock", "BarrelBlock", "DispenserBlock", "DropperBlock",
+		"HopperBlock", "ShulkerBoxBlock", "CrafterBlock", "DecoratedPotBlock")
+	reg := p.Data.Reg["minecraft:worldgen/structure"]
+	if reg == nil {
+		return fmt.Errorf("the version has no list of its structures")
+	}
+	for _, k := range reg.Keys {
+		step, err := p.step(string(k))
+		if err != nil {
+			return err
+		}
+		for len(p.steps) <= step {
+			p.steps = append(p.steps, nil)
+		}
+		p.steps[step] = append(p.steps[step], string(k))
+	}
+	return nil
+}
+
+// stepNames are the steps of the decoration of a chunk.
+var stepNames = map[string]int{
+	"raw_generation": 0, "lakes": 1, "local_modifications": 2, "underground_structures": 3, "surface_structures": 4, "strongholds": 5, "underground_ores": 6,
+	"underground_decoration": 7, "fluid_springs": 8, "vegetal_decoration": 9, "top_layer_modification": 10,
+}
+
+func (p *jigsawPiece) place(j *job) { p.element.place(j, p) }
+
+func (e *element) place(j *job, p *jigsawPiece) {
+	switch e.kind {
+	case "list":
+		for _, part := range e.parts {
+			part.place(j, p)
+		}
+	case "feature":
+		e.feature.Place(j.a, j.r, p.at.X, p.at.Y, p.at.Z)
+	case "single", "legacy_single":
+		liquids := p.liquids
+		if e.raw.Liquids != "" {
+			liquids = e.raw.Liquids
+		}
+		j.lay(e.template, &order{at: p.at, how: posture{Pose: turned(p.turn)}, procs: e.procs, dry: liquids == "ignore_waterlogging"})
+	}
+}
+
+// nowhere stands for a feature that cannot be made yet.
+type nowhere struct{}
+
+func (nowhere) Place(*feature.Area, random.Source, int32, int32, int32) bool { return false }

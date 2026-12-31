@@ -179,6 +179,9 @@ func biomeSets(biomes []BiomeFeatures, number map[string]int) []*Set {
 	return sets
 }
 
+// decorationSteps are the steps of the game. Structures come in some of them even where no biome has features.
+const decorationSteps = 11
+
 // Decorate puts the features of the chunk in the middle into the area, in the
 // order of the game. before, when it is not nil, runs for each step before its
 // features, so that structures can come there later.
@@ -221,9 +224,12 @@ func (p *Plan) Decorate(a *Area, before func(step int, w *random.WorldGen, seed 
 	}
 
 	x, z := a.X*16, a.Z*16
-	for step := 0; step < p.nSteps; step++ {
+	for step := range max(p.nSteps, decorationSteps) {
 		if before != nil {
 			before(step, w, seed)
+		}
+		if step >= p.nSteps {
+			continue
 		}
 		for _, n := range p.byStep[step] {
 			if listed.Has(State(p.featOf[n])) {

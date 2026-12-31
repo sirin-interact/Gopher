@@ -114,3 +114,27 @@ func (b *Book) ruleOf(o *object, name string) rule {
 	o.fail(err)
 	return r
 }
+
+// Rule decides about the blocks of structures.
+type Rule struct{ of rule }
+
+// Matches asks about a state.
+func (r Rule) Matches(a *Area, s State, y int32, d random.Source) bool {
+	return r.of.matches(a, s, y, d)
+}
+
+// Rule reads a rule for others.
+func (b *Book) Rule(raw json.RawMessage) (Rule, error) {
+	r, err := b.rule(raw)
+	return Rule{r}, err
+}
+
+// State reads a block state for others.
+func (b *Book) State(raw json.RawMessage) (State, error) { return b.state(raw) }
+
+// Named takes a name, a tag or a list of them for others.
+func (b *Book) NamedIn(raw json.RawMessage) (*Set, error) {
+	o := &object{fields: map[string]json.RawMessage{"blocks": raw}}
+	s := b.named(o, "blocks")
+	return s, o.err
+}

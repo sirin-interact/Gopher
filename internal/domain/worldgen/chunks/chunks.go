@@ -14,6 +14,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/climate"
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/density"
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/feature"
+	"github.com/sirin-interact/gopher/internal/domain/worldgen/random"
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/terrain"
 )
 
@@ -173,7 +174,7 @@ func New(o Options) (*Generator, error) {
 			has[id] = true
 		}
 		g.planner, err = building.NewPlanner(building.Options{
-			Seed: o.Seed, Data: o.Data, Files: o.Files, Bottom: o.Bottom, Height: o.Height, Deep: min(o.Height, w.Top-w.Bottom), SeaLevel: w.SeaLevel, Biomes: func(b uint16) bool { return has[b] },
+			Seed: o.Seed, Data: o.Data, Files: o.Files, Book: book, Bottom: o.Bottom, Height: o.Height, Deep: min(o.Height, w.Top-w.Bottom), SeaLevel: w.SeaLevel, Biomes: func(b uint16) bool { return has[b] },
 		}, o.Structures)
 		if err != nil {
 			return nil, err
@@ -324,5 +325,10 @@ func (m *Maker) Decorate(chunks [9]*feature.Chunk) {
 	g := m.g
 	a := feature.NewArea(g.facts, g.o.Seed, g.o.Bottom, g.o.Bottom+g.o.Height, g.ground.SeaLevel, chunks)
 	a.Warm = g.warmth
-	g.plan.Decorate(a, nil)
+	var before func(step int, w *random.WorldGen, seed int64)
+	if g.planner != nil {
+		starts := m.Structures(a.X, a.Z)
+		before = func(step int, w *random.WorldGen, seed int64) { g.planner.Place(a, starts, step, w, seed) }
+	}
+	g.plan.Decorate(a, before)
 }

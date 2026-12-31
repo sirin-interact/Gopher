@@ -2,6 +2,7 @@
 package feature
 
 import (
+	"math"
 	"math/bits"
 
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
@@ -186,6 +187,13 @@ func (a *Area) PutTile(x, y, z int32, data *nbt.Compound) {
 	if c := a.chunk(x, z); c != nil {
 		c.dropTile(x, y, z)
 		c.Tiles = append(c.Tiles, Tile{x, y, z, data})
+	}
+}
+
+// PutBody puts an entity into the chunk that it stands in.
+func (a *Area) PutBody(x, z float64, data *nbt.Compound) {
+	if c := a.chunk(int32(math.Floor(x)), int32(math.Floor(z))); c != nil {
+		c.Beings = append(c.Beings, data)
 	}
 }
 

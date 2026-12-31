@@ -1,11 +1,14 @@
 package chunks_test
 
 import (
+	"bufio"
 	"cmp"
+	"compress/gzip"
 	"errors"
 	"flag"
 	"fmt"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -14,6 +17,7 @@ import (
 	"time"
 
 	"github.com/sirin-interact/gopher/internal/adapter/versionpack"
+	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/chunks"
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/density"
@@ -181,65 +185,188 @@ func TestGround(t *testing.T) {
 
 // TestFeatures compares areas in which the game was allowed one kind of feature only.
 func TestFeatures(t *testing.T) {
-	d := data(t)
+	data(t)
 	files, _ := filepath.Glob(filepath.Join(where, "out", version, "f", "*-0.bin"))
 	for _, f := range files {
 		name := strings.TrimSuffix(filepath.Base(f), "-0.bin")
 		dimension, _, _ := strings.Cut(name, "-")
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			g, err := chunks.New(options(t, dimension, "f-"+name))
-			if errors.Is(err, feature.ErrUnsupported) && !*strict {
-				t.Skip(err)
-			}
-			if err != nil {
-				t.Fatal(err)
-			}
-			m, err := g.NewMaker()
-			if err != nil {
-				t.Fatal(err)
-			}
-			var all differences
-			n, changed, count, spent := 0, 0, 0, time.Duration(0)
-			areas, _ := filepath.Glob(filepath.Join(where, "out", version, "f", name+"-*.bin"))
-			for _, a := range areas {
-				want := oracle.Chunks(t, "out/"+version+"/f/"+filepath.Base(a))
-				made := map[[2]int32]*feature.Chunk{}
-				at := func(x, z int32) *feature.Chunk {
-					k := [2]int32{x, z}
-					if made[k] == nil {
-						made[k] = m.Ground(x, z)
-					}
-					return made[k]
-				}
-				var bare [][]uint16
-				for _, w := range want {
-					bare = append(bare, slices.Clone(at(w.X, w.Z).States))
-				}
-				for _, w := range want { // the game was asked in this order
-					var around [9]*feature.Chunk
-					for i := range around {
-						around[i] = at(w.X+int32(i%3)-1, w.Z+int32(i/3)-1)
-					}
-					start := time.Now()
-					m.Decorate(around)
-					spent += time.Since(start)
-					count++
-				}
-				for i, w := range want {
-					all.look(d, w, at(w.X, w.Z).States)
-					n += len(w.States)
-					for k, s := range w.States {
-						if s != bare[i][k] {
-							changed++
-						}
-					}
-				}
-			}
-			all.report(t, n)
-			t.Logf("the features of the game changed %d blocks, ours took %v for a chunk", changed, spent/time.Duration(max(count, 1)))
+			compare(t, options(t, dimension, "f-"+name), "f", name)
 		})
 	}
+}
+
+// TestStructures compares areas in which the game was allowed structures only, named by the one that the area is around.
+func TestStructures(t *testing.T) {
+	data(t)
+	files, _ := filepath.Glob(filepath.Join(where, "out", version, "p", "*-0.bin"))
+	for _, f := range files {
+		name := strings.TrimSuffix(filepath.Base(f), "-0.bin")
+		dimension, _, _ := strings.Cut(name, "-")
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			o := options(t, dimension, "bare")
+			o.Structures = setsOf(t, "")
+			compare(t, o, "p", name)
+		})
+	}
+}
+
+// compare makes the areas of a folder that begin with a name, and looks at every block and at what blocks hold.
+func compare(t *testing.T, o chunks.Options, folder, name string) {
+	t.Helper()
+	d := data(t)
+	g, err := chunks.New(o)
+	if errors.Is(err, feature.ErrUnsupported) && !*strict {
+		t.Skip(err)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := g.NewMaker()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var all differences
+	n, changed, count, spent := 0, 0, 0, time.Duration(0)
+	areas, _ := filepath.Glob(filepath.Join(where, "out", version, folder, name+"-[0-9].bin"))
+	for _, a := range areas {
+		want := oracle.Chunks(t, "out/"+version+"/"+folder+"/"+filepath.Base(a))
+		made := map[[2]int32]*feature.Chunk{}
+		at := func(x, z int32) *feature.Chunk {
+			k := [2]int32{x, z}
+			if made[k] == nil {
+				made[k] = m.Ground(x, z)
+			}
+			return made[k]
+		}
+		var bare [][]uint16
+		for _, w := range want {
+			bare = append(bare, slices.Clone(at(w.X, w.Z).States))
+		}
+		for _, w := range want { // the game was asked in this order
+			var around [9]*feature.Chunk
+			for i := range around {
+				around[i] = at(w.X+int32(i%3)-1, w.Z+int32(i/3)-1)
+			}
+			start := time.Now()
+			m.Decorate(around)
+			spent += time.Since(start)
+			count++
+		}
+		for i, w := range want {
+			all.look(d, w, at(w.X, w.Z).States)
+			n += len(w.States)
+			for k, s := range w.States {
+				if s != bare[i][k] {
+					changed++
+				}
+			}
+		}
+		if things := strings.TrimSuffix(a, ".bin") + ".txt.gz"; folder == "p" {
+			compareThings(t, things, at)
+		}
+	}
+	all.report(t, n)
+	t.Logf("the game changed %d blocks, ours took %v for a chunk", changed, spent/time.Duration(max(count, 1)))
+}
+
+// compareThings looks at what blocks hold as far as we say it, and at the entities by their kind and place.
+func compareThings(t *testing.T, name string, at func(x, z int32) *feature.Chunk) {
+	t.Helper()
+	wrong := 0
+	bad := func(format string, args ...any) {
+		if wrong++; wrong < 8 {
+			t.Errorf(format, args...)
+		}
+	}
+	bodies := map[string]int{}
+	body := func(c *nbt.Compound) string {
+		id, _ := c.String("id")
+		l, _ := c.List("Pos")
+		for _, v := range l.Items {
+			f, _ := nbt.AsFloat64(v)
+			id += fmt.Sprintf(" %.2f", f)
+		}
+		return id
+	}
+	seen := map[*feature.Chunk]bool{}
+	for _, l := range lines(name) {
+		f := strings.SplitN(l, " ", 4)
+		var x, z int32
+		fmt.Sscan(l, &x, &z)
+		c := at(x, z)
+		if !seen[c] {
+			seen[c] = true
+			for _, b := range c.Beings {
+				bodies[body(b)]--
+			}
+		}
+		switch f[2] {
+		case "tile":
+			v, err := nbt.Parse(f[3])
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := v.(*nbt.Compound)
+			px, _ := want.Int32("x")
+			py, _ := want.Int32("y")
+			pz, _ := want.Int32("z")
+			found := false
+			for _, k := range c.Tiles {
+				if k.X != px || k.Y != py || k.Z != pz || k.Data == nil {
+					continue
+				}
+				for _, key := range []string{"LootTable", "LootTableSeed"} {
+					w, _ := want.Get(key)
+					h, _ := k.Data.Get(key)
+					if _, loot := k.Data.Get("LootTable"); (loot || w != nil) && text(w) != text(h) {
+						bad("%d %d %d: %s is %v, want %v", px, py, pz, key, h, w)
+					}
+				}
+				found = true
+			}
+			if !found && (want.Has("LootTable") || want.Has("SpawnData")) {
+				bad("%d %d %d has nothing, want %.200s", px, py, pz, f[3])
+			}
+		case "body":
+			v, err := nbt.Parse(f[3])
+			if err != nil {
+				t.Fatal(err)
+			}
+			bodies[body(v.(*nbt.Compound))]++
+		}
+	}
+	for k, n := range bodies {
+		if n > 0 {
+			bad("missing %s", k)
+		} else if n < 0 {
+			bad("too much: %s", k)
+		}
+	}
+	if wrong > 0 {
+		t.Errorf("%d things are wrong", wrong)
+	}
+}
+
+// lines reads a packed file.
+func lines(name string) (l []string) {
+	f, err := os.Open(name)
+	if err != nil {
+		panic(err)
+	}
+	defer f.Close()
+	z, err := gzip.NewReader(f)
+	if err != nil {
+		panic(err)
+	}
+	in := bufio.NewScanner(z)
+	in.Buffer(nil, 64<<20)
+	for in.Scan() {
+		l = append(l, in.Text())
+	}
+	return l
 }
 
 // TestLandFitsStructures compares the ground around structures, before anything of them is there.
