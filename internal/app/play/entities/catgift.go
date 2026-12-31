@@ -58,7 +58,7 @@ func catGoesToBed(rank int8) goal {
 		p, _ := catSleeper(t)
 		return p != nil && t.e.Vehicle == 0 && !catCrowded(t, p)
 	}
-	return goal{name: "cat_relax_on_owner", rank: rank, uses: looks, begin: func(t *thought) bool { // it may have a seat there at the same time
+	return goal{name: "cat_relax_on_owner", rank: rank, uses: walks | looks | jumps, begin: func(t *thought) bool {
 		if !with(t) {
 			return false
 		}

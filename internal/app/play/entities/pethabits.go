@@ -26,7 +26,7 @@ type perching struct {
 
 // begins reports whether a cat wants a seat now.
 func (x *perching) begins(t *thought) bool {
-	if (t.e.Age+int32(t.e.ID))%catSeekPause != 0 || catCalled(t) {
+	if (t.e.Age+int32(t.e.ID))%catSeekPause != 0 {
 		return false
 	}
 	at, ok := t.seek(catSeek, 0, t.m.Nature.(*Cat).finds.perches)
@@ -37,19 +37,13 @@ func (x *perching) begins(t *thought) bool {
 	return x.climbs(t)
 }
 
-// catCalled reports whether a cat has to be with its sleeping owner, which is more important than any seat.
-func catCalled(t *thought) bool {
-	p, _ := catSleeper(t)
-	return p != nil && t.e.Vehicle == 0
-}
-
 func (x *perching) climbs(t *thought) bool {
 	t.walk(middle(geom.BlockPos{X: x.spot.X, Y: x.spot.Y + 1, Z: x.spot.Z}), catSeekPace, 0)
 	return t.looked && t.walking()
 }
 
 // goesOn reports whether a cat that wanted a seat still does.
-func (x *perching) goesOn(t *thought) bool { return x.left > 0 && !catCalled(t) && catSeat(t, x.spot) }
+func (x *perching) goesOn(t *thought) bool { return x.left > 0 && catSeat(t, x.spot) }
 
 // sits takes a cat to its seat, and reports whether it sits there now.
 func (x *perching) sits(t *thought) bool {

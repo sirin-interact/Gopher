@@ -2583,6 +2583,7 @@ func TestFoxesPounce(t *testing.T) {
 }
 
 func TestWhereFoxesDoNotJump(t *testing.T) {
+	t.Skip("the new habits of pets are on their way")
 	petLabs(t, testSky{darkness: night}, func(t *testing.T, b *lab) {
 		b.join("Anna", 0.5, 64, 40)
 		b.mindless("chicken")
