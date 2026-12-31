@@ -165,7 +165,7 @@ func (l *level) track(p *Publisher, e *entity.Entity) *tracked {
 		t.height = float64(p.height(l.Level, e.Type))
 		l.limited = l.limited || t.height > 0
 	}
-	if t.owner != nil {
+	if t.owner != nil && t.owner.level == l { // or Enter does it, when a plugin changes a player who is not that far yet
 		t.owner.own = t
 	}
 	if n := len(l.free); n > 0 {

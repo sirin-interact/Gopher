@@ -76,6 +76,10 @@ func (g *Game) sleep(p *entities.Player, at geom.BlockPos) {
 		how = entities.NotNow
 	}
 	how = g.entities.GoToBed(p, entities.Bed{Head: bed.Head, Foot: bed.Foot, Way: bed.Way}, how)
+	who := g.personOf(p.Entity)
+	if who == nil {
+		return // a plugin has sent the player away
+	}
 	if bed.Rule.Home.Now(dark) && (how == entities.Sleeps || how == entities.NotNow || how == entities.NotSafe || how == entities.NotHere) {
 		g.entities.SetHome(p, &entities.Home{Spot: entities.Spot{Dim: l.Dim.Key, Pos: bed.Head}, Rot: p.Body.Rot}, entities.HomeByBed)
 	}
@@ -97,17 +101,24 @@ func (g *Game) sleep(p *entities.Player, at geom.BlockPos) {
 		}
 		return
 	}
-	g.blocks.Occupy(blocks.Place{Level: l, Pos: bed.Head}, true)
-	if who := g.personOf(p.Entity); who != nil {
-		who.bed = &berth{l, bed.Head}
-		who.tally.slept(g.now)
-		if bed.Straw {
-			who.count(custom, "minecraft:sleep_in_straw_bed", 1)
-		} else {
-			who.count(custom, sleeps, 1)
-		}
-		g.boards.Set(scoreboard.Criterion{Kind: custom, Name: sinceRest}, who.body.Name, 0)
+	g.leaveBed(who) // of another one
+	if now, asleep := p.Asleep(); !who.here || !asleep || now.Head != bed.Head {
+		return
 	}
+	own := &berth{l, bed.Head}
+	who.bed = own
+	g.blocks.Occupy(blocks.Place{Level: l, Pos: bed.Head}, true)
+	if who.bed != own { // a plugin that has heard of the block has sent the player away
+		g.blocks.Occupy(blocks.Place{Level: l, Pos: bed.Head}, false)
+		return
+	}
+	who.tally.slept(g.now)
+	if bed.Straw {
+		who.count(custom, "minecraft:sleep_in_straw_bed", 1)
+	} else {
+		who.count(custom, sleeps, 1)
+	}
+	g.boards.Set(scoreboard.Criterion{Kind: custom, Name: sinceRest}, who.body.Name, 0)
 	g.countSleepers(place)
 }
 
