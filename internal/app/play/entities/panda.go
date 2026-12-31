@@ -581,9 +581,8 @@ func (s *Entities) pandaEmpties(e *entity.Entity, m *Mob) {
 // pandaDrops makes a panda that gets up let go of its food.
 func pandaDrops(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	if st := m.Gear[MainHand]; s.pandaLikes(st) && !m.Nature.(*Panda).sits {
-		if s.pandaEmpties(e, m); alive(e) {
-			s.shed(e, s.Level(e), e.Body.Pos, s.hopping(), st)
-		}
+		s.pandaEmpties(e, m)
+		s.shed(e, s.Level(e), e.Body.Pos, s.hopping(), st) // even if somebody has just taken the panda away
 	}
 }
 

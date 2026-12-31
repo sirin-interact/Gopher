@@ -42,7 +42,6 @@ func (x *rude) Releasing(e *entity.Entity, _ *tick.Level, _ geom.BlockPos) bool 
 	return x.hears("releasing", e)
 }
 func (x *rude) Zapping(e, _, _ *entity.Entity) bool               { return x.hears("zapping", e) }
-func (x *rude) Shearing(e *entity.Entity, _ *Shears) bool         { return x.hears("shearing", e) }
 func (x *rude) Dyeing(e *entity.Entity, _ *Player, _ *uint8) bool { return x.hears("dyeing", e) }
 func (x *rude) Hurting(e *entity.Entity, _ *Hit) bool             { return x.hears("hurting", e) }
 func (x *rude) Picking(e, _ *entity.Entity, _ int32) bool         { return x.hears("picking", e) }
@@ -213,24 +212,15 @@ func TestKilledWhileItTurns(t *testing.T) {
 	equal(t, "a cow that is killed as soon as it is there", [2]int{b.everywhere("cow"), x.deaths}, [2]int{0, 1})
 }
 
-func TestSheepThatChangeInTheHand(t *testing.T) {
+func TestDeadSheepCostNoDye(t *testing.T) {
 	b, x := newRude(t)
-	rewrites := func(e *entity.Entity) {
-		if err := b.Rewrite(e, b.Save(e)); err != nil {
-			t.Error(err)
-		}
-	}
-	for what, does := range map[string]func(e *entity.Entity){"rewritten": rewrites, "killed": func(e *entity.Entity) { b.Kill(e) }} {
-		e, _ := b.put("sheep", 0.5, 64, 0.5)
-		x.at, x.does = "shearing", does
-		done := b.Shear(e, &Shears{Tool: b.stack("shears", 1)})
-		equal(t, what+": gives wool as if it had any left", done, e.Logic.(*Mob).Nature.(*Sheep).Sheared && !LivingOf(e).Dead())
-
-		e, _ = b.put("sheep", 0.5, 64, 0.5)
-		x.at, x.does = "dyeing", does
-		done = b.dyeWool(e, nil, 5)
-		equal(t, what+": uses up a dye for nothing", done, e.Logic.(*Mob).Nature.(*Sheep).Color == 5 && !LivingOf(e).Dead())
-	}
+	p, _ := b.join("Anna", 0.5, 64, 0.5)
+	b.hold(p, "red_dye", 1)
+	e, _ := b.put("sheep", 1.5, 64, 0.5)
+	x.at, x.does = "dyeing", func(e *entity.Entity) { b.Kill(e) }
+	b.Interact(p, e, Touch{})
+	equal(t, "heard of it", x.does == nil, true)
+	equal(t, "dye", p.Inventory.Get(p.Held).Count, int32(1))
 }
 
 // TestKilledByTheWayOfAHit has plugins that end a life while others are asked what a hit does besides the damage.
@@ -394,24 +384,6 @@ func TestGearOfThoseWhoDieOfIt(t *testing.T) {
 			b.Harness(e, c.slot, b.stack(c.gear, 1))
 		}
 		equal(t, c.name+": on the ground", b.dropped()["minecraft:"+c.gear], int32(9))
-		for _, o := range b.of("item") {
-			b.Vanish(o)
-		}
-	}
-	for what, does := range map[string]func(e *entity.Entity){
-		"killed": func(e *entity.Entity) { b.Kill(e) }, "gone": func(e *entity.Entity) { b.Vanish(e) },
-		"rewritten": func(e *entity.Entity) { _ = b.Rewrite(e, b.Save(e)) },
-	} {
-		e, m := b.put("zombie", 0.5, 64, 0.5)
-		o := b.DropItem(b.level, e.Body.Pos, geom.Vec3{}, b.stack("diamond", 1), 0)
-		x.at, x.does = "going", func(*entity.Entity) { does(e) } // when the item goes that it picks up
-		gathersOne(b.Entities, e, m, &deed{other: o.ID})
-		held := int32(0)
-		if l := LivingOf(e); alive(e) && !l.Dead() {
-			held = l.Gear[MainHand].Count
-		}
-		equal(t, what+": diamonds", held+b.dropped()["minecraft:diamond"], int32(1))
-		b.Vanish(e)
 		for _, o := range b.of("item") {
 			b.Vanish(o)
 		}

@@ -268,7 +268,6 @@ func (s *Entities) Strike(p *Player, e *entity.Entity) bool {
 	}
 	if !hurt {
 		s.play(p.Entity, "minecraft:entity.player.attack.nodamage", 1, 1, true)
-		s.creakingYields(e, p.Entity, x.push)
 		return true
 	}
 	if victim != nil {

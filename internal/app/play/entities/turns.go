@@ -78,6 +78,9 @@ func (s *Entities) idles(sp *entity.Space, r *room, p *Player) bool {
 	if e.Body.Pose != pose || sp.Immerse(&e.Body, eye) != (entity.Immersion{}) || s.stifled(sp, &e.Body, eye) {
 		return false
 	}
+	if _, ok := s.presses(r, p); ok {
+		return false
+	}
 	f := s.feel(sp, newWay(e.Body.Size, e.Body.Pos, e.Body.Pos, geom.Vec3{}), l.Fallen)
 	if f.noticed = false; f != (felt{}) || e.Body.OnGround && !sneaks && s.heat(sp, e.Body.Pos) > 0 || s.finds(r, p) || s.jostled(r, p) || s.cramped(r, p, r.around) || !s.fits(sp, p, pose) {
 		return false
@@ -92,7 +95,7 @@ func (s *Entities) idles(sp *entity.Space, r *room, p *Player) bool {
 	}
 	p.glided, p.flew = 0, geom.Vec3{}
 	l.fluids = entity.Immersion{}
-	e.SetInt(k.air, l.Air)
+	s.tellAir(e, l)
 	s.flame(e, false)
 	l.Fire = -playerFirePause
 	p.dread.turn()

@@ -99,7 +99,7 @@ func newFox(f *petFinds) *species {
 			spawns: onBlocks("minecraft:foxes_spawnable_on"), born: foxBorn, bears: foxBears, wards: foxWards, wounded: foxWounded, sound: foxSound, light: true, even: true,
 		},
 	}
-	k.costs[path.Thorns], k.costs[path.NearThorns] = 0, 0
+	k.costs[path.Thorns], k.costs[path.NearThorns], k.slips = 0, 0, true
 	return k
 }
 

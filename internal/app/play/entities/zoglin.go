@@ -13,7 +13,7 @@ type Zoglin struct {
 }
 
 func zoglins(lore *netherLore) *species {
-	k := monster("zoglin", netherTold(), []goal{closesIn(2, strikePause, nil), netherRoams(5, 0.4), netherWatches(7, false)})
+	k := monster("zoglin", netherTold(), []goal{netherClosesIn(2, strikePause, nil), netherRoams(5, 0.4), netherWatches(7, false)})
 	k.gills = true
 	k.nature = func() nature { return &Zoglin{} }
 	k.act = func(t *thought) {

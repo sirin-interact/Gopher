@@ -42,6 +42,7 @@ type heartNews struct {
 	Audience
 	sounds []out.Sound
 	sap    map[int32]int
+	dim    int // those that one does not see from far away
 }
 
 func (n *heartNews) Nearby(l *tick.Level, at geom.Vec3, far float64, except entity.ID, m out.Message) {
@@ -52,6 +53,7 @@ func (n *heartNews) Nearby(l *tick.Level, at geom.Vec3, far float64, except enti
 		if way, ok := m.Options.(*nbt.Compound); ok {
 			color, _ := way.Int32("color")
 			n.sap[color] += int(m.Count)
+			n.dim += switched(far < heartShows || !m.Force || !m.Always)
 		}
 	}
 	n.Audience.Nearby(l, at, far, except, m)
@@ -254,6 +256,9 @@ func TestHeartAches(t *testing.T) {
 		if n.sap[sapOfCreaking] != heartSap+heartWeeps || n.sap[sapOfHeart] != heartWeeps {
 			t.Errorf("particles: %v", n.sap)
 		}
+		if n.dim > 0 {
+			t.Errorf("%d particles are not seen from far away", n.dim)
+		}
 		var got []string
 		for i, m := range n.sounds {
 			if want := 1 - 0.05*float32(i); m.Pitch != 1 || m.Volume-want > 1e-6 || want-m.Volume > 1e-6 {
@@ -402,6 +407,9 @@ func TestHeartIsSaved(t *testing.T) {
 			t.Error("a creaking is saved that is not there")
 		}
 		s.run(2)
+		if got := nbt.Format(d.ClientData()); got != "{}" {
+			t.Errorf("clients are told %s", got)
+		}
 		d.Save(saved)
 		v, _ := saved.Get("creaking")
 		if id, ok := v.([]int32); !ok || len(id) != 4 {

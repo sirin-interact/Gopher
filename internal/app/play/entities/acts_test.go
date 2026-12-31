@@ -389,6 +389,7 @@ func TestBeingsAskBeforeTheySit(t *testing.T) {
 					bits = foxSits
 				}
 				foxOf(m).poses(bits)
+				m.mind.rule = &rule{dull: true} // or it gets up by itself
 			}},
 			{"panda", func(_ *entity.Entity, m *Mob, sits bool) {
 				if item := b.stack("bamboo", 64); sits {

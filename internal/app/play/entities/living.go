@@ -124,7 +124,14 @@ func (s *Entities) SetHealth(e *entity.Entity, v float32) {
 		v = most
 	}
 	l.Health = min(max(v, 0), most)
-	e.SetFloat(s.known.health, l.Health)
+	if l.Health != 1 || told(e, s.known.health) { // clients begin with 1
+		e.SetFloat(s.known.health, l.Health)
+	}
+}
+
+// told reports whether clients know something else than what they begin with.
+func told(e *entity.Entity, slot entity.Slot) bool {
+	return int(slot) < len(e.Meta) && e.Meta[slot] != nil
 }
 
 func (s *Entities) SetAbsorption(e *entity.Entity, v float32) {
@@ -298,7 +305,14 @@ func (s *Entities) breathe(r *room, e *entity.Entity, l *Living, eye float32) {
 			s.Hurt(e, s.Damage(drowning), drownDamage)
 		}
 	}
-	e.SetInt(s.known.air, l.Air)
+	s.tellAir(e, l)
+}
+
+// tellAir lets clients know how much air is left, once that is not what they begin with.
+func (s *Entities) tellAir(e *entity.Entity, l *Living) {
+	if l.Air != fullAir || told(e, s.known.air) {
+		e.SetInt(s.known.air, l.Air)
+	}
 }
 
 // breathesWater reports whether an effect keeps a being from drowning.

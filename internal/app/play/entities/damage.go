@@ -370,7 +370,10 @@ func (s *Entities) hurtLiving(e *entity.Entity, l *Living, src Source, amount fl
 	}
 	hit.whole = hit.Amount
 	earlier := amount - hit.Amount
-	if s.wards(e, &hit) || !s.permits(e, &hit) || !l.goesOn(e, life) {
+	if s.wards(e, &hit) {
+		return hit.felt && alive(e)
+	}
+	if !s.permits(e, &hit) || !l.goesOn(e, life) {
 		return false
 	}
 	if helmet {
@@ -567,7 +570,7 @@ func (s *Entities) showHit(e *entity.Entity, l *Living, src *Source, h *hurt) {
 
 // Knock pushes a being away from where x and z point to. by may be nil.
 func (s *Entities) Knock(e *entity.Entity, l *Living, by *entity.Entity, why Shove, strength, x, z float64) {
-	if strength *= 1 - l.Value(s.known.steadiness); strength <= 0 {
+	if strength *= 1 - l.Value(s.known.steadiness); strength <= 0 || s.Rooted(e) && (!Bound(e) || s.data.Version.Data != creakingFling) {
 		return
 	}
 	n := math.Hypot(x, z)
