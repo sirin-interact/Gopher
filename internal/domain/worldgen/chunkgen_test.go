@@ -282,3 +282,53 @@ func BenchmarkChunkGenOffheapColumnParallel(b *testing.B) {
 	slots.Reclaim()
 	b.ReportMetric(float64(b.N)/b.Elapsed().Seconds(), "chunks/s")
 }
+
+func TestOverworldAuditRegressions(t *testing.T) {
+	cfg := testOverworldConfig(123456789)
+	gen, err := NewOverworldGenerator(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. Nil dimension must return error, never panic
+	if _, _, err := gen.Generate(context.Background(), nil, geom.ChunkPos{}); err == nil {
+		t.Fatal("expected error for nil dimension")
+	}
+
+	// 2. Underground caves below y=0 must NEVER spawn GrassBlock!
+	blocks := make([]uint16, 24*world.Volume)
+	biomes := make([]uint16, 24*64)
+	for cx := int32(-2); cx <= 2; cx++ {
+		gen.GenerateIntoBuffers(geom.ChunkPos{X: cx, Z: 0}, blocks, biomes)
+		for s := range 4 { // sections 0..3 => y=-64..-1
+			off := s * world.Volume
+			for i := range world.Volume {
+				if blocks[off+i] == cfg.Blocks.GrassBlock {
+					t.Fatalf("GrassBlock spawned underground at chunk (%d,0) sec %d", cx, s)
+				}
+			}
+		}
+	}
+
+	// 3. Minecraft 26.4.1 BiomeSize == 4096 compatibility
+	d4096 := testRegistryData()
+	d4096.BiomeSize = 4096
+	states4096, err := world.NewStates(d4096)
+	if err != nil {
+		t.Fatal(err)
+	}
+	slots, err := testArena()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dim4096 := &world.Dimension{Key: "minecraft:overworld", MinY: -64, Sections: 24, SkyLight: true}
+	if err := dim4096.Bind(slots, states4096); err != nil {
+		t.Fatal(err)
+	}
+	col, _, err := gen.Generate(context.Background(), dim4096, geom.ChunkPos{X: 0, Z: 0})
+	if err != nil {
+		t.Fatalf("Generate failed on BiomeSize=4096 (MC 26.4.1): %v", err)
+	}
+	col.Release()
+	slots.Reclaim()
+}

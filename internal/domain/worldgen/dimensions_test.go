@@ -247,3 +247,88 @@ func BenchmarkEndChunkGenMainIsland(b *testing.B) {
 	}
 	b.ReportMetric(float64(b.N)/b.Elapsed().Seconds(), "chunks/s")
 }
+
+func TestDimensionsAuditRegressions(t *testing.T) {
+	// 1. SimplexNoise continuity across integer boundaries (skew-before-floor regression)
+	lcg := NewLegacyLCG(77)
+	sn := NewSimplexNoise(&lcg)
+	for _, pt := range [][2]float64{{1.0, 0.9}, {2.0, 1.5}, {-1.0, -0.8}, {0.0, 0.5}} {
+		a := sn.Sample2D(pt[0]-1e-4, pt[1])
+		b := sn.Sample2D(pt[0]+1e-4, pt[1])
+		if math.Abs(a-b) > 1e-2 {
+			t.Fatalf("SimplexNoise discontinuity at %v: %v vs %v", pt, a, b)
+		}
+	}
+
+	// 2. Real 256-high Nether: y=128..255 MUST be Air, all 64 biome entries populated, SeedShield protects bedrock!
+	cfg256 := testNetherConfig(4242)
+	cfg256.Height = 256
+	nOn, err := NewNetherGenerator(cfg256)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfgOff := cfg256
+	cfgOff.Shield = NewSeedShield(4242, SeedShieldConfig{Disable: true})
+	nOff, err := NewNetherGenerator(cfgOff)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	dim256, reclaim := testDimWithBounds(t, 0, 16)
+	defer reclaim()
+	col, _, err := nOn.Generate(context.Background(), dim256, geom.ChunkPos{X: 1, Z: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer col.Release()
+	colOff, _, err := nOff.Generate(context.Background(), dim256, geom.ChunkPos{X: 1, Z: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer colOff.Release()
+
+	for y := int32(128); y < 256; y++ {
+		for z := range int32(16) {
+			for x := range int32(16) {
+				if uint16(col.Get(x, y, z)) != cfg256.Blocks.Air {
+					t.Fatalf("expected Air above Nether roof at y=%d, got %d", y, col.Get(x, y, z))
+				}
+			}
+		}
+	}
+	// Verify bedrock shield differs on y=1..4
+	diffs := 0
+	for y := int32(1); y <= 4; y++ {
+		for z := range int32(16) {
+			for x := range int32(16) {
+				if col.Get(x, y, z) != colOff.Get(x, y, z) {
+					diffs++
+				}
+			}
+		}
+	}
+	if diffs == 0 {
+		t.Fatal("expected Nether SeedShield ON vs OFF to produce different bedrock patterns")
+	}
+
+	// Verify all 64 biome cells populated (not just by==0!)
+	var bbuf [64]uint16
+	col.Biomes(1).Unpack(bbuf[:])
+	for i := 1; i < 64; i++ {
+		if bbuf[i] != bbuf[0] {
+			t.Fatalf("Nether biome cell %d=%d != cell 0 (%d)", i, bbuf[i], bbuf[0])
+		}
+	}
+
+	// 3. EndGenerator outer biome at r=1200 MUST NOT be TheEnd!
+	endGen, err := NewEndGenerator(testEndConfig(42))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b := endGen.BiomeAt(0, 0); b != 0 {
+		t.Fatalf("expected TheEnd (0) at origin, got %d", b)
+	}
+	if b := endGen.BiomeAt(1200, 0); b == 0 {
+		t.Fatalf("expected outer End biome at r=1200, got TheEnd (0)")
+	}
+}

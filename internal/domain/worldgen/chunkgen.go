@@ -101,11 +101,13 @@ type GeneratorConfig struct {
 type chunkScratch struct {
 	dens *DensityScratch
 
-	cells     [world.Volume]uint16
-	secBiomes [64]uint16
+	cells         [world.Volume]uint16
+	secBiomes     [64]uint16
+	secBiomes4096 [world.Volume]uint16
 
-	stoneDepth [256]int32
-	waterDepth [256]int32
+	stoneDepth  [256]int32
+	waterDepth  [256]int32
+	seenSurface [256]bool
 
 	// grid holds the 5x5 x (H/8+1) density corner lattice, row major:
 	// index = (cz*5+cx)*stride + cy, stride = H/8+1.
@@ -119,12 +121,29 @@ type chunkScratch struct {
 }
 
 func (s *chunkScratch) reset() {
-	for i := range s.stoneDepth {
-		s.stoneDepth[i] = 0
+	clear(s.stoneDepth[:])
+	clear(s.waterDepth[:])
+	clear(s.seenSurface[:])
+}
+
+// fillColumnBiomes writes 64 quart biomes into col section secIdx, automatically
+// upsampling 4x4x4 -> 16x16x16 when the Minecraft version uses BiomeSize == 4096.
+func fillColumnBiomes(col *world.Column, secIdx int, quart []uint16, buf4096 *[world.Volume]uint16) error {
+	if col.Dim.BiomeSize() == world.Volume {
+		for ly := 0; ly < 16; ly++ {
+			byOff := (ly >> 2) << 4
+			yOff := ly << 8
+			for lz := 0; lz < 16; lz++ {
+				bzOff := byOff | ((lz >> 2) << 2)
+				zOff := yOff | (lz << 4)
+				for lx := 0; lx < 16; lx++ {
+					buf4096[zOff|lx] = quart[bzOff|(lx>>2)]
+				}
+			}
+		}
+		return col.FillBiomes(secIdx, buf4096[:])
 	}
-	for i := range s.waterDepth {
-		s.waterDepth[i] = 0
-	}
+	return col.FillBiomes(secIdx, quart[:64])
 }
 
 // ---------------------------------------------------------------------------
@@ -417,12 +436,13 @@ func (g *ChunkGenerator) computeBiomes(p geom.ChunkPos, sc *chunkScratch) {
 		for bx := 0; bx < 4; bx++ {
 			x := baseX + float64(bx)*4.0 + 2.0
 
-			t := g.temp.Sample(x, 0, z)
-			h := g.hum.Sample(x, 0, z)
-			c := g.cont.Sample(x, 0, z)
-			e := g.ero.Sample(x, 0, z)
-			w := g.wei.Sample(x, 0, z)
-			s := g.surface.Sample(x, 64.0, z)
+			// Sample at exact density-graph xzScale/yScale so biomes align with terrain relief.
+			t := g.temp.Sample(x*0.25, 0, z*0.25)
+			h := g.hum.Sample(x*0.25, 0, z*0.25)
+			c := g.cont.Sample(x*0.28, 0, z*0.28)
+			e := g.ero.Sample(x*0.35, 0, z*0.35)
+			w := g.wei.Sample(x*0.40, 0, z*0.40)
+			s := g.surface.Sample(x*0.55, 64.0*2.0, z*0.55)
 
 			depth := c*0.85 + s*0.15
 			if depth > 1.0 {
@@ -481,7 +501,7 @@ func isPureAirSection(sc *chunkScratch, secIdx int32) bool {
 		rowBase := lz * 5 * stride
 		for lx := 0; lx < 5; lx++ {
 			base := rowBase + lx*stride + baseCell
-			if grid[base] > 0 || grid[base+1] > 0 || grid[base+2] > 0 {
+			if !(grid[base] <= 0) || !(grid[base+1] <= 0) || !(grid[base+2] <= 0) {
 				return false
 			}
 		}
@@ -511,6 +531,7 @@ func (g *ChunkGenerator) fillSection(p geom.ChunkPos, sc *chunkScratch, secIdx i
 	grid := sc.grid
 	stoneDepth := sc.stoneDepth[:]
 	waterDepth := sc.waterDepth[:]
+	seenSurface := sc.seenSurface[:]
 	biomeGrid := sc.biomeGrid[:]
 
 	baseWX := p.X << 4
@@ -567,31 +588,52 @@ func (g *ChunkGenerator) fillSection(p geom.ChunkPos, sc *chunkScratch, secIdx i
 					continue
 				}
 
-				// Fast path B: all 8 corners <= 0 and the whole sub-cell is at or
-				// below sea level (and above the bedrock rows) -> pure water.
+				// Fast path B: all 8 corners <= 0 below sea level (above bedrock):
+				// - all 16 columns sky-open (!seenSurface) -> pure Ocean Water
+				// - all 16 columns already underground (seenSurface) -> pure Cave Air
 				if ySub+7 <= sea && ySub > bedrockLimit &&
 					c000 <= 0 && c100 <= 0 && c010 <= 0 && c110 <= 0 &&
 					c001 <= 0 && c101 <= 0 && c011 <= 0 && c111 <= 0 {
-					w := blocks.Water
-					for dy := 0; dy < 8; dy++ {
-						rowOff := (subYBase + dy) << 8
-						for oz := 0; oz < 4; oz++ {
-							zOff := rowOff | ((lzBase + oz) << 4) | lxBase
-							dst[zOff] = w
-							dst[zOff+1] = w
-							dst[zOff+2] = w
-							dst[zOff+3] = w
-						}
-					}
+					allOpen, allUnder := true, true
 					for oz := 0; oz < 4; oz++ {
 						cOff := ((lzBase + oz) << 4) | lxBase
-						stoneDepth[cOff], stoneDepth[cOff+1], stoneDepth[cOff+2], stoneDepth[cOff+3] = 0, 0, 0, 0
-						waterDepth[cOff] += 8
-						waterDepth[cOff+1] += 8
-						waterDepth[cOff+2] += 8
-						waterDepth[cOff+3] += 8
+						for ox := 0; ox < 4; ox++ {
+							if seenSurface[cOff+ox] {
+								allOpen = false
+							} else {
+								allUnder = false
+							}
+						}
 					}
-					continue
+					if allOpen || allUnder {
+						fill := blocks.Air
+						if allOpen {
+							fill = blocks.Water
+						}
+						for dy := 0; dy < 8; dy++ {
+							rowOff := (subYBase + dy) << 8
+							for oz := 0; oz < 4; oz++ {
+								zOff := rowOff | ((lzBase + oz) << 4) | lxBase
+								dst[zOff] = fill
+								dst[zOff+1] = fill
+								dst[zOff+2] = fill
+								dst[zOff+3] = fill
+							}
+						}
+						for oz := 0; oz < 4; oz++ {
+							cOff := ((lzBase + oz) << 4) | lxBase
+							stoneDepth[cOff], stoneDepth[cOff+1], stoneDepth[cOff+2], stoneDepth[cOff+3] = 0, 0, 0, 0
+							if allOpen {
+								waterDepth[cOff] += 8
+								waterDepth[cOff+1] += 8
+								waterDepth[cOff+2] += 8
+								waterDepth[cOff+3] += 8
+							} else {
+								waterDepth[cOff], waterDepth[cOff+1], waterDepth[cOff+2], waterDepth[cOff+3] = 0, 0, 0, 0
+							}
+						}
+						continue
+					}
 				}
 
 				// Fast path C: all 8 corners > 0 (every interpolated sample is
@@ -685,7 +727,7 @@ func (g *ChunkGenerator) fillSection(p geom.ChunkPos, sc *chunkScratch, secIdx i
 
 							if d <= 0 {
 								stoneDepth[colIdx] = 0
-								if worldY <= sea {
+								if !seenSurface[colIdx] && worldY <= sea {
 									dst[idx] = blocks.Water
 									waterDepth[colIdx]++
 								} else {
@@ -696,12 +738,22 @@ func (g *ChunkGenerator) fillSection(p geom.ChunkPos, sc *chunkScratch, secIdx i
 								continue
 							}
 
-							stoneDepth[colIdx]++
+							firstSolid := !seenSurface[colIdx]
+							seenSurface[colIdx] = true
+							if !firstSolid && stoneDepth[colIdx] == 0 {
+								// Re-entering solid rock beneath an underground cave ceiling:
+								// skip surface grass/dirt and place stone/deepslate directly.
+								stoneDepth[colIdx] = 5
+							} else {
+								stoneDepth[colIdx]++
+							}
 							sd := stoneDepth[colIdx]
+							wd := waterDepth[colIdx]
+							waterDepth[colIdx] = 0
 
 							switch {
 							case sd == 1:
-								if waterDepth[colIdx] > 2 {
+								if wd > 2 {
 									dst[idx] = blocks.Gravel
 								} else {
 									dst[idx] = surfaceBlock(bio, worldY, blocks, biomes)
@@ -769,6 +821,9 @@ func (g *ChunkGenerator) Generate(ctx context.Context, d *world.Dimension, p geo
 	if err := ctx.Err(); err != nil {
 		return nil, nil, err
 	}
+	if d == nil {
+		return nil, nil, fmt.Errorf("worldgen: nil dimension")
+	}
 	if d.MinY != g.cfg.MinY || d.Height() != g.cfg.Height {
 		return nil, nil, fmt.Errorf("worldgen: dimension y[%d,%d) does not match generator y[%d,%d)",
 			d.MinY, d.MinY+d.Height(), g.cfg.MinY, g.cfg.MinY+g.cfg.Height)
@@ -807,7 +862,7 @@ func (g *ChunkGenerator) Generate(ctx context.Context, d *world.Dimension, p geo
 			}
 		}
 
-		if err := col.FillBiomes(int(secIdx), sc.secBiomes[:64]); err != nil {
+		if err := fillColumnBiomes(col, int(secIdx), sc.secBiomes[:64], &sc.secBiomes4096); err != nil {
 			col.Release()
 			g.pool.Put(sc)
 			return nil, nil, err
@@ -876,12 +931,12 @@ func (g *ChunkGenerator) BiomeAt(x, z int32) uint16 {
 // R-Tree leaf hint for spatial coherence (ideal for spiral /locate biome).
 func (g *ChunkGenerator) BiomeAtWithHint(x, z int32, hint int32) (uint16, int32) {
 	fx, fz := float64(x), float64(z)
-	t := g.temp.Sample(fx, 0, fz)
-	h := g.hum.Sample(fx, 0, fz)
-	c := g.cont.Sample(fx, 0, fz)
-	e := g.ero.Sample(fx, 0, fz)
-	w := g.wei.Sample(fx, 0, fz)
-	s := g.surface.Sample(fx, 64.0, fz)
+	t := g.temp.Sample(fx*0.25, 0, fz*0.25)
+	h := g.hum.Sample(fx*0.25, 0, fz*0.25)
+	c := g.cont.Sample(fx*0.28, 0, fz*0.28)
+	e := g.ero.Sample(fx*0.35, 0, fz*0.35)
+	w := g.wei.Sample(fx*0.40, 0, fz*0.40)
+	s := g.surface.Sample(fx*0.55, 64.0*2.0, fz*0.55)
 	depth := c*0.85 + s*0.15
 	if depth > 1.0 {
 		depth = 1.0

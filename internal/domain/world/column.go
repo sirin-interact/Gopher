@@ -139,6 +139,9 @@ func (c *Column) fillable(i int) error {
 	return nil
 }
 
+// BiomeSize returns the number of biome entries per chunk section for this version (64 or 4096).
+func (d *Dimension) BiomeSize() int { return d.mem.states.biomeSize }
+
 // FillBiomes is Fill for biomes, with 64 or 4096 entries, whichever the version uses.
 func (c *Column) FillBiomes(i int, cells []uint16) error {
 	if err := c.fillable(i); err != nil {

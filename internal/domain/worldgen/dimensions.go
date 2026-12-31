@@ -1,20 +1,14 @@
 // Package worldgen — dimensions.go
 //
-// Implements:
-//   1. SimplexNoise  — 2D simplex noise (Gustavson/Perlin public algorithm) used
-//      for The End's outer island ring.
-//   2. NetherGenerator — full 128-high Nether (bedrock floor/ceiling, lava sea,
-//      3D cavernous terrain, 5 Nether biomes with surface blocks).
-//   3. EndGenerator    — full 256-high The End (central island, void ring,
-//      simplex-driven outer islands, 5 End biomes).
+// Clean-room, zero-allocation multi-dimension generators:
+//   - SimplexNoise: 2D Gustavson/Perlin simplex noise for The End's outer islands.
+//   - NetherGenerator: 128- or 256-high Nether with 5x5x17 trilinear density,
+//     cavern-floor biome surfaces, floor/ceiling bedrock via SeedShield, lava
+//     sea, and pure-air roof above MinY+127.
+//   - EndGenerator: 256-high The End with central island, void ring, Simplex
+//     outer islands beyond r > 1024, hoisted 2D column bounds, and SeedShield.
 //
-// Hot paths are allocation free: per-chunk block/biome storage comes from a
-// sync.Pool of fixed [16][4096]uint16 / [16][64]uint16 scratch arrays so that
-// world.Column.Fill can be handed a *[world.Volume]uint16 without unsafe and
-// without any copying.
-//
-// Only the Go standard library and internal/domain/... packages are used.
-
+// Both generators support Minecraft 64-entry and 4096-entry (26.4.1) biomes.
 package worldgen
 
 import (
@@ -28,67 +22,26 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
-// ---------------------------------------------------------------------------
-// constants
-// ---------------------------------------------------------------------------
-
 const (
-	// maxSections is the largest number of 16-block sections any dimension
-	// handled by this file can contain (256 / 16).
-	maxSections = 16
-
-	// netherTerrainHeight is the y extent of Nether terrain.  The Nether is a
-	// 128 block tall dimension; taller dimensions simply get air above y=128.
+	maxDimSections      = 16 // up to 256 blocks tall for Nether / End
 	netherTerrainHeight = 128
+	netherYStride       = netherTerrainHeight/8 + 1 // 17 vertical corners (8-block step)
 
-	// netherBedrockFloor is the inclusive top of the bedrock floor (y = 0..4).
-	netherBedrockFloor int32 = 4
-	// netherBedrockCeil is the inclusive bottom of the bedrock ceiling
-	// (y = 123..127).
-	netherBedrockCeil int32 = 123
-
-	// endIslandUnit is the size, in blocks, of one "island unit".  The classic
-	// End island metric works in units of 8 blocks, which makes a chunk origin
-	// (chunkX*16 blocks) equal to island unit chunkX*2.
-	endIslandUnit = 8.0
-
-	// endIslandBase / endIslandSlope are the classic central island constants:
-	// h = 100 - r*8, clamped to [-100, 80].
-	endIslandBase  = 100.0
-	endIslandSlope = 8.0
-	endIslandMin   = -100.0
-	endIslandMax   = 80.0
-
-	// endIslandOuterR2 is the squared island-unit radius (128 units == 1024
-	// blocks) beyond which outer End islands may spawn.
-	endIslandOuterR2 = 16384.0
-	// endIslandCentralR2 is the squared island-unit radius (64 units == 512
-	// blocks) beyond which the central island no longer contributes.
-	endIslandCentralR2 = 4096.0
-
-	// endIslandOuterBonus raises the metric inside an outer island blob.
-	endIslandOuterBonus = 24.0
-
-	// endSurfaceBase / endSurfaceScale map the island metric onto a surface
-	// height: metric 80 -> y = 68, metric 0 -> y = 40.
-	endSurfaceBase  = 40.0
-	endSurfaceScale = 0.35
-	// endIslandThicknessScale turns the metric into island thickness.
+	endIslandUnit           = 8.0
+	endIslandOuterR2        = 128.0 * 128.0 // 128 units == 1024 blocks
+	endIslandBase           = 100.0
+	endIslandSlope          = 8.0
+	endIslandMin            = -100.0
+	endIslandMax            = 80.0
+	endSurfaceBase          = 56.0
+	endSurfaceScale         = 0.35
 	endIslandThicknessScale = 0.30
 	endIslandMinThickness   = 8.0
-)
 
-// ---------------------------------------------------------------------------
-// 1. SimplexNoise
-// ---------------------------------------------------------------------------
-
-const (
 	simplexF2 = 0.36602540378443864676 // 0.5 * (sqrt(3) - 1)
 	simplexG2 = 0.21132486540518711775 // (3 - sqrt(3)) / 6
 )
 
-// Canonical 2D gradient table (16 entries, indices 12..15 alias 0..3 exactly
-// like Gustavson's reference implementation).
 var (
 	simplexGradX = [16]float64{
 		1, -1, 1, -1, 1, -1, 1, -1, 0, 0, 0, 0, 1, -1, 1, -1,
@@ -98,9 +51,11 @@ var (
 	}
 )
 
-// SimplexNoise is a deterministic 2D simplex noise field built from a legacy
-// LCG permutation shuffle.  It is immutable once constructed and therefore
-// safe for concurrent use.
+// ---------------------------------------------------------------------------
+// 1. SimplexNoise (2D)
+// ---------------------------------------------------------------------------
+
+// SimplexNoise is a zero-allocation 2D Gustavson/Perlin simplex noise field.
 type SimplexNoise struct {
 	perm [512]uint8
 	xo   float64
@@ -108,13 +63,12 @@ type SimplexNoise struct {
 	zo   float64
 }
 
-// NewSimplexNoise draws three coordinate offsets and a Fisher-Yates shuffled
-// 512 entry permutation table from r.
+// NewSimplexNoise seeds a 2D simplex field from r using a Fisher-Yates shuffle.
 func NewSimplexNoise(r *LegacyLCG) SimplexNoise {
 	var s SimplexNoise
-	s.xo = r.NextFloat64() * 256
-	s.yo = r.NextFloat64() * 256
-	s.zo = r.NextFloat64() * 256
+	s.xo = r.NextFloat64() * 256.0
+	s.yo = r.NextFloat64() * 256.0
+	s.zo = r.NextFloat64() * 256.0
 
 	var p [256]uint8
 	for i := 0; i < 256; i++ {
@@ -130,17 +84,15 @@ func NewSimplexNoise(r *LegacyLCG) SimplexNoise {
 	return s
 }
 
-// Sample2D evaluates standard 2D simplex noise in [-1, 1].  Zero allocations.
+// Sample2D evaluates standard 2D simplex noise in [-1, 1]. Zero allocations.
 func (s *SimplexNoise) Sample2D(x, y float64) float64 {
 	x += s.xo
 	y += s.yo
 
-	sx := math.Floor(x)
-	sy := math.Floor(y)
-
-	t := (sx + sy) * simplexF2
-	i := int(math.Floor(sx + t))
-	j := int(math.Floor(sy + t))
+	// Skew unfloored input space onto the simplex grid.
+	t := (x + y) * simplexF2
+	i := int(math.Floor(x + t))
+	j := int(math.Floor(y + t))
 
 	tt := float64(i+j) * simplexG2
 	x0 := x - (float64(i) - tt)
@@ -166,7 +118,6 @@ func (s *SimplexNoise) Sample2D(x, y float64) float64 {
 	g2 := s.perm[(ii+1)+int(s.perm[(jj+1)&255])] & 15
 
 	n := 0.0
-
 	t0 := 0.5 - x0*x0 - y0*y0
 	if t0 > 0 {
 		t0 *= t0
@@ -182,49 +133,37 @@ func (s *SimplexNoise) Sample2D(x, y float64) float64 {
 		t2 *= t2
 		n += t2 * t2 * (simplexGradX[g2]*x2 + simplexGradY[g2]*y2)
 	}
-
 	return 70.0 * n
 }
 
-// EndIslandDensity returns the classic End island height metric at island-unit
-// coordinates (x, z) where one unit is 8 blocks.  Positive values mean solid
-// End stone, non-positive values mean void.
-//
-// The central island around (0, 0) uses h = 100 - r*8 clamped to [-100, 80],
-// smoothed by taking the maximum over a 3x3 neighbourhood one unit wide.
-// Beyond r = 64 units (512 blocks) the central island stops contributing and
-// beyond r = 128 units (1024 blocks) outer islands are placed using
-// Sample2D.
+// EndIslandDensity returns the End island height metric at island-unit
+// coordinates (x, z) where one unit is 8 blocks. Positive values are solid
+// End Stone; non-positive values are void.
 func (s *SimplexNoise) EndIslandDensity(x, z float64) float64 {
 	r2 := x*x + z*z
+	best := endIslandMin
 
-	h := endIslandBase - math.Sqrt(r2)*endIslandSlope
-	if h < endIslandMin {
-		h = endIslandMin
-	} else if h > endIslandMax {
-		h = endIslandMax
-	}
-
-	// 3x3 neighbourhood maximum over small (one unit == 8 block) steps.
-	best := h
-	for dx := -1; dx <= 1; dx++ {
-		xx := x + float64(dx)
-		xx2 := xx * xx
-		for dz := -1; dz <= 1; dz++ {
-			zz := z + float64(dz)
-			v := endIslandBase - math.Sqrt(xx2+zz*zz)*endIslandSlope
-			if v < endIslandMin {
-				v = endIslandMin
-			} else if v > endIslandMax {
-				v = endIslandMax
-			}
-			if v > best {
-				best = v
+	// Central island (3x3 smoothed cone around origin).
+	if r2 <= 400.0 { // central cone vanishes well before r = 20 units (160 blocks)
+		for dx := -1; dx <= 1; dx++ {
+			xx := x + float64(dx)
+			xx2 := xx * xx
+			for dz := -1; dz <= 1; dz++ {
+				zz := z + float64(dz)
+				v := endIslandBase - math.Sqrt(xx2+zz*zz)*endIslandSlope
+				if v < endIslandMin {
+					v = endIslandMin
+				} else if v > endIslandMax {
+					v = endIslandMax
+				}
+				if v > best {
+					best = v
+				}
 			}
 		}
 	}
-	h = best
 
+	// Outer End islands beyond r = 1024 blocks (128 units).
 	if r2 > endIslandOuterR2 {
 		v := s.Sample2D(x*0.04, z*0.04)
 		if v < -0.25 {
@@ -232,43 +171,25 @@ func (s *SimplexNoise) EndIslandDensity(x, z float64) float64 {
 			if outer > endIslandMax {
 				outer = endIslandMax
 			}
-			if outer > h {
-				h = outer
+			if outer > best {
+				best = outer
 			}
 		}
 	}
-	return h
+	return best
 }
 
-// EndIslandHeight returns the End island height metric for chunk
-// (chunkX, chunkZ).  Chunk origins are converted to island units with
-// qx = chunkX*2, qz = chunkZ*2 (one unit == 8 blocks == half a chunk).
+// EndIslandHeight evaluates EndIslandDensity at chunk coordinates.
 func (s *SimplexNoise) EndIslandHeight(chunkX, chunkZ int32) float64 {
 	return s.EndIslandDensity(float64(chunkX)*2.0, float64(chunkZ)*2.0)
 }
 
-// ---------------------------------------------------------------------------
-// shared helpers
-// ---------------------------------------------------------------------------
-
-func clampF(v, lo, hi float64) float64 {
-	if v < lo {
-		return lo
+func clamp01(v float64) float64 {
+	if v < 0 {
+		return 0
 	}
-	if v > hi {
-		return hi
-	}
-	return v
-}
-
-func clamp01(v float64) float64 { return clampF(v, 0.0, 1.0) }
-
-func clampI(v, lo, hi int32) int32 {
-	if v < lo {
-		return lo
-	}
-	if v > hi {
-		return hi
+	if v > 1 {
+		return 1
 	}
 	return v
 }
@@ -277,7 +198,7 @@ func clampI(v, lo, hi int32) int32 {
 // 2. Nether
 // ---------------------------------------------------------------------------
 
-// NetherBlocks holds the block ids used by the Nether generator.
+// NetherBlocks holds the block IDs used by the Nether generator.
 type NetherBlocks struct {
 	Air           uint16
 	Netherrack    uint16
@@ -292,7 +213,7 @@ type NetherBlocks struct {
 	Blackstone    uint16
 }
 
-// NetherBiomes holds the biome ids used by the Nether generator.
+// NetherBiomes holds the biome IDs used by the Nether generator.
 type NetherBiomes struct {
 	NetherWastes   uint16
 	SoulSandValley uint16
@@ -304,34 +225,37 @@ type NetherBiomes struct {
 // NetherConfig configures a NetherGenerator.
 type NetherConfig struct {
 	Seed    int64
-	MinY    int32 // 0
-	Height  int32 // 128 (or 256; terrain is capped at y = 128)
-	LavaSea int32 // 31
+	Shield  *SeedShield // optional; defaults to NewSeedShield(Seed, SeedShieldConfig{})
+	MinY    int32       // 0
+	Height  int32       // 128 or 256 (terrain capped at MinY+128; above is Air)
+	LavaSea int32       // 31
 	Blocks  NetherBlocks
 	Biomes  NetherBiomes
 }
 
-// NetherGenerator generates Nether chunks.  Immutable after construction and
-// safe for concurrent use.
+// NetherGenerator generates Nether chunks using a 5x5x17 trilinear density
+// grid (25 EvalColumn calls per chunk). Immutable and concurrency-safe.
 type NetherGenerator struct {
 	cfg      NetherConfig
+	shield   *SeedShield
 	sections int32
 
 	prog    *DensityProgram
 	biomes  *BiomeRTree
 	climate *NormalNoise
 
-	ys [netherTerrainHeight]float64
-
+	ys   [netherYStride]float64
 	pool sync.Pool
 }
 
-// netherScratch is the pooled per-chunk storage.  blocks is an array of arrays
-// so that &blocks[i] is directly a *[world.Volume]uint16 for Column.Fill.
 type netherScratch struct {
-	blocks   [maxSections][world.Volume]uint16
-	biomes   [maxSections][64]uint16
-	dscratch *DensityScratch
+	cells         [world.Volume]uint16
+	secBiomes     [64]uint16
+	secBiomes4096 [world.Volume]uint16
+	grid          [25 * netherYStride]float64
+	prevAir       [256]bool
+	floorDepth    [256]int32
+	dscratch      *DensityScratch
 }
 
 func netherBiomeEntries(b NetherBiomes) []BiomeEntry {
@@ -356,223 +280,282 @@ func netherBiomeEntries(b NetherBiomes) []BiomeEntry {
 	}
 }
 
-// NewNetherGenerator compiles the Nether density program, builds the Nether
-// biome R-tree and primes the scratch pool.
+// NewNetherGenerator builds a Nether chunk generator.
 func NewNetherGenerator(cfg NetherConfig) (*NetherGenerator, error) {
-	if cfg.Height <= 0 {
-		return nil, errors.New("worldgen: nether height must be positive")
-	}
-	if cfg.MinY < math.MinInt32/2 {
-		return nil, errors.New("worldgen: nether MinY out of range")
+	if cfg.Height <= 0 || cfg.Height%16 != 0 || cfg.Height > maxDimSections*16 {
+		return nil, errors.New("worldgen: nether height must be in (0, 256] and a multiple of 16")
 	}
 
-	g := &NetherGenerator{cfg: cfg, sections: cfg.Height / 16}
-	if g.sections > maxSections {
-		g.sections = maxSections
+	shield := cfg.Shield
+	if shield == nil {
+		shield = NewSeedShield(cfg.Seed, SeedShieldConfig{})
 	}
-	for i := 0; i < netherTerrainHeight; i++ {
-		g.ys[i] = float64(cfg.MinY + int32(i))
-	}
+	pos := shield.DerivePositional(DomainNether)
 
-	r := NewXoroshiro(cfg.Seed)
+	baseRNG := pos.FromHashOf("nether_base")
+	baseNoise := NewNormalNoise(&baseRNG, -6, []float64{1.0, 1.0, 0.75, 0.5})
 
-	baseRNG := r.ForkPositional().FromHashOf("nether_base")
-	base := NewNormalNoise(&baseRNG, 0, []float64{1.0, 0.5, 0.25})
+	cavRNG := pos.FromHashOf("nether_cavern")
+	cavNoise := NewNormalNoise(&cavRNG, -5, []float64{1.0, 0.6, 0.3})
 
-	detailRNG := r.ForkPositional().FromHashOf("nether_detail")
-	detail := NewNormalNoise(&detailRNG, 0, []float64{1.0, 0.5})
+	climRNG := pos.FromHashOf("nether_climate")
+	climateNoise := NewNormalNoise(&climRNG, -8, []float64{1.0, 1.0, 0.5})
 
-	climateRNG := r.ForkPositional().FromHashOf("nether_climate")
-	g.climate = NewNormalNoise(&climateRNG, 0, []float64{1.0, 0.5})
+	minYF := float64(cfg.MinY)
+	floorGrad := DYClampedGradient(minYF, minYF+48.0, 0.95, 0.0)
+	ceilGrad := DYClampedGradient(minYF+84.0, minYF+127.0, 0.0, 0.95)
+	cavernBias := DConst(-0.18)
 
-	noises := map[string]*NormalNoise{"base": base, "detail": detail}
+	baseTerm := DMul(DNoise("nether_base", 0.04, 0.08), DConst(0.75))
+	cavTerm := DMul(DNoise("nether_cavern", 0.06, 0.12), DConst(0.45))
 
-	// 4x8x4 style cell corners: large scale blobs plus finer detail, biased
-	// solid towards the floor and the roof so the interior stays cavernous.
 	root := DAdd(
-		DAdd(
-			DConst(0.12),
-			DAdd(
-				DNoise("base", 1.0/170.0, 1.0/60.0),
-				DMul(DConst(0.40), DNoise("detail", 1.0/48.0, 1.0/32.0)),
-			),
-		),
-		DAdd(
-			DYClampedGradient(0.0, 52.0, 0.45, 0.0),
-			DYClampedGradient(84.0, 127.0, 0.0, 0.55),
-		),
+		DAdd(DAdd(floorGrad, ceilGrad), cavernBias),
+		DAdd(baseTerm, cavTerm),
 	)
 
-	prog, err := CompileDensity(root, noises)
+	prog, err := CompileDensity(root, map[string]*NormalNoise{
+		"nether_base":   baseNoise,
+		"nether_cavern": cavNoise,
+	})
 	if err != nil {
 		return nil, err
 	}
-	g.prog = prog
-	g.biomes = BuildBiomeRTree(netherBiomeEntries(cfg.Biomes))
 
-	progRef := prog
+	g := &NetherGenerator{
+		cfg:      cfg,
+		shield:   shield,
+		sections: cfg.Height / 16,
+		prog:     prog,
+		biomes:   BuildBiomeRTree(netherBiomeEntries(cfg.Biomes)),
+		climate:  climateNoise,
+	}
+	for i := 0; i < netherYStride; i++ {
+		g.ys[i] = minYF + float64(i)*8.0
+	}
 	g.pool.New = func() any {
-		return &netherScratch{dscratch: NewDensityScratch(progRef, netherTerrainHeight)}
+		return &netherScratch{dscratch: NewDensityScratch(prog, netherYStride)}
 	}
 	return g, nil
 }
 
-// Sections returns the number of 16 block sections the generator fills.
+// Sections returns the number of 16-block sections this generator fills.
 func (g *NetherGenerator) Sections() int32 { return g.sections }
 
-// prepare resolves the chunk biome and its surface / subsurface blocks.
-func (g *NetherGenerator) prepare(p geom.ChunkPos) (biome, surface, subsurface uint16) {
-	cx := float64(p.X*16+8) * 0.0025
-	cz := float64(p.Z*16+8) * 0.0025
+// BiomeAt returns the Nether biome ID at block coordinates (x, z).
+func (g *NetherGenerator) BiomeAt(x, z int32) uint16 {
+	w := clamp01(g.climate.Sample(float64(x)*0.25, 0, float64(z)*0.25)*0.5 + 0.5)
+	return g.biomes.Search(NewClimateTarget(0.5, 0.5, 0, 0, 0, w))
+}
 
-	w := g.climate.Sample(cx, 0.5, cz)
-	t := g.climate.Sample(cx*2.0+311.7, 0.5, cz*2.0-97.3)
-	h := g.climate.Sample(cx*2.0-517.1, 0.5, cz*2.0+233.9)
-	e := g.climate.Sample(cx*3.0-191.3, 0.5, cz*3.0+61.7)
-	d := g.climate.Sample(cx*4.0+13.1, 0.5, cz*4.0-77.9)
-
-	target := NewClimateTarget(
-		clamp01(0.5+0.5*t),
-		clamp01(0.5+0.5*h),
-		clampF(w, -1, 1),
-		clampF(e, -1, 1),
-		clampF(d, -1, 1),
-		clamp01(0.5+0.5*w),
-	)
-
-	biome = g.biomes.Search(target)
+func (g *NetherGenerator) surfaceBlocksFor(biome uint16) (surface, subsurface uint16) {
+	b := g.cfg.Blocks
 	switch biome {
 	case g.cfg.Biomes.SoulSandValley:
-		return biome, g.cfg.Blocks.SoulSand, g.cfg.Blocks.SoulSoil
+		return b.SoulSand, b.SoulSoil
 	case g.cfg.Biomes.CrimsonForest:
-		return biome, g.cfg.Blocks.CrimsonNylium, g.cfg.Blocks.Netherrack
+		return b.CrimsonNylium, b.Netherrack
 	case g.cfg.Biomes.WarpedForest:
-		return biome, g.cfg.Blocks.WarpedNylium, g.cfg.Blocks.Netherrack
+		return b.WarpedNylium, b.Netherrack
 	case g.cfg.Biomes.BasaltDeltas:
-		return biome, g.cfg.Blocks.Basalt, g.cfg.Blocks.Blackstone
+		return b.Basalt, b.Blackstone
 	default:
-		return biome, g.cfg.Blocks.Netherrack, g.cfg.Blocks.Gravel
+		return b.Netherrack, b.Gravel
 	}
 }
 
-// fillSection fills one section of blocks (len 4096) and biomes (len 64).
+func (g *NetherGenerator) computeGrid(p geom.ChunkPos, s *netherScratch) {
+	baseX := float64(p.X) * 16.0
+	baseZ := float64(p.Z) * 16.0
+	ys := g.ys[:]
+	for cz := 0; cz < 5; cz++ {
+		z := baseZ + float64(cz)*4.0
+		row := cz * 5 * netherYStride
+		for cx := 0; cx < 5; cx++ {
+			x := baseX + float64(cx)*4.0
+			s.dscratch.EvalColumn(g.prog, x, z, ys, s.grid[row+cx*netherYStride:row+(cx+1)*netherYStride])
+		}
+	}
+}
+
+// fillSection fills one Nether section top-down (secIdx in 1..sections).
 func (g *NetherGenerator) fillSection(
 	p geom.ChunkPos,
-	sec int32,
-	biome, surface, subsurface uint16,
-	blocks []uint16,
-	biomes []uint16,
-	ds *DensityScratch,
-	dens []float64,
+	secIdx int32,
+	surface, subsurface uint16,
+	s *netherScratch,
+	dst []uint16,
 ) {
-	base := (sec - 1) * 16
-	lavaSea := g.cfg.LavaSea
-	bedrock := g.cfg.Blocks.Bedrock
-	lava := g.cfg.Blocks.Lava
-	netherrack := g.cfg.Blocks.Netherrack
+	b := &g.cfg.Blocks
+	minY := g.cfg.MinY
+	terrainTop := minY + netherTerrainHeight - 1 // e.g. 127
+	yBase := minY + (secIdx-1)*16
 
-	// Biome cells: index = (by<<4)|(bz<<2)|bx.
-	for bz := 0; bz < 4; bz++ {
-		row := bz << 2
-		for bx := 0; bx < 4; bx++ {
-			biomes[row|bx] = biome
-		}
-	}
-
-	ys := g.ys[:]
-	prog := g.prog
-
-	for lz := 0; lz < 16; lz++ {
-		z := float64(p.Z*16 + int32(lz))
-		row := lz << 4
-		for lx := 0; lx < 16; lx++ {
-			x := float64(p.X*16 + int32(lx))
-			ds.EvalColumn(prog, x, z, ys, dens)
-
-			// Topmost natural solid block in the cavernous interior.
-			top := int32(-1)
-			for y := netherBedrockCeil - 1; y > netherBedrockFloor; y-- {
-				if dens[y] > 0 {
-					top = y
-					break
-				}
-			}
-
-			idx := row | lx
-			for ly := 0; ly < 16; ly++ {
-				y := base + int32(ly)
-				var b uint16
-				switch {
-				case y <= netherBedrockFloor:
-					b = bedrock
-				case y >= netherBedrockCeil:
-					b = bedrock
-				default:
-					if dens[y] > 0 {
-						b = netherrack
-						if top >= 0 {
-							if y == top {
-								b = surface
-							} else if y == top-1 || y == top-2 {
-								b = subsurface
-							}
-						}
-					} else if y <= lavaSea {
-						b = lava
-					}
-				}
-				blocks[(ly<<8)|idx] = b
+	// Above the 128-block Nether roof (in 256-high Nether dimensions): pure Air.
+	if yBase > terrainTop {
+		if b.Air == 0 {
+			clear(dst[:world.Volume])
+		} else {
+			for i := 0; i < world.Volume; i++ {
+				dst[i] = b.Air
 			}
 		}
-	}
-}
-
-// GenerateIntoBuffers fills caller supplied buffers.  blocks must hold at
-// least sections*4096 uint16 and biomes at least sections*64 uint16.
-// Zero allocations.
-func (g *NetherGenerator) GenerateIntoBuffers(p geom.ChunkPos, blocks []uint16, biomes []uint16) {
-	secs := g.sections
-	if n := int32(len(blocks) / world.Volume); n < secs {
-		secs = n
-	}
-	if n := int32(len(biomes) / 64); n < secs {
-		secs = n
-	}
-	if secs <= 0 {
 		return
 	}
 
-	biome, surface, subsurface := g.prepare(p)
+	baseCell := int(secIdx-1) * 2
+	baseWX := p.X << 4
+	baseWZ := p.Z << 4
+	lavaSea := g.cfg.LavaSea
+	grid := s.grid[:]
+	prevAir := s.prevAir[:]
+	floorDepth := s.floorDepth[:]
+	_ = dst[world.Volume-1]
+
+	for subY := 1; subY >= 0; subY-- {
+		cy := baseCell + subY
+		subYBase := subY << 3
+		for cz := 0; cz < 4; cz++ {
+			z0Base := cz * 5 * netherYStride
+			z1Base := (cz + 1) * 5 * netherYStride
+			lzBase := cz << 2
+			for cx := 0; cx < 4; cx++ {
+				r00 := z0Base + cx*netherYStride + cy
+				r10 := z0Base + (cx+1)*netherYStride + cy
+				r01 := z1Base + cx*netherYStride + cy
+				r11 := z1Base + (cx+1)*netherYStride + cy
+
+				c000, c100 := grid[r00], grid[r10]
+				c010, c110 := grid[r01], grid[r11]
+				c001, c101 := grid[r00+1], grid[r10+1]
+				c011, c111 := grid[r01+1], grid[r11+1]
+				lxBase := cx << 2
+
+				for dy := 7; dy >= 0; dy-- {
+					ly := subYBase + dy
+					worldY := yBase + int32(ly)
+					rowOff := ly << 8
+					fy := float64(dy) * 0.125
+
+					e00 := c000 + (c001-c000)*fy
+					e10 := c100 + (c101-c100)*fy
+					e01 := c010 + (c011-c010)*fy
+					e11 := c110 + (c111-c110)*fy
+
+					d0Step := (e01 - e00) * 0.25
+					d1Step := (e11 - e10) * 0.25
+					v0, v1 := e00, e10
+
+					for oz := 0; oz < 4; oz++ {
+						lz := lzBase + oz
+						worldZ := baseWZ + int32(lz)
+						zCol := lz << 4
+						xStep := (v1 - v0) * 0.25
+						d := v0
+
+						for ox := 0; ox < 4; ox++ {
+							lx := lxBase + ox
+							colIdx := zCol | lx
+							idx := rowOff | colIdx
+
+							if worldY == minY || worldY == terrainTop {
+								dst[idx] = b.Bedrock
+								prevAir[colIdx] = false
+								floorDepth[colIdx] = 0
+								d += xStep
+								continue
+							}
+							if worldY <= minY+4 && g.shield.BedrockHash(baseWX+int32(lx), worldY, worldZ)&3 == 0 {
+								dst[idx] = b.Bedrock
+								prevAir[colIdx] = false
+								floorDepth[colIdx] = 0
+								d += xStep
+								continue
+							}
+							if worldY >= terrainTop-4 && g.shield.BedrockHash(baseWX+int32(lx), worldY, worldZ)&3 == 0 {
+								dst[idx] = b.Bedrock
+								prevAir[colIdx] = false
+								floorDepth[colIdx] = 0
+								d += xStep
+								continue
+							}
+
+							if d <= 0 {
+								if worldY <= lavaSea {
+									dst[idx] = b.Lava
+									prevAir[colIdx] = false
+								} else {
+									dst[idx] = b.Air
+									prevAir[colIdx] = true
+								}
+								floorDepth[colIdx] = 0
+								d += xStep
+								continue
+							}
+
+							// Solid Nether rock: decorate walkable cavern floors (where Air was directly above!).
+							if prevAir[colIdx] {
+								floorDepth[colIdx] = 1
+								prevAir[colIdx] = false
+							} else if floorDepth[colIdx] > 0 && floorDepth[colIdx] < 4 {
+								floorDepth[colIdx]++
+							}
+
+							switch floorDepth[colIdx] {
+							case 1:
+								dst[idx] = surface
+							case 2, 3:
+								dst[idx] = subsurface
+							default:
+								dst[idx] = b.Netherrack
+							}
+							d += xStep
+						}
+						v0 += d0Step
+						v1 += d1Step
+					}
+				}
+			}
+		}
+	}
+}
+
+// GenerateIntoBuffers fills caller-provided buffers with zero heap allocations.
+func (g *NetherGenerator) GenerateIntoBuffers(p geom.ChunkPos, blocks []uint16, biomes []uint16) {
+	secs := int(g.sections)
+	if len(blocks) < secs*world.Volume || len(biomes) < secs*64 {
+		return
+	}
+
+	biome := g.BiomeAt(p.X*16+8, p.Z*16+8)
+	surface, subsurface := g.surfaceBlocksFor(biome)
 
 	s := g.pool.Get().(*netherScratch)
-	var dens [netherTerrainHeight]float64
+	clear(s.prevAir[:])
+	clear(s.floorDepth[:])
+	g.computeGrid(p, s)
 
-	for i := int32(0); i < secs; i++ {
-		g.fillSection(p, i+1, biome, surface, subsurface,
-			blocks[i*world.Volume:(i+1)*world.Volume],
-			biomes[i*64:(i+1)*64],
-			s.dscratch, dens[:])
+	for secIdx := int32(secs); secIdx >= 1; secIdx-- {
+		off := int(secIdx-1) * world.Volume
+		g.fillSection(p, secIdx, surface, subsurface, s, blocks[off:off+world.Volume])
+		boff := int(secIdx-1) * 64
+		for i := 0; i < 64; i++ {
+			biomes[boff+i] = biome
+		}
 	}
 	g.pool.Put(s)
 }
 
-// Generate produces a fully populated world.Column for chunk p.
-func (g *NetherGenerator) Generate(
-	ctx context.Context,
-	d *world.Dimension,
-	p geom.ChunkPos,
-) (*world.Column, []*nbt.Compound, error) {
+// Generate produces a fully populated Nether world.Column.
+func (g *NetherGenerator) Generate(ctx context.Context, d *world.Dimension, p geom.ChunkPos) (*world.Column, []*nbt.Compound, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, nil, err
 	}
 	if d == nil {
 		return nil, nil, errors.New("worldgen: nil dimension")
 	}
-	if d.MinY != g.cfg.MinY {
-		return nil, nil, errors.New("worldgen: nether MinY mismatch")
-	}
-	if d.Height() != g.cfg.Height {
-		return nil, nil, errors.New("worldgen: nether height mismatch")
+	if d.MinY != g.cfg.MinY || d.Height() != g.cfg.Height {
+		return nil, nil, errors.New("worldgen: nether dimension bounds mismatch")
 	}
 
 	col := d.NewColumn(p)
@@ -580,33 +563,37 @@ func (g *NetherGenerator) Generate(
 		return nil, nil, errors.New("worldgen: nil column")
 	}
 
-	biome, surface, subsurface := g.prepare(p)
+	biome := g.BiomeAt(p.X*16+8, p.Z*16+8)
+	surface, subsurface := g.surfaceBlocksFor(biome)
 
 	s := g.pool.Get().(*netherScratch)
-	var dens [netherTerrainHeight]float64
-
-	secs := d.Sections
-	if secs > maxSections {
-		secs = maxSections
+	clear(s.prevAir[:])
+	clear(s.floorDepth[:])
+	g.computeGrid(p, s)
+	for i := range s.secBiomes {
+		s.secBiomes[i] = biome
 	}
 
-	for i := int32(1); i <= secs; i++ {
-		g.fillSection(p, i, biome, surface, subsurface, s.blocks[i-1][:], s.biomes[i-1][:], s.dscratch, dens[:])
-		if err := col.Fill(int(i), &s.blocks[i-1]); err != nil {
+	airIsZero := g.cfg.Blocks.Air == 0
+	terrainTop := g.cfg.MinY + netherTerrainHeight - 1
+
+	for secIdx := d.Sections; secIdx >= 1; secIdx-- {
+		yBase := g.cfg.MinY + (secIdx-1)*16
+		if !(airIsZero && yBase > terrainTop) {
+			g.fillSection(p, secIdx, surface, subsurface, s, s.cells[:])
+			if err := col.Fill(int(secIdx), &s.cells); err != nil {
+				col.Release()
+				g.pool.Put(s)
+				return nil, nil, err
+			}
+		}
+		if err := fillColumnBiomes(col, int(secIdx), s.secBiomes[:], &s.secBiomes4096); err != nil {
 			col.Release()
 			g.pool.Put(s)
 			return nil, nil, err
 		}
-		if err := col.FillBiomes(int(i), s.biomes[i-1][:]); err != nil {
-			col.Release()
-			g.pool.Put(s)
-			return nil, nil, err
-		}
-		_ = biome
-		_ = surface
-		_ = subsurface
 	}
-	// fillSection must run before Fill; redo in the correct order below.
+
 	col.BuildHeights()
 	g.pool.Put(s)
 	return col, nil, nil
@@ -616,13 +603,13 @@ func (g *NetherGenerator) Generate(
 // 3. The End
 // ---------------------------------------------------------------------------
 
-// EndBlocks holds the block ids used by The End generator.
+// EndBlocks holds the block IDs used by the End generator.
 type EndBlocks struct {
 	Air      uint16
 	EndStone uint16
 }
 
-// EndBiomes holds the biome ids used by The End generator.
+// EndBiomes holds the biome IDs used by the End generator.
 type EndBiomes struct {
 	TheEnd          uint16
 	EndHighlands    uint16
@@ -634,70 +621,69 @@ type EndBiomes struct {
 // EndConfig configures an EndGenerator.
 type EndConfig struct {
 	Seed   int64
-	MinY   int32 // 0
-	Height int32 // 256
+	Shield *SeedShield // optional; defaults to NewSeedShield(Seed, SeedShieldConfig{})
+	MinY   int32       // 0
+	Height int32       // 256
 	Blocks EndBlocks
 	Biomes EndBiomes
 }
 
-// EndGenerator generates The End.  Immutable after construction and safe for
-// concurrent use.
+// EndGenerator generates The End chunks with hoisted 2D island bounds and
+// fast-path pure-void skipping. Immutable and concurrency-safe.
 type EndGenerator struct {
 	cfg      EndConfig
+	shield   *SeedShield
 	sections int32
 
-	terrain *NormalNoise
 	snoise  SimplexNoise
-
-	ys [256]float64
+	terrain *NormalNoise
 
 	pool sync.Pool
 }
 
 type endScratch struct {
-	blocks [maxSections][world.Volume]uint16
-	biomes [maxSections][64]uint16
+	cells         [world.Volume]uint16
+	secBiomes     [64]uint16
+	secBiomes4096 [world.Volume]uint16
+	colTop        [256]int32
+	colBot        [256]int32
 }
 
-// NewEndGenerator seeds the simplex field and the 3D terrain noise.
+// NewEndGenerator builds an End chunk generator.
 func NewEndGenerator(cfg EndConfig) (*EndGenerator, error) {
-	if cfg.Height <= 0 {
-		return nil, errors.New("worldgen: end height must be positive")
+	if cfg.Height <= 0 || cfg.Height%16 != 0 || cfg.Height > maxDimSections*16 {
+		return nil, errors.New("worldgen: end height must be in (0, 256] and a multiple of 16")
 	}
 
-	g := &EndGenerator{cfg: cfg, sections: cfg.Height / 16}
-	if g.sections > maxSections {
-		g.sections = maxSections
+	shield := cfg.Shield
+	if shield == nil {
+		shield = NewSeedShield(cfg.Seed, SeedShieldConfig{})
 	}
-	for i := 0; i < 256; i++ {
-		g.ys[i] = float64(cfg.MinY + int32(i))
+	pos := shield.DerivePositional(DomainEnd)
+	terrainRNG := pos.FromHashOf("end_terrain")
+	lcg := NewLegacyLCG(int64(uint64(shield.DeriveSeed64(DomainEnd)) ^ goldenRatio64))
+
+	g := &EndGenerator{
+		cfg:      cfg,
+		shield:   shield,
+		sections: cfg.Height / 16,
+		terrain:  NewNormalNoise(&terrainRNG, 0, []float64{1.0, 0.5, 0.25}),
+		snoise:   NewSimplexNoise(&lcg),
 	}
-
-	r := NewXoroshiro(cfg.Seed)
-	terrainRNG := r.ForkPositional().FromHashOf("end_terrain")
-	g.terrain = NewNormalNoise(&terrainRNG, 0, []float64{1.0, 0.5, 0.25})
-
-	lcg := NewLegacyLCG(int64(uint64(cfg.Seed) ^ goldenRatio64))
-	g.snoise = NewSimplexNoise(&lcg)
-
 	g.pool.New = func() any { return &endScratch{} }
 	return g, nil
 }
 
-// Sections returns the number of 16 block sections the generator fills.
+// Sections returns the number of 16-block sections the generator fills.
 func (g *EndGenerator) Sections() int32 { return g.sections }
 
-// biomeAt resolves the End biome for a chunk.
-func (g *EndGenerator) biomeAt(p geom.ChunkPos) uint16 {
-	cx := float64(p.X*16+8) * 0.0025
-	cz := float64(p.Z*16+8) * 0.0025
-	r := math.Sqrt(cx*cx+cz*cz) * endIslandUnit
-
-	if r <= 1024.0 {
+// BiomeAt returns the End biome ID at block coordinates (x, z).
+func (g *EndGenerator) BiomeAt(x, z int32) uint16 {
+	fx, fz := float64(x), float64(z)
+	if fx*fx+fz*fz <= 1024.0*1024.0 {
 		return g.cfg.Biomes.TheEnd
 	}
-
-	v := g.terrain.Sample(cx*0.5+13.7, 0.5, cz*0.5-91.3)
+	v := g.terrain.Sample(fx*0.00125+13.7, 0.5, fz*0.00125-91.3)
 	switch {
 	case v < -0.30:
 		return g.cfg.Biomes.EndBarrens
@@ -710,131 +696,119 @@ func (g *EndGenerator) biomeAt(p geom.ChunkPos) uint16 {
 	}
 }
 
-// chunkMaxIslandHeight samples a 5x5 grid across the chunk and returns the
-// largest island metric found.  Values <= 0 mean the chunk is pure void.
-func (g *EndGenerator) chunkMaxIslandHeight(p geom.ChunkPos) float64 {
-	maxH := math.Inf(-1)
-	for i := 0; i < 5; i++ {
-		z := float64(p.Z*16+int32(i*4)) / endIslandUnit
-		for j := 0; j < 5; j++ {
-			x := float64(p.X*16+int32(j*4)) / endIslandUnit
-			h := g.snoise.EndIslandDensity(x, z)
-			if h > maxH {
-				maxH = h
-			}
-		}
-	}
-	return maxH
-}
-
-// fillSection fills one section of blocks (len 4096) and biomes (len 64).
-func (g *EndGenerator) fillSection(
-	p geom.ChunkPos,
-	sec int32,
-	biome uint16,
-	blocks []uint16,
-	biomes []uint16,
-	noise []float64,
-) {
-	base := (sec - 1) * 16
-	endStone := g.cfg.Blocks.EndStone
-
-	for i := range biomes {
-		biomes[i] = biome
-	}
-
-	terrain := g.terrain
+// computeColumns hoists the 2D island density and top/bottom Y bounds once per
+// chunk (256 columns) and reports whether any solid End Stone exists in the chunk.
+func (g *EndGenerator) computeColumns(p geom.ChunkPos, s *endScratch) (minSolidY, maxSolidY int32, hasStone bool) {
+	baseX := p.X << 4
+	baseZ := p.Z << 4
+	minSolidY = math.MaxInt32
+	maxSolidY = math.MinInt32
 
 	for lz := 0; lz < 16; lz++ {
-		z := float64(p.Z*16 + int32(lz))
+		fz := float64(baseZ + int32(lz))
+		uz := fz / endIslandUnit
 		row := lz << 4
 		for lx := 0; lx < 16; lx++ {
-			x := float64(p.X*16 + int32(lx))
-
-			h := g.snoise.EndIslandDensity(x/endIslandUnit, z/endIslandUnit)
+			fx := float64(baseX + int32(lx))
+			ux := fx / endIslandUnit
 			idx := row | lx
+
+			h := g.snoise.EndIslandDensity(ux, uz)
 			if h <= 0 {
-				for ly := 0; ly < 16; ly++ {
-					blocks[(ly<<8)|idx] = g.cfg.Blocks.Air
-				}
+				s.colBot[idx] = 1
+				s.colTop[idx] = 0
 				continue
 			}
 
-			nv := terrain.Sample(x*0.04, 64.0, z*0.04)
-			topY := int32(endSurfaceBase + h*endSurfaceScale + nv*6.0)
+			nv := g.terrain.Sample(fx*0.04, 64.0, fz*0.04)
+			topY := g.cfg.MinY + int32(endSurfaceBase+h*endSurfaceScale+nv*6.0)
 			thick := int32(endIslandMinThickness + h*endIslandThicknessScale)
 			botY := topY - thick + int32(nv*4.0)
+			if botY > topY {
+				s.colBot[idx] = 1
+				s.colTop[idx] = 0
+				continue
+			}
 
-			for ly := 0; ly < 16; ly++ {
-				y := base + int32(ly)
-				var b uint16
-				if y >= botY && y <= topY {
-					if y > botY && y < topY {
-						n := noise[y]
-						if n < -0.35 {
-							b = g.cfg.Blocks.Air
-						} else if (n < -0.15) && (BlockPosHash(int32(x), y, int32(z))&7) == 0 {
-							b = g.cfg.Blocks.Air
-						} else {
-							b = endStone
-						}
-					} else {
-						b = endStone
-					}
-				}
-				blocks[(ly<<8)|idx] = b
+			s.colBot[idx] = botY
+			s.colTop[idx] = topY
+			if botY < minSolidY {
+				minSolidY = botY
+			}
+			if topY > maxSolidY {
+				maxSolidY = topY
+			}
+			hasStone = true
+		}
+	}
+	return minSolidY, maxSolidY, hasStone
+}
+
+func (g *EndGenerator) fillSection(secIdx int32, s *endScratch, dst []uint16) {
+	yBase := g.cfg.MinY + (secIdx-1)*16
+	air := g.cfg.Blocks.Air
+	stone := g.cfg.Blocks.EndStone
+	_ = dst[world.Volume-1]
+
+	for ly := 0; ly < 16; ly++ {
+		wy := yBase + int32(ly)
+		rowOff := ly << 8
+		for colIdx := 0; colIdx < 256; colIdx++ {
+			if wy >= s.colBot[colIdx] && wy <= s.colTop[colIdx] {
+				dst[rowOff|colIdx] = stone
+			} else {
+				dst[rowOff|colIdx] = air
 			}
 		}
 	}
 }
 
-// GenerateIntoBuffers fills caller supplied buffers.  blocks must hold at
-// least sections*4096 uint16 and biomes at least sections*64 uint16.
-// Zero allocations.
+// GenerateIntoBuffers fills caller-provided buffers with zero heap allocations.
 func (g *EndGenerator) GenerateIntoBuffers(p geom.ChunkPos, blocks []uint16, biomes []uint16) {
-	secs := g.sections
-	if n := int32(len(blocks) / world.Volume); n < secs {
-		secs = n
-	}
-	if n := int32(len(biomes) / 64); n < secs {
-		secs = n
-	}
-	if secs <= 0 {
+	secs := int(g.sections)
+	if len(blocks) < secs*world.Volume || len(biomes) < secs*64 {
 		return
 	}
 
-	biome := g.biomeAt(p)
-
+	biome := g.BiomeAt(p.X*16+8, p.Z*16+8)
 	s := g.pool.Get().(*endScratch)
-	var noise [256]float64
+	minY, maxY, hasStone := g.computeColumns(p, s)
+	air := g.cfg.Blocks.Air
 
-	for i := int32(0); i < secs; i++ {
-		g.fillSection(p, i+1, biome,
-			blocks[i*world.Volume:(i+1)*world.Volume],
-			biomes[i*64:(i+1)*64],
-			noise[:])
+	for secIdx := int32(1); secIdx <= int32(secs); secIdx++ {
+		off := int(secIdx-1) * world.Volume
+		seg := blocks[off : off+world.Volume]
+		yBase := g.cfg.MinY + (secIdx-1)*16
+		if !hasStone || yBase+15 < minY || yBase > maxY {
+			if air == 0 {
+				clear(seg)
+			} else {
+				for i := range seg {
+					seg[i] = air
+				}
+			}
+		} else {
+			g.fillSection(secIdx, s, seg)
+		}
+
+		boff := int(secIdx-1) * 64
+		for i := 0; i < 64; i++ {
+			biomes[boff+i] = biome
+		}
 	}
 	g.pool.Put(s)
 }
 
-// Generate produces a fully populated world.Column for chunk p.  Pure void
-// chunks skip every Column.Fill call and only receive biome data.
-func (g *EndGenerator) Generate(
-	ctx context.Context,
-	d *world.Dimension,
-	p geom.ChunkPos,
-) (*world.Column, []*nbt.Compound, error) {
+// Generate produces a fully populated End world.Column.
+func (g *EndGenerator) Generate(ctx context.Context, d *world.Dimension, p geom.ChunkPos) (*world.Column, []*nbt.Compound, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, nil, err
 	}
 	if d == nil {
 		return nil, nil, errors.New("worldgen: nil dimension")
 	}
-	if d.MinY != g.cfg.MinY {
-		return nil, nil, errors.New("worldgen: end MinY mismatch")
-	}
-	if d.Height() != g.cfg.Height {
-		return nil, nil, errors.New("worldgen: end height mismatch")
+	if d.MinY != g.cfg.MinY || d.Height() != g.cfg.Height {
+		return nil, nil, errors.New("worldgen: end dimension bounds mismatch")
 	}
 
 	col := d.NewColumn(p)
@@ -842,47 +816,38 @@ func (g *EndGenerator) Generate(
 		return nil, nil, errors.New("worldgen: nil column")
 	}
 
-	biome := g.biomeAt(p)
-	terrain := g.chunkMaxIslandHeight(p)
-
+	biome := g.BiomeAt(p.X*16+8, p.Z*16+8)
 	s := g.pool.Get().(*endScratch)
-	var noise [256]float64
-
-	secs := d.Sections
-	if secs > maxSections {
-		secs = maxSections
+	minY, maxY, hasStone := g.computeColumns(p, s)
+	for i := range s.secBiomes {
+		s.secBiomes[i] = biome
 	}
 
-	if terrain <= 0 {
-		// Pure void chunk: biomes only, no section fills at all.
-		for i := int32(1); i <= secs; i++ {
-			for j := range s.biomes[i-1] {
-				s.biomes[i-1][j] = biome
+	airIsZero := g.cfg.Blocks.Air == 0
+	for secIdx := int32(1); secIdx <= d.Sections; secIdx++ {
+		yBase := g.cfg.MinY + (secIdx-1)*16
+		emptySec := !hasStone || yBase+15 < minY || yBase > maxY
+		if !(airIsZero && emptySec) {
+			if emptySec {
+				for i := range s.cells {
+					s.cells[i] = g.cfg.Blocks.Air
+				}
+			} else {
+				g.fillSection(secIdx, s, s.cells[:])
 			}
-			if err := col.FillBiomes(int(i), s.biomes[i-1][:]); err != nil {
+			if err := col.Fill(int(secIdx), &s.cells); err != nil {
 				col.Release()
 				g.pool.Put(s)
 				return nil, nil, err
 			}
 		}
-		col.BuildHeights()
-		g.pool.Put(s)
-		return col, nil, nil
+		if err := fillColumnBiomes(col, int(secIdx), s.secBiomes[:], &s.secBiomes4096); err != nil {
+			col.Release()
+			g.pool.Put(s)
+			return nil, nil, err
+		}
 	}
 
-	for i := int32(1); i <= secs; i++ {
-		g.fillSection(p, i, biome, s.blocks[i-1][:], s.biomes[i-1][:], noise[:])
-		if err := col.Fill(int(i), &s.blocks[i-1]); err != nil {
-			col.Release()
-			g.pool.Put(s)
-			return nil, nil, err
-		}
-		if err := col.FillBiomes(int(i), s.biomes[i-1][:]); err != nil {
-			col.Release()
-			g.pool.Put(s)
-			return nil, nil, err
-		}
-	}
 	col.BuildHeights()
 	g.pool.Put(s)
 	return col, nil, nil
