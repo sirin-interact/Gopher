@@ -17,9 +17,11 @@ import (
 const (
 	traderPace      = 0.35
 	traderFlees     = 0.5
-	traderFears     = 8  // blocks to its enemies
+	traderFearsUp   = 3  // blocks between it and an enemy above or below
 	traderNear      = 2  // blocks from the place it goes to
 	traderBeside    = 8  // blocks to the side of a home that is out of its reach above or below the ground
+	traderSide      = 16 // blocks along each axis to where it runs from somebody, or walks on its way home
+	traderUp        = 7
 	traderWaits     = 5  // looks for a way that gets it nearer in every so many turns, one is two ticks
 	traderDrinksFor = 32 // ticks
 	traderQuiet     = 9  // of them before the first gulp
@@ -36,12 +38,36 @@ type Trader struct {
 	Goal   *geom.BlockPos // where it wants to be; nil for anywhere
 	Home   geom.BlockPos  // around which it stays
 
-	reach int32 // blocks from there, less than 0 for any
-	sips  int32 // ticks that it still drinks
-	again bool  // it drinks the same once more after that
+	reach  int32 // blocks from there, less than 0 for any
+	sips   int32 // ticks that it still drinks
+	again  bool  // it drinks the same once more after that
+	astray bool  // it looks for a place on its way home
 }
 
-func wanderingTrader(enemies *[]registry.ID) *species {
+// traderEnemies are those whom a trader runs away from, and from how many blocks away.
+type traderEnemies struct {
+	kinds []registry.ID
+	reach map[registry.ID]float64
+	most  float64
+}
+
+func (x *traderEnemies) read(s *Entities) {
+	x.reach = map[registry.ID]float64{}
+	x.kinds = s.typesOf(func(id registry.ID, kind *registry.EntityType) bool {
+		for _, foe := range []struct {
+			class string
+			reach float64
+		}{{"Zombie", 8}, {"Vindicator", 8}, {"Vex", 8}, {"Zoglin", 10}, {"Evoker", 12}, {"Illusioner", 12}, {"Pillager", 15}} {
+			if kind.Is(foe.class) {
+				x.reach[id], x.most = foe.reach, max(x.most, foe.reach)
+				return true
+			}
+		}
+		return false
+	})
+}
+
+func wanderingTrader(enemies *traderEnemies) *species {
 	return &species{
 		goals: []goal{
 			staysAfloat(0), traderDrinks(0), trades(1), traderShuns(1, enemies), panics(1, traderFlees), traderGoes(2), traderReturns(3), stroll(8, traderPace), watches(9, 3), traderWatches(10, 8),
@@ -66,10 +92,8 @@ func (x *Trader) load(s *Entities, _ *entity.Entity, c *nbt.Compound) {
 	if at, ok := v.([]int32); ok && len(at) == 3 {
 		x.Goal = &geom.BlockPos{X: at[0], Y: at[1], Z: at[2]}
 	}
-	x.reach = -1
-	if at, ok := skySpot(c, "home_pos"); ok {
-		x.Home, x.reach = at, number(c, "home_radius", -1)
-	}
+	x.Home, _ = skySpot(c, "home_pos")
+	x.reach = number(c, "home_radius", -1)
 	if saved, ok := c.Compound("Offers"); ok {
 		x.Trader.Offers, x.unread = s.ReadOffers(saved)
 		x.stocked = true
@@ -234,15 +258,42 @@ func traderLowers(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 }
 
 // traderShuns keeps a trader away from its enemies.
-func traderShuns(rank int8, enemies *[]registry.ID) goal {
+func traderShuns(rank int8, enemies *traderEnemies) goal {
 	return goal{name: "avoid_entity", rank: rank, uses: walks, begin: func(t *thought) bool {
-		o := t.closestOf(*enemies, traderFears, 3, func(_ *entity.Entity, m *Mob) bool { return !m.harmless() })
+		o := t.closestOf(enemies.kinds, enemies.most, traderFearsUp, func(o *entity.Entity, m *Mob) bool {
+			far := enemies.reach[o.Type]
+			return !m.harmless() && between(o.Body.Pos, t.b.Pos) <= far*far
+		})
 		if o == nil || !t.mayLook() {
 			return false
 		}
-		to, ok := t.farther(o.Body.Pos)
-		return ok && t.leave(to, traderFlees)
+		from := o.Body.Pos
+		to, ok := t.getaway(traderSide, traderUp, from, false)
+		return ok && between(to, from) >= between(t.b.Pos, from) && t.leave(to, traderFlees)
 	}, stay: walking, end: halts}
+}
+
+// getaway finds a place away from another one. It guesses the height too, so on flat ground there is often none: two of three
+// times, or every other time if it turns those around that lead there.
+func (t *thought) getaway(side, up int32, from geom.Vec3, turns bool) (geom.Vec3, bool) {
+	m, f, here := &t.m.mind, t.w.paths, blockAt(t.b.Pos)
+	for range placeTries {
+		d := geom.BlockPos{X: m.dice.spread(side), Y: m.dice.spread(up), Z: m.dice.spread(side)}
+		if float64(d.X)*(t.b.Pos.X-from.X)+float64(d.Z)*(t.b.Pos.Z-from.Z) < 0 {
+			if !turns {
+				continue
+			}
+			d.X, d.Z = -d.X, -d.Z
+		}
+		p := geom.BlockPos{X: here.X + d.X, Y: here.Y + d.Y, Z: here.Z + d.Z}
+		if t.heldFrom(p) || !f.Stands(p) || t.m.kind.costs[f.Kind(p)] != 0 {
+			continue
+		}
+		if k := t.m.kind; k.keeps == nil || k.keeps(t.m, middle(p)) {
+			return middle(p), true
+		}
+	}
+	return geom.Vec3{}, false
 }
 
 // traderGoes takes a trader to where it wants to be. It forgets the place there, or when something stops it on its way. Where it
@@ -267,7 +318,7 @@ func traderGoes(rank int8) goal {
 // homely reports whether a place is close enough to the home of a trader. One that is too high or too deep it stays next to.
 func (x *Trader) homely(at geom.Vec3) bool {
 	home, reach := middle(x.Home), float64(x.reach)
-	if reach < 0 {
+	if reach < 0 || x.astray {
 		return true
 	}
 	if math.Abs(at.Y-home.Y) < reach {
@@ -276,18 +327,18 @@ func (x *Trader) homely(at geom.Vec3) bool {
 	return math.Hypot(at.X-home.X, at.Z-home.Z) <= traderBeside
 }
 
-// traderReturns takes a trader home at once after something drove it away.
+// traderReturns takes a trader home at once after something drove it away, from one place roughly in that direction to the next.
 func traderReturns(rank int8) goal {
 	return goal{name: "move_towards_restriction", rank: rank, uses: walks, begin: func(t *thought) bool {
-		x, m := t.m.Nature.(*Trader), &t.m.mind
-		if x.homely(t.b.Pos) {
+		x := t.m.Nature.(*Trader)
+		if x.homely(t.b.Pos) || !t.mayLook() {
 			return false
 		}
-		if m.retry--; m.retry > 0 || !t.mayLook() {
-			return false
-		}
-		m.retry = traderWaits
-		return t.leave(middle(x.Home), traderPace)
+		x.astray = true
+		home := middle(x.Home)
+		to, ok := t.getaway(traderSide, traderUp, geom.Vec3{X: 2*t.b.Pos.X - home.X, Z: 2*t.b.Pos.Z - home.Z}, true)
+		x.astray = false
+		return ok && t.leave(to, traderPace)
 	}, stay: walking, end: halts}
 }
 

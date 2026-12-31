@@ -53,7 +53,7 @@ const (
 )
 
 // llamaFoes are the classes besides illagers that the llamas of a trader spit at.
-var llamaFoes = [...]string{"Zombie", "Husk", "Drowned", "ZombieVillager"}
+var llamaFoes = [...]string{"Zombie", "Husk", "Drowned", "ZombieVillager", "Frostbite"}
 
 func llamaKind(flees float64, wolves *[]registry.ID) *species {
 	k := mountable(animal("llama", 2, 1.25, 1, "minecraft:llama_tempt_items"), &riding{holds: func(*Entities, *Player, *entity.Entity, *Mob) bool { return false }})

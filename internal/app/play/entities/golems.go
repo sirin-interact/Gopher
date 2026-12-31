@@ -7,19 +7,18 @@ import (
 )
 
 func golems() batch {
-	var ironPrey, snowPrey, feared []registry.ID
+	var ironPrey, snowPrey []registry.ID
+	var enemies traderEnemies
 	var land snowGolemLand
 	var boxes copperGolemBoxes
 	return batch{
 		kinds: map[string]*species{
-			"IronGolem": ironGolem(&ironPrey), "SnowGolem": snowGolem(&snowPrey, &land), "CopperGolem": copperGolem(&boxes), "WanderingTrader": wanderingTrader(&feared),
+			"IronGolem": ironGolem(&ironPrey), "SnowGolem": snowGolem(&snowPrey, &land), "CopperGolem": copperGolem(&boxes), "WanderingTrader": wanderingTrader(&enemies),
 		},
 		learns: func(s *Entities) {
 			spared := []string{"Ghast", "SulfurCube", "ZombieNautilus", "CamelHusk", "ZombieHorse"}
 			snowPrey, ironPrey = s.golemPrey(spared), s.golemPrey(append(spared, "Creeper"))
-			feared = s.typesOf(func(_ registry.ID, x *registry.EntityType) bool {
-				return slices.ContainsFunc([]string{"Zombie", "Zoglin", "AbstractIllager", "Ravager", "Vex"}, x.Is) && !x.Is("ZombifiedPiglin")
-			})
+			enemies.read(s)
 			land.read(s)
 			boxes.read(s)
 		},

@@ -1509,7 +1509,7 @@ func TestTraderFears(t *testing.T) {
 		var feared []registry.ID
 		ok := b.kinds[b.Types.ID("minecraft:wandering_trader")] != nil
 		equal(t, "known", ok, true)
-		want := []string{"Drowned", "Evoker", "Frostbite", "Husk", "Illusioner", "Pillager", "Ravager", "Vex", "Vindicator", "Zoglin", "Zombie", "ZombieVillager"}
+		want := []string{"Drowned", "Evoker", "Frostbite", "Husk", "Illusioner", "Pillager", "Vex", "Vindicator", "Zoglin", "Zombie", "ZombieVillager", "ZombifiedPiglin"}
 		e, m := b.put("wandering_trader", 0.5, 64, 0.5)
 		shuns := m.kind.goals[slices.IndexFunc(m.kind.goals, func(g goal) bool { return g.rank == 1 && g.uses == walks })]
 		for k := range b.data.Entities {
@@ -1519,7 +1519,7 @@ func TestTraderFears(t *testing.T) {
 			o := b.newMob(registry.ID(k), geom.Vec3{X: 3.5, Y: 64, Z: 0.5})
 			b.enter(o, b.level)
 			b.until("it had a chance", 20, func() bool { return e.Body.OnGround })
-			for range 5 {
+			for range 100 {
 				if m.mind.way, m.mind.at = nil, 0; b.begins(e, m, &shuns) {
 					feared = append(feared, registry.ID(k))
 					break
@@ -1603,8 +1603,16 @@ func TestTraderStaysAroundItsHome(t *testing.T) {
 		}
 		e, m := b.put("wandering_trader", 30.5, 64, 0.5)
 		m.Nature.(*Trader).Home, m.Nature.(*Trader).reach = geom.BlockPos{Y: 64}, 16
-		if n := b.until("it is home again", 400, func() bool { return e.Body.Pos.X <= 16.5 }); n < 90 || n > 190 {
-			t.Errorf("it comes home from 30 blocks away in %d ticks", n)
+		walks, went := 0, false
+		n := b.until("it is home again", 1200, func() bool {
+			if m.mind.at < len(m.mind.way) != went {
+				went = !went
+				walks += int(switched(went))
+			}
+			return e.Body.Pos.X <= 16.5
+		})
+		if n < 90 || n > 600 || walks < 2 {
+			t.Errorf("it comes home from 30 blocks away in %d ticks and %d walks", n, walks)
 		}
 	})
 }
