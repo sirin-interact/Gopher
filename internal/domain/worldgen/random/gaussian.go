@@ -27,7 +27,7 @@ func nextGaussian[T Source](r T, g *gaussian) float64 {
 		}
 	}
 
-	m := math.Sqrt(-2 * math.Log(s) / s)
+	m := math.Sqrt(-2 * Log(s) / s)
 	g.value = float64(v * m)
 	g.ok = true
 	return float64(u * m)

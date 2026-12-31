@@ -333,7 +333,7 @@ func Range(r Source, lo, hi int32) int32 {
 
 // Triangle returns a value drawn around mean by two uniform draws.
 func Triangle(r Source, mean, spread float64) float64 {
-	return mean + spread*(r.Double()-r.Double())
+	return mean + float64(spread*(r.Double()-r.Double()))
 }
 
 // Shuffle permutes s in place.
