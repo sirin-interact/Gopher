@@ -78,7 +78,7 @@ func newKinds() map[string]*species {
 	pig := animal("pig", 1.25, 1.2, 1.1, "minecraft:pig_food")
 	pig.loud = 1
 
-	zombie := monster("zombie", []goal{strikesBack(1, true), huntsPlayers(2, nil), remembers(hunts(3, "AbstractVillager", fierce))}, []goal{swipes(3, nil, strikePause), stroll(7, 1)})
+	zombie := monster("zombie", []goal{strikesBack(1, true), huntsPlayers(2, nil), remembers(hunts(3, "AbstractVillager", fierce))}, []goal{swipes(3, lanceless, strikePause), charges(3, true), stroll(7, 1)})
 	zombie.gills, zombie.burns, zombie.hit, zombie.hurry = true, true, kindles, babySpeed
 
 	skeleton := monster("skeleton", []goal{strikesBack(1, false), huntsPlayers(2, nil)}, []goal{

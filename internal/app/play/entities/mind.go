@@ -486,6 +486,15 @@ func (t *thought) walker() *path.Walker {
 // inset is how far the middle of a being is from the corner of the blocks it takes up.
 func (t *thought) inset() float64 { return float64(int32(t.legs().Size.Width+1)) / 2 }
 
+// leeway is how close to the middle of a block a being has to come before it goes on to the next one.
+func (t *thought) leeway() float64 {
+	half := float64(t.legs().Size.Width) / 2
+	if half > 0.375 {
+		return half
+	}
+	return 0.75 - half
+}
+
 // walk looks for a way to a place and starts to follow it. It returns whether the way gets there. Whoever calls it has asked mayLook.
 func (t *thought) walk(to geom.Vec3, pace float64, reach int32) bool {
 	looked := t.looked
@@ -620,10 +629,7 @@ func (t *thought) follow() {
 		return
 	}
 	next, inset := m.way[m.at], t.inset()
-	near := 0.75 - float64(b.Size.Width)/2
-	if b.Size.Width > 0.75 {
-		near = float64(b.Size.Width) / 2
-	}
+	near := t.leeway()
 	center := func(p geom.BlockPos) geom.Vec3 {
 		return geom.Vec3{X: float64(p.X) + inset, Y: float64(p.Y), Z: float64(p.Z) + inset}
 	}
