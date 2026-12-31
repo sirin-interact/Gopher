@@ -75,30 +75,51 @@ func (p *Patch) Lookup(t registry.ID) (data any, set, removed bool) {
 
 // with returns a patch that sets t, or that no longer mentions t when data is nil.
 func (p *Patch) with(t registry.ID, data any, removed bool) *Patch {
+	room := 0
+	if data != nil {
+		room = 1
+	}
+	next := p.copied(room)
+	next.change(t, data, removed)
+	return next.settled()
+}
+
+// copied returns a patch of its own that has room for more components, so that several changes need only one copy.
+func (p *Patch) copied(room int) *Patch {
 	next := &Patch{}
 	if p != nil {
-		next.Set = make([]Value, 0, len(p.Set)+1)
-		for _, v := range p.Set {
-			if v.Type != t {
-				next.Set = append(next.Set, v)
-			}
-		}
-		for _, id := range p.Removed {
-			if id != t {
-				next.Removed = append(next.Removed, id)
-			}
-		}
+		room += len(p.Set)
 	}
-	if data != nil {
-		at, _ := slices.BinarySearchFunc(next.Set, t, func(v Value, t registry.ID) int { return int(v.Type - t) })
-		next.Set = slices.Insert(next.Set, at, Value{Type: t, Data: data})
+	if room > 0 {
+		next.Set = make([]Value, 0, room)
 	}
-	if removed {
-		at, _ := slices.BinarySearch(next.Removed, t)
-		next.Removed = slices.Insert(next.Removed, at, t)
-	}
-	if next.empty() {
-		return nil
+	if p != nil {
+		next.Set, next.Removed = append(next.Set, p.Set...), slices.Clone(p.Removed)
 	}
 	return next
+}
+
+// change is with for a patch that nobody else has yet.
+func (p *Patch) change(t registry.ID, data any, removed bool) {
+	if t == registry.None { // the version lacks it
+		return
+	}
+	p.Set = slices.DeleteFunc(p.Set, func(v Value) bool { return v.Type == t })
+	p.Removed = slices.DeleteFunc(p.Removed, func(id registry.ID) bool { return id == t })
+	if data != nil {
+		at, _ := slices.BinarySearchFunc(p.Set, t, func(v Value, t registry.ID) int { return int(v.Type - t) })
+		p.Set = slices.Insert(p.Set, at, Value{Type: t, Data: data})
+	}
+	if removed {
+		at, _ := slices.BinarySearch(p.Removed, t)
+		p.Removed = slices.Insert(p.Removed, at, t)
+	}
+}
+
+// settled returns a patch that nothing changes any more, nil when there is nothing in it.
+func (p *Patch) settled() *Patch {
+	if p.empty() {
+		return nil
+	}
+	return p
 }

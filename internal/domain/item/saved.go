@@ -90,7 +90,10 @@ func (c *Catalog) WithSaved(s Stack, components *nbt.Compound) (Stack, error) {
 
 // DecodePatch reads the saved form of a patch. It returns nil when there is nothing in it.
 func (c *Catalog) DecodePatch(components *nbt.Compound) (*Patch, error) {
-	var p *Patch
+	if components.Len() == 0 {
+		return nil, nil
+	}
+	p := (*Patch)(nil).copied(components.Len())
 	for name, v := range components.All() {
 		bare, removed := strings.CutPrefix(name, "!")
 		t := c.ID(componentRegistry, key.Key(Canonical(bare)))
@@ -98,12 +101,12 @@ func (c *Catalog) DecodePatch(components *nbt.Compound) (*Patch, error) {
 			return nil, fmt.Errorf("unknown component %q", bare)
 		}
 		if removed {
-			p = p.with(t, nil, true)
+			p.change(t, nil, true)
 		} else {
-			p = p.with(t, c.Exact(t, v), false)
+			p.change(t, c.Exact(t, v), false)
 		}
 	}
-	return p, nil
+	return p.settled(), nil
 }
 
 // Exact gives data the types and names its component has. Data this package cannot check stays as it is.
