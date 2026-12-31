@@ -2313,7 +2313,6 @@ func (m *Mob) wantsNothing() {
 const foxDozes = 150 // ticks in which a fox that stands falls asleep
 
 func TestFoxesSleep(t *testing.T) {
-	t.Skip("the new habits of pets are on their way")
 	petLabs(t, testSky{}, func(t *testing.T, b *lab) {
 		sky, shade := b.env.Sky.(*testSky), b.shade
 		p, _ := b.join("Anna", 0.5, 64, 40)
@@ -3055,7 +3054,9 @@ func TestFoxesGoToVillagesByNight(t *testing.T) {
 		const foxes, ticks = 12, 6000
 		for i := range foxes {
 			_, m := b.put("fox", x.start, 64, float64(4*i-24)+0.5)
-			m.Stays = true
+			k := *m.kind
+			k.goals = slices.DeleteFunc(slices.Clone(k.goals), func(g goal) bool { return g.name == "fox_seek_shelter" }) // that leads them anywhere
+			m.kind, m.Stays = &k, true
 		}
 		b.pass(ticks)
 		far := 0.0

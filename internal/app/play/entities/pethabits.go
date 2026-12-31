@@ -93,32 +93,38 @@ func outwards(d int32) int32 {
 // --- foxes by day -------------------------------------------------------------------------------------------------------
 
 const (
-	foxNods      = 40 // ticks between two tries to fall asleep
-	foxListens   = 20 // ticks between two looks around while it sleeps
-	foxShadeWait = 100
-	foxShadeSide = 10 // blocks
+	foxNods      = 70  // half ticks that it stands before it sleeps, at most
+	foxBasks     = 100 // half ticks between two runs out of the sun
+	foxShadeSide = 10  // blocks
 	foxShadeUp   = 3
-	foxShadePace = 0.8
+	foxShadePace = 1.25
 )
 
 // foxDay is what a fox remembers from tick to tick about the sun and its sleep.
-type foxDay struct{}
+type foxDay struct {
+	tired bool  // whether dozes is set, which happens anew after each sleep
+	dozes int32 // half ticks until it can sleep
+	basks int32 // half ticks since its last run, less half of the pause
+}
 
 func foxDrowsy(t *thought) bool { return t.w.room.sunny && foxIdles(t) }
 
 // foxSafe reports whether a fox can sleep where it is: by day, where it does not see the sky.
 func foxSafe(t *thought) bool { return foxDrowsy(t) && !t.w.room.Open(blockAt(t.b.Pos)) }
 
-// seeksShade returns where a fox runs to that wants to be out of the sun now.
+// seeksShade returns where a fox runs to that wants to be out of the sun now. Whether the sun shines there, too, it does not look at.
 func (x *foxDay) seeksShade(t *thought) (to geom.Vec3, pace float64, ok bool) {
-	here := blockAt(t.b.Pos)
-	if (t.e.Age+int32(t.e.ID))%foxShadeWait != 0 || !foxDrowsy(t) || !t.w.room.Open(here) || !t.mayLook() {
+	if x.basks++; x.basks <= foxBasks/2 || !t.mayLook() {
 		return to, 0, false
 	}
-	d := &t.m.mind.dice
+	x.basks = -foxBasks / 2
+	here, d := blockAt(t.b.Pos), &t.m.mind.dice
+	if !foxDrowsy(t) || !t.w.room.Open(here) {
+		return to, 0, false
+	}
 	for range placeTries {
 		p := t.w.paths.Ground(geom.BlockPos{X: here.X + d.spread(foxShadeSide), Y: here.Y + d.spread(foxShadeUp), Z: here.Z + d.spread(foxShadeSide)}, 2*foxShadeUp)
-		if t.w.paths.Stands(p) && !t.w.room.Open(p) {
+		if t.w.paths.Stands(p) {
 			return middle(p), foxShadePace, true
 		}
 	}
@@ -127,13 +133,15 @@ func (x *foxDay) seeksShade(t *thought) (to geom.Vec3, pace float64, ok bool) {
 
 // fallsAsleep reports whether a fox sleeps from now on.
 func (x *foxDay) fallsAsleep(t *thought) bool {
-	return foxSafe(t) && (foxOf(t.m).bits&foxSleeps != 0 || (t.e.Age+int32(t.e.ID))%foxNods == 0 && !foxMinds(t))
+	if !x.tired {
+		x.tired, x.dozes = true, t.m.mind.dice.below(foxNods)
+	}
+	x.dozes--
+	return foxSafe(t) && (foxOf(t.m).bits&foxSleeps != 0 || x.dozes < 0 && !t.walking() && !foxMinds(t))
 }
 
 // sleepsOn reports whether a fox that sleeps still does.
-func (x *foxDay) sleepsOn(t *thought) bool {
-	return foxSafe(t) && ((t.e.Age+int32(t.e.ID))%foxListens != 0 || !foxMinds(t))
-}
+func (x *foxDay) sleepsOn(t *thought) bool { return foxSafe(t) && !foxMinds(t) }
 
 // --- foxes and their prey -----------------------------------------------------------------------------------------------
 
