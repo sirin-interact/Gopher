@@ -51,6 +51,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 import java.util.logging.Level;
@@ -125,6 +126,8 @@ public final class Relinker {
     private final boolean hasInternals;
     private final LinkReport report;
     private final Logger logger;
+    /** Kept for all classes of the plugin, because each question about one of them opens the jar. */
+    private final ClassHierarchyResolver hierarchy = new Hierarchy().cached(ConcurrentHashMap::new);
     /** Null when the plugin has the right names. */
     private Translation translation;
     /** Whether the plugin may have names of Spigot. The first scan finds out whether it has any at all. */
@@ -324,7 +327,7 @@ public final class Relinker {
 
     private ClassFile writer() {
         return ClassFile.of(ClassFile.StackMapsOption.STACK_MAPS_WHEN_REQUIRED,
-                ClassFile.ClassHierarchyResolverOption.of(new Hierarchy().cached()));
+                ClassFile.ClassHierarchyResolverOption.of(hierarchy));
     }
 
     /** New stack maps name the common supertype of what meets after a branch, also for types of the plugin itself. */
