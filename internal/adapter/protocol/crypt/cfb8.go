@@ -38,7 +38,7 @@ func newCFB8(key, iv []byte, decrypt bool) (*CFB8, error) {
 	}
 	c := &CFB8{block: block, decrypt: decrypt}
 	copy(c.reg[:], iv)
-	if accelerated && !decrypt {
+	if accelerated {
 		expandKey((*[keySize]byte)(key), &c.keys)
 	}
 	return c, nil
@@ -47,7 +47,11 @@ func newCFB8(key, iv []byte, decrypt bool) (*CFB8, error) {
 // XORKeyStream processes src into dst. The slices must be identical or must not overlap.
 func (c *CFB8) XORKeyStream(dst, src []byte) {
 	dst = dst[:len(src)]
-	if accelerated && !c.decrypt {
+	if accelerated && c.decrypt {
+		c.decryptAtOnce(dst, src)
+		return
+	}
+	if accelerated {
 		for len(src) > 0 {
 			n := min(len(src), maxStep)
 			encrypt1(&c.keys, (*[aes.BlockSize]byte)(c.reg[:]), &dst[0], &src[0], n)
@@ -68,5 +72,44 @@ func (c *CFB8) XORKeyStream(dst, src []byte) {
 		}
 		copy(c.reg[:aes.BlockSize], c.reg[n:])
 		dst, src = dst[n:], src[n:]
+	}
+}
+
+// decryptAtOnce uses that a byte of plain text needs only the sixteen cipher bytes before it, which are all there from the
+// start. So nothing waits for the byte before, and as many AES operations run side by side as the CPU can take.
+func (c *CFB8) decryptAtOnce(dst, src []byte) {
+	n := len(src)
+	if n == 0 {
+		return
+	}
+	// The assembly takes whole blocks whose cipher text follows the sixteen bytes before it. The start of src does not,
+	// and a length may leave a rest, so the first block and that rest pass through a copy.
+	head := n
+	if n >= 2*blockSize {
+		head = blockSize + n%blockSize
+	}
+	var lead [3 * blockSize]byte
+	copy(lead[:], c.reg[:blockSize])
+	copy(lead[blockSize:], src[:head])
+	if n >= blockSize {
+		copy(c.reg[:blockSize], src[n-blockSize:])
+	} else {
+		copy(c.reg[:blockSize], lead[n:])
+	}
+	// From the end, so that with dst == src no cipher text is gone when it is needed.
+	for end := n; end > head; {
+		start := max(head, end-maxStep)
+		c.decryptBlocks(&src[start-blockSize], &dst[start], &src[start], end-start)
+		end = start
+	}
+	c.decryptBlocks(&lead[0], &lead[blockSize], &lead[blockSize], (head+blockSize-1)&^(blockSize-1))
+	copy(dst, lead[blockSize:blockSize+head])
+}
+
+func (c *CFB8) decryptBlocks(win, dst, src *byte, n int) {
+	if vaes {
+		decryptVAES(&c.keys, win, dst, src, n)
+	} else {
+		decryptNI(&c.keys, win, dst, src, n)
 	}
 }
