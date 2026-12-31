@@ -125,38 +125,50 @@ type Placed struct {
 	steps []step
 }
 
-// step turns one place into any number of places, one after the other: what comes later happens for a place before the next is found.
+// step turns one place into any number of places. It calls v.next(i, r, x, y, z) for each: what comes later happens for a place before the
+// next is found.
 type step interface {
-	each(p *visit, r random.Source, x, y, z int32, next func(x, y, z int32))
+	each(v *visit, i int, r random.Source, x, y, z int32)
 }
 
 // visit is one time that a placed feature is put into an area.
 type visit struct {
 	*Area
-	top *Placed // which biomes must have, as they list it
+	placed *Placed
+	top    *Placed // which biomes must have, as they list it
+	done   bool
+}
+
+// next goes on with a place, at the step i or with the feature after the last one.
+func (v *visit) next(i int, r random.Source, x, y, z int32) {
+	if i < len(v.placed.steps) {
+		v.placed.steps[i].each(v, i+1, r, x, y, z)
+	} else if v.placed.Feature.Place(v.Area, r, x, y, z) {
+		v.done = true
+	}
 }
 
 // Place finds the places and puts the feature there. It reports whether that worked at any of them.
 func (p *Placed) Place(a *Area, r random.Source, x, y, z int32) bool {
-	return p.place(&visit{Area: a}, r, x, y, z)
+	return p.place(a, nil, r, x, y, z)
 }
 
 // PlaceFor is Place for a feature that a biome lists. It leaves out places in other biomes.
 func (p *Placed) PlaceFor(a *Area, r random.Source, x, y, z int32) bool {
-	return p.place(&visit{Area: a, top: p}, r, x, y, z)
+	return p.place(a, p, r, x, y, z)
 }
 
-func (p *Placed) place(v *visit, r random.Source, x, y, z int32) (done bool) {
-	var from func(i int, x, y, z int32)
-	from = func(i int, x, y, z int32) {
-		if i == len(p.steps) {
-			done = p.Feature.Place(v.Area, r, x, y, z) || done
-			return
-		}
-		p.steps[i].each(v, r, x, y, z, func(x, y, z int32) { from(i+1, x, y, z) })
+func (p *Placed) place(a *Area, top *Placed, r random.Source, x, y, z int32) bool {
+	var v *visit
+	if k := len(a.visits); k > 0 {
+		v, a.visits = a.visits[k-1], a.visits[:k-1]
+	} else {
+		v = &visit{}
 	}
-	from(0, x, y, z)
-	return done
+	*v = visit{Area: a, placed: p, top: top}
+	v.next(0, r, x, y, z)
+	a.visits = append(a.visits, v)
+	return v.done
 }
 
 // step reads one step of a placement.

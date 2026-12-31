@@ -60,6 +60,8 @@ type Area struct {
 	SeaLevel    int32
 	X, Z        int32 // of the chunk in the middle
 	Chunks      [9]*Chunk
+
+	visits []*visit // that nobody uses now
 }
 
 // NewArea puts the chunk in the middle and its neighbours together, by z and x from the lowest.

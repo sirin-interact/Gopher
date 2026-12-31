@@ -149,8 +149,12 @@ func (a anchor) in(area *Area) int32 {
 // anchorKinds are the four forms of an anchor.
 var anchorKinds = [...]string{"absolute", "above_bottom", "below_top", "relative_to_sea_level"}
 
-// readAnchor reads a height of any of the four forms.
+// readAnchor reads a height of any of the four forms, or one that is a number alone.
 func readAnchor(raw json.RawMessage) (anchor, error) {
+	var plain int32
+	if json.Unmarshal(raw, &plain) == nil && string(raw) != "null" {
+		return anchor{value: plain}, nil
+	}
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &fields); err != nil || fields == nil {
 		return anchor{}, fmt.Errorf("%.60s is no anchor", raw)
