@@ -60,6 +60,7 @@ type hooks struct {
 
 	roams  medium
 	cruise float64   // blocks per tick at a pace of 1, for each point of its speed, of those that roam freely
+	wings  *wings    // nil for those that glide at the same speed from the start
 	cube   *cube     // nil for all but cubes that are no slimes
 	drifts bool      // currents carry it although it roams freely
 	strict bool      // in the water it keeps to the places of its way, and swims in its moves hook
@@ -131,6 +132,9 @@ func (t *thought) moves(g gait, d *drift) bool {
 	}
 	t.drift = *d // d itself has to stay off the heap
 	var ok bool
+	if k.wings != nil && k.moves == nil {
+		return t.soar(g)
+	}
 	if k.moves != nil {
 		ok = k.moves(t, g)
 	} else {
@@ -297,6 +301,13 @@ func (s *Entities) poses(e *entity.Entity, m *Mob, pose uint8) {
 // mark sets a metadata field that not every version has.
 func (s *Entities) mark(e *entity.Entity, class, field string, v any) {
 	e.Set(s.Types.Of(e.Type, class, field), v)
+}
+
+// hint is mark for a field that clients know without being told while it is as usual.
+func (s *Entities) hint(e *entity.Entity, class, field string, v, usual any) {
+	if slot := s.Types.Of(e.Type, class, field); int(slot) < len(e.Meta) && (v != usual || e.Meta[slot] != nil) {
+		e.Set(slot, v)
+	}
 }
 
 // emit shows an event of the game that not every version has.

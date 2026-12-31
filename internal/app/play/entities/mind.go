@@ -243,6 +243,9 @@ const (
 func (t *thought) steer() {
 	m, b, w := t.m, t.b, &t.m.mind.want
 	speed := float32(w.pace * m.power(&t.w.s.known).speed)
+	if m.kind.wings != nil {
+		speed = t.wingbeat()
+	}
 	switch {
 	case w.sideways:
 		w.sideways = false
@@ -263,7 +266,12 @@ func (t *thought) steer() {
 		}
 		b.Rot.Yaw = turned(geom.Rot{Yaw: towards(b.Rot.Yaw, yawTo(d), sharpestTurn)}).Yaw
 		t.gait.ahead, t.gait.pace = float64(speed), speed
-		if !(m.kind.strict && t.free()) && t.blocked(d) {
+		if t.gait.heads = true; m.kind.wings != nil {
+			// Never level: at the right height it sinks.
+			if t.gait.rise = float64(speed); d.Y <= 0 {
+				t.gait.rise = -t.gait.rise
+			}
+		} else if !(m.kind.strict && t.free()) && t.blocked(d) {
 			t.gait.jump, w.hopping = true, true
 		}
 	}
@@ -561,7 +569,7 @@ func (t *thought) follow() {
 	at, mid, here := center(next), middle(next), blockAt(b.Pos)
 	falls := !t.free() && !b.OnGround && t.m.fluids.Water <= 0 && t.m.fluids.Lava <= 0 && b.Pos.Y > at.Y && here.X == next.X && here.Z == next.Z // it is past what is below it
 	// The middle of the block counts, also for those who are so wide that they aim at its corner.
-	if falls || math.Abs(b.Pos.X-mid.X) < near && math.Abs(b.Pos.Z-mid.Z) < near && math.Abs(b.Pos.Y-at.Y) < 1 {
+	if falls || math.Abs(b.Pos.X-mid.X) < near && math.Abs(b.Pos.Z-mid.Z) < near && math.Abs(b.Pos.Y-at.Y) < 1 || t.m.kind.wings != nil && t.skips() {
 		if m.at++; !t.walking() {
 			return
 		}

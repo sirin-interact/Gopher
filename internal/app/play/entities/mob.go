@@ -61,14 +61,17 @@ type Mob struct {
 
 // powers are the attributes that every tick needs, for one state of all attributes.
 type powers struct {
-	known                       bool
-	rev                         uint32
-	gravity, step, speed, sight float64
+	known                                 bool
+	rev                                   uint32
+	gravity, step, speed, sight, airspeed float64
 }
 
 func (m *Mob) power(k *known) *powers {
 	if p := &m.powers; !p.known || p.rev != m.rev {
-		*p = powers{true, m.rev, m.Value(k.gravity), m.Value(k.stepHeight), m.Value(k.speed), m.Value(k.followRange)}
+		*p = powers{true, m.rev, m.Value(k.gravity), m.Value(k.stepHeight), m.Value(k.speed), m.Value(k.followRange), 0}
+		if k.airspeed != registry.None {
+			p.airspeed = m.Value(k.airspeed)
+		}
 	}
 	return &m.powers
 }
@@ -734,7 +737,18 @@ func (t *thought) crowd() {
 			if t.w.s.hears&Clashes != 0 {
 				t.plan(deed{do: clashes, other: o.ID, n: float32(strength)})
 			} else {
-				t.b.Vel = plus(t.b.Vel, apart(t.b.Pos, o.Body.Pos, strength))
+				at, to := t.b.Pos, o.Body.Pos
+				if m != nil { // o has not moved yet: they push each other once after the first of them has moved, and once after both
+					strength /= 2
+					at = t.e.Body.Pos
+					t.b.Vel = plus(t.b.Vel, apart(at, to, strength))
+					if t.e.ID < o.ID && !t.m.Still {
+						at = plus(at, t.e.Body.Vel)
+					} else if t.e.ID > o.ID && !m.Still {
+						to = plus(to, o.Body.Vel)
+					}
+				}
+				t.b.Vel = plus(t.b.Vel, apart(at, to, strength))
 			}
 		}
 		return others < max(most, pushed)

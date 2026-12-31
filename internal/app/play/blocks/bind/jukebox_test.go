@@ -18,6 +18,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
 func (s *shop) startOf(song key.Key) string {
@@ -25,6 +26,27 @@ func (s *shop) startOf(song key.Key) string {
 }
 
 func (s *shop) startOf13() string { return s.startOf("minecraft:13") }
+
+func TestAllaysDanceToDiscs(t *testing.T) {
+	eachWorkshop(t, func(t *testing.T, s *shop) {
+		allay := s.d.ID("minecraft:entity_type", "minecraft:allay")
+		if allay == registry.None {
+			t.Skip("no allays")
+		}
+		s.put(at, "jukebox")
+		e := s.ents.Spawn(s.level, allay, geom.Vec3{X: float64(at.X) + 2.5, Y: float64(at.Y), Z: float64(at.Z) + 0.5}, "COMMAND")
+		dances := func() bool { on, _ := e.Meta[s.ents.Types.Of(e.Type, "Allay", "DATA_DANCING")].(bool); return on }
+		s.ticks(30)
+		if dances() {
+			t.Error("dances without a disc")
+		}
+		s.hold("music_disc_13")
+		s.click(at)
+		if s.ticks(25); !dances() {
+			t.Error("does not dance to a disc")
+		}
+	})
+}
 
 func TestJukeboxPlays(t *testing.T) {
 	eachWorkshop(t, func(t *testing.T, s *shop) {

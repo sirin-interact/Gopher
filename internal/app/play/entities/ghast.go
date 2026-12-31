@@ -43,12 +43,17 @@ func ghastKind() *species {
 // Ghast is what only ghasts have.
 type Ghast struct {
 	Power int8 // of the explosions of its fireballs
+	drifter
 
-	to     geom.Vec3
-	roams  bool // it is on its way there
-	push   int32
 	charge int32 // ticks that it has seen its target, below 0 after a shot
 	open   bool  // its mouth
+}
+
+// drifter gets on by a push now and then.
+type drifter struct {
+	to    geom.Vec3
+	roams bool // it is on its way there
+	push  int32
 }
 
 func (x *Ghast) load(_ *Entities, _ *entity.Entity, c *nbt.Compound) {
@@ -90,7 +95,7 @@ func (t *thought) ghastReaches(o *entity.Entity) bool {
 func ghastFlies(t *thought) {
 	x, o := t.m.Nature.(*Ghast), t.prey()
 	if !t.m.mind.rule.lame() {
-		t.ghastRoams(x)
+		t.ghastRoams(&x.drifter, t.ghastSpot)
 	}
 	look := t.b.Vel
 	if o != nil {
@@ -120,22 +125,27 @@ func ghastFlies(t *thought) {
 	}
 }
 
-// ghastRoams pushes a ghast towards some place around it, until something is in the way.
-func (t *thought) ghastRoams(x *Ghast) {
+// ghastSpot is some place around a ghast.
+func (t *thought) ghastSpot() geom.Vec3 {
+	some := func() float64 { return (t.m.mind.dice.share()*2 - 1) * ghastAround }
+	return plus(t.b.Pos, geom.Vec3{X: some(), Y: some(), Z: some()})
+}
+
+// ghastRoams pushes a ghast towards some place, until something is in the way. Without next it stays with the one it has.
+func (t *thought) ghastRoams(x *drifter, next func() geom.Vec3) {
 	m, b := &t.m.mind, t.b
 	if x.push--; x.push > 0 {
 		return
 	}
 	x.push = ghastPushes + m.dice.below(ghastVary)
 	sees := float64(ghastNear)
-	if !x.roams || between(x.to, b.Pos) < 1 {
-		some := func() float64 { return (m.dice.share()*2 - 1) * ghastAround }
-		x.to, sees = plus(b.Pos, geom.Vec3{X: some(), Y: some(), Z: some()}), math.Inf(1)
+	if next != nil && (!x.roams || between(x.to, b.Pos) < 1) {
+		x.to, sees = next(), math.Inf(1)
 	}
 	d := geom.Vec3{X: x.to.X - b.Pos.X, Y: x.to.Y - b.Pos.Y, Z: x.to.Z - b.Pos.Z}
 	n := math.Sqrt(squared(d))
 	if x.roams = n > tiny && t.ghastMay(d, n, sees); x.roams {
-		push := ghastPush * t.w.s.airspeed(t.m) / n
+		push := ghastPush * t.m.power(&t.w.s.known).airspeed / n
 		b.Vel = plus(b.Vel, overlay(d, push, push, push))
 	}
 }

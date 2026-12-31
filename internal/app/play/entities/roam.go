@@ -1,6 +1,7 @@
 package entities
 
 import (
+	"cmp"
 	"math"
 
 	"github.com/sirin-interact/gopher/internal/domain/entity"
@@ -56,11 +57,15 @@ func (t *thought) glide(to geom.Vec3, pace float64, reach int32) bool {
 	m.way, m.at, m.pace, m.heels = m.way[:0], 0, pace, false
 	m.origin, m.from, m.slow, m.goal, m.toll, t.looked = b.Pos, blockAt(b.Pos), 0, to, 0, true
 	if !k.strict && (b.Size.Width > bulky || k.roams == passes || t.straight(to)) {
-		m.way = append(m.way, goal)
+		if k.wings != nil && b.Size.Width <= bulky {
+			t.line(goal)
+		} else {
+			m.way = append(m.way, goal)
+		}
 		return true
 	}
 	who, f, limit := t.walker(), t.w.paths, t.sight()
-	who.Free, who.Dives, who.Surfaces = true, k.slack, k.airy
+	who.Free, who.Slants, who.Dives, who.Surfaces = true, k.wings != nil, k.slack, k.airy
 	if k.roams != flies {
 		who.Costs = &path.Wet
 	}
@@ -69,6 +74,13 @@ func (t *thought) glide(to geom.Vec3, pace float64, reach int32) bool {
 		above = 0.5
 	}
 	from := blockAt(geom.Vec3{X: b.Pos.X - inset, Y: b.Pos.Y + above, Z: b.Pos.Z - inset})
+	if k.wings != nil {
+		if f.Kind(from) == path.Water {
+			from = f.Surface(from)
+			from.Y++ // it cannot fly on before it is out of the water
+		}
+		m.way = append(m.way, from)
+	}
 	before := f.Looked
 	var found bool
 	m.way, found = f.Find(m.way, who, from, goal, reach, float32(limit), min(max(int(limit*visitsPerBlock), fewVisits), mostVisits))
@@ -117,14 +129,13 @@ func (t *thought) openSpot(side, up int32, away *geom.Vec3) (best geom.Vec3, fou
 	return best, found
 }
 
-// airspeed is a speed that no potion changes.
-func (s *Entities) airspeed(m *Mob) float64 {
-	return m.Value(s.data.ID("minecraft:attribute", "minecraft:flying_speed"))
-}
-
 // headway returns the blocks per tick that a being is expected to get on with. Legs push with their speed, and by it.
 func (t *thought) headway() float64 {
 	pace := t.m.mind.pace * t.m.power(&t.w.s.known).speed
+	if w := t.m.kind.wings; w != nil {
+		pace = t.m.mind.pace * t.m.power(&t.w.s.known).airspeed
+		return pace * cmp.Or(w.push, pace) / (1 - float64(legDrag))
+	}
 	if t.free() {
 		return pace * t.m.kind.cruise
 	}
