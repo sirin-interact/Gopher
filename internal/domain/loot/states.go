@@ -101,23 +101,32 @@ func (p *parser) copied(to registry.State) stateSource {
 }
 
 func (p *parser) weightedStates(n datafile.Node) stateSource {
-	var list []registry.State
+	pick := byWeight(n, "entries", p.oneState)
+	if pick == nil {
+		return nowhere
+	}
+	return func(r enchant.Rand, _ World, _ geom.BlockPos) (registry.State, bool) { return pick(r), true }
+}
+
+// byWeight reads a list of things and their weights. It returns what draws one of them, or nil when none has a weight.
+func byWeight[T any](n datafile.Node, field string, read func(datafile.Node) T) func(enchant.Rand) T {
+	var list []T
 	var weights []int
 	total := 0
-	for _, one := range n.Field("entries").List() {
+	for _, one := range n.Field(field).List() {
 		weight := int(max(one.Field("weight").IntOr(1), 0))
-		list, weights, total = append(list, p.oneState(one.Field("data"))), append(weights, weight), total+weight
+		list, weights, total = append(list, read(one.Field("data"))), append(weights, weight), total+weight
 	}
 	if total == 0 {
 		n.Failf("want something with a weight")
-		return nowhere
+		return nil
 	}
-	return func(r enchant.Rand, _ World, _ geom.BlockPos) (registry.State, bool) {
+	return func(r enchant.Rand) T {
 		i := 0
 		for at := r.IntN(total); at >= weights[i]; i++ {
 			at -= weights[i]
 		}
-		return list[i], true
+		return list[i]
 	}
 }
 
@@ -213,24 +222,11 @@ func (p *parser) rolled(n datafile.Node) func(enchant.Rand) int32 {
 		low, high = n.Field("min"), n.Field("max")
 	}
 	if kind == "minecraft:weighted_list" {
-		var list []func(enchant.Rand) int32
-		var weights []int
-		total := 0
-		for _, one := range n.Field("distribution").List() {
-			weight := int(max(one.Field("weight").IntOr(1), 0))
-			list, weights, total = append(list, p.rolled(one.Field("data"))), append(weights, weight), total+weight
-		}
-		if total == 0 {
-			n.Failf("want something with a weight")
+		pick := byWeight(n, "distribution", p.rolled)
+		if pick == nil {
 			return func(enchant.Rand) int32 { return 0 }
 		}
-		return func(r enchant.Rand) int32 {
-			i := 0
-			for at := r.IntN(total); at >= weights[i]; i++ {
-				at -= weights[i]
-			}
-			return list[i](r)
-		}
+		return func(r enchant.Rand) int32 { return pick(r)(r) }
 	}
 	a, b := low.Int(), high.Int()
 	if b < a {

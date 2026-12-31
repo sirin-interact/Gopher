@@ -19,10 +19,7 @@ const Registry key.Key = "minecraft:enchantment"
 const MaxLevel = 255
 
 // Rand is a source of random numbers.
-type Rand interface {
-	IntN(n int) int
-	Float32() float32
-}
+type Rand = registry.Random
 
 // Cost is a level range that grows with the level of the enchantment.
 type Cost struct{ Base, PerLevel int32 }
