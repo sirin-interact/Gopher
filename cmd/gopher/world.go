@@ -83,26 +83,23 @@ func dimensionsOf(d *registry.Data, kind key.Key, settings string, warnf func(st
 func addedDimensions(d *registry.Data, logger log.Logger) *nbt.Compound {
 	found := nbt.NewCompound()
 	for _, path := range d.Dir("data/") {
-		space, rest, _ := strings.Cut(strings.TrimPrefix(path, "data/"), "/")
-		name, ours := strings.CutPrefix(rest, "dimension/")
-		name, isJSON := strings.CutSuffix(name, ".json")
-		if !ours || !isJSON {
+		name, ok := registry.NameOf(path, "dimension", ".json")
+		if !ok {
 			continue
 		}
 		file, _ := d.File(path)
 		v, err := versionpack.NBT(file)
 		if entry, ok := v.(*nbt.Compound); err == nil && ok && entry.Has("type") && entry.Has("generator") {
-			found.Put(space+":"+name, entry)
+			found.Put(string(name), entry)
 			continue
 		}
-		logger.Errorf("The dimension %s:%s of a datapack stays closed, because its file has no type and no generator, %v", space, name, err)
+		logger.Errorf("The dimension %s of a datapack stays closed, because its file has no type and no generator, %v", name, err)
 	}
 	return found
 }
 
 func presetOf(d *registry.Data, kind key.Key) (*nbt.Compound, error) {
-	space, path, _ := strings.Cut(string(kind), ":")
-	name := "data/" + space + "/worldgen/world_preset/" + path + ".json"
+	name := registry.PathOf("worldgen/world_preset", kind, ".json")
 	file, ok := d.File(name)
 	if !ok {
 		return nil, fmt.Errorf("there is no file %s", name)

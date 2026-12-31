@@ -94,7 +94,7 @@ func usual(protocol int32) map[key.Key]trait {
 
 // Switch reports whether an attribute is only on or off.
 func Switch(protocol int32, name key.Key) bool {
-	return usual(protocol)[full(name)].value.kind == logical
+	return usual(protocol)[key.Named(string(name))].value.kind == logical
 }
 
 const (

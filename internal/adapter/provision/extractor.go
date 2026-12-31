@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/sirin-interact/gopher/internal/adapter/provision/remap"
+	"github.com/sirin-interact/gopher/internal/platform/proc"
 )
 
 //go:generate go run ./compile ../../../bridge/extractor/src/main/java gen
@@ -76,7 +77,7 @@ func extract(ctx context.Context, java Java, classes fs.FS, id string, classPath
 	}
 	command := exec.CommandContext(ctx, java.Path, arguments...)
 	command.Dir = runDir
-	command.Env = javaEnvironment(os.Environ())
+	command.Env = proc.JavaEnvironment(os.Environ())
 	command.Stdout, command.Stderr = log, log
 	command.WaitDelay = 5 * time.Second
 	if err := runJava(command); err != nil {

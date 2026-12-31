@@ -487,7 +487,9 @@ func (s *Entities) voice() float32 { return (s.rand.Float32()-s.rand.Float32())*
 func (s *Entities) cry(e *entity.Entity, damage registry.ID) {
 	s.call(e, "hurt")
 	if m, ok := e.Logic.(*Mob); ok && m.kind != nil {
-		m.mind.quiet = -m.kind.calls
+		if m.mind.quiet = -m.kind.calls; m.kind.cries != nil {
+			m.kind.cries(s, e, m)
+		}
 	}
 	if _, ok := e.Logic.(*Player); ok {
 		name := key.Key("minecraft:entity.player.hurt")
@@ -623,7 +625,7 @@ func (s *Entities) voiceOf(e *entity.Entity, sound string) (name key.Key, volume
 	}
 	name = key.Key("minecraft:entity." + m.kind.voice + "." + sound)
 	if kind, ok := e.Extra.String("sound_variant"); ok {
-		_, kind, _ = strings.Cut(string(canonical(kind)), ":")
+		_, kind, _ = strings.Cut(string(key.Full(kind)), ":")
 		if own := key.Key("minecraft:entity." + m.kind.voice + "_" + kind + "." + sound); s.data.ID(sounds, own) != registry.None {
 			name = own
 		}

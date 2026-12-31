@@ -358,6 +358,9 @@ func (s *Service) agePassed() {
 }
 
 // Forced lists the chunks that Force keeps.
+// IsForced reports whether Force keeps the chunk loaded.
+func (s *Service) IsForced(l *tick.Level, at geom.ChunkPos) bool { return s.of(l).forced[at] != nil }
+
 func (s *Service) Forced(l *tick.Level) []geom.ChunkPos {
 	return slices.Collect(maps.Keys(s.of(l).forced))
 }

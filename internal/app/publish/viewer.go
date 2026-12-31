@@ -247,7 +247,7 @@ func (v *Viewer) follow() {
 	if v.level == nil {
 		return
 	}
-	old, to, idle := v.area, area{chunkOf(v.body.Body.Pos), v.view}, v.idle
+	old, to, idle := v.area, area{v.body.Body.Pos.Chunk(), v.view}, v.idle
 	v.idle = v.spectator && v.p.explores != nil && !v.p.explores(v.level.Level)
 	if to == old && v.centered {
 		if v.idle != idle {

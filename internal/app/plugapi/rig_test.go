@@ -330,11 +330,11 @@ func (m *masonry) SetSaved(_ *tick.Level, at geom.BlockPos, data *nbt.Compound) 
 	return true
 }
 
-func (m *masonry) Break(l *tick.Level, at geom.BlockPos, _ item.Stack) bool {
+func (m *masonry) Break(l *tick.Level, at geom.BlockPos, _ item.Stack, _ bool) bool {
 	return m.Set(l, at, 0, true)
 }
 
-func (m *masonry) Drops(l *tick.Level, at geom.BlockPos, _ item.Stack, _ *entity.Entity) []item.Stack {
+func (m *masonry) Drops(l *tick.Level, at geom.BlockPos, _ item.Stack, _ bool, _ *entity.Entity) []item.Stack {
 	if s, _ := l.Blocks.Get(at); s == 0 {
 		return nil
 	}
@@ -499,6 +499,14 @@ func (x *ether) SetMode(p cmds.Player, mode uint8) bool {
 }
 func (x *ether) Rules() []cmds.Rule {
 	return []cmds.Rule{{Name: "minecraft:pvp", Switch: true, Max: 1}, {Name: "minecraft:respawn_radius", Max: 100}}
+}
+func (x *ether) Find(name key.Key) (cmds.Rule, bool) {
+	for _, r := range x.Rules() {
+		if r.Name == name {
+			return r, true
+		}
+	}
+	return cmds.Rule{}, false
 }
 func (x *ether) Rule(_ *tick.Level, name key.Key) int32               { return x.rules[name] }
 func (x *ether) SetRule(_ *tick.Level, name key.Key, v int32)         { x.rules[name] = v }
@@ -734,7 +742,7 @@ func newRig(t testing.TB) *rig {
 				return port.Profile{ID: idFor(who), Name: who}, true
 			}
 			known := port.Profile{ID: idFor("Alex"), Name: "Alex"}
-			return known, strings.EqualFold(who, known.Name) || who == dashed(known.ID)
+			return known, strings.EqualFold(who, known.Name) || who == entity.UUID(known.ID).String()
 		},
 		Properties: func() Properties { return r.properties },
 		Enforce:    func(on bool) { r.properties.EnforceWhitelist = on },

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
 
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/item/enchant"
@@ -41,6 +40,11 @@ type Cooking struct {
 	Result     item.Stack
 	Experience float32
 	Ticks      int32
+}
+
+// inputs returns the items that may be cooked, whatever their components are.
+func (r *Cooking) inputs() Ingredient {
+	return union([]Ingredient{(&Choice{Items: r.Input, Exact: r.Exact}).all()})
 }
 
 // Cutting is one choice of a stonecutter.
@@ -121,7 +125,7 @@ func Load(c *item.Catalog, enchantments *enchant.Table) (*Book, error) {
 	}
 	var problems []error
 	for _, path := range c.Data.List("data/") {
-		name, ok := recipeName(path)
+		name, ok := registry.NameOf(path, "recipe", ".json")
 		if !ok {
 			continue
 		}
@@ -133,15 +137,6 @@ func Load(c *item.Catalog, enchantments *enchant.Table) (*Book, error) {
 	b.index()
 	b.addBrewing()
 	return b, errors.Join(problems...)
-}
-
-// recipeName turns data/minecraft/recipe/brewing/x.json into minecraft:brewing/x.
-func recipeName(path string) (key.Key, bool) {
-	rest, ok := strings.CutPrefix(path, "data/")
-	namespace, rest, found := strings.Cut(rest, "/")
-	name, isRecipe := strings.CutPrefix(rest, "recipe/")
-	name, isJSON := strings.CutSuffix(name, ".json")
-	return key.Key(namespace + ":" + name), ok && found && isRecipe && isJSON
 }
 
 func (b *Book) index() {
@@ -163,8 +158,7 @@ func (b *Book) indexCooking() {
 		b.cooking[i] = map[registry.ID][]*Cooking{}
 	}
 	for _, o := range b.ovens {
-		all := Choice{Items: o.Input, Exact: o.Exact}
-		for _, id := range union([]Ingredient{all.all()}) {
+		for _, id := range o.inputs() {
 			b.cooking[o.at][id] = append(b.cooking[o.at][id], o.Cooking)
 		}
 	}

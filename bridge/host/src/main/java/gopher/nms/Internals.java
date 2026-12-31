@@ -388,7 +388,8 @@ public final class Internals {
     /** Waits until they are there. Without them, or when they could not be prepared, everything else works as usual. */
     private static boolean areReady() {
         Internals internals = current;
-        return internals != null && internals.hollow.handle((done, failure) -> failure == null).join();
+        return internals != null && (internals.hollow.state() == Future.State.SUCCESS
+                || internals.hollow.handle((done, failure) -> failure == null).join());
     }
 
     static Hollow hollow() {

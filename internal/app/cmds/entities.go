@@ -110,7 +110,7 @@ func (c *Commands) summon(src *Source, line *command.Context) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	c.report(src, "commands.summon.success", c.nameOf(e))
+	c.report(src, "commands.summon.success", c.nameFor(src, e))
 	return 1, nil
 }
 
@@ -156,7 +156,7 @@ func (c *Commands) kill(src *Source, line *command.Context) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	key, who := c.about("commands.kill.success", targets)
+	key, who := c.about(src, "commands.kill.success", targets)
 	for e := range c.present(targets) {
 		c.env.Vitals.Kill(e)
 	}
@@ -202,10 +202,10 @@ func (c *Commands) giveEffect(src *Source, line *command.Context) (int, error) {
 		if !c.manyEffects() {
 			return 0, command.Fail("commands.effect.give.failed")
 		}
-		key, who := c.about("commands.effect.give.failed", targets)
+		key, who := c.about(src, "commands.effect.give.failed", targets)
 		return 0, command.Fail(key, len(ids), who)
 	}
-	key, who := c.about("commands.effect.give.success", c.concerned(targets, affected))
+	key, who := c.about(src, "commands.effect.give.success", c.concerned(targets, affected))
 	c.report(src, key, c.aboutEffects(ids, total), who)
 	return total, nil
 }
@@ -258,15 +258,15 @@ func (c *Commands) clearEffect(src *Source, line *command.Context) (int, error) 
 	case total == 0 && specific && !c.manyEffects():
 		return 0, command.Fail("commands.effect.clear.specific.failed")
 	case total == 0 && specific:
-		key, who := c.about("commands.effect.clear.specific.failed", targets)
+		key, who := c.about(src, "commands.effect.clear.specific.failed", targets)
 		return 0, command.Fail(key, who)
 	case total == 0:
 		return 0, command.Fail("commands.effect.clear.everything.failed")
 	case specific:
-		key, who := c.about("commands.effect.clear.specific.success", c.concerned(targets, affected))
+		key, who := c.about(src, "commands.effect.clear.specific.success", c.concerned(targets, affected))
 		c.report(src, key, c.aboutEffects(ids, total), who)
 	default:
-		key, who := c.about("commands.effect.clear.everything.success", c.concerned(targets, affected))
+		key, who := c.about(src, "commands.effect.clear.everything.success", c.concerned(targets, affected))
 		c.report(src, key, who)
 	}
 	return total, nil

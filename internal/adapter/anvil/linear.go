@@ -1,6 +1,7 @@
 package anvil
 
 import (
+	"context"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -13,9 +14,11 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 
 	"github.com/klauspost/compress/zstd"
+
+	"github.com/sirin-interact/gopher/internal/platform/filesys"
+	"github.com/sirin-interact/gopher/internal/platform/work"
 )
 
 // The Linear format keeps many chunks of a region in one stream. Its numbers are big endian.
@@ -227,7 +230,7 @@ func cut(b []byte, n int) []byte {
 // FromLinear makes a region file in the folder to of one in the Linear format. A server that has changed its format has both kinds next to each
 // other, so the newer one of two chunks counts.
 func FromLinear(name, to string) (err error) {
-	content, err := readFile(name)
+	content, err := filesys.Read(name)
 	if err != nil {
 		return err
 	}
@@ -250,7 +253,7 @@ func FromLinear(name, to string) (err error) {
 	defer func() { err = errors.Join(err, made.file.Close()) }()
 	records, times := make([]record, 0, perRegion), [perRegion]uint32{}
 	var mu sync.Mutex
-	err = share(perRegion, func(i int) error {
+	err = work.Each(context.Background(), min(runtime.GOMAXPROCS(0), 4), perRegion, func(i int) error {
 		rec, at, err := record{index: i, kind: byte(Deflate)}, from.times[i], error(nil)
 		if other != nil && other.has(i) && (from.chunks[i] == nil || other.times[i] > at) {
 			var buffer []byte
@@ -280,26 +283,6 @@ func FromLinear(name, to string) (err error) {
 		return err
 	}
 	return made.writeTable(sector, times[:], 0) // when the chunks were saved, not when they were converted
-}
-
-// share calls do for every number below n, from several goroutines, until one fails.
-func share(n int, do func(int) error) error {
-	var next atomic.Int64
-	var all sync.WaitGroup
-	var once sync.Once
-	var failed error
-	for range min(runtime.GOMAXPROCS(0), 4) {
-		all.Go(func() {
-			for i := next.Add(1) - 1; i < int64(n); i = next.Add(1) - 1 {
-				if err := do(int(i)); err != nil {
-					once.Do(func() { failed = err })
-					next.Store(int64(n))
-				}
-			}
-		})
-	}
-	all.Wait()
-	return failed
 }
 
 // IsLinear is also true for relatives of the Linear format, which only some servers can read.

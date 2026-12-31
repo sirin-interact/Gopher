@@ -1,10 +1,10 @@
 package loot
 
 import (
-	"encoding/binary"
 	"math/rand/v2"
 	"slices"
 
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
@@ -53,12 +53,8 @@ func ReadRefill(c *nbt.Compound, table key.Key, seed int64) *Refill {
 	for i := range min(list.Len(), mostLooters) {
 		one, _ := list.Items[i].(*nbt.Compound)
 		v, _ := one.Get("UUID")
-		who, ok := v.([]int32)
-		if at, _ := one.Int64("Time"); ok && len(who) == 4 {
-			var id [16]byte
-			for i, part := range who {
-				binary.BigEndian.PutUint32(id[4*i:], uint32(part))
-			}
+		if id, ok := entity.ReadUUID(v); ok {
+			at, _ := one.Int64("Time")
 			r.looted = append(r.looted, looter{id, at})
 		}
 	}
@@ -73,11 +69,7 @@ func (r *Refill) Save(into *nbt.Compound) {
 	if len(r.looted) > 0 {
 		list := nbt.NewList(nbt.CompoundKind)
 		for _, x := range r.looted {
-			who := make([]int32, 4)
-			for i := range who {
-				who[i] = int32(binary.BigEndian.Uint32(x.who[4*i:]))
-			}
-			list.Append(nbt.NewCompound().Put("UUID", who).Put("Time", x.at))
+			list.Append(nbt.NewCompound().Put("UUID", entity.UUID(x.who).Ints()).Put("Time", x.at))
 		}
 		data.Put("lootedPlayers", list)
 	}

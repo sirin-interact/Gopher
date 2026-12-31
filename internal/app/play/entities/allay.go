@@ -99,7 +99,7 @@ func (x *Allay) load(s *Entities, _ *entity.Entity, c *nbt.Compound) {
 	x.Wait = max(first(c.Int64("DuplicationCooldown")), 0)
 	memories := first(first(c.Compound("Brain")).Compound("memories"))
 	liked, _ := first(memories.Compound(allayLiked)).Get("value")
-	x.Player, _ = uuidOf(liked)
+	x.Player, _ = entity.ReadUUID(liked)
 	if at, ok := readSpot(first(first(memories.Compound(allayNoted)).Compound("value"))); ok {
 		x.Block, x.Heeds = at, number(first(memories.Compound(allayCounts)), "value", 0)
 	}
@@ -123,28 +123,16 @@ func (x *Allay) usual(put func(string, any)) { put("DuplicationCooldown", int64(
 
 // allayRecalls writes one memory, or takes it away when v is nil.
 func allayRecalls(c *nbt.Compound, name string, v any) {
-	brain, _ := c.Compound("Brain")
-	memories, _ := brain.Compound("memories")
-	if v == nil {
-		if memories.Has(name) {
-			memories.Delete(name)
-		}
-		return
+	if v != nil {
+		farmRemembers(c, name, nbt.NewCompound().Put("value", v))
+	} else if all := memories(c); all.Has(name) {
+		all.Delete(name)
 	}
-	if brain == nil {
-		brain = nbt.NewCompound()
-		c.Put("Brain", brain)
-	}
-	if memories == nil {
-		memories = nbt.NewCompound()
-		brain.Put("memories", memories)
-	}
-	memories.Put(name, nbt.NewCompound().Put("value", v))
 }
 
 // allayDances reports whether an allay dances. Only what others see of it says so, which plugins change, too.
 func (s *Entities) allayDances(e *entity.Entity) bool {
-	slot := s.Types.Of(e.Type, "Allay", "DATA_DANCING")
+	slot := s.dances[e.Type]
 	if int(slot) >= len(e.Meta) {
 		return false
 	}
@@ -197,7 +185,7 @@ func allayUses(s *Entities, c *click) (done, swings bool) {
 	case held.Count > 0 && c.st.Count <= 0 && !c.Off:
 		bag := emptyHand(s.Bag(c.e))
 		x.Player = entity.UUID{}
-		s.skyUndress(c.e, c.m, MainHand)
+		s.rearm(c.e, c.m, MainHand, item.Stack{})
 		s.swing(c.e, c.m)
 		s.allayTold(c, "minecraft:entity.allay.item_taken", allayTaken)
 		s.noise(c.e, noise.Action)
@@ -219,16 +207,6 @@ func (s *Entities) allayTold(c *click, name key.Key, pitch float32) {
 	if quiet, _ := c.e.Meta[s.known.silent].(bool); !quiet {
 		s.soundExcept(s.Level(c.e), c.e.Body.Pos, name, s.sourceOf(c.e), allayHands, pitch, c.p.Entity)
 	}
-}
-
-// skyUndress takes a piece of gear from a being without dropping it.
-func (s *Entities) skyUndress(e *entity.Entity, m *Mob, slot uint8) {
-	s.dress(e, &m.Living, func(i uint8) item.Stack {
-		if i == slot {
-			return item.Stack{}
-		}
-		return m.Gear[i]
-	})
 }
 
 func (s *Entities) allayDoubles(c *click, x *Allay) bool {
@@ -323,14 +301,12 @@ func allayActs(t *thought) {
 		}
 	}
 	if (t.e.Age+1)%allayHeals == 0 && t.m.Health < float32(t.m.Value(t.w.s.known.maxHealth)) {
-		t.plan(deed{do: allayMends})
+		t.plan(deed{do: mends})
 	}
 	if x.dances {
 		t.plan(deed{do: allayListens})
 	}
 }
-
-func allayMends(s *Entities, e *entity.Entity, _ *Mob, _ *deed) { s.Heal(e, 1, Peaceful) }
 
 // allayListens lets one stop to dance when the music is over or too far away.
 func allayListens(s *Entities, e *entity.Entity, m *Mob, _ *deed) {

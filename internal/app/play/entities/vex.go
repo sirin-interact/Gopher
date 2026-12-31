@@ -37,7 +37,7 @@ type Vex struct {
 
 func (x *Vex) load(_ *Entities, _ *entity.Entity, c *nbt.Compound) {
 	v, _ := c.Get("owner")
-	x.Owner, _ = uuidOf(v)
+	x.Owner, _ = entity.ReadUUID(v)
 	x.Life = max(number(c, "life_ticks", Endless), Endless)
 	if v, _ := c.Get("bound_pos"); v != nil {
 		if at, ok := v.([]int32); ok && len(at) == 3 {
@@ -117,9 +117,10 @@ func (t *thought) vexSteers(x *Vex) {
 		x.pace, b.Vel = 0, overlay(b.Vel, 0.5, 0.5, 0.5)
 		return
 	}
-	push, face := x.pace*vexPush/far, b.Vel
+	push := x.pace * vexPush / far
 	b.Vel = plus(b.Vel, geom.Vec3{X: d.X * push, Y: d.Y * push, Z: d.Z * push})
-	if face = b.Vel; t.prey() != nil {
+	face := b.Vel
+	if t.prey() != nil {
 		o := t.prey().Body.Pos
 		face = geom.Vec3{X: o.X - b.Pos.X, Z: o.Z - b.Pos.Z}
 	}

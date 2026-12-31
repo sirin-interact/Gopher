@@ -5,7 +5,6 @@ import gopher.gen.BlockSet;
 import gopher.gen.Events;
 import gopher.gen.Fuse;
 import gopher.live.Enums;
-import gopher.live.entity.Entities;
 import gopher.live.player.HostPlayer;
 import gopher.live.world.HostWorld;
 import gopher.live.world.Places;
@@ -25,7 +24,6 @@ import io.papermc.paper.event.entity.EntityCompostItemEvent;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
@@ -111,13 +109,10 @@ final class MinorEvents {
 
     private static void dropped(Events.BlockDrops e) {
         Block block = Wire.block(e.w(), e.block());
-        List<Item> items = new ArrayList<>();
-        for (int id : e.items()) {
-            items.add(Wire.entity(id, Item.class));
-        }
-        BlockDropItemEvent event = new BlockDropItemEvent(block, Wire.state(block, e.s()), Wire.player(e.p()), items);
+        BlockDropItemEvent event = new BlockDropItemEvent(
+                block, Wire.state(block, e.s()), Wire.player(e.p()), Wire.entities(e.items(), Item.class));
         if (EventBridge.call(e, event)) {
-            int[] left = event.getItems().stream().filter(Objects::nonNull).mapToInt(Entities::idOf).toArray();
+            int[] left = Wire.ids(event.getItems().stream().filter(Objects::nonNull).toList());
             if (!Arrays.equals(left, e.items())) {
                 e.items(left);
             }

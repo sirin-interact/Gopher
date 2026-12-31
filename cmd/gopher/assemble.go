@@ -37,7 +37,6 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/server"
 	"github.com/sirin-interact/gopher/internal/app/session"
 	"github.com/sirin-interact/gopher/internal/domain/key"
-	"github.com/sirin-interact/gopher/internal/domain/world"
 	"github.com/sirin-interact/gopher/internal/platform/buf"
 	"github.com/sirin-interact/gopher/internal/platform/buildinfo"
 	"github.com/sirin-interact/gopher/internal/platform/clock"
@@ -233,12 +232,7 @@ type links struct {
 func (s *site) openLinks() (l *links, err error) {
 	c := s.settings
 	l = &links{limit: c.CompressionThreshold}
-	if l.codec, err = codec.New(codec.Config{Table: codec.NewTable(), Data: s.data, Packets: s.data.Packets, Whole: c.WholeItems, Warn: seldom(s.log.Warnf), Views: codec.Views{
-		Blocks: func(c *world.Column, i int) codec.Cells { return codec.Cells(c.Blocks(i)) },
-		Biomes: func(c *world.Column, i int) codec.Cells { return codec.Cells(c.Biomes(i)) },
-		Sky:    func(c *world.Column, i int) *[2048]byte { return (*[2048]byte)(c.Levels(world.Sky, i)) },
-		Glow:   func(c *world.Column, i int) *[2048]byte { return (*[2048]byte)(c.Levels(world.Glow, i)) },
-	}}); err != nil {
+	if l.codec, err = codec.New(codec.Config{Table: codec.NewTable(), Data: s.data, Packets: s.data.Packets, Whole: c.WholeItems, Warn: seldom(s.log.Warnf)}); err != nil {
 		return nil, err
 	}
 	level := max(c.CompressionLevel, fastest)

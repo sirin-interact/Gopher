@@ -24,7 +24,7 @@ func (g *Game) signal(e *entity.Entity) (s publish.Signal) {
 		return s
 	}
 	if _, ok := e.Logic.(*entities.Player); ok {
-		s.Hears = g.waypointRange(e, "receive")
+		s.Hears = attributeOf(e, g.hears)
 	}
 	if s.Color, s.Style = iconOf(e); s.Color >= 0 {
 	} else if t := g.teamOf(e); t != nil && t.Color >= 0 && int(t.Color) < len(teamTints) {
@@ -34,8 +34,8 @@ func (g *Game) signal(e *entity.Entity) (s publish.Signal) {
 	return s
 }
 
-func (g *Game) waypointRange(e *entity.Entity, way string) float64 {
-	id := g.data.ID("minecraft:attribute", key.Key("minecraft:waypoint_"+way+"_range"))
+// attributeOf is 0 in versions without the attribute.
+func attributeOf(e *entity.Entity, id registry.ID) float64 {
 	if id == registry.None {
 		return 0
 	}
@@ -46,11 +46,11 @@ func (g *Game) waypointRange(e *entity.Entity, way string) float64 {
 func (g *Game) seenFrom(e *entity.Entity) float64 {
 	const sneaks, invisible = 2, 32 // in the shared flags
 	if p, ok := e.Logic.(*entities.Player); ok {
-		if e.Flag(g.sharedFlags, invisible) && p.Mode != entities.Spectator || e.Flag(g.sharedFlags, sneaks) || p.Health <= 0 || g.waypointRange(e, "receive") <= 0 {
+		if e.Flag(g.sharedFlags, invisible) && p.Mode != entities.Spectator || e.Flag(g.sharedFlags, sneaks) || p.Health <= 0 || attributeOf(e, g.hears) <= 0 {
 			return 0 // who sees nobody is not seen either
 		}
 	}
-	return g.waypointRange(e, "transmit")
+	return attributeOf(e, g.sends)
 }
 
 // Saved keys. Both also belong to plugins, which change them with the other data of an entity.

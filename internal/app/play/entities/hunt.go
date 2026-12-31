@@ -324,8 +324,11 @@ func huntsPlayers(rank int8, when func(*thought) bool) goal {
 // hunts makes a being hunt the closest one of a class that it sees. On the official servers not even zombies find villagers through walls.
 func hunts(rank int8, class string, when func(*thought) bool) goal {
 	return goal{name: "nearest_attackable", rank: rank, uses: aims, begin: func(t *thought) bool {
+		if t.m.mind.dice.below(huntOdds*t.reviews()) != 0 || when != nil && !when(t) {
+			return false
+		}
 		kinds := t.w.s.classes[class]
-		if t.m.mind.dice.below(huntOdds*t.reviews()) != 0 || when != nil && !when(t) || !t.w.room.has(kinds) {
+		if !t.w.room.has(kinds) {
 			return false
 		}
 		sight := t.sight()
@@ -360,6 +363,7 @@ const strikePause = 20 // ticks
 
 func standsDown(t *thought) {
 	t.halt()
+	t.m.mind.pursuit.climbs = false
 	t.plan(deed{do: threatens})
 }
 

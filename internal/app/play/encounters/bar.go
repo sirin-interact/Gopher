@@ -112,16 +112,3 @@ func (b *bar) takeFrom(s *Service, id entity.ID) {
 		p.Client.Send(&out.BossBar{ID: b.id, Op: barRemove})
 	}
 }
-
-// translate returns a text that clients have in their own language, with what they put into its gaps.
-func translate(name string, with ...string) text.Text {
-	c := nbt.NewCompound().Put("translate", name)
-	if len(with) > 0 {
-		list := nbt.NewList(nbt.String)
-		for _, part := range with {
-			list.Append(part)
-		}
-		c.Put("with", list)
-	}
-	return text.Text{Value: c}
-}

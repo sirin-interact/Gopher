@@ -56,7 +56,7 @@ func camelKind() *species {
 	}
 	k.uses = steedUses(steedWays{meals: camelMeals[:], wild: true})
 	k.sound = mountSound("camel", "", horseLoud)
-	k.spawns = onBlocks("minecraft:camels_spawnable_on")
+	k.spawns, k.stiff = onBlocks("minecraft:camels_spawnable_on"), true
 	return k
 }
 
@@ -151,7 +151,7 @@ func camelLives(t *thought) {
 	x, now := t.m.Nature.(*Camel), t.w.s.now(t.w.room.Level, t.e)
 	if x.dashes && t.b.OnGround && t.e.Age >= x.rested-camelRest+camelDashSeen {
 		x.dashes = false
-		t.plan(deed{do: steedShows})
+		t.plan(deed{do: showsItself})
 	}
 	if x.tired && t.e.Age >= x.rested {
 		x.tired = false

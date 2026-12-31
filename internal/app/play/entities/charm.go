@@ -138,7 +138,7 @@ func (s *Entities) flow(e *entity.Entity) geom.Vec3 {
 
 // aside turns a direction, in which Z is ahead, Y above and X to the left, the way somebody looks.
 func aside(look geom.Rot, d geom.Vec3) geom.Vec3 {
-	ahead, above := direction(look), direction(geom.Rot{Yaw: look.Yaw, Pitch: look.Pitch - 90})
+	ahead, above := look.Direction(), geom.Rot{Yaw: look.Yaw, Pitch: look.Pitch - 90}.Direction()
 	left := geom.Vec3{X: above.Y*ahead.Z - above.Z*ahead.Y, Y: above.Z*ahead.X - above.X*ahead.Z, Z: above.X*ahead.Y - above.Y*ahead.X}
 	return geom.Vec3{X: ahead.X*d.Z + above.X*d.Y + left.X*d.X, Y: ahead.Y*d.Z + above.Y*d.Y + left.Y*d.X, Z: ahead.Z*d.Z + above.Z*d.Y + left.Z*d.X}
 }
@@ -228,7 +228,7 @@ func (s *Entities) spellbound(e *entity.Entity, l *Living, src *Source) bool {
 
 // Unobstructed reports whether nobody stands in the way of a block.
 func (r *room) Unobstructed(at geom.BlockPos) bool {
-	low := geom.Vec3{X: float64(at.X), Y: float64(at.Y), Z: float64(at.Z)}
+	low := at.Corner()
 	return r.vacant(geom.AABB{Min: low, Max: plus(low, geom.Vec3{X: 1, Y: 1, Z: 1})})
 }
 

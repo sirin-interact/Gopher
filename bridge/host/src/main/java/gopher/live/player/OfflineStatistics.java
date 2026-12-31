@@ -19,13 +19,6 @@ public final class OfflineStatistics {
         Statistics.set(self.getUniqueId(), statistic, key, Math.addExact(now, amount));
     }
 
-    private static int positive(int amount) {
-        if (amount <= 0) {
-            throw new IllegalArgumentException("a statistic cannot change by " + amount);
-        }
-        return amount;
-    }
-
     public static void setStatistic(HostOfflinePlayer self, Statistic statistic, int value) {
         Statistics.set(self.getUniqueId(), statistic, Statistics.untyped(statistic), value);
     }
@@ -43,7 +36,7 @@ public final class OfflineStatistics {
     }
 
     public static void incrementStatistic(HostOfflinePlayer self, Statistic statistic, int amount) {
-        add(self, statistic, Statistics.untyped(statistic), positive(amount));
+        add(self, statistic, Statistics.untyped(statistic), Statistics.positive(amount));
     }
 
     public static void incrementStatistic(HostOfflinePlayer self, Statistic statistic, Material material) {
@@ -51,7 +44,7 @@ public final class OfflineStatistics {
     }
 
     public static void incrementStatistic(HostOfflinePlayer self, Statistic statistic, Material material, int amount) {
-        add(self, statistic, material.getKey().toString(), positive(amount));
+        add(self, statistic, material.getKey().toString(), Statistics.positive(amount));
     }
 
     public static void incrementStatistic(HostOfflinePlayer self, Statistic statistic, EntityType type) {
@@ -59,7 +52,7 @@ public final class OfflineStatistics {
     }
 
     public static void incrementStatistic(HostOfflinePlayer self, Statistic statistic, EntityType type, int amount) {
-        add(self, statistic, type.getKey().toString(), positive(amount));
+        add(self, statistic, type.getKey().toString(), Statistics.positive(amount));
     }
 
     public static void decrementStatistic(HostOfflinePlayer self, Statistic statistic) {
@@ -67,7 +60,7 @@ public final class OfflineStatistics {
     }
 
     public static void decrementStatistic(HostOfflinePlayer self, Statistic statistic, int amount) {
-        add(self, statistic, Statistics.untyped(statistic), -positive(amount));
+        add(self, statistic, Statistics.untyped(statistic), -Statistics.positive(amount));
     }
 
     public static void decrementStatistic(HostOfflinePlayer self, Statistic statistic, Material material) {
@@ -75,7 +68,7 @@ public final class OfflineStatistics {
     }
 
     public static void decrementStatistic(HostOfflinePlayer self, Statistic statistic, Material material, int amount) {
-        add(self, statistic, material.getKey().toString(), -positive(amount));
+        add(self, statistic, material.getKey().toString(), -Statistics.positive(amount));
     }
 
     public static void decrementStatistic(HostOfflinePlayer self, Statistic statistic, EntityType type) {
@@ -83,7 +76,7 @@ public final class OfflineStatistics {
     }
 
     public static void decrementStatistic(HostOfflinePlayer self, Statistic statistic, EntityType type, int amount) {
-        add(self, statistic, type.getKey().toString(), -positive(amount));
+        add(self, statistic, type.getKey().toString(), -Statistics.positive(amount));
     }
 
     public static Location getLastDeathLocation(HostOfflinePlayer self) {

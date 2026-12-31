@@ -30,8 +30,7 @@ type numberFile struct {
 }
 
 func (f numberFile) path() string {
-	namespace, name, _ := strings.Cut(string(f.name), ":")
-	return "data/" + namespace + "/" + f.folder + "/" + name + ".json"
+	return registry.PathOf(f.folder, f.name, ".json")
 }
 
 type number func(*loot.Context) float64

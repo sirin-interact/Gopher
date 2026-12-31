@@ -3,10 +3,10 @@ package command
 import (
 	"math"
 	"strconv"
-	"unicode/utf8"
 
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
 // number is an argument with optional bounds. T is also the type of its value.
@@ -224,7 +224,7 @@ func SwingAnimations() Type {
 	return choice{name: "minecraft:swing_animation", values: []string{"none", "whack", "stab"}, key: "argument.swing_animation.invalid"}
 }
 
-var gameModes = []string{"survival", "creative", "adventure", "spectator"}
+var gameModes = registry.GameModes[:]
 
 // GameModeName is the name of a game mode in commands and translation keys.
 func GameModeName(mode uint8) string {
@@ -276,7 +276,7 @@ func (message) Spec() Spec { return Spec{Type: "minecraft:message"} }
 
 func (m message) parse(r *Reader, src Source) (any, *Error) {
 	out := Message{Text: r.rest()}
-	if n := utf16Len(out.Text); n > maxMessage {
+	if n := text.Units(out.Text); n > maxMessage {
 		return nil, &Error{Key: "argument.message.too_long", Args: []any{n, maxMessage}, Line: r.line, At: -1}
 	}
 	base := r.pos
@@ -301,14 +301,3 @@ func (m message) parse(r *Reader, src Source) (any, *Error) {
 }
 
 func (message) suggest(*Completion) {}
-
-// utf16Len counts characters the way the client does.
-func utf16Len(s string) int {
-	n := utf8.RuneCountInString(s)
-	for _, c := range s {
-		if c > 0xFFFF {
-			n++
-		}
-	}
-	return n
-}

@@ -26,6 +26,7 @@ public final class StateTable {
     private final byte[] light;
     private final byte[] push;
     private final byte[] mapColor;
+    private final int[] mapColors;
     private final byte[] instrument;
     private final int[] sturdy;
     private final char[] sound;
@@ -48,6 +49,7 @@ public final class StateTable {
         light = bytes(states.ints("light"));
         push = bytes(states.ints("push"));
         mapColor = bytes(states.ints("map_color"));
+        mapColors = new Columns(pack.tables().table("map_color")).ints("rgb");
         instrument = bytes(states.ints("instrument"));
         sturdy = states.ints("sturdy");
         sound = chars(states.ints("sound"));
@@ -127,8 +129,7 @@ public final class StateTable {
     }
 
     Color mapColor(int state) {
-        PackTables.Table colors = pack.tables().table("map_color");
-        return Color.fromRGB(colors.rows() == 0 ? 0 : colors.ints("rgb")[mapColor[state]]);
+        return Color.fromRGB(mapColors.length == 0 ? 0 : mapColors[mapColor[state]]);
     }
 
     Collection<BoundingBox> collision(int state) {

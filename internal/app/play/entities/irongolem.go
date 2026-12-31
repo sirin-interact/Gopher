@@ -18,8 +18,9 @@ const (
 	ironGolemGiftTicks = 400
 	ironGolemGiftSide  = 6
 	ironGolemGiftUp    = 2
-	ironGolemRage      = 400 // ticks, at least
-	ironGolemRageMore  = 400
+	ironGolemSulks     = 4671 // the last version of data in which it stays angry at a player who turns creative
+	ironGolemRage      = 400  // ticks, at least
+	ironGolemRageMore  = 380
 	ironGolemBuilt     = 1    // bit of its flags
 	ironGolemSide      = 10.0 // blocks in which it looks after villagers and hunts their enemies
 	ironGolemUp        = 8.0
@@ -42,7 +43,7 @@ type IronGolem struct {
 
 func ironGolem(prey *[]registry.ID) *species {
 	return &species{
-		goals: []goal{fights(1, 1, nil), ironGolemReturns(4, 0.6), ironGolemPatrols(5, 0.6), ironGolemGives(5), watches(7, 6), glances(8)},
+		goals: []goal{fightsOn(1, 1, nil), ironGolemReturns(4, 0.6), ironGolemPatrols(5, 0.6), ironGolemGives(5), watches(7, 6), glances(8)},
 		hunts: []goal{ironGolemAvenges(1), strikesBack(2, false), ironGolemRages(3), remembers(huntsAny(3, huntOdds, prey, nil))},
 		costs: path.Plain, voice: "iron_golem", loud: 1, gills: true,
 		nature: func() nature { return &IronGolem{Fury: Fury{Until: calm}} },
@@ -58,6 +59,7 @@ func (x *IronGolem) load(s *Entities, _ *entity.Entity, c *nbt.Compound) {
 
 func (x *IronGolem) save(_ *Entities, c *nbt.Compound) {
 	x.Fury.save(c)
+	c.Put("anger_end_time", x.Until) // calm ones have it too
 	c.PutBool("PlayerCreated", x.Built)
 }
 
@@ -84,6 +86,11 @@ func ironGolemActs(prey *[]registry.ID) func(*thought) {
 	return func(t *thought) {
 		x, m := t.m.Nature.(*IronGolem), &t.m.mind
 		x.cracks = ironGolemCracks(t.w.s, t.m)
+		if x.Until != calm && t.w.s.data.Version.Data > ironGolemSulks {
+			if p, ok := t.w.s.playerOf(t.w.room.ents.ByUUID(x.At)); ok && !p.Dead() && (p.Abilities.Invulnerable || p.Mode == Spectator) {
+				x.calmsDown()
+			}
+		}
 		if o := t.prey(); o != nil {
 			x.ragesOn(t, t.w.s.now(t.w.room.Level, t.e), ironGolemRage+m.dice.below(ironGolemRageMore+1), o)
 		}
@@ -133,12 +140,12 @@ func ironGolemSuffers(s *Entities, e *entity.Entity, m *Mob, _ *Hit) {
 // ironGolemAvenges makes an iron golem that nobody has built hunt players of whom a villager around it thinks badly.
 func ironGolemAvenges(rank int8) goal {
 	return goal{name: "iron_golem_defend_village", rank: rank, uses: aims, begin: func(t *thought) bool {
-		if t.m.Nature.(*IronGolem).Built || len(t.w.room.players) == 0 {
+		if t.m.Nature.(*IronGolem).Built {
 			return false
 		}
 		box, near := entity.Grow(t.b.Box(), ironGolemSide, ironGolemUp, ironGolemSide), []*Player(nil)
-		for _, p := range t.w.room.players {
-			at := p.Body.Pos
+		for _, g := range t.w.humans(nearSight) {
+			p, at := t.w.room.players[g.who], g.at
 			if !entity.Overlap(box, geom.AABB{Min: at, Max: at}) || t.fair(p.Entity) == nil {
 				continue
 			}

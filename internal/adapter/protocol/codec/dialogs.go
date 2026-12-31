@@ -2,10 +2,11 @@ package codec
 
 import (
 	"strings"
-	"unicode/utf16"
 
+	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/text"
 )
 
 const (
@@ -79,7 +80,7 @@ func kindOf(kinds *map[string]Shape) Shape {
 	return Shape{Write: func(e *Encoder, v any) {
 		c, _ := v.(*nbt.Compound)
 		name, _ := c.String("type")
-		s, ok := (*kinds)[canonical(name)]
+		s, ok := (*kinds)[string(key.Named(name))]
 		if !ok {
 			e.want("a known type", name)
 			return
@@ -101,7 +102,7 @@ func (s Shape) and(check func(*Encoder, any)) Shape {
 func some(elem Shape) Shape {
 	list := List(elem, 0)
 	return Shape{Write: func(e *Encoder, v any) {
-		if _, n := elements(v); n == 0 {
+		if n := item.Length(v); n == 0 {
 			e.want("a list that is not empty", v)
 		}
 		list.Write(e, v)
@@ -122,7 +123,7 @@ var dialogItem = Shape{Write: func(e *Encoder, v any) {
 	} else if itemID.Write(e, v); e.codec.data.Version.Protocol < itemsByName {
 		e.want("a stack", v)
 	}
-	if name, _ := id.(string); canonical(name) == air {
+	if name, _ := id.(string); string(key.Named(name)) == air {
 		e.want("an item", id)
 	}
 }}
@@ -130,13 +131,13 @@ var dialogItem = Shape{Write: func(e *Encoder, v any) {
 // checkDialogs takes a tag, a name, a dialog, or a list of the latter two.
 func checkDialogs(e *Encoder, v any) {
 	if s, ok := v.(string); ok && strings.HasPrefix(s, "#") {
-		e.Tag("minecraft:dialog", key.Key(canonical(s[1:])))
+		e.Tag("minecraft:dialog", key.Named(s[1:]))
 		return
 	}
-	if at, n := elements(v); n > 1 && e.codec.data.Version.Protocol < mixedLists {
-		_, whole := at(0).(*nbt.Compound)
+	if n := item.Length(v); n > 1 && e.codec.data.Version.Protocol < mixedLists {
+		_, whole := item.Element(v, 0).(*nbt.Compound)
 		for i := range n {
-			if _, ok := at(i).(*nbt.Compound); ok != whole {
+			if _, ok := item.Element(v, i).(*nbt.Compound); ok != whole {
 				e.want("only names or only whole dialogs", v)
 				return
 			}
@@ -202,7 +203,7 @@ func checkInitialText(e *Encoder, v any) {
 	if !ok {
 		most = usual
 	}
-	if initial, _ := c.String("initial"); int64(len(utf16.Encode([]rune(initial)))) > most {
+	if initial, _ := c.String("initial"); int64(text.Units(initial)) > most {
 		e.want("a shorter text at the start", initial)
 	}
 }
@@ -216,10 +217,10 @@ var dialogOption = Shape{Write: func(e *Encoder, v any) {
 
 func checkOptions(e *Encoder, v any) {
 	options, _ := v.(*nbt.Compound).Get("options")
-	at, n := elements(options)
+	n := item.Length(options)
 	chosen := 0
 	for i := range n {
-		if c, ok := at(i).(*nbt.Compound); ok {
+		if c, ok := item.Element(options, i).(*nbt.Compound); ok {
 			if initial, _ := c.Get("initial"); initial != nil {
 				if b, _ := number(initial); b != 0 {
 					chosen++

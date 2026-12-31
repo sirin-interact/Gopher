@@ -4,6 +4,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 )
 
 const (
@@ -18,7 +19,7 @@ func (s *Entities) blow(p *Player, off bool, st item.Stack) bool {
 	about := s.compoundPart(st, hornPart)
 	if name, ok := s.part(st, hornPart).(string); ok {
 		r := s.data.Reg[instruments]
-		if id := r.ID(canonical(name)); id >= 0 && int(id) < len(r.Values) {
+		if id := r.ID(key.Full(name)); id >= 0 && int(id) < len(r.Values) {
 			about = r.Values[id]
 		}
 	}
@@ -39,7 +40,7 @@ func (s *Entities) blow(p *Player, off bool, st item.Stack) bool {
 
 // brush goes on brushing the block in front of a player. It is false when there is none.
 func (s *Entities) brush(p *Player, u *using) bool {
-	r, from, way := s.roomOf(p.Entity), p.Body.Pos, direction(p.Body.Rot)
+	r, from, way := s.roomOf(p.Entity), p.Body.Pos, p.Body.Rot.Direction()
 	from.Y += float64(s.eye(p.Entity))
 	reach := p.Value(s.known.blockReach)
 	hit, found := r.space.Trace(from, plus(from, geom.Vec3{X: way.X * reach, Y: way.Y * reach, Z: way.Z * reach}))

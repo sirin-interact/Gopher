@@ -12,10 +12,25 @@ import (
 	"github.com/sirin-interact/gopher/internal/platform/clock"
 )
 
-// display shows something to one player for a command.
+// display shows something to players for a command.
 type display struct{ *Game }
 
 func (display) Show(p cmds.Player, m out.Message) { personIn(p).Send(m) }
+
+func (d display) ShowAll(to []cmds.Player, m out.Message) {
+	if len(to) == 1 {
+		d.Show(to[0], m)
+		return
+	}
+	f := d.publisher.Frame(m)
+	if f == nil {
+		return
+	}
+	defer f.Release()
+	for _, p := range to {
+		personIn(p).Queue(f)
+	}
+}
 
 // bodily is what commands do to beings and their pockets.
 type bodily struct{ *Game }

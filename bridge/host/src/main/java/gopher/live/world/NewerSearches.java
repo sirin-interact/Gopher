@@ -23,8 +23,7 @@ public final class NewerSearches {
         Registry<PoiType> types = RegistryAccess.registryAccess().getRegistry(RegistryKey.POINT_OF_INTEREST_TYPE);
         List<String> names = types.stream().filter(wanted).map(type -> types.getKeyOrThrow(type).toString()).toList();
         List<PoiSearchResult> found = new ArrayList<>();
-        List<Object> places = Nbt.elements(WorldSearches.find(self, from, "interests", WorldSearches.question(names, radius)));
-        for (Object place : places == null ? List.of() : places) {
+        for (Object place : Nbt.list(WorldSearches.find(self, from, "interests", WorldSearches.question(names, radius)))) {
             found.add(new Interest(types.get(NamespacedKey.fromString(((Compound) place).string("name"))),
                     WorldSearches.location(self, (Compound) place)));
         }

@@ -12,9 +12,11 @@ import (
 	"time"
 
 	"github.com/sirin-interact/gopher/internal/adapter/versionpack"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/item/itemtest"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/platform/filesys"
 )
 
 // folders has the data version of every version of the game and where its advancements are.
@@ -159,7 +161,7 @@ func TestAdvancementsThatAreNotWritten(t *testing.T) {
 	} {
 		a, file := openAdvancements(t, 5141, c.write)
 		must(t, a.Save(background, id, snbt(t, c.data)))
-		if exists(file) {
+		if filesys.Exists(file) {
 			t.Errorf("%s: there is a file", c.name)
 		}
 		putFile(t, file, old)
@@ -242,7 +244,7 @@ func TestAdvancementsAndPlayerAreSavedAlone(t *testing.T) {
 		if err := a.Save(background, id, snbt(t, someAdvancements)); err == nil {
 			t.Errorf("version %d: no error without the player", version)
 		}
-		if !exists(file) {
+		if !filesys.Exists(file) {
 			t.Errorf("version %d: rewards could be earned twice", version)
 		}
 	}
@@ -265,11 +267,11 @@ func TestAdvancementsWithoutWorldOrTime(t *testing.T) {
 	a, file := openAdvancements(t, 5141, true)
 	stopped, cancel := context.WithCancel(background)
 	cancel()
-	if err := a.Save(stopped, [16]byte{1}, snbt(t, someAdvancements)); !errors.Is(err, context.Canceled) || exists(file) {
+	if err := a.Save(stopped, [16]byte{1}, snbt(t, someAdvancements)); !errors.Is(err, context.Canceled) || filesys.Exists(file) {
 		t.Errorf("error is %v", err)
 	}
 	must(t, a.level.Close())
-	if err := a.Save(background, [16]byte{1}, snbt(t, someAdvancements)); !errors.Is(err, ErrClosed) || exists(file) {
+	if err := a.Save(background, [16]byte{1}, snbt(t, someAdvancements)); !errors.Is(err, ErrClosed) || filesys.Exists(file) {
 		t.Errorf("advancements were written into a world that others may use by now: %v", err)
 	}
 	if _, err := a.Load(background, [16]byte{1}); !errors.Is(err, ErrClosed) {
@@ -329,7 +331,7 @@ func TestAdvancementsOfThePacks(t *testing.T) {
 		l, _ := openLevel(t, Options{Dir: filepath.Join(t.TempDir(), "world"), Data: d, New: &NewWorld{}})
 		a, id := l.Players(nil).WithAdvancements(true), [16]byte{1}
 		must(t, a.Save(background, id, nbt.NewCompound().Put(savedAdvancements, all)))
-		if file := filepath.Join(l.o.Dir, folders[d.Version.Data], FormatUUID(id)+".json"); !exists(file) {
+		if file := filepath.Join(l.o.Dir, folders[d.Version.Data], entity.UUID(id).String()+".json"); !filesys.Exists(file) {
 			t.Errorf("there is no %s", file)
 		}
 		got, err := a.Load(background, id)

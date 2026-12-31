@@ -241,3 +241,21 @@ func TestBehaviourFiles(t *testing.T) {
 		}
 	})
 }
+
+// TestWeightsTakeOneNumber draws from a list as if each thing was in it as often as its weight says.
+func TestWeightsTakeOneNumber(t *testing.T) {
+	n, err := datafile.Parse([]byte(`{"entries":[{"data":10,"weight":3},{"data":11},{"data":12,"weight":0},{"data":13,"weight":-2},{"data":14,"weight":5}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	all := []int32{10, 10, 10, 11, 14, 14, 14, 14, 14}
+	pick, same, r := byWeight(n, "entries", datafile.Node.Int), newRand(), newRand()
+	for range 1000 {
+		if got, want := pick(r), all[same.IntN(len(all))]; got != want {
+			t.Fatalf("drew %d, want %d", got, want)
+		}
+	}
+	if byWeight(n, "nothing", datafile.Node.Int) != nil || n.Err() == nil {
+		t.Error("drew from an empty list")
+	}
+}

@@ -48,7 +48,7 @@ func (c *Commands) addXP(src *Source, line *command.Context) (int, error) {
 			c.env.Experience.Add(p, 0, amount)
 		}
 	}
-	key, who := c.about(unit(line, "commands.experience.add")+".success", bodies(targets))
+	key, who := c.about(src, unit(line, "commands.experience.add")+".success", bodies(targets))
 	c.report(src, key, amount, who)
 	return len(targets), nil
 }
@@ -76,7 +76,7 @@ func (c *Commands) setXP(src *Source, line *command.Context) (int, error) {
 	if len(changed) == 0 {
 		return 0, command.Fail("commands.experience.set.points.invalid")
 	}
-	key, who := c.about(unit(line, "commands.experience.set")+".success", bodies(changed))
+	key, who := c.about(src, unit(line, "commands.experience.set")+".success", bodies(changed))
 	c.report(src, key, amount, who)
 	return len(changed), nil
 }
@@ -91,6 +91,6 @@ func (c *Commands) queryXP(src *Source, line *command.Context) (int, error) {
 	if line.Has("levels") {
 		amount = level
 	}
-	c.answer(src, unit(line, "commands.experience.query"), c.nameOf(targets[0].Body()), amount)
+	c.answer(src, unit(line, "commands.experience.query"), c.nameFor(src, targets[0].Body()), amount)
 	return int(amount), nil
 }

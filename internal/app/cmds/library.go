@@ -1,6 +1,7 @@
 package cmds
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -8,13 +9,13 @@ import (
 	"runtime"
 	"slices"
 	"strings"
-	"sync"
-	"sync/atomic"
 
 	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
+	"github.com/sirin-interact/gopher/internal/platform/work"
 )
 
 // library is every function and tag of the datapacks.
@@ -48,16 +49,11 @@ func (c *Commands) readFunctions() {
 		c.env.Recipes.HasRecipe("") // before many goroutines ask for those in the lines
 	}
 	c.asFunctions(func() {
-		var next atomic.Int32
-		var readers sync.WaitGroup
-		for range min(runtime.GOMAXPROCS(0), mostReaders, len(names)) { // everybody waits for them, and datapacks may have thousands
-			readers.Go(func() {
-				for i := next.Add(1) - 1; int(i) < len(names); i = next.Add(1) - 1 {
-					read[i], errs[i] = c.openFunction(names[i])
-				}
-			})
-		}
-		readers.Wait()
+		// Everybody waits for them, and datapacks may have thousands.
+		_ = work.Each(context.Background(), min(runtime.GOMAXPROCS(0), mostReaders), len(names), func(i int) error {
+			read[i], errs[i] = c.openFunction(names[i])
+			return nil
+		})
 	})
 	for i, name := range names {
 		if errs[i] != nil {
@@ -79,7 +75,7 @@ func (c *Commands) openFunction(name key.Key) (f *function, err error) {
 			err = fmt.Errorf("reading it has failed: %v", r)
 		}
 	}()
-	doc, _ := c.env.Data.File(filePath(name, "function", ".mcfunction"))
+	doc, _ := c.env.Data.File(registry.PathOf("function", name, ".mcfunction"))
 	return c.readFunction(name, string(doc))
 }
 
@@ -227,7 +223,7 @@ func (c *Commands) readTags() {
 		var file struct {
 			Values []tagEntry `json:"values"`
 		}
-		doc, _ := c.env.Data.File(filePath(name, "tags/function", ".json"))
+		doc, _ := c.env.Data.File(registry.PathOf("tags/function", name, ".json"))
 		if err := json.Unmarshal(doc, &file); err != nil {
 			leaveOut(name, err.Error())
 			continue

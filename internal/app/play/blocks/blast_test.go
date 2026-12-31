@@ -125,7 +125,7 @@ func TestFallingBlocksThatHoverOrVanish(t *testing.T) {
 		s.put(p3(int32(x), 5, 0), "sand")
 		s.run(3)
 		e := s.l.bodies[len(s.l.bodies)-1]
-		saved := nbt.NewCompound().PutBool(name, true).Put("BlockState", stateName(s.b.table, e.Logic.(*Falling).State))
+		saved := nbt.NewCompound().PutBool(name, true).Put("BlockState", s.b.table.Data.SaveState(e.Logic.(*Falling).State))
 		s.b.readBody(e, saved)
 		s.b.known.hovers, e.Meta = 0, []any{name == "NoGravity"}
 		e.Body.Vel = geom.Vec3{}

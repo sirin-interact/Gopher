@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/sirin-interact/gopher/internal/app/port"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/platform/filesys"
 )
 
 const (
@@ -58,7 +60,7 @@ func OpenList(name string, kind ListKind) (*List, error) {
 
 // Create makes the file when there is none, for programs that look for it.
 func (l *List) Create() error {
-	if exists(l.name) {
+	if filesys.Exists(l.name) {
 		return nil
 	}
 	return l.write(nil)
@@ -82,7 +84,7 @@ func (l *List) Reload() error {
 	defer l.file.Unlock()
 	for {
 		before := l.count()
-		if locked(l.name) != nil {
+		if filesys.Locked(l.name) != nil {
 			l.forget() // only the owner may change this file
 		} else if _, err := l.flush(); err != nil {
 			return err
@@ -98,7 +100,7 @@ func (l *List) Reload() error {
 }
 
 func (l *List) read() ([]listEntry, error) {
-	content, err := readFile(l.name)
+	content, err := filesys.Read(l.name)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
@@ -174,7 +176,7 @@ func (k ListKind) parse(row map[string]json.RawMessage, now time.Time) (listEntr
 		return e, fmt.Errorf("%s is missing", k.id())
 	}
 	if id, ok := ParseUUID(e.ID); ok {
-		e.ID = FormatUUID(id)
+		e.ID = entity.UUID(id).String()
 	}
 	// Like in vanilla, a date that cannot be read means now for the start and never for the end.
 	var err error
@@ -269,7 +271,7 @@ func (l *List) write(entries []listEntry) error {
 	if err != nil {
 		return fmt.Errorf("%s: %w", l.name, err)
 	}
-	if err = locked(l.name); err == nil {
+	if err = filesys.Locked(l.name); err == nil {
 		err = replaceFile(l.name, "", content)
 	}
 	if err != nil {

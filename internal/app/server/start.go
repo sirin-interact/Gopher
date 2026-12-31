@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"sync"
+
+	"github.com/sirin-interact/gopher/internal/platform/work"
 )
 
 func (s *Server) start(ctx context.Context) error {
@@ -43,7 +45,7 @@ func (s *Server) prepare(ctx context.Context) error {
 		var jobs sync.WaitGroup
 		for _, job := range s.opt.Prepare {
 			jobs.Go(func() {
-				if err := safely(func() error { return job(ctx) }); err != nil {
+				if err := work.Protected(func() error { return job(ctx) }); err != nil {
 					cancel(err)
 				}
 			})
@@ -87,7 +89,7 @@ func (s *Server) serve() {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		err := safely(func() error { return s.game.Serve(ctx) })
+		err := work.Protected(func() error { return s.game.Serve(ctx) })
 		if ctx.Err() == nil {
 			s.log.Errorf("The server no longer accepts connections: %v", err)
 			s.fail(ExitFailed)

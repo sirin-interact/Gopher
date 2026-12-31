@@ -10,6 +10,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
@@ -62,7 +63,7 @@ func (s *Entities) brewed(contents any, scale, own float64) (list []Effect, tint
 	if c != nil {
 		name, _ = c.String("potion")
 	}
-	if id := s.data.ID(potions, canonical(name)); id >= 0 && int(id) < len(s.data.Potions) {
+	if id := s.data.ID(potions, key.Full(name)); id >= 0 && int(id) < len(s.data.Potions) {
 		for _, x := range s.data.Potions[id] {
 			e := Effect{ID: x.Effect, Level: x.Level, Ticks: x.Ticks}
 			if !s.data.Effects[x.Effect].Instant {
@@ -157,7 +158,7 @@ func feelsPotions(e *entity.Entity) bool {
 // gapBetween returns the squared distance between two boxes.
 func gapBetween(a, b geom.AABB) float64 {
 	d := geom.Vec3{X: max(a.Min.X-b.Max.X, b.Min.X-a.Max.X, 0), Y: max(a.Min.Y-b.Max.Y, b.Min.Y-a.Max.Y, 0), Z: max(a.Min.Z-b.Max.Z, b.Min.Z-a.Max.Z, 0)}
-	return squared(d)
+	return d.Squared()
 }
 
 // splashes breaks a thrown potion over everybody around. How much of it reaches somebody depends on how far the two boxes are apart.
@@ -506,7 +507,7 @@ func (s *Entities) loadCloud(e *entity.Entity, saved *nbt.Compound) {
 	c := &Cloud{Radius: limited("Radius", cloudRadius, 0), OnUse: limited("RadiusOnUse", 0, -cloudWidest), Fades: limited("RadiusPerTick", 0, -cloudWidest)}
 	c.Waits, c.Pauses, c.Lasts = number(saved, "WaitTime", cloudWaits), number(saved, "ReapplicationDelay", cloudPause), number(saved, "Duration", Endless)
 	c.Spends = number(saved, "DurationOnUse", 0)
-	c.Owner, _ = uuidOf(first(saved.Get("Owner")))
+	c.Owner, _ = entity.ReadUUID(first(saved.Get("Owner")))
 	contents, _ := saved.Get("potion_contents")
 	c.fill(s, contents, decimal(saved, "potion_duration_scale", 1))
 	e.Age, e.Logic = number(saved, "Age", 0), c

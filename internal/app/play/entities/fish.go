@@ -109,7 +109,7 @@ func schoolAppears(anywhere bool) func(*worker, dice, geom.BlockPos) bool {
 
 func (t *thought) schoolFlops() {
 	if t.seaFlops(schoolFlop, schoolHop) {
-		t.plan(deed{do: seaCalls, name: "flop"})
+		t.plan(deed{do: callsOut, name: "flop"})
 	}
 }
 
@@ -291,7 +291,7 @@ func (x *TropicalFish) show(s *Entities, e *entity.Entity) {
 // shoal is what those have in common who appear together.
 type shoal struct {
 	lot     float64 // that they have drawn
-	variety int32   // of tropical fish
+	variety int32   // of tropical fish, or the color of horses
 	settled bool    // whether they have one yet
 	size    int32   // those who have appeared so far
 }

@@ -1043,7 +1043,7 @@ func TestEndermenStayAngry(t *testing.T) {
 		saved := b.Save(e)
 		until, _ := saved.Int64("anger_end_time")
 		at, _ := saved.Get("angry_at")
-		if who, _ := uuidOf(at); who != p.UUID || until < now+endermanRage-1 || until >= now+endermanRage+endermanRageMore {
+		if who, _ := entity.ReadUUID(at); who != p.UUID || until < now+endermanRage-1 || until >= now+endermanRage+endermanRageMore {
 			t.Errorf("at %d it is saved as %s", now, nbt.Format(saved))
 		}
 		b.hide(p, 0, -90)
@@ -1619,7 +1619,7 @@ func TestSulfurCubeLaunch(t *testing.T) {
 		} {
 			from := c.by.Body.Pos
 			v := hit("stone", c.by, from.X+c.x, from.Y+c.y, from.Z+c.z, geom.Rot{Yaw: c.yaw, Pitch: c.pitch}, 1)
-			if d := plus(v, overlay(c.want, -1, -1, -1)); math.Sqrt(squared(d)) > 2e-4 {
+			if d := plus(v, overlay(c.want, -1, -1, -1)); math.Sqrt(d.Squared()) > 2e-4 {
 				t.Errorf("%s: it flies with %v, want %v", c.name, v, c.want)
 			}
 		}

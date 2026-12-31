@@ -38,7 +38,7 @@ func (x *netherExile) showOf(s *Entities, e *entity.Entity, class string) {
 
 // strays counts the ticks that a being is away from home, until it becomes one of another type.
 func (x *netherExile) strays(t *thought, to key.Key) {
-	if x.Immune || !t.w.room.grants(t.w.s.says.zombify, blockAt(t.b.Pos)) {
+	if x.Immune || !t.grants(t.w.s.says.zombify) {
 		x.away = 0
 		return
 	}

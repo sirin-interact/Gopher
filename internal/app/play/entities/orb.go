@@ -185,7 +185,7 @@ func (o *Orb) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.Intent 
 	return n.grow(e, w.harm(e, &n.drift, &im, &f, dst))
 }
 
-func plus(a, b geom.Vec3) geom.Vec3 { return geom.Vec3{X: a.X + b.X, Y: a.Y + b.Y, Z: a.Z + b.Z} }
+func plus(a, b geom.Vec3) geom.Vec3 { return a.Plus(b) }
 
 func between(a, b geom.Vec3) float64 {
 	x, y, z := a.X-b.X, a.Y-b.Y, a.Z-b.Z
@@ -194,9 +194,7 @@ func between(a, b geom.Vec3) float64 {
 
 func (w *worker) inLava(p geom.Vec3) bool {
 	state, _ := w.room.Blocks.Get(blockAt(p))
-	d := w.s.data
-	f := d.Fluids[d.States[state].Fluid]
-	return f.Amount > 0 && d.Tagged("minecraft:fluid", "minecraft:lava", f.Fluid)
+	return w.s.shapes.Lava(state)
 }
 
 // follow pulls an orb to the player it flies to, or to the nearest one.
@@ -205,10 +203,10 @@ func (w *worker) follow(e *entity.Entity, b *entity.Body, n *orbMotion) {
 	if !w.attracts(to) || between(to.Body.Pos, b.Pos) > orbReach*orbReach {
 		to, n.target = nil, 0
 		nearest := orbReach * orbReach
-		for _, g := range w.humans(orbReach) { // only those around, of the many that a level may have
-			p := w.room.players[g.who]
-			if d := between(p.Body.Pos, b.Pos); d < nearest && w.attracts(p.Entity) && !p.Dead() {
-				to, n.target, nearest = p.Entity, p.ID, d
+		for _, g := range w.humans(orbReach) {
+			if d := between(g.at, b.Pos); d < nearest {
+				to, nearest = w.room.players[g.who].Entity, d
+				n.target = to.ID
 			}
 		}
 	}
@@ -250,7 +248,7 @@ func (r *room) twins(e *entity.Entity, o *Orb, x *entity.Entity) (*Orb, bool) {
 
 func (w *worker) twin(e *entity.Entity, o *Orb) bool {
 	found := false
-	w.room.ents.Around(entity.Grow(e.Body.Box(), orbMerge, orbMerge, orbMerge), func(x *entity.Entity) bool {
+	w.room.ents.AroundOf(&w.s.known.orbs, entity.Grow(e.Body.Box(), orbMerge, orbMerge, orbMerge), func(x *entity.Entity) bool {
 		_, found = w.room.twins(e, o, x)
 		return !found
 	})

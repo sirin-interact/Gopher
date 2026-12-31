@@ -144,12 +144,12 @@ func (s *Service) findPortals(l *land, c *world.Column, list []geom.BlockPos) []
 	portal := s.known.endPortal
 	for i := 1; i <= int(l.Dim.Sections); i++ {
 		packed := c.Blocks(i)
-		if packed.Bits == 0 && packed.Single != uint16(portal) || packed.Palette != nil && !slices.Contains(packed.Palette, uint16(portal)) {
+		if !packed.May(func(s uint16) bool { return s == uint16(portal) }) {
 			continue
 		}
 		for cell := range world.Volume {
 			if c.StateAt(i, cell) == portal {
-				list = append(list, geom.BlockPos{X: c.Pos.X<<4 | int32(cell&15), Y: l.Dim.MinY + int32(i-1)<<4 + int32(cell>>8), Z: c.Pos.Z<<4 | int32(cell>>4&15)})
+				list = append(list, c.Spot(i, cell))
 			}
 		}
 	}
@@ -223,9 +223,4 @@ func (s *Service) layEgg(l *land, leaves bool) {
 	}
 	s.env.Blocks().BreakAt(l.Level, at, true, nil)
 	s.env.Blocks().Set(l.Level, at, egg, true)
-}
-
-// podiumFoot returns the middle of the lower side of a block.
-func podiumFoot(at geom.BlockPos) geom.Vec3 {
-	return geom.Vec3{X: float64(at.X) + 0.5, Y: float64(at.Y), Z: float64(at.Z) + 0.5}
 }

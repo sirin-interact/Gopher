@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/sirin-interact/gopher/internal/app/port"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 )
 
 const someone = "11111111-2222-4333-8444-555555555555"
@@ -250,10 +251,10 @@ func TestUUIDs(t *testing.T) {
 	if !ok || id != [16]byte{0, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF} {
 		t.Errorf("id is %x, %v", id, ok)
 	}
-	if got := FormatUUID(id); got != "00112233-4455-6677-8899-aabbccddeeff" {
+	if got := entity.UUID(id).String(); got != "00112233-4455-6677-8899-aabbccddeeff" {
 		t.Errorf("text is %s", got)
 	}
-	if uuidOf(wordsOf(id)) != id {
+	if back, ok := entity.ReadUUID(entity.UUID(id).Ints()); !ok || back != id {
 		t.Error("words do not give the id back")
 	}
 	for _, s := range []string{"", "00112233445566778899aabbccddeeff", "00112233-4455-6677-8899-aabbccddeefg", "00112233-4455-6677-88990aabbccddeeff"} {

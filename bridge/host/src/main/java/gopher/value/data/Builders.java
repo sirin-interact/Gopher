@@ -3,6 +3,7 @@ package gopher.value.data;
 import gopher.boot.HostContext;
 import gopher.synth.HostObject;
 import gopher.synth.MethodRef;
+import gopher.value.Factories;
 import gopher.value.component.Shape;
 import gopher.value.nbt.Compound;
 import gopher.value.nbt.Nbt;
@@ -14,13 +15,11 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.function.Supplier;
 
 /** Builders of component values. What they collect is checked when the value is built. */
 public final class Builders {
-    private static final Map<Class<?>, Supplier<Object>> FACTORIES = new ConcurrentHashMap<>();
+    private static final Factories FACTORIES = new Factories(type -> HostContext.current().synthesizer().familyMember(
+            type.getName(), Object.class.getName(), Builders.class.getName(), SpecialValues.traitsOf(type)));
 
     private Builders() {}
 
@@ -96,13 +95,7 @@ public final class Builders {
     }
 
     static Object create(Class<?> type, Shape shape, Object start) {
-        Supplier<Object> factory = FACTORIES.get(type);
-        if (factory == null) {
-            Class<?> implementation = HostContext.current().synthesizer().familyMember(
-                    type.getName(), Object.class.getName(), Builders.class.getName(), SpecialValues.traitsOf(type));
-            FACTORIES.put(type, factory = HostContext.current().synthesizer().factory(implementation));
-        }
-        Object builder = factory.get();
+        Object builder = FACTORIES.create(type);
         ((HostObject) builder).gopher$state(new Draft(productOf(type), shape, start));
         return builder;
     }

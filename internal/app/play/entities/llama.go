@@ -30,7 +30,6 @@ type TraderLlama struct {
 }
 
 const (
-	llamaBabies    = 0.1
 	llamaGains     = 0.03 // share of children that are stronger
 	spitEvery      = 40   // ticks, also before the first
 	spitReach      = 20.0
@@ -66,6 +65,7 @@ func llamaKind(flees float64, wolves *[]registry.ID) *species {
 	k.born, k.begets, k.bears, k.pairs = llamaBorn, llamaBegets, llamaBears, llamaPairs
 	k.uses = steedUses(steedWays{meals: llamaMeals[:], wild: true, stays: llamaStays})
 	k.sound, k.spawns, k.dreads = mountSound("llama", "", horseLoud), onBlocks("minecraft:animals_spawnable_on"), farmDread
+	k.fussy, k.stiff = true, true
 	return k
 }
 
@@ -91,7 +91,7 @@ func (x *TraderLlama) belongsTo(trader entity.UUID) { x.Trader = trader }
 
 // --- birth --------------------------------------------------------------------------------------------------------------
 
-func llamaBorn(s *Entities, e *entity.Entity, _ *Mob, b *birth) { s.mountLitter(e, b, llamaBabies) }
+func llamaBorn(s *Entities, e *entity.Entity, _ *Mob, b *birth) { s.farmGroup(e, b, 1, farmBabies) }
 
 // llamaPairs keeps those in a caravan from having children.
 func llamaPairs(a, b *entity.Entity) bool { return llamaAlone(a) && llamaAlone(b) }
@@ -282,7 +282,7 @@ func traderLlamaLives(t *thought) {
 		t.plan(deed{do: llamaAsksTrader, other: trader.ID})
 	}
 	if x.Leaves--; x.Leaves <= 0 {
-		t.plan(deed{do: traderLlamaGoes})
+		t.plan(deed{do: goesAway})
 	}
 }
 
@@ -295,10 +295,6 @@ func llamaAsksTrader(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 			m.Nature.(*TraderLlama).Leaves = max(trader.leavesIn()-1, 1)
 		}
 	}
-}
-
-func traderLlamaGoes(s *Entities, e *entity.Entity, _ *Mob, _ *deed) {
-	s.exitAs(e, entity.Discarded, Despawned)
 }
 
 // --- caravans -----------------------------------------------------------------------------------------------------------

@@ -68,16 +68,25 @@ public final class BookMetas {
         return isWritten(meta) ? Texts.fromNbt(page) : Component.text((String) page);
     }
 
-    private static void requirePage(HostMeta meta, int number) {
-        int count = stored(meta).size();
-        if (number < 1 || number > count) {
-            throw new IllegalArgumentException("the book has " + count + " pages and no page " + number);
+    private static String legacy(Object page, HostMeta meta) {
+        return isWritten(meta) ? Texts.toLegacy(Texts.fromNbt(page)) : (String) page;
+    }
+
+    private static void requirePage(List<Object> pages, int number) {
+        if (number < 1 || number > pages.size()) {
+            throw new IllegalArgumentException("the book has " + pages.size() + " pages and no page " + number);
         }
     }
 
-    private static void replace(HostMeta meta, int number, Object page) {
-        requirePage(meta, number);
+    private static Object stored(HostMeta meta, int number) {
         List<Object> pages = stored(meta);
+        requirePage(pages, number);
+        return pages.get(number - 1);
+    }
+
+    private static void replace(HostMeta meta, int number, Object page) {
+        List<Object> pages = stored(meta);
+        requirePage(pages, number);
         pages.set(number - 1, page);
         write(meta, pages);
     }
@@ -136,8 +145,7 @@ public final class BookMetas {
         }
 
         public static String getPage(HostMeta self, int number) {
-            requirePage(self, number);
-            return getPages(self).get(number - 1);
+            return legacy(stored(self, number), self);
         }
 
         public static void setPage(HostMeta self, int number, String page) {
@@ -145,8 +153,7 @@ public final class BookMetas {
         }
 
         public static List<String> getPages(HostMeta self) {
-            return stored(self).stream().map(page ->
-                    isWritten(self) ? Texts.toLegacy(Texts.fromNbt(page)) : (String) page).toList();
+            return stored(self).stream().map(page -> legacy(page, self)).toList();
         }
 
         public static void setPages(HostMeta self, List<String> pages) {
@@ -184,8 +191,7 @@ public final class BookMetas {
         }
 
         public static Component page(HostMeta self, int number) {
-            requirePage(self, number);
-            return pages(self).get(number - 1);
+            return text(stored(self, number), self);
         }
 
         public static void page(HostMeta self, int number, Component page) {

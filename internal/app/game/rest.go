@@ -42,10 +42,6 @@ func (g *Game) turnRest(*tick.Tick) {
 	}
 }
 
-func dashed(id [16]byte) string {
-	return fmt.Sprintf("%x-%x-%x-%x-%x", id[:4], id[4:6], id[6:8], id[8:10], id[10:])
-}
-
 // restWorlds stops those worlds without players that the owner does not want to run then.
 func (g *Game) restWorlds() {
 	for l := range g.all() {

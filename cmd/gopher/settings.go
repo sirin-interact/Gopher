@@ -2,7 +2,6 @@ package main
 
 import (
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/sirin-interact/gopher/internal/adapter/config"
@@ -66,13 +65,13 @@ func beingsOf(w *config.World, c *config.Config, dim key.Key) entities.Settings 
 				bits |= 1 << i
 			}
 		}
-		s.Breakers[canonical(name)] = bits
+		s.Breakers[key.Named(name)] = bits
 	}
 	for name, life := range w.Lives {
 		if s.Lives == nil {
 			s.Lives = map[key.Key]int32{}
 		}
-		s.Lives[canonical(name)] = int32(life)
+		s.Lives[key.Named(name)] = int32(life)
 	}
 	s.Slimes = entities.Slimes{Everywhere: how.Slimes.Everywhere, Salt: int64(how.Slimes.Salt), Deep: how.Slimes.ChunkHigh, Low: how.Slimes.SurfaceLow, High: how.Slimes.SurfaceHigh}
 	for name, most := range how.SaveLimits {
@@ -82,7 +81,7 @@ func beingsOf(w *config.World, c *config.Config, dim key.Key) entities.Settings 
 		if s.Saved == nil {
 			s.Saved = map[key.Key]int32{}
 		}
-		s.Saved[canonical(name)] = int32(most)
+		s.Saved[key.Named(name)] = int32(most)
 	}
 	s.Refills, s.Lived = refillsOf(w), int64(w.Lived)
 	s.Unseen, s.Tireless, s.Fearful = w.Activation.IgnoreSpectators, w.Activation.WorkingVillagers, w.Activation.FrightenVillagers
@@ -96,7 +95,7 @@ func beingsOf(w *config.World, c *config.Config, dim key.Key) entities.Settings 
 	if w.OwnDespawnTicks.Enabled {
 		s.ItemLives = map[key.Key]int32{}
 		for name, ticks := range w.OwnDespawnTicks.Ticks {
-			s.ItemLives[canonical(name)] = int32(ticks)
+			s.ItemLives[key.Named(name)] = int32(ticks)
 		}
 	}
 	for name, far := range w.Spawning.Despawn {
@@ -131,14 +130,6 @@ func orElse(n config.Int, other int) int {
 		return n.Value
 	}
 	return other
-}
-
-// canonical lets the settings leave out the namespace of the game.
-func canonical(name string) key.Key {
-	if strings.Contains(name, ":") {
-		return key.Key(name)
-	}
-	return key.MC(name)
 }
 
 // plants leads from the names of the settings to the blocks.
@@ -221,7 +212,7 @@ func frozen(c *config.Config) (classes []string) {
 // raiseLimits changes how high the values of attributes can get.
 func raiseLimits(d *registry.Data, highest map[string]float64) (unknown []string) {
 	for name, most := range highest {
-		id := d.ID("minecraft:attribute", canonical(name))
+		id := d.ID("minecraft:attribute", key.Named(name))
 		if id == registry.None || int(id) >= len(d.Attributes) {
 			unknown = append(unknown, name)
 			continue
@@ -265,7 +256,7 @@ func twinsOf(w *config.World) game.Twins {
 func forcedStats(c *config.Config) map[key.Key]int32 {
 	forced := map[key.Key]int32{}
 	for name, n := range c.ForcedStats {
-		forced[canonical(name)] = int32(n)
+		forced[key.Named(name)] = int32(n)
 	}
 	return forced
 }

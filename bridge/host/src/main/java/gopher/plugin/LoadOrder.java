@@ -2,9 +2,11 @@ package gopher.plugin;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
 
@@ -13,16 +15,30 @@ import java.util.function.Consumer;
  * dependencies that are optional give way.
  */
 final class LoadOrder {
+    /** What a plugin wants, by the names of others, and the names that it answers to itself. */
+    private record Wishes(Set<String> required, Set<String> before, Set<String> after, List<String> own) {
+        /** Whether this plugin is meant by one of the names. */
+        boolean isAmong(Set<String> names) {
+            for (String name : own) {
+                if (names.contains(name)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+    }
+
     private final List<PluginEntry> plugins;
-    private final boolean forBootstrap;
+    /** Every plugin is compared with every other one, so nothing is looked up in the descriptions meanwhile. */
+    private final Map<PluginEntry, Wishes> wishes = new HashMap<>();
     private final Consumer<String> onCycle;
     private final Set<PluginEntry> sorted = new LinkedHashSet<>();
     private final List<PluginEntry> path = new ArrayList<>();
 
     private LoadOrder(Collection<PluginEntry> plugins, boolean forBootstrap, Consumer<String> onCycle) {
         this.plugins = List.copyOf(plugins);
-        this.forBootstrap = forBootstrap;
         this.onCycle = onCycle;
+        plugins.forEach(plugin -> wishes.put(plugin, wishesOf(plugin, forBootstrap)));
     }
 
     static List<PluginEntry> of(Collection<PluginEntry> plugins, Consumer<String> onCycle) {
@@ -50,8 +66,8 @@ final class LoadOrder {
         }
         path.add(plugin);
         for (PluginEntry other : plugins) {
-            boolean optional = !requires(plugin, other);
-            if (other != plugin && comesFirst(other, plugin) && !(optional && leadsBack(other, new HashSet<>()))) {
+            if (other != plugin && comesFirst(other, plugin)
+                    && (requires(plugin, other) || !leadsBack(other, new HashSet<>()))) {
                 visit(other);
             }
         }
@@ -70,39 +86,38 @@ final class LoadOrder {
     }
 
     private boolean requires(PluginEntry plugin, PluginEntry other) {
-        PaperPluginMeta paper = plugin.paper();
-        if (paper == null) {
-            return plugin.meta.getPluginDependencies().stream().anyMatch(other::answersTo);
-        }
-        return dependencies(paper).stream().anyMatch(dependency -> dependency.required()
-                && dependency.order() == PaperPluginMeta.Order.BEFORE && other.answersTo(dependency.name()));
-    }
-
-    private List<PaperPluginMeta.Dependency> dependencies(PaperPluginMeta paper) {
-        return forBootstrap ? paper.bootstrapDependencies() : paper.serverDependencies();
+        return wishes.get(other).isAmong(wishes.get(plugin).required);
     }
 
     private boolean comesFirst(PluginEntry other, PluginEntry plugin) {
-        return names(plugin, PaperPluginMeta.Order.BEFORE).stream().anyMatch(other::answersTo)
-                || names(other, PaperPluginMeta.Order.AFTER).stream().anyMatch(plugin::answersTo);
+        Wishes one = wishes.get(other);
+        Wishes two = wishes.get(plugin);
+        return one.isAmong(two.before) || two.isAmong(one.after);
     }
 
-    /** Names of the plugins that have to load before or after this one. */
-    private Set<String> names(PluginEntry plugin, PaperPluginMeta.Order order) {
-        Set<String> names = new HashSet<>();
+    private static Wishes wishesOf(PluginEntry plugin, boolean forBootstrap) {
+        List<String> own = new ArrayList<>(plugin.meta.getProvidedPlugins());
+        own.add(plugin.name());
         PaperPluginMeta paper = plugin.paper();
-        if (paper != null) {
-            for (PaperPluginMeta.Dependency dependency : dependencies(paper)) {
-                if (dependency.order() == order) {
-                    names.add(dependency.name());
-                }
-            }
-        } else if (order == PaperPluginMeta.Order.AFTER) {
-            names.addAll(plugin.meta.getLoadBeforePlugins());
-        } else {
-            names.addAll(plugin.meta.getPluginDependencies());
-            names.addAll(plugin.meta.getPluginSoftDependencies());
+        if (paper == null) {
+            Set<String> required = new HashSet<>(plugin.meta.getPluginDependencies());
+            Set<String> before = new HashSet<>(required);
+            before.addAll(plugin.meta.getPluginSoftDependencies());
+            return new Wishes(required, before, new HashSet<>(plugin.meta.getLoadBeforePlugins()), own);
         }
-        return names;
+        Wishes wishes = new Wishes(new HashSet<>(), new HashSet<>(), new HashSet<>(), own);
+        for (PaperPluginMeta.Dependency dependency : forBootstrap ? paper.bootstrapDependencies() : paper.serverDependencies()) {
+            switch (dependency.order()) {
+                case BEFORE -> {
+                    wishes.before.add(dependency.name());
+                    if (dependency.required()) {
+                        wishes.required.add(dependency.name());
+                    }
+                }
+                case AFTER -> wishes.after.add(dependency.name());
+                case OMIT -> { }
+            }
+        }
+        return wishes;
     }
 }

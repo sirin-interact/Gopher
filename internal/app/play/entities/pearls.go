@@ -5,6 +5,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
 
@@ -56,7 +57,7 @@ func (s *Entities) SavePearl(e *entity.Entity) *nbt.Compound {
 // PearlLevel returns the level of a saved pearl and where it is, nil when that level is not open.
 func (s *Entities) PearlLevel(c *nbt.Compound) (at Place) {
 	dim, _ := c.String(pearlLevel)
-	if r := s.byName[canonical(dim)]; r != nil {
+	if r := s.byName[key.Full(dim)]; r != nil {
 		at.Level = r.Level
 	}
 	pos, ok := vector(c, "Pos")

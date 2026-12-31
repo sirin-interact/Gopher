@@ -508,3 +508,24 @@ func TestFunctionsOfEveryVersion(t *testing.T) {
 		equal(t, "what follows a name", slices.Contains(c.Complete("function test:five "), "function test:five with"), true)
 	})
 }
+
+// What the functions of datapacks do in every tick, to a hundred beings.
+func BenchmarkFunction(b *testing.B) {
+	for _, line := range []string{
+		"scoreboard players add @e[type=cow] n 1", "execute as @e[type=cow] run scoreboard players operation @s n += @s n",
+		"execute as @e[type=cow] at @s run tag @s add near", "execute as @e[type=cow] run data get entity @s OnGround",
+	} {
+		b.Run(line, func(b *testing.B) {
+			s, _ := withFunctions(map[string]string{"line": line})
+			for i := range 100 {
+				s.spawn(0, 0, float64(i%30), 0, 0)
+			}
+			s.run("scoreboard objectives add n dummy")
+			src := s.c.ConsoleSource(true)
+			b.ReportAllocs()
+			for b.Loop() {
+				s.c.RunFunction(src, "test:line")
+			}
+		})
+	}
+}

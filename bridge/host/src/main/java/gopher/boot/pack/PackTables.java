@@ -10,9 +10,9 @@ import java.util.zip.CRC32;
 
 /** Reader for the columnar static part of a version pack. */
 public final class PackTables {
-    private static final int MAGIC = 0x4B505647;
+    static final int MAGIC = 0x4B505647;
     private static final int VERSION = 1;
-    private static final int HEADER = 32;
+    static final int HEADER = 32;
     private static final int LIST = 0x80;
 
     private final ByteBuffer data;
@@ -23,10 +23,6 @@ public final class PackTables {
         boolean isList() {
             return (type & LIST) != 0;
         }
-    }
-
-    static boolean startsAt(ByteBuffer archive, int position) {
-        return archive.remaining() - position >= HEADER && archive.getInt(position) == MAGIC;
     }
 
     static int length(ByteBuffer archive, int position) {

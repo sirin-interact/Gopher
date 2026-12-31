@@ -73,7 +73,7 @@ func (s *Service) aimCrystal(e *entity.Entity, to *geom.BlockPos) {
 
 // raiseCrystal brings a new crystal into the land, on top of a block.
 func (s *Service) raiseCrystal(l *land, on geom.BlockPos) *entity.Entity {
-	e := s.create(l, being("minecraft:end_crystal", podiumFoot(block.Next(on, geom.Up)), 0), entities.BySomebody)
+	e := s.create(l, being("minecraft:end_crystal", block.Next(on, geom.Up).Foot(), 0), entities.BySomebody)
 	if e != nil {
 		l.crystals.add(e)
 	}

@@ -34,14 +34,6 @@ import org.bukkit.util.Vector;
 public final class BeingTraits {
     private BeingTraits() {}
 
-    static boolean flag(HostEntity self, String name, boolean usual) {
-        return self.field(name) instanceof Number on ? on.intValue() != 0 : usual;
-    }
-
-    static int number(HostEntity self, String name, int usual) {
-        return self.field(name) instanceof Number number ? number.intValue() : usual;
-    }
-
     public static final class OfAll {
         private static final String LOCKED = "Paper.FreezeLock";
         private static final int FROM_FEET = 0;
@@ -120,7 +112,7 @@ public final class BeingTraits {
         }
 
         public static boolean isFreezeTickingLocked(HostEntity self) {
-            return flag(self, LOCKED, false);
+            return self.flag(LOCKED, false);
         }
 
         public static void lockFreezeTicks(HostEntity self, boolean locked) {
@@ -166,11 +158,11 @@ public final class BeingTraits {
         }
 
         public static boolean isRiptiding(HostEntity self) {
-            return (number(self, LIVING_FLAGS, 0) & SPINS) != 0;
+            return (self.integer(LIVING_FLAGS, 0) & SPINS) != 0;
         }
 
         public static void setRiptiding(HostEntity self, boolean spins) {
-            int others = number(self, LIVING_FLAGS, 0) & ~SPINS;
+            int others = self.integer(LIVING_FLAGS, 0) & ~SPINS;
             self.field(LIVING_FLAGS, (byte) (spins ? others | SPINS : others));
         }
 

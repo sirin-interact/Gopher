@@ -169,10 +169,15 @@ public final class TileAccess {
 
     /** What goes over the methods that return a tag needs an output of its own first. */
     public static Object saveAsTag(Object official, Object registries) {
-        Object output = Official.callStatic(type("world.level.storage.TagValueOutput"), "createWithContext",
-                Official.constant(type("util.ProblemReporter"), "DISCARDING"), registries);
+        Object output = output(registries);
         save(official, output);
         return call(output, "buildResult");
+    }
+
+    /** Something to write into that becomes a tag. */
+    static Object output(Object registries) {
+        return Official.callStatic(type("world.level.storage.TagValueOutput"), "createWithContext",
+                Official.constant(type("util.ProblemReporter"), "DISCARDING"), registries);
     }
 
     private static void addPluginData(Object official, Object output) {

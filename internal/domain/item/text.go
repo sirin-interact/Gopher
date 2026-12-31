@@ -51,8 +51,8 @@ func Foreign(v any) bool {
 		}
 		return slices.ContainsFunc([]string{"extra", "with"}, func(name string) bool { x, _ := c.Get(name); return Foreign(x) })
 	}
-	for i := range length(v) {
-		if Foreign(element(v, i)) {
+	for i := range Length(v) {
+		if Foreign(Element(v, i)) {
 			return true
 		}
 	}
@@ -73,12 +73,12 @@ func contentOf(c *nbt.Compound) *content {
 
 // joined makes one text of a list: the others follow the first one.
 func joined(v any) (any, bool) {
-	n := length(v)
+	n := Length(v)
 	if n < 1 {
 		return nil, false
 	}
-	first := element(v, 0)
-	if length(first) >= 0 {
+	first := Element(v, 0)
+	if Length(first) >= 0 {
 		var ok bool
 		if first, ok = joined(first); !ok {
 			return nil, false
@@ -97,17 +97,17 @@ func joined(v any) (any, bool) {
 	whole = whole.Clone()
 	var parts []any
 	if extra, has := whole.Get("extra"); has {
-		if length(extra) < 1 {
+		if Length(extra) < 1 {
 			return nil, false
 		}
-		for i := range length(extra) {
-			parts = append(parts, element(extra, i))
+		for i := range Length(extra) {
+			parts = append(parts, Element(extra, i))
 		}
 	}
 	for i := 1; i < n; i++ {
-		parts = append(parts, element(v, i))
+		parts = append(parts, Element(v, i))
 	}
-	return whole.Put("extra", pack(parts)), true
+	return whole.Put("extra", Pack(parts)), true
 }
 
 func readTextColor(v any) (string, bool) {
@@ -123,7 +123,7 @@ func readTextColor(v any) (string, bool) {
 func textShape() shape {
 	var styled shape
 	text := func(v any, keep bool) (uint32, any, bool) {
-		if length(v) >= 0 {
+		if Length(v) >= 0 {
 			var ok bool
 			if v, ok = joined(v); !ok {
 				return 0, nil, false
@@ -171,7 +171,7 @@ func textShape() shape {
 		optional("text", stringShape), optional("translate", stringShape), optional("fallback", stringShape), unless("with", listOf(argument), &nbt.List{}),
 		optional("keybind", stringShape), optional("color", leaf(readTextColor, hashString)), optional("shadow_color", colorShape),
 		optional("extra", func(v any, keep bool) (uint32, any, bool) {
-			if length(v) < 1 {
+			if Length(v) < 1 {
 				return 0, nil, false
 			}
 			return parts(v, keep)

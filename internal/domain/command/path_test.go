@@ -106,7 +106,7 @@ func randomPath(r *rand.Rand) string {
 
 // grown reports whether now is what was there, and what a path makes on its way.
 func grown(was, now any) bool {
-	was, now = bare(was), bare(now)
+	was, now = nbt.Unwrap(was), nbt.Unwrap(now)
 	switch now := now.(type) {
 	case *nbt.Compound:
 		before, _ := was.(*nbt.Compound)

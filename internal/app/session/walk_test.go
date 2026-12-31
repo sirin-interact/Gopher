@@ -14,7 +14,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 )
 
-func near(a, b geom.Vec3) bool { return squared(minus(a, b)) < 1e-12 }
+func near(a, b geom.Vec3) bool { return a.Minus(b).Squared() < 1e-12 }
 
 func TestTeleportIgnoresOlderMoves(t *testing.T) {
 	r := newRig(t, nil)

@@ -61,7 +61,7 @@ func Looking(yaw float32) geom.Face {
 
 // Gaze sorts all directions by how much somebody looks there, the best one first.
 func Gaze(r geom.Rot) [6]geom.Face {
-	look := lookAt(r)
+	look := r.Direction()
 	x, y, z := geom.West, geom.Down, geom.North
 	if look.X > 0 {
 		x = geom.East

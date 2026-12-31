@@ -14,9 +14,10 @@ import (
 )
 
 const (
-	snowGolemOdds   = 10 // one of so many tries to find a monster
+	snowGolemOdds   = 5 // one of so many looks for a monster, two ticks apart
 	snowGolemPace   = 1.25
 	snowGolemReach  = 10 // blocks up to which it comes close
+	snowGolemSight  = 5  // ticks for which it has to see somebody before it stops
 	snowGolemPause  = 20 // ticks between two snowballs
 	snowGolemForce  = 1.6
 	snowGolemSpread = 12
@@ -25,7 +26,6 @@ const (
 	snowGolemHeat   = 1   // damage per tick
 	snowGolemWet    = 1
 	snowGolemFeet   = 0.25 // blocks from its middle where it leaves snow
-	snowGolemRest   = 20   // ticks between two looks at the ground while it stands
 	snowGolemHead   = 16   // bit of its flags
 
 	snowGolemTable = "minecraft:shearing/snow_golem"
@@ -35,6 +35,7 @@ const (
 type SnowGolem struct {
 	Pumpkin bool
 
+	saw  int32 // ticks for which it has seen its target
 	land *snowGolemLand
 }
 
@@ -48,7 +49,7 @@ func snowGolem(prey *[]registry.ID, land *snowGolemLand) *species {
 	return &species{
 		goals: []goal{snowGolemThrows(1), stroll(5, 1), watches(6, 6), glances(7)},
 		hunts: []goal{huntsAny(1, snowGolemOdds, prey, nil)},
-		costs: path.Plain, voice: "snow_golem", loud: 1, calls: 120, act: snowGolemActs,
+		costs: path.Plain, voice: "snow_golem", loud: 1, calls: 120, ever: snowGolemActs,
 		nature: func() nature { return &SnowGolem{Pumpkin: true, land: land} },
 		hooks:  hooks{shears: snowGolemShorn},
 	}
@@ -91,21 +92,19 @@ func (g *snowGolemLand) read(s *Entities) {
 	}
 }
 
+// snowGolemActs hurts it where it is too warm or wet, and leaves snow where it is.
 func snowGolemActs(t *thought) {
 	g, at := t.m.Nature.(*SnowGolem).land, blockAt(t.b.Pos)
-	if t.w.room.grants(t.w.s.says.melts, at) {
+	if t.grants(t.w.s.says.melts) {
 		t.hurt(onFire, snowGolemHeat)
 	}
 	if t.m.fluids.Water > 0 || t.w.s.rained(t.w.room, at) {
 		t.hurt(drowning, snowGolemWet)
 	}
-	if t.m.rest.now && (t.e.Age+int32(t.e.ID))%snowGolemRest != 0 {
-		return
-	}
 	from, to := blockAt(plus(t.b.Pos, geom.Vec3{X: -snowGolemFeet, Z: -snowGolemFeet})), blockAt(plus(t.b.Pos, geom.Vec3{X: snowGolemFeet, Z: snowGolemFeet}))
 	for x := from.X; x <= to.X; x++ {
 		for z := from.Z; z <= to.Z; z++ {
-			if p := (geom.BlockPos{X: x, Y: at.Y, Z: z}); g.lies(t.w.s, t.w.room, p) && t.w.s.rule(t.w.room.Level, "minecraft:mob_griefing") {
+			if p := (geom.BlockPos{X: x, Y: at.Y, Z: z}); t.w.room.griefs && g.lies(t.w.s, t.w.room, p) {
 				t.plan(deed{do: snowGolemSnows, at: middle(p)})
 			}
 		}
@@ -127,28 +126,34 @@ func snowGolemSnows(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	}
 }
 
-// snowGolemThrows makes a snow golem throw snowballs at its target, from farther away when it cannot get closer.
+// snowGolemThrows makes a snow golem throw snowballs at its target as soon as it sees it, also on its way there.
 func snowGolemThrows(rank int8) goal {
 	hunting := func(t *thought) bool { return t.prey() != nil }
 	return goal{name: "ranged_attack", rank: rank, uses: walks | looks, each: true, begin: func(t *thought) bool {
-		t.m.mind.failed = 0
-		return hunting(t)
+		if !hunting(t) {
+			return false
+		}
+		t.m.mind.failed, t.m.mind.rest, t.m.Nature.(*SnowGolem).saw = 0, snowGolemPause+1, 0
+		return true
 	}, stay: hunting, run: func(t *thought) {
-		m, o := &t.m.mind, t.prey()
+		m, x, o := &t.m.mind, t.m.Nature.(*SnowGolem), t.prey()
 		if m.rest > 0 {
 			m.rest--
 		}
 		if o == nil {
 			return
 		}
-		seen, near := t.sees(o), between(o.Body.Pos, t.b.Pos) <= snowGolemReach*snowGolemReach
-		if seen && near {
+		seen := t.sees(o)
+		if x.saw++; !seen {
+			x.saw = 0
+		}
+		if x.saw >= snowGolemSight && between(o.Body.Pos, t.b.Pos) <= snowGolemReach*snowGolemReach {
 			t.halt()
-		} else {
+		} else if t.b.OnGround || t.m.fluids.Water > 0 {
 			t.chase(o, snowGolemPace, 0)
 		}
 		t.lookAtEntity(o, 30)
-		if stuck := m.failed > 0 && !t.walking(); m.rest == 0 && seen && (near || stuck) {
+		if m.rest == 0 && seen {
 			m.rest = snowGolemPause
 			t.plan(deed{do: snowGolemShoots, other: o.ID})
 		}

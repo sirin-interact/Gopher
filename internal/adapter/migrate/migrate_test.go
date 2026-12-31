@@ -19,6 +19,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/adapter/store"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/platform/filesys"
 	"github.com/sirin-interact/gopher/internal/platform/log"
 )
 
@@ -212,7 +213,7 @@ func TestDamagedLevelFiles(t *testing.T) {
 		if number, _ := data.Int32("number"); number != want {
 			t.Errorf("%s has the rules of world %d", folder, number)
 		}
-		if exists(filepath.Join(folder, "data", "paper", "persistent_data_container.dat")) != (i != 1) {
+		if filesys.Exists(filepath.Join(folder, "data", "paper", "persistent_data_container.dat")) != (i != 1) {
 			t.Errorf("%s has the wrong data of plugins", folder)
 		}
 	}
@@ -235,7 +236,7 @@ func TestDimensionsOfDatapacks(t *testing.T) {
 	if content, err := os.ReadFile(filepath.Join(sky, "region", "r.0.0.mca")); err != nil || !strings.HasPrefix(string(content), "sky") {
 		t.Errorf("the chunks are lost: %.20q, %v", content, err)
 	}
-	if exists(o.Dir + "_mine_sky") {
+	if filesys.Exists(o.Dir + "_mine_sky") {
 		t.Error("the old folder is left")
 	}
 	if rules, _ := readData(t, filepath.Join(sky, savedFile("game_rules"))).Compound("data"); nbt.Format(rules) != "{number:4L}" {
@@ -264,7 +265,7 @@ func TestWorldsOfGopher(t *testing.T) {
 		newPaper(t, o.Dir, v2641)
 		levelOf(t, o.Dir, v2641, 1, `,ServerBrands:["Gopher"]`)
 		must(t, Run(t.Context(), o))
-		if exists(filepath.Join(o.Own, backups)) {
+		if filesys.Exists(filepath.Join(o.Own, backups)) {
 			t.Error("the world of this server got a backup")
 		}
 	})
@@ -273,7 +274,7 @@ func TestWorldsOfGopher(t *testing.T) {
 		newVanilla(t, o.Dir, v2641)
 		levelOf(t, o.Dir, v2641, 1, `,ServerBrands:["Gopher"]`)
 		must(t, Run(t.Context(), o))
-		if exists(filepath.Join(o.Own, backups)) {
+		if filesys.Exists(filepath.Join(o.Own, backups)) {
 			t.Error("the world of this server got a backup")
 		}
 	})
@@ -332,7 +333,7 @@ func TestWorldsThatAreRefused(t *testing.T) {
 			if err := Run(t.Context(), o); err == nil || !c.want(err) {
 				t.Errorf("got %v", err)
 			}
-			if !maps.Equal(before, contentOf(t, filepath.Dir(o.Dir))) || exists(filepath.Join(o.Own, backups)) {
+			if !maps.Equal(before, contentOf(t, filepath.Dir(o.Dir))) || filesys.Exists(filepath.Join(o.Own, backups)) {
 				t.Error("something was changed")
 			}
 		})
@@ -375,7 +376,7 @@ func TestWithoutBackup(t *testing.T) {
 	oldBukkit(t, o.Dir, v1211)
 	must(t, Run(t.Context(), o))
 	checkResult(t, o, "paper")
-	if exists(filepath.Join(o.Own, backups)) {
+	if filesys.Exists(filepath.Join(o.Own, backups)) {
 		t.Error("there is a backup")
 	}
 }
@@ -453,7 +454,7 @@ func TestInterruptedAtEveryStep(t *testing.T) {
 func TestWorldUsedWhileItWasHalfConverted(t *testing.T) {
 	o := options(t.TempDir(), v2641)
 	oldBukkit(t, o.Dir, v1211)
-	halfway(t, o, func(j journal) bool { return j.Step == stepIn && !exists(filepath.Join(o.Dir, "level.dat")) })
+	halfway(t, o, func(j journal) bool { return j.Step == stepIn && !filesys.Exists(filepath.Join(o.Dir, "level.dat")) })
 	write(t, filepath.Join(o.Dir, "level.dat"), "of another server")
 	if err := Run(t.Context(), o); err == nil || !strings.Contains(err.Error(), "put its backup in that place") {
 		t.Errorf("got %v", err)
@@ -562,13 +563,13 @@ func TestFormatsOfOtherServers(t *testing.T) {
 		if err := Run(t.Context(), o); !errors.Is(err, ErrFormat) || !strings.Contains(err.Error(), filepath.Base(name)) {
 			t.Errorf("got %v", err)
 		}
-		if !maps.Equal(before, contentOf(t, filepath.Dir(o.Dir))) || exists(o.Own) {
+		if !maps.Equal(before, contentOf(t, filepath.Dir(o.Dir))) || filesys.Exists(o.Own) {
 			t.Error("something was changed")
 		}
 	}
 	o, w := guest(t, v1211, v2641, "minecraft:overworld")
 	write(t, filepath.Join(w.Dir, "region", "r.3.3.linear"), "chunks")
-	if err := NewWorlds(o).TakeOver(t.Context(), w); !errors.Is(err, ErrFormat) || exists(w.To) {
+	if err := NewWorlds(o).TakeOver(t.Context(), w); !errors.Is(err, ErrFormat) || filesys.Exists(w.To) {
 		t.Errorf("the world of a plugin: %v", err)
 	}
 }
@@ -596,7 +597,7 @@ func TestLinearFormat(t *testing.T) {
 		for _, folder := range []string{filepath.Join(o.Dir, main), below} {
 			files, err := anvil.RegionFiles(folder)
 			must(t, err)
-			if len(files) != 1 || exists(filepath.Join(folder, file)) {
+			if len(files) != 1 || filesys.Exists(filepath.Join(folder, file)) {
 				t.Errorf("%s has %v", folder, files)
 			}
 		}

@@ -6,6 +6,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
@@ -23,7 +24,7 @@ type Caged struct {
 // Uncage lets one being out of a spawner. It returns nil when the place it tried is no good, or when there are enough.
 func (s *Entities) Uncage(l *tick.Level, at geom.BlockPos, c *Caged) (e *entity.Entity, crowded bool) {
 	name, _ := c.Being.String("id")
-	kind, r := s.Types.ID(canonical(name)), s.rooms[l.Index]
+	kind, r := s.Types.ID(key.Full(name)), s.rooms[l.Index]
 	if kind == registry.None || kind == s.known.player || r == nil {
 		return nil, true
 	}

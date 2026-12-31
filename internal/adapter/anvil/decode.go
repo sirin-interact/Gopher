@@ -177,7 +177,7 @@ func (c *dialect) fill(col *world.Column, t *tree) (legacy []*nbt.Compound, err 
 			col.FluidTicks = readTicks(v, keyFluidTicks, c.fluids, col)
 		case keyLegacy:
 			v, err = e.value()
-			legacy = compounds(v)
+			legacy = nbt.Compounds(v)
 		default:
 			name, ok := e.key()
 			if !ok {
@@ -210,15 +210,6 @@ func (c *dialect) fill(col *world.Column, t *tree) (legacy []*nbt.Compound, err 
 	return legacy, nil
 }
 
-func compounds(v any) (out []*nbt.Compound) {
-	if l, ok := v.(*nbt.List); ok && l.Kind == nbt.CompoundKind {
-		for _, v := range l.Items {
-			out = append(out, v.(*nbt.Compound))
-		}
-	}
-	return out
-}
-
 func position(t *nbt.Compound) (p geom.BlockPos, ok bool) {
 	x, okX := t.Int32("x")
 	y, okY := t.Int32("y")
@@ -237,7 +228,7 @@ func keep(col *world.Column, list string, t *nbt.Compound) {
 }
 
 func (c *dialect) readBlockEntities(v any, col *world.Column) {
-	for _, t := range compounds(v) {
+	for _, t := range nbt.Compounds(v) {
 		p, ok := position(t)
 		if y := p.Y - col.Dim.MinY; !ok || p.Chunk() != col.Pos || y < 0 || y >= col.Dim.Height() {
 			keep(col, keyBlockEntities, t)
@@ -258,7 +249,7 @@ func (c *dialect) readBlockEntities(v any, col *world.Column) {
 }
 
 func readTicks(v any, list string, r *registry.Registry, col *world.Column) (out []world.ScheduledTick) {
-	for _, t := range compounds(v) {
+	for _, t := range nbt.Compounds(v) {
 		name, _ := t.String("i")
 		id := find(r, []byte(name))
 		at, ok := position(t)

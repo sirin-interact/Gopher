@@ -14,12 +14,12 @@ public final class Enchantments {
     private Enchantments() {}
 
     public static int level(Compound levels, Enchantment enchantment) {
-        return levels.integer(enchantment.getKey().toString(), 0);
+        return levels.integer(Elements.nameOf(enchantment), 0);
     }
 
     /** A level of 0 removes the enchantment. */
     public static Compound with(Compound levels, Enchantment enchantment, int level) {
-        String name = enchantment.getKey().toString();
+        String name = Elements.nameOf(enchantment);
         return level <= 0 ? levels.without(name) : levels.with(name, Math.min(level, LARGEST_LEVEL));
     }
 

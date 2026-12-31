@@ -294,7 +294,7 @@ func TestWhereSkullsStart(t *testing.T) {
 				if len(list) != 1 || len(b.events(b.s.known.witherShoots)) != 1 {
 					b.t.Fatalf("%d skulls", len(list))
 				}
-				from := minus(list[0].Body.Pos, e.Body.Pos)
+				from := list[0].Body.Pos.Minus(e.Body.Pos)
 				if head == 0 && from != at(0, 3, 0) || head > 0 && (math.Abs(from.Y-2.2) > 1e-9 || math.Abs(math.Hypot(from.X, from.Z)-1.3) > 1e-9 || math.Abs(from.X*ahead.X+from.Z*ahead.Z) > 1e-6) {
 					b.t.Errorf("head %d shoots from %v", head, from)
 				}
@@ -302,8 +302,8 @@ func TestWhereSkullsStart(t *testing.T) {
 					b.t.Errorf("head %d is on the wrong side: %v", head, from)
 				}
 				_, eyes := b.types.Size(o.Type, o.Body.Pose, false)
-				way := minus(plus(o.Body.Pos, geom.Vec3{Y: float64(eyes) / 2}), list[0].Body.Pos)
-				if apart(times(way, 0.1/length(way)), list[0].Body.Vel) > 1e-6 {
+				way := o.Body.Pos.Plus(geom.Vec3{Y: float64(eyes) / 2}).Minus(list[0].Body.Pos)
+				if apart(way.Times(0.1/length(way)), list[0].Body.Vel) > 1e-6 {
 					b.t.Errorf("head %d shoots along %v, not %v", head, list[0].Body.Vel, way)
 				}
 				b.ents.Erase(list[0], entities.Erased)

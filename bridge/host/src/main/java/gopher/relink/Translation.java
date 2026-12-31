@@ -81,7 +81,7 @@ public final class Translation {
         }
         Set<String> methods = new HashSet<>();
         for (int method : layout.methods) {
-            methods.add(layout.text(layout.number(method + ClassLayout.NAME)) + parameters(names.renamed(
+            methods.add(layout.text(layout.number(method + ClassLayout.NAME)) + MethodInfo.parameters(names.renamed(
                     layout.text(layout.number(method + ClassLayout.DESCRIPTOR)))));
         }
         own.put(layout.text(layout.self()), new Own(parents, fields, methods));
@@ -107,10 +107,6 @@ public final class Translation {
         open.remove(type);
         known.put(type, below);
         return below;
-    }
-
-    private static String parameters(String descriptor) {
-        return descriptor.substring(0, descriptor.indexOf(')') + 1);
     }
 
     /** The class with the names of today. Untouched when it needs none. */
@@ -264,7 +260,7 @@ public final class Translation {
             int signature = part(constant, 1);
             String name = texts[part(signature, 0)];
             int type = part(signature, 1);
-            refer(constant, name, field ? field(owner, name, texts[type]) : method(owner, name, parameters(texts[type])), type);
+            refer(constant, name, field ? field(owner, name, texts[type]) : method(owner, name, MethodInfo.parameters(texts[type])), type);
         }
 
         private void refer(int constant, String name, String now, int type) {
@@ -294,7 +290,7 @@ public final class Translation {
             String factory = texts[layout.nameOf(part(layout.number(layout.constants[handle] + 2), 0))];
             if (factory.equals(LAMBDAS)) {
                 String name = texts[part(signature, 0)];
-                String parameters = parameters(texts[part(layout.number(at + 4), 0)]);
+                String parameters = MethodInfo.parameters(texts[part(layout.number(at + 4), 0)]);
                 refer(constant, name, method(owner, name, parameters), part(signature, 1));
             }
         }
@@ -304,7 +300,7 @@ public final class Translation {
             if (name.startsWith("<") || (layout.number(method) & STATIC_OR_PRIVATE) != 0) {
                 return;
             }
-            String now = overridden(self, name, parameters(texts[layout.number(method + ClassLayout.DESCRIPTOR)]));
+            String now = overridden(self, name, MethodInfo.parameters(texts[layout.number(method + ClassLayout.DESCRIPTOR)]));
             if (now != null && !now.equals(name)) {
                 declarations.put(method + ClassLayout.NAME, text(now));
                 any = true;

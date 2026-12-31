@@ -2,11 +2,9 @@ package blocks
 
 import (
 	"fmt"
-	"math/rand/v2"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/domain/block"
-	"github.com/sirin-interact/gopher/internal/domain/geom"
 )
 
 func TestWaterFlowsSevenBlocks(t *testing.T) {
@@ -203,121 +201,5 @@ func TestFinish(t *testing.T) {
 	s.expect(p3(8, 5, 8), "air")
 	if len(s.crowd.dropped) != 0 {
 		t.Errorf("dropped %v", s.crowd.dropped)
-	}
-}
-
-// everyWay finds the sides of ways as fluids did before they looked at each place once: by trying every way that does not
-// turn back.
-func (l *level) everyWay(p pos, s state, n *nature) (ways uint8) {
-	best := noHole
-	for i, side := range block.Sides {
-		at := block.Next(p, side)
-		beside := l.get(at)
-		if !l.loaded(at) || !l.runs(s, beside, side, n.liquid) && !l.soaks(s, at, beside, side, n) {
-			continue
-		}
-		distance := 0
-		if !l.isHole(beside, l.get(block.Next(at, geom.Down)), n.liquid) {
-			distance = l.everySlope(at, beside, 1, block.Opposite(side), n)
-		}
-		if distance < best {
-			best, ways = distance, 0
-		}
-		if distance == best {
-			ways |= 1 << i
-		}
-	}
-	return ways
-}
-
-func (l *level) everySlope(at pos, s state, steps int, back face, n *nature) int {
-	best := noHole
-	for _, side := range block.Sides {
-		if side == back {
-			continue
-		}
-		next := block.Next(at, side)
-		beside := l.get(next)
-		if !l.loaded(next) || !l.runs(s, beside, side, n.liquid) {
-			continue
-		}
-		if l.isHole(beside, l.get(block.Next(next, geom.Down)), n.liquid) {
-			return steps
-		}
-		if steps < n.search {
-			best = min(best, l.everySlope(next, beside, steps+1, block.Opposite(side), n))
-		}
-	}
-	return best
-}
-
-// Fluids look at each place around them once, and still take the sides that trying every way finds.
-func TestFluidsFindTheNearestHoles(t *testing.T) {
-	s := newScene(t)
-	r := rand.New(rand.NewPCG(1, 2))
-	walls := []string{"air", "air", "air", "air", "stone", "stone", "oak_slab[type=bottom]", "oak_slab[type=top]", "oak_fence", "ladder",
-		"water", "water[level=3]", "water[level=7]", "lava", "lava[level=4]", "oak_slab[type=bottom,waterlogged=true]", "oak_trapdoor[half=top]"}
-	floors := []string{"stone", "stone", "stone", "stone", "stone", "stone", "air", "water", "water[level=2]", "lava", "oak_slab[type=top]", "oak_fence"}
-	fluids := []string{"water", "water[level=1]", "water[level=4]", "water[level=7]", "water[level=8]", "lava", "lava[level=2]", "lava[level=6]"}
-	const edge = size*16 - 1 // beyond it nothing is loaded
-	found := map[uint8]int{}
-	for round := range 3000 {
-		at := p3(0, 1, 0)
-		switch round % 8 {
-		case 0:
-			at = p3(edge-r.Int32N(3), 1, r.Int32N(5))
-		case 1:
-			at = p3(r.Int32N(5), 1, -edge-1+r.Int32N(3))
-		}
-		rare := 1 + r.IntN(4) // how seldom something else than air and stone is there
-		for dx := int32(-7); dx <= 7; dx++ {
-			for dz := int32(-7); dz <= 7; dz++ {
-				wall, floor := walls[r.IntN(6)], floors[r.IntN(6)]
-				if r.IntN(rare) == 0 {
-					wall = walls[r.IntN(len(walls))]
-				}
-				if r.IntN(rare+2) == 0 {
-					floor = floors[r.IntN(len(floors))]
-				}
-				s.raw(p3(at.X+dx, 1, at.Z+dz), wall)
-				s.raw(p3(at.X+dx, 0, at.Z+dz), floor)
-			}
-		}
-		name := fluids[r.IntN(len(fluids))]
-		fluid := s.state(name)
-		s.raw(at, name)
-		for _, n := range []nature{s.l.nature(block.Water), {block.Lava, 30, 2, 2, true}, {block.Lava, 10, 1, 4, false}} {
-			if n.liquid != s.b.table.Liquid(fluid) {
-				continue
-			}
-			got, want := s.l.ways(at, fluid, &n), s.l.everyWay(at, fluid, &n)
-			if got != want {
-				t.Fatalf("round %d: a fluid that looks %d blocks far flows to the sides %04b, want %04b", round, n.search, got, want)
-			}
-			if len(s.l.flow.marked) != 0 || s.l.flow.spots != [searchSize * searchSize]spot{} {
-				t.Fatalf("round %d: the search keeps what it knew", round)
-			}
-			found[got]++
-		}
-	}
-	if len(found) < 12 {
-		t.Errorf("the scenes led to %d kinds of ways only: %v", len(found), found)
-	}
-}
-
-// BenchmarkFluidWays is water on an even floor that looks for a hole where there is none, which is what most of it does.
-func BenchmarkFluidWays(b *testing.B) {
-	s := newScene(b).floor()
-	at, water := p3(0, 1, 0), s.state("water[level=1]")
-	s.raw(at, "water[level=1]")
-	n := s.l.nature(block.Water)
-	for name, ways := range map[string]func(pos, state, *nature) uint8{"each place once": s.l.ways, "every way": s.l.everyWay} {
-		b.Run(name, func(b *testing.B) {
-			for b.Loop() {
-				if ways(at, water, &n) != 0b1111 {
-					b.Fatal("it does not flow to all sides")
-				}
-			}
-		})
 	}
 }

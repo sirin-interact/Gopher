@@ -47,7 +47,7 @@ func TestEntityData(t *testing.T) {
 	defer c.begin(c.ConsoleSource(true))()
 	cow := g.spawn(0, 0, 1, 2, 3)
 	cow.Extra = compound(`{Passengers:[{id:"pig"}],Fire:1}`)
-	h := c.entityHolder(cow)
+	h := c.entityHolder(c.ConsoleSource(false), cow)
 	const same = `{UUID:[I;0,0,0,1],Passengers:[{id:"pig"}]}`
 
 	if err := h.edit(merge(`{id:"pig",UUID:[I;1,2,3,4],Passengers:[],Motion:[0d,5d,0d],Fire:2,Tags:["wild"]}`)); err != nil {
@@ -126,8 +126,8 @@ func TestEntityData(t *testing.T) {
 	}
 
 	alice := g.join("Alice", 0, 0, 0, 4)
-	fails(t, "a player", c.entityHolder(alice.body).edit(put("a", int8(1))), "commands.data.entity.invalid")
-	has(t, c.entityHolder(alice.body), `{Pos:[0d,0d,0d]}`)
+	fails(t, "a player", c.entityHolder(c.ConsoleSource(false), alice.body).edit(put("a", int8(1))), "commands.data.entity.invalid")
+	has(t, c.entityHolder(c.ConsoleSource(false), alice.body), `{Pos:[0d,0d,0d]}`)
 }
 
 // Commands find what players hold in its own place, which is in no file.
@@ -210,7 +210,7 @@ func TestWorkOfHolders(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, h := range []*holder{h, c.entityHolder(cow)} {
+	for _, h := range []*holder{h, c.entityHolder(c.ConsoleSource(false), cow)} {
 		for what, use := range map[string]func() error{
 			"read": func() error { _, err := h.read(); return err }, "edit": func() error { return h.edit(put("n", int8(1))) },
 		} {

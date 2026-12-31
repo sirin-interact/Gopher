@@ -26,7 +26,7 @@ type touched map[entity.ID]int32
 func (s *Entities) alongSpear(p *Player, st item.Stack, more float64) (list []*entity.Entity) {
 	least, most, margin := rangeOf(p, s.compoundPart(st, rangePart))
 	most += more
-	r, eyes, way := s.roomOf(p.Entity), p.Body.Pos, direction(p.Body.Rot)
+	r, eyes, way := s.roomOf(p.Entity), p.Body.Pos, p.Body.Rot.Direction()
 	eyes.Y += float64(s.eye(p.Entity))
 	at := func(far float64) geom.Vec3 { return plus(eyes, overlay(way, far, far, far)) }
 	from, to := at(least), at(most)
@@ -121,7 +121,7 @@ func (s *Entities) charge(p *Player, st item.Stack, ticks int32) {
 	if about == nil || ticks < 0 {
 		return
 	}
-	r, way := s.roomOf(p.Entity), direction(p.Body.Rot)
+	r, way := s.roomOf(p.Entity), p.Body.Rot.Direction()
 	pace := func(e *entity.Entity) float64 {
 		v := e.Body.Vel
 		if q, ok := e.Logic.(*Player); ok {

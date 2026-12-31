@@ -357,23 +357,13 @@ func (p *parser) stateTest(blocks, state datafile.Node) stateTest {
 			return false
 		}
 		for _, w := range properties {
-			value, ok := property(d, s, w.name)
+			value, ok := d.BlockOf(s).Value(s, w.name)
 			if !ok || !w.ranged && value != w.value || w.ranged && !w.levels.has(textNumber(value)) {
 				return false
 			}
 		}
 		return true
 	}
-}
-
-func property(d *registry.Data, s registry.State, name string) (string, bool) {
-	b := &d.Blocks[d.States[s].Block]
-	for i := range b.Props {
-		if p := &b.Props[i]; p.Name == name {
-			return p.Values[int32(s-b.First)/p.Stride%int32(len(p.Values))], true
-		}
-	}
-	return "", false
 }
 
 func (p *parser) blockTest(n datafile.Node) BlockTest {
@@ -392,18 +382,18 @@ func (p *parser) placeTest(n datafile.Node) placeTest {
 		switch name {
 		case "biomes":
 			ids := v.Set(p.items, "minecraft:worldgen/biome")
-			tests = append(tests, func(w World, at geom.Vec3) bool { return has(ids, w.Biome(blockAt(at))) })
+			tests = append(tests, func(w World, at geom.Vec3) bool { return has(ids, w.Biome(at.Block())) })
 		case "block":
 			test := p.blockTest(v)
-			tests = append(tests, func(w World, at geom.Vec3) bool { return test(w, blockAt(at)) })
+			tests = append(tests, func(w World, at geom.Vec3) bool { return test(w, at.Block()) })
 		case "light":
 			test := readBounds(v.Field("light"))
-			tests = append(tests, func(w World, at geom.Vec3) bool { return test.has(float64(p.server().Light(w, blockAt(at)))) })
+			tests = append(tests, func(w World, at geom.Vec3) bool { return test.has(float64(p.server().Light(w, at.Block()))) })
 		case "fluid":
 			tests = append(tests, p.fluidTest(v))
 		case "can_see_sky":
 			want := v.BoolOr(true)
-			tests = append(tests, func(w World, at geom.Vec3) bool { return w.Open(blockAt(at)) == want })
+			tests = append(tests, func(w World, at geom.Vec3) bool { return w.Open(at.Block()) == want })
 		case "position":
 			r := Ranges(v, "x", "y", "z")
 			tests = append(tests, func(_ World, at geom.Vec3) bool { return r[0](at.X) && r[1](at.Y) && r[2](at.Z) })
@@ -412,10 +402,10 @@ func (p *parser) placeTest(n datafile.Node) placeTest {
 			tests = append(tests, func(w World, _ geom.Vec3) bool { s, ok := w.(Site); return ok && s.Dimension() == want })
 		case "smokey":
 			want := v.BoolOr(true)
-			tests = append(tests, func(w World, at geom.Vec3) bool { s, ok := w.(Site); return ok && s.Smokey(blockAt(at)) == want })
+			tests = append(tests, func(w World, at geom.Vec3) bool { s, ok := w.(Site); return ok && s.Smokey(at.Block()) == want })
 		case "structures":
 			ids := v.Set(p.items, "minecraft:worldgen/structure")
-			tests = append(tests, func(w World, at geom.Vec3) bool { s, ok := w.(Site); return ok && s.Within(blockAt(at), ids) })
+			tests = append(tests, func(w World, at geom.Vec3) bool { s, ok := w.(Site); return ok && s.Within(at.Block(), ids) })
 		default:
 			v.Ignore()
 		}

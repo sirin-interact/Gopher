@@ -1,7 +1,6 @@
 package gopher.live.event;
 
 import gopher.gen.Events;
-import gopher.live.entity.Entities;
 import gopher.value.block.BlockForms;
 import io.papermc.paper.event.block.BellRevealRaiderEvent;
 import io.papermc.paper.event.block.DragonEggFormEvent;
@@ -76,14 +75,11 @@ final class MomentEvents {
     }
 
     private static void hummed(Events.BellHums e) {
-        List<LivingEntity> usual = new ArrayList<>();
-        for (int id : e.shown()) {
-            usual.add(Wire.entity(id, LivingEntity.class));
-        }
+        List<LivingEntity> usual = Wire.entities(e.shown(), LivingEntity.class);
         BellResonateEvent event = new BellResonateEvent(Wire.block(e.w(), e.block()), new ArrayList<>(usual));
         EventBridge.call(e, event);
         if (!event.getResonatedEntities().equals(usual)) {
-            e.shown(event.getResonatedEntities().stream().mapToInt(Entities::idOf).toArray());
+            e.shown(Wire.ids(event.getResonatedEntities()));
         }
     }
 

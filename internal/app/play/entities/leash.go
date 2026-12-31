@@ -404,7 +404,7 @@ func (s *Entities) findHolder(r *room, t *lead) {
 	}
 	c, _ := v.(*nbt.Compound)
 	id, _ := c.Get("UUID")
-	if u, ok := uuidOf(id); ok {
+	if u, ok := entity.ReadUUID(id); ok {
 		if o := r.ents.ByUUID(u); o != nil {
 			s.Lead(t.e, o)
 		}

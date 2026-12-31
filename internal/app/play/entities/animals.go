@@ -188,14 +188,8 @@ func (s *Entities) inherit(child, a, b *entity.Entity) {
 	if s.rand.IntN(2) == 0 {
 		x.Color = two
 	}
-	names := s.data.Enums["DyeColor"]
-	if max(int(one), int(two)) >= len(names) {
-		return
-	}
-	for _, m := range mixes {
-		if m[0] == names[one] && m[1] == names[two] || m[0] == names[two] && m[1] == names[one] {
-			x.Color = uint8(max(slices.Index(names, m[2]), 0))
-		}
+	if color, ok := s.mixedDye(one, two); ok {
+		x.Color = color
 	}
 }
 
@@ -203,6 +197,20 @@ func (s *Entities) inherit(child, a, b *entity.Entity) {
 var mixes = [...][3]string{
 	{"RED", "YELLOW", "ORANGE"}, {"BLUE", "WHITE", "LIGHT_BLUE"}, {"BLUE", "GREEN", "CYAN"}, {"BLACK", "WHITE", "GRAY"}, {"GRAY", "WHITE", "LIGHT_GRAY"},
 	{"GREEN", "WHITE", "LIME"}, {"RED", "WHITE", "PINK"}, {"PURPLE", "PINK", "MAGENTA"}, {"RED", "BLUE", "PURPLE"},
+}
+
+// mixedDye returns the color that two others make together, and false when they do not mix.
+func (s *Entities) mixedDye(a, b uint8) (uint8, bool) {
+	names := s.data.Enums["DyeColor"]
+	if max(int(a), int(b)) >= len(names) {
+		return 0, false
+	}
+	for _, m := range mixes {
+		if m[0] == names[a] && m[1] == names[b] || m[0] == names[b] && m[1] == names[a] {
+			return uint8(max(slices.Index(names, m[2]), 0)), true
+		}
+	}
+	return 0, false
 }
 
 // --- sheep --------------------------------------------------------------------------------------------------------------
@@ -389,7 +397,7 @@ func broods(t *thought) {
 func lays(s *Entities, e *entity.Entity, _ *Mob, _ *deed) {
 	s.play(e, "minecraft:entity.chicken.egg", 1, s.voice(), true)
 	for _, st := range s.roll(e, eggsTable, Occasion{}) {
-		s.shed(e, s.Level(e), e.Body.Pos, geom.Vec3{X: s.rand.Float64()*0.2 - 0.1, Y: 0.2, Z: s.rand.Float64()*0.2 - 0.1}, st)
+		s.shed(e, s.Level(e), e.Body.Pos, s.hopping(), st)
 	}
 }
 
@@ -608,7 +616,13 @@ func (s *Entities) interactWith(p *Player, e *entity.Entity, m *Mob, t Touch) bo
 			leavesBed(s, e, m, nil)
 			return true
 		}
-		return s.trade(p, e, m, x)
+		if !s.trade(p, e, m, x) {
+			return false
+		}
+		if _, ok := m.Nature.(*Trader); ok && x.customer == p.ID && s.has("minecraft:cushion") { // up to 26.2 no arm moves
+			s.waves(p, p.slot(false))
+		}
+		return true
 	}
 	if m.Gear[Saddle].Count > 0 && s.rodFor(e) != "" && len(e.Riders) == 0 && !t.Sneaks {
 		return s.Mount(p.Entity, e)

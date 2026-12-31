@@ -191,12 +191,7 @@ public final class RemovedMembers {
     }
 
     public static Material materialById(int id) {
-        for (Material material : Material.values()) {
-            if (material.isLegacy() && material.getId() == id) {
-                return LegacyMaterials.modern(material, 0);
-            }
-        }
-        return null;
+        return LegacyMaterials.modern(LegacyMaterials.byId(id), 0);
     }
 
     /** For plugins that know the materials of today and still use one that is gone. */
@@ -228,12 +223,7 @@ public final class RemovedMembers {
     }
 
     public static Material oldMaterial(int id) {
-        for (Material material : Material.values()) {
-            if (material.isLegacy() && material.getId() == id) {
-                return material;
-            }
-        }
-        return null;
+        return LegacyMaterials.byId(id);
     }
 
     public static Material oldMaterialValue(String name) {

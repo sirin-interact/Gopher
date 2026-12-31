@@ -5,7 +5,6 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
-	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
@@ -153,8 +152,8 @@ func (t *thought) netherLeaves(from geom.Vec3, pace float64) bool {
 	if !t.mayLook() {
 		return false
 	}
-	to, ok := t.place(16, 7, &from)
-	return ok && between(to, from) >= between(t.b.Pos, from) && t.leave(to, pace)
+	to, ok := t.farther(from)
+	return ok && t.leave(to, pace)
 }
 
 // netherShuns keeps a being that hunts nobody away from blocks. dreads returns the closest that it has seen.
@@ -261,18 +260,6 @@ func (s *Entities) netherSees(r *room, e, o *entity.Entity) bool {
 	return r.space.Clear(from, to)
 }
 
-// netherGathers is gathers with another deed for what lies at the feet of a being, in every tick.
-func (t *thought) netherGathers(do func(*Entities, *entity.Entity, *Mob, *deed), wants func(t *thought, st item.Stack) bool) {
-	t.w.room.ents.Around(entity.Grow(t.b.Box(), itemReach, 0, itemReach), func(o *entity.Entity) bool {
-		it, ok := entityLogic[*Item](o)
-		if !ok || !it.forMobs(o) || !wants(t, it.Stack) {
-			return true
-		}
-		t.plan(deed{do: do, other: o.ID})
-		return false
-	})
-}
-
 // netherGrown returns the grown beings within 16 blocks that fit. It is not for workers.
 func (s *Entities) netherGrown(e *entity.Entity, fits func(o *entity.Entity, m *Mob, class string) bool) (list []*entity.Entity) {
 	return s.netherWithin(e, netherSight, fits)
@@ -287,6 +274,3 @@ func (s *Entities) netherWithin(e *entity.Entity, reach float64, fits func(o *en
 	})
 	return list
 }
-
-// netherCalls makes one of the sounds of a being.
-func netherCalls(s *Entities, e *entity.Entity, _ *Mob, d *deed) { s.call(e, string(d.name)) }

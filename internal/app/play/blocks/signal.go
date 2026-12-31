@@ -609,62 +609,76 @@ func comparatorPower(l *level, p pos, s state, side face) int {
 	return 0
 }
 
-// measuredInput is the input of a comparator: how full a container is counts instead of power, also through a block.
-func (l *level) measuredInput(p pos, s state) int {
+// measuredInput is the input of a comparator: how full a container is counts instead of power, also through a block. steady tells
+// that another look would find the same.
+func (l *level) measuredInput(p pos, s state) (n int, steady bool) {
 	t := l.b.table
-	n := l.inputOf(p, s)
+	n, steady = l.inputOf(p, s), true
 	side := t.Facing(s)
 	at := block.Next(p, side)
 	there := l.get(at)
 	if k := l.kind(there); k.measure != nil {
-		return k.measure(l, at, there)
+		steady = l.steady(at, there)
+		return k.measure(l, at, there), steady
 	}
 	if n < fullPower && t.Any(there, registry.Conducts) {
 		at = block.Next(at, side)
 		there = l.get(at)
 		framed := l.b.env.Beings.Signal(l.Level, at, side)
 		if k := l.kind(there); k.measure != nil {
+			steady = l.steady(at, there)
 			framed = max(framed, k.measure(l, at, there))
 		}
 		if framed >= 0 {
 			n = framed
 		}
 	}
-	return n
+	return n, steady
 }
 
-func (l *level) comparatorResult(p pos, s state) int {
-	in := l.measuredInput(p, s)
-	if in == 0 {
-		return 0
+// steady reports whether a block can be measured twice with the same result: not a rail, which draws lots among the minecarts on it, and
+// not a container that gets its loot now.
+func (l *level) steady(p pos, s state) bool {
+	first, second, double := l.halves(p, s)
+	return !l.kind(s).is(rail) && !l.unrolled(first) && !(double && l.unrolled(second))
+}
+
+// comparison is what a comparator makes of its inputs.
+type comparison struct {
+	result     int
+	on, steady bool
+}
+
+func (l *level) compare(p pos, s state) (x comparison) {
+	in, steady := l.measuredInput(p, s)
+	if x.steady = steady; in == 0 {
+		return x
 	}
-	beside := l.sideInput(p, s, false)
+	beside, mode := l.sideInput(p, s, false), l.b.table.Get(s, block.Mode)
+	x.on = in > beside || in == beside && mode == block.Compare
 	switch {
 	case beside > in:
-		return 0
-	case l.b.table.Get(s, block.Mode) == block.Subtract:
-		return in - beside
+	case mode == block.Subtract:
+		x.result = in - beside
+	default:
+		x.result = in
 	}
-	return in
+	return x
 }
 
 const comparatorDelay = 2
-
-func (l *level) comparatorOn(p pos, s state) bool {
-	in := l.measuredInput(p, s)
-	if in == 0 {
-		return false
-	}
-	beside := l.sideInput(p, s, false)
-	return in > beside || in == beside && l.b.table.Get(s, block.Mode) == block.Compare
-}
 
 func (l *level) checkComparator(p pos, s state) {
 	if l.world.BlockTicks.Running(p, l.b.table.Block(s)) {
 		return
 	}
-	if l.comparatorResult(p, s) == l.comparatorOutput(p) && l.b.table.Is(s, block.Powered) == l.comparatorOn(p, s) {
-		return
+	if x := l.compare(p, s); x.result == l.comparatorOutput(p) {
+		if !x.steady {
+			x = l.compare(p, s)
+		}
+		if l.b.table.Is(s, block.Powered) == x.on {
+			return
+		}
 	}
 	priority := int8(0)
 	if l.beforeDiode(p, s) {
@@ -682,7 +696,8 @@ func tickComparator(l *level, p pos, s state) {
 	if !ok {
 		return
 	}
-	old, now := int(d.power), l.current(p, s, int(d.power), l.comparatorResult(p, s))
+	x := l.compare(p, s)
+	old, now := int(d.power), l.current(p, s, int(d.power), x.result)
 	if l.get(p) != s {
 		return
 	}
@@ -691,8 +706,11 @@ func tickComparator(l *level, p pos, s state) {
 	if old == now && l.b.table.Get(s, block.Mode) != block.Compare {
 		return
 	}
-	if on := l.comparatorOn(p, s); on != l.b.table.Is(s, block.Powered) {
-		s = l.b.table.Put(s, block.Powered, on)
+	if !x.steady || l.b.hot&Currents != 0 { // a listener may have changed what is around it
+		x = l.compare(p, s)
+	}
+	if x.on != l.b.table.Is(s, block.Powered) {
+		s = l.b.table.Put(s, block.Powered, x.on)
 		l.set(p, s, 0)
 	}
 	l.aroundBack(p, s)
