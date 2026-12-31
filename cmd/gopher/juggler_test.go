@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"math"
 	"os"
 	"path/filepath"
@@ -13,7 +14,7 @@ import (
 	"github.com/sirin-interact/gopher/tools/bots/client"
 )
 
-// TestJuggler lets a plugin hear of crystals, buckets, maces, tridents and gateways.
+// TestJuggler lets a plugin hear of crystals, boxes, buckets, maces, tridents and gateways.
 func TestJuggler(t *testing.T) {
 	for _, version := range []string{"1.21.11", newest()} {
 		t.Run(version, func(t *testing.T) { testJuggler(t, version) })
@@ -43,6 +44,7 @@ func testJuggler(t *testing.T, version string) {
 	x.command("juggle")
 	x.hears("Juggles ENDER_EYE true 0 12 10", "The timer is 75", "The crystal shows false true")
 	x.crystals()
+	x.boxes()
 	x.buckets()
 	x.weapons()
 	x.gateways()
@@ -78,6 +80,21 @@ func (x *eavesdropper) crystals() {
 	x.alice.until("nothing is left of it", func() bool { return x.alice.count("minecraft:end_crystal") == 0 })
 	x.order("fill %d %d %d %d %d %d minecraft:grass_block", x.spot.X-8, x.spot.Y-1, x.spot.Z-8, x.spot.X+8, x.spot.Y-1, x.spot.Z+8)
 	x.order("fill %d %d %d %d %d %d minecraft:dirt replace air", x.spot.X-8, x.spot.Y-3, x.spot.Z-8, x.spot.X+8, x.spot.Y-2, x.spot.Z+8)
+	x.returns()
+}
+
+// boxes puts down a full box, into which the plugin puts something more meanwhile.
+func (x *eavesdropper) boxes() {
+	x.Helper()
+	at := x.at(3, 0, 0)
+	x.holds("minecraft:shulker_box", `[minecraft:container=[{slot:0,item:{id:"minecraft:diamond",count:5}}]]`)
+	x.alice.must("put it down", x.alice.Press(soon(x.T), x.at(3, -1, 0), geom.Up))
+	x.hears("Heard BlockPlaceEvent with ItemStack{DIAMOND x 5}")
+	x.alice.seesBlock(at, "minecraft:shulker_box")
+	x.command(fmt.Sprintf(`minecraft:execute if data block %d %d %d {Items:[{Slot:0b,id:"minecraft:diamond",count:5},{Slot:1b,id:"minecraft:emerald",count:2}],PublicBukkitValues:{"juggler:mark":1}} run say all of it is in the box`,
+		at.X, at.Y, at.Z))
+	x.says("all of it is in the box")
+	x.sets(at, "minecraft:air")
 	x.returns()
 }
 

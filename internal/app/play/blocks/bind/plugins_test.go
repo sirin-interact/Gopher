@@ -82,13 +82,14 @@ func TestPlacedBoxesHoldTheirItems(t *testing.T) {
 				"opens":            {func() bool { s.blocks.Opened(s.level, at); return true }, diamonds, nil, false},
 				"empties":          {func() bool { held.Take(0, 64); return true }, map[string]int32{}, nil, false},
 				"breaks":           {func() bool { return s.blocks.BreakAt(s.level, at, true, nil) }, nil, diamonds, false},
-				"refuses":          {func() bool { return false }, nil, map[string]int32{}, true},
-				"adds and refuses": {func() bool { more(); s.write(at); return false }, nil, map[string]int32{}, true},
+				"takes the item":   {func() bool { s.me.SetHeld(false, item.Stack{}); return true }, nil, nil, false},
+				"refuses":          {func() bool { return false }, nil, nil, true},
+				"adds and refuses": {func() bool { more(); s.write(at); return false }, nil, nil, true},
 				"turns and refuses": {func() bool {
 					turn("facing", "south")
 					s.blocks.Opened(s.level, at)
 					return false
-				}, nil, map[string]int32{}, true},
+				}, nil, nil, true},
 			} {
 				s.put(at, "air")
 				s.clean()
