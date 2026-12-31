@@ -93,9 +93,8 @@ func (t *thought) rests() bool {
 // settleDown remembers how a being stands when it does not move.
 func (t *thought) settleDown() {
 	m, b := t.m, t.b
-	if dx, dz := b.Pos.X-t.e.Body.Pos.X, b.Pos.Z-t.e.Body.Pos.Z; dx*dx+dz*dz > leastWay {
-		m.mind.steady = -1
-	}
+	dx, dz := b.Pos.X-t.e.Body.Pos.X, b.Pos.Z-t.e.Body.Pos.Z
+	m.mind.went += math.Sqrt(dx*dx + dz*dz)
 	stands := b.OnGround && m.ground.Supported && m.fluids.Water <= 0 || t.sleeps && (t.atHome() || m.kind.roams >= flies) && b.Vel.Y == 0
 	m.rest.now = stands && !m.rest.hurts && b.Pos == t.e.Body.Pos && b.Vel.X == 0 && b.Vel.Z == 0 && m.fluids.Lava <= 0 && !m.clings && m.grip == (geom.Vec3{})
 	if m.rest.now {

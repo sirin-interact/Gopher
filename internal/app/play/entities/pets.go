@@ -33,10 +33,9 @@ const (
 // petFinds is what pets look for and how they sound in one version of the game.
 type petFinds struct {
 	wolfPrey, bones, catPrey, ocelotPrey, foxPrey, foxFish []registry.ID // types
-	llamas, foxFears, foxSpares, foxCreeps, cubes          []registry.ID
+	llamas, foxFears, foxSpares, cubes                     []registry.ID
 	turtle, maxHealth                                      registry.ID
-	foxAims                                                int32            // ticks that foxes crouch before they jump
-	perches, berries, drifts                               []registry.State // where cats sit, what foxes pick, and snow
+	perches, berries                                       []registry.State // where cats sit, and what foxes pick
 	flags, foxFlags, horses, strength                      entity.Slot      // of pets, foxes, horses and llamas
 
 	wolfVoices, catVoices map[key.Key]petVoice
@@ -52,7 +51,6 @@ func (f *petFinds) fill(s *Entities) {
 	f.wolfPrey, f.bones = of("Sheep", "Rabbit", "Fox", "Turtle"), of("AbstractSkeleton")
 	f.catPrey, f.ocelotPrey = of("Rabbit", "Turtle"), of("Chicken", "Turtle")
 	f.foxPrey, f.foxFish = of("Chicken", "Rabbit", "Turtle"), of("Cod", "Salmon", "TropicalFish")
-	f.foxCreeps = of("Chicken", "Rabbit")
 	f.llamas, f.foxFears = of("Llama"), of("Wolf", "PolarBear")
 	f.foxSpares = of("Dolphin", "Goat", "IronGolem", "Bee", "Rabbit", "Slime", "MagmaCube", "Hoglin", "Zoglin")
 	if _, known := s.data.TagsOf(damageTypes)["minecraft:no_wolf_retaliation"]; known {
@@ -60,10 +58,6 @@ func (f *petFinds) fill(s *Entities) {
 	}
 	f.turtle, f.maxHealth = s.Types.ID("minecraft:turtle"), s.known.maxHealth
 	f.perches, f.berries = s.catSeats(), s.foxBerries()
-	if f.foxAims = foxAimed; s.data.Version.Protocol >= foxesWait {
-		f.foxAims = foxAims
-	}
-	f.drifts = s.statesOf(func(b *registry.Block, _ registry.ID) bool { return b.Class == "SnowLayerBlock" })
 	f.flags, f.horses = s.Types.Slot("TamableAnimal", "DATA_FLAGS_ID"), s.Types.Slot("AbstractHorse", "DATA_ID_FLAGS")
 	f.strength, f.foxFlags = s.Types.Slot("Llama", "DATA_STRENGTH_ID"), s.Types.Slot("Fox", "DATA_FLAGS_ID")
 	f.wolfVoices, f.catVoices = s.petVoices("wolf"), s.petVoices("cat")

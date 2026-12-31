@@ -1727,10 +1727,8 @@ func TestCatsSitOnBlocks(t *testing.T) {
 			if x.sits {
 				m.Health = 0
 				equal(t, "a dead cat", b.CatOn(b.level, at), false)
-				cat := m.Nature.(*Cat)
-				m.Health, cat.lasts = 10, -cat.tries
-				b.pass(6)
-				equal(t, "a cat that is tired of it", b.CatOn(b.level, at), false)
+				m.Health = 10
+				b.until("it is tired of it", 4000, func() bool { return !b.CatOn(b.level, at) })
 				b.until("it sits again", 4000, func() bool { return b.CatOn(b.level, at) })
 				b.place(3, 64, 0, 3, 64, 0, "air")
 				b.pass(3)
@@ -2308,7 +2306,7 @@ func (m *Mob) wantsNothing() {
 	m.kind = &k
 }
 
-const foxDozes = 2*foxNods + 4 // ticks in which a fox that stands falls asleep
+const foxDozes = 150 // ticks in which a fox that stands falls asleep
 
 func TestFoxesSleep(t *testing.T) {
 	petLabs(t, testSky{}, func(t *testing.T, b *lab) {
@@ -2567,7 +2565,7 @@ func TestFoxesPounce(t *testing.T) {
 				o, _ = b.put("chicken", 10.5, 64.2, 0.5)
 				e, m = b.put("fox", 2.5, 64.2, 0.5)
 				b.aimAt(m, o)
-				b.until("it jumps", 200, func() bool { return foxOf(m).bits&foxFlies != 0 })
+				b.until("it jumps", 200, func() bool { return foxOf(m).shown&foxFlies != 0 })
 				b.exit(o, entity.Discarded)
 				b.until("its head is in the snow", 60, func() bool { return foxOf(m).shown == foxPlants })
 				at, n := e.Body.Pos, b.until("it is free", 100, func() bool { return foxOf(m).shown != foxPlants })
@@ -2605,11 +2603,11 @@ func TestWhereFoxesDoNotJump(t *testing.T) {
 
 		// One that has caught something does not end up with its head in the snow.
 		b.blocks.Fill(-20, 64, -20, 20, 64, 20, "snow[layers=1]")
-		o, _ := b.put("chicken", 8.5, 64.2, 0.5)
+		o, prey := b.put("chicken", 8.5, 64.2, 0.5)
 		b.SetHealth(o, 4)
 		_, m := b.put("fox", 0.5, 64.2, 0.5)
 		b.aimAt(m, o)
-		b.until("it catches it", 400, func() bool { return foxOf(m).struck })
+		b.until("it catches it", 400, func() bool { return prey.Health < 4 })
 		for range 60 {
 			b.pass(1)
 			equal(t, "it is stuck", foxOf(m).shown == foxPlants, false)

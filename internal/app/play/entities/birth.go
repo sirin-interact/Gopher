@@ -44,7 +44,6 @@ func (s *Entities) newLogic(e *entity.Entity) *Mob {
 	e.Logic = m
 	e.SetInt(s.known.air, m.Air)
 	_, m.eyes = s.Types.Size(e.Type, e.Body.Pose, false)
-	m.mind.steady = -1
 	if m.kind != nil {
 		if m.kind.nature != nil {
 			m.Nature = m.kind.nature()

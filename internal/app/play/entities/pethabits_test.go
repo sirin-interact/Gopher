@@ -108,9 +108,9 @@ func TestHowFoxesTakeAim(t *testing.T) {
 		b.join("Anna", 0.5, 64, 40)
 		b.mindless("chicken")
 		b.mindless("turtle")
-		aims := foxAimed
-		if b.data.Version.Protocol >= foxesWait {
-			aims = foxAims
+		aims := 26
+		if b.data.Version.Name == "1.21.11" {
+			aims = 16
 		}
 		holds := 0
 		const tries = 24
@@ -454,15 +454,19 @@ func TestFoxesStandBeforeTheySleep(t *testing.T) {
 			t.Errorf("it stands for %v ticks", took)
 		}
 
-		x.nods = 0
-		k.goals = []goal{foxNaps(6), {rank: 11, uses: walks, begin: func(t *thought) bool { return t.leave(geom.Vec3{X: 6.5, Y: 64, Z: 0.5}, 1) }, stay: walking, end: halts}}
-		b.shade(false)
-		b.pass(8)
-		at := e.Body.Pos
-		b.shade(true)
-		b.until("it sleeps after its walk", 100, func() bool { return x.bits == foxSleeps })
-		if e.Body.Pos.X < 5 || at.X > 4 {
-			t.Errorf("it sleeps at %v, and was at %v", e.Body.Pos, at)
+		k.goals = append(k.goals, goal{rank: 11, uses: walks, begin: func(t *thought) bool { return t.leave(geom.Vec3{X: 6.5, Y: 64, Z: 0.5}, 1) }, stay: walking, end: halts})
+		for range 12 {
+			b.exit(e, entity.Discarded)
+			b.shade(false)
+			e, m = b.put("fox", 0.5, 64, 0.5)
+			m.kind = &k
+			b.pass(8)
+			at := e.Body.Pos
+			b.shade(true)
+			b.until("it sleeps after its walk", 100+foxDozes, func() bool { return foxOf(m).shown == foxSleeps })
+			if e.Body.Pos.X < 5 || at.X > 4 {
+				t.Errorf("it sleeps at %v, and was at %v", e.Body.Pos, at)
+			}
 		}
 	})
 }
@@ -672,28 +676,35 @@ func TestFoxesRestAlone(t *testing.T) {
 }
 
 func TestFoxesRunOutOfTheSun(t *testing.T) {
-	petLabs(t, testSky{}, func(t *testing.T, b *lab) {
-		b.join("Anna", 0.5, 64, 40)
-		b.shade(true)
-		_, m := b.put("fox", 0.5, 64, 0.5)
-		k, runs := *m.kind, func() bool { return m.mind.at < len(m.mind.way) }
+	petHomes(t, testSky{}, func(t *testing.T, b *lab) {
+		b.join("Anna", 0.5, 64, 28)
+		for z := int32(-2); z < 2; z++ { // the sun does not shine from x = 16 on
+			c := b.level.Blocks.Column(geom.ChunkPos{X: 1, Z: z})
+			for i := range c.Sec {
+				if err := c.SetLevels(world.Sky, i, world.Uniform(false)); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		e, m := b.put("fox", 12.5, 64, 0.5)
+		k := *m.kind
 		k.goals = []goal{foxSeeksShade(6)}
 		m.kind = &k
-		for range 1000 {
-			b.pass(1)
-			if runs() {
-				t.Fatal("it runs in the shade")
+		stays := func(what string) {
+			b.pass(100)
+			at := e.Body.Pos
+			for range 1000 {
+				if b.pass(1); flat(e, &entity.Entity{Body: entity.Body{Pos: at}}) > 0.1 {
+					t.Fatalf("%s it goes from %v to %v", what, at, e.Body.Pos)
+				}
 			}
 		}
-		c := b.level.Blocks.Column(geom.ChunkPos{})
-		for i := range c.Sec {
-			if err := c.SetLevels(world.Sky, i, world.Uniform(i > 8)); err != nil { // the sun shines from 64 on
-				t.Fatal(err)
-			}
-		}
-		b.until("it runs", 2*foxShadeWait+4, runs)
-		equal(t, "pace", m.mind.pace, foxShadePace)
-		equal(t, "where to", m.mind.goal.Y < 64, true)
+		sky := b.env.Sky.(*testSky)
+		sky.darkness = night
+		stays("at night")
+		sky.darkness = 0
+		b.until("it is in the shade", 20000, func() bool { return e.Body.Pos.X >= 16 && m.mind.at >= len(m.mind.way) })
+		stays("in the shade")
 	})
 }
 
@@ -738,7 +749,6 @@ func TestOtherCatsLeaveTheBedAlone(t *testing.T) {
 		b.place(1, 64, 0, 1, 64, 0, "red_bed[part=head,facing=east]")
 		first, _, _ := b.own(p, "cat", -1.5, 0.5)
 		other, m, _ := b.own(p, "cat", 0.5, 7.5)
-		m.Nature.(*Cat).seeks = 10000 // nor does it want to sit there
 		k := *m.kind
 		k.goals = slices.DeleteFunc(slices.Clone(k.goals), func(g goal) bool { return g.rank > 5 })
 		m.kind = &k

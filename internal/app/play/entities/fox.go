@@ -26,17 +26,15 @@ type Fox struct {
 	shown uint8
 	seat
 	defends bool
-	struck  bool // in this jump
+	ambush  ambush
+	day     foxDay
 
-	aims   int32 // ticks that it has crouched
 	alone  bool  // at night, without a player close by
 	stuck  int32 // ticks with its head in the snow
 	wary   int32 // ticks until it sits down or sleeps again
 	rests  int32 // ticks that it still sits
 	turns  int32 // times that it looks elsewhere before it gets up
 	chewed int32
-	sunned int32     // looks until it runs out of the sun
-	nods   int32     // looks that it has to stand before it sleeps, below 0 when that is not known yet
 	prize  entity.ID // that it fetches
 	spot   geom.BlockPos
 	picks  int32 // half ticks that it has been at its berries
@@ -61,21 +59,10 @@ const (
 	foxFlightFar   = 1.6
 	foxPanic       = 2.2
 	foxRun         = 1.2
-	foxSprint      = 1.5
 	foxLandReach   = 16 // blocks to its prey
 	foxFishReach   = 20
 	foxDefendReach = 15
-	foxCreeps      = 6   // blocks from which on it crouches
-	foxAims        = 26  // ticks that it crouches before it jumps
-	foxAimed       = 16  // the same in older versions
-	foxesWait      = 775 // the protocol of 26.1
-	foxLeap        = 0.9 // blocks per tick upwards
-	foxAhead       = 0.8
-	foxLevel       = 15 // degrees that it looks down or up at most when it lets go
-	foxGrasp       = 2  // blocks
-	foxRoom        = 4  // blocks up to which the air has to be free all the way to its prey
-	foxLooks       = 6  // places on that way
-	foxDive        = 2  // blocks to each side of its prey in the water
+	foxDive        = 2 // blocks to each side of its prey in the water
 	foxStuck       = 40
 	foxDigOdds     = 5
 	foxWary        = 100
@@ -107,7 +94,7 @@ func newFox(f *petFinds) *species {
 			petWhen(huntsAny(5, 2*huntOdds, &f.foxFish, fish), red), petWhen(huntsAny(5, huntOdds, &f.foxPrey, land), snow),
 		},
 		costs: path.Plain, act: foxLives, voice: "fox", loud: foxScreamForce, calls: 120, worth: 1, diet: "minecraft:fox_food", grazes: true, breeds: true,
-		nature: func() nature { return &Fox{finds: f, sunned: foxShadeWait / 2, nods: -1} },
+		nature: func() nature { return &Fox{finds: f} },
 		hooks: hooks{
 			spawns: onBlocks("minecraft:foxes_spawnable_on"), born: foxBorn, bears: foxBears, wards: foxWards, wounded: foxWounded, sound: foxSound, light: true, even: true,
 		},
@@ -339,9 +326,6 @@ func foxSnarls(s *Entities, e *entity.Entity, _ *Mob, _ *deed) {
 	s.play(e, "minecraft:entity.fox.aggro", 1, 1, true)
 }
 
-// foxFights reports whether a fox runs at its target instead of taking aim.
-func foxFights(t *thought) bool { return foxOf(t.m).bits&(foxSneaks|foxSits|foxSleeps|foxPlants) == 0 }
-
 // foxDives reports whether a fox goes down to its prey in the water, for which it needs some air.
 func foxDives(t *thought) bool {
 	o := t.prey()
@@ -349,106 +333,6 @@ func foxDives(t *thought) bool {
 		return false
 	}
 	return math.Hypot(o.Body.Pos.X-t.b.Pos.X, o.Body.Pos.Z-t.b.Pos.Z) < foxDive
-}
-
-// foxStalks brings a fox close to its prey, where it crouches and takes aim if it has room to jump.
-func foxStalks(rank int8) goal {
-	far := func(t *thought) bool {
-		x, o := foxOf(t.m), t.prey()
-		return o != nil && !x.defends && x.bits&foxSneaks == 0 && contains(x.finds.foxCreeps, o.Type) && !petNear(o.Body.Pos, t.b.Pos, foxCreeps)
-	}
-	return goal{name: "fox_stalk_prey", rank: rank, uses: walks | looks, begin: func(t *thought) bool {
-		if !far(t) {
-			return false
-		}
-		t.m.mind.retry = 0
-		return true
-	}, stay: far, run: func(t *thought) {
-		if o := t.prey(); o != nil {
-			t.lookAtEntity(o, 30)
-			t.chase(o, foxSprint, 0)
-		}
-	}, end: func(t *thought) {
-		t.halt()
-		if o := t.prey(); o != nil && petNear(o.Body.Pos, t.b.Pos, foxCreeps) && foxHasRoom(t, o) {
-			x := foxOf(t.m)
-			x.poses(foxSneaks | foxTilts)
-			x.aims = 0
-		}
-	}}
-}
-
-func foxHasRoom(t *thought, o *entity.Entity) bool {
-	if !t.sees(o) {
-		return false
-	}
-	from, to := t.b.Pos, o.Body.Pos
-	for i := range foxLooks {
-		k := float64(i) / foxLooks
-		at := t.b.Size.At(geom.Vec3{X: from.X + (to.X-from.X)*k, Y: from.Y, Z: from.Z + (to.Z-from.Z)*k})
-		at.Min.Y, at.Max.Y = from.Y+1, from.Y+foxRoom
-		if !t.w.space.Free(at, entity.Stance{}) {
-			return false
-		}
-	}
-	return true
-}
-
-// takesAim counts how long a fox has crouched. It gets up when its prey is gone.
-func (x *Fox) takesAim(t *thought) {
-	if x.held&foxSneaks == 0 || x.held&foxFlies != 0 {
-		return
-	}
-	o := t.prey()
-	if o == nil {
-		x.poses(0)
-		return
-	}
-	x.aims++
-	t.lookAtEntity(o, 30)
-}
-
-// foxPounces makes a fox that has taken aim jump high into the air, and come down where its prey was. It holds on to what it lands on.
-func foxPounces(rank int8) goal {
-	return goal{name: "fox_pounce", rank: rank, uses: walks | looks | jumps, each: true, begin: func(t *thought) bool {
-		x, o := foxOf(t.m), t.prey()
-		if o == nil || x.bits&foxSneaks == 0 || x.aims < x.finds.foxAims || !t.b.OnGround {
-			return false
-		}
-		if !foxHasRoom(t, o) {
-			x.poses(0)
-			return false
-		}
-		t.halt()
-		way := geom.Vec3{X: o.Body.Pos.X - t.b.Pos.X, Z: o.Body.Pos.Z - t.b.Pos.Z}
-		if far := math.Hypot(way.X, way.Z); far > boxMargin {
-			t.b.Vel.X, t.b.Vel.Z = t.b.Vel.X+way.X/far*foxAhead, t.b.Vel.Z+way.Z/far*foxAhead
-		}
-		t.b.Vel.Y += foxLeap
-		x.struck = false
-		return true
-	}, stay: func(t *thought) bool {
-		holds := !t.b.OnGround || t.prey() != nil && math.Abs(float64(t.b.Rot.Pitch)) >= foxLevel
-		return holds && t.m.fluids.Water <= 0 && t.e.Vehicle == 0
-	}, run: func(t *thought) {
-		x, o := foxOf(t.m), t.prey()
-		if x.poses(foxSneaks | foxFlies); o == nil {
-			return
-		}
-		t.lookAtEntity(o, 30)
-		if petNear(o.Body.Pos, t.b.Pos, foxGrasp) {
-			x.struck = true
-			t.plan(deed{do: hits, other: o.ID})
-		}
-	}, end: func(t *thought) {
-		x := foxOf(t.m)
-		x.poses(0)
-		here, _ := t.w.room.Blocks.Get(blockAt(t.b.Pos))
-		if !x.struck && t.b.OnGround && isOne(x.finds.drifts, here) {
-			x.stuck = foxStuck
-			gives(t)
-		}
-	}}
 }
 
 // foxPulls keeps a fox where it is until its head is out of the snow.

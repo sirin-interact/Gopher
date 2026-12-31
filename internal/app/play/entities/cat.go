@@ -15,11 +15,8 @@ type Cat struct {
 	Pet
 	stalker
 
-	spot  geom.BlockPos // the block it wants to sit on
-	seeks int32         // looks until it asks for one again
-	tries int32         // ticks that it has not been on it, less those that it has
-	lasts int32         // ticks on it, at most
-	there bool          // on it
+	perch perching
+	there bool // on a block that it has chosen
 	pose  catPose
 	posed catPose // that others see
 	seat          // on a block, as others see it
@@ -37,16 +34,8 @@ const (
 )
 
 const (
-	catOdds       = 3   // one of so many fish tames
-	catMeal       = 1   // health for each point of nutrition
-	catSeek       = 8   // blocks to what it sits on
-	catSeekLeast  = 100 // looks until it asks for a seat again, which come every other tick
-	catSeekMore   = 100
-	catSitsLeast  = 1200
-	catSitsMore   = 1200
-	catTires      = 1200 // ticks to get there
-	catLooksAgain = 40
-	catArrives    = 1 // blocks to the middle of the space over its seat
+	catOdds       = 3 // one of so many fish tames
+	catMeal       = 1 // health for each point of nutrition
 	catBegPause   = 100
 	catPurrPause  = 5
 	catPurreows   = 4   // one of so many calls
@@ -74,7 +63,7 @@ func (x *Cat) takesOver(s *Entities, was nature) {
 	x.Pet.takesOver(s, was)
 	x.stalker.takesOver(s, was)
 	if old, ok := was.(*Cat); ok {
-		x.spot, x.seeks, x.tries, x.lasts, x.there = old.spot, old.seeks, old.tries, old.lasts, old.there
+		x.perch, x.there = old.perch, old.there
 		x.pose, x.seat, x.abed, x.slept = old.pose, old.seat, old.abed, old.slept
 	}
 }
@@ -208,57 +197,29 @@ func (s *Entities) catSeats() []registry.State {
 	return fit
 }
 
-// catSitsOnBlocks takes a tame cat to a block that it likes, where it stays for a while.
+// catSeat reports whether a cat can sit on a block: one that it likes, with nothing on top.
+func catSeat(t *thought, at geom.BlockPos) bool {
+	state, _ := t.w.room.Blocks.Get(at)
+	above, _ := t.w.room.Blocks.Get(geom.BlockPos{X: at.X, Y: at.Y + 1, Z: at.Z})
+	return isOne(t.m.Nature.(*Cat).finds.perches, state) && t.w.s.data.States[above].Flags&registry.Air != 0
+}
+
+// catSitsOnBlocks lets a tame cat sit on a block that it likes.
 func catSitsOnBlocks(rank int8) goal {
-	fits := func(t *thought, at geom.BlockPos) bool {
-		state, _ := t.w.room.Blocks.Get(at)
-		above, _ := t.w.room.Blocks.Get(geom.BlockPos{X: at.X, Y: at.Y + 1, Z: at.Z})
-		return isOne(t.m.Nature.(*Cat).finds.perches, state) && t.w.s.data.States[above].Flags&registry.Air != 0
-	}
+	may := func(x *Cat) bool { return x.owned() && !x.Sits }
 	return goal{name: "cat_sit_on_block", rank: rank, uses: walks | jumps, each: true, begin: func(t *thought) bool {
-		x, dice := t.m.Nature.(*Cat), &t.m.mind.dice
-		if !x.owned() || x.Sits {
-			return false
-		}
-		if x.seeks--; x.seeks > 0 || !t.mayLook() {
-			return false
-		}
-		x.seeks = catSeekLeast + dice.below(catSeekMore)
-		here := blockAt(t.b.Pos)
-		at, ok := t.seekFrom(here, catSeek, 1, x.finds.perches, func(p geom.BlockPos) bool {
-			dx, dz := p.X-here.X, p.Z-here.Z
-			return p.Y <= here.Y && dx*dx+dz*dz < catSeek*catSeek && fits(t, p)
-		})
-		if !ok {
-			return false
-		}
-		x.spot, x.tries, x.lasts = at, 0, catSitsLeast+dice.below(catSitsMore+dice.below(catSitsMore))
-		t.climbsOnto(at, stalkUsual)
-		return true
+		x := t.m.Nature.(*Cat)
+		return may(x) && x.perch.begins(t)
 	}, stay: func(t *thought) bool {
 		x := t.m.Nature.(*Cat)
-		return x.owned() && !x.Sits && x.tries > -x.lasts && x.tries < catTires && fits(t, x.spot)
+		return may(x) && x.perch.goesOn(t)
 	}, run: func(t *thought) {
-		x, top := t.m.Nature.(*Cat), middle(t.m.Nature.(*Cat).spot)
-		if top.Y += 1.5; petNear(t.b.Pos, top, catArrives) {
-			x.there = true
-			x.tries--
-			return
-		}
-		x.there = false
-		if x.tries++; x.tries%catLooksAgain == 0 && t.mayLook() {
-			t.climbsOnto(x.spot, stalkUsual)
-		}
+		x := t.m.Nature.(*Cat)
+		x.there = x.perch.sits(t)
 	}, end: func(t *thought) {
 		t.m.Nature.(*Cat).there = false
 		t.halt()
 	}}
-}
-
-// climbsOnto looks for a way to the top of a block.
-func (t *thought) climbsOnto(at geom.BlockPos, pace float64) {
-	at.Y++
-	t.walk(middle(at), pace, 1)
 }
 
 // --- what players do with it --------------------------------------------------------------------------------------------

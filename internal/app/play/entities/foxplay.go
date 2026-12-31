@@ -13,13 +13,8 @@ import (
 )
 
 const (
-	foxNods      = 70 // looks, at most, that it stands before it sleeps
-	foxEars      = 12 // blocks
-	foxEarsUp    = 6
-	foxShadeWait = 100 // looks, and half as many at first
-	foxShadeSide = 10  // blocks
-	foxShadeUp   = 3
-	foxShadePace = 1.25
+	foxEars   = 12 // blocks
+	foxEarsUp = 6
 
 	foxRestOdds  = 50
 	foxRestLeast = 80 // ticks in which it looks at one side
@@ -65,7 +60,6 @@ func foxLives(t *thought) {
 			t.plan(deed{do: foxShows})
 		}
 	}
-	x.takesAim(t)
 	x.eats(t)
 	t.foxGathers()
 	x.alone = t.w.room.darkness >= sunset && foxAway(t) > foxScreams*foxScreams
@@ -93,37 +87,14 @@ func foxIdles(t *thought) bool {
 	return t.prey() == nil && foxOf(m).wary == 0 && m.Love <= 0 && m.fluids.Water <= 0 && t.b.OnGround
 }
 
-func foxDrowsy(t *thought) bool {
-	return t.w.room.sunny && foxIdles(t)
-}
-
-// foxNaps lets a fox sleep by day where it does not see the sky and nobody is around whom it minds.
+// foxNaps lets a fox sleep.
 func foxNaps(rank int8) goal {
-	safe := func(t *thought) bool { return foxDrowsy(t) && !t.w.room.Open(blockAt(t.b.Pos)) }
 	return goal{name: "fox_sleep", rank: rank, uses: walks | looks | jumps, begin: func(t *thought) bool {
-		x := foxOf(t.m)
-		if x.bits&foxSleeps != 0 {
-			return safe(t)
-		}
-		if t.walking() {
-			return false
-		}
-		if x.nods < 0 {
-			x.nods = t.m.mind.dice.below(foxNods)
-		}
-		if x.nods > 0 {
-			x.nods--
-			return false
-		}
-		return safe(t) && !foxMinds(t)
-	}, stay: func(t *thought) bool { return safe(t) && !foxMinds(t) }, run: func(t *thought) {
+		return foxOf(t.m).day.fallsAsleep(t)
+	}, stay: func(t *thought) bool { return foxOf(t.m).day.sleepsOn(t) }, run: func(t *thought) {
 		t.halt()
 		foxOf(t.m).poses(foxSleeps)
-	}, end: func(t *thought) {
-		x := foxOf(t.m)
-		x.nods = -1
-		x.poses(0)
-	}}
+	}, end: func(t *thought) { foxOf(t.m).poses(0) }}
 }
 
 // foxMinds reports whether anybody but another fox is so close to a fox that it does not rest, seen or not.
@@ -150,25 +121,11 @@ func foxMinds(t *thought) (found bool) {
 	return found
 }
 
-// foxSeeksShade makes a fox by day run out of the sun now and then. It looks no closer than whether a place sees the sky, and the ground does not.
+// foxSeeksShade lets a fox run out of the sun.
 func foxSeeksShade(rank int8) goal {
 	return goal{name: "fox_seek_shelter", rank: rank, uses: walks, begin: func(t *thought) bool {
-		x, here := foxOf(t.m), blockAt(t.b.Pos)
-		if x.sunned--; x.sunned > 0 || !t.mayLook() {
-			return false
-		}
-		x.sunned = foxShadeWait
-		if !foxDrowsy(t) || !t.w.room.Open(here) {
-			return false
-		}
-		d := &t.m.mind.dice
-		for range placeTries {
-			p := geom.BlockPos{X: here.X + d.spread(foxShadeSide), Y: here.Y + d.spread(foxShadeUp), Z: here.Z + d.spread(foxShadeSide)}
-			if !t.w.room.Open(p) {
-				return t.leave(middle(p), foxShadePace)
-			}
-		}
-		return false
+		to, pace, ok := foxOf(t.m).day.seeksShade(t)
+		return ok && t.leave(to, pace)
 	}, stay: walking, end: halts}
 }
 

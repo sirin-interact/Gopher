@@ -69,10 +69,10 @@ func (s *Entities) setPlace(e *entity.Entity, p geom.Vec3, r geom.Rot) {
 	faces(e)
 }
 
-// faces turns the body of a being to where it looks now.
+// faces makes a being forget how it stood before somebody else put or turned it.
 func faces(e *entity.Entity) {
 	if m, ok := e.Logic.(*Mob); ok {
-		m.mind.steady = -1
+		m.mind.posture = posture{}
 	}
 }
 

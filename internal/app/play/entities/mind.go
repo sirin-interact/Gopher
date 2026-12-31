@@ -37,10 +37,8 @@ type mind struct {
 	look    geom.Vec3
 	looking int32 // ticks
 	turn    float32
-	torso   float32 // where its body turns to while it stands, which only its head shows
-	stood   float32 // its yaw when it began to stand
-	facing  float32 // of its head when that last turned
-	steady  int32   // ticks since then, below 0 after a step
+	posture posture
+	went    float64 // blocks that it has got on over the ground since its head turned last
 
 	// Whom it has to do with.
 	target entity.ID
@@ -353,28 +351,10 @@ func (t *thought) lookAtEntity(o *entity.Entity, turn float32) {
 	t.lookAt(at, turn)
 }
 
-const (
-	headStirs  = 15 // degrees
-	torsoWaits = 10 // ticks until the body of who stands turns to where its head looks
-	torsoTurns = 10 // ticks that it takes for that
-)
-
-// turnTorso lets the body of a being that stands follow its head.
-func (m *mind) turnTorso(b *entity.Body) {
-	if m.steady < 0 || b.Rot.Yaw != m.stood {
-		m.torso, m.stood, m.facing, m.steady = b.Rot.Yaw, b.Rot.Yaw, b.HeadYaw, 0
-		return
-	}
-	if m.steady++; math.Abs(float64(between180(b.HeadYaw-m.facing))) > headStirs {
-		m.facing, m.steady = b.HeadYaw, 0
-	}
-	aside := mostHeadTurn * (1 - min(max(float32(m.steady-torsoWaits)/torsoTurns, 0), 1))
-	m.torso = b.HeadYaw + min(max(between180(m.torso-b.HeadYaw), -aside), aside)
-}
-
 func (t *thought) turnHead() {
 	b, m := t.b, t.m
-	if m.mind.turnTorso(b); m.mind.looking > 0 {
+	ahead := m.mind.posture.ahead(b, m.mind.went)
+	if m.mind.went = 0; m.mind.looking > 0 {
 		m.mind.looking--
 		d := geom.Vec3{X: m.mind.look.X - b.Pos.X, Y: m.mind.look.Y - b.Pos.Y - float64(m.eyes), Z: m.mind.look.Z - b.Pos.Z}
 		if math.Abs(d.X) > 1e-5 || math.Abs(d.Z) > 1e-5 {
@@ -382,7 +362,7 @@ func (t *thought) turnHead() {
 		}
 		b.Rot.Pitch = nods(b.Rot.Pitch, pitchTo(d))
 	} else {
-		b.HeadYaw = towards(b.HeadYaw, m.mind.torso, headTurn)
+		b.HeadYaw = towards(b.HeadYaw, ahead, headTurn)
 		b.Rot.Pitch = nods(b.Rot.Pitch, 0)
 	}
 	if t.walking() {
@@ -402,7 +382,6 @@ const (
 	visitsPerBlock = 16
 	deepest        = 16 // blocks below a goal in the air at which its ground is looked for
 	mostDrop       = 3
-	hunterFear     = 4 // blocks for each level of difficulty below hard
 )
 
 // Looking for a way costs about as much as the places it looks at.
@@ -456,9 +435,7 @@ func (t *thought) walker() *path.Walker {
 	w := &t.w.who
 	*w = path.Walks(t.legs().Size.Width, t.legs().Size.Height)
 	w.Costs, w.Climb = &t.m.kind.costs, max(w.Climb, t.m.power(&t.w.s.known).step)
-	if w.Drop = mostDrop; t.prey() != nil { // it takes a deeper fall that leaves it a third of its health, less on lower levels of difficulty
-		w.Drop += max(int32(t.m.Health-float32(t.m.Value(t.w.s.known.maxHealth))/3)-hunterFear*int32(hard-t.w.room.difficulty), 0)
-	}
+	w.Drop = t.mostFall()
 	if f := t.m.kind.tolls; f != nil {
 		w.Costs = f(t.m)
 	}

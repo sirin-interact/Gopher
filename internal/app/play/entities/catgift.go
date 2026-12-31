@@ -86,6 +86,12 @@ func catGoesToBed(rank int8) goal {
 	}}
 }
 
+// climbsOnto looks for a way to the top of a block.
+func (t *thought) climbsOnto(at geom.BlockPos, pace float64) {
+	at.Y++
+	t.walk(middle(at), pace, 1)
+}
+
 // waits lets a cat bring something when its owner, who has slept beside it, gets up.
 func (x *Cat) waits(t *thought) {
 	if !x.owned() {

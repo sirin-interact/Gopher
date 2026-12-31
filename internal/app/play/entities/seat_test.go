@@ -175,10 +175,9 @@ func TestCatsStayOnTheirBlock(t *testing.T) {
 		b.until("it sits on the chest", 4000, func() bool { return b.sits(e) })
 		b.pass(5)
 		x.expects(t, "a cat on a chest", true)
-		cat := m.Nature.(*Cat)
-		cat.lasts = -cat.tries
 		x.bars = map[bool]bool{false: true}
-		b.pass(6 + 3*seatHolds)
+		b.until("it is tired of it", 4000, func() bool { return !m.Nature.(*Cat).there })
+		b.pass(3 * seatHolds)
 		x.expects(t, "a cat that is tired of it", false)
 		equal(t, "it stays, and its owner can call it", [2]bool{b.CatOn(b.level, geom.BlockPos{X: 3, Y: 64}), pet.Sits}, [2]bool{true, true})
 	})
