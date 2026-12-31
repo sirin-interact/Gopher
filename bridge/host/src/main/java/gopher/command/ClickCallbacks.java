@@ -1,6 +1,6 @@
 package gopher.command;
 
-import java.time.Duration;
+import gopher.value.data.CallbackUses;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -17,47 +17,17 @@ public abstract class ClickCallbacks implements ClickCallback.Provider {
     public static final String SERVICE = "net.kyori.adventure.text.event.ClickCallback$Provider";
     static final String LABEL = "gopher:callback";
     private static final int CLEANUP_INTERVAL = 256;
-    private static final Duration LONGEST_LIFETIME = Duration.ofDays(365);
     private static final Map<UUID, Callback> CALLBACKS = new ConcurrentHashMap<>();
     private static final AtomicInteger CREATED = new AtomicInteger();
 
-    private static final class Callback {
-        private final ClickCallback<Audience> action;
-        private final long expires;
-        private int left;
-
-        Callback(ClickCallback<Audience> action, ClickCallback.Options options) {
-            this.action = action;
-            expires = System.nanoTime() + nanos(options.lifetime());
-            left = options.uses();
-        }
-
-        private static long nanos(Duration lifetime) {
-            return lifetime.compareTo(LONGEST_LIFETIME) > 0 ? LONGEST_LIFETIME.toNanos() : lifetime.toNanos();
-        }
-
-        boolean expired() {
-            return System.nanoTime() - expires >= 0;
-        }
-
-        synchronized boolean use() {
-            if (left == ClickCallback.UNLIMITED_USES) {
-                return true;
-            }
-            return left > 0 && left-- > 0;
-        }
-
-        synchronized boolean usedUp() {
-            return left == 0;
-        }
-    }
+    private record Callback(ClickCallback<Audience> action, CallbackUses uses) {}
 
     @Override
     public ClickEvent<?> create(ClickCallback<Audience> action, ClickCallback.Options options) {
         UUID id = UUID.randomUUID();
-        CALLBACKS.put(id, new Callback(action, options));
+        CALLBACKS.put(id, new Callback(action, new CallbackUses(options)));
         if (CREATED.incrementAndGet() % CLEANUP_INTERVAL == 0) {
-            CALLBACKS.values().removeIf(Callback::expired);
+            CALLBACKS.values().removeIf(callback -> callback.uses.expired());
         }
         return ClickEvent.runCommand("/" + LABEL + " " + id);
     }
@@ -82,8 +52,8 @@ public abstract class ClickCallbacks implements ClickCallback.Provider {
                 return true;
             }
             Callback callback = CALLBACKS.get(id);
-            boolean allowed = callback != null && !callback.expired() && callback.use();
-            if (!allowed || callback.usedUp()) {
+            boolean allowed = callback != null && !callback.uses.expired() && callback.uses.use();
+            if (!allowed || callback.uses.usedUp()) {
                 CALLBACKS.remove(id);
             }
             if (allowed) {

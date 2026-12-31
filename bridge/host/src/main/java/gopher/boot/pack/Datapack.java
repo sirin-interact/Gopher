@@ -10,17 +10,13 @@ import java.util.TreeMap;
 
 /** One bundle of datapack files, indexed by path and left undecoded. */
 public final class Datapack {
-    private static final int MAGIC = 0x44505647;
+    static final int MAGIC = 0x44505647;
     private static final int VERSION = 1;
-    private static final int HEADER = 12;
+    static final int HEADER = 12;
 
     private final ByteBuffer data;
     private final int bodies;
     private final NavigableMap<String, int[]> files = new TreeMap<>();
-
-    static boolean startsAt(ByteBuffer archive, int position) {
-        return archive.remaining() - position >= HEADER && archive.getInt(position) == MAGIC;
-    }
 
     static int length(ByteBuffer archive, int position) {
         int end = position + HEADER + 8 * archive.getInt(position + 8);
