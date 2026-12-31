@@ -79,7 +79,7 @@ func watches(rank int8, reach float64) goal {
 			return false
 		}
 		p, far := t.nearest()
-		if p == nil || far > reach*reach {
+		if p == nil || far > reach*reach || !t.sees(p.Entity) {
 			return false
 		}
 		m.watch, m.watching = p.ID, 20+m.dice.below(20)
@@ -225,33 +225,6 @@ func tempts(rank int8, pace, near float64) goal {
 	}}
 }
 
-// chase keeps a being on the way to another one without looking for a new way all the time.
-func (t *thought) chase(o *entity.Entity, pace float64, reach int32) {
-	m := &t.m.mind
-	if m.retry--; m.retry > 0 || t.walking() && between(o.Body.Pos, m.goal) < 1 && m.dice.below(10) != 0 || !t.mayLook() {
-		return
-	}
-	m.retry = 2 + m.dice.below(4)
-	far := between(o.Body.Pos, t.b.Pos)
-	if far > 32*32 {
-		m.retry += 5
-	} else if far > 16*16 {
-		m.retry += 2
-	}
-	t.after = o.ID
-	found := t.walk(o.Body.Pos, pace, reach)
-	t.after = 0
-	if found {
-		m.failed = 0
-		return
-	}
-	// It is less and less eager where there is no way.
-	m.failed = min(m.failed+1, mostFailed)
-	m.retry += 7 * m.failed
-}
-
-const mostFailed = 4
-
 // closest finds the nearest being around that fits.
 func (t *thought) closest(side, up float64, fits func(*entity.Entity, *Mob) bool) (best *entity.Entity) {
 	t.w.room.ents.Around(entity.Grow(t.e.Body.Box(), side, up, side), t.closer(&best, fits))
@@ -292,7 +265,7 @@ func breeds(rank int8, pace float64) goal {
 		if o == nil {
 			return false
 		}
-		t.m.mind.mate, t.m.mind.courting, t.m.mind.retry = o.ID, 0, 0
+		t.m.mind.mate, t.m.mind.courting = o.ID, 0
 		return true
 	}, stay: func(t *thought) bool {
 		_, m := t.mob(t.m.mind.mate)
@@ -300,11 +273,29 @@ func breeds(rank int8, pace float64) goal {
 	}, run: func(t *thought) {
 		o, _ := t.mob(t.m.mind.mate)
 		t.lookAtEntity(o, headTurn)
-		t.chase(o, pace, 1)
+		to := o.Body.Pos
+		if o.ID < t.e.ID {
+			to = plus(to, o.Body.Vel) // it goes first, or both would change places again and again
+		}
+		if (t.b.OnGround || t.m.fluids.Water > 0) && !(t.walking() && blockAt(t.m.mind.goal) == blockAt(to)) && t.mayLook() {
+			t.after = o.ID
+			t.walk(to, pace, 1)
+			t.after = 0
+		}
 		if t.m.mind.courting++; t.m.mind.courting >= needed && between(o.Body.Pos, t.b.Pos) < near {
 			t.plan(deed{do: givesBirth, other: o.ID})
 		}
 	}, end: halts}
+}
+
+// errs reports whether a being is on its way because of a goal that is more important than one with this rank, such as food.
+func (t *thought) errs(rank int8) bool {
+	for i := range t.m.kind.goals {
+		if g := &t.m.kind.goals[i]; t.m.mind.goals>>i&1 != 0 && g.rank < rank && g.uses&walks != 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // followsParent keeps babies close to somebody grown up.
@@ -328,6 +319,9 @@ func followsParent(rank int8, pace float64) goal {
 		d := between(o.Body.Pos, t.b.Pos)
 		return d >= near && d <= far
 	}, run: func(t *thought) {
+		if t.errs(rank) {
+			return
+		}
 		if t.m.mind.retry--; t.m.mind.retry <= 0 && t.mayLook() {
 			t.m.mind.retry = 5
 			o, _ := t.mob(t.m.mind.parent)

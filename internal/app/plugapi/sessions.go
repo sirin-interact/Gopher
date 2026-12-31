@@ -214,6 +214,7 @@ func (c crowd) Left(p *session.Player, message *text.Text) {
 		c.bus.Fire(&e)
 		put(message, e.Message)
 	}
+	x.leavesWorld = true
 	if body := p.Body(); body.Removed == entity.Alive {
 		beings{API: c.API}.Going(body, p.Level(), entities.LeftBehind)
 	}

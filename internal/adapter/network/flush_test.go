@@ -601,3 +601,83 @@ func BenchmarkQueueChat(b *testing.B) {
 		}
 	}
 }
+
+// writeOrder records calls to the socket, including the second write of a busy link.
+type writeOrder struct {
+	syscall.RawConn
+	calls chan int
+	id    int
+}
+
+func (w writeOrder) Write(f func(uintptr) bool) error {
+	w.calls <- w.id
+	return w.RawConn.Write(f)
+}
+
+func TestBacklogTakesTurns(t *testing.T) {
+	o := options(t, false)
+	o.Writers = 1
+	n := newNetwork(t, o)
+	const count = 9
+	calls := make(chan int, 2*count)
+	var links []port.Link
+	var clients []*client
+	for i := range count {
+		l, c := linked(t, n, i%3 != 0)
+		l.raw = writeOrder{l.raw, calls, i}
+		links, clients = append(links, l), append(clients, c)
+		l.QueueOwn(payload(n, 1, 100+i))
+	}
+	// Two groups already waiting, with more ready for the first one.
+	n.Flush(0, links[:count-1])
+	n.Flush(0, links[count-1:])
+	for i, l := range links[:count-1] {
+		l.QueueOwn(payload(n, 2, 140+i))
+	}
+	n.Flush(0, links[:count-1])
+	n.Dispatch()
+	for i, c := range clients {
+		c.wantPayload(t, 1, 100+i)
+		if i < count-1 {
+			c.wantPayload(t, 2, 140+i)
+		}
+	}
+	for want := range count*2 - 1 {
+		if got := receive(t, calls, "a send"); got != want%count {
+			t.Fatalf("write %d was for link %d, want %d", want, got, want%count)
+		}
+	}
+}
+
+type failedSend struct{ syscall.RawConn }
+
+func (failedSend) Write(func(uintptr) bool) error { return os.ErrClosed }
+
+func TestFailedSendReleasesClaim(t *testing.T) {
+	for _, tc := range []struct{ partial, dropped bool }{{}, {true, false}, {false, true}, {true, true}} {
+		n := newNetwork(t, options(t, false))
+		l, _ := linked(t, n, false)
+		l.raw = failedSend{l.raw}
+		l.QueueOwn(payload(n, 1, 140))
+		f := l.collect()
+		l.QueueOwn(payload(n, 2, 100))
+		if l.collect() != nil {
+			t.Fatal("two writers")
+		}
+		if tc.dropped {
+			l.fail(errSlow)
+		}
+		if tc.partial {
+			l.conn.Close()
+			l.catchUp(f, 1)
+		} else {
+			l.write(f)
+		}
+		if tc.dropped && l.cause != errSlow {
+			t.Fatalf("original failure replaced by %v", l.cause)
+		}
+		if l.Pending() != 0 || l.busy || l.phase != closed || l.cause == nil {
+			t.Fatalf("after failed write (%+v): pending=%d busy=%t phase=%d cause=%v", tc, l.Pending(), l.busy, l.phase, l.cause)
+		}
+	}
+}

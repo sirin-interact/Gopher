@@ -59,10 +59,10 @@ func (t *thought) tramps() {
 	if loud == 0 {
 		return
 	}
-	if _, far := t.nearest(); wet && far < soundReach*soundReach {
+	if wet && t.heard(1) {
 		v := geom.Vec3{X: b.Pos.X - was.X, Y: b.Pos.Y - was.Y, Z: b.Pos.Z - was.Z}
 		t.plan(deed{do: paddles, name: ".swim", n: splashOf(v) * swimLoud})
-	} else if !wet && far < sq(int32(soundReach*max(loud, 1))) {
+	} else if !wet && t.heard(loud) {
 		t.plan(deed{do: isHeard})
 	}
 }

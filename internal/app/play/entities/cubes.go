@@ -4,7 +4,6 @@ import (
 	"math"
 	"slices"
 
-	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
@@ -134,7 +133,7 @@ const (
 )
 
 func newSulfurCube(all *sulfurTraits) *species {
-	k := &species{voice: "sulfur_cube", loud: 1, diet: "minecraft:sulfur_cube_food", act: sulfurLives}
+	k := &species{voice: "sulfur_cube", loud: 1, diet: "minecraft:sulfur_cube_food", act: sulfurLives, heels: -1}
 	k.nature = func() nature { return &SulfurCube{all: all, block: registry.None, Fuse: -1} }
 	k.hooks = hooks{
 		cube: &cube{}, gentle: true, uses: sulfurUses, shears: sulfurSheared, wards: sulfurWards, moves: sulfurRolls, moved: sulfurMoved, sound: sulfurVoice,
@@ -447,7 +446,7 @@ func sulfurUses(s *Entities, c *click) (done, swings bool) {
 			return true, false
 		}
 		s.sulfurSwallows(c.e, c.m, st)
-		s.waves(c.p, c.Off)
+		s.waves(c.p, c.slot)
 		return true, true
 	case x.trait != nil && x.trait.fuse > 0 && s.data.Tagged(itemTypes, "minecraft:creeper_igniters", c.st.Item):
 		if !s.sulfurLights(c.e, x, x.trait.fuse) {
@@ -465,21 +464,10 @@ func sulfurUses(s *Entities, c *click) (done, swings bool) {
 		} else {
 			s.takeOne(c)
 		}
-		s.waves(c.p, c.Off)
+		s.waves(c.p, c.slot)
 		return true, true
 	}
 	return false, false
-}
-
-// waves moves the arm of a player whose client cannot know that a click has done something.
-func (s *Entities) waves(p *Player, off bool) {
-	m := &out.Animation{ID: int32(p.ID), Code: out.SwingMain}
-	if off {
-		m.Code = out.SwingOff
-	}
-	if p.send(m); slices.Contains(s.data.Packets["play.serverbound"], "swing") { // else the others have been told by its swing
-		s.env.Audience.Watchers(p.Entity, m)
-	}
 }
 
 // divide leaves two small cubes when the body of a large one goes away.

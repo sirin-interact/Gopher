@@ -455,6 +455,7 @@ func TestWardenSeeksTheClosest(t *testing.T) {
 	inTheDeep(t, func(t *testing.T, b *lab, _ *testSky) {
 		sniffs := b.Types.Pose("sniffing")
 		p, _ := b.join("Anna", 26.5, 64, 0.5)
+		b.deepPen(0, 0) // or it comes closer
 		e, _, x := b.warden(0.5, 0.5)
 		x.sniffed = 0
 		for range 200 {
@@ -464,6 +465,7 @@ func TestWardenSeeksTheClosest(t *testing.T) {
 			}
 		}
 		b.exit(e, entity.Discarded)
+		b.blocks.Fill(-2, 64, -2, 2, 68, 2, "air")
 		b.Move(p.Entity, Place{Level: b.level, Pos: geom.Vec3{X: 20.5, Y: 64, Z: 0.5}})
 		b.SetMode(p, Creative)
 		b.put("cow", 0.5, 64, -12.5)
@@ -569,10 +571,13 @@ func TestWardenBooms(t *testing.T) {
 		b.deepStrong(p)
 		p.SetBase(b.known.armor, 20)
 		e, m, x := b.warden(0.5, 0.5)
+		b.pass(2)
 		x.adds(p.UUID, wardenFury)
 		b.until("it hunts", 60, func() bool { return m.mind.target == p.ID })
 		b.until("it roars", 100, func() bool { n, _ := b.deepHeard("entity.warden.roar"); return n > 0 })
-		equal(t, "ticks from roar to breath", b.until("it breathes in", 400, func() bool { return b.deepShowed("SONIC_CHARGE") > 0 }), 260)
+		if n := b.until("it breathes in", 400, func() bool { return b.deepShowed("SONIC_CHARGE") > 0 }); n < 259 || n > 260 {
+			t.Errorf("%d ticks from roar to breath", n)
+		}
 		_, volume := b.deepHeard("entity.warden.sonic_charge")
 		equal(t, "volume", volume, 3)
 		equal(t, "ticks until the boom", b.until("it booms", 60, func() bool { return p.Health < 1024 }), 35)

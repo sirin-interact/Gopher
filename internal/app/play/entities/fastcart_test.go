@@ -412,6 +412,7 @@ func meets(t *testing.T, cart string, at float64, x *wayside) (b *lab, e, pig *e
 	b = newRailway(t, 8)
 	b.blocks.Fill(-20, 64, 0, 40, 64, 0, "rail[shape=east_west]")
 	pig, _ = b.put("pig", at, 64, 0.5)
+	pig.Logic.(*Mob).wantsNothing()
 	if x != nil {
 		b.env.Listener, b.Entities.hears = x, Bumps
 	}

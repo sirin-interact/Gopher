@@ -32,6 +32,7 @@ var levelXP = [mostLevels]int32{10, 70, 150, 250, 1 << 30}
 func (x *Villager) load(s *Entities, _ *entity.Entity, c *nbt.Compound) {
 	x.loadTrade(s, c)
 	x.Mind.load(c)
+	x.settled, _ = c.Bool(deadSettled)
 	for i := range s.folk {
 		if f := s.folk[i].load; f != nil {
 			f(s, x, c)
@@ -89,6 +90,7 @@ func (s *Entities) readOffer(c *nbt.Compound) (o item.Offer, ok bool) {
 func (x *Villager) save(s *Entities, c *nbt.Compound) {
 	x.saveTrade(s, c)
 	x.Mind.save(s, c)
+	note(c, deadSettled, switched(x.settled), !x.settled)
 	for i := range s.folk {
 		if f := s.folk[i].save; f != nil {
 			f(s, x, c)
@@ -189,6 +191,9 @@ func (s *Entities) Trade(p *Player, e *entity.Entity) bool {
 
 func (x *Villager) show(s *Entities, e *entity.Entity) {
 	e.Set(s.known.villager, [3]int32{int32(x.Type), int32(x.Job), x.Trader.Level})
+	if x.settled {
+		s.mark(e, "Villager", "DATA_VILLAGER_DATA_FINALIZED", true)
+	}
 	x.rest(s, e)
 }
 

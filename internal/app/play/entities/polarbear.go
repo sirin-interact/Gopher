@@ -14,7 +14,6 @@ type PolarBear struct {
 
 	rears bool
 	warns int32 // ticks until it warns again
-	brawl
 }
 
 const (
@@ -42,7 +41,7 @@ func bearKind(f *farmFinds) *species {
 	k.nature = func() nature { return &PolarBear{Fury: Fury{Until: calm}} }
 	k.goals = []goal{
 		staysAfloat(0), bearFights(1), panics(1, 2),
-		heels(4, 1), followsParent(4, 1.25), stroll(5, 1), watches(6, 6), glances(7),
+		followsParent(4, 1.25), stroll(5, 1), watches(6, 6), glances(7),
 	}
 	k.hunts = []goal{
 		onlyWhen(farmGrown, strikesBack(1, false)), onlyWhen(farmGrown, bearGuardsCub(2)), onlyWhen(farmGrown, bearRemembers(3)),
@@ -107,7 +106,7 @@ func bearRemembers(rank int8) goal {
 // bearFights is fights for those that rear before they hit.
 func bearFights(rank int8) goal {
 	return goal{name: "polar_bear_melee_attack", rank: rank, uses: walks | looks, each: true, begin: func(t *thought) bool {
-		if !t.m.Nature.(brawler).fight().begins(t, bearRuns) {
+		if t.prey() == nil {
 			return false
 		}
 		t.m.mind.rest = bearStrikes
@@ -119,7 +118,7 @@ func bearFights(rank int8) goal {
 			return
 		}
 		t.lookAtEntity(o, 30)
-		x.closesIn(t, o, bearRuns)
+		t.chase(o, bearRuns, 0)
 		if front := bearFront + float64(o.Body.Size.Width); between(o.Body.Pos, t.b.Pos) > front*front {
 			m.rest = min(m.rest+1, bearStrikes)
 			t.bearRears(x, false)
@@ -158,7 +157,6 @@ func bearStands(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 func bearMinds(t *thought) {
 	x := t.m.Nature.(*PolarBear)
 	t.farmForgives()
-	x.passes()
 	x.warns = max(x.warns-1, 0)
 	if x.Until != calm && !x.raging(t.w.s.now(t.w.room.Level, t.e)) {
 		x.calmsDown()

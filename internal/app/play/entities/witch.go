@@ -173,7 +173,7 @@ func (t *thought) witchAims(o *entity.Entity) bool {
 	if sees && between(o.Body.Pos, t.b.Pos) <= witchReach*witchReach {
 		t.halt()
 		t.face(o)
-	} else if !t.odd() {
+	} else {
 		t.chase(o, 1, 0)
 	}
 	t.lookAtEntity(o, 30)

@@ -49,10 +49,10 @@ type Parrot struct {
 func parrotKind() *species {
 	k := &species{
 		goals: []goal{
-			staysAfloat(0), keepsSeat(parrotCalm), parrotFlees(1, parrotPanic), parrotSits(2), follows(3, 1, 1, 5), parrotLands(3), heels(4, 1),
+			staysAfloat(0), keepsSeat(parrotCalm), parrotFlees(1, parrotPanic), parrotSits(2), follows(3, 1, 1, 5), parrotLands(3),
 			parrotStroll(4, 1), parrotJoins(5, 1), watches(6, 8), glances(7),
 		},
-		costs: path.Airy, voice: "parrot", loud: 1, calls: 80, worth: 1, flutters: true,
+		costs: path.Airy, voice: "parrot", loud: 1, calls: 120, worth: 1, flutters: true,
 		nature: func() nature { return &Parrot{} },
 		act:    parrotActs,
 	}
@@ -240,7 +240,7 @@ func parrotJoins(rank int8, pace float64) goal {
 		if o == nil || between(o.Body.Pos, t.b.Pos) <= parrotNear*parrotNear {
 			return false
 		}
-		t.m.mind.parent, t.m.mind.retry = o.ID, 0
+		t.m.mind.parent = o.ID
 		return true
 	}, stay: func(t *thought) bool {
 		o, _ := t.mob(t.m.mind.parent)

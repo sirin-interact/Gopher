@@ -54,11 +54,56 @@ func TestRainPutsOutFires(t *testing.T) {
 	q, _ := b.join("Bela", 8.5, 64, 0.5)
 	b.place(6, 68, -2, 10, 68, 2, "stone")
 	z, m := b.put("cow", 0.5, 64, 6.5)
-	for _, e := range []*entity.Entity{p.Entity, q.Entity, z} {
+	rider, _ := b.jockey("cow", "cow", 0.5, -6.5)
+	for _, e := range []*entity.Entity{p.Entity, q.Entity, z, rider} {
 		b.Ignite(e, 200)
 	}
 	b.pass(2)
-	equal(t, "Anna, Bela below a roof, and the cow burn", [3]bool{p.Fire > 0, q.Fire > 0, m.Fire > 0}, [3]bool{false, true, false})
+	equal(t, "Anna, Bela below a roof, the cow and the rider burn", [4]bool{p.Fire > 0, q.Fire > 0, m.Fire > 0, LivingOf(rider).Fire > 0}, [4]bool{false, true, false, false})
+}
+
+// TestFiresGoOut: water hurts nobody less in the tick in which it puts out a fire, and everybody hears it.
+func TestFiresGoOut(t *testing.T) {
+	inUndeadLabs(t, "husk", func(t *testing.T, b *lab) {
+		for i, in := range []string{"water", "powder_snow"} {
+			x := int32(16 * i)
+			b.place(x, 64, 0, x, 65, 0, in)
+			e, m := b.put("husk", float64(x)+0.5, 64, 0.5)
+			b.pass(1)
+			m.Fire = 200
+			b.audience.near = nil
+			b.pass(1)
+			equal(t, in, [3]any{m.Fire, m.Health, b.heard("minecraft:entity.generic.extinguish_fire")}, [3]any{int32(0), float32(19), 1})
+			equal(t, in+" breaks", b.events("PARTICLES_AND_SOUND_DESTROY_BLOCK"), i)
+			b.exit(e, entity.Discarded)
+		}
+		e, m := b.put("husk", 48.5, 64, 0.5)
+		m.Fire = 200
+		b.audience.near = nil
+		equal(t, "a cauldron", [3]any{b.Douse(e), m.Fire, b.heard("minecraft:entity.generic.extinguish_fire")}, [3]any{true, int32(0), 1})
+		equal(t, "nothing burns", b.Douse(e), false)
+	})
+}
+
+// TestFiresOfRidersGoOut: their mounts carry them through the water.
+func TestFiresOfRidersGoOut(t *testing.T) {
+	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
+		b.place(-3, 64, -3, 3, 66, 3, "water")
+		for _, x := range []struct {
+			at   float64
+			goes bool
+		}{{0.5, true}, {32.5, false}} {
+			e, _ := b.jockey("zombie", "skeleton_horse", x.at, 0.5)
+			m := e.Logic.(*Mob)
+			m.Dull = true
+			b.pass(1)
+			m.Fire = 199
+			b.audience.near = nil
+			b.pass(3)
+			equal(t, "rides", e.Vehicle != 0, true)
+			equal(t, "goes out", [2]any{m.Fire <= 0, b.heard("minecraft:entity.generic.extinguish_fire")}, [2]any{x.goes, int(switched(x.goes))})
+		}
+	})
 }
 
 func TestFreezingPotionsAndIceBalls(t *testing.T) {

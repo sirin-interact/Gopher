@@ -53,12 +53,13 @@ type known struct {
 	// Damage types.
 	hurtsDragon, sparesWither, unstoppable, blasts set
 	sparesPerched                                  set // empty in versions without it
+	killed                                         registry.ID
 
 	wholeNeck bool // the neck of a dragon takes all damage, like its head
 	dives     bool // a dragon gets down as fast as it flies, and its own fireballs leave it unhurt
 	shares    bool // one crystal can stand on two sides of the podium
 	stays     bool // a dragon that has been dead for too long never goes
-	drifts    bool // hits push a dragon that hovers, too
+	drifts    bool // hits push a dragon that hovers or sits, too
 	holdsOn   bool // the respawn goes on until the last of the crystals is gone
 	loud      bool // a silent wither is heard when it breaks blocks
 	measures  bool // withers give up a way, too, when they do not come far
@@ -118,6 +119,7 @@ func findKnown(d *registry.Data) (k known, missing []string, err error) {
 
 		hurtsDragon: f.tag(damageTypes, "always_hurts_ender_dragons"), sparesWither: f.tag(damageTypes, "wither_immune_to"),
 		unstoppable: f.tag(damageTypes, "bypasses_invulnerability"), blasts: f.tag(damageTypes, "is_explosion"),
+		killed: d.ID(damageTypes, "minecraft:generic_kill"),
 
 		witherBreaks: f.event("SOUND_WITHER_BLOCK_BREAK"), witherSpawns: f.event("SOUND_WITHER_BOSS_SPAWN"), witherShoots: f.event("SOUND_WITHER_BOSS_SHOOT"),
 		dragonShoots: f.event("SOUND_DRAGON_FIREBALL"), dragonDies: f.event("SOUND_DRAGON_DEATH"), dragonBreaks: f.event("PARTICLES_DRAGON_BLOCK_BREAK"),

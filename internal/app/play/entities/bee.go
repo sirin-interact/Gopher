@@ -105,7 +105,7 @@ func beeKind(lore *beeLore) *species {
 	k := &species{
 		hunts: []goal{beeStrikesBack(1), beeRages(2)},
 		goals: []goal{
-			beeStings(0, 1.4), beeEnters(1, lore), breeds(2, 1), tempted(3, 1.25), beePollinates(4, 1, lore), heels(4, 1), followsParent(5, 1.25),
+			beeStings(0, 1.4), beeEnters(1, lore), breeds(2, 1), tempted(3, 1.25), beePollinates(4, 1, lore), followsParent(5, 1.25),
 			beeSettles(5, lore), beeReturns(5, 1, lore), beeVisits(6, 1, lore), beeWanders(8, 1), staysAfloat(9),
 		},
 		costs: path.Airy, voice: "bee", loud: beeLoud, worth: 1, breeds: true, diet: "minecraft:bee_food",
@@ -270,10 +270,7 @@ func beeRages(rank int8) goal {
 
 func beeStings(rank int8, pace float64) goal {
 	wants := func(t *thought) bool { return t.prey() != nil && !t.m.Nature.(*Bee).Stung }
-	return goal{name: "bee_attack", rank: rank, uses: walks | looks, each: true, begin: func(t *thought) bool {
-		t.m.mind.retry = 0
-		return wants(t)
-	}, stay: wants, run: func(t *thought) {
+	return goal{name: "bee_attack", rank: rank, uses: walks | looks, each: true, begin: wants, stay: wants, run: func(t *thought) {
 		x, m, o := t.m.Nature.(*Bee), &t.m.mind, t.prey()
 		if m.rest > 0 {
 			m.rest--
@@ -285,9 +282,7 @@ func beeStings(rank int8, pace float64) goal {
 		if close := between(o.Body.Pos, t.b.Pos) < beeRolls*beeRolls; close != x.rolls {
 			t.plan(deed{do: beeTurns, n: float32(switched(close))})
 		}
-		if !t.odd() {
-			t.chase(o, pace, 0)
-		}
+		t.chase(o, pace, 0)
 		if m.rest == 0 && t.reaches(o) && t.sees(o) {
 			m.rest = strikePause
 			t.plan(deed{do: beeStrikes, other: o.ID})

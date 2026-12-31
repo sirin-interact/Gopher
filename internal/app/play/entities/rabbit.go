@@ -21,7 +21,6 @@ type Rabbit struct {
 	at      geom.Vec3
 	springs bool  // at somebody at that place
 	raid    int32 // ticks until it looks for carrots and one more, or 0 before it has thought of that
-	brawl
 }
 
 // Coats of rabbits, as the files number them.
@@ -79,11 +78,11 @@ func rabbitKind(f *farmFinds) *species {
 	k := animal("rabbit", rabbitFlees, 1, 1, "minecraft:rabbit_food")
 	k.nature = func() nature { return &Rabbit{} }
 	k.goals = []goal{
-		staysAfloat(0), panics(1, rabbitFlees), breeds(2, 0.8), tempted(3, 1), heels(4, 1),
+		staysAfloat(0), panics(1, rabbitFlees), breeds(2, 0.8), tempted(3, 1),
 		shunsPlayers(4, 8, rabbitFlees, rabbitFlees, func(t *thought, _ *Player) bool { return rabbitShy(t) }),
 		farmRarely(10, onlyWhen(rabbitShy, shuns(4, "Wolf", 10, rabbitFlees, rabbitFlees))),
 		farmRarely(10, onlyWhen(rabbitShy, shuns(4, "Monster", 4, rabbitFlees, rabbitFlees))),
-		onlyWhen(rabbitWild, leapsAt(4, 0.4)), farmFights(4, rabbitHunts, rabbitWild), rabbitEatsCarrots(5, f), stroll(6, rabbitWalks), watches(7, 6), glances(8),
+		onlyWhen(rabbitWild, leapsAt(4, 0.4)), fights(4, rabbitHunts, rabbitWild), rabbitEatsCarrots(5, f), stroll(6, rabbitWalks), watches(7, 6), glances(8),
 	}
 	k.hunts = []goal{
 		onlyWhen(rabbitWild, strikesBack(1, false)), onlyWhen(rabbitWild, huntsPlayers(2, nil)), onlyWhen(rabbitWild, hunts(3, "Wolf", nil)),
@@ -157,7 +156,7 @@ func (s *Entities) rabbitCoatOf(biome registry.ID) int32 {
 // rabbitHops takes a rabbit where it wants to go in hops, after each of which it rests.
 func rabbitHops(t *thought) {
 	x, m, b := t.m.Nature.(*Rabbit), &t.m.mind, t.b
-	if x.passes(); x.raid > 1 {
+	if x.raid > 1 {
 		x.raid--
 	}
 	if x.Fed > 0 {

@@ -57,7 +57,7 @@ var llamaFoes = [...]string{"Zombie", "Husk", "Drowned", "ZombieVillager"}
 func llamaKind(flees float64, wolves *[]registry.ID) *species {
 	k := mountable(animal("llama", 2, 1.25, 1, "minecraft:llama_tempt_items"), &riding{holds: func(*Entities, *Player, *entity.Entity, *Mob) bool { return false }})
 	k.goals = []goal{
-		staysAfloat(0), steedBucks(1, steedHurry), mountPanics(1, flees), llamaFollows(2), llamaSpits(3, 1.25), breeds(4, 1), tempted(5, 1.25), heels(5, 1), followsParent(6, 1), stroll(7, 0.7),
+		staysAfloat(0), steedBucks(1, steedHurry), mountPanics(1, flees), llamaFollows(2), llamaSpits(3, 1.25), breeds(4, 1), tempted(5, 1.25), followsParent(6, 1), stroll(7, 0.7),
 		watches(8, 6), glances(9),
 	}
 	k.hunts = []goal{llamaStrikesBack(1), huntsAny(2, huntOdds, wolves, llamaScares)}
@@ -175,7 +175,7 @@ func llamaSpits(rank int8, pace float64) goal {
 			return false
 		}
 		x := t.m.Nature.(caravaner).llama()
-		x.spits, t.m.mind.retry = max(x.spits, t.e.Age+spitEvery), 0
+		x.spits = max(x.spits, t.e.Age+spitEvery)
 		return true
 	}, stay: hates, run: func(t *thought) {
 		o, x := t.prey(), t.m.Nature.(caravaner).llama()
@@ -184,9 +184,7 @@ func llamaSpits(rank int8, pace float64) goal {
 		}
 		t.lookAtEntity(o, 30)
 		if between(o.Body.Pos, t.b.Pos) > spitReach*spitReach || !t.sees(o) {
-			if !t.odd() {
-				t.chase(o, pace, 0)
-			}
+			t.chase(o, pace, 0)
 			return
 		}
 		t.halt()

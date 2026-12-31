@@ -34,9 +34,13 @@ func mounts() batch {
 // mountPace returns the most blocks per tick for a mount that gets on by some blocks per second.
 func mountPace(speed float64) float64 { return speed/perSecond*1.25 + 0.1 }
 
+const mountCalls = 400
+
 // mountable gives a species what all mounts have in common.
 func mountable(k *species, r *riding) *species {
-	k.rides, k.wards, k.wounded = r, mountSpared, mountWounded
+	if k.rides, k.wards, k.wounded = r, mountSpared, mountWounded; r != nil {
+		k.calls = mountCalls
+	}
 	k.wears = func(m *Mob, _ uint8) bool { return !m.Baby() && mountTame(m) }
 	return k
 }

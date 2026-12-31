@@ -406,6 +406,10 @@ func TestBeingsAskBeforeTheySit(t *testing.T) {
 			}},
 		} {
 			e, m := b.put(x.kind, 1.5, 64, 0.5)
+			calm := *m.kind
+			if calm.goals = nil; x.kind == "fox" { // or it may sit down by itself
+				m.kind = &calm
+			}
 			if own, ok := m.Nature.(pet); ok {
 				own.pet().Owner = p.UUID
 			}
@@ -573,6 +577,18 @@ func TestClashesMayBeRefused(t *testing.T) {
 		r.refuse = false
 		b.pass(40)
 		equal(t, "they are apart", apart() > 0.8, true)
+
+		r.refuse = true
+		p, _ := b.join("Anna", 9.5, 64, 0.5)
+		third, x := b.put("cow", 9.7, 64, 0.5)
+		x.kind = m.kind
+		at := third.Body.Pos
+		b.pass(20)
+		equal(t, "a player pushes nobody either", third.Body.Pos, at)
+		r.refuse = false
+		b.pass(40)
+		equal(t, "and then it does", third.Body.Pos.X > at.X+0.3, true)
+		equal(t, "its own place", p.Body.Pos.X, 9.5)
 	})
 }
 

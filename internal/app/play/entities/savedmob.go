@@ -8,6 +8,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
@@ -71,6 +72,15 @@ func note(c *nbt.Compound, name string, v any, usual bool) {
 	}
 }
 
+// usualLooks are those of pets of which nobody has said how they look.
+var usualLooks = map[key.Key][]struct {
+	saved      string
+	list, name key.Key
+}{
+	"minecraft:cat":  {{"variant", "minecraft:cat_variant", "minecraft:black"}, {"sound_variant", "minecraft:cat_sound_variant", "minecraft:classic"}},
+	"minecraft:wolf": {{"variant", "minecraft:wolf_variant", "minecraft:pale"}, {"sound_variant", "minecraft:wolf_sound_variant", "minecraft:classic"}},
+}
+
 // Describe is Save for those who ask for single values, also for ones that a file does without because they are as usual.
 func (s *Entities) Describe(e *entity.Entity) *nbt.Compound {
 	c := s.Save(e)
@@ -112,6 +122,11 @@ func (s *Entities) Describe(e *entity.Entity) *nbt.Compound {
 	}
 	for _, name := range s.turnTimes(e) {
 		usual(name, int32(-1))
+	}
+	for _, look := range usualLooks[s.data.Entities[e.Type].Key] {
+		if s.data.ID(look.list, look.name) != registry.None { // not every version has every look
+			usual(look.saved, string(look.name))
+		}
 	}
 	return c
 }

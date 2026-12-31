@@ -388,7 +388,7 @@ func piglinWantsGold(rank int8) goal {
 		return o
 	}
 	return goal{rank: rank, uses: walks | looks, begin: func(t *thought) bool {
-		t.m.Nature.(*Piglin).strives, t.m.mind.retry = 0, 0
+		t.m.Nature.(*Piglin).strives = 0
 		return wants(t) != nil
 	}, stay: func(t *thought) bool { return wants(t) != nil }, run: func(t *thought) {
 		x, o := t.m.Nature.(*Piglin), wants(t)

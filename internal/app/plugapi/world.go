@@ -119,15 +119,18 @@ func (o ops) WorldLoaded(w, x, z int32) (bool, error) {
 	return err == nil && l.Blocks.Column(geom.ChunkPos{X: x, Z: z}) != nil, err
 }
 
+// WorldPlayers returns those whom the plugins know. The sessions have everybody a little longer.
 func (o ops) WorldPlayers(w int32) ([]int32, error) {
 	l, err := o.api.level(w)
 	if err != nil {
 		return nil, err
 	}
 	players := o.api.game.Sessions.PlayersIn(l)
-	list := make([]int32, len(players))
-	for i, p := range players {
-		list[i] = idOf(p.Body())
+	list := make([]int32, 0, len(players))
+	for _, p := range players {
+		if x := o.api.peers.find(idOf(p.Body())); x != nil && !x.leavesWorld {
+			list = append(list, x.id)
+		}
 	}
 	return list, nil
 }

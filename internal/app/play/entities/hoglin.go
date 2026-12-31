@@ -39,7 +39,7 @@ func hoglins(lore *netherLore) *species {
 	k.hunts = []goal{hoglinStrikesBack(1), huntsPlayers(2, calm)}
 	k.goals = []goal{
 		netherFlees(1, 1.3), netherShuns(1, 1, hoglinRepelled, hoglinRepelled, &lore.hoglinDreads, func(t *thought, near bool) { t.m.Nature.(*Hoglin).repelled = near }),
-		breeds(2, 0.6), fights(3, 1, nil), heels(4, 1), followsParent(4, 0.6), netherRoams(5, 0.4), watches(6, 6), glances(7),
+		breeds(2, 0.6), fights(3, 1, nil), followsParent(4, 0.6), netherRoams(5, 0.4), watches(6, 6), glances(7),
 	}
 	k.grazes, k.prowls = false, true
 	k.nature = func() nature { return &Hoglin{} }
