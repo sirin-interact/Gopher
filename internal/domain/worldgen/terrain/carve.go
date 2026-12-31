@@ -301,8 +301,8 @@ type digger struct {
 	source random.Legacy
 }
 
-// around is how many chunks away a cave may begin.
-const around = 8
+// caveReach is how many chunks away a cave may begin.
+const caveReach = 8
 
 // newDigger returns a digger of the world.
 func (w *World) newDigger() *digger {
@@ -322,8 +322,8 @@ func (d *digger) dig(cx, cz int32, carvers func(cx, cz int32) []*Carver) *mask {
 	h := &d.hole
 	h.cx, h.cz = cx, cz
 	d.keys = d.keys[:0]
-	for x := cx - around; x <= cx+around; x++ {
-		for z := cz - around; z <= cz+around; z++ {
+	for x := cx - caveReach; x <= cx+caveReach; x++ {
+		for z := cz - caveReach; z <= cz+caveReach; z++ {
 			for n, c := range carvers(x, z) {
 				for len(d.keys) <= n { // the same two numbers for all chunks
 					r := random.NewLegacy(d.w.Seed + int64(len(d.keys)))

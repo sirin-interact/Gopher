@@ -1,0 +1,294 @@
+package terrain
+
+import (
+	"encoding/json"
+	"fmt"
+	"math"
+
+	"github.com/sirin-interact/gopher/internal/domain/worldgen/density"
+	"github.com/sirin-interact/gopher/internal/domain/worldgen/random"
+)
+
+// Below the world is divided into cells, each with a spot somewhere inside that has a fluid of its own. A block belongs to the nearest
+// spot. Where the fluids of the nearest spots differ, a wall of stone is between them.
+const (
+	cellXZ = 16
+	cellY  = 12
+
+	never    = -32512 // a level below everything
+	deepLava = -54    // below is lava instead of the sea
+	similar  = 25     // how much farther, in squares of blocks, a spot can be to count as well
+)
+
+// aquiferRules are the functions of the settings.
+type aquiferRules struct {
+	barrier, exclusion, flooded, spread, lava, surface *density.Function
+	spots                                              random.Positional
+}
+
+func (w *World) aquiferRules() (*aquiferRules, error) {
+	if len(w.aquifers) == 0 {
+		return nil, nil
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(w.aquifers, &fields); err != nil {
+		return nil, fmt.Errorf("aquifers: %w", err)
+	}
+	r := &aquiferRules{spots: w.positional("minecraft:aquifer")}
+	for name, to := range map[string]**density.Function{
+		"barrier": &r.barrier, "exclusion": &r.exclusion, "fluid_level_floodedness": &r.flooded, "fluid_level_spread": &r.spread,
+		"lava": &r.lava, "surface_level": &r.surface,
+	} {
+		var err error
+		if *to, err = w.Builder.Function(fields[name]); err != nil {
+			return nil, fmt.Errorf("aquifers: %s: %w", name, err)
+		}
+	}
+	return r, nil
+}
+
+// fluid fills everything below a level.
+type fluid struct {
+	level int32
+	state uint16
+}
+
+func (f fluid) at(y int32, air uint16) uint16 {
+	if y < f.level {
+		return f.state
+	}
+	return air
+}
+
+// spot is the place of a cell that decides about its surroundings.
+type spot struct {
+	x, y, z      int32
+	fluid        fluid
+	known, asked bool // the place, and the fluid
+}
+
+// Cells that a chunk asks for: a block looks at the cells from (x-5)/16 to the one after it, so two in each direction.
+const spotsWide = 3
+
+// The surface is asked for up to three cells around a spot, which is less than a cell away from its corner.
+const (
+	surfaceReach = 5 * cellXZ
+	surfaceWide  = (16 + 2*surfaceReach) / 4
+)
+
+// fluids finds the fluids of one chunk after the other. It belongs to one goroutine at a time.
+type fluids struct {
+	w          *World
+	r          *aquiferRules
+	cx, cz     int32
+	low, tall  int32 // cells in height
+	spots      []spot
+	surface    [surfaceWide * surfaceWide]int32
+	hasSurface [surfaceWide * surfaceWide]bool
+}
+
+func (w *World) newFluids() (*fluids, error) {
+	r, err := w.aquiferRules()
+	if err != nil {
+		return nil, err
+	}
+	low := floorDiv(w.Bottom+1, cellY) - 1
+	tall := floorDiv(w.Top, cellY) + 1 - low + 1
+	return &fluids{w: w, r: r, low: low, tall: tall, spots: make([]spot, spotsWide*spotsWide*tall)}, nil
+}
+
+// begin forgets the chunk before.
+func (f *fluids) begin(cx, cz int32) {
+	f.cx, f.cz = cx, cz
+	clear(f.spots)
+	clear(f.hasSurface[:])
+}
+
+func floorDiv(a, b int32) int32 {
+	q := a / b
+	if a%b < 0 {
+		q--
+	}
+	return q
+}
+
+// sea returns the fluid of a height where no spot decides.
+func (f *fluids) sea(y int32) fluid {
+	if y < min(deepLava, f.w.SeaLevel) {
+		return fluid{deepLava, f.w.Lava}
+	}
+	return fluid{f.w.SeaLevel, f.w.Fluid}
+}
+
+// at returns what is at a block of the chunk, or that it is ground. Density above 0 is ground anyway.
+func (f *fluids) at(x, y, z int32, density float32) (state uint16, ground bool) {
+	if density > 0 {
+		return 0, true
+	}
+	w := f.w
+	sea := f.sea(y).at(y, w.Air)
+	if f.r == nil || sea == w.Lava {
+		return sea, false
+	}
+	gx, gy, gz := floorDiv(x-5, cellXZ), floorDiv(y+1, cellY), floorDiv(z-5, cellXZ)
+	var near [3]*spot
+	far := [3]int32{math.MaxInt32, math.MaxInt32, math.MaxInt32}
+	for i := gx; i <= gx+1; i++ {
+		for j := gy - 1; j <= gy+1; j++ {
+			for k := gz; k <= gz+1; k++ {
+				s := f.spot(i, j, k)
+				dx, dy, dz := s.x-x, s.y-y, s.z-z
+				switch d := dx*dx + dy*dy + dz*dz; { // one as near as an earlier one goes before it
+				case d <= far[0]:
+					far, near = [3]int32{d, far[0], far[1]}, [3]*spot{s, near[0], near[1]}
+				case d <= far[1]:
+					far, near = [3]int32{far[0], d, far[1]}, [3]*spot{near[0], s, near[1]}
+				case d <= far[2]:
+					far[2], near[2] = d, s
+				}
+			}
+		}
+	}
+	first := f.fluid(near[0])
+	state = first.at(y, w.Air)
+	like12 := alike(far[0], far[1])
+	if like12 <= 0 || state == w.Water && f.sea(y-1).at(y-1, w.Air) == w.Lava {
+		return state, false
+	}
+	wall := math.NaN()
+	second := f.fluid(near[1])
+	if float64(density)+float64(like12*f.pressure(x, y, z, &wall, first, second)) > 0 {
+		return 0, true
+	}
+	third := f.fluid(near[2])
+	if like13 := alike(far[0], far[2]); like13 > 0 && float64(density)+float64(like12*like13*f.pressure(x, y, z, &wall, first, third)) > 0 {
+		return 0, true
+	}
+	if like23 := alike(far[1], far[2]); like23 > 0 && float64(density)+float64(like12*like23*f.pressure(x, y, z, &wall, second, third)) > 0 {
+		return 0, true
+	}
+	return state, false
+}
+
+func alike(near, far int32) float64 { return 1 - float64(far-near)/similar }
+
+func (f *fluids) spot(gx, gy, gz int32) *spot {
+	s := &f.spots[((gx-f.cx+1)*spotsWide+gz-f.cz+1)*f.tall+gy-f.low]
+	if !s.known {
+		s.known = true
+		r := f.r.spots.At(gx, gy, gz)
+		s.x = gx*cellXZ + r.IntN(10)
+		s.y = gy*cellY + r.IntN(9)
+		s.z = gz*cellXZ + r.IntN(10)
+	}
+	return s
+}
+
+func (f *fluids) fluid(s *spot) fluid {
+	if !s.asked {
+		s.asked = true
+		s.fluid = f.find(s.x, s.y, s.z)
+	}
+	return s.fluid
+}
+
+// ground returns the preliminary surface, which is known for every fourth block only.
+func (f *fluids) ground(x, z int32) int32 {
+	i := (x>>2-(f.cx<<4-surfaceReach)>>2)*surfaceWide + z>>2 - (f.cz<<4-surfaceReach)>>2
+	if !f.hasSurface[i] {
+		f.hasSurface[i] = true
+		f.surface[i] = int32(math.Floor(float64(f.r.surface.At(x&^3, 0, z&^3))))
+	}
+	return f.surface[i]
+}
+
+// around are the places near a spot, in cells, where the surface counts.
+var around = [...][2]int32{{0, 0}, {-2, -1}, {-1, -1}, {0, -1}, {1, -1}, {-3, 0}, {-2, 0}, {-1, 0}, {1, 0}, {-2, 1}, {-1, 1}, {0, 1}, {1, 1}}
+
+// find decides about the fluid of a spot.
+func (f *fluids) find(x, y, z int32) fluid {
+	sea := f.sea(y)
+	lowest, wet := int32(math.MaxInt32), false
+	for i, o := range around {
+		s := f.ground(x+o[0]*cellXZ, z+o[1]*cellXZ)
+		up := s + 8
+		if i == 0 && y-cellY > up {
+			return sea
+		}
+		if above := y+cellY > up; above || i == 0 {
+			if there := f.sea(up); there.at(up, f.w.Air) != f.w.Air {
+				wet = wet || i == 0
+				if above {
+					return there
+				}
+			}
+		}
+		lowest = min(lowest, s)
+	}
+	out := fluid{f.level(x, y, z, sea, lowest, wet), sea.state}
+	if out.level <= -10 && out.level != never && sea.state != f.w.Lava {
+		if v := f.r.lava.At(floorDiv(x, 64), floorDiv(y, 40), floorDiv(z, 64)); v > 0.3 || v < -0.3 {
+			out.state = f.w.Lava
+		}
+	}
+	return out
+}
+
+func (f *fluids) level(x, y, z int32, sea fluid, lowest int32, wet bool) int32 {
+	some, full := -1.0, -1.0
+	if !(f.r.exclusion.At(x, y, z) > 0) {
+		near := 0.0 // how near the surface with water on it is
+		if wet {
+			near = 1 - min(max(float64(lowest+8-y)/64, 0), 1)
+		}
+		v := min(max(float64(f.r.flooded.At(x, y, z)), -1), 1)
+		some, full = v-(0.4+float64(near*(-0.8-0.4))), v-(0.8+float64(near*(-0.3-0.8)))
+	}
+	switch {
+	case full > 0:
+		return sea.level
+	case some > 0:
+		step := floorDiv(y, 40)
+		s := float64(f.r.spread.At(floorDiv(x, cellXZ), step, floorDiv(z, cellXZ))) * 10
+		return min(lowest, step*40+20+int32(math.Floor(s/3))*3)
+	}
+	return never
+}
+
+// pressure says how strong the wall between two fluids is. wall is the noise at the block, or NaN while nobody has asked for it.
+func (f *fluids) pressure(x, y, z int32, wall *float64, p, q fluid) float64 {
+	w := f.w
+	a, b := p.at(y, w.Air), q.at(y, w.Air)
+	if a == w.Lava && b == w.Water || a == w.Water && b == w.Lava {
+		return 2
+	}
+	gap := p.level - q.level
+	if gap < 0 {
+		gap = -gap
+	}
+	if gap == 0 {
+		return 0
+	}
+	from := float64(y) + 0.5 - float64(0.5*float64(p.level+q.level))
+	in := float64(gap)/2 - math.Abs(from)
+	var v float64
+	if from > 0 {
+		if in > 0 {
+			v = in / 1.5
+		} else {
+			v = in / 2.5
+		}
+	} else if in += 3; in > 0 {
+		v = in / 3
+	} else {
+		v = in / 10
+	}
+	n := 0.0
+	if v >= -2 && v <= 2 {
+		if math.IsNaN(*wall) {
+			*wall = float64(f.r.barrier.At(x, y, z))
+		}
+		n = *wall
+	}
+	return 2 * (n + v)
+}
