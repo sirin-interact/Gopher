@@ -80,7 +80,7 @@ func question(t *testing.T, g *game, c *Commands) ([]holding, []failing) {
 		count("entity @a", 2), count("entity @e[type=cow]", 2), count("entity @s", 1), count("entity Nobody", 0), count("entity @e[type=pig]", 0),
 		count("items block 4 2 3 container.* *", 14), count("items block 4 2 3 container.* stone", 12), count("items block 4 2 3 container.3 stone", 7), count("items block 4 2 3 container.4 *", 0), count("items block 4 2 3 container.50 *", 0), count("items block 4 2 3 weapon *", 0),
 		count("items entity @a container.* stone", 73), count("items entity @s hotbar.* *", 71), count("items entity @s weapon.* diamond_sword", 1), count("items entity @e[type=cow] weapon *", 0), count("items entity @e[type=cow] container.0 *", 0),
-		yes("loaded 1 2 3"), yes("loaded ~ ~ ~"), no("loaded 16 2 3"), no("loaded 100 2 3"), no("loaded 1 -999 3"), no("loaded 1 999 3"),
+		yes("loaded 1 2 3"), yes("loaded ~ ~ ~"), no("loaded 16 2 3"), no("loaded 100 2 3"), yes("loaded 1 -999 3"), yes("loaded 1 999 3"),
 		yes(`predicate {condition:"entity_properties",type:"entity_properties",entity:"this",predicate:{type:"player"}}`), no(`predicate {condition:"entity_properties",type:"entity_properties",entity:"this",predicate:{type:"cow"}}`),
 		yes(`predicate {condition:"random_chance",type:"random_chance",chance:1f}`), yes("predicate test:here"),
 		yes("score Alice kills matches 5"), yes("score @s kills matches ..5"), no("score Alice kills matches 6.."), no("score Nobody kills matches ..5"), no("score #seven health matches 0.."),

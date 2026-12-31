@@ -22,11 +22,11 @@ func (c *Commands) addDayTime() {
 			return c.setDayTime(src, part.ticks, part.ticks)
 		})))
 	}
-	set.Then(command.Arg("time", command.Time(0)).Do(c.do(func(src *Source, line *command.Context) (int, error) {
+	set.Then(command.Arg("time", c.time(0)).Do(c.do(func(src *Source, line *command.Context) (int, error) {
 		ticks := int64(command.Value[int32](line, "time"))
 		return c.setDayTime(src, ticks, ticks)
 	})))
-	add := command.Arg("time", command.Time(0)).Do(c.do(func(src *Source, line *command.Context) (int, error) {
+	add := command.Arg("time", c.time(0)).Do(c.do(func(src *Source, line *command.Context) (int, error) {
 		ticks := c.dayTime(src.Level) + int64(command.Value[int32](line, "time"))
 		return c.setDayTime(src, ticks, ticks%dayLength)
 	}))

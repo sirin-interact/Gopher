@@ -60,7 +60,7 @@ type Node struct {
 	Children []*Node // in the order they are tried
 	Spaced   *Node   // has the children with a namespace in their name, nil for all but the root
 	Foreign  *Node   // takes what no child does where another node leads here, may be nil
-	Bare     bool    // a trace shows no result of Exec, as for function and return
+	Bare     bool    // a trace shows no result of Exec, as for function and return, and it counts as no command
 
 	hint      func(*Completion)
 	words     map[string]*Node
@@ -96,7 +96,10 @@ func (n *Node) Then(children ...*Node) *Node {
 
 func (n *Node) Do(run Run) *Node { n.Exec = run; return n }
 
-// DoBare is Do for a command whose result no trace shows.
+// Free makes a step that does not count as a command.
+func (n *Node) Free() *Node { n.Bare = true; return n }
+
+// DoBare is Do for what does not count as a command, and whose result no trace shows.
 func (n *Node) DoBare(run Run) *Node { n.Exec, n.Bare = run, true; return n }
 
 // Need hides the node from sources below the level that were not given the permission either.

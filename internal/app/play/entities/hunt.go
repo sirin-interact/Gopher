@@ -23,22 +23,28 @@ func (t *thought) fair(o *entity.Entity) *entity.Entity {
 	if o == nil || o == t.e || t.spares(o) {
 		return nil
 	}
-	switch l := o.Logic.(type) {
-	case *Player:
-		if l.Dead() || l.Abilities.Invulnerable || l.Mode == Spectator || t.w.room.difficulty == peaceful {
-			return nil
+	if stand, ok := o.Logic.(*Stand); ok {
+		if _, hates := t.m.Nature.(*Zoglin); hates && !stand.Dead() && !stand.Invulnerable && !t.w.s.like(o, standMarker) {
+			return o
 		}
+	} else if t.w.room.mayBeHunted(o, t.m.kind.ghasts) {
 		return o
-	case *Mob:
-		if _, ghast := l.Nature.(*Ghast); !ghast && !l.Dead() && !l.Invulnerable { // nobody hunts ghasts
-			return o
-		}
-	case *Mannequin:
-		if !l.Dead() && !l.Invulnerable {
-			return o
-		}
 	}
 	return nil
+}
+
+// mayBeHunted reports whether anybody may attack somebody. Hardly anybody hunts ghasts.
+func (r *room) mayBeHunted(o *entity.Entity, ghasts bool) bool {
+	switch l := o.Logic.(type) {
+	case *Player:
+		return !l.Dead() && !l.Abilities.Invulnerable && l.Mode != Spectator && r.difficulty != peaceful
+	case *Mob:
+		_, ghast := l.Nature.(*Ghast)
+		return (!ghast || ghasts) && !l.Dead() && !l.Invulnerable
+	case *Mannequin:
+		return !l.Dead() && !l.Invulnerable
+	}
+	return false
 }
 
 const (
@@ -63,10 +69,18 @@ func keeps(t *thought) bool {
 	}
 	if t.sees(o) {
 		m.lost = 0
-	} else if m.lost++; m.lost > forgets {
+	} else if m.lost++; m.lost > forgets*t.reviews() {
 		return false
 	}
 	return true
+}
+
+// reviews is how often a being reconsiders its goals in two ticks.
+func (t *thought) reviews() int32 {
+	if t.m.kind.alert {
+		return 2
+	}
+	return 1
 }
 
 // persists is keeps for those that never forget somebody behind a wall.
@@ -208,8 +222,10 @@ func strikesBack(rank int8, calls bool) goal {
 }
 
 // mayAnswer reports whether a being strikes back at somebody. On a lead it does so only close to who holds it.
-func (t *thought) mayAnswer(o *entity.Entity) bool {
-	l := t.w.room.leadOf(t.e)
+func (t *thought) mayAnswer(o *entity.Entity) bool { return t.w.room.mayAnswer(t.e, o) }
+
+func (r *room) mayAnswer(e, o *entity.Entity) bool {
+	l := r.leadOf(e)
 	if l == nil || l.holder == nil {
 		return true
 	}
@@ -272,7 +288,7 @@ func (s *Entities) Shows(e *entity.Entity, keen bool) float64 {
 
 // picksPlayer makes a being now and then hunt the closest player that it notices and that fits. when may be nil.
 func (t *thought) picksPlayer(sight float64, when func(*thought) bool, fits func(*thought, *Player) bool) bool {
-	if t.m.mind.dice.below(huntOdds) != 0 || when != nil && !when(t) {
+	if t.m.mind.dice.below(huntOdds*t.reviews()) != 0 || when != nil && !when(t) {
 		return false
 	}
 	var best *entity.Entity
@@ -305,7 +321,7 @@ func huntsPlayers(rank int8, when func(*thought) bool) goal {
 func hunts(rank int8, class string, when func(*thought) bool) goal {
 	return goal{name: "nearest_attackable", rank: rank, uses: aims, begin: func(t *thought) bool {
 		kinds := t.w.s.classes[class]
-		if t.m.mind.dice.below(huntOdds) != 0 || when != nil && !when(t) || !t.w.room.has(kinds) {
+		if t.m.mind.dice.below(huntOdds*t.reviews()) != 0 || when != nil && !when(t) || !t.w.room.has(kinds) {
 			return false
 		}
 		sight := t.sight()

@@ -49,8 +49,8 @@ func (c *Commands) addPace() {
 			c.report(src, "commands.tick.rate.success", oneDigit(float64(rate)))
 			return int(rate), nil
 		}))),
-		command.Word("step").Do(step).Then(command.Word("stop").Do(stop("step", p.StopStep)), command.Arg("time", command.Time(1)).Hint(words("1t", "1s")).Do(step)),
-		command.Word("sprint").Then(command.Word("stop").Do(stop("sprint", p.StopSprint)), command.Arg("time", command.Time(1)).Hint(words("60s", "1d", "3d")).Do(c.do(c.sprint))),
+		command.Word("step").Do(step).Then(command.Word("stop").Do(stop("step", p.StopStep)), command.Arg("time", c.time(1)).Hint(words("1t", "1s")).Do(step)),
+		command.Word("sprint").Then(command.Word("stop").Do(stop("sprint", p.StopSprint)), command.Arg("time", c.time(1)).Hint(words("60s", "1d", "3d")).Do(c.do(c.sprint))),
 		command.Word("unfreeze").Do(freeze(false)), command.Word("freeze").Do(freeze(true))))
 }
 

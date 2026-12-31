@@ -265,7 +265,7 @@ func TestEndermen(t *testing.T) {
 	b.SetMode(p, Creative)
 	x := m.Nature.(*Enderman)
 	for i := range int32(24) {
-		b.blocks.Fill(4*i-48, 64, -48, 4*i-48, 64, 48, "dirt")
+		b.blocks.Fill(4*i-48, 64, -48, 4*i-48, 65, 48, "dirt")
 	}
 	back := func() {
 		if between(e.Body.Pos, geom.Vec3{Y: 64}) > 20*20 { // farther away from her it soon stands still
@@ -479,6 +479,11 @@ func TestAttackers(t *testing.T) {
 	equal(t, "somebody in another dimension", b.AttackerOf(z), pig)
 	z = b.Move(z, away)
 	equal(t, "in another dimension itself", b.AttackerOf(z), pig)
+	bodyOf(pig).DeadFor = 1
+	if b.AttackerOf(z) != nil {
+		t.Error("it knows somebody who is falling over")
+	}
+	bodyOf(pig).DeadFor = 0
 	if b.exit(pig, entity.Killed); b.AttackerOf(z) != nil {
 		t.Error("it knows somebody who is gone")
 	}

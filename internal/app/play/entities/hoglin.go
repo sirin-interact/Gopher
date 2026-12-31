@@ -5,17 +5,23 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
 
 const (
-	hoglinBabies    = 0.2
-	hoglinWorth     = 5
-	hoglinBabyWorth = 3
-	hoglinPause     = 40 // ticks between two hits
-	hoglinBabyPause = 15
-	hoglinBabyBlow  = 0.5
-	hoglinRepelled  = 7 // blocks
+	hoglinBabies       = 0.2
+	hoglinWorth        = 5
+	hoglinBabyWorth    = 3
+	hoglinPause        = 41 // ticks from one hit to the next
+	hoglinBabyPause    = 16
+	hoglinBabyBlow     = 0.5
+	hoglinRepelled     = 8 // blocks
+	hoglinFar          = 15.0
+	hoglinShy          = 8.0 // blocks to a piglin
+	hoglinCourting     = 60  // ticks that two in love stay together until their young is born, at least
+	hoglinCourtingMore = 50  // more of them, at random
+	hoglinCalm         = 201 // ticks without a hunt after it has found something that it cannot stand
 
 	hoglinPushLeast, hoglinPushMore = 0.2, 0.5 // blocks per tick for each point of attack knockback
 	hoglinLift                      = 0.5
@@ -24,22 +30,29 @@ const (
 // Hoglin is what only hoglins have.
 type Hoglin struct {
 	netherExile
+	netherBrain
 	netherFlight
 	hoglinTusks
 	CannotBeHunted bool
 	repelled       bool // something it cannot stand is close by
+	dreads         geom.BlockPos
+	piglin         entity.ID // the closest grown one that it saw in its last look, 0 for none
+	calm           int32     // ticks in which it hunts nobody because of that
+	courts         uint64    // the tick in which it chose whom it courts
 }
 
 // hoglinTusks counts the pause between two hits of hoglins and zoglins. Natures embed it.
 type hoglinTusks struct{ pause int32 }
 
 func hoglins(lore *netherLore) *species {
-	calm := func(t *thought) bool { return !t.m.Nature.(*Hoglin).repelled }
 	k := animal("hoglin", 1.3, 1, 0.6, "minecraft:hoglin_food")
-	k.hunts = []goal{hoglinStrikesBack(1), huntsPlayers(2, calm)}
+	k.hunts = netherTold()
 	k.goals = []goal{
-		netherFlees(1, 1.3), netherShuns(1, 1, hoglinRepelled, hoglinRepelled, &lore.hoglinDreads, func(t *thought, near bool) { t.m.Nature.(*Hoglin).repelled = near }),
-		breeds(2, 0.6), fights(3, 1, nil), followsParent(4, 0.6), netherRoams(5, 0.4), watches(6, 6), glances(7),
+		netherFlees(1, 1.3), netherShuns(1, func(t *thought) (geom.BlockPos, bool) {
+			x := t.m.Nature.(*Hoglin)
+			return x.dreads, x.repelled
+		}),
+		hoglinCourts(2, 0.6), netherClosesIn(3, strikePause, nil), hoglinFollows(4), hoglinShies(5, 0.4), netherRoams(6, 0.4), netherWatches(7, false),
 	}
 	k.grazes, k.prowls = false, true
 	k.nature = func() nature { return &Hoglin{} }
@@ -47,13 +60,14 @@ func hoglins(lore *netherLore) *species {
 		x := t.m.Nature.(*Hoglin)
 		x.strays(t, "minecraft:zoglin")
 		x.runs = max(x.runs-1, 0)
-		if at := t.m.mind.target; x.strikes(t, at, hoglinBabyPause) && !t.m.Baby() {
-			t.plan(deed{do: hoglinsJoin, other: at})
+		if at := t.m.mind.target; x.strikes(t, at) && !t.m.Baby() {
+			t.plan(deed{do: hoglinHasStruck, other: at})
 		}
+		t.netherChanges()
 	}
 	k.hit = hoglinFlings
 	k.hooks = hooks{
-		spawns: netherGround(netherAnyLight), blow: hoglinBlow, wounded: hoglinWounded, uses: hoglinUses, wilful: true,
+		spawns: netherGround(netherAnyLight), blow: hoglinBlow, wounded: hoglinWounded, uses: hoglinUses, wilful: true, flings: true,
 		spares: func(t *thought, o *entity.Entity) bool { return t.m.Nature.(*Hoglin).runs > 0 || t.hoglinLedBy(o) },
 		born:   func(s *Entities, e *entity.Entity, _ *Mob, _ *birth) { s.litter(e, hoglinBabies) },
 		pays: func(_ *Entities, m *Mob) int32 {
@@ -62,14 +76,115 @@ func hoglins(lore *netherLore) *species {
 			}
 			return hoglinWorth
 		},
+		picks: func(t *thought) { hoglinPicks(t, lore) },
 		sound: netherVoice("hoglin", func(m *Mob) string {
-			if x := m.Nature.(*Hoglin); x.runs > 0 || x.away > 0 {
+			if x := m.Nature.(*Hoglin); x.runs > 0 || x.away > 0 || x.repelled {
 				return "retreat"
 			}
 			return netherMood(m)
 		}, "ambient", "angry", "retreat", "attack", "hurt", "death", "converted_to_zombified"),
 	}
 	return k
+}
+
+// hoglinPicks chooses whom a hoglin hunts: who has struck it, or the closest player that it saw in its last look. It lets go of anybody
+// and rests from hunts for a while when it finds something close by that it cannot stand.
+func hoglinPicks(t *thought, lore *netherLore) {
+	x := t.m.Nature.(*Hoglin)
+	around, apart := x.wakes(t)
+	if around {
+		x.near = idOf(t.netherPlayer(nil))
+	}
+	if apart {
+		x.dreads, x.repelled = t.seek(hoglinRepelled, hoglinRepelled, lore.hoglinDreads)
+		x.piglin = idOf(t.closest(netherSight, netherSight, func(o *entity.Entity, m *Mob) bool {
+			_, piglin := m.Nature.(*Piglin)
+			return piglin && !m.Baby() && t.sees(o)
+		}))
+	}
+	if x.calm = max(x.calm-1, 0); x.calm == 0 && x.repelled {
+		x.calm = hoglinCalm
+	}
+	if x.calm > 0 {
+		t.m.mind.noted = t.m.blamedAt // it answers no blow then, and not afterwards either
+	}
+	x.strikesBack(t)
+	x.hunts(t, func(t *thought) (*entity.Entity, Aim) {
+		if t.m.Nature.(*Hoglin).calm > 0 {
+			return nil, ""
+		}
+		return t.known(t.m.Nature.(*Hoglin).near), AtPlayer
+	}, func(t *thought) bool { return t.m.Nature.(*Hoglin).calm == 0 })
+}
+
+// hoglinCourts is breeds for hoglins, who keep some distance and take their time.
+func hoglinCourts(rank int8, pace float64) goal {
+	const near = 9
+	g := breeds(rank, pace)
+	begin, end := g.begin, g.end
+	g.end = func(t *thought) {
+		t.m.mind.mate = 0
+		end(t)
+	}
+	g.begin = func(t *thought) bool {
+		x := t.m.Nature.(*Hoglin)
+		if !x.began || x.lag > 0 || !begin(t) {
+			return false
+		}
+		x.courts = t.w.s.clock
+		t.m.mind.courting = (hoglinCourting + t.m.mind.dice.below(hoglinCourtingMore)) / 2 // it runs in every second tick
+		return true
+	}
+	g.run = func(t *thought) {
+		o, _ := t.mob(t.m.mind.mate)
+		t.lookAtEntity(o, headTurn)
+		if a, b := blockAt(o.Body.Pos), blockAt(t.b.Pos); max(a.X-b.X, b.X-a.X)+max(a.Y-b.Y, b.Y-a.Y)+max(a.Z-b.Z, b.Z-a.Z) <= netherJoins {
+			t.halt() // both of them walk
+		} else if t.b.OnGround {
+			t.chase(o, pace, netherJoins)
+		}
+		if t.m.mind.courting--; t.m.mind.courting <= 0 && between(o.Body.Pos, t.b.Pos) < near {
+			t.plan(deed{do: hoglinBears, other: o.ID})
+		}
+	}
+	return g
+}
+
+// hoglinBears lets a young one be born when one of two in love has waited long enough. Of two who court each other the one counts who began.
+func hoglinBears(s *Entities, e *entity.Entity, m *Mob, d *deed) {
+	if o, ok := entityLogic[*Mob](s.roomOf(e).ents.ByID(d.other)); ok && o.mind.mate == e.ID && !o.Still {
+		if x, y := m.Nature.(*Hoglin), o.Nature.(*Hoglin); y.courts < x.courts || y.courts == x.courts && d.other < e.ID {
+			return
+		}
+	}
+	givesBirth(s, e, m, d)
+}
+
+// hoglinShies makes a grown hoglin that stands walk away from a grown piglin nearby. It does not wait for the end of its rest.
+func hoglinShies(rank int8, pace float64) goal {
+	return goal{rank: rank, uses: walks, begin: func(t *thought) bool {
+		x := t.m.Nature.(*Hoglin)
+		o := t.w.room.ents.ByID(x.piglin)
+		if t.m.Baby() || x.does(t.m) != "" || x.lag > 0 || !alive(o) || between(o.Body.Pos, t.b.Pos) >= hoglinShy*hoglinShy || !t.mayLook() {
+			return false
+		}
+		to, ok := t.place(16, 7, &o.Body.Pos)
+		return ok && between(to, o.Body.Pos) >= between(t.b.Pos, o.Body.Pos) && t.netherSetsOut(to, pace, 0)
+	}, stay: netherStrolls, end: halts}
+}
+
+// hoglinFollows is followsParent for a calf that has nothing better to do.
+func hoglinFollows(rank int8) goal {
+	g := followsParent(rank, 0.6)
+	g.uses = walks
+	return g
+}
+
+func (x *Hoglin) does(m *Mob) key.Key {
+	if x.runs > 0 {
+		return busyFleeing
+	}
+	return netherFights(m)
 }
 
 func (x *Hoglin) load(_ *Entities, _ *entity.Entity, c *nbt.Compound) {
@@ -92,12 +207,12 @@ func (t *thought) hoglinLedBy(o *entity.Entity) bool {
 
 // strikes follows each blow at somebody with what others hear and see of it, and makes the pause longer than usual. It reports
 // whether there was one.
-func (x *hoglinTusks) strikes(t *thought, at entity.ID, young int32) (struck bool) {
+func (x *hoglinTusks) strikes(t *thought, at entity.ID) (struck bool) {
 	rest := &t.m.mind.rest
 	x.pause = max(x.pause-1, 0)
 	if struck = x.pause == 0 && *rest == strikePause; struck {
 		if x.pause = hoglinPause; t.m.Baby() {
-			x.pause = young
+			x.pause = hoglinBabyPause
 		}
 		t.plan(deed{do: hoglinTosses, other: at})
 	}
@@ -130,7 +245,8 @@ func hoglinFlings(s *Entities, e *entity.Entity, m *Mob, victim *entity.Entity) 
 		return
 	}
 	side := force * (hoglinPushLeast + s.rand.Float64()*hoglinPushMore) / n
-	push := geom.Vec3{X: x * side, Y: force * s.rand.Float64() * hoglinLift, Z: z * side}
+	sin, cos := math.Sincos(s.rand.Float64() * 2 * math.Pi) // to any side
+	push := geom.Vec3{X: (x*cos - z*sin) * side, Y: force * s.rand.Float64() * hoglinLift, Z: (x*sin + z*cos) * side}
 	s.Fling(victim, e, ShovedByHit, force, push)
 }
 
@@ -148,63 +264,65 @@ func hoglinWounded(s *Entities, e *entity.Entity, m *Mob, h *Hit) {
 	if m.Dead() || by == nil || by == e || LivingOf(by) == nil || !alive(by) || by.Type == e.Type {
 		return
 	}
-	if m.Baby() || s.isPiglin(by) && s.hoglinOutnumbered(e) {
-		x.runsFrom(by, netherLeastRun+s.rand.Int32N(netherRunMore))
-		s.call(e, "retreat")
+	if r := s.roomOf(e); m.Baby() {
+		x.scatters(s, by)
+	} else if x.runs == 0 && r.mayBeHunted(by, false) && !r.netherClings(e, m, by) && s.netherNotices(e, m, by) && s.netherSees(r, e, by) {
+		s.calledUpon(e, by, AtAttacker)
+		s.hoglinsJoin(r, e, by)
 	}
 }
 
-// hoglinStrikesBack makes a hoglin hunt whoever hurt it, when it sees them. Each hit brings all others around, too.
-func hoglinStrikesBack(rank int8) goal {
-	g := strikesBack(rank, false)
-	begin := g.begin
-	hit := func(t *thought) bool {
-		m := t.m
-		o := t.w.room.ents.ByID(m.attacker)
-		if o == nil || m.blamedAt == m.mind.noted {
-			return false
-		}
-		if o.Type == t.e.Type || !t.notices(o) || !t.sees(o) {
-			m.mind.noted = m.blamedAt
-			return false
-		}
-		return true
-	}
-	g.begin = func(t *thought) bool {
-		if !hit(t) || !begin(t) {
-			return false
-		}
-		t.plan(deed{do: hoglinsJoin, other: t.m.attacker})
-		return true
-	}
-	g.run = func(t *thought) {
-		if hit(t) {
-			t.m.mind.noted = t.m.blamedAt
-			t.plan(deed{do: hoglinsJoin, other: t.m.attacker})
-		}
-	}
-	return g
+func (x *Hoglin) scatters(s *Entities, by *entity.Entity) {
+	x.runsFrom(by, netherLeastRun+s.rand.Int32N(netherRunMore), hoglinFar)
+	x.anew = true
 }
 
-func hoglinsJoin(s *Entities, e *entity.Entity, _ *Mob, d *deed) {
+// hoglinHasStruck comes after a blow: the others join, or all of them run when there are more piglins.
+func hoglinHasStruck(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 	r := s.roomOf(e)
-	for _, o := range s.netherGrown(e, func(o *entity.Entity, m *Mob, _ string) bool { return o.Type == e.Type && m.mind.target == 0 }) {
-		if by := r.ents.ByID(d.other); by != nil && s.in(r, o) {
-			s.SetTarget(o, by, ForOthers)
+	o := r.ents.ByID(d.other)
+	if o == nil {
+		return
+	}
+	if s.isPiglin(o) && s.hoglinOutnumbered(r, e) {
+		m.Nature.(*Hoglin).scatters(s, o)
+		for _, near := range s.hoglinHerd(r, e) {
+			near.Logic.(*Mob).Nature.(*Hoglin).scatters(s, o)
+		}
+		return
+	}
+	s.hoglinsJoin(r, e, o)
+}
+
+// hoglinHerd returns the other grown hoglins that one sees.
+func (s *Entities) hoglinHerd(r *room, e *entity.Entity) []*entity.Entity {
+	return s.netherGrown(e, func(o *entity.Entity, _ *Mob, _ string) bool { return o.Type == e.Type && s.netherSees(r, e, o) })
+}
+
+// hoglinsJoin calls all others that a hoglin sees. Those that are after the same one already go on for longer.
+func (s *Entities) hoglinsJoin(r *room, e, foe *entity.Entity) {
+	herd := s.netherGrown(e, func(o *entity.Entity, m *Mob, _ string) bool {
+		return o.Type == e.Type && (m.mind.target == foe.ID || s.netherSees(r, e, o))
+	})
+	for _, o := range herd {
+		if now := o.Logic.(*Mob).mind.target; s.in(r, o) && (now == foe.ID || !r.netherPrefers(o, foe, now)) {
+			s.calledUpon(o, foe, ForOthers)
 		}
 	}
 }
 
-// hoglinOutnumbered reports whether there are more grown piglins around than hoglins.
-func (s *Entities) hoglinOutnumbered(e *entity.Entity) bool {
+// hoglinOutnumbered reports whether a hoglin sees more grown piglins than hoglins, with itself.
+func (s *Entities) hoglinOutnumbered(r *room, e *entity.Entity) bool {
 	more := -1
-	for _, o := range s.netherGrown(e, func(o *entity.Entity, _ *Mob, _ string) bool { return o.Type == e.Type || s.isPiglin(o) }) {
-		if o.Type == e.Type {
-			more--
-		} else {
-			more++
+	r.ents.InBox(entity.Grow(e.Body.Box(), netherSight, netherSight, netherSight), func(o *entity.Entity) bool {
+		if m, ok := o.Logic.(*Mob); !ok || o == e || m.Dead() || m.Baby() {
+			return true
 		}
-	}
+		if piglin := s.isPiglin(o); (piglin || o.Type == e.Type) && s.netherSees(r, e, o) {
+			more += 2*int(switched(piglin)) - 1
+		}
+		return true
+	})
 	return more > 0
 }
 

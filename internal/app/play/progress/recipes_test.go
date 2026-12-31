@@ -45,12 +45,12 @@ func TestRecipeNumbers(t *testing.T) {
 	if got := s.Recipes(); !slices.Equal(got, []key.Key{"minecraft:coal", "minecraft:fix", "minecraft:plank", "minecraft:stick", "minecraft:torch"}) {
 		t.Error(got)
 	}
-	coal, fix, plank, stick, torch := s.entry("coal"), s.entry("fix"), s.entry("plank"), s.entry("stick"), s.entry("torch")
+	coal, plank, stick, torch := s.entry("coal"), s.entry("plank"), s.entry("stick"), s.entry("torch")
 	if torch.group != 0 || stick.group == 0 || stick.group != plank.group || coal.group == 0 || coal.group == stick.group {
 		t.Errorf("groups: coal %d, plank %d, stick %d, torch %d", coal.group, plank.group, stick.group, torch.group)
 	}
-	if fix.shown || !coal.shown || !stick.shown {
-		t.Error("shown:", fix.shown, coal.shown, stick.shown)
+	if s.entry("fix") != nil || !s.Hidden("minecraft:fix") || s.Hidden("minecraft:coal") || !coal.shown || !stick.shown {
+		t.Error("shown:", s.entry("fix"), coal.shown, stick.shown)
 	}
 	if s.RecipesChanged(); s.entry("stick") != stick {
 		t.Error("nothing has changed")
@@ -128,7 +128,7 @@ func TestLimitedCrafting(t *testing.T) {
 		want           bool
 	}{
 		{776, 0, "minecraft:torch", true}, {776, 1, "minecraft:torch", false}, {776, 1, "minecraft:stick", true},
-		{776, 1, "minecraft:fix", true}, {777, 0, "minecraft:fix", true}, {777, 1, "minecraft:fix", false},
+		{776, 1, "minecraft:fix", true}, {777, 0, "minecraft:fix", true}, {777, 1, "minecraft:fix", true},
 		{777, 1, "minecraft:torch", false}, {777, 1, "minecraft:stick", true}, {777, 1, "my:unknown", false},
 	} {
 		s := newScene(t, bookFiles, func(e *Env) { e.Items.Data.Version.Protocol = c.protocol })
@@ -138,12 +138,8 @@ func TestLimitedCrafting(t *testing.T) {
 		if got := s.may(s.players[p.ID], c.recipe); got != c.want {
 			t.Errorf("%d, rule %d, %s: %v", c.protocol, c.rule, c.recipe, got)
 		}
-		learned := s.Learn(p.Entity, []key.Key{"minecraft:fix"})
-		if learned != int(c.protocol-776) || !s.may(s.players[p.ID], "minecraft:fix") {
-			t.Errorf("%d: learned %d special recipes", c.protocol, learned)
-		}
-		if s.Forget(p.Entity, []key.Key{"minecraft:fix"}) != learned {
-			t.Errorf("%d: cannot forget what was learned", c.protocol)
+		if s.Learn(p.Entity, []key.Key{"minecraft:fix"}) != 0 || !s.may(s.players[p.ID], "minecraft:fix") {
+			t.Errorf("%d: learned a special recipe", c.protocol)
 		}
 		p.Dim = "my:gone"
 		if !s.may(s.players[p.ID], "minecraft:torch") {
@@ -160,8 +156,13 @@ func TestNamesOfSpecialRecipes(t *testing.T) {
 		if got := s.Recipes(); !slices.Equal(got, want) {
 			t.Errorf("%d: %v", protocol, got)
 		}
+		if !s.HasRecipe("minecraft:fix") || !s.HasRecipe("minecraft:coal") || s.HasRecipe("my:unknown") {
+			t.Errorf("%d: other recipes than in the list", protocol)
+		}
 		s.env.Recipes.Remove("minecraft:fix")
-		s.RecipesChanged()
+		if s.RecipesChanged(); s.HasRecipe("minecraft:fix") {
+			t.Errorf("%d: a recipe that was removed is there", protocol)
+		}
 		if got := s.Recipes(); !slices.Equal(got, slices.Delete(want, 1, 2)) {
 			t.Errorf("%d: %v after one was removed", protocol, got)
 		}

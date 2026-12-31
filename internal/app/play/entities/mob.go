@@ -53,6 +53,7 @@ type Mob struct {
 	hopped   bool           // from the ground, and nobody has been asked yet
 	went     float64        // steps since the last one that was heard
 	dry      bool           // it was out of the water in the last tick
+	dives    float32        // how loud its last move is if it has ended in water
 	clings   bool           // to a wall
 	seated   int32          // age until which it stays down because somebody wants that
 	deeds    []deed
@@ -61,14 +62,17 @@ type Mob struct {
 
 // powers are the attributes that every tick needs, for one state of all attributes.
 type powers struct {
-	known                       bool
-	rev                         uint32
-	gravity, step, speed, sight float64
+	known                                 bool
+	rev                                   uint32
+	gravity, step, speed, sight, airspeed float64
 }
 
 func (m *Mob) power(k *known) *powers {
 	if p := &m.powers; !p.known || p.rev != m.rev {
-		*p = powers{true, m.rev, m.Value(k.gravity), m.Value(k.stepHeight), m.Value(k.speed), m.Value(k.followRange)}
+		*p = powers{true, m.rev, m.Value(k.gravity), m.Value(k.stepHeight), m.Value(k.speed), m.Value(k.followRange), 0}
+		if k.airspeed != registry.None {
+			p.airspeed = m.Value(k.airspeed)
+		}
 	}
 	return &m.powers
 }
@@ -134,6 +138,7 @@ type thought struct {
 	m     *Mob
 	b     *entity.Body // what becomes of it
 	mount *entity.Body // of the mob that it steers, nil for none
+	under *species     // of that mob
 	dst   []tick.Intent
 	gait  gait
 	near  *Player // the closest one, nil for nobody
@@ -309,7 +314,7 @@ func (t *thought) live() {
 	}
 	w.space.Stick(b, &m.ground, w.s.feet(e, &m.Living))
 	f := w.feel(e, &d, speed)
-	m.grip = f.grip
+	m.grip = f.clutch(m.kind.slips)
 	if f.noticed {
 		t.plan(deed{do: feelsBlocks})
 	}
@@ -327,8 +332,11 @@ func (t *thought) live() {
 	}
 	t.bear(&f)
 	t.tramps()
-	if t.settleDown(); f.flame+f.embers+f.spines+f.thorns > 0 || b.OnGround && w.s.heat(w.space, b.Pos) > 0 {
-		m.rest.now = false // what hurts it does so in every tick
+	if m.dry {
+		m.dives = splashOf(geom.Vec3{X: b.Pos.X - e.Body.Pos.X, Y: b.Pos.Y - e.Body.Pos.Y, Z: b.Pos.Z - e.Body.Pos.Z})
+	}
+	if t.settleDown(); f.noticed || f.flame+f.embers+f.spines+f.thorns > 0 || b.OnGround && w.s.heat(w.space, b.Pos) > 0 {
+		m.rest.now = false // what hurts it does so in every tick, also blocks that notice it, such as wither roses
 	}
 	t.crowd()
 }
@@ -338,7 +346,7 @@ func (t *thought) live() {
 func (t *thought) hold() {
 	speed := t.b.Vel
 	f := t.w.feel(t.e, &drift{}, geom.Vec3{})
-	if t.m.grip = f.grip; f.noticed {
+	if t.m.grip = f.clutch(t.m.kind.slips); f.noticed {
 		t.plan(deed{do: feelsBlocks})
 	}
 	t.bear(&f)
@@ -734,7 +742,18 @@ func (t *thought) crowd() {
 			if t.w.s.hears&Clashes != 0 {
 				t.plan(deed{do: clashes, other: o.ID, n: float32(strength)})
 			} else {
-				t.b.Vel = plus(t.b.Vel, apart(t.b.Pos, o.Body.Pos, strength))
+				at, to := t.b.Pos, o.Body.Pos
+				if m != nil { // o has not moved yet: they push each other once after the first of them has moved, and once after both
+					strength /= 2
+					at = t.e.Body.Pos
+					t.b.Vel = plus(t.b.Vel, apart(at, to, strength))
+					if t.e.ID < o.ID && !t.m.Still {
+						at = plus(at, t.e.Body.Vel)
+					} else if t.e.ID > o.ID && !m.Still {
+						to = plus(to, o.Body.Vel)
+					}
+				}
+				t.b.Vel = plus(t.b.Vel, apart(at, to, strength))
 			}
 		}
 		return others < max(most, pushed)
@@ -839,7 +858,7 @@ func (m *Mob) settle(s *Entities, e *entity.Entity) {
 	if !m.Dead() {
 		s.flame(e, m.Fire > 0)
 	}
-	e.SetInt(s.known.air, m.Air)
+	s.tellAir(e, &m.Living)
 	if m.Love > 0 {
 		m.Love--
 	}

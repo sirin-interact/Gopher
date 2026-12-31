@@ -2,6 +2,7 @@ package cmds
 
 import (
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -113,7 +114,8 @@ func TestLootEverywhere(t *testing.T) {
 			same(t, line+" in the chest", g.content(g.chest(0, geom.BlockPos{X: 4, Y: 4, Z: 4})), to.chest...)
 			equal(t, line+" on the ground", len(g.drops), to.drops)
 			for i, d := range g.drops {
-				equal(t, "drop", d, drop{item.Stack{Item: d.Item, Count: int32(5 - 2*i)}, geom.Vec3{X: 1.5, Y: 2, Z: 3.5}, geom.Vec3{}, 10})
+				equal(t, "drop", d, drop{item.Stack{Item: d.Item, Count: int32(5 - 2*i)}, geom.Vec3{X: 1.5, Y: 2, Z: 3.5}, d.speed, 10})
+				equal(t, "it hops", d.speed.Y == 0.2 && math.Abs(d.speed.X) <= 0.1 && math.Abs(d.speed.Z) <= 0.1 && d.speed.X != 0, true)
 			}
 		}
 	}
@@ -128,7 +130,6 @@ func TestLootFailures(t *testing.T) {
 		"loot give @e[type=player,name=Carl] loot {}":               "argument.entity.notfound.player",
 		"loot replace entity @e[type=pig] hotbar.0 loot {}":         "argument.entity.notfound.entity",
 		"loot spawn ~ ~ ~ kill @e[type=pig,limit=1]":                "argument.entity.notfound.entity",
-		"loot spawn ~ ~ ~ kill Alice":                               "commands.drop.no_loot_table.entity(Alice)",
 		"loot spawn ~ ~ ~ mine 1 2 3":                               "commands.drop.no_loot_table.block(block.minecraft.air)",
 		"loot spawn ~ ~ ~ mine 100 2 3":                             "argument.pos.unloaded",
 		"loot spawn ~ ~ ~ mine 1 300 3":                             "argument.pos.outofworld",
@@ -271,7 +272,7 @@ func TestLootWithoutRoom(t *testing.T) {
 	equal(t, "her dirt", alice.bag.Get(inventory.Offhand).Count, 64)
 	g.says(t, c, "loot give Alice loot "+lootTable(lootPool("stone", 0)), "commands.drop.success.multiple(0)")
 	g.says(t, c, "loot insert 4 4 4 loot test:pair", "commands.drop.success.single(2, chat.square_brackets(block.minecraft.stone))")
-	g.says(t, c, "loot insert 4 4 4 loot test:pair", "commands.drop.success.multiple(0)")
+	g.says(t, c, "loot insert 4 4 4 loot test:pair", "commands.drop.success.single(5, chat.square_brackets(block.minecraft.stone))") // counts, as there are stones
 	equal(t, "stones in the chest", chest.Get(4).Count, 64)
 	equal(t, "nothing fell down", len(g.drops), 0)
 }
@@ -523,4 +524,42 @@ func TestLootOfBlockEntities(t *testing.T) {
 	}
 	g.chest(0, geom.BlockPos{X: 4, Y: 4, Z: 4}).Set(0, item.Stack{Item: 2, Count: 7})
 	g.says(t, c, "loot spawn 1 2 3 mine 4 4 4", "commands.drop.success.single_with_table(7, chat.square_brackets(block.minecraft.dirt), minecraft:blocks/chest)")
+}
+
+// A bookshelf loses what is no book without a word, and nothing gets at the book of a lectern.
+func TestBooksInBlocks(t *testing.T) {
+	eachVersion(t, func(t *testing.T, g *game, c *Commands) {
+		one := "1 slot(s)"
+		if g.data.Version.Protocol < 777 { // 26.3
+			one = "a slot"
+		}
+		for _, line := range []string{"setblock 1 1 1 chiseled_bookshelf", "setblock 2 1 1 lectern"} {
+			c.Run(c.ConsoleSource(true), line)
+		}
+		shelf := g.chest(0, geom.BlockPos{X: 1, Y: 1, Z: 1})
+		for _, x := range []struct {
+			item, name string
+			kept       int32
+		}{{"book", "Book", 1}, {"stone 3", "Stone", 1}, {"air", "Air", 0}, {"stone 3", "Stone", 0}, {"writable_book", "Book and Quill", 1}} {
+			answers(t, g, c, []said{{line: "item replace block 1 1 1 container.0 with " + x.item, says: "Replaced " + one + " at 1, 1, 1 with [" + x.name + "]", result: 1}})
+			equal(t, "books after "+x.item, shelf.Get(0).Count, x.kept)
+		}
+		for _, line := range []string{"item replace block 2 1 1 container.0 with book", "loot insert 2 1 1 loot {}"} {
+			answers(t, g, c, []said{{line: line, says: "Target position 2, 1, 1 is not a container", fails: true}})
+		}
+	})
+}
+
+// A being with the name of a loot table that is not there leaves nothing, which is no failure.
+func TestUnknownRemains(t *testing.T) {
+	g := newGame()
+	env := g.env()
+	g.spawn(0, 0, 1, 2, 3)
+	table, there := key.Key("x:unknown"), false
+	env.Remains = func(*entity.Entity) (key.Key, bool) { return table, there }
+	c := New(env)
+	const line = "loot spawn 1 2 3 kill @e[type=cow,limit=1]"
+	g.says(t, c, line, "commands.drop.success.multiple_with_table(0, x:unknown)")
+	table = ""
+	g.says(t, c, line, "commands.drop.no_loot_table.entity(entity.minecraft.cow)")
 }

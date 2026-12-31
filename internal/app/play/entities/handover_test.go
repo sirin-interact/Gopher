@@ -44,7 +44,7 @@ func TestRewrittenPiglinsCalmDown(t *testing.T) {
 		usual := m.Value(b.known.speed)
 		b.netherHits(p.Entity, e, 1)
 		b.until("it is faster", 10, func() bool { return m.Value(b.known.speed) > usual })
-		b.SetMode(p, Creative)
+		b.exit(p.Entity, entity.Unloaded)
 		b.until("it loses its target", 10, func() bool { return m.mind.target == 0 })
 		m = b.rewrites(e)
 		b.pass(4)

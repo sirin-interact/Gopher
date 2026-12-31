@@ -44,6 +44,9 @@ func (c *Commands) readFunctions() {
 	c.library.root.Spaced = c.spaced
 	names := c.fileNames("function", ".mcfunction")
 	read, errs := make([]*function, len(names)), make([]error, len(names))
+	if c.env.Recipes != nil {
+		c.env.Recipes.HasRecipe("") // before many goroutines ask for those in the lines
+	}
 	c.asFunctions(func() {
 		var next atomic.Int32
 		var readers sync.WaitGroup

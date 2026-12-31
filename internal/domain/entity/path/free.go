@@ -2,12 +2,12 @@ package path
 
 import "github.com/sirin-interact/gopher/internal/domain/geom"
 
-// Wet are the costs of those that never leave the water, Airy of those that fly.
+// Wet are the costs of those that never leave the water, Airy of those that fly, who rather keep off the ground.
 var (
 	Wet  = only(Water, NearWater)
 	Airy = Costs{
 		Blocked: -1, Fence: -1, WoodenDoor: -1, IronDoor: -1, Leaves: -1, Sticky: 8, Snow: -1, Water: -1, Lava: -1, Fire: 16, Thorns: -1,
-		NearFire: 8, NearThorns: 8,
+		NearFire: 8, NearThorns: 8, Walkable: 1,
 	}
 )
 
