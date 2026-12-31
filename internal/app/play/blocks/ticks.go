@@ -270,12 +270,6 @@ func (b *Blocks) runBlockEvents(*tick.Tick) {
 			unseen := l.world.Column(e.at.Chunk()).Changed(e.at)
 			if k := l.kind(s); k.event != nil && k.event(l, e.at, s, e.a, e.b) {
 				l.show(e, s, unseen)
-			} else if _, again := l.announced[e]; again {
-				// It failed and wants to try once more. A listener that restores what a piston breaks would never let this tick end.
-				next := i + 1 + slices.Index(l.events[i+1:], e)
-				l.events = slices.Delete(l.events, next, next+1)
-				l.events[later] = e
-				later++
 			}
 		}
 		l.events, l.balked = l.events[:later], l.balked[:0]
