@@ -630,20 +630,20 @@ const (
 	footing   = 0.5 // blocks below the feet where the ground slows a being down
 )
 
-// paceOf is the speed that a being has before a push. That of a player follows from where its client went last.
+// paceOf is the speed that a being has before a push. A player in the air has that of its last step, and the ground holds the others.
 func (s *Entities) paceOf(e *entity.Entity) geom.Vec3 {
 	v := e.Body.Vel
 	p, ok := e.Logic.(*Player)
 	if !ok || v != (geom.Vec3{}) || p.Abilities.Flying || p.Vehicle != 0 || p.fluids.Water > 0 || p.Flag(s.known.flags, flagGliding) {
 		return v
 	}
-	var went float64
+	y := -fallSpeed * airDrag
 	if !e.Body.OnGround {
-		if went = p.went.Y; went == 0 {
-			went = p.pace.Y
+		if y = p.went.Y; y == 0 {
+			y = p.pace.Y
 		}
 	}
-	return geom.Vec3{X: p.sway.vel.X, Y: (went - fallSpeed) * airDrag, Z: p.sway.vel.Z}
+	return geom.Vec3{X: p.sway.vel.X, Y: y, Z: p.sway.vel.Z}
 }
 
 // slipUnder returns the friction of what a being stands on.
