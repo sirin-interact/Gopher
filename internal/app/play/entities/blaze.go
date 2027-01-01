@@ -32,7 +32,8 @@ func blazeKind() *species {
 	k := monster("blaze", []goal{strikesBack(1, true), huntsPlayers(2, nil)}, []goal{blazeFires(4), stroll(7, 1)})
 	k.costs[path.Water], k.costs[path.Lava] = -1, 8
 	k.costs[path.Fire], k.costs[path.NearFire] = 0, 0
-	k.act, k.flutters, k.worth, k.spawns = blazeRises, true, 10, inTheDark
+	k.act, k.flutters, k.worth = blazeRises, true, 10
+	k.spawns = func(w *worker, _ dice, at geom.BlockPos) bool { return w.room.brightness(at) <= pestLight }
 	k.nature = func() nature { return &Blaze{} }
 	return k
 }
