@@ -238,7 +238,8 @@ func (s *Service) evict(id [16]byte) bool {
 	default:
 		p.Kick(translate(sameName))
 	}
-	return s.byID[id] == nil
+	p := s.byID[id]
+	return p == nil || p.leaving || p.parting != nil // in the last two cases he goes as soon as plugins have heard of it
 }
 
 // judge asks the access lists.

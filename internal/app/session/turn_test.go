@@ -82,6 +82,41 @@ func TestPluginsJudgeEveryKick(t *testing.T) {
 	}
 }
 
+// TestReturnsWhilePluginsHearOfTheEnd: a client is often back before all plugins have heard that it was gone.
+func TestReturnsWhilePluginsHearOfTheEnd(t *testing.T) {
+	r := newRig(t, nil)
+	a := r.attempt("Steve")
+	came := make(chan error, 1)
+	r.plugin.left = func(former *Player, _ *text.Text) {
+		r.plugin.left = nil
+		go func() {
+			v, err := r.Admit(context.Background(), a)
+			if err == nil && !v.OK {
+				err = errors.New(plainText(v.Reason))
+			}
+			if err == nil {
+				_, err = r.Join(context.Background(), &fake.Link{Num: 77, Addr: a.Remote}, port.Player{Profile: a.Profile, Settings: in.Settings{ViewDistance: 10}})
+			}
+			came <- err
+		}()
+		for range 50 { // plugins take their time
+			time.Sleep(time.Millisecond)
+			r.loop.pump()
+		}
+		if r.byID[a.Profile.ID] != former {
+			t.Error("two at once")
+		}
+	}
+	former := r.ready("Steve")
+	former.Kick(text.Plain("bye"))
+	r.until("the next session", func() bool { return len(came) != 0 })
+	if err := <-came; err != nil {
+		t.Error(err)
+	} else if now := r.byID[a.Profile.ID]; now == nil || now == former.Player || r.Online() != 1 {
+		t.Errorf("%d are online", r.Online())
+	}
+}
+
 func TestIllegalLinesEndTheSession(t *testing.T) {
 	r := newRig(t, nil)
 	for _, m := range []in.Message{in.Chat{Text: "§4red"}, in.Chat{Text: "a\nb"}, in.RunCommand{Line: "say \x7f"}} {
