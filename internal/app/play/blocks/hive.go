@@ -90,15 +90,19 @@ func (l *level) inhabit(p pos) {
 	l.touched(p)
 }
 
+const agesLock = 775 // first protocol in which the young can be kept from growing up
+
 // outOf returns a bee as it leaves its hive.
 func (l *level) outOf(p pos, e blockEntity, inside, bee *nbt.Compound) *nbt.Compound {
 	bee = bee.Clone().Put("hive_pos", []int32{p.X, p.Y, p.Z})
 	since, _ := inside.Int32("ticks_in_hive")
 	age, _ := bee.Int32("Age")
 	love, _ := bee.Int32("InLove")
-	if age < 0 {
+	switch locked, _ := bee.Bool("AgeLocked"); {
+	case locked && l.b.data.Version.Protocol >= agesLock:
+	case age < 0:
 		age = min(age+since, 0)
-	} else {
+	default:
 		age = max(age-since, 0)
 	}
 	bee.Put("Age", age).Put("InLove", max(love-since, 0))

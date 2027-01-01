@@ -7,6 +7,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/play/blocks"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/inventory"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
@@ -174,4 +175,53 @@ func TestPlacedBlocksWorkAsUsual(t *testing.T) {
 			t.Errorf("the new furnace makes %+v", s.storage(at).Get(2))
 		}
 	}, func(e *blocks.Env) { e.Listener = onlooker{e.Listener, func() bool { return look() }} })
+}
+
+// Until 26.1 what a block holds vanishes when a plugin puts another one in its place, and only who has its inventory still sees it. Since then it
+// drops.
+func TestPluginsReplaceFullBlocks(t *testing.T) {
+	eachShop(t, func(t *testing.T, s *shop) {
+		for _, kind := range fullKinds {
+			if !s.has(kind.block) {
+				continue
+			}
+			drops := int32(0)
+			if s.spills(kind.block) {
+				drops = 1
+			}
+			for _, to := range []string{"air", "stone", "barrel", "dispenser"} {
+				if to == kind.block {
+					continue
+				}
+				for _, physics := range []bool{true, false} {
+					s.put(at, "air")
+					s.clean()
+					s.put(at, kind.block)
+					s.stuff(kind)
+					held, _ := s.dataOf(at)
+					s.blocks.SetByPlugin(s.level, at, s.state(to), physics)
+					if n := s.lying()[kind.item]; n != drops || s.name(at) != "minecraft:"+to {
+						t.Errorf("a plugin puts %s in the place of a %s (physics %t): %d on the ground", to, kind.block, physics, n)
+					}
+					if held == nil { // campfires
+						continue
+					}
+					v := held.Inventory.(*inventory.Inventory)
+					if n := v.Seen(kind.slot).Count; n != 1-drops {
+						t.Errorf("%d are left in the inventory of a %s that a plugin still has", n, kind.block)
+					}
+					if n := v.Get(kind.slot).Count; n != 0 || !v.Take(kind.slot, 1).Empty() || v.Put(kind.slot, item.Stack{Item: 1, Count: 1}).Count != 1 {
+						t.Errorf("somebody else can still use the %s", kind.block)
+					}
+				}
+			}
+			s.put(at, kind.block)
+			s.stuff(kind)
+			s.clean()
+			s.blocks.Set(s.level, at, s.state("air"), true) // as the server does itself
+			if n := s.lying()[kind.item]; n != 0 {
+				t.Errorf("%d of a %s that vanishes are on the ground", n, kind.block)
+			}
+		}
+	})
 }

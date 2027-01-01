@@ -60,36 +60,50 @@ type Reader interface {
 	Machine
 	// Paged reports whether a page was turned since it was asked last.
 	Paged() bool
+	// Readable reports whether there is a book.
+	Readable() bool
 }
 
-// lecternMeasure also measures a book that only the block shows.
+// lecternMeasure measures what the block shows: also a book that is not there, and none that only lies in it.
 func lecternMeasure(l *level, p pos, s state) int {
-	if d := l.peek(p); d != nil && d.Machine != nil && d.Machine.Working() == 0 && l.b.table.Is(s, block.HasBook) {
+	if !l.b.table.Is(s, block.HasBook) {
+		return 0
+	}
+	if d := l.peek(p); d != nil && d.Machine != nil && d.Machine.Working() == 0 {
 		return fullPower - 1
 	}
 	return gauge(l, p, s)
 }
 
-func storedPage(l *level, p pos, _ state, _ int) {
-	if d := l.peek(p); d != nil {
-		if m, ok := d.Machine.(Reader); ok && m.Paged() {
-			l.happen(p, "SOUND_PAGE_TURN", 0, 0)
-		}
-		d.fired = true
+// storedPage shows at once whether there is a book, and lets others hear of a page that was turned.
+func storedPage(l *level, p pos, s state, _ int) {
+	d := l.peek(p)
+	if d == nil {
+		return
+	}
+	m, ok := d.Machine.(Reader)
+	if !ok {
+		return
+	}
+	if m.Paged() {
+		l.turned(p)
+		return
+	}
+	defer l.b.acting(nil, p)() // sculk does not feel who it was
+	had, has := l.b.table.Is(s, block.HasBook), m.Readable()
+	if had && l.b.table.Is(s, block.Powered) {
+		s = l.b.table.Put(s, block.Powered, false)
+		defer aroundWithBelow(l, p, s)
+	}
+	if l.set(p, l.b.table.Put(s, block.HasBook, has), notify); had && !has {
+		l.noiseAt(noise.BlockChange, p, nil, s)
 	}
 }
 
-// runLectern gives a short signal after a page was turned. Pages turned while it lasts give no other one.
-func runLectern(l *level, p pos, s state, e blockEntity) {
-	if d := l.peek(p); d != nil && d.fired && l.b.table.Is(s, block.HasBook) && d.Machine.Working() == 0 { // somebody took the book
-		l.noiseAt(noise.BlockChange, p, nil, s)
-	}
-	if !l.work(p, s, e).Power {
-		return
-	}
-	if s = l.get(p); l.entity(p) != e {
-		return
-	}
+// turned gives a short signal because of a page. Pages turned while it lasts give no other one.
+func (l *level) turned(p pos) {
+	s := l.get(p)
+	l.happen(p, "SOUND_PAGE_TURN", 0, 0)
 	l.schedule(p, s, pagePulse) // also for a lectern that was put down with a signal
 	if !l.b.table.Is(s, block.Powered) {
 		l.showPage(p, s, true)

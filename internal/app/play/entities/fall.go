@@ -39,12 +39,17 @@ const (
 // BlownBy remembers an explosion that has reached a player.
 func (s *Entities) BlownBy(p *Player, by *entity.Entity) {
 	p.Blown = nil
-	now := s.data.Version.Protocol
-	if now >= EveryBlast || by != nil && (now != windOnly || s.Types.Info(by.Type).Key == "minecraft:wind_charge") {
+	now, wind := s.data.Version.Protocol, by != nil && s.Types.Info(by.Type).Key == "minecraft:wind_charge"
+	if now >= EveryBlast || by != nil && (now != windOnly || wind) {
 		p.Blown = &Blown{At: p.Body.Pos, By: by, Amid: p.Fallen > 0, age: p.Age}
 	}
-	if by != nil && s.Types.Info(by.Type).Key == "minecraft:wind_charge" {
+	switch {
+	case wind:
 		p.cushion = &cushion{height: p.Body.Pos.Y, until: p.Age + blastLasts}
+	case now < windOnly:
+		p.cushion = nil
+	case p.cushion != nil && by == nil: // as after a wind burst
+		p.cushion.until = 0
 	}
 }
 
@@ -94,6 +99,7 @@ func (s *Entities) fall(r *room, e *entity.Entity, l *Living, d geom.Vec3) {
 	} else if l.fluids.Lava > 0 {
 		l.Fallen *= lavaCushion
 	}
+	dust := int32(0) // of a fall that something has broken
 	if p, ok := e.Logic.(*Player); ok && e.Body.OnGround {
 		if b := p.Blown; s.fades(p) {
 			if p.Age-b.age >= blastLasts || s.spent(p, b.At.Y-e.Body.Pos.Y) {
@@ -105,11 +111,19 @@ func (s *Entities) fall(r *room, e *entity.Entity, l *Living, d geom.Vec3) {
 			if p.Age >= c.until || s.spent(p, depth) {
 				p.cushion = nil
 			}
-			l.Fallen = min(l.Fallen, max(depth, 0))
+			if depth = max(depth, 0); depth < l.Fallen {
+				if !p.floats() {
+					dust = s.dustOf(l, l.Fallen+d.Y)
+				}
+				l.Fallen = depth
+			}
 		}
 	}
+	if dust > 0 {
+		s.raiseDust(e, dust)
+	}
 	if e.Body.OnGround && l.Fallen > 0 && s.feelsFall(e, l) {
-		s.land(r, e, &e.Body, l, d)
+		s.land(r, e, &e.Body, l, d, dust == 0)
 	}
 	if e.Body.OnGround || d.Y > 0 {
 		l.Fallen = 0
@@ -119,16 +133,19 @@ func (s *Entities) fall(r *room, e *entity.Entity, l *Living, d geom.Vec3) {
 	}
 }
 
+// floats reports whether no fall hurts a player because it may fly.
+func (p *Player) floats() bool { return p.Abilities.MayFly && p.FlightFall != FlightFallHurts }
+
 // land hurts a being that has come to the ground on the way d, with its own body or that of what it rides.
-func (s *Entities) land(r *room, e *entity.Entity, body *entity.Body, l *Living, d geom.Vec3) {
-	if p, ok := e.Logic.(*Player); ok && p.Abilities.MayFly && p.FlightFall != FlightFallHurts {
+func (s *Entities) land(r *room, e *entity.Entity, body *entity.Body, l *Living, d geom.Vec3, dusty bool) {
+	if p, ok := e.Logic.(*Player); ok && p.floats() {
 		return
 	}
 	if l.Fallen >= countedFall {
 		s.env.Count.Add(e, feat.Custom, "minecraft:fall_one_cm", int64(math.Round(min(l.Fallen, math.MaxInt32)*100)))
 	}
 	_, player := e.Logic.(*Player)
-	if player {
+	if player && dusty {
 		s.raiseDust(e, s.dustOf(l, l.Fallen+d.Y))
 	}
 	damage, points := s.impact(r.space, e, body, l, d)
@@ -189,7 +206,7 @@ func (s *Entities) glide(p *Player) {
 	if p.went.Y > -glideDrop {
 		p.Fallen = min(p.Fallen, glideCount)
 	}
-	if !s.canGlide(p) {
+	if at := s.climbable(s.roomOf(p.Entity).Blocks, blockAt(p.Body.Pos)); at != nil && !at.airy || !s.canGlide(p) {
 		s.SetGliding(p, false)
 	}
 }

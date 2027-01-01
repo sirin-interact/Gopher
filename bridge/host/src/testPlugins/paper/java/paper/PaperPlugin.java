@@ -11,8 +11,11 @@ import io.papermc.paper.plugin.provider.classloader.PluginClassLoaderGroup;
 import java.lang.reflect.Field;
 import java.net.URLClassLoader;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import org.bukkit.Bukkit;
+import org.bukkit.command.Command;
+import org.bukkit.command.PluginIdentifiableCommand;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.plugin.java.JavaPlugin;
@@ -118,7 +121,12 @@ public final class PaperPlugin extends JavaPlugin implements Listener {
         });
         getLifecycleManager().registerEventHandler(LifecycleEvents.COMMANDS, event -> {
             Commands commands = event.registrar();
+            commands.getDispatcher().getRoot().addChild(Commands.literal("stray").executes(context -> 1).build());
             commands.register(Commands.literal("later").executes(context -> {
+                Map<String, Command> known = Bukkit.getCommandMap().getKnownCommands();
+                getLogger().info("CHECK owners=" + known.containsKey("stray") + " " + ((PluginIdentifiableCommand) known.get("later")).getPlugin()
+                        .getName() + " " + known.values().stream().anyMatch(
+                                command -> command instanceof PluginIdentifiableCommand owned && owned.getPlugin() == null));
                 lookBehind(commands);
                 registerNow(commands);
                 return 1;

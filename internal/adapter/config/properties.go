@@ -15,7 +15,6 @@ func parseProperties(data []byte) *yaml.Node {
 	if !utf8.ValidString(text) {
 		text = fromLatin1(text)
 	}
-	text = strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n")
 	root := &yaml.Node{Kind: yaml.MappingNode}
 	for text != "" {
 		var line string
@@ -43,20 +42,29 @@ func fromLatin1(s string) string {
 
 // logicalLine takes one line without leading blanks. A backslash at its end joins the next one, except in a comment.
 func logicalLine(text string) (line, rest string) {
-	const blank = " \t\f"
-	line, rest, _ = strings.Cut(text, "\n")
-	line = strings.TrimLeft(line, blank)
+	line, rest = physicalLine(text)
 	if strings.HasPrefix(line, "#") || strings.HasPrefix(line, "!") || !openEnded(line) {
 		return line, rest
 	}
 	var joined strings.Builder
 	for openEnded(line) {
 		joined.WriteString(line[:len(line)-1])
-		line, rest, _ = strings.Cut(rest, "\n")
-		line = strings.TrimLeft(line, blank)
+		line, rest = physicalLine(rest)
 	}
 	joined.WriteString(line)
 	return joined.String(), rest
+}
+
+// physicalLine ends at a line feed, a carriage return or both.
+func physicalLine(text string) (line, rest string) {
+	line = text
+	if i := strings.IndexAny(text, "\r\n"); i >= 0 {
+		line, rest = text[:i], text[i+1:]
+		if text[i] == '\r' {
+			rest = strings.TrimPrefix(rest, "\n")
+		}
+	}
+	return strings.TrimLeft(line, " \t\f"), rest
 }
 
 func openEnded(line string) bool {

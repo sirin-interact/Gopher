@@ -323,11 +323,17 @@ func (k *kit) start(t *testing.T, dir string, environment ...string) *running {
 // launch does not wait until the server is ready. The version is only given when the world does not decide for it.
 func (k *kit) launch(t *testing.T, dir string, environment ...string) *running {
 	t.Helper()
-	r := &running{T: t, kit: k, cmd: exec.Command(k.program, append([]string{"nogui"}, k.args...)...), ended: make(chan struct{}), transcript: &transcript{more: make(chan struct{})}}
+	cmd := exec.Command(k.program, append([]string{"nogui"}, k.args...)...)
 	if saved, _, err := migrate.SavedBy(filepath.Join(dir, "world")); err != nil || saved != k.version {
-		r.cmd.Args = append(r.cmd.Args, "--minecraft", k.version)
+		cmd.Args = append(cmd.Args, "--minecraft", k.version)
 	}
-	r.cmd.Dir, r.cmd.Env = dir, append(os.Environ(), environment...)
+	cmd.Dir, cmd.Env = dir, append(os.Environ(), environment...)
+	return k.run(t, cmd)
+}
+
+func (k *kit) run(t *testing.T, cmd *exec.Cmd) *running {
+	t.Helper()
+	r := &running{T: t, kit: k, cmd: cmd, ended: make(chan struct{}), transcript: &transcript{more: make(chan struct{})}}
 	r.cmd.Stdout, r.cmd.Stderr = r, r
 	k.apart(r.cmd)
 	var err error

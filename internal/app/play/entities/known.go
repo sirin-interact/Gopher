@@ -49,7 +49,7 @@ type known struct {
 	// Status effects, None for those the version does not have.
 	absorbing, resistance, fireproof     registry.ID
 	gills, conduit, lift, softFall       registry.ID
-	hop, regeneration, poison            registry.ID
+	hop, regeneration, poison, weaving   registry.ID
 	healthBoost, haste, fatigue, wilting registry.ID
 	blindness, freezing, nautilus        registry.ID
 

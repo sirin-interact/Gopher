@@ -2,6 +2,7 @@ package gopher.live.world.state;
 
 import gopher.value.Values;
 import gopher.value.data.Locations;
+import gopher.value.item.Stacks;
 import gopher.value.nbt.Compound;
 import gopher.value.nbt.Nbt;
 import gopher.value.text.Texts;
@@ -25,6 +26,7 @@ import org.bukkit.block.structure.Mirror;
 import org.bukkit.block.structure.StructureRotation;
 import org.bukkit.block.structure.UsageMode;
 import org.bukkit.entity.LivingEntity;
+import org.bukkit.inventory.meta.BookMeta;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
 import org.bukkit.util.BlockVector;
@@ -33,6 +35,36 @@ import org.bukkit.util.Vector;
 /** What beacons, hives, pots and other special blocks remember. */
 public final class StationTraits {
     private StationTraits() {}
+
+    public static final class OfLectern {
+        private static final String PAGE = "Page";
+
+        private OfLectern() {}
+
+        /** The numbers of pages begin at 0. */
+        private static int last(HostBlockState self) {
+            Compound book = (Compound) self.field("Book");
+            return !book.isEmpty() && Stacks.fromForeign(book).view().getItemMeta() instanceof BookMeta pages ? Math.max(pages.getPageCount(), 1) - 1 : 0;
+        }
+
+        public static int getPage(HostBlockState self) {
+            return self.integer(PAGE, 0);
+        }
+
+        public static void setPage(HostBlockState self, int page) {
+            int nearest = Math.clamp(page, 0, last(self));
+            boolean turns = nearest != getPage(self);
+            self.field(PAGE, nearest);
+            if (turns && !self.isSnapshot() && self.hasPlace()) {
+                signal(self.getBlock());
+            }
+        }
+
+        /** Whoever reads there turns a page, or a plugin writes the block. */
+        static void signal(Block block) {
+            RareStates.order(block, "page", Compound.EMPTY);
+        }
+    }
 
     public static final class OfBeacon {
         private static final String RANGE = "Paper.Range";

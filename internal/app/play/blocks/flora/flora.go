@@ -28,6 +28,8 @@ type Flora struct {
 	litter block.Set          // soil that becomes podzol around large spruces
 	dirt   registry.State
 	warped block.Set // where twisting vines begin
+	leafy  block.Set // what the stems of huge mushrooms grow through
+	capped block.Set // what their caps replace
 
 	seeds   map[key.Key]seed // nil entries cannot grow
 	flowers map[registry.ID][]bed
@@ -41,13 +43,14 @@ type plant struct {
 	foot         registry.State   // below the trunk, air for dirt
 	forced       bool             // the foot replaces any soil
 	needs        registry.ID      // block it stands on, or None
+	stands       block.Set        // blocks that a huge mushroom grows on
 	reach        int32            // of the cap of a mushroom
 	decor        registry.State
 	square       bool
 	trim         []trimming
 	stilts       *stilts // nil when the trunk stands on the ground
 	room         space
-	through      block.Set // what else the trunk may replace
+	through      block.Set // what else the trunk or stem may replace
 }
 
 type placer struct {
@@ -91,6 +94,10 @@ func New(table *block.Table) *Flora {
 	}
 	if f.litter, ok = table.Tag("minecraft:beneath_tree_podzol_replaceable"); !ok {
 		f.litter = earth
+	}
+	f.leafy, _ = table.Tag("minecraft:leaves")
+	if f.capped, ok = table.Tag("minecraft:replaceable_by_mushrooms"); !ok {
+		f.capped = f.leafy
 	}
 	return f
 }
@@ -200,6 +207,10 @@ func (f *Flora) read(feature key.Key) *plant {
 		p.room = spaceOf(whole)
 		_, trunk := about(whole["trunk_placer"])
 		p.through = f.setOf(trunk["can_grow_through"])
+		if c, _ := whole["replaceable_blocks"].(node); c != nil {
+			p.through = f.setOf(c["blocks"])
+		}
+		p.stands = f.standsOn(whole["can_place_on"])
 	}
 	if p.through == nil {
 		p.through = f.table.NewSet()
@@ -212,6 +223,21 @@ func (f *Flora) read(feature key.Key) *plant {
 	p.trunk.more, _ = whole["trunk_placer"].(node)
 	p.crown.more, _ = whole["foliage_placer"].(node)
 	return p
+}
+
+// standsOn returns what a huge mushroom grows on. Old versions do not say it in their files.
+func (f *Flora) standsOn(v any) block.Set {
+	c, _ := v.(node)
+	if tag, ok := c["tag"].(string); ok {
+		set, _ := f.table.Tag(key.Key(tag))
+		return set
+	}
+	set, _ := f.table.Tag("minecraft:dirt")
+	more, _ := f.table.Tag("minecraft:mushroom_grow_block")
+	for i := range more {
+		set[i] |= more[i]
+	}
+	return set
 }
 
 // states reads the first provider that names blocks: one state, or a weighted list of them.

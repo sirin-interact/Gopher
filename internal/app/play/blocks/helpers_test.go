@@ -603,6 +603,8 @@ func (s *shelf) Retire() (list []item.Stack) {
 	return list
 }
 
+func (s *shelf) Abandon() { s.Retire() }
+
 func (s *shelf) Get(i int) item.Stack { return s.slots[i] }
 func (s *shelf) Watch(f func(int))    { s.watcher = f }
 

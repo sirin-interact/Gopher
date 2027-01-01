@@ -34,7 +34,7 @@ public abstract class HostOfflinePlayer implements OfflinePlayer {
     private UUID id;
     private String name;
 
-    void describe(UUID id, String name) {
+    public void describe(UUID id, String name) {
         this.id = id;
         this.name = name;
     }

@@ -220,21 +220,21 @@ func (g *growth) mushroom() bool {
 		height *= 2
 	}
 	flat := g.kind == "huge_brown_mushroom"
-	reach := g.reach
+	reach := min(g.reach, tallest)
 	if reach <= 0 {
 		reach = 2
 	}
-	if s, ok := g.get(block.Next(g.at, geom.Down)); !ok || !g.table.Any(s, registry.Solid) {
+	if s, ok := g.get(block.Next(g.at, geom.Down)); !ok || !g.table.In(s, g.stands) || g.at.Y+height+1 >= g.top() {
 		return false
 	}
 	for y := range height + 1 {
 		around := int32(0)
-		if y > height-3 {
+		if flat && y > 3 {
 			around = reach
 		}
 		for x := -around; x <= around; x++ {
 			for z := -around; z <= around; z++ {
-				if !g.fits(block.Add(g.at, x, y, z)) {
+				if s, ok := g.get(block.Add(g.at, x, y, z)); !ok || !g.table.Any(s, registry.Air) && !g.table.In(s, g.leafy) {
 					return false
 				}
 			}
@@ -259,56 +259,18 @@ func (g *growth) mushroom() bool {
 				if corner := ax == width && az == width; corner && (flat || y < height) || !flat && y < height && !edge {
 					continue
 				}
-				s := g.leaf[0]
+				s, folds := g.leaf[0], flat || y < height
 				outside := [6]bool{
-					geom.Up: y >= height-1, geom.West: x == -width || x == 1-width && az == width, geom.East: x == width || x == width-1 && az == width,
-					geom.North: z == -width || z == 1-width && ax == width, geom.South: z == width || z == width-1 && ax == width,
+					geom.Up: y >= height-1, geom.West: x == -width || x == 1-width && az == width && folds, geom.East: x == width || x == width-1 && az == width && folds,
+					geom.North: z == -width || z == 1-width && ax == width && folds, geom.South: z == width || z == width-1 && ax == width && folds,
 				}
 				for side := geom.Down; side <= geom.East; side++ {
 					s = g.table.Put(s, block.SideProperty(side), outside[side])
 				}
-				g.put(block.Add(g.at, x, y, z), s)
-			}
-		}
-	}
-	return true
-}
-
-// fungus grows a stem with a cap that hangs down at the edges.
-func (g *growth) fungus() bool {
-	if s, ok := g.get(block.Next(g.at, geom.Down)); !ok || g.needs != registry.None && g.table.Block(s) != g.needs {
-		return false
-	}
-	height := 4 + g.rand.Int32N(10)
-	if g.rand.IntN(12) == 0 {
-		height *= 2
-	}
-	for y := range height + 1 {
-		if !g.fits(block.Add(g.at, 0, y, 0)) {
-			return false
-		}
-	}
-	for y := range height {
-		g.put(block.Add(g.at, 0, y, 0), g.log[0])
-	}
-	hang := min(g.rand.Int32N(1+height/3)+5, height)
-	for y := height - hang; y <= height; y++ {
-		width := int32(2)
-		if y == height || y >= height-g.rand.Int32N(3) {
-			width = 1
-		}
-		for x := -width; x <= width; x++ {
-			for z := -width; z <= width; z++ {
-				edge, corner := max(x, -x) == width || max(z, -z) == width, max(x, -x) == width && max(z, -z) == width
 				p := block.Add(g.at, x, y, z)
-				if !g.fits(p) || !edge && y < height || corner && g.rand.IntN(3) > 0 || y < height-2 && g.rand.IntN(4) == 0 {
-					continue
+				if there, ok := g.get(p); ok && (g.table.Any(there, registry.Air) || g.table.In(there, g.capped)) {
+					g.put(p, s)
 				}
-				s := g.leaf[0]
-				if g.decor != block.Air && g.rand.IntN(20) == 0 {
-					s = g.decor
-				}
-				g.put(p, s)
 			}
 		}
 	}

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/command"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
@@ -182,10 +183,18 @@ func (f fort) Force(_ *tick.Level, at geom.ChunkPos, on bool) bool {
 func TestForceload(t *testing.T) {
 	g := newGame()
 	env := g.env()
+	reached := []geom.ChunkPos{}
 	env.Forced = fort{}
+	env.Reach = func(_ *tick.Level, at geom.Vec3) error {
+		reached = append(reached, command.BlockAt(at).Chunk())
+		return nil
+	}
 	c := New(env)
 	g.says(t, c, "forceload query", "commands.forceload.added.none(minecraft:overworld)")
 	g.says(t, c, "forceload add -1 17", "commands.forceload.added.single([-1, 1], minecraft:overworld)")
+	if !slices.Equal(reached, []geom.ChunkPos{{X: -1, Z: 1}}) {
+		t.Errorf("the next command finds %v", reached)
+	}
 	g.says(t, c, "forceload add -1 17", "commands.forceload.added.failure")
 	g.says(t, c, "forceload query -16 16", "commands.forceload.query.success([-1, 1], minecraft:overworld)")
 	g.says(t, c, "forceload query 0 0", "commands.forceload.query.failure([0, 0], minecraft:overworld)")

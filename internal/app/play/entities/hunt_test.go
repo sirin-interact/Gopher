@@ -1,6 +1,7 @@
 package entities
 
 import (
+	"fmt"
 	"math"
 	"strings"
 	"testing"
@@ -589,5 +590,56 @@ func TestHuntersLookUp(t *testing.T) {
 		b.until(hunter+" sees "+victim, 600, func() bool { return m.mind.target == o.ID })
 		b.exit(e, entity.Discarded)
 		b.exit(o, entity.Discarded)
+	}
+}
+
+// The official 1.21.11 and 26.4.1 take exactly this from whoever stands beside the victim, here with a netherite sword.
+func TestSweepsCarryEnchantments(t *testing.T) {
+	for _, version := range versions {
+		t.Run(version, func(t *testing.T) {
+			b, _ := newSpellLab(t, version)
+			p, _ := b.join("Anna", 0.5, 64, 2.5)
+			b.Look(p.Entity, geom.Rot{Yaw: 180})
+			for _, x := range []struct {
+				victim, neighbour string
+				spells            map[string]int32
+				first, second     float32
+				burns             bool
+			}{
+				{"cow", "cow", nil, 8, 1, false}, {"cow", "cow", map[string]int32{"sharpness": 5}, 11, 4, false}, {"cow", "cow", map[string]int32{"sweeping_edge": 3}, 8, 7, false},
+				{"cow", "cow", map[string]int32{"sharpness": 5, "sweeping_edge": 3}, 11, 10, false}, {"cow", "husk", map[string]int32{"smite": 5, "sweeping_edge": 3}, 8, 19.5, false},
+				{"husk", "cow", map[string]int32{"smite": 5, "sweeping_edge": 3}, 20.5, 7, false}, {"cow", "cow", map[string]int32{"fire_aspect": 2}, 8, 1, true},
+			} {
+				p.Inventory.Set(p.Held, b.spelledWith("netherite_sword", x.spells))
+				b.pass(1)
+				var list [2]*Mob
+				var who [2]*entity.Entity
+				for i, kind := range [...]string{x.victim, x.neighbour} {
+					e, m := b.put(kind, 0.5+float64(i), 64, 0.5)
+					m.Still = true
+					m.SetBase(b.known.maxHealth, 100)
+					m.SetBase(b.data.ID("minecraft:attribute", "minecraft:armor"), 0)
+					m.Health = 100
+					list[i], who[i] = m, e
+				}
+				p.swung = 100
+				b.quiet()
+				equal(t, "attacks", b.Attack(p, who[0]), true)
+				hearts := 0
+				for _, m := range b.audience.near {
+					if x, ok := m.(*out.Particles); ok && x.Type == b.data.ID(particleTypes, "minecraft:damage_indicator") {
+						hearts++
+					}
+				}
+				equal(t, "beings with hearts", hearts, 1)
+				about := fmt.Sprint(x.victim, " beside ", x.neighbour, " with ", x.spells)
+				near(t, about+": the victim loses", float64(100-list[0].Health), float64(x.first))
+				near(t, about+": its neighbour loses", float64(100-list[1].Health), float64(x.second))
+				equal(t, about+": the neighbour burns", list[1].Fire > 100, x.burns)
+				for _, e := range who {
+					b.exit(e, entity.Discarded)
+				}
+			}
+		})
 	}
 }

@@ -14,7 +14,9 @@ import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.logging.Handler;
@@ -46,6 +48,8 @@ public final class SnoopPlugin extends JavaPlugin implements Listener {
     /** The start of these names is how the server finds out what a plugin needs. */
     private static final String INTERNALS = "net/minecraft/";
     private static final String CHANNEL = "snoop:data";
+
+    private final Set<Channel> returned = new HashSet<>();
     private boolean grumbles;
 
     @Override
@@ -134,10 +138,13 @@ public final class SnoopPlugin extends JavaPlugin implements Listener {
                 + (event.isAttack() ? " to attack" : ""));
     }
 
+    /** Somebody who leaves and comes back at once may be kicked as a second login before the server has heard that he left. */
     @EventHandler
     void kicked(PlayerKickEvent event) throws ReflectiveOperationException {
         Channel channel = channel(event.getPlayer());
-        if (!channel.isOpen() || channel.pipeline().get("snoop") == null) {
+        if (!channel.isOpen() && event.getCause() == PlayerKickEvent.Cause.DUPLICATE_LOGIN) {
+            returned.add(channel);
+        } else if (!channel.isOpen() || channel.pipeline().get("snoop") == null) {
             getLogger().warning("The connection of " + event.getPlayer().getName() + " is gone before he is kicked");
         }
     }
@@ -148,7 +155,7 @@ public final class SnoopPlugin extends JavaPlugin implements Listener {
         Player player = event.getPlayer();
         Channel channel = channel(player);
         boolean open = channel.isOpen();
-        if (!open && event.getReason() == PlayerQuitEvent.QuitReason.KICKED) {
+        if (!open && !returned.remove(channel) && event.getReason() == PlayerQuitEvent.QuitReason.KICKED) {
             getLogger().warning("The connection of " + player.getName() + " is gone before he has left");
         }
         for (int round = 0; round < 2; round++) {

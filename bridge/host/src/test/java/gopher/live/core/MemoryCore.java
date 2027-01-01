@@ -936,7 +936,19 @@ public final class MemoryCore implements Link {
         return inventory;
     }
 
+    private int containerAt(CoreWorld world, Pos at, boolean whole) {
+        int state = world.get(at.x(), at.y(), at.z());
+        boolean isDouble = whole && Check.hasPack() && BlockForms.of(state) instanceof Chest chest && chest.getType() != Chest.Type.SINGLE;
+        String name = Values.current().blocks().ofState(state).name();
+        boolean container = List.of("chest", "barrel", "furnace", "hopper", "dispenser").stream().anyMatch(kind -> name.equals("minecraft:" + kind));
+        return !container ? NONE : blockInventories.computeIfAbsent(world.info.w(), w -> new LinkedHashMap<>())
+                .computeIfAbsent(at, place -> containerFor(name, isDouble, world.info.w(), at));
+    }
+
     private int set(CoreWorld world, int x, int y, int z, int state) {
+        if (Values.current().blocks().ofState(state) != Values.current().blocks().ofState(world.get(x, y, z))) {
+            blockInventories.getOrDefault(world.info.w(), new LinkedHashMap<>()).remove(new Pos(x, y, z));
+        }
         world.set(x, y, z, state);
         return TestRegion.touch(region, world.info.w(), x >> 4, y >> 4, z >> 4);
     }
@@ -1123,6 +1135,7 @@ public final class MemoryCore implements Link {
                 out.i32(world.biomes.getOrDefault(at, 0));
                 out.u8(at.y() > CoreWorld.GROUND ? 15 << 4 : 0);
                 out.opt(world.tiles.get(at), (o, tile) -> o.bytes(nbt(tile)));
+                out.i32(Math.max(containerAt(world, at, false), 0));
             }
             case 112 -> {
                 CoreWorld world = world(in.i32());
@@ -1380,14 +1393,7 @@ public final class MemoryCore implements Link {
                     MemoryCore::writeProfile);
             case 226 -> {
                 CoreWorld world = world(in.i32());
-                Pos at = in.pos();
-                boolean isDouble = in.bool() && Check.hasPack() && BlockForms.of(world.get(at.x(), at.y(), at.z())) instanceof Chest chest
-                        && chest.getType() != Chest.Type.SINGLE;
-                String name = Values.current().blocks().ofState(world.get(at.x(), at.y(), at.z())).name();
-                boolean container = List.of("chest", "barrel", "furnace", "hopper", "dispenser").stream()
-                        .anyMatch(kind -> name.equals("minecraft:" + kind));
-                out.i32(!container ? NONE : blockInventories.computeIfAbsent(world.info.w(), w -> new LinkedHashMap<>())
-                        .computeIfAbsent(at, place -> containerFor(name, isDouble, world.info.w(), at)));
+                out.i32(containerAt(world, in.pos(), in.bool()));
             }
             case 227 -> {
                 int id = in.i32();

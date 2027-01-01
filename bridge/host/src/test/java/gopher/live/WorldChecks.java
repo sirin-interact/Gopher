@@ -388,7 +388,9 @@ final class WorldChecks {
 
     public static void rulesOfExperimentsAreLeftOut() {
         for (GameRule<?> rule : GameRule.values()) {
-            boolean listed = List.of(world().getGameRules()).contains(rule.getName());
+            same(rule.getKey().toString(), rule.getName());
+            same(rule, GameRule.getByName(rule.getName()));
+            boolean listed = List.of(world().getGameRules()).contains(rule.getKey().getKey());
             boolean experiment = rule.getKey().toString().equals(MemoryCore.EXPERIMENT);
             same(!experiment, listed);
             if (experiment) {

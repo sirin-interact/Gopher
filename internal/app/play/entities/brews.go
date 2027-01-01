@@ -1,6 +1,7 @@
 package entities
 
 import (
+	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
@@ -88,7 +89,7 @@ func weavesWebs(s *Entities, e *entity.Entity, _ *Living) {
 		at := geom.BlockPos{X: middle.X + s.rand.Int32N(3) - 1, Y: middle.Y + s.rand.Int32N(3) - 1, Z: middle.Z + s.rand.Int32N(3) - 1}
 		state, ok := r.Blocks.Get(at)
 		below, _ := r.Blocks.Get(beside(at, geom.Down))
-		if !ok || state == web || s.data.States[state].Flags&registry.Replaceable == 0 || s.data.States[below].Flags&registry.Solid == 0 {
+		if !ok || state == web || s.data.States[state].Flags&registry.Replaceable == 0 || s.data.States[below].Sturdy>>(3*uint(geom.Up)+uint(block.Full))&1 == 0 {
 			continue
 		}
 		if s.env.Listener.Changing(e, at, web) && s.env.Ground != nil && s.env.Ground.Change(r.Level, at, web) {

@@ -11,6 +11,7 @@ import static gopher.nms.Official.type;
 
 import com.google.gson.JsonElement;
 import gopher.live.LiveServer;
+import gopher.live.player.HostOfflinePlayer;
 import it.unimi.dsi.fastutil.shorts.Short2ObjectMap;
 import it.unimi.dsi.fastutil.shorts.ShortSet;
 import java.lang.invoke.MethodHandle;
@@ -278,6 +279,11 @@ public final class Additions {
     private static Object known(UUID id) {
         OfflinePlayer player = Bukkit.getOfflinePlayer(id);
         return player.getName() == null ? null : create(type("server.players.NameAndId"), id, player.getName());
+    }
+
+    /** Plugins make somebody up for accounts that belong to no player. */
+    public static void describe(Object offline, Object server, Object who) {
+        ((HostOfflinePlayer) offline).describe((UUID) call(who, "id"), (String) call(who, "name"));
     }
 
     /** Teams of plugins that only exist in their packets. Plugins look there for those that they have made before. */
