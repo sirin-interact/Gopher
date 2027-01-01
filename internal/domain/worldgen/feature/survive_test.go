@@ -130,6 +130,7 @@ func TestSurvives(t *testing.T) {
 		{"chorus_plant", []beside{}, false},
 		{"mangrove_propagule[hanging=false,stage=0]", []beside{{0, -1, 0, "dirt"}}, true},
 		{"mangrove_propagule[hanging=true,stage=0]", []beside{{0, 1, 0, "mangrove_leaves"}}, true},
+		{"mangrove_propagule[hanging=true,stage=0]", []beside{{0, 1, 0, "oak_leaves"}}, false},
 		{"mangrove_propagule[hanging=true,stage=0]", []beside{}, false},
 		{"azalea", []beside{{0, -1, 0, "dirt"}}, true},
 		{"azalea", []beside{{0, -1, 0, "stone"}}, false},
