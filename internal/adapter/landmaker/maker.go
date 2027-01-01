@@ -14,7 +14,9 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/world"
+	"github.com/sirin-interact/gopher/internal/domain/worldgen/building"
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/chunks"
+	"github.com/sirin-interact/gopher/internal/domain/worldgen/density"
 	"github.com/sirin-interact/gopher/internal/domain/worldgen/feature"
 )
 
@@ -132,7 +134,7 @@ func orMissing(name string) string {
 // other; every other error is returned.
 func (m *Maker) register(k key.Key, o chunks.Options) error {
 	g, err := chunks.New(o)
-	if errors.Is(err, feature.ErrUnsupported) {
+	if errors.Is(err, feature.ErrUnsupported) || errors.Is(err, density.ErrUnsupported) || errors.Is(err, building.ErrUnsupported) {
 		m.Drop(k)
 		m.log("%s: the other generator makes the land: %v", k, err)
 		return nil

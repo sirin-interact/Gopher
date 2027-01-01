@@ -385,17 +385,40 @@ func flatGenerator() *nbt.Compound {
 }
 
 // TestUnsupportedGoesToTheOther checks that a world that Go cannot make yet is left to the other generator, and only said of once.
-// The end of the version pack has the spikes of the end cities, which the chunks package cannot place.
+// Its packs have a feature, or a density function, of a kind that nobody knows.
 func TestUnsupportedGoesToTheOther(t *testing.T) {
+	for kind, strange := range map[string]string{
+		"placed_feature":   `{"feature":{"type":"lab:unknown"},"placement":[]}`,
+		"density_function": `{"type":"lab:unknown"}`,
+	} {
+		t.Run(kind, func(t *testing.T) { unsupported(t, kind, strange) })
+	}
+}
+
+// strangeFiles are those of the version pack, with something else for everything of a kind.
+type strangeFiles struct {
+	chunks.Files
+	kind, strange string
+}
+
+func (s strangeFiles) JSON(kind, id string) ([]byte, error) {
+	if kind == s.kind {
+		return []byte(s.strange), nil
+	}
+	return s.Files.JSON(kind, id)
+}
+
+func unsupported(t *testing.T, kind, strange string) {
 	data := pack(t)
 	logged := 0
 	m := New(data, &fakeOther{}, func(format string, args ...any) { logged++; t.Log(fmt.Sprintf(format, args...)) })
-	o := dimensionOptions(data, 1234, "minecraft:end", "the_end", 0, 256, false)
+	o := dimensionOptions(data, 1234, "minecraft:overworld", "overworld", -64, 384, false)
+	o.Files = strangeFiles{o.Files, kind, strange}
 	if err := m.register("minecraft:the_end", o); err != nil {
 		t.Fatal(err)
 	}
 	if logged != 1 {
-		t.Errorf("the world was said of %d times", logged)
+		t.Fatalf("the world was said of %d times", logged)
 	}
 	d := &world.Dimension{Key: "minecraft:the_end", Sections: 16}
 	if _, _, err := m.Generate(context.Background(), d, geom.ChunkPos{}); !errors.Is(err, errElsewhere) {
