@@ -5,9 +5,40 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sirin-interact/gopher/internal/app/plugapi"
 	"github.com/sirin-interact/gopher/internal/domain/block"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 )
+
+// Lit TNT that a command or a plugin takes to another dimension goes off there.
+func TestTntGoesOffInOtherWorlds(t *testing.T) {
+	inHaste(t, 4, func(t *testing.T, r *rig, h *host) {
+		const nether = "minecraft:the_nether"
+		r.must("execute in minecraft:the_nether run forceload add 0 0")
+		r.until("the Nether", func() bool {
+			return strings.Contains(r.run("execute in minecraft:the_nether if loaded 8 100 8"), "passed")
+		})
+		for name, sends := range map[string]func(e *entity.Entity){
+			"a command": func(*entity.Entity) { r.must("execute in minecraft:the_nether run tp @e[type=tnt] 8 100 8") },
+			"a plugin": func(e *entity.Entity) {
+				there := int32(r.landNamed(nether).level.Index)
+				r.do(func() {
+					if ok, err := h.core.EntityTeleport(int32(e.ID), plugapi.Loc{W: there, X: 8, Y: 100, Z: 8}, "PLUGIN", 0); !ok || err != nil {
+						t.Errorf("no way to the Nether: %v", err)
+					}
+				})
+			},
+		} {
+			r.must("summon minecraft:tnt 8 100 8 {fuse:40,NoGravity:1b}")
+			sends(r.those("minecraft:overworld", "minecraft:tnt")[0])
+			if n := len(r.those(nether, "minecraft:tnt")); n != 1 {
+				t.Fatalf("%d pieces of TNT arrived through %s", n, name)
+			}
+			r.until("the explosion of what came through "+name, func() bool { return len(r.those(nether, "minecraft:tnt")) == 0 })
+		}
+	})
+}
 
 func TestThingsFeelBlocksInEveryVersion(t *testing.T) {
 	inHaste(t, 4, func(t *testing.T, r *rig, _ *host) {

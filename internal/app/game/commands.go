@@ -343,7 +343,11 @@ func (m mover) Teleport(e *entity.Entity, to cmds.Place) *entity.Entity {
 	if m.open(to.Level, to.Pos) != nil {
 		return nil
 	}
-	return m.entities.Teleport(e, entities.Place{Level: to.Level, Pos: to.Pos, Rot: to.Rot}, byCommand)
+	now := m.entities.Teleport(e, entities.Place{Level: to.Level, Pos: to.Pos, Rot: to.Rot}, byCommand)
+	if now != nil && now != e {
+		m.blocks.Track(to.Level, now)
+	}
+	return now
 }
 
 type pockets struct{ *Game }
