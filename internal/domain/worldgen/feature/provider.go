@@ -159,6 +159,9 @@ func (b *Book) provider(raw json.RawMessage) (provider, error) {
 		}
 		return l, o.end()
 	case "rotated":
+		if !o.has("direction") {
+			return b.tumbled(o)
+		}
 		t := &turned{source: b.providerOf(o, "state"), to: make([]State, len(b.Data.States))}
 		side := o.text("direction")
 		all, ok := statesOf(t.source)
@@ -213,6 +216,32 @@ func (b *Book) provider(raw json.RawMessage) (provider, error) {
 		return n, o.end()
 	}
 	return nil, o.unknown("provider of blocks")
+}
+
+// tumbled is a block that lies along an axis, which comes from one of the six directions: 5,182 bales of hay in piles (jig49.py).
+type tumbled struct{ along [6]State }
+
+// tumbled reads the provider rotated without a direction. Not measured: blocks that look to a side instead.
+func (b *Book) tumbled(o *object) (provider, error) {
+	source := b.providerOf(o, "state")
+	if o.err != nil {
+		return nil, o.end()
+	}
+	one, ok := source.(single)
+	if !ok {
+		return nil, o.unknown("source of rotated")
+	}
+	t := tumbled{}
+	for side, axis := range [6]string{"y", "y", "z", "z", "x", "x"} {
+		if t.along[side] = b.With(State(one), "axis", axis); b.Value(t.along[side], "axis") != axis {
+			return nil, fmt.Errorf("rotated: a block without an axis: %w", ErrUnsupported)
+		}
+	}
+	return t, o.end()
+}
+
+func (t tumbled) at(_ *Area, r random.Source, _, _, _ int32) (State, bool) {
+	return t.along[r.IntN(6)], true
 }
 
 // providerOf takes a field with a provider.
