@@ -192,6 +192,7 @@ const (
 type way struct {
 	size     entity.Size
 	from, to geom.Vec3
+	begun    cells // where it was before
 	legs     [3]leg
 	n        int // legs that lead anywhere, at least one
 }
@@ -215,6 +216,7 @@ func newWay(size entity.Size, from, to, speed geom.Vec3) (w way) {
 	w.size, w.from, w.to = size, from, to
 	box := entity.Grow(size.At(from), -touchMargin, -touchMargin, -touchMargin)
 	at, blocks, low, high := from, cellsIn(box), box.Min.Y, box.Max.Y
+	w.begun = blocks
 	for _, next := range bends(from, to, speed) {
 		if next == at {
 			continue
@@ -294,7 +296,9 @@ func (s *Entities) meet(sp *entity.Space, w *way, l *leg, p geom.BlockPos, falle
 		f.snowed, f.snow = true, p
 		// It carries what falls onto it until the next tick.
 		if fallen <= snowCatches || l.low < float64(p.Y)+snowHeight {
-			f.grip, f.caught, f.held = snowGrip, true, true
+			if f.caught, f.held = true, true; !w.begun.has(p) || w.legs[w.n-1].last.has(p) { // whoever gets out of it is free at once
+				f.grip = snowGrip
+			}
 		}
 	case flame:
 		f.flame = max(f.flame, t.damage)
