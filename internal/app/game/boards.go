@@ -1,6 +1,7 @@
 package game
 
 import (
+	"cmp"
 	"math"
 	"slices"
 	"strings"
@@ -286,18 +287,19 @@ func (p *person) killed(victim *entity.Entity, isPlayer bool) {
 	}
 }
 
-// announceDeath tells only some people of a death when the team wants it so. Everybody else gets the message from the entities.
+// announceDeath tells only some people of a death when the team wants it so. Everybody else gets the message from the entities, and
+// the dead always sees it on its screen.
 func (g *Game) announceDeath(e *entity.Entity, d *entities.Death) {
 	t := g.teamOf(e)
-	if t == nil || t.Deaths == scoreboard.Always || d.Message == nil {
+	if t == nil || t.Deaths == scoreboard.Always || d.Message == nil || !d.Shown {
 		return
 	}
 	message := &out.SystemChat{Text: *d.Message}
-	d.Message = nil
+	d.Screen, d.Message = cmp.Or(d.Screen, d.Message), nil
 	g.log.Infof("%s", g.lang.Coded(message.Text))
 	for _, p := range g.people {
 		own := g.teamOf(p.body.Entity) == t
-		if t.Deaths == scoreboard.Others && own || t.Deaths == scoreboard.Own && !own {
+		if t.Deaths == scoreboard.Others && own && p.body.Entity != e || t.Deaths == scoreboard.Own && !own {
 			p.Send(message)
 		}
 	}
