@@ -30,6 +30,7 @@ var worlds = []struct {
 	{"polava", 101}, {"pobed", 101}, // in rock mixed with lava, and with bedrock and obsidian
 	{"ighill", 101}, {"igsea", 101}, // igloos in hills and at sea
 	{"huhill", 101}, {"juhill", 101}, {"bthill", 101}, // huts, jungle pyramids and treasures
+	{"ciland", 101}, {"cihill", 101}, // end cities at sea and in hills
 	{"rusheet1", 101}, {"rusheet2", 102}, // nothing but sand
 }
 
