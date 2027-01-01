@@ -235,6 +235,8 @@ func (x *Projectile) act(w *worker, e *entity.Entity, dst []tick.Intent) []tick.
 			}
 			if x.life++; x.life >= x.lasts(&r.set) {
 				dst = append(dst, removeLater(e.ID, Despawned))
+			} else if x.life == dipLasts {
+				dst = append(dst, tick.Intent{Kind: tick.Custom, Do: func(*tick.Tick) { w.s.wipes(e, x) }})
 			}
 			return dst
 		}

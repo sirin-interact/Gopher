@@ -1,10 +1,14 @@
 package entities
 
 import (
+	"fmt"
+	"math"
 	"testing"
 
+	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
 
@@ -67,6 +71,64 @@ func TestOwnEffectsOfLingeringPotions(t *testing.T) {
 			got = append(got, x.Ticks)
 		}
 		equal(t, "ticks of its effects", len(got) == 3 && got[0] == 900 && got[1] == 100 && got[2] == Endless, true)
+	})
+}
+
+// Measured with potions of commands from above, from the side and from below.
+func TestWhereLingeringPotionsLeaveClouds(t *testing.T) {
+	everyVersion(t, func(t *testing.T, b *lab) {
+		for i, name := range []string{"cow", "armor_stand", "oak_boat", ""} {
+			x := float64(i*12-20) + 0.5
+			at := geom.Vec3{X: x + 0.2, Y: 67, Z: 0.5}
+			want := geom.Vec3{X: x + 0.2, Y: 64, Z: 0.5} // where it broke
+			if name != "" {
+				e := b.lay(t, name, x, 64, 0.5)
+				if want.Y += float64(e.Body.Size.Height); b.data.Version.Data >= version263 {
+					want = e.Body.Pos
+				}
+			}
+			b.Shoot(b.level, Shot{Kind: b.Types.ID("minecraft:lingering_potion"), Item: b.potion("lingering_potion", "swiftness"), At: at, Way: geom.Vec3{Y: -1}, Force: 0.5})
+			b.until("it breaks", 20, func() bool { return len(b.of("area_effect_cloud")) > 0 })
+			cloud := b.of("area_effect_cloud")[0]
+			if got := cloud.Body.Pos; math.Abs(got.X-want.X) > 0.05 || math.Abs(got.Y-want.Y) > 0.35 || math.Abs(got.Z-want.Z) > 0.05 {
+				t.Errorf("the cloud of one at %q is at %v, want %v", name, got, want)
+			}
+			b.exit(cloud, entity.Discarded)
+		}
+	})
+}
+
+// Measured with arrows of commands that stick in a block, in all versions alike.
+func TestDippedArrowsDryUp(t *testing.T) {
+	everyVersion(t, func(t *testing.T, b *lab) {
+		for i, c := range []struct {
+			kind  string
+			item  item.Stack
+			want  string
+			dries bool
+		}{
+			{"arrow", b.withPart(b.potion("tipped_arrow", "poison"), namePart, "Hello"), "arrow", true},
+			{"arrow", b.potion("tipped_arrow", "water"), "arrow", true},
+			{"arrow", b.potion("arrow", "poison"), "arrow", true},
+			{"arrow", b.stack("tipped_arrow", 1), "tipped_arrow", false},
+			{"spectral_arrow", b.stack("spectral_arrow", 1), "spectral_arrow", false},
+		} {
+			at := geom.Vec3{X: float64(i*3) + 0.5, Y: 64.5, Z: 0.5}
+			e := b.load(t, c.kind, at, "Motion", doubles(geom.Vec3{Y: -0.8}), "item", b.env.Items.Encode(c.item))
+			x := e.Logic.(*Projectile)
+			b.until("it sticks", 10, func() bool { return x.stuck })
+			b.pass(598)
+			b.quiet()
+			was := x.Item
+			b.pass(1)
+			equal(t, fmt.Sprint(i, " a tick too early"), [2]any{x.life, x.Item}, [2]any{int32(599), was})
+			b.pass(1)
+			equal(t, fmt.Sprint(i, " item"), string(b.data.Items[x.Item.Item].Key), "minecraft:"+c.want)
+			equal(t, fmt.Sprint(i, " has nothing else"), x.Item.Patch == nil, true)
+			m, told := last[*out.EntityStatus](b.audience.watchers)
+			equal(t, fmt.Sprint(i, " clients hear of it"), told && m.ID == int32(e.ID) && m.Code.Number == 0, c.dries)
+			b.exit(e, entity.Discarded)
+		}
 	})
 }
 
