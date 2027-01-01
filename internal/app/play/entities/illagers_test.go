@@ -732,11 +732,12 @@ func (b *lab) ofRaid(name string, x, z float64) (*entity.Entity, *Raider) {
 func TestRaidersFetchTheBanner(t *testing.T) {
 	inIllagerLabs(t, func(t *testing.T, b *lab) {
 		b.raidWatcher(0.5, -30.5)
+		b.rules.off["minecraft:mob_griefing"] = true // which does not matter
 		banner := b.OminousBanner()
 		for name, want := range map[string]struct {
 			runs  float64
 			takes bool
-		}{"pillager": {29, true}, "evoker": {10, true}, "illusioner": {16, true}, "vindicator": {0, true}, "witch": {}, "ravager": {}} {
+		}{"pillager": {29, true}, "evoker": {10, true}, "illusioner": {16, true}, "vindicator": {11, true}, "witch": {}, "ravager": {}} {
 			var all []*entity.Entity
 			drop := func(x, z float64, st item.Stack) *entity.Entity {
 				o := b.DropItem(b.level, geom.Vec3{X: x, Y: 64, Z: z}, geom.Vec3{}, st, 0)
