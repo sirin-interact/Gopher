@@ -54,6 +54,8 @@ type Source struct {
 	Critical bool // by a player who falls, or an arrow of a bow that was drawn to the end
 	alone    bool // nobody has shot what hit, so it is to blame itself
 	late     bool // while an earlier hit still protected from it, so that no mob cries out, unless a command kills it
+
+	kindles int32 // ticks that somebody burns for whom it hurts
 }
 
 // Damage returns a source without anybody to blame.
@@ -432,6 +434,11 @@ func (s *Entities) hurtLiving(e *entity.Entity, l *Living, src Source, amount fl
 	}
 	if mob {
 		m.mind.idle = 0
+	}
+	if src.kindles > 0 { // before it dies, or its meat would be raw
+		if s.Ignite(e, src.kindles); !l.goesOn(e, life) {
+			return true
+		}
 	}
 	if !s.takeHealth(e, l, &src, h, &layers, life) {
 		return true // whoever was asked about its armor or a statistic has ended it already
