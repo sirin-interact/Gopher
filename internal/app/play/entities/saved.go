@@ -249,11 +249,8 @@ func savedTurn(c *nbt.Compound) (geom.Rot, bool) {
 
 // readText returns a text in the short form that files have, or nil for what is none.
 func readText(v any) *text.Text {
-	switch saved, ok := item.Text(v); {
-	case ok:
+	if saved, ok := item.Tidied(v); ok {
 		return &text.Text{Value: saved}
-	case item.Foreign(v):
-		return &text.Text{Value: v}
 	}
 	return nil
 }

@@ -30,6 +30,7 @@ type Place struct {
 const (
 	relativeYaw   = 8
 	relativePitch = 16
+	relativeRise  = 64 // the speed along y
 	// farthest is where positions stop to be valid, on both sides of the middle.
 	farthest = 30_000_000
 	highest  = 20_000_000
@@ -78,10 +79,9 @@ func (c *Commands) teleportTo(src *Source, line *command.Context) (int, error) {
 		case face != nil:
 			to.Rot, to.Relative = lookAt(pos, *face), 0
 		}
-		if src.Level != nil && e.Dim == src.Level.Dim.Key {
-			to.Relative |= relativeMove(location)
-		} else if _, player := c.env.Players.Of(e); player {
-			to.Relative |= relativeMove(location) &^ (1 | 2 | 4) // the place itself is another one there
+		to.Relative |= relativeMove(location)
+		if src.Level != nil && e.Dim != src.Level.Dim.Key {
+			to.Relative &^= 1 | 2 | 4 // the place itself is another one there
 		}
 		return to
 	})
@@ -200,10 +200,15 @@ func (c *Commands) moveAll(targets []*entity.Entity, place func(*entity.Entity) 
 		} else if !player && !c.reach(to.Level, to.Pos) {
 			return nil, errVoid
 		}
+		away, v := e.Dim != to.Level.Dim.Key, e.Body.Vel
 		to.Rot = geom.Rot{Yaw: float32(wrapDegrees(float64(to.Rot.Yaw))), Pitch: float32(wrapDegrees(float64(to.Rot.Pitch)))}
 		if arrived := c.env.Mover.Teleport(e, to); arrived != nil {
-			if !player {
+			switch {
+			case player:
+			case !away:
 				arrived.Body.OnGround, arrived.Next.OnGround = true, true // wherever that is
+			case to.Relative&relativeRise != 0: // it goes on upwards or falls on only in another world
+				arrived.Body.Vel.Y, arrived.Next.Vel.Y = v.Y, v.Y
 			}
 			moved = append(moved, arrived)
 		}

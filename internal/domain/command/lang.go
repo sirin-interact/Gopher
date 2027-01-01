@@ -210,15 +210,11 @@ func (p *printer) writeContent(c *nbt.Compound) {
 		p.writePattern(pattern, with)
 		return
 	}
-	for _, field := range [...]string{"keybind", "selector", "nbt"} {
+	for _, field := range [...]string{"keybind", "selector"} { // data and scores show nothing until they are looked up
 		if s, ok := c.String(field); ok {
 			p.WriteString(s)
 			return
 		}
-	}
-	if score, ok := c.Compound("score"); ok {
-		name, _ := score.String("name")
-		p.WriteString(name)
 	}
 }
 

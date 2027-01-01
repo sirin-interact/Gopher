@@ -130,6 +130,8 @@ func addPlayer(t *Table) {
 		e.Bool(m.Frozen)
 	}, "ticking_state")
 	Out(t, 774, func(e *Encoder, m *out.TickSteps) { e.VarInt(m.Steps) }, "ticking_step")
+	t.Omit(774, &out.LowDisk{})
+	Out(t, 775, func(*Encoder, *out.LowDisk) {}, "low_disk_space_warning")
 	Out(t, 774, tags, "update_tags")
 	Out(t, 774, func(e *Encoder, m *out.Camera) { e.VarInt(m.ID) }, "set_camera")
 	Out(t, 774, func(e *Encoder, m *out.LookAt) {
