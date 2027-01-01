@@ -54,8 +54,9 @@ type flatLayer struct {
 
 // classic is what Minecraft uses without settings.
 var classic = flatSettings{
-	Layers: []flatLayer{{"minecraft:bedrock", 1}, {"minecraft:dirt", 2}, {"minecraft:grass_block", 1}},
-	Biome:  "minecraft:plains",
+	Layers:     []flatLayer{{"minecraft:bedrock", 1}, {"minecraft:dirt", 2}, {"minecraft:grass_block", 1}},
+	Biome:      "minecraft:plains",
+	Structures: []any{"minecraft:strongholds", "minecraft:villages"},
 }
 
 // ParseFlat reads generator-settings of server.properties. Empty settings give bedrock, dirt and grass.
@@ -85,7 +86,7 @@ func FlatSettings(settings string) (*nbt.Compound, error) {
 	if err != nil {
 		return nil, err
 	}
-	layers, structures := nbt.NewList(nbt.CompoundKind), nbt.NewList(nbt.String)
+	layers := nbt.NewList(nbt.CompoundKind)
 	for _, l := range set.Layers {
 		layers.Append(nbt.NewCompound().Put("block", string(key.Named(l.Block))).Put("height", int32(l.Height)))
 	}
@@ -93,15 +94,20 @@ func FlatSettings(settings string) (*nbt.Compound, error) {
 	if set.Biome != "" {
 		biome = string(key.Named(set.Biome))
 	}
-	if list, ok := set.Structures.([]any); ok {
-		for _, v := range list {
-			if name, ok := v.(string); ok {
+	made := nbt.NewCompound().Put("biome", biome).PutBool("features", set.Features).PutBool("lakes", set.Lakes).Put("layers", layers)
+	switch v := set.Structures.(type) { // without any names the game places what fits the biome
+	case string: // a single one, or a tag
+		made.Put("structure_overrides", v)
+	case []any:
+		structures := nbt.NewList(nbt.String)
+		for _, one := range v {
+			if name, ok := one.(string); ok {
 				structures.Append(string(key.Named(name)))
 			}
 		}
+		made.Put("structure_overrides", structures)
 	}
-	return nbt.NewCompound().Put("biome", biome).PutBool("features", set.Features).PutBool("lakes", set.Lakes).
-		Put("layers", layers).Put("structure_overrides", structures), nil
+	return made, nil
 }
 
 // ReadFlat reads the settings of a flat generator from a saved world.
@@ -180,8 +186,8 @@ func newFlat(d *registry.Data, set flatSettings) (*Flat, error) {
 		}
 		f.platform, f.stone, f.cobble = true, d.Blocks[stone].Default, d.Blocks[cobble].Default
 	}
-	none, isList := set.Structures.([]any)
-	f.structures = !isList || len(none) > 0
+	list, isList := set.Structures.([]any)
+	f.structures = len(list) > 0 || !isList && (set.Structures != nil || !void) // nothing of the game fits the void
 	return f, nil
 }
 

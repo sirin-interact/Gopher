@@ -192,14 +192,14 @@ func TestPluginsChooseWhichWorldsGetStructures(t *testing.T) {
 		}
 		a := &atlas{Levels: &d.levels, d: d, worlds: map[key.Key]*port.StoredWorld{}, open: map[key.Key]bool{}}
 		r := start(t, d, func(o *Options) { o.Levels, o.Terrain = a, &guide{bedrock: stateOf(d.data, "minecraft:stone")} })
-		for i, gen := range []string{villages, "normal"} {
+		for i, gen := range []string{villages, stoneFloor, "normal"} {
 			for _, wanted := range []bool{true, false} {
 				name := fmt.Sprintf("arena_%d_%t", i, wanted)
 				l := r.create(plugapi.NewWorld{Key: "minecraft:" + name, Name: name, Gen: gen, Structures: wanted})
 				found := make(chan bool, 1)
 				r.do(func() {
 					maker, err := r.levels.generator(l.Dim)
-					if _, layers := maker.(*chunks.Flat); err != nil || layers != (gen == villages && !wanted) {
+					if _, layers := maker.(*chunks.Flat); err != nil || layers != (gen != "normal" && !wanted) {
 						t.Errorf("first %t, wanted %t: %s is made by %T, %v", first, wanted, gen, maker, err)
 					}
 					r.locator().Locate(l, geom.BlockPos{}, false, "#minecraft:village", func(at *geom.BlockPos, _ key.Key) { found <- at != nil })
