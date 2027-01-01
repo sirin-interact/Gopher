@@ -72,7 +72,7 @@ func (x *traderEnemies) read(s *Entities) {
 func wanderingTrader(enemies *traderEnemies) *species {
 	k := &species{
 		goals: []goal{
-			staysAfloat(0), traderDrinks(0), trades(1), traderShuns(1, enemies), panics(1, traderFlees), traderGoes(2), traderReturns(3), stroll(8, traderPace), watches(9, 3), traderWatches(10, 8),
+			staysAfloat(0), traderDrinks(0), trades(1), traderShuns(1, enemies), panics(1, traderFlees), traderGoes(2), traderReturns(3), stroll(8, traderPace), watchesAt(9, 3, rareLooks), traderWatches(10, 8),
 		},
 		costs: path.Plain, voice: "wandering_trader", loud: 1, calls: 80, grown: true, act: traderActs,
 		nature: func() nature { return &Trader{Villager: Villager{Trader: container.Trader{Level: 1}}, reach: -1} },

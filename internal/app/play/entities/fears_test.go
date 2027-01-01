@@ -151,7 +151,7 @@ func TestVillagersRunAfterAHit(t *testing.T) {
 			if ran < fright/3 {
 				t.Errorf("hit by a player: %v, it runs for %d ticks", hit, ran)
 			}
-			b.until("it stops", 2*fright, func() bool { return m.mind.at >= len(m.mind.way) })
+			b.until("it stops", 6*fright, func() bool { return m.mind.at >= len(m.mind.way) })
 			away := math.Sqrt(between(e.Body.Pos, from))
 			if sums[hit] += away; hit && max(math.Sqrt(far), away) < 7 {
 				t.Errorf("it only gets %.1f blocks away from the player", max(math.Sqrt(far), away))

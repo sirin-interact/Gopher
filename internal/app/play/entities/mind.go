@@ -395,7 +395,7 @@ func (t *thought) turnHead() {
 	if t.walking() { // the body follows only when it gets on
 		m.mind.posture.yaw = b.Rot.Yaw
 	}
-	ahead := m.mind.posture.ahead(b, m.mind.went)
+	ahead := m.mind.posture.ahead(b, m.mind.went, m.kind.firm)
 	if m.mind.went = 0; m.mind.looking > 0 {
 		m.mind.looking--
 		d := geom.Vec3{X: m.mind.look.X - b.Pos.X, Y: m.mind.look.Y - b.Pos.Y - float64(m.eyes), Z: m.mind.look.Z - b.Pos.Z}

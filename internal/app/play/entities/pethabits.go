@@ -299,8 +299,9 @@ const (
 )
 
 // ahead returns the yaw to which the head of a being turns when there is nothing to look at. went is how many blocks the being has got on over the
-// ground since it was asked last. The body of somebody who stands follows the head and stays there.
-func (x *posture) ahead(b *entity.Body, went float64) float32 {
+// ground since it was asked last. The body of somebody who stands follows the head and stays there, of firm ones only when the head goes
+// farther than that.
+func (x *posture) ahead(b *entity.Body, went float64, firm float32) float32 {
 	if !x.stands || went > 0 || b.Rot.Yaw != x.yaw {
 		*x = posture{stands: true, yaw: b.Rot.Yaw, body: b.Rot.Yaw, head: b.HeadYaw}
 		return x.body
@@ -309,6 +310,9 @@ func (x *posture) ahead(b *entity.Body, went float64) float32 {
 		x.head, x.still = b.HeadYaw, 0
 	}
 	most := float32(mostHeadTurn * min(max(bodyWaits+bodyTurns-x.still, 0), bodyTurns) / bodyTurns)
+	if firm > 0 {
+		most = firm
+	}
 	x.body = b.HeadYaw - min(max(between180(b.HeadYaw-x.body), -most), most)
 	return x.body
 }

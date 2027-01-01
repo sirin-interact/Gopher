@@ -29,6 +29,7 @@ type species struct {
 	heels        float64 // pace on a lead, 0 for 1, below that it goes its own ways until the lead pulls
 	worth        int32   // experience for whoever kills it
 	neck         float32 // degrees that its head may be away from its body on the move, 0 for the usual
+	firm         float32 // degrees up to which its body never follows its head, 0 for one that always does after a while
 	recalls      int32   // half ticks that it hunts whom it does not see, 0 for the usual
 	food         []registry.ID
 	diet         key.Key // tag of food
