@@ -155,6 +155,9 @@ func TestLichenSpreads(t *testing.T) {
 		{"a vein over glow lichen", "sculk_vein", ring("glow_lichen[down=true]"), func(p [3]int32, sides string) bool { return p != [3]int32{} && sides == "d" }},
 		{"lichen not over grass", "glow_lichen", ring("short_grass"), nil},
 		{"lichen not over veins", "glow_lichen", ring("sculk_vein[down=true]"), nil},
+		{"a vein beside sculk", "sculk_vein", ring("sculk"), nil},
+		{"a vein beside a catalyst", "sculk_vein", ring("sculk_catalyst"), nil},
+		{"lichen to the side of sculk", "glow_lichen", ring("sculk"), func(p [3]int32, sides string) bool { return p == [3]int32{} && len(sides) == 2 }},
 		{"a vein not in running water", "sculk_vein", ring("water[level=2]"), nil},
 		{"a vein in still water", "sculk_vein", ring("water[level=0]"), func(p [3]int32, sides string) bool { return sides == "d wet" }},
 	} {
