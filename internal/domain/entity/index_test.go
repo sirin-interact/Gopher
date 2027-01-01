@@ -280,6 +280,7 @@ func TestObstaclesFindsTheSame(t *testing.T) {
 	x.Firm, x.Blunt = KindsOf([]registry.ID{boat, whale}), KindsOf([]registry.ID{boat, cart})
 	x.Stops = func(by, o *Entity) (geom.AABB, bool) { return o.Body.Box(), o != by && o.ID%5 != 0 }
 	x.Solid = []geom.AABB{{Min: geom.Vec3{X: 3, Z: 3}, Max: geom.Vec3{X: 7, Y: 4, Z: 7}}}
+	x.Lids = []geom.AABB{{Min: geom.Vec3{X: -3, Y: 1, Z: 3}, Max: geom.Vec3{X: -2, Y: 1.5, Z: 4}}}
 	random := func() geom.Vec3 { return geom.Vec3{X: r.Float64()*80 - 40, Y: r.Float64() * 4, Z: r.Float64()*80 - 40} }
 	var list []*Entity
 	found := 0
@@ -317,8 +318,10 @@ func TestObstaclesFindsTheSame(t *testing.T) {
 				box = Grow(box, 1e9, 1e9, 1e9)
 			}
 			want, got := map[geom.AABB]int{}, map[geom.AABB]int{}
-			if collide(box, x.Solid[0]) {
-				want[x.Solid[0]]++
+			for _, b := range append(x.Solid[:1:1], x.Lids...) {
+				if collide(box, b) {
+					want[b]++
+				}
 			}
 			for _, o := range list {
 				if o != by && o.ID%5 != 0 && collide(box, o.Body.Box()) && (o.Type == boat || o.Type == whale || by != nil && (by.Type == boat || by.Type == cart)) {

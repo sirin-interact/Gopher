@@ -29,7 +29,7 @@ func (l *level) runBlock(t world.ScheduledTick) {
 	if k.id != t.Target {
 		return
 	}
-	if k.slow && !k.stands(l, p, s) {
+	if k.slow && !k.is(scaffold) && !k.stands(l, p, s) {
 		l.destroy(p, true)
 		return
 	}
@@ -282,6 +282,7 @@ func (b *Blocks) runBlockEntities(*tick.Tick) {
 		b.recipes = g.Recipes()
 		b.each((*level).wakeAll)
 	}
+	b.each((*level).stretchLids)
 	b.each((*level).runTickers)
 }
 

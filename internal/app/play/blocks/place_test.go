@@ -984,6 +984,23 @@ func TestScaffoldingGrowsAtItsEnd(t *testing.T) {
 	s.expect(p3(0, 4, 8), "air")
 }
 
+// Scaffolding that knows that it is too far from its foot falls as a block. All other loose scaffolding turns into an item at once.
+func TestLooseScaffoldingFalls(t *testing.T) {
+	for state, falls := range map[string]bool{"scaffolding[distance=7]": true, "scaffolding[distance=7,bottom=true]": true, "scaffolding[distance=3]": false, "scaffolding[distance=0]": false} {
+		s := newScene(t).floor()
+		s.put(p3(0, 6, 0), state)
+		s.l.schedule(p3(0, 6, 0), s.state(state), 1)
+		s.run(2)
+		s.expect(p3(0, 6, 0), "air")
+		if f, n := len(s.l.bodies) == 1, s.crowd.dropped["scaffolding"]; f != falls || n > 0 == falls {
+			t.Errorf("%s: falls %v, %d dropped", state, f, n)
+		}
+		if s.run(60); falls {
+			s.expect(p3(0, 1, 0), "scaffolding[distance=0,bottom=false]")
+		}
+	}
+}
+
 // In place of grass a head stands on the ground, because there is nothing behind it to hang at.
 func TestHeadInPlaceOfGrass(t *testing.T) {
 	eachVersion(t, func(t *testing.T, d *registry.Data) {

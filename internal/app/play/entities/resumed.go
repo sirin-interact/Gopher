@@ -49,7 +49,7 @@ func (x *Projectile) resumes(was *Projectile) {
 	if x.carried, x.was = was.carried, was.was; x.Owner == was.Owner {
 		x.shooter = was.shooter
 	}
-	x.sent, x.start, x.wet, x.landed, x.returning, x.rested = was.sent, was.start, was.wet, was.landed, was.returning, was.rested
+	x.sent, x.start, x.spot, x.wet, x.landed, x.returning, x.rested = was.sent, was.start, was.spot, was.wet, was.landed, was.returning, was.rested
 	x.struck, x.killed, x.deeds, x.landing, x.flew, x.dice = was.struck, was.killed, was.deeds, was.landing, was.flew, was.dice
 	x.work, x.passes = was.work, was.passes
 	if was.stuck {
