@@ -18,6 +18,7 @@ type Options struct {
 	JavaHome   string
 	ClassPath  string
 	Properties [][2]string // -D, in order
+	Arguments  []string    // options of the command line, as management beans show them
 	MaxHeap    int64
 	Stdout     io.Writer
 	Stderr     io.Writer

@@ -211,3 +211,55 @@ func (vm *VM) ModuleVersion(c *Class) string {
 	}
 	return vm.Text(vm.Ref(r, f.Offset))
 }
+
+// BeginWalk keeps the state of a stack walk until EndWalk, and returns the number under which Walk finds it.
+func (t *Thread) BeginWalk(w any) int {
+	t.walks = append(t.walks, w)
+	return len(t.walks)
+}
+
+// EndWalk forgets the last walk.
+func (t *Thread) EndWalk() { t.walks = t.walks[:len(t.walks)-1] }
+
+// Walk returns a walk that has not ended, or nil.
+func (t *Thread) Walk(n int) any {
+	if n < 1 || n > len(t.walks) {
+		return nil
+	}
+	return t.walks[n-1]
+}
+
+// Bytecode is the pc in the class file for a word of the code.
+func (m *Method) Bytecode(pc int32) int32 {
+	if c := m.code.Load(); c != nil && int(pc) < len(c.PCs) && pc >= 0 {
+		return c.PCs[pc]
+	}
+	return 0
+}
+
+// WordAt is the inverse of Bytecode.
+func (m *Method) WordAt(pc int32) int32 {
+	if c := m.code.Load(); c != nil {
+		for i, p := range c.PCs {
+			if p == pc {
+				return int32(i)
+			}
+		}
+	}
+	return 0
+}
+
+// MemberFlags are the flags of a method in a MemberName without the kind of reference.
+func (m *Method) MemberFlags() int32 {
+	f := int32(m.Access) | 1<<16
+	if m.Name == "<init>" {
+		f = int32(m.Access) | 1<<17
+	}
+	if m.Info != nil && m.Info.CallerSensitive {
+		f |= 1 << 20
+	}
+	if m.IsHidden() {
+		f |= 1 << 22
+	}
+	return f
+}

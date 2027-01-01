@@ -6,6 +6,8 @@ import "github.com/sirin-interact/gopher/roma/vm"
 // Register names all functions for a VM. It comes before any Java code.
 func Register(m *vm.VM) {
 	registerObject(m)
+	registerBase(m)
 	registerThread(m)
 	registerTrace(m)
+	registerWalk(m)
 }

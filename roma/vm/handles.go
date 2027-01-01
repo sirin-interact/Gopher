@@ -457,17 +457,7 @@ func (t *Thread) Member(n Ref, m *Method, kind int32) bool {
 	}
 	vm.SetRef(r, w.ResolvedHolder, m.Class.Mirror)
 	vm.SetInt(r, w.ResolvedTarget, int32(m.ID))
-	flags := int32(m.Access) | 1<<16
-	if m.Name == "<init>" {
-		flags = int32(m.Access) | 1<<17
-	}
-	if m.Info != nil && m.Info.CallerSensitive {
-		flags |= 1 << 20
-	}
-	if m.Info != nil && m.Info.Hidden {
-		flags |= 1 << 22
-	}
-	vm.SetInt(n, w.MemberFlags, flags|kind<<24)
+	vm.SetInt(n, w.MemberFlags, m.MemberFlags()|kind<<24)
 	vm.SetRef(n, w.MemberMethod, r)
 	vm.SetInt(n, w.MemberTarget, int32(m.ID))
 	vm.SetRef(n, w.MemberClass, m.Class.Mirror)

@@ -35,6 +35,7 @@ type Thread struct {
 	limit  uint32 // frames that would end behind it overflow
 	held   []Ref  // what native methods on the stack have allocated
 
+	walks       []any // of StackWalker
 	throwing    int
 	overflowing bool
 	defining    []defining // classes whose super classes are being loaded
