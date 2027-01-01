@@ -312,6 +312,24 @@ func flows(from, to string) bool {
 	return false
 }
 
+// marked returns the blocks of each section that the generator wants to have looked at when all chunks around are there: plants without
+// the right ground go then, and fences reach out to what has come beside them.
+func marked(chunk *nbt.Compound) map[int64]map[int16]bool {
+	all := map[int64]map[int16]bool{}
+	lowest, _ := chunk.Int64("yPos")
+	list, _ := chunk.List(marks)
+	for i := range list.Len() {
+		section, _ := list.Items[i].(*nbt.List)
+		here := map[int16]bool{}
+		for n := range section.Len() {
+			at := section.Items[n].(int16)
+			here[at>>4&15<<8|at>>8&15<<4|at&15] = true
+		}
+		all[lowest+int64(i)] = here
+	}
+	return all
+}
+
 func (c *comparison) chunk(a, b *nbt.Compound, p geom.ChunkPos, where string) {
 	status, _ := a.String("status")
 	if old, ok := a.String("Status"); ok { // up to 26.3
@@ -329,7 +347,7 @@ func (c *comparison) chunk(a, b *nbt.Compound, p geom.ChunkPos, where string) {
 		}
 		return all
 	}
-	before, after := sections(a), sections(b)
+	before, after, due := sections(a), sections(b), marked(a)
 	for y, s := range before {
 		other := after[y]
 		for name, atLeast := range map[string]int{"block_states": 4, "biomes": 1} {
@@ -341,7 +359,7 @@ func (c *comparison) chunk(a, b *nbt.Compound, p geom.ChunkPos, where string) {
 			case ok && !nbt.Equal(had, has):
 				old := cells(had, atLeast)
 				for i, now := range cells(has, atLeast) {
-					if now != old[i] && !flows(old[i], now) {
+					if now != old[i] && !flows(old[i], now) && !(atLeast == 4 && due[y][int16(i)]) {
 						was, _, _ := strings.Cut(old[i], "[")
 						if !strings.Contains(where, "overworld") && !strings.HasPrefix(where, "world ") || p.X < 0 || p.X > 14 || p.Z < 0 || p.Z > 5 {
 							was += " outside of the museum"
