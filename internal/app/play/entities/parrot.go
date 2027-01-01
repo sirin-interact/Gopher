@@ -59,6 +59,7 @@ func parrotKind() *species {
 		nature: func() nature { return &Parrot{} },
 		act:    parrotActs,
 	}
+	k.costs[path.NearFire] = -1
 	k.roams, k.wings = flies, &wings{push: airPace, feet: true, lands: true}
 	k.uses, k.wounded, k.sound, k.moved = parrotUses, parrotHurt, parrotSounds, parrotFlown
 	k.spawns = onBlocks("minecraft:parrots_spawnable_on")
