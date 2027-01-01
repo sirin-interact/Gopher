@@ -66,8 +66,7 @@ const (
 	leanShare    = 0.25  // of the push of a cart that goes to the being
 	furnaceKeeps = 0.95
 	exitUp       = 1
-	villagerDip  = 0.1875 // blocks that they sit lower in carts than others
-	afootFor     = 59     // ticks after getting off in which no vessel takes somebody along
+	afootFor     = 59 // ticks after getting off in which no vessel takes somebody along
 	pickUpSpeed  = 0.01
 	mostShoving  = 24 // others that push a vessel in a tick, or crowds of them cost more than a tick has
 )
@@ -1006,13 +1005,8 @@ func (s *Entities) seatOf(v, rider *entity.Entity, place int) geom.Vec3 {
 			seat.Y *= float64(v.Body.Size.Height / info.Height)
 		}
 	}
-	switch x := v.Logic.(type) {
-	case *Boat:
+	if x, ok := v.Logic.(*Boat); ok {
 		seat = x.seat(v, place, isPlayer(rider))
-	case *Cart:
-		if s.Types.Info(rider.Type).Is("AbstractVillager") {
-			seat.Y -= villagerDip
-		}
 	}
 	if m, ok := v.Logic.(*Mob); ok {
 		seat = s.mountSeat(v, m, seat, place)

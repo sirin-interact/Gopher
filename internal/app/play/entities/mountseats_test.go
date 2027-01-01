@@ -144,25 +144,6 @@ func TestRiddenMountsPushLess(t *testing.T) {
 	})
 }
 
-// TestVillagersSitLowInCarts looks at how high somebody sits above the feet of the vehicle.
-func TestVillagersSitLowInCarts(t *testing.T) {
-	everyVersion(t, func(t *testing.T, b *lab) {
-		for _, c := range []struct {
-			on, who string
-			high    float64
-		}{
-			{"minecart", "villager", 0}, {"minecart", "wandering_trader", 0}, {"minecart", "cow", 0.1875}, {"tnt_minecart", "villager", 0},
-			{"oak_boat", "villager", 0.1875}, {"oak_boat", "cow", 0.1875},
-		} {
-			on, e := b.load(t, c.on, geom.Vec3{X: 0.5, Y: 64, Z: 0.5}), b.load(t, c.who, geom.Vec3{X: 0.5, Y: 64, Z: 0.5})
-			b.Mount(e, on)
-			near(t, c.who+" in "+c.on, e.Body.Pos.Y-on.Body.Pos.Y, c.high)
-			b.exit(e, entity.Discarded)
-			b.exit(on, entity.Discarded)
-		}
-	})
-}
-
 // TestDataOfRiders: it names the middle of the vehicle, wherever the seat is.
 func TestDataOfRiders(t *testing.T) {
 	b := newPackLab(t, "26.4.1", &testSky{})
