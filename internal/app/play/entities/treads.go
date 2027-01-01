@@ -70,11 +70,11 @@ func drops(e *entity.Entity) bool {
 	return false
 }
 
-// comesDown is the noise of a landing: since 26.4 one bounces on slime and beds, unless one sneaks.
+// comesDown is the noise of a landing: since 26.4 one bounces on slime, beds and shelf mushrooms, unless one sneaks.
 func (s *Entities) comesDown(r *room, e *entity.Entity) noise.Event {
 	on, _ := r.Blocks.Get(trodden(e.Body.Pos))
 	switch s.data.BlockOf(on).Class {
-	case "SlimeBlock", "BedBlock":
+	case "SlimeBlock", "BedBlock", "ShelfMushroomBlock":
 		if !e.Flag(s.known.flags, flagSneaking) && s.data.Version.Data > version263 {
 			return noise.Bounce
 		}

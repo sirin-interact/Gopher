@@ -40,10 +40,17 @@ type tread struct {
 func (s *Entities) noise(e *entity.Entity, what noise.Event) { s.noiseAt(e, what, e.Body.Pos) }
 
 func (s *Entities) noiseAt(by *entity.Entity, what noise.Event, at geom.Vec3) {
-	if s.feeling != nil {
-		if l := s.Level(by); l != nil && s.feeling.Listens(l) {
-			s.feeling.Noise(l, what, at, by, 0)
-		}
+	s.noiseIn(s.Level(by), what, at, by)
+}
+
+// noiseBy tells what somebody, or nobody, does with e.
+func (s *Entities) noiseBy(e *entity.Entity, what noise.Event, by *entity.Entity) {
+	s.noiseIn(s.Level(e), what, e.Body.Pos, by)
+}
+
+func (s *Entities) noiseIn(l *tick.Level, what noise.Event, at geom.Vec3, by *entity.Entity) {
+	if s.feeling != nil && l != nil && s.feeling.Listens(l) {
+		s.feeling.Noise(l, what, at, by, 0)
 	}
 }
 

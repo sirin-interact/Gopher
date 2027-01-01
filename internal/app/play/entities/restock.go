@@ -34,9 +34,6 @@ func saveStock(_ *Entities, x *Villager, c *nbt.Compound) {
 // fillsUp brings sold out offers back when a villager works, at most twice a day.
 func fillsUp(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 	x, l := m.Nature.(*Villager), s.Level(e)
-	if x.customer != 0 {
-		return
-	}
 	now := s.now(l, e)
 	day := now / dayLength
 	if s.env.Sky != nil {
@@ -88,6 +85,7 @@ func (s *Entities) refills(e *entity.Entity, x *Villager, missed int) {
 			x.Trader.Offers[i] = o
 		}
 	}
+	s.retells(x)
 }
 
 // Restock brings back everything that a villager has sold.

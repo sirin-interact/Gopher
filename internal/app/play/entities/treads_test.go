@@ -9,6 +9,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
@@ -134,7 +135,10 @@ func TestLandingsOnSlimeBounce(t *testing.T) {
 		for _, c := range []struct {
 			block string
 			want  noise.Event
-		}{{"stone", noise.HitGround}, {"honey_block", noise.HitGround}, {"slime_block", bounces}, {"red_bed", bounces}} {
+		}{{"stone", noise.HitGround}, {"honey_block", noise.HitGround}, {"slime_block", bounces}, {"red_bed", bounces}, {"shelf_mushroom", bounces}} {
+			if b.data.ID(blocks, key.MC(c.block)) == registry.None {
+				continue
+			}
 			b.blocks.Fill(-2, 63, -2, 2, 63, 2, c.block)
 			e, _ := b.put("cow", 0.5, 67, 0.5)
 			ground.heard = nil

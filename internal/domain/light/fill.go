@@ -26,9 +26,6 @@ func (k *Worker) put(c *world.Column, section int, l *world.Levels) {
 
 func (k *Worker) fill(c *world.Column) {
 	k.begin(world.Glow)
-	for i := range c.Sec {
-		k.put(c, i, world.Uniform(false))
-	}
 	k.collectEmitters(c)
 	k.runSpread()
 	k.finish()
@@ -44,16 +41,48 @@ func (k *Worker) fill(c *world.Column) {
 
 func (k *Worker) collectEmitters(c *world.Column) {
 	base := k.origin(c)
-	for i := 1; i < len(c.Sec)-1; i++ {
-		if !k.emitsLight(c, i) {
+	for i := range c.Sec {
+		k.put(c, i, world.Uniform(false))
+		if i == 0 || i == len(c.Sec)-1 {
 			continue
 		}
-		c.Blocks(i).Unpack(k.cells[:])
+		b := c.Blocks(i)
+		if b.Bits == 0 {
+			if level := k.rules.states[b.Single].emission(); level > 0 {
+				k.emitSection(base+place(i)<<(yShift+4), level)
+			}
+			continue
+		}
+		if !k.emitsLight(b) {
+			continue
+		}
+		b.Unpack(k.cells[:])
 		for j, v := range k.cells {
 			if r := k.rules.states[v]; r.emission() > 0 {
 				p := base + place(i)<<(yShift+4) + placeOf(j)
 				k.spread[r.emission()] = append(k.spread[r.emission()], p|allFaces|emits|shaped)
 			}
+		}
+	}
+}
+
+// emitSection starts all 4096 sources in one edit. Only the two layers
+// next to another section can light it. A stronger source there may still
+// brighten part of this section, so keep the edit open until runSpread ends.
+func (k *Worker) emitSection(bottom place, level uint8) {
+	s := k.at(bottom)
+	k.own(s)
+	if level == 15 {
+		*s.levels = *world.Uniform(true)
+	} else {
+		for j := range s.levels {
+			s.levels[j] = level * 0x11
+		}
+	}
+	if level > 1 {
+		for j := range 256 {
+			p := bottom + placeOf(j)
+			k.spread[level] = append(k.spread[level], p|toward(geom.Down)|shaped, p|15<<yShift|toward(geom.Up)|shaped)
 		}
 	}
 }
@@ -69,24 +98,36 @@ func (k *Worker) findFloor(c *world.Column) {
 		k.floor[j] = -1
 		k.above[j] = 0
 	}
-	mixed := false // the section above was not clear throughout
+	shapesAbove := false // the previous layer may have shapes
 	for i := len(c.Sec) - 2; i >= 0 && left > 0; i-- {
 		b := c.Blocks(i)
-		if r := k.rules.states[b.Single]; b.Bits == 0 && r.isClear() && r.shape() == 0 {
-			if !mixed {
+		if b.Bits == 0 {
+			r := k.rules.states[b.Single]
+			if r.isClear() && r.shape() == 0 && !shapesAbove {
 				continue
 			}
-			mixed = false
+			// Below the first layer every pair of faces is the same.
+			top := int32(i+1) << 4
+			closed := r.shape() != 0 && k.rules.blocked(r, r, geom.Down)
 			for j, above := range k.above {
-				if k.floor[j] < 0 && above.shape() != 0 && k.rules.blocked(above, r, geom.Down) {
-					k.floor[j] = int32(i+1) << 4
-					left--
+				if k.floor[j] >= 0 {
+					continue
 				}
+				switch {
+				case !r.isClear() || (r.shape()|above.shape()) != 0 && k.rules.blocked(above, r, geom.Down):
+					k.floor[j] = top
+				case closed:
+					k.floor[j] = top - 1
+				default:
+					k.above[j] = r
+					continue
+				}
+				left--
 			}
-			k.above = [256]rule{}
+			shapesAbove = r.shape() != 0
 			continue
 		}
-		mixed = true
+		shapesAbove = true
 		b.Unpack(k.cells[:])
 		for y := int32(15); y >= 0; y-- {
 			for j, v := range k.cells[y<<8 : y<<8+256] {
@@ -100,6 +141,9 @@ func (k *Worker) findFloor(c *world.Column) {
 				}
 				k.floor[j] = int32(i)<<4 + y + 1
 				left--
+			}
+			if left == 0 {
+				return
 			}
 		}
 	}
@@ -120,13 +164,21 @@ func (k *Worker) pourSky(c *world.Column) {
 			k.put(c, i, world.Uniform(bottom >= high))
 			continue
 		}
-		var l world.Levels
+		k.initial = world.Levels{}
 		for j, f := range k.floor {
 			for y := max(f-bottom, 0); y < 16; y++ {
-				l.Set(int(y)<<8|j, 15)
+				k.initial.Set(int(y)<<8|j, 15)
 			}
 		}
-		k.put(c, i, &l)
+		k.put(c, i, &k.initial)
+	}
+	if low == high {
+		if low == 0 {
+			return
+		}
+		if b := c.Blocks(int(low-1) >> 4); b.Bits == 0 && k.rules.states[b.Single].loss() == 15 {
+			return
+		}
 	}
 	base := k.origin(c)
 	for j, f := range k.floor {

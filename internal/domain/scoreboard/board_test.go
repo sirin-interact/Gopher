@@ -207,6 +207,24 @@ func TestNobodyIsInTwoTeams(t *testing.T) {
 	c.agrees(b)
 }
 
+func TestWhomTeamsPush(t *testing.T) {
+	team := func(r Relation) *Team { return &Team{Collision: r} }
+	never, others, own, always := team(Never), team(Others), team(Own), team(Always)
+	for _, c := range []struct {
+		a, b *Team
+		want bool
+	}{
+		{nil, nil, true}, {always, nil, true}, {always, always, true}, {always, team(Always), true},
+		{never, nil, false}, {never, never, false}, {never, always, false},
+		{others, others, true}, {others, nil, false}, {others, always, false}, {others, team(Others), false},
+		{own, own, false}, {own, nil, true}, {own, always, true}, {own, others, false}, {own, never, false},
+	} {
+		if Collide(c.a, c.b) != c.want || Collide(c.b, c.a) != c.want {
+			t.Errorf("%+v and %+v push each other: %v", c.a, c.b, !c.want)
+		}
+	}
+}
+
 func TestDecorate(t *testing.T) {
 	team := newTeam("red")
 	team.Prefix, team.Color = text.Plain("[R] "), 12

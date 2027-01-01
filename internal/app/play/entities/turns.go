@@ -37,8 +37,9 @@ func (x turns) Ahead(_ *tick.Tick, n, item int) {
 	}
 }
 
-func (x turns) Run(*tick.Tick) {
+func (x turns) Run(t *tick.Tick) {
 	s := x.s
+	s.frozen = t.Still
 	for i, p := range s.turn {
 		if !s.quiet[i] && alive(p.Entity) {
 			s.tickPlayer(s.roomOf(p.Entity), p)

@@ -33,6 +33,8 @@ type Wild struct {
 	Visit func(l *tick.Level, at geom.ChunkPos, done func(error))
 	// Team names the team of an entity, "" for none. It is asked while beings think, on several goroutines at once.
 	Team func(*entity.Entity) string
+	// Shove reports whether the teams of two entities let them push each other. Nil lets everybody. It is asked like Team.
+	Shove func(a, b *entity.Entity) bool
 	// Join puts a new being into the team of another one, if that has any. It is asked on the tick goroutine.
 	Join func(e, of *entity.Entity)
 }
@@ -60,6 +62,9 @@ func (s *Entities) team(e *entity.Entity) string {
 	}
 	return s.env.Team(e)
 }
+
+// shoves reports whether two entities may push each other.
+func (s *Entities) shoves(a, b *entity.Entity) bool { return s.env.Shove == nil || s.env.Shove(a, b) }
 
 // now returns the age of the world, or that of a being where nobody counts it.
 func (s *Entities) now(l *tick.Level, e *entity.Entity) int64 {

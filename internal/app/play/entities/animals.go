@@ -681,7 +681,7 @@ func (s *Entities) youngAge(e *entity.Entity) int32 {
 	switch {
 	case info.Is("Zombie"), info.Is("Piglin"), info.Is("Zoglin"):
 		return forever
-	case !info.Is("AgeableMob"), info.Class == "Parrot", info.Class == "Frog", info.Class == "CamelHusk", info.Class == "ZombieHorse" && !s.modernMounts(e):
+	case !info.Is("AgeableMob"), info.Class == "Parrot", info.Class == "Frog", info.Class == "CamelHusk", info.Class == "WanderingTrader", info.Class == "ZombieHorse" && !s.modernMounts(e):
 		return 0
 	}
 	return -childhood

@@ -165,17 +165,18 @@ func TestDimensionsHaveTheirOwnDifficulty(t *testing.T) {
 		want("after a change of the first", 0, 3)
 		all.SetDifficulty(nether, 2)
 		want("after a change of the second", 0, 2)
-		if at := (realm{r.Game}).About(nether).Spawn; at != spawn {
+		if at, _ := (realm{r.Game}).Spawn(nether); at != spawn {
 			t.Errorf("the spawn of the second is %v", at)
 		}
 		r.lands[1].apart.Spawn = geom.BlockPos{}
-		if first, second := (realm{r.Game}).About(main).Spawn, (realm{r.Game}).About(nether).Spawn; second != first {
+		first, _ := (realm{r.Game}).Spawn(main)
+		if second, _ := (realm{r.Game}).Spawn(nether); second != first {
 			t.Errorf("without one the spawn of the second is %v and not %v", second, first)
 		}
 		(Office{r.Game}).SetDifficulty(1)
 		want("after a change of all", 1, 1)
 		(spawns{r.Game}).SetWorldSpawn(nether, geom.BlockPos{X: 1}, geom.Rot{})
-		if at := (realm{r.Game}).About(main).Spawn; at.X == 1 {
+		if at, _ := (realm{r.Game}).Spawn(main); at.X == 1 {
 			t.Error("the spawn of the first has moved with that of the second")
 		}
 	})

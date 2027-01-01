@@ -149,7 +149,7 @@ func villagerFarms(rank int8) goal {
 	return goal{rank: rank, uses: walks | looks, each: true, begin: func(t *thought) bool {
 		x, s := t.villager(), t.w.s
 		f := &x.field
-		if (t.e.Age+int32(t.e.ID))%fieldLooks != 0 || !s.farms(x) || x.customer != 0 || t.panicking() || x.mood(t.e) != NoAlarm || f.rest > 0 && f.starve > 0 || t.m.Baby() || t.opened() == nil || !t.w.room.griefs {
+		if (t.e.Age+int32(t.e.ID))%fieldLooks != 0 || !s.farms(x) || x.customer != 0 || t.panicking() || x.mood(t.e) != NoAlarm || f.rest > 0 && f.starve > 0 || t.m.Baby() || t.opened() == nil {
 			return false
 		}
 		f.feeds = f.starve <= 0 && s.slotOf(t.m.bag, "minecraft:bone_meal") >= 0
@@ -160,7 +160,7 @@ func villagerFarms(rank int8) goal {
 		if f.feeds {
 			at, ok = t.plot(fieldReach, fieldUp, true)
 		}
-		if !ok && f.rest <= 0 {
+		if !ok && f.rest <= 0 && t.w.room.griefs {
 			f.feeds = false
 			at, ok = t.plot(fieldReach, fieldUp, false)
 		}
@@ -273,7 +273,7 @@ func farmerPlants(s *Entities, e *entity.Entity, _ *Mob, d *deed) {
 func farmerFeeds(s *Entities, e *entity.Entity, _ *Mob, d *deed) {
 	bag := s.Bag(e)
 	slot := s.slotOf(bag, "minecraft:bone_meal")
-	if g, ok := s.feeling.(Gardens); ok && slot >= 0 && s.tills(e) && g.Fertilize(s.Level(e), blockAt(d.at)) {
+	if g, ok := s.feeling.(Gardens); ok && slot >= 0 && g.Fertilize(s.Level(e), blockAt(d.at)) {
 		bag.Take(slot, 1)
 	}
 }

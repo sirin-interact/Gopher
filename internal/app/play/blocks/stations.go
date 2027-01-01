@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
+	"github.com/sirin-interact/gopher/internal/app/play/noise"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
@@ -159,13 +160,24 @@ func insideCauldron(l *level, p pos, s state, e being) {
 	}
 }
 
+// heardPours are the noises of a cauldron. All other changes of one are heard as those of a block.
+var heardPours = map[Pour]noise.Event{BucketEmpty: noise.FluidPlace, BottleEmpty: noise.FluidPlace, BucketFill: noise.FluidPickup, BottleFill: noise.FluidPickup}
+
 // stir changes a cauldron unless somebody objects.
 func (l *level) stir(p pos, s, next state, why Pour, by being, costs price) bool {
 	if !l.b.env.Listener.Pouring(l.place(p, s), &next, why, by) || l.get(p) != s || !costs.paid() {
 		return false
 	}
+	defer l.b.hush()()
 	if l.get(p) == s { // others have heard of what the hands had no room for
 		l.set(p, next, notify)
+	}
+	what, pours := heardPours[why]
+	if pours {
+		l.noiseAt(what, p, nil, 0) // put down to nobody
+	}
+	if !pours || why == BottleFill { // which is heard as both
+		l.noiseAt(noise.BlockChange, p, nil, next)
 	}
 	return true
 }
@@ -591,6 +603,7 @@ func useHiveWith(l *level, p pos, s state, c *Click) result {
 		return passed
 	}
 	empty := l.b.table.With(s, block.Honey, 0)
+	defer l.b.hush()()
 	switch c.Stack.Item {
 	case k.shears:
 		drops := l.rolled(p, "minecraft:harvest/beehive", c.Stack, s)
@@ -601,6 +614,7 @@ func useHiveWith(l *level, p pos, s state, c *Click) result {
 		l.set(p, empty, notify)
 		l.scatter(p, drops)
 		l.wearOut(c, 1)
+		l.noiseAt(noise.Shear, p, c.By.Body(), 0)
 	case k.bottle:
 		if !l.swapFor(c, one(k.honeyBottle)) {
 			return refused
@@ -609,6 +623,7 @@ func useHiveWith(l *level, p pos, s state, c *Click) result {
 		if !l.swap(p, s, empty, notify) { // others have heard of a bottle that found no room
 			return done
 		}
+		l.noiseAt(noise.FluidPickup, p, c.By.Body(), 0)
 	default:
 		return passed
 	}
@@ -629,6 +644,7 @@ func (l *level) combs(p pos, tool item.Stack) bool {
 	drops := l.rolled(p, "minecraft:harvest/beehive", tool, s)
 	l.tapHive(p, s)
 	l.scatter(p, drops)
+	l.noiseAt(noise.Shear, p, nil, 0)
 	return true
 }
 
