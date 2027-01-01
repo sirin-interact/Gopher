@@ -133,7 +133,7 @@ func (q *search) matches(e *entity.Entity, p Player) bool {
 	if q.single != nil && e.Dim != q.single.Dim.Key {
 		return false
 	}
-	if q.touch && !entity.Overlap(q.box, q.c.bounds(e)) {
+	if q.touch && !entity.Overlap(q.box, e.Body.Box()) {
 		return false
 	}
 	if !q.Distance.Open() && !q.Distance.Contains(math.Sqrt(q.at.Minus(e.Body.Pos).Squared())) {
@@ -141,15 +141,6 @@ func (q *search) matches(e *entity.Entity, p Player) bool {
 	}
 	return turned(q.Pitch, e.Body.Rot.Pitch) && turned(q.Yaw, e.Body.Rot.Yaw) &&
 		q.kind(e) && q.tagged(e) && q.asPlayer(p) && q.named(e, p) && q.scored(e) && q.rare(e)
-}
-
-func (c *Commands) bounds(e *entity.Entity) geom.AABB {
-	t := &c.env.Data.Entities[e.Type]
-	half, p := float64(t.Width)/2, e.Body.Pos
-	return geom.AABB{
-		Min: geom.Vec3{X: p.X - half, Y: p.Y, Z: p.Z - half},
-		Max: geom.Vec3{X: p.X + half, Y: p.Y + float64(t.Height), Z: p.Z + half},
-	}
 }
 
 func turned(b command.Bounds[float64], angle float32) bool {

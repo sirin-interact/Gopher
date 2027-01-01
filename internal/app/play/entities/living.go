@@ -41,6 +41,8 @@ type Living struct {
 	charms             *charms               // nil when no enchantment does anything by itself
 	dressed            bool                  // what it puts on from now on can be heard
 	tread              tread
+	scaled             float32 // what its scale was when it got its box, 0 for a usual one
+	fitted             uint32  // state of the attributes for which somebody has looked at that
 
 	ailments []ailment       // by id
 	listed   *entity.Entity  // its place in the list of those with effects
@@ -241,7 +243,7 @@ func (s *Entities) eye(e *entity.Entity) float32 {
 	if m := bodyOf(e); m != nil {
 		return m.eyes
 	}
-	_, eye := s.Types.Size(e.Type, e.Body.Pose, false)
+	_, eye := s.built(e, e.Body.Pose, false)
 	return eye
 }
 

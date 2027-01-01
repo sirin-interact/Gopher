@@ -379,6 +379,12 @@ func TestTeleport(t *testing.T) {
 	}
 	g.says(t, c, "tp 1 2 3", "permissions.requires.entity")
 	g.says(t, c, "tp Nobody 1 2 3", "argument.entity.notfound.player")
+
+	cow := g.spawn(0, 0, 0, 0, 0)
+	c.Run(c.ConsoleSource(false), "tp @e[type=cow] 1 2 3")
+	if !cow.Body.OnGround || bob.body.Body.OnGround {
+		t.Errorf("after the command a cow is on the ground %v, a player %v", cow.Body.OnGround, bob.body.Body.OnGround)
+	}
 }
 
 // Stacks that are given count as work, because those that do not fit end up on the ground.

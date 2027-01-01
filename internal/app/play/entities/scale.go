@@ -1,0 +1,85 @@
+package entities
+
+import (
+	"cmp"
+
+	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
+)
+
+// mostSpread is how wide and high a being may get that looks for room when it grows. Larger ones keep their feet where they are.
+const mostSpread = 4
+
+// factor returns how much larger than usual the scale attribute makes a being. Shulkers fill their block whatever it says.
+func (s *Entities) factor(e *entity.Entity) float32 {
+	l := LivingOf(e)
+	if l == nil || l.data == nil || s.known.scale == registry.None {
+		return 1
+	}
+	if class := s.data.Entities[e.Type].Class; class == "Shulker" || class == "EnderDragon" {
+		return 1
+	}
+	return float32(l.Value(s.known.scale))
+}
+
+// built returns the size and the height of the eyes that a being has in a pose.
+func (s *Entities) built(e *entity.Entity, pose uint8, baby bool) (entity.Size, float32) {
+	size, eyes := s.Types.Size(e.Type, pose, baby)
+	f := s.factor(e)
+	return entity.Size{Width: size.Width * f, Height: size.Height * f}, eyes * f
+}
+
+// misfits reports whether the scale of a being has changed since it was asked last.
+func (s *Entities) misfits(e *entity.Entity, l *Living) bool {
+	if l.fitted == l.rev {
+		return false
+	}
+	l.fitted = l.rev
+	return s.factor(e) != cmp.Or(l.scaled, 1)
+}
+
+// refit gives a being the size that its scale says.
+func (s *Entities) refit(e *entity.Entity) {
+	l := LivingOf(e)
+	l.scaled, l.fitted = s.factor(e), l.rev
+	switch x := e.Logic.(type) {
+	case *Player:
+		size, _ := s.built(e, e.Body.Pose, false)
+		edit(e, func(b *entity.Body) { b.Size = size })
+		if r := s.roomOf(e); r != nil {
+			r.ents.Moved(e)
+		}
+	case *Stand:
+		s.shape(e, x)
+	default:
+		if m := bodyOf(e); m != nil {
+			m.rest.now = false
+			was := e.Body.Size
+			s.resize(e, m)
+			s.spreads(e, m, was)
+		}
+	}
+}
+
+// spreads finds room for a being if it has grown, as close to its old middle as it can.
+func (s *Entities) spreads(e *entity.Entity, m *Mob, was entity.Size) {
+	switch m.Nature.(type) {
+	case *Slime, *SulfurCube:
+		return
+	}
+	r, now := s.roomOf(e), e.Body.Size
+	if r == nil || e.Vehicle != 0 || now.Height <= was.Height || now.Width > mostSpread || now.Height > mostSpread {
+		return
+	}
+	if at, ok := r.space.Room(e.Body.Pos, was, now, entity.Stance{}); ok {
+		edit(e, func(b *entity.Body) { b.Pos = at })
+		r.ents.Moved(e)
+	}
+}
+
+// refits is refit for a being that was alive with its logic at the beginning of the tick.
+func (s *Entities) refits(e *entity.Entity, logic any) {
+	if alive(e) && e.Logic == logic && s.roomOf(e) != nil {
+		s.refit(e)
+	}
+}

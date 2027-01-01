@@ -128,8 +128,7 @@ func gap(b geom.AABB, at geom.Vec3) float64 {
 
 func (s *Service) eyes(e *entity.Entity) geom.Vec3 {
 	at := e.Body.Pos
-	_, height := s.env.Entities().Types.Size(e.Type, e.Body.Pose, false)
-	at.Y += float64(height)
+	at.Y += float64(s.env.Entities().Eyes(e))
 	return at
 }
 

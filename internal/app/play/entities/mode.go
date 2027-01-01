@@ -253,7 +253,7 @@ func (s *Entities) stand(r *room, p *Player) {
 }
 
 func (s *Entities) fits(sp *entity.Space, p *Player, pose uint8) bool {
-	size, _ := s.Types.Size(p.Type, pose, false)
+	size, _ := s.built(p.Entity, pose, false)
 	box := entity.Grow(size.At(p.Body.Pos), -boxMargin, -boxMargin, -boxMargin)
 	return sp.Free(box, s.feet(p.Entity, &p.Living))
 }
@@ -263,7 +263,7 @@ func (s *Entities) setPose(e *entity.Entity, pose uint8) {
 		return
 	}
 	s.env.Listener.Posed(e, pose)
-	size, _ := s.Types.Size(e.Type, pose, false)
+	size, _ := s.built(e, pose, false)
 	edit(e, func(b *entity.Body) { b.Pose, b.Size = pose, size })
 	e.Set(s.known.pose, pose)
 	if r := s.roomOf(e); r != nil {
