@@ -244,3 +244,32 @@ var _ Source = (*Xoroshiro)(nil)
 var _ Source = (*WorldGen)(nil)
 var _ Positional = (*legacyPositional)(nil)
 var _ Positional = (*xoroshiroPositional)(nil)
+
+// TestPassShuffle leaves the generator where Shuffle leaves it, also for the few highest numbers, for which IntN has to draw again.
+func TestPassShuffle(t *testing.T) {
+	same := func(state uint64, n int) {
+		t.Helper()
+		a, b := &Legacy{state: state}, &Legacy{state: state}
+		Shuffle(a, make([]int, n))
+		b.PassShuffle(n)
+		if a.state != b.state {
+			t.Fatalf("%d things from the state %d: the next one is %d, want %d", n, state, b.state, a.state)
+		}
+	}
+	for seed := range uint64(200) {
+		for n := range 40 {
+			same(seed*0x9E3779B97F4A7C15&legacyMask, n)
+		}
+	}
+	// The state before another one is found with the inverse of the multiplier, by Newton's way: each round doubles the bits that are right.
+	inverse := uint64(legacyMultiplier)
+	for range 6 {
+		inverse *= 2 - legacyMultiplier*inverse
+	}
+	for n := 2; n < 40; n++ {
+		for below := range uint64(45) {
+			highest := uint64(1<<31-1-below) << 17
+			same((highest-legacyIncrement)*inverse&legacyMask, n)
+		}
+	}
+}

@@ -8,6 +8,7 @@ package random
 import (
 	"crypto/md5"
 	"encoding/binary"
+	"math"
 	"math/bits"
 )
 
@@ -443,5 +444,17 @@ func Shuffle[T any](r Source, s []T) {
 	for i := len(s); i > 1; i-- {
 		j := int(r.IntN(int32(i)))
 		s[i-1], s[j] = s[j], s[i-1]
+	}
+}
+
+// PassShuffle draws the numbers that Shuffle would draw for n things.
+func (r *Legacy) PassShuffle(n int) {
+	for i := int32(n); i > 1; i-- {
+		// One number is enough for IntN, but for the few highest ones, for which it may have to draw again.
+		before := r.state
+		if r.next(31) > math.MaxInt32-i {
+			r.state = before
+			r.IntN(i)
+		}
 	}
 }
