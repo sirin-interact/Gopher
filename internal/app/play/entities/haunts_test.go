@@ -10,6 +10,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
 // builds lets a structure of some pieces start in the chunk at -1 -1 and be known in all others around, the way saved chunks tell it.
@@ -91,6 +92,34 @@ func TestFortressHasItsOwnMonsters(t *testing.T) {
 	}
 	if slices.ContainsFunc(zombies, inside) || slices.ContainsFunc(spiders, func(e *entity.Entity) bool { return !inside(e) }) {
 		t.Error("the biome and the fortress mix their monsters")
+	}
+}
+
+// TestStructuresCountFarFromTheirStart: who is at the far end of a fortress may never come near to the chunk in which it begins.
+func TestStructuresCountFarFromTheirStart(t *testing.T) {
+	b := newWild(t, `{"spawners": {"monster": [{"type": "minecraft:zombie", "weight": 1, "minCount": 4, "maxCount": 4}]}}`, &testSky{darkness: night})
+	b.haunts = map[string]*haunt{fortress: {habitat: b.habitatOf(map[string][]spawnEntry{"monster": {{Type: "minecraft:spider", Weight: 1, MinCount: 4, MaxCount: 4}}}), parts: 1}}
+	b.builds(fortress, []int32{-16, 60, -16, -1, 70, -1}, []int32{32, 60, 32, 47, 70, 47})
+	w, start, far := b.level.Blocks.(*world.World), geom.ChunkPos{X: -1, Z: -1}, geom.ChunkPos{X: 2, Z: 2}
+	c := w.Dim.NewColumn(far)
+	c.Extra = w.Column(far).Extra
+	w.Remove(far)
+	if err := w.Add(c); err != nil {
+		t.Fatal(err)
+	}
+	biome := &b.habitats[0]
+	for _, loaded := range []bool{true, false} {
+		if !loaded {
+			w.Remove(start)
+		}
+		for _, x := range []struct {
+			at   geom.BlockPos
+			want *habitat
+		}{{geom.BlockPos{X: 40, Y: 64, Z: 40}, &b.haunts[fortress].habitat}, {geom.BlockPos{X: 40, Y: 71, Z: 40}, biome}} {
+			if b.haunted(b.rooms[0], biome, 0, x.at) != x.want {
+				t.Errorf("the wrong beings at %v, start loaded: %v", x.at, loaded)
+			}
+		}
 	}
 }
 
