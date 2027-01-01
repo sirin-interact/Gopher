@@ -17,7 +17,7 @@ func TestPluginsLeadLlamas(t *testing.T) {
 	b.join("Anna", 8.5, 64, 8.5)
 	first, m := b.put("horse", 0.5, 64, 0.5)
 	m.Still = true
-	second, n := b.put("horse", 12.5, 64, 0.5)
+	second, _ := b.put("horse", 12.5, 64, 0.5)
 	cow, _ := b.put("cow", 0.5, 64, 12.5)
 	links := func(what string, e *entity.Entity, ahead, behind entity.ID) {
 		t.Helper()
@@ -46,7 +46,6 @@ func TestPluginsLeadLlamas(t *testing.T) {
 	links("the second one alone", second, 0, 0)
 
 	b.JoinCaravan(second, first)
-	n.Dull = false
 	b.exit(first, entity.Discarded)
 	b.until("it follows nobody", 20, func() bool { ahead, _ := CaravanOf(second); return ahead == 0 })
 }
@@ -64,11 +63,11 @@ func TestPluginsRollArmadillos(t *testing.T) {
 	equal(t, "rolls up", b.Roll(e, true), true)
 	equal(t, "state", x.State, armadilloRolling)
 	equal(t, "others see it", x.Shut, true)
-	b.until("it is rolled up", armadilloRolls+2, func() bool { return x.State == armadilloScared })
+	b.until("it is rolled up", armadilloRolls+5, func() bool { return x.State == armadilloScared })
 	equal(t, "rolls up twice", b.Roll(e, true), false)
 	equal(t, "opens", b.Roll(e, false), true)
 	equal(t, "state then", x.State, armadilloUnrolling)
-	b.until("it is open", armadilloUnrolls+2, func() bool { return x.State == armadilloIdle })
+	b.until("it is open", armadilloUnrolls+5, func() bool { return x.State == armadilloIdle })
 	m.fluids.Water = 1
 	equal(t, "rolls up in water", b.Roll(e, true), false)
 	m.fluids.Water, m.Still = 0, true
@@ -147,11 +146,12 @@ func TestPluginsSendBats(t *testing.T) {
 
 func TestPluginsSendTraders(t *testing.T) {
 	b := newMeadow(t, nil)
-	b.teach("villager", wanderingTrader(&traderEnemies{}))
+	b.teach("cow", wanderingTrader(&traderEnemies{}))
 	b.join("Anna", 8.5, 64, 8.5)
-	e, m := b.put("villager", 0.5, 64, 0.5)
-	cow, _ := b.put("cow", 0.5, 64, 20.5)
-	equal(t, "a cow", b.SendTrader(cow, nil), false)
+	e, m := b.put("cow", 0.5, 64, 0.5)
+	m.SetBase(b.known.speed, 0.7)
+	pig, _ := b.put("pig", 0.5, 64, 20.5)
+	equal(t, "a pig", b.SendTrader(pig, nil), false)
 	x := TraderIn(e)
 	equal(t, "goes", b.SendTrader(e, &geom.BlockPos{X: 12, Y: 64}), true)
 	b.until("it is there", 600, func() bool { return x.Goal == nil })

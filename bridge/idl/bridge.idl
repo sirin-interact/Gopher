@@ -91,6 +91,9 @@ enum Cauldron : u8 { bucketFill, bucketEmpty, bottleFill, bottleEmpty, bannerWas
 // block state.
 // Data for world.spawn and world.make are such fields. With varied (1) the entity gets the equipment and the look of one that appears by itself. With 2 its
 // chunk is not there yet, so its biome does not matter.
+// Animals that a rod steers have boost ({lasts, over} in ticks, of which one can be set), bats flight (the block that they fly to), wandering traders wanders (the
+// one that they walk to) and drinks ({potion, milk}), and fish school ({leader, mates, most}). The orders joinCaravan and joinSchool of entity.order take the
+// number of the animal to follow, -1 for none, and roll 1 to roll an armadillo up and 0 to open it.
 // Guests are players whose client is still being configured. They have numbers of their own below -1. Where somebody is called who,
 // a number may stand for a guest or for a player in the game.
 // Fields of world.get and world.set: difficulty and gameTime (numbers), hardcore, pvp, autoSave, rain, thunder (0 or 1), rainTicks, thunderTicks,

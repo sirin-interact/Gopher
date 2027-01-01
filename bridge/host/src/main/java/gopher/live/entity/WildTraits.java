@@ -7,9 +7,11 @@ import gopher.live.boss.WorldFights;
 import gopher.live.world.HostWorld;
 import gopher.value.nbt.Compound;
 import gopher.value.nbt.Nbt;
+import io.papermc.paper.entity.SchoolableFish;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import org.bukkit.EntityEffect;
 import org.bukkit.Location;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.Raid;
@@ -21,6 +23,7 @@ import org.bukkit.entity.AnimalTamer;
 import org.bukkit.entity.CopperGolem;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Panda;
+import org.bukkit.entity.ZombieVillager;
 
 /** What only few kinds of animals and monsters have, as the game saves it. */
 public final class WildTraits {
@@ -260,10 +263,113 @@ public final class WildTraits {
         }
     }
 
+    public static final class OfArmadillo {
+        private static final String ROLL = "roll";
+
+        private OfArmadillo() {}
+
+        public static void rollUp(HostEntity self) {
+            self.order(ROLL, 1);
+        }
+
+        public static void rollOut(HostEntity self) {
+            self.order(ROLL, 0);
+        }
+    }
+
+    /** Fish that swim together. */
+    public static final class OfSchool {
+        private static final String JOIN = "joinSchool";
+
+        private OfSchool() {}
+
+        private static int school(HostEntity self, String what, int nothing) {
+            return self.field("school") instanceof Compound school ? school.integer(what, nothing) : nothing;
+        }
+
+        public static void startFollowing(HostEntity self, SchoolableFish leader) {
+            self.order(JOIN, leader.getEntityId());
+        }
+
+        public static void stopFollowing(HostEntity self) {
+            self.order(JOIN, Entities.NOBODY);
+        }
+
+        public static int getSchoolSize(HostEntity self) {
+            return school(self, "mates", 0);
+        }
+
+        public static int getMaxSchoolSize(HostEntity self) {
+            return school(self, "most", 0);
+        }
+
+        public static SchoolableFish getSchoolLeader(HostEntity self) {
+            return Live.entities().byId(school(self, "leader", Entities.NOBODY)) instanceof SchoolableFish fish ? fish : null;
+        }
+    }
+
+    public static final class OfBat {
+        private static final String FLIGHT = "flight";
+
+        private OfBat() {}
+
+        public static Location getTargetLocation(HostEntity self) {
+            return place(self, FLIGHT);
+        }
+
+        public static void setTargetLocation(HostEntity self, Location at) {
+            place(self, FLIGHT, at);
+        }
+    }
+
+    public static final class OfWanderer {
+        private static final String WANDERS = "wanders";
+        private static final String DRINKS = "drinks";
+        private static final String POTION = "potion";
+        private static final String MILK = "milk";
+
+        private OfWanderer() {}
+
+        public static Location getWanderingTowards(HostEntity self) {
+            return place(self, WANDERS);
+        }
+
+        public static void setWanderingTowards(HostEntity self, Location at) {
+            place(self, WANDERS, at);
+        }
+
+        private static boolean drinks(HostEntity self, String what) {
+            return !(self.field(DRINKS) instanceof Compound drinks) || drinks.flag(what, true);
+        }
+
+        public static boolean canDrinkPotion(HostEntity self) {
+            return drinks(self, POTION);
+        }
+
+        public static void setCanDrinkPotion(HostEntity self, boolean drinks) {
+            self.field(DRINKS, Compound.of(POTION, Nbt.flag(drinks)));
+        }
+
+        public static boolean canDrinkMilk(HostEntity self) {
+            return drinks(self, MILK);
+        }
+
+        public static void setCanDrinkMilk(HostEntity self, boolean drinks) {
+            self.field(DRINKS, Compound.of(MILK, Nbt.flag(drinks)));
+        }
+    }
+
     public static final class OfDeadVillager {
         private static final String HEALER = "ConversionPlayer";
 
         private OfDeadVillager() {}
+
+        public static void setConversionTime(HostEntity self, int ticks, boolean heard) {
+            ((ZombieVillager) self).setConversionTime(ticks);
+            if (heard) {
+                self.playEffect(EntityEffect.ZOMBIE_TRANSFORM);
+            }
+        }
 
         public static OfflinePlayer getConversionPlayer(HostEntity self) {
             return player(self.field(HEALER));

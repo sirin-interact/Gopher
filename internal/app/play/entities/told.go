@@ -38,7 +38,9 @@ func (s *Entities) JoinCaravan(e, o *entity.Entity) bool {
 			z.ahead, z.bidden = 0, false
 		}
 	}
-	x.ahead, llamaIn(o).behind = o.ID, e.ID
+	if x.ahead, llamaIn(o).behind = o.ID, e.ID; r.follower(e, x) == nil {
+		x.behind = 0
+	}
 	return true
 }
 
