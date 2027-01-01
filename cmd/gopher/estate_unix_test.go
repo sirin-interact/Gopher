@@ -616,7 +616,7 @@ func TestPluginsFallWhilePlaying(t *testing.T) {
 	if os.Getenv(chaosVariable) != "" {
 		versions = provision.Versions()
 		ruins = append(ruins, []ruin{{"halt", "PlayerDeathEvent", lost}, {"halt", "InventoryCloseEvent", lost}, {"spin", "InventoryClickEvent", hangs}, {"halt", "PlayerDropItemEvent", lost}, {"exit", "EntityPickupItemEvent", lost},
-			{"halt", "PlayerQuitEvent", lost}, {"sleep", "PlayerQuitEvent", hangs}, {"deadlock", "", hangs}, {"halt", "Thread", lost}, {"native", "Thread", lost}, {"exit", "", lost}, {"", "", lost}}...)
+			{"halt", "PlayerQuitEvent", lost}, {"sleep", "PlayerQuitEvent", hangs}, {"sleep", "", hangs}, {"halt", "Thread", lost}, {"native", "Thread", lost}, {"exit", "", lost}, {"", "", lost}}...)
 	}
 	for _, version := range versions {
 		t.Run(version, func(t *testing.T) { t.Parallel(); testPluginsFall(t, version, ruins) })

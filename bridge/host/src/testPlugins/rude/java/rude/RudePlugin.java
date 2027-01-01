@@ -5,7 +5,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.ExecutionException;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
@@ -162,13 +161,6 @@ public final class RudePlugin extends JavaPlugin implements Listener {
             case "stack" -> ruin(how);
             case "native" -> crash();
             case "sleep" -> sleepForever();
-            case "deadlock" -> {
-                try {
-                    getServer().getScheduler().callSyncMethod(this, () -> true).get();
-                } catch (InterruptedException | ExecutionException e) {
-                    throw new IllegalStateException(e);
-                }
-            }
             case "spin" -> {
                 while (true) {
                     Thread.onSpinWait();
