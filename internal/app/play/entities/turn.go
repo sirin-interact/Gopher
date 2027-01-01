@@ -58,6 +58,7 @@ func (s *Entities) turnInto(e *entity.Entity, m *Mob, kind registry.ID, why Reas
 	}
 	vehicle, riders, held := r.ents.ByID(e.Vehicle), e.Riders, s.holdings(e, m)
 	s.unpacks(e)
+	clear(m.Gear[:]) // or somebody who hears that it goes takes off what the other one wears already
 	s.exitAs(e, entity.Discarded, Transformed)
 	s.moveIn(to)
 	s.enter(to, r.Level)
