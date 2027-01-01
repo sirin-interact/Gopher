@@ -5,12 +5,29 @@ import gopher.live.Live;
 import gopher.live.world.OldData;
 import gopher.value.data.Potions;
 import org.bukkit.Bukkit;
+import org.bukkit.Material;
+import org.bukkit.block.data.BlockData;
 import org.bukkit.entity.AreaEffectCloud;
 import org.bukkit.entity.Arrow;
 import org.bukkit.entity.Boat;
+import org.bukkit.entity.Bogged;
+import org.bukkit.entity.Camel;
+import org.bukkit.entity.Donkey;
 import org.bukkit.entity.Enderman;
+import org.bukkit.entity.Evoker;
+import org.bukkit.entity.Horse;
 import org.bukkit.entity.LivingEntity;
+import org.bukkit.entity.Llama;
+import org.bukkit.entity.Minecart;
+import org.bukkit.entity.Mule;
 import org.bukkit.entity.Ocelot;
+import org.bukkit.entity.Parched;
+import org.bukkit.entity.Skeleton;
+import org.bukkit.entity.SkeletonHorse;
+import org.bukkit.entity.Spellcaster;
+import org.bukkit.entity.Stray;
+import org.bukkit.entity.WitherSkeleton;
+import org.bukkit.entity.ZombieHorse;
 import org.bukkit.material.MaterialData;
 import org.bukkit.potion.PotionData;
 
@@ -97,6 +114,65 @@ public final class FormerTraits {
             if (type != getBoatType(self)) {
                 throw anotherKind(self);
             }
+        }
+    }
+
+    public static final class OfHorse {
+        private OfHorse() {}
+
+        public static Horse.Variant getVariant(HostEntity self) {
+            return switch (self) {
+                case Donkey donkey -> Horse.Variant.DONKEY;
+                case Mule mule -> Horse.Variant.MULE;
+                case ZombieHorse zombie -> Horse.Variant.UNDEAD_HORSE;
+                case SkeletonHorse skeleton -> Horse.Variant.SKELETON_HORSE;
+                case Llama llama -> Horse.Variant.LLAMA;
+                case Camel camel -> Horse.Variant.CAMEL;
+                default -> Horse.Variant.HORSE;
+            };
+        }
+    }
+
+    public static final class OfSkeleton {
+        private OfSkeleton() {}
+
+        /** Kinds that are newer than this method have no name here. */
+        public static Skeleton.SkeletonType getSkeletonType(HostEntity self) {
+            return switch (self) {
+                case Skeleton usual -> Skeleton.SkeletonType.NORMAL;
+                case WitherSkeleton wither -> Skeleton.SkeletonType.WITHER;
+                case Stray stray -> Skeleton.SkeletonType.STRAY;
+                case Bogged bogged -> Skeleton.SkeletonType.BOGGED;
+                case Parched parched -> Skeleton.SkeletonType.PARCHED;
+                default -> throw anotherKind(self);
+            };
+        }
+    }
+
+    /** Both lists of spells have the same order. */
+    public static final class OfEvoker {
+        private OfEvoker() {}
+
+        public static Evoker.Spell getCurrentSpell(HostEntity self) {
+            return Evoker.Spell.values()[((Spellcaster) self).getSpell().ordinal()];
+        }
+
+        public static void setCurrentSpell(HostEntity self, Evoker.Spell spell) {
+            ((Spellcaster) self).setSpell(Spellcaster.Spell.values()[spell == null ? 0 : spell.ordinal()]);
+        }
+    }
+
+    public static final class OfMinecart {
+        private OfMinecart() {}
+
+        public static MaterialData getDisplayBlock(HostEntity self) {
+            BlockData block = ((Minecart) self).getDisplayBlockData();
+            return OldData.dataOf(block == null ? Material.AIR.createBlockData() : block);
+        }
+
+        public static void setDisplayBlock(HostEntity self, MaterialData block) {
+            ((Minecart) self).setDisplayBlockData(
+                    block == null ? null : Bukkit.getUnsafe().fromLegacy(block.getItemType(), block.getData()));
         }
     }
 

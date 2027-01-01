@@ -26,6 +26,7 @@ AreaEffectCloud RadiusOnUse RadiusOnUse number
 AreaEffectCloud RadiusPerTick RadiusPerTick number
 AreaEffectCloud ReapplicationDelay ReapplicationDelay number
 AreaEffectCloud WaitTime WaitTime number
+Armadillo State ARMADILLO_STATE enum
 ArmorStand Arms DATA_CLIENT_FLAGS bit 4
 ArmorStand BasePlate DATA_CLIENT_FLAGS unset 8
 ArmorStand Marker DATA_CLIENT_FLAGS bit 16

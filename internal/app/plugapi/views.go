@@ -22,6 +22,9 @@ var views = map[string]view{
 	"client":   {get: (*API).clientView},
 	"keys":     {get: keysView},
 	"stuckIn":  {get: stuckView},
+	"pushed":   {get: pushedView},
+	"afloat":   {get: afloatView},
+	"caravan":  {get: (*API).caravanView},
 	"hunger":   {hungerView, setHunger},
 	"dread":    {dreadView, setDread},
 	"orbPause": {orbView, setOrb},
@@ -153,6 +156,33 @@ func stuckView(_ *API, e *entity.Entity) any {
 		return []int32{at.X, at.Y, at.Z}
 	}
 	return nil
+}
+
+// pushedView is what a piston does to an entity if it does not move it.
+func pushedView(_ *API, e *entity.Entity) any {
+	h, hangs := e.Logic.(*entities.Hanging)
+	switch {
+	case e.Body.Size == (entity.Size{}), hangs && h.Fixed:
+		return "IGNORE"
+	case e.Body.Hold != nil:
+		return "BREAK"
+	}
+	return nil
+}
+
+func afloatView(_ *API, e *entity.Entity) any {
+	if status := entities.StatusOf(e); status != "" {
+		return status
+	}
+	return nil
+}
+
+func (a *API) caravanView(e *entity.Entity) any {
+	ahead, behind := entities.CaravanOf(e)
+	if ahead == 0 && behind == 0 {
+		return nil
+	}
+	return nbt.NewCompound().Put("ahead", idOf(a.find(ahead))).Put("behind", idOf(a.find(behind)))
 }
 
 func hungerView(_ *API, e *entity.Entity) any {

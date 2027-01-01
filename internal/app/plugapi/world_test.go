@@ -18,7 +18,9 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/chunks"
 	"github.com/sirin-interact/gopher/internal/app/cmds"
 	"github.com/sirin-interact/gopher/internal/app/event"
+	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/publish/publishtest"
+	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
@@ -982,4 +984,68 @@ func TestBlockEdit(t *testing.T) {
 			t.Errorf("fit: %d, %v", s, err)
 		}
 	})
+}
+
+// TestFluids asks for a spring with lower water beside it.
+func TestFluids(t *testing.T) {
+	r := newRig(t)
+	r.do(func() {
+		core := r.api.Core()
+		for x, state := range map[int32]registry.State{3: r.state("minecraft:water"), 4: r.state("minecraft:water") + 2} {
+			if _, err := core.BlockSet(0, geom.BlockPos{X: x, Y: 5, Z: 3}, state, false); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for field, want := range map[string]struct {
+			kind   string
+			level  int32
+			source bool
+			height float64
+			east   float64 // in its flow
+		}{
+			"fluid:3,5,3":   {"minecraft:water", 8, true, 8. / 9, 1},
+			"fluid:4,5,3":   {"minecraft:water", 6, false, 6. / 9, 1},
+			"fluid:3,6,3":   {"minecraft:empty", 0, false, 0, 0},
+			"fluid:3,5,3,0": {"minecraft:empty", 0, false, 0, 0},
+		} {
+			v, err := core.WorldGet(0, field)
+			if err != nil {
+				t.Errorf("%s: %v", field, err)
+				continue
+			}
+			c := v.(*nbt.Compound)
+			kind, _ := c.String("type")
+			level, _ := c.Int32("level")
+			source, _ := c.Bool("source")
+			height, _ := c.Float64("height")
+			flow, _ := c.List("flow")
+			east, _ := nbt.AsFloat64(flow.Items[0])
+			if kind != want.kind || level != want.level || source != want.source || math.Abs(height-want.height) > 1e-6 || math.Abs(east-want.east) > 1e-6 {
+				t.Errorf("%s is %s, want %+v", field, nbt.Format(c), want)
+			}
+		}
+		for _, field := range []string{"fluid:3,5", "fluid:3,5,3,9999", "fluid:"} {
+			if v, err := core.WorldGet(0, field); err != nil || v.(*nbt.Compound).Len() != 0 {
+				t.Errorf("%s is %v, %v", field, v, err)
+			}
+		}
+	})
+}
+
+// TestWhatPistonsDo goes by the body of an entity.
+func TestWhatPistonsDo(t *testing.T) {
+	body := entity.Body{Size: entity.Size{Width: 1, Height: 1}}
+	hung := body
+	hung.Hold = &entity.Hold{}
+	for what, x := range map[string]struct {
+		e    *entity.Entity
+		want any
+	}{
+		"a usual one": {&entity.Entity{Body: body}, nil}, "one without a body": {&entity.Entity{}, "IGNORE"},
+		"a painting": {&entity.Entity{Body: hung, Logic: &entities.Hanging{}}, "BREAK"}, "a fixed frame": {&entity.Entity{Body: hung, Logic: &entities.Hanging{Fixed: true}}, "IGNORE"},
+	} {
+		if got := pushedView(nil, x.e); got != x.want {
+			t.Errorf("a piston and %s: %v, want %v", what, got, x.want)
+		}
+	}
 }
