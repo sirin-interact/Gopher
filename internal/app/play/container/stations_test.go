@@ -1,6 +1,7 @@
 package container
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/in"
@@ -684,6 +685,46 @@ func TestLoom(t *testing.T) {
 		p.put(0, p.with(p.of("white_banner", 1), p.c.Types.BannerPatterns, odd))
 		p.Sync()
 		p.expect("layers that cannot be read", 3, item.Stack{})
+	}
+}
+
+// What windows tell about choices when they open, and when something is put in.
+func TestNumbersOfNewWindows(t *testing.T) {
+	none := []int16{0, 0, 0, 0, -1, -1, -1, -1, -1, -1}
+	for _, x := range []struct {
+		what, puts  string
+		opens       func(p *tester) *Window
+		first, then []int16
+		counts      int32
+	}{
+		{"stonecutter", "stone", func(p *tester) *Window { return p.Stonecutter(Station{}) }, []int16{0}, []int16{-1}, -1},
+		{"loom", "white_banner", func(p *tester) *Window { return p.Loom(Station{}) }, []int16{0}, []int16{-1}, -1},
+		{"enchanting table", "coal", func(p *tester) *Window { return p.EnchantingTable(Station{}, func() int32 { return 0 }) }, none, nil, 0},
+	} {
+		p := newTest(t)
+		told := func() (list []int16) {
+			for _, m := range p.sent {
+				if m, ok := m.(*out.ContainerProperty); ok {
+					list = append(list, m.Value)
+				}
+			}
+			p.sent = nil
+			return list
+		}
+		p.open(x.opens(p))
+		p.Sync()
+		if got := told(); !slices.Equal(got, x.first) {
+			t.Errorf("%s opens with %v, want %v", x.what, got, x.first)
+		}
+		if got := p.Window().Numbers()[0]; got != x.counts {
+			t.Errorf("plugins see %d in a new %s, want %d", got, x.what, x.counts)
+		}
+		p.put(0, p.of(x.puts, 1))
+		p.Sync()
+		p.Sync()
+		if got := told(); !slices.Equal(got, x.then) {
+			t.Errorf("%s with %s tells %v, want %v", x.what, x.puts, got, x.then)
+		}
 	}
 }
 

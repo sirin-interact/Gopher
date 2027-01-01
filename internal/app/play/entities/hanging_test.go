@@ -628,6 +628,22 @@ func TestPistonsPushFramesOff(t *testing.T) {
 	equal(t, "left", b.dropped()["minecraft:item_frame"], 1)
 }
 
+// Measured: neither pistons nor the lids of shulker boxes move these.
+func TestSomeStayWhenPushed(t *testing.T) {
+	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
+		p, _ := b.join("Anna", 0.5, 64, 0.5)
+		equal(t, "a player stays", b.Dislodge(p.Entity), false)
+		p.Mode = Spectator
+		equal(t, "a spectator stays", b.Dislodge(p.Entity), true)
+		for kind, stays := range map[string]bool{"area_effect_cloud": true, "interaction": true, "ominous_item_spawner": true, "end_crystal": false, "minecart": false, "pig": false} {
+			e := b.load(t, kind, geom.Vec3{X: 4.5, Y: 64, Z: 0.5})
+			equal(t, kind+" stays", b.Dislodge(e), stays)
+			equal(t, kind+" is there", alive(e), true)
+			b.exit(e, entity.Discarded)
+		}
+	})
+}
+
 func TestDispensersPutUpStands(t *testing.T) {
 	b, _, _ := newGallery(t)
 	if _, ok := b.Dispense("place_armor_stand", Dispenser{Level: b.level, At: geom.BlockPos{X: 0, Y: 64, Z: 5}, Way: geom.South, Item: b.stack("armor_stand", 3)}); !ok {

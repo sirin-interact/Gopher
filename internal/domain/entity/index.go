@@ -18,6 +18,7 @@ type Index struct {
 	// Common is a type of which there may be a crowd, so that Others does not even look at them. It has to be set before the first Add.
 	Common registry.ID
 	Solid  []geom.AABB // beings that nothing gets through
+	Lids   []geom.AABB // of open shulker boxes, which nothing gets through either
 
 	// Firm are the types that are in the way of others like blocks, and everything is in the way of the Blunt ones, both as far as
 	// Stops agrees. by is nil for nobody in particular. Like Common they have to be set before the first Add.
@@ -557,9 +558,11 @@ const mostInside = 24
 
 // obstacles calls visit with the box of everything in area that is in the way of by, until visit returns false.
 func (x *Index) obstacles(area geom.AABB, by *Entity, visit func(geom.AABB) bool) {
-	for _, b := range x.Solid {
-		if collide(area, b) && !visit(b) {
-			return
+	for _, list := range [...][]geom.AABB{x.Solid, x.Lids} {
+		for _, b := range list {
+			if collide(area, b) && !visit(b) {
+				return
+			}
 		}
 	}
 	if by != nil && x.Blunt.has(by.Type) {

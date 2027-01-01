@@ -69,24 +69,7 @@ func (l *level) gape(p pos, s state) {
 }
 
 // lidRoom is the half of the block at a place that a lid opening that way needs.
-func lidRoom(at pos, way face) geom.AABB {
-	room := block.Cube
-	switch way {
-	case geom.Down:
-		room.Min.Y = 0.5
-	case geom.Up:
-		room.Max.Y = 0.5
-	case geom.North:
-		room.Min.Z = 0.5
-	case geom.South:
-		room.Max.Z = 0.5
-	case geom.West:
-		room.Min.X = 0.5
-	case geom.East:
-		room.Max.X = 0.5
-	}
-	return block.Placed(room, at)
-}
+func lidRoom(at pos, way face) geom.AABB { return lidPart(at, way, 0, lidHeight) }
 
 // keepContent leaves everything in a shulker box, because the item that drops carries it.
 func keepContent(*level, pos, state, blockEntity) {}

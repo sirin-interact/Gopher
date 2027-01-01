@@ -234,6 +234,48 @@ func TestStuckArrows(t *testing.T) {
 	}
 }
 
+// Measured: a stuck arrow that somebody moves waits for a tick and falls, if nothing is beside its new place.
+func TestMovedArrowsComeLoose(t *testing.T) {
+	for _, kind := range []string{"arrow", "trident"} {
+		b := newMeadow(t, nil)
+		e := b.Shoot(b.level, Shot{Kind: b.Types.ID(key.MC(kind)), At: geom.Vec3{X: 0.5, Y: 66, Z: 0.5}, Way: geom.Vec3{Y: -1}, Force: 1})
+		x := e.Logic.(*Projectile)
+		b.until("it is stuck", 20, func() bool { return x.stuck })
+		b.pass(2)
+		floor := e.Body.Pos.Y
+		b.Move(e, Place{Level: b.level, Pos: plus(e.Body.Pos, geom.Vec3{X: 2})})
+		b.pass(20)
+		equal(t, "aside it stays", x.stuck && e.Body.Pos.Y == floor, true)
+		b.Move(e, Place{Level: b.level, Pos: plus(e.Body.Pos, geom.Vec3{Y: 3})})
+		for i, want := range []float64{3, 3, 2.95, 2.8505, 2.702} {
+			b.pass(1)
+			near(t, fmt.Sprint("height after ", i+1), math.Round((e.Body.Pos.Y-floor)*1e4)/1e4, want)
+		}
+		b.until("it is down", 40, func() bool { return x.stuck })
+		near(t, "where it was", e.Body.Pos.Y, floor)
+		b.pass(2)
+		b.blocks.Put(2, 63, 0, "air")
+		b.pass(2)
+		equal(t, "without the block it waits for a tick, too", !x.stuck && e.Body.Pos.Y == floor, true)
+		b.pass(1)
+		equal(t, "and falls", e.Body.Pos.Y < floor, true)
+		b.blocks.Put(2, 63, 0, "stone")
+		b.until("it sticks again", 5, func() bool { return x.stuck })
+		lid := geom.AABB{Min: geom.Vec3{X: 2, Y: 64, Z: 0}, Max: geom.Vec3{X: 3, Y: 64.5, Z: 1}}
+		r := b.roomOf(e)
+		r.ents.Lids = []geom.AABB{lid}
+		b.Move(e, Place{Level: b.level, Pos: geom.Vec3{X: 2.5, Y: 64.52, Z: 0.5}})
+		b.pass(20)
+		equal(t, "on a lid", x.stuck && e.Body.Pos.Y == 64.52, true)
+		b.Move(e, Place{Level: b.level, Pos: geom.Vec3{X: 2.5, Y: 65, Z: 0.5}})
+		b.pass(20)
+		equal(t, "falls into a lid", x.stuck && e.Body.Pos.Y > floor && e.Body.Pos.Y < 64.5, true)
+		r.ents.Lids = nil
+		b.pass(20)
+		near(t, "when the box is shut", e.Body.Pos.Y, floor)
+	}
+}
+
 func TestThrownThings(t *testing.T) {
 	b := newMeadow(t, nil)
 	p, _ := b.join("Anna", 0.5, 64, 0.5)
