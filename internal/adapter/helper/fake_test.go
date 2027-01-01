@@ -131,6 +131,13 @@ func pretend(port string) error {
 				os.Exit(3)
 			}
 			answer(id, answered, "at last")
+		case "full":
+			if f, err := os.OpenFile(rest, os.O_CREATE|os.O_EXCL, 0o600); err == nil {
+				_ = f.Close()
+				fmt.Println("Terminating due to java.lang.OutOfMemoryError: Java heap space")
+				os.Exit(3)
+			}
+			answer(id, answered, strings.Join(os.Args[1:], " "))
 		case "heavy":
 			n := heavy.Add(1)
 			if n == 1 && !overwhelmed { // the first process takes on all of them, however late some of them come
@@ -299,6 +306,26 @@ func TestLackOfMemoryHoldsUpNobodyForLong(t *testing.T) {
 	group.Wait()
 	if starts.Load() != 2 || most.Load() < 2 {
 		t.Errorf("%d processes, and %d at once in the last one", starts.Load(), most.Load())
+	}
+}
+
+// TestLackOfMemoryMakesTheNextStartCareful has less land made at once after each end for lack of memory, until nobody needed the JVM for a while
+// or one has lasted long.
+func TestLackOfMemoryMakesTheNextStartCareful(t *testing.T) {
+	h, starts := pretended(t, nil)
+	dir := t.TempDir()
+	for i, want := range []string{"75", "50", "25", "25", "75", "50"} {
+		if i == 4 {
+			h.session.since = h.session.since.Add(-2 * calm)
+		}
+		arguments, err := order(t, h, fmt.Sprintf("full %s/%d", dir, i))
+		if err != nil || !strings.Contains(arguments, "-Dgopher.land.percent="+want+" ") {
+			t.Errorf("after %d ends it gets %q, %v, not %s percent", i+1, arguments, err, want)
+		}
+	}
+	h.rest()
+	if arguments, err := order(t, h, "full "+dir+"/0"); err != nil || strings.Contains(arguments, "percent") || starts.Load() != 8 {
+		t.Errorf("after a rest it gets %q, %v, in process %d", arguments, err, starts.Load())
 	}
 }
 
