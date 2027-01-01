@@ -2,9 +2,10 @@ package feature
 
 // Measured with src/measure/sculk.py to sculk76.py of the oracle; the whole rule in Python is in sculklib.py. The same block by block: 5,000
 // patches with the values of the data changed one by one, on flat ground, in ground full of holes, in a slit and in land made of sculk, and
-// 9,216 tries of the game's own patches in real land. What bricks, stairs, slabs and chests do comes from jig50.py to jig57.py: seven worlds
-// of such blocks, and the ancient cities.
-// not measured: growth_rounds, which no file of the game uses.
+// 9,216 tries of the game's own patches in real land. What blocks do that are neither whole nor air was measured twice: olk_soft.py and
+// olk_half.py with 3,072 patches among 70 kinds of them and the land of 26.3, where sculk meets the lichen of chunks that were done before, and
+// jig50.py to jig57.py with seven worlds of bricks, stairs, slabs and chests, and the ancient cities.
+// not measured: growth_rounds, which no file of the game uses, and whether something can grow where grass or lichen stands on a block of sculk.
 
 import (
 	"fmt"
@@ -29,7 +30,6 @@ type sculkPatch struct {
 	shut                        []veinSides // by state, the directions in which nothing comes past its side
 	grown                       *Set        // what keeps more from growing around it
 	lures                       *Set        // what a charge goes to, which are not all blocks that it can turn
-	whole                       *Set        // what fills its whole place, beside which a patch can begin
 }
 
 // veinSides are the sides of a place that a vein clings to, one bit for each geom.Face.
@@ -40,7 +40,8 @@ const (
 	allSculkSides veinSides = 1<<6 - 1
 	sculkItself   veinSides = 1 << 6 // in clings: a block of sculk
 	sculkTurns    veinSides = 1 << 7 // in clings: what can become sculk
-	sculkOpen     veinSides = 1 << 6 // in bears: a vein can be here, which also holds where one is
+	sculkOpen     veinSides = 1 << 6 // in bears: a vein can be here, which also holds where one is and for what gives way to blocks
+	sculkWhole    veinSides = 1 << 7 // in bears: one cannot walk through any part of it, so that a patch may begin beside it
 )
 
 // sideSteps are the ways to the sides by geom.Face.
@@ -104,7 +105,6 @@ func (b *Book) sculkPatch(o *object) (Feature, error) {
 		return nil, o.err
 	}
 	s.grown, s.lures = grown, lures
-	s.whole = b.Where(func(s *registry.StateInfo) bool { return s.Flags&registry.FullCollision != 0 })
 	s.clings, s.bears, s.shut = make([]veinSides, len(b.Data.States)), make([]veinSides, len(b.Data.States)), make([]veinSides, len(b.Data.States))
 	for wet, in := range [2]string{"false", "true"} {
 		s.vein[wet] = make([]State, 1<<6)
@@ -115,6 +115,10 @@ func (b *Book) sculkPatch(o *object) (Feature, error) {
 			}
 			s.vein[wet][sides], s.clings[v] = v, sides
 		}
+	}
+	var holds [6]*Set
+	for side := range holds {
+		holds[side] = b.holdsGrowth(geom.Face(side))
 	}
 	for i := range s.clings {
 		at := State(i)
@@ -127,13 +131,18 @@ func (b *Book) sculkPatch(o *object) (Feature, error) {
 		for side := range geom.Face(6) {
 			if b.Table.Sturdy(registry.State(i), block.Opposite(side), block.Full) {
 				s.shut[i] |= 1 << side
-				if !bare.Has(at) {
-					s.bears[i] |= 1 << side
-				}
+			}
+			if !bare.Has(at) && holds[side].Has(at) {
+				s.bears[i] |= 1 << side
 			}
 		}
-		if s.clings[i]&allSculkSides != 0 || at == s.water || b.IsAir(at) {
+		l := b.Fluid(at)
+		soft := b.Is(at, registry.Replaceable) && (l.Amount == 0 || l.Source && l.Fluid == b.Fluid(s.water).Fluid)
+		if s.clings[i]&allSculkSides != 0 || soft {
 			s.bears[i] |= sculkOpen
+		}
+		if b.Is(at, registry.FullCollision) {
+			s.bears[i] |= sculkWhole
 		}
 	}
 	return s, o.end()
@@ -155,13 +164,8 @@ type sculkCharge struct {
 }
 
 func (s *sculkPatch) Place(a *Area, r random.Source, x, y, z int32) bool {
-	if s.clings[a.Get(x, y, z)]&sculkItself == 0 {
-		if !s.open(a, x, y, z) {
-			return false
-		}
-		if !s.turns(a, x, y, z, allSculkSides) && !s.besideSculk(a, x, y, z) && !s.besideWhole(a, x, y, z) {
-			return false
-		}
+	if !s.begins(a, x, y, z) {
+		return false
 	}
 	for range s.rounds {
 		l := a.charges[:0]
@@ -183,6 +187,22 @@ func (s *sculkPatch) Place(a *Area, r random.Source, x, y, z int32) bool {
 		}
 	}
 	return true
+}
+
+// begins reports whether a patch can start at a place: in sculk, or in air, still water or a vein with a whole block beside it.
+func (s *sculkPatch) begins(a *Area, x, y, z int32) bool {
+	at := a.Get(x, y, z)
+	if sides := s.clings[at]; sides&sculkItself != 0 {
+		return true
+	} else if sides&allSculkSides == 0 && at != s.water && !a.IsAir(at) {
+		return false
+	}
+	for _, d := range sideSteps {
+		if s.bears[a.Get(x+d[0], y+d[1], z+d[2])]&sculkWhole != 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // act is what a charge does where it stands. The start of the patch is given too, as a vein has to come there first.
@@ -368,7 +388,7 @@ func (s *sculkPatch) edge(a *Area, x, y, z int32, charge [3]int32) {
 	for e := range geom.Face(6) {
 		d, back := sideSteps[e], block.Opposite(e)
 		px, py, pz := x+d[0], y+d[1], z+d[2]
-		if s.shuts(a, px, py, pz, e) {
+		if !s.passable(a, px, py, pz, e) {
 			continue
 		}
 		for f := range geom.Face(6) {
@@ -384,7 +404,7 @@ func (s *sculkPatch) edge(a *Area, x, y, z int32, charge [3]int32) {
 }
 
 // spread lets a vein grow on from one of its sides: in each direction to another side of its own place, or else straight on, or else around the edge.
-// It comes past a block that is not whole there (seen twice; that the side towards the vein decides, as in edge, is not measured).
+// It comes past a block that is not whole there.
 func (s *sculkPatch) spread(a *Area, x, y, z int32, side geom.Face) {
 	at := sideSteps[side]
 	for f := range geom.Face(6) {
@@ -393,20 +413,27 @@ func (s *sculkPatch) spread(a *Area, x, y, z int32, side geom.Face) {
 		}
 		d := sideSteps[f]
 		px, py, pz := x+d[0], y+d[1], z+d[2]
-		if s.shuts(a, px, py, pz, f) || s.cling(a, px, py, pz, side) {
+		if !s.passable(a, px, py, pz, f) || s.cling(a, px, py, pz, side) {
 			continue
 		}
 		s.cling(a, px+at[0], py+at[1], pz+at[2], block.Opposite(f))
 	}
 }
 
-// cling adds a side to the vein at a place, if one can be there and has something to cling to.
+// cling adds a side to the vein at a place, if one can be there, does not have it already and has something to cling to.
 func (s *sculkPatch) cling(a *Area, x, y, z int32, side geom.Face) bool {
-	if !s.open(a, x, y, z) || !s.carries(a, x, y, z, side) {
-		return false
+	at := a.Get(x, y, z)
+	if sides := s.clings[at] & allSculkSides; s.bears[at]&sculkOpen != 0 && sides>>side&1 == 0 && s.carries(a, x, y, z, side) {
+		s.setVein(a, x, y, z, sides|1<<side)
+		return true
 	}
-	s.setVein(a, x, y, z, s.clings[a.Get(x, y, z)]&allSculkSides|1<<side)
-	return true
+	return false
+}
+
+// passable reports whether a vein can come to a place or past it in a direction: only a whole face stops it, and not even that where it can be.
+func (s *sculkPatch) passable(a *Area, x, y, z int32, way geom.Face) bool {
+	at := a.Get(x, y, z)
+	return s.bears[at]&sculkOpen != 0 || s.shut[at]>>way&1 == 0
 }
 
 // carries reports whether a vein can cling to the block at a side of a place. It does not to sculk and to catalysts.
@@ -425,33 +452,9 @@ func (s *sculkPatch) solidAround(a *Area, x, y, z int32) (l veinSides) {
 	return l
 }
 
-// besideWhole reports whether one of the blocks around a place fills its whole place. A whole side alone is not enough for a patch to begin.
-func (s *sculkPatch) besideWhole(a *Area, x, y, z int32) bool {
-	for _, d := range sideSteps {
-		if s.whole.Has(a.Get(x+d[0], y+d[1], z+d[2])) {
-			return true
-		}
-	}
-	return false
-}
-
-func (s *sculkPatch) besideSculk(a *Area, x, y, z int32) bool {
-	for _, d := range sideSteps {
-		if s.clings[a.Get(x+d[0], y+d[1], z+d[2])]&sculkItself != 0 {
-			return true
-		}
-	}
-	return false
-}
-
 // shuts reports whether the block at a place has a whole side towards the one before it, for who comes in a direction.
 func (s *sculkPatch) shuts(a *Area, x, y, z int32, way geom.Face) bool {
 	return s.shut[a.Get(x, y, z)]>>way&1 != 0
-}
-
-// open reports whether a vein could be at a place, which also holds where one is.
-func (s *sculkPatch) open(a *Area, x, y, z int32) bool {
-	return s.bears[a.Get(x, y, z)]&sculkOpen != 0
 }
 
 // setVein gives the vein at a place these sides. Without any it goes away.
