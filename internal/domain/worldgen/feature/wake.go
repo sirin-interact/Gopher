@@ -90,28 +90,32 @@ func (a *Area) settle() {
 			}
 		}
 	}
-	for _, l := range g.parts() {
-		for _, p := range l {
-			if s := a.Get(p[0], p[1], p[2]); a.Fluid(s).Amount > 0 {
-				a.wakeUp(p[0], p[1], p[2], s)
-			}
-		}
-	}
 }
 
 // refit gives a block the form that one of its sides asks for, and wakes it when it is of a kind that looks around by itself.
 func (a *Area) refit(x, y, z int32, side geom.Face) {
 	s := a.Get(x, y, z)
-	if a.needs[a.Block(s)] != nil || a.forms.some.Has(s) {
+	if (a.needs[a.Block(s)] != nil || a.forms.some.Has(s)) && !(side == geom.Down && a.forms.vines.Has(s)) { // vines do not mind what is below them
 		if to := a.FitSide(s, x, y, z, side); to != s {
 			a.Set(x, y, z, to)
 			s = to
 		}
 	}
-	if own := a.steps.of[s]; own > 1 || own == 1 && !a.steps.logs.Has(a.near(x, y, z, side)) { // leaves at a log know already
+	if own := a.steps.of[s]; own > 0 && own != a.stepsOf(a.near(x, y, z, side))+1 { // those that have their distance from that side know it
 		a.Later(x, y, z, false, a.Block(s), 0)
 	}
 	if a.Fluid(s).Amount > 0 {
 		a.wakeUp(x, y, z, s)
 	}
+}
+
+// stepsOf is how far a block is from a log as the leaves beside it see it.
+func (a *Area) stepsOf(s State) uint8 {
+	if a.steps.logs.Has(s) {
+		return 0
+	}
+	if d := a.steps.of[s]; d > 0 {
+		return d
+	}
+	return 7
 }

@@ -12,6 +12,7 @@ type forms struct {
 	aloof                                                           *Set // what fences and the like never reach out to
 	post                                                            *Set // what a wall has a post below
 	some                                                            *Set // all blocks that have a form
+	vines                                                           *Set
 }
 
 func (f *Facts) learnForms() {
@@ -21,6 +22,7 @@ func (f *Facts) learnForms() {
 	k.stairs = f.Classes("StairBlock", "WeatheringCopperStairBlock")
 	k.snowy = f.Classes("GrassBlock", "MyceliumBlock", "SnowyBlock", "SnowyDirtBlock")
 	k.doors = f.Classes("DoorBlock", "WeatheringCopperDoorBlock")
+	k.vines = f.Classes("VineBlock")
 	k.wooden, k.snow, k.post = f.Tag("minecraft:wooden_fences"), f.Tag("minecraft:snow"), f.Tag("minecraft:wall_post_override")
 	or := func(a, b uint64) uint64 { return a | b }
 	k.aloof = f.merge(f.Tag("minecraft:leaves"), f.Classes("ShulkerBoxBlock", "CarvedPumpkinBlock", "EquipableCarvedPumpkinBlock", "PumpkinBlock", "BarrierBlock"), or)
