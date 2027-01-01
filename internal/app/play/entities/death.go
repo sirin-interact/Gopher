@@ -102,7 +102,15 @@ func (s *Entities) strip(p *Player, kept []item.Stack) {
 }
 
 // Respawn brings a dead player back to life and returns where. The caller has to give its client the new level.
-func (s *Entities) Respawn(p *Player, to Place) (Place, bool) {
+func (s *Entities) Respawn(p *Player, to Place) (Place, bool) { return s.comesBack(p, to, false) }
+
+// RespawnWithoutHome is Respawn for a player whose bed or anchor is gone or has no room beside it any more. The player forgets it once everybody has
+// heard where it comes back.
+func (s *Entities) RespawnWithoutHome(p *Player, to Place) (Place, bool) {
+	return s.comesBack(p, to, true)
+}
+
+func (s *Entities) comesBack(p *Player, to Place, lost bool) (Place, bool) {
 	here := func() bool { return s.byBody[p.ID] == p } // until a listener kicks it
 	if !p.Dead() || p.returns || !here() {
 		return to, false
@@ -110,8 +118,11 @@ func (s *Entities) Respawn(p *Player, to Place) (Place, bool) {
 	p.returns = true
 	defer func() { p.returns = false }()
 	wish := to
-	if s.env.Listener.Respawning(p, &to); to.Level == nil {
+	if s.env.Listener.Respawning(p, &to, lost); to.Level == nil {
 		to = wish
+	}
+	if lost && here() {
+		s.SetHome(p, nil, HomeIsGone)
 	}
 	if !p.Dead() || !here() {
 		return to, false
@@ -154,8 +165,11 @@ func (s *Entities) Respawn(p *Player, to Place) (Place, bool) {
 
 // SetHome lets a player come back somewhere else after its death, or at the spawn of the world without a place. It returns false when a listener objects.
 func (s *Entities) SetHome(p *Player, h *Home, why Homecoming) bool {
-	note := translate("block.minecraft.set_spawn")
-	x := Homing{To: h, Why: why, Tells: h != nil && (why == HomeByBed || why == HomeByAnchor) && (p.Home == nil || p.Home.Spot != h.Spot), Note: &note}
+	x := Homing{To: h, Why: why}
+	if why == HomeByBed || why == HomeByAnchor {
+		note := translate("block.minecraft.set_spawn")
+		x.Tells, x.Note = h != nil && (p.Home == nil || p.Home.Spot != h.Spot), &note
+	}
 	if (h != nil || p.Home != nil) && (h == nil || p.Home == nil || *h != *p.Home) && !s.env.Listener.Homing(p, &x) {
 		return false
 	}

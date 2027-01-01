@@ -116,32 +116,12 @@ func (s *Entities) WakeUp(p *Player) {
 	}
 	s.setPose(p.Entity, s.known.standing)
 	r := s.roomOf(p.Entity)
-	at, rot := s.BesideBed(r.Index, bed), p.Body.Rot
+	at, rot, ok := s.BesideBed(r.Index, bed, p.Body.Rot.Yaw)
+	if !ok {
+		at, rot = middle(bed.Head), p.Body.Rot
+		at.Y += pillow
+	}
 	edit(p.Entity, func(b *entity.Body) { b.Pos, b.Vel, b.Rot = at, geom.Vec3{}, rot })
 	r.ents.Moved(p.Entity)
 	p.put = true
-}
-
-// BesideBed finds a place next to a bed where a player can stand, or above it when there is none.
-func (s *Entities) BesideBed(level int16, bed Bed) geom.Vec3 {
-	r := s.rooms[level]
-	size, _ := s.Types.Size(s.known.player, s.known.standing, false)
-	for _, half := range [...]geom.BlockPos{bed.Head, bed.Foot} {
-		for _, turn := range [...]geom.Face{geom.East, geom.West, geom.South, geom.North} {
-			for up := int32(0); up >= -1; up-- {
-				b := beside(half, turn)
-				if b == bed.Head || b == bed.Foot {
-					continue
-				}
-				at := middle(geom.BlockPos{X: b.X, Y: b.Y + up, Z: b.Z})
-				at.Y = r.floorBelow(s, at)
-				if box := size.At(at); !math.IsInf(at.Y, -1) && math.Abs(at.Y-float64(half.Y)) <= 1 && r.space.Free(box, entity.Stance{}) && !s.flooded(r.space, box) {
-					return at
-				}
-			}
-		}
-	}
-	at := middle(bed.Head)
-	at.Y += pillow
-	return at
 }

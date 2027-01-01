@@ -9,6 +9,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
 	"github.com/sirin-interact/gopher/internal/app/plugapi"
 	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item/datafile"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
@@ -253,32 +254,30 @@ func (g *Game) startDay(l *land) {
 	timepiece{g, plugapi.SkipNightSkip}.SetClock(l.level, l.clock, c)
 }
 
-// home returns where a player comes back after its death, once reachHome is over. ok is false without a bed or anchor. The player
-// forgets them only when they are gone.
-func (g *Game) home(p *entities.Player) (to entities.Place, ok bool) {
+// home returns where a player comes back after its death, once reachHome is over, and whether there is such a place. lost says that there was one: the
+// bed or the anchor has gone, or nobody has room there.
+func (g *Game) home(p *entities.Player) (to entities.Place, ok, lost bool) {
 	home := p.Home
 	if home == nil {
-		return to, false
+		return to, false, false
 	}
 	for l := range g.all() {
 		if l.dim.Key != home.Dim || l.level == nil {
 			continue
 		}
 		if l.level.Blocks.Column(home.Pos.Chunk()) == nil {
-			return to, false
+			return to, false, false
 		}
+		to = entities.Place{Level: l.level, Rot: home.Rot}
+		charges, anchored := g.blocks.AnchorAt(l.level, home.Pos)
 		if bed, found := g.blocks.BedAt(l.level, home.Pos); found {
-			return entities.Place{Level: l.level, Pos: g.entities.BesideBed(l.level.Index, entities.Bed{Head: bed.Head, Foot: bed.Foot, Way: bed.Way}), Rot: home.Rot}, true
+			to.Pos, to.Rot, ok = g.entities.BesideBed(l.level.Index, entities.Bed{Head: home.Pos, Foot: block.Add(home.Pos, bed.Foot.X-bed.Head.X, 0, bed.Foot.Z-bed.Head.Z)}, home.Rot.Yaw)
+		} else if anchored && (charges > 0 || home.Forced) {
+			to.Pos, to.Rot, ok = g.entities.BesideAnchor(l.level.Index, home.Pos)
+		} else if home.Forced {
+			to.Pos, ok = g.entities.Forced(l.level.Index, home.Pos)
 		}
-		if charges, found := g.blocks.AnchorAt(l.level, home.Pos); found && charges > 0 {
-			return entities.Place{Level: l.level, Pos: g.entities.BesideBed(l.level.Index, entities.Bed{Head: home.Pos, Foot: home.Pos}), Rot: home.Rot}, true
-		}
-		if home.Forced {
-			at := home.Pos.Foot()
-			return entities.Place{Level: l.level, Pos: at, Rot: home.Rot}, true
-		}
-		g.entities.SetHome(p, nil, entities.HomeIsGone)
-		break
+		return to, ok, !ok
 	}
-	return to, false
+	return to, false, false
 }

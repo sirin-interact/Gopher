@@ -1461,7 +1461,7 @@ public final class MemoryCore implements Link {
     }
 
     private void moveHome(CoreEntity player, Compound to) {
-        player.fields.put("forcedHome", to.flag("forced", false) ? to : Compound.EMPTY);
+        player.forcedHome = to.flag("forced", false);
         player.home = null;
         for (CoreWorld world : worlds.values()) {
             if (world.info.key().equals(to.string("dimension"))) {
@@ -2016,7 +2016,14 @@ public final class MemoryCore implements Link {
                 entity(in.i32());
                 readLoc(in);
             }
-            case 335 -> out.opt(entity(in.i32()).home, MemoryCore::writeLoc);
+            case 335 -> { // no bed of this world has a place beside it
+                CoreEntity player = entity(in.i32());
+                Loc home = player.home;
+                if (home != null && in.bool()) {
+                    home = player.forcedHome ? new Loc(home.w(), home.x() + 0.5, home.y() + 0.1, home.z() + 0.5, home.yaw(), home.pitch()) : null;
+                }
+                out.opt(home, MemoryCore::writeLoc);
+            }
             case 336 -> {
                 String login = entity(in.i32()).login;
                 String statistic = in.str() + ' ' + in.str();

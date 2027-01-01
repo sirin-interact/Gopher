@@ -602,7 +602,7 @@ func (g *Game) throughEnd(e *entity.Entity, to *land, stay func()) {
 			return entities.Place{Level: to.level, Pos: middle.Foot(), Rot: geom.Rot{Yaw: arrivalYaw}}
 		}
 		if p, ok := e.Logic.(*entities.Player); ok {
-			if home, ok := g.home(p); ok {
+			if home, ok, _ := g.home(p); ok {
 				return home
 			}
 		}

@@ -34,7 +34,7 @@ type Listener interface {
 	Picking(e, dropped *entity.Entity, left int32) bool
 	Appearing(dropped *entity.Entity, st item.Stack) bool
 	Teleporting(e *entity.Entity, to *Place, cause string) bool
-	Respawning(p *Player, to *Place)
+	Respawning(p *Player, to *Place, lost bool) // lost says that the bed or anchor of the player is gone
 
 	// Spawning is asked before a being that is no player appears.
 	Spawning(e *entity.Entity, l *tick.Level, why Reason) bool
@@ -220,7 +220,7 @@ func (Quiet) Dropping(*Player, *entity.Entity) bool           { return true }
 func (Quiet) Picking(_, _ *entity.Entity, _ int32) bool       { return true }
 func (Quiet) Appearing(*entity.Entity, item.Stack) bool       { return true }
 func (Quiet) Teleporting(*entity.Entity, *Place, string) bool { return true }
-func (Quiet) Respawning(*Player, *Place)                      {}
+func (Quiet) Respawning(*Player, *Place, bool)                {}
 
 func (Quiet) Releasing(*entity.Entity, *tick.Level, geom.BlockPos) bool   { return true }
 func (Quiet) Spawning(*entity.Entity, *tick.Level, Reason) bool           { return true }
