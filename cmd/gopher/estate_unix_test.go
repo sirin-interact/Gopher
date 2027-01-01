@@ -681,8 +681,10 @@ func testPluginsFallAtTheEdges(t *testing.T, version string) {
 			t.Fatal(err)
 		}
 		e.running = k.launch(t, dir)
-		e.expect(regexp.MustCompile(`The server could not start: .*RudePlugin.*`), startLimit)
 		e.wantEnd(exitFailed)
+		if said := e.output(); !strings.Contains(said, "The server could not start: ") || !strings.Contains(said, "during RudePlugin in enable") {
+			t.Errorf("the owner does not hear what happened: %s", lastLines(said, 5))
+		}
 		if err := os.Remove(early); err != nil {
 			t.Fatal(err)
 		}
