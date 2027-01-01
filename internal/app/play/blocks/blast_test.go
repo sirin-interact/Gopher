@@ -1370,3 +1370,23 @@ func TestExplosionsSeeWhatIsThere(t *testing.T) {
 		t.Errorf("%d views are remembered, more than %d", len(s.l.views.seen), mostViews)
 	}
 }
+
+// The speeds were measured on the official servers, after a fall of three blocks.
+func TestLitTNTOnSlime(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		want := map[string]float64{"1.21.11": -0.18109, "26.1.2": -0.18109, "26.2": -0.18362, "26.3": -0.18362, "26.4.1": -0.18362}[d.Version.Name]
+		if want == 0 {
+			t.Skip("not measured")
+		}
+		s := sceneOf(t, d, "minecraft:overworld").floor()
+		s.put(p3(0, 1, 0), "slime_block")
+		e := s.crowd.Spawn(nil, s.b.known.primed, geom.Vec3{X: 0.5, Y: 5, Z: 0.5}, geom.Vec3{}, &Primed{Fuse: 60, State: s.b.known.tnt})
+		s.b.Track(s.l.Level, e)
+		for i := 0; i < 40 && !e.Body.OnGround; i++ {
+			s.run(1)
+		}
+		if got := e.Body.Vel.Y; math.Abs(got-want) > 1e-5 {
+			t.Errorf("it is thrown back with %.5f, not %.5f", got, want)
+		}
+	})
+}

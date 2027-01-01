@@ -14,6 +14,7 @@ type Shapes struct {
 	fluids []liquid // by index into Data.Fluids
 	dams   []bool   // states that currents do not flow through, by state
 	thin   bool     // nothing that counts as air is in the way of anything
+	settle bool     // bounces count what is left of the way and come to an end, in all versions whose data can suppress them
 }
 
 type obstacle struct {
@@ -87,6 +88,7 @@ func NewShapes(d *registry.Data) *Shapes {
 			slime:   b.Class == "SlimeBlock",
 		}
 	}
+	_, s.settle = d.TagsOf(blocks)["minecraft:suppresses_bounce"]
 	_, named := d.TagsOf(blocks)["minecraft:blocks_fluid_flow"]
 	s.thin = true
 	for i := range d.States {

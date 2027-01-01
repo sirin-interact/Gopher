@@ -25,6 +25,8 @@ type Contact struct {
 	Being     bool          // it was a being and not a block that is in the way sideways
 	Support   geom.BlockPos // carries the body
 	Supported bool
+	Spring    geom.BlockPos // threw the body back up
+	Sprung    bool
 }
 
 const (
@@ -113,8 +115,9 @@ func (s *Space) rebound(b *Body, c *Contact, got geom.Vec3, t *Traits) {
 		return
 	}
 	if b.OnGround {
-		below := s.groundAt(s.below(b, c, stepDepth))
-		if -b.Vel.Y <= t.Gravity || below.deadens {
+		c.Spring = s.below(b, c, stepDepth)
+		below := s.groundAt(c.Spring)
+		if s.shapes.settle && -b.Vel.Y <= t.Gravity || below.deadens {
 			bounce = 0
 		} else {
 			own := below.bounce
@@ -128,8 +131,12 @@ func (s *Space) rebound(b *Body, c *Contact, got geom.Vec3, t *Traits) {
 		b.Vel.Y = 0
 		return
 	}
+	c.Sprung = b.OnGround
 	// The way that is left of this tick already counts for the way back.
-	share := got.Y / b.Vel.Y
+	share := 0.0
+	if s.shapes.settle {
+		share = got.Y / b.Vel.Y
+	}
 	b.Vel.Y = (share*t.Gravity - b.Vel.Y) * (1 + share*(float64(t.Drag)-1)) * bounce
 }
 
