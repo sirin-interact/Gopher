@@ -217,20 +217,22 @@ func TestToldOfWhatIsTaken(t *testing.T) {
 	p.click(0, 0, in.QuickMove)
 	j.hears(t, "crafted 4", "crafted 4")
 
+	// As on Paper, for each recipe that has worked since the last time.
 	f := NewFurnace(p.book, 0)
 	f.Slots.Set(furnaceResult, p.of("iron_ingot", 6))
+	f.owed = map[key.Key]int32{"minecraft:iron": 8, "minecraft:sponge": 1}
 	p.open(p.Furnace(Station{}, f))
-	var took []int32
+	var took, worth []int32
 	j.emptying = func(x item.Stack, points *int32) {
-		took = append(took, x.Count)
+		took, worth = append(took, x.Count), append(worth, *points)
 		*points = 11
 	}
 	p.click(furnaceResult, 1, in.Pickup)
 	p.SetCursor(item.Stack{})
 	p.Sync()
 	p.click(furnaceResult, 0, in.QuickMove)
-	if !slices.Equal(took, []int32{3, 3}) || p.reward != 22 {
-		t.Errorf("took %v for %d points", took, p.reward)
+	if !slices.Equal(took, []int32{3, 3}) || !slices.Equal(worth, []int32{4, 0}) || p.reward != 22 {
+		t.Errorf("took %v for %v points, got %d", took, worth, p.reward)
 	}
 }
 

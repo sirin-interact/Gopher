@@ -76,7 +76,7 @@ type Listener interface {
 	Quoting(w *Window, offer int, gives item.Stack)
 	// Crafted is told what a player has taken out of a crafting grid.
 	Crafted(w *Window, x item.Stack)
-	// Emptying is told what a player takes out of a furnace, and may change the experience for it.
+	// Emptying is told what a player takes out of a furnace, once for each recipe that gives experience for it, and may change that.
 	Emptying(w *Window, x item.Stack, points *int32)
 	// Scrolled is told that a player has chosen an item in a bundle, or -1 for none.
 	Scrolled(w *Window, slot, was, now int)
