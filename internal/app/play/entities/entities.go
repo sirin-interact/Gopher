@@ -436,6 +436,9 @@ func (s *Entities) AddLevel(l *tick.Level) {
 	r.ents.Firm, r.ents.Blunt, r.ents.Stops = s.known.firm, s.known.vessels, r.stops
 	r.keen, r.raiders = r.ents.Track(s.classes["Warden"]), r.ents.Track(s.classes["Raider"])
 	r.places = places.NewMap(s.book, l.Blocks)
+	if w, ok := l.Blocks.(*world.World); ok {
+		w.BeforeClear(r.places.Follow)
+	}
 	r.now.Clock = func(clock key.Key) int64 { return s.DayTime(l, clock) }
 	r.learnNow(s)
 	r.settle(s, s.settingsOf(l))
@@ -502,7 +505,6 @@ func (s *Entities) Install(e *tick.Engine, workers int) {
 	e.AddCommit(tick.Entities, system{"shoulders", s.tickShoulders})
 	e.AddCommit(tick.Entities, tick.Resting(system{"visitors", s.tickVisitors}))
 	e.AddCommit(tick.Entities, system{"owed places", s.tickOwed})
-	e.AddLight(placeKeeper{s})
 	e.AddEnd(system{"removed entities", s.sweep})
 }
 

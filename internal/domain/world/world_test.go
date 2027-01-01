@@ -312,6 +312,24 @@ func TestChangesOfOneTick(t *testing.T) {
 	}
 }
 
+func TestBeforeClear(t *testing.T) {
+	w, _ := testWorld(t, 24)
+	c := addColumn(t, w, 0, 0)
+	p := geom.BlockPos{X: 1, Y: 20, Z: 1}
+	var seen []bool
+	w.BeforeClear(func() { seen = append(seen, c.Changed(p)) })
+	w.Set(p, stone)
+	w.ClearChanges()
+	w.ClearChanges()
+	if !slices.Equal(seen, []bool{true, false}) {
+		t.Fatalf("the change was there: %v", seen)
+	}
+	w.BeforeClear(nil)
+	if w.ClearChanges(); len(seen) != 2 {
+		t.Fatal("called after the end")
+	}
+}
+
 // TestUnfinishedKeepsMarks changes a chunk that nobody lights, so that what light would have to know stays.
 func TestUnfinishedKeepsMarks(t *testing.T) {
 	w, _ := testWorld(t, 24)
