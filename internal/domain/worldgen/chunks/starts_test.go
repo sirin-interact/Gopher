@@ -104,55 +104,64 @@ func TestStarts(t *testing.T) {
 				t.Parallel()
 				o := options(t, dimension, "bare")
 				o.Structures = setsOf(t, id)
-				g, err := chunks.New(o)
-				if err != nil {
-					if !*strict {
-						t.Skip(err)
-					}
-					t.Fatal(err)
-				}
-				m, err := g.NewMaker()
-				if err != nil {
-					t.Fatal(err)
-				}
-				wrong := 0
-				for _, want := range all {
-					var got *building.Start
-					for _, s := range m.Starts(want.x, want.z) {
-						if s.ID == want.id {
-							got = s
-						}
-					}
-					if got == nil {
-						if wrong++; wrong < 4 {
-							t.Errorf("chunk %d %d: nothing begins", want.x, want.z)
-						}
-						continue
-					}
-					pieces, _ := want.tag.List("Children")
-					for i, one := range pieces.Items {
-						w := text(one)
-						h := "nothing"
-						if i < len(got.Pieces) {
-							h = text(got.Pieces[i].Save())
-						}
-						if h != w {
-							if wrong++; wrong < 4 {
-								t.Errorf("chunk %d %d, piece %d of %d (we have %d):\nwant %s\n got %s", want.x, want.z, i, pieces.Len(), len(got.Pieces), w, h)
-							}
-							break
-						}
-					}
-					if len(got.Pieces) > pieces.Len() {
-						if wrong++; wrong < 4 {
-							t.Errorf("chunk %d %d: %d pieces, want %d", want.x, want.z, len(got.Pieces), pieces.Len())
-						}
-					}
-				}
-				if wrong > 0 {
-					t.Errorf("%d of %d are wrong", wrong, len(all))
-				}
+				compareStarts(t, o, all)
 			})
 		}
+	}
+}
+
+// compareStarts looks at every piece of structures that the game began, as it is saved.
+func compareStarts(t *testing.T, o chunks.Options, all []begun) {
+	t.Helper()
+	if len(all) == 0 {
+		t.Fatal("the game has nothing to compare with")
+	}
+	g, err := chunks.New(o)
+	if err != nil {
+		if !*strict {
+			t.Skip(err)
+		}
+		t.Fatal(err)
+	}
+	m, err := g.NewMaker()
+	if err != nil {
+		t.Fatal(err)
+	}
+	wrong := 0
+	for _, want := range all {
+		var got *building.Start
+		for _, s := range m.Starts(want.x, want.z) {
+			if s.ID == want.id {
+				got = s
+			}
+		}
+		if got == nil {
+			if wrong++; wrong < 4 {
+				t.Errorf("chunk %d %d: nothing begins", want.x, want.z)
+			}
+			continue
+		}
+		pieces, _ := want.tag.List("Children")
+		for i, one := range pieces.Items {
+			w := text(one)
+			h := "nothing"
+			if i < len(got.Pieces) {
+				h = text(got.Pieces[i].Save())
+			}
+			if h != w {
+				if wrong++; wrong < 4 {
+					t.Errorf("chunk %d %d, piece %d of %d (we have %d):\nwant %s\n got %s", want.x, want.z, i, pieces.Len(), len(got.Pieces), w, h)
+				}
+				break
+			}
+		}
+		if len(got.Pieces) > pieces.Len() {
+			if wrong++; wrong < 4 {
+				t.Errorf("chunk %d %d: %d pieces, want %d", want.x, want.z, len(got.Pieces), pieces.Len())
+			}
+		}
+	}
+	if wrong > 0 {
+		t.Errorf("%d of %d are wrong", wrong, len(all))
 	}
 }
