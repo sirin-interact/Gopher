@@ -1,0 +1,9 @@
+// Package native has the native methods of the class library.
+package native
+
+import "github.com/sirin-interact/gopher/roma/vm"
+
+// Register names all functions for a VM. It comes before any Java code.
+func Register(m *vm.VM) {
+	registerObject(m)
+}
