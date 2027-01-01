@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sirin-interact/gopher/internal/app/chunks"
 	"github.com/sirin-interact/gopher/internal/app/cmds"
 	"github.com/sirin-interact/gopher/internal/app/event"
 	"github.com/sirin-interact/gopher/internal/app/in"
@@ -55,7 +56,8 @@ func (a *atlas) AddWorld(w port.NewWorld) (*port.StoredWorld, error) {
 	}
 	s := a.worlds[w.Key]
 	if s == nil {
-		s = &port.StoredWorld{Seed: w.Seed, Generator: w.Generator, ID: [16]byte{byte(len(a.worlds) + 1)}, State: port.WorldState{Difficulty: w.Difficulty}, Structures: w.Structures}
+		s = &port.StoredWorld{Seed: w.Seed, Generator: w.Generator, ID: [16]byte{byte(len(a.worlds) + 1)}, State: port.WorldState{Difficulty: w.Difficulty},
+			Structures: w.Structures, BonusChest: w.BonusChest}
 		a.worlds[w.Key] = s
 	}
 	made := *s
@@ -174,6 +176,41 @@ func TestWorldsKnowWhetherTheyGetStructures(t *testing.T) {
 			t.Error("the first world gets none, though its settings do not say so")
 		}
 	})
+}
+
+// TestPluginsChooseWhichWorldsGetStructures, whatever the first world has.
+func TestPluginsChooseWhichWorldsGetStructures(t *testing.T) {
+	const villages = `flat;{"layers":[{"block":"stone","height":10}],"biome":"plains","structure_overrides":["villages"]}`
+	for _, first := range []bool{true, false} {
+		d := newDisk(testData())
+		if _, err := d.levels.Open(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		d.put(genSettings, d.saved(genSettings).PutBool("generate_structures", first))
+		if err := d.levels.Close(); err != nil {
+			t.Fatal(err)
+		}
+		a := &atlas{Levels: &d.levels, d: d, worlds: map[key.Key]*port.StoredWorld{}, open: map[key.Key]bool{}}
+		r := start(t, d, func(o *Options) { o.Levels, o.Terrain = a, &guide{bedrock: stateOf(d.data, "minecraft:stone")} })
+		for i, gen := range []string{villages, stoneFloor, "normal"} {
+			for _, wanted := range []bool{true, false} {
+				name := fmt.Sprintf("arena_%d_%t", i, wanted)
+				l := r.create(plugapi.NewWorld{Key: "minecraft:" + name, Name: name, Gen: gen, Structures: wanted})
+				found := make(chan bool, 1)
+				r.do(func() {
+					maker, err := r.levels.generator(l.Dim)
+					if _, layers := maker.(*chunks.Flat); err != nil || layers != (gen != "normal" && !wanted) {
+						t.Errorf("first %t, wanted %t: %s is made by %T, %v", first, wanted, gen, maker, err)
+					}
+					r.locator().Locate(l, geom.BlockPos{}, false, "#minecraft:village", func(at *geom.BlockPos, _ key.Key) { found <- at != nil })
+				})
+				if <-found != wanted {
+					t.Errorf("first %t, wanted %t: somebody looks for a village in %s and is told otherwise", first, wanted, gen)
+				}
+			}
+		}
+		r.stop(server.ExitOK)
+	}
 }
 
 func TestAWorldComesAndGoes(t *testing.T) {

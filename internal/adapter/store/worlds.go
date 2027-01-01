@@ -240,7 +240,7 @@ func (l *Level) settingsOf(w *port.NewWorld) (*nbt.Compound, error) {
 	}
 	dims, _ := level.Compound("dimensions")
 	dims = dims.Clone().Put(string(w.Kind), nbt.NewCompound().Put("type", string(w.Kind)).Put("generator", w.Generator))
-	return nbt.NewCompound().Put("seed", w.Seed).PutBool("generate_structures", w.Structures).PutBool("bonus_chest", false).Put("dimensions", dims), nil
+	return nbt.NewCompound().Put("seed", w.Seed).PutBool("generate_structures", w.Structures).PutBool("bonus_chest", w.BonusChest).Put("dimensions", dims), nil
 }
 
 // own returns the settings that a world does not share with the level, nil when it has none yet.

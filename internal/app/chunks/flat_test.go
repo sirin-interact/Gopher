@@ -177,6 +177,36 @@ func TestReadFlatEqualsParseFlat(t *testing.T) {
 	}
 }
 
+// TestStructuresOfFlatSettings: nobody loses what he has asked for, or what the game gives to those who say nothing.
+func TestStructuresOfFlatSettings(t *testing.T) {
+	d := testData()
+	for settings, want := range map[string]string{
+		``: `["minecraft:strongholds","minecraft:villages"]`,
+		`{"layers":[{"block":"stone","height":1}]}`:                                            ``,
+		`{"layers":[{"block":"stone","height":1}],"structure_overrides":"minecraft:villages"}`: `"minecraft:villages"`,
+		`{"layers":[{"block":"stone","height":1}],"structure_overrides":["villages"]}`:         `["minecraft:villages"]`,
+		`{"layers":[{"block":"stone","height":1}],"structure_overrides":[]}`:                   `[]`,
+	} {
+		saved, err := FlatSettings(settings)
+		must(t, err)
+		got := ""
+		if v, ok := saved.Get("structure_overrides"); ok {
+			got = nbt.Format(v)
+		}
+		if got != want {
+			t.Errorf("%s: saved %s", settings, got)
+		}
+		if f, err := ReadFlat(d, saved); err != nil || f.Structures() != (want != "[]") {
+			t.Errorf("%s: %+v, %v", settings, f, err)
+		}
+	}
+	saved, err := FlatSettings(`{"layers":[{"block":"air","height":1}],"biome":"the_void"}`)
+	must(t, err)
+	if f, err := ReadFlat(d, saved); err != nil || f.Structures() {
+		t.Errorf("the void: %+v, %v", f, err)
+	}
+}
+
 // TestPresetsOfRealVersions reads the presets of the create world screen from extracted packs.
 func TestPresetsOfRealVersions(t *testing.T) {
 	dir := os.Getenv("GOPHER_PACK_DIR")

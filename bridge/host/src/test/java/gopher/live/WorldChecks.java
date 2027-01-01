@@ -541,6 +541,14 @@ final class WorldChecks {
         fails(IllegalStateException.class, held::getType);
     }
 
+    public static void worldsGetWhatTheirCreatorWants() {
+        World bare = new WorldCreator("bare").generateStructures(false).createWorld();
+        same("world bare is normal without structures", core.sent().getLast());
+        World rich = new WorldCreator("rich").bonusChest(true).createWorld();
+        same("world rich is normal with a chest", core.sent().getLast());
+        holds(Bukkit.unloadWorld(bare, false) && Bukkit.unloadWorld(rich, false), "unloaded");
+    }
+
     /** Plugins often keep a world or its blocks. On Paper, too, they go on answering. */
     public static void aClosedWorldAnswersLikeAnEmptyOne() {
         World closed = new WorldCreator("closed").type(org.bukkit.WorldType.FLAT).createWorld();

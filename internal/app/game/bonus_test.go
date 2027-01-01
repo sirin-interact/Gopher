@@ -5,14 +5,18 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sirin-interact/gopher/internal/app/plugapi"
+	"github.com/sirin-interact/gopher/internal/app/port"
+	"github.com/sirin-interact/gopher/internal/app/server"
+	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 )
 
-// around counts the blocks of a type in the chunk of the spawn.
-func (r *rig) around(name key.Key) (n int, last geom.BlockPos) {
+// around counts the blocks of a type in the chunk of the spawn of a world.
+func (r *rig) around(l *tick.Level, name key.Key) (n int, last geom.BlockPos) {
 	r.do(func() {
-		at, l := r.levels.info.Spawn, r.main().level
+		at, _ := realm{r.Game}.Spawn(l)
 		for i := range int32(256 * 16) {
 			p := geom.BlockPos{X: at.X&^15 + i&15, Y: at.Y - 8 + i>>8, Z: at.Z&^15 + i>>4&15}
 			if s, _ := l.Blocks.Get(p); r.data.BlockOf(s).Key == name {
@@ -26,21 +30,67 @@ func (r *rig) around(name key.Key) (n int, last geom.BlockPos) {
 func TestBonusChest(t *testing.T) {
 	for _, on := range []bool{true, false} {
 		r := start(t, newDisk(testData()), func(o *Options) { o.BonusChest = on })
-		if n, _ := r.around("minecraft:chest"); (n == 1) != on {
+		if n, _ := r.around(r.main().level, "minecraft:chest"); (n == 1) != on {
 			t.Errorf("%t: %d chests", on, n)
 		}
 	}
 	eachRealVersion(t, func(t *testing.T, r *rig, _ *host) {
-		r.do(func() { r.putBonusChest(r.levels.info.Spawn) })
-		n, at := r.around("minecraft:chest")
+		main := r.main().level
+		r.do(func() { r.putBonusChest(main, r.levels.info.Spawn) })
+		n, at := r.around(main, "minecraft:chest")
 		if n != 1 {
 			t.Fatalf("%d chests", n)
 		}
 		if said := r.run(fmt.Sprintf("data get block %d %d %d", at.X, at.Y, at.Z)); !strings.Contains(said, bonusLoot) {
 			t.Error(said)
 		}
-		if n, _ := r.around("minecraft:torch"); n < 2 {
+		if n, _ := r.around(main, "minecraft:torch"); n < 2 {
 			t.Errorf("%d torches", n)
 		}
 	})
+}
+
+// TestBonusChestsOfPlugins has worlds whose spawn is known at once and others whose land takes time.
+func TestBonusChestsOfPlugins(t *testing.T) {
+	for _, gen := range []string{stoneFloor, "normal"} {
+		for _, on := range []bool{true, false} {
+			r, _, _, s := startWithLatecomer(t)
+			w := arena(gen)
+			w.BonusChest = on
+			l := r.create(w)
+			close(s.gate)
+			if n, _ := r.around(l, "minecraft:chest"); (n == 1) != on {
+				t.Errorf("%s, %t: %d chests", gen, on, n)
+			}
+			if n, _ := r.around(r.main().level, "minecraft:chest"); n != 0 {
+				t.Errorf("%s, %t: %d chests in the first world", gen, on, n)
+			}
+			r.do(func() {
+				if about := (realm{r.Game}).About(l); about.BonusChest != on {
+					t.Errorf("%s, %t: the world is %+v", gen, on, about)
+				}
+				if err := (realm{r.Game}).Unload(l, true); err != nil {
+					t.Error(err)
+				}
+			})
+			if n, _ := r.around(r.create(w), "minecraft:chest"); n != 0 { // the disk of the rig forgets its chunks
+				t.Errorf("%s, %t: another %d chests when the world is opened again", gen, on, n)
+			}
+			r.stop(server.ExitOK)
+		}
+	}
+}
+
+// TestTheLevelHasOneBonusChest: its nether is closed until a plugin opens it, and may say that it has one.
+func TestTheLevelHasOneBonusChest(t *testing.T) {
+	d := newDisk(testData())
+	a := &atlas{Levels: &d.levels, d: d, worlds: map[key.Key]*port.StoredWorld{}, open: map[key.Key]bool{}}
+	s := &latecomer{guide{bedrock: stateOf(d.data, "minecraft:stone")}, make(chan struct{})}
+	close(s.gate)
+	r := start(t, d, func(o *Options) { o.Levels, o.Terrain, o.Closed = a, s, map[key.Key]bool{theNether: true} })
+	l := r.create(plugapi.NewWorld{Key: string(theNether), Name: "world_nether", Env: 1, Gen: "normal", BonusChest: true})
+	if n, _ := r.around(l, "minecraft:chest"); n != 0 {
+		t.Errorf("%d chests", n)
+	}
+	r.stop(server.ExitOK)
 }

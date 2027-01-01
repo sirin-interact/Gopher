@@ -68,7 +68,7 @@ func TestStructuresOutsideOfTheBorder(t *testing.T) {
 			r.do(func() {
 				l := r.lands[1]
 				l.border.X, l.border.Z, l.border.Size, l.settings.Radius = 0, 0, c.size, c.most
-				r.levels.structures = true
+				l.structures = true
 				r.locator().Locate(l.level, geom.BlockPos{}, c.biome, "#minecraft:village", func(at *geom.BlockPos, _ key.Key) { answer <- at })
 			})
 			if at := <-answer; (at != nil) != c.found {
@@ -87,7 +87,7 @@ func TestStructuresOfAWorldThatIsClosedMeanwhile(t *testing.T) {
 	l := r.create(arena("normal"))
 	answer := make(chan *geom.BlockPos, 1)
 	r.do(func() {
-		r.levels.structures = true
+		r.land(l).structures = true
 		r.locator().Locate(l, geom.BlockPos{}, false, "#minecraft:village", func(at *geom.BlockPos, _ key.Key) { answer <- at })
 		if err := (realm{r.Game}).Unload(l, true); err != nil {
 			t.Error(err)
@@ -124,7 +124,7 @@ func TestFlatBedrock(t *testing.T) {
 		})
 		r.do(func() {
 			l := r.lands[1].level
-			if r.levels.structures = true; c.layers {
+			if r.lands[1].structures = true; c.layers {
 				r.lands[1].generator = villages
 			}
 			maker, err := r.levels.maker(l.Dim)

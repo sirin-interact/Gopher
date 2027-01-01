@@ -696,7 +696,7 @@ func TestWhoMakesFlatWorlds(t *testing.T) {
 		"debug":                     {nbt.NewCompound().Put("type", "minecraft:debug"), true, false},
 	} {
 		r.do(func() {
-			r.lands[0].generator, r.levels.structures = c.generator, c.structures
+			r.lands[0].generator, r.lands[0].structures = c.generator, c.structures
 			g, err := r.levels.generator(r.lands[0].dim)
 			if _, own := g.(*chunks.Flat); err != nil || own != c.own {
 				t.Errorf("%s: %T, %v", name, g, err)

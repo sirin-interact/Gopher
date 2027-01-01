@@ -157,7 +157,7 @@ struct ServerSettings {
 }
 struct BlockSet { x i32; y i32; z i32; s state; }
 struct BlockView { s state; biome i32; light u8; data opt<nbt>; held inv; }
-struct NewWorld { key str; name str; env u8; seed i64; gen str; structures bool; }
+struct NewWorld { key str; name str; env u8; seed i64; gen str; structures bool; bonusChest bool; }
 struct Objective { name str; criterion str; title text; hearts bool; updates bool; format opt<nbt>; }
 struct Score { owner str; objective str; value i32; open bool; shown opt<text>; format opt<nbt>; }
 struct ObjectiveScore { objective str; score opt<Score>; }

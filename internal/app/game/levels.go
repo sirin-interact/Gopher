@@ -51,8 +51,7 @@ type levels struct {
 	seq  uint64
 	off  bool // no saves between ticks
 
-	structures bool // new chunks get villages and the like
-	first      *world.Dimension
+	first *world.Dimension
 
 	saving  sync.Mutex // held while a snapshot is written, which may take long. It comes before mu
 	written uint64
@@ -94,13 +93,13 @@ func (s *levels) Open(ctx context.Context) (*port.LevelInfo, error) {
 	}
 	generators, _ := settings.Compound("dimensions")
 	wanted, known := settings.Bool("generate_structures")
-	s.structures = wanted || !known
+	structures := wanted || !known
 	bonus, _ := settings.Bool("bonus_chest")
 	for _, d := range info.Dimensions {
 		entry, _ := generators.Compound(string(d.Key))
 		generator, _ := entry.Compound("generator")
 		name := WorldName(info.Name, d.Key)
-		l := &land{dim: d, name: name, kind: d.Key, settings: g.opt.World(d.Key, name), seed: info.Seed, generator: generator, structures: s.structures, bonusChest: bonus}
+		l := &land{dim: d, name: name, kind: d.Key, settings: g.opt.World(d.Key, name), seed: info.Seed, generator: generator, structures: structures, bonusChest: bonus}
 		if state, ok := info.Apart[d.Key]; ok {
 			l.apart = &state
 		}
@@ -134,9 +133,10 @@ func generatorOf(settings *nbt.Compound) (kind string, own any) {
 
 // generator returns what makes new chunks of a dimension. Only layers are made here, everything else needs the code of the game.
 func (s *levels) generator(d *world.Dimension) (port.Generator, error) {
-	kind, settings := generatorOf(s.game.landOf(d).generator)
+	l := s.game.landOf(d)
+	kind, settings := generatorOf(l.generator)
 	if layers, ok := settings.(*nbt.Compound); ok && kind == "minecraft:flat" {
-		if f, err := chunks.ReadFlat(s.game.data, layers); err == nil && !(s.structures && f.Structures()) {
+		if f, err := chunks.ReadFlat(s.game.data, layers); err == nil && !(l.structures && f.Structures()) {
 			return f, nil
 		}
 	}
@@ -450,7 +450,7 @@ func (w worlds) Open(ctx context.Context, info *port.LevelInfo) error {
 	g.spawn = g.chunks.Ticket(g.main().level, info.Spawn.Chunk(), spawnView, -1)
 	if known && !begun {
 		if g.opt.BonusChest {
-			g.putBonusChest(info.Spawn)
+			g.putBonusChest(g.main().level, info.Spawn)
 		}
 		g.levels.saveLater(g.levels.complain)
 	}

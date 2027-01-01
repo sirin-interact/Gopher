@@ -1,6 +1,7 @@
 package game
 
 import (
+	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
@@ -11,8 +12,8 @@ import (
 const bonusLoot = "minecraft:chests/spawn_bonus_chest"
 
 // putBonusChest puts the chest for the first players somewhere near the spawn of a new world, with torches around it.
-func (g *Game) putBonusChest(spawn geom.BlockPos) {
-	l, table := g.main().level, g.blocks.Table()
+func (g *Game) putBonusChest(l *tick.Level, spawn geom.BlockPos) {
+	table := g.blocks.Table()
 	chest, isChest := table.Find("minecraft:chest")
 	torch, isTorch := table.Find("minecraft:torch")
 	c := l.Blocks.Column(spawn.Chunk())
