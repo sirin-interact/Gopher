@@ -226,8 +226,9 @@ func (s *sender) write() (next claims) {
 				next.push(l)
 			}
 		}
-		// A dropped claim frees a lane too, even if no write finished.
-		if kept < s.count {
+		// Refill after a send or a drop. If we started short of a full
+		// batch, another dispatch may now have work for the idle lanes.
+		if kept < s.count || kept < flushGroup {
 			clear(s.lanes[kept:s.count])
 			s.count = kept
 			return next

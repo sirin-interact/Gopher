@@ -137,6 +137,39 @@ func TestLanesRefillAcrossWorkers(t *testing.T) {
 	}
 }
 
+func TestDispatchRefillsSpareLanes(t *testing.T) {
+	o := options(t, false)
+	o.Writers = 1
+	n := newNetwork(t, o)
+	first, c := linked(t, n, true)
+	second, d := linked(t, n, true)
+	calls := make(chan int, 2)
+	first.raw = writeOrder{first.raw, calls, 1}
+	second.raw = writeOrder{second.raw, calls, 2}
+	first.QueueOwn(payload(n, 1, 4*encryptStep))
+	n.Flush(0, []port.Link{first})
+
+	// Pause the sole writer between taking the first claim and starting it.
+	// The next dispatch must be able to use one of its idle lanes.
+	first.mu.Lock()
+	resume := sync.OnceFunc(first.mu.Unlock)
+	defer resume()
+	n.Dispatch()
+	eventually(t, "the first claim", func() bool {
+		n.mail.mu.Lock()
+		defer n.mail.mu.Unlock()
+		return n.mail.writers == 1 && n.mail.ready.waiting == 0
+	})
+	second.QueueOwn(payload(n, 2, 90))
+	n.flushNow([]port.Link{second})
+	resume()
+	if got := receive(t, calls, "a write"); got != 2 {
+		t.Fatal("a short write waited behind a long stream despite idle lanes")
+	}
+	d.wantPayload(t, 2, 90)
+	c.wantPayload(t, 1, 4*encryptStep)
+}
+
 func TestActiveWriterWaitsForNextDispatch(t *testing.T) {
 	n := newNetwork(t, options(t, false))
 	first, c := linked(t, n, true)
