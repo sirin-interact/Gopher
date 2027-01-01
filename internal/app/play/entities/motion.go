@@ -407,13 +407,17 @@ func (w *worker) sear(e *entity.Entity, d *drift, f *felt, dst []tick.Intent) []
 		if by.blocks == 0 {
 			continue
 		}
-		id := w.s.Damage(by.damage).Type
+		hit := hurtLater(e.ID, w.s.Damage(by.damage).Type, by.amount)
+		if by.damage == cactus {
+			hit = touchedLater(e.ID, w.s.Damage(cactus).Type, by.amount, f.spine)
+		}
 		if !isVessel(e) {
-			dst = append(dst, hurtLater(e.ID, id, by.amount*float32(by.blocks)))
+			hit.Amount = float64(by.amount * float32(by.blocks))
+			dst = append(dst, hit)
 			continue
 		}
 		for range by.blocks {
-			dst = append(dst, hurtLater(e.ID, id, by.amount))
+			dst = append(dst, hit)
 		}
 	}
 	return dst

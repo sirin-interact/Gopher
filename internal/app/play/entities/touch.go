@@ -103,7 +103,8 @@ type felt struct {
 	portal                        int32     // y of that
 	grip                          geom.Vec3 // zero when nothing holds it
 	flame, embers, spines, thorns float32
-	flames, prickles, lavas       int  // blocks that hurt
+	flames, prickles, lavas       int // blocks that hurt
+	ember, spine, thorn           geom.BlockPos
 	wet                           bool // was in water
 	snowed                        bool // is in powder snow
 	snow                          geom.BlockPos
@@ -277,7 +278,7 @@ func (s *Entities) meet(sp *entity.Space, w *way, l *leg, p geom.BlockPos, falle
 	case bush:
 		f.caught, f.bushed = true, true
 		if s.value(state, t.only) != "0" {
-			f.thorns = t.damage
+			f.thorns, f.thorn = t.damage, p
 		}
 	case snow:
 		f.snowed, f.snow = true, p
@@ -290,10 +291,10 @@ func (s *Entities) meet(sp *entity.Space, w *way, l *leg, p geom.BlockPos, falle
 		f.flames++
 	case embers:
 		if s.value(state, t.only) != "false" {
-			f.embers = t.damage
+			f.embers, f.ember = t.damage, p
 		}
 	case spines:
-		f.spines = t.damage
+		f.spines, f.spine = t.damage, p
 		f.prickles++
 	case hold:
 		x, z := float64(p.X), float64(p.Z)
@@ -388,12 +389,21 @@ func (s *Entities) touch(r *room, e *entity.Entity, l *Living) {
 	if p, ok := e.Logic.(*Player); ok && max(math.Abs(p.went.X), math.Abs(p.went.Z)) < scratches {
 		f.thorns = 0
 	}
+	ground := soleAt(e.Body.Pos)
 	for _, x := range [...]struct {
 		name   key.Key
 		amount float32
-	}{{inFire, f.flame}, {campfire, f.embers}, {cactus, f.spines}, {berryBush, f.thorns}, {hotFloor, floor}, {inLava, lava}} {
-		if x.amount > 0 && s.in(r, e) && s.Hurt(e, s.Damage(x.name), x.amount) && alive(e) {
-			s.hiss(e, s.Damage(x.name).Type)
+		block  *geom.BlockPos
+	}{{inFire, f.flame, nil}, {campfire, f.embers, &f.ember}, {cactus, f.spines, &f.spine}, {berryBush, f.thorns, &f.thorn}, {hotFloor, floor, &ground}, {inLava, lava, nil}} {
+		if x.amount <= 0 || !s.in(r, e) {
+			continue
+		}
+		src := s.Damage(x.name)
+		if x.block != nil {
+			src = src.touching(*x.block)
+		}
+		if s.Hurt(e, src, x.amount) && alive(e) {
+			s.hiss(e, src.Type)
 		}
 	}
 	if !s.in(r, e) {
@@ -453,8 +463,7 @@ const (
 
 // heat returns the damage of the block below somebody's feet.
 func (s *Entities) heat(sp *entity.Space, feet geom.Vec3) float32 {
-	feet.Y -= sole
-	state, _ := sp.Blocks.Get(blockAt(feet))
+	state, _ := sp.Blocks.Get(soleAt(feet))
 	if t := &s.touches[s.data.States[state].Block]; t.kind == hot {
 		return t.damage
 	}
