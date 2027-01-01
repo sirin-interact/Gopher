@@ -46,6 +46,14 @@ func (n *Blended) Get(x, y, z float64) float32 {
 	}
 }
 
+// Most returns a number that no value of the noise is farther from zero than.
+func (n *Blended) Most() float32 {
+	if !(n.lower[0].smear >= 0) { // the steps would go the other way
+		return math.MaxFloat32
+	}
+	return smearedMost // the amplitudes add up to less than 1
+}
+
 // octaves adds up noises, each half as fine and twice as strong as the one before.
 func octaves(of []*Smeared, x, y, z float64, amplitude float32) (sum float32) {
 	for i, n := range of {

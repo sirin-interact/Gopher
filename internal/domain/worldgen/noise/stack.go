@@ -139,6 +139,22 @@ func NewNetherClimate(r random.Source, p Params) *Normal {
 	return n
 }
 
+// most is more than Perlin noise can get at any place, and smearedMost the same for noise that sees the height in steps: each corner of a cell adds at most its weight times two of its
+// three distances along the axes. src/measure/e_bound.py of the oracle has found no larger sums than 1.04 and 1.54, and none above 1.11 and 1.63 can hide between the places it tried.
+const (
+	most        = 1.125
+	smearedMost = 1.75
+)
+
+// Most returns a number that no value of the noise is farther from zero than.
+func (n *Normal) Most() float32 {
+	sum := float32(0)
+	for i := range n.layers {
+		sum += max(n.layers[i].amplitude, -n.layers[i].amplitude) * most
+	}
+	return sum
+}
+
 // Get returns the noise at a place.
 func (n *Normal) Get(x, y, z float64) float32 {
 	var sum float32
