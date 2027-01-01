@@ -17,6 +17,7 @@ import gopher.live.world.HostWorld;
 import gopher.live.world.Reactions;
 import gopher.testing.PackWriter;
 import gopher.value.nbt.Compound;
+import gopher.value.nbt.NbtWriter;
 import io.papermc.paper.world.WorldClock;
 import io.papermc.paper.world.WorldClocks;
 import java.util.ArrayList;
@@ -547,6 +548,23 @@ final class WorldChecks {
         World rich = new WorldCreator("rich").bonusChest(true).createWorld();
         same("world rich is normal with a chest", core.sent().getLast());
         holds(Bukkit.unloadWorld(bare, false) && Bukkit.unloadWorld(rich, false), "unloaded");
+    }
+
+    public static void theDeadComeBackWhereAPluginWants() {
+        same(world(), Bukkit.getServer().getRespawnWorld());
+        World nether = Bukkit.getWorld("world_nether");
+        Bukkit.getServer().setRespawnWorld(nether);
+        same(nether, Bukkit.getServer().getRespawnWorld());
+        Bukkit.getServer().setRespawnWorld(world());
+        same(world(), Bukkit.getServer().getRespawnWorld());
+        fails(IllegalArgumentException.class, () -> Bukkit.getServer().setRespawnWorld(null));
+    }
+
+    public static void theServerSaysWhenWorldsAreAtWork() {
+        holds(!Bukkit.isTickingWorlds(), "nothing happens in the worlds");
+        Live.core().serverSet("ticking", NbtWriter.network((byte) 1));
+        holds(Bukkit.isTickingWorlds(), "something does now");
+        Live.core().serverSet("ticking", NbtWriter.network((byte) 0));
     }
 
     /** Plugins often keep a world or its blocks. On Paper, too, they go on answering. */

@@ -532,6 +532,19 @@ var serverFields = map[string]serverField{
 		}
 		return ok
 	}},
+	"respawnWorld": {func(a *API) any {
+		if l := a.game.Worlds.Haven(); l != nil {
+			return int32(l.Index)
+		}
+		return int32(0)
+	}, func(a *API, v any) bool {
+		n, ok := nbt.AsInt32(v)
+		l, err := a.level(n)
+		if ok = ok && err == nil; ok {
+			a.game.Worlds.SetHaven(l)
+		}
+		return ok
+	}},
 	"motd": {func(a *API) any {
 		if a.motd != nil {
 			return *a.motd
@@ -551,6 +564,7 @@ var serverFields = map[string]serverField{
 	"allowFlight":        {get: settingFlag(func(s *session.Settings) bool { return s.AllowFlight })},
 	"secureChat":         {get: func(a *API) any { return truth(a.game.Sessions.Enforced()) }},
 	"tickTimes":          {get: func(a *API) any { return a.opt.Loop.TickTimes() }},
+	"ticking":            {get: func(a *API) any { return truth(a.opt.Loop.Ticking()) }},
 	"level":              {get: func(a *API) any { return a.levelInfo().Name }},
 	"hardcore":           {get: func(a *API) any { return truth(a.levelInfo().Hardcore) }},
 	"port":               {get: ownSetting(func(p Properties) any { return p.Port })},

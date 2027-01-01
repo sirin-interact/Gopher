@@ -208,7 +208,7 @@ public abstract class LiveServer extends ValueServer {
 
     @Override
     public boolean isTickingWorlds() {
-        return false;
+        return ServerState.ticking();
     }
 
     @Override
@@ -534,7 +534,14 @@ public abstract class LiveServer extends ValueServer {
 
     @Override
     public World getRespawnWorld() {
-        return getWorlds().getFirst();
+        World chosen = ServerState.respawnWorld();
+        return chosen == null ? getWorlds().getFirst() : chosen;
+    }
+
+    /** It counts until the server stops. */
+    @Override
+    public void setRespawnWorld(World world) {
+        ServerState.respawnWorld(world);
     }
 
     @Override

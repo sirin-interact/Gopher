@@ -1,0 +1,84 @@
+package game
+
+import (
+	"testing"
+
+	"github.com/sirin-interact/gopher/internal/app/event"
+	"github.com/sirin-interact/gopher/internal/app/in"
+	"github.com/sirin-interact/gopher/internal/app/play/entities"
+	"github.com/sirin-interact/gopher/internal/app/port"
+	"github.com/sirin-interact/gopher/internal/app/tick"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
+)
+
+// TestPluginsChooseWhereTheDeadComeBack: those with a bed go on coming back there, and whoever is new begins in the first world.
+func TestPluginsChooseWhereTheDeadComeBack(t *testing.T) {
+	d, h := newDisk(testData()), &host{own: "greet"}
+	a := &atlas{Levels: &d.levels, d: d, worlds: map[key.Key]*port.StoredWorld{}, open: map[key.Key]bool{}}
+	r := startWithHost(t, d, h, func(o *Options) { o.Levels = a })
+	heard := hear[event.PlayerRespawn](h, nil)
+	l, alice := r.create(arena(stoneFloor)), r.join("Alice")
+	main, who := r.main().level, alice.person()
+	dies := func(what string, want *tick.Level) {
+		t.Helper()
+		*heard = nil
+		r.do(func() { r.entities.Kill(who.body.Entity) })
+		alice.push(in.Respawn{})
+		r.until("the next life of Alice", func() bool { return r.lives(who) })
+		r.do(func() {
+			if at := who.session.Level(); at != want || len(*heard) != 1 || (*heard)[0].At.W != int32(want.Index) {
+				t.Errorf("%s Alice comes back in %s, and the plugins heard %+v", what, at.Dim.Key, *heard)
+			}
+		})
+	}
+	choose := func(l *tick.Level) {
+		t.Helper()
+		r.do(func() {
+			if err := h.core.ServerSet("respawnWorld", int32(l.Index)); err != nil {
+				t.Error(err)
+			}
+			if now, err := h.core.ServerGet("respawnWorld"); now != int32(l.Index) || err != nil {
+				t.Errorf("the world is %v, %v", now, err)
+			}
+		})
+	}
+	move := func(x int32) {
+		r.do(func() { spawns{r.Game}.SetWorldSpawn(l, geom.BlockPos{X: x, Y: 10, Z: 100}, geom.Rot{Yaw: 90}) })
+	}
+
+	dies("before a plugin chooses", main)
+	move(100) // where nobody has been
+	choose(l)
+	for _, x := range []int32{100, 300} {
+		move(x)
+		dies("after that", l)
+		if at := alice.at(); at != (geom.Vec3{X: float64(x) + 0.5, Y: 10, Z: 100.5}) {
+			t.Errorf("Alice comes back at %v", at)
+		}
+	}
+	bob := r.join("Bob").person()
+	r.do(func() {
+		if bob.session.Level() != main {
+			t.Error("somebody new begins elsewhere")
+		}
+		who.body.Home = &entities.Home{Spot: entities.Spot{Dim: overworld, Pos: geom.BlockPos{X: 3, Y: 4, Z: 3}}, Forced: true}
+	})
+	dies("with a bed", main)
+	r.do(func() {
+		who.body.Home = nil
+		if gone, err := h.core.WorldUnload(int32(l.Index), true); !gone || err != nil {
+			t.Errorf("the world is gone: %t, %v", gone, err)
+		}
+		if now, err := h.core.ServerGet("respawnWorld"); now != int32(0) || err != nil {
+			t.Errorf("without its world it is %v, %v", now, err)
+		}
+	})
+	dies("without that world", main)
+
+	l = r.create(arena(stoneFloor))
+	choose(l)
+	dies("when it is there again", l)
+	choose(main)
+	dies("once a plugin wants the first world again", main)
+}
