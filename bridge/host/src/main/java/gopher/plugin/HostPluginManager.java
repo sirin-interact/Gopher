@@ -119,19 +119,25 @@ public abstract class HostPluginManager implements PluginManager {
         }
         for (RegisteredListener listener : event.getHandlers().getRegisteredListeners()) {
             if (listener.getPlugin().isEnabled()) {
-                call(listener, event);
+                call(listener, event, onServerThread);
             }
         }
     }
 
-    private void call(RegisteredListener listener, Event event) {
-        activity.enter(listener instanceof HostListener own ? own.plugin : plugins.indexOf(listener.getPlugin()), event);
+    private void call(RegisteredListener listener, Event event, boolean onServerThread) {
         try {
-            listener.callEvent(event);
+            if (listener instanceof HostListener own) {
+                own.dispatch(event, onServerThread ? activity : null);
+                return;
+            }
+            activity.enter(plugins.indexOf(listener.getPlugin()), event);
+            try {
+                listener.callEvent(event);
+            } finally {
+                activity.leave();
+            }
         } catch (Throwable e) {
             report(listener, event, e);
-        } finally {
-            activity.leave();
         }
     }
 

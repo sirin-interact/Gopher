@@ -29,6 +29,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
@@ -43,6 +44,7 @@ class HostProcessTest {
     private static final int ALICE = 7;
     private static final int STATE = 105;
     private static final int COMMANDS = 106;
+    private static final int SETTINGS = 108;
     private static final int MESSAGE = 122;
     private static final int LIST = 343;
     private static final String TOKEN = "00112233445566778899aabbccddeeff";
@@ -127,6 +129,7 @@ class HostProcessTest {
     private void answer(int op, In in, Out result) {
         switch (op) {
             case STATE -> result.bytes(NbtWriter.network(Compound.of("maxPlayers", 20)));
+            case SETTINGS -> TestRegion.settings(result, Map.of("maxPlayers", 20));
             case COMMANDS, LIST -> result.i32(0);
             case MESSAGE -> {
                 in.i32();

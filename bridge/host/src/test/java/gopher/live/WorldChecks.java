@@ -113,6 +113,7 @@ final class WorldChecks {
     }
 
     public static void worldCountsFollowTheCurrentRow() throws Exception {
+        ticks(1); // Send the initial command tree before recording calls from the other thread.
         HostWorld home = (HostWorld) world();
         int entities = home.getEntities().size();
         try {

@@ -1,6 +1,7 @@
 package gopher.live.board;
 
 import gopher.boot.HostContext;
+import gopher.gen.ObjectiveScore;
 import gopher.live.Live;
 import gopher.value.profile.Profiles;
 import gopher.value.text.Texts;
@@ -116,7 +117,10 @@ public abstract class HostScoreboard implements Scoreboard {
 
     @Override
     public Objective getObjective(String name) {
-        return Live.core().boardObjective(id, Objects.requireNonNull(name, "name")) == null ? null : HostObjective.of(this, name);
+        Objects.requireNonNull(name, "name");
+        long when = Live.onServerThread() ? Live.core().moment() : 0;
+        gopher.gen.Objective row = Live.core().boardObjective(id, name);
+        return row == null ? null : HostObjective.of(this, name).read(when, row);
     }
 
     @Override
@@ -131,9 +135,10 @@ public abstract class HostScoreboard implements Scoreboard {
     }
 
     private Set<Objective> objectives(String criterion) {
+        long when = Live.onServerThread() ? Live.core().moment() : 0;
         return Live.core().boardObjectives(id).stream()
                 .filter(objective -> criterion == null || objective.criterion().equals(criterion))
-                .map(objective -> HostObjective.of(this, objective.name()))
+                .map(objective -> HostObjective.of(this, objective.name()).read(when, objective))
                 .collect(Collectors.toCollection(LinkedHashSet::new));
     }
 
@@ -158,8 +163,17 @@ public abstract class HostScoreboard implements Scoreboard {
     @Override
     public Set<Score> getScores(String entry) {
         checked(entry, "An entry");
-        return getObjectives().stream().map(objective -> objective.getScore(entry))
-                .collect(Collectors.toCollection(LinkedHashSet::new));
+        long when = Live.onServerThread() ? Live.core().moment() : 0;
+        if (when == 0) {
+            return getObjectives().stream().map(objective -> objective.getScore(entry))
+                    .collect(Collectors.toCollection(LinkedHashSet::new));
+        }
+        Set<Score> scores = new LinkedHashSet<>();
+        for (ObjectiveScore row : Live.core().boardScores(id, entry)) {
+            HostObjective objective = HostObjective.of(this, row.objective());
+            scores.add(HostScore.of(objective, entry).read(when, row.score()));
+        }
+        return scores;
     }
 
     @Override

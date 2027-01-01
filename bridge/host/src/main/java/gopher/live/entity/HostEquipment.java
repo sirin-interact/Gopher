@@ -7,6 +7,7 @@ import gopher.synth.ClassSpec;
 import gopher.synth.Synthesizer;
 import gopher.value.item.HostStack;
 import gopher.value.item.Stacks;
+import java.util.ArrayList;
 import java.util.List;
 import org.bukkit.entity.Entity;
 import org.bukkit.inventory.EquipmentSlot;
@@ -23,6 +24,9 @@ public abstract class HostEquipment implements EquipmentSlots {
             {EquipmentSlot.FEET, EquipmentSlot.LEGS, EquipmentSlot.CHEST, EquipmentSlot.HEAD};
 
     private HostEntity holder;
+    private List<Item> known;
+    private long moment;
+    private int entity;
 
     public static void install(Synthesizer synthesizer) {
         synthesizer.register(ClassSpec.named(CLASS).extending(HostEquipment.class.getName()));
@@ -41,7 +45,25 @@ public abstract class HostEquipment implements EquipmentSlots {
     /** Changes of the stack reach the holder, as plugins expect. */
     @Override
     public ItemStack getItem(EquipmentSlot slot) {
-        return lent(slot, holder.ask(Live.core()::entityEquip));
+        return lent(slot, worn());
+    }
+
+    private List<Item> worn() {
+        if (!Live.onServerThread() || holder.isGone()) {
+            return holder.ask(Live.core()::entityEquip);
+        }
+        long now = Live.core().moment();
+        int id = holder.getEntityId();
+        if (now != 0 && now == moment && id == entity) {
+            return known;
+        }
+        List<Item> answer = holder.ask(Live.core()::entityEquip);
+        if (now != 0 && now == Live.core().lastMoment() && id == holder.getEntityId()) {
+            known = answer;
+            moment = now;
+            entity = id;
+        }
+        return answer;
     }
 
     private ItemStack lent(EquipmentSlot slot, List<Item> worn) {
@@ -140,7 +162,7 @@ public abstract class HostEquipment implements EquipmentSlots {
     @Override
     public ItemStack[] getArmorContents() {
         ItemStack[] armor = new ItemStack[ARMOR.length];
-        List<Item> worn = holder.ask(Live.core()::entityEquip);
+        List<Item> worn = worn();
         for (int i = 0; i < armor.length; i++) {
             armor[i] = lent(ARMOR[i], worn);
         }
@@ -149,16 +171,17 @@ public abstract class HostEquipment implements EquipmentSlots {
 
     @Override
     public void setArmorContents(ItemStack[] items) {
+        List<Item> stored = new ArrayList<>(ARMOR.length);
         for (int i = 0; i < ARMOR.length; i++) {
-            setItem(ARMOR[i], i < items.length ? items[i] : null);
+            stored.add(Stacks.toWire(i < items.length ? items[i] : null));
         }
+        holder.change(core -> core.entitySetGear(holder.getEntityId(), ARMOR[0].ordinal(), stored));
     }
 
     @Override
     public void clear() {
-        for (EquipmentSlot slot : SLOTS) {
-            setItem(slot, null);
-        }
+        List<Item> empty = java.util.Collections.nCopies(SLOTS.length, Stacks.toWire(null));
+        holder.change(core -> core.entitySetGear(holder.getEntityId(), 0, empty));
     }
 
     @Override

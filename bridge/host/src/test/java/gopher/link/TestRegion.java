@@ -7,6 +7,8 @@ import java.io.IOException;
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
 import java.util.BitSet;
+import java.util.List;
+import java.util.Map;
 
 /** Shared memory without another process. */
 public final class TestRegion {
@@ -14,6 +16,22 @@ public final class TestRegion {
 
     public static Region create() {
         return FakeCore.format(Arena.global().allocate(FakeCore.SIZE, Long.BYTES), 0);
+    }
+
+    /** Answer server.settings for a host in this process or a separate one. */
+    public static void settings(Out out, Map<String, Object> values) {
+        for (String key : List.of("level", "ip", "motd")) {
+            out.str((String) values.getOrDefault(key, ""));
+        }
+        for (String key : List.of("port", "maxPlayers", "idleTimeout", "pauseWhenEmpty", "spawnProtection",
+                "viewDistance", "simulationDistance")) {
+            out.i32(((Number) values.getOrDefault(key, 0)).intValue());
+        }
+        out.u8(((Number) values.getOrDefault("gameMode", 0)).intValue());
+        for (String key : List.of("whitelist", "enforceWhitelist", "onlineMode", "secureChat", "proxyOnlineMode",
+                "velocity", "bungee", "paused", "hardcore", "allowFlight", "allowNether", "allowEnd")) {
+            out.bool(((Number) values.getOrDefault(key, 0)).intValue() != 0);
+        }
     }
 
     public static void latency(Region region, int id, int millis) {

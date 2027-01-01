@@ -845,6 +845,14 @@ func TestPluginThreads(t *testing.T) {
 		{"far biomes", func(c Core) error { b, err := c.BlockBiomes(0, 25, 0, 0); return same(err, len(b), 2) }, true},
 		{"far chests", func(c Core) error { l, err := c.WorldTiles(0, 25, 0); return same(err, len(l), 0) }, true},
 		{"a far height", func(c Core) error { y, err := c.WorldHighest(0, far.X, 0, 0); return same(err, y, -1) }, true},
+		{"a loaded height map", func(c Core) error { h, err := c.WorldHeightMap(0, 0, 0, 0); return same(err, len(h), 256) }, false},
+		{"a far height map", func(c Core) error {
+			h, err := c.WorldHeightMap(0, 25, 0, 0)
+			if err != nil || len(h) != 256 {
+				return same(err, len(h), 256)
+			}
+			return same(err, h[0], 16)
+		}, true},
 		{"a chunk that exists", func(c Core) error { v, err := c.WorldGet(0, "generated:25,0"); return same(err, v, any(int8(1))) }, true},
 		{"a chunk that does not", func(c Core) error { v, err := c.WorldGet(0, "generated:75,0"); return same(err, v, any(int8(0))) }, true},
 		{"a player who is away", func(c Core) error {

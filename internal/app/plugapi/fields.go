@@ -585,6 +585,24 @@ func switchOf(part func(*session.Settings) *bool) func(*API, any) bool {
 	}
 }
 
+// ServerSettings takes a snapshot for the typed Bukkit getters in one call.
+// ServerGet remains available to callers that ask for a field by name.
+func (o ops) ServerSettings() (ServerSettings, error) {
+	a := o.api
+	p, s, level := a.game.Properties(), a.game.Sessions.Settings(), a.levelInfo()
+	if a.motd != nil {
+		p.MOTD = *a.motd
+	}
+	return ServerSettings{
+		Level: level.Name, Ip: p.IP, Motd: p.MOTD, ListenPort: p.Port,
+		MaxPlayers: int32(s.Max), IdleTimeout: int32(s.IdleTimeout.Minutes()), PauseWhenEmpty: p.PauseAfter,
+		SpawnProtection: p.SpawnProtection, ViewDistance: s.View, SimulationDistance: s.Simulation, GameMode: p.Mode,
+		Whitelist: s.Whitelist, EnforceWhitelist: p.EnforceWhitelist, OnlineMode: s.Online,
+		SecureChat: a.game.Sessions.Enforced(), ProxyOnlineMode: p.ProxyOnline, Velocity: p.Velocity, Bungee: p.Bungee,
+		Paused: p.Paused, Hardcore: level.Hardcore, AllowFlight: s.AllowFlight, AllowNether: p.AllowNether, AllowEnd: p.AllowEnd,
+	}, nil
+}
+
 func (o ops) ServerGet(field string) (any, error) {
 	get := serverFields[field].get
 	if get == nil {
