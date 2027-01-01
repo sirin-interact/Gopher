@@ -44,6 +44,8 @@ type land struct {
 	asked                    bool // whether a plugin does, with refusal as the answer when it cannot
 	refusal                  error
 
+	structures, bonusChest bool // as its settings say
+
 	own     *port.WorldState // nil for one that shares the spawn and the difficulty of the level
 	values  *nbt.Compound    // of plugins
 	closed  bool

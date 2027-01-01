@@ -468,3 +468,19 @@ func TestHooksAreHeard(t *testing.T) {
 		hears("a lost hook", noise.BlockDetach)
 	})
 }
+
+func TestPluginsMakeNoise(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		s := sculkScene(t, d)
+		at, from := p3(0, 1, 0), p3(4, 1, 0)
+		s.put(at, "sculk_sensor")
+		if _, ok := s.b.Order(s.l.Level, from, "noise", nbt.NewCompound().Put("x", 4.5)); ok {
+			t.Error("there is a noise without a name")
+		}
+		step := nbt.NewCompound().Put("event", int32(d.ID(gameEvents, "minecraft:step"))).Put("by", int32(-1)).Put("x", 4.5).Put("y", 1.0).Put("z", 0.5)
+		if _, ok := s.b.Order(s.l.Level, from, "noise", step); !ok {
+			t.Fatal("nobody makes the noise")
+		}
+		s.until(10, "the sensor hears it", func() bool { return s.power(at) > 0 })
+	})
+}

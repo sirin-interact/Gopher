@@ -42,6 +42,8 @@ type StoredWorld struct {
 	Generator *nbt.Compound
 	ID        [16]byte
 	State     WorldState
+
+	Structures, BonusChest bool // as its settings say
 }
 
 type WorldState struct {

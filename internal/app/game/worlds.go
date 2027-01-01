@@ -55,7 +55,8 @@ type realm struct{ *Game }
 func (r realm) About(l *tick.Level) plugapi.About {
 	place := r.land(l)
 	at, look := r.spawnIn(place)
-	a := plugapi.About{Name: place.name, Kind: place.kind, ID: r.levels.info.WorldIDs[l.Dim.Key], Seed: place.seed, Folder: r.levels.info.Root, Type: typeOf(place.generator), Spawn: at, Look: look}
+	a := plugapi.About{Name: place.name, Kind: place.kind, ID: r.levels.info.WorldIDs[l.Dim.Key], Seed: place.seed, Folder: r.levels.info.Root, Type: typeOf(place.generator), Spawn: at, Look: look,
+		Structures: place.structures, BonusChest: place.bonusChest}
 	if s, ok := r.opt.Levels.(port.WorldStore); ok {
 		a.Folder = s.WorldFolder(l.Dim)
 	}
@@ -105,6 +106,7 @@ func (r realm) Create(w plugapi.NewWorld) (*tick.Level, error) {
 			return err
 		}
 		place.dim, place.generator, place.seed, place.own = made.Dimension, made.Generator, made.Seed, &made.State
+		place.structures, place.bonusChest = made.Structures, made.BonusChest
 		if err = place.load(r.levels, r.Game); err != nil {
 			err = errors.Join(err, store.DropWorld(made.Dimension))
 		}

@@ -679,7 +679,8 @@ func (x *atlas) About(l *tick.Level) About {
 	if l.Index < 2 {
 		name = [...]string{"world", "world_nether"}[l.Index]
 	}
-	return About{Name: name, Kind: l.Dim.Key, ID: x.info.WorldIDs[l.Dim.Key], Seed: 42, Folder: "world", Type: "flat", Spawn: x.ether.spawn, Look: x.info.SpawnRot}
+	return About{Name: name, Kind: l.Dim.Key, ID: x.info.WorldIDs[l.Dim.Key], Seed: 42, Folder: "world", Type: "flat", Spawn: x.ether.spawn, Look: x.info.SpawnRot,
+		Structures: l.Index == 0, BonusChest: l.Index == 1}
 }
 
 func (x *atlas) Reach(l *tick.Level) (view, simulation int32) { return x.sessions.Reach(l) }

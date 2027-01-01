@@ -55,7 +55,7 @@ func (a *atlas) AddWorld(w port.NewWorld) (*port.StoredWorld, error) {
 	}
 	s := a.worlds[w.Key]
 	if s == nil {
-		s = &port.StoredWorld{Seed: w.Seed, Generator: w.Generator, ID: [16]byte{byte(len(a.worlds) + 1)}, State: port.WorldState{Difficulty: w.Difficulty}}
+		s = &port.StoredWorld{Seed: w.Seed, Generator: w.Generator, ID: [16]byte{byte(len(a.worlds) + 1)}, State: port.WorldState{Difficulty: w.Difficulty}, Structures: w.Structures}
 		a.worlds[w.Key] = s
 	}
 	made := *s
@@ -154,6 +154,24 @@ func TestWorldsShareTheTimeWhenTheOwnerWantsIt(t *testing.T) {
 		(timepiece{Game: r.Game}).SetClock(main.level, main.clock, cmds.Clock{Ticks: 13000, Rate: 1})
 		if at := (timepiece{Game: r.Game}).Clock(l, r.land(l).clock).Ticks; at != 13000 {
 			t.Errorf("the time of the arena is %d", at)
+		}
+	})
+}
+
+func TestWorldsKnowWhetherTheyGetStructures(t *testing.T) {
+	r, _ := startWithAtlas(t)
+	bare, built := arena(stoneFloor), arena(stoneFloor)
+	built.Key, built.Name, built.Structures = "minecraft:built", "Built", true
+	for w, want := range map[*tick.Level]bool{r.create(bare): false, r.create(built): true} {
+		r.do(func() {
+			if about := (realm{r.Game}).About(w); about.Structures != want || about.BonusChest {
+				t.Errorf("the world is %+v", about)
+			}
+		})
+	}
+	r.do(func() {
+		if !(realm{r.Game}).About(r.main().level).Structures {
+			t.Error("the first world gets none, though its settings do not say so")
 		}
 	})
 }
