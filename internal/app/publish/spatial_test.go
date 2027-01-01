@@ -131,6 +131,54 @@ func TestWatchersAcrossWordsAndViewerSwaps(t *testing.T) {
 	}
 }
 
+func TestUnreadyChunksKeepTheirTurnOnlyInTheSameView(t *testing.T) {
+	r := newRig(t, 3, nil)
+	r.Watch = true
+	l := r.addLevel(1)
+	c := r.join(l, 0, 0, 2)
+	r.step() // no columns are ready
+	if len(c.retry) != len(c.order) || c.next != len(c.order) {
+		t.Fatal("not all missing chunks were saved for retry")
+	}
+	want := func(p geom.ChunkPos) {
+		t.Helper()
+		c.Answered(1) // at most one fresh chunk
+		r.step()
+		var got []geom.ChunkPos
+		for _, event := range c.News() {
+			if event.On {
+				got = append(got, event.Pos)
+			}
+		}
+		if !slices.Equal(got, []geom.ChunkPos{p}) {
+			t.Fatalf("got %v, want only %v", got, p)
+		}
+	}
+	for _, i := range []int{6, 4, 2} {
+		r.load(l, c.order[i])
+	}
+	want(c.order[2])
+	r.load(l, c.order[0])
+	want(c.order[0])
+	want(c.order[4])
+	want(c.order[6])
+
+	// An old candidate becomes ready just as the client teleports.
+	r.load(l, c.order[1])
+	at := geom.ChunkPos{X: 128, Z: -128}
+	r.load(l, at)
+	r.moveTo(l, c.body, 2048, -2048)
+	want(at)
+	r.step()
+	if len(c.retry) == 0 {
+		t.Fatal("missing chunks in the new view were lost")
+	}
+	c.Leave()
+	if c.retry != nil {
+		t.Fatal("detached viewer retained old cells")
+	}
+}
+
 func TestHeightCrossingWithoutMovementPacket(t *testing.T) {
 	r := newRig(t, 2, func(o *Options) {
 		o.Data.Entities[cowType].Interval = 1000
