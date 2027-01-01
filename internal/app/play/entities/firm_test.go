@@ -499,3 +499,40 @@ func TestHeldVessels(t *testing.T) {
 		}
 	}
 }
+
+// TestPluginsSetTheDamageOfMinecarts as on Paper 1.21.11 and 26.4.1, where it heals by a point in every tick.
+func TestPluginsSetTheDamageOfMinecarts(t *testing.T) {
+	onEveryMeadow(t, func(t *testing.T, b *lab) {
+		e := b.lay(t, "minecart", 0.5, 64, 0.5)
+		equal(t, "needs more", b.Show(e, b.known.cracks, float32(30)), false)
+		b.Paint(e, b.known.cracks, float32(30))
+		b.pass(10)
+		equal(t, "damage", e.Logic.(*Cart).Damage, float32(20))
+		equal(t, "clients see", e.Meta[b.known.cracks], any(float32(20)))
+	})
+}
+
+// TestBoatsBesideMinecarts compares with Paper 1.21.11 and 26.4.1 what plugins hear in 60 ticks of a boat that stands beside a minecart on grass, and
+// how far the two get. On rails the minecart is higher than the boat, which leaves it alone then.
+func TestBoatsBesideMinecarts(t *testing.T) {
+	onEveryMeadow(t, func(t *testing.T, b *lab) {
+		for _, c := range []struct {
+			x, cart, boat float64
+			heard         int
+		}{{0.9, -0.296, 1.344, 10}, {1.1, -0.2, 1.399, 6}, {1.3, -0.099, 1.449, 2}, {1.5, 0, 1.5, 0}} {
+			x := &wayside{}
+			b.env.Listener, b.Entities.hears = x, Bumps
+			cart, boat := b.lay(t, "minecart", 0.5, 64, 0.5), b.lay(t, "oak_boat", 0.5+c.x, 64, 0.5)
+			for range 60 {
+				b.pass(1)
+				b.tickVehicles(nil)
+			}
+			if at, to := cart.Body.Pos.X-0.5, boat.Body.Pos.X-0.5; !nearly(at, c.cart) || !nearly(to, c.boat) {
+				t.Errorf("a minecart with a boat at %g gets to %.3f and the boat to %.3f, want %.3f and %.3f", c.x, at, to, c.cart, c.boat)
+			}
+			equal(t, fmt.Sprintf("events with a boat at %g", c.x), len(x.met), c.heard)
+			b.exit(cart, entity.Discarded)
+			b.exit(boat, entity.Discarded)
+		}
+	})
+}
