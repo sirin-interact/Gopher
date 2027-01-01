@@ -41,6 +41,8 @@ func create(size int64) (writable, readable *os.File, err error) {
 	return writable, readable, nil
 }
 
+func keepOutOfDumps([]byte) {}
+
 func taken(slab []byte) { _ = unix.Madvise(slab, unix.MADV_FREE_REUSE) }
 
 // wantsHuge says no, because macOS has no huge pages for this.
