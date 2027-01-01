@@ -210,7 +210,9 @@ func beeHurt(s *Entities, e *entity.Entity, m *Mob, h *Hit) {
 	m.Nature.(*Bee).pause = beePause
 	if by := h.By; !m.Dead() && by != nil && by != e && LivingOf(by) != nil && s.angers(e, h.Type) {
 		for _, o := range s.beesIn(s.roomOf(e), e.Body.Pos, beeHelpSide, beeHelpUp) {
-			s.beeProvoked(o, by)
+			if o != e || m.mind.noted != e.Age { // else it has just appeared
+				s.beeProvoked(o, by)
+			}
 		}
 	}
 }

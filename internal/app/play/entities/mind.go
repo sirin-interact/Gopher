@@ -51,7 +51,7 @@ type mind struct {
 	target entity.ID
 	lost   int32     // ticks since it saw its target, below 0 when it has not seen it yet
 	called bool      // others have asked it to hunt its target
-	noted  int32     // age at the last hit it has reacted to
+	noted  int32     // age at the last hit it has reacted to, which starts as 0: nobody answers one of its first tick
 	grudge entity.ID // who hurt it before a hit that makes nobody angry
 	mate   entity.ID
 	feeder entity.ID // the player whose food it follows
