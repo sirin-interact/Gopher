@@ -57,7 +57,7 @@ type (
 		Receivers []player `json:"receivingPlayers"`
 	}
 	state struct {
-		Players []player `json:"players"`
+		Players []player `json:"players,omitempty"`
 		Started bool     `json:"started"`
 		Version Version  `json:"version"`
 	}

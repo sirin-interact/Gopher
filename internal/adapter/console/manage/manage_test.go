@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/netip"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -363,7 +364,7 @@ func TestMethods(t *testing.T) {
 		{"ip_bans/remove", `[["::ffff:10.0.0.9"]]`, `"result":[]`},
 		{"ip_bans/add", `[[{"ip":"2001:db8::9","source":"me"}]]`, `"result":[{"ip":"2001:db8:0:0:0:0:0:9","source":"me"}]`},
 		{"ip_bans/remove", `[["2001:DB8::9"]]`, `"result":[]`},
-		{"server/status", "", `"result":{"players":[],"started":true,"version":{"name":"26.4.1","protocol":779}}`},
+		{"server/status", "", `"result":{"started":true,"version":{"name":"26.4.1","protocol":779}}`},
 		{"server/save", `[true]`, `"result":true`},
 		{"server/save", ``, `"error":{"code":-32602,"message":"Invalid params","data":"minecraft:server/save needs the parameter flush"}`},
 		{"server/system_message", `[{"message":{"literal":"hi <b>"},"overlay":true}]`, `"result":true`},
@@ -478,6 +479,92 @@ func TestNotifications(t *testing.T) {
 	g.hear("server/stopping")
 }
 
+// early is a server whose clients come before the game runs.
+func early(t *testing.T, protocol int32) (*rig, *Server) {
+	var s *Server
+	r := start(t, func(own *Server) { s = own; own.Backend, own.Version.Protocol, own.Heartbeat = nil, protocol, 1 })
+	return r, s
+}
+
+func TestClientsBeforeTheStart(t *testing.T) {
+	r, s := early(t, 776)
+	g := r.enter()
+	if got := g.hear("server/status"); !strings.Contains(got, `[{"started":false,`) {
+		t.Errorf("heartbeat %s", got)
+	}
+	const refusal = `"error":{"code":-32600,"message":"Invalid Request","data":"Method cannot be dispatched pre server initialization: minecraft:server/status"}`
+	if got := g.call("server/status", ""); got != refusal {
+		t.Errorf("got %s", got)
+	}
+	if got := g.send(`{"id":1,"method":"rpc.discover"}`); !strings.Contains(got, `"version":"3.0.0"`) {
+		t.Errorf("got %.200s", got)
+	}
+	s.Start(t.Context(), r.town)
+	g.hear("server/started")
+	if got := g.call("server/status", ""); !strings.Contains(got, `"started":true`) || !strings.Contains(got, "Alice") {
+		t.Errorf("got %s", got)
+	}
+	g.call("operators/add", `[[{"player":{"name":"Bob"}}]]`)
+	g.hear("operators/added")
+	r.enter().call("server/status", "")
+}
+
+func TestOlderVersionsLetClientsWaitForTheStart(t *testing.T) {
+	r, s := early(t, 775)
+	g := r.enter()
+	g.frame(0x81, `{"id":1,"method":"minecraft:server/status"}`)
+	time.Sleep(50 * time.Millisecond) // ten looks, and no heartbeat
+	s.Start(t.Context(), r.town)
+	if got := g.answered(); !strings.Contains(got, `"started":true`) {
+		t.Errorf("got %s", got)
+	}
+	for _, x := range g.told {
+		if strings.Contains(x, `"started":false`) {
+			t.Errorf("got %s before the start", x)
+		}
+	}
+}
+
+func TestClientsLeaveBeforeTheStart(t *testing.T) {
+	r, _ := early(t, 775)
+	g := r.enter()
+	g.frame(0x81, `{"id":1,"method":"minecraft:server/status"}`)
+	r.stop() // does not wait for a server that never comes
+}
+
+func TestUpgradesOfAWorld(t *testing.T) {
+	for protocol, heard := range map[int32]bool{776: false, 777: true} {
+		r, s := early(t, protocol)
+		g := r.enter()
+		g.call("server/status", "") // it is let in
+		s.Upgrading()(nil)
+		s.Upgrading()(errors.New("disk full"))
+		s.Start(t.Context(), r.town)
+		g.hear("server/started")
+		var got []string
+		for _, x := range g.told {
+			if _, name, ok := strings.Cut(x, notification+"world/upgrade_"); ok {
+				got = append(got, name)
+			}
+		}
+		want := []string{`started"}`, `progress","params":[0]}`, `finished"}`, `started"}`, `progress","params":[0]}`, `failed","params":["The world upgrade failed during file fixing"]}`}
+		if !heard {
+			want = nil
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("protocol %d: got %q", protocol, got)
+		}
+	}
+}
+
+func TestSchemaVersions(t *testing.T) {
+	for protocol, want := range map[int32]string{774: "2.0.0", 775: "2.0.0", 776: "3.0.0", 777: "3.1.0", 779: "3.1.0"} {
+		if got := (Version{Protocol: protocol}).schema(); got != want {
+			t.Errorf("protocol %d: %s, want %s", protocol, got, want)
+		}
+	}
+}
+
 // TestSchema compares the answer to rpc.discover with the one of the game, when there is one.
 func TestSchema(t *testing.T) {
 	g := start(t, nil).enter()
@@ -493,7 +580,7 @@ func TestSchema(t *testing.T) {
 	if err := json.Unmarshal([]byte(g.send(`{"id":1,"method":"rpc.discover"}`)), &got); err != nil {
 		t.Fatal(err)
 	}
-	if n := len(got.Result.Methods); n != len(order)+len(notifications) {
+	if n := len(got.Result.Methods); n != len(order)+len(notifications)+len(upgrades) {
 		t.Errorf("%d methods", n)
 	}
 	file := os.Getenv("GOPHER_RPC_SCHEMA")
@@ -512,9 +599,6 @@ func TestSchema(t *testing.T) {
 		ours[m.Name] = fmt.Sprint(m.Params, m.Result)
 	}
 	for _, m := range want.Result.Methods {
-		if m.Name == notification+"server/started" { // nobody can connect before that
-			continue
-		}
 		if ours[m.Name] != fmt.Sprint(m.Params, m.Result) {
 			t.Errorf("%s:\n got %s\nwant %s", m.Name, ours[m.Name], fmt.Sprint(m.Params, m.Result))
 		}

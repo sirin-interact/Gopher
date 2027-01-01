@@ -100,7 +100,6 @@ func (s *site) assemble(ctx context.Context, _ *server.Server) (*server.Game, er
 	})
 	levels, worlds, players := g.Parts()
 	var far *remote
-	var manager *managed
 	var asked *net.UDPConn
 	return &server.Game{
 		Boot: boot, Levels: levels, Worlds: worlds, Players: players, Lost: g.PluginsLost,
@@ -118,7 +117,7 @@ func (s *site) assemble(ctx context.Context, _ *server.Server) (*server.Game, er
 				return err
 			}
 			s.log.Infof("Players can connect to %s", links.network.Addr())
-			far, asked, manager = s.listenRemote(g.Remote), s.listenQuery(), s.listenManager(g, links.network)
+			far, asked = s.listenRemote(g.Remote), s.listenQuery()
 			return nil
 		},
 		Serve: func(ctx context.Context) error {
@@ -128,8 +127,12 @@ func (s *site) assemble(ctx context.Context, _ *server.Server) (*server.Game, er
 			}
 			var last sync.WaitGroup
 			defer last.Wait()
-			if manager != nil {
-				last.Go(func() { manager.serve(ctx, s.log) })
+			if s.manager != nil {
+				go s.manager.Start(ctx, office{g.Office(), s, links.network})
+				last.Go(func() {
+					<-ctx.Done()
+					s.manager.end()
+				})
 			}
 			go s.lookForUpdates(ctx)
 			if s.chatKeys != nil {
