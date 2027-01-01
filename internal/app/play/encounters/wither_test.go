@@ -113,17 +113,17 @@ func TestChargeOfAWither(t *testing.T) {
 func TestBirthOfAWither(t *testing.T) {
 	eachVersion(t, func(b *lab) {
 		for _, c := range []struct {
-			name           string
-			more           string
-			before         func()
-			explodes, hole bool
-			sounds         int
+			name   string
+			more   string
+			before func()
+			hole   bool // nobody is asked about an explosion that breaks nothing
+			sounds int
 		}{
-			{"usual", "", func() {}, true, true, 1},
-			{"without griefing", "", func() { b.rules["minecraft:mob_griefing"] = 0 }, true, false, 1},
-			{"silent", ",Silent:1b", func() {}, true, true, 0},
-			{"nobody wants the explosion", "", func() { b.ears.refuse = only("Priming wither") }, false, false, 1},
-			{"nobody wants it to grow", "", func() { b.ears.refuse = only("Healing wither") }, true, true, 1},
+			{"usual", "", func() {}, true, 1},
+			{"without griefing", "", func() { b.rules["minecraft:mob_griefing"] = 0 }, false, 1},
+			{"silent", ",Silent:1b", func() {}, true, 0},
+			{"nobody wants the explosion", "", func() { b.ears.refuse = only("Priming wither") }, false, 1},
+			{"nobody wants it to grow", "", func() { b.ears.refuse = only("Healing wither") }, true, 1},
 		} {
 			b.fill(-3, 61, -3, 3, 66, 3, "dirt")
 			b.rules["minecraft:mob_griefing"], b.ears.refuse, b.ears.calls, b.news = 1, nil, nil, nil
@@ -131,7 +131,7 @@ func TestBirthOfAWither(t *testing.T) {
 			e := b.summon("wither", at(0.5, 64, 0.5), "{Invul:10,Health:100f"+c.more+"}")
 			b.pass(10)
 			hole := b.name(2, 64, 0) == "air"
-			if (b.ears.count("Exploding wither") == 1) != c.explodes || hole != c.hole || len(b.events(b.s.known.witherSpawns)) != c.sounds {
+			if (b.ears.count("Exploding wither") == 1) != c.hole || hole != c.hole || len(b.events(b.s.known.witherSpawns)) != c.sounds {
 				b.t.Errorf("%s: %v, a hole: %t, sounds: %d", c.name, b.ears.calls, hole, len(b.events(b.s.known.witherSpawns)))
 			}
 			if x := entities.LivingOf(e); x.Health != 110 && (x.Health != 100 || c.name != "nobody wants it to grow") {
