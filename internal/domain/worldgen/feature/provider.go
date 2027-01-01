@@ -121,6 +121,8 @@ func (b *Book) provider(raw json.RawMessage) (provider, error) {
 			o.fail(e.end())
 		}
 		return s, o.end()
+	case "noise", "dual_noise", "noise_threshold":
+		return b.flowers(o)
 	case "randomized_int":
 		n := &numbered{source: b.providerOf(o, "source"), values: o.ints("values")}
 		property := o.text("property")
