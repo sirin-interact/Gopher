@@ -303,7 +303,7 @@ func flows(from, to string) bool {
 		return true
 	}
 	for _, state := range []string{from, to} {
-		for _, fluid := range []string{"water", "lava", "bubble_column", "sand", "scaffolding"} {
+		for _, fluid := range []string{"water", "lava", "bubble_column", "sand", "gravel", "scaffolding"} {
 			if strings.HasPrefix(state, "minecraft:"+fluid) {
 				return true
 			}
