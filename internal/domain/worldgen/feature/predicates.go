@@ -77,7 +77,11 @@ func (l anyOf) test(a *Area, x, y, z int32) bool {
 
 func (p *moved) test(a *Area, x, y, z int32) bool { return p.p.test(a, x+p.dx, y+p.dy, z+p.dz) }
 
-func (inWorld) test(a *Area, _, y, _ int32) bool { return y >= a.Bottom && y < a.Top }
+func (inWorld) test(a *Area, _, y, _ int32) bool {
+	is := y >= a.Bottom && y < a.Top
+	a.Beyond = a.Beyond || !is
+	return is
+}
 
 func (p *heightRange) test(a *Area, _, y, _ int32) bool { return y >= p.low.in(a) && y <= p.high.in(a) }
 

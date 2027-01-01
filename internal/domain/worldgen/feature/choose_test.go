@@ -309,8 +309,8 @@ func TestOneStandsForAList(t *testing.T) {
 			t.Errorf("%.20q puts %d, want %d", list, got, want)
 		}
 	}
-	for _, list := range []string{"7", "true", "null"} {
-		if _, err := testBook(t).Feature(json.RawMessage(`{"type":"overlay","features":` + list + `}`)); err == nil && list != "null" {
+	for _, list := range []string{"7", "true"} {
+		if _, err := testBook(t).Feature(json.RawMessage(`{"type":"overlay","features":` + list + `}`)); err == nil {
 			t.Errorf("%s was read as a list", list)
 		}
 	}

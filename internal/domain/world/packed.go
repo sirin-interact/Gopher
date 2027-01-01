@@ -61,29 +61,47 @@ func (p Packed) Cells() int {
 	return len(p.Words) * 64 / int(p.Bits)
 }
 
-// Unpack writes the value of every cell to dst, which must have one entry per cell.
+// Unpack writes the value of every cell to dst, which must have one entry per cell. Whole words are taken apart without a loop, since nearly all
+// sections have four or eight bits for each cell.
 func (p Packed) Unpack(dst []uint16) {
-	if p.Bits == 0 {
-		for i := range dst {
-			dst[i] = p.Single
+	switch p.Bits {
+	case 0:
+		if len(dst) == 0 {
+			return
 		}
-		return
-	}
-	width := uint(p.Bits)
-	per := 64 / int(width)
-	mask := uint64(1)<<width - 1
-	if p.Bits == 16 {
+		dst[0] = p.Single
+		for n := 1; n < len(dst); n *= 2 {
+			copy(dst[n:], dst[:n])
+		}
+	case 4:
+		var full [16]uint16
+		copy(full[:], p.Palette)
+		for i, w := range p.Words {
+			d := (*[16]uint16)(dst[i*16:])
+			d[0], d[1], d[2], d[3] = full[w&15], full[w>>4&15], full[w>>8&15], full[w>>12&15]
+			d[4], d[5], d[6], d[7] = full[w>>16&15], full[w>>20&15], full[w>>24&15], full[w>>28&15]
+			d[8], d[9], d[10], d[11] = full[w>>32&15], full[w>>36&15], full[w>>40&15], full[w>>44&15]
+			d[12], d[13], d[14], d[15] = full[w>>48&15], full[w>>52&15], full[w>>56&15], full[w>>60]
+		}
+	case 8:
+		var full [256]uint16
+		copy(full[:], p.Palette)
+		for i, w := range p.Words {
+			d := (*[8]uint16)(dst[i*8:])
+			d[0], d[1], d[2], d[3] = full[w&255], full[w>>8&255], full[w>>16&255], full[w>>24&255]
+			d[4], d[5], d[6], d[7] = full[w>>32&255], full[w>>40&255], full[w>>48&255], full[w>>56]
+		}
+	case 16:
 		for i, w := range p.Words {
 			d := dst[i*4 : i*4+4 : i*4+4]
 			d[0], d[1], d[2], d[3] = uint16(w), uint16(w>>16), uint16(w>>32), uint16(w>>48)
 		}
-		return
-	}
-	var full [256]uint16
-	copy(full[:], p.Palette)
-	for i, w := range p.Words {
-		for k := range dst[i*per : i*per+per] {
-			dst[i*per+k] = full[w>>(uint(k)*width)&mask&255]
+	default: // two bits
+		for i, w := range p.Words {
+			d := (*[32]uint16)(dst[i*32:])
+			for k := range d {
+				d[k] = p.Palette[w>>(2*k)&3]
+			}
 		}
 	}
 }

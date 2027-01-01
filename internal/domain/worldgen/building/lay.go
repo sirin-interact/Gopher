@@ -22,7 +22,8 @@ type job struct {
 	middle geom.BlockPos // of the structure, at its lowest block
 	at     geom.BlockPos // of the template that is laid
 	scratch
-	ink ink // of the sheets that are pressed
+	ink   ink  // of the sheets that are pressed
+	keeps bool // jigsaw blocks stay
 }
 
 // scratch is what laying a template needs and uses again, so that nothing is made for each piece. A scratch belongs to one chunk: two
@@ -333,6 +334,9 @@ type jigsawCell struct {
 
 // settleJigsaws puts what jigsaw blocks say in the place of those that are left.
 func (j *job) settleJigsaws(t *template, how posture, at geom.BlockPos) {
+	if j.keeps {
+		return
+	}
 	for i := range t.jigsaws {
 		k := &t.jigsaws[i]
 		place := how.block(t.Cells[k.cell].At)

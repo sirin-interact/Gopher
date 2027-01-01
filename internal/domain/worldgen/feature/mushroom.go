@@ -89,12 +89,18 @@ func (m *mushroom) at(b *Book, s State, dx, down, dz int32) (State, bool) {
 	return s, true
 }
 
+func (m *mushroom) local() {}
+
 func (m *mushroom) Place(a *Area, r random.Source, x, y, z int32) bool {
 	height := 4 + r.IntN(3)
 	if r.IntN(12) == 0 {
 		height *= 2
 	}
-	if y < a.Bottom+1 || y+height+1 > a.Top || !m.ground.test(a, x, y-1, z) || !m.fits(a, x, y, z, height) {
+	if y < a.Bottom+1 || y+height+1 > a.Top {
+		a.Beyond = true
+		return false
+	}
+	if !m.ground.test(a, x, y-1, z) || !m.fits(a, x, y, z, height) {
 		return false
 	}
 	for i := range m.cap {

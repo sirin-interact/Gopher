@@ -33,6 +33,8 @@ func (b *Book) fallenTree(o *object) (Feature, error) {
 	return f, o.end()
 }
 
+func (f *fallenTree) local() {}
+
 func (f *fallenTree) Place(a *Area, r random.Source, x, y, z int32) bool {
 	g := &a.grown
 	g.clear()

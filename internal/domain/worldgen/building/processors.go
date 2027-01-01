@@ -73,7 +73,7 @@ type distanceChance struct {
 func (p ignore) process(_ *job, _ geom.BlockPos, b *tileBlock) bool { return !p.in.Has(b.state) }
 
 func (p replaceJigsaws) process(j *job, _ geom.BlockPos, b *tileBlock) bool {
-	if !j.p.jigsaws.Has(b.state) {
+	if j.keeps || !j.p.jigsaws.Has(b.state) {
 		return true
 	}
 	name := "minecraft:air"

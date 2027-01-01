@@ -176,6 +176,8 @@ func (b *Book) along(axis string) []State {
 	return l
 }
 
+func (t *tree) local() {}
+
 func (t *tree) Place(a *Area, r random.Source, x, y, z int32) bool {
 	tall := t.trunk.height(r)
 	crown := t.leaves.height(r, tall)
@@ -185,6 +187,7 @@ func (t *tree) Place(a *Area, r random.Source, x, y, z int32) bool {
 		y += t.under.above.draw(r)
 	}
 	if place < a.Bottom+1 || y+tall+1 > a.Top {
+		a.Beyond = true
 		return false
 	}
 	if room := t.room(a, tall, x, y, z); room < tall {
