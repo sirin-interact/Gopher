@@ -346,13 +346,13 @@ func (w *worker) serve(v *Viewer) {
 		if v.y != v.body.Body.Pos.Y {
 			l.limited.each(v.area, func(c *cell) {
 				if v.sent.has(c.pos) {
-					w.heights(v, c.limited)
+					w.heights(v, c.limits.all)
 				}
 			})
 		} else {
 			l.vertical.each(v.area, func(c *cell) {
 				if v.sent.has(c.pos) {
-					w.heights(v, c.vertical)
+					w.heights(v, c.limits.moved)
 				}
 			})
 		}
@@ -528,8 +528,11 @@ func (w *worker) cell(v *Viewer, c *cell, from int) {
 	d := distance(v.area.center, c.pos)
 	end := c.upTo(d)
 	check := c.list
-	if len(v.hidden) == 0 && len(v.waits) == 0 && (c.holes == 0 || v.spectator) && (v.own == nil || v.own.cell != c) {
-		check = c.limited
+	if len(v.hidden) == 0 && len(v.waits) == 0 && (!c.spectators || v.spectator) && (v.own == nil || v.own.cell != c) {
+		check = nil
+		if c.limits != nil {
+			check = c.limits.all
+		}
 	}
 	if len(check) == 0 {
 		w.out = append(w.out, c.frame[from:end]...)

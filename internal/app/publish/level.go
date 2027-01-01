@@ -71,29 +71,34 @@ type hush struct {
 
 // cell is one chunk that somebody watches.
 type cell struct {
-	pos      geom.ChunkPos
-	index    int
-	watchers int32
-	stale    bool // its entities are no longer those in list
-	again    bool // so many blocks have changed that clients need all of it again
-	known    []member
-	list     []*tracked // the farthest visible ones first
-	limited  []*tracked // subset of list with a height limit
-	vertical []*tracked // subset of limited whose Y changed
-	arrived  []*tracked // in this tick
-	left     []*tracked // in this tick
-	column   *world.Column
-	hushed   []hush // of column
+	pos        geom.ChunkPos
+	index      int
+	watchers   int32
+	stale      bool // its entities are no longer those in list
+	again      bool // so many blocks have changed that clients need all of it again
+	spectators bool // the frame includes players that not everybody may see
+	known      []member
+	list       []*tracked // the farthest visible ones first
+	arrived    []*tracked // in this tick
+	left       []*tracked // in this tick
+	column     *world.Column
+	hushed     []hush // of column
 
 	events []byte // since the last publish, for everyone who has the chunk
 	frame  []byte
 	tiers  []tier
 	tail   []byte // last events of entities that are gone
 	light  []byte // for viewers that have the chunk at the edge of their area
-	holes  int    // entities that not everybody may see
+	limits *heightLimits
 
 	chunk cachedChunk
 	mask  *mask // nil when clients know all blocks
+}
+
+// Most watched chunks never have an entity with a height limit.
+type heightLimits struct {
+	all   []*tracked // in the same order as cell.list
+	moved []*tracked // those whose Y changed this tick
 }
 
 type member struct {
@@ -323,12 +328,20 @@ func (l *level) settle(p *Publisher, c *cell) {
 		}
 	}
 	slices.SortStableFunc(c.list, func(a, b *tracked) int { return cmp.Compare(b.reach, a.reach) })
-	clear(c.limited)
-	c.limited = c.limited[:0]
+	if c.limits != nil {
+		clear(c.limits.all)
+		c.limits.all = c.limits.all[:0]
+	}
 	for _, t := range c.list {
 		if t.height > 0 {
-			c.limited = append(c.limited, t)
+			if c.limits == nil {
+				c.limits = &heightLimits{}
+			}
+			c.limits.all = append(c.limits.all, t)
 		}
+	}
+	if c.limits != nil && len(c.limits.all) == 0 {
+		c.limits = nil
 	}
 }
 
@@ -342,11 +355,13 @@ func (l *level) index() {
 		if l.review && (len(c.list) > 0 || len(c.left) > 0) {
 			l.occupied.add(c)
 		}
-		if l.rising && len(c.limited) > 0 {
-			l.limited.add(c)
-		}
-		if len(c.vertical) > 0 {
-			l.vertical.add(c)
+		if c.limits != nil {
+			if l.rising {
+				l.limited.add(c)
+			}
+			if len(c.limits.moved) > 0 {
+				l.vertical.add(c)
+			}
 		}
 	}
 	l.active.build()
@@ -360,8 +375,10 @@ func (l *level) index() {
 // finish forgets everything about the tick that was just sent.
 func (l *level) finish(p *Publisher) {
 	for _, c := range l.work {
-		clear(c.vertical)
-		c.vertical = c.vertical[:0]
+		if c.limits != nil {
+			clear(c.limits.moved)
+			c.limits.moved = c.limits.moved[:0]
+		}
 		clear(c.arrived)
 		clear(c.left)
 		c.arrived, c.left, c.column, c.again = c.arrived[:0], c.left[:0], nil, false
