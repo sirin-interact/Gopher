@@ -55,13 +55,18 @@ public final class Terrain {
         };
     }
 
-    void settle(HostWorld world) {
-        this.world = world;
-        defaultBiome = Registries.BIOMES.of(switch (world.getEnvironment()) {
+    /** The one of a world about which nobody says more. */
+    public static Biome usualBiome(World.Environment environment) {
+        return switch (environment) {
             case NETHER -> Biome.NETHER_WASTES;
             case THE_END -> Biome.THE_END;
             default -> Biome.PLAINS;
-        });
+        };
+    }
+
+    void settle(HostWorld world) {
+        this.world = world;
+        defaultBiome = Registries.BIOMES.of(usualBiome(world.getEnvironment()));
         if (biomes == null && generator != null) {
             biomes = generator.getDefaultBiomeProvider(world);
         }

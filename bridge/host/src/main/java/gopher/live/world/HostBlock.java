@@ -1,6 +1,5 @@
 package gopher.live.world;
 
-import gopher.gen.BlockView;
 import gopher.live.Live;
 import gopher.live.Registries;
 import gopher.live.entity.Entities;
@@ -173,24 +172,20 @@ public abstract class HostBlock implements Block {
         return null;
     }
 
-    BlockView view() {
-        return Live.core().blockView(world.id(), x, y, z);
-    }
-
     @Override
     public byte getLightLevel() {
-        int light = view().light();
+        int light = world.lightAt(x, y, z);
         return (byte) Math.max(light % LIGHT_LEVELS, light / LIGHT_LEVELS);
     }
 
     @Override
     public byte getLightFromSky() {
-        return (byte) (view().light() / LIGHT_LEVELS);
+        return (byte) (world.lightAt(x, y, z) / LIGHT_LEVELS);
     }
 
     @Override
     public byte getLightFromBlocks() {
-        return (byte) (view().light() % LIGHT_LEVELS);
+        return (byte) (world.lightAt(x, y, z) % LIGHT_LEVELS);
     }
 
     @Override

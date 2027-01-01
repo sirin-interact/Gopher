@@ -916,7 +916,7 @@ public final class MemoryCore implements Link {
     CoreWorld world(int id) {
         CoreWorld world = worlds.get(id);
         if (world == null) {
-            throw error(Err.UNLOADED, "no world " + id);
+            throw error(Err.GONE, "no world " + id);
         }
         return world;
     }
@@ -1476,6 +1476,7 @@ public final class MemoryCore implements Link {
 
     private CoreEntity make(In in) {
         Loc at = readLoc(in);
+        world(at.w());
         CoreEntity entity = new CoreEntity(++lastEntity, UUID.randomUUID(), in.i32(), at);
         entity.fields.putAll(((Compound) nbt(in.bytes())).entries());
         if (entity.fields.get("Motion") instanceof List<?> speed) {

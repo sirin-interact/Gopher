@@ -117,7 +117,7 @@ final class TerrainChecks {
         char[] biomes = Sections.chars(chunk.biomes().getFirst());
         holds(biomes.length == 64 && biomes[0] == biomes[1] && biomes[1] != biomes[2], "two biomes side by side");
         Bukkit.unloadWorld(made, false);
-        fails(RuntimeException.class, () -> make(made, 0, 0));
+        same(List.of(), make(made, 0, 0).sections()); // comes too late
     }
 
     /** Generators from before 1.17. */
