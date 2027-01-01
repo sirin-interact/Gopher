@@ -425,6 +425,9 @@ func (c *dialect) readSection(r *nbt.Reader, data []byte, u *unpacker, col *worl
 		}
 	}
 	keep := func(name string, raw nbt.Raw) {
+		if _, err := (&entry{[]byte(name), raw}).value(); err != nil {
+			return // with names that are no text the game could not read the chunk any more
+		}
 		if unknown == nil {
 			unknown = nbt.NewCompound()
 		}
