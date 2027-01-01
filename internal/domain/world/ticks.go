@@ -31,9 +31,10 @@ type tickIndex struct {
 
 // TickQueue runs scheduled block or fluid ticks in the order vanilla runs them. Only the tick goroutine may use it.
 type TickQueue struct {
-	world *World
-	kind  uint8
-	order *uint32 // shared by the two queues of a world
+	world   *World
+	kind    uint8
+	order   *uint32 // shared by the two queues of a world
+	waiting int     // all columns, excluding the running batch
 
 	due     []dueColumn
 	first   []int64 // least deadline in each range of due
@@ -122,6 +123,7 @@ func byPriority(a, b ScheduledTick) int {
 
 func (q *TickQueue) attach(c *Column) {
 	list := *c.tickList(q.kind)
+	q.waiting += len(list)
 	for i := range list {
 		t := &list[i]
 		t.At += q.world.Time
@@ -136,6 +138,7 @@ func (q *TickQueue) attach(c *Column) {
 }
 
 func (q *TickQueue) detach(c *Column) {
+	q.waiting -= len(*c.tickList(q.kind))
 	*c.tickList(q.kind) = nil
 	c.queued[q.kind] = nil
 	q.reschedule(c)
@@ -240,6 +243,7 @@ func (q *TickQueue) Schedule(p geom.BlockPos, target registry.ID, delay int32, p
 	}
 	t := ScheduledTick{Pos: p, Target: target, At: q.world.Time + int64(delay), Priority: priority, Seq: *q.order}
 	*q.order++
+	q.waiting++
 	if q.insert(c, t) {
 		q.reschedule(c)
 	}
@@ -315,6 +319,7 @@ func (q *TickQueue) Running(p geom.BlockPos, target registry.ID) bool {
 func (q *TickQueue) Run(limit int, active func(*Column) bool, f func(ScheduledTick)) int {
 	q.collect(limit, active)
 	n := len(q.batch)
+	q.waiting -= n
 	for q.next = 0; q.next < n; {
 		t := q.batch[q.next]
 		q.next++
@@ -340,6 +345,54 @@ func (q *TickQueue) ready(node, lo, size int, now int64, active func(*Column) bo
 			q.runs = append(q.runs, tickRun{col: d.col})
 		}
 	}
+}
+
+// Len counts waiting ticks, including those in inactive columns.
+func (q *TickQueue) Len() int { return q.waiting }
+
+// Preview visits up to limit candidates without consuming them. It does
+// not promise execution order. Run checks activity and deadlines again
+// since a callback in another dimension may still change this queue.
+// The visitor must not modify the queue or its world.
+func (q *TickQueue) Preview(limit int, active func(*Column) bool, visit func(*Column, ScheduledTick)) {
+	now := q.world.Time
+	if limit <= 0 || len(q.due) == 0 || q.first[1] > now {
+		return
+	}
+	q.ready(1, 0, len(q.first)/2, now, active)
+	for _, r := range q.runs {
+		c := r.col
+		list := *c.tickList(q.kind)
+		if x := c.queued[q.kind]; x != nil && x.ordered {
+			for _, t := range list[:min(len(list), limit)] {
+				if t.At > now {
+					break
+				}
+				visit(c, t)
+				limit--
+			}
+		} else {
+			limit = previewHeap(c, list, 0, limit, now, visit)
+		}
+		if limit == 0 {
+			break
+		}
+	}
+	clear(q.runs)
+	q.runs = q.runs[:0]
+}
+
+func previewHeap(c *Column, list []ScheduledTick, i, limit int, now int64, visit func(*Column, ScheduledTick)) int {
+	if limit == 0 || i >= len(list) || list[i].At > now {
+		return limit
+	}
+	visit(c, list[i])
+	limit--
+	if 2*i+1 < len(list) {
+		limit = previewHeap(c, list, 2*i+1, limit, now, visit)
+		limit = previewHeap(c, list, 2*i+2, limit, now, visit)
+	}
+	return limit
 }
 
 func (q *TickQueue) collect(limit int, active func(*Column) bool) {

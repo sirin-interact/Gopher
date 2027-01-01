@@ -371,7 +371,7 @@ func shapeScaffold(l *level, p pos, s state, _ face, _ state) state {
 
 func tickScaffold(l *level, p pos, s state) {
 	t := l.b.table
-	distance := l.scaffoldDistance(p)
+	distance := l.distanceToFoot(p, s)
 	now := t.Put(t.With(s, block.Distance, distance), block.Bottom, distance > 0 && !l.kind(l.get(block.Next(p, geom.Down))).is(scaffold))
 	switch {
 	case distance < scaffoldReach:

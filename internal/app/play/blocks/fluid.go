@@ -133,8 +133,17 @@ func (l *level) spreadFluid(p pos, s state) {
 	kind := t.Liquid(s)
 	n := l.nature(kind)
 	f := t.Fluid(s)
+	j := l.surveyed(p, s, checkFluid)
+	if j != nil && n != l.liquids[kind] {
+		j = nil // a rule changed since the search
+	}
 	if !f.Source && l.kind(s).is(liquid) {
-		next := l.levelAt(p, s, &n)
+		var next state
+		if j != nil {
+			next = state(j.value)
+		} else {
+			next = l.levelAt(p, s, &n)
+		}
 		if next != s && l.b.hot&Levels != 0 {
 			to := next
 			if !l.b.env.Listener.Levelling(l.place(p, s), &to) || l.get(p) != s {
@@ -148,6 +157,7 @@ func (l *level) spreadFluid(p pos, s state) {
 			return
 		}
 		if next != s {
+			j = nil // neighbours may react before this fluid spreads
 			delay := l.slowed(p, kind, n.delay)
 			// Lava rises slowly.
 			if now := t.Fluid(next); kind == block.Lava && !f.Falling && !now.Falling && now.Height > f.Height && !l.oneIn(4) {
@@ -161,7 +171,11 @@ func (l *level) spreadFluid(p pos, s state) {
 			s = next
 		}
 	}
-	l.flowFrom(p, s, &n)
+	if j != nil {
+		l.flowFrom(p, s, &n, j.route)
+	} else {
+		l.flowFrom(p, s, &n, l.flow.route(l, p, s, &n))
+	}
 }
 
 // levelAt returns the state a fluid that is fed by its neighbours has at p, or air.
@@ -194,23 +208,39 @@ func (l *level) levelAt(p pos, here state, n *nature) state {
 	return block.Air
 }
 
-func (l *level) flowFrom(p pos, s state, n *nature) {
-	t := l.b.table
-	f := t.Fluid(s)
+type route struct {
+	down bool
+	ways uint8
+}
+
+func (work *flow) route(l *level, p pos, s state, n *nature) route {
+	f := l.b.table.Fluid(s)
 	if f.Amount == 0 {
-		return
+		return route{}
 	}
 	down := block.Next(p, geom.Down)
 	under := l.get(down)
 	if l.loaded(down) && l.inside(down) && l.takes(under, n.liquid, geom.Down, false) && l.passes(s, under, geom.Down) {
-		l.flowTo(p, s, down, under, geom.Down, l.flowing(n.liquid, 8, true), n)
-		if l.sourcesBeside(p, n.liquid) >= 3 {
-			l.flowSideways(p, s, n)
-		}
-		return
+		return route{down: true}
 	}
-	if f.Source || !l.isHole(s, under, n.liquid) {
-		l.flowSideways(p, s, n)
+	if (f.Source || !l.isHole(s, under, n.liquid)) && (f.Falling || int(f.Amount) > n.thins) {
+		return route{ways: work.ways(l, p, s, n)}
+	}
+	return route{}
+}
+
+func (l *level) flowFrom(p pos, s state, n *nature, r route) {
+	if r.down {
+		down := block.Next(p, geom.Down)
+		l.flowTo(p, s, down, l.get(down), geom.Down, l.flowing(n.liquid, 8, true), n)
+		// The first flow and its listeners can change every later read.
+		f := l.b.table.Fluid(s)
+		if l.sourcesBeside(p, n.liquid) >= 3 && (f.Falling || int(f.Amount) > n.thins) {
+			r.ways = l.ways(p, s, n)
+		}
+	}
+	if r.ways != 0 {
+		l.flowSideways(p, s, n, r.ways)
 	}
 }
 
@@ -228,16 +258,7 @@ func (l *level) isHole(here, under state, kind block.Liquid) bool {
 	return l.passes(here, under, geom.Down) && (l.b.table.Liquid(under) == kind || l.admits(under, kind, false))
 }
 
-func (l *level) flowSideways(p pos, s state, n *nature) {
-	f := l.b.table.Fluid(s)
-	amount := int(f.Amount) - n.thins
-	if f.Falling {
-		amount = 7
-	}
-	if amount <= 0 {
-		return
-	}
-	ways := l.ways(p, s, n)
+func (l *level) flowSideways(p pos, s state, n *nature, ways uint8) {
 	for i, side := range block.Sides {
 		if ways>>i&1 == 0 {
 			continue
@@ -253,29 +274,32 @@ func (l *level) flowSideways(p pos, s state, n *nature) {
 // ways returns the sides to which a fluid flows, one bit for each entry of block.Sides: those with the shortest way to
 // a hole, or all of them. The search goes on in all directions at once, step by step, until it finds one.
 func (l *level) ways(p pos, s state, n *nature) uint8 {
-	f := &l.flow
+	return l.flow.ways(l, p, s, n)
+}
+
+func (f *flow) ways(l *level, p pos, s state, n *nature) uint8 {
 	f.search++
 	f.next = f.next[:0]
 	var all, best uint8
 	for i, side := range block.Sides {
 		at := block.Next(p, side)
-		x := l.spotAt(p, at, n.liquid)
+		x := f.spotAt(l, p, at, n.liquid)
 		if x.open && l.passes(s, x.state, side) || x.loaded && l.soaks(s, at, x.state, side, n) {
 			all |= 1 << i
-			best |= l.arrive(at, x, 0, 1<<i, n.liquid)
+			best |= f.arrive(l, at, x, 0, 1<<i, n.liquid)
 		}
 	}
 	for step := uint8(1); best == 0 && step <= n.search; step++ {
 		f.now, f.next = f.next, f.now[:0]
 		for _, a := range f.now {
-			here := l.spotAt(p, a.at, n.liquid).state
+			here := f.spotAt(l, p, a.at, n.liquid).state
 			for _, side := range block.Sides {
 				to := block.Next(a.at, side)
 				if step == 1 && to == p { // where it came from
 					continue
 				}
-				if x := l.spotAt(p, to, n.liquid); x.open && x.matters(step, a.ways) && l.passes(here, x.state, side) {
-					best |= l.arrive(to, x, step, a.ways, n.liquid)
+				if x := f.spotAt(l, p, to, n.liquid); x.open && x.matters(step, a.ways) && l.passes(here, x.state, side) {
+					best |= f.arrive(l, to, x, step, a.ways, n.liquid)
 				}
 			}
 		}
@@ -287,12 +311,12 @@ func (l *level) ways(p pos, s state, n *nature) uint8 {
 }
 
 // spotAt looks at a place once in every search.
-func (l *level) spotAt(from, at pos, kind block.Liquid) *spot {
-	x := &l.flow.spots[(at.X-from.X+farthestHole+1)*searchSize+at.Z-from.Z+farthestHole+1]
-	if x.search != l.flow.search {
+func (f *flow) spotAt(l *level, from, at pos, kind block.Liquid) *spot {
+	x := &f.spots[(at.X-from.X+farthestHole+1)*searchSize+at.Z-from.Z+farthestHole+1]
+	if x.search != f.search {
 		s, ok := l.world.Get(at)
 		t := l.b.table
-		*x = spot{search: l.flow.search, state: s, loaded: ok, open: ok && !(t.Liquid(s) == kind && t.Fluid(s).Source) && l.admitsRunning(s, kind)}
+		*x = spot{search: f.search, state: s, loaded: ok, open: ok && !(t.Liquid(s) == kind && t.Fluid(s).Source) && l.admitsRunning(s, kind)}
 	}
 	return x
 }
@@ -304,14 +328,14 @@ func (x *spot) matters(step, ways uint8) bool {
 }
 
 // arrive goes on from a place with the new ways that lead there. It returns them when there is a hole, where they end.
-func (l *level) arrive(at pos, x *spot, step, ways uint8, kind block.Liquid) uint8 {
+func (f *flow) arrive(l *level, at pos, x *spot, step, ways uint8, kind block.Liquid) uint8 {
 	if ways &^= x.came; x.came == 0 {
 		x.step, x.hole = step, l.isHole(x.state, l.get(block.Next(at, geom.Down)), kind)
 	}
 	if x.came |= ways; x.hole {
 		return ways
 	}
-	l.flow.next = append(l.flow.next, arrival{at, ways})
+	f.next = append(f.next, arrival{at, ways})
 	return 0
 }
 

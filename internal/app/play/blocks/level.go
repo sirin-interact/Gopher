@@ -37,6 +37,7 @@ type level struct {
 	bodies    []*entity.Entity
 	tickers   []*ticker
 	turns     turns
+	planned   register
 	sleepers  sleepers
 	burnouts  map[pos]*burnout
 	ears      map[geom.ChunkPos][]*ear // blocks that listen, by chunk
@@ -46,6 +47,7 @@ type level struct {
 	seething  []*catalyst
 	cooled    int64 // when burnouts was cleaned
 	flow      flow
+	liquids   [block.Lava + 1]nature
 	views     views
 	riders    []being // buffer
 	own       []Port  // buffers of the hopper at work

@@ -28,6 +28,7 @@ type ticker struct {
 // already passed cannot run twice.
 type turns struct {
 	groups  []tickerGroup
+	scans   []int // slots of beacons and conduits, in order
 	last    int64
 	cursor  int
 	looking int
@@ -41,11 +42,19 @@ type tickerGroup struct {
 	wheel    *[sureEvery]uint64
 }
 
-func (a *turns) add(i int) {
-	if i%64 == 0 {
+func (a *turns) add(t *ticker) {
+	if t.slot%64 == 0 {
 		a.groups = append(a.groups, tickerGroup{})
 	}
-	a.wake(i)
+	a.track(t)
+}
+
+func (a *turns) track(t *ticker) {
+	a.wake(t.slot)
+	switch t.entity.Data.(type) {
+	case *beacon, *conduit:
+		a.scans = append(a.scans, t.slot)
+	}
 }
 
 func (a *turns) wake(i int) {
@@ -210,6 +219,9 @@ func (l *level) compactTickers(base int) {
 	})
 	l.tickers = l.tickers[:base+len(left)]
 	a := &l.turns
+	for len(a.scans) > 0 && a.scans[len(a.scans)-1] >= base {
+		a.scans = a.scans[:len(a.scans)-1]
+	}
 	for i := base / 64; i < len(a.groups); i++ {
 		g := &a.groups[i]
 		a.looking -= bits.OnesCount64(g.looking)
@@ -222,7 +234,7 @@ func (l *level) compactTickers(base int) {
 	for i := base; i < len(l.tickers); i++ {
 		t := l.tickers[i]
 		t.slot = i
-		a.wake(i)
+		a.track(t)
 		if t.asleep {
 			a.wait(t, a.last)
 		}

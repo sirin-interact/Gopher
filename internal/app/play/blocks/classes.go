@@ -8,7 +8,7 @@ import (
 var (
 	inert   = behavior{}
 	plant   = behavior{stands: onGround}
-	crop    = behavior{stands: cropGrows, random: randomCrop, idle: fullyGrown, fertilize: feedCrop}
+	crop    = behavior{stands: cropGrows, random: randomCrop, fieldRead: checkCrop, idle: fullyGrown, fertilize: feedCrop}
 	coral   = behavior{stands: onSturdy, needs: below, place: placeSoaked}
 	living  = behavior{stands: onSturdy, needs: below, place: placeSoaked, placed: placedCoral, shape: shapeCoral, tick: tickCoral}
 	falls   = behavior{placed: placedFalling, shape: shapeFalling, tick: tickFalling}
@@ -142,7 +142,7 @@ var classes = map[string]behavior{
 	// Soil.
 	"GrassBlock": with(grass, func(b *behavior) { b.fertilize = feedGrass }), "MyceliumBlock": grass, "SnowyBlock": {place: placeSettledSnowy, shape: shapeSnowy},
 	"PathBlock":                      {place: placeOnPath, shape: shapeSoil, tick: tickSoil},
-	"FarmlandBlock":                  {place: placeOnPath, shape: shapeSoil, tick: tickSoil, random: randomFarmland, landed: landedFarmland},
+	"FarmlandBlock":                  {place: placeOnPath, shape: shapeSoil, tick: tickSoil, random: randomFarmland, fieldRead: checkWater, landed: landedFarmland},
 	"NyliumBlock":                    {random: randomNylium, fertilize: feedNylium, traits: nylium},
 	"NetherrackBlock":                {fertilize: feedNetherrack},
 	"BonemealableFeaturePlacerBlock": {fertilize: feedFeature},
@@ -171,7 +171,7 @@ var classes = map[string]behavior{
 	"CarrotBlock":            crop,
 	"PotatoBlock":            crop,
 	"BeetrootBlock":          with(crop, func(b *behavior) { b.random = randomBeetroot }),
-	"TorchflowerCropBlock":   {stands: cropGrows, random: randomTorchflower, fertilize: feedTorchflower},
+	"TorchflowerCropBlock":   {stands: cropGrows, random: randomTorchflower, fieldRead: checkCrop, fertilize: feedTorchflower},
 	"PitcherCropBlock":       {stands: pitcherGrows, needs: below, shape: shapePitcher, random: randomPitcher, idle: idlePitcher, fertilize: feedPitcher, traits: tall},
 	"NetherWartBlock":        {stands: onGround, random: randomWart, idle: fullyGrown},
 	"StemBlock":              {stands: onGround, random: randomStem, fertilize: feedStem},

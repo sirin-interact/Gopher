@@ -383,7 +383,8 @@ type Blocks struct {
 	turn     []entity.ID // buffer
 	picks    []picks     // random ticks found by each worker
 	picked   []picked    // the chunks of all of them, in order
-	hot      Frequent    // events somebody waits for
+	survey   survey
+	hot      Frequent // events somebody waits for
 	messages messages
 	drops    []item.Stack // buffer
 	reached  []uint64     // buffer
@@ -465,6 +466,7 @@ func (b *Blocks) Barren(now bool) (before bool) {
 
 // Renew follows the tags as they are now. No worker may be at work.
 func (b *Blocks) Renew() {
+	b.survey.clear()
 	b.shapes.Renew()
 	b.findTags()
 	b.learnRates()
@@ -519,18 +521,19 @@ type Engine interface {
 // Install adds the systems of the package to the engine, which has the given number of workers.
 func (b *Blocks) Install(e Engine, workers int) {
 	b.picks = make([]picks, workers)
+	b.survey.flows = make([]flow, workers)
 	e.AddSerial(system{"listeners", func(*tick.Tick) { b.hot = b.env.Listener.Wants() }})
 	e.AddSerial(system{"borders", func(*tick.Tick) { b.each((*level).findEnds) }})
-	e.AddSerial(tick.Resting(system{"block ticks", b.runBlockTicks}))
-	e.AddSerial(tick.Resting(system{"fluid ticks", b.runFluidTicks}))
+	e.AddSerial(surveyed{system{"block ticks", b.runBlockTicks}, b, perLevel((*level).surveyBlocks)})
+	e.AddSerial(surveyed{system{"fluid ticks", b.runFluidTicks}, b, perLevel((*level).surveyFluids)})
 	e.AddSerial(system{"digging", b.advanceDigging})
 	e.AddSerial(system{"structures", b.runLays})
 	e.AddParallel(tick.RandomTicks, tick.RestingWorkers(randomTicks{b}))
-	e.AddCommit(tick.RandomTicks, tick.Resting(system{"random ticks", b.runRandomTicks}))
-	e.AddCommit(tick.BlockEvents, tick.Resting(system{"block events", b.runBlockEvents}))
+	e.AddCommit(tick.RandomTicks, surveyed{system{"random ticks", b.runRandomTicks}, b, (*Blocks).surveyPlants})
+	e.AddCommit(tick.BlockEvents, surveyed{system{"block events", b.runBlockEvents}, b, perLevel((*level).surveyPistons)})
 	e.AddCommit(tick.Entities, tick.Resting(system{"falling blocks", b.runBodies}))
-	e.AddCommit(tick.BlockEntities, tick.Resting(system{"block entities", b.runBlockEntities}))
-	e.AddCommit(tick.BlockEntities, tick.Resting(system{"vibrations", b.runVibrations}))
+	e.AddCommit(tick.BlockEntities, surveyed{system{"block entities", b.runBlockEntities}, b, perLevel((*level).surveyEntities)})
+	e.AddCommit(tick.BlockEntities, surveyed{system{"vibrations", b.runVibrations}, b, perLevel((*level).surveyCharges)})
 }
 
 type system struct {

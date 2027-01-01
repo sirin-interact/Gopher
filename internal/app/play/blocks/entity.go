@@ -62,7 +62,7 @@ func (l *level) follow(e blockEntity) {
 	if k.run != nil {
 		t := &ticker{at: e.Pos, entity: e, slot: len(l.tickers)}
 		l.tickers = append(l.tickers, t)
-		l.turns.add(t.slot)
+		l.turns.add(t)
 	}
 }
 

@@ -31,8 +31,9 @@ type behavior struct {
 	diagonal func(l *level, p pos, s state, how change, depth int)
 	update   func(l *level, p pos, s state, source registry.ID, moved bool)
 
-	tick   func(l *level, p pos, s state)
-	random func(l *level, p pos, s state)
+	tick      func(l *level, p pos, s state)
+	random    func(l *level, p pos, s state)
+	fieldRead query // neighbourhood read made by a random tick
 	// idle tells that a random tick changes nothing. Workers call it while the world does not change.
 	idle func(l *level, p pos, s state) bool
 
