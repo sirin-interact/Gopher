@@ -431,6 +431,63 @@ func TestHopperThatHadNoTurn(t *testing.T) {
 	}
 }
 
+// TestWaitingHoppersAskOnce counts how often full hoppers want to know whether their chunk works, and stops it in the middle of a tick.
+func TestWaitingHoppersAskOnce(t *testing.T) {
+	asked, resting := 0, false
+	s := newScene(t, func(e *Env) {
+		e.Active = func(*tick.Level, geom.ChunkPos) bool { asked++; return !resting }
+	}).floor()
+	var all []pos
+	for i := range int32(40) {
+		p := p3(i%8*2, 2, i/8*2)
+		if i == 20 {
+			s.put(p, "furnace")
+			continue
+		}
+		s.put(p3(p.X, 1, p.Z), "dropper")
+		s.put(p, "hopper[facing=down]")
+		for slot := range 9 {
+			s.stock(p3(p.X, 1, p.Z), slot, "dirt", 64)
+			s.stock(p, slot%5, "stone", 64)
+		}
+		all = append(all, p)
+	}
+	stop := false
+	s.l.kind(s.state("furnace")).run = func(*level, pos, state, blockEntity) { resting = resting || stop }
+	s.run(80)
+	s.until(sureEvery, "all of them wait for some ticks more", func() bool {
+		asked = 0
+		for _, k := range s.l.tickers {
+			if d := s.l.peek(k.at); d.Machine == nil && (!k.asleep || d.cooldown < 3 || (s.l.world.Time+2+int64(k.slot))%sureEvery < 2) {
+				return false
+			}
+		}
+		return true
+	})
+	cooldowns := func() (list []int32) {
+		for _, p := range all {
+			list = append(list, s.l.peek(p).cooldown)
+		}
+		return list
+	}
+	before := cooldowns()
+	s.run(1)
+	if asked > 10 {
+		t.Errorf("39 hoppers in one chunk ask %d times", asked)
+	}
+	stop = true
+	s.run(1)
+	for i, left := range cooldowns() {
+		want := before[i] - 2
+		if i >= 20 {
+			want++
+		}
+		if left != want {
+			t.Errorf("hopper %d waits for %d ticks, want %d", i, left, want)
+		}
+	}
+}
+
 // TestSleepersSeeChunksThatComeBack has a hopper at the border of a chunk that is not loaded.
 func TestSleepersSeeChunksThatComeBack(t *testing.T) {
 	s := newScene(t).floor()

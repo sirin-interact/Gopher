@@ -151,7 +151,7 @@ func (l *level) sleeps(t *ticker, i int) bool {
 		t.passed, t.missed = now, false
 		return true
 	}
-	if !l.b.works(l.Level, t.at.Chunk()) {
+	if !l.stillWorks(t.at.Chunk()) {
 		return true
 	}
 	d := t.store
@@ -164,6 +164,15 @@ func (l *level) sleeps(t *ticker, i int) bool {
 	}
 	d.cooldown = t.period
 	return true
+}
+
+// stillWorks is works for one sleeper after another. Most of them are in the chunk of the one before.
+func (l *level) stillWorks(at geom.ChunkPos) bool {
+	a := &l.turns
+	if !a.asked || a.chunk != at {
+		a.chunk, a.works, a.asked = at, l.b.works(l.Level, at), true
+	}
+	return a.works
 }
 
 // visited reports whether anybody is where a hopper finds items and vehicles.

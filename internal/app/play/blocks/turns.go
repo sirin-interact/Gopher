@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
@@ -27,6 +28,9 @@ type ticker struct {
 // each turn includes later blocks woken or added by that turn. Blocks
 // already passed cannot run twice.
 type turns struct {
+	chunk    geom.ChunkPos // whether it works was asked last
+	works    bool
+	asked    bool // since the last real turn, in which anything can change
 	groups   []tickerGroup
 	beacons  []int // slots, always in ticker order
 	conduits *[conduitEvery][]int
@@ -144,6 +148,7 @@ func (l *level) runTickers() {
 		return
 	}
 	now, a := l.world.Time, &l.turns
+	a.asked = false
 	jump := now != a.last+1
 	x := l.space.Beings
 	if x == nil {
@@ -283,6 +288,7 @@ func (t *ticker) column(l *level) *world.Column {
 }
 
 func (l *level) runTicker(t *ticker) {
+	l.turns.asked = false
 	c := t.column(l)
 	if t.gone = c == nil; t.gone || !l.ends.Holds(t.at) || !l.works(c) {
 		return
