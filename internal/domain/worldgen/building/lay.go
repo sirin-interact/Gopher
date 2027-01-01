@@ -22,6 +22,7 @@ type job struct {
 	middle geom.BlockPos // of the structure, at its lowest block
 	at     geom.BlockPos // of the template that is laid
 	scratch
+	ink ink // of the sheets that are pressed
 }
 
 // scratch is what laying a template needs and uses again, so that nothing is made for each piece. A scratch belongs to one chunk: two
