@@ -33,14 +33,9 @@ func (c *Commands) addShows() {
 	targets := func() *command.Node { return command.Arg("targets", command.Players(d)) }
 	c.add(builtin("tellraw", command.Gamemaster).Then(targets().Then(command.Arg("message", command.Component()).Do(c.do(c.tellRaw)))))
 
-	line := func(name string, show func(*out.Title, text.Text)) *command.Node {
+	line := func(name string, show func(text.Text) out.Message) *command.Node {
 		return command.Word(name).Then(command.Arg("title", command.Component()).Do(c.titles("show."+name, func(l *command.Context) out.Message {
-			m, said := &out.Title{}, command.Value[text.Text](l, "title")
-			if show == nil {
-				return &out.SystemChat{Text: said, ActionBar: true}
-			}
-			show(m, said)
-			return m
+			return show(command.Value[text.Text](l, "title"))
 		})))
 	}
 	fixed := func(name, answer string, m out.Title) *command.Node {
@@ -48,8 +43,9 @@ func (c *Commands) addShows() {
 	}
 	c.add(builtin("title", command.Gamemaster).Then(targets().Then(
 		fixed("clear", "cleared", out.Title{Clear: true}), fixed("reset", "reset", out.Title{Clear: true, Reset: true}),
-		line("title", func(m *out.Title, t text.Text) { m.Title = &t }), line("subtitle", func(m *out.Title, t text.Text) { m.Subtitle = &t }),
-		line("actionbar", nil),
+		line("title", func(t text.Text) out.Message { return &out.Title{Title: &t} }),
+		line("subtitle", func(t text.Text) out.Message { return &out.Title{Subtitle: &t} }),
+		line("actionbar", func(t text.Text) out.Message { return &out.ActionBar{Text: t} }),
 		command.Word("times").Then(command.Arg("fadeIn", c.time(0)).Then(command.Arg("stay", c.time(0)).Then(
 			command.Arg("fadeOut", c.time(0)).Do(c.titles("times", func(l *command.Context) out.Message {
 				return &out.Title{Times: true, In: command.Value[int32](l, "fadeIn"), Stay: command.Value[int32](l, "stay"), Out: command.Value[int32](l, "fadeOut")}
@@ -103,7 +99,7 @@ func (c *Commands) titles(answer string, message func(*command.Context) out.Mess
 		for p := range playing(targets) {
 			m := message(line)
 			switch m := m.(type) {
-			case *out.SystemChat:
+			case *out.ActionBar:
 				m.Text = said.text(m.Text, p.Body())
 			case *out.Title:
 				for _, t := range []*text.Text{m.Title, m.Subtitle} {

@@ -185,6 +185,8 @@ var outVectors = []struct {
 	{"minecraft:pong_response", "pong_response", &out.Pong{Time: 99}, "0000000000000063"},
 	{"minecraft:disconnect", "disconnect", &out.Disconnect{Reason: text.Plain("bye")}, "080003627965"},
 	{"minecraft:system_chat", "system_chat", &out.SystemChat{Text: text.Plain("hi")}, "080002686900"},
+	{"minecraft:set_action_bar_text", "set_action_bar_text", &out.ActionBar{Text: text.Text{Value: nbt.NewCompound().Put("color", "red").Put("text", "A")}},
+		"0a080005636f6c6f7200037265640800047465787400014100"},
 	{"minecraft:custom_payload [brand]", "custom_payload", &out.Payload{Channel: key.MC("brand"), Data: []byte("\x07vanilla")}, "0f6d696e6563726166743a6272616e640776616e696c6c61"},
 	{"minecraft:resource_pack_pop", "resource_pack_pop", &out.Pack{ID: testID}, "0100112233445566778899aabbccddeeff"},
 	{"minecraft:resource_pack_push", "resource_pack_push", &out.Pack{ID: testID, URL: "https://a.b/p.zip", Required: true, Prompt: plainText("p")}, "00112233445566778899aabbccddeeff1168747470733a2f2f612e622f702e7a697000010108000170"},

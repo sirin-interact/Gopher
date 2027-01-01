@@ -325,6 +325,10 @@ type (
 		Text      text.Text
 		ActionBar bool
 	}
+	ActionBar struct {
+		base
+		Text text.Text
+	}
 	// PlayerChat has a type of None when Shown is the whole line. The network adapter puts in what is different for every connection.
 	PlayerChat struct {
 		base
