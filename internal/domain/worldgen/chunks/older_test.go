@@ -124,6 +124,31 @@ func TestOlderGround(t *testing.T) {
 	})
 }
 
+// BenchmarkOlderGround makes the same chunks as BenchmarkGround, in versions that compute some of it again with doubles.
+func BenchmarkOlderGround(b *testing.B) {
+	for _, v := range olderVersions {
+		b.Run(v, func(b *testing.B) {
+			where = oracle.Dir(b)
+			o := optionsOf(b, v, "overworld")
+			o.Files = append(layers{density.Dir(filepath.Join(where, "packs", "bare"))}, o.Files.(layers)...)
+			g, err := chunks.New(o)
+			if err != nil {
+				b.Fatal(err)
+			}
+			m, err := g.NewMaker()
+			if err != nil {
+				b.Fatal(err)
+			}
+			b.ReportAllocs()
+			i := int32(0)
+			for b.Loop() {
+				m.Ground(i, 1000-i)
+				i++
+			}
+		})
+	}
+}
+
 // TestWetCaves compares chunks of 26.2 whose caves take grass away and leave water. In the datapack of this lab the surface is gold below one block of water and diamond below more, as the
 // rules of the game itself make dirt of both.
 func TestWetCaves(t *testing.T) {
