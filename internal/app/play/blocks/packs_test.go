@@ -2,6 +2,7 @@ package blocks
 
 import (
 	"fmt"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -262,4 +263,14 @@ func readyVersion(t *testing.T) *registry.Data {
 		t.Skip("GOPHER_PACK_DIR is not set")
 	}
 	return readPack(t, filepath.Join(dir, "26.4.1"))
+}
+
+func TestFacesOfRealBlocksAgreeWithTheirBoxes(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		table, err := block.New(d)
+		if err != nil {
+			t.Fatal(err)
+		}
+		blocktest.CheckFaces(t, table, rand.New(rand.NewPCG(5, 6)), 300000)
+	})
 }

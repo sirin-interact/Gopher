@@ -115,9 +115,7 @@ func (s *Entities) arrivalSpot(r *room, kind registry.ID, near geom.BlockPos, si
 // arrivalGoal returns the closest bell around a player, or the place of the player.
 func (s *Entities) arrivalGoal(r *room, p *Player) geom.BlockPos {
 	here := blockAt(p.Body.Pos)
-	bells := s.statesOf(func(b *registry.Block, _ registry.ID) bool { return b.Key == "minecraft:bell" })
-	t := thought{w: &worker{s: s, room: r}, b: &p.Body}
-	if at, ok := t.seek(arrivalBell, arrivalBell, bells); ok && between(middle(at), middle(here)) <= arrivalBell*arrivalBell {
+	if at, ok := r.closestBlock(&s.scout.blocks, here, arrivalBell, arrivalBell, s.bells, nil); ok && between(middle(at), middle(here)) <= arrivalBell*arrivalBell {
 		return at
 	}
 	return here

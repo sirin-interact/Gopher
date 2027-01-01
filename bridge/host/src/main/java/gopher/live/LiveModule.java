@@ -116,7 +116,7 @@ public final class LiveModule implements LiveObjects {
     @Override
     public void begun() {
         Live.operators().load();
-        nameProxies(ServerState.flag("velocity"), ServerState.flag("bungee"));
+        nameProxies(ServerState.settings().velocity(), ServerState.settings().bungee());
         List<CommandHub.CoreCommand> commands = new ArrayList<>();
         Live.core().serverCommands().forEach(command ->
                 commands.add(new CommandHub.CoreCommand(command.name(), command.about(), command.permission())));

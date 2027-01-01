@@ -60,7 +60,7 @@ public final class Terrains {
         }
         try {
             WorldInfo info = Live.core().worldCreate(new NewWorld(key, creator.name(),
-                    creator.environment().ordinal(), creator.seed(), kind, creator.generateStructures()));
+                    creator.environment().ordinal(), creator.seed(), kind, creator.generateStructures(), creator.bonusChest()));
             return info == null ? null : Live.worlds().byId(info.w());
         } finally {
             COMING.remove(key);

@@ -13,6 +13,7 @@ import (
 type Llama struct {
 	Steed
 	ahead, behind entity.ID // in a caravan
+	bidden        bool      // a plugin has it follow ahead, also without a lead
 	spits         int32     // age from which on it can spit again
 	wronged       entity.ID // who has hurt it or its trader, until it spits
 	hated         entity.ID // whom it spits at or walks to
@@ -275,7 +276,7 @@ func llamaGuards(rank int8) goal {
 		if l.attacker == 0 || l.blamedAt == x.noticed || trader.Age-l.blamedAt > blameTicks {
 			return false
 		}
-		o := t.fair(t.w.room.ents.ByID(l.attacker))
+		o := t.chooses(t.w.room.ents.ByID(l.attacker))
 		if o == nil || !t.mayAnswer(o) {
 			return false
 		}
@@ -411,8 +412,8 @@ func llamaFollows(rank int8) goal {
 		if x.ahead == 0 {
 			return false
 		}
-		o := t.w.room.ents.ByID(x.ahead)
-		if o != nil && t.w.room.leads[t.e.ID] == nil && len(t.e.Riders) == 0 && between(o.Body.Pos, t.b.Pos) < caravanFar*caravanFar && t.w.room.caravan(t.e) > 0 {
+		o, _ := t.mob(x.ahead)
+		if o != nil && t.w.room.leads[t.e.ID] == nil && len(t.e.Riders) == 0 && between(o.Body.Pos, t.b.Pos) < caravanFar*caravanFar && (x.bidden || t.w.room.caravan(t.e) > 0) {
 			return true
 		}
 		t.plan(deed{do: llamaParts})
@@ -451,5 +452,6 @@ func llamaJoins(s *Entities, e *entity.Entity, m *Mob, d *deed) {
 }
 
 func llamaParts(_ *Entities, _ *entity.Entity, m *Mob, _ *deed) {
-	m.Nature.(caravaner).llama().ahead = 0
+	x := m.Nature.(caravaner).llama()
+	x.ahead, x.bidden = 0, false
 }

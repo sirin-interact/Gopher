@@ -287,6 +287,9 @@ func placedRail(l *level, p pos, s, old state, _ bool) {
 	if l.kind(s).is(straightRail) && l.kind(s).is(rail) {
 		l.tell(p, l.b.table.Block(s), p)
 	}
+	if now := l.get(p); l.kind(now) == l.kind(s) && l.kind(s).inside != nil { // a detector rail, which may bring power along, looks for a cart
+		l.detect(p, now)
+	}
 }
 
 func removedRail(l *level, p pos, s state, moved bool) {
@@ -303,8 +306,17 @@ func removedRail(l *level, p pos, s state, moved bool) {
 	}
 }
 
+// bears reports whether a rail can lie on the block at p, or on the one that lands there in this tick, as slime does with its rail. That one
+// has to fill the face.
+func (l *level) bears(p pos) bool {
+	if m := l.movingAt(p); m != nil && m.progress >= 1 {
+		return l.b.table.Hides(l.b.table.Info(m.state).Collision, geom.Up, &block.Side)
+	}
+	return l.b.table.Sturdy(l.get(p), geom.Up, block.Rigid)
+}
+
 func (l *level) railHeld(p pos, s state) bool {
-	if !l.holds(p, geom.Down, block.Rigid) {
+	if !l.bears(block.Next(p, geom.Down)) {
 		return false
 	}
 	var side face
@@ -321,7 +333,7 @@ func (l *level) railHeld(p pos, s state) bool {
 		return true
 	}
 	at := block.Next(p, side)
-	return !l.loaded(at) || l.b.table.Sturdy(l.get(at), geom.Up, block.Rigid)
+	return !l.loaded(at) || l.bears(at)
 }
 
 func updateRail(l *level, p pos, s state, source registry.ID, _ bool) {
@@ -418,10 +430,13 @@ func insideDetector(l *level, p pos, s state, _ being) {
 	}
 }
 
-// cartMeasure tells a comparator how full the minecart on a rail is.
+// cartMeasure tells a comparator how full the minecart on a rail is, or how often its command has worked, which comes first.
 func cartMeasure(l *level, p pos, s state) int {
 	if !l.b.table.Is(s, block.Powered) {
 		return 0
+	}
+	if n, ok := l.b.env.Beings.OrderIn(l.Level, block.Placed(onRail, p)); ok {
+		return int(min(max(n, 0), fullPower))
 	}
 	_, v := l.b.env.Beings.CargoIn(l.Level, block.Placed(onRail, p))
 	if v == nil {
@@ -623,6 +638,13 @@ func struckTarget(l *level, p pos, s state, by being, side face, at geom.Vec3) {
 	l.feat(p, s, TargetHit, "", power, nil)
 }
 
+// placedTarget takes the power off a target that has come from elsewhere, where the tick stays that would have done it. Nobody is told.
+func placedTarget(l *level, p pos, s, old state, _ bool) {
+	if l.kind(s) != l.kind(old) && l.b.table.Is(s, block.Power) {
+		l.set(p, l.b.table.With(s, block.Power, 0), rigid)
+	}
+}
+
 func tickTarget(l *level, p pos, s state) {
 	if l.b.table.Is(s, block.Power) {
 		l.set(p, l.b.table.With(s, block.Power, 0), notify)
@@ -669,6 +691,7 @@ func useDaylight(l *level, p pos, s state, c *Click) result {
 func daylightPower(l *level, _ pos, s state, _ face) int { return l.b.table.Get(s, block.Power) }
 
 func runDaylight(l *level, p pos, s state, _ blockEntity) {
+	l.waitForCheck(20, 0)
 	if l.world.Time%20 == 0 && l.Dim.SkyLight {
 		l.measureDay(p, s)
 	}

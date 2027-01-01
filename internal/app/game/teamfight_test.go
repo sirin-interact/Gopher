@@ -35,6 +35,29 @@ func TestIllagersOfTwoTeamsFight(t *testing.T) {
 	})
 }
 
+func TestTeamsDecideWhomTheyPush(t *testing.T) {
+	inHaste(t, 20, func(t *testing.T, r *rig, _ *host) {
+		r.join("Alice")
+		r.must("summon cow ~ ~ ~ {NoAI:1b}")
+		r.must("summon pig ~ ~ ~ {NoAI:1b}")
+		cow, pig := r.being("cow"), r.being("pig")
+		for _, step := range []struct {
+			line string
+			want bool
+		}{
+			{"team add red", true}, {"team join red @e[type=cow]", true}, {"team modify red collisionRule pushOtherTeams", false}, {"team join red @e[type=pig]", true},
+			{"team modify red collisionRule pushOwnTeam", false}, {"team leave @e[type=pig]", true}, {"team modify red collisionRule never", false}, {"team modify red collisionRule always", true},
+		} {
+			r.must(step.line)
+			r.do(func() {
+				if r.wild().Shove(cow, pig) != step.want || r.wild().Shove(pig, cow) != step.want {
+					t.Errorf("after %q they push each other: %v", step.line, !step.want)
+				}
+			})
+		}
+	})
+}
+
 func TestVexesJoinTheTeamOfTheirEvoker(t *testing.T) {
 	inHaste(t, 20, func(t *testing.T, r *rig, _ *host) {
 		r.do(func() {

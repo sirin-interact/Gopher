@@ -34,9 +34,11 @@ func TestWorldsAreAdded(t *testing.T) {
 		l, info := openLevel(t, o)
 		must(t, l.Save(info))
 		before := filesBelow(t, top)
-		s, err := l.AddWorld(arena(t, 42))
+		order := arena(t, 42)
+		order.Structures, order.BonusChest = true, true
+		s, err := l.AddWorld(order)
 		must(t, err)
-		if s.Seed != 42 || s.State.Begun || s.State.Difficulty != 1 || s.Dimension.Key != "minecraft:arena" || s.Dimension.Sections != 16 || s.ID == info.WorldIDs[nether] {
+		if s.Seed != 42 || !s.Structures || !s.BonusChest || s.State.Begun || s.State.Difficulty != 1 || s.Dimension.Key != "minecraft:arena" || s.Dimension.Sections != 16 || s.ID == info.WorldIDs[nether] {
 			t.Errorf("version %d: got %+v", version, s)
 		}
 		if kind, _ := s.Generator.String("type"); kind != "minecraft:flat" {
@@ -68,7 +70,7 @@ func TestWorldsAreAdded(t *testing.T) {
 		}
 		again, err := l.AddWorld(arena(t, 1))
 		must(t, err)
-		if again.Seed != 42 || again.ID != s.ID || again.State != state {
+		if again.Seed != 42 || !again.Structures || !again.BonusChest || again.ID != s.ID || again.State != state {
 			t.Errorf("version %d: got %+v instead of %+v", version, again, s)
 		}
 		if version == 5141 { // a copy of the folder is a world like it
@@ -90,7 +92,7 @@ func TestWorldsAreAdded(t *testing.T) {
 		must(t, os.RemoveAll(folder))
 		fresh, err := l.AddWorld(arena(t, 1))
 		must(t, err)
-		if fresh.Seed != 1 || fresh.ID == s.ID || fresh.State.Begun {
+		if fresh.Seed != 1 || fresh.Structures || fresh.BonusChest || fresh.ID == s.ID || fresh.State.Begun {
 			t.Errorf("version %d: a deleted world came back as %+v", version, fresh)
 		}
 	}

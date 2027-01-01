@@ -179,6 +179,57 @@ func TestCreepers(t *testing.T) {
 	}
 }
 
+// TestCreepersAndWhoIsGone: the fuse burns for who has lit it, also in creative. Who dies puts it out since 26.1, whoever else is close.
+func TestCreepersAndWhoIsGone(t *testing.T) {
+	inEveryPack(t, testSky{darkness: night}, func(t *testing.T, b *lab) {
+		blasts := &testBlasts{}
+		b.env.Blasts = blasts
+		p, _ := b.join("Anna", 0.5, 64, 0.5)
+		to := func(x float64) Place { return Place{Level: b.level, Pos: geom.Vec3{X: x, Y: 64, Z: 0.5}} }
+		dies := func() { b.Hurt(p.Entity, b.Damage(Killed), 1000) }
+		back := func(x float64) func() { return func() { dies(); b.pass(1); b.Respawn(p, to(x)) } }
+		blind := b.data.Version.Data <= creeperBlind
+		for _, c := range []struct {
+			what   string
+			goes   func()
+			cow    bool // that it hunts by then
+			bursts bool
+		}{
+			{"nothing", func() {}, false, true},
+			{"creative", func() { b.SetMode(p, Creative) }, false, true}, {"spectator", func() { b.SetMode(p, Spectator) }, false, true},
+			{"death", dies, false, blind}, {"a death without a body", func() { dies(); b.exit(p.Entity, entity.Killed) }, false, blind},
+			{"a return to somewhere else", back(40.5), false, false}, {"a return to a place 4 blocks away", back(-1.5), false, blind},
+			{"a way", func() { b.Move(p.Entity, to(40.5)) }, false, false}, {"a way from a cow", func() { b.Move(p.Entity, to(40.5)) }, true, false},
+			{"a death beside a cow", dies, true, blind}, {"a cow", func() {}, true, true},
+		} {
+			if p.Dead() {
+				b.Respawn(p, to(0.5))
+			}
+			b.Move(p.Entity, to(0.5))
+			b.SetMode(p, Survival)
+			b.SetHealth(p.Entity, 20)
+			blasts.list = nil
+			e, m := b.put("creeper", 2.5, 64, 0.5)
+			m.SetBase(b.known.speed, 0)
+			b.until("it hisses", 100, func() bool { return m.Nature.(*Creeper).Swell > 5 })
+			if c.cow {
+				cow, own := b.put("cow", 4.5, 64, 0.5)
+				own.Still = true
+				b.aimAt(m, cow)
+			}
+			c.goes()
+			b.pass(70)
+			equal(t, "explosions after "+c.what, len(blasts.list) > 0, c.bursts)
+			for _, o := range append(b.of("creeper"), b.of("cow")...) {
+				b.exit(o, entity.Discarded)
+			}
+			if alive(e) {
+				t.Errorf("%s: it is still there", c.what)
+			}
+		}
+	})
+}
+
 func TestSpiders(t *testing.T) {
 	sky := &testSky{darkness: night}
 	b := newMeadow(t, func(e *Env) { e.Sky = sky })

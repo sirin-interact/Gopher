@@ -11,7 +11,7 @@ import (
 )
 
 // Schema identifies the IDL both sides were generated from.
-const Schema uint64 = 0x872c67c3edc7bf8f
+const Schema uint64 = 0xe2befea2df438182
 
 func writeErr(res *msg.Writer, v plugapi.Err) { res.U8(uint8(v)) }
 func readErr(args *msg.Reader) plugapi.Err    { return plugapi.Err(args.Enum(7)) }
@@ -260,6 +260,59 @@ func readWorldInfo(args *msg.Reader) (v plugapi.WorldInfo) {
 	return v
 }
 
+func writeServerSettings(res *msg.Writer, v plugapi.ServerSettings) {
+	res.Str(v.Level)
+	res.Str(v.Ip)
+	res.Str(v.Motd)
+	res.I32(v.ListenPort)
+	res.I32(v.MaxPlayers)
+	res.I32(v.IdleTimeout)
+	res.I32(v.PauseWhenEmpty)
+	res.I32(v.SpawnProtection)
+	res.I32(v.ViewDistance)
+	res.I32(v.SimulationDistance)
+	res.U8(v.GameMode)
+	res.Bool(v.Whitelist)
+	res.Bool(v.EnforceWhitelist)
+	res.Bool(v.OnlineMode)
+	res.Bool(v.SecureChat)
+	res.Bool(v.ProxyOnlineMode)
+	res.Bool(v.Velocity)
+	res.Bool(v.Bungee)
+	res.Bool(v.Paused)
+	res.Bool(v.Hardcore)
+	res.Bool(v.AllowFlight)
+	res.Bool(v.AllowNether)
+	res.Bool(v.AllowEnd)
+}
+
+func readServerSettings(args *msg.Reader) (v plugapi.ServerSettings) {
+	v.Level = args.Str()
+	v.Ip = args.Str()
+	v.Motd = args.Str()
+	v.ListenPort = args.I32()
+	v.MaxPlayers = args.I32()
+	v.IdleTimeout = args.I32()
+	v.PauseWhenEmpty = args.I32()
+	v.SpawnProtection = args.I32()
+	v.ViewDistance = args.I32()
+	v.SimulationDistance = args.I32()
+	v.GameMode = args.U8()
+	v.Whitelist = args.Bool()
+	v.EnforceWhitelist = args.Bool()
+	v.OnlineMode = args.Bool()
+	v.SecureChat = args.Bool()
+	v.ProxyOnlineMode = args.Bool()
+	v.Velocity = args.Bool()
+	v.Bungee = args.Bool()
+	v.Paused = args.Bool()
+	v.Hardcore = args.Bool()
+	v.AllowFlight = args.Bool()
+	v.AllowNether = args.Bool()
+	v.AllowEnd = args.Bool()
+	return v
+}
+
 func writeBlockSet(res *msg.Writer, v plugapi.BlockSet) {
 	res.I32(v.X)
 	res.I32(v.Y)
@@ -299,6 +352,7 @@ func writeNewWorld(res *msg.Writer, v plugapi.NewWorld) {
 	res.I64(v.Seed)
 	res.Str(v.Gen)
 	res.Bool(v.Structures)
+	res.Bool(v.BonusChest)
 }
 
 func readNewWorld(args *msg.Reader) (v plugapi.NewWorld) {
@@ -308,6 +362,7 @@ func readNewWorld(args *msg.Reader) (v plugapi.NewWorld) {
 	v.Seed = args.I64()
 	v.Gen = args.Str()
 	v.Structures = args.Bool()
+	v.BonusChest = args.Bool()
 	return v
 }
 
@@ -346,6 +401,17 @@ func readScore(args *msg.Reader) (v plugapi.Score) {
 	v.Open = args.Bool()
 	v.Shown = readOpt(args, (*msg.Reader).Text)
 	v.Format = readOptNBT(args)
+	return v
+}
+
+func writeObjectiveScore(res *msg.Writer, v plugapi.ObjectiveScore) {
+	res.Str(v.Objective)
+	writeOpt(res, v.Score, writeScore)
+}
+
+func readObjectiveScore(args *msg.Reader) (v plugapi.ObjectiveScore) {
+	v.Objective = args.Str()
+	v.Score = readOpt(args, readScore)
 	return v
 }
 
@@ -1144,6 +1210,7 @@ var ops = [962]Op{
 	105: {Name: "server.get", Thread: Sync, Oneway: false, run: opServerGet},
 	106: {Name: "server.commands", Thread: Sync, Oneway: false, run: opServerCommands},
 	107: {Name: "server.set", Thread: Main, Oneway: false, run: opServerSet},
+	108: {Name: "server.settings", Thread: Sync, Oneway: false, run: opServerSettings},
 	110: {Name: "block.get", Thread: Sync, Oneway: false, run: opBlockGet},
 	111: {Name: "block.view", Thread: Sync, Oneway: false, run: opBlockView},
 	112: {Name: "block.section", Thread: Sync, Oneway: false, run: opBlockSection},
@@ -1164,6 +1231,7 @@ var ops = [962]Op{
 	128: {Name: "server.playerNumbers", Thread: Sync, Oneway: false, run: opServerPlayerNumbers},
 	129: {Name: "server.playerPlaces", Thread: Sync, Oneway: false, run: opServerPlayerPlaces},
 	130: {Name: "server.playerAttributes", Thread: Sync, Oneway: false, run: opServerPlayerAttributes},
+	135: {Name: "server.playerData", Thread: Sync, Oneway: false, run: opServerPlayerData},
 	200: {Name: "block.set", Thread: Main, Oneway: false, run: opBlockSet},
 	201: {Name: "block.setMany", Thread: Main, Oneway: false, run: opBlockSetMany},
 	202: {Name: "block.setEntity", Thread: Main, Oneway: false, run: opBlockSetEntity},
@@ -1242,6 +1310,7 @@ var ops = [962]Op{
 	304: {Name: "world.setRule", Thread: Main, Oneway: false, run: opWorldSetRule},
 	305: {Name: "world.explode", Thread: Main, Oneway: false, run: opWorldExplode},
 	306: {Name: "world.highest", Thread: Sync, Oneway: false, run: opWorldHighest},
+	115: {Name: "world.heightMap", Thread: Sync, Oneway: false, run: opWorldHeightMap},
 	307: {Name: "world.rayTrace", Thread: Sync, Oneway: false, run: opWorldRayTrace},
 	308: {Name: "world.save", Thread: Main, Oneway: false, run: opWorldSave},
 	309: {Name: "world.create", Thread: Main, Oneway: false, run: opWorldCreate},
@@ -1260,6 +1329,7 @@ var ops = [962]Op{
 	322: {Name: "entity.ride", Thread: Main, Oneway: false, run: opEntityRide},
 	323: {Name: "entity.equip", Thread: Sync, Oneway: false, run: opEntityEquip},
 	324: {Name: "entity.setEquip", Thread: Sync, Oneway: false, run: opEntitySetEquip},
+	284: {Name: "entity.setGear", Thread: Sync, Oneway: false, run: opEntitySetGear},
 	325: {Name: "entity.meta", Thread: Sync, Oneway: false, run: opEntityMeta},
 	326: {Name: "entity.setMeta", Thread: Sync, Oneway: false, run: opEntitySetMeta},
 	327: {Name: "entity.launch", Thread: Main, Oneway: false, run: opEntityLaunch},
@@ -1297,6 +1367,7 @@ var ops = [962]Op{
 	407: {Name: "board.display", Thread: Sync, Oneway: false, run: opBoardDisplay},
 	408: {Name: "board.displayed", Thread: Sync, Oneway: false, run: opBoardDisplayed},
 	409: {Name: "board.owners", Thread: Sync, Oneway: false, run: opBoardOwners},
+	423: {Name: "board.scores", Thread: Sync, Oneway: false, run: opBoardScores},
 	411: {Name: "board.score", Thread: Sync, Oneway: false, run: opBoardScore},
 	412: {Name: "board.setScore", Thread: Sync, Oneway: false, run: opBoardSetScore},
 	413: {Name: "board.resetScore", Thread: Sync, Oneway: false, run: opBoardResetScore},
@@ -1531,6 +1602,19 @@ func opServerSet(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
 	err := core.ServerSet(field, v)
 	res.Reset()
 	return err
+}
+
+func opServerSettings(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.ServerSettings()
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	writeServerSettings(res, ret)
+	return nil
 }
 
 func opBlockGet(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
@@ -1806,6 +1890,20 @@ func opServerPlayerAttributes(core plugapi.Core, args *msg.Reader, res *msg.Writ
 		return err
 	}
 	writeList(res, ret, writePlayerAttribute)
+	return nil
+}
+
+func opServerPlayerData(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	ids := readList(args, 4, (*msg.Reader).I32)
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.ServerPlayerData(ids)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	writeList(res, ret, (*msg.Writer).Bytes)
 	return nil
 }
 
@@ -2748,6 +2846,20 @@ func opWorldHighest(core plugapi.Core, args *msg.Reader, res *msg.Writer) error 
 	return nil
 }
 
+func opWorldHeightMap(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	w, x, z, map_ := args.I32(), args.I32(), args.I32(), args.U8()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.WorldHeightMap(w, x, z, map_)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	writeList(res, ret, (*msg.Writer).I32)
+	return nil
+}
+
 func opWorldRayTrace(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
 	from, dir, dist, fluid, passable, ents := readLoc(args), args.Vec(), args.F64(), args.U8(), args.Bool(), args.Bool()
 	if err := args.End(); err != nil {
@@ -2964,6 +3076,16 @@ func opEntitySetEquip(core plugapi.Core, args *msg.Reader, res *msg.Writer) erro
 		return err
 	}
 	err := core.EntitySetEquip(id, slot, it, chance)
+	res.Reset()
+	return err
+}
+
+func opEntitySetGear(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	id, first, items := args.I32(), args.U8(), readList(args, 12, (*msg.Reader).Item)
+	if err := args.End(); err != nil {
+		return err
+	}
+	err := core.EntitySetGear(id, first, items)
 	res.Reset()
 	return err
 }
@@ -3389,6 +3511,20 @@ func opBoardOwners(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
 		return err
 	}
 	writeList(res, ret, (*msg.Writer).Str)
+	return nil
+}
+
+func opBoardScores(core plugapi.Core, args *msg.Reader, res *msg.Writer) error {
+	b, owner := args.I32(), args.Str()
+	if err := args.End(); err != nil {
+		return err
+	}
+	ret, err := core.BoardScores(b, owner)
+	res.Reset()
+	if err != nil {
+		return err
+	}
+	writeList(res, ret, writeObjectiveScore)
 	return nil
 }
 

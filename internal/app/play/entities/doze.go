@@ -85,6 +85,7 @@ func (w *worker) humans(reach float64) []human {
 
 // gather finds the players around a region, and those who keep what is in it awake.
 func (w *worker) gather(k tick.RegionKey) {
+	w.orbs.ready = false
 	w.guards, w.near, w.every = w.guards[:0], w.near[:0], false
 	w.said.forget()
 	r := w.room

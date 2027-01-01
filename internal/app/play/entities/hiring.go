@@ -1,6 +1,8 @@
 package entities
 
 import (
+	"slices"
+
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/places"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
@@ -10,9 +12,11 @@ import (
 )
 
 const (
-	jobEvery = 40  // ticks until a villager asks again for a job, or to lose one, when others have refused
-	jobReach = 2.0 // blocks to the centre of a block at which a villager is hired
-	jobPace  = 0.5
+	jobEvery  = 40   // ticks until a villager asks again for a job, or to lose one, when others have refused
+	jobReach  = 2.0  // blocks to the centre of a block at which a villager is hired
+	jobYields = 16.0 // blocks around one without a job in which those of the trade come first
+	jobPace   = 0.5
+	lookNow   = -1 // the age at which one looks for a block that somebody else has left to it
 )
 
 // seeks is how a villager gets its job.
@@ -51,6 +55,35 @@ func (t *thought) seeksWork(x *Villager) bool {
 func (s *Entities) employs(kind registry.ID, x *Villager) bool {
 	job := s.jobAt(kind)
 	return job != registry.None && (job == x.Job || s.data.Reg[professions].Key(x.Job) == noJob)
+}
+
+// standsBack lets a villager without a job leave a block to somebody close by who has lost the one for that job. That one looks for a way next, and
+// has to wait again if it does not.
+func (s *Entities) standsBack(e *entity.Entity, x *Villager, at geom.BlockPos) (found bool) {
+	r := s.roomOf(e)
+	p, ok := r.places.At(at)
+	if !ok || !s.jobless(x) {
+		return false
+	}
+	job := s.jobAt(p.Kind)
+	r.ents.InBox(entity.Grow(e.Body.Box(), jobYields, jobYields, jobYields), func(o *entity.Entity) bool {
+		y := villagerOf(o)
+		if y == nil || y.Job != job || o.Logic.(*Mob).Baby() || LivingOf(o).Dead() || y.slumber.asleep || y.raided(o) || o.Age < y.seeks.asks ||
+			y.Mind.Site.Dim != "" || y.Mind.Hope.Dim != "" || y.search.next[hopeClaim] == lookNow || slices.Contains(y.search.shut[hopeClaim], at) ||
+			between(o.Body.Pos, e.Body.Pos) > jobYields*jobYields {
+			return true
+		}
+		y.search.next[hopeClaim], found = lookNow, true
+		return false
+	})
+	return found
+}
+
+// yieldsHope is for those who are on their way to a block already.
+func yieldsHope(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
+	if x := m.Nature.(*Villager); x.Mind.Hope.Dim == s.roomOf(e).Dim.Key && s.standsBack(e, x, x.Mind.Hope.Pos) {
+		s.drops(x, hopeClaim)
+	}
 }
 
 // workplace returns the block at which a villager wants to begin to work.

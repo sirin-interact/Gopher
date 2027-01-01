@@ -10,6 +10,7 @@ import static gopher.value.Check.needsPack;
 import static gopher.value.Check.same;
 
 import com.google.gson.JsonParser;
+import gopher.gen.Crafted;
 import gopher.live.inventory.HostInventory;
 import gopher.live.inventory.HostPlayerInventory;
 import gopher.live.inventory.Mirrors;
@@ -48,7 +49,9 @@ import org.bukkit.event.inventory.InventoryCloseEvent;
 import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.event.inventory.InventoryType.SlotType;
 import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.inventory.BlastingRecipe;
 import org.bukkit.inventory.EquipmentSlot;
+import org.bukkit.inventory.FurnaceInventory;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.InventoryView;
@@ -58,6 +61,7 @@ import org.bukkit.inventory.PlayerInventory;
 import org.bukkit.inventory.RecipeChoice;
 import org.bukkit.inventory.ShapedRecipe;
 import org.bukkit.inventory.ShapelessRecipe;
+import org.bukkit.inventory.SmithingInventory;
 import org.bukkit.inventory.SmithingTransformRecipe;
 import org.bukkit.inventory.meta.BlockStateMeta;
 
@@ -1165,6 +1169,34 @@ final class InventoryChecks {
                 && !Choices.fits(asks.integer("test", -1), new ItemStack(Material.DIRT)), "about this ingredient");
         holds(Bukkit.removeRecipe(key), "removed");
         same(Map.of(), core.recipes());
+    }
+
+    public static void stationsKnowWhatGoesIn() {
+        NamespacedKey key = new NamespacedKey("rules", "station");
+        ItemStack bedrock = new ItemStack(Material.BEDROCK);
+        FurnaceInventory blast = (FurnaceInventory) Bukkit.createInventory(null, InventoryType.BLAST_FURNACE);
+        FurnaceInventory usual = (FurnaceInventory) Bukkit.createInventory(null, InventoryType.FURNACE);
+        holds(!blast.canSmelt(bedrock), "nobody can");
+        holds(Bukkit.addRecipe(new BlastingRecipe(key, new ItemStack(Material.SPONGE), Material.BEDROCK, 1, 100)), "added");
+        holds(blast.canSmelt(bedrock) && !usual.canSmelt(bedrock), "only a blast furnace does it");
+        holds(!blast.canSmelt(null) && !blast.canSmelt(new ItemStack(Material.SPONGE)), "nothing else");
+        holds(Bukkit.removeRecipe(key) && !blast.canSmelt(bedrock), "removed");
+        for (Material material : List.of(Material.COAL, Material.LAVA_BUCKET, Material.BEDROCK)) {
+            same(material.isFuel(), usual.isFuel(new ItemStack(material)));
+        }
+        holds(!usual.isFuel(null) && !usual.isFuel(new ItemStack(Material.AIR)), "nothing does not burn");
+
+        SmithingInventory table = (SmithingInventory) Bukkit.createInventory(null, InventoryType.SMITHING);
+        SmithingTransformRecipe recipe = new SmithingTransformRecipe(key, new ItemStack(Material.DIAMOND), RecipeChoice.empty(),
+                RecipeChoice.itemType(ItemType.STONE), new RecipeChoice.MaterialChoice(Material.STICK));
+        holds(Bukkit.addRecipe(recipe), "added");
+        core.crafts(null);
+        same(null, table.getRecipe());
+        core.crafts(new Crafted(key.toString(), Stacks.toWire(recipe.getResult())));
+        same(recipe, table.getRecipe());
+        fails(IllegalArgumentException.class, () -> Bukkit.getCraftingRecipe(new ItemStack[3], world()));
+        core.crafts(null);
+        holds(Bukkit.removeRecipe(key), "removed");
     }
 
     /** An ingredient that only the plugin itself can judge. */

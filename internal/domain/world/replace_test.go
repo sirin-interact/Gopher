@@ -82,3 +82,36 @@ func TestReplaceIsLikeManySets(t *testing.T) {
 		t.Error("the section below the world has blocks")
 	}
 }
+
+// A copy that somebody made of blocks which were taken back is no longer right, although nothing has changed in the end.
+func TestReplaceWithoutMemory(t *testing.T) {
+	w, slots := testWorld(t, 4)
+	c := addColumn(t, w, 0, 0)
+	for i := range int32(16) { // as many as the smallest palette holds
+		if _, ok := w.Set(geom.BlockPos{X: i, Y: w.Dim.MinY}, registry.State(i)); !ok {
+			t.Fatal("no memory at the start")
+		}
+	}
+	slots.Reclaim()
+	slots.free = [Classes][]Ref{}
+	slots.mem = slots.mem[:slots.next*8]
+	var before, cells [Volume]uint16
+	c.Blocks(1).Unpack(before[:])
+	cells = before
+	cells[100], cells[200] = 3, 16
+	w.ClearChanges()
+	seen := 0
+	w.Watch(func(_, _, _ int32) {
+		if seen++; c.StateAt(1, 100) != registry.State(before[100]) {
+			t.Error("somebody heard of it before the blocks were back")
+		}
+	})
+	if _, ok := c.Replace(1, &cells); ok {
+		t.Fatal("replaced without memory")
+	}
+	c.Blocks(1).Unpack(cells[:])
+	if cells != before || seen != 1 || c.ChangedSections() != (Sections{}) {
+		t.Fatalf("heard of %d changes, %v are left", seen, c.ChangedSections())
+	}
+	checkColumn(t, c)
+}

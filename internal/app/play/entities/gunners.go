@@ -5,18 +5,21 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
 // gunners are the beings that shoot something of their own.
 func gunners() batch {
+	var monsters []registry.ID
 	return batch{
-		kinds: map[string]*species{"Blaze": blazeKind(), "Ghast": ghastKind(), "Shulker": shulkerKind(), "Breeze": breezeKind()},
+		kinds: map[string]*species{"Blaze": blazeKind(), "Ghast": ghastKind(), "Shulker": shulkerKind(&monsters), "Breeze": breezeKind()},
 		flights: map[string]*flight{
 			"ShulkerBullet":    shulkerBullet(),
 			"LargeFireball":    gunnerFlight("LargeFireball", ghastFireballLands),
 			"WindCharge":       gunnerFlight("WindCharge", blows),
 			"BreezeWindCharge": gunnerFlight("BreezeWindCharge", breezeBlows),
 		},
+		learns: func(s *Entities) { monsters = s.monstersBut() },
 	}
 }
 

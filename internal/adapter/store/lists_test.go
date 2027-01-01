@@ -1,8 +1,14 @@
 package store
 
 import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -172,6 +178,51 @@ func TestBansEnd(t *testing.T) {
 	}
 }
 
+func TestEmptySeesOnlyCurrentEntries(t *testing.T) {
+	l, err := OpenList(filepath.Join(t.TempDir(), "banned-ips.json"), BannedIPs)
+	must(t, err)
+	now := date(t, "2026-01-02 03:04:05 +0000")
+	l.now = func() time.Time { return now }
+	check := func(want bool) {
+		t.Helper()
+		if got := l.Empty(); got != want || got != (len(l.All()) == 0) {
+			t.Fatalf("Empty = %t for %v, want %t", got, l.All(), want)
+		}
+	}
+	check(true)
+	must(t, l.Put(port.Access{ID: "1.1.1.1", Expires: now.Add(time.Hour)}))
+	must(t, l.Put(port.Access{ID: "2.2.2.2", Expires: now.Add(2 * time.Hour)}))
+	check(false)
+	now = now.Add(time.Hour)
+	check(false)
+	now = now.Add(time.Hour)
+	check(true)
+	must(t, l.Put(port.Access{ID: "3.3.3.3"}))
+	check(false)
+	must(t, l.Remove("3.3.3.3"))
+	check(true)
+}
+
+func BenchmarkAnyOperator(b *testing.B) {
+	l := &List{kind: Ops, entries: make([]listEntry, 128)}
+	b.Run("All", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			if len(l.All()) == 0 {
+				b.Fatal("empty")
+			}
+		}
+	})
+	b.Run("Empty", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			if l.Empty() {
+				b.Fatal("empty")
+			}
+		}
+	})
+}
+
 func TestListsWithMistakesAreRefused(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "whitelist.json")
 	l, err := OpenList(file, Whitelist)
@@ -276,5 +327,224 @@ func TestReadOnlyListsStayAsTheyAre(t *testing.T) {
 	}
 	if got, err := os.ReadFile(file); err != nil || string(got) != "[]" && os.Getuid() != 0 {
 		t.Errorf("the file has %s, %v", got, err)
+	}
+}
+
+// object is JSON with the order of its keys.
+type object []field
+
+type field struct {
+	name  string
+	value any
+}
+
+func (o object) MarshalJSON() ([]byte, error) {
+	b := []byte{'{'}
+	for i, f := range o {
+		name, err := json.Marshal(f.name)
+		if err != nil {
+			return nil, err
+		}
+		value, err := json.Marshal(f.value)
+		if err != nil {
+			return nil, err
+		}
+		if i > 0 {
+			b = append(b, ',')
+		}
+		b = append(append(append(b, name...), ':'), value...)
+	}
+	return append(b, '}'), nil
+}
+
+// format is what encode has to agree with.
+func (k ListKind) format(e *listEntry) object {
+	o := object{{k.id(), e.ID}}
+	if k != BannedIPs {
+		o = append(o, field{"name", e.Name})
+	}
+	switch k {
+	case Ops:
+		o = append(o, field{"level", e.Level})
+		if _, ok := e.fields["bypassesPlayerLimit"]; !ok {
+			o = append(o, field{"bypassesPlayerLimit", false})
+		}
+	case BannedPlayers, BannedIPs:
+		expires := forever
+		if !e.Expires.IsZero() {
+			expires = e.Expires.Format(dateFormat)
+		}
+		o = append(o, field{"created", e.Created.Format(dateFormat)}, field{"source", e.Source}, field{"expires", expires}, field{"reason", e.Reason})
+	}
+	known := len(o)
+	for name, raw := range e.fields {
+		if !slices.ContainsFunc(o[:known], func(f field) bool { return f.name == name }) {
+			o = append(o, field{name, raw})
+		}
+	}
+	slices.SortFunc(o[known:], func(a, b field) int { return bytes.Compare([]byte(a.name), []byte(b.name)) })
+	return o
+}
+
+// odd returns a text that JSON has to treat with care now and then.
+func odd(r *rand.Rand) string {
+	parts := []string{"Steve", " ", "\"", "\\", "<b>", "&", "\n", "\x00", "\u2028", "\u00e9", "\uac00", "\U0001f600", "\xff", "/", "'", "\x7f"}
+	var b strings.Builder
+	for range r.IntN(5) {
+		b.WriteString(parts[r.IntN(len(parts))])
+	}
+	return b.String()
+}
+
+func TestListsAreWrittenLikeMarshalIndent(t *testing.T) {
+	r := rand.New(rand.NewPCG(1, 2))
+	raws := []string{`1`, `null`, `"<a>\u00e9"`, `{}`, `[]`, `{"a":{"b":[1,2,{"c":"&"}]},"d":[]}`, `[ 1 , [ ] ]`, `true`}
+	for range 3000 {
+		kind := ListKind(r.IntN(4))
+		entries := make([]listEntry, r.IntN(4))
+		for i := range entries {
+			e := &entries[i]
+			e.ID, e.Name, e.Source, e.Reason, e.Level = "x"+odd(r), odd(r), odd(r), odd(r), r.IntN(9)-4
+			e.Created = time.Unix(r.Int64N(1<<32), 0).In(time.FixedZone("", r.IntN(25)*1800-36000))
+			if r.IntN(2) == 0 {
+				e.Expires = time.Unix(r.Int64N(1<<32), 0)
+			}
+			if r.IntN(2) == 0 {
+				e.fields = map[string]json.RawMessage{}
+				for _, name := range []string{"uuid", "ip", "name", "level", "bypassesPlayerLimit", "note", "<odd>", "reason", "zz"} {
+					if r.IntN(3) == 0 {
+						e.fields[name] = json.RawMessage(raws[r.IntN(len(raws))])
+					}
+				}
+			}
+		}
+		rows := make([]object, len(entries))
+		for i := range entries {
+			rows[i] = kind.format(&entries[i])
+		}
+		want, err := json.MarshalIndent(rows, "", "  ")
+		must(t, err)
+		if got, err := kind.encode(entries); err != nil || !bytes.Equal(got, want) {
+			t.Fatalf("got %v\n%s\nwant\n%s", err, got, want)
+		}
+	}
+}
+
+func TestTextsAreReadLikeUnmarshal(t *testing.T) {
+	for _, raw := range []string{`"Steve"`, `""`, `"a\"b"`, `"\u00e9"`, `"\ud83d\ude00"`, "\"\xff\"", "\"\uac00\"", `null`, `1`, `{}`, `"a\\"`} {
+		want, got := "before", "before"
+		failure := json.Unmarshal([]byte(raw), &want)
+		if err := readText([]byte(raw), &got); got != want || (err == nil) != (failure == nil) {
+			t.Errorf("%s is read as %q, %v, want %q, %v", raw, got, err, want, failure)
+		}
+	}
+}
+
+// TestListsFindWhatIsInThem compares a list with a plain copy of it, also when the file has somebody twice or a ban is over.
+func TestListsFindWhatIsInThem(t *testing.T) {
+	for _, later := range []bool{false, true} {
+		r := rand.New(rand.NewPCG(3, 4))
+		l, err := OpenList(filepath.Join(t.TempDir(), "banned-players.json"), BannedPlayers)
+		must(t, err)
+		id := func() string { return entity.UUID{byte(r.IntN(30))}.String() }
+		var plain []port.Access
+		for range 25 { // some of them twice
+			plain = append(plain, port.Access{ID: id(), Name: fmt.Sprint(r.IntN(1000)), Created: time.Unix(1, 0)})
+		}
+		entries := make([]listEntry, len(plain))
+		for i := range plain {
+			entries[i].Access = plain[i]
+		}
+		must(t, l.write(entries))
+		must(t, l.Reload())
+		if later {
+			l.WriteLater(func(work func()) { go work() }, func(err error) { t.Error(err) })
+		}
+		over := func(a port.Access) bool { return !a.Expires.IsZero() && a.Expires.Before(time.Now()) }
+		for step := range 400 {
+			switch who := id(); r.IntN(3) {
+			case 0:
+				a := port.Access{ID: who, Name: fmt.Sprint(step), Created: time.Unix(1, 0)}
+				if r.IntN(3) == 0 && later { // what is written at once comes back without those
+					a.Expires = time.Unix(int64(1+r.IntN(2)*(1<<33)), 0)
+				}
+				must(t, l.Put(a))
+				if i := slices.IndexFunc(plain, func(o port.Access) bool { return o.ID == who }); i >= 0 {
+					plain[i] = a
+				} else {
+					plain = append(plain, a)
+				}
+			case 1:
+				must(t, l.Remove(who))
+				plain = slices.DeleteFunc(plain, func(o port.Access) bool { return o.ID == who })
+			}
+			for n := range 32 {
+				who := entity.UUID{byte(n)}.String()
+				var want string
+				i := slices.IndexFunc(plain, func(o port.Access) bool { return o.ID == who && !over(o) })
+				if i >= 0 {
+					want = plain[i].Name
+				}
+				if got, ok := l.Get(who); got.Name != want || ok != (i >= 0) {
+					t.Fatalf("later %t, step %d: %s is %q, %t, want %q", later, step, who, got.Name, ok, want)
+				}
+			}
+			if all := l.All(); !slices.EqualFunc(all, slices.DeleteFunc(slices.Clone(plain), over), func(a, b port.Access) bool { return a.ID == b.ID && a.Name == b.Name }) {
+				t.Fatalf("later %t, step %d: the list has other entries or another order", later, step)
+			}
+		}
+		must(t, l.Settle())
+	}
+}
+
+func TestNamesAreFoundLikeInALoop(t *testing.T) {
+	r := rand.New(rand.NewPCG(5, 6))
+	now := time.Now()
+	names := []string{"Steve", "STEVE", "alex", "Alex", "\u00c9ric", "\u00e9ric", "\u212aim", "kim", "KIM", "stra\u00dfe", "STRASSE", "\u017fam", "Sam", ".bedrock one"}
+	c := &NameCache{name: filepath.Join(t.TempDir(), "usercache.json"), limit: 40, now: func() time.Time { return now }}
+	c.WriteLater(func(func()) {}, func(error) {})
+	for range 30 { // as from a file, with somebody twice and names that are too old
+		c.entries = append(c.entries, cachedName{[16]byte{byte(r.IntN(20))}, names[r.IntN(len(names))], now.Add(time.Duration(r.IntN(3)-1) * time.Hour)})
+	}
+	indexed := 0
+	for step := range 600 {
+		if r.IntN(3) == 0 {
+			must(t, c.Add([16]byte{byte(r.IntN(60))}, names[r.IntN(len(names))]))
+		}
+		if r.IntN(20) == 0 {
+			now = now.Add(10 * 24 * time.Hour)
+		}
+		for _, name := range append(names, "nobody", "") {
+			var want cachedName
+			i := slices.IndexFunc(c.entries, func(e cachedName) bool { return strings.EqualFold(e.name, name) && e.expires.After(now) })
+			if i >= 0 {
+				want = c.entries[i]
+			}
+			if id, exact, ok := c.Find(name); id != want.id || exact != want.name || ok != (i >= 0) {
+				t.Fatalf("step %d: %q is %v %q, %t, want %v %q", step, name, id, exact, ok, want.id, want.name)
+			}
+		}
+		if c.index.Load() != nil {
+			indexed++
+		}
+		all := c.All()
+		for n := range 61 {
+			want, known := all[[16]byte{byte(n)}]
+			if got, ok := c.Name([16]byte{byte(n)}); got != want || ok != known {
+				t.Fatalf("step %d: the name of %d is %q, %t, want %q, %t", step, n, got, ok, want, known)
+			}
+		}
+	}
+	if indexed < 100 {
+		t.Errorf("there was an index in %d steps only", indexed)
+	}
+	for range 20000 {
+		a, b := odd(r), odd(r)
+		if r.IntN(2) == 0 {
+			a, b = names[r.IntN(len(names))], names[r.IntN(len(names))]
+		}
+		if (folded(a) == folded(b)) != strings.EqualFold(a, b) {
+			t.Fatalf("%q and %q are folded to %q and %q", a, b, folded(a), folded(b))
+		}
 	}
 }

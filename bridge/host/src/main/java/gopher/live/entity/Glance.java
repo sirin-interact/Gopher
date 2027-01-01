@@ -18,7 +18,7 @@ final class Glance {
     private static final int KINDS_OF_NUMBERS = Num.values().length;
 
     private final int tick = Live.tick();
-    private final long end = System.nanoTime() + LONGEST;
+    private final long end = Live.onServerThread() ? 0 : System.nanoTime() + LONGEST;
     private final Map<Integer, Optional<AttrState>> attributes = new HashMap<>(0);
     private double[] numbers;
     private long known;

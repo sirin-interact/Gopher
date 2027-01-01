@@ -18,7 +18,7 @@ func TestFieldsOfTheGame(t *testing.T) {
 		core := r.api.Core()
 		cow := r.spawnCow(r.here(3, 1, 3))
 		for name := range views {
-			if slices.Contains([]string{"alight", "synced", "wishes", "friction", "inPeace", "leavesPeace"}, name) { // everything can be, and has some
+			if slices.Contains([]string{"alight", "synced", "wishes", "friction", "inPeace", "leavesPeace", "weight", "gills", "alone"}, name) { // everything can be, and has some
 				continue
 			}
 			if v, err := core.EntityMeta(cow, name); err != nil || v.(*nbt.Compound).Len() != 0 {
@@ -55,6 +55,36 @@ func TestFieldsOfTheGame(t *testing.T) {
 	})
 }
 
+// TestPluginsHurryPigs takes the ticks that a pig runs faster, and sends cows where only others go.
+func TestPluginsHurryPigs(t *testing.T) {
+	r := newRig(t)
+	r.do(func() {
+		core := r.api.Core()
+		cow := r.spawnCow(r.here(3, 1, 3))
+		pig, err := core.WorldSpawn(r.here(6, 1, 6), r.typeOf("pig"), nil, "CUSTOM")
+		if err != nil || pig == nobody {
+			t.Fatalf("no pig: %d, %v", pig, err)
+		}
+		if err := core.EntitySetMeta(pig, "boost", nbt.NewCompound().Put("lasts", int32(200))); err != nil {
+			t.Error(err)
+		}
+		if err := core.EntitySetMeta(pig, "boost", nbt.NewCompound().Put("over", int32(50))); err != nil {
+			t.Error(err)
+		}
+		r.wantErr("too many ticks", core.EntitySetMeta(pig, "boost", nbt.NewCompound().Put("over", int32(201))), ErrArgument)
+		if v, err := core.EntityMeta(pig, "boost"); err != nil || nbt.Format(v) != "{lasts:200,over:50}" {
+			t.Errorf("a pig runs faster for %s, %v", nbt.Format(v), err)
+		}
+		for what, v := range map[string]int32{"joinCaravan": pig, "joinSchool": nobody, "roll": 1} {
+			if did, err := core.EntityOrder(cow, what, v); err != nil || did != int8(0) {
+				t.Errorf("a cow does %s: %v, %v", what, did, err)
+			}
+		}
+		_, err = core.EntityOrder(cow, "joinSchool", int32(999999))
+		r.wantErr("a fish that is gone", err, ErrGone)
+	})
+}
+
 // TestPluginsOverruleTheGame asks for what plugins have said about friction and peaceful worlds.
 func TestPluginsOverruleTheGame(t *testing.T) {
 	r := newRig(t)
@@ -85,6 +115,30 @@ func TestPluginsOverruleTheGame(t *testing.T) {
 			r.wantErr(x.field, core.EntitySetMeta(x.id, x.field, int32(3)), ErrArgument)
 		}
 		r.wantErr("leavesPeace", core.EntitySetMeta(cow, "leavesPeace", int8(1)), ErrUnsupported)
+	})
+}
+
+// TestWhatBeingsTell asks a cow and a player for what the game keeps to itself.
+func TestWhatBeingsTell(t *testing.T) {
+	r := newRig(t)
+	c := r.join("Steve")
+	r.do(func() {
+		core := r.api.Core()
+		cow := r.spawnCow(r.here(3, 1, 3))
+		if err := core.EntitySetMeta(cow, "alone", int32(30)); err != nil {
+			t.Error(err)
+		}
+		r.wantErr("a player alone", core.EntitySetMeta(c.id, "alone", int32(30)), ErrArgument)
+		r.wantErr("a light cow", core.EntitySetMeta(cow, "weight", 0.5), ErrUnsupported)
+		for _, x := range []struct {
+			id    int32
+			field string
+			want  any
+		}{{cow, "alone", int32(30)}, {cow, "weight", 0.08}, {cow, "gills", int8(0)}, {c.id, "weight", 0.08}, {c.id, "gills", int8(0)}} {
+			if v, err := core.EntityMeta(x.id, x.field); err != nil || v != x.want {
+				t.Errorf("%s of %d is %v, %v, want %v", x.field, x.id, v, err, x.want)
+			}
+		}
 	})
 }
 
@@ -132,6 +186,46 @@ func TestDeeds(t *testing.T) {
 	if m := last[*out.HurtTilt](c); m == nil || m.ID != c.id || m.Yaw != 90 {
 		t.Errorf("the client hears nothing of the tilt: %v", m)
 	}
+}
+
+// TestDeedsOfProjectiles lets plugins hit somebody and set something off.
+func TestDeedsOfProjectiles(t *testing.T) {
+	r := newRig(t)
+	c := r.join("Steve")
+	r.do(func() {
+		core := r.api.Core()
+		shoot := func(name string) int32 {
+			t.Helper()
+			id, err := core.WorldSpawn(r.here(3, 9, 3), r.typeOf(name), nil, "CUSTOM")
+			if err != nil || id == nobody {
+				t.Fatalf("no %s: %d, %v", name, id, err)
+			}
+			return id
+		}
+		cow, trident := r.spawnCow(r.here(9, 1, 9)), shoot("trident")
+		if v, err := core.EntityMeta(trident, "tridentDamage"); err != nil || v != 8.0 {
+			t.Errorf("a trident does %v, %v", v, err)
+		}
+		if err := core.EntitySetMeta(trident, "tridentDamage", 3.0); err != nil {
+			t.Error(err)
+		}
+		if v, err := core.EntityOrder(trident, "hit", cow); err != nil || v != int8(1) {
+			t.Errorf("a trident hits: %v, %v", v, err)
+		}
+		if v, err := core.EntityGetNumber(cow, uint16(NumHealth)); err != nil || v != 7 {
+			t.Errorf("a cow has %v left, %v", v, err)
+		}
+		if v, err := core.EntityOrder(shoot("splash_potion"), "goOff", nil); err != nil || v != int8(1) {
+			t.Errorf("a potion goes off: %v, %v", v, err)
+		}
+		if v, err := core.EntityOrder(trident, "goOff", nil); err != nil || v != int8(0) {
+			t.Errorf("a trident goes off: %v, %v", v, err)
+		}
+		_, err := core.EntityOrder(c.id, "hit", cow)
+		r.wantErr("a player is thrown at a cow", err, ErrUnsupported)
+		_, err = core.EntityOrder(trident, "hit", int32(999999))
+		r.wantErr("nobody is hit", err, ErrGone)
+	})
 }
 
 // TestSearches looks for blocks around a place.

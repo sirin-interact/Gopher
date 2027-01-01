@@ -10,10 +10,15 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/entities"
+	"github.com/sirin-interact/gopher/internal/app/play/feat"
+	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
+	"github.com/sirin-interact/gopher/internal/domain/entity/entitytest"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/inventory"
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
 // raidHere begins a raid on a village in the middle of the land, where Anna cannot be hurt.
@@ -469,7 +474,7 @@ func TestRaidRefused(t *testing.T) {
 	})
 }
 
-// TestRaidHeroes makes heroes of those who strike the last blow and are in the same world at the end.
+// TestRaidHeroes makes heroes of those who strike the last blow and are in the same world at the end, also on the death screen.
 func TestRaidHeroes(t *testing.T) {
 	eachVersion(t, func(b *lab) {
 		b.difficulty = easy
@@ -503,18 +508,61 @@ func TestRaidHeroes(t *testing.T) {
 		b.carry(people["Fred"], b.in(nether), at(0, 64, 0))
 		people["Cora"].Mode = entities.Spectator
 		b.leave(people["Dora"])
+		gina := b.join("Gina", at(5, 64, 5))
+		people["Gina"], r.heroes = gina, append(r.heroes, gina.UUID)
+		b.ents.Kill(gina.Entity)
+		j := &judge{}
+		b.s.herald = j
 		b.ears.meddle = func(call string, _ *entity.Entity, _ any) {
 			if strings.HasPrefix(call, "Afflicting") {
 				b.leave(people["Anna"])
 			}
 		}
 		b.until("victory", raidCalm+1, func() bool { return r.status == raidWon })
-		for name, want := range map[string]int32{"Anna": 0, "Bert": 3, "Cora": 0, "Emil": 0, "Fred": 0} {
+		for name, want := range map[string]int32{"Anna": 0, "Bert": 3, "Cora": 0, "Emil": 0, "Fred": 0, "Gina": 0} {
 			if got := people[name].Effect(b.s.known.hero); got != want {
 				b.t.Errorf("%s is a hero of level %d", name, got)
 			}
 		}
+		if !gina.Dead() || b.s.here(b.land, gina.Entity) {
+			b.t.Error("the body of Gina is still there")
+		}
+		if !slices.Equal(j.heroes, []*entities.Player{people["Bert"], gina}) {
+			b.t.Errorf("plugins hear of %d heroes", len(j.heroes))
+		}
+		for name := range people {
+			won := name == "Bert" || name == "Gina"
+			if n := b.stats[name+" minecraft:raid_win"]; (n == 1) != won || slices.Contains(b.deeds, name+" minecraft:hero_of_the_village") != won {
+				b.t.Errorf("%s has won %d raids, deeds %v", name, n, b.deeds)
+			}
+		}
 	})
+}
+
+// TestRaidHeroOnTheDeathScreen wins a raid after the body of a hero is gone. It needs no version pack.
+func TestRaidHeroOnTheDeathScreen(t *testing.T) {
+	d, b := entitytest.New(), &lab{t: t}
+	ents := must(entities.New(entities.Env{Data: d, Rules: b, Audience: crowd{b}}))
+	level := &tick.Level{Dim: &world.Dimension{Key: overworld, Type: d.ID("minecraft:dimension_type", overworld), MinY: -64, Sections: 24}, Blocks: entitytest.NewBlocks(d, 8)}
+	ents.AddLevel(level)
+	p := ents.NewPlayer(entity.UUID{1}, "Anna", inventory.New(nil, inventory.PlayerSize), entities.Survival)
+	ents.Join(p, entities.Place{Level: level, Pos: at(5, 64, 5)})
+	l := &land{Level: level, ents: level.Ents.(*entity.Index)}
+	p.Health = 0
+	l.ents.Remove(p.ID, entity.Killed) // as a second after the death
+	var won []string
+	j := &judge{}
+	s := &Service{herald: j, env: Env{
+		Entities: func() *entities.Entities { return ents },
+		Count:    func(p *entities.Player, name key.Key) { won = append(won, p.Name+" "+string(name)) },
+		Feats:    func(_ *entity.Entity, f feat.Feat) { won = append(won, string(f.Kind)) },
+	}}
+	r := newRaid(1, 1, pos(0, 64, 0))
+	r.heroes = []entity.UUID{p.UUID}
+	s.winRaid(l, r)
+	if !slices.Equal(j.heroes, []*entities.Player{p}) || !slices.Equal(won, []string{"Anna minecraft:raid_win", "minecraft:hero_of_the_village"}) {
+		t.Errorf("%d heroes, who have won %v", len(j.heroes), won)
+	}
 }
 
 // TestRaidersLeave follows raiders that go too far away or into another land.
@@ -594,6 +642,30 @@ func TestRaidersWhoLeaveVanish(t *testing.T) {
 		b.carry(p, b.land, at(-120, 64, 0))
 		if b.pass(5); stays.Removed != entity.Alive || leaves.Removed == entity.Alive {
 			b.t.Errorf("the one in the raid is there: %t, the other one: %t", stays.Removed == entity.Alive, leaves.Removed == entity.Alive)
+		}
+	})
+}
+
+func TestRaidersWithoutARaid(t *testing.T) {
+	eachVersion(t, func(b *lab) {
+		var list []*entity.Entity
+		for i, name := range []string{"pillager", "witch", "evoker", "illusioner", "vindicator", "ravager"} {
+			e := b.summon(name, at(float64(3*i), 64, 0), "{RaidId:99,Wave:2,NoAI:1b}")
+			if x := entities.RaiderOf(e); x == nil || x.Raid != 99 {
+				b.t.Fatalf("%s did not load its raid", name)
+			}
+			list = append(list, e)
+		}
+		b.unload(list[0])
+		b.s.musterRaiders(b.land)
+		for i, e := range list {
+			want := int32(0)
+			if i == 0 {
+				want = 99 // the unloaded raider was not part of the muster
+			}
+			if id := entities.RaiderOf(e).Raid; id != want {
+				b.t.Errorf("raider %d has raid %d, want %d", i, id, want)
+			}
 		}
 	})
 }
@@ -1232,6 +1304,55 @@ func TestRaidNear(t *testing.T) {
 	}
 }
 
+func TestRaidIndex(t *testing.T) {
+	s, l := new(Service), new(land)
+	x := &l.raids
+	dice := rand.New(rand.NewPCG(42, 11))
+	spot := func() geom.BlockPos { return pos(dice.Int32N(1024)-512, dice.Int32N(96), dice.Int32N(1024)-512) }
+	check := func() {
+		t.Helper()
+		for _, r := range x.list {
+			if x.find(r.id) != r {
+				t.Fatalf("lost raid %d", r.id)
+			}
+		}
+		for range 64 {
+			p := spot()
+			var want *raid
+			best := int32(raidReach * raidReach)
+			for _, r := range x.list {
+				dx, dy, dz := p.X-r.center.X, p.Y-r.center.Y, p.Z-r.center.Z
+				if d := dx*dx + dy*dy + dz*dz; d < best {
+					best, want = d, r
+				}
+			}
+			if got := s.raidNear(l, p); got != want {
+				t.Fatalf("near %v with %d raids: got %p, want %p", p, len(x.list), got, want)
+			}
+		}
+	}
+	for i := range int32(80) {
+		x.add(newRaid(i+1, 1, spot()))
+		check()
+	}
+	first, second := x.list[0], x.list[1]
+	x.move(first, pos(128, 64, -1200))
+	x.move(second, pos(126, 64, -1200))
+	if s.raidNear(l, pos(127, 64, -1200)) != first {
+		t.Error("two equally distant raids should stay in file order")
+	}
+	for len(x.list) > 0 {
+		r := x.list[dice.IntN(len(x.list))]
+		x.move(r, spot())
+		check()
+		x.remove(r)
+		if x.find(r.id) != nil {
+			t.Fatalf("kept raid %d", r.id)
+		}
+		check()
+	}
+}
+
 func TestRaidFile(t *testing.T) {
 	const file = `{raids:[{id:4,started:1b,active:0b,ticks_active:812L,raid_omen_level:3,groups_spawned:2,cooldown_ticks:120,post_raid_ticks:7,total_health:96.5f,
 		group_count:5,status:"ongoing",center:[I;12,70,-9],heroes_of_the_village:[[I;1,2,3,-4],[I;5,6,7,8]],"some:more":{a:1b}}],next_id:9,tick:4711,DataVersion:1}`
@@ -1255,7 +1376,7 @@ func TestRaidFile(t *testing.T) {
 		x := read(`{raids:[{id:0,center:[I;1,2,3]},{id:3,center:[I;4,5,6],raid_omen_level:99,cooldown_ticks:-5,total_health:-1f},{id:3,center:[I;7,8,9],cooldown_ticks:9999},{id:5},{id:6,center:"here"}],next_id:-2}`)
 		ids := map[int32]bool{0: true}
 		for _, r := range x.list {
-			if ids[r.id] || r.id > x.next || r.level < 1 || r.level > 5 || r.cooldown < 0 || r.cooldown > raidPause || r.status != ongoing || !(r.total >= 0) {
+			if ids[r.id] || x.find(r.id) != r || r.id > x.next || r.level < 1 || r.level > 5 || r.cooldown < 0 || r.cooldown > raidPause || r.status != ongoing || !(r.total >= 0) {
 				b.t.Errorf("read %+v, the next one is %d", r, x.next)
 			}
 			ids[r.id] = true

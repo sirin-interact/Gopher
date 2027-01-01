@@ -19,6 +19,8 @@ type Islands struct {
 	at     []int32
 	sorted []*world.Column
 	groups [][]*world.Column
+	tasks  []Task
+	splits []*division
 }
 
 func order(a, b geom.ChunkPos) int { return cmp.Or(cmp.Compare(a.Z, b.Z), cmp.Compare(a.X, b.X)) }
@@ -34,6 +36,10 @@ func (g *Islands) Group(cols []*world.Column) [][]*world.Column {
 	}
 	if len(g.cols) == 0 {
 		return nil
+	}
+	if len(g.cols) == 1 {
+		g.groups = append(g.groups, g.cols[:1:1])
+		return g.groups
 	}
 	slices.SortFunc(g.cols, func(a, b *world.Column) int { return order(a.Pos, b.Pos) })
 	for row := range int32(reach + 1) {

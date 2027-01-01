@@ -2,6 +2,8 @@ package session
 
 import (
 	"cmp"
+	"encoding/binary"
+	"slices"
 	"time"
 
 	"github.com/sirin-interact/gopher/internal/app/out"
@@ -133,27 +135,52 @@ func (p *Player) SetProfile(name string, properties []out.Property) {
 func (s *Service) latencies(to *Player) *out.PlayerInfo {
 	m := &out.PlayerInfo{Mask: tabLatency}
 	for _, p := range s.players {
-		if to == nil || !to.viewer.Hides(p.profile.ID) {
+		if !to.viewer.Hides(p.profile.ID) {
 			m.Entries = append(m.Entries, out.InfoEntry{ID: p.profile.ID, Latency: p.latency.Load()})
 		}
 	}
 	return m
 }
 
+// mostLists is how many different lists are kept at once to be shared.
+const mostLists = 32
+
+// sendLatencies brings the lists of everybody up to date. Those who have the same players hidden share a frame, because a plugin usually
+// hides somebody from nearly everybody.
 func (s *Service) sendLatencies() {
-	if len(s.players) == 0 {
-		return
-	}
-	all := s.opt.Publisher.Frame(s.latencies(nil))
-	if all == nil {
-		return
-	}
-	defer all.Release()
+	lists := map[string]*buf.Frame{} // by the ids of who is hidden
+	var hidden []entity.ID
+	var name []byte
 	for _, p := range s.players {
+		name = name[:0]
 		if p.viewer.HidesAnybody() {
-			p.viewer.Send(s.latencies(p))
-		} else {
-			p.viewer.Queue(all)
+			hidden = hidden[:0]
+			for id := range p.viewer.Hidden() {
+				if other := s.byID[id]; other != nil {
+					hidden = append(hidden, other.body.ID)
+				}
+			}
+			slices.Sort(hidden)
+			for _, id := range hidden {
+				name = binary.LittleEndian.AppendUint32(name, uint32(id))
+			}
+		}
+		list, known := lists[string(name)]
+		if !known {
+			if len(lists) == mostLists {
+				p.viewer.Send(s.latencies(p))
+				continue
+			}
+			list = s.opt.Publisher.Frame(s.latencies(p))
+			lists[string(name)] = list
+		}
+		if list != nil {
+			p.viewer.Queue(list)
+		}
+	}
+	for _, list := range lists {
+		if list != nil {
+			list.Release()
 		}
 	}
 }

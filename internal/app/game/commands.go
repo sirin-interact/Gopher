@@ -458,6 +458,13 @@ func (s spawns) WorldSpawn(l *tick.Level) geom.BlockPos {
 
 func (s spawns) SetWorldSpawn(l *tick.Level, at geom.BlockPos, look geom.Rot) {
 	place := s.land(l)
+	if x := place.search; x != nil {
+		if s.api != nil && s.api.HearsSpawns() {
+			x.Finish() // they are told where it was
+		}
+		x.Stop()
+		place.search = nil
+	}
 	was, wasLook := s.spawnIn(place)
 	if s.api != nil && (place.state() != nil || place == s.main()) && (was != at || wasLook != look) {
 		defer s.api.SpawnMoved(l, was, wasLook)

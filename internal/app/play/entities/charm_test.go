@@ -235,6 +235,65 @@ func TestRiptideHurts(t *testing.T) {
 	}
 }
 
+// Measured in 1.21.11, 26.1.2 and 26.4.1: clients launch their player themselves, and from the ground it is not faster than in the air.
+func TestClientsLaunchThemselves(t *testing.T) {
+	for _, version := range versions {
+		t.Run(version, func(t *testing.T) {
+			b, _ := newSpellLab(t, version)
+			p, c := b.join("Anna", 0.5, 64, 0.5)
+			b.blocks.Fill(-1, 64, -1, 1, 65, 1, "water")
+			b.Look(p.Entity, geom.Rot{Pitch: -45})
+			p.Inventory.Set(p.Held, b.spelled("trident", "riptide", 2))
+			b.pass(1)
+			p.Body.OnGround, p.Next.OnGround = true, true
+			b.UseItem(p, false)
+			b.pass(12)
+			c.got = nil
+			b.Release(p)
+			near(t, "speed up", p.Body.Vel.Y, 2.25*math.Sqrt2/2)
+			near(t, "speed ahead", p.Body.Vel.Z, 2.25*math.Sqrt2/2)
+			b.pass(1)
+			if m, told := last[*out.EntityVelocity](c.got); told {
+				t.Errorf("the client hears of the speed %v", m.Vel)
+			}
+		})
+	}
+}
+
+// Measured with players in minecarts who got in before and while they drew.
+func TestRiptideOfRiders(t *testing.T) {
+	for _, version := range versions {
+		t.Run(version, func(t *testing.T) {
+			b, _ := newSpellLab(t, version)
+			p, _ := b.join("Anna", 0.5, 64, 0.5)
+			b.blocks.Fill(-1, 64, -1, 1, 66, 1, "water")
+			for i, late := range []bool{false, true} {
+				cart := b.lay(t, "minecart", 0.5, 64, 0.5)
+				p.Inventory.Set(p.Held, b.spelled("trident", "riptide", 2))
+				ride := func(now bool) {
+					if now && !b.Mount(p.Entity, cart) {
+						t.Fatal("does not get in")
+					}
+				}
+				ride(!late)
+				b.pass(1)
+				equal(t, "aims", b.UseItem(p, false), true)
+				b.pass(6)
+				ride(late)
+				b.pass(6)
+				b.Release(p)
+				pulls := version == "1.21.11"
+				equal(t, fmt.Sprint(i, " spins"), p.Flag(b.known.living, spinsFlag), pulls)
+				equal(t, fmt.Sprint(i, " wear"), b.env.Items.Damage(p.Inventory.Get(p.Held)) > 0, pulls)
+				equal(t, fmt.Sprint(i, " tridents that fly"), len(b.of("trident")), 0)
+				b.Dismount(p.Entity)
+				b.exit(cart, entity.Discarded)
+				b.pass(spinLasts + 1)
+			}
+		})
+	}
+}
+
 // After a smash the official servers spare a player falls to the height of the blow: for 40 ticks and on until it lands. In 1.21.11 any explosion
 // takes that away at once, in later versions a wind burst does so with the next landing, and creepers do not.
 func TestFallsAfterSmashes(t *testing.T) {
@@ -380,5 +439,35 @@ func TestMobsWithMaces(t *testing.T) {
 			b.pass(1)
 			equal(t, "it is hurt when it lands", m.Health < 100, version == "1.21.11")
 		})
+	}
+}
+
+// TestHelmetsInTheSun has enchanted helmets wear off as fast as others before 26.3.
+func TestHelmetsInTheSun(t *testing.T) {
+	for _, version := range versions {
+		b, _ := newSpellLab(t, version)
+		for _, kind := range []string{"zombie", "skeleton"} {
+			e, m := b.put(kind, 0.5, 64, 0.5)
+			for _, c := range []struct {
+				helmet item.Stack
+				helps  bool
+			}{{b.stack("diamond_helmet", 1), false}, {b.spelled("diamond_helmet", "unbreaking", 3), true}} {
+				worn := int32(0)
+				for range 40 {
+					m.Gear[Head] = c.helmet
+					for range 100 {
+						feelsTheSun(b.Entities, e, m, nil)
+					}
+					worn += b.env.Items.Damage(m.Gear[Head])
+				}
+				least, most := int32(1850), int32(2150)
+				if c.helps && b.data.Version.Protocol >= 777 {
+					least, most = 1250, 1550
+				}
+				if worn < least || worn > most {
+					t.Errorf("%s, %s: %d points in 4000 ticks, want %d to %d", version, kind, worn, least, most)
+				}
+			}
+		}
 	}
 }

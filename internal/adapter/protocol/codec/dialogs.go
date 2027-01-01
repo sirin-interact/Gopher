@@ -152,9 +152,7 @@ func checkDialog(e *Encoder, v any) {
 		ID("minecraft:dialog").Write(e, v)
 		return
 	}
-	at := len(e.B)
-	kindOf(&dialogs).Write(e, v)
-	e.B = e.B[:at]
+	e.check(kindOf(&dialogs), v)
 }
 
 func checkPause(e *Encoder, v any) {

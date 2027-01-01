@@ -9,34 +9,65 @@ import (
 
 // Update lights an island made by Group and the columns next to it. When memory runs out the island still needs light afterwards.
 func (k *Worker) Update(w *world.World, island []*world.Column) {
-	k.world, k.island, k.alone, k.failed = w, island, nil, false
-	k.originX, k.originZ = island[0].Pos.X, island[0].Pos.Z
-	for _, c := range island {
-		k.originX, k.originZ = min(k.originX, c.Pos.X), min(k.originZ, c.Pos.Z)
+	k.Run(w, Task{Island: island})
+}
+
+// Run lights a task returned by Tasks. All its strips use the same
+// origin so that the last one can take over their unfinished queues.
+func (k *Worker) Run(w *world.World, task Task) {
+	island := task.Island
+	k.world, k.island, k.part, k.failed = w, island, task.part, false
+	if p := task.part; p != nil {
+		k.originX, k.originZ = p.division.origin.X, p.division.origin.Z
+		k.update(p.cols)
+		p.failed = k.failed
+		k.part = nil
+		if p.division.left.Add(-1) != 0 {
+			return
+		}
+		k.join(p.division)
+	} else {
+		k.originX, k.originZ = island[0].Pos.X-2, island[0].Pos.Z-2
+		for _, c := range island[1:] {
+			k.originX = min(k.originX, c.Pos.X-2)
+		}
+		k.update(island)
 	}
-	k.originX -= 2
-	k.originZ -= 2
 	for _, c := range island {
+		if !k.failed {
+			c.Relit()
+		}
+		c.ShowLight()
+	}
+}
+
+func (k *Worker) update(cols []*world.Column) {
+	for _, c := range cols {
+		if !c.LightValid { // it stays so until all borders are done as well, also those of other strips
+			c.HideLight()
+		}
+	}
+	for _, c := range cols {
 		if !c.LightValid {
-			k.world, k.alone = nil, c
+			k.alone = c
 			k.fill(c)
-			k.world, k.alone = w, nil
+			k.alone = nil
 			if k.failed {
 				return
 			}
 		}
 	}
 	for _, kind := range [...]world.Light{world.Glow, world.Sky} {
-		if kind == world.Sky && !w.Dim.SkyLight {
+		if kind == world.Sky && !k.world.Dim.SkyLight {
 			continue
 		}
 		k.begin(kind)
-		for _, c := range island {
+		for _, c := range cols {
 			if c.LightValid {
 				k.queueChanges(c)
 			}
 		}
-		for _, c := range island {
+		for _, c := range cols {
 			if c.Joined() || !c.LightValid {
 				k.queueBorder(c)
 			}
@@ -47,9 +78,6 @@ func (k *Worker) Update(w *world.World, island []*world.Column) {
 		if k.failed {
 			return
 		}
-	}
-	for _, c := range island {
-		c.Relit()
 	}
 }
 
@@ -76,27 +104,30 @@ func (k *Worker) queueChanges(c *world.Column) {
 
 // queueSky follows changes in the open sky down each of the 256 positions, then treats changed blocks like any other.
 func (k *Worker) queueSky(c *world.Column) {
+	changed := c.RelightSections()
+	if !changed.Any() {
+		return
+	}
 	var top, low [256]int32
-	var hit [256]bool
-	for left := c.RelightSections(); left.Any(); {
+	var hit world.Sections // one bit per (x,z) position
+	for left := changed; left.Any(); {
 		section := left.Pop()
 		cells := c.RelightCells(section)
 		for w, word := range cells {
 			for ; word != 0; word &= word - 1 {
 				i := w<<6 | bits.TrailingZeros64(word)
 				j, y := i&255, int32(section<<4|i>>8)
-				if !hit[j] {
-					hit[j], low[j] = true, y
+				if !hit.Has(j) {
+					hit.Add(j)
+					low[j] = y
 				}
 				top[j] = y
 			}
 		}
 	}
-	base, changed := k.origin(c), c.RelightSections()
-	for j := range hit {
-		if !hit[j] {
-			continue
-		}
+	base := k.origin(c)
+	for hit.Any() {
+		j := hit.Pop()
 		p := base + placeOf(j) + place(top[j]+1)<<yShift
 		s := k.at(p)
 		above := k.rule(s, p.index())
@@ -126,7 +157,11 @@ func (k *Worker) queueSky(c *world.Column) {
 func (k *Worker) reconsider(p place, s *spot, i int, r rule, source uint8) {
 	have := s.levels.At(i)
 	if r.shape() == 0 {
-		if best := max(source, k.supply(p, r)); best >= have {
+		best := source
+		for f := geom.Face(0); f < 6 && best+r.loss() < 15; f++ {
+			best = max(best, k.supplyFrom(p, r, f, best))
+		}
+		if best >= have {
 			if best > have {
 				k.set(s, i, best)
 			}
@@ -145,19 +180,15 @@ func (k *Worker) reconsider(p place, s *spot, i int, r rule, source uint8) {
 	}
 }
 
-// supply is the level a block with rule r gets at p from its neighbours.
-func (k *Worker) supply(p place, r rule) (best uint8) {
-	for f := range geom.Face(6) {
-		best = max(best, k.supplyFrom(p, r, f, best))
-	}
-	return best
-}
-
-// supplyFrom is supply for the neighbour at face f alone, or 0 when that is not more than known.
+// supplyFrom is the light entering p through face f, or 0 when that is not more than known.
 func (k *Worker) supplyFrom(p place, r rule, f geom.Face, known uint8) uint8 {
 	n := p + steps[f]
 	s := k.at(n)
 	if s.levels == nil {
+		if s.cut {
+			b := &k.part.edges[k.kind]
+			b.spread = append(b.spread, n|toward(f^1))
+		}
 		return 0
 	}
 	i := n.index()
@@ -173,38 +204,46 @@ func (k *Worker) supplyFrom(p place, r rule, f geom.Face, known uint8) uint8 {
 
 // queueBorder compares both sides of the borders of a chunk that was loaded or lit without its neighbours.
 func (k *Worker) queueBorder(c *world.Column) {
-	base := k.origin(c)
 	for f := geom.North; f <= geom.East; f++ {
-		inner := base
-		switch f {
-		case geom.South:
-			inner += 15 << zShift
-		case geom.East:
-			inner += 15
+		k.queueFace(c, f)
+	}
+}
+
+func (k *Worker) queueFace(c *world.Column, f geom.Face) {
+	inner := k.origin(c)
+	switch f {
+	case geom.South:
+		inner += 15 << zShift
+	case geom.East:
+		inner += 15
+	}
+	along := place(1)
+	if f >= geom.West {
+		along = 1 << zShift
+	}
+	for section := range c.Sec {
+		p := inner + place(section)<<(yShift+4)
+		a, b := k.at(p), k.at(p+steps[f])
+		if b.cut {
+			edges := &k.part.edges[k.kind]
+			edges.borders = append(edges.borders, border{c, f})
+			return
 		}
-		along := place(1)
-		if f >= geom.West {
-			along = 1 << zShift
+		if b.levels == nil || section == 0 && f&1 != 0 && k.comparesBorder(b.column) {
+			break
 		}
-		for section := range c.Sec {
-			p := inner + place(section)<<(yShift+4)
-			a, b := k.at(p), k.at(p+steps[f])
-			if b.levels == nil || f&1 != 0 && k.comparesBorder(b.column) {
-				break
-			}
-			if a.levels == b.levels {
-				continue
-			}
-			for y := range place(16) {
-				for n := range place(16) {
-					q := p + y<<yShift + n*along
-					here, there := a.levels.At(q.index()), b.levels.At((q + steps[f]).index())
-					if here == there && (here == 0 || here == 15) {
-						continue
-					}
-					k.verify(q, f)
-					k.verify(q+steps[f], f^1)
+		if a.levels == b.levels {
+			continue
+		}
+		for y := range place(16) {
+			for n := range place(16) {
+				q := p + y<<yShift + n*along
+				here, there := a.levels.At(q.index()), b.levels.At((q + steps[f]).index())
+				if here == there && (here == 0 || here == 15) {
+					continue
 				}
+				k.verify(q, f)
+				k.verify(q+steps[f], f^1)
 			}
 		}
 	}
@@ -227,7 +266,10 @@ func (k *Worker) verify(p place, f geom.Face) {
 			return
 		}
 	}
-	want := max(source, k.supplyFrom(p, r, f, 0))
+	if have == source && source+r.loss() >= 15 {
+		return
+	}
+	want := max(source, k.supplyFrom(p, r, f, source))
 	if want == have {
 		return
 	}

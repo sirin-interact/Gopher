@@ -38,9 +38,10 @@ const (
 	shulkerBars  key.Key = "minecraft:shulker_does_not_teleport_to"
 )
 
-func shulkerKind() *species {
+// shulkerKind has shulkers that hunt monsters only for a team.
+func shulkerKind(monsters *[]registry.ID) *species {
 	return &species{
-		hunts: []goal{strikesBack(1, true), huntsPlayers(2, nil)}, act: shulkerHolds,
+		hunts: []goal{strikesBack(1, true), huntsPlayers(2, nil), huntsAny(3, huntOdds, monsters, func(t *thought, _ *entity.Entity, _ *Mob) bool { return t.w.s.team(t.e) != "" })}, act: shulkerHolds,
 		goals: []goal{watches(1, shulkerSees), shulkerShoots(4), shulkerPeeks(7), glances(8)},
 		voice: "shulker", loud: 1, calls: 120, worth: 5, prowls: true, nature: func() nature { return &Shulker{Color: shulkerPlain} },
 		hooks: hooks{moves: shulkerSits, stays: func(*Mob) bool { return true }, wards: shulkerWards, recoils: shulkerWounded, sound: shulkerVoice, eludes: true},

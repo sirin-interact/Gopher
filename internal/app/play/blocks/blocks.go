@@ -177,12 +177,16 @@ type Beings interface {
 	// Wearer returns who would get a piece of armor from a dispenser, or nil.
 	Wearer(at Place, way geom.Face, s item.Stack) *entity.Entity
 	PlayerNear(l *tick.Level, at geom.Vec3, distance float64) bool
+	// PlayerAround is PlayerNear for players at any height.
+	PlayerAround(l *tick.Level, x, z, distance float64) bool
 	// Thunder lets lightning of a thunderstorm strike. rod says whether that is on top of a lightning rod.
 	Thunder(l *tick.Level, at geom.BlockPos, rod bool)
 	// Smashes reports whether something that flies may break a pot or another fragile block. may tells whether an item lets adventurers do so.
 	Smashes(e *entity.Entity, may func(item.Stack) bool) bool
 	// PlayerBehind returns the player who is to blame for what an entity does, or 0.
 	PlayerBehind(*entity.Entity) entity.ID
+	// MayTouch reports whether a player may change a block with his hands. It is true for all others.
+	MayTouch(e *entity.Entity, at geom.BlockPos) bool
 	// Warn makes a shrieker warn a player and those around, and returns how often they have been. It fails when it is too soon.
 	Warn(l *tick.Level, at geom.BlockPos, who *entity.Entity) (level int32, ok bool)
 	// Darken is the answer to that: darkness, a sound from the deep, and a warden in the end.
@@ -197,6 +201,8 @@ type Beings interface {
 	Tie(by *entity.Entity, at geom.BlockPos, off bool) bool
 	// CargoIn returns a vehicle inside of a box that carries something, and what that is, or nil. Cargo asks one vehicle.
 	CargoIn(l *tick.Level, in geom.AABB) (*entity.Entity, Inventory)
+	// OrderIn returns how often the command of a minecart inside of a box has worked the last time, or false when none there has one.
+	OrderIn(l *tick.Level, in geom.AABB) (int32, bool)
 	Cargo(*entity.Entity) Inventory
 	// Blasted shows an explosion to the players near. by is what exploded, nil for a block, and pushed what that did to the speed of everybody.
 	Blasted(l *tick.Level, m *out.Explosion, by *entity.Entity, pushed map[entity.ID]geom.Vec3)
@@ -327,9 +333,11 @@ type Blocks struct {
 	env               Env
 	data              *registry.Data
 	table             *block.Table
-	kinds             []kind // by block
+	kinds             []kind       // by block
+	rates             []blockRates // by state
 	tags              tags
 	known             known
+	portals           *world.BlockSet
 	says              attributes
 	drives            [len(driveBlocks)]registry.ID // the kinds of command blocks
 	deed              deed
@@ -407,8 +415,10 @@ func New(env Env) (*Blocks, error) {
 	if err := b.findKnown(); err != nil {
 		return nil, fmt.Errorf("blocks of version %s: %w", env.Data.Version.Name, err)
 	}
+	b.portals = world.NewBlockSet(b.data, func(b *registry.Block, _ registry.ID) bool { return b.Key == "minecraft:nether_portal" })
 	b.findAttributes()
 	b.findTags()
+	b.learnRates()
 	b.findSounds()
 	b.learnNoises()
 	b.learnKinds()
@@ -416,6 +426,33 @@ func New(env Env) (*Blocks, error) {
 	b.learnReactions()
 	b.learnSignals()
 	return b, nil
+}
+
+// These values depend on the state and tags alone. Both fire and crops
+// ask for them throughout a neighbourhood for every random or scheduled tick.
+type blockRates struct {
+	ignite, burn uint8
+	soil         uint8
+	air          bool
+}
+
+func (b *Blocks) learnRates() {
+	t := b.table
+	b.rates = make([]blockRates, len(b.data.States))
+	for i := range b.rates {
+		s, r := state(i), &b.rates[i]
+		r.air = t.Any(s, registry.Air)
+		if !t.Is(s, block.Waterlogged) {
+			info := &b.data.Blocks[t.Block(s)]
+			r.ignite, r.burn = info.IgniteOdds, info.BurnOdds
+		}
+		if t.In(s, b.tags.GrowsCrops) {
+			r.soil = 1
+			if t.Get(s, block.Moisture) > 0 {
+				r.soil = 3
+			}
+		}
+	}
 }
 
 // Barren says whether something falls out of what breaks from now on, and returns what was said before. Whoever acts for himself in the middle of
@@ -429,6 +466,7 @@ func (b *Blocks) Barren(now bool) (before bool) {
 func (b *Blocks) Renew() {
 	b.shapes.Renew()
 	b.findTags()
+	b.learnRates()
 	b.learnNoises()
 	b.learnSupport()
 	b.learnBeings()

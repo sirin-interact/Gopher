@@ -213,12 +213,8 @@ func TestDozingVillagers(t *testing.T) {
 	equal(t, "pouts", m.mind.pout, 0)
 	z, hunter := b.put("zombie", 51.5, 64, 0.5)
 	hunter.Stays, hunter.Still = true, true
-	b.pass(30)
-	b.strolls(v, 200)
-	b.pass(40)
-	if between(v.Body.Pos, z.Body.Pos) < 36 {
-		t.Error("a villager does not run from a zombie")
-	}
+	b.until("it is afraid of the zombie", 2*dreadLooks, func() bool { return villagerOf(v).fears.of == z.ID })
+	b.until("it is far away from the zombie", 400, func() bool { return between(v.Body.Pos, z.Body.Pos) > zombieDread*zombieDread })
 }
 
 // TestAwakeAsBefore: mobs near players, and all of them when the settings are off, do exactly what they do without the settings.

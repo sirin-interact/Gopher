@@ -76,6 +76,7 @@ type Gauge interface{ Signal() int }
 
 // Work is what a machine did in one tick.
 type Work struct {
+	Idle    bool // no timer or retry is pending, and a slot or block change will wake the machine
 	Changed bool
 	Spill   item.Stack // has no room in the machine
 	Empty   item.Stack // what a fuel was in, without room, too
@@ -404,6 +405,9 @@ func (l *level) splitLid(p pos, old state) {
 
 func fullness(l *level, p pos, s state) int {
 	first, second, double := l.halves(p, s)
+	if l.shut(s, first, second, double) {
+		return 0
+	}
 	var x filling
 	if d := l.storageAt(first); d != nil {
 		x.add(l.b, d.Inventory)
@@ -453,9 +457,14 @@ func (l *level) lidBlocked(p pos) bool {
 	return l.b.table.Any(l.get(block.Next(p, geom.Up)), registry.Conducts) || !l.settings.HeedlessLids && l.b.env.Beings.CatOn(l.Level, p)
 }
 
+// shut reports whether something keeps a chest or one of its halves shut. Other containers have no lid that needs room above.
+func (l *level) shut(s state, first, second pos, double bool) bool {
+	return l.kind(s).is(chest) && (l.lidBlocked(first) || double && l.lidBlocked(second))
+}
+
 func openStorage(l *level, p pos, s state, c *Click) result {
 	first, second, double := l.halves(p, s)
-	if l.kind(s).is(chest) && (l.lidBlocked(first) || double && l.lidBlocked(second)) {
+	if l.shut(s, first, second, double) {
 		return done
 	}
 	if l.peek(first) == nil {
@@ -598,7 +607,11 @@ func trappedStrong(l *level, p pos, s state, side face) int {
 	return 0
 }
 
-func runMachine(l *level, p pos, s state, e blockEntity) { l.work(p, s, e) }
+func runMachine(l *level, p pos, s state, e blockEntity) {
+	if l.work(p, s, e).Idle {
+		l.waitForChange()
+	}
+}
 
 // work lets a machine work for one tick, and shows it.
 func (l *level) work(p pos, s state, e blockEntity) (work Work) {
@@ -623,8 +636,8 @@ func (l *level) work(p pos, s state, e blockEntity) (work Work) {
 
 // showWork lets others know what a machine did.
 func (l *level) showWork(p pos, s state, d *Storage, work Work) {
-	if c := l.world.Column(p.Chunk()); work.Changed && c != nil {
-		c.Dirty = true
+	if work.Changed {
+		l.changed(p)
 	}
 	for _, s := range [...]item.Stack{work.Spill, work.Empty} {
 		if !empty(s) {

@@ -57,7 +57,7 @@ func TestSectionAgainstModel(t *testing.T) {
 				if n%5000 < 200 {
 					v = uint16(n / 5000)
 				}
-				if old, ok := s.set(m, i, v); old != model[i] || !ok {
+				if old, ok := s.set(m, nil, i, v); old != model[i] || !ok {
 					t.Fatalf("write %d returned %d %v, want %d", n, old, ok, model[i])
 				}
 				model[i] = v
@@ -70,7 +70,7 @@ func TestSectionAgainstModel(t *testing.T) {
 					s.compact(m)
 					checkSection(t, m, &s, &model)
 				case n%25_000 == 24_999:
-					must(t, s.fill(m, &model))
+					must(t, s.fill(m, nil, &model))
 					checkSection(t, m, &s, &model)
 				}
 			}
@@ -106,7 +106,7 @@ func TestFullPaletteWithoutDeadEntriesIsPromoted(t *testing.T) {
 	m := &w.Dim.mem
 	var s Section
 	for i := range 300 {
-		s.set(m, i, uint16(i))
+		s.set(m, nil, i, uint16(i))
 		want := uint8(fourBit)
 		switch {
 		case i == 0:
@@ -232,7 +232,7 @@ func BenchmarkSectionSet(b *testing.B) {
 			b.ReportAllocs()
 			for n := 0; b.Loop(); n++ {
 				e := &in[n&(len(in)-1)]
-				s.set(m, int(e.i), e.v)
+				s.set(m, nil, int(e.i), e.v)
 			}
 			slots.Reclaim()
 		})
@@ -249,7 +249,7 @@ func BenchmarkFill(b *testing.B) {
 	}
 	b.ReportAllocs()
 	for b.Loop() {
-		must(b, s.fill(&w.Dim.mem, &cells))
+		must(b, s.fill(&w.Dim.mem, nil, &cells))
 		slots.Reclaim()
 	}
 }

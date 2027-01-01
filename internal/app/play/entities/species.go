@@ -39,6 +39,7 @@ type species struct {
 	unmoved  bool // by light or dark when it looks for a place to go
 	gills    bool // never drowns
 	burns    bool // in the sun
+	shelters bool // stays in the shade by day, unless something is on its head
 	breeds   bool
 	woos     bool // it falls in love, but has no young
 	flutters bool // falls slowly
@@ -86,7 +87,7 @@ func newKinds() map[string]*species {
 	skeleton := monster("skeleton", []goal{strikesBack(1, false), huntsPlayers(2, nil)}, []goal{
 		hidesFromSun(3, 1), shuns(3, "Wolf", 6, 1, 1.2), shoots(4, 1), fights(4, 1.2, func(t *thought) bool { return !t.holds(bow) }), stroll(5, 1),
 	})
-	skeleton.gills, skeleton.burns = true, true
+	skeleton.gills, skeleton.burns, skeleton.shelters = true, true, true
 
 	creeper := monster("creeper", []goal{huntsPlayers(1, nil), strikesBack(2, false)}, []goal{
 		staysAfloat(1), swells(2), shuns(3, "Ocelot", 6, 1, 1.2), shuns(3, "Cat", 6, 1, 1.2), fights(4, 1, nil), stroll(5, 0.8),

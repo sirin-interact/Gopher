@@ -40,7 +40,7 @@ func (s *Entities) sways(r *room, p *Player) {
 		*x = sway{}
 		return
 	}
-	s.jostlers(r, b, func(o *entity.Entity) { x.vel = plus(x.vel, apart(b.Pos, o.Body.Pos, shove)) })
+	s.jostlers(r, p, b, func(o *entity.Entity) { x.vel = plus(x.vel, apart(b.Pos, o.Body.Pos, shove)) })
 	if x.vel = halted(x.vel); x.vel == (geom.Vec3{}) {
 		x.aloft = false
 		return
@@ -64,7 +64,7 @@ func (s *Entities) sways(r *room, p *Player) {
 	leans.Pos = plus(b.Pos, way)
 	x.vel = next
 	var met []*entity.Entity
-	s.jostlers(r, &leans, func(o *entity.Entity) { met = append(met, o) })
+	s.jostlers(r, p, &leans, func(o *entity.Entity) { met = append(met, o) })
 	for _, o := range met {
 		if !s.in(r, o) {
 			continue
@@ -88,18 +88,18 @@ func (s *Entities) jostled(r *room, p *Player) (yes bool) {
 	if p.sway != (sway{}) {
 		return true
 	}
-	s.jostlers(r, &p.Body, func(*entity.Entity) { yes = true })
+	s.jostlers(r, p, &p.Body, func(*entity.Entity) { yes = true })
 	return yes
 }
 
 // jostlers finds those who push a player with such a body in a tick.
-func (s *Entities) jostlers(r *room, b *entity.Body, each func(*entity.Entity)) {
+func (s *Entities) jostlers(r *room, p *Player, b *entity.Body, each func(*entity.Entity)) {
 	left := r.set.Pushes
 	if left <= 0 {
 		return
 	}
-	r.ents.InBox(b.Box(), func(o *entity.Entity) bool {
-		if m := bodyOf(o); m != nil && m.kind != nil && !m.kind.ghosts && pushes(o) && o.Vehicle == 0 {
+	r.ents.OthersNear(b.Box(), func(o *entity.Entity) bool {
+		if m := bodyOf(o); m != nil && m.kind != nil && !m.kind.ghosts && pushes(o) && o.Vehicle == 0 && s.shoves(p.Entity, o) {
 			each(o)
 			left--
 		}

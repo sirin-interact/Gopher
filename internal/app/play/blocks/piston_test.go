@@ -7,6 +7,7 @@ import (
 
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
 func TestPistonPushesAndPulls(t *testing.T) {
@@ -374,4 +375,126 @@ func TestListenerHearsOfBlocksPistonsBreak(t *testing.T) {
 	s.run(3)
 	s.expect(p3(2, 1, 0), "torch")
 	s.expect(p3(0, 1, 0), "piston[extended=false]")
+}
+
+// Measured: observers beside the way pulse once, two ticks after the stroke begins, wherever the piston changes something.
+func TestObserversSeeWhatIsOnItsWay(t *testing.T) {
+	for _, x := range []struct {
+		piston, row string
+		back        bool
+		sees        int
+	}{
+		{"piston", "", false, 2}, {"piston", "stone", false, 3}, {"piston", "stone stone", false, 4}, {"piston", "stone", true, 2},
+		{"sticky_piston", "", false, 2}, {"sticky_piston", "stone", false, 3}, {"sticky_piston", "stone stone", false, 4},
+		{"sticky_piston", "", true, 2}, {"sticky_piston", "stone", true, 3}, {"sticky_piston", "stone stone", true, 3},
+	} {
+		s := newScene(t).floor()
+		s.put(p3(0, 1, 0), x.piston+"[facing=east]")
+		for i, name := range strings.Fields(x.row) {
+			s.put(p3(int32(i)+1, 1, 0), name)
+		}
+		switched := "redstone_block"
+		if x.back {
+			s.put(p3(-1, 1, 0), switched)
+			s.run(8)
+			switched = "air"
+		}
+		for i := range int32(5) {
+			s.put(p3(i, 1, 1), "observer[facing=north]")
+		}
+		s.run(8)
+		s.put(p3(-1, 1, 0), switched)
+		var pulses [5][]int
+		for tick := range 12 {
+			s.run(1)
+			for i := range pulses {
+				if s.is(p3(int32(i), 1, 1), block.Powered) {
+					pulses[i] = append(pulses[i], tick)
+				}
+			}
+		}
+		for i, at := range pulses {
+			if want := pulses[0][:min(len(pulses[0]), 2)]; i < x.sees && (len(at) != 2 || !slices.Equal(at, want)) || i >= x.sees && len(at) > 0 {
+				t.Errorf("%+v: the observers pulse in %v, want the first %d together", x, pulses, x.sees)
+				break
+			}
+		}
+	}
+}
+
+// Measured: what stands on a moved row falls as soon as the stroke begins, and fences beside let go.
+func TestThingsOnAMovedRowFall(t *testing.T) {
+	for _, row := range []string{"stone", "slime_block"} {
+		s, pulls := newScene(t), row == "slime_block"
+		s.put(p3(0, 1, 0), "sticky_piston[facing=east]")
+		for x := range int32(3) {
+			s.put(p3(x+1, 1, 0), row)
+		}
+		switched, first := "redstone_block", int32(1)
+		if pulls {
+			s.put(p3(-1, 1, 0), switched)
+			s.run(8)
+			switched, first = "air", 2
+		}
+		for x := range int32(3) {
+			s.put(p3(first+x, 2, 0), "torch")
+			if !pulls { // slime would take them along
+				s.put(p3(first+x, 1, 1), "oak_fence[north=true]")
+			}
+		}
+		s.crowd.dropped = nil
+		s.put(p3(-1, 1, 0), switched)
+		s.until(4, "the stroke begins", func() bool { return s.name(p3(first+1, 1, 0)) == "moving_piston" })
+		for x := range int32(3) {
+			s.expect(p3(first+x, 2, 0), "air")
+			if !pulls {
+				s.expect(p3(first+x, 1, 1), "oak_fence[north=false]")
+			}
+		}
+		if n := s.crowd.dropped["torch"]; n != 3 {
+			t.Errorf("%s: %d torches fall, want 3", row, n)
+		}
+	}
+}
+
+// Measured: rails land with the slime that carries them. They do not lie on honey, a hole or a slab.
+func TestRailsLandWithWhatCarriesThem(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		for _, name := range []string{"rail", "powered_rail", "detector_rail", "activator_rail"} {
+			for _, x := range []struct {
+				below, to string // of the rail, and of the place where it lands
+				up, stays bool
+			}{{"slime_block", "air", false, true}, {"slime_block", "air", true, true}, {"honey_block", "air", false, false}, {"stone", "stone", false, true}, {"stone", "air", false, false}, {"stone", "oak_slab", false, false}} {
+				if _, err := d.ParseState(x.to); err != nil {
+					continue
+				}
+				if _, err := d.ParseState(name); err != nil {
+					continue
+				}
+				s := sceneOf(t, d, "minecraft:overworld")
+				from, shape, along := p3(1, 2, 0), "east_west", x.below != "stone"
+				s.raw(p3(1, 1, 0), x.below)
+				s.raw(p3(2, 1, 0), x.to)
+				if x.up {
+					shape = "ascending_east"
+					s.raw(p3(2, 1, 0), "slime_block")
+					s.raw(p3(2, 2, 0), "slime_block")
+				}
+				s.raw(from, name+"[shape="+shape+"]")
+				piston := p3(0, 2, 0)
+				if along {
+					piston.Y = 1
+				}
+				s.raw(piston, "piston[facing=east]")
+				s.put(block.Next(piston, geom.West), "redstone_block")
+				s.run(12)
+				if there := s.name(block.Next(from, geom.East)) == name; there != x.stays || s.crowd.dropped[name] != 1 && !x.stays {
+					t.Errorf("%s from %s to %s, up %v: lies there %v, %d have dropped", name, x.below, x.to, x.up, there, s.crowd.dropped[name])
+				}
+				if x.stays && s.crowd.dropped[name] != 0 {
+					t.Errorf("%s from %s to %s, up %v: it lies there and %d have dropped", name, x.below, x.to, x.up, s.crowd.dropped[name])
+				}
+			}
+		}
+	})
 }

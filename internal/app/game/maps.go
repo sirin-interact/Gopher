@@ -106,8 +106,8 @@ func (g *Game) seeker(t port.Treasurer) func(key.Key, uint8, chart.Quest, func(*
 
 // treasure makes a map lead somewhere, in worlds that have structures. With old that may be where somebody has been.
 func (g *Game) treasure(l *tick.Level, at geom.BlockPos, st item.Stack, want loot.Treasure, old bool) item.Stack {
-	name := g.data.Items[st.Item].Key
-	if maker, _ := g.levels.generator(l.Dim); !g.levels.structures || g.land(l).settings.NoTreasure || maker != g.opt.Terrain || !strings.HasSuffix(string(name), "map") {
+	name, place := g.data.Items[st.Item].Key, g.land(l)
+	if maker, _ := g.levels.generator(l.Dim); !place.structures || place.settings.NoTreasure || maker != g.opt.Terrain || !strings.HasSuffix(string(name), "map") {
 		return st
 	}
 	q := chart.Quest{From: at, Destination: want.Destination, Decoration: want.Decoration, Radius: want.Radius, Fresh: want.Fresh && !old}
@@ -238,7 +238,7 @@ func (g *Game) locator() cmds.Locator {
 // has reports whether the generator of the game makes a world, with structures if they are wanted.
 func (s seekers) has(l *tick.Level, biome bool) bool {
 	maker, _ := s.levels.generator(l.Dim)
-	return maker == s.opt.Terrain && (biome || s.levels.structures)
+	return maker == s.opt.Terrain && (biome || s.land(l).structures)
 }
 
 // allows reports whether somebody may learn about a structure at a place. Those outside of the world border do not count, and none

@@ -235,6 +235,9 @@ func (a *API) worldField(name string) worldField {
 			return nbt.NewCompound()
 		}}
 	}
+	if clock, ok := strings.CutPrefix(name, clockField); ok {
+		return a.clockOf(key.Key(clock))
+	}
 	if a.game.Encounters == nil {
 		return worldFields[name]
 	}
@@ -330,6 +333,9 @@ var worldFields = map[string]worldField{
 	"forcedChunks":       {(*API).forcedChunks, (*API).forceChunks},
 	"refresh":            {set: refreshChunk},
 	"bossBars":           {get: (*API).barNames},
+	"dimension":          {get: (*API).dimension},
+	"defaultClock":       {get: (*API).defaultClock},
+	"noise":              {set: makeNoise},
 }
 
 func (o ops) WorldGet(w int32, field string) (any, error) {
@@ -382,13 +388,8 @@ func (a *API) generated(l *tick.Level, at geom.ChunkPos) (any, error) {
 }
 
 func (a *API) spawnField(l *tick.Level) any {
-	at, look := a.spawnOf(l)
+	at, look := a.game.Worlds.Spawn(l)
 	return nbt.NewCompound().Put("pos", []int32{at.X, at.Y, at.Z}).Put("yaw", look.Yaw).Put("pitch", look.Pitch)
-}
-
-func (a *API) spawnOf(l *tick.Level) (geom.BlockPos, geom.Rot) {
-	about := a.game.Worlds.About(l)
-	return about.Spawn, about.Look
 }
 
 func (a *API) setSpawnField(l *tick.Level, v any) bool {
@@ -582,6 +583,24 @@ func switchOf(part func(*session.Settings) *bool) func(*API, any) bool {
 		}
 		return ok
 	}
+}
+
+// ServerSettings takes a snapshot for the typed Bukkit getters in one call.
+// ServerGet remains available to callers that ask for a field by name.
+func (o ops) ServerSettings() (ServerSettings, error) {
+	a := o.api
+	p, s, level := a.game.Properties(), a.game.Sessions.Settings(), a.levelInfo()
+	if a.motd != nil {
+		p.MOTD = *a.motd
+	}
+	return ServerSettings{
+		Level: level.Name, Ip: p.IP, Motd: p.MOTD, ListenPort: p.Port,
+		MaxPlayers: int32(s.Max), IdleTimeout: int32(s.IdleTimeout.Minutes()), PauseWhenEmpty: p.PauseAfter,
+		SpawnProtection: p.SpawnProtection, ViewDistance: s.View, SimulationDistance: s.Simulation, GameMode: p.Mode,
+		Whitelist: s.Whitelist, EnforceWhitelist: p.EnforceWhitelist, OnlineMode: s.Online,
+		SecureChat: a.game.Sessions.Enforced(), ProxyOnlineMode: p.ProxyOnline, Velocity: p.Velocity, Bungee: p.Bungee,
+		Paused: p.Paused, Hardcore: level.Hardcore, AllowFlight: s.AllowFlight, AllowNether: p.AllowNether, AllowEnd: p.AllowEnd,
+	}, nil
 }
 
 func (o ops) ServerGet(field string) (any, error) {

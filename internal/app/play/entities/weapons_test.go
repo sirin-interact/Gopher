@@ -14,6 +14,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/loot"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
+	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
 // testSpells enchants everything with a custom name in the same way.
@@ -121,17 +122,28 @@ func TestArrowsPush(t *testing.T) {
 }
 
 func TestBurningZombiesKindle(t *testing.T) {
-	b := newMeadow(t, nil)
-	b.rules.difficulty = hard
-	p, _ := b.join("Anna", 0.5, 64, 0.5)
-	p.SetBase(b.known.maxHealth, 1000)
-	b.SetHealth(p.Entity, 1000)
-	_, m := b.put("zombie", 1.5, 64, 0.5)
-	m.SetBase(b.known.maxHealth, 1000)
-	m.Health, m.Stays = 1000, true
-	b.until("Anna burns", 2000, func() bool {
-		m.Fire = 100
-		return p.Fire > 0
+	inEveryPack(t, testSky{}, func(t *testing.T, b *lab) {
+		b.rules.difficulty = hard
+		p, _ := b.join("Anna", 0.5, 64, 0.5)
+		for _, x := range []struct {
+			kind string
+			held item.Stack
+			want bool
+		}{
+			{"zombie", item.Stack{}, true}, {"husk", item.Stack{}, true}, {"zombie_villager", item.Stack{}, true}, {"drowned", item.Stack{}, true},
+			{"zombie", b.stack("iron_sword", 1), false}, {"drowned", b.stack("iron_sword", 1), false},
+		} {
+			e, m := b.put(x.kind, 1.5, 64, 0.5)
+			m.Gear[MainHand], m.Fire = x.held, 1000
+			p.Fire = 0
+			for range 200 {
+				b.SetHealth(p.Entity, 20)
+				p.pause = 0
+				hits(b.Entities, e, m, &deed{other: p.ID})
+			}
+			equal(t, x.kind+" with "+string(b.data.Items[x.held.Item].Key)+" kindles", p.Fire > 0, x.want)
+			b.exit(e, entity.Discarded)
+		}
 	})
 }
 
@@ -157,6 +169,54 @@ func TestSkeletonsLeaveTheSun(t *testing.T) {
 	m.SetBase(b.known.maxHealth, 1000)
 	m.Health = 1000
 	b.until("it finds shade", 2000, func() bool { return e.Body.Pos.X > 4.5 })
+}
+
+// TestSkeletonsStayInTheShade has the first nine blocks of a chunk in the shade, with beings that could reach somebody in the open.
+func TestSkeletonsStayInTheShade(t *testing.T) {
+	var half world.Levels
+	for i := range 4096 {
+		if half.Set(i, 15); i&15 <= 8 {
+			half.Set(i, 10)
+		}
+	}
+	for _, version := range versions {
+		sky := &testSky{}
+		b := newPackLab(t, version, sky)
+		b.join("Anna", 1.5, 64, 30.5)
+		c := b.blocks.Column(geom.ChunkPos{})
+		for i := range c.Sec {
+			if err := c.SetLevels(world.Sky, i, &half); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, c := range []struct {
+			kind, head string
+			day, goes  bool
+		}{
+			{"skeleton", "", true, false}, {"stray", "", true, false}, {"bogged", "", true, false}, {"parched", "", true, false}, {"wither_skeleton", "", true, false},
+			{"skeleton", "", false, true}, {"wither_skeleton", "", false, true}, {"skeleton", "iron_helmet", true, true},
+		} {
+			if sky.day, sky.darkness = 6000, 0; !c.day {
+				sky.day, sky.darkness = 18000, night
+			}
+			o, x := b.put("iron_golem", 14.5, 64, 0.5)
+			x.Still = true
+			e, m := b.put(c.kind, 4.5, 64, 0.5)
+			if m.Gear[MainHand] = b.stack("iron_sword", 1); c.head != "" {
+				m.Gear[Head] = b.stack(c.head, 1)
+			}
+			far := 0.0
+			for range 300 {
+				b.pass(1)
+				far = max(far, e.Body.Pos.X)
+			}
+			if goes := far > 9.5; goes != c.goes || far < 8 {
+				t.Errorf("%s: a %s with %q on its head, by day %v: comes as far as %.2f", version, c.kind, c.head, c.day, far)
+			}
+			b.exit(e, entity.Discarded)
+			b.exit(o, entity.Discarded)
+		}
+	}
 }
 
 func TestEndermenJump(t *testing.T) {

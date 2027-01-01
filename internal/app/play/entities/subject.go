@@ -195,8 +195,8 @@ func (x subject) Component(name key.Key) any {
 	switch {
 	case ok:
 		return hints[i].take(x.s, v)
-	case kind == "frog":
-		return "minecraft:temperate" // what a frog without one looks like
+	case kind == "frog", name == "minecraft:chicken/variant":
+		return "minecraft:temperate" // what those without one look like
 	}
 	return nil
 }

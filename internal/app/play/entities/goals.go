@@ -338,12 +338,13 @@ func followsParent(rank int8, pace float64) goal {
 // grazesOn makes sheep eat grass, which lets their wool grow again.
 func grazesOn(rank int8) goal {
 	const lasts, bite = 20, 2
+	const grown, young = 1000, 50 // one of so many ticks is the one
 	return goal{name: "eat_block", rank: rank, uses: walks | looks | jumps, begin: func(t *thought) bool {
-		odds := int32(1000)
+		odds := int32(grown)
 		if t.m.Baby() {
-			odds = 50
+			odds = young
 		}
-		if t.m.mind.dice.below(odds) != 0 {
+		if t.m.mind.dice.below(odds/2) != 0 { // it is asked in every second tick
 			return false
 		}
 		if _, _, ok := t.w.s.grass(t.w.room, t.b.Pos); !ok {

@@ -47,7 +47,10 @@ func TestReaders(t *testing.T) {
 		for i := range answers {
 			all.Go(func() {
 				a, near := &answers[i], l.Near(nil, from, 48, l.all(), true)
-				copy(a.near[:], near)
+				got := l.Closest(a.near[:], from, 48, l.all(), true, func(Place) bool { return true })
+				if !slices.Equal(got, near[:min(len(near), len(a.near))]) {
+					t.Errorf("closest places near %v differ from Near", from)
+				}
 				a.count, a.taken = l.Count(from, 48, l.all(), false), l.Count(from, 48, l.all(), true)
 				a.middle, _ = l.Middle(from, 64)
 				a.village = l.Village(from, 1)
@@ -65,6 +68,50 @@ func TestReaders(t *testing.T) {
 			l.set(p.At, "loom")
 		}
 		l.Follow()
+	}
+}
+
+func TestClosestFiltersBeforeLimiting(t *testing.T) {
+	l := town(t)
+	r := rand.New(rand.NewPCG(45, 46))
+	fits := func(p Place) bool { return p.At.Z%3 == 0 && p.At.Y >= 64 }
+	for i := range 250 {
+		from := at(r.Int32N(128)-64, 64, r.Int32N(128)-64)
+		of, free := Kinds(r.Uint64()), i%2 == 0
+		reach := r.Int32N(52)
+		want := l.Near(nil, from, reach, of, free)
+		want = slices.DeleteFunc(want, func(p Place) bool { return !fits(p) })
+		var dst [8]Place
+		for _, n := range []int{0, 1, 5, 8} {
+			got := l.Closest(dst[:n], from, reach, of, free, fits)
+			if !slices.Equal(got, want[:min(n, len(want))]) {
+				t.Fatalf("first %d near %v: got %v, want %v", n, from, got, want[:min(n, len(want))])
+			}
+		}
+	}
+}
+
+func BenchmarkClosest(b *testing.B) {
+	l := town(b)
+	home := l.kinds("minecraft:home")
+	for _, limit := range []bool{false, true} {
+		name := "all"
+		if limit {
+			name = "five"
+		}
+		b.Run(name, func(b *testing.B) {
+			var list []Place
+			var dst [5]Place
+			b.ReportAllocs()
+			for i := 0; b.Loop(); i++ {
+				from := at(int32(i%16), 64, 0)
+				if limit {
+					list = l.Closest(dst[:], from, 48, home, true, func(Place) bool { return true })
+				} else {
+					list = l.Near(list[:0], from, 48, home, true)
+				}
+			}
+		})
 	}
 }
 

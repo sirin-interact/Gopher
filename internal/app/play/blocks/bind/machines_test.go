@@ -416,6 +416,37 @@ func (a asked) Working(at blocks.Place) blocks.Worker {
 	return a.Events.Working(at)
 }
 
+// A machine that is between batches of work should not even need to look
+// up plugin listeners. Changing a slot must make it ask on its very next turn.
+func TestIdleMachinesNoticeInventoryChanges(t *testing.T) {
+	eachWorkshop(t, func(t *testing.T, s *shop) {
+		about := map[registry.State]int{}
+		g := newShop(t, s.goods, func(e *blocks.Env) {
+			e.Listener = asked{e.Listener.(Events), about}
+		})
+		g.bus.On(event.KindCook, func(event.Event) {})
+		for _, kind := range []string{"furnace", "blast_furnace", "smoker", "brewing_stand"} {
+			if g.d.ID("minecraft:block", key.MC(kind)) == registry.None {
+				continue
+			}
+			g.put(at, kind)
+			clear(about)
+			g.ticks(20)
+			state := g.state(kind)
+			before := about[state]
+			if before < 1 || before > 3 {
+				t.Errorf("%s asked %d times in 20 idle ticks", kind, before)
+			}
+			g.fill(at, 0, "stone", 1)
+			g.tick()
+			if got := about[state]; got != before+1 {
+				t.Errorf("%s did not wake when its inventory changed: %d to %d", kind, before, got)
+			}
+			g.put(at, "air")
+		}
+	})
+}
+
 func TestOnlyFurnacesAsk(t *testing.T) {
 	eachWorkshop(t, func(t *testing.T, s *shop) {
 		about := map[registry.State]int{}

@@ -509,7 +509,10 @@ func (t *thought) douses(wet bool) bool {
 
 const sole = 0.2 // how far below the feet the block is that carries somebody
 
-const sunFire = 8 * 20
+const (
+	sunFire     = 8 * 20
+	helmetsLast = 777 // protocol from which on enchantments make a helmet last longer in the sun
+)
 
 // feelsTheSun burns those who cannot stand it. A helmet protects them until it breaks.
 func feelsTheSun(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
@@ -522,7 +525,13 @@ func feelsTheSun(s *Entities, e *entity.Entity, m *Mob, _ *deed) {
 		s.Ignite(e, sunFire)
 		return
 	}
-	left, broke, ok := s.scuffs(e, m, place, helmet, s.rand.Int32N(2))
+	points := s.rand.Int32N(2)
+	if s.data.Version.Protocol >= helmetsLast {
+		points = s.wearOf(helmet, points)
+	} else if !s.env.Items.Damageable(helmet) {
+		return
+	}
+	left, broke, ok := s.scratches(e, m, place, helmet, points)
 	if !ok || left == helmet {
 		return
 	}
@@ -727,25 +736,36 @@ func (t *thought) crowd() {
 	if t.sleeps || t.m.Dead() || t.m.apart() || t.m.transfixed() {
 		return
 	}
-	budges := t.w.s.budges(t.w.room, t.e, t.m, t.b)
+	budges, known := false, false // known is set as soon as it matters
 	others, vessels, most, pushed := int32(0), int32(0), t.w.room.cramming, t.w.room.set.Pushes
 	ghost := t.m.kind.ghosts
 	if ghost {
 		most = 0
 	}
 	t.w.room.ents.Around(t.b.Box(), func(o *entity.Entity) bool {
-		if isVessel(o) && most > 0 { // they push by themselves
+		if o == t.e {
+			return true
+		}
+		stands := pushes(o)
+		ship := !stands && isVessel(o)
+		if !ship && !stands || !t.w.s.shoves(t.e, o) {
+			return true
+		}
+		if ship && most > 0 { // they push by themselves
 			vessels++
 			return others < pushed || others+vessels < most
 		}
-		if o == t.e || !pushes(o) || o.Vehicle == t.e.ID || t.e.Vehicle != 0 && o.Vehicle == t.e.Vehicle {
+		if !stands || o.Vehicle == t.e.ID || t.e.Vehicle != 0 && o.Vehicle == t.e.Vehicle {
 			return true
 		}
 		m, _ := o.Logic.(*Mob)
 		if ghost && (m == nil || m.kind == nil || m.kind.ghosts) {
 			return true
 		}
-		if others++; others <= pushed && budges && (isPlayer(o) || !t.w.room.set.OnlyPlayersPush) {
+		if others++; others <= pushed && !known {
+			budges, known = t.w.s.budges(t.w.room, t.e, t.m, t.b), true
+		}
+		if others <= pushed && budges && (isPlayer(o) || !t.w.room.set.OnlyPlayersPush) {
 			strength := pushOf(o)
 			if ghost || m != nil && m.kind != nil && m.kind.ghosts {
 				strength = shove // only one of them pushes
@@ -789,7 +809,7 @@ func (s *Entities) Jostle(e *entity.Entity, b *entity.Body) (push geom.Vec3) {
 	}
 	var touched []*entity.Entity
 	r.ents.Around(b.Box(), func(o *entity.Entity) bool {
-		if o != e && pushes(o) && (isPlayer(o) || !r.set.OnlyPlayersPush) {
+		if o != e && pushes(o) && (isPlayer(o) || !r.set.OnlyPlayersPush) && s.shoves(e, o) {
 			touched = append(touched, o)
 		}
 		return int32(len(touched)) < r.set.Pushes
@@ -822,16 +842,18 @@ func (s *Entities) cramped(r *room, e *entity.Entity, box geom.AABB, most int32)
 	if most <= 0 {
 		return false
 	}
-	others, search := int32(0), r.ents.Around
-	if isPlayer(e) { // between whose turns others move
-		search = r.ents.InBox
-	}
-	search(box, func(o *entity.Entity) bool {
-		if o != e && o.Vehicle == 0 && (isVessel(o) || pushes(o) && !s.hangs(r, o)) {
+	others := int32(0)
+	count := func(o *entity.Entity) bool {
+		if o != e && o.Vehicle == 0 && (isVessel(o) || pushes(o) && !s.hangs(r, o)) && s.shoves(e, o) {
 			others++
 		}
 		return others < most
-	})
+	}
+	if isPlayer(e) { // between whose turns others move
+		r.ents.Near(box, count)
+	} else {
+		r.ents.Around(box, count)
+	}
 	return others >= most
 }
 

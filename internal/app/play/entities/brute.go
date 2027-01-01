@@ -65,7 +65,7 @@ func brutePicks(t *thought, lore *netherLore) {
 		x.knows, x.near = true, idOf(t.netherPlayer(nil))
 	}
 	if apart && x.began {
-		x.wither = idOf(t.netherBeing(&lore.withers, t.sight()))
+		x.wither = idOf(t.netherBeing(&lore.withers, t.sight(), t.fair))
 	}
 	x.hunts(t, bruteFinds, func(t *thought) bool {
 		o, _ := bruteFinds(t)
@@ -99,7 +99,7 @@ func bruteMood(m *Mob) string {
 
 func bruteTakes(t *thought, st item.Stack) bool {
 	may, _ := t.e.Extra.Bool(mayGather)
-	return may && t.w.s.isItem(st, bruteAxe) && !t.holds(bruteAxe)
+	return may && t.w.s.isItem(st, bruteAxe) && t.w.s.outdoes(t.m, MainHand, st)
 }
 
 func bruteWounded(s *Entities, e *entity.Entity, m *Mob, h *Hit) {

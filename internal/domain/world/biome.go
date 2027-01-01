@@ -177,6 +177,8 @@ func (c *Column) SetBiome(x, y, z int32, id registry.ID) bool {
 	if s.biomeAt(m, i) == uint16(id) {
 		return true
 	}
+	r := c.row(int(rel>>4 + 1))
+	r.begin()
 	if m.states.biomeSize == 64 {
 		i = i>>10<<4 | i>>6&3<<2 | i>>2&3
 	}
@@ -186,9 +188,11 @@ func (c *Column) SetBiome(x, y, z int32, id registry.ID) bool {
 		s.biomes(m).Unpack(all)
 		all[i] = uint16(id)
 		if s.fillBiomes(m, all) != nil {
+			r.changed(s)
 			return false
 		}
 	}
+	r.changed(s)
 	c.touch()
 	return true
 }

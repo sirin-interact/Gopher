@@ -119,9 +119,9 @@ func raiderFights(t *thought) bool { return RaiderOf(t.e).Active }
 // raiderStays keeps those who have been in a raid until they are loaded again.
 func raiderStays(m *Mob) bool { return m.Nature.(interface{ raider() *Raider }).raider().held }
 
-// raiderSpares keeps raiders from hunting illagers and the children of villagers.
+// raiderSpares keeps raiders from hunting illagers and the children of villagers. Whom they hunt already may join their team.
 func raiderSpares(t *thought, o *entity.Entity) bool {
-	return illagerPities(t, o) || t.w.s.illagerFriend(t.w.room, t.e, o)
+	return illagerPities(t, o) || t.w.s.illagerFriend(t.w.room, t.e, o) && !(o.ID == t.m.mind.target && t.w.s.Allied(t.e, o))
 }
 
 func illagerPities(t *thought, o *entity.Entity) bool {

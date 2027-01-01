@@ -31,6 +31,7 @@ const serverList = "server-jars.txt"
 
 func (s *site) newHost(packets *rawpipe.Hub) *pluginhost.Host {
 	orders := s.hearsLog
+	worlds, size := s.arena.File()
 	return pluginhost.New(pluginhost.Options{
 		Main:      pluginhost.Main,
 		Data:      s.hostData,
@@ -39,6 +40,7 @@ func (s *site) newHost(packets *rawpipe.Hub) *pluginhost.Host {
 		Orders:    orders,
 		Log:       slog.New(records{logger: s.log}),
 		Packets:   packets,
+		Worlds:    worlds, WorldsSize: size,
 	})
 }
 
@@ -212,7 +214,7 @@ func (s *site) pluginAccess(online bool) *game.Plugins {
 	c := s.settings
 	motd, _ := c.MOTD.Value.(string)
 	return &game.Plugins{
-		Bus: s.server.Plugins(), Host: s.host.API, Touch: s.host.Touch,
+		Bus: s.server.Plugins(), Host: s.host.API, Touch: s.host.Touch, Worlds: s.listed,
 		Properties: plugapi.Properties{
 			ProxyOnline: online, Velocity: c.Velocity.Enabled, Bungee: c.BungeeCord.Enabled, EnforceWhitelist: c.EnforceWhitelist, AllowNether: c.Nether, AllowEnd: c.End, Port: int32(c.Port),
 			Mode: c.Gamemode, IP: c.Host, MOTD: motd,

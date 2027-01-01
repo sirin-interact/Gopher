@@ -39,6 +39,32 @@ type WorldInfo struct {
 	Sea  int32
 }
 
+type ServerSettings struct {
+	Level              string
+	Ip                 string
+	Motd               string
+	ListenPort         int32
+	MaxPlayers         int32
+	IdleTimeout        int32
+	PauseWhenEmpty     int32
+	SpawnProtection    int32
+	ViewDistance       int32
+	SimulationDistance int32
+	GameMode           uint8
+	Whitelist          bool
+	EnforceWhitelist   bool
+	OnlineMode         bool
+	SecureChat         bool
+	ProxyOnlineMode    bool
+	Velocity           bool
+	Bungee             bool
+	Paused             bool
+	Hardcore           bool
+	AllowFlight        bool
+	AllowNether        bool
+	AllowEnd           bool
+}
+
 type BlockView struct {
 	S     registry.State
 	Biome int32
@@ -54,6 +80,7 @@ type NewWorld struct {
 	Seed       int64
 	Gen        string
 	Structures bool
+	BonusChest bool
 }
 
 type Objective struct {
@@ -72,6 +99,11 @@ type Score struct {
 	Open      bool
 	Shown     *text.Text
 	Format    any
+}
+
+type ObjectiveScore struct {
+	Objective string
+	Score     *Score
 }
 
 type Team struct {
@@ -1365,6 +1397,7 @@ type Core interface {
 	ServerGet(field string) (any, error)                                                                                         // op 105, sync, pure
 	ServerCommands() ([]CoreCommand, error)                                                                                      // op 106, sync, pure
 	ServerSet(field string, v any) error                                                                                         // op 107, main
+	ServerSettings() (ServerSettings, error)                                                                                     // op 108, sync, pure
 	BlockGet(w int32, p geom.BlockPos) (registry.State, error)                                                                   // op 110, sync, loads
 	BlockView(w int32, p geom.BlockPos) (BlockView, error)                                                                       // op 111, sync, loads
 	BlockSection(w int32, x int32, y int32, z int32) ([]byte, error)                                                             // op 112, sync, loads
@@ -1385,6 +1418,7 @@ type Core interface {
 	ServerPlayerNumbers(ids []int32) ([]PlayerNumbers, error)                                                                    // op 128, sync, pure
 	ServerPlayerPlaces(ids []int32) ([]Loc, error)                                                                               // op 129, sync, pure
 	ServerPlayerAttributes(ids []int32, attr int32) ([]PlayerAttribute, error)                                                   // op 130, sync, pure
+	ServerPlayerData(ids []int32) ([][]byte, error)                                                                              // op 135, sync, pure
 	BlockSet(w int32, p geom.BlockPos, s registry.State, physics bool) (uint32, error)                                           // op 200, main, loads
 	BlockSetMany(w int32, list []BlockSet, physics bool) (int32, error)                                                          // op 201, main, loads
 	BlockSetEntity(w int32, p geom.BlockPos, data any) error                                                                     // op 202, main, loads
@@ -1463,6 +1497,7 @@ type Core interface {
 	WorldSetRule(w int32, rule string, v string) (bool, error)                                                                   // op 304, main
 	WorldExplode(at Loc, power float32, fire bool, breaks bool, source int32) (bool, error)                                      // op 305, main
 	WorldHighest(w int32, x int32, z int32, map_ uint8) (int32, error)                                                           // op 306, sync, loads
+	WorldHeightMap(w int32, x int32, z int32, map_ uint8) ([]int32, error)                                                       // op 115, sync, loads
 	WorldRayTrace(from Loc, dir geom.Vec3, dist float64, fluid uint8, passable bool, ents bool) (*Hit, error)                    // op 307, sync, pure
 	WorldSave(w int32, flush bool) error                                                                                         // op 308, main
 	WorldCreate(w NewWorld) (*WorldInfo, error)                                                                                  // op 309, main
@@ -1481,6 +1516,7 @@ type Core interface {
 	EntityRide(id int32, rider int32, on bool) (bool, error)                                                                     // op 322, main
 	EntityEquip(id int32) ([]item.Stack, error)                                                                                  // op 323, sync, pure
 	EntitySetEquip(id int32, slot uint8, it item.Stack, chance float32) error                                                    // op 324, sync
+	EntitySetGear(id int32, first uint8, items []item.Stack) error                                                               // op 284, sync
 	EntityMeta(id int32, field string) (any, error)                                                                              // op 325, sync, pure
 	EntitySetMeta(id int32, field string, v any) error                                                                           // op 326, sync
 	EntityLaunch(id int32, type_ int32, vel geom.Vec3) (int32, error)                                                            // op 327, main
@@ -1518,6 +1554,7 @@ type Core interface {
 	BoardDisplay(b int32, slot uint8, name string) error                                                                         // op 407, sync
 	BoardDisplayed(b int32) ([]string, error)                                                                                    // op 408, sync, pure
 	BoardOwners(b int32) ([]string, error)                                                                                       // op 409, sync, pure
+	BoardScores(b int32, owner string) ([]ObjectiveScore, error)                                                                 // op 423, sync, pure
 	BoardScore(b int32, objective string, owner string) (*Score, error)                                                          // op 411, sync, pure
 	BoardSetScore(b int32, s Score, what uint8) error                                                                            // op 412, sync
 	BoardResetScore(b int32, objective string, owner string) error                                                               // op 413, sync
@@ -1693,6 +1730,7 @@ func (Unsupported) ServerWorlds() (ret []WorldInfo, err error)           { retur
 func (Unsupported) ServerGet(string) (ret any, err error)                { return ret, ErrUnsupported }
 func (Unsupported) ServerCommands() (ret []CoreCommand, err error)       { return ret, ErrUnsupported }
 func (Unsupported) ServerSet(string, any) error                          { return ErrUnsupported }
+func (Unsupported) ServerSettings() (ret ServerSettings, err error)      { return ret, ErrUnsupported }
 func (Unsupported) BlockGet(int32, geom.BlockPos) (ret registry.State, err error) {
 	return ret, ErrUnsupported
 }
@@ -1733,6 +1771,7 @@ func (Unsupported) ServerPlayerPlaces([]int32) (ret []Loc, err error) { return r
 func (Unsupported) ServerPlayerAttributes([]int32, int32) (ret []PlayerAttribute, err error) {
 	return ret, ErrUnsupported
 }
+func (Unsupported) ServerPlayerData([]int32) (ret [][]byte, err error) { return ret, ErrUnsupported }
 func (Unsupported) BlockSet(int32, geom.BlockPos, registry.State, bool) (ret uint32, err error) {
 	return ret, ErrUnsupported
 }
@@ -1855,6 +1894,9 @@ func (Unsupported) WorldExplode(Loc, float32, bool, bool, int32) (ret bool, err 
 func (Unsupported) WorldHighest(int32, int32, int32, uint8) (ret int32, err error) {
 	return ret, ErrUnsupported
 }
+func (Unsupported) WorldHeightMap(int32, int32, int32, uint8) (ret []int32, err error) {
+	return ret, ErrUnsupported
+}
 func (Unsupported) WorldRayTrace(Loc, geom.Vec3, float64, uint8, bool, bool) (ret *Hit, err error) {
 	return ret, ErrUnsupported
 }
@@ -1887,6 +1929,7 @@ func (Unsupported) EntityEffectRemove(int32, int32) error                  { ret
 func (Unsupported) EntityRide(int32, int32, bool) (ret bool, err error)    { return ret, ErrUnsupported }
 func (Unsupported) EntityEquip(int32) (ret []item.Stack, err error)        { return ret, ErrUnsupported }
 func (Unsupported) EntitySetEquip(int32, uint8, item.Stack, float32) error { return ErrUnsupported }
+func (Unsupported) EntitySetGear(int32, uint8, []item.Stack) error         { return ErrUnsupported }
 func (Unsupported) EntityMeta(int32, string) (ret any, err error)          { return ret, ErrUnsupported }
 func (Unsupported) EntitySetMeta(int32, string, any) error                 { return ErrUnsupported }
 func (Unsupported) EntityLaunch(int32, int32, geom.Vec3) (ret int32, err error) {
@@ -1936,6 +1979,9 @@ func (Unsupported) BoardRemoveObjective(int32, string) error        { return Err
 func (Unsupported) BoardDisplay(int32, uint8, string) error         { return ErrUnsupported }
 func (Unsupported) BoardDisplayed(int32) (ret []string, err error)  { return ret, ErrUnsupported }
 func (Unsupported) BoardOwners(int32) (ret []string, err error)     { return ret, ErrUnsupported }
+func (Unsupported) BoardScores(int32, string) (ret []ObjectiveScore, err error) {
+	return ret, ErrUnsupported
+}
 func (Unsupported) BoardScore(int32, string, string) (ret *Score, err error) {
 	return ret, ErrUnsupported
 }

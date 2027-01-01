@@ -263,7 +263,7 @@ func newLabWith(t testing.TB, d *registry.Data, change func(*Env)) *lab {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b := &lab{t: t, data: d, blocks: entitytest.NewBlocks(d, 8), rules: &testRules{off: map[key.Key]bool{}, difficulty: normal}, audience: &testAudience{}}
+	b := &lab{t: t, data: d, blocks: entitytest.NewBlocks(d, 8), rules: &testRules{off: map[key.Key]bool{"minecraft:universal_anger": true}, difficulty: normal}, audience: &testAudience{}}
 	env := Env{Data: d, Items: testItems{data: d, used: new(int32)}, Rules: b.rules, Audience: b.audience, Seed: 1}
 	if change != nil {
 		change(&env)

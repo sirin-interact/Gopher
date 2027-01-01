@@ -23,7 +23,7 @@ const (
 	mergeMoving   = 2 // ticks between looks for equal items
 	mergeResting  = 40
 	mostPerThing  = 64
-	mostCompared  = 32 // items of the same kind that one looks at, or heaps of them cost more than a tick has
+	mostCompared  = 32 // candidates for one item or orb, even when a listener keeps the whole heap apart
 	settledBounce = -0.5
 )
 
@@ -336,20 +336,26 @@ func (s *Entities) mergeItem(l *tick.Level, id entity.ID) {
 		return
 	}
 	it := e.Logic.(*Item)
-	var near []*entity.Entity
+	if !it.mergeable(s) {
+		return
+	}
+	// Take a bounded snapshot before calling listeners, which may change the index.
+	// Others skips players and keeps the same order as InBox.
+	var candidates [mostCompared]*entity.Entity
+	near := candidates[:0]
 	r := s.rooms[l.Index]
-	l.Ents.InBox(r.mergeBox(&e.Body), func(o *entity.Entity) bool {
-		if _, ok := o.Logic.(*Item); ok && o != e && !r.walled(r.space, e, o) {
+	r.ents.Others(r.mergeBox(&e.Body), func(o *entity.Entity) bool {
+		if other, ok := o.Logic.(*Item); ok && o != e && other.Stack.Item == it.Stack.Item && other.mergeable(s) {
 			near = append(near, o)
 		}
-		return true
+		return len(near) < cap(near)
 	})
 	for _, o := range near {
 		if !alive(e) {
 			return
 		}
 		other := o.Logic.(*Item)
-		if !alive(o) || !s.together(e, o) {
+		if !alive(o) || !s.together(e, o) || r.walled(r.space, e, o) {
 			continue
 		}
 		to, from := e, o
@@ -367,7 +373,7 @@ func (s *Entities) mergeItem(l *tick.Level, id entity.ID) {
 		}
 		s.join(to, from)
 		s.exitAs(from, entity.Discarded, Merged)
-		if from == e {
+		if from == e || !it.mergeable(s) {
 			return
 		}
 	}

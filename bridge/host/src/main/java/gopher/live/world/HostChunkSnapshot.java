@@ -1,7 +1,6 @@
 package gopher.live.world;
 
 import gopher.boot.HostContext;
-import gopher.live.Live;
 import gopher.live.Registries;
 import gopher.value.Values;
 import gopher.value.block.BlockForms;
@@ -42,7 +41,7 @@ public abstract class HostChunkSnapshot implements ChunkSnapshot {
         if (withBiomes) {
             snapshot.biomes = new char[snapshot.sections.length][];
             for (int i = 0; i < snapshot.biomes.length; i++) {
-                snapshot.biomes[i] = Sections.chars(Live.core().blockBiomes(world.id(), x, (snapshot.minY >> 4) + i, z));
+                snapshot.biomes[i] = Sections.biomes(world.id(), x, (snapshot.minY >> 4) + i, z);
             }
         }
         return snapshot;
@@ -69,12 +68,12 @@ public abstract class HostChunkSnapshot implements ChunkSnapshot {
         }
         for (int i = 0; i < sections.length; i++) {
             int y = (minY >> 4) + i;
-            sections[i] = SectionCache.copy(world.id(), x, y, z);
+            sections[i] = Sections.states(world.id(), x, y, z);
             if (withBiomes) {
-                biomes[i] = Sections.chars(Live.core().blockBiomes(world.id(), x, y, z));
+                biomes[i] = Sections.biomes(world.id(), x, y, z);
             }
             if (withLight) {
-                light[i] = Live.core().blockLight(world.id(), x, y, z);
+                light[i] = Sections.light(world.id(), x, y, z);
             }
         }
     }

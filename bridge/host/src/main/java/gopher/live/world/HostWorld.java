@@ -12,6 +12,7 @@ import gopher.gen.OpException;
 import gopher.gen.Vec;
 import gopher.gen.WorldCounts;
 import gopher.gen.WorldInfo;
+import gopher.link.SharedSection;
 import gopher.live.Live;
 import gopher.live.Registries;
 import gopher.live.entity.Entities;
@@ -59,6 +60,7 @@ import org.bukkit.Difficulty;
 import org.bukkit.Effect;
 import org.bukkit.FeatureFlag;
 import org.bukkit.FluidCollisionMode;
+import org.bukkit.GameEvent;
 import org.bukkit.GameRule;
 import org.bukkit.HeightMap;
 import org.bukkit.Location;
@@ -67,6 +69,7 @@ import org.bukkit.NamespacedKey;
 import org.bukkit.Particle;
 import org.bukkit.Sound;
 import org.bukkit.SoundCategory;
+import org.bukkit.Tag;
 import org.bukkit.TreeType;
 import org.bukkit.World;
 import org.bukkit.WorldBorder;
@@ -124,6 +127,7 @@ public abstract class HostWorld implements World {
     private final List<BlockPopulator> populators = new CopyOnWriteArrayList<>();
     /** Null when no plugin makes the chunks. */
     private volatile Terrain terrain;
+    private volatile Compound dimension;
     /** What stands for it on the side of the server internals. It lasts as long as this object. */
     private volatile Object official;
 
@@ -177,7 +181,7 @@ public abstract class HostWorld implements World {
 
     @Override
     public Set<FeatureFlag> getFeatureFlags() {
-        return FeatureFlags.USUAL;
+        return FeatureFlags.named(dimension().list("features"));
     }
 
     @Override
@@ -197,7 +201,7 @@ public abstract class HostWorld implements World {
 
     @Override
     public int getLogicalHeight() {
-        return getEnvironment() == Environment.NETHER ? 128 : getMaxHeight() - getMinHeight();
+        return dimension().integer("logical", getEnvironment() == Environment.NETHER ? 128 : getMaxHeight() - getMinHeight());
     }
 
     @Override
@@ -236,6 +240,18 @@ public abstract class HostWorld implements World {
 
     public final void field(String name, Object value) {
         tell(() -> Live.core().worldSet(id(), name, NbtWriter.network(value)));
+    }
+
+    /** What the type of the dimension and the settings of the world say. It is empty for a world that was closed before somebody asked. */
+    private Compound dimension() {
+        Compound known = dimension;
+        if (known == null) {
+            known = field("dimension") instanceof Compound told ? told : Compound.EMPTY;
+            if (!known.isEmpty()) {
+                dimension = known;
+            }
+        }
+        return known;
     }
 
     ChunkData chunkData() {
@@ -297,11 +313,19 @@ public abstract class HostWorld implements World {
     @Override
     public Biome getBiome(int x, int y, int z) {
         int inside = Math.clamp(y, info.minY(), info.maxY() - 1);
+        int known = SectionCache.current().biome(info.w(), x, inside, z);
+        if (known != SharedSection.UNKNOWN) {
+            return Registries.BIOMES.get(known);
+        }
         return ask(() -> Registries.BIOMES.get(Live.core().blockView(id(), x, inside, z).biome()), Terrain.usualBiome(getEnvironment()));
     }
 
     /** That of the sky is in the upper half. In a closed world nothing is left that could throw a shadow. */
     int lightAt(int x, int y, int z) {
+        int known = SectionCache.current().light(info.w(), x, y, z);
+        if (known != SharedSection.UNKNOWN) {
+            return known;
+        }
         return ask(() -> Live.core().blockView(id(), x, y, z).light(), hasSkyLight() ? OPEN_SKY : 0);
     }
 
@@ -340,6 +364,12 @@ public abstract class HostWorld implements World {
     @Override
     public int getHighestBlockYAt(int x, int z, HeightMap map) {
         return ask(() -> Live.core().worldHighest(id(), x, z, map.ordinal()), info.minY() - 1);
+    }
+
+    /** All editor heights of one chunk, relative to the bottom of this world. */
+    public final int[] heights(int chunkX, int chunkZ, HeightMap map) {
+        int[] answer = ask(() -> Live.core().worldHeightMap(id(), chunkX, chunkZ, map.ordinal()), null);
+        return answer != null ? answer : new int[256];
     }
 
     // ---- chunks ----
@@ -827,7 +857,21 @@ public abstract class HostWorld implements World {
 
     @Override
     public boolean hasBonusChest() {
-        return false;
+        return dimension().flag("bonusChest", false);
+    }
+
+    @Override
+    public void sendGameEvent(Entity source, GameEvent event, Vector at) {
+        field("noise", Compound.builder().put("event", Registries.GAME_EVENTS.of(event)).put("by", Entities.idOf(source))
+                .put("x", at.getX()).put("y", at.getY()).put("z", at.getZ()).build());
+    }
+
+    @Override
+    public Collection<Material> getInfiniburn() {
+        String tag = dimension().string("infiniburn");
+        Tag<Material> blocks = tag == null || tag.isEmpty() ? null
+                : Bukkit.getTag(Tag.REGISTRY_BLOCKS, NamespacedKey.fromString(tag), Material.class);
+        return blocks == null ? Set.of() : blocks.getValues();
     }
 
     @Override
@@ -945,7 +989,7 @@ public abstract class HostWorld implements World {
     @Override
     public boolean isDayTime() {
         long time = getTime();
-        return getEnvironment() == Environment.NORMAL && (time < 12542 || time > 23459) && !isThundering();
+        return !isFixedTime() && (time < 12542 || time > 23459) && !isThundering();
     }
 
     @Override
@@ -1262,7 +1306,7 @@ public abstract class HostWorld implements World {
 
     @Override
     public boolean canGenerateStructures() {
-        return true;
+        return dimension().flag("structures", true);
     }
 
     @Override
@@ -1277,42 +1321,42 @@ public abstract class HostWorld implements World {
 
     @Override
     public boolean hasSkyLight() {
-        return getEnvironment() != Environment.NETHER;
+        return dimension().flag("sky", getEnvironment() != Environment.NETHER);
     }
 
     @Override
     public boolean hasCeiling() {
-        return getEnvironment() == Environment.NETHER;
+        return dimension().flag("ceiling", getEnvironment() == Environment.NETHER);
     }
 
     @Override
     public boolean isRespawnAnchorWorks() {
-        return getEnvironment() == Environment.NETHER;
+        return dimension().flag("anchors", getEnvironment() == Environment.NETHER);
     }
 
     @Override
     public boolean isPiglinSafe() {
-        return getEnvironment() == Environment.NETHER;
+        return !dimension().flag("zombifies", getEnvironment() != Environment.NETHER);
     }
 
     @Override
     public boolean isUltraWarm() {
-        return getEnvironment() == Environment.NETHER;
+        return dimension().flag("hot", getEnvironment() == Environment.NETHER);
     }
 
     @Override
     public boolean hasRaids() {
-        return getEnvironment() != Environment.NETHER;
+        return dimension().flag("raids", getEnvironment() != Environment.NETHER);
     }
 
     @Override
     public double getCoordinateScale() {
-        return getEnvironment() == Environment.NETHER ? 8 : 1;
+        return dimension().decimal("scale", getEnvironment() == Environment.NETHER ? 8 : 1);
     }
 
     @Override
     public boolean isFixedTime() {
-        return getEnvironment() != Environment.NORMAL;
+        return dimension().flag("still", getEnvironment() != Environment.NORMAL);
     }
 
     @Override

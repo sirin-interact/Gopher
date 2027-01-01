@@ -1,6 +1,7 @@
 package blocks
 
 import (
+	"math"
 	"slices"
 
 	"github.com/sirin-interact/gopher/internal/domain/block"
@@ -8,8 +9,9 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 )
 
-// Most hoppers have nothing to do most of the time. One whose turn could not have moved anything sleeps until a place that it looks at
-// changes. It keeps its place among the others and its pace, so nothing in the game depends on who sleeps.
+// A block that has no work waits for a change at its position or its next
+// scheduled check. Hoppers also watch the places they can move items to and
+// from. All keep their places in the list so they wake in the same order.
 
 const (
 	mostBeds  = 5  // itself, and a large chest above and in front
@@ -20,11 +22,12 @@ const (
 // nap is what a ticker needs to sleep.
 type nap struct {
 	asleep  bool
-	stirred bool  // something may have changed since beds and views were found
-	views   view  // where a being or an item gives it something to do
-	period  int32 // turns from one look to the next, 0 when every turn is one
-	passed  int64 // the time of the last turn it slept through, with a period of 0
-	store   *Storage
+	stirred bool     // something may have changed since beds and views were found
+	views   view     // where a being or an item gives it something to do
+	period  int32    // turns from one look to the next, 0 when every turn is one
+	passed  int64    // last skipped hopper turn, or the start of a timed wait
+	resume  int64    // next scheduled check for blocks other than hoppers
+	store   *Storage // only hoppers need their cooldown advanced while they sleep
 	front   pos
 	beds    []pos // the places that wake it
 }
@@ -92,9 +95,33 @@ func (l *level) rouse(t *ticker) {
 		return
 	}
 	t.asleep = false
-	if d := t.store; t.passed > d.ticked && l.b.active(l.Level, t.at.Chunk()) {
+	if d := t.store; d != nil && t.passed > d.ticked && l.b.active(l.Level, t.at.Chunk()) {
 		d.ticked = t.passed // as if it had been awake
 	}
+}
+
+// waitForChange is for blocks whose own state or contents must change
+// before a tick can do anything.
+func (l *level) waitForChange() { l.nextTurn = math.MaxInt64 }
+
+// waitForCheck keeps the phase of checks such as the search around a spawner.
+func (l *level) waitForCheck(period, offset int64) {
+	now := l.world.Time
+	if period > 1 {
+		phase := (now + offset) % period
+		if phase < 0 {
+			phase += period
+		}
+		l.nextTurn = now + (period - phase)
+	}
+}
+
+func (l *level) rest(t *ticker) {
+	if t.beds == nil {
+		t.beds = []pos{t.at}
+		l.sleepers.add(t)
+	}
+	t.asleep, t.passed, t.resume = true, l.world.Time, l.nextTurn
 }
 
 // sleeps lets a turn pass, and reports false when the ticker needs a real one. i is its place among the tickers.
@@ -103,6 +130,9 @@ func (l *level) sleeps(t *ticker, i int) bool {
 	if (now+int64(i))%sureEvery == 0 {
 		t.stirred = true
 		return false
+	}
+	if t.store == nil {
+		return now >= t.passed && now < t.resume
 	}
 	if t.period == 0 {
 		if t.views != 0 && l.visited(t) {

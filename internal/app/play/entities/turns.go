@@ -22,6 +22,11 @@ func (x turns) Items(*tick.Tick) int {
 		}
 	}
 	s.turn = append(s.turn[:0], s.players...)
+	for _, p := range s.turn {
+		if r := s.roomOf(p.Entity); r != nil {
+			r.ents.Ready(p.ID)
+		}
+	}
 	s.quiet = append(s.quiet[:0], make([]bool, len(s.turn))...)
 	return (len(s.turn) + playersPerItem - 1) / playersPerItem
 }
@@ -37,8 +42,9 @@ func (x turns) Ahead(_ *tick.Tick, n, item int) {
 	}
 }
 
-func (x turns) Run(*tick.Tick) {
+func (x turns) Run(t *tick.Tick) {
 	s := x.s
+	s.frozen = t.Still
 	for i, p := range s.turn {
 		if !s.quiet[i] && alive(p.Entity) {
 			s.tickPlayer(s.roomOf(p.Entity), p)
@@ -109,7 +115,7 @@ func (s *Entities) idles(sp *entity.Space, r *room, p *Player) bool {
 
 // finds reports whether there is something that a player may pick up.
 func (s *Entities) finds(r *room, p *Player) (found bool) {
-	r.ents.Others(r.grasp(p), func(e *entity.Entity) bool {
+	r.ents.OthersNear(r.grasp(p), func(e *entity.Entity) bool {
 		found = gathers(e)
 		return !found
 	})

@@ -246,7 +246,11 @@ func (l *level) turnVault(p pos, s state, to int, sound registry.ID) {
 
 func runVault(l *level, p pos, s state, e *world.BlockEntity) {
 	v, ok := e.Data.(*vault)
-	if !ok || l.world.Time < v.resume {
+	if !ok {
+		return
+	}
+	if l.world.Time < v.resume {
+		l.nextTurn = v.resume
 		return
 	}
 	t, x, now := l.b.table, &l.b.sounds, l.world.Time
@@ -295,6 +299,7 @@ func runVault(l *level, p pos, s state, e *world.BlockEntity) {
 		v.resume = now + vaultLooks
 		l.kept(p)
 	}
+	l.nextTurn = v.resume
 }
 
 func useVaultWith(l *level, p pos, s state, c *Click) result {

@@ -47,10 +47,23 @@ type occasion struct {
 
 // test is what a criterion asks of a happening. items, blocks and names are the only ones it can be about, nil for any.
 type test struct {
-	meets  func(*occasion) bool
-	items  []registry.ID
-	blocks []registry.ID
-	names  []key.Key
+	meets     func(*occasion) bool
+	items     []registry.ID
+	blocks    []registry.ID
+	names     []key.Key
+	inventory *inventoryTest
+	enter     func(registry.State) bool // needs only the block being entered
+}
+
+// An inventoryTest needs neither a description of the player nor the world.
+type inventoryTest struct {
+	one   bool // only a single item condition looks at the stack that changed
+	holds func(item.Stack, []item.Stack) bool
+	slots func([]item.Stack) bool
+}
+
+func (t *inventoryTest) fits(stack item.Stack, all []item.Stack) bool {
+	return (t.holds == nil || t.holds(stack, all)) && (t.slots == nil || t.slots(all))
 }
 
 type check = func(*occasion) bool
@@ -69,29 +82,71 @@ func (x *occasion) whose(field string) loot.Entity {
 	return x.entity
 }
 
+func onlyFields(names []string, allowed ...string) bool {
+	for _, name := range names {
+		if !slices.Contains(allowed, name) {
+			return false
+		}
+	}
+	return true
+}
+
 // conditions reads what a criterion asks for. A field means the same for every trigger.
 func (r *reader) conditions(kind key.Key, n datafile.Node) test {
 	var t test
 	var checks []check
 	names, values := n.Fields()
+	if kind == inventoryTrigger && onlyFields(names, "items", "slots") {
+		t.inventory = &inventoryTest{}
+	}
+	if kind == enterTrigger && len(names) == 0 {
+		t.enter = func(registry.State) bool { return true }
+	}
 	for i, name := range names {
 		v := values[i]
-		if name == "state" && n.Field("block", "blocks").Present() {
-			continue // read together with it
-		}
-		checks = append(checks, r.field(kind, n, name, v))
+		var match check
 		switch name {
 		case "items":
-			if list := v.List(); kind == "minecraft:inventory_changed" && len(list) == 1 && list[0].Field("items").Present() {
-				t.items = list[0].Field("items").Set(r.items, "minecraft:item")
+			list := v.List()
+			holds := r.holds(list)
+			match = func(x *occasion) bool { return holds(x.Tool, x.what.Items) }
+			if kind == inventoryTrigger {
+				if len(list) == 1 {
+					if field := list[0].Field("items"); field.Present() {
+						t.items = field.Set(r.items, "minecraft:item")
+					}
+				}
+				if t.inventory != nil {
+					t.inventory.holds, t.inventory.one = holds, len(list) == 1
+				}
 			}
-		case "block", "blocks":
-			if b := n.Field("block", "blocks"); b.Present() {
-				t.blocks = b.Set(r.items, "minecraft:block")
+		case "slots":
+			slots := r.slots(v)
+			match = func(x *occasion) bool { return slots(x.what.Items) }
+			if t.inventory != nil {
+				t.inventory.slots = slots
+			}
+		case "block", "blocks", "state":
+			blocks := n.Field("block", "blocks")
+			if blocks.Present() {
+				if name == "state" {
+					continue // read together with the block
+				}
+				t.blocks = blocks.Set(r.items, "minecraft:block")
+			}
+			fits := r.loot.State(blocks, n.Field("state"))
+			match = func(x *occasion) bool { return x.State != nil && fits(*x.State) }
+			if kind == enterTrigger && onlyFields(names, "block", "blocks", "state") {
+				t.enter = fits
 			}
 		case "recipe", "recipes", "recipe_id", "loot_table", "loot_tables":
-			t.names = r.names(name, v)
+			keys := r.names(name, v)
+			t.names = keys
+			match = func(x *occasion) bool { return slices.Contains(keys, x.what.Name) }
+		default:
+			match = r.field(kind, name, v)
 		}
+		checks = append(checks, match)
 	}
 	t.meets = func(x *occasion) bool {
 		for _, c := range checks {
@@ -115,7 +170,7 @@ func (r *reader) conditions(kind key.Key, n datafile.Node) test {
 	return t
 }
 
-func (r *reader) field(kind key.Key, n datafile.Node, name string, v datafile.Node) check {
+func (r *reader) field(kind key.Key, name string, v datafile.Node) check {
 	switch name {
 	case "bystander": // any of them
 		when := r.person(v)
@@ -164,17 +219,10 @@ func (r *reader) field(kind key.Key, n datafile.Node, name string, v datafile.No
 	case "item", "fired_from_weapon":
 		fits, bare := r.loot.Item(v), kind == "minecraft:player_interacted_with_entity" // where an empty hand can fit, too
 		return func(x *occasion) bool { return (bare || !x.Tool.Empty()) && fits(x.Tool) }
-	case "items":
-		return r.holds(v)
-	case "slots":
-		return r.slots(v)
-	case "block", "blocks", "state":
-		fits := r.loot.State(n.Field("block", "blocks"), n.Field("state"))
-		return func(x *occasion) bool { return x.State != nil && fits(*x.State) }
 	case "potion":
 		fits := r.loot.Potion(v)
 		return func(x *occasion) bool { return fits(x.Tool) }
-	case "recipe", "recipes", "recipe_id", "loot_table", "loot_tables", "to":
+	case "to":
 		names := r.names(name, v)
 		return func(x *occasion) bool { return slices.Contains(names, x.what.Name) }
 	case "from":
@@ -187,7 +235,7 @@ func (r *reader) field(kind key.Key, n datafile.Node, name string, v datafile.No
 		return r.damage(v)
 	case "distance":
 		if kind == "minecraft:used_ender_eye" { // how far away the stronghold is, as one number
-			return r.field(kind, n, "level", v)
+			return r.field(kind, "level", v)
 		}
 		within := loot.Distance(v)
 		return func(x *occasion) bool {
@@ -283,17 +331,17 @@ func matched[T any](tests []func(T, *occasion) bool, have []T, x *occasion) bool
 }
 
 // holds compares one condition with the stack that changed, and several of them with everything the player has.
-func (r *reader) holds(n datafile.Node) check {
+func (r *reader) holds(list []datafile.Node) func(item.Stack, []item.Stack) bool {
 	var each []func(item.Stack) bool
-	for _, one := range n.List() {
+	for _, one := range list {
 		each = append(each, r.loot.Item(one))
 	}
 	if len(each) == 1 {
-		return func(x *occasion) bool { return !x.Tool.Empty() && each[0](x.Tool) }
+		return func(stack item.Stack, _ []item.Stack) bool { return !stack.Empty() && each[0](stack) }
 	}
-	return func(x *occasion) bool {
+	return func(_ item.Stack, all []item.Stack) bool {
 		for _, fits := range each {
-			if !oneFits(x.what.Items, fits) {
+			if !oneFits(all, fits) {
 				return false
 			}
 		}
@@ -305,11 +353,11 @@ func oneFits(list []item.Stack, fits func(item.Stack) bool) bool {
 	return slices.ContainsFunc(list, func(s item.Stack) bool { return !s.Empty() && fits(s) })
 }
 
-func (r *reader) slots(n datafile.Node) check {
+func (r *reader) slots(n datafile.Node) func([]item.Stack) bool {
 	within := loot.Ranges(n, "occupied", "full", "empty")
-	return func(x *occasion) bool {
+	return func(all []item.Stack) bool {
 		var used, stuffed, free float64
-		for _, s := range x.what.Items {
+		for _, s := range all {
 			if s.Empty() {
 				free++
 				continue
@@ -318,7 +366,7 @@ func (r *reader) slots(n datafile.Node) check {
 				stuffed++
 			}
 		}
-		return len(x.what.Items) > 0 && within[0](used) && within[1](stuffed) && within[2](free)
+		return len(all) > 0 && within[0](used) && within[1](stuffed) && within[2](free)
 	}
 }
 

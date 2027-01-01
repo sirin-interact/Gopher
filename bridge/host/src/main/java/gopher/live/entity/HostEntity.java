@@ -1176,8 +1176,12 @@ public abstract class HostEntity extends HostSender implements Entity, Fields {
     }
 
     private Compound storedData() {
-        byte[] stored = ask(Live.core()::entityPdc);
+        byte[] stored = persistentBytes();
         return stored == null ? Compound.EMPTY : (Compound) NbtReader.network(stored);
+    }
+
+    protected byte[] persistentBytes() {
+        return ask(Live.core()::entityPdc);
     }
 
     @Override

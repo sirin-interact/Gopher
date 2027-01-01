@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unsafe"
 
 	"github.com/sirin-interact/gopher/internal/app/event"
 	"github.com/sirin-interact/gopher/internal/app/in"
@@ -24,6 +25,8 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
+	"github.com/sirin-interact/gopher/internal/domain/world"
+	"github.com/sirin-interact/gopher/internal/domain/world/worldtest"
 )
 
 // host has functions of a test in the place of plugins. The tick goroutine calls everything here.
@@ -592,6 +595,34 @@ func TestPluginsHearOfHands(t *testing.T) {
 	if len(*met) != 2 || len(*sent) != 1 || (*sent)[0].Channel != "minecraft:register" {
 		t.Errorf("Alice reaches too far, or her message was lost: %+v, %+v", *met, *sent)
 	}
+}
+
+// The plugin host has to ask for every block in chunks that it does not find.
+func TestPluginsSeeTheWorlds(t *testing.T) {
+	front := make([]uint64, world.DirectorySize(1<<20)/8)
+	b := unsafe.Slice((*byte)(unsafe.Pointer(unsafe.SliceData(front))), 8*len(front))
+	h := &host{own: "greet"}
+	r := startWithHost(t, newDisk(testData()), h, func(o *Options) {
+		listed, err := world.NewDirectory(b, o.Slots)
+		if err != nil {
+			t.Fatal(err)
+		}
+		o.Plugins.Worlds = listed
+	})
+	a := r.join("Alice")
+	at := a.at().Chunk()
+	seen, err := worldtest.NewReader(b, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.do(func() {
+		if _, _, listed := seen.Listed(0, at); !listed {
+			t.Errorf("chunk %v is not listed", at)
+		}
+		if _, _, listed := seen.Listed(1, at); listed {
+			t.Errorf("chunk %v is also listed in the nether", at)
+		}
+	})
 }
 
 func TestPluginsChangeBlocks(t *testing.T) {

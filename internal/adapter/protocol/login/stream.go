@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -67,6 +68,9 @@ type stream struct {
 	idle    func() error // called when the read deadline passes; nil ends the connection instead
 	encrypt *crypt.CFB8
 	guest   atomic.Pointer[guest] // while the client is being configured, also when that has failed
+
+	registryFrames []byte // shared, never encrypted in place
+	beforeRegistry int    // bytes of out that precede these frames
 }
 
 func newStream(raw net.Conn, frames *frame.Encoder) *stream {
@@ -128,17 +132,61 @@ func (c *stream) next() (int32, *wire.Reader, error) {
 }
 
 func (c *stream) flush() error {
-	if c.err != nil || len(c.out) == 0 {
+	if c.err != nil || len(c.out) == 0 && len(c.registryFrames) == 0 {
 		return c.err
 	}
-	if c.encrypt != nil {
-		c.encrypt.XORKeyStream(c.out, c.out)
-	}
 	if c.err = c.raw.SetWriteDeadline(time.Now().Add(writeTimeout)); c.err == nil {
-		_, c.err = c.raw.Write(c.out)
+		rest := c.out
+		if len(c.registryFrames) > 0 {
+			c.writeOwned(c.out[:c.beforeRegistry])
+			c.writeRegistries(c.registryFrames)
+			rest = rest[c.beforeRegistry:]
+		}
+		c.writeOwned(rest)
 	}
-	c.out = c.out[:0]
+	c.out, c.registryFrames, c.beforeRegistry = c.out[:0], nil, 0
 	return c.err
+}
+
+func (c *stream) writeOwned(p []byte) {
+	if c.err != nil || len(p) == 0 {
+		return
+	}
+	if c.encrypt != nil {
+		c.encrypt.XORKeyStream(p, p)
+	}
+	c.writeBytes(p)
+}
+
+type registryBuffer [32 << 10]byte
+
+var registryBuffers = sync.Pool{New: func() any { return new(registryBuffer) }}
+
+func (c *stream) writeRegistries(frames []byte) {
+	if c.err != nil {
+		return
+	}
+	if c.encrypt == nil {
+		// A cover splits the packets itself and needs whole frames.
+		c.writeBytes(frames)
+		return
+	}
+	buf := registryBuffers.Get().(*registryBuffer)
+	defer registryBuffers.Put(buf)
+	for len(frames) > 0 && c.err == nil {
+		n := min(len(frames), len(buf))
+		c.encrypt.XORKeyStream(buf[:n], frames[:n])
+		c.writeBytes(buf[:n])
+		frames = frames[n:]
+	}
+}
+
+func (c *stream) writeBytes(p []byte) {
+	n, err := c.raw.Write(p)
+	if err == nil && n != len(p) {
+		err = io.ErrShortWrite
+	}
+	c.err = err
 }
 
 // linger waits for the client to leave. Closing with unread input resets the connection, and then the last message can get lost.

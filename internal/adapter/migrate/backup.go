@@ -121,19 +121,21 @@ func copyAny(from, to string) error {
 		if err := os.MkdirAll(filepath.Dir(to), 0o755); err != nil {
 			return err
 		}
-		return file{path: from, size: info.Size(), modified: info.ModTime()}.copy(to)
+		return file{path: from, size: info.Size(), modified: info.ModTime()}.copy(to, forBackup)
 	}
 	t, err := listWith(from, func(string) error { return nil })
 	if err != nil {
 		return err
 	}
-	return t.copyTo(context.Background(), to, nil, func(int64) {})
+	return t.copyTo(context.Background(), to, forBackup, func(int64) {})
 }
 
 // finishFolder gives a folder its name once everything in it is on the device.
 func finishFolder(unfinished, name string) error {
-	if err := syncFolder(unfinished); err != nil {
-		return err
+	if !syncEach { // otherwise copy already flushed every file, including its date
+		if err := syncFolder(unfinished); err != nil {
+			return err
+		}
 	}
 	if err := filesys.Rename(unfinished, name); err != nil {
 		return err
@@ -206,7 +208,7 @@ func (t *takeover) backUp(ctx context.Context, w origin, files roots) (string, e
 	progress := t.progress("Backup", size)
 	defer progress.stop()
 	for suffix, tree := range files {
-		if err := tree.copyTo(ctx, filepath.Join(to+partial, name+suffix), nil, progress.add); err != nil {
+		if err := tree.copyTo(ctx, filepath.Join(to+partial, name+suffix), forBackup, progress.add); err != nil {
 			return "", errors.Join(err, os.RemoveAll(to+partial))
 		}
 	}

@@ -1,6 +1,8 @@
 package gopher.live.world;
 
 import gopher.gen.Cells;
+import gopher.link.SharedSection;
+import gopher.link.SharedWorlds;
 import gopher.live.Live;
 import gopher.live.world.state.BlockStates;
 import java.util.ArrayList;
@@ -9,14 +11,17 @@ import java.util.List;
 import java.util.function.Supplier;
 
 /**
- * Copies of sections for one thread. A copy counts as long as the shared counter of its section stands still. The first
- * read of a section within a tick asks for the one block, the second fetches all of them. Changes without physics go the
- * same way: from the second one on they wait in the copy, until the core works again or is asked for anything else.
+ * What one thread knows about sections. It reads blocks right from the memory of the core, and makes a copy of a section that is
+ * read a lot. Where that memory is not shared, the first read of a section within a tick asks for the one block, and the second
+ * fetches all of them. A copy counts as long as the shared counter of its section stands still. Changes without physics go the same way: from
+ * the second one on they wait in the copy, until the core works again or is asked for anything else.
  */
 final class SectionCache {
     /** Powers of two. On the server thread 128 blocks to each side and 256 up do not get in each other's way. */
     private static final int COPIES = 512;
     private static final int COPIES_FOR_CHANGES = 1024;
+    /** So many reads in the memory of the core take as much longer than those of a copy as it takes to make one. */
+    private static final int LOOKS_BEFORE_COPY = 256;
     private static final int NEVER = -1;
     private static final int SECTIONS_AT_ONCE = 64;
     private static final ThreadLocal<SectionCache> OF_THREAD = ThreadLocal.withInitial(SectionCache::new);
@@ -30,6 +35,9 @@ final class SectionCache {
         private final int x;
         private final int y;
         private final int z;
+        /** Null where the memory of the core is not shared. */
+        private final SharedSection shared;
+        private int looks;
         private int lastAsked;
         private int revision;
         private boolean fetched;
@@ -45,6 +53,8 @@ final class SectionCache {
             this.x = x;
             this.y = y;
             this.z = z;
+            SharedWorlds worlds = Live.region().worlds();
+            shared = worlds == null ? null : worlds.section(world, x, y, z);
             lastAsked = NEVER;
             lastChanged = NEVER;
         }
@@ -114,6 +124,16 @@ final class SectionCache {
         if (isCurrent(section)) {
             return section.get(Sections.index(x, y, z));
         }
+        if (section.shared != null) {
+            if (++section.looks > LOOKS_BEFORE_COPY) {
+                fetch(section);
+                return section.get(Sections.index(x, y, z));
+            }
+            int state = section.shared.state(Sections.index(x, y, z));
+            if (state != SharedSection.UNKNOWN) {
+                return state;
+            }
+        }
         int tick = Live.tick();
         if (section.lastAsked != tick) {
             section.lastAsked = tick;
@@ -123,6 +143,18 @@ final class SectionCache {
         return section.get(Sections.index(x, y, z));
     }
 
+    /** The number of the biome at a block, or {@link SharedSection#UNKNOWN}. */
+    int biome(int world, int x, int y, int z) {
+        SharedSection shared = section(world, x >> 4, y >> 4, z >> 4).shared;
+        return shared == null ? SharedSection.UNKNOWN : shared.biome(Sections.index(x, y, z));
+    }
+
+    /** Both kinds of light at a block, as in {@link gopher.gen.BlockView}, or {@link SharedSection#UNKNOWN}. */
+    int light(int world, int x, int y, int z) {
+        SharedSection shared = section(world, x >> 4, y >> 4, z >> 4).shared;
+        return shared == null ? SharedSection.UNKNOWN : shared.light(Sections.index(x, y, z));
+    }
+
     private static boolean isCurrent(Section section) {
         return section.waiting != null || section.fetched && section.revision == revision(section);
     }
@@ -130,16 +162,15 @@ final class SectionCache {
     /** The counter is read first: what changes meanwhile makes the copy old, never wrongly new. */
     private static void fetch(Section section) {
         int revision = revision(section);
-        char[] states = Sections.chars(overtaking(() -> Live.core().blockSection(section.world, section.x, section.y, section.z)));
+        char[] states = section.shared == null ? null : section.shared.states();
+        if (states == null) {
+            states = Sections.chars(overtaking(() -> Live.core().blockSection(section.world, section.x, section.y, section.z)));
+        }
         section.single = states[0];
         section.states = states.length == 1 ? null : states;
         section.revision = revision;
         section.fetched = true;
-    }
-
-    /** The states of a section for a snapshot, or a single one when all blocks have the same. */
-    static char[] copy(int world, int x, int y, int z) {
-        return Sections.chars(Live.core().blockSection(world, x, y, z));
+        section.looks = 0;
     }
 
     /**

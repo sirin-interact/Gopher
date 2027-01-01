@@ -92,6 +92,7 @@ type hooks struct {
 	sleek  bool      // water hardly slows it down
 	shade  uint8     // slot of the gear that keeps the sun off, 0 for the head
 	flock  int32     // most of them that appear at once, 0 for the usual
+	school int32     // most of them that swim together
 	gentle bool      // appears in peaceful worlds, too
 	roves  bool      // strolls however far away all players are
 	wilful bool      // goes its own way under mobs

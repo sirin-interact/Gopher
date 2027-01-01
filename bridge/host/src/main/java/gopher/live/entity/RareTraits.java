@@ -73,6 +73,8 @@ public final class RareTraits {
     }
 
     public static final class OfLlama {
+        private static final String JOIN = "joinCaravan";
+
         private OfLlama() {}
 
         private static Llama neighbor(HostEntity self, String side) {
@@ -86,6 +88,14 @@ public final class RareTraits {
 
         public static Llama getCaravanTail(HostEntity self) {
             return neighbor(self, "behind");
+        }
+
+        public static void joinCaravan(HostEntity self, Llama head) {
+            self.order(JOIN, head.getEntityId());
+        }
+
+        public static void leaveCaravan(HostEntity self) {
+            self.order(JOIN, Entities.NOBODY);
         }
 
         public static boolean inCaravan(HostEntity self) {
@@ -124,6 +134,10 @@ public final class RareTraits {
 
         public static void stopDancing(HostEntity self) {
             self.field(DANCES, Nbt.flag(false));
+        }
+
+        public static Location getJukebox(HostEntity self) {
+            return self.field("jukebox") instanceof int[] at ? BeingTraits.block(self, at) : null;
         }
 
         public static void resetDuplicationCooldown(HostEntity self) {

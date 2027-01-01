@@ -151,7 +151,7 @@ func shoreNotices(rank int8, eyes func(m *Mob) *shoreEyes, finds func(t *thought
 			return false
 		}
 		o, _ := t.mob(x.seen)
-		if x.seen = 0; t.fair(o) == nil {
+		if x.seen = 0; t.chooses(o) == nil {
 			return false
 		}
 		t.aim(o, AtPrey)

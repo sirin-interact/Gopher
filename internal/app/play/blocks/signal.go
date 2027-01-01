@@ -170,7 +170,7 @@ func (l *level) weigh(p pos, s state) {
 	t, k := l.b.table, l.kind(s)
 	weighted := t.Has(s, block.Power)
 	old, now := plateStrength(l, p, s), 0
-	if on := l.loadOn(p, s, weighted || k.wood.everything); on > 0 && weighted {
+	if on := l.loadOn(p, s, plateArea, weighted || k.wood.everything); on > 0 && weighted {
 		now = int(ceilDiv(min(on, int(k.number))*fullPower, int(k.number)))
 	} else if on > 0 {
 		now = fullPower

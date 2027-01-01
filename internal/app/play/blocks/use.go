@@ -245,8 +245,9 @@ func (l *level) muddy(at pos, by being, costs price) bool {
 		l.smoke(top, "splash", 5, 0.25, 1)
 		l.sound(at, l.b.sounds.Splash, 1, 1, 0)
 		l.sound(at, l.b.sounds.BottleEmpty, 1, 1, 0)
+		l.noiseAt(noise.FluidPlace, at, nil, 0) // put down to nobody
 	}
-	l.noiseAt(noise.FluidPlace, at, by, 0)
+	defer l.b.hush()()
 	l.set(at, l.b.known.mud, notify)
 	return true
 }
@@ -806,6 +807,7 @@ func (l *level) fillBottle(c *Click) bool {
 		return false
 	}
 	l.sound(at, l.b.sounds.BottleFill, 1, 1, hearsItself(c.By))
+	l.noiseAt(noise.FluidPickup, at, c.By.Body(), 0)
 	return true
 }
 
@@ -839,6 +841,12 @@ func (l *level) kindle(at pos, c *Click) result {
 	}
 	l.strikes(target, spark, c.By)
 	l.set(target, now, notify)
+	if target != at {
+		if spark == ByFlint { // is heard where it strikes, a fire charge where the fire is
+			target = at
+		}
+		l.noiseAt(noise.BlockPlace, target, c.By.Body(), now)
+	}
 	if spark == ByFlint {
 		l.wearOut(c, 1)
 	}
@@ -862,12 +870,17 @@ func (l *level) strikes(at pos, spark Spark, by Player) {
 }
 
 func (l *level) useBoneMeal(at pos, c *Click) result {
-	by := feeder{c.By, c}
+	by, several := feeder{c.By, c}, c.Stack.Count > 1
+	defer l.b.hush()()
 	if !l.fertilize(at, by) && !l.fertilizeWater(at, c.Side, by) {
 		return passed
 	}
 	if !c.spent { // nothing grew this time
 		l.spend(c)
+	}
+	if several && !c.By.Gone() { // the last one makes no noise
+		who := c.By.Body()
+		l.noise(noise.UseFinish, who.Body.Pos, who, 0)
 	}
 	return done
 }

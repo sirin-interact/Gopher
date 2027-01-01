@@ -30,17 +30,23 @@ type worker struct {
 	paths  *path.Finder
 	who    path.Walker
 	now    thought
-	guards []geom.Vec3    // players who keep what is in the region at hand awake
-	near   []human        // players around that region
+	guards []geom.Vec3 // players who keep what is in the region at hand awake
+	near   []human     // players around that region
+	orbs   struct {
+		chunk geom.ChunkPos
+		near  []human
+		ready bool
+	}
 	every  bool           // near is not known
 	trial  bool           // it looks for a place near a trial spawner
 	said   sayings        // what holds in all of that region
 	tired  [][Herds]int32 // that wanted to wake up in this tick, by level index
 	bumped bool           // a vehicle has a collision to report after the workers finish
 
-	places []places.Place  // that somebody looks at
-	spare  []geom.BlockPos // the room of a way that nobody goes
-	gone   []geom.BlockPos // the way that somebody has just gone to its end
+	places []places.Place   // that somebody looks at
+	blocks world.BlockIndex // chests and bells
+	spare  []geom.BlockPos  // the room of a way that nobody goes
+	gone   []geom.BlockPos  // the way that somebody has just gone to its end
 
 	around, close []flock // players near the region and the chunk where beings appear
 

@@ -16,6 +16,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 	"github.com/sirin-interact/gopher/internal/domain/registry"
 	"github.com/sirin-interact/gopher/internal/domain/text"
+	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
 // Natures that exist only here, so that these tests do not depend on a mob.
@@ -553,6 +554,54 @@ func TestSeek(t *testing.T) {
 	k.act = func(t *thought) { at, found = t.seekBut(24, 8, wants, []geom.BlockPos{{X: 20, Y: 64, Z: -7}}) }
 	b.pass(1)
 	equal(t, "the closest but for one", at, geom.BlockPos{X: -22, Y: 64, Z: 13})
+}
+
+func TestClosestBlock(t *testing.T) {
+	b, _ := newRealLab(t, 2)
+	r := b.rooms[b.level.Index]
+	fits := func(x *registry.Block, _ registry.ID) bool { return x.Key == "minecraft:chest" }
+	set, states := world.NewBlockSet(b.data, fits), b.statesOf(fits)
+	q := thought{w: &worker{room: r}, b: &entity.Body{Pos: geom.Vec3{Y: 64}}}
+	var skip []geom.BlockPos
+	for _, p := range []geom.BlockPos{
+		{X: -16, Y: 64}, {X: 16, Y: 64}, {Z: -16, Y: 64}, {Z: 16, Y: 64},
+		{X: 1, Y: 69}, {X: 17, Y: 64}, {X: -1, Y: 60}, {X: -1, Y: 68},
+	} {
+		b.place(p.X, p.Y, p.Z, p.X, p.Y, p.Z, "chest")
+	}
+	for i := 0; i <= 6; i++ {
+		want, ok := q.seekBut(16, 4, states, skip)
+		got, found := r.closestBlock(&q.w.blocks, blockAt(q.b.Pos), 16, 4, set, skip)
+		if got != want || found != ok || found != (i < 6) {
+			t.Fatalf("after %d chests got %v %t, want %v %t", i, got, found, want, ok)
+		}
+		if i%2 == 0 {
+			skip = append(skip, got)
+		} else {
+			b.place(got.X, got.Y, got.Z, got.X, got.Y, got.Z, "air")
+		}
+	}
+}
+
+func BenchmarkClosestBlock(b *testing.B) {
+	l, _ := newRealLab(b, 2)
+	r := l.rooms[l.level.Index]
+	fits := func(x *registry.Block, _ registry.ID) bool { return x.Key == "minecraft:chest" }
+	set, states := world.NewBlockSet(l.data, fits), l.statesOf(fits)
+	q := thought{w: &worker{room: r}, b: &entity.Body{Pos: geom.Vec3{Y: 64}}}
+	for x := int32(-12); x <= 12; x += 8 {
+		l.place(x, 64, x, x, 64, x, "chest")
+	}
+	b.Run("seek", func(b *testing.B) {
+		for b.Loop() {
+			q.seek(16, 8, states)
+		}
+	})
+	b.Run("indexed", func(b *testing.B) {
+		for b.Loop() {
+			r.closestBlock(&q.w.blocks, blockAt(q.b.Pos), 16, 8, set, nil)
+		}
+	})
 }
 
 func TestGroundworkDoesNotAllocate(t *testing.T) {

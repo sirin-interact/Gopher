@@ -34,6 +34,7 @@ type NewWorld struct {
 	Generator  *nbt.Compound // as in world_gen_settings
 	ByPlugin   bool          // a plugin makes the chunks, or changes those of Generator
 	Structures bool
+	BonusChest bool
 	Difficulty uint8
 }
 
@@ -43,6 +44,8 @@ type StoredWorld struct {
 	Generator *nbt.Compound
 	ID        [16]byte
 	State     WorldState
+
+	Structures, BonusChest bool // as its settings say
 }
 
 type WorldState struct {

@@ -98,6 +98,14 @@ public final class Core {
         port.call(107);
     }
 
+    /** Op 108, sync, pure. */
+    public ServerSettings serverSettings() {
+        Stack.check(108);
+        Port port = link.port(Link.SYNC);
+        In ans = port.ask(108);
+        return ServerSettings.read(ans);
+    }
+
     /** Op 110, sync, loads. */
     public int blockGet(int w, int pX, int pY, int pZ) {
         Stack.check(110);
@@ -320,6 +328,16 @@ public final class Core {
         req.i32(attr);
         In ans = port.ask(130);
         return ans.list(PlayerAttribute::read);
+    }
+
+    /** Op 135, sync, pure. */
+    public List<byte[]> serverPlayerData(int[] ids) {
+        Stack.check(135);
+        Port port = link.port(Link.SYNC);
+        Out req = port.out;
+        req.ints(ids);
+        In ans = port.ask(135);
+        return ans.list(In::bytes);
     }
 
     /** Op 200, main, loads. */
@@ -1204,6 +1222,19 @@ public final class Core {
         return ans.i32();
     }
 
+    /** Op 115, sync, loads. */
+    public int[] worldHeightMap(int w, int x, int z, int map) {
+        Stack.check(115);
+        Port port = link.port(Link.SYNC);
+        Out req = port.out;
+        req.i32(w);
+        req.i32(x);
+        req.i32(z);
+        req.u8(map);
+        In ans = port.call(115);
+        return ans.ints();
+    }
+
     /** Op 307, sync, pure. */
     public Hit worldRayTrace(Loc from, double dirX, double dirY, double dirZ, double dist, int fluid, boolean passable, boolean ents) {
         Stack.check(307);
@@ -1422,6 +1453,17 @@ public final class Core {
         req.item(it);
         req.f32(chance);
         port.call(324);
+    }
+
+    /** Op 284, sync. */
+    public void entitySetGear(int id, int first, List<Item> items) {
+        Stack.check(284);
+        Port port = link.port(Link.SYNC);
+        Out req = port.out;
+        req.i32(id);
+        req.u8(first);
+        req.list(items, Out::item);
+        port.call(284);
     }
 
     /** Op 325, sync, pure. */
@@ -1811,6 +1853,17 @@ public final class Core {
         req.i32(b);
         In ans = port.ask(409);
         return ans.list(In::str);
+    }
+
+    /** Op 423, sync, pure. */
+    public List<ObjectiveScore> boardScores(int b, String owner) {
+        Stack.check(423);
+        Port port = link.port(Link.SYNC);
+        Out req = port.out;
+        req.i32(b);
+        req.str(owner);
+        In ans = port.ask(423);
+        return ans.list(ObjectiveScore::read);
     }
 
     /** Op 411, sync, pure. */

@@ -76,13 +76,15 @@ func (a *API) touch(at sectionKey) uint32 { return a.opt.Touch(at.w, at.x, at.y,
 // answer of world.loaded. Few blocks change that high up.
 const presenceSection = 15
 
-// countWrites makes every write to a level change the counter of its section. Workers write too, but never while an op runs.
+// countWrites makes every write to a level change the counter of its section, and lets the plugin host find its chunks. Workers write
+// too, but never while an op runs.
 func (a *API) countWrites(l *tick.Level) {
 	w, ok := l.Blocks.(*world.World)
 	if !ok {
 		return
 	}
 	index := int32(l.Index)
+	w.Publish(a.opt.Worlds, index)
 	if entities, ok := l.Ents.(*entity.Index); ok {
 		entities.WatchSize(func() { a.reportCounts(l) })
 	}

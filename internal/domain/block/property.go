@@ -361,10 +361,25 @@ func newCoding(p Property, values []string) *coding {
 // field is one property in the layout of a block. Size is zero when the block lacks it.
 type field struct {
 	stride, size uint32
+	turn         uint32 // 2^32 / (stride * size), rounded up
 	code         *coding
 }
 
-type layout [properties]field
+func newField(stride, size uint32, code *coding) field {
+	run := uint64(stride) * uint64(size)
+	return field{stride, size, uint32((1<<32 + run - 1) / run), code}
+}
+
+// digit is n / stride % size without a division: n * turn keeps, as a share of 2^32, how far n is in its run of stride * size states.
+// Blocks have at most 2^16 states, for which this is exact.
+func (f *field) digit(n uint32) uint32 { return uint32(uint64(n*f.turn) * uint64(f.size) >> 32) }
+
+// layout tells where the properties of a block are. Blocks with the same ones share it.
+type layout struct {
+	fields   [properties]field
+	has      []Property
+	complete bool // has lists all properties of the block
+}
 
 func newLayout(b *registry.Block) (*layout, bool) {
 	l := &layout{}
@@ -375,9 +390,11 @@ func newLayout(b *registry.Block) (*layout, bool) {
 		}
 		for name, word := range propertyNames {
 			if word == p.Name {
-				l[name] = field{uint32(p.Stride), uint32(len(p.Values)), newCoding(Property(name), p.Values)}
+				l.fields[name] = newField(uint32(p.Stride), uint32(len(p.Values)), newCoding(Property(name), p.Values))
+				l.has = append(l.has, Property(name))
 			}
 		}
 	}
+	l.complete = len(l.has) == len(b.Props)
 	return l, true
 }

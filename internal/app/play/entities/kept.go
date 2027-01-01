@@ -14,8 +14,11 @@ const (
 	savedFleeting    = "Gopher.Fleeting"
 	savedKeepsLevels = "Gopher.KeepsLevels" // of somebody who is dead
 	savedLegacy      = "Gopher.Legacy"
+	savedNoPotion    = "Gopher.NoPotion" // of wandering traders
+	savedNoMilk      = "Gopher.NoMilk"
 	savedFriction    = "Gopher.Friction"
 	savedInPeace     = "Gopher.VanishesInPeace"
+	savedTrident     = "Gopher.TridentDamage"
 )
 
 // SetFriction decides whether the air and the ground slow an entity down. Players stay as they are.
@@ -231,7 +234,7 @@ func (s *Entities) Rewrite(e *entity.Entity, c *nbt.Compound) error {
 	}
 	if was, ok := e.Logic.(*Mob); ok {
 		now := fresh.Logic.(*Mob)
-		now.mind, now.clings, now.seated = was.mind, was.clings, was.seated
+		now.mind, now.clings, now.seated, now.dash = was.mind, was.clings, was.seated, was.dash
 		switch x := now.Nature.(type) { // what no file has
 		case busy:
 			now.Nature = x.renewed(s, was.Nature)
@@ -241,6 +244,9 @@ func (s *Entities) Rewrite(e *entity.Entity, c *nbt.Compound) error {
 	}
 	if was, now := cargoOf(e), cargoOf(fresh); was != nil && now != nil {
 		now.takeOver(s, was)
+	}
+	if was, ok := e.Logic.(*Cart); ok && was.order != nil {
+		fresh.Logic.(*Cart).order = orderOf(c, was.order.Command)
 	}
 	if was, now := missileOf(e), missileOf(fresh); was != nil && now != nil {
 		if was.Owner == now.Owner {

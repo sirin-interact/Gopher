@@ -199,7 +199,33 @@ public final class AnimalTraits {
     }
 
     public static final class Saddling {
+        private static final String BOOST = "boost";
+
         private Saddling() {}
+
+        private static int boost(HostEntity self, String what) {
+            return self.field(BOOST) instanceof Compound boost ? boost.integer(what, 0) : 0;
+        }
+
+        public static int getBoostTicks(HostEntity self) {
+            return boost(self, "lasts");
+        }
+
+        public static void setBoostTicks(HostEntity self, int ticks) {
+            self.field(BOOST, Compound.of("lasts", ticks));
+        }
+
+        public static int getCurrentBoostTicks(HostEntity self) {
+            return boost(self, "over");
+        }
+
+        public static void setCurrentBoostTicks(HostEntity self, int ticks) {
+            int lasts = getBoostTicks(self);
+            if (ticks < 0 || ticks > lasts) {
+                throw new IllegalArgumentException(ticks + " ticks of " + lasts + " cannot be over");
+            }
+            self.field(BOOST, Compound.of("over", ticks));
+        }
 
         public static boolean hasSaddle(HostEntity self) {
             return !((LivingEntity) self).getEquipment().getItem(EquipmentSlot.SADDLE).isEmpty();
@@ -238,10 +264,15 @@ public final class AnimalTraits {
         public static void setAngry(HostEntity self, boolean angry) {
             anger(self, ANGER, angry ? USUAL_ANGER : 0);
         }
+
+        public static boolean isWet(HostEntity self) {
+            return self.flag("wet", false);
+        }
     }
 
     public static final class OfBee {
         private static final String ANGER = "DATA_ANGER_END_TIME";
+        private static final String STUNG_FOR = "stungFor";
 
         private OfBee() {}
 
@@ -251,6 +282,17 @@ public final class AnimalTraits {
 
         public static void setAnger(HostEntity self, int ticks) {
             anger(self, ANGER, ticks);
+        }
+
+        public static int getTimeSinceSting(HostEntity self) {
+            return self.integer(STUNG_FOR, 0);
+        }
+
+        public static void setTimeSinceSting(HostEntity self, int ticks) {
+            if (ticks < 0) {
+                throw new IllegalArgumentException("a bee cannot have stung " + -(long) ticks + " ticks from now");
+            }
+            self.field(STUNG_FOR, ticks);
         }
 
         private static Location place(HostEntity self, String field) {

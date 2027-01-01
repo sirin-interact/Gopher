@@ -745,6 +745,65 @@ func TestFullBoxSurvivesCreativeMode(t *testing.T) {
 	}
 }
 
+// Measured: the lid of a shulker box needs the half of the next block that is nearer to it, and minds boats and shulkers of all beings.
+func TestShulkerBoxesNeedRoomForTheirLids(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		if _, err := d.ParseState("cobweb"); err != nil {
+			t.Skip("needs a real version")
+		}
+		s := sceneOf(t, d, "minecraft:overworld").floor()
+		b, at := s.player(), p3(0, 1, 2)
+		opens := func(what string, want bool) {
+			t.Helper()
+			b.windows = nil
+			if b.click(at, geom.South); len(b.windows) == 1 != want {
+				t.Errorf("%s: opens %v, want %v", what, !want, want)
+			}
+		}
+		for way, x := range map[string]struct {
+			front      pos
+			free, shut []string
+		}{
+			"up": {p3(0, 2, 2), []string{
+				"air", "oak_slab[type=top]", "oak_trapdoor[half=top]", "torch", "snow[layers=1]", "cobweb", "water", "powder_snow", "oak_pressure_plate", "oak_sign", "light",
+			}, []string{
+				"stone", "oak_slab", "chest", "oak_fence", "iron_bars", "glass_pane", "oak_trapdoor", "oak_trapdoor[open=true]", "white_carpet", "snow[layers=2]", "end_rod", "lantern",
+				"lantern[hanging=true]", "candle", "flower_pot", "ladder", "scaffolding", "hopper", "oak_stairs", "oak_stairs[half=top]", "repeater", "cake", "glass", "farmland",
+			}},
+			"east": {p3(1, 1, 2), []string{"air", "ladder[facing=west]", "oak_door[facing=west]", "oak_trapdoor[open=true,facing=west]", "water", "snow[layers=1]"}, []string{
+				"oak_slab", "oak_slab[type=top]", "ladder[facing=east]", "oak_door[facing=east]", "oak_trapdoor[open=true,facing=east]", "chest", "white_carpet", "oak_fence", "glass",
+			}},
+		} {
+			s.put(at, "shulker_box[facing="+way+"]")
+			for i, blocks := range [][]string{x.free, x.shut} {
+				for _, name := range blocks {
+					s.put(x.front, name)
+					opens(way+", "+name, i == 0)
+				}
+			}
+			s.put(x.front, "air")
+			if under := block.Next(x.front, geom.Down); under != at {
+				for _, name := range []string{"oak_fence", "stone_brick_wall", "stone"} {
+					s.put(under, name)
+					opens(way+", above "+name, name == "stone")
+				}
+			}
+			middle := block.Middle(x.front)
+			middle.Y = float64(x.front.Y)
+			for kind, free := range map[string]bool{"oak_boat": false, "spruce_chest_boat": false, "shulker": false, "pig": true, "minecart": true, "villager": true, "armor_stand": true} {
+				e := s.crowd.add(kind, middle)
+				opens(way+", "+kind, free)
+				if kind == "shulker" {
+					s.crowd.dead = e
+					opens(way+", dying shulker", true)
+				}
+				s.crowd.Remove(s.l.Level, e)
+			}
+			opens(way+", all gone", true)
+		}
+	})
+}
+
 func TestComparatorReadsFrames(t *testing.T) {
 	s := newScene(t).floor()
 	s.crowd.frames = map[pos]int{p3(3, 1, 0): 5}
@@ -757,6 +816,95 @@ func TestComparatorReadsFrames(t *testing.T) {
 	s.b.Measured(s.l.Level, p3(3, 1, 0))
 	s.run(3)
 	s.expect(p3(0, 1, 0), "redstone_wire[power=8]")
+}
+
+// Measured: a chest that something keeps shut reads as empty from the next change on, and goes on so until another one after it is free.
+func TestComparatorsReadChestsThatAreShutAsEmpty(t *testing.T) {
+	for _, kind := range []string{"chest", "trapped_chest", "barrel"} {
+		s := newScene(t).floor()
+		s.crowd.cats = map[pos]bool{}
+		at := p3(0, 1, 0)
+		s.put(at, kind)
+		s.put(p3(0, 1, -1), "comparator[facing=south]")
+		reads := func(want int) {
+			t.Helper()
+			for i := range 2 { // something in the chest changes
+				s.stock(at, 20, "stone", int32(i*64))
+				s.run(3)
+			}
+			if got := s.l.comparatorOutput(p3(0, 1, -1)); got != want {
+				t.Errorf("the comparator at a %s reads %d, want %d", kind, got, want)
+			}
+		}
+		for i := range 9 {
+			s.stock(at, i, "stone", 64)
+		}
+		shut := map[bool]int{false: 0, true: 6}[kind == "barrel"]
+		reads(6)
+		s.put(p3(0, 2, 0), "stone")
+		reads(shut)
+		s.put(p3(0, 2, 0), "glass")
+		reads(6)
+		s.crowd.cats[at] = true
+		reads(shut)
+		if s.crowd.cats[at] = false; kind == "barrel" {
+			continue
+		}
+		s.put(at, kind+"[type=right,facing=south]")
+		s.put(p3(1, 1, 0), kind+"[type=left,facing=south]")
+		reads(3)
+		s.put(p3(1, 2, 0), "stone")
+		reads(0)
+	}
+}
+
+func TestComparatorsReadEmptyCauldronsAsEmpty(t *testing.T) {
+	s := newScene(t).floor()
+	s.put(p3(0, 1, 0), "comparator[facing=east]")
+	s.put(p3(1, 1, 0), "stone")
+	s.put(p3(1, 2, 0), "redstone_wire[power=5]")
+	for _, x := range []struct {
+		behind string
+		want   int
+	}{{"stone", 5}, {"cauldron", 0}, {"water_cauldron[level=2]", 2}, {"cauldron", 0}, {"stone", 5}} {
+		s.put(p3(2, 1, 0), x.behind)
+		s.put(p3(1, 2, 0), "redstone_wire[power=5]")
+		s.l.tell(p3(0, 1, 0), registry.None, p3(0, 1, 0))
+		s.run(4)
+		if got := s.l.comparatorOutput(p3(0, 1, 0)); got != x.want {
+			t.Errorf("through a stone with power before a %s: %d, want %d", x.behind, got, x.want)
+		}
+	}
+}
+
+// Measured: the command of a minecart comes before what others on the rail carry.
+func TestComparatorsReadCommandsOfMinecarts(t *testing.T) {
+	s := newScene(t).floor()
+	at, by := p3(1, 1, 0), p3(0, 1, 0)
+	s.put(at, "detector_rail")
+	s.put(by, "comparator[facing=east]")
+	middle := geom.Vec3{X: 1.5, Y: 1, Z: 0.5}
+	chest, cart := s.crowd.add("minecart", middle), s.crowd.add("minecart", middle)
+	full := goods{}.Inventory(27)
+	for i := range 27 {
+		full.Set(i, item.Stack{Item: s.data.ID("minecraft:item", "minecraft:stone"), Count: 64})
+	}
+	s.crowd.cargo = map[*entity.Entity]Inventory{chest: full}
+	s.crowd.orders = map[*entity.Entity]int32{}
+	s.b.Inside(s.l.Level, cart)
+	reads := func(want int) {
+		t.Helper()
+		if s.run(24); s.l.comparatorOutput(by) != want {
+			t.Errorf("reads %d, want %d", s.l.comparatorOutput(by), want)
+		}
+	}
+	reads(15)
+	for _, n := range []int32{7, 0, 3, -3} {
+		s.crowd.orders[cart] = n
+		reads(int(max(n, 0)))
+	}
+	s.crowd.Remove(s.l.Level, cart)
+	reads(15)
 }
 
 // A hopper in a chunk full of beings, as below a farm, takes what lies on it, the oldest thing first, and wakes up for it. A plate
