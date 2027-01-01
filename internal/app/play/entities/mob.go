@@ -734,11 +734,14 @@ func (t *thought) crowd() {
 		most = 0
 	}
 	t.w.room.ents.Around(t.b.Box(), func(o *entity.Entity) bool {
+		if o == t.e || !isVessel(o) && !pushes(o) || !t.w.s.shoves(t.e, o) {
+			return true
+		}
 		if isVessel(o) && most > 0 { // they push by themselves
 			vessels++
 			return others < pushed || others+vessels < most
 		}
-		if o == t.e || !pushes(o) || o.Vehicle == t.e.ID || t.e.Vehicle != 0 && o.Vehicle == t.e.Vehicle {
+		if !pushes(o) || o.Vehicle == t.e.ID || t.e.Vehicle != 0 && o.Vehicle == t.e.Vehicle {
 			return true
 		}
 		m, _ := o.Logic.(*Mob)
@@ -789,7 +792,7 @@ func (s *Entities) Jostle(e *entity.Entity, b *entity.Body) (push geom.Vec3) {
 	}
 	var touched []*entity.Entity
 	r.ents.Around(b.Box(), func(o *entity.Entity) bool {
-		if o != e && pushes(o) && (isPlayer(o) || !r.set.OnlyPlayersPush) {
+		if o != e && pushes(o) && (isPlayer(o) || !r.set.OnlyPlayersPush) && s.shoves(e, o) {
 			touched = append(touched, o)
 		}
 		return int32(len(touched)) < r.set.Pushes
@@ -827,7 +830,7 @@ func (s *Entities) cramped(r *room, e *entity.Entity, box geom.AABB, most int32)
 		search = r.ents.InBox
 	}
 	search(box, func(o *entity.Entity) bool {
-		if o != e && o.Vehicle == 0 && (isVessel(o) || pushes(o) && !s.hangs(r, o)) {
+		if o != e && o.Vehicle == 0 && (isVessel(o) || pushes(o) && !s.hangs(r, o)) && s.shoves(e, o) {
 			others++
 		}
 		return others < most

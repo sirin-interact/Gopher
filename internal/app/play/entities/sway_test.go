@@ -206,3 +206,67 @@ func TestNobodyLeansIntoVexes(t *testing.T) {
 	b.pass(5)
 	equal(t, "speed", [2]geom.Vec3{p.sway.vel, e.Body.Vel}, [2]geom.Vec3{})
 }
+
+// TestTeamsThatDoNotPush: who is in the place of somebody whose team does not push stays there, but minecarts push each other all the same.
+func TestTeamsThatDoNotPush(t *testing.T) {
+	everyVersion(t, func(t *testing.T, b *lab) {
+		kinds := []string{"cow", "oak_boat", "minecart", "player"}
+		for _, shoves := range []bool{true, false} {
+			b.env.Shove = func(x, y *entity.Entity) bool { return shoves }
+			for i, one := range kinds {
+				for _, other := range kinds[i:] {
+					var both []*entity.Entity
+					for j, kind := range []string{one, other} {
+						x := 0.5 + 0.3*float64(j)
+						switch kind {
+						case "player":
+							p, _ := b.join("Anna", x, 64, 0.5)
+							both = append(both, p.Entity)
+						case "cow":
+							e, m := b.put(kind, x, 64, 0.5)
+							m.Dull = true
+							both = append(both, e)
+						default:
+							both = append(both, b.launch(kind, x, 64, 0.5))
+						}
+					}
+					b.pass(10)
+					moved := both[0].Body.Pos.X < 0.49 || both[1].Body.Pos.X > 0.81 || both[0].Vehicle != 0
+					if want := (shoves || one == other && one == "minecart") && one != "player"; moved != want {
+						t.Errorf("%s and %s, whose teams push: %v, are at %.2f and %.2f", one, other, shoves, both[0].Body.Pos.X, both[1].Body.Pos.X)
+					}
+					for _, e := range both {
+						if p, ok := e.Logic.(*Player); ok {
+							b.Leave(p)
+						} else {
+							b.exit(e, entity.Discarded)
+						}
+					}
+				}
+			}
+			b.rules.cramming = 2
+			for _, kind := range []string{"cow", "minecart", "oak_boat"} {
+				e, m := b.put("cow", 0.5, 64, 0.5)
+				m.Dull, m.Still = true, true
+				all := []*entity.Entity{e}
+				for range 2 {
+					o := e
+					if kind != "cow" {
+						o = b.launch(kind, 0.5, 64, 0.5)
+					} else if o, m = b.put("cow", 0.5, 64, 0.5); true {
+						m.Dull, m.Still = true, true
+					}
+					all = append(all, o)
+				}
+				b.pass(60)
+				if h := LivingOf(e).Health; h < 10 != shoves {
+					t.Errorf("a cow between two of %s, whose teams push: %v, has a health of %v", kind, shoves, h)
+				}
+				for _, o := range all {
+					b.exit(o, entity.Discarded)
+				}
+			}
+			b.rules.cramming = 0
+		}
+	})
+}

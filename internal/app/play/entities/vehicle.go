@@ -250,6 +250,9 @@ func (s *Entities) jostle(r *room, e *entity.Entity, h *Hull) {
 		}
 		mine.Vel = e.Body.Vel
 		does := s.dealOf(r, e, &mine, o, &at)
+		if does != shares && !s.shoves(e, o) {
+			continue // but minecarts push each other
+		}
 		if s.hears&EntityBumps != 0 {
 			takes, moves := does == boards, does != boards
 			s.env.Listener.Meeting(e, o, &takes, &moves)
