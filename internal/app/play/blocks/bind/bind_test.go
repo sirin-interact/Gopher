@@ -544,6 +544,23 @@ func TestCreakingsWithAHeartPassNoPortal(t *testing.T) {
 	})
 }
 
+func TestPlayersAroundAtAnyHeight(t *testing.T) {
+	eachVersion(t, func(t *testing.T, d *registry.Data) {
+		g := newGame(t, d)
+		beings := g.hands.Beings
+		p := g.join(geom.Vec3{X: 0.5, Y: 250, Z: 0.5})
+		for x, near := range map[float64]bool{100: true, 128.4: true, 128.6: false} {
+			if got := beings.PlayerAround(g.level, x, 0.5, 128); got != near {
+				t.Errorf("a player high above is around %v: %v", x, got)
+			}
+		}
+		p.Mode = entities.Spectator
+		if beings.PlayerAround(g.level, 0, 0, 128) {
+			t.Error("a spectator counts")
+		}
+	})
+}
+
 func TestShotsOfMobsSpareBlocks(t *testing.T) {
 	eachVersion(t, func(t *testing.T, d *registry.Data) {
 		trident := d.ID("minecraft:entity_type", "minecraft:trident")

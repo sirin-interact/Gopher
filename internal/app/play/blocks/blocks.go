@@ -177,6 +177,8 @@ type Beings interface {
 	// Wearer returns who would get a piece of armor from a dispenser, or nil.
 	Wearer(at Place, way geom.Face, s item.Stack) *entity.Entity
 	PlayerNear(l *tick.Level, at geom.Vec3, distance float64) bool
+	// PlayerAround is PlayerNear for players at any height.
+	PlayerAround(l *tick.Level, x, z, distance float64) bool
 	// Thunder lets lightning of a thunderstorm strike. rod says whether that is on top of a lightning rod.
 	Thunder(l *tick.Level, at geom.BlockPos, rod bool)
 	// Smashes reports whether something that flies may break a pot or another fragile block. may tells whether an item lets adventurers do so.

@@ -2,6 +2,7 @@ package blocks
 
 import (
 	"fmt"
+	"math"
 	"math/rand/v2"
 	"slices"
 	"strings"
@@ -309,6 +310,7 @@ func (n *news) Hush(_ *tick.Level, at geom.BlockPos)        { n.hushed = append(
 type crowd struct {
 	arrived  int // chunks
 	creaks   creaks
+	far      *geom.Vec3 // where the only player is, nil for everywhere
 	omen     bool
 	broods   []Brood
 	frames   map[pos]int                  // that look east
@@ -537,6 +539,9 @@ func (c *crowd) Hear(e *entity.Entity, what registry.ID, _ geom.Vec3, _ *entity.
 	c.heard = append(c.heard, what)
 }
 func (c *crowd) PlayerNear(*tick.Level, geom.Vec3, float64) bool { return !c.creaks.alone }
+func (c *crowd) PlayerAround(_ *tick.Level, x, z, distance float64) bool {
+	return c.far == nil || math.Hypot(c.far.X-x, c.far.Z-z) < distance
+}
 func (c *crowd) Blasted(_ *tick.Level, m *out.Explosion, _ *entity.Entity, _ map[entity.ID]geom.Vec3) {
 	c.blasts++
 	c.blast = *m
