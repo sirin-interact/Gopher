@@ -32,6 +32,7 @@ func (l *link) play(session *login.Session, door port.Door) {
 			}
 			err = session.Reconfigure(l.ctx, door)
 			if l.regain(); err != nil {
+				l.explain(l.remote, l.conn, err)
 				return err
 			}
 			l.resume()

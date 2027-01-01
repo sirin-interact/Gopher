@@ -4,11 +4,13 @@ import (
 	"cmp"
 	"context"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"math"
 	"math/bits"
 	"slices"
 
+	"github.com/sirin-interact/gopher/internal/app/chunks"
 	"github.com/sirin-interact/gopher/internal/app/tick"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
 	"github.com/sirin-interact/gopher/internal/domain/item"
@@ -46,8 +48,13 @@ func checkChunk(p geom.ChunkPos) error {
 	return nil
 }
 
-// missing is the failure to load a chunk.
-func missing(err error) error { return fmt.Errorf("%w: %w", ErrUnloaded, err) }
+// missing is the failure to load a chunk. A world that is just being closed is as good as gone.
+func missing(err error) error {
+	if errors.Is(err, chunks.ErrClosed) {
+		return ErrGone
+	}
+	return fmt.Errorf("%w: %w", ErrUnloaded, err)
+}
 
 // loaded also is true for what does not exist, because there is nothing to wait for.
 func (a *API) loaded(w int32, p geom.ChunkPos) bool {

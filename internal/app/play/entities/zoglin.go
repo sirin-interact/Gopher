@@ -6,6 +6,8 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
 
+const zoglinBabies = 0.2
+
 // Zoglin is what only zoglins have.
 type Zoglin struct {
 	netherBrain
@@ -23,6 +25,11 @@ func zoglins(lore *netherLore) *species {
 	k.hit = hoglinFlings
 	k.hooks = hooks{
 		blow: hoglinBlow, wilful: true, flings: true, picks: func(t *thought) { zoglinPicks(t, lore) },
+		born: func(s *Entities, e *entity.Entity, _ *Mob, _ *birth) {
+			if s.rand.Float64() < zoglinBabies {
+				s.SetGrowth(e, forever)
+			}
+		},
 		spares: func(t *thought, o *entity.Entity) bool { return t.hoglinLedBy(o) },
 		sound:  netherVoice("zoglin", netherMood, "ambient", "angry", "attack", "hurt", "death"),
 	}

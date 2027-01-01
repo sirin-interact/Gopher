@@ -423,10 +423,7 @@ func (s *Entities) dispenseFire(d Dispenser, front geom.BlockPos) bool {
 
 func sulfurUses(s *Entities, c *click) (done, swings bool) {
 	x := c.m.Nature.(*SulfurCube)
-	if own, _ := cubeEgg(s, c); own {
-		return true, false
-	}
-	if c.st.Count <= 0 || c.m.Baby() || x.Fuse >= 0 {
+	if c.st.Count <= 0 || s.ownEgg(c) || c.m.Baby() || x.Fuse >= 0 {
 		return x.Fuse >= 0 && s.isItem(c.st, "minecraft:bucket"), false // nobody catches one that is lit
 	}
 	switch {

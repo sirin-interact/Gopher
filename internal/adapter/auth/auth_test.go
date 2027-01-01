@@ -253,3 +253,20 @@ func FuzzVelocity(f *testing.F) {
 		}
 	})
 }
+
+// FuzzBungee reads the host of a handshake. Anybody who reaches the port sends what he likes there.
+func FuzzBungee(f *testing.F) {
+	const id = "00112233445566778899aabbccddeeff"
+	f.Add([]byte("a\x00198.51.100.4\x00" + id + "\x00[{\"name\":\"textures\",\"value\":\"dGVzdA==\",\"signature\":\"c2ln\"}]"))
+	f.Add([]byte("a\x00::ffff:198.51.100.4%eth0\x00" + id))
+	f.Add([]byte("a\x00198.51.100.4\x00" + id + "\x00[" + strings.Repeat("{},", 200) + "{}]"))
+	f.Fuzz(func(t *testing.T, host []byte) {
+		p, addr, err := Bungee{}.Identify("Steve", host)
+		if err != nil {
+			return
+		}
+		if !addr.IsValid() || p.Name != "Steve" || len(p.Properties) > maxProperties {
+			t.Errorf("%v from %q with %d properties", p.Name, addr, len(p.Properties))
+		}
+	})
+}

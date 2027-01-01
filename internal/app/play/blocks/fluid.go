@@ -341,18 +341,24 @@ func (l *level) flowTo(from pos, s state, to pos, there state, side face, next s
 		l.wake(to, l.get(to))
 		return
 	}
+	shows := l.b.data.Version.Protocol >= showsAll && !t.Any(there, registry.Air|registry.Liquid)
 	if !t.Any(there, registry.Air) {
 		if n.liquid == block.Lava {
 			l.fizz(to)
 		} else {
 			l.oust(&Broken{Pos: to, State: there, Entity: l.entity(to)}, from, next, notify)
+			if shows && l.get(to) == next {
+				l.b.showBreak(l, to, there, 0)
+			}
 			return
 		}
 	}
 	if l.get(to) != there {
 		return
 	}
-	l.set(to, next, notify)
+	if l.set(to, next, notify) && shows {
+		l.b.showBreak(l, to, there, 0)
+	}
 }
 
 func (l *level) fizz(p pos) { l.happen(p, "LAVA_FIZZ", 0, 0) }

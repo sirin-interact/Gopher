@@ -23,7 +23,8 @@ const (
 	Leaves
 	Rail
 	Sticky
-	Snow // powder
+	Snow   // powder
+	OnSnow // on top of it
 	Water
 	Lava
 	Fire
@@ -39,7 +40,7 @@ type Costs [Kinds]float32
 
 // Plain are the costs of most beings.
 var Plain = Costs{
-	Blocked: -1, Fence: -1, WoodenDoor: -1, IronDoor: -1, Leaves: -1, Sticky: 8, Snow: -1, Water: 8, Lava: -1, Fire: 16, Thorns: -1,
+	Blocked: -1, Fence: -1, WoodenDoor: -1, IronDoor: -1, Leaves: -1, Rail: -1, Sticky: 8, Snow: -1, Water: 8, Lava: -1, Fire: 16, Thorns: -1,
 	NearWater: 8, NearFire: 8, NearThorns: 8,
 }
 

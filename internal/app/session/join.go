@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"errors"
+	"net/netip"
 	"slices"
 	"strings"
 
@@ -17,6 +18,7 @@ import (
 
 // Join brings an admitted player into the game. It runs on the goroutine of the connection.
 func (s *Service) Join(ctx context.Context, link port.Link, who port.Player) (_ port.Inbox, err error) {
+	defer func() { s.mourn(who.Profile.Name, link.Remote(), err) }()
 	id := who.Profile.ID
 	given, err := s.passes.use(id, link.Remote())
 	if v := given.visitor; v != nil {
@@ -68,6 +70,20 @@ func (s *Service) Join(ctx context.Context, link port.Link, who port.Player) (_ 
 		}
 		return p, nil
 	}
+}
+
+// mourn tells of somebody who was let in but does not get into the game, unless the log knows it already.
+func (s *Service) mourn(name string, remote netip.AddrPort, err error) {
+	if err == nil || errors.Is(err, errGone) || errors.Is(err, errRefused) {
+		return
+	}
+	why := err.Error()
+	if known := (interface{ Reason() text.Text })(nil); errors.As(err, &known) {
+		why = s.opt.Plain(known.Reason())
+	} else if errors.Is(err, context.Canceled) {
+		why = s.opt.Plain(s.closed().message)
+	}
+	s.log.Infof("%s lost connection: %s", s.nameFor(name, remote), why)
 }
 
 var errStale = errors.New("there is newer data of the player")

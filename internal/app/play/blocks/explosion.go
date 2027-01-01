@@ -288,7 +288,7 @@ func (l *level) hurtNear(x *explosion) map[entity.ID]geom.Vec3 {
 		if x.gust != 0 {
 			force *= float64(x.gust)
 		}
-		if who.Living && l.settings.NoKnockback {
+		if who.Flies || who.Living && l.settings.NoKnockback {
 			continue
 		}
 		push := geom.Vec3{X: dx / n * force, Y: dy / n * force, Z: dz / n * force}

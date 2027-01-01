@@ -18,6 +18,7 @@ type Walker struct {
 	Slants        bool // goes up and down while it goes to a side, when it is free
 	Dives         bool // rather goes up or down than to a side when both are as good, only with Free
 	Surfaces      bool // also gets into the air right above water
+	Rails         bool // stands on rails, and does not mind others then
 	Costs         *Costs
 }
 
@@ -201,6 +202,8 @@ func (f *Finder) judge(p geom.BlockPos) (Kind, float32) {
 				c := costs[k]
 				if k == Open && c < 0 && f.who.Surfaces && f.kindAt(up(p, -1)) == Water {
 					c = surfacing
+				} else if k == Rail && f.who.Rails {
+					c = 0
 				}
 				if k == Fence || c < 0 {
 					return k, -1
@@ -223,8 +226,10 @@ func (f *Finder) stand(p geom.BlockPos, feet bool) Kind {
 	switch below := f.kindAt(up(p, -1)); below {
 	case Open, Water, Lava:
 		return Open
-	case Fire, Thorns, Sticky, Snow:
+	case Fire, Thorns, Sticky:
 		return below
+	case Snow:
+		return OnSnow
 	}
 	if f.calm(p) {
 		return Walkable

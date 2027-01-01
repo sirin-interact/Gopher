@@ -112,7 +112,7 @@ func TestCatsComeToHuts(t *testing.T) {
 		for _, x := range []struct {
 			x, y float64
 			far  int32 // blocks to the east from which on one comes
-		}{{-24.5, 64, -8}, {-24.5, 72, -8}, {-64.5, 64, -17}, {-64.5, 56, -17}, {-24.5, 73, -99}, {-73.5, 64, -99}} {
+		}{{-24.5, 64, -8}, {-24.5, 72, -8}, {-32.5, 64, -17}, {-32.5, 56, -17}, {-24.5, 73, -99}, {-24.5, 55, -99}, {-41.5, 64, -99}} {
 			e, _ := b.put("cat", x.x, x.y, -16.5)
 			east := 0
 			for _, o := range b.catsAppear(400) {

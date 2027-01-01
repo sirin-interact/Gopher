@@ -32,7 +32,11 @@ func (s *Entities) Dispense(kind string, d Dispenser) (left item.Stack, ok bool)
 		return used, s.dispenseShot(d)
 	case "spawn_mob":
 		// Older versions lose the egg of a monster in a peaceful world.
-		return used, s.Hatch(d.Level, nil, d.Item, s.nestIn(d.Level, front, s.inside(d.Item)), Dispensed) != nil || !s.has("minecraft:sulfur_cube") && s.banned(d.Level, s.inside(d.Item))
+		at := middle(front)
+		if d.Way != geom.Up {
+			at = s.nestIn(d.Level, front, s.inside(d.Item), false)
+		}
+		return used, s.Hatch(d.Level, nil, d.Item, at, Dispensed) != nil || !s.has("minecraft:sulfur_cube") && s.banned(d.Level, s.inside(d.Item))
 	case "place_boat":
 		return used, s.dispenseBoat(d, front)
 	case "place_armor_stand":
@@ -67,18 +71,24 @@ func (s *Entities) Dispense(kind string, d Dispenser) (left item.Stack, ok bool)
 	return d.Item, false
 }
 
-// nestIn returns where a mob out of an egg stands: on what is in the block, but not on fences and walls, which reach higher.
-func (s *Entities) nestIn(l *tick.Level, p geom.BlockPos, kind registry.ID) geom.Vec3 {
+// nestIn returns where a mob out of an egg stands: on what reaches into the block, but not on fences and walls that begin in it, which
+// reach higher. With deep it may stand in the block below as well, where that does not fill its space.
+func (s *Entities) nestIn(l *tick.Level, p geom.BlockPos, kind registry.ID, deep bool) geom.Vec3 {
 	at := middle(p)
-	state, ok := l.Blocks.Get(p)
-	if !ok || kind == registry.None {
+	if kind == registry.None {
 		return at
 	}
 	size, _ := s.Types.Size(kind, 0, false)
-	low, high, top := 0.5-float64(size.Width)/2, 0.5+float64(size.Width)/2, 0.0
-	for _, b := range s.data.Shapes[s.data.States[state].Collision] {
-		if b.Max.Y <= 1 && b.Min.X < high && b.Max.X > low && b.Min.Z < high && b.Max.Z > low {
-			top = max(top, b.Max.Y)
+	low, high, first, top := 0.5-float64(size.Width)/2, 0.5+float64(size.Width)/2, int32(-1), 0.0
+	if deep {
+		first, top = -2, -1
+	}
+	for y := first; y <= 0; y++ {
+		state, _ := l.Blocks.Get(geom.BlockPos{X: p.X, Y: p.Y + y, Z: p.Z})
+		for _, b := range s.data.Shapes[s.data.States[state].Collision] {
+			if up := b.Max.Y + float64(y); up <= 1 && b.Min.X < high && b.Max.X > low && b.Min.Z < high && b.Max.Z > low {
+				top = max(top, up)
+			}
 		}
 	}
 	at.Y += top
