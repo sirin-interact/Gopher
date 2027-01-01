@@ -194,7 +194,6 @@ func (s *Entities) NewPlayer(id entity.UUID, name string, inventory Inventory, m
 		Abilities: Abilities{FlySpeed: flySpeed, WalkSpeed: walkSpeed},
 	}
 	p.Logic = p
-	p.XP.Seed = s.rand.Int32()
 	p.Mode = mode
 	p.Abilities.follow(mode)
 	s.SetHealth(p.Entity, float32(p.Value(s.known.maxHealth)))

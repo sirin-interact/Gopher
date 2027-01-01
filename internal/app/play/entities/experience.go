@@ -10,7 +10,7 @@ import (
 type Experience struct {
 	Level, Total int32
 	Progress     float32
-	Seed         int32 // of the offers in enchanting tables
+	Seed         int32 // of the offers in enchanting tables, 0 for who is here for the first time
 }
 
 const (
@@ -28,9 +28,7 @@ func (x *Experience) save(c *nbt.Compound) {
 func (x *Experience) load(c *nbt.Compound) {
 	x.Level, x.Total = max(number(c, "XpLevel", 0), 0), max(number(c, "XpTotal", 0), 0)
 	x.Progress = float32(min(max(decimal(c, "XpP", 0), 0), 1))
-	if seed, _ := c.Int32("XpSeed"); seed != 0 {
-		x.Seed = seed
-	}
+	x.Seed, _ = c.Int32("XpSeed")
 }
 
 // Needed returns how many points lead to the next level.

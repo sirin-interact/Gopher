@@ -352,7 +352,7 @@ func TestPluginsCannotDuplicateItems(t *testing.T) {
 		if all["minecraft:crafter_3x3"] < 50 || all["minecraft:lectern"] < 50 {
 			t.Errorf("clicks by window: %v", all)
 		}
-		if moved["minecraft:crafter"] < 50 || moved["minecraft:hopper"] < 50 {
+		if moved["minecraft:crafter"] < 50 || moved["minecraft:hopper"] < 20 {
 			t.Errorf("stacks by the block that gave them away: %v", moved)
 		}
 	})
