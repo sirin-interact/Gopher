@@ -596,8 +596,6 @@ func (g *Game) revive(p *person, had bool) {
 	if p.screen.Close(container.Died); !p.here {
 		return // a plugin that has heard of the window has sent the player away
 	}
-	from := p.session.Level()
-	deadly := g.levels.info.Hardcore || g.hardcore(g.land(from))
 	to, ok := g.home(p.body)
 	if ok {
 		if _, anchored := g.blocks.AnchorAt(to.Level, p.body.Home.Pos); anchored {
@@ -614,13 +612,9 @@ func (g *Game) revive(p *person, had bool) {
 			p.session.Died(out.Death{World: d.Dim, Pos: d.Pos})
 		}
 		p.session.Respawn(session.Place{Level: at.Level, Pos: at.Pos, Rot: at.Rot}, 0)
-		if deadly && !p.session.Gone() && g.setMode(p, entities.Spectator, entities.ModeByDeath) && g.data.Version.Protocol < protocol26_2 {
-			const explores = "minecraft:spectators_generate_chunks"
-			if g.levels.info.Hardcore {
-				Office{g}.SetRule(explores, 0)
-			} else { // it is a world of a plugin, which changes nothing in the others
-				rules{g}.SetRule(from, explores, 0)
-			}
+		// Only the level decides, as on Paper: who dies in a hardcore world of a plugin lives on.
+		if g.levels.info.Hardcore && !p.session.Gone() && g.setMode(p, entities.Spectator, entities.ModeByDeath) && g.data.Version.Protocol < protocol26_2 {
+			Office{g}.SetRule("minecraft:spectators_generate_chunks", 0)
 		}
 	}
 }

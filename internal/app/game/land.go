@@ -186,11 +186,11 @@ func (g *Game) hardcore(l *land) bool {
 	return g.levels.info.Hardcore
 }
 
-// Difficulty is always hard in a hardcore world.
+// Difficulty is always hard where the level is hardcore, but not in a world that a plugin has made so.
 func (r rules) Difficulty(l *tick.Level) uint8 {
 	place := r.land(l)
 	switch {
-	case r.hardcore(place):
+	case place.own == nil && r.levels.info.Hardcore:
 		return hard
 	case place.state() != nil:
 		return place.state().Difficulty
@@ -209,7 +209,7 @@ func (r rules) difficultyOf(l *tick.Level) *out.Difficulty {
 // SetDifficulty also changes one that is locked: that only binds the options of clients.
 func (r rules) SetDifficulty(l *tick.Level, d uint8) {
 	place := r.land(l)
-	if r.hardcore(place) {
+	if place.own == nil && r.levels.info.Hardcore {
 		d = hard
 	}
 	if state := place.state(); state != nil {
