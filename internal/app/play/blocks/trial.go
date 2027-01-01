@@ -495,9 +495,9 @@ func (l *level) darken(p pos, s state, d *trial) bool {
 	if len(d.ominous.mobs) == 0 {
 		return false
 	}
-	reach, middle, omen := float64(d.reach), block.Middle(p), false
-	l.visit(box(p, reach), l.plays, func(e being) {
-		omen = omen || e.Body.Pos.Minus(middle).Squared() <= reach*reach && !l.b.env.Beings.Describe(e).Creative && l.b.env.Beings.Omen(e)
+	omen := false
+	l.visit(box(p, float64(d.reach)), l.plays, func(e being) {
+		omen = omen || d.spots(l, p, e, true) && l.b.env.Beings.Omen(e)
 	})
 	if !omen || l.get(p) != s {
 		return false
@@ -518,15 +518,27 @@ func (l *level) darken(p pos, s state, d *trial) bool {
 	return true
 }
 
-// meet notes the players who take part, and reports whether there is a new one.
-func (d *trial) meet(l *level, p pos) (more bool) {
-	reach, middle := float64(d.reach), block.Middle(p)
-	l.visit(box(p, reach), l.plays, func(e being) {
-		if len(d.guests) < mostTrialGuest && e.Body.Pos.Minus(middle).Squared() <= reach*reach && !l.b.env.Beings.Describe(e).Creative && !slices.Contains(d.guests, e.UUID) {
+// meet notes the players who take part, and reports whether there is a new one. A trial that has begun knows them behind walls too.
+func (d *trial) meet(l *level, p pos, seen bool) (more bool) {
+	l.visit(box(p, float64(d.reach)), l.plays, func(e being) {
+		if len(d.guests) < mostTrialGuest && !slices.Contains(d.guests, e.UUID) && d.spots(l, p, e, seen) {
 			d.guests, more = append(d.guests, e.UUID), true
 		}
 	})
 	return more
+}
+
+// spots reports whether a player is near enough, and not hidden when the spawner has to see somebody.
+func (d *trial) spots(l *level, p pos, e being, seen bool) bool {
+	about, eyes := l.b.env.Beings.Describe(e), e.Body.Pos
+	eyes.Y += float64(about.Eyes)
+	far := block.Middle(block.At(e.Body.Pos)).Minus(block.Middle(p)).Squared()
+	return !about.Creative && far < float64(d.reach)*float64(d.reach) && (!seen || block.Sees(l.b.data, l.get, p, eyes))
+}
+
+// fights reports whether the rules of a level let trials begin and go on.
+func (l *level) fights() bool {
+	return l.b.env.Rules.Difficulty(l.Level) != 0 && l.flag("minecraft:spawner_blocks_work") && l.flag("minecraft:spawn_mobs")
 }
 
 func (l *level) setTrial(p pos, s state, to int) {
@@ -549,8 +561,7 @@ func runTrial(l *level, p pos, s state, e *world.BlockEntity) {
 	}
 	looks := (now+int64(p.X)+int64(p.Z))%trialLooks == 0
 	how := t.Get(s, block.TrialState)
-	if looks && ominous == 0 && (how == block.TrialWaiting || how == block.TrialActive || how == block.TrialCooling) &&
-		l.b.env.Rules.Difficulty(l.Level) != 0 && l.flag("minecraft:spawner_blocks_work") && l.darken(p, s, d) {
+	if looks && ominous == 0 && (how == block.TrialCooling || (how == block.TrialWaiting || how == block.TrialActive) && l.fights()) && l.darken(p, s, d) {
 		if s = l.get(p); how == block.TrialCooling {
 			l.setTrial(p, s, block.TrialWaiting)
 		}
@@ -564,7 +575,7 @@ func runTrial(l *level, p pos, s state, e *world.BlockEntity) {
 			l.refresh(p)
 		}
 	case block.TrialWaiting:
-		if !looks || l.b.env.Rules.Difficulty(l.Level) == 0 || !l.flag("minecraft:spawner_blocks_work") {
+		if !looks || !l.fights() {
 			return
 		}
 		if d.data == nil {
@@ -574,7 +585,7 @@ func runTrial(l *level, p pos, s state, e *world.BlockEntity) {
 			}
 			l.refresh(p)
 		}
-		if d.meet(l, p) {
+		if d.meet(l, p, true) {
 			if ominous != 0 {
 				l.happen(p, "PARTICLES_TRIAL_SPAWNER_DETECT_PLAYER_OMINOUS", int32(len(d.guests)), 0)
 			} else {
@@ -585,6 +596,11 @@ func runTrial(l *level, p pos, s state, e *world.BlockEntity) {
 			l.setTrial(p, s, block.TrialActive)
 		}
 	case block.TrialActive:
+		if !l.fights() {
+			d.guests, d.next, d.spawned = nil, 0, 0
+			l.setTrial(p, s, block.TrialWaiting)
+			return
+		}
 		l.fightTrial(p, s, e, d, c, ominous, looks)
 	case block.TrialEmptied:
 		if now >= d.next {
@@ -635,7 +651,7 @@ func (l *level) kept(p pos) {
 func (l *level) fightTrial(p pos, s state, e *world.BlockEntity, d *trial, c *contest, ominous int32, looks bool) {
 	now := l.world.Time
 	if looks {
-		d.meet(l, p)
+		d.meet(l, p, false)
 		middle := block.Middle(p)
 		d.mobs = slices.DeleteFunc(d.mobs, func(id entity.UUID) bool {
 			o := l.Ents.ByUUID(id)
