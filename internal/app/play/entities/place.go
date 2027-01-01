@@ -302,6 +302,9 @@ func (s *Entities) Teleport(e *entity.Entity, to Place, cause string) *entity.En
 	if e = s.Move(e, to); !alive(e) || s.Level(e) != to.Level {
 		return nil
 	}
+	if x, ok := e.Logic.(interface{ Travels() }); ok && !to.Nudge {
+		x.Travels()
+	}
 	return e
 }
 

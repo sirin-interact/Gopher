@@ -7,6 +7,7 @@ import static java.lang.constant.ConstantDescs.CD_void;
 
 import gopher.command.GameArguments;
 import gopher.live.WholeServer;
+import gopher.nms.Differences;
 import gopher.synth.ClassIndex;
 import gopher.synth.ClassInfo;
 import gopher.synth.Convert;
@@ -56,6 +57,7 @@ import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import java.util.regex.Pattern;
 
 /**
  * Links the bytecode of one plugin against the API that is loaded. Moves between class and interface and changed types
@@ -86,6 +88,7 @@ public final class Relinker {
     private static final String OLD_COMMAND_MAP = "(Lorg/bukkit/Server;)V";
     private static final String OFFICIAL = "net/minecraft/";
     private static final String OFFICIAL_SERVER = "net/minecraft/server/MinecraftServer";
+    private static final Pattern OTHER_VERSION = Pattern.compile("(?:net/minecraft/server|org/bukkit/craftbukkit)/v\\d+_");
     private static final String CLOUD_ARGUMENTS = "/bukkit/internal/MinecraftArgumentTypes";
     private static final String CLOUD_LOOKUP = "getClassByKey";
     /** Classes that are only parents here. Those of plugins extend others in their place, which can do everything. */
@@ -397,7 +400,7 @@ public final class Relinker {
                     String name = type.asInternalName();
                     formerEnums |= names.isFormerEnum(name);
                     enums |= name.equals(ENUM_MAP) || name.equals(ENUM);
-                    if (ApiNames.isInternal(name) && !own.contains(name) && index.find(name) == null) {
+                    if (ApiNames.isInternal(name) && !own.contains(name) && index.find(name) == null && !isOfAnotherVersion(name)) {
                         internals.add(name.replace('/', '.'));
                     }
                 } else if (entry instanceof MemberRefEntry member) {
@@ -415,6 +418,15 @@ public final class Relinker {
             if (changed || formerEnums && enums) {
                 adapted.add(path);
             }
+        }
+
+        /** Plugins carry code for many versions along, and no server of this one has what the others call differently. */
+        private boolean isOfAnotherVersion(String name) {
+            String here = Differences.spigotPlace();
+            if (OTHER_VERSION.matcher(name).lookingAt()) {
+                return here == null || !name.startsWith(here.replace('.', '/') + '/');
+            }
+            return hasInternals && name.startsWith(OFFICIAL);
         }
 
         /** What a plugin loads in its own way may read the same field. */

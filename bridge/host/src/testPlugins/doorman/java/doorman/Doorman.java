@@ -27,6 +27,7 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.AsyncPlayerPreLoginEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.event.player.PlayerKickEvent;
 import org.bukkit.event.player.PlayerLinksSendEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.plugin.java.JavaPlugin;
@@ -168,8 +169,13 @@ public final class Doorman extends JavaPlugin implements Listener {
     }
 
     @EventHandler
+    public void onKick(PlayerKickEvent event) {
+        say(event.getPlayer().getName() + " is sent away for " + event.getCause());
+    }
+
+    @EventHandler
     public void onQuit(PlayerQuitEvent event) {
-        say(event.getPlayer().getName() + " leaves");
+        say(event.getPlayer().getName() + " leaves, " + event.getReason());
     }
 
     @EventHandler

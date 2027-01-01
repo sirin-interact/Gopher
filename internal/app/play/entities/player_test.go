@@ -355,7 +355,17 @@ func TestPlayerVelocityUsesBothHorizontalAxes(t *testing.T) {
 }
 
 func TestKnockback(t *testing.T) {
+	// As much as a player keeps that slides over the ground for a tick.
+	t.Run("26.3", func(t *testing.T) {
+		knockback(t, version263, geom.Vec3{X: -0.4 * 0.6 * 0.91, Y: (0.4 - 0.0784/2 - 0.08) * 0.98})
+	})
+	t.Run("26.4", func(t *testing.T) { knockback(t, version263+1, geom.Vec3{X: -0.4, Y: 0.4 - 0.0784/2}) })
+}
+
+// knockback lets a player strike another one, whose client hears of a push.
+func knockback(t *testing.T, version int32, push geom.Vec3) {
 	b := newLab(t, nil)
+	b.data.Version.Data = version
 	p, c := b.join("Anna", 0.5, 64, 0.5)
 	q, _ := b.join("Bela", 2.5, 64, 0.5)
 	b.Hurt(p.Entity, Source{Type: b.Damage("minecraft:player_attack").Type, By: q.Entity}, 1)
@@ -363,8 +373,8 @@ func TestKnockback(t *testing.T) {
 	if v == nil {
 		t.Fatal("no push")
 	}
-	near(t, "x", v.Vel.X, -0.4*0.6*0.91) // as much as a player keeps that slides over the ground for a tick
-	near(t, "y", v.Vel.Y, (0.4-0.0784/2-0.08)*0.98)
+	near(t, "x", v.Vel.X, push.X)
+	near(t, "y", v.Vel.Y, push.Y)
 	near(t, "z", v.Vel.Z, 0)
 	near(t, "speed", p.Body.Vel.X, -0.4)
 	equal(t, "next speed", p.Next.Vel, p.Body.Vel)

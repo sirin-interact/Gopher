@@ -486,8 +486,8 @@ func (s *Entities) interact(p *Player, e *entity.Entity, t Touch) bool {
 			return true
 		}
 	case s.isItem(st, "minecraft:bucket") && s.Types.Info(e.Type).Is("AbstractCow") && !m.Baby():
-		full := s.one("minecraft:milk_bucket")
-		if full.Count <= 0 {
+		full, ok := s.milks(p, e, slot, t.Off, st)
+		if !ok {
 			return false
 		}
 		s.playExcept(e, "minecraft:entity.cow.milk", 1, 1, p.Entity) // whose client plays it by itself
@@ -565,6 +565,15 @@ func (s *Entities) sparkles(e *entity.Entity, particle key.Key) {
 	wide, high := float64(b.Size.Width), float64(b.Size.Height)
 	at := geom.Vec3{X: b.Pos.X + wide*(2*s.rand.Float64()-1), Y: b.Pos.Y + 0.5 + high*s.rand.Float64(), Z: b.Pos.Z + wide*(2*s.rand.Float64()-1)}
 	s.env.Audience.Near(s.Level(e), at, particleReach, nil, &out.Particles{Type: s.data.ID(particleTypes, particle), At: at, Count: 1})
+}
+
+// milks returns what a player gets for its empty bucket, unless somebody objects.
+func (s *Entities) milks(p *Player, e *entity.Entity, slot int, off bool, bucket item.Stack) (full item.Stack, ok bool) {
+	r := s.roomOf(e)
+	if full = s.one("minecraft:milk_bucket"); full.Count <= 0 || !s.env.Listener.Milking(p, e, bucket, &full, off) {
+		return full, false
+	}
+	return full, s.in(r, e) && s.in(r, p.Entity) && !p.Dead() && p.Inventory.Get(slot) == bucket
 }
 
 func (s *Entities) milk(p *Player, e *entity.Entity, slot int, full item.Stack, sound key.Key) bool {

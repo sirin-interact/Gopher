@@ -364,7 +364,7 @@ func useBed(l *level, p pos, s state, c *Click) result {
 		return done
 	}
 	l.remove(foot, rigid)
-	l.burst(head, c.By)
+	l.burst(head)
 	return done
 }
 
@@ -384,11 +384,11 @@ func useStrawBed(l *level, p pos, s state, c *Click) result {
 	return useBed(l, p, s, c)
 }
 
-// burst lets a block explode that a player cannot use in this dimension.
-func (l *level) burst(p pos, by Player) {
+// burst lets a block explode that a player cannot use in this dimension. Nobody is to blame for that.
+func (l *level) burst(p pos) {
 	s := l.get(p)
 	l.remove(p, notify)
-	l.explode(&explosion{at: block.Middle(p), power: 5, fire: true, by: by.Body(), block: s, decay: l.flag("minecraft:block_explosion_drop_decay")})
+	l.explode(&explosion{at: block.Middle(p), power: 5, fire: true, block: s, decay: l.flag("minecraft:block_explosion_drop_decay")})
 }
 
 // Occupy marks both halves of a bed as used or free.
@@ -416,7 +416,7 @@ func useAnchor(l *level, p pos, s state, c *Click) result {
 		return passed
 	}
 	if !l.grants(l.b.says.anchors, p) {
-		l.burst(p, c.By)
+		l.burst(p)
 		return done
 	}
 	if c.By.SetHome(l.Level, p) {

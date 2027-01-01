@@ -54,6 +54,7 @@ var knownComplaints = []string{
 	"[Plan] Failed to enable geolocation.",           // until somebody agrees to the terms of the database in its configuration
 	"[HuskHomes] Failed to set the offline position", // several of its tasks use one connection, which also fails without a server
 	"[HuskHomes] Failed to query the database",
+	"[HuskHomes] Failed to query the offline position", // Paper 26.4.1 says such things too
 	"Use of Maven Central as a CDN is against the Maven Central Terms of Service",
 	"UpdateNotification] Failed to check",
 }

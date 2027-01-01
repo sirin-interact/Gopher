@@ -702,7 +702,8 @@ func (l *level) fightTrial(p pos, s state, e *world.BlockEntity, d *trial, c *co
 		return
 	}
 	rules, _ := d.data.Compound("custom_spawn_rules")
-	brood := Brood{Being: being, Rules: rules, Reach: c.reach, Crowd: mostTrialMobs, Trial: true}
+	gear, _ := d.data.Compound("equipment")
+	brood := Brood{Being: being, Rules: rules, Gear: gear, Reach: c.reach, Crowd: mostTrialMobs, Trial: true}
 	if birth := l.b.env.Beings.Release(l.place(p, s), &brood); birth != Born || brood.Born == nil {
 		if birth != NoRoom {
 			d.next = now + int64(c.pause)

@@ -48,7 +48,7 @@ func (o ops) ViewOpen(id, i int32, title text.Text) (int32, error) {
 	if x.kind == kindPlayer {
 		parts = append(parts[:1:1], inventory.New(a.game.Items, 5*row-x.len()))
 	}
-	screen, station := a.game.Screen(p), container.Station{Valid: a.lasts(x)}
+	screen, station := a.game.Screen(p), container.Station{Valid: a.lasts(x), Lent: x.made}
 	var w *container.Window
 	switch x.kind {
 	case kindShulker:

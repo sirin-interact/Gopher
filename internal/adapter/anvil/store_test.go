@@ -563,6 +563,24 @@ func TestMalformedTextIsDamage(t *testing.T) {
 	}
 }
 
+// Names of blocks and biomes that nobody knows go back into the file, unless they would keep the game from reading it.
+func TestNamesThatAreNoTextAreNotKept(t *testing.T) {
+	for _, what := range []string{"block_states", "biomes"} {
+		f := newFixture(t, 5141, nil)
+		root := edited(t, f, func(root, section *nbt.Compound) { section.Put(what, snbt(t, `{palette:["REPLACE!"]}`)) })
+		raw := bytes.ReplaceAll(nbt.Encode(nil, "", root), []byte("REPLACE!"), []byte("\U0001F600\U0001F600"))
+		f.writeRaw(t, regionDir, geom.ChunkPos{}, Deflate, Deflate.compress(make([]byte, recordHead), raw))
+		c, _ := f.load(t, geom.ChunkPos{})
+		if c.Status != world.Full {
+			t.Fatalf("%s: status %v", what, c.Status)
+		}
+		f.save(t, c)
+		if again, _ := f.load(t, geom.ChunkPos{}); again.Status != world.Full || f.tree(t, regionDir, geom.ChunkPos{}) == nil {
+			t.Errorf("%s: status %v after it was saved", what, again.Status)
+		}
+	}
+}
+
 func TestDamagedEntitiesAreCopied(t *testing.T) {
 	f := newFixture(t, 5141, nil)
 	p := geom.ChunkPos{X: 2, Z: 3}

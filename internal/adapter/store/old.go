@@ -3,6 +3,7 @@ package store
 import (
 	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
+	"github.com/sirin-interact/gopher/internal/domain/world"
 )
 
 // Up to 1.21.11 level.dat holds what has files of its own since 26.1. Everything outside of this file uses the new form.
@@ -42,6 +43,67 @@ var movedData = map[key.Key]moved{
 	"minecraft:scheduled_events": {},
 }
 
+// valuesOfOthers has the data of plugins of the dimensions that share the level.dat of the overworld, below their names. The first versions
+// of Gopher kept those of all worlds there.
+const valuesOfOthers = "GopherBukkitValues"
+
+// levelOf returns the part of level.dat that has moved data of a dimension.
+func (l *Level) levelOf(dim, name key.Key) *nbt.Compound {
+	level := l.levels[l.layout.level(dim, name)]
+	if l.sharesValues(dim, name) {
+		level, _ = level.Compound(valuesOfOthers)
+		level, _ = level.Compound(string(dim))
+	}
+	return level
+}
+
+func (l *Level) sharesValues(dim, name key.Key) bool {
+	return name == container && dim != overworld && l.layout.old && l.layout.level(dim, name) == l.o.Dir
+}
+
+// settleValues gives each dimension the data of plugins that the first versions of Gopher kept for it in the level.dat of the overworld.
+func (l *Level) settleValues(dims []*world.Dimension) error {
+	main := l.levels[l.o.Dir].Clone()
+	others, _ := main.Compound(valuesOfOthers)
+	settled := false
+	for _, d := range dims {
+		from := main
+		if d.Key != overworld {
+			from, _ = others.Compound(string(d.Key))
+		} else if l.layout.old {
+			continue // that is the place
+		}
+		old, _ := from.Compound("BukkitValues")
+		if old == nil || l.sharesValues(d.Key, container) {
+			continue
+		}
+		now, err := l.saved(d.Key, container)
+		if err != nil {
+			return err
+		}
+		if now = now.Clone(); now == nil {
+			now = nbt.NewCompound()
+		}
+		for name, v := range old.All() {
+			if !now.Has(name) {
+				now.Put(name, v)
+			}
+		}
+		if err := l.putSaved(d.Key, container, now); err != nil {
+			return err
+		}
+		from.Delete("BukkitValues")
+		settled = true
+	}
+	if !settled {
+		return nil
+	}
+	return l.writeLevel(l.o.Dir, main)
+}
+
+// noFight is what level.dat has while nobody has met the dragon. Paper reports an error for each world without it.
+var noFight = nbt.NewCompound().PutBool("NeedsStateScanning", true).PutBool("DragonKilled", false).PutBool("PreviouslyKilled", false)
+
 // fromLevel returns saved data in the new form, nil when level.dat has none.
 func fromLevel(level *nbt.Compound, name key.Key) *nbt.Compound {
 	switch name {
@@ -61,7 +123,7 @@ func fromLevel(level *nbt.Compound, name key.Key) *nbt.Compound {
 	m := movedData[name]
 	if m.inside != "" {
 		inner, ok := level.Compound(m.inside)
-		if !ok {
+		if !ok || nbt.Equal(inner, noFight) {
 			return nil
 		}
 		return renamed(inner, m.keys, false)
@@ -149,7 +211,7 @@ func (l *Level) dropOldBorder(dim key.Key) error {
 
 // movedKeys are the entries of level.dat that only PutSaved changes.
 func movedKeys() []string {
-	keys := []string{"DayTime", "ScheduledEvents", inLevel}
+	keys := []string{"DayTime", "ScheduledEvents", inLevel, valuesOfOthers}
 	for _, m := range movedData {
 		if m.inside != "" {
 			keys = append(keys, m.inside)

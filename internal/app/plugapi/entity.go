@@ -118,6 +118,9 @@ func (o ops) EntityTeleport(id int32, to Loc, cause string, flags uint32) (bool,
 	}
 	if moved != e {
 		a.goodbye(e)
+		if a.game.Entered != nil {
+			a.game.Entered(l, moved)
+		}
 	}
 	a.brake(moved, fallen, flags)
 	if v := l.Ents.ByID(vehicle); v != nil && flags>>KeepVehicle&1 != 0 {

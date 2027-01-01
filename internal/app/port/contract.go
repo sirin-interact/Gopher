@@ -245,6 +245,7 @@ type LevelInfo struct {
 	Hardcore   bool
 	Dimensions []*world.Dimension
 	WorldIDs   map[key.Key][16]byte
+	Apart      map[key.Key]WorldState // of those dimensions that have a spawn and a difficulty of their own, as on Paper
 	Raw        *nbt.Compound
 }
 
