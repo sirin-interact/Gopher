@@ -518,10 +518,10 @@ func TestPiglinBag(t *testing.T) {
 		e, m, x := b.netherPiglin(0.5, 0.5)
 		b.rearm(e, m, MainHand, b.stack("golden_sword", 1))
 		for _, name := range []string{"clock", "bell", "gold_block", "raw_gold", "golden_apple", "golden_carrot", "gold_ore"} {
-			x.stows(b.Entities, e, m, b.stack(name, 1))
+			x.stows(b.Entities, e, m, b.stack(name, 1), 0)
 		}
-		x.stows(b.Entities, e, m, b.stack("golden_boots", 1)) // which it puts on
-		x.stows(b.Entities, e, m, b.stack("golden_horse_armor", 1))
+		x.stows(b.Entities, e, m, b.stack("golden_boots", 1), 0) // which it puts on
+		x.stows(b.Entities, e, m, b.stack("golden_horse_armor", 1), 0)
 		equal(t, "takes more kinds", x.takes(b.Entities, e, m, b.stack("gilded_blackstone", 1), normal), false)
 		equal(t, "takes more of the same", x.takes(b.Entities, e, m, b.stack("clock", 1), normal), true)
 		equal(t, "takes ingots", x.takes(b.Entities, e, m, b.stack("gold_ingot", 1), normal), true)
@@ -529,9 +529,9 @@ func TestPiglinBag(t *testing.T) {
 		list, _ := saved.List("Inventory")
 		equal(t, "stacks in the file", list.Len(), bags["Piglin"])
 
-		x.stows(b.Entities, e, m, b.stack("clock", 3))
+		x.stows(b.Entities, e, m, b.stack("clock", 3), 0)
 		equal(t, "clocks", b.bagged(e)[0].Count, 4)
-		x.stows(b.Entities, e, m, b.stack("light_weighted_pressure_plate", 2))
+		x.stows(b.Entities, e, m, b.stack("light_weighted_pressure_plate", 2), 0)
 		equal(t, "what finds no room", b.dropped()["minecraft:light_weighted_pressure_plate"], 2)
 		b.netherHits(p.Entity, e, 1000)
 		b.pass(1)

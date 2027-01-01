@@ -116,6 +116,11 @@ func (s *Entities) outdoes(m *Mob, slot uint8, st item.Stack) bool {
 			return a > b
 		}
 	}
+	return s.finer(st, was)
+}
+
+// finer reports whether something is in a better state than something as good: more enchantments, less wear, or a name.
+func (s *Entities) finer(st, was item.Stack) bool {
 	if a, b := s.spellsOn(st), s.spellsOn(was); a != b {
 		return a > b
 	}
