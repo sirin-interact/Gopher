@@ -373,6 +373,11 @@ func (l *level) describe(at pos, data *nbt.Compound) bool {
 		}
 	case *catalyst:
 		l.seethe(at, e, now)
+	case *sculk:
+		if was, ok := before.(*sculk); ok { // stays, because what it hears is on its way to it
+			was.frequency, was.warning = now.frequency, now.warning
+			e.Data = was
+		}
 	}
 	if d, ok := e.Data.(*commandData); ok && d.always && !d.powered && !(ran != nil && ran.always) {
 		l.startCommand(at, l.get(at), d)
