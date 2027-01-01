@@ -106,6 +106,7 @@ func compareStandard(t *testing.T, v string, l []standard) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		all.world = fmt.Sprintf("s%d ", s.Seed)
 		for _, f := range s.Files {
 			if s.Group == "starts" {
 				standardStarts(t, m, lines(filepath.Join(where, f)), &all)
@@ -116,7 +117,7 @@ func compareStandard(t *testing.T, v string, l []standard) {
 					c := m.Ground(w.X, w.Z)
 					all.look(d, w, c.States)
 					n += len(w.States)
-					if !sameBiomes(c, w) {
+					if !slices.Equal(cubesOf(c), w.Biomes) {
 						count(t, func(r *row) { r.Biomes++ })
 						t.Errorf("the biomes of the chunk %d %d differ", w.X, w.Z)
 					}
@@ -177,7 +178,7 @@ func standardStarts(t *testing.T, m *chunks.Maker, game []string, all *differenc
 	bad := func(p place, format string) {
 		k := fmt.Sprintf(format, strings.TrimPrefix(p.id, "minecraft:"))
 		if wrong[k]++; wrong[k] == 1 {
-			first[k] = fmt.Sprintf("chunk %d %d", p.x, p.z)
+			first[k] = fmt.Sprintf("%schunk %d %d", all.world, p.x, p.z)
 		}
 		count(t, func(r *row) { r.Things++ })
 	}
@@ -217,17 +218,16 @@ func barePack(v string) string {
 	return name
 }
 
-// sameBiomes compares the biomes of a chunk. Versions since 26.4 keep one for each block, of which a sample has the first 4 x 4 x 4 of each section.
-func sameBiomes(c *feature.Chunk, w *oracle.Chunk) bool {
+// cubesOf returns the biomes of cubes of four blocks. Versions since 26.4 keep one for each block, of which a sample has the first 4 x 4 x 4 of each section.
+func cubesOf(c *feature.Chunk) []uint16 {
 	if c.Cubes != nil {
-		return slices.Equal(c.Cubes, w.Biomes)
+		return c.Cubes
 	}
-	for i, b := range w.Biomes {
-		if c.Biomes[(i>>6<<4+i>>4&3)<<8|(i>>2&3)<<4|i&3] != b {
-			return false
-		}
+	l := make([]uint16, len(c.Biomes)>>6)
+	for i := range l {
+		l[i] = c.Biomes[(i>>6<<4+i>>4&3)<<8|(i>>2&3)<<4|i&3]
 	}
-	return true
+	return l
 }
 
 func (r *row) add(without map[string]string) {
@@ -264,7 +264,7 @@ func standardWorld(t *testing.T, v string, s standard) (*chunks.Generator, map[s
 	if s.alone() {
 		standardWorlds.Delete(k) // nobody else needs it
 	}
-	return w.g, w.without
+	return w.g.Fresh(), w.without
 }
 
 func openStandard(t *testing.T, v string, s standard) (w *openWorld, err error) {

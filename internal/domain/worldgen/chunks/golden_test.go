@@ -9,6 +9,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"hash/fnv"
 	"io"
 	"io/fs"
 	"math"
@@ -153,7 +154,8 @@ type differences struct {
 	kinds       map[string]int
 	first       map[string]string
 	n           int
-	chunks, bad int // that were looked at, and in which something differs
+	chunks, bad int    // that were looked at, and in which something differs
+	world       string // the world of the chunks that are looked at now, which is written before their places
 
 	known func(x, y, z int32) bool // takes what is wrong in structures that are not finished, or nil
 	rough *differences             // all that known has taken
@@ -187,7 +189,7 @@ func (d *differences) look(data *registry.Data, want *oracle.Chunk, got []uint16
 				to = d.rough
 			}
 			if to.kinds[k]++; to.kinds[k] == 1 {
-				to.first[k] = at
+				to.first[k] = d.world + at
 			}
 			to.n++
 		}
@@ -511,8 +513,8 @@ func newArea(m *chunks.Maker, places [][2]int32) *area {
 func (a *area) hold(h held) { a.waiting = append(a.waiting, h) }
 
 // use makes the ground of the chunks around one place of the sample and decorates them, and calls back with every chunk of ours
-// that is used up by then: with keep for each of them, while its states are still there and before the walk forgets it, and with
-// do for a chunk of the sample when all the chunks around it are decorated, which may be for a place that was made before. Keep
+// of the sample that is used up by then: with keep while it is still there and nothing is added to it any more, and with
+// do for it when all the chunks around it are decorated, which may be for a place that was made before. Keep
 // may be nil.
 func (a *area) use(place [2]int32, keep func([2]int32, *feature.Chunk), do func(held, *feature.Chunk)) {
 	var around [9]*feature.Chunk
@@ -538,10 +540,10 @@ func (a *area) use(place [2]int32, keep func([2]int32, *feature.Chunk), do func(
 		}
 		c := a.made[k]
 		c.WakeOnce() // its ticks are as they will be for the last time
-		if keep != nil {
-			keep(k, c) // nothing is added to it any more
-		}
 		if a.sample[k] {
+			if keep != nil {
+				keep(k, c)
+			}
 			continue // it is used up below, while it is still in made
 		}
 		delete(a.made, k) // what keep took of it is all that is left
@@ -591,26 +593,98 @@ func compareThings(t *testing.T, d *registry.Data, name string, kept map[[2]int3
 
 func compareLines(t *testing.T, d *registry.Data, all []string, kept map[[2]int32]things, known func(x, y, z int32) bool, as ...func(*nbt.Compound) *nbt.Compound) int {
 	t.Helper()
-	wrong := 0
+	u, err := lookAtThings(d, all, kept, known, as...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range u.wrong[:min(len(u.wrong), 7)] {
+		t.Error(l)
+	}
+	// Not every feature wakes what it should yet, so this is told and is no failure: see the README of the oracle.
+	if u.missing+u.surplus > 0 {
+		t.Logf("%d blocks are not looked at again and %d are too much, such as %s", u.missing, u.surplus, u.example)
+	}
+	if len(u.wrong) > 0 {
+		t.Errorf("%d things are wrong", len(u.wrong))
+	}
+	count(t, func(r *row) { r.Things += len(u.wrong); r.Ticks += u.missing + u.surplus })
+	return u.missing + u.surplus
+}
+
+// unlike is how things of ours differ from those of the game.
+type unlike struct {
+	wrong            []string // what blocks hold, and mobs
+	missing, surplus int      // blocks and fluids that are not looked at again, and those that are too much
+	example          string   // one of them
+}
+
+// heldKeys are the parts of what a block holds that are compared with the game.
+var heldKeys = []string{"LootTable", "LootTableSeed", "SpawnData", "bees"}
+
+// bodyOf writes the kind of a mob and where it stands.
+func bodyOf(c *nbt.Compound) string {
+	id, _ := c.String("id")
+	l, _ := c.List("Pos")
+	for _, v := range l.Items {
+		f, _ := nbt.AsFloat64(v)
+		id += fmt.Sprintf(" %.2f", f)
+	}
+	return id
+}
+
+// tickOf writes a block or fluid that a chunk wants to be looked at again, as the oracle does.
+func tickOf(d *registry.Data, k feature.Tick) string {
+	kind := "block"
+	if k.Fluid {
+		kind = "fluid"
+	}
+	return fmt.Sprintf("%s %s %d %d %d %d", kind, woke(d, k), k.X, k.Y, k.Z, k.Delay)
+}
+
+// hash is the fingerprint of everything that lookAtThings compares, in an order of its own.
+func (c things) hash(d *registry.Data) uint64 {
+	var l []string
+	for _, k := range c.tiles {
+		one := fmt.Sprintf("tile %d %d %d", k.X, k.Y, k.Z)
+		if k.Data != nil {
+			for _, key := range append([]string{"id"}, heldKeys...) {
+				v, _ := k.Data.Get(key)
+				one += " " + text(v)
+			}
+		}
+		l = append(l, one)
+	}
+	for _, b := range c.beings {
+		l = append(l, "body "+bodyOf(b))
+	}
+	for _, k := range c.ticks {
+		l = append(l, tickOf(d, k))
+	}
+	slices.Sort(l)
+	h := fnv.New64a()
+	for _, one := range l {
+		_, _ = io.WriteString(h, one+"\n")
+	}
+	return h.Sum64()
+}
+
+// lookAtThings compares the lines that the oracle wrote of what the blocks and the land of some chunks hold.
+func lookAtThings(d *registry.Data, all []string, kept map[[2]int32]things, known func(x, y, z int32) bool, as ...func(*nbt.Compound) *nbt.Compound) (u unlike, err error) {
 	bad := func(x, y, z int32, format string, args ...any) {
-		if known != nil && known(x, y, z) {
-			return
-		}
-		if wrong++; wrong < 8 {
-			t.Errorf(format, args...)
+		if known == nil || !known(x, y, z) {
+			u.wrong = append(u.wrong, fmt.Sprintf(format, args...))
 		}
 	}
-	bodies := map[string]int{}
-	body := func(c *nbt.Compound) string {
-		id, _ := c.String("id")
-		l, _ := c.List("Pos")
-		for _, v := range l.Items {
-			f, _ := nbt.AsFloat64(v)
-			id += fmt.Sprintf(" %.2f", f)
+	bodies, woken := map[string]int{}, map[string]int{}
+	for _, c := range kept {
+		for _, b := range c.beings {
+			bodies[bodyOf(b)]--
 		}
-		return id
+		for _, k := range c.ticks {
+			woken[tickOf(d, k)]--
+		}
 	}
-	seen, woken := map[[2]int32]bool{}, map[string]int{}
+	tiles := map[[3]int32]bool{} // of the game
 	for _, l := range all {
 		f := strings.SplitN(l, " ", 4)
 		var x, z int32
@@ -618,21 +692,8 @@ func compareLines(t *testing.T, d *registry.Data, all []string, kept map[[2]int3
 		at := [2]int32{x, z}
 		c, is := kept[at]
 		if !is {
-			t.Errorf("nothing of ours at %d %d", x, z)
+			u.wrong = append(u.wrong, fmt.Sprintf("nothing of ours at %d %d", x, z))
 			continue
-		}
-		if !seen[at] {
-			seen[at] = true
-			for _, b := range c.beings {
-				bodies[body(b)]--
-			}
-			for _, k := range c.ticks {
-				from, kind := woke(d, k), "block"
-				if k.Fluid {
-					kind = "fluid"
-				}
-				woken[fmt.Sprintf("%s %s %d %d %d %d", kind, from, k.X, k.Y, k.Z, k.Delay)]--
-			}
 		}
 		switch f[2] {
 		case "block", "fluid":
@@ -641,18 +702,19 @@ func compareLines(t *testing.T, d *registry.Data, all []string, kept map[[2]int3
 		case "tile":
 			v, err := nbt.Parse(f[3])
 			if err != nil {
-				t.Fatal(err)
+				return u, err
 			}
 			want := v.(*nbt.Compound)
 			px, _ := want.Int32("x")
 			py, _ := want.Int32("y")
 			pz, _ := want.Int32("z")
+			tiles[[3]int32{px, py, pz}] = true
 			found := false
 			for _, k := range c.tiles {
 				if k.X != px || k.Y != py || k.Z != pz {
 					continue
 				}
-				for _, key := range []string{"LootTable", "LootTableSeed", "SpawnData", "bees"} {
+				for _, key := range heldKeys {
 					w, _ := want.Get(key)
 					h, _ := k.Data.Get(key)
 					if (h != nil || w != nil) && text(w) != text(h) {
@@ -673,29 +735,32 @@ func compareLines(t *testing.T, d *registry.Data, all []string, kept map[[2]int3
 		case "body":
 			v, err := nbt.Parse(f[3])
 			if err != nil {
-				t.Fatal(err)
+				return u, err
 			}
 			of := v.(*nbt.Compound)
 			for _, f := range as {
 				of = f(of)
 			}
-			bodies[body(of)]++
+			bodies[bodyOf(of)]++
 		}
 	}
-	// Not every feature wakes what it should yet, so this is told and is no failure: see the README of the oracle.
-	missing, surplus, example := 0, 0, ""
+	for _, c := range kept {
+		for _, k := range c.tiles {
+			if !tiles[[3]int32{k.X, k.Y, k.Z}] {
+				id, _ := k.Data.String("id")
+				bad(k.X, k.Y, k.Z, "%d %d %d holds %s, and nothing in the game", k.X, k.Y, k.Z, cmp.Or(id, "something"))
+			}
+		}
+	}
 	for k, n := range woken {
 		if n > 0 {
-			missing++
+			u.missing++
 		} else if n < 0 {
-			surplus++
+			u.surplus++
 		}
-		if n != 0 && (example == "" || k < example) {
-			example = k
+		if n != 0 && (u.example == "" || k < u.example) {
+			u.example = k
 		}
-	}
-	if missing+surplus > 0 {
-		t.Logf("%d blocks are not looked at again and %d are too much, such as %s", missing, surplus, example)
 	}
 	for k, n := range bodies {
 		var id string
@@ -708,11 +773,7 @@ func compareLines(t *testing.T, d *registry.Data, all []string, kept map[[2]int3
 			bad(at[0], at[1], at[2], "too much: %s", k)
 		}
 	}
-	if wrong > 0 {
-		t.Errorf("%d things are wrong", wrong)
-	}
-	count(t, func(r *row) { r.Things += wrong; r.Ticks += missing + surplus })
-	return missing + surplus
+	return u, nil
 }
 
 // lines reads a packed file.
