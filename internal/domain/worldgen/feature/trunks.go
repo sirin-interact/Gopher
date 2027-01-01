@@ -330,7 +330,7 @@ func (s *fancyTrunk) grow(t *tree, a *Area, r random.Source, height, x, y, z int
 		q := half*half - (half-float64(l))*(half-float64(l))
 		length := 0.5 * math.Sqrt(q) * (float64(r.Float()) + fancyReach)
 		way := float64(r.Float()) * 2 * math.Pi
-		dx, dz := int32(math.Floor(length*math.Sin(way)+0.5)), int32(math.Floor(length*math.Cos(way)+0.5))
+		dx, dz := int32(math.Floor(length*random.Sine(way)+0.5)), int32(math.Floor(length*random.Cosine(way)+0.5))
 		end := l - 1
 		from := int32(float64(y+end)-math.Sqrt(float64(dx*dx+dz*dz))*fancySteepness) - y // towards 0, which lies above the trees of the deep
 		if float64(from) < float64(h)*fancyLowest {

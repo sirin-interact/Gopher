@@ -171,7 +171,7 @@ type blob struct {
 func (f *ore) Place(a *Area, r random.Source, x, y, z int32) bool {
 	turn := float64(r.Float() * float32(math.Pi))
 	reach := float64(f.size) / 8
-	dx, dz := math.Sin(turn)*reach, math.Cos(turn)*reach
+	dx, dz := random.Sine(turn)*reach, random.Cosine(turn)*reach
 	y0, y1 := float64(y+r.IntN(3)-2), float64(y+r.IntN(3)-2)
 	b := &a.blob // every column of the last blob was zeroed again after it
 	if !f.reachesGround(a, x, y, z) {
