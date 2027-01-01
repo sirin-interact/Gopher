@@ -603,7 +603,7 @@ func (g *Game) throughEnd(e *entity.Entity, to *land, stay func()) {
 			if !isPlayer(e) {
 				at.Y++ // others come a block higher and fall onto the platform
 			}
-			return entities.Place{Level: to.level, Pos: at, Rot: geom.Rot{Yaw: arrivalYaw}}
+			return entities.Place{Level: to.level, Pos: at, Rot: geom.Rot{Yaw: arrivalYaw, Pitch: e.Body.Rot.Pitch}}
 		}
 		if p, ok := e.Logic.(*entities.Player); ok {
 			if home, ok := g.home(p); ok {

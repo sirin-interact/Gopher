@@ -224,8 +224,8 @@ func (s *Entities) allayDoubles(c *click, x *Allay) bool {
 	if !s.welcome(child, r.Level, Duplicated) || !s.still(r, c.e, c.m) || x.Wait > 0 || !s.takeOne(c) {
 		return false
 	}
+	x.Wait = allayWaits // before anybody hears of it, who may use the next shard
 	s.enter(child, r.Level)
-	x.Wait = allayWaits
 	x.show(s, c.e)
 	s.emit(c.e, "IN_LOVE_HEARTS")
 	s.play(c.e, "minecraft:block.amethyst_block.chime", allayHands, 1, true)

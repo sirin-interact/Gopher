@@ -77,7 +77,10 @@ func tickFire(l *level, p pos, s state) {
 	}
 	if older := min(15, age+r.IntN(3)/2); older != age {
 		s = t.With(s, block.Age, older)
-		l.set(p, s, rigid)
+		fresh := l.world.Column(p.Chunk()).Changed(p) // clients do not know of it yet
+		if l.set(p, s, rigid) && !fresh && l.get(p) == s {
+			l.b.env.Audience.Hush(l.Level, p)
+		}
 	}
 	if !eternal {
 		if !l.feedsFire(p) {
