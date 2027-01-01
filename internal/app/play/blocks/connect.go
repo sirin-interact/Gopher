@@ -304,21 +304,14 @@ func vineHangs(l *level, p pos, s state) bool {
 
 func shapeBell(l *level, p pos, s state, side face, _ state) state {
 	t := l.b.table
-	on := t.Get(s, block.Attachment)
-	if on != block.BellWall && on != block.BellBetween || block.AxisOf(side) != block.AxisOf(t.Facing(s)) {
-		return s
-	}
-	way := t.Facing(s)
-	front, back := l.holds(p, way, block.Full), l.holds(p, block.Opposite(way), block.Full)
-	switch {
-	case front && back:
+	holds := block.Horizontal(side) && l.holds(p, side, block.Full)
+	switch on := t.Get(s, block.Attachment); {
+	case on == block.BellWall && side == block.Opposite(t.Facing(s)) && holds:
 		return t.With(s, block.Attachment, block.BellBetween)
-	case back:
-		return t.Turn(t.With(s, block.Attachment, block.BellWall), block.Opposite(way))
-	case front:
-		return t.With(s, block.Attachment, block.BellWall)
+	case on == block.BellBetween && block.AxisOf(side) == block.AxisOf(t.Facing(s)) && !holds:
+		return t.Turn(t.With(s, block.Attachment, block.BellWall), block.Opposite(side))
 	}
-	return block.Air
+	return s
 }
 
 // shapeAttachedStem lets the tip of a stem without its fruit grow again.
@@ -408,7 +401,7 @@ func shapeSpike(l *level, p pos, s state, side face, _ state) state {
 		return s
 	}
 	t := l.b.table
-	if way := face(t.Get(s, block.Vertical)); !spikeStands(l, p, s) {
+	if way := face(t.Get(s, block.Vertical)); side != way && !spikeStands(l, p, s) {
 		if way == geom.Down && !l.waits(p, s) {
 			l.schedule(p, s, 2)
 		} else if way == geom.Up {

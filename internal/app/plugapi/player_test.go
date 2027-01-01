@@ -108,7 +108,7 @@ func TestPlayers(t *testing.T) {
 		if want := []string{"time 6000 true", "own time", "rain true", "own weather"}; !slices.Equal(r.ether.private, want) {
 			t.Errorf("the sky of the player: %q", r.ether.private)
 		}
-		if at, err := core.PlayerRespawnAt(c.id); at != nil || err != nil {
+		if at, err := core.PlayerRespawnAt(c.id, false); at != nil || err != nil {
 			t.Errorf("home %+v, %v", at, err)
 		}
 		book := item.Stack{Item: r.item("minecraft:written_book"), Count: 1}
@@ -533,7 +533,7 @@ func TestServer(t *testing.T) {
 		}
 
 		until := time.UnixMilli(time.Now().Add(time.Hour).UnixMilli())
-		for _, x := range []struct{ list, target string }{{"players", "Alex"}, {"addresses", "192.0.2.9"}, {"whitelist", entity.UUID(idFor("Steve")).String()}, {"ops", "Alex"}} {
+		for _, x := range []struct{ list, target string }{{"players", "Alex"}, {"addresses", "192.0.2.9"}, {"addresses", "2001:db8::9"}, {"addresses", "2001:db8:0:0:0:0:0:9"}, {"whitelist", entity.UUID(idFor("Steve")).String()}, {"ops", "Alex"}} {
 			if err := core.ServerBan(x.list, x.target, "why", until.UnixMilli(), "me"); err != nil {
 				t.Errorf("%s: %v", x.list, err)
 			}
@@ -544,7 +544,7 @@ func TestServer(t *testing.T) {
 			if x.list != "ops" && (list[0].Why != "why" || list[0].Until != until.UnixMilli() || list[0].Source != "me") {
 				t.Errorf("%s: %+v", x.list, list[0])
 			}
-			for target, listed := range map[string]bool{list[0].Target: true, strings.ToUpper(list[0].Target): true, entity.UUID(list[0].ID).String(): true, "Nobody": false} {
+			for target, listed := range map[string]bool{x.target: true, list[0].Target: true, strings.ToUpper(list[0].Target): true, entity.UUID(list[0].ID).String(): true, "Nobody": false} {
 				if e, err := core.ServerListed(x.list, target); err != nil || (e != nil) != listed || listed && *e != list[0] {
 					t.Errorf("%s: %q is %+v, %v", x.list, target, e, err)
 				}
@@ -570,8 +570,15 @@ func TestServer(t *testing.T) {
 		r.wantErr("an unknown list", err, ErrArgument)
 		r.wantErr("a ban of somebody unknown", core.ServerBan("players", "Nobody", "", 0, ""), ErrArgument)
 
+		steve := entity.UUID(idFor("Steve")).String()
+		if err := r.lists.Ops.Put(port.Access{ID: steve, Level: 1, Bypasses: true}); err != nil {
+			t.Error(err)
+		}
 		if err := core.ServerOp(idFor("Steve"), true); err != nil {
 			t.Error(err)
+		}
+		if op, _ := r.lists.Ops.Get(steve); op.Level != 4 || !op.Bypasses {
+			t.Errorf("an operator with a higher level: %+v", op)
 		}
 		if r.sessions.ByName("Steve").Op() != 4 || !r.host.ops[idFor("Steve")] {
 			t.Error("Steve is no operator")

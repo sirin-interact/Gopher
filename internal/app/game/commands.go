@@ -337,6 +337,9 @@ func (m mover) Teleport(e *entity.Entity, to cmds.Place) *entity.Entity {
 	defer entities.KeepFall(e)()
 	came := e
 	if p := m.personOf(e); p != nil {
+		if p.body.Dead() && p.body.Removed != entity.Alive {
+			return e // it stays where it died until it asks for a new life, and the command says nothing of that, as on Paper
+		}
 		if !p.session.Teleport(session.Place(to), byCommand) {
 			return nil
 		}
@@ -466,7 +469,7 @@ func (s spawns) SetWorldSpawn(l *tick.Level, at geom.BlockPos, look geom.Rot) {
 		place.search = nil
 	}
 	was, wasLook := s.spawnIn(place)
-	if s.api != nil && (place.state() != nil || place == s.main()) && (was != at || wasLook != look) {
+	if s.api != nil && (was != at || wasLook != look) {
 		defer s.api.SpawnMoved(l, was, wasLook)
 	}
 	switch {
@@ -482,6 +485,8 @@ func (s spawns) SetWorldSpawn(l *tick.Level, at geom.BlockPos, look geom.Rot) {
 			s.spawn.Move(at.Chunk())
 		}
 		s.publisher.Everyone(s.spawnMessage(place))
+	default:
+		place.begins = &beginning{at, look}
 	}
 	s.holdHaven()
 }

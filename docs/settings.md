@@ -10,9 +10,9 @@
 
 Gopher reads the files of a Paper server where they are: `server.properties`, `bukkit.yml`, `spigot.yml`, `commands.yml`, `permissions.yml`, `help.yml`, the folder `config` with `paper-global.yml` and `paper-world-defaults.yml`, and `paper-world.yml` in the folder of a world. The names and values are those of the [Paper documentation](https://docs.papermc.io/paper/reference/configuration/).
 
-It adds missing entries to `server.properties` and creates files that a new server does not have. What you have written stays, except that `/whitelist on`, `/setidletimeout` and the like are noted in `server.properties`. Restart the server after a change of a file. `/minecraft:reload` reads the settings again too, as far as they can change while the server runs.
+It adds missing entries to `server.properties` and creates files that a new server does not have. What you have written stays, except that `/whitelist on`, `/setidletimeout` and the like are noted in `server.properties`. Restart the server after a change of a file. `/paper reload` and `/spigot reload` read the settings again too, as far as they can change while the server runs.
 
-`difficulty` and `hardcore` only count for new worlds. A hardcore world is always hard, and who dies in it comes back as a spectator. Plugins can also make single worlds of theirs hardcore.
+`difficulty` and `hardcore` only count for new worlds. A hardcore world is always hard, and who dies comes back as a spectator. A single world that a plugin has made hardcore only says so to plugins, as on Paper.
 
 Since Minecraft 26.4 Paper has everything of `bukkit.yml` and `spigot.yml` in its own two files. Once `paper-global.yml` is that new, Gopher ignores the old files, as Paper does.
 
@@ -55,7 +55,7 @@ Other differences:
 - `update-checker.enabled` decides whether Gopher looks for its own new releases, see [updates](files.md#updates).
 - `enforce-secure-profile` in `server.properties` counts only with `online-mode=true`, as in the game, so nobody behind a proxy has to sign the chat. `[Not Secure]` before a line of chat in the log says that no signature proves who has said it.
 - `allowed-connection-ids`, `enable-legacy-status` and `status-contact-details` in `server.properties` work since Minecraft 26.4, as in the game. With `allowed-connection-ids=front`, players enter `front@play.example.com` as the address. For everybody else the server seems to be offline, also for clients before 26.4.
-- `/reload` does not load plugins again. It would leave parts of the old ones behind, so restart the server. `/minecraft:reload` reads datapacks and settings.
+- `/reload` does not load plugins again. It would leave parts of the old ones behind, so restart the server. `/minecraft:reload` reads the datapacks again, and `/paper reload` the settings.
 
 ## Start options
 
@@ -93,7 +93,7 @@ The commands of Minecraft have their usual permissions, `minecraft.command.<name
 | `/tps` | `bukkit.command.tps` | operators from level 2 | Ticks per second |
 | `/mspt` | `bukkit.command.mspt` | operators from level 2 | Time that a tick takes |
 | `/restart` | `bukkit.command.restart` | operators of level 4 | Stops the server and starts it again, see [restarts](hosting.md#restarts) |
-| `/reload` | `bukkit.command.reload` | operators of level 4 | Without plugins the same as `/minecraft:reload`, otherwise it says why plugins are not loaded again |
+| `/reload` | `bukkit.command.reload` | operators of level 4 | Without plugins it reads the datapacks and the settings again, otherwise it says why plugins are not loaded again |
 | `/paper` and its parts | `bukkit.command.paper.<part>` | operators of level 4 | See below |
 
 `/paper` has these parts. Files go to the folders `debug` and `dumps`.

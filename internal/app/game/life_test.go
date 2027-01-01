@@ -205,7 +205,7 @@ func TestHomesSurviveTrouble(t *testing.T) {
 	r.do(func() {
 		for _, dim := range []key.Key{"test:closed", theNether} { // one does not exist, the other one has no generator
 			who.body.Home = &entities.Home{Spot: entities.Spot{Dim: dim, Pos: geom.BlockPos{X: 1000, Y: 5, Z: 1000}}}
-			if _, ok := r.home(who.body); ok || dim == "test:closed" && who.body.Home == nil {
+			if _, ok, _ := r.home(who.body); ok || dim == "test:closed" && who.body.Home == nil {
 				t.Errorf("home in %s: found %v, now %v", dim, ok, who.body.Home)
 			}
 		}

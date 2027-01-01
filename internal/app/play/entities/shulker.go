@@ -70,11 +70,9 @@ func (x *Shulker) save(_ *Entities, c *nbt.Compound) {
 	note(c, "Color", x.Color, x.Color == shulkerPlain)
 }
 
-// takesOver keeps what no file has while plugins and commands change its data.
-func (x *Shulker) takesOver(_ *Entities, was nature) {
-	if o, ok := was.(*Shulker); ok {
-		x.opened, x.ticks, x.wait = o.opened, o.ticks, o.wait
-	}
+func (x *Shulker) rereads(_ *Entities, fresh nature) {
+	f := fresh.(*Shulker)
+	x.Face, x.Peek, x.Color = f.Face, f.Peek, f.Color
 }
 
 func (x *Shulker) show(s *Entities, e *entity.Entity) {

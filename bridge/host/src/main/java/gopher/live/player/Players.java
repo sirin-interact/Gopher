@@ -111,6 +111,10 @@ public final class Players {
 
     public void refused(HostPlayer player) {
         waiting.computeIfPresent(player.getUniqueId(), (id, guest) -> guest.player == player ? null : guest);
+        HostPlayer online = byUuid.get(player.getUniqueId());
+        if (online != null) {
+            online.field$perm().recalculatePermissions(); // the other one has taken over his subscriptions
+        }
     }
 
     /** The object is the one of the login, because permission plugins have changed it. */

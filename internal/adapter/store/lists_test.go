@@ -117,6 +117,33 @@ func TestListsKeepWhatTheyDoNotKnow(t *testing.T) {
 	}
 }
 
+func TestOperatorsKeepTheirPlace(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "ops.json")
+	l, err := OpenList(file, Ops)
+	must(t, err)
+	for _, bypasses := range []bool{true, false, true} { // the first time there is no entry to change
+		must(t, l.Put(port.Access{ID: someone, Level: 4, Bypasses: bypasses}))
+		l, err = OpenList(file, Ops)
+		must(t, err)
+		if a, _ := l.Get(someone); a.Bypasses != bypasses {
+			t.Errorf("after the next start an operator gets into a full server: %t, want %t", a.Bypasses, bypasses)
+		}
+	}
+}
+
+// TestAddressesInEverySpelling reads bans as Java servers, owners and this server have written them.
+func TestAddressesInEverySpelling(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "banned-ips.json")
+	must(t, os.WriteFile(file, []byte(`[{"ip":"2001:db8:0:0:0:0:0:1"},{"ip":"2001:DB8::2"},{"ip":"192.0.2.1"},{"ip":"nowhere"}]`), 0o644))
+	l, err := OpenList(file, BannedIPs)
+	must(t, err)
+	for _, id := range []string{"2001:db8:0:0:0:0:0:1", "2001:db8:0:0:0:0:0:2", "192.0.2.1", "nowhere"} {
+		if _, ok := l.Get(id); !ok {
+			t.Errorf("%s is not banned", id)
+		}
+	}
+}
+
 // TestNobodyWaitsForTheDisk because the lists are asked on the tick goroutine.
 func TestNobodyWaitsForTheDisk(t *testing.T) {
 	l, err := OpenList(filepath.Join(t.TempDir(), "ops.json"), Ops)
@@ -365,10 +392,7 @@ func (k ListKind) format(e *listEntry) object {
 	}
 	switch k {
 	case Ops:
-		o = append(o, field{"level", e.Level})
-		if _, ok := e.fields["bypassesPlayerLimit"]; !ok {
-			o = append(o, field{"bypassesPlayerLimit", false})
-		}
+		o = append(o, field{"level", e.Level}, field{"bypassesPlayerLimit", e.Bypasses})
 	case BannedPlayers, BannedIPs:
 		expires := forever
 		if !e.Expires.IsZero() {
@@ -405,6 +429,7 @@ func TestListsAreWrittenLikeMarshalIndent(t *testing.T) {
 		for i := range entries {
 			e := &entries[i]
 			e.ID, e.Name, e.Source, e.Reason, e.Level = "x"+odd(r), odd(r), odd(r), odd(r), r.IntN(9)-4
+			e.Bypasses = r.IntN(2) == 0
 			e.Created = time.Unix(r.Int64N(1<<32), 0).In(time.FixedZone("", r.IntN(25)*1800-36000))
 			if r.IntN(2) == 0 {
 				e.Expires = time.Unix(r.Int64N(1<<32), 0)

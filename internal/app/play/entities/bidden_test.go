@@ -176,9 +176,8 @@ func TestPluginsShowSheepToEvokers(t *testing.T) {
 	x.spell, x.about = &evokerDyes, pig.ID
 	b.SetWool(e, sheep)
 	equal(t, "its spell is about", x.about, sheep.ID)
-	again := &Caster{}
-	again.takesOver(b.Entities, x)
-	equal(t, "goes on with something else changed", again.spell == &evokerDyes && again.wool == sheep.ID && again.about == sheep.ID, true)
+	x.rereads(b.Entities, &Caster{})
+	equal(t, "goes on with something else changed", x.spell == &evokerDyes && x.wool == sheep.ID && x.about == sheep.ID, true)
 	evokerRests(b.Entities, e, m, nil)
 	equal(t, "has one after its spell", b.WoolOf(e) == nil, true)
 	x.spell, x.about, x.wool = &evokerDyes, sheep.ID, sheep.ID

@@ -24,6 +24,7 @@ import org.bukkit.ChunkSnapshot;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
+import org.bukkit.SoundGroup;
 import org.bukkit.TreeType;
 import org.bukkit.UnsafeValues;
 import org.bukkit.block.Beacon;
@@ -87,6 +88,23 @@ final class PlaceChecks {
         same(List.of(Material.BIRCH_LOG, Material.BIRCH_LOG, Material.BIRCH_LOG, Material.BIRCH_LOG), planned);
         same(Material.AIR, other.getBlock().getRelative(0, 1, 0).getType());
         same(Material.BIRCH_LOG, other.getBlock().getRelative(0, 2, 0).getType());
+    }
+
+    /** Up to 26.3 a block had its sounds in another type, too. */
+    public static void oldPluginsGetTheSoundsOfBlocks() throws ReflectiveOperationException {
+        Block block = world().getBlockAt(75, 70, 75);
+        block.setType(Material.STONE);
+        Method old;
+        try {
+            old = Block.class.getMethod("getSoundGroup");
+        } catch (NoSuchMethodException e) {
+            return;
+        }
+        Object sounds = old.invoke(block);
+        for (String name : List.of("getBreakSound", "getStepSound", "getPlaceSound", "getHitSound", "getFallSound")) {
+            same(SoundGroup.class.getMethod(name).invoke(block.getBlockSoundGroup()), old.getReturnType().getMethod(name).invoke(sounds));
+        }
+        block.setType(Material.AIR);
     }
 
     public static void boxesCollide() {

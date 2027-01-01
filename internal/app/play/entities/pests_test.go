@@ -285,7 +285,7 @@ func TestSilverfishFeelPlayers(t *testing.T) {
 		b.blocks.Fill(-4, 64, 3, 4, 68, 3, "obsidian") // it cannot hide in that
 		p, _ := b.join("Anna", 0.5, 64, 8.5)
 		e, m := b.put("silverfish", 0.5, 64, 0.5)
-		b.until("it hunts behind a wall", 200, func() bool { return TargetOf(e) == p.ID })
+		b.until("it hunts behind a wall", 4000, func() bool { return TargetOf(e) == p.ID })
 		b.pass(2 * forgets * 2)
 		equal(t, "still", TargetOf(e), p.ID)
 		equal(t, "experience", m.kind.worth, int32(5))

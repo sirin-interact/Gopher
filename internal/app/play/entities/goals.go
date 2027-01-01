@@ -69,13 +69,35 @@ func (t *thought) saunters(pace float64) bool {
 	return ok && t.leave(to, pace)
 }
 
-const lookOdds = 0.02
+const (
+	lookOdds  = 0.02
+	rareLooks = 0.007 // Estimate. Of villagers, traders and ravagers
+)
 
-// watches makes a being look at a player close by.
-func watches(rank int8, reach float64) goal {
+// watches makes a being look at a player close by now and then.
+func watches(rank int8, reach float64) goal { return watchesAt(rank, reach, lookOdds) }
+
+// beholds makes a being look at a player close by all the time.
+func beholds(rank int8, reach float64) goal {
+	g := watchesAt(rank, reach, 1)
+	g.stay = func(t *thought) bool {
+		m := &t.m.mind
+		p := t.player(m.watch)
+		if p == nil || between(p.Body.Pos, t.b.Pos) > reach*reach {
+			return false
+		}
+		if m.watching <= 0 && t.sees(p.Entity) {
+			m.watching = 20 + m.dice.below(20)
+		}
+		return m.watching > 0
+	}
+	return g
+}
+
+func watchesAt(rank int8, reach, odds float64) goal {
 	return goal{name: "look_at_player", rank: rank, uses: looks, begin: func(t *thought) bool {
 		m := &t.m.mind
-		if m.dice.share() >= lookOdds {
+		if m.dice.share() >= odds {
 			return false
 		}
 		p, far := t.nearest()
@@ -218,6 +240,10 @@ func tempts(rank int8, pace, near float64) goal {
 			t.chase(p.Entity, pace, 0)
 		} else if between(p.Body.Pos, t.b.Pos) < near*near {
 			t.halt()
+		} else if t.m.kind.wings != nil && !t.walking() && t.m.mind.from != blockAt(t.b.Pos) { // it has glided on into another block
+			if t.mayLook() {
+				t.headsFor(p.Entity, pace, 1)
+			}
 		} else if t.legs().OnGround || t.m.fluids.Water > 0 || t.m.fluids.Lava > 0 || t.glides(p.Body.Pos) { // no way is found in the air
 			t.chase(p.Entity, pace, 1)
 		}

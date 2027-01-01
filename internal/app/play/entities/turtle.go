@@ -46,7 +46,7 @@ type Turtle struct {
 func newTurtle() *species {
 	k := animal("turtle", 1.2, 1.1, 1.1, "minecraft:turtle_food")
 	k.goals = []goal{
-		turtlePanics(0, 1.2), turtleLays(1), turtleGoesHome(1), breeds(2, 1), tempted(3, 1.1), turtleSeeksWater(4), turtleRoams(6), watches(7, 6), glances(8),
+		turtlePanics(0, 1.2), turtleLays(1), turtleGoesHome(1), breeds(2, 1), tempted(3, 1.1), turtleSeeksWater(4), turtleRoams(6), watches(7, 8),
 	}
 	k.costs[path.Water], k.costs[path.NearWater], k.costs[path.OpenDoor] = 0, 0, -1
 	k.gills, k.grazes, k.calls, k.act, k.nature = true, false, turtleCalls, turtleLives, func() nature { return &Turtle{} }
@@ -83,6 +83,11 @@ func (x *Turtle) save(_ *Entities, c *nbt.Compound) {
 	if x.homed {
 		c.Put("home_pos", []int32{x.Home.X, x.Home.Y, x.Home.Z})
 	}
+}
+
+func (x *Turtle) rereads(_ *Entities, fresh nature) {
+	f := fresh.(*Turtle)
+	x.Home, x.homed, x.Eggs = f.Home, f.homed, f.Eggs
 }
 
 func (x *Turtle) show(s *Entities, e *entity.Entity) {

@@ -11,7 +11,7 @@ import (
 // waysPlainly tries every way to a hole one after the other, however often they meet.
 func (l *level) waysPlainly(p pos, s state, n *nature) (ways uint8) {
 	best := 1000
-	for i, side := range block.Sides {
+	for i, side := range flowSides {
 		at := block.Next(p, side)
 		beside := l.get(at)
 		if !l.loaded(at) || !l.runsPlainly(s, beside, side, n.liquid) && !l.soaks(s, at, beside, side, n) {
@@ -38,7 +38,7 @@ func (l *level) runsPlainly(from, to state, side face, kind block.Liquid) bool {
 
 func (l *level) slopePlainly(at pos, s state, steps int, back face, n *nature) int {
 	best := 1000
-	for _, side := range block.Sides {
+	for _, side := range flowSides {
 		next := block.Next(at, side)
 		beside := l.get(next)
 		if side == back || !l.loaded(next) || !l.runsPlainly(s, beside, side, n.liquid) {

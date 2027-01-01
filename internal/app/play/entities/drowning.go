@@ -77,6 +77,11 @@ func (x *Turning) save(_ *Entities, c *nbt.Compound) {
 	}
 }
 
+func (x *Turning) rereads(_ *Entities, fresh nature) {
+	f := fresh.(interface{ turning() *Turning }).turning()
+	x.Wet, x.Sinks, x.Turns = f.Wet, f.Sinks, f.Turns
+}
+
 // turnTimes returns the times that the game saves for a being, also when it does not turn.
 func (s *Entities) turnTimes(e *entity.Entity) (names []string) {
 	late, info := s.has("minecraft:frostbite"), s.Types.Info(e.Type)

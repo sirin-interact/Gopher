@@ -15,6 +15,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/adapter/protocol/frame"
 	"github.com/sirin-interact/gopher/internal/adapter/provision"
 	"github.com/sirin-interact/gopher/internal/adapter/store"
+	"github.com/sirin-interact/gopher/internal/app/cmds"
 	"github.com/sirin-interact/gopher/internal/app/out"
 	"github.com/sirin-interact/gopher/internal/app/play/encounters"
 	"github.com/sirin-interact/gopher/internal/app/port"
@@ -148,7 +149,7 @@ func TestPermissionsAndAliases(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, err := permissionsOf(c)
+	p, err := permissionsOf(c, &cmds.Permissions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -158,6 +159,23 @@ func TestPermissionsAndAliases(t *testing.T) {
 	aliases := plainLists(c.Aliases)
 	if two, _ := aliases["two"].([]any); len(aliases) != 2 || len(two) != 2 || two[1] != "seed" {
 		t.Errorf("got %v", aliases)
+	}
+}
+
+// TestPermissionsWithAMistake: the server starts without them, and one that runs keeps those that it has.
+func TestPermissionsWithAMistake(t *testing.T) {
+	before, err := permissionsOf(load(t, map[string]string{"permissions.yml": "minecraft.command.kick:\n  default: true\n"}), &cmds.Permissions{})
+	if err != nil || !before.May(0, 3, "minecraft.command.kick") {
+		t.Fatalf("got %+v, %v", before, err)
+	}
+	for _, text := range []string{"staff:\n\tdefault: op\n", "staff: 'op\n", "- staff\n"} {
+		c := load(t, map[string]string{"permissions.yml": text})
+		if p, err := permissionsOf(c, &cmds.Permissions{}); err == nil || p == nil || p.May(0, 3, "minecraft.command.kick") {
+			t.Errorf("%q at the start: got %+v, %v", text, p, err)
+		}
+		if p, err := permissionsOf(c, before); err == nil || p == nil || p == before || !p.May(0, 3, "minecraft.command.kick") {
+			t.Errorf("%q later: got %+v, %v", text, p, err)
+		}
 	}
 }
 

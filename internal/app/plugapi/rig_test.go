@@ -250,7 +250,8 @@ func (h herds) AddLevel(l *tick.Level) {
 	h.entities.AddLevel(l)
 }
 
-func (h herds) Load(l *tick.Level, _ geom.ChunkPos, saved []*nbt.Compound) {
+func (h herds) Load(l *tick.Level, p geom.ChunkPos, saved []*nbt.Compound) {
+	h.api.ContainersBack(l, p)
 	for _, c := range saved {
 		if err := h.entities.Enter(ok(h.entities.Load(c)), l); err != nil {
 			panic(err)

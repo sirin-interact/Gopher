@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"net/netip"
+	"strconv"
 	"time"
 
 	"github.com/sirin-interact/gopher/internal/app/event"
@@ -295,6 +296,23 @@ type Access struct {
 	Level                    int
 	Bypasses                 bool // an operator gets in although the server is full
 	Created, Expires         time.Time
+}
+
+// AddressID names an address in the list of those that are banned. Java servers and plugins write all groups of IPv6.
+func AddressID(a netip.Addr) string {
+	a = a.Unmap().WithZone("")
+	if !a.Is6() {
+		return a.String()
+	}
+	b := a.As16()
+	id := make([]byte, 0, len("2001:db8:1234:1234:1234:1234:1234:1234"))
+	for i := 0; i < len(b); i += 2 {
+		if i > 0 {
+			id = append(id, ':')
+		}
+		id = strconv.AppendUint(id, uint64(b[i])<<8|uint64(b[i+1]), 16)
+	}
+	return string(id)
 }
 
 // --- plugins: adapter/pluginhost ------------------------------------------------------------------------------------

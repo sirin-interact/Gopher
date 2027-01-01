@@ -1,6 +1,7 @@
 package gopher.live;
 
 import java.lang.reflect.Array;
+import java.lang.reflect.Field;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -10,8 +11,14 @@ public final class Enums {
         @Override
         protected Map<String, Enum<?>> computeValue(Class<?> type) {
             Map<String, Enum<?>> constants = new HashMap<>();
-            for (Object constant : type.getEnumConstants()) {
-                constants.put(((Enum<?>) constant).name(), (Enum<?>) constant);
+            for (Field field : type.getFields()) { // also those that keep a former name
+                if (field.getType() == type) {
+                    try {
+                        constants.put(field.getName(), (Enum<?>) field.get(null));
+                    } catch (IllegalAccessException e) {
+                        throw new IllegalStateException(e);
+                    }
+                }
             }
             return constants;
         }
@@ -25,9 +32,9 @@ public final class Enums {
         E[] table = (E[]) Array.newInstance(api, bridge.length);
         for (int i = 0; i < bridge.length; i++) {
             table[i] = unknown;
-            for (E constant : api.getEnumConstants()) {
-                if (constant.name().replace("_", "").equals(bridge[i].name())) {
-                    table[i] = constant;
+            for (Map.Entry<String, Enum<?>> constant : BY_NAME.get(api).entrySet()) {
+                if (constant.getKey().replace("_", "").equals(bridge[i].name())) {
+                    table[i] = api.cast(constant.getValue());
                 }
             }
         }

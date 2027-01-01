@@ -615,6 +615,36 @@ func TestFire(t *testing.T) {
 	s.expect(p3(5, 1, 5), "soul_fire")
 }
 
+// Nobody is told that a fire grows older.
+func TestFireAgesInSilence(t *testing.T) {
+	s := newScene(t).floor()
+	p := p3(0, 1, 0)
+	s.put(p3(0, 0, 0), "netherrack")
+	s.put(p, "fire")
+	steps, age := 0, 0
+	s.until(5000, "an old fire", func() bool {
+		s.l.world.ClearChanges()
+		if now := s.b.table.Get(s.l.get(p), block.Age); now != age {
+			age = now
+			steps++
+		}
+		return age == 15
+	})
+	if got := s.news.hushed; len(got) != steps || slices.ContainsFunc(got, func(at pos) bool { return at != p }) {
+		t.Errorf("%d of %d steps are kept from clients", len(got), steps)
+	}
+
+	s.news.hushed = nil
+	for range 50 {
+		s.put(p, "air")
+		s.put(p, "fire")
+		tickFire(s.l, p, s.l.get(p))
+	}
+	if len(s.news.hushed) > 0 {
+		t.Error("clients are not told of a fire that ages in its first tick")
+	}
+}
+
 // Fire of an explosion does not need a block that breaks.
 func TestExplosionsLeaveFireInTheAir(t *testing.T) {
 	for _, c := range []struct {

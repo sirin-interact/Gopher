@@ -155,6 +155,15 @@ func (x *Bee) save(_ *Entities, c *nbt.Compound) {
 	skyNote(c, "hive_pos", x.Hive, x.Lives)
 }
 
+func (x *Bee) rereads(_ *Entities, fresh nature) {
+	f := fresh.(*Bee)
+	if x.Fury != f.Fury {
+		x.Fury, x.foe, x.any, x.recalls = f.Fury, f.foe, f.any, f.recalls
+	}
+	x.Nectar, x.Stung, x.Fed, x.Barred, x.Grown = f.Nectar, f.Stung, f.Fed, f.Barred, f.Grown
+	x.Flower, x.Hive, x.Likes, x.Lives = f.Flower, f.Hive, f.Likes, f.Lives
+}
+
 func (x *Bee) usual(put func(string, any)) {
 	put("HasNectar", int8(0))
 	put("HasStung", int8(0))
@@ -201,7 +210,9 @@ func beeHurt(s *Entities, e *entity.Entity, m *Mob, h *Hit) {
 	m.Nature.(*Bee).pause = beePause
 	if by := h.By; !m.Dead() && by != nil && by != e && LivingOf(by) != nil && s.angers(e, h.Type) {
 		for _, o := range s.beesIn(s.roomOf(e), e.Body.Pos, beeHelpSide, beeHelpUp) {
-			s.beeProvoked(o, by)
+			if o != e || m.mind.noted != e.Age { // else it has just appeared
+				s.beeProvoked(o, by)
+			}
 		}
 	}
 }

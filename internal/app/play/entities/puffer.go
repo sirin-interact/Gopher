@@ -38,6 +38,8 @@ func (x *Pufferfish) save(_ *Entities, c *nbt.Compound) {
 	note(c, "PuffState", x.Puff, x.Puff == 0)
 }
 
+func (x *Pufferfish) rereads(_ *Entities, fresh nature) { x.Puff = fresh.(*Pufferfish).Puff }
+
 func (x *Pufferfish) show(s *Entities, e *entity.Entity) {
 	s.mark(e, "Pufferfish", "PUFF_STATE", x.Puff)
 }

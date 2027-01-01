@@ -17,6 +17,7 @@ const (
 	frogCarries   = "minecraft:is_pregnant"
 
 	frogCruise    = 0.02
+	frogNeck      = 65   // degrees that it turns its head aside
 	frogCrawl     = 0.1  // share of its speed that it has on land
 	frogDawdles   = 0.75 // pace in the water
 	frogLeaves    = 1.5  // pace towards land
@@ -53,11 +54,11 @@ func newFrog(x *shoreline) *species {
 	k := animal("frog", 2, 1.25, 1, "minecraft:frog_food")
 	k.goals = []goal{
 		staysAfloat(0), panics(1, 2), breeds(2, 1), frogLays(2), tempted(3, 1.25), frogEats(3), frogLeaps(4, x), frogCroaks(5), shoreRoams(6, frogRoams),
-		watches(7, 6),
+		gazes(7, gaze{player: 1, brief: true, aside: 0.5, most: frogNeck, rooted: true}),
 	}
 	k.hunts = []goal{shoreNotices(1, func(m *Mob) *shoreEyes { return &m.Nature.(*Frog).shoreEyes }, x.frogFinds, frogWants)}
 	k.costs[path.Water], k.costs[path.NearWater], k.costs[path.Trapdoor] = frogWater, 0, -1
-	k.gills, k.act, k.nature = true, frogLives, func() nature { return &Frog{frogLeap: frogLeap{rests: frogFirst}} }
+	k.firm, k.gills, k.act, k.nature = frogNeck, true, frogLives, func() nature { return &Frog{frogLeap: frogLeap{rests: frogFirst}} }
 	k.hooks = hooks{
 		roams: wades, cruise: frogCruise, strict: true, nudges: true, turns: shoreTurn, legs: shoreLegs(frogCrawl), moves: frogMoves, spawns: onBlocks("minecraft:frogs_spawnable_on"), sound: frogSound, even: true,
 		either: true, lays: frogConceives, bears: frogBears, soft: frogSoftLands,
@@ -78,6 +79,8 @@ func (x *Frog) save(_ *Entities, c *nbt.Compound) {
 		farmRemembers(c, frogCarries, nbt.NewCompound().Put("value", nbt.NewCompound()))
 	}
 }
+
+func (x *Frog) rereads(_ *Entities, fresh nature) { x.Pregnant = fresh.(*Frog).Pregnant }
 
 func (*Frog) show(*Entities, *entity.Entity) {}
 

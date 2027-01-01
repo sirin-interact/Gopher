@@ -193,7 +193,7 @@ type Beings interface {
 	Darken(l *tick.Level, at geom.BlockPos, level int32)
 	// Signal returns what a comparator reads from the item frame in a block that looks to a side, or -1 without one.
 	Signal(l *tick.Level, at geom.BlockPos, side geom.Face) int
-	// Dislodge takes something off its wall. It returns false for everything that does not hang.
+	// Dislodge takes something off its wall, or a cushion off the ground. It returns false for everything else.
 	Dislodge(*entity.Entity) bool
 	// Shatter shows how what a player holds breaks.
 	Shatter(e *entity.Entity, off bool)

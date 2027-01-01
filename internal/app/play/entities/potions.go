@@ -317,7 +317,7 @@ func lingers(s *Entities, e *entity.Entity, x *Projectile, victim *entity.Entity
 	cloud.Logic = c
 	c.show(s, cloud)
 	cloud.Dim = r.Level.Dim.Key
-	if s.env.Listener.Lingering(e, cloud, victim) && alive(cloud) {
+	if s.env.Listener.Lingering(e, cloud, victim) && alive(cloud) && s.welcome(cloud, r.Level, ByDefault) {
 		s.enter(cloud, r.Level)
 	}
 }

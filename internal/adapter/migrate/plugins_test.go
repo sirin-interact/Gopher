@@ -4,9 +4,11 @@ import (
 	"archive/zip"
 	"bytes"
 	"encoding/binary"
+	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -185,6 +187,33 @@ func TestKeepSettings(t *testing.T) {
 	kept := contentOf(t, filepath.Join(own, backups, settings))
 	if len(kept) != 4 || kept["server.properties"] != "motd=before\n" || kept["other.properties"] != "motd=elsewhere\n" || kept["config/paper-global.yml"] == "" {
 		t.Errorf("got %v", kept)
+	}
+}
+
+// TestCopiesKeepTheirRights: other users of the machine must not read passwords in a copy, and a group still writes where it could before.
+func TestCopiesKeepTheirRights(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows has no such rights")
+	}
+	dir := t.TempDir()
+	rights := map[string]fs.FileMode{"server.properties": 0o600, "ops.json": 0o664, "config": 0o700, "config/paper-global.yml": 0o640, "config/more": 0o750, "config/more/a.yml": 0o444}
+	for name := range rights {
+		if filepath.Ext(name) != "" {
+			write(t, filepath.Join(dir, name), "x\n")
+		}
+	}
+	for name, mode := range rights {
+		must(t, os.Chmod(filepath.Join(dir, name), mode))
+	}
+	own := filepath.Join(dir, ".gopher")
+	must(t, KeepSettings(dir, own))
+	rights["config/more/a.yml"] = 0o644 // what is copied for a conversion is written to
+	for name, want := range rights {
+		about, err := os.Stat(filepath.Join(own, backups, settings, name))
+		must(t, err)
+		if about.Mode().Perm() != want {
+			t.Errorf("the copy of %s has %v instead of %v", name, about.Mode(), want)
+		}
 	}
 }
 

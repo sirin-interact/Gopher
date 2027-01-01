@@ -10,6 +10,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.bukkit.plugin.Plugin;
+import org.bukkit.scheduler.BukkitScheduler;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
@@ -28,7 +29,7 @@ class TaskTest {
         var release = new CountDownLatch(1);
         var calls = new AtomicInteger();
         var ended = new AtomicInteger();
-        Task timer = new Task(1, owner, task -> {
+        Task timer = new Task(1, BukkitScheduler.class, owner, task -> {
             if (calls.incrementAndGet() == 1) {
                 started.countDown();
                 try {

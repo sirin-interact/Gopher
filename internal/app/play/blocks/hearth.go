@@ -93,6 +93,7 @@ func useCampfireWith(l *level, p pos, s state, c *Click) result {
 				return refused
 			}
 			g.food.Set(i, c.Stack.WithCount(1))
+			l.waves(c)
 			l.wakeAt(p)
 			g.done[i], g.needed[i] = 0, ticks
 			l.b.env.Count.Once(c.By.Body(), "minecraft:interact_with_campfire")

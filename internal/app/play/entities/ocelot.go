@@ -48,6 +48,8 @@ func (x *Ocelot) save(_ *Entities, c *nbt.Compound) {
 	c.PutBool("Trusting", x.Trusts)
 }
 
+func (x *Ocelot) rereads(_ *Entities, fresh nature) { x.Trusts = fresh.(*Ocelot).Trusts }
+
 func (x *Ocelot) show(s *Entities, e *entity.Entity) { s.mark(e, "Ocelot", "DATA_TRUSTING", x.Trusts) }
 
 func ocelotLives(t *thought) {

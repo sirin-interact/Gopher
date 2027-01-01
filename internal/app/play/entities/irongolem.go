@@ -64,6 +64,11 @@ func (x *IronGolem) save(_ *Entities, c *nbt.Compound) {
 	c.PutBool("PlayerCreated", x.Built)
 }
 
+func (x *IronGolem) rereads(_ *Entities, fresh nature) {
+	f := fresh.(*IronGolem)
+	x.Fury, x.Built = f.Fury, f.Built
+}
+
 func (x *IronGolem) show(s *Entities, e *entity.Entity) {
 	x.cracks = ironGolemCracks(s, e.Logic.(*Mob))
 	bits := int8(0)

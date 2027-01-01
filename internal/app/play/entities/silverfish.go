@@ -18,6 +18,7 @@ type Silverfish struct {
 func (*Silverfish) load(*Entities, *entity.Entity, *nbt.Compound) {}
 func (*Silverfish) save(*Entities, *nbt.Compound)                 {}
 func (*Silverfish) show(*Entities, *entity.Entity)                {}
+func (*Silverfish) rereads(*Entities, nature)                     {}
 
 const (
 	silverfishDelay   = 10 // how often it thinks from a hit to the call, in every second tick
@@ -54,9 +55,10 @@ func newSilverfishHomes(d *registry.Data) *silverfishHomes {
 }
 
 func newSilverfish(homes *silverfishHomes) *species {
-	k := monster("silverfish", []goal{strikesBack(1, true), huntsPlayers(2, nil)}, []goal{
+	k := monster("silverfish", []goal{strikesBack(1, true), huntsPlayers(2, nil)}, nil)
+	k.goals = []goal{
 		staysAfloat(1), silverfishWakes(3), fights(4, 1, nil), silverfishHides(5),
-	})
+	}
 	k.light, k.unmoved = true, true
 	k.nature = func() nature { return &Silverfish{homes: homes} }
 	k.wounded = silverfishHurts

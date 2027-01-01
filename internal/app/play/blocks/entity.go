@@ -128,7 +128,7 @@ func (l *level) adopt(e blockEntity) {
 	if k.read != nil {
 		e.Data = k.read(l.b, saved)
 	} else {
-		e.Data = &plainData{of: e, shown: k.shown}
+		e.Data = k.plain(e)
 	}
 	l.follow(e)
 }
@@ -180,14 +180,19 @@ func (l *level) refresh(p pos) {
 type plainData struct {
 	of    blockEntity
 	shown bool
+	bare  bool // clients may hear of it without any data
 }
 
-func plainEntity(l *level, _ pos, s state) entityData { return &plainData{shown: l.kind(s).shown} }
+func (k *kind) plain(of blockEntity) *plainData {
+	return &plainData{of: of, shown: k.shown, bare: k.bare}
+}
+
+func plainEntity(l *level, _ pos, s state) entityData { return l.kind(s).plain(nil) }
 
 // shownClasses are the blocks that clients draw with the data of their entity. All others keep it to themselves, such as
 // the commands in command blocks.
 var shownClasses = []string{
-	"BannerBlock", "WallBannerBlock", "BeaconBlock", "BrushableBlock", "CampfireBlock", "ConduitBlock", "CopperGolemStatueBlock", "WeatheringCopperGolemStatueBlock",
+	"BannerBlock", "WallBannerBlock", "BeaconBlock", "BedBlock", "BrushableBlock", "CampfireBlock", "ConduitBlock", "CopperGolemStatueBlock", "WeatheringCopperGolemStatueBlock",
 	"CreakingHeartBlock", "DecoratedPotBlock", "EndGatewayBlock", "JigsawBlock", "PiglinWallSkullBlock", "PlayerHeadBlock", "PlayerWallHeadBlock", "ShelfBlock", "SkullBlock",
 	"SpawnerBlock", "StructureBlock", "TrialSpawnerBlock", "VaultBlock", "WallSkullBlock", "WitherSkullBlock", "WitherWallSkullBlock",
 }
@@ -203,6 +208,9 @@ func (d *plainData) ClientData() *nbt.Compound {
 	}
 	return visible(d.of.Extra)
 }
+
+// Shown reports whether clients hear of a new block that has no data yet.
+func (d *plainData) Shown() bool { return d.bare }
 
 func visible(saved *nbt.Compound) *nbt.Compound {
 	c := nbt.NewCompound()
@@ -353,7 +361,7 @@ func (l *level) describe(at pos, data *nbt.Compound) bool {
 	case k.read != nil:
 		e.Data = k.read(l.b, e.Extra)
 	default:
-		e.Data = &plainData{of: e, shown: k.shown}
+		e.Data = k.plain(e)
 	}
 	l.fillIn(at, e)
 	switch now := e.Data.(type) { // what the block works out for itself
@@ -367,6 +375,11 @@ func (l *level) describe(at pos, data *nbt.Compound) bool {
 		}
 	case *catalyst:
 		l.seethe(at, e, now)
+	case *sculk:
+		if was, ok := before.(*sculk); ok { // stays, because what it hears is on its way to it
+			was.frequency, was.warning = now.frequency, now.warning
+			e.Data = was
+		}
 	}
 	if d, ok := e.Data.(*commandData); ok && d.always && !d.powered && !(ran != nil && ran.always) {
 		l.startCommand(at, l.get(at), d)

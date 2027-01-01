@@ -244,6 +244,9 @@ func (s *Entities) Move(e *entity.Entity, to Place) *entity.Entity {
 	if p, ok := e.Logic.(*Player); ok {
 		p.flew, p.sway = geom.Vec3{}, sway{}
 	}
+	if t := treadOf(e); t != nil {
+		t.last = bounded(to.Pos) // nobody has walked there
+	}
 	if m, ok := e.Logic.(*Mob); ok {
 		m.ground, m.rest = entity.Contact{}, rest{}
 		m.mind.way, m.mind.at = m.mind.way[:0], 0

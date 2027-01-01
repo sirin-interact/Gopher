@@ -6,6 +6,7 @@ import (
 	"github.com/sirin-interact/gopher/internal/domain/block"
 	"github.com/sirin-interact/gopher/internal/domain/entity"
 	"github.com/sirin-interact/gopher/internal/domain/geom"
+	"github.com/sirin-interact/gopher/internal/domain/key"
 	"github.com/sirin-interact/gopher/internal/domain/nbt"
 )
 
@@ -94,7 +95,9 @@ func (w *worker) shulkerBulletPrey(e *entity.Entity, x *Projectile) *entity.Enti
 func shulkerBulletSteers(w *worker, e *entity.Entity, x *Projectile) {
 	b, o := &e.Next, w.shulkerBulletPrey(e, x)
 	if x.was = b.Vel; o == nil {
-		b.Vel.Y -= shulkerBulletFalls
+		if !w.weightless(e) {
+			b.Vel.Y -= shulkerBulletFalls
+		}
 		return
 	}
 	// A shot only hits a body that it gets into, so one that started inside flies through first.
@@ -183,9 +186,9 @@ func shulkerBulletBreaks(s *Entities, e *entity.Entity, _ *Projectile, src Sourc
 	return true
 }
 
-// shulkerBulletMelts is the end of a bullet in lava. It is a melts hook.
-func shulkerBulletMelts(s *Entities, e *entity.Entity, x *Projectile) {
-	if shulkerBulletBreaks(s, e, x, Source{Type: s.Damage("minecraft:lava").Type}) {
+// shulkerBulletMelts is the end of a bullet in lava or fire. It is a melts hook.
+func shulkerBulletMelts(s *Entities, e *entity.Entity, x *Projectile, damage key.Key) {
+	if shulkerBulletBreaks(s, e, x, Source{Type: s.Damage(damage).Type}) && damage == inLava {
 		s.play(e, "minecraft:entity.generic.burn", 0.4, 2+s.rand.Float32()*0.4, true)
 	}
 }

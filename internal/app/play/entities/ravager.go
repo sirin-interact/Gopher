@@ -68,6 +68,12 @@ func (x *Ravager) save(s *Entities, c *nbt.Compound) {
 	c.Put("RoarTick", x.Roar)
 }
 
+func (x *Ravager) rereads(s *Entities, fresh nature) {
+	x.Raider.rereads(s, fresh)
+	f := fresh.(*Ravager)
+	x.Bite, x.Stun, x.Roar = f.Bite, f.Stun, f.Roar
+}
+
 func ravagerSpecies(x *illagerKit) *species {
 	hunts := raiderHunts(3)
 	hunts[0] = raiderStrikesBack(2, true)
@@ -75,7 +81,7 @@ func ravagerSpecies(x *illagerKit) *species {
 		hunts[i] = onlyWhen(ravagerSees, hunts[i])
 	}
 	k := monster("ravager", hunts, nil)
-	k.goals = []goal{staysAfloat(0), ravagerFights(4), raiderPatrols(4), stroll(5, 0.4), watches(6, 6), watches(10, 8), glances(10)}
+	k.goals = []goal{staysAfloat(0), ravagerFights(4), raiderPatrols(4), stroll(5, 0.4), watchesAt(6, 8, rareLooks)}
 	breaks := func(s *Entities, e *entity.Entity, m *Mob, _ *deed) { ravagerBreaks(s, e, m, x.plants) }
 	k.raids(func(t *thought) { ravagerActs(t, breaks, x.plants) })
 	k.nature = func() nature { return &Ravager{} }

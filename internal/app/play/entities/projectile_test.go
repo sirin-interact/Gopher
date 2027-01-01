@@ -303,6 +303,8 @@ func TestListenersForbidMore(t *testing.T) {
 	b.hold(p, "snowball", 1)
 	equal(t, "throws", b.ThrowItem(p, false), false)
 	equal(t, "snowballs that are left", p.Inventory.Get(0).Count, 1)
+	left, ok := b.dispense("shoot_projectile", b.stack("arrow", 1))
+	equal(t, "a dispenser, arrows left of two and flying", [3]any{ok, left, len(b.of("arrow"))}, [3]any{true, int32(1), 0})
 	boat := b.launch("oak_boat", 0.5, 64, 3.5)
 	equal(t, "gets in", b.Interact(p, boat, Touch{}), false)
 	e, m := b.put("creeper", 3.5, 64, 0.5)

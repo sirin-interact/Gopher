@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sirin-interact/gopher/internal/platform/filesys"
 	"github.com/sirin-interact/gopher/internal/platform/work"
 )
 
@@ -123,11 +124,18 @@ const (
 func (t tree) copyTo(ctx context.Context, dir string, mode copyMode, done func(bytes int64)) error {
 	folders := map[string]bool{}
 	for _, f := range t {
-		if folder := filepath.Dir(filepath.Join(dir, filepath.FromSlash(f.name))); !folders[folder] {
-			if err := os.MkdirAll(folder, 0o755); err != nil {
-				return err
+		folder := filepath.Dir(filepath.Join(dir, filepath.FromSlash(f.name)))
+		if folders[folder] {
+			continue
+		}
+		if err := os.MkdirAll(folder, 0o755); err != nil {
+			return err
+		}
+		for from := filepath.Dir(f.path); !folders[folder]; folder, from = filepath.Dir(folder), filepath.Dir(from) {
+			filesys.Resemble(folder, from, 0o700)
+			if folders[folder] = true; folder == filepath.Clean(dir) {
+				break
 			}
-			folders[folder] = true
 		}
 	}
 	copyOne := func(f file) error {
@@ -155,10 +163,15 @@ func (f file) copy(to string, mode copyMode) (err error) {
 		return err
 	}
 	defer in.Close()
-	out, err := os.OpenFile(to, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	about, err := in.Stat()
 	if err != nil {
 		return err
 	}
+	out, err := os.OpenFile(to, os.O_WRONLY|os.O_CREATE|os.O_EXCL, about.Mode().Perm()|0o600) // never more, it may hold passwords
+	if err != nil {
+		return err
+	}
+	filesys.Resemble(to, f.path, 0o600)
 	n, err := io.Copy(out, in)
 	if err == nil && n != f.size {
 		err = fmt.Errorf("it has %d bytes instead of %d, so somebody writes to it", n, f.size)

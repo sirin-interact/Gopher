@@ -244,10 +244,12 @@ func bossesOf(w *config.World) encounters.Settings {
 	return encounters.Settings{DragonHeard: w.DragonHeard, WitherHeard: w.WitherHeard, PodiumOnly: !w.RemoteRespawn, NoStrays: w.NoStrayDragons, LooseGuard: w.LooseGuard}
 }
 
-func permissionsOf(c *config.Config) (*cmds.Permissions, error) {
+// permissionsOf reads permissions.yml. What it said before still counts while it cannot be read.
+func permissionsOf(c *config.Config, before *cmds.Permissions) (*cmds.Permissions, error) {
 	list, err := c.Permissions()
 	if err != nil {
-		return nil, err
+		same := *before
+		return &same, fmt.Errorf("%w. Until this is repaired, the permissions stay as they are", err)
 	}
 	words := [...]string{config.Operators: "op", config.NotOperators: "!op", config.Everybody: "true", config.Nobody: "false"}
 	doc := map[string]any{}

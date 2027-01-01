@@ -318,15 +318,13 @@ final class EntityEvents {
 
     private static void spawned(Events.CreatureSpawn e) {
         Entity entity = Live.entities().of(e.info());
-        if (entity instanceof Vehicle vehicle && !(entity instanceof LivingEntity)
-                && EventBridge.hasListener(VehicleCreateEvent.getHandlerList())
-                && !EventBridge.call(e, new VehicleCreateEvent(vehicle))) {
-            return;
-        }
-        EventBridge.call(e, entity instanceof LivingEntity living
-                ? new CreatureSpawnEvent(living, Enums.named(CreatureSpawnEvent.SpawnReason.class, e.reason(),
-                        CreatureSpawnEvent.SpawnReason.DEFAULT))
-                : new EntitySpawnEvent(entity));
+        EventBridge.call(e, switch (entity) {
+            case LivingEntity living -> new CreatureSpawnEvent(living, Enums.named(CreatureSpawnEvent.SpawnReason.class,
+                    e.reason(), CreatureSpawnEvent.SpawnReason.DEFAULT));
+            case Vehicle vehicle -> new VehicleCreateEvent(vehicle); // and no other one, as on Paper
+            case Projectile shot -> new ProjectileLaunchEvent(shot);
+            default -> new EntitySpawnEvent(entity);
+        });
     }
 
     private static void released(Events.SpawnerSpawn e) {
