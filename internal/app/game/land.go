@@ -75,7 +75,7 @@ type land struct {
 	nowhere    bool             // nobody can find a spawn
 }
 
-// beginning is the spawn of a world. Folders of the vanilla server have room for only one, which belongs to the first world.
+// beginning is the spawn of a world. Folders of the vanilla server have room for only one, which belongs to the level.
 type beginning struct {
 	at   geom.BlockPos
 	look geom.Rot
@@ -151,7 +151,7 @@ func (l *land) load(s *levels, g *Game) (err error) {
 	if l.values, err = s.Saved(l.dim, valuesData); err != nil {
 		return err
 	}
-	if l.state() == nil && len(g.lands) > 0 {
+	if l.state() == nil {
 		saved, err := s.Saved(l.dim, spawnData)
 		if err != nil {
 			return err
@@ -626,7 +626,7 @@ func (s scenery) Scene(l *tick.Level, dst []out.Message) []out.Message {
 
 func (g *Game) spawnMessage(l *land) *out.SpawnPoint {
 	if l.own == nil {
-		l = g.main()
+		l = g.spawnLand()
 	}
 	at, look := g.spawnIn(l)
 	return &out.SpawnPoint{World: l.dim.Key, Pos: at, Rot: look}

@@ -2,6 +2,7 @@ package game
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -121,11 +122,19 @@ func (s *levels) Open(ctx context.Context) (*port.LevelInfo, error) {
 	g.atlas.Open(saved)
 	g.templates.open()
 	s.info = info
+	for _, l := range g.lands {
+		if l.dim.Key == s.spawnDimension() {
+			l.begins = nil // what the level says counts
+		}
+	}
 	if g.packs != nil {
 		g.packs.begin()
 	}
 	return info, nil
 }
+
+// spawnDimension is where the level says that players begin, also when that dimension is closed.
+func (s *levels) spawnDimension() key.Key { return cmp.Or(chunks.SpawnDimension(s.info), overworld) }
 
 func generatorOf(settings *nbt.Compound) (kind string, own any) {
 	kind, _ = settings.String("type")
@@ -466,7 +475,9 @@ func (w worlds) Open(ctx context.Context, info *port.LevelInfo) error {
 		return err
 	}
 	g := w.game
-	g.spawn = g.chunks.Ticket(g.main().level, info.Spawn.Chunk(), spawnView, -1)
+	place := g.spawnLand()
+	at, _ := g.spawnIn(place)
+	g.spawn = g.chunks.Ticket(place.level, at.Chunk(), spawnView, -1)
 	for l := range g.all() {
 		g.recallHaven(l)
 	}

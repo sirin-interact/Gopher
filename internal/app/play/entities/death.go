@@ -302,7 +302,14 @@ func (s *Entities) FindSpawn(l *tick.Level, around geom.BlockPos) geom.Vec3 {
 			}
 		}
 	}
-	at := middle(around)
+	return s.SpawnAt(l, around)
+}
+
+// SpawnAt is the place of a player exactly at a block: on top of whatever is in the way there, or on the ground below it.
+func (s *Entities) SpawnAt(l *tick.Level, block geom.BlockPos) geom.Vec3 {
+	r := s.rooms[l.Index]
+	size, _ := s.Types.Size(s.known.player, s.known.standing, false)
+	at := middle(block)
 	free := func(p geom.Vec3) bool { return r.space.Free(size.At(p), entity.Stance{}) && !s.wetAt(l.Blocks, p) }
 	top := float64(l.Dim.MinY + l.Dim.Height())
 	for !free(at) && at.Y < top {
