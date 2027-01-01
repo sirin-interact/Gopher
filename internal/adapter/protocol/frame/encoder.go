@@ -59,6 +59,20 @@ func (e *Encoder) Append(dst, packet []byte, threshold int) ([]byte, error) {
 
 // A worker owns its deflater. Other writers borrow one only on a miss.
 func (c *compressedFrames) append(dst, packet []byte, d *deflater, pool *sync.Pool) ([]byte, error) {
+	if c.ids != nil {
+		if table := c.ids.table.Load(); table != nil {
+			id := PacketID(packet) // dst may overwrite the packet
+			b, err := c.encode(dst, packet, d, pool)
+			if err == nil {
+				table.remember(b[len(dst):], id, len(packet))
+			}
+			return b, err
+		}
+	}
+	return c.encode(dst, packet, d, pool)
+}
+
+func (c *compressedFrames) encode(dst, packet []byte, d *deflater, pool *sync.Pool) ([]byte, error) {
 	hit, slot := c.lookup(packet)
 	if hit != nil {
 		return append(dst, hit...), nil

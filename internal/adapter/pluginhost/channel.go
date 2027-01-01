@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/sirin-interact/gopher/internal/adapter/pluginhost/ring"
@@ -28,6 +29,8 @@ type channel struct {
 	out     *ring.Producer
 	backlog []ring.Record // fragments that did not fit
 	bytes   int
+	issued  uint64        // complete messages, never fragments
+	queued  *atomic.Int64 // aggregate overflow across packet lanes, nil for other channels
 	dead    error
 	still   standstill
 }
@@ -80,14 +83,21 @@ func (c *channel) receive(rec ring.Record, handle func(ring.Record, func()) erro
 		return handle(rec, c.release)
 	}
 	done, err := c.parts.add(rec)
-	c.free()
 	if err != nil {
+		c.free()
 		return c.s.lose(violation("%w", err))
 	}
 	if !done {
+		c.free()
 		return nil
 	}
-	return handle(ring.Record{Header: c.parts.head, Payload: c.parts.body}, nil)
+	if c.queued == nil {
+		c.free()
+		return handle(ring.Record{Header: c.parts.head, Payload: c.parts.body}, nil)
+	}
+	// Keep the final fragment visible until the reply has actually been
+	// handled, just like an unfragmented record (see Region.PacketBusy).
+	return handle(ring.Record{Header: c.parts.head, Payload: c.parts.body}, c.release)
 }
 
 // send never blocks. What does not fit into the ring waits in the backlog. It returns false when the host is gone.
@@ -110,6 +120,10 @@ func (c *channel) send(h ring.Header, body []byte) bool {
 			break
 		}
 	}
+	if err == nil && c.queued != nil {
+		c.issued++
+		c.out.Issue(c.issued)
+	}
 	c.push(err)
 	return true
 }
@@ -126,11 +140,26 @@ func (c *channel) put(h ring.Header, part []byte) error {
 			return nil
 		}
 	}
-	if c.bytes += len(part) + ring.HeaderSize; c.bytes > maxBacklog {
+	n := len(part) + ring.HeaderSize
+	c.bytes += n
+	total := int64(c.bytes)
+	if c.queued != nil {
+		total = c.queued.Add(int64(n))
+	}
+	if total > maxBacklog {
+		c.unqueue(n)
 		return fmt.Errorf("more than %d bytes are waiting", maxBacklog)
 	}
 	c.backlog = append(c.backlog, ring.Record{Header: h, Payload: append([]byte{}, part...)})
 	return nil
+}
+
+// Uncontended writes to a ring never touch this shared counter.
+func (c *channel) unqueue(n int) {
+	c.bytes -= n
+	if c.queued != nil && n != 0 {
+		c.queued.Add(-int64(n))
+	}
 }
 
 // push publishes the ring and refills it from the backlog. Called with mu held, which it releases.
@@ -144,7 +173,7 @@ func (c *channel) push(err error) {
 				break
 			}
 			copy(dst, f.Payload)
-			c.bytes -= len(f.Payload) + ring.HeaderSize
+			c.unqueue(len(f.Payload) + ring.HeaderSize)
 			c.backlog[0] = ring.Record{}
 			if c.backlog = c.backlog[1:]; len(c.backlog) == 0 {
 				c.backlog = nil
@@ -206,6 +235,7 @@ func (c *channel) abort(err error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.dead == nil {
+		c.unqueue(c.bytes)
 		c.dead, c.backlog = err, nil
 	}
 }

@@ -244,7 +244,8 @@ public final class Relinker {
     /** The class as it can be linked today. Most classes are returned untouched. */
     public byte[] process(String path, byte[] original) {
         byte[] classFile = translated(path, original);
-        if (!report.adapted().contains(path)) {
+        boolean filters = ListenerHooks.registry(path);
+        if (!filters && !report.adapted().contains(path)) {
             return classFile;
         }
         try {
@@ -275,6 +276,9 @@ public final class Relinker {
                     type.with(element);
                 }
             });
+            if (filters) {
+                rewritten = ListenerHooks.observe(writer(), rewritten);
+            }
             return report.formerEnumSets() && !keepsSets ? ConstantPool.renameType(rewritten, ENUM_SET, FORMER_SET) : rewritten;
         } catch (RuntimeException e) {
             logger.log(Level.WARNING, "Cannot adapt " + path + " to this API, using it as it is", e);

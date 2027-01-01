@@ -79,22 +79,45 @@ public final class TestRegion {
     }
 
     /** The packets of players, with the end from which the core sends them. */
-    public static final class Wire {
+    public static final class Wire implements AutoCloseable {
         public final PacketPort port;
-        private final Region region = create();
+        private final Region region;
+        private final Doorbell[] bells;
         private final FakeCore.Side core;
 
-        private Wire() throws IOException {
-            Doorbell[] bells = FakeCore.pair();
-            port = new PacketPort(region, bells[0]);
-            core = new FakeCore.Side(region, Layout.PACKET_CHANNEL, bells[1]);
+        public Wire(Region region, int lane) throws IOException {
+            this.region = region;
+            bells = FakeCore.pair();
+            port = new PacketPort(region, bells[0], Layout.PACKET_CHANNEL + lane);
+            core = new FakeCore.Side(region, Layout.PACKET_CHANNEL + lane, bells[1]);
+        }
+
+        @Override
+        public void close() throws IOException {
+            for (Doorbell bell : bells) {
+                bell.close();
+            }
         }
 
         /** Sends a record of one byte for a connection, as the core does. */
         public void send(int method, int connection, int content) throws IOException {
+            announce();
+            publish(method, connection, content);
+        }
+
+        public void announce() {
+            core.announce();
+        }
+
+        public void publish(int method, int connection, int content) throws IOException {
             Out out = new Out();
             out.u8(content);
-            core.write(Layout.ONEWAY, method, connection, out);
+            core.publish(Layout.ONEWAY, method, connection, out);
+        }
+
+        public int tasks(int thread) {
+            long entry = Layout.OFF_THREADS + (long) thread * Layout.THREAD_STRIDE;
+            return (int) Region.INTS.getVolatile(region.memory, entry + Layout.THREAD_TASKS);
         }
 
         /** How many records a thread for the packets of players has got and not finished, as the core sees it. */
@@ -106,7 +129,7 @@ public final class TestRegion {
     }
 
     public static Wire wire() throws IOException {
-        return new Wire();
+        return new Wire(create(), 0);
     }
 
     /** Counts a change of a section, as the core does with every block. */

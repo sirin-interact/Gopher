@@ -162,6 +162,8 @@ func measure(e *tick.Engine, logger log.Logger) (report func()) {
 		w.report()
 		grants, echoes, payload := rawpipe.ChunkCounts()
 		logger.Infof("Chunk grants %d, echoes %d, echo bytes %d", grants, echoes, payload)
+		incoming, outgoing, indexed, tickets, unchanged := rawpipe.PacketCounts()
+		logger.Infof("Packet bypass in %d, out %d, unopened %d, frames %d, unchanged %d", incoming, outgoing, indexed, tickets, unchanged)
 	}
 }
 

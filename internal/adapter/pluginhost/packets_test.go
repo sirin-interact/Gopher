@@ -3,6 +3,7 @@ package pluginhost
 import (
 	"bytes"
 	"errors"
+	"net"
 	"sync"
 	"testing"
 	"time"
@@ -24,8 +25,10 @@ type pipe struct {
 	once     sync.Once
 }
 
-func (p *pipe) Attach(send func(uint16, uint32, []byte) bool) { p.attached <- send }
-func (p *pipe) Detach()                                       { p.once.Do(func() { close(p.detached) }) }
+func (p *pipe) AttachPackets(_ *ring.Region, send ...func(uint16, uint32, []byte) bool) {
+	p.attached <- send[0]
+}
+func (p *pipe) Detach() { p.once.Do(func() { close(p.detached) }) }
 
 func (p *pipe) Receive(method uint16, connection uint32, body []byte) error {
 	if method == 99 {
@@ -40,7 +43,7 @@ func packetPair(t *testing.T) (*Host, *puppet, *pipe, func(uint16, uint32, []byt
 	h, host, _ := pair(t, nil)
 	p := &pipe{attached: make(chan func(uint16, uint32, []byte) bool, 1), received: make(chan packetRecord, 1024), detached: make(chan struct{})}
 	s := h.current.Load()
-	s.openPackets(s.doors[ring.PacketChannel], p)
+	s.openPackets([]net.Conn{s.doors[ring.PacketChannel]}, p)
 	return h, host, p, <-p.attached
 }
 

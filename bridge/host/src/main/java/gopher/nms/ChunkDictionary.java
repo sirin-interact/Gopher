@@ -3,6 +3,8 @@ package gopher.nms;
 import gopher.gen.Layout;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.ByteBufAllocator;
+import io.netty.buffer.ByteBufUtil;
+import io.netty.buffer.Unpooled;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.Arrays;
@@ -59,14 +61,14 @@ final class ChunkDictionary {
         private final byte[] original;
         private final long ticket;
 
-        private Offer(byte[] original, long ticket) {
+        Offer(byte[] original, long ticket) {
             this.original = original;
             this.ticket = ticket;
         }
 
         /** Plugins can retain, slice or change this buffer in place. */
-        ByteBuf copy(ByteBufAllocator allocator) {
-            return allocator.heapBuffer(original.length).writeBytes(original);
+        ByteBuf view(ByteBufAllocator allocator) {
+            return new SharedPacket(allocator, original);
         }
 
         /** Compare the final readable bytes, even if a handler returned the same object. */
@@ -74,11 +76,21 @@ final class ChunkDictionary {
             if (output.readableBytes() != original.length) {
                 return false;
             }
-            if (output.hasArray()) {
+            if (output instanceof SharedPacket packet && packet.shares(original)) {
+                return true;
+            }
+            if (output.hasArray() && output.unwrap() == null && !(output instanceof SharedPacket)) {
                 int from = output.arrayOffset() + output.readerIndex();
                 return Arrays.equals(original, 0, original.length, output.array(), from, from + original.length);
             }
-            return output.nioBufferCount() == 1 && output.nioBuffer().equals(ByteBuffer.wrap(original));
+            // A slice or duplicate may share a still-private dictionary
+            // view. Accessing its array or NIO buffer would force a copy.
+            ByteBuf expected = Unpooled.wrappedBuffer(original);
+            try {
+                return ByteBufUtil.equals(expected, output);
+            } finally {
+                expected.release();
+            }
         }
 
         ByteBuffer echo() {

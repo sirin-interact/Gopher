@@ -8,7 +8,7 @@ import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
 
-/** The channel for packets of players. One thread receives, any thread may send. It is opened when a plugin needs it. */
+/** One reader and its packet worker own a pair of rings. Only that worker writes here. */
 public final class PacketPort {
     private static final int INTERACTIVE_BATCH = 16;
     private static final int BYTE_BUDGET = 256 << 10;
@@ -23,14 +23,23 @@ public final class PacketPort {
     private final Ring up;
     private final Doorbell doorbell;
     private final int fragment;
+    private long messages;
     private final AtomicBoolean asleep = new AtomicBoolean();
 
     PacketPort(Region region, Doorbell doorbell) {
+        this(region, doorbell, Layout.PACKET_CHANNEL);
+    }
+
+    PacketPort(Region region, Doorbell doorbell, int channel) {
         this.region = region;
         this.doorbell = doorbell;
-        down = region.ring(Layout.PACKET_CHANNEL, false);
-        up = region.ring(Layout.PACKET_CHANNEL, true);
-        fragment = region.fragmentSize(Layout.PACKET_CHANNEL);
+        down = region.ring(channel, false);
+        up = region.ring(channel, true);
+        fragment = region.fragmentSize(channel);
+    }
+
+    void close() throws IOException {
+        doorbell.close();
     }
 
     /** Sends one record. The reader does not wait for others, so the wait for room is short. */
@@ -38,8 +47,8 @@ public final class PacketPort {
         send(method, connection, MemorySegment.ofBuffer(body));
     }
 
-    /** Copies the readable range before returning. The caller may then reuse the source. */
-    public synchronized void send(int method, int connection, MemorySegment source) throws IOException {
+    /** Worker only. Copy before returning. No other worker waits for space on this ring. */
+    public void send(int method, int connection, MemorySegment source) throws IOException {
         long size = source.byteSize();
         long from = 0;
         do {
@@ -75,14 +84,19 @@ public final class PacketPort {
             long header = region.memory.get(Region.LONG, record);
             int length = (int) header;
             int method = (int) (header >>> 48);
-            if (method != Layout.PACKET_OUT && method != Layout.PACKET_DEFINE && method != Layout.PACKET_CHUNK) {
+            if (method != Layout.PACKET_OUT && method != Layout.PACKET_FRAME
+                    && method != Layout.PACKET_DEFINE && method != Layout.PACKET_CHUNK) {
                 limit = Math.min(limit, INTERACTIVE_BATCH);
             }
             int connection = (int) region.memory.get(Region.LONG, record + 8);
             ByteBuffer body = region.memory.asSlice(record + Layout.HEADER, length).asByteBuffer();
+            boolean more = (header >>> 40 & Layout.MORE) != 0;
             try {
-                receiver.record(method, connection, body, (header >>> 40 & Layout.MORE) != 0);
+                receiver.record(method, connection, body, more);
             } finally {
+                if (!more) {
+                    messages++;
+                }
                 if (down.release(length)) {
                     doorbell.ring();
                 }
@@ -91,14 +105,15 @@ public final class PacketPort {
         return count;
     }
 
-    /** How far the core has written. Any thread may ask. */
+    /** Whole messages accepted by the core, including ones not yet in
+     * the ring. The worker's server-thread barriers must include them. */
     public long sent() {
-        return down.written();
+        return down.issued();
     }
 
     /** How much of that the receiving thread has handed over, which is where the present record begins. Only that thread may ask. */
     public long received() {
-        return down.read();
+        return messages;
     }
 
     /** Tells the core how many records one of the threads for the players has got, so that it notices when the thread hangs. */
@@ -109,6 +124,31 @@ public final class PacketPort {
     /** Tells the core how many of them the thread is done with. */
     public void done(int thread, int count) {
         Region.INTS.setOpaque(region.memory, place(thread) + Layout.THREAD_DONE, count);
+    }
+
+    /** External work may inject a packet before the next record of the core. */
+    public void tasks(int thread, int delta) {
+        Region.INTS.getAndAdd(region.memory, place(thread) + Layout.THREAD_TASKS, delta);
+    }
+
+    public long epoch() {
+        return (long) Region.LONGS.getVolatile(region.memory, (long) Layout.OFF_PACKET_EPOCH);
+    }
+
+    public void invalidateAll() {
+        Region.LONGS.getAndAdd(region.memory, (long) Layout.OFF_PACKET_EPOCH, 1L);
+    }
+
+    private static long pipelineSlot(int connection) {
+        return Layout.OFF_PIPELINES + Integer.toUnsignedLong(connection) % Layout.PLAYER_SLOTS * Long.BYTES;
+    }
+
+    public long pipeline(int connection) {
+        return (long) Region.LONGS.getVolatile(region.memory, pipelineSlot(connection));
+    }
+
+    public void invalidate(int connection) {
+        Region.LONGS.getAndAdd(region.memory, pipelineSlot(connection), 1L);
     }
 
     private static long place(int thread) {

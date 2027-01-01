@@ -220,7 +220,7 @@ public final class Internals {
             Connections connections = new Connections(protocols, objects, logger);
             Hollow.warmUp();
             InetSocketAddress place = address.join();
-            objects.connect(connections, connections.listen(region.openPackets(), place));
+            objects.connect(connections, connections.listen(region.openPackets(PacketCrew.sizeForHost()), place));
             Live.schedulers().waiting(connections::turn);
             logger.info(String.format("Prepared server internals for plugins in %.1f s", (System.nanoTime() - begin) / 1e9));
             Lent.lender(new Loans());

@@ -116,6 +116,11 @@ final class Ring {
         return takeFlag(writerWaits);
     }
 
+    /** Packet lane only. Includes complete messages still in the producer backlog. */
+    long issued() {
+        return (long) Region.LONGS.getVolatile(memory, tail - Layout.CTL_TAIL + Layout.CTL_ISSUED);
+    }
+
     /** How far the writer has come. Any thread may ask. */
     long written() {
         return (long) Region.LONGS.getVolatile(memory, tail);

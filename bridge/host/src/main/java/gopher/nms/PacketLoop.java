@@ -109,6 +109,10 @@ final class PacketLoop extends SingleThreadEventLoop {
         port.given(thread, given);
     }
 
+    void tasks(int thread, int delta) {
+        port.tasks(thread, delta);
+    }
+
     void reportDone(int thread, int done) {
         port.done(thread, done);
     }

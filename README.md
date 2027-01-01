@@ -108,13 +108,13 @@ A connection normally gets one write per tick. The tick does not wait for it: a 
   <img src=".github/assets/event-light.svg" alt="A block break travels to a plugin and back: the server checks a bit, writes a record into the ring, the JVM runs the handlers, blocks are read from the memory of the worlds, other calls go back through the ring, and the answer holds only what the plugins have changed.">
 </picture>
 
-Both processes map the same 15 MiB of memory. It holds three pairs of ring buffers, one ring for each direction:
+Both processes map a control area and 23 MiB of ring buffers. Each channel has one ring for each direction.
 
 | Channel | Size | Used by |
 |---|---|---|
 | main | 1 MiB each way | the tick goroutine and the server thread of the JVM, without any lock |
 | async | 1 MiB down, 4 MiB up | all other threads of plugins, chat, server list pings |
-| packets | 4 MiB each way | packets that plugins read or change, untouched unless a plugin uses server internals |
+| packets | 1 MiB each way per worker, up to eight pairs | packets that plugins read or change. Unused workers leave their rings untouched |
 
 On the main channel the side that waits first spins, usually for up to 200 µs, and then sleeps. Only a sleeping side is woken through the kernel, with one byte over a socket. While both sides are awake, an event there and back takes 0.2 to 0.4 µs and a call into the server 0.2 µs, measured on the machine above without Bukkit on top.
 
@@ -126,7 +126,8 @@ The calls and events of the bridge, more than 500 together, are declared in [`br
 - **Repeated questions stay in the JVM.** A section that a plugin reads a lot is copied. Counters in shared memory go up with every change, and a read compares them before it uses the copy, which takes a few nanoseconds. On Windows, where the JVM cannot map the worlds, it gets such a copy from the server at the second read in a tick. The inventory of a player and the list of players in a world work the same way. The world and the ping of each player lie in shared memory themselves, and what a plugin has read about a mob counts until something can have changed.
 - **The API comes from Paper.** Plugins link against the `paper-api` jar of your Minecraft version. The classes that connect its interfaces to our code are written as bytecode when they are first used, with the class file API of the JDK. That is how one plugin host serves five versions of the API. The log names methods and events that a plugin uses and Gopher does not have.
 - **Old plugins are adapted while they load.** Every jar is compared with the API, and calls that no longer fit are rewritten. Plugins from before 1.13 can go on using the old material names. On 1.21.11, plugins built against the names of Spigot are translated as on Paper; the names come from the server jar that Paper left in `versions`, or that you put into `.gopher/names`.
-- **Server internals exist when they are asked for.** ProtocolLib, ViaVersion or TAB reach for `net.minecraft`. If a jar needs that, the classes of Mojang's server jar on your machine are loaded, and what Paper adds to them is patched in. The server object that plugins find never ran; it holds what they usually read there, filled in from the Go side. A player's packets pass through the JVM only if a plugin has hooked into that connection, or into all of them. Up to eight threads run these hooks, and each player stays on one of them, so a hook that hangs holds up only the players on its thread.
+- **Server internals exist when they are asked for.** ProtocolLib, ViaVersion or TAB reach for `net.minecraft`. If a jar needs that, the classes of Mojang's server jar on your machine are loaded, and what Paper adds to them is patched in. The server object that plugins find never ran; it holds what they usually read there, filled in from the Go side. Each player stays on one packet worker with its own pair of rings. Up to eight workers can run hooks independently.
+- **Packet hooks keep their order.** In play, the host reports which packet IDs it needs in each direction. Gopher sends the whole stream through handlers whose scope it cannot determine. Other packets can go straight to their destination once earlier plugin writes have passed. Unchanged outputs can reuse their compressed frames, and each plugin gets a writable view of shared chunk data that copies the bytes only when it needs private storage.
 
 ### Storage
 

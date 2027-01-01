@@ -26,11 +26,26 @@ final class PlayerChannel extends AbstractChannel {
         void gone();
     }
 
-    private final ChannelConfig config = new DefaultChannelConfig(this);
+    private final ChannelConfig config = new DefaultChannelConfig(this) {
+        @Override
+        public ChannelConfig setAutoRead(boolean enabled) {
+            if (isAutoRead() == enabled) {
+                return this;
+            }
+            onChanging.run();
+            try {
+                return super.setAutoRead(enabled);
+            } finally {
+                onChange.run();
+            }
+        }
+    };
     private final SocketAddress local;
     private final SocketAddress remote;
     private final Wire wire;
-    private final ChannelPipeline watched = WatchedPipeline.of(super.pipeline(), () -> this.onChange.run());
+    private final ChannelPipeline watched = WatchedPipeline.of(super.pipeline(),
+            () -> this.onChanging.run(), () -> this.onChange.run());
+    private volatile Runnable onChanging = () -> {};
     private volatile Runnable onChange = () -> {};
     private volatile boolean open = true;
 
@@ -47,7 +62,12 @@ final class PlayerChannel extends AbstractChannel {
 
     /** Runs after every change of the pipeline. */
     void onPipelineChange(Runnable action) {
-        onChange = action;
+        onPipelineChange(() -> {}, action);
+    }
+
+    void onPipelineChange(Runnable before, Runnable after) {
+        onChanging = before;
+        onChange = after;
     }
 
     @Override

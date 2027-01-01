@@ -89,7 +89,7 @@ func TestBehindWithTheServer(t *testing.T) {
 func TestOthersGoOn(t *testing.T) {
 	h := newHub(t)
 	attach(t, h, true)
-	next := *h.send.Load()
+	next := h.send.Load().tell
 	h.Attach(func(method uint16, connection uint32, body []byte) bool {
 		return connection == 1 && method != ring.PacketOpen || next(method, connection, body)
 	})

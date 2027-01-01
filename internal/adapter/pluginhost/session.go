@@ -63,7 +63,7 @@ type session struct {
 	main    *mainline
 	async   *async
 	lobby   *lobby
-	packets atomic.Pointer[channel] // nil until plugins ask for packets
+	packets atomic.Pointer[packetLanes] // nil until plugins ask for packets
 	crew    crew
 
 	turn     atomic.Uint32 // id of the outermost call, 0 while the server thread of the host is idle
@@ -200,7 +200,7 @@ func (s *session) close() {
 		s.lobby.close()
 	}
 	if c := s.packets.Load(); c != nil {
-		c.door.Close()
+		c.close()
 	}
 	s.tasks.Wait()
 }
