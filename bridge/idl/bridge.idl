@@ -367,7 +367,7 @@ op 346 recipe.add(key str, recipe nbt) main T2;
 op 347 recipe.remove(key str) main T2;
 // Adds a brewing recipe with input, ingredient and result, or removes it when there is nothing. An empty key removes those of all plugins.
 op 783 recipe.mix(key str, mix opt<nbt>) main T2;
-// What a grid of 4 or 9 places makes, row by row. The recipe is empty when it is nothing.
+// What a grid of 4 or 9 places makes, row by row, or a smithing table of a template, a base and an addition. The recipe is empty when it is nothing.
 struct Crafted { recipe str; result item; }
 op 784 recipe.craft(grid list<item>) -> Crafted sync T2;
 op 348 player.setStat(p player, kind str, key str, v i32) sync T2;

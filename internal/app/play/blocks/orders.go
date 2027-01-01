@@ -36,12 +36,12 @@ func (b *Blocks) Order(l *tick.Level, at geom.BlockPos, what string, v *nbt.Comp
 		}
 		id, _ := v.Int32("by")
 		return x.ring(at, s, side, l.Ents.ByID(entity.ID(id))), true
-	case "swings":
+	case "swings": // for how many ticks, or -1
 		began, rang := x.rung[at]
-		if !rang {
-			return int64(0), class == "BellBlock"
+		if since := x.world.Time - began; rang && since < bellSwings {
+			return since, class == "BellBlock"
 		}
-		return max(began+bellSwings-x.world.Time, 0), class == "BellBlock"
+		return int64(-1), class == "BellBlock"
 	case "dispense":
 		if d := x.storageAt(at); class != "DispenserBlock" || d == nil || d.Inventory == nil || isEmpty(d.Inventory) {
 			return false, class == "DispenserBlock"

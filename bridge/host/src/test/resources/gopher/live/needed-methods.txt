@@ -617,6 +617,8 @@ org/bukkit/inventory/EntityEquipment.setItemInOffHand(Lorg/bukkit/inventory/Item
 org/bukkit/inventory/EntityEquipment.setItemInOffHandDropChance(F)V
 org/bukkit/inventory/EntityEquipment.setLeggings(Lorg/bukkit/inventory/ItemStack;)V
 org/bukkit/inventory/EntityEquipment.setLeggingsDropChance(F)V
+org/bukkit/inventory/FurnaceInventory.canSmelt(Lorg/bukkit/inventory/ItemStack;)Z
+org/bukkit/inventory/FurnaceInventory.isFuel(Lorg/bukkit/inventory/ItemStack;)Z
 org/bukkit/inventory/Inventory.addItem([Lorg/bukkit/inventory/ItemStack;)Ljava/util/HashMap;
 org/bukkit/inventory/Inventory.clear()V
 org/bukkit/inventory/Inventory.clear(I)V
@@ -681,6 +683,7 @@ org/bukkit/inventory/PlayerInventory.setItemInHand(Lorg/bukkit/inventory/ItemSta
 org/bukkit/inventory/PlayerInventory.setItemInMainHand(Lorg/bukkit/inventory/ItemStack;)V
 org/bukkit/inventory/PlayerInventory.setItemInOffHand(Lorg/bukkit/inventory/ItemStack;)V
 org/bukkit/inventory/PlayerInventory.setLeggings(Lorg/bukkit/inventory/ItemStack;)V
+org/bukkit/inventory/SmithingInventory.getRecipe()Lorg/bukkit/inventory/Recipe;
 org/bukkit/loot/LootTable.fillInventory(Lorg/bukkit/inventory/Inventory;Lorg/bukkit/loot/LootContext;)V
 org/bukkit/loot/LootTable.populateLoot(Lorg/bukkit/loot/LootContext;)Ljava/util/Collection;
 org/bukkit/metadata/Metadatable.getMetadata(Ljava/lang/String;)Ljava/util/List;
