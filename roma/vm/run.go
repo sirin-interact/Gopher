@@ -578,6 +578,9 @@ func (t *Thread) compiled(shape string, slot, locals, sp uint32) {
 	top := t.top32()
 	old := *top
 	*top = start
+	first := (*uint32)(t.VM.at(t.tp + tpFirst))
+	before := *first
+	*first = start
 	n := len(t.frames)
 	t.frames = append(t.frames, Frame{Locals: start, SP: start})
 	t.nest++
@@ -587,7 +590,7 @@ func (t *Thread) compiled(shape string, slot, locals, sp uint32) {
 	}
 	t.nest--
 	t.frames = t.frames[:n]
-	*top = old
+	*top, *first = old, before
 	if t.enterers == nil {
 		t.enterers = map[string][]api.Function{}
 	}
@@ -639,4 +642,28 @@ func (vm *VM) Counts() map[string]int {
 	vm.jit.mu.Lock()
 	defer vm.jit.mu.Unlock()
 	return maps.Clone(vm.jit.counts)
+}
+
+// Sample calls f with the compiled method that each thread runs at this moment. It looks without stopping them, so that now and then an
+// answer is wrong.
+func (vm *VM) Sample(f func(name string)) {
+	for _, t := range *vm.running.Load() {
+		if t == nil || t.state.Load() == away {
+			continue
+		}
+		first, end := atomic.LoadUint32((*uint32)(vm.at(t.tp+tpFirst))), atomic.LoadUint32(t.top32())
+		name := "(interpreter and VM)"
+		if first != 0 {
+			for a, n := first, 0; a < end && n < 10000; n++ {
+				id, size := *(*uint32)(vm.at(a)), *(*uint32)(vm.at(a + 4))
+				if l := *vm.methods.Load(); size == 0 || size > 1<<20 || int(id) >= len(l) || l[id] == nil {
+					break
+				} else {
+					name = l[id].String()
+				}
+				a += size
+			}
+		}
+		f(name)
+	}
 }

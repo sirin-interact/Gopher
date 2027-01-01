@@ -407,7 +407,8 @@ func (e *emitter) node(n int32) {
 		e.labels = append(e.labels, label{-1, false})
 		var l []uint32
 		for _, h := range e.f.contexts[b.context] {
-			l = append(l, e.depth(e.f.at[e.f.code.Handlers[h].Target], false))
+			k := e.f.at[e.f.code.Handlers[h].Target]
+			l = append(l, e.depth(k, e.nodes[k].number <= b.number))
 		}
 		c.Get(e.t[0])
 		c.Table(l, 0)

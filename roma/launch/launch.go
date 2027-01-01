@@ -19,6 +19,7 @@ import (
 
 // Command is what a command line asks for.
 type Command struct {
+	Profile string // a file for a profile of the VM itself
 	vm.Options
 	Main    string
 	Jar     bool
@@ -107,6 +108,8 @@ func Parse(args []string) (*Command, error) {
 				c.Trace = true
 			case "int":
 				c.Interpret = true
+			case "profile": // where Go spends time, for pprof
+				c.Profile = v
 			case "count":
 				c.Count = true
 			case "cache":
@@ -276,11 +279,19 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	native.Register(m)
+	stop := func() {}
+	if c.Profile != "" {
+		if stop, err = profile(m, c.Profile, stderr); err != nil {
+			fmt.Fprintln(stderr, "Error:", err)
+			return 1
+		}
+	}
 	go func() {
 		code := c.main(m)
 		c.Exit(code)
 	}()
 	code := <-exit
+	stop()
 	if c.Count {
 		n := m.Counts()
 		for i, k := range slices.SortedFunc(maps.Keys(n), func(a, b string) int { return n[b] - n[a] }) {

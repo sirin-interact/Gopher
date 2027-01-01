@@ -9,6 +9,7 @@ const (
 	tpNumber  = 16
 	tpCaught  = 20 // the exception for a handler that begins
 	tpObject  = 24 // the java.lang.Thread
+	tpFirst   = 28 // where the latest run of compiled frames begins, 0 while none runs
 	tpCache   = 64 // heap.Cache
 
 	tpSize = 1024
