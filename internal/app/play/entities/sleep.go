@@ -14,6 +14,7 @@ const (
 	lurksSide   = 8.0
 	lurksUp     = 5.0
 	pillow      = 0.6875 // height of a sleeper above its bed
+	squeezed    = 1.1    // the same of somebody who finds no room to get up
 	DeeplyAfter = 100    // ticks until a sleeper counts for the end of the night
 )
 
@@ -121,8 +122,8 @@ func (s *Entities) WakeUp(p *Player) {
 	r := s.roomOf(p.Entity)
 	at, rot, ok := s.BesideBed(r.Index, bed, p.Body.Rot.Yaw)
 	if !ok {
-		at, rot = middle(bed.Head), p.Body.Rot
-		at.Y += pillow
+		at, rot = middle(bed.Head), geom.Rot{Yaw: -90}
+		at.Y += squeezed
 	}
 	edit(p.Entity, func(b *entity.Body) { b.Pos, b.Vel, b.Rot = at, geom.Vec3{}, rot })
 	r.ents.Moved(p.Entity)

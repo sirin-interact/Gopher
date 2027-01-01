@@ -57,6 +57,20 @@ func TestPlacesAroundBeds(t *testing.T) {
 	}
 }
 
+// TestGettingUpWithoutRoom: without any room one is above the head of the bed, in whatever is there, and looks the same way however the bed lies.
+func TestGettingUpWithoutRoom(t *testing.T) {
+	head := geom.BlockPos{X: 8, Y: 70, Z: 8}
+	for way, foot := range map[geom.Face]geom.BlockPos{geom.East: {X: 7, Y: 70, Z: 8}, geom.South: {X: 8, Y: 70, Z: 7}} {
+		b := newLab(t, nil)
+		p, _ := b.join("Anna", 8.5, 70, 8.5)
+		equal(t, "goes to bed", b.GoToBed(p, Bed{Head: head, Foot: foot, Way: way}, Sleeps), Sleeps)
+		b.place(3, 66, 3, 13, 74, 13, "stone")
+		b.WakeUp(p)
+		equal(t, "place", p.Body.Pos, geom.Vec3{X: 8.5, Y: 71.1, Z: 8.5})
+		equal(t, "turn", p.Body.Rot, geom.Rot{Yaw: -90})
+	}
+}
+
 // TestForcedPlacesNeedRoom: a place without a bed is no good any more once a block is in it.
 func TestForcedPlacesNeedRoom(t *testing.T) {
 	b := newLab(t, nil)

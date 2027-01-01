@@ -604,7 +604,7 @@ func (g *Game) revive(p *person, had bool) {
 	to, ok, lost := g.home(p.body)
 	back := g.entities.Respawn
 	if ok {
-		if _, anchored := g.blocks.AnchorAt(to.Level, p.body.Home.Pos); anchored {
+		if _, anchored := g.blocks.AnchorAt(to.Level, p.body.Home.Pos); anchored && !p.body.Home.Forced {
 			g.blocks.SpendAnchor(to.Level, p.body.Home.Pos)
 		}
 	} else {
