@@ -127,6 +127,132 @@ func TestWrongLaneStopsAllSenders(t *testing.T) {
 	}
 }
 
+// echoing checks what comes back for its connections and answers some of it from the goroutine that reads.
+type echoing struct {
+	send  []func(uint16, uint32, []byte) bool
+	ready chan struct{}
+	seen  [3 * ring.Threads]atomic.Int64
+	fail  func(format string, args ...any)
+}
+
+func (e *echoing) AttachPackets(_ *ring.Region, send ...func(uint16, uint32, []byte) bool) {
+	e.send = send
+	close(e.ready)
+}
+func (e *echoing) Detach() {}
+
+func (e *echoing) Receive(method uint16, id uint32, body []byte) error {
+	if method == ring.PacketMark {
+		return nil
+	}
+	n := e.seen[id].Load()
+	if !bytes.Equal(body, numbered(id, n)) {
+		e.fail("packet %d of connection %d is damaged or in the wrong place", n, id)
+	}
+	if n%16 == 0 {
+		e.send[ring.PacketLane(id, len(e.send))](ring.PacketMark, id, []byte{1})
+	}
+	e.seen[id].Add(1)
+	return nil
+}
+
+// numbered is a packet whose size and bytes follow from its number. A few are larger than a fragment.
+func numbered(id uint32, n int64) []byte {
+	size := 8 + int(n*7919+int64(id)*31)%3000
+	if n%8 == 3 {
+		size += 5 * ring.Fragment / 2
+	}
+	body := bytes.Repeat([]byte{byte(n), byte(id), byte(n >> 8)}, size/3+1)[:size]
+	return body
+}
+
+// TestPacketLanesFullBothWays: the worker of the host reads nothing while its own ring is full. The core must go on reading then.
+func TestPacketLanesFullBothWays(t *testing.T) {
+	const packets = 1200
+	h, host, _ := pair(t, nil)
+	s := h.current.Load()
+	e := &echoing{ready: make(chan struct{}), fail: t.Errorf}
+	s.openPackets(s.doors[ring.PacketChannel:], e)
+	<-e.ready
+	lanes := *s.packets.Load()
+	var hosts, senders sync.WaitGroup
+	for lane := ring.PacketChannel; lane < ring.Channels; lane++ {
+		hosts.Go(func() {
+			in, out := host.down[lane], host.up[lane]
+			wait := func() bool { runtime.Gosched(); return h.Err() == nil }
+			for left := 3 * packets; left > 0; {
+				rec, ok, err := in.Next()
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				if !ok {
+					if !wait() {
+						return
+					}
+					continue
+				}
+				for {
+					to, ok, err := out.Reserve(rec.Header, len(rec.Payload))
+					if err != nil {
+						t.Error(err)
+						return
+					}
+					if ok {
+						copy(to, rec.Payload)
+						break
+					}
+					if !wait() {
+						return
+					}
+				}
+				if rec.Method == ring.PacketOut && rec.Flags&ring.More == 0 {
+					left--
+				}
+				if in.Release() {
+					host.doors[lane].Write(bell)
+				}
+				if out.Publish() {
+					host.doors[lane].Write(bell)
+				}
+			}
+		})
+	}
+	var overflowed atomic.Bool
+	for id := range uint32(len(e.seen)) {
+		senders.Go(func() {
+			lane := ring.PacketLane(id, len(lanes))
+			for n := range int64(packets) {
+				for n-e.seen[id].Load() > 200 && h.Err() == nil {
+					runtime.Gosched()
+				}
+				if !e.send[lane](ring.PacketOut, id, numbered(id, n)) {
+					t.Errorf("lane %d is closed: %v", lane, h.Err())
+					return
+				}
+				if lanes[lane].queued.Load() > 0 {
+					overflowed.Store(true)
+				}
+			}
+		})
+	}
+	senders.Wait()
+	hosts.Wait()
+	for id := range e.seen {
+		for end := time.Now().Add(10 * time.Second); e.seen[id].Load() < packets; time.Sleep(time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatalf("connection %d got %d packets back: %v", id, e.seen[id].Load(), h.Err())
+			}
+		}
+	}
+	if !overflowed.Load() {
+		t.Error("the rings were never full")
+	}
+	if n := lanes[0].queued.Load(); n != 0 {
+		t.Errorf("%d bytes of the overflow space are still taken", n)
+	}
+}
+
 // Compare the same eight connections sharing a single sender and split
 // over more lanes. Drain the real rings without a JVM or doorbell sleeps.
 // Bound the number in flight to keep the backlog out of the measurement.
