@@ -286,6 +286,15 @@ func (b *Beings) PlayerNear(l *tick.Level, at geom.Vec3, distance float64) bool 
 	return false
 }
 
+func (b *Beings) PlayerAround(l *tick.Level, x, z, distance float64) bool {
+	for _, p := range b.Ents.Players() {
+		if at := p.Entity.Body.Pos; b.Ents.Level(p.Entity) == l && p.Mode != entities.Spectator && between(geom.Vec3{X: at.X, Z: at.Z}, geom.Vec3{X: x, Z: z}) < distance*distance {
+			return true
+		}
+	}
+	return false
+}
+
 func between(a, b geom.Vec3) float64 {
 	return (a.X-b.X)*(a.X-b.X) + (a.Y-b.Y)*(a.Y-b.Y) + (a.Z-b.Z)*(a.Z-b.Z)
 }
