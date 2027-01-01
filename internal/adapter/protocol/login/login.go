@@ -153,6 +153,15 @@ func (r *Refusal) Error() string {
 func (r *Refusal) Unwrap() error     { return r.Err }
 func (r *Refusal) Reason() text.Text { return r.Message }
 
+// Lost is a connection that broke, or that the server gave up, after the client had said its name.
+type Lost struct {
+	Player string
+	Err    error
+}
+
+func (l *Lost) Error() string { return "login: " + l.Err.Error() }
+func (l *Lost) Unwrap() error { return l.Err }
+
 func refuse(key string) error { return &Refusal{Message: command.Translate(key)} }
 
 type reasoned interface{ Reason() text.Text }
@@ -174,10 +183,21 @@ type doorman interface{ Opens(id string) bool }
 func (s *Server) Accept(ctx context.Context, raw net.Conn, remote netip.AddrPort, door port.Door) (*Session, error) {
 	remote = netip.AddrPortFrom(remote.Addr().Unmap(), remote.Port())
 	session, err := s.accept(ctx, raw, remote, door)
-	if err != nil && ctx.Err() != nil {
-		return nil, fmt.Errorf("login: %w", context.Cause(ctx))
+	return session, ended(ctx, err)
+}
+
+// ended blames ctx for the end of a login when it is over.
+func ended(ctx context.Context, err error) error {
+	if err == nil || ctx.Err() == nil {
+		return err
 	}
-	return session, err
+	if refusal := (*Refusal)(nil); errors.As(err, &refusal) && refusal.Player != "" {
+		return &Lost{refusal.Player, context.Cause(ctx)}
+	}
+	if lost := (*Lost)(nil); errors.As(err, &lost) {
+		return &Lost{lost.Player, context.Cause(ctx)}
+	}
+	return fmt.Errorf("login: %w", context.Cause(ctx))
 }
 
 func (s *Server) accept(ctx context.Context, raw net.Conn, remote netip.AddrPort, door port.Door) (*Session, error) {
@@ -219,10 +239,7 @@ func (s *Session) Reconfigure(ctx context.Context, door port.Door) error {
 	if err == nil {
 		return nil
 	}
-	if err = a.fail(err); ctx.Err() != nil {
-		return fmt.Errorf("login: %w", context.Cause(ctx))
-	}
-	return err
+	return ended(ctx, a.fail(err))
 }
 
 // fail tells the client why the connection ends, if it can still understand it.
@@ -239,6 +256,8 @@ func (a *attempt) fail(err error) error {
 		refusal.Message = command.Translate("disconnect.packetError")
 	case errors.Is(err, os.ErrDeadlineExceeded), errors.Is(err, context.DeadlineExceeded):
 		refusal.Message = command.Translate("multiplayer.disconnect.slow_login")
+	case a.name != "":
+		return &Lost{a.name, err}
 	default:
 		return fmt.Errorf("login: %w", err)
 	}

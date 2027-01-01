@@ -14,6 +14,9 @@ import (
 // ErrClosed means that the level is not open any more.
 var ErrClosed = errors.New("the world is closed")
 
+// Levels returns how many levels have ever been opened. The next one gets this number.
+func (s *Service) Levels() int { return len(s.levels) }
+
 // Add opens another dimension while the server runs. Nothing of it is loaded yet.
 func (s *Service) Add(ctx context.Context, d *world.Dimension) (*tick.Level, error) {
 	if s.info == nil {
@@ -64,10 +67,11 @@ func (s *Service) CloseLevel(ctx context.Context, l *tick.Level, save bool) erro
 	if err := s.stopLoads(ctx, lv); err != nil {
 		s.log.Warnf("Something still loads chunks of %s: %v", lv.Dim.Key, err)
 	}
-	for len(lv.loaded) > 0 {
-		c := lv.loaded[len(lv.loaded)-1]
+	for _, c := range slices.Clone(lv.loaded) { // before the first chunk goes, because whoever hears of it may look around there
 		s.opt.Entities.Unload(l, c.pos)
-		s.evict(lv, c)
+	}
+	for len(lv.loaded) > 0 {
+		s.evict(lv, lv.loaded[len(lv.loaded)-1])
 	}
 	s.open = slices.DeleteFunc(s.open, func(o *level) bool { return o == lv })
 	s.stuck = slices.DeleteFunc(s.stuck, func(w *write) bool { return w.level == lv })

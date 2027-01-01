@@ -15,6 +15,8 @@ import (
 	"sync"
 
 	"go.yaml.in/yaml/v3"
+
+	"github.com/sirin-interact/gopher/internal/platform/filesys"
 )
 
 const (
@@ -94,9 +96,9 @@ func inspectPlugin(ctx context.Context, file string) plugin {
 
 // describe prefers the description for Paper, as Paper does.
 func (p *plugin) describe(jar *zip.Reader) error {
-	content, err := fs.ReadFile(jar, "paper-plugin.yml")
+	content, err := filesys.ReadPacked(jar, "paper-plugin.yml")
 	if errors.Is(err, fs.ErrNotExist) {
-		content, err = fs.ReadFile(jar, "plugin.yml")
+		content, err = filesys.ReadPacked(jar, "plugin.yml")
 	}
 	if errors.Is(err, fs.ErrNotExist) {
 		return errors.New("it is not a plugin, because it has no plugin.yml")

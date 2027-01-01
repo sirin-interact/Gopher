@@ -670,7 +670,7 @@ func (w *worker) suits(d *dice, kind registry.ID, at geom.BlockPos, far float64)
 			return false
 		}
 	case info.Is("Animal"):
-		if !w.greets(at, "minecraft:animals_spawnable_on") {
+		if !w.greets(at, usualGround) {
 			return false
 		}
 	}

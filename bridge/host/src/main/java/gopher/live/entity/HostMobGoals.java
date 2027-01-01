@@ -252,6 +252,16 @@ public final class HostMobGoals implements MobGoals {
         return all(mob, true, goal -> !goal.getTypes().contains(type));
     }
 
+    /** Server thread only. In another world a mob goes on with nothing but the goals that the game gives to its kind. */
+    void moved(HostMob mob) {
+        Mind mind = minds.remove(mob);
+        if (mind != null) {
+            mind.entries.forEach(entry -> entry.runs = false);
+            mind.entries.clear();
+        }
+        mob.order("renew", Compound.EMPTY);
+    }
+
     // ---- once per tick ----
 
     /** Server thread only. A mob that comes back from the disk is another one, to which plugins give their goals again. */

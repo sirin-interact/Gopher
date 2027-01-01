@@ -3,6 +3,7 @@ package bind
 import (
 	"fmt"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/sirin-interact/gopher/internal/app/in"
@@ -287,6 +288,29 @@ func TestStateTravelsWithTheItem(t *testing.T) {
 			if got, _ := g.d.BlockOf(s).Value(s, c.property); g.name(at) != "minecraft:"+c.item || got != c.want {
 				t.Errorf("%s%s becomes %s with %s=%s", c.item, c.state, g.name(at), c.property, got)
 			}
+		}
+	})
+}
+
+func TestSeedsDecideWhatOmensThereAre(t *testing.T) {
+	eachShop(t, func(t *testing.T, g *shop) {
+		roll := func(seed int64) (all string) {
+			for _, st := range g.goods.Roll(g.level, nil, "minecraft:spawners/trial_chamber/items_to_drop_when_ominous", &blocks.Broken{Pos: at, Seed: seed}) {
+				all += nbt.Sorted(g.goods.Items.Encode(st))
+			}
+			return all
+		}
+		kinds := map[string]bool{}
+		for seed := int64(1); seed <= 100; seed++ {
+			first := roll(seed)
+			g.goods.Roll(g.level, nil, "minecraft:blocks/gravel", &blocks.Broken{Pos: at})
+			if again := roll(seed); again != first || !strings.Contains(first, "minecraft:lingering_potion") {
+				t.Fatalf("a seed gives %s and then %s", first, again)
+			}
+			kinds[first] = true
+		}
+		if len(kinds) < 20 {
+			t.Errorf("only %d different omens", len(kinds))
 		}
 	})
 }
