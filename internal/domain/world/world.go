@@ -35,6 +35,7 @@ type World struct {
 	mindful  Mindful
 
 	begun map[geom.ChunkPos]*begun // where structures begin that reach into loaded chunks
+	seeks atomic.Bool              // Sought has something to tell
 
 	directory *Directory // nil when no other process reads this world
 	number    int32      // in the directory

@@ -56,6 +56,17 @@ func (s *Service) endTick(*tick.Tick) {
 	s.saveSome(s.opt.Clock() + saveBudget)
 	s.tidySome(s.opt.Clock() + tidyBudget)
 	s.retryFailed()
+	s.loadStarts()
+}
+
+// loadStarts has the chunks made in which structures begin that reach into new land, once somebody asks what those are. They go again as
+// soon as the world has seen them.
+func (s *Service) loadStarts() {
+	for _, lv := range s.open {
+		for _, p := range lv.world.Sought() {
+			s.Request(lv.Level, p, true, func(error) {})
+		}
+	}
 }
 
 // tidySome takes back the memory for blocks that are not there any more, also where nothing is ever saved. Otherwise a place where much was
